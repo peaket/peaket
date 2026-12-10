@@ -262,6 +262,7 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 - CloudFront: AWS 계정·ACM·원본 확인 값·`terraform plan` 검토·apply. 배포 넷의 `/_t/*`에 POST가 닿는지 실제 요청으로 본다.
 - WAF: 실제 트래픽과 WAF 로그를 본 뒤 한도·`block` 전환. `queue-files`·`developers`에는 붙이지 않는다.
 - `PEAKET_KIND_IN_CI`·이미지 게시·운영 Prometheus Operator는 F-01-12-kind가 남긴 다른 T4 몫이다(이 계획과 별개).
+- **기록 담당(2026-12-11, R-1011)**: §7.1은 구현 커밋 `e8baa9ff7`에서 통과했고(위 `## 시험 결과`), 기록 커밋에서 `records.mjs --check` 0·`doc-check` 오류 0·`ledger --scope "V-T39 ②"` 자동 시험 1·`roles-check` 통과를 다시 봤다. §7.2는 미실행(잠김·시간)이고, §7.3의 실제 계정·DSN·CloudFront·WAF는 소유자/T4로 남는다.
 
 ## 8. 운영 확인(docs/architecture.md §8.4)
 
@@ -273,6 +274,8 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 | CloudFront `_t` | 배포 넷의 실제 `POST /_t/err` 응답(204)과 접근 로그 | CloudFront 400이 없고, gw-fan에서 앱 라벨이 보인다 | 소유자 |
 | WAF 오탐·차단 | WAF `COUNT`/`BLOCK` 지표·로그 | 정상 사용자 차단 비율이 낮고, 한도에 닿는 IP가 공격·봇뿐이다 | 소유자·감독 |
 | CSP 보고 | `csp_violation_total`·Reporting API | `/_t/csp` 보고가 끊기지 않고 새 CSP 위반이 늘지 않는다 | 구현 |
+
+- **기록 담당(2026-12-11, R-1011)**: 실제 Sentry DSN이 없어 'Sentry 사건 수신·개인정보 없음'·'오류 표본 상한'은 아직 미실행이다. '`/_t/err` 전달 지연'은 수집기 단위·통합 시험이 204 먼저·비동기·시한 5초·`failed`를 확인했다. CloudFront `_t`·WAF 오탐·CSP 보고는 ②③·출시 뒤 운영 몫이다.
 
 ## 9. 실패 시나리오·되돌릴 조건
 
@@ -411,8 +414,7 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 
 ### 구현 리뷰
 
-- 구현 리뷰는 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`를 적은 뒤에 시작한다(ADR-0381 결정 1). 이 절은 구현 리뷰 담당이 채운다.
-- 판정: 아직 구현 전이라 구현 리뷰를 하지 않았다.
+- **B등급: 구현 리뷰 없음(기록 담당).** ADR-0372·ADR-0373에 따라 B 묶음은 구현 코드 리뷰를 하지 않는다. 구현 담당이 `## 시험 결과`에 적은 시험·게이트 결과와 구현 커밋이 시험 파일을 건드리지 않았는지만 기록 담당이 확인했다.
 
 ## 시험 결과
 
@@ -462,8 +464,12 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 
 - 마지막 `test` 줄은 시험 리뷰 지적(RV-01~RV-04)을 고친 `review-fix`(`Fix-By: test`) 세션이다. 원래 시험 줄은 그대로 둔다.
 
-- 뒤 역할(시험·시험 리뷰·구현·기록)은 자기 커밋에서 줄을 더한다.
+- 뒤 역할(시험·시험 리뷰·구현)은 자기 커밋에서 줄을 더한다. record는 roles-check가 담당 표에 요구하지 않아 줄을 더하지 않는다.
 
 ## 기록
 
-- 이 계획 커밋은 기록을 쓰지 않는다. **다음다음 열차의 기록 담당**이 `R-?`(현재 마지막 R-1004 다음)로 ①의 결과를 적는다. ②③은 각 열차의 기록 담당이 맡는다.
+- **R-1011(2026-12-11, 이 가지, B).** `node tools/ci/records.mjs --next-r`가 모든 가지의 정합 점검 표·커밋 기록을 보고 R-1011을 골랐다(다른 가지가 R-1005~R-1010을 먼저 썼다). 기록 커밋은 `docs/PROGRESS.md` 진행 로그, `docs/BUILD_ORDER.md` F-01-12(`일부 완료`)·F-01-2(V-T39 ② 맡을 행)·OPS-070 줄, `docs/review/ledger-notes.md`(V-T39 ② '다른 단계' 줄 삭제), 이 계획 파일, 생성 장부(`docs/review/ledger/*`)를 고쳤다. 담당 표에는 record 줄을 더하지 않는다(roles-check가 record 줄을 요구하지 않는다).
+- **① 결과**: 브라우저 Sentry SDK(`@peaket/telemetry/sentry`)를 앱 넷(웹·파트너·관제·스캐너, 대기실 제외)에 배선하고, 같은 출처 터널 `/_t/err`·수집 잠금·가림·표본(웹 0.1·나머지 1.0 [가정])을 고정했다. 수집기 `services/telemetry-ingest`는 봉투를 검사·가림해 `PEAKET_SENTRY_DSN`이 있을 때만 `event`를 비동기 전달한다(204 먼저·시한 5초·재시도 없음). CSP·게이트웨이 라우트는 바꾸지 않았다.
+- **시험·게이트**: §7.1은 구현 커밋 `e8baa9ff7`에서 통과했다 — telemetry 27, ingest 33, 앱 5/5/4/4, platform 908(1 skip), browser-sentry 3/3, F-09-4 69, lint·typecheck·gateway-routes·`git diff --check`. 기록 커밋에서 `records.mjs --check` 0, `doc-check` 오류 0(경고 19), `ledger --scope "V-T39 ②"` 자동 시험 1, `roles-check` 통과를 다시 봤다. `V-T39 ②`는 이제 이름의 `[V-T39 ②]`로 자동 시험이 된다.
+- **B등급 기록**: 구현 리뷰 없음. 구현 담당의 시험 결과·게이트 결과와 시험 파일 무변경만 기록 담당이 확인했다.
+- **남은 것(이 기록 밖)**: ② CloudFront 화면 배포 넷의 `/_t/*`(POST·전체 메서드·원본 확인·`X-Peaket-App`, §2.2), ③ WAF `/_t/*`(count→한도 조정, §2.3), 실제 Sentry 계정·조직·프로젝트·클라이언트 키 둘·DSN·사건 수신 확인(소유자/T4, §7.3). §7.2 로컬 브라우저·kind e2e도 미실행이다. 그래서 F-01-12는 `일부 완료`, OPS-070 줄은 미체크다.
