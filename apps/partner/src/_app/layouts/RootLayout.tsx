@@ -5,6 +5,7 @@ import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
 import { NONCE_HEADER, TRUSTED_TYPES_DEFAULT_SRC, TRUSTED_TYPES_DEFAULT_SRI } from '@/shared/config/security';
+import { BrowserErrorReporting } from '../telemetry/browser-error-reporting';
 import '../styles/globals.css';
 
 export const metadata: Metadata = {
@@ -25,7 +26,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <head>
         <script src={TRUSTED_TYPES_DEFAULT_SRC} nonce={nonce} integrity={TRUSTED_TYPES_DEFAULT_SRI} />
       </head>
-      <body className="pk">{children}</body>
+      <body className="pk">
+        {/* 오류 수집은 화면을 그리지 않고 브라우저에서 모듈 평가 때 한 번 초기화한다(F-01-12-sentry) */}
+        <BrowserErrorReporting />
+        {children}
+      </body>
     </html>
   );
 }

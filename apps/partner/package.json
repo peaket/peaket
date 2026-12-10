@@ -21,6 +21,7 @@
     "@peaket/ds": "workspace:*",
     "@peaket/platform": "workspace:*",
     "@peaket/seatmap": "workspace:*",
+    "@peaket/telemetry": "workspace:*",
     "@peaket/validation": "workspace:*",
     "konva": "10.9.1",
     "lexical": "0.53.0",

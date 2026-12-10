@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     "./lite": "./src/lite.ts",
-    "./full": "./src/full.ts"
+    "./full": "./src/full.ts",
+    "./sentry": "./src/sentry.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -14,9 +15,13 @@
   },
   "devDependencies": {
     "@peaket/config": "workspace:*",
-    "@types/node": "^24.0.0",
     "@peaket/contracts": "workspace:*",
+    "@types/node": "^24.0.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5"
+  },
+  "dependencies": {
+    "@peaket/platform": "workspace:*",
+    "@sentry/browser": "11.15.0"
   }
 }

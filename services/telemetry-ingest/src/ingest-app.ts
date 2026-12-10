@@ -16,6 +16,7 @@ import {
 } from './metrics.js';
 import { EventKeyLru, HEADER_APPS, ingestRumSamples, parseRumSamples, RouteLabels } from './rum.js';
 import { isSentryEnvelope } from './sentry.js';
+import { createSentryForwarder } from './sentry-forward.js';
 
 export { BODY_LIMIT_BYTES, SERVICE } from './metrics.js';
 export { HEADER_APPS } from './rum.js';
@@ -38,6 +39,10 @@ export interface BuildTelemetryIngestOptions {
   env?: Record<string, string | undefined>;
   /** 로그 목적지. 기본 표준 출력(시험은 Writable을 넘겨 본문이 새지 않는지 본다) */
   logDestination?: Writable;
+  /** F0112S ③: Sentry 전달의 바깥 경계(fetch)만 가짜로 둔다 */
+  sentryFetch?: typeof fetch;
+  /** F0112S ③: 초당 한도를 결정적으로 보기 위한 시계 */
+  sentryNow?: () => number;
 }
 
 export interface TelemetryIngestService {
@@ -86,6 +91,13 @@ export async function buildTelemetryIngest(options: BuildTelemetryIngestOptions 
   const metrics = new TelemetryMetrics();
   const routeLabels = new RouteLabels();
   const eventKeys = new EventKeyLru();
+  // /_t/err 전달자. DSN(PEAKET_SENTRY_DSN)이 비면 네트워크 호출 없이 disabled만 센다(ADR-0439 결정 7 후속)
+  const sentryForwarder = createSentryForwarder({
+    dsn: env.PEAKET_SENTRY_DSN,
+    env: config.env,
+    ...(options.sentryFetch ? { fetch: options.sentryFetch } : {}),
+    ...(options.sentryNow ? { now: options.sentryNow } : {}),
+  });
 
   const http = Fastify({ logger: false, bodyLimit: BODY_LIMIT_BYTES });
   // 본문은 형식과 관계없이 글자로 받아 이 서비스가 직접 검사한다(깨진 JSON도 400이 아니라 204 invalid가 된다).
@@ -161,6 +173,11 @@ export async function buildTelemetryIngest(options: BuildTelemetryIngestOptions 
     if (!app) return finish(reply, 'err', 'app_rejected', [{ reason: 'app', count: 1 }]);
     if (media === 'text/plain') return finish(reply, 'err', 'accepted');
     if (!isSentryEnvelope(body)) return finish(reply, 'err', 'invalid', [{ reason: 'invalid', count: 1 }]);
+    // 204를 먼저 돌려주고 전달은 큐에 넣어 비동기로 한다(요청 처리에 네트워크 왕복을 넣지 않는다)
+    void sentryForwarder.forward(body).then((forwarded) => {
+      metrics.sentryForward.inc({ result: forwarded.result });
+      if (forwarded.sent) metrics.sentryForwardSeconds.observe({}, forwarded.durationMs / 1_000);
+    });
     return finish(reply, 'err', 'accepted');
   };
 
@@ -193,6 +210,7 @@ export async function buildTelemetryIngest(options: BuildTelemetryIngestOptions 
         return { port: portOf(http), managementPort: portOf(management) };
       },
       async close() {
+        await sentryForwarder.close();
         await http.close();
         await management.close();
       },

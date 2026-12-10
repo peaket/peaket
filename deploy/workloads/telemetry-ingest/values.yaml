@@ -16,7 +16,10 @@ service:
   replicas: 3
   port: 8080
   command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
-  env: {}
+  env:
+    # /_t/err Sentry 전달(F-01-12-sentry, ADR-0439 결정 7 후속). 실제 DSN은 T4 소유자가 secrets-environment에 넣는다.
+    # 비면 전달을 끄고 telemetry_ingest_sentry_forward_total{result="disabled"}만 센다(네트워크 호출 0)
+    PEAKET_SENTRY_DSN: ""
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }

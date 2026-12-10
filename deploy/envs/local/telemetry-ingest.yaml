@@ -10,6 +10,9 @@ image:
 
 env:
   PEAKET_ENV: local
+  # /_t/err Sentry 전달(F-01-12-sentry). 로컬 kind는 가짜 수신기 DSN(http://…@127.0.0.1:포트/1)을 실행 때 주입한다.
+  # 비면 전달을 끄고 disabled만 센다(계획 §7.2)
+  PEAKET_SENTRY_DSN: ""
 
 service:
   replicas: 1

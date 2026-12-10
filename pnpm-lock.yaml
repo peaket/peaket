@@ -200,6 +200,9 @@ importers:
       '@peaket/ds':
         specifier: workspace:*
         version: link:../../packages/ds
+      '@peaket/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
       '@peaket/widget-purchase':
         specifier: workspace:*
         version: link:../widgets/purchase
@@ -349,6 +352,9 @@ importers:
       '@peaket/seatmap':
         specifier: workspace:*
         version: link:../../packages/seatmap
+      '@peaket/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
       '@peaket/validation':
         specifier: workspace:*
         version: link:../../packages/validation
@@ -398,6 +404,9 @@ importers:
       '@peaket/ds':
         specifier: workspace:*
         version: link:../../packages/ds
+      '@peaket/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
       qrcode:
         specifier: 1.5.4
         version: 1.5.4
@@ -1012,6 +1021,13 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(msw@2.15.0(@types/node@24.19.2)(typescript@7.0.2))(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/telemetry:
+    dependencies:
+      '@peaket/platform':
+        specifier: workspace:*
+        version: link:../platform
+      '@sentry/browser':
+        specifier: 11.15.0
+        version: 11.15.0
     devDependencies:
       '@peaket/config':
         specifier: workspace:*
@@ -4314,12 +4330,32 @@ packages:
       react: '>=18.0.0'
       react-dom: '>=18.0.0'
 
+  '@sentry/browser-utils@11.15.0':
+    resolution: {integrity: sha512-P4DVs11PqLpll5GDfRdqh6s2RRi3/LP7v7CCGjTfebjyKL/lud/QebZ4UsZzgHF1vhwjy/QCM2w4FaCoqr20pw==}
+    engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
+
+  '@sentry/browser@11.15.0':
+    resolution: {integrity: sha512-oo2X3opEAgJ5I3doQjMagQLxvK3mtKw+mR0t2R0mVBHBFxxEVsVitj+mIH03Z1aZLqOyfhe0cO8DKbLTfTN8JQ==}
+    engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
+
   '@sentry/conventions@0.33.0':
     resolution: {integrity: sha512-5aa3g/VOnMoL8yHbfkYIWBYC3BLgMudgRNBTKNMrcMEj1mE9aKIt/CYCG7sasijhiSU4nTcSEzyM2voIVzLCng==}
     engines: {node: '>=14'}
 
   '@sentry/core@11.15.0':
     resolution: {integrity: sha512-zsprEOu/voisojJFnDIhPd+GhycAli/aqjV752eQHiNOrAwAvigCadsSh2ND5e1AEycvSmZTxOOhCNjWzSZ4Ng==}
+    engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
+
+  '@sentry/feedback@11.15.0':
+    resolution: {integrity: sha512-4WYfm1poYb2A8IbMXGjkOo+LFPTj27FUJYeCVNSRKEKuuySqdMcjfk8U9Si2cKEcJjFpvhITREiyNm77q91kyg==}
+    engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
+
+  '@sentry/replay-canvas@11.15.0':
+    resolution: {integrity: sha512-vZXVJrHtnzTo21zHC/uNUJH5L2yP4L3/M2m+ctZgQykma5vgN9ljof3zp0Yo8JGO3hAZZ9fV8EdFKtHrfPtJSQ==}
+    engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
+
+  '@sentry/replay@11.15.0':
+    resolution: {integrity: sha512-HgfH4B0y88OzdYADL45/jy/CCxB9+XtWOWxZG/luaXiScAO7q5q4B3FogqnP9k/81r/0uf6cGXODWitFB9o9dw==}
     engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
 
   '@serwist/build@9.5.13':
@@ -10290,11 +10326,40 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
 
+  '@sentry/browser-utils@11.15.0':
+    dependencies:
+      '@sentry/conventions': 0.33.0
+      '@sentry/core': 11.15.0
+      web-vitals: 6.2.3
+
+  '@sentry/browser@11.15.0':
+    dependencies:
+      '@sentry/browser-utils': 11.15.0
+      '@sentry/conventions': 0.33.0
+      '@sentry/core': 11.15.0
+      '@sentry/feedback': 11.15.0
+      '@sentry/replay': 11.15.0
+      '@sentry/replay-canvas': 11.15.0
+
   '@sentry/conventions@0.33.0': {}
 
   '@sentry/core@11.15.0':
     dependencies:
       '@sentry/conventions': 0.33.0
+
+  '@sentry/feedback@11.15.0':
+    dependencies:
+      '@sentry/core': 11.15.0
+
+  '@sentry/replay-canvas@11.15.0':
+    dependencies:
+      '@sentry/core': 11.15.0
+      '@sentry/replay': 11.15.0
+
+  '@sentry/replay@11.15.0':
+    dependencies:
+      '@sentry/browser-utils': 11.15.0
+      '@sentry/core': 11.15.0
 
   '@serwist/build@9.5.13(browserslist@4.29.3)(typescript@7.0.2)':
     dependencies:

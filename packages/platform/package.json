@@ -33,6 +33,14 @@
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"
     },
+    "./pii-text": {
+      "types": "./dist/pii-text.d.ts",
+      "default": "./dist/pii-text.js"
+    },
+    "./sentry-dsn": {
+      "types": "./dist/sentry-dsn.d.ts",
+      "default": "./dist/sentry-dsn.js"
+    },
     "./token-verify": {
       "types": "./dist/token-verify.d.ts",
       "default": "./dist/token-verify.js"

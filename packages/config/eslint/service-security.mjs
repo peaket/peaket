@@ -461,6 +461,12 @@ export const OUTBOUND_HTTP_EXCEPTIONS = [
     reason: 'v0 게이트웨이 대역이 받은 요청을 클러스터 안 앱(설정의 upstream)으로 넘기는 역방향 프록시다. 바깥 주소를 부르지 않는다(docs/infra.md §3 v0 배포)',
   },
   {
+    file: 'services/telemetry-ingest/src/sentry-forward.ts',
+    allow: ['fetch'],
+    reason:
+      'Sentry 봉투 전달은 쿠키 없이(credentials: omit)·리디렉션 금지(redirect: error)·추적 헤더 없이 5초 시한으로 한 번만 보내야 한다(계획 F-01-12-sentry §3.4 ④). 공용 외부 호출 클라이언트는 추적 span을 만들고 redirect: manual을 쓰며 credentials를 정하지 않아 이 계약과 어긋난다(ADR-0439 결정 7 후속, 시험 F0112S ③)',
+  },
+  {
     file: 'services/bundle/src/management.ts',
     allow: ['fetch'],
     reason: '한 프로세스 합본의 관리 포트가 같은 프로세스 안 서비스 관리 포트(127.0.0.1 고정)의 /ready·/metrics를 모은다. 바깥 주소를 부르지 않는 시험 도구다(PEAKET_ENV local·ci에서만 시작, docs/verification.md §3.8 합본의 v1 무대, BUILD_ORDER PRF-215)',

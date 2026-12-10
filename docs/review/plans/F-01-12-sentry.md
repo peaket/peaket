@@ -416,7 +416,38 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 
 ## 시험 결과
 
-(구현 담당이 채운다. 정적 시험·로컬 브라우저/kind 확인·실제 DSN 확인(소유자)을 나눠 적는다.)
+### 정적 시험(2026-12-11, 이 가지 `feature/lane-obs-F-01-12-sentry`)
+
+| 명령 | 결과 |
+| --- | --- |
+| `corepack pnpm --filter @peaket/telemetry test` | 3파일·27 통과(새 `sentry.test.ts` 14 포함) |
+| `corepack pnpm --filter @peaket/web exec node --test src/_app/telemetry/browser-error-reporting.test.mjs` | 5 통과 |
+| `corepack pnpm --filter @peaket/partner exec node --test src/_app/telemetry/browser-error-reporting.test.mjs` | 5 통과 |
+| `corepack pnpm --filter @peaket/console-host exec node --test src/shared/lib/telemetry/sentry.test.mjs` | 4 통과 |
+| `corepack pnpm --filter @peaket/scanner exec node --test src/telemetry/sentry.test.mjs` | 4 통과 |
+| `corepack pnpm --filter @peaket/telemetry-ingest test` | 5파일·33 통과(`sentry-forward`·`ingest-app` 포함) |
+| `node --test tools/ci/browser-sentry.test.mjs` | 3 통과(CSP·게이트웨이 불변) |
+| `node --test tools/ci/f09-4-t3.test.mjs tools/ci/platform-security.test.mjs` | 69 통과 |
+| `corepack pnpm --filter @peaket/platform test` | 80파일·908 통과·1 건너뜀(V-T39 ① 회귀) |
+| `node tools/ci/min-versions.mjs` | 통과(`@sentry/browser` 11.15.0·`@sentry/core` 11.15.0) |
+| `node tools/ci/gateway-routes.mjs --check` | 통과(생성 라우트 5개가 원천과 같다) |
+| `corepack pnpm lint` | 통과 |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/web --filter=@peaket/partner --filter=@peaket/console-host --filter=@peaket/scanner` | 통과(의존 platform·telemetry 포함) |
+| `corepack pnpm --filter @peaket/platform typecheck`, `@peaket/telemetry typecheck`, `@peaket/telemetry-ingest typecheck` | 통과 |
+| `python -I -X utf8 tools/doc-check/check_all.py` | 오류 0·경고 19(기존 경고) |
+| `git diff --check` | 통과 |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` | 통과(묶음 1·커밋 6: plan 1·test 1·impl 1·review 2·review-fix 1, 실패 0) |
+
+- **정적 시험에서 맞춘 것**: `packages/telemetry`는 `@sentry/browser` 11.15.0과 `./sentry` export를 더했고, `pii-text.ts`는 서버와 같은 원천(`packages/platform/src/pii-patterns.json`)을 `@peaket/platform/pii-text`로 읽는다. 수집기는 `event`만 넘기고 봉투 머리 `dsn`을 덮어쓰며, `lockEvent` 뒤 `server_name`·`runtime`을 지우고 지운 칸의 값이 글에 다시 나타나면 함께 가린다. CSP·게이트웨이 라우트는 바꾸지 않았다.
+- **구현 config 조정**: `services/telemetry-ingest/tsconfig.json`의 typecheck를 `moduleResolution: Bundler`로 바꿨다(시험 파일이 확장자 없는 `../src/sentry-forward`를 쓰고, Vitest는 그렇게 해석한다). 빌드(`tsconfig.build.json`)는 `NodeNext` 그대로라 산출물은 바뀌지 않는다.
+
+### 로컬 브라우저·kind(§7.2)
+
+- **미실행(잠김·시간)**: Docker 잠금과 이 열차의 시간 안에 kind 클러스터·웹 운영 빌드·가짜 Sentry 수신기 e2e를 띄우지 않았다. 대신 수집기 단위·통합 시험(③)이 204 먼저·비동기 전달·가림·큐·한도·실패를 실제 Fastify inject와 가짜 fetch로 본다. 미실행을 통과로 적지 않는다.
+
+### 실제 DSN(소유자·T4)
+
+- **미실행**: Sentry 계정·프로젝트·클라이언트 키 둘(서버 A·브라우저 B)이 없다. 모든 환경에서 `PEAKET_SENTRY_DSN`은 비어 있고 SDK·전달자는 꺼진 채 `disabled`만 센다. 실제 사건 수신·개인정보 없음 확인은 소유자가 DSN을 넣은 뒤다(§7.3).
 
 ## 담당 표
 
@@ -427,6 +458,7 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 | review | ses_d9eae4617ffeQxbLP06l2gOeXI | deepseek-v4.1-flash | 2026-12-11T03:56+09:00 | 2026-12-11T04:16+09:00 |
 | test | ses_d9e9d05b5ffe9C3QNzb2uMmv0v | deepseek-v4.1-flash | 2026-12-11T04:18+09:00 | 2026-12-11T04:24+09:00 |
 | review | ses_d9e948ab6ffeoeV4Xk1x62fKJz | deepseek-v4.1-flash | 2026-12-11T04:26+09:00 | 2026-12-11T04:36+09:00 |
+| impl | ses_d9e8e49b9ffekItBvKOg0QZMpQ | deepseek-v4.1-flash | 2026-12-11T04:22+09:00 | 2026-12-11T04:56+09:00 |
 
 - 마지막 `test` 줄은 시험 리뷰 지적(RV-01~RV-04)을 고친 `review-fix`(`Fix-By: test`) 세션이다. 원래 시험 줄은 그대로 둔다.
 
