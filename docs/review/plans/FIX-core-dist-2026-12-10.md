@@ -111,7 +111,35 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 
 ### 시험 리뷰
 
-- (시험 리뷰 담당이 채운다. 잠금·스탬프의 원자성, 성공 뒤 스탬프, 실패 뒤 잠금 해제, ②의 두 프로세스, `skip`·`only`·`retry`·고정 대기 없음, `## 8`의 실제 출력을 본다.)
+- 받은 것: 계획 커밋 `19b9dfb34`, 시험 커밋 `b2c0f28b5`, `git diff origin/develop...HEAD`, `## 8. 실패 확인`, `peaket-test-antipatterns`. 이 작업 폴더에는 시험 담당이 설치한 `node_modules`가 있었고(Node v24.18.0, pnpm 12.16.0), 리뷰는 그 위에서 돌렸다.
+- 확인한 것: ①~③이 실제 `ensureDistBuilt`·잠금·스탬프를 지나는가, ②가 진짜 OS 자식 둘인가, 잠금의 `mkdirSync` 원자성·`owner.json`·`finally` 해제·죽은 pid/10분 낡음 정리, `dist` 삭제 없음, `skip`·`only`·`retry`·고정 대기·`as any`·`as unknown as` 없음, 기존 시험 약화 없음, 변경 범위가 계획과 `test-int` 둘뿐인가. 정상 길(새 잠금)과 단일 프로세스의 낡음 판정(죽은 pid·10분 경과·`owner.json` 없음·대기 상한·손상 스탬프·`main.js` 없음)은 임시 스크립트로도 확인했고 설계대로였다.
+
+**실행 결과**(2026-12-10, 이 작업 폴더)
+
+| 명령 | 결과 |
+| --- | --- |
+| `pnpm --filter @peaket/core-svc test:integration test-int/media-support.int.test.ts` | **3 통과**(2.00s). ① 낡은 스탬프→`built`→`fresh`·빌드 1회, ② 시작 줄 1·`built`/`fresh` 하나씩, ③ 실패 뒤 스탬프·잠금 없음·다음 호출 `built` |
+| `pnpm --filter @peaket/core-svc test:integration test-int/search-bat166.int.test.ts` | **10 통과**(60.80s). `dist/.build-stamp`를 지워 실제 tsc 빌드를 강제했고, 스탬프가 11:16:59에 새로 쓰인 뒤 `/ready` 200까지 갔다 |
+| `pnpm exec turbo run typecheck --filter=@peaket/core-svc --force` | **11 통과**(11, 캐시 0, 22.24s) |
+| `pnpm lint` | **통과**(끝 코드 0) |
+| `python -X utf8 tools/doc-check/check_all.py` | **오류 0, 경고 26**(모두 기존) |
+| `node --check`(두 시험 파일) | **0** |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` | 리뷰 전: `[차례]`·`[구성]` review 없음(예상). 리뷰 커밋 뒤 다시 본다 |
+
+- 전체 core 통합(약 19분)은 이번에도 돌리지 않았다. 로컬 Docker 자원 한계로 시험 담당이 중단한 기록(`## 8`)이 있고, 이번 리뷰는 focused 3 + A5 + 정적 검사로 닫는다. 시험 담당이 함께 돌린 여섯 파일 109 통과(176.26s)는 기록으로 받아들였다. A5는 Docker 잠금 `fix-core-dist-2026-12-10`을 잡고 돌린 뒤 놓았다.
+- `git diff --name-only origin/develop...HEAD`는 계획 파일·`services/core-svc/test-int/media-support.ts`·`services/core-svc/test-int/media-support.int.test.ts` 셋뿐이다. 제품 코드는 바뀌지 않았다. 새 시험에 `skip`·`only`·`retry`·`todo`가 없고, `as any`·`as unknown as`도 없다. ②의 300ms는 결과를 기다리는 고정 대기가 아니라 가짜 빌드가 잠금을 쥐는 시간을 늘려 경쟁 창을 넓히는 값이다. 기존 일곱 `buildDist` 사용처의 단언은 바뀌지 않았다.
+- 잠금의 정상 길(새 잠금)은 확인했다: ②가 OS 자식 둘을 맞붙여 한 번만 빌드하고, ③이 실패 뒤 `finally`로 풀어 다음 호출이 다시 빌드한다. `dist/main.js`가 없으면 다시 빌드하는 코드도 있다. 다만 아래 두 곳이 시험에 없다.
+
+**발견: RV-01(중간)·RV-02(낮음). 판정은 시험 고칠 것.**
+
+| ID | 위치 | 문제 | 근거 | 고칠 것 |
+| --- | --- | --- | --- | --- |
+| RV-01 (중간) | `services/core-svc/test-int/media-support.ts:118~133`(`owner.json` 쓰기와 낡음 판정 뒤 `rmSync`), `services/core-svc/test-int/media-support.int.test.ts` ② | 낡은 잠금을 걷어내는 길이 '읽고→지우고→다시 `mkdir`'이라 원자적이지 않다. 두 대기가 같은 낡은 잠금을 동시에 보면 한쪽이 다른 쪽이 방금 만든 새 잠금을 지울 수 있다. 그러면 둘 다 tsc에 들어가(계획 1의 '한 번에 하나' 위반) 같은 `dist`를 동시에 쓰고, `owner.json` ENOENT·`rmSync` EPERM으로 자식이 실패한다. FIXCD ②는 **새 잠금**만 보므로 이 길을 지나지 않는다 | 임시 폴더에 죽은 pid(`999999`)의 `owner.json`을 둔 낡은 잠금을 만들고, `media-support.ts`를 import한 OS 자식 둘을 준비 파일 장벽으로 맞붙여 100번 돌렸다(2026-12-10, Windows). 6번은 `start`가 둘(trials 19·26·60·61·75·96, 둘 다 `built`), 6번은 자식 실패(1·48·50·59·79·97; `ENOENT … owner.json` 또는 `EPERM … peaket-core-svc-build.lock`)이고 그중 trial 97은 둘 다 실패(starts 0)였다. 같은 check-then-remove 경쟁이라 Linux에서도 같은 이중 진입이 가능하고 오류 코드만 다르다. 낡은 잠금이 실제로 생기는 길은 워커가 tsc 도중에 죽는 때이고, 그때 대기하던 워커들이 이 경쟁을 한다 | 낡음 정리를 `renameSync(lockPath, 고유한-trash)`로 원자적으로 가져온 뒤 그 trash만 지우고 다시 `mkdir`을 시도한다(`ENOENT`/`EPERM`이면 다른 쪽이 가져간 것으로 보고 100ms 뒤 다시). 새 잠금을 `rmSync(lockPath)`로 지우는 문장은 없앤다. 시험은 죽은 pid의 낡은 잠금에서 자식 둘을 맞붙여 `start` 1·자식 오류 0·`built`/`fresh` 하나씩을 본다(`staleLockMs`를 작게 넘긴다). |
+| RV-02 (낮음) | `services/core-svc/test-int/media-support.int.test.ts` ①, `services/core-svc/test-int/media-support.ts:167`(`existsSync(dist/main.js)`) | 계획 2의 '`dist/main.js`가 없으면 빌드'가 시험에 없다. ①은 낡은 `main.js`만 두고 지우지 않는다. `existsSync` 줄을 지운 구현도 ①②③을 통과한다 | ①의 fixture는 항상 `dist/main.js`를 만든다. 코드는 `existsSync`로 막지만, 그 줄을 지워도 ①~③의 단언은 모두 같다(가짜 빌드를 한 번 더 부르는 경로가 없다) | ① 끝에 `rmSync(dist/main.js)` 뒤 다시 불러 `built`·빌드 2회를 단언하거나 작은 시험 하나를 더한다. |
+
+- **판정: 시험 고칠 것 — RV-01(중간) 1, RV-02(낮음) 1. 시험 고정 아님.** RV-01은 이 묶음의 목표(워커가 몇 개든 tsc 한 번)를 낡은 잠금 복구에서 깨고, 그 경로가 시험에 없어 초록불로 덮인다. 기록 전에 고친다. RV-02도 같은 시험 커밋에서 함께 채운다. **기록(R-998)은 고친 뒤 새 시험 리뷰가 끝난 다음이다.**
+- **고친 뒤 다시 볼 것**: focused 3 + 새 낡은 잠금 시험(자식 둘) + A5. A5는 `dist/.build-stamp`를 지워 실제 tsc를 강제하고, Docker 잠금을 잡은 채 돈다. 정적 검사(typecheck·lint·doc-check)와 `roles-check`도 새 커밋에서 다시 본다.
+- **A5/정적 검사**: 위 표가 이번 리뷰의 실제 결과다. A5 10/10과 focused 3/3은 RV-01과 별개로 통과했다. 전체 core 통합은 자원 때문에 돌리지 못했고, 시험 담당의 여섯 파일 109 통과 기록을 근거로 남긴다.
 
 ## 기록
 
@@ -127,6 +155,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 | --- | --- | --- | --- | --- |
 | plan | ses_da27a147bffeBU1V37qeDjgbp4 | deepseek-v4.1-flash | 2026-12-10T10:04:00+09:00 | 2026-12-10T10:32:00+09:00 |
 | test | ses_da26460f0ffexflalgiDmsrfqv | deepseek-v4.1-flash | 2026-12-10T10:42:00+09:00 | 2026-12-10T11:06:00+09:00 |
+| review | ses_da24cb8a3ffezQvW1tZAaDNM0f | deepseek-v4.1-flash | 2026-12-10T11:07:00+09:00 | 2026-12-10T11:32:00+09:00 |
 
 - 각 역할은 자기 커밋에서 자기 줄을 더한다. `roles-check`가 `Role`·`Agent-Session`과 대조한다(기록 제외).
 
