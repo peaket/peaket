@@ -1,0 +1,177 @@
+{
+  "schema": 1,
+  "batch": "F-05-11",
+  "work": "F-05-11-r-t5",
+  "record": "R-1008",
+  "train": "다음다음 열차",
+  "requirement": "R-T5",
+  "title": "양도 철회·수락 경합 1,001회와 trade.tickets Outbox 측정",
+  "measuredAt": "2026-12-10T22:48:31+09:00",
+  "role": "verify",
+  "session": "ses_d9fde8ad1ffecStOqsfuGOlftq",
+  "model": "deepseek-v4.1-flash",
+  "baseCommit": "44256cd33",
+  "branch": "measure/f0511-r-t5",
+  "run_id": "2026-12-10-f0511-r-t5-r2",
+  "environment": {
+    "host": "Windows/Docker Desktop, Intel Core i9-14900HX 24코어(논리 32), 메모리 31.7GiB",
+    "docker": "Docker Desktop 29.8.1 (server 29.8.1, NCPU 32, MemTotal 25.19GB)",
+    "lock": "D:/ticketpass-locks/lock.sh docker lane-measure-f0511 (docker 자리, 측정·정리 동안 보유)",
+    "network": "f0511-r-t5 (사용자 정의 브리지)",
+    "containers": {
+      "ticket": "peaket/ticket-svc:demo (image 2b0e0c9763db), PEAKET_ENV=local, PostgreSQL·Valkey·측정용 JWKS에 연결",
+      "postgres": "postgres:18-alpine (image 10a5c69a8303)",
+      "valkey": "valkey/valkey:8.1-alpine (image 2602ace2be65)",
+      "kafka": "apache/kafka:3.9.2 (image 05b4616e0702), KRaft 단일 브로커, trade.tickets 1파티션 생성. 릴레이는 띄우지 않았다(T4)",
+      "jwks": "node:24-slim (image 6f7b03f7c2c8), 측정용 정적 JWKS만 서빙",
+      "k6": "grafana/k6:1.4.2 (image 3656673de3f3), 같은 브리지에서 ticket-svc로 직접 호출"
+    },
+    "note": "같은 PC에서 다른 갈래의 lane4-demo kind 클러스터와 컨테이너가 함께 떠 있었다(공유 호스트 잡음 있음). 이 측정의 컨테이너는 모두 f0511-* 이름으로 격리했고 끝나고 지웠다. ticket-svc 이미지의 커밋은 이미지에 기록되지 않았다(데모 이미지). 양도·철회·Outbox 코드가 든 것은 실행 결과(이벤트·표 변화)로 확인했다."
+  },
+  "seed": {
+    "seedId": "124aaf7a-40b2-42d7-a425-59e3b043c443",
+    "tickets": 1000,
+    "events": 10,
+    "eventStartsAt": null,
+    "accounts": {
+      "A": "01920000-0000-7000-8000-00000000a001",
+      "B": "01920000-0000-7000-8000-00000000b001"
+    },
+    "ticketState": "ISSUED, transfer_pending=false, event_starts_at NULL(입장 동결 없음)",
+    "recipientRef": "측정 전용 AES-256-GCM 참조(secret=peaket-local-transfer-ref-secret, B 계정, 10분 만료). identity 회원 코드 조회는 부르지 않았다.",
+    "reauthTokens": "A·B 각 1,100개, 측정용 ES256 키(kid f0511-b9c5b718)로 자체 서명. ticket-svc의 실제 JwksFanReauthGate가 JWKS로 검증했다. 클레임: iss=https://f0511.measure, aud=fan, sid=f0511-session, act/op=FAN_HIGH_RISK/TRANSFER_REQUEST(A)·FAN_SENSITIVE/TICKET_RETURN(B), jti=토큰마다 새 UUID."
+  },
+  "scenario": {
+    "file": ".cache/f0511-r-t5/transfer-withdrawal-race.js (측정 창 전용, 저장소에 커밋하지 않음)",
+    "executor": "constant-arrival-rate",
+    "ratePerSecond": 20,
+    "duration": "50s",
+    "preAllocatedVUs": 20,
+    "maxVUs": 80,
+    "perIteration": "A가 표 한 장을 B에게 양도 요청(201)한 뒤, B의 수락(짝수) 또는 거절(홀수)과 A의 철회를 http.batch로 동시에 보낸다. batch 순서는 2회마다 뒤집어 철회가 먼저 가는 경우도 만든다. 수락이 이기고 i%3==0이면 B가 A에게 돌려준다.",
+    "expectedStatuses": {
+      "create": [201, 409],
+      "acceptRejectWithdrawReturn": [200, 409]
+    },
+    "notTheRepoScenario": "저장소의 loadtest/scenarios/transfer-race.js는 per-vu-iterations이고 재인증 토큰 하나를 재사용하며 스캔 갈래가 없다. 실제 jti 1회용 검사 아래에서는 1,000회를 돌릴 수 없어, 측정 창 전용 arrival-rate 시나리오를 .cache에 두고 돌렸다(커밋하지 않음)."
+  },
+  "result": {
+    "run_id": "2026-12-10-f0511-r-t5-r2",
+    "startedAt": "2026-12-10T22:48:31+09:00",
+    "endedAt": "2026-12-10T22:49:23+09:00",
+    "iterations": 1001,
+    "iterationRatePerSecond": 19.898576732547934,
+    "httpRequests": 3160,
+    "httpRequestRatePerSecond": 62.816685789062404,
+    "droppedIterations": 0,
+    "errorRate": 0,
+    "checks": { "total": 2002, "succeeded": 2002, "failed": 0 },
+    "sampleCounts": {
+      "create": 1001,
+      "accept": 501,
+      "reject": 500,
+      "withdraw": 1001,
+      "return": 157,
+      "race": 1001
+    },
+    "latencySource": "k6 클라이언트 기준(HTTP 응답 완료까지). 서버 히스토그램 p95/p99는 이 기록에 넣지 않았다.",
+    "latencyMs": {
+      "create": { "count": 1001, "avg": 96.09, "med": 14, "p90": 369, "p95": 465, "p99": 513, "max": 519 },
+      "race": { "count": 1001, "avg": 22.64, "med": 12, "p90": 50, "p95": 61, "p99": 71, "max": 521 },
+      "return": { "count": 157, "avg": 12.43, "med": 11, "p90": 21, "p95": 23, "p99": 38.96, "max": 47 },
+      "httpOverall": { "count": 3160, "avg": 44.46, "med": 11.68, "p90": 66.89, "p95": 270.73, "p99": 479.75, "max": 521 }
+    },
+    "perEndpointClientMs": {
+      "create": { "count": 1001, "p50": 13.6, "p95": 464.9, "p99": 513.1, "max": 519.0 },
+      "accept": { "count": 501, "p50": 10.3, "p95": 57.7, "p99": 68.6, "max": 77.8 },
+      "reject": { "count": 500, "p50": 10.3, "p95": 57.1, "p99": 70.3, "max": 512.4 },
+      "withdraw": { "count": 1001, "p50": 11.0, "p95": 58.9, "p99": 69.8, "max": 521.0 },
+      "return": { "count": 157, "p50": 10.4, "p95": 23.3, "p99": 43.8, "max": 46.8 }
+    },
+    "rehearsal": {
+      "run_id": "2026-12-10-f0511-r-t5-r1",
+      "iterations": 1000,
+      "httpRequests": 3152,
+      "httpRequestRatePerSecond": 62.95208427048917,
+      "errorRate": 0,
+      "raceOneWinner": 1.0,
+      "wrongResults": 0,
+      "httpP95Ms": 361.66,
+      "raceP95Ms": 71,
+      "note": "p99를 내지 않는 기본 summary로 먼저 돌린 예행 실행. 값이 r2와 같은 자릿수다."
+    }
+  },
+  "correctness": {
+    "raceOneWinner": 1.0,
+    "raceBothSuccess": 0,
+    "raceNeitherSuccess": 0,
+    "wrongResults": 0,
+    "create": { "201": 1001, "409": 0 },
+    "winners": { "accept": 473, "reject": 259, "withdraw": 269 },
+    "returns200": 157,
+    "transferOffers": { "total": 1001, "ACCEPTED": 473, "REJECTED": 259, "WITHDRAWN": 269, "OFFEREDRemaining": 0 },
+    "tickets": { "total": 1000, "accountA": 684, "accountB": 316, "status": "ACTIVE 1000" },
+    "invariants": {
+      "openOfferDuplicates": 0,
+      "transferPendingMismatch": 0,
+      "offerWithoutNotice": 0
+    }
+  },
+  "tradeTickets": {
+    "topic": "trade.tickets",
+    "outboxRows": 2159,
+    "unsent": 2159,
+    "unsentReason": "릴레이 프로세스를 띄우지 않았다. 실제 Kafka 왕복은 T4 몫이다(이 측정은 쓰기·Outbox 행까지).",
+    "avroSchemaId": 24,
+    "decodedRows": 2159,
+    "decodeFailures": 0,
+    "uniqueEventKeys": 2159,
+    "types": {
+      "TRANSFER_OFFERED": 1001,
+      "TRANSFER_ACCEPTED": 473,
+      "TRANSFER_REJECTED": 259,
+      "TRANSFER_WITHDRAWN": 269,
+      "TICKET_RETURNED": 157
+    },
+    "accountIdMismatches": 0,
+    "accountIdRule": "OFFERED/REJECTED/WITHDRAWN=TICKET_RETURNED 뒤 보유자 A, ACCEPTED=받는 사람 B"
+  },
+  "notices": {
+    "transferNoticeRows": 4318,
+    "uniqueKeys": 4318,
+    "types": {
+      "TRANSFER_OFFERED": 2002,
+      "TRANSFER_ACCEPTED": 946,
+      "TRANSFER_REJECTED": 518,
+      "TRANSFER_WITHDRAWN": 538,
+      "TICKET_RETURNED": 314
+    },
+    "note": "core-svc 알림 입구가 없는 측정 무대라 transfer_notice 행만 쌓였다(보내기 반복은 켜지 않았다)."
+  },
+  "notMeasured": [
+    "스캔(ENTRY_SCANNED) 경합: 스캐너·기기 키·DPoP가 있는 무대가 없어 R-T5의 '수락·스캔·취소' 가운데 스캔 갈래를 재지 않았다.",
+    "회차 취소와 수락 경합: purchase-svc를 띄우지 않았다(내부 /internal/v1/event-refunds 없음).",
+    "실제 Kafka 브로커 왕복: Outbox 행까지만 확인했고 릴레이·Kafka 발행은 T4다.",
+    "브라우저 무대(§8): 화면·CSP·알림 링크는 T4다.",
+    "identity가 발급한 재인증 토큰과 identity 회원 코드/휴대폰 조회: 측정용 키·참조로 대체했다(검증기·참조 식은 실제와 같다).",
+    "운영과 같은 다중 파드·네트워크 지연·실 PostgreSQL 튜닝: 단일 호스트 Docker Desktop 무대다."
+  ],
+  "observations": [
+    "ticket-svc가 시작할 때마다(두 번 재현) transfer_withdrawal_run 정리(purgeWithdrawalRuns)가 'Failed query' 경고를 낸다. 같은 SQL을 pg로 직접 실행하면 성공하고, 시작 뒤 Drizzle 경로로 다시 실행해도 성공한다. 시작 시점의 일시 오류로 보이나 제품 쪽 확인이 필요하다(측정 경로는 영향 없음).",
+    "같은 시작 시점에 '양도 요청 만료 정비'가 server-busy로 한 번 실패하고 다음 틱에 다시 돈다.",
+    "create 지연은 p50 14ms·p95 465ms로 꼬리가 두껍다. race p95 61ms·return p95 23ms보다 크다. 공유 Docker 호스트·DB 연결 풀·정비 틱의 영향으로 보이며, 정확성(한 명만 성공)과 오류율 0에는 영향이 없었다."
+  ],
+  "verdict": {
+    "measuredScope": "통과",
+    "reason": "1,001번의 수락/거절 vs 철회 경합에서 정확히 하나만 성공 100%, 둘 다 성공 0, 둘 다 실패 0, 잘못된 결과 0, 오류율 0%, 놓친 반복 0이었다. trade.tickets Outbox 2,159행(5종)이 Avro 스키마 ID 24로 디코드되고 eventKey·accountId도 기대와 맞았다.",
+    "fullRT5": "부분 측정",
+    "remaining": "스캔 갈래와 회차 취소 갈래, 실제 Kafka 왕복은 아직 재지 않았다. 장부 R-T5는 '측정'으로 두고, 전체 범위가 닫힐 때 판정한다."
+  },
+  "artifacts": {
+    "summary": ".cache/f0511-r-t5/summary.json (커밋하지 않음)",
+    "raw": ".cache/f0511-r-t5/run.ndjson (커밋하지 않음)",
+    "k6Log": ".cache/f0511-r-t5/k6.log (커밋하지 않음)",
+    "seed": ".cache/f0511-r-t5/seed.sql·tickets.json (커밋하지 않음)",
+    "tokens": ".cache/f0511-r-t5/tokens-a.json·tokens-b.json (측정 뒤 폐기, 커밋하지 않음)"
+  }
+}
