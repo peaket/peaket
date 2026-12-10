@@ -1,0 +1,133 @@
+# 작업 계획: FIX-core-dist-2026-12-10 — core-svc 통합 시험의 `buildDist`가 같은 `dist`를 동시에 빌드하지 않게 잠금·신선도 스탬프를 둔다
+
+- **무엇**: `develop` CI 48429491810(`dad12dfc2`)의 `core-svc test:integration`이 `search-bat166.int.test.ts` A5에서 아이 `dist/main.js`가 준비 전에 끝나며 `SyntaxError: … does not provide an export named 'InternalNotifyTicketController'`로 실패했다. 일곱 통합 시험이 워커마다 `buildDist()`를 불러 같은 `dist`에 tsc가 동시에 쓰는 경쟁으로 본다. `buildDist()`에 **프로세스 간 잠금**과 **신선도 스탬프**를 넣어 tsc를 실행당 한 번만 돌리고, 성공한 빌드만 스탬프로 인정한다. 제품 코드는 바꾸지 않는다.
+- **바탕·차례**: `D:/ticketpass/.claude/worktrees/fix-core-dist`, 가지 `fix/core-dist-2026-12-10`, 기준 `origin/develop` `dad12dfc2`(R-991 기록). 시험만 묶음(`Batch-Kind: test-only`)이라 계획 → 시험 → 시험 리뷰 → 기록이고 구현·`Batch-Grade`·`Batch-Order`는 없다([`docs/architecture.md`](../../architecture.md) §8.6). 기록은 **R-998**.
+- **정본**: [`docs/architecture.md`](../../architecture.md) §8.6, `tools/ci/roles-check.mjs`, `turbo.json`의 `build.outputs`, `services/core-svc/vitest.integration.config.mjs`, `services/core-svc/tsconfig.build.json`.
+- **말 풀이**: '경쟁'은 두 프로세스가 같은 파일을 동시에 써 반쯤 쓴 파일을 읽는 상황, '잠금'은 한 번에 하나만 들어가는 표지, '신선도 스탬프'는 마지막 성공 빌드의 소스 상태를 적은 파일, 'tsbuildinfo'는 TypeScript의 빌드 메모다.
+
+## 1. 목표
+
+1. **동시 빌드 경쟁을 없앤다.** 워커가 몇 개든 `dist`에 쓰는 tsc는 한 번에 하나만 돈다. 나머지는 잠금을 기다렸다가 먼저 끝난 빌드의 스탬프가 지금 소스와 맞으면 건너뛴다.
+2. **낡은 출력을 신뢰하지 않는다.** 스탬프가 없거나 `dist/main.js`가 없거나, `src`의 최신 `.ts` 수정 시각·개수와 `tsconfig.build.json` 수정 시각이 스탬프 값과 다르면 빌드하고, tsbuildinfo가 있으면 지워 전체 출력을 다시 낸다.
+3. **성공한 빌드만 신선하다.** 빌드 전에 스탬프를 지우고 tsc 성공 뒤에만 원자적으로 쓴다. 실패하면 다음 호출이 다시 시도하고, 잠금은 `finally`에서 푼다.
+4. **A5를 초록으로 만든다.** 잠금 빌드 뒤에만 아이가 뜨므로, export가 마지막 줄인 파일을 반쯤 쓴 상태로 자식이 읽을 수 없다. `search-bat166` A5와 `buildDist` 사용 시험 여섯이 같은 보호를 받는다.
+
+## 2. 비목표
+
+- **`dist`를 통째로 지우지 않는다.** 각 워커가 먼저 지우면 다른 아이가 읽는 파일이 사라져 경쟁이 더 나빠진다. 현재 출력만 덮어쓰고 사라진 옛 파일은 남긴다(import되지 않아 무해).
+- `fileParallelism: false`로 직렬화하지 않는다. core 통합 시험이 이미 약 19분이라 CI 시간이 크게 늘어난다.
+- 시험마다 `dist`를 복사해 따로 쓰는 방식(경로·아이 환경 전달이 모든 시험에 번짐)은 쓰지 않는다.
+- 제품 `src/`, `package.json` build, turbo·Vitest 설정, 워크플로, 계약·생성물은 고치지 않는다. `skip`·`only`·`retry`·`todo`·고정 대기 없음.
+
+## 3. 근거
+
+- **CI**: 48429491810(`dad12dfc2`)의 `core-svc test:integration`이 `search-bat166.int.test.ts` A5에서 실패했다. 아이 `dist/main.js`가 `/ready` 전에 끝나고 `SyntaxError: … does not provide an export named 'InternalNotifyTicketController'`가 남았다. R-991 첫 실행과 같은 SHA 재실행이 **같은 지점**에서 실패했으니 흔들림이 아니다.
+- **경쟁 구조**: 소스 `internal-notify-ticket.controller.ts:26`은 클래스를 내보내고 로컬 `dist/...:67`도 `export { InternalNotifyTicketController };`를 갖는다. 이 줄은 **파일의 마지막 코드 줄**이다. tsc는 파일을 비운 뒤 쓰므로 다른 tsc가 같은 순간 다시 쓰면 자식이 마지막 줄 없이 읽을 수 있다. `vitest.integration.config.mjs:19`는 `fileParallelism`을 끄지 않고(Vitest 기본은 파일 병렬), `media-support.ts:16`의 `let built`는 한 프로세스에서만 유효하다. `buildDist()` 사용처 일곱 통합 시험 파일(`startup-db-role`, `image-worker`, `review-image-worker`, `sale-eligibility`, `search-bat166`, `seatmap-editor`, `seatmap-save`)이 모두 아이를 띄우기 전에 같은 `SERVICE_DIR/dist`에 쓴다.
+- **캐시 가설도 함께 막는다**: `turbo.json`의 `build.outputs`에 `dist/**`가 있어 캐시가 `dist`를 복원할 수 있고 `*.tsbuildinfo`는 `.gitignore:34`로 무시된다. 그 출력이 낡았거나 tsbuildinfo가 남으면 tsc가 최신으로 착각한다. 잠금 안에서 tsbuildinfo를 지우고 tsc를 돌리면 캐시 출력이 있어도 현재 소스를 전체 다시 내고, 스탬프는 성공 뒤에만 써서 "낡은 `dist` + 새 스탬프"가 생기지 않는다. 로컬의 재빌드 관찰은 경쟁을 배제하지 못한다.
+
+## 4. 고칠 코드
+
+`media-support.ts`에 도우미를 더한다. 시험은 `serviceDir`(임시 폴더)와 가짜 `build`를 넘겨 실제 `dist` 없이 잠금·스탬프를 본다.
+
+```ts
+export interface DistBuildOptions { serviceDir?: string; build?: () => void; lockWaitMs?: number; staleLockMs?: number }
+export function ensureDistBuilt(options?: DistBuildOptions): 'built' | 'fresh';
+```
+
+- **잠금**: `${serviceDir}/node_modules/.cache/peaket-core-svc-build.lock/`을 `mkdirSync`로 원자 생성한다. `dist` 밖이라 Turbo가 캐시에 싣지 않고, `node_modules`는 CI에서 매번 새로 깔린다. `EEXIST`면 `owner.json`(`{ pid, at }`)을 읽어 pid가 죽었거나(`process.kill(pid,0)`이 `ESRCH`; `EPERM`은 생존) 10분보다 오래됐으면 지우고 다시 잡는다. 아니면 `Atomics.wait`로 100ms씩 동기 대기(Windows·Linux 공통). 120초를 넘기면 잠금 경로를 담은 오류를 던지고, 잠금은 `finally`에서 푼다.
+- **스탬프와 판정**: `${serviceDir}/dist/.build-stamp`(JSON)에 `src` 아래 `.ts`의 최신 `mtimeMs`·파일 수와 `tsconfig.build.json`의 `mtimeMs`를 적는다. 복원 도구가 mtime을 바꿔도 적힌 값과 지금 값을 비교하므로 캐시에 속지 않는다. `dist/main.js`가 있고 값이 같으면 `'fresh'`, 아니면 스탬프를 먼저 지우고 tsbuildinfo가 있으면 지우고 `build()` 뒤 `writeFileSync(tmp)`→`renameSync`로 스탬프를 쓰고 `'built'`. tsc가 던지면 스탬프 없이 던진다.
+- **`buildDist`**: 기존 `let built`는 그대로 두고 `ensureDistBuilt()`를 부른다. 기존 오류 문구(`core-svc 빌드 실패: …`)·tsc 인자·`cwd`·stdio는 그대로다. `dist` 삭제, `fileParallelism: false`, `package.json` build·Vitest 설정 변경, 제품 코드의 잠금, 스탬프의 소스 내용 해시(매 시험 `src` 전체 읽기 비용)는 하지 않는다.
+
+## 5. 시험 계획
+
+`services/core-svc/test-int/media-support.int.test.ts`(새) 하나에 `FIXCD ①`~`③`을 둔다. 통합 설정이 `*.int.test.ts`만 모으므로 이 이름을 쓰고, 실제 `dist` 대신 `mkdtemp` 임시 폴더에서 돈다.
+
+| ID | 지킬 것 | 기준 트리 |
+| --- | --- | --- |
+| `FIXCD ①` | 낡은 `dist/main.js`·낡은 스탬프·tsbuildinfo를 둔 임시 폴더에서 가짜 `build`를 부른다. build는 그때 tsbuildinfo가 없음을 확인하고 새 `main.js`를 쓴다. `'built'` + 스탬프가 지금 값과 같고, 다시 부르면 `'fresh'`·build 1회 | `ensureDistBuilt` 없음 → `expected undefined to be 'function'` |
+| `FIXCD ②` | 임시 폴더에서 `node` 자식 둘을 동시에 띄워 각자 준비 파일을 쓴 뒤 `ensureDistBuilt`를 부른다. 가짜 build는 시작 줄을 남기고 두 준비 파일(최대 5초) 뒤 300ms 더 머물고 끝 줄을 남긴다. 시작 줄 1개, `'built'`/`'fresh'` 하나씩, 끝 코드 0 | 같음 |
+| `FIXCD ③` | 가짜 build가 던지면 던지고 스탬프가 없다. 성공 build로 다시 부르면 `'built'`·스탬프 생김, 잠금이 남지 않아 멈추지 않는다 | 같음 |
+
+- ②는 **진짜 OS 프로세스 둘**이다. `node`가 Node 24 타입 지우기로 `media-support.ts`를 직접 import하고(필요하면 `--experimental-strip-types`), `spawn(process.execPath, ['-e', …])`로 셸 없이 띄운다. 준비 파일 대기는 가짜 build가 잠금을 쥐는 시간을 만드는 장치이지 고정 대기가 아니다.
+- 실제 게이트는 A5다. ①~③은 단위를 빠르게 지키고 A5는 자식이 실제 컨트롤러를 읽는 끝을 지킨다. 시험 담당은 새 파일만 먼저 넣어 기준 실패를 `## 8`에 적은 뒤 `media-support.ts`를 고쳐 ①②③을 통과시키고, 두 파일을 한 시험 커밋으로 낸다.
+
+## 6. 손댈 파일
+
+| 역할 | 파일 | 바꿀 것 |
+| --- | --- | --- |
+| 계획 | `docs/review/plans/FIX-core-dist-2026-12-10.md` | 이 문서만 |
+| 시험 | `services/core-svc/test-int/media-support.int.test.ts`(새) | `FIXCD ①`~`③` |
+| 시험 | `services/core-svc/test-int/media-support.ts` | `ensureDistBuilt`·잠금·스탬프, `buildDist` 얇게 |
+| 리뷰·기록 | 같은 계획 파일 / 기록 문서 | `### 시험 리뷰` / R-998 |
+
+- 이 작업 폴더에는 `node_modules`가 없다. 시험 담당이 `corepack pnpm install --frozen-lockfile`로 설치한다(잠금 파일 불변). `media-support.ts`는 `test-int/` 아래라 roles-check가 시험 파일로 본다.
+
+## 7. 차례와 게이트
+
+계획(`docs(plan)`) → 시험(`test(core)`, 기준 실패 기록 → 고침) → 시험 리뷰(`docs(review)`) → 기록(`docs(records)`). 게이트(각 역할 커밋 뒤, 저장소 뿌리):
+
+```bash
+corepack pnpm install --frozen-lockfile
+pnpm --filter @peaket/core-svc test:integration test-int/media-support.int.test.ts
+pnpm --filter @peaket/core-svc test:integration test-int/search-bat166.int.test.ts
+pnpm --filter @peaket/core-svc test:integration test-int/startup-db-role.int.test.ts
+pnpm exec turbo run typecheck --filter=@peaket/core-svc
+pnpm lint
+python -X utf8 tools/doc-check/check_all.py
+node tools/ci/roles-check.mjs --base origin/develop --head HEAD
+```
+
+- **focused**: 기준 3 실패 → 고친 뒤 3 통과. Docker 불필요.
+- **A5**: 실제 PostgreSQL 18, 약 9분. Docker가 없으면 건너뛰지 않고 실패한다. 이 시험 통과가 끝 판정이다.
+- **나머지**: `startup-db-role` 우선, 나머지 다섯은 가능한 범위에서. 시간이 되면 전체(약 19분). 못 돌린 시험은 `## 8`에 이름·까닭.
+- **검사**: typecheck는 `test-int`까지 보고, lint·doc-check(오류 0)·roles-check(계획만일 때 `[구성]` 실패는 정상, 시험·리뷰 뒤 초록)를 돌린다.
+
+## 8. 실패 확인
+
+계획 담당은 `node_modules`가 없어 실행하지 못했다. 시험 담당이 2026-12-10 설치 뒤 채운다.
+
+| 검사 | 결과 | 근거 |
+| --- | --- | --- |
+| CI 48429491810 `core-svc test:integration` | A5 실패, `does not provide an export named 'InternalNotifyTicketController'`; 같은 SHA 재실행도 같은 지점 | 3절 |
+| focused(기준 트리) | (채운다: ①②③ 실패 문장) | 2026-12-10 |
+| focused(고친 뒤) | (채운다: 3 통과, 소요) | 2026-12-10 |
+| A5(고친 뒤) | (채운다: 통과, 소요) | 2026-12-10 |
+| 나머지 사용처 | (채운다: 돌린 파일·결과·못 돌린 까닭) | 2026-12-10 |
+
+- 기준 트리 ①②③은 `ensureDistBuilt`가 없어 첫 단언에서 실패한다. 실패 문장과 고친 뒤 통과 이유를 잠금·스탬프 값으로 적는다.
+- 로컬 기준 트리 A5는 tsc가 전체를 다시 내면 통과할 수 있다. 재현 못 하면 그 사실과 함께 ②를 경쟁의 결정적 근거로 적는다. 통과를 꾸미지 않는다.
+- 고친 뒤 A5가 통과해도 ②의 시작 줄 1개로 tsc가 실행당 한 번만 돌았는지 함께 본다.
+
+## 9. 리뷰
+
+### 계획 자체 점검
+
+- 잠금이 스탬프 확인·tsbuildinfo 삭제·tsc·스탬프 쓰기를 모두 감싸고 `finally`에서 풀린다. 스탬프는 빌드 전에 지우고 성공 뒤에만 쓴다.
+- `dist` 삭제를 주 해법에서 뺐고(다른 아이가 읽는 파일이 사라지는 새 경쟁), `fileParallelism: false`는 약 19분 직렬화라 채택하지 않는다. 시험은 실제 `dist`를 건드리지 않고, ②는 OS 프로세스 둘로 확인한다.
+
+### 시험 리뷰
+
+- (시험 리뷰 담당이 채운다. 잠금·스탬프의 원자성, 성공 뒤 스탬프, 실패 뒤 잠금 해제, ②의 두 프로세스, `skip`·`only`·`retry`·고정 대기 없음, `## 8`의 실제 출력을 본다.)
+
+## 기록
+
+- **R-998(기록 담당, 2026-12-10)**: 계획 → 시험(기준 실패) → 시험 리뷰 → 기록 순서와 `buildDist`의 잠금·스탬프 결과를 `docs/PROGRESS.md` R-998 줄에 남긴다. 정합 표·요약의 R-998 행은 합치기 뒤 전체 감독의 `records.mjs` 몫이다.
+
+## 10. 열차 메모
+
+- 이 고침은 `dad12dfc2`(R-991 기록) 위에 있고 R-991 CI를 막는다. **두 번째 열차(T3·partner·reauth)보다 먼저 합치거나, 열차가 이 커밋 위로 rebase한다.** 시험만 묶음이라 구현 없이 시험·시험 리뷰만 쌓이고, 열차의 다른 후속과 섞지 않는다. `develop`이 움직였으면 기록 담당이 푸시 전에 rebase 여부를 감독에게 확인한다.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ses_da27a147bffeBU1V37qeDjgbp4 | deepseek-v4.1-flash | 2026-12-10T10:04:00+09:00 | 2026-12-10T10:32:00+09:00 |
+
+- 각 역할은 자기 커밋에서 자기 줄을 더한다. `roles-check`가 `Role`·`Agent-Session`과 대조한다(기록 제외).
+
+## 감독에게
+
+1. **경쟁 가설 확인**: ②가 두 OS 프로세스를 동시에 넣고 가짜 build가 두 준비 파일을 기다리게 해, 잠금이 없으면 시작 줄이 둘이 되는 창을 만든다. 실제 재현은 합치기 뒤 A5 한 번. 캐시 가설도 같은 설계로 막는다.
+2. **최종안**: `buildDist` → `ensureDistBuilt`(잠금 → 스탬프 확인 → 스탬프·tsbuildinfo 지우기 → tsc → 성공 스탬프). `dist` 삭제·`fileParallelism: false`는 쓰지 않는다.
+3. **CI 시간**: 지금은 워커마다 tsc, 고친 뒤에는 실행당 한 번이다. 첫 워커가 도는 동안 나머지는 기다린다. 잠금 상한 120초가 `beforeAll`의 `hookTimeout` 120초와 같아 아주 느린 날은 대기 워커의 훅이 먼저 끝날 수 있으니, 그때는 해당 `beforeAll` 한도를 올린다.
+4. **범위**: tsbuildinfo는 지우기만 하고 `package.json` build는 고치지 않는다. turbo가 남긴 것은 `buildDist`가 지운다. Docker가 있으면 전체(약 19분)가 가장 강한 게이트, 없으면 A5 + `startup-db-role` + focused로 닫고 못 돌린 시험을 `## 8`에 남긴다.
