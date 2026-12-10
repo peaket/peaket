@@ -236,40 +236,54 @@ export function setup() {
 }
 
 /**
- * VU 안의 구매 세션. 준비(setup)가 연 코호트 0의 5,000개 입장 토큰을 그대로 쓰고,
- * 36분마다 다음 코호트(계정 5,000개씩)는 처음 쓸 때 한 번만 새로 입장한다(토큰 수명 45분).
+ * VU 안의 구매 세션. 준비(setup)가 연 5,000개 토큰은 **예열 전용**이다.
+ * 본구간은 시작 시각에 코호트 0 계정을 새로 입장시키고, 36분마다 다음 코호트(계정 5,000개씩)도
+ * 처음 쓸 때 한 번만 새로 입장한다(토큰 수명 45분, 예열 30분은 수명에 넣지 않는다, IR-01).
  * 같은 회차에 이미 입장한 계정의 재진입은 409 already-admitted로 막히므로 계정마다 한 번만 입장한다.
  */
 const sessions = new Map();
 
 /** 실행 경과(초)의 코호트 계정과 회전 번호. 공식 T1: 36분 코호트·1석·6회전(30초 다시 잡기) */
 function accountAt(iterationInTest) {
-  // main 시나리오의 시작 시각(epoch ms)부터 센다. 예열은 30분이라 코호트 0 안이다
+  // main 시나리오의 시작 시각(epoch ms)부터 센다. 본구간 첫 토큰의 나이도 본구간 시작부터다
   const elapsedSec = Math.max(0, (Date.now() - exec.scenario.startTime) / 1000);
   const cohort = cohortIndexAt(elapsedSec) ?? 0;
   return { account: accountOf(cohort, iterationInTest % USERS), rotation: Math.floor(iterationInTest / USERS) };
 }
 
-function sessionFor(account, data) {
+/**
+ * 계정의 세션. `fresh`면 캐시와 예열 토큰을 쓰지 않고 새로 입장한다(401 복구).
+ * 본구간(`main`)은 setup 토큰을 쓰지 않는다. setup 토큰은 예열 30분 전에 열려 45분 수명을
+ * 본구간 15분 만에 넘길 수 있다(IR-01).
+ */
+function sessionFor(account, data, fresh = false) {
   const now = Date.now();
-  const s = sessions.get(account);
-  if (s) return s;
-  const token = data.tokens?.[account];
+  // 예열 시나리오가 계획(WARM_S)을 넘겨 돌고 있으면(단계 초과·가짜 시계) 예열 토큰과 세션은 쓸 수 없다.
+  // 본구간은 이름으로 가르고, 예열 초과도 본구간으로 본다(IR-01)
+  const warmOver = exec.scenario.name === 'warm' && now >= (exec.scenario.startTime ?? 0) + WARM_S * 1000;
+  const pastWarm = exec.scenario.name === 'main' || warmOver;
+  if (!fresh) {
+    const s = sessions.get(account);
+    // 예열에서 만든 세션은 본구간에 그대로 쓰지 않는다(예열 토큰 나이 30분)
+    if (s && !(pastWarm && s.warm)) return s;
+    if (s) sessions.delete(account);
+  }
+  const token = !fresh && !pastWarm ? data.tokens?.[account] : undefined;
   if (typeof token === 'string') {
     const at = data.openedAt?.[account] ?? now;
-    const opened = { session: new V1Session(account, token), at };
+    const opened = { session: new V1Session(account, token), at, warm: true };
     sessions.set(account, opened);
     return opened;
   }
-  // 코호트 1~9는 본구간 안에서 처음 쓸 때 입장한다(준비 꼬리표라 판정 창 밖이다)
+  // 본구간 코호트 0~9는 처음 쓸 때 입장한다(준비 꼬리표라 판정 창 밖이다)
   const opened = admitAndOpen(EVENT_ID, account, { phase: 'prep', waitS: 120 });
   if (!opened) {
     setupFailed.add(1, { target: TARGET });
     return undefined;
   }
-  const fresh = { session: new V1Session(account, opened.admissionToken), at: now };
-  sessions.set(account, fresh);
-  return fresh;
+  const freshSession = { session: new V1Session(account, opened.admissionToken), at: now, warm: !pastWarm };
+  sessions.set(account, freshSession);
+  return freshSession;
 }
 
 let loggedRecords = 0;
@@ -288,15 +302,17 @@ function seatsFor(account, rotation, holdSize) {
   return seatPairAt({ user: account, iteration: rotation, holdSize, seats: SEAT_COUNT, rotations: SEAT_ROTATIONS }).map(v1SeatUuid);
 }
 
-function holdAndRelease(account, rotation, data, order = false) {
-  const s = sessionFor(account, data);
+function holdAndRelease(account, rotation, data, order = false, retry = 0) {
+  // 401 복구는 만료 토큰을 다시 쓰지 않고 새 입장으로 한 번만 바꾼다(IR-01)
+  const s = sessionFor(account, data, retry > 0);
   if (!s) return;
   const seats = seatsFor(account, rotation, order ? SEATS_PER_ORDER : HOLD_SIZE);
   const started = Date.now();
   const held = s.session.call('POST', `/v1/events/${EVENT_ID}/holds`, { seatIds: seats }, { route: 'hold', name: 'hold', expected: [201, 409, 422], base: HOLD_BASE });
   if (held.status === 401) {
-    // 입장 토큰 만료(45분)다. 재입장은 q:adm에 막히므로 같은 반복에서 다시 시도하지 않는다(다음 반복이 새 세션을 만든다)
+    // 입장 토큰 만료(45분)다. 만료 토큰을 버리고 새 입장 토큰으로 같은 요청을 한 번만 다시 보낸다
     sessions.delete(account);
+    if (retry === 0) return holdAndRelease(account, rotation, data, order, 1);
     scenarioErrors.add(1);
     return;
   }
@@ -324,7 +340,8 @@ function holdAndRelease(account, rotation, data, order = false) {
 }
 
 function pay(account, data, retry = 0) {
-  const s = sessionFor(account, data);
+  // 401이면 만료 토큰을 다시 쓰지 않고 새 입장으로 한 번만 바꾼다(IR-01과 같은 규칙)
+  const s = sessionFor(account, data, retry > 0);
   if (!s) return;
   // 결제는 주문마다 2석을 잡는다. 좌석 풀을 넘는 계정 번호는 슬롯으로 접어 같은 자리를 다시 쓰지 않게 한다
   const slots = Math.max(1, Math.floor(SEAT_COUNT / SEATS_PER_ORDER));
