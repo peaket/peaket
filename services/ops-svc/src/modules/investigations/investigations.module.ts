@@ -51,6 +51,8 @@ export interface InvestigationsModuleDeps {
   readonly fraudTickets?: Pick<FraudTicketDirectory, 'listForAction'>;
   /** SCR-071 연결 그래프·IP 원문(IR-01). F-04-16이 실제 조사 원천을 붙인다. */
   readonly graph?: import('./domain/ports.js').FraudGraphSource;
+  /** IP 원문 하루 상한(계정·UTC). 없으면 원문 열기를 503으로 닫는다. */
+  readonly graphLimiter?: import('./domain/ports.js').IpRevealLimiter;
   /** F-04-14 증거 묶음·외부 게시물 포트 묶음. 없으면 새 경로를 열지 않는다(기준 트리 404) */
   readonly evidence?: EvidenceBundlesDeps;
   /** AppModule이 FraudActions와 같은 인스턴스를 쓰기 위해 미리 만든 서비스. 없으면 evidence로 만든다 */
@@ -89,6 +91,7 @@ export class InvestigationsModule {
           ...(deps.fraudCopies ? { copies: deps.fraudCopies } : {}),
           ...(deps.fraudTickets ? { tickets: deps.fraudTickets } : {}),
           ...(deps.graph ? { graph: deps.graph } : {}),
+          ...(deps.graphLimiter ? { graphLimiter: deps.graphLimiter } : {}),
           replay: deps.replay ?? new UnavailableInvestigationReplaySource(),
           ...(evidenceServices
             ? {

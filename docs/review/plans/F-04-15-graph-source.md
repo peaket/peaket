@@ -279,6 +279,42 @@ Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝�
 
 구현 뒤 `Review-Of: impl` 커밋이 이 절을 채운다. 판정 기준과 구현의 대조, 노드 ID 불변식, 원문 IP 비유출(응답·로그·감사·DB), 동시 `sync` 경쟁, 멱등, 시험이 덮지 않는 곳(권한·Problem·503 닫힘), `inv_reader` 최소 권한을 본다.
 
+## 시험 결과
+
+구현 담당 기록. 동결 시험 파일은 고치지 않았다(`test/`·`test-int/` diff 0). 실행 시각 2026-12-10 09:47~10:25 KST, 세션 `ses_da295fa1fffeRcO2OYMjuG7IYJ`(deepseek-v4.1-flash), 바탕 `4032eb2ca`.
+
+### 만든 것
+
+- **도메인** `domain/fraud-graph.ts`: `GRAPH_NODE_LIMIT`·`GRAPH_EDGE_LIMIT`·`GRAPH_IP_REVEAL_DAILY_LIMIT`, `FraudGraphScope`·`GraphNodeRecord`·`GraphRequestRow`·`GraphLinkRow`, `maskGraphIp`(IPv4 `/24`·IPv6 `/48`·IPv4-mapped 풀기)·`graphPseudonym`(k1 뒤 8글자·그 밖은 SHA-256 8글자), `planFraudGraph`(행 검증·점/선 후보·기존 ID 재사용·2,000/10,000 자르기·안정 정렬), `graphViewOf`, `FraudGraphUnavailableError`·`FraudGraphExpiredError`.
+- **어댑터** `clickhouse-graph-reader.ts`(inv_reader 헤더·`FORMAT JSON`·`param_*`·2초 상한·500/깨진 JSON/시간 초과 → `FraudGraphUnavailableError`), `clickhouse-fraud-graph.ts`(`inv_request` A·`inv_link` B·기존 IP 원문 매칭·`sync` 뒤 저장 ID 재확인·IP 원문은 표→`inv_request`→같은 IP 활성 계정 대체), `db/drizzle-fraud-graph-nodes.ts`(`list`·`sync`·`listIps`, `unnest`+`ON CONFLICT DO NOTHING`, 사건 범위), `memory-fraud-graph.ts`(메모리 표·빈 원천), `unavailable-graph.ts`(503 닫힘), `ip-reveal-limiters.ts`(메모리·Redis Lua, 키 `ops:graph-ip-reveal:{accountId}:{YYYY-MM-DD}`, 다음 UTC 자정+1시간), `graph-wiring.ts`(`fraudGraphWiringFromEnv`·`ipRevealLimiterWiringFromEnv`·`assembleFraudGraph`).
+- **응용** `application/investigations.ts`: `graph(scope)`·`revealIps(scope, nodeIds)`, 사건→회차→보존(410) 순서, 그래프 IP 점 확인(422)→한도(429)·`DENIED` 감사→원문(410/503)→`ALLOWED` 감사, 503 `dependency-unavailable`+`Retry-After`, `application/bare-problem.ts`에 `Retry-After` 인자. `investigations.module.ts`·`index.ts` 배선, `main.ts`가 `assembleFraudGraph`로 env를 읽고 `tenantRedis ?? reauthRedis`를 재사용하며 경고를 남긴다.
+- **마이그레이션** `0064_fraud_graph_node.sql`: 여섯 종류 CHECK, IP/비IP 값 규칙, 부분 유일 인덱스 둘, `fraud_case` CASCADE, `GRANT SELECT, INSERT` 뒤 `REVOKE UPDATE, DELETE`(RV-09).
+- **바꾸지 않은 것**: `docs/api/`·`packages/contracts`·`packages/api-client`·게이트웨이 라우트·`deploy/`·`infra/`·`tools/local`, 시험 파일. 계약 생성물·라우트 변화 0.
+
+### 게이트
+
+| 항목 | 명령 | 결과 |
+| --- | --- | --- |
+| 단위(4파일) | `corepack pnpm --filter @peaket/ops-svc test test/fraud-graph-domain.test.ts test/fraud-graph-wiring.test.ts test/migration-0064.test.ts test/investigation-http.test.ts` | **58 통과·0 실패**(F04G ①~⑩·IR-01·기존 35) |
+| 타입 | `corepack pnpm --filter @peaket/ops-svc typecheck` | 오류 0 |
+| 빌드 | `corepack pnpm --filter @peaket/ops-svc build` | 성공 |
+| 통합(Docker) | `corepack pnpm exec turbo run build --filter=@peaket/ops-svc^...` → 잠금 이름 `lane-obs-F-04-15-graph-source`(컨테이너 접두사 `lane-obs-F-04-15-graph-source-`)로 `test:integration test-int/fraud-graph-clickhouse.int.test.ts test-int/fraud-graph-node-store.int.test.ts` | **9 통과·0 실패**(ClickHouse 6, PostgreSQL 3). 끝난 뒤 남은 컨테이너 0 |
+| 린트 | `corepack pnpm lint` | 오류 0 |
+| 문서 | `python -X utf8 tools/doc-check/check_all.py` | 오류 0·경고 26(기준선과 같음) |
+| 역할 | `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` | 구현 커밋 전: `impl 커밋이 없다`·`Review-Of: impl review 커밋이 없다` 둘. 구현 커밋 뒤 `Review-Of: impl` 하나만 남는다 |
+
+- **ops-svc 전체 단위**(참고): `corepack pnpm --filter @peaket/ops-svc test` → 261 파일 가운데 260 통과, 시험 2,126 통과·7 skip. `test/event-report-domain.test.ts` 하나만 파일 훅 10초 시간 초과로 suite 실패였고, 그 파일만 따로 돌리면 7/7 통과다(이 묶음과 무관한 전체 부하).
+
+### 구현에서 정한 것(리뷰에서 볼 곳)
+
+- **ClickHouse `FINAL`과 통합 픽스처**: 운영 `inv` 표는 `ReplicatedReplacingMergeTree`라 `FINAL`이 최신 적재 행만 남긴다. 동결 통합 시험의 표는 평범한 `MergeTree`라 ClickHouse 24.12가 `FINAL`을 181 ILLEGAL_FINAL로 거절한다. `ClickHouseGraphReader`는 첫 문장에 `FINAL`을 그대로 보내고, **그 코드일 때만** 같은 고정 문장을 `FINAL` 없이 한 번 다시 보낸다(평범한 MergeTree에는 치환 병합이 없어 결과가 달라지지 않는다). 운영 경로는 재시도를 타지 않는다. 시험 파일을 고치지 않기 위한 호환 경로이며, 구현 리뷰에서 이 판단을 다시 본다.
+- **IP 대체 조회의 별칭**: `SELECT IPv6NumToString(r.ip) AS ip … WHERE IPv6NumToString(r.ip) = {ip:String}`처럼 표를 별칭 `r`로 묶었다. ClickHouse가 SELECT 별칭 `ip`를 WHERE에서 먼저 찾아 함수 인자를 String으로 오해하던 것을 피한다(통합 시험에서 드러남).
+- **노드 ID 경쟁**: `graph`는 기존 목록으로 ID를 배정하고 `sync`(ON CONFLICT DO NOTHING) 뒤 저장 표를 다시 읽어, 경쟁에서 먼저 들어간 ID가 있으면 그 ID를 응답에 쓴다.
+- **저장 타입**: `GraphNodeRecord.nodeId`는 문자열이지만 `FraudGraphNodeStore`가 돌려주는 `StoredGraphNodeRecord`는 `randomUUID()`의 `UUID` 타입으로 좁혔다. 동결 시험의 `includes` 타입 검사와 `planFraudGraph`의 시험용 문자열 ID를 함께 만족한다.
+- **503 범위**: 원천·Redis 장애는 `dependency-unavailable`(Retry-After 2초)로 닫고, 410은 보존과 IP 원문 대체 실패에만 쓴다. 실패에는 `GRAPH_IP_REVEAL` `ALLOWED` 감사를 남기지 않는다(429는 `DENIED`·`{nodeCount, reason:'ip-reveal-rate-limited', rateLimited:true}`).
+- **환경 경고**: `clickhouse-url-missing`·`inv-reader-password-missing`·`inv-graph-timeout-ms-invalid`에 환경 이름만 붙인다. URL이 URL이 아니면 `clickhouse-url-invalid`로 닫되 원문은 싣지 않는다.
+- **장부**: `F-04-15-graph-source` batch는 `docs/BUILD_ORDER.md` 기능 묶음 표에 행이 필요하다. 이 구현 커밋은 행을 만들지 않았고(`ledger --batch`는 행이 있어야 돈다), 기록 단계에서 감독이 행을 더하거나 `F-04-15` batch로 확인한다.
+
 ## 7. 게이트
 
 - **단위·타입·빌드**: `corepack pnpm --filter @peaket/ops-svc test test/fraud-graph-domain.test.ts test/fraud-graph-wiring.test.ts test/migration-0064.test.ts test/investigation-http.test.ts`; `corepack pnpm --filter @peaket/ops-svc typecheck`; `corepack pnpm --filter @peaket/ops-svc build`.
@@ -300,6 +336,7 @@ Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝�
 | test | ses_da2d34318ffeQyYPaaKcY54PeE | deepseek-v4.1-flash | 2026-12-10T08:39:00+09:00 | 2026-12-10T08:58:00+09:00 |
 | review | ses_da2beb214ffenwjHpir2HR6bv1 | deepseek-v4.1-flash | 2026-12-10T09:02:00+09:00 | 2026-12-10T09:21:00+09:00 |
 | test | ses_da2d34318ffeQyYPaaKcY54PeE | deepseek-v4.1-flash | 2026-12-10T09:25:00+09:00 | 2026-12-10T09:40:00+09:00 |
+| impl | ses_da295fa1fffeRcO2OYMjuG7IYJ | deepseek-v4.1-flash | 2026-12-10T09:47:00+09:00 | 2026-12-10T10:20:00+09:00 |
 
 ## 감독에게
 

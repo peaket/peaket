@@ -65,6 +65,7 @@ import {
   LoggingFraudOpsEvent,
   LoggingInvestigationAccess,
   UnavailableTransferLocks,
+  assembleFraudGraph,
   assembleInvForensics,
   startFraudActionSweep,
   startFraudClusterCandidateSweep,
@@ -77,6 +78,7 @@ import {
   AuditFraudApproverIdentity,
   AdminFraudApproverDirectory,
   DrizzleFraudEvidenceStore,
+  DrizzleFraudGraphNodeStore,
   EvidenceBundles,
   ExternalPosts,
   PendingMalwareScanner,
@@ -278,6 +280,15 @@ const fraudPriority = priority
   ? new ResolveFraudObjection(new GrantPriority(priority.purchase, priority.copies), new WithdrawPriority(priority.purchase, priority.copies))
   : undefined;
 const investigationStore = new DrizzleInvestigationStore(database);
+// F-04-15 SCR-071 연결 그래프: inv ClickHouse 원천(자격이 있을 때)과 IP 원문 하루 한도.
+// Redis는 이미 만든 tenantRedis(없으면 reauthRedis)를 그대로 쓰고 새 연결을 열지 않는다. 노드 ID 대응표는 ops DB 0064다.
+const graphRedis = tenantRedis ?? reauthRedis;
+const fraudGraph = await assembleFraudGraph({
+  env: process.env,
+  ...(graphRedis ? { redis: graphRedis } : {}),
+  nodeStore: new DrizzleFraudGraphNodeStore(database),
+  now: () => Date.now(),
+});
 const fraudAlerts = new LoggingFraudAlerts();
 const investigationAccess = new LoggingInvestigationAccess();
 // F-04-12·F-04-19 inv-forensics 조립. CLI 경로가 없으면 Unavailable로 닫고, 있으면 실행기·검증기·기록 고정기를 쓴다.
@@ -348,6 +359,8 @@ const investigations = {
   events: new LoggingFraudOpsEvent(),
   verifier: invForensics.verifier,
   runner: invForensics.runner,
+  graph: fraudGraph.graph,
+  graphLimiter: fraudGraph.graphLimiter,
   now: () => Date.now(),
 };
 // F-04-19 연구 내보내기(동결 로컬). 다섯 환경 값이 없으면 모듈을 만들지 않아 경로가 404다.
@@ -473,6 +486,7 @@ realtimeTable.signals.register(service.metrics.registry);
 realtimeTable.deps.board.setLog(service.logger);
 for (const warning of realtimeTable.warnings) service.logger.warn({}, warning);
 for (const warning of fanLookup.warnings) service.logger.warn({}, warning);
+for (const warning of fraudGraph.warnings) service.logger.warn({}, warning);
 csDispatchSignals.register(service.metrics.registry);
 restrictionDispatchSignals.register(service.metrics.registry);
 notificationTemplateSignals.register(service.metrics.registry);

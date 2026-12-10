@@ -38,6 +38,42 @@ export { CoreFraudEventWindows, FraudEventWindowsUnavailable, onsaleOpensOf } fr
 export { assembleInvForensics, type InvForensicsAssembly } from './adapters/inv-forensics-wiring.js';
 export { MemoryInvestigationStore } from './adapters/memory-investigation-store.js';
 export { UnavailableInvestigationReplaySource } from './adapters/unavailable-replay.js';
+export {
+  GRAPH_EDGE_LIMIT,
+  GRAPH_IP_REVEAL_DAILY_LIMIT,
+  GRAPH_NODE_LIMIT,
+  FraudGraphExpiredError,
+  FraudGraphUnavailableError,
+  graphPseudonym,
+  graphViewOf,
+  maskGraphIp,
+  planFraudGraph,
+  type FraudGraphPlan,
+  type FraudGraphScope,
+  type GraphLinkRow,
+  type GraphNodeRecord,
+  type GraphRequestRow,
+  type PlannedGraphEdge,
+  type PlannedGraphNode,
+} from './domain/fraud-graph.js';
+export { ClickHouseGraphReader, type ClickHouseGraphReaderConfig } from './adapters/clickhouse-graph-reader.js';
+export { ClickHouseFraudGraph, type ClickHouseFraudGraphDeps, type ClickHouseGraphRows } from './adapters/clickhouse-fraud-graph.js';
+export { MemoryFraudGraphNodeStore, MemoryFraudGraphSource } from './adapters/memory-fraud-graph.js';
+export { MemoryIpRevealLimiter, RedisIpRevealLimiter, ipRevealExpiresAtMs, ipRevealLimitKey } from './adapters/ip-reveal-limiters.js';
+export { UnavailableFraudGraphSource, UnavailableIpRevealLimiter } from './adapters/unavailable-graph.js';
+export {
+  DEFAULT_INV_GRAPH_TIMEOUT_MS,
+  MAX_INV_GRAPH_TIMEOUT_MS,
+  MIN_INV_GRAPH_TIMEOUT_MS,
+  assembleFraudGraph,
+  fraudGraphWiringFromEnv,
+  ipRevealLimiterWiringFromEnv,
+  type FraudGraphAssembly,
+  type FraudGraphAssemblyOptions,
+  type FraudGraphSourceWiring,
+  type IpRevealLimiterWiring,
+} from './adapters/graph-wiring.js';
+export { DrizzleFraudGraphNodeStore } from './adapters/db/drizzle-fraud-graph-nodes.js';
 export { DrizzleInvestigationStore } from './adapters/db/drizzle-investigation-store.js';
 export { GrpcTransferLocks, UnavailableTransferLocks } from './adapters/grpc-transfer-locks.js';
 export { GrpcFraudTickets } from './adapters/grpc-fraud-tickets.js';
@@ -145,6 +181,10 @@ export type {
   FraudAppealCopies,
   FraudApprovalRecord,
   FraudApprovalStore,
+  FraudGraphNodeStore,
+  IpRevealDecision,
+  IpRevealLimiter,
+  StoredGraphNodeRecord,
 } from './domain/ports.js';
 export { FraudActions, type FraudActionsDeps, type FraudActionActor } from './application/fraud-actions.js';
 export { AbuseRestrictions, type AbuseRestrictionsDeps } from './application/abuse-restrictions.js';

@@ -1,4 +1,5 @@
 // F-04-12 조사 모듈 포트. 저장소·외부 의존을 도메인에서 떼어 둔다.
+import type { UUID } from 'node:crypto';
 import type {
   FraudCaseRecord,
   FraudCaseStatus,
@@ -15,6 +16,7 @@ import type {
   EvidenceRow,
   ExternalPostRecord,
 } from './fraud-evidence.js';
+import type { FraudGraphScope, GraphNodeRecord } from './fraud-graph.js';
 
 export interface InvestigationStore {
   /** 사건·감사 기록이 같은 트랜잭션에 들어가는지. 메모리 판은 감사기를 받았을 때만 참이다 */
@@ -668,8 +670,31 @@ export interface FraudGraphView {
   readonly truncated: boolean;
 }
 export interface FraudGraphSource {
-  graph(caseId: string): Promise<FraudGraphView>;
-  revealIps(caseId: string, nodeIds: readonly string[]): Promise<readonly { nodeId: string; ip: string }[]>;
+  graph(scope: FraudGraphScope): Promise<FraudGraphView>;
+  revealIps(scope: FraudGraphScope, nodeIds: readonly string[]): Promise<readonly { nodeId: string; ip: string }[]>;
+}
+
+/** 사건·회차·빼지 않은 계정 범위. 어댑터는 이 범위 밖의 회차·계정을 읽지 않는다 */
+export type { FraudGraphScope, GraphNodeRecord } from './fraud-graph.js';
+
+/** fraud_graph_node 대응표. IP 점만 source_request_id로 원문 요청을 찾고, 목록·동기화는 사건 범위다 */
+export interface StoredGraphNodeRecord extends GraphNodeRecord {
+  /** 0064의 node_id는 UUID다. 값에서 계산하지 않고 randomUUID()로 만든다 */
+  readonly nodeId: UUID;
+}
+export interface FraudGraphNodeStore {
+  list(caseId: string): Promise<readonly StoredGraphNodeRecord[]>;
+  /** 응답에 실린 점만 넣는다. 이미 있는 (사건,종류,값)·IP 대표 요청은 그대로 둔다 */
+  sync(caseId: string, nodes: readonly GraphNodeRecord[]): Promise<void>;
+  /** 그 사건의 IP 점 가운데 nodeIds에 든 것만. 다른 사건의 ID는 돌려주지 않는다 */
+  listIps(caseId: string, nodeIds: readonly string[]): Promise<readonly StoredGraphNodeRecord[]>;
+}
+
+export type IpRevealDecision = { readonly allowed: true } | { readonly allowed: false; readonly retryAfterSeconds: number };
+
+/** IP 원문 하루 상한. 계정·UTC 하루 키로 세고 거절은 세지 않는다 */
+export interface IpRevealLimiter {
+  take(i: { accountId: string; points: number; nowMs: number }): Promise<IpRevealDecision>;
 }
 
 /** F-04-14 증거 저장소. 묶음·관리 연속성·내보내기·외부 게시물을 같은 트랜잭션 규칙으로 쓴다. */
