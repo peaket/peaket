@@ -6,7 +6,11 @@
 // 이 파일은 k6 없이 Node 시험으로 도는 순수 함수만 둔다. 제품 서비스 코드가 아니다.
 // 어떤 토큰도 45분을 넘겨 쓰지 않는다: 36분마다 5,000명 코호트를 바꾼다(계정 50,000개).
 
-/** 코호트 계획 정본 값(F-08-5 계획 §6.1). 10 × 36분 = 360분, 토큰 수명 45분 안이다 */
+/**
+ * 코호트 계획 정본 값(F-08-5 계획 §6.1). 10 × 36분 = 360분, 토큰 수명 45분 안이다.
+ * 예열 전용 계정 5,000개(50,000..54,999)를 본구간 계정 50,000개(0..49,999)와 가른다(IR-07).
+ * 예열 계정은 q:adm 재입장 차단에 걸리지 않게 본구간에 쓰지 않는다.
+ */
 export const COHORT = Object.freeze({
   cohorts: 10,
   rotateMin: 36,
@@ -14,7 +18,12 @@ export const COHORT = Object.freeze({
   durationMin: 360,
   tokenLifetimeMin: 45,
   accounts: 50_000,
+  warmupAccounts: 5000,
+  totalAccounts: 55_000,
 });
+
+/** 예열 전용 계정 번호의 시작(50,000). 본구간 계정 0..49,999와 겹치지 않는다 */
+export const WARMUP_ACCOUNT_BASE = 50_000;
 
 const int = (v) => (typeof v === 'number' && Number.isInteger(v) ? v : null);
 
@@ -52,6 +61,17 @@ export function accountOf(cohort, slot) {
   if (!Number.isInteger(cohort) || cohort < 0 || cohort >= COHORT.cohorts) throw new RangeError(`코호트 번호는 0~${COHORT.cohorts - 1}이다: ${cohort}`);
   if (!Number.isInteger(slot) || slot < 0 || slot >= COHORT.usersPerCohort) throw new RangeError(`자리 번호는 0~${COHORT.usersPerCohort - 1}이다: ${slot}`);
   return cohort * COHORT.usersPerCohort + slot;
+}
+
+/**
+ * 예열 전용 계정 번호(50,000..54,999). 본구간 accountOf(0..49,999)와 겹치지 않는다(IR-07).
+ * @param {number} slot 0..4,999
+ */
+export function warmupAccountOf(slot) {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= COHORT.warmupAccounts) {
+    throw new RangeError(`예열 자리 번호는 0~${COHORT.warmupAccounts - 1}이다: ${slot}`);
+  }
+  return WARMUP_ACCOUNT_BASE + slot;
 }
 
 /**

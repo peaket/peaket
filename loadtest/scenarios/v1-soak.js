@@ -11,7 +11,7 @@ import encoding from 'k6/encoding';
 import { check, sleep } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
 import { seatCount, userSeats } from '../lib/seats.mjs';
-import { accountOf, cohortIndexAt, seatPairAt } from '../lib/soak-plan.mjs';
+import { accountOf, cohortIndexAt, seatPairAt, warmupAccountOf, WARMUP_ACCOUNT_BASE } from '../lib/soak-plan.mjs';
 import { v1Headers, v1SeatIds, v1SeatUuid } from '../lib/v1.mjs';
 import {
   admitAndOpen,
@@ -172,11 +172,16 @@ export function setup() {
 
   const tokens = new Array(prepUsers).fill(null);
   const openedAt = new Array(prepUsers).fill(0);
+  // 예열(setup·warm)이 쓴 대기표. 본구간 401 복구가 /entries를 다시 부르지 않고 이 대기표의 /admission을 다시 받는다(IR-07)
+  const preentries = new Array(prepUsers).fill(null);
+  // 예열 전용 계정(50,000..54,999). 본구간 코호트 계정(0..49,999)과 겹치지 않는다(IR-07)
+  const warmAccount = (slot) => warmupAccountOf(slot);
   // 한 묶음(100명)을 사전 검증→진입한다. queue의 503 dependency-unavailable은 짧게 지나가므로
   // 실패한 사람만 한 번 더 보낸다(2026-11-27 r6 묶음 2,600의 503).
-  const enterBatch = (ids) => {
-    const pv = http.batch(ids.map((i) => post(QUEUE_BASE, `/v1/queues/${EVENT_ID}/pre-verifications`, i, {}, 'preverify')));
-    const en = http.batch(ids.map((i, k) => post(QUEUE_BASE, `/v1/queues/${EVENT_ID}/entries`, i, { preverifyToken: jsonOf(pv?.[k])?.preverifyToken ?? '' }, 'entry')));
+  const enterBatch = (slots) => {
+    const accounts = slots.map(warmAccount);
+    const pv = http.batch(accounts.map((account) => post(QUEUE_BASE, `/v1/queues/${EVENT_ID}/pre-verifications`, account, {}, 'preverify')));
+    const en = http.batch(accounts.map((account, k) => post(QUEUE_BASE, `/v1/queues/${EVENT_ID}/entries`, account, { preverifyToken: jsonOf(pv?.[k])?.preverifyToken ?? '' }, 'entry')));
     return en.map((r) => (r?.status === 201 ? jsonOf(r) : undefined));
   };
   for (let from = 0; from < prepUsers; from += PREP_BATCH) {
@@ -195,6 +200,9 @@ export function setup() {
       scenarioErrors.add(1);
       throw new Error(`setup_failed: queue entry 일부 실패(묶음 ${from})`);
     }
+    ids.forEach((slot, k) => {
+      preentries[slot] = entries[k];
+    });
     const maxSeq = Math.max(...entries.map((e) => e.seq));
     const segment = Math.max(0, Math.floor((maxSeq - 1) / 1000));
     const until = Date.now() + 120_000;
@@ -205,7 +213,7 @@ export function setup() {
     }
     let left = ids.map((i, k) => ({ i, e: entries[k] }));
     for (let attempt = 0; attempt < 20 && left.length > 0; attempt += 1) {
-      const ad = http.batch(left.map((x) => post(QUEUE_BASE, `/v1/queues/${EVENT_ID}/admission`, x.i, { queueTicket: x.e.queueTicket }, 'admission')));
+      const ad = http.batch(left.map((x) => post(QUEUE_BASE, `/v1/queues/${EVENT_ID}/admission`, warmAccount(x.i), { queueTicket: x.e.queueTicket }, 'admission')));
       const next = [];
       left.forEach((x, k) => {
         const b = jsonOf(ad[k]);
@@ -218,10 +226,13 @@ export function setup() {
       if (left.length) sleep(0.5);
     }
     const open = ids.filter((i) => tokens[i]);
-    const sn = http.batch(open.map((i) => ['GET', `${PURCHASE_BASE}/v1/events/${EVENT_ID}/seatmap-snapshot`, null, {
-      headers: { ...v1Headers(RUN_TAG, i), 'x-admission-token': tokens[i], 'x-client-ephemeral-key': CLIENT_KEY },
-      tags: { phase: 'prep', route: 'snapshot' },
-    }]));
+    const sn = http.batch(open.map((slot) => {
+      const account = warmAccount(slot);
+      return ['GET', `${PURCHASE_BASE}/v1/events/${EVENT_ID}/seatmap-snapshot`, null, {
+        headers: { ...v1Headers(RUN_TAG, account), 'x-admission-token': tokens[slot], 'x-client-ephemeral-key': CLIENT_KEY },
+        tags: { phase: 'prep', route: 'snapshot' },
+      }];
+    }));
     open.forEach((i, k) => {
       if (sn?.[k]?.status !== 200) tokens[i] = null;
     });
@@ -232,7 +243,7 @@ export function setup() {
     scenarioErrors.add(1);
     throw new Error(`setup_failed: 구매 세션 ${ready}/${prepUsers}`);
   }
-  return { entries: null, tokens, openedAt };
+  return { entries: null, tokens, openedAt, preentries };
 }
 
 /**
@@ -243,12 +254,23 @@ export function setup() {
  */
 const sessions = new Map();
 
-/** 실행 경과(초)의 코호트 계정과 회전 번호. 공식 T1: 36분 코호트·1석·6회전(30초 다시 잡기) */
+/**
+ * 실행 위치의 계정과 회전 번호. 예열은 예열 전용 계정(50,000..54,999), 본구간은 코호트 계정(0..49,999)이다(IR-07).
+ * 공식 T1: 36분 코호트·1석·6회전(30초 다시 잡기).
+ */
 function accountAt(iterationInTest) {
+  const now = Date.now();
   // main 시나리오의 시작 시각(epoch ms)부터 센다. 본구간 첫 토큰의 나이도 본구간 시작부터다
-  const elapsedSec = Math.max(0, (Date.now() - exec.scenario.startTime) / 1000);
+  const elapsedSec = Math.max(0, (now - exec.scenario.startTime) / 1000);
   const cohort = cohortIndexAt(elapsedSec) ?? 0;
-  return { account: accountOf(cohort, iterationInTest % USERS), rotation: Math.floor(iterationInTest / USERS) };
+  // 예열 시나리오가 계획(WARM_S)을 넘겼으면(단계 초과·가짜 시계) 본구간으로 본다(IR-01).
+  // 시계가 시나리오 시작보다 이르면(가짜 시계가 다시 시작한 경우) 아직 예열이다
+  const warmOver = exec.scenario.name === 'warm' && now >= (exec.scenario.startTime ?? 0) + WARM_S * 1000;
+  const beforeStart = now < (exec.scenario.startTime ?? 0);
+  const pastWarm = !beforeStart && (exec.scenario.name === 'main' || warmOver);
+  return pastWarm
+    ? { account: accountOf(cohort, iterationInTest % USERS), rotation: Math.floor(iterationInTest / USERS) }
+    : { account: warmupAccountOf(iterationInTest % USERS), rotation: Math.floor(iterationInTest / USERS) };
 }
 
 /**
@@ -259,19 +281,22 @@ function accountAt(iterationInTest) {
 function sessionFor(account, data, fresh = false) {
   const now = Date.now();
   // 예열 시나리오가 계획(WARM_S)을 넘겨 돌고 있으면(단계 초과·가짜 시계) 예열 토큰과 세션은 쓸 수 없다.
-  // 본구간은 이름으로 가르고, 예열 초과도 본구간으로 본다(IR-01)
+  // 본구간은 이름으로 가르고, 예열 초과도 본구간으로 본다(IR-01). 시계가 시작보다 이르면 아직 예열이다
   const warmOver = exec.scenario.name === 'warm' && now >= (exec.scenario.startTime ?? 0) + WARM_S * 1000;
-  const pastWarm = exec.scenario.name === 'main' || warmOver;
+  const beforeStart = now < (exec.scenario.startTime ?? 0);
+  const pastWarm = !beforeStart && (exec.scenario.name === 'main' || warmOver);
   if (!fresh) {
     const s = sessions.get(account);
     // 예열에서 만든 세션은 본구간에 그대로 쓰지 않는다(예열 토큰 나이 30분)
     if (s && !(pastWarm && s.warm)) return s;
     if (s) sessions.delete(account);
   }
-  const token = !fresh && !pastWarm ? data.tokens?.[account] : undefined;
+  // 예열 계정(50,000..54,999)은 setup 배열의 자리 번호(0..4,999)로 토큰·대기표를 찾는다
+  const warmSlot = account >= WARMUP_ACCOUNT_BASE ? account - WARMUP_ACCOUNT_BASE : null;
+  const token = !fresh && !pastWarm && warmSlot !== null ? data.tokens?.[warmSlot] : undefined;
   if (typeof token === 'string') {
-    const at = data.openedAt?.[account] ?? now;
-    const opened = { session: new V1Session(account, token), at, warm: true };
+    const at = data.openedAt?.[warmSlot] ?? now;
+    const opened = { session: new V1Session(account, token), at, warm: true, entry: data.preentries?.[warmSlot] };
     sessions.set(account, opened);
     return opened;
   }
@@ -281,9 +306,23 @@ function sessionFor(account, data, fresh = false) {
     setupFailed.add(1, { target: TARGET });
     return undefined;
   }
-  const freshSession = { session: new V1Session(account, opened.admissionToken), at: now, warm: !pastWarm };
+  const freshSession = { session: new V1Session(account, opened.admissionToken), at: now, warm: !pastWarm, entry: opened.entry };
   sessions.set(account, freshSession);
   return freshSession;
+}
+
+/**
+ * 401 복구(IR-07): 같은 계정으로 `/entries`를 다시 부르면 q:adm 409 ALREADY_ADMITTED다.
+ * 가진 대기표의 `/admission`만 다시 받아 새 토큰을 만들고, 없으면 복구하지 않는다.
+ * @returns {{ session: V1Session, at: number, warm: boolean, entry: object } | undefined}
+ */
+function recoverSession(account, data, previous) {
+  if (!previous?.entry) return undefined;
+  const body = admitV1(EVENT_ID, account, previous.entry, { phase: previous.warm ? 'warm' : 'main', record: false });
+  if (body?.status !== 'ADMITTED' || typeof body.admissionToken !== 'string') return undefined;
+  const rec = { session: new V1Session(account, body.admissionToken), at: Date.now(), warm: previous.warm, entry: previous.entry };
+  sessions.set(account, rec);
+  return rec;
 }
 
 let loggedRecords = 0;
@@ -302,19 +341,28 @@ function seatsFor(account, rotation, holdSize) {
   return seatPairAt({ user: account, iteration: rotation, holdSize, seats: SEAT_COUNT, rotations: SEAT_ROTATIONS }).map(v1SeatUuid);
 }
 
-function holdAndRelease(account, rotation, data, order = false, retry = 0) {
-  // 401 복구는 만료 토큰을 다시 쓰지 않고 새 입장으로 한 번만 바꾼다(IR-01)
-  const s = sessionFor(account, data, retry > 0);
+function holdAndRelease(account, rotation, data, order = false) {
+  let s = sessionFor(account, data);
   if (!s) return;
   const seats = seatsFor(account, rotation, order ? SEATS_PER_ORDER : HOLD_SIZE);
   const started = Date.now();
-  const held = s.session.call('POST', `/v1/events/${EVENT_ID}/holds`, { seatIds: seats }, { route: 'hold', name: 'hold', expected: [201, 409, 422], base: HOLD_BASE });
+  const hold = () => s.session.call('POST', `/v1/events/${EVENT_ID}/holds`, { seatIds: seats }, { route: 'hold', name: 'hold', expected: [201, 409, 422], base: HOLD_BASE });
+  let held = hold();
   if (held.status === 401) {
-    // 입장 토큰 만료(45분)다. 만료 토큰을 버리고 새 입장 토큰으로 같은 요청을 한 번만 다시 보낸다
+    // 입장 토큰 만료(45분)다. 같은 계정으로 /entries를 다시 부르지 않고 가진 대기표의 /admission만 다시 받는다(IR-07)
+    const previous = s;
     sessions.delete(account);
-    if (retry === 0) return holdAndRelease(account, rotation, data, order, 1);
-    scenarioErrors.add(1);
-    return;
+    s = recoverSession(account, data, previous);
+    if (!s) {
+      scenarioErrors.add(1);
+      return;
+    }
+    held = hold();
+    if (held.status === 401) {
+      sessions.delete(account);
+      scenarioErrors.add(1);
+      return;
+    }
   }
   let ok = check(held, { '홀드 201/409/422': (r) => [201, 409, 422].includes(r.status) });
   if (held.status === 422 && String(held.body).includes('invalid-seat')) scenarioErrors.add(1);
@@ -339,19 +387,29 @@ function holdAndRelease(account, rotation, data, order = false, retry = 0) {
   }
 }
 
-function pay(account, data, retry = 0) {
-  // 401이면 만료 토큰을 다시 쓰지 않고 새 입장으로 한 번만 바꾼다(IR-01과 같은 규칙)
-  const s = sessionFor(account, data, retry > 0);
+function pay(account, data) {
+  let s = sessionFor(account, data);
   if (!s) return;
   // 결제는 주문마다 2석을 잡는다. 좌석 풀을 넘는 계정 번호는 슬롯으로 접어 같은 자리를 다시 쓰지 않게 한다
   const slots = Math.max(1, Math.floor(SEAT_COUNT / SEATS_PER_ORDER));
   const seats = v1SeatIds(GRID, userSeats(GRID, account % slots, SEATS_PER_ORDER));
-  const held = s.session.call('POST', `/v1/events/${EVENT_ID}/holds`, { seatIds: seats }, { route: 'hold', name: 'hold', expected: [201], base: HOLD_BASE });
+  const hold = () => s.session.call('POST', `/v1/events/${EVENT_ID}/holds`, { seatIds: seats }, { route: 'hold', name: 'hold', expected: [201], base: HOLD_BASE });
+  let held = hold();
   if (held.status === 401) {
+    // 홀드와 같은 규칙: 같은 계정 /entries 없이 가진 대기표의 /admission만 다시 받는다(IR-07)
+    const previous = s;
     sessions.delete(account);
-    if (retry === 0) return pay(account, data, 1);
-    scenarioErrors.add(1);
-    return;
+    s = recoverSession(account, data, previous);
+    if (!s) {
+      scenarioErrors.add(1);
+      return;
+    }
+    held = hold();
+    if (held.status === 401) {
+      sessions.delete(account);
+      scenarioErrors.add(1);
+      return;
+    }
   }
   const holdId = held.status === 201 ? jsonOf(held)?.holdId : undefined;
   record(TARGET, 'hold', Date.now(), held.status, typeof holdId === 'string');
