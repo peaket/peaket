@@ -1,0 +1,73 @@
+# 비상 런북 Job(F-02-7-t3). ops-svc가 멈췄을 때 운영자가 서명한 명령 묶음 하나를 보낸다.
+# 정본: docs/features/control-tower.md §5·§14 C-T13·C-T28, docs/runbooks/RB-08.md §4, ADR-0102·ADR-0443·ADR-0449.
+# Argo CD 동기화 밖에서 수동으로만 만든다. 같은 묶음을 다시 보내려면 job.name을 바꿔 새 Job을 만든다.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ required "job.name이 필요하다" .Values.job.name }}
+  namespace: ops-breakglass
+  labels:
+    {{- include "runbook-job.labels" . | nindent 4 }}
+spec:
+  backoffLimit: {{ int .Values.job.backoffLimit }}
+  activeDeadlineSeconds: {{ int .Values.job.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ int .Values.job.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "runbook-job.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ required "serviceAccount.name이 필요하다" .Values.serviceAccount.name }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      priorityClassName: {{ .Values.job.priorityClassName | quote }}
+      nodeSelector: {{- toYaml .Values.job.nodeSelector | nindent 8 }}
+      tolerations: {{- toYaml .Values.job.tolerations | nindent 8 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: runbook
+          image: {{ include "runbook-job.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "dist/runbook-cli.js", "run", "--in", "/bundle/bundle.json"]
+          env:
+            # PEAKET_ENV는 Kyverno가 직접 값을 보므로 ConfigMap 참조가 아니라 값으로 둔다(계획 §3.1)
+            - name: PEAKET_ENV
+              value: {{ required "env(PEAKET_ENV: staging·prod·demo)가 필요하다" .Values.env | quote }}
+            - name: AWS_REGION
+              value: {{ required "awsRegion이 필요하다" .Values.awsRegion | quote }}
+            - name: PEAKET_RUNBOOK_AUDIT_BUCKET
+              value: {{ required "auditBucket(S3 Object Lock 앵커 버킷)이 필요하다" .Values.auditBucket | quote }}
+            # 운영자 공개키 목록은 ConfigMap에서 받는다. 흉내 주소·비밀 참조는 두지 않는다
+            - name: PEAKET_RUNBOOK_COMMANDER_KEYS
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ required "commanderKeys.configMap이 필요하다" .Values.commanderKeys.configMap }}
+                  key: {{ .Values.commanderKeys.key }}
+            - name: PEAKET_PURCHASE_CONTROL_GRPC_ADDRS
+              value: {{ required "controlAddresses.purchase가 필요하다" .Values.controlAddresses.purchase | quote }}
+            - name: PEAKET_ADMISSION_CONTROL_GRPC_ADDRS
+              value: {{ required "controlAddresses.admission이 필요하다" .Values.controlAddresses.admission | quote }}
+            - name: PEAKET_QUEUE_CONTROL_GRPC_ADDRS
+              value: {{ required "controlAddresses.queue가 필요하다" .Values.controlAddresses.queue | quote }}
+            - name: PEAKET_PAYMENT_CONTROL_GRPC_ADDRS
+              value: {{ required "controlAddresses.payment가 필요하다" .Values.controlAddresses.payment | quote }}
+          resources: {{- toYaml .Values.job.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: bundle, mountPath: /bundle, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: bundle
+          configMap:
+            name: {{ required "bundle.configMap이 필요하다(서명한 명령 묶음)" .Values.bundle.configMap }}
+            items:
+              - { key: {{ .Values.bundle.key | quote }}, path: {{ .Values.bundle.key | quote }} }
+        - { name: tmp, emptyDir: {} }

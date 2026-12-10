@@ -112,3 +112,18 @@ output "security_audit_cloudtrail_regions" {
   description = "CloudTrail LookupEvents를 읽는 지역 목록(var.enable_security_audit=false면 null)"
   value       = one(module.security_audit[*].cloudtrail_regions)
 }
+
+output "runbook_audit_bucket_name" {
+  description = "비상 런북 S3 Object Lock 앵커 버킷 이름(var.enable_runbook_breakglass=false면 null)"
+  value       = try(module.runbook_breakglass[0].audit_bucket_name, null)
+}
+
+output "runbook_job_role_arn" {
+  description = "비상 런북 Job이 Pod Identity로 맡는 IAM 역할 ARN(var.enable_runbook_breakglass=false면 null)"
+  value       = try(module.runbook_breakglass[0].job_role_arn, null)
+}
+
+output "runbook_operator_key_aliases" {
+  description = "비상 런북 운영자 키 ID → KMS 별칭(var.enable_runbook_breakglass=false면 null)"
+  value       = try(module.runbook_breakglass[0].operator_key_aliases, null)
+}

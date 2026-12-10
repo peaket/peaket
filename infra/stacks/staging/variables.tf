@@ -176,3 +176,39 @@ variable "enable_security_audit_pod_identity" {
   type        = bool
   default     = false
 }
+
+variable "enable_runbook_breakglass" {
+  description = "F-02-7-t3 비상 런북 운영자 KMS 키·도쿄 복제·Job IAM·S3 Object Lock 앵커 버킷을 만들지. KMS 키 월 비용과 T4 apply 때문에 기본 false다"
+  type        = bool
+  default     = false
+}
+
+variable "enable_runbook_breakglass_pod_identity" {
+  description = "비상 런북 Job 역할을 ops-breakglass/ops-breakglass에 Pod Identity로 붙일지. EKS 클러스터가 생긴 T4에서 켠다"
+  type        = bool
+  default     = false
+}
+
+variable "runbook_operator_ids" {
+  description = "비상 런북 운영자 키 ID 목록(op-key-<임의 값> 꼴의 가명, ADR-0149 결정 5). 개인을 가리키는 값은 넣지 않는다"
+  type        = list(string)
+  default     = []
+}
+
+variable "runbook_operator_role_names" {
+  description = "운영자 키 ID → 그 키로 서명할 IAM 역할 이름(kms:Sign 주체). operator_ids의 키마다 있어야 한다"
+  type        = map(string)
+  default     = {}
+}
+
+variable "runbook_key_admin_role_names" {
+  description = "비상 런북 키 정책 관리 문(DescribeKey·GetKeyPolicy·ScheduleKeyDeletion 등)을 받을 플랫폼 역할 이름 목록"
+  type        = list(string)
+  default     = []
+}
+
+variable "runbook_cloudtrail_s3_bucket_name" {
+  description = "KMS Sign 데이터 사건을 남기는 CloudTrail 로그 버킷 이름. 비면 추적을 만들지 않는다(T4 소유자 몫)"
+  type        = string
+  default     = ""
+}

@@ -38,3 +38,13 @@ enable_security_audit_pod_identity = false
 security_audit_waf_log_bucket_arns = []
 security_audit_waf_log_kms_key_arns = []
 security_audit_cloudtrail_regions  = ["ap-northeast-2", "us-east-1"]
+
+# F-02-7-t3 비상 런북 운영자 KMS 키·도쿄 복제·Job IAM·S3 Object Lock 앵커 버킷(T3). KMS 키 월 비용과 T4 apply 때문에 기본 false다.
+# T4 전에는 켜지 않는다. 키 ID는 op-key-<임의 값> 꼴의 가명만 넣고, 역할 이름은 그 키로 서명할 IAM 역할 이름이다.
+# 켜기·되돌리기: infra/modules/runbook-breakglass/README.md, docs/runbooks/RB-08.md.
+enable_runbook_breakglass           = false
+enable_runbook_breakglass_pod_identity = false
+runbook_operator_ids                = []
+runbook_operator_role_names         = {}
+runbook_key_admin_role_names        = []
+runbook_cloudtrail_s3_bucket_name   = ""

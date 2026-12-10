@@ -413,6 +413,7 @@ allowBuilds: {}             # 설치 스크립트를 허용할 패키지. 빈 �
 ```text
 deploy/
   charts/peaket-service/     공용 Helm 차트(Rollout·Service·PDB·KEDA·NetworkPolicy·ExternalSecret·우선순위. 스트림 작업자는 Service 없는 Deployment 모드와 PodMonitor로 쓴다, docs/streaming.md §13)
+  charts/runbook-job/        비상 런북 Job 차트(수동 적용, Argo 자동 동기화 밖, F-02-7-t3·RB-08)
   workloads/<배포 단위>/values.yaml   배포 단위 기본 값(화면 앱 폴더 `apps/`와 헷갈리지 않게 이름을 바꿨다)
   envs/<환경>/<서비스>.yaml    환경 값(이미지 다이제스트, 복제본, 자원)
   envs/local/demo/            로컬 kind 데모 오버레이(BAT-087: PEAKET_ENV local, :demo 이미지, 포트 붙은 출처)

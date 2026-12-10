@@ -1,0 +1,74 @@
+# 비상 런북 Job 차트 기본값(F-02-7-t3, 계획 docs/review/plans/F-02-7-t3.md §3.1).
+# 배포할 때 env·image.repository·image.digest·bundle.configMap·commanderKeys.configMap·auditBucket은 반드시 채운다.
+# 값 파일이 아니라 `helm upgrade --install`의 --set이나 별도 값 파일로 준다(저장소에 이미지·버킷 값을 두지 않는다).
+
+# PEAKET_ENV. 필수이고 staging·prod·demo 가운데 하나다. Kyverno가 이 값을 직접 본다(값 참조가 아니다)
+env: ""
+
+image:
+  # ECR·GHCR 저장소(예: 000000000000.dkr.ecr.ap-northeast-2.amazonaws.com/runbook)
+  repository: ""
+  # sha256:<64자리 16진수>. Kyverno verifyDigest가 다이제스트 고정을 요구한다
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# 서명한 명령 묶음 ConfigMap(키 아래 bundle.json). /bundle에 읽기 전용으로 붙는다
+bundle:
+  configMap: ""
+  key: bundle.json
+
+# 운영자 공개키 목록 ConfigMap(PEAKET_RUNBOOK_COMMANDER_KEYS). 키 아래 commander-keys.json
+commanderKeys:
+  configMap: ""
+  key: commander-keys.json
+
+# S3 Object Lock 앵커 버킷 이름(감사 sink). 흉내 S3 주소는 받지 않는다
+auditBucket: ""
+# 서울 리전. 감사 sink와 KMS 서명이 이 리전을 쓴다
+awsRegion: ap-northeast-2
+
+# 제어 gRPC 주소 넷. 모두 제어 포트 50061이다(docs/architecture.md §3.2, ADR-0102)
+controlAddresses:
+  purchase: purchase-svc-control.purchase.svc.cluster.local:50061
+  admission: admission-ctrl-control.queue.svc.cluster.local:50061
+  queue: queue-svc-control.queue.svc.cluster.local:50061
+  payment: payment-svc-control.purchase.svc.cluster.local:50061
+
+job:
+  # Job 이름. 같은 묶음을 다시 보낼 때는 새 Job 이름을 쓴다
+  name: runbook
+  # 실패한 파드를 다시 띄우지 않는다(서명·감사는 한 번만 낸다)
+  backoffLimit: 0
+  # 5분 [가정]. 묶음 유효 시간(5분)과 같게 두어 늦게 뜬 파드가 낡은 묶음을 보내지 않게 한다
+  activeDeadlineSeconds: 300
+  # 1시간 [가정]. 운영자가 로그를 본 뒤 사라진다
+  ttlSecondsAfterFinished: 3600
+  # 관제 풀(peaket.io/pool=ops:NoSchedule)에 둔다(ADR-0102 결정 3)
+  priorityClassName: peaket-control
+  nodeSelector:
+    peaket.io/pool: ops
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: ops
+      effect: NoSchedule
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+serviceAccount:
+  # 메시 주체 cluster.local/ns/ops-breakglass/sa/ops-breakglass와 같다(ADR-0449 결정 11)
+  name: ops-breakglass
+  # EKS Pod Identity가 별도 토큰을 쓰므로 쿠버네티스 API 토큰은 붙이지 않는다. T4에서 확인한다
+  automountServiceAccountToken: false
+
+# 운영자가 Job·ConfigMap을 만들고 로그를 보는 Role·RoleBinding(Job을 만드는 비상 역할, ADR-0053 결정 11)
+rbac:
+  enabled: true
+  operatorGroup: peaket-breakglass-operators
+
+# 나가는 쪽만 막는다: 제어 50061(제어 네임스페이스), DNS 53, 공인 443(S3)
+networkPolicy:
+  enabled: true
+  controlNamespaces: [queue, purchase]
+  publicHttps: true
