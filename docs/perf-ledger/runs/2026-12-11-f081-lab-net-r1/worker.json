@@ -1,0 +1,1275 @@
+{
+  "name": "worker",
+  "label": "Worker(OffscreenCanvas)",
+  "reps": 20,
+  "profile": "412×823·배율 2.625·CPU 4배·왕복 150ms·1.6Mbps",
+  "runs": [
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 836.400146484375,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.10000000894069672,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 236,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 5
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 815.300048828125,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.20000000298023224,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 184,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 834.599853515625,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.20000000298023224,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 204,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 818.2998046875,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0,
+      "heapMB": 5.03,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 192,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 797.30029296875,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.19999998807907104,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 188,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 818.39990234375,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.5,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 196,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 815.10009765625,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 200,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 814.5,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 204,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 812.10009765625,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 200,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 817.300048828125,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 196,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 842.300048828125,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 200,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 4
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 800.5,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 184,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 816.89990234375,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 188,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 835.89990234375,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.09999999403953552,
+      "heapMB": 5.03,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 216,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 4
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 799.5,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 200,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 817.60009765625,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 192,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 822.599853515625,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.09999999403953552,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 192,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 812.400146484375,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 184,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 5
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 839.89990234375,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.20000000298023224,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 192,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 818.500244140625,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.10000000894069672,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 188,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37710,
+          "rawBytes": 143397,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    }
+  ],
+  "summary": {
+    "reps": 20,
+    "n": 20,
+    "invalid": [],
+    "provisional": false,
+    "metrics": {
+      "firstPaintMs": {
+        "p75": 822.599853515625,
+        "max": 842.300048828125,
+        "n": 20
+      },
+      "inpMs": {
+        "p75": 16,
+        "max": 16,
+        "n": 20
+      },
+      "lcpMs": {
+        "p75": 200,
+        "max": 236,
+        "n": 20
+      },
+      "cls": {
+        "p75": 0,
+        "max": 0,
+        "n": 20
+      },
+      "messageP95Ms": {
+        "p75": 0.10000000894069672,
+        "max": 0.5,
+        "n": 20
+      }
+    },
+    "longTasks": {
+      "count": 0,
+      "totalMs": 0
+    },
+    "loaf": {
+      "count": 0
+    },
+    "heapMB": {
+      "p75": 5.02,
+      "max": 5.03,
+      "n": 20
+    },
+    "mode": "worker"
+  },
+  "verdict": {
+    "status": "pass",
+    "reasons": [],
+    "metrics": {
+      "firstPaintMs": {
+        "value": 822.599853515625,
+        "limit": 1000,
+        "status": "pass"
+      },
+      "inpMs": {
+        "value": 16,
+        "limit": 200,
+        "status": "pass"
+      },
+      "lcpMs": {
+        "value": 200,
+        "limit": 2500,
+        "status": "pass"
+      },
+      "cls": {
+        "value": 0,
+        "limit": 0.1,
+        "status": "pass"
+      },
+      "messageP95Ms": {
+        "value": 0.5,
+        "limit": 2,
+        "status": "pass"
+      },
+      "longTasks": {
+        "value": 0,
+        "limit": 0,
+        "status": "pass"
+      }
+    },
+    "longTasks": {
+      "count": 0,
+      "totalMs": 0
+    },
+    "provisional": false
+  }
+}

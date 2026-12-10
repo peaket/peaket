@@ -1,0 +1,146 @@
+{
+  "reps": 20,
+  "profile": "412×823·배율 2.625·CPU 4배·왕복 150ms·1.6Mbps",
+  "network": true,
+  "modes": {
+    "worker": {
+      "status": "pass",
+      "reasons": [],
+      "metrics": {
+        "firstPaintMs": {
+          "value": 822.599853515625,
+          "limit": 1000,
+          "status": "pass"
+        },
+        "inpMs": {
+          "value": 16,
+          "limit": 200,
+          "status": "pass"
+        },
+        "lcpMs": {
+          "value": 200,
+          "limit": 2500,
+          "status": "pass"
+        },
+        "cls": {
+          "value": 0,
+          "limit": 0.1,
+          "status": "pass"
+        },
+        "messageP95Ms": {
+          "value": 0.5,
+          "limit": 2,
+          "status": "pass"
+        },
+        "longTasks": {
+          "value": 0,
+          "limit": 0,
+          "status": "pass"
+        }
+      },
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0
+      },
+      "provisional": false
+    },
+    "canvas": {
+      "status": "fail",
+      "reasons": [
+        "메시지 p95 최댓값 5.600000008940697 > 2"
+      ],
+      "metrics": {
+        "firstPaintMs": {
+          "value": 513.199951171875,
+          "limit": 1000,
+          "status": "pass"
+        },
+        "inpMs": {
+          "value": 24,
+          "limit": 200,
+          "status": "pass"
+        },
+        "lcpMs": {
+          "value": 200,
+          "limit": 2500,
+          "status": "pass"
+        },
+        "cls": {
+          "value": 0,
+          "limit": 0.1,
+          "status": "pass"
+        },
+        "messageP95Ms": {
+          "value": 5.600000008940697,
+          "limit": 2,
+          "status": "fail"
+        },
+        "longTasks": {
+          "value": 0,
+          "limit": 0,
+          "status": "pass"
+        }
+      },
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0
+      },
+      "provisional": false
+    }
+  },
+  "transfer": {
+    "worker": {
+      "layout": {
+        "encodings": {
+          "br": 0,
+          "gzip": 0,
+          "identity": 0,
+          "none": 20
+        },
+        "maxBytes": null,
+        "maxRawBytes": null
+      },
+      "assets": {
+        "maxBytes": 37710,
+        "maxRawBytes": 143397
+      }
+    },
+    "canvas": {
+      "layout": {
+        "encodings": {
+          "br": 0,
+          "gzip": 0,
+          "identity": 0,
+          "none": 20
+        },
+        "maxBytes": null,
+        "maxRawBytes": null
+      },
+      "assets": {
+        "maxBytes": 368,
+        "maxRawBytes": 750
+      }
+    }
+  },
+  "cache": {
+    "worker": {
+      "runs": 20,
+      "cached": 20,
+      "missed": 0,
+      "refetched": 0
+    },
+    "canvas": {
+      "runs": 20,
+      "cached": 20,
+      "missed": 0,
+      "refetched": 0
+    }
+  },
+  "compare": {
+    "heapReduction": 0.2205,
+    "secondary": [
+      "heapReduction"
+    ],
+    "note": "힙 감축률은 보조 숫자다(ADR-0096). Worker 첫 그림·풀기 몫에는 CPU 4배가 걸리지 않으므로 PoC judgeK5의 ×4 보정값을 함께 보고, 원값과 섞지 않는다"
+  }
+}

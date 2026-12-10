@@ -1,0 +1,58 @@
+{
+  "run_id": "2026-12-11-f081-lab-net-r1",
+  "kpi": "FE-T10",
+  "version": "v1",
+  "profile": "local-lab",
+  "scale": {
+    "users": null,
+    "arrival_rps": null,
+    "duration_s": null,
+    "warmup_s": 0
+  },
+  "scenario": {
+    "path": "tools/web-checks/seats/lab.spec.mjs",
+    "args": "PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab",
+    "open_model": true
+  },
+  "commit": {
+    "code": "ba38c0299e5ab3ae94e681e65d945365db2d47ce",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": null,
+  "host": null,
+  "generator": {
+    "description": null,
+    "dropped_iterations": null
+  },
+  "started_at": "2026-12-10T22:18:54Z",
+  "ended_at": "2026-12-10T22:21:18Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": null,
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "infra": "infra.txt",
+    "extra": [
+      "worker.json",
+      "canvas.json",
+      "summary.json",
+      "report.md"
+    ]
+  },
+  "valid": true,
+  "invalid_reason": null,
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "pass",
+  "notes": "F-08-1 T2 공식 20회(2차 실행, 호스트 CPU 표본 포함). Worker 20/20 유효·FE-T10 통과(첫 그림 p75 822.6ms), Canvas 20/20 유효(비교용, 메시지 p95 최대 5.6ms로 실패). 캐시 20/20 적중·미스 0·재수신 0, 좌석맵 전송 없음(캐시), 정적 자원 최대 br 37,710B. 호스트 CPU p95 7.2%. 1차 확인 실행(06:37~06:39)은 호스트 CPU 표본이 없어 공식 판정에 쓰지 않았다.",
+  "collected_at": "2026-12-10T22:24:48Z",
+  "tool": "tools/perf-ledger/collect.py"
+}
