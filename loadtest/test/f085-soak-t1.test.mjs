@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import * as soak from '../runner/soak.mjs';
 import * as args from '../runner/args.mjs';
+import { runPurchaseTokenScenario } from './f085-soak-harness.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
@@ -268,8 +269,11 @@ test('F08T1 ④-7 10분 사전 점검은 표본·main 요청·dropped 0·발생�
     assert.equal(r.ok, false, `${where}를 통과로 세면 안 된다`);
     assert.ok(r.reasons.length > 0, `${where}의 까닭이 없다`);
   }
-  // realtime-gw는 본구간 main 요청 대신 연결을 본다
-  assert.equal(soak.preflightOf({ ...good, target: 'realtime-gw', summary: { ...good.summary, mainRequests: 0 } }).ok, true);
+  // realtime-gw는 본구간 main 요청 대신 연결을 본다(연결 0은 ④-10이 막는다)
+  assert.equal(
+    soak.preflightOf({ ...good, target: 'realtime-gw', summary: { dropped: 0, setupFailed: 0, mainRequests: 0, wsConnections: 5 } }).ok,
+    true,
+  );
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -284,4 +288,60 @@ test('F08T1 ④-8 v1-soak.js가 코호트·좌석 고르기 계획을 가져다 
 
   const run = read('loadtest', 'run.mjs');
   assert.match(run, /HOLD_SIZE:\s*'1'/, 'soak 실행 도구가 purchase 홀드 크기 1을 넘기지 않는다');
+});
+
+// ---------------------------------------------------------------------------------------------
+// ④-9: 예열 30분을 넘긴 토큰과 401 복구(구현 리뷰 IR-01)
+
+test('F08T1 ④-9 purchase 토큰은 예열 30분을 본구간에 넘기지 않고, 401이면 만료 토큰을 버리고 새로 입장한다', async () => {
+  // 시나리오를 가짜 k6 계층에서 실제로 돌린다. 서버 응답과 가짜 시계만 바꾸고
+  // setup()·hit()의 토큰·세션 조립은 실제 코드가 돈다(30분을 기다리지 않는다)
+  const r = await runPurchaseTokenScenario({ users: 20, warmupMinutes: 30, tokenTtlMinutes: 10 });
+
+  assert.equal(r.warm.holds, 20, '예열 20명이 모두 홀드를 보내야 한다');
+  assert.deepEqual([...new Set(r.warm.statuses)], [201], `예열 홀드 상태 ${r.warm.statuses.join(',')}`);
+
+  // (a)(c) 본구간 첫 토큰이 예열 토큰이 아니고, 본구간 시작 뒤에 열렸다.
+  // setup이 예열 전에 연 토큰을 본구간 코호트 0이 그대로 쓰면 토큰 나이가 30분부터 시작해
+  // 45분 수명을 본구간 15분에 넘긴다(준비 1분 45초면 13분 15초, F-08-5 4a).
+  assert.equal(r.body.reusedFromWarm, false, '본구간 코호트 0이 예열 30분에 쓴 토큰을 그대로 다시 쓴다(IR-01)');
+  assert.ok(
+    r.body.issuedAt >= r.body.start,
+    `본구간 토큰이 본구간 시작보다 ${r.body.start - r.body.issuedAt}ms 일찍 열렸다(예열 30분이 토큰 수명에 들어간다, IR-01)`,
+  );
+  assert.equal(r.body.status, 201, '본구간 첫 홀드가 201이 아니다');
+
+  // (b) 401이 나면 만료 토큰을 다시 쓰지 않고 새 입장으로 바꾼다
+  assert.equal(r.expired.status, 401, '만료 토큰 홀드가 401이어야 한다');
+  assert.ok(r.recovered.admissions > r.expired.admissions, '401 뒤에 새 입장이 없다(만료 토큰을 다시 쓴다, IR-01)');
+  assert.equal(r.recovered.changed, true, '401 뒤에도 같은 만료 토큰을 다시 쓴다(IR-01)');
+  assert.equal(r.recovered.status, 201, '401 복구 뒤 홀드가 201이 아니다');
+});
+
+// ---------------------------------------------------------------------------------------------
+// ④-10: realtime-gw 사전 점검의 연결 조건(구현 리뷰 IR-02)
+
+test('F08T1 ④-10 realtime-gw 사전 점검은 WebSocket 연결이 0이면 시작하지 않고, 연결이 있으면 통과한다', () => {
+  assert.equal(typeof soak.preflightOf, 'function', 'runner/soak.mjs에 preflightOf가 없다');
+  const base = {
+    target: 'realtime-gw',
+    durationMin: 10,
+    summary: { dropped: 0, setupFailed: 0, wsConnections: 5 },
+    samples: Array.from({ length: 11 }, (_, min) => ({ min, heapAfterGcMb: 100, rssMb: 200, openFds: 50, activeHandles: 10, dbConns: 16, redisConns: 4 })),
+    generator: { cpuPct: 50, memoryPct: 60 },
+    host: { cpuPct: 50, procsRunning: 8, logicalCpus: 32 },
+  };
+  assert.deepEqual(soak.preflightOf(base), { ok: true, reasons: [] });
+
+  const zero = soak.preflightOf({ ...base, summary: { ...base.summary, wsConnections: 0 } });
+  assert.equal(zero.ok, false, 'WebSocket 연결 0인 realtime-gw 사전 점검을 통과로 세면 안 된다(IR-02)');
+  assert.match(zero.reasons.join(' '), /연결|ws/i, '연결 0의 까닭이 없다');
+
+  const missing = soak.preflightOf({ ...base, summary: { dropped: 0, setupFailed: 0 } });
+  assert.equal(missing.ok, false, '연결 수를 읽지 못한 realtime-gw 사전 점검을 통과로 세면 안 된다(IR-02)');
+  assert.match(missing.reasons.join(' '), /연결|ws/i, '연결 수를 읽지 못한 까닭이 없다');
+
+  // HTTP 대상은 이 조건을 적용하지 않는다(본구간 main 요청 > 0이 그 몫이다)
+  const http = { ...base, target: 'purchase-svc', summary: { dropped: 0, setupFailed: 0, wsConnections: 0, mainRequests: 1 } };
+  assert.equal(soak.preflightOf(http).ok, true);
 });
