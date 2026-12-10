@@ -144,7 +144,31 @@ leaderPodMark:
 
 ## 리뷰
 
-- 시험 리뷰는 시험 고정 뒤에 이 절에 적는다.
+### 시험 리뷰
+
+**판정: 시험 고정(시험 결함 0).** 2026-12-10T23:45+09:00~2026-12-11T00:10+09:00, `ses_d9f9b08c5fferC3cBgCh4eyiuy`, deepseek-v4.1-flash. 시험 커밋 `f8a581c1a`(바탕 `44256cd33`, 계획 `ec9c13367`)의 시험 7파일과 계획만 봤다. 제품·`deploy/policies/kyverno/*`·`.github/workflows/ci-kind.yml`은 바뀌지 않았고, 시험과 계획 밖의 파일도 없다.
+
+**다시 돌린 것(기준선 그대로).**
+
+- `node --test "deploy/policies/test/*.test.mjs"` → 20개 중 15 통과·5 실패(새 `f028k` 4 + KV-01 다섯), `node --test tools/ci/kyverno-policies.test.mjs` → 15개 중 11 통과·4 실패(leaderPodMark 원천·값 검증·다섯째 문서·KV-04 다섯). 생성기 거부 사례는 20건(모르는 칸·빈 값·네임스페이스 밖·DNS 이름 아님·목록 중복)이다.
+- `node --test tools/ci/f09-8-t3.test.mjs` → 11개 중 9 통과·2 실패(KIND ② 115분·f028 단계 없음), `node --test tools/ci/check-workflows.test.mjs` → 69개 중 67 통과·1 실패(F028K ④ 잡 상한 90)·1 skip(기존 조건).
+- `node tools/ci/kyverno-policies.mjs --check` → exit 0, `생성 파일 3개가 원천과 같다`(아직 정책 넷). 시험은 생성 문서 다섯을 요구하므로 구현이 `--write`까지 해야 한다.
+- 일곱 파일 `node --check` 0, `eslint` 0, `python -X utf8 tools/doc-check/check_all.py` → 오류 0(경고 26, 기존).
+- **kind는 다시 돌리지 않았다.** 이 PC의 Docker는 다른 레인의 `lane4-demo-control-plane`이 쓰고 있고 `lane-obs-f028`·Kyverno·f028 클러스터가 없다. 정책·클러스터를 새로 만들지 않았다. 시험 담당 기록(`kyverno.e2e` 6/8, 실패 2는 정책·조건이 아직 없어서, f028 4/4 `killPath=exec`·`killError=null`, 측정 파일 되돌림, Docker 반납)을 근거로 받아들인다.
+
+**본 것.**
+
+- **①** 세 환경 다섯 정책, `peaket-leader-pod-mark`의 이름·모드(데모 Audit/Ignore, 스테이징·운영 Deny/Fail)·timeout 15·pods UPDATE·SA/네임스페이스 matchConditions·판정식(이름 접두사/앱 라벨/role/주석/spec/ownerReferences/finalizers/deletionTimestamp/없음), 이미지 정책 matchConditions 둘(네임스페이스+oldObject)·CREATE/이미지 변경 UPDATE 검증·required/verifyDigest 유지, `POLICY_NAMES.leaderMark`, 생성 파일 다섯과 머리말 `# 정책 다섯:`. `--check` 0은 구현 뒤 다섯 정책을 쓴 파일에서도 0이어야 한다.
+- **②** `--as=system:serviceaccount:queue:admission-ctrl`로 허용 5(role·주석·둘 함께·같은 값·null)와 거부 7(다른 이름·앱 라벨·추가 라벨·role≠leader·주석≠1000·이미지 spec·finalizer)을 보고, 다른 SA(그림자)·default 네임스페이스는 평가되지 않는 음성 대조를 둔다. Role/RoleBinding은 queue와 default에 만들고 after에서 지운다.
+- **③** 생성 파일의 이미지 정책 조건을 그대로 복사하고, v1.20이 `oldObject`를 못 보면 `waitPolicy` 실패로 멈춘다. CREATE는 서명 없는 이미지를 거부, 라벨만 바꾸는 UPDATE는 통과, 이미지 변경 UPDATE는 `E2E 이미지 서명`으로 거부한다. D-T11 ②의 기존 시험은 그대로다.
+- **④** Kyverno e2e 뒤에 메인 down → `f028` → `--test-timeout=600000` 순서, 단계 30분·잡 115분, `kind-f028-measurements`(`!cancelled()`), `-n f028` 실패 수집(파드·Lease·Service·EndpointSlice·이벤트·admission-ctrl 로그), always 정리 둘(메인 뒤 f028)을 본다. f09의 KIND ②와 F028K ④가 같은 115·2단계 정리를 본다.
+- **⑤** ⑧ 뒤에 `swap.killPath==='exec'`·`swap.killError===null`과 측정 JSON의 같은 값을 단언한다. force-0 삭제 폴백이면 ⑥~⑧이 초록불이어도 실패한다. f028 4/4 기록과 맞는다.
+
+**안티패턴·약화 없음.** 새 시험에 `only`·`retry`·고정 대기·`as any`/`as unknown as`가 없고, `check-workflows`의 새 F028K ④도 이 파일의 기존 `!YAML` 조건부 skip을 따를 뿐 yaml이 있는 이번 실행에서는 실제로 돌았다. D-T11 ②·D-T54 ②·D-T33 ①·②·F028 ⑥~⑧의 단언은 바뀌지 않았고 F028K ⑤만 더했다.
+
+**참고(막지 않음).** ②의 kind 표는 `ownerReferences`·`deletionTimestamp`를 따로 넣지 않고 ③의 정적 식 글 검사로 덮는다(`deletionTimestamp`는 클라이언트가 직접 설정할 수 없고, `ownerReferences`는 GC 어드미션 플러그인 권한과 얽힌다). finalizer kind 사례로 '그 밖' 식이 실제로 평가되는 것은 확인한다.
+
+**roles-check.** 이 커밋을 `HEAD`로 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`를 돌렸다. 코드 커밋 3개(plan 1·test 1·review 1)로 시험 리뷰는 셌고, 남은 실패는 `[구성] F-02-8-kyverno - 코드 묶음에 impl 커밋이 없다` 하나다(구현·기록 R-1009는 다음 역할).
 
 ## 담당 표
 
@@ -152,6 +176,7 @@ leaderPodMark:
 | --- | --- | --- | --- | --- |
 | plan | ses_d9fde8ad5ffe5ABYlAe6Q641KF | deepseek-v4.1-flash | 2026-12-10T15:20:00+09:00 | 2026-12-10T15:20:00+09:00 |
 | test | ses_d9fbfde70ffetr6o76Ydu9RNS1 | deepseek-v4.1-flash | 2026-12-10T22:45:00+09:00 | 2026-12-10T23:40:00+09:00 |
+| review | ses_d9f9b08c5fferC3cBgCh4eyiuy | deepseek-v4.1-flash | 2026-12-10T23:45:00+09:00 | 2026-12-11T00:10:00+09:00 |
 
 ## 감독에게
 
