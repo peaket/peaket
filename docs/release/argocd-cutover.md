@@ -2,7 +2,7 @@
 
 - **독자와 용도**: v1 출시 때 Argo CD가 읽는 배포 상태를 `develop`에서 릴리스 태그(`v1.0.0`) 또는 `main`으로 바꾸는 절차를 미리 확인한다. 지금은 **준비 문서**이고, 실제 전환·태그 푸시·클러스터 적용은 소유자 승인 뒤에 한다.
 - **정본**: `docs/devops.md` §2.2.5(Argo CD는 `develop`의 `deploy/`만 읽는다), §5.4(릴리스 플래그·배포), ADR-0169·ADR-0386, `docs/release/v1-scope.md` §5.
-- **상태**: 2026-11-25 초안. 소유자 승인 전에는 어떤 Application의 `targetRevision`도 바꾸지 않는다.
+- **상태**: 2026-12-11 갱신. `release/1.0.0`을 `b3407e07e`에서 잘라 준비했고, F-02-8 gate를 kind 증거로 닫는다. 실제 전환은 `v1.0.0` 태그 푸시와 릴리스 가지 CI 초록 뒤 소유자 승인으로 한다. 그전에는 어떤 Application의 `targetRevision`도 바꾸지 않는다.
 
 ## 1. 지금과 바꿀 뒤
 
@@ -18,7 +18,7 @@
 
 ## 2. 전환 전에 갖출 것
 
-1. `docs/release/v1-scope.md`의 gate 5개 결과가 모두 기록됐다.
+1. `docs/release/v1-scope.md`의 gate 결과가 모두 기록됐다(F-02-8은 R-997 kind 3/3과 R-1001 차트 값으로 닫는다).
 2. `node tools/ci/release-scope.mjs --check`·`--release`와 전체 CI가 초록이다.
 3. `release/1.0.0`을 `develop`에서 자르고, 릴리스 가지에는 버그 수정·출시 메타데이터만 넣었다.
 4. 릴리스 후보를 데모에서 검증하고 `main`에 병합한 뒤 `v1.0.0` 태그를 달았다.
