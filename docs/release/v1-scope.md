@@ -44,7 +44,7 @@
 | F-02-5 | 관제 명령·감사 | 설정형 명령 5·7·8·9·PreviewControl | 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-02-6 | 관제 명령·감사 | 명령 4 WAF·Degraded 진입·S3/매진 정적 응답 | 완료 | frozen-local | v1 제외(외부 계정): AWS WAF·S3 실제 연결. 포트·가짜만 로컬 트랙. | - | - | - | AWS 계정·WAF/S3 연결 승인 뒤 |
 | F-02-7 | 관제 명령·감사 | 런북 CLI KMS 2인 서명 | 일부 완료 | frozen-local | v1 제외(외부 계정): KMS 2인 서명 런북 CLI. | - | - | - | KMS 키·2인 서명 승인 뒤 |
-| F-02-8 | 관제 명령·감사 | 제어 받는 쪽 배포 차트·kind 리더 교체 | 대기 | frozen-local | v1 계약 밖: 2026-12-08 소유자 결정으로 더한 행(단계 줄 OPS-300 남은 몫). 로컬 트랙에서 개발. | - | - | - | 대기: 단계 줄 OPS-300 꼬리의 목표 안 남은 것(T2 kind 리더 교체). 2026-12-08 소유자 결정("두가지 소유자 결정은 추천대로 결정", 감독 전달): 지금은 `frozen-local`로 두고 출시 범위를 자를 때 `gate`로 올린다(F-02-1(`release`)이 운영에서 쓰이려면 이 행의 차트 몫이 필요하다) |
+| F-02-8 | 관제 명령·감사 | 제어 받는 쪽 배포 차트·kind 리더 교체 | 완료 | frozen-local | v1 계약 밖: 2026-12-08 소유자 결정으로 더한 행(단계 줄 OPS-300 남은 몫). 로컬 트랙에서 개발. | - | - | - | 대기: 단계 줄 OPS-300 꼬리의 목표 안 남은 것(T2 kind 리더 교체). 2026-12-08 소유자 결정("두가지 소유자 결정은 추천대로 결정", 감독 전달): 지금은 `frozen-local`로 두고 출시 범위를 자를 때 `gate`로 올린다(F-02-1(`release`)이 운영에서 쓰이려면 이 행의 차트 몫이 필요하다) |
 | F-03-1 | 관제 콘솔 | 콘솔 MF 호스트·팀 위젯·CSP | 완료 | release | R-788, 52d465c5b, 계획 docs/review/plans/F-03-1.md. BUILD_ORDER는 진행이나 합쳐짐 | console-host, widgets, ops-svc | 없음 | ops 0028 | BUILD_ORDER 체크만 남음(합쳐짐) |
 | F-03-2 | 관제 콘솔 | 원격 위젯 계약·sha384·대체 카드·성능 상한 | 완료 | release | R-789, 0e7bd6360, 계획 docs/review/plans/F-03-2.md. BUILD_ORDER는 진행이나 합쳐짐 | console-host, widgets | 없음 | - | BUILD_ORDER 체크만 남음(합쳐짐) |
 | F-03-3 | 관제 콘솔 | 대시보드 4단계·Go/No-Go·경보 패널 | 완료 | release | R-798, fdb210c44, ADR-0371, 계획 docs/review/plans/F-03-3.md | console-host, widgets, ops-svc | 없음 | ops 0029 | 없음 |
