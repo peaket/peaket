@@ -1,4 +1,5 @@
 // F-02-7-t3 ⑦~⑫: 비상 런북 Job의 KMS·IAM·앵커 버킷·CloudTrail·iac-check 정적 시험.
+// F027K ①(계획 docs/review/plans/FIX-f027t3-s3-kms-2026-12-10.md §3.1·§3.3·§4): 앵커 버킷 SSE-KMS·감사 키·키 정책·Job KMS.
 // 정본: docs/security/secrets-and-keys.md '비상 런북 운영자 서명 키', docs/infra.md §9 '비상 런북 통제',
 // ADR-0053 결정 11·ADR-0102·ADR-0366 결정 8·ADR-0443·ADR-0449, 계획 docs/review/plans/F-02-7-t3.md §3.2·§4.2.
 // - Terraform·AWS·Docker·클러스터는 부르지 않는다. HCL 파일을 읽고 블록을 잘라 보며, tools/ci/iac-check.mjs의
@@ -157,6 +158,21 @@ function defaultOf(body) {
 }
 const listValues = (text) => [...text.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
 
+/** locals의 이름 붙은 값(배열·객체·jsonencode({...}))을 글자로 돌려준다 */
+function localValue(blocks, name) {
+  const locals = blocks.filter((b) => b.kind === 'locals').map((b) => b.body).join('\n');
+  const m = new RegExp(`(?:^|\\n)\\s*${name}\\s*=\\s*`).exec(locals);
+  assert.ok(m, `local.${name}이 없다`);
+  const rest = locals.slice(m.index + m[0].length);
+  const at = rest.startsWith('jsonencode(') ? rest.indexOf('{') : 0;
+  assert.ok(at >= 0 && (rest[at] === '{' || rest[at] === '['), `local.${name}이 배열·객체가 아니다`);
+  return balancedFrom(rest, at);
+}
+
+/** 정책 글에서 KMS 동작만 뽑는다(조건 키 kms:ViaService는 동작이 아니다) */
+const kmsActionsIn = (text) =>
+  [...new Set([...text.matchAll(/kms:[A-Za-z*]+/g)].map((m) => m[0]))].filter((action) => action !== 'kms:ViaService').sort();
+
 // ---- 정책 문(statement) 읽기: jsonencode·JSON과 aws_iam_policy_document 두 꼴 ----
 
 function principalTokens(text) {
@@ -309,9 +325,21 @@ function mutate(root, rel, pattern, replacement) {
   writeFileSync(file, after, 'utf8');
 }
 
+/** 임시 사본에서 marker 뒤쪽 한 구간의 글만 바꾼다(같은 동작 목록이 키 정책과 Job 정책에 함께 있는 경우를 가른다) */
+function mutateSection(root, rel, marker, pattern, replacement) {
+  const file = join(root, ...rel.split('/'));
+  const before = readFileSync(file, 'utf8');
+  const at = before.indexOf(marker);
+  assert.ok(at >= 0, `구간 표지를 찾지 못했다: ${rel} ${marker}`);
+  const tail = before.slice(at);
+  const after = tail.replace(pattern, replacement);
+  assert.notEqual(after, tail, `바꿀 글을 찾지 못했다: ${rel} ${marker} ${pattern}`);
+  writeFileSync(file, before.slice(0, at) + after, 'utf8');
+}
+
 // ===================== ⑦ 키 모양 =====================
 
-test('F027T3 ⑦ 운영자 키는 ECC_NIST_P256·SIGN_VERIFY·multi_region이고 별칭이 alias/peaket-runbook-operator-<id>이며 대칭 키·회전 값이 없다', async () => {
+test('F027T3 ⑦ 운영자 키는 ECC_NIST_P256·SIGN_VERIFY·multi_region이고 별칭이 alias/peaket-runbook-operator-<id>이며 대칭 키 종류·회전 값이 운영자 키 블록에 없다', async () => {
   const { checkRunbookBreakglass } = await checker();
   assert.equal(typeof checkRunbookBreakglass, 'function', 'checkRunbookBreakglass를 내보내지 않는다');
   assertClean(checkRunbookBreakglass(REPO));
@@ -328,7 +356,15 @@ test('F027T3 ⑦ 운영자 키는 ECC_NIST_P256·SIGN_VERIFY·multi_region이고
   assert.match(alias, new RegExp(`name\\s*=\\s*"${OPERATOR_PREFIX.replace(/[/-]/g, (c) => `\\${c}`)}\\$\\{each\\.key\\}"`));
   assert.match(alias, /target_key_id\s*=\s*aws_kms_key\.operator\[each\.key\]\.key_id/);
   assert.equal((code.match(/customer_master_key_spec\s*=\s*"ECC_NIST_P256"/g) ?? []).length, 1, '운영자 키 하나에만 비대칭 키 종류를 쓴다');
-  assert.doesNotMatch(code, /SYMMETRIC_DEFAULT|ENCRYPT_DECRYPT|enable_key_rotation|rotation_period_in_days/, '비대칭 키에 대칭 키·회전 값이 있다');
+  // 감사 버킷 키(F027K)는 대칭·회전 키라 금지를 운영자 키 블록에만 건다(계획 FIX-f027t3-s3-kms §3.3).
+  assert.doesNotMatch(code, /SYMMETRIC_DEFAULT|ENCRYPT_DECRYPT/, '비대칭 서명 키에 대칭 키 종류를 쓴다');
+  const replicaKey = resource(blocks, 'aws_kms_replica_key', 'operator');
+  for (const [name, body] of [
+    ['aws_kms_key.operator', key],
+    ['aws_kms_replica_key.operator', replicaKey],
+  ]) {
+    assert.doesNotMatch(body, /enable_key_rotation|rotation_period_in_days/, `운영자 서명 키(${name})에 회전 값을 둔다`);
+  }
   const operatorIds = variable(blocks, 'operator_ids');
   assert.match(operatorIds, /type\s*=\s*list\(string\)/);
   assert.match(operatorIds, /validation\s*\{[\s\S]*op-key-/, 'operator_ids 검증이 op-key- 꼴을 보지 않는다');
@@ -372,7 +408,7 @@ test('F027T3 ⑧ 복제 키·복제 별칭은 aws.tokyo를 쓰고 primary_key_ar
 
 // ===================== ⑨ 키 정책 =====================
 
-test('F027T3 ⑨ 키 정책은 그 운영자 역할 하나에만 kms:Sign을 주고 관리 문에 Sign이 없으며 kms:*·복호화·암호화·데이터 키 동작이 없다', async () => {
+test('F027T3 ⑨ 키 정책은 그 운영자 역할 하나에만 kms:Sign을 주고 관리 문에 Sign이 없으며 운영자 키 정책 local에 kms:*·복호화·암호화·데이터 키 동작이 없다', async () => {
   const { checkRunbookBreakglass } = await checker();
   assertClean(checkRunbookBreakglass(REPO));
 
@@ -410,9 +446,15 @@ test('F027T3 ⑨ 키 정책은 그 운영자 역할 하나에만 kms:Sign을 주
   }
   assert.match(code, /var\.operator_role_names\s*\[|for\s+[A-Za-z0-9_, ]+\s+in\s+var\.operator_role_names/, '키 정책 주체가 operator_role_names를 쓰지 않는다');
   assert.match(code, /data\.aws_caller_identity\.current\.account_id/, '역할 ARN이 이 계정을 가리키지 않는다');
-  assert.doesNotMatch(code, /kms:\*/, 'kms:*를 쓴다');
-  for (const action of ['kms:Encrypt', 'kms:Decrypt', 'kms:GenerateDataKey']) {
-    assert.equal(code.includes(action), false, `운영자 키 정책에 ${action}가 있다`);
+  // 감사 버킷 키(F027K)가 kms:*·데이터 키 동작을 쓰므로 금지는 운영자 키 정책 local 범위로 좁힌다(계획 FIX-f027t3-s3-kms §3.3).
+  const operatorPolicyLocal = localValue(blocks, 'operator_key_policies');
+  const operatorAdminLocal = localValue(blocks, 'operator_key_admin_actions');
+  assert.match(operatorPolicyLocal, /"kms:Sign"/, '운영자 키 정책 local에 서명 문이 없다');
+  assert.match(operatorAdminLocal, /"kms:GetKeyPolicy"/);
+  assert.match(operatorAdminLocal, /"kms:ScheduleKeyDeletion"/);
+  for (const action of ['kms:*', 'kms:Encrypt', 'kms:Decrypt', 'kms:GenerateDataKey']) {
+    assert.equal(operatorPolicyLocal.includes(action), false, `운영자 키 정책 local에 ${action}가 있다`);
+    assert.equal(operatorAdminLocal.includes(action), false, `운영자 키 관리 동작 local에 ${action}가 있다`);
   }
   assert.doesNotMatch(code, /(?:AWS|Principal)\s*=\s*"\*"/, '키 정책 Allow에 "*" 주체가 있다');
   assert.doesNotMatch(code, /not_principals\s*\{|\bNotPrincipal\b/, '키 정책에 NotPrincipal이 있다');
@@ -434,7 +476,7 @@ test('F027T3 ⑨ 키 정책은 그 운영자 역할 하나에만 kms:Sign을 주
 
 // ===================== ⑩ Job IAM·Pod Identity =====================
 
-test('F027T3 ⑩ Job 역할은 pods.eks.amazonaws.com만 믿고 s3 PutObject·PutObjectRetention·GetObject만 <앵커 버킷>/runbook/v1/*에 주며 Pod Identity가 ops-breakglass/ops-breakglass에 붙는다', async () => {
+test('F027T3 ⑩ Job 역할은 pods.eks.amazonaws.com만 믿고 s3 3동작은 <앵커 버킷>/runbook/v1/*에, 감사 키 KMS 3동작은 aws_kms_key.audit.arn에 주며 Pod Identity가 ops-breakglass/ops-breakglass에 붙는다', async () => {
   const { checkRunbookBreakglass } = await checker();
   assertClean(checkRunbookBreakglass(REPO));
 
@@ -452,10 +494,28 @@ test('F027T3 ⑩ Job 역할은 pods.eks.amazonaws.com만 믿고 s3 PutObject·Pu
   assert.ok(actionLists.length > 0, 'Job 정책에 동작 칸이 없다');
   assert.doesNotMatch(policy, /\bNotAction\b|\bnot_actions\b/, 'Job 정책에 NotAction이 있다');
   const actions = [...new Set(actionLists.flatMap(listValues))].sort();
-  assert.deepEqual(actions, ['s3:GetObject', 's3:PutObject', 's3:PutObjectRetention'], `Job 정책 동작: ${actions.join(', ')}`);
-  assert.ok(policy.includes('aws_s3_bucket.audit.arn}/runbook/v1/*'), 'Job 정책 자원이 <앵커 버킷>/runbook/v1/*가 아니다');
-  assert.doesNotMatch(policy, /s3:DeleteObject|s3:BypassGovernanceRetention|s3:PutBucket/, '동작 목록 밖 s3 권한이 있다');
-  assert.doesNotMatch(policy, /kms:/, 'Job 정책에 KMS 권한이 있다');
+  assert.deepEqual(
+    actions,
+    ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey', 's3:GetObject', 's3:PutObject', 's3:PutObjectRetention'],
+    `Job 정책 동작: ${actions.join(', ')}`,
+  );
+  const kmsActions = kmsActionsIn(policy);
+  assert.deepEqual(kmsActions, ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey'], `Job 정책 KMS 동작: ${kmsActions.join(', ')}`);
+  // S3 문장과 KMS 문장을 따로 읽어 자원이 서로 섞이지 않았는지 본다.
+  const statements = statementsIn(policy);
+  const s3Statement = statements.find((s) => s.body.includes('aws_s3_bucket.audit.arn') && /s3:PutObject/.test(s.body));
+  assert.ok(s3Statement, 'Job 정책에 앵커 버킷 S3 문장이 없다');
+  assert.ok(s3Statement.body.includes('aws_s3_bucket.audit.arn}/runbook/v1/*'), 'Job 정책 S3 자원이 <앵커 버킷>/runbook/v1/*가 아니다');
+  const s3StatementActions = [...new Set([...s3Statement.body.matchAll(/s3:[A-Za-z]+/g)].map((m) => m[0]))].sort();
+  assert.deepEqual(s3StatementActions, ['s3:GetObject', 's3:PutObject', 's3:PutObjectRetention'], `Job 정책 S3 문장 동작: ${s3StatementActions.join(', ')}`);
+  assert.doesNotMatch(s3Statement.body, /kms:/, 'Job 정책 S3 문장에 KMS 동작이 섞였다');
+  const kmsStatement = statements.find((s) => s.body.includes('aws_kms_key.audit.arn'));
+  assert.ok(kmsStatement, 'Job 정책에 감사 키 KMS 문장이 없다');
+  assert.match(kmsStatement.body, /Resource\s*=\s*aws_kms_key\.audit\.arn/, 'Job 정책 KMS 문장 자원이 감사 키가 아니다');
+  const kmsStatementActions = kmsActionsIn(kmsStatement.body);
+  assert.deepEqual(kmsStatementActions, ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey'], `Job 정책 KMS 문장 동작: ${kmsStatementActions.join(', ')}`);
+  assert.doesNotMatch(kmsStatement.body, /s3:GetObject|s3:PutObject|s3:PutObjectRetention/, 'Job 정책 KMS 문장에 S3 동작이 섞였다');
+  assert.doesNotMatch(policy, /s3:DeleteObject|s3:BypassGovernanceRetention|s3:PutBucket|kms:Encrypt/, '동작 목록 밖 s3·kms 권한이 있다');
   assert.doesNotMatch(policy, /Resource\s*=\s*"\*"|resources\s*=\s*\[[^\]]*"\*"/, 'Job 정책 자원에 "*"가 있다');
 
   const assoc = resource(blocks, 'aws_eks_pod_identity_association', 'job');
@@ -482,6 +542,127 @@ test('F027T3 ⑩ Job 역할은 pods.eks.amazonaws.com만 믿고 s3 PutObject·Pu
   assertClean(checkRunbookBreakglass(root));
   mutate(root, `${MODULE}/main.tf`, /"pods\.eks\.amazonaws\.com"/, '"*"');
   assertHasCode(checkRunbookBreakglass(root), 'RBK-IAM');
+});
+
+// ===================== F027K ① 앵커 버킷 SSE-KMS·감사 키 =====================
+
+test('F027K ① 앵커 버킷은 고객 관리 감사 키(alias/<name_prefix>-audit-anchor)로 SSE-KMS이고 bucket key를 켜며, 감사 키는 회전·삭제 대기·루트/S3 ViaService/Job 셋 문장 정책이고 Job IAM이 KMS 3동작을 더한다', async () => {
+  const { checkRunbookBreakglass } = await checker();
+
+  const { code, blocks } = loadModule();
+
+  // ㉮ SSE 설정: 앵커 버킷에만, aws:kms, 감사 키 ARN, 버킷 키
+  const sse = resourceByType(blocks, 'aws_s3_bucket_server_side_encryption_configuration');
+  assert.match(sse, /bucket\s*=\s*aws_s3_bucket\.audit\.id/, 'SSE 설정이 앵커 버킷에 걸리지 않았다');
+  const sseRules = blocksNamed(sse, 'rule');
+  assert.equal(sseRules.length, 1, `SSE rule이 ${sseRules.length}개다(하나여야 한다)`);
+  const sseDefaults = blocksNamed(sseRules[0], 'apply_server_side_encryption_by_default');
+  assert.equal(sseDefaults.length, 1, `apply_server_side_encryption_by_default가 ${sseDefaults.length}개다(하나여야 한다)`);
+  assert.match(sseDefaults[0], /sse_algorithm\s*=\s*"aws:kms"/, 'SSE 알고리즘이 aws:kms가 아니다');
+  assert.match(sseDefaults[0], /kms_master_key_id\s*=\s*aws_kms_key\.audit\.arn/, 'SSE 키가 감사 키 ARN이 아니다');
+  assert.match(sseRules[0], /bucket_key_enabled\s*=\s*true/, '버킷 키가 꺼져 있다');
+  assert.match(code, /data\s+"aws_region"\s+"current"\s*\{/, 'kms:ViaService에 쓸 data.aws_region.current가 없다');
+
+  // ㉯ 감사 키: 대칭 기본값(종류·용도 미지정)·자동 회전·삭제 대기·정책 local
+  const auditKey = resource(blocks, 'aws_kms_key', 'audit');
+  assert.match(auditKey, /description\s*=\s*"PEAKET runbook audit anchor bucket \(SSE-KMS\)"/, '감사 키 설명이 계획과 다르다');
+  assert.match(auditKey, /enable_key_rotation\s*=\s*true/, '감사 키 자동 회전이 꺼져 있다');
+  assert.match(auditKey, /deletion_window_in_days\s*=\s*var\.key_deletion_window_in_days/, '감사 키 삭제 대기가 변수를 읽지 않는다');
+  assert.match(auditKey, /policy\s*=\s*local\.audit_key_policy/, '감사 키 정책이 local.audit_key_policy가 아니다');
+  assert.match(auditKey, /tags\s*=\s*var\.tags/);
+  assert.doesNotMatch(auditKey, /multi_region|customer_master_key_spec|key_usage/, '감사 키에 다중 리전·비대칭 설정을 둔다');
+
+  // ㉰ 별칭
+  const auditAlias = resource(blocks, 'aws_kms_alias', 'audit');
+  assert.match(auditAlias, /name\s*=\s*"alias\/\$\{var\.name_prefix\}-audit-anchor"/, '감사 키 별칭 이름이 alias/${var.name_prefix}-audit-anchor가 아니다');
+  assert.match(auditAlias, /target_key_id\s*=\s*aws_kms_key\.audit\.key_id/, '감사 키 별칭이 감사 키를 가리키지 않는다');
+
+  // ㉱ 키 정책: 정확히 세 문장(계정 루트 관리·S3 ViaService·Job)
+  const policyText = localValue(blocks, 'audit_key_policy');
+  const keyStatements = statementsIn(policyText);
+  assert.equal(keyStatements.length, 3, `감사 키 정책 문장이 ${keyStatements.length}개다(셋이어야 한다)`);
+  const bySid = (sid) => {
+    const found = keyStatements.filter((s) => s.body.includes(`"${sid}"`));
+    assert.equal(found.length, 1, `감사 키 정책에 ${sid} 문장이 ${found.length}개다(하나여야 한다)`);
+    return found[0];
+  };
+  const rootStatement = bySid('AccountRootAdministersAuditKey');
+  assert.equal(rootStatement.effect, 'Allow', '계정 루트 관리 문의 effect');
+  assert.deepEqual(kmsActionsIn(rootStatement.body), ['kms:*'], '계정 루트 관리 문의 KMS 동작');
+  assert.match(rootStatement.body, /Resource\s*=\s*"\*"/);
+  assert.equal(rootStatement.principals.length, 1, `계정 루트 관리 문 주체: ${rootStatement.principals.join(', ') || '없음'}`);
+  assert.match(
+    rootStatement.principals[0],
+    /^arn:\$\{local\.partition\}:iam::\$\{(?:local\.account_id|data\.aws_caller_identity\.current\.account_id)\}:root$/,
+    `계정 루트 관리 문 주체가 이 계정 루트가 아니다: ${rootStatement.principals[0]}`,
+  );
+  const s3KeyStatement = bySid('S3UsesAuditKeyForRunbookAnchor');
+  assert.equal(s3KeyStatement.effect, 'Allow', 'S3 ViaService 문의 effect');
+  assert.deepEqual(kmsActionsIn(s3KeyStatement.body), ['kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey'], 'S3 문의 KMS 동작');
+  assert.ok(s3KeyStatement.principals.includes('s3.amazonaws.com'), `S3 문 주체: ${s3KeyStatement.principals.join(', ') || '없음'}`);
+  assert.match(s3KeyStatement.body, /StringEquals/, 'S3 문에 StringEquals 조건이 없다');
+  assert.match(
+    s3KeyStatement.body,
+    /kms:ViaService"?\s*=\s*"s3\.\$\{data\.aws_region\.current\.region\}\.amazonaws\.com"/,
+    'S3 문의 kms:ViaService가 s3.<지역>.amazonaws.com이 아니다',
+  );
+  assert.match(s3KeyStatement.body, /Resource\s*=\s*"\*"/);
+  const jobKeyStatement = bySid('RunbookJobUsesAuditKey');
+  assert.equal(jobKeyStatement.effect, 'Allow', 'Job 키 정책 문의 effect');
+  assert.deepEqual(kmsActionsIn(jobKeyStatement.body), ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey'], 'Job 키 정책 문의 KMS 동작');
+  assert.ok(jobKeyStatement.principals.includes('aws_iam_role.job'), `Job 키 정책 문 주체: ${jobKeyStatement.principals.join(', ') || '없음'}`);
+  assert.match(jobKeyStatement.body, /Resource\s*=\s*"\*"/);
+  assert.equal(policyText.includes('kms:Sign'), false, '감사 키 정책에 kms:Sign이 있다');
+
+  // ㉲ Job IAM: 기존 S3 3동작 + 감사 키 KMS 3동작
+  const jobPolicy = withPolicyDocs(blocks, resource(blocks, 'aws_iam_policy', 'job'));
+  const jobActions = [
+    ...new Set([...jobPolicy.matchAll(/\b(?:Action|actions)\s*=\s*(\[[^\]]*\]|"[^"]*")/g)].flatMap((m) => listValues(m[1]))),
+  ].sort();
+  assert.deepEqual(
+    jobActions,
+    ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey', 's3:GetObject', 's3:PutObject', 's3:PutObjectRetention'],
+    `Job 정책 동작: ${jobActions.join(', ')}`,
+  );
+  assert.ok(jobPolicy.includes('aws_s3_bucket.audit.arn}/runbook/v1/*'), 'Job 정책에 기존 S3 자원이 남아 있지 않다');
+  assert.match(jobPolicy, /Resource\s*=\s*aws_kms_key\.audit\.arn/, 'Job 정책 KMS 자원이 감사 키 ARN이 아니다');
+  assert.equal((code.match(/kms:Sign/g) ?? []).length, 1, '감사 키를 더하면서 kms:Sign이 늘었다(운영자 서명 가드가 약해졌다)');
+
+  // ㉳ 실제 저장소가 검사기를 통과한다
+  assertClean(checkRunbookBreakglass(REPO));
+
+  // 검사기 변이 여섯: 계획 §4의 변이마다 임시 사본 하나를 만들어 새 검사가 막는지 본다(원본은 건드리지 않는다)
+  const mutated = (apply, expected) => {
+    const root = tempTree();
+    assertClean(checkRunbookBreakglass(root));
+    apply(root);
+    assertHasCode(checkRunbookBreakglass(root), expected);
+  };
+  mutated(
+    (root) => mutate(root, `${MODULE}/main.tf`, /\r?\nresource\s+"aws_s3_bucket_server_side_encryption_configuration"\s+"audit"\s*\{[\s\S]*?\r?\n\}(?=\r?\n)/, ''),
+    'RBK-BUCKET',
+  );
+  mutated((root) => mutate(root, `${MODULE}/main.tf`, /sse_algorithm\s*=\s*"aws:kms"/, 'sse_algorithm = "AES256"'), 'RBK-BUCKET');
+  mutated(
+    (root) => mutate(root, `${MODULE}/main.tf`, /kms_master_key_id\s*=\s*aws_kms_key\.audit\.arn/, 'kms_master_key_id = aws_kms_key.other.arn'),
+    'RBK-BUCKET',
+  );
+  mutated((root) => mutate(root, `${MODULE}/main.tf`, /enable_key_rotation\s*=\s*true/, 'enable_key_rotation = false'), 'RBK-BUCKET');
+  mutated(
+    (root) =>
+      mutateSection(
+        root,
+        `${MODULE}/main.tf`,
+        'resource "aws_iam_policy" "job"',
+        /\bAction\s*=\s*\[([^\]]*"kms:GenerateDataKey"[^\]]*)\]/,
+        'Action = [$1, "kms:Encrypt"]',
+      ),
+    'RBK-IAM',
+  );
+  mutated(
+    (root) => mutateSection(root, `${MODULE}/main.tf`, 'OperatorSignsRunbookBundles', /"kms:Sign"\s*\]/, '"kms:Sign", "kms:Decrypt"]'),
+    'RBK-KEYPOL',
+  );
 });
 
 // ===================== ⑪ 앵커 버킷·정책 =====================
