@@ -21,17 +21,71 @@ service TicketService {
   // 기기 키는 여기서 만들지 않는다. 팬이 월렛에서 '입장용으로 등록'을 누를 때 등록한다.
   rpc IssueTickets(IssueTicketsRequest) returns (IssueTicketsResponse);
 
+  // 입금 오류 되돌림의 티켓 무효(docs/features/payment.md §6 T21, 추천 적용 2026-11-09, BUILD_ORDER HOT-152). 그 세대의 티켓을 VOIDED로 바꾸고 키를 폐기 목록에 올린다(스캐너 변경분 1분).
+  // (order_id, issue_generation)으로 멱등하고 그 세대 이하의 티켓이 대상이다. 이미 입장 기록이 있어도 무효로 하고 그 수를 돌려준다.
+  // 부르는 쪽은 purchase-svc(입금 오류 되돌림)와 ops-svc(FLAGGED 취소 무효, F-06-3 IR-30)다. ops-svc가 부르면 입장 기록(IN·PASS)이 하나도 없을 때
+  // 아무것도 바꾸지 않고, 있을 때만 그 세대의 티켓을 VOIDED로 바꾼다(취소 무효는 입장 기록이 있어야 한다).
+  rpc VoidTickets(VoidTicketsRequest) returns (VoidTicketsResponse);
+
+  // 주문 단위 발권 막기(추천 적용 2026-11-22, BUILD_ORDER BAT-011, HOT-161·PRF-173, ADR-0355 결정 2).
+  // 회차 취소 확정 보상 세 걸음의 둘째 걸음(specs/payment.qnt compFence)이 부른다. 부르는 쪽은 purchase-svc만이다(내부 토큰·메시 인가).
+  // 주문 ID로 멱등하다. 같은 주문의 IssueTickets와 한 줄 잠금(ticket_issue_guard 행)으로 갈라, 막은 뒤의 IssueTickets는 FAILED_PRECONDITION이다.
+  // 이미 만든 티켓은 VOIDED로 바꾸고 키를 폐기한다(스캐너 변경분 1분). 다시 부르면 새로 무효로 한 수가 0이고 already_entered는 같은 값이다.
+  rpc BlockTicketIssuance(BlockTicketIssuanceRequest) returns (BlockTicketIssuanceResponse);
+
   // 예매 취소 Saga의 '티켓 키 폐기(즉시)' 단계(docs/features/payment.md §4.1).
   // 키를 바로 폐기하고(스캐너에는 1분 변경분으로 간다) 티켓 상태를 바꾼다.
   // 조건(요청자 = 결제자 = 보유자, 진행 중인 양도 요청 없음, 공연 시작 전)은 ticket-svc 데이터라 여기서 확인한다.
   // 같은 티켓의 취소·양도·스캔이 겹치면 ticket-svc 행 잠금으로 하나만 성공한다. cancellation_id로 멱등하다.
   rpc CancelTickets(CancelTicketsRequest) returns (CancelTicketsResponse);
 
+  // 부정 예매 운영자 취소의 티켓 단계(부르는 쪽: purchase-svc FraudCancellationService, ADR-0197). 보유자·결제자와 무관하다(docs/planning/03 §2.5 T10·T11).
+  // 표마다 행 잠금 안에서 ① 진행 중 양도 요청을 FRAUD_LOCK으로 철회 ② 이미 환급·무효인 표, 입장 기록이 있는 표, 지금 보유자가 기대 보유자와 다른 표는 건너뜀
+  // ③ 나머지는 키를 바로 폐기하고(스캐너에는 1분 변경분으로 간다) 환급 상태로 둔다. (approval_id, ticket_id)로 멱등하다(docs/features/transfer-refund.md §7.4)
+  // 내부 토큰이 설정된 환경에서는 호출자 머리가 purchase-svc가 아니면 PERMISSION_DENIED다(추천 적용 2026-11-16, BUILD_ORDER GAT-080 리뷰 B6)
+  rpc OperatorCancelTickets(OperatorCancelTicketsRequest) returns (OperatorCancelTicketsResponse);
+
+  // 회차 취소 일괄 환불의 티켓 단계(부르는 쪽: purchase-svc 일괄 환불 실행기, 추천 적용 2026-11-16, BUILD_ORDER GAT-110, R-T24).
+  // 결제자·보유자·진행 중 양도 요청·입장 상태·공연 시작과 무관하다(docs/features/transfer-refund.md §3.1 '회차 취소 일괄 환급' 행, §5 '대상 선택과 보류 취소 전환').
+  // 표마다 행 잠금 안에서 이미 환급·무효인 표는 그대로 두고, 나머지는 진행 중 양도 표시를 끄고 키를 바로 폐기해(스캐너에는 1분 변경분으로 간다) 환급 상태로 둔다.
+  // (cancellation_id, ticket_id)로 멱등하다. 없는 표·다른 회차 표가 하나라도 있으면 INVALID_ARGUMENT이고 아무것도 바꾸지 않는다.
+  // 내부 토큰이 설정된 환경에서 토큰이 없거나 틀리거나 호출자 머리가 purchase-svc가 아니면 PERMISSION_DENIED이고 아무것도 바꾸지 않는다(OperatorCancelTickets와 같다, 추천 적용 2026-11-16, BAT-420 리뷰 D4).
+  rpc EventCancelTickets(EventCancelTicketsRequest) returns (EventCancelTicketsResponse);
+
+  // 입장 기록 대조(부르는 쪽: purchase-svc 환급 실행기, 추천 적용 2026-11-16, BUILD_ORDER GAT-090, P-T19). 읽기만 한다.
+  // 입장 시작 뒤 취소의 환급을 입장 기록 마감 뒤에 실행하기 전에, 그 표에 들어감·통과 스캔이 있는지 본다(docs/features/transfer-refund.md §3.1 '입장 기록 대조').
+  // 부르는 쪽 검사는 EventCancelTickets와 같다(호출자 purchase-svc, 아니면 PERMISSION_DENIED).
+  rpc GetEntryRecords(GetEntryRecordsRequest) returns (GetEntryRecordsResponse);
+
   // 관람 후기 작성 자격. core-svc review가 쓸 때마다 부른다(논리 DB 사이 조인을 하지 않는다).
   rpc CheckReviewEligibility(CheckReviewEligibilityRequest) returns (CheckReviewEligibilityResponse);
 
   // 계정이 그 회차의 유효한 티켓을 가지고 있는지. core-svc shop이 티켓 연동 부가 상품에 쓴다.
+  // account_id·event_id는 둘 다 소문자 UUID이고 아니면 INVALID_ARGUMENT다. 그 계정이 지금 가진 그 회차의 티켓 가운데 상태 ISSUED·ACTIVE만
+  // 티켓 ID와 상태로 돌려준다(없으면 빈 목록). 읽기만 하고 티켓 키·좌석은 싣지 않는다. 부르는 쪽 데드라인 300ms [가정]
+  // (추천 적용 2026-11-18, BAT-600 계획, ADR-0301 결정 1).
   rpc ListHeldTickets(ListHeldTicketsRequest) returns (ListHeldTicketsResponse);
+
+  // 월렛 열기 안내 예약 생산자의 후보 조회(추천 적용 2026-12-05, F-06-1 T1, GAT-250, ADR-0438 결정 8).
+  // 부르는 쪽은 core-svc만이다. 회차의 현재 보유자(ticket.account_id)와 상태 ISSUED·ACTIVE 표만, 유효 device_key(revoked_at IS NULL)가
+  // 있는지와 함께 ticket_id 오름차순 커서로 준다. 이메일·전화번호·결제자·좌석·금액·회차 시각은 싣지 않는다(회차 시각의 정본은 core event).
+  // event_id가 비었거나 limit이 1~1,000 밖이면 INVALID_ARGUMENT다. 내부 토큰이 설정된 환경에서 호출자 머리가 core-svc가 아니면 PERMISSION_DENIED다.
+  rpc ListWalletReminderCandidates(ListWalletReminderCandidatesRequest) returns (ListWalletReminderCandidatesResponse);
+
+  // 팬 월렛의 내 티켓 목록(FR-012, openapi GET /v1/tickets). 계정의 티켓을 최근 발권 순으로 커서 페이지로 준다.
+  // 티켓 키는 발권 응답에만 싣고 목록에는 싣지 않는다. QR 페이로드는 공개 포인터(PEAKET1:<ticket_id>)라 목록에도 싣는다.
+  rpc ListTickets(ListTicketsRequest) returns (ListTicketsResponse);
+  // F-04-13: ops-svc가 부정 예매 사건의 결제자별 표를 나열한다(회차·결제자). 내부 토큰과 호출자 ops-svc만 받는다.
+  rpc ListFraudTickets(ListFraudTicketsRequest) returns (ListFraudTicketsResponse);
+
+  // 양도 회수(F-06-3, transfer-refund §3.1·§7.2, POL-038 ③, FR-059). 부르는 쪽은 ops-svc뿐이다.
+  // 승인 업무 ID로 멱등하고, 티켓 행 잠금 안에서 입장 시작·입장 기록·보유자·결제자를 다시 본 뒤 보유자를 결제자로 되돌린다.
+  // expected_payer_account_id가 표의 결제자와 다르면 INVALID_ARGUMENT, deadline_ms가 지났으면 FAILED_PRECONDITION,
+  // 같은 승인에 다른 티켓이 오면 ALREADY_EXISTS, 같은 (승인, 티켓)에 다른 기대 값이 오면 FAILED_PRECONDITION이다.
+  rpc ReclaimTransfer(ReclaimTransferRequest) returns (ReclaimTransferResponse);
+
+  // 양도 회수 승인 전 대상 확인(F-06-3 IR-01·IR-08). ops-svc가 승인 요청을 만들 때 결제자·보유자·입장 시각을 읽는다.
+  rpc GetReclaimBasis(GetReclaimBasisRequest) returns (GetReclaimBasisResponse);
 }
 
 message IssueTicketsRequest {
@@ -41,6 +95,44 @@ message IssueTicketsRequest {
   string payer_account_id = 3;
   // 판매 확정(SOLD)된 좌석. 게이트 구역은 ticket-svc가 좌석 배치로 정한다.
   repeated string seat_ids = 4;
+  // 이 발권을 낳은 승인 사건의 순번. 입금 오류로 무효가 된 뒤의 재발권이 앞 세대의 멱등 기록과 부딪치지 않게 한다(추천 적용 2026-11-09, BUILD_ORDER HOT-152).
+  int64 issue_generation = 5;
+  // 회차 시작 시각. 취소가 입장 시작 전인지 판정한다. 없으면 취소는 입장 전으로 본다(첫 구현).
+  google.protobuf.Timestamp event_starts_at = 6;
+  // seat_ids와 같은 차례의 사람이 읽는 좌석 이름(예 'R구역 12열 7번', F-05-12 O-T2 ②).
+  // 없거나 빈 칸이면 ticket-svc는 그 좌석을 seat_id로 물러나게 한다(옛 클라이언트·좌석맵 읽기 실패).
+  repeated string seat_labels = 7;
+}
+
+message VoidTicketsRequest {
+  string order_id = 1;
+  string event_id = 2;
+  // 무효로 할 발권 세대(되돌린 입금의 승인 사건 순번).
+  int64 issue_generation = 3;
+  // 이 티켓들만 무효로 한다(FLAGGED 취소 무효, F-06-3 IR-30). 비우면 주문·세대의 티켓 전부다.
+  // 지정한 티켓은 이미 REFUNDED여도 VOIDED로 끝낼 수 있다. 지정하지 않은 REFUNDED 티켓은 건드리지 않는다.
+  repeated string ticket_ids = 4;
+}
+
+message VoidTicketsResponse {
+  // 이번 호출로 무효가 된 티켓 수(다시 부르면 0이다).
+  int32 voided = 1;
+  // 그 세대의 티켓 가운데 입장 기록이 있는 수(다시 불러도 같은 값이다). 0보다 크면 부른 쪽이 SEV1을 낸다(추천 적용 2026-11-09, BUILD_ORDER HOT-152, 코드 리뷰).
+  int32 already_entered = 2;
+}
+
+message BlockTicketIssuanceRequest {
+  // 막을 주문. 소문자 UUID가 아니면 INVALID_ARGUMENT다.
+  string order_id = 1;
+  // 막는 사유(감사·로그용, 1~200자 [가정]). 비워도 막는다.
+  string reason = 2;
+}
+
+message BlockTicketIssuanceResponse {
+  // 이번 호출로 무효가 된 티켓 수(다시 부르면 0이다).
+  int32 voided = 1;
+  // 그 주문의 티켓 가운데 입장 기록(IN·PASS)이 있는 수(다시 불러도 같은 값이다). 0보다 크면 부른 쪽이 SEV1을 낸다.
+  int32 already_entered = 2;
 }
 
 // 티켓 상태(docs/planning/03-policies-glossary.md §2.5). 이 계약이 돌려주는 값만 둔다.
@@ -58,6 +150,15 @@ message IssuedTicket {
   string ticket_id = 1;
   string seat_id = 2;
   TicketStatus status = 3;
+  // 이 티켓을 발권한 주문(purchase 논리 DB라 외래키 없음). ticket-svc가 티켓 행에 같은 값을 두고,
+  // CheckReviewEligibility가 이 칸으로 근거 주문을 찾는다(소유자 결정 2026-11-11, open-items 92번).
+  string order_id = 4;
+  // 이 티켓의 회차
+  string event_id = 5;
+  // 스캐너가 읽는 공개 QR 포인터. PEAKET1:<ticket_id>. 서명·회전은 기기 키 등록(ADR-0025) 뒤에 붙인다.
+  string qr_payload = 6;
+  // 발권 응답에만 싣는 소지 증명 키(base64url 32바이트). DB에는 SHA-256만 둔다. 월렛은 기기 키 등록 때 이 키로 소유를 증명한다.
+  string ticket_key = 7;
 }
 
 message IssueTicketsResponse {
@@ -69,6 +170,15 @@ message CancelTicketsRequest {
   repeated string ticket_ids = 2;
   string requested_by_account_id = 3;
   string cancellation_id = 4;
+  // 참이면 아무 행도 바꾸지 않는 확인이다(purchase-svc가 공연 시작 뒤 다시 누른 팬 취소에만 쓴다). 그 표에 팬 취소 기록이 있으면 ALREADY_CANCELLED와
+  // CancelTicketOutcome의 첫 칸 셋(같은 cancellation_id여도), 다른 길로 끝난 표면 첫 칸 없는 ALREADY_CANCELLED, 아직 유효한 표면 EVENT_STARTED다
+  // (docs/features/payment.md §4.1 '공연이 시작된 뒤 다시 누른 경우', 추천 적용 2026-11-16, BUILD_ORDER GAT-080)
+  bool replay_only = 5;
+  // 이 취소의 사유(purchase-svc order_cancellation.reason과 같은 목록 일곱: USER·EVENT_CANCELLED·EVENT_POSTPONED·ACCOUNT_WITHDRAWAL·EXCEPTION·MINOR_CONTRACT_CANCEL·FRAUD.
+  // 두 목록은 늘 같게 둔다. FRAUD를 빠뜨려 사유 FRAUD 취소 Saga가 막힌 결함을 고침, 추천 적용 2026-11-16).
+  // ticket-svc는 처음 커밋하는 취소 기록(ticket_cancellation.reason)에 남기고, 첫 칸 셋은 그 사유가 USER인 기록만 싣는다. 목록 밖의 값이면 INVALID_ARGUMENT, 비우면 사유 없는 기록이라 첫 칸에 들지 않는다
+  // (docs/features/payment.md §4.1 '이어 갈 수 있는 앞 기록은 팬 취소뿐이다', 추천 적용 2026-11-16, BUILD_ORDER GAT-080 다시 보기 R1)
+  string reason = 6;
 }
 
 enum CancelTicketResult {
@@ -83,20 +193,126 @@ enum CancelTicketResult {
   CANCEL_TICKET_RESULT_TRANSFER_PENDING = 4;
   // 거부: 공연이 시작됐다.
   CANCEL_TICKET_RESULT_EVENT_STARTED = 5;
+  // 이미 환급·무효다(같은 cancellation_id면 처음 결과를 그대로 돌려준다).
+  CANCEL_TICKET_RESULT_ALREADY_CANCELLED = 6;
 }
 
 message CancelTicketOutcome {
   string ticket_id = 1;
   CancelTicketResult result = 2;
+  // result가 ALREADY_CANCELLED일 때만: 그 표를 먼저 취소한 팬 취소(이 호출로 남은 기록 가운데 요청 reason이 USER인 것)의 취소 ID·결과(REFUND_NOW·REFUND_AFTER_CLOSE)·키를 폐기한 시각.
+  // 운영자 취소·입금 오류 무효·회차 취소·연기 일괄 환불처럼 팬 취소가 아닌 길로 끝난 표와 사유가 빈 옛 기록은 비운다. purchase-svc가 앞 시도가 티켓 단계만 마친 팬 취소를 그 취소 ID로 잇는다
+  // (docs/features/payment.md §4.1 '앞 시도가 티켓 단계만 마친 팬 취소 잇기', 추천 적용 2026-11-16, BUILD_ORDER GAT-080 리뷰 B2)
+  string first_cancellation_id = 3;
+  CancelTicketResult first_result = 4;
+  google.protobuf.Timestamp first_cancelled_at = 5;
 }
 
 message CancelTicketsResponse {
   repeated CancelTicketOutcome outcomes = 1;
 }
 
+message OperatorCancelTarget {
+  string ticket_id = 1;
+  // 사건 기록의 보유 계정. 지금 보유자가 다르면 건너뛴다
+  string expected_holder_account_id = 2;
+}
+
+message OperatorCancelTicketsRequest {
+  string approval_id = 1;
+  string fraud_case_id = 2;
+  string event_id = 3;
+  repeated OperatorCancelTarget targets = 4;
+}
+
+enum OperatorCancelResult {
+  OPERATOR_CANCEL_RESULT_UNSPECIFIED = 0;
+  // 키를 폐기하고 환급 상태로 두었다
+  OPERATOR_CANCEL_RESULT_CANCELED = 1;
+  // 건너뜀: 이미 환급·무효인 표
+  OPERATOR_CANCEL_RESULT_SKIPPED_ALREADY_ENDED = 2;
+  // 건너뜀: 입장 기록이 있다
+  OPERATOR_CANCEL_RESULT_SKIPPED_ENTRY_RECORDED = 3;
+  // 건너뜀: 지금 보유자가 기대 보유자와 다르다
+  OPERATOR_CANCEL_RESULT_SKIPPED_HOLDER_CHANGED = 4;
+}
+
+message OperatorCancelOutcome {
+  string ticket_id = 1;
+  OperatorCancelResult result = 2;
+  // 그 표의 주문(환급할 결제)
+  string order_id = 3;
+  // 시스템이 철회한 양도 요청(없으면 빈 값)
+  string withdrawn_transfer_offer_id = 4;
+}
+
+message OperatorCancelTicketsResponse {
+  repeated OperatorCancelOutcome outcomes = 1;
+}
+
+message EventCancelTarget {
+  string ticket_id = 1;
+  // purchase-svc가 정한 취소 ID(일괄 환불 항목의 cancellation_id). ticket_cancellation의 멱등 키다
+  string cancellation_id = 2;
+}
+
+message EventCancelTicketsRequest {
+  // 회차 취소 요청 ID(감사·로그용)
+  string cancellation_request_id = 1;
+  string event_id = 2;
+  // 1~200장 [가정], 같은 표 두 번 금지. 모든 ID는 소문자 UUID
+  repeated EventCancelTarget targets = 3;
+}
+
+enum EventCancelResult {
+  EVENT_CANCEL_RESULT_UNSPECIFIED = 0;
+  // 키를 폐기하고 환급 상태로 두었다(같은 cancellation_id의 다시 호출도 이 값)
+  EVENT_CANCEL_RESULT_CANCELED = 1;
+  // 이미 환급·무효인 표라 바꾸지 않았다
+  EVENT_CANCEL_RESULT_ALREADY_ENDED = 2;
+}
+
+message EventCancelOutcome {
+  string ticket_id = 1;
+  EventCancelResult result = 2;
+  string order_id = 3;
+  // 지금 보유자(결제자와 다를 수 있다. 알림용, 환급은 결제자에게 간다)
+  string holder_account_id = 4;
+  // 진행 중 양도 표시를 이번 호출이 껐는가
+  bool transfer_withdrawn = 5;
+}
+
+message EventCancelTicketsResponse {
+  // 요청 차례
+  repeated EventCancelOutcome outcomes = 1;
+}
+
+message GetEntryRecordsRequest {
+  // 1~100장 [가정], 소문자 UUID, 같은 표 두 번 금지. 아니면 INVALID_ARGUMENT
+  repeated string ticket_ids = 1;
+}
+
+message EntryRecord {
+  string ticket_id = 1;
+  // ticket-svc에 그 표가 있는가. 없으면 부르는 쪽은 환급하지 않는다(모르는 것은 입장한 것과 같게 다룬다)
+  bool found = 2;
+  // 들어감·통과 스캔(scan_event direction IN, result PASS)이 하나라도 있는가. 거절·나감 스캔만 있으면 거짓
+  bool entered = 3;
+  // entered가 참일 때 가장 이른 들어감·통과 시각
+  google.protobuf.Timestamp first_entered_at = 4;
+}
+
+message GetEntryRecordsResponse {
+  // 요청 차례
+  repeated EntryRecord records = 1;
+}
+
 message CheckReviewEligibilityRequest {
   string account_id = 1;
   string event_id = 2;
+  // 회차의 공연 종료 예정 시각(event.ends_at). core-svc review가 카탈로그에서 읽어 넘긴다(2026-11-13, BAT-585).
+  // ticket-svc는 이 시각이 지났는지와 결제자·유효 티켓을 함께 본다. 없으면 INVALID_ARGUMENT다.
+  google.protobuf.Timestamp event_ends_at = 3;
 }
 
 enum ReviewIneligibleReason {
@@ -130,6 +346,76 @@ message HeldTicket {
 
 message ListHeldTicketsResponse {
   repeated HeldTicket tickets = 1;
+}
+
+message ListWalletReminderCandidatesRequest {
+  // 회차 ID(필수).
+  string event_id = 1;
+  // 앞 응답의 next_cursor. 첫 쪽이면 비운다.
+  string cursor = 2;
+  // 한 번에 받을 건수. 1~1,000 [가정].
+  int32 limit = 3;
+}
+
+message WalletReminderCandidate {
+  string ticket_id = 1;
+  string event_id = 2;
+  // 현재 보유자(ticket.account_id).
+  string account_id = 3;
+  // 그 표에 revoked_at이 비어 있는 device_key가 있는가.
+  bool key_registered = 4;
+  TicketStatus status = 5;
+}
+
+message ListWalletReminderCandidatesResponse {
+  repeated WalletReminderCandidate candidates = 1;
+  string next_cursor = 2;
+}
+
+message ListTicketsRequest {
+  // 티켓 보유자 계정(팬). 게이트웨이가 인증한 값만 싣는다.
+  string account_id = 1;
+  // 이전 응답의 next_cursor(불투명 값). 첫 쪽이면 비운다.
+  string cursor = 2;
+  // 한 번에 받을 건수. 최대 100(docs/api/guidelines.md §3).
+  int32 limit = 3;
+}
+
+message WalletTicket {
+  string ticket_id = 1;
+  string order_id = 2;
+  string event_id = 3;
+  string seat_id = 4;
+  TicketStatus status = 5;
+  google.protobuf.Timestamp issued_at = 6;
+  // 공개 QR 포인터(PEAKET1:<ticket_id>). 티켓 키는 목록에 싣지 않는다.
+  string qr_payload = 7;
+}
+
+message ListTicketsResponse {
+  repeated WalletTicket tickets = 1;
+  // 다음 쪽 커서. 마지막 쪽이면 비운다.
+  string next_cursor = 2;
+}
+
+message ListFraudTicketsRequest {
+  // 회차 ID(필수).
+  string event_id = 1;
+  // 결제자 계정 ID 목록(1~100).
+  repeated string payer_account_ids = 2;
+}
+
+// 사건 조사용 표 한 장. 보유자(양도받은 사람)와 입장 기록을 함께 싣는다.
+message FraudTicket {
+  string ticket_id = 1;
+  string payer_account_id = 2;
+  string holder_account_id = 3;
+  TicketStatus status = 4;
+  bool entry_recorded = 5;
+}
+
+message ListFraudTicketsResponse {
+  repeated FraudTicket tickets = 1;
 }
 
 // 부르는 쪽: ops-svc만(관제 콘솔 '스캐너 기기 관리' SCR-053, ADR-0148 결정 1·2). 기기 원장의 주인은 ticket-svc다.
@@ -328,6 +614,49 @@ message ReclaimTicketResponse {
   ReclaimResult result = 1;
 }
 
+// 양도 회수(F-06-3). TicketService.ReclaimTransfer의 요청·답. ops-svc만 부른다.
+message ReclaimTransferRequest {
+  // 승인 업무 ID(approval_request.id). 멱등 키다.
+  string approval_id = 1;
+  string ticket_id = 2;
+  // 승인 시점의 결제자. 표의 결제자와 다르면 INVALID_ARGUMENT다.
+  string expected_payer_account_id = 3;
+  // 승인 시점의 보유자. 다르면 SKIPPED_HOLDER_CHANGED다.
+  string expected_holder_account_id = 4;
+  // 실행 마감(epoch ms). 지났으면 FAILED_PRECONDITION이고 아무것도 바꾸지 않는다.
+  int64 deadline_ms = 5;
+}
+
+enum ReclaimTransferResult {
+  RECLAIM_TRANSFER_RESULT_UNSPECIFIED = 0;
+  RECLAIM_TRANSFER_RESULT_RECLAIMED = 1;
+  RECLAIM_TRANSFER_RESULT_SKIPPED_ENTRY_STARTED = 2;
+  RECLAIM_TRANSFER_RESULT_SKIPPED_ENTRY_RECORDED = 3;
+  RECLAIM_TRANSFER_RESULT_SKIPPED_NOT_TRANSFERRED = 4;
+  RECLAIM_TRANSFER_RESULT_SKIPPED_HOLDER_CHANGED = 5;
+}
+
+message ReclaimTransferResponse {
+  // RECLAIMED·SKIPPED_ENTRY_STARTED·SKIPPED_ENTRY_RECORDED·SKIPPED_NOT_TRANSFERRED·SKIPPED_HOLDER_CHANGED
+  string result = 1;
+  string ticket_id = 2;
+  // 되돌리기 전 보유자. RECLAIMED일 때만 있다.
+  string previous_holder_account_id = 3;
+}
+
+message GetReclaimBasisRequest {
+  string ticket_id = 1;
+}
+
+message GetReclaimBasisResponse {
+  string ticket_id = 1;
+  string payer_account_id = 2;
+  string holder_account_id = 3;
+  google.protobuf.Timestamp entry_starts_at = 4;
+  bool entry_recorded = 5;
+  string status = 6;
+}
+
 // 부르는 쪽: identity-svc만. 스캐너 기기 승인 로그인(RFC 8628)의 승인 요청(POST /v1/scanner/device-authorizations)과
 // 토큰 발급(POST /v1/scanner/token) 때, DPoP 증명의 키 지문(jkt)이나 mTLS 인증서 지문으로 등록 기기를 찾고 상태를 본다
 // (docs/features/identity.md §6.1). 기기 원장(scanner_device)의 주인은 ticket-svc라 identity-svc가 직접 읽지 않는다(ADR-0007).
@@ -419,4 +748,115 @@ message TransferLockOutcome {
 
 message SetTransferLockResponse {
   repeated TransferLockOutcome outcomes = 1;
+}
+
+// ---- F-05-11 양도 뒤 몫(docs/features/transfer-refund.md §5, docs/features/identity.md §8) ----
+
+// 부르는 쪽: purchase-svc(연기 확정 시작). 그 회차의 OFFERED 양도 요청을 모두 WITHDRAWN·EVENT_POSTPONED로 바꾸고 표시를 되돌린다(멱등).
+service TicketTransferService {
+  rpc WithdrawTransfersForEvent(WithdrawTransfersForEventRequest) returns (WithdrawTransfersForEventResponse);
+}
+
+message WithdrawTransfersForEventRequest {
+  string event_id = 1;
+  // 지금은 EVENT_POSTPONED만 받는다.
+  string reason = 2;
+  int64 now_ms = 3;
+}
+
+message WithdrawTransfersForEventResponse {
+  repeated string withdrawn = 1;
+}
+
+// 부르는 쪽: identity-svc(탈퇴 참여자). 받은 표 돌려주기·보낸 요청 철회·받은 요청 거절을 한 번에 하고, 동결 중이면 키만 폐기하고 PENDING이다.
+service WithdrawalParticipantService {
+  rpc ProcessAccountWithdrawal(ProcessAccountWithdrawalRequest) returns (ProcessAccountWithdrawalResponse);
+}
+
+message ProcessAccountWithdrawalRequest {
+  string account_id = 1;
+  int64 deadline_at_ms = 2;
+}
+
+enum WithdrawalParticipantState {
+  WITHDRAWAL_PARTICIPANT_STATE_UNSPECIFIED = 0;
+  WITHDRAWAL_PARTICIPANT_STATE_DONE = 1;
+  WITHDRAWAL_PARTICIPANT_STATE_PENDING = 2;
+}
+
+enum WithdrawalPendingReason {
+  WITHDRAWAL_PENDING_REASON_UNSPECIFIED = 0;
+  // 입장 동결 등으로 받은 표를 아직 돌려주지 못했다(마감 뒤 고리가 다시 부른다).
+  WITHDRAWAL_PENDING_REASON_TICKET_TRANSFER_PENDING = 1;
+}
+
+message ProcessAccountWithdrawalResponse {
+  WithdrawalParticipantState state = 1;
+  int32 returned_tickets = 2;
+  int32 withdrawn_offers = 3;
+  int32 rejected_offers = 4;
+  int32 pending_received_tickets = 5;
+  int32 pending_sent_offers = 6;
+  int32 pending_received_offers = 7;
+  repeated WithdrawalPendingReason reasons = 8;
+}
+
+// 팬 조회의 티켓·양도 읽기(SCR-066, F-06-5). 부르는 쪽: ops-svc만(내부 gRPC 토큰과 호출자).
+// 입장 코드·티켓 키·서명은 싣지 않는다. 계정 묶음(대표+흡수)을 한 번에 받는다.
+service FanTicketQueryService {
+  rpc ListFanTickets(ListFanTicketsRequest) returns (ListFanTicketsResponse);
+  rpc ListFanTransfers(ListFanTransfersRequest) returns (ListFanTransfersResponse);
+}
+
+message ListFanTicketsRequest {
+  // 대표 계정과 흡수 계정(1~10)
+  repeated string account_ids = 1;
+  string cursor = 2;
+  int32 limit = 3;
+}
+
+message FanTicketRow {
+  string ticket_id = 1;
+  string order_id = 2;
+  string event_id = 3;
+  // 발권 때 저장한 좌석 표시명(없으면 좌석 ID)
+  string seat_label = 4;
+  // 티켓 상태(ISSUED·ACTIVE·TRANSFER_PENDING·CANCEL_REQUESTED·REFUNDED·FLAGGED·VOIDED)
+  string status = 5;
+  // 부정 예매 양도 잠금이 걸렸는지
+  bool transfer_locked = 6;
+  // 지금 보유자가 결제자인지
+  bool holder_is_payer = 7;
+  // 정렬 키(발권 시각, 밀리초)
+  int64 issued_at_ms = 8;
+}
+
+message ListFanTicketsResponse {
+  repeated FanTicketRow tickets = 1;
+  string next_cursor = 2;
+}
+
+message ListFanTransfersRequest {
+  repeated string account_ids = 1;
+  string cursor = 2;
+  int32 limit = 3;
+}
+
+message FanTransferRow {
+  string offer_id = 1;
+  string ticket_id = 2;
+  // SENT·RECEIVED
+  string direction = 3;
+  // 상대 계정 닉네임을 가린 값(모르면 빈 값)
+  string counterpart_nickname_masked = 4;
+  string status = 5;
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp closed_at = 7;
+  // 정렬 키(요청 시각, 밀리초)
+  int64 created_at_ms = 8;
+}
+
+message ListFanTransfersResponse {
+  repeated FanTransferRow transfers = 1;
+  string next_cursor = 2;
 }

@@ -1,0 +1,24 @@
+{
+  "name": "@peaket/onsale-window",
+  "private": true,
+  "version": "0.0.0",
+  "description": "온세일 윈도우 미루기 판정(대형·중형 오픈 전후 창, 겹치거나 맞닿은 창 잇기, 첫 미룸부터 70분 상한, POL-028·ADR-0069 결정 10). purchase-svc 일괄 환불과 core-svc 공연예술통합전산망 재전송이 같이 쓴다. 게시하지 않고 workspace:로만 잇는다",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@peaket/config": "workspace:*",
+    "@types/node": "^24.19.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  }
+}

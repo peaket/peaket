@@ -13,9 +13,29 @@ export const ticketV1Ticket: Record<string, unknown> = {
                       "requestType": "IssueTicketsRequest",
                       "responseType": "IssueTicketsResponse"
                     },
+                    "VoidTickets": {
+                      "requestType": "VoidTicketsRequest",
+                      "responseType": "VoidTicketsResponse"
+                    },
+                    "BlockTicketIssuance": {
+                      "requestType": "BlockTicketIssuanceRequest",
+                      "responseType": "BlockTicketIssuanceResponse"
+                    },
                     "CancelTickets": {
                       "requestType": "CancelTicketsRequest",
                       "responseType": "CancelTicketsResponse"
+                    },
+                    "OperatorCancelTickets": {
+                      "requestType": "OperatorCancelTicketsRequest",
+                      "responseType": "OperatorCancelTicketsResponse"
+                    },
+                    "EventCancelTickets": {
+                      "requestType": "EventCancelTicketsRequest",
+                      "responseType": "EventCancelTicketsResponse"
+                    },
+                    "GetEntryRecords": {
+                      "requestType": "GetEntryRecordsRequest",
+                      "responseType": "GetEntryRecordsResponse"
                     },
                     "CheckReviewEligibility": {
                       "requestType": "CheckReviewEligibilityRequest",
@@ -24,6 +44,26 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "ListHeldTickets": {
                       "requestType": "ListHeldTicketsRequest",
                       "responseType": "ListHeldTicketsResponse"
+                    },
+                    "ListWalletReminderCandidates": {
+                      "requestType": "ListWalletReminderCandidatesRequest",
+                      "responseType": "ListWalletReminderCandidatesResponse"
+                    },
+                    "ListTickets": {
+                      "requestType": "ListTicketsRequest",
+                      "responseType": "ListTicketsResponse"
+                    },
+                    "ListFraudTickets": {
+                      "requestType": "ListFraudTicketsRequest",
+                      "responseType": "ListFraudTicketsResponse"
+                    },
+                    "ReclaimTransfer": {
+                      "requestType": "ReclaimTransferRequest",
+                      "responseType": "ReclaimTransferResponse"
+                    },
+                    "GetReclaimBasis": {
+                      "requestType": "GetReclaimBasisRequest",
+                      "responseType": "GetReclaimBasisResponse"
                     }
                   }
                 },
@@ -45,6 +85,76 @@ export const ticketV1Ticket: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "string",
                       "id": 4
+                    },
+                    "issue_generation": {
+                      "type": "int64",
+                      "id": 5
+                    },
+                    "event_starts_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 6
+                    },
+                    "seat_labels": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 7
+                    }
+                  }
+                },
+                "VoidTicketsRequest": {
+                  "fields": {
+                    "order_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "issue_generation": {
+                      "type": "int64",
+                      "id": 3
+                    },
+                    "ticket_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 4
+                    }
+                  }
+                },
+                "VoidTicketsResponse": {
+                  "fields": {
+                    "voided": {
+                      "type": "int32",
+                      "id": 1
+                    },
+                    "already_entered": {
+                      "type": "int32",
+                      "id": 2
+                    }
+                  }
+                },
+                "BlockTicketIssuanceRequest": {
+                  "fields": {
+                    "order_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "reason": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "BlockTicketIssuanceResponse": {
+                  "fields": {
+                    "voided": {
+                      "type": "int32",
+                      "id": 1
+                    },
+                    "already_entered": {
+                      "type": "int32",
+                      "id": 2
                     }
                   }
                 },
@@ -72,6 +182,22 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "status": {
                       "type": "TicketStatus",
                       "id": 3
+                    },
+                    "order_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "qr_payload": {
+                      "type": "string",
+                      "id": 6
+                    },
+                    "ticket_key": {
+                      "type": "string",
+                      "id": 7
                     }
                   }
                 },
@@ -102,6 +228,14 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "cancellation_id": {
                       "type": "string",
                       "id": 4
+                    },
+                    "replay_only": {
+                      "type": "bool",
+                      "id": 5
+                    },
+                    "reason": {
+                      "type": "string",
+                      "id": 6
                     }
                   }
                 },
@@ -112,7 +246,8 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "CANCEL_TICKET_RESULT_REFUND_AFTER_CLOSE": 2,
                     "CANCEL_TICKET_RESULT_NOT_PAYER_HOLDER": 3,
                     "CANCEL_TICKET_RESULT_TRANSFER_PENDING": 4,
-                    "CANCEL_TICKET_RESULT_EVENT_STARTED": 5
+                    "CANCEL_TICKET_RESULT_EVENT_STARTED": 5,
+                    "CANCEL_TICKET_RESULT_ALREADY_CANCELLED": 6
                   }
                 },
                 "CancelTicketOutcome": {
@@ -124,6 +259,18 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "result": {
                       "type": "CancelTicketResult",
                       "id": 2
+                    },
+                    "first_cancellation_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "first_result": {
+                      "type": "CancelTicketResult",
+                      "id": 4
+                    },
+                    "first_cancelled_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 5
                     }
                   }
                 },
@@ -132,6 +279,184 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "outcomes": {
                       "rule": "repeated",
                       "type": "CancelTicketOutcome",
+                      "id": 1
+                    }
+                  }
+                },
+                "OperatorCancelTarget": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "expected_holder_account_id": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "OperatorCancelTicketsRequest": {
+                  "fields": {
+                    "approval_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "fraud_case_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "targets": {
+                      "rule": "repeated",
+                      "type": "OperatorCancelTarget",
+                      "id": 4
+                    }
+                  }
+                },
+                "OperatorCancelResult": {
+                  "values": {
+                    "OPERATOR_CANCEL_RESULT_UNSPECIFIED": 0,
+                    "OPERATOR_CANCEL_RESULT_CANCELED": 1,
+                    "OPERATOR_CANCEL_RESULT_SKIPPED_ALREADY_ENDED": 2,
+                    "OPERATOR_CANCEL_RESULT_SKIPPED_ENTRY_RECORDED": 3,
+                    "OPERATOR_CANCEL_RESULT_SKIPPED_HOLDER_CHANGED": 4
+                  }
+                },
+                "OperatorCancelOutcome": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "result": {
+                      "type": "OperatorCancelResult",
+                      "id": 2
+                    },
+                    "order_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "withdrawn_transfer_offer_id": {
+                      "type": "string",
+                      "id": 4
+                    }
+                  }
+                },
+                "OperatorCancelTicketsResponse": {
+                  "fields": {
+                    "outcomes": {
+                      "rule": "repeated",
+                      "type": "OperatorCancelOutcome",
+                      "id": 1
+                    }
+                  }
+                },
+                "EventCancelTarget": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "cancellation_id": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "EventCancelTicketsRequest": {
+                  "fields": {
+                    "cancellation_request_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "targets": {
+                      "rule": "repeated",
+                      "type": "EventCancelTarget",
+                      "id": 3
+                    }
+                  }
+                },
+                "EventCancelResult": {
+                  "values": {
+                    "EVENT_CANCEL_RESULT_UNSPECIFIED": 0,
+                    "EVENT_CANCEL_RESULT_CANCELED": 1,
+                    "EVENT_CANCEL_RESULT_ALREADY_ENDED": 2
+                  }
+                },
+                "EventCancelOutcome": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "result": {
+                      "type": "EventCancelResult",
+                      "id": 2
+                    },
+                    "order_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "holder_account_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "transfer_withdrawn": {
+                      "type": "bool",
+                      "id": 5
+                    }
+                  }
+                },
+                "EventCancelTicketsResponse": {
+                  "fields": {
+                    "outcomes": {
+                      "rule": "repeated",
+                      "type": "EventCancelOutcome",
+                      "id": 1
+                    }
+                  }
+                },
+                "GetEntryRecordsRequest": {
+                  "fields": {
+                    "ticket_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "EntryRecord": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "found": {
+                      "type": "bool",
+                      "id": 2
+                    },
+                    "entered": {
+                      "type": "bool",
+                      "id": 3
+                    },
+                    "first_entered_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 4
+                    }
+                  }
+                },
+                "GetEntryRecordsResponse": {
+                  "fields": {
+                    "records": {
+                      "rule": "repeated",
+                      "type": "EntryRecord",
                       "id": 1
                     }
                   }
@@ -145,6 +470,10 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "event_id": {
                       "type": "string",
                       "id": 2
+                    },
+                    "event_ends_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 3
                     }
                   }
                 },
@@ -202,6 +531,166 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "tickets": {
                       "rule": "repeated",
                       "type": "HeldTicket",
+                      "id": 1
+                    }
+                  }
+                },
+                "ListWalletReminderCandidatesRequest": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "cursor": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "limit": {
+                      "type": "int32",
+                      "id": 3
+                    }
+                  }
+                },
+                "WalletReminderCandidate": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "account_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "key_registered": {
+                      "type": "bool",
+                      "id": 4
+                    },
+                    "status": {
+                      "type": "TicketStatus",
+                      "id": 5
+                    }
+                  }
+                },
+                "ListWalletReminderCandidatesResponse": {
+                  "fields": {
+                    "candidates": {
+                      "rule": "repeated",
+                      "type": "WalletReminderCandidate",
+                      "id": 1
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "ListTicketsRequest": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "cursor": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "limit": {
+                      "type": "int32",
+                      "id": 3
+                    }
+                  }
+                },
+                "WalletTicket": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "order_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "seat_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "status": {
+                      "type": "TicketStatus",
+                      "id": 5
+                    },
+                    "issued_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 6
+                    },
+                    "qr_payload": {
+                      "type": "string",
+                      "id": 7
+                    }
+                  }
+                },
+                "ListTicketsResponse": {
+                  "fields": {
+                    "tickets": {
+                      "rule": "repeated",
+                      "type": "WalletTicket",
+                      "id": 1
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "ListFraudTicketsRequest": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "payer_account_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "FraudTicket": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "payer_account_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "holder_account_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "status": {
+                      "type": "TicketStatus",
+                      "id": 4
+                    },
+                    "entry_recorded": {
+                      "type": "bool",
+                      "id": 5
+                    }
+                  }
+                },
+                "ListFraudTicketsResponse": {
+                  "fields": {
+                    "tickets": {
+                      "rule": "repeated",
+                      "type": "FraudTicket",
                       "id": 1
                     }
                   }
@@ -494,6 +983,92 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     }
                   }
                 },
+                "ReclaimTransferRequest": {
+                  "fields": {
+                    "approval_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "expected_payer_account_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "expected_holder_account_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "deadline_ms": {
+                      "type": "int64",
+                      "id": 5
+                    }
+                  }
+                },
+                "ReclaimTransferResult": {
+                  "values": {
+                    "RECLAIM_TRANSFER_RESULT_UNSPECIFIED": 0,
+                    "RECLAIM_TRANSFER_RESULT_RECLAIMED": 1,
+                    "RECLAIM_TRANSFER_RESULT_SKIPPED_ENTRY_STARTED": 2,
+                    "RECLAIM_TRANSFER_RESULT_SKIPPED_ENTRY_RECORDED": 3,
+                    "RECLAIM_TRANSFER_RESULT_SKIPPED_NOT_TRANSFERRED": 4,
+                    "RECLAIM_TRANSFER_RESULT_SKIPPED_HOLDER_CHANGED": 5
+                  }
+                },
+                "ReclaimTransferResponse": {
+                  "fields": {
+                    "result": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "previous_holder_account_id": {
+                      "type": "string",
+                      "id": 3
+                    }
+                  }
+                },
+                "GetReclaimBasisRequest": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "GetReclaimBasisResponse": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "payer_account_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "holder_account_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "entry_starts_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 4
+                    },
+                    "entry_recorded": {
+                      "type": "bool",
+                      "id": 5
+                    },
+                    "status": {
+                      "type": "string",
+                      "id": 6
+                    }
+                  }
+                },
                 "ScannerDeviceLookupService": {
                   "methods": {
                     "GetScannerDeviceByCredential": {
@@ -623,6 +1198,253 @@ export const ticketV1Ticket: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "TransferLockOutcome",
                       "id": 1
+                    }
+                  }
+                },
+                "TicketTransferService": {
+                  "methods": {
+                    "WithdrawTransfersForEvent": {
+                      "requestType": "WithdrawTransfersForEventRequest",
+                      "responseType": "WithdrawTransfersForEventResponse"
+                    }
+                  }
+                },
+                "WithdrawTransfersForEventRequest": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "reason": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "now_ms": {
+                      "type": "int64",
+                      "id": 3
+                    }
+                  }
+                },
+                "WithdrawTransfersForEventResponse": {
+                  "fields": {
+                    "withdrawn": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "WithdrawalParticipantService": {
+                  "methods": {
+                    "ProcessAccountWithdrawal": {
+                      "requestType": "ProcessAccountWithdrawalRequest",
+                      "responseType": "ProcessAccountWithdrawalResponse"
+                    }
+                  }
+                },
+                "ProcessAccountWithdrawalRequest": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "deadline_at_ms": {
+                      "type": "int64",
+                      "id": 2
+                    }
+                  }
+                },
+                "WithdrawalParticipantState": {
+                  "values": {
+                    "WITHDRAWAL_PARTICIPANT_STATE_UNSPECIFIED": 0,
+                    "WITHDRAWAL_PARTICIPANT_STATE_DONE": 1,
+                    "WITHDRAWAL_PARTICIPANT_STATE_PENDING": 2
+                  }
+                },
+                "WithdrawalPendingReason": {
+                  "values": {
+                    "WITHDRAWAL_PENDING_REASON_UNSPECIFIED": 0,
+                    "WITHDRAWAL_PENDING_REASON_TICKET_TRANSFER_PENDING": 1
+                  }
+                },
+                "ProcessAccountWithdrawalResponse": {
+                  "fields": {
+                    "state": {
+                      "type": "WithdrawalParticipantState",
+                      "id": 1
+                    },
+                    "returned_tickets": {
+                      "type": "int32",
+                      "id": 2
+                    },
+                    "withdrawn_offers": {
+                      "type": "int32",
+                      "id": 3
+                    },
+                    "rejected_offers": {
+                      "type": "int32",
+                      "id": 4
+                    },
+                    "pending_received_tickets": {
+                      "type": "int32",
+                      "id": 5
+                    },
+                    "pending_sent_offers": {
+                      "type": "int32",
+                      "id": 6
+                    },
+                    "pending_received_offers": {
+                      "type": "int32",
+                      "id": 7
+                    },
+                    "reasons": {
+                      "rule": "repeated",
+                      "type": "WithdrawalPendingReason",
+                      "id": 8
+                    }
+                  }
+                },
+                "FanTicketQueryService": {
+                  "methods": {
+                    "ListFanTickets": {
+                      "requestType": "ListFanTicketsRequest",
+                      "responseType": "ListFanTicketsResponse"
+                    },
+                    "ListFanTransfers": {
+                      "requestType": "ListFanTransfersRequest",
+                      "responseType": "ListFanTransfersResponse"
+                    }
+                  }
+                },
+                "ListFanTicketsRequest": {
+                  "fields": {
+                    "account_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    },
+                    "cursor": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "limit": {
+                      "type": "int32",
+                      "id": 3
+                    }
+                  }
+                },
+                "FanTicketRow": {
+                  "fields": {
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "order_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "seat_label": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "status": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "transfer_locked": {
+                      "type": "bool",
+                      "id": 6
+                    },
+                    "holder_is_payer": {
+                      "type": "bool",
+                      "id": 7
+                    },
+                    "issued_at_ms": {
+                      "type": "int64",
+                      "id": 8
+                    }
+                  }
+                },
+                "ListFanTicketsResponse": {
+                  "fields": {
+                    "tickets": {
+                      "rule": "repeated",
+                      "type": "FanTicketRow",
+                      "id": 1
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "ListFanTransfersRequest": {
+                  "fields": {
+                    "account_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    },
+                    "cursor": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "limit": {
+                      "type": "int32",
+                      "id": 3
+                    }
+                  }
+                },
+                "FanTransferRow": {
+                  "fields": {
+                    "offer_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "direction": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "counterpart_nickname_masked": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "status": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "created_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 6
+                    },
+                    "closed_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 7
+                    },
+                    "created_at_ms": {
+                      "type": "int64",
+                      "id": 8
+                    }
+                  }
+                },
+                "ListFanTransfersResponse": {
+                  "fields": {
+                    "transfers": {
+                      "rule": "repeated",
+                      "type": "FanTransferRow",
+                      "id": 1
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "id": 2
                     }
                   }
                 }

@@ -1,3 +1,9 @@
+# 시험 보고서(CI가 PEAKET_TEST_REPORT·NODE_OPTIONS로 남긴다, ASVS 태그 리포트 BOT-162)
+test-report*.json
+test-report*.xml
+# 검색 골든 세트 정답률 보고서(SR-T12). ASVS 태그 리포트가 모으는 test-report* 꼴과 겹치지 않게 따로 둔다
+search-golden-report.json
+
 # 파이썬 실행 부산물
 __pycache__/
 *.pyc
@@ -14,11 +20,16 @@ crash.log
 
 # Claude Code의 개인 설정(공유 설정인 .claude/launch.json 등은 기록한다)
 .claude/settings.local.json
+# 에이전트 훅 무인 모드 상태·허용 기록(ADR-0330 결정 9)
+.claude/unattended/
 
 # 화면 앱 빌드 산출물(Next.js·Vite·webpack·Turborepo, docs/frontend.md §2.2)
 .next/
 .next-*/
 dist/
+dist-poc/
+dist-check/
+storybook-static/
 .turbo/
 *.tsbuildinfo
 next-env.d.ts
@@ -27,9 +38,24 @@ next-env.d.ts
 .cache/
 # 측정 전에 loadtest/poc/run.mjs가 queue-svc의 진입 Lua 원문에서 만드는 파일(사본을 커밋하지 않는다)
 loadtest/poc/bench/lua/entry-*.lua
+# 측정 전에 loadtest/poc/seat-lua.mjs가 purchase-svc의 운영 좌석 Lua 원문(hold-lua.ts·expire-lua.ts)에서 만드는 파일(S-T27)
+loadtest/poc/bench/lua/seat-*.lua
 
 # 규칙 모델 검사(tools/spec-check)가 명세를 TLA+로 옮길 때 남기는 Apalache 작업 폴더
 _apalache-out/
 
 # 규칙 모델 검사가 결과를 옮기기 전에 쓰는 준비 폴더(tools/spec-check/spec-check.mjs)
 specs/results/.staging-*/
+
+
+.env·*.env
+
+# 로컬 비밀 값(결제사 시험 키 등). 공개 저장소라 절대 커밋하지 않는다
+.env
+.env.*
+*.env
+
+# freeze-calendar 로컬 실행 산출물. 운영 봇은 calendar/* 가지에서 필요하면 -f로 커밋한다(IR-01)
+deploy/calendar/freeze.json
+deploy/calendar/rendered/*
+!deploy/calendar/rendered/.gitkeep

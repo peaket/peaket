@@ -1,0 +1,40 @@
+# web의 로컬 데모 값(BAT-087). PEAKET_ENV는 local이다(demo가 아니다: 합본·identity·웹의 local 전제).
+# 출처·호스트는 정본 이름에 이 PC 포트(18441~18445)를 붙인다. 비밀은 Secret으로만 받는다.
+name: web
+
+image:
+  repository: peaket/web
+  tag: demo
+  pullPolicy: Never
+
+# Next 서버 액션 암호화 키는 이 Secret으로만 받는다(무대마다 데모 비밀 파일에서 만든 값, partner와 같은 값.
+# tools/local/demo-objects.mjs의 demoSecrets, docs/infra.md '로컬 데모의 비밀')
+secretEnvFrom: demo-web
+
+env:
+  PEAKET_ENV: local
+  # Next 서버 컴포넌트(홈·공연 상세)가 부르는 원본 API. 없으면 loadEvent가 'missing'이라 상세가 404다.
+  # 브라우저 쪽 호출은 빌드에 박은 NEXT_PUBLIC_API_ORIGIN(포트 붙은 gw-fan)을 그대로 쓴다
+  PEAKET_API_ORIGIN: http://core-svc.core.svc.cluster.local:8080
+
+service:
+  replicas: 1
+  port: 3000
+  command: ["node", "server/start.mjs", "--port", "3000", "--host", "0.0.0.0"]
+  # 차트는 루트 파일 시스템을 읽기 전용으로 둔다(readOnlyRootFilesystem: true, ASVS 12.5.2).
+  # server/start.mjs는 시작할 때 .next/static·.next/serwist·public을 standalone 자리로 복사하므로
+  # 그 자리를 빈 볼륨으로 열어 준다(데모 전용 예외, deploy/envs/local/demo/README.md)
+  volumes:
+    - { name: next-static, emptyDir: {} }
+    - { name: next-serwist, emptyDir: {} }
+    - { name: next-cache, emptyDir: {} }
+    - { name: next-public, emptyDir: {} }
+  volumeMounts:
+    - { name: next-static, mountPath: /app/apps/web/.next/standalone/apps/web/.next/static }
+    - { name: next-serwist, mountPath: /app/apps/web/.next/standalone/apps/web/.next/serwist }
+    - { name: next-cache, mountPath: /app/apps/web/.next/standalone/apps/web/.next/cache }
+    - { name: next-public, mountPath: /app/apps/web/.next/standalone/apps/web/public }
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+

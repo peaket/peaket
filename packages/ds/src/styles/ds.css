@@ -3,6 +3,21 @@
  * 키트와 같은 components 층에 둔다(d2 §1 'CSS 층 순서'). 클래스 이름은 pk- 앞말로 키트와 나눈다.
  */
 @layer components {
+  /* 맨 바깥(<html>)의 color-scheme은 키트 테마를 따른다(퍼블리싱 단계: .pk가 라이트, .pk.dark가 다크, kit.css 1절).
+     SEED base(seed-base 층)의 :root·[data-seed-color-mode="system"]{color-scheme: light dark}가 운영체제 다크에서
+     밝은 화면의 맨 바깥 스크롤바를 어둡게 그리지 않게 한다(BAS-170 리뷰). light-only·dark-only 판(스캐너)은 SEED 규칙(light only)을 그대로 둔다.
+     운영체제 다크는 SEED 색 모드 스크립트를 싣는 앱(소비자 웹, HOT-291)에서 아래 규칙이 맡는다 */
+  :root:not([data-seed-color-mode$="-only"]):has(.pk) {
+    color-scheme: light;
+  }
+  :root:not([data-seed-color-mode$="-only"]):has(.pk.dark) {
+    color-scheme: dark;
+  }
+  /* 운영체제 다크: SEED 색 모드 스크립트가 system 모드에서 단 값을 따른다(소비자 웹, d1 §4, HOT-291) */
+  :root[data-seed-color-mode="system"][data-seed-user-color-scheme="dark"]:has(.pk) {
+    color-scheme: dark;
+  }
+
   /* 본문 바로가기(SkipLink, WCAG 2.4.1): 평소에는 숨기고(키트 .sr-only와 같은 방식) 초점을 받으면 왼쪽 위에 버튼 모양으로 보인다.
      보드는 <a class="sr-only" href="#main">본문 바로가기</a>로 그렸다(초점 모양은 보드에 없어 primary 버튼 모양으로 정함) */
   .pk-skip-link {
@@ -53,5 +68,14 @@
     margin: -1px;
     padding: 0;
     border: 0;
+  }
+
+  /* 검색 입력칸(SearchField·WebSearchBox, type="search")의 브라우저 기본 지우기 단추를 숨긴다. 입력이 있을 때 지우기 단추는
+     화면의 [검색어 지우기] 하나다(d5 §5.3 ①, 브라우저 확인 BC165-1). Chrome·Safari 계열만 이 의사 요소를 그리고 Firefox에는 없다.
+     다른 브라우저가 모르는 의사 요소라 규칙 하나에 이 선택자만 둔다(섞으면 규칙째 버려진다) */
+  .input-group input[type="search"]::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
   }
 }

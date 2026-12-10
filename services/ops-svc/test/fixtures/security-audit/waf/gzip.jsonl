@@ -1,0 +1,2 @@
+{"timestamp":1765000010000,"webaclId":"arn:aws:wafv2:ap-northeast-2:acct:regional/webacl/queue-api/0001","terminatingRuleId":"common","action":"BLOCK","httpRequest":{"clientIp":"198.51.100.80","host":"queue.peaket.example","uri":"/v1/queue/join"}}
+{"timestamp":1765000011000,"webaclId":"arn:aws:wafv2:ap-northeast-2:acct:regional/webacl/queue-api/0001","terminatingRuleId":"rate","action":"COUNT","httpRequest":{"clientIp":"198.51.100.81","host":"queue.peaket.example","uri":"/v1/queue/join"}}

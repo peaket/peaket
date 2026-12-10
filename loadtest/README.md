@@ -15,14 +15,14 @@
 
 ```bash
 node tools/local/cluster.mjs up && node tools/local/cluster.mjs v0
-pnpm --filter @peaket/invariant-checker build        # --invariants를 쓸 때
+corepack pnpm --filter @peaket/invariant-checker build   # --invariants를 쓸 때(PowerShell은 pnpm.ps1을 막는다)
 
 node loadtest/run.mjs calibrate --cpus 4 --rates 1000,2000,4000,8000 --record   # 발생기 보정(성능 장부 local-gen)
 node loadtest/run.mjs v0 queue --users 10000 --entry-rate 1000 --admit-per-second 28 --warm 30 --main 120 --invariants
 node loadtest/run.mjs v0 seat-hold --users 2000 --rate 2000 --mode hot --hot-count 1
 node loadtest/run.mjs v0 payment --users 20000 --rate 300 --seats-per-order 2 --warm 10 --main 50 --invariants
 
-# Before 측정(docs/verification.md §3.10). 장부에 남길 때는 Prometheus를 연다: node tools/local/cluster.mjs prometheus
+# Before 측정(docs/verification.md §3.10). 장부에 남길 때는 Prometheus를 연다(별도 PowerShell 창): node tools/local/cluster.mjs prometheus
 node loadtest/run.mjs v0 queue --users 100000 --entry-rate 1000 --admit-per-second 28 --warm 30 --main 120 --settle --hpa-timeline --record --run-id <ID> --prom-url http://127.0.0.1:9090
 node loadtest/run.mjs v0 seat-hold --users 1000 --rate 2000 --mode hot --hot-count 1 --keep --db-stats
 node loadtest/run.mjs v0 seat-deltas --users 1000 --rate 125 --connections 5000
@@ -51,8 +51,126 @@ node loadtest/k5/seatmap-lab.mjs --reps 20
 | `v0 payment` | K7: 홀드 → 주문 → 시뮬레이터 인증 → 결제 확정 → 주문 보기 | `--users` `--rate`(필수) `--seats-per-order 2`, rate × (warm + main) + 2 ≤ users(가상 사용자 하나가 결제 하나, 도착률 실행기는 구간마다 한 번 더 시작할 수 있다) |
 | `v0 seat-deltas` | K4(S-T12의 v0 쪽): 변경분 연결 C개(받는 파드가 맺는다)와 홀드 도착률. 받은 메시지·바이트·종단 지연 | `--users` `--rate` `--connections`(필수) `--listener-pods`(⌈연결 ÷ 500⌉) `--hold-size 2` |
 | `v0 gate` | K10(O-T1의 v0 한계): 온라인 검표 중 입구를 끊었다 되돌린다. 구간별 분당 판정과 멈춘 시간 | `--scanners` `--rate`(필수) `--cut-at 60` `--cut-s 60`, `--main` 기본 180 |
-| 공통 | — | `--warm 30` `--main 60` `--cpus 4` `--memory-mi 4096` `--generators`(최고 도착률 ÷ 1,000, 나누면 CPU 2·메모리 1GiB씩) `--namespace v0` `--settle` `--hpa-timeline` `--record --run-id` `--profile`(사용자 수로 local-1k·10k·100k) `--prom-url` `--invariants` `--out` |
+| `v1 queue`·`v1 seat-hold`·`v1 payment` | K1·K2·K7의 v1 쪽(docs/verification.md §3.9 'v1 경로', BUILD_ORDER PRF-215): 한 프로세스 합본(`node tools/local/cluster.mjs v1`)으로 보낸다. 게이트웨이가 없어 신원 머리를 넣고 구매 요청은 서명한다(`lib/purchase-auth.mjs`). K1은 입장 속도를 시험 회차의 결제사 승인 상한으로 시드하고, K7 ②는 반복 안에서 입장한 뒤 결제한다 | v0와 같다. `--namespace`·`--settle`·`--hpa-timeline`은 없다 |
+| `v1 gameday` | Game Day 33종 계획·판정(F-08-6, 계획 `docs/review/plans/F-08-6.md`): 창 4d~4g 가운데 하나를 골라 33종 카탈로그·무대 준비·K8 간격·기대 대응·시간선을 계획으로 쓰고, `--judge`로 `run.json` 한 건을 판정한다. 실제 33종 실행은 측정 창에서 하며 이 명령은 Docker·kind를 쓰지 않는다. 산출물 `plan.json`·`run.json`(미실행)·`judge.json` | `--window 4d|4e|4f|4g`(필수) `--scenario G-01` `--rehearsal` `--out` `--judge <폴더>` `--record --run-id <ID>`(run.json status가 실행일 때만 collect.py) |
+| 공통 | — | `--warm 30` `--main 60` `--cpus 4` `--memory-mi 4096` `--generators`(기본 최고 도착률 ÷ 1,000, 나누면 CPU 2·메모리 1GiB씩. F-08 계획은 800/s 기준으로 실행마다 값을 준다) `--namespace v0` `--settle` `--hpa-timeline` `--record --run-id` `--profile`(사용자 수로 local-1k·10k·100k) `--prom-url` `--invariants` `--out` |
 | seat-hold·payment만 | — | seat-hold `--keep`(놓지 않기), `--db-stats`(교착·HOT 통계), payment `--fault-drop-pct` `--fault-delay-pct` `--kill-app-at` |
+| v1만(F-08-8) | docs/verification.md §4.1 'DB 쓰기 처리량'·'Redis 메모리' | queue·seat-hold·payment `--db-stats`(purchase·payment DB의 `pg_stat_database` 차이와 무대 PostgreSQL 전체의 `pg_stat_wal` WAL 바이트 → `db-stats.json`), `--redis-stats`(끝에 대기열·좌석 Valkey `INFO memory` → `redis-stats.json`). 못 읽으면 값은 null이고 그 실행은 무효(통과로 세지 않는다). `--record`면 장부 원본에 붙는다. v0는 `--redis-stats`를 받지 않는다 |
+| `v1 entry-steps` | MSR-020 진입 서버 비례 확인(docs/verification.md §3.3, 계획 docs/review/plans/F-08-2.md 6.3): 도착률 단계 올리기 한 번. 단계마다 새 회차, 준비 구간에 사전 검증을 마치고 진입(`route:entry`)만 정한 도착률로 보낸다(`scenarios/v1-entry.js`). 단계가 SLO(p99 200ms·오류율 0.1% 미만)·발생기·커널 카운터·호스트 포화 가운데 하나라도 어기면 다음 단계를 보내지 않는다. 첫 단계부터 어기면 첫 단계를 절반으로 낮춰 한 번만 다시 돈다 | `--replicas N` `--pod-cpus <0.25·0.5·1~16>`(무대와 같아야 한다) 그리고 `--start-rate r --step-rate d` 또는 `--x1-estimate X̂₁`(첫 단계 0.5 × N × X̂₁, 0.1 × N × X̂₁씩), `--max-steps 8` `--warm 10` `--main 30` `--rest 20` `--generators`(기본 최고 도착률 ÷ 800) `--cpus 2` `--memory-mi 1024`(발생기) `--record --run-id-prefix <ID 앞>`(단계마다 `<앞>-s<단계>`) `--prom-url` `--out`. 결과: `steps.json`(`{ n, podCpus, steps: [{ rate, kept, reasons, entryP99Ms, entryOverRatio, errorRate, sent, dropped, kernel, host }], x, saturated, limitedBy }`)·`step-<번호>/`(요약·`host.json`). 종료 코드는 X를 찾으면 0, 찾지 못하면 1, 인자 오류 2 |
+| `v1 compare`·`v1 compare-report` | F-08-10 V-T18 서비스 분리 효과 비교(계획 docs/review/plans/F-08-10.md 6~7절): (가) 합본과 축소 (나) 네 역할 배포를 결제 300 TPS·진입 0/100/120%로 견준다. 측정 창 전에는 `command.json` 계획만 쓰고 Docker·kind·k6를 시작하지 않는다. `compare-report`는 실행 폴더의 `comparison-run.json`을 모아 `comparison.json`·`comparison.md`를 쓴다 | `v1 compare --config bundle|by-role --entry none|100|120 --rep 1..3 [--entry-max-rate N] [--payment-tps 300] [--record --run-id <ID> --out <폴더> --prom-url …]`, `v1 compare-report [--experiment split-3way] [--runs <폴더>] [--out <comparison.json>]`. `entryRate`는 F-08-2 1 vCPU X₁ 800/s를 인용하고 0.5 vCPU 320/s는 쓰지 않는다. (다) 10개 서비스는 미측정 |
+
+### Game Day 로컬 ①·②(F-08-12)
+
+`v1 gameday-local`은 14종(① G-02·G-10·G-29·G-30·G-31, ② G-17~G-25)의 계획과 판정만 다룹니다. 측정 창 전에는 `gameday-local-plan.json`(또는 `run.json`)만 쓰고 **Docker·kind·k6·브라우저를 시작하지 않습니다.**
+
+```bash
+node loadtest/run.mjs v1 gameday-local --window 3a
+node loadtest/run.mjs v1 gameday-local --window 3c --scenario G-23 --partial --record --run-id 2026-11-28-g23-f0812 --out .cache/peaket-f0812/g23
+node loadtest/run.mjs v1 gameday-local --window 3a --judge .cache/peaket-f0812/g23/run.json --out .cache/peaket-f0812/judge.json
+```
+
+- 로컬 Prometheus에 경보 규칙이 없어 **G-21·G-23·G-31은 `판정 못 함`**입니다. G-10·G-18·G-19·G-22·G-25도 무대가 없고, G-02·G-20·G-23·G-24·G-29·G-31은 일부만 할 수 있습니다. G-17은 설계만입니다. 이 무대에서 통과 가능한 시나리오는 0입니다.
+- 탐지는 T0(주입)→T1p(`ALERTS` firing), 전파는 T2(명령 접수)→T3(파드 반영)입니다. 로컬 T1(Alertmanager)은 null이고 K8 판정은 `requireAlertmanager:true`로 T1을 요구합니다.
+- 실행 ID는 `-f0812`로 끝나고, Docker 잠금은 `docker lane4-F-08-12` 한 자리만 씁니다(`docker-all` 금지). 14종 실제 실행·측정은 측정 창 몫이며 이 명령은 실행하지 않습니다.
+- 정본·계획: `docs/observability.md` §12, `docs/verification.md` §5.2, `docs/review/plans/F-08-12.md` §6~§10.
+
+### Game Day 모의 진행·복원 연습(F-08-13)
+
+`v1 gameday-recovery`는 6종(G-26·G-27·G-28·G-32·G-33·G-18)과 복원 연습 3종(R-PG-FAILOVER·R-PITR·R-CROSS-REGION)의 계획·판정을 다룹니다. 측정 창 전에는 `gameday-recovery-plan.json`(또는 `run.json`)만 쓰고 **Docker·kind·k6·브라우저를 시작하지 않습니다.**
+
+```bash
+node loadtest/run.mjs v1 gameday-recovery --window 3d
+node loadtest/run.mjs v1 gameday-recovery --window 3f --scenario G-18 --steps --record --run-id 2026-11-29-g-18-f0813 --out .cache/peaket-f0813/g18
+node loadtest/run.mjs v1 gameday-recovery --window 3d --drill R-PG-FAILOVER --tabletop --record --run-id 2026-11-29-r-pg-failover-f0813 --out .cache/peaket-f0813/rpg
+node loadtest/run.mjs v1 gameday-recovery --window 3d --judge .cache/peaket-f0813/g18/run.json --out .cache/peaket-f0813/judge.json
+```
+
+- 6종·복원 3종은 모두 `stageReady:false`이고 이번 연습은 `설계만`입니다. 이 무대에서 통과 가능한 시나리오는 0입니다. G-18은 Argo Rollouts가 없어 `판정 못 함`입니다.
+- G-18 단계는 **T0 → T1p(`ALERTS` firing) → T1(Alertmanager 웹훅) → T2 → T3 → T4**이고, T1은 null일 수 있습니다. 되돌리기 시간은 T4−T2, 목표 300초 [가정]입니다(300.000 통과·300.001 미달).
+- `통과`는 실행 ID(`-f0813$`)·`runExists`·`manifest`·`timeline`·기대 대응 증거가 모두 있을 때만입니다. 없으면 `판정 못 함`입니다.
+- 보고서·탁상 기록 검증은 전화번호·이메일·사설 IP, `30k/s`·`30,000건/초`·`100만`·`K1`·`K2`·`K7` 주장을 거부합니다.
+- 선행 인용: F-08-5 `무효·미측정`, F-08-9 `판정 못 함(무효·부분)`, F-08-10 `미측정`, F-08-12 `미측정`.
+- 정본·계획: `docs/observability.md` §12, `docs/verification.md` §5.2·§5.3, `docs/review/plans/F-08-13.md` §6~§10.
+
+### K8/K9·관측 백엔드 비교(F-08-14)
+
+`v1 obs-compare`는 K8 10행(G-01~G-10)·K9 HPA 확장·OPS-510 후보/구성 요소/요청 기록 저장소 세 안의 **계획과 판정만** 다룹니다. 기존 산출물(F-08-6 보고서, K9 요약, 운영 시간 CSV, OPS-510 입력)을 읽고, 없으면 `미측정`/`판정 못 함`으로 남깁니다. **Docker·kind·k6·브라우저를 시작하지 않습니다.**
+
+```bash
+node loadtest/run.mjs v1 obs-compare --window 3g
+node loadtest/run.mjs v1 obs-compare --window 3g --k8 <F-08-6-보고서.md> --k9 <K9-요약.json> --metrics <OPS-510-입력.json> --ops-hours docs/perf-ledger/ops-hours.csv --fx 1400 --out .cache/peaket-f0814/3g
+node loadtest/run.mjs v1 obs-compare --window 3g --judge <K8-K9-비용-입력.json> --out .cache/peaket-f0814/judge.json
+```
+
+- K8은 T0·T1·T1p·T2·T3에서 탐지·전파를 계산합니다. G-07만 T1이 없으면 T1p를 쓰고 `usedT1p`로 표시합니다.
+- K9는 복제 1→N·`--settle`·실행 증거를 요구하고, 준비 60초 경계를 봅니다.
+- OPS-510은 `krwPerUsd`·`fxSource`·`fxDate`·`priceDate`가 모두 있어야 계산합니다. X-Ray 테스트 입력은 연 138달러, 운영 50시간 포함 1,907.21달러입니다.
+- Docker 잠금은 쓰지 않습니다. 써야 하면 `docker lane4-F-08-14` 한 자리만 쓰고 `docker-all`은 쓰지 않습니다.
+- 정본·계획: `docs/observability.md` §12, `docs/verification.md` §3.10, `docs/perf-ledger.md` §8·§11, `docs/review/plans/F-08-14.md`.
+
+### 보내기 비교·Sentry 판정·M4 2편(F-08-15)
+
+`v1 backend-send`는 보내기 비교·Sentry vs GlitchTip 판정·M4 블로그 2편의 **계획과 미실행 표시**만 다룹니다. 실제 전송·외부 계정·Sentry/GlitchTip 설치·**Docker·kind·k6·브라우저를 쓰지 않습니다.**
+
+```bash
+node loadtest/run.mjs v1 backend-send --plan loadtest/plan/f0815-plan.json --check
+node loadtest/run.mjs v1 backend-send --plan loadtest/plan/f0815-plan.json --out .cache/peaket-f0815
+node loadtest/run.mjs v1 backend-send --plan loadtest/plan/f0815-plan.json --report docs/review/measurements/F-08-15.md
+```
+
+- 판정은 끝까지 `미측정`·`판정 못 함`이고, 비용은 `[추정]`·`미계산`입니다. 통과를 만들지 않습니다.
+- M4 초안은 `docs/blog/m4-control-gameday.md`·`m4-scaling-cost.md`이고 게시는 소유자 몫입니다.
+- Docker 잠금은 `docker lane4-F-08-15` 한 자리만 씁니다(`docker-all` 금지). 실제 전송·측정은 측정 창 몫이며 이 명령은 실행하지 않습니다.
+- 정본·계획: `docs/observability.md` §1·§11, `docs/perf-ledger.md` §11, `docs/review/plans/F-08-15.md` §6~§10.
+
+### 진입 서버 비례 확인(MSR-020)
+
+무대는 진입 서버 수·CPU 몫·켤 서비스를 정해 올립니다: `node tools/local/cluster.mjs v1 --redis-tls on --replicas N --cpus <몫> --services queue-svc`(넷을 다 켜지 않으면 합본은 single 모드로 뜬다). 단계 올리기 뒤 계산은 `node loadtest/runner/entry-scale.mjs choose|report`입니다.
+
+```bash
+node loadtest/run.mjs v1 entry-steps --replicas 1 --pod-cpus 1 --start-rate 400 --step-rate 400 --out .cache/peaket-f08/msr020/probe
+node loadtest/run.mjs v1 entry-steps --replicas 4 --pod-cpus 0.5 --x1-estimate 900 --record --run-id-prefix 2026-11-27-msr020-n4-c05-r1-f082 --prom-url http://127.0.0.1:9090
+node loadtest/runner/entry-scale.mjs choose --x1 1800 --docker-cpus 32             # CPU 몫 1 → 0.5 → 0.25(계획 6.4)
+node loadtest/runner/entry-scale.mjs report --design <1 vCPU 세 폴더> --point 1=<세 폴더> --point 2=<세 폴더> … --out <폴더>   # entry-scale.json·usl.csv
+```
+
+- 호스트 지표(docs/verification.md §3.5 6·8번): 본구간 시작·끝 표시를 보고 kind 노드 `/proc/stat`, 합본·대기열 Valkey·발생기 파드의 cgroup `cpu.stat`, 합본 파드 `/proc/net/netstat`을 읽어 `host.json`(CPU 사용률 %, `procs_running`, 논리 프로세서, 스로틀, 준 CPU 합, 커널 카운터 증가, 표시)을 남긴다. '호스트 포화'·'호스트 지표 없음'인 단계는 지킴으로 세지 않고, X(N)을 정한 단계가 그렇다면 그 점은 E(N)·설계 식·USL에서 뺀다(장부 행은 남긴다).
+- 발생기를 나누면 합친 p99는 발생기별 p99의 위 한계라, 단계 판정은 200ms를 넘은 진입의 비율(≤ 1%)로 한다(`entryOverRatio`).
+
+## 게이트웨이 차단 상한·검색 IP 한도(`gw`, V-T43·SR-T13 ②)
+
+게이트웨이(Envoy Gateway)의 차단 상한(서킷 브레이커: 뒤의 서비스에 동시에 보내는 요청 수와 기다리는 요청 수의 상한)을 바꿔 가며 재고, 같은 무대에서 검색 IP 한도를 잽니다(BUILD_ORDER BAS-090, 묶음 BAT-056 계획 `docs/review/plans/BAT-056.md` §2·§5). 정본은 docs/infra.md §4.1 '게이트웨이 차단 상한'과 docs/features/search.md §12 SR-T13 ②입니다. 먼저 클러스터와 게이트웨이를 올립니다(같은 `PEAKET_CLUSTER` 값으로).
+
+```bash
+PEAKET_CLUSTER=lane1-b056m node tools/local/cluster.mjs up && PEAKET_CLUSTER=lane1-b056m node tools/local/cluster.mjs gateways
+
+node loadtest/run.mjs gw capacity --proxy-cpus 0.5 --rates 500,1000,1500,2000,3000 --delay fixed:5   # M1 포화 처리량
+node loadtest/run.mjs gw sweep --mix normal --delay normal --rate 1500 --max-parallel 16 --max-pending 2   # M-A 동시 상한 한 값(보류는 운영 꼴 ⌈동시 ÷ 8⌉, 값마다 한 번)
+node loadtest/run.mjs gw sweep --max-parallel 24 --max-pending 1,3,12 --rate 1500   # M-B 보류 확인(셋의 503 수가 같은지)
+node loadtest/run.mjs gw sweep --max-parallel 24 --max-pending 3 --delay fixed:50 --repeat 3   # M-C 과부하(V-T43 ②)
+node loadtest/run.mjs gw ip-limit --case single   # M-S(SR-T13 ②). many·mixed·v6-64도 같은 꼴
+node loadtest/run.mjs gw limits --from <a/sweep.json>,<b/sweep.json> --saturation 2600 --pod-cpus 2   # k와 운영 차단 상한 셈(BAT-058, 클러스터를 쓰지 않는다)
+```
+
+| 명령 | 하는 일 | 인자(기본값) |
+| --- | --- | --- |
+| `gw sweep` | 라우트 하나에 임시 상한 정책을 걸고(단계마다 값 바꿈) 부하를 넣어 단계마다 판정한다(정상 부하는 V-T43 ①, 과부하는 ②) | `--gateway gw-queue` `--route gw-queue-buy` `--rate 1500` `--mix normal|single` `--delay normal|fixed:<ms>` `--max-parallel <목록>`(필수) `--max-pending <수 또는 목록>`(1024) `--max-connections same|<수>`(same) `--workers <1~64>`(기대 일꾼 수, 없으면 그 게이트웨이 `EnvoyProxy`의 `spec.concurrency`) `--warm 10` `--main 60` `--repeat 1` `--generators`(⌈도착률 합 ÷ 1,000⌉) `--cpus 4` `--memory-mi 4096` `--record --run-id-prefix <접두>` `--out` |
+| `gw capacity` | 프록시 파드의 CPU·Envoy 일꾼 수를 묶고(그 게이트웨이의 `EnvoyProxy`. gw-queue 밖 넷은 `peaket-proxy`를 함께 써서 넷 모두 묶인다) 도착률을 올려 포화 처리량(포화 앞 단계 도착률 ÷ 프록시 CPU)을 잰다. 프록시 CPU는 kubelet 요약 통계의 envoy 컨테이너 누적값으로 잰다 | `--gateway gw-queue` `--route gw-queue-buy` `--proxy-cpus 0.5` `--rates 500,1000,1500,2000,3000` `--delay fixed:5` `--warm 10` `--main 30` |
+| `gw limits` | `gw sweep` 결과(`sweep.json` 여럿)로 r_min·평균 지연·여유 배수 k·운영 차단 상한(gw-queue와 나머지 넷)·r_pc를 센다(docs/infra.md §4.1 '값의 식', ADR-0287 결정 7). 클러스터를 쓰지 않는다 | `--from <sweep.json>[,<sweep.json>…]`(필수) `--saturation <vCPU 하나의 초당 건수>`(필수) `--pod-cpus <코어>`(필수) `--out`. 기본값이 없다 |
+| `gw ip-limit` | 검색 IP 한도를 `X-Forwarded-For` 값을 바꿔 가며 잰다 | `--case single|many|mixed|v6-64`(필수) `--rate` `--ips`(경우마다 기본: single 150/s·IP 1, many 1,000/s·IP 1,000, mixed 1,000/s·IP 2만 + 한 IP 150/s, v6-64 1,000/s·/64 안 주소 100) `--main 60` |
+
+- 발생기는 클러스터 안 k6 파드이고 게이트웨이 프록시 Service로 바로 보냅니다(k6 `hosts`로 호스트 이름을 Service 주소로. 포트 전달·포트 매핑을 거치지 않습니다). 토큰은 접속 정보(`.cache/peaket-tools/gateways-e2e.json`)의 시험 키로 도구가 만듭니다(`ticket:buy`, 수명은 실행 길이 + 10분). 지연은 대역 백엔드의 요청 머리 `x-e2e-delay-ms`로 고릅니다.
+- `--mix normal`은 진입(gw-queue)·홀드·결제 접수(gw-fan)를 1,500 : 15 : 3 비율로 보내고, `--delay`는 재는 흐름(`--route`에 맞는 것)에만 줍니다. 다른 흐름은 정본 분포(5ms 90%·20ms 9%·100ms 1%)입니다.
+- 임시 정책은 이름 `peaket-sweep-<라우트>`, 이름표 `peaket.io/sweep: "true"`, 대상은 그 HTTPRoute 하나, `mergeType: StrategicMerge`, 칸은 `circuitBreaker`뿐입니다. 그 라우트를 이미 겨눈 다른 정책이 있으면 시작하지 않습니다(같은 대상을 두 정책이 겨누면 Envoy Gateway가 하나를 버립니다). 단계마다 프록시 관리 포트의 `/clusters`에서 그 규칙 묶음(`httproute/envoy-gateway-system/<라우트>/rule/<번호>`)의 상한이 새 값으로 보일 때까지 90초 기다리고, 안 보이면 그 단계는 부하를 넣지 않고 무효('상한이 실리지 않음')입니다. 관리 포트는 파드 안에만 열려 있어 그때만 포트 전달로 잠깐 엽니다(부하는 거치지 않습니다).
+- 보류 상한(`--max-pending`)을 주면 동시 상한보다 크게 줄 수 없습니다(인자 오류). 주지 않은 기본 1024(Envoy 기본값)는 이 검사를 하지 않습니다.
+- 성능 장부(`--record`)로 옮기는 인자는 `runner/gw-run.mjs` `gwCollectArgs`가 만듭니다(R1). '0건' 목표(정상 부하 503, 503의 `Retry-After`·Problem 빠짐)는 점검이 아니라 판정(`--verdict pass|fail`)과 `notes`의 건수(보낸 수·상태별 수)로 넘기고, 점검은 과부하의 '503 p99 ≤ 3ms'(`<흐름>_503_p99_3ms`, 허용 0.01) 하나뿐입니다. 점검이 있고 판정이 통과면 장부가 점검으로 판정을 정하고(503이 최소 시행 수보다 적으면 비움), 무효 단계는 `--invalid-reason`만 넘깁니다.
+- 단계마다 그 게이트웨이 `EnvoyProxy`의 CPU 요청·한도와 일꾼 수를 결과 파일 `proxy` 칸과 장부 `notes`에 적습니다(R6). `capacity`는 CPU를 묶기 전에 원래 값을 그 `EnvoyProxy`의 주석 `peaket.io/sweep-restore`에 남기고, 어느 명령이든 시작할 때 그 주석이 남아 있으면 재지 않고 끝 코드 1로 멈춥니다(강제 종료로 되돌리지 못한 경우). `node loadtest/run.mjs cleanup`이 주석의 값으로 되돌리고 주석을 지웁니다(`runner/gw-run.mjs` `cleanupGw`).
+- 실제 일꾼 수(ADR-0287 결정 10, BAT-058): `sweep`·`capacity`는 단계마다 상한이 실린 뒤(`capacity`는 CPU를 묶은 뒤) 부하를 넣기 전에 그 게이트웨이의 프록시 파드마다 통계(`/stats/prometheus`)의 `envoy_server_concurrency`(Envoy 통계 `server.concurrency`)를 읽습니다. 기대 값은 `sweep`이 `--workers`, 없으면 그 `EnvoyProxy`의 `spec.concurrency`(둘 다 없으면 기대 없이 읽은 값만 적음), `capacity`가 자기가 묶은 값(⌊CPU⌋, 1 이상)입니다. 한 파드라도 다르면 `일꾼 수가 <기대>가 아님(<파드> <값>)`, 못 읽으면 `일꾼 수를 못 읽음: …`으로 그 단계는 부하 없이 무효이고(`capacity`는 거기서 멈춤) 성능 장부에는 넘기지 않습니다(k6 요약이 없다). 읽은 값은 단계 줄 `workers`(`{ expected, source: flag|envoyproxy|capacity|null, pods }`)와 장부 `notes`에 적습니다.
+- 흐름마다의 2xx 평균 응답 시간(`streams.<흐름>.latency2xx.avg`, 재는 흐름이 하나면 `latency.2xx.avg`에도)은 발생기마다의 k6 요약의 `gw_dur_2xx` 평균을 그 발생기의 2xx 수로 가중한 값입니다(합친 요약의 평균은 발생기 가운데 큰 값이라 쓰지 않는다). 발생기마다의 요약을 못 읽으면 `null`이고 `gw limits`가 그 단계를 쓰지 못합니다.
+- `gw limits`는 정상 부하·gw-queue `gw-queue-buy`·같은 도착률·연결 = 동시·보류 = ⌈동시 ÷ 8⌉인 단계만 받고(섞이면 까닭을 찍고 끝 코드 1), 무효 단계는 통과로도 실패로도 세지 않습니다. r_min은 '한 번이라도 실패한 가장 큰 후보의 바로 위 후보이고 3회 모두 통과한 값', k는 r_min ÷ (도착률 × 평균 지연)을 0.1 단위로 올리고 하한 2, 상한은 정수로 셈해 한 번만 올립니다. 유효 단계마다 결과 줄 `workers.pods`(읽은 일꾼 수)가 모두 있고 `--pod-cpus`와 같아야 셈합니다(다르거나 칸이 없는 옛 결과 파일이면 섞인 입력, BAT-058 리뷰 반영 RV-04). 올리기 전 k가 5 이상이면(정수로 견줌: r_min × 1,000,000 ≥ 5 × 도착률 × 평균 지연µs, 경계 5는 넘은 쪽) 되돌릴 조건(ADR-0287)이라 상한을 내지 않고 `rollback: true`와 '운영 값에 쓰지 않음'을 남깁니다(RV-03). 결과 `limits.json`(`determined`·`inputs`·`runs`·`rMin`·`meanLatencyMs`·`kRaw`·`k`·`rPod`·`rPc`·`limits`·`rollback`·`reasons`·`next`·`warnings`). 끝 코드 0 정함, 1 파일을 못 읽음·입력이 섞임·r_min을 정하지 못함·되돌릴 조건(`determined: false`와 까닭·다음 할 일), 2 인자 오류.
+- 단계 판정(`runner/gw.mjs` `judgeSweepStreams`·`judgeSweepStep`): ①·②는 계산이 아니라 부하 꼴로 가릅니다. `--delay normal`이면 정상 부하 단계(①), `--delay fixed:<ms>`면 과부하 단계(②)이고, 고정 지연인데 재는 흐름들의 도착률 × 지연이 동시 상한 이하이면 과부하가 아니라 인자 오류입니다(BAT-056 R8). ①은 보낸 흐름 모두를 합친 본구간 503 0건과 Envoy 넘침 0(R7), ②는 재는 흐름마다(`--route gw-fan-buy`면 홀드·결제 접수 둘) 게이트웨이 503의 발생기 p99 ≤ 3ms(접근 로그 `durationMs`로 교차 확인, 발생기 쪽만 넘으면 '측정 지점 의심'으로 무효), 둘 다 503 모두 숫자 `Retry-After`와 Problem 본문, 처리 중 최대 ≤ 동시 상한입니다. 상한이 실리지 않음·통계를 못 읽음·보낸 수 0·`dropped_iterations` 1 이상·발생기 무효·과부하인데 503 0건, 그리고 어느 흐름이든 2xx·503 밖의 응답(401·403·404·429·연결 실패·시간 넘김)이 한 건이라도 있으면 통과가 아니라 무효입니다(R2. `ip-limit`은 2xx·429 밖).
+- 산출물은 `.cache/peaket-loadtest/<날짜>-gw-<명령>-<실행>/`(또는 `--out`)의 `sweep.json`·`capacity.json`·`ip-limit.json`(단계마다 세 상한 값·도착률·지연 꼴·보낸 수·상태별 수·넘침 카운터·처리 중·보류 최대·2xx와 503의 p50·p99·최대·`Retry-After` 있음·없음·값 목록·Problem 본문 맞는 수·접근 로그 503의 3ms 이하 비율·발생기 CPU·`dropped_iterations`·`valid`·`invalid_reason`·판정)과 `step-<번호>/`(요약·k6 로그·콘솔)입니다. `--record --run-id-prefix <YYYY-MM-DD-…>`는 단계마다 성능 장부 실행 하나(프로파일 `local-gw`, 실행 ID `<접두>-sweep-<번호>-p<동시>-q<보류>-c<연결>-r<되풀이>` 등)를 남깁니다.
+- 임시 정책과 CPU 묶음은 정상 끝·오류·종료 신호 모두에서 되돌리고, `node loadtest/run.mjs cleanup`도 이름표로 임시 정책을 지우고 남은 CPU 묶음 주석을 되돌립니다. 종료 코드는 위와 같습니다(0 실행을 마치고 결과를 씀(판정이 실패·무효여도), 1 도구 오류, 2 인자 오류, 128 + 신호).
 
 ## 파일
 
@@ -66,8 +184,14 @@ node loadtest/k5/seatmap-lab.mjs --reps 20
 | `lib/users.mjs`·`lib/seats.mjs` | 가상 사용자 가명·IP·머리, 좌석 고르기 |
 | `runner/args.mjs`·`manifests.mjs`·`results.mjs` | 인자 검사, 발생기 파드·빈 응답 대역 객체, 발생기 지표·판정·보정 용량·기록 나누기·장부 인자 |
 | `run.mjs` | 실행 도구 |
+| `runner/gw.mjs`·`runner/gw-run.mjs`·`scenarios/gw.js` | 게이트웨이 차단 상한·검색 IP 한도 측정(`gw`): 인자·단계 펼치기·임시 정책·통계 읽기·판정·장부 점검(순수 함수), 실행 조립(클러스터는 주입), k6 시나리오 |
 | `test/*.test.mjs` | 계산·실행 도구 시험과 시나리오 형식 검사(`node --test "loadtest/test/*.test.mjs"`, CI `loadtest-check.yml`) |
+| `scenarios/v1-*.js`·`v1-common.js`, `lib/v1.mjs`·`lib/purchase-auth.mjs`, `queries/v1.txt` | v1 경로의 시나리오와 계산(신원·좌석 UUID·시각 기반 일련번호·VU별 사용자 나누기, k6·Node 공용 구매 요청 인증), 합본 서버 지표 질의(BUILD_ORDER PRF-215) |
+| `scenarios/v1-home.js` | 홈 피드 읽기(`GET /v1/home`)의 전체 스택 p95(F-10-1 남은 T3): 예열(phase:warm)·본구간(phase:main) 두 구간, 200/503만 허용, `v1-home-summary.json`에 본구간 p50·p95·p99·RPS·오류율. 실행 절차는 `docs/review/plans/F-10-1.md`의 `T3 전체 스택 p95 실행 절차`(2026-12-03 작성, 미실행) |
+| `e2e/v1-rehearsal.e2e.mjs` | v1 합본 리허설(K1·K2·K7 ② 작은 규모 한 번씩, 장부에 남기지 않음, `node --test loadtest/e2e/v1-rehearsal.e2e.mjs`) |
 | `e2e/v0-rehearsal.e2e.mjs` | 실제 kind에서 시나리오마다 작은 규모로 끝까지 돌려 보는 리허설(docs/perf-ledger.md §3 1번, `node --test loadtest/e2e/v0-rehearsal.e2e.mjs`) |
+| `plan/bat025-plan.json`·`plan/bat025-plan.mjs` | BAT-025(PRF-220) 측정 창 1의 실행 목록(A/A·Q-T5·K2·K1·K7 ②·규칙 검사)과 상태 파일로 이어 돌기(`.cache/peaket-bat025/state.json`, 쓰는 법은 [plan/README.md](plan/README.md)) |
+| `analytics/` | F-04-8 측정 하네스. Kafka Avro 발생기·집계·검증·실행기로 초당 3만 건 신선도·누락률·강제 종료 정확성을 잰다([analytics/README.md](analytics/README.md), docs/review/plans/F-04-8.md) |
 
 ## 알아 둘 것
 

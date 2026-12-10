@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "peaket-access-log.fullname" . }}-reconcile
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "peaket-access-log.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.schedules.reconcile | quote }}
+  timeZone: {{ .Values.schedules.timeZone | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 240
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            {{- include "peaket-access-log.labels" . | nindent 12 }}
+            peaket.io/job: reconcile
+        spec:
+          {{- include "peaket-access-log.jobSpec" (dict "ctx" . "mode" "reconcile") | nindent 10 }}

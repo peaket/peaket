@@ -1,0 +1,87 @@
+# F-02-3 변경 동결 달력 CronJob(10분, OPS-320, docs/devops.md §8.2).
+# 같은 이미지의 `calendar` 명령을 부른다. 산출물 경로는 deploy/calendar/README.md.
+# T4(INF-020) 전에는 suspend: true다. 실제 S3 읽기·Git 봇 writer·이미지 다이제스트가 준비되면 푼다.
+# 지금 매니페스트는 명령·인자·환경 변수 계약과 RBAC 자리만 고정한다(정적 시험 tools/ci/f02-3-t3.test.mjs).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: freeze-calendar
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: freeze-calendar
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 10분마다. 일정 파일의 generatedAt이 30분 넘게 낡으면 산출물을 바꾸지 않는다(docs/devops.md §8.2).
+  schedule: "*/10 * * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  # T4 전에는 실행하지 않는다. 이미지·S3 버킷·Git writer가 준비된 뒤 false로 바꾼다.
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      # 다음 10분 실행과 겹치지 않게 9분에서 끊는다.
+      activeDeadlineSeconds: 540
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: freeze-calendar
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: freeze-calendar
+          # EKS Pod Identity가 S3 자격을 주려면 서비스 계정 토큰이 필요하다(T4에서 역할 연결).
+          automountServiceAccountToken: true
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: freeze-calendar
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288).
+              image: ghcr.io/peaket/freeze-calendar:0.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["node", "/app/dist/main.js"]
+              args: ["calendar"]
+              env:
+                # Kyverno peaket-pod-baseline은 PEAKET_ENV를 env에 직접 둔 값으로 본다.
+                - { name: PEAKET_ENV, value: prod }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: PEAKET_FREEZE_ROOT, value: /workspace }
+                # T4에서 Terraform이 만드는 ops 버킷 이름으로 확인한다.
+                - { name: PEAKET_FREEZE_SCHEDULE_BUCKET, value: peaket-ops }
+                - { name: PEAKET_FREEZE_SCHEDULE_KEY, value: ops-calendar/upcoming-onsales.json }
+                - { name: PEAKET_FREEZE_CALENDAR_FILE, value: /workspace/deploy/calendar/freeze.json }
+                - { name: PEAKET_FREEZE_RENDER_DIR, value: /workspace/deploy/calendar/rendered }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { memory: 128Mi }
+              volumeMounts:
+                # Git writer(T4) 전에는 임시 폴더에 쓴다. 봇 PR writer가 붙으면 이 볼륨을 뺀다.
+                - { name: calendar, mountPath: /workspace/deploy/calendar }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: calendar
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}

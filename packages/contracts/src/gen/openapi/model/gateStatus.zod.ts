@@ -11,18 +11,23 @@
  */
 import * as zod from 'zod';
 
+export const gateStatusDevicesItemPlacementVersionMin = 0;
+
+
 export const GateStatus = zod.object({
   "devices": zod.array(zod.object({
   "deviceId": zod.string().optional(),
   "name": zod.string().optional(),
   "placement": zod.object({
   "gateZone": zod.string(),
-  "mode": zod.enum(['IN', 'OUT']).describe('OUT은 재입장 허용 회차만(그 밖 422)')
+  "mode": zod.enum(['IN', 'OUT']).describe('OUT은 재입장 허용 회차만(그 밖 422)'),
+  "version": zod.int().min(gateStatusDevicesItemPlacementVersionMin).optional().describe('배치 행의 판(변경분 PLACEMENT의 version과 같은 값). 응답에만 싣는다(offline-gate §6.3, 추천 적용 2026-11-23, F-05-4)')
 }).optional(),
   "ready": zod.boolean().optional(),
   "packageSeq": zod.int().optional(),
   "lastSyncAt": zod.iso.datetime({"offset":true}).optional(),
-  "pendingUploads": zod.int().optional()
+  "pendingUploads": zod.int().optional(),
+  "staffLoggedIn": zod.boolean().optional().describe('그 기기에 지금 현장 스태프가 로그인해 있는지(SCR-037 ⑦ \'로그인\', docs/design/d5 §1.6 16번). 끝나지 않고 만료되지 않은 스캐너 세션이 있으면 참이다. 사람을 가리키는 값은 싣지 않는다 [가정]')
 })).optional(),
   "entriesByZone": zod.record(zod.string(), zod.int()).optional(),
   "rejectsByReason": zod.record(zod.string(), zod.int()).optional(),

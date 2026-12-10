@@ -10,8 +10,10 @@ import {
   compareStreamIds,
   fakeClock,
   kstMonthStart,
+  maintenanceMetrics,
   monthlyPartitionOf,
   nextStreamId,
+  retentionTask,
   uuidLowerBound,
   deleteExpiredIdempotencyRecords,
   deleteExpiredRows,
@@ -60,6 +62,38 @@ function harness(tasks: MaintenanceTask[], o: { leader?: () => boolean; at?: str
 }
 
 describe('결정16 정비 반복', () => {
+  test('HOT153_리뷰 고침 H1: 일이 도는 동안 리더를 잃으면 멈춤 신호를 주고 성공으로 적지 않는다', async () => {
+    let leader = true;
+    let seen: AbortSignal | undefined;
+    const task: MaintenanceTask = {
+      name: 'long',
+      when: 'daily',
+      run: (signal) =>
+        new Promise((resolve) => {
+          seen = signal;
+          signal?.addEventListener('abort', () => resolve('stopped'));
+          setTimeout(() => (leader = false), 5);
+        }),
+    };
+    const clock = fakeClock({ now: KST('2026-11-02T03:00:00') });
+    const registry = new Registry();
+    const runner = new MaintenanceRunner({ service: 'purchase-svc', clock, leader: { isLeader: () => leader }, tasks: [task], registry, leaderPollMs: 2 });
+    expect(await runner.tick()).toEqual({ ran: [], failed: [] });
+    expect(seen?.aborted).toBe(true);
+    expect(await registry.metrics()).not.toContain('maintenance_task_last_success_timestamp_seconds{service="purchase-svc",task="long"}');
+  });
+
+  test('HOT153_일이 deferred로 돌아오면 성공으로 적지도 실패로 세지도 않고 같은 날 다시 깨어난다(시간 규칙으로 미룬 정비 일)', async () => {
+    let runs = 0;
+    const h = harness([{ name: 'recon', when: 'daily', run: async () => (runs += 1, { deferred: true as const }) }]);
+    expect(await h.runner.tick()).toEqual({ ran: [], failed: [] });
+    expect(await h.runner.tick()).toEqual({ ran: [], failed: [] });
+    expect(runs).toBe(2);
+    const text = await h.metrics();
+    expect(text).not.toContain('maintenance_task_last_success_timestamp_seconds{service="purchase-svc",task="recon"}');
+    expect(text).not.toContain('maintenance_task_failures_total{service="purchase-svc",task="recon"}');
+  });
+
   test('리더가 아니면 아무 일도 하지 않는다', async () => {
     let runs = 0;
     const h = harness([{ name: 'snapshot', when: 'daily', run: async () => void runs++ }], { leader: () => false });
@@ -217,5 +251,33 @@ describe('FND110 끝낼 때 정비 일을 멈춘다', () => {
     } as unknown as Database;
     const r = await deleteExpiredRows(database, fakeClock({ now: KST('2026-11-02T04:30:00') }), { table: 'audit_log', retentionMs: 1 }, { batchSize: 5, pauseMs: 0, signal: ctl.signal });
     expect(r).toMatchObject({ stopped: 'aborted', batches: 1, deleted: 5 });
+  });
+});
+
+describe('F-01-11-s2 OPS-140 보존 지우기 지표', () => {
+  test('OPS-140-S2-4 보존 지우기가 DB 오류로 끝나면 retention_incomplete=1을 먼저 적고 원래 오류를 그대로 던진다(실패 수도 는다)', async () => {
+    const boom = Object.assign(new Error('connection reset by peer'), { name: 'DbError' });
+    const database = {
+      transaction: async () => {
+        throw boom;
+      },
+      // overdue는 best effort다. 이 가짜 DB는 남은 행이 없다고 답한다
+      db: { execute: async () => ({ rows: [] }) },
+    } as unknown as Database;
+    const clock = fakeClock({ now: KST('2026-11-02T04:30:00') });
+    const registry = new Registry();
+    const metrics = maintenanceMetrics(registry, 'payment-svc');
+    const task = retentionTask(database, clock, { table: 'payment', retentionMs: 5 * 24 * 60 * 60 * 1000 }, { metrics });
+    expect(task.name).toBe('payment-retention');
+
+    // 지표를 먼저 적고 원래 오류를 다시 던진다
+    await expect(task.run()).rejects.toBe(boom);
+    const text = await registry.metrics();
+    expect(text).toContain('maintenance_retention_incomplete{service="payment-svc",table="payment"} 1');
+
+    // MaintenanceRunner로 감싸면 실패 수(count)도 함께 남는다
+    const runner = new MaintenanceRunner({ service: 'payment-svc', clock, leader: { isLeader: () => true }, tasks: [task], metrics });
+    expect((await runner.tick()).failed).toEqual(['payment-retention']);
+    expect(await registry.metrics()).toContain('maintenance_task_failures_total{service="payment-svc",task="payment-retention"} 1');
   });
 });

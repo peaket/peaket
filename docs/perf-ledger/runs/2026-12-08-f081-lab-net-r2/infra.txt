@@ -1,0 +1,52 @@
+﻿## before-net-r2  2026-12-08T09:17:18.6550548+09:00
+cpu: Intel(R) Core(TM) i9-14900HX logical=32
+mem_free_gb: 4.1 / 31.7
+host_cpu_processor_time_pct_samples: 29.2,26.2,21.1,17.1,17.1
+docker_stats:
+ticketing-dlock-r3-1 cpu=5.97% mem=6.387MiB / 23.46GiB
+ticketing-dlock-r2-1 cpu=2.99% mem=6.227MiB / 23.46GiB
+ticketing-dlock-r5-1 cpu=4.10% mem=6.297MiB / 23.46GiB
+ticketing-dlock-r4-1 cpu=2.97% mem=6.102MiB / 23.46GiB
+ticketing-dlock-r1-1 cpu=3.50% mem=6.254MiB / 23.46GiB
+ticketing-tls-ocsp-1 cpu=0.00% mem=1.488MiB / 23.46GiB
+ticketing-tls-gateway-1 cpu=0.00% mem=3.512MiB / 23.46GiB
+ticketing-tls-db-1 cpu=6.62% mem=40.97MiB / 23.46GiB
+ticketing-dtx-ledger-1 cpu=5.87% mem=43.4MiB / 23.46GiB
+ticketing-dtx-booking-1 cpu=0.02% mem=26.52MiB / 23.46GiB
+ticketing-lab-db-1 cpu=12.78% mem=218.3MiB / 23.46GiB
+lane4-demo-control-plane cpu=75.71% mem=7.516GiB / 23.46GiB
+top_processes_cpu_s:
+  chrome cpu_s=19565 ws_mb=32
+  chrome cpu_s=11408 ws_mb=243
+  com.docker.backend cpu_s=11262 ws_mb=299
+  Docker Desktop cpu_s=8202 ws_mb=827
+  claude cpu_s=6525 ws_mb=799
+  claude cpu_s=6005 ws_mb=247
+  ipf_helper cpu_s=5535 ws_mb=5
+  logioptionsplus_agent cpu_s=5283 ws_mb=112
+## after-net-r2  2026-12-08T09:24:14.3863583+09:00
+cpu: Intel(R) Core(TM) i9-14900HX logical=32
+mem_free_gb: 2.5 / 31.7
+host_cpu_processor_time_pct_samples: 75.6,75.5,75.1,75.7,75.2
+docker_stats:
+ticketing-dlock-r3-1 cpu=56.57% mem=6.098MiB / 23.46GiB
+ticketing-dlock-r2-1 cpu=21.29% mem=11.66MiB / 23.46GiB
+ticketing-dlock-r5-1 cpu=12.36% mem=6.352MiB / 23.46GiB
+ticketing-dlock-r4-1 cpu=46.92% mem=7.398MiB / 23.46GiB
+ticketing-dlock-r1-1 cpu=30.24% mem=6.945MiB / 23.46GiB
+ticketing-tls-ocsp-1 cpu=0.00% mem=1.766MiB / 23.46GiB
+ticketing-tls-gateway-1 cpu=16.40% mem=3.605MiB / 23.46GiB
+ticketing-tls-db-1 cpu=68.53% mem=39.75MiB / 23.46GiB
+ticketing-dtx-ledger-1 cpu=0.00% mem=42.82MiB / 23.46GiB
+ticketing-dtx-booking-1 cpu=112.28% mem=27.46MiB / 23.46GiB
+ticketing-lab-db-1 cpu=17.59% mem=192.5MiB / 23.46GiB
+lane4-demo-control-plane cpu=931.68% mem=7.635GiB / 23.46GiB
+top_processes_cpu_s:
+  chrome cpu_s=19565 ws_mb=28
+  chrome cpu_s=11411 ws_mb=211
+  com.docker.backend cpu_s=11290 ws_mb=297
+  Docker Desktop cpu_s=8204 ws_mb=332
+  claude cpu_s=6581 ws_mb=714
+  claude cpu_s=6023 ws_mb=202
+  ipf_helper cpu_s=5551 ws_mb=3
+  logioptionsplus_agent cpu_s=5296 ws_mb=78

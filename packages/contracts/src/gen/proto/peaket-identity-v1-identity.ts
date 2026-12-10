@@ -40,6 +40,10 @@ export const identityV1Identity: Record<string, unknown> = {
                     "previous_pid": {
                       "type": "string",
                       "id": 3
+                    },
+                    "withdrawal_pending": {
+                      "type": "bool",
+                      "id": 4
                     }
                   }
                 },
@@ -48,6 +52,18 @@ export const identityV1Identity: Record<string, unknown> = {
                     "CreateSession": {
                       "requestType": "CreateSessionRequest",
                       "responseType": "CreateSessionResponse"
+                    },
+                    "GetLinkProposal": {
+                      "requestType": "GetLinkProposalRequest",
+                      "responseType": "GetLinkProposalResponse"
+                    },
+                    "SeparateAccount": {
+                      "requestType": "SeparateAccountRequest",
+                      "responseType": "CreateSessionResponse"
+                    },
+                    "AddProvider": {
+                      "requestType": "AddProviderRequest",
+                      "responseType": "AddProviderResponse"
                     },
                     "EndSession": {
                       "requestType": "EndSessionRequest",
@@ -110,6 +126,10 @@ export const identityV1Identity: Record<string, unknown> = {
                       "type": "string",
                       "id": 10
                     },
+                    "link_binding": {
+                      "type": "string",
+                      "id": 12
+                    },
                     "asn": {
                       "type": "int64",
                       "id": 11
@@ -121,7 +141,8 @@ export const identityV1Identity: Record<string, unknown> = {
                     "outcome": {
                       "oneof": [
                         "session",
-                        "link_proposal_id"
+                        "link_proposal_id",
+                        "link_mismatch"
                       ]
                     }
                   },
@@ -134,9 +155,136 @@ export const identityV1Identity: Record<string, unknown> = {
                       "type": "string",
                       "id": 2
                     },
+                    "link_mismatch": {
+                      "type": "LinkMismatch",
+                      "id": 5
+                    },
                     "new_account": {
                       "type": "bool",
                       "id": 3
+                    },
+                    "link_binding": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "linked_provider": {
+                      "type": "Provider",
+                      "id": 6
+                    }
+                  }
+                },
+                "LinkMismatch": {
+                  "fields": {
+                    "attempts_left": {
+                      "type": "int32",
+                      "id": 1
+                    }
+                  }
+                },
+                "GetLinkProposalRequest": {
+                  "fields": {
+                    "link_proposal_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "link_binding": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "GetLinkProposalResponse": {
+                  "fields": {
+                    "existing_provider": {
+                      "type": "Provider",
+                      "id": 1
+                    },
+                    "new_provider": {
+                      "type": "Provider",
+                      "id": 2
+                    },
+                    "expires_at_ms": {
+                      "type": "int64",
+                      "id": 3
+                    },
+                    "attempts_left": {
+                      "type": "int32",
+                      "id": 4
+                    }
+                  }
+                },
+                "AddProviderRequest": {
+                  "fields": {
+                    "session_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "account_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "reauth_token": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "provider": {
+                      "type": "Provider",
+                      "id": 4
+                    },
+                    "provider_user_id": {
+                      "type": "string",
+                      "id": 5
+                    }
+                  }
+                },
+                "AddProviderResult": {
+                  "values": {
+                    "ADD_PROVIDER_RESULT_UNSPECIFIED": 0,
+                    "ADD_PROVIDER_RESULT_LINKED": 1,
+                    "ADD_PROVIDER_RESULT_ALREADY_LINKED": 2,
+                    "ADD_PROVIDER_RESULT_PROVIDER_TYPE_TAKEN": 3,
+                    "ADD_PROVIDER_RESULT_OTHER_ACCOUNT": 4,
+                    "ADD_PROVIDER_RESULT_REAUTH_REQUIRED": 5
+                  }
+                },
+                "AddProviderResponse": {
+                  "fields": {
+                    "result": {
+                      "type": "AddProviderResult",
+                      "id": 1
+                    },
+                    "merge_proposal_id": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "SeparateAccountRequest": {
+                  "fields": {
+                    "link_proposal_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "link_binding": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "idempotency_key": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "device_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "user_agent": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "auth_methods": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 6
                     }
                   }
                 },
@@ -177,6 +325,14 @@ export const identityV1Identity: Record<string, unknown> = {
                     "account_id": {
                       "type": "string",
                       "id": 2
+                    },
+                    "client_ip": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "user_agent": {
+                      "type": "string",
+                      "id": 4
                     }
                   }
                 },
@@ -227,8 +383,35 @@ export const identityV1Identity: Record<string, unknown> = {
                     },
                     "purpose": {
                       "type": "ReauthPurpose",
-                      "id": 8
+                      "id": 8,
+                      "options": {
+                        "deprecated": true
+                      }
+                    },
+                    "operation": {
+                      "type": "ReauthOperation",
+                      "id": 9
                     }
+                  }
+                },
+                "ReauthOperation": {
+                  "values": {
+                    "REAUTH_OPERATION_UNSPECIFIED": 0,
+                    "REAUTH_OPERATION_ACCOUNT_WITHDRAW": 1,
+                    "REAUTH_OPERATION_SESSION_END": 2,
+                    "REAUTH_OPERATION_SCANNER_SESSION_END": 3,
+                    "REAUTH_OPERATION_LOGIN_METHOD_ADD": 4,
+                    "REAUTH_OPERATION_LOGIN_METHOD_REMOVE": 5,
+                    "REAUTH_OPERATION_ACCOUNT_MERGE": 6,
+                    "REAUTH_OPERATION_CONTACT_CHANGE": 7,
+                    "REAUTH_OPERATION_TICKET_CANCEL": 8,
+                    "REAUTH_OPERATION_TICKET_CANCEL_REFUND_ACCOUNT": 9,
+                    "REAUTH_OPERATION_DEVICE_KEY_ISSUE": 10,
+                    "REAUTH_OPERATION_TICKET_RETURN": 11,
+                    "REAUTH_OPERATION_TRANSFER_REQUEST": 12,
+                    "REAUTH_OPERATION_REFUND_ACCOUNT": 13,
+                    "REAUTH_OPERATION_COMPENSATION_ACCOUNT": 14,
+                    "REAUTH_OPERATION_SHOP_CANCEL_REFUND_ACCOUNT": 15
                   }
                 },
                 "ReauthPurpose": {
@@ -360,6 +543,10 @@ export const identityV1Identity: Record<string, unknown> = {
                     "CheckScannerSession": {
                       "requestType": "CheckScannerSessionRequest",
                       "responseType": "CheckScannerSessionResponse"
+                    },
+                    "TerminateScannerSessions": {
+                      "requestType": "TerminateScannerSessionsRequest",
+                      "responseType": "TerminateScannerSessionsResponse"
                     }
                   }
                 },
@@ -395,6 +582,50 @@ export const identityV1Identity: Record<string, unknown> = {
                     "event_id": {
                       "type": "string",
                       "id": 3
+                    },
+                    "assignment_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "valid_from_ms": {
+                      "type": "int64",
+                      "id": 5
+                    },
+                    "valid_until_ms": {
+                      "type": "int64",
+                      "id": 6
+                    },
+                    "proxy": {
+                      "type": "bool",
+                      "id": 7
+                    },
+                    "account_id": {
+                      "type": "string",
+                      "id": 8
+                    }
+                  }
+                },
+                "TerminateScannerSessionsRequest": {
+                  "fields": {
+                    "device_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "reason": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "terminated_at_ms": {
+                      "type": "int64",
+                      "id": 3
+                    }
+                  }
+                },
+                "TerminateScannerSessionsResponse": {
+                  "fields": {
+                    "terminated": {
+                      "type": "int32",
+                      "id": 1
                     }
                   }
                 },
@@ -403,6 +634,14 @@ export const identityV1Identity: Record<string, unknown> = {
                     "BatchGetRecipients": {
                       "requestType": "BatchGetRecipientsRequest",
                       "responseType": "BatchGetRecipientsResponse"
+                    },
+                    "ResolvePhone": {
+                      "requestType": "ResolvePhoneRequest",
+                      "responseType": "ResolvePhoneResponse"
+                    },
+                    "BatchGetNicknames": {
+                      "requestType": "BatchGetNicknamesRequest",
+                      "responseType": "BatchGetNicknamesResponse"
                     }
                   }
                 },
@@ -416,6 +655,10 @@ export const identityV1Identity: Record<string, unknown> = {
                     "include_email": {
                       "type": "bool",
                       "id": 2
+                    },
+                    "include_phone": {
+                      "type": "bool",
+                      "id": 3
                     }
                   }
                 },
@@ -450,6 +693,10 @@ export const identityV1Identity: Record<string, unknown> = {
                     "email": {
                       "type": "string",
                       "id": 5
+                    },
+                    "phone": {
+                      "type": "string",
+                      "id": 6
                     }
                   }
                 },
@@ -458,6 +705,60 @@ export const identityV1Identity: Record<string, unknown> = {
                     "recipients": {
                       "rule": "repeated",
                       "type": "Recipient",
+                      "id": 1
+                    }
+                  }
+                },
+                "ResolvePhoneRequest": {
+                  "fields": {
+                    "phone_number": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "ResolvePhoneResponse": {
+                  "fields": {
+                    "found": {
+                      "type": "bool",
+                      "id": 1
+                    },
+                    "account_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "nickname": {
+                      "type": "string",
+                      "id": 3
+                    }
+                  }
+                },
+                "BatchGetNicknamesRequest": {
+                  "fields": {
+                    "account_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "Nickname": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "nickname": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "BatchGetNicknamesResponse": {
+                  "fields": {
+                    "recipients": {
+                      "rule": "repeated",
+                      "type": "Nickname",
                       "id": 1
                     }
                   }
@@ -507,6 +808,10 @@ export const identityV1Identity: Record<string, unknown> = {
                     "CheckReverification": {
                       "requestType": "CheckReverificationRequest",
                       "responseType": "CheckReverificationResponse"
+                    },
+                    "VerifyBoothReverification": {
+                      "requestType": "VerifyBoothReverificationRequest",
+                      "responseType": "VerifyBoothReverificationResponse"
                     }
                   }
                 },
@@ -543,6 +848,30 @@ export const identityV1Identity: Record<string, unknown> = {
                     "verified_at_ms": {
                       "type": "int64",
                       "id": 2
+                    }
+                  }
+                },
+                "VerifyBoothReverificationRequest": {
+                  "fields": {
+                    "token": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "account_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "ticket_id": {
+                      "type": "string",
+                      "id": 3
+                    }
+                  }
+                },
+                "VerifyBoothReverificationResponse": {
+                  "fields": {
+                    "ok": {
+                      "type": "bool",
+                      "id": 1
                     }
                   }
                 },
@@ -1205,6 +1534,204 @@ export const identityV1Identity: Record<string, unknown> = {
                     "result": {
                       "type": "RestrictedCiHoldResult",
                       "id": 1
+                    }
+                  }
+                },
+                "MemberCodeService": {
+                  "methods": {
+                    "ResolveMemberCodes": {
+                      "requestType": "ResolveMemberCodesRequest",
+                      "responseType": "ResolveMemberCodesResponse"
+                    }
+                  }
+                },
+                "ResolveMemberCodesRequest": {
+                  "fields": {
+                    "member_codes": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "ResolvedMemberCode": {
+                  "fields": {
+                    "member_code": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "account_id": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "ResolveMemberCodesResponse": {
+                  "fields": {
+                    "resolved": {
+                      "rule": "repeated",
+                      "type": "ResolvedMemberCode",
+                      "id": 1
+                    }
+                  }
+                },
+                "FanAccountService": {
+                  "methods": {
+                    "FindFanAccount": {
+                      "requestType": "FindFanAccountRequest",
+                      "responseType": "FindFanAccountResponse"
+                    },
+                    "GetFanAccount": {
+                      "requestType": "GetFanAccountRequest",
+                      "responseType": "GetFanAccountResponse"
+                    },
+                    "UnmaskFanAccount": {
+                      "requestType": "UnmaskFanAccountRequest",
+                      "responseType": "UnmaskFanAccountResponse"
+                    }
+                  }
+                },
+                "FanAccountView": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "member_code": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "nickname": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "status": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "name_masked": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "phone_masked": {
+                      "type": "string",
+                      "id": 6
+                    },
+                    "email_masked": {
+                      "type": "string",
+                      "id": 7
+                    },
+                    "identity_verified_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 8
+                    },
+                    "login_providers": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 9
+                    },
+                    "merge_history": {
+                      "rule": "repeated",
+                      "type": "FanMergeEntry",
+                      "id": 10
+                    },
+                    "account_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 11
+                    },
+                    "retention_ended": {
+                      "type": "bool",
+                      "id": 12
+                    },
+                    "merged_into_account_id": {
+                      "type": "string",
+                      "id": 13
+                    }
+                  }
+                },
+                "FanMergeEntry": {
+                  "fields": {
+                    "absorbed_account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "merged_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 2
+                    }
+                  }
+                },
+                "FindFanAccountRequest": {
+                  "fields": {
+                    "member_code": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "FindFanAccountResponse": {
+                  "fields": {
+                    "found": {
+                      "type": "bool",
+                      "id": 1
+                    },
+                    "account": {
+                      "type": "FanAccountView",
+                      "id": 2
+                    }
+                  }
+                },
+                "GetFanAccountRequest": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "GetFanAccountResponse": {
+                  "fields": {
+                    "found": {
+                      "type": "bool",
+                      "id": 1
+                    },
+                    "account": {
+                      "type": "FanAccountView",
+                      "id": 2
+                    }
+                  }
+                },
+                "UnmaskFanAccountRequest": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "fields": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "UnmaskFanAccountResponse": {
+                  "fields": {
+                    "result": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "name": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "phone": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "email": {
+                      "type": "string",
+                      "id": 4
                     }
                   }
                 }

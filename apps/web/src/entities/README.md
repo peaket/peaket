@@ -9,7 +9,8 @@ FSD 규칙상 entities 조각끼리는 서로 가져오지 않는다. 공연·�
 - `venue` — 공연장(`VENUES`, `getVenue(id)`). 피켓 아레나 `ven-peaket-arena` 등 6곳, 주소는 가상.
 - `artist` — 아티스트(`ARTISTS`, `getArtist(id)`). LUMEN 등.
 - `seller` — 판매자 신원정보 7항목(`SELLERS`, `getSeller(id)`). (주)스텔라엔터테인먼트 `sel-stella`, 값은 '예시'.
-- `me` — 로그인한 팬 요약(`ME` = 지민·카카오·본인확인 완료, `ME_HANEUL` = 하늘·현장 책임자, `GUEST` = null). 찜·오픈 알림 신청 공연 id를 가진다.
+- `me` — 로그인한 팬 요약 목업(`ME` = 지민·카카오·본인확인 완료, `ME_HANEUL` = 하늘·현장 책임자, `GUEST` = null). 찜·오픈 알림 신청 공연 id를 가진다. 실제 로그인·본인확인 상태는 `useFanSession()`(GET /v1/identity/me를 페이지마다 한 번, `refreshFanSession()`)과 화면 값 함수 `shellUserOf`·`personalCta`(ADR-0202, HOT-321)다. 셸 머리는 이것을 쓰고, 목업 `ME`는 아직 데이터에 잇지 않은 화면의 내용만 그린다.
+- `wallet` — 목업이 아니라 월렛 IndexedDB 저장소 `peaket-wallet`(기기 키·티켓 스냅샷·마지막 동기화 시각, `listTicketSnapshots`·`replaceTicketSnapshots` 등). 기기 키 흐름(features/wallet-device-key)과 월렛 목록 받기(features/wallet-sync)가 함께 쓴다(FIX-wallet-tickets, docs/frontend.md §4.2.4).
 - `ticket` — 티켓 요약(`TICKETS`, `getTicket(id)`, `DEMO_TICKET_ID` = `tkt-lumen-r1-0312`). 상태는 d5 §10.3 표본 여덟 가지.
 - `order` — 주문 요약(`ORDERS`, `getOrder(id)`, `DEMO_ORDER_ID` = `ord-20261014-0001`). 상태는 d5 §10.3 표본 일곱 가지.
 - `account` — 계정 공용 목업(`BANKS` 은행 9곳 — 환불·배상 계좌 폼이 함께 씀, `SAMPLE_BANK_INPUT`, `maskedAccount(bank, account)`)과 SCR-055 예매·주문 내역(`ORDER_HISTORY` 19건, `getOrderHistory(id)`, `GOODS_READY_BADGE`, `ORDER_HISTORY_DEMO` = 예매 확인서 `ord-20261014-0001`·주문 확인서 `ord-20261018-0010`·입금 오류 `ord-20261020-0008`). 계좌는 끝 4자리만 보인다.
@@ -24,8 +25,9 @@ FSD 규칙상 entities 조각끼리는 서로 가져오지 않는다. 공연·�
 - `product` — 굿즈·티켓 연동 부가 상품(`PRODUCTS` 8개: 굿즈 4·부가 상품 4, `PRODUCT_CATEGORIES`, `TICKET_PICKUP_SLOT`, `getProduct(id)`, `listAddonsForPerformance(performanceId)`, `productHref(id)` = `/shop/<id>`, `displayPrice`, `productBrokerNotice`, `won`, `DEMO_PRODUCT_ID` = `gds-lumen-lightstick`)와 `ProductGrid`·`ProductCard`.
 - `provider` — 소셜 로그인 수단(`LOGIN_PROVIDERS` 카카오·네이버·구글, `PROVIDER_NAME`·`PROVIDER_LOGIN_LABEL`, 연결된 수단 `LINKED_PROVIDERS`, 계정 연결 제안 `LINK_PROPOSAL`, 계정 합치기 `MERGE_PROPOSAL`·`MERGE_CHECK_TITLES`, 세션이 끝난 사유 글 `SESSION_END_TEXT`). 이메일·닉네임은 가린 값.
 - `refund` — 지연 환급 건(`DELAYED_REFUNDS` 1건: 주문 `ord-20261012-0004` 소극장 뮤지컬 1매 가상계좌, 90% 공제, `getDelayedRefund(id)`, `refundBreakdown(paidAmount, deductionPercent)`, `DEMO_REFUND_ID` = `rfd-0001`).
-- `review` — 후기(`REVIEW_ITEMS` 7건, `REVIEW_SUMMARY` 평균 4.6·128개, `getReview(id)`, `sortReviewItems`·`REVIEW_SORT_LABEL`, 신고 모달의 가린 이메일 `MY_MASKED_EMAIL`, 금칙어 `BANNED_PHRASES`). 작성자는 닉네임 첫 글자 + '**'.
+- `review` — 후기 API 응답을 화면 카드로 바꾸는 순수 모델(`mapReview`·`mapReviewPage`·`mapReviewSummary`, `sortReviewItems`·`REVIEW_SORT_LABEL`, 신고 모달의 가린 이메일 `MY_MASKED_EMAIL`, 금칙어 `BANNED_PHRASES`). 목업 `REVIEW_ITEMS`·`REVIEW_SUMMARY`는 걷어 냈고 값은 core-svc 후기 API가 준다. 작성자는 닉네임 첫 글자 + '**'.
 - `seat` — 좌석맵(`SEAT_TIERS` R석 ₩154,000·S석 ₩132,000·A석 ₩110,000, `GRADE_FILL`, `STAGE_BOX`, 구역 6개 `SEAT_ZONES`, `SEAT_ROWS`×`SEAT_COLS` = 20×30, `seatClassAt`·`seatXY`·`openSeatCount`·`listSeats`). 좌표는 1000×600 배치도 좌표계.
 - `shuffle-proof` — 셔플 검증 정보(`getShuffleProof(eventId, fifo)`, `OPEN_TEXT` = '10/14(수) 20:00', `SHUFFLE_SPEC_URL`). 해시·라운드·주소는 합성 값.
-- `staff-assignment` — 현장 스태프 배정(`STAFF_ASSIGNMENTS` 3건: LUMEN 10/25 진행 중·10/26 곧 시작·지난 배정, `getStaffAssignment(id)`, `STAFF_ROLE_LABEL`(현장 책임자·현장 스태프)·`STAFF_PHASE_LABEL`·`STAFF_PHASE_BADGE`, 유효 기간 글 `staffValidText` 등, `DEMO_STAFF_ASSIGNMENT_ID` = `sta-lumen-1025`).
+- `staff-assignment` — 현장 스태프 배정(`STAFF_ASSIGNMENTS` 3건: LUMEN 10/25 진행 중·10/26 곧 시작·지난 배정, `getStaffAssignment(id)`, `STAFF_ROLE_LABEL`(현장 책임자·현장 스태프)·`STAFF_PHASE_LABEL`·`STAFF_PHASE_BADGE`, 유효 기간 글 `staffValidText` 등, `DEMO_STAFF_ASSIGNMENT_ID` = `sta-lumen-1025`). 실제 응답 꼴 `StaffAssignmentSelf`·`staffAssignmentSelfOf`, 배지 계산 `staffPhaseAt(a, nowMs)`·칸 `isCurrentAssignment`, ISO 시각 글 `staffValidRangeText` 등(BUILD_ORDER F-05-7, ADR-0362).
 - `transfer` — 양도 요청(`TRANSFER_OFFERS` 1건: 티켓 `tkt-lumen-r1-0312`의 수락 대기 요청, `getTransferOffer(id)`, `findOfferByTicket(ticketId)`, `transferOfferHref(id)` = `/my/transfers/<id>`, `DEMO_OFFER_ID` = `ofr-0001`). 받는 분에게 결제 금액·연락처를 주지 않는다.
+- `event-summary` — 회차 공개 요약 읽기(`GET /v1/events/{eventId}`의 공연명·회차 시작·판매자 상호, `createEventSummaryReader({origin, fetch})`·`readEventSummaries`, 브라우저용 `browser.ts`의 `browserEventSummaryReader`). 목업이 아니라 실제 응답이고, 404·410·연결 실패는 '못 읽음'이다. 현장 스태프 화면(SCR-050·051·061)이 쓴다(BUILD_ORDER F-05-7, ADR-0362 결정 1).

@@ -1,7 +1,8 @@
-// 분당 판매 그래프(CMP-033 TimeSeriesChart 자리). 보드 SCR-026이 SVG로 그린 그림을 목업 숫자에서 그대로 다시 계산해 그린다.
+// 분당 판매 그래프(CMP-033 TimeSeriesChart 자리)와 '표로 보기'. 목업·실시간이 같은 부품을 값만 바꿔 쓴다.
+// 세로축은 그릴 점의 최댓값에서 40의 배수로 잡아 4칸 눈금이 정수가 되게 한다(보드 SCR-026은 0~120).
 // 보드마다 viewBox가 달라(휴대폰 320 · 태블릿 640 · 데스크톱 920 · xl 반쪽 520) 크기별로 하나씩 두고 중단점으로 바꾼다.
 import { cx } from '@/shared/lib/cx';
-import { CHART_SUMMARY, LAST, MINUTE_SALES, PEAK, SOLD_AVG, fmt } from '../model/live';
+import { fmt, type MinutePoint } from '../model/live';
 
 interface Layout {
   w: number;
@@ -19,57 +20,88 @@ const LAYOUTS: readonly Layout[] = [
   { w: 520, x0: 40, x1: 506, yLabelX: 32, className: 'hidden xl:block' },
 ];
 
-const Y_TICKS = [120, 90, 60, 30, 0] as const;
-const Y_MAX = 120;
 const Y_TOP = 12;
 const Y_BASE = 164;
 const r1 = (n: number) => Math.round(n * 10) / 10;
-const yOf = (v: number) => r1(Y_BASE - (v * (Y_BASE - Y_TOP)) / Y_MAX);
 
-function Chart({ l }: { l: Layout }) {
-  const step = (l.x1 - l.x0) / (MINUTE_SALES.length - 1);
+/** 최댓값을 40의 배수로 올린 세로축 끝(최소 40) */
+function yMaxOf(points: readonly MinutePoint[]): number {
+  const max = points.reduce((a, p) => (p.sold > a ? p.sold : a), 0);
+  return Math.max(40, Math.ceil(max / 40) * 40);
+}
+
+/** 가로축에 적을 점 고르기(최대 5개, 양끝 포함) */
+function xIndexesOf(n: number): number[] {
+  if (n <= 1) return [0];
+  const count = Math.min(5, n);
+  const out: number[] = [];
+  for (let i = 0; i < count; i++) out.push(Math.round((i * (n - 1)) / (count - 1)));
+  return [...new Set(out)];
+}
+
+function statsOf(points: readonly MinutePoint[]): { peak: MinutePoint; peakIdx: number; average: number; last: MinutePoint } {
+  let peak = points[0]!;
+  let peakIdx = 0;
+  let sum = 0;
+  points.forEach((p, i) => {
+    sum += p.sold;
+    if (p.sold > peak.sold) {
+      peak = p;
+      peakIdx = i;
+    }
+  });
+  return { peak, peakIdx, average: sum / points.length, last: points[points.length - 1]! };
+}
+
+function Chart({ l, points, summary }: { l: Layout; points: readonly MinutePoint[]; summary: string }) {
+  const yMax = yMaxOf(points);
+  const ticks = [yMax, (yMax * 3) / 4, yMax / 2, yMax / 4, 0];
+  const yOf = (v: number) => r1(Y_BASE - (v * (Y_BASE - Y_TOP)) / yMax);
+  const step = points.length > 1 ? (l.x1 - l.x0) / (points.length - 1) : 0;
   const xOf = (i: number) => r1(l.x0 + i * step);
-  const pts = MINUTE_SALES.map((m, i) => `${xOf(i)},${yOf(m.sold)}`).join(' ');
-  const peakIdx = MINUTE_SALES.indexOf(PEAK);
-  const avgY = yOf(SOLD_AVG);
-  const lastY = yOf(LAST.sold);
+  const pts = points.map((m, i) => `${xOf(i)},${yOf(m.sold)}`).join(' ');
+  const { peak, peakIdx, average, last } = statsOf(points);
+  const avgY = yOf(average);
+  const lastY = yOf(last.sold);
+  const peakRight = peakIdx > (points.length - 1) * 0.7;
   return (
-    <svg className={cx('chart', l.className)} viewBox={`0 0 ${l.w} 200`} role="img" aria-label={CHART_SUMMARY}>
-      {Y_TICKS.map((t) => (
+    <svg className={cx('chart', l.className)} viewBox={`0 0 ${l.w} 200`} role="img" aria-label={summary}>
+      {ticks.map((t) => (
         <line key={`g${t}`} className="grid" x1={l.x0} y1={yOf(t)} x2={l.x1} y2={yOf(t)} />
       ))}
-      {Y_TICKS.map((t) => (
+      {ticks.map((t) => (
         <text key={`t${t}`} className="axis" x={l.yLabelX} y={yOf(t) + 4} textAnchor="end">
-          {t}
+          {Math.round(t)}
         </text>
       ))}
       <polygon className="area" points={`${pts} ${l.x1},${Y_BASE} ${l.x0},${Y_BASE}`} />
       <line className="line-base" x1={l.x0} y1={avgY} x2={l.x1} y2={avgY} />
       <polyline className="line" points={pts} />
       <circle cx={l.x1} cy={lastY} r={4} style={{ fill: 'var(--link)', stroke: 'var(--surface)', strokeWidth: 2 }} />
-      <text className="axis" x={Math.round(xOf(peakIdx) + 7.5)} y={25} style={{ fill: 'var(--text)' }}>
-        최고 {fmt(PEAK.sold)}석({PEAK.at})
+      <text className="axis" x={peakRight ? Math.round(xOf(peakIdx) - 7.5) : Math.round(xOf(peakIdx) + 7.5)} y={25} textAnchor={peakRight ? 'end' : undefined} style={{ fill: 'var(--text)' }}>
+        최고 {fmt(peak.sold)}석({peak.at})
       </text>
       <text className="axis" x={l.x1} y={110} textAnchor="end">
-        평균 분당 {Math.round(SOLD_AVG)}석
+        평균 분당 {Math.round(average)}석
       </text>
       <text className="axis" x={l.x1 - 8} y={150} textAnchor="end" style={{ fill: 'var(--text)' }}>
-        {LAST.sold}석
+        {last.sold}석
       </text>
-      {[0, 5, 10, 15, 20].map((i) => (
+      {xIndexesOf(points.length).map((i) => (
         <text key={`x${i}`} className="axis" x={xOf(i)} y={186} textAnchor="middle">
-          {MINUTE_SALES[i]?.at}
+          {points[i]?.at}
         </text>
       ))}
     </svg>
   );
 }
 
-export function MinuteChart() {
+export function MinuteChart({ points, summary }: { points: readonly MinutePoint[]; summary: string }) {
+  if (points.length === 0) return null;
   return (
     <>
       {LAYOUTS.map((l) => (
-        <Chart key={l.w} l={l} />
+        <Chart key={l.w} l={l} points={points} summary={summary} />
       ))}
     </>
   );
@@ -79,11 +111,11 @@ export function MinuteChart() {
 export const ROW_HEAD = { background: 'transparent', color: 'var(--text)', fontSize: 13, lineHeight: '18px', fontWeight: 500 } as const;
 
 /** '표로 보기': 시각마다 판매 매수 */
-export function MinuteTable({ roundLabel }: { roundLabel: string }) {
+export function MinuteTable({ points, roundLabel }: { points: readonly MinutePoint[]; roundLabel: string }) {
   return (
     <div className="table-wrap table-scroll" role="region" aria-label="분당 판매 표" tabIndex={0} style={{ maxHeight: 320, overflowY: 'auto' }}>
       <table className="table dense">
-        <caption className="sr-only">{roundLabel} 분당 판매 매수(잠정). 오픈 20:00 KST부터 1분 단위</caption>
+        <caption className="sr-only">{roundLabel} 분당 판매 매수(잠정). 오픈부터 1분 단위</caption>
         <thead>
           <tr>
             <th scope="col">시각(KST)</th>
@@ -93,7 +125,7 @@ export function MinuteTable({ roundLabel }: { roundLabel: string }) {
           </tr>
         </thead>
         <tbody>
-          {MINUTE_SALES.map((m) => (
+          {points.map((m) => (
             <tr key={m.at}>
               <th scope="row" className="num" style={ROW_HEAD}>
                 {m.at}

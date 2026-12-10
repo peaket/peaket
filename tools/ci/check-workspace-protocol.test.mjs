@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './git-fixture.mjs';
@@ -117,4 +117,48 @@ test('pnpm-workspace.yaml의 주석에 쓴 @peaket/ 이름은 괜찮다', () => 
 test('git이 추적하지 않는 package.json은 보지 않는다', () => {
   const r = run({ 'package.json': { name: 'peaket' } }, { 'scratch/package.json': { dependencies: { '@peaket/ds': '^1.0.0' } } });
   assert.equal(r.status, 0, r.stderr);
+});
+
+// FIXCIOW ①: ops-svc 시험이 상대 경로로 읽는 purchase-svc 환불 사슬이 @peaket/onsale-window에 닿는다면,
+// ops-svc devDependencies에 그 패키지가 workspace:로 선언돼 있어야 turbo ^build가 dist를 먼저 만든다.
+// 선언이 빠지면 ops-svc의 tsc가 상대 경로로 따라간 purchase-svc 원본에서 TS2307을 낸다
+// (docs/review/plans/FIX-ci-onsale-window-2026-12-09.md §3.2·§4.2, ADR-0442 결정 5).
+test('FIXCIOW ① ops-svc 시험이 닿는 @peaket/onsale-window를 devDependencies에 workspace:로 선언한다', () => {
+  const read = (relative) => readFileSync(join(repoRoot, relative), 'utf8');
+  const opsTest = read('services/ops-svc/test/cs-cases-intake.test.ts');
+  const adapter = read('services/purchase-svc/src/modules/refund/adapters/http-refund-failure-notice.ts');
+  const ports = read('services/purchase-svc/src/modules/refund/domain/event-refund-ports.ts');
+  const deferral = read('services/purchase-svc/src/modules/refund/domain/onsale-deferral.ts');
+
+  // ㉮ ops-svc 시험이 purchase-svc 환불 어댑터를 의존 선언 밖 상대 경로로 가져온다
+  assert.match(
+    opsTest,
+    /from '\.\.\/\.\.\/purchase-svc\/src\/modules\/refund\/adapters\/http-refund-failure-notice\.js'/,
+    '㉮ ops-svc 시험이 purchase-svc http-refund-failure-notice 어댑터를 상대 경로로 가져오지 않는다. 사슬이 바뀌었으면 이 시험이 보는 이유를 다시 정한다.',
+  );
+
+  // ㉯ 어댑터 → event-refund-ports → onsale-deferral → @peaket/onsale-window 사슬이 남아 있다
+  assert.match(
+    adapter,
+    /from '\.\.\/domain\/event-refund-ports\.js'/,
+    '㉯ 환불 실패 알림 어댑터가 event-refund-ports를 더 이상 가져오지 않는다. 사슬이 짧아졌으면 ㉰의 필요를 다시 정한다.',
+  );
+  assert.match(
+    ports,
+    /from '\.\/onsale-deferral\.js'/,
+    '㉯ event-refund-ports가 onsale-deferral을 더 이상 가져오지 않는다. 사슬이 짧아졌으면 ㉰의 필요를 다시 정한다.',
+  );
+  assert.match(
+    deferral,
+    /from '@peaket\/onsale-window'/,
+    '㉯ onsale-deferral이 @peaket/onsale-window를 재수출하지 않는다. 사슬이 짧아졌으면 ㉰의 필요를 다시 정한다.',
+  );
+
+  // ㉰ 그 사슬의 끝 패키지를 ops-svc가 workspace:로 선언한다(turbo ^build가 dist를 먼저 빌드한다)
+  const opsPackage = JSON.parse(read('services/ops-svc/package.json'));
+  assert.equal(
+    opsPackage.devDependencies?.['@peaket/onsale-window'],
+    'workspace:*',
+    '㉰ services/ops-svc/package.json devDependencies["@peaket/onsale-window"]가 workspace:*가 아니다. 시험만 상대 경로로 쓰므로 devDependencies에 두고, 빠지면 CI typecheck가 TS2307로 깨진다(ADR-0442 결정 5).',
+  );
 });

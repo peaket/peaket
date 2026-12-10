@@ -1,0 +1,33 @@
+{
+  "version": "v1",
+  "scenario": "payment",
+  "runTag": "mx60q47h32a1",
+  "eventId": "01a2366c-ffcf-797f-9995-c65d68159f58",
+  "hostDir": "/var/local/peaket-loadtest/mx60q47h32a1",
+  "namespace": "v1",
+  "args": {
+    "command": "v1",
+    "scenario": "payment",
+    "users": 45002,
+    "warmS": 30,
+    "mainS": 120,
+    "cpus": 4,
+    "memoryMi": 2048,
+    "record": false,
+    "invariants": false,
+    "namespace": "v1",
+    "settle": false,
+    "hpaTimeline": false,
+    "out": ".cache/peaket-f10/runs/by-role-none-r1",
+    "redisStats": false,
+    "rate": 300,
+    "seatsPerOrder": 2,
+    "faultDropPct": 0,
+    "faultDelayPct": 0,
+    "dbStats": false
+  },
+  "startedAt": "2026-12-02T11:04:02.767Z",
+  "endedAt": "2026-12-02T11:08:45.380Z",
+  "k6Exit": 0,
+  "exitCode": 0
+}

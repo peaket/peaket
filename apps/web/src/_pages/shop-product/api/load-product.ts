@@ -1,0 +1,39 @@
+// 굿즈 상세 읽기(서버, ISR. docs/frontend.md §2.5 '/shop/[productId]' 행, openapi getShopProduct, FR-014·015).
+// - 'use cache' + cacheLife 300초 + cacheTag('product:{id}'): 상품 게시·수정은 그 상품 태그로 지운다(docs/frontend.md §2.5, ADR-0079).
+// - 상세 응답의 Cache-Control(public, max-age=0, s-maxage=5)은 브라우저·API CDN 쪽 정책이다(계약 getShopProduct).
+//   화면은 정본의 300초 ISR을 따르고 남은 수량이 조금 늦을 수 있으므로, 한정 수량은 브라우저가 이 경로를 다시 읽어 얹는다(LiveStock).
+// - 404(없거나 게시 전)는 missing이다. 그 밖의 실패는 오류 결과(문의 번호·다시 시도)이고, 오류 결과에는 web-transient 태그를 달아
+//   공유 캐시에 넣지 않는다(파드 메모리 60초, load-event와 같은 규칙).
+// - 서버 API 주소(PEAKET_API_ORIGIN)가 없으면(CI 빌드처럼 원본이 없는 곳) 부르지 않고 missing이다.
+// - 키 수 막기: 상품 ID 꼴(UUID)은 캐시 함수 밖(화면)에서 먼저 보고, 꼴 밖이면 캐시 함수를 부르지 않는다(docs/frontend.md §5.18).
+import { getShopProduct } from '@peaket/api-client/endpoints/shop';
+import { cacheLife, cacheTag } from 'next/cache';
+import { toProductDetail, type ShopProductDetailView } from '@/entities/product';
+import { ensureServerApi } from '@/shared/api';
+import { isShopProductId, loadFailureOf } from '../model/detail';
+
+export type LoadedShopProduct = { kind: 'found'; product: ShopProductDetailView } | { kind: 'missing' } | { kind: 'error'; traceId?: string };
+
+/** 공유하지 않을 결과의 태그. apps/web/server/cache-store.mjs의 TRANSIENT_TAG와 같은 값이다 */
+const TRANSIENT_TAG = 'web-transient';
+
+export async function loadShopProduct(id: string): Promise<LoadedShopProduct> {
+  'use cache';
+  cacheLife({ revalidate: 300 });
+  // 꼴 밖은 화면이 먼저 막는다. 여기 닿아도 공유 캐시에는 넣지 않는다(태그도 달지 않는다)
+  if (!isShopProductId(id) || !ensureServerApi()) return transient({ kind: 'missing' });
+  cacheTag(`product:${id}`);
+  try {
+    const r = await getShopProduct(id);
+    const product = toProductDetail(r.data);
+    return product ? { kind: 'found', product } : transient({ kind: 'missing' });
+  } catch (e) {
+    return transient(loadFailureOf(e));
+  }
+}
+
+/** 없음·오류 결과: 태그 web-transient를 달아 돌려준다('use cache' 함수 안에서만 부른다) */
+function transient<T extends LoadedShopProduct>(r: T): T {
+  cacheTag(TRANSIENT_TAG);
+  return r;
+}

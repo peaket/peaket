@@ -1,0 +1,1223 @@
+{
+  "name": "worker",
+  "label": "Worker(OffscreenCanvas)",
+  "reps": 20,
+  "profile": "412×823·배율 2.625·CPU 4배·왕복 150ms·1.6Mbps",
+  "runs": [
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1684.5,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.4000000059604645,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 32,
+        "lcpMs": 444,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 111.1,
+          "top": [
+            {
+              "startTime": 2474.399999976158,
+              "duration": 111.10000002384186,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 4
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1671.300048828125,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.3999999761581421,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 276,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 80.7,
+          "top": [
+            {
+              "startTime": 2424.9000000059605,
+              "duration": 80.69999998807907,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1525.499755859375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.09999999403953552,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 260,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 192.1,
+          "top": [
+            {
+              "startTime": 2327.2000000178814,
+              "duration": 192.09999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1636.2998046875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.4000000059604645,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 272,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 59.1,
+          "top": [
+            {
+              "startTime": 3277.7000000178814,
+              "duration": 59.099999994039536,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1635.900146484375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.19999998807907104,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 380,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 124.5,
+          "top": [
+            {
+              "startTime": 2371.600000023842,
+              "duration": 124.5,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1430.400146484375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.5999999940395355,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 360,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 70.8,
+          "top": [
+            {
+              "startTime": 2169.300000011921,
+              "duration": 70.7999999821186,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1466.900146484375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.29999998211860657,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 268,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 64.1,
+          "top": [
+            {
+              "startTime": 2183.899999976158,
+              "duration": 64.10000002384186,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1469.199951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.19999998807907104,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 288,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 75.9,
+          "top": [
+            {
+              "startTime": 2213.4000000059605,
+              "duration": 75.90000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1356.599853515625,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.20000001788139343,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 240,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 51.5,
+          "top": [
+            {
+              "startTime": 2106.7999999821186,
+              "duration": 51.5,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1387.999755859375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.20000001788139343,
+      "heapMB": 5.03,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 324,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 148.9,
+          "top": [
+            {
+              "startTime": 2161.300000011921,
+              "duration": 148.89999997615814,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1417,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.29999998211860657,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 300,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1508.699951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.29999998211860657,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 280,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 61,
+          "top": [
+            {
+              "startTime": 2285,
+              "duration": 61,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1443,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.5,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 260,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1423.7998046875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.5,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 328,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 197.9,
+          "top": [
+            {
+              "startTime": 2263.0999999940395,
+              "duration": 197.90000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1508.5,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.4000000059604645,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 40,
+        "lcpMs": 320,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 112.8,
+          "top": [
+            {
+              "startTime": 2321.5999999940395,
+              "duration": 112.7999999821186,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 5
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1774.599853515625,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.4000000059604645,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 428,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 90.8,
+          "top": [
+            {
+              "startTime": 2537.0999999940395,
+              "duration": 90.80000001192093,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1435.199951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.19999998807907104,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 328,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 74.1,
+          "top": [
+            {
+              "startTime": 2175.5,
+              "duration": 74.09999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1380.800048828125,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.19999998807907104,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 252,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 116.3,
+          "top": [
+            {
+              "startTime": 2196.199999988079,
+              "duration": 116.30000001192093,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1366.699951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.30000001192092896,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 264,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 139.1,
+          "top": [
+            {
+              "startTime": 2179.2000000178814,
+              "duration": 139.09999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1407.900146484375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.4000000059604645,
+      "heapMB": 5.02,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 272,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 102.7,
+          "top": [
+            {
+              "startTime": 2150.800000011921,
+              "duration": 102.69999998807907,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "transfer": {
+        "layout": {
+          "encoding": "br",
+          "bytes": 15849,
+          "rawBytes": 1828609
+        },
+        "assets": {
+          "count": 3,
+          "bytes": 76272,
+          "rawBytes": 285074,
+          "encodings": {
+            "br": 3,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "reps": 20,
+    "n": 20,
+    "invalid": [],
+    "provisional": false,
+    "metrics": {
+      "firstPaintMs": {
+        "p75": 1525.499755859375,
+        "max": 1774.599853515625,
+        "n": 20
+      },
+      "inpMs": {
+        "p75": 16,
+        "max": 40,
+        "n": 20
+      },
+      "lcpMs": {
+        "p75": 328,
+        "max": 444,
+        "n": 20
+      },
+      "cls": {
+        "p75": 0,
+        "max": 0,
+        "n": 20
+      },
+      "messageP95Ms": {
+        "p75": 0.4000000059604645,
+        "max": 0.5999999940395355,
+        "n": 20
+      }
+    },
+    "longTasks": {
+      "count": 0,
+      "totalMs": 0
+    },
+    "loaf": {
+      "count": 18
+    },
+    "heapMB": {
+      "p75": 5.02,
+      "max": 5.03,
+      "n": 20
+    },
+    "mode": "worker"
+  },
+  "verdict": {
+    "status": "fail",
+    "reasons": [
+      "첫 그림 p75 1525.499755859375 > 1000"
+    ],
+    "metrics": {
+      "firstPaintMs": {
+        "value": 1525.499755859375,
+        "limit": 1000,
+        "status": "fail"
+      },
+      "inpMs": {
+        "value": 16,
+        "limit": 200,
+        "status": "pass"
+      },
+      "lcpMs": {
+        "value": 328,
+        "limit": 2500,
+        "status": "pass"
+      },
+      "cls": {
+        "value": 0,
+        "limit": 0.1,
+        "status": "pass"
+      },
+      "messageP95Ms": {
+        "value": 0.5999999940395355,
+        "limit": 2,
+        "status": "pass"
+      },
+      "longTasks": {
+        "value": 0,
+        "limit": 0,
+        "status": "pass"
+      }
+    },
+    "longTasks": {
+      "count": 0,
+      "totalMs": 0
+    },
+    "provisional": false
+  }
+}

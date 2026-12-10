@@ -3,3 +3,6 @@
 @import "tailwindcss";
 @import "@peaket/ds/styles.css";
 @source "../../../packages/ds/src";
+
+/* F-04-18 후보 화면 접근성: WCAG 2.2 AA target-size(24px). 체크·라디오를 24px로 키워 axe serious 위반을 없앤다. */
+.fx-check input[type='checkbox'], .fx-check input[type='radio'] { inline-size: 24px; block-size: 24px; }

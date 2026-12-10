@@ -1,0 +1,134 @@
+# 접속기록 하루 탐지 CronJob(F-06-5 OPS-275, FR-064, ADR-0405 결정 5). 적용 경로·T4는 deploy/jobs/README.md 'access-review-sweep'.
+# ops-svc 이미지의 일회 진입점 dist/jobs/access-review-sweep.js를 하루 한 번 01:00 KST [가정]에 부른다.
+# 실행 결과는 ops DB access_review_run에 남고, 지표(access_review_*)는 상시 ops-svc 파드가 그 표를 읽어 낸다(경보 deploy/platform/observability/alerts/access-review.yaml).
+# 앱 안 하루 타이머와 겹치지 않게, suspend를 풀 때 ops-svc 환경 값 PEAKET_ACCESS_REVIEW_RUNNER=cronjob을 함께 넣는다(tools/ci/ops-275-t3.test.mjs가 본다).
+---
+# 근무 일정·허용 IP(internal-management-plan §4.2·§8, `<운영 전 지정>`). 비어 있으면 OFF_HOURS·OUTSIDE_IP를 돌리지 않고 실행 기록에 '설정 없음'으로 남긴다.
+# - workSchedule: 관리 책임자가 정한다. 꼴은 ADR-0405 결정 2({ roles, promoters, accounts }, 구간 글은 KST).
+# - allowedCidrs: 플랫폼 책임자가 정한다. gw-ops 값(deploy/envs/<환경>/gateways/peaket-ops-allow.yaml의 cidrs)과 같은 값을 넣는다(ADR-0405 결정 1).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: access-review-policy
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: access-review-sweep
+    app.kubernetes.io/part-of: peaket
+data:
+  workSchedule: ""
+  allowedCidrs: ""
+---
+# DSN Secret. 값은 Secrets Manager에만 있고 이 파일은 경로만 가리킨다. 로그인 역할은 ops_app의 멤버다(ops-svc 앱과 같은 권한: 읽기·넣기만 쓴다).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ops-access-review-secrets
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: access-review-sweep
+    app.kubernetes.io/part-of: peaket
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: peaket-secrets
+  target:
+    name: ops-access-review-secrets
+    creationPolicy: Owner
+  data:
+    - secretKey: PEAKET_DATABASE_URL
+      remoteRef:
+        key: peaket/ops-access-review/database-url
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: access-review-sweep
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: access-review-sweep
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 매일 16:00 UTC = 01:00 KST [가정]. 전날 접근이 다음 날 점검 목록에 오른다(internal-management-plan §4.1)
+  schedule: "0 16 * * *"
+  timeZone: "Etc/UTC"
+  # 앞 실행이 끝나지 않았으면 건너뛴다. 겹쳐도 0051 유일 색인·근거 upsert로 결과는 같지만 DB 일을 두 번 하지 않는다
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # T4 전에는 멈춰 둔다: 서명된 ops-svc 이미지 다이제스트, DSN 비밀 경로, platform → identity gRPC 메시 허용이 준비되면 푼다(README)
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: access-review-sweep
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: access-review-sweep
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288)
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              workingDir: /app
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/access-review-sweep.js"]
+              env:
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                # 점검자(ACCESS_REVIEWER 지정)를 읽는 identity 업무 gRPC(core 네임스페이스)
+                - { name: PEAKET_IDENTITY_GRPC_URL, value: identity-svc-grpc.core.svc.cluster.local:50051 }
+                - name: PEAKET_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: ops-access-review-secrets
+                      key: PEAKET_DATABASE_URL
+                      optional: false
+                - name: PEAKET_ACCESS_REVIEW_WORK_SCHEDULE
+                  valueFrom:
+                    configMapKeyRef:
+                      name: access-review-policy
+                      key: workSchedule
+                      optional: false
+                - name: PEAKET_OPS_ALLOWED_IPS
+                  valueFrom:
+                    configMapKeyRef:
+                      name: access-review-policy
+                      key: allowedCidrs
+                      optional: false
+                - { name: HOME, value: /tmp }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

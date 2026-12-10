@@ -1,0 +1,173 @@
+{
+  "$comment": "취약점 예외(docs/devops.md §4.4 조치 기한 판정, ADR-0259 결정 10). 한 줄: package(이름@정확한 판), advisory(GHSA ID), reason(영향 분석·완화 방법), issue(이슈 번호), createdOn·expiresOn(YYYY-MM-DD, 만료일은 만든 날부터 30일 [가정]을 넘지 못한다). 판정은 tools/ci/vuln-deadline.mjs",
+  "exceptions": [
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-25mm-r35j-6hgm",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-3wwj-8j6r-q339",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-4pf9-5fpx-xmr6",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-6wwr-g865-f46r",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-72fp-85cc-g945",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-7c32-79xj-j3jp",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-98v3-7xjr-fg83",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-9hmx-4f52-v64x",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-ffhw-4r4q-5cwv",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-gvrf-jx37-rjv5",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-hqgx-p3r3-2cfg",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-jmj2-9c5q-vw73",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-mhqm-9wj8-w7r4",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-mpg7-vg3p-wc3m",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-qv2w-fc3h-pm27",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-rgjp-p5j7-w36x",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-wpwg-r92p-fjjh",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-xm6h-2993-3ch9",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-9239-v992-p74f",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-05",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-5qxq-cgm8-6j7r",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-08",
+      "expiresOn": "2026-12-28"
+    },
+    {
+      "package": "tar@7.5.24",
+      "advisory": "GHSA-343g-5v7x-x325",
+      "reason": "설치 때 @confluentinc/kafka-javascript의 librdkafka 묶음을 풀 때만 쓰고 서비스 실행 코드는 tar를 불러오지 않는다. 수정 판 tar 8은 그 설치 도구를 깨므로(dest.on is not a function) 올리지 못하고, 빌드 단계 다이제스트 대조(docs/devops.md §4.4)로 막으며 기한 전에 kafka 모듈이 tar 8을 받는지 다시 본다(#81).",
+      "issue": 81,
+      "createdOn": "2026-12-08",
+      "expiresOn": "2026-12-28"
+    }
+  ]
+}

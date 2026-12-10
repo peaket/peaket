@@ -1,0 +1,58 @@
+# 게이트웨이 502·504 응답 수 긁기 gateway-edge(F-01-10 잔여, OPS-100, ADR-0403 결정 3, 시험 tools/ci/f01-10-t3.test.mjs ③④).
+# 정본: docs/observability.md §4 '엣지에서 끝난 실패' ②(게이트웨이가 배포 d의 호스트로 받아 502·504로 답한 수), §5 'OPS-100 규칙과 이름이 없던 지표'.
+# 읽는 쪽: rules/edge-failures.yaml의 peaket:gateway_502_504:count1m.
+# - 대상: CloudFront queue·api 배포의 원본 게이트웨이 gw-queue·gw-fan 프록시 파드(Envoy Gateway가 owning-gateway-name 이름표를 단다).
+#   Envoy 통계는 프록시 컨테이너의 metrics 포트 /stats/prometheus다(Envoy Gateway v1.10 기본값, EnvoyProxy telemetry.metrics.prometheus).
+# - 원천 통계: envoy_cluster_upstream_rq{envoy_response_code, envoy_cluster_name}. 라우터가 업스트림이 돌려준 응답과 업스트림 연결 실패·시간 초과로
+#   스스로 만든 응답을 함께 센다. 게이트웨이 라우트에는 재시도가 없어(ADR-0009 결정 3) 한 요청이 두 번 세지지 않는다.
+# - 이름표 바꾸기(metricRelabelings): 응답 코드 502·504만 남기고, 클러스터 이름(httproute/<네임스페이스>/<라우트>/rule/<n>)의 라우트로
+#   distribution을 붙인 뒤(배포 밖 라우트는 버린다) gateway_502_responses_total·gateway_504_responses_total로 이름을 바꾼다.
+#   라우트 → 호스트의 정본은 deploy/gateways/gw-*.routes.yaml이다(생성기 node tools/ci/gateway-routes.mjs --write).
+#   queue.peaket.example 호스트 라우트는 queue, api.peaket.example 호스트 라우트는 api다. 그 호스트에 라우트를 더하면 아래 목록도 고친다
+#   (시험 ④가 라우트 파일과 이 목록이 같은지 본다).
+# - 간격 15초는 alert-check.yaml의 otherScrapeInterval과 같다(규칙의 1분 창 검사).
+# 적용(Prometheus Operator가 PodMonitor를 읽는다)은 INF-020이다. 실제 Envoy에서 통계 이름·라벨 확인은 T4다.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: gateway-edge
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  namespaceSelector:
+    matchNames: [envoy-gateway-system]
+  selector:
+    matchExpressions:
+      - key: gateway.envoyproxy.io/owning-gateway-name
+        operator: In
+        values: [gw-queue, gw-fan]
+  podMetricsEndpoints:
+    - port: metrics
+      path: /stats/prometheus
+      interval: 15s
+      metricRelabelings:
+        # 1. 업스트림 응답 통계의 502·504만 남긴다(503은 게이트웨이가 낸 것이라 Envoy 쪽에서 따로 센다, 정본 §4)
+        - sourceLabels: [__name__, envoy_response_code]
+          regex: envoy_cluster_upstream_rq;(502|504)
+          action: keep
+        # 2. 라우트로 배포를 붙인다
+        - sourceLabels: [envoy_cluster_name]
+          regex: httproute/envoy-gateway-system/gw-queue-(trace|buy|api|public)/rule/[0-9]+
+          targetLabel: distribution
+          replacement: queue
+        - sourceLabels: [envoy_cluster_name]
+          regex: httproute/envoy-gateway-system/gw-fan-(trace|public|optional|search|identity|buy|api|telemetry)/rule/[0-9]+
+          targetLabel: distribution
+          replacement: api
+        # 3. 두 배포 밖 라우트는 버린다
+        - sourceLabels: [distribution]
+          regex: queue|api
+          action: keep
+        # 4. 규칙이 읽는 이름으로 바꾸고 응답 코드 이름표는 뗀다(이름에 들어 있다)
+        - sourceLabels: [envoy_response_code]
+          regex: (502|504)
+          targetLabel: __name__
+          replacement: gateway_${1}_responses_total
+        - regex: envoy_response_code
+          action: labeldrop

@@ -1,0 +1,859 @@
+# 나머지 경보 규칙(OPS-100)의 합성 시계열 시험(F-01-10, 시험 V-T52 ①~⑩).
+# 정본: docs/observability.md §3·§5('OPS-100 규칙과 이름이 없던 지표' 포함), §4 '긁기·평가·알림 간격', docs/verification.md §2.7·V-T52.
+# 입력 간격 15초(§4 '그 밖의 긁기 작업'), 평가 30초(규칙 묶음 평가). 경보는 ALERTS 시계열로 보고, 주석·이름·라벨은 tools/ci/alert-rules.test.mjs(V-T52 ⑪)가 본다.
+# 경계는 정본 임계의 바로 아래·위와 for 지속을 넣는다. rule_files는 저장소 뿌리 기준이다.
+# 실행: node tools/ci/prom-rules.mjs test(규칙 CRD에서 spec.groups를 꺼내 promtool test rules에 넘긴다).
+rule_files:
+  - deploy/platform/observability/alerts/ops-100.yaml
+evaluation_interval: 30s
+tests:
+  # V-T52 ① 외부 의존 오류 비율 1%·5분(소셜 로그인 429·403 포함), 첫 승인 429, CloudFront 한도 80%.
+  - name: 'V-T52 ① 외부 의존 오류 비율은 1%를 5분 넘을 때만 SEV2이고 첫 429와 CDN 80%가 따로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'dependency_requests_total{dependency="payment-gateway",outcome="ok"}'
+        values: '0+9000x48'
+      - series: 'dependency_requests_total{dependency="payment-gateway",outcome="error"}'
+        values: '0+100x48'
+      - series: 'dependency_requests_total{dependency="social-login",outcome="ok"}'
+        values: '0+9000x48'
+      - series: 'dependency_requests_total{dependency="social-login",outcome="timeout"}'
+        values: '0+100x48'
+      - series: 'dependency_requests_total{dependency="identity-provider",outcome="ok"}'
+        values: '0+9910x48'
+      - series: 'dependency_requests_total{dependency="identity-provider",outcome="error"}'
+        values: '0+90x48'
+      - series: 'pg_throttled_total{pg="TOSS",first="true"}'
+        values: '0x2 1x46'
+      - series: 'pg_throttled_total{pg="TOSS",first="false"}'
+        values: '0x2 1x46'
+      - series: 'cdn_quota_utilization_ratio{distribution="queue"}'
+        values: '0.81x48'
+      - series: 'cdn_quota_utilization_ratio{distribution="api"}'
+        values: '0.79x48'
+    promql_expr_test:
+      # 4분: 두 창이 5분을 채우지 않아 아직 발생(firing)이 아니다
+      - expr: 'ALERTS{alertname="external_dependency_error_ratio_high",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      # 6분: 1.1% 두 의존성만 SEV2, 0.9%는 아니다
+      - expr: 'ALERTS{alertname="external_dependency_error_ratio_high",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="external_dependency_error_ratio_high",alertstate="firing",dependency="payment-gateway",kind="cause",severity="sev2"}'
+            value: 1
+          - labels: 'ALERTS{alertname="external_dependency_error_ratio_high",alertstate="firing",dependency="social-login",kind="cause",severity="sev2"}'
+            value: 1
+      # 첫 승인 호출의 429만: 재전송(first="false")은 세지 않는다
+      - expr: 'ALERTS{alertname="payment_pg_throttled_first",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="payment_pg_throttled_first",alertstate="firing",dependency="payment-gateway",kind="cause",pg="TOSS",severity="sev2"}'
+            value: 1
+      # CDN 한도: 81%만 10분 넘게 울리고 79%는 울리지 않는다
+      - expr: 'ALERTS{alertname="cdn_quota_utilization_high",alertstate="firing"}'
+        eval_time: 11m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cdn_quota_utilization_high",alertstate="firing",dependency="cloudfront",distribution="queue",kind="cause",severity="sev3"}'
+            value: 1
+
+  # V-T52 ② 노드 시계 20ms, 교차 리전·ClickHouse 백업 26시간, 인증서 갱신 예정과 남은 수명 절반.
+  - name: 'V-T52 ② 위생 신호는 시계 20ms·백업 26시간·인증서 수명 절반의 경계에서만 울린다'
+    interval: 15s
+    input_series:
+      - series: 'node_timex_offset_seconds{node="n1"}'
+        values: '0.019x48'
+      - series: 'node_timex_offset_seconds{node="n2"}'
+        values: '0.021x48'
+      # 25시간(9만 초) → 26시간 아래, 6분 뒤 27시간(9만 7,200초) → 넘음. promtool 시계는 시험 시작이 0이다
+      - series: 'backup_cross_region_last_success_timestamp_seconds'
+        values: '-90000x24 -97200x24'
+      - series: 'backup_last_success_timestamp_seconds{store="clickhouse"}'
+        values: '-90000x24 -97200x24'
+      - series: 'certificate_renewal_overdue{cert="ok"}'
+        values: '0x48'
+      - series: 'certificate_renewal_overdue{cert="overdue"}'
+        values: '1x48'
+      - series: 'certificate_renewal_overdue{cert="urgent"}'
+        values: '1x48'
+      - series: 'certificate_renewal_due_timestamp_seconds{cert="ok"}'
+        values: '-1000x48'
+      - series: 'certificate_renewal_due_timestamp_seconds{cert="overdue"}'
+        values: '-1000x48'
+      - series: 'certificate_renewal_due_timestamp_seconds{cert="urgent"}'
+        values: '-1000x48'
+      - series: 'certificate_expiry_timestamp_seconds{cert="ok"}'
+        values: '10000x48'
+      - series: 'certificate_expiry_timestamp_seconds{cert="overdue"}'
+        values: '10000x48'
+      - series: 'certificate_expiry_timestamp_seconds{cert="urgent"}'
+        values: '1000x48'
+    promql_expr_test:
+      # 4분: 백업이 아직 26시간 아래다
+      - expr: 'ALERTS{alertname=~"cross_region_backup_stale|clickhouse_backup_stale",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      # 6분: 시계 21ms만, 인증서는 갱신 예정을 넘긴 둘 가운데 절반 위가 SEV3, 절반 아래가 SEV2
+      - expr: 'ALERTS{alertname="node_clock_offset_high",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="node_clock_offset_high",alertstate="firing",kind="hygiene",node="n2",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="certificate_renewal_overdue",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="certificate_renewal_overdue",alertstate="firing",cert="overdue",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="certificate_expiry_urgent",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="certificate_expiry_urgent",alertstate="firing",cert="urgent",kind="hygiene",severity="sev2"}'
+            value: 1
+      # 12분: 백업 둘이 26시간을 넘어 교차 리전은 SEV2, ClickHouse는 SEV3
+      - expr: 'ALERTS{alertname="cross_region_backup_stale",alertstate="firing"}'
+        eval_time: 12m
+        exp_samples:
+          - labels: 'ALERTS{alertname="cross_region_backup_stale",alertstate="firing",kind="hygiene",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="clickhouse_backup_stale",alertstate="firing"}'
+        eval_time: 12m
+        exp_samples:
+          - labels: 'ALERTS{alertname="clickhouse_backup_stale",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+
+  # V-T52 ③ 스캐너 마지막 동기화 2분, 같은 회차 중복 입장 10분 10건.
+  - name: 'V-T52 ③ 현장 신호는 동기화 2분과 같은 회차 중복 10분 10건의 경계에서만 울린다'
+    interval: 15s
+    input_series:
+      # s1은 시각 0에서 마지막 동기화: 2분이 지나면 낡는다. s2는 미래 시각이라 낡지 않는다
+      - series: 'scanner_last_sync_timestamp_seconds{scanner="s1"}'
+        values: '0x48'
+      - series: 'scanner_last_sync_timestamp_seconds{scanner="s2"}'
+        values: '600x48'
+      # 5분부터 11건/9건이 쌓인다(10분 창 안)
+      - series: 'scanner_duplicate_entry_total{event_id="E1"}'
+        values: '0x20 0+1x11 11x16'
+      - series: 'scanner_duplicate_entry_total{event_id="E2"}'
+        values: '0x20 0+1x9 9x18'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="scanner_sync_stale",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="scanner_sync_stale",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples:
+          - labels: 'ALERTS{alertname="scanner_sync_stale",alertstate="firing",kind="field",scanner="s1",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="scanner_duplicate_entry_high",alertstate="firing"}'
+        eval_time: 11m
+        exp_samples:
+          - labels: 'ALERTS{alertname="scanner_duplicate_entry_high",alertstate="firing",event_id="E1",kind="field",severity="sev3"}'
+            value: 1
+
+  # V-T52 ④ 차례 전 입장 1건 SEV1, 예산 50% 감축 실행 SEV2.
+  - name: 'V-T52 ④ 차례 전 입장은 1건에 SEV1이고 예산 50% 감축 실행만 SEV2다'
+    interval: 15s
+    input_series:
+      - series: 'queue_admit_before_turn_total'
+        values: '0x4 1x44'
+      - series: 'admission_target_decrease_total{reason="budget_50",journey="hold"}'
+        values: '0x4 1x44'
+      - series: 'admission_target_decrease_total{reason="aimd",journey="hold"}'
+        values: '0x4 1x44'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="queue_admit_before_turn",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="queue_admit_before_turn",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="queue_admit_before_turn",alertstate="firing",kind="invariant",severity="sev1"}'
+            value: 1
+      - expr: 'ALERTS{alertname="admission_budget_reduction_executed",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="admission_budget_reduction_executed",alertstate="firing",kind="control",severity="sev2"}'
+            value: 1
+
+  # V-T52 ⑤ 보안 사고 24시간 의무 2시간·72시간 의무 12시간, 기한 초과.
+  - name: 'V-T52 ⑤ 보안 사고 법정 기한은 24시간 의무 2시간·72시간 의무 12시간 남음에서 울린다'
+    interval: 15s
+    input_series:
+      - series: 'security_incident_duty_due_seconds{duty="breach_report"}'
+        values: '7000x48'
+      - series: 'security_incident_duty_due_seconds{duty="additional_facts_report"}'
+        values: '8000x48'
+      - series: 'security_incident_duty_due_seconds{duty="leak_report"}'
+        values: '43000x48'
+      - series: 'security_incident_duty_due_seconds{duty="subject_notice"}'
+        values: '50000x48'
+      - series: 'security_incident_duty_due_seconds{duty="leak_possible_notice"}'
+        values: '43000x48'
+      - series: 'security_incident_duty_breached_total{duty="breach_report"}'
+        values: '0x2 1x46'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="security_incident_duty_due_soon",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="security_incident_duty_due_soon",alertstate="firing",duty="breach_report",kind="legal",severity="sev2"}'
+            value: 1
+          - labels: 'ALERTS{alertname="security_incident_duty_due_soon",alertstate="firing",duty="leak_report",kind="legal",severity="sev2"}'
+            value: 1
+          - labels: 'ALERTS{alertname="security_incident_duty_due_soon",alertstate="firing",duty="leak_possible_notice",kind="legal",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="security_incident_duty_breached",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="security_incident_duty_breached",alertstate="firing",kind="legal",severity="sev2"}'
+            value: 1
+
+  # V-T52 ⑥ MSK 오프라인·최소 ISR·복제 부족·디스크.
+  - name: 'V-T52 ⑥ 브로커 신호는 오프라인 SEV1·최소 ISR·복제 부족·디스크 70%·85%를 가른다'
+    interval: 15s
+    input_series:
+      - series: 'aws_kafka_offline_partitions_count_average{cluster="trade"}'
+        values: '0x48'
+      - series: 'aws_kafka_offline_partitions_count_average{cluster="control"}'
+        values: '1x48'
+      - series: 'aws_kafka_offline_partitions_count_average{cluster="telemetry"}'
+        values: '1x48'
+      - series: 'aws_kafka_under_min_isr_partition_count_average{cluster="trade"}'
+        values: '0x48'
+      - series: 'aws_kafka_under_min_isr_partition_count_average{cluster="control"}'
+        values: '0x8 1x40'
+      - series: 'aws_kafka_under_min_isr_partition_count_average{cluster="telemetry"}'
+        values: '1x48'
+      - series: 'aws_kafka_under_replicated_partitions_average'
+        values: '1x48'
+      - series: 'aws_kafka_kafka_data_logs_disk_used_average{broker="b1"}'
+        values: '71x48'
+      - series: 'aws_kafka_kafka_data_logs_disk_used_average{broker="b2"}'
+        values: '86x48'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"msk_offline_partitions_trade_control|msk_offline_partitions_telemetry",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="msk_offline_partitions_trade_control",alertstate="firing",dependency="kafka-trade-control",kind="cause",severity="sev1"}'
+            value: 1
+          - labels: 'ALERTS{alertname="msk_offline_partitions_telemetry",alertstate="firing",dependency="kafka-telemetry",kind="cause",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="msk_under_min_isr_telemetry",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="msk_under_min_isr_telemetry",alertstate="firing",dependency="kafka-telemetry",kind="cause",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="msk_under_min_isr_trade_control",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'ALERTS{alertname="msk_under_min_isr_trade_control",alertstate="firing",dependency="kafka-trade-control",kind="cause",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="msk_disk_used_high",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="msk_disk_used_high",alertstate="firing",dependency="kafka",kind="cause",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"msk_under_replicated_partitions|msk_disk_used_warning",alertstate="firing"}'
+        eval_time: 12m
+        exp_samples:
+          - labels: 'ALERTS{alertname="msk_disk_used_warning",alertstate="firing",dependency="kafka",kind="cause",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="msk_under_replicated_partitions",alertstate="firing",dependency="kafka",kind="cause",severity="sev3"}'
+            value: 1
+
+  # V-T52 ⑦ 결제 결과 당기기·BatchGetPayments 실패·보류 사건.
+  - name: 'V-T52 ⑦ 당기기·조회 실패·보류 사건은 결제·주문 토픽만 SEV2다'
+    interval: 15s
+    input_series:
+      - series: 'payment_result_pulled_total{type="APPROVED"}'
+        values: '0x2 1+1x46'
+      - series: 'payment_result_pull_failures_total'
+        values: '0x2 1+1x46'
+      - series: 'consumer_held_events{service="purchase-svc",topic="trade.payments"}'
+        values: '1x48'
+      - series: 'consumer_held_events{service="ticket-svc",topic="ticket.issued"}'
+        values: '1x48'
+      - series: 'consumer_held_events{service="queue-svc",topic="trade.orders"}'
+        values: '0x48'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="payment_result_pull_used",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="payment_result_pull_used",alertstate="firing",dependency="kafka-trade",kind="cause",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="payment_result_pull_failed",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="payment_result_pull_failed",alertstate="firing",dependency="payment-svc",kind="cause",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="consumer_held_events_trade",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="consumer_held_events_trade",alertstate="firing",dependency="kafka-trade",kind="cause",service="purchase-svc",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="consumer_held_events_other",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="consumer_held_events_other",alertstate="firing",dependency="kafka-telemetry",kind="cause",service="ticket-svc",severity="sev3"}'
+            value: 1
+
+  # V-T52 ⑧ 증거 수집 실패 한 시간 2회, 웹훅 거절 10분 5회.
+  - name: 'V-T52 ⑧ 증거 수집 실패는 한 시간 2회, 웹훅 거절은 10분 5회부터 울린다'
+    interval: 15s
+    input_series:
+      - series: 'evidence_collections_total{target="db",result="failed"}'
+        values: '0 1x3 2x44'
+      - series: 'evidence_webhook_rejected_total{reason="mismatch"}'
+        values: '0 4x2 5x45'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="evidence_collection_failed",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="evidence_collection_failed",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="evidence_collection_failed",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="evidence_webhook_rejected_high",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="evidence_webhook_rejected_high",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="evidence_webhook_rejected_high",alertstate="firing",kind="security",severity="sev3"}'
+            value: 1
+
+  # V-T52 ⑨ 관제 실시간 표 신선도 Degraded와 거래 사건 끊김.
+  - name: 'V-T52 ⑨ 관제 실시간 표 신호는 Degraded 1과 거래 사건 끊김에서 SEV3이다'
+    interval: 15s
+    input_series:
+      - series: 'rt_degraded'
+        values: '0x4 1x44'
+      - series: 'rt_trade_gap_events'
+        values: '0x4 1x44'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"rt_degraded|rt_trade_gap_events",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"rt_degraded|rt_trade_gap_events",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="rt_degraded",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="rt_trade_gap_events",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+
+  # V-T52 ⑩ 수집기 자체 신호 다섯.
+  - name: 'V-T52 ⑩ 수집기 자체 신호는 보내기·받기·큐·수집량·판정 전 버림을 5분 지속으로 본다'
+    interval: 15s
+    input_series:
+      - series: 'otelcol_exporter_send_failed_spans{exporter="otlp"}'
+        values: '0x20 0+1x28'
+      - series: 'otelcol_exporter_queue_size{exporter="otlp"}'
+        values: '81x48'
+      - series: 'otelcol_exporter_queue_capacity{exporter="otlp"}'
+        values: '100x48'
+      - series: 'otelcol_exporter_queue_size{exporter="debug"}'
+        values: '79x48'
+      - series: 'otelcol_exporter_queue_capacity{exporter="debug"}'
+        values: '100x48'
+      - series: 'otelcol_receiver_refused_log_records_total{receiver="otlp"}'
+        values: '0x20 0+1x28'
+      - series: 'tempo_distributor_bytes_received_total'
+        values: '0x48'
+      - series: 'loki_distributor_bytes_received_total'
+        values: '0+100x48'
+      - series: 'otelcol_processor_tail_sampling_sampling_trace_dropped_too_early{policy="errors"}'
+        values: '0x20 0+1x28'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="otelcol_exporter_send_failed",alertstate="firing"}'
+        eval_time: 9m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="otelcol_exporter_send_failed",alertstate="firing"}'
+        eval_time: 11m
+        exp_samples:
+          - labels: 'ALERTS{alertname="otelcol_exporter_send_failed",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="otelcol_exporter_queue_high",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="otelcol_exporter_queue_high",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="otelcol_intake_zero",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="otelcol_intake_zero",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="otelcol_receiver_refused",alertstate="firing"}'
+        eval_time: 11m
+        exp_samples:
+          - labels: 'ALERTS{alertname="otelcol_receiver_refused",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="otelcol_tail_sampling_dropped_early",alertstate="firing"}'
+        eval_time: 11m
+        exp_samples:
+          - labels: 'ALERTS{alertname="otelcol_tail_sampling_dropped_early",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+
+  # V-T52 ⑫ 조사 수집 신호(OPS-100 꼬리, W2-ALERTS): 조사용 가명 계산 실패 수 5분 지속 SEV3, KMS 요청 한도 70%.
+  # 원천 시계열에 namespace·pod를 달아, 경보 라벨에 그 값이 새면 exp_alerts가 어긋나 실패한다.
+  # 카운터 한 번 튐은 rate 창(5분) 때문에 활성 구간이 4분 30초라 울리지 않는다. 4분 늘고 멈춘 카운터는 창이 남아 9분까지 rate>0이라 울린다(그래서 '4분만 늘고 멈춤' 대신 한 번 튐으로 가른다).
+  - name: 'V-T52 ⑫-1 KMS 오류 증가는 5분 지속 뒤에만 서비스별 SEV3이고 늦게 시작한 증가는 그 시작부터 5분 뒤에 운다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="identity-svc",label="contact",reason="KMS_ERROR",namespace="peaket",pod="pod-0"}'
+        values: '0+1x60'
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="THROTTLED",namespace="peaket",pod="trust-0"}'
+        values: '0x8 0+1x52'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="identity-svc",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="identity-svc",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="identity-svc",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="identity-svc",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="trust-svc",severity="sev3"}'
+            value: 1
+
+  - name: 'V-T52 ⑫-1 카운터가 한 번만 튀고 멈추면 끝까지 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="identity-svc",label="contact",reason="KMS_ERROR",namespace="peaket",pod="pod-0"}'
+        values: '0 1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 4m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 4m45s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 5m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+
+  - name: 'V-T52 ⑫-2 한 서비스에 KMS_ERROR 0 시계열이 함께 있어도 NO_KEY 증가가 가려지지 않는다(trust-svc)'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="KMS_ERROR",namespace="peaket",pod="pod-0"}'
+        values: '0x60'
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="THROTTLED",namespace="peaket",pod="pod-0"}'
+        values: '0x60'
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="NO_KEY",namespace="peaket",pod="pod-0"}'
+        values: '0+1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="trust-svc",severity="sev3"}'
+            value: 1
+
+  - name: 'V-T52 ⑫-5 KMS 요청 한도 사용률은 70%를 넘고 5분 지속일 때만 SEV3이다(0.69 지속·0.71 4분은 울리지 않고 0.71 6분 45초는 운다)'
+    interval: 15s
+    input_series:
+      - series: 'kms_request_quota_utilization_ratio{namespace="peaket",pod="yace-0"}'
+        values: '0.69x20 0.71x16 0.69x8 0.71x28'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"kms_request_quota_utilization_high",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"kms_request_quota_utilization_high",alertstate="firing"}'
+        eval_time: 9m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"kms_request_quota_utilization_high",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"kms_request_quota_utilization_high",alertstate="firing"}'
+        eval_time: 15m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"kms_request_quota_utilization_high",alertstate="firing"}'
+        eval_time: 17m
+        exp_samples:
+          - labels: 'ALERTS{alertname="kms_request_quota_utilization_high",alertstate="firing",dependency="kms",kind="cause",severity="sev3"}'
+            value: 1
+
+  # V-T52 ⑬ 조사 적재 신호(LCH-240, W2-ALERTS·F-04-10-topic): 적재 지연 300초 넘음 + 진행 중인 회차(admission_target) 있음일 때 토픽마다 SEV3 하나(경보 라벨 topic), 날짜 없음 5분 지속 SEV3.
+  # 기대 라벨은 alertname·alertstate·kind·severity·topic만이다. 원천의 namespace·pod·instance가 새면 promtool 라벨 대조에서 실패한다.
+
+  - name: 'V-T52 ⑬-1a 지연이 299·300초이면 회차가 있어도 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",namespace="peaket",pod="inv-ingest-0"}'
+        values: '299x40'
+      - series: 'inv_ingest_lag_seconds{topic="trade.payments",namespace="peaket",pod="inv-ingest-0"}'
+        values: '300x40'
+      - series: 'admission_target{event_id="E1",namespace="peaket",pod="admission-0"}'
+        values: '1000x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ingest_lag_high",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+
+  - name: 'V-T52 ⑬-1b 한 토픽만 301초이면 그 토픽 경보 하나가 운다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",namespace="peaket",pod="inv-ingest-0"}'
+        values: '299x40'
+      - series: 'inv_ingest_lag_seconds{topic="trade.payments",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x40'
+      - series: 'admission_target{event_id="E1",namespace="peaket",pod="admission-0"}'
+        values: '1000x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ingest_lag_high",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ingest_lag_high",alertstate="firing",kind="hygiene",severity="sev3",topic="trade.payments"}'
+            value: 1
+      # 300초 이하인 다른 토픽은 울리지 않는다
+      - expr: 'ALERTS{alertname=~"inv_ingest_lag_high",alertstate="firing",topic="trade.orders"}'
+        eval_time: 1m
+        exp_samples: []
+
+  - name: 'V-T52 ⑬-1c 토픽 둘 다 301초이면 토픽마다 경보가 운다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x40'
+      - series: 'inv_ingest_lag_seconds{topic="trade.payments",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x40'
+      - series: 'admission_target{event_id="E1",namespace="peaket",pod="admission-0"}'
+        values: '1000x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ingest_lag_high",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ingest_lag_high",alertstate="firing",kind="hygiene",severity="sev3",topic="trade.orders"}'
+            value: 1
+          - labels: 'ALERTS{alertname="inv_ingest_lag_high",alertstate="firing",kind="hygiene",severity="sev3",topic="trade.payments"}'
+            value: 1
+
+  - name: 'V-T52 ⑬-1d 301초여도 진행 중인 회차(admission_target)가 없으면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ingest_lag_high",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+
+  - name: 'V-T52 ⑬-1e 같은 토픽을 내는 파드가 둘이면 가장 밀린 값 하나로 경보 하나다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x40'
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",namespace="peaket",pod="inv-ingest-1"}'
+        values: '299x40'
+      - series: 'admission_target{event_id="E1",namespace="peaket",pod="admission-0"}'
+        values: '1000x40'
+    promql_expr_test:
+      # max by (topic)이 pod·namespace를 지우므로 기대 라벨에 그 둘이 없고, 경보도 토픽마다 하나다
+      - expr: 'ALERTS{alertname=~"inv_ingest_lag_high",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ingest_lag_high",alertstate="firing",kind="hygiene",severity="sev3",topic="trade.orders"}'
+            value: 1
+
+  - name: 'V-T52 ⑬-1f 모르는 토픽도 301초이면 그 이름으로 운다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.unknown",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x40'
+      - series: 'admission_target{event_id="E1",namespace="peaket",pod="admission-0"}'
+        values: '1000x40'
+    promql_expr_test:
+      # 알려진 토픽 목록 거르개가 없어서 INV_TOPICS 밖 이름도 숨기지 않고 그대로 알린다
+      - expr: 'ALERTS{alertname=~"inv_ingest_lag_high",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ingest_lag_high",alertstate="firing",kind="hygiene",severity="sev3",topic="trade.unknown"}'
+            value: 1
+
+  - name: 'V-T52 ⑬-2 날짜 없음이 계속 늘면 5분 지속 뒤에만 SEV3이다'
+    interval: 15s
+    input_series:
+      - series: 'inv_event_date_missing_total{namespace="peaket",pod="inv-ingest-0"}'
+        values: '0+1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_event_date_missing_rising",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_event_date_missing_rising",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+
+  - name: 'V-T52 ⑬-2 날짜 없음이 한 번만 늘고 멈추면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_event_date_missing_total{namespace="peaket",pod="inv-ingest-0"}'
+        values: '0 1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 4m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 4m45s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 5m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+
+  - name: 'V-T52 ⑬-2 날짜 없음이 늘지 않으면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_event_date_missing_total{namespace="peaket",pod="inv-ingest-0"}'
+        values: '5x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_event_date_missing_rising",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+
+  # OPS-140-S2-A1 정비 시간(04:00~06:00 KST)에 그날 보존 지우기를 끝내지 못한 채 1이 2시간 이어지면 SEV3 hygiene.
+  # 1이 140분까지 이어지다 0으로 돌아간다: 1시간 59분에는 대기(pending)만 하고, 2시간에 발생(firing), 2시간 30분에 푼다.
+  - name: 'OPS-140-S2-A1 보존 미완료는 1시간 59분에는 울리지 않고 2시간 지속에 SEV3이며 0으로 돌아가면 푼다'
+    interval: 15s
+    input_series:
+      - series: 'maintenance_retention_incomplete{service="payment-svc",table="payment"}'
+        values: '1x560 0x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="maintenance_retention_incomplete",alertstate="firing"}'
+        eval_time: 1h59m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="maintenance_retention_incomplete",alertstate="firing"}'
+        eval_time: 2h
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_retention_incomplete",alertstate="firing",kind="hygiene",service="payment-svc",severity="sev3",table="payment"}'
+            value: 1
+      - expr: 'ALERTS{alertname="maintenance_retention_incomplete",alertstate="firing"}'
+        eval_time: 2h30m
+        exp_samples: []
+
+  # OPS-140-S2-A2 보존 기한을 5일 넘긴 행이 5분 이어지면 SEV2 legal. 5일 정각은 울리지 않고 5일+1초부터 운다.
+  # payment-svc의 payment는 5분에 경계를 넘고, core-svc의 review_withdrawal_recheck는 처음부터 5일+1초다.
+  - name: 'OPS-140-S2-A2 보존 기한 5일에는 울리지 않고 5일+1초가 5분 이어지면 SEV2 legal이다'
+    interval: 15s
+    input_series:
+      - series: 'maintenance_retention_overdue_seconds{service="payment-svc",table="payment"}'
+        values: '432000x20 432001x40'
+      - series: 'maintenance_retention_overdue_seconds{service="core-svc",table="review_withdrawal_recheck"}'
+        values: '432001x60'
+    promql_expr_test:
+      # 4분 30초: payment는 5일 정각이라 거짓이고, core-svc는 5분을 채우지 않아 아직 대기다
+      - expr: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing"}'
+        eval_time: 4m30s
+        exp_samples: []
+      # 5분 30초: core-svc만 5분을 넘겼다. payment는 5분에 5일+1초가 됐지만 아직 5분이 안 됐다
+      - expr: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing",kind="legal",service="core-svc",severity="sev2",table="review_withdrawal_recheck"}'
+            value: 1
+      # 10분 30초: 둘 다 5분을 넘겼다
+      - expr: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing"}'
+        eval_time: 10m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing",kind="legal",service="core-svc",severity="sev2",table="review_withdrawal_recheck"}'
+            value: 1
+          - labels: 'ALERTS{alertname="maintenance_retention_overdue",alertstate="firing",kind="legal",service="payment-svc",severity="sev2",table="payment"}'
+            value: 1
+
+  # OPS-140-S2-A3 미리 만든 달이 2개에는 울리지 않고 1개가 10분 이어지면 SEV2 hygiene.
+  # 2로 10분을 보낸 뒤 1로 내려간다: 9분에는 거짓, 19분에는 9분만 참이라 대기, 20분 30초에 발생.
+  - name: 'OPS-140-S2-A3 미리 만든 달이 2에는 울리지 않고 1이 10분 이어지면 SEV2 hygiene이다'
+    interval: 15s
+    input_series:
+      - series: 'partitions_ahead{service="core-svc",table="notification_delivery"}'
+        values: '2x40 1x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="maintenance_partitions_ahead_low",alertstate="firing"}'
+        eval_time: 9m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="maintenance_partitions_ahead_low",alertstate="firing"}'
+        eval_time: 19m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="maintenance_partitions_ahead_low",alertstate="firing"}'
+        eval_time: 20m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_partitions_ahead_low",alertstate="firing",kind="hygiene",service="core-svc",severity="sev2",table="notification_delivery"}'
+            value: 1
+
+  # OPS-140-S3-A1(a) 지금 리더(instance="relay-0")의 정비 일 마지막 성공이 26시간 전이면 5분 뒤 SEV2 hygiene.
+  # 26시간 정각은 아직 넘지 않았다: 4분에는 대기(pending)만 하고 6분에 발생한다.
+  # 같은 리더의 다른 일(outbox-partitions-ensure)은 최근 성공이라 울리지 않는다.
+  - name: 'OPS-140-S3-A1(a) 지금 리더의 정비 일 마지막 성공이 26시간을 넘은 채 5분이면 SEV2이고 최근 성공한 일은 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'maintenance_task_last_success_timestamp_seconds{service="payment-svc",task="payment-retention",instance="relay-0"}'
+        values: '-93600x24'
+      - series: 'maintenance_task_last_success_timestamp_seconds{service="payment-svc",task="outbox-partitions-ensure",instance="relay-0"}'
+        values: '-60x24'
+      - series: 'outbox_relay_is_leader{service="payment-svc",instance="relay-0"}'
+        values: '1x24'
+    promql_expr_test:
+      # 4분: 26시간을 넘긴 지 5분이 안 됐으므로 발생(firing)이 아니라 대기(pending)다
+      - expr: 'ALERTS{alertname="maintenance_task_stale",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="maintenance_task_stale",alertstate="pending"}'
+        eval_time: 4m
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_task_stale",alertstate="pending",instance="relay-0",kind="hygiene",service="payment-svc",severity="sev2",task="payment-retention"}'
+            value: 1
+      # 6분: payment-retention 하나만 발생한다. 최근 성공한 outbox-partitions-ensure는 울리지 않는다
+      - expr: 'ALERTS{alertname="maintenance_task_stale",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_task_stale",alertstate="firing",instance="relay-0",kind="hygiene",service="payment-svc",severity="sev2",task="payment-retention"}'
+            value: 1
+
+  # OPS-140-S3-A1(b) 옛 리더(instance="relay-1")의 낡은 lastSuccess series는 outbox_relay_is_leader == 1 join에서 빠진다.
+  # 지금 리더(relay-0)의 마지막 성공은 60초 전으로 계속 최신(값이 시계와 함께 15씩 늘어난다)이라 27시간이 지나도 울리지 않는다.
+  # 대조로 relay-1의 series만 보면 27시간에 26시간을 넘어 있다(join이 없으면 울렸을 값이다).
+  - name: 'OPS-140-S3-A1(b) 옛 리더의 낡은 마지막 성공은 리더 join에서 빠져 27시간이 지나도 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'maintenance_task_last_success_timestamp_seconds{service="payment-svc",task="payment-retention",instance="relay-0"}'
+        values: '-60+15x6480'
+      - series: 'maintenance_task_last_success_timestamp_seconds{service="payment-svc",task="payment-retention",instance="relay-1"}'
+        values: '-93600x6480'
+      - series: 'outbox_relay_is_leader{service="payment-svc",instance="relay-0"}'
+        values: '1x6480'
+      - series: 'outbox_relay_is_leader{service="payment-svc",instance="relay-1"}'
+        values: '0x6480'
+    promql_expr_test:
+      # 대조: relay-1의 series는 27시간에 26시간을 넘겼다. join이 없으면 이 값으로 울렸을 것이다
+      - expr: 'count(time() - maintenance_task_last_success_timestamp_seconds{instance="relay-1"} > 26 * 3600)'
+        eval_time: 27h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      # 27시간: 옛 리더의 낡은 series는 리더 join에서 빠져 대기조차 없다
+      - expr: 'ALERTS{alertname="maintenance_task_stale",alertstate=~"pending|firing"}'
+        eval_time: 27h
+        exp_samples: []
+
+  # OPS-140-S3-A2 한 시간 창의 실패 증가가 0→1이면 for 0m으로 바로 SEV3 hygiene. 늘지 않은 일은 울리지 않는다.
+  # 30초 평가에는 아직 0이고 2분 평가에는 1이 되어 있어, 30초에는 울리지 않고 2분에 발생한다(일시 실패도 한 시간 창에 남아 있는 동안 운다).
+  - name: 'OPS-140-S3-A2 정비 일 실패 증가는 30초에는 울리지 않고 한 시간 창에 1이 늘면 바로 SEV3이다'
+    interval: 15s
+    input_series:
+      - series: 'maintenance_task_failures_total{service="payment-svc",task="payment-retention"}'
+        values: '0x7 1x48'
+      - series: 'maintenance_task_failures_total{service="payment-svc",task="outbox-partitions-ensure"}'
+        values: '0x56'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="maintenance_task_failures",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="maintenance_task_failures",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_task_failures",alertstate="firing",kind="hygiene",service="payment-svc",severity="sev3",task="payment-retention"}'
+            value: 1
+
+  # OPS-140-S3-A3(a) 세 gauge가 하나도 없으면 absent 경보가 26시간 뒤에 서비스별 SEV2 hygiene이 된다.
+  # 25시간에는 셋 다 대기(pending)만 하고, 27시간에는 incomplete(payment-svc)·overdue(payment-svc·core-svc)·partitions(core-svc)가 운다.
+  - name: 'OPS-140-S3-A3(a) 세 지표가 아예 없으면 25시간에는 대기만 하고 27시간에 서비스별 SEV2로 운다'
+    interval: 15s
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"maintenance_retention_incomplete_absent|maintenance_retention_overdue_absent|maintenance_partitions_ahead_absent",alertstate="firing"}'
+        eval_time: 25h
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"maintenance_retention_incomplete_absent|maintenance_retention_overdue_absent|maintenance_partitions_ahead_absent",alertstate="pending"}'
+        eval_time: 25h
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_retention_incomplete_absent",alertstate="pending",kind="hygiene",service="payment-svc",severity="sev2"}'
+            value: 1
+          - labels: 'ALERTS{alertname="maintenance_retention_overdue_absent",alertstate="pending",kind="hygiene",service="core-svc",severity="sev2"}'
+            value: 1
+          - labels: 'ALERTS{alertname="maintenance_retention_overdue_absent",alertstate="pending",kind="hygiene",service="payment-svc",severity="sev2"}'
+            value: 1
+          - labels: 'ALERTS{alertname="maintenance_partitions_ahead_absent",alertstate="pending",kind="hygiene",service="core-svc",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"maintenance_retention_incomplete_absent|maintenance_retention_overdue_absent|maintenance_partitions_ahead_absent",alertstate="firing"}'
+        eval_time: 27h
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_retention_incomplete_absent",alertstate="firing",kind="hygiene",service="payment-svc",severity="sev2"}'
+            value: 1
+          - labels: 'ALERTS{alertname="maintenance_retention_overdue_absent",alertstate="firing",kind="hygiene",service="core-svc",severity="sev2"}'
+            value: 1
+          - labels: 'ALERTS{alertname="maintenance_retention_overdue_absent",alertstate="firing",kind="hygiene",service="payment-svc",severity="sev2"}'
+            value: 1
+          - labels: 'ALERTS{alertname="maintenance_partitions_ahead_absent",alertstate="firing",kind="hygiene",service="core-svc",severity="sev2"}'
+            value: 1
+
+  # OPS-140-S3-A3(b) 세 지표가 정상 값으로 있으면 absent()가 빈 벡터라 27시간이 지나도 울리지 않는다.
+  # overdue는 두 생산자(payment-svc·core-svc)가 모두 값을 내야 한다. 하나라도 빠지면 (a)의 서비스별 absent가 잡는다.
+  - name: 'OPS-140-S3-A3(b) 세 지표가 정상 값으로 있으면 27시간에도 absent 경보가 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'maintenance_retention_incomplete{service="payment-svc",table="payment"}'
+        values: '0x6480'
+      - series: 'maintenance_retention_overdue_seconds{service="payment-svc",table="payment"}'
+        values: '0x6480'
+      - series: 'maintenance_retention_overdue_seconds{service="core-svc",table="review_withdrawal_recheck"}'
+        values: '0x6480'
+      - series: 'partitions_ahead{service="core-svc",table="notification_delivery"}'
+        values: '2x6480'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"maintenance_retention_incomplete_absent|maintenance_retention_overdue_absent|maintenance_partitions_ahead_absent",alertstate=~"pending|firing"}'
+        eval_time: 27h
+        exp_samples: []

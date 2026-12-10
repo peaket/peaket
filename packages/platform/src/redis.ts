@@ -7,6 +7,7 @@
 // - 응답 없이 사라진 노드는 호출 쪽 마감(100ms)이 끊는다. 마감에 걸린 명령도 나중에 서버에 닿으면 실행될 수 있다(ADR-0176 결정 2)
 // - 시작은 정한 시간 안에 붙지 못하면 실패한다(연결 뒤 첫 인사에는 시간 초과가 없어 시작 전체에 마감을 건다). 오류 문구에 주소를 싣지 않는다
 // - 닫기는 남은 응답을 잠깐 기다린 뒤 끊는다
+// - 명령 시간 초과(node-redis TimeoutError)와 호출 쪽 마감 초과는 호출 하나에 한 번 redis_command_timeout_total{cluster}로 센다(ADR-0070, BUILD_ORDER BAS-080)
 // - 클러스터는 찾아낸 노드에 defaults와 주소만으로 붙는다. 그래서 시작 주소의 사용자·비밀번호·TLS(rediss)를 defaults에 넣는다
 //   (ElastiCache는 RBAC 사용자와 전송 암호화가 필수, docs/infra.md. 2026-11-03 새 맥락 리뷰)
 import { createHash } from 'node:crypto';
@@ -23,8 +24,10 @@ import {
   RootNodesUnavailableError,
   SocketClosedUnexpectedlyError,
   SocketTimeoutError,
+  TimeoutError,
   type RedisClusterOptions,
 } from 'redis';
+import { TIMEOUT_METRICS } from './metrics.js';
 import type { RedisCommander } from './redis-stream.js';
 
 /** 핫패스 명령 시간 초과(밀리초, 소켓에 쓰기 전까지) */
@@ -70,8 +73,16 @@ export function redisScript(source: string): RedisScript {
 /** 클라이언트 하나(단일 노드나 클러스터)를 감싼 최소 면. key는 클러스터가 노드를 고르는 데 쓴다. binary면 문자열 응답을 Buffer로 받는다 */
 export interface RawRedis {
   send(key: string | undefined, args: string[], binary?: boolean, pin?: boolean): Promise<unknown>;
+  /** 여러 명령을 한 번에 보낸다(파이프라인). 없으면 hotRedisOver가 pipeline을 만들지 않는다(시험 가짜) */
+  pipeline?(commands: readonly RedisPipelineCommand[]): Promise<readonly unknown[]>;
   close(): Promise<void>;
   destroy(): void;
+}
+
+/** 파이프라인에 넣는 명령 하나. key는 클러스터가 노드를 고르는 데 쓴다 */
+export interface RedisPipelineCommand {
+  readonly key: string;
+  readonly args: readonly string[];
 }
 
 export interface CallOptions {
@@ -93,6 +104,8 @@ export interface HotRedis extends RedisCommander {
   command(args: string[], o?: CallOptions): Promise<unknown>;
   /** EVALSHA로 보내고 서버에 스크립트가 없으면(NOSCRIPT) 같은 마감 안에서 EVAL한다. keys는 한 해시 슬롯이어야 한다 */
   evalScript(script: RedisScript, keys: string[], args: string[], o?: Omit<CallOptions, 'key'>): Promise<unknown>;
+  /** 여러 명령을 한 번에 보낸다(파이프라인). 키가 다르면 클러스터는 노드별로 나눠 보낸다. 시험 가짜에는 없을 수 있다 */
+  pipeline?(commands: readonly RedisPipelineCommand[], o?: { readonly deadlineMs?: number }): Promise<readonly unknown[]>;
   close(): Promise<void>;
 }
 
@@ -100,9 +113,16 @@ const sleepFor = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** 문자열 응답을 Buffer로 받는 명령 옵션(node-redis typeMapping) */
 const BINARY = { typeMapping: { [RESP_TYPES.BLOB_STRING]: Buffer } };
 
-/** 호출 규칙(다시 보내기·마감·스크립트)을 RawRedis 위에 얹는다. 시험은 RawRedis를 바꿔 끼운다 */
-export function hotRedisOver(raw: RawRedis, o: { sleep?: (ms: number) => Promise<void> } = {}): HotRedis {
+/** 시간 초과로 센 호출인가: 호출 쪽 마감 초과와 node-redis 명령 시간 초과(commandOptions.timeout) */
+const isRedisTimeout = (err: unknown): boolean => err instanceof RedisDeadlineError || err instanceof TimeoutError;
+
+/**
+ * 호출 규칙(다시 보내기·마감·스크립트)을 RawRedis 위에 얹는다. 시험은 RawRedis를 바꿔 끼운다.
+ * onTimeout은 시간 초과로 끝난 호출마다 한 번 부른다(기본은 redis_command_timeout_total{cluster="default"})
+ */
+export function hotRedisOver(raw: RawRedis, o: { sleep?: (ms: number) => Promise<void>; onTimeout?: () => void } = {}): HotRedis {
   const sleep = o.sleep ?? sleepFor;
+  const onTimeout = o.onTimeout ?? (() => TIMEOUT_METRICS.redisCommandTimeouts.inc({ cluster: 'default' }));
 
   /** 한 번 보내고, 연결이 끊겨 소켓에 쓰지 못했으면 잠깐 뒤 한 번 더. 마감이 지났으면 다시 보내지 않는다(부른 쪽은 이미 실패를 받았다) */
   const once = async (key: string | undefined, args: string[], expired: () => boolean, binary?: boolean, pin?: boolean): Promise<unknown> => {
@@ -113,6 +133,18 @@ export function hotRedisOver(raw: RawRedis, o: { sleep?: (ms: number) => Promise
       await sleep(RESEND_DELAY_MS);
       if (expired()) throw err;
       return raw.send(key, args, binary, pin);
+    }
+  };
+
+  /** 파이프라인 한 번. 연결이 끊겨 소켓에 쓰지 못했으면 묶음 전체를 잠깐 뒤 한 번 더 보낸다 */
+  const pipelineOnce = async (commands: readonly RedisPipelineCommand[], expired: () => boolean): Promise<readonly unknown[]> => {
+    try {
+      return await raw.pipeline!(commands);
+    } catch (err) {
+      if (!(err instanceof ClientOfflineError) || expired()) throw err;
+      await sleep(RESEND_DELAY_MS);
+      if (expired()) throw err;
+      return raw.pipeline!(commands);
     }
   };
 
@@ -129,6 +161,9 @@ export function hotRedisOver(raw: RawRedis, o: { sleep?: (ms: number) => Promise
     work.catch(() => {}); // 마감으로 끊은 뒤에 오는 거부를 처리된 것으로 둔다
     try {
       return await Promise.race([work, deadline]);
+    } catch (err) {
+      if (isRedisTimeout(err)) onTimeout();
+      throw err;
     } finally {
       clearTimeout(timer);
     }
@@ -140,6 +175,12 @@ export function hotRedisOver(raw: RawRedis, o: { sleep?: (ms: number) => Promise
     command,
     // RedisCommander 호출(키를 따로 주지 않음)은 둘째 인자를 키로 본다. 키 명령은 '명령 키 …' 모양이라 클러스터가 노드를 고를 수 있다
     sendCommand: (args) => command(args, { key: args[1] }),
+    ...(raw.pipeline
+      ? {
+          pipeline: (commands: readonly RedisPipelineCommand[], c: { readonly deadlineMs?: number } = {}) =>
+            withDeadline(c.deadlineMs ?? REDIS_CALL_DEADLINE_MS, (expired) => pipelineOnce(commands, expired)),
+        }
+      : {}),
     evalScript: (s, keys, args, c = {}) =>
       withDeadline(c.deadlineMs ?? REDIS_CALL_DEADLINE_MS, async (expired) => {
         const tail = [String(keys.length), ...keys, ...args];
@@ -218,6 +259,22 @@ export function isRedisUnavailable(err: unknown): boolean {
   return /^(CLUSTERDOWN|TRYAGAIN|LOADING|MASTERDOWN|READONLY|NOREPLICAS)\b/.test(err.message);
 }
 
+/**
+ * 서버 메모리 부족으로 거절된 명령인가(maxmemory에 닿았고 정책이 noeviction이라 메모리를 더 쓰는 명령·`#!lua` 스크립트를 받지 않음,
+ * Valkey 답 'OOM command not allowed when used memory > 'maxmemory'.', docs/data.md §3 ADR-0109, BUILD_ORDER PRF-135).
+ *
+ * 판정: err가 Error이고 err.message가 /^OOM\b/에 맞을 때만 true다(앞 빈칸·소문자 'oom'·'ERR … OOM …'처럼 가운데 든 것은 false).
+ * Error가 아닌 값(글·null·undefined·객체)은 false다. 던지지 않는다.
+ *
+ * isRedisUnavailable과 섞지 않는다(OOM은 isRedisUnavailable이 false다): 메모리 부족은 잠깐 기다려 다시 보낸다고 풀리지 않으므로,
+ * 일시 장애로 다시 시도하는 루프(admission-ctrl 등)가 OOM에 돌지 않게 따로 가른다. 받는 쪽이 무엇으로 답할지는 그 서비스가 정한다
+ * (purchase-svc는 503 seat-store-unavailable + Retry-After, 까닭 oom은 지표·로그에만).
+ * `allow-oom` 스크립트 표시는 쓰지 않는다(메모리 부족이면 만료도 거절되고 RB-06을 따른다).
+ */
+export function isRedisOutOfMemory(err: unknown): boolean {
+  return err instanceof Error && /^OOM\b/.test(err.message);
+}
+
 export interface HotRedisOptions {
   /** 단일 노드 주소(redis:// 또는 rediss://) */
   url?: string;
@@ -226,6 +283,8 @@ export interface HotRedisOptions {
   /** 클러스터가 알려 주는 노드 주소('호스트:포트') → 붙을 주소. 측정·시험에서 컨테이너 망 이름을 이 PC 포트로 바꿀 때만 쓴다 */
   nodeAddressMap?: Readonly<Record<string, { host: string; port: number }>>;
   startupTimeoutMs?: number;
+  /** redis_command_timeout_total의 cluster 라벨(예: seat·queue). 주소를 싣지 않게 이름을 따로 받는다. 기본 default */
+  cluster?: string;
 }
 
 /** 시작 마감 안에 붙은 핫패스 Redis. 못 붙으면 RedisConnectError */
@@ -244,6 +303,30 @@ export async function createHotRedis(o: HotRedisOptions): Promise<HotRedis> {
         const node = await cluster.getNodeClientForKey(key);
         return node.sendCommand(args, { ...(binary ? BINARY : {}), timeout: REDIS_COMMAND_TIMEOUT_MS });
       },
+      // 클러스터는 노드별로 묶어 파이프라인을 보낸다(한 노드의 multi는 같은 슬롯만 받는다). 응답은 원래 차례로 돌려준다
+      pipeline: async (commands) => {
+        type NodeClient = Awaited<ReturnType<typeof cluster.getNodeClientForKey>>;
+        const groups = new Map<NodeClient, { index: number; args: readonly string[] }[]>();
+        for (let i = 0; i < commands.length; i++) {
+          const c = commands[i]!;
+          const node = await cluster.getNodeClientForKey(c.key);
+          const list = groups.get(node) ?? [];
+          list.push({ index: i, args: c.args });
+          groups.set(node, list);
+        }
+        const out = new Array<unknown>(commands.length);
+        await Promise.all(
+          [...groups.entries()].map(async ([node, list]) => {
+            const multi = node.multi();
+            for (const it of list) multi.sendCommand([...it.args]);
+            const replies = (await multi.execAsPipeline()) as unknown[];
+            list.forEach((it, i) => {
+              out[it.index] = replies[i];
+            });
+          }),
+        );
+        return out;
+      },
       close: () => cluster.close(),
       destroy: () => cluster.destroy(),
     };
@@ -260,6 +343,11 @@ export async function createHotRedis(o: HotRedisOptions): Promise<HotRedis> {
     client.on('error', () => {});
     raw = {
       send: (_key, args, binary) => client.sendCommand(args, binary ? BINARY : undefined),
+      pipeline: async (commands) => {
+        const multi = client.multi();
+        for (const c of commands) multi.sendCommand([...c.args]);
+        return (await multi.execAsPipeline()) as unknown[];
+      },
       close: () => client.close(),
       destroy: () => client.destroy(),
     };
@@ -281,5 +369,6 @@ export async function createHotRedis(o: HotRedisOptions): Promise<HotRedis> {
     clearTimeout(timer);
   }
   state.started = true;
-  return hotRedisOver(raw);
+  const cluster = o.cluster ?? 'default';
+  return hotRedisOver(raw, { onTimeout: () => TIMEOUT_METRICS.redisCommandTimeouts.inc({ cluster }) });
 }

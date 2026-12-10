@@ -2,7 +2,7 @@
 // 휴대폰: 판매 승인 상태와 단계별 입력 내용을 읽기만 한다(입력·임시저장·승인 요청은 안내 카드) / 태블릿: 1열, 지금 단계 이름만 / lg: 12열 / xl: 보드 -xl의 세 칸.
 // 새 공연은 '공연 관리 › 새 공연 등록' 머리, 기존 공연은 공연 문맥 머리(등록 정보 탭). 하단 막대는 화면 아래에 붙는다.
 import { previewHref } from '@peaket/ds/Preview';
-import { PRIMARY_PRODUCTION_ID, requireProduction } from '@/entities/production';
+import { getProduction, PRIMARY_PRODUCTION_ID, requireProduction } from '@/entities/production';
 import { routes } from '@/shared/config/routes';
 import {
   EDIT_WIZARD_STATES,
@@ -10,14 +10,19 @@ import {
   SALE_REVIEW_STATES,
   type WizardState,
 } from '@/shared/config/states/scr021';
-import { readPreview, type SearchParams } from '@/shared/lib/preview';
+import { readParam, readPreview, type SearchParams } from '@/shared/lib/preview';
 import { Modal } from '@/shared/ui/Modal';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
 import { EventContextHeader } from '@/widgets/event-context';
+import { editModeOf } from '../model/edit-live';
 import { edit } from '../model/fixtures';
 import { resolveView, STEP_STATE, type WizardMode, type WizardStep } from '../model/view';
 import { EditRounds } from './EditRounds';
+import { LiveEditProduction } from './LiveEditProduction';
+import { LiveSaleReview } from './LiveSaleReview';
+import { LiveWizard } from './live/LiveWizard';
 import { MobileSummary } from './MobileSummary';
+import { CopyLinkBanner } from './parts/CopyLinkBanner';
 import { StepBasic } from './StepBasic';
 import { editLimit, StepPolicy } from './StepPolicy';
 import { StepRounds } from './StepRounds';
@@ -42,6 +47,26 @@ const FALLBACK: Record<WizardMode, WizardState> = {
 };
 
 export function EventWizardPage({ eventId, mode, path, searchParams }: EventWizardPageProps) {
+  // 실제 공연(UUID)의 5단계는 서버 값으로 그린다. 목업 공연이면 지금 퍼블리싱 화면을 그대로 본다(BAT-617)
+  if (mode === 'sale-review' && eventId && !getProduction(eventId)) {
+    return <LiveSaleReview productionId={eventId} />;
+  }
+  // 수정 모드의 실제 공연(소문자 UUID, ?state= 없음)은 서버의 등록 정보로 그린다. 목업 공연·?state=는 아래 퍼블리싱 보드다.
+  if (mode === 'edit' && eventId && editModeOf(eventId, readParam(searchParams, 'state')) === 'live') {
+    return <LiveEditProduction productionId={eventId} />;
+  }
+  // 새 공연은 ?state=가 없으면 실제 위저드다(ADR-0245 결정 7). 상태를 고르면 지금까지의 퍼블리싱 화면을 그린다
+  if (mode === 'new' && readParam(searchParams, 'state') === undefined) {
+    return (
+      <>
+        <NewHeader />
+        <div className="md:hidden">
+          <CopyLinkBanner title="공연 등록과 수정은 태블릿이나 데스크톱에서 합니다" body="임시저장과 등록도 큰 화면에서 합니다. 링크를 복사해 큰 화면에서 열어 주세요" />
+        </div>
+        <LiveWizard />
+      </>
+    );
+  }
   const states: readonly WizardState[] = STATES_BY_MODE[mode];
   const pv = readPreview(searchParams, states, FALLBACK[mode]);
   const view = resolveView(mode, pv.state);

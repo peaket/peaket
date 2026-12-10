@@ -1,9 +1,11 @@
 // SCR-064 관리 계정·세션 관리(/accounts, d5 §7.12). 보드 SCR-064-d(데스크톱)·t(태블릿)·m(휴대폰)을 배치마다 옮겼다.
+// 실제 경로는 ops-svc 관리 계정 API에 연결한 ConnectedPage가 그린다. 디자인 보드는 미리보기(?state=)에만 남긴다.
 // 보드는 commander 수진의 화면이다. 위 상태 바: 단계 T=0 · 자동 제어 일시정지 13:12 · 20:04:12.
 // 계정 줄과 '운영자·CS'·'파트너 계정' 탭을 누르면 그 상태로 옮긴다. 재인증·패스키 대화상자는 보드 마크업 그대로다(CMP-064 admin).
 // 역할(d5 §3.3): viewer·CS 두 역할은 메뉴에 없음, operator는 파트너 계정·강제 종료('파트너 계정 탭'), commander는 운영자·CS 역할과 지정.
 // operator가 운영자·CS 탭을 열면 d5 상태 표 '권한 밖'대로 강제 종료를 뺀 버튼을 비활성 + 이유로 둔다.
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
+import { useSearchParams } from 'react-router';
 import { useBoardPage, type BoardGaps } from '@/shared/lib/board';
 import { usePreviewHost, useChosenRole } from '@/features/preview-host';
 import { BOARD_PEOPLE, NoAccess, ReadOnlyScope, type Access } from '@/features/screen-access';
@@ -12,6 +14,7 @@ import { DEFAULT, STATES, type State } from '../states';
 import { MainD, OverlaysD, valsD } from './board-d';
 import { MainM, valsM } from './board-m';
 import { MainT, OverlaysT, valsT } from './board-t';
+import { ConnectedPage } from './ConnectedPage';
 
 const TITLE = '관리 계정·세션 관리';
 const ACCESS: Record<ConsoleRole, Access> = { viewer: 'none', operator: 'act', commander: 'act', cs_agent: 'none', cs_lead: 'none' };
@@ -30,6 +33,11 @@ const GAPS: BoardGaps<State> = {
 };
 
 export function Page() {
+  const [sp] = useSearchParams();
+  return __PREVIEW__ && sp.get('state') ? <BoardPage /> : <ConnectedPage />;
+}
+
+function BoardPage() {
   const chosen = useChosenRole();
   const { state, boardStates, layout, close, go } = useBoardPage(TITLE, STATES, (chosen && ROLE_STATE[chosen]) || DEFAULT, GAPS);
   usePreviewHost(

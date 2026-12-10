@@ -1,0 +1,379 @@
+// notify 모듈 조립. 웹훅 관리·발송기와 BAT-455 팬 알림(신청·푸시 구독·원장·워커)을 싣는다.
+// 주기 실행은 main의 WebhookWorker·FanNotificationWorker가 맡는다.
+import { type DynamicModule, Module, type Provider } from '@nestjs/common';
+import { type Clock, type Database, CLOCK, INTERNAL_TOKEN, createExternalHttpClient, isProductionLikeEnv } from '@peaket/platform';
+import { dnsLookup } from './adapters/dns-lookup.js';
+import { Webhooks } from './application/webhooks.js';
+import { WebhookDispatcher } from './application/dispatcher.js';
+import { WEBHOOK_STORE, WEBHOOK_TRANSPORT, type WebhookStore, type WebhookTransport } from './domain/ports.js';
+import { DrizzleWebhookStore } from './adapters/db/drizzle-webhook-store.js';
+import { MemoryWebhookStore } from './adapters/memory-webhook-store.js';
+import { PartnerWebhookController } from './inbound/partner-webhook.controller.js';
+import { InternalWebhookEventController } from './inbound/internal-webhook-event.controller.js';
+import { HttpsWebhookTransport } from './adapters/https-transport.js';
+import { FakeNotificationTransport, NotificationSender, type NotificationTransport } from './application/notification-sender.js';
+import { InternalNotifyController } from './inbound/internal-notify.controller.js';
+import { FanSubscriptions, PushSubscriptions, SubscriptionOptOuts } from './application/fan-notify.js';
+import { NotificationIntake } from './application/notification-intake.js';
+import { FanNotificationWorker } from './application/fan-notification-worker.js';
+import { FanNotifyController } from './inbound/fan-notify.controller.js';
+import { FanNotificationInboxController } from './inbound/fan-notification-inbox.controller.js';
+import { InternalNotifyIdentityController } from './inbound/internal-notify-identity.controller.js';
+import { InternalNotifyTicketController } from './inbound/internal-notify-ticket.controller.js';
+import { InternalNotifyTransferController } from './inbound/internal-notify-transfer.controller.js';
+import { MemoryFanNotifyStore } from './adapters/memory-fan-notify-store.js';
+import { DrizzleFanNotifyStore } from './adapters/db/drizzle-fan-notify-store.js';
+import { MemoryNotificationInboxStore } from './adapters/memory-notification-inbox-store.js';
+import { DrizzleNotificationInboxStore } from './adapters/db/drizzle-notification-inbox-store.js';
+import { MemoryNotificationIntakeWriter } from './adapters/memory-notification-intake-writer.js';
+import { DrizzleNotificationIntakeWriter } from './adapters/db/drizzle-notification-intake-writer.js';
+import { NotificationInbox } from './application/notification-inbox.js';
+import { MemoryNotificationEventDirectory } from './adapters/memory-event-directory.js';
+import { DrizzleNotificationEventDirectory } from './adapters/db/drizzle-event-directory.js';
+import { FakeMailTransport, FakePushTransport, FakeSmsTransport, unavailableMail, unavailablePush, unavailableSms } from './adapters/fake-transports.js';
+import { pushTransportFromEnv } from './adapters/file-push-transport.js';
+import { MemoryAbsorbedNoticeInbox } from './application/absorbed-notices.js';
+import { HttpsPushTransport } from './adapters/https-push-transport.js';
+import { GrpcRecipientDirectory, unavailableRecipients } from './adapters/grpc-recipient-directory.js';
+import { assertTestAllowlistForRealProviders, mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, solapiTemplateRejectCodesFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
+import { NotifyWorkerMetrics, ProviderEvents, ProviderEventsMetrics, type ProviderEventsWiring } from './application/provider-events.js';
+import { ProviderEventsController } from './inbound/provider-events.controller.js';
+import { NotifyWebhookController } from './inbound/notify-webhook.controller.js';
+import { InternalNotifyResendController } from './inbound/internal-notify-resend.controller.js';
+import { InternalNotifyDeliveriesController } from './inbound/internal-notify-deliveries.controller.js';
+import { NotificationResends } from './application/notification-resends.js';
+import { NotificationDeliveries } from './application/notification-deliveries.js';
+import { NotificationTemplateSubmissions } from './application/template-submissions.js';
+import { WalletOpenReminderProducer } from './application/wallet-open-reminder.js';
+import { WalletReminderGuard } from './application/wallet-reminder-guard.js';
+import { GrpcWalletReminderSource, emptyWalletReminderSource } from './adapters/grpc-wallet-reminder-source.js';
+import type { SolapiTemplateTransport } from './domain/template-submission.js';
+import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
+import type { WalletReminderSource } from './domain/wallet-reminder.js';
+import type { NotificationInboxReader, NotificationInboxStore, NotificationIntakeWriter } from './domain/notification-inbox-ports.js';
+import { MemoryCatalogRepository } from '../catalog/index.js';
+
+export const NOTIFY_PARTNER_DATABASE = Symbol.for('peaket.notify.partner-database');
+export const NOTIFY_APP_STORE = Symbol.for('peaket.notify.app-store');
+export const FAN_NOTIFY_STORE = Symbol.for('peaket.notify.fan-store');
+export const FAN_NOTIFY_SENDER_STORE = Symbol.for('peaket.notify.fan-sender-store');
+export const FAN_NOTIFY_EVENTS = Symbol.for('peaket.notify.fan-events');
+export const FAN_NOTIFY_MAIL = Symbol.for('peaket.notify.mail');
+export const FAN_NOTIFY_SMS = Symbol.for('peaket.notify.sms');
+export const FAN_NOTIFY_PUSH = Symbol.for('peaket.notify.push');
+export const FAN_NOTIFY_RECIPIENTS = Symbol.for('peaket.notify.recipients');
+export const FAN_NOTIFY_OPTOUT_KEY = Symbol.for('peaket.notify.optout-key');
+export const FAN_NOTIFY_VAPID = Symbol.for('peaket.notify.vapid');
+export const FAN_NOTIFY_LOOKUP = Symbol.for('peaket.notify.lookup');
+export const NOTIFICATION_INBOX_STORE = Symbol.for('peaket.notify.inbox-store');
+export const NOTIFICATION_INTAKE_WRITER = Symbol.for('peaket.notify.intake-writer');
+export const WALLET_REMINDER_SOURCE = Symbol.for('peaket.notify.wallet-reminder-source');
+
+export interface FanNotifyWiring {
+  store?: FanNotifyStore;
+  events?: NotificationEventDirectory;
+  mail?: MailTransport;
+  push?: PushTransport;
+  sms?: SmsTransport;
+  recipients?: RecipientDirectory;
+  absorbedNotices?: AbsorbedNoticeInbox;
+  lookup?: PushLookup;
+  optOutKey?: string;
+  vapid?: VapidConfig;
+  publicOrigin?: string;
+  topicKey?: string;
+  providerEvents?: ProviderEventsWiring;
+  /** F-06-8 purchase-svc notice-view */
+  bookingNotice?: BookingNoticeReader;
+  /** F-06-8 catalog 판매자·등급 이름 */
+  bookingCatalog?: NoticeCatalogView;
+  /** F-06-8 반복 실패 보류 표 */
+  heldEvents?: NotifyHeldEvents;
+  /** F-06-8 지표 5종과 워커 억제 사유 */
+  notifySignals?: NotifySignals;
+  /** F-06-10 알림함 저장소(메모리 시험·local). 운영은 core_app 연결로 읽기·읽음 저장소를 만든다 */
+  inboxStore?: NotificationInboxStore;
+  /** F-06-9 반송·스팸 신고의 CS 건. 없으면 로그만 남긴다(ops-svc 연결은 후속) */
+  csCases?: NotifyCsCaseSink;
+  /** F-06-9 다시 보내기 감사 로그. 없으면 표준 로그로 남긴다 */
+  resendAudit?: (line: Record<string, unknown>) => void;
+  /** cs_lead 한 명의 분당 다시 보내기 한도 [가정] */
+  resendRatePerMinute?: number;
+  /** F-06-11 알림 템플릿 제공자(시험·local). 없으면 PEAKET_SOLAPI_* 설정으로 만든다 */
+  templateTransport?: SolapiTemplateTransport;
+  /** F-06-1-wallet ticket-svc 후보 원천(시험 대역). 없으면 설정·저장 방식으로 만든다 */
+  walletReminderSource?: WalletReminderSource;
+}
+
+export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?: FanNotifyWiring; env: Record<string, string | undefined>; appDatabase?: Database; senderDatabase?: Database; catalog?: MemoryCatalogRepository }): { providers: Provider[]; store: FanNotifyStore } {
+  const env = o.env;
+  // 운영은 provider·SES·Solapi·VAPID 필수 값이 없으면 여기서 던져 listen() 전에 멈춘다
+  if (isProductionLikeEnv(env)) {
+    mailProviderConfigFromEnv(env);
+    smsProviderConfigFromEnv(env);
+    vapidFromEnv(env);
+  }
+  // 실운영 밖 실제 제공자는 허용 목록이 채널을 덮어야 한다. 전송기를 주입해도(wiring.mail·sms) 건너뛰지 않는다(ADR-0420 결정 1)
+  assertTestAllowlistForRealProviders(env);
+  const store = o.storage === 'memory' ? (o.wiring?.store ?? new MemoryFanNotifyStore()) : new DrizzleFanNotifyStore(o.appDatabase!);
+  const senderStore = o.storage === 'memory' ? store : new DrizzleFanNotifyStore(o.senderDatabase!);
+  // 알림함 읽기·읽음은 팬 경로(core_app)다. 알림함 쓰기는 발송기(core_notify)가 중복 키·작업과 같은 트랜잭션에 한다.
+  // 그래서 intake에는 appDatabase가 아니라 senderDatabase로 만든 writer를 넣는다(정본 docs/data.md §2 ⑥, ADR-0390).
+  const inboxStore: NotificationInboxStore = o.storage === 'memory' ? (o.wiring?.inboxStore ?? new MemoryNotificationInboxStore()) : new DrizzleNotificationInboxStore(o.appDatabase!);
+  const intakeWriter: NotificationIntakeWriter =
+    o.storage === 'database'
+      ? new DrizzleNotificationIntakeWriter(o.senderDatabase!)
+      : (() => {
+          if (!(store instanceof MemoryFanNotifyStore)) throw new Error('메모리 알림함 쓰기는 MemoryFanNotifyStore와 함께 조립해야 합니다');
+          return new MemoryNotificationIntakeWriter(store, inboxStore);
+        })();
+  const events = o.storage === 'memory' ? (o.wiring?.events ?? new MemoryNotificationEventDirectory(o.catalog ?? new MemoryCatalogRepository())) : new DrizzleNotificationEventDirectory(o.appDatabase!);
+  // 월렛 안내 후보 원천(ADR-0438 결정 8). memory·시험은 빈 원천, database는 ticket gRPC 주소가 있을 때만 잇는다(없으면 빈 원천, 시작은 막지 않는다)
+  const walletReminderSource: WalletReminderSource =
+    o.wiring?.walletReminderSource ??
+    (o.storage === 'database' && env.PEAKET_TICKET_GRPC_URL
+      ? new GrpcWalletReminderSource(env.PEAKET_TICKET_GRPC_URL, 'service', { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) })
+      : emptyWalletReminderSource);
+  const mail = o.wiring?.mail ?? mailTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakeMailTransport() : unavailableMail);
+  const push = o.wiring?.push ?? pushTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakePushTransport() : new HttpsPushTransport());
+  const sms = o.wiring?.sms ?? smsTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakeSmsTransport() : unavailableSms);
+  const absorbedNotices = o.wiring?.absorbedNotices ?? new MemoryAbsorbedNoticeInbox();
+  const recipients = o.wiring?.recipients ?? (env.PEAKET_IDENTITY_GRPC_URL ? new GrpcRecipientDirectory(env.PEAKET_IDENTITY_GRPC_URL, 'service', { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) }) : unavailableRecipients);
+  const optOutKey = o.wiring?.optOutKey ?? optOutKeyFromEnv(env);
+  const vapid = o.wiring?.vapid ?? vapidFromEnv(env);
+  const lookup = o.wiring?.lookup ?? dnsLookup;
+  const providerEventsMetrics = new ProviderEventsMetrics();
+  const workerMetrics = new NotifyWorkerMetrics();
+  const providerEvents = new ProviderEvents({
+    wiring: o.wiring?.providerEvents ?? providerEventsWiringFromEnv(env),
+    store: senderStore,
+    ...(o.wiring?.csCases ? { csCases: o.wiring.csCases } : {}),
+    signals: providerEventsMetrics,
+    // 결과 보고로 확정된 알림톡 → 문자 대체도 워커와 같은 notify_sms_fallback_total에 센다(F-06-9 N-T29 ⑥)
+    ...(o.wiring?.notifySignals ? { notifySignals: o.wiring.notifySignals } : {}),
+    clock: () => Date.now(),
+    log: (line) => console.log(JSON.stringify(line)),
+  });
+  // F-06-11 알림 템플릿 제공자 제출·상태 확인(ADR-0391 결정 5). 설정이 없으면 local·ci·demo는 가짜, 그 밖은 503이다
+  const templateTransport = o.wiring?.templateTransport ?? solapiTemplateTransportFromEnv(env);
+  const providers: Provider[] = [
+    { provide: FAN_NOTIFY_STORE, useValue: store },
+    { provide: FAN_NOTIFY_SENDER_STORE, useValue: senderStore },
+    { provide: NOTIFICATION_INBOX_STORE, useValue: inboxStore },
+    { provide: NOTIFICATION_INTAKE_WRITER, useValue: intakeWriter },
+    {
+      provide: NotificationTemplateSubmissions,
+      useFactory: (c: Clock) => new NotificationTemplateSubmissions({ transport: templateTransport, clock: c, log: (line) => console.log(JSON.stringify(line)) }),
+      inject: [CLOCK],
+    },
+    {
+      provide: NotificationInbox,
+      useFactory: (s: NotificationInboxReader, c: Clock) => new NotificationInbox({ store: s, clock: c }),
+      inject: [NOTIFICATION_INBOX_STORE, CLOCK],
+    },
+    { provide: FAN_NOTIFY_EVENTS, useValue: events },
+    { provide: WALLET_REMINDER_SOURCE, useValue: walletReminderSource },
+    { provide: FAN_NOTIFY_MAIL, useValue: mail },
+    { provide: FAN_NOTIFY_SMS, useValue: sms },
+    { provide: FAN_NOTIFY_PUSH, useValue: push },
+    { provide: FAN_NOTIFY_RECIPIENTS, useValue: recipients },
+    { provide: FAN_NOTIFY_OPTOUT_KEY, useValue: optOutKey },
+    { provide: FAN_NOTIFY_LOOKUP, useValue: lookup },
+    { provide: FAN_NOTIFY_VAPID, useValue: vapid },
+    { provide: ProviderEvents, useValue: providerEvents },
+    { provide: ProviderEventsMetrics, useValue: providerEventsMetrics },
+    { provide: NotifyWorkerMetrics, useValue: workerMetrics },
+    {
+      provide: FanSubscriptions,
+      useFactory: (s: FanNotifyStore, e: NotificationEventDirectory, c: Clock) => new FanSubscriptions({ store: s, events: e, clock: c }),
+      inject: [FAN_NOTIFY_STORE, FAN_NOTIFY_EVENTS, CLOCK],
+    },
+    {
+      provide: PushSubscriptions,
+      useFactory: (s: FanNotifyStore, c: Clock, l: PushLookup) => new PushSubscriptions({ store: s, clock: c, lookup: l }),
+      inject: [FAN_NOTIFY_STORE, CLOCK, FAN_NOTIFY_LOOKUP],
+    },
+    { provide: SubscriptionOptOuts, useFactory: (s: FanNotifyStore, k: string) => new SubscriptionOptOuts({ store: s, optOutKey: k }), inject: [FAN_NOTIFY_STORE, FAN_NOTIFY_OPTOUT_KEY] },
+    {
+      provide: NotificationIntake,
+      useFactory: (s: FanNotifyStore, w: NotificationIntakeWriter, c: Clock, k: string) =>
+        new NotificationIntake({
+          store: s,
+          jobWriter: w,
+          clock: c,
+          optOutKey: k,
+          absorbedNotices,
+          ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),
+          ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}),
+          ...(o.wiring?.heldEvents ? { heldEvents: o.wiring.heldEvents } : {}),
+          ...(o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {}),
+        }),
+      inject: [FAN_NOTIFY_STORE, NOTIFICATION_INTAKE_WRITER, CLOCK, FAN_NOTIFY_OPTOUT_KEY],
+    },
+    {
+      provide: NotificationResends,
+      useFactory: (s: FanNotifyStore, inbox: NotificationInboxStore, c: Clock) =>
+        new NotificationResends({
+          store: s,
+          ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),
+          ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}),
+          inbox,
+          clock: c,
+          ...(o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {}),
+          ...(o.wiring?.resendRatePerMinute !== undefined ? { ratePerMinute: o.wiring.resendRatePerMinute } : {}),
+          log: o.wiring?.resendAudit ?? ((line) => console.log(JSON.stringify(line))),
+        }),
+      inject: [FAN_NOTIFY_SENDER_STORE, NOTIFICATION_INBOX_STORE, CLOCK],
+    },
+    {
+      provide: NotificationDeliveries,
+      useFactory: (s: FanNotifyStore, r: RecipientDirectory, c: Clock) => new NotificationDeliveries({ store: s, recipients: r, clock: c, log: (line) => console.log(JSON.stringify(line)) }),
+      inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_RECIPIENTS, CLOCK],
+    },
+    {
+      provide: WalletReminderGuard,
+      useFactory: (s: WalletReminderSource, e: NotificationEventDirectory, c: Clock) => new WalletReminderGuard({ source: s, events: e, clock: c }),
+      inject: [WALLET_REMINDER_SOURCE, FAN_NOTIFY_EVENTS, CLOCK],
+    },
+    {
+      provide: WalletOpenReminderProducer,
+      useFactory: (e: NotificationEventDirectory, s: WalletReminderSource, i: NotificationIntake, c: Clock) =>
+        new WalletOpenReminderProducer({ events: e, source: s, intake: i, clock: c, log: (line) => console.log(JSON.stringify(line)) }),
+      inject: [FAN_NOTIFY_EVENTS, WALLET_REMINDER_SOURCE, NotificationIntake, CLOCK],
+    },
+    {
+      provide: FanNotificationWorker,
+      useFactory: (s: FanNotifyStore, m: MailTransport, p: PushTransport, r: RecipientDirectory, c: Clock, k: string, intake: NotificationIntake, v?: VapidConfig, guard?: WalletReminderGuard) =>
+        new FanNotificationWorker({
+          // 발송 워커는 발송기 역할(core_notify)로 원장·작업·CS 대기열을 쓴다(notification_cs_case_job은 core_app 권한이 없다)
+          store: s,
+          mail: m,
+          push: p,
+          sms,
+          recipients: r,
+          clock: c,
+          optOutKey: k,
+          absorbedNotices,
+          // 웹 푸시 주 채널 알림의 문자 대체를 같은 입구가 만든다(notify §8, F-06-1 계획 §12.5)
+          smsFallback: intake,
+          ...(v ? { vapid: v } : {}),
+          ...(guard ? { walletReminderGuard: guard } : {}),
+          ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),
+          ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}),
+          ...(o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {}),
+          ...(o.wiring?.csCases ? { csCases: o.wiring.csCases } : {}),
+          publicOrigin: o.wiring?.publicOrigin ?? publicOriginFromEnv(env),
+          topicKey: o.wiring?.topicKey ?? topicKeyFromEnv(env, k),
+          log: (line) => console.log(JSON.stringify(line)),
+        }),
+      inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_MAIL, FAN_NOTIFY_PUSH, FAN_NOTIFY_RECIPIENTS, CLOCK, FAN_NOTIFY_OPTOUT_KEY, NotificationIntake, { token: FAN_NOTIFY_VAPID, optional: true }, { token: WalletReminderGuard, optional: true }],
+    },
+  ];
+  return { providers, store };
+}
+
+/** 설정이 있으면 대행사 웹훅 수신기를 조립한다. 없으면 두 경로 모두 403이다 */
+function providerEventsWiringFromEnv(env: Record<string, string | undefined>): ProviderEventsWiring {
+  const mail = mailProviderConfigFromEnv(env);
+  const sms = smsProviderConfigFromEnv(env);
+  const ses = mail.kind === 'ses'
+    ? {
+        allowedTopicArn: mail.snsTopicArn,
+        certHost: `sns.${mail.region}.amazonaws.com`,
+        certResolver: async (url: string) => {
+          const cert = new URL(url);
+          const client = createExternalHttpClient({ provider: 'sns-cert', baseUrl: cert.origin, timeoutCapMs: 5_000 });
+          const res = await client.request({ method: 'GET', path: cert.pathname });
+          if (!res.ok) throw new Error(`SNS 인증서 응답 ${res.status}`);
+          const body = await res.text();
+          if (body.length > 64 * 1024) throw new Error('SNS 인증서가 너무 큽니다');
+          return body;
+        },
+      }
+    : undefined;
+  const smsCfg = sms.kind === 'solapi' ? { secret: sms.webhookSecret, templateRejectCodes: solapiTemplateRejectCodesFromEnv(env) } : undefined;
+  return { ...(ses ? { ses } : {}), ...(smsCfg ? { sms: smsCfg } : {}) };
+}
+
+@Module({})
+export class NotifyModule {
+  static register(
+    o:
+      | ({ storage: 'memory'; store?: WebhookStore; transport?: WebhookTransport; notificationTransport?: NotificationTransport; env?: Record<string, string | undefined>; catalog?: MemoryCatalogRepository } & { fanNotify?: FanNotifyWiring })
+      | ({
+          storage: 'database';
+          /** 웹훅 발송기 전용 core_notify 연결(ADR-0351). 팬 경로 DATABASE 풀과 섞지 않는다 */
+          notifyDatabase: Database;
+          /** 팬 경로 core_app 연결(신청·구독·원장 적기) */
+          database: Database;
+          partnerDatabase: Database;
+          transport?: WebhookTransport;
+          notificationTransport?: NotificationTransport;
+          env?: Record<string, string | undefined>;
+        } & { fanNotify?: FanNotifyWiring }),
+  ): DynamicModule {
+    const env = o.env ?? process.env;
+    const fan = fanNotifyProviders({
+      storage: o.storage,
+      ...(o.fanNotify ? { wiring: o.fanNotify } : {}),
+      env,
+      ...(o.storage === 'database' ? { appDatabase: o.database, senderDatabase: o.notifyDatabase } : {}),
+      ...(o.storage === 'memory' && o.catalog ? { catalog: o.catalog } : {}),
+    });
+    const providers: Provider[] = [
+      {
+        provide: Webhooks,
+        useFactory: (store: WebhookStore, clock: Clock) => new Webhooks({ store, clock }),
+        inject: [WEBHOOK_STORE, CLOCK],
+      },
+      { provide: INTERNAL_TOKEN, useValue: env.PEAKET_INTERNAL_TOKEN },
+      {
+        provide: NotificationSender,
+        useFactory: (intake: NotificationIntake, worker: FanNotificationWorker, clock: Clock) =>
+          new NotificationSender(o.notificationTransport ?? new FakeNotificationTransport(), env, () => clock.now(), { intake, worker, clock }),
+        inject: [NotificationIntake, FanNotificationWorker, CLOCK],
+      },
+      {
+        provide: WebhookDispatcher,
+        useFactory: (store: WebhookStore, transport: WebhookTransport, clock: Clock) => new WebhookDispatcher({ store, transport, clock }),
+        inject: [NOTIFY_APP_STORE, WEBHOOK_TRANSPORT, CLOCK],
+      },
+      ...fan.providers,
+    ];
+    const controllers = [PartnerWebhookController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController, InternalNotifyDeliveriesController];
+    if (o.storage === 'database') {
+      return {
+        module: NotifyModule,
+        controllers,
+        providers: [
+          ...providers,
+          { provide: NOTIFY_PARTNER_DATABASE, useValue: o.partnerDatabase },
+          // 발송기(내부 입구·주기 작업)는 core_notify 역할의 연결로만 두 표를 쓴다(ADR-0351 결정 2). 팬 경로 DATABASE를 주입하지 않는다
+          { provide: NOTIFY_APP_STORE, useFactory: () => new DrizzleWebhookStore(o.notifyDatabase) },
+          { provide: WEBHOOK_STORE, useFactory: (db: Database) => new DrizzleWebhookStore(db), inject: [NOTIFY_PARTNER_DATABASE] },
+          { provide: WEBHOOK_TRANSPORT, useValue: o.transport ?? new HttpsWebhookTransport() },
+        ],
+      };
+    }
+    const store = o.store ?? new MemoryWebhookStore();
+    return {
+      module: NotifyModule,
+      controllers,
+      providers: [
+        ...providers,
+        { provide: WEBHOOK_STORE, useValue: store },
+        { provide: NOTIFY_APP_STORE, useValue: store },
+        {
+          provide: WEBHOOK_TRANSPORT,
+          useValue:
+            o.transport ??
+            ({
+              send: async () => {
+                throw new Error('웹훅 발송기가 조립되지 않았습니다');
+              },
+            } satisfies WebhookTransport),
+        },
+      ],
+    };
+  }
+}

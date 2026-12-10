@@ -1,0 +1,240 @@
+// 보안 사고 유스케이스(F-07-11, FR-063, ADR-0049, control-tower §9.1).
+// 등록하면 인지 시각에서 의무별 기한을 만들고, commander의 해당 판단 뒤에만 신고·통지 기록을 받는다.
+// 판단 전이거나 남은 의무가 있으면 종결은 409다. 판단·종결은 Idempotency-Key로 다시 보내도 같은 결과다.
+import { createHash } from 'node:crypto';
+import canonicalize from 'canonicalize';
+import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
+import {
+  cleanIncidentText,
+  dutiesOf,
+  INCIDENT_DUTIES,
+  isIncidentFullView,
+  missingDuties,
+  type IncidentDecision,
+  type IncidentDuty,
+  type IncidentKind,
+  type IncidentRecord,
+} from '../domain/incident.js';
+import type { ComplianceAudit, ComplianceRecordsStore } from '../domain/ports.js';
+import { incidentFullView, incidentSummaryView, isoOf } from './compliance-views.js';
+
+export interface ComplianceIncidentActor {
+  readonly accountId: string;
+  readonly role: string;
+}
+
+export interface IncidentCreateInput {
+  readonly kind: IncidentKind;
+  readonly awareAt: string;
+  readonly affectedCount?: number;
+  readonly sensitiveOrUnique: boolean;
+  readonly externalAccess: boolean;
+  readonly summary?: string;
+}
+
+export interface IncidentFilingInput {
+  readonly duty: IncidentDuty;
+  readonly channel: string;
+  readonly doneAt: string;
+  readonly summary: string;
+}
+
+export interface IncidentsDeps {
+  readonly records: ComplianceRecordsStore;
+  readonly audit: ComplianceAudit;
+  readonly clock: Clock;
+}
+
+const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+const invalidKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
+const reusedKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
+const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail });
+const stateConflict = (detail: string): ProblemError => new ProblemError({ type: 'security-incident-state-conflict', status: 409, title: '지금 보안 사고 상태에서는 할 수 없습니다', detail });
+const dutyInvalid = (): ProblemError => new ProblemError({ type: 'incident-duty-invalid', status: 422, title: '이 사고의 의무가 아닙니다' });
+
+const hashOf = (value: unknown): string => createHash('sha256').update(canonicalize(value) ?? '', 'utf8').digest('hex');
+const emit = async (audit: ComplianceAudit, input: Parameters<NonNullable<ComplianceAudit['event']>>[0]): Promise<void> => {
+  if (audit.event) await audit.event(input);
+};
+
+export class Incidents {
+  constructor(private readonly d: IncidentsDeps) {}
+
+  async create(input: IncidentCreateInput, actor: ComplianceIncidentActor, rawKey: string | undefined): Promise<{ incidentId: string }> {
+    if (!rawKey) throw invalidKey();
+    const requestHash = hashOf(input);
+    const existing = await this.d.records.findIncidentByIdempotency(actor.accountId, rawKey);
+    if (existing) {
+      if (existing.requestHash !== requestHash) throw reusedKey();
+      return { incidentId: existing.incidentId };
+    }
+    const now = this.d.clock.now();
+    const awareAtMs = Date.parse(input.awareAt);
+    const incident: IncidentRecord = {
+      incidentId: uuidv7(this.d.clock),
+      createdBy: actor.accountId,
+      idempotencyKey: rawKey,
+      requestHash,
+      kind: input.kind,
+      awareAtMs,
+      ...(input.affectedCount !== undefined ? { affectedCount: input.affectedCount } : {}),
+      sensitiveOrUnique: input.sensitiveOrUnique,
+      externalAccess: input.externalAccess,
+      summary: cleanIncidentText(input.summary ?? ''),
+      duties: dutiesOf(input.kind, awareAtMs, { ...(input.affectedCount !== undefined ? { affectedCount: input.affectedCount } : {}), sensitiveOrUnique: input.sensitiveOrUnique, externalAccess: input.externalAccess }),
+      status: 'OPEN',
+      version: 1,
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+    try {
+      await this.d.records.insertIncident(incident);
+    } catch (e) {
+      const again = await this.d.records.findIncidentByIdempotency(actor.accountId, rawKey);
+      if (again && again.requestHash === requestHash) return { incidentId: again.incidentId };
+      throw e;
+    }
+    await emit(this.d.audit, {
+      action: 'SECURITY_INCIDENT_CREATED',
+      recordId: incident.incidentId,
+      actorId: actor.accountId,
+      role: actor.role,
+      atMs: now,
+      detail: { kind: incident.kind, duties: incident.duties.map((x) => x.duty).join(',') },
+    });
+    return { incidentId: incident.incidentId };
+  }
+
+  async list(q: { statuses?: readonly ('OPEN' | 'CLOSED')[]; sort: 'DUE_ASC' | 'LATEST'; cursor?: string; limit: number }, role: string): Promise<{ items: unknown[]; nextCursor: string | null }> {
+    const all = await this.d.records.listIncidents({ ...(q.statuses ? { statuses: q.statuses } : {}) });
+    const filings = await this.d.records.filingsOfIncidents(all.map((i) => i.incidentId));
+    const rows = all.map((i) => {
+      const own = filings.filter((f) => f.incidentId === i.incidentId);
+      const due = incidentSummaryView(i, own).nextDueAt;
+      return { incident: i, filings: own, dueMs: due === null ? null : Date.parse(due) };
+    });
+    rows.sort((a, b) => {
+      if (q.sort === 'LATEST') return b.incident.createdAtMs - a.incident.createdAtMs;
+      if (a.dueMs === null && b.dueMs === null) return b.incident.createdAtMs - a.incident.createdAtMs;
+      if (a.dueMs === null) return 1;
+      if (b.dueMs === null) return -1;
+      return a.dueMs - b.dueMs;
+    });
+    const at = q.cursor ? rows.findIndex((r) => r.incident.incidentId === q.cursor) : -1;
+    const start = at >= 0 ? at + 1 : 0;
+    const page = rows.slice(start, start + q.limit);
+    const nextCursor = start + page.length < rows.length ? (page.at(-1)?.incident.incidentId ?? null) : null;
+    const full = isIncidentFullView(role);
+    return {
+      items: page.map((r) => (full ? incidentFullView(r.incident, r.filings) : incidentSummaryView(r.incident, r.filings))),
+      nextCursor,
+    };
+  }
+
+  async detail(incidentId: string, actor: ComplianceIncidentActor): Promise<unknown> {
+    const incident = await this.d.records.findIncident(incidentId);
+    if (!incident) throw notFound();
+    const filings = await this.d.records.filingsOf(incidentId);
+    await emit(this.d.audit, {
+      action: 'SECURITY_INCIDENT_VIEWED',
+      recordId: incidentId,
+      actorId: actor.accountId,
+      role: actor.role,
+      atMs: this.d.clock.now(),
+      detail: { view: isIncidentFullView(actor.role) ? 'FULL' : 'SUMMARY' },
+    });
+    return isIncidentFullView(actor.role) ? incidentFullView(incident, filings) : incidentSummaryView(incident, filings);
+  }
+
+  async file(incidentId: string, input: IncidentFilingInput, actor: ComplianceIncidentActor): Promise<void> {
+    const incident = await this.d.records.findIncident(incidentId);
+    if (!incident) throw notFound();
+    if (incident.status === 'CLOSED') throw stateConflict('이미 종결된 사고입니다');
+    if (!incident.decision) throw stateConflict('commander의 해당 판단이 기록되기 전에는 신고·통지를 기록할 수 없습니다');
+    if (incident.decision === 'NOT_APPLICABLE') throw stateConflict('해당 없음으로 판단한 사고에는 신고·통지를 기록하지 않습니다');
+    if (!incident.duties.some((d) => d.duty === input.duty)) throw dutyInvalid();
+    const channel = cleanIncidentText(input.channel);
+    const summary = cleanIncidentText(input.summary);
+    if (!channel || !summary) throw invalidBody('기관·방법과 내용 요약은 비울 수 없습니다');
+    const now = this.d.clock.now();
+    const due = incident.duties.find((d) => d.duty === input.duty)?.dueAtMs;
+    await this.d.records.insertIncidentFiling({
+      filingId: uuidv7(this.d.clock),
+      incidentId,
+      duty: input.duty,
+      ...(due !== null && due !== undefined ? { dueAtMs: due } : {}),
+      channel,
+      doneAtMs: Date.parse(input.doneAt),
+      summary,
+      createdAtMs: now,
+    });
+    await emit(this.d.audit, { action: 'SECURITY_INCIDENT_FILING_RECORDED', recordId: incidentId, actorId: actor.accountId, role: actor.role, atMs: now, detail: { duty: input.duty } });
+  }
+
+  async determine(incidentId: string, input: { outcome: IncidentDecision; reason: string }, actor: ComplianceIncidentActor, rawKey: string | undefined): Promise<{ incidentId: string; decidedAt: string }> {
+    if (!rawKey) throw invalidKey();
+    const incident = await this.d.records.findIncident(incidentId);
+    if (!incident) throw notFound();
+    const requestHash = hashOf(input);
+    if (incident.decision) {
+      if (incident.decisionIdempotencyKey === rawKey) {
+        if (incident.decisionRequestHash !== requestHash) throw reusedKey();
+        return { incidentId, decidedAt: isoOf(incident.decidedAtMs ?? this.d.clock.now()) };
+      }
+      throw stateConflict('이미 판단한 사고입니다');
+    }
+    if (incident.status === 'CLOSED') throw stateConflict('이미 종결된 사고입니다');
+    const reason = cleanIncidentText(input.reason);
+    if (!reason) throw invalidBody('판단 사유는 비울 수 없습니다');
+    const now = this.d.clock.now();
+    const next: IncidentRecord = {
+      ...incident,
+      decision: input.outcome,
+      decisionReason: reason,
+      decidedBy: actor.accountId,
+      decidedAtMs: now,
+      decisionIdempotencyKey: rawKey,
+      decisionRequestHash: requestHash,
+      version: incident.version + 1,
+      updatedAtMs: now,
+    };
+    if (!(await this.d.records.saveIncident(next, incident.version))) throw stateConflict('다른 요청이 먼저 처리했습니다');
+    await emit(this.d.audit, { action: 'SECURITY_INCIDENT_DETERMINED', recordId: incidentId, actorId: actor.accountId, role: actor.role, atMs: now, detail: { outcome: input.outcome } });
+    return { incidentId, decidedAt: isoOf(now) };
+  }
+
+  async close(incidentId: string, actor: ComplianceIncidentActor, rawKey: string | undefined): Promise<{ incidentId: string; closedAt: string }> {
+    if (!rawKey) throw invalidKey();
+    const incident = await this.d.records.findIncident(incidentId);
+    if (!incident) throw notFound();
+    const requestHash = hashOf({ incidentId });
+    if (incident.status === 'CLOSED') {
+      if (incident.closureIdempotencyKey === rawKey) {
+        if (incident.closureRequestHash !== requestHash) throw reusedKey();
+        return { incidentId, closedAt: isoOf(incident.closedAtMs ?? this.d.clock.now()) };
+      }
+      throw stateConflict('이미 종결된 사고입니다');
+    }
+    if (!incident.decision) throw stateConflict('commander의 해당 판단이 기록되기 전에는 종결할 수 없습니다');
+    if (incident.decision !== 'NOT_APPLICABLE') {
+      const filings = await this.d.records.filingsOf(incidentId);
+      const missing = missingDuties(incident, filings);
+      if (missing.length > 0) throw stateConflict(`남은 의무가 있습니다: ${missing.join(', ')}`);
+    }
+    const now = this.d.clock.now();
+    const next: IncidentRecord = {
+      ...incident,
+      status: 'CLOSED',
+      closedAtMs: now,
+      closureIdempotencyKey: rawKey,
+      closureRequestHash: requestHash,
+      version: incident.version + 1,
+      updatedAtMs: now,
+    };
+    if (!(await this.d.records.saveIncident(next, incident.version))) throw stateConflict('다른 요청이 먼저 처리했습니다');
+    await emit(this.d.audit, { action: 'SECURITY_INCIDENT_CLOSED', recordId: incidentId, actorId: actor.accountId, role: actor.role, atMs: now });
+    return { incidentId, closedAt: isoOf(now) };
+  }
+}
+
+export { INCIDENT_DUTIES };

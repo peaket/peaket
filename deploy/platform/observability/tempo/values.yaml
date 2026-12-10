@@ -1,0 +1,114 @@
+# F-01-9 Tempo 운영 무대 Helm 값(T3). 정본: docs/observability.md §1·§2·§6·§9,
+# deploy/platform/observability/tempo/config.yaml.
+# 차트: grafana-community/tempo-distributed 4.4.0(appVersion 3.1.1이라 이미지 태그를 덮어쓰지 않는다).
+# 쓰기 경로는 정본과 같은 Tempo 3 모양이다: distributor가 관측 전용 Kafka(MSK)에 쓰고 live-store·block-builder·
+# metrics-generator가 읽는다. Kafka 주소는 정본처럼 ${PEAKET_OBS_KAFKA_BROKERS}로 두고 파드 환경 변수에서 펼친다.
+# 실제 배포는 T4다. tools/ci/f01-9-t3.test.mjs가 정본 값과 견준다(helm lint/template은 아직 미실행, 계획 D-2).
+
+# 부품 공통 배치·인자·환경 변수. 차트 templates/_pod.tpl은 priorityClassName을 부품 > defaults > global,
+# nodeSelector·tolerations를 부품 > defaults 순으로 고르고, extraArgs·extraEnv는 global + defaults + 부품을 잇는다.
+global:
+  priorityClassName: peaket-addon
+  extraArgs:
+    - "-config.expand-env=true"
+
+defaults:
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+  # 설정 파일 하나를 모든 부품이 펼치므로 주소 변수는 모든 부품에 준다.
+  extraEnv:
+    - name: PEAKET_OBS_KAFKA_BROKERS
+      value: peaket-staging-observability.kafka.ap-northeast-2.amazonaws.com:9098
+
+streamOverHTTPEnabled: true
+reportingEnabled: false
+
+tempo:
+  structuredConfig:
+    # 보존 작업은 backend-worker가 한다(정본 backend_worker.compaction.block_retention). 차트는 이 값을
+    # backendScheduler.config에서 물려주지만, 정본과 같은 자리에도 적어 둔다.
+    backend_worker:
+      compaction:
+        block_retention: 336h
+
+# 쓰기 큐: 관측 전용 Kafka(정본 ingest.kafka). 차트는 이 주소가 있어야 ingest 블록을 그리고 live-store·block-builder를 쓴다.
+# MSK IAM 인증(ingest.kafka.sasl)은 T4에서 넣는다(docs/observability.md §1 'MSK IAM 클라이언트').
+ingest:
+  kafka:
+    address: ${PEAKET_OBS_KAFKA_BROKERS}
+    topic: tempo-ingest
+    # live-store·block-builder 복제 수는 이 파티션 수와 같아야 한다.
+    auto_create_topic_default_partitions: 3
+
+storage:
+  trace:
+    backend: s3
+    s3:
+      bucket: peaket-obs-tempo-traces
+      endpoint: s3.ap-northeast-2.amazonaws.com
+      region: ap-northeast-2
+
+traces:
+  otlp:
+    grpc:
+      enabled: true
+    http:
+      enabled: true
+
+distributor:
+  replicas: 3
+
+liveStore:
+  enabled: true
+  replicas: 3
+  persistence:
+    enabled: true
+    size: 20Gi
+
+blockBuilder:
+  enabled: true
+  replicas: 3
+
+querier:
+  replicas: 2
+
+queryFrontend:
+  replicas: 2
+
+backendScheduler:
+  enabled: true
+  config:
+    provider:
+      compaction:
+        compaction:
+          block_retention: 336h
+
+backendWorker:
+  replicas: 1
+
+metricsGenerator:
+  enabled: true
+  replicas: 1
+  config:
+    storage:
+      path: /var/tempo/generator/wal
+      remote_write:
+        - url: http://mimir.observability.svc:8080/api/v1/push
+          headers:
+            X-Scope-OrgID: raw
+
+overrides:
+  defaults:
+    metrics_generator:
+      processors:
+        - service-graphs
+        - service-graphs-connection-info
+
+metaMonitoring:
+  serviceMonitor:
+    enabled: true

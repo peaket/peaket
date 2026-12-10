@@ -1,0 +1,83 @@
+# F-02-3 자동 중단 CronJob(1분, OPS-320, docs/devops.md §8.1·§8.2).
+# 같은 이미지의 `guard` 명령을 부른다. `abortAt ≤ now < endsAt`인 창에서 Progressing·Paused 롤아웃만 중단한다.
+# 달력은 ConfigMap freeze-calendar-data를 읽는다. T4 전에는 실제 Argo Rollouts 어댑터가 없어 suspend: true다.
+# 실제 어댑터·RBAC 대상 확장·이미지 다이제스트는 구간 5(INF-020)다.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: freeze-guard
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: freeze-guard
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 1분마다. 창 밖이면 롤아웃 목록을 부르지 않고 이유를 로그로 남긴다.
+  schedule: "* * * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 30
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  # T4 전에는 실행하지 않는다. 실제 Argo Rollouts 읽기·중단 어댑터가 붙은 뒤 false로 바꾼다.
+  suspend: true
+  jobTemplate:
+    spec:
+      # 같은 분 안에서 다시 돌지 않는다. 다음 1분 실행이 이어 받는다.
+      backoffLimit: 0
+      activeDeadlineSeconds: 55
+      ttlSecondsAfterFinished: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: freeze-guard
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: freeze-guard
+          automountServiceAccountToken: true
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: freeze-guard
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288).
+              image: ghcr.io/peaket/freeze-calendar:0.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["node", "/app/dist/main.js"]
+              args: ["guard"]
+              env:
+                - { name: PEAKET_ENV, value: prod }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: PEAKET_FREEZE_ROOT, value: /workspace }
+                - { name: PEAKET_FREEZE_CALENDAR_FILE, value: /etc/peaket/freeze/freeze.json }
+                # T4에서 Argo Rollouts 목록 원천으로 바뀐다. 지금은 파일이 없어, 풀면 종료 1로 실패한다(fail-closed).
+                - { name: PEAKET_FREEZE_ROLLOUTS_FILE, value: /etc/peaket/freeze/rollouts.json }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 20m, memory: 32Mi }
+                limits: { memory: 64Mi }
+              volumeMounts:
+                - { name: freeze-data, mountPath: /etc/peaket/freeze, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: freeze-data
+              configMap:
+                name: freeze-calendar-data
+            - name: tmp
+              emptyDir: {}

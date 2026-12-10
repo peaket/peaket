@@ -1,0 +1,545 @@
+// BAT-455 GAT-250 원장 입구: 무역 사건·로그인 수단 변경(I-T34)·계정 병합(POL-034)·직접 낱건.
+// 사건을 받은 트랜잭션에서 중복 키를 먼저 넣고, 들어갔을 때만 작업을 적는다(ADR-0109).
+import { type Clock, uuidv7 } from '@peaket/platform';
+import {
+  ALIMTALK_ALLOWED_KINDS,
+  assertVars,
+  bookingAlimtalkDedupKey,
+  FAN_NOTICE_KINDS,
+  FanNotifyProblem,
+  isSubscriptionNotice,
+  newId,
+  smsFallbackDedupKey,
+  SMS_ALLOWED_KINDS,
+  TICKET_KEY_NOTICE_KINDS,
+  ticketKeyNoticeDedupKey,
+  WEB_PUSH_PRIMARY_KINDS,
+  type FanNoticeKind,
+  type NotificationChannel,
+  type TicketKeyNoticeKind,
+  type Vars,
+} from '../domain/fan-notify.js';
+import type { AbsorbedNoticeInbox, BookingNoticeReader, BookingNoticeView, FanNotifyStore, NoticeCatalogView, NotifyHeldEvents, NotifySignals } from '../domain/fan-notify-ports.js';
+import type { NotificationJob } from '../domain/fan-notify-records.js';
+import { notificationInboxRecordForJob } from '../domain/notification-inbox.js';
+import type { NotificationIntakeWriter } from '../domain/notification-inbox-ports.js';
+import { BOOKING_CONFIRMED_TEMPLATE_VERSION } from '../templates/booking-confirmed/index.js';
+
+const DAY = 24 * 60 * 60 * 1000;
+
+export interface NotificationIntakeDeps {
+  readonly store: FanNotifyStore;
+  /** 대표 작업·알림함을 같은 트랜잭션에 쓰는 포트(core_notify 또는 메모리). 없으면 옛 경로로 작업만 쓴다 */
+  readonly jobWriter?: NotificationIntakeWriter;
+  readonly clock: Clock;
+  /** 수신 거부 토큰 키. 워커와 같은 값을 쓴다 */
+  readonly optOutKey: string;
+  /** F-06-8 예매 확정 알림의 purchase-svc notice-view */
+  readonly noticeReader?: BookingNoticeReader;
+  /** F-06-8 예매 확정 알림의 catalog(공연명·장소·시각·등급 이름) */
+  readonly catalog?: NoticeCatalogView;
+  /** F-06-8 반복 실패 사건 보류 표 */
+  readonly heldEvents?: NotifyHeldEvents;
+  readonly signals?: NotifySignals;
+  /** 흡수 계정 주소의 프로세스 메모리 inbox(디스크·DB 없음, F-06-1 POL-034) */
+  readonly absorbedNotices?: AbsorbedNoticeInbox;
+}
+
+export interface TradeNoticeEvent {
+  type: 'EVENT_CANCELLATION_CONFIRMED' | 'EVENT_POSTPONED' | 'REFUNDED' | 'REFUND_FAILED';
+  orderId: string;
+  eventId: string;
+  accountId: string;
+  occurredAtMs?: number;
+  fanNoticeReason?: string;
+  refundAmount?: number;
+  postponedTo?: string;
+  refundWindowClosesAt?: string;
+}
+
+export interface LoginMethodChangedInput {
+  eventKey: string;
+  accountId: string;
+  change: 'LINKED' | 'UNLINKED';
+  provider: string;
+  occurredAtMs?: number;
+}
+
+export interface AccountMergedInput {
+  eventKey: string;
+  primaryAccountId: string;
+  mergedAccountId: string;
+  occurredAtMs?: number;
+}
+
+/** ticket-svc device_key_notice 보내기 반복이 보내는 입장 키 알림 사건(docs/features/notify.md §4.7, ADR-0363 결정 4) */
+export interface TicketKeyNoticeEvent {
+  noticeId: string;
+  type: TicketKeyNoticeKind;
+  accountId: string;
+  ticketId: string;
+  registeredAtMs: number;
+}
+
+/** F-05-11 양도 알림(docs/features/notify.md §4.13). party가 당사자별 문안을 고른다 */
+export type TransferNoticeType = 'TRANSFER_OFFERED' | 'TRANSFER_ACCEPTED' | 'TRANSFER_REJECTED' | 'TRANSFER_WITHDRAWN' | 'TRANSFER_EXPIRED' | 'TICKET_RETURNED' | 'TRANSFER_WEAK_REAUTH';
+export type TransferNoticeParty = 'SENDER' | 'RECIPIENT' | 'PAYER' | 'RETURNER';
+
+export interface TransferNoticeEvent {
+  noticeId: string;
+  type: TransferNoticeType;
+  party: TransferNoticeParty;
+  offerId: string;
+  ticketId: string;
+  eventId: string;
+  accountId: string;
+  occurredAtMs: number;
+  reason?: 'SENDER' | 'EVENT_CANCELLED' | 'EVENT_POSTPONED' | 'OTHER';
+}
+
+/** support 답변·진행 경과 알림(notify §4.14). 같은 request_id를 다시 받아도 작업은 하나다 */
+export interface InquiryReplyNoticeEvent {
+  inquiryId: string;
+  accountId: string;
+  /** 접수 번호 Q-YYMM-NNNN */
+  number: string;
+  replyKind: 'ANSWER' | 'PROGRESS';
+  requestId: string;
+}
+
+export interface NoticeInput {
+  kind: FanNoticeKind;
+  targetId: string;
+  accountId: string;
+  channel: NotificationChannel;
+  vars?: Vars;
+  /** 시각을 잡는 안내의 첫 시도 시각(notify §4.1). 없으면 지금이다 */
+  nextAttemptAt?: Date;
+  expiresAt?: Date;
+}
+
+/** F-06-8 `trade.orders` CONFIRMED 사건. type이 CONFIRMED가 아니면 intake가 먼저 억제한다 */
+export interface BookingConfirmedEvent {
+  type: string;
+  eventKey: string;
+  orderId: string;
+  eventId: string;
+  accountId: string;
+  occurredAtMs: number;
+  amount: number;
+  items: readonly { tierId: string; seatLabel?: string }[];
+  /** held_event에 남길 Kafka 위치(없으면 0·0) */
+  partition?: number;
+  kafkaOffset?: number;
+}
+
+export interface BookingIntakeResult {
+  created: number;
+  duplicate: number;
+  suppressed?: 'not_confirmed' | 'not_allowed';
+  held?: boolean;
+}
+
+const BOOKING_NOTICE_READ_ATTEMPTS = 3;
+const BOOKING_NO = /^[0-9]{8}(?!00000)[0-9]{5}$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
+
+export class NotificationIntake {
+  readonly #held = new Set<string>();
+
+  constructor(private readonly d: NotificationIntakeDeps) {}
+
+  /**
+   * F-06-8 예매 확정 알림(notify §4.8·§4.9). CONFIRMED만 소비하고, noticeAllowed=false면 작업을 만들지 않는다.
+   * vars는 일곱 키뿐이고 phoneE164·판매자·이름·전화번호·좌석 번호·예매번호 전체를 넣지 않는다.
+   */
+  async bookingConfirmed(e: BookingConfirmedEvent): Promise<BookingIntakeResult> {
+    if (e.type !== 'CONFIRMED') {
+      this.d.signals?.suppressed('not_confirmed');
+      return { created: 0, duplicate: 0, suppressed: 'not_confirmed' };
+    }
+    if (!isUuid(e.orderId) || !isUuid(e.eventId) || !isUuid(e.accountId) || !e.eventKey) throw new FanNotifyProblem('INVALID', '예매 확정 사건 모양이 올바르지 않습니다');
+    if (await this.#isHeld(e.eventKey)) return { created: 0, duplicate: 0, held: true };
+
+    const notice = await this.#readNotice(e);
+    if (notice === 'HELD') return { created: 0, duplicate: 0, held: true };
+    if (!notice || !notice.noticeAllowed) {
+      this.d.signals?.suppressed('not_allowed');
+      return { created: 0, duplicate: 0, suppressed: 'not_allowed' };
+    }
+    if (!notice.bookingNo || !BOOKING_NO.test(notice.bookingNo)) {
+      this.d.signals?.bookingNoInvalid();
+      return { created: 0, duplicate: 0 };
+    }
+
+    const tierIds = [...new Set(e.items.map((i) => i.tierId))].sort();
+    const catalog = await this.#readCatalog(e, tierIds);
+    if (catalog === 'HELD') return { created: 0, duplicate: 0, held: true };
+    if (!catalog) return { created: 0, duplicate: 0 };
+
+    const counts = new Map<string, number>();
+    for (const item of e.items) counts.set(item.tierId, (counts.get(item.tierId) ?? 0) + 1);
+    const names = tierIds.map((id) => catalog.tierNames[id]);
+    let seatSummary: string;
+    if (names.every((n) => typeof n === 'string' && n.length > 0)) {
+      seatSummary = tierIds.map((id) => `${catalog.tierNames[id]!} ${counts.get(id) ?? 0}매`).join(', ');
+    } else {
+      seatSummary = `좌석 ${e.items.length}매`;
+      this.d.signals?.tierNameMissing();
+    }
+    const vars = assertVars('BOOKING_CONFIRMED', {
+      productionName: catalog.productionName,
+      eventStartsAt: catalog.eventStartsAt,
+      venueName: catalog.venueName,
+      seatSummary,
+      amount: e.amount,
+      bookingNoLast4: notice.bookingNo.slice(-4),
+      orderId: e.orderId,
+    });
+
+    const out: BookingIntakeResult = { created: 0, duplicate: 0 };
+    const base = {
+      kind: 'BOOKING_CONFIRMED' as const,
+      targetId: e.orderId,
+      accountId: e.accountId,
+      vars,
+      templateVersion: BOOKING_CONFIRMED_TEMPLATE_VERSION,
+      expiresAt: new Date(e.occurredAtMs + DAY_MS),
+    };
+    const email = await this.enqueue({ ...base, channel: 'EMAIL', dedupKey: `BOOKING_CONFIRMED:${e.orderId}:CONFIRMED:${e.accountId}:EMAIL` });
+    out[email] += 1;
+    // 알림톡 하나(문자 대체). 템플릿 심사·계정 전에는 worker가 FAILED/DEAD로 남기고 문자 대체도 하지 않는다(§4.8)
+    const talk = await this.enqueue({
+      ...base,
+      channel: 'ALIMTALK',
+      dedupKey: bookingAlimtalkDedupKey({ orderId: e.orderId, accountId: e.accountId }),
+    });
+    out[talk] += 1;
+    for (const sub of await this.d.store.listPushSubscriptions(e.accountId)) {
+      const r = await this.enqueue({
+        ...base,
+        channel: 'WEB_PUSH',
+        dedupKey: `BOOKING_CONFIRMED:${e.orderId}:CONFIRMED:${e.accountId}:WEB_PUSH:${sub.endpointHash}`,
+      });
+      out[r] += 1;
+    }
+    return out;
+  }
+
+  async tradeEvent(e: TradeNoticeEvent): Promise<'created' | 'duplicate'> {
+    if (!isUuid(e.orderId) || !isUuid(e.eventId) || !isUuid(e.accountId)) throw new FanNotifyProblem('INVALID', 'ID 모양이 올바르지 않습니다');
+    if (!['EVENT_CANCELLATION_CONFIRMED', 'EVENT_POSTPONED', 'REFUNDED', 'REFUND_FAILED'].includes(e.type)) throw new FanNotifyProblem('INVALID', '알 수 없는 알림 종류입니다');
+    const vars = this.tradeVars(e);
+    return this.enqueue({
+      kind: e.type,
+      targetId: e.orderId,
+      accountId: e.accountId,
+      channel: 'EMAIL',
+      vars,
+      dedupKey: `${e.type}:${e.orderId}:${e.accountId}:EMAIL`,
+    });
+  }
+
+  async loginMethodChanged(i: LoginMethodChangedInput): Promise<{ created: number; duplicate: number }> {
+    if (!isUuid(i.accountId) || !i.eventKey || !['LINKED', 'UNLINKED'].includes(i.change)) throw new FanNotifyProblem('INVALID', '로그인 수단 사건 모양이 올바르지 않습니다');
+    const kind: FanNoticeKind = i.change === 'LINKED' ? 'LOGIN_METHOD_LINKED' : 'LOGIN_METHOD_UNLINKED';
+    const vars = assertVars(kind, { provider: i.provider });
+    const out = { created: 0, duplicate: 0 };
+    for (const channel of ['EMAIL', 'WEB_PUSH'] as const) {
+      const r = await this.enqueue({ kind, targetId: i.eventKey, accountId: i.accountId, channel, vars, dedupKey: `${kind}:${i.eventKey}:${i.accountId}:${channel}` });
+      out[r] += 1;
+    }
+    return out;
+  }
+
+  async accountMerged(i: AccountMergedInput): Promise<{ created: number; duplicate: number; subscriptionsMoved: number; pushMoved: number }> {
+    if (!isUuid(i.primaryAccountId) || !isUuid(i.mergedAccountId) || i.primaryAccountId === i.mergedAccountId) throw new FanNotifyProblem('INVALID', '병합 사건 모양이 올바르지 않습니다');
+    const now = new Date(this.d.clock.now());
+    const sub = await this.d.store.mergeSubscriptions(i.primaryAccountId, i.mergedAccountId, now);
+    const push = await this.d.store.mergePushSubscriptions(i.primaryAccountId, i.mergedAccountId, now);
+    const out = { created: 0, duplicate: 0, subscriptionsMoved: sub.moved + sub.deduped, pushMoved: push.moved + push.deduped };
+    for (const channel of ['EMAIL', 'WEB_PUSH'] as const) {
+      const r = await this.enqueue({ kind: 'ACCOUNT_MERGED', targetId: i.eventKey, accountId: i.primaryAccountId, channel, vars: {}, dedupKey: `ACCOUNT_MERGED:${i.eventKey}:${i.primaryAccountId}:${channel}` });
+      out[r] += 1;
+    }
+    return out;
+  }
+
+  /**
+   * POL-034 흡수 계정 완료 통지. identity가 병합 트랜잭션 안 gRPC로 넘긴 주소를 저장하지 않고,
+   * 프로세스 inbox에 잠깐 두었다가 워커가 보낸다(계획 §3.1). 받는 계정은 이미 MERGED라
+   * 워커는 identity 받는 사람 조회를 하지 않는다.
+   */
+  async accountMergedAbsorbed(i: { mergeId: string; absorbedAccountId: string; absorbedEmail: string }): Promise<{ created: number; duplicate: number }> {
+    if (!isUuid(i.mergeId) || !isUuid(i.absorbedAccountId)) throw new FanNotifyProblem('INVALID', '병합 흡수 계정 통지 모양이 올바르지 않습니다');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(i.absorbedEmail)) throw new FanNotifyProblem('INVALID', '흡수 계정 이메일 모양이 올바르지 않습니다');
+    const dedupKey = `ACCOUNT_MERGED_ABSORBED:${i.mergeId}:${i.absorbedAccountId}:EMAIL`;
+    const r = await this.enqueue({
+      kind: 'ACCOUNT_MERGED_ABSORBED',
+      targetId: i.mergeId,
+      accountId: i.absorbedAccountId,
+      channel: 'EMAIL',
+      vars: {},
+      dedupKey,
+    });
+    if (r === 'created') this.d.absorbedNotices?.put(dedupKey, i.absorbedEmail);
+    return { created: r === 'created' ? 1 : 0, duplicate: r === 'duplicate' ? 1 : 0 };
+  }
+
+  /**
+   * 웹 푸시를 쓸 수 없거나 실패로 끝난 거래·안전 알림의 문자 대체 작업(notify §8, d5 §9.1). 워커가 웹 푸시 결과를 기록하기 전에 부른다.
+   * 같은 사건의 중복 키에 채널만 다른 새 작업이고(`{kind}:{targetId}:{accountId}:SMS:fallback`), 원래 웹 푸시 작업의 vars를 그대로 싣는다
+   * (문자 본문이 같은 사건의 메일·푸시와 같은 문안이 되게). 신청 알림·광고·이메일 주 채널 알림에는 만들지 않는다
+   */
+  async smsFallback(i: { kind: string; targetId: string; accountId: string; vars?: Vars }): Promise<'created' | 'duplicate' | 'not-applicable'> {
+    if (!WEB_PUSH_PRIMARY_KINDS.has(i.kind as FanNoticeKind)) return 'not-applicable';
+    if (!isUuid(i.accountId) || !i.targetId) throw new FanNotifyProblem('INVALID', '문자 대체 알림 대상이 올바르지 않습니다');
+    const r = await this.enqueue({
+      kind: i.kind as FanNoticeKind,
+      targetId: i.targetId,
+      accountId: i.accountId,
+      channel: 'SMS',
+      vars: i.vars ?? {},
+      dedupKey: smsFallbackDedupKey({ kind: i.kind, targetId: i.targetId, accountId: i.accountId }),
+    });
+    return r === 'created' ? 'created' : 'duplicate';
+  }
+
+  /**
+   * 입장 키 알림(notify §4.7): 이메일 하나와 그 계정의 살아 있는 웹 푸시 구독마다 하나. 중복 키에 noticeId가 들어가 같은 사건이 다시 와도 작업은 하나다.
+   * 변수는 type·registeredAt·ticketId 셋이고 공개키·keyId·이메일 주소는 싣지 않는다. 밤에도 보낸다(거래·안전 알림, §7.2)
+   */
+  async ticketKeyNotice(e: TicketKeyNoticeEvent): Promise<{ created: number; duplicate: number }> {
+    if (!isUuid(e.noticeId) || !isUuid(e.accountId) || !isUuid(e.ticketId)) throw new FanNotifyProblem('INVALID', 'ID 모양이 올바르지 않습니다');
+    if (!TICKET_KEY_NOTICE_KINDS.includes(e.type)) throw new FanNotifyProblem('INVALID', '알 수 없는 입장 키 알림 종류입니다');
+    if (!Number.isSafeInteger(e.registeredAtMs) || e.registeredAtMs < 0) throw new FanNotifyProblem('INVALID', '등록 시각이 올바르지 않습니다');
+    const vars = assertVars(e.type, { type: e.type, registeredAt: new Date(e.registeredAtMs).toISOString(), ticketId: e.ticketId });
+    const out = { created: 0, duplicate: 0 };
+    const key = { type: e.type, ticketId: e.ticketId, noticeId: e.noticeId, accountId: e.accountId };
+    const email = await this.enqueue({ kind: e.type, targetId: e.ticketId, accountId: e.accountId, channel: 'EMAIL', vars, dedupKey: ticketKeyNoticeDedupKey({ ...key, channel: 'EMAIL' }) });
+    out[email] += 1;
+    for (const sub of await this.d.store.listPushSubscriptions(e.accountId)) {
+      const r = await this.enqueue({
+        kind: e.type,
+        targetId: e.ticketId,
+        accountId: e.accountId,
+        channel: 'WEB_PUSH',
+        vars,
+        dedupKey: ticketKeyNoticeDedupKey({ ...key, channel: 'WEB_PUSH', subscriptionKey: sub.endpointHash }),
+      });
+      out[r] += 1;
+    }
+    return out;
+  }
+
+  /**
+   * 양도 알림(notify §4.13): 이메일 하나와 그 계정의 살아 있는 웹 푸시 구독마다 하나. 중복 키에 type·offerId·accountId가 들어
+   * 같은 사건이 다시 와도 작업은 하나다. 받는 사람에게 결제 금액·연락처·사유 범주를 싣지 않는다
+   */
+  async transferEvent(e: TransferNoticeEvent): Promise<{ created: number; duplicate: number }> {
+    const partyOf: Record<TransferNoticeType, readonly TransferNoticeParty[]> = {
+      TRANSFER_OFFERED: ['SENDER', 'RECIPIENT'],
+      TRANSFER_ACCEPTED: ['SENDER', 'RECIPIENT'],
+      TRANSFER_REJECTED: ['SENDER', 'RECIPIENT'],
+      TRANSFER_WITHDRAWN: ['SENDER', 'RECIPIENT'],
+      TRANSFER_EXPIRED: ['SENDER', 'RECIPIENT'],
+      TICKET_RETURNED: ['PAYER', 'RETURNER'],
+      TRANSFER_WEAK_REAUTH: ['SENDER'],
+    };
+    if (!isUuid(e.noticeId) || !isUuid(e.offerId) || !isUuid(e.ticketId) || !isUuid(e.eventId) || !isUuid(e.accountId)) throw new FanNotifyProblem('INVALID', 'ID 모양이 올바르지 않습니다');
+    if (!(e.type in partyOf)) throw new FanNotifyProblem('INVALID', '알 수 없는 양도 알림 종류입니다');
+    if (!partyOf[e.type].includes(e.party)) throw new FanNotifyProblem('INVALID', '그 종류에 맞지 않는 당사자입니다');
+    const reasons = ['SENDER', 'EVENT_CANCELLED', 'EVENT_POSTPONED', 'OTHER'] as const;
+    if (e.reason !== undefined && (e.type !== 'TRANSFER_WITHDRAWN' || !reasons.includes(e.reason))) throw new FanNotifyProblem('INVALID', '철회 사유가 올바르지 않습니다');
+    if (!Number.isSafeInteger(e.occurredAtMs) || e.occurredAtMs < 0) throw new FanNotifyProblem('INVALID', '사건 시각이 올바르지 않습니다');
+    const reason = e.type === 'TRANSFER_WITHDRAWN' ? (e.reason ?? 'SENDER') : undefined;
+    const url = e.type === 'TRANSFER_OFFERED' ? `/my/transfers/${e.offerId}` : '/my/tickets';
+    const vars = assertVars(e.type, {
+      type: e.type,
+      party: e.party,
+      offerId: e.offerId,
+      ticketId: e.ticketId,
+      url,
+      ...(reason === undefined ? {} : { reason }),
+    });
+    const out = { created: 0, duplicate: 0 };
+    const email = await this.enqueue({
+      kind: e.type,
+      targetId: e.offerId,
+      accountId: e.accountId,
+      channel: 'EMAIL',
+      vars,
+      dedupKey: `${e.type}:${e.offerId}:${e.accountId}:EMAIL`,
+    });
+    out[email] += 1;
+    // 웹 푸시는 계정 단위 작업 하나가 그 계정의 살아 있는 구독마다 나간다(notify §4.13, §4.3)
+    const push = await this.enqueue({
+      kind: e.type,
+      targetId: e.offerId,
+      accountId: e.accountId,
+      channel: 'WEB_PUSH',
+      vars,
+      dedupKey: `${e.type}:${e.offerId}:${e.accountId}:WEB_PUSH`,
+    });
+    out[push] += 1;
+    return out;
+  }
+
+  /**
+   * 고객 문의 답변·진행 경과 알림(notify §4.14, docs/features/README.md '고객 문의').
+   * 이메일 하나와 웹 푸시 작업 하나를 만들고, 알림함에는 문의·답변 하나당 한 줄이 남는다.
+   * 문의 제목·본문 원문·계정 표시는 싣지 않고 접수 번호와 문의 상세 링크만 싣는다.
+   */
+  async inquiryReplied(e: InquiryReplyNoticeEvent): Promise<{ created: number; duplicate: number }> {
+    if (!isUuid(e.inquiryId) || !isUuid(e.accountId)) throw new FanNotifyProblem('INVALID', '문의 알림 ID 모양이 올바르지 않습니다');
+    if (!/^Q-\d{4}-\d{4}$/.test(e.number)) throw new FanNotifyProblem('INVALID', '문의 접수 번호 모양이 올바르지 않습니다');
+    if (e.replyKind !== 'ANSWER' && e.replyKind !== 'PROGRESS') throw new FanNotifyProblem('INVALID', '알 수 없는 문의 답변 종류입니다');
+    if (typeof e.requestId !== 'string' || e.requestId === '' || e.requestId.length > 200) throw new FanNotifyProblem('INVALID', '문의 답변 요청 ID가 올바르지 않습니다');
+    const vars = assertVars('INQUIRY_REPLIED', { replyKind: e.replyKind, number: e.number, url: `/help/inquiries/${e.inquiryId}` });
+    const out = { created: 0, duplicate: 0 };
+    for (const channel of ['EMAIL', 'WEB_PUSH'] as const) {
+      const r = await this.enqueue({
+        kind: 'INQUIRY_REPLIED',
+        targetId: e.inquiryId,
+        accountId: e.accountId,
+        channel,
+        vars,
+        dedupKey: `INQUIRY_REPLIED:${e.inquiryId}:${e.requestId}:${e.accountId}:${channel}`,
+      });
+      out[r] += 1;
+    }
+    return out;
+  }
+
+  async notice(i: NoticeInput): Promise<'created' | 'duplicate'> {
+    if (!FAN_NOTICE_KINDS.includes(i.kind)) throw new FanNotifyProblem('INVALID', '알 수 없는 알림 종류입니다');
+    if (!isUuid(i.accountId) || !i.targetId) throw new FanNotifyProblem('INVALID', '알림 대상이 올바르지 않습니다');
+    if (!['EMAIL', 'WEB_PUSH', 'ALIMTALK', 'SMS'].includes(i.channel)) throw new FanNotifyProblem('INVALID', '알 수 없는 채널입니다');
+    // 문자는 d5 §9.1의 월렛·키 미등록과 웹 푸시 실패 대체뿐이다. 나머지는 '문자'가 들어간 오류로 거절한다
+    if (i.channel === 'SMS' && !SMS_ALLOWED_KINDS.has(i.kind)) throw new FanNotifyProblem('INVALID', `문자(SMS)로 보낼 수 없는 알림 종류입니다: ${i.kind}`);
+    // 알림톡은 d5 §9.1의 거래·안전·월렛 안내뿐이다. 광고는 알림톡으로 만들지 않는다(템플릿 심사 전 worker 연결도 미실행)
+    if (i.channel === 'ALIMTALK' && !ALIMTALK_ALLOWED_KINDS.has(i.kind)) throw new FanNotifyProblem('INVALID', `알림톡으로 보낼 수 없는 알림 종류입니다: ${i.kind}`);
+    return this.enqueue({
+      kind: i.kind,
+      targetId: i.targetId,
+      accountId: i.accountId,
+      channel: i.channel,
+      vars: i.vars ?? {},
+      dedupKey: `${i.kind}:${i.targetId}:${i.accountId}:${i.channel}`,
+      ...(i.nextAttemptAt ? { nextAttemptAt: i.nextAttemptAt } : {}),
+      ...(i.expiresAt ? { expiresAt: i.expiresAt } : {}),
+    });
+  }
+
+  async #isHeld(eventKey: string): Promise<boolean> {
+    if (this.#held.has(eventKey)) return true;
+    const found = this.d.heldEvents?.find ? await this.d.heldEvents.find(eventKey).catch(() => false) : false;
+    if (found) this.#held.add(eventKey);
+    return found === true;
+  }
+
+  async #readNotice(e: BookingConfirmedEvent): Promise<BookingNoticeView | 'HELD' | undefined> {
+    if (!this.d.noticeReader) {
+      // 조립이 빠진 것을 '알림 불허'로 숨기지 않는다. 재시도·보류로 남겨 오프셋을 커밋하지 않는다.
+      await this.#hold(e);
+      return 'HELD';
+    }
+    for (let i = 1; i <= BOOKING_NOTICE_READ_ATTEMPTS; i += 1) {
+      try {
+        return await this.d.noticeReader.get(e.orderId);
+      } catch {
+        if (i === BOOKING_NOTICE_READ_ATTEMPTS) {
+          await this.#hold(e);
+          return 'HELD';
+        }
+      }
+    }
+    return undefined;
+  }
+
+  async #readCatalog(e: BookingConfirmedEvent, tierIds: readonly string[]): Promise<Awaited<ReturnType<NoticeCatalogView['getBookingNotice']>> | 'HELD' | undefined> {
+    if (!this.d.catalog) {
+      await this.#hold(e);
+      return 'HELD';
+    }
+    for (let i = 1; i <= BOOKING_NOTICE_READ_ATTEMPTS; i += 1) {
+      try {
+        const catalog = await this.d.catalog.getBookingNotice(e.eventId, tierIds);
+        // 정본 §4.9.1: 공연명·장소·회차 시각을 읽지 못하면 작업을 만들지 않고 재시도한다.
+        if (!catalog || !catalog.productionName || !catalog.venueName || !catalog.eventStartsAt) {
+          if (i === BOOKING_NOTICE_READ_ATTEMPTS) {
+            await this.#hold(e);
+            return 'HELD';
+          }
+          continue;
+        }
+        return catalog;
+      } catch {
+        if (i === BOOKING_NOTICE_READ_ATTEMPTS) {
+          await this.#hold(e);
+          return 'HELD';
+        }
+      }
+    }
+    return undefined;
+  }
+
+  async #hold(e: BookingConfirmedEvent): Promise<void> {
+    this.#held.add(e.eventKey);
+    await this.d.heldEvents?.hold(
+      {
+        eventKey: e.eventKey,
+        kind: 'BOOKING_CONFIRMED',
+        payload: { eventKey: e.eventKey, orderId: e.orderId },
+        attempts: BOOKING_NOTICE_READ_ATTEMPTS,
+        ...(e.partition !== undefined ? { partition: e.partition } : {}),
+        ...(e.kafkaOffset !== undefined ? { kafkaOffset: e.kafkaOffset } : {}),
+      },
+      new Date(this.d.clock.now()),
+    );
+  }
+
+  private tradeVars(e: TradeNoticeEvent): Vars {
+    const raw: Vars = {};
+    if (e.fanNoticeReason !== undefined) raw.fanNoticeReason = e.fanNoticeReason;
+    if (e.refundAmount !== undefined) raw.refundAmount = e.refundAmount;
+    if (e.postponedTo !== undefined) raw.postponedTo = e.postponedTo;
+    if (e.refundWindowClosesAt !== undefined) raw.refundWindowClosesAt = e.refundWindowClosesAt;
+    return assertVars(e.type, raw);
+  }
+
+  private async enqueue(o: { kind: FanNoticeKind; targetId: string; accountId: string; channel: NotificationChannel; vars: Vars; dedupKey: string; nextAttemptAt?: Date; expiresAt?: Date; templateVersion?: string }): Promise<'created' | 'duplicate'> {
+    const now = new Date(this.d.clock.now());
+    const vars = assertVars(o.kind, o.vars);
+    const job: NotificationJob = {
+      dedupKey: o.dedupKey,
+      kind: o.kind,
+      targetId: o.targetId,
+      accountId: o.accountId,
+      channel: o.channel,
+      vars,
+      ...(o.templateVersion !== undefined ? { templateVersion: o.templateVersion } : {}),
+      status: 'PENDING',
+      attempts: 0,
+      nextAttemptAt: o.nextAttemptAt ?? now,
+      leaseUntil: null,
+      expiresAt: o.expiresAt ?? new Date(now.getTime() + DAY),
+      createdAt: now,
+    };
+    if (isSubscriptionNotice(o.kind) && o.channel === 'EMAIL' && !vars.body && !vars.title) {
+      // 신청 알림 문안은 부르는 쪽이 정한다. 비어 있으면 조용히 보내지 않는다
+      throw new FanNotifyProblem('INVALID', '신청 알림에는 문안이 필요합니다');
+    }
+    // 대표 작업과 알림함 한 행을 같은 트랜잭션에 쓴다. SMS 대체·흡수 계정 통지는 대표 작업이 아니므로 작업만 쓴다
+    const writer = this.d.jobWriter;
+    const inbox = writer ? notificationInboxRecordForJob(job, uuidv7(this.d.clock)) : null;
+    const r = writer && inbox ? await writer.enqueueWithInbox(job, inbox, now) : await this.d.store.enqueue(job, now);
+    return r.created ? 'created' : 'duplicate';
+  }
+}
+
+/** 웹 푸시만 쓰는 새 ID. 시험이 값 모양을 본다 */
+export const newJobId = newId;

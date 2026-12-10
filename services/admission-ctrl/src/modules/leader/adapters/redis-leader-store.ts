@@ -4,8 +4,9 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { type HotRedis, type RedisScript, redisScript } from '@peaket/platform';
 import { ADMISSION_REDIS, WAIT_REDIS } from '../../batch/index.js';
 import { BATCH_RESULT_DELAY_MS, CALLS_KEEP_MS, DISPERSAL_MS, LATE_DISPERSAL_MS, RATIO_WINDOW_MAX_MS, RATIO_WINDOW_MIN_MS, RB05_CONFIRM_WAIT_MS, SCAN_BUDGET, SOON_STALE_MS } from '../domain/plan.js';
-import type { CloseInput, CloseResult, Control, EventPlan, LeaderStore, Rb05Confirm, Rb05Input, Rb05Result, TickInput, TickResult } from '../domain/ports.js';
-import { BUMP_LUA, CLOSE_LUA, RB05_CLEAR_LUA, RB05_LUA, RB05_MARK_LUA, TICK_LUA } from './leader-lua.js';
+import { isManualFixed, MEMORY_FIELDS } from '../domain/aimd.js';
+import type { ArrivalCloseInput, ArrivalCloseResult, CloseInput, CloseResult, Control, EventPlan, LeaderControlResult, LeaderControlStoreWrite, LeaderStore, Rb05Confirm, Rb05Input, Rb05Result, TickInput, TickResult } from '../domain/ports.js';
+import { ARRIVAL_CLOSE_LUA, BUMP_LUA, CLOSE_LUA, CONTROL_WRITE_LUA, PLATFORM_BUMP_LUA, PLATFORM_CHECK_LUA, RB05_CLEAR_LUA, RB05_LUA, RB05_MARK_LUA, TICK_LUA } from './leader-lua.js';
 
 export const keys = {
   leader: (e: string) => `q:{event:${e}}:leader`,
@@ -26,23 +27,39 @@ export const keys = {
   batchDone: (e: string) => `q:{event:${e}}:batch_done`,
   batchMembers: (e: string) => `q:{event:${e}}:batch_members:1`,
   lobbyMembers: (e: string) => `q:{event:${e}}:lobby_members`,
+  shuffle: (e: string) => `q:{event:${e}}:shuffle`,
   epoch: (e: string) => `q:{event:${e}}:epoch`,
+  /** 진입 Degraded의 도착 시각 칸(진입 Lua가 떼고 리더가 닫는다, ADR-0223) */
+  arrSlots: (e: string) => `q:{event:${e}}:arr_slots`,
   /** 대기 화면에 싣는 제어 상태(queue-svc가 쓴다): 판매 상태 saleState, soldOutLastSeq(ADR-0122) */
   notice: (e: string) => `q:{event:${e}}:notice`,
   /** 진행 중인 회차 목록(queue-svc가 일정 사본을 읽을 때 넣는다, ADR-0182 결정 2) */
   events: () => 'q:{admission}:events',
+  /** 회차와 무관한 리더 상태(명령 11 autoStopped, ADR-0226 결정 7, 전체 범위 명령 3 allPaused, ADR-0365 결정 6) */
+  platformCtl: () => 'q:{admission}:ctl',
+  /** 회차와 무관한 리더 세대(전체 범위 제어 쓰기의 펜싱, ADR-0365 결정 5) */
+  platformLeader: () => 'q:{admission}:leader',
 };
 
 const BUMP = redisScript(BUMP_LUA);
 const TICK = redisScript(TICK_LUA);
 const CLOSE = redisScript(CLOSE_LUA);
+const ARRIVAL_CLOSE = redisScript(ARRIVAL_CLOSE_LUA);
 const RB05 = redisScript(RB05_LUA);
 const RB05_MARK = redisScript(RB05_MARK_LUA);
 const RB05_CLEAR = redisScript(RB05_CLEAR_LUA);
+const CONTROL_WRITE = redisScript(CONTROL_WRITE_LUA);
+const PLATFORM_BUMP = redisScript(PLATFORM_BUMP_LUA);
+const PLATFORM_CHECK = redisScript(PLATFORM_CHECK_LUA);
 
 const str = (v: unknown): string | null => (v === null || v === undefined ? null : Buffer.isBuffer(v) ? v.toString('utf8') : String(v));
 const int = (v: string | null | undefined): number | null => (v !== null && v !== undefined && /^\d{1,16}$/.test(v) ? Number(v) : null);
 const bit = (v: unknown): 0 | 1 => (Number(v) === 1 ? 1 : 0);
+/** pgKey·pgTps는 둘 다 맞을 때만 쓴다(틀리면 결제사 상한을 걸지 않는다, ADR-0226 결정 9) */
+function pgOf(key: string | null, tps: string | null): { pgKey?: string; pgTps?: number } {
+  const t = int(tps);
+  return key && /^[A-Za-z0-9_-]{1,32}$/.test(key) && t !== null && t >= 1 ? { pgKey: key, pgTps: t } : {};
+}
 
 function fieldsOf(raw: unknown): Record<string, string> {
   if (Array.isArray(raw)) {
@@ -63,10 +80,16 @@ export class RedisLeaderStore implements LeaderStore {
 
   async activeEvents(nowMs: number): Promise<string[]> {
     const k = keys.events();
-    await this.redis.command(['ZREMRANGEBYSCORE', k, '-inf', `(${nowMs}`], { key: k });
-    const ids = (await this.redis.command(['ZRANGE', k, '0', '-1'], { key: k })) as unknown[];
+    // 그림자도 이 경로를 읽으므로 지우지 않는다(읽기 전용 ACL). 지우기는 리더의 pruneEvents가 맡는다
+    const ids = (await this.redis.command(['ZRANGEBYSCORE', k, `(${nowMs}`, '+inf'], { key: k })) as unknown[];
     // 해시 태그를 깨는 값은 받지 않는다(queue-svc가 넣을 때 이미 거른다)
     return ids.map((x) => str(x)!).filter((id) => /^[A-Za-z0-9_-]{1,64}$/.test(id));
+  }
+
+  /** 리더만 부르는 만료 회차 정리(그림자는 부르지 않는다) */
+  async pruneEvents(nowMs: number): Promise<void> {
+    const k = keys.events();
+    await this.redis.command(['ZREMRANGEBYSCORE', k, '-inf', `(${nowMs}`], { key: k });
   }
 
   async schedule(eventId: string): Promise<EventPlan | null> {
@@ -79,19 +102,55 @@ export class RedisLeaderStore implements LeaderStore {
     if (f.lobbyShuffle === '0' && f.openBatch === '0') return null;
     const window = f.batchWindowMs === undefined ? undefined : int(f.batchWindowMs);
     if (window === null || (window !== undefined && (window < 1 || window > 60_000))) return null;
-    return { opensAtMs, startsAtMs, lobbyShuffle: f.lobbyShuffle === '1', openBatch: f.openBatch === '1', ...(window !== undefined ? { batchWindowMs: window } : {}) };
+    const pg = pgOf(f.pgKey ?? null, f.pgTps ?? null);
+    const shuffleKey = keys.shuffle(eventId);
+    const [round1, roundLobby] = ((await this.redis.command(['HMGET', shuffleKey, 'round:1', 'round:lobby'], { key: shuffleKey })) as unknown[]).map(str);
+    const batchRound = int(round1 ?? undefined);
+    const lobbyRound = int(roundLobby ?? undefined);
+    return { opensAtMs, startsAtMs, lobbyShuffle: f.lobbyShuffle === '1', openBatch: f.openBatch === '1', ...(window !== undefined ? { batchWindowMs: window } : {}), ...(batchRound !== null ? { batchRound } : {}), ...(lobbyRound !== null ? { lobbyRound } : {}), ...pg };
   }
 
   async control(eventId: string, nowMs: number): Promise<Control> {
     const k = keys.ctl(eventId);
-    const [target, until, admitPaused, admitUntil, salePaused, suspended] = ((await this.redis.command(['HMGET', k, 'target', 'targetUntil', 'admitPaused', 'admitPausedUntil', 'paused', 'suspended'], { key: k })) as unknown[]).map(str);
+    const raw = ((await this.redis.command(['HMGET', k, 'target', 'targetUntil', 'admitPaused', 'admitPausedUntil', 'paused', 'suspended', 'aimdResumeAt', 'pgKey', 'pgTps', ...MEMORY_FIELDS], { key: k })) as unknown[]).map(str);
+    const [target, until, admitPaused, admitUntil, salePaused, suspended, resumeAt, pgKey, pgTps] = raw;
+    const memory: Record<string, string | null> = {};
+    MEMORY_FIELDS.forEach((name, i) => (memory[name] = raw[9 + i] ?? null));
     const t = int(target);
-    const u = int(until);
-    const fixed = t !== null && (u === null || nowMs < u);
+    const operator = { value: t, untilMs: int(until), resumeAtMs: int(resumeAt) };
+    const manualEndedAt = int(memory.manualEndedAt);
     // 입장 일시정지·판매 일시정지(명령 3)·판매 중지 가운데 하나라도 참이면 serving 전진을 멈춘다(ADR-0123)
     const au = int(admitUntil);
     const admit = admitPaused === '1' && (au === null || nowMs < au);
-    return { ...(fixed ? { target: t } : {}), paused: admit || salePaused === '1' || suspended === '1' };
+    return { ...(t !== null && isManualFixed(operator, manualEndedAt, nowMs) ? { target: t } : {}), paused: admit || salePaused === '1' || suspended === '1', operator, memory, ...pgOf(pgKey ?? null, pgTps ?? null) };
+  }
+
+  async platformControl(): Promise<{ autoStopped: boolean; allPaused: boolean; pgKey?: string; pgTps?: number }> {
+    const k = keys.platformCtl();
+    const [autoStopped, allPaused, pgKey, pgTps] = ((await this.redis.command(['HMGET', k, 'autoStopped', 'allPaused', 'pgKey', 'pgTps'], { key: k })) as unknown[]).map(str);
+    // 전체 범위 명령 6 대체 결제사 전환의 묶음(ADR-0366 결정 4). 회차 ctl과 같은 규칙으로 둘 다 맞을 때만 싣는다
+    return { autoStopped: autoStopped === '1', allPaused: allPaused === '1', ...pgOf(pgKey ?? null, pgTps ?? null) };
+  }
+
+  async bumpPlatform(gen: number): Promise<'OK' | 'FENCED'> {
+    const r = (await this.redis.evalScript(PLATFORM_BUMP, [keys.platformLeader()], [String(gen)])) as unknown[];
+    return str(r[0]) === 'FENCED' ? 'FENCED' : 'OK';
+  }
+
+  async checkPlatform(gen: number): Promise<'OK' | 'FENCED'> {
+    const r = (await this.redis.evalScript(PLATFORM_CHECK, [keys.platformLeader()], [String(gen)])) as unknown[];
+    return str(r[0]) === 'FENCED' ? 'FENCED' : 'OK';
+  }
+
+  async applyControl(w: LeaderControlStoreWrite): Promise<LeaderControlResult> {
+    const ks = w.eventId !== undefined ? [keys.leader(w.eventId), keys.ctl(w.eventId)] : [keys.platformLeader(), keys.platformCtl()];
+    const pairs = Object.entries(w.set);
+    const args = [String(w.gen), w.revField, w.cmdField, String(w.version), w.commandId, String(w.keepUntilMs ?? 0), String(pairs.length), ...pairs.flat(), ...w.del];
+    const r = (await this.redis.evalScript(CONTROL_WRITE, ks, args)) as unknown[];
+    if (str(r[0]) === 'FENCED') return { kind: 'FENCED' };
+    const applied = Number(str(r[1]));
+    if (str(r[0]) !== 'OK' || !Number.isSafeInteger(applied)) throw new Error('제어 쓰기 Lua가 모르는 값을 돌려줬다');
+    return { kind: 'OK', appliedVersion: applied, changed: str(r[2]) === '1' };
   }
 
   async bump(eventId: string, gen: number, keepUntilMs: number): Promise<'OK' | 'FENCED'> {
@@ -116,17 +175,19 @@ export class RedisLeaderStore implements LeaderStore {
       CALLS_KEEP_MS,
       DISPERSAL_MS,
       LATE_DISPERSAL_MS,
-      BATCH_RESULT_DELAY_MS,
+      i.batchResultDelayMs ?? BATCH_RESULT_DELAY_MS,
       SCAN_BUDGET,
       i.saleEndMs,
       RATIO_WINDOW_MIN_MS,
       RATIO_WINDOW_MAX_MS,
       i.saleStateFallback,
+      i.lobbyResultAtMs ?? 0,
+      ...Object.entries(i.fields ?? {}).flat(),
     ].map(String);
     const r = (await this.redis.evalScript(TICK, ks, args)) as unknown[];
     if (str(r[0]) === 'FENCED') return { kind: 'FENCED' };
     const n = (k: number) => Number(r[k]);
-    return { kind: 'OK', serving: n(1), advanced: n(2), slots: n(3), soon: n(4), inFlight: n(5), dropped: n(6), lobbyMarked: bit(r[7]), batchMarked: bit(r[8]), batchPublished: bit(r[9]), repair: bit(r[10]), ratio: n(11) / 1000, saleState: str(r[12])! };
+    return { kind: 'OK', serving: n(1), advanced: n(2), slots: n(3), soon: n(4), inFlight: n(5), dropped: n(6), lobbyMarked: bit(r[7]), batchMarked: bit(r[8]), batchPublished: bit(r[9]), repair: bit(r[10]), lobbyPublished: bit(r[14]), lobbyRepair: bit(r[15]), gated: bit(r[16]), ratio: n(11) / 1000, saleState: str(r[12])!, waiting: n(13) };
   }
 
   async close(i: CloseInput): Promise<CloseResult> {
@@ -135,6 +196,12 @@ export class RedisLeaderStore implements LeaderStore {
     const args = [i.gen, i.keepUntilMs, i.opensAtMs, i.closeAtMs, i.lobbyShuffle ? 1 : 0, i.openBatch ? 1 : 0].map(String);
     const r = (await this.redis.evalScript(CLOSE, ks, args)) as unknown[];
     return str(r[0]) as CloseResult;
+  }
+
+  async closeArrivalSlots(i: ArrivalCloseInput): Promise<ArrivalCloseResult> {
+    const e = i.eventId;
+    const r = (await this.redis.evalScript(ARRIVAL_CLOSE, [keys.leader(e), keys.arrSlots(e), keys.removed(e), keys.skipped(e), keys.epoch(e)], [String(i.gen), String(i.keepUntilMs)])) as unknown[];
+    return { kind: str(r[0]) as ArrivalCloseResult['kind'], slots: Number(r[1] ?? 0), returned: Number(r[2] ?? 0) };
   }
 
   async rb05(i: Rb05Input): Promise<Rb05Result> {

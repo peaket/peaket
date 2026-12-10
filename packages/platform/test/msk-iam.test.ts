@@ -146,3 +146,29 @@ describe('Kafka 공용 설정 함수의 MSK IAM(SASL_SSL·OAUTHBEARER)', () => {
     expect(kafkaAuthFromEnv('purchase-svc', { PEAKET_ENV: 'ci' })).toBeUndefined();
   });
 });
+
+// 데모의 명시 평문(F-03-7-demo 감독 결정 D-1, 소유자 결정 2026-12-04): PEAKET_KAFKA_AUTH=plaintext는 local·ci·demo에서만 평문을 고른다.
+// 값이 비면 demo는 여전히 시작 실패(위 시험 그대로)이고, staging·prod 등 다른 환경의 plaintext는 시작 실패다(전송 구간 암호화 강제, docs/architecture.md §8.3).
+describe('ST-T14 ④ 데모의 명시 평문 Kafka', () => {
+  test('ST-T14 ④ demo는 PEAKET_KAFKA_AUTH=plaintext를 적어야만 평문이고 staging·prod의 plaintext는 시작 실패', () => {
+    // ① 명시 평문을 받는 환경: local·ci·demo는 인증 묶음 없이(평문) 붙는다
+    for (const env of ['demo', 'local', 'ci']) {
+      expect(kafkaAuthFromEnv('ops-svc', { PEAKET_ENV: env, PEAKET_KAFKA_AUTH: 'plaintext' }), `PEAKET_ENV=${env}`).toBeUndefined();
+    }
+    // ② 그 밖 환경의 plaintext는 조용히 평문으로 붙지 않고 시작에서 실패한다(환경 값이 없어도 같다)
+    for (const env of ['staging', 'prod', 'production', 'qa']) {
+      expect(() => kafkaAuthFromEnv('ops-svc', { PEAKET_ENV: env, PEAKET_KAFKA_AUTH: 'plaintext' }), `PEAKET_ENV=${env}`).toThrow(/PEAKET_KAFKA_AUTH/);
+    }
+    expect(() => kafkaAuthFromEnv('ops-svc', { PEAKET_KAFKA_AUTH: 'plaintext' })).toThrow(/PEAKET_KAFKA_AUTH/);
+    // ③ 값이 비면 demo는 지금처럼 시작 실패다(조용한 평문 폴백 없음). 빈 글자도 빠진 값과 같다
+    expect(() => kafkaAuthFromEnv('ops-svc', { PEAKET_ENV: 'demo' })).toThrow(/PEAKET_KAFKA_AUTH/);
+    expect(() => kafkaAuthFromEnv('ops-svc', { PEAKET_ENV: 'demo', PEAKET_KAFKA_AUTH: '' })).toThrow(/PEAKET_KAFKA_AUTH/);
+    // ④ 철자가 다른 값은 demo에서도 받지 않는다(정확히 plaintext만)
+    for (const kind of ['plain', 'PLAINTEXT', 'none']) {
+      expect(() => kafkaAuthFromEnv('ops-svc', { PEAKET_ENV: 'demo', PEAKET_KAFKA_AUTH: kind }), `PEAKET_KAFKA_AUTH=${kind}`).toThrow(/PEAKET_KAFKA_AUTH/);
+    }
+    // ⑤ demo의 msk-iam 갈래는 그대로다(작업자 전용 역할·고정 세션 이름)
+    const auth = kafkaAuthFromEnv('ops-svc', { PEAKET_ENV: 'demo', PEAKET_KAFKA_AUTH: 'msk-iam', PEAKET_KAFKA_MSK_ROLE_ARN: ROLE, AWS_REGION: 'ap-northeast-2' });
+    expect([auth?.mechanism, auth?.sessionName]).toEqual(['msk-iam', 'ops-svc-demo']);
+  });
+});

@@ -3,21 +3,26 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
-import { createService, fakeClock, PROBLEM_TYPE_BASE, purchaseMac, purchaseMacInput } from '@peaket/platform';
-import { PostV1EventsEventIdHoldsBody, PostV1EventsEventIdHoldsResponse } from '@peaket/contracts/openapi/seats';
+import { contractRouteSchema, createService, DEADLINE_HEADER, fakeClock, PROBLEM_TYPE_BASE, purchaseMac, purchaseMacInput } from '@peaket/platform';
+import { CreateEventHoldBody, CreateEventHoldParams, CreateEventHoldResponse } from '@peaket/contracts/openapi/seats';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import {
   HOLD_PROBLEMS,
   HOLD_TTL_MS,
   type HoldInput,
+  HoldParams,
   HoldRequest,
   HoldResponseBody,
   KEEP_AFTER_SALE_END_MS,
+  KEY_PART,
   MemoryPurchaseSessions,
   MemorySeatMap,
   MemorySeatStore,
   RecordingHoldAttempts,
+  SeatBehaviorReporter,
+  type BehaviorSignalRecord,
+  type SeatCallOptions,
   type SeatStore,
   SeatStoreUnavailable,
 } from '../src/modules/inventory/index.js';
@@ -25,37 +30,55 @@ import { account, DAY, newEvent, ref, type ReplayInput, type ReplayPort, replayO
 
 const NOW = Date.parse('2026-11-04T03:00:00.000Z');
 const KEY = Buffer.alloc(32, 9);
-const quiet = new Writable({ write: (_c, _e, cb) => cb() });
+/** 서비스 로그(한 줄에 JSON 하나). 계정 ID가 든 키 이름이 로그에 남지 않는지 본다([ASVS v5.0.0-16.2.5]) */
+const logLines: string[] = [];
+const quiet = new Writable({
+  write: (c, _e, cb) => {
+    for (const l of String(c).split('\n')) if (l) logLines.push(l);
+    cb();
+  },
+});
 const clock = fakeClock({ now: NOW });
 const inner = new MemorySeatStore(clock);
 const seatMap = new MemorySeatMap();
 const sessions = new MemoryPurchaseSessions();
 const attempts = new RecordingHoldAttempts();
+const behaviorSignals: BehaviorSignalRecord[] = [];
+// 좌석 화면 행동 요약(B-T19): 표시는 늘 처음이고, 내보낸 것을 모은다
+const seatBehavior = new SeatBehaviorReporter({ claims: { claimSeatBehavior: async () => true }, signals: { record: (r) => void behaviorSignals.push(r) }, clock: fakeClock({ now: Date.UTC(2026, 10, 9, 3, 0, 0) }), after: (w) => void w() });
 /** 홀드 Lua 호출 수(S-T30: 잘못된 입력은 저장소에 닿지 않는다) */
 const holdCalls: HoldInput[] = [];
+/** 홀드 Lua 호출의 둘째 인자(호출 마감, PRF-135) */
+const holdOptions: (SeatCallOptions | undefined)[] = [];
 let failWith: unknown;
 /** 재생 읽기 호출(앱 쪽 거절 전, 추천 적용 2026-11-04) */
 const replays: ReplayInput[] = [];
+/** 재생 읽기에 끼울 실패(PRF-135 재생 읽기 일시 장애) */
+let replayFailWith: unknown;
 const store: SeatStore & ReplayPort = {
-  hold: async (i) => {
+  hold: async (i: HoldInput, o?: SeatCallOptions) => {
     holdCalls.push(i);
+    holdOptions.push(o);
     if (failWith !== undefined) throw failWith;
     return inner.hold(i);
   },
+  holdAuto: (i, o) => inner.holdAuto(i, o),
+  autoCursor: (eventId, field) => inner.autoCursor(eventId, field),
   openSale: (i) => inner.openSale(i),
-  replay: async (i) => {
+  replay: async (i: ReplayInput) => {
     replays.push(i);
+    if (replayFailWith !== undefined) throw replayFailWith;
     return replayOf(inner)(i);
   },
 };
 /** 409 seat-already-held의 제목: 내 좌석을 새 키로 다시 누른 경우도 있어 '다른 분이 먼저'가 아닌 중립 문구다(추천 적용 2026-11-04) */
-const CONFLICT_TITLE = '이미 잡힌 좌석이 있습니다';
+const CONFLICT_TITLE = '좌석이 이미 선택되었습니다';
 
 let svc: Awaited<ReturnType<typeof createService>>;
 beforeAll(async () => {
   svc = await createService({
     name: 'purchase-svc',
-    module: AppModule.register({ memory: true, store, seatMap, attempts, sessions }),
+    module: AppModule.register({ memory: true, store, seatMap, attempts, sessions, seatBehavior }),
     purchaseSessions: sessions,
     env: { PEAKET_ENV: 'ci' },
     clock,
@@ -88,7 +111,12 @@ async function world(o: { saleEndsAtMs?: number; limit?: number; map?: boolean; 
 
 let seq = 0;
 /** 서명한 홀드 요청. key가 null이면 Idempotency-Key를 싣지 않는다 */
-function post(eventId: string, payload: string, f: Fan, o: { key?: string | null; url?: string; macKey?: Buffer; login?: string; on?: Awaited<ReturnType<typeof createService>> } = {}) {
+function post(
+  eventId: string,
+  payload: string,
+  f: Fan,
+  o: { key?: string | null; url?: string; macKey?: Buffer; login?: string; on?: Awaited<ReturnType<typeof createService>>; headers?: Record<string, string> } = {},
+) {
   const url = o.url ?? `/v1/events/${eventId}/holds`;
   seq += 1;
   const mac = purchaseMac(o.macKey ?? KEY, purchaseMacInput('POST', url, seq, Buffer.from(payload, 'utf8')));
@@ -102,6 +130,7 @@ function post(eventId: string, payload: string, f: Fan, o: { key?: string | null
     'x-purchase-mac': mac,
   };
   if (o.key !== null) headers['idempotency-key'] = o.key ?? randomUUID();
+  Object.assign(headers, o.headers);
   return (o.on ?? svc).http.inject({ method: 'POST', url, headers, payload });
 }
 const seats = (...ids: string[]) => JSON.stringify({ seatIds: ids });
@@ -130,6 +159,21 @@ describe('201 홀드', () => {
     expect(r.payload).toContain(`"fencingToken":${NOW * 1000}`);
     expect(body.fencingToken).toBe(NOW * 1000);
     expect(String(body.expiresAt)).toMatch(/T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  });
+
+  test('[B-T19] ⑥ 게이트웨이가 넘긴 pid로 행동 요약을 BehaviorSignal로 내고, 정해지지 않은 칸은 400이다', async () => {
+    const { eventId, fan } = await world();
+    const f = fan(1);
+    behaviorSignals.length = 0;
+    const payload = JSON.stringify({ seatIds: ['A01'], behavior: { v: 1, windowMs: 1_000, pointerMoves: 3 } });
+    const ok = await post(eventId, payload, f, { headers: { 'x-user-pid': 'pid-b19' } });
+    expect(ok.statusCode).toBe(201);
+    await new Promise((r) => setImmediate(r));
+    expect(behaviorSignals).toHaveLength(1);
+    expect(behaviorSignals[0]).toMatchObject({ screen: 'SEAT', pid: 'pid-b19', eventId, features: { v: 1, windowMs: 1_000, pointerMoves: 3 } });
+    const bad = await post(eventId, JSON.stringify({ seatIds: ['A02'], behavior: { v: 1, windowMs: 1, path: [[1, 2]] } }), f, { headers: { 'x-user-pid': 'pid-b19' } });
+    expect(bad.statusCode).toBe(400);
+    expect(behaviorSignals).toHaveLength(1);
   });
 
   test('ST24_① 같은 키로 다시 보내면 같은 201이고(행동 요약이 달라도) 좌석·보유 수·Stream·시도 기록이 늘지 않는다', async () => {
@@ -190,18 +234,19 @@ describe('400 모양 검사(저장소에 닿기 전)', () => {
     expect(json(ten).type).toBe(problem('purchase-limit-exceeded'));
   });
 
-  test('FR010_ auto를 보내면 seatIds가 함께 있어도 400 auto-assign-not-supported와 detail(지금은 좌석 지정만 받는다)이다', async () => {
-    const { eventId, fan, ev } = await world();
+  test('FR010_ auto만 보내면 자동 배정 201(assignResult FIRST)이고, seatIds와 함께 보내면 400 auto-condition-invalid다', async () => {
+    const { eventId, fan } = await world();
     const f = fan(1);
-    const calls = holdCalls.length;
-    const auto = { firstTierId: 'R', count: 2 };
-    for (const payload of [JSON.stringify({ auto }), JSON.stringify({ seatIds: ['A01'], auto })]) {
-      const r = await post(eventId, payload, f);
-      expect(r.statusCode).toBe(400);
-      expect(json(r)).toMatchObject({ type: problem('auto-assign-not-supported'), status: 400, title: HOLD_PROBLEMS.AUTO_NOT_SUPPORTED.title, detail: '지금은 좌석 지정(seatIds)만 받습니다' });
-    }
-    expect(holdCalls.length).toBe(calls);
-    untouched(ev());
+    const auto = { firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false };
+    const ok = await post(eventId, JSON.stringify({ auto }), f);
+    expect(ok.statusCode).toBe(201);
+    expect(json(ok)).toMatchObject({ assignResult: 'FIRST', seatIds: ['A01', 'A02'] });
+    const both = await post(eventId, JSON.stringify({ seatIds: ['A01'], auto }), f);
+    expect(both.statusCode).toBe(400);
+    expect(json(both)).toMatchObject({ type: problem('auto-condition-invalid'), status: 400, detail: 'seatIds와 auto 가운데 하나만 보냅니다' });
+    const unknown = await post(eventId, JSON.stringify({ auto: { ...auto, firstTierId: 'NOPE' } }), f);
+    expect(unknown.statusCode).toBe(400);
+    expect(json(unknown).type).toBe(problem('auto-condition-invalid'));
   });
 
   test('FR010_ seatIds도 auto도 없으면 400(about:blank, detail 없음)이다', async () => {
@@ -413,25 +458,130 @@ describe('업무 거절', () => {
     untouched(ev());
   });
 
-  test('FR010_ 인증 훅을 지난 뒤 구매 세션이 끝났으면 쓰임새의 401이고 WWW-Authenticate(Cookie realm="peaket")·이름 없는 본문이며 시도 기록이 없다', async () => {
+  test('BAT028_인증 훅이 읽은 세션을 홀드가 재사용하므로 두 번째 get을 부르지 않는다', async () => {
     const { eventId, fan, ev } = await world();
     const f = fan(1);
-    // 인증 훅(resolve·advance)은 지나고 쓰임새의 세션 읽기(get)만 비게 한다
     const get = sessions.get.bind(sessions);
-    sessions.get = async () => undefined;
-    const calls = holdCalls.length;
-    const recs = attempts.records.length;
+    let gets = 0;
+    sessions.get = async () => {
+      gets += 1;
+      return undefined;
+    };
     try {
       const r = await post(eventId, seats('A01'), f);
-      expect(r.statusCode).toBe(401);
-      expect(r.headers['www-authenticate']).toBe('Cookie realm="peaket"');
+      expect(r.statusCode).toBe(201);
       expect(r.headers['cache-control']).toBe('no-store');
-      expect(json(r)).toMatchObject({ type: 'about:blank', status: 401 });
     } finally {
       sessions.get = get;
     }
+    // 인증(resolve)이 읽은 세션 스냅샷을 쓴다. 예전에는 쓰임새가 한 번 더 읽었다
+    expect(gets).toBe(0);
+    expect(ev().stream).toHaveLength(1);
+  });
+});
+
+describe('좌석 Redis 호출 마감(guidelines §5, seat-hold.md §3 좌석 Redis 호출 마감, PRF-135)', () => {
+  test('NFR003_ 남은 시간 머리(x-peaket-deadline-ms)가 4ms면 좌석 Redis를 부르지 않고 504 deadline-exceeded(문제 상세, Retry-After 없음, 캐시하지 않음)이며 시도 기록 ERROR 하나다. 5ms면 잡는다', async () => {
+    const { eventId, fan, ev } = await world();
+    const f = fan(1);
+    const calls = holdCalls.length;
+    const recs = attempts.records.length;
+    const r = await post(eventId, seats('A01'), f, { headers: { [DEADLINE_HEADER]: '4' } });
+    expect(r.statusCode).toBe(504);
+    expect(r.headers['content-type']).toMatch(/^application\/problem\+json/);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(r.headers['retry-after']).toBeUndefined();
+    expect(json(r)).toMatchObject({ type: problem('deadline-exceeded'), status: 504, title: HOLD_PROBLEMS.DEADLINE_EXCEEDED.title });
     expect(holdCalls.length).toBe(calls);
-    expect(attempts.records.length).toBe(recs);
+    expect(attempts.records.slice(recs).map((a) => a.result)).toEqual(['ERROR']);
+    untouched(ev());
+    const ok = await post(eventId, seats('A01'), f, { headers: { [DEADLINE_HEADER]: '5' } });
+    expect(ok.statusCode).toBe(201);
+  });
+
+  test('NFR003_ 홀드 Lua를 부를 때 마감은 min(남은 시간, 100ms)이다(머리 60 → 60ms, 머리 없음 → 서비스 상한 15초라 100ms)', async () => {
+    const { eventId, fan } = await world();
+    const f = fan(1);
+    const from = holdOptions.length;
+    expect((await post(eventId, seats('A01'), f, { headers: { [DEADLINE_HEADER]: '60' } })).statusCode).toBe(201);
+    expect((await post(eventId, seats('A02'), f)).statusCode).toBe(201);
+    expect(holdOptions.slice(from)).toEqual([{ deadlineMs: 60 }, { deadlineMs: 100 }]);
+  });
+});
+
+describe('메모리 부족과 재생 읽기 일시 장애(503, seat-hold.md §3·§9, PRF-135)', () => {
+  test('NFR015_ 좌석 Redis 메모리 부족이면 503 seat-store-unavailable과 Retry-After 2이고, 본문·머리는 일시 장애와 같다(까닭 oom을 응답에 싣지 않는다) [ASVS v5.0.0-16.3.4]', async () => {
+    const { eventId, fan } = await world();
+    const answer = async (err: unknown, k: number) => {
+      failWith = err;
+      try {
+        return await post(eventId, seats('A01'), fan(k));
+      } finally {
+        failWith = undefined;
+      }
+    };
+    const oom = await answer(new SeatStoreUnavailable(new Error("OOM command not allowed when used memory > 'maxmemory'."), 'oom'), 1);
+    const down = await answer(new SeatStoreUnavailable(new Error('down')), 2);
+    for (const r of [oom, down]) {
+      expect(r.statusCode).toBe(503);
+      expect(r.headers['retry-after']).toBe('2');
+      expect(r.headers['content-type']).toMatch(/^application\/problem\+json/);
+    }
+    const shape = (r: { payload: string }) => {
+      const { type, status, title, detail } = json(r);
+      return { keys: Object.keys(json(r)).sort(), type, status, title, detail };
+    };
+    expect(shape(oom)).toEqual(shape(down));
+    expect(json(oom)).toMatchObject({ type: problem('seat-store-unavailable'), status: 503, title: HOLD_PROBLEMS.STORE_UNAVAILABLE.title });
+    expect(oom.payload).not.toMatch(/oom|maxmemory|reason/i);
+    expect(Object.keys(oom.headers).filter((h) => /reason/i.test(h))).toEqual([]);
+  });
+
+  test('NFR015_ 재생 읽기가 일시 장애면 판매 종료 410·좌석맵에 없는 좌석 422 대신 503 seat-store-unavailable과 Retry-After다(같은 키로 다시 보내 처음 201을 받게)', async () => {
+    const ended = await world({ saleEndsAtMs: NOW });
+    const open = await world();
+    replayFailWith = new SeatStoreUnavailable(new Error('down'));
+    try {
+      for (const [w, ids] of [
+        [ended, ['A01']],
+        [open, ['Z99']],
+      ] as const) {
+        const before = replays.length;
+        const r = await post(w.eventId, seats(...ids), w.fan(1));
+        expect({ ids, status: r.statusCode }).toEqual({ ids, status: 503 });
+        expect(r.headers['retry-after']).toBe('2');
+        expect(json(r).type).toBe(problem('seat-store-unavailable'));
+        expect(replays.length).toBe(before + 1);
+      }
+    } finally {
+      replayFailWith = undefined;
+    }
+  });
+});
+
+describe('좌석 Lua 오류의 500(로그에는 키 종류만, seat-hold.md §3 쓰기 전 지킴, BUILD_ORDER PRF-135)', () => {
+  test('ST4_ 홀드 Lua가 쓰기 전 지킴 오류(PEAKET_CORRUPT_KEY 보유 수 키)로 끝나면 500이고, 응답과 서비스 로그 어디에도 계정 ID가 든 키 이름이 없다 [ASVS v5.0.0-16.2.5]', async () => {
+    const { eventId, fan, ev } = await world();
+    const f = fan(1);
+    const key = `s:{event:${eventId}}:quota:${f.accountId}`;
+    const from = logLines.length;
+    failWith = new Error(`ERR PEAKET_CORRUPT_KEY ${key}`);
+    let r: Awaited<ReturnType<typeof post>>;
+    try {
+      r = await post(eventId, seats('A01'), f);
+    } finally {
+      failWith = undefined;
+    }
+    expect(r.statusCode).toBe(500);
+    expect(r.payload).not.toContain(f.accountId);
+    expect(r.payload).not.toContain('s:{');
+    const lines = logLines.slice(from);
+    // 그 요청의 정규 로그 줄은 남는다(5xx는 표본과 관계없이)
+    expect(lines.filter((l) => /"status":500/.test(l))).toHaveLength(1);
+    for (const l of lines) {
+      expect.soft(l).not.toContain(f.accountId);
+      expect.soft(l).not.toContain(key);
+    }
     untouched(ev());
   });
 });
@@ -497,13 +647,13 @@ describe('앱 쪽 거절 전 멱등 재생(ST24, guidelines §4, 추천 적용 2
 });
 
 describe('경로 스키마와 계약(@peaket/contracts 생성물)이 같은 표본을 같게 판정한다(ADR-0176 결정 4)', () => {
-  // 알려진 차이(BAS-040): 계약은 정하지 않은 위층 칸(추가 칸)을 받고 경로 스키마는 막을 수 있다. 추가 칸 표본은 견주지 않는다
+  // 계약은 요청 본문을 모든 층에서 닫는다(BAS-040, docs/api/guidelines.md §1 '요청은 닫고 응답은 연다'). 정하지 않은 칸 표본도 셋이 같게 거절한다
   const ids = (k: number) => Array.from({ length: k }, (_, i) => `A${String(i + 1).padStart(2, '0')}`);
   const judge = (route: { safeParse(v: unknown): { success: boolean } }, contract: { safeParse(v: unknown): { success: boolean } }, samples: [string, unknown][]) =>
     samples.map(([what, v]) => ({ what, route: route.safeParse(v).success, contract: contract.safeParse(v).success }));
 
-  test('FR010_ 요청 본문: 좌석 0·1·10·11개, 좌석 ID 모양·형이 틀린 것, auto·behavior 모양을 계약과 같게 받고 거절한다 [ASVS v5.0.0-1.3.3] [ASVS v5.0.0-15.3.5]', () => {
-    const v = judge(HoldRequest, PostV1EventsEventIdHoldsBody, [
+  test('FR010_ 요청 본문: 좌석 0·1·10·11개, 좌석 ID 모양·형이 틀린 것, auto·behavior 모양을 계약과 같게 받고 거절한다 [ASVS v5.0.0-1.3.3] [ASVS v5.0.0-15.3.5] [ASVS v5.0.0-15.3.3]', () => {
+    const v = judge(HoldRequest, CreateEventHoldBody, [
       ['좌석 0개', { seatIds: [] }],
       ['좌석 1개', { seatIds: ids(1) }],
       ['좌석 10개', { seatIds: ids(10) }],
@@ -526,10 +676,80 @@ describe('경로 스키마와 계약(@peaket/contracts 생성물)이 같은 표�
       ['behavior 구간 넘음', { seatIds: ids(1), behavior: { v: 1, windowMs: 3_600_001 } }],
       ['behavior 음수 이동 수', { seatIds: ids(1), behavior: { v: 1, windowMs: 1, pointerMoves: -1 } }],
       ['clientEphemeralPublicKey가 수', { seatIds: ids(1), clientEphemeralPublicKey: 1 }],
+      ['정하지 않은 위층 칸', { seatIds: ids(1), zzz: 1 }],
+      ['auto 정하지 않은 칸', { auto: { firstTierId: 'R', count: 2, zzz: 1 } }],
     ]);
     expect(v.filter((x) => x.route !== x.contract)).toEqual([]);
+    expect(v.filter((x) => x.what.includes('정하지 않은')).map((x) => x.route)).toEqual([false, false]);
     // 표본이 받는 쪽·거절하는 쪽을 모두 지난다
     expect(Object.fromEntries(v.filter((x) => x.what.startsWith('좌석 ') && x.what.endsWith('개')).map((x) => [x.what, x.route]))).toEqual({ '좌석 0개': false, '좌석 1개': true, '좌석 10개': true, '좌석 11개': false });
+  });
+
+  /**
+   * Fastify가 실제로 쓰는 판정: 계약 Zod로 만든 경로 스키마(contractRouteSchema)를 서비스에 설치된 플랫폼 검사기(platformValidatorCompiler, Ajv)로 굳힌 것.
+   * 본문은 참·거짓, 경로·쿼리·머리는 { value } 또는 { error }를 돌려준다. useDefaults가 값을 채우므로 표본마다 사본을 넘긴다
+   */
+  function fastifyJudge(part: 'body' | 'params', schema: unknown) {
+    const compile = svc.http.validatorCompiler;
+    expect(typeof compile).toBe('function');
+    const validate = compile!({ schema, method: 'POST', url: '/v1/events/:eventId/holds', httpPart: part }) as (data: unknown) => unknown;
+    return {
+      safeParse: (v: unknown) => {
+        const r = validate(v === undefined ? v : structuredClone(v));
+        return { success: r === true || (typeof r === 'object' && r !== null && !('error' in r && (r as { error?: unknown }).error)) };
+      },
+    };
+  }
+  const routeSchema = contractRouteSchema({ params: HoldParams, body: HoldRequest }) as { params: unknown; body: unknown };
+
+  test('FR010_ 요청 본문: Fastify가 쓰는 JSON Schema 판정(contractRouteSchema + 플랫폼 검사기)도 Zod 경로 스키마·계약과 같게 받고 거절한다 [ASVS v5.0.0-1.3.3] [ASVS v5.0.0-15.3.5] [ASVS v5.0.0-15.3.3]', () => {
+    const json = fastifyJudge('body', routeSchema.body);
+    const samples: [string, unknown][] = [
+      ['좌석 0개', { seatIds: [] }],
+      ['좌석 1개', { seatIds: ids(1) }],
+      ['좌석 10개', { seatIds: ids(10) }],
+      ['좌석 11개', { seatIds: ids(11) }],
+      ['좌석 ID 빈칸', { seatIds: ['A 1'] }],
+      ['좌석 ID 64자', { seatIds: ['x'.repeat(64)] }],
+      ['좌석 ID 65자', { seatIds: ['x'.repeat(65)] }],
+      ['좌석 ID 해시 태그 글자', { seatIds: ['s:{e}'] }],
+      ['seatIds가 글', { seatIds: 'A01' }],
+      ['seatIds 안에 수', { seatIds: [1] }],
+      ['빈 본문', {}],
+      ['본문이 배열', []],
+      ['본문이 null', null],
+      ['auto 정상', { auto: { firstTierId: 'R', count: 2 } }],
+      ['auto 매수 0', { auto: { firstTierId: 'R', count: 0 } }],
+      ['auto 매수 1.5', { auto: { firstTierId: 'R', count: 1.5 } }],
+      ['auto 매수 무한대(JSON 1e400)', { auto: { firstTierId: 'R', count: Number.POSITIVE_INFINITY } }],
+      ['auto 1순위 등급 없음', { auto: { count: 1 } }],
+      ['auto 휠체어가 글', { auto: { firstTierId: 'R', count: 1, wheelchair: 'yes' } }],
+      ['behavior 정상', { seatIds: ids(1), behavior: { v: 1, windowMs: 1_000, pointerMoves: 3 } }],
+      ['behavior 판 2', { seatIds: ids(1), behavior: { v: 2, windowMs: 1_000 } }],
+      ['behavior 구간 넘음', { seatIds: ids(1), behavior: { v: 1, windowMs: 3_600_001 } }],
+      ['behavior 음수 이동 수', { seatIds: ids(1), behavior: { v: 1, windowMs: 1, pointerMoves: -1 } }],
+      ['behavior 정하지 않은 칸', { seatIds: ids(1), behavior: { v: 1, windowMs: 1, x: 1 } }],
+      ['clientEphemeralPublicKey가 수', { seatIds: ids(1), clientEphemeralPublicKey: 1 }],
+      ['정하지 않은 위층 칸', { seatIds: ids(1), zzz: 1 }],
+      ['auto 정하지 않은 칸', { auto: { firstTierId: 'R', count: 2, zzz: 1 } }],
+    ];
+    const zodVsJson = judge(HoldRequest, json, samples);
+    expect(zodVsJson.filter((x) => x.route !== x.contract)).toEqual([]);
+    const jsonVsContract = judge(json, CreateEventHoldBody, samples);
+    expect(jsonVsContract.filter((x) => x.route !== x.contract)).toEqual([]);
+    expect(Object.fromEntries(jsonVsContract.filter((x) => x.what.startsWith('좌석 ') && x.what.endsWith('개')).map((x) => [x.what, x.route]))).toEqual({ '좌석 0개': false, '좌석 1개': true, '좌석 10개': true, '좌석 11개': false });
+  });
+
+  test('FR010_ 주소 회차 ID: 경로 스키마(Zod·JSON Schema 모두)는 키 조각 모양(KEY_PART)만 받아 계약(모양 없는 string)보다 엄격하다(알려진 차이). 키 조각 모양은 셋 모두 받는다', () => {
+    const json = fastifyJudge('params', routeSchema.params);
+    const fine = ['ev-1', 'A_b-9', 'x'.repeat(64)];
+    const strict = ['ev:1', 'ev{x}', 'ev}', 'x'.repeat(65), '', 'ev 1', 'ev/1', '회차'];
+    const samples: [string, unknown][] = [...fine, ...strict].map((id) => [id, { eventId: id }]);
+    for (const id of [...fine, ...strict]) expect({ id, keyPart: KEY_PART.test(id) }).toEqual({ id, keyPart: fine.includes(id) });
+    // Zod 경로 스키마와 Fastify 판정은 같다
+    expect(judge(HoldParams, json, samples).filter((x) => x.route !== x.contract)).toEqual([]);
+    // 계약과의 차이는 키 조각 밖의 회차 ID뿐이다(경로 스키마만 거절)
+    expect(judge(json, CreateEventHoldParams, samples)).toEqual([...fine.map((what) => ({ what, route: true, contract: true })), ...strict.map((what) => ({ what, route: false, contract: true }))]);
   });
 
   const OK = { holdId: '0190f3a1-7c2e-7a00-8000-00000000f001', seatIds: ['A01'], expiresAt: '2026-11-04T03:07:00.000Z', extendable: true, fencingToken: NOW * 1000 };
@@ -539,7 +759,7 @@ describe('경로 스키마와 계약(@peaket/contracts 생성물)이 같은 표�
   };
 
   test('FR010_ 응답 Hold: 칸 누락·형이 틀린 것·배정 결과 값을 계약과 같게 받고 거절한다 [ASVS v5.0.0-15.3.1]', () => {
-    const v = judge(HoldResponseBody, PostV1EventsEventIdHoldsResponse, [
+    const v = judge(HoldResponseBody, CreateEventHoldResponse, [
       ['정상', OK],
       ['배정 결과 FIRST', { ...OK, assignResult: 'FIRST' }],
       ['배정 결과 모르는 값', { ...OK, assignResult: 'BEST' }],
@@ -563,7 +783,7 @@ describe('경로 스키마와 계약(@peaket/contracts 생성물)이 같은 표�
   test('FR010_ 응답 Hold: 펜싱 토큰 0·음수는 계약과 경로 스키마가 모두 거절하고, 시간대가 붙은 expiresAt은 알려진 차이다(경로 스키마만 거절)', () => {
     // 계약 Hold.fencingToken은 minimum 1(추천 적용 2026-11-04). 0·음수는 둘 다 거절해야 한다
     expect(
-      judge(HoldResponseBody, PostV1EventsEventIdHoldsResponse, [
+      judge(HoldResponseBody, CreateEventHoldResponse, [
         ['fencingToken 0', { ...OK, fencingToken: 0 }],
         ['fencingToken 음수', { ...OK, fencingToken: -1 }],
       ]),
@@ -573,7 +793,7 @@ describe('경로 스키마와 계약(@peaket/contracts 생성물)이 같은 표�
     ]);
     // 알려진 차이(추천 적용 2026-11-04): 서버는 expiresAt을 늘 'Z'(UTC)로 내므로 경로 스키마는 시간대 표기를 받지 않고, 계약(offset 허용)은 받는다.
     // 차이가 바뀌면(어느 쪽이든) 이 시험이 드러낸다
-    expect(judge(HoldResponseBody, PostV1EventsEventIdHoldsResponse, [['expiresAt +09:00', { ...OK, expiresAt: '2026-11-04T12:07:00.000+09:00' }]])).toEqual([
+    expect(judge(HoldResponseBody, CreateEventHoldResponse, [['expiresAt +09:00', { ...OK, expiresAt: '2026-11-04T12:07:00.000+09:00' }]])).toEqual([
       { what: 'expiresAt +09:00', route: false, contract: true },
     ]);
   });

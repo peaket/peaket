@@ -1,0 +1,60 @@
+{
+  "note": "PRF-175-FIX FX-05·FX-06 짝 표(P-T75 꼴, 두 서비스가 한 파일을 읽는다). purchase test-int/prf175fix-approval-refund.int.test.ts는 실제 ApprovalBasisOrders.basis(DrizzleCancellationOrders)의 답이 이 표와 같은지 보고, ops test/approval-basis-http-ports.test.ts는 이 표를 답하는 로컬 HTTP 서버로 실제 HttpApprovalLifecyclePorts를 돌린다. 주문은 결제 결과가 늦게 와 닫힌 주문(티켓 없음, 한 줄 10,000원)이다. 자리표시 {orderId}·{eventId}·{payerAccountId}·{paidAt}는 시험이 채운다. 값의 근거: ADR-0400 결정 4(남은 환급액 = 주문 항목 합계 − 이미 환급한 몫), ADR-0423 결정 2(COMPENSATED는 보상 취소가 이미 환급한 몫이라 0원)·결정 3(FAILED·EXPIRED·COMPENSATED는 대상 바뀜이 아님), payment §2 '닫힌 주문에 과금'(닫힌 셋).",
+  "unitPrice": 10000,
+  "orders": [
+    {
+      "name": "FAILED 닫힌 주문(티켓 없음)",
+      "orderStatus": "FAILED",
+      "compensated": false,
+      "basis": {
+        "orderId": "{orderId}",
+        "eventId": "{eventId}",
+        "payerAccountId": "{payerAccountId}",
+        "paidAt": "{paidAt}",
+        "orderStatus": "FAILED",
+        "eventStartsAt": null,
+        "entryOpensAt": null,
+        "entryRecorded": false,
+        "refundableAmount": 10000,
+        "issueGeneration": 0,
+        "ticketIds": []
+      }
+    },
+    {
+      "name": "EXPIRED 닫힌 주문(티켓 없음)",
+      "orderStatus": "EXPIRED",
+      "compensated": false,
+      "basis": {
+        "orderId": "{orderId}",
+        "eventId": "{eventId}",
+        "payerAccountId": "{payerAccountId}",
+        "paidAt": "{paidAt}",
+        "orderStatus": "EXPIRED",
+        "eventStartsAt": null,
+        "entryOpensAt": null,
+        "entryRecorded": false,
+        "refundableAmount": 10000,
+        "issueGeneration": 0,
+        "ticketIds": []
+      }
+    },
+    {
+      "name": "COMPENSATED 보상 완료 주문(order_compensation COMPENSATED, 티켓 없음)",
+      "orderStatus": "COMPENSATED",
+      "compensated": true,
+      "basis": {
+        "orderId": "{orderId}",
+        "eventId": "{eventId}",
+        "payerAccountId": "{payerAccountId}",
+        "paidAt": "{paidAt}",
+        "orderStatus": "COMPENSATED",
+        "eventStartsAt": null,
+        "entryOpensAt": null,
+        "entryRecorded": false,
+        "refundableAmount": 0,
+        "issueGeneration": 0,
+        "ticketIds": []
+      }
+    }
+  ]
+}

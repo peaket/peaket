@@ -1,11 +1,14 @@
 // 좌석 홀드의 규칙 값과 타입(docs/features/seat-hold.md §3~§5, docs/data.md §3 좌석 키, BUILD_ORDER PRF-130 ①).
 // 값의 출처: 홀드 TTL 7분(POL-012), 다시 잡기 30초 [가정](ADR-0161 결정 2), 좌석 수 1~10(openapi HoldRequest), 멱등 키 수명 = 홀드 TTL(guidelines §4, R-224).
 import { createHash } from 'node:crypto';
+import type { AutoAssignResult } from './auto.js';
 
 /** 홀드 TTL 7분(POL-012). 홀드 Hash의 exp = heldAt + 이 값 */
 export const HOLD_TTL_MS = 7 * 60_000;
 /** 샤드 Pub/Sub 델타의 좌석 상태 값(docs/data.md §3 s:{event:E}:sec:{section}, docs/frontend.md §4.4.1): 1 = 다른 분 선택(홀드) */
 export const SEAT_STATE_HELD = 1;
+/** 샤드 Pub/Sub 델타의 좌석 상태 값 0 = 가능(해제·만료 Lua가 보낸다, docs/frontend.md §4.4.1) */
+export const SEAT_STATE_AVAILABLE = 0;
 /** 같은 계정이 방금 놓은 좌석을 다시 잡을 수 있을 때까지 30초 [가정](ADR-0161 결정 2). 해제·만료 Lua가 rel 점수로 쓴다(PRF-130 ①의 홀드 Lua는 읽기만) */
 export const REHOLD_WAIT_MS = 30_000;
 /** 요청 하나의 좌석 수 상한(openapi HoldRequest.seatIds maxItems) */
@@ -14,8 +17,22 @@ export const MAX_SEATS = 10;
 export const IDEM_TTL_MS = HOLD_TTL_MS;
 /** 회차 키(비트맵·홀드·보유 수·fence·expiry·epoch)의 수명 = 판매 종료 + 1일 [가정](docs/data.md §3) */
 export const KEEP_AFTER_SALE_END_MS = 24 * 3600_000;
+/** 좌석 저장소 503의 problem 이름과 제목. 홀드 응답 대응표(HOLD_PROBLEMS의 NOT_READY·STORE_UNAVAILABLE)와 구매 세션 확인 경로(StoredPurchaseSessions)가 같이 쓴다 */
+export const SEAT_STORE_UNAVAILABLE_PROBLEM = { type: 'seat-store-unavailable', title: '좌석 정보를 잠시 쓸 수 없습니다' } as const;
 /** 좌석 저장소 503(seat-store-unavailable)의 Retry-After 2초 [가정](ADR-0121) */
 export const SEAT_STORE_RETRY_AFTER_SEC = 2;
+/**
+ * 요청 처리 중 좌석 Redis 호출 하나에 주는 마감의 상한(ms, guidelines §5, BUILD_ORDER PRF-135). 부를 때 마감 = min(남은 시간, 이 값).
+ * 플랫폼 REDIS_CALL_DEADLINE_MS(100)와 같은 값이다
+ */
+export const SEAT_CALL_CAP_MS = 100;
+/**
+ * 새 홀드를 구매 세션 상태에 기록하는 호출(recordHold)의 마감 상한 20ms [가정](BUILD_ORDER PRF-137 리뷰). 홀드는 이미 좌석 Redis에 확정된 뒤라 보조 기록이 느려도
+ * 응답을 100ms까지 붙들지 않게 한다. 부를 때 마감 = min(남은 시간, 이 값)이고, 남은 시간이 SEAT_CALL_MIN_REMAINING_MS 미만이면 부르지 않는다
+ */
+export const SESSION_RECORD_CAP_MS = 20;
+/** 좌석 Redis를 부르기 전 남은 시간이 이보다 작으면 부르지 않고 504 deadline-exceeded로 끝낸다(5ms [가정], guidelines §5, BUILD_ORDER PRF-135) */
+export const SEAT_CALL_MIN_REMAINING_MS = 5;
 
 /** Redis 키의 해시 태그·구분자 안에 들어가는 값(회차 ID·계정 ID)의 모양. 받는 층이 이 모양만 넘긴다 */
 export const KEY_PART = /^[A-Za-z0-9_-]{1,64}$/;
@@ -36,6 +53,10 @@ export interface SeatRef {
   seatOffset: number;
   /** 등급 ID(Stream tierId, HoldAttempt.tierId) */
   tierId: string;
+  /** 화면에 보이는 좌석 이름(판 파일의 선택 칸 label, 예 'A구역 3열 12'). 없으면 칸이 없다(BUILD_ORDER HOT-070) */
+  label?: string;
+  /** 휠체어석인가(판 파일의 선택 칸 wheelchair, BUILD_ORDER HOT-080). 없으면 보통 좌석이다 */
+  wheelchair?: boolean;
 }
 
 /**
@@ -94,9 +115,14 @@ export interface HeldHold {
  * 7. OK: 썼다(쓰는 것은 SeatStore.hold의 설명)
  *
  * 5와 6 사이에서 쓰기 전 지킴을 본다(추천 적용 2026-11-04). 걸리면 결과가 아니라 일시 장애가 아닌 Error를 던지고 아무것도 쓰지 않는다:
- * keepUntilMs가 저장소 시각(Lua는 TIME, 메모리는 Clock) 이하, 보유 수·fence 값이 10진 정수 글(^%d+$)이 아님('-1'·'1e3'·' 5'·'0x10'·'1.5' 모두 거절),
+ * keepUntilMs가 저장소 시각(Lua는 TIME, 메모리는 Clock) 이하, 보유 수 값이 표준 10진 정수(isStandardInt: '0' 또는 첫 자리 1~9에 18자리 이하.
+ * INCRBY가 받는 값이라 '007'·20자리·'-1'·'1e3'·' 5'·'0x10'·'1.5'·'' 모두 거절, A1)가 아님, fence 값이 10진 정수 글(^%d+$)이 아님(SET만 하는 값이라 앞 0은 받는다),
  * expiry(zset)·stream(stream)·secver(hash)·hold:{색인}(hash) 키의 형이 틀림(키가 없으면 통과). 오류 글은 keepUntil이 PEAKET_KEEP_UNTIL_PAST, 값·형이 PEAKET_CORRUPT_KEY다.
- * 토큰이 2^53 − 1을 넘는 것(PEAKET_FENCE_OVERFLOW)도 같은 방식이다
+ * 토큰이 2^53 − 1을 넘는 것(PEAKET_FENCE_OVERFLOW)도 같은 방식이다.
+ *
+ * 덧붙인 지킴(PRF-130 리뷰 낮음 3, BUILD_ORDER PRF-135): 같은 자리(5와 6 사이)에서
+ * secver의 바뀔 구역(요청 좌석의 구역 색인) 칸 값이 있는데 표준 10진 정수(HINCRBY가 받는 값, A1)가 아니면 PEAKET_CORRUPT_KEY {secver 키}다(칸이 없으면 통과, 0으로 본다).
+ * 바뀌지 않을 구역의 칸은 보지 않는다. 메모리 구현은 secver 값의 String이 표준 10진 정수가 아니면(1.5·−1·NaN·'007') 같은 오류다
  */
 export type HoldResult =
   | ({ kind: 'OK' } & HeldHold)
@@ -116,15 +142,62 @@ export interface ReplayInput {
   fingerprint: string;
 }
 
+/** 우선 구매 보류(GAT-135, docs/features/seat-hold.md §5). 구매 세션 없이 권리 하나가 좌석 하나를 잡는다 */
+export interface PriorityHoldInput {
+  readonly eventId: string;
+  readonly accountId: string;
+  readonly grantId: string;
+  readonly seat: SeatRef;
+  /** 권리 만료 시각(48시간과 입장 시작 가운데 이른 때) */
+  readonly expiresAtMs: number;
+  /** 회차 키의 만료 시각(판매 종료 + 1일). 보류 만료가 더 이르면 그 값을 쓴다 */
+  readonly keepUntilMs: number;
+}
+
+/** SeatStore.holdPriority의 결과. OK가 아니면 아무것도 쓰지 않았다 */
+export type PriorityHoldResult =
+  | { readonly kind: 'OK'; readonly seatId: string; readonly fencingToken: number; readonly heldAtMs: number; readonly expiresAtMs: number }
+  | { readonly kind: 'NOT_READY' }
+  | { readonly kind: 'CONFLICT'; readonly seatId: string }
+  | { readonly kind: 'EXPIRED' };
+
+/** 우선 구매 보류 해제(GAT-135, 권리 회수·만료 회수). 좌석을 바로 돌려준다(방금 놓은 좌석 대기 없음) */
+export interface PriorityReleaseInput {
+  readonly eventId: string;
+  readonly accountId: string;
+  readonly grantId: string;
+  readonly seat: SeatRef;
+  /** 회차 키의 만료 시각(판매 종료 + 1일) */
+  readonly keepUntilMs: number;
+}
+
+/** SeatStore.releasePriority의 결과. NOT_FOUND는 이미 풀렸거나 이 권리의 보류가 아니다 */
+export type PriorityReleaseResult = { readonly kind: 'OK' } | { readonly kind: 'NOT_FOUND' } | { readonly kind: 'NOT_READY' } | { readonly kind: 'IN_USE' };
+
 /**
  * SeatStore.replay의 결과. 같은 계정·같은 키의 살아 있는 기록이 같은 지문이면 처음 응답(IDEM_REPLAY), 다른 지문이면 IDEM_REUSED,
  * 기록이 없거나 수명(7분)이 지났으면 null이다
  */
-export type ReplayResult = ({ kind: 'IDEM_REPLAY' } & HeldHold) | { kind: 'IDEM_REUSED' } | null;
+export type ReplayResult = ({ kind: 'IDEM_REPLAY' } & HeldHold & { seatIndexes?: number[]; assignResult?: AutoAssignResult }) | { kind: 'IDEM_REUSED' } | null;
 
-/** 좌석 Redis 일시 장애(마감 초과·끊김·클러스터 재구성, platform isRedisUnavailable). 받는 층이 503 seat-store-unavailable + Retry-After로 바꾼다 */
+/**
+ * SeatStoreUnavailable의 까닭. 응답(503 본문·머리)은 같고 지표(seat_lua_errors_total code OOM)·정규 로그 줄(seatStoreReason)에만 쓴다.
+ * - unavailable: 일시 장애(platform isRedisUnavailable가 참: 마감 초과·끊김·클러스터 재구성)
+ * - oom: 좌석 Redis 메모리 부족(platform isRedisOutOfMemory가 참, BUILD_ORDER PRF-135)
+ */
+export type SeatStoreUnavailableReason = 'unavailable' | 'oom';
+
+/**
+ * 좌석 Redis를 지금 쓸 수 없다(일시 장애 또는 메모리 부족). 받는 층이 503 seat-store-unavailable + Retry-After로 바꾼다.
+ * 이때 쓰였는지는 모른다(일시 장애) 또는 아무것도 쓰지 않았다(메모리 부족은 스크립트를 시작하기 전에 거절된다).
+ * @param cause 원래 오류
+ * @param reason 까닭(기본 'unavailable')
+ */
 export class SeatStoreUnavailable extends Error {
-  constructor(cause?: unknown) {
+  constructor(
+    cause?: unknown,
+    readonly reason: SeatStoreUnavailableReason = 'unavailable',
+  ) {
     super('좌석 Redis를 잠시 쓸 수 없다', { cause });
     this.name = 'SeatStoreUnavailable';
   }
@@ -142,4 +215,16 @@ export class SeatStoreUnavailable extends Error {
 export function holdFingerprint(seatIds: readonly string[]): string {
   if (seatIds.length === 0) throw new RangeError('홀드 지문을 만들 좌석이 없다');
   return createHash('sha256').update([...seatIds].sort().join('\n'), 'utf8').digest('hex');
+}
+
+/**
+ * 구매 세션 상태의 h:{holdId} 칸(좌석 ID 쉼표 목록)을 좌석 ID들로 나눈다. 비었거나, 좌석 ID 모양이 아닌 조각·빈 조각·같은 좌석이 있거나, MAX_SEATS를 넘으면
+ * Error(망가진 칸. NOT_FOUND로 숨기지 않는다). 오류 글에 칸 값을 싣지 않는다
+ */
+export function heldSeatIdsOf(text: string): string[] {
+  const ids = text.split(',');
+  if (text === '' || ids.length > MAX_SEATS || ids.some((s) => !SEAT_ID_PATTERN.test(s)) || new Set(ids).size !== ids.length) {
+    throw new Error('구매 세션 상태의 홀드 목록 칸(h:{holdId})이 망가졌다');
+  }
+  return ids;
 }

@@ -1,0 +1,40 @@
+{{- if .Values.networkPolicy.enabled }}
+# 비상 런북 Job의 나가는 연결만 막는다(F-02-7-t3, 계획 §3.1). 들어오는 연결은 두지 않는다.
+# - 제어 gRPC 50061: queue·purchase 네임스페이스의 제어 Service(ops-svc와 같은 받는 쪽, ADR-0102)
+# - DNS 53: kube-system/kube-dns
+# - 공인 443: S3 Object Lock 앵커 버킷
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: runbook-job
+  namespace: ops-breakglass
+  labels:
+    {{- include "runbook-job.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: runbook-job
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- range .Values.networkPolicy.controlNamespaces }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . }}
+        {{- end }}
+      ports:
+        - { protocol: TCP, port: 50061 }
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    {{- if .Values.networkPolicy.publicHttps }}
+    {{- include "runbook-job.publicHttps" . | nindent 4 }}
+    {{- end }}
+{{- end }}

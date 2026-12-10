@@ -1,0 +1,242 @@
+# ArgoCD ApplicationSet, 환경마다 하나(docs/devops.md §5.2, ADR-0169). 이름은 `peaket-<환경>`이다.
+# - Git 파일 생성기로 `deploy/envs/<환경>/*.yaml` 값 파일을 읽는다. 디렉터리 생성기는 폴더만 찾아 값 파일을 만들지 못한다(BAT-080 DP-03).
+# - 가지는 `develop`만 읽는다(`main`의 `deploy/`는 출시 때의 사본이다).
+# - 자동 동기화(prune·selfHeal)를 켠다. 되돌리기는 Git 되돌리기로 한다.
+# - Gateway API 트래픽 플러그인이 HTTPRoute에 넣는 규칙은 `ignoreDifferences`로 비교에서 뺀다(플러그인이 넣은 규칙을 ArgoCD가 되돌리지 않게).
+# - 각 값 파일은 Application 하나가 되고, 그 파일 경로가 Helm valueFiles로 들어간다.
+# 첫 구현의 한계: 환경 값 파일에는 아직 서비스의 project·namespace 칸이 없어, 모든 Application이 platform 프로젝트·platform 네임스페이스로 간다.
+# 서비스별 팀 프로젝트·네임스페이스로 나누는 일은 환경 값 파일에 그 칸을 더하는 묶음에서 한다(계획 BAT-080 범위 밖).
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: peaket-local
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/peaket/peaket
+        revision: develop
+        files:
+          - path: deploy/envs/local/*.yaml
+  template:
+    metadata:
+      name: '{{ .path.basename | trimSuffix ".yaml" }}'
+      labels:
+        app.kubernetes.io/part-of: peaket
+        peaket.io/environment: local
+    spec:
+      project: peaket-platform
+      source:
+        repoURL: https://github.com/peaket/peaket
+        targetRevision: develop
+        path: deploy/charts/peaket-service
+        helm:
+          valueFiles:
+            - '{{ .path.path }}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: platform
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true]
+      ignoreDifferences:
+        - group: gateway.networking.k8s.io
+          kind: HTTPRoute
+          managedFieldsManagers: [argo-rollouts]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: peaket-ci
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/peaket/peaket
+        revision: develop
+        files:
+          - path: deploy/envs/ci/*.yaml
+  template:
+    metadata:
+      name: '{{ .path.basename | trimSuffix ".yaml" }}'
+      labels:
+        app.kubernetes.io/part-of: peaket
+        peaket.io/environment: ci
+    spec:
+      project: peaket-platform
+      source:
+        repoURL: https://github.com/peaket/peaket
+        targetRevision: develop
+        path: deploy/charts/peaket-service
+        helm:
+          valueFiles:
+            - '{{ .path.path }}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: platform
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true]
+      ignoreDifferences:
+        - group: gateway.networking.k8s.io
+          kind: HTTPRoute
+          managedFieldsManagers: [argo-rollouts]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: peaket-staging
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/peaket/peaket
+        revision: develop
+        files:
+          - path: deploy/envs/staging/*.yaml
+  template:
+    metadata:
+      name: '{{ .path.basename | trimSuffix ".yaml" }}'
+      labels:
+        app.kubernetes.io/part-of: peaket
+        peaket.io/environment: staging
+    spec:
+      project: peaket-platform
+      source:
+        repoURL: https://github.com/peaket/peaket
+        targetRevision: develop
+        path: deploy/charts/peaket-service
+        helm:
+          valueFiles:
+            - '{{ .path.path }}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: platform
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true]
+      ignoreDifferences:
+        - group: gateway.networking.k8s.io
+          kind: HTTPRoute
+          managedFieldsManagers: [argo-rollouts]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: peaket-demo
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/peaket/peaket
+        revision: develop
+        files:
+          - path: deploy/envs/demo/*.yaml
+  template:
+    metadata:
+      name: '{{ .path.basename | trimSuffix ".yaml" }}'
+      labels:
+        app.kubernetes.io/part-of: peaket
+        peaket.io/environment: demo
+      # 배포 기록(DORA): 데모 배포만 ArgoCD 알림의 GitHub Deployment를 남긴다(F-01-6, docs/devops.md §13)
+      annotations:
+        notifications.argoproj.io/subscribe.on-deployed.github: ''
+        notifications.argoproj.io/subscribe.on-sync-failed.github: ''
+        notifications.argoproj.io/subscribe.on-health-degraded.github: ''
+    spec:
+      project: peaket-platform
+      source:
+        repoURL: https://github.com/peaket/peaket
+        targetRevision: develop
+        path: deploy/charts/peaket-service
+        helm:
+          valueFiles:
+            - '{{ .path.path }}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: platform
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true]
+      ignoreDifferences:
+        - group: gateway.networking.k8s.io
+          kind: HTTPRoute
+          managedFieldsManagers: [argo-rollouts]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: peaket-prod
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/peaket/peaket
+        revision: develop
+        files:
+          - path: deploy/envs/prod/*.yaml
+  template:
+    metadata:
+      name: '{{ .path.basename | trimSuffix ".yaml" }}'
+      labels:
+        app.kubernetes.io/part-of: peaket
+        peaket.io/environment: prod
+      # 배포 기록(DORA): 운영 배포만 ArgoCD 알림의 GitHub Deployment를 남긴다(F-01-6, docs/devops.md §13)
+      annotations:
+        notifications.argoproj.io/subscribe.on-deployed.github: ''
+        notifications.argoproj.io/subscribe.on-sync-failed.github: ''
+        notifications.argoproj.io/subscribe.on-health-degraded.github: ''
+    spec:
+      project: peaket-platform
+      source:
+        repoURL: https://github.com/peaket/peaket
+        targetRevision: develop
+        path: deploy/charts/peaket-service
+        helm:
+          valueFiles:
+            - '{{ .path.path }}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: platform
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true]
+      ignoreDifferences:
+        - group: gateway.networking.k8s.io
+          kind: HTTPRoute
+          managedFieldsManagers: [argo-rollouts]
+
+---
+# F-04-19(2026-11-27): deploy/jobs 디렉터리의 정적 CronJob·ExternalSecret을 적용하는 Application.
+# 환경 값 파일 생성기(ApplicationSet)와 달리 디렉터리 전체를 한 번에 맞춘다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-jobs
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  project: peaket-platform
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: develop
+    path: deploy/jobs
+    directory:
+      recurse: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: platform
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=false]

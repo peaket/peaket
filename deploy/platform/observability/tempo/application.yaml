@@ -1,0 +1,30 @@
+# F-01-9 Tempo 운영 무대 Argo CD Application(T3). 실제 동기화는 T4다.
+# 차트: grafana-community/tempo-distributed 4.4.0(appVersion 3.1.1). 값: deploy/platform/observability/tempo/values.yaml.
+# 2026-12 grafana-community 저장소로 옮겨 간 차트를 쓴다(옛 grafana 저장소 차트는 갱신이 끊겨 F-01-9-tempo에서 바꿨다).
+# 새 차트는 Tempo 3 쓰기 경로(distributor → Kafka → live-store·block-builder)를 그린다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-tempo
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-platform
+  sources:
+    - repoURL: https://grafana-community.github.io/helm-charts
+      chart: tempo-distributed
+      targetRevision: 4.4.0
+      helm:
+        valueFiles:
+          - $values/deploy/platform/observability/tempo/values.yaml
+    - repoURL: https://github.com/peaket/peaket
+      targetRevision: develop
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]

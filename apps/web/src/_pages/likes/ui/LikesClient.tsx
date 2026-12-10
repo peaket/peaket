@@ -1,10 +1,11 @@
 'use client';
-// SCR-054의 작은 클라이언트 부품: 탭(CMP-030), 찜 해제, 알림 끄기·다시 신청, 알림 권한 설정(CMP-068 시트).
-// 퍼블리싱 단계라 찜·알림 API와 실제 브라우저 권한 요청은 붙이지 않는다(데이터 연결 단계). 결과는 토스트로 알린다.
+// SCR-054의 작은 클라이언트 부품: 탭(CMP-030), 미리보기 보드의 찜 해제·알림 끄기·다시 신청, 알림 권한 설정(CMP-068 시트).
+// 실제 경로의 찜·알림 API는 LikesLive와 useAlertFeed가 맡는다. AlertActionButton은 ?state= 미리보기 보드 전용이다.
 import { useState, type ReactNode } from 'react';
 import { NotifyPermissionSheet } from '@peaket/ds/NotifyPermissionSheet';
 import { Tabs } from '@peaket/ds/Tabs';
 import { useToast } from '@/shared/ui/toast';
+import { enableWebPush } from '@/widgets/app-shell';
 import type { LikesTab } from '../model/state';
 
 export interface LikesTabsProps {
@@ -78,7 +79,15 @@ export function PermissionSettingsButton() {
   const toast = useToast();
   return (
     <>
-      <button className="btn btn-text" type="button" aria-haspopup="dialog" style={{ alignSelf: 'flex-start' }} onClick={() => setOpen(true)}>
+      <button
+        className="btn btn-text"
+        type="button"
+        aria-haspopup="dialog"
+        style={{ alignSelf: 'flex-start' }}
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
         알림 권한 설정
         <i className="ic ic-chevron-right" aria-hidden="true" />
       </button>
@@ -94,7 +103,10 @@ export function PermissionSettingsButton() {
         }
         onAllow={() => {
           setOpen(false);
-          toast('이 기기로 알림을 받습니다', 'ic-bell-fill');
+          // 권한을 묻고 전용 워커(/push/sw.js)로 구독해 등록한다(ADR-0363 결정 7). 켤 수 없으면 이메일로 받는다고 알린다
+          void enableWebPush(toast)
+            .then((on) => on && toast('이 기기로 알림을 받습니다', 'ic-bell-fill'))
+            .catch(() => undefined);
         }}
         onFallback={() => {
           setOpen(false);

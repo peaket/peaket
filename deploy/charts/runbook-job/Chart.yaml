@@ -1,0 +1,9 @@
+# 비상 런북 Job 차트(F-02-7-t3, OPS-310). 정본: docs/features/control-tower.md §5·§14 C-T13·C-T28,
+# docs/infra.md §9 '비상 런북 통제', docs/runbooks/RB-08.md, ADR-0102·ADR-0443·ADR-0449.
+# 수동 적용 전용이다. Argo CD ApplicationSet·Application을 만들지 않고 deploy/jobs에도 넣지 않는다.
+apiVersion: v2
+name: runbook-job
+description: PEAKET 비상 런북 Job(수동 적용, Argo 자동 동기화 밖). 운영자가 helm upgrade --install로 한 번 띄운다
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

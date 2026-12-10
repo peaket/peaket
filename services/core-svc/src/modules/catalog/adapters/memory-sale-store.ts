@@ -1,0 +1,465 @@
+// 메모리 판매 정책·회차 고치기·판매 자격 명단 저장소(시험·로컬). 메모리 카탈로그의 지도를 함께 쓴다.
+// 공연마다 한 줄로 세워 잠금을 흉내 내고, 쓰기는 fn이 끝난 뒤에만 반영한다(던지면 버린다, DB 트랜잭션과 같게 답한다). 운영은 Drizzle 저장소다.
+import type { EventEditable, ListWrite, SaleEventRow, SaleOwnerView, SaleState, SaleStore, SaleTx } from '../domain/sale-ports.js';
+import { applyApproval, type SaleApprovalInput } from '../domain/sale-approval.js';
+import { accessibleSeatingOf, withOpsSeatingCheck } from '../domain/production.js';
+import { sellerInfoOf } from '../domain/promoter-contract.js';
+import { decodeSaleReviewCursor, encodeSaleReviewCursor, saleReviewSortKey, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../domain/sale-review.js';
+import type { MemoryCatalogRepository } from './memory-catalog-repository.js';
+
+export class MemorySaleStore implements SaleStore {
+  readonly #locks = new Map<string, Promise<unknown>>();
+  /** 규모 올리기·판매 승인의 오픈 간격 검사를 한 줄로 세운다(프로세스 밖 잠금의 대역) */
+  #scaleLock: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly repo: MemoryCatalogRepository) {}
+
+  async promoterOf(productionId: string): Promise<string | undefined> {
+    return this.repo.productions.get(productionId)?.promoterId;
+  }
+
+  async owner(productionId: string, tenantId: string): Promise<SaleOwnerView | undefined> {
+    const p = this.repo.productions.get(productionId);
+    return p && p.promoterId === tenantId ? { approvedBefore: p.saleApprovedAt !== null, suspended: p.saleReview === 'SUSPENDED' } : undefined;
+  }
+
+  async read(productionId: string, tenantId: string): Promise<SaleState | undefined> {
+    return (await this.owner(productionId, tenantId)) ? this.#state(productionId) : undefined;
+  }
+
+  async eventProduction(eventId: string, tenantId: string): Promise<string | undefined> {
+    const e = this.repo.events.get(eventId);
+    return e && this.repo.productions.get(e.productionId)?.promoterId === tenantId ? e.productionId : undefined;
+  }
+
+  async eventOwner(eventId: string): Promise<{ productionId: string; tenantId: string } | undefined> {
+    const e = this.repo.events.get(eventId);
+    const p = e && this.repo.productions.get(e.productionId);
+    return p ? { productionId: p.id, tenantId: p.promoterId } : undefined;
+  }
+
+  withLockedProduction<T>(productionId: string, tenantId: string, fn: (tx: SaleTx) => Promise<T>): Promise<T | 'not-found'> {
+    const prev = this.#locks.get(productionId) ?? Promise.resolve();
+    const run = prev.then(async () => {
+      if (!(await this.owner(productionId, tenantId))) return 'not-found' as const;
+      const writes: (() => void)[] = [];
+      const tx: SaleTx = {
+        state: async () => this.#state(productionId),
+        otherOpenTimes: async (from, to, exclude) =>
+          [...this.repo.events.values()]
+            .filter((e) => {
+              const p = this.repo.productions.get(e.productionId);
+              return e.productionId !== exclude && p !== undefined && p.saleApprovedAt !== null && p.saleReview !== 'SUSPENDED' && e.status !== 'CANCELLED' && e.openAt >= from && e.openAt <= to;
+            })
+            .map((e) => e.openAt),
+        saveRules: async (rules, version, where, saleReview) =>
+          void writes.push(() => {
+            const cur = this.repo.salePolicies.get(productionId) ?? { rules: [], version: 1 };
+            this.repo.salePolicies.set(productionId, where === 'rows' ? { ...cur, rules, version } : { ...cur, pending: rules, version });
+            const p = this.repo.productions.get(productionId)!;
+            this.repo.productions.set(productionId, { ...p, saleReview });
+          }),
+        updateEvent: async (eventId, patch, version) =>
+          void writes.push(() => {
+            this.#apply(eventId, patch);
+            this.repo.eventVersions.set(eventId, version);
+          }),
+        savePendingEventChange: async (eventId, changes, version, saleReview) =>
+          void writes.push(() => {
+            this.repo.eventVersions.set(eventId, version);
+            const all = this.repo.eventChanges.get(productionId) ?? {};
+            this.repo.eventChanges.set(productionId, { ...all, [eventId]: { ...all[eventId], ...changes } });
+            const p = this.repo.productions.get(productionId)!;
+            this.repo.productions.set(productionId, { ...p, saleReview });
+          }),
+        setListTimes: async (listId, lockedAt, destroyDueAt) =>
+          void writes.push(() => {
+            const l = this.repo.saleLists.get(listId);
+            if (l) Object.assign(l, { lockedAt, destroyDueAt });
+          }),
+        touchCopies: async () =>
+          void writes.push(() => {
+            for (const l of this.repo.saleLists.values()) if (l.productionId === productionId) l.copySeq = this.repo.nextCopySeq();
+          }),
+        putList: async (row: ListWrite, accountIds) => {
+          // 판은 넣을 때 정해진다(되돌려도 번호를 다시 쓰지 않는다, DB 순번과 같다)
+          const copySeq = this.repo.nextCopySeq();
+          writes.push(() => {
+            const prev = this.repo.saleLists.get(row.id);
+            this.repo.saleLists.set(row.id, {
+              ...row,
+              copySeq,
+              copiedSeq: prev?.copiedSeq ?? null,
+              productionId,
+              promoterId: tenantId,
+              fileSha256: new Uint8Array(row.fileSha256),
+              members: new Set(accountIds),
+            });
+          });
+          return copySeq;
+        },
+        deleteList: async (listId, listKey, now) => {
+          const copySeq = this.repo.nextCopySeq();
+          writes.push(() => {
+            this.repo.saleLists.delete(listId);
+            this.repo.saleDrops.push({ productionId, promoterId: tenantId, listKey, copySeq, createdAt: now });
+          });
+          return copySeq;
+        },
+        approve: async (input: SaleApprovalInput) => {
+          const before = this.#state(productionId);
+          const after = applyApproval(before, input);
+          writes.push(() => {
+            for (const e of after.events) if (e.scale !== undefined) this.repo.eventScales.set(e.eventId, e.scale);
+            for (const e of after.events) if (e.commissionRateBp !== undefined) this.repo.eventCommissionRates.set(e.eventId, e.commissionRateBp);
+            const p = this.repo.productions.get(productionId)!;
+            this.repo.productions.set(productionId, {
+              ...p,
+              saleReview: 'APPROVED',
+              saleApprovedAt: input.now,
+              saleSubmittedAt: null,
+              rejectionReason: null,
+              placeId: input.placeId ?? p.placeId,
+              requestedPlace: null,
+              requestedArtists: null,
+              // 운영자 확인은 저장 값에 합친다(파트너 확인·다시 센 수는 그대로, ADR-0401 결정 1)
+              ...(input.accessibleSeatingCheck !== undefined
+                ? { accessibleSeating: withOpsSeatingCheck(p.accessibleSeating ?? accessibleSeatingOf(p.accessibleSeatingCheck), input.accessibleSeatingCheck) }
+                : {}),
+            });
+            if (input.artistLinks !== undefined && input.artistLinks.length > 0) {
+              const current = this.repo.productionArtists.get(productionId) ?? [];
+              const have = new Set(current.map((x) => x.artistId));
+              const added = input.artistLinks.filter((x) => !have.has(x.artistId)).map((x) => ({ artistId: x.artistId, sortOrder: x.sortOrder }));
+              this.repo.productionArtists.set(productionId, [...current, ...added].sort((a, b) => a.sortOrder - b.sortOrder || (a.artistId < b.artistId ? -1 : 1)));
+            }
+            const policy = this.repo.salePolicies.get(productionId);
+            if (policy) this.repo.salePolicies.set(productionId, { rules: policy.pending ?? policy.rules, version: policy.version });
+            for (const e of after.events) {
+              if (!this.repo.events.has(e.eventId)) {
+                this.repo.events.set(e.eventId, { id: e.eventId, productionId, venueId: null, openAt: e.openAt, startsAt: e.startsAt, status: 'SCHEDULED' });
+              }
+              this.#apply(e.eventId, {
+                openAt: e.openAt,
+                startsAt: e.startsAt,
+                endsAt: e.endsAt,
+                entryOpensAt: e.entryOpensAt,
+                lobbyMinutes: e.lobbyMinutes,
+                lobbyShuffle: e.lobbyShuffle,
+                openBatch: e.openBatch,
+                seatAssignment: e.seatAssignment,
+                perPersonLimit: e.perPersonLimit,
+              });
+              // 이미 지정된 회차는 그대로 두고, 승인 입력이 채운 회차만 저장한다(applyApproval이 가른다)
+              const current = this.repo.events.get(e.eventId)!;
+              this.repo.events.set(e.eventId, {
+                ...current,
+                ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
+                ...(e.pgFallback !== undefined ? { pgFallback: e.pgFallback } : {}),
+              });
+              this.repo.eventVersions.set(e.eventId, e.version);
+            }
+            this.repo.eventChanges.delete(productionId);
+            this.repo.pending.delete(productionId);
+          });
+          return after;
+        },
+        reject: async (reason, _now) => {
+          writes.push(() => {
+            const p = this.repo.productions.get(productionId)!;
+            this.repo.productions.set(productionId, { ...p, saleReview: 'REJECTED', rejectionReason: reason });
+          });
+        },
+        requestReview: async (body, now, accessible) => {
+          writes.push(() => {
+            const prev = this.repo.promoters.get(tenantId);
+            this.repo.promoters.set(tenantId, {
+              promoterId: tenantId,
+              legalName: body.seller.legalName,
+              representative: body.seller.representative,
+              address: body.seller.address,
+              phone: body.seller.phone,
+              email: body.seller.email,
+              businessRegNo: body.seller.businessRegNo,
+              mailOrderReportNo: body.seller.mailOrderReportNo ?? null,
+              exemptionBasis: body.seller.exemptionBasis ?? null,
+              verifiedAt: prev?.verifiedAt ?? null,
+              commissionRateBp: prev?.commissionRateBp ?? 0,
+              pendingContractApprovalId: prev?.pendingContractApprovalId ?? null,
+            });
+            this.repo.sellerNames.set(tenantId, body.seller.legalName);
+            const p = this.repo.productions.get(productionId)!;
+            this.repo.productions.set(productionId, { ...p, saleReview: 'SUBMITTED', saleSubmittedAt: now, rejectionReason: null, accessibleSeatingCheck: true, accessibleSeating: accessible });
+          });
+        },
+        releaseSuspensionLeftovers: async (eventIds) => {
+          writes.push(() => {
+            const p = this.repo.productions.get(productionId)!;
+            const drop = new Set(eventIds);
+            const left = (p.suspensionLeftoverEventIds ?? []).filter((id) => !drop.has(id));
+            this.repo.productions.set(productionId, { ...p, suspensionLeftoverEventIds: left });
+          });
+        },
+        cancelReview: async () => {
+          writes.push(() => {
+            this.repo.pending.delete(productionId);
+            this.repo.eventChanges.delete(productionId);
+            const policy = this.repo.salePolicies.get(productionId);
+            if (policy) this.repo.salePolicies.set(productionId, { rules: policy.rules, version: policy.version });
+            const p = this.repo.productions.get(productionId)!;
+            this.repo.productions.set(productionId, { ...p, saleReview: 'APPROVED', saleSubmittedAt: null, rejectionReason: null });
+          });
+        },
+        setEventScale: async (eventId, scale, version) => {
+          writes.push(() => {
+            this.repo.eventScales.set(eventId, scale);
+            this.repo.eventVersions.set(eventId, version);
+          });
+        },
+        currentCommissionRateBp: async (promoterId) => {
+          // 계약 기간이 없으면 undefined다. promoter.commission_rate_bp(0033의 기본 1000)로 물러나지 않는다(ADR-0320 결정 4, RV-01)
+          const periods = [...(this.repo.promoterContracts.get(promoterId) ?? [])].filter((x) => x.validUntil === null);
+          const current = periods[0] ?? [...(this.repo.promoterContracts.get(promoterId) ?? [])].at(-1);
+          return current?.commissionRateBp;
+        },
+        largeOpenTimes: async (from, to, exclude) =>
+          [...this.repo.events.values()]
+            .filter((e) => e.productionId !== exclude && e.status !== 'CANCELLED' && this.repo.eventScales.get(e.id) === 'LARGE' && this.repo.productions.get(e.productionId)?.saleReview === 'APPROVED')
+            .map((e) => e.openAt)
+            .filter((t) => t.getTime() >= from.getTime() && t.getTime() <= to.getTime()),
+      };
+      const value = await fn(tx);
+      for (const w of writes) w();
+      return value;
+    });
+    this.#locks.set(productionId, run.catch(() => undefined));
+    return run;
+  }
+
+  async withScaleChangeLock<T>(_tenantId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.#scaleLock;
+    let release!: () => void;
+    this.#scaleLock = new Promise<void>((resolve) => (release = resolve));
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
+  async markCopied(listId: string, tenantId: string, copySeq: number): Promise<void> {
+    const l = this.repo.saleLists.get(listId);
+    if (l && l.promoterId === tenantId && copySeq <= l.copySeq && (l.copiedSeq === null || l.copiedSeq < copySeq)) l.copiedSeq = copySeq;
+  }
+
+  takeUploadSlot(productionId: string, tenantId: string, now: Date, limit: number, windowMs: number): Promise<{ ok: true } | { ok: false; retryAfterMs: number } | 'not-found'> {
+    // 공연마다 한 줄로 세운다(DB의 공연 행 잠금과 같다)
+    const prev = this.#locks.get(productionId) ?? Promise.resolve();
+    const run = prev.then(async () => {
+      if (!(await this.owner(productionId, tenantId))) return 'not-found' as const;
+      const recent = (this.repo.saleUploads.get(productionId) ?? []).filter((t) => t.getTime() > now.getTime() - windowMs).sort((a, b) => a.getTime() - b.getTime());
+      if (recent.length >= limit) return { ok: false as const, retryAfterMs: recent[0]!.getTime() + windowMs - now.getTime() };
+      this.repo.saleUploads.set(productionId, [...recent, now]);
+      return { ok: true as const };
+    });
+    this.#locks.set(productionId, run.catch(() => undefined));
+    return run;
+  }
+
+  async dropDone(productionId: string, tenantId: string, listKey: string, copySeq: number): Promise<void> {
+    const i = this.repo.saleDrops.findIndex((d) => d.productionId === productionId && d.promoterId === tenantId && d.listKey === listKey && d.copySeq === copySeq);
+    if (i >= 0) this.repo.saleDrops.splice(i, 1);
+  }
+
+  async partnerReview(productionId: string, tenantId: string): Promise<PartnerSaleReviewView | undefined> {
+    const p = this.repo.productions.get(productionId);
+    if (!p || p.promoterId !== tenantId) return undefined;
+    const seller = this.#seller(tenantId);
+    return {
+      title: p.title,
+      saleReview: p.saleReview,
+      rejectionReason: p.rejectionReason ?? null,
+      hasApprovalHistory: p.saleApprovedAt !== null,
+      submittedAt: p.saleSubmittedAt ?? null,
+      seller,
+      events: this.#events(productionId).map((e) => ({
+        eventId: e.id,
+        openAt: e.openAt,
+        startsAt: e.startsAt,
+        ...(this.repo.eventScales.get(e.id) !== undefined ? { scale: this.repo.eventScales.get(e.id)! } : {}),
+      })),
+    };
+  }
+
+  async opsReviews(q: OpsSaleReviewQuery): Promise<OpsSaleReviewPage> {
+    const statuses = new Set<string>(q.statuses.length > 0 ? q.statuses : ['SUBMITTED']);
+    const cursor = q.cursor ? decodeSaleReviewCursor(q.cursor) : undefined;
+    const rows = [...this.repo.productions.values()]
+      .filter((p) => p.saleReview !== 'DRAFT' && statuses.has(p.saleReview))
+      .map((p) => {
+        const events = this.#events(p.id);
+        const at = saleReviewSortKey({ saleSubmittedAt: p.saleSubmittedAt ?? null, saleApprovedAt: p.saleApprovedAt, saleCreatedAt: p.createdAt ?? new Date(0) });
+        return { p, at, events };
+      })
+      .filter((r) => !cursor || r.at.getTime() > cursor.at.getTime() || (r.at.getTime() === cursor.at.getTime() && r.p.id > cursor.productionId))
+      .sort((a, b) => a.at.getTime() - b.at.getTime() || (a.p.id < b.p.id ? -1 : 1));
+    const page = rows.slice(0, q.limit);
+    const items = page.map(({ p, events }) => ({
+      productionId: p.id,
+      title: p.title,
+      promoterId: p.promoterId,
+      promoterName: this.repo.promoters.get(p.promoterId)?.legalName ?? this.repo.sellerNames.get(p.promoterId) ?? '',
+      status: p.saleReview as Exclude<typeof p.saleReview, 'DRAFT'>,
+      reapproval: p.saleApprovedAt !== null,
+      submittedAt: p.saleSubmittedAt ?? null,
+      firstOpenAt: events.length > 0 ? events[0]!.openAt : null,
+      eventCount: events.length,
+      suspensionApprovalPending: false,
+      eventIds: events.map((e) => e.id),
+    }));
+    const last = page[page.length - 1];
+    return { items, nextCursor: rows.length > q.limit && last ? encodeSaleReviewCursor(last.at, last.p.id) : null };
+  }
+
+  async opsReviewDetail(productionId: string): Promise<OpsSaleReviewDetail | undefined> {
+    const p = this.repo.productions.get(productionId);
+    if (!p || p.saleReview === 'DRAFT') return undefined;
+    const policy = this.repo.salePolicies.get(productionId);
+    const events = this.#events(productionId, true);
+    const requestedName = typeof (p.requestedPlace as { name?: unknown } | null | undefined)?.name === 'string' ? (p.requestedPlace as { name: string }).name : null;
+    return {
+      productionId: p.id,
+      title: p.title,
+      promoterId: p.promoterId,
+      promoterName: this.repo.promoters.get(p.promoterId)?.legalName ?? this.repo.sellerNames.get(p.promoterId) ?? '',
+      status: p.saleReview,
+      reapproval: p.saleApprovedAt !== null,
+      submittedAt: p.saleSubmittedAt ?? null,
+      rejectionReason: p.rejectionReason ?? null,
+      seller: this.#seller(p.promoterId),
+      verifiedAt: this.repo.promoters.get(p.promoterId)?.verifiedAt ?? null,
+      salePolicy: policy?.pending ?? policy?.rules ?? [],
+      placeId: p.placeId,
+      placeName: p.placeId !== null ? (this.repo.placeNames.find((x) => x.id === p.placeId)?.name ?? null) : requestedName,
+      requestedPlace: p.placeId === null && p.requestedPlace != null,
+      artists: [
+        ...this.#artists(productionId).map((a) => ({ artistId: a.artistId, name: a.name })),
+        ...(Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : [])
+          .slice()
+          .sort((a, b) => a.sortOrder - b.sortOrder || (a.name < b.name ? -1 : 1))
+          .map((a) => ({ artistId: null, name: a.name })),
+      ],
+      accessibleSeatingCheck: accessibleSeatingOf(p.accessibleSeating ?? p.accessibleSeatingCheck)?.confirmed ?? null,
+      accessibleSeating: accessibleSeatingOf(p.accessibleSeating ?? p.accessibleSeatingCheck),
+      events: events.map((e) => ({
+        eventId: e.id,
+        openAt: e.openAt,
+        startsAt: e.startsAt,
+        status: e.status,
+        ...(this.repo.eventScales.get(e.id) !== undefined ? { scale: this.repo.eventScales.get(e.id)! } : {}),
+        pgPrimary: e.pgPrimary ?? null,
+        pgFallback: e.pgFallback ?? null,
+        demandForecastPath: `/v1/ops/events/${e.id}/demand-forecast`,
+      })),
+      suspensionApprovalPending: false,
+    };
+  }
+
+  /** 등록된 아티스트(보이는 순서). 승인 전 등록과 승인 때 연결을 함께 읽는다 */
+  #artists(productionId: string): { artistId: string; name: string; sortOrder: number }[] {
+    const rows = this.repo.productionArtists.get(productionId) ?? [];
+    const names = new Map(this.repo.artistNames.map((a) => [a.id, a.name]));
+    return [...rows]
+      .sort((a, b) => a.sortOrder - b.sortOrder || (a.artistId < b.artistId ? -1 : 1))
+      .map((r) => ({ artistId: r.artistId, name: names.get(r.artistId) ?? r.artistId, sortOrder: r.sortOrder }));
+  }
+
+  #seller(promoterId: string): OpsSaleReviewDetail['seller'] {
+    const p = this.repo.promoters.get(promoterId);
+    if (!p) {
+      const name = this.repo.sellerNames.get(promoterId);
+      return name === undefined ? null : { legalName: name, representative: null, address: null, phone: null, email: null, businessRegNo: null, mailOrderReportNo: null, exemptionBasis: null };
+    }
+    return sellerInfoOf(p);
+  }
+
+  /** 회차를 시작 시각 차례로. 목록·파트너 현황은 취소 회차를 빼고, 관제 상세는 포함한다(계약 OpsSaleReviewEvent.status, RV-06) */
+  #events(productionId: string, includeCancelled = false): { id: string; openAt: Date; startsAt: Date; status: 'SCHEDULED' | 'CANCELLED' | 'POSTPONED'; pgPrimary?: 'TOSS' | 'PORTONE'; pgFallback?: 'TOSS' | 'PORTONE' }[] {
+    return [...this.repo.events.values()]
+      .filter((e) => e.productionId === productionId && (includeCancelled || e.status !== 'CANCELLED'))
+      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || (a.id < b.id ? -1 : 1));
+  }
+
+  #row(eventId: string): SaleEventRow {
+    const e = this.repo.events.get(eventId)!;
+    const draft = this.repo.eventDrafts.get(eventId);
+    const d = this.repo.details.get(eventId)?.event;
+    return {
+      eventId,
+      status: e.status,
+      version: this.repo.eventVersions.get(eventId) ?? 1,
+      openAt: e.openAt,
+      startsAt: e.startsAt,
+      lobbyMinutes: d?.lobbyMinutes ?? draft?.lobbyMinutes ?? 10,
+      entryOpensAt: d?.entryOpensAt ?? draft?.entryOpensAt ?? null,
+      endsAt: d?.endsAt ?? draft?.endsAt ?? new Date(e.startsAt.getTime() + 2 * 3_600_000),
+      lobbyShuffle: d?.lobbyShuffle ?? draft?.lobbyShuffle ?? true,
+      openBatch: d?.openBatch ?? draft?.openBatch ?? true,
+      seatAssignment: d?.seatAssignment ?? draft?.seatAssignment ?? 'PICK',
+      perPersonLimit: d?.perPersonLimit ?? draft?.perPersonLimit ?? 4,
+      ...(this.repo.eventScales.get(eventId) !== undefined ? { scale: this.repo.eventScales.get(eventId) } : {}),
+      ...(this.repo.eventCommissionRates.get(eventId) !== undefined ? { commissionRateBp: this.repo.eventCommissionRates.get(eventId) } : {}),
+      ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
+      ...(e.pgFallback !== undefined ? { pgFallback: e.pgFallback } : {}),
+    };
+  }
+
+  /** event 행 고치기를 메모리 카탈로그의 회차·상세 칸에 반영한다 */
+  #apply(eventId: string, patch: Partial<EventEditable>): void {
+    const e = this.repo.events.get(eventId)!;
+    this.repo.events.set(eventId, { ...e, ...(patch.openAt ? { openAt: patch.openAt } : {}), ...(patch.startsAt ? { startsAt: patch.startsAt } : {}) });
+    const { openAt: _o, startsAt: _s, ...rest } = patch;
+    const d = this.repo.details.get(eventId) ?? {};
+    this.repo.details.set(eventId, { ...d, event: { ...d.event, ...rest } });
+    const draft = this.repo.eventDrafts.get(eventId);
+    if (draft) this.repo.eventDrafts.set(eventId, { ...draft, ...patch, entryOpensAt: (patch.entryOpensAt === null ? undefined : (patch.entryOpensAt ?? draft.entryOpensAt)) as Date | undefined });
+  }
+
+  #state(productionId: string): SaleState {
+    const p = this.repo.productions.get(productionId)!;
+    const policy = this.repo.salePolicies.get(productionId);
+    const layout = this.repo.layouts.get(productionId);
+    const doc = layout?.pending?.doc ?? layout?.rows?.doc;
+    return {
+      production: {
+        id: p.id,
+        promoterId: p.promoterId,
+        title: p.title,
+        saleReview: p.saleReview,
+        saleApprovedAt: p.saleApprovedAt,
+        saleSubmittedAt: p.saleSubmittedAt ?? null,
+        rejectionReason: p.rejectionReason ?? null,
+        hasPlace: p.placeId !== null || p.requestedPlace != null,
+        requestedPlace: (p.requestedPlace as { name: string; address: string } | null | undefined) ?? null,
+        requestedArtists: Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : [],
+        artists: this.#artists(productionId),
+        rules: policy?.rules ?? [],
+        pendingRules: policy?.pending,
+        salePolicyVersion: policy?.version ?? 1,
+        suspensionLeftoverEventIds: [...(p.suspensionLeftoverEventIds ?? [])],
+      },
+      events: [...this.repo.events.values()]
+        .filter((e) => e.productionId === productionId)
+        .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || (a.id < b.id ? -1 : 1))
+        .map((e) => this.#row(e.id)),
+      eventChanges: structuredClone(this.repo.eventChanges.get(productionId) ?? {}),
+      addedEvents: this.repo.pending.get(productionId) ?? [],
+      grades: doc?.priceTiers.map((t) => t.tierId) ?? [],
+      lists: [...this.repo.saleLists.values()]
+        .filter((l) => l.productionId === productionId)
+        .sort((a, b) => (a.key < b.key ? -1 : 1))
+        .map(({ id, key, name, memberCount, version, copySeq, copiedSeq, uploadedAt, lockedAt, destroyDueAt }) => ({ id, key, name, memberCount, version, copySeq, copiedSeq, uploadedAt, lockedAt, destroyDueAt })),
+    };
+  }
+}

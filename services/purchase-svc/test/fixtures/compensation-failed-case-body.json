@@ -1,0 +1,30 @@
+{
+  "note": "PRF-175-FIX FX-14 짝 표(P-T75 꼴, 두 서비스가 한 파일을 읽는다). purchase test/prf175fix-compensation-failure-case.test.ts는 보상 실행기가 실패한 보상마다 ops에 보내는 본문이 이 표와 같은지 보고, ops test/prf175fix-compensation-failure-case.test.ts는 같은 본문을 실제 내부 경로 POST /internal/v1/cs-cases에 넣는다. 근거: ADR-0423 결정 9(종류 REFUND_FAILED·category COMPENSATION·sourceId 주문 ID·createdAt 보상이 FAILED가 된 시각, 금액·사유 글·결제 참조·계좌 없음, eventKey = UUID 버전 8(SHA-256('CsCase:REFUND_FAILED:COMPENSATION:' + 주문 ID))). eventKey는 시험 코드 밖에서 node crypto로 센 값이다.",
+  "nowMs": 1796346000000,
+  "cases": [
+    {
+      "name": "회차 취소 보상(사유 EVENT_CANCELLED) 실패",
+      "reason": "EVENT_CANCELLED",
+      "input": { "orderId": "0194f175-0000-7000-8000-00000000c001", "failedAtMs": 1795496400000 },
+      "body": {
+        "eventKey": "6a1121d1-4da1-8a67-b451-6908a093a794",
+        "kind": "REFUND_FAILED",
+        "sourceId": "0194f175-0000-7000-8000-00000000c001",
+        "category": "COMPENSATION",
+        "createdAt": "2026-11-24T05:00:00.000Z"
+      }
+    },
+    {
+      "name": "CS 확인 보상(사유 EXCEPTION) 실패",
+      "reason": "EXCEPTION",
+      "input": { "orderId": "0194f175-0000-7000-8000-00000000c002", "failedAtMs": 1796101200000 },
+      "body": {
+        "eventKey": "64b2f267-15ba-822a-b137-9ca0fb680e41",
+        "kind": "REFUND_FAILED",
+        "sourceId": "0194f175-0000-7000-8000-00000000c002",
+        "category": "COMPENSATION",
+        "createdAt": "2026-12-01T05:00:00.000Z"
+      }
+    }
+  ]
+}

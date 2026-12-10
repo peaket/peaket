@@ -1,0 +1,92 @@
+{
+  "app_cpu_cores": {
+    "points": 12,
+    "series": 1,
+    "labels": "{}",
+    "p50": 0.12156073871137114,
+    "p99": 0.1653780756151231,
+    "max": 0.1653780756151231,
+    "mean": 0.12733502907005606
+  },
+  "app_rps": {
+    "points": 0,
+    "series": 0,
+    "labels": null,
+    "p50": null,
+    "p99": null,
+    "max": null,
+    "mean": null
+  },
+  "error_rate": {
+    "points": 0,
+    "series": 0,
+    "labels": null,
+    "p50": null,
+    "p99": null,
+    "max": null,
+    "mean": null
+  },
+  "event_loop_lag_ms": {
+    "points": 2,
+    "series": 1,
+    "labels": "{}",
+    "p50": 11.198463,
+    "p99": 11.198463,
+    "max": 11.198463,
+    "mean": 11.198463
+  },
+  "heap_used_mb": {
+    "points": 2,
+    "series": 1,
+    "labels": "{}",
+    "p50": 218.18496704101562,
+    "p99": 218.18496704101562,
+    "max": 218.18496704101562,
+    "mean": 218.18496704101562
+  },
+  "hold_p99_ms": {
+    "points": 0,
+    "series": 0,
+    "labels": null,
+    "p50": null,
+    "p99": null,
+    "max": null,
+    "mean": null
+  },
+  "origin_rps": {
+    "points": 0,
+    "series": 0,
+    "labels": null,
+    "p50": null,
+    "p99": null,
+    "max": null,
+    "mean": null
+  },
+  "p99_ms": {
+    "points": 0,
+    "series": 0,
+    "labels": null,
+    "p50": null,
+    "p99": null,
+    "max": null,
+    "mean": null
+  },
+  "payment_new_paused_rps": {
+    "points": 0,
+    "series": 0,
+    "labels": null,
+    "p50": null,
+    "p99": null,
+    "max": null,
+    "mean": null
+  },
+  "rss_mb": {
+    "points": 2,
+    "series": 1,
+    "labels": "{}",
+    "p50": 457.59765625,
+    "p99": 457.59765625,
+    "max": 457.59765625,
+    "mean": 457.59765625
+  }
+}

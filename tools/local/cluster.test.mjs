@@ -17,8 +17,11 @@ import {
   V0_PG_URL,
   V0_REDIS_URL,
   metricsServerInstall,
+  nodeTagSource,
+  normalizedImageNames,
   selfSignedCertArgs,
   strimziInstall,
+  tagOf,
   upPlan,
   v0ForwardArgs,
   v0HelmArgs,
@@ -26,6 +29,11 @@ import {
   v0MigrationJob,
   v0Secrets,
 } from './cluster.mjs';
+import { V1_PRELOAD_IMAGES } from './v1-objects.mjs';
+// 게이트웨이 명령(BUILD_ORDER HOT-400)의 새 이름은 아직 없을 수 있어 이름 공간으로 읽는다(없는 이름을 가져오면 파일 전체가 읽히지 않는다)
+import * as clusterModule from './cluster.mjs';
+
+const HERE_DIR = dirname(fileURLToPath(import.meta.url));
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -63,19 +71,18 @@ spec:
               memory: 384Mi
 `;
 
-test('FND110_Strimzi설치파일_네임스페이스·운영자메모리·이미지다이제스트를고친다', () => {
+test('FND110_Strimzi설치파일_네임스페이스·운영자메모리를고치고_이미지는로컬태그로둔다', () => {
   const out = strimziInstall(SAMPLE, 'kafka');
   const [rb, dep] = parseAllDocuments(out).map((d) => d.toJS());
   assert.equal(rb.subjects[0].namespace, 'kafka');
   const c = dep.spec.template.spec.containers[0];
-  assert.equal(c.image, `quay.io/strimzi/operator@${PINNED.strimziOperatorDigest}`);
+  // 새 kind 노드에는 cluster.mjs가 로컬 이미지를 미리 싣는다. 목록 다이제스트 대신 태그로 찾는다(BAT-028)
+  assert.equal(c.image, 'quay.io/strimzi/operator:0.47.0');
   // 384Mi에서 운영자가 메모리 초과로 죽었다(2026-11-01 kind 확인)
   assert.equal(c.resources.limits.memory, '512Mi');
   assert.equal(c.resources.requests.memory, '512Mi');
   assert.equal(out.includes('myproject'), false);
-  // 운영자가 띄우는 엔티티 운영자·초기화 컨테이너의 이미지(환경 변수 값)도 다이제스트다(코드 리뷰 2026-11-01)
-  assert.deepEqual(c.env.map((e) => e.value), [`quay.io/strimzi/operator@${PINNED.strimziOperatorDigest}`, `quay.io/strimzi/operator@${PINNED.strimziOperatorDigest}`]);
-  assert.equal(out.includes('operator:0.47.0'), false);
+  assert.deepEqual(c.env.map((e) => e.value), ['quay.io/strimzi/operator:0.47.0', 'quay.io/strimzi/operator:0.47.0']);
 });
 
 test('FND110_Strimzi설치파일_고칠자리가없으면_조용히넘어가지않고실패한다', () => {
@@ -83,7 +90,7 @@ test('FND110_Strimzi설치파일_고칠자리가없으면_조용히넘어가지�
   assert.throws(() => strimziInstall(SAMPLE.replaceAll('memory: 384Mi', 'memory: 1Gi'), 'kafka'), /메모리/);
 });
 
-test('FND110_고정판_kind노드·Kafka·PostgreSQL·AWS흉내이미지는_다이제스트로_고정했다', () => {
+test('FND110_고정판_kind노드는_다이제스트이고_Kafka·PostgreSQL·AWS흉내는_미리실을로컬태그다', () => {
   for (const [k, v] of Object.entries(PINNED)) {
     if (k.endsWith('Digest')) assert.match(v, /^sha256:[0-9a-f]{64}$/, k);
     if (k.endsWith('Sha256')) assert.match(v, /^[0-9a-f]{64}$/, k);
@@ -92,8 +99,53 @@ test('FND110_고정판_kind노드·Kafka·PostgreSQL·AWS흉내이미지는_다�
   assert.match(kind, /image: kindest\/node:v1\.35\.8@sha256:[0-9a-f]{64}/);
   for (const f of ['kafka.yaml', 'postgres.yaml', 'aws.yaml']) {
     const text = readFileSync(join(REPO, 'deploy', 'local', f), 'utf8');
-    for (const m of text.matchAll(/^\s*image: (\S+)/gm)) assert.match(m[1], /@sha256:[0-9a-f]{64}$/, `${f}: ${m[1]}`);
+    for (const m of text.matchAll(/^\s*image: (\S+)/gm)) {
+      // 로컬 kind 노드는 한 플랫폼만 실어 목록 다이제스트와 맞지 않는다. 태그로 두고 preloadLocalImages가 미리 싣는다(BAT-028)
+      assert.match(m[1], /^[a-z0-9./_-]+:[A-Za-z0-9._-]+$/, `${f}: ${m[1]}`);
+      assert.ok(V1_PRELOAD_IMAGES.includes(m[1]), `${f}: ${m[1]}가 V1_PRELOAD_IMAGES에 없다`);
+    }
   }
+});
+
+test('BAT085 V-03 로컬 이미지 사전 적재는 태그를 잃는 kind load 대신 ctr로 넣고 태그를 확인한다', () => {
+  const source = readFileSync(join(REPO, 'tools', 'local', 'cluster.mjs'), 'utf8');
+  const start = source.indexOf('export function tagOf');
+  const end = source.indexOf('// --- 로컬 관측', start);
+  assert.ok(start > 0 && end > start, 'preloadLocalImages 주변을 찾지 못했다');
+  const body = source.slice(start, end);
+  // docker save --platform → docker cp → ctr images import --platform
+  assert.match(body, /'save', '--platform'/, 'docker save --platform');
+  assert.match(body, /'cp'/, 'docker cp');
+  assert.match(body, /'ctr', '-n', 'k8s\.io', 'images', 'import', '--platform'/, 'ctr images import --platform');
+  // 태그가 없으면 노드 안에서 붙이고, 끝내 없으면 시작을 멈춘다
+  assert.match(body, /'ctr', '-n', 'k8s\.io', 'images', 'tag'/, 'ctr images tag');
+  assert.match(body, /throw new Error/, '태그가 없으면 실패');
+  // 태그를 잃는 경로(kind load image-archive)로 돌아가지 않는다
+  assert.doesNotMatch(body, /image-archive/, 'kind load image-archive');
+
+  // 다이제스트로만 받은 이미지는 로컬 RepoTags가 비어 save가 태그를 잃는다: 실을 태그를 먼저 붙인다
+  assert.match(body, /'tag', ref, tag/, 'docker tag로 실을 태그를 먼저 붙인다');
+  // 이름:태그@sha256:…에서 노드에 붙일 태그만 고른다(kyvernoImages는 태그+다이제스트다)
+  const kyverno = `reg.kyverno.io/kyverno/kyverno:v1.20.0@sha256:${'a'.repeat(64)}`;
+  assert.equal(tagOf(kyverno), 'reg.kyverno.io/kyverno/kyverno:v1.20.0');
+  assert.equal(tagOf(`reg.kyverno.io/kyverno/kyverno@sha256:${'a'.repeat(64)}`), null, '태그 없는 다이제스트 참조는 노드에 태그로 실을 수 없다');
+
+  // 짧은 이름은 containerd에서 정규화된다(노드에는 docker.io/library/postgres:18-alpine으로 남는다)
+  assert.deepEqual(normalizedImageNames('postgres:18-alpine'), ['postgres:18-alpine', 'docker.io/library/postgres:18-alpine']);
+  assert.equal(
+    nodeTagSource(['docker.io/library/postgres:18-alpine'], [], 'postgres:18-alpine'),
+    null,
+    '정규화 이름이 있으면 태그가 있는 것이다(짧은 이름만 비교해 실패하지 않는다)',
+  );
+  // kind load가 태그를 잃은 모양: import-2026-11-20@sha256:… 하나만 새로 생겨도 그 이름에 태그를 붙인다
+  const lost = `docker.io/library/import-2026-11-20@sha256:${'b'.repeat(64)}`;
+  assert.equal(nodeTagSource([lost], [lost], 'busybox:1.36'), lost);
+  assert.equal(nodeTagSource(['busybox:1.36'], ['busybox:1.36'], 'busybox:1.36'), null, '이미 태그가 있으면 붙이지 않는다');
+  assert.equal(
+    nodeTagSource([], [`import-1@sha256:${'c'.repeat(64)}`, `import-2@sha256:${'d'.repeat(64)}`], 'busybox:1.36'),
+    null,
+    '어느 것인지 고를 수 없으면 태그를 지어내지 않고 실패한다',
+  );
 });
 
 // --- v0 배포(docs/infra.md §3 'v0 배포', wbs 1.1.4, BUILD_ORDER BSL-050) ---
@@ -326,14 +378,15 @@ test('K9_metrics-server고정판_설치파일은그판의주소와SHA-256·이�
   assert.match(METRICS_SERVER.imageDigest, /^sha256:[0-9a-f]{64}$/);
 });
 
-test('BSL050_v0로컬매니페스트_Valkey는peaket-local에서_다이제스트고정·디스크에저장하지않고_PG시뮬레이터는v0에서_시험키를Secret으로만받는다 [ASVS v5.0.0-13.3.1]', () => {
+test('BSL050_v0로컬매니페스트_Valkey는peaket-local에서_미리실을태그·디스크에저장하지않고_PG시뮬레이터는v0에서_시험키를Secret으로만받는다 [ASVS v5.0.0-13.3.1]', () => {
   const load = (f) => parseAllDocuments(readFileSync(join(REPO, 'deploy', 'local', f), 'utf8')).map((d) => d.toJS()).filter(Boolean);
   const valkey = load('valkey.yaml');
   const vDep = valkey.find((o) => o.kind === 'Deployment');
   assert.deepEqual(valkey.map((o) => o.metadata.namespace), ['peaket-local', 'peaket-local']);
   assert.equal(valkey.find((o) => o.kind === 'Service').metadata.name, 'valkey');
   const vc = vDep.spec.template.spec.containers[0];
-  assert.match(vc.image, /^valkey\/valkey@sha256:[0-9a-f]{64}$/);
+  assert.equal(vc.image, 'valkey/valkey:8.1-alpine');
+  assert.ok(V1_PRELOAD_IMAGES.includes(vc.image));
   // 디스크에 저장하지 않는다(RDB 저장 끔, AOF 끔)
   const arg = (name) => vc.args[vc.args.indexOf(name) + 1];
   assert.ok(vc.args.includes('--save') && arg('--save') === '', `--save "": ${vc.args}`);
@@ -611,4 +664,392 @@ test('BSL090_D-T40_야간준비명령은_up --v0-only로올리고_발생기를�
     const total = KIND_SYSTEM_CPU_M + METRICS_SERVER_CPU_M + local + 2 * perVersion + gen;
     assert.ok(total <= RUNNER_CPU_M, `${f}: 시스템 ${KIND_SYSTEM_CPU_M + METRICS_SERVER_CPU_M}m + 로컬 ${local}m + 두 판 ${2 * perVersion}m + 발생기 ${gen}m = ${total}m > ${RUNNER_CPU_M}m`);
   }
+});
+
+// ---- 게이트웨이(BUILD_ORDER HOT-400, docs/infra.md §4.1 'Envoy 게이트웨이의 첫 구현', 묶음 BAT-055 계획 §5) ----
+
+test('HOT-400 cluster.mjs에 gateways 명령이 있고 쓰는 법에 적혀 있다', () => {
+  const r = spawnSync(process.execPath, [join(HERE_DIR, 'cluster.mjs'), '--no-such-command'], { encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /\bgateways\b/, '쓰는 법에 gateways가 없다');
+  const head = readFileSync(join(HERE_DIR, 'cluster.mjs'), 'utf8').split('\n').slice(0, 40).join('\n');
+  assert.match(head, /node tools\/local\/cluster\.mjs gateways/, '파일 머리의 쓰는 법에 gateways가 없다');
+});
+
+test('HOT-400 Envoy Gateway 컨트롤러는 판과 다이제스트를 고정하고 README 판 표에 같은 판을 적는다', () => {
+  const pinned = clusterModule.PINNED ?? {};
+  const version = Object.entries(pinned).filter(([k]) => /^envoyGateway.*Version$/i.test(k));
+  assert.equal(version.length, 1, `PINNED에 Envoy Gateway 판이 없다: ${Object.keys(pinned)}`);
+  assert.match(String(version[0][1]), /^v?\d+\.\d+\.\d+$/, '판은 정확한 판 번호다(latest·범위 아님)');
+  const digests = Object.entries(pinned).filter(([k]) => /^envoyGateway.*(Digest|Sha256)$/i.test(k));
+  assert.ok(digests.length > 0, 'Envoy Gateway 설치 파일 해시나 이미지 다이제스트가 없다');
+  for (const [k, v] of digests) assert.match(String(v), /^(sha256:)?[0-9a-f]{64}$/, k);
+  const readme = readFileSync(join(HERE_DIR, 'README.md'), 'utf8');
+  assert.match(readme, /Envoy Gateway/);
+  assert.ok(readme.includes(String(version[0][1]).replace(/^v/, '')), `README 판 표에 ${version[0][1]}가 없다`);
+});
+
+// ---- 경로별 메서드·한도(BUILD_ORDER HOT-410, docs/infra.md §4.1 '전역 레이트 리밋 걸기', 묶음 BAT-060 계획 §4·§5) ----
+
+/** Envoy Gateway v1.10.0 설치 파일의 컨트롤러 설정 ConfigMap과 컨트롤러 Deployment를 줄인 표본(실제 파일은 6만 줄, 2026-11-16 시험 담당이 읽음) */
+const EG_INSTALL_SAMPLE = `---
+# Source: gateway-helm/templates/envoy-gateway-config.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: envoy-gateway-config
+  namespace: envoy-gateway-system
+data:
+  envoy-gateway.yaml: |
+    apiVersion: gateway.envoyproxy.io/v1alpha1
+    kind: EnvoyGateway
+    extensionApis: {}
+    gateway:
+      controllerName: gateway.envoyproxy.io/gatewayclass-controller
+    logging:
+      level:
+        default: info
+    provider:
+      kubernetes:
+        rateLimitDeployment:
+          container:
+            image: docker.io/envoyproxy/ratelimit:5ae0682e
+          patch:
+            type: StrategicMerge
+            value:
+              spec:
+                template:
+                  spec:
+                    containers:
+                    - imagePullPolicy: IfNotPresent
+                      name: envoy-ratelimit
+        shutdownManager:
+          image: envoyproxy/gateway:v1.10.0
+      type: Kubernetes
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: envoy-gateway
+  namespace: envoy-gateway-system
+spec:
+  template:
+    spec:
+      containers:
+        - name: envoy-gateway
+          image: envoyproxy/gateway:v1.10.0
+`;
+/** 넣을 컨트롤러 설정 표본(저장소 파일과 다른 값을 골라, 설치 파일의 기본값이 아니라 받은 설정이 들어가는지 본다) */
+const EG_CONTROLLER_SAMPLE = `apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyGateway
+extensionApis:
+  enableLua: true
+gateway:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+rateLimit:
+  backend:
+    type: Redis
+    redis:
+      url: sample-redis.example.svc.cluster.local:16379
+      tls:
+        certificateRef:
+          name: sample-redis-ca
+provider:
+  type: Kubernetes
+  kubernetes:
+    rateLimitDeployment:
+      replicas: 3
+      container:
+        image: docker.io/envoyproxy/ratelimit:5ae0682e
+        env:
+          - name: CACHE_KEY_PREFIX
+            value: "sample:"
+`;
+/** 설치 파일 글에서 컨트롤러 설정 ConfigMap 안의 EnvoyGateway 객체 */
+function installedController(text) {
+  const cm = parseAllDocuments(text)
+    .map((d) => d.toJS())
+    .find((o) => o?.kind === 'ConfigMap' && o.metadata?.name === 'envoy-gateway-config');
+  assert.ok(cm, '설치 파일에 envoy-gateway-config가 없다');
+  const raw = cm.data?.['envoy-gateway.yaml'];
+  assert.equal(typeof raw, 'string', 'envoy-gateway-config에 envoy-gateway.yaml이 없다');
+  return parseAllDocuments(raw)[0].toJS();
+}
+
+test("HOT-410 infra §4.1 '전역 레이트 리밋 걸기' gatewayInstall은 설치 파일의 컨트롤러 설정 자리(envoy-gateway-config의 envoy-gateway.yaml)에 받은 EnvoyGateway 객체를 그대로 넣고 나머지 문서는 그대로 둔다", async () => {
+  const { gatewayInstall } = await import('./gateway-objects.mjs');
+  const out = gatewayInstall(EG_INSTALL_SAMPLE, EG_CONTROLLER_SAMPLE);
+  assert.deepEqual(installedController(out), parseAllDocuments(EG_CONTROLLER_SAMPLE)[0].toJS(), '넣은 컨트롤러 설정이 받은 객체와 다르다');
+  // 설치 파일의 기본 설정(Lua 꺼짐 extensionApis: {})은 남지 않는다
+  assert.doesNotMatch(out, /^\s*extensionApis: \{\}\s*$/m);
+  // 컨트롤러 Deployment는 그대로다
+  const dep = parseAllDocuments(out)
+    .map((d) => d.toJS())
+    .find((o) => o?.kind === 'Deployment' && o.metadata?.name === 'envoy-gateway');
+  assert.equal(dep?.spec?.template?.spec?.containers?.[0]?.image, 'envoyproxy/gateway:v1.10.0');
+  // 저장소의 컨트롤러 설정 파일도 같은 법으로 들어간다
+  const repoFile = join(REPO, 'deploy', 'gateways', 'controller', 'envoy-gateway.yaml');
+  assert.ok(existsSync(repoFile), `컨트롤러 설정 파일이 없다: ${repoFile}`);
+  const repoText = readFileSync(repoFile, 'utf8');
+  assert.deepEqual(installedController(gatewayInstall(EG_INSTALL_SAMPLE, repoText)), parseAllDocuments(repoText)[0].toJS());
+});
+
+test("HOT-410 infra §4.1 '전역 레이트 리밋 걸기' gatewayInstall은 컨트롤러 설정 자리나 컨트롤러 이미지를 찾지 못하면(판이 바뀜) 조용히 넘어가지 않고 던진다", async () => {
+  const { gatewayInstall } = await import('./gateway-objects.mjs');
+  assert.throws(() => gatewayInstall(EG_INSTALL_SAMPLE.replace('name: envoy-gateway-config', 'name: other-config'), EG_CONTROLLER_SAMPLE), Error, 'ConfigMap 이름이 다르다');
+  assert.throws(() => gatewayInstall(EG_INSTALL_SAMPLE.replace('  envoy-gateway.yaml: |', '  other.yaml: |'), EG_CONTROLLER_SAMPLE), Error, '설정 키가 다르다');
+  assert.throws(() => gatewayInstall(EG_INSTALL_SAMPLE.replaceAll('envoyproxy/gateway:v1.10.0', 'envoyproxy/gateway:v1.11.0'), EG_CONTROLLER_SAMPLE), Error, '컨트롤러 판이 다르다');
+  // 넣을 설정이 EnvoyGateway가 아니면 던진다
+  assert.throws(() => gatewayInstall(EG_INSTALL_SAMPLE, 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n'), Error, 'EnvoyGateway가 아닌 설정');
+});
+
+test('HOT-410 레이트 리밋 서비스 이미지는 Envoy Gateway v1.10.0 기본 판(5ae0682e)을 다이제스트로 고정하고 README 판 표와 docs/infra.md에 같은 판을 적는다', () => {
+  const pinned = clusterModule.PINNED ?? {};
+  const images = Object.entries(pinned).filter(([k]) => /ratelimit/i.test(k) && /Image$/.test(k));
+  const digests = Object.entries(pinned).filter(([k]) => /ratelimit/i.test(k) && /Digest$/.test(k));
+  assert.equal(images.length, 1, `PINNED에 레이트 리밋 서비스 이미지가 하나가 아니다: ${Object.keys(pinned)}`);
+  assert.equal(digests.length, 1, `PINNED에 레이트 리밋 서비스 다이제스트가 하나가 아니다: ${Object.keys(pinned)}`);
+  // 판은 따로 고르지 않고 이 판 설치 파일의 기본값이다(latest·master 같은 움직이는 태그가 아니다)
+  assert.equal(images[0][1], 'docker.io/envoyproxy/ratelimit:5ae0682e', '레이트 리밋 서비스 이미지');
+  assert.match(String(digests[0][1]), /^sha256:[0-9a-f]{64}$/, '레이트 리밋 서비스 다이제스트');
+  const readme = readFileSync(join(HERE_DIR, 'README.md'), 'utf8');
+  assert.match(readme, /ratelimit/i, 'README 판 표에 레이트 리밋 서비스가 없다');
+  assert.ok(readme.includes('5ae0682e'), 'README 판 표에 레이트 리밋 서비스 판(5ae0682e)이 없다');
+  const infra = readFileSync(join(REPO, 'docs', 'infra.md'), 'utf8');
+  assert.ok(infra.includes('ratelimit:5ae0682e'), "docs/infra.md §4.1 '자리'에 레이트 리밋 서비스 판이 없다");
+});
+
+// ---- 게이트웨이를 이 PC로 잇는 법(BUILD_ORDER HOT-400, docs/infra.md §4.1 '로컬 kind에서 이 PC로 잇는 법', 계획 docs/review/plans/W8-L1-ci-fix3.md §2 '나'·§3·§5) ----
+// 단언 값(노드 포트 30441~30445, 시작 값 18441, 127.0.0.1, Service 이름·고르개·종류, 오류 메시지의 down·up)은 계획 §2의 2~5·§3과 정본 줄에서 가져왔다(W8-L1-ci-fix3 시험 담당).
+// 새 이름은 구현 전 트리에 없어서 이름 공간과 늦은 가져오기로 읽는다(없는 이름을 가져오면 파일 전체가 읽히지 않는다)
+
+/** 계획 §2 '나'의 3: 게이트웨이 → 노드 포트(GATEWAY_NAMES 차례) */
+const CF3_NODE_PORTS = { 'gw-queue': 30441, 'gw-fan': 30442, 'gw-partner': 30443, 'gw-ops': 30444, 'gw-scanner': 30445 };
+const CF3_GATEWAYS = Object.keys(CF3_NODE_PORTS);
+/** docker inspect의 HostConfig.PortBindings 꼴. kind control-plane 노드는 API 서버(6443)도 127.0.0.1의 아무 포트로 낸다 */
+const cf3Bindings = (hostPorts, hostIp = '127.0.0.1') => ({
+  '6443/tcp': [{ HostIp: '127.0.0.1', HostPort: '53211' }],
+  ...Object.fromEntries(CF3_GATEWAYS.map((gw, i) => [`${CF3_NODE_PORTS[gw]}/tcp`, [{ HostIp: hostIp, HostPort: String(hostPorts[i]) }]])),
+});
+const cf3Mapping = (containerPort, hostPort) => ({ containerPort, hostPort, listenAddress: '127.0.0.1', protocol: 'TCP' });
+
+test('CF3-01 HOT-400 kind 클러스터 설정은 게이트웨이 다섯을 127.0.0.1의 시작 포트부터 노드 포트로 잇는다 [ASVS v5.0.0-13.4.5]', async () => {
+  assert.equal(typeof clusterModule.kindClusterConfig, 'function', 'cluster.mjs가 kindClusterConfig를 내놓지 않는다');
+  const repoKind = parseAllDocuments(readFileSync(join(REPO, 'deploy', 'local', 'kind.yaml'), 'utf8'))[0].toJS();
+  for (const base of [18441, 20001]) {
+    const cfg = await clusterModule.kindClusterConfig(base);
+    // 저장소의 kind 설정의 다른 칸은 그대로다(노드 이미지 다이제스트 고정 포함)
+    assert.equal(cfg.kind, repoKind.kind, `${base}: kind`);
+    assert.equal(cfg.apiVersion, repoKind.apiVersion, `${base}: apiVersion`);
+    assert.equal(cfg.nodes?.length, repoKind.nodes.length, `${base}: 노드 수`);
+    const cp = cfg.nodes.filter((n) => n.role === 'control-plane');
+    assert.equal(cp.length, 1, `${base}: control-plane 노드가 하나가 아니다`);
+    assert.equal(cp[0].image, repoKind.nodes.find((n) => n.role === 'control-plane').image, `${base}: 노드 이미지가 deploy/local/kind.yaml과 다르다`);
+    const maps = [...(cp[0].extraPortMappings ?? [])].sort((a, b) => a.containerPort - b.containerPort);
+    assert.deepEqual(
+      maps,
+      CF3_GATEWAYS.map((gw, i) => cf3Mapping(CF3_NODE_PORTS[gw], base + i)),
+      `${base}: 매핑이 노드 포트 30441~30445 → 127.0.0.1:${base}~${base + 4}(TCP) 다섯이 아니다`,
+    );
+  }
+  // 매핑 목록 자체도 GATEWAY_NAMES 차례다(계획 §3 gatewayPortMappings)
+  const { gatewayPortMappings, GATEWAY_NAMES } = await import('./gateway-objects.mjs');
+  assert.deepEqual(GATEWAY_NAMES, CF3_GATEWAYS);
+  assert.equal(typeof gatewayPortMappings, 'function', 'gateway-objects.mjs가 gatewayPortMappings를 내놓지 않는다');
+  assert.deepEqual(gatewayPortMappings(18441), CF3_GATEWAYS.map((gw, i) => cf3Mapping(CF3_NODE_PORTS[gw], 18441 + i)));
+  assert.deepEqual(gatewayPortMappings(20001), CF3_GATEWAYS.map((gw, i) => cf3Mapping(CF3_NODE_PORTS[gw], 20001 + i)));
+});
+
+test('CF3-02 HOT-400 로컬 전용 NodePort Service는 게이트웨이마다 고정 노드 포트로 그 게이트웨이 프록시만 고른다', async () => {
+  const { GATEWAY_NODE_PORTS, gatewayNodePortService } = await import('./gateway-objects.mjs');
+  assert.deepEqual(GATEWAY_NODE_PORTS, CF3_NODE_PORTS, 'GATEWAY_NODE_PORTS');
+  assert.ok(Object.isFrozen(GATEWAY_NODE_PORTS), 'GATEWAY_NODE_PORTS가 얼린 객체가 아니다');
+  assert.equal(typeof gatewayNodePortService, 'function', 'gateway-objects.mjs가 gatewayNodePortService를 내놓지 않는다');
+  const nodePorts = [];
+  for (const gw of CF3_GATEWAYS) {
+    for (const targetPort of [10443, 8443]) {
+      const svc = gatewayNodePortService(gw, targetPort);
+      assert.equal(svc.apiVersion, 'v1', gw);
+      assert.equal(svc.kind, 'Service', gw);
+      assert.equal(svc.metadata?.name, `peaket-local-${gw}`, `${gw}: 이름`);
+      assert.equal(svc.metadata?.namespace, 'envoy-gateway-system', `${gw}: 네임스페이스`);
+      assert.equal(svc.spec?.type, 'NodePort', `${gw}: 종류`);
+      // 고르개는 그 게이트웨이의 프록시 파드 라벨 하나뿐이다(접속 정보 logs.selector와 같은 라벨)
+      assert.deepEqual(svc.spec?.selector, { 'gateway.envoyproxy.io/owning-gateway-name': gw }, `${gw}: 고르개`);
+      assert.equal(svc.spec?.ports?.length, 1, `${gw}: 포트 수`);
+      const [p] = svc.spec.ports;
+      assert.equal(p.port, 443, `${gw}: Service 포트`);
+      assert.equal(p.targetPort, targetPort, `${gw}: targetPort는 받은 값이다`);
+      assert.equal(p.nodePort, CF3_NODE_PORTS[gw], `${gw}: 노드 포트`);
+      if (p.protocol !== undefined) assert.equal(p.protocol, 'TCP', `${gw}: 프로토콜`);
+      if (targetPort === 10443) nodePorts.push(p.nodePort);
+    }
+  }
+  assert.equal(new Set(nodePorts).size, CF3_GATEWAYS.length, '노드 포트가 겹친다');
+  for (const n of nodePorts) assert.ok(n >= 30000 && n <= 32767, `노드 포트 ${n}가 쿠버네티스 NodePort 범위(30000~32767) 밖이다`);
+});
+
+test('CF3-04 HOT-400 접속 정보의 포트는 노드 컨테이너의 실제 공개 포트다', async () => {
+  const { gatewayHostPorts } = await import('./gateway-objects.mjs');
+  assert.equal(typeof gatewayHostPorts, 'function', 'gateway-objects.mjs가 gatewayHostPorts를 내놓지 않는다');
+  assert.deepEqual(gatewayHostPorts(cf3Bindings([18441, 18442, 18443, 18444, 18445])), { 'gw-queue': 18441, 'gw-fan': 18442, 'gw-partner': 18443, 'gw-ops': 18444, 'gw-scanner': 18445 });
+  // 공개 포트가 차례와 달라도 그 값을 그대로 돌려준다(시작 값 + 차례로 계산하지 않는다)
+  assert.deepEqual(gatewayHostPorts(cf3Bindings([18441, 25000, 18443, 18444, 18445])), { 'gw-queue': 18441, 'gw-fan': 25000, 'gw-partner': 18443, 'gw-ops': 18444, 'gw-scanner': 18445 });
+  assert.deepEqual(gatewayHostPorts(cf3Bindings([20005, 20001, 20004, 20002, 20003])), { 'gw-queue': 20005, 'gw-fan': 20001, 'gw-partner': 20004, 'gw-ops': 20002, 'gw-scanner': 20003 });
+});
+
+test('CF3-05 HOT-400 매핑 없이 만든 클러스터나 127.0.0.1 밖 공개면 gateways가 멈춘다 [ASVS v5.0.0-13.4.5]', async () => {
+  const { gatewayHostPorts } = await import('./gateway-objects.mjs');
+  assert.equal(typeof gatewayHostPorts, 'function', 'gateway-objects.mjs가 gatewayHostPorts를 내놓지 않는다');
+  const ok = [18441, 18442, 18443, 18444, 18445];
+  const noScanner = cf3Bindings(ok);
+  delete noScanner['30445/tcp'];
+  const oneHost = (ip) => {
+    const b = cf3Bindings(ok);
+    b['30442/tcp'] = [{ HostIp: ip, HostPort: '18442' }];
+    return b;
+  };
+  // 같은 노드 포트가 여럿 공개된 꼴(첫째는 127.0.0.1, 둘째가 밖): 첫째만 보면 놓친다(검증 V-09)
+  const secondOutside = (ip) => {
+    const b = cf3Bindings(ok);
+    b['30442/tcp'] = [
+      { HostIp: '127.0.0.1', HostPort: '18442' },
+      { HostIp: ip, HostPort: '18442' },
+    ];
+    return b;
+  };
+  const cases = [
+    ['ⓐ 빈 객체(매핑 없이 만든 클러스터)', {}, false],
+    ['ⓑ gw-scanner(30445/tcp)만 없음', noScanner, false],
+    ['ⓒ HostIp 0.0.0.0', oneHost('0.0.0.0'), true],
+    ['ⓓ HostIp 빈 값(모든 주소)', oneHost(''), true],
+    ['ⓒ 다섯 모두 0.0.0.0', cf3Bindings(ok, '0.0.0.0'), true],
+    ['ⓔ 30442/tcp 공개 둘(127.0.0.1, 0.0.0.0)', secondOutside('0.0.0.0'), true],
+    ['ⓔ 30442/tcp 공개 둘(127.0.0.1, 빈 값)', secondOutside(''), true],
+    // 공개의 이 PC 포트가 수가 아닌 꼴(검증 V-12): 접속 정보에 NaN·0이 실리지 않고 멈춘다
+    ['ⓕ 30442/tcp HostPort 빈 값', { ...cf3Bindings(ok), '30442/tcp': [{ HostIp: '127.0.0.1', HostPort: '' }] }, false],
+    ['ⓕ 30442/tcp HostPort 수가 아님(abc)', { ...cf3Bindings(ok), '30442/tcp': [{ HostIp: '127.0.0.1', HostPort: 'abc' }] }, false],
+  ];
+  for (const [what, bindings, mentionsLoopback] of cases) {
+    let err;
+    try {
+      gatewayHostPorts(bindings);
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err instanceof Error, `${what}: 던지지 않았다`);
+    assert.match(err.message, /\bdown\b/, `${what}: 메시지에 down이 없다: ${err.message}`);
+    assert.match(err.message, /\bup\b/, `${what}: 메시지에 up이 없다: ${err.message}`);
+    if (mentionsLoopback) assert.ok(err.message.includes('127.0.0.1'), `${what}: 메시지에 127.0.0.1이 없다: ${err.message}`);
+  }
+});
+
+// 리뷰 RV-3(계획 docs/review/plans/W8-L1-ci-fix3.md '리뷰'): CF3-04는 gatewayHostPorts만 보아, 접속 정보를 만드는 gatewayContract가
+// 받은 ports 대신 시작 값 + 차례를 계산하도록 틀려도 잡지 못했다. 단언 값은 계획 §3 '접속 정보의 ports는 실제 공개 포트에서 온다'에서 가져왔다
+test('CF3-07 HOT-400 접속 정보(gatewayContract)의 ports는 받은 공개 포트 그대로다', async () => {
+  const { gatewayContract, gatewayHostPorts, hostsOf, readGatewayObjects } = await import('./gateway-objects.mjs');
+  const hosts = hostsOf(readGatewayObjects(join(REPO, 'deploy', 'gateways')));
+  const base = { hosts, originVerify: 'cf3-07-origin-verify', keys: { fan: {}, admin: {}, staff: {}, admission: {} }, caPem: '-----BEGIN CERTIFICATE-----\nCF3-07\n-----END CERTIFICATE-----\n' };
+  // 시작 값(18441)으로도, 다른 시작 값으로도 계산할 수 없는 포트 다섯
+  const ports = { 'gw-queue': 20005, 'gw-fan': 25000, 'gw-partner': 18449, 'gw-ops': 31001, 'gw-scanner': 20001 };
+  assert.deepEqual(gatewayContract({ ...base, ports }).ports, ports, '접속 정보의 ports가 받은 값과 다르다');
+  // gateways가 실제로 잇는 길: 노드 컨테이너의 공개 → gatewayHostPorts → gatewayContract
+  const published = gatewayHostPorts(cf3Bindings([20005, 25000, 18449, 31001, 20001]));
+  assert.deepEqual(gatewayContract({ ...base, ports: published }).ports, ports, '공개에서 읽은 포트가 접속 정보에 그대로 실리지 않는다');
+});
+
+// 검증 V-17(계획 docs/review/plans/W8-L1-ci-fix3.md '검증'): gateways가 접속 정보 포트를 시작 값 + 차례로 계산해도 단위 시험이 못 잡았다.
+// 계획 §2 '나'의 5: gateways는 포트를 kind 노드 컨테이너의 실제 공개에서 읽고, 매핑이 없거나 밖에 열렸으면 멈춘다(클러스터에 무엇을 올리기 전에).
+// docker가 필요한 흐름이라 cluster.mjs 글자를 읽는다(함수·변수 이름이 바뀌어도 뜻이 같으면 통과하게, 위 'HOT-400 cluster.mjs에 gateways 명령' 시험과 같은 꼴)
+test('CF3-08 HOT-400 gateways는 접속 정보 포트를 노드 공개에서 읽고 클러스터에 올리기 전에 확인한다 [ASVS v5.0.0-13.4.5]', () => {
+  const src = readFileSync(join(HERE_DIR, 'cluster.mjs'), 'utf8');
+  const start = src.search(/^async function gateways\(\)\s*\{/m);
+  assert.ok(start >= 0, 'cluster.mjs에 async function gateways()가 없다');
+  const end = src.indexOf('\n}\n', start);
+  assert.ok(end > start, 'gateways() 본문의 끝을 찾지 못했다');
+  const body = src.slice(start, end);
+  // ⓐ 공개를 읽는 함수의 결과를 gatewayHostPorts에 넘긴다. 그 함수는 docker inspect로 노드 컨테이너의 PortBindings를 읽는다
+  const call = /(?:const|let)\s+(\w+)\s*=\s*gatewayHostPorts\(\s*(?:await\s+)?(\w+)\(\s*\)\s*\)/.exec(body);
+  assert.ok(call, 'gateways()가 gatewayHostPorts(<공개 읽기>())의 결과를 변수에 받지 않는다');
+  const [, portsVar, readerName] = call;
+  const reader = new RegExp(String.raw`(?:async\s+)?function\s+${readerName}\s*\(\s*\)\s*\{[\s\S]*?\n\}`).exec(src);
+  assert.ok(reader, `공개 읽기 함수 ${readerName}()을 cluster.mjs에서 찾지 못했다`);
+  assert.match(reader[0], /'inspect'/, `${readerName}()이 docker inspect를 부르지 않는다`);
+  assert.match(reader[0], /PortBindings/, `${readerName}()이 노드 컨테이너의 PortBindings를 읽지 않는다`);
+  assert.match(reader[0], /-control-plane/, `${readerName}()이 kind 노드 컨테이너(<클러스터>-control-plane)를 보지 않는다`);
+  // ⓑ 그 결과가 그대로 접속 정보의 ports가 된다
+  const contract = /gatewayContract\(\s*\{([\s\S]*?)\}\s*\)\s*;/.exec(body);
+  assert.ok(contract, 'gateways()가 gatewayContract({ … })를 부르지 않는다');
+  const portsField = portsVar === 'ports' ? /(?:^|[\s,{])ports\s*(?:[,}]|$|:\s*ports\b)/ : new RegExp(String.raw`(?:^|[\s,{])ports\s*:\s*${portsVar}\b`);
+  assert.match(contract[1], portsField, `gatewayContract의 ports가 gatewayHostPorts 결과(${portsVar})가 아니다`);
+  // ⓒ 공개 확인(멈춤)은 클러스터에 처음 무엇을 올리기(첫 kubectl) 전이다
+  const firstKubectl = body.search(/\bkubectl\(/);
+  assert.ok(firstKubectl < 0 || call.index < firstKubectl, '공개 확인이 첫 kubectl 부르기보다 뒤다(매핑 없는 클러스터에 게이트웨이를 다 올린 뒤에야 멈춘다)');
+  // ⓓ 시작 값으로 계산하지 않는다
+  for (const re of [/\bgatewayBasePort\(/, /\bGATEWAY_BASE_PORT\b/, /PEAKET_GATEWAY_BASE_PORT/]) assert.doesNotMatch(body, re, `gateways() 본문이 시작 값(${re.source})을 쓴다`);
+});
+
+// ---- 입장 토큰 키 목록(BUILD_ORDER HOT-400 묶음 BAT-057 계획 §5 'kind 명령'·'kind 접속 정보', docs/infra.md §4.1 '입장 토큰 확인'의 '로컬 kind') ----
+
+test('Q-T69 ② cluster.mjs gateways-admission은 restore·empty·remove 하나만 받고, 쓰는 법과 파일 머리에 적혀 있다', async () => {
+  const head = readFileSync(join(HERE_DIR, 'cluster.mjs'), 'utf8').split('\n').slice(0, 40).join('\n');
+  assert.match(head, /node tools\/local\/cluster\.mjs gateways-admission restore\|empty\|remove/, '파일 머리의 쓰는 법에 gateways-admission이 없다');
+  const usage = spawnSync(process.execPath, [join(HERE_DIR, 'cluster.mjs'), '--no-such-command'], { encoding: 'utf8' });
+  assert.match(usage.stderr, /gateways-admission restore\|empty\|remove/, '쓰는 법에 gateways-admission이 없다');
+  // 인자가 틀리면 클러스터에 닿기 전에 쓰는 법을 찍고 2로 끝난다
+  for (const args of [[], ['bogus'], ['restore', 'extra'], ['RESTORE']]) {
+    const r = spawnSync(process.execPath, [join(HERE_DIR, 'cluster.mjs'), 'gateways-admission', ...args], { encoding: 'utf8', env: { ...process.env, PEAKET_KUBECONFIG: join(tmpdir(), 'peaket-no-such-kubeconfig') } });
+    assert.equal(r.status, 2, `gateways-admission ${args.join(' ')}: 종료 ${r.status} ${r.stderr}`);
+  }
+  const { gatewaysAdmissionMode } = await import('./gateway-objects.mjs');
+  assert.equal(typeof gatewaysAdmissionMode, 'function', 'gateway-objects.mjs가 gatewaysAdmissionMode를 내놓지 않는다');
+  for (const m of ['restore', 'empty', 'remove']) assert.equal(gatewaysAdmissionMode([m]), m);
+  for (const args of [[], ['bogus'], ['restore', 'empty']]) assert.throws(() => gatewaysAdmissionMode(args), `${args.join(' ')}`);
+});
+
+test('Q-T69 ② [ASVS v5.0.0-9.1.3] 시험 키 넷(지금·다음·끝 시각이 남은 옛 키 지금 + 1시간·지난 옛 키 지금 − 1시간)의 공개 묶음과 ConfigMap peaket-admission-jwks에는 d가 없고 옛 키 둘에만 peaket_until이 있다', async () => {
+  const g = await import('./gateway-objects.mjs');
+  for (const n of ['admissionKeySet', 'admissionJwks', 'admissionJwksConfigMap']) assert.equal(typeof g[n], 'function', `gateway-objects.mjs가 ${n}을 내놓지 않는다`);
+  const priv = (kid) => {
+    const j = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' });
+    return { kty: 'EC', crv: 'P-256', x: j.x, y: j.y, d: j.d, kid };
+  };
+  const now = 1_800_000_000;
+  const set = g.admissionKeySet({ current: priv('a-cur'), next: priv('a-next'), previous: priv('a-prev'), expired: priv('a-exp') }, now);
+  assert.equal(set.issuer, 'https://queue.peaket.example', '발급자(gw-fan admissionIssuer와 같은 값)');
+  assert.equal(set.previous.until, now + 3600);
+  assert.equal(set.expired.until, now - 3600);
+  assert.throws(() => g.admissionKeySet({ current: priv('dup'), next: priv('dup'), previous: priv('p'), expired: priv('e') }, now), 'kid가 겹쳐도 만든다');
+  const jwks = g.admissionJwks(set);
+  assert.deepEqual(
+    jwks.keys.map((k) => [k.kid, k.peaket_until]),
+    [
+      ['a-cur', undefined],
+      ['a-next', undefined],
+      ['a-prev', now + 3600],
+      ['a-exp', now - 3600],
+    ],
+  );
+  for (const k of jwks.keys) {
+    assert.equal(k.d, undefined, `${k.kid}: d`);
+    assert.deepEqual(Object.keys(k).filter((x) => x !== 'peaket_until').sort(), ['alg', 'crv', 'kid', 'kty', 'use', 'x', 'y'], `${k.kid}: 칸`);
+    assert.equal(k.alg, 'ES256');
+    assert.equal(k.use, 'sig');
+  }
+  const cm = g.admissionJwksConfigMap(jwks);
+  assert.equal(cm.kind, 'ConfigMap');
+  assert.equal(cm.metadata.name, 'peaket-admission-jwks');
+  assert.equal(cm.metadata.namespace, 'envoy-gateway-system');
+  assert.deepEqual(Object.keys(cm.data), ['jwks']);
+  assert.deepEqual(JSON.parse(cm.data.jwks), jwks);
+  assert.doesNotMatch(cm.data.jwks, /"d"/);
+  // 개인 성분이 섞인 목록은 ConfigMap으로 만들지 않는다
+  assert.throws(() => g.admissionJwksConfigMap({ keys: [priv('leak')] }));
+  // 빈 묶음(gateways-admission empty)은 만든다
+  assert.deepEqual(JSON.parse(g.admissionJwksConfigMap({ keys: [] }).data.jwks), { keys: [] });
+  // 접속 정보의 admission 칸(개인 JWK, 이 PC에만)과 확인 경로 gw-fan의 admission 표시
+  const contract = g.gatewayContract({ ports: {}, hosts: {}, originVerify: 'x', keys: {}, caPem: '', admission: set });
+  assert.deepEqual(Object.keys(contract.admission).sort(), ['current', 'expired', 'issuer', 'next', 'previous']);
+  assert.equal(contract.probes['gw-fan'].admission, true, '확인 경로 gw-fan(구매 경로)에 admission 표시가 없다');
+  for (const gw of ['gw-queue', 'gw-partner', 'gw-ops', 'gw-scanner']) assert.notEqual(contract.probes[gw].admission, true, `${gw}: admission 표시`);
 });

@@ -5,6 +5,7 @@ import { ME, type MeSummary } from '@/entities/me';
 import { getPerformance } from '@/entities/performance';
 import { getProduction } from '@/entities/production';
 import { TICKETS } from '@/entities/ticket';
+import { MISSING, type ProfileView } from './profile';
 
 /** 소셜 로그인 제공자 이름과 키트 버튼·로고 클래스 */
 export const PROVIDER_INFO: Record<MeSummary['provider'], { label: string; btn: string; prov: string }> = {
@@ -22,6 +23,21 @@ export const PROFILE = {
   /** 휴대폰 본인확인 날 */
   verifiedAt: '2026-10-02',
 } as const;
+
+/** 미리보기(?state=)의 프로필. 기존 보드 값을 그대로 쓴다(실제 흐름은 GET /v1/identity/profile) */
+export const PREVIEW_PROFILE: ProfileView = {
+  nickname: PROFILE.nickname,
+  memberCode: PROFILE.memberCode,
+  verified: ME.verified,
+  verifiedAt: PROFILE.verifiedAt,
+  phoneMasked: PROFILE.phoneMasked,
+  // 보드에는 저장된 예매자 정보의 값이 없다(관리 화면도 아직 없다). 미리보기에서 합성 값을 새로 만들지 않는다
+  savedBookerName: MISSING,
+  savedBookerPhone: MISSING,
+};
+
+/** 실제 흐름에서 로그인 수단 목록을 받기 전의 자리. 목업 ME의 제공자를 실제 로그인처럼 보이지 않는다 */
+export const UNKNOWN_PROVIDER = { label: '계정', btn: 'btn-secondary', prov: '' } as const;
 
 /** 이 계정에 연결된 로그인 수단(보드 '카카오 · 구글 연결됨') */
 export const LINKED_PROVIDERS: readonly MeSummary['provider'][] = ['kakao', 'google'];
@@ -44,6 +60,9 @@ export const DEVICE_SESSIONS: readonly DeviceSession[] = [
   { id: 'ses-safari-iphone', name: 'Safari · iPhone', icon: 'phone' },
   { id: 'ses-scanner-dm03', name: '현장 스캐너 동문-03', icon: 'scan', tag: '스태프 세션' },
 ];
+
+/** 현장 스캐너 세션 줄(스태프 세션 미리보기 상태가 빼거나 실패로 바꾼다, d5 §5.17 '스태프 세션') */
+export const SCANNER_SESSION_ID = 'ses-scanner-dm03';
 
 /** '원격 로그아웃 완료' 상태에서 이미 로그아웃한 기기 */
 export const REMOTE_LOGGED_OUT_ID = 'ses-safari-iphone';
@@ -75,6 +94,25 @@ function seatsText(labels: readonly string[]): string {
   const prefix = cut > 0 ? first.slice(0, cut) : '';
   if (prefix && parts.every((p) => p.startsWith(`${prefix} `))) return `${prefix} ${parts.map((p) => p.slice(prefix.length + 1)).join('·')}`;
   return parts.join(', ');
+}
+
+/**
+ * 실제 탈퇴의 미사용 티켓 환급 예상(SCR-017 실제 흐름의 409 unusedTickets, identity §8 '미사용 티켓 확인과 취소', CMP-054 account).
+ * 목업 WithdrawQuote와 따로 둔다: 목업 흐름은 지금처럼 목업 티켓 수를 쓰고 실제 수를 보이지 않는다
+ */
+export interface LiveWithdrawQuote {
+  /** 취소될 미사용 티켓 수 */
+  count: number;
+  /** 결제 금액 합(원) */
+  ticketAmount: number;
+  /** POL-032 공제액 합(원) */
+  deductionAmount: number;
+  /** 환급 예상액 합(원) */
+  refundAmount: number;
+  /** 지금 양도할 수 있는 수 */
+  transferableCount: number;
+  /** 입장 기록 마감 뒤로 환급이 미뤄지는 수 */
+  deferredRefundCount: number;
 }
 
 export function withdrawQuote(): WithdrawQuote {

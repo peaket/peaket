@@ -19,6 +19,11 @@ export const BODY_MAX = 2000;
 const EXAMPLE_BODY =
   '10/25(일) 18:00 공연을 예매했는데 아이가 아파서 공연에 가기 어려울 것 같습니다. 공연 3일 전에 취소하면 취소 수수료가 생기는데, 이런 사정이면 면제받을 수 있는지 궁금합니다.';
 
+/** 실제 접수 화면의 처음 값(빈 값). 미리보기만 보드 예시를 채운다 */
+export function initialLiveDraft(): InquiryDraft {
+  return { type: '', orderId: '', title: '', body: '' };
+}
+
 export function initialDraft(state: Scr056NewState): InquiryDraft {
   if (state === '문의 입력 오류') return { type: '', orderId: '', title: '환불', body: '수수료 문의' };
   // 외부 되팔이 게시물 신고(FR-069, ADR-0173 결정 9): 공개 게시물 주소와 설명만. 주소는 문서용 예시 도메인이다(추천 적용 2026-10-31)

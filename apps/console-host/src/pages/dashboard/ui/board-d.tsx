@@ -4,6 +4,7 @@ import { Fragment, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { Overlay } from '@/shared/ui/Overlay';
 import type { DashCtx } from './ctx';
+import { markPendingCells } from './source-marks';
 import { AlertPanel } from '@peaket/ds/ConsoleShell';
 import { DECISION_ORDER } from '@/entities/alert';
 import { renderRouterLink } from '@/shared/ui/RouterLink';
@@ -13,7 +14,12 @@ import { FunnelWidget, PaymentBudgetWidget, PgStatusWidget, SeatHoldWidget } fro
 import { GRAFANA } from '@/entities/alert';
 import * as F from '../model/fixtures';
 import { WidgetSlot } from './WidgetSlot';
+import { RtSalesCell } from './RtSalesCell';
 import { RecentReleased } from './RecentReleased';
+import { boardDetail } from './board-detail';
+import { EntryLive } from './live/EntryLive';
+import { DashboardWidget } from './live/DashboardWidget';
+import { LiveAlertSlot, LiveBudgetSlot, LiveControlBanner, LiveControlCard, LiveDiagnosticsSlot, LiveNoSource, LiveReadinessPanel, LiveSaturationSlot } from './live/LiveSlots';
 
 const prevent = (e: FormEvent) => e.preventDefault();
 void Fragment;
@@ -22,76 +28,8 @@ void Link;
 type AriaBool = boolean | 'true' | 'false';
 type AriaCurrent = boolean | 'true' | 'false' | 'page' | 'step' | 'location' | 'date' | 'time';
 
-export const STATES_D = ["T=0", "판매 중", "T-30분 점검", "종료 후 리포트", "입장 탭", "수집 장애", "제어 입력 없음", "자동 조치 걸림", "접은 위젯", "숨겼다가 돌아옴", "실시간 표 낡음", "거래 사건 끊김", "경보 억제", "버짓 50% 소진", "버짓 100% 소진", "대상 없음", "viewer"] as const;
-export const DEFAULT_D = "T=0";
-
-export function valsD(state: string) {
-    let st = state || 'T=0';
-    let supp = st === '경보 억제';
-    let b50 = st === '버짓 50% 소진';
-    let b100 = st === '버짓 100% 소진';
-    let budget = b50 || b100;
-    let empty = st === '대상 없음';
-    let viewer = st === 'viewer';
-    let noInput = st === '제어 입력 없음';
-    let t0 = st === 'T=0' || st === '수집 장애' || noInput || viewer;
-    let auto = st === '자동 조치 걸림';
-    let fold = st === '접은 위젯';
-    let back = st === '숨겼다가 돌아옴';
-    let stale = st === '실시간 표 낡음';
-    let gap = st === '거래 사건 끊김';
-    let live = st === '판매 중' || auto || fold || back || stale || gap || supp || budget;
-    let t30 = st === 'T-30분 점검';
-    let after = st === '종료 후 리포트';
-    let entry = st === '입장 탭';
-    let paused = t0 && !noInput;
-    function on(b: any) { return b ? 'is-active' : ''; }
-    function sel(b: any) { return b ? 'true' : 'false'; }
-    return {
-      isSupp: supp,
-      notSupp: !supp,
-      isB50: b50,
-      isB100: b100,
-      isBudget: budget,
-      notBudget: !budget,
-      notSuppBud: !supp && !budget,
-      raiseStop: budget,
-      sevSupp: supp,
-      sevBud: budget,
-      sevEmpty: empty,
-      isEmpty: empty,
-      notEmpty: !empty,
-      isViewer: viewer,
-      notViewer: !viewer,
-      isT0Grid: t0,
-      isNormal: st === 'T=0' || noInput || viewer,
-      isDown: st === '수집 장애',
-      isNoInput: noInput,
-      ctlPaused: paused,
-      isLive: live,
-      isAuto: auto,
-      isFold: fold,
-      notFold: !fold,
-      isBack: back,
-      notBack: !back,
-      freshOk: !back && !stale,
-      isStale: stale,
-      notStale: !stale,
-      isGap: gap,
-      liveBase: live && !auto,
-      stageT0: t0 || live,
-      seatBan: (t0 || live) && !budget,
-      autoPause: paused || (live && !budget),
-      isT30: t30,
-      isAfter: after,
-      isEntry: entry,
-      autoOk: t30 || after || entry,
-      sevA: paused || (live && !auto && !supp && !budget) || t30,
-      sevB: auto,
-      tab: { t30: on(t30), t0: on(t0), live: on(live), after: on(after), entry: on(entry) },
-      sel: { t30: sel(t30), t0: sel(t0), live: sel(live), after: sel(after), entry: sel(entry) }
-    };
-  }
+export { STATES_D, DEFAULT_D, valsD } from './vals-d';
+import { valsD } from './vals-d';
 
 type V = ReturnType<typeof valsD>;
 
@@ -100,7 +38,8 @@ type V = ReturnType<typeof valsD>;
 // <main class="cs-main" id="main" style="gap:12px">
 export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCtx }) {
   void v; void close; void ctx;
-  return (
+  // 실제 값 화면이면 보드가 직접 그린 칸(원천이 붙기 전)마다 '원천 연결 전' 표지를 단다(docs/frontend.md §5.7)
+  const board = (
     <>
     <div className="row between" style={{ gap: "12px 24px", alignItems: "flex-end", flexWrap: "wrap" }}>
       <div className="col" style={{ gap: "6px", minWidth: "0" }}>
@@ -157,7 +96,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
         </a>
       </div>
     </div>
-    {v.isNoInput ? (
+    {!ctx.live && v.isNoInput ? (
       <>
         <div className="banner banner-danger" role="alert">
           <i className="ic ic-pulse" aria-hidden="true" />
@@ -179,6 +118,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
+    {ctx.live ? <LiveControlBanner /> : null}
     {v.isViewer ? (
       <>
         <div className="banner banner-info" role="status">
@@ -191,7 +131,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isSupp ? (
+    {!ctx.live && v.isSupp ? (
       <>
         <div className="banner banner-danger" role="alert">
           <i className="ic ic-alert-circle" aria-hidden="true" />
@@ -213,7 +153,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isB50 ? (
+    {!ctx.live && v.isB50 ? (
       <>
         <div className="banner banner-warning" role="status">
           <i className="ic ic-alert" aria-hidden="true" />
@@ -235,7 +175,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isB100 ? (
+    {!ctx.live && v.isB100 ? (
       <>
         <div className="banner banner-danger" role="alert">
           <i className="ic ic-alert-circle" aria-hidden="true" />
@@ -257,7 +197,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.seatBan ? (
+    {!ctx.live && v.seatBan ? (
       <>
         <div className="banner banner-warning" role="status">
           <i className="ic ic-alert" aria-hidden="true" />
@@ -293,7 +233,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isDown ? (
+    {!ctx.live && v.isDown ? (
       <>
         <div className="banner banner-warning" role="status">
           <i className="ic ic-pulse" aria-hidden="true" />
@@ -305,7 +245,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isT30 ? (
+    {!ctx.live && v.isT30 ? (
       <>
         <div className="banner banner-warning" role="status">
           <i className="ic ic-alert" aria-hidden="true" />
@@ -327,7 +267,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isEntry ? (
+    {!ctx.live && v.isEntry ? (
       <>
         <div className="col" style={{ gap: "8px" }}>
           <div className="banner banner-warning" role="status">
@@ -452,7 +392,10 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       <>
         <div className="col" role="tabpanel" id="panel-t0" aria-labelledby="tab-t0" style={{ gap: "12px" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(var(--dash-cols, 4),minmax(0,1fr))", gap: "12px", alignItems: "stretch" }}>
-            <AlertPanel {...alertPanelFor('t0', v)} renderLink={renderRouterLink} style={{ gridColumn: 'span 2' }} footer={<p className="t-xs muted">{DECISION_ORDER}</p>} />
+            {ctx.live ? <LiveAlertSlot style={{ gridColumn: 'span 2' }} /> : <AlertPanel {...alertPanelFor('t0', v)} renderLink={renderRouterLink} style={{ gridColumn: 'span 2' }} footer={<p className="t-xs muted">{DECISION_ORDER}</p>} />}
+            {ctx.live ? (
+              <LiveControlCard eventId={ctx.eventId ?? null} />
+            ) : (
             <section className="widget" role="region" aria-labelledby="w-ctl">
               <div className="widget-head wrap">
                 <h2 className="t-sm fw-b" id="w-ctl">자동 제어</h2>
@@ -467,7 +410,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                       <span className="slo slo-breached">입력 없음 · 20:04:08부터</span>
                     </>
                   ) : null}
-                  <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="자동 제어 자세히 보기, Grafana 새 탭">
+                  <a {...boardDetail(ctx, '자동 제어')} className="link-more" aria-label="자동 제어 자세히 보기, Grafana 새 탭">
                     자세히 보기
                     <i className="ic ic-external" aria-hidden="true" />
                   </a>
@@ -592,11 +535,15 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </>
               ) : null}
             </section>
+            )}
+            {ctx.live ? (
+              <LiveBudgetSlot id="w-burn" eventId={ctx.eventId ?? null} />
+            ) : (
             <section className="widget" role="region" aria-labelledby="w-burn">
               <div className="widget-head wrap">
                 <h2 className="t-sm fw-b" id="w-burn">여정별 오류율·버짓 소진</h2>
                 <div className="actions">
-                  <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="여정별 오류율·버짓 소진 자세히 보기, Grafana 새 탭">
+                  <a {...boardDetail(ctx, '여정별 오류율·버짓 소진')} className="link-more" aria-label="여정별 오류율·버짓 소진 자세히 보기, Grafana 새 탭">
                     자세히 보기
                     <i className="ic ic-external" aria-hidden="true" />
                   </a>
@@ -644,21 +591,45 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </p>
               </div>
             </section>
+            )}
+            {ctx.live ? (
+              <DashboardWidget name="queue-entry-throughput" eventId={ctx.eventId ?? null} style={{ gridColumn: 'span 2' }} />
+            ) : (
             <WidgetSlot ctx={ctx} remote="queue" title="대기열 진입·입장 처리량" style={{ gridColumn: 'span 2' }}>
-              <EntryThroughputWidget data={F.ENTRY} detailHref={GRAFANA} style={{ gridColumn: 'span 2' }} />
+              <EntryThroughputWidget data={F.ENTRY} pending={ctx.live} detailHref={GRAFANA} style={{ gridColumn: 'span 2' }} />
             </WidgetSlot>
+            )}
+            {ctx.live ? (
+              <DashboardWidget name="queue-file" eventId={ctx.eventId ?? null} />
+            ) : (
             <WidgetSlot ctx={ctx} remote="queue" title="대기 상태 파일 신선도·셔플 게시">
-              <QueueFileWidget data={F.QUEUE_FILE} detailHref={GRAFANA} />
+              <QueueFileWidget data={F.QUEUE_FILE} pending={ctx.live} detailHref={GRAFANA} />
             </WidgetSlot>
+            )}
+            {ctx.live ? (
+              <DashboardWidget name="queue-cdn-edge" eventId={ctx.eventId ?? null} />
+            ) : (
             <WidgetSlot ctx={ctx} remote="queue" title="상태 조회량·CDN·엣지">
-              <CdnEdgeWidget data={F.CDN} detailHref={GRAFANA} />
+              <CdnEdgeWidget data={F.CDN} pending={ctx.live} detailHref={GRAFANA} />
             </WidgetSlot>
+            )}
+            {ctx.live ? (
+              <DashboardWidget name="purchase-seat-hold" eventId={ctx.eventId ?? null} />
+            ) : (
             <WidgetSlot ctx={ctx} remote="purchase" title="좌석 홀드 p99">
-              <SeatHoldWidget data={F.SEAT_HOLD} detailHref={GRAFANA} />
+              <SeatHoldWidget data={F.SEAT_HOLD} pending={ctx.live} detailHref={GRAFANA} />
             </WidgetSlot>
+            )}
+            {ctx.live ? (
+              <DashboardWidget name="purchase-payment-budget" eventId={ctx.eventId ?? null} />
+            ) : (
             <WidgetSlot ctx={ctx} remote="purchase" title="결제 확정·남은 허용 실패">
-              <PaymentBudgetWidget data={F.PAY_BUDGET} detailHref={GRAFANA} />
+              <PaymentBudgetWidget data={F.PAY_BUDGET} pending={ctx.live} detailHref={GRAFANA} />
             </WidgetSlot>
+            )}
+            {ctx.live ? (
+              <RtSalesCell id="w-heat" style={{ gridColumn: "span 2" }} />
+            ) : (
             <section className="widget" role="region" aria-labelledby="w-heat" style={{ gridColumn: "span 2" }}>
               <div className="widget-head">
                 <h2 className="t-sm fw-b" id="w-heat">구역별 잔여석</h2>
@@ -673,7 +644,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                     <i className="ic ic-list" aria-hidden="true" />
                     표로 보기
                   </button>
-                  <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="구역별 잔여석 자세히 보기, Grafana 새 탭">
+                  <a {...boardDetail(ctx, '구역별 잔여석')} className="link-more" aria-label="구역별 잔여석 자세히 보기, Grafana 새 탭">
                     자세히 보기
                     <i className="ic ic-external" aria-hidden="true" />
                   </a>
@@ -795,12 +766,16 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </>
               ) : null}
             </section>
+            )}
+            {ctx.live ? (
+              <LiveNoSource id="w-bot" title="봇 차단" origin="봇 방어 지표" reason="차단·허니팟 접촉·봇 판정 강도는 아직 위젯 키에 연결되지 않았습니다." eventId={ctx.eventId ?? null} />
+            ) : (
             <section className="widget" role="region" aria-labelledby="w-bot">
               <div className="widget-head wrap">
                 <h2 className="t-sm fw-b" id="w-bot">봇 차단</h2>
                 <div className="actions" style={{ gap: "12px" }}>
                   <span className="slo slo-ok">정상</span>
-                  <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="봇 차단 자세히 보기, Grafana 새 탭">
+                  <a {...boardDetail(ctx, '봇 차단')} className="link-more" aria-label="봇 차단 자세히 보기, Grafana 새 탭">
                     자세히 보기
                     <i className="ic ic-external" aria-hidden="true" />
                   </a>
@@ -832,12 +807,16 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </p>
               </div>
             </section>
+            )}
+            {ctx.live ? (
+              <LiveNoSource id="w-verify" title="추가 검증 유입·통과율·이의 결과" origin="추가 검증 지표" reason="추가 검증 유입·통과율·이의 결과는 아직 위젯 키에 연결되지 않았습니다." eventId={ctx.eventId ?? null} />
+            ) : (
             <section className="widget is-error" role="region" aria-labelledby="w-verify">
               <div className="widget-head wrap">
                 <h2 className="t-sm fw-b" id="w-verify">추가 검증 유입·통과율·이의 결과</h2>
                 <div className="actions" style={{ gap: "12px" }}>
                   <span className="slo slo-stale">받지 못함</span>
-                  <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="추가 검증 유입·통과율·이의 결과 자세히 보기, Grafana 새 탭">
+                  <a {...boardDetail(ctx, '추가 검증 유입·통과율·이의 결과')} className="link-more" aria-label="추가 검증 유입·통과율·이의 결과 자세히 보기, Grafana 새 탭">
                     자세히 보기
                     <i className="ic ic-external" aria-hidden="true" />
                   </a>
@@ -862,12 +841,16 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </p>
               </div>
             </section>
+            )}
+            {ctx.live ? (
+              <LiveNoSource id="w-prov" title="제공자 성공률·p99" origin="제공자 지표" reason="본인확인·사람 확인·결제사 성공률과 p99는 아직 위젯 키에 연결되지 않았습니다." eventId={ctx.eventId ?? null} style={{ gridColumn: "span 2" }} />
+            ) : (
             <section className="widget" role="region" aria-labelledby="w-prov" style={{ gridColumn: "span 2" }}>
               <div className="widget-head">
                 <h2 className="t-sm fw-b" id="w-prov">제공자 성공률·p99</h2>
                 <div className="actions" style={{ gap: "12px" }}>
                   <span className="slo slo-ok">정상</span>
-                  <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="제공자 성공률·p99 자세히 보기, Grafana 새 탭">
+                  <a {...boardDetail(ctx, '제공자 성공률·p99')} className="link-more" aria-label="제공자 성공률·p99 자세히 보기, Grafana 새 탭">
                     자세히 보기
                     <i className="ic ic-external" aria-hidden="true" />
                   </a>
@@ -919,7 +902,11 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </p>
               </div>
             </section>
+            )}
           </div>
+          {ctx.live ? (
+            <LiveNoSource id="w-biz" title="비즈니스 지표" origin="실시간 표(OPS-160)" reason="전환율·잔여석 같은 비즈니스 숫자는 아직 위젯 키에 연결되지 않았습니다." eventId={ctx.eventId ?? null} />
+          ) : (
           <section className="widget" role="region" aria-labelledby="w-biz">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="w-biz">비즈니스 지표</h2>
@@ -934,7 +921,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                   <i className="ic ic-list" aria-hidden="true" />
                   표로 보기
                 </button>
-                <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="비즈니스 지표 자세히 보기, Grafana 새 탭">
+                <a {...boardDetail(ctx, '비즈니스 지표')} className="link-more" aria-label="비즈니스 지표 자세히 보기, Grafana 새 탭">
                   자세히 보기
                   <i className="ic ic-external" aria-hidden="true" />
                 </a>
@@ -944,7 +931,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
               <>
                 <div className="widget-body grow">
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: "12px", alignItems: "start" }}>
-                    <figure className="col" style={{ gap: "4px", gridColumn: "span 2" }}>
+                    <figure data-reflow-exception="" className="col" style={{ gap: "4px", gridColumn: "span 2" }}>
                       <figcaption className="row between t-xs">
                         <span className="fw-b">퍼널(F3): 입장 → 첫 홀드 성공 → 결제 접수 → 승인 → 발권</span>
                         <span className="muted">숫자 · 앞 단계 대비</span>
@@ -1033,6 +1020,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
               </>
             ) : null}
           </section>
+          )}
         </div>
       </>
     ) : null}
@@ -1045,6 +1033,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
               <i className="ic ic-info ic-16" aria-hidden="true" />
               판매 중 탭의 비즈니스 숫자는 모두 잠정입니다. 판매 정책과 운영 기본값은 마감된 확정 숫자(공연 리포트)로만 바꿉니다.
             </p>
+            {!ctx.live ? (
             <p className="row wrap t-xs" style={{ gap: "4px 8px" }} role="status">
               {v.freshOk ? (
                 <>
@@ -1065,7 +1054,8 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </>
               ) : null}
             </p>
-            {v.isFold ? (
+            ) : null}
+            {!ctx.live && v.isFold ? (
               <>
                 <p className="row wrap t-xs" style={{ gap: "4px 8px" }}>
                   <span className="muted">접은 위젯 3개 · 이 브라우저에만 남습니다</span>
@@ -1075,8 +1065,18 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             ) : null}
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(var(--dash-cols, 4),minmax(0,1fr))", gap: "12px", alignItems: "stretch" }}>
-            {ctx.recentReleased ? <RecentReleased /> : null}
-            {v.isAuto ? (
+            {ctx.live ? null : ctx.recentReleased ? <RecentReleased /> : null}
+            {ctx.live && (v.isAuto || v.isBudget) ? (
+              <LiveNoSource
+                id="w-auto"
+                title="걸린 자동 조치"
+                origin="자동 조치 흐름(F-03-4)"
+                reason="걸린 자동 조치·풀림 시각은 아직 화면에 잇는 위젯 키가 없습니다. 호스트의 자동 조치 흐름이 붙기 전까지 고정 숫자를 그리지 않습니다."
+                eventId={ctx.eventId ?? null}
+                style={{ gridColumn: '1 / -1' }}
+              />
+            ) : null}
+            {!ctx.live && v.isAuto ? (
               <>
                 <section className="widget" role="region" id="w-auto" aria-labelledby="w-auto-h" style={{ gridColumn: "1/-1" }}>
                   <div className="widget-head">
@@ -1129,7 +1129,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                                 명령 6 열기
                                 <i className="ic ic-chevron-right" aria-hidden="true" />
                               </Link>
-                              <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="결제 신규 진입 정지 자세히 보기, Grafana 새 탭">
+                              <a {...boardDetail(ctx, '결제 신규 진입 정지')} className="link-more" aria-label="결제 신규 진입 정지 자세히 보기, Grafana 새 탭">
                                 자세히 보기
                                 <i className="ic ic-external" aria-hidden="true" />
                               </a>
@@ -1172,7 +1172,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                                 RB-11
                                 <i className="ic ic-chevron-right" aria-hidden="true" />
                               </a>
-                              <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="보류 사건 자세히 보기, Grafana 새 탭">
+                              <a {...boardDetail(ctx, '보류 사건')} className="link-more" aria-label="보류 사건 자세히 보기, Grafana 새 탭">
                                 자세히 보기
                                 <i className="ic ic-external" aria-hidden="true" />
                               </a>
@@ -1208,7 +1208,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
               </>
             ) : null}
             {' '}
-            {v.isBudget ? (
+            {!ctx.live && v.isBudget ? (
               <>
                 <section className="widget" role="region" id="w-auto" aria-labelledby="w-auto-bh" style={{ gridColumn: "1/-1" }}>
                   <div className="widget-head">
@@ -1307,15 +1307,26 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </section>
               </>
             ) : null}
-            <AlertPanel {...alertPanelFor('live', v)} renderLink={renderRouterLink} style={{ gridColumn: 'span 2' }} footer={<p className="t-xs muted">{DECISION_ORDER}</p>} />
+            {ctx.live ? <LiveAlertSlot style={{ gridColumn: 'span 2' }} /> : <AlertPanel {...alertPanelFor('live', v)} renderLink={renderRouterLink} style={{ gridColumn: 'span 2' }} footer={<p className="t-xs muted">{DECISION_ORDER}</p>} />}
+            {ctx.live ? (
+              <DashboardWidget name="purchase-funnel" eventId={ctx.eventId ?? null} style={{ gridColumn: 'span 2' }} />
+            ) : (
             <WidgetSlot ctx={ctx} remote="purchase" title="퍼널(F3)" style={{ gridColumn: 'span 2' }}>
-              <FunnelWidget data={F.FUNNEL} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} style={{ gridColumn: 'span 2' }} />
+              <FunnelWidget data={F.FUNNEL} pending={ctx.live} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} style={{ gridColumn: 'span 2' }} />
             </WidgetSlot>
-            <WidgetSlot ctx={ctx} remote="queue" title="입장 비율·빈자리">
-              <AdmissionRateWidget data={v.isBudget ? F.ADMISSION_BUDGET : F.ADMISSION} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} />
-            </WidgetSlot>
+            )}
+            {ctx.live ? (
+              <DashboardWidget name="queue-admission-rate" eventId={ctx.eventId ?? null} />
+            ) : (
+              <WidgetSlot ctx={ctx} remote="queue" title="입장 비율·빈자리">
+                <AdmissionRateWidget data={v.isBudget ? F.ADMISSION_BUDGET : F.ADMISSION} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} />
+              </WidgetSlot>
+            )}
             {v.notFold ? (
               <>
+                {ctx.live ? (
+                  <RtSalesCell id="w-lheat" style={{ gridColumn: "span 2" }} />
+                ) : (
                 <section className="widget" role="region" aria-labelledby="w-lheat" style={{ gridColumn: "span 2" }}>
                   <div className="widget-head">
                     <h2 className="t-sm fw-b" id="w-lheat">구역별 잔여석</h2>
@@ -1340,7 +1351,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                         <i className="ic ic-list" aria-hidden="true" />
                         표로 보기
                       </button>
-                      <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="구역별 잔여석 자세히 보기, Grafana 새 탭">
+                      <a {...boardDetail(ctx, '구역별 잔여석')} className="link-more" aria-label="구역별 잔여석 자세히 보기, Grafana 새 탭">
                         자세히 보기
                         <i className="ic ic-external" aria-hidden="true" />
                       </a>
@@ -1441,6 +1452,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                     </p>
                   </div>
                 </section>
+                )}
               </>
             ) : null}
             {' '}
@@ -1458,9 +1470,16 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </details>
               </>
             ) : null}
-            <WidgetSlot ctx={ctx} remote="purchase" title="결제사" failOnError>
-              <PgStatusWidget data={v.isAuto ? F.PG_AUTO : F.PG} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} />
-            </WidgetSlot>
+            {ctx.live ? (
+              <DashboardWidget name="purchase-pg-status" eventId={ctx.eventId ?? null} />
+            ) : (
+              <WidgetSlot ctx={ctx} remote="purchase" title="결제사" failOnError>
+                <PgStatusWidget data={v.isAuto ? F.PG_AUTO : F.PG} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} />
+              </WidgetSlot>
+            )}
+            {ctx.live ? (
+              <LiveBudgetSlot id="w-lbud" eventId={ctx.eventId ?? null} />
+            ) : (
             <section className="widget" role="region" aria-labelledby="w-lbud">
               <div className="widget-head">
                 <h2 className="t-sm fw-b" id="w-lbud">여정별 남은 허용 실패</h2>
@@ -1470,7 +1489,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                   </>
                 ) : null}
                 <div className="actions">
-                  <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="여정별 남은 허용 실패 자세히 보기, Grafana 새 탭">
+                  <a {...boardDetail(ctx, '여정별 남은 허용 실패')} className="link-more" aria-label="여정별 남은 허용 실패 자세히 보기, Grafana 새 탭">
                     자세히 보기
                     <i className="ic ic-external" aria-hidden="true" />
                   </a>
@@ -1593,9 +1612,17 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </p>
               </div>
             </section>
+            )}
+            {ctx.live ? (
+              <DashboardWidget name="queue-order" eventId={ctx.eventId ?? null} />
+            ) : (
             <WidgetSlot ctx={ctx} remote="queue" title="대기 순서">
-              <QueueOrderWidget data={F.ORDER} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} />
+              <QueueOrderWidget data={F.ORDER} pending={ctx.live} detailHref={GRAFANA} freshness={v.isBack ? F.BACK_FRESHNESS : null} />
             </WidgetSlot>
+            )}
+            {ctx.live ? (
+              <LiveSaturationSlot id="w-lsat" eventId={ctx.eventId ?? null} />
+            ) : (
             <section className="widget" role="region" aria-labelledby="w-lsat">
               <div className="widget-head">
                 <h2 className="t-sm fw-b" id="w-lsat">포화도 요약</h2>
@@ -1606,7 +1633,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 ) : null}
                 <div className="actions" style={{ gap: "12px" }}>
                   <span className="slo slo-burning">주의</span>
-                  <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="포화도 요약 자세히 보기, Grafana 새 탭">
+                  <a {...boardDetail(ctx, '포화도 요약')} className="link-more" aria-label="포화도 요약 자세히 보기, Grafana 새 탭">
                     자세히 보기
                     <i className="ic ic-external" aria-hidden="true" />
                   </a>
@@ -1657,8 +1684,12 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </p>
               </div>
             </section>
+            )}
             {v.notFold ? (
               <>
+                {ctx.live ? (
+                  <LiveNoSource id="w-lerr" title="오류(Sentry)" origin="Sentry 연동(OPS-050)" kind="sentry" reason="배포 뒤 새 오류 종류·많이 난 오류 상위 5는 아직 위젯 키에 연결되지 않았습니다." eventId={ctx.eventId ?? null} />
+                ) : (
                 <section className="widget" role="region" aria-labelledby="w-lerr">
                   <div className="widget-head">
                     <h2 className="t-sm fw-b" id="w-lerr">오류(Sentry)</h2>
@@ -1668,7 +1699,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                       </>
                     ) : null}
                     <div className="actions">
-                      <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="오류 자세히 보기, Sentry 새 탭">
+                      <a {...boardDetail(ctx, '오류', 'sentry')} className="link-more" aria-label="오류 자세히 보기, Sentry 새 탭">
                         자세히 보기
                         <i className="ic ic-external" aria-hidden="true" />
                       </a>
@@ -1711,6 +1742,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                     </p>
                   </div>
                 </section>
+                )}
               </>
             ) : null}
             {' '}
@@ -1731,6 +1763,9 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
             {' '}
             {v.notFold ? (
               <>
+                {ctx.live ? (
+                  <LiveDiagnosticsSlot id="w-ldiag" eventId={ctx.eventId ?? null} />
+                ) : (
                 <section className="widget" role="region" aria-labelledby="w-ldiag" style={{ gridColumn: "1 / -1" }}>
                   <div className="widget-head">
                     <h2 className="t-sm fw-b" id="w-ldiag">진단 힌트</h2>
@@ -1741,7 +1776,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                     ) : null}
                     <span className="t-xs muted">운영 명령 없음 · 엔지니어가 원인을 볼 때 씁니다</span>
                     <div className="actions">
-                      <a href="https://grafana.ops.peaket.example/d/onsale" target="_blank" rel="noreferrer" className="link-more" aria-label="진단 힌트 자세히 보기, Grafana 새 탭">
+                      <a {...boardDetail(ctx, '진단 힌트')} className="link-more" aria-label="진단 힌트 자세히 보기, Grafana 새 탭">
                         자세히 보기
                         <i className="ic ic-external" aria-hidden="true" />
                       </a>
@@ -1845,6 +1880,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                     </p>
                   </div>
                 </section>
+                )}
               </>
             ) : null}
             {' '}
@@ -1870,6 +1906,9 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
     {v.isT30 ? (
       <>
         <div role="tabpanel" id="panel-t30" aria-labelledby="tab-t30" style={{ display: "grid", gridTemplateColumns: "repeat(var(--dash-cols, 4),minmax(0,1fr))", gap: "12px", alignItems: "start" }}>
+          {ctx.live ? (
+            <LiveReadinessPanel eventId={ctx.eventId ?? null} role={ctx.role ?? null} />
+          ) : (
           <section className="widget" role="region" aria-labelledby="w-pf" style={{ gridColumn: "span 3" }}>
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="w-pf">T-30분 점검 · 필수 13 · 권고 2</h2>
@@ -2015,6 +2054,10 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
               </ul>
             </div>
           </section>
+          )}
+          {ctx.live ? (
+            null
+          ) : (
           <aside className="widget" role="region" aria-labelledby="w-gng">
             <div className="widget-head"><h2 className="t-sm fw-b" id="w-gng">Go/No-Go 판정</h2></div>
             <div className="widget-body">
@@ -2031,6 +2074,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
               <p className="t-sm muted">이 회차의 판정이 아직 없습니다. 판정과 사유는 감사 로그에 남습니다.</p>
             </div>
           </aside>
+          )}
         </div>
       </>
     ) : null}
@@ -2435,7 +2479,9 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
       </>
     ) : null}
     {' '}
-    {v.isEntry ? (
+    {v.isEntry && ctx.live ? <EntryLive key={ctx.eventId ?? 'none'} eventId={ctx.eventId ?? null} /> : null}
+    {' '}
+    {v.isEntry && !ctx.live ? (
       <>
         <div className="col" role="tabpanel" id="panel-entry" aria-labelledby="tab-entry" style={{ gap: "12px" }}>
           <p className="row t-sm muted" style={{ gap: "8px" }}>
@@ -2486,7 +2532,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </div>
               </div>
               <div className="widget-body" style={{ gap: "6px" }}>
-                <figure className="col" style={{ gap: "4px" }}>
+                <figure data-reflow-exception="" className="col" style={{ gap: "4px" }}>
                   <figcaption className="row between t-xs">
                     <span className="fw-b">16:30 입장 시작부터 · 분당 입장(통과)</span>
                     <span className="num muted">누계 1,388명 · 동문 778 · 서문 610</span>
@@ -2538,7 +2584,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
                 </div>
               </div>
               <div className="widget-body" style={{ gap: "6px" }}>
-                <figure className="col" style={{ gap: "4px" }}>
+                <figure data-reflow-exception="" className="col" style={{ gap: "4px" }}>
                   <figcaption className="row between t-xs">
                     <span className="fw-b">거부 46건 · 판정 1,434건 중 3.2%</span>
                     <span className="num muted">오거부 후보 19건(거부 뒤 10분 [가정] 안 정상 통과)</span>
@@ -2731,6 +2777,7 @@ export function MainD({ v, close, ctx }: { v: V; close?: () => void; ctx: DashCt
     ) : null}
     </>
   );
+  return ctx.live ? markPendingCells(board) : board;
 }
 
 export function OverlaysD({ v, close }: { v: V; close?: () => void }) {

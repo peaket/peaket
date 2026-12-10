@@ -3,12 +3,15 @@ export type AdmissionErrorCode =
   | 'NOT_FOUND'
   | 'TICKET_INVALID'
   | 'PRIORITY_GRANT_NOT_FOUND'
+  | 'BOOKING_RESTRICTED'
   | 'IDENTITY_VERIFICATION_REQUIRED'
   | 'DUPLICATE_ADMISSION'
   | 'SALE_ENDED'
   | 'SOLD_OUT'
   | 'EXPIRED'
-  | 'REMOVED';
+  | 'REMOVED'
+  /** 셔플 결과 키를 잃은 참가자: repair:lobby를 썼고 다시 쓰기를 기다린다(503) */
+  | 'LOBBY_REPAIRING';
 
 export class AdmissionError extends Error {
   constructor(
@@ -16,6 +19,8 @@ export class AdmissionError extends Error {
     message: string,
     /** 410 만료의 다시 줄 서기 가능 여부(ADR-0062) */
     readonly rejoinAllowed?: boolean,
+    /** 410 빠진 번호의 확장 칸: 이의 기각으로 끝난 대기 참여면 BLOCKED(ADR-0259 결정 4) */
+    readonly removeReason?: 'BLOCKED',
   ) {
     super(message);
     this.name = 'AdmissionError';

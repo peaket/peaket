@@ -1,0 +1,10 @@
+{
+  "terraform": "1.16.2",
+  "hosts": ["registry.terraform.io"],
+  "platforms": ["linux_amd64"],
+  "providers": [
+    { "source": "registry.terraform.io/hashicorp/aws", "version": "6.74.0" },
+    { "source": "registry.terraform.io/hashicorp/helm", "version": "3.3.0" }
+  ],
+  "generatedBy": "terraform providers lock -platform=linux_amd64 -fs-mirror=<provider mirror>"
+}

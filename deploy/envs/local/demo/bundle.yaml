@@ -1,0 +1,52 @@
+# bundle의 로컬 데모 값(BAT-087). PEAKET_ENV는 local이다(demo가 아니다: 합본·identity·웹의 local 전제).
+# 출처·호스트는 정본 이름에 이 PC 포트(18441~18445)를 붙인다. 비밀은 Secret으로만 받는다.
+name: bundle
+
+image:
+  repository: peaket/bundle
+  tag: demo
+  pullPolicy: Never
+
+env:
+  PEAKET_ENV: local
+  # 이미지가 NODE_ENV=production으로 구워져도 이 무대는 local이다. 플랫폼의 운영 판정(isProductionLikeEnv)이
+  # NODE_ENV를 먼저 보므로 맞춘다(운영 배포에는 쓰지 않는다, SEC-07 가드는 그대로)
+  NODE_ENV: local
+  PEAKET_BUNDLE_SERVICES: payment-svc,purchase-svc,admission-ctrl,queue-svc
+  # 회차 취소 환불 반복(relay.ts)을 합본의 자식 프로세스로 함께 띄운다. S9가 상태 COMPLETED를 보려면 이 반복이 돈다
+  PEAKET_BUNDLE_PURCHASE_RELAY: '1'
+  PEAKET_BUNDLE_ENV_DIR: /etc/peaket/bundle
+  # 결제사(payment-svc)가 지급 묶음 승인 ID를 ops-svc 지급 승인 기록과 대조한다(BAT-625). 없으면 승인은 503으로 닫힌다
+  PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
+  # single 모드면 payment·purchase·queue의 기본 gRPC가 모두 50051이라 한 파드 안에서 포트가 겹친다.
+  # v1 무대처럼 split으로 나눠 프로세스를 나눈다(파드는 여전히 하나다, 감독 결정 2)
+  PEAKET_BUNDLE_MODE: split
+  NODE_OPTIONS: --max-semi-space-size=32
+
+service:
+  # 합본의 시작 명령은 v1 값과 같다. 차트 기본값(template/dist/main.js)을 그대로 두면 그 파일이 없어 죽는다
+  command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
+  # queue·admission·purchase·payment를 한 파드로 덮는다(감독 결정 2). 운영 모양(서비스별 1복제)과 다르다
+  replicas: 1
+  port: 8080
+  extraPorts:
+    - { name: purchase, port: 8081 }
+    - { name: admission, port: 8082 }
+    - { name: payment, port: 8084 }
+    # 회차 취소 환불·판정 미리보기(ops-svc → purchase-svc gRPC). payment 50051·queue 50052와 겹치지 않게 50053
+    - { name: purchase-grpc, port: 50053 }
+    # 공연예술통합전산망 원장 읽기(core-svc → payment-svc gRPC, F-07-16 G-1)
+    - { name: payment-grpc, port: 50051 }
+  # purchase-svc-outbox-relay: 합본 안 purchase-relay가 회차 취소 환불 반복을 돌릴 때 잡는 Lease
+  leaderLease: [admission-ctrl, payment-entry-pause, purchase-svc-outbox-relay]
+  volumes:
+    - { name: bundle-env, secret: { secretName: demo-bundle-env } }
+    - { name: seatmaps, emptyDir: {} }
+    - { name: batch-results, emptyDir: {} }
+  volumeMounts:
+    - { name: bundle-env, mountPath: /etc/peaket/bundle, readOnly: true }
+    - { name: seatmaps, mountPath: /etc/peaket/seatmaps, readOnly: true }
+    - { name: batch-results, mountPath: /var/peaket/batch-results }
+  resources:
+    requests: { cpu: 500m, memory: 768Mi }
+    limits: { memory: 1536Mi }

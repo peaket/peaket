@@ -1,0 +1,265 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1794163877328,
+      "tag": "0000_payment",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1794168149470,
+      "tag": "0001_payment_failure_category",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794172469582,
+      "tag": "0002_payment_unknown_query",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794178174904,
+      "tag": "0003_payment_confirm_job_pg",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794184082648,
+      "tag": "0004_payment_pg_tx_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794188567321,
+      "tag": "0005_payment_webhook_receipt",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794192197964,
+      "tag": "0006_payment_query_due",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794197472785,
+      "tag": "0007_payment_deposit_reversal",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794202953507,
+      "tag": "0008_payment_reconciliation",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794208372758,
+      "tag": "0009_payment_pg_selection",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794218537898,
+      "tag": "0010_payment_entry_pause",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794224254597,
+      "tag": "0011_payment_entry_pause_reopened",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1794239289518,
+      "tag": "0012_payment_virtual_account_allowed",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1794270849027,
+      "tag": "0013_payment_channel_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1794600000000,
+      "tag": "0014_payment_cancelled_amount",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1794656846104,
+      "tag": "0015_settlement",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1794687699856,
+      "tag": "0016_receivables",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1794706531718,
+      "tag": "0017_settlement_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1794709196197,
+      "tag": "0018_payment_pg_store",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1794709360351,
+      "tag": "0019_settlement_kyc_holder_names",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1794712189527,
+      "tag": "0020_settlement_statement_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1794795098552,
+      "tag": "0021_payment_cancel",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795004955103,
+      "tag": "0022_merch_order_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795042313782,
+      "tag": "0023_payment_cancel_fail_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795113426497,
+      "tag": "0024_payment_cancel_attempt_compensation",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795329852652,
+      "tag": "0025_payout_batch_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795338398163,
+      "tag": "0026_settlement_payout_agency",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795368730354,
+      "tag": "0027_settlement_adjustment_dispute",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795385952291,
+      "tag": "0028_receivable_movement_rename",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795408021293,
+      "tag": "0029_settlement_toss_payout_agency",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795417851595,
+      "tag": "0030_settlement_payout_account_portone",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795417931529,
+      "tag": "0032_settlement_portone_reconciliation",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795428197449,
+      "tag": "0033_settlement_event_recalculation",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795750000000,
+      "tag": "0034_receivable_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796000000000,
+      "tag": "0040_f06_3_payout_batch_payee_expiry",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796523512131,
+      "tag": "0041_f06_3_payout_batch_postponed",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796540505791,
+      "tag": "0042_f06_3_payout_batch_postponed_promoters",
+      "breakpoints": true
+    }
+  ]
+}

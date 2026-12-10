@@ -56,8 +56,9 @@ export function valsM(state: string, source: Source = 'synthetic') {
       fullScatter: !fallback,
       isCant: cant,
       isDrop: drop,
-      showMain: !cant && sv.hasData,
-      showFoot: sv.hasData,
+      // 파일 거절은 머리와 띠만 남기고 아무것도 그리지 않는다(정본 §2.2 '파일 거절', F-04-17 D2)
+      showMain: !cant && !reject && sv.hasData,
+      showFoot: !reject && sv.hasData,
       showMap: !reject,
       showStats: !reject,
       playing: st === '재생' || copy || fallback || gen || drop || pick || sport,
@@ -159,13 +160,16 @@ export function OverlaysM({ v, close }: { v: V; close?: () => void }) {
     <>
     {v.isReject ? (
       <>
-        <div className="banner banner-danger" role="alert" style={{ margin: "12px 12px 0" }}>
-          <i className="ic ic-alert-circle" aria-hidden="true" />
-          <div className="banner-body">
-            <span className="banner-title">이 파일은 열 수 없습니다(형식이 다릅니다)</span>
-            {v.spec.rejectReason}
+        {/* 띠도 본문 안에 둔다. 본문 바로가기(#main)가 갈 본문이 어느 상태에서나 하나 있다(정본 §2.3, F-04-17 2차 D12) */}
+        <main id="main" className="col">
+          <div className="banner banner-danger" role="alert" style={{ margin: "12px 12px 0" }}>
+            <i className="ic ic-alert-circle" aria-hidden="true" />
+            <div className="banner-body">
+              <span className="banner-title">이 파일은 열 수 없습니다(형식이 다릅니다)</span>
+              {v.spec.rejectReason}
+            </div>
           </div>
-        </div>
+        </main>
       </>
     ) : null}
     {v.isDrop ? (
@@ -468,16 +472,6 @@ export function OverlaysM({ v, close }: { v: V; close?: () => void }) {
                       </svg>
                     </>
                   ) : null}
-                </>
-              ) : null}
-              {' '}
-              {v.isReject ? (
-                <>
-                  <div className="card-flat col" style={{ minHeight: "360px", alignItems: "center", justifyContent: "center", gap: "8px", textAlign: "center" }}>
-                    <i className="ic ic-map ic-32 muted" aria-hidden="true" />
-                    <p className="t-md fw-b">그릴 사건이 없습니다</p>
-                    <p className="t-sm muted">{v.spec.rejectHint}</p>
-                  </div>
                 </>
               ) : null}
               <div className="row between wrap" style={{ gap: "8px" }}>

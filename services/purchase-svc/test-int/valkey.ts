@@ -5,7 +5,7 @@ import { connect } from 'node:net';
 
 export const VALKEY_IMAGE = 'valkey/valkey:8.1-alpine';
 
-const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
 
 export interface ValkeyContainer {
   url: string;
@@ -34,7 +34,7 @@ export async function startValkey(o: { cluster?: boolean; configEpoch?: number }
   const id = docker(['run', '-d', '--rm', '-p', '127.0.0.1::6379', VALKEY_IMAGE, ...(o.cluster ? ['valkey-server', '--cluster-enabled', 'yes'] : [])]);
   const stop = () => {
     try {
-      docker(['rm', '-f', id]);
+      docker(['rm', '-f', '-v', id]);
     } catch {
       // 이미 없다
     }

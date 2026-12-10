@@ -57,6 +57,10 @@ export const purchaseV1Account: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "MergeBlock",
                       "id": 1
+                    },
+                    "absorbed_orders": {
+                      "type": "int32",
+                      "id": 2
                     }
                   }
                 },
@@ -112,7 +116,60 @@ export const purchaseV1Account: Record<string, unknown> = {
                     "GrantPriorityPurchase": {
                       "requestType": "GrantPriorityPurchaseRequest",
                       "responseType": "GrantPriorityPurchaseResponse"
+                    },
+                    "WithdrawPriorityPurchase": {
+                      "requestType": "WithdrawPriorityPurchaseRequest",
+                      "responseType": "WithdrawPriorityPurchaseResponse"
                     }
+                  }
+                },
+                "WithdrawPriorityPurchaseRequest": {
+                  "fields": {
+                    "grant_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "acted_by": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                },
+                "WithdrawPriorityPurchaseResponse": {
+                  "fields": {
+                    "grant_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "account_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "status": {
+                      "type": "PriorityGrantState",
+                      "id": 4
+                    },
+                    "expires_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 5
+                    },
+                    "version": {
+                      "type": "int64",
+                      "id": 6
+                    }
+                  }
+                },
+                "PriorityGrantState": {
+                  "values": {
+                    "PRIORITY_GRANT_STATE_UNSPECIFIED": 0,
+                    "PRIORITY_GRANT_STATE_OFFERED": 1,
+                    "PRIORITY_GRANT_STATE_USED": 2,
+                    "PRIORITY_GRANT_STATE_EXPIRED": 3,
+                    "PRIORITY_GRANT_STATE_WITHDRAWN": 4
                   }
                 },
                 "GrantPriorityPurchaseRequest": {
@@ -169,6 +226,114 @@ export const purchaseV1Account: Record<string, unknown> = {
                     "expires_at": {
                       "type": "google.protobuf.Timestamp",
                       "id": 5
+                    },
+                    "version": {
+                      "type": "int64",
+                      "id": 6
+                    }
+                  }
+                },
+                "WithdrawalParticipantService": {
+                  "methods": {
+                    "QuoteAccountWithdrawal": {
+                      "requestType": "QuoteAccountWithdrawalRequest",
+                      "responseType": "QuoteAccountWithdrawalResponse"
+                    },
+                    "ProcessAccountWithdrawal": {
+                      "requestType": "ProcessAccountWithdrawalRequest",
+                      "responseType": "ProcessAccountWithdrawalResponse"
+                    }
+                  }
+                },
+                "QuoteAccountWithdrawalRequest": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "QuoteAccountWithdrawalResponse": {
+                  "fields": {
+                    "unused_tickets": {
+                      "type": "int32",
+                      "id": 1
+                    },
+                    "ticket_amount": {
+                      "type": "int64",
+                      "id": 2
+                    },
+                    "deduction_amount": {
+                      "type": "int64",
+                      "id": 3
+                    },
+                    "refund_amount": {
+                      "type": "int64",
+                      "id": 4
+                    },
+                    "transferable_tickets": {
+                      "type": "int32",
+                      "id": 5
+                    },
+                    "refund_deferred_tickets": {
+                      "type": "int32",
+                      "id": 6
+                    }
+                  }
+                },
+                "ProcessAccountWithdrawalRequest": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "WithdrawalParticipantState": {
+                  "values": {
+                    "WITHDRAWAL_PARTICIPANT_STATE_UNSPECIFIED": 0,
+                    "WITHDRAWAL_PARTICIPANT_STATE_DONE": 1,
+                    "WITHDRAWAL_PARTICIPANT_STATE_PENDING": 2
+                  }
+                },
+                "WithdrawalPendingReason": {
+                  "values": {
+                    "WITHDRAWAL_PENDING_REASON_UNSPECIFIED": 0,
+                    "WITHDRAWAL_PENDING_REASON_PAYMENT_PENDING_ORDER": 1,
+                    "WITHDRAWAL_PENDING_REASON_DEPOSIT_CANCEL_PENDING": 2,
+                    "WITHDRAWAL_PENDING_REASON_TICKET_REFUND_PENDING": 3
+                  }
+                },
+                "ProcessAccountWithdrawalResponse": {
+                  "fields": {
+                    "state": {
+                      "type": "WithdrawalParticipantState",
+                      "id": 1
+                    },
+                    "reasons": {
+                      "rule": "repeated",
+                      "type": "WithdrawalPendingReason",
+                      "id": 2
+                    },
+                    "payment_pending_orders": {
+                      "type": "int32",
+                      "id": 3
+                    },
+                    "deposit_orders_cancelled": {
+                      "type": "int32",
+                      "id": 4
+                    },
+                    "deposit_orders_pending": {
+                      "type": "int32",
+                      "id": 5
+                    },
+                    "unused_tickets_cancelled": {
+                      "type": "int32",
+                      "id": 6
+                    },
+                    "unused_tickets_pending": {
+                      "type": "int32",
+                      "id": 7
                     }
                   }
                 }

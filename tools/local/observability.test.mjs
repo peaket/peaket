@@ -1,17 +1,18 @@
 // 로컬 관측 최소 시험(docs/observability.md §3 '로컬 관측 최소와 템플릿 대시보드', wbs 1.3.1, BUILD_ORDER BSL-070).
 // 템플릿 대시보드 생성기, Prometheus·Grafana 매니페스트, 공용 차트의 수집 주석, cluster.mjs의 관측 명령 인자를 본다.
+// 대시보드 대상·폴더·온세일 공용(V-T47 ①~③)은 dashboards.test.mjs, 조직·데이터 소스 배치의 정적 검사(V-T47 ④⑤)는 tools/ci/observability-config.test.mjs다.
 // 실제 클러스터에 올려 보는 것은 tools/local/e2e/observability.e2e.mjs다.
 // 실행: node --test "tools/local/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAllDocuments } from 'yaml';
-import { DASHBOARD_SERVICES, serviceDashboard } from './dashboards.mjs';
-import { grafanaAdminSecret, grafanaForwardArgs, prometheusForwardArgs } from './cluster.mjs';
+import { serviceDashboard } from './dashboards.mjs';
+import { dashboardsConfigMap, grafanaAdminSecret, grafanaForwardArgs, grafanaFullProvisioningExecArgs, grafanaProvisioningConfigMap, prometheusForwardArgs } from './cluster.mjs';
 import { ensureTool } from './tools.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -70,23 +71,27 @@ test('NFR-011 대시보드 uid는 Grafana 한도(40자) 안이고, 그보다 긴
 });
 
 test('NFR-011 커밋된 대시보드 파일은 생성기 결과와 같고, 다르면 --check가 실패한다', () => {
-  assert.ok(DASHBOARD_SERVICES.includes('v0-monolith') && DASHBOARD_SERVICES.includes('example-svc'));
+  // 비교 기준(v0-monolith)과 템플릿 예시(example-svc)는 §3.1 표 밖이지만 대시보드가 있다(ADR-0356 결정 1, '/services/' 기본 줄의 팀 폴더)
+  const dashDir = join(REPO, 'deploy', 'local', 'dashboards');
+  for (const svc of ['v0-monolith', 'example-svc']) assert.equal(JSON.parse(readFileSync(join(dashDir, 'platform', `${svc}.json`), 'utf8')).uid, `peaket-svc-${svc}`);
   const ok = spawnSync(process.execPath, [join(REPO, 'tools', 'local', 'dashboards.mjs'), '--check'], { encoding: 'utf8' });
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   const dir = mkdtempSync(join(tmpdir(), 'dash-'));
-  cpSync(join(REPO, 'deploy', 'local', 'dashboards'), dir, { recursive: true });
-  const f = join(dir, 'v0-monolith.json');
+  cpSync(dashDir, dir, { recursive: true });
+  const f = join(dir, 'platform', 'v0-monolith.json');
   writeFileSync(f, readFileSync(f, 'utf8').replace('"지연"', '"지연(손으로 고침)"'));
   const bad = spawnSync(process.execPath, [join(REPO, 'tools', 'local', 'dashboards.mjs'), '--check', '--dir', dir], { encoding: 'utf8' });
   assert.equal(bad.status, 1, bad.stdout + bad.stderr);
   assert.match(bad.stdout + bad.stderr, /v0-monolith\.json/);
-  // 목록에 없는 서비스의 파일이 남아 있으면(지운 서비스) Grafana에 실리므로 --check가 실패한다
-  const dir2 = mkdtempSync(join(tmpdir(), 'dash-'));
-  cpSync(join(REPO, 'deploy', 'local', 'dashboards'), dir2, { recursive: true });
-  writeFileSync(join(dir2, 'gone-svc.json'), '{}');
-  const stray = spawnSync(process.execPath, [join(REPO, 'tools', 'local', 'dashboards.mjs'), '--check', '--dir', dir2], { encoding: 'utf8' });
-  assert.equal(stray.status, 1, stray.stdout + stray.stderr);
-  assert.match(stray.stdout + stray.stderr, /gone-svc\.json/);
+  // 대상에 없는 서비스의 파일이 남아 있으면(지운 서비스) Grafana에 실리므로 --check가 실패한다: 폴더 밖과 팀 폴더 안 둘 다
+  for (const rel of ['gone-svc.json', join('platform', 'gone-svc.json')]) {
+    const dir2 = mkdtempSync(join(tmpdir(), 'dash-'));
+    cpSync(dashDir, dir2, { recursive: true });
+    writeFileSync(join(dir2, rel), '{}');
+    const stray = spawnSync(process.execPath, [join(REPO, 'tools', 'local', 'dashboards.mjs'), '--check', '--dir', dir2], { encoding: 'utf8' });
+    assert.equal(stray.status, 1, stray.stdout + stray.stderr);
+    assert.match(stray.stdout + stray.stderr, /gone-svc\.json/);
+  }
 });
 
 const obs = parseAllDocuments(readFileSync(join(REPO, 'deploy', 'local', 'observability.yaml'), 'utf8')).map((d) => d.toJS()).filter(Boolean);
@@ -142,8 +147,63 @@ test('[ASVS v5.0.0-13.3.1] [ASVS v5.0.0-8.2.1] Grafana는 익명 보기만 열�
   assert.equal(a.kind, 'Secret');
   assert.notEqual(a.stringData.password, b.stringData.password);
   assert.ok(a.stringData.password.length >= 32);
-  const ds = parseAllDocuments(of('ConfigMap', 'grafana-provisioning').data['datasources.yaml'])[0].toJS();
-  assert.deepEqual(ds.datasources.map((x) => [x.uid, x.url]), [['prometheus', 'http://prometheus.observability.svc:9090']]);
+  // 저장소 매니페스트에 인라인 프로비저닝을 두지 않는다(원천은 deploy/platform/observability/grafana/provisioning/, ADR-0356 결정 2)
+  assert.equal(of('ConfigMap', 'grafana-provisioning'), undefined);
+});
+
+const PROVISIONING = join(REPO, 'deploy', 'platform', 'observability', 'grafana', 'provisioning');
+const yamlOf = (text) => parseAllDocuments(text)[0].toJS();
+
+test('OPS-040 로컬 Grafana 프로비저닝 ConfigMap은 원천 파일에서 만들고, 시작 몫은 기본 조직 것만 싣는다', () => {
+  const cm = grafanaProvisioningConfigMap(REPO);
+  assert.equal(cm.kind, 'ConfigMap');
+  assert.deepEqual([cm.metadata.name, cm.metadata.namespace], ['grafana-provisioning', 'observability']);
+  // 전체는 원천 파일의 바이트 그대로(사본을 두지 않는다). 운영에만 있는 데이터 소스(datasources-platform.yaml)는 싣지 않는다
+  assert.equal(cm.data['datasources.yaml'], readFileSync(join(PROVISIONING, 'datasources.yaml'), 'utf8'));
+  assert.equal(cm.data['dashboards.yaml'], readFileSync(join(PROVISIONING, 'dashboards.yaml'), 'utf8'));
+  assert.deepEqual(Object.keys(cm.data).sort(), ['dashboards.base.yaml', 'dashboards.yaml', 'datasources.base.yaml', 'datasources.yaml']);
+  // 시작 몫(base): 빈 Grafana에는 제한 조직이 없으므로 기본 조직(1) 것만. 로컬 Prometheus 주소는 클러스터 안 주소
+  const base = yamlOf(cm.data['datasources.base.yaml']).datasources;
+  assert.deepEqual(base.map((x) => [x.uid, x.orgId, x.url]), [['prometheus', 1, 'http://prometheus.observability.svc:9090']]);
+  // 전체에는 제한 조직(2)의 PostgreSQL 쿼리 문장이 있고, 비밀번호는 환경 변수를 가리키기만 한다
+  const full = yamlOf(cm.data['datasources.yaml']).datasources;
+  const pg = full.filter((x) => x.orgId !== 1);
+  assert.deepEqual(pg.map((x) => [x.orgId, x.type]), [[2, 'grafana-postgresql-datasource']]);
+  assert.match(pg[0].secureJsonData.password, /^\$__env\{[A-Z_]+\}$/);
+  const providers = yamlOf(cm.data['dashboards.base.yaml']).providers;
+  assert.ok(providers.length >= 1 && providers.every((p) => p.orgId === 1 && p.allowUiUpdates === false), JSON.stringify(providers));
+  // 전체로 바꾸는 명령은 파드 안에서 ConfigMap 원본을 프로비저닝 자리로 복사한다
+  const exec = grafanaFullProvisioningExecArgs();
+  assert.deepEqual(exec.slice(0, 7), ['-n', 'observability', 'exec', 'deploy/grafana', '-c', 'grafana', '--']);
+  assert.match(exec.at(-1), /cp \/etc\/peaket\/provisioning\/datasources\.yaml \/etc\/grafana\/provisioning\/datasources\//);
+});
+
+test('OPS-040 대시보드 ConfigMap 키는 <폴더>__<파일>이고 Grafana 파드의 펼치기가 같은 폴더로 되살린다', () => {
+  const dashDir = join(REPO, 'deploy', 'local', 'dashboards');
+  const files = readdirSync(dashDir, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) => readdirSync(join(dashDir, e.name)).map((f) => `${e.name}/${f}`));
+  assert.ok(files.length >= 13, files.join(','));
+  const cm = dashboardsConfigMap(REPO);
+  assert.equal(cm.metadata.name, 'grafana-dashboards');
+  assert.deepEqual(Object.keys(cm.data).sort(), files.map((r) => r.replace('/', '__')).sort());
+  for (const rel of files) assert.equal(cm.data[rel.replace('/', '__')], readFileSync(join(dashDir, rel), 'utf8'));
+  // 폴더 밖 파일은 되살릴 수 없어 거절한다
+  const root = mkdtempSync(join(tmpdir(), 'dash-cm-'));
+  mkdirSync(join(root, 'deploy', 'local', 'dashboards', 'platform'), { recursive: true });
+  writeFileSync(join(root, 'deploy', 'local', 'dashboards', 'loose.json'), '{}');
+  assert.throws(() => dashboardsConfigMap(root), /loose\.json/);
+  // 파드: 초기화 컨테이너가 ConfigMap 키의 '__' 앞을 폴더로 펼치고, 공급자 경로(/var/lib/grafana/dashboards/<폴더>)에 마운트한다
+  const grafana = of('Deployment', 'grafana').spec.template.spec;
+  const unpack = grafana.initContainers.find((c) => c.name === 'unpack');
+  const script = unpack.command.at(-1);
+  assert.match(script, /d="\$\{b%%__\*\}"/);
+  assert.match(script, /cp "\$f" "\/work\/dashboards\/\$d\/\$\{b#\*__\}"/);
+  assert.match(script, /datasources\.base\.yaml/);
+  const mounts = Object.fromEntries(grafana.containers[0].volumeMounts.map((m) => [m.name, m.mountPath]));
+  assert.equal(mounts.dashboards, '/var/lib/grafana/dashboards');
+  const vols = Object.fromEntries(grafana.volumes.map((v) => [v.name, v]));
+  assert.equal(vols['dashboards-src'].configMap.name, 'grafana-dashboards');
+  assert.equal(vols['provisioning-src'].configMap.name, 'grafana-provisioning');
+  for (const p of yamlOf(readFileSync(join(PROVISIONING, 'dashboards.yaml'), 'utf8')).providers) assert.match(p.options.path, /^\/var\/lib\/grafana\/dashboards\/[a-z0-9-]+$/);
 });
 
 test('NFR-011 공용 차트는 서비스·릴레이 파드의 관리 포트 /metrics에 수집 주석을 단다', async () => {
@@ -159,4 +219,116 @@ test('NFR-011 공용 차트는 서비스·릴레이 파드의 관리 포트 /met
     const mgmt = d.spec.template.spec.containers[0].ports.find((p) => p.name === 'management').containerPort;
     assert.deepEqual([ann['prometheus.io/scrape'], ann['prometheus.io/port'], ann['prometheus.io/path']], ['true', String(mgmt), '/metrics'], d.metadata.name);
   }
+});
+
+// ---------------------------------------------------------------------------
+// F-01-12-kind(V-T56 ⑤): 수집기를 따로 긁기, CI kind 단계 배치
+// 정본: docs/verification.md V-T56 ⑤, docs/observability.md §1(294행)·§8, 계획 docs/review/plans/F-01-12-kind.md §4·§6.3.
+// ---------------------------------------------------------------------------
+
+/** Prometheus relabel 규칙 하나가 'telemetry-ingest'만 고르는가(Prometheus 정규식은 전체 일치라 앵커가 없어도 전체다) */
+function selectsOnlyCollector(rule) {
+  const regex = String(rule.regex ?? '');
+  return regex === 'telemetry-ingest' || regex === '^telemetry-ingest$';
+}
+
+test('V-T56 ⑤ S3 로컬 Prometheus는 수집기를 따로 긁고 화면 앱 라벨을 지킨다', () => {
+  const cm = of('ConfigMap', 'prometheus-config');
+  assert.ok(cm, 'prometheus-config ConfigMap이 없다');
+  const config = parseAllDocuments(cm.data['prometheus.yml'])[0].toJS();
+  const jobs = config.scrape_configs ?? [];
+  const tele = jobs.find((j) => j.job_name === 'telemetry-ingest');
+  assert.ok(tele, 'prometheus.yml에 job_name telemetry-ingest가 없다');
+
+  // ① 전용 일은 honor_labels를 켜 지표의 app 라벨을 지킨다
+  assert.equal(tele.honor_labels, true, 'telemetry-ingest 일의 honor_labels');
+  assert.equal(tele.scrape_interval, '5s', '긁기 간격');
+  assert.equal(tele.kubernetes_sd_configs?.[0]?.role, 'pod', '파드 SD');
+
+  // ② keep은 수집기 파드 라벨 하나만 고른다
+  const keeps = (tele.relabel_configs ?? []).filter((r) => r.action === 'keep');
+  assert.equal(keeps.length, 1, `telemetry-ingest 일의 keep은 하나다: ${JSON.stringify(keeps)}`);
+  assert.deepEqual(keeps[0].source_labels, ['__meta_kubernetes_pod_label_app_kubernetes_io_name']);
+  assert.ok(selectsOnlyCollector(keeps[0]), `keep 정규식이 수집기만 고르지 않는다: ${keeps[0].regex}`);
+
+  // ③ pods 일은 수집기 파드를 버린다(같은 파드를 두 일이 긁으면 exported_app이 생긴다)
+  const pods = jobs.find((j) => j.job_name === 'pods');
+  assert.ok(pods, 'pods 일이 없다');
+  const drops = (pods.relabel_configs ?? []).filter(
+    (r) => r.action === 'drop' && (r.source_labels ?? []).includes('__meta_kubernetes_pod_label_app_kubernetes_io_name') && selectsOnlyCollector(r),
+  );
+  assert.ok(drops.length >= 1, 'pods 일이 수집기 파드를 drop하지 않는다');
+
+  // ④ 새 일 말고는 honor_labels를 켜지 않는다
+  for (const job of jobs) if (job.job_name !== 'telemetry-ingest') assert.ok(!job.honor_labels, `${job.job_name}: honor_labels를 켰다`);
+
+  // ⑤ namespace·pod·component·app을 파드 라벨에서 옮긴다
+  const targets = Object.fromEntries((tele.relabel_configs ?? []).filter((r) => r.action === 'replace' || !r.action).map((r) => [r.target_label, r.source_labels]));
+  assert.deepEqual(targets.namespace, ['__meta_kubernetes_namespace']);
+  assert.deepEqual(targets.pod, ['__meta_kubernetes_pod_name']);
+  assert.deepEqual(targets.component, ['__meta_kubernetes_pod_label_app_kubernetes_io_component']);
+  assert.deepEqual(targets.app, ['__meta_kubernetes_pod_label_app_kubernetes_io_name']);
+
+  // ⑥ 기존 rule_files·경보 묶음(V-T55)은 그대로다
+  assert.deepEqual(config.rule_files, ['/etc/prometheus/rules.yaml']);
+  const groups = parseAllDocuments(cm.data['rules.yaml'])[0].toJS().groups ?? [];
+  assert.ok(groups.some((g) => g.name === 'peaket-local-slo'), '기록 규칙 묶음 peaket-local-slo가 없어졌다');
+  const alerts = groups.find((g) => g.name === 'peaket-local-alerts');
+  assert.ok(alerts, '경보 묶음 peaket-local-alerts가 없어졌다');
+  assert.equal((alerts.rules ?? []).length, 10, '로컬 경보는 열 가지다(V-T55 ①)');
+  assert.ok((alerts.rules ?? []).every((r) => r.alert && !r.record), 'peaket-local-alerts에는 경보만 둔다');
+});
+
+/** ci-kind.yml의 run 글을 단계 차례로 이어 붙인다 */
+function ciKindRuns() {
+  const wf = parseAllDocuments(readFileSync(join(REPO, '.github', 'workflows', 'ci-kind.yml'), 'utf8'))[0].toJS();
+  const steps = Object.values(wf.jobs ?? {}).flatMap((j) => j.steps ?? []);
+  return { wf, steps, text: steps.map((s) => s.run ?? '').join('\n') };
+}
+
+const commandIndex = (text, command) => {
+  const i = text.indexOf(command);
+  assert.ok(i >= 0, `ci-kind.yml에 '${command}' 명령이 없다`);
+  const after = text.slice(i + command.length);
+  assert.match(after, /^[ \t]*(?:\r?\n|$)/, `ci-kind.yml의 '${command}' 뒤에 다른 글자가 붙었다(다른 명령인가?)`);
+  return i;
+};
+
+test('V-T56 ⑤ S4 CI kind가 수집기 단계를 게이트웨이 뒤·메시 앞에 돈다', () => {
+  const { wf, steps, text } = ciKindRuns();
+  // 차례: gateways < telemetry-ingest < telemetry-ingress.e2e.mjs < mesh-netpol
+  const iGateways = commandIndex(text, 'cluster.mjs gateways');
+  const iTelemetry = commandIndex(text, 'cluster.mjs telemetry-ingest');
+  const iE2e = text.indexOf('telemetry-ingress.e2e.mjs');
+  assert.ok(iE2e >= 0, 'ci-kind.yml에 telemetry-ingress.e2e.mjs가 없다');
+  const iMesh = commandIndex(text, 'cluster.mjs mesh-netpol');
+  assert.ok(iGateways < iTelemetry, `게이트웨이(${iGateways})가 수집기(${iTelemetry})보다 뒤에 있다`);
+  assert.ok(iTelemetry < iE2e, `수집기(${iTelemetry})가 e2e(${iE2e})보다 뒤에 있다`);
+  assert.ok(iE2e < iMesh, `e2e(${iE2e})가 메시(${iMesh})보다 뒤에 있다`);
+
+  // 사이에 observability 네임스페이스 삭제가 없다
+  const between = text.slice(iTelemetry, iMesh);
+  assert.doesNotMatch(between, /delete\s+namespace\s+[^\n]*observability/, '수집기와 메시 단계 사이에 observability 삭제가 있다');
+
+  // 두 단계는 조건 없이 돈다(if: 없음)
+  const teleStep = steps.find((s) => (s.run ?? '').includes('cluster.mjs telemetry-ingest'));
+  const e2eStep = steps.find((s) => (s.run ?? '').includes('telemetry-ingress.e2e.mjs'));
+  assert.ok(teleStep, '수집기 배포 단계가 없다');
+  assert.ok(e2eStep, '텔레메트리 e2e 단계가 없다');
+  for (const [name, step] of [['수집기 배포', teleStep], ['텔레메트리 e2e', e2eStep]]) {
+    assert.equal(step.if, undefined, `${name} 단계에 if:가 있다`);
+    assert.equal(step['continue-on-error'], undefined, `${name} 단계가 실패를 삼킨다`);
+  }
+
+  // K5(브라우저)와 잡 시간 한도는 그대로다(D-3)
+  assert.ok(!text.includes('telemetry-browser.e2e.mjs'), 'CI에 K5 브라우저 단계를 넣었다(D-3)');
+  const job = Object.values(wf.jobs ?? {}).find((j) => (j.steps ?? []).some((s) => (s.run ?? '').includes('cluster.mjs telemetry-ingest')));
+  assert.ok(job, '수집기 단계가 든 잡이 없다');
+  assert.equal(job['timeout-minutes'], 90, 'kind 잡 시간 한도는 90분이다');
+
+  // 복구 절차가 두 명령을 담고, INF-010 ①이 ci-kind의 모든 명령을 대조한다
+  const runbook = readFileSync(join(REPO, 'docs', 'runbooks', 'F-09-8-kind-nightly-recovery.md'), 'utf8');
+  for (const c of ['cluster.mjs telemetry-ingest', 'telemetry-ingress.e2e.mjs']) assert.ok(runbook.includes(c), `복구 절차에 ${c}가 없다`);
+  const check = spawnSync(process.execPath, ['--test', '--test-name-pattern=INF-010 ①', join(REPO, 'tools', 'local', 'kind-recovery.test.mjs')], { encoding: 'utf8', cwd: REPO });
+  assert.equal(check.status, 0, `kind-recovery INF-010 ①: ${check.stdout}${check.stderr}`);
 });

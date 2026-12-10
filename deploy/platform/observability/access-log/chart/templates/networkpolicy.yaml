@@ -1,0 +1,43 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "peaket-access-log.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "peaket-access-log.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "peaket-access-log.labels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    # DNS
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    # ClickHouse HTTP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: analytics
+      ports:
+        - { protocol: TCP, port: 8123 }
+    # Prometheus·Pushgateway
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+      ports:
+        - { protocol: TCP, port: 9090 }
+        - { protocol: TCP, port: 9091 }
+    # S3(사본 버킷)는 인터넷 TLS 443이다. VPC 엔드포인트를 쓰면 T4에서 좁힌다.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - { protocol: TCP, port: 443 }

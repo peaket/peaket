@@ -1,12 +1,13 @@
 // Fastify 훅: 요청 맥락 열기, 남은 시간 받기, 네 신호 재기, 정규 로그 줄 쓰기
 // (openspec 변경 add-service-template 결정 2·4·5, add-service-logging 결정 2·3).
-import { trace } from '@opentelemetry/api';
+import { type Span, trace } from '@opentelemetry/api';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { clientFamily } from './client-family.js';
 import type { Clock } from './clock.js';
 import { type RequestContext, activeTrace, runInRequestContext } from './context.js';
-import { DEADLINE_HEADER, Deadline } from './deadline.js';
-import { type PlatformMetrics, routeLabel, statusClass } from './metrics.js';
+import { DEADLINE_HEADER, Deadline, routeDeadlineMaxOf } from './deadline.js';
+import type { HotPathMetrics } from './hot-path.js';
+import { type PlatformMetrics, type RequestExemplar, observeRequestDuration, routeLabel, statusClass } from './metrics.js';
 import { type CanonicalLog, type ErrorInfo, type LineInput, type RouteLogPolicy, routePolicyOf } from './request-log.js';
 import { sampleKeep } from './sampling.js';
 
@@ -27,12 +28,20 @@ export interface RequestState {
   aborted: boolean;
   /** 처리기 앞 훅(preHandler)을 지났다 */
   handlerStarted: boolean;
+  /** preHandler에 닿은 단조 시각(계측, BAT-028) */
+  preHandlerMs?: number;
+  /** onSend에 닿은 단조 시각(계측, BAT-028) */
+  onSendMs?: number;
   /** 연결이 끊겼을 때 부른다(close·onRequestAbort) */
   abort: () => void;
   /** 끊긴 뒤 처리기가 응답을 보내지 않을 때의 대비 타이머 */
   abortTimer?: ReturnType<typeof setTimeout>;
   policy: RouteLogPolicy;
   sample: LineInput['sample'];
+  /** 이 요청의 서버 span(OTel SDK가 만든 것, 기록 중일 때만). onSend에서 SLO 지연 초과를 단다 */
+  serverSpan?: Span;
+  /** onSend에서 그 경로의 SLO 지연을 넘었다(지연 점의 exemplar 조건, V-T50 ⑧) */
+  sloExceeded: boolean;
   app?: string;
   client?: string;
   eventIdParam?: string;
@@ -74,9 +83,9 @@ export function requestSideFields(request: FastifyRequest): { app?: string; clie
 
 export function installHttpHooks(
   fastify: FastifyInstance,
-  o: { metrics: PlatformMetrics; clock: Clock; maxDeadlineMs: number; canonical: CanonicalLog },
+  o: { metrics: PlatformMetrics; clock: Clock; maxDeadlineMs: number; canonical: CanonicalLog; hotPath?: HotPathMetrics },
 ): void {
-  const { metrics, clock, canonical } = o;
+  const { metrics, clock, canonical, hotPath } = o;
   const service = metrics.service;
   const release = (s: RequestState) => {
     if (s.activeDone) return;
@@ -90,23 +99,28 @@ export function installHttpHooks(
     // 끊긴 요청의 대비 타이머가 요청·응답 객체를 남은 시간 + 1초 동안 붙잡지 않게 지운다(세 번째 리뷰, 2026-11-01)
     if (s.abortTimer) clearTimeout(s.abortTimer);
     s.abortTimer = undefined;
-    canonical.write({
-      traceId: s.ctx.traceId,
-      spanId: s.ctx.spanId,
-      route: s.ctx.route,
-      method: s.ctx.method,
-      status: reply?.statusCode,
-      aborted,
-      durationMs: Math.max(0, clock.monotonicMs() - s.startedMs),
-      app: s.app,
-      client: s.client,
-      eventIdParam: s.eventIdParam,
-      normalBranch: s.normalBranch,
-      error: s.error,
-      state: s.ctx.log,
-      policy: s.policy,
-      sample: s.sample,
-    });
+    const doneLog = hotPath?.start('http.log');
+    try {
+      canonical.write({
+        traceId: s.ctx.traceId,
+        spanId: s.ctx.spanId,
+        route: s.ctx.route,
+        method: s.ctx.method,
+        status: reply?.statusCode,
+        aborted,
+        durationMs: Math.max(0, clock.monotonicMs() - s.startedMs),
+        app: s.app,
+        client: s.client,
+        eventIdParam: s.eventIdParam,
+        normalBranch: s.normalBranch,
+        error: s.error,
+        state: s.ctx.log,
+        policy: s.policy,
+        sample: s.sample,
+      });
+    } finally {
+      doneLog?.();
+    }
   };
 
   fastify.addHook('onRequest', (request, reply, done) => {
@@ -118,11 +132,12 @@ export function installHttpHooks(
     // 머리 표본은 들어온 traceparent의 표본 표시로만 본다. 부모가 없을 때 SDK는 뿌리 span을 늘 '고름'으로 판정하므로
     // 서버 span의 표시를 쓰면 안 된다(코드 리뷰, 2026-11-01). SDK가 그 부모를 이었을 때(같은 trace-id)만 믿는다
     const sample = { oneIn, thresholdKeep: sampleKeep(at.traceId, oneIn), headSampled: policy.entry === true && incomingSampled(request, at.traceId) };
-    markServerSpan(method, route, sample);
+    const serverSpan = markServerSpan(method, route, sample);
     const ctx: RequestContext = {
       traceId: at.traceId,
       spanId: at.spanId,
-      deadline: Deadline.fromHeader(request.headers[DEADLINE_HEADER], { clock, maxMs: o.maxDeadlineMs }),
+      // @RouteDeadline을 단 경로는 그 상한이, 아니면 서비스 상한(PEAKET_MAX_DEADLINE_MS)이 남은 시간의 상한이다(PRF-166)
+      deadline: Deadline.fromHeader(request.headers[DEADLINE_HEADER], { clock, maxMs: routeDeadlineMaxOf(request.routeOptions?.config, o.maxDeadlineMs) }),
       route,
       method,
       log: canonical.newState(),
@@ -140,6 +155,8 @@ export function installHttpHooks(
       abort: () => {},
       policy,
       sample,
+      serverSpan,
+      sloExceeded: false,
       ...requestSideFields(request),
       eventIdParam: typeof eventId === 'string' && EVENT_ID.test(eventId) ? eventId : undefined,
     };
@@ -175,7 +192,12 @@ export function installHttpHooks(
 
   fastify.addHook('preHandler', (request, _reply, done) => {
     const state = requestState(request);
-    if (state) state.handlerStarted = true;
+    if (state) {
+      state.handlerStarted = true;
+      const now = clock.monotonicMs();
+      state.preHandlerMs = now;
+      hotPath?.observe('http.entry', Math.max(0, now - state.startedMs) / 1000);
+    }
     done();
   });
 
@@ -190,10 +212,18 @@ export function installHttpHooks(
   fastify.addHook('onResponse', (request, reply, done) => {
     const state = requestState(request);
     if (state) {
+      const now = clock.monotonicMs();
       const labels = { service, route: state.ctx.route, method: state.ctx.method, status_class: statusClass(reply.statusCode) };
-      metrics.requestDuration.observe(labels, Math.max(0, clock.monotonicMs() - state.startedMs) / 1000);
+      // exemplar는 남길 trace에만 단다(V-T50 ⑧): 정상 표본에 든 요청·5xx·SLO 지연 초과. 그 밖의 정상 요청에는 붙이지 않는다
+      const kept = state.sample.thresholdKeep || reply.statusCode >= 500 || state.sloExceeded;
+      const exemplar: RequestExemplar | undefined = kept
+        ? { traceId: state.ctx.traceId, ...(state.ctx.spanId ? { spanId: state.ctx.spanId } : {}) }
+        : undefined;
+      observeRequestDuration(metrics, labels, Math.max(0, now - state.startedMs) / 1000, exemplar);
       if (reply.statusCode >= 500) metrics.errors.inc(labels);
       else if (state.normalBranch) metrics.businessRejections.inc(labels);
+      if (state.onSendMs !== undefined) hotPath?.observe('http.serialize', Math.max(0, now - state.onSendMs) / 1000);
+      hotPath?.observe('http.total', Math.max(0, now - state.startedMs) / 1000);
       release(state);
       writeLine(state, reply, false);
     }
@@ -204,6 +234,16 @@ export function installHttpHooks(
   fastify.addHook('onSend', (request, reply, payload, done) => {
     const state = requestState(request);
     if (state) {
+      if (state.onSendMs === undefined) {
+        const now = clock.monotonicMs();
+        state.onSendMs = now;
+        if (state.preHandlerMs !== undefined) hotPath?.observe('http.handler', Math.max(0, now - state.preHandlerMs) / 1000);
+        // 꼬리 표본 정책 ③(docs/observability.md §1): 서버 span이 아직 열려 있을 때, 그 경로의 SLO 지연을 넘었으면 단다(넘지 않으면 달지 않는다)
+        if (state.serverSpan && canonical.sloExceeded(state.policy, Math.max(0, now - state.startedMs))) {
+          state.sloExceeded = true;
+          state.serverSpan.setAttribute(SLO_EXCEEDED_ATTR, true);
+        }
+      }
       state.sent = true;
       if (state.aborted) writeLine(state, reply, true);
     }
@@ -217,13 +257,17 @@ export function installHttpHooks(
   });
 }
 
-/** 서버 span(OTel SDK가 만든 것): 실제 경로 대신 경로 틀, 정상 표본 결과를 꼬리 표본기에 넘긴다(ADR-0125 결정 3) */
-export function markServerSpan(method: string, route: string, sample: LineInput['sample']): void {
+/** 서버 span 속성: 응답을 보내기 직전에 그 경로의 SLO 지연을 넘었다(꼬리 표본 정책 ③, docs/observability.md §1 '설정 원천과 로컬 확인') */
+export const SLO_EXCEEDED_ATTR = 'peaket.slo.exceeded';
+
+/** 서버 span(OTel SDK가 만든 것): 실제 경로 대신 경로 틀, 정상 표본 결과를 꼬리 표본기에 넘긴다(ADR-0125 결정 3). 기록 중인 그 span을 돌려준다 */
+export function markServerSpan(method: string, route: string, sample: LineInput['sample']): Span | undefined {
   const span = trace.getActiveSpan();
-  if (!span?.isRecording()) return;
+  if (!span?.isRecording()) return undefined;
   span.updateName(`${method} ${route}`);
   span.setAttribute('http.route', route);
   span.setAttribute('url.path', route);
   span.setAttribute('peaket.sample.keep', sample.thresholdKeep);
   if (sample.headSampled) span.setAttribute('peaket.sample.mode', 'head');
+  return span;
 }

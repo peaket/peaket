@@ -1,0 +1,194 @@
+// 판매 승인 요청·관제 목록·상세의 값·검사(BAT-616 LCH-080, ADR-0327, settlement §3·§9·§10, docs/planning/03 §2.14).
+// 요청 본문은 닫힌 객체이고(모르는 칸 400), 여기서는 여러 칸이 함께 맞아야 하는 규칙(통신판매업 신고번호 또는 면제 근거, 휠체어석 확인)만 본다.
+// 정산 계좌는 모양만 보고 저장하지 않는다(지급대행 연동 전, LCH-110). 계좌번호 원문은 응답·로그·감사에 싣지 않는다.
+import type { SalePolicyRule } from '@peaket/validation/sale-policy';
+import type { AccessibleSeatingRecord, EventStatus, SaleReview } from './production.js';
+import type { ShowScale } from './show-scale.js';
+import type { SellerInfo } from './promoter-contract.js';
+
+/** 파트너가 보내는 판매자 신원정보(openapi SellerInfoInput). 6칸은 필수이고 신고번호·면제 근거 가운데 하나가 필요하다 */
+export interface SellerInfoInput {
+  legalName: string;
+  representative: string;
+  address: string;
+  phone: string;
+  email: string;
+  businessRegNo: string;
+  mailOrderReportNo?: string;
+  exemptionBasis?: string;
+}
+
+/** 정산 계좌 모양(openapi PayoutAccountChange). 저장하지 않고 모양만 본다 */
+export interface PayoutAccountInput {
+  bankCode: string;
+  accountNumber: string;
+  holderName: string;
+}
+
+/** 휠체어석 확인(openapi CreatePartnerProductionSaleReviewBody.accessibleSeating) */
+export interface AccessibleSeatingInput {
+  confirmed: true;
+  shortfallReason?: 'RELAXED_STANDARD' | 'RECOMMENDED_FACILITY' | 'NOT_USED_THIS_SHOW' | 'OTHER';
+  note?: string;
+}
+
+/** 판매 승인 요청 본문(닫힌 객체) */
+export interface SaleReviewRequestBody {
+  seller: SellerInfoInput;
+  payoutAccount: PayoutAccountInput;
+  accessibleSeating: AccessibleSeatingInput;
+}
+
+/** 유스케이스 층의 이름 붙은 오류(openapi problem type과 같은 status·title) */
+export class SaleReviewProblem extends Error {
+  constructor(
+    readonly type: string,
+    readonly status: number,
+    readonly title: string,
+  ) {
+    super(title);
+    this.name = 'SaleReviewProblem';
+  }
+}
+
+const invalid = (title: string, type = 'sale-review-request-invalid') => new SaleReviewProblem(type, 422, title);
+
+/**
+ * 요청 본문의 칸 사이 규칙(400이 아닌 422). 신고번호와 면제 근거는 꼭 하나이고, 휠체어석 확인은 참이어야 한다.
+ * 필수 칸·모양·정의 밖 칸은 받는 층의 닫힌 스키마가 400으로 막는다.
+ */
+export function validateSaleReviewRequest(body: SaleReviewRequestBody): void {
+  const hasReport = body.seller.mailOrderReportNo !== undefined && body.seller.mailOrderReportNo.trim() !== '';
+  const hasExemption = body.seller.exemptionBasis !== undefined && body.seller.exemptionBasis.trim() !== '';
+  if (hasReport === hasExemption) throw invalid('통신판매업 신고번호와 면제 근거 가운데 꼭 하나를 보내 주세요');
+  if (body.accessibleSeating.confirmed !== true) throw invalid('휠체어석 수와 위치를 확인해 주세요');
+  if (body.accessibleSeating.shortfallReason === 'OTHER' && !body.accessibleSeating.note?.trim()) throw invalid('휠체어석 부족 이유가 OTHER이면 설명이 필요합니다');
+}
+
+/** 관제 목록이 받는 상태(DRAFT는 받지 않는다) */
+export const SALE_REVIEW_FILTER_STATUSES = ['SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED'] as const;
+export type SaleReviewFilterStatus = (typeof SALE_REVIEW_FILTER_STATUSES)[number];
+
+export function isSaleReviewFilterStatus(value: string): value is SaleReviewFilterStatus {
+  return (SALE_REVIEW_FILTER_STATUSES as readonly string[]).includes(value);
+}
+
+export interface OpsSaleReviewQuery {
+  /** 비어 있으면 SUBMITTED만 본다 */
+  statuses: SaleReviewFilterStatus[];
+  cursor?: string | undefined;
+  limit: number;
+}
+
+/** 관제 판매 승인 목록의 한 줄(openapi OpsSaleReviewItem) */
+export interface OpsSaleReviewItem {
+  productionId: string;
+  title: string;
+  promoterId: string;
+  promoterName: string;
+  status: Exclude<SaleReview, 'DRAFT'>;
+  reapproval: boolean;
+  submittedAt: Date | null;
+  firstOpenAt: Date | null;
+  eventCount: number;
+  /** SALE_STOP·SALE_RESUME가 2인 승인 대기 중인가(ADR-0123, F-07-4). ops 명령 기록을 읽지 못하면 false다 */
+  suspensionApprovalPending: boolean;
+  /**
+   * 이 공연의 취소 아닌 회차 ID(승인 대기 표시를 묶어 묻는 내부 값, F-07-4).
+   * 응답에 싣지 않는다: OpsSaleReviews.list가 ops 조회 뒤 지운다
+   */
+  eventIds?: string[];
+}
+
+export interface OpsSaleReviewPage {
+  items: OpsSaleReviewItem[];
+  nextCursor: string | null;
+}
+
+/** 관제 확인 패널의 회차 한 줄. 수요 예측은 링크로 가리킨다(SCR-048, BAT-617) */
+export interface OpsSaleReviewEvent {
+  eventId: string;
+  openAt: Date;
+  startsAt: Date;
+  status: EventStatus;
+  scale?: ShowScale;
+  /** 판매 승인 때 고정한 결제사 지정(payment §2.2, ADR-0062 결정 33). 승인 전에는 null이다 */
+  pgPrimary: 'TOSS' | 'PORTONE' | null;
+  pgFallback: 'TOSS' | 'PORTONE' | null;
+  demandForecastPath: string;
+}
+
+/** 관제 판매 승인 상세(openapi OpsSaleReviewDetail) */
+export interface OpsSaleReviewDetail {
+  productionId: string;
+  title: string;
+  promoterId: string;
+  promoterName: string;
+  status: Exclude<SaleReview, 'DRAFT'>;
+  reapproval: boolean;
+  submittedAt: Date | null;
+  rejectionReason: string | null;
+  seller: SellerInfo | null;
+  verifiedAt: Date | null;
+  /** 확인 패널의 판매 정책(재승인 대기 변경분이 있으면 그 규칙). 읽기 전용이다 */
+  salePolicy: SalePolicyRule[];
+  events: OpsSaleReviewEvent[];
+  /** 등록된 공연장. 새 공연장 요청이면 placeId는 null이고 placeName은 요청한 이름이다(BAT-617) */
+  placeId: string | null;
+  placeName: string | null;
+  requestedPlace: boolean;
+  /** 등록된 아티스트와 파트너가 요청한 새 이름을 보이는 순서대로 합친 목록(LCH-080 잔여) */
+  artists: { artistId: string | null; name: string }[];
+  /** 파트너가 휠체어석 확인을 했는지(BAT-617 호환 값). 아직 요청 전이면 null */
+  accessibleSeatingCheck: boolean | null;
+  /** 파트너 확인과 서버가 좌석맵으로 다시 센 휠체어석 값(LCH-090). 아직 요청 전이면 null */
+  accessibleSeating: AccessibleSeatingRecord | null;
+  /** SALE_STOP·SALE_RESUME가 2인 승인 대기 중인가(ADR-0123, F-07-4). ops 명령 기록을 읽지 못하면 false다 */
+  suspensionApprovalPending: boolean;
+}
+
+/** 파트너 판매 승인 현황의 회차 한 줄(SCR-021 5단계) */
+export interface PartnerSaleReviewEvent {
+  eventId: string;
+  openAt: Date;
+  startsAt: Date;
+  scale?: ShowScale;
+}
+
+/** 파트너가 읽는 판매 승인 현황(얇은 읽기 경로) */
+export interface PartnerSaleReviewView {
+  /** 공연명(SCR-021 5단계 머리, BAT-617) */
+  title: string;
+  saleReview: SaleReview;
+  rejectionReason: string | null;
+  hasApprovalHistory: boolean;
+  submittedAt: Date | null;
+  seller: OpsSaleReviewDetail['seller'];
+  events: PartnerSaleReviewEvent[];
+}
+
+/** 커서의 공연 ID는 저장소가 `::uuid`로 캐스트하므로 모양을 먼저 본다(모양이 틀리면 DB에 닿기 전 400) */
+const CURSOR_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const encodeCursor = (at: Date, productionId: string): string => Buffer.from(JSON.stringify([at.toISOString(), productionId])).toString('base64url');
+
+/** 목록 커서는 정렬 키(제출·승인·등록 시각)와 공연 ID다. 같은 시각이 겹쳐도 한 줄씩 넘어간다 */
+export function encodeSaleReviewCursor(at: Date, productionId: string): string {
+  return encodeCursor(at, productionId);
+}
+
+export function decodeSaleReviewCursor(cursor: string): { at: Date; productionId: string } | undefined {
+  try {
+    const v = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown;
+    if (!Array.isArray(v) || v.length !== 2 || typeof v[0] !== 'string' || typeof v[1] !== 'string' || !CURSOR_UUID.test(v[1])) return undefined;
+    const at = new Date(v[0]);
+    return Number.isNaN(at.getTime()) ? undefined : { at, productionId: v[1] };
+  } catch {
+    return undefined;
+  }
+}
+
+/** 목록 정렬 키: 제출 시각 → (없으면) 승인 시각 → (없으면) 등록 시각. 저장소마다 같은 값을 쓴다 */
+export function saleReviewSortKey(p: { saleSubmittedAt: Date | null; saleApprovedAt: Date | null; saleCreatedAt: Date }): Date {
+  return p.saleSubmittedAt ?? p.saleApprovedAt ?? p.saleCreatedAt;
+}

@@ -121,6 +121,15 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 | 회차 기준 자료(회차, 공연 ID·공연명·장르(ADR-0093), 공연장, 구역, 좌석 수, 등급·가격, 좌석-등급 대응, 판매 정책 요약, 파트너 상호, 공연 규모 등급) | core-svc, 오픈 30분 전(Go/No-Go 점검 시각)과 판매 승인·회차 취소 같은 상태 변화 때 | JSON, 50MB [가정] | `brz_ref_event`, `brz_ref_seat_map` |
 | 운영 기록 코드(명령 종류·시각·결과, 경보 종류, CS 처리함 유형·결과, 이의 제기 결과, 수요 예측(계산 시각·계기, 구독 수, 비율, 비율에 쓴 지난 회차 수, 예상 진입 인원, 제안 등급)과 규모 올리기 기록, ADR-0078) | ops-svc, 온세일 윈도우 종료 때(명령·경보·수요 예측), 하루 1회와 R2 때(CS·이의 제기). 자유 텍스트와 계정 ID는 쓰지 않는다 | JSON | `brz_ops_command`, `brz_ops_case`, `brz_ops_forecast` |
 | 부정 예매 사건 집계(회차 × 사유 범주마다 사건 수, 소명(의심받은 사람이 정상 구매라고 해명하는 절차) 요청·인정 계정 수, 이의 인정 계정 수, 조치한 계정 수·표 수. 계정 수가 5 [가정] 미만인 사유 범주 칸은 '기타'로 합친다. 계정 ID·사건 ID·묶음 근거·시각은 쓰지 않는다. 연구 갈래가 조사 갈래에서 받는 정답 라벨은 이 집계뿐이다. 조사 갈래가 아닌 사후 라벨은 실버 `slv_trust_label`로 받는다(§3.3·§11, 2026-11-01 정합 점검), 추천 적용 2026-10-31, ADR-0171 결정 6) | ops-svc 조사 모듈, 하루 1회와 R3 때 | JSON | `brz_ops_fraud_summary` |
+
+- **부정 예매 사건 집계 규칙(추천 적용 2026-11-27, F-04-19)**: 사건 수는 사건 하나를 한 번 센다. 소명 요청 계정은 `appealRequestedAtMs`가 있는 계정, 소명 인정은 `appealResult`가 `ACCEPTED`, 이의 인정은 `objectionResult`가 `ACCEPTED`, 조치 계정은 `actionNotifiedAtMs`가 있는 계정이다. 표 수는 조치 계정마다 `ticketCount`를 한 번만 더한다(같은 계정이 여러 사건에 있으면 가장 큰 값). 계정 수가 5 [가정] 미만인 사유 범주 칸은 같은 회차의 `OTHER`('기타') 행으로 합치고, 합칠 때 계정 집합은 합집합으로 다시 센다. 출력은 회차·사유 범주·수만 담고 계정 ID·사건 ID·시각을 넣지 않는다. 지표 32(소명 인정 비율)는 소명 인정 계정 수 / 소명 요청 계정 수이고 분모가 0이면 값이 없다. 실제 적재·dbt 모델·리포트 표시는 데이터 갈래가 맡는다.
+
+브론즈 표의 칸 이름은 아래와 같다(소유자 결정 2026-11-11, open-items 101번 ⑽). 개인정보·계정 ID·자유 텍스트는 넣지 않는다.
+- `brz_ops_command`: `command_id`, `seq`, `command_kind`, `type`, `actor_role`, `event_id`, `reason_code`, `occurred_at`, `result`, `dry_run`.
+- `brz_ops_case`: `case_id`, `kind`, `status`, `event_id`, `reason_code`, `opened_at`, `due_at`, `closed_at`, `outcome`.
+- `brz_ops_forecast`: `event_id`, `computed_at`, `basis`, `subscriptions`, `ratio_median`, `ratio_upper`, `past_rounds`, `expected_median`, `expected_upper`, `proposed_tier`. 비율과 예상 진입 인원은 중앙값·상단(75번째 백분위) 두 칸이다. ops-svc는 T-30분 예측 줄(`basis` `T_MINUS_30`)을 남길 때 그 회차의 예측 줄 전부를 수집 폴더 `ops-forecast/`에 한 파일로 쓴다. T-30분 뒤에는 예측 줄이 더 생기지 않으므로 온세일 윈도우 종료를 기다리지 않는다(ADR-0416 결정 5·6).
+- `brz_ref_event`: `event_id`, `production_id`, `production_name`, `genre`, `venue_id`, `venue_name`, `starts_at`, `open_at`, `sale_end_at`, `seat_count`, `sale_policy`, `promoter_name`, `size_grade`.
+- `brz_ref_seat_map`: `event_id`, `layout_version`, `section_id`, `section_name`, `tier_id`, `price`, `seat_count`, `seat_index_from`, `seat_index_to`.
 | 비용(네임스페이스·라벨별 할당 비용, 비용 할당 태그별 일 비용) | 비용 내보내기 잡, 하루 1회 | CSV·Parquet(gzip 가능), 200MB [가정] | `brz_cost` |
 | SLO 결과(여정별 좋은·전체 이벤트 수, 에러 버짓 사용, 결제사 한도 응답 수, CloudFront 배포별 한도 사용률 최대값(ADR-0058), 예상 대기 오차 히스토그램, 경보 발생 수, 체감 성능 p75, 텔레메트리 생산자가 레코드별로 버린 수(`telemetry_dropped_total{record}`, §7 커버리지, 추천 적용 2026-10-29, ADR-0141 결정 6)) | 마감 실행기, R0에 Prometheus(지표 장기 저장소인 Mimir)에서 회차 단위로 | JSON | `brz_slo_snapshot` |
 
@@ -148,12 +157,14 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 | 모든 trade·telemetry 메시지(심장 박동 `PipelinePulse`는 빼고)와 `control.settings`의 `SettingChanged`(ADR-0073) | `eventKey`(UUID, 중복 제거 키는 이것 하나다. `OrderEvent.idempotencyKey`와 모든 메시지의 `schemaVersion`은 2026-10-28에 뺐다. 판은 레지스트리 스키마 ID가 말한다, 추천 적용 2026-10-28, 기술 검토 낮음-026) | 전체 |
 | `OrderEvent` | `purchaseSessionId`, `items[{seatId, tierId, sectionId, price}]`, `seatAssignment`(PICK·AUTO) | 전환, 등급·구역별 판매 |
 | `PaymentEvent` | `amount`, `payMethodCategory`, `result`(payment §2.1의 정규화 결과), `failureCategory`, `attemptNo`, `latencyMs` | 결제 실패 사유, 결제사별 승인율 |
-| `SeatEvent` | `holdId`, `purchaseSessionId`, `tierId`, `sectionId`(관제 실시간 표의 등급·구역별 판매 좌석, ADR-0072) | 홀드 만료율, 세션 퍼널, 등급·구역별 판매 좌석 |
+| `SeatEvent` | `holdId`, `purchaseSessionId`, `tierId`, `sectionId`(관제 실시간 표의 등급·구역별 판매 좌석, ADR-0072), 홀드 사건의 `accountId`(적재 때 가명 처리)·`expiresAt`(추천 적용 2026-11-04, BUILD_ORDER PRF-141) | 홀드 만료율, 세션 퍼널, 등급·구역별 판매 좌석 |
 | `TicketEvent` | `eventId`, `orderId`, `accountId`, 스캔 결과 종류 `ENTRY_SCANNED`의 `scanResult`·`reason`·`gateZone`·`direction`·`scannedAt`(스캔 ID로 중복 제거) | 현장 입장률, 거부 사유, 양도·환불 |
 | `SettlementEvent` | `salesAmount`, `refundAmount`, `feeAmount`(정산서 통지 때) | 정산서 대조, 1,000장당 수수료 |
 | `QueueEntryRecord`(`telemetry.queue`, 신설 메시지) | `eventId`, `queueEntryId`, `pid`, `number`, `entryMode`(로비·오픈 뒤), `enteredAt`, `firstEtaSec`, `turnAt`, `admittedAt`·`admissionJti` 또는 `removedAt`·`removeReason`, `verifyRoute`(바로 통과·추가 검증 통과·추가 검증 실패·차단) | 진입 인원, 대기 오차, 차례 뒤 미입장, 봇 연결 |
 | `HoldAttempt`(`telemetry.purchase`, 신설) | `eventId`, `purchaseSessionId`, `mode`(PICK·AUTO), `tierId`, `sectionId`, `result`(HELD·CONFLICT·LIMIT·ERROR), `autoResult`, `retryNo`, `latencyMs`, `occurredAt`. `seatIds`(PICK은 요청한 좌석, AUTO는 잡은 좌석)·`heldAt`(HELD만. 같은 홀드의 `SeatEvent` HELD 시각과 같다)은 2026-10-31에 더했다(추천 적용 2026-10-31, ADR-0171 결정 4. 같은 날 더한 `journeyId`는 싣지 않는다, §3.3) | 홀드 경합 패배율, 자동 배정 결과, 좌석 단위 경합 |
 | `TrustVerdict`(`telemetry.trust-verdicts`, 신설) | `eventId`, `queueEntryId`, `pid`(대기 중 재평가 판정만, 가명), `category`, `action`, `source`(실시간·허니팟·표본 검토·사후 라벨·대기 중 재평가 `REASSESS`), `shadow`, `occurredAt` | 봇 점유율 하한, 정렬 방식별 봇 성공률. 봇 지표는 `shadow` false만 센다(ADR-0071) |
+
+발행 쪽 인코딩(공용 Avro 인코더 `@peaket/platform/avro`, 설정 `schema-ids`의 스키마 ID, 시작 확인), 텔레메트리의 `eventKey` 식, `HoldAttempt.retryNo`의 뜻(같은 구매 세션에서 그 시도 앞에 낸 시도 수, 첫 시도 0)은 [ADR-0357](../adr/0357-producer-avro-encoder-schema-ids-startup-check-telemetry-topics.md)이다. 이번에 Avro로 바꾸는 토픽은 서비스 안에 JSON 소비자가 없는 `trade.orders`·`telemetry.purchase`·`telemetry.trust-verdicts`·`telemetry.behavior`이고, 나머지는 그 소비자와 함께 바꾼다(같은 ADR 결정 9). 시험은 A-T26이다(추천 적용 2026-11-23, F-04-2 계획).
 
 `failureCategory`는 결제 어댑터가 정한다(payment §2.1): `CARD_DECLINED`(카드 한도·잔액·정지), `USER_ABORTED`(결제창 이탈·취소), `VALIDATION`(금액·토큰 불일치), `EXPIRED`(승인 기한 만료), `PG_ERROR`(오류·시간 초과 뒤 실패로 확정), `THROTTLED`(결제사 한도 초과).
 
@@ -191,7 +202,7 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 ### 4.3 재실행·동결·늦은 이벤트
 
 - 재실행 단위는 회차다. 실버는 각 마감에서 그 회차 행을 지우고 다시 넣고, 골드는 새 판을 넣은 뒤 현재 판을 바꾼다. 그래서 여러 번 돌려도 결과가 같다.
-- 원시 데이터(브론즈·실버)는 적재 뒤 90일에 지워진다. 오픈과 공연 사이가 90일보다 긴 회차는 공연 무렵에 오픈 때의 원시 데이터가 없다. 그래서 온세일 사실(F1~F7)은 R2에 동결하고, R3 이후 계산은 동결된 골드를 읽는다.
+- 원시 데이터(브론즈·실버)는 적재 뒤 90일에 지워진다. 실버의 TTL 기준은 브론즈 `loaded_at`을 옮긴 `source_loaded_at`이고, 원본 적재 시각이 없는 행은 `open_date` + 90일이다(소유자 결정 2026-11-11, open-items 95번). 오픈과 공연 사이가 90일보다 긴 회차는 공연 무렵에 오픈 때의 원시 데이터가 없다. 그래서 온세일 사실(F1~F7)은 R2에 동결하고, R3 이후 계산은 동결된 골드를 읽는다.
 - 날짜별 사실(F8 환불, F9 양도, F13 CS, F14 비용, F15 판매)은 날짜 단위로 쌓으므로 회차 동결과 무관하게 이어진다. 동결 뒤 생긴 예외 환불은 날짜별 환불에만 더하고, 동결된 회차 요약은 고치지 않는다.
 - **판매 기간이 긴 회차(추천 적용 2026-10-28, 기술 검토 높음-23)**: 매진되지 않은 회차는 R2(오픈 + 7일) 뒤에도 몇 주~몇 달 판다. 온세일 판매 사실(F2)은 R2에 동결되므로 그 뒤 판매가 F2에 쌓이지 않는다. 그래서 날짜별 판매 사실 F15(`fct_sales_daily`)를 환불 사실처럼 매일 쌓는다. 마감 실행기가 하루 한 번 전날(KST 00:00~24:00) 판매분을 넣는다. 장르별 랭킹 일 집계(§8.5)와 같은 매일 실행에서 만들고, 전날 사건은 실버에 아직 있으므로(적재 뒤 90일) 오픈에서 공연까지가 90일을 넘어도 빠지는 날이 없다. R3의 판매 대금(지표 26)과 공연 전날 판매율(지표 7)은 F2가 아니라 F15의 합으로 구한다. F2는 온세일 분석(오픈 기준 분의 판매 곡선, 매진 시각)에만 쓴다.
 - 오프라인 스캔처럼 늦게 올라오는 기록은 R3 전이면 반영하고, 그 뒤면 날짜별 사실에만 쌓는다.
@@ -282,7 +293,7 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 | 층 | 엔진과 정렬 | 파티션과 TTL | 쓰기 방식 |
 | --- | --- | --- | --- |
 | 브론즈 | ReplicatedMergeTree, `ORDER BY (event_id, occurred_at)`. 적재 거절 기록 `brz_rejected`만 `ORDER BY (topic, partition, offset)`(docs/streaming.md §6.3) | `toYYYYMMDD(loaded_at)`, `loaded_at + 90일`(`brz_rejected`도 `loaded_at + 90일`) | 적재 잡 비동기 일괄 삽입. 중복 허용 |
-| 실버 | ReplicatedMergeTree, `ORDER BY (event_id, event_key)` | `toYYYYMM(open_date)`, 적재 뒤 90일(§4.3). TTL을 거는 칸은 정하지 않았다(docs/review/open-items.md 95번, 2026-11-01 정합 점검) | dbt delete+insert. 중복 제거는 SQL(`LIMIT 1 BY event_key`)로 한다 |
+| 실버 | ReplicatedMergeTree, `ORDER BY (event_id, event_key)` | `toYYYYMM(open_date)`, `source_loaded_at + 90일`(브론즈 `loaded_at`을 옮긴 칸, 원본이 없으면 `open_date` + 90일. 소유자 결정 2026-11-11, open-items 95번) | dbt delete+insert. 중복 제거는 SQL(`LIMIT 1 BY event_key`)로 한다 |
 | 골드 | ReplicatedMergeTree, 회차가 앞에 오는 정렬 키 | `toYYYYMM(open_date)`, 2년 | dbt 판 바꾸기(회차 단위 `run_id`, 현재 판 표 `gold.current_run`, ADR-0086) |
 | 실시간 표 | ReplicatedMergeTree 원시 표 다섯: `rt.sale_event`(판매류 사건), `rt.queue_aggregate`, `rt.hold_attempt`, `rt.verdict`, `rt.pulse`(심장 박동). 정렬은 회차가 앞에 온다(심장 박동 `rt.pulse`만 토픽·파티션·발행 시각 순). 누적과 1초 칸은 매개변수 뷰가 읽을 때 센다(ADR-0099) | 사건 시각 월 파티션(심장 박동 `rt.pulse`만 발행 시각 일 파티션, docs/streaming.md §4.3). 판매류·대기열·홀드 400일, 판정 90일, 심장 박동 7일 [가정] | `ops-rt` 원시 적재. 중복을 허용하고, 0.25초 [가정] 묶음을 비동기로 삽입한다(docs/streaming.md §4.3·§4.4) |
 
@@ -381,7 +392,7 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 | 퍼널 단계 누적 `funnel_admitted`·`funnel_first_hold`·`funnel_payment_accepted`·`funnel_approved`·`funnel_issued` | 입장, 첫 홀드 성공, 결제 접수, 승인, 발권에 처음 닿은 수. 주문·구매 세션마다 한 번만 세고, 입금 되돌림 뒤 다시 확정되어도 다시 세지 않는다(4번의 분자·분모) | F3 | 전체, 등급(첫 홀드만) |
 | 대기열 누적 `queue_entries`·`queue_admissions`·`queue_removed` | 대기열 진입·입장·빠진 번호의 누적 수. 지금 대기 인원은 진입 − 입장 − 빠진 번호다. 1번 진입 인원은 사람 가명으로 중복을 빼므로 `queue_entries`와 다를 수 있다 | F1 | 전체 |
 
-수요 예측(ADR-0078 결정 1)에 쓰는 비율은 ops-svc(`an_ops_reader`)가 골드 뷰 `mtr_demand_ratio`를 읽어 계산한다. 이 뷰에는 회차별 오픈 30분 전 구독 수와 실제 진입 인원이 최근 2년 치 들어 있고, 사람 단위 행은 없다. 31번은 그 예측이 얼마나 맞았는지 남기고, 다음 예측은 이 회차를 지난 회차로 쓴다.
+수요 예측(ADR-0078 결정 1)에 쓰는 비율은 ops-svc(`an_ops_reader`)가 골드 뷰 `mtr_demand_ratio`를 읽어 계산한다. 이 뷰에는 회차별 오픈 30분 전 구독 수와 실제 진입 인원이 최근 2년 치 들어 있고, 사람 단위 행은 없다. 31번은 그 예측이 얼마나 맞았는지 남기고, 다음 예측은 이 회차를 지난 회차로 쓴다. 뷰는 골드 사실 표 `fct_demand_forecast`(회차 × 판)의 현재 판에서 오픈 30분 전 구독 수가 0보다 큰 회차만 보인다. 오픈 30분 전 구독 수는 `brz_ops_forecast`의 T-30분 줄(ops `demand_forecast` T_MINUS_30)이고, 실제 진입 인원은 1번 정의대로 대기 기록(`QueueEntryRecord`)의 사람 가명 중복을 뺀 수다. 실버가 90일 뒤 지워져도 R2 판의 행을 옮겨 2년 지킨다. 31번은 진입 인원 ÷ T-30분 예측 중앙·상단과 상단을 넘었는지를 칸 `median`·`upper`·`over_upper`로 내고, T-30분 예측이 없는 회차는 값이 없다(ADR-0416 결정 4·6).
 
 ### 6.4 결정 규칙 판정
 
@@ -428,6 +439,8 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 
 ops-svc는 마감 상태가 '완료'가 된 단계를 1분마다 [가정] 확인하고, 지표 뷰(`mtr_*`)와 F11·F12만 읽어 리포트를 Markdown과 JSON으로 만든다. 리포트 생성기는 자기 쿼리로 지표를 따로 계산하지 않는다. 파일은 리포트 버킷(`peaket-analytics-reports`, `reports/{eventId}/{stage}.md`)에 두고 API로만 내려준다(§12).
 
+- **생성 작업(추천 적용 2026-12-08, F-04-21-close)**: ops-svc 파드마다 1분 [가정]에 한 바퀴 돈다. `gold.close_run_log`에서 최근 7일 [가정] 안에 끝난 STAGE 실행을 (회차, 단계)마다 가장 최근 한 줄로 읽고, 그 줄이 DONE이며 저장된 판이 없고 지금 판(`mtr_event_report.stage`)이 그 단계일 때만 그 판을 만든다. 한 번 만든 판은 다시 쓰지 않는다. 지금 판이 이미 다음 단계로 넘어가 놓친 단계는 만들지 않고 목록에 '마감 지연'(DELAYED)으로 남는다. 객체는 `reports/{eventId}/{stage}.md`를 먼저, 같은 이름의 `.json`을 나중에 쓰고, JSON이 있어야 그 판이 있는 것으로 본다. 버킷은 `PEAKET_ANALYTICS_REPORT_BUCKET`, 흉내 S3 주소는 `PEAKET_ANALYTICS_REPORT_S3_ENDPOINT`(local·ci만)다. 버킷이나 분석 ClickHouse 주소가 없으면 staging·prod·demo는 리포트 경로를 503으로 닫고 생성 작업을 켜지 않으며, local·ci는 메모리 저장소로 뜬다 [가정].
+
 1. 한 줄 결론과 결정 규칙 판정 표(걸림·경계·안 걸림·판정 보류와 사유. 비율 규칙은 95% 구간과 함께, §6.4)
 2. 핵심 지표 카드: 값, 목표, 같은 규모 기준선, 마감 단계, 표본 수
 3. 판매 곡선: 등급별 누적 판매율(가로축은 오픈 기준 분)에 같은 규모 기준선을 겹쳐 보인다
@@ -449,7 +462,7 @@ ops-svc는 마감 상태가 '완료'가 된 단계를 1분마다 [가정] 확인
 
 ### 8.4 파트너 판매 요약
 
-- R3에서 확정된 뒤 게시한다(control-tower §11). 내용은 판매량, 매진 시각, 등급별 판매·매출, 환불 집계, 그리고 PEAKET의 권고 문장(있을 때)이다.
+- R3에서 확정된 뒤 게시한다(control-tower §11). 내용은 판매량, 매진 시각, 등급별 판매·매출, 환불 집계, 그리고 PEAKET의 권고 문장(있을 때)이다. 파트너가 읽는 골드 뷰의 이름은 `partner_sales_gold`다(소유자 결정 2026-11-11, open-items 101번 ⑼).
 - 판매 5건 [가정] 미만인 칸(구역 × 시간대)은 옆 칸과 합쳐 보인다.
 - 봇 범주, 가명 값, 내부 규칙 수치, 다른 파트너와의 비교는 넣지 않는다. 자기가 속한 테넌트의 회차만 조회할 수 있다(POL-037·040).
 
@@ -530,6 +543,8 @@ R1·R2 리포트를 받으면 아래 순서로 본다.
 - 상태: 확인 대기 → 확인 완료(기대 효과 달성·미달·판단 불가) 또는 철회. 확인 결과는 시스템이 기대 효과 지표를 계산해 제안하고, commander가 확정한다.
 - 계기가 된 지표가 '판정 보류'면 그 지표를 계기로 한 결정 기록은 저장하지 않는다.
 - 다음 회차 리포트는 확인 대기 중인 결정의 기대 효과와 실제 결과를 §8.2 11번 줄로 붙인다.
+- **API 세부(추천 적용 2026-12-08, F-04-21-close)**: 단건 `GET /v1/ops/decisions/{decisionId}`(viewer 이상)와 작성·고치기 응답은 강한 `ETag`(`decision_record.version`)를 싣고, 고치기는 `If-Match`를 필수로 받는다(docs/api/guidelines.md §12). 작성은 계기 회차·단계의 저장된 리포트 판에서 `triggerRule`의 판정을 읽는다. 판정 보류면 409 `trigger-deferred`, 안 걸림·규칙 없음·판 없음이면 422 `decision-input-invalid`, 저장소를 읽지 못하면 503이다 [가정]. 고치기는 확인 대기에서만 된다. `checkResult`를 쓰면 확인 완료, `status: WITHDRAWN`이면 철회, `partnerResponse`만 쓰면 상태는 그대로다. 끝난 기록의 고치기는 409 `decision-state-conflict`, 빈 본문이나 `checkResult`와 철회를 함께 보내면 422 `decision-input-invalid`다 [가정]. 목록은 `decided_at` 내림차순·같으면 ID 내림차순이고 `limit`을 빼면 20건 [가정]이다. 작성·고치기는 감사 체인에 같은 트랜잭션으로 남긴다(docs/security/asvs/analytics.md v5.0.0-16.2.1).
+- **확인 줄 규칙(추천 적용 2026-12-08, F-04-21-close)**: 생성 작업이 회차 E의 판을 만들 때, E가 아닌 회차에서 그 판의 원천 시각 전에 만든 확인 대기 결정을 결정 시각이 늦은 차례로 20건 [가정]까지 `decisionChecks`에 붙인다. `observed`는 이 판에서 차원이 빈 같은 이름 지표의 값이다. 시스템 제안 `suggestedResult`는 기대 효과의 목표 글이 `>=x`나 `<=x`(x는 수, 비율은 0~1) [가정]이고 그 지표가 확정 값이면 견줘서 달성(MET)·미달(NOT_MET), 그 밖(잠정, 값 없음, 목표 글을 못 읽음)은 판단 불가(INCONCLUSIVE)다. 확정은 commander가 고치기로 한다. 판의 규칙 판정 줄 `decisionId`는 같은 회차·같은 규칙·같은 계기 단계의 철회되지 않은 결정 가운데 가장 늦은 것이다 [가정].
 
 ### 10.4 끝에서 끝까지 예: 홀드 경합 패배율
 
@@ -556,7 +571,7 @@ R1·R2 리포트를 받으면 아래 순서로 본다.
 - **추가 정보 분리**: 분석 가명 키는 KMS에 두고, 원본 적재 잡만 이 키를 쓴다. 분석 담당은 키와 운영 DB에 접근하지 못한다(§28의4①, 시행령 §29의5①).
 - **처리 기간과 기록**: 처리 기간은 적재 뒤 90일이다(§28의4②). ops-svc가 회차마다 가명정보 처리 기록(`pseudonymization_log`: 목적, 항목, 회차, 키 버전, 이용 내역, 처리 기간, 파기 시각)을 남기고, 이 기록은 파기 뒤 3년 이상 보관한다(§28의4③, 시행령 §29의5②).
   - 목적마다 줄을 나눈다(추천 적용 2026-10-31, ADR-0173 결정 8). 브론즈·실버 적재와 골드 집계는 통계작성(`STATISTICS`) 줄이고, 연구 갈래 내보내기는 과학적 연구(`SCIENTIFIC_RESEARCH`) 줄이다. 같은 실버 사건을 쓰더라도 목적·이용 내역·처리 기간을 따로 적어, 한 목적의 기록으로 다른 목적의 처리를 덮지 않는다(가이드라인 p.32). 과학적 연구 줄의 처리 기간도 적재 뒤 90일이다.
-  - 연구 갈래의 가명처리 적정성 검토 서류(활용 계획서, 위험성 검토서, 가명처리 계획·결과서, 적정성 검토 결과서, 서약서)는 이 기록과 같이 파기 뒤 3년 이상 둔다. 관리대장은 이 기록으로 대신한다. 결과서 승인 전에는 연구 내보내기가 403 `pseudonymization-review-pending`이다(forensic-replay §6.1).
+  - 연구 갈래의 가명처리 적정성 검토 서류(활용 계획서, 위험성 검토서, 가명처리 계획·결과서, 적정성 검토 결과서, 서약서)는 이 기록과 같이 파기 뒤 3년 이상 둔다. 관리대장은 이 기록으로 대신한다. 결과서 승인 전에는 연구 내보내기가 403 `pseudonymization-review-pending`이다(forensic-replay §6.1). 실버의 처리 기간 기준은 `source_loaded_at`(브론즈 `loaded_at`을 옮긴 시각) + 90일이고, 원본이 없으면 `open_date` + 90일이다(소유자 결정 2026-11-11, open-items 95번).
 - **재식별 금지**: 분석 계정에는 운영 DB 읽기 권한이 없다. 실버를 대량으로 조회하거나 금지된 필드가 들어오면 보안 이벤트로 기록하고 경보를 낸다. 특정 개인을 알아볼 수 있는 정보가 생기면 그 처리를 멈추고 지운다(§28의5).
 - **두 갈래를 잇지 않는다(추천 적용 2026-10-31, ADR-0171 결정 2·7)**: 분석 저장소는 연구 갈래의 원천이고, 조사 저장소 `inv`는 조사 갈래의 원천이다. 둘을 잇는 키(§3.3 조사 칸), 한 사용자가 두 DB를 함께 읽는 권한, 한 갈래에서 내보낸 파일을 다른 갈래에 넣는 길을 두지 않는다. 그래서 아래 표의 분석 사용자는 모두 `inv` 권한이 없고, 조사 저장소 사용자는 분석 DB 권한이 없다. ops-svc는 조사 모듈(`inv_reader`)과 연구 갈래 내보내기(`an_forensic_reader`)를 함께 가지므로, 한 요청이 두 사용자를 함께 쓰지 못하게 모듈과 연결 설정을 나눈다. 사람 쪽에서는 한 계정에 가명정보 취급자와 부정 거래 조사관(조사 갈래를 쓰도록 commander나 `cs_lead`에게 붙이는 지정) 지정을 함께 두지 않는다(409 `designation-conflict`, docs/features/control-tower.md §9.2).
 
@@ -566,17 +581,20 @@ R1·R2 리포트를 받으면 아래 순서로 본다.
 | 마감 실행기의 수집 버킷 적재(§3.2, 기술 검토 낮음-042) | `an_intake` | 수집 버킷(S3 원천) | `bronze`의 기준 자료·운영 기록·비용·SLO 표(`brz_ref_*`·`brz_ops_*`·`brz_cost`·`brz_slo_snapshot`)와 `brz_intake_log` |
 | 관제 실시간 적재 작업자(`ops-rt`) | `rt_writer` | 없다 | `rt` 원시 표 |
 | 대기 중 재평가 작업자(`trust-reassess`) | `trust_raw_writer` | 없다 | `trust.behavior_raw`(행동 신호 원시 표, 30일) |
-| 마감 실행기 | `an_transform` | `bronze`, `silver`, `gold`, `rt` 뷰(마감 대조, §4.4) | `silver`, `gold`, `rt.sale_event`(원시 표 다시 채우기, docs/streaming.md §4.7), S3 아카이브 파일과 `gold.archive_manifest`(쓰기만, 지우기 없음, ADR-0115) |
-| ops-svc(공연 리포트) | `an_ops_reader` | `gold`의 지표 뷰·F11·F12, `archive.<표>` 뷰(2년보다 오래된 회차 비교, ADR-0115) | 없다 |
+| 마감 실행기 | `an_transform`(설정 프로필 `an_transform_profile`: 메모리 4GiB·스레드 4·우선순위 10, ADR-0399) | `bronze`, `silver`, `gold`, `rt` 뷰(마감 대조, §4.4) | `silver`, `gold`, `rt.sale_event`(원시 표 다시 채우기, docs/streaming.md §4.7), S3 아카이브 파일과 `gold.archive_manifest`(쓰기만, 지우기 없음, ADR-0115) |
+| ops-svc(공연 리포트) | `an_ops_reader` | `gold`의 지표 뷰·F11·F12, `archive.<표>` 뷰(2년보다 오래된 회차 비교, ADR-0115), 봇 판정 표본 후보 원장 `trust.bot_sample_review`(표본 검토, ADR-0406) | 없다 |
+| ops-svc 표본 후보 원장 적재(사본 적재 작업자 `bot-sample-ingest`·배정 작업 `bot-review-assign --due`, ADR-0406) | `bot_sample_writer` | `trust.bot_sample_verdict`·`trust.bot_sample_queue`·`trust.bot_sample_review`(원장 만들기의 INSERT … SELECT) | 같은 세 표만 |
 | ops-svc(관제 실시간) | `an_rt_reader`(설정 프로필 `force_primary_key = 1`과 조회마다 실행 시간 상한 `max_execution_time` 1초 [가정]. 아래 '읽기 사용자의 상한'의 10초가 아니다, docs/streaming.md §4.3, 추천 적용 2026-10-22, ADR-0086) | `rt`, `bronze.brz_ref_seat_map`(회차 기준 자료라 개인정보가 없다. 잔여석 계산용, ADR-0073) | 없다 |
-| 파트너 판매 요약 API | `an_partner_reader` | `gold`의 파트너 뷰(테넌트 필터는 서버가 강제한다) | 없다 |
+| 파트너 판매 요약 API | `an_partner_reader` | `gold`의 파트너 뷰 `partner_sales_gold`(테넌트 필터는 서버가 강제한다) | 없다 |
 | 랭킹 게시 잡(§8.5) | `an_ranking_reader` | `gold`의 `mtr_genre_ranking_daily`만 | 없다 |
 | 비교 대시보드(Grafana 'PEAKET 관측' 조직, ADR-0078) | `an_grafana_reader` | `gold`의 지표 뷰·F11·F12, `archive.<표>` 뷰(사람 단위 행이 없다) | 없다 |
+| 실버 조회 기록 점검(접속기록 점검자, ADR-0399) | `an_audit_reader` | `audit.silver_read` 뷰(실버 표를 읽은 기록, 2년 보관)만 | 없다 |
 | 포렌식 리플레이 연구 갈래 내보내기(docs/features/forensic-replay.md. 2026-10-21 ADR-0080의 '2단계, 출시 뒤 선택'을 2026-10-31 출시 범위로 바꿨다, ADR-0171 결정 1·2) | `an_forensic_reader` | `silver`의 `slv_queue_entry`·`slv_purchase_session`·`slv_hold_attempt`·`slv_seat_change`·`slv_payment_attempt`·`slv_ticket`·`slv_trust_label`만. `trust.behavior_raw`는 읽지 않는다(회차 가명과 이을 키가 없고, 분석 저장소는 행동 신호를 싣지 않는다, 추천 적용 2026-10-28, 기술 검토 중간-093). 조사 저장소 `inv` 권한은 없다(추천 적용 2026-10-31, ADR-0171 결정 2). 가명정보 취급자가 `POST /v1/ops/research-exports`로 요청할 때만 부르고, 가명처리 적정성 검토 결과서가 승인되기 전에는 부르지 않는다(403 `pseudonymization-review-pending`, ADR-0173 결정 8). 이용 내역은 `pseudonymization_log`의 과학적 연구 줄에 남는다. 처음에는 '2단계를 시작할 때 만든다(ADR-0080)'였고, 2026-10-31부터 연구 갈래 내보내기와 함께 만든다 | 없다 |
 | 가명정보 취급자(개인정보 보호책임자가 지정한 commander) | 개인 계정 | `silver`(조회는 접속기록 점검 FR-064 대상). `inv`는 읽지 못하고, 부정 거래 조사관 지정을 함께 받지 못한다(추천 적용 2026-10-31, ADR-0171 결정 7) | 없다 |
 | 조사 저장소(분석 저장소가 아니다. 정본은 docs/data.md, 추천 적용 2026-10-31, ADR-0171) | `inv_ingest`(조사 적재 작업자 `inv-ingest`), `inv_reader`(ops-svc 조사 모듈), `inv_purger`(파기 작업 `inv-partition-purge`, 추천 적용 2026-10-31, ADR-0173) | `inv_reader`만 `inv`를 읽는다. 셋 다 `bronze`·`silver`·`gold`·`rt` 권한이 없다 | `inv_ingest`만 `inv`에 넣는다. 보존이 끝난 회차 파티션 지우기는 `inv_purger`만, 표 바꾸기는 마이그레이션 역할만 한다 |
 
-- **읽기 사용자의 상한(추천 적용 2026-10-26, ADR-0089)**: 화면이 부르는 읽기 사용자(`an_ops_reader`·`an_partner_reader`·`an_grafana_reader`)는 읽기 전용 설정 프로필(사용자에게 묶는 설정 묶음, `readonly=1`)로 쿼리마다 실행 시간 10초·메모리 2GiB를 넘지 못하게 한다. `readonly=1`이면 쿼리가 설정을 바꿀 수 없으므로, 더 짧게 끊고 싶은 쿼리를 위해 `max_execution_time`에만 `CHANGEABLE_IN_READONLY` 제약을 걸어 10초 안에서 낮출 수 있게 한다. 쿼터(사용자마다 정한 시간 안의 쿼리 수 등을 세는 상한)로 1분에 쿼리 300개(`an_grafana_reader`는 120개)를 넘으면 거절한다 [가정, Phase 4 4.3.6에서 확정]. 쿼터는 요청을 받은 서버마다 따로 세고 서버를 다시 켜면 처음부터 센다. 그래서 클러스터 전체 상한은 서버 수만큼 넉넉해진다. ops-svc는 이 거절을 503과 `Retry-After`로 돌려준다. 게이트웨이의 계정당 한도(docs/api/guidelines.md §6)가 잘못 풀려도 관제 실시간 표(`an_rt_reader`)의 조회를 막지 않게 하려는 것이다.
+- **층별 권한 파일(추천 적용 2026-12-03, ADR-0399)**: 사용자·설정 프로필·쿼터·GRANT는 `data/clickhouse/analytics/`에 있다. 적용 차례는 `0001_users.sql` → dbt `build` → `0002_reader_grants.sql` → `0003_silver_access.sql`이다. 봇 판정 표본 후보 원장 `0004_bot_sample_review.sql`은 0001 뒤 아무 때나 돈다(ADR-0406). `trust` 데이터베이스에는 누구에게도 데이터베이스 단위 권한을 주지 않고 표마다 준다. `trust_raw_writer`의 `trust.behavior_raw` INSERT는 `data/clickhouse/trust/0002_trust_raw_grants.sql`이 표를 만든 `trust/0001` 뒤에 주며, 옛 데이터베이스 단위 권한을 먼저 걷는다(ADR-0444). 표 단위 GRANT는 dbt가 표·뷰를 만든 뒤에만 줄 수 있어 0001과 0002를 나눈다. 실버 조회 기록은 `0003`이 `system.query_log`를 2년 표 `audit.silver_read_log`로 복사하고 `audit.silver_read` 뷰로 점검자에게 보인다.
+- **읽기 사용자의 상한(추천 적용 2026-10-26, ADR-0089)**: 화면이 부르는 읽기 사용자(`an_ops_reader`·`an_partner_reader`·`an_grafana_reader`)는 읽기 전용 설정 프로필 `an_readonly_profile`(사용자에게 묶는 설정 묶음, `readonly=1`)로 쿼리마다 실행 시간 10초·메모리 2GiB를 넘지 못하게 한다. `readonly=1`이면 쿼리가 설정을 바꿀 수 없으므로, 더 짧게 끊고 싶은 쿼리를 위해 `max_execution_time`에만 `CHANGEABLE_IN_READONLY` 제약을 걸어 10초 안에서 낮출 수 있게 한다. 쿼터(사용자마다 정한 시간 안의 쿼리 수 등을 세는 상한)로 1분에 쿼리 300개(`an_grafana_reader`는 120개)를 넘으면 거절한다(확정, 2026-12-03, ADR-0399). 쿼터는 요청을 받은 서버마다 따로 세고 서버를 다시 켜면 처음부터 센다. 그래서 클러스터 전체 상한은 서버 수만큼 넉넉해진다. ops-svc는 이 거절을 503과 `Retry-After`로 돌려준다. 게이트웨이의 계정당 한도(docs/api/guidelines.md §6)가 잘못 풀려도 관제 실시간 표(`an_rt_reader`)의 조회를 막지 않게 하려는 것이다.
 
 보안 요구사항 추적은 [docs/security/asvs/analytics.md](../security/asvs/analytics.md)에 있다.
 
@@ -621,6 +639,8 @@ R1·R2 리포트를 받으면 아래 순서로 본다.
 | A-T23 | 가명정보 취급자 지정이 있는 commander가 `POST /v1/ops/research-exports`로 내보내기를 만들고 `GET /v1/ops/research-exports/{exportId}`로 받는다. 지정이 없는 commander, 부정 거래 조사관 지정만 있는 commander가 같은 요청을 한다. 적정성 검토 결과서가 승인되기 전 설정에서도 지정이 있는 commander가 요청한다(추천 적용 2026-10-31, ADR-0173) | 지정이 있는 계정만 받고, 파일에 조사 칸과 원문 IP가 없다. 다른 둘은 403 `pseudonym-handler-required`이고 감사 기록과 가명정보 이용 내역(`pseudonymization_log`)에 거절이 남는다. 결과서 승인 전 설정이면 403 `pseudonymization-review-pending`이다. 이용 내역은 목적 `SCIENTIFIC_RESEARCH` 줄이고 같은 회차의 통계작성(`STATISTICS`) 줄과 따로 있다 | §11, 연결: FR-071 |
 | A-T24 | 한 회차에서 부정 예매 사건 셋을 만들어 하나는 조치(취소), 하나는 소명 인정, 하나는 외부 게시물 대조 라벨로 끝낸다. 사유 범주 하나는 계정 3개, 다른 하나는 계정 8개다. ops-svc가 trust-svc에 조사 갈래 라벨을 건다 | 실버 `slv_trust_label`에 그 세 출처의 라벨 행이 0건이다. `brz_ops_fraud_summary`에는 회차 × 사유 범주의 수만 있고 계정 3개짜리 칸은 '기타'로 합쳐진다. 계정·사건 ID·시각 열이 없다. R3 리포트에 32번 소명 인정 비율이 분자·분모와 함께 보인다 | §3.2·§3.3·§6.3, 연결: FR-073, FR-071 |
 | A-T25 | 같은 좌석을 두 세션이 거의 같은 때 직접 선택으로 잡게 한다(하나는 HELD, 하나는 CONFLICT) | 실버에서 두 시도의 `seatIds`가 같고, 진 시도에도 좌석 번호가 남는다. F4 경합 패배율은 바뀌지 않고, 좌석 단위 경합을 좌석 번호로 셀 수 있다 | §3.4, 연결: FR-071 |
+| A-T26 | 발행 계약(생산자 단위 시험, asyncapi info '필수 여부', 추천 적용 2026-11-23, ADR-0357): 분석 원천 토픽(§3.1 표)에 사건을 내는 서비스의 Kafka 값(Outbox 행의 `payload`, 텔레메트리 버퍼에 넣은 값)을 계약 판 Avro 스키마(docs/api/avro)로 푼다. '공통 판정'은 다음 넷이다: 값의 앞 다섯 바이트가 매직 바이트 0과 설정(`schema-ids`)의 그 주제 ID다, 풀면 필수 칸이 모두 있고 `x-present-when` 조건이 맞는 칸은 값이 있다, 열거에 `UNRECOGNIZED`가 없다, 계약에 없는 칸의 값(업무 기록의 계정 ID 등)이 바이트에 없다. ① `trade.orders` `OrderEvent`를 사건 종류마다 하나씩(CREATED는 조사 칸이 찬 것과 비운 것) ② `telemetry.purchase` `HoldAttempt`(직접 선택의 HELD·CONFLICT·LIMIT·RECENTLY_RELEASED·ERROR, 자동 배정의 성공·MANUAL_REQUIRED, 같은 구매 세션의 둘째·셋째 시도) ③ `telemetry.trust-verdicts` `TrustVerdict`(실시간 PASS·CHALLENGED, 그림자, 표본 검토, 사후 라벨)와 같은 기록기의 `telemetry.behavior` `BehaviorSignal` ④ `telemetry.queue` `QueueEntryRecord`(끝난 사유마다)·`QueueAggregate` ⑤ 필수 칸을 비운 텔레메트리 기록과 주문 사건을 하나씩 만든다 | ① 공통 판정을 만족하고, CREATED는 `journeyId`·`contactRef`가 있거나 `refMissing`이 참이며, `eventKey`가 지금 식(주문 ID와 이력 번호의 UUID 버전 8)이다 ② 공통 판정을 만족하고, `heldAt`이 같은 홀드의 `SeatEvent` HELD `occurredAt`과 같으며, `retryNo`가 그 구매 세션의 시도 차례(0, 1, 2)이고, `eventKey`가 시도마다 다르다 ③ 공통 판정을 만족한다(실시간 PASS·CHALLENGED의 `journeyId`, 기기 식별값이 있었던 판정의 `deviceRef` 포함) ④ 공통 판정을 만족하고, 같은 대기표의 끝 기록을 다시 만들면 `eventKey`가 같다 ⑤ 텔레메트리는 그 기록을 버리고 `telemetry_dropped_total{record}`가 1 오르며 경고 로그에 레코드와 칸 이름만 있다(값 없음). 주문 사건은 그 업무 트랜잭션이 실패해 주문이 생기지 않는다 | §3.4, ADR-0150 결정 5, 연결: ST-T16, S-T35 |
+| A-T27 | `trust` 데이터베이스의 쓰기 사용자 둘(추천 적용 2026-12-07, ADR-0444): 실제 ClickHouse에 `data/clickhouse/analytics/0001_users.sql` → `trust/0001_behavior_raw.sql` → `trust/0002_trust_raw_grants.sql`과 `analytics/0004_bot_sample_review.sql`을 배포 차례로 적용한다. ① `trust_raw_writer`로 `trust.behavior_raw`와 표본 원장 세 표(`bot_sample_verdict`·`bot_sample_queue`·`bot_sample_review`)에 넣는다 ② `bot_sample_writer`로 `trust.behavior_raw`에 넣고 읽는다 ③ 옛 `0001`이 준 데이터베이스 단위 권한(`INSERT ON trust.*`)이 남은 저장소에 `trust/0002`를 두 번 적용한다 ④ 분석 권한 파일에 `trust` 데이터베이스 단위 권한이나 `trust_raw_writer`에게 주는 권한을 넣거나, `trust/0002`에서 걷어 내기나 표 단위 INSERT를 뺀다 | ① `behavior_raw`만 들어가고 세 표는 권한 오류로 거절된다. `trust_raw_writer`의 권한은 `(INSERT, trust, behavior_raw)` 한 줄이다 ② 둘 다 권한 오류로 거절된다 ③ 데이터베이스 단위 권한이 사라져 ①과 같은 권한 한 줄만 남고, 세 표 INSERT는 거절된다 ④ CI 검사(`tools/ci/analytics-access.mjs`)가 막는다 | §11, ASVS v5.0.0-13.2.2, ADR-0406 |
 
 ## 14. 알려진 한계
 
@@ -653,3 +673,16 @@ R1·R2 리포트를 받으면 아래 순서로 본다.
 - 상업 목적 통계가 개인정보 보호법 §28의2①의 '통계작성'에 드는지: 확인됨(2026-10-31, 가명정보 처리 가이드라인(2026.3.) p.25, docs/security/data-classification.md 법률 확인 22번, 2026-11-01 정합 점검).
 - 장르별 랭킹의 계산 09:30·게시 10:00, 장르마다 10위, 묵은 파일을 숨기는 2일: [가정](§8.5, ADR-0063).
 - 2026-10-31 ADR-0171 반영(추천 적용 2026-10-31): 부정 예매 사건 집계의 작은 칸 5계정과 소명 인정 비율을 다시 볼 기준 20%는 [가정]이다. 조사 갈래 라벨은 trust-svc가 `TrustVerdict`로 내지 않기로 계약에서 정했다(trust.proto `LabelSource` 주석, §3.3).
+
+## 16. 운영 확인(architecture §8.4)
+
+| 확인할 동작 | 사건·필드 | SLI | 대시보드 패널 | 경보 | 배포 뒤 확인 방법 |
+| --- | --- | --- | --- | --- | --- |
+| 원본 이벤트가 빠짐없이 제때 적재된다 | `bronze.brz_intake_log`(경로·ETag·행 수·실은 시각·결과), `bronze.brz_rejected`, 적재 작업자 정규 로그 줄 | 적재 지연 p95 20분 [가정] 이내, 회차 파일 커버리지 100% | 분석 적재 패널(파일·행·지연·거절) | 20분 [가정] 넘게 실리지 않은 파일이나 거절 파일이 있으면 SEV3(`kind` hygiene) | 첫 온세일 뒤 `brz_intake_log`에서 회차 파일 수와 거절 0건을 확인하고, A-T17로 빈 오프셋 구간을 찾아 다시 적재한다 |
+| 가명 처리와 금지 필드 차단이 돈다 | KMS `GenerateMac` 실패 로그, 스키마 위반 경보, `brz_rejected`, `pseudonymization_log` | 원문 식별자·금지 필드 적재 0건 | 개인정보·가명 패널 | KMS 실패로 적재가 멈추거나 스키마 위반이 1건 이상이면 SEV2(`kind` security) | A-T3·A-T4를 스테이징에서 돌려 `brz_rejected`와 경보를 확인하고, 복구 뒤 밀린 메시지가 다시 읽히는지 본다 |
+| R0 잠정 리포트가 온세일 끝 30분 안에 나온다 | 마감 실행기(`close-runner`) 실행 기록, `gold.current_run`의 판, `mtr_*` 뷰의 `as_of`, `brz_intake_log` | R0 신선도 ≤ 온세일 윈도우 끝 + 30분 [가정] | 마감 단계 패널(R0~R3) | 30분 [가정]을 넘으면 SEV3(`kind` hygiene), 리포트는 '마감 지연' 표시 | 첫 온세일 뒤 R0 리포트의 생성 시각과 퍼널 다섯 단계를 확인한다(A-T20) |
+| 데이터 품질 검사가 기준 안이다 | §7의 커버리지·신선도·시각 순서·중복·정확성 검사 결과, F1·F15 대조 | 커버리지 100%, 시각 순서 위반 0(40ms 허용), 중복 0, 정확성 차이 0.1% 이내 | 데이터 품질 패널 | 빈 구간·순서 위반·중복·정확성 차이가 기준을 넘으면 SEV3(`kind` hygiene) | A-T5~A-T9와 A-T17을 돌리고 첫 리포트의 품질 표에 '판정 보류'가 없는지 본다 |
+| 장르별 랭킹이 제때 게시되고 실패해도 직전 파일을 쓴다 | 랭킹 게시 로그, 파일의 `basisDate`, `ranking_publish_deferred_until` | 10:00 게시, 10:30 [가정]까지 성공 | 홈 랭킹 패널 | 10:30 [가정]까지 실패하면 SEV3, 파일이 2일 [가정] 넘게 묵으면 홈에서 숨김 | A-T16을 돌려 승인 전·0매 회차 제외, 동률 순서, 실패 때 직전 파일 유지를 확인한다 |
+| 분석 계정이 개인을 다시 알아보지 못한다 | 분석 계정 감사 로그, 재식별 시도 경보, `pseudonymization_log`, `admin_data_access` | 재식별 시도 0건, 금지 필드 0건 | 접근·재식별 패널 | 재식별 시도 1건 이상이면 SEV2(보안) | A-T21~A-T23으로 분석 계정이 운영 DB를 읽지 못하고 연구 내보내기가 가명처리 검토 전 403인지 확인한다 |
+| 파트너·공연 리포트가 정해진 숫자 지위로 보인다 | 리포트 API 응답, `basisDate`, 잠정·확정 표시, 작은 칸 5건 규칙 | R0~R3 단계 표시가 맞음, 다른 테넌트 403 | 공연 리포트 패널 | 없음(표시 오류는 CS 처리함) | 첫 리포트를 파트너 데모 계정으로 열어 잠정·확정 표시와 작은 칸 합치기를 확인한다(A-T12) |
+| 발행 서비스가 계약 판 Avro로 사건을 낸다(추천 적용 2026-11-23, ADR-0357) | 생산자 시작 로그 `kind: 'schema-startup-check'`(`subject`·`result`), `schema_startup_check_unavailable{subject}`, `telemetry_dropped_total{record}` | 텔레메트리 버림 0건, 시작 확인 unavailable 0 | '스트림 작업자' 화면 '생산자' [추천] | `schema_startup_check_unavailable`가 1이면 SEV3(`kind` hygiene), 버림이 5분 [가정] 넘게 0보다 크면 SEV3. 스키마가 다르면(mismatch) 파드가 시작하지 않아 롤아웃이 멈춘다 | 배포 뒤 그 토픽 첫 메시지 값의 스키마 ID가 그 네임스페이스 ConfigMap `schema-ids`의 ID와 같은지 보고, A-T26 ⑤로 버림이 세어지는지 본다 |

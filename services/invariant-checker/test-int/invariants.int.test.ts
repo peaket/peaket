@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { emptyRecords, type TestRecords } from '../src/records.js';
+import { skipWarnings } from '../src/report.js';
 import { runInvariantChecks, type CheckRun } from '../src/run.js';
 import type { SourceName } from '../src/tables.js';
 import { TABLES, startPostgres, type DbName, type PostgresServer } from './postgres.js';
@@ -53,11 +54,16 @@ const order = async (o: { account?: string; status?: string; amount?: number; ev
   return id;
 };
 const event = (orderId: string, seq: number, to: string, at: string) => ins('purchase', 'order_event', { order_id: orderId, seq, to_status: to, occurred_at: at });
+/** from_status까지 적는 주문 사건(P4 기준 시각은 마지막 입금 대기 뒤 첫 APPROVED 사건의 from_status로 가른다, W9-fix2 PRF-182) */
+const eventFrom = (orderId: string, seq: number, from: string | null, to: string, at: string) => ins('purchase', 'order_event', { order_id: orderId, seq, from_status: from, to_status: to, occurred_at: at });
 const payment = async (o: { orderId: string; status?: string; approvedAt?: string | null; amount?: number; pg?: string; event?: string }) => {
   const id = randomUUID();
   await ins('payment', 'payment', { id, order_id: o.orderId, event_id: o.event ?? EVENT, pg: o.pg ?? 'SIMULATOR', amount: o.amount ?? 10_000, status: o.status ?? 'APPROVED', approved_at: o.approvedAt === undefined ? '2026-11-02T10:00:00+09:00' : o.approvedAt });
   return id;
 };
+/** 결제 사건(UNKNOWN 해소 기록 RESOLVED 등). P3는 RESOLVED가 있으면 그 시각을 시작 시각의 늦은 쪽으로 쓴다 */
+const paymentEvent = (paymentId: string, seq: number, type: string, at: string) =>
+  ins('payment', 'payment_event', { payment_id: paymentId, seq, type, occurred_at: at });
 
 describe('원본·기록이 없을 때', () => {
   it('비어 있으면 17개가 모두 PASS다', async () => {
@@ -83,9 +89,37 @@ describe('원본·기록이 없을 때', () => {
     expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['P1', 'P3', 'P4', 'P5', 'P6', 'M1', 'M2', 'M3', 'M4', 'M5']);
     expect(res(run, 'M4').reason).toMatch(/statement_source/);
   });
+
+  // docs/verification.md §2.5 '건너뜀(SKIPPED)을 드러내기' ②: 까닭을 셋으로 나누고, 붙은 원본에 표가 없는 것만 경고한다(FIX-invariant-m3)
+  it('J-T24 ③ M3 붙은 원본에 표가 없으면 skip이 table과 없는 표 이름이고 경고에 들며, 원본을 주지 않은 것(source)과 기록이 없는 것(records)은 경고에 없다', async () => {
+    const { run } = await check({ payment: 'bare', records: null, sources: ['purchase', 'payment'] });
+    expect(res(run, 'M3').skip).toEqual({ kind: 'table', names: ['partner_receivable', 'receivable_movement'] });
+    expect(res(run, 'M3').reason).toBe('원본에 표 없음: partner_receivable, receivable_movement');
+    expect(res(run, 'P3').skip).toEqual({ kind: 'table', names: ['payment', 'payment_event', 'payment_cancel'] });
+    expect(res(run, 'S3').skip).toEqual({ kind: 'source', names: ['ticket'] });
+    expect(res(run, 'P5').skip).toEqual({ kind: 'source', names: ['ticket'] });
+    expect(res(run, 'Q1').skip).toEqual({ kind: 'records', names: [] });
+    expect(res(run, 'P6').skip).toEqual({ kind: 'records', names: [] });
+    // 세어진 불변식에는 skip이 없다
+    expect(res(run, 'S1').skip).toBeUndefined();
+    expect(res(run, 'S1').result).toBe('PASS');
+    const w = (id: string, names: string) => `경고: ${id} 원본(payment)에 붙었는데 표가 없다: ${names} — 기능이 아직 없거나 표 이름이 docs/data.md와 다르다`;
+    expect(skipWarnings(run.results)).toEqual([
+      w('P1', 'payment'),
+      w('P3', 'payment, payment_event, payment_cancel'),
+      w('P4', 'payment'),
+      w('M1', 'settlement_statement, payout'),
+      w('M2', 'settlement_statement, payout'),
+      w('M3', 'partner_receivable, receivable_movement'),
+      w('M4', 'settlement_statement, statement_source'),
+      w('M5', 'settlement_statement, statement_source, payment, reconciliation_run'),
+    ]);
+    // 같은 실행의 SKIPPED는 열넷(기록 Q1·Q2·P2·P6, 원본 S3·P5, 표 P1·P3·P4·M1~M5)이고 경고는 표 까닭 여덟뿐이다
+    expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['Q1', 'Q2', 'S3', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'M1', 'M2', 'M3', 'M4', 'M5']);
+  });
 });
 
-describe('원본을 바꾸지 않는다(ASVS v5.0.0-13.2.2·14.2.6)', () => {
+describe('원본을 바꾸지 않는다([ASVS v5.0.0-13.2.2]·[ASVS v5.0.0-14.2.6])', () => {
   it('purchase DB를 검사 DB로 써도 원본 행이 그대로이고 임시 표가 남지 않으며 개인정보 칸을 읽지 않는다', async () => {
     const acct = randomUUID();
     const o1 = await order({ account: acct });
@@ -143,6 +177,29 @@ describe('대기열(기록, 결과 모름은 위반을 확정하지 않는다)',
     expect(res(run, 'Q1').details.map((d) => d.subject).sort()).toEqual([`${EVENT}:1`, `${EVENT}:101`]);
     // 위반 행의 시각도 KST로 쓴다(검사 연결의 시간대가 무엇이든)
     expect(res(run, 'Q1').details.every((d) => /ended_at=2026-11-02 10:00:0[27]\+09$/.test(d.detail))).toBe(true);
+  });
+
+  it('PRF215_재확인9_v1 serving 1초 칸 기록을 실행 도구의 변환 그대로(servingLogFromZset → servingRecords → 기록 파일) Q1에 넣으면 칸 값 + 1 순번 입장은 위반이고 칸 값 이하는 아니다', async () => {
+    // 실행 도구 쪽 변환(loadtest/runner/v1.mjs·results.mjs, lib/records.mjs)을 그대로 불러 기록 파일 글을 만들고, 검사기의 기록 읽기(parseRecords)와 Q1 SQL로 판정한다
+    const root = new URL('../../../loadtest/', import.meta.url);
+    const { servingLogFromZset } = (await import(new URL('runner/v1.mjs', root).href)) as { servingLogFromZset: (raw: unknown) => { atMs: number; serving: number }[] };
+    const { servingRecords } = (await import(new URL('runner/results.mjs', root).href)) as { servingRecords: (e: string, log: { atMs: number; serving: number }[]) => string[] };
+    const { queueOpRecord } = (await import(new URL('lib/records.mjs', root).href)) as { queueOpRecord: (kind: string, o: Record<string, unknown>) => Record<string, unknown> };
+    const { parseRecords } = await import('../src/records.js');
+    const slot = 1_794_302_809; // 이 초 칸의 마지막 serving 6, 다음 칸 36
+    const lines = servingRecords(EVENT, servingLogFromZset([String(slot), '6', String(slot + 1), '36']));
+    const admit = (account: string, seqNo: number, endedMs: number) =>
+      JSON.stringify(queueOpRecord('queue_admit', { eventId: EVENT, accountRef: account, requestId: `adm-${account}`, result: 'ok', seq: seqNo, generation: 1, startedMs: endedMs - 5, endedMs }));
+    lines.push(
+      admit('a7', 7, slot * 1000 + 500), // 칸 값 + 1: 같은 칸 안에서도 위반
+      admit('a6', 6, slot * 1000 + 500), // 칸 값: 위반 아님
+      admit('a36', 36, (slot + 1) * 1000 + 1), // 다음 칸 값, 그 칸 시작 뒤: 위반 아님(같은 초 안의 이른 입장은 놓친다)
+      admit('a37', 37, (slot + 1) * 1000 + 900), // 다음 칸 값 + 1: 위반
+    );
+    const records = parseRecords(`${lines.join('\n')}\n`);
+    const { run } = await check({ records });
+    expect(res(run, 'Q1')).toMatchObject({ violations: 2, result: 'FAIL' });
+    expect(res(run, 'Q1').details.map((d) => d.subject).sort()).toEqual([`${EVENT}:37`, `${EVENT}:7`].sort());
   });
 
   it('Q2 같은 세대 순번 중복: 다른 사람 둘이 성공으로 받으면 위반, 하나가 결과 모름이면 아님', async () => {
@@ -241,6 +298,47 @@ describe('결제(K7, NFR-005·006, ADR-0106)', () => {
     expect(res(r, 'P3').details.map((d) => d.subject)).toEqual([late]);
   });
 
+  it('P-T56 ⑥ ADR-0299 결정 1_굿즈·부가 상품 결제(원장 order_kind MERCH, event_id NULL)는 purchase 주문·발권이 없어도 P3·P4 위반이 아니고, 같은 때의 티켓 결제 위반은 그대로 센다', async () => {
+    // 굿즈 주문은 core-svc shop 주문이라 purchase DB에 주문·주문 사건이 없고 발권하지 않는다(ADR-0299 결정 1, ADR-0300)
+    const merchOrder = randomUUID();
+    await ins('payment', 'payment', { id: randomUUID(), order_id: merchOrder, order_kind: 'MERCH', event_id: null, pg: 'SIMULATOR', amount: 47_000, status: 'APPROVED', approved_at: '2026-11-02T10:00:00+09:00' });
+    const missing = await order({ status: 'APPROVED' });
+    await payment({ orderId: missing });
+    const r = (await check()).run;
+    expect(res(r, 'P3').details.map((d) => d.subject)).toEqual([missing]);
+    expect(res(r, 'P4').details.map((d) => d.subject)).toEqual([]);
+  });
+
+  it('P-T56 ⑥ ADR-0299 결정 1_P4는 TICKET 결제만 본다: 같은 주문 ID의 사건이 섞여 굿즈 승인 결제가 발권 기한 30분을 넘긴 꼴이어도 P4 위반 0이고, 같은 때 기한을 넘긴 티켓 결제는 위반 1이다', async () => {
+    // 굿즈 결제(원장 order_kind MERCH)는 발권 대상이 아니다(docs/verification.md §2.5 'P3·P4는 TICKET만'). 사건 사본이 섞인 경우에도 order_kind로 거른다
+    const merchOrder = randomUUID();
+    await ins('payment', 'payment', { id: randomUUID(), order_id: merchOrder, order_kind: 'MERCH', event_id: null, pg: 'SIMULATOR', amount: 47_000, status: 'APPROVED', approved_at: '2026-11-02T10:00:00+09:00' });
+    await event(merchOrder, 1, 'APPROVED', '2026-11-02T10:00:05+09:00');
+    await event(merchOrder, 2, 'CONFIRMED', '2026-11-02T10:31:00+09:00');
+    const late = await order();
+    await payment({ orderId: late });
+    await event(late, 1, 'APPROVED', '2026-11-02T10:00:05+09:00');
+    await event(late, 2, 'CONFIRMED', '2026-11-02T10:31:00+09:00');
+    const r = (await check()).run;
+    expect(res(r, 'P4').details.map((d) => d.subject)).toEqual([late]);
+  });
+
+  it('P3 시작 시각은 결제사 승인과 결과 모름 해소 가운데 늦은 쪽이다', async () => {
+    const approvedAt = '2026-11-02T10:00:00+09:00';
+    const passed = await order();
+    const passedPayment = await payment({ orderId: passed, approvedAt });
+    // 승인 T, 원장이 T+81초에 앎, 주문이 T+100초에 APPROVED → 늦은 쪽(T+81)+60초 안이라 통과
+    await paymentEvent(passedPayment, 2, 'RESOLVED', '2026-11-02T10:01:21+09:00');
+    await event(passed, 1, 'APPROVED', '2026-11-02T10:01:40+09:00');
+    const failed = await order();
+    const failedPayment = await payment({ orderId: failed, approvedAt });
+    // 원장이 안 뒤( T+81초 ) 60초를 넘겨 T+142초에 APPROVED → 실패
+    await paymentEvent(failedPayment, 2, 'RESOLVED', '2026-11-02T10:01:21+09:00');
+    await event(failed, 1, 'APPROVED', '2026-11-02T10:02:22+09:00');
+    const r = (await check()).run;
+    expect(res(r, 'P3').details.map((d) => d.subject)).toEqual([failed]);
+  });
+
   it('P4 승인 뒤 30분 안에 발권·보상으로 끝나지 않음, 기한이 지난 발권 큐 행', async () => {
     const late = await order();
     await payment({ orderId: late });
@@ -258,6 +356,91 @@ describe('결제(K7, NFR-005·006, ADR-0106)', () => {
     expect(res(r, 'P4').details.map((d) => d.subject)).toEqual([late]);
     r = (await check({ asOf: '2026-11-02T11:10:01+09:00' })).run;
     expect(res(r, 'P4').details.map((d) => d.subject).sort()).toEqual([late, waiting].sort());
+  });
+
+  it('P3 P-T36 ④_입금 오류로 되돌린 뒤 다시 들어온 승인은 마지막 입금 대기 뒤의 사건만 본다', async () => {
+    const missing = await order({ status: 'AWAITING_DEPOSIT' });
+    await payment({ orderId: missing, approvedAt: '2026-11-02T11:00:00+09:00' });
+    await event(missing, 1, 'APPROVED', '2026-11-02T10:00:05+09:00');
+    await event(missing, 2, 'CONFIRMED', '2026-11-02T10:00:06+09:00');
+    await event(missing, 3, 'AWAITING_DEPOSIT', '2026-11-02T10:30:00+09:00');
+    const ok = await order();
+    await payment({ orderId: ok, approvedAt: '2026-11-02T11:00:00+09:00' });
+    await event(ok, 1, 'APPROVED', '2026-11-02T10:00:05+09:00');
+    await event(ok, 2, 'CONFIRMED', '2026-11-02T10:00:06+09:00');
+    await event(ok, 3, 'AWAITING_DEPOSIT', '2026-11-02T10:30:00+09:00');
+    await event(ok, 4, 'APPROVED', '2026-11-02T11:00:05+09:00');
+    const r = (await check({ asOf: '2026-11-02T11:02:00+09:00' })).run;
+    expect(res(r, 'P3').details.map((d) => d.subject)).toEqual([missing]);
+  });
+
+  it('P4 P-T36 ④_다시 들어온 승인의 발권 기한은 첫 CONFIRMED로 덮이지 않는다', async () => {
+    const stuck = await order({ status: 'APPROVED' });
+    await payment({ orderId: stuck, approvedAt: '2026-11-02T11:00:00+09:00' });
+    await event(stuck, 1, 'APPROVED', '2026-11-02T10:00:05+09:00');
+    await event(stuck, 2, 'CONFIRMED', '2026-11-02T10:00:06+09:00');
+    await event(stuck, 3, 'AWAITING_DEPOSIT', '2026-11-02T10:30:00+09:00');
+    await event(stuck, 4, 'APPROVED', '2026-11-02T11:00:05+09:00');
+    const done = await order();
+    await payment({ orderId: done, approvedAt: '2026-11-02T11:00:00+09:00' });
+    await event(done, 1, 'APPROVED', '2026-11-02T10:00:05+09:00');
+    await event(done, 2, 'CONFIRMED', '2026-11-02T10:00:06+09:00');
+    await event(done, 3, 'AWAITING_DEPOSIT', '2026-11-02T10:30:00+09:00');
+    await event(done, 4, 'APPROVED', '2026-11-02T11:00:05+09:00');
+    await event(done, 5, 'CONFIRMED', '2026-11-02T11:10:00+09:00');
+    const r = (await check({ asOf: '2026-11-02T11:40:00+09:00' })).run;
+    expect(res(r, 'P4').details.map((d) => d.subject)).toEqual([stuck]);
+  });
+
+  // 정본: docs/verification.md §2.5 '판정'·'검사기'(W9-fix2 PRF-182), docs/features/payment.md §2 '승인 트랜잭션'·'입금 확인의 첫 구현'.
+  // 기준 = 마지막 입금 대기 뒤 첫 APPROVED 사건이 UNKNOWN(T13)·AWAITING_DEPOSIT(T16)에서 왔으면 greatest(approved_at, 그 사건 시각), 그 밖(T9)이면 approved_at. 기한 = 기준 + 30분
+  it('PRF-182 P4 결과 모름을 늦게 푼 주문(T13)의 발권 기한은 반영 시각 + 30분이다', async () => {
+    const approvedAt = '2026-11-02T10:00:00+09:00';
+    // 결제사 승인 T, 결과 모름 진입 T+1초, 조회로 풀어 반영 T+40분(10:40) → 기한 11:10
+    const t13 = async (o: { status?: string; confirmedAt?: string }) => {
+      const id = await order({ status: o.status ?? 'CONFIRMED' });
+      const pay = await payment({ orderId: id, approvedAt });
+      await paymentEvent(pay, 2, 'RESOLVED', '2026-11-02T10:40:00+09:00');
+      await eventFrom(id, 1, 'CREATED', 'RESERVED', '2026-11-02T09:59:50+09:00');
+      await eventFrom(id, 2, 'RESERVED', 'UNKNOWN', '2026-11-02T10:00:01+09:00');
+      await eventFrom(id, 3, 'UNKNOWN', 'APPROVED', '2026-11-02T10:40:00+09:00');
+      if (o.confirmedAt !== undefined) await eventFrom(id, 4, 'APPROVED', 'CONFIRMED', o.confirmedAt);
+      return id;
+    };
+    const ok = await t13({ confirmedAt: '2026-11-02T10:55:00+09:00' });
+    const edge = await t13({ confirmedAt: '2026-11-02T11:10:00.000+09:00' });
+    const over = await t13({ confirmedAt: '2026-11-02T11:10:00.001+09:00' });
+    const waiting = await t13({ status: 'APPROVED' });
+    // 반영 + 29분: 끝나지 않은 주문은 아직 기한 안이다. 승인 + 30분(10:30)으로 재면 넷 다 위반이 된다
+    let r = (await check({ asOf: '2026-11-02T11:09:00+09:00' })).run;
+    expect(res(r, 'P4').details.map((d) => d.subject)).toEqual([over]);
+    expect(res(r, 'P4').details[0]!.detail).toContain('base_at=');
+    // 반영 + 31분: 끝나지 않은 주문도 위반이다
+    r = (await check({ asOf: '2026-11-02T11:11:00+09:00' })).run;
+    expect(res(r, 'P4').details.map((d) => d.subject).sort()).toEqual([over, waiting].sort());
+    expect([ok, edge].some((o) => res(r, 'P4').details.some((d) => d.subject === o))).toBe(false);
+  });
+
+  it('PRF-182 P4 입금 대기에서 온 승인(T16)도 반영 시각 기준이다', async () => {
+    const approvedAt = '2026-11-02T10:00:00+09:00';
+    // 입금 확인(결제사 승인 T)을 purchase-svc가 T+20분에 반영(AWAITING_DEPOSIT → APPROVED), 발권은 반영 + 25분(T+45분)
+    const id = await order();
+    await payment({ orderId: id, approvedAt });
+    await eventFrom(id, 1, 'RESERVED', 'AWAITING_DEPOSIT', '2026-11-02T09:50:00+09:00');
+    await eventFrom(id, 2, 'AWAITING_DEPOSIT', 'APPROVED', '2026-11-02T10:20:00+09:00');
+    await eventFrom(id, 3, 'APPROVED', 'CONFIRMED', '2026-11-02T10:45:00+09:00');
+    const r = (await check({ asOf: '2026-11-02T11:00:00+09:00' })).run;
+    expect(res(r, 'P4').details).toEqual([]);
+  });
+
+  it('PRF-182 P4 바로 승인(T9)은 지금처럼 결제사 승인 시각 기준이다', async () => {
+    // 승인 T, 반영(RESERVED → APPROVED) T+50초, 발권 T+30분+10초 → 승인 + 30분을 넘어 위반이다(반영 기준이면 T+30분 50초까지라 위반이 아니게 된다)
+    const id = await order();
+    await payment({ orderId: id, approvedAt: '2026-11-02T10:00:00+09:00' });
+    await eventFrom(id, 1, 'RESERVED', 'APPROVED', '2026-11-02T10:00:50+09:00');
+    await eventFrom(id, 2, 'APPROVED', 'CONFIRMED', '2026-11-02T10:30:10+09:00');
+    const r = (await check()).run;
+    expect(res(r, 'P4').details.map((d) => d.subject)).toEqual([id]);
   });
 
   it('P5 살아 있는 승인이 없는 유효 티켓(결제 취소, 주문 없음, 환불된 취소)', async () => {

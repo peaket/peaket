@@ -2,9 +2,10 @@
 // 홀드 지문·시험 대역(좌석맵 판·구매 세션·시도 기록)의 계약도 본다. 앱 쪽 시각은 모두 주입한 가짜 시계다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { ForbiddenException, HttpException, UnauthorizedException } from '@nestjs/common';
-import { COOKIE_CHALLENGE, type FakeClock, fakeClock, type Principal, PROBLEM_TYPE_BASE, ProblemError, RequestValidationError, uuidv7Time } from '@peaket/platform';
+import { ForbiddenException, HttpException } from '@nestjs/common';
+import { COOKIE_CHALLENGE, Deadline, type FakeClock, fakeClock, HotPathMetrics, PlatformMetrics, type Principal, PROBLEM_TYPE_BASE, ProblemError, RequestValidationError, uuidv7Time } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
+import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { describe, expect, test } from 'vitest';
 import {
   HOLD_PROBLEMS,
@@ -23,14 +24,25 @@ import {
   type MemorySeatDef,
   MemorySeatMap,
   MemorySeatStore,
+  MemorySweepLeases,
   RecordingHoldAttempts,
+  type ResolvedPurchaseSessionInfo,
+  SEAT_CALL_CAP_MS,
+  SEAT_CALL_MIN_REMAINING_MS,
+  SEAT_STORE_RETRY_AFTER_SEC,
+  type SeatCallOptions,
+  type SeatLuaErrorCode,
+  type SeatLuaScript,
   type SeatMap,
+  type SeatSignals,
   type SeatStore,
   SeatStoreUnavailable,
   holdFingerprint,
   seatKeys,
+  storeUnavailableError,
   throwHoldProblem,
 } from '../src/modules/inventory/index.js';
+import { type ExpiryHarness, expiryCases, okOf } from './expiry-cases.js';
 import {
   ACCOUNT_A,
   ACCOUNT_B,
@@ -43,6 +55,7 @@ import {
   ref,
   type ReplayInput,
   type ReplayPort,
+  type ReplayResult,
   replayOf,
   SEAT_COUNT,
   SEAT_DEFS,
@@ -111,6 +124,58 @@ function memoryHarness(): SeatHarness {
 
 holdCases('메모리', async () => memoryHarness());
 
+/** 만료 사례용 메모리 도구(memoryHarness에 만료 Hash·만료 인덱스·rel·secver 칸·임대를 직접 쓰고 읽는 것을 더한다) */
+function memoryExpiryHarness(): ExpiryHarness {
+  const h = memoryHarness();
+  const store = h.store as MemorySeatStore;
+  const clock = h.clock as FakeClock;
+  const ev = (e: string) => store.db.event(e);
+  // 메모리 Hash의 시각 칸은 수다(MemoryHoldHash)
+  const typed = (fields: Record<string, string>) => Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, k === 'heldAt' || k === 'exp' ? Number(v) : v]));
+  const live = (e: string) => {
+    const s = ev(e).sweep;
+    return s && clock.now() < s.expiresAtMs ? s : undefined;
+  };
+  return {
+    ...h,
+    store,
+    leases: new MemorySweepLeases(store.db, clock),
+    relSlackMs: 0,
+    setHoldRaw: async (e, i, fields) => {
+      if (fields === null) ev(e).holds.delete(i);
+      else ev(e).holds.set(i, typed(fields) as unknown as MemoryHoldHash);
+    },
+    setHoldField: async (e, i, field, value) => void ev(e).holds.set(i, { ...(ev(e).holds.get(i) ?? {}), ...typed({ [field]: value }) } as unknown as MemoryHoldHash),
+    setExpiry: async (e, member, score) => void ev(e).expiry.set(Number(member), score),
+    removeExpiry: async (e, i) => void ev(e).expiry.delete(i),
+    setSecverRaw: async (e, s, v) => void ev(e).secver.set(s, v as number),
+    setQuotaRaw: async (e, a, text) => void ev(e).quota.set(a, text as unknown as number),
+    rel: async (e, a) => Object.fromEntries([...(ev(e).rel.get(a) ?? new Map<number, number>())].map(([k, v]) => [String(k), v])),
+    lease: async (e) => live(e)?.owner ?? null,
+    leaseTtlMs: async (e) => {
+      const s = live(e);
+      return s ? s.expiresAtMs - clock.now() : null;
+    },
+    shortenLease: async (e, ms) => {
+      const s = ev(e).sweep;
+      if (s) s.expiresAtMs = clock.now() + ms;
+    },
+    passLeaseTtl: async (e) => {
+      const s = ev(e).sweep;
+      if (s) s.expiresAtMs = clock.now();
+    },
+    addCtlEvent: async (raw) => void store.db.ctlEvents.add(raw),
+  };
+}
+
+expiryCases('메모리', async () => memoryExpiryHarness());
+
+/** 좌석 Lua 지표 기록(seat_lua_errors_total 대신) */
+function recordingSignals(): SeatSignals & { calls: [SeatLuaScript, SeatLuaErrorCode][] } {
+  const calls: [SeatLuaScript, SeatLuaErrorCode][] = [];
+  return { calls, luaError: (script, code) => void calls.push([script, code]) };
+}
+
 // ---- 쓰임새 조립 ----
 
 /** 다른 회차의 좌석맵 판(이 판에만 있는 C01) */
@@ -125,6 +190,16 @@ interface WorldOptions {
   noConfig?: boolean;
   /** 저장소 hold 대역(기본은 메모리 저장소) */
   hold?: (i: HoldInput, ctx: { inner: MemorySeatStore; clock: FakeClock }) => Promise<HoldResult>;
+  /** 저장소 replay 대역(기본은 메모리 저장소) */
+  replay?: (i: ReplayInput, ctx: { inner: MemorySeatStore; clock: FakeClock }) => Promise<ReplayResult>;
+  /** 저장소 autoCursor 대역(기본은 메모리 저장소) */
+  autoCursor?: (eventId: string, field: string) => Promise<number>;
+  /** 핫패스 구간 진단(BAT-027) */
+  hotPath?: HotPathMetrics;
+  /** 승인한 판매 정책 규칙(BAT-051, core-svc event_sale_config.salePolicy 대역) */
+  salePolicy?: readonly SalePolicyRule[];
+  /** 그 회차에 걸리는 규칙이 쓰는 명단 키(eligLists 대역) */
+  eligLists?: readonly string[];
 }
 
 async function world(o: WorldOptions = {}) {
@@ -133,17 +208,25 @@ async function world(o: WorldOptions = {}) {
   const calls: HoldInput[] = [];
   /** 재생 읽기 호출(앱 쪽 거절 전, 추천 적용 2026-11-04) */
   const replays: ReplayInput[] = [];
+  /** 저장소 호출의 둘째 인자(호출 마감, PRF-135) */
+  const holdOpts: (SeatCallOptions | undefined)[] = [];
+  const replayOpts: (SeatCallOptions | undefined)[] = [];
   const store: SeatStore & ReplayPort = {
-    hold: async (i) => {
+    hold: async (i: HoldInput, opt?: SeatCallOptions) => {
       calls.push(i);
+      holdOpts.push(opt);
       return o.hold ? o.hold(i, { inner, clock }) : inner.hold(i);
     },
+    holdAuto: async (i, opt) => inner.holdAuto(i, opt),
+    autoCursor: async (eventId, field) => (o.autoCursor ? o.autoCursor(eventId, field) : inner.autoCursor(eventId, field)),
     openSale: (i) => inner.openSale(i),
-    replay: async (i) => {
+    replay: async (i: ReplayInput, opt?: SeatCallOptions) => {
       replays.push(i);
-      return replayOf(inner)(i);
+      replayOpts.push(opt);
+      return o.replay ? o.replay(i, { inner, clock }) : replayOf(inner)(i);
     },
   };
+  const signals = recordingSignals();
   const seatMap = new MemorySeatMap();
   const sessions = new MemoryPurchaseSessions();
   const attempts = new RecordingHoldAttempts();
@@ -152,19 +235,31 @@ async function world(o: WorldOptions = {}) {
   const saleEndsAtMs = o.saleEndsAtMs ?? NOW + DAY;
   const limit = o.limit ?? 4;
   if (!o.noConfig) {
-    seatMap.put({ eventId, layoutVersion: 'v1', seatCount: SEAT_COUNT, perAccountLimit: limit, saleEndsAtMs }, SEAT_DEFS);
+    seatMap.put(
+      {
+        eventId,
+        layoutVersion: 'v1',
+        seatCount: SEAT_COUNT,
+        perAccountLimit: limit,
+        saleEndsAtMs,
+        ...(o.salePolicy ? { salePolicy: o.salePolicy } : {}),
+        ...(o.eligLists ? { eligLists: o.eligLists } : {}),
+        ...(o.salePolicy ? { saleConfigRev: 1 } : {}),
+      },
+      SEAT_DEFS,
+    );
     await inner.openSale({ eventId, seatCount: SEAT_COUNT, keepUntilMs: saleEndsAtMs + KEEP_AFTER_SALE_END_MS });
   }
   seatMap.put({ eventId: otherEvent, layoutVersion: 'v1', seatCount: 10, perAccountLimit: 4, saleEndsAtMs: NOW + DAY }, [OTHER_SEAT]);
   await inner.openSale({ eventId: otherEvent, seatCount: 10, keepUntilMs: NOW + 2 * DAY });
   sessions.open({ sessionId: 'ps-a', accountId: ACCOUNT_A, eventId, journeyId: JNY_A, loginSessionId: 'ls-a', key: KEY });
   sessions.open({ sessionId: 'ps-b', accountId: ACCOUNT_B, eventId, journeyId: JNY_B, loginSessionId: 'ls-b', key: KEY });
-  const uc = new HoldSeats(store, seatMap, sessions, attempts, clock);
+  const uc = new HoldSeats(store, seatMap, sessions, attempts, clock, signals, undefined, undefined, undefined, o.hotPath, seatMap);
   /** A의 요청(c로 바꾼다). seatIds가 undefined면 본문은 c.body 또는 {} */
   const run = (seatIds: readonly string[] | undefined, c: Partial<HoldCommand> = {}) =>
     uc.execute({ eventId, accountId: ACCOUNT_A, purchaseSessionId: 'ps-a', idempotencyKey: randomUUID(), body: seatIds === undefined ? {} : { seatIds }, ...c });
   const asB = (seatIds: readonly string[], c: Partial<HoldCommand> = {}) => run(seatIds, { accountId: ACCOUNT_B, purchaseSessionId: 'ps-b', ...c });
-  return { clock, inner, store, calls, replays, seatMap, sessions, attempts, eventId, otherEvent, saleEndsAtMs, limit, uc, run, asB, ev: () => inner.db.event(eventId) };
+  return { clock, inner, store, calls, replays, holdOpts, replayOpts, signals, seatMap, sessions, attempts, eventId, otherEvent, saleEndsAtMs, limit, uc, run, asB, ev: () => inner.db.event(eventId) };
 }
 
 async function rejects(p: Promise<unknown>, code: HoldErrorCode): Promise<HoldError> {
@@ -190,6 +285,62 @@ function expectRangeError(f: () => unknown, what?: unknown): void {
   }
   expect(err, `${JSON.stringify(what) ?? ''} 던진 것: ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`).toBeInstanceOf(RangeError);
 }
+
+describe('HoldSeats.execute: 판매 정책 평가(BAT-051, HOT-252, Q-T36 ③, seat-hold §4) [ASVS v5.0.0-2.3.2]', () => {
+  const presale = (): SalePolicyRule[] => [
+    {
+      version: 1,
+      name: '팬클럽 선예매',
+      rounds: 'ALL',
+      during: { from: '2026-11-04T02:00:00.000Z', to: '2026-11-04T04:00:00.000Z' },
+      rule: { if: { fact: 'buyer.lists', has: 'lumen-fanclub-2026' }, then: { limitPerPerson: 2 }, else: { deny: 'PRESALE_ONLY' } },
+    },
+  ];
+
+  test('Q-T36 ③ 진입 판정이 좌석 확인보다 먼저라, 거부된 요청은 판에 없는 좌석도 INVALID_SEAT가 아니라 PRESALE_ONLY다', async () => {
+    const w = await world({ salePolicy: presale(), eligLists: ['lumen-fanclub-2026'] });
+    const e = await rejects(w.run(['Z99']), 'SALE_POLICY_DENIED');
+    expect(e.details.reason).toBe('PRESALE_ONLY');
+    expect(w.calls).toHaveLength(0);
+  });
+
+  test('Q-T36 ③ lst가 없으면 진입 판정이 PRESALE_ONLY로 거부하고 아무 좌석도 잡지 않는다', async () => {
+    const w = await world({ salePolicy: presale(), eligLists: ['lumen-fanclub-2026'] });
+    const e = await rejects(w.run(['A01']), 'SALE_POLICY_DENIED');
+    expect(e.details.reason).toBe('PRESALE_ONLY');
+    expect(w.calls).toHaveLength(0);
+    expect(await w.inner.db.event(w.eventId).bits.size).toBe(0);
+  });
+
+  test('Q-T36 ③ lst가 명단에 들면 규칙의 1인 2매가 홀드 Lua 한도가 되고 3매는 QUOTA_EXCEEDED다', async () => {
+    const w = await world({ salePolicy: presale(), eligLists: ['lumen-fanclub-2026'] });
+    const ok = await w.run(['A01', 'A02'], { lists: ['lumen-fanclub-2026'] });
+    expect(ok.seatIds).toEqual(['A01', 'A02']);
+    expect(w.calls[0]!.limit).toBe(2);
+    const e = await rejects(w.run(['A03', 'A04', 'A05'], { lists: ['lumen-fanclub-2026'] }), 'QUOTA_EXCEEDED');
+    expect(e.code).toBe('QUOTA_EXCEEDED');
+  });
+
+  test('Q-T36 ③ 걸리는 두 규칙의 한도가 2·3이면 작은 2가 홀드 Lua 한도다', async () => {
+    const rules: SalePolicyRule[] = [
+      { version: 1, name: '한도 2', rounds: 'ALL', rule: { then: { limitPerPerson: 2 } } },
+      { version: 1, name: '한도 3', rounds: 'ALL', rule: { then: { limitPerPerson: 3 } } },
+    ];
+    const w = await world({ salePolicy: rules });
+    expect((await w.run(['A01', 'A02'])).seatIds).toEqual(['A01', 'A02']);
+    expect(w.calls[0]!.limit).toBe(2);
+    await rejects(w.run(['A03']), 'QUOTA_EXCEEDED');
+  });
+
+  test('Q-T36 ③ 등급 규칙이 거부하는 좌석이 섞이면 GRADE_NOT_ON_SALE로 거부하고 한 좌석도 잡지 않는다', async () => {
+    const rules: SalePolicyRule[] = [{ version: 1, name: 'S등급 판매 중지', rounds: 'ALL', rule: { if: { fact: 'grade', eq: 'S' }, then: { deny: 'GRADE_NOT_ON_SALE' } } }];
+    const w = await world({ salePolicy: rules });
+    const e = await rejects(w.run(['A01', 'B01']), 'SALE_POLICY_DENIED');
+    expect(e.details.reason).toBe('GRADE_NOT_ON_SALE');
+    expect(w.calls).toHaveLength(0);
+    expect((await w.run(['A01'])).seatIds).toEqual(['A01']);
+  });
+});
 
 describe('HoldSeats.execute: 차례', () => {
   test('FR010_ 계정 모양이 키 조각(KEY_PART)이 아니거나, 구매 세션이 없거나 끝났거나, 다른 계정의 것이면 401(SESSION_NOT_FOUND)이고 저장소를 부르지 않으며 시도 기록을 남기지 않는다', async () => {
@@ -217,7 +368,7 @@ describe('HoldSeats.execute: 차례', () => {
     const w = await world();
     await rejects(w.run(['C01'], { eventId: w.otherEvent }), 'EVENT_MISMATCH');
     // 403이 본문 검사(400)보다 먼저다
-    await rejects(w.run(undefined, { eventId: w.otherEvent, body: { auto: { firstTierId: 'R', count: 1 } } }), 'EVENT_MISMATCH');
+    await rejects(w.run(undefined, { eventId: w.otherEvent, body: { auto: { firstTierId: 'R', count: 1, wheelchair: false, allowSplit: false } } }), 'EVENT_MISMATCH');
     expect(w.calls).toHaveLength(0);
     const other = w.inner.db.event(w.otherEvent);
     expect(other.bits.size).toBe(0);
@@ -229,15 +380,21 @@ describe('HoldSeats.execute: 차례', () => {
     expect(w.attempts.records[0]!.heldAtMs).toBeUndefined();
   });
 
-  test('FR010_ auto가 있으면 seatIds가 함께 있어도 400(AUTO_NOT_SUPPORTED), seatIds가 없거나 비면 400(SEATS_REQUIRED)이고, 둘 다 회차 설정 확인보다 먼저이며 시도 기록을 남기지 않는다', async () => {
+  test('FR010_ seatIds와 auto가 함께 있으면 400(AUTO_AND_SEATS), seatIds가 없거나 비면 400(SEATS_REQUIRED)이고, 둘 다 회차 설정 확인보다 먼저이며 시도 기록을 남기지 않는다', async () => {
     const w = await world({ noConfig: true });
-    const auto = { firstTierId: 'R', count: 2 };
-    await rejects(w.run(undefined, { body: { auto } }), 'AUTO_NOT_SUPPORTED');
-    await rejects(w.run(undefined, { body: { seatIds: ['A01'], auto } }), 'AUTO_NOT_SUPPORTED');
+    const auto = { firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false };
+    await rejects(w.run(undefined, { body: { seatIds: ['A01'], auto } }), 'AUTO_AND_SEATS');
     await rejects(w.run(undefined), 'SEATS_REQUIRED');
     await rejects(w.run([]), 'SEATS_REQUIRED');
     expect(w.calls).toHaveLength(0);
     expect(w.attempts.records).toHaveLength(0);
+  });
+
+  test('FR010_ auto만 있고 회차 좌석맵 판이 없으면 503(NOT_READY)이고 저장소를 부르지 않으며 시도 기록 ERROR 하나다', async () => {
+    const w = await world({ noConfig: true });
+    await rejects(w.run(undefined, { body: { auto: { firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false } } }), 'NOT_READY');
+    expect(w.calls).toHaveLength(0);
+    expect(w.attempts.records.map((a) => a.result)).toEqual(['ERROR']);
   });
 
   test('FR010_ 회차 좌석맵 판이 없으면 503(NOT_READY)이고 저장소를 부르지 않는다', async () => {
@@ -583,7 +740,7 @@ describe('HoldSeats.execute: 앱 쪽 거절 전 멱등 재생(ST24, guidelines �
     await rejects(w.run(['A01'], { idempotencyKey: key, purchaseSessionId: 'ps-none' }), 'SESSION_NOT_FOUND');
     await rejects(w.run(['A01'], { idempotencyKey: key, accountId: 'a{b}' }), 'SESSION_NOT_FOUND');
     await rejects(w.run(['A01'], { idempotencyKey: key, eventId: w.otherEvent }), 'EVENT_MISMATCH');
-    await rejects(w.run(undefined, { idempotencyKey: key, body: { seatIds: ['A01'], auto: { firstTierId: 'R', count: 1 } } }), 'AUTO_NOT_SUPPORTED');
+    await rejects(w.run(undefined, { idempotencyKey: key, body: { seatIds: ['A01'], auto: { firstTierId: 'R', count: 1, wheelchair: false, allowSplit: false } } }), 'AUTO_AND_SEATS');
     await rejects(w.run([], { idempotencyKey: key }), 'SEATS_REQUIRED');
     expect(w.replays).toHaveLength(0);
     expect(w.calls).toHaveLength(1);
@@ -599,7 +756,186 @@ describe('HoldSeats.execute: 앱 쪽 거절 전 멱등 재생(ST24, guidelines �
   });
 });
 
+describe('HoldSeats.execute: 좌석 Redis 호출 마감(guidelines §5, seat-hold.md §3 좌석 Redis 호출 마감, PRF-135)', () => {
+  test('NFR003_ 좌석 Redis를 부르기 전 남은 시간이 5ms 미만이면 504(DEADLINE_EXCEEDED)이고 저장소를 부르지 않으며 시도 기록 ERROR 하나다. 5ms면 부른다', async () => {
+    expect(SEAT_CALL_MIN_REMAINING_MS).toBe(5);
+    const w = await world();
+    await rejects(w.run(['A01'], { deadline: Deadline.after(4, w.clock) }), 'DEADLINE_EXCEEDED');
+    // 단조 시계로 잰다: 10ms 마감에서 6ms가 지나면 4ms 남는다
+    const d = Deadline.after(10, w.clock);
+    w.clock.advance(6);
+    await rejects(w.run(['A01'], { deadline: d }), 'DEADLINE_EXCEEDED');
+    expect(w.calls).toHaveLength(0);
+    expect(w.replays).toHaveLength(0);
+    expect(w.attempts.records.map((a) => a.result)).toEqual(['ERROR', 'ERROR']);
+    expect(w.ev().bits.size).toBe(0);
+    await w.run(['A01'], { deadline: Deadline.after(5, w.clock) });
+    expect(w.calls).toHaveLength(1);
+  });
+
+  test('NFR003_ 504 경계는 남은 시간 그대로 5ms 미만이다: 4.99ms는 부르지 않고 504, 5ms·5.01ms는 부른다(반올림·올림하지 않는다)', async () => {
+    const w = await world();
+    /** 남은 시간이 remaining ms인 마감(쓰임새 시계와 따로 둔 단조 시계라 홀드 시각은 정수 그대로다) */
+    const left = (remaining: number) => {
+      const dc = fakeClock({ monotonic: 0 });
+      const d = Deadline.after(10, dc);
+      dc.advance(10 - remaining);
+      return d;
+    };
+    await rejects(w.run(['A01'], { deadline: left(4.99) }), 'DEADLINE_EXCEEDED');
+    expect(w.calls).toHaveLength(0);
+    expect(w.attempts.records.map((a) => a.result)).toEqual(['ERROR']);
+    await w.run(['A01'], { deadline: left(5) });
+    await w.run(['A02'], { deadline: left(5.01) });
+    expect(w.calls).toHaveLength(2);
+  });
+
+  test('NFR003_ 저장소를 부를 때 마감은 min(남은 시간, 100ms)이고, 요청 마감이 없으면 둘째 인자를 주지 않는다(플랫폼 기본 100ms)', async () => {
+    expect(SEAT_CALL_CAP_MS).toBe(100);
+    const w = await world();
+    await w.run(['A01'], { deadline: Deadline.after(60, w.clock) });
+    await w.run(['A02'], { deadline: Deadline.after(5_000, w.clock) });
+    await w.run(['A03']);
+    expect(w.holdOpts).toEqual([{ deadlineMs: 60 }, { deadlineMs: 100 }, undefined]);
+    // 재생 읽기도 같다(판매 종료 뒤의 거절 앞)
+    const s = await world({ saleEndsAtMs: NOW });
+    await rejects(s.run(['A01'], { deadline: Deadline.after(30, s.clock) }), 'SALE_ENDED');
+    await rejects(s.run(['A01'], { deadline: Deadline.after(15_000, s.clock) }), 'SALE_ENDED');
+    await rejects(s.run(['A01']), 'SALE_ENDED');
+    expect(s.replayOpts).toEqual([{ deadlineMs: 30 }, { deadlineMs: 100 }, undefined]);
+  });
+
+  test('NFR003_ 재생 읽기 앞에서도 마감을 본다: 거절할 요청(판매 종료·좌석맵에 없는 좌석·설정 없음)이 남은 시간 4ms면 재생 읽기를 부르지 않고 504다', async () => {
+    const ended = await world({ saleEndsAtMs: NOW });
+    await rejects(ended.run(['A01'], { deadline: Deadline.after(4, ended.clock) }), 'DEADLINE_EXCEEDED');
+    const bad = await world();
+    await rejects(bad.run(['Z99'], { deadline: Deadline.after(4, bad.clock) }), 'DEADLINE_EXCEEDED');
+    const none = await world({ noConfig: true });
+    await rejects(none.run(['A01'], { deadline: Deadline.after(4, none.clock) }), 'DEADLINE_EXCEEDED');
+    for (const w of [ended, bad, none]) {
+      expect(w.replays).toHaveLength(0);
+      expect(w.calls).toHaveLength(0);
+      expect(w.attempts.records.map((a) => a.result)).toEqual(['ERROR']);
+    }
+  });
+
+  test('NFR003_ 세션 401·회차 403·auto 504·좌석 없음 400은 좌석 Redis를 부르지 않는 단계라 마감보다 먼저다', async () => {
+    const w = await world();
+    const deadline = Deadline.after(1, w.clock);
+    await rejects(w.run(['A01'], { deadline, purchaseSessionId: 'ps-none' }), 'SESSION_NOT_FOUND');
+    await rejects(w.run(['A01'], { deadline, eventId: w.otherEvent }), 'EVENT_MISMATCH');
+    await rejects(w.run(undefined, { deadline, body: { auto: { firstTierId: 'R', count: 1, wheelchair: false, allowSplit: false } } }), 'DEADLINE_EXCEEDED');
+    await rejects(w.run([], { deadline }), 'SEATS_REQUIRED');
+    expect(w.calls).toHaveLength(0);
+    expect(w.replays).toHaveLength(0);
+  });
+
+  test('NFR015_ 부르는 도중 마감을 넘겨 저장소가 SeatStoreUnavailable을 던지면 504가 아니라 503(STORE_UNAVAILABLE)이다', async () => {
+    const late = new SeatStoreUnavailable(new Error('deadline'));
+    const w = await world({ hold: async () => Promise.reject(late) });
+    const e = await rejects(w.run(['A01'], { deadline: Deadline.after(50, w.clock) }), 'STORE_UNAVAILABLE');
+    expect(e.details.cause ?? e.cause).toBe(late);
+    expect(w.calls).toHaveLength(1);
+  });
+});
+
+describe('HoldSeats.execute: 메모리 부족과 좌석 Lua 지표(seat_lua_errors_total, PRF-135)', () => {
+  test('NFR015_ 메모리 부족(SeatStoreUnavailable reason oom)은 503(STORE_UNAVAILABLE, storeReason oom, cause 그대로)이고 지표 {hold, OOM}을 한 번 올린다. 일시 장애는 storeReason unavailable이고 지표를 올리지 않는다 [ASVS v5.0.0-16.3.4] [ASVS v5.0.0-16.5.3]', async () => {
+    const oom = new SeatStoreUnavailable(new Error("OOM command not allowed when used memory > 'maxmemory'."), 'oom');
+    const w = await world({ hold: async () => Promise.reject(oom) });
+    const e = await rejects(w.run(['A01']), 'STORE_UNAVAILABLE');
+    expect(e.details.storeReason).toBe('oom');
+    expect(e.details.cause ?? e.cause).toBe(oom);
+    expect(w.signals.calls).toEqual([['hold', 'OOM']]);
+    expect(w.attempts.records.map((a) => a.result)).toEqual(['ERROR']);
+    expect(w.calls).toHaveLength(1);
+    const down = new SeatStoreUnavailable(new Error('down'));
+    const u = await world({ hold: async () => Promise.reject(down) });
+    const ue = await rejects(u.run(['A01']), 'STORE_UNAVAILABLE');
+    expect(ue.details.storeReason).toBe('unavailable');
+    expect(u.signals.calls).toEqual([]);
+  });
+
+  test('ST26_③ 홀드 Lua가 NOT_READY면 503이고 지표 {hold, NOT_READY}를 한 번 올린다. 업무 거절(경합·한도·정지·멱등 키 재사용)과 성공은 올리지 않는다 [ASVS v5.0.0-16.3.4]', async () => {
+    const w = await world({ hold: returns({ kind: 'NOT_READY' }) });
+    await rejects(w.run(['A01']), 'NOT_READY');
+    expect(w.signals.calls).toEqual([['hold', 'NOT_READY']]);
+    const others: HoldResult[] = [{ kind: 'CONFLICT', seatId: 'A01' }, { kind: 'QUOTA_EXCEEDED' }, { kind: 'PAUSED' }, { kind: 'IDEM_REUSED' }];
+    for (const r of others) {
+      const b = await world({ hold: returns(r) });
+      await b.run(['A01']).catch(() => undefined);
+      expect({ kind: r.kind, calls: b.signals.calls }).toEqual({ kind: r.kind, calls: [] });
+    }
+    const ok = await world();
+    await ok.run(['A01']);
+    expect(ok.signals.calls).toEqual([]);
+  });
+
+  test('ST4_ 홀드 Lua의 쓰기 전 지킴 오류는 바꾸지 않고 던지고, 지표 code를 오류 글로 가른다(CORRUPT_KEY·KEEP_UNTIL_PAST·FENCE_OVERFLOW·OTHER) [ASVS v5.0.0-16.5.3]', async () => {
+    const cases: [Error, SeatLuaErrorCode][] = [
+      [new Error(`ERR PEAKET_CORRUPT_KEY s:{event:ev-1}:quota:${ACCOUNT_A}`), 'CORRUPT_KEY'],
+      [new Error('ERR PEAKET_KEEP_UNTIL_PAST keepUntil 1 now 2'), 'KEEP_UNTIL_PAST'],
+      [new Error('ERR PEAKET_FENCE_OVERFLOW 9007199254740992'), 'FENCE_OVERFLOW'],
+      [new Error('ERR Error running script'), 'OTHER'],
+    ];
+    for (const [bug, code] of cases) {
+      const w = await world({ hold: async () => Promise.reject(bug) });
+      await expect(w.run(['A01'])).rejects.toBe(bug);
+      expect({ code, calls: w.signals.calls }).toEqual({ code, calls: [['hold', code]] });
+      expect(w.attempts.records.map((a) => a.result)).toEqual(['ERROR']);
+    }
+  });
+
+  test('NFR015_ 재생 읽기의 오류는 Lua 오류로 세지 않는다: 일시 장애는 503(STORE_UNAVAILABLE), 그 밖은 바꾸지 않고 던진다', async () => {
+    const down = new SeatStoreUnavailable(new Error('down'));
+    const w = await world({ saleEndsAtMs: NOW, replay: async () => Promise.reject(down) });
+    const e = await rejects(w.run(['A01']), 'STORE_UNAVAILABLE');
+    expect(e.details.cause ?? e.cause).toBe(down);
+    expect(w.signals.calls).toEqual([]);
+    const bug = new Error('멱등 기록 모양이 틀렸다');
+    const b = await world({ saleEndsAtMs: NOW, replay: async () => Promise.reject(bug) });
+    await expect(b.run(['A01'])).rejects.toBe(bug);
+    expect(b.signals.calls).toEqual([]);
+  });
+
+  test('NFR015_ 재생 읽기가 일시 장애면 원래 거절(판매 종료 410·좌석맵에 없는 좌석 422·설정 없음 503 NOT_READY)이 아니라 503 STORE_UNAVAILABLE이다(처음 요청이 잡은 홀드를 잃지 않게, seat-hold §3)', async () => {
+    const down = async () => Promise.reject(new SeatStoreUnavailable(new Error('down')));
+    const ended = await world({ saleEndsAtMs: NOW, replay: down });
+    await rejects(ended.run(['A01']), 'STORE_UNAVAILABLE');
+    const bad = await world({ replay: down });
+    await rejects(bad.run(['Z99']), 'STORE_UNAVAILABLE');
+    const none = await world({ noConfig: true, replay: down });
+    await rejects(none.run(['A01']), 'STORE_UNAVAILABLE');
+    for (const x of [ended, bad, none]) {
+      expect(x.calls).toHaveLength(0);
+      expect(x.replays).toHaveLength(1);
+      expect(x.attempts.records.map((a) => a.result)).toEqual(['ERROR']);
+    }
+  });
+});
+
 describe('메모리 저장소의 시각 경계(Valkey Lua는 Redis TIME을 정할 수 없어 hold-cases에 두지 못한다)', () => {
+  test('ST6_FR042_ 만료 Lua의 지금 경계(메모리 시계): Hash exp = 지금이면 풀고 지금 + 1ms면 건너뛰며, rel 점수·수명은 정확히 지금 + 30초, keepUntil = 지금이면 PEAKET_KEEP_UNTIL_PAST다', async () => {
+    const h = memoryExpiryHarness();
+    const e = newEvent();
+    const keepUntilMs = NOW + 2 * DAY;
+    await h.store.openSale({ eventId: e, seatCount: SEAT_COUNT, keepUntilMs });
+    expect((await h.store.hold(holdInput(e, ['A01'], { keepUntilMs, accountId: ACCOUNT_A }))).kind).toBe('OK');
+    expect((await h.store.hold(holdInput(e, ['A02'], { keepUntilMs, accountId: ACCOUNT_B }))).kind).toBe('OK');
+    await h.setHoldField(e, ref('A01').index, 'exp', String(NOW));
+    await h.setExpiry(e, String(ref('A01').index), NOW);
+    await h.setHoldField(e, ref('A02').index, 'exp', String(NOW + 1));
+    await h.setExpiry(e, String(ref('A02').index), NOW);
+    const d = await h.store.dueExpiries({ eventId: e, nowMs: NOW, limit: 100 });
+    const seats = d.map((x) => ({ index: x.index, expected: x.hold, seat: ref(x.index === ref('A01').index ? 'A01' : 'A02') }));
+    await expectBug(h.store.expire({ eventId: e, keepUntilMs: NOW, seats }), { keepUntil: '지금' });
+    const r = okOf(await h.store.expire({ eventId: e, keepUntilMs, seats }));
+    expect({ nowUs: r.nowUs, released: r.released, skipped: r.skipped }).toEqual({ nowUs: NOW * 1000, released: 1, skipped: 1 });
+    expect(r.expired.map((x) => x.index)).toEqual([ref('A01').index]);
+    expect(await h.rel(e, ACCOUNT_A)).toEqual({ [String(ref('A01').index)]: NOW + 30_000 });
+    expect(await h.expireAt(e, seatKeys.rel(e, ACCOUNT_A))).toBe(NOW + 30_000);
+  });
+
   test('FR010_ST4_ keepUntilMs가 저장소 시각과 같으면 일시 장애가 아닌 Error이고 아무것도 쓰지 않으며, 1ms 뒤면 잡는다', async () => {
     const h = memoryHarness();
     const e = newEvent();
@@ -702,11 +1038,22 @@ describe('문제 상세 대응(throwHoldProblem, application/hold-error.ts의 �
     });
   });
 
-  test('FR010_ 401은 WWW-Authenticate(Cookie realm="peaket")를 단 Nest 401, 403은 Nest 403, 좌석 없음은 요청 검사 400이다(이름 없는 오류)', () => {
-    const u = thrown('SESSION_NOT_FOUND');
-    expect(u.err).toBeInstanceOf(UnauthorizedException);
-    expect(u.err).not.toBeInstanceOf(ProblemError);
-    expect(u.headers).toEqual([['www-authenticate', COOKIE_CHALLENGE]]);
+  test('PRF192_FR010_ 세션 없음은 WWW-Authenticate(Cookie realm="peaket")를 단 401 purchase-session-ended다(플랫폼 구매 요청 확인의 no_session과 같은 본문) [ASVS v5.0.0-8.2.1]', () => {
+    const { e, err, headers } = thrown('SESSION_NOT_FOUND');
+    expect(err).toBeInstanceOf(ProblemError);
+    const p = err as ProblemError;
+    expect({ status: p.status, type: p.type, title: p.title, detail: p.detail, normal: p.normalBranch, cause: p.cause === e }).toEqual({
+      status: 401,
+      type: `${PROBLEM_TYPE_BASE}purchase-session-ended`,
+      title: '예매 시간이 끝났습니다',
+      detail: undefined,
+      normal: false,
+      cause: true,
+    });
+    expect(headers).toEqual([['www-authenticate', COOKIE_CHALLENGE]]);
+  });
+
+  test('FR010_ 403은 Nest 403, 좌석 없음은 요청 검사 400이다(이름 없는 오류)', () => {
     const f = thrown('EVENT_MISMATCH');
     expect(f.err).toBeInstanceOf(ForbiddenException);
     expect(f.err).not.toBeInstanceOf(ProblemError);
@@ -714,6 +1061,37 @@ describe('문제 상세 대응(throwHoldProblem, application/hold-error.ts의 �
     const s = thrown('SEATS_REQUIRED');
     expect(s.err).toBeInstanceOf(RequestValidationError);
     expect(s.headers).toEqual([]);
+  });
+
+  test('NFR003_ DEADLINE_EXCEEDED는 504 deadline-exceeded(플랫폼 deadlineExceeded와 같은 제목, Retry-After 없음, 정상 분기 아님)이다', () => {
+    const { e, err, headers } = thrown('DEADLINE_EXCEEDED');
+    expect(err).toBeInstanceOf(ProblemError);
+    const p = err as ProblemError;
+    expect({ status: p.status, type: p.type, title: p.title, retry: p.retryAfterSeconds, normal: p.normalBranch, ext: p.extensions, cause: p.cause === e }).toEqual({
+      status: 504,
+      type: `${PROBLEM_TYPE_BASE}deadline-exceeded`,
+      title: '남은 처리 시간이 모자라 요청을 끝내지 못했습니다',
+      retry: undefined,
+      normal: false,
+      ext: {},
+      cause: true,
+    });
+    expect(headers).toEqual([]);
+  });
+
+  test('NFR015_ storeUnavailableError는 까닭과 관계없이 STORE_UNAVAILABLE·같은 메시지이고 storeReason·cause를 싣는다. 응답은 까닭 oom이어도 503 seat-store-unavailable·Retry-After 2이고 까닭을 싣지 않는다 [ASVS v5.0.0-16.3.4]', () => {
+    const oom = new SeatStoreUnavailable(new Error('OOM command not allowed'), 'oom');
+    const down = new SeatStoreUnavailable(new Error('down'));
+    const a = storeUnavailableError(oom);
+    const b = storeUnavailableError(down);
+    expect({ code: a.code, msg: a.message, reason: a.details.storeReason, cause: a.details.cause === oom }).toEqual({ code: 'STORE_UNAVAILABLE', msg: '좌석 Redis를 잠시 쓸 수 없다', reason: 'oom', cause: true });
+    expect({ code: b.code, msg: b.message, reason: b.details.storeReason, cause: b.details.cause === down }).toEqual({ code: 'STORE_UNAVAILABLE', msg: '좌석 Redis를 잠시 쓸 수 없다', reason: 'unavailable', cause: true });
+    const shape = (x: ProblemError) => ({ status: x.status, type: x.type, title: x.title, retry: x.retryAfterSeconds, ext: x.extensions, detail: x.detail });
+    const pa = thrown('STORE_UNAVAILABLE', a.details).err as ProblemError;
+    const pb = thrown('STORE_UNAVAILABLE', b.details).err as ProblemError;
+    expect(shape(pa)).toEqual(shape(pb));
+    expect(shape(pa)).toEqual({ status: 503, type: `${PROBLEM_TYPE_BASE}seat-store-unavailable`, title: HOLD_PROBLEMS.STORE_UNAVAILABLE.title, retry: SEAT_STORE_RETRY_AFTER_SEC, ext: {}, detail: undefined });
+    expect(JSON.stringify(shape(pa))).not.toMatch(/oom/i);
   });
 });
 
@@ -776,6 +1154,26 @@ describe('시험 대역의 계약', () => {
     expect(await m.resolve('ev-a', ['A01', 'A02'])).toEqual([undefined, ref('A02')]);
   });
 
+  test('FR042_ 좌석맵 판의 byIndex는 같은 길이·차례이고, 판매 제외석도 좌석을 주며(제외 표시 없이), 판에 없는 색인·넣지 않은 회차는 undefined, 같은 색인 두 번은 두 자리 모두 같은 좌석이다. 다시 넣으면 바뀐 판을 본다', async () => {
+    const m = new MemorySeatMap();
+    m.put(cfg('ev-a', SEAT_COUNT), SEAT_DEFS);
+    const x01 = SEAT_DEFS.find((d) => d.seatId === 'X01')!;
+    const { saleExcluded: _x, ...x01Ref } = x01;
+    expect(await m.byIndex('ev-a', [ref('B01').index, 35, x01.index, ref('A01').index, 40, -1, ref('A01').index])).toStrictEqual([
+      ref('B01'),
+      undefined,
+      x01Ref,
+      ref('A01'),
+      undefined,
+      undefined,
+      ref('A01'),
+    ]);
+    expect(await m.byIndex('ev-none', [0, 1])).toEqual([undefined, undefined]);
+    expect(await m.byIndex('ev-a', [])).toEqual([]);
+    m.put(cfg('ev-a', SEAT_COUNT), [ref('A02')]);
+    expect(await m.byIndex('ev-a', [ref('A01').index, ref('A02').index])).toEqual([undefined, ref('A02')]);
+  });
+
   test('FR010_ 구매 세션 대역: 열기·읽기(상태 칸만 사본)·일련번호 올리기·플랫폼 resolve·끝내기', async () => {
     const s = new MemoryPurchaseSessions();
     s.open({ sessionId: 'ps-1', accountId: ACCOUNT_A, eventId: 'ev-1', journeyId: JNY_A, loginSessionId: 'ls-1', key: KEY });
@@ -817,5 +1215,147 @@ describe('시험 대역의 계약', () => {
       ['CONFLICT', 1],
     ]);
     expect(r.records[0]).not.toBe(a);
+  });
+});
+
+describe('HoldSeats.execute: 인증 세션 재사용(BAT-028, HOT-463)', () => {
+  const resolved = (w: Awaited<ReturnType<typeof world>>, over: Partial<ResolvedPurchaseSessionInfo> = {}): ResolvedPurchaseSessionInfo => ({
+    sessionId: 'ps-a',
+    accountId: ACCOUNT_A,
+    eventId: w.eventId,
+    journeyId: JNY_A,
+    ...over,
+  });
+
+  test('BAT028_인증이_읽은_세션을_넘기면_sessions.get을_부르지_않고_같은_홀드를_한다', async () => {
+    const w = await world();
+    const innerGet = w.sessions.get.bind(w.sessions);
+    let gets = 0;
+    w.sessions.get = async (id: string) => {
+      gets += 1;
+      return innerGet(id);
+    };
+    const r = await w.run([SEAT_DEFS[0]!.seatId], { session: resolved(w) });
+    expect(r.seatIds).toEqual([SEAT_DEFS[0]!.seatId]);
+    expect(gets).toBe(0);
+  });
+
+  test('BAT028_넘긴_세션도_계정과_회차를_다시_대조한다', async () => {
+    const w = await world();
+    await rejects(w.run([SEAT_DEFS[0]!.seatId], { accountId: ACCOUNT_B, purchaseSessionId: 'ps-b', session: resolved(w) }), 'SESSION_NOT_FOUND');
+    await rejects(w.run([SEAT_DEFS[0]!.seatId], { session: resolved(w, { eventId: w.otherEvent }) }), 'EVENT_MISMATCH');
+  });
+
+  test('BAT028_최대체류경계는_넘긴_세션에서도_다시_본다', async () => {
+    const w = await world();
+    await rejects(w.run([SEAT_DEFS[0]!.seatId], { session: resolved(w, { maxStayUntilMs: NOW }) }), 'SESSION_NOT_FOUND');
+    const r = await w.run([SEAT_DEFS[0]!.seatId], { session: resolved(w, { maxStayUntilMs: NOW + 1 }) });
+    expect(r.seatIds).toEqual([SEAT_DEFS[0]!.seatId]);
+  });
+
+  test('BAT028_세션을_넘기지_않으면_기존처럼_sessions.get을_한_번_부른다', async () => {
+    const w = await world();
+    const innerGet = w.sessions.get.bind(w.sessions);
+    let gets = 0;
+    w.sessions.get = async (id: string) => {
+      gets += 1;
+      return innerGet(id);
+    };
+    await w.run([SEAT_DEFS[0]!.seatId]);
+    expect(gets).toBe(1);
+  });
+});
+
+describe('HoldSeats.execute: 자동 배정(BUILD_ORDER HOT-080) [S-T19] [S-T20] [ASVS v5.0.0-2.2.1] [ASVS v5.0.0-2.2.2] [ASVS v5.0.0-2.2.3]', () => {
+  const auto = (over: Record<string, unknown> = {}) => ({ firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false, ...over });
+
+  test('연석 후보를 잡고 assignResult FIRST·mode AUTO로 시도 기록을 남긴다', async () => {
+    const w = await world();
+    const r = await w.run(undefined, { body: { auto: auto() } });
+    expect(r.assignResult).toBe('FIRST');
+    expect(r.seatIds).toEqual(['A01', 'A02']);
+    expect(w.attempts.records[0]).toMatchObject({ mode: 'AUTO', result: 'HELD', seatIds: ['A01', 'A02'], tierId: 'R', sectionId: 'SEC-A' });
+    // 직접 선택 홀드 경로는 부르지 않는다
+    expect(w.calls).toHaveLength(0);
+    expect([...w.ev().bits].sort((a, b) => a - b)).toEqual([0, 1]);
+  });
+
+  test('1순위가 모두 차면 2순위 등급으로 내려간다', async () => {
+    const w = await world();
+    for (let i = 0; i < 20; i++) w.ev().bits.add(i);
+    const r = await w.run(undefined, { body: { auto: auto({ secondTierId: 'S' }) } });
+    expect(r.assignResult).toBe('SECOND');
+    expect(r.seatIds).toEqual(['B01', 'B02']);
+  });
+
+  test('연석이 없고 분리 허용이면 분리 후보로 잡는다', async () => {
+    const w = await world();
+    for (const i of [0, 2, 4, 6, 8, 10, 12, 14, 16, 18]) w.ev().bits.add(i);
+    const r = await w.run(undefined, { body: { auto: auto({ allowSplit: true }) } });
+    expect(r.assignResult).toBe('FIRST_SPLIT');
+    expect(r.seatIds).toEqual(['A02', 'A04']);
+  });
+
+  test('후보가 모두 차면 409 manual-selection-required이고 아무 좌석도 잡지 않는다', async () => {
+    const w = await world();
+    for (let i = 0; i < 30; i++) w.ev().bits.add(i);
+    await rejects(w.run(undefined, { body: { auto: auto({ secondTierId: 'S' }) } }), 'MANUAL_SELECTION_REQUIRED');
+    expect(w.attempts.records.map((a) => a.result)).toEqual(['ERROR']);
+    expect(w.ev().bits.size).toBe(30);
+    expect(w.calls).toHaveLength(0);
+  });
+
+  test('같은 멱등 키·같은 조건이면 처음 응답을 재생하고 새 홀드를 만들지 않는다', async () => {
+    const w = await world();
+    const key = randomUUID();
+    const first = await w.run(undefined, { idempotencyKey: key, body: { auto: auto() } });
+    const second = await w.run(undefined, { idempotencyKey: key, body: { auto: auto() } });
+    expect(second).toEqual(first);
+    expect(w.ev().bits.size).toBe(2);
+    expect(w.attempts.records.filter((a) => a.result === 'HELD')).toHaveLength(1);
+  });
+
+  test('매수 초과·같은 등급·없는 등급·휠체어석 없는 등급을 가른다', async () => {
+    const w = await world();
+    await rejects(w.run(undefined, { body: { auto: auto({ count: 5 }) } }), 'QUOTA_EXCEEDED');
+    await rejects(w.run(undefined, { body: { auto: auto({ secondTierId: 'R' }) } }), 'AUTO_CONDITION_INVALID');
+    await rejects(w.run(undefined, { body: { auto: auto({ firstTierId: 'NOPE' }) } }), 'AUTO_TIER_UNKNOWN');
+    await rejects(w.run(undefined, { body: { auto: auto({ wheelchair: true }) } }), 'AUTO_CONDITION_INVALID');
+    expect(w.ev().bits.size).toBe(0);
+  });
+
+  test('자동 배정 커서 읽기가 좌석 Redis 일시 장애면 503(STORE_UNAVAILABLE)이고 좌석을 잡지 않는다', async () => {
+    const down = new SeatStoreUnavailable(new Error('down'));
+    const w = await world({ autoCursor: async () => Promise.reject(down) });
+    const e = await rejects(w.run(undefined, { body: { auto: auto() } }), 'STORE_UNAVAILABLE');
+    expect(e.details.cause ?? e.cause).toBe(down);
+    expect(w.ev().bits.size).toBe(0);
+  });
+});
+
+describe('HoldSeats.execute: 핫패스 구간 진단(BAT-027, HOT-462)', () => {
+  test('BAT027_ 성공과 409 경합을 각각 outcome으로 세고, 구간 시간(hold.total·hold.lua)을 남긴다', async () => {
+    const registry = new PlatformMetrics('purchase-svc').registry;
+    const hotPath = new HotPathMetrics('purchase-svc').register(registry);
+    let conflict = false;
+    const w = await world({
+      hotPath,
+      hold: async (i, { inner }) => (conflict ? { kind: 'CONFLICT', seatId: i.seats[0]!.seatId } : inner.hold(i)),
+    });
+
+    await w.run([SEAT_DEFS[0]!.seatId]);
+    conflict = true;
+    await rejects(w.run([SEAT_DEFS[0]!.seatId]), 'CONFLICT');
+
+    const text = await registry.metrics();
+    expect(text).toContain('hot_path_outcomes_total{service="purchase-svc",outcome="ok"} 1');
+    expect(text).toContain('hot_path_outcomes_total{service="purchase-svc",outcome="conflict"} 1');
+    expect(text).toContain('hot_path_stage_seconds_count{service="purchase-svc",stage="hold.total"} 2');
+    expect(text).toContain('hot_path_stage_seconds_count{service="purchase-svc",stage="hold.lua"} 2');
+    expect(text).toContain('hot_path_stage_seconds_count{service="purchase-svc",stage="hold.session"} 2');
+    // 계정·회차·좌석 ID는 이름표에 없다(카디널리티 규칙, docs/observability.md §8)
+    expect(text).not.toContain(ACCOUNT_A);
+    expect(text).not.toContain(w.eventId);
+    expect(text).not.toContain(SEAT_DEFS[0]!.seatId);
   });
 });

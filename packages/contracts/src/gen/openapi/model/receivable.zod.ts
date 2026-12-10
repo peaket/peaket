@@ -13,10 +13,15 @@ import * as zod from 'zod';
 
 export const Receivable = zod.object({
   "receivableId": zod.string().optional(),
+  "promoterId": zod.string().optional(),
+  "promoterName": zod.string().nullish().describe('파트너사 상호. payment-svc가 판매 승인 때 core promoter.legal_name을 복사한 seller_kyc.legal_name이다. 판매자 확인 전이거나 이름이 없으면 null이고, 화면은 promoterId를 대신 보인다(F-07-15-partner)'),
+  "pg": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish(),
   "cause": zod.enum(['REFUND_AFTER_PAYOUT', 'CHARGEBACK', 'COMPENSATION_ADVANCE', 'NEGATIVE_STATEMENT']).optional(),
+  "eventId": zod.string().nullish(),
   "amount": zod.int().optional(),
   "remaining": zod.int().optional(),
-  "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional()
+  "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional().describe('미수금이 생긴 시각. settlement §7의 청구·보증 30일 유예를 셈하는 기준이다(더하기만 하는 읽기 전용 칸, F-07-15-scr049)')
 }).describe('미수금(상계 → 보증 → 청구)')
 
 export type Receivable = zod.input<typeof Receivable>;

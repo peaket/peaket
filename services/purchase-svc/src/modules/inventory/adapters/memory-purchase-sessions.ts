@@ -1,8 +1,8 @@
-// 시험용 구매 세션 대역. 실제 구매 세션(s:session:{sid}, 입장 토큰 jti → s:jti, PurchaseSessionStarted)은 PRF-135다.
-// 플랫폼 구매 요청 인증 훅의 포트(resolve·advance)와 inventory의 세션 읽기(get)를 함께 맡는다.
+// 시험용 구매 세션 대역. 실제 구매 세션(s:jti·s:session, 입장 토큰 확인, SESSION_STARTED)은 stored-purchase-sessions.ts·redis-purchase-sessions.ts다(PRF-136).
+// 플랫폼 구매 요청 인증 훅의 포트(resolve·advance)와 inventory의 세션 읽기(get)를 함께 맡는 PurchaseSessionAccess 면은 둘이 같다.
 import type { Principal, PurchaseSession, PurchaseSessionPort } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
-import type { PurchaseSessionInfo, PurchaseSessions } from '../domain/ports.js';
+import { PURCHASE_SESSION_INFO, type PurchaseSessionInfo, type PurchaseSessions } from '../domain/ports.js';
 
 /** 구매 세션 구현이 함께 맡는 두 면: 플랫폼 구매 요청 인증 훅의 포트(resolve·advance)와 inventory의 세션 읽기(get) */
 export type PurchaseSessionAccess = PurchaseSessions & PurchaseSessionPort;
@@ -42,9 +42,17 @@ export class MemoryPurchaseSessions implements PurchaseSessionAccess {
   }
 
   /** 플랫폼 포트: principal의 계정·로그인 세션에 열린 구매 세션이 있으면 { ref: sessionId, key }, 없으면 undefined(가드가 401) */
-  async resolve(_request: FastifyRequest, principal: Principal): Promise<PurchaseSession | undefined> {
+  async resolve(request: FastifyRequest, principal: Principal): Promise<PurchaseSession | undefined> {
     for (const s of this.#sessions.values()) {
-      if (s.accountId === principal.accountId && s.loginSessionId === principal.sessionId) return { ref: s.sessionId, key: s.key };
+      if (s.accountId !== principal.accountId || s.loginSessionId !== principal.sessionId) continue;
+      (request as unknown as Record<symbol, PurchaseSessionInfo | undefined>)[PURCHASE_SESSION_INFO] = {
+        sessionId: s.sessionId,
+        accountId: s.accountId,
+        eventId: s.eventId,
+        journeyId: s.journeyId,
+        ...(s.priorityGrantId !== undefined ? { priorityGrantId: s.priorityGrantId } : {}),
+      };
+      return { ref: s.sessionId, key: s.key };
     }
     return undefined;
   }
@@ -60,16 +68,8 @@ export class MemoryPurchaseSessions implements PurchaseSessionAccess {
   /** 열린 세션의 상태(PurchaseSessionInfo 칸만, 사본). 없거나 끝났으면 undefined */
   async get(sessionId: string): Promise<PurchaseSessionInfo | undefined> {
     const s = this.#sessions.get(sessionId);
-    return s ? { sessionId: s.sessionId, accountId: s.accountId, eventId: s.eventId, journeyId: s.journeyId } : undefined;
+    return s
+      ? { sessionId: s.sessionId, accountId: s.accountId, eventId: s.eventId, journeyId: s.journeyId, ...(s.priorityGrantId !== undefined ? { priorityGrantId: s.priorityGrantId } : {}) }
+      : undefined;
   }
 }
-
-/**
- * 구매 세션이 아직 없는 운영 조립(PRF-130 ①의 main.ts)용: 어떤 요청에도 구매 세션이 없다. 그래서 @PurchaseSigned 경로는 모두 401이다.
- * 실제 구매 세션 저장소(PRF-135)가 생기면 바꾼다
- */
-export const unavailablePurchaseSessions: PurchaseSessionAccess = {
-  resolve: async () => undefined,
-  advance: async () => false,
-  get: async () => undefined,
-};

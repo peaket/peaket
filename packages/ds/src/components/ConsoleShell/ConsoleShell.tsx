@@ -6,6 +6,7 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { renderLinkOrAnchor, type RenderLink } from '../../lib/link';
 import { cx } from '../../lib/cx';
+import { useStickyInset } from '../../lib/sticky-inset';
 
 export type ConsoleLayout = 'desktop' | 'tablet' | 'phone';
 export type ConsoleRole = 'viewer' | 'operator' | 'commander' | 'cs_agent' | 'cs_lead';
@@ -104,6 +105,8 @@ export function ConsoleShell(props: ConsoleShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(!!props.defaultDrawerOpen);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const compact = layout !== 'desktop';
+  // 휴대폰 아래 탭바는 고정 띠라, 그려진 높이만큼 문서 아래 스크롤 여백을 둔다(docs/frontend.md §5.11, WCAG 2.4.11). 탭바가 빠지면 여백도 지운다
+  const tabbarInset = useStickyInset('bottom');
   // 위 상태 바의 경보·자동 조치·승인 묶음도 앱 라우터 링크로 그린다(페이지 전체를 다시 불러오지 않는다). 모양은 클래스로 준다
   const link = (href: string, children: ReactNode, extra?: { className?: string; label?: string; current?: boolean }) => {
     return renderLinkOrAnchor(renderLink, {
@@ -115,15 +118,16 @@ export function ConsoleShell(props: ConsoleShellProps) {
     });
   };
 
-  const alertsLabel = `경보 패널: SEV1 ${props.alerts.sev1}건, SEV2 ${props.alerts.sev2}건, SEV3 ${props.alerts.sev3}건${props.alerts.note ? `. ${props.alerts.note}` : ''}`;
+  // 이름은 보이는 글(배지)에서 나오게 aria-label을 두지 않고, 갈 곳은 화면 낭독기만 읽는 보조 글로 덧붙인다(WCAG 2.5.3 이름표 안의 글)
   const alertBadges = link(
     props.alerts.href,
     <>
       <span className="badge badge-danger">SEV1 {props.alerts.sev1}</span>
       <span className="badge badge-warning">SEV2 {props.alerts.sev2}</span>
       <span className="badge">SEV3 {props.alerts.sev3}</span>
+      <span className="sr-only">, 경보 패널{props.alerts.note ? `. ${props.alerts.note}` : ''}</span>
     </>,
-    { className: 'row gap-1 text-inherit', label: alertsLabel },
+    { className: 'row gap-1 text-inherit' },
   );
   const auto =
     props.autoActions && props.autoActions.count > 0
@@ -243,7 +247,7 @@ export function ConsoleShell(props: ConsoleShellProps) {
         {props.children}
       </main>
       {layout === 'phone' ? (
-        <nav className="cs-tabbar" aria-label="관제 주요 메뉴">
+        <nav ref={tabbarInset} className="cs-tabbar" aria-label="관제 주요 메뉴">
           {props.tabs.map((t) =>
             t.key === 'menu' ? (
               <a
@@ -428,15 +432,18 @@ function AccountMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        aria-label={compact ? `계정 메뉴: ${user.name} ${user.role}(내 계정·로그아웃)` : '계정 메뉴(내 계정·로그아웃)'}
-        onClick={() => setOpen((v) => !v)}
+                onClick={() => setOpen((v) => !v)}
       >
-        <span className="avatar">{user.initial}</span>
+        <span className="avatar" aria-hidden="true">{user.initial}</span>
         {compact ? (
-          <span className="badge badge-outline">{user.role}</span>
+          <>
+            <span className="badge badge-outline">{user.role}</span>
+            <span className="sr-only"> {user.name} 계정 메뉴(내 계정·로그아웃)</span>
+          </>
         ) : (
           <>
             {user.name}
+            <span className="sr-only"> 계정 메뉴(내 계정·로그아웃)</span>
             <i className="ic ic-chevron-down" aria-hidden="true" />
           </>
         )}

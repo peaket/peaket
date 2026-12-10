@@ -1,10 +1,56 @@
 'use client';
 // SCR-013 마이 티켓의 작은 상호작용 부품(복사·상태로 이동하는 버튼·토스트 버튼·부스 재발급 대조 동의·결제자에게 돌려주기).
 // 퍼블리싱 단계라 서버 호출 없이, 흐름의 다음 상태(?state=)로 옮기거나 토스트로 결과를 보인다(ADR-0170).
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ComponentType, type ReactNode } from 'react';
 import { WebShellModal } from '@peaket/ds/WebShell';
+import type { DeviceQrProps, DeviceQrSnapshot } from '@/features/wallet-device-key/ui/DeviceQr';
+import type { OfflineBannerProps } from '@/features/wallet-device-key/ui/OfflineBanner';
+import { deviceKeyRegistrationAvailable } from '@/features/wallet-device-key/browser';
+import { afterLoad } from '@/shared/lib/after-load';
 import { useToast } from '@/shared/ui/toast';
+
+// 월렛의 무거운 클라이언트 조각(QR·오프라인 배너)을 첫 화면 번들에서 뺀다(R-562).
+// next/dynamic의 런타임을 첫 묶음에 넣지 않으려고 import()와 상태만 쓴다.
+// 첫 화면은 서버가 그린 QR 뼈대·안내로 그리고, 무거운 조각은 첫 화면이 다 그려진(load) 뒤에 받는다(BAT-177).
+function useLazyComponent<P>(load: () => Promise<ComponentType<P>>): ComponentType<P> | null {
+  const [Component, setComponent] = useState<ComponentType<P> | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const cancel = afterLoad(() => {
+      void load()
+        .then((loaded) => {
+          if (!cancelled) setComponent(() => loaded);
+        })
+        .catch(() => {
+          // 청크를 받지 못하면 화면을 막지 않는다. 다음 방문에서 다시 시도한다.
+        });
+    });
+    return () => {
+      cancelled = true;
+      cancel();
+    };
+  }, [load]);
+  return Component;
+}
+
+const loadDeviceQr = () => import('@/features/wallet-device-key/ui/DeviceQr').then((m) => m.DeviceQr);
+const loadOfflineBanner = () => import('@/features/wallet-device-key/ui/OfflineBanner').then((m) => m.OfflineBanner);
+
+export function DeviceQrLazy({ fallback, ...props }: DeviceQrProps & { fallback?: ReactNode }) {
+  const Component = useLazyComponent(loadDeviceQr);
+  if (!Component) return <>{fallback}</>;
+  return <Component {...props} />;
+}
+
+export function OfflineBannerLazy(props: OfflineBannerProps) {
+  const Component = useLazyComponent(loadOfflineBanner);
+  if (!Component) return <div style={{ height: 40 }} aria-hidden="true" />;
+  return <Component {...props} />;
+}
+
+export type { DeviceQrProps, DeviceQrSnapshot, OfflineBannerProps };
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -131,11 +177,41 @@ export function ReturnToPayerButton({
 }
 
 /**
- * 부스 재발급 1/3단계: 본인확인 결과 대조 동의(d5 §5.13 저장소 유실·입장 시작 뒤 → 대조 목적 동의 → SCR-006 → 부스 코드).
+ * 부스 재발급 1/3단계. 팬 API 주소가 있는 빌드는 별도 경로(/my/tickets/[ticketId]/reissue)로 보내고,
+ * 주소가 없는 디자인 미리보기만 다음 상태로 옮기는 예전 시트를 쓴다.
+ * 실제 흐름(BoothReissueLive)은 월렛 첫 화면 번들에서 빼고 그 경로만 가져간다(CIFIX-WB ⑥, 소유자 결정 H-1).
+ */
+export function BoothReissue({
+  seat,
+  showButton,
+  initialOpen,
+  nextHref,
+  ticketId,
+}: {
+  seat: string;
+  showButton: boolean;
+  initialOpen: boolean;
+  nextHref: string;
+  ticketId: string;
+}) {
+  if (!deviceKeyRegistrationAvailable()) {
+    return <BoothReissuePreview seat={seat} showButton={showButton} initialOpen={initialOpen} nextHref={nextHref} />;
+  }
+  const reissueHref = `/my/tickets/${encodeURIComponent(ticketId)}/reissue`;
+  return (
+    <Link className={showButton ? 'btn btn-secondary btn-lg btn-block' : 'link-more'} href={reissueHref} prefetch={false} aria-label={`${seat} 부스 재발급 요청`}>
+      부스 재발급 요청
+      {showButton ? null : <i className="ic ic-chevron-right" aria-hidden="true" />}
+    </Link>
+  );
+}
+
+/**
+ * 부스 재발급 1/3단계(디자인 미리보기): 본인확인 결과 대조 동의(d5 §5.13 저장소 유실·입장 시작 뒤 → 대조 목적 동의 → SCR-006 → 부스 코드).
  * 휴대폰은 아래 시트(보드 m), 태블릿·데스크톱은 가운데 대화상자(보드 t·d, 최대 폭 520). 동의에 체크해야 [동의하고 휴대폰 본인확인]이 눌린다.
  * 퍼블리싱 단계라 본인확인 창(SCR-006) 없이 다음 단계인 부스 코드 상태로 옮긴다.
  */
-export function BoothReissue({
+function BoothReissuePreview({
   seat,
   showButton,
   initialOpen,

@@ -1,6 +1,7 @@
 # 로컬 관측 최소(docs/observability.md §3 '로컬 관측 최소와 템플릿 대시보드', wbs 1.3.1, BUILD_ORDER BSL-070).
 # 운영 관측 스택(wbs 4.1.x) 전에 로컬 측정과 개발에서 서비스 템플릿 지표를 보고 collect.py --prom-url로 읽는다.
-# 올리기: node tools/local/cluster.mjs observability (대시보드 ConfigMap과 Grafana 관리자 Secret은 그 명령이 만든다)
+# 올리기: node tools/local/cluster.mjs observability (Grafana 관리자 Secret, 대시보드 ConfigMap(deploy/local/dashboards/),
+# 프로비저닝 ConfigMap(deploy/platform/observability/grafana/provisioning/의 datasources.yaml·dashboards.yaml)은 그 명령이 만든다. ADR-0356 결정 1·2)
 # 이미지는 다이제스트로 고정한다(2026-11-02 확인). 둘 다 클러스터 안 주소만 갖는다.
 apiVersion: v1
 kind: Namespace
@@ -46,6 +47,10 @@ data:
     global:
       scrape_interval: 5s
       evaluation_interval: 5s
+    # F-01-5(INF-040): 로컬 Prometheus가 SLO 기록 규칙을 실제로 싣는다. 아래 rules.yaml은
+    # deploy/platform/observability/rules/slo-onsale.yaml의 부분집합이고, 같은 ConfigMap의 다른 키로 마운트된다.
+    rule_files:
+      - /etc/prometheus/rules.yaml
     scrape_configs:
       # 주석 prometheus.io/scrape: "true"를 단 파드만(공용 서비스 차트가 관리 포트에 단다)
       - job_name: pods
@@ -56,6 +61,11 @@ data:
           - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
             action: keep
             regex: "true"
+          # 화면 텔레메트리 수집기는 아래 telemetry-ingest 일이 따로 긁는다. 같은 파드를 두 일이 긁으면 겹친 app 라벨이
+          # exported_app으로 밀려 지표의 화면 앱 라벨(app=web…)이 사라진다(ADR-0439, 계획 §4 가)
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            action: drop
+            regex: telemetry-ingest
           - source_labels: [__meta_kubernetes_pod_phase]
             action: drop
             regex: (Pending|Succeeded|Failed)
@@ -77,6 +87,204 @@ data:
             target_label: app
           - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
             target_label: component
+      # 화면 텔레메트리 수집기(F-01-12, ADR-0439): 지표가 화면 앱 라벨 app(web·partner·console·scanner)을 이미 싣는다.
+      # 파드 라벨에서 옮긴 app(telemetry-ingest)이 그것을 덮지 않게 honor_labels: true로 따로 긁는다(계획 §4 가).
+      # 위 pods 일은 이 파드를 drop한다. 대상 namespace·pod·component는 수집기 지표에 같은 이름이 없어 그대로 붙는다
+      - job_name: telemetry-ingest
+        scrape_interval: 5s
+        honor_labels: true
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            action: keep
+            regex: telemetry-ingest
+          - source_labels: [__meta_kubernetes_pod_phase]
+            action: drop
+            regex: (Pending|Succeeded|Failed)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
+            target_label: component
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            target_label: app
+  # F-01-5(INF-040): 로컬에서 평가할 SLO 기록 규칙의 부분집합. 원천(deploy/platform/observability/rules/slo-onsale.yaml)과
+  # record·expr·labels가 같아야 하고(정적 시험이 대조한다), 여기서는 입장 제어가 읽는 다운스트림 p99·오류율과 목표 상수만 싣는다.
+  # 운영 판은 Prometheus Operator의 PrometheusRule CRD로 싣고, 로컬에는 Operator가 없어 이 파일로 편다.
+  rules.yaml: |
+    groups:
+      - name: peaket-local-slo
+        interval: 5s
+        rules:
+          - record: peaket:slo_error_budget:ratio
+            expr: vector(1 - 0.9995)
+            labels:
+              journey: hold
+          - record: peaket:slo_error_budget:ratio
+            expr: vector(1 - 0.9995)
+            labels:
+              journey: payment_accept
+          - record: peaket:slo_error_budget:ratio
+            expr: vector(1 - 0.9995)
+            labels:
+              journey: payment_confirm
+          - record: peaket:slo_error_budget:ratio
+            expr: vector(1 - 0.99)
+            labels:
+              journey: seat_status
+          - record: peaket:slo_error_budget:ratio
+            expr: vector(1 - 0.999)
+            labels:
+              journey: queue_entry
+          - record: peaket:admission:downstream_p99_seconds:30s
+            expr: |
+              (
+                  histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{service="purchase-svc",route!="/v1/orders/{orderId}/payment-status"}[30s])))
+                  and on() (sum(rate(http_server_request_duration_seconds_count{service="purchase-svc",route!="/v1/orders/{orderId}/payment-status"}[30s])) > 0)
+                or vector(0)
+              )
+              and on() (max(up{app="purchase-svc"}) == 1)
+          - record: peaket:admission:downstream_error_ratio:30s
+            expr: |
+              (
+                  sum(rate(http_server_request_duration_seconds_count{service="purchase-svc",route!="/v1/orders/{orderId}/payment-status",status_class="5xx"}[30s]))
+                / (sum(rate(http_server_request_duration_seconds_count{service="purchase-svc",route!="/v1/orders/{orderId}/payment-status"}[30s])) > 0)
+                or vector(0)
+              )
+              and on() (max(up{app="purchase-svc"}) == 1)
+      # OPS-460 T1: 아래 peaket-local-alerts는 deploy/platform/observability/alerts/ops-100.yaml 경보의 부분집합이다.
+      # 로컬 무대 서비스가 실제로 내는 지표를 읽는 경보만 글자까지 같게 옮겼다(V-T55 ②). 운영·스테이징 전용 ops-100-deployed.yaml은 싣지 않는다.
+      - name: peaket-local-alerts
+        interval: 30s
+        rules:
+          - alert: payment_pg_throttled_first
+            expr: sum by (pg) (increase(pg_throttled_total{first="true"}[1m])) > 0
+            for: 0m
+            labels:
+              severity: sev2
+              kind: cause
+              dependency: payment-gateway
+            annotations:
+              summary: 결제사 {{ $labels.pg }}가 첫 승인 호출을 429로 거절했다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-07
+              dashboard_url: /d/peaket-svc-payment-svc
+              description: 결제사 한도 초과 응답을 첫 승인 호출에서 받았다. 채널 상한을 낮추는 판단은 첫 호출의 429로만 하고(기술 검토 높음-16), ADR-0036의 추정 상한을 다시 본다.
+          - alert: queue_admit_before_turn
+            expr: sum(increase(queue_admit_before_turn_total[5m])) > 0
+            for: 0m
+            labels:
+              severity: sev1
+              kind: invariant
+            annotations:
+              summary: 차례 전 입장이 발생했다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-36
+              dashboard_url: /d/peaket-svc-admission-ctrl
+              description: 입장 Lua가 이미 막으므로 늘 0이어야 하는 값이다. 리더 펜싱 실패나 입장 토큰 위조처럼 많은 사람에게 번질 수 있는 결함의 신호다(POL-029, RB-36).
+          - alert: admission_budget_reduction_executed
+            expr: sum(increase(admission_target_decrease_total{reason="budget_50"}[5m])) > 0
+            for: 0m
+            labels:
+              severity: sev2
+              kind: control
+            annotations:
+              summary: 예산 50% 감축이 실행됐다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-09
+              dashboard_url: /d/peaket-svc-admission-ctrl
+              description: 연동 여정의 예산이 50% 소진선에 닿아 동시 입장 목표를 줄였다(ADR-0077). 사용자 용량을 줄이는 자동 보호 조치라 SEV2다. 인시던트 선언 기준(온세일 예산 50% 이상 사용)과 함께 본다.
+          - alert: payment_result_pull_used
+            expr: sum(increase(payment_result_pulled_total[1m])) > 0
+            for: 0m
+            labels:
+              severity: sev3
+              kind: cause
+              dependency: kafka-trade
+            annotations:
+              summary: 결제 결과를 당기기로 반영했다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-39
+              dashboard_url: /d/peaket-svc-payment-svc
+              description: 결과 사건이 5초 [가정] 안에 오지 않아 purchase-svc가 payment-svc에 직접 물었다(ADR-0140). 평소에는 1초 안에 오므로 당기기는 거의 돌지 않는다. 사건 길은 RB-39·RB-11로 고친다.
+          - alert: payment_result_pull_failed
+            expr: sum(increase(payment_result_pull_failures_total[1m])) > 0
+            for: 1m
+            labels:
+              severity: sev2
+              kind: cause
+              dependency: payment-svc
+            annotations:
+              summary: 결제 결과 조회 BatchGetPayments가 1분 넘게 실패한다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-11
+              dashboard_url: /d/peaket-svc-payment-svc
+              description: 당기기 조회가 차단기 열림·마감 초과·gRPC 오류·모양 어긋남으로 실패한 채 1분 이어졌다. 결제 확정이 늦어진다.
+          - alert: consumer_held_events_trade
+            expr: max by (service) (consumer_held_events{topic=~"trade\\.payments|trade\\.orders"}) > 0
+            for: 1m
+            labels:
+              severity: sev2
+              kind: cause
+              dependency: kafka-trade
+            annotations:
+              summary: "{{ $labels.service }}의 결제·주문 토픽에 보류 사건이 있다"
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-11
+              dashboard_url: /d/peaket-observability-pipeline
+              description: 처리하지 못해 서비스 DB의 보류 표로 옮긴 사건이 1건 이상이다(ADR-0142). 같은 업무 키의 뒤 사건도 함께 보류된다. RB-11로 다시 처리한다.
+          - alert: consumer_held_events_other
+            expr: max by (service) (consumer_held_events{topic!~"trade\\.payments|trade\\.orders"}) > 0
+            for: 1m
+            labels:
+              severity: sev3
+              kind: cause
+              dependency: kafka-telemetry
+            annotations:
+              summary: "{{ $labels.service }}의 토픽에 보류 사건이 있다"
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-11
+              dashboard_url: /d/peaket-observability-pipeline
+              description: 결제·주문 밖의 토픽에서 처리하지 못한 사건이 1건 이상이다(ADR-0142). 보류가 온세일 한 번에 10건 [가정]을 넘으면 재시도 횟수와 실패 분류를 다시 본다.
+          - alert: rt_degraded
+            expr: rt_degraded == 1
+            for: 0m
+            labels:
+              severity: sev3
+              kind: hygiene
+            annotations:
+              summary: 관제 실시간 표가 Degraded다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-34
+              dashboard_url: /d/peaket-observability-pipeline
+              description: 신선도 1분 p95가 5초를 넘는 상태가 3분 넘게 이어져 패널이 Prometheus 대체 표시로 바뀌었다(ADR-0071). 작업자는 늦은 사건과 실패한 묶음을 버리지 않으므로 막힘은 신선도로 드러난다.
+          - alert: rt_trade_gap_events
+            expr: rt_trade_gap_events > 0
+            for: 0m
+            labels:
+              severity: sev3
+              kind: hygiene
+            annotations:
+              summary: 관제 실시간 표에서 거래 사건이 60초 넘게 끊긴 회차가 있다
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/infra.md#rb-34
+              dashboard_url: /d/peaket-observability-pipeline
+              description: 판매 중인 회차의 거래 사건이 60초 넘게 비었다(C-T37). 심장 박동은 텔레메트리 쪽이라 이 끊김을 보지 못한다. 작업자 복구는 RB-34를 따른다.
+          - alert: inv_ref_missing_rising
+            expr: |
+              sum by (service) (
+                rate(inv_ref_missing_total{reason=~"KMS_ERROR|THROTTLED|NO_KEY"}[5m])
+                unless
+                inv_ref_missing_total{service="payment-svc",label="pay",reason="NO_KEY"}
+              ) > 0
+            for: 5m
+            labels:
+              severity: sev3
+              kind: cause
+              dependency: kms
+            annotations:
+              summary: "{{ $labels.service }}의 조사용 가명 계산 실패가 5분 넘게 늘고 있다"
+              runbook_url: https://github.com/peaket/peaket/blob/develop/docs/security/secrets-and-keys.md
+              dashboard_url: /d/peaket-observability-pipeline
+              description: 조사용 가명 계산 실패(KMS 오류·요청 한도·열쇠 없음)가 5분 동안 늘었다. 원인(reason)과 대상(label)은 조사 패널에서 본다. 5분 [가정]은 같은 갈래 신호의 관례다.
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -96,7 +304,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: prometheus
-          image: prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+          image: prom/prometheus:v3.14.0@sha256:e906cef998316bbe319f98711e1b4d8613ad37e14b08ff831d7036e77b7464f9
           args:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus
@@ -134,33 +342,6 @@ spec:
   ports:
     - { name: http, port: 9090, targetPort: http }
 ---
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: grafana-provisioning
-  namespace: observability
-data:
-  datasources.yaml: |
-    apiVersion: 1
-    datasources:
-      - name: Prometheus
-        uid: prometheus
-        type: prometheus
-        access: proxy
-        url: http://prometheus.observability.svc:9090
-        isDefault: true
-        editable: false
-  dashboards.yaml: |
-    apiVersion: 1
-    providers:
-      - name: peaket
-        folder: PEAKET
-        type: file
-        disableDeletion: true
-        allowUiUpdates: false
-        options:
-          path: /var/lib/grafana/dashboards
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -177,13 +358,43 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, runAsUser: 472, runAsGroup: 472, fsGroup: 472, seccompProfile: { type: RuntimeDefault } }
+      # 시작 전에 펼친다: ① 대시보드 ConfigMap의 '<폴더>__<파일>' 키를 /var/lib/grafana/dashboards/<폴더>/<파일>로(ConfigMap 키에는 /를 못 쓴다)
+      # ② 프로비저닝은 기본 조직(orgId 1) 몫만(*.base.yaml). 제한 조직은 Grafana가 뜬 뒤 조직을 만들고(tools/local/grafana-access.mjs)
+      #    전체 파일로 바꿔 다시 읽힌다(cluster.mjs observability). 없는 조직의 orgId를 적은 프로비저닝은 Grafana 시작을 실패시킨다
+      initContainers:
+        - name: unpack
+          image: grafana/grafana:13.2.5@sha256:ffeeebf613b00fede764821c5e5b1545fb376aba561ae91c488e91f219adb25a
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              mkdir -p /work/provisioning/datasources /work/provisioning/dashboards /work/dashboards
+              cp /src/provisioning/datasources.base.yaml /work/provisioning/datasources/datasources.yaml
+              cp /src/provisioning/dashboards.base.yaml /work/provisioning/dashboards/dashboards.yaml
+              for f in /src/dashboards/*__*.json; do
+                b=$(basename "$f"); d="${b%%__*}"
+                mkdir -p "/work/dashboards/$d"
+                cp "$f" "/work/dashboards/$d/${b#*__}"
+              done
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: provisioning-src, mountPath: /src/provisioning, readOnly: true }
+            - { name: dashboards-src, mountPath: /src/dashboards, readOnly: true }
+            - { name: provisioning, mountPath: /work/provisioning }
+            - { name: dashboards, mountPath: /work/dashboards }
       containers:
         - name: grafana
-          image: grafana/grafana:13.2.5@sha256:9f7aa1e1e3246aade5792d35a738049f7f32f89cd51d1956cf426a4e86268a84
+          image: grafana/grafana:13.2.5@sha256:ffeeebf613b00fede764821c5e5b1545fb376aba561ae91c488e91f219adb25a
           env:
             # 익명 보기만 연다. 로그인 화면을 끄고, 관리자 비밀번호는 cluster.mjs가 만든 Secret에서만 받는다
             - { name: GF_AUTH_ANONYMOUS_ENABLED, value: "true" }
             - { name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Viewer }
+            # 익명 보기는 기본 조직(access.yaml의 1번 조직 이름. grafana-access.mjs가 1번 조직 이름을 바꾼다)
+            - { name: GF_AUTH_ANONYMOUS_ORG_NAME, value: PEAKET 관측 }
             - { name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true" }
             - { name: GF_SECURITY_ADMIN_USER, value: admin }
             - name: GF_SECURITY_ADMIN_PASSWORD
@@ -202,17 +413,23 @@ spec:
             limits: { memory: 512Mi }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           volumeMounts:
-            - { name: provisioning, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml, readOnly: true }
-            - { name: provisioning, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml, readOnly: true }
+            # 프로비저닝(펼친 사본, 제한 조직을 더할 때 전체 파일로 바꿔 쓴다)과 그 원본(ConfigMap)
+            - { name: provisioning, mountPath: /etc/grafana/provisioning }
+            - { name: provisioning-src, mountPath: /etc/peaket/provisioning, readOnly: true }
             - { name: dashboards, mountPath: /var/lib/grafana/dashboards, readOnly: true }
             - { name: data, mountPath: /var/lib/grafana }
             - { name: tmp, mountPath: /tmp }
       volumes:
-        - name: provisioning
+        # cluster.mjs observability가 deploy/platform/observability/grafana/provisioning/으로 만든다(기본 조직 몫 *.base.yaml과 전체)
+        - name: provisioning-src
           configMap: { name: grafana-provisioning }
-        # cluster.mjs observability가 deploy/local/dashboards/*.json으로 만든다
-        - name: dashboards
+        # cluster.mjs observability가 deploy/local/dashboards/<폴더>/<파일>.json으로 만든다(키 '<폴더>__<파일>.json')
+        - name: dashboards-src
           configMap: { name: grafana-dashboards }
+        - name: provisioning
+          emptyDir: {}
+        - name: dashboards
+          emptyDir: {}
         - name: data
           emptyDir: {}
         - name: tmp

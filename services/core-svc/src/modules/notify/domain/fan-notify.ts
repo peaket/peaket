@@ -1,0 +1,580 @@
+// BAT-455 GAT-250 팬 알림의 순수 규칙: 신청 상태·문구 변수·재시도·밤 판정·수신 거부 토큰·웹 푸시 주소·키.
+// 정본: docs/features/notify.md §3·§4·§7·§10, docs/security/asvs/notify.md, ADR-0109·0155.
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
+
+export type SubscriptionKind = 'OPEN' | 'CANCELLATION';
+export type SubscriptionStatus = 'ACTIVE' | 'ENDED';
+export type SubscriptionEndReason = 'SENT_MAX' | 'BOOKED' | 'SALE_ENDED';
+export type NotificationChannel = 'EMAIL' | 'WEB_PUSH' | 'ALIMTALK' | 'SMS';
+/**
+ * 발송 원장에 적는 실제 채널(F-06-9 GAT-252 T1, notify §4.9.3). 작업은 SMS 하나지만 90바이트를 넘겨
+ * 나간 문자는 LMS이고, 원장은 예산을 45원으로 세도록 실제 채널을 그대로 적는다. API 응답에서는 SMS로 접는다
+ */
+export type NotificationDeliveryChannel = NotificationChannel | 'LMS';
+export type JobStatus = 'PENDING' | 'RETRYING' | 'DEAD';
+export type DeliveryStatus = 'PENDING' | 'SENT' | 'FAILED' | 'DEAD' | 'EXPIRED';
+/** 제공자 결과(notify §4.9.3). FAILED는 Solapi 3xxx처럼 제공자가 끝난 실패를 알린 경우다 */
+export type ProviderStatus = 'ACCEPTED' | 'DELIVERED' | 'BOUNCED' | 'COMPLAINED' | 'REJECTED' | 'DELAYED' | 'FAILED' | 'UNKNOWN';
+/**
+ * 알림이 끝내 닿지 못한 까닭(notify §4.10.1). BOUNCED는 영구 반송, COMPLAINED는 스팸 신고다.
+ * DEAD·EXPIRED는 우리 발송기가 다시 보내기를 끝냈을 때다. FAILED는 건을 열지 않는다(다시 보내기 대상도 아니다).
+ */
+export type NotifyCsCaseReason = 'BOUNCED' | 'COMPLAINED' | 'DEAD' | 'EXPIRED';
+export type PushService = 'FCM' | 'MOZILLA' | 'APPLE' | 'WNS';
+export type FanNoticeKind =
+  | 'BOOKING_CONFIRMED'
+  | 'EVENT_CANCELLATION_CONFIRMED'
+  | 'EVENT_POSTPONED'
+  | 'REFUNDED'
+  | 'REFUND_FAILED'
+  | 'LOGIN_METHOD_LINKED'
+  | 'LOGIN_METHOD_UNLINKED'
+  | 'ACCOUNT_MERGED'
+  | 'DEVICE_KEY_REISSUED'
+  | 'DEVICE_KEY_LATE_ISSUE'
+  | 'TRANSFER_OFFERED'
+  | 'TRANSFER_ACCEPTED'
+  | 'TRANSFER_REJECTED'
+  | 'TRANSFER_WITHDRAWN'
+  | 'TRANSFER_EXPIRED'
+  | 'TICKET_RETURNED'
+  | 'TRANSFER_WEAK_REAUTH'
+  | 'INQUIRY_REPLIED'
+  | 'OPEN_LOBBY'
+  | 'OPEN_VERIFY'
+  | 'CANCELLATION_ALERT'
+  | 'WALLET_OPEN_REMINDER'
+  | 'ACCOUNT_MERGED_ABSORBED'
+  | 'AD';
+
+export const SUBSCRIPTION_LIMIT = 200;
+export const PUSH_SUBSCRIPTION_LIMIT = 10;
+export const NOTIFY_LEASE_MS = 120_000;
+// 부하를 받는 워커 바퀴(notify §4.1, 값은 그 줄의 [가정]). 이 값으로 파드 하나가 예매 확정 부하(§4.10.4)를 받는지는 N-T32 부하 측정이 본다
+/** 워커 바퀴 간격 */
+export const NOTIFY_ROUND_INTERVAL_MS = 5_000;
+/** 한 번에 집는 보낼 때가 된 행 수. 이보다 적게 집히면 그 바퀴를 멈춘다 */
+export const NOTIFY_LEASE_BATCH = 50;
+/** 한 바퀴에 쓰는 시간. 다 쓰면 새로 집지 않고 손대지 않은 행은 임대만 푼다 */
+export const NOTIFY_ROUND_BUDGET_MS = 4_000;
+/** 한 묶음에서 함께 보내는 수 */
+export const NOTIFY_SEND_CONCURRENCY = 8;
+/** 우리 쪽 초당 한도에 막힌 작업을 미루는 시간(시도로 세지 않는다) */
+export const NOTIFY_LOCAL_LIMIT_DEFER_MS = 1_000;
+export const NOTIFY_MAX_ATTEMPTS = 6;
+/** 21:00~08:00 KST에 광고를 보내지 못하게 막은 수(notify §11) */
+export const NOTIFY_SUPPRESSED_METRIC = 'notify_suppressed_total';
+/** 이메일·푸시 재시도 간격(1분·5분·30분·2시간·6시간·12시간 [가정], notify §10) */
+const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_000, 43_200_000] as const;
+export const notificationRetryDelayMs = (attempt: number): number => RETRY_DELAYS_MS[Math.max(0, Math.min(RETRY_DELAYS_MS.length - 1, attempt - 1))]!;
+/** CS 건 열기의 최대 시도. 8번째 실패는 DEAD로 끝낸다(notify §4.10.1, F-06-9 GAT-252-cs) */
+export const CS_CASE_MAX_ATTEMPTS = 8;
+/** CS 건 열기 재시도 간격(30초·1분·5분·30분·2시간·6시간·12시간 [가정]) */
+const CS_CASE_RETRY_DELAYS_MS = [30_000, 60_000, 300_000, 1_800_000, 7_200_000, 21_600_000, 43_200_000] as const;
+export const csCaseRetryDelayMs = (attempt: number): number => CS_CASE_RETRY_DELAYS_MS[Math.max(0, Math.min(CS_CASE_RETRY_DELAYS_MS.length - 1, attempt - 1))]!;
+/** ops `cs_case_request.event_key`와 같은 값. 같은 배송은 한 건이다 */
+export const notifyCsCaseEventKey = (deliveryId: string): string => `notify-undelivered:${deliveryId}`;
+/** 결과를 모르는 실패를 한 번 더 보내도 되는 돈·보안·법정 통지(notify §10, d5 §9.1.1). 월렛·입장 키 미등록도 입장에 꼭 필요하다 */
+const DUBIOUS_RETRY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
+  'BOOKING_CONFIRMED',
+  'EVENT_CANCELLATION_CONFIRMED',
+  'EVENT_POSTPONED',
+  'REFUNDED',
+  'REFUND_FAILED',
+  'DEVICE_KEY_REISSUED',
+  'DEVICE_KEY_LATE_ISSUE',
+  'WALLET_OPEN_REMINDER',
+]);
+export const needsDubiousRetry = (kind: FanNoticeKind): boolean => DUBIOUS_RETRY_KINDS.has(kind);
+/** 신청 알림(신청 하나에 묶인 알림) */
+const SUBSCRIPTION_KINDS: ReadonlySet<FanNoticeKind> = new Set(['OPEN_LOBBY', 'OPEN_VERIFY', 'CANCELLATION_ALERT']);
+export const isSubscriptionNotice = (kind: FanNoticeKind): boolean => SUBSCRIPTION_KINDS.has(kind);
+/** 밤에도 웹 푸시를 보내지 않는 채널 규칙: 이메일은 늘 보내고 웹 푸시만 nightPush를 본다 */
+export const nightSkipsWebPush = (kind: FanNoticeKind): boolean => kind !== 'AD';
+
+/** 문자로 바로 보내는 종류(d5 §9.1 4144: 공연 전날·당일 아침 월렛, 입장 24시간 전 키 미등록) */
+export const SMS_ALLOWED_KINDS: ReadonlySet<FanNoticeKind> = new Set(['WALLET_OPEN_REMINDER', 'BOOKING_CONFIRMED']);
+/** 알림톡으로 보낼 수 있는 종류(d5 §9.1). 광고는 넣지 않는다. 예매 확정은 §4.8·§4.10.2 */
+export const ALIMTALK_ALLOWED_KINDS: ReadonlySet<FanNoticeKind> = new Set([
+  'BOOKING_CONFIRMED',
+  'WALLET_OPEN_REMINDER',
+  'EVENT_CANCELLATION_CONFIRMED',
+  'EVENT_POSTPONED',
+  'REFUNDED',
+  'REFUND_FAILED',
+]);
+/**
+ * 웹 푸시가 주 채널인 거래·안전 알림(notify §8 '양도 상태 등', d5 §9.1 알림 표의 '웹 푸시·이메일'). 웹 푸시를 쓸 수 없거나
+ * 실패로 끝나면 워커가 같은 사건의 문자 대체 작업을 만든다(F-06-1 RECLASS 남은 몫, 계획 §12.13 RV-K1-01 감독 결정).
+ * 로그인 수단 연결·해제와 병합 통지, 양도 도착·수락·거절·철회·만료·돌려주기다. d5 표에 행이 없는 간편 재인증 양도(TRANSFER_WEAK_REAUTH)는 넣지 않는다
+ */
+export const WEB_PUSH_PRIMARY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
+  'LOGIN_METHOD_LINKED',
+  'LOGIN_METHOD_UNLINKED',
+  'ACCOUNT_MERGED',
+  'TRANSFER_OFFERED',
+  'TRANSFER_ACCEPTED',
+  'TRANSFER_REJECTED',
+  'TRANSFER_WITHDRAWN',
+  'TRANSFER_EXPIRED',
+  'TICKET_RETURNED',
+]);
+export const SMS_MAX_CHARS = 2_000;
+/** 국내 SMS 한 건의 목표 바이트. 넘으면 LMS다(notify §4.8·§4.10.2) */
+export const SMS_TARGET_BYTES = 90;
+const SMS_FALLBACK_SUFFIX = ':SMS:fallback';
+export const smsFallbackDedupKey = (o: { kind: string; targetId: string; accountId: string }): string => `${o.kind}:${o.targetId}:${o.accountId}${SMS_FALLBACK_SUFFIX}`;
+export const isSmsFallbackJob = (dedupKey: string): boolean => dedupKey.endsWith(SMS_FALLBACK_SUFFIX);
+/** 예매 확정 알림톡 작업의 중복 키(§4.8). 문자 대체여도 채널 자리는 ALIMTALK 그대로다 */
+export const bookingAlimtalkDedupKey = (o: { orderId: string; accountId: string }): string => `BOOKING_CONFIRMED:${o.orderId}:CONFIRMED:${o.accountId}:ALIMTALK`;
+/** 대행사가 한 요청에서 대체하지 못했을 때 만드는 문자 작업(§4.8). 알림톡·문자가 둘 다 가지 않게 한다 */
+export const BOOKING_SMS_FALLBACK_SUFFIX = ':SMS';
+export const bookingSmsFallbackDedupKey = (alimtalkDedupKey: string): string => `${alimtalkDedupKey}${BOOKING_SMS_FALLBACK_SUFFIX}`;
+export const isBookingSmsFallbackJob = (dedupKey: string): boolean => dedupKey.startsWith('BOOKING_CONFIRMED:') && dedupKey.endsWith(BOOKING_SMS_FALLBACK_SUFFIX);
+/** 문자 작업을 보내도 되는가: 직접 허용 종류, 웹 푸시 주 채널의 대체, 예매 확정 알림톡의 대체 */
+export const isSmsJobAllowed = (kind: string, dedupKey: string): boolean => {
+  const k = kind as FanNoticeKind;
+  return SMS_ALLOWED_KINDS.has(k) || (isSmsFallbackJob(dedupKey) && WEB_PUSH_PRIMARY_KINDS.has(k)) || isBookingSmsFallbackJob(dedupKey);
+};
+
+export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
+  'BOOKING_CONFIRMED',
+  'EVENT_CANCELLATION_CONFIRMED',
+  'EVENT_POSTPONED',
+  'REFUNDED',
+  'REFUND_FAILED',
+  'LOGIN_METHOD_LINKED',
+  'LOGIN_METHOD_UNLINKED',
+  'ACCOUNT_MERGED',
+  'DEVICE_KEY_REISSUED',
+  'DEVICE_KEY_LATE_ISSUE',
+  'TRANSFER_OFFERED',
+  'TRANSFER_ACCEPTED',
+  'TRANSFER_REJECTED',
+  'TRANSFER_WITHDRAWN',
+  'TRANSFER_EXPIRED',
+  'TICKET_RETURNED',
+  'TRANSFER_WEAK_REAUTH',
+  'INQUIRY_REPLIED',
+  'OPEN_LOBBY',
+  'OPEN_VERIFY',
+  'CANCELLATION_ALERT',
+  'WALLET_OPEN_REMINDER',
+  'ACCOUNT_MERGED_ABSORBED',
+  'AD',
+];
+
+/** 입장 키 알림 종류(docs/features/notify.md §4.7, ADR-0363 결정 4) */
+export type TicketKeyNoticeKind = Extract<FanNoticeKind, 'DEVICE_KEY_REISSUED' | 'DEVICE_KEY_LATE_ISSUE'>;
+export const TICKET_KEY_NOTICE_KINDS: readonly TicketKeyNoticeKind[] = ['DEVICE_KEY_REISSUED', 'DEVICE_KEY_LATE_ISSUE'];
+
+/** 양도 알림 종류(notify §4.13). 웹 푸시 작업의 중복 키 모양이 입장 키 알림과 다르다 */
+export const TRANSFER_NOTICE_KINDS: ReadonlySet<string> = new Set(['TRANSFER_OFFERED', 'TRANSFER_ACCEPTED', 'TRANSFER_REJECTED', 'TRANSFER_WITHDRAWN', 'TRANSFER_EXPIRED', 'TICKET_RETURNED', 'TRANSFER_WEAK_REAUTH']);
+
+/**
+ * 입장 키 알림의 중복 키 `{type}:{ticketId}:{noticeId}:{accountId}:{채널}`(notify §4.3·§4.7). 웹 푸시는 그 계정의 구독마다 작업 하나라
+ * 채널 칸 뒤에 구독 키(구독 주소 SHA-256 base64url)를 붙인다. 워커는 그 구독에만 보낸다(webPushTargetOf)
+ */
+export function ticketKeyNoticeDedupKey(o: { type: TicketKeyNoticeKind; ticketId: string; noticeId: string; accountId: string; channel: 'EMAIL' | 'WEB_PUSH'; subscriptionKey?: string }): string {
+  const base = `${o.type}:${o.ticketId}:${o.noticeId}:${o.accountId}:${o.channel}`;
+  return o.channel === 'WEB_PUSH' && o.subscriptionKey ? `${base}:${o.subscriptionKey}` : base;
+}
+
+const SUBSCRIPTION_KEY = /^[A-Za-z0-9_-]{43}$/;
+
+/** 구독 하나에 묶인 웹 푸시 작업이면 그 구독 키. 계정 단위 작업(로그인 수단·병합 등)이면 undefined(그 계정의 모든 구독에 보낸다) */
+export function webPushTargetOf(kind: string, dedupKey: string): string | undefined {
+  if (!(TICKET_KEY_NOTICE_KINDS as readonly string[]).includes(kind) && kind !== 'BOOKING_CONFIRMED') return undefined;
+  // 다시 보내기 작업은 끝에 :resend:{n}이 붙는다. 구독 대상은 원래 키로 고른다
+  const base = dedupKey.replace(/:resend:\d+$/, '');
+  const parts = base.split(':');
+  if (parts.length !== 6 || parts[4] !== 'WEB_PUSH') return undefined;
+  const key = parts[5]!;
+  return SUBSCRIPTION_KEY.test(key) ? key : undefined;
+}
+
+/** 문안 변수 허용 목록(notify §12). 주소·전화번호·이름은 종류를 가리지 않고 받지 않는다 */
+const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
+  BOOKING_CONFIRMED: ['productionName', 'eventStartsAt', 'venueName', 'seatSummary', 'amount', 'bookingNoLast4', 'orderId'],
+  EVENT_CANCELLATION_CONFIRMED: ['fanNoticeReason'],
+  EVENT_POSTPONED: ['fanNoticeReason', 'postponedTo', 'refundWindowClosesAt'],
+  REFUNDED: ['refundAmount'],
+  REFUND_FAILED: ['fanNoticeReason'],
+  LOGIN_METHOD_LINKED: ['provider'],
+  LOGIN_METHOD_UNLINKED: ['provider'],
+  ACCOUNT_MERGED: [],
+  DEVICE_KEY_REISSUED: ['type', 'registeredAt', 'ticketId'],
+  DEVICE_KEY_LATE_ISSUE: ['type', 'registeredAt', 'ticketId'],
+  TRANSFER_OFFERED: ['type', 'offerId', 'ticketId', 'party', 'reason', 'url'],
+  TRANSFER_ACCEPTED: ['type', 'offerId', 'ticketId', 'party', 'reason', 'url'],
+  TRANSFER_REJECTED: ['type', 'offerId', 'ticketId', 'party', 'reason', 'url'],
+  TRANSFER_WITHDRAWN: ['type', 'offerId', 'ticketId', 'party', 'reason', 'url'],
+  TRANSFER_EXPIRED: ['type', 'offerId', 'ticketId', 'party', 'reason', 'url'],
+  TICKET_RETURNED: ['type', 'offerId', 'ticketId', 'party', 'reason', 'url'],
+  TRANSFER_WEAK_REAUTH: ['type', 'offerId', 'ticketId', 'party', 'reason', 'url'],
+  // 문의 답변·진행 경과: 접수 번호와 문의 상세 링크만. 제목·본문 원문은 싣지 않는다(notify §4.14)
+  INQUIRY_REPLIED: ['replyKind', 'number', 'url'],
+  OPEN_LOBBY: ['title', 'body', 'url'],
+  OPEN_VERIFY: ['title', 'body', 'url'],
+  CANCELLATION_ALERT: ['title', 'body', 'url', 'eventTitle', 'startsAt'],
+  WALLET_OPEN_REMINDER: ['title', 'body', 'url'],
+  ACCOUNT_MERGED_ABSORBED: [],
+  AD: ['title', 'body', 'url', 'sender', 'contact', 'unsubscribeUrl'],
+};
+const EMAIL_LIKE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+const PHONE_LIKE = /(?:\+?82[-\s]?)?0?1[016789][-\s]?\d{3,4}[-\s]?\d{4}/;
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FORBIDDEN_KEYS = new Set(['email', 'phone', 'name', 'address', 'accountNumber', 'pid', 'ticketNumber', 'seatNumber']);
+export const VARS_MAX_BYTES = 1024;
+
+export type Vars = Record<string, string | number | boolean | null>;
+
+export class FanNotifyProblem extends Error {
+  constructor(
+    readonly code:
+      | 'INVALID'
+      | 'NOT_FOUND'
+      | 'OPEN_PASSED'
+      | 'SALE_ENDED'
+      | 'SUBSCRIPTION_LIMIT'
+      | 'PUSH_SERVICE_NOT_ALLOWED'
+      | 'PUSH_KEY_INVALID',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'FanNotifyProblem';
+  }
+}
+
+const bad = (message: string) => new FanNotifyProblem('INVALID', message);
+
+export function assertVars(kind: FanNoticeKind, vars: Vars | undefined): Vars {
+  const v = vars ?? {};
+  const allowed = new Set(VARS_ALLOWED[kind]);
+  for (const [k, value] of Object.entries(v)) {
+    if (FORBIDDEN_KEYS.has(k) || !allowed.has(k)) throw bad(`알림 문구 변수에 넣을 수 없는 키입니다: ${k}`);
+    if (value === null) continue;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) throw bad('알림 문구 변수 숫자가 올바르지 않습니다');
+      continue;
+    }
+    if (typeof value === 'boolean') continue;
+    if (typeof value !== 'string') throw bad('알림 문구 변수는 문자열·숫자·불리언이어야 합니다');
+    // 티켓 ID(UUID)는 숫자 자리가 우연히 전화번호 꼴과 겹칠 수 있어 UUID 꼴이면 그 검사를 건너뛴다(입장 키 알림의 ticketId, notify §4.7)
+    const uuidLike = (k === 'ticketId' || k === 'offerId' || k === 'orderId') && UUID_TEXT.test(value);
+    // 화면 링크는 서버가 만든 내부 경로다(예: /my/transfers/{uuid}). UUID의 숫자 열이 전화번호 꼴로 걸리지 않게 경로만 예외로 둔다
+    const internalPath = k === 'url' && value.startsWith('/');
+    if (!uuidLike && !internalPath && (EMAIL_LIKE.test(value) || PHONE_LIKE.test(value))) throw bad('알림 문구 변수에 이메일·전화번호 꼴 값이 있습니다');
+    if (/[\u0000-\u001f\u007f]/.test(value)) throw bad('알림 문구 변수에 제어 문자가 있습니다');
+  }
+  if (Buffer.byteLength(JSON.stringify(v), 'utf8') > VARS_MAX_BYTES) throw bad('알림 문구 변수가 1KB를 넘습니다');
+  if (kind === 'AD') {
+    // 정보통신망법 §50④: 전송자 명칭·연락처·수신 거부 방법과 광고 표시. https 수신 거부만 받는다
+    for (const key of ['sender', 'contact', 'unsubscribeUrl'] as const) {
+      if (typeof v[key] !== 'string' || v[key].trim() === '') throw bad(`광고 문안에는 ${key}가 필요합니다`);
+    }
+    if (!(v.unsubscribeUrl as string).startsWith('https://')) throw bad('광고 수신 거부 주소는 https여야 합니다');
+    const text = `${typeof v.title === 'string' ? v.title : ''}\n${typeof v.body === 'string' ? v.body : ''}`;
+    if (!text.includes('(광고)')) throw bad('광고 문안에는 (광고) 표시가 필요합니다');
+  }
+  return v;
+}
+
+const PROVIDER: Record<string, string> = { google: '구글', kakao: '카카오', naver: '네이버', apple: '애플' };
+
+export interface NoticeMessage {
+  title: string;
+  body: string;
+  url?: string;
+}
+
+/** 종류별 문안. 화면 링크는 같은 출처 상대 경로만 받는다(서비스 워커 허용 경로) */
+export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
+  const text = (k: string): string | undefined => (typeof vars[k] === 'string' ? (vars[k] as string) : undefined);
+  const safeUrl = (raw: string | undefined): string | undefined => (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\') ? raw : undefined);
+  switch (kind) {
+    case 'BOOKING_CONFIRMED': {
+      const production = text('productionName') ?? '공연';
+      const seat = text('seatSummary') ?? '좌석';
+      const starts = text('eventStartsAt');
+      const at = starts ? kstMinuteText(starts) : '';
+      return {
+        title: `${production} 예매가 확정되었습니다`,
+        body: `${at ? `${at} · ` : ''}${seat} · 티켓을 확인하세요`,
+        url: '/my/tickets',
+      };
+    }
+    case 'EVENT_CANCELLATION_CONFIRMED':
+      return { title: '공연이 취소되었습니다', body: text('fanNoticeReason') ?? '회차가 취소되어 환급을 진행합니다.' };
+    case 'EVENT_POSTPONED':
+      return { title: '공연 일정이 바뀌었습니다', body: text('fanNoticeReason') ?? '새 일정과 환급 신청 기간을 확인해 주세요.' };
+    case 'REFUNDED':
+      return { title: '환급이 완료되었습니다', body: `환급 금액 ${typeof vars.refundAmount === 'number' ? vars.refundAmount : 0}원이 결제 수단으로 돌아갑니다.` };
+    case 'REFUND_FAILED':
+      return { title: '환급을 마치지 못했습니다', body: text('fanNoticeReason') ?? '고객센터에서 처리 상황을 확인해 주세요.' };
+    case 'LOGIN_METHOD_LINKED': {
+      const p = PROVIDER[text('provider') ?? ''] ?? text('provider') ?? '로그인';
+      return { title: '로그인 수단을 연결했습니다', body: `${p} 로그인 수단을 연결했습니다. 본인이 아니라면 고객센터에 알려 주세요.`, url: '/my/settings' };
+    }
+    case 'LOGIN_METHOD_UNLINKED': {
+      const p = PROVIDER[text('provider') ?? ''] ?? text('provider') ?? '로그인';
+      return { title: '로그인 수단을 해제했습니다', body: `${p} 로그인 수단을 해제했습니다. 본인이 아니라면 고객센터에 알려 주세요.`, url: '/my/settings' };
+    }
+    case 'ACCOUNT_MERGED':
+    case 'ACCOUNT_MERGED_ABSORBED':
+      return { title: '계정을 합쳤습니다', body: 'PEAKET 계정 두 개를 하나로 합쳤습니다. 예매·알림 설정은 대표 계정에서 확인해 주세요.', url: '/my' };
+    case 'DEVICE_KEY_REISSUED':
+    case 'DEVICE_KEY_LATE_ISSUE': {
+      // 문안은 notify §4.7. 링크는 허용한 앞부분 `/my/`의 티켓 펼침(§3.5)
+      const at = kstMinuteText(text('registeredAt'));
+      const ticketId = text('ticketId');
+      const url = ticketId && UUID_TEXT.test(ticketId) ? `/my/tickets/${ticketId}` : '/my/tickets';
+      const body =
+        kind === 'DEVICE_KEY_REISSUED'
+          ? `티켓 한 장의 입장 키를 ${at}에 새 휴대폰으로 옮겼습니다. 이전 휴대폰의 QR은 더 쓸 수 없습니다. 직접 하신 일이 아니면 고객센터로 알려 주세요`
+          : `입장이 시작된 뒤 티켓 한 장을 ${at}에 이 계정의 휴대폰에 등록했습니다. 직접 하신 일이 아니면 고객센터로 알려 주세요`;
+      return { title: '티켓 입장 키를 새 휴대폰에 등록했습니다', body, url };
+    }
+    case 'TRANSFER_OFFERED': {
+      const offerId = text('offerId');
+      const url = offerId && UUID_TEXT.test(offerId) ? `/my/transfers/${offerId}` : '/my/tickets';
+      return text('party') === 'SENDER'
+        ? { title: '양도 요청을 보냈습니다', body: '받는 분에게 양도 요청을 보냈습니다. 받는 분이 수락하면 알려 드립니다.', url }
+        : { title: '양도 요청이 도착했습니다', body: '티켓 양도 요청이 도착했습니다. 마이 티켓에서 확인해 주세요.', url };
+    }
+    case 'TRANSFER_ACCEPTED':
+      return text('party') === 'SENDER'
+        ? { title: '양도가 수락되었습니다', body: '보낸 티켓을 받는 분이 수락했습니다. 이 티켓은 이제 받는 분의 것입니다.', url: '/my/tickets' }
+        : { title: '티켓을 받았습니다', body: '입장할 휴대폰에서 입장용으로 등록해야 QR이 나옵니다.', url: '/my/tickets' };
+    case 'TRANSFER_REJECTED':
+      return text('party') === 'SENDER'
+        ? { title: '양도 요청이 거절되었습니다', body: '티켓은 그대로 보낸 분에게 있습니다.', url: '/my/tickets' }
+        : { title: '양도 요청을 거절했습니다', body: '요청을 거절했습니다. 티켓은 보낸 분에게 있습니다.', url: '/my/tickets' };
+    case 'TRANSFER_WITHDRAWN':
+      if (text('party') === 'SENDER') return { title: '양도 요청을 철회했습니다', body: '티켓은 그대로 보낸 분에게 있습니다.', url: '/my/tickets' };
+      if (text('reason') === 'EVENT_CANCELLED') {
+        return {
+          title: '공연이 취소되어 양도 요청이 철회되었습니다',
+          body: '이 요청은 더 이상 받을 수 없습니다. 이 티켓은 결제하신 분(보낸 분)께 전액 환급됩니다. 티켓값을 미리 주고받으셨다면 보낸 분과 직접 정산해 주세요.',
+          url: '/my/tickets',
+        };
+      }
+      if (text('reason') === 'EVENT_POSTPONED') {
+        return {
+          title: '공연 일정이 바뀌어 양도 요청이 철회되었습니다',
+          body: '이 요청은 더 이상 받을 수 없습니다. 보낸 분이 바뀐 일정으로 다시 양도를 요청하면 새 요청을 다시 알려 드립니다.',
+          url: '/my/tickets',
+        };
+      }
+      return { title: '양도 요청이 철회되었습니다', body: '보낸 분이 양도 요청을 철회했습니다. 티켓은 보낸 분에게 그대로 있습니다.', url: '/my/tickets' };
+    case 'TRANSFER_EXPIRED':
+      return { title: '양도 요청 기한이 지났습니다', body: '티켓은 보낸 분에게 그대로 있습니다.', url: '/my/tickets' };
+    case 'TICKET_RETURNED':
+      return text('party') === 'PAYER'
+        ? { title: '티켓이 결제자에게 돌아왔습니다', body: '입장할 휴대폰에서 입장용으로 다시 등록해 주세요.', url: '/my/tickets' }
+        : { title: '티켓을 결제자에게 돌려주었습니다', body: '—', url: '/my/tickets' };
+    case 'TRANSFER_WEAK_REAUTH':
+      return { title: '양도 요청을 보냈습니다', body: '간편 재인증으로 양도 요청을 보냈습니다. 본인이 아니라면 고객센터에 알려 주세요.', url: '/my/tickets' };
+    case 'INQUIRY_REPLIED': {
+      const progress = text('replyKind') === 'PROGRESS';
+      const number = text('number');
+      return {
+        title: progress ? '문의 진행 경과가 등록되었습니다' : '문의에 답변이 등록되었습니다',
+        body: `${number ? `접수 번호 ${number}. ` : ''}피켓 고객센터가 ${progress ? '진행 경과를' : '답변을'} 남겼습니다. 문의 상세에서 확인해 주세요.`,
+        url: safeUrl(text('url')) ?? '/help/inquiries',
+      };
+    }
+    case 'OPEN_LOBBY':
+      return { title: text('title') ?? '대기실이 열렸습니다', body: text('body') ?? '공연 상세에서 대기실에 들어가세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'OPEN_VERIFY':
+      return { title: text('title') ?? '본인확인을 마쳐 주세요', body: text('body') ?? '대기실에 들어가려면 휴대폰 본인확인이 필요합니다.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'CANCELLATION_ALERT':
+      return { title: text('title') ?? '취소표가 나왔습니다', body: text('body') ?? '좌석이 돌아왔습니다. 공연 상세에서 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'WALLET_OPEN_REMINDER':
+      return { title: text('title') ?? '월렛 안내', body: text('body') ?? '공연 전날과 당일 아침에 월렛에서 티켓을 열어 두세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'AD':
+      return { title: text('title') ?? '피켓 소식', body: text('body') ?? '', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+  }
+}
+
+/** 문자 본문: d5 §9.1 4190의 `[피켓]` 머리 + 제목 + 줄바꿈 + 본문 */
+export const smsBodyOf = (msg: NoticeMessage): string => `[피켓] ${msg.title}\n${msg.body}`;
+
+/**
+ * 예매 확정 문자 대체 본문(notify §4.8·§4.10.2). 90바이트 SMS를 목표로 하고 넘으면 LMS다.
+ * 좌석·금액·예매번호·링크·개인정보를 넣지 않는다. 공연명은 공개 정보라 싣는다.
+ */
+export const bookingSmsBodyOf = (vars: Vars): string => {
+  const production = typeof vars.productionName === 'string' && vars.productionName.trim() !== '' ? vars.productionName.trim() : '공연';
+  return `피켓: ${production} 예매가 확정되었습니다. 자세한 내용은 마이 티켓에서 확인하세요.`;
+};
+
+/** 알림톡 템플릿 변수(§4.10.2). 템플릿의 `#{공연명}`·`#{회차일시}`와 이름이 같아야 한다. 좌석·금액·예매번호·링크는 넣지 않는다 */
+export const bookingTemplateVariables = (vars: Vars): Record<string, string> => ({
+  공연명: typeof vars.productionName === 'string' ? vars.productionName : '공연',
+  회차일시: kstText(typeof vars.eventStartsAt === 'string' ? vars.eventStartsAt : undefined),
+});
+
+/** 국내 SMS/LMS를 가르는 바이트 수. Solapi·통신사 기준에 맞춰 ASCII 1바이트, 한글 등 BMP 글자 2바이트, 그 밖 3바이트로 센다 */
+export const smsByteLength = (body: string): number => {
+  let n = 0;
+  for (const ch of body) {
+    const cp = ch.codePointAt(0)!;
+    n += cp <= 0x7f ? 1 : cp <= 0xffff ? 2 : 3;
+  }
+  return n;
+};
+export const smsChannelOf = (body: string): 'SMS' | 'LMS' => (smsByteLength(body) <= SMS_TARGET_BYTES ? 'SMS' : 'LMS');
+
+/**
+ * E.164(`+821012345678`)를 Solapi 국내 표기(`01012345678`)로 바꾼다(notify §4.8, ADR-0387).
+ * 국내 번호가 아니면 null이다. 해외 번호는 이메일·웹 푸시만 보낸다.
+ */
+export function domesticPhoneOf(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const compact = raw.replace(/[\s()-]/g, '');
+  let digits: string;
+  if (compact.startsWith('+82')) digits = `0${compact.slice(3)}`;
+  else if (compact.startsWith('82') && compact.length >= 11) digits = `0${compact.slice(2)}`;
+  else digits = compact;
+  if (!/^0\d{8,10}$/.test(digits)) return null;
+  return digits;
+}
+
+/** 등록 시각(ISO 8601)을 KST 'YYYY-MM-DD HH:mm'으로. 읽지 못하면 '방금' */
+function kstMinuteText(iso: string | undefined): string {
+  const ms = iso ? Date.parse(iso) : Number.NaN;
+  if (!Number.isFinite(ms)) return '방금';
+  return kstText(iso);
+}
+
+/** 알림톡 템플릿에 넣는 KST 표기. 시각을 읽지 못하면 빈 글자다 */
+function kstText(iso: string | undefined): string {
+  const ms = iso ? Date.parse(iso) : Number.NaN;
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms + 9 * 60 * 60 * 1000);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
+}
+
+/** 21:00:00 이상 08:00:00 미만 KST. 한국은 서머타임이 없어 UTC+9로 계산한다 */
+export function isNightKst(nowMs: number): boolean {
+  const kstHour = new Date(nowMs + 9 * 60 * 60 * 1000).getUTCHours();
+  return kstHour >= 21 || kstHour < 8;
+}
+
+/** 광고는 08:00~20:59:59 KST에만 보낸다. 비광고는 밤에도 보낸다(notify §7.2·§7.3) */
+export function isAdSendAllowed(kind: string, nowMs: number): boolean {
+  return kind !== 'AD' || !isNightKst(nowMs);
+}
+
+export function subscriptionKeyOf(endpoint: string): string {
+  return createHash('sha256').update(endpoint, 'utf8').digest('base64url');
+}
+
+/** 한 번 누름 수신 거부 토큰: base64url(신청 ID ASCII ‖ HMAC-SHA256(키, ID) 앞 16바이트) */
+export function optOutTokenFor(subscriptionId: string, key: string): string {
+  const mac = createHmac('sha256', Buffer.from(key, 'base64url')).update(subscriptionId, 'utf8').digest().subarray(0, 16);
+  return Buffer.concat([Buffer.from(subscriptionId, 'utf8'), mac]).toString('base64url');
+}
+
+export function readOptOutToken(token: string, key: string): string | null {
+  let raw: Buffer;
+  try {
+    raw = Buffer.from(token, 'base64url');
+  } catch {
+    return null;
+  }
+  if (raw.length < 16 || raw.length > 80) return null;
+  const id = raw.subarray(0, raw.length - 16).toString('utf8');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const got = raw.subarray(raw.length - 16);
+  const want = createHmac('sha256', Buffer.from(key, 'base64url')).update(id, 'utf8').digest().subarray(0, 16);
+  return timingSafeEqual(got, want) ? id : null;
+}
+
+const hostAllowed = (host: string): boolean =>
+  host === 'fcm.googleapis.com' ||
+  host === 'push.services.mozilla.com' ||
+  host.endsWith('.push.services.mozilla.com') ||
+  host === 'web.push.apple.com' ||
+  host.endsWith('.push.apple.com') ||
+  host.endsWith('.notify.windows.com') ||
+  host === 'notify.windows.com';
+
+export function pushServiceOf(host: string): PushService {
+  if (host === 'fcm.googleapis.com') return 'FCM';
+  if (host === 'push.services.mozilla.com' || host.endsWith('.push.services.mozilla.com')) return 'MOZILLA';
+  if (host === 'web.push.apple.com' || host.endsWith('.push.apple.com')) return 'APPLE';
+  return 'WNS';
+}
+
+export interface PushEndpointParts {
+  endpoint: string;
+  service: PushService;
+  host: string;
+}
+
+/** 등록 때 주소 검사(https·443·사용자 정보 없음·허용 호스트). IP 해석 검사는 부르는 쪽이 한다 */
+export function checkPushEndpoint(raw: string): PushEndpointParts {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new FanNotifyProblem('PUSH_SERVICE_NOT_ALLOWED', '구독 주소가 URL이 아닙니다');
+  }
+  if (raw.length > 1024) throw new FanNotifyProblem('PUSH_SERVICE_NOT_ALLOWED', '구독 주소가 1,024자를 넘습니다');
+  if (url.protocol !== 'https:') throw new FanNotifyProblem('PUSH_SERVICE_NOT_ALLOWED', '구독 주소는 https여야 합니다');
+  if (url.port !== '' && url.port !== '443') throw new FanNotifyProblem('PUSH_SERVICE_NOT_ALLOWED', '구독 주소는 443 포트만 됩니다');
+  if (url.username || url.password) throw new FanNotifyProblem('PUSH_SERVICE_NOT_ALLOWED', '구독 주소에 사용자 정보가 있습니다');
+  const host = url.hostname.toLowerCase();
+  if (isIP(host.replace(/^\[|\]$/g, '')) !== 0) throw new FanNotifyProblem('PUSH_SERVICE_NOT_ALLOWED', '구독 주소에 IP를 그대로 쓸 수 없습니다');
+  if (!hostAllowed(host)) throw new FanNotifyProblem('PUSH_SERVICE_NOT_ALLOWED', `푸시 서비스 허용 목록 밖입니다: ${host}`);
+  return { endpoint: raw, host, service: pushServiceOf(host) };
+}
+
+export interface PushKeys {
+  p256dh: string;
+  auth: string;
+}
+
+/** p256dh는 65바이트 비압축 P-256 점(04로 시작), auth는 16바이트 */
+export function checkPushKeys(keys: PushKeys): PushKeys {
+  let p: Buffer;
+  let a: Buffer;
+  try {
+    p = Buffer.from(keys.p256dh, 'base64url');
+    a = Buffer.from(keys.auth, 'base64url');
+  } catch {
+    throw new FanNotifyProblem('PUSH_KEY_INVALID', '구독 키가 base64url이 아닙니다');
+  }
+  if (p.length !== 65 || p[0] !== 4) throw new FanNotifyProblem('PUSH_KEY_INVALID', 'p256dh는 65바이트 비압축 P-256 점이어야 합니다');
+  if (a.length !== 16) throw new FanNotifyProblem('PUSH_KEY_INVALID', 'auth는 16바이트여야 합니다');
+  return keys;
+}
+
+export function isPublicAddress(ip: string): boolean {
+  if (isIP(ip) === 4) {
+    const [a, b] = ip.split('.').map(Number) as [number, number];
+    if (a === 0 || a === 10 || a === 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 198 && (b === 18 || b === 19)) return false;
+    if (a >= 224) return false;
+    return true;
+  }
+  if (isIP(ip) === 6) {
+    const v = ip.toLowerCase();
+    if (v === '::1' || v === '::') return false;
+    if (v.startsWith('fc') || v.startsWith('fd')) return false;
+    if (v.startsWith('fe8') || v.startsWith('fe9') || v.startsWith('fea') || v.startsWith('feb')) return false;
+    if (v.startsWith('::ffff:')) return isPublicAddress(v.slice(7));
+    return true;
+  }
+  return false;
+}
+
+export const newId = (): string => randomUUID();

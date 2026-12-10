@@ -1,0 +1,21 @@
+# telemetry-ingest 로컬 kind 값(F-01-12-kind, OPS-070, ADR-0439). 올리기: node tools/local/cluster.mjs telemetry-ingest.
+# 수집기는 DB·Kafka·비밀이 없어 Secret이 없다. 이미지 태그는 local이고 노드에 미리 싣는다(pullPolicy: Never).
+# 복제 1 [가정]: 프로세스 안 중복 제거(eventKey)가 복제 사이에서 새지 않게 K3 중복 단언을 위해 하나만 둔다(계획 §9 1).
+name: telemetry-ingest
+
+image:
+  repository: peaket/telemetry-ingest
+  tag: local
+  pullPolicy: Never
+
+env:
+  PEAKET_ENV: local
+
+service:
+  replicas: 1
+  port: 8080
+  command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
+  env: {}
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }

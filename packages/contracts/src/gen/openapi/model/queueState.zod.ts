@@ -11,6 +11,10 @@
  */
 import * as zod from 'zod';
 
+export const queueStateRemainingSeatsMin = 0;
+
+export const queueStateAvgTicketsPerOrderMin = 0;
+
 export const queueStateServingStepsItemMin = 2;
 export const queueStateServingStepsItemMax = 2;
 
@@ -18,6 +22,10 @@ export const queueStatePollHintMsMin = 0;
 
 
 export const QueueState = zod.object({
+  "admissionPaused": zod.boolean().optional().describe('입장 일시정지(관제 명령 2 ADMISSION_PAUSE)가 걸려 있다. 대기열은 그대로이고 차례 반영만 멈춘다. 안내 문구와 화면 동작(예상 시간 숨기기, 정지 중 앞 인원 갱신)은 docs/design/d5와 docs/features/queue-admission.md §4를 따르고, 이 칸은 그 판단의 재료다(BAS-042)'),
+  "seatmapLayoutPath": zod.string().optional().describe('그 회차 팬 좌석맵 파일의 경로(GET /v1/events/{eventId}/seatmap-layouts/{layoutVersion}.json). 대기 중에 미리 받아 두고, 입장 확정 응답의 seatmapLayoutPath와 다르면 다시 받는다(docs/frontend.md §4.2.2, BAS-042). 회차 일정 사본(q:{event:E}:cfg)의 layoutVersion으로 만들고, 그 값이 없으면 이 칸을 싣지 않는다(추천 적용 2026-11-06, HOT-011, ADR-0219 결정 7)'),
+  "remainingSeats": zod.int().min(queueStateRemainingSeatsMin).optional().describe('그 회차의 남은(판매 가능) 좌석 수. 파일을 만들 때 좌석 원장에서 받은 값이라 몇 초 늦을 수 있다. 남은 앞 인원 × avgTicketsPerOrder > remainingSeats이면 화면이 \'현재 순번으로는 구매가 어려울 수 있습니다\'를 띄운다(POL-015, queue-admission §4, BAS-042). 값은 purchase-svc가 판매 상태 사건(EventSaleChanged)의 다시 내기에 싣는 가용 좌석(available)이다. 그 셈이 파일 생성 시각에서 30초 [가정] 안일 때만 avgTicketsPerOrder와 함께 싣고, 아니면 두 칸 모두 싣지 않는다(추천 적용 2026-11-06, HOT-011, ADR-0219 결정 5)'),
+  "avgTicketsPerOrder": zod.number().min(queueStateAvgTicketsPerOrderMin).optional().describe('공연 평균 구매 매수(POL-015, queue-admission §4의 \'공연 평균 구매 매수\', BAS-042). 그 회차의 이번 판매에서 결제가 끝난 주문이 100건 [가정] 이상이면 그 주문들의 좌석 수 ÷ 주문 수(purchase-svc가 판매 상태 사건에 싣는다)이고, 그 전이나 값이 1~10 밖이면 2 [가정]다. remainingSeats와 함께 싣거나 함께 뺀다(추천 적용 2026-11-06, HOT-011, ADR-0219 결정 6)'),
   "serving": zod.int().optional(),
   "servingRate": zod.number().optional().describe('차례 진행 속도(번호/초). 다 지난 최근 10칸 [가정](1초 칸, 지금 칸 제외) 동안 지난 유효 번호 수 ÷ 칸 수(창 앞 기록이 있으면 10, 없으면 창 안 첫 기록 칸부터 지난 칸 끝까지), 소수점 셋째 자리(추천 적용 2026-11-03, queue-admission §4)'),
   "saleStatus": zod.enum(['ON_SALE', 'PAUSED', 'ALL_HELD', 'TIER_SOLD_OUT', 'SOLD_OUT', 'ENDED']).optional().describe('회차 판매 상태(docs/planning/03 §2.15, purchase-svc 판정)에 판매 일시정지·판매 중지(PAUSED)와 등급 매진(TIER_SOLD_OUT)을 덧씌운 값이고, ENDED > SOLD_OUT > PAUSED > ALL_HELD > TIER_SOLD_OUT > ON_SALE 순으로 앞의 것을 쓴다. ALL_HELD는 일시 매진(가용 좌석 0이지만 홀드나 결제 중인 판매 예약이 남음)이라 대기는 이어지고 입장만 멈춘다. SOLD_OUT은 가용·홀드·결제 중이 모두 0인 매진이고, 판매 종료 전에 좌석이 돌아오면 ON_SALE로 돌아온다(매진 풀림, 추천 적용 2026-10-28, ADR-0122). ENDED는 그 회차의 판매 종료(공연 시작 24시간 전, event.starts_at − 24시간)가 지남. 차례 전 대기는 끝나고(대기 기록 SALE_END) 대기 화면은 ended로 바뀌며 폴링을 멈춘다(ADR-0063 결정 11, 소유자 결정 2026-10-14, ADR-0064)'),
@@ -25,7 +33,7 @@ export const QueueState = zod.object({
   "removedUpToServing": zod.int().optional(),
   "removedBeforeSegment": zod.int().optional(),
   "removedBitmap": zod.string().optional().describe('base64 125바이트. k번째 비트(0부터, 바이트 안에서는 높은 비트부터)가 이 구간의 번호 s×1,000+1+k이고, 켜져 있으면 빠진 번호(장애 전환 때 건너뛴 구간 포함, 추천 적용 2026-11-03)'),
-  "banner": zod.string().optional(),
+  "banner": zod.string().optional().describe('관제 명령 7의 운영 공지(승인 템플릿의 ko 문구, ADR-0424). 회차 공지, 없으면 전체 범위 공지이고 모든 구간에 같다. 없으면 공지가 없다. 대기 화면뿐 아니라 로비(셔플 전 참가자, SCR-007 ⑤)와 좌석 선택 화면(SCR-010)도 구간 0 파일의 이 칸을 읽는다(소유자 결정 2026-12-05, ADR-0437). 화면은 글자로만 그린다'),
   "generatedAtMs": zod.int().optional().describe('파일을 만든 서버 시각(유닉스 밀리초). 생성은 매초 경계에 한다(추천 적용 2026-10-28, ADR-0110)'),
   "servingSteps": zod.array(zod.array(zod.int()).min(queueStateServingStepsItemMin).max(queueStateServingStepsItemMax)).optional().describe('입장 임박 구간 파일에만. 최근 5초 [가정]의 serving 전진 기록([전진 시각(유닉스 밀리초), 그때의 serving]). 브라우저는 serving이 내 번호를 넘은 전진의 시각으로 차례 반영 지연(queue_reflect_ms, NFR-002)을 잰다(ADR-0110)'),
   "pollHintMs": zod.int().min(queueStatePollHintMsMin).optional().describe('다음 폴링까지의 최소 간격(밀리초). 정상 때 0(브라우저가 거리별 주기를 쓴다). 상태 조회 Degraded 때 queue-svc 파일 생성 작업과 S3 사본이 같은 값(그 구간 거리별 주기의 2배)을 싣는다. S3 객체로는 Retry-After 헤더를 줄 수 없어 본문에 둔다. 브라우저는 max(거리별 주기, 이 값)을 하한으로 위쪽으로만 0~20% 지터를 더한다. 이 값이 응답 헤더보다 늘 앞선다(추천 적용 2026-10-28, 기술 검토 중간-032·038)')

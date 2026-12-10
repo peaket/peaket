@@ -1,0 +1,1729 @@
+{
+  "services/core-svc/migrations/0000_catalog.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0001_outbox.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0002_production_registration.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-constraint",
+      "ban-drop-not-null",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0006_production_image.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0007_layout_copy.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0008_sale_policy_eligibility.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-column",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0009_search.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0010_event_sale_config.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0011_sale_approval_columns.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0013_review.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0014_shop.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0015_notify.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0016_merch_export.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0017_webhook_lease.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0019_attendee_export_audit.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0020_takedown_notice_review_uq.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0021_attendee_access_audit_list.sql": {
+    "rules": [
+      "ban-drop-not-null"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0022_review_role_grants.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0023_search_read_model_tables.sql": {
+    "rules": [
+      "ban-drop-view",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0026_review_purge_recheck.sql": {
+    "rules": [
+      "ban-drop-not-null",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0027_merch_order.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-constraint",
+      "ban-drop-not-null",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0028_product_type_pickup_slot.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0030_merch_cancel_return.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0031_merch_return_guards.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0032_merch_refund_replaces.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0033_promoter_contract.sql": {
+    "rules": [
+      "adding-not-nullable-field",
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0034_sale_review_request.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0045_sale_review_suspension.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0046_fan_notify.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0051_event_pg_assignment.sql": {
+    "rules": [
+      "ban-drop-default",
+      "changing-column-type",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0052_review_image.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0053_compliance_notice.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0054_partner_home.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0055_event_sale_state.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0056_support_appeal.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0058_home_layout_read.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0059_image_job.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0061_support_inquiry.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0062_notification_inbox.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0064_support_case_grpc.sql": {
+    "rules": [
+      "constraint-missing-not-valid",
+      "disallowed-unique-constraint"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0065_notification_resend_provider.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0066_seller_profile_and_alias_versions.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0067_search_document_home_indexes.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0070_merch_order_number.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0072_review_idempotency.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0078_notification_cs_case_job.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "GAT-252-cs 0078이 같은 트랜잭션에서 새 빈 표 notification_cs_case_job을 만들고 바로 그 표에 due 부분 색인(next_attempt_at WHERE status IN (PENDING, RETRYING))과 delivery_id 색인을 만든다. Drizzle 마이그레이션은 파일을 트랜잭션으로 감싸므로 그 안에서 CREATE INDEX CONCURRENTLY를 쓸 수 없고, 두 색인 모두 새 표에만 있어 기존 행·읽기 트래픽을 잠그지 않는다(PR #106 CI, docs/review/plans/GAT-252-cs.md 구현 결과)",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0000_identity_session.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0001_refresh_token_hash.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0002_outbox.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0003_identity_verification.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0004_verification_provider_down.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0006_verification_keys_age_conflicts.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0008_pid_key_rotation.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0009_account_withdrawal.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0010_restricted_ci_hold.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0013_account_hold_and_merge.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0014_account_contact_ref.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0016_admin_account.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0017_admin_login.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0018_admin_totp_session.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0019_admin_unlock_link.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0020_admin_known_source.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0021_admin_token_refresh.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0022_admin_account_request.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0023_admin_designation.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0024_admin_login_step_password_only.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0027_admin_passkey.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0028_fan_device_sessions.sql": {
+    "rules": [
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0029_fan_summary_signup.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0031_staff_assignment_and_scanner_session.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0032_staff_promoter_and_scanner_session_unique.sql": {
+    "rules": [
+      "require-concurrent-index-creation",
+      "require-concurrent-index-deletion"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0033_scanner_session_account_unique.sql": {
+    "rules": [
+      "adding-not-nullable-field",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0034_withdrawal_participant.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0035_admin_session_termination.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0036_staff_invitation_email_unique.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0037_staff_assignment_expiry.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0039_booth_reverification.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0040_recipient_phone_index.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0041_admin_invitation_acceptance.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0042_admin_account_security.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0044_authority_subject_lookup.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "F-03-8 수사기관 자료 원천의 대상자 찾기 식 색인 둘(ADR-0430, 계획 docs/review/plans/F-03-8-src-a.md 감독 결정 S-3 (가)). identity는 운영 전이라 0040 전화 식 색인과 같이 트랜잭션 안에서 만들고, 운영 뒤에 이 꼴을 다시 쓰면 CONCURRENTLY 파일로 나눈다(파일 머리 주석, docs/devops.md §7.2)",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0000_ops_command_audit.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0001_event_cancel_command_type.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0002_command_execution_audit.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0003_ops_alert_and_refund_commands.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0004_sale_stop_command_type.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0005_held_event.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0009_payout_approval.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0011_event_cancellation_request.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0013_event_cancellation_request_partner.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0014_idempotency_record.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0015_event_cancellation_partner_rls.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0016_event_cancellation_core_applied.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0018_approval_request.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0019_admin_accounts_and_approvals.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "ban-drop-not-null",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0020_bot_review.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0021_command_lifecycle.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0022_audit_chain_mac.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0023_audit_public_checkpoint.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0024_post_review_waf_expiry.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0025_control_dispatch.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0026_command_apply_check.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0028_ops_push_presence.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0030_cs_case_deadlines.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "ban-drop-function",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0031_verification_appeal_dispatch.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0032_cs_case_detail.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0033_cs_case_adjustment_suggested_open.sql": {
+    "rules": [
+      "require-concurrent-index-creation",
+      "require-concurrent-index-deletion"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0035_fraud_investigation.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0037_fraud_action.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0038_approval_lifecycle.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0039_fraud_evidence.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0040_compliance_notice.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0041_research_export.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0042_research_export_purge.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0044_notice_templates.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0045_partner_notices.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0047_compliance_records.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0048_notification_templates.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0050_admin_data_access.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0051_access_finding_unique.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0053_compliance_takedown_report.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0055_access_review_evidence_runs.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0056_admin_data_access_purge.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0057_booking_restriction_dispatch.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0059_demand_forecast.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0060_restriction_execution_wait.sql": {
+    "rules": [
+      "require-concurrent-index-creation",
+      "ban-drop-constraint"
+    ],
+    "reason": "F-06-4 ops 0060 예매 제한 승인 반영 기다림(ADR-0422 결정 6, 계획 docs/review/plans/F-06-4.md 시험 이의 14 감독 결정 (가)). approval_request 부분 색인과 booking_restriction approval_id 색인은 작은 표의 트랜잭션 안 색인이라 0048·0044와 같은 꼴이고(ops는 운영 전), reason_code 검사 제약 바꾸기는 docs/devops.md §7.2 부분 인덱스 조건 바꾸기의 NOT VALID 꼴이며 0053과 같다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0061_payout_approval_shared.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "F-06-3-s2b 1단계 ops 0061(계획 docs/review/plans/F-06-3-s2b.md §3.2·§6.5). 새 표 payout_batch_approval은 비어 있고, 옛 payout_approval(운영 전)에도 색인을 더하지 않으며, approval_request_payout_idx는 지급 승인 행만 받는 작은 부분 색인이라 트랜잭션 안에서 만든다. 0048·0044·0060과 같은 꼴이고 CONCURRENTLY는 새 표·트랜잭션 원자성과 맞지 않는다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0062_decision_record.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "F-04-21-close ops 0062(계획 docs/review/plans/F-04-21-close.md §3.5). 색인 둘은 같은 파일에서 만든 빈 새 표 decision_record의 것이라 트랜잭션 안에서 만든다. 멱등 작업 검사 제약 바꾸기는 0048·0060과 같은 꼴(DROP 뒤 NOT VALID로 더하고 VALIDATE)이고, idempotency_record는 24시간 보관의 작은 표다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0000_payment.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0001_payment_failure_category.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0002_payment_unknown_query.sql": {
+    "rules": [
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0003_payment_confirm_job_pg.sql": {
+    "rules": [
+      "adding-required-field",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation",
+      "require-concurrent-index-deletion"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0005_payment_webhook_receipt.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0006_payment_query_due.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation",
+      "require-concurrent-index-deletion"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0007_payment_deposit_reversal.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation",
+      "require-concurrent-index-deletion"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0008_payment_reconciliation.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0010_payment_entry_pause.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0014_payment_cancelled_amount.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0015_settlement.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0016_receivables.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0017_settlement_guards.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0018_payment_pg_store.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0020_settlement_statement_audit.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "identifier-too-long",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0021_payment_cancel.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0022_merch_order_kind.sql": {
+    "rules": [
+      "ban-drop-not-null",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0023_payment_cancel_fail_reason.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0024_payment_cancel_attempt_compensation.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "ban-drop-not-null",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0025_payout_batch_approval.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0026_settlement_payout_agency.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "adding-serial-primary-key-field",
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0027_settlement_adjustment_dispute.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0028_receivable_movement_rename.sql": {
+    "rules": [
+      "renaming-object",
+      "renaming-table"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0029_settlement_toss_payout_agency.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "adding-not-nullable-field",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0030_settlement_payout_account_portone.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation",
+      "require-concurrent-index-deletion"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0032_settlement_portone_reconciliation.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0033_settlement_event_recalculation.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0034_receivable_actions.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "ban-drop-not-null",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0040_f06_3_payout_batch_payee_expiry.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0000_purchase_seat_tables.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0001_held_event_and_stat_snapshot.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0003_order_tables.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0004_order_hold_and_session.sql": {
+    "rules": [
+      "adding-required-field",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0005_payment_acceptance.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0006_saga_step_one.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0007_ticket_issue_job.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0010_saga_await_pull.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0011_order_session_idx.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0012_event_sale.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0013_ticket_void_job.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0014_order_cancellation.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0015_order_cancellation_refund_retry.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0016_event_refund.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0017_priority_grant.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0018_event_refund_window_runner.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0019_sale_control.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0020_priority_grant_guard.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0022_fraud_cancellation.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "identifier-too-long"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0025_wave_review_claims_cs_reopen.sql": {
+    "rules": [
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0026_relook2_cs_failure_reopen.sql": {
+    "rules": [
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0027_seat_hold_hold_limit.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0028_withdrawal_participant_account_idx.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0029_refund_account_pending.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0030_compensation_and_refund_attempt.sql": {
+    "rules": [
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0031_refund_account_idempotency.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0032_order_compensation.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0033_sale_control_pause_revision.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0038_event_refund_settlement_notice.sql": {
+    "rules": [
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0039_merged_account.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0040_account_request_notices.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0041_approval_refund.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0043_booking_no.sql": {
+    "rules": [
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0044_ticket_not_issued_case.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0045_approval_refund_voided.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0046_charged_closed_order_case.sql": {
+    "rules": [
+      "adding-foreign-key-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0047_event_refund_onsale_deferral.sql": {
+    "rules": [
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0048_compensation_failure_case.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "PRF-175-FIX D14 보상 실패 CS 건 후보의 부분 색인(ADR-0423 결정 9, 계획 docs/review/plans/PRF-175-FIX.md 시험 이의 13 감독 결정 (가)). order_compensation은 발권 전 보상 주문만 담는 작은 표라 트랜잭션 안 색인의 쓰기 잠금이 짧고, 0044 ticket_issue_job 부분 색인과 같은 꼴이며, 스키마 시험(FX-14 세부 7)이 칸 추가와 색인을 한 트랜잭션 파일로 고정한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0049_seat_hold_account_held_idx.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "F-05-11-merge-purchase 계정 병합 확인이 계정으로 홀드 원장을 찾는 (account_id, held_at) 인덱스(계획 docs/review/plans/F-05-11-merge-purchase.md 감독 결정 D-2 (가)). seat_hold는 회차 ID 범위 월 파티션 표라 부모에 CONCURRENTLY를 쓸 수 없고 파티션 이름이 날짜로 정해져 정적 파일이 파티션마다 동시 생성을 적을 수 없다. purchase는 운영 전이라 0028·0048과 같이 트랜잭션 안에서 만들고(원장 적재는 비동기라 잠깐 기다릴 뿐이다), 운영 뒤에 같은 일이면 docs/devops.md §7.2 정식 꼴(파티션마다 CONCURRENTLY + 부모 ON ONLY + ATTACH PARTITION)로 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0000_ticket.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0001_scanner_device.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0002_scanner_gate.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0003_device_key.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0004_scanner_version_vector.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0005_scanner_shift.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0006_scanner_device_command_and_freshness.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0007_scanner_override_review.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0009_ticket_cancellation_reason.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0010_transfer_lock.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0012_device_key_notice.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0018_transfer_lookup_and_return.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0019_entry_close.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0020_entry_close_candidates.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0021_booth_reissue_and_seat_label.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0022_fraud_lock_sweep.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0023_transfer_outbox_and_notices.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0024_transfer_reclaim.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/v0-monolith/migrations/0000_v0_inventory.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  },
+  "services/v0-monolith/migrations/0001_v0_sale.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "constraint-missing-not-valid"
+    ],
+    "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
+    "expiresAt": "2027-06-30"
+  }
+}

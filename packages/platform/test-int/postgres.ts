@@ -6,6 +6,8 @@ import pg from 'pg';
 export const POSTGRES_IMAGE = 'postgres:18-alpine';
 
 export interface PostgresContainer {
+  /** 컨테이너 ID. 다른 컨테이너가 기본 다리망 주소로 붙을 때 docker inspect에 쓴다(D-T34 PgBouncer, CIFIX-3 2.1) */
+  id: string;
   /** 슈퍼유저 접속 주소 */
   url: string;
   host: string;
@@ -15,7 +17,7 @@ export interface PostgresContainer {
   stop(): void;
 }
 
-const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
 
 export async function startPostgres(): Promise<PostgresContainer> {
   const id = docker(['run', '-d', '--rm', '-e', 'POSTGRES_PASSWORD=peaket-test', '-e', 'POSTGRES_DB=peaket', '-p', '127.0.0.1::5432', POSTGRES_IMAGE]);
@@ -26,7 +28,7 @@ export async function startPostgres(): Promise<PostgresContainer> {
   const url = urlFor('postgres', 'peaket-test');
   const stop = () => {
     try {
-      docker(['rm', '-f', id]);
+      docker(['rm', '-f', '-v', id]);
     } catch {
       // 이미 멈췄다
     }
@@ -49,5 +51,5 @@ export async function startPostgres(): Promise<PostgresContainer> {
       await new Promise((r) => setTimeout(r, 300));
     }
   }
-  return { url, host, port, urlFor, stop };
+  return { id, url, host, port, urlFor, stop };
 }

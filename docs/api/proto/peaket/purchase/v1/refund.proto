@@ -22,11 +22,35 @@ service EventRefundService {
 
   // 작업 전체나 결제사 몫 하나를 멈춘다(commander, 사유 필수). 이미 보낸 호출의 답은 기다리고 새 호출만 보내지 않는다.
   // 스스로 멈추는 기준은 docs/features/transfer-refund.md §5다(추천 적용 2026-10-28, 기술 검토 중간-045).
+  // 환불은 되돌릴 수 없어 '취소'는 이 호출이다. 이미 실행한 환급은 되돌리지 않고 남은 호출만 멈춘다.
   rpc PauseEventRefundJob(PauseEventRefundJobRequest) returns (PauseEventRefundJobResponse);
 
   // 멈춘 작업(스스로 멈춤·수동 일시정지)을 다시 시작한다. 2인 확정 범위 안에서 commander만 한다.
   // 결과 모름 건을 결제사 조회로 먼저 끝낸 뒤 새 취소를 보낸다. 자동 정지 기준은 재개 뒤에도 그대로다.
   rpc ResumeEventRefundJob(ResumeEventRefundJobRequest) returns (ResumeEventRefundJobResponse);
+
+  // 연기(POSTPONE) 확정 뒤 팬이 환급을 신청한다. 같은 요청·티켓은 한 번만 신청된다(멱등 키 application_id).
+  // 신청 창이 닫혔으면 FAILED_PRECONDITION이다.
+  rpc ApplyEventRefund(ApplyEventRefundRequest) returns (ApplyEventRefundResponse);
+
+  // 연기(POSTPONE)의 신청 창을 지금 닫는다(commander, 사유 필수). 신청하지 않은 티켓은 환급하지 않고 NOT_APPLIED로 끝난다.
+  rpc CloseEventRefundWindow(CloseEventRefundWindowRequest) returns (CloseEventRefundWindowResponse);
+
+  // 회차 취소(CANCEL) 요청이 판정 중인 회차의 입장 시작 뒤 보류 취소(REQUESTED)의 마감 뒤 환급을 미룬다(소유자 결정 2026-11-16 OPEN[45],
+  // docs/features/transfer-refund.md §5 '회차 취소 요청 중 보류 취소의 환급 미룸'). ops-svc가 요청을 받기 전에 걸고, 판정·확정 시도 때 다시 걸어 기한을 늘리며,
+  // 반려하면 푼다. 확정 뒤에는 StartEventRefund가 같은 트랜잭션에서 푼다(그 뒤로는 진행 중인 일괄 환불이 미룬다).
+  // (event_id, cancellation_request_id)로 멱등하다. 풀기는 지금 걸린 요청 ID가 같을 때만 한다.
+  // 그 요청 ID의 일괄 환불 요청이 이미 있으면(확정 커밋 뒤 답을 잃은 다시 확정) 걸기·늘리기는 미룸을 열지 않고 held 거짓을 준다(추천 적용 2026-11-16, BAT-420 리뷰 D3).
+  rpc SetEventRefundHold(SetEventRefundHoldRequest) returns (SetEventRefundHoldResponse);
+}
+
+// 회차 취소·연기 종류.
+enum EventRefundKind {
+  EVENT_REFUND_KIND_UNSPECIFIED = 0;
+  // 회차 취소. 확정 즉시 전 대상를 환불한다.
+  EVENT_REFUND_KIND_CANCEL = 1;
+  // 회차 연기. 신청 창(REFUND_WINDOW)을 열고 신청한 티켓만 환불한다.
+  EVENT_REFUND_KIND_POSTPONE = 2;
 }
 
 // 회차 취소 판정.
@@ -53,26 +77,51 @@ message PgRefundEstimate {
   int32 estimated_seconds = 3;
 }
 
+// 주문 단위 배상 한 줄(dry_run.compensationOrders, BAT-425, ADR-0317). 확정은 이 금액을 다시 계산하지 않는다.
+message CompensationOrder {
+  string order_id = 1;
+  peaket.common.v1.Money base_amount = 2;
+  peaket.common.v1.Money amount = 3;
+}
+
 message PreviewEventRefundResponse {
   int32 target_orders = 1;
   peaket.common.v1.Money refund_total = 2;
   int32 compensation_targets = 3;
   peaket.common.v1.Money compensation_total = 4;
   repeated PgRefundEstimate per_pg = 5;
+  // 판정 미리보기의 주문별 배상 목록. 확정(StartEventRefund)이 그대로 쓴다(BAT-425 RV-02)
+  repeated CompensationOrder compensation_orders = 6;
 }
 
 message StartEventRefundRequest {
   string event_id = 1;
+  // 멱등 키. 같은 값의 다시 호출은 처음 결과를 돌려주고 새 작업을 만들지 않는다.
   string cancellation_request_id = 2;
   CancellationRuling ruling = 3;
   // 판정한 사람과 확정한 두 번째 사람. 두 사람은 달라야 한다.
   string ruled_by = 4;
   string confirmed_by = 5;
   google.protobuf.Timestamp confirmed_at = 6;
+  // 비우면 CANCEL이다(구버전 호출과 호환).
+  EventRefundKind kind = 7;
+  // 연기(POSTPONE)의 바뀐 공연 시작 시각. 신청 창의 기본 닫힘 시각이다.
+  google.protobuf.Timestamp postponed_to = 8;
+  // 연기(POSTPONE)의 환급 신청 창 닫힘. 비우면 postponed_to를 쓴다.
+  google.protobuf.Timestamp refund_window_closes_at = 9;
+  // 팬 통지 문안에 쓸 사유 요약(선택).
+  string fan_notice_reason = 10;
+  // 미리보기(dry_run)의 주문별 배상 목록. 있으면 확정은 이 금액을 그대로 쓴다(다시 계산하지 않는다, BAT-425 RV-02).
+  // 옛 호출자는 비운다: purchase-svc가 같은 프로세스의 미리보기를 쓰거나 같은 함수로 다시 계산한다.
+  repeated CompensationOrder compensation_orders = 11;
 }
 
 message StartEventRefundResponse {
+  // 작업 ID = cancellation_request_id. 진행률·일시정지·재개의 키다.
   string job_id = 1;
+  RefundJobState state = 2;
+  // 연기(POSTPONE)에만 채운다.
+  google.protobuf.Timestamp refund_window_closes_at = 3;
 }
 
 message GetEventRefundJobRequest {
@@ -86,6 +135,8 @@ enum RefundJobState {
   // 멈췄다. 이유는 RefundPauseReason에 있다.
   REFUND_JOB_STATE_PAUSED = 2;
   REFUND_JOB_STATE_COMPLETED = 3;
+  // 연기(POSTPONE)의 환급 신청 창이 열려 있다.
+  REFUND_JOB_STATE_REFUND_WINDOW = 4;
 }
 
 // 멈춘 이유(추천 적용 2026-10-28, 기술 검토 중간-045). 숫자는 [가정]이고 정본은 transfer-refund §5다.
@@ -101,6 +152,8 @@ enum RefundPauseReason {
   REFUND_PAUSE_REASON_AUTO_REJECT_RATE = 4;
   // commander의 수동 일시정지
   REFUND_PAUSE_REASON_MANUAL = 5;
+  // 스스로 멈춤: 1분 창 실패 금액 500만 원 [가정] 이상(구현에서 더함, 2026-11-15 R-583)
+  REFUND_PAUSE_REASON_AUTO_FAILED_AMOUNT = 6;
 }
 
 // 결제사 몫 하나의 진행.
@@ -113,6 +166,12 @@ message PgRefundPart {
   int32 failed_orders = 5;
   // 결과 모름으로 재시도 큐에 있는 건. 재개 때 조회로 먼저 끝낸다
   int32 unknown_orders = 6;
+  // 연기(POSTPONE)에서 신청하지 않아 환급하지 않은 건
+  int32 not_applied_orders = 7;
+  // 최근 5분 시도 집계(F-07-15 I-06). 호출은 SUCCESS+FAILURE+UNKNOWN, 실패는 FAILURE+UNKNOWN이고 REJECT는 어느 쪽도 아니다
+  int32 recent_calls = 8;
+  int32 recent_failures = 9;
+  int32 recent_window_seconds = 10;
 }
 
 message GetEventRefundJobResponse {
@@ -121,6 +180,19 @@ message GetEventRefundJobResponse {
   int32 done_orders = 3;
   int32 failed_orders = 4;
   repeated PgRefundPart per_pg = 5;
+  EventRefundKind kind = 6;
+  // 연기(POSTPONE)에만 채운다
+  google.protobuf.Timestamp refund_window_closes_at = 7;
+  int32 not_applied_orders = 8;
+  // 연기(POSTPONE)에서 환급을 신청한 건
+  int32 applied_orders = 9;
+  // 가상계좌 결제라 환불 계좌를 기다리는 항목(ACCOUNT_PENDING) 수. COMPLETED 셈에서는 끝난 항목으로 보되 여기에 따로 센다
+  // (docs/features/payment.md §6 '가상계좌 환불 계좌 전달의 첫 구현', 추천 적용 2026-11-19, BUILD_ORDER GAT-090, R-T40).
+  int32 account_pending_orders = 10;
+  // 온세일 윈도우 미룸(F-07-15-defer, ADR-0404 결정 6). 지금 미루는 중일 때만 둘 다 채운다
+  // (docs/features/transfer-refund.md §5 '관제 진행률에 싣기'). since는 미룸 시작, until은 다시 볼 시각이다.
+  google.protobuf.Timestamp onsale_deferred_since = 11;
+  google.protobuf.Timestamp onsale_deferred_until = 12;
 }
 
 message PauseEventRefundJobRequest {
@@ -145,4 +217,48 @@ message ResumeEventRefundJobRequest {
 
 message ResumeEventRefundJobResponse {
   RefundJobState state = 1;
+}
+
+message ApplyEventRefundRequest {
+  string request_id = 1;
+  string ticket_id = 2;
+  // 신청 멱등 키. 같은 요청·티켓의 다시 호출은 새 신청을 만들지 않는다.
+  string application_id = 3;
+  google.protobuf.Timestamp applied_at = 4;
+}
+
+message ApplyEventRefundResponse {
+  bool accepted = 1;
+  RefundJobState state = 2;
+  int32 total_orders = 3;
+  int32 done_orders = 4;
+  int32 failed_orders = 5;
+  int32 not_applied_orders = 6;
+}
+
+message CloseEventRefundWindowRequest {
+  string request_id = 1;
+  string closed_by = 2;
+  string reason = 3;
+}
+
+message CloseEventRefundWindowResponse {
+  RefundJobState state = 1;
+  int32 not_applied_orders = 2;
+}
+
+message SetEventRefundHoldRequest {
+  string event_id = 1;
+  // ops-svc 회차 취소 요청 ID. 같은 회차에 다른 요청의 미룸이 걸려 있으면 거는 쪽은 ALREADY_EXISTS다(진행 중 요청은 회차마다 하나)
+  string cancellation_request_id = 2;
+  // 참이면 걸거나 기한을 늘리고, 거짓이면 푼다
+  bool held = 3;
+  // 걸 때만. 이 시각이 지나면 미룸이 저절로 풀린다(지금 + 72시간 [가정]). 지금보다 이르거나 지금 + 7일 [가정]보다 늦으면 INVALID_ARGUMENT
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message SetEventRefundHoldResponse {
+  // 호출 뒤 그 회차에 미룸이 걸려 있는가
+  bool held = 1;
+  google.protobuf.Timestamp expires_at = 2;
 }

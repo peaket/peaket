@@ -337,6 +337,207 @@ export const coreV1Core: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "MergeBlock",
                       "id": 1
+                    },
+                    "absorbed_wishes": {
+                      "type": "int32",
+                      "id": 2
+                    },
+                    "absorbed_subscriptions": {
+                      "type": "int32",
+                      "id": 3
+                    },
+                    "absorbed_addresses": {
+                      "type": "int32",
+                      "id": 4
+                    }
+                  }
+                },
+                "MergeNoticeService": {
+                  "methods": {
+                    "SendAbsorbedNotice": {
+                      "requestType": "SendAbsorbedNoticeRequest",
+                      "responseType": "SendAbsorbedNoticeResponse"
+                    }
+                  }
+                },
+                "SendAbsorbedNoticeRequest": {
+                  "fields": {
+                    "merge_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "absorbed_account_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "absorbed_email": {
+                      "type": "string",
+                      "id": 3
+                    }
+                  }
+                },
+                "SendAbsorbedNoticeResponse": {
+                  "fields": {
+                    "accepted": {
+                      "type": "bool",
+                      "id": 1
+                    }
+                  }
+                },
+                "NotificationTemplateService": {
+                  "methods": {
+                    "SubmitNotificationTemplate": {
+                      "requestType": "SubmitNotificationTemplateRequest",
+                      "responseType": "SubmitNotificationTemplateResponse"
+                    },
+                    "GetNotificationTemplateStatus": {
+                      "requestType": "GetNotificationTemplateStatusRequest",
+                      "responseType": "GetNotificationTemplateStatusResponse"
+                    }
+                  }
+                },
+                "NotificationTemplateButton": {
+                  "fields": {
+                    "button_type": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "button_name": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "link_mo": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "link_pc": {
+                      "type": "string",
+                      "id": 4
+                    }
+                  }
+                },
+                "NotificationTemplateProviderStatus": {
+                  "values": {
+                    "NOTIFICATION_TEMPLATE_PROVIDER_STATUS_UNSPECIFIED": 0,
+                    "NOTIFICATION_TEMPLATE_PROVIDER_STATUS_PENDING": 1,
+                    "NOTIFICATION_TEMPLATE_PROVIDER_STATUS_INSPECTING": 2,
+                    "NOTIFICATION_TEMPLATE_PROVIDER_STATUS_APPROVED": 3,
+                    "NOTIFICATION_TEMPLATE_PROVIDER_STATUS_REJECTED": 4,
+                    "NOTIFICATION_TEMPLATE_PROVIDER_STATUS_SUSPENDED": 5,
+                    "NOTIFICATION_TEMPLATE_PROVIDER_STATUS_DELETED": 6,
+                    "NOTIFICATION_TEMPLATE_PROVIDER_STATUS_UNKNOWN": 7
+                  }
+                },
+                "SubmitNotificationTemplateRequest": {
+                  "fields": {
+                    "request_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "template_code": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "channel_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "content": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "category_code": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "message_type": {
+                      "type": "string",
+                      "id": 6
+                    },
+                    "emphasize_type": {
+                      "type": "string",
+                      "id": 7
+                    },
+                    "security_flag": {
+                      "type": "bool",
+                      "id": 8
+                    },
+                    "buttons": {
+                      "rule": "repeated",
+                      "type": "NotificationTemplateButton",
+                      "id": 9
+                    },
+                    "content_sha256": {
+                      "type": "string",
+                      "id": 10
+                    },
+                    "provider_template_id": {
+                      "type": "string",
+                      "id": 11
+                    }
+                  }
+                },
+                "SubmitNotificationTemplateResponse": {
+                  "fields": {
+                    "provider_template_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "provider_status": {
+                      "type": "NotificationTemplateProviderStatus",
+                      "id": 2
+                    },
+                    "comments": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "inspection_requested": {
+                      "type": "bool",
+                      "id": 4
+                    }
+                  }
+                },
+                "GetNotificationTemplateStatusRequest": {
+                  "fields": {
+                    "request_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "provider_template_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "template_code": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "channel_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "content": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "content_sha256": {
+                      "type": "string",
+                      "id": 6
+                    }
+                  }
+                },
+                "GetNotificationTemplateStatusResponse": {
+                  "fields": {
+                    "provider_template_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "provider_status": {
+                      "type": "NotificationTemplateProviderStatus",
+                      "id": 2
+                    },
+                    "comments": {
+                      "type": "string",
+                      "id": 3
                     }
                   }
                 },
@@ -634,6 +835,14 @@ export const coreV1Core: Record<string, unknown> = {
                     "display_until": {
                       "type": "google.protobuf.Timestamp",
                       "id": 6
+                    },
+                    "title": {
+                      "type": "string",
+                      "id": 7
+                    },
+                    "subtitle": {
+                      "type": "string",
+                      "id": 8
                     }
                   }
                 },
@@ -1455,6 +1664,10 @@ export const coreV1Core: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "string",
                       "id": 19
+                    },
+                    "case_status": {
+                      "type": "string",
+                      "id": 20
                     }
                   }
                 },

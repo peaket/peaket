@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { SignJWT } from 'jose';
 import type { SignedToken, TokenSigner } from '../domain/ports.js';
-import { ACCESS_TOKEN_TTL_MS, FAN_REAUTH_ACT, REAUTH_TOKEN_TTL_MS, type ReauthPurpose } from '../domain/session.js';
+import { ACCESS_TOKEN_TTL_MS, FAN_REAUTH_OPS, REAUTH_TOKEN_TTL_MS, type ReauthOperation } from '../domain/session.js';
 import type { TokenKeyRing } from './token-keys.js';
 
 export const TOKEN_ISSUER_ENV = 'PEAKET_TOKEN_ISSUER';
@@ -28,6 +28,10 @@ export class JoseTokenSigner implements TokenSigner {
     this.#issuer = issuer;
   }
 
+  get issuer(): string {
+    return this.#issuer;
+  }
+
   async access(c: { accountId: string; sessionId: string; scopes?: string[]; pid?: string; pidPrev?: string }, now: number): Promise<SignedToken> {
     const { kid, key } = this.#keys.signingKey('fan');
     const exp = seconds(now + ACCESS_TOKEN_TTL_MS);
@@ -48,14 +52,50 @@ export class JoseTokenSigner implements TokenSigner {
     return { token, expiresAt: exp * 1000 };
   }
 
-  async reauth(c: { accountId: string; sessionId: string; provider: string; strength: string; purpose: ReauthPurpose }, now: number): Promise<SignedToken> {
+  /** 팬 재인증 토큰: 받는 쪽 작업 op와 그 작업 묶음 act를 함께 싣는다(op 하나에 act 하나, ADR-0293 결정 1) */
+  async reauth(c: { accountId: string; sessionId: string; provider: string; strength: string; operation: ReauthOperation }, now: number): Promise<SignedToken> {
     const { kid, key } = this.#keys.signingKey('fan');
     const exp = seconds(now + REAUTH_TOKEN_TTL_MS);
-    const token = await new SignJWT({ sid: c.sessionId, act: FAN_REAUTH_ACT[c.purpose], provider: c.provider, strength: c.strength })
+    const token = await new SignJWT({ sid: c.sessionId, op: c.operation, act: FAN_REAUTH_OPS[c.operation], provider: c.provider, strength: c.strength })
       .setProtectedHeader({ alg: 'ES256', typ: 'reauth+jwt', kid })
       .setIssuer(this.#issuer)
       .setSubject(c.accountId)
       .setAudience('fan')
+      .setIssuedAt(seconds(now))
+      .setExpirationTime(exp)
+      .setJti(randomUUID())
+      .sign(key);
+    return { token, expiresAt: exp * 1000 };
+  }
+
+  /** 현장 스태프 토큰: 역할은 토큰에 싣지 않고(ADR-0172) 회차·세션·기기 키 지문만 묶는다. 만료는 역할 유효 끝이다 */
+  async staff(c: { accountId: string; scannerSessionId: string; eventId: string; jkt: string; expiresAtMs: number }, now: number): Promise<SignedToken> {
+    const { kid, key } = this.#keys.signingKey('staff');
+    const exp = seconds(c.expiresAtMs);
+    if (exp * 1000 <= now) throw new Error('현장 스태프 토큰 만료(역할 유효 끝)가 이미 지났다');
+    const token = await new SignJWT({ sid: c.scannerSessionId, evt: c.eventId, cnf: { jkt: c.jkt } })
+      .setProtectedHeader({ alg: 'ES256', typ: 'at+jwt', kid })
+      .setIssuer(this.#issuer)
+      .setSubject(c.accountId)
+      .setAudience('scanner')
+      .setIssuedAt(seconds(now))
+      .setExpirationTime(exp)
+      .setJti(randomUUID())
+      .sign(key);
+    return { token, expiresAt: exp * 1000 };
+  }
+
+  /** 미성년자 계약 취소 확인(F-06-3): 10분, aud identity-minor-contract. ci는 확인의 연계정보 HMAC(hex)이고 저장하지 않는다 */
+  async minorContract(c: { accountId: string; birth?: string; ci: string }, now: number): Promise<SignedToken> {
+    const { kid, key } = this.#keys.signingKey('fan');
+    const exp = seconds(now + 10 * 60_000);
+    const claims: Record<string, string> = { ci: c.ci };
+    if (c.birth) claims.birth = c.birth;
+    const token = await new SignJWT(claims)
+      .setProtectedHeader({ alg: 'ES256', typ: 'minor+jwt', kid })
+      .setIssuer(this.#issuer)
+      .setSubject(c.accountId)
+      .setAudience('identity-minor-contract')
       .setIssuedAt(seconds(now))
       .setExpirationTime(exp)
       .setJti(randomUUID())

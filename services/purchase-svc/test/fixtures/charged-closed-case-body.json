@@ -1,0 +1,16 @@
+{
+  "_comment": "PRF-175 S-03(P-T75 꼴 짝, 시험 담당 claude-wave-cs-test-prf175): purchase-svc 닫힌 주문 과금 어댑터(HttpChargedClosedOrderNotice)가 ops-svc POST /internal/v1/cs-cases로 보내는 본문. purchase test/prf175-charged-closed-case.test.ts는 어댑터가 보낸 본문을 이 값과 정확히 견주고, ops test/cs-charged-closed-case.test.ts는 같은 본문을 실제 받는 층에 넣는다. eventKey는 ADR-0400 결정 3대로 'CsCase:CHARGED_ON_CLOSED_ORDER:{주문 ID}'의 SHA-256 앞 16바이트를 RFC 9562 UUIDv8로 만든 값을 시험 밖(파이썬 hashlib)에서 셌다. category는 보류된 과금 사건 종류다(ADR-0400 결정 1, transfer-refund §7.1). 공용 cs-case-bodies.json(P-T75 다섯 종류)은 바꾸지 않는다",
+  "nowMs": 1796180400000,
+  "cases": [
+    {
+      "name": "FAILED 주문에 늦은 승인",
+      "input": { "orderId": "0193a000-0000-7000-8000-0000000d0175", "eventType": "APPROVED" },
+      "body": { "eventKey": "40a4a4ad-19b8-8bd1-b880-26a46abd7487", "kind": "CHARGED_ON_CLOSED_ORDER", "sourceId": "0193a000-0000-7000-8000-0000000d0175", "category": "APPROVED", "createdAt": "2026-12-02T03:00:00.000Z" }
+    },
+    {
+      "name": "EXPIRED 주문에 늦은 입금 대기",
+      "input": { "orderId": "0193a000-0000-7000-8000-0000000d0176", "eventType": "AWAITING_DEPOSIT" },
+      "body": { "eventKey": "f0b3bc5c-0a37-8257-a2ea-2909e939903a", "kind": "CHARGED_ON_CLOSED_ORDER", "sourceId": "0193a000-0000-7000-8000-0000000d0176", "category": "AWAITING_DEPOSIT", "createdAt": "2026-12-02T03:00:00.000Z" }
+    }
+  ]
+}

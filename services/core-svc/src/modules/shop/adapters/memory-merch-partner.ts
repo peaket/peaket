@@ -1,0 +1,333 @@
+// 파트너 배송·반품 처리 메모리 저장소(단위·HTTP 시험과 개발). MemoryShopOrderStore의 주문·항목 표를 그대로 읽고 고친다.
+// 자바스크립트 한 덩이 안에서는 끼어들 수 없어 행 잠금과 같은 효과다. 판(version)은 항목에 두고 파트너 쓰기가 1씩 올린다.
+// 멱등 기록은 (계정, 작업, 키) → (지문, 결과 참조 JSON)이고, 결과 참조에는 처음 응답을 그대로 담아 같은 응답을 돌려준다.
+import { timingSafeEqual } from 'node:crypto';
+import { idempotencyKeyReused, type IdempotencyRequest } from '@peaket/platform';
+import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assertShipmentAllowed, merchItemStateConflict, orderNotFound } from '../domain/merch-order.js';
+import type {
+  PartnerItemFilter,
+  PartnerItemPage,
+  PartnerItemRow,
+  PartnerItemState,
+  PartnerPickupResult,
+  PartnerShipmentOutcome,
+  PartnerStats,
+  PartnerStatsQuery,
+  ShipmentImportResult,
+  ShipmentImportRow,
+} from '../domain/merch-partner.js';
+import { optionSummaryOf, storedTracking, trackingPartsOf, versionOf } from '../domain/merch-partner.js';
+import type { MerchPartnerStore } from '../domain/merch-partner-ports.js';
+import type { MemoryShopOrderStore } from './memory-merch-orders.js';
+
+interface IdempotentRecord {
+  hash: Buffer;
+  resultRef: string;
+}
+
+const encodeItemCursor = (row: PartnerItemRow): string => Buffer.from(`${row.orderedAt.getTime()}:${row.item.itemId}`).toString('base64url');
+const decodeItemCursor = (c: string): { at: number; id: string } | undefined => {
+  try {
+    const [at, id] = Buffer.from(c, 'base64url').toString('utf8').split(':');
+    const t = Number(at);
+    return Number.isSafeInteger(t) && id ? { at: t, id } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const encodeStatsCursor = (row: { orderCount: number; productId: string }): string => Buffer.from(`${row.orderCount}:${row.productId}`).toString('base64url');
+const decodeStatsCursor = (c: string): { count: number; id: string } | undefined => {
+  try {
+    const [count, id] = Buffer.from(c, 'base64url').toString('utf8').split(':');
+    const n = Number(count);
+    return Number.isSafeInteger(n) && id ? { count: n, id } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const hashOf = (bytes: Uint8Array): Buffer => Buffer.from(bytes);
+
+export class MemoryMerchPartnerStore implements MerchPartnerStore {
+  /** 멱등 기록(시험이 보도록 공개) */
+  readonly idempotency = new Map<string, IdempotentRecord>();
+  /** 바뀐 항목 수(시험이 '다시 온 요청은 쓰지 않는다'를 본다) */
+  writes = 0;
+
+  constructor(private readonly orders: MemoryShopOrderStore) {}
+
+  #rowOf(itemId: string): PartnerItemRow | undefined {
+    const item = this.orders.items.get(itemId);
+    if (!item) return undefined;
+    const order = this.orders.orders.get(item.orderId);
+    if (!order || order.status !== 'PAID') return undefined;
+    return {
+      item,
+      version: versionOf(item),
+      orderedAt: order.orderedAt,
+      escrow: order.escrow,
+      recipientName: order.recipientName,
+      recipientPhone: order.recipientPhone,
+      deliveryAddress: order.deliveryAddress,
+    };
+  }
+
+  #state(itemId: string): PartnerItemState {
+    const row = this.#rowOf(itemId)!;
+    const tracking = trackingPartsOf(row.item.trackingNo);
+    return {
+      itemId: row.item.itemId,
+      orderId: row.item.orderId,
+      version: row.version,
+      status: row.item.status,
+      trackingCarrier: tracking.carrier,
+      trackingNo: tracking.number,
+      returnReceivedAt: row.item.returnReceivedAt?.toISOString() ?? null,
+    };
+  }
+
+  #idemKey(once: IdempotencyRequest): string {
+    return `${once.accountRef}|${once.operation}|${once.key}`;
+  }
+
+  /** 다른 지문이면 422, 처음 온 요청이면 undefined */
+  #replay<T>(once: IdempotencyRequest): T | undefined {
+    const seen = this.idempotency.get(this.#idemKey(once));
+    if (!seen) return undefined;
+    const hash = hashOf(once.requestHash);
+    if (seen.hash.length !== hash.length || !timingSafeEqual(seen.hash, hash)) throw idempotencyKeyReused();
+    return JSON.parse(seen.resultRef) as T;
+  }
+
+  #remember(once: IdempotencyRequest, value: unknown): void {
+    this.idempotency.set(this.#idemKey(once), { hash: hashOf(once.requestHash), resultRef: JSON.stringify(value) });
+  }
+
+  async itemPage(q: PartnerItemFilter): Promise<PartnerItemPage> {
+    const after = q.cursor === undefined ? undefined : decodeItemCursor(q.cursor);
+    const rows = [...this.orders.items.values()]
+      .flatMap((item) => {
+        const order = this.orders.orders.get(item.orderId);
+        if (!order || order.promoterId !== q.promoterId || order.status !== 'PAID') return [];
+        if (item.promoterId !== q.promoterId) return [];
+        if (q.status !== undefined && !q.status.includes(item.status)) return [];
+        if (q.fulfillment !== undefined && item.fulfillment !== q.fulfillment) return [];
+        if (q.productId !== undefined && item.productId !== q.productId) return [];
+        const at = order.orderedAt.getTime();
+        if (q.fromMs !== undefined && at < q.fromMs) return [];
+        if (q.toMsExclusive !== undefined && at >= q.toMsExclusive) return [];
+        if (after !== undefined && !(at < after.at || (at === after.at && item.itemId < after.id))) return [];
+        return [
+          {
+            item,
+            version: versionOf(item),
+            orderedAt: order.orderedAt,
+            escrow: order.escrow,
+            recipientName: order.recipientName,
+            recipientPhone: order.recipientPhone,
+            deliveryAddress: order.deliveryAddress,
+          },
+        ];
+      })
+      .sort((a, b) => b.orderedAt.getTime() - a.orderedAt.getTime() || a.item.itemId.localeCompare(b.item.itemId));
+    const items = rows.slice(0, q.limit);
+    return { items, nextCursor: rows.length > q.limit && items.length > 0 ? encodeItemCursor(items[items.length - 1]!) : null };
+  }
+
+  async stats(q: PartnerStatsQuery): Promise<PartnerStats> {
+    const candidates = [...this.orders.orders.values()].filter(
+      (o) =>
+        o.promoterId === q.promoterId &&
+        o.status === 'PAID' &&
+        o.fulfillment !== 'WALLET' &&
+        o.orderedAt.getTime() >= q.fromMs &&
+        o.orderedAt.getTime() < q.toMsExclusive &&
+        (q.linkedEventId === undefined || o.eventId === q.linkedEventId),
+    );
+    const candidateIds = new Set(candidates.map((o) => o.orderId));
+    // 대상은 굿즈(ticket_linked 거짓) 항목이 있는 주문이다. 부가 상품만 있는 주문은 세지 않는다(openapi [가정])
+    const items = [...this.orders.items.values()].filter((i) => candidateIds.has(i.orderId) && i.promoterId === q.promoterId && !i.ticketLinked);
+    const orderIds = new Set(items.map((i) => i.orderId));
+    const goodsOrders = candidates.filter((o) => orderIds.has(o.orderId));
+    const alive = (s: string) => s !== 'CANCELLED' && s !== 'REFUNDED';
+    const totals = {
+      orderCount: goodsOrders.length,
+      quantity: items.reduce((s, i) => s + (alive(i.status) ? i.quantity : 0), 0),
+      deliveryOrderCount: goodsOrders.filter((o) => o.fulfillment === 'DELIVERY').length,
+      pickupOrderCount: goodsOrders.filter((o) => o.fulfillment === 'PICKUP').length,
+      cancelReturnCount: items.reduce((s, i) => s + (alive(i.status) ? 0 : 1) + (i.returnReceivedAt ? 1 : 0), 0),
+    };
+    const daily = new Map<string, Set<string>>();
+    for (const o of goodsOrders) {
+      const date = new Date(o.orderedAt.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const set = daily.get(date) ?? new Set<string>();
+      set.add(o.orderId);
+      daily.set(date, set);
+    }
+    const byProduct = new Map<string, PartnerStats['items'][number] & { orders: Set<string> }>();
+    for (const i of items) {
+      const row = byProduct.get(i.productId) ?? {
+        productId: i.productId,
+        productName: i.productName,
+        orderCount: 0,
+        quantity: 0,
+        deliveryQuantity: 0,
+        pickupQuantity: 0,
+        cancelCount: 0,
+        returnCount: 0,
+        orders: new Set<string>(),
+      };
+      row.productName = i.productName;
+      row.orders.add(i.orderId);
+      if (alive(i.status)) {
+        row.quantity += i.quantity;
+        if (i.fulfillment === 'DELIVERY') row.deliveryQuantity += i.quantity;
+        if (i.fulfillment === 'PICKUP') row.pickupQuantity += i.quantity;
+      } else {
+        row.cancelCount += 1;
+      }
+      if (i.returnReceivedAt) row.returnCount += 1;
+      byProduct.set(i.productId, row);
+    }
+    const all = [...byProduct.values()]
+      .map(({ orders, ...row }) => ({ ...row, orderCount: orders.size }))
+      .sort((a, b) => b.orderCount - a.orderCount || a.productId.localeCompare(b.productId));
+    const after = q.cursor === undefined ? undefined : decodeStatsCursor(q.cursor);
+    const rest = after === undefined ? all : all.filter((r) => r.orderCount < after.count || (r.orderCount === after.count && r.productId > after.id));
+    const page = rest.slice(0, q.limit);
+    return {
+      totals,
+      daily: [...daily.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, ids]) => ({ date, orderCount: ids.size })),
+      items: page.map(({ productName, ...r }) => ({ ...r, productName })),
+      nextCursor: rest.length > q.limit && page.length > 0 ? encodeStatsCursor(page[page.length - 1]!) : null,
+    };
+  }
+
+  async listForExport(q: PartnerItemFilter): Promise<PartnerItemRow[]> {
+    const page = await this.itemPage({ ...q, limit: Number.MAX_SAFE_INTEGER, ...(q.cursor === undefined ? {} : { cursor: undefined }) });
+    return page.items;
+  }
+
+  async setShipment(i: { promoterId: string; itemId: string; carrier: string; trackingNo: string; expectedVersion?: number | undefined; nowMs: number }): Promise<PartnerShipmentOutcome> {
+    const item = this.orders.items.get(i.itemId);
+    if (!item || item.promoterId !== i.promoterId) return { kind: 'not-found' };
+    const order = this.orders.orders.get(item.orderId);
+    if (!order || order.promoterId !== i.promoterId || order.status !== 'PAID') return { kind: 'not-found' };
+    try {
+      assertShipmentAllowed(item);
+    } catch {
+      return { kind: 'state-conflict' };
+    }
+    if (i.expectedVersion !== undefined && versionOf(item) !== i.expectedVersion) return { kind: 'version-mismatch' };
+    item.trackingNo = storedTracking(i.carrier, i.trackingNo);
+    if (item.shippedAt === null || item.shippedAt === undefined) item.shippedAt = new Date(i.nowMs);
+    if (item.status === 'READY') item.status = 'SHIPPED';
+    item.version = versionOf(item) + 1;
+    this.writes++;
+    return { kind: 'updated', state: this.#state(item.itemId) };
+  }
+
+  async receiveArrival(once: IdempotencyRequest, i: { promoterId: string; itemId: string; nowMs: number }): Promise<PartnerItemState> {
+    const replay = this.#replay<PartnerItemState>(once);
+    if (replay !== undefined) return replay;
+    const item = this.orders.items.get(i.itemId);
+    if (!item || item.promoterId !== i.promoterId) throw orderNotFound();
+    const order = this.orders.orders.get(item.orderId);
+    if (!order || order.promoterId !== i.promoterId || order.status !== 'PAID') throw orderNotFound();
+    assertArrivalConfirmationAllowed(item);
+    item.status = 'RETURN_RECEIVED';
+    item.returnReceivedAt = new Date(i.nowMs);
+    item.version = versionOf(item) + 1;
+    this.writes++;
+    const state = this.#state(item.itemId);
+    this.#remember(once, state);
+    return state;
+  }
+
+  async rejectArrival(
+    once: IdempotencyRequest,
+    i: { promoterId: string; itemId: string; reasonCode: 'DAMAGED_BY_BUYER' | 'VALUE_LOST_BY_USE'; evidence: string; nowMs: number },
+  ): Promise<PartnerItemState> {
+    const replay = this.#replay<PartnerItemState>(once);
+    if (replay !== undefined) return replay;
+    const item = this.orders.items.get(i.itemId);
+    if (!item || item.promoterId !== i.promoterId) throw orderNotFound();
+    const order = this.orders.orders.get(item.orderId);
+    if (!order || order.promoterId !== i.promoterId || order.status !== 'PAID') throw orderNotFound();
+    const refundStarted = [...this.orders.refundItems.values()].some((r) => r.itemId === i.itemId && r.resolvedAtMs === null);
+    assertArrivalRejectionAllowed(item, refundStarted);
+    item.status = 'DISPUTED';
+    // RETURN_REQUESTED에서 바로 거절해도 도착 확인(I11)을 지난 것으로 본다(openapi arrival-rejection 설명)
+    if (item.returnReceivedAt === null || item.returnReceivedAt === undefined) item.returnReceivedAt = new Date(i.nowMs);
+    item.rejectReason = JSON.stringify({ reasonCode: i.reasonCode, evidence: i.evidence, rejectedAt: new Date(i.nowMs).toISOString() });
+    item.version = versionOf(item) + 1;
+    this.writes++;
+    const state = this.#state(item.itemId);
+    this.#remember(once, state);
+    return state;
+  }
+
+  async pickup(once: IdempotencyRequest, i: { promoterId: string; orderId: string; nowMs: number }): Promise<PartnerPickupResult> {
+    const replay = this.#replay<PartnerPickupResult>(once);
+    if (replay !== undefined) return replay;
+    const order = this.orders.orders.get(i.orderId);
+    if (!order || order.promoterId !== i.promoterId || order.fulfillment !== 'PICKUP') throw orderNotFound();
+    const all = [...this.orders.items.values()].filter((x) => x.orderId === order.orderId && x.fulfillment === 'PICKUP').sort((a, b) => a.itemId.localeCompare(b.itemId));
+    if (all.length === 0) throw orderNotFound();
+    if (order.status !== 'PAID') throw merchItemStateConflict();
+    // 취소·환급된 항목은 교환권 대상이 아니다. 남은 항목이 모두 이미 수령됐으면 409다
+    const items = all.filter((x) => x.status !== 'CANCELLED' && x.status !== 'REFUNDED');
+    if (items.length === 0) throw merchItemStateConflict();
+    if (!items.some((x) => x.status === 'READY')) throw merchItemStateConflict();
+    if (items.some((x) => x.status !== 'READY' && x.status !== 'PICKED_UP')) throw merchItemStateConflict();
+    for (const item of items) {
+      if (item.status !== 'READY') continue;
+      item.status = 'PICKED_UP';
+      item.pickedUpAt = new Date(i.nowMs);
+      item.version = versionOf(item) + 1;
+      this.writes++;
+    }
+    const result: PartnerPickupResult = {
+      orderId: order.orderId,
+      pickedUpAt: new Date(i.nowMs).toISOString(),
+      items: items.map((x) => ({ itemId: x.itemId, productName: x.productName, optionSummary: optionSummaryOf(x), quantity: x.quantity, status: 'PICKED_UP' as const })),
+    };
+    this.#remember(once, result);
+    return result;
+  }
+
+  async importShipments(once: IdempotencyRequest, i: { promoterId: string; rows: readonly ShipmentImportRow[]; nowMs: number }): Promise<ShipmentImportResult> {
+    const replay = this.#replay<ShipmentImportResult>(once);
+    if (replay !== undefined) return replay;
+    const failedRows: ShipmentImportResult['failedRows'] = [];
+    let applied = 0;
+    for (const row of i.rows) {
+      if (row.itemId === null || row.preFailed !== undefined) {
+        failedRows.push({ row: row.row, itemId: row.itemId, reason: row.preFailed ?? 'INVALID_FORMAT' });
+        continue;
+      }
+      const item = this.orders.items.get(row.itemId);
+      const order = item === undefined ? undefined : this.orders.orders.get(item.orderId);
+      if (!item || !order || item.promoterId !== i.promoterId || order.promoterId !== i.promoterId || order.status !== 'PAID') {
+        failedRows.push({ row: row.row, itemId: row.itemId, reason: 'NOT_FOUND' });
+        continue;
+      }
+      if (item.fulfillment !== 'DELIVERY' || (item.status !== 'READY' && item.status !== 'SHIPPED')) {
+        failedRows.push({ row: row.row, itemId: row.itemId, reason: 'STATE_CONFLICT' });
+        continue;
+      }
+      const tracking = storedTracking(row.carrier, row.trackingNo);
+      if (item.status !== 'SHIPPED' || item.trackingNo !== tracking) {
+        item.trackingNo = tracking;
+        if (item.shippedAt === null || item.shippedAt === undefined) item.shippedAt = new Date(i.nowMs);
+        if (item.status === 'READY') item.status = 'SHIPPED';
+        item.version = versionOf(item) + 1;
+        this.writes++;
+      }
+      applied++;
+    }
+    const result: ShipmentImportResult = { totalRows: i.rows.length, appliedCount: applied, failedRows };
+    this.#remember(once, result);
+    return result;
+  }
+}

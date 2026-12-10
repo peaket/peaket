@@ -35,7 +35,7 @@ const WARMUP_S = 15;
 /** 끝나기 전 이 시간 안에 넘은 번호는 세지 않는다(볼 기회가 모자라 잘리지 않게) */
 const TAIL_S = 3;
 const POLLER_PROCS = 4;
-const docker = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const docker = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const q = (xs: number[], p: number) => {
   if (xs.length === 0) return null;
@@ -88,7 +88,7 @@ async function runVariant(delayMs: number) {
   writeFileSync(conf, nginxConf(port));
   const name = `peaket-sim-nginx-${delayMs}`;
   try {
-    docker('rm', '-f', name);
+    docker('rm', '-f', '-v', name);
   } catch {
     // 없다
   }
@@ -183,7 +183,7 @@ async function runVariant(delayMs: number) {
   await Promise.race([Promise.all(done), sleep(15_000)]);
   stop = true;
   await Promise.allSettled([genLoop, advLoop]);
-  docker('rm', '-f', name);
+  docker('rm', '-f', '-v', name);
   await svc.close();
   await redis.close();
   valkey.stop();

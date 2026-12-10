@@ -1,5 +1,5 @@
 // 제어 명령을 받는 서비스(admission-ctrl·purchase-svc·queue-svc·payment-svc)가 함께 구현하는 직접 제어 채널 계약.
-// payment-svc는 명령 6의 대체 결제사 전환만 받는다(추천 적용 2026-10-29, ADR-0143 결정 1).
+// payment-svc는 명령 6의 대체 결제사 전환과 새 결제 진입 정지 해제만 받는다(추천 적용 2026-10-29, ADR-0143 결정 1, ADR-0366 결정 1·8).
 // 초안(추천 적용 2026-10-28), 안내는 docs/api/proto/README.md.
 // 정본: docs/features/control-tower.md §3·§5(전달 경로와 제어 상태), ADR-0102(제어 전용 gRPC), ADR-0103(제어 상태와 판 번호, ack의 뜻), ADR-0143(대체 결제사 전환).
 // 받는 서비스가 넷이라 패키지는 받는 서비스 이름이 아니라 peaket.control.v1 하나로 둔다(README §2의 예외).
@@ -18,9 +18,14 @@ service ControlReceiver {
   // 같거나 작은 판이면 아무것도 바꾸지 않고 지금 적용한 판 번호만 돌려준다.
   // purchase-svc는 purchase DB sale_control(원본)과 좌석 Redis s:{event:E}:ctl(사본)에, admission-ctrl 리더는
   // q:{event:E}:ctl·q:{admission}:ctl에(리더 세대 확인, ADR-0056), queue-svc는 q:{event:E}:notice에 쓴다.
-  // 대체 결제사 전환(CONTROL_KIND_PG_SWITCH)이면 payment-svc는 payment DB pg_switch에, admission-ctrl 리더는 q:{event:E}:ctl에
-  // 판 번호와 함께 쓴다. payment-svc 모든 파드는 pg_switch를 2초 [가정]마다 다시 읽어 맞추고, 새 파드는 이 표를 읽어야 준비 상태가 된다(ADR-0143 결정 1).
+  // 대체 결제사 전환(CONTROL_KIND_PG_SWITCH)이면 payment-svc는 payment DB pg_switch에, admission-ctrl 리더는 q:{event:E}:ctl(전체 범위는 q:{admission}:ctl)에
+  // 판 번호와 함께 쓴다. payment-svc 파드는 받은 범위의 결제사 선택 캐시를 바로 비우고, 그 뒤로는 1초 [가정] 선택 캐시가 다시 맞춤을 맡는다.
+  // 새 파드는 pg_switch를 한 번 읽어야 준비 상태가 된다(ADR-0143 결정 1, ADR-0366 결정 2·3).
   rpc ApplyControl(ApplyControlRequest) returns (ApplyControlResponse);
+
+  // 읽기 전용 사전 모의(F-02-5 OPS-300, ADR-0365 결정 11·16). 원천을 가진 서비스가 지금 값을 세어 준다.
+  // 받는 쪽은 아무것도 쓰지 않고, 모르는 키는 unavailable(unknown-key)로 답한다. ops-svc만 부른다.
+  rpc PreviewControl(PreviewControlRequest) returns (PreviewControlResponse);
 }
 
 // 제어 종류. 운영 명령 번호는 docs/features/control-tower.md §3이다.
@@ -32,7 +37,9 @@ enum ControlKind {
   CONTROL_KIND_ADMISSION_PAUSE = 2;
   // 명령 3 판매 일시정지(admission-ctrl·purchase-svc·queue-svc, 만료 없음)
   CONTROL_KIND_SALE_PAUSE = 3;
-  // 명령 6 가운데 대기열 진입 Degraded(admission-ctrl)
+  // 명령 6 가운데 대기열 진입 Degraded. 2026-11-28 확정: 이 종류는 쓰지 않는다.
+  // 진입 Degraded는 엣지 저장소 키 mode:entry를 ops-svc EdgeCommandExecutor가 쓰고(ADR-0234 결정 5),
+  // admission-ctrl은 그 값을 쓰지 않는다. 상태 조회 Degraded는 queue-svc의 별도 종류다.
   CONTROL_KIND_ENTRY_DEGRADED = 4;
   // 명령 7 대기실 공지 배너(queue-svc)
   CONTROL_KIND_LOBBY_BANNER = 5;
@@ -43,8 +50,18 @@ enum ControlKind {
   CONTROL_KIND_SALE_SUSPENSION = 7;
   // 명령 6 가운데 대체 결제사 전환(payment-svc 준비된 모든 파드·admission-ctrl 리더, 추천 적용 2026-10-29, ADR-0143 결정 1).
   // admission-ctrl 리더는 대체 결제사의 채널 상한으로 동시 입장 목표 상한을 다시 계산한다. 범위는 scope 칸 그대로다.
-  // 바라는 상태는 {"switched": true}(해제는 false) [가정]이다. 옮겨 갈 결제사는 미리 지정한 대체 결제사다(docs/features/payment.md §2.2).
+  // 바라는 상태는 받는 쪽마다 다르다(ADR-0366 결정 2·4). payment-svc는 {"switched": 참거짓, "toPg": "TOSS"|"PORTONE"|null}이고 toPg가 null이면
+  // 미리 지정한 대체 결제사다(docs/features/payment.md §2.2). admission-ctrl은 {"switched": 참거짓, "pgKey": 글|null, "pgTps": 정수|null}이고
+  // 켤 때 둘 다 있고 끌 때 둘 다 null이다(끄면 pgKey·pgTps 칸을 지우고 판·명령 칸 pgRev·pgCmd는 남긴다).
   CONTROL_KIND_PG_SWITCH = 8;
+  // 명령 6 해제 가운데 결제사 장애로 payment-svc가 스스로 건 새 결제 진입 정지를 commander가 여는 것(payment-svc 준비된 모든 파드, ADR-0250 결정 1, ADR-0366 결정 8·9).
+  // 범위는 PLATFORM, 바라는 상태는 {"pg": "TOSS"|"PORTONE"|"SIMULATOR", "actor": 요청자(되돌리기면 되돌린 사람)의 관리 계정 ID}다(SIMULATOR는 local·ci만).
+  // actor는 payment-svc가 해제의 행위자로 적는다(SYSTEM이 아니라 모든 파드가 서킷을 한 번 닫는다, ADR-0250 결정 5). 받은 파드는 정지 행의 since가 판 번호(밀리초)보다
+  // 늦으면(명령 뒤에 새로 걸린 정지) 열지 않고, 처리한 판을 applied_version으로 답한다.
+  CONTROL_KIND_ENTRY_PAUSE_RELEASE = 9;
+  // 명령 6 가운데 상태 조회 Degraded(queue-svc). 진입 Degraded와 달리 대기 상태 파일의 폴링 힌트를 줄이는 표시다(control-tower §5).
+  // 바라는 상태는 {"stateDegraded": 참거짓}이다.
+  CONTROL_KIND_STATE_DEGRADED = 10;
 }
 
 message ApplyControlRequest {
@@ -83,4 +100,33 @@ message ApplyControlResponse {
   string pod_name = 2;
   // 적용한 시각. 다른 계약과 같게 Timestamp다(2026-10-28 문자열에서 바꿨다, 기술 검토 낮음-028).
   google.protobuf.Timestamp applied_at = 3;
+}
+
+// 사전 모의 읽기 요청. kind는 명령 1이면 CONTROL_KIND_ADMISSION_TARGET(admission-ctrl 리더),
+// 명령 3이면 CONTROL_KIND_SALE_PAUSE(purchase-svc·queue-svc)다. scope는 소문자 회차 ID다.
+message PreviewControlRequest {
+  string scope = 1;
+  ControlKind kind = 2;
+  // 묻는 키 1~16개(ADR-0365 결정 16).
+  repeated string keys = 3;
+}
+
+// 센 값 하나. measured_at은 그 값을 센 시각이다.
+message PreviewCount {
+  string key = 1;
+  double value = 2;
+  string source = 3;
+  google.protobuf.Timestamp measured_at = 4;
+}
+
+// 세지 못한 키와 사유(unknown-key, no-cycle, no-source, too-many, platform-scope-not-counted, invalid-count).
+message PreviewUnavailable {
+  string key = 1;
+  string reason = 2;
+}
+
+message PreviewControlResponse {
+  repeated PreviewCount counts = 1;
+  repeated PreviewUnavailable unavailable = 2;
+  string pod_name = 3;
 }

@@ -1,0 +1,147 @@
+# 월간 경보 위생 보고 CronJob(F-01-11-close §3.2, docs/observability.md §5 '경보 위생 보고', docs/features/control-tower.md §8).
+# 플랫폼 네임스페이스의 일회 작업이 지난달(KST) 보고를 만들어 GitHub Issues에 올린다. ops-svc는 GitHub 토큰을 갖지 않는다.
+# 실행: ops-svc 이미지의 dist/jobs/alert-hygiene-report.js. 결과는 운영 이슈 저장소(데모에서는 peaket/peaket)의
+# alert-hygiene 라벨 '[경보 위생] YYYY-MM' 이슈 하나다(있으면 본문을 고친다). 정적 시험: tools/ci/f011c-report.test.mjs.
+---
+# 내부 경로 전용 Bearer와 GitHub 앱 자격. 값은 Secrets Manager에만 있고 이 파일은 경로만 가리킨다.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: alert-hygiene-report-secrets
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: alert-hygiene-report
+    app.kubernetes.io/part-of: peaket
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: peaket-secrets
+  target:
+    name: alert-hygiene-report-secrets
+    creationPolicy: Owner
+  data:
+    - secretKey: PEAKET_ALERT_HYGIENE_TOKEN
+      remoteRef:
+        key: peaket/ops-alert-hygiene/token
+    - secretKey: PEAKET_GITHUB_APP_ID
+      remoteRef:
+        key: peaket/github-app/alert-hygiene/app-id
+    - secretKey: PEAKET_GITHUB_INSTALLATION_ID
+      remoteRef:
+        key: peaket/github-app/alert-hygiene/installation-id
+    - secretKey: PEAKET_GITHUB_APP_PRIVATE_KEY
+      remoteRef:
+        key: peaket/github-app/alert-hygiene/private-key
+---
+# Kubernetes API를 쓰지 않는다(권한을 두지 않는다). 메시 허용 정책은 주체 cluster.local/ns/platform/sa/alert-hygiene-report다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alert-hygiene-report
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: alert-hygiene-report
+    app.kubernetes.io/part-of: peaket
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: alert-hygiene-report
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: alert-hygiene-report
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 매달 1일 00:00 UTC = 1일 09:00 KST [가정]. 지난달(KST) 보고를 만든다
+  schedule: "0 0 1 * *"
+  timeZone: "Etc/UTC"
+  # 앞 실행이 끝나지 않았으면 건너뛴다. 겹치면 같은 이슈를 두 번 고치지 않는다
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # T4 전에는 멈춰 둔다: 서명된 ops-svc 이미지 다이제스트, Secrets Manager 경로, GitHub 앱 설치와 운영 이슈 저장소,
+  # platform → core(ops-svc REST)·GitHub 아웃바운드 메시 허용이 준비되면 푼다(deploy/jobs/README.md)
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: alert-hygiene-report
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          serviceAccountName: alert-hygiene-report
+          automountServiceAccountToken: false
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: alert-hygiene-report
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288)
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              workingDir: /app
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/alert-hygiene-report.js"]
+              env:
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: PEAKET_OPS_ALERT_HYGIENE_URL, value: "http://ops-svc.core.svc.cluster.local:8080/internal/v1/ops-alerts/hygiene" }
+                - { name: PEAKET_GITHUB_REPOSITORY, value: "peaket/peaket" }
+                - { name: PEAKET_GITHUB_API_URL, value: "https://api.github.com" }
+                - { name: HOME, value: /tmp }
+                - name: PEAKET_ALERT_HYGIENE_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: alert-hygiene-report-secrets
+                      key: PEAKET_ALERT_HYGIENE_TOKEN
+                      optional: false
+                - name: PEAKET_GITHUB_APP_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: alert-hygiene-report-secrets
+                      key: PEAKET_GITHUB_APP_ID
+                      optional: false
+                - name: PEAKET_GITHUB_INSTALLATION_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: alert-hygiene-report-secrets
+                      key: PEAKET_GITHUB_INSTALLATION_ID
+                      optional: false
+                - name: PEAKET_GITHUB_APP_PRIVATE_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: alert-hygiene-report-secrets
+                      key: PEAKET_GITHUB_APP_PRIVATE_KEY
+                      optional: false
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

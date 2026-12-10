@@ -1,0 +1,143 @@
+# F-09-4 T3 PgBouncer 무대. 정본: docs/devops.md:697~698(§8.3 PgBouncer 인증)·:626(prepared statement),
+# docs/data.md:32·:34~54(§1 엔진 판·§1.1 연결 관리, ADR-0116 결정 7), docs/security/asvs/delivery.md:75·:147.
+# 값의 원천은 F-09-3의 deploy/data/peaket-data.yaml(generated/pgbouncer.ini)이다. 이 파일은 그 값을
+# 배포 모양(이미지·Secret·프로브·자원)으로 옮긴 사본이고, 어긋나면 정본이 이긴다.
+# 실제 적용(Argo CD 동기화·Aurora·Secrets Manager·TLS Secret)은 T4다. 이 무대는 helm template/lint와 정적 시험까지만 한다.
+nameOverride: pgbouncer
+
+# remoteRef 경로 peaket/<environment>/...를 만든다. 비우면 잘못된 운영 경로를 만들지 않도록 렌더를 멈춘다.
+environment: ""
+
+image:
+  # 판 이름표와 다이제스트로 고정한다(docs/data.md:32, docs/devops.md §4.4). 지금은 동결 로컬 값이다.
+  repository: ghcr.io/peaket/pgbouncer
+  tag: "1.26.1"
+  # 운영·스테이징은 다이제스트(sha256:…)를 넣는다. 비우면 tag만 쓴다(local·ci 전용).
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# 서비스 DB마다 Deployment 하나(ADR-0116 결정 7). 복제 3, PDB minAvailable 2.
+replicas: 3
+pdb:
+  minAvailable: 2
+
+priorityClassName: peaket-addon
+nodeSelector: {}
+tolerations: []
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/component: pgbouncer
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 70
+  runAsGroup: 70
+  fsGroup: 70
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 256Mi }
+
+serviceAccount:
+  create: true
+  name: pgbouncer
+  # T4: Pod Identity/KMS 권한이 필요하면 여기에 역할을 붙인다. PgBouncer는 AWS API를 부르지 않는다.
+  annotations: {}
+
+# PgBouncer 설정. 값은 deploy/data/generated/pgbouncer.ini와 같다(SR-T11 ②·D-T34).
+pgbouncer:
+  poolMode: transaction
+  maxPreparedStatements: 200
+  queryWaitTimeoutSeconds: 5
+  idleTransactionTimeoutSeconds: 15
+  queryTimeoutSeconds: 65
+  serverIdleTimeoutSeconds: 600
+  serverLifetimeSeconds: 3600
+  authType: scram-sha-256
+  authFile: /etc/pgbouncer/userlist.txt
+  # RDS/Aurora에서는 pg_authid를 읽을 수 없어 auth_query를 쓰지 않는다(docs/devops.md:697).
+  useAuthQuery: false
+  adminUsers: pgbouncer_admin
+  clientTls:
+    sslMode: require
+    # 파드 → 클라이언트(앱) 구간 TLS. 인증서는 cert-manager가 만든 Secret을 마운트한다.
+    certSecret: pgbouncer-client-tls
+    certKey: tls.crt
+    keyKey: tls.key
+  serverTls:
+    # PgBouncer → Aurora 구간은 verify-full만 받는다(D-T34·docs/devops.md:622).
+    sslMode: verify-full
+    caSecret: peaket-db-ca
+    caKey: ca.pem
+
+# DB 목록·풀 크기. 각 값은 F-09-3 deploy/data/peaket-data.yaml의 aurora.pools·pgbouncer.pools와 같다.
+# host는 Aurora 쓰기 엔드포인트 자리 표시자다(T4에서 실제 주소로 바꾼다).
+databases:
+  - name: purchase
+    host: <aurora-purchase-writer>
+    database: peaket_purchase
+    port: 5432
+    poolSize: 20
+    minPoolSize: 5
+    reservePoolSize: 5
+  - name: payment
+    host: <aurora-payment-writer>
+    database: peaket_payment
+    port: 5432
+    poolSize: 32
+    minPoolSize: 8
+    reservePoolSize: 8
+  - name: ticket
+    host: <aurora-ticket-writer>
+    database: peaket_ticket
+    port: 5432
+    poolSize: 20
+    minPoolSize: 5
+    reservePoolSize: 5
+  - name: ops
+    host: <aurora-ops-writer>
+    database: peaket_ops
+    port: 5432
+    poolSize: 10
+    minPoolSize: 2
+    reservePoolSize: 3
+  - name: identity
+    host: <aurora-identity-writer>
+    database: peaket_identity
+    port: 5432
+    poolSize: 10
+    minPoolSize: 2
+    reservePoolSize: 3
+  - name: core
+    host: <aurora-core-writer>
+    database: peaket_core
+    port: 5432
+    poolSize: 20
+    minPoolSize: 5
+    reservePoolSize: 5
+
+# 사용자 목록(auth_file) 비밀. 교체 함수가 1분 안에 목록을 다시 읽히므로 1m로 다시 가져온다(docs/devops.md:697).
+# 값은 Secrets Manager에만 있고, 이 템플릿은 경로만 가리킨다.
+externalSecret:
+  enabled: true
+  storeRef: peaket-secrets
+  refreshInterval: 1m
+  creationPolicy: Owner
+
+# 서비스 토큰이 필요 없는 중개기다.
+automountServiceAccountToken: false
+
+# 종료: 새 연결을 먼저 막고(preStop sleep) 진행 중 트랜잭션을 마감한다.
+preStopSleepSeconds: 10
+terminationGracePeriodSeconds: 30

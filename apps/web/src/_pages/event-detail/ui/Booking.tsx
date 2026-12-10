@@ -1,40 +1,165 @@
-// SCR-002 회차·오픈·좌석 등급 묶음(⑪ CMP-066 RoundPicker, 등급별 가격 요약)과 예매 버튼(⑥ 알림 토글 · ⑦ 주 버튼).
+'use client';
+// SCR-002 회차·오픈·좌석 등급 묶음(⑪ CMP-066 RoundPicker, 등급별 가격 요약)과 예매 버튼(⑥ 알림 토글 · ⑦ 주 버튼, d5 §5.2 상태 표).
 // 휴대폰·태블릿은 히어로 안 묶음 + 화면 아래 고정 띠(bar), 데스크톱은 오른쪽 고정 예매 패널(panel)이다(d5 §5.2 'lg: 2단').
 // 같은 묶음을 두 곳에 그리므로(한쪽은 display:none) id에 prefix를 붙여 겹치지 않게 한다.
+// 버튼 상태는 브라우저가 시각으로 고른다(BUILD_ORDER HOT-311): 서버 시각으로 보정한 시계(docs/frontend.md §3.3)로 로비 개방·이 기기의
+// [로비 입장] 열리는 시각(로비 개방 + 0~60초, queue-admission §2 '로비 참가 퍼뜨리기')·오픈·판매 종료를 견주고, 다음에 바뀔 때 다시 고른다.
+// 캐시 화면이라 서버는 상태를 정하지 않는다(첫 그리기는 뼈대, d5 §5.2 '로딩').
+// 개인 상태(ADR-0202 결정 3, HOT-321): 들어갈 수 있거나 곧 들어갈 수 있는 상태(로비 버튼 차례 기다림·로비 열림·오픈 뒤 진입)만 팬 계정 요약으로 덮는다.
+// 비로그인 [[ 로그인하고 입장 ]], 본인확인 전 [[ 휴대폰 본인확인 ]](이 화면 위 기관 창, SCR-006), 가입을 마치지 않음 [[ 가입을 마치고 입장 ]] [가정].
+// 요약을 받기 전은 뼈대, 모르면(5xx) 덮지 않는다(진입 경로가 다시 막는다).
+// 예매 제한(ADR-0213 결정 2): 회원 팬이면 제한 상태를 받아, 살 수 있는 때(오픈 전·로비·대기열)의 ⑦을 "예매가 제한되어 있습니다 · 소명 기한" ( 소명하기 › )로 덮는다.
+// 가입 마무리·본인확인보다 먼저이고(제한된 팬은 그것을 해도 예매하지 못한다), 판매 종료·취소 회차가 제한보다 앞선다.
+// 선예매·판매 정책·매진(ADR-0272, HOT-346): 판매 중에는 대기 상태 파일 구간 0으로 등급·회차 매진을 얹고([ 취소표 알림 받기 ]), 회원 팬이면 팬별 판매 자격으로
+// 선예매 대상 안내와 이유 있는 비활성 버튼을 그린다. 버튼 차례는 model/cta.ts의 bookingCta가 고르고, 조각 경계에 다시 고른다.
+// 오픈 뒤 [대기열 들어가기]는 사전 검증 토큰을 거친다(Preverify.tsx, ADR-0211): 유효한 토큰이 있으면 바로, 없으면 사람 확인 뒤 대기실로 간다.
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RoundPicker } from '@peaket/ds/RoundPicker';
-import { listPerformances, eventHref, type Performance } from '@/entities/performance';
-import { formatWon, type Production } from '@/entities/production';
-import { VerifyIdentityButton } from '@/features/identity-verify';
+import { personalCta, restrictionCta, restrictionGate, useFanSession, type FanSession } from '@/entities/me';
+import { appealHref, useBookingRestriction } from '@/entities/me/restriction';
+import { formatWon } from '@/entities/production';
 import { OpenAlertToggle } from '@/features/open-alert';
+import { DomesticPhoneNotice } from '@/shared/i18n/DomesticPhoneNotice';
+import type { Locale } from '@/shared/i18n/catalog';
+import { queueRoomHref } from '@/shared/config/origins';
+import { browserClock } from '@/shared/lib/clock';
 import { cx } from '@/shared/lib/cx';
+import { deviceId } from '@/shared/lib/device-id';
+import { entryHref } from '@/shared/lib/in-app-browser';
+import { lobbyUnlockDelayMs } from '@/shared/lib/lobby-unlock';
 import { renderNextLink } from '@/shared/lib/next-link';
-import { LobbyCountdown } from './DetailClient';
-import { roundStatus, timeOf, type CtaContext, type DetailView } from '../model/view';
+import { useStickyInset } from '@/shared/lib/sticky-inset';
+import { bookingCta, type CtaData, type CtaModel, type Primary } from '../model/cta';
+import { bookingPhase, roundBadge, tierBadge, type BookingPhase, type DetailRound, type EventDetail } from '../model/detail';
+import type { LiveSale } from '../model/live-sale';
+import { eligibilityGate, needsEligibility, presaleNotice, saleBoundaryAfter, type EligibilityGate, type FanEligibilityState } from '../model/sale';
+import { useDetailPersonal } from './DetailPersonal';
+import { PreverifyCard, usePreverify } from './Preverify';
+import { useDeniedMarker, useLiveSale, useSaleEligibility } from './sale-live';
+import { VerifyButtonLazy } from './VerifyButtonLazy';
 
-export function BookingFacts({
-  prefix,
-  view,
-  production,
-  perf,
-  dividers = false,
-  className,
-}: {
-  prefix: string;
-  view: DetailView;
-  production: Production;
-  perf: Performance;
-  dividers?: boolean;
-  className?: string;
-}) {
-  const rounds = listPerformances(production.id).map((r) => ({
-    id: r.id,
+/**
+ * 브라우저로 넘기는 값(서버 → 클라이언트, 평평한 값만). 버튼을 고르는 값(CtaData: 로그인·가입·다른 회차 주소와 로비 여부 hasLobby)을 넓힌다
+ */
+export type BookingData = CtaData &
+  Pick<EventDetail, 'title' | 'status' | 'openAtMs' | 'lobbyOpensAtMs' | 'saleEndsAtMs' | 'openText' | 'tiers' | 'salePhases' | 'sellerName'> & {
+  /** en·ja·zh 화면의 구매 조건 알림(POL-001, docs/frontend.md §5.12) */
+  domesticPhoneNotice?: string;
+  /** 현재 화면 로케일. 한국어는 없다 */
+  locale?: Locale;
+};
+
+interface BookingState {
+  phase?: BookingPhase;
+  now?: number;
+  unlockAt?: number;
+  /** 클라이언트가 붙은 뒤의 User-Agent. 인앱 브라우저면 대기실 대신 SCR-058을 먼저 연다 */
+  ua?: string;
+  /** 등급별 실시간 판매 상태(대기 상태 파일 구간 0, 오픈 뒤 진입에서만 받는다) */
+  live: LiveSale;
+  /** 팬별 판매 자격(회원 팬이고 끝나지 않은 PRESALE 조각이 있을 때만 받는다) */
+  fan: FanEligibilityState;
+  /** ⑦을 판매 자격으로 덮을 값(받는 중·자격 없음 이유) */
+  eligibility: EligibilityGate;
+}
+
+const BookingContext = createContext<BookingState>({ live: { status: 'loading' }, fan: { status: 'idle' }, eligibility: null });
+
+/** 시각이 바뀌지 않아도 이만큼마다 다시 고른다(시계 보정 표본이 늦게 와도 따라가게) [가정] */
+const RECHECK_MS = 15_000;
+
+export function BookingProvider({ data, children }: { data: BookingData; children: ReactNode }) {
+  const [state, setState] = useState<{ phase?: BookingPhase; now?: number; unlockAt?: number }>({});
+  const [unlockAt, setUnlockAt] = useState<number | undefined>(undefined);
+  const [ua, setUa] = useState<string | undefined>(undefined);
+  const [announce, setAnnounce] = useState('');
+  const prev = useRef<BookingPhase | undefined>(undefined);
+  const { eventId, status, openAtMs, lobbyOpensAtMs, saleEndsAtMs, salePhases } = data;
+  const session = useFanSession();
+  // 상태 파일을 받을 때는 받기 운전자가 정한다(오픈 순간에는 받지 않는다, ADR-0272 결정 1)
+  const live = useLiveSale(eventId, state.phase);
+  // 부를지는 첫 효과 뒤의 시각으로 본다(그리는 중에 시계를 읽지 않는다)
+  const fan = useSaleEligibility(eventId, state.now !== undefined && needsEligibility(salePhases, session, state.now));
+  const denied = useDeniedMarker(eventId, salePhases, openAtMs);
+  const eligibility = state.now === undefined ? null : eligibilityGate({ phase: state.phase, session, phases: salePhases, fan, denied, openAtMs, nowMs: state.now });
+
+  // 인앱 브라우저 감지는 클라이언트가 붙은 뒤에만 한다(서버 첫 그리기와 하이드레이션을 맞춘다, SCR-058)
+  useEffect(() => {
+    setUa(navigator.userAgent);
+  }, []);
+
+  // 이 기기의 버튼이 열리면 "로비에 들어갈 수 있습니다"를 한 번 읽는다(d5 §5.2 '로비 열림, 이 기기의 버튼은 아직')
+  useEffect(() => {
+    if (prev.current === 'notYet' && state.phase === 'lobby') setAnnounce('로비에 들어갈 수 있습니다');
+    prev.current = state.phase;
+  }, [state.phase]);
+
+  useEffect(() => {
+    if (lobbyOpensAtMs === undefined) return;
+    let live = true;
+    void lobbyUnlockDelayMs(eventId, deviceId()).then((ms) => {
+      if (live) setUnlockAt(lobbyOpensAtMs + ms);
+    });
+    return () => {
+      live = false;
+    };
+  }, [eventId, lobbyOpensAtMs]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const times = { status, openAtMs, saleEndsAtMs, ...(lobbyOpensAtMs !== undefined ? { lobbyOpensAtMs } : {}) };
+    const tick = () => {
+      const now = browserClock().now();
+      const r = bookingPhase(times, now, unlockAt);
+      setState({ phase: r.phase, now, ...(unlockAt !== undefined ? { unlockAt } : {}) });
+      // 판매 단계 조각 경계에도 다시 고른다(일반 예매 시작 시각에 버튼이 돌아온다, ADR-0272 결정 3 '다시 고르는 때')
+      const boundary = saleBoundaryAfter(salePhases, now);
+      const nextAt = r.nextAt === undefined ? boundary : boundary === undefined ? r.nextAt : Math.min(r.nextAt, boundary);
+      if (nextAt !== undefined) timer = setTimeout(tick, Math.min(Math.max(nextAt - now, 0) + 50, RECHECK_MS));
+    };
+    tick();
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      clearTimeout(timer);
+      tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [status, openAtMs, lobbyOpensAtMs, saleEndsAtMs, unlockAt, salePhases]);
+
+  return (
+    <BookingContext.Provider value={{ ...state, ua, live, fan, eligibility }}>
+      {children}
+      <p className="sr-only" aria-live="polite">
+        {announce}
+      </p>
+    </BookingContext.Provider>
+  );
+}
+
+function useBooking(): BookingState {
+  return useContext(BookingContext);
+}
+
+export function BookingFacts({ prefix, data, dividers = false, className }: { prefix: string; data: BookingData; dividers?: boolean; className?: string }) {
+  const { phase, now, live, fan } = useBooking();
+  const session = useFanSession();
+  const restricted = useRestrictedCta(phase, session, now);
+  // 선예매 대상 안내(ADR-0272 결정 3): 판매 종료·취소·매진·예매 제한이면 보이지 않는다. 휴대폰 아래 고정 띠에는 싣지 않는다(이 묶음에만 있다)
+  const closed = phase === undefined || phase === 'ended' || phase === 'cancelled' || (live.status === 'known' && (live.saleStatus === 'SOLD_OUT' || live.saleStatus === 'ENDED'));
+  const presale = now === undefined || closed || restricted !== null ? null : presaleNotice({ fan, sellerName: data.sellerName, nowMs: now });
+  const rounds = data.rounds.map((r: DetailRound) => ({
+    id: r.eventId,
     label: r.label,
-    href: eventHref(r.id),
-    current: r.id === perf.id,
-    status: roundStatus(view.rounds, r.id === perf.id),
+    href: r.href,
+    current: r.current,
+    ...(now !== undefined ? { status: roundBadge(r, now) } : {}),
   }));
+  const badges = data.tiers.map((t) => tierBadge(phase, live, t.id));
   const gap = dividers ? 18 : 20;
   return (
     <div className={cx('col', className)} style={{ gap }}>
@@ -48,194 +173,135 @@ export function BookingFacts({
       <div className="col" style={{ gap: 4 }}>
         <h2 className="eyebrow">오픈</h2>
         <p className="t-md">
-          <span className="num">{production.openText}</span> KST
-          {view.hasLobby && production.lobbyText ? (
+          <span className="num">{data.openText}</span> KST
+          {data.lobbyText ? (
             <>
               {' '}
-              · 로비 <span className="num">{production.lobbyText}</span>부터
+              · 로비 <span className="num">{data.lobbyText}</span>부터
             </>
           ) : null}
         </p>
       </div>
+      {presale ? (
+        <div className="col" style={{ gap: 4 }}>
+          <h2 className="eyebrow">선예매</h2>
+          <p className="t-md">{presale.lead}</p>
+          <p className="t-sm muted">{presale.notice}</p>
+        </div>
+      ) : null}
       {dividers ? <div className="divider" /> : null}
-      <div className="col" style={{ gap: 2 }}>
-        <h2 className="eyebrow" id={`${prefix}-h-tier`}>
-          좌석 등급
-        </h2>
-        <ul aria-labelledby={`${prefix}-h-tier`} aria-busy={view.tiers === 'loading' || undefined}>
-          {production.tiers.map((t) => (
-            <li key={t.grade} className="row between" style={{ minHeight: 48, borderBottom: '1px solid var(--border)' }}>
-              <span className="row" style={{ gap: 12 }}>
-                <strong className="t-md fw-b">{t.grade}</strong> <span className="t-md num">{formatWon(t.price)}</span>
-              </span>{' '}
-              <TierBadge mode={view.tiers} soldOut={Boolean(t.soldOut)} />
-            </li>
-          ))}
-        </ul>
-      </div>
+      {data.tiers.length > 0 ? (
+        <div className="col" style={{ gap: 2 }}>
+          <h2 className="eyebrow" id={`${prefix}-h-tier`}>
+            좌석 등급
+          </h2>
+          <ul aria-labelledby={`${prefix}-h-tier`} aria-busy={badges.every(Boolean) ? undefined : true}>
+            {data.tiers.map((t, i) => {
+              const badge = badges[i];
+              return (
+              <li key={t.id} className="row between" style={{ minHeight: 48, borderBottom: '1px solid var(--border)' }}>
+                <span className="row" style={{ gap: 12 }}>
+                  <strong className="t-md fw-b">{t.name}</strong> <span className="t-md num">{formatWon(t.price)}</span>
+                </span>{' '}
+                {!badge ? (
+                  <span className="skel" style={{ width: 56, height: 22 }} />
+                ) : badge.kind === 'muted' ? (
+                  <span className="t-sm muted">{badge.text}</span>
+                ) : (
+                  <span className={badge.tone === 'primary' ? 'badge badge-primary' : 'badge'}>{badge.text}</span>
+                )}
+              </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function TierBadge({ mode, soldOut }: { mode: DetailView['tiers']; soldOut: boolean }) {
-  switch (mode) {
-    case 'pre':
-      return <span className="badge badge-primary">오픈 예정</span>;
-    case 'onsale':
-      return soldOut ? <span className="badge badge-danger">매진</span> : <span className="badge badge-success">판매 중</span>;
-    case 'soldout':
-      return <span className="badge badge-danger">매진</span>;
-    case 'ended':
-      return <span className="badge">판매 종료</span>;
-    case 'error':
-      // 잔여석 조회 실패: 등급 배지 대신 '판매 중' 고정 문구(POL-029)
-      return <span className="t-sm muted">판매 중</span>;
-    default:
-      return <span className="skel" style={{ width: 56, height: 22 }} />;
-  }
-}
-
-/** 선예매 대상 배너(d5 §5.2 상태 '선예매 대상') */
-export function PresaleBanner({ sellerName }: { sellerName: string }) {
+/** '로비 열림, 이 기기의 버튼은 아직': 비활성 "곧 들어갈 수 있습니다 · 0:42"(남은 초는 낭독하지 않는다). 열리면 BookingProvider가 [로비 입장]으로 바꾼다 */
+function LobbyCountdown({ unlockAt, describedBy, className }: { unlockAt: number | undefined; describedBy: string | undefined; className: string }) {
+  const [left, setLeft] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    if (unlockAt === undefined) return;
+    const update = () => setLeft(Math.max(0, Math.ceil((unlockAt - browserClock().now()) / 1000)));
+    update();
+    const t = setInterval(update, 1000);
+    return () => clearInterval(t);
+  }, [unlockAt]);
   return (
-    <section className="banner banner-success" role="region" aria-label="팬클럽 선예매">
-      <i className="ic ic-check-circle" aria-hidden="true" />
-      <div className="banner-body col" style={{ gap: 6 }}>
-        <p>
-          <strong>팬클럽 선예매 대상입니다.</strong> <span className="num">10/13(화) 20:00</span>부터 1인 2매까지 예매할 수 있습니다
-        </p>
-        <p className="t-sm muted">
-          판매자({sellerName})가 보낸 팬클럽 선예매 명단에 회원님이 있습니다. 이 명단은 선예매 자격 확인에만 쓰고, 이 공연의 판매 기간이 끝나고 1일 뒤 지웁니다
-        </p>
-      </div>
-    </section>
+    <button className={cx('btn btn-primary', className)} type="button" aria-disabled="true" aria-describedby={describedBy}>
+      곧 들어갈 수 있습니다
+      {left !== undefined ? (
+        <span aria-hidden="true">
+          {' '}
+          · <span className="num">{`${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}</span>
+        </span>
+      ) : null}
+    </button>
   );
 }
 
-type Primary =
-  | { type: 'link'; label: string; href: string; external?: boolean; icon?: string }
-  | { type: 'disabled'; label: string }
-  /** [휴대폰 본인확인]: 누르면 본인확인 기관 창이 열린다(SCR-006, @/features/identity-verify) */
-  | { type: 'verify'; label: string; icon?: string }
-  | { type: 'countdown'; seconds: number; href: string };
+/** ⑦을 예매 제한으로 덮을 값: 받는 중이면 'loading', 제한이면 글·소명 링크, 아니면 null */
+type RestrictedCta = 'loading' | { text: string; appealHref?: string } | null;
 
-interface CtaModel {
-  /** 버튼 위(휴대폰)·왼쪽(태블릿) 한 줄. id는 비활성 버튼이 aria-describedby로 가리킨다 */
-  desc?: ReactNode;
-  descStatus?: boolean;
-  /** 휴대폰에서 가운데 정렬하지 않는다(본인확인 목적 문구) */
-  descStart?: boolean;
-  /** desc가 없을 때 태블릿에서만 보이는 회차 줄 */
-  meta?: string;
-  /** 태블릿 띠에서 공연명 줄을 뺀다 */
-  noTitle?: boolean;
-  alert?: { kind: 'open' | 'cancel'; iconOnlyBelowMd?: boolean };
-  primary?: Primary;
-  /** 태블릿 주 버튼 최소 폭 */
-  minW?: number;
-  more?: { label: string; href: string };
-  special?: 'limit' | 'ended' | 'load';
+function useRestrictedCta(phase: BookingPhase | undefined, session: FanSession, now: number | undefined): RestrictedCta {
+  const r = useBookingRestriction(session);
+  // 서버 그리기와 첫 효과 전에는 시각도 단계도 없다(BookingProvider가 둘을 함께 정한다). 이때 시계를 읽으면 ISR 항목이 저장되지 않는다(isr.spec.mjs)
+  if (now === undefined) return null;
+  const gate = restrictionGate(phase, session, r, now);
+  if (gate !== 'restricted') return gate;
+  return restrictionCta(r, now, appealHref);
 }
 
-function ctaModel(c: CtaContext): CtaModel {
-  const lobby = c.production.lobbyText ?? '';
-  const same = '로비 안에서는 언제 들어와도 순번이 같습니다';
-  switch (c.kind) {
-    case 'lobby':
-      return { desc: same, alert: { kind: 'open' }, primary: { type: 'link', label: '로비 입장', href: c.queueHref, external: true }, minW: 200 };
-    case 'notYet':
-      return { desc: same, alert: { kind: 'open', iconOnlyBelowMd: true }, primary: { type: 'countdown', seconds: 42, href: c.queueHref }, minW: 240 };
-    case 'closed':
-      return { desc: `로비는 ${lobby}에 열립니다`, alert: { kind: 'open' }, primary: { type: 'disabled', label: '로비 입장' }, minW: 200 };
-    case 'presaleOut':
-      return {
-        desc: (
-          <>
-            이 회차의 선예매 대상이 아닙니다. 일반 예매는 <span className="num">{c.production.openText}</span>부터입니다
-          </>
-        ),
-        alert: { kind: 'open' },
-        primary: { type: 'disabled', label: '로비 입장' },
-        minW: 160,
-      };
-    case 'queue':
-      return { meta: `${c.perf.label} · 판매 중`, primary: { type: 'link', label: '대기열 들어가기', href: c.queueHref, external: true }, minW: 240 };
-    case 'verify':
-      return {
-        desc: '휴대폰 본인확인은 계정당 한 번만 합니다. 한 사람은 한 계정으로만 예매할 수 있습니다',
-        descStart: true,
-        noTitle: true,
-        alert: { kind: 'open', iconOnlyBelowMd: true },
-        // 누르면 본인확인 기관 창(근사)이 바로 열리고 결과는 이 화면 위 대화상자다(SCR-006, 본문 버튼과 같은 흐름)
-        primary: { type: 'verify', label: '휴대폰 본인확인', icon: 'ic-phone' },
-      };
-    case 'soldOut':
-      return { meta: `${c.perf.label} · 매진`, alert: { kind: 'cancel' }, more: { label: '다른 회차', href: c.otherRoundHref } };
-    case 'fifo':
-      return { desc: `대기열은 ${timeOf(c.production.openText)}에 열립니다`, alert: { kind: 'open' }, primary: { type: 'disabled', label: '대기열 들어가기' }, minW: 200 };
-    case 'busy':
-      return {
-        desc: (
-          <>
-            잠시 뒤 자동으로 다시 시도합니다 · <span className="num">18</span>초
-          </>
-        ),
-        descStatus: true,
-        primary: { type: 'disabled', label: '대기열 들어가기' },
-        minW: 240,
-      };
-    case 'guest':
-      return {
-        meta: `${c.perf.label}${lobby ? ` · 로비 ${lobby}부터` : ''}`,
-        alert: { kind: 'open' },
-        primary: { type: 'link', label: '로그인하고 입장', href: c.loginHref },
-        minW: 200,
-      };
-    case 'limit':
-      return { special: 'limit', more: { label: '소명하기', href: c.appealHref } };
-    case 'ended':
-      return { special: 'ended', meta: `${c.perf.label} · 판매가 끝난 회차입니다`, more: { label: '다른 회차', href: c.otherRoundHref } };
-    default:
-      return { special: 'load', meta: `${c.perf.label} · 판매 중` };
-  }
+/** ⑦ 모양: 차례는 model/cta.ts(ADR-0272 결정 2·3 '차례') */
+function useCta(data: BookingData): { m: CtaModel; phase: BookingPhase | undefined; unlockAt: number | undefined } {
+  const { phase, now, unlockAt, ua, live, eligibility } = useBooking();
+  const session = useFanSession();
+  const restricted = useRestrictedCta(phase, session, now);
+  const m = bookingCta({ phase, data, now, personal: personalCta(phase, session), restricted, eligibility, live, queueHref: entryHref(queueRoomHref(data.eventId), ua) });
+  return { m, phase, unlockAt };
 }
 
-function PrimaryButton({ p, className, descId, verifyStatus = false }: { p: Primary; className: string; descId?: string; verifyStatus?: boolean }) {
+const MIN_W: Record<NonNullable<CtaModel['minW']>, string> = { 160: 'md:min-w-[160px]', 200: 'md:min-w-[200px]', 240: 'md:min-w-[240px]' };
+
+function PrimaryButton({
+  p,
+  className,
+  descId,
+  unlockAt,
+  verifyStatus = false,
+  loginHref,
+}: {
+  p: Primary;
+  className: string;
+  descId: string | undefined;
+  unlockAt: number | undefined;
+  verifyStatus?: boolean;
+  loginHref: string;
+}) {
   if (p.type === 'verify') {
-    // 아래 고정 띠는 한 줄이라 진행 글을 버튼 아래에 두지 않는다(기관 창이 열려 진행이 보인다). 오른쪽 패널은 버튼 아래에 둔다
+    // 누르면 본인확인 기관 창이 바로 열리고 결과는 이 화면 위 대화상자다(SCR-006). 아래 고정 띠는 한 줄이라 진행 글을 버튼 아래에 두지 않는다
     return (
-      <VerifyIdentityButton className={cx('btn btn-primary', className)} describedBy={descId} showStatus={verifyStatus}>
-        {p.icon ? <i className={`ic ${p.icon}`} aria-hidden="true" /> : null}
+      <VerifyButtonLazy className={cx('btn btn-primary', className)} describedBy={descId} showStatus={verifyStatus} loginHref={loginHref}>
+        <i className="ic ic-phone" aria-hidden="true" />
         {p.label}
-      </VerifyIdentityButton>
+      </VerifyButtonLazy>
     );
   }
-  if (p.type === 'countdown') return <LobbyCountdown seconds={p.seconds} href={p.href} describedBy={descId ?? ''} className={className} />;
+  if (p.type === 'countdown') return <LobbyCountdown unlockAt={unlockAt} describedBy={descId} className={className} />;
+  if (p.type === 'enter') return <EnterButton label={p.label} className={className} />;
   if (p.type === 'link') {
-    const children = (
-      <>
-        {p.icon ? <i className={`ic ${p.icon}`} aria-hidden="true" /> : null}
+    // 대기실(로비·대기열)은 별도 빌드라 전체 이동이다
+    return (
+      <a className={cx('btn btn-primary', className)} href={p.href} data-verify-return>
         {p.label}
-      </>
-    );
-    // 대기실(로비·대기열)은 별도 빌드(포트 3004)라 전체 이동이다
-    return p.external ? (
-      <a className={cx('btn btn-primary', className)} href={p.href}>
-        {children}
       </a>
-    ) : (
-      <Link className={cx('btn btn-primary', className)} href={p.href}>
-        {children}
-      </Link>
     );
   }
   return (
-    <button
-      className={cx('btn btn-primary', className)}
-      type="button"
-      aria-disabled={p.type === 'disabled' ? 'true' : undefined}
-      aria-describedby={descId}
-    >
+    <button className={cx('btn btn-primary', className)} type="button" aria-disabled="true" aria-describedby={descId}>
       {p.label}
     </button>
   );
@@ -250,22 +316,44 @@ function MoreLink({ more }: { more: { label: string; href: string } }) {
   );
 }
 
-const LIMIT_TEXT = (
-  <>
-    예매가 제한되어 있습니다 · 소명 기한 <span className="num">10/27</span>
-  </>
-);
+/** 매진의 [ 취소표 알림 받기 ](ADR-0272 결정 2): 신청 상태는 그 회차의 cancellationStatus ACTIVE. 토글 규칙은 오픈 알림과 같다 */
+function CancelAlertToggle({ title, className }: { title: string; className: string }) {
+  const { status, alertKnown, cancelOn, setCancel } = useDetailPersonal();
+  return <OpenAlertToggle title={title} variant="button" kind="cancel" pressed={cancelOn} onToggle={setCancel} disabled={status !== 'guest' && !alertKnown} className={className} />;
+}
 
-/** 휴대폰·태블릿 화면 아래 고정 띠(보드 SCR-002-m·t의 .bottom-bar). 데스크톱(lg)에서는 숨긴다 */
-export function BookingBar({ ctx }: { ctx: CtaContext }) {
-  const m = ctaModel(ctx);
-  const descId = m.desc ? `bar-${ctx.kind}-why` : undefined;
+/** ⑥ 오픈 알림 토글: 신청 상태는 서버 값(listSubscriptions). 상태를 받기 전에는 누를 수 없다 */
+function AlertToggle({ title, className, iconOnlyBelowMd }: { title: string; className: string; iconOnlyBelowMd?: boolean }) {
+  const { status, alertKnown, alertOn, setAlert } = useDetailPersonal();
+  return (
+    <OpenAlertToggle
+      title={title}
+      variant="button"
+      kind="open"
+      pressed={alertOn}
+      onToggle={setAlert}
+      disabled={status !== 'guest' && !alertKnown}
+      {...(iconOnlyBelowMd ? { iconOnlyBelowMd } : {})}
+      className={className}
+    />
+  );
+}
+
+/**
+ * 휴대폰·태블릿 화면 아래 고정 띠(보드 SCR-002-m·t의 .bottom-bar). 데스크톱(lg)에서는 숨긴다.
+ * 공연 상세 main의 끝에 둔다(R171-3). -mb-6은 main의 아래 안쪽 여백(pb-6)만큼 띠를 main 끝에 붙인다
+ */
+export function BookingBar({ data }: { data: BookingData }) {
+  const { m, phase, unlockAt } = useCta(data);
+  // 띠의 실제 높이를 아래 스크롤 여백으로(안내 글이 320 폭에서 줄을 바꾸면 띠가 96px보다 높아진다, docs/frontend.md §5.11, BAT-171)
+  const barRef = useStickyInset('bottom');
+  const descId = m.desc ? `bar-${phase ?? 'load'}-why` : undefined;
   let body: ReactNode;
   if (m.special === 'load') {
     body = (
       <div className="row gap-2 md:gap-3" aria-busy="true">
         <div className="col hidden min-w-0 grow gap-0.5 md:flex">
-          <strong className="t-md fw-b ellipsis">{ctx.title}</strong>
+          <strong className="t-md fw-b ellipsis">{data.title}</strong>
           <span className="t-sm muted">{m.meta}</span>
         </div>
         <span className="sr-only">예매 버튼을 불러오는 중</span>
@@ -273,28 +361,29 @@ export function BookingBar({ ctx }: { ctx: CtaContext }) {
         <span className="skel h-[52px] grow md:w-[240px] md:flex-none md:grow-0" />
       </div>
     );
-  } else if (m.special === 'limit') {
-    body = (
-      <div className="col items-center gap-1.5 text-center md:flex-row md:gap-4 md:text-left">
-        <div className="col min-w-0 md:grow" style={{ gap: 2 }}>
-          <strong className="t-md fw-b ellipsis hidden md:block">{ctx.title}</strong>
-          <p className="row t-md fw-b md:text-sm md:leading-[19px] md:font-normal md:text-(--text-muted)" style={{ gap: 6 }}>
-            <i className="ic ic-ban ic-16 tx-danger" aria-hidden="true" />
-            {LIMIT_TEXT}
-          </p>
-        </div>
-        {m.more ? <MoreLink more={m.more} /> : null}
-      </div>
-    );
   } else if (m.special === 'ended') {
     body = (
       <div className="row between gap-4">
         <div className="col min-w-0" style={{ gap: 2 }}>
-          <strong className="t-md fw-b ellipsis hidden md:block">{ctx.title}</strong>
-          <p className="t-md fw-b md:hidden">판매가 끝난 회차입니다</p>
+          <strong className="t-md fw-b ellipsis hidden md:block">{data.title}</strong>
+          <p className="t-md fw-b md:hidden">{m.endedText}</p>
           <span className="t-sm muted hidden md:block">{m.meta}</span>
         </div>
         {m.more ? <MoreLink more={m.more} /> : null}
+      </div>
+    );
+  } else if (m.special === 'soldOut') {
+    // 매진: [ 취소표 알림 받기 ] · ( 다른 회차 › )(d5 §5.2 '매진')
+    body = (
+      <div className="row between gap-4">
+        <div className="col hidden min-w-0 md:flex" style={{ gap: 2 }}>
+          <strong className="t-md fw-b ellipsis">{data.title}</strong>
+          <span className="t-sm muted">{m.meta}</span>
+        </div>
+        <div className="row grow gap-3 md:grow-0">
+          <CancelAlertToggle title={data.title} className="btn-lg grow md:grow-0" />
+          {m.more ? <MoreLink more={m.more} /> : null}
+        </div>
       </div>
     );
   } else {
@@ -302,9 +391,9 @@ export function BookingBar({ ctx }: { ctx: CtaContext }) {
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-3">
         {m.desc || m.meta ? (
           <div className={cx('col min-w-0 gap-0.5 md:grow', !m.desc && 'hidden md:flex')}>
-            {m.noTitle ? null : <strong className="t-md fw-b ellipsis hidden md:block">{ctx.title}</strong>}
+            <strong className="t-md fw-b ellipsis hidden md:block">{data.title}</strong>
             {m.desc ? (
-              <p className={cx('t-sm muted', !m.descStart && 'text-center md:text-left')} id={descId} role={m.descStatus ? 'status' : undefined}>
+              <p className="t-sm muted text-center md:text-left" id={descId}>
                 {m.desc}
               </p>
             ) : (
@@ -312,39 +401,35 @@ export function BookingBar({ ctx }: { ctx: CtaContext }) {
             )}
           </div>
         ) : null}
-        <div className={cx('row gap-2 md:gap-3', m.more && 'gap-4')}>
-          {m.alert ? (
-            <OpenAlertToggle
-              title={ctx.title}
-              variant="button"
-              kind={m.alert.kind}
-              iconOnlyBelowMd={m.alert.iconOnlyBelowMd}
-              className={cx('btn-lg', !m.primary && 'grow md:grow-0')}
-            />
-          ) : null}
+        <div className="row gap-2 md:gap-3">
+          {m.alert ? <AlertToggle title={data.title} iconOnlyBelowMd={m.alert.iconOnlyBelowMd} className={cx('btn-lg', !m.primary && 'grow md:grow-0')} /> : null}
           {m.primary ? (
             <PrimaryButton
               p={m.primary}
               descId={descId}
-              className={cx('btn-lg grow md:flex-none md:grow-0', m.minW === 240 ? 'md:min-w-[240px]' : m.minW === 160 ? 'md:min-w-[160px]' : m.minW ? 'md:min-w-[200px]' : '')}
+              unlockAt={unlockAt}
+              loginHref={data.loginHref}
+              className={cx('btn-lg grow md:flex-none md:grow-0', m.minW ? MIN_W[m.minW] : '')}
             />
           ) : null}
-          {m.more ? <MoreLink more={m.more} /> : null}
         </div>
       </div>
     );
   }
   return (
-    <div className="bottom-bar sticky bottom-0 z-10 md:px-6 lg:hidden">
-      <div className="w-full">{body}</div>
+    <div ref={barRef} className="bottom-bar sticky bottom-0 z-10 short-screen:static -mb-6 md:px-6 lg:hidden" data-verify-scope>
+      <div className="w-full">
+        <DomesticPhoneNotice text={data.domesticPhoneNotice} lang={data.locale} className="px-1 pb-1 text-center md:text-left" />
+        {body}
+      </div>
     </div>
   );
 }
 
 /** 데스크톱 오른쪽 고정 예매 패널의 버튼 묶음(보드 SCR-002-d aside) */
-export function BookingPanelCta({ ctx }: { ctx: CtaContext }) {
-  const m = ctaModel(ctx);
-  const descId = m.desc ? `pnl-${ctx.kind}-why` : undefined;
+export function BookingPanelCta({ data }: { data: BookingData }) {
+  const { m, phase, unlockAt } = useCta(data);
+  const descId = m.desc ? `pnl-${phase ?? 'load'}-why` : undefined;
   if (m.special === 'load') {
     return (
       <div className="col" style={{ gap: 8 }} aria-busy="true">
@@ -354,35 +439,55 @@ export function BookingPanelCta({ ctx }: { ctx: CtaContext }) {
       </div>
     );
   }
-  if (m.special === 'limit') {
+  if (m.special === 'ended') {
     return (
-      <div className="col" style={{ gap: 8 }}>
-        <p className="row t-md fw-b" style={{ gap: 6 }}>
-          <i className="ic ic-ban ic-16 tx-danger" aria-hidden="true" />
-          {LIMIT_TEXT}
-        </p>
+      <div className="col items-center" style={{ gap: 12 }}>
+        <p className="t-md fw-b">{m.endedText}</p>
         {m.more ? <MoreLink more={m.more} /> : null}
       </div>
     );
   }
-  if (m.special === 'ended' || (m.more && !m.primary)) {
+  if (m.special === 'soldOut') {
     return (
       <div className="col items-center" style={{ gap: 12 }}>
-        {m.special === 'ended' ? <p className="t-md fw-b">판매가 끝난 회차입니다</p> : null}
-        {m.alert ? <OpenAlertToggle title={ctx.title} variant="button" kind={m.alert.kind} className="btn-lg btn-block" /> : null}
+        <CancelAlertToggle title={data.title} className="btn-lg btn-block" />
         {m.more ? <MoreLink more={m.more} /> : null}
       </div>
     );
   }
   return (
-    <div className="col" style={{ gap: 8 }}>
+    <div className="col" style={{ gap: 8 }} data-verify-scope>
+      <DomesticPhoneNotice text={data.domesticPhoneNotice} lang={data.locale} />
       {m.desc ? (
-        <p className="t-sm muted" id={descId} role={m.descStatus ? 'status' : undefined}>
+        <p className="t-sm muted" id={descId}>
           {m.desc}
         </p>
       ) : null}
-      {m.alert ? <OpenAlertToggle title={ctx.title} variant="button" kind={m.alert.kind} className="btn-block" /> : null}
-      {m.primary ? <PrimaryButton p={m.primary} descId={descId} className="btn-lg btn-block" verifyStatus /> : null}
+      {m.alert ? <AlertToggle title={data.title} className="btn-block" /> : null}
+      {m.primary ? <PrimaryButton p={m.primary} descId={descId} unlockAt={unlockAt} loginHref={data.loginHref} className="btn-lg btn-block" verifyStatus /> : null}
     </div>
   );
+}
+
+/** 오픈 뒤 [대기열 들어가기]: 사전 검증 토큰이 유효하면 대기실로, 없으면 사람 확인 대화상자(ADR-0211 결정 2) */
+function EnterButton({ label, className }: { label: string; className: string }) {
+  const { enter, view } = usePreverify();
+  const busy = view.step === 'checking' || view.step === 'sending';
+  return (
+    <button className={cx('btn btn-primary', className)} type="button" aria-haspopup="dialog" aria-busy={busy || undefined} onClick={enter} data-verify-return>
+      {label}
+    </button>
+  );
+}
+
+/** 선착순 공연의 오픈 전: 사전 사람 확인 카드(d5 §5.2 '사전 사람 확인'). 개인 상태(로그인·가입·본인확인)가 먼저다 */
+export function BookingPreverifyCard({ className }: { className?: string }) {
+  const { phase } = useBooking();
+  const s = useFanSession();
+  // 제한된 팬에게는 보이지 않는다(받아도 입장 확정이 막는다, ADR-0213 결정 2). 제한을 받는 동안도 숨긴다
+  const restriction = useBookingRestriction(s);
+  // 오픈 전 선착순은 개인 상태 버튼을 덮지 않으므로(personalCta는 들어갈 수 있는 상태만) 여기서 본인확인한 팬인지 본다
+  const ready = s.status === 'member' && s.me.signupCompleted && s.me.verified && restriction.status === 'none';
+  if (phase !== 'fifo' || !ready) return null;
+  return <PreverifyCard {...(className ? { className } : {})} />;
 }

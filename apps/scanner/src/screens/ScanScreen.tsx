@@ -7,10 +7,18 @@
 import { CameraView } from "@peaket/ds/CameraView";
 import { ScannerShell } from "@peaket/ds/ScannerShell";
 import { ScanResult, type ScanTone } from "@peaket/ds/ScanResult";
-import { useCallback, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { liveRequested } from "../api/config";
 import type { ScannerLayout } from "../app/layout";
+import { browserFeedbackPort } from "../app/feedback-io";
+import { freshnessBannersOf } from "../app/freshness-notice";
+import { liveRuntime } from "../app/live-runtime";
 import { PreviewSwitcher, usePreviewState } from "../app/preview";
+import { useScanLive, type ScanLive } from "../app/useScanLive";
 import { placement, recentScans, sync } from "../fixtures/scanner";
+import { feedbackOf, emitFeedback } from "../judge/feedback";
+import { messageOf, type JudgeOutcome } from "../judge/judge";
+import { ScanWorkerClient } from "../workers/scan-worker-client";
 import { bottomStyle, ManageLink, Strip, stripStyle } from "../shared/shell";
 import { OverrideDialog, OverrideInline } from "./OverrideForm";
 
@@ -80,8 +88,11 @@ function verdictFor(st: ScanState): Verdict | null {
 }
 
 export function ScanScreen() {
-  const { state, layout } = usePreviewState(SCAN_STATES, "통과");
+  const { state, layout, search } = usePreviewState(SCAN_STATES, "통과");
+  const live = useScanLive(search);
+  const liveOn = liveRequested(search) || live.mode !== "preview";
   // 상태가 바뀌면 화면 안의 켜고 끄는 값(확인 스캔 대기, 대화상자)을 처음으로 돌린다
+  if (liveOn) return <LiveScanBody live={live} layout={layout} />;
   return (
     <>
       <ScanBody key={state} st={state} layout={layout} />
@@ -350,6 +361,247 @@ function ScanBody({ st, layout }: { st: ScanState; layout: ScannerLayout }) {
       {dialog}
     </>
   );
+}
+
+function liveVerdict(o: JudgeOutcome): { tone: ScanTone; verdict: string; reason?: string; note?: string; icon?: string; seat?: string } {
+  if (o.result === "PASS") return { tone: "pass", verdict: "통과", seat: o.seatLabel };
+  if (o.result === "RETRY") return { tone: "check", verdict: "다시 찍어 주세요", icon: "refresh" };
+  if (o.result === "CHECK") return { tone: "check", verdict: "확인 필요", reason: messageOf(o), note: "현장 책임자 확인 전에는 들여보내지 마세요", seat: o.seatLabel };
+  return { tone: "reject", verdict: "거부", reason: messageOf(o) };
+}
+
+/** 실제 연결 판정 화면(SCR-034). 준비가 안 됐거나 카메라가 없으면 판정하지 않는다 */
+function LiveScanBody({ live, layout }: { live: ScanLive; layout: ScannerLayout }) {
+  const t = layout === "t";
+  const l = layout === "l";
+  const [client, setClient] = useState<ScanWorkerClient | undefined>();
+  const [workerBroken, setWorkerBroken] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  useEffect(() => {
+    let created: ScanWorkerClient | undefined;
+    try {
+      const worker = new Worker(new URL("../workers/scan.worker.ts", import.meta.url), { type: "module" });
+      created = new ScanWorkerClient({ worker });
+      setClient(created);
+    } catch {
+      setWorkerBroken(true);
+    }
+    return () => created?.dispose();
+  }, []);
+  useEffect(() => {
+    if (client && live.state) client.prepare(live.state);
+  }, [client, live.state]);
+  const markBroken = useCallback(() => setWorkerBroken(true), []);
+  const detector = client !== undefined && !workerBroken;
+  const videoRef = useQrLoop(live.ready && detector && live.verdict === undefined, client, markBroken);
+  const mode = live.placement?.mode ?? "IN";
+  const zone = live.placement?.gateZone;
+  const strip = <Strip online={live.mode !== "error"} mode={mode === "OUT" ? "out" : "in"} queue={live.queue} />;
+  const v = live.verdict ? liveVerdict(live.verdict.outcome) : undefined;
+  useEffect(() => {
+    if (!live.verdict) {
+      setAnnouncement("");
+      return;
+    }
+    const feedback = feedbackOf(live.verdict.outcome);
+    setAnnouncement(feedback.announcement);
+    void emitFeedback(feedback, browserFeedbackPort());
+  }, [live.verdict]);
+  const updateNotice = live.updateRequired ? (
+    <div className="banner banner-warning" role="status" style={{ margin: t ? 12 : 8 }}>
+      <i className="ic ic-download" aria-hidden="true" />
+      <div className="banner-body">
+        <span className="banner-title">새 앱 판이 있습니다</span>
+        입장 중에는 지금 판으로 계속 판정합니다. 다음 근무 준비 때 새 판을 적용합니다.
+      </div>
+    </div>
+  ) : null;
+  const freshness = freshnessBannersOf({
+    role: live.shift?.role,
+    placementZone: live.placement?.gateZone,
+    staleDevices: live.staleDevices,
+  }).map((banner) => (
+    <div className="banner banner-warning" role="alert" key={banner.deviceId} style={{ margin: t ? 12 : 8 }}>
+      <i className="ic ic-alert" aria-hidden="true" />
+      <div className="banner-body">
+        <span className="banner-title">{banner.title}</span>
+        {banner.detail}
+      </div>
+    </div>
+  ));
+  const result = v ? (
+    <ScanResult
+      tone={v.tone}
+      verdict={v.verdict}
+      reason={v.reason}
+      note={v.note}
+      icon={v.icon}
+      {...(v.seat ? { seat: v.seat } : {})}
+      next="2초 뒤 다음 스캔"
+      size={t ? "lg" : "md"}
+      layout={l ? "inline" : "stack"}
+      style={l ? { position: "absolute", inset: 0, zIndex: 5 } : t ? { minHeight: 600, flex: "none" } : { position: "absolute", left: 0, right: 0, bottom: 0, height: "50%", zIndex: 5 }}
+    />
+  ) : null;
+
+  const modeBar = (
+    <div
+      className={cx(mode === "OUT" ? "mode-out" : "mode-in", "row")}
+      style={{ justifyContent: "center", gap: 8, height: t ? 56 : l ? 44 : 48, fontSize: t ? 24 : 20, lineHeight: t ? "32px" : "27px", fontWeight: 800, flex: "none" }}
+    >
+      <i className={cx("ic", mode === "OUT" ? "ic-arrow-left" : "ic-arrow-right", t ? "ic-28" : "ic-24")} aria-hidden="true" />
+      {mode === "OUT" ? "퇴장 모드" : "입장 모드"}
+      {zone ? <span style={{ fontSize: 16, fontWeight: 700 }}>· {zone}</span> : null}
+    </div>
+  );
+
+  const notReady = (
+    <section className="card state" role="status" style={{ margin: 16, padding: "32px 20px" }} aria-labelledby="h-not-ready">
+      <span className="state-icon is-primary">
+        <i className="ic ic-refresh" aria-hidden="true" />
+      </span>
+      <h2 className={t ? "t-2xl" : "t-xl"} id="h-not-ready">
+        준비 안 됨
+      </h2>
+      <p className={t ? "t-lg fw-m" : "t-md"}>목록·시계 오차·기기 배치 가운데 하나가 없어 판정하지 않습니다. 근무 준비를 다시 마쳐 주세요.</p>
+    </section>
+  );
+
+  const cameraBroken = (
+    <section className="card state" role="alert" style={{ margin: 16, padding: "32px 20px" }} aria-labelledby="h-cam">
+      <span className="state-icon is-danger">
+        <i className="ic ic-alert" aria-hidden="true" />
+      </span>
+      <h2 className={t ? "t-2xl" : "t-xl"} id="h-cam">
+        예비 기기로 바꾸거나 현장 책임자를 부르세요
+      </h2>
+      <p className={t ? "t-lg fw-m" : "t-md"}>이 기기의 카메라를 쓸 수 없어 티켓을 판정할 수 없습니다.</p>
+    </section>
+  );
+
+  const viewfinder = (
+    <CameraView label="카메라 뷰파인더" frameWidth={t ? 150 : l ? 138 : 140} style={{ flex: 1, alignContent: "center", rowGap: 10 }}>
+      <p className={t ? "t-lg" : "t-md fw-b"}>QR을 네모 안에 맞춰 주세요</p>
+      {/* 실제 카메라 영상. BarcodeDetector가 이 요소를 읽는다(화면에는 보이지 않는다) */}
+      <video ref={videoRef} playsInline muted aria-hidden="true" style={{ width: 1, height: 1, opacity: 0, position: "absolute" }} />
+    </CameraView>
+  );
+
+  const body: ReactNode = !detector ? (
+    cameraBroken
+  ) : !live.ready ? (
+    notReady
+  ) : (
+    <>
+      {updateNotice}
+      {freshness}
+      {modeBar}
+      {viewfinder}
+      <p className="sr-only" aria-live="assertive">
+        {announcement}
+      </p>
+    </>
+  );
+
+  if (l) {
+    return (
+      <ScannerShell strip={strip} stripStyle={stripStyle(layout)} bottomStyle={bottomStyle(layout)} mainStyle={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 400px" }}>
+        <div className="col" style={{ minWidth: 0 }}>
+          <h1 className="sr-only">티켓 스캔 및 판정</h1>
+          {body}
+        </div>
+        <div className="col" style={{ position: "relative", minWidth: 0, borderLeft: "1px solid var(--border)" }}>
+          <nav className="ss-bottom" aria-label="스캐너 메뉴" style={{ marginTop: "auto", padding: "6px 12px", justifyContent: "flex-end" }}>
+            <ManageLink />
+          </nav>
+          {result}
+        </div>
+      </ScannerShell>
+    );
+  }
+
+  return (
+    <ScannerShell strip={strip} stripStyle={stripStyle(layout)} bottom={<ManageLink />} bottomStyle={bottomStyle(layout)} mainClassName="col">
+      <h1 className="sr-only">티켓 스캔 및 판정</h1>
+      {body}
+      {result}
+    </ScannerShell>
+  );
+}
+
+/** 그리기 가능한 프레임을 동기적으로 픽셀로 만든다. 아직 프레임이 없으면 빈 픽셀을 보낸다 */
+function captureFrame(video: HTMLVideoElement): ImageData | undefined {
+  const width = video.videoWidth || 640;
+  const height = video.videoHeight || 480;
+  try {
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return undefined;
+    ctx.drawImage(video, 0, 0, width, height);
+    return ctx.getImageData(0, 0, width, height);
+  } catch {
+    try {
+      return new ImageData(1, 1);
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/** 카메라 프레임을 150ms마다 한 번씩 Worker로 보내 디코딩한다. 같은 글자는 런타임이 3초 동안 버린다 */
+function useQrLoop(enabled: boolean, client: ScanWorkerClient | undefined, onNoDecoder: () => void) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    if (!enabled || !client) return;
+    let stopped = false;
+    let busy = false;
+    let stream: MediaStream | undefined;
+    const video = ref.current;
+    void (async () => {
+      try {
+        if (video && navigator.mediaDevices?.getUserMedia) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+          if (stopped) {
+            for (const track of stream.getTracks()) track.stop();
+            return;
+          }
+          video.srcObject = stream;
+          await video.play().catch(() => undefined);
+        }
+      } catch {
+        // 카메라가 없어도 Worker 시험 대역은 동작한다
+      }
+    })();
+    const timer = setInterval(() => {
+      if (stopped || busy || !video) return;
+      busy = true;
+      void (async () => {
+        try {
+          const frame = captureFrame(video);
+          if (!frame) return;
+          const decoded = await client.decodeDetailed(frame);
+          if (decoded.reason === 'NO_DECODER') {
+            // 디코더가 없는 기기는 '카메라 고장'으로 닫는다(정상 QR 없음과 구분).
+            onNoDecoder();
+            return;
+          }
+          if (decoded.raw && !stopped) {
+            void liveRuntime.scan(decoded.raw, (i) => client.judge(i) as Promise<JudgeOutcome>);
+          }
+        } catch {
+          // 프레임을 읽지 못한 것은 다음 프레임에서 다시 시도한다(판정 중 예외는 RETRY로 닫힌다)
+        } finally {
+          busy = false;
+        }
+      })();
+    }, 150);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      if (stream) for (const track of stream.getTracks()) track.stop();
+    };
+  }, [enabled, client, onNoDecoder]);
+  return ref;
 }
 
 function RecentScans() {

@@ -13,9 +13,17 @@
       "types": "./dist/telemetry.d.ts",
       "default": "./dist/telemetry.js"
     },
+    "./telemetry/app-server": {
+      "types": "./dist/telemetry-app-server.d.ts",
+      "default": "./dist/telemetry-app-server.js"
+    },
     "./telemetry/register": {
       "types": "./dist/telemetry-register.d.ts",
       "default": "./dist/telemetry-register.js"
+    },
+    "./avro": {
+      "types": "./dist/avro-entry.d.ts",
+      "default": "./dist/avro-entry.js"
     },
     "./stream-worker": {
       "types": "./dist/stream-worker.d.ts",
@@ -28,6 +36,22 @@
     "./token-verify": {
       "types": "./dist/token-verify.d.ts",
       "default": "./dist/token-verify.js"
+    },
+    "./migrations": {
+      "types": "./dist/migrations.d.ts",
+      "default": "./dist/migrations.js"
+    },
+    "./flags": {
+      "types": "./dist/flags.d.ts",
+      "default": "./dist/flags.js"
+    },
+    "./secret-rotation": {
+      "types": "./dist/secret-rotation.d.ts",
+      "default": "./dist/secret-rotation.js"
+    },
+    "./cloudfront-invalidation": {
+      "types": "./dist/cloudfront-invalidation.d.ts",
+      "default": "./dist/cloudfront-invalidation.js"
     }
   },
   "scripts": {
@@ -37,6 +61,7 @@
     "test:integration": "vitest run --config vitest.integration.config.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1159.0",
     "@confluentinc/kafka-javascript": "1.11.0",
     "@grpc/grpc-js": "1.14.6",
     "@nestjs/common": "^12.3.2",
@@ -52,8 +77,10 @@
     "@opentelemetry/sdk-node": "0.300.0",
     "@opentelemetry/sdk-trace": "3.0.0",
     "@prometheus-io/client": "^0.16.1",
+    "@sentry/core": "11.15.0",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
+    "avsc": "5.7.9",
     "aws-msk-iam-sasl-signer-js": "1.0.3",
     "drizzle-orm": "0.45.4",
     "fastify": "^5.12.7",
@@ -74,6 +101,7 @@
     "@types/opossum": "8.1.9",
     "@types/pg": "^8.23.1",
     "drizzle-kit": "0.31.11",
+    "selfsigned": "5.5.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5"
   }

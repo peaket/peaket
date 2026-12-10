@@ -1,0 +1,19 @@
+{{- range $db := .Values.databases }}
+{{- $full := include "peaket-pgbouncer.dbFullname" (dict "ctx" $ "name" $db.name) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $full }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "peaket-pgbouncer.labels" $ | nindent 4 }}
+    peaket.io/pgbouncer-db: {{ $db.name }}
+spec:
+  minAvailable: {{ $.Values.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "peaket-pgbouncer.name" $ }}
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      peaket.io/pgbouncer-db: {{ $db.name }}
+---
+{{- end }}

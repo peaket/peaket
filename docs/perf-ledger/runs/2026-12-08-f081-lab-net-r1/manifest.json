@@ -1,0 +1,61 @@
+{
+  "run_id": "2026-12-08-f081-lab-net-r1",
+  "kpi": "FE-T10",
+  "version": "v1",
+  "profile": "local-lab",
+  "scale": {
+    "users": null,
+    "arrival_rps": null,
+    "duration_s": null,
+    "warmup_s": 0
+  },
+  "scenario": {
+    "path": "tools/web-checks/seats/lab.spec.mjs",
+    "args": "PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab",
+    "open_model": false
+  },
+  "commit": {
+    "code": "e5c699ad0f25e4bf691a5c508dfe99831419cece",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": null,
+  "host": null,
+  "generator": {
+    "description": null,
+    "dropped_iterations": null
+  },
+  "started_at": "2026-12-07T22:06:49Z",
+  "ended_at": "2026-12-07T22:12:15Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": {
+    "p99_ms": null,
+    "error_rate": null,
+    "requests": null,
+    "dropped": null
+  },
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "bench": "bench-summary.json",
+    "infra": "infra.txt",
+    "extra": [
+      "net-stdout.log"
+    ]
+  },
+  "valid": false,
+  "invalid_reason": "측정 무대: 랩 서버가 압축 없이 보냄(좌석맵 1,828,609B 원본, 운영은 전송 압축). Worker 첫 그림 p75 11,866ms는 회선 시간",
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": null,
+  "notes": "망 흉내 켬 20회, 트리 c0e2baea9. Worker만 돌고 Canvas는 직렬 실패로 미실행. 고침은 F-08-1-net.",
+  "collected_at": "2026-12-08T00:26:36Z",
+  "tool": "tools/perf-ledger/collect.py"
+}

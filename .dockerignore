@@ -16,8 +16,34 @@ services
 !services/payment-svc
 !services/pg-simulator
 !services/v0-monolith
+# 한 프로세스 합본(services/bundle/Dockerfile, BUILD_ORDER PRF-215)과 그것이 담는 서비스
+!services/bundle
+!services/queue-svc
+!services/admission-ctrl
+!services/purchase-svc
+!services/ops-svc
+# 조사 계산기 CLI 단독 이미지와 ops-svc 이미지에 굽는 같은 CLI(F-04-19, ADR-0403 결정 1)
+!services/inv-forensics
+# 관측 보조 이미지 둘: 증거 수집기(F-01-1)와 경보 티켓 중계(F-01-6). 빠지면 Dockerfile의 COPY가 빌드 맥락에서 못 찾는다(2026-12-03)
+!services/evidence-collector
+!services/alert-issue-relay
+# 브라우저 텔레메트리 수집기 이미지(F-01-12, ADR-0439). 빠지면 Dockerfile의 COPY가 빌드 맥락에서 못 찾는다(2026-12-07)
+!services/telemetry-ingest
 # v0 모놀리스의 개발 의존성(작업 공간 연결에 package.json만 있으면 된다)
 !services/invariant-checker/package.json
+# BAT-087 데모 무대의 새 서비스 이미지 다섯
+!services/identity-svc
+!services/ticket-svc
+!services/trust-svc
+!services/core-svc
+!services/realtime-gw
+# BAT-087 데모 무대의 앱 이미지 다섯(widgets는 console-host에 묶인다)과 그 nginx 설정
+!apps/web
+!apps/partner
+!apps/console-host
+!apps/scanner
+!apps/widgets
+!deploy/local/demo/nginx
 **/.cache
 **/.claude
 **/.turbo

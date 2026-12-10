@@ -1,0 +1,120 @@
+{{- range $db := .Values.databases }}
+{{- $full := include "peaket-pgbouncer.dbFullname" (dict "ctx" $ "name" $db.name) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "peaket-pgbouncer.labels" $ | nindent 4 }}
+    peaket.io/pgbouncer-db: {{ $db.name }}
+spec:
+  replicas: {{ $.Values.replicas }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "peaket-pgbouncer.name" $ }}
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      peaket.io/pgbouncer-db: {{ $db.name }}
+  template:
+    metadata:
+      labels:
+        {{- include "peaket-pgbouncer.labels" $ | nindent 8 }}
+        peaket.io/pgbouncer-db: {{ $db.name }}
+      annotations:
+        # 설정(ConfigMap)이 바뀌면 파드를 다시 띄운다. RELOAD만으로는 풀·서버 설정이 반영되지 않는다.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+    spec:
+      serviceAccountName: {{ $.Values.serviceAccount.name }}
+      automountServiceAccountToken: {{ $.Values.automountServiceAccountToken }}
+      priorityClassName: {{ $.Values.priorityClassName }}
+      terminationGracePeriodSeconds: {{ $.Values.terminationGracePeriodSeconds }}
+      {{- with $.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      topologySpreadConstraints:
+        {{- toYaml $.Values.topologySpreadConstraints | nindent 8 }}
+      securityContext:
+        {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: pgbouncer
+          image: {{ include "peaket-pgbouncer.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["pgbouncer", "/etc/pgbouncer/pgbouncer.ini"]
+          ports:
+            - name: pgbouncer
+              containerPort: 6432
+              protocol: TCP
+          securityContext:
+            {{- toYaml $.Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          livenessProbe:
+            tcpSocket:
+              port: pgbouncer
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 6
+          readinessProbe:
+            tcpSocket:
+              port: pgbouncer
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep {{ $.Values.preStopSleepSeconds }}"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pgbouncer/pgbouncer.ini
+              subPath: pgbouncer.ini
+              readOnly: true
+            - name: userlist
+              mountPath: {{ $.Values.pgbouncer.authFile }}
+              subPath: userlist.txt
+              readOnly: true
+            - name: client-tls
+              mountPath: /etc/pgbouncer/certs/tls.crt
+              subPath: {{ $.Values.pgbouncer.clientTls.certKey }}
+              readOnly: true
+            - name: client-tls
+              mountPath: /etc/pgbouncer/certs/tls.key
+              subPath: {{ $.Values.pgbouncer.clientTls.keyKey }}
+              readOnly: true
+            - name: db-ca
+              mountPath: /etc/pgbouncer/certs/ca.pem
+              subPath: {{ $.Values.pgbouncer.serverTls.caKey }}
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $full }}-config
+        - name: userlist
+          secret:
+            secretName: {{ $full }}-userlist
+            items:
+              - key: userlist.txt
+                path: userlist.txt
+        - name: client-tls
+          secret:
+            secretName: {{ $.Values.pgbouncer.clientTls.certSecret }}
+        - name: db-ca
+          secret:
+            secretName: {{ $.Values.pgbouncer.serverTls.caSecret }}
+        - name: tmp
+          emptyDir: {}
+---
+{{- end }}

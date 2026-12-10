@@ -39,11 +39,12 @@ export const ExternalPost = zod.object({
   "y": zod.number().min(externalPostMaskRegionsItemYMin).max(externalPostMaskRegionsItemYMax),
   "w": zod.number().gt(externalPostMaskRegionsItemWExclusiveMin).max(externalPostMaskRegionsItemWMax),
   "h": zod.number().gt(externalPostMaskRegionsItemHExclusiveMin).max(externalPostMaskRegionsItemHMax)
-}).strict().describe('캡처 위의 가릴 상자 하나(왼쪽 위 기준, 캡처 너비·높이에 대한 비율(추천 적용 2026-10-31, ADR-0173))')).optional().describe('보기용 사본에서 칠한 자리(추천 적용 2026-10-31, ADR-0173)'),
+}).describe('캡처 위의 가릴 상자 하나(왼쪽 위 기준, 캡처 너비·높이에 대한 비율(추천 적용 2026-10-31, ADR-0173))')).optional().describe('보기용 사본에서 칠한 자리(추천 적용 2026-10-31, ADR-0173)'),
   "source": zod.enum(['REPORT', 'MANUAL']).optional(),
   "captureSha256": zod.string().regex(externalPostCaptureSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional(),
   "matchedTicketCount": zod.int().min(externalPostMatchedTicketCountMin).optional().describe('좌석 대조로 맞은 티켓 수'),
+  "viewAvailable": zod.boolean().optional().describe('CLEAN이고 보기용 사본(view.png)이 있으면 참. PDF는 늘 거짓이다(추천 적용 2026-11-26, F-04-14)'),
   "registeredBy": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
 })

@@ -1,22 +1,26 @@
 // SCR-056 내 문의 내역(/help/inquiries, d5 §5.30, 캔버스 보드 SCR-056-m·t·d의 '내 문의 내역'·'문의 없음'을 한 페이지 반응형으로 합쳤다).
 // 휴대폰·태블릿은 줄 목록, 데스크톱(lg)은 표. 머리 오른쪽 위 [문의하기]. 0건이면 빈 화면 카드.
-// 로그인 화면이다(비로그인이면 SCR-004를 거쳐 돌아온다 — 퍼블리싱에는 세션이 없어 늘 로그인 모양으로 그린다).
+// 실제 경로는 InquiryListLive가 GET /v1/inquiries로 읽는다. ?state= 미리보기만 목업(INQUIRIES)을 쓴다.
+// 로그인 화면이다(비로그인이면 SCR-004를 거쳐 돌아온다 — 실제 경로의 401은 목록이 로그인 안내를 보인다).
 import Link from 'next/link';
 import { resolvePreviewState, resolvePreviewTheme } from '@peaket/ds/Preview';
 import { INQUIRIES } from '@/entities/inquiry';
 import { SCR056_LIST_STATES } from '@/shared/config/screens.discovery';
-import type { PageProps } from '@/shared/lib/page-props';
+import { firstParam, type PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
 import { InquiryList } from './InquiryList';
+import { InquiryListLive } from './InquiryListLive';
 
 const H1 = 't-xl md:text-[32px] md:leading-[42px] md:tracking-[-0.01em]';
 
 export async function InquiriesPage({ searchParams }: PageProps) {
   const sp = await searchParams;
+  const rawState = firstParam(sp, 'state');
+  const preview = rawState !== undefined && (SCR056_LIST_STATES as readonly string[]).includes(rawState);
   const state = resolvePreviewState(sp, SCR056_LIST_STATES, '내 문의 내역');
   const dark = resolvePreviewTheme(sp) === 'dark';
-  const empty = state === '문의 없음';
+  const empty = preview && state === '문의 없음';
 
   return (
     <AppShell variant="default" dark={dark}>
@@ -36,24 +40,28 @@ export async function InquiriesPage({ searchParams }: PageProps) {
             )}
           </div>
 
-          {empty ? (
-            <div className="card state gap-3.5 px-5 py-10 lg:gap-4 lg:px-8 lg:py-16">
-              <span className="state-icon">
-                <i className="ic ic-inbox" aria-hidden="true" />
-              </span>
-              <p className="t-lg">문의한 내역이 없습니다</p>
-              <Link className="btn btn-primary btn-lg lg:min-w-[240px]" href="/help/inquiries/new">
-                문의하기
-              </Link>
-            </div>
+          {preview ? (
+            empty ? (
+              <div className="card state gap-3.5 px-5 py-10 lg:gap-4 lg:px-8 lg:py-16">
+                <span className="state-icon">
+                  <i className="ic ic-inbox" aria-hidden="true" />
+                </span>
+                <p className="t-lg">문의한 내역이 없습니다</p>
+                <Link className="btn btn-primary btn-lg lg:min-w-[240px]" href="/help/inquiries/new">
+                  문의하기
+                </Link>
+              </div>
+            ) : (
+              <InquiryList items={INQUIRIES} />
+            )
           ) : (
-            <InquiryList items={INQUIRIES} />
+            <InquiryListLive />
           )}
 
           <p className="t-xs muted">문의 기록은 처리가 끝나고 3년 동안 볼 수 있습니다.</p>
         </div>
       </main>
-      <PreviewSwitcher path="/help/inquiries" states={SCR056_LIST_STATES} current={state} keep={{ theme: dark ? 'dark' : undefined }} />
+      {preview ? <PreviewSwitcher path="/help/inquiries" states={SCR056_LIST_STATES} current={state} keep={{ theme: dark ? 'dark' : undefined }} /> : null}
     </AppShell>
   );
 }

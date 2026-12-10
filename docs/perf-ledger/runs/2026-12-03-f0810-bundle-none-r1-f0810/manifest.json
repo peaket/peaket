@@ -1,0 +1,96 @@
+{
+  "run_id": "2026-12-03-f0810-bundle-none-r1-f0810",
+  "kpi": "K7",
+  "version": "v1",
+  "profile": "local-10k",
+  "scale": {
+    "users": 9302,
+    "arrival_rps": 300.0,
+    "duration_s": 30,
+    "warmup_s": 1
+  },
+  "scenario": {
+    "path": "loadtest/scenarios/v1-payment.js",
+    "args": null,
+    "open_model": true
+  },
+  "commit": {
+    "code": "d6585504d3909800250319d240c834b1c5f63237",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": "s3://peaket-perf-raw/runs/2026-12-03-f0810-bundle-none-r1-f0810/",
+  "redis_tls": true,
+  "paired_run": null,
+  "host": null,
+  "generator": {
+    "description": "k6 1.4.2, 발생기 파드 3대(CPU 2·메모리 2048Mi씩, kind 안, k6 실행 구간으로 나눔)",
+    "dropped_iterations": 3263
+  },
+  "started_at": "2026-12-03T01:57:11Z",
+  "ended_at": "2026-12-03T01:57:42Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": {
+    "p50_ms": 690.086909,
+    "p95_ms": 3242.4602302499998,
+    "p99_ms": 7218.329479850002,
+    "error_rate": 0.30323846908734053,
+    "requests": 1019,
+    "rps": 33.96666666666667,
+    "dropped_iterations": 3263
+  },
+  "bench": null,
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "infra": "infra.txt",
+    "invariants": "invariants.csv",
+    "extra": [
+      "pause-transitions.json",
+      "invariants-detail.ndjson"
+    ]
+  },
+  "valid": false,
+  "invalid_reason": "발생기 0: 발생기가 반복을 시작하지 못함(dropped_iterations 802); 발생기 0: 시나리오 오류 1757건; 발생기 1: 발생기가 반복을 시작하지 못함(dropped_iterations 1264); 발생기 1: 시나리오 오류 1344건; 발생기 2: 발생기가 반복을 시작하지 못함(dropped_iterations 1197); 발생기 2: 시나리오 오류 1326건",
+  "checks": [
+    {
+      "name": "hold_p99_50ms",
+      "allowed": 0.01,
+      "trials": 373,
+      "violations": 339,
+      "cp_upper": 0.932207,
+      "min_trials": 299,
+      "result": "fail",
+      "target": "hold p99 ≤ 50ms"
+    },
+    {
+      "name": "hold_p999_150ms",
+      "allowed": 0.001,
+      "trials": 373,
+      "violations": 257,
+      "cp_upper": 0.728551,
+      "min_trials": 2995,
+      "result": "observed",
+      "target": "hold p999 ≤ 150ms"
+    },
+    {
+      "name": "payment_p99_3000ms",
+      "allowed": 0.01,
+      "trials": 62,
+      "violations": 50,
+      "cp_upper": 0.884348,
+      "min_trials": 299,
+      "result": "observed",
+      "target": "payment p99 ≤ 3000ms"
+    }
+  ],
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "baseline",
+  "notes": "발생기 3대 CPU 평균 최고 35.4%·메모리 최대 56.2%, VU 최대 합 3643, 시나리오 오류 4427건, 계획 최고 도착률 300/s(docs/verification.md §3.9·§3.10); hold: 373건, p99 682.0~2643.2ms, 실패 69건; order: 303건, p99 2941.3~4189.0ms, 실패 147건; pay_start: 156건, p99 2228.8~2765.5ms, 실패 76건; sim_auth: 80건, p99 123.4~420.8ms, 실패 0건; payment: 62건, p99 1531.2~2455.5ms, 실패 17건; payment_status: 45건, p99 7366.5~13648.8ms, 실패 0건; 결제 확정(접수 시작 → 끝 상태) p99 14569.4ms·최대 14752.0ms; v1 한 프로세스 합본(queue-svc·admission-ctrl·purchase-svc·payment-svc, OTel 서비스 이름 bundle 하나), Redis TLS 켬; 넣지 않은 서비스의 대역: trust-svc 위험 판정 늘 축소 운영, identity-svc 재확인 토큰 판정, ticket-svc 늘 발권, core-svc 대신 시드(회차 일정·좌석 판매·좌석맵 판); 게이트웨이 없음: k6가 합본 Service와 대기 상태 파일 앞 nginx 캐시로 바로 보내고 신원 머리를 넣는다(입구 IP 한도 없음); 불변식 SKIPPED: P5·S3(기대 P5·S3, 티켓 원본 없음, 결제 취소는 빈 검사 뷰); K7: 가상 사용자마다 반복 안에서 진입·입장 뒤 결제(phase:prep 요청은 본구간 판정에서 뺌, 동시 입장 목표 5,000명), 결제 확정 시간은 결제 접수 시작부터 끝 상태까지; 정지 판정 입력(kube_pod_status_ready) 없음: 로컬 무대에서는 K7 ②의 정지 전이를 판정하지 못한다(측정 조건), 새 결제 정지 503 0건(끝낸 파드 포함); hold_p999_150ms: 관측값(시행 373번, 최소 시행 수 미달); payment_p99_3000ms: 관측값(시행 62번, 최소 시행 수 미달)",
+  "collected_at": "2026-12-03T01:59:41Z",
+  "tool": "tools/perf-ledger/collect.py"
+}

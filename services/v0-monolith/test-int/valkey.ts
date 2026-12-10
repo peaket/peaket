@@ -5,7 +5,7 @@ import { createClient } from 'redis';
 
 export const VALKEY_IMAGE = 'valkey/valkey:8.1-alpine';
 
-const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
 
 export interface ValkeyContainer {
   url: string;
@@ -43,7 +43,7 @@ export async function startValkey(): Promise<ValkeyContainer> {
     url,
     stop: () => {
       try {
-        docker(['rm', '-f', id]);
+        docker(['rm', '-f', '-v', id]);
       } catch {
         // 이미 없다
       }

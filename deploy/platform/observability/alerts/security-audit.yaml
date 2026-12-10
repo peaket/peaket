@@ -1,0 +1,227 @@
+# WAF 로그·CloudTrail 보안 감사 경보(F-09-6-t1, BOT-140, 시험 S441-09·S441-10).
+# 정본: docs/review/plans/F-09-6-t1.md §3.3·§5.2, docs/observability.md §5, ADR-0441 결정 3·4.
+# 스캔 작업(`security-log-scan`)이 Pushgateway에 미는 창 건수 게이지를 읽는다. 새 SNS·CloudWatch 알람을 만들지 않는다.
+# 평가 간격 30초(§4 '그 밖의 규칙 평가 간격'). 규칙 시험: deploy/platform/observability/test/security-audit.test.yaml.
+# 런북: WAF·IAM·버킷·보안 그룹·스캔 위생은 RB-42, root·추적·비상 접근·보호 KMS·MFA는 RB-37.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: security-audit
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: security-audit-waf
+      interval: 30s
+      rules:
+        - alert: waf_blocked_spike
+          # WAF 차단이 웹 ACL별 5분 창에서 100건 [가정]을 넘은 채 5분 지속
+          expr: sum by (webacl) (security_audit_window_events{source="waf",rule="blocked"}) > 100
+          for: 5m
+          labels:
+            severity: sev2
+            kind: security
+          annotations:
+            summary: 'WAF {{ $labels.webacl }} 차단이 5분 창에서 100건을 넘었다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-42.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'WAF 로그 스캔이 센 차단이 5분 창에서 100건 [가정]을 넘었다. 관제 허용 IP·rate 규칙은 빼고 센다. 실제 공격이면 명령 4(IP 차단)를 검토하고, 오탐이면 규칙·임계값을 조정한다.'
+        - alert: waf_console_ip_denied_spike
+          # 관제 허용 IP 규칙이 막은 요청이 5분 창에서 20건 [가정]을 넘은 채 5분 지속
+          expr: sum(security_audit_window_events{source="waf",rule="console_ip_denied"}) > 20
+          for: 5m
+          labels:
+            severity: sev2
+            kind: security
+          annotations:
+            summary: 관제 콘솔 허용 IP 규칙이 막은 요청이 5분에 20건을 넘었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-42.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '관제 콘솔·ops API의 허용 IP 목록 밖 요청이 차단됐다. 허용 IP·VPN 출구 변경이 있었는지 확인하고, 목록 밖이면 공격 시도로 본다(ADR-0321).'
+        - alert: waf_rate_limit_hits
+          # IP 단위 속도 제한 규칙(BLOCK·COUNT)이 5분 창에서 50건 [가정]을 넘은 채 5분 지속
+          expr: sum(security_audit_window_events{source="waf",rule="rate_limit"}) > 50
+          for: 5m
+          labels:
+            severity: sev2
+            kind: security
+          annotations:
+            summary: WAF 속도 제한 규칙에 걸린 요청이 5분에 50건을 넘었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-42.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'IP 단위 속도 제한 규칙이 센 요청이 5분 창에서 50건 [가정]을 넘었다. 통신사 공유 IP면 임계값을 올리고, 단일 대역이면 차단을 검토한다.'
+        - alert: waf_count_mode_spike
+          # 세기 모드(COUNT) 판정이 10분 창에서 500건 [가정]을 넘은 채 10분 지속
+          expr: sum(security_audit_window_events{source="waf",rule="count_mode"}) > 500
+          for: 10m
+          labels:
+            severity: sev3
+            kind: security
+          annotations:
+            summary: WAF 세기 모드 판정이 10분에 500건을 넘었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-42.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '차단하지 않고 세기만 하는 규칙(IP 평판·기본 규칙)이 10분 창에서 500건 [가정]을 넘었다. 처음 한 달은 세기 모드라 차단이 0이어도 공격 신호일 수 있다.'
+        - alert: waf_bot_control_count_spike
+          # Bot Control 세기 판정이 10분 창에서 200건 [가정]을 넘은 채 10분 지속
+          expr: sum(security_audit_window_events{source="waf",rule="bot_control"}) > 200
+          for: 10m
+          labels:
+            severity: sev3
+            kind: security
+          annotations:
+            summary: WAF Bot Control 세기 판정이 10분에 200건을 넘었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-42.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'Bot Control이 봇으로 본 요청이 10분 창에서 200건 [가정]을 넘었다. 로그인 경로 요청과 trust-svc 판정을 함께 보고, 자동화가 확인되면 차단을 검토한다.'
+    - name: security-audit-cloudtrail
+      interval: 30s
+      rules:
+        - alert: cloudtrail_root_activity
+          # root 계정 ConsoleLogin 1건이라도 있으면 즉시 SEV1
+          expr: sum(security_audit_window_events{source="cloudtrail",rule="root_activity"}) > 0
+          for: 0m
+          labels:
+            severity: sev1
+            kind: security
+          annotations:
+            summary: CloudTrail에 root 계정 콘솔 로그인이 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-37.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'root 계정 ConsoleLogin이 성공했다. root 키·MFA·연락처를 즉시 확인하고 인시던트를 선언한다(RB-37). 실패한 로그인(errorCode)은 세지 않는다.'
+        - alert: cloudtrail_trail_tampered
+          # 추적 중지·삭제·변경 1건이라도 있으면 즉시 SEV1
+          expr: sum(security_audit_window_events{source="cloudtrail",rule="trail_tampered"}) > 0
+          for: 0m
+          labels:
+            severity: sev1
+            kind: security
+          annotations:
+            summary: CloudTrail 추적이 멈추거나 바뀌었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-37.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'StopLogging·DeleteTrail·UpdateTrail이 성공했다. 추적을 다시 켜고 그 사이 이벤트 기록을 보존한다(RB-37). 실패한 호출은 세지 않는다.'
+        - alert: cloudtrail_break_glass_used
+          # 비상 접근 역할 AssumeRole 1건이라도 있으면 즉시 SEV1
+          expr: sum(security_audit_window_events{source="cloudtrail",rule="break_glass_used"}) > 0
+          for: 0m
+          labels:
+            severity: sev1
+            kind: security
+          annotations:
+            summary: 비상 접근 역할이 사용됐다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-37.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '비상 접근 역할(break-glass)을 AssumeRole 했다. 승인된 인시던트·변경이 있는지 대조하고, 없으면 RB-37로 간다. 역할 ARN이 설정되지 않은 환경에서는 이 규칙이 꺼진다.'
+        - alert: cloudtrail_protected_kms_disabled
+          # 보호 KMS 키 비활성·삭제 예약 1건이라도 있으면 즉시 SEV1
+          expr: sum(security_audit_window_events{source="cloudtrail",rule="protected_kms_disabled"}) > 0
+          for: 0m
+          labels:
+            severity: sev1
+            kind: security
+          annotations:
+            summary: 보호 KMS 키가 비활성화되거나 삭제 예약됐다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-37.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '보호 KMS 키에 DisableKey·ScheduleKeyDeletion이 성공했다. 삭제 예약을 취소하고 키를 다시 활성화한다(RB-37). 키 목록이 설정되지 않은 환경에서는 이 규칙이 꺼진다.'
+        - alert: cloudtrail_protected_kms_policy_change
+          # 보호 KMS 키 정책·부여 변경 1건이라도 있으면 5분 지속 뒤 SEV2
+          expr: sum(security_audit_window_events{source="cloudtrail",rule="protected_kms_policy_change"}) > 0
+          for: 5m
+          labels:
+            severity: sev2
+            kind: security
+          annotations:
+            summary: 보호 KMS 키 정책이나 부여가 바뀌었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-37.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '보호 KMS 키에 PutKeyPolicy·CreateGrant·RetireGrant가 성공했다. GitOps·Terraform 변경과 대조하고, 승인 없는 변경이면 되돌린다.'
+        - alert: cloudtrail_iam_change
+          # IAM 사용자·키·정책 변경 1건이라도 있으면 5분 지속 뒤 SEV2
+          expr: sum(security_audit_window_events{source="cloudtrail",rule="iam_change"}) > 0
+          for: 5m
+          labels:
+            severity: sev2
+            kind: security
+          annotations:
+            summary: IAM 사용자·키·정책이 바뀌었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-42.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'IAM 액세스 키·사용자·정책 연결 변경이 성공했다. 배포·긴급 변경 승인과 대조하고, 승인 없는 변경이면 RB-26으로 간다. 실패한 호출은 세지 않는다.'
+        - alert: cloudtrail_log_bucket_change
+          # 보호 로그 버킷 정책·공개 차단·ACL 변경 1건이라도 있으면 5분 지속 뒤 SEV2
+          expr: sum(security_audit_window_events{source="cloudtrail",rule="log_bucket_change"}) > 0
+          for: 5m
+          labels:
+            severity: sev2
+            kind: security
+          annotations:
+            summary: 보호 로그 버킷의 정책이나 공개 차단 설정이 바뀌었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-42.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '감사 로그 버킷의 버킷 정책·공개 차단·ACL이 바뀌었다. 공개 접근 차단과 버킷 정책을 복구하고 로그 보존을 확인한다. 버킷 이름 목록이 설정되지 않은 환경에서는 이 규칙이 꺼진다.'
+        - alert: cloudtrail_security_group_change
+          # ops 보안 그룹 규칙 변경 1건이라도 있으면 5분 지속 뒤 SEV2
+          expr: sum(security_audit_window_events{source="cloudtrail",rule="security_group_change"}) > 0
+          for: 5m
+          labels:
+            severity: sev2
+            kind: security
+          annotations:
+            summary: ops 보안 그룹의 인바운드 규칙이 바뀌었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-42.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'ops 보안 그룹에 인바운드 규칙이 더해지거나 바뀌었다. 관제 NLB 보안 그룹이면 즉시 되돌리고 RB-13을 함께 본다. 보안 그룹 ID 목록이 설정되지 않은 환경에서는 이 규칙이 꺼진다.'
+        - alert: cloudtrail_console_login_without_mfa
+          # MFA 없이 성공한 IAM 사용자 콘솔 로그인 1건이라도 있으면 5분 지속 뒤 SEV2
+          expr: sum(security_audit_window_events{source="cloudtrail",rule="console_login_without_mfa"}) > 0
+          for: 5m
+          labels:
+            severity: sev2
+            kind: security
+          annotations:
+            summary: MFA 없이 콘솔에 로그인한 IAM 사용자가 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-37.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'IAM 사용자가 MFAUsed != Yes로 ConsoleLogin에 성공했다(root는 root_activity가 맡는다). 그 계정에 MFA를 강제하고 세션을 끝낸다(RB-37).'
+    - name: security-audit-hygiene
+      interval: 30s
+      rules:
+        - alert: waf_log_scan_stale
+          # 마지막 성공이 15분 [가정]보다 오래됐으면 SEV3. 한 번도 성공하지 않은 환경(0)은 울리지 않는다
+          expr: max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="waf-log-scan"}) > 0 and time() - max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="waf-log-scan"}) > 900
+          for: 5m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: WAF 로그 스캔이 15분 넘게 성공하지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-42.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'waf-log-scan CronJob의 마지막 성공이 15분 [가정]을 넘었다. S3 권한·버킷·Pushgateway·네트워크를 보고, 스캔이 멈춘 동안의 로그는 나중에 다시 읽는다. 한 번도 성공하지 않은 환경은 울리지 않는다.'
+        - alert: cloudtrail_audit_scan_stale
+          # 마지막 성공이 5분 [가정]보다 오래됐으면 SEV3. 한 번도 성공하지 않은 환경(0)은 울리지 않는다
+          expr: max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="cloudtrail-audit-scan"}) > 0 and time() - max(kube_cronjob_status_last_successful_time{namespace="platform",cronjob="cloudtrail-audit-scan"}) > 300
+          for: 5m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: CloudTrail 감사 스캔이 5분 넘게 성공하지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-42.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'cloudtrail-audit-scan CronJob의 마지막 성공이 5분 [가정]을 넘었다. LookupEvents 권한·지역·요청 한도·Pushgateway를 본다. 한 번도 성공하지 않은 환경은 울리지 않는다.'
+        - alert: security_audit_scan_failed
+          # 스캔이 실패 지표를 밀면 5분 지속 뒤 SEV3
+          expr: max(security_audit_scan_result{result="failure"}) == 1
+          for: 5m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 보안 감사 스캔이 실패했다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-42.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'WAF 또는 CloudTrail 스캔이 실패 지표를 밀었다. source·종료 코드·Job 로그를 보고 규칙 파일·환경 값·S3·LookupEvents 오류를 고친 뒤 다시 돌린다.'

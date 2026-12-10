@@ -3,7 +3,7 @@
 import { request as httpRequest } from 'node:http';
 import { afterEach, describe, expect, test } from 'vitest';
 import { NestPinoLogger, PlatformConfigError, createPlatformLogger, createService, fakeClock, loadPlatformConfig } from '../src/index.js';
-import { DemoModule, collector, start, type LogLine, type Started } from './fixture.js';
+import { DemoModule, collector, sample, start, type LogLine, type Started } from './fixture.js';
 
 let s: Started | undefined;
 afterEach(async () => {
@@ -68,6 +68,16 @@ describe('정규 로그 줄의 필드', () => {
     for (const raw of ['p-123', 's-456', 'a-789']) expect(text).not.toContain(raw);
   });
 
+  test('ADR0053_서비스뼈대의가명함수는_정규로그줄과같은키로_같은가명을준다', async () => {
+    s = await start(BASE);
+    await s.inject({ method: 'GET', url: '/v1/demo/events/e-1/rich' });
+    const line = only(s.requests());
+    // 업무 로그 줄(예: trust-svc 보안 로그의 처리자)이 원문 대신 쓰는 가명이 정규 로그 줄의 accountRef와 이어진다
+    expect(s.svc.pseudonymizer.ref('a-789')).toBe(line.accountRef);
+    expect(s.svc.pseudonymizer.ref('p-123')).toBe(line.pidRef);
+    expect(JSON.stringify(s.svc.pseudonymizer)).toBe('"[LogPseudonymizer]"');
+  });
+
   test('ADR0069_모르는값은_칸을뺀다', async () => {
     s = await start({ PEAKET_ENV: 'ci', PEAKET_LOG_SAMPLE_ONE_IN: '1' });
     await s.inject({ method: 'GET', url: '/v1/demo/items/a1', headers: { 'x-peaket-app': 'evil<script>' } });
@@ -89,6 +99,19 @@ describe('정규 로그 줄의 필드', () => {
     expect(s.lines.filter((l) => l.msg === 'forged')).toHaveLength(0);
   });
 });
+
+/** 조건이 설 때까지 5ms마다 본다(고정 시간 기다림 대신, BAT-075 리뷰 RV-11) */
+const waitFor = async (what: string, cond: () => boolean | Promise<boolean>, ms = 2_000) => {
+  const end = Date.now() + ms;
+  while (!(await cond())) {
+    if (Date.now() > end) throw new Error(`기다림 한도: ${what}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+};
+/** 서버가 끊김을 봤다: 끊김 처리(abort)가 맨 먼저 처리 중 요청 게이지를 내린다 */
+const serverSawAbort = (route: string) => waitFor(`${route} 끊김`, async () => (sample(await s!.metrics(), 'http_server_active_requests', { route }) ?? 0) === 0);
+/** 정규 로그 줄이 생길 때까지 */
+const lineWritten = (ms?: number) => waitFor('정규 로그 줄', () => s!.requests().length > 0, ms);
 
 describe('오류의 err', () => {
   test('[ASVS v5.0.0-16.3.4] ADR0069_예상하지못한오류는_그요청의줄err에_이름메시지스택이남고_다른기록줄은없다', async () => {
@@ -146,9 +169,9 @@ describe('오류의 err', () => {
     req.end('{"a":1}');
     await slowGate.current.reached;
     req.destroy();
-    await new Promise((r) => setTimeout(r, 50));
+    await serverSawAbort('/v1/demo/wait');
     slowGate.current.open();
-    await new Promise((r) => setTimeout(r, 50));
+    await lineWritten();
     // 처리기가 끝난 뒤에 쓴다. status는 보내려던 응답의 상태다
     const line = only(s.requests());
     expect(line).toMatchObject({ msg: 'request aborted', aborted: true, route: '/v1/demo/wait', method: 'POST', status: 201 });
@@ -165,9 +188,9 @@ describe('오류의 err', () => {
     req.end('{"a":1}');
     await slowGate.current.reached;
     req.destroy();
-    await new Promise((r) => setTimeout(r, 50));
+    await serverSawAbort('/v1/demo/wait-boom');
     slowGate.current.open();
-    await new Promise((r) => setTimeout(r, 50));
+    await lineWritten();
     const line = only(s.requests());
     expect(line).toMatchObject({ aborted: true, status: 500, level: 'error', sampleRate: 1, err: { type: 'Error', message: 'db exploded' } });
   });
@@ -182,7 +205,7 @@ describe('오류의 err', () => {
     req.end();
     await slowGate.current.reached;
     req.destroy();
-    await new Promise((r) => setTimeout(r, 50));
+    await serverSawAbort(path);
     return slowGate.current;
   }
 
@@ -190,7 +213,7 @@ describe('오류의 err', () => {
     // 다시 본 리뷰(2026-11-01): GET은 끊기면 Fastify가 바로 onRequestAbort를 불러 상태와 err 없이 줄을 썼다
     const g = await abortGet('/v1/demo/wait-boom');
     g.open();
-    await new Promise((r) => setTimeout(r, 50));
+    await lineWritten();
     expect(only(s!.requests())).toMatchObject({ aborted: true, status: 500, level: 'error', err: { message: 'db exploded on get' } });
   });
 
@@ -198,7 +221,8 @@ describe('오류의 err', () => {
     // 다시 본 리뷰(2026-11-01): 처리기가 응답을 보내지 않으면 줄이 영영 없었다. 남은 시간 + 1초 뒤에 쓴다
     await abortGet('/v1/demo/hang', { 'x-peaket-deadline-ms': '30' });
     expect(s!.requests()).toHaveLength(0);
-    await new Promise((r) => setTimeout(r, 1_200));
+    // 남은 시간 30ms + 1초 뒤에 쓴다. 상한은 전과 같은 1,200ms다
+    await lineWritten(1_200);
     const line = only(s!.requests());
     expect(line).toMatchObject({ aborted: true, route: '/v1/demo/hang', sampleRate: 1 });
     expect(line).not.toHaveProperty('status');
@@ -324,6 +348,13 @@ describe('서비스 로거', () => {
     expect(line).toMatchObject({ pid: '[REDACTED]', sessionId: '[REDACTED]', accountId: '[REDACTED]', ip: '[REDACTED]', nested: { clientIp: '[REDACTED]' } });
   });
 
+  test('관리계정로그인·해제·재인증·패스키등록의1회용값도가린다(BOT-120·121·122)', async () => {
+    s = await start();
+    s.svc.logger.info({ loginStep: 'l-1', unlockToken: 'u-1', humanCheckToken: 'h-1', reauthStep: 'r-1', reauthToken: 't-1', nested: { registrationId: 'g-1' } }, 'one-time values');
+    const line = s.lines.find((l) => l.msg === 'one-time values');
+    expect(line).toMatchObject({ loginStep: '[REDACTED]', unlockToken: '[REDACTED]', humanCheckToken: '[REDACTED]', reauthStep: '[REDACTED]', reauthToken: '[REDACTED]', nested: { registrationId: '[REDACTED]' } });
+  });
+
   test('ADR0069_NestJS자체기록도_같은모양의JSON한줄이다', () => {
     const c = collector();
     const logger = new NestPinoLogger(
@@ -337,6 +368,31 @@ describe('서비스 로거', () => {
   test('ADR0053_로컬CI에서_가명키가없으면_경고줄하나를남긴다', async () => {
     s = await start({ PEAKET_ENV: 'ci', PEAKET_LOG_SAMPLE_ONE_IN: '1' });
     expect(s.lines.filter((l) => l.level === 'warn' && String(l.msg).includes('PEAKET_LOG_PSEUDONYM_KEY'))).toHaveLength(1);
+  });
+});
+
+describe('로그 시각(docs/security/asvs/delivery.md 16.2.2)', () => {
+  /** ISO 8601, 밀리초, 시간대 오프셋 +09:00(KST). 'Z'(UTC)나 오프셋 없는 꼴은 아니다 */
+  const KST_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+09:00$/;
+
+  test('[ASVS v5.0.0-16.2.2] 정규 로그 줄·서비스 로거·NestJS 자체 기록의 ts는 주입한 시계 값을 시간대 오프셋(+09:00)을 단 ISO 8601로 적는다', async () => {
+    // UTC로는 12월 31일, KST로는 다음 해 1월 1일인 때(날짜·연도가 바뀌는 자리)
+    s = await start(BASE, { now: Date.parse('2026-12-31T15:30:00.250Z') });
+    await s.inject({ method: 'GET', url: '/v1/demo/log-inside' });
+    const request = only(s.requests());
+    const inside = s.lines.find((l) => l.msg === 'inside');
+    expect(request.ts).toBe('2027-01-01T00:30:00.250+09:00');
+    expect(inside?.ts).toBe('2027-01-01T00:30:00.250+09:00');
+    // 시계를 돌리면 그만큼 바뀐다(시스템 시계가 아니라 주입한 시계다)
+    s.clock.advance(61_001);
+    s.svc.logger.warn({ kind: 'clock-check' }, '시각 확인');
+    expect(s.lines.find((l) => l.kind === 'clock-check')?.ts).toBe('2027-01-01T00:31:01.251+09:00');
+    for (const l of s.lines) expect(String(l.ts), String(l.msg)).toMatch(KST_ISO);
+
+    const c = collector();
+    const at = Date.parse('2026-06-30T23:59:59.999Z');
+    new NestPinoLogger(createPlatformLogger({ service: 't', env: 'ci', version: 'v', clock: fakeClock({ now: at }), level: 'info', destination: c.stream })).log('부트스트랩', 'NestApplication');
+    expect(c.lines[0]?.ts).toBe('2026-07-01T08:59:59.999+09:00');
   });
 });
 

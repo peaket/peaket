@@ -3,6 +3,7 @@
 // ADR-0055(응답이 없을 때 토큰 값으로 판정), ADR-0011·0119(세션 생성은 소비자 웹 앱 서버만), docs/architecture.md §3.2.
 // SessionService는 2026-10-28에 더했다(추천 적용 2026-10-28, 기술 검토 중간-083).
 // SessionService.IssueReauthToken은 2026-11-03에 더했다(팬 재인증, 추천 적용 2026-11-03, BUILD_ORDER PRF-020).
+// IssueReauthTokenRequest.operation(enum ReauthOperation)은 2026-11-18에 더했다(받는 쪽 작업 op, purpose는 읽지 않음, 추천 적용 2026-11-18, ADR-0293).
 // AccountHoldService·ScannerSessionQueryService는 2026-10-29에 더했다(초안, 추천 적용 2026-10-29, ADR-0148). 그 정본: docs/features/identity.md §2.1·POL-034(병합 차단 사유),
 // docs/data.md `account_hold`·`scanner_session`·§4 경계 9, docs/planning/03-policies-glossary.md '소명'(appeal), docs/api/openapi.yaml `ScannerDevice`,
 // ADR-0082·0102(ops-svc는 업무 gRPC를 받지 않는다).
@@ -42,6 +43,10 @@ message GetVerificationStatusResponse {
   // pid 키 전환 기간에만 채우는 옛 pid. 교체 직전에 받은 토큰(옛 pid만 실림)이 거부되지 않게 한다.
   // 전환이 끝나면 비운다(docs/features/identity.md §5, 추천 적용 2026-10-28, 기술 검토 높음-18).
   string previous_pid = 3;
+  // verified가 거짓이고 그 계정이 탈퇴 미룸(account.status WITHDRAWAL_PENDING, 정리 사유 WITHDRAWAL) 중이며 세션이 살아 있으면 true.
+  // 정리 사유 UNDER_14와 그 밖의 계정은 false다. 주문 생성은 이 값이 true면 403 대신 409 withdrawal-pending으로 답한다
+  // (docs/features/payment.md §2 '탈퇴 미룸 409', 추천 적용 2026-11-18, BAT-010 계획, ADR-0284).
+  bool withdrawal_pending = 4;
 }
 
 // 부르는 쪽: 소비자 웹 앱 서버(OIDC 클라이언트)만. 메시 신원 허용 목록 밖이면 PERMISSION_DENIED다.
@@ -51,6 +56,12 @@ service SessionService {
   // 같은 idempotency_key로 다시 오면 새 세션을 만들지 않고 같은 세션을 가리킨다.
   // identity에는 리프레시 토큰의 해시만 있어 같은 값을 다시 줄 수 없으므로, 토큰을 다시 발급하고 앞서 발급한 리프레시 토큰은 무효로 한다.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+  // 가입 때 연결 제안 조회(GET /v1/identity/link-proposals/{proposalId}). 없음·만료·묶음 값이 다르면 NOT_FOUND(추천 적용 2026-11-04, BUILD_ORDER BOT-040)
+  rpc GetLinkProposal(GetLinkProposalRequest) returns (GetLinkProposalResponse);
+  // 연결하지 않고 새 계정 만들기(POST …/separate-account). 새 제공자 계정과 세션을 만들고 제안을 그 멱등 키로 쓴 것으로 적는다(같은 키의 다시 보내기는 같은 세션). 없음·만료·묶음 값이 다름·다른 키로 쓴 제안이면 NOT_FOUND
+  rpc SeparateAccount(SeparateAccountRequest) returns (CreateSessionResponse);
+  // 계정 설정의 로그인 수단 추가(SCR-040 ②): 재인증 토큰을 확인하고 새 제공자 (제공자, sub)를 이 계정에 잇는다. 결과는 응답의 result다(추천 적용 2026-11-04, BUILD_ORDER BOT-041)
+  rpc AddProvider(AddProviderRequest) returns (AddProviderResponse);
   // 로그아웃. 세션을 끝내고 세션 종료 이벤트를 낸다. 이미 끝난 세션이면 그대로 성공이다(멱등).
   rpc EndSession(EndSessionRequest) returns (EndSessionResponse);
   // 팬 민감 작업 전 재인증(docs/features/identity.md §7.1). 앱 서버가 제공자 재인증과 강도 판정을 마친 뒤 부른다.
@@ -77,14 +88,19 @@ message CreateSessionRequest {
   string email = 4;
   bool email_verified = 5;
   // 같은 이메일 계정 연결 제안을 따라 다시 로그인할 때만 채운다(ADR-0038).
+  // 제안이 없거나 만료됐거나 link_binding이 다르면 NOT_FOUND다(docs/features/identity.md §2.1 '가입 때 연결 제안의 첫 구현').
   string link_proposal_id = 6;
   // 기기 바인딩 값. 저장할 때는 가명으로 바꾼다.
   string device_id = 7;
   // 법정 접속기록 줄에만 싣는 원문 IP와 단말 정보. 일반 로그에는 남기지 않는다(docs/observability.md §7).
+  // identity는 user_agent에서 정해진 낱말의 '브라우저 · 운영체제'만 뽑아 세션의 화면용 기기 이름으로 두고 원문은 저장하지 않는다
+  // (로그인한 기기 목록, docs/features/identity.md §8 '로그인한 기기와 다른 세션 끝내기의 첫 구현', 추천 적용 2026-11-05, ADR-0209).
   string client_ip = 8;
   string user_agent = 9;
   // 제공자가 준 acr·amr. 없으면 단일 요소 인증으로 본다(ASVS 6.8.4, ADR-0001).
   repeated string auth_methods = 10;
+  // link_proposal_id와 함께: 제안을 받을 때 준 브라우저 묶음 값(앱 서버가 연결 제안 쿠키에 봉인해 둔 원문, 추천 적용 2026-11-04)
+  string link_binding = 12;
   // CloudFront가 붙인 CloudFront-Viewer-ASN 값. 앱 서버는 원본 확인 헤더가 맞는 요청에서만 읽고, 없으면 0이다.
   // identity-svc가 로그인 판정(trust.proto ScoreRisk LOGIN)의 ClientSignals.asn으로 넘긴다
   // (추천 적용 2026-10-30, docs/infra.md §4.1 'ASN 헤더와 분류표', docs/features/bot-defense.md §3.1).
@@ -97,9 +113,75 @@ message CreateSessionResponse {
     SessionTokens session = 1;
     // 같은 이메일의 활성 계정이 하나 있어 연결 제안으로 간다. 세션은 만들지 않는다(§2.1).
     string link_proposal_id = 2;
+    // 연결 제안을 따라 로그인했는데 제안의 대상 계정이 아니었다. 세션도 계정도 만들지 않는다(추천 적용 2026-11-04)
+    LinkMismatch link_mismatch = 5;
   }
   // 처음 로그인이라 가입·약관 동의 화면(SCR-005)으로 보내야 하면 true.
   bool new_account = 3;
+  // link_proposal_id와 함께: 브라우저 묶음 값(256비트 base64url). 이 응답에서 한 번만 준다. identity에는 SHA-256만 남는다
+  string link_binding = 4;
+  // 연결 제안을 따라 연결을 맺었으면 새로 이은 제공자(화면의 '{제공자} 계정을 연결했습니다'). 아니면 UNSPECIFIED
+  Provider linked_provider = 6;
+}
+
+message LinkMismatch {
+  // 남은 시도. 0이면 제안을 지웠다(3회 실패, SCR-039 만료)
+  int32 attempts_left = 1;
+}
+
+message GetLinkProposalRequest {
+  string link_proposal_id = 1;
+  string link_binding = 2;
+}
+
+message GetLinkProposalResponse {
+  // 대상 계정에 처음 연결한 제공자. 닉네임·이메일은 주지 않는다
+  Provider existing_provider = 1;
+  Provider new_provider = 2;
+  int64 expires_at_ms = 3;
+  int32 attempts_left = 4;
+}
+
+message AddProviderRequest {
+  // 액세스 토큰에서 앱 서버가 확인한 세션과 계정
+  string session_id = 1;
+  string account_id = 2;
+  // 화면이 먼저 받은 재인증 토큰(typ reauth+jwt, 5분 한 번). 이 호출이 쓴다
+  string reauth_token = 3;
+  Provider provider = 4;
+  // 새 제공자 ID 토큰의 sub
+  string provider_user_id = 5;
+}
+
+enum AddProviderResult {
+  ADD_PROVIDER_RESULT_UNSPECIFIED = 0;
+  // 이 계정에 이었다
+  ADD_PROVIDER_RESULT_LINKED = 1;
+  // 이미 이 계정의 로그인 수단이다
+  ADD_PROVIDER_RESULT_ALREADY_LINKED = 2;
+  // 이 계정에 같은 종류 제공자가 다른 sub로 있다(종류마다 하나 [가정])
+  ADD_PROVIDER_RESULT_PROVIDER_TYPE_TAKEN = 3;
+  // 다른 PEAKET 계정의 로그인 수단이다(병합 제안은 BUILD_ORDER BOT-042)
+  ADD_PROVIDER_RESULT_OTHER_ACCOUNT = 4;
+  // 재인증 토큰이 없거나 만료·재사용이거나 세션·계정이 맞지 않는다
+  ADD_PROVIDER_RESULT_REAUTH_REQUIRED = 5;
+}
+
+message AddProviderResponse {
+  AddProviderResult result = 1;
+  // OTHER_ACCOUNT이고 병합 제안을 만들었으면 그 ID(id:merge, 10분, docs/features/identity.md §2.1 '계정 병합의 첫 구현'). 세 서비스 확인이 답하지 않으면 비운다
+  string merge_proposal_id = 2;
+}
+
+message SeparateAccountRequest {
+  string link_proposal_id = 1;
+  string link_binding = 2;
+  // CreateSession과 같은 규칙의 멱등 키(앱 서버가 이 요청마다 만든다)
+  string idempotency_key = 3;
+  string device_id = 4;
+  // CreateSession의 user_agent와 같다(화면용 기기 이름만 뽑아 세션에 둔다, ADR-0209)
+  string user_agent = 5;
+  repeated string auth_methods = 6;
 }
 
 message SessionTokens {
@@ -116,6 +198,9 @@ message EndSessionRequest {
   string session_id = 1;
   // 로그아웃을 부른 계정. 세션의 계정과 다르면 FAILED_PRECONDITION이다.
   string account_id = 2;
+  // 법정 접속기록 줄에만 싣는 원문 IP·단말 정보(없으면 빈다, docs/observability.md §7).
+  string client_ip = 3;
+  string user_agent = 4;
 }
 
 message EndSessionResponse {
@@ -143,11 +228,50 @@ message IssueReauthTokenRequest {
   // 법정 접속기록 줄에만 싣는 원문 IP와 단말 정보(CreateSession과 같다)
   string client_ip = 6;
   string user_agent = 7;
-  // 목적. 고위험(양도 요청·환급·배상 계좌 입력)이면 토큰의 act가 FAN_HIGH_RISK이고, 요청만 함 + 로그인 판정 CHALLENGE·UNKNOWN이면
-  // 본인확인 재통과를 확인한 뒤에만 준다(docs/features/identity.md §7.1 ③, 추천 적용 2026-11-03)
-  ReauthPurpose purpose = 8;
+  // 쓰지 않음(2026-11-18, ADR-0293 결정 4). identity는 읽지 않고 웹도 채우지 않는다. 작업은 operation으로 받는다
+  ReauthPurpose purpose = 8 [deprecated = true];
+  // 이 토큰을 받을 작업(토큰의 op). 작업의 act가 FAN_HIGH_RISK이면 요청만 함 + 로그인 판정 CHALLENGE·UNKNOWN일 때
+  // 본인확인 재통과를 확인한 뒤에만 준다. UNSPECIFIED·모르는 값은 INVALID_ARGUMENT(docs/features/identity.md §7.1 ③,
+  // docs/security/authz-matrix.md §6 '받는 쪽 작업 op의 값', 추천 적용 2026-11-18, ADR-0293)
+  ReauthOperation operation = 9;
 }
 
+// 팬 재인증 토큰을 받을 작업(토큰의 op). 값 하나가 받는 API 작업 하나다. 표의 정본은 docs/security/authz-matrix.md §6(ADR-0293 결정 2)
+enum ReauthOperation {
+  REAUTH_OPERATION_UNSPECIFIED = 0;
+  // act FAN_SENSITIVE. identity-svc DELETE /v1/identity/account
+  REAUTH_OPERATION_ACCOUNT_WITHDRAW = 1;
+  // act FAN_SENSITIVE. identity-svc DELETE /v1/identity/sessions/{sessionId}
+  REAUTH_OPERATION_SESSION_END = 2;
+  // act FAN_SENSITIVE. identity-svc DELETE /v1/identity/scanner-sessions/{sessionId}
+  REAUTH_OPERATION_SCANNER_SESSION_END = 3;
+  // act FAN_SENSITIVE. identity-svc 제공자 잇기(웹 앱 서버 POST /link/{provider} 뒤)
+  REAUTH_OPERATION_LOGIN_METHOD_ADD = 4;
+  // act FAN_SENSITIVE. identity-svc DELETE /v1/identity/providers/{provider}
+  REAUTH_OPERATION_LOGIN_METHOD_REMOVE = 5;
+  // act FAN_SENSITIVE. identity-svc POST /v1/identity/merge-proposals/{proposalId}/confirmation
+  REAUTH_OPERATION_ACCOUNT_MERGE = 6;
+  // act FAN_SENSITIVE. identity-svc PATCH /v1/identity/profile(휴대폰 번호를 바꿀 때)
+  REAUTH_OPERATION_CONTACT_CHANGE = 7;
+  // act FAN_SENSITIVE. purchase-svc POST /v1/tickets/{ticketId}/cancellation(본문에 환급 계좌 없음)
+  REAUTH_OPERATION_TICKET_CANCEL = 8;
+  // act FAN_HIGH_RISK. purchase-svc 같은 API(본문에 refundAccount 있음)
+  REAUTH_OPERATION_TICKET_CANCEL_REFUND_ACCOUNT = 9;
+  // act FAN_SENSITIVE. ticket-svc POST /v1/tickets/{ticketId}/device-keys
+  REAUTH_OPERATION_DEVICE_KEY_ISSUE = 10;
+  // act FAN_SENSITIVE. ticket-svc POST /v1/tickets/{ticketId}/returns
+  REAUTH_OPERATION_TICKET_RETURN = 11;
+  // act FAN_HIGH_RISK. ticket-svc POST /v1/tickets/{ticketId}/transfers
+  REAUTH_OPERATION_TRANSFER_REQUEST = 12;
+  // act FAN_HIGH_RISK. payment-svc POST /v1/cancellations/{cancellationId}/account
+  REAUTH_OPERATION_REFUND_ACCOUNT = 13;
+  // act FAN_HIGH_RISK. payment-svc POST /v1/compensations/{compensationId}/account
+  REAUTH_OPERATION_COMPENSATION_ACCOUNT = 14;
+  // act FAN_HIGH_RISK. core-svc POST /v1/shop/orders/{orderId}/cancellations(본문에 환급 계좌 있음)
+  REAUTH_OPERATION_SHOP_CANCEL_REFUND_ACCOUNT = 15;
+}
+
+// 쓰지 않음(2026-11-18, ADR-0293). IssueReauthTokenRequest.purpose와 함께 남긴다
 enum ReauthPurpose {
   REAUTH_PURPOSE_UNSPECIFIED = 0;
   // 그 밖의 팬 민감 작업(POL-019 목록). act FAN_SENSITIVE
@@ -182,6 +306,7 @@ service AccountHoldService {
   // source_version이 저장한 판보다 클 때만 반영하고, 같거나 작으면 아무것도 바꾸지 않는다.
   // 닫힌 건도 행을 CLOSED로 30일 [가정] 남겨, 재시도로 늦게 온 '열림'이 닫힌 건을 다시 열지 않게 한다. 30일이 지나면 지운다.
   // 같은 source_ref에 다른 account_id·kind가 오면 ALREADY_EXISTS다.
+  // account_id가 identity에 없는 계정이면 쓰지 않고 NOT_FOUND다(account_hold.account_id는 account를 가리키는 외래키다). 다시 보내도 같은 답이라 작업 워커는 다시 보내지 않고 기록만 한다(2026-11-05, BOT-042가 넘긴 것).
   // identity-svc는 계정 병합 제안·확정 때 OPEN 행을 자기 데이터처럼 보고, 흡수 계정에 있으면 병합을 막는다(POL-034 '이의 제기 계류').
   rpc SetAccountHold(SetAccountHoldRequest) returns (SetAccountHoldResponse);
 }
@@ -253,6 +378,9 @@ message ListActiveScannerSessionsResponse {
 // 읽기라 멱등 키가 없다(초안, 추천 적용 2026-10-30, docs/features/identity.md §6.1, docs/features/offline-gate.md §6).
 service ScannerSessionCheckService {
   rpc CheckScannerSession(CheckScannerSessionRequest) returns (CheckScannerSessionResponse);
+  // 기기 폐기 때 그 기기의 살아 있는 스캐너 세션을 끝내고 control.sessions-terminated(reason DEVICE_REVOKED)를 남긴다(GAT-170 잔여, O-T27).
+  // 이미 끝난 세션은 세지 않는다(멱등). ticket-svc 기기 폐기가 부른다.
+  rpc TerminateScannerSessions(TerminateScannerSessionsRequest) returns (TerminateScannerSessionsResponse);
 }
 
 message CheckScannerSessionRequest {
@@ -273,9 +401,30 @@ message CheckScannerSessionResponse {
   // 세션이 끝나지 않았고(terminated_at 없음, 만료 시각 전) 그 기기의 지금 활성 세션이며,
   // 이어진 staff_assignment가 ASSIGNED이고 역할 유효 시간 안이면 true다.
   bool valid = 1;
-  // valid일 때만 채운다. 그때의 역할과 회차
+  // 세션 행이 있고 기기가 맞으면 valid가 false여도 역할·회차·유효 창을 채운다. 가드는 valid만 보고,
+  // ticket-svc는 기기 단독 업로드의 기록 시각이 그 창 안인지 다시 판정한다(C1-11).
   StaffRole role = 2;
   string event_id = 3;
+  // 근무 준비(SCR-033)가 배정·근무 창·대리 승인을 보일 때 쓴다(GAT-170 잔여)
+  string assignment_id = 4;
+  int64 valid_from_ms = 5;
+  int64 valid_until_ms = 6;
+  bool proxy = 7;
+  // 배정된 스태프 계정. 기기 단독 업로드의 scan_event.staff_account_id를 정할 때 쓴다(C1-11)
+  string account_id = 8;
+}
+
+message TerminateScannerSessionsRequest {
+  string device_id = 1;
+  // asyncapi SessionTerminated.reason. 지금은 DEVICE_REVOKED만 받는다
+  string reason = 2;
+  // 0이면 identity-svc 시계를 쓴다
+  int64 terminated_at_ms = 3;
+}
+
+message TerminateScannerSessionsResponse {
+  // 이번에 끝낸 세션 수. 이미 끝난 세션은 세지 않는다
+  int32 terminated = 1;
 }
 
 // 부르는 쪽: core-svc의 팬 알림 발송 워커(core-notify-sender 배포의 서비스 계정)만. 대량 발송 조각 하나의 받는 사람을 한 번에 묻는다.
@@ -284,6 +433,11 @@ message CheckScannerSessionResponse {
 // 읽기라 멱등 키가 없다. 데드라인은 아직 정하지 않았다(초안, 추천 적용 2026-10-30, docs/features/notify.md §4.2).
 service RecipientQueryService {
   rpc BatchGetRecipients(BatchGetRecipientsRequest) returns (BatchGetRecipientsResponse);
+  // F-05-11 양도 받는 사람 찾기: 숫자만 남긴 휴대폰 번호로 ACTIVE 계정을 정확히 찾는다. 부르는 쪽은 ticket-svc만이다.
+  rpc ResolvePhone(ResolvePhoneRequest) returns (ResolvePhoneResponse);
+  // F-05-11 가린 닉네임: 계정 ID 여럿의 ACTIVE 닉네임만 답한다(최대 500개). 부르는 쪽은 ticket-svc와 core-svc다
+  // (core-svc는 후기를 쓸 때 작성자 표시용으로 계정 하나를 묻는다, 데드라인 500ms [가정], ADR-0402).
+  rpc BatchGetNicknames(BatchGetNicknamesRequest) returns (BatchGetNicknamesResponse);
 }
 
 message BatchGetRecipientsRequest {
@@ -291,6 +445,8 @@ message BatchGetRecipientsRequest {
   repeated string account_ids = 1;
   // 이메일 단계만 true. 웹 푸시 단계는 주소를 받지 않는다(받는 값을 줄인다).
   bool include_email = 2;
+  // 문자 단계만 true. 계정에 저장된 휴대폰 번호(가입 때 선택 동의한 경우만)를 준다.
+  bool include_phone = 3;
 }
 
 // 계정 상태(docs/data.md account.status). 계정이 없으면 NOT_FOUND다.
@@ -315,11 +471,41 @@ message Recipient {
   string locale = 4;
   // include_email이 true일 때만 채운다
   string email = 5;
+  // include_phone이 true이고 병합·탈퇴 계정이 아닐 때만 채운다(문자 대체·월렛 안내)
+  string phone = 6;
 }
 
 message BatchGetRecipientsResponse {
   // 요청한 계정 ID마다 한 줄, 요청 순서대로
   repeated Recipient recipients = 1;
+}
+
+// ---- F-05-11 양도 받는 사람(휴대폰·닉네임) ----
+
+message ResolvePhoneRequest {
+  // 010-9371-2468·+82 10-9371-2468 같은 표기를 받는다. 서버가 숫자만 남겨 01[016789] 모양을 검사한다.
+  string phone_number = 1;
+}
+
+message ResolvePhoneResponse {
+  bool found = 1;
+  string account_id = 2;
+  string nickname = 3;
+}
+
+message BatchGetNicknamesRequest {
+  // 계정 ID 목록. 500개를 넘거나 비었으면 INVALID_ARGUMENT다.
+  repeated string account_ids = 1;
+}
+
+message Nickname {
+  string account_id = 1;
+  string nickname = 2;
+}
+
+message BatchGetNicknamesResponse {
+  // ACTIVE 계정만, 요청 차례
+  repeated Nickname recipients = 1;
 }
 
 // 부르는 쪽: ops-svc만(관제 콘솔 '관리 계정·세션 관리' SCR-064의 세션 강제 종료). 운영자·CS·파트너 관리 계정의 세션을 끝낸다.
@@ -359,6 +545,8 @@ message TerminateAdminSessionsResponse {
 // 답이 없으면 queue-svc는 통과로 보지 않고 503으로 답한다(trust-svc가 멈췄을 때와 같은 규칙, 초안, 추천 적용 2026-10-30).
 service ReverificationCheckService {
   rpc CheckReverification(CheckReverificationRequest) returns (CheckReverificationResponse);
+  // 부스 재발급 대조 토큰 확인(F-05-12 O-T28 ①, docs/features/identity.md §6.1)
+  rpc VerifyBoothReverification(VerifyBoothReverificationRequest) returns (VerifyBoothReverificationResponse);
 }
 
 message CheckReverificationRequest {
@@ -383,6 +571,19 @@ message CheckReverificationResponse {
   ReverificationResult result = 1;
   // PASSED일 때만 채운다(epoch 밀리초)
   int64 verified_at_ms = 2;
+}
+
+// 부스 재발급 대조 토큰(5분) 확인. ticket-svc가 부스 코드를 만들기 전에 부른다.
+// 토큰 원문은 이 요청에만 싣고, identity-svc는 SHA-256 해시로 찾는다. 계정·티켓 묶임과 만료를 함께 본다.
+message VerifyBoothReverificationRequest {
+  string token = 1;
+  string account_id = 2;
+  string ticket_id = 3;
+}
+
+message VerifyBoothReverificationResponse {
+  // true는 계정·티켓이 맞고 아직 5분이 지나지 않은 대조가 있다는 뜻이다. 거절은 false(오류 아님)
+  bool ok = 1;
 }
 
 // 부르는 쪽: 관리 경로(대상 partner·ops)를 처리하는 모든 서비스의 공통 가드 RolesGuard(packages/platform).
@@ -467,7 +668,7 @@ service AdminAccountService {
   // 초대(docs/planning/03 §2.7 A1). 32바이트 난수 토큰의 SHA-256만 저장하고, 24시간 1회용 링크를 업무 이메일로 보낸다.
   rpc InviteAdminAccount(InviteAdminAccountRequest) returns (AdminAccountChangeResponse);
   // 역할 변경. 바꾸면 그 계정의 모든 세션을 끝내고 control.sessions-terminated(reason ROLE_CHANGED)를 낸다.
-  // commander가 아니게 되면 살아 있는 지정(admin_designation)을 같은 트랜잭션에서 거둔다.
+  // 새 역할이 받을 수 없는 살아 있는 지정(admin_designation)을 같은 트랜잭션에서 거둔다(commander가 아니게 되면 접속기록 점검자·가명정보 취급자, commander·cs_lead가 아니게 되면 부정 거래 조사관).
   rpc ChangeAdminRole(ChangeAdminRoleRequest) returns (AdminAccountChangeResponse);
   // 재초대(A4·A8, 분실). 옛 초대 토큰을 무효로 한다. PROTECT_LOCK·CREDENTIAL_LOST면 비밀번호 해시·TOTP 시드·패스키·복구 코드를 지우고
   // 실패 수·비밀번호 연속 실패 누계·잠금을 되돌리며 상태를 INVITED로 바꾸고 모든 세션을 끝낸다(reason ADMIN_FORCE).
@@ -809,10 +1010,105 @@ enum RestrictedCiHoldResult {
   RESTRICTED_CI_HOLD_RESULT_OK = 1;
   // 그 계정에 본인확인 기록이 없다(본인확인 전 계정은 예매를 못 하므로 둘 것이 없다)
   RESTRICTED_CI_HOLD_RESULT_NO_VERIFICATION = 2;
-  // 저장한 판보다 작거나 같아 반영하지 않았다
+  // 저장한 판보다 작거나, 같은 판인데 내용(상태·until)이 달라 반영하지 않았다. 같은 판·같은 내용의 재전송은 OK다(추천 적용 2026-11-04, BUILD_ORDER BOT-035)
   RESTRICTED_CI_HOLD_RESULT_STALE = 3;
 }
 
 message SetRestrictedCiHoldResponse {
   RestrictedCiHoldResult result = 1;
+}
+
+// 부르는 쪽: core-svc만(판매 자격 명단 올리기, docs/design/d5 §6.7, 추천 적용 2026-11-10, ADR-0261 결정 6).
+// 파트너가 올린 회원 코드(ADR-0235 결정 4의 XXX-XXXX, core-svc가 모양을 본 뒤 대문자로 보낸다)를 계정 ID로 바꾼다. 한 번에 10,000개 [가정]까지이고
+// 넘으면 INVALID_ARGUMENT다. 답에는 찾은 것만 싣는다: 가입을 마친 ACTIVE 계정의 회원 코드만 찾고(탈퇴·흡수·가입 전 계정은 없는 코드), 같은 코드는 한 번이다.
+// 응답과 로그에 이름·연락처를 싣지 않고, 로그에는 건수만 남긴다(회원 코드·계정 ID는 넣지 않는다, ASVS 16.2.5).
+// 데드라인은 2초 [가정]이고 core-svc는 실패(UNAVAILABLE·DEADLINE_EXCEEDED·UNIMPLEMENTED·INTERNAL)하면 명단을 반영하지 않고 503 member-code-lookup-unavailable로 답한다.
+// 서버 구현은 BUILD_ORDER GAT-050(양도 받는 사람 찾기와 같은 회원 코드 찾기)이 한다. 그 전에는 이 서비스를 등록하지 않아 UNIMPLEMENTED다.
+service MemberCodeService {
+  rpc ResolveMemberCodes(ResolveMemberCodesRequest) returns (ResolveMemberCodesResponse);
+}
+
+message ResolveMemberCodesRequest {
+  // 대문자 XXX-XXXX, 1~10,000개 [가정]
+  repeated string member_codes = 1;
+}
+
+message ResolvedMemberCode {
+  string member_code = 1;
+  string account_id = 2;
+}
+
+message ResolveMemberCodesResponse {
+  // 찾은 회원 코드만(차례는 요청과 같지 않아도 된다)
+  repeated ResolvedMemberCode resolved = 1;
+}
+
+// 팬 조회(SCR-066, F-06-5). 부르는 쪽: ops-svc만(내부 gRPC 토큰과 호출자).
+// 가린 값은 identity가 만들고, 원문은 UnmaskFanAccount 응답에만 싣는다(ops-svc가 접속기록을 남긴 뒤 화면에 준다).
+// 계정 묶음(account_ids)은 대표 계정과 흡수 계정이다(IR-02). 병합 이력은 대표 계정 기준이다.
+service FanAccountService {
+  // 회원 코드로 계정을 찾는다. 없는 코드·모양이 틀린 코드는 found=false다.
+  rpc FindFanAccount(FindFanAccountRequest) returns (FindFanAccountResponse);
+  // 계정 ID로 요약을 읽는다. 없는 계정은 found=false다.
+  rpc GetFanAccount(GetFanAccountRequest) returns (GetFanAccountResponse);
+  // 저장된 이름·휴대폰 번호·이메일 원문을 연다. fields는 NAME·PHONE·EMAIL 가운데 하나 이상이다.
+  rpc UnmaskFanAccount(UnmaskFanAccountRequest) returns (UnmaskFanAccountResponse);
+}
+
+message FanAccountView {
+  string account_id = 1;
+  string member_code = 2;
+  string nickname = 3;
+  // ACTIVE·WITHDRAWAL_PENDING·MERGED·DELETED
+  string status = 4;
+  string name_masked = 5;
+  string phone_masked = 6;
+  string email_masked = 7;
+  google.protobuf.Timestamp identity_verified_at = 8;
+  // 연결된 로그인 수단(kakao·naver·google)
+  repeated string login_providers = 9;
+  repeated FanMergeEntry merge_history = 10;
+  // 대표 계정과 흡수 계정(주문·티켓을 함께 볼 계정 묶음). 대표가 먼저다
+  repeated string account_ids = 11;
+  // 탈퇴·파기로 원문을 지운 계정이면 true(열람은 410)
+  bool retention_ended = 12;
+  // MERGED일 때 대표 계정
+  string merged_into_account_id = 13;
+}
+
+message FanMergeEntry {
+  string absorbed_account_id = 1;
+  google.protobuf.Timestamp merged_at = 2;
+}
+
+message FindFanAccountRequest {
+  string member_code = 1;
+}
+
+message FindFanAccountResponse {
+  bool found = 1;
+  FanAccountView account = 2;
+}
+
+message GetFanAccountRequest {
+  string account_id = 1;
+}
+
+message GetFanAccountResponse {
+  bool found = 1;
+  FanAccountView account = 2;
+}
+
+message UnmaskFanAccountRequest {
+  string account_id = 1;
+  // NAME·PHONE·EMAIL
+  repeated string fields = 2;
+}
+
+message UnmaskFanAccountResponse {
+  // UNMASKED·NOT_FOUND·RETENTION_ENDED·INVALID_ARGUMENT
+  string result = 1;
+  string name = 2;
+  string phone = 3;
+  string email = 4;
 }

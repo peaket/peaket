@@ -4,6 +4,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import { SESSION_SIGNALS, SESSION_STORE, type SessionSignals, type SessionStore } from '../domain/ports.js';
 import { SessionError } from './session-error.js';
+import { recordLegalAccess } from '../legal-access-log.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -20,7 +21,7 @@ export class EndSession {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  async run(i: { sessionId: string; accountId: string }): Promise<{ ended: boolean }> {
+  async run(i: { sessionId: string; accountId: string; clientIp?: string; userAgent?: string; requestId?: string }): Promise<{ ended: boolean }> {
     checkIds(i.sessionId, i.accountId);
     const now = this.clock.now();
     const ended = await this.store.transaction(async (tx) => {
@@ -31,7 +32,10 @@ export class EndSession {
       await tx.terminateSessions([s.id], 'LOGOUT', now);
       return true;
     });
-    if (ended) this.signals.terminated('LOGOUT', 1);
+    if (ended) {
+      this.signals.terminated('LOGOUT', 1);
+      recordLegalAccess({ event: 'LOGOUT', result: 'SUCCESS', clientIp: i.clientIp, userAgent: i.userAgent, requestId: i.requestId ?? i.sessionId, accountId: i.accountId });
+    }
     return { ended };
   }
 }

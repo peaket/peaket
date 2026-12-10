@@ -54,7 +54,13 @@ export function parsePurchaseMac(value: string | string[] | undefined): Buffer |
 export interface PurchaseSession {
   /** 일련번호를 올릴 때 다시 넘기는 참조(예: 구매 세션 ID). 처리기는 @CurrentPurchaseSession()으로 받는다 */
   ref: string;
+  /** 이 요청의 구매 세션과 요청 인증 키(현재 키) */
   key: Uint8Array | KeyObject;
+  /**
+   * 키 교체 중에 함께 받는 옛 키들(BOT-100, BUILD_ORDER HOT-080). 있으면 key와 함께 모두 맞춰 보고 하나라도 맞으면 통과한다.
+   * 없으면 key 하나만 본다(기존 조립·시험)
+   */
+  keys?: readonly (Uint8Array | KeyObject)[];
 }
 
 /** 서비스(purchase-svc)가 주는 포트(createService의 purchaseSessions) */
@@ -82,6 +88,19 @@ export const CurrentPurchaseSession = createParamDecorator((_data: unknown, ctx:
 });
 
 export type PurchaseRejection = 'missing' | 'malformed' | 'no_session' | 'mismatch' | 'replay';
+
+/**
+ * 거절 이유별 401 Problem(openapi x-peaket-problem-types, BUILD_ORDER BAS-040). 화면은 type으로 다음 동작을 고른다(docs/frontend.md §4.1 '401'):
+ * 머리 없음·형식·서명 불일치는 구매 세션 키로 서명을 맞출 수 없다는 뜻이고, 세션 없음은 예매 시간이 끝났다는 뜻이며, 번호 재사용은
+ * 다른 탭과 일련번호가 엇갈렸다는 뜻이다. 어느 머리·칸이 틀렸는지는 싣지 않는다(서명 오라클을 만들지 않는다)
+ */
+export const PURCHASE_REJECTION_PROBLEMS: Readonly<Record<PurchaseRejection, { type: string; status: 401; title: string }>> = Object.freeze({
+  missing: { type: 'purchase-signature-invalid', status: 401, title: '요청 서명을 확인하지 못했습니다' },
+  malformed: { type: 'purchase-signature-invalid', status: 401, title: '요청 서명을 확인하지 못했습니다' },
+  mismatch: { type: 'purchase-signature-invalid', status: 401, title: '요청 서명을 확인하지 못했습니다' },
+  no_session: { type: 'purchase-session-ended', status: 401, title: '예매 시간이 끝났습니다' },
+  replay: { type: 'purchase-seq-reused', status: 401, title: '이미 받은 요청 번호입니다' },
+});
 
 const metricsByRegistry = new WeakMap<Registry, Counter<'service' | 'reason'>>();
 export function purchaseRejections(registry: Registry): Counter<'service' | 'reason'> {
@@ -112,8 +131,15 @@ export async function verifyPurchaseRequest(request: FastifyRequest, principal: 
   const session = await port.resolve(request, principal);
   if (!session) return 'no_session';
   const target = request.raw.url ?? request.url;
-  const expected = Buffer.from(purchaseMac(session.key, purchaseMacInput(request.method, target, seq, rawBodyOf(request))), 'base64url');
-  if (expected.length !== mac.length || !timingSafeEqual(expected, mac)) return 'mismatch';
+  const input = purchaseMacInput(request.method, target, seq, rawBodyOf(request));
+  // 키 교체 중에는 현재 키와 옛 키를 모두 본다(하나라도 맞으면 통과). 어느 키가 맞았는지는 응답에 싣지 않는다
+  const keys = session.keys && session.keys.length > 0 ? session.keys : [session.key];
+  let matched = false;
+  for (const key of keys) {
+    const expected = Buffer.from(purchaseMac(key, input), 'base64url');
+    if (expected.length === mac.length && timingSafeEqual(expected, mac)) matched = true;
+  }
+  if (!matched) return 'mismatch';
   if (!(await port.advance(session.ref, seq))) return 'replay';
   (request as unknown as Record<symbol, string>)[SESSION_REF] = session.ref;
   return undefined;

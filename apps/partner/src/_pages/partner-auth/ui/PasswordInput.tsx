@@ -7,21 +7,43 @@ export interface PasswordInputProps {
   autoComplete: 'current-password' | 'new-password';
   /** 보기 토글 이름(예: '비밀번호 보기', '지금 비밀번호 보기') */
   toggleLabel: string;
+  /** 폼 값을 name으로 읽을 때(실제 로그인 폼) */
+  name?: string;
+  /** 값을 화면이 들고 있을 때(실제 로그인 폼). 없으면 defaultValue로 처음 값만 받는다 */
+  value?: string;
+  onChange?: (value: string) => void;
+  disabled?: boolean;
   defaultValue?: string;
   describedBy?: string;
   invalid?: boolean;
   autoFocus?: boolean;
 }
 
-export function PasswordInput({ id, autoComplete, toggleLabel, defaultValue, describedBy, invalid, autoFocus }: PasswordInputProps) {
+export function PasswordInput({
+  id,
+  autoComplete,
+  toggleLabel,
+  name,
+  value,
+  onChange,
+  disabled,
+  defaultValue,
+  describedBy,
+  invalid,
+  autoFocus,
+}: PasswordInputProps) {
   const [show, setShow] = useState(false);
   return (
     <div className={invalid ? 'input-group is-error' : 'input-group'}>
       <input
         id={id}
+        name={name}
         type={show ? 'text' : 'password'}
         autoComplete={autoComplete}
-        defaultValue={defaultValue}
+        value={value}
+        defaultValue={value === undefined ? defaultValue : undefined}
+        onChange={value === undefined ? undefined : (e) => onChange?.(e.target.value)}
+        disabled={disabled}
         aria-invalid={invalid ? 'true' : undefined}
         aria-describedby={describedBy}
         autoFocus={autoFocus}
@@ -32,6 +54,7 @@ export function PasswordInput({ id, autoComplete, toggleLabel, defaultValue, des
         aria-label={toggleLabel}
         aria-pressed={show}
         aria-controls={id}
+        disabled={disabled}
         onClick={() => setShow((v) => !v)}
       >
         <i className={show ? 'ic ic-eye-off' : 'ic ic-eye'} aria-hidden="true" />

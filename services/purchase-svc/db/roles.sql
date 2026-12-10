@@ -1,0 +1,33 @@
+-- purchase-svc DB 역할(BAS-060, F-09-2). 공용 실행기가 드라이런이 아니면 매 실행 끝에 DDL 역할 연결로 다시 적용한다(scripts/migrate.mjs의 rolesFile).
+-- 여러 번 적용해도 결과가 같아야 한다(역할은 없을 때만 만들고, 권한 주기·거두기는 되풀이해도 같다).
+-- 앱 DML 역할 purchase_app, Outbox 릴레이 purchase_outbox_relay, 정비 purchase_maintenance.
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'purchase_app') THEN CREATE ROLE "purchase_app" NOLOGIN; END IF; END $$;
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'purchase_outbox_relay') THEN CREATE ROLE "purchase_outbox_relay" NOLOGIN; END IF; END $$;
+DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'purchase_maintenance') THEN CREATE ROLE "purchase_maintenance" NOLOGIN; END IF; END $$;
+
+GRANT SELECT ON outbox TO "purchase_outbox_relay";
+GRANT UPDATE (sent_at) ON outbox TO "purchase_outbox_relay";
+REVOKE UPDATE, DELETE ON order_event FROM "purchase_app";
+
+-- 정비 역할은 파티션 부모 표의 통계를 다시 모은다(ANALYZE, docs/data.md §2 '파티션 표 규칙'). Outbox는 여섯 서비스 모두의 파티션 부모 표다.
+GRANT MAINTAIN ON outbox TO "purchase_maintenance";
+
+GRANT MAINTAIN ON "purchase_order" TO "purchase_maintenance";
+GRANT DELETE ON "purchase_order" TO "purchase_maintenance";
+GRANT MAINTAIN ON "order_event" TO "purchase_maintenance";
+GRANT DELETE ON "order_event" TO "purchase_maintenance";
+GRANT MAINTAIN ON "seat_hold" TO "purchase_maintenance";
+GRANT DELETE ON "seat_hold" TO "purchase_maintenance";
+GRANT MAINTAIN ON "held_event" TO "purchase_maintenance";
+GRANT SELECT ("reprocessed_at"), DELETE ON "held_event" TO "purchase_maintenance";
+-- 정비 시간에 보관 기간이 지난 멱등 기록을 지운다(docs/data.md §2 '서비스마다 둔 멱등 기록 표', 플랫폼 deleteExpiredIdempotencyRecords가 읽는 칸만 읽기).
+GRANT SELECT ("account_ref", "operation", "idempotency_key", "created_at"), DELETE ON "order_idempotency" TO "purchase_maintenance";
+
+-- 부푼 인덱스 확인용 pgstattuple은 슈퍼유저만 설치할 수 있고 함수의 실행 권한도 슈퍼유저만 줄 수 있다.
+-- 권한이 없으면(42501) 이 둘만 건너뛰고 알림을 남긴다. 다른 오류는 잡지 않는다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
+DO $$ BEGIN
+  CREATE EXTENSION IF NOT EXISTS pgstattuple;
+  GRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO "purchase_maintenance";
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE NOTICE 'pgstattuple 설치·실행 권한 주기를 건너뛴다: %', SQLERRM;
+END $$;

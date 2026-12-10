@@ -1,0 +1,97 @@
+# Trivy 설정 검사가 공용 차트(deploy/charts/peaket-service)를 모든 템플릿을 켠 채로 그려 보는 CI 값 파일(docs/devops.md §4.4 '리뷰 뒤 더한 규칙' ④,
+# ADR-0263 결정 13, BUILD_ORDER BAS-011 ②). 배포에는 쓰지 않는다. tools/ci/scan-tools.mjs의 대상 chart-ci가 --helm-values로 주고,
+# tools/ci/scan-tools.test.mjs가 템플릿마다 맨 위 if 조건(service.enabled, autoscaling, leaderLease, networkPolicy, outboxRelay, persistence, migration 등)이 켜지는지,
+# required를 채우고 fail 조건(볼륨 종류, 추가 포트, Lease 이름, 카나리 단계 등)에 걸리지 않는지 본다. 값으로 켜는 갈래(추가 포트·볼륨·붙일 자리)도 작은 예를 둬 그린다.
+# 차트가 함께 켜지 못하게 막는 템플릿(HPA와 KEDA, OPS-430)과 카나리를 끈 Deployment 갈래는 이 파일 위에 trivy-chart-values-keda.yaml을 덧씌운
+# 두 번째 대상 chart-ci-keda가 그린다. 이 파일은 KEDA를 끈 채(차트 기본값)로 둔다.
+# 운영 환경처럼 이미지를 다이제스트로 고정하고, 차트가 필수로 묻는 값(이름·이미지·환경)만 채운다. 비밀 값은 없다(Secret 이름만).
+name: trivy-ci
+
+image:
+  repository: ghcr.io/peaket/trivy-ci
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  # 다이제스트가 있으면 쓰지 않지만, 템플릿의 required(태그 갈래)도 채워 둔다(scan-tools.test.mjs가 required를 모두 본다)
+  tag: ci
+
+env:
+  PEAKET_ENV: ci
+
+secretEnvFrom: trivy-ci
+
+service:
+  enabled: true
+  leaderLease: trivy-ci-leader
+  # 영속 볼륨(IR-13, persistence.yaml)도 그린다. 법정 seq(legalAccessSeq)는 HPA·카나리와 함께 켤 수 없어 끈 채로 둔다
+  persistence:
+    enabled: true
+  extraPorts:
+    - name: grpc
+      port: 9090
+  # 제어 전용 헤드리스 Service(<name>-control, F-02-8·ADR-0102)도 그린다. 차트 기본값은 꺼짐이고 이 CI 값 파일만 켠다.
+  # 포트는 앱 8080·관리 9464·추가 9090과 겹치지 않는다. leaderOnly는 끈 기본값(모든 파드를 고른다)
+  control:
+    enabled: true
+    port: 50061
+  volumes:
+    - name: trivy-ci-config
+      configMap:
+        name: trivy-ci-config
+  volumeMounts:
+    - name: trivy-ci-config
+      mountPath: /etc/trivy-ci
+      readOnly: true
+  autoscaling:
+    enabled: true
+  rollout:
+    enabled: true
+    # 카나리 단계 뒤 인라인 분석(F-09-11) 갈래까지 그린다. 단계는 차트 기본값(5·25·50·100%)을 쓴다
+    analysis:
+      enabled: true
+  pdb:
+    enabled: true
+  networkPolicy:
+    enabled: true
+    appFromPodLabels: { app.kubernetes.io/name: trivy-ci-gateway }
+    egress:
+      publicHttps: true
+      internal:
+        - cidrs: [10.20.0.0/16]
+          ports: [5432]
+
+outboxRelay:
+  enabled: true
+  secretEnvFrom: trivy-ci-relay
+  volumes:
+    - name: trivy-ci-relay-config
+      configMap:
+        name: trivy-ci-relay-config
+  volumeMounts:
+    - name: trivy-ci-relay-config
+      mountPath: /etc/trivy-ci-relay
+      readOnly: true
+
+# Avro 스키마 등록 Job(BAS-030, schema-registry-job.yaml)도 CI에서 켜서 그린다.
+# required(schemaRegistry.image·registryUrl·serviceAccountName)를 채우고, 주제는 빈 사전으로 둔다.
+schemaRegistry:
+  enabled: true
+  image: ghcr.io/peaket/schema-register:ci
+  registryUrl: http://schema-registry.ci:8081
+  topics: {}
+  serviceAccountName: trivy-ci-schema-register
+
+# ExternalSecret(BAS-140, externalsecret.yaml)도 CI에서 켜서 그린다. remoteRef 경로만 두고 값은 두지 않는다.
+externalSecret:
+  enabled: true
+  # 차트가 remoteRef 경로 앞에 붙이는 환경(BAT-080 RV-01·RV-21). 이 파일은 CI 무대만 그린다
+  environment: ci
+  secretStoreRef: { name: trivy-ci-store, kind: ClusterSecretStore }
+  target: { name: trivy-ci-secrets }
+  data:
+    - secretKey: TRIVY_CI_KEY
+      remoteRef: { key: trivy/ci/key }
+
+# DB 마이그레이션 Job(F-09-2, migration-job.yaml, docs/devops.md §7.2)도 CI에서 켜서 그린다.
+# required(migration.secretName)를 채운다. Secret 이름만 두고 값(ddl-url·maintenance-url)은 두지 않는다.
+migration:
+  enabled: true
+  secretName: trivy-ci-migration

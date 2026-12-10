@@ -1,0 +1,61 @@
+# identity-svc의 로컬 데모 값(BAT-087). PEAKET_ENV는 local이다(demo가 아니다: 합본·identity·웹의 local 전제).
+# 출처·호스트는 정본 이름에 이 PC 포트(18441~18445)를 붙인다. 비밀은 Secret으로만 받는다.
+name: identity-svc
+
+image:
+  repository: peaket/identity-svc
+  tag: demo
+  pullPolicy: Never
+
+secretEnvFrom: demo-identity
+
+env:
+  PEAKET_ENV: local
+  # 이미지가 NODE_ENV=production으로 구워져도 이 무대는 local이다. 플랫폼의 운영 판정(isProductionLikeEnv)이
+  # NODE_ENV를 먼저 보므로 맞춘다(운영 배포에는 쓰지 않는다, SEC-07 가드는 그대로)
+  NODE_ENV: local
+  PEAKET_GRPC_PORT: "50051"
+  PEAKET_TOKEN_ISSUER: https://identity.peaket.example
+  PEAKET_COOKIE_DOMAIN: peaket.example
+  # 콘솔 출처는 포트를 포함한다(WebAuthn RP ID는 호스트, Origin은 포트까지)
+  PEAKET_PARTNER_CONSOLE_ORIGIN: https://partner.peaket.example:18443
+  PEAKET_OPS_CONSOLE_ORIGIN: https://console.peaket.example:18444
+  PEAKET_SCANNER_PWA_ORIGIN: https://scanner.peaket.example:18445
+  # DPoP htu를 만들 게이트웨이 공개 출처(C2-09). forwarded 머리를 보지 않는다
+  PEAKET_PUBLIC_ORIGIN: https://scanner-api.peaket.example:18445
+  # 다른 서비스 gRPC(로컬 데모는 실제 백엔드)
+  PEAKET_TICKET_GRPC_URL: ticket-svc.ticket.svc.cluster.local:50051
+  # core-svc AccountMergeCheckService(계정 병합의 absorbed_wishes, IR-04)
+  PEAKET_CORE_GRPC_URL: core-svc.core.svc.cluster.local:50051
+  PEAKET_TRUST_GRPC_URL: trust-svc.trust.svc.cluster.local:50051
+  PEAKET_PURCHASE_GRPC_URL: bundle.purchase.svc.cluster.local:50053
+  # 본인확인 시험 어댑터와 모의 기관(파드 18920)
+  PEAKET_VERIFICATION_PROVIDER: test
+  PEAKET_TEST_VERIFICATION_URL: http://mock-idv.core.svc.cluster.local:18920
+  PEAKET_ADMIN_MAIL_DIR: /tmp/admin-mail
+  # 파트너 현장 스태프 초대(BAT-450B, ADR-0353): core 판매 설정 읽기와 local 메일 대역·링크 앞부분
+  PEAKET_CORE_HTTP_URL: http://core-svc.core.svc.cluster.local:8080
+  PEAKET_STAFF_MAIL_DIR: /tmp/staff-mail
+  PEAKET_STAFF_INVITATION_URL: https://www.peaket.example:18441/staff/invitations
+
+service:
+  replicas: 1
+  resources:
+    requests: { cpu: 200m, memory: 384Mi }
+    limits: { memory: 768Mi }
+
+# 로컬 데모는 External Secrets를 쓰지 않는다
+externalSecret:
+  enabled: false
+# Outbox 릴레이는 켠다(F-06-1, ADR-0421 결정 4): 로그인 수단 변경·계정 병합·탈퇴 사건이 Kafka를 거쳐 core 알림 소비자에 닿게 한다.
+# 같은 이미지의 dist/relay.js(차트 기본 명령)를 복제 1로 띄운다. Outbox·정비 주소는 demo-identity Secret(서비스 파드와 같은 envFrom)에 있고,
+# 운영 Secret 이름(identity-svc-relay-secrets)은 데모에 없으므로 비운다. 브로커 주소만 릴레이 값으로 준다(서비스 파드에는 주지 않는다)
+outboxRelay:
+  enabled: true
+  replicas: 1
+  secretEnvFrom: ""
+  env:
+    PEAKET_KAFKA_BROKERS: peaket-kafka-bootstrap.kafka.svc.cluster.local:9092
+# 데모는 cluster.mjs가 같은 이미지로 마이그레이션을 먼저 돌린다. 차트 Job은 DDL Secret을 요구해 로컬에서 뜨지 않으므로 끈다
+migration:
+  enabled: false

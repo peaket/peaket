@@ -40,7 +40,11 @@
           "EVENT_CANCELLATION_CONFIRMED",
           "COMPENSATION_PAID",
           "EXPIRED",
-          "ISSUE_DELAYED"
+          "ISSUE_DELAYED",
+          "EVENT_POSTPONED",
+          "REFUND_FAILED",
+          "REFUND_ACCOUNT_REQUESTED",
+          "COMPENSATION_ACCOUNT_REQUESTED"
         ]
       }
     },
@@ -48,6 +52,112 @@
       "name": "amount",
       "doc": "주문 금액(원). 서버가 계산한 purchase_order.amount이고 사건 종류와 상관없이 같은 값이다. 환급액은 이 칸이 아니다(ADR-0150)",
       "type": "long"
+    },
+    {
+      "name": "refundAmount",
+      "doc": "그 환급에서 돌려준 금액(원). 고객 취소로 끝난 주문은 그 전이를 일으킨 취소의 환급액, 회차 취소·연기는 그 표의 환급액이다. REFUNDED와 계좌 입력 요청 두 사건에만 싣는다(2026-11-15 R-583, F-07-15)",
+      "type": [
+        "null",
+        "long"
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "type": [
+            "REFUNDED",
+            "REFUND_ACCOUNT_REQUESTED",
+            "COMPENSATION_ACCOUNT_REQUESTED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "fanNoticeReason",
+      "doc": "팬 통지 문안에 쓸 사유 요약. 판정자가 쓴 글이거나 실패 사유 코드다. EVENT_CANCELLATION_CONFIRMED·EVENT_POSTPONED·REFUND_FAILED에만 싣는다(2026-11-15 R-583, avsc는 2026-11-23 F-04-2)",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "type": [
+            "EVENT_CANCELLATION_CONFIRMED",
+            "EVENT_POSTPONED",
+            "REFUND_FAILED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cancellationId",
+      "doc": "환불 계좌 입력을 요청한 취소 ID. REFUND_ACCOUNT_REQUESTED에만 싣는다(F-07-15, notify §9)",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "type": [
+            "REFUND_ACCOUNT_REQUESTED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "compensationId",
+      "doc": "배상 계좌 입력을 요청한 배상 ID. COMPENSATION_ACCOUNT_REQUESTED에만 싣는다(F-07-15, notify §9)",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "type": [
+            "COMPENSATION_ACCOUNT_REQUESTED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "postponedTo",
+      "doc": "연기된 회차의 새 시작 시각. EVENT_POSTPONED에만 싣는다(2026-11-15 R-583, avsc는 2026-11-23 F-04-2)",
+      "type": [
+        "null",
+        {
+          "type": "long",
+          "logicalType": "timestamp-millis"
+        }
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "type": [
+            "EVENT_POSTPONED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "refundWindowClosesAt",
+      "doc": "연기 회차의 환급 신청 창 닫힘. EVENT_POSTPONED에만 싣는다(2026-11-15 R-583, avsc는 2026-11-23 F-04-2)",
+      "type": [
+        "null",
+        {
+          "type": "long",
+          "logicalType": "timestamp-millis"
+        }
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "type": [
+            "EVENT_POSTPONED"
+          ]
+        }
+      ]
     },
     {
       "name": "seatIds",

@@ -1,0 +1,52 @@
+{{- $leases := include "peaket.leaderLeases" . | fromJsonArray }}
+{{- if and .Values.service.enabled $leases }}
+{{- $name := include "peaket.name" . }}
+{{- range $leases }}
+# 서비스 파드끼리 리더를 뽑는 Lease(ADR-0105 결정 8, BUILD_ORDER PRF-202). 읽기·고치기·패치는 이 Lease들로 이름을 좁힌다(ASVS v5.0.0-13.2.2).
+# 만들기는 RBAC가 이름으로 좁히지 못하므로 따로 두고, 차트가 빈 Lease를 미리 만든다(outbox-relay.yaml과 같다). Lease가 지워져도
+# 파드가 다시 만들 수 있어 리더 선출이 멈추지 않는다(감사 OPS-08). spec을 적지 않아 배포가 보유자를 지우지 않는다.
+# 한 파드가 여러 Lease를 잡을 수 있다(합본, BUILD_ORDER PRF-215)
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: {{ . }}
+  labels: {{- include "peaket.labels" $ | nindent 4 }}
+spec: {}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-leader-lease
+  labels: {{- include "peaket.labels" . | nindent 4 }}
+rules:
+  # create는 resourceNames로 좁힐 수 없다(요청 URL에 이름이 없다). 차트가 미리 만든 Lease가 있으면 쓰이지 않는다
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: {{ toJson $leases }}
+    verbs: ["get", "update", "patch"]
+  {{- if .Values.service.leaderPodMark }}
+  # 리더 표시(F-02-8, ADR-0131): 리더가 자기 파드에 role=leader 라벨과 pod-deletion-cost 주석을 단다.
+  # 파드 이름은 런타임에 정해져 resourceNames로 좁힐 수 없다. 실제 범위는 앱이 자기 파드만 고치고, 남는 위험은 ASVS 13.2.2·docs/infra.md §8에 적는다(좁히기는 F-09-11 D-T31 Kyverno)
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["patch"]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-leader-lease
+  labels: {{- include "peaket.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-leader-lease
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

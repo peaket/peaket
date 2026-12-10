@@ -1,0 +1,25 @@
+# trivy-chart-values.yaml 위에 덧씌우는 두 번째 CI 값 파일(docs/devops.md §4.4 '리뷰 뒤 더한 규칙' ④). 배포에는 쓰지 않는다.
+# 차트는 KEDA(keda.yaml)와 HPA(hpa.yaml)를 같은 대상에 함께 켜면 렌더를 멈춘다(OPS-430). 한 값 파일로는 둘을 함께 그릴 수 없어,
+# tools/ci/scan-tools.mjs의 대상 chart-ci-keda가 두 파일을 차례로 주어(뒤 파일이 이긴다) HPA를 끄고 KEDA를 켠 차트를 한 번 더 그린다.
+# 카나리(rollout)도 꺼서 Deployment와 롤링 업데이트 갈래(service.rollingUpdate)까지 그린다. 비밀 값은 없다.
+service:
+  autoscaling:
+    enabled: false
+  rollout:
+    enabled: false
+    analysis:
+      enabled: false
+  rollingUpdate:
+    enabled: true
+    maxUnavailable: 0
+    maxSurge: 1
+  keda:
+    enabled: true
+    minReplicaCount: 2
+    maxReplicaCount: 6
+    triggers:
+      - type: prometheus
+        metadata:
+          serverAddress: http://prometheus.ci:9090
+          query: sum(rate(http_server_request_duration_seconds_count{service="trivy-ci"}[1m]))
+          threshold: "100"

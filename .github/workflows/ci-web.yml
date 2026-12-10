@@ -1,0 +1,598 @@
+# 화면 잡(docs/devops.md §3.1·§3.2 '프론트엔드', docs/frontend.md §5.17). ci.yml이 바뀐 범위에 web이 있을 때 부른다.
+# 지금 있는 것(2026-11-04, BUILD_ORDER BAS-170): 토큰 검사(FE-T44·FE-T45와 생성물 차이), 시각 회귀(FE-T40, 대기실 셸),
+# SEED CSS 층 검사(FE-T36, 앱 다섯의 PoC 빌드). 브라우저 잡은 기준 이미지를 찍은 것과 같은 Playwright 컨테이너(다이제스트 고정,
+# tools/web-checks/lib/docker.mjs의 IMAGE와 같다)에서 돈다. 브라우저 그리기는 OS·판·글꼴에 따라 달라서다(docs/design/d2 §1).
+# 성능 예산(2026-11-04 BAS-220): 대기실 FE-T1(size-limit), 경로별 첫 JS, Lighthouse 적재 지표, 정적 자산 올리기 목록·소스 맵 링크·SBOM.
+# 소비자 웹 CSP(2026-11-04 HOT-290): budgets 잡이 같은 운영 빌드로 FE-T35·FE-T30·캐시 화면 응답 때 해시(ADR-0193)를 세 엔진에서 본다.
+# ds 부품(2026-11-04 BAS-180): Storybook 정적 빌드의 모든 이야기를 시각 회귀(FE-T40, visual 잡)와 axe·동작 검사(FE-T18, ds 잡)로 본다.
+# 재배치·초점 가림(2026-11-19 BAT-171 HOT-381): reflow 잡이 web·partner·console 운영 빌드를 세 엔진에서 본다(FE-T31·FE-T18 자동 몫·SCR-058·HOT-390).
+# 콘솔 보안 헤더(2026-11-23 F-03-1 OPS-340): console-csp 잡이 관제 운영 빌드(원격 둘 포함)·파트너 운영 빌드의 헤더와 Trusted Types 위반 0을 Chromium으로 본다.
+# 같은 잡이 관제 원격 위젯 화면 검사(console-remotes, F-03-2: 무결성·대체 카드·미리 받기, 세 엔진)도 돈다.
+# 원격 위젯(2026-11-23 F-03-2 OPS-350): remotes 잡이 원격 둘을 공용 원격 빌드(build-remote.yml: 원격 폴더 린트·한 파일 빌드·크기·sha384·목록 조각)로 만든다.
+# 좌석 실시간(2026-11-20 BAT-182 HOT-357): seats 잡이 @peaket/seatmap·@peaket/web 단위·typecheck와 5만 석 화면 시나리오(S-T13·S-T21·S-T31 ⑥)를 Chromium에서 본다.
+name: ci-web
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # 토큰: 생성물 차이(tokens:check), 형식 검사 FE-T45, d2 §5 대비표 계산 FE-T44(pnpm --filter @peaket/ds test)
+  tokens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile --filter "@peaket/ds..."
+      - run: pnpm --filter @peaket/ds test
+
+  # 시각 회귀 FE-T40: 대기실 경량 페이지 셸 네 상태와 @peaket/ds Storybook 이야기 × 라이트·다크를 Chromium·WebKit으로 찍어 기준 이미지와 견준다(문턱 0.1% [가정])
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile --filter "@peaket/queue-room..." --filter "@peaket/ds..."
+      - run: pnpm --filter @peaket/queue-room build
+      # ds Storybook은 뿌리와 따로 둔 작업 공간이다(자기 잠금 파일). 사용 통계 전송은 .storybook/main.ts에서 끄고, 환경 변수로도 끈다
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/storybook
+      - run: pnpm run typecheck && pnpm run build
+        working-directory: tools/storybook
+        env:
+          STORYBOOK_DISABLE_TELEMETRY: '1'
+      # 검사 도구는 뿌리 작업 공간과 따로 둔 작업 공간이다(자기 잠금 파일)
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: pnpm test
+        working-directory: tools/web-checks
+      # Firefox·WebKit은 컨테이너의 root가 자기 HOME을 가져야 뜬다(Playwright 문서의 컨테이너 안내)
+      - run: pnpm run visual
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      # 다르면 기준·실제·차이 그림을 내려받아 PR에서 본다
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-diff
+          path: tools/web-checks/test-results/
+          retention-days: 7
+
+  # 대기실 T=0 세 엔진 검사(HOT-347, ADR-0217): 운영 빌드에 출처만 검사용 가짜 API로 바꾼 대기실 빌드를 같은 출처 검사 틀로 띄워
+  # FE-T3(사전 요청 0)·FE-T15(AbortSignal.any 없는 페이지)·FE-T4(폴링 간격·셔플 고정 지연)·FE-T6(여러 탭, HOT-348)을 Chromium·WebKit·Firefox로 본다(tools/web-checks/queue-room/)
+  queue-room:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile --filter "@peaket/queue-room..." --filter "@peaket/ds..."
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: pnpm run queue-room:build
+        working-directory: tools/web-checks
+      # Firefox·WebKit은 컨테이너의 root가 자기 HOME을 가져야 뜬다(Playwright 문서의 컨테이너 안내)
+      - run: pnpm run queue-room
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: queue-room-checks
+          path: tools/web-checks/test-results/
+          retention-days: 7
+
+  # 스캐너 기기 등록 화면(SCR-036 /enroll, F-05-5 GAT-170 O-T37 ①, 시험 리뷰 TR-01·TR-15): 스캐너 운영 빌드 뒤 등록 QR의 #code=를
+  # 읽어 입력 칸에 넣고 조각을 지우며 저장소에 남기지 않고 등록 요청을 보내는지 세 엔진으로 본다(서버 쪽 실제 연결은 ticket-svc 통합 시험)
+  scanner-enroll:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile --filter "@peaket/scanner..."
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: node seed-css/build.mjs scanner
+        working-directory: tools/web-checks
+      # Firefox·WebKit은 컨테이너의 root가 자기 HOME을 가져야 뜬다(Playwright 문서의 컨테이너 안내)
+      - run: pnpm run scanner-enroll
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scanner-enroll-checks
+          path: tools/web-checks/test-results/
+          retention-days: 7
+
+  # 스캐너 판정 화면(SCR-034 ?live=1, F-05-4 GAT-140 O-T23·O-T5·O-T21 ③·7.4.4·14.3.3, 시험 리뷰 RV-10): 스캐너 운영 빌드 뒤
+  # 근무 준비 → 판정 → 큐·IndexedDB, 새로고침·오프라인 판정, 업로드 401, 로그아웃, 저장소 개인정보 0을 Chromium으로 본다
+  # (가짜 카메라 플래그와 BarcodeDetector 대역. 서버 쪽 실제 연결은 ticket-svc 통합 시험)
+  scanner-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile --filter "@peaket/scanner..."
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: node seed-css/build.mjs scanner
+        working-directory: tools/web-checks
+      - run: pnpm run scanner-scan
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scanner-scan-checks
+          path: tools/web-checks/test-results/
+          retention-days: 7
+
+  # 구매 세션 서명기 세 엔진 검사(HOT-360 ①, ADR-0221 결정 7, FE-T7): packages/api-client/src/purchase 원본을 타입만 지워 내는 작은 서버로
+  # 서버와 같은 시험 벡터, 키 합의 왕복, IndexedDB의 추출 불가 키, 두 탭 동시 쓰기의 일련번호 차례(Web Locks)를 Chromium·WebKit·Firefox로 본다
+  purchase:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: pnpm run purchase
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: purchase-reports
+          path: tools/web-checks/reports/
+          retention-days: 7
+
+  # 공연 설명 편집기 FE-T41(ADR-0204, ADR-0247): 파트너 콘솔을 빌드해 실제 위저드(/events/new)의 묶음 B CSP·Trusted Types 보고 모드에서
+  # Word 글 붙여넣기, 구조 문서 저장, 키보드, 늦게 싣는 덩어리 90KB를 Chromium·WebKit·Firefox로 본다
+  rich-text:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile --filter "@peaket/partner..."
+      - run: node rich-text/build.mjs
+        working-directory: tools/web-checks
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: pnpm run rich-text
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rich-text-reports
+          path: tools/web-checks/reports/
+          retention-days: 7
+
+  # 관제·파트너 콘솔 보안 헤더(F-03-1 OPS-340 T10~T12, ADR-0360 결정 6~8): 관제 운영 빌드(호스트 + Module Federation 원격 둘)를
+  # 미리보기 서버(staticAppHeaders('console'))로, 파트너 운영 빌드를 next start(proxy.ts 헤더)로 띄워 응답 헤더와 화면·원격 적재 때
+  # CSP·Trusted Types 위반 0, 정책 이름이 목록 안인지를 Chromium으로 본다(tools/web-checks/console-csp/)
+  console-csp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile --filter "@peaket/console-host..." --filter "@peaket/partner..."
+      - run: pnpm --filter @peaket/console-host build
+      - run: node rich-text/build.mjs
+        working-directory: tools/web-checks
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: pnpm run console-csp
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      # 관제 원격 위젯 화면 검사(F-03-2 OPS-350·OPS-360, FE-T17·FE-T39·FE-T25 미리 받기): 같은 관제 운영 빌드로 무결성·시간 초과·계약 판 → 그 칸만
+      # 대체 카드·[다시 시도]·Trusted Types·미리 받기·원격 산출물을 본다. 원격 위조·시간 초과·판 불일치는 세 엔진(Chromium·Firefox·WebKit)
+      - run: pnpm run console-remotes
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-csp-reports
+          path: tools/web-checks/reports/
+          retention-days: 7
+
+  # 관제 원격 위젯 공용 빌드(F-03-2 OPS-350, ADR-0361 결정 3·11): 원격마다 같은 절차(build-remote.yml)로 린트·한 파일 빌드·gzip 80KB [가정]·sha384·목록 조각
+  remotes:
+    strategy:
+      fail-fast: false
+      matrix:
+        remote: [queue, purchase]
+    uses: ./.github/workflows/build-remote.yml
+    with:
+      remote: ${{ matrix.remote }}
+
+  # ds 부품 검사(BAS-180): Storybook의 모든 이야기 × 라이트·다크 axe(FE-T18, WCAG 2.2 AA까지)와, 이유 있는 비활성 버튼·대화상자·탭·입력의
+  # 동작을 Chromium·WebKit·Firefox로 본다(tools/web-checks/ds/)
+  ds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile --filter "@peaket/ds..."
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/storybook
+      - run: pnpm run build
+        working-directory: tools/storybook
+        env:
+          STORYBOOK_DISABLE_TELEMETRY: '1'
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: pnpm run ds
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ds-reports
+          path: tools/web-checks/reports/
+          retention-days: 7
+
+  # SEED CSS 층 검사 FE-T36: 앱 다섯을 PoC 빌드(PEAKET_POC=seed-css)해 첫 화면 CSS의 층 차례·SEED 층·전체 CSS 없음·크기와
+  # 탐침 화면의 계산된 스타일(세 엔진)을 본다. 크기 표는 늘 산출물로 남긴다
+  seed-css:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: >-
+          pnpm install --frozen-lockfile
+          --filter "@peaket/web..." --filter "@peaket/partner..." --filter "@peaket/console-host..."
+          --filter "@peaket/scanner..." --filter "@peaket/forensics..."
+      - run: node seed-css/build.mjs
+        working-directory: tools/web-checks
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: pnpm run seed-css
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      - if: always()
+        run: node seed-css/report.mjs >> "$GITHUB_STEP_SUMMARY" || true
+        working-directory: tools/web-checks
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: seed-css-reports
+          path: tools/web-checks/reports/
+          retention-days: 7
+
+  # 성능 예산과 정적 자산(docs/frontend.md §5.8·§5.18·§5.14.5, BUILD_ORDER BAS-220). 운영 빌드만 만든다.
+  # FE-T1 대기실 size-limit → 경로별 첫 JS(HTML이 싣는 스크립트의 gzip) → Lighthouse 적재 지표(이 이미지의 Chromium, 세 번의 가운데 값)
+  # → 올릴 파일 목록(허용 확장자, 소스 맵 링크 0)과 앱별 정적 자산 SBOM(CycloneDX, 산출물로 남긴다)
+  budgets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: >-
+          pnpm install --frozen-lockfile
+          --filter "@peaket/web..." --filter "@peaket/partner..." --filter "@peaket/console-host..."
+          --filter "@peaket/scanner..." --filter "@peaket/forensics..." --filter "@peaket/queue-room..." --filter "@peaket/config"
+      # 정본(docs/frontend.md §5.14.1·§5.8)과 코드 값을 견주는 시험: 문서만 바뀐 PR(바뀐 범위 web)에서도 돈다
+      - run: pnpm --filter @peaket/config test
+      - run: pnpm --filter @peaket/queue-room test
+      - run: node seed-css/build.mjs
+        working-directory: tools/web-checks
+        env:
+          PEAKET_BUILDS: prod
+      # 운영 빌드만 쓰는 웹 컨테이너 시험(*.build.test.mjs: standalone 점 파일·소스 관리 폴더·redis 묶음 밖, 시작 파일의 빌드 설정 확인, Docker 없음).
+      # Valkey가 필요한 *.int.test.mjs는 ci-node, 둘 다 필요한 *.heavy.test.mjs는 로컬 무거운 게이트가 돈다(docs/devops.md §3.1, BAT-170 W7L2-W1·§17 G-6).
+      # JUnit 보고서를 남긴다(W7L2-W5)
+      - run: pnpm --filter @peaket/web test:build
+        env:
+          NODE_OPTIONS: --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-report-build.xml
+      - run: pnpm --filter @peaket/queue-room build
+      # FE-T1: 대기실 경량 페이지 JS 50KB 이하·CSS 10KB 미만(gzip)
+      - run: pnpm --filter @peaket/queue-room size
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: pnpm run budgets
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      # 운영 빌드 산출물의 시작 확인(리뷰 RV-08, BUILD_ORDER BAS-220·HOT-400): NEXT_RUNTIME 환경 값 없이 띄워도 서버 액션 키가 틀리거나
+      # PEAKET_TRACE_INBOUND가 untrusted가 아니면 web(standalone)·partner(next start) 서버가 0이 아닌 코드로 끝난다
+      - run: node --test "boot/*.test.mjs"
+        working-directory: tools/web-checks
+      # 소비자 웹 CSP(HOT-290): 같은 운영 빌드를 캐시 화면 응답 때 해시 서버 앞으로 띄워 세 엔진에서 FE-T35·FE-T30·캐시 화면 해시를 본다(ADR-0193)
+      - run: pnpm run csp
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      # 올릴 파일 목록과 정적 자산 SBOM. 실행 중에 밖에서 받는 스크립트(사람 확인·결제사)는 SBOM 비고에 적는다(ADR-0079 결정 22)
+      - run: |
+          set -e
+          o=reports/static
+          node static/assets.mjs --app queue-room --dir ../../apps/web/queue-room/dist --package ../../apps/web/queue-room --out "$o/queue-room" --external https://challenges.cloudflare.com
+          node static/assets.mjs --app console --dir ../../apps/console-host/dist --package ../../apps/console-host --out "$o/console"
+          node static/assets.mjs --app scanner --dir ../../apps/scanner/dist --package ../../apps/scanner --out "$o/scanner"
+          node static/assets.mjs --app forensics --dir ../../apps/forensics/dist --package ../../apps/forensics --out "$o/forensics"
+          node static/assets.mjs --app web --dir ../../apps/web/.next/static --out "$o/web" --external https://challenges.cloudflare.com --external https://js.tosspayments.com --external https://cdn.portone.io
+          node static/assets.mjs --app partner --dir ../../apps/partner/.next/static --out "$o/partner"
+          # 소비자 웹의 public/(판매 일시 중지 정적 화면 등)도 같은 올리기 규칙을 받는다(구간 1 끝 정리)
+          node static/assets.mjs --app web-public --dir ../../apps/web/public --out "$o/web-public"
+        working-directory: tools/web-checks
+      # 첫 JS·Lighthouse 표를 잡 요약에 남긴다(seed-css 잡의 CSS 크기 표와 같은 꼴)
+      - if: always()
+        run: node budgets/report.mjs >> "$GITHUB_STEP_SUMMARY" || true
+        working-directory: tools/web-checks
+      # Next.js 앱은 브라우저 소스 맵을 내지 않아(§5.18 '숨김 소스 맵') 실행 의존성 SBOM(묶음보다 넓다)을 함께 남긴다
+      - run: |
+          set -e
+          pnpm --filter @peaket/web sbom --sbom-format cyclonedx --prod --lockfile-only > tools/web-checks/reports/static/web/sbom-runtime.cdx.json
+          pnpm --filter @peaket/partner sbom --sbom-format cyclonedx --prod --lockfile-only > tools/web-checks/reports/static/partner/sbom-runtime.cdx.json
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: budgets-reports
+          path: tools/web-checks/reports/
+          retention-days: 7
+
+  # 좌석맵 패키지 세 엔진 검사(BUILD_ORDER HOT-120, docs/frontend.md §5.2·§5.17): 시연 페이지를 빌드해 같은 컨테이너의 Chromium·Firefox·WebKit에서
+  # 첫 그림(전체 배치)·구역 확대·상태 색·누르기·미니맵을 보고, Chromium에서 첫 그림 시각을 성능 추적의 프레임 그리기 기록과 맞춰 본다
+  seatmap-pkg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile --filter "@peaket/seatmap..."
+      - run: pnpm --filter @peaket/seatmap demo:build
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: pnpm run seatmap-pkg
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: seatmap-pkg-reports
+          path: tools/web-checks/reports/
+          retention-days: 7
+
+  # 재배치·확대·글자 간격과 초점 가림(FE-T31·FE-T18 자동 몫), 인앱 브라우저 안내(SCR-058), 월렛 워커 캐시 거르기·갱신 보류(HOT-390, ASVS 14.3.2)
+  # (docs/frontend.md §5.17 '화면 매트릭스와 FE-T31·FE-T18 자동 몫의 세부', BUILD_ORDER HOT-381, BAT-171에서 처음 켬, docs/devops.md §3.1).
+  # 운영 빌드(web·partner·console)를 세 엔진 × 320×256·640×400·기본 폭에서 돈다. 소비자 웹 서버는 PEAKET_ENV=ci로 뜬다(seed-css/apps.mjs).
+  # 두 공유 캐시 처리기는 늘 걸리고, 주소가 없어 처리기가 프로세스 메모리 저장소를 쓴다(docs/frontend.md §5.18, BAT-170 R170-1).
+  # 운영 빌드만 쓰는 웹 컨테이너 시험(test:build)은 budgets 잡이 돈다(BAT-170 §17 G-6). 재배치 단계는 실패를 잡 실패로 낸다(continue-on-error 없음,
+  # 소유자 결정 2026-11-16 (나)). 실패 보고서(JUnit·화면 기록)는 reflow-reports 산출물로 남긴다
+  reflow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: >-
+          pnpm install --frozen-lockfile
+          --filter "@peaket/web..." --filter "@peaket/partner..." --filter "@peaket/console-host..."
+      - run: node seed-css/build.mjs web partner console
+        working-directory: tools/web-checks
+        env:
+          PEAKET_BUILDS: prod
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: pnpm run reflow
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reflow-reports
+          path: tools/web-checks/reports/
+          retention-days: 7
+
+  # 좌석 실시간(BAT-182, HOT-357, FE-T11·S-T13·S-T21·S-T31 ⑥): 좌석맵 패키지와 소비자 웹의 단위·typecheck, 5만 석 화면 시나리오(Chromium 한 엔진).
+  # 서버는 Docker 없는 realtime-gw 대역(tools/web-checks/seats)이다(감독 결정 2026-11-20). 서버 상한·프레임·Pub/Sub은 realtime-gw 시험(BAT-052)이 본다.
+  seats:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile --filter "@peaket/seatmap..." --filter "@peaket/web..." --filter "@peaket/queue-room..."
+      # 소비자 웹이 가져오는 작업 공간 패키지 가운데 빌드 산출(dist)로만 내보내는 것(@peaket/search-normalize/refine 등)을 먼저 만든다.
+      # 타입 검사와 단위 시험(autocomplete.test.mjs가 dist를 읽는다)이 그것을 본다. seed-css/build.mjs 첫 단계와 같은 명령이다
+      - run: pnpm --filter "@peaket/web^..." run --if-present build
+      # 단위(연결·갭·구독·배너)·typecheck. 시험 이름 앞부분에 ID(FE-T11·S-T13·S-T21·S-T31 ⑥)가 붙는다
+      - run: pnpm --filter @peaket/seatmap typecheck
+      - run: pnpm --filter @peaket/web typecheck
+      - run: pnpm --filter @peaket/seatmap test
+      - run: pnpm --filter @peaket/web test
+      # 화면 시나리오는 운영 빌드를 쓴다(대기실·예산 잡과 같은 빌드). 서버 대역과 5만 석 자료는 tools/web-checks/seats가 만든다
+      - run: node seed-css/build.mjs web
+        working-directory: tools/web-checks
+        env:
+          PEAKET_BUILDS: prod
+      - run: pnpm install --frozen-lockfile
+        working-directory: tools/web-checks
+      - run: pnpm run seats
+        working-directory: tools/web-checks
+        env:
+          HOME: /root
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: seats-reports
+          path: tools/web-checks/reports/
+          retention-days: 7

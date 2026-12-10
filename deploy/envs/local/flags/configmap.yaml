@@ -1,0 +1,17 @@
+# 로컬 릴리스 플래그 ConfigMap(flagd 파일 모드, docs/devops.md §5.4).
+# 이 파일은 deploy/envs/local/flags/peaket.json의 내용을 그대로 담는다.
+# JSON과 이 파일이 다르면 tools/ci/release-flags.mjs --check가 막는다.
+# 출시 환경(demo·staging·prod)에는 이 파일을 두지 않는다. 운영 중 바꾸는 값은 관제 명령이다.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: peaket-release-flags
+  labels:
+    app.kubernetes.io/name: peaket-release-flags
+    app.kubernetes.io/part-of: peaket
+data:
+  peaket.json: |
+    {
+      "$schema": "https://flagd.dev/schema/v0/flags.json",
+      "flags": {}
+    }

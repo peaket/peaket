@@ -7,7 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir } from './git-fixture.mjs';
-import { BUILDER, BUILDKIT_IMAGE, PLATFORMS, loadBuildArgs, ociBuildArgs, ociManifestDigest, parseImageArgs, smokeRunArgs } from './image-build.mjs';
+import { BUILDER, BUILDKIT_IMAGE, PLATFORMS, isReleaseRef, loadBuildArgs, ociBuildArgs, ociManifestDigest, parseImageArgs, scmRunArgs, smokeRunArgs } from './image-build.mjs';
 
 const VALID = ['--dockerfile', 'services/v0-monolith/Dockerfile', '--image', 'v0-monolith', '--platform', 'linux/arm64', '--out', 'out/images'];
 const without = (flag) => {
@@ -35,11 +35,19 @@ test('DT32_빌더이미지는_다이제스트로고정하고_빌더이름과플�
 });
 
 test('DT32_명령줄인자_Dockerfile·이미지·플랫폼·출력폴더를읽고_스모크는기본으로켠다', () => {
-  assert.deepEqual(parseImageArgs(VALID), { dockerfile: 'services/v0-monolith/Dockerfile', image: 'v0-monolith', platform: 'linux/arm64', out: 'out/images', smoke: true });
+  assert.deepEqual(parseImageArgs(VALID), { dockerfile: 'services/v0-monolith/Dockerfile', image: 'v0-monolith', platform: 'linux/arm64', out: 'out/images', buildArgs: [], smoke: true });
   assert.equal(parseImageArgs([...VALID, '--no-smoke']).smoke, false);
   assert.equal(parseImageArgs(withValue('--platform', 'linux/amd64')).platform, 'linux/amd64');
   // 이미지 이름 경계: 소문자·숫자·.·_·- 64자까지
   for (const image of ['pg-simulator', 'example_svc.v2', 'a'.repeat(64), '0']) assert.equal(parseImageArgs(withValue('--image', image)).image, image);
+});
+
+test('DT32_명령줄인자_build-arg를여러번받고이름=값꼴만허락한다', () => {
+  const args = parseImageArgs([...VALID, '--build-arg', 'NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY=abc', '--build-arg', 'PEAKET_ENV=prod']);
+  assert.deepEqual(args.buildArgs, ['NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY=abc', 'PEAKET_ENV=prod']);
+  for (const bad of ['NO_EQUALS', '=value', '1BAD=x', 'A B=x', 'A-B=x']) {
+    assert.throws(() => parseImageArgs([...VALID, '--build-arg', bad]), undefined, bad);
+  }
 });
 
 test('DT32_명령줄인자_빠졌거나틀리면던진다', () => {
@@ -85,6 +93,16 @@ test('DT32_OCI묶음빌드인자_고정빌더·플랫폼·Dockerfile·출처증�
   }
 });
 
+test('DT32_build-arg를_OCI빌드와스모크다시빌드둘다에넘긴다', () => {
+  const buildArgs = ['NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY=abc', 'PEAKET_ENV=prod'];
+  const o = { dockerfile: 'apps/web/Dockerfile', image: 'web', platform: 'linux/arm64', ociFile: 'out/web-arm64.oci.tar', metadataFile: 'out/web-arm64.metadata.json', buildArgs };
+  for (const a of [ociBuildArgs(o), loadBuildArgs({ ...o, tag: 'peaket-smoke/web:arm64' })]) {
+    const got = [];
+    for (let i = 0; i < a.length; i += 1) if (a[i] === '--build-arg') got.push(a[i + 1]);
+    assert.deepEqual(got, buildArgs);
+  }
+});
+
 test('DT32_스모크용싣기인자_같은빌더·플랫폼·Dockerfile로_이기계에만싣는다', () => {
   const o = { dockerfile: 'services/pg-simulator/Dockerfile', platform: 'linux/arm64', tag: 'peaket-smoke/pg-simulator:arm64' };
   const a = loadBuildArgs(o);
@@ -102,6 +120,10 @@ test('DT32_스모크실행인자_네트워크없이·스모크스크립트읽기
   const script = '/home/runner/work/peaket/peaket/tools/ci/image-smoke.mjs';
   assert.deepEqual(smokeRunArgs({ tag: 'peaket-smoke/v0-monolith:arm64', platform: 'linux/arm64', smokeScript: script, nodeArch: 'arm64' }), [
     'run', '--rm', '--network', 'none', '--platform', 'linux/arm64', '-v', `${script}:/smoke.mjs:ro`, 'peaket-smoke/v0-monolith:arm64', 'node', '/smoke.mjs', 'arm64',
+  ]);
+  // 네이티브 모듈 열기는 이미지 사용자로(--user를 주지 않는다), 소스 관리 폴더 검사만 루트로 이미지 안 전체를 본다(ASVS 13.4.1, devops §4.4 '리뷰 뒤 더한 규칙' ⑦)
+  assert.deepEqual(scmRunArgs({ tag: 'peaket-smoke/v0-monolith:arm64', platform: 'linux/arm64', smokeScript: script }), [
+    'run', '--rm', '--network', 'none', '--platform', 'linux/arm64', '--user', '0:0', '-v', `${script}:/smoke.mjs:ro`, 'peaket-smoke/v0-monolith:arm64', 'node', '/smoke.mjs', '--scm', '/',
   ]);
   assert.equal(smokeRunArgs({ tag: 't:x64', platform: 'linux/amd64', smokeScript: script, nodeArch: 'x64' }).at(-1), 'x64');
 });
@@ -181,4 +203,36 @@ test('DT32_이미있는빌더는_고정한BuildKit이미지일때만_다시쓴�
   assert.equal(builderUsesPinnedImage(pinned.replace(BUILDKIT_IMAGE, 'moby/buildkit:buildx-stable-1')), false);
   assert.equal(builderUsesPinnedImage(pinned.replace(/Driver Options:.*\n/, '')), false);
   assert.equal(builderUsesPinnedImage(pinned.replace('docker-container', 'docker')), false);
+});
+
+// --- D-T32 ②(GV-02, docs/devops.md §3.4 '출시 후보 빌드는 캐시를 쓰지 않는다', ADR-0130, BAT-085) ---
+// release/hotfix 가지의 출시 후보 빌드는 OCI 빌드와 스모크 다시 빌드 둘 다 --no-cache를 붙인다(M9).
+// develop·PR ref와 GITHUB_REF가 없는 로컬은 지금처럼 캐시를 쓴다(동작 변화 없음).
+
+test('GV-02 D-T32 ② isReleaseRef는 release·hotfix 가지만 참이고 develop·main·PR·빈 값은 거짓이다', () => {
+  for (const ref of ['refs/heads/release/1.5.0', 'refs/heads/release/2026-11', 'refs/heads/hotfix/1.5.1']) assert.equal(isReleaseRef(ref), true, ref);
+  for (const ref of [undefined, null, '', 'refs/heads/develop', 'refs/heads/main', 'refs/pull/1/merge', 'refs/tags/release/1.5.0', 'refs/heads/release', 'refs/heads/release-code/1.5.0', 'refs/heads/hotfix2/1.5.1', 'refs/heads/feature/release/1.5.0']) {
+    assert.equal(isReleaseRef(ref), false, String(ref));
+  }
+});
+
+test('GV-02 D-T32 ② 출시 후보 빌드는 OCI 빌드와 스모크 다시 빌드 둘 다 --no-cache를 붙이고, 그 밖에는 붙이지 않는다', () => {
+  const base = { dockerfile: 'services/v0-monolith/Dockerfile', image: 'v0-monolith', platform: 'linux/amd64', ociFile: 'out/a.oci.tar', metadataFile: 'out/a.json', tag: 'peaket-smoke/v0-monolith:amd64' };
+  for (const args of [ociBuildArgs({ ...base, noCache: true }), loadBuildArgs({ ...base, noCache: true })]) {
+    assert.equal(args.filter((a) => a === '--no-cache').length, 1, args.join(' '));
+  }
+  for (const args of [ociBuildArgs(base), loadBuildArgs(base), ociBuildArgs({ ...base, noCache: false }), loadBuildArgs({ ...base, noCache: false })]) {
+    assert.equal(args.includes('--no-cache'), false, args.join(' '));
+  }
+  // release/hotfix ref에서 프로그램이 고르는 값 그대로: 두 인자 목록 모두 --no-cache
+  for (const ref of ['refs/heads/release/1.5.0', 'refs/heads/hotfix/1.5.1']) {
+    const noCache = isReleaseRef(ref);
+    assert.equal(ociBuildArgs({ ...base, noCache }).includes('--no-cache'), true, ref);
+    assert.equal(loadBuildArgs({ ...base, noCache }).includes('--no-cache'), true, ref);
+  }
+  for (const ref of ['refs/heads/develop', 'refs/heads/main', 'refs/pull/1/merge', undefined]) {
+    const noCache = isReleaseRef(ref);
+    assert.equal(ociBuildArgs({ ...base, noCache }).includes('--no-cache'), false, String(ref));
+    assert.equal(loadBuildArgs({ ...base, noCache }).includes('--no-cache'), false, String(ref));
+  }
 });

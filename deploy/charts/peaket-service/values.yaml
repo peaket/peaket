@@ -16,16 +16,114 @@ env: {}
 # 두 Deployment가 함께 받는 Secret 이름(envFrom). 비우면 쓰지 않는다
 secretEnvFrom: ""
 
+# 준비·생존·시작 프로브(docs/architecture.md §5 '프로브 규칙'). 정적 앱(web·partner·console-host·scanner·queue-room)은
+# 관리 포트 /ready·/livez가 없어 로컬 데모 값에서 끈다(BAT-087). 끄면 파드는 컨테이너가 뜨는 대로 준비다
+probes:
+  enabled: true
+
 # 관리 포트(/metrics·/ready·/livez). 앱 트래픽과 다른 포트다(docs/architecture.md §5 '프로브 규칙')
 managementPort: 9464
+
+# 진단 수집(RB-31, ADR-0070 결정 1, BUILD_ORDER BAS-080). 서비스·릴레이 컨테이너는 늘 진단 실행 옵션(NODE_OPTIONS)·/diag·주석 파일·메모리 한도 값을 받는다.
+# 운영자가 파드에 peaket.io/diagnose=<report|heap>@<UTC 시각> 주석을 달면 서비스가 준비를 내리고 보고서(·힙 스냅샷)를 증거 버킷에 올린 뒤 다시 뜬다.
+diagnose:
+  # 증거 버킷 이름(운영은 Terraform이 만든 버킷). 비우면 local·ci는 수집을 끄고(경고 한 줄), 그 밖의 환경(staging·prod·demo)은 렌더하지 않는다
+  bucket: ""
+  # 흉내 서버 주소(local·ci의 AWS 흉내 서버 moto S3). local·ci에서 수집을 켜려면 bucket과 함께 있어야 한다. 그 밖의 환경에 적으면 렌더하지 않는다
+  s3Endpoint: ""
+  # 값으로 받는 NODE_OPTIONS(env·service.env·outboxRelay.env)는 안전 옵션 앞에 붙고, 안전 옵션을 끄는 값(--no-disable-sigusr1·--no-report-*·--inspect…)은 렌더하지 않는다
+  # V8 힙 상한(메모리 한도에 대한 백분율, 10~90) [가정]. 나머지는 힙 밖 메모리와 힙 스냅샷 여유다
+  heapPercent: 75
+
+# 부정 예매 증거 저장소(F-04-14, docs/infra.md §9 '증거 버킷'). 값을 비우면 ops-svc는 증거 경로를 열지 않는다(404, 기준 트리).
+# 버킷·KMS 키·격리 버킷 셋은 함께 있어야 하고, 흉내 S3 주소는 local·ci에서만 받는다. Object Lock·법적 보존은 코드가 객체마다 건다.
+evidence:
+  bucket: ""
+  kmsKeyId: ""
+  quarantineBucket: ""
+  s3Endpoint: ""
 
 service:
   enabled: true
   replicas: 2
   port: 8080
+  # 법정 접속기록 일련번호(seq)를 쓰는 배포는 한 파드만 파일을 쥐어야 한다(IR-13, 2026-11-24).
+  # 켜면 차트가 replicas를 1로 내리고 Recreate로 롤링하며, service.persistence의 ReadWriteOnce PVC 하나만 붙인다.
+  # 끄면 지금처럼 service.replicas(기본 2)를 쓴다. 동결 해제 때는 StatefulSet 파드별 PVC나 DB sequence로 넓힌다.
+  legalAccessSeq:
+    enabled: false
+  # 파드가 다시 떠도 남겨야 하는 작은 상태(법정 접속기록 일련번호)의 PVC(IR-13). persistence.yaml이 만든다
+  persistence:
+    enabled: false
+    claimName: ""
+    size: 1Gi
+    storageClassName: ""
   command: ["node", "--import", "@peaket/platform/telemetry/register", "template/dist/main.js"]
   # 서비스 Deployment만 받는 환경 변수
   env: {}
+  # 서비스 파드끼리 리더를 뽑을 Lease 이름(BUILD_ORDER PRF-202). 이름 하나(글)나 이름 목록(한 파드가 여러 Lease를 잡는 합본, BUILD_ORDER PRF-215)을 받는다.
+  # 비우면 Lease·권한을 만들지 않고 토큰을 붙이지 않는다
+  # 서비스 파드의 우선순위 클래스(예: peaket-control). 비우면 칸을 넣지 않는다(docs/devops.md §5.2, ADR-0078 결정 8)
+  priorityClassName: ""
+  # 서비스 파드의 노드 배치 값(쿠버네티스 nodeSelector·tolerations 그대로). 비우면 칸을 넣지 않아 지금 렌더와 같다.
+  # 핫패스는 온디맨드 노드(karpenter.sh/capacity-type: on-demand), ops-svc는 관제 풀(peaket.io/pool=ops:NoSchedule)에 둔다
+  # (ADR-0102 결정 3, docs/infra-handover.md §3.1, 추천 적용 2026-11-20, BUILD_ORDER BAT-085)
+  nodeSelector: {}
+  tolerations: []
+  # 리더 인지 롤링(F-09-11). opt-in일 때만 Deployment 전략을 낸다. 기본값은 전략을 내지 않아 기존 렌더가 바뀌지 않는다
+  # admission-ctrl은 복제 3·maxUnavailable 1·maxSurge 0으로 순차 재시작한다(docs/devops.md §6.3)
+  rollingUpdate:
+    enabled: false
+    maxUnavailable: 0
+    maxSurge: 0
+  # Argo Rollouts 카나리(운영). 켜면 Deployment 대신 Rollout 하나를 내고, local·CI는 기본값(Deployment)을 쓴다
+  # 단계의 pauseSeconds는 그 단계 뒤 분석·대기 시간(초)이다. 값은 [가정](docs/devops.md §6.2)
+  # 5% → 25% → 50% → 100%, 단계마다 5분 대기다(docs/devops.md:525). 마지막 100%에는 pause를 두지 않는다
+  rollout:
+    enabled: false
+    # 카나리 단계 뒤 인라인 분석(F-09-11). 켜려면 rollout.enabled도 참이어야 한다
+    analysis:
+      enabled: false
+    steps:
+      - { weight: 5, pauseSeconds: 300 }
+      - { weight: 25, pauseSeconds: 300 }
+      - { weight: 50, pauseSeconds: 300 }
+      - { weight: 100 }
+  # PodDisruptionBudget. minAvailable과 maxUnavailable 가운데 하나만 준다. 둘 다 없으면 maxUnavailable: 1이다
+  # admission-ctrl은 복제 3에서 minAvailable: 2로 정족수를 지킨다(docs/devops.md §6.3)
+  pdb:
+    enabled: false
+    minAvailable: null
+    maxUnavailable: null
+  # KEDA ScaledObject(wbs 0.4.4, BUILD_ORDER OPS-430). 지표를 못 읽으면 fallback behavior currentReplicas로 지금 복제 수를 유지한다(docs/observability.md §5 G-21)
+  # 켤 때 minReplicaCount(1 이상)와 maxReplicaCount(min 이상)를 반드시 값으로 준다. 기본 0은 실수로 KEDA 기본값 0/100을 쓰지 않게 렌더를 멈춘다
+  keda:
+    enabled: false
+    minReplicaCount: 0
+    maxReplicaCount: 0
+    pollingInterval: 30
+    cooldownPeriod: 300
+    triggers: []
+    fallback:
+      failureThreshold: 3
+      # KEDA 스펙은 fallback.replicas를 필수로 받는다. behavior currentReplicas에서는 계산에 쓰지 않는다
+      replicas: 0
+      behavior: currentReplicas
+  leaderLease: ""
+  # 제어 gRPC 포트(F-02-8, OPS-300, ADR-0102). 켜면 컨테이너에 control 포트와 헤드리스 <name>-control Service를 만든다.
+  # 일반 Service에는 넣지 않아 업무 트래픽과 제어를 나눈다. leaderOnly면 Service 고르개에 role: leader를 더해 리더 파드만 끝점으로 낸다
+  control:
+    enabled: false
+    port: 50061
+    leaderOnly: false
+  # 리더 파드 표시(F-02-8, ADR-0131): 켜면 PEAKET_LEADER_POD_MARK=1과 파드 patch RBAC를 주고, 앱이 리더일 때 자기 파드에
+  # role=leader 라벨과 controller.kubernetes.io/pod-deletion-cost: "1000" 주석을 단다. leaderLease가 필요하다
+  leaderPodMark: false
+  # 앱 포트(port) 밖의 포트(BUILD_ORDER PRF-215: 합본은 서비스마다 앱 포트가 다르다). 칸마다 { name, port }이고 컨테이너 포트와 Service 포트가 함께 열린다
+  extraPorts: []
+  # 서비스 파드에 더 붙일 볼륨과 붙일 자리(쿠버네티스 볼륨·volumeMount 꼴 그대로. 합본의 서비스별 환경 파일 Secret·좌석맵 판 ConfigMap, BUILD_ORDER PRF-215)
+  volumes: []
+  volumeMounts: []
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
@@ -47,6 +145,25 @@ service:
     appFromPodLabels: {}
     # 관리 포트에 닿을 수 있는 네임스페이스 이름(로컬 관측 최소의 Prometheus)
     managementFromNamespaces: [observability]
+    # 나가는 연결 허용 목록(docs/infra.md §9, BUILD_ORDER PRF-192). 둘 다 비면 Egress를 넣지 않아 나가는 쪽을 막지 않는다.
+    # 하나라도 있으면 클러스터 DNS(53)가 함께 열리고 적지 않은 곳은 모두 막힌다(DB·수집기 같은 안쪽 대상도 적어야 닿는다).
+    # 릴레이를 켠 차트는 릴레이 파드도 같은 값을 받는다(NetworkPolicy <서비스>-outbox-relay, 추천 적용 2026-11-09, BUILD_ORDER PRF-192, 코드 리뷰)
+    egress:
+      # 공인 주소의 TCP 443(사설·루프백·링크 로컬·CGNAT·멀티캐스트·예약 대역은 뺀다)
+      publicHttps: false
+      # 안쪽 대상. 칸마다 ports(TCP)가 있고, cidrs·allowLinkLocalCidrs·(namespaces·podLabels) 가운데 한 종류만 쓴다
+      # cidrs: 전체 대역이나 사설 대역보다 넓은 값(IPv4 /8, IPv6 /7 미만)과 링크 로컬(169.254.0.0/16 등)은 렌더를 멈춘다
+      # allowLinkLocalCidrs: 링크 로컬을 일부러 여는 칸이다. 호스트 하나씩(/32)만 받고 메타데이터 주소 169.254.169.254는 받지 않는다
+      # 예: [{ namespaces: [data], podLabels: { app: pgbouncer }, ports: [6432] }, { cidrs: [10.20.0.0/16], ports: [5432] }, { allowLinkLocalCidrs: [169.254.170.23/32], ports: [80] }]
+      internal: []
+
+# 스트림 작업자 모드(docs/streaming.md §2.2·§2.3, ASVS v5.0.0-13.4.5, BUILD_ORDER OPS-150). 작업자에는 관리 API가 없고 들어오는 연결은 지표 수집·상태 확인뿐이다.
+# 켜면 서비스 Deployment가 앱 포트·Service를 만들지 않고(컨테이너 포트는 관리 포트 하나, PORT 환경 값 없음), NetworkPolicy를 service.networkPolicy.enabled와
+# 상관없이 늘 낸다. 들어옴은 service.networkPolicy.managementFromNamespaces(관측 네임스페이스)에서 관리 포트로만, 나감은 service.networkPolicy.egress 그대로다.
+# 앱 포트에 기대는 값(service.extraPorts·service.networkPolicy.appFromPodLabels), 쿠버네티스 API 권한(service.leaderLease),
+# 자동 확장·카나리(service.autoscaling·service.keda·service.rollout, §2.2 '복제 수 고정·롤링')는 받지 않는다(렌더를 멈춘다)
+worker:
+  enabled: false
 
 # 서비스별 Outbox 릴레이(ADR-0116 결정 1·2). 서비스와 같은 이미지를 다른 시작 명령으로 띄운다. Lease 리더만 보내고 정비를 돈다
 outboxRelay:
@@ -54,10 +171,62 @@ outboxRelay:
   replicas: 2
   command: ["node", "--import", "@peaket/platform/telemetry/register", "template/dist/relay.js"]
   # 릴레이만 받는 환경 변수: PEAKET_OUTBOX_DATABASE_URL(릴레이 역할)·PEAKET_MAINTENANCE_DATABASE_URL(정비 역할, PgBouncer를 거치지 않는다)·
-  # PEAKET_KAFKA_BROKERS. 운영의 DB 주소는 secretEnvFrom/relaySecretEnvFrom으로 받는다
+  # PEAKET_KAFKA_BROKERS. 업무 데이터를 쓰는 릴레이(purchase·payment)는 PEAKET_DATABASE_URL(서비스 역할)도 받는다. 운영의 DB 주소는 secretEnvFrom/relaySecretEnvFrom으로 받는다
   env: {}
   secretEnvFrom: ""
+  # 릴레이 파드에 더 붙일 볼륨과 붙일 자리(서비스 파드의 service.volumes와 같은 꼴. purchase-svc 릴레이는 좌석맵 판 폴더를 읽는다, BUILD_ORDER PRF-215)
+  volumes: []
+  volumeMounts: []
   resources:
     requests: { cpu: 50m, memory: 192Mi }
     limits: { memory: 384Mi }
   terminationGracePeriodSeconds: 30
+
+# Kubernetes Secret을 External Secrets로 채운다(docs/devops.md §5.2 '비밀 값은 저장소에 없다'). 켜면 ExternalSecret 하나를 낸다.
+# data 칸은 remoteRef(Secrets Manager 경로)만 받고 값은 두지 않는다. 시크릿 저장소 이름·대상 Secret 이름은 값 파일이 준다
+# 서비스 어카운트 주석(IRSA 역할 등). image-worker처럼 AWS S3만 쓰는 작업이 IRSA를 쓸 때 넣는다.
+serviceAccountAnnotations: {}
+
+externalSecret:
+  enabled: false
+  # remoteRef 경로 앞에 붙는 환경 이름(peaket/<환경>/...). 배포 단위 값은 환경 안쪽 경로만 적고 환경 값이 이 칸을 채운다.
+  # 비우면 ExternalSecret 렌더를 멈춘다(환경 없이 운영 경로를 만들지 않는다, BAT-080 RV-01)
+  environment: ""
+  # External Secrets가 Secret을 다시 읽는 주기. 없거나 0이면 한 번만 만들고 갱신하지 않아 키 교체가 Secret에 닿지 않는다(BAT-080 RV-06)
+  refreshInterval: 1h
+  # 만들 Secret의 소유권. ExternalSecret을 지우면 Secret도 함께 지운다(docs/security/asvs/delivery.md 13.3.4)
+  creationPolicy: Owner
+  secretStoreRef: { name: "", kind: ClusterSecretStore }
+  target: { name: "" }
+  data: []
+
+# 생산자 스키마 ID 설정(ADR-0357 결정 4, F-04-2). 켜면 ConfigMap(기본 schema-ids, 키 schema-ids.json)을 앱·Outbox 릴레이 컨테이너의
+# /etc/peaket/schema-ids/에 읽기 전용으로 붙이고 PEAKET_SCHEMA_IDS_FILE이 그 파일을 가리킨다. Avro로 사건을 내는 서비스가 켠다
+# (purchase-svc·trust-svc). 서비스는 파일이 없거나 내는 주제가 빠졌으면 시작하지 않는다(D-T39 ③). 로컬 클러스터는 tools/local이 고정 번호로 만든다
+schemaIds:
+  enabled: false
+  configMapName: schema-ids
+
+# Avro 사건 스키마 등록 Job(BUILD_ORDER BAS-030, docs/devops.md §4.2, D-T39).
+# ArgoCD PreSync 훅으로 그 서비스가 내는 주제만 등록하고, 주제별 스키마 ID를 ConfigMap schema-ids에 쓴다.
+# image는 kubectl과 tools/ci/register-avro.mjs를 담은 도구 이미지다(운영 조립은 그 이미지를 만드는 단계에서 정한다).
+schemaRegistry:
+  enabled: false
+  image: ""
+  registryUrl: ""
+  topics: {}
+  serviceAccountName: ""
+  command: ["/bin/sh", "-c"]
+  args:
+    - |
+      set -euo pipefail
+      node /app/register-avro.mjs --registry "$PEAKET_SCHEMA_REGISTRY_URL" --topic-map /app/topics.json > /tmp/schema-ids.json
+      kubectl create configmap schema-ids --from-file=schema-ids.json=/tmp/schema-ids.json --dry-run=client -o yaml | kubectl apply -f -
+
+# DB 마이그레이션 Job(BAS-060, F-09-2). 기본은 꺼짐이고 DB가 있는 서비스 여섯만 배포 값에서 켠다.
+# 켜면 같은 이미지의 scripts/migrate.mjs를 ArgoCD PreSync와 Helm pre-upgrade 훅으로 돌린다.
+# DDL 역할·정비 역할 주소는 Secret에서만 받는다. Secret 자체는 소유자·배포 환경이 만든다(T4).
+migration:
+  enabled: false
+  # Secret 이름. 키는 ddl-url(DDL 역할)·maintenance-url(정비 역할)이다.
+  secretName: ""

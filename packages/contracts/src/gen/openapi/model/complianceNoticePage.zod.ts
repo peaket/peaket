@@ -27,13 +27,13 @@ export const ComplianceNoticePage = zod.object({
   "summary": zod.string().optional().describe('FULL만'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
   "sha256": zod.string().regex(complianceNoticePageItemsItemDocumentsItemSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 공문 원본'),
+}).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 공문 원본(OFFICIAL_LETTER)과 조치 결과서(TAKEDOWN_REPORT)'),
   "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "withdrawnAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만')
 }).describe('신고기관·수사기관 통보 한 건(GET /v1/ops/compliance/notices·/v1/ops/compliance/notices/{noticeId}). 칸 가림은 docs/security/authz-matrix.md §4.1 \'기관 요청\' 행이다. CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고, operator·commander는 view FULL로 나머지 칸도 받는다. 상태는 OPEN(처리 기한 진행 중, 아직 차단하지 않음), TAKEN_DOWN(명령 10으로 차단함), WITHDRAWN(통보 철회로 복원함)이다(추천 적용 2026-10-30, open-items 74번)')).optional(),

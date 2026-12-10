@@ -13,13 +13,70 @@ import * as zod from 'zod';
 
 export const CommandState = zod.object({
   "commandId": zod.string().optional(),
-  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
-  "dryRun": zod.looseObject({
-
-}).optional(),
-  "approvals": zod.array(zod.string()).optional(),
+  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
+  "dryRun": zod.object({
+  "version": zod.literal(1),
+  "approvalMode": zod.enum(['NONE', 'ONE', 'TWO']).describe('NONE은 commander 1인 즉시 실행(명령 3·11), ONE은 1인, TWO는 요청자 아닌 두 번째 승인. 명령 4는 대역·ASN으로 정한다(ADR-0339 결정 1)'),
+  "reauthRequired": zod.boolean().describe('접수·승인에 X-Reauth-Token이 필요한 위험 명령인가'),
+  "counted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "source": zod.string().describe('원천'),
+  "measuredAt": zod.iso.datetime({"offset":true}).describe('센 시각')
+})),
+  "predicted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "formula": zod.string().describe('식'),
+  "inputs": zod.record(zod.string(), zod.number()).describe('넣은 값'),
+  "assumptions": zod.array(zod.string())
+})).describe('예측 값. 명령 1과 명령 12·명령 6 결제 갈래(동시 입장 목표 상한 지금 admissionTargetCapNow → 새 값 admissionTargetCapNew, 명령 6 회차 범위는 키 끝에 \':<회차 ID>\', 결제사 승인 상한을 받지 못하면 unavailable, ADR-0349 결정 4·6)가 식을 낸다(그 밖은 빈 목록)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('세지 못한 값과 까닭(원천 없음 source-not-wired, 원천 오류, 넣을 값 없음 등)'),
+  "limits": zod.record(zod.string(), zod.number()).describe('그 명령에 건 안전 한계 값(ops-svc 도메인 상수, ADR-0340 결정 9)'),
+  "protectedRangeHits": zod.array(zod.object({
+  "kind": zod.enum(['ASN', 'CIDR']),
+  "value": zod.string(),
+  "category": zod.enum(['KR_CARRIER', 'CLOUD']),
+  "label": zod.string()
+})).optional().describe('명령 4만: 걸린 보호 대역 항목'),
+  "protectedRangesVersion": zod.string().optional().describe('명령 4만: 보호 대역 목록 판(ADR-0339 결정 3)')
+}).optional().describe('접수 때 DRY_RUN 사건에 남긴 dry-run 기록(승인자가 보는 값). 상세에만 싣는다(ADR-0340 결정 2)'),
+  "approvals": zod.array(zod.string()).optional().describe('명령을 승인·거부한 관리 계정 ID(대응 표로 푼 값, 결정 차례). 3년 뒤 대응을 지우면 빈 글자다(ADR-0149)'),
   "ackedAt": zod.iso.datetime({"offset":true}).optional(),
-  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)')
+  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)'),
+  "type": zod.string().optional().describe('명령 유형(Command.type과 같은 값)'),
+  "eventId": zod.string().nullish().describe('회차 하나에 건 명령이면 그 회차. 범위가 여럿이거나 전체면 null이고 params로 본다'),
+  "reason": zod.string().optional().describe('실행 사유. 승인자에게 그대로 보인다'),
+  "params": zod.looseObject({
+
+}).optional().describe('유형별 값. 상세에만 싣는다'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('요청자. 명령 기록에는 가명 참조만 있고 관리 계정 ID는 대응 표(command_actor)로 푼다. 대응을 지웠으면 adminAccountId가 없고 역할만 보인다(ADR-0340 결정 8, ADR-0149 결정 4)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('두 번째 승인 기한(10분, PENDING_APPROVAL·REVERT_PENDING일 때만)'),
+  "attempts": zod.int().optional().describe('실행 시도 횟수(재시도 포함). 첫 실행 전에는 0'),
+  "lastError": zod.string().nullish().describe('마지막 실행 실패 사유. 성공하면 null'),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 실행이 끝난 시각'),
+  "result": zod.looseObject({
+
+}).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
+  "delivery": zod.object({
+  "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
+  "ackedCount": zod.int().optional(),
+  "targetCount": zod.int().optional(),
+  "unackedTargets": zod.array(zod.string()).optional(),
+  "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
 })
 
 export type CommandState = zod.input<typeof CommandState>;

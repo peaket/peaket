@@ -1,0 +1,565 @@
+// 마이그레이션 검사 도구 계약 시험(D-T8·D-T9·D-T44 ⑤, F-09-2 계획 §5·§6).
+// 실제 저장소 파일(차트·서비스 스크립트·워크플로·역할 SQL)을 보는 시험과, 임시 폴더의 마이그레이션 묶음으로
+// 검사기 규칙을 보는 시험을 나눈다. 검사기 자체가 없으면 뒤쪽은 실행되지 않고, 앞쪽은 실제 파일이 없어 실패한다.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const CLI = join(REPO, 'tools', 'ci', 'migration-check.mjs');
+const dirs = [];
+
+function temp(files) {
+  const root = mkdtempSync(join(tmpdir(), 'peaket-migration-check-'));
+  dirs.push(root);
+  for (const [path, body] of Object.entries(files)) {
+    const full = join(root, path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, body, 'utf8');
+  }
+  return root;
+}
+
+function migrationRoot(files) {
+  const all = {};
+  for (const [name, sql] of Object.entries(files)) all[`services/core-svc/migrations/${name}`] = sql;
+  const names = Object.keys(files).sort();
+  all['services/core-svc/migrations/meta/_journal.json'] = JSON.stringify({
+    version: '7',
+    dialect: 'postgresql',
+    entries: names.map((name, idx) => ({ idx, tag: name.replace(/\.sql$/, '') })),
+  });
+  return temp(all);
+}
+
+function run(args, options = {}) {
+  const result = spawnSync(process.execPath, [CLI, ...args], {
+    cwd: options.cwd ?? REPO,
+    encoding: 'utf8',
+    env: { ...process.env, ...(options.env ?? {}) },
+    timeout: 30_000,
+  });
+  return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', error: result.error };
+}
+
+function fakeSquawk(body) {
+  return temp({ 'fake-squawk.mjs': body });
+}
+
+test.after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+test('D-T9 첫 줄 표시가 있는 트랜잭션 밖 파일과 정상 journal은 통과한다', () => {
+  const root = migrationRoot({
+    '0000_a.sql': 'CREATE TABLE a (id int);',
+    '0001_index.sql': '-- peaket:no-transaction\nCREATE INDEX CONCURRENTLY a_idx ON a (id);',
+  });
+  const result = run(['check', '--root', root]);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('D-T9 표시가 첫 줄이 아니면 막는다', () => {
+  const root = migrationRoot({
+    '0000_a.sql': '-- 설명\n-- peaket:no-transaction\nCREATE INDEX CONCURRENTLY a_idx ON a (id);',
+  });
+  const result = run(['check', '--root', root]);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /no-transaction|첫 줄/);
+});
+
+test('D-T9 표시 없는 파일의 CREATE INDEX CONCURRENTLY를 막는다', () => {
+  const root = migrationRoot({ '0000_a.sql': 'CREATE INDEX CONCURRENTLY a_idx ON a (id);' });
+  const result = run(['check', '--root', root]);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /CONCURRENTLY|no-transaction/);
+});
+
+test('D-T9 표시 파일 안의 BEGIN·COMMIT을 막는다', () => {
+  const root = migrationRoot({
+    '0000_a.sql': '-- peaket:no-transaction\nBEGIN;\nCREATE INDEX CONCURRENTLY a_idx ON a (id);\nCOMMIT;',
+  });
+  const result = run(['check', '--root', root]);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /BEGIN|COMMIT/);
+});
+
+test('D-T9 journal과 파일 이름이 다르면 막는다', () => {
+  const root = temp({
+    'services/core-svc/migrations/0000_a.sql': 'CREATE TABLE a (id int);',
+    'services/core-svc/migrations/meta/_journal.json': JSON.stringify({ version: '7', entries: [{ idx: 0, tag: '0001_other' }] }),
+  });
+  const result = run(['check', '--root', root]);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /journal/);
+});
+
+test('D-T9 같은 번호의 파일 둘은 막는다', () => {
+  const root = temp({
+    'services/core-svc/migrations/0000_a.sql': 'CREATE TABLE a (id int);',
+    'services/core-svc/migrations/0000_b.sql': 'CREATE TABLE b (id int);',
+  });
+  const result = run(['check', '--root', root]);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /번호|DUPLICATE/);
+});
+
+test('D-T8 DROP COLUMN·RENAME COLUMN·SET NOT NULL·TYPE·NOT VALID 없는 제약은 N-1 비호환이라 막는다', () => {
+  for (const [sql, pattern] of [
+    ['ALTER TABLE account DROP COLUMN nickname;', /DROP COLUMN|N-1/],
+    ['ALTER TABLE account RENAME COLUMN nickname TO display_name;', /RENAME COLUMN|N-1/],
+    ['ALTER TABLE account ALTER COLUMN email SET NOT NULL;', /SET NOT NULL|N-1/],
+    ['ALTER TABLE account ALTER COLUMN email TYPE varchar(10);', /ALTER COLUMN|TYPE|N-1/],
+    ["ALTER TABLE account ADD CONSTRAINT account_email_check CHECK (email <> '');", /ADD CONSTRAINT|NOT VALID|N-1/],
+  ]) {
+    const root = migrationRoot({ '0000_change.sql': sql });
+    const result = run(['n1', '--root', root, '--files', 'services/core-svc/migrations/0000_change.sql']);
+    assert.equal(result.status, 1, `${sql}\n${result.stderr}`);
+    assert.match(result.stdout + result.stderr, pattern);
+  }
+});
+
+test('D-T8 NOT NULL DEFAULT 추가와 NOT VALID 제약은 통과한다', () => {
+  const root = migrationRoot({
+    '0000_expand.sql': [
+      'ALTER TABLE account ADD COLUMN nickname text NOT NULL DEFAULT \'\';',
+      'ALTER TABLE account ADD CONSTRAINT account_email_check CHECK (email <> \'\') NOT VALID;',
+    ].join('\n'),
+  });
+  const result = run(['n1', '--root', root, '--files', 'services/core-svc/migrations/0000_expand.sql']);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Squawk는 바뀐 파일만 부르고 위반이면 막는다', () => {
+  const root = migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);' });
+  const log = join(root, 'squawk-args.txt');
+  const fake = fakeSquawk(`
+import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(log)}, process.argv.slice(2).join('\\n'), 'utf8');
+console.error('0000_a.sql:1: prefer-text-field: 위험 패턴');
+process.exit(1);
+`);
+  const result = run(['squawk', '--root', root, '--base', 'HEAD', '--squawk', join(fake, 'fake-squawk.mjs')], {
+    env: { PEAKET_SQUAWK: join(fake, 'fake-squawk.mjs') },
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout + result.stderr, /prefer-text-field/);
+  const args = readFileSync(log, 'utf8');
+  assert.match(args, /0000_a\.sql/);
+});
+
+test('Squawk 실행 파일이 없으면 통과로 보지 않는다', () => {
+  const root = migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);' });
+  const empty = temp({ '.keep': '' });
+  const result = run(['squawk', '--root', root, '--base', 'HEAD'], {
+    env: { PEAKET_SQUAWK: '', PATH: empty, Path: empty },
+  });
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+});
+
+test('Squawk 예외는 파일·규칙·까닭·만료가 맞을 때만 면제한다', () => {
+  const root = migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);' });
+  mkdirSync(join(root, 'tools', 'ci'), { recursive: true });
+  writeFileSync(
+    join(root, 'tools', 'ci', 'squawk-exceptions.json'),
+    JSON.stringify({ 'services/core-svc/migrations/0000_a.sql': { rules: ['prefer-text-field'], reason: '기존 표 확장', expiresAt: '2026-12-31' } }),
+    'utf8',
+  );
+  const fake = fakeSquawk(`
+console.error('services/core-svc/migrations/0000_a.sql:1: prefer-text-field: 위험 패턴');
+process.exit(1);
+`);
+  const ok = run(['squawk', '--root', root, '--base', 'HEAD', '--now', '2026-11-27', '--squawk', join(fake, 'fake-squawk.mjs')]);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+
+  writeFileSync(
+    join(root, 'tools', 'ci', 'squawk-exceptions.json'),
+    JSON.stringify({ 'services/core-svc/migrations/0000_a.sql': { rules: ['prefer-text-field'], reason: '기존 표 확장', expiresAt: '2026-11-01' } }),
+    'utf8',
+  );
+  const expired = run(['squawk', '--root', root, '--base', 'HEAD', '--now', '2026-11-27', '--squawk', join(fake, 'fake-squawk.mjs')]);
+  assert.equal(expired.status, 1, expired.stdout + expired.stderr);
+});
+
+test('Squawk JSON reporter의 rule_name을 읽어 막는다', () => {
+  const root = migrationRoot({ '0000_a.sql': 'CREATE INDEX a_idx ON a (id);' });
+  const fake = fakeSquawk(`
+console.log(JSON.stringify([{ file: 'services/core-svc/migrations/0000_a.sql', line: 1, rule_name: 'require-concurrent-index-creation' }]));
+process.exit(1);
+`);
+  const result = run(['squawk', '--root', root, '--files', 'services/core-svc/migrations/0000_a.sql', '--squawk', join(fake, 'fake-squawk.mjs')]);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /require-concurrent-index-creation/);
+});
+
+test('Squawk가 위반을 냈는데 결과를 읽지 못하면 통과로 보지 않는다', () => {
+  const root = migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);' });
+  const fake = fakeSquawk(`
+console.error('알 수 없는 출력');
+process.exit(1);
+`);
+  const result = run(['squawk', '--root', root, '--files', 'services/core-svc/migrations/0000_a.sql', '--squawk', join(fake, 'fake-squawk.mjs')]);
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /읽지 못했다|Squawk/);
+});
+
+test('D-T44 ⑤ 차트의 PreSync 마이그레이션 Job은 DDL 역할 주소만 쓴다', () => {
+  const path = join(REPO, 'deploy', 'charts', 'peaket-service', 'templates', 'migration-job.yaml');
+  assert.ok(existsSync(path), `차트 마이그레이션 Job이 없다: ${path}`);
+  const text = readFileSync(path, 'utf8');
+  assert.match(text, /argocd\.argoproj\.io\/hook:\s*PreSync/);
+  assert.match(text, /hook-delete-policy:\s*BeforeHookCreation/);
+  assert.match(text, /PEAKET_MIGRATION_DATABASE_URL/);
+  assert.match(text, /PEAKET_MAINTENANCE_DATABASE_URL/);
+  assert.doesNotMatch(text, /PEAKET_DATABASE_URL/);
+  assert.doesNotMatch(text, /pgbouncer/i);
+  assert.match(text, /scripts\/migrate\.mjs/);
+});
+
+test('RV092-06 마이그레이션 Job은 기본 꺼짐이고 DB 서비스 여섯만 켠다', () => {
+  const chart = parse(readFileSync(join(REPO, 'deploy', 'charts', 'peaket-service', 'values.yaml'), 'utf8'));
+  assert.equal(chart?.migration?.enabled, false, '차트 기본값은 false여야 한다');
+  for (const service of ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'ticket-svc']) {
+    const values = parse(readFileSync(join(REPO, 'deploy', 'workloads', service, 'values.yaml'), 'utf8'));
+    assert.equal(values?.migration?.enabled, true, `${service}만 마이그레이션 Job을 켠다`);
+  }
+  for (const workload of ['web', 'queue-svc', 'realtime-gw', 'trust-svc']) {
+    const values = parse(readFileSync(join(REPO, 'deploy', 'workloads', workload, 'values.yaml'), 'utf8'));
+    assert.notEqual(values?.migration?.enabled, true, `${workload}에는 마이그레이션 Job이 붙으면 안 된다`);
+  }
+  const bundle = parse(readFileSync(join(REPO, 'deploy', 'envs', 'local', 'v1-bundle.yaml'), 'utf8'));
+  assert.notEqual(bundle?.migration?.enabled, true, 'v1-bundle에는 마이그레이션 Job이 붙으면 안 된다');
+});
+
+test('D-T44 ⑤ 모든 PostgreSQL 서비스 스크립트는 공용 실행기를 부른다', () => {
+  const services = ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'ticket-svc'];
+  for (const service of services) {
+    const path = join(REPO, 'services', service, 'scripts', 'migrate.mjs');
+    assert.ok(existsSync(path), `${service} migrate.mjs가 없다`);
+    const text = readFileSync(path, 'utf8');
+    assert.match(text, /runMigrations/, `${service}: 공용 실행기를 부르지 않는다`);
+    assert.doesNotMatch(text, /drizzle-orm\/.*\/migrator/, `${service}: Drizzle migrator를 아직 쓴다`);
+    assert.doesNotMatch(text, /query\(['"]BEGIN['"]\)/, `${service}: 자체 BEGIN 루프가 남아 있다`);
+    assert.match(text, /PEAKET_MIGRATION_DATABASE_URL/, `${service}: DDL 역할 주소를 읽지 않는다`);
+    assert.doesNotMatch(text, /PEAKET_DATABASE_URL/, `${service}: 앱 PgBouncer 주소를 읽는다`);
+    const legacy = {
+      'core-svc': 'drizzle.__drizzle_migrations',
+      'identity-svc': 'drizzle.__drizzle_migrations',
+      'ops-svc': 'ops_migration',
+      'payment-svc': 'drizzle.__drizzle_migrations',
+      'purchase-svc': 'drizzle.__drizzle_migrations',
+      'ticket-svc': 'ticket_migration',
+    }[service];
+    assert.match(text, /legacy/, `${service}: 기존 적용 기록 이관을 넘기지 않는다`);
+    assert.match(text, new RegExp(legacy.replace('.', '\\.')), `${service}: ${legacy} 이관을 넘기지 않는다`);
+  }
+});
+
+test('[ASVS v5.0.0-13.2.2] 서비스별 역할 SQL은 릴레이에 SELECT와 sent_at UPDATE만 준다', () => {
+  const services = ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'ticket-svc'];
+  for (const service of services) {
+    const path = join(REPO, 'services', service, 'db', 'roles.sql');
+    assert.ok(existsSync(path), `${service} roles.sql이 없다`);
+    const text = readFileSync(path, 'utf8');
+    const db = service.replace(/-svc$/, '').replace('-', '_');
+    assert.match(text, new RegExp(`${db}_outbox_relay`));
+    assert.match(text, /GRANT SELECT ON [^;]*outbox/i);
+    assert.match(text, /GRANT UPDATE \(sent_at\) ON [^;]*outbox/i);
+    assert.doesNotMatch(text, /GRANT (INSERT|DELETE|UPDATE) ON [^;]*outbox[^;]*TO [^;]*_outbox_relay/i);
+    assert.match(text, new RegExp(`GRANT MAINTAIN ON [^;]*TO [^;]*${db}_maintenance`, 'i'));
+    assert.match(text, new RegExp(`GRANT DELETE ON [^;]*TO [^;]*${db}_maintenance`, 'i'));
+    assert.match(text, /CREATE EXTENSION IF NOT EXISTS pgstattuple/i);
+    assert.match(text, /GRANT EXECUTE ON FUNCTION pgstattuple/i);
+    if (service === 'purchase-svc') {
+      assert.match(text, new RegExp(`REVOKE UPDATE, DELETE ON [^;]*order_event[^;]*FROM [^;]*${db}_app`, 'i'));
+    } else {
+      assert.doesNotMatch(text, /REVOKE[^;]*order_event/i, `${service}: order_event는 purchase DB에만 있다`);
+    }
+  }
+});
+
+/**
+ * pgstattuple 확장 설치와 그 EXECUTE 주기만 권한이 없으면(42501) 건너뛰고 알림을 남긴다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
+ * 두 문장이 DO 블록 하나 안에 차례로 있고, 잡는 조건이 insufficient_privilege(또는 SQLSTATE '42501') 하나뿐이며(WHEN OTHERS 같은 넓은 잡기 없음),
+ * 그 처리에 RAISE NOTICE가 있는지 본다. 어긴 까닭 목록을 돌려준다(빈 목록이면 맞다). FIX-f092-roles-2026-12-08 시험 리뷰 RV-01
+ */
+function pgstattupleGuardProblems(sql, maintenance) {
+  const text = sql.replace(/--[^\n]*/g, '');
+  const DO_BLOCK = /\bDO\s+(\$[A-Za-z_]*\$)([\s\S]*?)\1/gi;
+  const problems = [];
+  if (/pgstattuple/i.test(text.replace(DO_BLOCK, ''))) problems.push('DO 블록 밖에 pgstattuple 문장이 있다');
+  const guarded = [...text.matchAll(DO_BLOCK)].map((m) => m[2]).filter((b) => /pgstattuple/i.test(b));
+  if (guarded.length !== 1) return [...problems, `pgstattuple이 든 DO 블록이 ${guarded.length}개다`];
+  const block = guarded[0];
+  const at = block.search(/\bEXCEPTION\b/i);
+  if (at < 0) return [...problems, 'EXCEPTION 절이 없다'];
+  const body = block.slice(0, at);
+  const handler = block.slice(at);
+  const create = body.search(/CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+pgstattuple\b/i);
+  const grant = body.search(new RegExp(`GRANT\\s+EXECUTE\\s+ON\\s+FUNCTION\\s+pgstattuple\\s*\\(\\s*regclass\\s*\\)\\s+TO\\s+"?${maintenance}"?`, 'i'));
+  if (create < 0 || grant < 0 || grant < create) problems.push(`블록 본문에 확장 설치 뒤 ${maintenance} EXECUTE 주기가 차례로 있지 않다`);
+  const conditions = [...handler.matchAll(/\bWHEN\s+([\s\S]*?)\s+THEN\b/gi)].map((m) => m[1].replace(/\s+/g, ' ').trim());
+  if (conditions.length !== 1 || !/^(insufficient_privilege|SQLSTATE '42501')$/i.test(conditions[0])) problems.push(`잡는 조건이 42501 하나가 아니다: ${JSON.stringify(conditions)}`);
+  if (!/\bRAISE\s+NOTICE\b/i.test(handler)) problems.push('건너뛸 때 RAISE NOTICE가 없다');
+  return problems;
+}
+
+test('BAS-060 ④-c 판정 함수 자체: 42501만 잡고 알림을 남기는 블록은 맞고, 넓은 잡기·알림 없음·블록 밖 문장·한 문장 빠짐은 어긋난다', () => {
+  const block = (handler) =>
+    `DO $$ BEGIN\n  CREATE EXTENSION IF NOT EXISTS pgstattuple;\n  GRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO "x_maintenance";\n${handler}\nEND $$;`;
+  assert.deepEqual(pgstattupleGuardProblems(block("EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'skip: %', SQLERRM;"), 'x_maintenance'), []);
+  assert.deepEqual(pgstattupleGuardProblems(block("EXCEPTION WHEN SQLSTATE '42501' THEN RAISE NOTICE 'skip';"), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems(block('EXCEPTION WHEN OTHERS THEN NULL;'), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems(block("EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'skip';"), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems(block("EXCEPTION WHEN insufficient_privilege OR undefined_file THEN RAISE NOTICE 'skip';"), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems(block("EXCEPTION WHEN insufficient_privilege THEN NULL; WHEN OTHERS THEN RAISE NOTICE 'skip';"), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems(block('EXCEPTION WHEN insufficient_privilege THEN NULL;'), 'x_maintenance'), []);
+  assert.notDeepEqual(pgstattupleGuardProblems('CREATE EXTENSION IF NOT EXISTS pgstattuple;\nGRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO "x_maintenance";', 'x_maintenance'), []);
+  assert.notDeepEqual(
+    pgstattupleGuardProblems(`${block("EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'skip';")}\nGRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO "x_maintenance";`, 'x_maintenance'),
+    [],
+  );
+  assert.notDeepEqual(
+    pgstattupleGuardProblems("DO $$ BEGIN\n  CREATE EXTENSION IF NOT EXISTS pgstattuple;\nEXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'skip';\nEND $$;", 'x_maintenance'),
+    [],
+  );
+});
+
+test('[ASVS v5.0.0-13.2.2] BAS-060 ④-c 여섯 서비스 db/roles.sql의 pgstattuple 두 문장은 42501만 잡아 알림을 남기고 건너뛰는 DO 블록 하나 안에 있다(docs/devops.md §7.2)', () => {
+  const services = ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'ticket-svc'];
+  const found = {};
+  for (const service of services) {
+    const db = service.replace(/-svc$/, '');
+    found[service] = pgstattupleGuardProblems(readFileSync(join(REPO, 'services', service, 'db', 'roles.sql'), 'utf8'), `${db}_maintenance`);
+  }
+  assert.deepEqual(found, Object.fromEntries(services.map((s) => [s, []])));
+});
+
+test('[ASVS v5.0.0-13.2.2] roles 검사는 역할 분리를 어긴 db/roles.sql을 막는다', () => {
+  const good = temp({
+    'services/core-svc/db/roles.sql': [
+      'GRANT SELECT ON outbox TO core_outbox_relay;',
+      'GRANT UPDATE (sent_at) ON outbox TO core_outbox_relay;',
+      'GRANT MAINTAIN ON core_order TO core_maintenance;',
+      'GRANT DELETE ON core_order TO core_maintenance;',
+      'CREATE EXTENSION IF NOT EXISTS pgstattuple;',
+      'GRANT EXECUTE ON FUNCTION pgstattuple(regclass) TO core_maintenance;',
+    ].join('\n'),
+  });
+  const ok = run(['roles', '--root', good]);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+
+  const bad = temp({
+    'services/core-svc/db/roles.sql': [
+      'GRANT UPDATE ON outbox TO core_outbox_relay;',
+      'GRANT UPDATE ON order_event TO core_app;',
+    ].join('\n'),
+  });
+  const failed = run(['roles', '--root', bad]);
+  assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+  assert.match(failed.stdout + failed.stderr, /outbox_relay|order_event|roles/i);
+});
+
+test('마이그레이션 검사 워크플로가 ci.yml에 연결돼 있다', () => {
+  const workflow = join(REPO, '.github', 'workflows', 'migration-check.yml');
+  assert.ok(existsSync(workflow), 'migration-check.yml이 없다');
+  const text = readFileSync(workflow, 'utf8');
+  assert.match(text, /migration-check\.mjs (check|all)/);
+  assert.match(text, /migration-check\.mjs squawk/);
+  const ci = readFileSync(join(REPO, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(ci, /migration-check/);
+});
+
+// ---- D-T8 ⑪~⑮ (F-09-2-t1): develop 푸시에서 검사가 파일 0개를 보는 결함 ----
+
+function migrationWorkflowSteps() {
+  const doc = parse(readFileSync(join(REPO, '.github', 'workflows', 'migration-check.yml'), 'utf8'));
+  return { doc, steps: doc.jobs.migration.steps };
+}
+
+function stepRunning(steps, command) {
+  const found = steps.find((step) => typeof step.run === 'string' && step.run.includes(command));
+  assert.ok(found, `${command}를 부르는 단계가 없다`);
+  return found;
+}
+
+test('D-T8 ⑪ migration-check.yml은 workflow_call inputs.base(문자열)를 받는다', () => {
+  const { doc } = migrationWorkflowSteps();
+  const base = doc.on?.workflow_call?.inputs?.base;
+  assert.ok(base, 'on.workflow_call.inputs.base가 없다');
+  assert.equal(base.type, 'string');
+  assert.notEqual(base.required, true, 'base는 필수가 아니어야 PR 옛 경로가 산다');
+});
+
+test('D-T8 ⑫ n1·squawk 단계는 입력 기준을 env로 받아 비면 origin/develop로 물러선다', () => {
+  const { steps } = migrationWorkflowSteps();
+  for (const command of ['migration-check.mjs n1', 'migration-check.mjs squawk']) {
+    const step = stepRunning(steps, command);
+    const envNames = Object.entries(step.env ?? {})
+      .filter(([, value]) => String(value).includes('inputs.base'))
+      .map(([name]) => name);
+    assert.ok(envNames.length > 0, `${command} 단계가 env로 inputs.base를 받지 않는다`);
+    assert.ok(!step.run.includes('${{'), `${command} 단계 run에 식을 직접 끼웠다(주입 위험)`);
+    const baseArg = step.run.match(/--base\s+("[^"]*"|\S+)/);
+    assert.ok(baseArg, `${command}에 --base가 없다`);
+    assert.ok(
+      envNames.some((name) => baseArg[1].includes(`\${${name}`) || baseArg[1].includes(`$${name}`)),
+      `${command}의 --base가 입력 기준을 쓰지 않는다: ${baseArg[1]}`,
+    );
+    assert.match(baseArg[1], /origin\/develop/, '기준이 비면 origin/develop로 물러서야 한다');
+  }
+});
+
+test('D-T8 ⑬ ci.yml의 migration-check 잡은 node 잡과 같은 식을 with.base로 넘긴다', () => {
+  const ci = parse(readFileSync(join(REPO, '.github', 'workflows', 'ci.yml'), 'utf8'));
+  const job = ci.jobs['migration-check'];
+  assert.equal(job.uses, './.github/workflows/migration-check.yml');
+  assert.equal(job.with?.base, ci.jobs.node.with?.base, 'with.base가 node 잡의 base와 다르다');
+  assert.match(String(job.with?.base), /github\.event\.before != '0000000000000000000000000000000000000000'/);
+  assert.match(String(job.with?.base), /github\.event_name == 'pull_request' && 'origin\/develop'/);
+  assert.match(String(job.with?.base), /origin\/develop/);
+});
+
+test('D-T8 ⑬b ci.yml의 base는 첫 푸시 0과 PR에서 origin/develop로 물러선다', () => {
+  const ci = parse(readFileSync(join(REPO, '.github', 'workflows', 'ci.yml'), 'utf8'));
+  const base = String(ci.jobs['migration-check'].with?.base);
+  assert.match(base, /github\.event\.before != '0000000000000000000000000000000000000000' && github\.event\.before/, '첫 푸시 0은 버린다');
+  assert.match(base, /github\.event_name == 'pull_request' && 'origin\/develop'/, 'PR은 개발 기준이다');
+  assert.match(base, /\|\| 'origin\/develop'/, '비어 있으면 develop로 물러선다');
+  assert.doesNotMatch(base, /github\.head_ref/, '신뢰할 수 없는 head_ref를 식에 쓰지 않는다');
+});
+
+function gitRepo() {
+  const root = temp({
+    'services/core-svc/migrations/0000_a.sql': 'ALTER TABLE t ADD COLUMN a int;\n',
+    'services/core-svc/migrations/0001_b.sql': 'ALTER TABLE t DROP COLUMN old_one;\n',
+  });
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'first');
+  const first = git('rev-parse', 'HEAD');
+  // 새 가지 첫 푸시(before=0)와 릴리스 PR이 물러설 기준이다.
+  git('update-ref', 'refs/remotes/origin/develop', first);
+  writeFileSync(join(root, 'services/core-svc/migrations/0002_c.sql'), 'ALTER TABLE t RENAME COLUMN x TO y;\n', 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'second');
+  return { root, first, head: git('rev-parse', 'HEAD') };
+}
+
+test('D-T8 ⑭ [보호] 기준과 HEAD 사이에 바뀐 SQL만 N-1로 본다, 같은 커밋이면 0개다', () => {
+  const { root, first, head } = gitRepo();
+  const changed = run(['n1', '--root', root, '--base', first]);
+  assert.equal(changed.status, 1, changed.stdout + changed.stderr);
+  assert.match(changed.stderr, /0002_c\.sql/);
+  assert.doesNotMatch(changed.stderr, /0001_b\.sql/, '바뀌지 않은 파일은 보지 않는다');
+  const same = run(['n1', '--root', root, '--base', head]);
+  assert.equal(same.status, 0, same.stdout + same.stderr);
+});
+
+test('D-T8 ⑮ [보호] 첫 푸시처럼 기준이 0 채움이거나 비면 N-1이 origin/develop로 물러선다', () => {
+  const { root } = gitRepo();
+  for (const base of ['0'.repeat(40), '']) {
+    const result = run(['n1', '--root', root, '--base', base]);
+    assert.equal(result.status, 1, `${base}: ${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /0002_c\.sql/, 'develop 뒤 바뀐 파일은 본다');
+    assert.doesNotMatch(result.stderr, /0001_b\.sql/, 'develop 이전 역사 파일은 보지 않는다');
+  }
+});
+
+test('D-T8 ⑯ [보호] 기준이 없는 SHA면 N-1이 전체 SQL로 물러선다', () => {
+  const { root } = gitRepo();
+  const result = run(['n1', '--root', root, '--base', 'f'.repeat(40)]);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /0001_b\.sql/, '없는 기준이면 전체로 물러서서 옛 파일도 봐야 한다');
+  assert.match(result.stderr, /0002_c\.sql/);
+});
+
+test('W4CI1 ③ 기준선 예외가 있는 파일의 기존 규칙은 지나가고, 예외 표에 없는 새 파일의 같은 지적은 막는다', () => {
+  const root = migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);', '0001_b.sql': 'CREATE TABLE b (id int);' });
+  mkdirSync(join(root, 'tools', 'ci'), { recursive: true });
+  writeFileSync(
+    join(root, 'tools', 'ci', 'squawk-exceptions.json'),
+    JSON.stringify({ 'services/core-svc/migrations/0000_a.sql': { rules: ['prefer-text-field'], reason: '기준선', expiresAt: '2027-06-30' } }),
+    'utf8',
+  );
+  const both = `
+console.error('services/core-svc/migrations/0000_a.sql:1: prefer-text-field: 위험 패턴');
+console.error('services/core-svc/migrations/0001_b.sql:1: prefer-text-field: 위험 패턴');
+process.exit(1);
+`;
+  const blocked = run(['squawk', '--root', root, '--base', 'HEAD', '--now', '2026-12-05', '--squawk', join(fakeSquawk(both), 'fake-squawk.mjs')]);
+  assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+  assert.match(blocked.stdout + blocked.stderr, /0001_b\.sql/);
+  assert.doesNotMatch(blocked.stdout + blocked.stderr, /0000_a\.sql:\d/);
+
+  const onlyOld = `
+console.error('services/core-svc/migrations/0000_a.sql:1: prefer-text-field: 위험 패턴');
+process.exit(1);
+`;
+  const ok = run(['squawk', '--root', root, '--base', 'HEAD', '--now', '2026-12-05', '--squawk', join(fakeSquawk(onlyOld), 'fake-squawk.mjs')]);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+});
+
+// ---- CIFIXF5 ① F-01-11-s5가 남긴 0063의 Squawk 3건(docs/review/plans/FIX-f0111s5-ci-2026-12-09.md §3.1·§4.1) ----
+// 검사기 `check`는 첫 줄 표시와 CONCURRENTLY의 짝만 보므로, 실제 파일을 읽어 색인마다 CONCURRENTLY가 있는지와
+// breakpoint 덩이마다 색인 문장이 하나 이하인지까지 본다(한 덩이에 둘이면 실행기가 암묵 트랜잭션으로 보내 실패한다).
+const OPS_ALERT_RECORD_0063 = join(REPO, 'services', 'ops-svc', 'migrations', '0063_ops_alert_record.sql');
+
+test('CIFIXF5 ① 0063_ops_alert_record.sql은 첫 줄이 -- peaket:no-transaction이고 색인 셋이 모두 CONCURRENTLY이며 색인마다 문장이 하나다', () => {
+  assert.ok(existsSync(OPS_ALERT_RECORD_0063), `0063 파일이 없다: ${OPS_ALERT_RECORD_0063}`);
+  const sql = readFileSync(OPS_ALERT_RECORD_0063, 'utf8').replace(/\r\n/g, '\n');
+  // ㉮ 첫 줄 표시(앞에 주석이 있으면 실행기가 이 파일을 트랜잭션 밖에서 돌리지 않는다)
+  assert.equal(sql.split('\n')[0].trim(), '-- peaket:no-transaction', '0063 첫 줄이 -- peaket:no-transaction이 아니다');
+  // ㉯ 색인 셋 모두 CONCURRENTLY(표를 잠그지 않는 색인 생성)
+  const indexes = [...sql.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*/gi)].map((m) => m[0]);
+  assert.equal(indexes.length, 3, `0063의 색인 셋을 찾지 못했다: ${indexes.length}개`);
+  for (const statement of indexes) {
+    assert.match(statement, /\bCONCURRENTLY\b/i, `CONCURRENTLY가 없는 색인: ${statement.split('\n').find((l) => l.trim() !== '')}`);
+  }
+  // ㉰ 실행기는 --> statement-breakpoint 덩이를 한 번의 client.query로 보낸다: 한 덩이에 색인 둘이면 cannot run inside a transaction block이다
+  const chunks = sql.split(/^[ \t]*-->[ \t]*statement-breakpoint[ \t]*$/m);
+  chunks.forEach((chunk, i) => {
+    const count = [...chunk.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\b/gi)].length;
+    assert.ok(count <= 1, `${i + 1}번째 breakpoint 덩이에 색인 문장이 ${count}개다(색인마다 statement-breakpoint로 나눈다)`);
+  });
+  // 보조 확인: 검사기 check가 실제 저장소를 통과한다(위 단언만으로 통과하지 않게 둘 다 본다)
+  const result = run(['check', '--root', REPO]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+// ---- FIXT3 ① FIX-train3-2026-12-10: 0064도 0063과 같은 실행 방식(첫 줄 표시·동시 색인·문장 하나) ----
+// 검사기 `check`의 concurrent 정규식은 `CREATE INDEX CONCURRENTLY`만 찾고 UNIQUE 갈래는 찾지 못한다(고치지 않고 둔다).
+// 0064는 새 정적 사례가 직접 첫 줄 표시와 색인 둘의 CONCURRENTLY, breakpoint 덩이마다 색인 하나를 본다.
+const OPS_FRAUD_GRAPH_NODE_0064 = join(REPO, 'services', 'ops-svc', 'migrations', '0064_fraud_graph_node.sql');
+
+test('FIXT3 ① 0064_fraud_graph_node.sql은 첫 줄이 -- peaket:no-transaction이고 색인 둘이 모두 CONCURRENTLY이며 색인마다 문장이 하나다', () => {
+  assert.ok(existsSync(OPS_FRAUD_GRAPH_NODE_0064), `0064 파일이 없다: ${OPS_FRAUD_GRAPH_NODE_0064}`);
+  const sql = readFileSync(OPS_FRAUD_GRAPH_NODE_0064, 'utf8').replace(/\r\n/g, '\n');
+  // ㉮ 첫 줄 표시(앞에 주석이 있으면 실행기가 이 파일을 트랜잭션 밖에서 돌리지 않는다)
+  assert.equal(sql.split('\n')[0].trim(), '-- peaket:no-transaction', '0064 첫 줄이 -- peaket:no-transaction이 아니다');
+  // ㉯ 색인 둘 모두 CONCURRENTLY(표를 잠그지 않는 색인 생성)
+  const indexes = [...sql.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*/gi)].map((m) => m[0]);
+  assert.equal(indexes.length, 2, `0064의 색인 둘을 찾지 못했다: ${indexes.length}개`);
+  for (const statement of indexes) {
+    assert.match(statement, /\bCONCURRENTLY\b/i, `CONCURRENTLY가 없는 색인: ${statement.split('\n').find((l) => l.trim() !== '')}`);
+  }
+  // ㉰ 실행기는 --> statement-breakpoint 덩이를 한 번의 client.query로 보낸다: 한 덩이에 색인 둘이면 cannot run inside a transaction block이다
+  const chunks = sql.split(/^[ \t]*-->[ \t]*statement-breakpoint[ \t]*$/m);
+  chunks.forEach((chunk, i) => {
+    const count = [...chunk.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\b/gi)].length;
+    assert.ok(count <= 1, `${i + 1}번째 breakpoint 덩이에 색인 문장이 ${count}개다(색인마다 statement-breakpoint로 나눈다)`);
+  });
+  // 보조 확인: 검사기 check가 실제 저장소를 통과한다(위 단언만으로 통과하지 않게 둘 다 본다)
+  const result = run(['check', '--root', REPO]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});

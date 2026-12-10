@@ -1,0 +1,117 @@
+{
+  "runId": "2026-12-08-f059-k10-r3",
+  "verdicts": [
+    {
+      "pass": false,
+      "reasons": [
+        "무효 실행: 예상 밖 API 경로 56건 / 복구 시각 없음번째 / 2초+150ms를 넘긴 간격 6건 / 일정보다 늦게 댄 QR 8건(목표보다 150ms 넘게 늦음)",
+        "결과 없음 9건",
+        "오류·비정상 판정 9건",
+        "예상 밖 API 경로 56건",
+        "복구 시각 없음번째 ≠ 301번째",
+        "다시 연결하기 전 큐 146건 < 오프라인 판정 151건",
+        "2초+150ms를 넘긴 간격 6건",
+        "최대 간격 4664ms > 2500ms",
+        "평소 p95 4467.0ms > 150ms",
+        "전환 앞뒤 최대 6799.9ms > 150ms",
+        "멈춘 시간 545399ms > 0",
+        "올린 기록 336/340건"
+      ],
+      "metrics": {
+        "scans": 330,
+        "expectedScans": 330,
+        "missingCount": 9,
+        "errorCount": 9,
+        "normalP95Ms": 4467,
+        "transitionMaxMs": 6799.899999976158,
+        "stoppedMs": 545398.8999998868,
+        "queueAfter": 0,
+        "intervalMedianMs": 1999.1000000089407,
+        "intervalMaxMs": 4664,
+        "intervalOverruns": 6,
+        "offlineScans": 151,
+        "queueBeforeReconnect": 146
+      }
+    },
+    {
+      "pass": false,
+      "reasons": [
+        "무효 실행: 예상 밖 API 경로 60건",
+        "결과 없음 19건",
+        "오류·비정상 판정 19건",
+        "예상 밖 API 경로 60건",
+        "다시 연결하기 전 큐 148건 < 오프라인 판정 151건",
+        "평소 p95 9839.4ms > 150ms",
+        "전환 앞뒤 최대 9995.6ms > 150ms",
+        "멈춘 시간 1443234ms > 0",
+        "올린 기록 326/340건"
+      ],
+      "metrics": {
+        "scans": 330,
+        "expectedScans": 330,
+        "missingCount": 19,
+        "errorCount": 19,
+        "normalP95Ms": 9839.40000000596,
+        "transitionMaxMs": 9995.59999999404,
+        "stoppedMs": 1443233.8999998271,
+        "queueAfter": 0,
+        "intervalMedianMs": 1999.9500000029802,
+        "intervalMaxMs": 2046.5999999940395,
+        "intervalOverruns": 0,
+        "offlineScans": 151,
+        "queueBeforeReconnect": 148
+      }
+    },
+    {
+      "pass": false,
+      "reasons": [
+        "무효 실행: 예상 밖 API 경로 61건 / 읽은 QR이 제품 판정에 가지 않았다(읽음 314건, 판정 요청 313건)",
+        "결과 없음 36건",
+        "오류·비정상 판정 36건",
+        "예상 밖 API 경로 61건",
+        "다시 연결하기 전 큐 138건 < 오프라인 판정 151건",
+        "평소 p95 9843.8ms > 150ms",
+        "전환 앞뒤 최대 9957.2ms > 150ms",
+        "멈춘 시간 1903424ms > 0",
+        "올린 기록 313/340건"
+      ],
+      "metrics": {
+        "scans": 330,
+        "expectedScans": 330,
+        "missingCount": 36,
+        "errorCount": 36,
+        "normalP95Ms": 9843.799999982119,
+        "transitionMaxMs": 9957.200000017881,
+        "stoppedMs": 1903423.9999997616,
+        "queueAfter": 0,
+        "intervalMedianMs": 2000.3999999910593,
+        "intervalMaxMs": 2029.0999999940395,
+        "intervalOverruns": 0,
+        "offlineScans": 151,
+        "queueBeforeReconnect": 138
+      }
+    }
+  ],
+  "variants": [
+    {
+      "runId": "2026-12-08-f059-k10-r3",
+      "scenario": "O-T40-b",
+      "pass": true,
+      "batches": 2,
+      "responseLost": true,
+      "sameIdRetried": true,
+      "receivedCount": 2,
+      "uniqueCount": 1
+    },
+    {
+      "runId": "2026-12-08-f059-k10-r3",
+      "scenario": "O-T40-c",
+      "pass": true,
+      "calls": 2,
+      "aborted": 1,
+      "nextAfter": "10",
+      "appliedStatus": "REFUNDED",
+      "verdict": "거부취소되었거나 무효가 된 티켓입니다2초 뒤 다음 스캔"
+    }
+  ]
+}

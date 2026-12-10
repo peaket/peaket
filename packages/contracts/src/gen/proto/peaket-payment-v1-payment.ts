@@ -40,6 +40,18 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "GetNewPaymentPause": {
                       "requestType": "GetNewPaymentPauseRequest",
                       "responseType": "GetNewPaymentPauseResponse"
+                    },
+                    "CheckEventPgAssignment": {
+                      "requestType": "CheckEventPgAssignmentRequest",
+                      "responseType": "CheckEventPgAssignmentResponse"
+                    },
+                    "ResolvePgSwitch": {
+                      "requestType": "ResolvePgSwitchRequest",
+                      "responseType": "ResolvePgSwitchResponse"
+                    },
+                    "GetReconciledLedgerDay": {
+                      "requestType": "GetReconciledLedgerDayRequest",
+                      "responseType": "GetReconciledLedgerDayResponse"
                     }
                   }
                 },
@@ -50,7 +62,21 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "ORDER_KIND_MERCH": 2
                   }
                 },
+                "PaymentStore": {
+                  "values": {
+                    "PAYMENT_STORE_UNSPECIFIED": 0,
+                    "PAYMENT_STORE_STANDARD": 1,
+                    "PAYMENT_STORE_ESCROW": 2
+                  }
+                },
                 "PrepareCheckoutRequest": {
+                  "oneofs": {
+                    "_virtual_account_allowed": {
+                      "oneof": [
+                        "virtual_account_allowed"
+                      ]
+                    }
+                  },
                   "fields": {
                     "order_kind": {
                       "type": "OrderKind",
@@ -79,6 +105,38 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "buyer": {
                       "type": "BuyerContact",
                       "id": 7
+                    },
+                    "attempt_id": {
+                      "type": "string",
+                      "id": 8
+                    },
+                    "customer_key": {
+                      "type": "string",
+                      "id": 9
+                    },
+                    "virtual_account_allowed": {
+                      "type": "bool",
+                      "id": 10,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "entry_opens_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 11
+                    },
+                    "pinned_pg": {
+                      "type": "peaket.common.v1.PgProvider",
+                      "id": 12
+                    },
+                    "payment_store": {
+                      "type": "PaymentStore",
+                      "id": 13
+                    },
+                    "escrow_products": {
+                      "rule": "repeated",
+                      "type": "TossEscrowProduct",
+                      "id": 14
                     }
                   }
                 },
@@ -124,6 +182,15 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "simulator": {
                       "type": "TossCheckout",
                       "id": 5
+                    },
+                    "allowed_pay_methods": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 6
+                    },
+                    "deposit_due_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 7
                     }
                   }
                 },
@@ -156,6 +223,35 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "fail_url": {
                       "type": "string",
                       "id": 7
+                    },
+                    "escrow_products": {
+                      "rule": "repeated",
+                      "type": "TossEscrowProduct",
+                      "id": 8
+                    }
+                  }
+                },
+                "TossEscrowProduct": {
+                  "fields": {
+                    "id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "name": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "code": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "unit_price": {
+                      "type": "int64",
+                      "id": 4
+                    },
+                    "quantity": {
+                      "type": "int32",
+                      "id": 5
                     }
                   }
                 },
@@ -192,6 +288,18 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "customer": {
                       "type": "BuyerContact",
                       "id": 8
+                    },
+                    "custom_data": {
+                      "type": "PortoneCustomData",
+                      "id": 9
+                    }
+                  }
+                },
+                "PortoneCustomData": {
+                  "fields": {
+                    "order_id": {
+                      "type": "string",
+                      "id": 1
                     }
                   }
                 },
@@ -201,6 +309,11 @@ export const paymentV1Payment: Record<string, unknown> = {
                       "oneof": [
                         "toss",
                         "portone"
+                      ]
+                    },
+                    "_virtual_account_allowed": {
+                      "oneof": [
+                        "virtual_account_allowed"
                       ]
                     }
                   },
@@ -228,6 +341,37 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "amount": {
                       "type": "peaket.common.v1.Money",
                       "id": 6
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 7
+                    },
+                    "authenticated_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 8
+                    },
+                    "attempt_no": {
+                      "type": "int32",
+                      "id": 9
+                    },
+                    "entry_opens_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 10
+                    },
+                    "virtual_account_allowed": {
+                      "type": "bool",
+                      "id": 11,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "order_kind": {
+                      "type": "OrderKind",
+                      "id": 12
+                    },
+                    "payment_store": {
+                      "type": "PaymentStore",
+                      "id": 13
                     }
                   }
                 },
@@ -274,7 +418,8 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "FAILURE_CATEGORY_VALIDATION": 3,
                     "FAILURE_CATEGORY_EXPIRED": 4,
                     "FAILURE_CATEGORY_PG_ERROR": 5,
-                    "FAILURE_CATEGORY_THROTTLED": 6
+                    "FAILURE_CATEGORY_THROTTLED": 6,
+                    "FAILURE_CATEGORY_DEPOSIT_CANCELED": 7
                   }
                 },
                 "ConfirmPaymentResponse": {
@@ -358,6 +503,30 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "approved_at": {
                       "type": "google.protobuf.Timestamp",
                       "id": 7
+                    },
+                    "virtual_account": {
+                      "type": "VirtualAccountInfo",
+                      "id": 8
+                    },
+                    "virtual_account_paid": {
+                      "type": "bool",
+                      "id": 9
+                    }
+                  }
+                },
+                "VirtualAccountInfo": {
+                  "fields": {
+                    "bank": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "account_number": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "due_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 3
                     }
                   }
                 },
@@ -416,6 +585,10 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "event_seq": {
                       "type": "int64",
                       "id": 9
+                    },
+                    "deposit_due_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 10
                     }
                   }
                 },
@@ -436,7 +609,41 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "reason": {
                       "type": "string",
                       "id": 4
+                    },
+                    "scope": {
+                      "type": "CancelScope",
+                      "id": 5
+                    },
+                    "refund_account": {
+                      "type": "RefundAccount",
+                      "id": 6
+                    },
+                    "refund_attempt": {
+                      "type": "uint32",
+                      "id": 7
                     }
+                  }
+                },
+                "RefundAccount": {
+                  "fields": {
+                    "bank_code": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "account_number": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "holder_name": {
+                      "type": "string",
+                      "id": 3
+                    }
+                  }
+                },
+                "CancelScope": {
+                  "values": {
+                    "CANCEL_SCOPE_UNSPECIFIED": 0,
+                    "CANCEL_SCOPE_DEPOSIT_ONLY": 1
                   }
                 },
                 "CancelResult": {
@@ -445,7 +652,8 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "CANCEL_RESULT_CANCELLED": 1,
                     "CANCEL_RESULT_CANCEL_PENDING": 2,
                     "CANCEL_RESULT_REJECTED": 3,
-                    "CANCEL_RESULT_UNKNOWN": 4
+                    "CANCEL_RESULT_UNKNOWN": 4,
+                    "CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED": 5
                   }
                 },
                 "CancelPaymentResponse": {
@@ -598,6 +806,272 @@ export const paymentV1Payment: Record<string, unknown> = {
                     },
                     "paused_since": {
                       "type": "google.protobuf.Timestamp",
+                      "id": 2
+                    }
+                  }
+                },
+                "CheckEventPgAssignmentRequest": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "primary_pg": {
+                      "type": "peaket.common.v1.PgProvider",
+                      "id": 2
+                    },
+                    "fallback_pg": {
+                      "type": "peaket.common.v1.PgProvider",
+                      "id": 3
+                    }
+                  }
+                },
+                "CheckEventPgAssignmentResponse": {
+                  "fields": {
+                    "allowed": {
+                      "type": "bool",
+                      "id": 1
+                    },
+                    "conflict_sub_provider": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "conflict_reason": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "current_primary_pg": {
+                      "type": "peaket.common.v1.PgProvider",
+                      "id": 4
+                    },
+                    "current_fallback_pg": {
+                      "type": "peaket.common.v1.PgProvider",
+                      "id": 5
+                    },
+                    "approval_limits": {
+                      "rule": "repeated",
+                      "type": "PgApprovalLimit",
+                      "id": 6
+                    }
+                  }
+                },
+                "PgApprovalLimit": {
+                  "fields": {
+                    "pg": {
+                      "type": "peaket.common.v1.PgProvider",
+                      "id": 1
+                    },
+                    "approvals_per_second": {
+                      "type": "double",
+                      "id": 2
+                    }
+                  }
+                },
+                "ResolvePgSwitchRequest": {
+                  "fields": {
+                    "event_ids": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 1
+                    },
+                    "to_pg": {
+                      "type": "peaket.common.v1.PgProvider",
+                      "id": 2
+                    }
+                  }
+                },
+                "ResolvePgSwitchResponse": {
+                  "fields": {
+                    "routes": {
+                      "rule": "repeated",
+                      "type": "PgSwitchRoute",
+                      "id": 1
+                    },
+                    "approval_limits": {
+                      "rule": "repeated",
+                      "type": "PgApprovalLimit",
+                      "id": 2
+                    }
+                  }
+                },
+                "PgSwitchRoute": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "pg": {
+                      "type": "peaket.common.v1.PgProvider",
+                      "id": 2
+                    },
+                    "approvals_per_second": {
+                      "type": "double",
+                      "id": 3
+                    }
+                  }
+                },
+                "CompensationTransferService": {
+                  "methods": {
+                    "RequestCompensationTransfer": {
+                      "requestType": "RequestCompensationTransferRequest",
+                      "responseType": "RequestCompensationTransferResponse"
+                    },
+                    "GetCompensationTransfer": {
+                      "requestType": "GetCompensationTransferRequest",
+                      "responseType": "GetCompensationTransferResponse"
+                    }
+                  }
+                },
+                "CompensationTransferStatus": {
+                  "values": {
+                    "COMPENSATION_TRANSFER_STATUS_UNSPECIFIED": 0,
+                    "COMPENSATION_TRANSFER_STATUS_REQUESTED": 1,
+                    "COMPENSATION_TRANSFER_STATUS_PAID": 2,
+                    "COMPENSATION_TRANSFER_STATUS_FAILED": 3,
+                    "COMPENSATION_TRANSFER_STATUS_UNAVAILABLE": 4
+                  }
+                },
+                "RequestCompensationTransferRequest": {
+                  "fields": {
+                    "compensation_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "order_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "account_id": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "amount": {
+                      "type": "int64",
+                      "id": 4
+                    },
+                    "bank_code": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "account_number": {
+                      "type": "string",
+                      "id": 6
+                    },
+                    "holder_name": {
+                      "type": "string",
+                      "id": 7
+                    },
+                    "requested_by": {
+                      "type": "string",
+                      "id": 8
+                    },
+                    "promoter_id": {
+                      "type": "string",
+                      "id": 9
+                    },
+                    "event_id": {
+                      "type": "string",
+                      "id": 10
+                    }
+                  }
+                },
+                "RequestCompensationTransferResponse": {
+                  "fields": {
+                    "transfer_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "status": {
+                      "type": "CompensationTransferStatus",
+                      "id": 2
+                    },
+                    "failure_reason": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "receivable_id": {
+                      "type": "string",
+                      "id": 4
+                    },
+                    "account_last4": {
+                      "type": "string",
+                      "id": 5
+                    }
+                  }
+                },
+                "GetCompensationTransferRequest": {
+                  "fields": {
+                    "transfer_id": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "GetCompensationTransferResponse": {
+                  "fields": {
+                    "transfer_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "compensation_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "amount": {
+                      "type": "int64",
+                      "id": 3
+                    },
+                    "status": {
+                      "type": "CompensationTransferStatus",
+                      "id": 4
+                    },
+                    "failure_reason": {
+                      "type": "string",
+                      "id": 5
+                    }
+                  }
+                },
+                "GetReconciledLedgerDayRequest": {
+                  "fields": {
+                    "report_date": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "ReconciledLedgerEvent": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "approved_count": {
+                      "type": "int64",
+                      "id": 2
+                    },
+                    "approved_amount": {
+                      "type": "int64",
+                      "id": 3
+                    },
+                    "refunded_count": {
+                      "type": "int64",
+                      "id": 4
+                    },
+                    "refunded_amount": {
+                      "type": "int64",
+                      "id": 5
+                    }
+                  }
+                },
+                "GetReconciledLedgerDayResponse": {
+                  "fields": {
+                    "reconciled": {
+                      "type": "bool",
+                      "id": 1
+                    },
+                    "events": {
+                      "rule": "repeated",
+                      "type": "ReconciledLedgerEvent",
                       "id": 2
                     }
                   }

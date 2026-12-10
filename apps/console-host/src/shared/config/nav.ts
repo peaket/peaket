@@ -21,14 +21,15 @@ type Key =
   | 'partners'
   | 'scanner-devices'
   | 'accounts'
-  | 'notices';
+  | 'notices'
+  | 'notification-templates';
 
 const ALL: Record<ConsoleRole, readonly Key[]> = {
-  viewer: ['dashboard', 'commands', 'audit', 'compliance', 'cancellations', 'sale-reviews', 'settlements', 'scanner-devices', 'notices'],
-  operator: ['dashboard', 'commands', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'sale-reviews', 'settlements', 'partners', 'scanner-devices', 'accounts', 'notices'],
-  commander: ['dashboard', 'commands', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'sale-reviews', 'settlements', 'partners', 'scanner-devices', 'accounts', 'notices'],
-  cs_agent: ['dashboard', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review', 'sale-reviews', 'partners'],
-  cs_lead: ['dashboard', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review', 'sale-reviews', 'partners'],
+  viewer: ['dashboard', 'commands', 'audit', 'compliance', 'cancellations', 'sale-reviews', 'settlements', 'scanner-devices', 'notices', 'notification-templates'],
+  operator: ['dashboard', 'commands', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'sale-reviews', 'settlements', 'partners', 'scanner-devices', 'accounts', 'notices', 'notification-templates'],
+  commander: ['dashboard', 'commands', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'sale-reviews', 'settlements', 'partners', 'scanner-devices', 'accounts', 'notices', 'notification-templates'],
+  cs_agent: ['dashboard', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review', 'sale-reviews', 'partners', 'notification-templates'],
+  cs_lead: ['dashboard', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review', 'sale-reviews', 'partners', 'notification-templates'],
 };
 
 /** 메뉴 항목(화면 경로는 router.tsx의 경로 표와 같다). 목업 회차의 요청·공연 ID를 채운 주소다 */
@@ -49,13 +50,14 @@ const ITEMS: Record<Key, { label: string; href: string; icon: string; badge?: { 
   'scanner-devices': { label: '스캐너 기기', href: '/scanner-devices', icon: 'device' },
   accounts: { label: '계정·세션', href: '/accounts', icon: 'key' },
   notices: { label: '공지 관리', href: '/notices', icon: 'megaphone' },
+  'notification-templates': { label: '알림 템플릿', href: '/notifications/templates', icon: 'bell' },
 };
 
 const GROUPS: { title?: string; keys: Key[] }[] = [
   { keys: ['dashboard', 'commands', 'audit', 'compliance', 'investigations'] },
   { title: 'CS·승인', keys: ['cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review'] },
   { title: '판매·정산', keys: ['sale-reviews', 'settlements', 'partners'] },
-  { title: '현장·계정', keys: ['scanner-devices', 'accounts', 'notices'] },
+  { title: '현장·계정', keys: ['scanner-devices', 'accounts', 'notices', 'notification-templates'] },
 ];
 
 /** 지정이 있어야 보이는 메뉴(역할 표 ALL과 따로 본다) */

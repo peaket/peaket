@@ -1,0 +1,558 @@
+{
+  "version": "v1",
+  "features": {
+    "F-01-1": {
+      "class": "release",
+      "reason": "기록 9b0cb8900, 계획 docs/review/plans/F-01-1.md"
+    },
+    "F-01-2": {
+      "class": "release",
+      "reason": "R-786, fbfa9cd49, 계획 docs/review/plans/F-01-2.md"
+    },
+    "F-01-3": {
+      "class": "release",
+      "reason": "기록 1814fb236, 계획 docs/review/plans/F-01-3.md"
+    },
+    "F-01-4": {
+      "class": "release",
+      "reason": "기록 da2a69564, 계획 docs/review/plans/F-01-4.md"
+    },
+    "F-01-5": {
+      "class": "release",
+      "reason": "기록 bd537ea58, ADR-0382, 계획 docs/review/plans/F-01-5.md"
+    },
+    "F-01-6": {
+      "class": "release",
+      "reason": "R-806, a03e64747, 기록 c62578dec. BUILD_ORDER는 진행이나 develop에 합쳐짐"
+    },
+    "F-01-7": {
+      "class": "release",
+      "reason": "R-807, a5471bf23, 기록 c62578dec. BUILD_ORDER는 진행이나 develop에 합쳐짐"
+    },
+    "F-01-8": {
+      "class": "frozen-local",
+      "reason": "v1 제외(법정): 법정 접속기록 전용 저장소·보존. ADR-0373 동결."
+    },
+    "F-01-9": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-01-10": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-01-11": {
+      "class": "frozen-local",
+      "reason": "v1 계약 밖: 2026-12-04 다시 나눔(ADR-0418)으로 더한 행. 로컬 트랙에서 개발."
+    },
+    "F-01-12": {
+      "class": "frozen-local",
+      "reason": "v1 계약 밖: 2026-12-04 다시 나눔(ADR-0418)으로 더한 행. 로컬 트랙에서 개발."
+    },
+    "F-02-1": {
+      "class": "release",
+      "reason": "R-779, 76f31ce6c, 계획 docs/review/plans/F-02-1.md"
+    },
+    "F-02-2": {
+      "class": "release",
+      "reason": "R-790, 5a06f93c2, 계획 docs/review/plans/F-02-2.md"
+    },
+    "F-02-3": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-02-4": {
+      "class": "frozen-local",
+      "reason": "v1 제외(법정): 접속기록 전용 저장소·보존 만료 파기. ADR-0373 동결."
+    },
+    "F-02-5": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-02-6": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): AWS WAF·S3 실제 연결. 포트·가짜만 로컬 트랙."
+    },
+    "F-02-7": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): KMS 2인 서명 런북 CLI."
+    },
+    "F-02-8": {
+      "class": "release",
+      "reason": "R-997, kind 3/3(2026-12-10, docs/review/measurements/F-02-8.json), R-1001 차트 값. F-02-1의 배포 차트 몫."
+    },
+    "F-03-1": {
+      "class": "release",
+      "reason": "R-788, 52d465c5b, 계획 docs/review/plans/F-03-1.md. BUILD_ORDER는 진행이나 합쳐짐"
+    },
+    "F-03-2": {
+      "class": "release",
+      "reason": "R-789, 0e7bd6360, 계획 docs/review/plans/F-03-2.md. BUILD_ORDER는 진행이나 합쳐짐"
+    },
+    "F-03-3": {
+      "class": "release",
+      "reason": "R-798, fdb210c44, ADR-0371, 계획 docs/review/plans/F-03-3.md"
+    },
+    "F-03-4": {
+      "class": "release",
+      "reason": "R-799, 3bfeeaa9c·5a6a92240, 계획 docs/review/plans/F-03-4.md. gate 통과: T13~T16 5/5(c1e372255·a5ef8b251), 브라우저 확인 OPS-390(ce291b990), ops Outbox 일 파티션 고침(05137b903)"
+    },
+    "F-03-5": {
+      "class": "frozen-local",
+      "reason": "동결(범위): F-03-4 gate 뒤 공지·홈 구성."
+    },
+    "F-03-6": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-03-7": {
+      "class": "frozen-local",
+      "reason": "v1 제외(법정): 감사·리플레이·법정 조치 화면. F-03-4 gate 뒤."
+    },
+    "F-03-8": {
+      "class": "frozen-local",
+      "reason": "v1 제외(법정): 수사기관·신고기관 제출 자료 추출(FR-034, POL-025). 2026-12-05 소유자 결정으로 더한 행. 로컬 트랙에서 개발."
+    },
+    "F-03-9": {
+      "class": "frozen-local",
+      "reason": "v1 제외(법정): 접속기록 월 점검 보고 요약(FR-064, 개인정보의 안전성 확보조치 기준 제8조). 2026-12-05 소유자 결정으로 더한 행. 로컬 트랙에서 개발."
+    },
+    "F-04-1": {
+      "class": "release",
+      "reason": "R-791, 3f29786e7, 계획 docs/review/plans/F-04-1.md"
+    },
+    "F-04-2": {
+      "class": "release",
+      "reason": "기록 16f5e13a6, ADR-0357, 계획 docs/review/plans/F-04-2.md"
+    },
+    "F-04-3": {
+      "class": "release",
+      "reason": "R-792, 511160d18, 계획 docs/review/plans/F-04-3.md"
+    },
+    "F-04-4": {
+      "class": "release",
+      "reason": "R-801, abcde71c1, 계획 docs/review/plans/F-04-4.md"
+    },
+    "F-04-5": {
+      "class": "release",
+      "reason": "R-802, 4e612257e, 계획 docs/review/plans/F-04-5.md"
+    },
+    "F-04-6": {
+      "class": "release",
+      "reason": "R-805, 2551627bd, 계획 docs/review/plans/F-04-6.md"
+    },
+    "F-04-7": {
+      "class": "release",
+      "reason": "R-808, 994c1ab2d, 계획 docs/review/plans/F-04-7.md"
+    },
+    "F-04-8": {
+      "class": "release",
+      "reason": "계획 docs/review/plans/F-04-8.md §10. 2026-11-25 측정: 30k 불가, hash 10분 안정 한계 5k(신선도 p95 3,744ms·누락 0). 병목 ops-rt 단일 핫 파티션. V-T19 ①②③ 미통과, v1 30k 수치 주장 제외."
+    },
+    "F-04-9": {
+      "class": "frozen-local",
+      "reason": "v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙."
+    },
+    "F-04-10": {
+      "class": "frozen-local",
+      "reason": "v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙."
+    },
+    "F-04-11": {
+      "class": "frozen-local",
+      "reason": "v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙."
+    },
+    "F-04-12": {
+      "class": "frozen-local",
+      "reason": "v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙."
+    },
+    "F-04-13": {
+      "class": "frozen-local",
+      "reason": "v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙."
+    },
+    "F-04-14": {
+      "class": "frozen-local",
+      "reason": "v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙."
+    },
+    "F-04-15": {
+      "class": "frozen-local",
+      "reason": "v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙."
+    },
+    "F-04-16": {
+      "class": "frozen-local",
+      "reason": "v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙."
+    },
+    "F-04-17": {
+      "class": "frozen-local",
+      "reason": "v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙."
+    },
+    "F-04-18": {
+      "class": "frozen-local",
+      "reason": "v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙."
+    },
+    "F-04-19": {
+      "class": "frozen-local",
+      "reason": "v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙."
+    },
+    "F-04-20": {
+      "class": "release",
+      "reason": "R-797, 8d0b58848, 계획 docs/review/plans/F-04-20.md"
+    },
+    "F-04-21": {
+      "class": "frozen-local",
+      "reason": "v1 계약 밖: 2026-12-04 다시 나눔(ADR-0418)으로 더한 행. 로컬 트랙에서 개발."
+    },
+    "F-04-22": {
+      "class": "frozen-local",
+      "reason": "v1 계약 밖: 2026-12-08 소유자 결정으로 더한 행(단계 줄 OPS-190 남은 몫). 로컬 트랙에서 개발."
+    },
+    "F-05-1": {
+      "class": "release",
+      "reason": "R-787, 계획 docs/review/plans/F-05-1.md. GAT-020 Android 월렛 QR·새로고침·PWA 설치 통과(9914e4718), PC 키 증명 측정 af63e511b. 키 증명 v1 미채택, 기존 QR·부스 재발급 유지. iPhone Safari·홈 화면·실제 스캐너는 소유자 보류로 v1 위험 수용"
+    },
+    "F-05-2": {
+      "class": "release",
+      "reason": "R-810, ba4c523da, reflow c3175c7b5(닫힘), ADR-0383, 계획 docs/review/plans/F-05-2.md"
+    },
+    "F-05-3": {
+      "class": "release",
+      "reason": "R-812, 9440db38d, ADR-0385, 계획 docs/review/plans/F-05-3.md"
+    },
+    "F-05-4": {
+      "class": "release",
+      "reason": "R-809, 994c1ab2d, 계획 docs/review/plans/F-05-4.md. GAT-140 브라우저 확인(2026-11-24, f8dddf7be): ?live=1 결함 재현·고침, scanner-scan 20/20·scanner 159/159. 실제 카메라·휴대폰 QR·실서비스 조합은 남은 위험"
+    },
+    "F-05-5": {
+      "class": "release",
+      "reason": "R-800, 55d562471, 계획 docs/review/plans/F-05-5.md"
+    },
+    "F-05-6": {
+      "class": "release",
+      "reason": "R-811, a752f1456, 계획 docs/review/plans/F-05-6.md"
+    },
+    "F-05-7": {
+      "class": "release",
+      "reason": "R-782, b20bdd44f, 계획 docs/review/plans/F-05-7.md"
+    },
+    "F-05-8": {
+      "class": "frozen-local",
+      "reason": "동결(범위): 찜 목록·CS 모바일·당일 입장 탭. F-05-7 뒤."
+    },
+    "F-05-9": {
+      "class": "frozen-local",
+      "reason": "동결(범위): K10 측정·블로그. 측정 창 밖."
+    },
+    "F-05-11": {
+      "class": "frozen-local",
+      "reason": "v1 제외(동결 선행): F-05-2 뒤 양도 거절·알림, F-06-1 동결에 종속."
+    },
+    "F-05-12": {
+      "class": "frozen-local",
+      "reason": "동결(범위): F-05-6·F-05-4 뒤 부스 재발급·SCR-052."
+    },
+    "F-05-10": {
+      "class": "frozen-local",
+      "reason": "동결(범위): 스캐너 워커·앱 판. F-05-4 계획에서 분리."
+    },
+    "F-06-1": {
+      "class": "frozen-local",
+      "reason": "v1 제외(CS·법정): 알림 발송은 대행사 계약·VAPID 운영 키가 필요(F-06-6)."
+    },
+    "F-06-2": {
+      "class": "release",
+      "reason": "R-783, d2c11542e, ADR-0364, 계획 docs/review/plans/F-06-2.md"
+    },
+    "F-06-3": {
+      "class": "frozen-local",
+      "reason": "v1 제외(CS·법정): 1/2인 승인·예외 환불·미성년자 취소."
+    },
+    "F-06-4": {
+      "class": "frozen-local",
+      "reason": "v1 제외(CS·법정): 예매 제한·FRAUD_CASE 소명."
+    },
+    "F-06-5": {
+      "class": "frozen-local",
+      "reason": "v1 제외(CS·법정): 팬 조회·문의·계좌번호 탐지."
+    },
+    "F-06-7": {
+      "class": "release",
+      "reason": "R-793, c8dcd468d, ADR-0364, 계획 docs/review/plans/F-06-7.md"
+    },
+    "F-06-8": {
+      "class": "frozen-local",
+      "reason": "v1 제외(CS·법정): 예매 확정 알림. ADR-0393 동결 해제로 개발 대상."
+    },
+    "F-06-9": {
+      "class": "frozen-local",
+      "reason": "v1 제외(CS·법정): 알림톡·문자 대체. ADR-0393 동결 해제로 개발 대상."
+    },
+    "F-06-10": {
+      "class": "release",
+      "reason": "SCR-072(941b1cf76), 알림함 API·화면."
+    },
+    "F-06-11": {
+      "class": "frozen-local",
+      "reason": "v1 제외(CS·법정): 템플릿 심사. ADR-0393 동결 해제로 개발 대상."
+    },
+    "F-06-6": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): 운영 메일·문자 대행사·VAPID 운영 키. 실발송은 대행사 계약 뒤(T4, ADR-0410)."
+    },
+    "F-07-2": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-07-3": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-07-4": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-07-5": {
+      "class": "release",
+      "reason": "R-781, f0c0206da, ADR-0368, 계획 docs/review/plans/F-07-5.md"
+    },
+    "F-07-6": {
+      "class": "release",
+      "reason": "R-796, 5b97be5d6, ADR-0369, 계획 docs/review/plans/F-07-6.md"
+    },
+    "F-07-7": {
+      "class": "release",
+      "reason": "R-803, 8254a83fc, ADR-0370, 계획 docs/review/plans/F-07-7.md"
+    },
+    "F-07-8": {
+      "class": "release",
+      "reason": "R-804, 82ba112c8, ADR-0380, 계획 docs/review/plans/F-07-8.md"
+    },
+    "F-07-9": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-07-10": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-07-11": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-07-12": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-07-13": {
+      "class": "frozen-local",
+      "reason": "v1 제외(동결 선행): F-09-6 관리 TOTP·세션 동결에 종속."
+    },
+    "F-07-15": {
+      "class": "frozen-local",
+      "reason": "동결(범위): F-07-8 뒤 화면·문구. F-08-7 데모에 필요하면 그 행만."
+    },
+    "F-07-16": {
+      "class": "frozen-local",
+      "reason": "v1 제외(법정): 공연예술통합전산망 전송(공연법, FR-054). 실제 연동 규격·계정은 운영기관에서 받는다(T4). 2026-12-04 다시 나눔(ADR-0418)으로 더한 행. 로컬 트랙에서 개발."
+    },
+    "F-08-1": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-08-2": {
+      "class": "release",
+      "reason": "계획 docs/review/plans/F-08-2.md. 창 1·2 측정: X₁=800, N=1 무효, E(N) 0.25(기준 0.9), 외삽 31.25배, V-T4 판정 못 함, V-T5 표 대조 완료. v1 100만 수치 주장 제외."
+    },
+    "F-08-3": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-08-4": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-08-5": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-08-6": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-08-7": {
+      "class": "release",
+      "reason": "계획 docs/review/plans/F-08-7.md. 2026-11-25 산출물: docs/onboarding.md, F-08-7-demo-script.md(대본·장면표·숫자 카드), RFC 3건 정본 대조, 블로그 10편 목차. 2026-12-02 최종 재생 `all --scenarios S1,S7 --video` 2/2 통과(S1 4/4·S7 3/3 확인), A1~A3 통과(docs/review/measurements/F-08-7-demo.md). A4 3~8분 편집본·게시는 소유자 몫(ADR-0418)."
+    },
+    "F-08-8": {
+      "class": "release",
+      "reason": "계획 docs/review/plans/F-08-8.md. 창 1·2: K7 ② 불변식 3회 PASS(이중 결제·좌석 누수 0), K1/K2/K7 ① 유효 실행 부족. v1 K 수치 제한, V-T19 미통과."
+    },
+    "F-08-9": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-08-10": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-08-11": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-08-12": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-08-13": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-08-14": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-08-15": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-09-1": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): 클라우드 스테이징 Terraform·providers lock 소유자 결정(막힘)."
+    },
+    "F-09-2": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): 마이그레이션 도구·릴리스 플래그는 배포 환경이 있어야 한다."
+    },
+    "F-09-3": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): Aurora·MSK·Redis 관리형 설정."
+    },
+    "F-09-4": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): TLS·KMS·CloudFront·WAF 실제 연결."
+    },
+    "F-09-6": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): gw-ops IP/VPN·DAST·관리 계정."
+    },
+    "F-09-8": {
+      "class": "frozen-local",
+      "reason": "동결(범위): 구간 5 인프라. 측정에 kind가 필요하면 클러스터 재가동 몫만. 2026-11-26 동결 로컬: 예약 셋·kind 재가동·장부 재확인, DAST·야간 성능 잔여."
+    },
+    "F-09-9": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): 실제 엣지 KVS·KMS 키는 클라우드 계정 뒤(T4, ADR-0234·0410)."
+    },
+    "F-09-10": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): KEDA·Karpenter·Argo Rollouts 클러스터 설정."
+    },
+    "F-09-11": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): 카나리 분석·그림자 계산 클러스터 설정."
+    },
+    "F-09-12": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): 면접 기간에만 켜는 데모 배포라 v1 출시 계약에 넣지 않는다(ADR-0410·0325)."
+    },
+    "F-10-1": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. 2026-11-26 계획·시험 시작(`docs/review/plans/F-10-1.md`)."
+    },
+    "F-10-2": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-11-1": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): 봇 시뮬레이터를 만들지 않고 K6는 소유자 결정으로 하지 않는다(2026-12-03 OPEN[23] (다), 결정 문구는 'T4 미실행으로 닫는다')."
+    },
+    "F-11-2": {
+      "class": "frozen-local",
+      "reason": "동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발."
+    },
+    "F-11-3": {
+      "class": "frozen-local",
+      "reason": "v1 제외(외부 계정): 봇 시뮬레이터 12칸을 만들지 않는다(소유자 결정 2026-12-03, OPEN[23] (다))."
+    }
+  },
+  "gates": [],
+  "frozen": [
+    "F-01-8",
+    "F-01-9",
+    "F-01-10",
+    "F-01-11",
+    "F-01-12",
+    "F-02-3",
+    "F-02-4",
+    "F-02-5",
+    "F-02-6",
+    "F-02-7",
+    "F-03-5",
+    "F-03-6",
+    "F-03-7",
+    "F-03-8",
+    "F-03-9",
+    "F-04-9",
+    "F-04-10",
+    "F-04-11",
+    "F-04-12",
+    "F-04-13",
+    "F-04-14",
+    "F-04-15",
+    "F-04-16",
+    "F-04-17",
+    "F-04-18",
+    "F-04-19",
+    "F-04-21",
+    "F-04-22",
+    "F-05-8",
+    "F-05-9",
+    "F-05-11",
+    "F-05-12",
+    "F-05-10",
+    "F-06-1",
+    "F-06-3",
+    "F-06-4",
+    "F-06-5",
+    "F-06-6",
+    "F-06-8",
+    "F-06-9",
+    "F-06-11",
+    "F-07-2",
+    "F-07-3",
+    "F-07-4",
+    "F-07-9",
+    "F-07-10",
+    "F-07-11",
+    "F-07-12",
+    "F-07-13",
+    "F-07-15",
+    "F-07-16",
+    "F-08-1",
+    "F-08-3",
+    "F-08-4",
+    "F-08-5",
+    "F-08-6",
+    "F-08-9",
+    "F-08-10",
+    "F-08-11",
+    "F-08-12",
+    "F-08-13",
+    "F-08-14",
+    "F-08-15",
+    "F-09-1",
+    "F-09-2",
+    "F-09-3",
+    "F-09-4",
+    "F-09-6",
+    "F-09-8",
+    "F-09-9",
+    "F-09-10",
+    "F-09-11",
+    "F-09-12",
+    "F-10-1",
+    "F-10-2",
+    "F-11-1",
+    "F-11-2",
+    "F-11-3"
+  ]
+}

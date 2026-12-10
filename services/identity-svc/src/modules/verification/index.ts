@@ -2,5 +2,21 @@
 export { VerificationModule, type VerificationModuleOptions } from './verification.module.js';
 export { TestVerificationProvider } from './adapters/test-verification-provider.js';
 export { HmacIdentityHashers } from './adapters/hmac-identity-hashers.js';
+export { KmsIdentityHashers, kmsMacClient } from './adapters/kms-identity-hashers.js';
+export { assertKeyVersions } from './application/key-versions.js';
+export { VERIFICATION_STORE, type VerificationStore } from './domain/ports.js';
 export { unavailableHashers, unavailableProvider } from './adapters/unavailable-verification.js';
 export { VERIFICATION_PROVIDER_ENV } from './adapters/test-verification-provider.js';
+export { DrizzleVerificationStore } from './adapters/db/drizzle-verification-store.js';
+export { VerificationEraser } from './adapters/verification-eraser.js';
+export { SetRestrictedCiHold } from './application/set-restricted-ci-hold.js';
+export { restrictedCiHoldHandlers } from './inbound/restricted-ci-hold.grpc.js';
+export { CheckReverification } from './application/check-reverification.js';
+export { reverificationCheckHandlers } from './inbound/reverification.grpc.js';
+export { boothReverificationHandlers } from './inbound/booth-reverification.grpc.js';
+export { StartBoothReverification } from './application/start-booth-reverification.js';
+export { VerifyBoothReverification } from './application/verify-booth-reverification.js';
+export { BOOTH_REVERIFICATIONS, type BoothReverificationStore } from './domain/ports.js';
+export { parsePidRotationArgs, PidRotation, PidRotationError } from './application/pid-rotation.js';
+
+export { HttpMinorContractOrders } from './adapters/http-minor-contract-orders.js';

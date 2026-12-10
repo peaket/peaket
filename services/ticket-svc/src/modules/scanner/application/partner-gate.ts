@@ -1,0 +1,135 @@
+// 파트너 현장 운영 조회(SCR-037, openapi getPartnerEventGateStatus·listPartnerEventFlags) 쓰임새.
+// 테넌트 확인은 core-svc 회차 판매 설정의 promoterId로만 한다(경로·본문 값을 믿지 않는다, ADR-0172).
+// 없는 회차와 다른 파트너의 회차는 같은 404다. 응답에는 사람을 가리키는 값(계정·세션·IP·이메일)을 싣지 않는다.
+import type { Clock } from '@peaket/platform';
+import { assertFlagCursor, assertFlagLimit, ScannerGateInputError } from '../domain/scanner-gate.js';
+import type { PartnerGateFlagPage, PartnerGateStatusView, PartnerGateSummary } from '../domain/partner-gate.js';
+import { PartnerGateNotFound } from '../domain/partner-gate.js';
+import type { ScannerDeviceStore, ScannerEventPolicy, ScannerEventPolicyProvider, ScannerGateStore, ScannerShiftStore } from '../domain/ports.js';
+import { assertShiftEventId } from '../domain/scanner-shift.js';
+
+/** 회차 요약을 다시 읽기 전에 쓰는 시간. 화면은 10초 [가정]마다 갱신한다(SCR-037) */
+export const PARTNER_GATE_SUMMARY_TTL_MS = 5_000;
+
+/** 이 목록이 만든 불투명 커서의 모양([생성 시각, 표시 ID]). 틀리면 400이다(다른 목록의 커서를 그대로 쓰는 실수) */
+function assertPartnerFlagCursor(raw: unknown): string | undefined {
+  const cursor = assertFlagCursor(raw);
+  if (cursor === undefined) return undefined;
+  try {
+    const v: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'number' && Number.isSafeInteger(v[0]) && typeof v[1] === 'string' && v[1] !== '') return cursor;
+  } catch {
+    // 아래에서 400으로 닫는다
+  }
+  throw new ScannerGateInputError('CURSOR');
+}
+
+export interface PartnerGateDeps {
+  gate: ScannerGateStore;
+  shifts: Pick<ScannerShiftStore, 'placementsOf' | 'readinessOf'>;
+  devices: Pick<ScannerDeviceStore, 'findById'>;
+  /** core-svc 회차 판매 설정. 없으면 모든 요청을 404로 닫는다(회차 소유를 확인할 수 없으므로) */
+  policy?: ScannerEventPolicyProvider;
+  clock: Clock;
+  /** 집계 캐시 수명(ms). 기본 5초 */
+  summaryTtlMs?: number;
+}
+
+export class PartnerGate {
+  readonly #summaryTtlMs: number;
+  readonly #summaryCache = new Map<string, { until: number; value: PartnerGateSummary }>();
+  readonly #loading = new Map<string, Promise<PartnerGateSummary>>();
+
+  constructor(private readonly d: PartnerGateDeps) {
+    this.#summaryTtlMs = d.summaryTtlMs ?? PARTNER_GATE_SUMMARY_TTL_MS;
+  }
+
+  /** GET /v1/partner/events/{eventId}/gate-status. 기기·배치·준비, 구역별 입장, 거부 사유, 이상 표시 수, 마감 상태 */
+  async status(i: { eventIdRaw: unknown; tenantId: string }): Promise<PartnerGateStatusView> {
+    const eventId = assertShiftEventId(i.eventIdRaw);
+    await this.#assertOwned(eventId, i.tenantId);
+    const placements = await this.d.shifts.placementsOf(eventId);
+    const devices: PartnerGateStatusView['devices'] = [];
+    for (const placement of placements) {
+      const device = await this.d.devices.findById(placement.deviceId);
+      // 기기 원장이 지워진 배치(보존 삭제 등)는 이름을 알 수 없으므로 싣지 않는다
+      if (!device) continue;
+      const readiness = await this.d.shifts.readinessOf(eventId, placement.deviceId);
+      devices.push({
+        deviceId: placement.deviceId,
+        name: device.name,
+        placement: { gateZone: placement.gateZone, mode: placement.mode, version: placement.version },
+        ready: readiness !== undefined,
+        ...(readiness !== undefined
+          ? {
+              packageSeq: readiness.packageSeq,
+              lastSyncAt: new Date(readiness.reportedAtMs).toISOString(),
+              pendingUploads: readiness.pendingUploads,
+            }
+          : { pendingUploads: 0 }),
+      });
+    }
+    const summary = await this.#summaryOf(eventId);
+    // staffLoggedIn(스캐너 세션)은 identity 데이터이고 ticket-svc에 세션 조회 포트가 아직 없다.
+    // 계약에서 선택 칸 [가정]이라, 모르는 값을 false로 단정하지 않고 싣지 않는다.
+    return {
+      devices,
+      entriesByZone: summary.entriesByZone,
+      rejectsByReason: summary.rejectsByReason,
+      openFlags: summary.openFlags,
+      boothCount: summary.boothCount,
+      overrideCount: summary.overrideCount,
+      ...(summary.entryClosedAtMs !== undefined ? { entryClosedAt: new Date(summary.entryClosedAtMs).toISOString() } : {}),
+    };
+  }
+
+  /** GET /v1/partner/events/{eventId}/flags. 최근 순·커서. 회차의 모든 이상 표시(사후 검토 표시 포함) */
+  async flags(i: { eventIdRaw: unknown; tenantId: string; cursor: unknown; limit: unknown }): Promise<PartnerGateFlagPage> {
+    const eventId = assertShiftEventId(i.eventIdRaw);
+    await this.#assertOwned(eventId, i.tenantId);
+    const cursor = assertPartnerFlagCursor(i.cursor);
+    const page = await this.d.gate.listFlags({
+      eventId,
+      ...(cursor !== undefined ? { cursor } : {}),
+      limit: assertFlagLimit(i.limit),
+    });
+    // 계약은 nextCursor를 string|null로 적는다(openapi GateFlagPage). 더 없으면 null이다
+    return { items: page.items, nextCursor: page.nextCursor ?? null };
+  }
+
+  /** 회차가 이 파트너의 것인가. core가 모르거나(없는 회차) 다른 판매자면 같은 404다 */
+  async #assertOwned(eventId: string, tenantId: string): Promise<void> {
+    let policy: ScannerEventPolicy | undefined;
+    try {
+      policy = await this.d.policy?.get(eventId);
+    } catch {
+      policy = undefined;
+    }
+    if (!policy || policy.promoterId !== tenantId) throw new PartnerGateNotFound();
+  }
+
+  /** 집계는 회차가 크면 비싸므로 5초 [가정] 캐시한다(같은 회차의 동시 요청은 한 번만 읽는다) */
+  async #summaryOf(eventId: string): Promise<PartnerGateSummary> {
+    const now = this.d.clock.now();
+    const hit = this.#summaryCache.get(eventId);
+    if (hit && now < hit.until) return hit.value;
+    let loading = this.#loading.get(eventId);
+    if (!loading) {
+      loading = this.d.gate
+        .gateSummary(eventId)
+        .then((value) => {
+          this.#summaryCache.delete(eventId);
+          this.#summaryCache.set(eventId, { until: this.d.clock.now() + this.#summaryTtlMs, value });
+          while (this.#summaryCache.size > 4096) {
+            const oldest = this.#summaryCache.keys().next().value;
+            if (oldest === undefined) break;
+            this.#summaryCache.delete(oldest);
+          }
+          return value;
+        })
+        .finally(() => this.#loading.delete(eventId));
+      this.#loading.set(eventId, loading);
+    }
+    return loading;
+  }
+}

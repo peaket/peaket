@@ -1,0 +1,244 @@
+// 파트너 배송·반품 처리 유스케이스(SCR-023, FR-024·064, POL-016·023·037, BUILD_ORDER BAT-610 잔여).
+// 테넌트는 인증 가드가 준 promoterId만 쓰고, 남의 주문·항목은 없는 것과 같은 404다.
+// 금액은 세지 않고 주문 행의 수량·상태만 센다(화면 계약 PartnerMerchOrderStatsPage에 금액 칸이 없다).
+import type { Clock, IdempotencyRequest } from '@peaket/platform';
+import type { MerchItemStatus } from '../domain/merch.js';
+import { merchItemStateConflict, orderNotFound, preconditionFailed, preconditionRequired, reauthRequired, reauthUnavailable, voucherUnavailable } from '../domain/merch-order.js';
+import {
+  itemRangeOf,
+  optionSummaryOf,
+  parseShipmentCsv,
+  recipientOf,
+  retentionEnded,
+  statsRangeOf,
+  trackingPartsOf,
+  voucherOrderIdOf,
+  type PartnerItemRow,
+  type PartnerItemState,
+  type PartnerPickupResult,
+  type PartnerStats,
+  type ShipmentImportResult,
+} from '../domain/merch-partner.js';
+import { deliveryExportFile, type DeliveryExportFile, type DeliveryExportFormat, type DeliveryExportRow } from '../domain/merch-partner-export.js';
+import type { MerchPartnerExportReauth, MerchPartnerStore } from '../domain/merch-partner-ports.js';
+import { ReauthUnavailable } from '../domain/merch-ports.js';
+import type { ShopLogger } from './shop-signals.js';
+import { silentShopLogger } from './shop-signals.js';
+
+export interface MerchPartnerDeps {
+  store: MerchPartnerStore;
+  clock: Clock;
+  logger?: ShopLogger;
+  /** 교환권 HMAC 열쇠. 없으면 현장 수령 확인이 503 */
+  voucherKey?: string | undefined;
+  /** 명단 내려받기 재인증. 없으면 늘 403 */
+  reauth?: MerchPartnerExportReauth | undefined;
+}
+
+export interface MerchPartnerActor {
+  accountId: string;
+  sessionId: string;
+  role: string;
+  /** 접속기록용 클라이언트 IP 원문 */
+  clientIp: string;
+}
+
+export interface PartnerItemsQuery {
+  status?: readonly string[] | undefined;
+  fulfillment?: 'DELIVERY' | 'PICKUP' | 'WALLET' | undefined;
+  productId?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  cursor?: string | undefined;
+  limit: number;
+}
+
+export interface PartnerStatsQueryInput {
+  from?: string | undefined;
+  to?: string | undefined;
+  linkedProductionId?: string | undefined;
+  cursor?: string | undefined;
+  limit: number;
+}
+
+export interface DeliveryExportInput {
+  reason: string;
+  format: DeliveryExportFormat;
+  status?: readonly string[] | undefined;
+  productId?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
+export class MerchPartner {
+  readonly #log: ShopLogger;
+
+  constructor(private readonly d: MerchPartnerDeps) {
+    this.#log = d.logger ?? silentShopLogger;
+  }
+
+  /** 통계(개인정보 없음). 기간은 KST 날짜이고 없으면 최근 30일, 92일을 넘으면 400 */
+  async stats(promoterId: string, q: PartnerStatsQueryInput): Promise<PartnerStats> {
+    const nowMs = this.d.clock.now();
+    const range = statsRangeOf({ ...(q.from === undefined ? {} : { from: q.from }), ...(q.to === undefined ? {} : { to: q.to }) }, nowMs);
+    return this.d.store.stats({
+      promoterId,
+      ...range,
+      ...(q.linkedProductionId === undefined ? {} : { linkedEventId: q.linkedProductionId.toLowerCase() }),
+      ...(q.cursor === undefined ? {} : { cursor: q.cursor }),
+      limit: q.limit,
+    });
+  }
+
+  /** 배송·반품 처리 목록. 받는 분은 가린 값만 싣고 주소는 싣지 않는다 */
+  async items(promoterId: string, q: PartnerItemsQuery) {
+    const nowMs = this.d.clock.now();
+    const range = itemRangeOf({ ...(q.from === undefined ? {} : { from: q.from }), ...(q.to === undefined ? {} : { to: q.to }) });
+    const page = await this.d.store.itemPage({
+      promoterId,
+      ...(q.status === undefined || q.status.length === 0 ? {} : { status: q.status as MerchItemStatus[] }),
+      ...(q.fulfillment === undefined ? {} : { fulfillment: q.fulfillment }),
+      ...(q.productId === undefined ? {} : { productId: q.productId.toLowerCase() }),
+      ...range,
+      ...(q.cursor === undefined ? {} : { cursor: q.cursor }),
+      limit: q.limit,
+    });
+    return { items: page.items.map((row) => itemViewOf(row, nowMs)), nextCursor: page.nextCursor };
+  }
+
+  /** 송장 등록·고치기(If-Match 필수). 없는 항목·남의 항목 404, 잘못된 상태 409, 판이 다르면 412 */
+  async shipment(promoterId: string, itemId: string, body: { carrier: string; trackingNo: string }, ifMatch: string | undefined): Promise<PartnerItemState> {
+    if (ifMatch === undefined) throw preconditionRequired();
+    const expectedVersion = versionFromIfMatch(ifMatch);
+    if (expectedVersion === undefined) throw preconditionFailed();
+    const out = await this.d.store.setShipment({
+      promoterId,
+      itemId: itemId.toLowerCase(),
+      carrier: body.carrier,
+      trackingNo: body.trackingNo,
+      expectedVersion,
+      nowMs: this.d.clock.now(),
+    });
+    if (out.kind === 'not-found') throw orderNotFound();
+    if (out.kind === 'state-conflict') throw merchItemStateConflict();
+    if (out.kind === 'version-mismatch') throw preconditionFailed();
+    return out.state;
+  }
+
+  /** 반품 도착 확인(I11). 반품 요청 상태가 아니거나 부가 상품이면 409 */
+  async confirmArrival(promoterId: string, itemId: string, once: IdempotencyRequest): Promise<PartnerItemState> {
+    return this.d.store.receiveArrival(once, { promoterId, itemId: itemId.toLowerCase(), nowMs: this.d.clock.now() });
+  }
+
+  /** 반품 거절(I13, DISPUTED). 거절할 수 있는 상태가 아니거나 환급이 시작됐으면 409 */
+  async rejectArrival(
+    promoterId: string,
+    itemId: string,
+    body: { reasonCode: 'DAMAGED_BY_BUYER' | 'VALUE_LOST_BY_USE'; evidence: string },
+    once: IdempotencyRequest,
+  ): Promise<PartnerItemState> {
+    return this.d.store.rejectArrival(once, { promoterId, itemId: itemId.toLowerCase(), reasonCode: body.reasonCode, evidence: body.evidence, nowMs: this.d.clock.now() });
+  }
+
+  /** 현장 수령 확인. 교환권이 없거나 위조·남의 교환권이면 404, 이미 수령·취소된 주문이면 409 */
+  async pickup(promoterId: string, voucherToken: string, once: IdempotencyRequest): Promise<PartnerPickupResult> {
+    const key = this.d.voucherKey;
+    if (key === undefined || key === '') throw voucherUnavailable();
+    const orderId = voucherOrderIdOf(voucherToken, key);
+    if (orderId === undefined) throw orderNotFound();
+    return this.d.store.pickup(once, { promoterId, orderId, nowMs: this.d.clock.now() });
+  }
+
+  /** 송장 CSV 묶음. 파일 자체를 못 읽으면 422(까닭 detail), 행마다 따로 반영한다 */
+  async importShipments(promoterId: string, bytes: Uint8Array, once: IdempotencyRequest): Promise<ShipmentImportResult> {
+    const rows = parseShipmentCsv(bytes);
+    return this.d.store.importShipments(once, { promoterId, rows, nowMs: this.d.clock.now() });
+  }
+
+  /**
+   * 배송 명단 내려받기(파트너 관리자, 재인증). 배송 완료 뒤 3개월이 지난 건은 빼고, 사유·건수를 남긴다.
+   * @throws ShopProblem 403 reauth-required · 503 reauth-unavailable
+   */
+  async deliveryExport(promoterId: string, actor: MerchPartnerActor, token: string | undefined, body: DeliveryExportInput): Promise<DeliveryExportFile> {
+    if (this.d.reauth === undefined) throw reauthRequired();
+    let ok: boolean;
+    try {
+      ok = await this.d.reauth.verify(token, { accountId: actor.accountId, sessionId: actor.sessionId, promoterId });
+    } catch (e) {
+      if (e instanceof ReauthUnavailable) throw reauthUnavailable();
+      throw e;
+    }
+    if (!ok) throw reauthRequired();
+    const nowMs = this.d.clock.now();
+    const range = itemRangeOf({ ...(body.from === undefined ? {} : { from: body.from }), ...(body.to === undefined ? {} : { to: body.to }) });
+    const rows = await this.d.store.listForExport({
+      promoterId,
+      fulfillment: 'DELIVERY',
+      status: (body.status === undefined || body.status.length === 0 ? ['READY'] : body.status) as MerchItemStatus[],
+      ...(body.productId === undefined ? {} : { productId: body.productId.toLowerCase() }),
+      ...range,
+      limit: Number.MAX_SAFE_INTEGER,
+    });
+    const exportRows: DeliveryExportRow[] = rows
+      .filter((r) => !retentionEnded(r.item.deliveredAt, nowMs))
+      .map((r) => ({
+        orderId: r.item.orderId,
+        productName: r.item.productName,
+        recipientName: r.recipientName ?? '',
+        recipientPhone: r.recipientPhone ?? '',
+        address: r.deliveryAddress ?? '',
+        itemId: r.item.itemId,
+      }));
+    const file = deliveryExportFile(body.format, exportRows, nowMs);
+    this.#log.info(
+      {
+        kind: 'partner-merch-delivery-export',
+        promoterId,
+        accountId: actor.accountId,
+        actorRole: actor.role,
+        clientIp: actor.clientIp,
+        count: exportRows.length,
+        format: body.format,
+        reason: body.reason,
+      },
+      '파트너가 굿즈 배송 명단을 내려받았다(접속기록)',
+    );
+    return file;
+  }
+}
+
+/** 목록 한 줄(openapi PartnerMerchOrderItem). 주소는 싣지 않고 받는 분은 가린 값만 싣는다 */
+export function itemViewOf(row: PartnerItemRow, nowMs: number) {
+  const item = row.item;
+  const tracking = trackingPartsOf(item.trackingNo);
+  return {
+    itemId: item.itemId,
+    orderId: item.orderId,
+    version: row.version,
+    status: item.status,
+    fulfillment: item.fulfillment,
+    productId: item.productId,
+    productName: item.productName,
+    ticketLinked: item.ticketLinked,
+    optionSummary: optionSummaryOf(item),
+    quantity: item.quantity,
+    orderedAt: row.orderedAt.toISOString(),
+    escrow: row.escrow,
+    recipient: recipientOf(row, nowMs),
+    trackingCarrier: tracking.carrier,
+    trackingNo: tracking.number,
+    deliveredAt: item.deliveredAt?.toISOString() ?? null,
+    pickedUpAt: item.pickedUpAt?.toISOString() ?? null,
+    returnReason: (item.returnReason as string | null | undefined) ?? null,
+    returnTrackingNo: item.returnTrackingNo ?? null,
+    returnReceivedAt: item.returnReceivedAt?.toISOString() ?? null,
+  };
+}
+
+/** If-Match(`"7"` 또는 `7`)에서 판을 꺼낸다. 모양이 틀리면 undefined(412) */
+export function versionFromIfMatch(value: string): number | undefined {
+  const m = /^\s*"?(\d{1,12})"?\s*$/.exec(value);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  return Number.isSafeInteger(n) && n >= 1 ? n : undefined;
+}

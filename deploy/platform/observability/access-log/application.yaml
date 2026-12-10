@@ -1,0 +1,25 @@
+# F-01-8 법정 접속기록 작업 CronJob·복원 Job의 Argo CD Application(T3).
+# 실제 동기화는 T4다. 이 파일은 차트 경로와 값 파일만 고정하고, 정적 시험(tools/ci/f01-8-t3.test.mjs)이 읽는다.
+# 차트: deploy/platform/observability/access-log/chart(이 저장소). 값: 같은 차트의 values.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-access-log
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-platform
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: develop
+    path: deploy/platform/observability/access-log/chart
+    helm:
+      releaseName: peaket-access-log
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]

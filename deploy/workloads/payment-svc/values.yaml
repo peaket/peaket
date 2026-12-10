@@ -1,0 +1,42 @@
+# payment-svc 배포 단위 기본 값(docs/devops.md §5.2). 환경 값은 deploy/envs/<환경>/payment-svc.yaml에 둔다.
+name: payment-svc
+
+# 비밀(DB 주소, 내부 토큰, 재인증 Redis·테넌트 Redis 주소)은 env에 두지 않고 Secret(secretEnvFrom)으로 받는다.
+# 테넌트 한도 Redis(BAT-173 리뷰 RV-01): PEAKET_TENANT_REDIS_URL은 세션·캐시 클러스터를 가리키고 재인증 jti Redis(PEAKET_REAUTH_REDIS_URL)와 별개다.
+# staging·prod·demo는 이 값이 없으면 시작하지 않는다. local·ci만 재인증 Redis로 닫힌 대역을 쓴다.
+secretEnvFrom: payment-svc-secrets
+# 지급 묶음 승인은 ops-svc 지급 승인 기록을 대조한다(BAT-625). 환경 값 PEAKET_OPS_HTTP_URL(예: http://ops-svc:8080)이
+# 없으면 approveBatch는 503 dependency-unavailable로 닫고 payout_batch 상태를 바꾸지 않는다(fail-closed).
+
+service:
+  # 새 결제 진입 정지 판정자를 뽑는 Lease(ADR-0105 결정 8, BUILD_ORDER PRF-202). 입력을 읽을 클러스터 Prometheus 주소 PEAKET_PROMETHEUS_URL은 환경 값이다(local·ci 밖에서 없으면 시작이 실패한다, 코드 리뷰)
+  leaderLease: payment-entry-pause
+  # 제어 gRPC 받는 쪽(F-02-1·F-02-8, ADR-0102·0366). 일반 Service가 아니라 헤드리스 payment-svc-control로만 연다
+  control:
+    enabled: true
+    port: 50061
+  env:
+    PEAKET_PAYMENT_CONTROL_GRPC_PORT: "50061"
+  # 종료 유예 105초 [가정](docs/devops.md §6.4 '일반 서비스', docs/features/payment.md §2 '승인 실행기의 첫 구현' '잡기', W9-fix2 PRF-181).
+  # 승인 실행기는 멈출 때 돌던 결제사 호출과 그 뒤 쓰기를 기다린다: preStop 5초 + 실행기가 돌던 호출을 끝내는 최악 87.5초(호출 한도 72초 + 결과 쓰기 3번 × 5초 + 다시 하기 쉬기 0.5초) + 서비스·풀 닫기 여유 약 12.5초.
+  # 차트 기본 30초면 배포·축소 때마다 돌던 승인 호출이 끊겨 결과 모름(UNKNOWN)이 되고 조회로 늦게 확정된다. 릴레이 파드(outboxRelay)는 승인 호출을 하지 않아 기본 30초 그대로다
+  terminationGracePeriodSeconds: 105
+  # 포트원 어댑터를 켜는 환경(PEAKET_PG_PORTONE_SECRET 등을 주는 곳)은 local·ci 밖이면 PEAKET_PG_PORTONE_CHANNEL_PROVIDERS(쓰는 채널 키마다 하위 결제사, JSON)도 환경 값에 꼭 적는다.
+  # 없거나 쓰지 않는 키가 있으면 시작이 실패한다(docs/features/payment.md §2.2 '하위 결제사 검사의 첫 구현', 추천 적용 2026-11-10, BUILD_ORDER PRF-203, 코드 리뷰)
+  networkPolicy:
+    # 결제사 출구(docs/security/asvs/payment.md 13.2.4, BUILD_ORDER PRF-192). 표준 NetworkPolicy는 이름을 받지 못해 공인 주소의 443과 클러스터 DNS까지 좁힌다.
+    # 호스트(api.tosspayments.com·api.portone.io)는 앱이 시작할 때 고정한다(services/payment-svc/src/config.ts). 이름 단위 장치는 wbs 0.4.2에서 정한다.
+    # 정책을 켜는 enabled, 앱 포트에 닿는 곳(appFromPodLabels), DB·수집기 같은 안쪽 대상(egress.internal)은 환경마다 달라 환경 값에 둔다.
+    # 정책을 켜는 환경 값은 아래 안쪽 대상을 모두 egress.internal로 허용해야 한다. 적지 않은 곳은 막혀 서비스가 뜨지 못하거나 멈춘다(추천 적용 2026-11-09, BUILD_ORDER PRF-192, 코드 리뷰).
+    # - EKS Pod Identity 에이전트(파드에 AWS 권한을 주는 노드 프로그램) 169.254.170.23: 링크 로컬이라 allowLinkLocalCidrs에 /32로 적는다(포트 80)
+    # - 앰비언트 메시 15008(메시를 거치는 서비스 사이 연결이 실제로 나가는 포트): gRPC로 부르는 서비스 쪽을 허용한다
+    # - DB(PgBouncer·Aurora)와 텔레메트리 수집기
+    # 릴레이 파드도 같은 값을 받으므로 릴레이가 닿는 Kafka와 쿠버네티스 API 서버(Lease로 리더를 뽑는다)도 함께 적는다
+    # 서비스 파드의 정지 판정자도 쿠버네티스 API 서버(Lease)와 클러스터 Prometheus(입력, PEAKET_PROMETHEUS_URL)에 닿아야 한다(BUILD_ORDER PRF-202). 닿지 못하면 판정자를 뽑지 못하거나 입력 없음으로 돈다
+    egress:
+      publicHttps: true
+
+# DB 마이그레이션 PreSync Job(BAS-060, F-09-2). 이 서비스만 켠다. Secret 키는 ddl-url·maintenance-url이다.
+migration:
+  enabled: true
+  secretName: payment-svc-migration-db

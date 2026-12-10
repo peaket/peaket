@@ -14,6 +14,7 @@ import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent as Rea
 import { cx } from "../../lib/cx";
 import { renderLinkOrAnchor, type RenderLink, type RenderLinkProps } from "../../lib/link";
 import { focusableIn, useFocusTrap, useOutsidePress } from "./focus-trap";
+import { SkipLink } from "../SkipLink";
 import { LogoutDialog } from "./LogoutDialog";
 import { WebFooter, type WebFooterHrefs } from "./WebFooter";
 import { WebSearchBox, type WebSearchPopup, type WebSearchSuggestion } from "./WebSearchBox";
@@ -44,6 +45,8 @@ export interface WebShellHrefs extends WebFooterHrefs {
   /** '전체 장르'(장르 필터 없는 검색) */
   allGenres: string;
   likes: string;
+  /** 알림함(SCR-072) */
+  notifications: string;
   myTickets: string;
   orders: string;
   settings: string;
@@ -60,6 +63,7 @@ export const WEB_SHELL_DEFAULT_HREFS: WebShellHrefs = {
   shop: "/shop",
   allGenres: "/search",
   likes: "/my/likes",
+  notifications: "/my/notifications",
   myTickets: "/my/tickets",
   orders: "/my/orders",
   settings: "/my/settings",
@@ -122,6 +126,8 @@ export interface WebShellSearch {
   recent?: readonly string[];
   /** 휴대폰·태블릿 머리를 처음부터 검색 모드로 그린다(SCR-003 검색 화면) */
   barOpen?: boolean;
+  /** 주소의 q를 입력에 채운다(SCR-003 검색 화면은 정적 셸이라 서버가 주소를 읽지 않는다) */
+  queryFromUrl?: boolean;
 }
 
 export interface WebShellProps {
@@ -130,6 +136,11 @@ export interface WebShellProps {
   dark?: boolean;
   /** 로그인한 팬. null이면 로그인 전 모양 */
   user?: WebShellUser | null;
+  /**
+   * 로그인 여부를 아직 모른다(화면 스크립트가 확인하는 중, 소비자 웹 ADR-0202 결정 2). 머리의 계정 자리를 같은 크기의 빈자리로 둔다:
+   * 로그인한 사람에게 [로그인]이 잠깐 비치지 않게 한다
+   */
+  userPending?: boolean;
   /** 주 메뉴에서 지금 화면(aria-current) */
   current?: WebNavKey | null;
   hrefs?: Partial<WebShellHrefs>;
@@ -139,6 +150,14 @@ export interface WebShellProps {
   searchSuggestions?: readonly WebSearchSuggestion[];
   /** 검색어 → 후보(별칭 등 앱 규칙). 주면 searchSuggestions 대신 쓴다 */
   getSearchSuggestions?: (query: string) => readonly WebSearchSuggestion[];
+  /** 검색어 → 후보를 비동기로(자동완성 API). 주면 getSearchSuggestions 대신 쓴다 */
+  loadSearchSuggestions?: (query: string, signal: AbortSignal) => Promise<readonly WebSearchSuggestion[] | null>;
+  /** 기다리지 않고 바로 답할 수 있으면 그 답(후보·null), 요청해야 하면 undefined */
+  peekSearchSuggestions?: (query: string) => readonly WebSearchSuggestion[] | null | undefined;
+  /** 최근 검색어가 바뀌었을 때(앱이 저장한다) */
+  onRecentSearchesChange?: (recent: string[]) => void;
+  /** 머리 검색창에 초점이 오거나 처음 글자를 칠 때(자동완성 모듈을 늦게 가져오기 시작한다, docs/frontend.md §5.8) */
+  onSearchActivate?: () => void;
   /** 머리 검색창의 처음 모양 */
   search?: WebShellSearch;
   /** 검색 모드 머리의 [취소]. 없으면 일반 머리로 돌아간다 */
@@ -155,10 +174,16 @@ export interface WebShellProps {
   businessInfo?: ReactNode;
   /** 처음부터 연 겹침 창(상태 미리보기) */
   defaultOpen?: WebShellOverlay | null;
-  /** 바닥글 뒤에 붙는 띠(공연 상세의 하단 고정 예매 버튼 등). 위치(sticky 등)는 넣는 쪽이 정한다 */
+  /**
+   * 바닥글 뒤에 붙는 띠. 위치(sticky 등)는 넣는 쪽이 정한다. 바닥글을 그리는 셸(default)의 하단 고정 띠는 이 자리 대신 화면의 main 끝에 둔다:
+   * 보이는 높이 320px 이하에서 흐름에 들어간 띠가 바닥글 뒤에 오지 않게 한다(docs/frontend.md §5.11, d5 §5.2, BAT-171 R171-3)
+   */
   bottomBar?: ReactNode;
-  /** 로그아웃 확인을 눌렀을 때 */
-  onLogout?: (opts: { clearEntryKeys: boolean }) => void;
+  /**
+   * 로그아웃 확인을 눌렀을 때. Promise를 돌려주면 끝날 때까지 대화상자를 열어 두고, `{ error }`로 끝나면 대화상자 안에 다시 시도를 안내한다
+   * (서버 로그아웃 503·연결 실패, ADR-0363 결정 8). 그 밖으로 끝나면 닫는다
+   */
+  onLogout?: (opts: { clearEntryKeys: boolean }) => void | Promise<{ error?: string } | void>;
   /** 메뉴 항목·검색 후보로 이동할 때(앱 라우터의 push). 없으면 브라우저 이동 */
   onNavigate?: (href: string) => void;
   renderLink?: RenderLink;
@@ -170,11 +195,16 @@ export function WebShell({
   variant = "default",
   dark = false,
   user = null,
+  userPending = false,
   current = null,
   hrefs: hrefsProp,
   genres = [],
   searchSuggestions,
   getSearchSuggestions,
+  loadSearchSuggestions,
+  peekSearchSuggestions,
+  onRecentSearchesChange,
+  onSearchActivate,
   search,
   onSearchCancel,
   focus,
@@ -194,6 +224,8 @@ export function WebShell({
   const hrefs: WebShellHrefs = { ...WEB_SHELL_DEFAULT_HREFS, ...hrefsProp, locales: { ...WEB_SHELL_DEFAULT_HREFS.locales, ...hrefsProp?.locales } };
   const [menuOpen, setMenuOpen] = useState(defaultOpen === "menu");
   const [logoutOpen, setLogoutOpen] = useState(defaultOpen === "logout");
+  /** 로그아웃을 보내는 중(true)·실패 글(문자열)·없음(null) */
+  const [logoutState, setLogoutState] = useState<true | string | null>(null);
   // 휴대폰·태블릿 검색 모드 머리. 아이콘으로 열었으면 입력에 초점, [취소]로 닫으면 아이콘으로 초점을 돌려준다
   const [barOpen, setBarOpen] = useState(Boolean(search?.barOpen));
   const [barFocus, setBarFocus] = useState(false);
@@ -214,6 +246,11 @@ export function WebShell({
       action={hrefs.search}
       suggestions={searchSuggestions}
       getSuggestions={getSearchSuggestions}
+      {...(loadSearchSuggestions ? { loadSuggestions: loadSearchSuggestions } : {})}
+      {...(peekSearchSuggestions ? { peekSuggestions: peekSearchSuggestions } : {})}
+      {...(onSearchActivate ? { onActivate: onSearchActivate } : {})}
+      {...(onRecentSearchesChange ? { onRecentChange: onRecentSearchesChange } : {})}
+      queryFromUrl={search?.queryFromUrl ?? false}
       defaultValue={search?.defaultValue}
       popup={search?.popup}
       popupSuggestions={search?.popupSuggestions}
@@ -239,12 +276,7 @@ export function WebShell({
 
   return (
     <div className={cx("pk page min-h-dvh", dark && "dark", className)}>
-      <a
-        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[300] focus:rounded-(--r-md) focus:bg-(--surface-raised) focus:px-3 focus:py-2 focus:shadow-lg"
-        href="#main"
-      >
-        본문 바로가기
-      </a>
+      <SkipLink />
       {banner}
 
       {variant === "default" && (
@@ -319,6 +351,8 @@ export function WebShell({
                     defaultOpen={defaultOpen === "account"}
                     trigger="acct"
                   />
+                ) : userPending ? (
+                  <span className="skel ml-1 h-8 w-[76px] rounded-full" data-testid="account-pending" aria-hidden="true" />
                 ) : (
                   link({ href: hrefs.login, className: "btn btn-outline btn-sm ml-1", children: "로그인" })
                 )}
@@ -339,6 +373,7 @@ export function WebShell({
             open={menuOpen}
             onClose={() => setMenuOpen(false)}
             user={user}
+            userPending={userPending}
             hrefs={hrefs}
             current={current}
             onLogout={askLogout}
@@ -450,10 +485,22 @@ export function WebShell({
 
       <LogoutDialog
         open={logoutOpen}
-        onClose={() => setLogoutOpen(false)}
-        onConfirm={(opts) => {
+        busy={logoutState === true}
+        error={logoutState === true ? null : logoutState}
+        onClose={() => {
+          if (logoutState === true) return;
           setLogoutOpen(false);
-          onLogout?.(opts);
+          setLogoutState(null);
+        }}
+        onConfirm={(opts) => {
+          setLogoutState(true);
+          void Promise.resolve(onLogout?.(opts)).then(
+            (out) => {
+              setLogoutState(out?.error ?? null);
+              if (!out?.error) setLogoutOpen(false);
+            },
+            () => setLogoutState("로그아웃하지 못했습니다. 다시 시도해 주세요"),
+          );
         }}
       />
     </div>
@@ -510,6 +557,7 @@ function accountItems(h: WebShellHrefs, user: WebShellUser): AccountItem[] {
     { label: "마이 티켓", href: h.myTickets, icon: "ic-ticket" },
     { label: "예매·주문 내역", href: h.orders, icon: "ic-receipt" },
     { label: "관심 공연·알림", href: h.likes, icon: "ic-heart" },
+    { label: "알림함", href: h.notifications, icon: "ic-bell" },
     { label: "계정 설정", href: h.settings, icon: "ic-settings" },
   ];
   if (user.hasStaffAssignment) items.push({ label: "현장 근무", href: h.staff, icon: "ic-scan" });
@@ -568,11 +616,13 @@ function AccountMenu({
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={open ? menuId : undefined}
-          aria-label={name}
+          aria-label={label}
           onClick={() => setOpen((v) => !v)}
         >
-          <span className="avatar">{avatar}</span>
+          <span className="avatar" aria-hidden="true">{avatar}</span>
           {user.name}
+          {/* 이름은 보이는 글(사용자 이름)에서 나오고, 무엇을 여는지는 화면 낭독기만 읽는다(WCAG 2.5.3) */}
+          {label ? null : <span className="sr-only"> 계정 메뉴</span>}
           <i className="ic ic-chevron-down" aria-hidden="true" />
         </button>
       ) : (
@@ -718,6 +768,7 @@ function MenuSheet({
   open,
   onClose,
   user,
+  userPending,
   hrefs,
   current,
   onLogout,
@@ -726,6 +777,7 @@ function MenuSheet({
   open: boolean;
   onClose: () => void;
   user: WebShellUser | null;
+  userPending: boolean;
   hrefs: WebShellHrefs;
   current: WebNavKey | null;
   onLogout: () => void;
@@ -767,6 +819,8 @@ function MenuSheet({
               <span className="badge badge-warning">본인확인 전</span>
             )}
           </div>
+        ) : userPending ? (
+          <span className="skel h-[52px] rounded-[12px]" aria-hidden="true" />
         ) : (
           renderLinkOrAnchor(renderLink, { href: hrefs.login, className: "btn btn-primary btn-lg btn-block", children: "로그인" })
         )}
@@ -783,6 +837,7 @@ function MenuSheet({
             <li>{row(hrefs.myTickets, "마이 티켓", { icon: "ic-ticket" })}</li>
             <li>{row(hrefs.orders, "예매·주문 내역", { icon: "ic-receipt" })}</li>
             <li>{row(hrefs.likes, "관심 공연·알림(찜)", { icon: "ic-heart" })}</li>
+            {user ? <li>{row(hrefs.notifications, "알림함", { icon: "ic-bell" })}</li> : null}
             {user ? <li>{row(hrefs.settings, "계정 설정", { icon: "ic-settings" })}</li> : null}
             {user?.hasStaffAssignment ? <li>{row(hrefs.staff, "현장 근무", { icon: "ic-scan" })}</li> : null}
             <li>{row(hrefs.help, "고객센터", { icon: "ic-help" })}</li>

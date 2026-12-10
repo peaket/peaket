@@ -1,0 +1,384 @@
+# WAF 로그·CloudTrail 보안 감사 스캔 작업(F-09-6-t1, BOT-140, ADR-0441).
+# 정본: docs/review/plans/F-09-6-t1.md §4·§5.3, docs/observability.md §5·§9, docs/infra.md §9, 런북 RB-42.
+# WAF는 S3 로그만 읽고(ADR-0139 결정 8), CloudTrail은 LookupEvents로 읽는다. 결과는 Pushgateway 지표로만 낸다.
+# 이 디렉터리는 Helm 릴리스가 아니라 정적 매니페스트다. peaket-jobs Application이 deploy/jobs를 그대로 적용한다.
+# T4 전에는 두 CronJob 모두 suspend: true다. 실제 버킷·추적·Pod Identity·Pushgateway가 준비되면 푼다(deploy/jobs/README.md).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: security-log-scan
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: security-log-scan
+    app.kubernetes.io/part-of: peaket
+# no secrets are mounted: the pod reads no Kubernetes API token and no DB DSN.
+# AWS credentials come from EKS Pod Identity at T4 (infra/modules/security-audit).
+---
+# 규칙 원본. deploy/security/audit-rules.json과 같은 내용을 ConfigMap으로 싣는다.
+# ${PEAKET_...} 자리는 파드 환경 값으로 풀리고, 값이 없으면 그 규칙만 꺼진다(security_audit_rule_enabled=0).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: security-audit-rules
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: security-log-scan
+    app.kubernetes.io/part-of: peaket
+data:
+  rules.json: |
+    {
+      "version": 1,
+      "windowSeconds": { "waf": 300, "cloudtrail": 60 },
+      "rules": [
+        {
+          "id": "waf-blocked",
+          "source": "waf",
+          "metric": "blocked",
+          "where": {
+            "action": ["BLOCK"],
+            "terminatingRuleId": { "not": ["console-allowlist", "rate"] }
+          },
+          "groupBy": "webacl",
+          "threshold": 100
+        },
+        {
+          "id": "waf-console-ip-denied",
+          "source": "waf",
+          "metric": "console_ip_denied",
+          "where": {
+            "terminatingRuleId": ["console-allowlist"],
+            "action": ["BLOCK"]
+          },
+          "threshold": 20
+        },
+        {
+          "id": "waf-rate-limit",
+          "source": "waf",
+          "metric": "rate_limit",
+          "where": {
+            "terminatingRuleId": ["rate"],
+            "action": ["BLOCK", "COUNT"]
+          },
+          "threshold": 50
+        },
+        {
+          "id": "waf-count-mode",
+          "source": "waf",
+          "metric": "count_mode",
+          "where": {
+            "action": ["COUNT"],
+            "terminatingRuleId": ["ip-reputation", "common"]
+          },
+          "threshold": 500
+        },
+        {
+          "id": "waf-bot-control",
+          "source": "waf",
+          "metric": "bot_control",
+          "where": {
+            "terminatingRuleId": ["bot-control"],
+            "action": ["COUNT"]
+          },
+          "threshold": 200
+        },
+        {
+          "id": "cloudtrail-root-activity",
+          "source": "cloudtrail",
+          "metric": "root_activity",
+          "where": {
+            "eventName": ["ConsoleLogin"],
+            "userIdentity.type": ["Root"]
+          },
+          "threshold": 1
+        },
+        {
+          "id": "cloudtrail-trail-tampered",
+          "source": "cloudtrail",
+          "metric": "trail_tampered",
+          "where": {
+            "eventName": ["StopLogging", "DeleteTrail", "UpdateTrail"]
+          },
+          "threshold": 1
+        },
+        {
+          "id": "cloudtrail-break-glass-used",
+          "source": "cloudtrail",
+          "metric": "break_glass_used",
+          "where": {
+            "eventName": ["AssumeRole"],
+            "requestParameters.roleArn": ["${PEAKET_BREAK_GLASS_ROLE_ARN}"]
+          },
+          "threshold": 1
+        },
+        {
+          "id": "cloudtrail-protected-kms-disabled",
+          "source": "cloudtrail",
+          "metric": "protected_kms_disabled",
+          "where": {
+            "eventName": ["DisableKey", "ScheduleKeyDeletion"],
+            "requestParameters.keyId": ["${PEAKET_PROTECTED_KMS_KEY_IDS}"]
+          },
+          "threshold": 1
+        },
+        {
+          "id": "cloudtrail-protected-kms-policy-change",
+          "source": "cloudtrail",
+          "metric": "protected_kms_policy_change",
+          "where": {
+            "eventName": ["PutKeyPolicy", "CreateGrant", "RetireGrant"],
+            "requestParameters.keyId": ["${PEAKET_PROTECTED_KMS_KEY_IDS}"]
+          },
+          "threshold": 1
+        },
+        {
+          "id": "cloudtrail-iam-change",
+          "source": "cloudtrail",
+          "metric": "iam_change",
+          "where": {
+            "eventName": [
+              "CreateAccessKey",
+              "DeleteAccessKey",
+              "UpdateAccessKey",
+              "CreateUser",
+              "DeleteUser",
+              "CreateLoginProfile",
+              "UpdateLoginProfile",
+              "AttachUserPolicy",
+              "DetachUserPolicy",
+              "AttachRolePolicy",
+              "DetachRolePolicy",
+              "PutUserPolicy",
+              "PutRolePolicy",
+              "CreatePolicyVersion",
+              "SetDefaultPolicyVersion"
+            ]
+          },
+          "threshold": 1
+        },
+        {
+          "id": "cloudtrail-log-bucket-change",
+          "source": "cloudtrail",
+          "metric": "log_bucket_change",
+          "where": {
+            "eventName": ["PutBucketPolicy", "DeleteBucketPolicy", "PutBucketPublicAccessBlock", "DeleteBucketPublicAccessBlock", "PutBucketAcl"],
+            "requestParameters.bucketName": ["${PEAKET_PROTECTED_BUCKET_NAMES}"]
+          },
+          "threshold": 1
+        },
+        {
+          "id": "cloudtrail-security-group-change",
+          "source": "cloudtrail",
+          "metric": "security_group_change",
+          "where": {
+            "eventName": ["AuthorizeSecurityGroupIngress", "RevokeSecurityGroupIngress", "ModifySecurityGroupRules"],
+            "requestParameters.groupId": ["${PEAKET_OPS_SECURITY_GROUP_IDS}"]
+          },
+          "threshold": 1
+        },
+        {
+          "id": "cloudtrail-console-login-without-mfa",
+          "source": "cloudtrail",
+          "metric": "console_login_without_mfa",
+          "where": {
+            "eventName": ["ConsoleLogin"],
+            "additionalEventData.MFAUsed": { "not": ["Yes"] },
+            "userIdentity.type": { "not": ["Root"] }
+          },
+          "threshold": 1
+        }
+      ]
+    }
+---
+# WAF 로그 5분 창 스캔. S3 객체 목록은 최근 5분 안에 마지막으로 바뀐 것만 읽는다.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: waf-log-scan
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: waf-log-scan
+    app.kubernetes.io/part-of: peaket
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: "Etc/UTC"
+  # 같은 창을 두 스캔이 겹쳐 읽지 않게 한다(겹쳐도 게이지는 같지만 S3·Pushgateway 호출을 줄인다)
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 240
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # T4 전에는 멈춰 둔다: WAF 로그 버킷·Pod Identity·Pushgateway가 준비되면 푼다(deploy/jobs/README.md)
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 240
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: waf-log-scan
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          serviceAccountName: security-log-scan
+          automountServiceAccountToken: false
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: waf-log-scan
+              # T4에서 서명된 ops-svc 이미지 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288)
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              workingDir: /app
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/security-log-scan.js"]
+              args:
+                - "--source=waf"
+                - "--rules=/etc/peaket/security-audit/rules.json"
+                - "--pushgateway=$(PEAKET_PUSHGATEWAY_URL)"
+              env:
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                # 규칙 자리 값(비상 접근 역할·보호 KMS 키·보호 버킷·ops 보안 그룹)은 비면 그 규칙만 꺼진다.
+                # 스캔 공통 PEAKET_PUSHGATEWAY_URL, WAF PEAKET_WAF_LOG_BUCKET, CloudTrail PEAKET_CLOUDTRAIL_REGIONS은
+                # 필수 설정이라 비거나 틀리면 일회 진입점이 끝 코드 2로 멈춘다(WAF는 버킷 없이 규칙을 평가하지 않는다).
+                - { name: PEAKET_WAF_LOG_BUCKET, value: "" }
+                - { name: PEAKET_WAF_LOG_PREFIX, value: "AWSLogs/" }
+                - { name: PEAKET_WAF_LOG_REGION, value: "ap-northeast-2" }
+                - { name: PEAKET_CLOUDTRAIL_REGIONS, value: "ap-northeast-2,us-east-1" }
+                - { name: PEAKET_BREAK_GLASS_ROLE_ARN, value: "" }
+                - { name: PEAKET_PROTECTED_KMS_KEY_IDS, value: "" }
+                - { name: PEAKET_PROTECTED_BUCKET_NAMES, value: "" }
+                - { name: PEAKET_OPS_SECURITY_GROUP_IDS, value: "" }
+                - { name: PEAKET_PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.observability.svc:9091" }
+                - { name: HOME, value: /tmp }
+              securityContext:
+                allowPrivilegeEscalation: false
+                privileged: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: rules, mountPath: /etc/peaket/security-audit, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: rules
+              configMap:
+                name: security-audit-rules
+                items:
+                  - key: rules.json
+                    path: rules.json
+            - name: tmp
+              emptyDir: {}
+---
+# CloudTrail LookupEvents 1분 창 스캔. 지역 목록은 PEAKET_CLOUDTRAIL_REGIONS로 받는다.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cloudtrail-audit-scan
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: cloudtrail-audit-scan
+    app.kubernetes.io/part-of: peaket
+spec:
+  schedule: "*/1 * * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 50
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # T4 전에는 멈춰 둔다: Pod Identity·Pushgateway가 준비되면 푼다(deploy/jobs/README.md)
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 50
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: cloudtrail-audit-scan
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          serviceAccountName: security-log-scan
+          automountServiceAccountToken: false
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: cloudtrail-audit-scan
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              workingDir: /app
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/security-log-scan.js"]
+              args:
+                - "--source=cloudtrail"
+                - "--rules=/etc/peaket/security-audit/rules.json"
+                - "--pushgateway=$(PEAKET_PUSHGATEWAY_URL)"
+              env:
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                # 규칙 자리 값(비상 접근 역할·보호 KMS 키·보호 버킷·ops 보안 그룹)은 비면 그 규칙만 꺼진다.
+                # 스캔 공통 PEAKET_PUSHGATEWAY_URL, WAF PEAKET_WAF_LOG_BUCKET, CloudTrail PEAKET_CLOUDTRAIL_REGIONS은
+                # 필수 설정이라 비거나 틀리면 일회 진입점이 끝 코드 2로 멈춘다(WAF는 버킷 없이 규칙을 평가하지 않는다).
+                - { name: PEAKET_WAF_LOG_BUCKET, value: "" }
+                - { name: PEAKET_WAF_LOG_PREFIX, value: "AWSLogs/" }
+                - { name: PEAKET_WAF_LOG_REGION, value: "ap-northeast-2" }
+                - { name: PEAKET_CLOUDTRAIL_REGIONS, value: "ap-northeast-2,us-east-1" }
+                - { name: PEAKET_BREAK_GLASS_ROLE_ARN, value: "" }
+                - { name: PEAKET_PROTECTED_KMS_KEY_IDS, value: "" }
+                - { name: PEAKET_PROTECTED_BUCKET_NAMES, value: "" }
+                - { name: PEAKET_OPS_SECURITY_GROUP_IDS, value: "" }
+                - { name: PEAKET_PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.observability.svc:9091" }
+                - { name: HOME, value: /tmp }
+              securityContext:
+                allowPrivilegeEscalation: false
+                privileged: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: rules, mountPath: /etc/peaket/security-audit, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: rules
+              configMap:
+                name: security-audit-rules
+                items:
+                  - key: rules.json
+                    path: rules.json
+            - name: tmp
+              emptyDir: {}

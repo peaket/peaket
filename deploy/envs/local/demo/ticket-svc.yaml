@@ -1,0 +1,33 @@
+# ticket-svc의 로컬 데모 값(BAT-087). PEAKET_ENV는 local이다(demo가 아니다: 합본·identity·웹의 local 전제).
+# 출처·호스트는 정본 이름에 이 PC 포트(18441~18445)를 붙인다. 비밀은 Secret으로만 받는다.
+name: ticket-svc
+
+image:
+  repository: peaket/ticket-svc
+  tag: demo
+  pullPolicy: Never
+
+secretEnvFrom: demo-ticket
+
+env:
+  PEAKET_ENV: local
+  # 이미지가 NODE_ENV=production으로 구워져도 이 무대는 local이다. 플랫폼의 운영 판정(isProductionLikeEnv)이
+  # NODE_ENV를 먼저 보므로 맞춘다(운영 배포에는 쓰지 않는다, SEC-07 가드는 그대로)
+  NODE_ENV: local
+  PEAKET_GRPC_PORT: "50051"
+  PEAKET_IDENTITY_GRPC_URL: identity-svc.core.svc.cluster.local:50051
+  PEAKET_CORE_HTTP_URL: http://core-svc.core.svc.cluster.local:8080
+  PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
+  # DPoP htu를 만들 게이트웨이 공개 출처(C2-09). forwarded 머리를 보지 않는다
+  PEAKET_PUBLIC_ORIGIN: https://scanner-api.peaket.example:18445
+  # 기기 등록·스캔 올리기의 Origin 확인(O-T35). identity-svc 값과 같아야 한다
+  PEAKET_SCANNER_PWA_ORIGIN: https://scanner.peaket.example:18445
+
+service:
+  replicas: 1
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+# 데모는 cluster.mjs가 같은 이미지로 마이그레이션을 먼저 돌린다. 차트 Job은 DDL Secret을 요구해 로컬에서 뜨지 않으므로 끈다
+migration:
+  enabled: false

@@ -1,0 +1,115 @@
+# 운영·스테이징 전용 경보 시험(OPS-100 꼬리, W2-ALERTS, 시험 V-T52 ⑫-3·⑫-4).
+# 정본: docs/observability.md §5 '부정 예매 조사 수집 신호'(local·ci·demo 밖 NO_KEY SEV2), docs/verification.md V-T52.
+# 새 파일 alerts/ops-100-deployed.yaml과 ops-100.yaml을 함께 올려, 같은 NO_KEY 증가가 SEV2만 울리고 SEV3(조사 수집 경보)는 울리지 않음을 본다.
+# 입력 15초·평가 30초. 원천에 namespace·pod를 달아 라벨이 새면 실패한다. rule_files는 저장소 뿌리 기준이다.
+rule_files:
+  - deploy/platform/observability/alerts/ops-100.yaml
+  - deploy/platform/observability/alerts/ops-100-deployed.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'V-T52 ⑫-3 pay NO_KEY가 계속 늘면 SEV2는 바로 울리고 5분이 지나도 SEV3 조사 수집 경보는 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="NO_KEY",namespace="peaket",pod="pay-0"}'
+        values: '0x4 0+1x60'
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="KMS_ERROR",namespace="peaket",pod="pay-0"}'
+        values: '0x64'
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="THROTTLED",namespace="peaket",pod="pay-0"}'
+        values: '0x64'
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="CARD_SHAPE",namespace="peaket",pod="pay-0"}'
+        values: '0x64'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="payment_method_ref_no_key",alertstate="firing",dependency="kms",kind="cause",service="payment-svc",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'ALERTS{alertname="payment_method_ref_no_key",alertstate="firing",dependency="kms",kind="cause",service="payment-svc",severity="sev2"}'
+            value: 1
+
+  - name: 'V-T52 ⑫-4 pay의 KMS_ERROR·THROTTLED 증가는 SEV3만 울리고 SEV2(NO_KEY)는 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="KMS_ERROR",namespace="peaket",pod="pay-0"}'
+        values: '0+1x60'
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="THROTTLED",namespace="peaket",pod="pay-0"}'
+        values: '0+1x60'
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="NO_KEY",namespace="peaket",pod="pay-0"}'
+        values: '0x60'
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="CARD_SHAPE",namespace="peaket",pod="pay-0"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="payment-svc",severity="sev3"}'
+            value: 1
+
+  - name: 'V-T52 ⑫-4 pay의 CARD_SHAPE만 늘면 SEV3도 SEV2도 울리지 않는다(CARD_SHAPE 경보는 따로 남김)'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="CARD_SHAPE",namespace="peaket",pod="pay-0"}'
+        values: '0+1x60'
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="KMS_ERROR",namespace="peaket",pod="pay-0"}'
+        values: '0x60'
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="NO_KEY",namespace="peaket",pod="pay-0"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 6m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+
+  - name: 'V-T52 ⑫-3b 다른 서비스(trust-svc)의 NO_KEY 증가에는 SEV2가 조용하고 SEV3만 5분 지속 뒤 서비스별로 운다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="NO_KEY",namespace="peaket",pod="trust-0"}'
+        values: '0x4 0+1x60'
+      - series: 'inv_ref_missing_total{service="trust-svc",label="contact",reason="KMS_ERROR",namespace="peaket",pod="trust-0"}'
+        values: '0x64'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="trust-svc",severity="sev3"}'
+            value: 1
+
+  - name: 'V-T52 ⑫-3c payment-svc라도 pay가 아닌 라벨(contact)의 NO_KEY 증가에는 SEV2가 조용하고 SEV3가 5분 지속 뒤 운다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ref_missing_total{service="payment-svc",label="contact",reason="NO_KEY",namespace="peaket",pod="pay-0"}'
+        values: '0x4 0+1x60'
+      - series: 'inv_ref_missing_total{service="payment-svc",label="pay",reason="NO_KEY",namespace="peaket",pod="pay-0"}'
+        values: '0x64'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"inv_ref_missing_rising|payment_method_ref_no_key",alertstate="firing"}'
+        eval_time: 8m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ref_missing_rising",alertstate="firing",dependency="kms",kind="cause",service="payment-svc",severity="sev3"}'
+            value: 1

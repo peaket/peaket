@@ -17,13 +17,45 @@ import * as zod from 'zod';
  * FR-028, POL-020. 허용 IP는 관제 배포 웹 ACL과 gw-ops가 두 번 본다(servers의 ops-api 설명, ADR-0144 결정 2). 잠금 규칙은 파트너 로그인과 같다(docs/security/auth-controls.md §3)
  * @summary 운영자 로그인(이메일·비밀번호·다중 인증, 관제 배포의 허용 IP만)
  */
-export const PostV1OpsAuthSessionsResponse = zod.unknown()
+export const createOpsAuthSessionBodyOneEmailMax = 254;
+
+export const createOpsAuthSessionBodyOnePasswordMax = 1024;
+
+export const createOpsAuthSessionBodyOneDeviceIdRegExp = new RegExp('^[A-Za-z0-9_-]{1,128}$');
+export const createOpsAuthSessionBodyOneHumanCheckTokenMax = 2048;
+
+export const createOpsAuthSessionBodyTwoLoginStepRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+export const createOpsAuthSessionBodyTwoCodeMin = 6;
+export const createOpsAuthSessionBodyTwoCodeMax = 32;
+
+
+
+export const CreateOpsAuthSessionBody = zod.union([zod.object({
+  "email": zod.email().max(createOpsAuthSessionBodyOneEmailMax),
+  "password": zod.string().min(1).max(createOpsAuthSessionBodyOnePasswordMax).describe('원문. 서버가 NFC로 맞춘다. 길이 상한은 설정 password.max_length의 허용 상한이다'),
+  "deviceId": zod.string().regex(createOpsAuthSessionBodyOneDeviceIdRegExp).optional().describe('브라우저 기기 식별값(브라우저 저장소의 값). 출발지 묶음(IP와 이것)을 셀 때 쓴다'),
+  "humanCheckToken": zod.string().min(1).max(createOpsAuthSessionBodyOneHumanCheckTokenMax).optional().describe('Cloudflare Turnstile 토큰(300초 1회용). identity가 검증 API로 확인한다')
+}).strict().describe('관리 계정 로그인 1단계 본문(POST /v1/partner/auth/sessions·/v1/ops/auth/sessions). 2단계(인증 앱 코드) 본문은 BUILD_ORDER BOT-120이 더한다. 사람 확인 토큰은 직전 응답이 humanCheckRequired였거나 428을 받았을 때 싣는다(docs/security/auth-controls.md §2.3). 정본은 docs/features/identity.md §6 \'관리 계정 로그인 1단계와 실패 제한의 첫 구현\'(추천 적용 2026-11-05)'),zod.object({
+  "loginStep": zod.string().regex(createOpsAuthSessionBodyTwoLoginStepRegExp),
+  "code": zod.string().min(createOpsAuthSessionBodyTwoCodeMin).max(createOpsAuthSessionBodyTwoCodeMax)
+}).strict().describe('관리 계정 로그인 2단계 본문(같은 두 경로). 1단계 응답의 loginStep과 인증 앱 코드(숫자 6자리)나 복구 코드(Crockford base32 16자를 4자씩 붙임표로 이은 꼴)를 보낸다. 정본은 docs/features/identity.md §6 \'관리 계정 TOTP와 로그인 2단계의 첫 구현\'(추천 적용 2026-11-05, BUILD_ORDER BOT-120)')])
+
+export const createOpsAuthSessionResponseOneLoginStepRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+
+
+export const CreateOpsAuthSessionResponse = zod.union([zod.object({
+  "next": zod.enum(['TOTP']),
+  "loginStep": zod.string().regex(createOpsAuthSessionResponseOneLoginStepRegExp).describe('32바이트 난수의 채움 없는 base64url. 서버는 SHA-256만 둔다. 한 번 쓴다'),
+  "expiresInSeconds": zod.int().describe('loginStep 수명(300초 [가정])')
+}).describe('관리 계정 로그인 1단계 통과(비밀번호가 맞았다). 2단계에 loginStep을 그대로 보낸다(추천 적용 2026-11-05)'),zod.object({
+  "next": zod.enum(['DONE'])
+}).describe('관리 계정 로그인 완료(2단계 통과). 토큰은 본문이 아니라 Set-Cookie 둘로 준다(추천 적용 2026-11-05)')])
 
 /**
  * FR-028, ADR-0171 결정 7. 관제 콘솔이 지정이 있어야 보이는 메뉴(부정 거래 조사 /investigations, 연구 리플레이)를 보이거나 숨기려고 부른다. 지정은 토큰에 싣지 않으므로 ops-svc가 identity-svc GetAdminDesignations로 읽어 준다(캐시 5초 [가정]). 화면 표시용일 뿐이고, 지정이 필요한 작업은 서버가 요청마다 다시 확인한다. cs_lead는 관리 계정 목록(GET /v1/ops/admin-accounts)을 부르지 못해 이 경로를 따로 둔다(추천 적용 2026-10-31)
  * @summary 내 관리 세션 정보(역할과 살아 있는 지정, 콘솔 메뉴 그리기용)
  */
-export const GetV1OpsAuthSessionsMeResponse = zod.object({
+export const GetMyOpsAuthSessionResponse = zod.object({
   "adminAccountId": zod.string().optional(),
   "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다'),
   "displayName": zod.string().nullish(),
@@ -34,84 +66,316 @@ export const GetV1OpsAuthSessionsMeResponse = zod.object({
  * FR-028, POL-020, 추천 적용 2026-10-29, ADR-0145 결정 2. 로그인 POST /v1/ops/auth/sessions와 짝이고, me는 로그인한 사람의 지금 세션이다(guidelines §10). 관제 콘솔은 앱 서버가 없어 ops-api(gw-ops)가 응답한다. identity-svc가 그 세션을 끝내고 세션 종료 사건(asyncapi control.sessions-terminated, reason LOGOUT)을 낸다. 응답은 이 앱의 쿠키 둘(__Host-peaket_ops_at, __Host-peaket_ops_rt)만 같은 이름·Path=/에 Max-Age=0을 단 Set-Cookie로 지운다. Clear-Site-Data는 보내지 않는다(docs/features/identity.md §3, docs/frontend.md §5.14.4, FE-T34). 쿠키로 인증하는 쓰기라 gw-ops가 Origin(관제 콘솔 출처)을 확인한다(guidelines §9)
  * @summary 운영자 로그아웃(지금 세션 끝내기)
  */
-export const DeleteV1OpsAuthSessionsMeResponse = zod.void()
+export const DeleteMyOpsAuthSessionResponse = zod.void()
 
 /**
  * FR-028, POL-019, POL-020, ADR-0011(추천 적용 2026-10-15, ADR-0065 결정 11). 운영자 액세스 토큰(15분)을 유휴 만료(1시간)와 절대 만료(24시간) 안에서만 새로 준다. 지났으면 401이고 비밀번호와 다중 인증으로 다시 로그인한다. 재사용 탐지 시 패밀리 전체 폐기 + 세션 종료 이벤트(응답을 잃은 재시도의 30초 [가정] 유예는 팬 갱신과 같다, 기술 검토 중간-053). 관제 배포의 허용 IP만(ADR-0144 결정 2). 본문이 없어 사전 요청이 생기지 않으므로 gw-ops가 Origin(관제 콘솔 출처)을 확인한다
  * @summary 운영자 액세스 토큰 갱신(리프레시 토큰 쿠키, 회전·재사용 탐지)
  */
-export const PostV1OpsAuthAccessTokensResponse = zod.void()
+export const CreateOpsAuthAccessTokenResponse = zod.void()
 
 /**
  * FR-028, POL-020. 파트너 본인 해제(POST /v1/partner/auth/unlocks)와 같은 규칙이고 정본은 docs/security/auth-controls.md §3.3이다. 관제 배포의 허용 IP에서만 받는다(ADR-0144 결정 2). gw-ops가 Origin(관제 콘솔 출처)을 확인한다(추천 적용 2026-10-30, ADR-0157 결정 6)
  * @summary 운영자·CS 계정 시간 잠금 본인 해제(업무 이메일 해제 링크 + 인증 앱 코드나 복구 코드)
  */
-export const postV1OpsAuthUnlocksBodyUnlockTokenRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
-export const postV1OpsAuthUnlocksBodyCodeMin = 6;
-export const postV1OpsAuthUnlocksBodyCodeMax = 64;
+export const createOpsAuthUnlockBodyUnlockTokenRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+export const createOpsAuthUnlockBodyCodeMin = 6;
+export const createOpsAuthUnlockBodyCodeMax = 64;
 
 
 
-export const PostV1OpsAuthUnlocksBody = zod.object({
-  "unlockToken": zod.string().regex(postV1OpsAuthUnlocksBodyUnlockTokenRegExp).describe('해제 링크 토큰(32바이트 난수의 채움 없는 base64url). 서버는 SHA-256 해시만 저장하고 수명은 30분 [가정]이다'),
-  "code": zod.string().min(postV1OpsAuthUnlocksBodyCodeMin).max(postV1OpsAuthUnlocksBodyCodeMax).describe('인증 앱 코드(TOTP 6자리)나 복구 코드')
+export const CreateOpsAuthUnlockBody = zod.object({
+  "unlockToken": zod.string().regex(createOpsAuthUnlockBodyUnlockTokenRegExp).describe('해제 링크 토큰(32바이트 난수의 채움 없는 base64url). 서버는 SHA-256 해시만 저장하고 수명은 30분 [가정]이다'),
+  "code": zod.string().min(createOpsAuthUnlockBodyCodeMin).max(createOpsAuthUnlockBodyCodeMax).describe('인증 앱 코드(TOTP 6자리)나 복구 코드')
 }).strict().describe('관리 계정 시간 잠금 본인 해제 본문(POST /v1/partner/auth/unlocks·/v1/ops/auth/unlocks). 해제 링크 토큰은 링크의 URL 조각(#)에만 있고, 화면이 읽자마자 주소에서 지운 뒤 이 본문으로 보낸다(guidelines §9, docs/features/identity.md §6.1 \'URL 조각의 비밀 처리\'와 같다). 정본은 docs/security/auth-controls.md §3.3(추천 적용 2026-10-30, ADR-0157 결정 6)')
 
-export const PostV1OpsAuthUnlocksResponse = zod.void()
+export const CreateOpsAuthUnlockResponse = zod.void()
 
 /**
  * FR-028, POL-020. 파트너 다시 받기(POST /v1/partner/auth/unlock-links)와 같은 규칙이다: 계정 유무와 상관없이 같은 202, 시간 잠금 중인 계정에만 새 링크, 이메일마다 1시간에 3번 [가정]. 관제 배포의 허용 IP에서만 받는다(추천 적용 2026-10-30, docs/security/auth-controls.md §2.2·§3.3)
  * @summary 운영자·CS 계정 해제 링크 다시 받기
  */
-export const postV1OpsAuthUnlockLinksBodyEmailMax = 254;
+export const createOpsAuthUnlockLinkBodyEmailMax = 254;
 
 
 
-export const PostV1OpsAuthUnlockLinksBody = zod.object({
-  "email": zod.email().max(postV1OpsAuthUnlockLinksBodyEmailMax)
+export const CreateOpsAuthUnlockLinkBody = zod.object({
+  "email": zod.email().max(createOpsAuthUnlockLinkBodyEmailMax)
 }).strict().describe('해제 링크 다시 받기 본문(POST /v1/partner/auth/unlock-links·/v1/ops/auth/unlock-links). 로그인 화면의 잠김 안내(SCR-020·SCR-028)가 이미 넣은 업무 이메일을 보낸다(docs/security/auth-controls.md §3.3, 추천 적용 2026-10-30)')
 
-export const PostV1OpsAuthUnlockLinksResponse = zod.void()
+export const CreateOpsAuthUnlockLinkResponse = zod.void()
 
 /**
  * FR-028, POL-020. 파트너 비밀번호 바꾸기(POST /v1/partner/auth/password-changes)와 같은 규칙이다. 바꾸면 이 세션은 이어지고 다른 세션을 모두 끝낸다(reason PASSWORD_CHANGED). scope 제한 세션이면 제한을 푼 새 운영자 액세스 토큰 쿠키(__Host-peaket_ops_at)를 준다. gw-ops가 Origin을 확인한다(추천 적용 2026-10-30, docs/security/auth-controls.md §3.5·§4)
  * @summary 운영자·CS 계정 비밀번호 바꾸기
  */
-export const postV1OpsAuthPasswordChangesBodyCurrentPasswordMax = 256;
+export const createOpsAuthPasswordChangeBodyCurrentPasswordMax = 256;
 
-export const postV1OpsAuthPasswordChangesBodyNewPasswordMin = 15;
-export const postV1OpsAuthPasswordChangesBodyNewPasswordMax = 256;
+export const createOpsAuthPasswordChangeBodyNewPasswordMin = 15;
+export const createOpsAuthPasswordChangeBodyNewPasswordMax = 256;
 
 
 
-export const PostV1OpsAuthPasswordChangesBody = zod.object({
-  "currentPassword": zod.string().min(1).max(postV1OpsAuthPasswordChangesBodyCurrentPasswordMax),
-  "newPassword": zod.string().min(postV1OpsAuthPasswordChangesBodyNewPasswordMin).max(postV1OpsAuthPasswordChangesBodyNewPasswordMax)
+export const CreateOpsAuthPasswordChangeBody = zod.object({
+  "currentPassword": zod.string().min(1).max(createOpsAuthPasswordChangeBodyCurrentPasswordMax),
+  "newPassword": zod.string().min(createOpsAuthPasswordChangeBodyNewPasswordMin).max(createOpsAuthPasswordChangeBodyNewPasswordMax)
 }).strict().describe('관리 계정 비밀번호 바꾸기 본문(POST /v1/partner/auth/password-changes·/v1/ops/auth/password-changes). 지금 비밀번호와 새 비밀번호를 함께 검증한다(ASVS 6.2.3). 새 비밀번호는 15자 이상 256자 [가정] 이하이고, 흔한 비밀번호·서비스 맥락 말·계정 맥락 말·유출 목록과 대조한다(docs/security/auth-controls.md §4, POL-020). 정기 변경은 강제하지 않는다(추천 적용 2026-10-30, auth-controls §3.5·§5)')
 
-export const PostV1OpsAuthPasswordChangesResponse = zod.void()
+export const CreateOpsAuthPasswordChangeResponse = zod.void()
+
+/**
+ * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 위험 운영 명령과 그 승인, 승인 업무, 권한·역할 변경, 수사기관 자료, 내 패스키 등록과 지우기 직전에 부른다. 파트너 재인증(POST /v1/partner/auth/reauthentications)과 같은 두 단계이고, 1단계 본문은 OpsReauthPasswordStep이다. 패스키 서명의 RP ID는 console.peaket.example, 출처는 관제 콘솔 출처 하나다. 그 작업에 패스키가 필요한지는 받는 서비스가 본다(commander가 하는 승인은 패스키까지, cs_lead는 비밀번호·인증 앱 코드까지, docs/security/authz-matrix.md §6). Cache-Control: no-store. gw-ops가 Origin을 확인한다. 정본은 docs/features/identity.md §6 '관리 계정 패스키의 첫 구현'
+ * @summary 운영자·CS 관리 계정 재인증(비밀번호·인증 앱 코드, 요청하면 패스키 확인까지) → 재인증 토큰
+ */
+export const createOpsAuthReauthenticationBodyOnePasswordMax = 1024;
+
+export const createOpsAuthReauthenticationBodyOneCodeRegExp = new RegExp('^[0-9]{3} ?[0-9]{3}$');
+export const createOpsAuthReauthenticationBodyTwoReauthStepRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+export const createOpsAuthReauthenticationBodyTwoCredentialIdMax = 1366;
+
+
+export const createOpsAuthReauthenticationBodyTwoCredentialIdRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthReauthenticationBodyTwoCredentialRawIdMax = 1366;
+
+
+export const createOpsAuthReauthenticationBodyTwoCredentialRawIdRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthReauthenticationBodyTwoCredentialAuthenticatorAttachmentMax = 32;
+
+export const createOpsAuthReauthenticationBodyTwoCredentialResponseClientDataJSONMax = 4096;
+
+
+export const createOpsAuthReauthenticationBodyTwoCredentialResponseClientDataJSONRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthReauthenticationBodyTwoCredentialResponseAuthenticatorDataMax = 4096;
+
+
+export const createOpsAuthReauthenticationBodyTwoCredentialResponseAuthenticatorDataRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthReauthenticationBodyTwoCredentialResponseSignatureMax = 1024;
+
+
+export const createOpsAuthReauthenticationBodyTwoCredentialResponseSignatureRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthReauthenticationBodyTwoCredentialResponseUserHandleMax = 128;
+
+
+export const createOpsAuthReauthenticationBodyTwoCredentialResponseUserHandleRegExp = new RegExp('^[A-Za-z0-9_-]*$');
+
+
+export const CreateOpsAuthReauthenticationBody = zod.union([zod.object({
+  "act": zod.enum(['OPS_COMMAND', 'APPROVAL', 'PERMISSION_CHANGE', 'AUTHORITY_DATA', 'ACCOUNT_SECURITY']).describe('운영 명령, 승인 업무, 권한 변경, 수사기관 자료, 계정 보안 설정(내 패스키 등록·지우기)'),
+  "password": zod.string().min(1).max(createOpsAuthReauthenticationBodyOnePasswordMax).describe('원문. 서버가 NFC로 맞춘다'),
+  "code": zod.string().regex(createOpsAuthReauthenticationBodyOneCodeRegExp).describe('인증 앱 코드(TOTP 6자리, 가운데를 띄어 써도 된다). 복구 코드는 받지 않는다'),
+  "withPasskey": zod.boolean().optional().describe('참이면 패스키 확인 옵션을 받고 2단계로 간다. 없으면 거짓이다')
+}).strict().describe('운영자·CS 관리 계정 재인증 1단계 본문(POST /v1/ops/auth/reauthentications). 파트너 본문과 같고 act만 관제 콘솔이 받는 다섯이다(docs/security/authz-matrix.md §6, 추천 적용 2026-11-05, BUILD_ORDER BOT-122)'),zod.object({
+  "reauthStep": zod.string().regex(createOpsAuthReauthenticationBodyTwoReauthStepRegExp),
+  "credential": zod.object({
+  "id": zod.string().min(1).max(createOpsAuthReauthenticationBodyTwoCredentialIdMax).regex(createOpsAuthReauthenticationBodyTwoCredentialIdRegExp).describe('자격 ID(1~1023바이트)'),
+  "rawId": zod.string().min(1).max(createOpsAuthReauthenticationBodyTwoCredentialRawIdMax).regex(createOpsAuthReauthenticationBodyTwoCredentialRawIdRegExp),
+  "type": zod.enum(['public-key']),
+  "authenticatorAttachment": zod.string().max(createOpsAuthReauthenticationBodyTwoCredentialAuthenticatorAttachmentMax).optional(),
+  "clientExtensionResults": zod.looseObject({
+
+}),
+  "response": zod.object({
+  "clientDataJSON": zod.string().min(1).max(createOpsAuthReauthenticationBodyTwoCredentialResponseClientDataJSONMax).regex(createOpsAuthReauthenticationBodyTwoCredentialResponseClientDataJSONRegExp),
+  "authenticatorData": zod.string().min(1).max(createOpsAuthReauthenticationBodyTwoCredentialResponseAuthenticatorDataMax).regex(createOpsAuthReauthenticationBodyTwoCredentialResponseAuthenticatorDataRegExp),
+  "signature": zod.string().min(1).max(createOpsAuthReauthenticationBodyTwoCredentialResponseSignatureMax).regex(createOpsAuthReauthenticationBodyTwoCredentialResponseSignatureRegExp),
+  "userHandle": zod.string().max(createOpsAuthReauthenticationBodyTwoCredentialResponseUserHandleMax).regex(createOpsAuthReauthenticationBodyTwoCredentialResponseUserHandleRegExp).optional()
+}).strict()
+}).strict().describe('패스키 확인 결과(W3C WebAuthn Level 3 AuthenticationResponseJSON). 이진 값은 모두 채움 없는 base64url이다')
+}).strict().describe('관리 계정 재인증 2단계 본문(파트너·관제 같은 꼴). 1단계 응답의 reauthStep과 브라우저 navigator.credentials.get()의 결과(PublicKeyCredential.toJSON())를 보낸다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)')])
+
+export const createOpsAuthReauthenticationResponseOneReauthStepRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+
+
+export const CreateOpsAuthReauthenticationResponse = zod.union([zod.object({
+  "next": zod.enum(['PASSKEY']),
+  "reauthStep": zod.string().regex(createOpsAuthReauthenticationResponseOneReauthStepRegExp).describe('32바이트 난수의 채움 없는 base64url. 서버는 SHA-256만 둔다. 5분 [가정] 한 번'),
+  "publicKey": zod.object({
+  "challenge": zod.string().optional().describe('32바이트 난수의 base64url. 5분 [가정] 한 번'),
+  "rpId": zod.string().optional().describe('그 콘솔 호스트(partner.peaket.example 또는 console.peaket.example)'),
+  "timeout": zod.int().optional().describe('밀리초'),
+  "userVerification": zod.enum(['required']).optional(),
+  "allowCredentials": zod.array(zod.object({
+  "id": zod.string().optional(),
+  "type": zod.enum(['public-key']).optional(),
+  "transports": zod.array(zod.string()).optional()
+}).describe('패스키 하나를 가리키는 값(PublicKeyCredentialDescriptorJSON)')).optional().describe('그 계정의 패스키만')
+}).describe('패스키 확인 옵션(W3C WebAuthn Level 3 PublicKeyCredentialRequestOptionsJSON). 화면은 PublicKeyCredential.parseRequestOptionsFromJSON()으로 바꿔 navigator.credentials.get()에 넘긴다'),
+  "expiresInSeconds": zod.int()
+}).describe('재인증 1단계 통과(비밀번호·인증 앱 코드가 맞았다). 2단계에 reauthStep과 패스키 확인 결과를 보낸다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)'),zod.object({
+  "next": zod.enum(['DONE']),
+  "reauthToken": zod.string().describe('typ reauth+jwt, 관리 토큰 키 ES256, 5분 한 번. 그 세션 sid와 작업 묶음 act에 묶인다'),
+  "factors": zod.array(zod.enum(['password', 'totp', 'passkey'])).describe('확인한 요소(토큰의 factors와 같다)'),
+  "expiresInSeconds": zod.int()
+}).describe('재인증 토큰(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 화면이 명령 API의 X-Reauth-Token으로 보낸다(guidelines §7)')])
+
+/**
+ * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 파트너 등록 시작(POST /v1/partner/auth/passkey-registrations)과 같은 규칙이다. RP ID는 console.peaket.example이다. 결과는 POST /v1/ops/auth/passkeys로 보낸다. Cache-Control: no-store. gw-ops가 Origin을 확인한다
+ * @summary 내 패스키 등록 시작(등록 옵션, 재인증 토큰 필요)
+ */
+export const CreateOpsAuthPasskeyRegistrationHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const createOpsAuthPasskeyRegistrationResponseRegistrationIdRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+
+
+export const CreateOpsAuthPasskeyRegistrationResponse = zod.object({
+  "registrationId": zod.string().regex(createOpsAuthPasskeyRegistrationResponseRegistrationIdRegExp).describe('32바이트 난수의 채움 없는 base64url. 그 세션에서 5분 [가정] 한 번'),
+  "publicKey": zod.object({
+  "rp": zod.object({
+  "id": zod.string().optional().describe('그 콘솔 호스트'),
+  "name": zod.string().optional()
+}).optional(),
+  "user": zod.object({
+  "id": zod.string().optional().describe('관리 계정 ID 16바이트의 base64url'),
+  "name": zod.string().optional().describe('업무 이메일'),
+  "displayName": zod.string().optional()
+}).optional(),
+  "challenge": zod.string().optional().describe('32바이트 난수의 base64url. 5분 [가정] 한 번'),
+  "pubKeyCredParams": zod.array(zod.object({
+  "type": zod.string().optional(),
+  "alg": zod.int().optional().describe('COSE 알고리즘(-7 ES256, -8 EdDSA, -257 RS256)')
+})).optional(),
+  "timeout": zod.int().optional().describe('밀리초'),
+  "excludeCredentials": zod.array(zod.object({
+  "id": zod.string().optional(),
+  "type": zod.enum(['public-key']).optional(),
+  "transports": zod.array(zod.string()).optional()
+}).describe('패스키 하나를 가리키는 값(PublicKeyCredentialDescriptorJSON)')).optional().describe('이미 등록한 패스키(다시 등록하지 않게)'),
+  "authenticatorSelection": zod.object({
+  "residentKey": zod.string().optional(),
+  "userVerification": zod.enum(['required']).optional()
+}).optional(),
+  "attestation": zod.enum(['none']).optional(),
+  "extensions": zod.looseObject({
+
+}).optional(),
+  "hints": zod.array(zod.string()).optional()
+}).describe('패스키 등록 옵션(W3C WebAuthn Level 3 PublicKeyCredentialCreationOptionsJSON). 화면은 PublicKeyCredential.parseCreationOptionsFromJSON()으로 바꿔 navigator.credentials.create()에 넘긴다'),
+  "expiresInSeconds": zod.int()
+}).describe('내 패스키 등록 시작 응답(추천 적용 2026-11-05, BUILD_ORDER BOT-122)')
+
+/**
+ * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 파트너 목록(GET /v1/partner/auth/passkeys)과 같다. 화면은 docs/design/d5 SCR-028 `/me`의 패스키 줄이다. Cache-Control: no-store
+ * @summary 내 패스키 목록
+ */
+export const GetOpsAuthPasskeysResponse = zod.object({
+  "items": zod.array(zod.object({
+  "passkeyId": zod.uuid().optional(),
+  "name": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "lastUsedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "backedUp": zod.boolean().optional().describe('백업 상태(여러 기기에 동기화되어 있는지)'),
+  "deviceType": zod.enum(['singleDevice', 'multiDevice']).optional(),
+  "transports": zod.array(zod.string()).optional()
+}).describe('내 패스키 한 줄(docs/data.md admin_passkey). 공개키와 자격 ID 원문은 싣지 않는다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)')).optional()
+}).describe('내 패스키 목록(만든 차례, 10개 [가정]까지)')
+
+/**
+ * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 파트너 등록 마치기(POST /v1/partner/auth/passkeys)와 같은 규칙이다. 출처는 관제 콘솔, RP ID는 console.peaket.example이다. Cache-Control: no-store. gw-ops가 Origin을 확인한다
+ * @summary 내 패스키 등록 마치기(브라우저가 만든 자격 확인)
+ */
+export const createOpsAuthPasskeyBodyRegistrationIdRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+export const createOpsAuthPasskeyBodyCredentialIdMax = 1366;
+
+
+export const createOpsAuthPasskeyBodyCredentialIdRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthPasskeyBodyCredentialRawIdMax = 1366;
+
+
+export const createOpsAuthPasskeyBodyCredentialRawIdRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthPasskeyBodyCredentialAuthenticatorAttachmentMax = 32;
+
+export const createOpsAuthPasskeyBodyCredentialResponseClientDataJSONMax = 4096;
+
+
+export const createOpsAuthPasskeyBodyCredentialResponseClientDataJSONRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthPasskeyBodyCredentialResponseAttestationObjectMax = 16384;
+
+
+export const createOpsAuthPasskeyBodyCredentialResponseAttestationObjectRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthPasskeyBodyCredentialResponseAuthenticatorDataMax = 8192;
+
+
+export const createOpsAuthPasskeyBodyCredentialResponseAuthenticatorDataRegExp = new RegExp('^[A-Za-z0-9_-]*$');
+export const createOpsAuthPasskeyBodyCredentialResponsePublicKeyMax = 4096;
+
+
+export const createOpsAuthPasskeyBodyCredentialResponsePublicKeyRegExp = new RegExp('^[A-Za-z0-9_-]*$');
+export const createOpsAuthPasskeyBodyCredentialResponseTransportsItemRegExp = new RegExp('^[a-z-]{1,32}$');
+export const createOpsAuthPasskeyBodyCredentialResponseTransportsMax = 8;
+
+export const createOpsAuthPasskeyBodyNameMax = 30;
+
+
+
+export const CreateOpsAuthPasskeyBody = zod.object({
+  "registrationId": zod.string().regex(createOpsAuthPasskeyBodyRegistrationIdRegExp),
+  "credential": zod.object({
+  "id": zod.string().min(1).max(createOpsAuthPasskeyBodyCredentialIdMax).regex(createOpsAuthPasskeyBodyCredentialIdRegExp).describe('자격 ID(1~1023바이트)'),
+  "rawId": zod.string().min(1).max(createOpsAuthPasskeyBodyCredentialRawIdMax).regex(createOpsAuthPasskeyBodyCredentialRawIdRegExp),
+  "type": zod.enum(['public-key']),
+  "authenticatorAttachment": zod.string().max(createOpsAuthPasskeyBodyCredentialAuthenticatorAttachmentMax).optional(),
+  "clientExtensionResults": zod.looseObject({
+
+}),
+  "response": zod.object({
+  "clientDataJSON": zod.string().min(1).max(createOpsAuthPasskeyBodyCredentialResponseClientDataJSONMax).regex(createOpsAuthPasskeyBodyCredentialResponseClientDataJSONRegExp),
+  "attestationObject": zod.string().min(1).max(createOpsAuthPasskeyBodyCredentialResponseAttestationObjectMax).regex(createOpsAuthPasskeyBodyCredentialResponseAttestationObjectRegExp),
+  "authenticatorData": zod.string().max(createOpsAuthPasskeyBodyCredentialResponseAuthenticatorDataMax).regex(createOpsAuthPasskeyBodyCredentialResponseAuthenticatorDataRegExp).optional(),
+  "publicKey": zod.string().max(createOpsAuthPasskeyBodyCredentialResponsePublicKeyMax).regex(createOpsAuthPasskeyBodyCredentialResponsePublicKeyRegExp).optional(),
+  "publicKeyAlgorithm": zod.int().optional(),
+  "transports": zod.array(zod.string().regex(createOpsAuthPasskeyBodyCredentialResponseTransportsItemRegExp)).max(createOpsAuthPasskeyBodyCredentialResponseTransportsMax).optional().describe('인증기가 알린 전송 방식(internal·hybrid·usb·nfc·ble 등)')
+}).strict()
+}).strict().describe('패스키 등록 결과(W3C WebAuthn Level 3 RegistrationResponseJSON, navigator.credentials.create()의 PublicKeyCredential.toJSON()). 이진 값은 모두 채움 없는 base64url이다'),
+  "name": zod.string().min(1).max(createOpsAuthPasskeyBodyNameMax).optional().describe('이름표(예: 사무실 노트북). 앞뒤 빈칸과 제어 문자를 지운 1~30자 [가정]. 없으면 \'패스키\'')
+}).strict().describe('내 패스키 등록 마치기 본문(POST /v1/partner/auth/passkeys·/v1/ops/auth/passkeys). 등록 시작 응답의 registrationId와 브라우저가 만든 자격을 보낸다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)')
+
+export const CreateOpsAuthPasskeyResponse = zod.object({
+  "passkeyId": zod.uuid().optional(),
+  "name": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "lastUsedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "backedUp": zod.boolean().optional().describe('백업 상태(여러 기기에 동기화되어 있는지)'),
+  "deviceType": zod.enum(['singleDevice', 'multiDevice']).optional(),
+  "transports": zod.array(zod.string()).optional()
+}).describe('내 패스키 한 줄(docs/data.md admin_passkey). 공개키와 자격 ID 원문은 싣지 않는다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)')
+
+/**
+ * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 파트너 지우기(DELETE /v1/partner/auth/passkeys/{passkeyId})와 같은 규칙이다. operator·commander는 마지막 하나를 지우지 못한다(docs/design/d5 SCR-028 '패스키 줄'). gw-ops가 Origin을 확인한다
+ * @summary 내 패스키 지우기(재인증 토큰 필요, 필수 역할의 마지막 하나는 409)
+ */
+export const DeleteOpsAuthPasskeyParams = zod.object({
+  "passkeyId": zod.uuid()
+})
+
+export const DeleteOpsAuthPasskeyHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const DeleteOpsAuthPasskeyResponse = zod.void()
 
 /**
  * FR-021, FR-028, POL-020, docs/planning/03 §3 '파트너 계정 초대·역할 변경·잠금 해제' 행과 '관리 계정(운영자·CS)' 행(소유자 결정 2026-10-30, open-items 73번. 경로 모양과 이 경로들의 세부 규칙은 추천 적용 2026-10-30). operator·commander만 본다. viewer·CS는 403이다. 이메일은 가린 값만 싣는다. gw-ops → ops-svc가 역할을 보고 identity-svc AdminAccountService.ListAdminAccounts로 읽는다(docs/api/proto/README.md §3). 커서 페이징(guidelines §3). Cache-Control: no-store
  * @summary 관리 계정 목록(SCR-064 탭: 운영자·CS, 파트너 계정)
  */
-export const getV1OpsAdminAccountsQueryLimitMax = 100;
+export const listOpsAdminAccountsQueryLimitMax = 100;
 
 
 
-export const GetV1OpsAdminAccountsQueryParams = zod.object({
+export const ListOpsAdminAccountsQueryParams = zod.object({
   "group": zod.enum(['OPS', 'PARTNER']).describe('OPS는 운영자·CS 탭, PARTNER는 파트너 계정 탭'),
   "promoterId": zod.string().optional().describe('PARTNER 탭에서 파트너사로 거른다'),
   "status": zod.enum(['INVITED', 'ACTIVE', 'INVITE_EXPIRED', 'REMOVED']).optional(),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsAdminAccountsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsAdminAccountsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const getV1OpsAdminAccountsResponseItemsItemPasskeyCountMin = 0;
+export const listOpsAdminAccountsResponseItemsItemPasskeyCountMin = 0;
 
 
 
-export const GetV1OpsAdminAccountsResponse = zod.object({
+export const ListOpsAdminAccountsResponse = zod.object({
   "items": zod.array(zod.object({
   "adminAccountId": zod.string().optional(),
   "emailMasked": zod.string().optional().describe('가린 업무용 이메일(예 st****@stella.example). 삭제한 계정은 비운다'),
@@ -124,7 +388,7 @@ export const GetV1OpsAdminAccountsResponse = zod.object({
   "lockReason": zod.enum(['FAILED_ATTEMPTS', 'SECOND_FACTOR_FAILURES', 'PASSWORD_FAILURE_TOTAL']).optional().describe('잠겼을 때만. 계정 연속 실패 5회(시간 잠금), 2단계 실패 5회, 비밀번호 연속 실패 누계 100(보호 잠금). 화면은 이 값으로 잠김 상세 글을 고른다(docs/design/d5 SCR-064 \'잠김 상세\'). 계정 주인에게는 보호 잠금의 원인을 알리지 않는다(auth-controls §3.2)'),
   "lockedUntil": zod.iso.datetime({"offset":true}).optional().describe('시간 잠금만'),
   "totpEnrolled": zod.boolean().optional().describe('인증 앱 등록 여부'),
-  "passkeyCount": zod.int().min(getV1OpsAdminAccountsResponseItemsItemPasskeyCountMin).optional(),
+  "passkeyCount": zod.int().min(listOpsAdminAccountsResponseItemsItemPasskeyCountMin).optional(),
   "designations": zod.array(zod.enum(['ACCESS_REVIEWER', 'PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR'])).optional().describe('살아 있는 지정(접속기록 점검자·가명정보 취급자·부정 거래 조사관). 앞의 둘은 commander에게만, FRAUD_INVESTIGATOR는 commander와 cs_lead에게 붙는다. 그 밖의 역할이면 비어 있다(FRAUD_INVESTIGATOR는 추천 적용 2026-10-31, ADR-0171)'),
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('초대됨일 때만. 보낸 때부터 24시간'),
   "lastLoginAt": zod.iso.datetime({"offset":true}).optional().describe('마지막 로그인 성공 시각(\'마지막 접속\')'),
@@ -138,29 +402,29 @@ export const GetV1OpsAdminAccountsResponse = zod.object({
  * FR-021, FR-028, POL-020, docs/planning/03 §2.7 A1·§3, docs/features/identity.md §6 '계정 발급 절차'(소유자 결정 2026-10-30, open-items 73번. 세부는 추천 적용 2026-10-30). 누가: operator는 파트너 역할(partner_admin·partner_member)만, commander는 파트너 역할과 viewer·operator·cs_agent·cs_lead를 초대한다(그 밖은 403 admin-role-not-allowed). commander로는 초대하지 않는다. commander는 다른 역할로 초대해 활성화한 뒤 역할 변경의 2인 승인으로만 준다(POL-038 ⑨). 파트너사 조건: 파트너 역할이면 promoterId가 필수이고 관제 역할이면 넣지 않는다(422 promoter-mismatch). promoterId는 파트너사·계약 관리(SCR-065)에 등록된 파트너사여야 한다(422 unknown-promoter). 그 파트너사에 활성이거나 초대 중인 partner_admin이 없으면 partner_admin으로만 초대한다(422 first-partner-account-must-be-admin. 파트너사마다 활성 관리자 1명 이상, identity §6). 같은 업무 이메일의 삭제하지 않은 계정이 있으면 409 admin-email-in-use다(한 사람에 계정 하나, 고시 제5조 제4항). 재인증: 비밀번호·TOTP와 패스키를 거친 재인증 토큰(factors에 passkey, 작업 묶음 act는 권한 변경)이 있어야 한다(docs/security/authz-matrix.md §6). 처리: ops-svc가 역할·재인증을 보고 권한 부여 내역을 감사 기록에 남긴 뒤(3년, 고시 제5조 제3항) identity-svc InviteAdminAccount를 부른다. identity-svc는 요청자의 지금 역할을 DB로 다시 보고, 32바이트 난수 초대 토큰의 SHA-256만 저장한 뒤 업무 이메일로 링크를 보낸다(토큰은 URL 조각 #token=에만, docs/features/identity.md §6.1 'URL 조각의 비밀 처리'와 같다). 초대 수락 경로(비밀번호·TOTP·패스키·복구 코드 등록)는 패스키 등록 경로와 함께 wbs 0.2.3에서 더한다(identity §13)
  * @summary 관리 계정 초대(업무 이메일, 역할, 파트너 계정이면 파트너사). 24시간 1회용 링크, 재인증
  */
-export const PostV1OpsAdminAccountsHeader = zod.object({
+export const CreateOpsAdminAccountHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)'),
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
-export const postV1OpsAdminAccountsBodyEmailMax = 254;
+export const createOpsAdminAccountBodyEmailMax = 254;
 
-export const postV1OpsAdminAccountsBodyDisplayNameMax = 30;
+export const createOpsAdminAccountBodyDisplayNameMax = 30;
 
 
 
-export const PostV1OpsAdminAccountsBody = zod.object({
-  "email": zod.email().max(postV1OpsAdminAccountsBodyEmailMax).describe('업무용 이메일. 삭제하지 않은 관리 계정 사이에서 하나뿐이어야 한다'),
-  "displayName": zod.string().min(1).max(postV1OpsAdminAccountsBodyDisplayNameMax).describe('표시 이름. 30자 [가정](NFC 정규화 뒤 grapheme으로 센다). 제어 문자와 양방향 제어 문자는 지운다. 초대한 사람이 넣고, 수락할 때 계정 주인이 고칠 수 있다(초대 수락 경로는 wbs 0.2.3, 추천 적용 2026-10-30)'),
+export const CreateOpsAdminAccountBody = zod.object({
+  "email": zod.email().max(createOpsAdminAccountBodyEmailMax).describe('업무용 이메일. 삭제하지 않은 관리 계정 사이에서 하나뿐이어야 한다'),
+  "displayName": zod.string().min(1).max(createOpsAdminAccountBodyDisplayNameMax).describe('표시 이름. 30자 [가정](NFC 정규화 뒤 grapheme으로 센다). 제어 문자와 양방향 제어 문자는 지운다. 초대한 사람이 넣고, 수락할 때 계정 주인이 고칠 수 있다(초대 수락 경로는 wbs 0.2.3, 추천 적용 2026-10-30)'),
   "role": zod.enum(['viewer', 'operator', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']),
   "promoterId": zod.string().optional()
 }).strict().describe('관리 계정 초대 본문(POST /v1/ops/admin-accounts). commander로는 초대하지 않는다(역할 변경의 2인 승인으로만 준다, POL-038 ⑨, 추천 적용 2026-10-30). 파트너 역할이면 promoterId가 필수이고 관제 역할이면 넣지 않는다')
 
-export const postV1OpsAdminAccountsResponsePasskeyCountMin = 0;
+export const createOpsAdminAccountResponsePasskeyCountMin = 0;
 
 
 
-export const PostV1OpsAdminAccountsResponse = zod.object({
+export const CreateOpsAdminAccountResponse = zod.object({
   "adminAccountId": zod.string().optional(),
   "emailMasked": zod.string().optional().describe('가린 업무용 이메일(예 st****@stella.example). 삭제한 계정은 비운다'),
   "displayName": zod.string().nullish().describe('표시 이름(업무에서 부르는 이름이나 별명). 관제·파트너 화면이 담당자·내려받은 사람을 보일 때 쓴다(SCR-020 ⑨, SCR-045 문의 담당자, 명단 다운로드 이력). 삭제한 계정은 null이다(docs/data.md admin_account.display_name, 추천 적용 2026-10-30)'),
@@ -172,7 +436,7 @@ export const PostV1OpsAdminAccountsResponse = zod.object({
   "lockReason": zod.enum(['FAILED_ATTEMPTS', 'SECOND_FACTOR_FAILURES', 'PASSWORD_FAILURE_TOTAL']).optional().describe('잠겼을 때만. 계정 연속 실패 5회(시간 잠금), 2단계 실패 5회, 비밀번호 연속 실패 누계 100(보호 잠금). 화면은 이 값으로 잠김 상세 글을 고른다(docs/design/d5 SCR-064 \'잠김 상세\'). 계정 주인에게는 보호 잠금의 원인을 알리지 않는다(auth-controls §3.2)'),
   "lockedUntil": zod.iso.datetime({"offset":true}).optional().describe('시간 잠금만'),
   "totpEnrolled": zod.boolean().optional().describe('인증 앱 등록 여부'),
-  "passkeyCount": zod.int().min(postV1OpsAdminAccountsResponsePasskeyCountMin).optional(),
+  "passkeyCount": zod.int().min(createOpsAdminAccountResponsePasskeyCountMin).optional(),
   "designations": zod.array(zod.enum(['ACCESS_REVIEWER', 'PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR'])).optional().describe('살아 있는 지정(접속기록 점검자·가명정보 취급자·부정 거래 조사관). 앞의 둘은 commander에게만, FRAUD_INVESTIGATOR는 commander와 cs_lead에게 붙는다. 그 밖의 역할이면 비어 있다(FRAUD_INVESTIGATOR는 추천 적용 2026-10-31, ADR-0171)'),
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('초대됨일 때만. 보낸 때부터 24시간'),
   "lastLoginAt": zod.iso.datetime({"offset":true}).optional().describe('마지막 로그인 성공 시각(\'마지막 접속\')'),
@@ -184,15 +448,15 @@ export const PostV1OpsAdminAccountsResponse = zod.object({
  * FR-021, FR-028, SCR-064 ④⑤(소유자 결정 2026-10-30, open-items 73번. 세부는 추천 적용 2026-10-30). operator·commander만. 잠금 상세 글은 lockKind·lockReason으로 고른다(docs/design/d5 SCR-064 '잠김 상세'). 세션 목록은 브라우저·운영체제·시각만 싣는다. 응답의 ETag(판)를 역할 변경의 If-Match로 보낸다(guidelines §12). Cache-Control: no-store
  * @summary 관리 계정 상세(상태·잠금·인증 수단 등록 여부·지정·활성 세션). ETag로 판을 준다
  */
-export const GetV1OpsAdminAccountsAdminAccountIdParams = zod.object({
+export const GetOpsAdminAccountParams = zod.object({
   "adminAccountId": zod.string()
 })
 
-export const getV1OpsAdminAccountsAdminAccountIdResponseOnePasskeyCountMin = 0;
+export const getOpsAdminAccountResponseOnePasskeyCountMin = 0;
 
 
 
-export const GetV1OpsAdminAccountsAdminAccountIdResponse = zod.object({
+export const GetOpsAdminAccountResponse = zod.object({
   "adminAccountId": zod.string().optional(),
   "emailMasked": zod.string().optional().describe('가린 업무용 이메일(예 st****@stella.example). 삭제한 계정은 비운다'),
   "displayName": zod.string().nullish().describe('표시 이름(업무에서 부르는 이름이나 별명). 관제·파트너 화면이 담당자·내려받은 사람을 보일 때 쓴다(SCR-020 ⑨, SCR-045 문의 담당자, 명단 다운로드 이력). 삭제한 계정은 null이다(docs/data.md admin_account.display_name, 추천 적용 2026-10-30)'),
@@ -204,7 +468,7 @@ export const GetV1OpsAdminAccountsAdminAccountIdResponse = zod.object({
   "lockReason": zod.enum(['FAILED_ATTEMPTS', 'SECOND_FACTOR_FAILURES', 'PASSWORD_FAILURE_TOTAL']).optional().describe('잠겼을 때만. 계정 연속 실패 5회(시간 잠금), 2단계 실패 5회, 비밀번호 연속 실패 누계 100(보호 잠금). 화면은 이 값으로 잠김 상세 글을 고른다(docs/design/d5 SCR-064 \'잠김 상세\'). 계정 주인에게는 보호 잠금의 원인을 알리지 않는다(auth-controls §3.2)'),
   "lockedUntil": zod.iso.datetime({"offset":true}).optional().describe('시간 잠금만'),
   "totpEnrolled": zod.boolean().optional().describe('인증 앱 등록 여부'),
-  "passkeyCount": zod.int().min(getV1OpsAdminAccountsAdminAccountIdResponseOnePasskeyCountMin).optional(),
+  "passkeyCount": zod.int().min(getOpsAdminAccountResponseOnePasskeyCountMin).optional(),
   "designations": zod.array(zod.enum(['ACCESS_REVIEWER', 'PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR'])).optional().describe('살아 있는 지정(접속기록 점검자·가명정보 취급자·부정 거래 조사관). 앞의 둘은 commander에게만, FRAUD_INVESTIGATOR는 commander와 cs_lead에게 붙는다. 그 밖의 역할이면 비어 있다(FRAUD_INVESTIGATOR는 추천 적용 2026-10-31, ADR-0171)'),
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('초대됨일 때만. 보낸 때부터 24시간'),
   "lastLoginAt": zod.iso.datetime({"offset":true}).optional().describe('마지막 로그인 성공 시각(\'마지막 접속\')'),
@@ -224,29 +488,29 @@ export const GetV1OpsAdminAccountsAdminAccountIdResponse = zod.object({
  * FR-021, FR-028, POL-020, POL-038 ⑨, docs/planning/03 §3(소유자 결정 2026-10-30, open-items 73번. 세부는 추천 적용 2026-10-30). 누가: operator는 파트너 계정의 partner_admin·partner_member 사이만, commander는 그에 더해 viewer·operator·cs_agent·cs_lead 사이를 바꾼다(그 밖은 403 admin-role-not-allowed). 파트너 역할과 관제 역할 사이는 바꾸지 않는다(422 role-group-mismatch. 파트너사가 묶인 계정이라 삭제하고 새로 초대한다). 자기 역할은 바꾸지 못한다(403 self-target-forbidden). 그 파트너사의 마지막 활성 partner_admin은 낮추지 못한다(409 last-partner-admin, I-T44). 삭제한 계정은 409 admin-account-state-conflict다. commander가 되거나 commander에서 다른 역할이 되는 변경은 commander만 요청하고 바로 바꾸지 않는다. ops-svc가 승인 업무 COMMANDER_ROLE_CHANGE(targetRef = 대상 관리 계정 ID, 바꿀 역할을 함께 둔다)를 만들어 202로 돌려주고, 요청자가 아닌 commander가 POST /v1/ops/approval-requests/{approvalId}/approvals(재인증)로 승인하면 그때 바꾼다(POL-038 ⑨, SCR-046). 재인증: 비밀번호·TOTP와 패스키(factors에 passkey, act는 권한 변경, authz-matrix §6). If-Match는 상세 응답의 ETag다(guidelines §12). 바꾸면 identity-svc가 그 계정의 모든 세션을 끝내고(asyncapi control.sessions-terminated, reason ROLE_CHANGED, authz-matrix §5.4), commander가 아니게 되면 지정을 같은 트랜잭션에서 거둔다(docs/data.md admin_designation). ops-svc가 이전·새 역할, 사유, 요청자·승인자를 권한 변경 내역으로 3년 남긴다(고시 제5조 제3항)
  * @summary 관리 계정 역할 변경(사유 필수, 재인증, commander 부여·회수는 2인 승인)
  */
-export const PutV1OpsAdminAccountsAdminAccountIdRoleParams = zod.object({
+export const PutOpsAdminAccountRoleParams = zod.object({
   "adminAccountId": zod.string()
 })
 
-export const PutV1OpsAdminAccountsAdminAccountIdRoleHeader = zod.object({
+export const PutOpsAdminAccountRoleHeader = zod.object({
   "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)'),
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
-export const putV1OpsAdminAccountsAdminAccountIdRoleBodyReasonMax = 500;
+export const putOpsAdminAccountRoleBodyReasonMax = 500;
 
 
 
-export const PutV1OpsAdminAccountsAdminAccountIdRoleBody = zod.object({
+export const PutOpsAdminAccountRoleBody = zod.object({
   "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다'),
-  "reason": zod.string().min(1).max(putV1OpsAdminAccountsAdminAccountIdRoleBodyReasonMax)
+  "reason": zod.string().min(1).max(putOpsAdminAccountRoleBodyReasonMax)
 }).strict().describe('역할 변경 본문(PUT /v1/ops/admin-accounts/{adminAccountId}/role). 사유는 권한 변경 내역에 남는다(고시 제5조 제3항)')
 
-export const putV1OpsAdminAccountsAdminAccountIdRoleResponsePasskeyCountMin = 0;
+export const putOpsAdminAccountRoleResponsePasskeyCountMin = 0;
 
 
 
-export const PutV1OpsAdminAccountsAdminAccountIdRoleResponse = zod.object({
+export const PutOpsAdminAccountRoleResponse = zod.object({
   "adminAccountId": zod.string().optional(),
   "emailMasked": zod.string().optional().describe('가린 업무용 이메일(예 st****@stella.example). 삭제한 계정은 비운다'),
   "displayName": zod.string().nullish().describe('표시 이름(업무에서 부르는 이름이나 별명). 관제·파트너 화면이 담당자·내려받은 사람을 보일 때 쓴다(SCR-020 ⑨, SCR-045 문의 담당자, 명단 다운로드 이력). 삭제한 계정은 null이다(docs/data.md admin_account.display_name, 추천 적용 2026-10-30)'),
@@ -258,7 +522,7 @@ export const PutV1OpsAdminAccountsAdminAccountIdRoleResponse = zod.object({
   "lockReason": zod.enum(['FAILED_ATTEMPTS', 'SECOND_FACTOR_FAILURES', 'PASSWORD_FAILURE_TOTAL']).optional().describe('잠겼을 때만. 계정 연속 실패 5회(시간 잠금), 2단계 실패 5회, 비밀번호 연속 실패 누계 100(보호 잠금). 화면은 이 값으로 잠김 상세 글을 고른다(docs/design/d5 SCR-064 \'잠김 상세\'). 계정 주인에게는 보호 잠금의 원인을 알리지 않는다(auth-controls §3.2)'),
   "lockedUntil": zod.iso.datetime({"offset":true}).optional().describe('시간 잠금만'),
   "totpEnrolled": zod.boolean().optional().describe('인증 앱 등록 여부'),
-  "passkeyCount": zod.int().min(putV1OpsAdminAccountsAdminAccountIdRoleResponsePasskeyCountMin).optional(),
+  "passkeyCount": zod.int().min(putOpsAdminAccountRoleResponsePasskeyCountMin).optional(),
   "designations": zod.array(zod.enum(['ACCESS_REVIEWER', 'PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR'])).optional().describe('살아 있는 지정(접속기록 점검자·가명정보 취급자·부정 거래 조사관). 앞의 둘은 commander에게만, FRAUD_INVESTIGATOR는 commander와 cs_lead에게 붙는다. 그 밖의 역할이면 비어 있다(FRAUD_INVESTIGATOR는 추천 적용 2026-10-31, ADR-0171)'),
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('초대됨일 때만. 보낸 때부터 24시간'),
   "lastLoginAt": zod.iso.datetime({"offset":true}).optional().describe('마지막 로그인 성공 시각(\'마지막 접속\')'),
@@ -270,29 +534,29 @@ export const PutV1OpsAdminAccountsAdminAccountIdRoleResponse = zod.object({
  * FR-021, FR-028, POL-020, docs/planning/03 §2.7 A4·A8, docs/security/auth-controls.md §3.2(소유자 결정 2026-10-30, open-items 73번. 세부는 추천 적용 2026-10-30). reasonCode: RESEND는 초대됨·초대 만료 계정에 새 링크를 보낸다(A4). PROTECT_LOCK은 보호 잠금을 푸는 유일한 길이다(A8). CREDENTIAL_LOST는 활성 계정이나 시간 잠금 중인 계정의 주인이 비밀번호나 인증 앱을 잃어 요청했을 때다(docs/planning/03 §2.7 A11·A12, 스스로 하는 비밀번호 재설정은 없다, auth-controls §3.2, asvs/auth.md 6.4.3). 시간 잠금만 걸린 계정에 PROTECT_LOCK을 보내면 409 admin-account-state-conflict다(시간 잠금은 본인 해제, docs/design/d5 SCR-064). PROTECT_LOCK·CREDENTIAL_LOST는 업무 이메일 밖의 길로 신원을 확인한 뒤 하고, 어떻게 확인했는지 reason에 적는다(ASVS 6.4.4). 누가: 파트너 계정은 operator 이상, 운영자·CS 계정은 commander다(auth-controls §3.2, 그 밖은 403 admin-role-not-allowed). 자기 계정은 하지 못한다(403 self-target-forbidden). 재인증은 초대와 같다. 처리: identity-svc가 새 초대 토큰을 만들고 옛 토큰을 무효로 한다. PROTECT_LOCK·CREDENTIAL_LOST면 비밀번호 해시·TOTP 시드·패스키·복구 코드를 지우고, 실패 수·비밀번호 연속 실패 누계와 잠금을 되돌리며, 상태를 INVITED로 바꾸고 모든 세션을 끝낸다(reason ADMIN_FORCE). 수락할 때 비밀번호와 TOTP를, 그 역할이면 패스키를 새로 정한다(NIST SP 800-63B-4 §3.2.2의 '다시 묶기'). 링크는 계정의 지금 업무 이메일로만 보내고 다른 주소로 바꾸지 않는다. ops-svc가 감사 기록을 남긴다
  * @summary 관리 계정 재초대(새 24시간 링크, 옛 링크 무효). 보호 잠금 해제와 인증 수단 분실은 신원 확인 뒤, 재인증
  */
-export const PostV1OpsAdminAccountsAdminAccountIdInvitationParams = zod.object({
+export const CreateOpsAdminAccountInvitationParams = zod.object({
   "adminAccountId": zod.string()
 })
 
-export const PostV1OpsAdminAccountsAdminAccountIdInvitationHeader = zod.object({
+export const CreateOpsAdminAccountInvitationHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)'),
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
-export const postV1OpsAdminAccountsAdminAccountIdInvitationBodyReasonMax = 500;
+export const createOpsAdminAccountInvitationBodyReasonMax = 500;
 
 
 
-export const PostV1OpsAdminAccountsAdminAccountIdInvitationBody = zod.object({
+export const CreateOpsAdminAccountInvitationBody = zod.object({
   "reasonCode": zod.enum(['RESEND', 'PROTECT_LOCK', 'CREDENTIAL_LOST']),
-  "reason": zod.string().min(1).max(postV1OpsAdminAccountsAdminAccountIdInvitationBodyReasonMax)
+  "reason": zod.string().min(1).max(createOpsAdminAccountInvitationBodyReasonMax)
 }).strict().describe('재초대 본문(POST /v1/ops/admin-accounts/{adminAccountId}/invitation, 추천 적용 2026-10-30). RESEND는 초대됨·초대 만료 계정의 링크 다시 보내기, PROTECT_LOCK은 보호 잠금 해제, CREDENTIAL_LOST는 활성 계정이나 시간 잠금 중인 계정의 주인이 비밀번호·인증 앱을 잃은 경우다(docs/planning/03 §2.7 A11·A12). 뒤의 둘은 신원을 어떻게 확인했는지 reason에 적는다(개인정보 원문은 적지 않는다)')
 
-export const postV1OpsAdminAccountsAdminAccountIdInvitationResponsePasskeyCountMin = 0;
+export const createOpsAdminAccountInvitationResponsePasskeyCountMin = 0;
 
 
 
-export const PostV1OpsAdminAccountsAdminAccountIdInvitationResponse = zod.object({
+export const CreateOpsAdminAccountInvitationResponse = zod.object({
   "adminAccountId": zod.string().optional(),
   "emailMasked": zod.string().optional().describe('가린 업무용 이메일(예 st****@stella.example). 삭제한 계정은 비운다'),
   "displayName": zod.string().nullish().describe('표시 이름(업무에서 부르는 이름이나 별명). 관제·파트너 화면이 담당자·내려받은 사람을 보일 때 쓴다(SCR-020 ⑨, SCR-045 문의 담당자, 명단 다운로드 이력). 삭제한 계정은 null이다(docs/data.md admin_account.display_name, 추천 적용 2026-10-30)'),
@@ -304,7 +568,7 @@ export const PostV1OpsAdminAccountsAdminAccountIdInvitationResponse = zod.object
   "lockReason": zod.enum(['FAILED_ATTEMPTS', 'SECOND_FACTOR_FAILURES', 'PASSWORD_FAILURE_TOTAL']).optional().describe('잠겼을 때만. 계정 연속 실패 5회(시간 잠금), 2단계 실패 5회, 비밀번호 연속 실패 누계 100(보호 잠금). 화면은 이 값으로 잠김 상세 글을 고른다(docs/design/d5 SCR-064 \'잠김 상세\'). 계정 주인에게는 보호 잠금의 원인을 알리지 않는다(auth-controls §3.2)'),
   "lockedUntil": zod.iso.datetime({"offset":true}).optional().describe('시간 잠금만'),
   "totpEnrolled": zod.boolean().optional().describe('인증 앱 등록 여부'),
-  "passkeyCount": zod.int().min(postV1OpsAdminAccountsAdminAccountIdInvitationResponsePasskeyCountMin).optional(),
+  "passkeyCount": zod.int().min(createOpsAdminAccountInvitationResponsePasskeyCountMin).optional(),
   "designations": zod.array(zod.enum(['ACCESS_REVIEWER', 'PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR'])).optional().describe('살아 있는 지정(접속기록 점검자·가명정보 취급자·부정 거래 조사관). 앞의 둘은 commander에게만, FRAUD_INVESTIGATOR는 commander와 cs_lead에게 붙는다. 그 밖의 역할이면 비어 있다(FRAUD_INVESTIGATOR는 추천 적용 2026-10-31, ADR-0171)'),
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('초대됨일 때만. 보낸 때부터 24시간'),
   "lastLoginAt": zod.iso.datetime({"offset":true}).optional().describe('마지막 로그인 성공 시각(\'마지막 접속\')'),
@@ -316,27 +580,27 @@ export const PostV1OpsAdminAccountsAdminAccountIdInvitationResponse = zod.object
  * FR-021, FR-028, POL-020, docs/planning/03 §2.7 A9·A13~A16·§3(소유자 결정 2026-10-30, open-items 73번. 세부는 추천 적용 2026-10-30). 정본의 '삭제'(Removed)다. 지울 수 있는 상태는 지우지 않은 계정 모두다: INVITED·INVITE_EXPIRED·ACTIVE이고, ACTIVE에는 시간 잠금·보호 잠금이 걸린 계정도 든다(퇴직·업무 변경 통보 당일 삭제, docs/security/internal-management-plan.md §2 제5호, 추천 적용 2026-10-30). 초대 중인 계정을 지우면 초대 링크가 바로 무효가 된다. 누가: operator는 파트너 계정만, commander는 파트너 계정과 viewer·operator·cs_agent·cs_lead 계정을 지운다(그 밖은 403 admin-role-not-allowed). commander 계정은 바로 지우지 않는다. 먼저 역할 변경(2인 승인)으로 commander가 아니게 한 뒤 지운다(409 commander-removal-needs-role-change, POL-038 ⑨). 자기 계정은 지우지 못하고(403 self-target-forbidden), 그 파트너사의 마지막 활성 partner_admin도 지우지 못한다(409 last-partner-admin). 재인증은 역할 변경과 같다. 지우면 identity-svc가 상태를 REMOVED로 바꾸고 모든 세션을 끝내며(reason DELETE), 업무 이메일·비밀번호 해시·TOTP 시드·패스키·복구 코드를 바로 파기한다(docs/security/data-classification.md). 행에는 ID·역할·삭제 시각만 남긴다(docs/data.md admin_account). 이미 삭제한 계정이면 그대로 200이다. ops-svc가 권한 말소 내역을 3년 남긴다(고시 제5조 제3항)
  * @summary 관리 계정 삭제(사유 필수, 재인증)
  */
-export const PostV1OpsAdminAccountsAdminAccountIdRemovalParams = zod.object({
+export const CreateOpsAdminAccountRemovalParams = zod.object({
   "adminAccountId": zod.string()
 })
 
-export const PostV1OpsAdminAccountsAdminAccountIdRemovalHeader = zod.object({
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+export const CreateOpsAdminAccountRemovalHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
-export const postV1OpsAdminAccountsAdminAccountIdRemovalBodyReasonMax = 500;
+export const createOpsAdminAccountRemovalBodyReasonMax = 500;
 
 
 
-export const PostV1OpsAdminAccountsAdminAccountIdRemovalBody = zod.object({
-  "reason": zod.string().min(1).max(postV1OpsAdminAccountsAdminAccountIdRemovalBodyReasonMax).describe('권한 말소 내역에 남는 사유')
+export const CreateOpsAdminAccountRemovalBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsAdminAccountRemovalBodyReasonMax).describe('권한 말소 내역에 남는 사유')
 }).strict()
 
-export const postV1OpsAdminAccountsAdminAccountIdRemovalResponsePasskeyCountMin = 0;
+export const createOpsAdminAccountRemovalResponsePasskeyCountMin = 0;
 
 
 
-export const PostV1OpsAdminAccountsAdminAccountIdRemovalResponse = zod.object({
+export const CreateOpsAdminAccountRemovalResponse = zod.object({
   "adminAccountId": zod.string().optional(),
   "emailMasked": zod.string().optional().describe('가린 업무용 이메일(예 st****@stella.example). 삭제한 계정은 비운다'),
   "displayName": zod.string().nullish().describe('표시 이름(업무에서 부르는 이름이나 별명). 관제·파트너 화면이 담당자·내려받은 사람을 보일 때 쓴다(SCR-020 ⑨, SCR-045 문의 담당자, 명단 다운로드 이력). 삭제한 계정은 null이다(docs/data.md admin_account.display_name, 추천 적용 2026-10-30)'),
@@ -348,7 +612,7 @@ export const PostV1OpsAdminAccountsAdminAccountIdRemovalResponse = zod.object({
   "lockReason": zod.enum(['FAILED_ATTEMPTS', 'SECOND_FACTOR_FAILURES', 'PASSWORD_FAILURE_TOTAL']).optional().describe('잠겼을 때만. 계정 연속 실패 5회(시간 잠금), 2단계 실패 5회, 비밀번호 연속 실패 누계 100(보호 잠금). 화면은 이 값으로 잠김 상세 글을 고른다(docs/design/d5 SCR-064 \'잠김 상세\'). 계정 주인에게는 보호 잠금의 원인을 알리지 않는다(auth-controls §3.2)'),
   "lockedUntil": zod.iso.datetime({"offset":true}).optional().describe('시간 잠금만'),
   "totpEnrolled": zod.boolean().optional().describe('인증 앱 등록 여부'),
-  "passkeyCount": zod.int().min(postV1OpsAdminAccountsAdminAccountIdRemovalResponsePasskeyCountMin).optional(),
+  "passkeyCount": zod.int().min(createOpsAdminAccountRemovalResponsePasskeyCountMin).optional(),
   "designations": zod.array(zod.enum(['ACCESS_REVIEWER', 'PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR'])).optional().describe('살아 있는 지정(접속기록 점검자·가명정보 취급자·부정 거래 조사관). 앞의 둘은 commander에게만, FRAUD_INVESTIGATOR는 commander와 cs_lead에게 붙는다. 그 밖의 역할이면 비어 있다(FRAUD_INVESTIGATOR는 추천 적용 2026-10-31, ADR-0171)'),
   "inviteExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('초대됨일 때만. 보낸 때부터 24시간'),
   "lastLoginAt": zod.iso.datetime({"offset":true}).optional().describe('마지막 로그인 성공 시각(\'마지막 접속\')'),
@@ -360,25 +624,25 @@ export const PostV1OpsAdminAccountsAdminAccountIdRemovalResponse = zod.object({
  * FR-064, POL-023, docs/planning/03 §3 '관리 계정(운영자·CS)' 행의 commander 칸, docs/security/authz-matrix.md §3.7(소유자 결정 2026-10-30, open-items 73번. 세부는 추천 적용 2026-10-30). 지정은 개인정보 보호책임자가 정한 사람을 commander가 기록하는 일이고, basis에 그 지정 문서 번호 같은 근거를 적는다(docs/data.md admin_designation.basis). 대상은 활성 commander 계정만이다(422 designation-target-not-commander). 예외로 부정 거래 조사관(FRAUD_INVESTIGATOR)은 활성 commander와 cs_lead 계정에 줄 수 있고, 그 밖의 역할이면 422 designation-target-not-eligible다. 한 계정에 FRAUD_INVESTIGATOR와 PSEUDONYM_HANDLER를 함께 두지 않는다(먼저 있는 쪽이 있으면 409 designation-conflict, 조사·연구 두 갈래를 잇지 않으려는 것이다, 추천 적용 2026-10-31, ADR-0171 결정 7). 자기 자신에게는 지정하지 못한다(403 self-target-forbidden). 같은 종류의 살아 있는 지정이 있으면 409 designation-exists다. FRAUD_INVESTIGATOR와 PSEUDONYM_HANDLER 사이에는 냉각 기간이 있다: 줄 지정과 함께 둘 수 없는 다른 종류의 지정을 지난 90일 [가정] 안에 거둔 기록이 있으면 409 designation-conflict다. 이 검사들은 identity-svc가 대상 관리 계정 행을 잠근 트랜잭션 안에서 한다(추천 적용 2026-10-31, ADR-0171). 재인증은 역할 변경과 같다. 지정은 토큰에 싣지 않으므로, ops-svc의 지정 확인 캐시(5초 [가정]) 안에 반영된다(identity.proto AdminDesignationService). ops-svc가 권한 부여 내역으로 감사 기록을 남긴다(3년, 고시 제5조 제3항)
  * @summary 접속기록 점검자·가명정보 취급자·부정 거래 조사관 지정(지정 근거 필수, 재인증)
  */
-export const PostV1OpsAdminAccountsAdminAccountIdDesignationsParams = zod.object({
+export const CreateOpsAdminAccountDesignationParams = zod.object({
   "adminAccountId": zod.string()
 })
 
-export const PostV1OpsAdminAccountsAdminAccountIdDesignationsHeader = zod.object({
+export const CreateOpsAdminAccountDesignationHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)'),
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
-export const postV1OpsAdminAccountsAdminAccountIdDesignationsBodyBasisMax = 200;
+export const createOpsAdminAccountDesignationBodyBasisMax = 200;
 
 
 
-export const PostV1OpsAdminAccountsAdminAccountIdDesignationsBody = zod.object({
+export const CreateOpsAdminAccountDesignationBody = zod.object({
   "kind": zod.enum(['ACCESS_REVIEWER', 'PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR']).describe('접속기록 점검자·가명정보 취급자·부정 거래 조사관(FRAUD_INVESTIGATOR, 2026-10-31 ADR-0171)'),
-  "basis": zod.string().min(1).max(postV1OpsAdminAccountsAdminAccountIdDesignationsBodyBasisMax)
+  "basis": zod.string().min(1).max(createOpsAdminAccountDesignationBodyBasisMax)
 }).strict().describe('지정 본문(POST /v1/ops/admin-accounts/{adminAccountId}/designations). basis는 개인정보 보호책임자의 지정 문서 번호 같은 근거다(docs/data.md admin_designation.basis, SCR-064 ⑤)')
 
-export const PostV1OpsAdminAccountsAdminAccountIdDesignationsResponse = zod.object({
+export const CreateOpsAdminAccountDesignationResponse = zod.object({
   "kind": zod.enum(['ACCESS_REVIEWER', 'PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR']).optional(),
   "basis": zod.string().optional(),
   "designatedBy": zod.string().optional().describe('지정을 기록한 관리 계정 ID'),
@@ -389,56 +653,56 @@ export const PostV1OpsAdminAccountsAdminAccountIdDesignationsResponse = zod.obje
  * FR-064, docs/security/authz-matrix.md §3.7(소유자 결정 2026-10-30, open-items 73번. 세부는 추천 적용 2026-10-30). admin_designation의 revoked_at을 채운다. 자기 지정도 거둘 수 있다(권한을 줄이는 쪽이다). 이미 거둔 지정이면 그대로 204다. 거두면 지정이 필요한 작업은 ops-svc 캐시(5초 [가정]) 뒤 403이다(AZ-T12). ops-svc가 권한 말소 내역을 남긴다
  * @summary 지정 거두기(재인증)
  */
-export const DeleteV1OpsAdminAccountsAdminAccountIdDesignationsKindParams = zod.object({
+export const DeleteOpsAdminAccountDesignationParams = zod.object({
   "adminAccountId": zod.string(),
   "kind": zod.enum(['ACCESS_REVIEWER', 'PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR'])
 })
 
-export const DeleteV1OpsAdminAccountsAdminAccountIdDesignationsKindHeader = zod.object({
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+export const DeleteOpsAdminAccountDesignationHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
-export const DeleteV1OpsAdminAccountsAdminAccountIdDesignationsKindResponse = zod.void()
+export const DeleteOpsAdminAccountDesignationResponse = zod.void()
 
 /**
  * FR-028, POL-019, docs/planning/03 §3 '관리 계정(운영자·CS)' 행의 operator 'U(세션 강제 종료)'(소유자 결정 2026-10-30, open-items 73번. 세부는 추천 적용 2026-10-30). 운영자·CS·파트너 계정 모두에 쓴다. 끊는 쪽의 안전 조치라 재인증 없이 하고 휴대폰에서도 한다(docs/features/control-tower.md §12). ops-svc가 감사 기록을 남긴 뒤 identity-svc TerminateAdminSessions(session_id 비움, request_id = 감사 기록 ID)를 부르고, 끝낸 세션마다 control.sessions-terminated(reason ADMIN_FORCE)가 나간다. 계정 상태는 바꾸지 않으므로 비밀번호와 TOTP를 가진 사람은 다시 로그인할 수 있다. 다시 들어오지 못하게 하려면 재초대(CREDENTIAL_LOST·PROTECT_LOCK)나 삭제를 함께 한다. 끝낼 세션이 없어도 204다
  * @summary 관리 계정의 모든 세션 강제 종료
  */
-export const DeleteV1OpsAdminAccountsAdminAccountIdSessionsParams = zod.object({
+export const DeleteOpsAdminAccountSessionsParams = zod.object({
   "adminAccountId": zod.string()
 })
 
-export const DeleteV1OpsAdminAccountsAdminAccountIdSessionsResponse = zod.void()
+export const DeleteOpsAdminAccountSessionsResponse = zod.void()
 
 /**
  * FR-028, POL-019(소유자 결정 2026-10-30, open-items 73번). 모든 세션 강제 종료와 같고 그 세션 하나만 끝낸다(TerminateAdminSessions의 session_id). 그 계정의 세션이 아니면 404다. 이미 끝난 세션이면 그대로 204다
  * @summary 관리 계정의 세션 하나 강제 종료
  */
-export const DeleteV1OpsAdminAccountsAdminAccountIdSessionsSessionIdParams = zod.object({
+export const DeleteOpsAdminAccountSessionParams = zod.object({
   "adminAccountId": zod.string(),
   "sessionId": zod.string()
 })
 
-export const DeleteV1OpsAdminAccountsAdminAccountIdSessionsSessionIdResponse = zod.void()
+export const DeleteOpsAdminAccountSessionResponse = zod.void()
 
 /**
  * FR-021, FR-028, 고시 제5조 제3항(소유자 결정 2026-10-30, open-items 73번. 세부는 추천 적용 2026-10-30). ops-svc 감사 저장소의 이 계정 기록을 최근 순으로 준다. 초대·재초대·역할 변경·지정·지정 거두기·삭제가 들고, 3년 보관한다. 요청자·승인자는 관리 계정 ID와 역할로 싣는다(ADR-0149의 3년 안 규칙). 커서 페이징. Cache-Control: no-store
  * @summary 권한 부여·변경·말소 내역(SCR-064 ⑥)
  */
-export const GetV1OpsAdminAccountsAdminAccountIdPermissionChangesParams = zod.object({
+export const ListOpsAdminAccountPermissionChangesParams = zod.object({
   "adminAccountId": zod.string()
 })
 
-export const getV1OpsAdminAccountsAdminAccountIdPermissionChangesQueryLimitMax = 100;
+export const listOpsAdminAccountPermissionChangesQueryLimitMax = 100;
 
 
 
-export const GetV1OpsAdminAccountsAdminAccountIdPermissionChangesQueryParams = zod.object({
+export const ListOpsAdminAccountPermissionChangesQueryParams = zod.object({
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsAdminAccountsAdminAccountIdPermissionChangesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsAdminAccountPermissionChangesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const GetV1OpsAdminAccountsAdminAccountIdPermissionChangesResponse = zod.object({
+export const ListOpsAdminAccountPermissionChangesResponse = zod.object({
   "items": zod.array(zod.object({
   "changedAt": zod.iso.datetime({"offset":true}).optional(),
   "action": zod.enum(['INVITED', 'REINVITED', 'ROLE_CHANGED', 'DESIGNATED', 'DESIGNATION_REVOKED', 'REMOVED']).optional(),
@@ -454,216 +718,952 @@ export const GetV1OpsAdminAccountsAdminAccountIdPermissionChangesResponse = zod.
 })
 
 /**
- * FR-030, POL-021. 허용 범위 밖 422. 2인 명령은 PENDING_APPROVAL. 위험 명령(2인 승인 명령, 명령 4의 2인 조건, 멈추는 쪽인 명령 3·11)은 X-Reauth-Token 필요. 명령 3·11은 1인 실행이라 승인 대기 없이 전달한다(ADR-0095). 전달 경로는 features/control-tower.md
+ * FR-030, POL-021. 허용 범위 밖 422. 2인 명령은 PENDING_APPROVAL. 위험 명령(2인 승인 명령, 명령 4의 2인 조건, 멈추는 쪽인 명령 3·11)은 X-Reauth-Token 필요. 명령 3·11은 1인 실행이라 승인 대기 없이 전달한다(ADR-0095). 전달 경로는 features/control-tower.md. 사건 차례는 CREATED → DRY_RUN(dry-run 기록) → PENDING_APPROVAL 또는 APPROVED이고, 검사(403·422)는 저장 전이라 막힌 요청은 명령·사건·감사·멱등 기록이 남지 않는다. Idempotency-Key는 필수이고 범위는 부른 계정 × CREATE_OPS_COMMAND다. 같은 키·같은 본문은 처음 명령을 돌려주고 재인증 토큰을 다시 보지 않는다(추천 적용 2026-11-21, BUILD_ORDER BAT-355, ADR-0340 결정 2·7·9)
  * @summary 운영 명령 생성(사유 필수) → dry-run → 승인 → 전달 → ack
  */
-export const PostV1OpsCommandsHeader = zod.object({
+export const CreateOpsCommandHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)'),
   "X-Reauth-Token": zod.string().optional().describe('위험 명령일 때 필수(guidelines §7)')
 })
 
-export const postV1OpsCommandsBodyReasonMax = 2000;
+export const createOpsCommandBodyReasonMax = 2000;
 
 
 
-export const PostV1OpsCommandsBody = zod.object({
-  "type": zod.enum(['ADMISSION_TARGET', 'ADMISSION_PAUSE', 'KILL_SWITCH', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'DEGRADED_MODE', 'LOBBY_BANNER', 'LOG_LEVEL', 'FEATURE_OFF', 'TAKEDOWN', 'AUTOMATION_STOP', 'PG_ASSIGN']).describe('PG_ASSIGN은 명령 12 결제사 지정(온세일 윈도우 밖, ADR-0044). 결제사 전환은 DEGRADED_MODE의 결제 모드'),
-  "reason": zod.string().min(1).max(postV1OpsCommandsBodyReasonMax).describe('실행 사유. 제어 문자와 양방향 제어 문자는 지운다(ADR-0159 결정 11, docs/security/asvs/control-tower.md 1.3.3)'),
+export const CreateOpsCommandBody = zod.object({
+  "type": zod.enum(['ADMISSION_TARGET', 'ADMISSION_PAUSE', 'KILL_SWITCH', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'DEGRADED_MODE', 'LOBBY_BANNER', 'LOG_LEVEL', 'FEATURE_OFF', 'TAKEDOWN', 'AUTOMATION_STOP', 'PG_ASSIGN', 'EVENT_CANCEL', 'EVENT_REFUND_PAUSE', 'EVENT_REFUND_RESUME', 'SCALE_CHANGE', 'SALE_STOP', 'SALE_RESUME']).describe('PG_ASSIGN은 명령 12 결제사 지정(온세일 윈도우 밖, ADR-0044). 결제사 전환은 DEGRADED_MODE의 결제 모드. SCALE_CHANGE는 판매 승인 뒤 회차 규모 올리기(BAT-465, core-svc POST /v1/ops/events/{eventId}/scale-changes). EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME은 회차 취소 일괄 환불 작업을 멈추고 다시 시작한다(2026-11-15 R-583, params.requestId·params.pg). SALE_STOP·SALE_RESUME은 판매 승인 업무의 판매 중지·재개를 회차에 집행한다(요청자가 아닌 두 번째 사람이 승인, ADR-0123, BAT-465 R-584). params는 {eventId, reasonCode(SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER), suspensionRef}이다'),
+  "reason": zod.string().min(1).max(createOpsCommandBodyReasonMax).describe('실행 사유. 앞뒤 공백을 지우고 NFC로 한 번 정규화한 뒤 1~2,000자를 본다. 제어 문자·양방향 제어 문자(U+202A~U+202E, U+2066~U+2069)가 있으면 422 invalid-command다(ADR-0340 결정 10, docs/security/asvs/control-tower.md 1.3.3)'),
   "params": zod.looseObject({
 
-}).optional().describe('명령 유형별 값. 유형마다 oneOf 스키마로 칸과 범위를 정한다(구현 전에 더한다, 추천 적용 2026-10-30): 설정 사건으로 퍼지는 명령(5·8·9·12, 6의 설정 갈래, 7의 purchase-svc 쪽)은 SettingChanged.avsc의 value 갈래와 같은 칸, 제어 gRPC 명령(1·2·3·6 진입·6 대체 결제사 전환·7·11)은 control.proto desired_state_json과 같은 칸, 명령 4는 대역·ASN 목록과 만료 시각(24시간 이하), 명령 10은 통보 ID다(control-tower §3 안전 허용 범위). KILL_SWITCH는 {scope: EVENT|PLATFORM, eventIds: [...]}이고 EVENT면 회차 1개 이상(추천 적용 2026-10-14, ADR-0062). BOT_LEVEL은 {level: RELAXED|STANDARD|AGGRESSIVE, reassessMode: OFF|SHADOW|ENFORCE}이고 강도와 대기 중 재평가 모드를 따로 고른다(asyncapi SettingChanged, 추천 적용 2026-10-20, ADR-0073)')
-})
+}).optional().describe('명령 유형별 값. 유형마다 oneOf 스키마로 칸과 범위를 정한다(구현 전에 더한다, 추천 적용 2026-10-30): 설정 사건으로 퍼지는 명령(5·8·9·12, 6의 설정 갈래, 7의 purchase-svc 쪽)은 SettingChanged.avsc의 value 갈래와 같은 칸, 제어 gRPC 명령(1·2·3·6 진입·6 대체 결제사 전환·7·11)은 control.proto desired_state_json과 같은 칸, 명령 4는 대역·ASN 목록과 만료 시각(24시간 이하), 명령 10은 통보 ID다(control-tower §3 안전 허용 범위). KILL_SWITCH는 {scope: EVENT|PLATFORM, eventIds: [...]}이고 EVENT면 회차 1개 이상(추천 적용 2026-10-14, ADR-0062). BOT_LEVEL은 {level: RELAXED|STANDARD|AGGRESSIVE, reassessMode: OFF|SHADOW|ENFORCE}이고 강도와 대기 중 재평가 모드를 따로 고른다(asyncapi SettingChanged, 추천 적용 2026-10-20, ADR-0073). 명령 1·2·3·4·5는 ops-svc가 아래 칸만 받고 모르는 칸은 422 invalid-command로 거른다(추천 적용 2026-11-21, BUILD_ORDER BAT-355, ADR-0340 결정 9): ADMISSION_TARGET {eventId, target(정수, 1,000 이상 8,000 이하. 밖이면 422 command-out-of-range), fromTarget(선택, 자동 조치가 본 지금 목표)}, ADMISSION_PAUSE {eventId}(만료는 첫 ack + 10분이라 받지 않는다), KILL_SWITCH {scope, eventIds}(EVENT면 회차 1개 이상·겹침 없음, PLATFORM이면 회차 없음), BLOCK_ASN_IP {cidrs: [CIDR 글자], asns: [1~4294967295], expiresAt(필수, 지금보다 늦고 지금 + 24시간 이하)}(호스트 비트·/0·빈 목록 둘·같은 항목 두 번은 invalid-command, 항목 합계 100개 [가정] 초과·만료 없음·범위 밖은 command-out-of-range, ADR-0339 결정 2), BOT_LEVEL {level, reassessMode(선택)}. 명령 12와 명령 6의 결제 갈래도 칸을 닫는다(추천 적용 2026-11-22, BUILD_ORDER BAT-360, ADR-0349 결정 1·6): PG_ASSIGN {eventId(소문자 UUID), primaryPg(TOSS|PORTONE), fallbackPg(선택, TOSS|PORTONE, 기본과 같으면 invalid-command)}(온세일 윈도우 안이면 command-out-of-range, 하위 결제사 규칙에 걸리면 pg-fallback-same-provider, 확인하지 못하면 503. 실행하면 control.settings 사건 PG_ASSIGNMENT 하나를 내고 ACKED다), DEGRADED_MODE의 결제 갈래 {mode: PAYMENT_PG_FALLBACK, scope: EVENT|PLATFORM, eventIds(EVENT면 소문자 UUID 1~100개 [가정]·겹침 없음, 101개 이상은 command-out-of-range, PLATFORM이면 없음), toPg(선택, TOSS|PORTONE)}(승인은 요청자 아닌 operator 이상, 둘 다 재인증. 실행하면 제어 gRPC로 payment-svc 준비된 모든 파드와 admission-ctrl 리더가 ack해야 ACKED이고, 보내기 전에 회차마다 갈 결제사·승인 상한을 확인하지 못하면 503 pg-check-unavailable이다. 되돌리기는 commander만·재인증이고 전환을 끈 뒤 TOSS·PORTONE의 새 결제 진입 정지를 함께 연다, ADR-0366 결정 1·5·7), DEGRADED_MODE의 해제 갈래 {mode: PAYMENT_ENTRY_RELEASE, pg: TOSS|PORTONE|SIMULATOR(local·ci만)}(결제사 장애로 payment-svc가 스스로 건 새 결제 진입 정지를 연다. commander만 요청하고 승인 대기 없이 재인증 뒤 바로 보낸다. 모르는 칸은 invalid-command, operator는 403, 되돌리기는 409 command-not-revertible, ADR-0366 결정 8). 명령 6의 다른 모드는 F-02-6이 네 갈래를 닫는다(추천 적용 2026-11-28, ADR-0340 결정 6 보충): ENTRY_DEGRADED {mode: ENTRY_DEGRADED, expiresAt(필수 ISO-8601, 지금보다 늦고 지금 + 24시간 [가정] 이하. 없거나 밖이면 command-out-of-range detail degradedExpiresAt)}, STATE_DEGRADED {mode: STATE_DEGRADED, scope: EVENT|PLATFORM, eventIds(EVENT면 소문자 UUID 1~100개 [가정]·겹침 없음, 101개 이상은 command-out-of-range detail stateDegradedMaxEvents, PLATFORM이면 없음)}(제어 gRPC CONTROL_KIND_STATE_DEGRADED로 queue-svc notice의 stateDegraded를 1·0으로 쓴다), STATE_MIRROR_FIXED {mode}·SOLD_OUT_STATIC {mode}(CloudFront 설정으로 queue-files 원본을 S3 사본으로 고정하거나 queue 진입을 매진 정적 응답으로 바꾼다. 두 스위치는 독립). 네 갈래 모두 commander가 요청하고 2인 승인·재인증이며, 모르는 칸은 invalid-command다')
+}).strict()
 
-export const PostV1OpsCommandsResponse = zod.object({
+export const CreateOpsCommandResponse = zod.object({
   "commandId": zod.string().optional(),
-  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
-  "dryRun": zod.looseObject({
-
-}).optional(),
-  "approvals": zod.array(zod.string()).optional(),
+  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
+  "dryRun": zod.object({
+  "version": zod.literal(1),
+  "approvalMode": zod.enum(['NONE', 'ONE', 'TWO']).describe('NONE은 commander 1인 즉시 실행(명령 3·11), ONE은 1인, TWO는 요청자 아닌 두 번째 승인. 명령 4는 대역·ASN으로 정한다(ADR-0339 결정 1)'),
+  "reauthRequired": zod.boolean().describe('접수·승인에 X-Reauth-Token이 필요한 위험 명령인가'),
+  "counted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "source": zod.string().describe('원천'),
+  "measuredAt": zod.iso.datetime({"offset":true}).describe('센 시각')
+})),
+  "predicted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "formula": zod.string().describe('식'),
+  "inputs": zod.record(zod.string(), zod.number()).describe('넣은 값'),
+  "assumptions": zod.array(zod.string())
+})).describe('예측 값. 명령 1과 명령 12·명령 6 결제 갈래(동시 입장 목표 상한 지금 admissionTargetCapNow → 새 값 admissionTargetCapNew, 명령 6 회차 범위는 키 끝에 \':<회차 ID>\', 결제사 승인 상한을 받지 못하면 unavailable, ADR-0349 결정 4·6)가 식을 낸다(그 밖은 빈 목록)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('세지 못한 값과 까닭(원천 없음 source-not-wired, 원천 오류, 넣을 값 없음 등)'),
+  "limits": zod.record(zod.string(), zod.number()).describe('그 명령에 건 안전 한계 값(ops-svc 도메인 상수, ADR-0340 결정 9)'),
+  "protectedRangeHits": zod.array(zod.object({
+  "kind": zod.enum(['ASN', 'CIDR']),
+  "value": zod.string(),
+  "category": zod.enum(['KR_CARRIER', 'CLOUD']),
+  "label": zod.string()
+})).optional().describe('명령 4만: 걸린 보호 대역 항목'),
+  "protectedRangesVersion": zod.string().optional().describe('명령 4만: 보호 대역 목록 판(ADR-0339 결정 3)')
+}).optional().describe('접수 때 DRY_RUN 사건에 남긴 dry-run 기록(승인자가 보는 값). 상세에만 싣는다(ADR-0340 결정 2)'),
+  "approvals": zod.array(zod.string()).optional().describe('명령을 승인·거부한 관리 계정 ID(대응 표로 푼 값, 결정 차례). 3년 뒤 대응을 지우면 빈 글자다(ADR-0149)'),
   "ackedAt": zod.iso.datetime({"offset":true}).optional(),
-  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)')
+  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)'),
+  "type": zod.string().optional().describe('명령 유형(Command.type과 같은 값)'),
+  "eventId": zod.string().nullish().describe('회차 하나에 건 명령이면 그 회차. 범위가 여럿이거나 전체면 null이고 params로 본다'),
+  "reason": zod.string().optional().describe('실행 사유. 승인자에게 그대로 보인다'),
+  "params": zod.looseObject({
+
+}).optional().describe('유형별 값. 상세에만 싣는다'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('요청자. 명령 기록에는 가명 참조만 있고 관리 계정 ID는 대응 표(command_actor)로 푼다. 대응을 지웠으면 adminAccountId가 없고 역할만 보인다(ADR-0340 결정 8, ADR-0149 결정 4)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('두 번째 승인 기한(10분, PENDING_APPROVAL·REVERT_PENDING일 때만)'),
+  "attempts": zod.int().optional().describe('실행 시도 횟수(재시도 포함). 첫 실행 전에는 0'),
+  "lastError": zod.string().nullish().describe('마지막 실행 실패 사유. 성공하면 null'),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 실행이 끝난 시각'),
+  "result": zod.looseObject({
+
+}).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
+  "delivery": zod.object({
+  "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
+  "ackedCount": zod.int().optional(),
+  "targetCount": zod.int().optional(),
+  "unackedTargets": zod.array(zod.string()).optional(),
+  "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
 })
+
+/**
+ * FR-030, POL-021, SCR-030, ADR-0100(관제 목록은 REST, SSE는 빨리 알리는 길이고 다시 붙으면 이 목록을 다시 읽는다). viewer는 목록만 본다(docs/design/d5 §3.3 메뉴 표). 목록 항목에는 dryRun과 params를 싣지 않는다(상세 GET /v1/ops/commands/{commandId}). 정렬은 만든 시각 최신순 [가정]. '내 승인 대기'는 state=PENDING_APPROVAL,REVERT_PENDING으로 읽고 항목의 canApprove로 고른다. 커서 페이징(guidelines §3). Cache-Control: no-store
+ * @summary 운영 명령 목록(적용 중 명령·승인 대기·이력)
+ */
+export const listOpsCommandsQueryLimitMax = 100;
+
+
+
+export const ListOpsCommandsQueryParams = zod.object({
+  "eventId": zod.string().optional(),
+  "type": zod.enum(['ADMISSION_TARGET', 'ADMISSION_PAUSE', 'KILL_SWITCH', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'DEGRADED_MODE', 'LOBBY_BANNER', 'LOG_LEVEL', 'FEATURE_OFF', 'TAKEDOWN', 'AUTOMATION_STOP', 'PG_ASSIGN', 'EVENT_CANCEL', 'EVENT_REFUND_PAUSE', 'EVENT_REFUND_RESUME', 'SCALE_CHANGE', 'SALE_STOP', 'SALE_RESUME']).optional(),
+  "state": zod.array(zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED'])).optional().describe('쉼표로 여럿(guidelines §11)'),
+  "updatedAfter": zod.iso.datetime({"offset":true}).optional().describe('이 시각(ISO 8601) 뒤에 바뀐 명령만. 관제 콘솔 폴링 갱신에 쓴다(BAT-465)'),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsCommandsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsCommandsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "commandId": zod.string().optional(),
+  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
+  "dryRun": zod.object({
+  "version": zod.literal(1),
+  "approvalMode": zod.enum(['NONE', 'ONE', 'TWO']).describe('NONE은 commander 1인 즉시 실행(명령 3·11), ONE은 1인, TWO는 요청자 아닌 두 번째 승인. 명령 4는 대역·ASN으로 정한다(ADR-0339 결정 1)'),
+  "reauthRequired": zod.boolean().describe('접수·승인에 X-Reauth-Token이 필요한 위험 명령인가'),
+  "counted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "source": zod.string().describe('원천'),
+  "measuredAt": zod.iso.datetime({"offset":true}).describe('센 시각')
+})),
+  "predicted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "formula": zod.string().describe('식'),
+  "inputs": zod.record(zod.string(), zod.number()).describe('넣은 값'),
+  "assumptions": zod.array(zod.string())
+})).describe('예측 값. 명령 1과 명령 12·명령 6 결제 갈래(동시 입장 목표 상한 지금 admissionTargetCapNow → 새 값 admissionTargetCapNew, 명령 6 회차 범위는 키 끝에 \':<회차 ID>\', 결제사 승인 상한을 받지 못하면 unavailable, ADR-0349 결정 4·6)가 식을 낸다(그 밖은 빈 목록)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('세지 못한 값과 까닭(원천 없음 source-not-wired, 원천 오류, 넣을 값 없음 등)'),
+  "limits": zod.record(zod.string(), zod.number()).describe('그 명령에 건 안전 한계 값(ops-svc 도메인 상수, ADR-0340 결정 9)'),
+  "protectedRangeHits": zod.array(zod.object({
+  "kind": zod.enum(['ASN', 'CIDR']),
+  "value": zod.string(),
+  "category": zod.enum(['KR_CARRIER', 'CLOUD']),
+  "label": zod.string()
+})).optional().describe('명령 4만: 걸린 보호 대역 항목'),
+  "protectedRangesVersion": zod.string().optional().describe('명령 4만: 보호 대역 목록 판(ADR-0339 결정 3)')
+}).optional().describe('접수 때 DRY_RUN 사건에 남긴 dry-run 기록(승인자가 보는 값). 상세에만 싣는다(ADR-0340 결정 2)'),
+  "approvals": zod.array(zod.string()).optional().describe('명령을 승인·거부한 관리 계정 ID(대응 표로 푼 값, 결정 차례). 3년 뒤 대응을 지우면 빈 글자다(ADR-0149)'),
+  "ackedAt": zod.iso.datetime({"offset":true}).optional(),
+  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)'),
+  "type": zod.string().optional().describe('명령 유형(Command.type과 같은 값)'),
+  "eventId": zod.string().nullish().describe('회차 하나에 건 명령이면 그 회차. 범위가 여럿이거나 전체면 null이고 params로 본다'),
+  "reason": zod.string().optional().describe('실행 사유. 승인자에게 그대로 보인다'),
+  "params": zod.looseObject({
+
+}).optional().describe('유형별 값. 상세에만 싣는다'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('요청자. 명령 기록에는 가명 참조만 있고 관리 계정 ID는 대응 표(command_actor)로 푼다. 대응을 지웠으면 adminAccountId가 없고 역할만 보인다(ADR-0340 결정 8, ADR-0149 결정 4)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('두 번째 승인 기한(10분, PENDING_APPROVAL·REVERT_PENDING일 때만)'),
+  "attempts": zod.int().optional().describe('실행 시도 횟수(재시도 포함). 첫 실행 전에는 0'),
+  "lastError": zod.string().nullish().describe('마지막 실행 실패 사유. 성공하면 null'),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 실행이 끝난 시각'),
+  "result": zod.looseObject({
+
+}).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
+  "delivery": zod.object({
+  "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
+  "ackedCount": zod.int().optional(),
+  "targetCount": zod.int().optional(),
+  "unackedTargets": zod.array(zod.string()).optional(),
+  "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+})).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * FR-030, POL-021, SCR-030. 1인 명령도 실행 전에 영향 범위를 보게 한다. 본문은 명령 접수(POST /v1/ops/commands)와 같고, 접수와 같은 검사(유형별 역할 403, 꼴 422, 안전 한계 422)를 한 뒤 dry-run을 준다. 재인증·Idempotency-Key가 없고 명령·사건·감사 기록을 남기지 않는다. 접수는 같은 계산을 다시 해 DRY_RUN 사건에 남긴다(그 기록이 승인자가 보는 값이다, 추천 적용 2026-11-21, BUILD_ORDER BAT-355, ADR-0340 결정 2)
+ * @summary 명령 dry-run 미리보기(저장하지 않음)
+ */
+export const createOpsCommandDryRunBodyReasonMax = 2000;
+
+
+
+export const CreateOpsCommandDryRunBody = zod.object({
+  "type": zod.enum(['ADMISSION_TARGET', 'ADMISSION_PAUSE', 'KILL_SWITCH', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'DEGRADED_MODE', 'LOBBY_BANNER', 'LOG_LEVEL', 'FEATURE_OFF', 'TAKEDOWN', 'AUTOMATION_STOP', 'PG_ASSIGN', 'EVENT_CANCEL', 'EVENT_REFUND_PAUSE', 'EVENT_REFUND_RESUME', 'SCALE_CHANGE', 'SALE_STOP', 'SALE_RESUME']).describe('PG_ASSIGN은 명령 12 결제사 지정(온세일 윈도우 밖, ADR-0044). 결제사 전환은 DEGRADED_MODE의 결제 모드. SCALE_CHANGE는 판매 승인 뒤 회차 규모 올리기(BAT-465, core-svc POST /v1/ops/events/{eventId}/scale-changes). EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME은 회차 취소 일괄 환불 작업을 멈추고 다시 시작한다(2026-11-15 R-583, params.requestId·params.pg). SALE_STOP·SALE_RESUME은 판매 승인 업무의 판매 중지·재개를 회차에 집행한다(요청자가 아닌 두 번째 사람이 승인, ADR-0123, BAT-465 R-584). params는 {eventId, reasonCode(SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER), suspensionRef}이다'),
+  "reason": zod.string().min(1).max(createOpsCommandDryRunBodyReasonMax).describe('실행 사유. 앞뒤 공백을 지우고 NFC로 한 번 정규화한 뒤 1~2,000자를 본다. 제어 문자·양방향 제어 문자(U+202A~U+202E, U+2066~U+2069)가 있으면 422 invalid-command다(ADR-0340 결정 10, docs/security/asvs/control-tower.md 1.3.3)'),
+  "params": zod.looseObject({
+
+}).optional().describe('명령 유형별 값. 유형마다 oneOf 스키마로 칸과 범위를 정한다(구현 전에 더한다, 추천 적용 2026-10-30): 설정 사건으로 퍼지는 명령(5·8·9·12, 6의 설정 갈래, 7의 purchase-svc 쪽)은 SettingChanged.avsc의 value 갈래와 같은 칸, 제어 gRPC 명령(1·2·3·6 진입·6 대체 결제사 전환·7·11)은 control.proto desired_state_json과 같은 칸, 명령 4는 대역·ASN 목록과 만료 시각(24시간 이하), 명령 10은 통보 ID다(control-tower §3 안전 허용 범위). KILL_SWITCH는 {scope: EVENT|PLATFORM, eventIds: [...]}이고 EVENT면 회차 1개 이상(추천 적용 2026-10-14, ADR-0062). BOT_LEVEL은 {level: RELAXED|STANDARD|AGGRESSIVE, reassessMode: OFF|SHADOW|ENFORCE}이고 강도와 대기 중 재평가 모드를 따로 고른다(asyncapi SettingChanged, 추천 적용 2026-10-20, ADR-0073). 명령 1·2·3·4·5는 ops-svc가 아래 칸만 받고 모르는 칸은 422 invalid-command로 거른다(추천 적용 2026-11-21, BUILD_ORDER BAT-355, ADR-0340 결정 9): ADMISSION_TARGET {eventId, target(정수, 1,000 이상 8,000 이하. 밖이면 422 command-out-of-range), fromTarget(선택, 자동 조치가 본 지금 목표)}, ADMISSION_PAUSE {eventId}(만료는 첫 ack + 10분이라 받지 않는다), KILL_SWITCH {scope, eventIds}(EVENT면 회차 1개 이상·겹침 없음, PLATFORM이면 회차 없음), BLOCK_ASN_IP {cidrs: [CIDR 글자], asns: [1~4294967295], expiresAt(필수, 지금보다 늦고 지금 + 24시간 이하)}(호스트 비트·/0·빈 목록 둘·같은 항목 두 번은 invalid-command, 항목 합계 100개 [가정] 초과·만료 없음·범위 밖은 command-out-of-range, ADR-0339 결정 2), BOT_LEVEL {level, reassessMode(선택)}. 명령 12와 명령 6의 결제 갈래도 칸을 닫는다(추천 적용 2026-11-22, BUILD_ORDER BAT-360, ADR-0349 결정 1·6): PG_ASSIGN {eventId(소문자 UUID), primaryPg(TOSS|PORTONE), fallbackPg(선택, TOSS|PORTONE, 기본과 같으면 invalid-command)}(온세일 윈도우 안이면 command-out-of-range, 하위 결제사 규칙에 걸리면 pg-fallback-same-provider, 확인하지 못하면 503. 실행하면 control.settings 사건 PG_ASSIGNMENT 하나를 내고 ACKED다), DEGRADED_MODE의 결제 갈래 {mode: PAYMENT_PG_FALLBACK, scope: EVENT|PLATFORM, eventIds(EVENT면 소문자 UUID 1~100개 [가정]·겹침 없음, 101개 이상은 command-out-of-range, PLATFORM이면 없음), toPg(선택, TOSS|PORTONE)}(승인은 요청자 아닌 operator 이상, 둘 다 재인증. 실행하면 제어 gRPC로 payment-svc 준비된 모든 파드와 admission-ctrl 리더가 ack해야 ACKED이고, 보내기 전에 회차마다 갈 결제사·승인 상한을 확인하지 못하면 503 pg-check-unavailable이다. 되돌리기는 commander만·재인증이고 전환을 끈 뒤 TOSS·PORTONE의 새 결제 진입 정지를 함께 연다, ADR-0366 결정 1·5·7), DEGRADED_MODE의 해제 갈래 {mode: PAYMENT_ENTRY_RELEASE, pg: TOSS|PORTONE|SIMULATOR(local·ci만)}(결제사 장애로 payment-svc가 스스로 건 새 결제 진입 정지를 연다. commander만 요청하고 승인 대기 없이 재인증 뒤 바로 보낸다. 모르는 칸은 invalid-command, operator는 403, 되돌리기는 409 command-not-revertible, ADR-0366 결정 8). 명령 6의 다른 모드는 F-02-6이 네 갈래를 닫는다(추천 적용 2026-11-28, ADR-0340 결정 6 보충): ENTRY_DEGRADED {mode: ENTRY_DEGRADED, expiresAt(필수 ISO-8601, 지금보다 늦고 지금 + 24시간 [가정] 이하. 없거나 밖이면 command-out-of-range detail degradedExpiresAt)}, STATE_DEGRADED {mode: STATE_DEGRADED, scope: EVENT|PLATFORM, eventIds(EVENT면 소문자 UUID 1~100개 [가정]·겹침 없음, 101개 이상은 command-out-of-range detail stateDegradedMaxEvents, PLATFORM이면 없음)}(제어 gRPC CONTROL_KIND_STATE_DEGRADED로 queue-svc notice의 stateDegraded를 1·0으로 쓴다), STATE_MIRROR_FIXED {mode}·SOLD_OUT_STATIC {mode}(CloudFront 설정으로 queue-files 원본을 S3 사본으로 고정하거나 queue 진입을 매진 정적 응답으로 바꾼다. 두 스위치는 독립). 네 갈래 모두 commander가 요청하고 2인 승인·재인증이며, 모르는 칸은 invalid-command다')
+}).strict()
+
+export const CreateOpsCommandDryRunResponse = zod.object({
+  "version": zod.literal(1),
+  "approvalMode": zod.enum(['NONE', 'ONE', 'TWO']).describe('NONE은 commander 1인 즉시 실행(명령 3·11), ONE은 1인, TWO는 요청자 아닌 두 번째 승인. 명령 4는 대역·ASN으로 정한다(ADR-0339 결정 1)'),
+  "reauthRequired": zod.boolean().describe('접수·승인에 X-Reauth-Token이 필요한 위험 명령인가'),
+  "counted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "source": zod.string().describe('원천'),
+  "measuredAt": zod.iso.datetime({"offset":true}).describe('센 시각')
+})),
+  "predicted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "formula": zod.string().describe('식'),
+  "inputs": zod.record(zod.string(), zod.number()).describe('넣은 값'),
+  "assumptions": zod.array(zod.string())
+})).describe('예측 값. 명령 1과 명령 12·명령 6 결제 갈래(동시 입장 목표 상한 지금 admissionTargetCapNow → 새 값 admissionTargetCapNew, 명령 6 회차 범위는 키 끝에 \':<회차 ID>\', 결제사 승인 상한을 받지 못하면 unavailable, ADR-0349 결정 4·6)가 식을 낸다(그 밖은 빈 목록)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('세지 못한 값과 까닭(원천 없음 source-not-wired, 원천 오류, 넣을 값 없음 등)'),
+  "limits": zod.record(zod.string(), zod.number()).describe('그 명령에 건 안전 한계 값(ops-svc 도메인 상수, ADR-0340 결정 9)'),
+  "protectedRangeHits": zod.array(zod.object({
+  "kind": zod.enum(['ASN', 'CIDR']),
+  "value": zod.string(),
+  "category": zod.enum(['KR_CARRIER', 'CLOUD']),
+  "label": zod.string()
+})).optional().describe('명령 4만: 걸린 보호 대역 항목'),
+  "protectedRangesVersion": zod.string().optional().describe('명령 4만: 보호 대역 목록 판(ADR-0339 결정 3)')
+}).describe('명령 사전 모의(dry-run) 판 1(추천 적용 2026-11-21, BUILD_ORDER BAT-355, ADR-0340 결정 2). 센 값·예측 값·세지 못한 값·건 안전 한계를 나눠 보인다(control-tower §4). 원천을 세지 못한 값은 unavailable에만 있고 0으로 적지 않는다')
 
 /**
  * FR-030, POL-021. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, POL-020, 기술 검토 중간-051). PENDING_APPROVAL이면 승인해 전달한다. REVERT_PENDING(명령 3·11의 되돌리기 요청)이면 요청자 아닌 operator 이상 1인이 재인증 뒤 승인해 되돌리고 REVERTED가 된다(POL-021 B, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)
  * @summary 두 번째 승인(요청자와 달라야 함, 실행 직전 재인증). 명령 3·11 되돌리기 요청의 승인도 받는다
  */
-export const PostV1OpsCommandsCommandIdApprovalsParams = zod.object({
+export const CreateOpsCommandApprovalParams = zod.object({
   "commandId": zod.string()
 })
 
-export const PostV1OpsCommandsCommandIdApprovalsHeader = zod.object({
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+export const CreateOpsCommandApprovalHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
-export const PostV1OpsCommandsCommandIdApprovalsResponse = zod.object({
+export const CreateOpsCommandApprovalResponse = zod.object({
   "commandId": zod.string().optional(),
-  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
-  "dryRun": zod.looseObject({
-
-}).optional(),
-  "approvals": zod.array(zod.string()).optional(),
+  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
+  "dryRun": zod.object({
+  "version": zod.literal(1),
+  "approvalMode": zod.enum(['NONE', 'ONE', 'TWO']).describe('NONE은 commander 1인 즉시 실행(명령 3·11), ONE은 1인, TWO는 요청자 아닌 두 번째 승인. 명령 4는 대역·ASN으로 정한다(ADR-0339 결정 1)'),
+  "reauthRequired": zod.boolean().describe('접수·승인에 X-Reauth-Token이 필요한 위험 명령인가'),
+  "counted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "source": zod.string().describe('원천'),
+  "measuredAt": zod.iso.datetime({"offset":true}).describe('센 시각')
+})),
+  "predicted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "formula": zod.string().describe('식'),
+  "inputs": zod.record(zod.string(), zod.number()).describe('넣은 값'),
+  "assumptions": zod.array(zod.string())
+})).describe('예측 값. 명령 1과 명령 12·명령 6 결제 갈래(동시 입장 목표 상한 지금 admissionTargetCapNow → 새 값 admissionTargetCapNew, 명령 6 회차 범위는 키 끝에 \':<회차 ID>\', 결제사 승인 상한을 받지 못하면 unavailable, ADR-0349 결정 4·6)가 식을 낸다(그 밖은 빈 목록)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('세지 못한 값과 까닭(원천 없음 source-not-wired, 원천 오류, 넣을 값 없음 등)'),
+  "limits": zod.record(zod.string(), zod.number()).describe('그 명령에 건 안전 한계 값(ops-svc 도메인 상수, ADR-0340 결정 9)'),
+  "protectedRangeHits": zod.array(zod.object({
+  "kind": zod.enum(['ASN', 'CIDR']),
+  "value": zod.string(),
+  "category": zod.enum(['KR_CARRIER', 'CLOUD']),
+  "label": zod.string()
+})).optional().describe('명령 4만: 걸린 보호 대역 항목'),
+  "protectedRangesVersion": zod.string().optional().describe('명령 4만: 보호 대역 목록 판(ADR-0339 결정 3)')
+}).optional().describe('접수 때 DRY_RUN 사건에 남긴 dry-run 기록(승인자가 보는 값). 상세에만 싣는다(ADR-0340 결정 2)'),
+  "approvals": zod.array(zod.string()).optional().describe('명령을 승인·거부한 관리 계정 ID(대응 표로 푼 값, 결정 차례). 3년 뒤 대응을 지우면 빈 글자다(ADR-0149)'),
   "ackedAt": zod.iso.datetime({"offset":true}).optional(),
-  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)')
+  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)'),
+  "type": zod.string().optional().describe('명령 유형(Command.type과 같은 값)'),
+  "eventId": zod.string().nullish().describe('회차 하나에 건 명령이면 그 회차. 범위가 여럿이거나 전체면 null이고 params로 본다'),
+  "reason": zod.string().optional().describe('실행 사유. 승인자에게 그대로 보인다'),
+  "params": zod.looseObject({
+
+}).optional().describe('유형별 값. 상세에만 싣는다'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('요청자. 명령 기록에는 가명 참조만 있고 관리 계정 ID는 대응 표(command_actor)로 푼다. 대응을 지웠으면 adminAccountId가 없고 역할만 보인다(ADR-0340 결정 8, ADR-0149 결정 4)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('두 번째 승인 기한(10분, PENDING_APPROVAL·REVERT_PENDING일 때만)'),
+  "attempts": zod.int().optional().describe('실행 시도 횟수(재시도 포함). 첫 실행 전에는 0'),
+  "lastError": zod.string().nullish().describe('마지막 실행 실패 사유. 성공하면 null'),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 실행이 끝난 시각'),
+  "result": zod.looseObject({
+
+}).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
+  "delivery": zod.object({
+  "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
+  "ackedCount": zod.int().optional(),
+  "targetCount": zod.int().optional(),
+  "unackedTargets": zod.array(zod.string()).optional(),
+  "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
 })
 
 /**
  * FR-030, POL-021. PENDING_APPROVAL → REJECTED. 10분 안에 승인이 없으면 시스템이 같은 상태로 만료. REVERT_PENDING(명령 3·11의 되돌리기 요청)을 거부하면 ACKED로 돌아가고 명령은 그대로다. 10분 안에 승인이 없을 때도 ACKED로 돌아간다(docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)
  * @summary 두 번째 승인자의 거부(사유 필수)
  */
-export const PostV1OpsCommandsCommandIdRejectionsParams = zod.object({
+export const CreateOpsCommandRejectionParams = zod.object({
   "commandId": zod.string()
 })
 
-export const PostV1OpsCommandsCommandIdRejectionsBody = zod.object({
+export const CreateOpsCommandRejectionBody = zod.object({
   "reason": zod.string()
+}).strict()
+
+export const CreateOpsCommandRejectionResponse = zod.object({
+  "commandId": zod.string().optional(),
+  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
+  "dryRun": zod.object({
+  "version": zod.literal(1),
+  "approvalMode": zod.enum(['NONE', 'ONE', 'TWO']).describe('NONE은 commander 1인 즉시 실행(명령 3·11), ONE은 1인, TWO는 요청자 아닌 두 번째 승인. 명령 4는 대역·ASN으로 정한다(ADR-0339 결정 1)'),
+  "reauthRequired": zod.boolean().describe('접수·승인에 X-Reauth-Token이 필요한 위험 명령인가'),
+  "counted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "source": zod.string().describe('원천'),
+  "measuredAt": zod.iso.datetime({"offset":true}).describe('센 시각')
+})),
+  "predicted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "formula": zod.string().describe('식'),
+  "inputs": zod.record(zod.string(), zod.number()).describe('넣은 값'),
+  "assumptions": zod.array(zod.string())
+})).describe('예측 값. 명령 1과 명령 12·명령 6 결제 갈래(동시 입장 목표 상한 지금 admissionTargetCapNow → 새 값 admissionTargetCapNew, 명령 6 회차 범위는 키 끝에 \':<회차 ID>\', 결제사 승인 상한을 받지 못하면 unavailable, ADR-0349 결정 4·6)가 식을 낸다(그 밖은 빈 목록)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('세지 못한 값과 까닭(원천 없음 source-not-wired, 원천 오류, 넣을 값 없음 등)'),
+  "limits": zod.record(zod.string(), zod.number()).describe('그 명령에 건 안전 한계 값(ops-svc 도메인 상수, ADR-0340 결정 9)'),
+  "protectedRangeHits": zod.array(zod.object({
+  "kind": zod.enum(['ASN', 'CIDR']),
+  "value": zod.string(),
+  "category": zod.enum(['KR_CARRIER', 'CLOUD']),
+  "label": zod.string()
+})).optional().describe('명령 4만: 걸린 보호 대역 항목'),
+  "protectedRangesVersion": zod.string().optional().describe('명령 4만: 보호 대역 목록 판(ADR-0339 결정 3)')
+}).optional().describe('접수 때 DRY_RUN 사건에 남긴 dry-run 기록(승인자가 보는 값). 상세에만 싣는다(ADR-0340 결정 2)'),
+  "approvals": zod.array(zod.string()).optional().describe('명령을 승인·거부한 관리 계정 ID(대응 표로 푼 값, 결정 차례). 3년 뒤 대응을 지우면 빈 글자다(ADR-0149)'),
+  "ackedAt": zod.iso.datetime({"offset":true}).optional(),
+  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)'),
+  "type": zod.string().optional().describe('명령 유형(Command.type과 같은 값)'),
+  "eventId": zod.string().nullish().describe('회차 하나에 건 명령이면 그 회차. 범위가 여럿이거나 전체면 null이고 params로 본다'),
+  "reason": zod.string().optional().describe('실행 사유. 승인자에게 그대로 보인다'),
+  "params": zod.looseObject({
+
+}).optional().describe('유형별 값. 상세에만 싣는다'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('요청자. 명령 기록에는 가명 참조만 있고 관리 계정 ID는 대응 표(command_actor)로 푼다. 대응을 지웠으면 adminAccountId가 없고 역할만 보인다(ADR-0340 결정 8, ADR-0149 결정 4)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('두 번째 승인 기한(10분, PENDING_APPROVAL·REVERT_PENDING일 때만)'),
+  "attempts": zod.int().optional().describe('실행 시도 횟수(재시도 포함). 첫 실행 전에는 0'),
+  "lastError": zod.string().nullish().describe('마지막 실행 실패 사유. 성공하면 null'),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 실행이 끝난 시각'),
+  "result": zod.looseObject({
+
+}).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
+  "delivery": zod.object({
+  "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
+  "ackedCount": zod.int().optional(),
+  "targetCount": zod.int().optional(),
+  "unackedTargets": zod.array(zod.string()).optional(),
+  "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
 })
 
-export const PostV1OpsCommandsCommandIdRejectionsResponse = zod.unknown()
+/**
+ * BAT-465 GAT-300. FAILED인 명령만 다시 실행한다. 실행 전후 감사 체크포인트를 만들고 SUCCEEDED/FAILED로 끝낸다. 409 command-not-failed. 재인증이 필요한 명령(dry-run reauthRequired가 참인 명령, 명령 3·6 등)의 다시 시도는 접수와 같이 X-Reauth-Token(act=OPS_COMMAND, 패스키를 거친 토큰, 한 번)을 요구한다(control-tower §3 '위험 명령 재인증의 첫 구현', 추천 적용 2026-11-23, F-03-4).
+ * @summary 실패한 운영 명령 재시도(같은 명령 ID, 시도 횟수 증가)
+ */
+export const CreateOpsCommandRetryParams = zod.object({
+  "commandId": zod.string()
+})
+
+export const CreateOpsCommandRetryHeader = zod.object({
+  "X-Reauth-Token": zod.string().optional().describe('재인증이 필요한 명령(dry-run reauthRequired가 참인 명령)의 다시 시도일 때 필수(guidelines §7, control-tower §3). 그 밖의 명령은 보내지 않는다')
+})
+
+export const CreateOpsCommandRetryResponse = zod.object({
+  "commandId": zod.string().optional(),
+  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
+  "dryRun": zod.object({
+  "version": zod.literal(1),
+  "approvalMode": zod.enum(['NONE', 'ONE', 'TWO']).describe('NONE은 commander 1인 즉시 실행(명령 3·11), ONE은 1인, TWO는 요청자 아닌 두 번째 승인. 명령 4는 대역·ASN으로 정한다(ADR-0339 결정 1)'),
+  "reauthRequired": zod.boolean().describe('접수·승인에 X-Reauth-Token이 필요한 위험 명령인가'),
+  "counted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "source": zod.string().describe('원천'),
+  "measuredAt": zod.iso.datetime({"offset":true}).describe('센 시각')
+})),
+  "predicted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "formula": zod.string().describe('식'),
+  "inputs": zod.record(zod.string(), zod.number()).describe('넣은 값'),
+  "assumptions": zod.array(zod.string())
+})).describe('예측 값. 명령 1과 명령 12·명령 6 결제 갈래(동시 입장 목표 상한 지금 admissionTargetCapNow → 새 값 admissionTargetCapNew, 명령 6 회차 범위는 키 끝에 \':<회차 ID>\', 결제사 승인 상한을 받지 못하면 unavailable, ADR-0349 결정 4·6)가 식을 낸다(그 밖은 빈 목록)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('세지 못한 값과 까닭(원천 없음 source-not-wired, 원천 오류, 넣을 값 없음 등)'),
+  "limits": zod.record(zod.string(), zod.number()).describe('그 명령에 건 안전 한계 값(ops-svc 도메인 상수, ADR-0340 결정 9)'),
+  "protectedRangeHits": zod.array(zod.object({
+  "kind": zod.enum(['ASN', 'CIDR']),
+  "value": zod.string(),
+  "category": zod.enum(['KR_CARRIER', 'CLOUD']),
+  "label": zod.string()
+})).optional().describe('명령 4만: 걸린 보호 대역 항목'),
+  "protectedRangesVersion": zod.string().optional().describe('명령 4만: 보호 대역 목록 판(ADR-0339 결정 3)')
+}).optional().describe('접수 때 DRY_RUN 사건에 남긴 dry-run 기록(승인자가 보는 값). 상세에만 싣는다(ADR-0340 결정 2)'),
+  "approvals": zod.array(zod.string()).optional().describe('명령을 승인·거부한 관리 계정 ID(대응 표로 푼 값, 결정 차례). 3년 뒤 대응을 지우면 빈 글자다(ADR-0149)'),
+  "ackedAt": zod.iso.datetime({"offset":true}).optional(),
+  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)'),
+  "type": zod.string().optional().describe('명령 유형(Command.type과 같은 값)'),
+  "eventId": zod.string().nullish().describe('회차 하나에 건 명령이면 그 회차. 범위가 여럿이거나 전체면 null이고 params로 본다'),
+  "reason": zod.string().optional().describe('실행 사유. 승인자에게 그대로 보인다'),
+  "params": zod.looseObject({
+
+}).optional().describe('유형별 값. 상세에만 싣는다'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('요청자. 명령 기록에는 가명 참조만 있고 관리 계정 ID는 대응 표(command_actor)로 푼다. 대응을 지웠으면 adminAccountId가 없고 역할만 보인다(ADR-0340 결정 8, ADR-0149 결정 4)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('두 번째 승인 기한(10분, PENDING_APPROVAL·REVERT_PENDING일 때만)'),
+  "attempts": zod.int().optional().describe('실행 시도 횟수(재시도 포함). 첫 실행 전에는 0'),
+  "lastError": zod.string().nullish().describe('마지막 실행 실패 사유. 성공하면 null'),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 실행이 끝난 시각'),
+  "result": zod.looseObject({
+
+}).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
+  "delivery": zod.object({
+  "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
+  "ackedCount": zod.int().optional(),
+  "targetCount": zod.int().optional(),
+  "unackedTargets": zod.array(zod.string()).optional(),
+  "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+})
 
 /**
  * FR-030, POL-021 B. ACKED인 명령만 되돌린다. 명령 3(판매 재개)·11(자동 제어 재개)의 되돌리기는 2인이다. commander가 사유와 재인증(X-Reauth-Token)으로 요청하면 202와 REVERT_PENDING이고, 요청자 아닌 operator 이상 1인이 POST /v1/ops/commands/{commandId}/approvals(재인증)로 승인하면 REVERTED, 10분 안에 승인이 없거나 거부(POST …/rejections)하면 ACKED로 돌아간다(명령은 그대로). 그 밖의 명령은 1인 되돌리기라 200과 REVERTED다(docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073). 허용 역할 [가정]: 1인 되돌리기를 누가 하는지 정본에 없어, 그 명령을 낼 수 있는 역할(POL-021 B의 권한 칸, operator·commander)로 두고 서버가 명령마다 그 권한을 본다(추천 적용 2026-10-30, docs/security/authz-matrix.md §5.5)
  * @summary 되돌리기(직전 값 복원, 재개, 해제. 사유 필수). 명령 3·11은 2인
  */
-export const PostV1OpsCommandsCommandIdReversionsParams = zod.object({
+export const CreateOpsCommandReversionParams = zod.object({
   "commandId": zod.string()
 })
 
-export const PostV1OpsCommandsCommandIdReversionsHeader = zod.object({
-  "X-Reauth-Token": zod.string().optional().describe('명령 3·11의 되돌리기 요청일 때 필수(guidelines §7)')
+export const CreateOpsCommandReversionHeader = zod.object({
+  "X-Reauth-Token": zod.string().optional().describe('명령 3·11의 되돌리기 요청과 명령 6(Degraded Mode) 해제일 때 필수(guidelines §7, control-tower §3 명령 6·ADR-0105, 추천 적용 2026-11-22, BAT-355 리뷰 RV-03)')
 })
 
 
 
 
-export const PostV1OpsCommandsCommandIdReversionsBody = zod.object({
-  "reason": zod.string().min(1).describe('되돌리는 사유(감사 로그)')
-})
+export const CreateOpsCommandReversionBody = zod.object({
+  "reason": zod.string().min(1).describe('되돌리는 사유(감사 로그). 서버가 2,000자를 넘으면 400으로 거르고, 앞뒤 공백을 지우고 NFC로 정규화한 뒤 비었거나 제어 문자·양방향 제어 문자가 있으면 422다(ADR-0340 결정 10)')
+}).strict()
 
-export const PostV1OpsCommandsCommandIdReversionsResponse = zod.object({
+export const CreateOpsCommandReversionResponse = zod.object({
   "commandId": zod.string().optional(),
-  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
-  "dryRun": zod.looseObject({
-
-}).optional(),
-  "approvals": zod.array(zod.string()).optional(),
+  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
+  "dryRun": zod.object({
+  "version": zod.literal(1),
+  "approvalMode": zod.enum(['NONE', 'ONE', 'TWO']).describe('NONE은 commander 1인 즉시 실행(명령 3·11), ONE은 1인, TWO는 요청자 아닌 두 번째 승인. 명령 4는 대역·ASN으로 정한다(ADR-0339 결정 1)'),
+  "reauthRequired": zod.boolean().describe('접수·승인에 X-Reauth-Token이 필요한 위험 명령인가'),
+  "counted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "source": zod.string().describe('원천'),
+  "measuredAt": zod.iso.datetime({"offset":true}).describe('센 시각')
+})),
+  "predicted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "formula": zod.string().describe('식'),
+  "inputs": zod.record(zod.string(), zod.number()).describe('넣은 값'),
+  "assumptions": zod.array(zod.string())
+})).describe('예측 값. 명령 1과 명령 12·명령 6 결제 갈래(동시 입장 목표 상한 지금 admissionTargetCapNow → 새 값 admissionTargetCapNew, 명령 6 회차 범위는 키 끝에 \':<회차 ID>\', 결제사 승인 상한을 받지 못하면 unavailable, ADR-0349 결정 4·6)가 식을 낸다(그 밖은 빈 목록)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('세지 못한 값과 까닭(원천 없음 source-not-wired, 원천 오류, 넣을 값 없음 등)'),
+  "limits": zod.record(zod.string(), zod.number()).describe('그 명령에 건 안전 한계 값(ops-svc 도메인 상수, ADR-0340 결정 9)'),
+  "protectedRangeHits": zod.array(zod.object({
+  "kind": zod.enum(['ASN', 'CIDR']),
+  "value": zod.string(),
+  "category": zod.enum(['KR_CARRIER', 'CLOUD']),
+  "label": zod.string()
+})).optional().describe('명령 4만: 걸린 보호 대역 항목'),
+  "protectedRangesVersion": zod.string().optional().describe('명령 4만: 보호 대역 목록 판(ADR-0339 결정 3)')
+}).optional().describe('접수 때 DRY_RUN 사건에 남긴 dry-run 기록(승인자가 보는 값). 상세에만 싣는다(ADR-0340 결정 2)'),
+  "approvals": zod.array(zod.string()).optional().describe('명령을 승인·거부한 관리 계정 ID(대응 표로 푼 값, 결정 차례). 3년 뒤 대응을 지우면 빈 글자다(ADR-0149)'),
   "ackedAt": zod.iso.datetime({"offset":true}).optional(),
-  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)')
+  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)'),
+  "type": zod.string().optional().describe('명령 유형(Command.type과 같은 값)'),
+  "eventId": zod.string().nullish().describe('회차 하나에 건 명령이면 그 회차. 범위가 여럿이거나 전체면 null이고 params로 본다'),
+  "reason": zod.string().optional().describe('실행 사유. 승인자에게 그대로 보인다'),
+  "params": zod.looseObject({
+
+}).optional().describe('유형별 값. 상세에만 싣는다'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('요청자. 명령 기록에는 가명 참조만 있고 관리 계정 ID는 대응 표(command_actor)로 푼다. 대응을 지웠으면 adminAccountId가 없고 역할만 보인다(ADR-0340 결정 8, ADR-0149 결정 4)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('두 번째 승인 기한(10분, PENDING_APPROVAL·REVERT_PENDING일 때만)'),
+  "attempts": zod.int().optional().describe('실행 시도 횟수(재시도 포함). 첫 실행 전에는 0'),
+  "lastError": zod.string().nullish().describe('마지막 실행 실패 사유. 성공하면 null'),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 실행이 끝난 시각'),
+  "result": zod.looseObject({
+
+}).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
+  "delivery": zod.object({
+  "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
+  "ackedCount": zod.int().optional(),
+  "targetCount": zod.int().optional(),
+  "unackedTargets": zod.array(zod.string()).optional(),
+  "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
 })
 
 /**
  * FR-030, POL-021, 추천 적용 2026-10-14, ADR-0062. operator 이상, 재인증 없음(명령 2와 같음). 새 명령이 아니라 같은 명령에 연장 기록(EXTENDED: 사유, 행위자, 새 만료 시각)을 더한다. admission-ctrl에 바뀐 만료 시각을 보내 ack를 받은 뒤 200. 연장 횟수는 묶지 않는다. 연장하지 않으면 리더가 만료 시각에 입장을 다시 시작하고 명령은 AUTO_EXPIRED(행위자 SYSTEM)가 된다
  * @summary 입장 일시정지 10분 연장(명령 2만, 사유 필수). 새 만료 = 지금 + 10분
  */
-export const PostV1OpsCommandsCommandIdExtensionsParams = zod.object({
+export const CreateOpsCommandExtensionParams = zod.object({
   "commandId": zod.string()
 })
 
 
 
 
-export const PostV1OpsCommandsCommandIdExtensionsBody = zod.object({
-  "reason": zod.string().min(1)
-})
+export const CreateOpsCommandExtensionBody = zod.object({
+  "reason": zod.string().min(1).describe('연장 사유. 서버가 2,000자를 넘으면 400으로 거르고, 앞뒤 공백을 지우고 NFC로 정규화한 뒤 비었거나 제어 문자·양방향 제어 문자가 있으면 422다(ADR-0340 결정 10)')
+}).strict()
 
-export const PostV1OpsCommandsCommandIdExtensionsResponse = zod.object({
+export const CreateOpsCommandExtensionResponse = zod.object({
   "commandId": zod.string().optional(),
-  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
-  "dryRun": zod.looseObject({
-
-}).optional(),
-  "approvals": zod.array(zod.string()).optional(),
+  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
+  "dryRun": zod.object({
+  "version": zod.literal(1),
+  "approvalMode": zod.enum(['NONE', 'ONE', 'TWO']).describe('NONE은 commander 1인 즉시 실행(명령 3·11), ONE은 1인, TWO는 요청자 아닌 두 번째 승인. 명령 4는 대역·ASN으로 정한다(ADR-0339 결정 1)'),
+  "reauthRequired": zod.boolean().describe('접수·승인에 X-Reauth-Token이 필요한 위험 명령인가'),
+  "counted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "source": zod.string().describe('원천'),
+  "measuredAt": zod.iso.datetime({"offset":true}).describe('센 시각')
+})),
+  "predicted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "formula": zod.string().describe('식'),
+  "inputs": zod.record(zod.string(), zod.number()).describe('넣은 값'),
+  "assumptions": zod.array(zod.string())
+})).describe('예측 값. 명령 1과 명령 12·명령 6 결제 갈래(동시 입장 목표 상한 지금 admissionTargetCapNow → 새 값 admissionTargetCapNew, 명령 6 회차 범위는 키 끝에 \':<회차 ID>\', 결제사 승인 상한을 받지 못하면 unavailable, ADR-0349 결정 4·6)가 식을 낸다(그 밖은 빈 목록)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('세지 못한 값과 까닭(원천 없음 source-not-wired, 원천 오류, 넣을 값 없음 등)'),
+  "limits": zod.record(zod.string(), zod.number()).describe('그 명령에 건 안전 한계 값(ops-svc 도메인 상수, ADR-0340 결정 9)'),
+  "protectedRangeHits": zod.array(zod.object({
+  "kind": zod.enum(['ASN', 'CIDR']),
+  "value": zod.string(),
+  "category": zod.enum(['KR_CARRIER', 'CLOUD']),
+  "label": zod.string()
+})).optional().describe('명령 4만: 걸린 보호 대역 항목'),
+  "protectedRangesVersion": zod.string().optional().describe('명령 4만: 보호 대역 목록 판(ADR-0339 결정 3)')
+}).optional().describe('접수 때 DRY_RUN 사건에 남긴 dry-run 기록(승인자가 보는 값). 상세에만 싣는다(ADR-0340 결정 2)'),
+  "approvals": zod.array(zod.string()).optional().describe('명령을 승인·거부한 관리 계정 ID(대응 표로 푼 값, 결정 차례). 3년 뒤 대응을 지우면 빈 글자다(ADR-0149)'),
   "ackedAt": zod.iso.datetime({"offset":true}).optional(),
-  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)')
+  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)'),
+  "type": zod.string().optional().describe('명령 유형(Command.type과 같은 값)'),
+  "eventId": zod.string().nullish().describe('회차 하나에 건 명령이면 그 회차. 범위가 여럿이거나 전체면 null이고 params로 본다'),
+  "reason": zod.string().optional().describe('실행 사유. 승인자에게 그대로 보인다'),
+  "params": zod.looseObject({
+
+}).optional().describe('유형별 값. 상세에만 싣는다'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('요청자. 명령 기록에는 가명 참조만 있고 관리 계정 ID는 대응 표(command_actor)로 푼다. 대응을 지웠으면 adminAccountId가 없고 역할만 보인다(ADR-0340 결정 8, ADR-0149 결정 4)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('두 번째 승인 기한(10분, PENDING_APPROVAL·REVERT_PENDING일 때만)'),
+  "attempts": zod.int().optional().describe('실행 시도 횟수(재시도 포함). 첫 실행 전에는 0'),
+  "lastError": zod.string().nullish().describe('마지막 실행 실패 사유. 성공하면 null'),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 실행이 끝난 시각'),
+  "result": zod.looseObject({
+
+}).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
+  "delivery": zod.object({
+  "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
+  "ackedCount": zod.int().optional(),
+  "targetCount": zod.int().optional(),
+  "unackedTargets": zod.array(zod.string()).optional(),
+  "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
 })
 
 /**
- * FR-030, POL-021 A·C(4), 추천 적용 2026-10-14, ADR-0062. 명령 3·11만(명령 3은 추천 적용 2026-10-27, ADR-0095. 명령 3은 인시던트 포스트모템의 한 절로도 쓴다). 실행 기록·정지 동안의 조치·영향·재개는 시스템이 감사 로그와 지표에서 채운다(docs/features/control-tower.md §6). 제출하면 다른 commander에게 검토를 요청한다. 기한을 넘기면 SEV3
+ * FR-030, POL-021 A·C(4), 추천 적용 2026-10-14, ADR-0062. 명령 3·11만(명령 3은 추천 적용 2026-10-27, ADR-0095. 명령 3은 인시던트 포스트모템의 한 절로도 쓴다). 실행 기록·정지 동안의 조치·영향·재개는 시스템이 감사 로그와 지표에서 채운다(docs/features/control-tower.md §6). 제출하면 다른 commander에게 검토를 요청한다. 기한을 넘기면 SEV3. 첫 구현(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7): 할 일은 처음 DISPATCHED와 같은 트랜잭션에 열리고 작성 기한은 그 시각 + 48시간(정각이면 넘김)이다. 늦은 제출도 받고 late로 적는다. 글은 앞뒤 공백을 지우고 NFC로 한 번 정규화한 뒤 2,000자를 보며, 제어 문자(줄바꿈·탭 제외)와 양방향 제어 문자(U+202A~U+202E, U+2066~U+2069)는 422다(docs/security/asvs/control-tower.md 1.1.1·1.3.3). followUps.issueUrl은 https만 받는다. 제출은 명령 행 잠금과 command_post_review 조건부 갱신(submitted_at IS NULL)으로 한 번만 통과한다
  * @summary 명령 3·11 사후 검토 보고서 제출(실행한 commander, 실행 뒤 48시간 안)
  */
-export const PostV1OpsCommandsCommandIdPostReviewParams = zod.object({
+export const CreateOpsCommandPostReviewParams = zod.object({
   "commandId": zod.string()
 })
 
-export const postV1OpsCommandsCommandIdPostReviewBodyTriggerDetailMax = 2000;
+export const createOpsCommandPostReviewBodyTriggerDetailMax = 2000;
 
-export const postV1OpsCommandsCommandIdPostReviewBodyWhyNoSecondApprovalMax = 2000;
+export const createOpsCommandPostReviewBodyWhyNoSecondApprovalMax = 2000;
 
-export const postV1OpsCommandsCommandIdPostReviewBodyActionsNoteMax = 2000;
+export const createOpsCommandPostReviewBodyActionsNoteMax = 2000;
 
-export const postV1OpsCommandsCommandIdPostReviewBodyImpactNoteMax = 2000;
+export const createOpsCommandPostReviewBodyImpactNoteMax = 2000;
 
 
 
-export const PostV1OpsCommandsCommandIdPostReviewBody = zod.object({
+export const CreateOpsCommandPostReviewBody = zod.object({
   "trigger": zod.enum(['METRIC_OR_INPUT_ERROR', 'CONTROL_MALFUNCTION', 'MISHANDLED_EXTERNAL_CAUSE', 'MONEY_OR_SEAT_SUSPICION', 'PRICE_OR_DISPLAY_ERROR', 'SYSTEM_FAILURE', 'PREVENTIVE_STOP', 'OTHER']).describe('계기. 명령 11: 지표·입력 오류, 자동 제어 동작 오류, 외부 원인에 대한 잘못된 대응. 명령 3: 돈·좌석 의심(오버셀·이중 결제·결제-발권 불일치·위조 통과), 가격·표시 오류, 시스템 장애 대응. 둘 다: 예방 정지(점검·시험), 그 밖. 명령에 맞지 않는 값은 422'),
-  "triggerDetail": zod.string().max(postV1OpsCommandsCommandIdPostReviewBodyTriggerDetailMax).describe('무엇을 보고 멈췄는지'),
-  "whyNoSecondApproval": zod.string().max(postV1OpsCommandsCommandIdPostReviewBodyWhyNoSecondApprovalMax).optional().describe('2인 승인을 기다리지 않은 이유(명령 11은 필수, 빠지면 422. 명령 3은 1인 실행이 규칙이라 쓰지 않는다)'),
-  "actionsNote": zod.string().max(postV1OpsCommandsCommandIdPostReviewBodyActionsNoteMax).optional().describe('정지 동안의 조치에 덧붙일 설명(선택)'),
-  "impactNote": zod.string().max(postV1OpsCommandsCommandIdPostReviewBodyImpactNoteMax).optional().describe('영향 해석(선택)'),
+  "triggerDetail": zod.string().max(createOpsCommandPostReviewBodyTriggerDetailMax).describe('무엇을 보고 멈췄는지'),
+  "whyNoSecondApproval": zod.string().max(createOpsCommandPostReviewBodyWhyNoSecondApprovalMax).optional().describe('2인 승인을 기다리지 않은 이유(명령 11은 필수, 빠지면 422. 명령 3은 1인 실행이 규칙이라 쓰지 않는다)'),
+  "actionsNote": zod.string().max(createOpsCommandPostReviewBodyActionsNoteMax).optional().describe('정지 동안의 조치에 덧붙일 설명(선택)'),
+  "impactNote": zod.string().max(createOpsCommandPostReviewBodyImpactNoteMax).optional().describe('영향 해석(선택)'),
   "followUps": zod.array(zod.object({
   "task": zod.string().optional(),
   "owner": zod.string().optional(),
   "dueDate": zod.iso.date().optional(),
   "issueUrl": zod.url().optional()
-})).optional().describe('후속 조치(0개 이상). 자동 제어 규칙이나 임계값을 바꿔야 하면 결정 기록이나 ADR로 잇는다')
-})
+}).strict()).optional().describe('후속 조치(0개 이상). 자동 제어 규칙이나 임계값을 바꿔야 하면 결정 기록이나 ADR로 잇는다')
+}).strict()
 
-export const PostV1OpsCommandsCommandIdPostReviewResponse = zod.void()
+export const CreateOpsCommandPostReviewResponse = zod.object({
+  "commandId": zod.uuid(),
+  "type": zod.enum(['KILL_SWITCH', 'AUTOMATION_STOP']),
+  "state": zod.string().describe('명령의 지금 상태(CommandState.state)'),
+  "reason": zod.string().describe('★ 실행 사유 원문'),
+  "executor": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('★ 실행자(명령 3·11은 요청한 commander가 실행한다)'),
+  "dueAt": zod.iso.datetime({"offset":true}).describe('작성 기한(처음 DISPATCHED + 48시간, 정각이면 넘김)'),
+  "late": zod.boolean().describe('기한 뒤 제출 또는 검토'),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "report": zod.object({
+  "trigger": zod.string().optional(),
+  "triggerDetail": zod.string().optional(),
+  "whyNoSecondApproval": zod.string().optional(),
+  "actionsNote": zod.string().optional(),
+  "impactNote": zod.string().optional(),
+  "followUps": zod.array(zod.object({
+  "task": zod.string().optional(),
+  "owner": zod.string().optional(),
+  "dueDate": zod.iso.date().optional(),
+  "issueUrl": zod.url().optional()
+})).optional()
+}).nullable().describe('제출한 보고서(post-review 본문을 정규화한 값)'),
+  "confirmDueAt": zod.iso.datetime({"offset":true}).nullable().describe('검토 기한(제출 + 7일)'),
+  "confirmedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "reviewer": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).describe('검토한 commander'),
+  "assessment": zod.union([zod.literal('APPROPRIATE'),zod.literal('INAPPROPRIATE'),zod.literal('INCONCLUSIVE'),zod.literal(null)]).nullable(),
+  "comment": zod.string().nullable().describe('검토 의견'),
+  "soloSelfReview": zod.boolean().describe('1인 기간 자기 검토(활성 commander가 실행자 한 명뿐일 때)'),
+  "execution": zod.object({
+  "dispatchedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "ackedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "attempts": zod.int().optional()
+}).describe('★ 실행 기록'),
+  "actionsDuringStop": zod.array(zod.object({
+  "commandId": zod.uuid().optional(),
+  "type": zod.string().optional(),
+  "state": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional()
+})).describe('★ 정지부터 재개(아직이면 지금)까지 같은 범위에서 만든 명령'),
+  "impact": zod.object({
+  "stopped": zod.boolean().optional().describe('아직 정지 중(재개 전)'),
+  "stopDurationSec": zod.int().nullish().describe('정지부터 재개까지(재개 전이면 null)')
+}).describe('★ 영향 가운데 ops DB로 셀 수 있는 것(정지 시간). 나머지 지표는 unavailable'),
+  "resumption": zod.object({
+  "revertRequestedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "revertedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "requestedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional(),
+  "approvedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional()
+}).describe('★ 재개: 되돌리기 요청·완료 시각과 요청자·승인자(아직이면 null)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('원천이 없어 채우지 못한 ★ 칸과 까닭(0으로 적지 않는다)')
+}).describe('명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 \'사후 검토 보고서의 항목\'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 unavailable에만 있다')
 
 /**
- * FR-030, POL-021 C(4), 추천 적용 2026-10-14, ADR-0062. 실행한 commander가 부르면 403('실행한 분은 검토할 수 없습니다. 다른 commander가 검토합니다', 1인 기간 예외는 403 설명). 기한을 넘기면 SEV3
- * @summary 명령 3·11 사후 검토 보고서 검토(실행자가 아닌 commander, 제출 뒤 7일 안)
+ * 추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7. 보고서(제출 전이면 비어 있음)·기한·검토와 ★ 칸을 준다. ★ 칸은 ops DB로 채운다: 실행 기록(처음 전달·ack 시각, 시도 수, 실행 사유), 정지부터 재개까지 같은 범위(전체 정지면 모든 명령, 회차 정지면 회차가 겹치는 명령)에서 만든 명령, 재개 시각과 되돌리기를 요청·승인한 사람. 지표 칸(영향)은 원천이 생길 때까지 unavailable에 칸 이름과 까닭으로만 싣는다(0으로 적지 않는다). 할 일이 없는 명령(명령 3·11 밖, 처음 전달 전)은 404다. Cache-Control: no-store
+ * @summary 명령 3·11 사후 검토 보고서 조회(viewer 이상)
  */
-export const PostV1OpsCommandsCommandIdPostReviewConfirmationParams = zod.object({
+export const GetOpsCommandPostReviewParams = zod.object({
   "commandId": zod.string()
 })
 
-export const postV1OpsCommandsCommandIdPostReviewConfirmationBodyCommentMax = 2000;
+export const GetOpsCommandPostReviewResponse = zod.object({
+  "commandId": zod.uuid(),
+  "type": zod.enum(['KILL_SWITCH', 'AUTOMATION_STOP']),
+  "state": zod.string().describe('명령의 지금 상태(CommandState.state)'),
+  "reason": zod.string().describe('★ 실행 사유 원문'),
+  "executor": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('★ 실행자(명령 3·11은 요청한 commander가 실행한다)'),
+  "dueAt": zod.iso.datetime({"offset":true}).describe('작성 기한(처음 DISPATCHED + 48시간, 정각이면 넘김)'),
+  "late": zod.boolean().describe('기한 뒤 제출 또는 검토'),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "report": zod.object({
+  "trigger": zod.string().optional(),
+  "triggerDetail": zod.string().optional(),
+  "whyNoSecondApproval": zod.string().optional(),
+  "actionsNote": zod.string().optional(),
+  "impactNote": zod.string().optional(),
+  "followUps": zod.array(zod.object({
+  "task": zod.string().optional(),
+  "owner": zod.string().optional(),
+  "dueDate": zod.iso.date().optional(),
+  "issueUrl": zod.url().optional()
+})).optional()
+}).nullable().describe('제출한 보고서(post-review 본문을 정규화한 값)'),
+  "confirmDueAt": zod.iso.datetime({"offset":true}).nullable().describe('검토 기한(제출 + 7일)'),
+  "confirmedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "reviewer": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).describe('검토한 commander'),
+  "assessment": zod.union([zod.literal('APPROPRIATE'),zod.literal('INAPPROPRIATE'),zod.literal('INCONCLUSIVE'),zod.literal(null)]).nullable(),
+  "comment": zod.string().nullable().describe('검토 의견'),
+  "soloSelfReview": zod.boolean().describe('1인 기간 자기 검토(활성 commander가 실행자 한 명뿐일 때)'),
+  "execution": zod.object({
+  "dispatchedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "ackedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "attempts": zod.int().optional()
+}).describe('★ 실행 기록'),
+  "actionsDuringStop": zod.array(zod.object({
+  "commandId": zod.uuid().optional(),
+  "type": zod.string().optional(),
+  "state": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional()
+})).describe('★ 정지부터 재개(아직이면 지금)까지 같은 범위에서 만든 명령'),
+  "impact": zod.object({
+  "stopped": zod.boolean().optional().describe('아직 정지 중(재개 전)'),
+  "stopDurationSec": zod.int().nullish().describe('정지부터 재개까지(재개 전이면 null)')
+}).describe('★ 영향 가운데 ops DB로 셀 수 있는 것(정지 시간). 나머지 지표는 unavailable'),
+  "resumption": zod.object({
+  "revertRequestedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "revertedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "requestedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional(),
+  "approvedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional()
+}).describe('★ 재개: 되돌리기 요청·완료 시각과 요청자·승인자(아직이면 null)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('원천이 없어 채우지 못한 ★ 칸과 까닭(0으로 적지 않는다)')
+}).describe('명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 \'사후 검토 보고서의 항목\'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 unavailable에만 있다')
 
-
-
-export const PostV1OpsCommandsCommandIdPostReviewConfirmationBody = zod.object({
-  "assessment": zod.enum(['APPROPRIATE', 'INAPPROPRIATE', 'INCONCLUSIVE']).describe('정지가 적절했는가: 적절했다, 적절하지 않았다, 판단 보류'),
-  "comment": zod.string().min(1).max(postV1OpsCommandsCommandIdPostReviewConfirmationBodyCommentMax)
+/**
+ * FR-030, POL-021 C(4), 추천 적용 2026-10-14, ADR-0062. 실행한 commander가 부르면 403('실행한 분은 검토할 수 없습니다. 다른 commander가 검토합니다', 1인 기간 예외는 403 설명). 기한을 넘기면 SEV3. 첫 구현(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7): 검토 기한은 제출 + 7일(정각이면 넘김)이고 늦은 검토도 받아 late로 적는다. 1인 기간은 identity ListAdminAccounts의 활성 commander가 실행자 한 명뿐인 때이고, 확인하지 못하면 503이며 자기 검토를 받지 않는다. comment는 제출 글과 같은 규칙(NFC 한 번, 2,000자, 제어 문자)이다
+ * @summary 명령 3·11 사후 검토 보고서 검토(실행자가 아닌 commander, 제출 뒤 7일 안)
+ */
+export const CreateOpsCommandPostReviewConfirmationParams = zod.object({
+  "commandId": zod.string()
 })
 
-export const PostV1OpsCommandsCommandIdPostReviewConfirmationResponse = zod.unknown()
+export const createOpsCommandPostReviewConfirmationBodyCommentMax = 2000;
+
+
+
+export const CreateOpsCommandPostReviewConfirmationBody = zod.object({
+  "assessment": zod.enum(['APPROPRIATE', 'INAPPROPRIATE', 'INCONCLUSIVE']).describe('정지가 적절했는가: 적절했다, 적절하지 않았다, 판단 보류'),
+  "comment": zod.string().min(1).max(createOpsCommandPostReviewConfirmationBodyCommentMax)
+}).strict()
+
+export const CreateOpsCommandPostReviewConfirmationResponse = zod.object({
+  "commandId": zod.uuid(),
+  "type": zod.enum(['KILL_SWITCH', 'AUTOMATION_STOP']),
+  "state": zod.string().describe('명령의 지금 상태(CommandState.state)'),
+  "reason": zod.string().describe('★ 실행 사유 원문'),
+  "executor": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('★ 실행자(명령 3·11은 요청한 commander가 실행한다)'),
+  "dueAt": zod.iso.datetime({"offset":true}).describe('작성 기한(처음 DISPATCHED + 48시간, 정각이면 넘김)'),
+  "late": zod.boolean().describe('기한 뒤 제출 또는 검토'),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "report": zod.object({
+  "trigger": zod.string().optional(),
+  "triggerDetail": zod.string().optional(),
+  "whyNoSecondApproval": zod.string().optional(),
+  "actionsNote": zod.string().optional(),
+  "impactNote": zod.string().optional(),
+  "followUps": zod.array(zod.object({
+  "task": zod.string().optional(),
+  "owner": zod.string().optional(),
+  "dueDate": zod.iso.date().optional(),
+  "issueUrl": zod.url().optional()
+})).optional()
+}).nullable().describe('제출한 보고서(post-review 본문을 정규화한 값)'),
+  "confirmDueAt": zod.iso.datetime({"offset":true}).nullable().describe('검토 기한(제출 + 7일)'),
+  "confirmedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "reviewer": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).describe('검토한 commander'),
+  "assessment": zod.union([zod.literal('APPROPRIATE'),zod.literal('INAPPROPRIATE'),zod.literal('INCONCLUSIVE'),zod.literal(null)]).nullable(),
+  "comment": zod.string().nullable().describe('검토 의견'),
+  "soloSelfReview": zod.boolean().describe('1인 기간 자기 검토(활성 commander가 실행자 한 명뿐일 때)'),
+  "execution": zod.object({
+  "dispatchedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "ackedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "attempts": zod.int().optional()
+}).describe('★ 실행 기록'),
+  "actionsDuringStop": zod.array(zod.object({
+  "commandId": zod.uuid().optional(),
+  "type": zod.string().optional(),
+  "state": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional()
+})).describe('★ 정지부터 재개(아직이면 지금)까지 같은 범위에서 만든 명령'),
+  "impact": zod.object({
+  "stopped": zod.boolean().optional().describe('아직 정지 중(재개 전)'),
+  "stopDurationSec": zod.int().nullish().describe('정지부터 재개까지(재개 전이면 null)')
+}).describe('★ 영향 가운데 ops DB로 셀 수 있는 것(정지 시간). 나머지 지표는 unavailable'),
+  "resumption": zod.object({
+  "revertRequestedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "revertedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "requestedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional(),
+  "approvedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional()
+}).describe('★ 재개: 되돌리기 요청·완료 시각과 요청자·승인자(아직이면 null)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('원천이 없어 채우지 못한 ★ 칸과 까닭(0으로 적지 않는다)')
+}).describe('명령 3·11 사후 검토 보고서(추천 적용 2026-11-22, BUILD_ORDER BAT-360 OPS-290, ADR-0349 결정 7, docs/features/control-tower.md §6 \'사후 검토 보고서의 항목\'). 사람 칸은 대응 표(command_actor)로 푼 관리 계정이고 대응을 지웠으면 adminAccountId가 없다. ★ 지표 칸은 unavailable에만 있다')
 
 /**
  * SCR-068 [홈 구성] 탭(추천 적용 2026-10-14, ADR-0063). viewer 이상
  * @summary 홈 구성 읽기(배너·테마와 판)
  */
-export const getV1OpsHomeLayoutResponseBannersItemAltMax = 300;
+export const getOpsHomeLayoutResponseBannersItemAltMax = 300;
 
-export const getV1OpsHomeLayoutResponseBannersMax = 10;
+export const getOpsHomeLayoutResponseBannersItemTitleMax = 40;
 
-export const getV1OpsHomeLayoutResponseThemesItemNameMax = 30;
+export const getOpsHomeLayoutResponseBannersItemSubtitleMax = 80;
 
-export const getV1OpsHomeLayoutResponseThemesItemProductionIdsMax = 20;
+export const getOpsHomeLayoutResponseBannersMax = 10;
 
-export const getV1OpsHomeLayoutResponseThemesMax = 5;
+export const getOpsHomeLayoutResponseThemesItemNameMax = 30;
+
+export const getOpsHomeLayoutResponseThemesItemProductionIdsMax = 20;
+
+export const getOpsHomeLayoutResponseThemesMax = 5;
 
 
 
-export const GetV1OpsHomeLayoutResponse = zod.object({
+export const GetOpsHomeLayoutResponse = zod.object({
   "version": zod.int().describe('읽은 판. 저장 때 서버 판과 다르면 409'),
   "banners": zod.array(zod.object({
   "bannerId": zod.string().optional(),
   "productionId": zod.string().describe('판매 승인된 공연만(아니면 422, ADR-0093). 누르면 대표 회차 상세'),
   "imageId": zod.string().describe('POST /v1/ops/home-layout/banner-images로 올린 이미지'),
-  "alt": zod.string().min(1).max(getV1OpsHomeLayoutResponseBannersItemAltMax).describe('대체 텍스트. 이미지에만 있는 정보(일시·장소)도 적는다'),
+  "alt": zod.string().min(1).max(getOpsHomeLayoutResponseBannersItemAltMax).describe('대체 텍스트. 이미지에만 있는 정보(일시·장소)도 적는다'),
+  "title": zod.string().min(1).max(getOpsHomeLayoutResponseBannersItemTitleMax).optional().describe('배너의 핵심 문구 40자 [가정]. 화면이 HTML 글자로 보인다(이미지 안 글자로 넣지 않는다, d5 §5.1, ADR-0199 결정 5)'),
+  "subtitle": zod.string().min(1).max(getOpsHomeLayoutResponseBannersItemSubtitleMax).optional().describe('둘째 줄 80자 [가정](일시·장소 등)'),
   "displayFrom": zod.iso.datetime({"offset":true}),
   "displayUntil": zod.iso.datetime({"offset":true})
-})).max(getV1OpsHomeLayoutResponseBannersMax),
+})).max(getOpsHomeLayoutResponseBannersMax),
   "themes": zod.array(zod.object({
   "themeId": zod.string().optional(),
-  "name": zod.string().min(1).max(getV1OpsHomeLayoutResponseThemesItemNameMax),
-  "productionIds": zod.array(zod.string()).min(1).max(getV1OpsHomeLayoutResponseThemesItemProductionIdsMax).describe('판매 승인된 공연만, 순서대로(ADR-0093)'),
+  "name": zod.string().min(1).max(getOpsHomeLayoutResponseThemesItemNameMax),
+  "productionIds": zod.array(zod.string()).min(1).max(getOpsHomeLayoutResponseThemesItemProductionIdsMax).describe('판매 승인된 공연만, 순서대로(ADR-0093)'),
   "displayFrom": zod.iso.datetime({"offset":true}),
   "displayUntil": zod.iso.datetime({"offset":true})
-})).max(getV1OpsHomeLayoutResponseThemesMax),
+})).max(getOpsHomeLayoutResponseThemesMax),
   "updatedBy": zod.string().optional().describe('마지막으로 저장한 운영자'),
   "updatedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('홈 구성(SCR-068 [홈 구성] 탭, operator 1인, 감사 로그). 배너와 테마를 한 문서로 통째로 저장하고 version으로 동시 수정을 막는다. 개수 상한은 [가정](추천 적용 2026-10-14, ADR-0063)')
@@ -672,76 +1672,85 @@ export const GetV1OpsHomeLayoutResponse = zod.object({
  * SCR-068 [홈 구성] 탭(추천 적용 2026-10-14, ADR-0063). 판매 승인된 공연만(아니면 422), 노출 끝은 시작 뒤, 배너 이미지는 banner-images로 먼저 올린 것. If-Match의 version이 서버 판과 다르면 412(다른 운영자가 먼저 저장, 2026-10-28 기술 검토 낮음-030로 409에서 바꿨다). 저장하면 감사 로그에 사유와 전후 차이를 남기고 홈 캐시 태그를 무효화한다. 운영 명령 카탈로그(control-tower §3) 밖의 콘텐츠 설정이라 2인 승인·되돌리기 명령이 없고, 되돌리려면 이전 판을 다시 저장한다
  * @summary 홈 구성 저장(배너·테마 통째로, operator 1인, 사유 필수, 감사 로그)
  */
-export const PutV1OpsHomeLayoutHeader = zod.object({
+export const PutOpsHomeLayoutHeader = zod.object({
   "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
 })
 
-export const putV1OpsHomeLayoutBodyOneBannersItemAltMax = 300;
+export const putOpsHomeLayoutBodyBannersItemAltMax = 300;
 
-export const putV1OpsHomeLayoutBodyOneBannersMax = 10;
+export const putOpsHomeLayoutBodyBannersItemTitleMax = 40;
 
-export const putV1OpsHomeLayoutBodyOneThemesItemNameMax = 30;
+export const putOpsHomeLayoutBodyBannersItemSubtitleMax = 80;
 
-export const putV1OpsHomeLayoutBodyOneThemesItemProductionIdsMax = 20;
+export const putOpsHomeLayoutBodyBannersMax = 10;
 
-export const putV1OpsHomeLayoutBodyOneThemesMax = 5;
+export const putOpsHomeLayoutBodyThemesItemNameMax = 30;
 
-export const putV1OpsHomeLayoutBodyTwoReasonMax = 500;
+export const putOpsHomeLayoutBodyThemesItemProductionIdsMax = 20;
+
+export const putOpsHomeLayoutBodyThemesMax = 5;
+
+export const putOpsHomeLayoutBodyReasonMax = 500;
 
 
 
-export const PutV1OpsHomeLayoutBody = zod.object({
+export const PutOpsHomeLayoutBody = zod.object({
   "version": zod.int().describe('읽은 판. 저장 때 서버 판과 다르면 409'),
   "banners": zod.array(zod.object({
   "bannerId": zod.string().optional(),
   "productionId": zod.string().describe('판매 승인된 공연만(아니면 422, ADR-0093). 누르면 대표 회차 상세'),
   "imageId": zod.string().describe('POST /v1/ops/home-layout/banner-images로 올린 이미지'),
-  "alt": zod.string().min(1).max(putV1OpsHomeLayoutBodyOneBannersItemAltMax).describe('대체 텍스트. 이미지에만 있는 정보(일시·장소)도 적는다'),
+  "alt": zod.string().min(1).max(putOpsHomeLayoutBodyBannersItemAltMax).describe('대체 텍스트. 이미지에만 있는 정보(일시·장소)도 적는다'),
+  "title": zod.string().min(1).max(putOpsHomeLayoutBodyBannersItemTitleMax).optional().describe('배너의 핵심 문구 40자 [가정]. 화면이 HTML 글자로 보인다(ADR-0199 결정 5)'),
+  "subtitle": zod.string().min(1).max(putOpsHomeLayoutBodyBannersItemSubtitleMax).optional().describe('둘째 줄 80자 [가정]'),
   "displayFrom": zod.iso.datetime({"offset":true}),
   "displayUntil": zod.iso.datetime({"offset":true})
-})).max(putV1OpsHomeLayoutBodyOneBannersMax),
+}).strict()).max(putOpsHomeLayoutBodyBannersMax),
   "themes": zod.array(zod.object({
   "themeId": zod.string().optional(),
-  "name": zod.string().min(1).max(putV1OpsHomeLayoutBodyOneThemesItemNameMax),
-  "productionIds": zod.array(zod.string()).min(1).max(putV1OpsHomeLayoutBodyOneThemesItemProductionIdsMax).describe('판매 승인된 공연만, 순서대로(ADR-0093)'),
+  "name": zod.string().min(1).max(putOpsHomeLayoutBodyThemesItemNameMax),
+  "productionIds": zod.array(zod.string()).min(1).max(putOpsHomeLayoutBodyThemesItemProductionIdsMax).describe('판매 승인된 공연만, 순서대로(ADR-0093)'),
   "displayFrom": zod.iso.datetime({"offset":true}),
   "displayUntil": zod.iso.datetime({"offset":true})
-})).max(putV1OpsHomeLayoutBodyOneThemesMax),
-  "updatedBy": zod.string().optional().describe('마지막으로 저장한 운영자'),
-  "updatedAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('홈 구성(SCR-068 [홈 구성] 탭, operator 1인, 감사 로그). 배너와 테마를 한 문서로 통째로 저장하고 version으로 동시 수정을 막는다. 개수 상한은 [가정](추천 적용 2026-10-14, ADR-0063)').and(zod.object({
-  "reason": zod.string().min(1).max(putV1OpsHomeLayoutBodyTwoReasonMax)
-}))
+}).strict()).max(putOpsHomeLayoutBodyThemesMax),
+  "reason": zod.string().min(1).max(putOpsHomeLayoutBodyReasonMax)
+}).strict().describe('HomeLayout의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(HomeLayout)와 같고 응답은 HomeLayout(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040). 서버가 채우는 updatedBy·updatedAt은 받지 않고, 저장 사유 reason을 함께 받는다(PUT /v1/ops/home-layout. allOf로 잇던 것을 한 스키마로 바꿔 orval이 읽기 전용 칸을 본문 Zod에 넣던 차이도 없앴다).')
 
-export const putV1OpsHomeLayoutResponseBannersItemAltMax = 300;
+export const putOpsHomeLayoutResponseBannersItemAltMax = 300;
 
-export const putV1OpsHomeLayoutResponseBannersMax = 10;
+export const putOpsHomeLayoutResponseBannersItemTitleMax = 40;
 
-export const putV1OpsHomeLayoutResponseThemesItemNameMax = 30;
+export const putOpsHomeLayoutResponseBannersItemSubtitleMax = 80;
 
-export const putV1OpsHomeLayoutResponseThemesItemProductionIdsMax = 20;
+export const putOpsHomeLayoutResponseBannersMax = 10;
 
-export const putV1OpsHomeLayoutResponseThemesMax = 5;
+export const putOpsHomeLayoutResponseThemesItemNameMax = 30;
+
+export const putOpsHomeLayoutResponseThemesItemProductionIdsMax = 20;
+
+export const putOpsHomeLayoutResponseThemesMax = 5;
 
 
 
-export const PutV1OpsHomeLayoutResponse = zod.object({
+export const PutOpsHomeLayoutResponse = zod.object({
   "version": zod.int().describe('읽은 판. 저장 때 서버 판과 다르면 409'),
   "banners": zod.array(zod.object({
   "bannerId": zod.string().optional(),
   "productionId": zod.string().describe('판매 승인된 공연만(아니면 422, ADR-0093). 누르면 대표 회차 상세'),
   "imageId": zod.string().describe('POST /v1/ops/home-layout/banner-images로 올린 이미지'),
-  "alt": zod.string().min(1).max(putV1OpsHomeLayoutResponseBannersItemAltMax).describe('대체 텍스트. 이미지에만 있는 정보(일시·장소)도 적는다'),
+  "alt": zod.string().min(1).max(putOpsHomeLayoutResponseBannersItemAltMax).describe('대체 텍스트. 이미지에만 있는 정보(일시·장소)도 적는다'),
+  "title": zod.string().min(1).max(putOpsHomeLayoutResponseBannersItemTitleMax).optional().describe('배너의 핵심 문구 40자 [가정]. 화면이 HTML 글자로 보인다(이미지 안 글자로 넣지 않는다, d5 §5.1, ADR-0199 결정 5)'),
+  "subtitle": zod.string().min(1).max(putOpsHomeLayoutResponseBannersItemSubtitleMax).optional().describe('둘째 줄 80자 [가정](일시·장소 등)'),
   "displayFrom": zod.iso.datetime({"offset":true}),
   "displayUntil": zod.iso.datetime({"offset":true})
-})).max(putV1OpsHomeLayoutResponseBannersMax),
+})).max(putOpsHomeLayoutResponseBannersMax),
   "themes": zod.array(zod.object({
   "themeId": zod.string().optional(),
-  "name": zod.string().min(1).max(putV1OpsHomeLayoutResponseThemesItemNameMax),
-  "productionIds": zod.array(zod.string()).min(1).max(putV1OpsHomeLayoutResponseThemesItemProductionIdsMax).describe('판매 승인된 공연만, 순서대로(ADR-0093)'),
+  "name": zod.string().min(1).max(putOpsHomeLayoutResponseThemesItemNameMax),
+  "productionIds": zod.array(zod.string()).min(1).max(putOpsHomeLayoutResponseThemesItemProductionIdsMax).describe('판매 승인된 공연만, 순서대로(ADR-0093)'),
   "displayFrom": zod.iso.datetime({"offset":true}),
   "displayUntil": zod.iso.datetime({"offset":true})
-})).max(putV1OpsHomeLayoutResponseThemesMax),
+})).max(putOpsHomeLayoutResponseThemesMax),
   "updatedBy": zod.string().optional().describe('마지막으로 저장한 운영자'),
   "updatedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('홈 구성(SCR-068 [홈 구성] 탭, operator 1인, 감사 로그). 배너와 테마를 한 문서로 통째로 저장하고 version으로 동시 수정을 막는다. 개수 상한은 [가정](추천 적용 2026-10-14, ADR-0063)')
@@ -750,36 +1759,36 @@ export const PutV1OpsHomeLayoutResponse = zod.object({
  * SCR-068 [홈 구성](추천 적용 2026-10-14, ADR-0063). ADR-0062 결정 38의 공연 이미지 기준(형식·용량·화소 상한, 서버 재검사, 메타데이터 제거 뒤 파생본만 공개)을 따르고 크기는 가로형 1240×400 이상 [가정]이다. 출연자 사진이 든 이미지는 판매자가 홍보용으로 준 것만 쓴다(처리 근거는 docs/security/data-classification.md 법률 질문 23번, 확인 필요)
  * @summary 홈 배너 이미지 올리기(가로형, 한 장씩)
  */
-export const PostV1OpsHomeLayoutBannerImagesHeader = zod.object({
+export const CreateOpsHomeLayoutBannerImageHeader = zod.object({
   "X-Requested-With": zod.string()
 })
 
-export const PostV1OpsHomeLayoutBannerImagesBody = zod.object({
+export const CreateOpsHomeLayoutBannerImageBody = zod.object({
   "file": zod.instanceof(Blob)
-})
+}).strict()
 
-export const PostV1OpsHomeLayoutBannerImagesResponse = zod.void()
+export const CreateOpsHomeLayoutBannerImageResponse = zod.void()
 
 /**
  * FR-033, POL-024. 소유자 결정 2026-10-30(open-items 74번), 세부는 추천 적용 2026-10-30(docs/features/control-tower.md §9 '목록·상세 조회'). 목록은 커서로 나눈다(guidelines §3). sort 기본 DUE_ASC는 처리 기한이 가까운 순, LATEST는 최근 등록 순이다. 칸 가림은 docs/security/authz-matrix.md §4.1 '기관 요청' 행대로 서버가 역할에 맞춰 뺀다. CS 담당자는 view SUMMARY(ID, 기관, 종류, 기한, 상태)만, operator·commander는 view FULL이다. 칸을 더 달라는 매개변수는 무시한다. viewer는 이 기능이 없어 403이다(docs/planning/03 §3). Cache-Control: private, no-store
  * @summary 통보 목록(SCR-032, 기본은 처리 기한이 가까운 순)
  */
-export const getV1OpsComplianceNoticesQuerySortDefault = `DUE_ASC`;
-export const getV1OpsComplianceNoticesQueryLimitMax = 100;
+export const listOpsComplianceNoticesQuerySortDefault = `DUE_ASC`;
+export const listOpsComplianceNoticesQueryLimitMax = 100;
 
 
 
-export const GetV1OpsComplianceNoticesQueryParams = zod.object({
+export const ListOpsComplianceNoticesQueryParams = zod.object({
   "status": zod.array(zod.enum(['OPEN', 'TAKEN_DOWN', 'WITHDRAWN'])).optional().describe('쉼표로 이은 상태(없으면 전체)'),
-  "sort": zod.enum(['DUE_ASC', 'LATEST']).default(getV1OpsComplianceNoticesQuerySortDefault),
+  "sort": zod.enum(['DUE_ASC', 'LATEST']).default(listOpsComplianceNoticesQuerySortDefault),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsComplianceNoticesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsComplianceNoticesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const getV1OpsComplianceNoticesResponseItemsItemDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const listOpsComplianceNoticesResponseItemsItemDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
 
-export const GetV1OpsComplianceNoticesResponse = zod.object({
+export const ListOpsComplianceNoticesResponse = zod.object({
   "items": zod.array(zod.object({
   "view": zod.enum(['SUMMARY', 'FULL']),
   "noticeId": zod.uuid(),
@@ -793,13 +1802,13 @@ export const GetV1OpsComplianceNoticesResponse = zod.object({
   "summary": zod.string().optional().describe('FULL만'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
-  "sha256": zod.string().regex(getV1OpsComplianceNoticesResponseItemsItemDocumentsItemSha256RegExp).optional(),
+  "sha256": zod.string().regex(listOpsComplianceNoticesResponseItemsItemDocumentsItemSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 공문 원본'),
+}).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 공문 원본(OFFICIAL_LETTER)과 조치 결과서(TAKEDOWN_REPORT)'),
   "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "withdrawnAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만')
 }).describe('신고기관·수사기관 통보 한 건(GET /v1/ops/compliance/notices·/v1/ops/compliance/notices/{noticeId}). 칸 가림은 docs/security/authz-matrix.md §4.1 \'기관 요청\' 행이다. CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고, operator·commander는 view FULL로 나머지 칸도 받는다. 상태는 OPEN(처리 기한 진행 중, 아직 차단하지 않음), TAKEN_DOWN(명령 10으로 차단함), WITHDRAWN(통보 철회로 복원함)이다(추천 적용 2026-10-30, open-items 74번)')).optional(),
@@ -810,30 +1819,30 @@ export const GetV1OpsComplianceNoticesResponse = zod.object({
  * FR-033, POL-024. operator 이상만 등록한다(control-tower §9 '접근 권한 통제'). 쓰기는 application/json만 받는다. 본문 스키마는 추천 적용 2026-10-30(docs/security/asvs/control-tower.md 2.1.1)
  * @summary 신고기관·수사기관 통보 문서 등록(24시간 타이머)
  */
-export const PostV1OpsComplianceNoticesHeader = zod.object({
+export const CreateOpsComplianceNoticeHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsComplianceNoticesBodyAgencyNameMax = 100;
+export const createOpsComplianceNoticeBodyAgencyNameMax = 100;
 
-export const postV1OpsComplianceNoticesBodyReviewIdsMax = 100;
+export const createOpsComplianceNoticeBodyReviewIdsMax = 100;
 
-export const postV1OpsComplianceNoticesBodySummaryMax = 2000;
+export const createOpsComplianceNoticeBodySummaryMax = 2000;
 
 
 
-export const PostV1OpsComplianceNoticesBody = zod.object({
+export const CreateOpsComplianceNoticeBody = zod.object({
   "requester": zod.enum(['AGENCY', 'POLICE']).describe('통보한 기관 종류. AGENCY는 신고기관(한국콘텐츠진흥원), POLICE는 경찰청 등 수사기관(docs/data.md data_request.requester와 같은 값)'),
-  "agencyName": zod.string().min(1).max(postV1OpsComplianceNoticesBodyAgencyNameMax).describe('접수 기관 이름'),
+  "agencyName": zod.string().min(1).max(createOpsComplianceNoticeBodyAgencyNameMax).describe('접수 기관 이름'),
   "receivedAt": zod.iso.datetime({"offset":true}).describe('공문 접수 시각. 처리 기한은 이 시각부터 센다'),
   "deadline": zod.enum(['H24', 'H10']).describe('처리 기한. 기본 H24(24시간)이고, 문화체육관광부 고시 사항이면 H10(10시간, 공연법 시행령 §3의3 2호 바목. 고시는 확인 필요, POL-024). 기한 2시간 전까지 미조치면 SEV2다'),
-  "reviewIds": zod.array(zod.uuid()).min(1).max(postV1OpsComplianceNoticesBodyReviewIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  "reviewIds": zod.array(zod.uuid()).min(1).max(createOpsComplianceNoticeBodyReviewIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   : val)))).size === v.length)).meta({ "uniqueItems": true }).describe('통보에 적힌 불법 거래 게시물(관람 후기) ID. 노출 차단(…/takedown)이 이 목록에 명령 10을 건다(docs/data.md takedown_action.review_id)'),
-  "summary": zod.string().max(postV1OpsComplianceNoticesBodySummaryMax).optional().describe('통보 요약. 제어 문자와 양방향 제어 문자는 지운다(asvs/control-tower.md 1.3.3)')
+  "summary": zod.string().max(createOpsComplianceNoticeBodySummaryMax).optional().describe('통보 요약. 제어 문자와 양방향 제어 문자는 지운다(asvs/control-tower.md 1.3.3)')
 }).strict().describe('신고기관·수사기관 통보 문서 등록 본문(POST /v1/ops/compliance/notices, SCR-032). 등록하는 즉시 법정 처리 기한 타이머가 시작되고, 공문 원본은 등록 뒤 …/notices/{noticeId}/documents로 올린다(원본 올리기와 악성 코드 검사 때문에 타이머 시작이 늦어지지 않게 하려는 것이다). 칸은 docs/features/control-tower.md §9 \'신고기관·수사기관 통보 문서 등록\' 행이다. 길이·개수 상한은 [가정](추천 적용 2026-10-30, docs/security/asvs/control-tower.md 2.1.1, ADR-0159)')
 
-export const PostV1OpsComplianceNoticesResponse = zod.object({
+export const CreateOpsComplianceNoticeResponse = zod.object({
   "noticeId": zod.uuid().optional(),
   "dueAt": zod.iso.datetime({"offset":true}).optional()
 })
@@ -842,14 +1851,14 @@ export const PostV1OpsComplianceNoticesResponse = zod.object({
  * FR-033, open-items 74번(추천 적용 2026-10-30). 칸 가림은 목록과 같다(CS 담당자는 view SUMMARY). 없는 통보는 404다. Cache-Control: private, no-store
  * @summary 통보 상세(SCR-032)
  */
-export const GetV1OpsComplianceNoticesNoticeIdParams = zod.object({
+export const GetOpsComplianceNoticeParams = zod.object({
   "noticeId": zod.uuid()
 })
 
-export const getV1OpsComplianceNoticesNoticeIdResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const getOpsComplianceNoticeResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
 
-export const GetV1OpsComplianceNoticesNoticeIdResponse = zod.object({
+export const GetOpsComplianceNoticeResponse = zod.object({
   "view": zod.enum(['SUMMARY', 'FULL']),
   "noticeId": zod.uuid(),
   "requester": zod.enum(['AGENCY', 'POLICE']).describe('통보한 기관 종류(ComplianceNoticeCreate.requester와 같다)'),
@@ -862,13 +1871,13 @@ export const GetV1OpsComplianceNoticesNoticeIdResponse = zod.object({
   "summary": zod.string().optional().describe('FULL만'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
-  "sha256": zod.string().regex(getV1OpsComplianceNoticesNoticeIdResponseDocumentsItemSha256RegExp).optional(),
+  "sha256": zod.string().regex(getOpsComplianceNoticeResponseDocumentsItemSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 공문 원본'),
+}).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 공문 원본(OFFICIAL_LETTER)과 조치 결과서(TAKEDOWN_REPORT)'),
   "takenDownAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "withdrawnAt": zod.iso.datetime({"offset":true}).nullish().describe('FULL만')
 }).describe('신고기관·수사기관 통보 한 건(GET /v1/ops/compliance/notices·/v1/ops/compliance/notices/{noticeId}). 칸 가림은 docs/security/authz-matrix.md §4.1 \'기관 요청\' 행이다. CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고, operator·commander는 view FULL로 나머지 칸도 받는다. 상태는 OPEN(처리 기한 진행 중, 아직 차단하지 않음), TAKEN_DOWN(명령 10으로 차단함), WITHDRAWN(통보 철회로 복원함)이다(추천 적용 2026-10-30, open-items 74번)')
@@ -877,24 +1886,24 @@ export const GetV1OpsComplianceNoticesNoticeIdResponse = zod.object({
  * FR-033, control-tower §9 '자료 추출 및 법정 대장 관리'. operator 이상. multipart/form-data로 받고, 쿠키로 인증하는 쓰기라 gw-ops가 Origin을 확인한다(guidelines §9). 원본은 격리 버킷에 받고 악성 코드 검사가 끝나면 scanStatus가 바뀐다. 위협이 나오면 내려받기를 막고 SEV2로 알린다(추천 적용 2026-10-30, ADR-0159 결정 9)
  * @summary 통보 공문 원본 올리기(PDF만)
  */
-export const PostV1OpsComplianceNoticesNoticeIdDocumentsParams = zod.object({
+export const CreateOpsComplianceNoticeDocumentParams = zod.object({
   "noticeId": zod.uuid()
 })
 
-export const PostV1OpsComplianceNoticesNoticeIdDocumentsBody = zod.object({
+export const CreateOpsComplianceNoticeDocumentBody = zod.object({
   "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT']).describe('OFFICIAL_LETTER는 통보 공문·자료 요청서, COURT_WARRANT는 법원 허가서(영장)'),
   "file": zod.instanceof(Blob)
-}).describe('요청서·공문 원본 올리기 본문(multipart/form-data). PDF만 받는다: 확장자 .pdf와 첫 바이트 %PDF-가 함께 맞아야 하고(아니면 415), 한 파일 20MB [가정]를 넘으면 413, 압축 파일은 받지 않는다. 올린 파일 이름은 정화해 메타데이터로만 남기고 객체 키는 서버가 만든다(추천 적용 2026-10-30, docs/features/control-tower.md §9 \'자료 추출 및 법정 대장 관리\', docs/security/asvs/control-tower.md V5, ADR-0159 결정 9)')
+}).strict().describe('요청서·공문 원본 올리기 본문(multipart/form-data). PDF만 받는다: 확장자 .pdf와 첫 바이트 %PDF-가 함께 맞아야 하고(아니면 415), 한 파일 20MB [가정]를 넘으면 413, 압축 파일은 받지 않는다. 올린 파일 이름은 정화해 메타데이터로만 남기고 객체 키는 서버가 만든다(추천 적용 2026-10-30, docs/features/control-tower.md §9 \'자료 추출 및 법정 대장 관리\', docs/security/asvs/control-tower.md V5, ADR-0159 결정 9)')
 
-export const postV1OpsComplianceNoticesNoticeIdDocumentsResponseSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsComplianceNoticeDocumentResponseSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
 
-export const PostV1OpsComplianceNoticesNoticeIdDocumentsResponse = zod.object({
+export const CreateOpsComplianceNoticeDocumentResponse = zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
-  "sha256": zod.string().regex(postV1OpsComplianceNoticesNoticeIdDocumentsResponseSha256RegExp).optional(),
+  "sha256": zod.string().regex(createOpsComplianceNoticeDocumentResponseSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')
@@ -903,66 +1912,66 @@ export const PostV1OpsComplianceNoticesNoticeIdDocumentsResponse = zod.object({
  * FR-033. 명령 10은 이 경로로만 낸다(Command.type TAKEDOWN은 이 경로가 남기는 명령 기록의 종류다). 본문 reason(사유 필수, 2,000자)과 Idempotency-Key를 받는다. 차단하면 통보 status가 TAKEN_DOWN이 된다. 통보가 정식으로 철회되면 그 통보로 가린 게시물을 모두 되살리는 복원은 POST /v1/ops/compliance/notices/{noticeId}/withdrawal(operator·commander, 사유 필수, status WITHDRAWN, takedown_action.restored_at)로 따로 낸다. 권한 밖은 403, 없는 통보는 404, 이미 차단했거나 철회한 통보는 409다(추천 적용 2026-10-30, control-tower §3·§9)
  * @summary 통보에 적힌 게시물 노출 차단 + 결과 제출 기록
  */
-export const PostV1OpsComplianceNoticesNoticeIdTakedownParams = zod.object({
+export const CreateOpsComplianceNoticeTakedownParams = zod.object({
   "noticeId": zod.string()
 })
 
-export const PostV1OpsComplianceNoticesNoticeIdTakedownHeader = zod.object({
+export const CreateOpsComplianceNoticeTakedownHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsComplianceNoticesNoticeIdTakedownBodyReasonMax = 2000;
+export const createOpsComplianceNoticeTakedownBodyReasonMax = 2000;
 
 
 
-export const PostV1OpsComplianceNoticesNoticeIdTakedownBody = zod.object({
-  "reason": zod.string().min(1).max(postV1OpsComplianceNoticesNoticeIdTakedownBodyReasonMax).describe('사유. 제어 문자와 양방향 제어 문자는 지운다(ADR-0159 결정 11)')
+export const CreateOpsComplianceNoticeTakedownBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsComplianceNoticeTakedownBodyReasonMax).describe('사유. 제어 문자와 양방향 제어 문자는 지운다(ADR-0159 결정 11)')
 }).strict()
 
-export const PostV1OpsComplianceNoticesNoticeIdTakedownResponse = zod.unknown()
+export const CreateOpsComplianceNoticeTakedownResponse = zod.unknown()
 
 /**
  * FR-033. 통보가 정식으로 철회되면 그 통보로 가린 게시물을 모두 되살린다. 통보 status는 WITHDRAWN이 되고 takedown_action.restored_at을 적는다. 사유는 필수다. 차단하지 않았거나 이미 철회한 통보는 409다(추천 적용 2026-10-30, control-tower §9 '게시물 차단 및 증적 생성')
  * @summary 통보 철회에 따른 노출 복원(명령 10 되돌리기)
  */
-export const PostV1OpsComplianceNoticesNoticeIdWithdrawalParams = zod.object({
+export const CreateOpsComplianceNoticeWithdrawalParams = zod.object({
   "noticeId": zod.string()
 })
 
-export const PostV1OpsComplianceNoticesNoticeIdWithdrawalHeader = zod.object({
+export const CreateOpsComplianceNoticeWithdrawalHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsComplianceNoticesNoticeIdWithdrawalBodyReasonMax = 2000;
+export const createOpsComplianceNoticeWithdrawalBodyReasonMax = 2000;
 
 
 
-export const PostV1OpsComplianceNoticesNoticeIdWithdrawalBody = zod.object({
-  "reason": zod.string().min(1).max(postV1OpsComplianceNoticesNoticeIdWithdrawalBodyReasonMax).describe('사유. 제어 문자와 양방향 제어 문자는 지운다(ADR-0159 결정 11)')
+export const CreateOpsComplianceNoticeWithdrawalBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsComplianceNoticeWithdrawalBodyReasonMax).describe('사유. 제어 문자와 양방향 제어 문자는 지운다(ADR-0159 결정 11)')
 }).strict()
 
-export const PostV1OpsComplianceNoticesNoticeIdWithdrawalResponse = zod.unknown()
+export const CreateOpsComplianceNoticeWithdrawalResponse = zod.unknown()
 
 /**
  * FR-034, POL-025. 소유자 결정 2026-10-30(open-items 74번), 세부는 추천 적용 2026-10-30(docs/features/control-tower.md §9 '목록·상세 조회'). 목록은 커서로 나눈다(guidelines §3). sort 기본 DUE_ASC는 제출 기한이 가까운 순, LATEST는 최근 접수 순이다. CS 담당자는 view SUMMARY(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이다(docs/security/authz-matrix.md §4.1 '기관 요청' 행). 칸을 더 달라는 매개변수는 무시한다. viewer는 이 기능이 없어 403이다. Cache-Control: private, no-store
  * @summary 자료 요청 목록(SCR-032, 기본은 제출 기한이 가까운 순)
  */
-export const getV1OpsComplianceDataRequestsQuerySortDefault = `DUE_ASC`;
-export const getV1OpsComplianceDataRequestsQueryLimitMax = 100;
+export const listOpsComplianceDataRequestsQuerySortDefault = `DUE_ASC`;
+export const listOpsComplianceDataRequestsQueryLimitMax = 100;
 
 
 
-export const GetV1OpsComplianceDataRequestsQueryParams = zod.object({
+export const ListOpsComplianceDataRequestsQueryParams = zod.object({
   "status": zod.array(zod.enum(['RECEIVED', 'REFUSED', 'PENDING_APPROVAL', 'APPROVED', 'EXTRACTED', 'SUBMITTED'])).optional().describe('쉼표로 이은 상태(없으면 전체). PENDING_APPROVAL로 거르면 commander의 승인 대기 목록이다'),
-  "sort": zod.enum(['DUE_ASC', 'LATEST']).default(getV1OpsComplianceDataRequestsQuerySortDefault),
+  "sort": zod.enum(['DUE_ASC', 'LATEST']).default(listOpsComplianceDataRequestsQuerySortDefault),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsComplianceDataRequestsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsComplianceDataRequestsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const getV1OpsComplianceDataRequestsResponseItemsItemDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const listOpsComplianceDataRequestsResponseItemsItemDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
 
-export const GetV1OpsComplianceDataRequestsResponse = zod.object({
+export const ListOpsComplianceDataRequestsResponse = zod.object({
   "items": zod.array(zod.object({
   "view": zod.enum(['SUMMARY', 'FULL']),
   "requestId": zod.uuid(),
@@ -984,10 +1993,10 @@ export const GetV1OpsComplianceDataRequestsResponse = zod.object({
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
-  "sha256": zod.string().regex(getV1OpsComplianceDataRequestsResponseItemsItemDocumentsItemSha256RegExp).optional(),
+  "sha256": zod.string().regex(listOpsComplianceDataRequestsResponseItemsItemDocumentsItemSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE)'),
@@ -1022,37 +2031,37 @@ export const GetV1OpsComplianceDataRequestsResponse = zod.object({
  * FR-034, POL-025. operator 이상만 등록한다(control-tower §9 '접근 권한 통제'). 점검표를 모두 통과하면 RECEIVED이고 아직 아무 자료도 뽑지 않는다. 추출과 제출은 요청자가 아닌 commander가 승인한 뒤에만 한다(소유자 결정 2026-10-30, open-items 68번, control-tower §9 '자료 요청의 상태'). 쓰기는 application/json만 받는다. 본문 스키마는 추천 적용 2026-10-30(docs/security/asvs/control-tower.md 2.1.1)
  * @summary 자료 요청 등록·검증(법적 근거·목적·범위·기한, 법원 허가). 추출·제출은 commander 승인 뒤(…/extraction-requests → …/approvals → …/submission)
  */
-export const PostV1OpsComplianceDataRequestsHeader = zod.object({
+export const CreateOpsComplianceDataRequestHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsComplianceDataRequestsBodyAgencyNameMax = 100;
+export const createOpsComplianceDataRequestBodyAgencyNameMax = 100;
 
-export const postV1OpsComplianceDataRequestsBodyLegalBasisMax = 500;
+export const createOpsComplianceDataRequestBodyLegalBasisMax = 500;
 
-export const postV1OpsComplianceDataRequestsBodyPurposeMax = 2000;
+export const createOpsComplianceDataRequestBodyPurposeMax = 2000;
 
-export const postV1OpsComplianceDataRequestsBodySubjectsItemValueMax = 200;
+export const createOpsComplianceDataRequestBodySubjectsItemValueMax = 200;
 
-export const postV1OpsComplianceDataRequestsBodySubjectsMax = 100;
-
-
-export const postV1OpsComplianceDataRequestsBodyNoteMax = 2000;
+export const createOpsComplianceDataRequestBodySubjectsMax = 100;
 
 
+export const createOpsComplianceDataRequestBodyNoteMax = 2000;
 
-export const PostV1OpsComplianceDataRequestsBody = zod.object({
+
+
+export const CreateOpsComplianceDataRequestBody = zod.object({
   "requester": zod.enum(['AGENCY', 'POLICE']).describe('요청 기관 종류(docs/data.md data_request.requester)'),
-  "agencyName": zod.string().min(1).max(postV1OpsComplianceDataRequestsBodyAgencyNameMax),
+  "agencyName": zod.string().min(1).max(createOpsComplianceDataRequestBodyAgencyNameMax),
   "kind": zod.enum(['REPORT', 'CDR', 'SUBSCRIBER']).describe('자료 종류(docs/data.md data_request.kind). REPORT는 신고기관 자료 제출(공연법 §4의3), CDR은 통신사실확인자료(법원 허가서 필수, 대장과 원본 7년 보존, 통신비밀보호법 §13), SUBSCRIBER는 통신이용자정보(1년 보존, 전기통신사업법 §83)'),
   "receivedAt": zod.iso.datetime({"offset":true}).describe('요청서 접수 시각'),
   "dueAt": zod.iso.datetime({"offset":true}).describe('요청서에 적힌 제출 기한'),
-  "legalBasis": zod.string().min(1).max(postV1OpsComplianceDataRequestsBodyLegalBasisMax).describe('요청서에 적힌 법적 근거'),
-  "purpose": zod.string().min(1).max(postV1OpsComplianceDataRequestsBodyPurposeMax).describe('요청 목적'),
+  "legalBasis": zod.string().min(1).max(createOpsComplianceDataRequestBodyLegalBasisMax).describe('요청서에 적힌 법적 근거'),
+  "purpose": zod.string().min(1).max(createOpsComplianceDataRequestBodyPurposeMax).describe('요청 목적'),
   "subjects": zod.array(zod.object({
   "kind": zod.enum(['ACCOUNT_ID', 'ORDER_NUMBER', 'PHONE', 'EMAIL']),
-  "value": zod.string().min(1).max(postV1OpsComplianceDataRequestsBodySubjectsItemValueMax)
-}).strict()).min(1).max(postV1OpsComplianceDataRequestsBodySubjectsMax).describe('요청 대상자. 이 값으로 범위 안의 자료만 골라 뽑는다'),
+  "value": zod.string().min(1).max(createOpsComplianceDataRequestBodySubjectsItemValueMax)
+}).strict()).min(1).max(createOpsComplianceDataRequestBodySubjectsMax).describe('요청 대상자. 이 값으로 범위 안의 자료만 골라 뽑는다'),
   "dataItems": zod.array(zod.enum(['BOOKINGS', 'BUYER_INFO', 'ACCESS_LOGS', 'POSTS', 'SUBSCRIBER_INFO'])).min(1).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   : val)))).size === v.length)).meta({ "uniqueItems": true }).describe('요청 범위의 자료 항목(POL-025: 예매 내역, 구매자 정보(카드 번호는 저장하지 않는다), 통신 접속기록, 관련 게시물, 통신이용자정보(성명·전화번호·ID·가입일))'),
@@ -1065,10 +2074,10 @@ export const PostV1OpsComplianceDataRequestsBody = zod.object({
   "dueChecked": zod.boolean().describe('제출 기한이 적혀 있는지'),
   "courtWarrantAttached": zod.boolean().describe('법원 허가서(영장)가 첨부됐는지. kind CDR이면 true여야 한다. 다른 종류는 false여도 된다')
 }).strict().describe('운영자가 단계별로 확인한 결과(docs/data.md data_request.legal_basis_checked). 앞의 넷(legalBasisChecked·purposeChecked·scopeChecked·dueChecked)은 모두 true여야 하고, courtWarrantAttached는 kind CDR일 때만 true여야 한다. 둘을 모두 지켜야 접수한다(control-tower §9 P1·P2)'),
-  "note": zod.string().max(postV1OpsComplianceDataRequestsBodyNoteMax).optional().describe('운영자 메모. 거부할 때 사유를 더 적는다')
+  "note": zod.string().max(createOpsComplianceDataRequestBodyNoteMax).optional().describe('운영자 메모. 거부할 때 사유를 더 적는다')
 }).strict().describe('신고기관·수사기관 자료 요청 등록 본문(POST /v1/ops/compliance/data-requests, SCR-032). 점검표가 하나라도 통과하지 않으면(통신사실확인자료인데 법원 허가서가 없는 경우 포함) 서버가 거부 사유를 기록하고 422로 답한다. 요청서·법원 허가서 원본은 등록 뒤 …/data-requests/{requestId}/documents로 올린다. 칸은 docs/features/control-tower.md §9 \'법적 자료 요청서 검증\' 행과 POL-025다. 대상자 식별값(subjects)은 본문으로만 받고(guidelines §9) 조회만 하는 역할에는 보이지 않는다(control-tower §9 \'접근 권한 통제\'). 대상자 식별값의 종류, 길이·개수 상한은 [가정](추천 적용 2026-10-30, docs/security/asvs/control-tower.md 2.1.1, ADR-0159)')
 
-export const PostV1OpsComplianceDataRequestsResponse = zod.object({
+export const CreateOpsComplianceDataRequestResponse = zod.object({
   "requestId": zod.uuid().optional(),
   "status": zod.enum(['RECEIVED']).optional(),
   "retainUntil": zod.iso.datetime({"offset":true}).optional()
@@ -1078,14 +2087,14 @@ export const PostV1OpsComplianceDataRequestsResponse = zod.object({
  * FR-034, open-items 74번(추천 적용 2026-10-30). 칸 가림은 목록과 같다(CS 담당자는 view SUMMARY). operator·commander가 열면 대상자 식별값이 들어 있어 관리 계정 접속기록(admin_data_access)에 남는다. 없는 요청은 404다. Cache-Control: private, no-store
  * @summary 자료 요청 상세(SCR-032, 점검표·추출 범위·승인 기록·제출 기록)
  */
-export const GetV1OpsComplianceDataRequestsRequestIdParams = zod.object({
+export const GetOpsComplianceDataRequestParams = zod.object({
   "requestId": zod.uuid()
 })
 
-export const getV1OpsComplianceDataRequestsRequestIdResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const getOpsComplianceDataRequestResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
 
-export const GetV1OpsComplianceDataRequestsRequestIdResponse = zod.object({
+export const GetOpsComplianceDataRequestResponse = zod.object({
   "view": zod.enum(['SUMMARY', 'FULL']),
   "requestId": zod.uuid(),
   "requester": zod.enum(['AGENCY', 'POLICE']),
@@ -1106,10 +2115,10 @@ export const GetV1OpsComplianceDataRequestsRequestIdResponse = zod.object({
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
-  "sha256": zod.string().regex(getV1OpsComplianceDataRequestsRequestIdResponseDocumentsItemSha256RegExp).optional(),
+  "sha256": zod.string().regex(getOpsComplianceDataRequestResponseDocumentsItemSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE)'),
@@ -1142,32 +2151,32 @@ export const GetV1OpsComplianceDataRequestsRequestIdResponse = zod.object({
  * FR-034, POL-025. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. RECEIVED인 요청만 받고 PENDING_APPROVAL로 바꾼다. 승인 대기의 모양은 2인 명령과 같다(control-tower §4 T4·T6·T7). 서버가 항목별로 뽑힐 행 수를 세어 extraction.rowCounts로 돌려준다(센 값). 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 하고 작업 묶음 act는 '수사기관 자료'다(추천 적용 2026-10-30, docs/features/identity.md §3). 승인 대기는 요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때에 만료되어 RECEIVED로 돌아간다(행위자 SYSTEM). 승인 권한자에게 콘솔 알림과 온콜 앱 푸시를 보낸다
  * @summary 자료 추출 요청(최소 범위와 사유, commander 승인 대기)
  */
-export const PostV1OpsComplianceDataRequestsRequestIdExtractionRequestsParams = zod.object({
+export const CreateOpsComplianceDataRequestExtractionRequestParams = zod.object({
   "requestId": zod.uuid()
 })
 
-export const PostV1OpsComplianceDataRequestsRequestIdExtractionRequestsHeader = zod.object({
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+export const CreateOpsComplianceDataRequestExtractionRequestHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
 
-export const postV1OpsComplianceDataRequestsRequestIdExtractionRequestsBodyReasonMax = 2000;
+export const createOpsComplianceDataRequestExtractionRequestBodyReasonMax = 2000;
 
 
 
-export const PostV1OpsComplianceDataRequestsRequestIdExtractionRequestsBody = zod.object({
+export const CreateOpsComplianceDataRequestExtractionRequestBody = zod.object({
   "dataItems": zod.array(zod.enum(['BOOKINGS', 'BUYER_INFO', 'ACCESS_LOGS', 'POSTS', 'SUBSCRIBER_INFO'])).min(1).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   : val)))).size === v.length)).meta({ "uniqueItems": true }).describe('뽑을 자료 항목. 요청서의 dataItems 안이어야 한다(밖이면 422)'),
   "periodFrom": zod.iso.datetime({"offset":true}).optional().describe('뽑을 기간의 시작. 요청서에 기간이 있으면 그 안이어야 한다(밖이면 422)'),
   "periodTo": zod.iso.datetime({"offset":true}).optional(),
-  "reason": zod.string().min(1).max(postV1OpsComplianceDataRequestsRequestIdExtractionRequestsBodyReasonMax).describe('이 범위가 꼭 필요한 이유. 제어 문자와 양방향 제어 문자는 지운다(docs/security/asvs/control-tower.md 1.3.3)')
+  "reason": zod.string().min(1).max(createOpsComplianceDataRequestExtractionRequestBodyReasonMax).describe('이 범위가 꼭 필요한 이유. 제어 문자와 양방향 제어 문자는 지운다(docs/security/asvs/control-tower.md 1.3.3)')
 }).strict().describe('자료 추출 요청 본문(POST /v1/ops/compliance/data-requests/{requestId}/extraction-requests, SCR-032). 요청서 범위 안에서 꼭 필요한 최소 범위를 고른다. 대상자는 등록한 요청서의 대상자 그대로이고 더할 수 없다. 받으면 PENDING_APPROVAL이 되고, 요청자가 아닌 commander가 승인한 뒤에만 뽑는다(소유자 결정 2026-10-30, open-items 68번. 칸과 길이 상한은 추천 적용 2026-10-30, docs/features/control-tower.md §9 \'자료 추출·제출 승인\')')
 
-export const postV1OpsComplianceDataRequestsRequestIdExtractionRequestsResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsComplianceDataRequestExtractionRequestResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
 
-export const PostV1OpsComplianceDataRequestsRequestIdExtractionRequestsResponse = zod.object({
+export const CreateOpsComplianceDataRequestExtractionRequestResponse = zod.object({
   "view": zod.enum(['SUMMARY', 'FULL']),
   "requestId": zod.uuid(),
   "requester": zod.enum(['AGENCY', 'POLICE']),
@@ -1188,10 +2197,10 @@ export const PostV1OpsComplianceDataRequestsRequestIdExtractionRequestsResponse 
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
-  "sha256": zod.string().regex(postV1OpsComplianceDataRequestsRequestIdExtractionRequestsResponseDocumentsItemSha256RegExp).optional(),
+  "sha256": zod.string().regex(createOpsComplianceDataRequestExtractionRequestResponseDocumentsItemSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE)'),
@@ -1224,18 +2233,18 @@ export const PostV1OpsComplianceDataRequestsRequestIdExtractionRequestsResponse 
  * FR-034, POL-025. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. 두 번째 승인(POST /v1/ops/commands/{commandId}/approvals)과 같은 모양이다. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, act는 '수사기관 자료', POL-020, docs/features/identity.md §3, 추천 적용 2026-10-30). PENDING_APPROVAL이면 APPROVED로 바꾸고, 시스템이 승인된 범위의 행만 뽑아 제출 파일(documents의 kind SUBMISSION_FILE)과 SHA-256을 만든 뒤 EXTRACTED가 된다. 요청자 ≠ 승인자는 DB 검사 제약도 지킨다(docs/data.md data_request_approval)
  * @summary 자료 추출 승인(요청자가 아닌 commander, 실행 직전 재인증)
  */
-export const PostV1OpsComplianceDataRequestsRequestIdApprovalsParams = zod.object({
+export const CreateOpsComplianceDataRequestApprovalParams = zod.object({
   "requestId": zod.uuid()
 })
 
-export const PostV1OpsComplianceDataRequestsRequestIdApprovalsHeader = zod.object({
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+export const CreateOpsComplianceDataRequestApprovalHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
-export const postV1OpsComplianceDataRequestsRequestIdApprovalsResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsComplianceDataRequestApprovalResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
 
-export const PostV1OpsComplianceDataRequestsRequestIdApprovalsResponse = zod.object({
+export const CreateOpsComplianceDataRequestApprovalResponse = zod.object({
   "view": zod.enum(['SUMMARY', 'FULL']),
   "requestId": zod.uuid(),
   "requester": zod.enum(['AGENCY', 'POLICE']),
@@ -1256,10 +2265,10 @@ export const PostV1OpsComplianceDataRequestsRequestIdApprovalsResponse = zod.obj
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
-  "sha256": zod.string().regex(postV1OpsComplianceDataRequestsRequestIdApprovalsResponseDocumentsItemSha256RegExp).optional(),
+  "sha256": zod.string().regex(createOpsComplianceDataRequestApprovalResponseDocumentsItemSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE)'),
@@ -1292,23 +2301,23 @@ export const PostV1OpsComplianceDataRequestsRequestIdApprovalsResponse = zod.obj
  * FR-034. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. outcome REVISE면 RECEIVED로 돌아가 operator가 범위를 고쳐 다시 요청하고, DECLINE이면 REFUSED(제공하지 않음)로 끝난다. 사유는 요청 기록에 남는다(control-tower §9 P5·P6)
  * @summary 자료 추출 요청의 거부(commander, 사유 필수)
  */
-export const PostV1OpsComplianceDataRequestsRequestIdRejectionsParams = zod.object({
+export const CreateOpsComplianceDataRequestRejectionParams = zod.object({
   "requestId": zod.uuid()
 })
 
-export const postV1OpsComplianceDataRequestsRequestIdRejectionsBodyReasonMax = 2000;
+export const createOpsComplianceDataRequestRejectionBodyReasonMax = 2000;
 
 
 
-export const PostV1OpsComplianceDataRequestsRequestIdRejectionsBody = zod.object({
+export const CreateOpsComplianceDataRequestRejectionBody = zod.object({
   "outcome": zod.enum(['REVISE', 'DECLINE']),
-  "reason": zod.string().min(1).max(postV1OpsComplianceDataRequestsRequestIdRejectionsBodyReasonMax)
+  "reason": zod.string().min(1).max(createOpsComplianceDataRequestRejectionBodyReasonMax)
 }).strict().describe('자료 추출 요청의 거부 본문(POST /v1/ops/compliance/data-requests/{requestId}/rejections, commander). REVISE는 범위를 고쳐 다시 요청하도록 접수(RECEIVED)로 돌리고, DECLINE은 제공하지 않음(REFUSED)으로 끝낸다. 사유는 요청 기록에 남는다(추천 적용 2026-10-30, docs/features/control-tower.md §9 \'자료 요청의 상태\' P5·P6)')
 
-export const postV1OpsComplianceDataRequestsRequestIdRejectionsResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsComplianceDataRequestRejectionResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
 
-export const PostV1OpsComplianceDataRequestsRequestIdRejectionsResponse = zod.object({
+export const CreateOpsComplianceDataRequestRejectionResponse = zod.object({
   "view": zod.enum(['SUMMARY', 'FULL']),
   "requestId": zod.uuid(),
   "requester": zod.enum(['AGENCY', 'POLICE']),
@@ -1329,10 +2338,10 @@ export const PostV1OpsComplianceDataRequestsRequestIdRejectionsResponse = zod.ob
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
-  "sha256": zod.string().regex(postV1OpsComplianceDataRequestsRequestIdRejectionsResponseDocumentsItemSha256RegExp).optional(),
+  "sha256": zod.string().regex(createOpsComplianceDataRequestRejectionResponseDocumentsItemSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE)'),
@@ -1365,28 +2374,28 @@ export const PostV1OpsComplianceDataRequestsRequestIdRejectionsResponse = zod.ob
  * FR-034, POL-025. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. EXTRACTED인 요청만 받는다. fileSha256이 승인 뒤 만든 제출 파일과 다르면 422이고 대장에 행을 만들지 않는다. 받으면 SUBMITTED가 되고 제공 대장(provision_ledger)에 행을 쓰며, 보존 끝을 제공한 날부터 다시 센다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9 P8)
  * @summary 제출 기록(제출 일시·받는 기관·방법·파일 SHA-256) → 제공 대장
  */
-export const PostV1OpsComplianceDataRequestsRequestIdSubmissionParams = zod.object({
+export const CreateOpsComplianceDataRequestSubmissionParams = zod.object({
   "requestId": zod.uuid()
 })
 
-export const postV1OpsComplianceDataRequestsRequestIdSubmissionBodyRecipientMax = 200;
+export const createOpsComplianceDataRequestSubmissionBodyRecipientMax = 200;
 
-export const postV1OpsComplianceDataRequestsRequestIdSubmissionBodyChannelMax = 200;
+export const createOpsComplianceDataRequestSubmissionBodyChannelMax = 200;
 
-export const postV1OpsComplianceDataRequestsRequestIdSubmissionBodyFileSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsComplianceDataRequestSubmissionBodyFileSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
 
-export const PostV1OpsComplianceDataRequestsRequestIdSubmissionBody = zod.object({
+export const CreateOpsComplianceDataRequestSubmissionBody = zod.object({
   "submittedAt": zod.iso.datetime({"offset":true}).describe('기관에 낸 시각'),
-  "recipient": zod.string().min(1).max(postV1OpsComplianceDataRequestsRequestIdSubmissionBodyRecipientMax).describe('받은 기관과 부서'),
-  "channel": zod.string().min(1).max(postV1OpsComplianceDataRequestsRequestIdSubmissionBodyChannelMax).describe('낸 방법(전자 제출, 암호화한 파일 전달 등)'),
-  "fileSha256": zod.string().regex(postV1OpsComplianceDataRequestsRequestIdSubmissionBodyFileSha256RegExp).describe('낸 파일의 SHA-256(소문자 16진수)')
+  "recipient": zod.string().min(1).max(createOpsComplianceDataRequestSubmissionBodyRecipientMax).describe('받은 기관과 부서'),
+  "channel": zod.string().min(1).max(createOpsComplianceDataRequestSubmissionBodyChannelMax).describe('낸 방법(전자 제출, 암호화한 파일 전달 등)'),
+  "fileSha256": zod.string().regex(createOpsComplianceDataRequestSubmissionBodyFileSha256RegExp).describe('낸 파일의 SHA-256(소문자 16진수)')
 }).strict().describe('제출 기록 본문(POST /v1/ops/compliance/data-requests/{requestId}/submission). 승인 뒤 만든 제출 파일을 기관에 낸 뒤 적는다. fileSha256이 그 파일과 다르면 422다. 이 기록이 제공 대장(provision_ledger)의 행이 되고, 보존 끝(retainUntil)을 제공한 날부터 다시 센다(통신사실확인자료 7년, 통신이용자정보 1년. 추천 적용 2026-10-30, docs/features/control-tower.md §9 P8)')
 
-export const postV1OpsComplianceDataRequestsRequestIdSubmissionResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsComplianceDataRequestSubmissionResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
 
-export const PostV1OpsComplianceDataRequestsRequestIdSubmissionResponse = zod.object({
+export const CreateOpsComplianceDataRequestSubmissionResponse = zod.object({
   "view": zod.enum(['SUMMARY', 'FULL']),
   "requestId": zod.uuid(),
   "requester": zod.enum(['AGENCY', 'POLICE']),
@@ -1407,10 +2416,10 @@ export const PostV1OpsComplianceDataRequestsRequestIdSubmissionResponse = zod.ob
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
-  "sha256": zod.string().regex(postV1OpsComplianceDataRequestsRequestIdSubmissionResponseDocumentsItemSha256RegExp).optional(),
+  "sha256": zod.string().regex(createOpsComplianceDataRequestSubmissionResponseDocumentsItemSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE)'),
@@ -1443,24 +2452,49 @@ export const PostV1OpsComplianceDataRequestsRequestIdSubmissionResponse = zod.ob
  * FR-034, POL-025. 통보 공문 원본 올리기(POST /v1/ops/compliance/notices/{noticeId}/documents)와 같은 규칙이다. 요청서와 법원 허가서는 대장과 함께 법정 기간 보존한다(추천 적용 2026-10-30, control-tower §9, ADR-0159 결정 9)
  * @summary 자료 요청서·법원 허가서 원본 올리기(PDF만)
  */
-export const PostV1OpsComplianceDataRequestsRequestIdDocumentsParams = zod.object({
+export const CreateOpsComplianceDataRequestDocumentParams = zod.object({
   "requestId": zod.uuid()
 })
 
-export const PostV1OpsComplianceDataRequestsRequestIdDocumentsBody = zod.object({
+export const CreateOpsComplianceDataRequestDocumentBody = zod.object({
   "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT']).describe('OFFICIAL_LETTER는 통보 공문·자료 요청서, COURT_WARRANT는 법원 허가서(영장)'),
   "file": zod.instanceof(Blob)
-}).describe('요청서·공문 원본 올리기 본문(multipart/form-data). PDF만 받는다: 확장자 .pdf와 첫 바이트 %PDF-가 함께 맞아야 하고(아니면 415), 한 파일 20MB [가정]를 넘으면 413, 압축 파일은 받지 않는다. 올린 파일 이름은 정화해 메타데이터로만 남기고 객체 키는 서버가 만든다(추천 적용 2026-10-30, docs/features/control-tower.md §9 \'자료 추출 및 법정 대장 관리\', docs/security/asvs/control-tower.md V5, ADR-0159 결정 9)')
+}).strict().describe('요청서·공문 원본 올리기 본문(multipart/form-data). PDF만 받는다: 확장자 .pdf와 첫 바이트 %PDF-가 함께 맞아야 하고(아니면 415), 한 파일 20MB [가정]를 넘으면 413, 압축 파일은 받지 않는다. 올린 파일 이름은 정화해 메타데이터로만 남기고 객체 키는 서버가 만든다(추천 적용 2026-10-30, docs/features/control-tower.md §9 \'자료 추출 및 법정 대장 관리\', docs/security/asvs/control-tower.md V5, ADR-0159 결정 9)')
 
-export const postV1OpsComplianceDataRequestsRequestIdDocumentsResponseSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsComplianceDataRequestDocumentResponseSha256RegExp = new RegExp('^[0-9a-f]{64}$');
 
 
-export const PostV1OpsComplianceDataRequestsRequestIdDocumentsResponse = zod.object({
+export const CreateOpsComplianceDataRequestDocumentResponse = zod.object({
   "documentId": zod.uuid().optional(),
-  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번)'),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
-  "sha256": zod.string().regex(postV1OpsComplianceDataRequestsRequestIdDocumentsResponseSha256RegExp).optional(),
+  "sha256": zod.string().regex(createOpsComplianceDataRequestDocumentResponseSha256RegExp).optional(),
+  "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
+  "uploadedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')
+
+/**
+ * FR-033, C-T16·C-T22, LCH-160. 차단·철회 때 서버가 자동으로 만든 조치 결과서(TAKEDOWN_REPORT)를 지금 상태로 다시 만든다. 차단 뒤 같은 내용 자동 숨김이 생기면 이 경로로 그 게시물을 결과서에 싣는다(control-tower §9 '게시물 차단 및 증적 생성'). 본문은 없고 Idempotency-Key가 필수다. 같은 키의 재시도는 같은 문서를 돌려준다. 아직 차단하지 않은 통보(OPEN)는 409, core-svc 결과 조회가 답하지 않으면 503 compliance-core-unavailable, 파일 저장소를 쓸 수 없으면 503 compliance-document-storage-unavailable이다. 내려받기는 GET /v1/ops/compliance/documents/{documentId}다(형식은 [가정], ADR-0400)
+ * @summary 통보 조치 결과서 다시 만들기
+ */
+export const CreateOpsComplianceNoticeActionReportParams = zod.object({
+  "noticeId": zod.string()
+})
+
+export const CreateOpsComplianceNoticeActionReportHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsComplianceNoticeActionReportResponseSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const CreateOpsComplianceNoticeActionReportResponse = zod.object({
+  "documentId": zod.uuid().optional(),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
+  "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
+  "sizeBytes": zod.int().optional(),
+  "sha256": zod.string().regex(createOpsComplianceNoticeActionReportResponseSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')
@@ -1469,29 +2503,29 @@ export const PostV1OpsComplianceDataRequestsRequestIdDocumentsResponse = zod.obj
  * FR-033·034, control-tower §9. operator 이상만 내려받는다. 제출 파일(kind SUBMISSION_FILE)은 commander가 추출을 승인한 뒤에만 생기므로 승인 전에는 받을 documentId가 없다(open-items 68번, 추천 적용 2026-10-30). 조회만 하는 역할(CS의 기관 요청 조회, viewer·CS의 보안 사고 조회)은 건 요약만 보고 원본과 제출 파일은 받지 못한다(403, control-tower §9 '접근 권한 통제'). 악성 코드 검사 결과가 CLEAN일 때만 내준다. 응답 형식: 요청서·공문·법원 허가서 원본(OFFICIAL_LETTER·COURT_WARRANT)은 올릴 때 PDF만 받았으므로 늘 application/pdf다. 제출 파일(SUBMISSION_FILE)은 요청 기관이 정한 형식에 맞춰 시스템이 PDF·CSV(UTF-8)·XLSX 가운데 하나로 만들고, 그 형식을 ComplianceDocument.mediaType에 적는다(세 형식은 [가정, wbs 4.4.1]). CSV·XLSX는 정산 내려받기와 같은 공용 내보내기 함수로 만들어, 칸 값이 =·+·-·@·탭·널 문자로 시작하면 앞에 작은따옴표를 붙인다(docs/security/asvs/settlement.md 1.2.10). 어느 형식이든 Content-Type은 mediaType 그대로이고 X-Content-Type-Options: nosniff, Content-Disposition: attachment에 서버가 정한 이름(종류·ID·날짜와 형식에 맞는 확장자 .pdf·.csv·.xlsx, ASCII 영문·숫자·하이픈)을 넣으며 Cache-Control: no-store다(형식 규칙은 추천 적용 2026-10-30). 콘솔 안에서 열지 않는다. 내려받기는 접속기록에 남는다(추천 적용 2026-10-30, docs/security/asvs/control-tower.md 5.4.1~5.4.3, ADR-0159 결정 9·10)
  * @summary 요청서·공문 원본과 제출 파일 내려받기
  */
-export const GetV1OpsComplianceDocumentsDocumentIdParams = zod.object({
+export const GetOpsComplianceDocumentParams = zod.object({
   "documentId": zod.uuid()
 })
 
-export const GetV1OpsComplianceDocumentsDocumentIdResponse = zod.unknown()
+export const GetOpsComplianceDocumentResponse = zod.unknown()
 
 /**
  * FR-063. 소유자 결정 2026-10-30(open-items 74번), 세부는 추천 적용 2026-10-30(docs/features/control-tower.md §9 '목록·상세 조회'). 목록은 커서로 나눈다(guidelines §3). sort 기본 DUE_ASC는 아직 하지 않은 의무 가운데 가장 가까운 기한 순, LATEST는 최근 등록 순이다. viewer와 CS 담당자는 view SUMMARY(ID, 종류, 가장 가까운 기한, 상태)만, operator·commander는 view FULL이다. 통지 대상 목록과 대상자 식별값은 어느 역할에도 싣지 않는다(docs/security/authz-matrix.md §4.1 '보안 사고와 이용자 통지' 행). 칸을 더 달라는 매개변수는 무시한다. Cache-Control: private, no-store
  * @summary 보안 사고 목록(SCR-032, 기본은 가장 가까운 의무 기한 순)
  */
-export const getV1OpsComplianceIncidentsQuerySortDefault = `DUE_ASC`;
-export const getV1OpsComplianceIncidentsQueryLimitMax = 100;
+export const listOpsComplianceIncidentsQuerySortDefault = `DUE_ASC`;
+export const listOpsComplianceIncidentsQueryLimitMax = 100;
 
 
 
-export const GetV1OpsComplianceIncidentsQueryParams = zod.object({
+export const ListOpsComplianceIncidentsQueryParams = zod.object({
   "status": zod.array(zod.enum(['OPEN', 'CLOSED'])).optional().describe('쉼표로 이은 상태(없으면 전체)'),
-  "sort": zod.enum(['DUE_ASC', 'LATEST']).default(getV1OpsComplianceIncidentsQuerySortDefault),
+  "sort": zod.enum(['DUE_ASC', 'LATEST']).default(listOpsComplianceIncidentsQuerySortDefault),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsComplianceIncidentsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsComplianceIncidentsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const GetV1OpsComplianceIncidentsResponse = zod.object({
+export const ListOpsComplianceIncidentsResponse = zod.object({
   "items": zod.array(zod.object({
   "view": zod.enum(['SUMMARY', 'FULL']),
   "incidentId": zod.uuid(),
@@ -1525,36 +2559,36 @@ export const GetV1OpsComplianceIncidentsResponse = zod.object({
  * FR-063, ADR-0049. 침해사고 24시간 신고, 추가 사실 24시간, 이용자 통지, 피해구제 조치 14일(과학기술정보통신부장관에게 제출, 정보통신망법 §48의10②, 시행령 §60의16), 유출 72시간 통지·신고. operator 이상이 등록하고 해당 여부 판단은 commander가 한다(control-tower §10). 쓰기는 application/json만 받는다. 본문 스키마는 추천 적용 2026-10-30(docs/security/asvs/control-tower.md 2.1.1)
  * @summary 보안 사고 등록(종류, 인지 시각, 대상 수, 민감정보·고유식별정보, 외부 불법 접근) → 의무별 신고·통지 기한 생성과 SEV1
  */
-export const PostV1OpsComplianceIncidentsHeader = zod.object({
+export const CreateOpsComplianceIncidentHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsComplianceIncidentsBodyAffectedCountMin = 0;
+export const createOpsComplianceIncidentBodyAffectedCountMin = 0;
 
-export const postV1OpsComplianceIncidentsBodySummaryMax = 2000;
+export const createOpsComplianceIncidentBodySummaryMax = 2000;
 
 
 
-export const PostV1OpsComplianceIncidentsBody = zod.object({
+export const CreateOpsComplianceIncidentBody = zod.object({
   "kind": zod.enum(['INTRUSION', 'PERSONAL_DATA', 'PERSONAL_DATA_POSSIBLE']).describe('INTRUSION 침해사고(정보통신망법 §2①7호), PERSONAL_DATA 개인정보 유출등, PERSONAL_DATA_POSSIBLE 유출 가능성(시행령 §39의2·§39의3)'),
   "awareAt": zod.iso.datetime({"offset":true}).describe('인지 시각. 모든 기한의 기준이다'),
-  "affectedCount": zod.int().min(postV1OpsComplianceIncidentsBodyAffectedCountMin).optional().describe('유출등 대상 수. 모르면 뺀다'),
+  "affectedCount": zod.int().min(createOpsComplianceIncidentBodyAffectedCountMin).optional().describe('유출등 대상 수. 모르면 뺀다'),
   "sensitiveOrUnique": zod.boolean().describe('민감정보·고유식별정보 포함'),
   "externalAccess": zod.boolean().describe('외부 불법 접근'),
-  "summary": zod.string().max(postV1OpsComplianceIncidentsBodySummaryMax).optional().describe('사고 요약. 개인정보 원문을 넣지 않는다')
+  "summary": zod.string().max(createOpsComplianceIncidentBodySummaryMax).optional().describe('사고 요약. 개인정보 원문을 넣지 않는다')
 }).strict().describe('보안 사고 등록 본문(POST /v1/ops/compliance/incidents, FR-063). 등록하면 의무별 신고·통지 기한이 생기고 SEV1을 띄운다. 공격으로 생긴 장애의 시작·끝은 관제 지표가 채우므로 받지 않는다. 개인정보 원문은 넣지 않고 대상 수와 요약만 받는다(docs/data.md security_incident, ADR-0049). 길이 상한은 [가정](추천 적용 2026-10-30, docs/security/asvs/control-tower.md 2.1.1)')
 
-export const PostV1OpsComplianceIncidentsResponse = zod.void()
+export const CreateOpsComplianceIncidentResponse = zod.void()
 
 /**
  * FR-063, open-items 74번(추천 적용 2026-10-30). 칸 가림은 목록과 같다(viewer와 CS 담당자는 view SUMMARY). 없는 사고는 404다. Cache-Control: private, no-store
  * @summary 보안 사고 상세(SCR-032, 의무별 기한과 신고·통지 기록)
  */
-export const GetV1OpsComplianceIncidentsIncidentIdParams = zod.object({
+export const GetOpsComplianceIncidentParams = zod.object({
   "incidentId": zod.uuid()
 })
 
-export const GetV1OpsComplianceIncidentsIncidentIdResponse = zod.object({
+export const GetOpsComplianceIncidentResponse = zod.object({
   "view": zod.enum(['SUMMARY', 'FULL']),
   "incidentId": zod.uuid(),
   "kind": zod.enum(['INTRUSION', 'PERSONAL_DATA', 'PERSONAL_DATA_POSSIBLE']),
@@ -1585,130 +2619,231 @@ export const GetV1OpsComplianceIncidentsIncidentIdResponse = zod.object({
  * FR-063. 개인정보 원문은 받지 않음. operator 이상. commander의 해당 판단이 기록되기 전이면 409다(판단 기록은 POST /v1/ops/compliance/incidents/{incidentId}/determination, commander, 본문 outcome APPLICABLE·UNDECIDED·NOT_APPLICABLE과 사유. control-tower §9.1 보내는 규칙 6, 추천 적용 2026-10-30). 쓰기는 application/json만 받는다. 본문 스키마는 추천 적용 2026-10-30(docs/security/asvs/control-tower.md 2.1.1)
  * @summary 신고·통지 수행 기록(의무, 기관, 방법, 시각, 내용 요약)
  */
-export const PostV1OpsComplianceIncidentsIncidentIdFilingsParams = zod.object({
+export const CreateOpsComplianceIncidentFilingParams = zod.object({
   "incidentId": zod.string()
 })
 
-export const postV1OpsComplianceIncidentsIncidentIdFilingsBodyChannelMax = 200;
+export const createOpsComplianceIncidentFilingBodyChannelMax = 200;
 
-export const postV1OpsComplianceIncidentsIncidentIdFilingsBodySummaryMax = 2000;
+export const createOpsComplianceIncidentFilingBodySummaryMax = 2000;
 
 
 
-export const PostV1OpsComplianceIncidentsIncidentIdFilingsBody = zod.object({
+export const CreateOpsComplianceIncidentFilingBody = zod.object({
   "duty": zod.enum(['KISA_REPORT_24H', 'ADDITIONAL_24H', 'USER_NOTICE', 'RELIEF_14D', 'SUBJECT_NOTICE_72H', 'PIPC_REPORT_72H', 'POSSIBILITY_NOTICE_72H', 'NOT_LEAKED_NOTICE']).describe('수행한 의무(docs/data.md incident_filing.duty)'),
-  "channel": zod.string().min(1).max(postV1OpsComplianceIncidentsIncidentIdFilingsBodyChannelMax).describe('기관과 방법(서면, 전자우편, 홈페이지 게시 등)'),
+  "channel": zod.string().min(1).max(createOpsComplianceIncidentFilingBodyChannelMax).describe('기관과 방법(서면, 전자우편, 홈페이지 게시 등)'),
   "doneAt": zod.iso.datetime({"offset":true}),
-  "summary": zod.string().min(1).max(postV1OpsComplianceIncidentsIncidentIdFilingsBodySummaryMax).describe('신고·통지 내용 요약. 개인정보 원문 없음')
+  "summary": zod.string().min(1).max(createOpsComplianceIncidentFilingBodySummaryMax).describe('신고·통지 내용 요약. 개인정보 원문 없음')
 }).strict().describe('신고·통지 수행 기록 본문(POST /v1/ops/compliance/incidents/{incidentId}/filings). 의무 하나에 한 줄이다. 개인정보 원문과 통지 대상 목록은 받지 않는다(docs/data.md incident_filing). 길이 상한은 [가정](추천 적용 2026-10-30, docs/security/asvs/control-tower.md 2.1.1)')
 
-export const PostV1OpsComplianceIncidentsIncidentIdFilingsResponse = zod.void()
+export const CreateOpsComplianceIncidentFilingResponse = zod.void()
 
 /**
  * FR-063. commander가 판단과 사유를 적는다(docs/data.md security_incident.decision·decided_by·decided_at). 해당함·판단이 서지 않음이면 그때부터 신고·통지 기록(…/filings)을 받는다. 이미 판단한 사고는 409다. 판단을 고칠 일이 생기면 사후 검토에 적는다(추천 적용 2026-10-30, control-tower §9.1 보내는 규칙 6)
  * @summary 보안 사고 해당 판단 기록(해당함·판단이 서지 않음·해당 없음)
  */
-export const PostV1OpsComplianceIncidentsIncidentIdDeterminationParams = zod.object({
+export const CreateOpsComplianceIncidentDeterminationParams = zod.object({
   "incidentId": zod.uuid()
 })
 
-export const PostV1OpsComplianceIncidentsIncidentIdDeterminationHeader = zod.object({
+export const CreateOpsComplianceIncidentDeterminationHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsComplianceIncidentsIncidentIdDeterminationBodyReasonMax = 2000;
+export const createOpsComplianceIncidentDeterminationBodyReasonMax = 2000;
 
 
 
-export const PostV1OpsComplianceIncidentsIncidentIdDeterminationBody = zod.object({
+export const CreateOpsComplianceIncidentDeterminationBody = zod.object({
   "outcome": zod.enum(['APPLICABLE', 'UNDECIDED', 'NOT_APPLICABLE']),
-  "reason": zod.string().min(1).max(postV1OpsComplianceIncidentsIncidentIdDeterminationBodyReasonMax)
+  "reason": zod.string().min(1).max(createOpsComplianceIncidentDeterminationBodyReasonMax)
 }).strict()
 
-export const PostV1OpsComplianceIncidentsIncidentIdDeterminationResponse = zod.unknown()
+export const CreateOpsComplianceIncidentDeterminationResponse = zod.unknown()
 
 /**
  * FR-063. 해당 없음으로 판단했거나 모든 신고·통지 의무의 기록을 마친 사고를 닫는다(status CLOSED). 판단 전이거나 남은 의무가 있으면 409다(추천 적용 2026-10-30, control-tower §9.1 6번)
  * @summary 보안 사고 종결(의무를 모두 마친 뒤)
  */
-export const PostV1OpsComplianceIncidentsIncidentIdClosureParams = zod.object({
+export const CreateOpsComplianceIncidentClosureParams = zod.object({
   "incidentId": zod.uuid()
 })
 
-export const PostV1OpsComplianceIncidentsIncidentIdClosureHeader = zod.object({
+export const CreateOpsComplianceIncidentClosureHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const PostV1OpsComplianceIncidentsIncidentIdClosureResponse = zod.unknown()
+export const CreateOpsComplianceIncidentClosureResponse = zod.unknown()
 
 /**
  * FR-064, ADR-0049. commander만
  * @summary 접속기록 정기 점검 목록(월별 점검과 자동 탐지된 이상 건)
  */
-export const getV1OpsComplianceAccessReviewsQueryLimitMax = 100;
+export const listOpsComplianceAccessReviewsQueryLimitMax = 100;
 
 
 
-export const GetV1OpsComplianceAccessReviewsQueryParams = zod.object({
+export const ListOpsComplianceAccessReviewsQueryParams = zod.object({
   "period": zod.string().optional(),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsComplianceAccessReviewsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsComplianceAccessReviewsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const GetV1OpsComplianceAccessReviewsResponse = zod.unknown()
+export const ListOpsComplianceAccessReviewsResponse = zod.unknown()
 
 /**
  * FR-064
  * @summary 월 정기 점검 완료 기록
  */
-export const PostV1OpsComplianceAccessReviewsReviewIdCompletionParams = zod.object({
+export const CreateOpsComplianceAccessReviewCompletionParams = zod.object({
   "reviewId": zod.string()
 })
 
-export const PostV1OpsComplianceAccessReviewsReviewIdCompletionResponse = zod.unknown()
+export const CreateOpsComplianceAccessReviewCompletionResponse = zod.unknown()
+
+/**
+ * FR-064, docs/security/internal-management-plan.md §4.5 '보고', C-T60. 서버가 읽을 때 센다(저장하지 않음). 기준 시각(asOf)은 완료한 점검이면 완료 시각, 아니면 지금이다. asOf까지 탐지한 이상 건만 세고, asOf까지 종결하지 않은 건은 열린 건이다. 데모 환경에서 점검 대상 본인이 종결한 '자기 점검(시연)'은 따로 세고 견제로 세지 않는다. 사유·대상 계정·종결한 사람 같은 원문은 싣지 않는다(추천 적용 2026-12-05, docs/features/control-tower.md §9). commander만. Cache-Control: private, no-store
+ * @summary 월 정기 점검의 점검 보고 요약(이상 건 수·규칙별·조치별·열린 건·자기 점검(시연) 수)
+ */
+export const GetOpsComplianceAccessReviewSummaryParams = zod.object({
+  "reviewId": zod.string()
+})
+
+export const getOpsComplianceAccessReviewSummaryResponseCountsTotalMin = 0;
+
+export const getOpsComplianceAccessReviewSummaryResponseCountsClosedMin = 0;
+
+export const getOpsComplianceAccessReviewSummaryResponseCountsOpenMin = 0;
+
+export const getOpsComplianceAccessReviewSummaryResponseCountsSelfReviewDemoMin = 0;
+
+
+export const getOpsComplianceAccessReviewSummaryResponseByRuleItemOpenMin = 0;
+
+
+
+
+export const GetOpsComplianceAccessReviewSummaryResponse = zod.object({
+  "reviewId": zod.string(),
+  "period": zod.string().describe('YYYY-MM(docs/data.md access_review.period)'),
+  "windowFrom": zod.iso.datetime({"offset":true}),
+  "windowTo": zod.iso.datetime({"offset":true}),
+  "dueAt": zod.iso.datetime({"offset":true}),
+  "completedAt": zod.iso.datetime({"offset":true}).nullable().describe('점검 완료 시각. 아직이면 null'),
+  "asOf": zod.iso.datetime({"offset":true}).describe('요약 기준 시각. 완료한 점검은 completedAt, 아니면 서버 시계의 지금'),
+  "demo": zod.boolean().describe('데모 환경(시연 데이터)의 요약인가'),
+  "counts": zod.object({
+  "total": zod.int().min(getOpsComplianceAccessReviewSummaryResponseCountsTotalMin).describe('asOf까지 탐지한 이상 건'),
+  "closed": zod.int().min(getOpsComplianceAccessReviewSummaryResponseCountsClosedMin).describe('asOf까지 종결한 건'),
+  "open": zod.int().min(getOpsComplianceAccessReviewSummaryResponseCountsOpenMin).describe('asOf까지 종결하지 않은 건'),
+  "selfReviewDemo": zod.int().min(getOpsComplianceAccessReviewSummaryResponseCountsSelfReviewDemoMin).describe('asOf까지 종결한 건 가운데 자기 점검(시연)(access_finding.self_review_demo). 견제로 세지 않는다')
+}).describe('total = closed + open'),
+  "byRule": zod.array(zod.object({
+  "rule": zod.enum(['REPEAT_DOWNLOAD', 'BULK_DOWNLOAD', 'OFF_HOURS', 'OUTSIDE_IP', 'OUT_OF_SCOPE', 'INV_CASE_VOLUME', 'INV_EXPORT_VOLUME', 'MANUAL_REVIEW']),
+  "total": zod.int().min(1),
+  "open": zod.int().min(getOpsComplianceAccessReviewSummaryResponseByRuleItemOpenMin)
+})),
+  "byAction": zod.array(zod.object({
+  "action": zod.enum(['NONE', 'REPORTED', 'RECALLED', 'DELETED', 'ACCESS_REVOKED', 'INCIDENT']),
+  "count": zod.int().min(1)
+})).describe('asOf까지 종결한 건의 사후조치별 수'),
+  "openFindings": zod.array(zod.object({
+  "findingId": zod.string(),
+  "rule": zod.enum(['REPEAT_DOWNLOAD', 'BULK_DOWNLOAD', 'OFF_HOURS', 'OUTSIDE_IP', 'OUT_OF_SCOPE', 'INV_CASE_VOLUME', 'INV_EXPORT_VOLUME', 'MANUAL_REVIEW']),
+  "detectedAt": zod.iso.datetime({"offset":true})
+})).describe('열린 건(탐지 시각 오름차순). 대상 계정·사유는 싣지 않는다')
+}).describe('접속기록 월 점검의 점검 보고 요약(FR-064, docs/security/internal-management-plan.md §4.5 \'보고\', C-T60). 개인정보 원문(사유·대상 계정·종결한 사람) 없이 수와 규칙·조치만 둔다. 규칙별·조치별은 0인 줄을 빼고 규칙·조치 목록 차례로 둔다(추천 적용 2026-12-05)')
+
+/**
+ * FR-064, OPS-275, ADR-0405 결정 3. 하루 탐지가 남긴 누적 근거(docs/data.md access_finding_evidence)다. 접속지 원문·사유·대상 팬 계정은 싣지 않는다(원문은 접속기록 ID로 admin_data_access에서 본다). commander만. Cache-Control: no-store
+ * @summary 이상 건의 근거(건수·시각·시간대·가린 접속 대역·접속기록 ID)
+ */
+export const GetOpsComplianceAccessFindingEvidenceParams = zod.object({
+  "findingId": zod.string()
+})
+
+
+export const getOpsComplianceAccessFindingEvidenceResponseTargetCountTotalMin = 0;
+
+export const getOpsComplianceAccessFindingEvidenceResponseAccessIdsMax = 100;
+
+export const getOpsComplianceAccessFindingEvidenceResponseKstHoursItemMin = 0;
+export const getOpsComplianceAccessFindingEvidenceResponseKstHoursItemMax = 23;
+
+export const getOpsComplianceAccessFindingEvidenceResponseSourceNetworksMax = 20;
+
+
+
+export const GetOpsComplianceAccessFindingEvidenceResponse = zod.object({
+  "findingId": zod.string(),
+  "rule": zod.enum(['REPEAT_DOWNLOAD', 'BULK_DOWNLOAD', 'OFF_HOURS', 'OUTSIDE_IP', 'OUT_OF_SCOPE', 'INV_CASE_VOLUME', 'INV_EXPORT_VOLUME', 'MANUAL_REVIEW']),
+  "accessCount": zod.int().min(1).describe('규칙에 걸린 접속기록 수(점검 구간 처음부터 누적)'),
+  "targetCountTotal": zod.int().min(getOpsComplianceAccessFindingEvidenceResponseTargetCountTotalMin).describe('그 접속기록들의 대상 건수 합'),
+  "firstOccurredAt": zod.iso.datetime({"offset":true}),
+  "lastOccurredAt": zod.iso.datetime({"offset":true}),
+  "accessIds": zod.array(zod.string()).max(getOpsComplianceAccessFindingEvidenceResponseAccessIdsMax).describe('admin_data_access 행 ID(접근 시각 순, 100개까지)'),
+  "kstHours": zod.array(zod.int().min(getOpsComplianceAccessFindingEvidenceResponseKstHoursItemMin).max(getOpsComplianceAccessFindingEvidenceResponseKstHoursItemMax)).describe('근무 일정 밖 접근의 KST 시(OFF_HOURS만, 그 밖은 빈 목록)'),
+  "sourceNetworks": zod.array(zod.string()).max(getOpsComplianceAccessFindingEvidenceResponseSourceNetworksMax).describe('허용 IP 밖 접속지의 가린 대역(IPv4 /24, IPv6 /48, OUTSIDE_IP만, 그 밖은 빈 목록)'),
+  "updatedAt": zod.iso.datetime({"offset":true})
+}).describe('접속기록 이상 건의 근거(docs/data.md access_finding_evidence, ADR-0405 결정 3). 개인정보 원문 없이 대상 수와 요약만 둔다(ADR-0049)')
 
 /**
  * FR-064. 점검 대상 본인의 종결은 403이다. 예외는 시연 데이터(데모 환경의 점검 기록)뿐이고, 그때는 본인 종결을 받아 '자기 점검(시연)'(access_finding.self_review_demo)으로 남긴다. 스테이징·운영에는 이 예외가 없다(소유자 결정 2026-10-30, open-items 69번, 세부는 추천 적용 2026-10-30, docs/features/control-tower.md §9, C-T24·C-T60)
  * @summary 이상 건의 사유 확인과 사후조치 기록(자기 기록은 다른 commander만 종결)
  */
-export const PostV1OpsComplianceAccessFindingsFindingIdResolutionParams = zod.object({
+export const CreateOpsComplianceAccessFindingResolutionParams = zod.object({
   "findingId": zod.string()
 })
 
-export const postV1OpsComplianceAccessFindingsFindingIdResolutionBodyReasonMax = 2000;
+export const createOpsComplianceAccessFindingResolutionBodyReasonMax = 2000;
 
 
 
-export const PostV1OpsComplianceAccessFindingsFindingIdResolutionBody = zod.object({
-  "reason": zod.string().min(1).max(postV1OpsComplianceAccessFindingsFindingIdResolutionBodyReasonMax).describe('확인한 사유(소명). docs/data.md access_finding.reason'),
+export const CreateOpsComplianceAccessFindingResolutionBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsComplianceAccessFindingResolutionBodyReasonMax).describe('확인한 사유(소명). docs/data.md access_finding.reason'),
   "action": zod.enum(['NONE', 'REPORTED', 'RECALLED', 'DELETED', 'ACCESS_REVOKED', 'INCIDENT']).describe('사후조치(docs/data.md access_finding.action, docs/security/internal-management-plan.md §4.4)')
 }).strict()
 
-export const PostV1OpsComplianceAccessFindingsFindingIdResolutionResponse = zod.unknown()
+export const CreateOpsComplianceAccessFindingResolutionResponse = zod.unknown()
 
 /**
- * FR-057, POL-038. 결제자 이름·전화는 가려서 반환. 종류 필터에 문의(INQUIRY)·게시물 신고(CONTENT_REPORT)·권리 침해 삭제 요청(RIGHTS_REQUEST)이 있고, 신고 건은 신고 수·사유별 수만 싣고 신고자는 싣지 않는다(추천 적용 2026-10-19, ADR-0066). 정산 건 가운데 CS 담당자(cs_agent·cs_lead)에게 싣는 것은 정산 이의(STATEMENT_DISPUTE) 하나다. 지급·대사·KYC 건(SELLER_KYC_REQUIRED, PAYOUT_ERROR·PAYOUT_FAILED·PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, PG_BALANCE_MISMATCH)은 operator·commander의 목록에만 나오고(viewer는 이 경로를 부르지 않는다, 소유자 결정 2026-10-30, open-items 82번 ①), CS 담당자가 kind로 걸러도 0건이다(소유자 결정 2026-10-30, open-items 72번, 건 종류의 나눔은 추천 적용 2026-10-30, docs/features/settlement.md §9, J-T27)
+ * FR-057, POL-038. 결제자 이름·전화는 가려서 반환. 종류 필터에 문의(INQUIRY)·게시물 신고(CONTENT_REPORT)·권리 침해 삭제 요청(RIGHTS_REQUEST)이 있고, 신고 건은 신고 수·사유별 수만 싣고 신고자는 싣지 않는다(추천 적용 2026-10-19, ADR-0066). 정산 건 가운데 CS 담당자(cs_agent·cs_lead)에게 싣는 것은 정산 이의(STATEMENT_DISPUTE) 하나다. 지급·대사·KYC 건(SELLER_KYC_REQUIRED, PAYOUT_ERROR·PAYOUT_FAILED·PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, PG_BALANCE_MISMATCH)은 operator·commander의 목록에만 나오고(viewer는 이 경로를 부르지 않는다, 소유자 결정 2026-10-30, open-items 82번 ①), CS 담당자가 kind로 걸러도 0건이다(소유자 결정 2026-10-30, open-items 72번, 건 종류의 나눔은 추천 적용 2026-10-30, docs/features/settlement.md §9, J-T27). 정렬은 next_due_at·caseId 차례이고 기한 없는 건이 끝에 온다(시험 R-T49)
  * @summary CS 처리함 목록(종류·기한 필터)
  */
-export const getV1OpsCasesQueryLimitMax = 100;
+export const listOpsCasesQueryDueWithinDaysMin = 0;
+export const listOpsCasesQueryDueWithinDaysMax = 30;
+
+export const listOpsCasesQueryLimitMax = 100;
 
 
 
-export const GetV1OpsCasesQueryParams = zod.object({
+export const ListOpsCasesQueryParams = zod.object({
   "kind": zod.string().optional(),
-  "dueWithinDays": zod.int().optional(),
+  "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional().describe('OPEN·IN_PROGRESS·RESOLVED. 없으면 해결되지 않은 건(추천 적용 2026-11-23, ADR-0364)'),
+  "dueWithinDays": zod.int().min(listOpsCasesQueryDueWithinDaysMin).max(listOpsCasesQueryDueWithinDaysMax).optional().describe('n영업일 안에 이른 기한(next_due_at)이 드는 건만. 0은 이미 넘긴 건만(추천 적용 2026-11-23, ADR-0364)'),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsCasesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsCasesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const GetV1OpsCasesResponse = zod.object({
+export const listOpsCasesResponseItemsItemResultNoteMax = 2000;
+
+
+
+export const ListOpsCasesResponse = zod.object({
   "items": zod.array(zod.object({
   "caseId": zod.string().optional(),
-  "kind": zod.enum(['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'FLAGGED', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'ABUSE_FLAG', 'DISPUTE', 'JUDGEMENT_PENDING', 'STATEMENT_DISPUTE', 'SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'SCANNER_UNREPORTED', 'KOPIS_REPORT_FAILED', 'VERIFICATION_APPEAL', 'APPROVAL_EXECUTION_FAILED', 'RETURN_DELAYED', 'MINOR_CONTRACT_CANCEL', 'INQUIRY', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'PORTONE_LEDGER_MISMATCH', 'TICKET_NOT_ISSUED', 'PG_BALANCE_MISMATCH', 'APPEAL', 'FRAUD_OBJECTION_COMPENSATION']).optional().describe('APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명, POST /v1/appeals). core-svc support 모듈이 받아 건을 요청하고, 건은 그 대상(예매 제한, 양도 회수 승인 업무)에 이어진다. 결과 기한은 예매 제한 소명이 3영업일 [가정], 양도 회수 소명이 그 승인 업무의 기한(입장 시작 전)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). PG_BALANCE_MISMATCH는 결제사 잔액 대사 차이(결제사·상점별 지급대행 잔액이 PEAKET 원장과 다름. 차이가 0이 아니면 건을 만들고 1만 원 [가정]을 넘으면 SEV3, 지급 묶음은 멈추지 않는다, settlement §5.5, 추천 적용 2026-10-28, 기술 검토 중간-043). TICKET_NOT_ISSUED는 결제 뒤 미발권(승인 뒤 발권 기한 30분 [가정]을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문. 확인 4시간 [가정], 발권 다시 실행 또는 \'시스템 잘못이 확인된 환불\', 추천 적용 2026-10-28, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(PEAKET 지급과 이어지지 않거나 금액·받는 계좌가 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력). targetRef는 포트원 이체 ID·파트너 ID·지급 묶음 ID이고, 열린 건에서 (kind, targetRef)가 하나다(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). RETURN_DELAYED는 굿즈 반품 요청 뒤 7일 [가정] 동안 판매자 도착 확인이 없는 건(transfer-refund §7.1). MINOR_CONTRACT_CANCEL은 미성년자 계약 취소 요청(확인 결과 안내 3영업일, 승인 뒤 환급 3영업일, POL-038 ⑧). 추천 적용 2026-10-14, ADR-0062. INQUIRY는 고객 문의(답변 3영업일 [가정], 문의 유형 \'공연(판매자) 관련 분쟁\'은 DISPUTE, \'미성년자 계약 취소\'는 MINOR_CONTRACT_CANCEL로 온다), CONTENT_REPORT는 게시물 신고(같은 후기의 신고는 한 건, 결과 3영업일 [가정]), RIGHTS_REQUEST는 권리 침해 삭제 요청(정보통신망법 §44의2, 1영업일 [가정]). 추천 적용 2026-10-19, ADR-0066'),
+  "kind": zod.enum(['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'FLAGGED', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'ABUSE_FLAG', 'DISPUTE', 'JUDGEMENT_PENDING', 'STATEMENT_DISPUTE', 'SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'SCANNER_UNREPORTED', 'KOPIS_REPORT_FAILED', 'VERIFICATION_APPEAL', 'APPROVAL_EXECUTION_FAILED', 'RETURN_DELAYED', 'MINOR_CONTRACT_CANCEL', 'INQUIRY', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'PORTONE_LEDGER_MISMATCH', 'TICKET_NOT_ISSUED', 'PG_BALANCE_MISMATCH', 'APPEAL', 'FRAUD_OBJECTION_COMPENSATION', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'CHARGED_ON_CLOSED_ORDER']).optional().describe('CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(실패·만료·보상으로 끝난 주문에 결제 승인·입금 대기가 늦게 옴. 대상 = 주문 ID, category = 과금 사건 종류 APPROVED·AWAITING_DEPOSIT, 확인 4시간 [가정]. purchase-svc가 그 결과를 반영하지 않고 보류한 뒤 연다. POST /v1/ops/cases/{caseId}/system-refund의 \'시스템 잘못이 확인된 환불\'로 닫는다, docs/features/payment.md §2 \'닫힌 주문에 과금\', ADR-0106 결정 3, ADR-0400). NOTIFICATION_UNDELIVERED는 예매 확정 알림이 끝내 닿지 않은 건(대상 = deliveryId, 기한 1영업일 [가정]. SCR-045 알림 미도달 건의 [다시 보내기]는 POST /v1/ops/notification-deliveries/{deliveryId}/resends, docs/features/notify.md §4.10.1, ADR-0389). SETTLEMENT_ADJUSTMENT_SUGGESTED는 대사 불일치로 계산에서 뺀 결제가 풀린 뒤의 조정 제안(대상은 조정할 정산서 ID, 본문에 결제 ID·순액. 조정 행은 2인 승인 뒤 적용한다, settlement §4.1, 추천 적용 2026-11-23, ADR-0380 결정 7). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명, POST /v1/appeals). core-svc support 모듈이 받아 건을 요청하고, 건은 그 대상(예매 제한, 양도 회수 승인 업무)에 이어진다. 결과 기한은 예매 제한 소명이 3영업일 [가정], 양도 회수 소명이 그 승인 업무의 기한(입장 시작 전)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). PG_BALANCE_MISMATCH는 결제사 잔액 대사 차이(결제사·상점별 지급대행 잔액이 PEAKET 원장과 다름. 차이가 0이 아니면 건을 만들고 1만 원 [가정]을 넘으면 SEV3, 지급 묶음은 멈추지 않는다, settlement §5.5, 추천 적용 2026-10-28, 기술 검토 중간-043). TICKET_NOT_ISSUED는 결제 뒤 미발권(승인 뒤 발권 기한 30분 [가정]을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문. 확인 4시간 [가정], 발권 다시 실행 또는 \'시스템 잘못이 확인된 환불\', 추천 적용 2026-10-28, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(PEAKET 지급과 이어지지 않거나 금액·받는 계좌가 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력). targetRef는 포트원 이체 ID·파트너 ID·지급 묶음 ID이고, 열린 건에서 (kind, targetRef)가 하나다(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). RETURN_DELAYED는 굿즈 반품 요청 뒤 7일 [가정] 동안 판매자 도착 확인이 없는 건(transfer-refund §7.1). MINOR_CONTRACT_CANCEL은 미성년자 계약 취소 요청(확인 결과 안내 3영업일, 승인 뒤 환급 3영업일, POL-038 ⑧). 추천 적용 2026-10-14, ADR-0062. INQUIRY는 고객 문의(답변 3영업일 [가정], 문의 유형 \'공연(판매자) 관련 분쟁\'은 DISPUTE, \'미성년자 계약 취소\'는 MINOR_CONTRACT_CANCEL로 온다), CONTENT_REPORT는 게시물 신고(같은 후기의 신고는 한 건, 결과 3영업일 [가정]), RIGHTS_REQUEST는 권리 침해 삭제 요청(정보통신망법 §44의2, 1영업일 [가정]). 추천 적용 2026-10-19, ADR-0066'),
   "targetRef": zod.string().optional().describe('문의 건은 inquiryId, 신고 건은 신고된 reviewId, 소명 건은 appealId, 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID'),
   "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
   "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
+  "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
+  "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "resultNote": zod.string().max(listOpsCasesResponseItemsItemResultNoteMax).nullish().describe('해결 메모(평문). 해결할 때 필수'),
   "reportSummary": zod.object({
   "total": zod.int().optional(),
   "byCategory": zod.record(zod.string(), zod.int()).optional()
@@ -1721,23 +2856,32 @@ export const GetV1OpsCasesResponse = zod.object({
  * FR-057, FR-069, FR-070, POL-038, POL-044, 추천 적용 2026-10-19, ADR-0066. CS 처리함 상세 패널(SCR-045)이 부른다. 문의 건은 문의 기록(팬·답변·진행 경과), 게시물 신고 건은 사유별 수·신고 상세(신고한 계정은 가림)·후기 본문과 사진 파생본 주소, 권리 침해 삭제 요청은 신청인이 고른 통지 수단을 준다. 팬의 이름·연락처는 가린 값이고 가림 해제는 열람 사유를 남기는 팬 조회(SCR-066) 규칙을 따른다. ops-svc가 권한과 감사 로그를 처리하고 core-svc support·review 모듈 내부 API로 읽는다. operator·commander(조회)와 CS 담당자(docs/planning/03 §3 'CS 처리함' 행). 정산 이의 건은 그 정산서 하나의 금액 항목·상태·이의 내용(statementDispute)만 싣고 결제사 내부 ID·결제사 오류 원문·정산 계좌는 싣지 않는다. CS 담당자가 지급·대사·KYC 건 상세를 열면 없는 건과 같은 404다(소유자 결정 2026-10-30, open-items 72번, 세부는 추천 적용 2026-10-30, docs/features/settlement.md §9, J-T27)
  * @summary CS 처리함 건 상세(문의 기록·게시물 신고 목록·후기 본문과 사진, 가린 값)
  */
-export const GetV1OpsCasesCaseIdParams = zod.object({
+export const GetOpsCaseParams = zod.object({
   "caseId": zod.string()
 })
 
-export const getV1OpsCasesCaseIdResponseTwoReportsItemDetailMax = 2000;
+export const getOpsCaseResponseOneResultNoteMax = 2000;
 
-export const getV1OpsCasesCaseIdResponseTwoStatementDisputeDisputeDetailMax = 2000;
+export const getOpsCaseResponseTwoReportsItemDetailMax = 2000;
+
+export const getOpsCaseResponseTwoStatementDisputeDisputeDetailMax = 2000;
 
 
 
-export const GetV1OpsCasesCaseIdResponse = zod.object({
+export const GetOpsCaseResponse = zod.object({
   "caseId": zod.string().optional(),
-  "kind": zod.enum(['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'FLAGGED', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'ABUSE_FLAG', 'DISPUTE', 'JUDGEMENT_PENDING', 'STATEMENT_DISPUTE', 'SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'SCANNER_UNREPORTED', 'KOPIS_REPORT_FAILED', 'VERIFICATION_APPEAL', 'APPROVAL_EXECUTION_FAILED', 'RETURN_DELAYED', 'MINOR_CONTRACT_CANCEL', 'INQUIRY', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'PORTONE_LEDGER_MISMATCH', 'TICKET_NOT_ISSUED', 'PG_BALANCE_MISMATCH', 'APPEAL', 'FRAUD_OBJECTION_COMPENSATION']).optional().describe('APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명, POST /v1/appeals). core-svc support 모듈이 받아 건을 요청하고, 건은 그 대상(예매 제한, 양도 회수 승인 업무)에 이어진다. 결과 기한은 예매 제한 소명이 3영업일 [가정], 양도 회수 소명이 그 승인 업무의 기한(입장 시작 전)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). PG_BALANCE_MISMATCH는 결제사 잔액 대사 차이(결제사·상점별 지급대행 잔액이 PEAKET 원장과 다름. 차이가 0이 아니면 건을 만들고 1만 원 [가정]을 넘으면 SEV3, 지급 묶음은 멈추지 않는다, settlement §5.5, 추천 적용 2026-10-28, 기술 검토 중간-043). TICKET_NOT_ISSUED는 결제 뒤 미발권(승인 뒤 발권 기한 30분 [가정]을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문. 확인 4시간 [가정], 발권 다시 실행 또는 \'시스템 잘못이 확인된 환불\', 추천 적용 2026-10-28, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(PEAKET 지급과 이어지지 않거나 금액·받는 계좌가 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력). targetRef는 포트원 이체 ID·파트너 ID·지급 묶음 ID이고, 열린 건에서 (kind, targetRef)가 하나다(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). RETURN_DELAYED는 굿즈 반품 요청 뒤 7일 [가정] 동안 판매자 도착 확인이 없는 건(transfer-refund §7.1). MINOR_CONTRACT_CANCEL은 미성년자 계약 취소 요청(확인 결과 안내 3영업일, 승인 뒤 환급 3영업일, POL-038 ⑧). 추천 적용 2026-10-14, ADR-0062. INQUIRY는 고객 문의(답변 3영업일 [가정], 문의 유형 \'공연(판매자) 관련 분쟁\'은 DISPUTE, \'미성년자 계약 취소\'는 MINOR_CONTRACT_CANCEL로 온다), CONTENT_REPORT는 게시물 신고(같은 후기의 신고는 한 건, 결과 3영업일 [가정]), RIGHTS_REQUEST는 권리 침해 삭제 요청(정보통신망법 §44의2, 1영업일 [가정]). 추천 적용 2026-10-19, ADR-0066'),
+  "kind": zod.enum(['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'FLAGGED', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'ABUSE_FLAG', 'DISPUTE', 'JUDGEMENT_PENDING', 'STATEMENT_DISPUTE', 'SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'SCANNER_UNREPORTED', 'KOPIS_REPORT_FAILED', 'VERIFICATION_APPEAL', 'APPROVAL_EXECUTION_FAILED', 'RETURN_DELAYED', 'MINOR_CONTRACT_CANCEL', 'INQUIRY', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'PORTONE_LEDGER_MISMATCH', 'TICKET_NOT_ISSUED', 'PG_BALANCE_MISMATCH', 'APPEAL', 'FRAUD_OBJECTION_COMPENSATION', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'CHARGED_ON_CLOSED_ORDER']).optional().describe('CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(실패·만료·보상으로 끝난 주문에 결제 승인·입금 대기가 늦게 옴. 대상 = 주문 ID, category = 과금 사건 종류 APPROVED·AWAITING_DEPOSIT, 확인 4시간 [가정]. purchase-svc가 그 결과를 반영하지 않고 보류한 뒤 연다. POST /v1/ops/cases/{caseId}/system-refund의 \'시스템 잘못이 확인된 환불\'로 닫는다, docs/features/payment.md §2 \'닫힌 주문에 과금\', ADR-0106 결정 3, ADR-0400). NOTIFICATION_UNDELIVERED는 예매 확정 알림이 끝내 닿지 않은 건(대상 = deliveryId, 기한 1영업일 [가정]. SCR-045 알림 미도달 건의 [다시 보내기]는 POST /v1/ops/notification-deliveries/{deliveryId}/resends, docs/features/notify.md §4.10.1, ADR-0389). SETTLEMENT_ADJUSTMENT_SUGGESTED는 대사 불일치로 계산에서 뺀 결제가 풀린 뒤의 조정 제안(대상은 조정할 정산서 ID, 본문에 결제 ID·순액. 조정 행은 2인 승인 뒤 적용한다, settlement §4.1, 추천 적용 2026-11-23, ADR-0380 결정 7). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명, POST /v1/appeals). core-svc support 모듈이 받아 건을 요청하고, 건은 그 대상(예매 제한, 양도 회수 승인 업무)에 이어진다. 결과 기한은 예매 제한 소명이 3영업일 [가정], 양도 회수 소명이 그 승인 업무의 기한(입장 시작 전)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). PG_BALANCE_MISMATCH는 결제사 잔액 대사 차이(결제사·상점별 지급대행 잔액이 PEAKET 원장과 다름. 차이가 0이 아니면 건을 만들고 1만 원 [가정]을 넘으면 SEV3, 지급 묶음은 멈추지 않는다, settlement §5.5, 추천 적용 2026-10-28, 기술 검토 중간-043). TICKET_NOT_ISSUED는 결제 뒤 미발권(승인 뒤 발권 기한 30분 [가정]을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문. 확인 4시간 [가정], 발권 다시 실행 또는 \'시스템 잘못이 확인된 환불\', 추천 적용 2026-10-28, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(PEAKET 지급과 이어지지 않거나 금액·받는 계좌가 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력). targetRef는 포트원 이체 ID·파트너 ID·지급 묶음 ID이고, 열린 건에서 (kind, targetRef)가 하나다(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). RETURN_DELAYED는 굿즈 반품 요청 뒤 7일 [가정] 동안 판매자 도착 확인이 없는 건(transfer-refund §7.1). MINOR_CONTRACT_CANCEL은 미성년자 계약 취소 요청(확인 결과 안내 3영업일, 승인 뒤 환급 3영업일, POL-038 ⑧). 추천 적용 2026-10-14, ADR-0062. INQUIRY는 고객 문의(답변 3영업일 [가정], 문의 유형 \'공연(판매자) 관련 분쟁\'은 DISPUTE, \'미성년자 계약 취소\'는 MINOR_CONTRACT_CANCEL로 온다), CONTENT_REPORT는 게시물 신고(같은 후기의 신고는 한 건, 결과 3영업일 [가정]), RIGHTS_REQUEST는 권리 침해 삭제 요청(정보통신망법 §44의2, 1영업일 [가정]). 추천 적용 2026-10-19, ADR-0066'),
   "targetRef": zod.string().optional().describe('문의 건은 inquiryId, 신고 건은 신고된 reviewId, 소명 건은 appealId, 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID'),
   "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
   "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
+  "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
+  "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "resultNote": zod.string().max(getOpsCaseResponseOneResultNoteMax).nullish().describe('해결 메모(평문). 해결할 때 필수'),
   "reportSummary": zod.object({
   "total": zod.int().optional(),
   "byCategory": zod.record(zod.string(), zod.int()).optional()
@@ -1746,14 +2890,14 @@ export const GetV1OpsCasesCaseIdResponse = zod.object({
   "messages": zod.array(zod.object({
   "messageId": zod.string().optional(),
   "authorKind": zod.enum(['FAN', 'AGENT', 'SYSTEM']).optional(),
-  "authorDisplay": zod.string().optional().describe('AGENT는 \'피켓 고객센터\'. 담당자 이름·계정 ID는 싣지 않는다'),
+  "authorDisplay": zod.string().optional().describe('작성자 표시. AGENT는 \'피켓 고객센터\', FAN은 \'팬\', SYSTEM은 \'피켓\'. 담당자 이름·계정 ID는 싣지 않는다'),
   "kind": zod.enum(['MESSAGE', 'PROGRESS', 'ANSWER']).optional().describe('MESSAGE 문의·추가 문의, PROGRESS 진행 경과, ANSWER 답변'),
   "body": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('문의 기록 한 줄(ADR-0066)')).optional().describe('문의 건만. 시간 순 기록(팬·답변·진행 경과)'),
   "reports": zod.array(zod.object({
   "category": zod.enum(['SCALPING', 'MACRO', 'ABUSE', 'RIGHTS', 'ILLEGAL_FILMING', 'SPAM', 'OFF_TOPIC', 'OTHER']).optional(),
-  "detail": zod.string().max(getV1OpsCasesCaseIdResponseTwoReportsItemDetailMax).nullish().describe('grapheme 500자 [가정]'),
+  "detail": zod.string().max(getOpsCaseResponseTwoReportsItemDetailMax).nullish().describe('grapheme 500자 [가정]'),
   "rightsHolder": zod.boolean().optional(),
   "notifyChannel": zod.union([zod.literal('APP'),zod.literal('EMAIL'),zod.literal(null)]).nullish(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
@@ -1771,6 +2915,40 @@ export const GetV1OpsCasesCaseIdResponse = zod.object({
   "height": zod.int().optional()
 }).describe('후기에 붙은 사진(ADR-0066). 메타데이터를 지운 파생본 2종만 있고 원본은 없다. 이름은 서버가 만든 ID')).optional()
 }).nullish().describe('신고 대상 후기(본문·별점·사진 파생본)'),
+  "verificationAppeal": zod.object({
+  "appealId": zod.uuid().describe('이의 ID(건의 targetRef와 같다)'),
+  "content": zod.enum(['AVAILABLE', 'PENDING', 'GONE']).describe('AVAILABLE 이의 내용을 ops DB(verification_case)에 옮김. PENDING 아직 옮기지 못함(queue-svc에 닿지 못함). GONE 옮기기 전에 queue-svc 보관 기간이 지나 내용이 없음(docs/data.md q:appeal \'남는 한계\')'),
+  "text": zod.string().nullish().describe('이의 글(평문, NFC 정규화 뒤 0~1,000자). 빈 글이면 설명 요구만이다. content가 AVAILABLE이 아니면 null. 화면은 글자 노드로만 그린다'),
+  "request": zod.union([zod.literal('EXPLANATION'),zod.literal('REVIEW'),zod.literal(null)]).nullish().describe('EXPLANATION 설명 요구(글이 빔), REVIEW 설명과 재검토 신청(글이 있음). content가 AVAILABLE이 아니면 null'),
+  "reasonCategory": zod.union([zod.literal('RAPID_REQUESTS'),zod.literal('DEVICE_HISTORY'),zod.literal('NETWORK'),zod.literal('INTERACTION'),zod.literal('HUMAN_CHECK'),zod.literal('SHARED_PATTERN'),zod.literal(null)]).nullish().describe('격리 때 이용자에게 보인 사유 범주(QueueVerificationState.verificationReason과 같은 값). 내용이 없으면 건의 category에서 읽고, 모르는 값이면 null'),
+  "receivedAt": zod.iso.datetime({"offset":true}).nullish().describe('이의 접수 시각. content가 AVAILABLE이 아니면 null'),
+  "entryState": zod.union([zod.literal('VERIFYING'),zod.literal('PASSED'),zod.literal('ENDED'),zod.literal(null)]).nullable().describe('그 대기 참여의 지금 상태(상세를 열 때 queue-svc GetVerificationAppeal의 entry_state를 읽는다). 읽지 못하면 null'),
+  "evidence": zod.object({
+  "state": zod.enum(['FOUND', 'NOT_FOUND', 'UNAVAILABLE']).describe('FOUND 근거 키가 있음. NOT_FOUND 근거 키가 없음(30일 [가정]이 지났거나 키를 잃음, found false). UNAVAILABLE trust-svc에 닿지 못했거나 이의 내용(회차·pid)을 아직 옮기지 못함'),
+  "hardSignal": zod.union([zod.literal('NONE'),zod.literal('BLOCK_LIST'),zod.literal('HONEYPOT'),zod.literal(null)]).nullish().describe('판정을 앞에서 끝낸 확정 신호(trust.proto HardSignal)'),
+  "source": zod.union([zod.literal('REALTIME'),zod.literal('REASSESS'),zod.literal(null)]).nullish().describe('판정 출처(실시간·재평가)'),
+  "decidedAt": zod.iso.datetime({"offset":true}).nullish().describe('판정 시각'),
+  "deviceChallenges": zod.object({
+  "sent": zod.int().optional(),
+  "passed": zod.int().optional(),
+  "failed": zod.int().optional()
+}).nullish().describe('그 기기의 지난 30일 추가 검증 보냄·통과·실패 수(이번 시도 포함, 기기 식별값 없이 수만)')
+}).describe('판정 근거(상세를 열 때 trust-svc GetVerdictEvidence를 읽는다). FOUND가 아니면 나머지 칸은 null이고 CS는 사유 범주로만 판단한다'),
+  "decision": zod.object({
+  "outcome": zod.enum(['ACCEPTED', 'REJECTED']).optional(),
+  "decidedBy": zod.string().optional().describe('결정한 관리 계정 ID(이름은 싣지 않는다)'),
+  "decidedAt": zod.iso.datetime({"offset":true}).optional(),
+  "blockListChange": zod.union([zod.literal('NONE'),zod.literal('REMOVED'),zod.literal('DEVICE_NOT_FOUND'),zod.literal(null)]).nullish().describe('인정의 라벨 반영(trust-svc ApplyLabel) 응답의 차단 목록 변화(Q-T48 ②). 기각이거나 아직 반영하지 못했으면 null')
+}).nullable().describe('결정했으면 그 값, 아니면 null'),
+  "reflectState": zod.enum(['NONE', 'PENDING', 'APPLIED', 'FAILED']).describe('보낼 호출의 요약. NONE 보낼 호출 없음. PENDING 보내는 중(다시 보내기 포함). APPLIED 모두 반영. FAILED 하나라도 반영 실패(화면 \'반영 실패\', SEV3 경보 CS_CASE_DISPATCH_FAILED. 다시 보낼 수 있는 실패면 배경 작업이 계속 보낸다)'),
+  "dispatch": zod.array(zod.object({
+  "call": zod.enum(['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE']),
+  "state": zod.enum(['PENDING', 'APPLIED', 'FAILED']),
+  "attempts": zod.int().describe('보낸 횟수'),
+  "lastError": zod.string().nullable().describe('마지막 실패의 gRPC 상태 이름(UNAVAILABLE 등)이나 APPEAL_CONTENT_MISSING·NOT_CONFIGURED. 받은 값·오류 원문은 싣지 않는다'),
+  "updatedAt": zod.iso.datetime({"offset":true})
+})).describe('보낼 호출마다 한 줄(docs/data.md cs_case_dispatch). 차례는 APPEAL_COPY, ACCOUNT_HOLD_OPEN, QUEUE_RESOLVE, TRUST_LABEL, ACCOUNT_HOLD_CLOSE이고 없는 호출은 빠진다')
+}).nullish().describe('VERIFICATION_APPEAL만(그 밖 종류에는 칸이 없다). 이의 글·사유 범주·판정 근거의 범주 값·대기 참여 상태·결정·반영 상태다. pid·계정 ID·기기 가명·점수 원값·가중치·기준값·프로필 판은 싣지 않는다(docs/features/bot-defense.md §12 \'판정에 쓰는 자료\'·\'CS 처리 첫 구현\', 추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9, B-T28 ①)'),
   "statementDispute": zod.object({
   "statementId": zod.string().optional(),
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional(),
@@ -1786,40 +2964,52 @@ export const GetV1OpsCasesCaseIdResponse = zod.object({
   "status": zod.string().optional().describe('SettlementStatement.status와 같은 값(이의 중이면 DISPUTED)'),
   "disputeDueAt": zod.iso.datetime({"offset":true}).optional(),
   "disputeReasonCode": zod.enum(['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER']).optional().describe('파트너가 낸 이의 사유 코드(POST /v1/partner/settlements/{statementId}/disputes)'),
-  "disputeDetail": zod.string().max(getV1OpsCasesCaseIdResponseTwoStatementDisputeDisputeDetailMax).nullish(),
+  "disputeDetail": zod.string().max(getOpsCaseResponseTwoStatementDisputeDisputeDetailMax).nullish(),
   "disputedAt": zod.iso.datetime({"offset":true}).optional()
 }).nullish().describe('STATEMENT_DISPUTE만. 그 정산서 하나의 금액 항목·상태·이의 내용이다. 결제사(pg·결제 상점), 결제사 내부 ID, 결제사 오류 원문, 정산 계좌는 싣지 않는다(SettlementStatement와 다른 모양이다). cs_lead는 이 건에서 이의 기각(POST /v1/ops/settlements/{statementId}/dispute-dismissal)이나 이의를 인정한 수기 조정 요청(POST /v1/ops/settlements/{statementId}/adjustments)을 부른다(소유자 결정 2026-10-30, open-items 72번, 칸은 추천 적용 2026-10-30, docs/features/settlement.md §9, docs/design/d5 §7.6)')
 })).describe('CS 처리함 건 상세(GET /v1/ops/cases/{caseId}, 추천 적용 2026-10-19, ADR-0066). 신고한 계정은 싣지 않는다')
 
 /**
- * FR-057, POL-038. 정책 밖 돈·소유권 처리는 이 경로가 아니라 승인 업무(approval-requests)로 한다. 누가 갱신하는가: CS 담당자(cs_agent·cs_lead)는 CS 담당자 목록에 나오는 건을, operator·commander는 지급·대사·KYC 건(SELLER_KYC_REQUIRED, PAYOUT_ERROR·PAYOUT_FAILED·PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, PG_BALANCE_MISMATCH)을 갱신한다(docs/design/d5 §7.6 '정산 건의 나눔'의 처리 버튼, docs/features/settlement.md §9). 서버가 건 종류와 역할로 다시 판정하고, 맞지 않으면 403이다(추천 적용 2026-10-30)
+ * FR-057, POL-038. 정책 밖 돈·소유권 처리는 이 경로가 아니라 승인 업무(approval-requests)로 한다. 누가 갱신하는가: CS 담당자(cs_agent·cs_lead)는 CS 담당자 목록에 나오는 건을, operator·commander는 지급·대사·KYC 건(SELLER_KYC_REQUIRED, PAYOUT_ERROR·PAYOUT_FAILED·PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, PG_BALANCE_MISMATCH)을 갱신한다(docs/design/d5 §7.6 '정산 건의 나눔'의 처리 버튼, docs/features/settlement.md §9). 서버가 건 종류와 역할로 다시 판정하고, 맞지 않으면 403이다(추천 적용 2026-10-30). 배정은 cs_agent가 자기에게 맡거나 자기 배정을 풀 때만, cs_lead는 활성 CS 담당자 누구에게나 한다. 상태는 OPEN → IN_PROGRESS → RESOLVED, OPEN → RESOLVED이고 RESOLVED에는 resultNote(1~2,000자)가 필요하다. 200 응답은 ETag(판 번호)를 싣고, 갱신마다 감사 체인에 행위자·이전·다음 상태·배정을 남긴다(메모 본문은 남기지 않는다, 추천 적용 2026-11-23, ADR-0364 결정 5, 시험 R-T49). 추가 검증 이의(VERIFICATION_APPEAL) 건은 이 경로로 해결하지 않는다: status RESOLVED면 409 case-action-not-applicable이고 배정·진행 중은 받는다. 인정·기각은 POST /v1/ops/cases/{caseId}/verification-appeal-decision이다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9)
  * @summary CS 처리함 건 갱신(담당 배정, 상태, 결과 통지 기록)
  */
-export const PatchV1OpsCasesCaseIdParams = zod.object({
+export const UpdateOpsCaseParams = zod.object({
   "caseId": zod.string()
 })
 
-export const PatchV1OpsCasesCaseIdHeader = zod.object({
+export const UpdateOpsCaseHeader = zod.object({
   "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
 })
 
-export const patchV1OpsCasesCaseIdBodyResultNoteMax = 2000;
+
+export const updateOpsCaseBodyResultNoteMax = 2000;
 
 
 
-export const PatchV1OpsCasesCaseIdBody = zod.object({
-  "assignee": zod.string().optional(),
+export const UpdateOpsCaseBody = zod.object({
+  "assignee": zod.string().min(1).nullish().describe('맡길 관리 계정 ID. null은 배정 풀기다. 빈 글은 400 invalid-body(추천 적용 2026-11-23, ADR-0364 결정 5)'),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
-  "resultNote": zod.string().max(patchV1OpsCasesCaseIdBodyResultNoteMax).optional()
-})
+  "resultNote": zod.string().max(updateOpsCaseBodyResultNoteMax).optional().describe('2,001자 이상은 400 invalid-body')
+}).strict()
 
-export const PatchV1OpsCasesCaseIdResponse = zod.object({
+export const updateOpsCaseResponseResultNoteMax = 2000;
+
+
+
+export const UpdateOpsCaseResponse = zod.object({
   "caseId": zod.string().optional(),
-  "kind": zod.enum(['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'FLAGGED', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'ABUSE_FLAG', 'DISPUTE', 'JUDGEMENT_PENDING', 'STATEMENT_DISPUTE', 'SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'SCANNER_UNREPORTED', 'KOPIS_REPORT_FAILED', 'VERIFICATION_APPEAL', 'APPROVAL_EXECUTION_FAILED', 'RETURN_DELAYED', 'MINOR_CONTRACT_CANCEL', 'INQUIRY', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'PORTONE_LEDGER_MISMATCH', 'TICKET_NOT_ISSUED', 'PG_BALANCE_MISMATCH', 'APPEAL', 'FRAUD_OBJECTION_COMPENSATION']).optional().describe('APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명, POST /v1/appeals). core-svc support 모듈이 받아 건을 요청하고, 건은 그 대상(예매 제한, 양도 회수 승인 업무)에 이어진다. 결과 기한은 예매 제한 소명이 3영업일 [가정], 양도 회수 소명이 그 승인 업무의 기한(입장 시작 전)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). PG_BALANCE_MISMATCH는 결제사 잔액 대사 차이(결제사·상점별 지급대행 잔액이 PEAKET 원장과 다름. 차이가 0이 아니면 건을 만들고 1만 원 [가정]을 넘으면 SEV3, 지급 묶음은 멈추지 않는다, settlement §5.5, 추천 적용 2026-10-28, 기술 검토 중간-043). TICKET_NOT_ISSUED는 결제 뒤 미발권(승인 뒤 발권 기한 30분 [가정]을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문. 확인 4시간 [가정], 발권 다시 실행 또는 \'시스템 잘못이 확인된 환불\', 추천 적용 2026-10-28, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(PEAKET 지급과 이어지지 않거나 금액·받는 계좌가 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력). targetRef는 포트원 이체 ID·파트너 ID·지급 묶음 ID이고, 열린 건에서 (kind, targetRef)가 하나다(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). RETURN_DELAYED는 굿즈 반품 요청 뒤 7일 [가정] 동안 판매자 도착 확인이 없는 건(transfer-refund §7.1). MINOR_CONTRACT_CANCEL은 미성년자 계약 취소 요청(확인 결과 안내 3영업일, 승인 뒤 환급 3영업일, POL-038 ⑧). 추천 적용 2026-10-14, ADR-0062. INQUIRY는 고객 문의(답변 3영업일 [가정], 문의 유형 \'공연(판매자) 관련 분쟁\'은 DISPUTE, \'미성년자 계약 취소\'는 MINOR_CONTRACT_CANCEL로 온다), CONTENT_REPORT는 게시물 신고(같은 후기의 신고는 한 건, 결과 3영업일 [가정]), RIGHTS_REQUEST는 권리 침해 삭제 요청(정보통신망법 §44의2, 1영업일 [가정]). 추천 적용 2026-10-19, ADR-0066'),
+  "kind": zod.enum(['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'FLAGGED', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'ABUSE_FLAG', 'DISPUTE', 'JUDGEMENT_PENDING', 'STATEMENT_DISPUTE', 'SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'SCANNER_UNREPORTED', 'KOPIS_REPORT_FAILED', 'VERIFICATION_APPEAL', 'APPROVAL_EXECUTION_FAILED', 'RETURN_DELAYED', 'MINOR_CONTRACT_CANCEL', 'INQUIRY', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'PORTONE_LEDGER_MISMATCH', 'TICKET_NOT_ISSUED', 'PG_BALANCE_MISMATCH', 'APPEAL', 'FRAUD_OBJECTION_COMPENSATION', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'CHARGED_ON_CLOSED_ORDER']).optional().describe('CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(실패·만료·보상으로 끝난 주문에 결제 승인·입금 대기가 늦게 옴. 대상 = 주문 ID, category = 과금 사건 종류 APPROVED·AWAITING_DEPOSIT, 확인 4시간 [가정]. purchase-svc가 그 결과를 반영하지 않고 보류한 뒤 연다. POST /v1/ops/cases/{caseId}/system-refund의 \'시스템 잘못이 확인된 환불\'로 닫는다, docs/features/payment.md §2 \'닫힌 주문에 과금\', ADR-0106 결정 3, ADR-0400). NOTIFICATION_UNDELIVERED는 예매 확정 알림이 끝내 닿지 않은 건(대상 = deliveryId, 기한 1영업일 [가정]. SCR-045 알림 미도달 건의 [다시 보내기]는 POST /v1/ops/notification-deliveries/{deliveryId}/resends, docs/features/notify.md §4.10.1, ADR-0389). SETTLEMENT_ADJUSTMENT_SUGGESTED는 대사 불일치로 계산에서 뺀 결제가 풀린 뒤의 조정 제안(대상은 조정할 정산서 ID, 본문에 결제 ID·순액. 조정 행은 2인 승인 뒤 적용한다, settlement §4.1, 추천 적용 2026-11-23, ADR-0380 결정 7). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명, POST /v1/appeals). core-svc support 모듈이 받아 건을 요청하고, 건은 그 대상(예매 제한, 양도 회수 승인 업무)에 이어진다. 결과 기한은 예매 제한 소명이 3영업일 [가정], 양도 회수 소명이 그 승인 업무의 기한(입장 시작 전)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). PG_BALANCE_MISMATCH는 결제사 잔액 대사 차이(결제사·상점별 지급대행 잔액이 PEAKET 원장과 다름. 차이가 0이 아니면 건을 만들고 1만 원 [가정]을 넘으면 SEV3, 지급 묶음은 멈추지 않는다, settlement §5.5, 추천 적용 2026-10-28, 기술 검토 중간-043). TICKET_NOT_ISSUED는 결제 뒤 미발권(승인 뒤 발권 기한 30분 [가정]을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문. 확인 4시간 [가정], 발권 다시 실행 또는 \'시스템 잘못이 확인된 환불\', 추천 적용 2026-10-28, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(PEAKET 지급과 이어지지 않거나 금액·받는 계좌가 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력). targetRef는 포트원 이체 ID·파트너 ID·지급 묶음 ID이고, 열린 건에서 (kind, targetRef)가 하나다(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). RETURN_DELAYED는 굿즈 반품 요청 뒤 7일 [가정] 동안 판매자 도착 확인이 없는 건(transfer-refund §7.1). MINOR_CONTRACT_CANCEL은 미성년자 계약 취소 요청(확인 결과 안내 3영업일, 승인 뒤 환급 3영업일, POL-038 ⑧). 추천 적용 2026-10-14, ADR-0062. INQUIRY는 고객 문의(답변 3영업일 [가정], 문의 유형 \'공연(판매자) 관련 분쟁\'은 DISPUTE, \'미성년자 계약 취소\'는 MINOR_CONTRACT_CANCEL로 온다), CONTENT_REPORT는 게시물 신고(같은 후기의 신고는 한 건, 결과 3영업일 [가정]), RIGHTS_REQUEST는 권리 침해 삭제 요청(정보통신망법 §44의2, 1영업일 [가정]). 추천 적용 2026-10-19, ADR-0066'),
   "targetRef": zod.string().optional().describe('문의 건은 inquiryId, 신고 건은 신고된 reviewId, 소명 건은 appealId, 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID'),
   "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
   "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
+  "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
+  "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "resultNote": zod.string().max(updateOpsCaseResponseResultNoteMax).nullish().describe('해결 메모(평문). 해결할 때 필수'),
   "reportSummary": zod.object({
   "total": zod.int().optional(),
   "byCategory": zod.record(zod.string(), zod.int()).optional()
@@ -1827,87 +3017,358 @@ export const PatchV1OpsCasesCaseIdResponse = zod.object({
 }).describe('CS 처리함 건(POL-038)')
 
 /**
- * FR-057, FR-069, POL-038, 추천 적용 2026-10-19, ADR-0066. kind ANSWER는 답변, PROGRESS는 진행 경과다. 문의가 이어진 건(INQUIRY와 문의로 접수한 DISPUTE·MINOR_CONTRACT_CANCEL)만 받고 그 밖은 409. CS 담당자(cs_agent)만(docs/planning/03 §3). ops-svc가 권한과 감사 로그(담당자 관리 계정 ID)를 처리한 뒤 core-svc support 모듈 내부 API로 기록을 넣고 팬에게 알린다(앱 알림·이메일). 팬에게는 '피켓 고객센터'로만 보이고 담당자 이름은 싣지 않는다. ANSWER면 문의가 답변 완료가 되고 답변 뒤 14일 [가정] 동안 추가 문의가 없으면 닫힌다. 담당자가 문의를 닫을 때는 PATCH /v1/ops/cases/{caseId}의 status RESOLVED다. 분쟁 건은 진행 경과 3영업일·결과 10영업일 기한을 지킨다(전자상거래법 §20③, 시행령 §25의2). 휴대폰 화면은 보기만 한다(docs/design/d5 §3.9)
- * @summary 문의 답변·진행 경과 남기기(CS 담당자, 문의가 이어진 건만)
+ * FR-020, FR-057, POL-006, 시험 B-T28, 추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 8·9. 동작의 정본은 docs/features/bot-defense.md §12 'CS 처리 첫 구현'이다. VERIFICATION_APPEAL 건만 받는다(그 밖 종류는 409 case-action-not-applicable). 결정은 CS 담당자(cs_agent·cs_lead)만 하고 operator·commander는 403 case-update-not-allowed다(경로 역할에 넷을 둔 것은 그 오류 이름을 주려는 것이다. viewer는 경로 역할에서 403). 맡은 사람이 아니어도 CS 담당자면 결정하고 배정은 바꾸지 않는다. 결정·건 해결(판 +1, 결과 메모)·보낼 호출 기록(docs/data.md cs_case_dispatch)·감사 기록을 ops DB 한 트랜잭션에 쓰고, 그 건의 보낼 호출을 한 번씩 바로 보내 본 뒤 결과와 상관없이 202로 답한다. 실패한 호출은 배경 작업이 같은 건 ID·판으로 다시 보낸다. 응답은 해결된 건이고 ETag(새 판)를 싣는다. 반영 상태는 GET /v1/ops/cases/{caseId}의 verificationAppeal로 본다. 확인 차례는 idempotency-key-invalid 400 → 본문 400 → 404 → 403 → 409 case-action-not-applicable → 428·412 → 409 case-already-resolved → 메모 400·422다. 메모 2,000자는 받는 층 본문 검사(모양·4,000자 상한, PATCH와 같다)가 아니라 이 차례의 끝에서 코드 포인트로 센다. 본문의 maxLength는 계약 표시다(시험 리뷰 1 뒤 정함, 추천 적용 2026-11-23)
+ * @summary 추가 검증 이의 인정·기각(SCR-045 이의 심사, CS 담당자만)
  */
-export const PostV1OpsCasesCaseIdRepliesParams = zod.object({
+export const CreateOpsCaseVerificationAppealDecisionParams = zod.object({
   "caseId": zod.string()
 })
 
-export const PostV1OpsCasesCaseIdRepliesHeader = zod.object({
+export const CreateOpsCaseVerificationAppealDecisionHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)'),
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsCasesCaseIdRepliesBodyBodyMax = 8000;
+export const createOpsCaseVerificationAppealDecisionBodyResultNoteMax = 2000;
 
 
 
-export const PostV1OpsCasesCaseIdRepliesBody = zod.object({
+export const CreateOpsCaseVerificationAppealDecisionBody = zod.object({
+  "outcome": zod.enum(['ACCEPTED', 'REJECTED']).describe('ACCEPTED 인정(대기표 복귀와 사람 라벨, 근거가 차단 기기 목록이면 그 키를 지움), REJECTED 기각(이 대기 참여만 끝남, 계정 제재가 아니다)'),
+  "resultNote": zod.string().max(createOpsCaseVerificationAppealDecisionBodyResultNoteMax).optional().describe('결과 메모(1~2,000자, 평문). 없거나 공백만이면 422 case-result-note-required, 2,001자 이상은 400 invalid-body')
+}).strict()
+
+export const createOpsCaseVerificationAppealDecisionResponseResultNoteMax = 2000;
+
+
+
+export const CreateOpsCaseVerificationAppealDecisionResponse = zod.object({
+  "caseId": zod.string().optional(),
+  "kind": zod.enum(['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'FLAGGED', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'ABUSE_FLAG', 'DISPUTE', 'JUDGEMENT_PENDING', 'STATEMENT_DISPUTE', 'SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'SCANNER_UNREPORTED', 'KOPIS_REPORT_FAILED', 'VERIFICATION_APPEAL', 'APPROVAL_EXECUTION_FAILED', 'RETURN_DELAYED', 'MINOR_CONTRACT_CANCEL', 'INQUIRY', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'PORTONE_LEDGER_MISMATCH', 'TICKET_NOT_ISSUED', 'PG_BALANCE_MISMATCH', 'APPEAL', 'FRAUD_OBJECTION_COMPENSATION', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'CHARGED_ON_CLOSED_ORDER']).optional().describe('CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(실패·만료·보상으로 끝난 주문에 결제 승인·입금 대기가 늦게 옴. 대상 = 주문 ID, category = 과금 사건 종류 APPROVED·AWAITING_DEPOSIT, 확인 4시간 [가정]. purchase-svc가 그 결과를 반영하지 않고 보류한 뒤 연다. POST /v1/ops/cases/{caseId}/system-refund의 \'시스템 잘못이 확인된 환불\'로 닫는다, docs/features/payment.md §2 \'닫힌 주문에 과금\', ADR-0106 결정 3, ADR-0400). NOTIFICATION_UNDELIVERED는 예매 확정 알림이 끝내 닿지 않은 건(대상 = deliveryId, 기한 1영업일 [가정]. SCR-045 알림 미도달 건의 [다시 보내기]는 POST /v1/ops/notification-deliveries/{deliveryId}/resends, docs/features/notify.md §4.10.1, ADR-0389). SETTLEMENT_ADJUSTMENT_SUGGESTED는 대사 불일치로 계산에서 뺀 결제가 풀린 뒤의 조정 제안(대상은 조정할 정산서 ID, 본문에 결제 ID·순액. 조정 행은 2인 승인 뒤 적용한다, settlement §4.1, 추천 적용 2026-11-23, ADR-0380 결정 7). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명, POST /v1/appeals). core-svc support 모듈이 받아 건을 요청하고, 건은 그 대상(예매 제한, 양도 회수 승인 업무)에 이어진다. 결과 기한은 예매 제한 소명이 3영업일 [가정], 양도 회수 소명이 그 승인 업무의 기한(입장 시작 전)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). PG_BALANCE_MISMATCH는 결제사 잔액 대사 차이(결제사·상점별 지급대행 잔액이 PEAKET 원장과 다름. 차이가 0이 아니면 건을 만들고 1만 원 [가정]을 넘으면 SEV3, 지급 묶음은 멈추지 않는다, settlement §5.5, 추천 적용 2026-10-28, 기술 검토 중간-043). TICKET_NOT_ISSUED는 결제 뒤 미발권(승인 뒤 발권 기한 30분 [가정]을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문. 확인 4시간 [가정], 발권 다시 실행 또는 \'시스템 잘못이 확인된 환불\', 추천 적용 2026-10-28, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(PEAKET 지급과 이어지지 않거나 금액·받는 계좌가 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력). targetRef는 포트원 이체 ID·파트너 ID·지급 묶음 ID이고, 열린 건에서 (kind, targetRef)가 하나다(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). RETURN_DELAYED는 굿즈 반품 요청 뒤 7일 [가정] 동안 판매자 도착 확인이 없는 건(transfer-refund §7.1). MINOR_CONTRACT_CANCEL은 미성년자 계약 취소 요청(확인 결과 안내 3영업일, 승인 뒤 환급 3영업일, POL-038 ⑧). 추천 적용 2026-10-14, ADR-0062. INQUIRY는 고객 문의(답변 3영업일 [가정], 문의 유형 \'공연(판매자) 관련 분쟁\'은 DISPUTE, \'미성년자 계약 취소\'는 MINOR_CONTRACT_CANCEL로 온다), CONTENT_REPORT는 게시물 신고(같은 후기의 신고는 한 건, 결과 3영업일 [가정]), RIGHTS_REQUEST는 권리 침해 삭제 요청(정보통신망법 §44의2, 1영업일 [가정]). 추천 적용 2026-10-19, ADR-0066'),
+  "targetRef": zod.string().optional().describe('문의 건은 inquiryId, 신고 건은 신고된 reviewId, 소명 건은 appealId, 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID'),
+  "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
+  "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
+  "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "resultNote": zod.string().max(createOpsCaseVerificationAppealDecisionResponseResultNoteMax).nullish().describe('해결 메모(평문). 해결할 때 필수'),
+  "reportSummary": zod.object({
+  "total": zod.int().optional(),
+  "byCategory": zod.record(zod.string(), zod.int()).optional()
+}).optional().describe('CONTENT_REPORT·RIGHTS_REQUEST만. 신고 수와 사유별 수. 신고자는 싣지 않는다(ADR-0066)')
+}).describe('CS 처리함 건(POL-038)')
+
+/**
+ * GAT-300, F-06-3 IR-11, PRF-175-FIX. FLAGGED 건에서 VOID(취소 무효)와 REFUND(기록 오류 환급)를 가른다. 처리 결과는 CS 건 해결 메모에 남긴다. 이미 해결한 건은 ticket-svc·purchase를 부르기 전에 409 case-already-resolved다. REFUND의 승인 업무는 건마다 하나다(승인 ID를 건에서 고정, 같은 건의 겨룬 요청은 409 case-already-resolved). 승인 업무만 남고 건 해결이 실패한 다시 누름은 건을 마저 해결하고 409 case-already-resolved이고, VOID는 취소가 이미 무효로 끝났으면 ticket-svc를 다시 부르지 않고 건을 마저 해결한 뒤 409 case-already-resolved다(ADR-0423 결정 1)
+ * @summary FLAGGED 취소 무효·환급 결정(CS 팀장)
+ */
+export const CreateOpsCaseCancellationDecisionParams = zod.object({
+  "caseId": zod.string()
+})
+
+export const createOpsCaseCancellationDecisionBodyReasonMax = 2000;
+
+
+
+export const CreateOpsCaseCancellationDecisionBody = zod.object({
+  "decision": zod.enum(['VOID', 'REFUND']),
+  "reason": zod.string().min(1).max(createOpsCaseCancellationDecisionBodyReasonMax)
+}).strict()
+
+export const createOpsCaseCancellationDecisionResponseResultNoteMax = 2000;
+
+
+
+export const CreateOpsCaseCancellationDecisionResponse = zod.object({
+  "caseId": zod.string().optional(),
+  "kind": zod.enum(['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'FLAGGED', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'ABUSE_FLAG', 'DISPUTE', 'JUDGEMENT_PENDING', 'STATEMENT_DISPUTE', 'SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'SCANNER_UNREPORTED', 'KOPIS_REPORT_FAILED', 'VERIFICATION_APPEAL', 'APPROVAL_EXECUTION_FAILED', 'RETURN_DELAYED', 'MINOR_CONTRACT_CANCEL', 'INQUIRY', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'PORTONE_LEDGER_MISMATCH', 'TICKET_NOT_ISSUED', 'PG_BALANCE_MISMATCH', 'APPEAL', 'FRAUD_OBJECTION_COMPENSATION', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'CHARGED_ON_CLOSED_ORDER']).optional().describe('CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(실패·만료·보상으로 끝난 주문에 결제 승인·입금 대기가 늦게 옴. 대상 = 주문 ID, category = 과금 사건 종류 APPROVED·AWAITING_DEPOSIT, 확인 4시간 [가정]. purchase-svc가 그 결과를 반영하지 않고 보류한 뒤 연다. POST /v1/ops/cases/{caseId}/system-refund의 \'시스템 잘못이 확인된 환불\'로 닫는다, docs/features/payment.md §2 \'닫힌 주문에 과금\', ADR-0106 결정 3, ADR-0400). NOTIFICATION_UNDELIVERED는 예매 확정 알림이 끝내 닿지 않은 건(대상 = deliveryId, 기한 1영업일 [가정]. SCR-045 알림 미도달 건의 [다시 보내기]는 POST /v1/ops/notification-deliveries/{deliveryId}/resends, docs/features/notify.md §4.10.1, ADR-0389). SETTLEMENT_ADJUSTMENT_SUGGESTED는 대사 불일치로 계산에서 뺀 결제가 풀린 뒤의 조정 제안(대상은 조정할 정산서 ID, 본문에 결제 ID·순액. 조정 행은 2인 승인 뒤 적용한다, settlement §4.1, 추천 적용 2026-11-23, ADR-0380 결정 7). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명, POST /v1/appeals). core-svc support 모듈이 받아 건을 요청하고, 건은 그 대상(예매 제한, 양도 회수 승인 업무)에 이어진다. 결과 기한은 예매 제한 소명이 3영업일 [가정], 양도 회수 소명이 그 승인 업무의 기한(입장 시작 전)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). PG_BALANCE_MISMATCH는 결제사 잔액 대사 차이(결제사·상점별 지급대행 잔액이 PEAKET 원장과 다름. 차이가 0이 아니면 건을 만들고 1만 원 [가정]을 넘으면 SEV3, 지급 묶음은 멈추지 않는다, settlement §5.5, 추천 적용 2026-10-28, 기술 검토 중간-043). TICKET_NOT_ISSUED는 결제 뒤 미발권(승인 뒤 발권 기한 30분 [가정]을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문. 확인 4시간 [가정], 발권 다시 실행 또는 \'시스템 잘못이 확인된 환불\', 추천 적용 2026-10-28, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(PEAKET 지급과 이어지지 않거나 금액·받는 계좌가 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력). targetRef는 포트원 이체 ID·파트너 ID·지급 묶음 ID이고, 열린 건에서 (kind, targetRef)가 하나다(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). RETURN_DELAYED는 굿즈 반품 요청 뒤 7일 [가정] 동안 판매자 도착 확인이 없는 건(transfer-refund §7.1). MINOR_CONTRACT_CANCEL은 미성년자 계약 취소 요청(확인 결과 안내 3영업일, 승인 뒤 환급 3영업일, POL-038 ⑧). 추천 적용 2026-10-14, ADR-0062. INQUIRY는 고객 문의(답변 3영업일 [가정], 문의 유형 \'공연(판매자) 관련 분쟁\'은 DISPUTE, \'미성년자 계약 취소\'는 MINOR_CONTRACT_CANCEL로 온다), CONTENT_REPORT는 게시물 신고(같은 후기의 신고는 한 건, 결과 3영업일 [가정]), RIGHTS_REQUEST는 권리 침해 삭제 요청(정보통신망법 §44의2, 1영업일 [가정]). 추천 적용 2026-10-19, ADR-0066'),
+  "targetRef": zod.string().optional().describe('문의 건은 inquiryId, 신고 건은 신고된 reviewId, 소명 건은 appealId, 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID'),
+  "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
+  "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
+  "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "resultNote": zod.string().max(createOpsCaseCancellationDecisionResponseResultNoteMax).nullish().describe('해결 메모(평문). 해결할 때 필수'),
+  "reportSummary": zod.object({
+  "total": zod.int().optional(),
+  "byCategory": zod.record(zod.string(), zod.int()).optional()
+}).optional().describe('CONTENT_REPORT·RIGHTS_REQUEST만. 신고 수와 사유별 수. 신고자는 싣지 않는다(ADR-0066)')
+}).describe('CS 처리함 건(POL-038)')
+
+/**
+ * GAT-300, F-06-3 IR-11, PRF-175. 결제 뒤 미발권(TICKET_NOT_ISSUED)이나 닫힌 주문에 과금(CHARGED_ON_CLOSED_ORDER) 건에서 그 주문의 남은 환급액으로 시스템 잘못 환불(SYSTEM_FAULT_REFUND, reasonCode는 건 종류) 승인 업무를 만들고 CS 건을 해결한다. 남은 환급액이 0이면 409 case-nothing-to-refund이고 건은 그대로다(보상으로 결제를 전액 취소한 COMPENSATED 주문도 0이다). 승인 업무는 건마다 하나다: 승인 ID를 건에서 고정하고, 이미 해결한 건의 다시 요청과 같은 건의 겨룬 요청은 purchase를 부르지 않고 409 case-already-resolved다. 승인 업무만 남고 건 해결이 실패한 다시 누름은 건을 마저 해결하고 409 case-already-resolved다. 승인 업무의 요청 역할은 실제 역할(cs_lead)로 남는다(ADR-0106 결정 3, ADR-0400, ADR-0423 결정 1·2·4)
+ * @summary TICKET_NOT_ISSUED·CHARGED_ON_CLOSED_ORDER 시스템 잘못 환불 승인 업무(CS 팀장)
+ */
+export const CreateOpsCaseSystemRefundParams = zod.object({
+  "caseId": zod.string()
+})
+
+export const createOpsCaseSystemRefundBodyReasonMax = 2000;
+
+
+
+export const CreateOpsCaseSystemRefundBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsCaseSystemRefundBodyReasonMax)
+}).strict()
+
+export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneAccountCountMin = 0;
+
+export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneTicketCountMin = 0;
+
+export const createOpsCaseSystemRefundResponseFraudCaseSummaryOnePurchaseCountMin = 0;
+
+
+export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
+
+export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
+
+export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
+
+export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
+
+export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
+
+export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneTargetsMax = 100;
+
+export const createOpsCaseSystemRefundResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const CreateOpsCaseSystemRefundResponse = zod.object({
+  "approvalId": zod.string().optional(),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "targetRef": zod.string().optional(),
+  "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
+  "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
+  "reasonCode": zod.string().optional(),
+  "reasonText": zod.string().optional(),
+  "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다'),
+  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2),zod.literal(3)]).optional().describe('서버가 정한다'),
+  "approvals": zod.array(zod.string()).optional(),
+  "status": zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED']).optional().describe('승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)'),
+  "dueAt": zod.iso.datetime({"offset":true}).optional(),
+  "fraudAction": zod.union([zod.literal('CANCEL_TICKETS'),zod.literal('RESTRICT'),zod.literal('LIFT_RESTRICTION'),zod.literal(null)]).nullish().describe('FRAUD_ACTION에만. 그 밖의 종류는 null(docs/data.md approval_request.fraud_action)'),
+  "summaryViewedAt": zod.iso.datetime({"offset":true}).nullish().describe('FRAUD_ACTION에만, 읽기 전용. 지금 부른 관리 계정 자신이 이 상세(fraudCaseSummary가 붙은 GET)를 처음 연 시각이다(docs/data.md approval_summary_view.first_viewed_at, 승인자마다 따로). 처음 여는 이번 응답에는 이번 시각이 실린다. 다른 종류면 null이다. 자기 열람 기록이 없는 승인자가 승인하면 409 fraud-summary-not-viewed다(POL-038 ⑪, 자동화된 결정 안내서 pp.7–8의 개입 과정 기록(추천 적용 2026-10-31, ADR-0173)'),
+  "fraudCaseSummary": zod.union([zod.object({
+  "caseId": zod.uuid().optional(),
+  "eventId": zod.string().optional(),
+  "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
+  "accountCount": zod.int().min(createOpsCaseSystemRefundResponseFraudCaseSummaryOneAccountCountMin).optional(),
+  "ticketCount": zod.int().min(createOpsCaseSystemRefundResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
+  "purchaseCount": zod.int().min(createOpsCaseSystemRefundResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
+  "limitPerPerson": zod.int().min(1).optional(),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']).optional().describe('묶음의 점수대'),
+  "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
+  "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
+  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
+  "investigatorOpinion": zod.string().nullish(),
+  "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
+  "appealCounts": zod.object({
+  "accepted": zod.int().min(createOpsCaseSystemRefundResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
+  "rejected": zod.int().min(createOpsCaseSystemRefundResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
+  "expired": zod.int().min(createOpsCaseSystemRefundResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
+  "submitted": zod.int().min(createOpsCaseSystemRefundResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
+  "pending": zod.int().min(createOpsCaseSystemRefundResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
+}).optional().describe('계정별 소명 결과의 수. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)'),
+  "snapshotHash": zod.string().regex(createOpsCaseSystemRefundResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
+  "targets": zod.array(zod.object({
+  "accountId": zod.string().optional(),
+  "ticketIds": zod.array(zod.string()).optional().describe('이 요청에 든 그 계정 결제 표(CANCEL_TICKETS만)'),
+  "holderTicketIds": zod.array(zod.string()).optional().describe('그 가운데 받은 사람(사건 밖 계정)이 가진 표. 조사관이 받은 사람의 진술을 보고 넣은 표다'),
+  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional()
+})).max(createOpsCaseSystemRefundResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
+}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsCaseSystemRefundResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
+  "contractTerms": zod.object({
+  "current": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "requestedCommissionRateBp": zod.int().nullish(),
+  "requestedGuaranteeRateBp": zod.int().nullish(),
+  "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
+}).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
+}).describe('승인 업무(POL-038)')
+
+/**
+ * GAT-300, F-06-3 T3. TICKET_NOT_ISSUED 건의 주문을 purchase-svc 발권 재시도 큐에 지금 다시 넣는다. 건은 닫지 않고, 발권이 끝나면 CS 담당자가 해결로 닫는다. 주문이 APPROVED가 아니면 409, 발권 큐 행이 없으면 404, purchase 연결이 없거나 실패하면 503이다
+ * @summary 결제 뒤 미발권 다시 발권(CS 담당자)
+ */
+export const CreateOpsCaseTicketReissueParams = zod.object({
+  "caseId": zod.string()
+})
+
+export const CreateOpsCaseTicketReissueResponse = zod.object({
+  "status": zod.enum(['REQUEUED']),
+  "orderId": zod.string()
+})
+
+/**
+ * FR-057, FR-069, POL-038, 추천 적용 2026-10-19, ADR-0066. kind ANSWER는 답변, PROGRESS는 진행 경과다. 문의가 이어진 건(INQUIRY와 문의로 접수한 DISPUTE·MINOR_CONTRACT_CANCEL)만 받고 그 밖은 409. CS 담당자(cs_agent)만(docs/planning/03 §3). ops-svc가 권한과 감사 로그(담당자 관리 계정 ID)를 처리한 뒤 core-svc support 모듈 내부 API로 기록을 넣고 팬에게 알린다(앱 알림·이메일). 팬에게는 '피켓 고객센터'로만 보이고 담당자 이름은 싣지 않는다. ANSWER면 문의가 답변 완료가 되고 답변 뒤 14일 [가정] 동안 추가 문의가 없으면 닫힌다. 담당자가 문의를 닫을 때는 PATCH /v1/ops/cases/{caseId}의 status RESOLVED다. 분쟁 건은 진행 경과 3영업일·결과 10영업일 기한을 지킨다(전자상거래법 §20③, 시행령 §25의2). 휴대폰 화면은 보기만 한다(docs/design/d5 §3.9)
+ * @summary 문의 답변·진행 경과 남기기(CS 담당자, 문의가 이어진 건만)
+ */
+export const CreateOpsCaseReplyParams = zod.object({
+  "caseId": zod.string()
+})
+
+export const CreateOpsCaseReplyHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsCaseReplyBodyBodyMax = 8000;
+
+
+
+export const CreateOpsCaseReplyBody = zod.object({
   "kind": zod.enum(['ANSWER', 'PROGRESS']),
-  "body": zod.string().min(1).max(postV1OpsCasesCaseIdRepliesBodyBodyMax).describe('NFC 정규화 뒤 grapheme 2,000자까지. 팬에게는 \'피켓 고객센터\'로 보인다')
+  "body": zod.string().min(1).max(createOpsCaseReplyBodyBodyMax).describe('NFC 정규화 뒤 grapheme 2,000자까지. 팬에게는 \'피켓 고객센터\'로 보인다')
 }).strict().describe('문의 답변·진행 경과(ADR-0066)')
 
-export const PostV1OpsCasesCaseIdRepliesResponse = zod.object({
+export const CreateOpsCaseReplyResponse = zod.object({
   "messageId": zod.string().optional(),
   "authorKind": zod.enum(['FAN', 'AGENT', 'SYSTEM']).optional(),
-  "authorDisplay": zod.string().optional().describe('AGENT는 \'피켓 고객센터\'. 담당자 이름·계정 ID는 싣지 않는다'),
+  "authorDisplay": zod.string().optional().describe('작성자 표시. AGENT는 \'피켓 고객센터\', FAN은 \'팬\', SYSTEM은 \'피켓\'. 담당자 이름·계정 ID는 싣지 않는다'),
   "kind": zod.enum(['MESSAGE', 'PROGRESS', 'ANSWER']).optional().describe('MESSAGE 문의·추가 문의, PROGRESS 진행 경과, ANSWER 답변'),
   "body": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('문의 기록 한 줄(ADR-0066)')
 
 /**
- * FR-070, POL-044, POL-042, 추천 적용 2026-10-19, ADR-0066. CS 담당자(cs_agent)가 태블릿·데스크톱 관제 콘솔에서 부른다(휴대폰은 보기만, docs/design/d5 §3.9, docs/planning/03 §3). NO_ACTION은 조치 없음, TEMP_BLOCK은 임시조치(endsAt 필수, 지금부터 30일 이내, 정보통신망법 §44의2④·§44의3), BLOCK은 운영정책 위반 노출 차단, RELEASE는 가린 후기를 다시 보이게 한다(불법 촬영물 신고로 가린 후기를 확인한 뒤 되돌릴 때 포함). ops-svc가 권한·사유·감사 로그를 처리한 뒤 core-svc review 모듈 내부 API로 반영하고 그 후기의 신고를 처리 완료로 바꾼다. 결과는 신고자에게 알리고(처리함·해당 없음), 임시조치·노출 차단은 글쓴이에게 조치 사실과 사유 종류(violation)만 알리며 신고자를 밝히지 않는다. 후기 자리에는 '권리 침해 신고로 임시조치된 후기입니다(끝 날짜까지)'·'운영정책에 따라 가려진 후기입니다'를 보인다(§44의2② 후단 공시). 불법 촬영물인지 판단하기 어려우면 방송미디어통신심의위원회에 심의를 요청할 수 있다(전기통신사업법 시행령 §30의5③). 법정 통보에 따른 노출 차단은 이 경로가 아니라 POST /v1/ops/compliance/notices/{noticeId}/takedown이다. 같은 조치를 다시 보내면 지금 상태를 그대로 돌려준다
- * @summary 신고된 후기 처리(조치 없음·임시조치·노출 차단·해제, 사유 필수)
+ * FR-057, FR-070, POL-044, ADR-0066. CS 처리함 상세 패널(SCR-045)이 부른다. 후기 본문·평점·상태·공시 표시와 사유별 신고 수·신고 내용을 준다. 신고자 계정과 후기 작성자 계정·기준 주문 ID는 싣지 않는다. cs_agent·cs_lead만.
+ * @summary 신고된 후기 상세(사유별 신고 수·내용, 작성자 계정·주문 참조는 싣지 않는다)
  */
-export const PostV1OpsReviewsReviewIdModerationParams = zod.object({
+export const GetOpsReviewParams = zod.object({
   "reviewId": zod.string()
 })
 
-export const postV1OpsReviewsReviewIdModerationBodyReasonMax = 2000;
+export const getOpsReviewResponseReviewRatingMax = 5;
+
+export const getOpsReviewResponseReviewImagesMax = 3;
 
 
 
-export const PostV1OpsReviewsReviewIdModerationBody = zod.object({
+export const GetOpsReviewResponse = zod.object({
+  "review": zod.object({
+  "reviewId": zod.string().optional(),
+  "eventId": zod.string().optional(),
+  "rating": zod.int().min(1).max(getOpsReviewResponseReviewRatingMax).optional(),
+  "body": zod.string().optional(),
+  "status": zod.enum(['VISIBLE', 'HIDDEN', 'DELETED']).optional(),
+  "notice": zod.enum(['RIGHTS_TEMP', 'POLICY']).optional(),
+  "noticeUntil": zod.iso.datetime({"offset":true}).optional(),
+  "takedownReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'RIGHTS_TEMP', 'POLICY', 'FILMING_HOLD']).optional().describe('지금 살아 있는 가림 조치의 종류. 신고 처리 공시는 notice에 있고, 법정 통보·같은 내용·불법 촬영물 확인 중은 이 값으로 구분한다(F-07-10)'),
+  "authorDisplay": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "edited": zod.boolean().optional(),
+  "images": zod.array(zod.object({
+  "imageId": zod.string().optional(),
+  "thumbnailUrl": zod.url().optional().describe('목록 파생본(240px [가정])'),
+  "url": zod.url().optional().describe('보기 파생본(긴 변 1,280px [가정])'),
+  "alt": zod.string().optional().describe('사진 설명. 비었으면 화면이 \'후기 사진 1/3\'으로 읽는다'),
+  "width": zod.int().optional(),
+  "height": zod.int().optional()
+}).describe('후기에 붙은 사진(ADR-0066). 메타데이터를 지운 파생본 2종만 있고 원본은 없다. 이름은 서버가 만든 ID')).max(getOpsReviewResponseReviewImagesMax).optional().describe('후기에 붙은 사진(최대 3장). 목록 240·보기 1,280 파생본 주소와 설명을 싣는다')
+}).optional(),
+  "summary": zod.object({
+  "total": zod.int().optional(),
+  "byCategory": zod.record(zod.string(), zod.int()).optional(),
+  "reports": zod.array(zod.object({
+  "category": zod.enum(['SCALPING', 'MACRO', 'ABUSE', 'RIGHTS', 'ILLEGAL_FILMING', 'SPAM', 'OFF_TOPIC', 'OTHER']).optional(),
+  "detail": zod.string().optional(),
+  "rightsHolder": zod.boolean().optional(),
+  "notifyChannel": zod.enum(['APP', 'EMAIL']).optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional()
+})).optional()
+}).optional()
+}).describe('CS 처리함의 신고된 후기 상세(GET /v1/ops/reviews/{reviewId}, FR-057·FR-070, POL-044, ADR-0066). 신고자 계정과 후기 작성자 계정·기준 주문 ID는 싣지 않는다')
+
+/**
+ * FR-070, POL-044, POL-042, 추천 적용 2026-10-19, ADR-0066. CS 담당자(cs_agent)가 태블릿·데스크톱 관제 콘솔에서 부른다(휴대폰은 보기만, docs/design/d5 §3.9, docs/planning/03 §3). NO_ACTION은 조치 없음, TEMP_BLOCK은 임시조치(endsAt 필수, 지금부터 30일 이내, 정보통신망법 §44의2④·§44의3), BLOCK은 운영정책 위반 노출 차단, RELEASE는 가린 후기를 다시 보이게 한다(불법 촬영물 신고로 가린 후기를 확인한 뒤 되돌릴 때 포함). ops-svc가 권한·사유·감사 로그를 처리한 뒤 core-svc review 모듈 내부 API로 반영하고 그 후기의 신고를 처리 완료로 바꾼다. 결과는 신고자에게 알리고(처리함·해당 없음), 임시조치·노출 차단은 글쓴이에게 조치 사실과 사유 종류(violation)만 알리며 신고자를 밝히지 않는다. 후기 자리에는 '권리 침해 신고로 임시조치된 후기입니다(끝 날짜까지)'·'운영정책에 따라 가려진 후기입니다'를 보인다(§44의2② 후단 공시). 불법 촬영물인지 판단하기 어려우면 방송미디어통신심의위원회에 심의를 요청할 수 있다(전기통신사업법 시행령 §30의5③). 법정 통보에 따른 노출 차단은 이 경로가 아니라 POST /v1/ops/compliance/notices/{noticeId}/takedown이다. 같은 조치를 다시 보내면 지금 상태를 그대로 돌려준다
+ * @summary 신고된 후기 처리(조치 없음·임시조치·노출 차단·해제, 사유 필수)
+ */
+export const CreateOpsReviewModerationParams = zod.object({
+  "reviewId": zod.string()
+})
+
+export const createOpsReviewModerationBodyReasonMax = 2000;
+
+
+
+export const CreateOpsReviewModerationBody = zod.object({
   "action": zod.enum(['NO_ACTION', 'TEMP_BLOCK', 'BLOCK', 'RELEASE']).describe('NO_ACTION 조치 없음, TEMP_BLOCK 임시조치(최대 30일), BLOCK 운영정책 위반 노출 차단, RELEASE 가린 후기를 다시 보이게 함'),
-  "reason": zod.string().min(1).max(postV1OpsReviewsReviewIdModerationBodyReasonMax).describe('사유(필수, 감사 로그). 팬 개인정보를 적지 않는다'),
+  "reason": zod.string().min(1).max(createOpsReviewModerationBodyReasonMax).describe('사유(필수, 감사 로그). 팬 개인정보를 적지 않는다'),
   "violation": zod.enum(['SCALPING', 'MACRO', 'ABUSE', 'RIGHTS', 'ILLEGAL_FILMING', 'SPAM', 'OFF_TOPIC', 'OTHER']).optional().describe('TEMP_BLOCK·BLOCK일 때 필수. 글쓴이에게 알리는 사유 종류(신고 사유와 같은 코드)'),
   "endsAt": zod.iso.datetime({"offset":true}).optional().describe('TEMP_BLOCK일 때 필수. 지금부터 30일 이내(정보통신망법 §44의2④)')
 }).strict().describe('신고된 후기 처리(FR-070, POL-044, 추천 적용 2026-10-19, ADR-0066)')
 
-export const PostV1OpsReviewsReviewIdModerationResponse = zod.unknown()
+export const CreateOpsReviewModerationResponse = zod.unknown()
 
 /**
- * FR-058, FR-059, FR-061, POL-038. 필요한 승인 인원은 서버가 정함. kind COMMANDER_ROLE_CHANGE는 이 경로로 만들지 않고 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202만 만든다(그 경로의 대상·역할 조건을 거치게 하려는 것이다, docs/security/authz-matrix.md §6.1). 이 경로로 보내면 422이고, requestedRole은 받지 않는다(추천 적용 2026-10-30). kind FRAUD_ACTION도 이 경로로 만들지 않고 POST /v1/ops/fraud-cases/{caseId}/action-requests만 만든다(조사관 지정과 사건 상태를 거치게 하려는 것이다, 보내면 422, 추천 적용 2026-10-31, ADR-0171)
+ * FR-058, FR-059, FR-061, POL-038. 필요한 승인 인원은 서버가 정함. kind COMMANDER_ROLE_CHANGE는 이 경로로 만들지 않고 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202만 만든다(그 경로의 대상·역할 조건을 거치게 하려는 것이다, docs/security/authz-matrix.md §6.1). 이 경로로 보내면 422이고, requestedRole은 받지 않는다(추천 적용 2026-10-30). kind FRAUD_ACTION도 이 경로로 만들지 않고 POST /v1/ops/fraud-cases/{caseId}/action-requests만 만든다(조사관 지정과 사건 상태를 거치게 하려는 것이다, 보내면 422, 추천 적용 2026-10-31, ADR-0171) kind CONTRACT_TERMS_CHANGE도 이 경로로 만들지 않고 POST /v1/ops/promoters/{promoterId}/contract-term-changes만 만든다(바꿀 값을 그 경로가 받는다, 보내면 422, ADR-0238)
  * @summary 승인 업무 요청(사유 필수, 증빙은 확인 사실만)
  */
-export const PostV1OpsApprovalRequestsHeader = zod.object({
+export const CreateOpsApprovalRequestHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAccountCountMin = 0;
-
-export const postV1OpsApprovalRequestsBodyFraudCaseSummaryOneTicketCountMin = 0;
-
-export const postV1OpsApprovalRequestsBodyFraudCaseSummaryOnePurchaseCountMin = 0;
-
-
-export const postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
-
-export const postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAppealCountsRejectedMin = 0;
-
-export const postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAppealCountsExpiredMin = 0;
-
-export const postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
-
-export const postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAppealCountsPendingMin = 0;
-
-export const postV1OpsApprovalRequestsBodyFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
-export const postV1OpsApprovalRequestsBodyFraudCaseSummaryOneTargetsMax = 100;
+export const createOpsApprovalRequestBodyRelatedOrderIdsMax = 20;
 
 
 
-export const PostV1OpsApprovalRequestsBody = zod.object({
+export const CreateOpsApprovalRequestBody = zod.object({
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "targetRef": zod.string().optional(),
+  "relatedOrderIds": zod.array(zod.string()).max(createOpsApprovalRequestBodyRelatedOrderIdsMax).optional().describe('DISCRETIONARY_WAIVER만. 한 번에 면제를 요청하는 다른 주문 ID. 2개 이상이면 2인 승인(requiredApprovals 3)이다(POL-038 ②, F-06-3 추천 적용 2026-11-26)'),
+  "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
+  "reasonCode": zod.string().optional(),
+  "reasonText": zod.string().optional(),
+  "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다')
+}).strict().describe('ApprovalRequest의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(ApprovalRequest)와 같고 응답은 ApprovalRequest(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040). 서버가 정하거나 채우는 칸(approvalId·requiredApprovals·approvals·status·dueAt·summaryViewedAt·fraudCaseSummary)과 이 경로가 받지 않는 칸(requestedRole: COMMANDER_ROLE_CHANGE는 역할 경로만, fraudAction: FRAUD_ACTION은 사건 조치 요청 경로만)은 받지 않는다.')
+
+export const createOpsApprovalRequestResponseFraudCaseSummaryOneAccountCountMin = 0;
+
+export const createOpsApprovalRequestResponseFraudCaseSummaryOneTicketCountMin = 0;
+
+export const createOpsApprovalRequestResponseFraudCaseSummaryOnePurchaseCountMin = 0;
+
+
+export const createOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
+
+export const createOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
+
+export const createOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
+
+export const createOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
+
+export const createOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
+
+export const createOpsApprovalRequestResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsApprovalRequestResponseFraudCaseSummaryOneTargetsMax = 100;
+
+export const createOpsApprovalRequestResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const CreateOpsApprovalRequestResponse = zod.object({
   "approvalId": zod.string().optional(),
   "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
@@ -1916,73 +3377,7 @@ export const PostV1OpsApprovalRequestsBody = zod.object({
   "reasonCode": zod.string().optional(),
   "reasonText": zod.string().optional(),
   "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다'),
-  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2)]).optional().describe('서버가 정한다'),
-  "approvals": zod.array(zod.string()).optional(),
-  "status": zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED']).optional().describe('승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)'),
-  "dueAt": zod.iso.datetime({"offset":true}).optional(),
-  "fraudAction": zod.union([zod.literal('CANCEL_TICKETS'),zod.literal('RESTRICT'),zod.literal('LIFT_RESTRICTION'),zod.literal(null)]).nullish().describe('FRAUD_ACTION에만. 그 밖의 종류는 null(docs/data.md approval_request.fraud_action)'),
-  "fraudCaseSummary": zod.union([zod.object({
-  "caseId": zod.uuid().optional(),
-  "eventId": zod.string().optional(),
-  "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
-  "accountCount": zod.int().min(postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAccountCountMin).optional(),
-  "ticketCount": zod.int().min(postV1OpsApprovalRequestsBodyFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
-  "purchaseCount": zod.int().min(postV1OpsApprovalRequestsBodyFraudCaseSummaryOnePurchaseCountMin).optional(),
-  "limitPerPerson": zod.int().min(1).optional(),
-  "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
-  "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
-  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
-  "investigatorOpinion": zod.string().nullish(),
-  "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
-  "appealCounts": zod.object({
-  "accepted": zod.int().min(postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
-  "rejected": zod.int().min(postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
-  "expired": zod.int().min(postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
-  "submitted": zod.int().min(postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
-  "pending": zod.int().min(postV1OpsApprovalRequestsBodyFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
-}).optional().describe('계정별 소명 결과의 수. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)'),
-  "snapshotHash": zod.string().regex(postV1OpsApprovalRequestsBodyFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
-  "targets": zod.array(zod.object({
-  "accountId": zod.string().optional(),
-  "ticketIds": zod.array(zod.string()).optional().describe('이 요청에 든 그 계정 결제 표(CANCEL_TICKETS만)'),
-  "holderTicketIds": zod.array(zod.string()).optional().describe('그 가운데 받은 사람(사건 밖 계정)이 가진 표. 조사관이 받은 사람의 진술을 보고 넣은 표다'),
-  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional()
-})).max(postV1OpsApprovalRequestsBodyFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
-}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)')
-}).describe('승인 업무(POL-038)')
-
-export const postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAccountCountMin = 0;
-
-export const postV1OpsApprovalRequestsResponseFraudCaseSummaryOneTicketCountMin = 0;
-
-export const postV1OpsApprovalRequestsResponseFraudCaseSummaryOnePurchaseCountMin = 0;
-
-
-export const postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
-
-export const postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
-
-export const postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
-
-export const postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
-
-export const postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
-
-export const postV1OpsApprovalRequestsResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
-export const postV1OpsApprovalRequestsResponseFraudCaseSummaryOneTargetsMax = 100;
-
-
-
-export const PostV1OpsApprovalRequestsResponse = zod.object({
-  "approvalId": zod.string().optional(),
-  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
-  "targetRef": zod.string().optional(),
-  "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
-  "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
-  "reasonCode": zod.string().optional(),
-  "reasonText": zod.string().optional(),
-  "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다'),
-  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2)]).optional().describe('서버가 정한다'),
+  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2),zod.literal(3)]).optional().describe('서버가 정한다'),
   "approvals": zod.array(zod.string()).optional(),
   "status": zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED']).optional().describe('승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)'),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
@@ -1992,63 +3387,198 @@ export const PostV1OpsApprovalRequestsResponse = zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
-  "accountCount": zod.int().min(postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAccountCountMin).optional(),
-  "ticketCount": zod.int().min(postV1OpsApprovalRequestsResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
-  "purchaseCount": zod.int().min(postV1OpsApprovalRequestsResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
+  "accountCount": zod.int().min(createOpsApprovalRequestResponseFraudCaseSummaryOneAccountCountMin).optional(),
+  "ticketCount": zod.int().min(createOpsApprovalRequestResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
+  "purchaseCount": zod.int().min(createOpsApprovalRequestResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
   "limitPerPerson": zod.int().min(1).optional(),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']).optional().describe('묶음의 점수대'),
   "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
   "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
   "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
   "investigatorOpinion": zod.string().nullish(),
   "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
   "appealCounts": zod.object({
-  "accepted": zod.int().min(postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
-  "rejected": zod.int().min(postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
-  "expired": zod.int().min(postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
-  "submitted": zod.int().min(postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
-  "pending": zod.int().min(postV1OpsApprovalRequestsResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
+  "accepted": zod.int().min(createOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
+  "rejected": zod.int().min(createOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
+  "expired": zod.int().min(createOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
+  "submitted": zod.int().min(createOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
+  "pending": zod.int().min(createOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
 }).optional().describe('계정별 소명 결과의 수. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)'),
-  "snapshotHash": zod.string().regex(postV1OpsApprovalRequestsResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
+  "snapshotHash": zod.string().regex(createOpsApprovalRequestResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
   "targets": zod.array(zod.object({
   "accountId": zod.string().optional(),
   "ticketIds": zod.array(zod.string()).optional().describe('이 요청에 든 그 계정 결제 표(CANCEL_TICKETS만)'),
   "holderTicketIds": zod.array(zod.string()).optional().describe('그 가운데 받은 사람(사건 밖 계정)이 가진 표. 조사관이 받은 사람의 진술을 보고 넣은 표다'),
   "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional()
-})).max(postV1OpsApprovalRequestsResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
-}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)')
+})).max(createOpsApprovalRequestResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
+}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsApprovalRequestResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
+  "contractTerms": zod.object({
+  "current": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "requestedCommissionRateBp": zod.int().nullish(),
+  "requestedGuaranteeRateBp": zod.int().nullish(),
+  "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
+}).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
 }).describe('승인 업무(POL-038)')
+
+/**
+ * FR-058, FR-059, FR-061, POL-038, SCR-046, ADR-0100. 상세(GET /v1/ops/approval-requests/{approvalId})와 같은 범위만 싣는다: 요청자이거나 그 업무를 승인·반려할 수 있는 역할. kind FRAUD_ACTION은 요청자와 승인 자격자(POL-038 ⑪, ADR-0171)에게만 줄이 있고, 그 밖의 세션에는 줄이 없다. 승인 자격은 상세처럼 identity-svc GetAdminDesignations로 보고, 답이 없으면 FRAUD_ACTION 줄을 빼는 쪽으로 닫는다. 목록에서는 fraudCaseSummary를 null로 두고 approval_summary_view를 쓰지 않는다(열람 시각은 상세를 열 때만 남는다, ADR-0173). 정렬은 요청 시각 최신순 [가정]. 전체 건수는 주지 않는다(guidelines §3). Cache-Control: no-store
+ * @summary 승인 업무 목록(종류·상태·내 승인 대기로 거르기)
+ */
+export const listOpsApprovalRequestsQueryLimitMax = 100;
+
+
+
+export const ListOpsApprovalRequestsQueryParams = zod.object({
+  "kind": zod.array(zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION'])).optional().describe('쉼표로 여럿'),
+  "status": zod.array(zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED'])).optional().describe('쉼표로 여럿'),
+  "awaitingMyApproval": zod.boolean().optional().describe('true면 부른 계정이 지금 승인·반려할 수 있는 업무만(응답 칸 canApprove와 같은 판정)'),
+  "requestedByMe": zod.boolean().optional().describe('true면 부른 계정이 요청한 업무만'),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsApprovalRequestsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAccountCountMin = 0;
+
+export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneTicketCountMin = 0;
+
+export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOnePurchaseCountMin = 0;
+
+
+export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
+
+export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAppealCountsRejectedMin = 0;
+
+export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAppealCountsExpiredMin = 0;
+
+export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
+
+export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAppealCountsPendingMin = 0;
+
+export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
+export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneTargetsMax = 100;
+
+export const listOpsApprovalRequestsResponseItemsItemPayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const ListOpsApprovalRequestsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "approvalId": zod.string().optional(),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "targetRef": zod.string().optional(),
+  "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
+  "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
+  "reasonCode": zod.string().optional(),
+  "reasonText": zod.string().optional(),
+  "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다'),
+  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2),zod.literal(3)]).optional().describe('서버가 정한다'),
+  "approvals": zod.array(zod.string()).optional(),
+  "status": zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED']).optional().describe('승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)'),
+  "dueAt": zod.iso.datetime({"offset":true}).optional(),
+  "fraudAction": zod.union([zod.literal('CANCEL_TICKETS'),zod.literal('RESTRICT'),zod.literal('LIFT_RESTRICTION'),zod.literal(null)]).nullish().describe('FRAUD_ACTION에만. 그 밖의 종류는 null(docs/data.md approval_request.fraud_action)'),
+  "summaryViewedAt": zod.iso.datetime({"offset":true}).nullish().describe('FRAUD_ACTION에만, 읽기 전용. 지금 부른 관리 계정 자신이 이 상세(fraudCaseSummary가 붙은 GET)를 처음 연 시각이다(docs/data.md approval_summary_view.first_viewed_at, 승인자마다 따로). 처음 여는 이번 응답에는 이번 시각이 실린다. 다른 종류면 null이다. 자기 열람 기록이 없는 승인자가 승인하면 409 fraud-summary-not-viewed다(POL-038 ⑪, 자동화된 결정 안내서 pp.7–8의 개입 과정 기록(추천 적용 2026-10-31, ADR-0173)'),
+  "fraudCaseSummary": zod.union([zod.object({
+  "caseId": zod.uuid().optional(),
+  "eventId": zod.string().optional(),
+  "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
+  "accountCount": zod.int().min(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAccountCountMin).optional(),
+  "ticketCount": zod.int().min(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
+  "purchaseCount": zod.int().min(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOnePurchaseCountMin).optional(),
+  "limitPerPerson": zod.int().min(1).optional(),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']).optional().describe('묶음의 점수대'),
+  "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
+  "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
+  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
+  "investigatorOpinion": zod.string().nullish(),
+  "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
+  "appealCounts": zod.object({
+  "accepted": zod.int().min(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
+  "rejected": zod.int().min(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
+  "expired": zod.int().min(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
+  "submitted": zod.int().min(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
+  "pending": zod.int().min(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
+}).optional().describe('계정별 소명 결과의 수. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)'),
+  "snapshotHash": zod.string().regex(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
+  "targets": zod.array(zod.object({
+  "accountId": zod.string().optional(),
+  "ticketIds": zod.array(zod.string()).optional().describe('이 요청에 든 그 계정 결제 표(CANCEL_TICKETS만)'),
+  "holderTicketIds": zod.array(zod.string()).optional().describe('그 가운데 받은 사람(사건 밖 계정)이 가진 표. 조사관이 받은 사람의 진술을 보고 넣은 표다'),
+  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional()
+})).max(listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
+}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(listOpsApprovalRequestsResponseItemsItemPayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
+  "contractTerms": zod.object({
+  "current": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "requestedCommissionRateBp": zod.int().nullish(),
+  "requestedGuaranteeRateBp": zod.int().nullish(),
+  "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
+}).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
+}).describe('승인 업무(POL-038)')).optional(),
+  "nextCursor": zod.string().nullish()
+})
 
 /**
  * POL-038, SCR-046. 승인 업무 상세를 읽는 경로가 없어 2026-10-31에 더했다. 요청자와 그 업무를 승인·반려할 수 있는 역할만 읽고, 그 밖은 없는 업무와 같은 404다(guidelines §12 '개인·거래 기록'). kind FRAUD_ACTION은 그 업무의 요청자와 승인 자격자(요청자가 아니고, PSEUDONYM_HANDLER 지정이 없고 지난 90일 [가정] 안에 거둔 적도 없는 commander)만 200이고, 그 밖(그 사건의 다른 조사관, 가명정보 취급자인 commander, cs_lead 등)은 없는 업무와 같은 404다. 승인 자격은 ops-svc가 identity-svc GetAdminDesignations로 보고, 답이 없으면 자격이 없는 것으로 보아 404로 닫는다. 200에는 늘 fraudCaseSummary(묶음 요약·근거 신호·소명 결과·조사관 의견, 읽기 전용)가 있다(docs/security/authz-matrix.md §3.7, 추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로를 부르지 않고 이것만 보며, 이 열람도 접속기록에 남는다(docs/observability.md §7 invAccess APPROVAL_SUMMARY, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171 결정 7). 처음 열면 서버가 부른 계정의 첫 열람 시각을 ops DB approval_summary_view(approval_id, admin_account_id, first_viewed_at)에 남기고 summaryViewedAt으로 돌려준다. 승인은 그 승인자 자신의 열람 기록이 있어야 받는다(추천 적용 2026-10-31, ADR-0173)
  * @summary 승인 업무 상세(승인자가 판단할 내용, FRAUD_ACTION이면 사건 요약)
  */
-export const GetV1OpsApprovalRequestsApprovalIdParams = zod.object({
+export const GetOpsApprovalRequestParams = zod.object({
   "approvalId": zod.string()
 })
 
-export const getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAccountCountMin = 0;
+export const getOpsApprovalRequestResponseFraudCaseSummaryOneAccountCountMin = 0;
 
-export const getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneTicketCountMin = 0;
+export const getOpsApprovalRequestResponseFraudCaseSummaryOneTicketCountMin = 0;
 
-export const getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOnePurchaseCountMin = 0;
-
-
-export const getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
-
-export const getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
-
-export const getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
-
-export const getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
-
-export const getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
-
-export const getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
-export const getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneTargetsMax = 100;
+export const getOpsApprovalRequestResponseFraudCaseSummaryOnePurchaseCountMin = 0;
 
 
+export const getOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
 
-export const GetV1OpsApprovalRequestsApprovalIdResponse = zod.object({
+export const getOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
+
+export const getOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
+
+export const getOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
+
+export const getOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
+
+export const getOpsApprovalRequestResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
+export const getOpsApprovalRequestResponseFraudCaseSummaryOneTargetsMax = 100;
+
+export const getOpsApprovalRequestResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const GetOpsApprovalRequestResponse = zod.object({
   "approvalId": zod.string().optional(),
   "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
@@ -2057,7 +3587,7 @@ export const GetV1OpsApprovalRequestsApprovalIdResponse = zod.object({
   "reasonCode": zod.string().optional(),
   "reasonText": zod.string().optional(),
   "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다'),
-  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2)]).optional().describe('서버가 정한다'),
+  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2),zod.literal(3)]).optional().describe('서버가 정한다'),
   "approvals": zod.array(zod.string()).optional(),
   "status": zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED']).optional().describe('승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)'),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
@@ -2067,85 +3597,110 @@ export const GetV1OpsApprovalRequestsApprovalIdResponse = zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
-  "accountCount": zod.int().min(getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAccountCountMin).optional(),
-  "ticketCount": zod.int().min(getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
-  "purchaseCount": zod.int().min(getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
+  "accountCount": zod.int().min(getOpsApprovalRequestResponseFraudCaseSummaryOneAccountCountMin).optional(),
+  "ticketCount": zod.int().min(getOpsApprovalRequestResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
+  "purchaseCount": zod.int().min(getOpsApprovalRequestResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
   "limitPerPerson": zod.int().min(1).optional(),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']).optional().describe('묶음의 점수대'),
   "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
   "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
   "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
   "investigatorOpinion": zod.string().nullish(),
   "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
   "appealCounts": zod.object({
-  "accepted": zod.int().min(getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
-  "rejected": zod.int().min(getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
-  "expired": zod.int().min(getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
-  "submitted": zod.int().min(getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
-  "pending": zod.int().min(getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
+  "accepted": zod.int().min(getOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
+  "rejected": zod.int().min(getOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
+  "expired": zod.int().min(getOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
+  "submitted": zod.int().min(getOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
+  "pending": zod.int().min(getOpsApprovalRequestResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
 }).optional().describe('계정별 소명 결과의 수. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)'),
-  "snapshotHash": zod.string().regex(getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
+  "snapshotHash": zod.string().regex(getOpsApprovalRequestResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
   "targets": zod.array(zod.object({
   "accountId": zod.string().optional(),
   "ticketIds": zod.array(zod.string()).optional().describe('이 요청에 든 그 계정 결제 표(CANCEL_TICKETS만)'),
   "holderTicketIds": zod.array(zod.string()).optional().describe('그 가운데 받은 사람(사건 밖 계정)이 가진 표. 조사관이 받은 사람의 진술을 보고 넣은 표다'),
   "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional()
-})).max(getV1OpsApprovalRequestsApprovalIdResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
-}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)')
+})).max(getOpsApprovalRequestResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
+}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(getOpsApprovalRequestResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
+  "contractTerms": zod.object({
+  "current": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "requestedCommissionRateBp": zod.int().nullish(),
+  "requestedGuaranteeRateBp": zod.int().nullish(),
+  "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
+}).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
 }).describe('승인 업무(POL-038)')
 
 /**
  * POL-038. FAILED 상태에서 원인을 고친 뒤 승인자가 다시 부르면(실행 직전 재인증, 처리 기한 안) 같은 대상·금액으로 같은 승인을 다시 실행한다. 승인 ID가 멱등키라 두 번 실행되지 않는다. 새 경로는 두지 않는다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). kind FRAUD_ACTION은 요청자가 아니고 가명정보 취급자(PSEUDONYM_HANDLER) 지정이 없으며 지난 90일 [가정] 안에 그 지정을 거둔 적도 없는 commander만 승인·반려한다. ops-svc는 이때 지정 확인 캐시를 쓰지 않고 identity-svc GetAdminDesignations를 바로 부르며, 지정이 있거나 90일 안에 거둔 기록이 있거나 identity-svc가 답하지 않으면 403 fraud-approver-ineligible이다(추천 적용 2026-10-31, ADR-0171). 승인자는 GET /v1/ops/approval-requests/{approvalId}의 fraudCaseSummary를 보고 재인증한 뒤 승인한다(POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 사람이 실질적으로 결정하도록(자동화된 결정 안내서 pp.7–8) FRAUD_ACTION 승인에는 세 규칙을 더한다(추천 적용 2026-10-31, ADR-0173). ① 승인자가 자기 판단 이유를 본문 reason에 직접 적는다(없으면 422 approval-reason-required). ② 그 승인자가 상세를 연 적이 없으면(summaryViewedAt 없음) 409 fraud-summary-not-viewed다. ③ 계정·표를 빼서 범위를 줄여 승인할 수 있다(excludeAccountIds·excludeTicketIds). 요청 범위 밖 값이거나 다 빼면 422 approval-scope-invalid이고, 다 빼려면 반려한다. 실행은 요청 범위에서 뺀 것을 덜고 한다. 뺀 계정·표는 그 요청에서 반려한 것으로 보고, 뺀 계정의 양도 잠금은 그 계정을 다룬 다른 열린 조치 요청이 없으면 풀린다. 한 번 부를 때 승인 업무 하나만 승인하고, 여러 사건을 한꺼번에 승인하는 경로는 두지 않는다. 다른 종류의 승인에서 본문은 선택이고 reason만 읽으며 범위 줄이기 칸은 받지 않는다(보내면 422 approval-scope-invalid)
  * @summary 승인(요청자 불가, 실행 직전 관리 계정 재인증). 실행 실패(FAILED) 뒤 다시 부르면 다시 실행
  */
-export const PostV1OpsApprovalRequestsApprovalIdApprovalsParams = zod.object({
+export const CreateOpsApprovalRequestApprovalParams = zod.object({
   "approvalId": zod.string()
 })
 
-export const PostV1OpsApprovalRequestsApprovalIdApprovalsHeader = zod.object({
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+export const CreateOpsApprovalRequestApprovalHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)'),
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
-export const postV1OpsApprovalRequestsApprovalIdApprovalsBodyReasonMax = 1000;
+export const createOpsApprovalRequestApprovalBodyReasonMax = 1000;
 
-export const postV1OpsApprovalRequestsApprovalIdApprovalsBodyExcludeAccountIdsMax = 100;
+export const createOpsApprovalRequestApprovalBodyExcludeAccountIdsMax = 100;
 
-export const postV1OpsApprovalRequestsApprovalIdApprovalsBodyExcludeTicketIdsMax = 500;
+export const createOpsApprovalRequestApprovalBodyExcludeTicketIdsMax = 500;
 
 
 
-export const PostV1OpsApprovalRequestsApprovalIdApprovalsBody = zod.object({
-  "reason": zod.string().min(1).max(postV1OpsApprovalRequestsApprovalIdApprovalsBodyReasonMax).optional().describe('승인자의 판단 이유(1~1000자). kind FRAUD_ACTION이면 필수이고 없으면 422 approval-reason-required다. 요청자의 사유를 그대로 옮기지 말고 자기 판단을 적는다(화면 안내)'),
-  "excludeAccountIds": zod.array(zod.string()).max(postV1OpsApprovalRequestsApprovalIdApprovalsBodyExcludeAccountIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+export const CreateOpsApprovalRequestApprovalBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsApprovalRequestApprovalBodyReasonMax).optional().describe('승인자의 판단 이유(1~1000자). kind FRAUD_ACTION이면 필수이고 없으면 422 approval-reason-required다. 요청자의 사유를 그대로 옮기지 말고 자기 판단을 적는다(화면 안내)'),
+  "excludeAccountIds": zod.array(zod.string()).max(createOpsApprovalRequestApprovalBodyExcludeAccountIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('FRAUD_ACTION만. 요청 범위에서 빼고 승인할 계정. 요청 범위 밖이면 422 approval-scope-invalid'),
-  "excludeTicketIds": zod.array(zod.string()).max(postV1OpsApprovalRequestsApprovalIdApprovalsBodyExcludeTicketIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  "excludeTicketIds": zod.array(zod.string()).max(createOpsApprovalRequestApprovalBodyExcludeTicketIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('FRAUD_ACTION의 CANCEL_TICKETS만. 요청 범위에서 빼고 승인할 표. 요청 범위 밖이면 422 approval-scope-invalid, 계정·표를 다 빼면 같은 422(그때는 반려한다)')
 }).strict().describe('승인 본문(POST /v1/ops/approval-requests/{approvalId}/approvals, POL-038 ⑪). FRAUD_ACTION에서 승인자가 실질적으로 결정했음을 남기는 칸이다. 승인자가 직접 적은 판단 이유와 뺀 계정·표는 승인 기록(docs/data.md approval_vote)과 사건 기록에 남는다(추천 적용 2026-10-31, ADR-0173)')
 
-export const postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAccountCountMin = 0;
+export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAccountCountMin = 0;
 
-export const postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneTicketCountMin = 0;
+export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneTicketCountMin = 0;
 
-export const postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOnePurchaseCountMin = 0;
-
-
-export const postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
-
-export const postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
-
-export const postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
-
-export const postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
-
-export const postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
-
-export const postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
-export const postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneTargetsMax = 100;
+export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOnePurchaseCountMin = 0;
 
 
+export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
 
-export const PostV1OpsApprovalRequestsApprovalIdApprovalsResponse = zod.object({
+export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
+
+export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
+
+export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
+
+export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
+
+export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneTargetsMax = 100;
+
+export const createOpsApprovalRequestApprovalResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const CreateOpsApprovalRequestApprovalResponse = zod.object({
   "approvalId": zod.string().optional(),
   "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
@@ -2154,7 +3709,7 @@ export const PostV1OpsApprovalRequestsApprovalIdApprovalsResponse = zod.object({
   "reasonCode": zod.string().optional(),
   "reasonText": zod.string().optional(),
   "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다'),
-  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2)]).optional().describe('서버가 정한다'),
+  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2),zod.literal(3)]).optional().describe('서버가 정한다'),
   "approvals": zod.array(zod.string()).optional(),
   "status": zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED']).optional().describe('승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)'),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
@@ -2164,81 +3719,113 @@ export const PostV1OpsApprovalRequestsApprovalIdApprovalsResponse = zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
-  "accountCount": zod.int().min(postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAccountCountMin).optional(),
-  "ticketCount": zod.int().min(postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
-  "purchaseCount": zod.int().min(postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
+  "accountCount": zod.int().min(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAccountCountMin).optional(),
+  "ticketCount": zod.int().min(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
+  "purchaseCount": zod.int().min(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
   "limitPerPerson": zod.int().min(1).optional(),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']).optional().describe('묶음의 점수대'),
   "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
   "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
   "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
   "investigatorOpinion": zod.string().nullish(),
   "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
   "appealCounts": zod.object({
-  "accepted": zod.int().min(postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
-  "rejected": zod.int().min(postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
-  "expired": zod.int().min(postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
-  "submitted": zod.int().min(postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
-  "pending": zod.int().min(postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
+  "accepted": zod.int().min(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
+  "rejected": zod.int().min(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
+  "expired": zod.int().min(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
+  "submitted": zod.int().min(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
+  "pending": zod.int().min(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
 }).optional().describe('계정별 소명 결과의 수. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)'),
-  "snapshotHash": zod.string().regex(postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
+  "snapshotHash": zod.string().regex(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
   "targets": zod.array(zod.object({
   "accountId": zod.string().optional(),
   "ticketIds": zod.array(zod.string()).optional().describe('이 요청에 든 그 계정 결제 표(CANCEL_TICKETS만)'),
   "holderTicketIds": zod.array(zod.string()).optional().describe('그 가운데 받은 사람(사건 밖 계정)이 가진 표. 조사관이 받은 사람의 진술을 보고 넣은 표다'),
   "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional()
-})).max(postV1OpsApprovalRequestsApprovalIdApprovalsResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
-}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)')
+})).max(createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
+}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsApprovalRequestApprovalResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
+  "contractTerms": zod.object({
+  "current": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "requestedCommissionRateBp": zod.int().nullish(),
+  "requestedGuaranteeRateBp": zod.int().nullish(),
+  "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
+}).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
 }).describe('승인 업무(POL-038)')
 
 /**
  * POL-038. 허용 역할 [가정]: 반려(docs/planning/03 §2.10 T5)를 누가 하는지 정본에 없어, 승인 업무를 승인할 수 있는 역할(cs_lead·commander)로 두고 서버가 그 업무에 필요한 승인자 역할인지와 요청자가 아닌지를 본다(추천 적용 2026-10-30, docs/security/authz-matrix.md §5.5). FRAUD_ACTION의 반려 사유는 승인자가 직접 적은 판단 이유로 사건 기록에 남고, 반려되면 그 계정에 다른 열린 조치 요청이 없을 때 양도 잠금이 풀린다(추천 적용 2026-10-31, ADR-0173)
  * @summary 반려(사유 필수)
  */
-export const PostV1OpsApprovalRequestsApprovalIdRejectionsParams = zod.object({
+export const CreateOpsApprovalRequestRejectionParams = zod.object({
   "approvalId": zod.string()
 })
 
-export const PostV1OpsApprovalRequestsApprovalIdRejectionsBody = zod.object({
-  "reason": zod.string()
+export const CreateOpsApprovalRequestRejectionHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
 })
 
-export const PostV1OpsApprovalRequestsApprovalIdRejectionsResponse = zod.unknown()
+export const CreateOpsApprovalRequestRejectionBody = zod.object({
+  "reason": zod.string()
+}).strict()
+
+export const CreateOpsApprovalRequestRejectionResponse = zod.unknown()
 
 /**
  * POL-038 공통, docs/planning/03 §2.10. REQUESTED·PENDING_APPROVAL·ESCALATED에서만 WITHDRAWN으로 바꾼다. 이미 철회·만료된 요청이면 그대로 성공한다(추천 적용 2026-10-28, 기술 검토 낮음-087)
  * @summary 요청 철회(요청자만, 승인 전, 사유 필수)
  */
-export const PostV1OpsApprovalRequestsApprovalIdWithdrawalsParams = zod.object({
+export const CreateOpsApprovalRequestWithdrawalParams = zod.object({
   "approvalId": zod.string()
 })
 
-export const PostV1OpsApprovalRequestsApprovalIdWithdrawalsBody = zod.object({
-  "reason": zod.string()
+export const CreateOpsApprovalRequestWithdrawalHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
 })
 
-export const postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAccountCountMin = 0;
+export const CreateOpsApprovalRequestWithdrawalBody = zod.object({
+  "reason": zod.string()
+}).strict()
 
-export const postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneTicketCountMin = 0;
+export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAccountCountMin = 0;
 
-export const postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOnePurchaseCountMin = 0;
+export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneTicketCountMin = 0;
 
-
-export const postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
-
-export const postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
-
-export const postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
-
-export const postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
-
-export const postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
-
-export const postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
-export const postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneTargetsMax = 100;
+export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOnePurchaseCountMin = 0;
 
 
+export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
 
-export const PostV1OpsApprovalRequestsApprovalIdWithdrawalsResponse = zod.object({
+export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
+
+export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
+
+export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
+
+export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
+
+export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneTargetsMax = 100;
+
+export const createOpsApprovalRequestWithdrawalResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const CreateOpsApprovalRequestWithdrawalResponse = zod.object({
   "approvalId": zod.string().optional(),
   "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
@@ -2247,7 +3834,7 @@ export const PostV1OpsApprovalRequestsApprovalIdWithdrawalsResponse = zod.object
   "reasonCode": zod.string().optional(),
   "reasonText": zod.string().optional(),
   "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다'),
-  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2)]).optional().describe('서버가 정한다'),
+  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2),zod.literal(3)]).optional().describe('서버가 정한다'),
   "approvals": zod.array(zod.string()).optional(),
   "status": zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED']).optional().describe('승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)'),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
@@ -2257,56 +3844,79 @@ export const PostV1OpsApprovalRequestsApprovalIdWithdrawalsResponse = zod.object
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
-  "accountCount": zod.int().min(postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAccountCountMin).optional(),
-  "ticketCount": zod.int().min(postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
-  "purchaseCount": zod.int().min(postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
+  "accountCount": zod.int().min(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAccountCountMin).optional(),
+  "ticketCount": zod.int().min(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
+  "purchaseCount": zod.int().min(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
   "limitPerPerson": zod.int().min(1).optional(),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']).optional().describe('묶음의 점수대'),
   "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
   "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
   "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
   "investigatorOpinion": zod.string().nullish(),
   "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
   "appealCounts": zod.object({
-  "accepted": zod.int().min(postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
-  "rejected": zod.int().min(postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
-  "expired": zod.int().min(postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
-  "submitted": zod.int().min(postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
-  "pending": zod.int().min(postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
+  "accepted": zod.int().min(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
+  "rejected": zod.int().min(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
+  "expired": zod.int().min(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
+  "submitted": zod.int().min(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
+  "pending": zod.int().min(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
 }).optional().describe('계정별 소명 결과의 수. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)'),
-  "snapshotHash": zod.string().regex(postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
+  "snapshotHash": zod.string().regex(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
   "targets": zod.array(zod.object({
   "accountId": zod.string().optional(),
   "ticketIds": zod.array(zod.string()).optional().describe('이 요청에 든 그 계정 결제 표(CANCEL_TICKETS만)'),
   "holderTicketIds": zod.array(zod.string()).optional().describe('그 가운데 받은 사람(사건 밖 계정)이 가진 표. 조사관이 받은 사람의 진술을 보고 넣은 표다'),
   "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional()
-})).max(postV1OpsApprovalRequestsApprovalIdWithdrawalsResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
-}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)')
+})).max(createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
+}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsApprovalRequestWithdrawalResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
+  "contractTerms": zod.object({
+  "current": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "requestedCommissionRateBp": zod.int().nullish(),
+  "requestedGuaranteeRateBp": zod.int().nullish(),
+  "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
+}).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
 }).describe('승인 업무(POL-038)')
 
 /**
  * FR-071, docs/features/forensic-replay.md. 예전 초안 이름 /v1/forensics/exports를 이 이름으로 바꿔 넣었다(추천 적용 2026-10-31, ADR-0171 결정 2). 개인정보 보호책임자가 가명정보 취급자(PSEUDONYM_HANDLER)로 지정한 commander만 부른다(서버가 요청마다 지정 확인, 없으면 403 pseudonym-handler-required). 분석 실버의 회차 가명 사건만 읽고(an_forensic_reader) 조사 저장소 inv는 읽지 못한다. 결과는 다음 회차 봇 판정 규칙 개선에만 쓰고 개인에게 조치하는 데 쓰지 않는다(개인정보 보호법 §28의5). 시간창은 오픈 뒤 30분 [가정] 안, 회차는 실버 보존 기간(90일) 안, 계정당 하루 5회 [가정]이다. 이 갈래는 과학적 연구로, 가명 사건으로 가설을 세우고 다시 재생하며 분석하는 데까지다. 그림자 실행(trust-svc가 실명 세션에 다른 판의 판정을 함께 남기는 운영 처리, POL-006)은 이 갈래가 아니다. 결과는 규칙 값만 내고 세션·기기 목록을 차단 목록으로 넘기지 않는다. 가명처리 적정성 검토 결과서가 승인되기 전이거나, 열 허용 목록·행동 요약·외부 제공이 바뀌어 다시 검토하는 동안에는 403 pseudonymization-review-pending이다. 내보낼 때마다 pseudonymization_log에 목적 SCIENTIFIC_RESEARCH로 남는다(법률 확인 31번(추천 적용 2026-10-31, ADR-0173))
  * @summary 연구 갈래 리플레이 내보내기 만들기(회차 가명 사건, 가명정보 취급자만)
  */
-export const PostV1OpsResearchExportsHeader = zod.object({
+export const CreateOpsResearchExportHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsResearchExportsBodyFromMsMin = 0;
+export const createOpsResearchExportBodyFromMsMin = 0;
 
-export const postV1OpsResearchExportsBodyToMsMin = 0;
+export const createOpsResearchExportBodyToMsMin = 0;
 
-export const postV1OpsResearchExportsBodyReasonMax = 500;
+export const createOpsResearchExportBodyReasonMax = 500;
 
 
 
-export const PostV1OpsResearchExportsBody = zod.object({
+export const CreateOpsResearchExportBody = zod.object({
   "eventId": zod.string(),
-  "fromMs": zod.int().min(postV1OpsResearchExportsBodyFromMsMin).describe('오픈 기준 시작(밀리초)'),
-  "toMs": zod.int().min(postV1OpsResearchExportsBodyToMsMin).describe('오픈 기준 끝. 시간창은 30분 [가정] 이하'),
-  "reason": zod.string().min(1).max(postV1OpsResearchExportsBodyReasonMax)
+  "fromMs": zod.int().min(createOpsResearchExportBodyFromMsMin).describe('오픈 기준 시작(밀리초)'),
+  "toMs": zod.int().min(createOpsResearchExportBodyToMsMin).describe('오픈 기준 끝. 시간창은 30분 [가정] 이하'),
+  "reason": zod.string().min(1).max(createOpsResearchExportBodyReasonMax)
 }).strict().describe('연구 갈래 내보내기 본문(회차 가명 사건, docs/features/forensic-replay.md. 예전 초안 이름은 /v1/forensics/exports였다). 목적은 과학적 연구(봇 판정 규칙의 탐지율·사람 오탐률 개선)이고 가명정보 처리 기록(pseudonymization_log)에 목적 SCIENTIFIC_RESEARCH로 통계작성(STATISTICS)과 나눠 남는다(추천 적용 2026-10-31, ADR-0173)')
 
-export const PostV1OpsResearchExportsResponse = zod.object({
+export const CreateOpsResearchExportResponse = zod.object({
   "exportId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
   "status": zod.enum(['PENDING', 'READY', 'FAILED']).optional(),
@@ -2317,38 +3927,46 @@ export const PostV1OpsResearchExportsResponse = zod.object({
  * FR-071. READY이면 200 Apache Arrow IPC 파일을 흘려보내고 서버에 남기지 않는다. Cache-Control no-store, Content-Disposition 없음, Sec-Fetch-Mode navigate면 403, Sec-Fetch-Site same-origin인 fetch만 받는다(가명정보 파일이 디스크에 저장되지 않게, 추천 적용 2026-10-28 기술 검토 낮음-051을 이어받음). 아직 만드는 중이면 409 research-export-not-ready와 Retry-After다(추천 적용 2026-10-31, ADR-0171)
  * @summary 연구 갈래 리플레이 파일 받기(만든 계정의 세션만)
  */
-export const GetV1OpsResearchExportsExportIdParams = zod.object({
+export const GetOpsResearchExportParams = zod.object({
   "exportId": zod.uuid()
 })
 
-export const GetV1OpsResearchExportsExportIdResponse = zod.unknown()
+export const GetOpsResearchExportResponse = zod.unknown()
 
 /**
- * FR-055, POL-038. 파트너 요청을 기다리지 않고 commander가 회차 취소를 요청한다. 판매 중지(docs/planning/03 §2.14)된 공연의 회차만 받는다. 그 뒤 판정·판정자 외 1인 승인·일괄 환불은 파트너 요청과 같다(docs/planning/03 §2.11, 추천 적용 2026-10-28, ADR-0123)
+ * FR-055, POL-038. 파트너 요청을 기다리지 않고 commander가 회차 취소를 요청한다. 판매 중지(docs/planning/03 §2.14)된 공연의 회차만 받는다. 그 뒤 판정·판정자 외 1인 승인·일괄 환불은 파트너 요청과 같다(docs/planning/03 §2.11, 추천 적용 2026-10-28, ADR-0123). 재인증 토큰은 act APPROVAL·패스키이고 회차 취소 확정과 같은 검증기로 본다. 판매 중지 여부는 core-svc 공연의 판매 중지(LCH-090) 전까지 ops-svc 명령 기록(그 회차의 마지막 SUCCEEDED SALE_STOP·SALE_RESUME)으로 본다. 접수하면 CS 처리함 '판정 대기' 건이 생긴다(추천 적용 2026-11-16, BUILD_ORDER GAT-110, docs/features/transfer-refund.md §5 '요청 두 길')
  * @summary 판매 중지된 공연의 회차 취소 요청(commander)
  */
-export const PostV1OpsEventCancellationsHeader = zod.object({
+export const CreateOpsEventCancellationHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)'),
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
-export const PostV1OpsEventCancellationsBody = zod.object({
+export const CreateOpsEventCancellationBody = zod.object({
   "eventId": zod.string(),
   "kind": zod.enum(['CANCEL']).optional().describe('취소만 받는다. 연기는 파트너가 요청한다'),
   "reason": zod.string()
-})
+}).strict()
 
-export const postV1OpsEventCancellationsResponseFanNoticeReasonMax = 200;
+export const createOpsEventCancellationResponseFanNoticeReasonMax = 200;
+
+export const createOpsEventCancellationResponseProgressAccountPendingMin = 0;
+
+export const createOpsEventCancellationResponseProgressPerPgItemResumeCallsMin = 0;
+
+export const createOpsEventCancellationResponseProgressPerPgItemResumeFailuresMin = 0;
+
+export const createOpsEventCancellationResponseProgressPerPgItemResumeFailureRateBpMin = 0;
 
 
 
-export const PostV1OpsEventCancellationsResponse = zod.object({
+export const CreateOpsEventCancellationResponse = zod.object({
   "requestId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "kind": zod.enum(['CANCEL', 'POSTPONE']).optional(),
   "status": zod.enum(['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED', 'REJECTED']).optional().describe('REFUND_WINDOW는 연기(POSTPONE) 확정 뒤 바뀐 공연 시작 전까지 환급 신청을 받는 때(docs/planning/03 §2.11, 기술 검토 중간-044)'),
   "fault": zod.enum(['ORGANIZER', 'FORCE_MAJEURE', 'CONTENT_CHANGE']).optional(),
-  "fanNoticeReason": zod.string().max(postV1OpsEventCancellationsResponseFanNoticeReasonMax).optional().describe('팬 통지의 사유 요약(200자 [가정], 판정자가 통지 문안 미리보기에서 씀, docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(ADR-0062)'),
+  "fanNoticeReason": zod.string().max(createOpsEventCancellationResponseFanNoticeReasonMax).optional().describe('팬 통지의 사유 요약(200자 [가정], 판정자가 통지 문안 미리보기에서 씀, docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(ADR-0062)'),
   "dryRun": zod.looseObject({
 
 }).optional().describe('대상 주문 수, 환급 총액, 배상 대상 수와 총액, 결제사별 건수와 예상 소요 시간'),
@@ -2356,46 +3974,159 @@ export const PostV1OpsEventCancellationsResponse = zod.object({
   "total": zod.int().optional(),
   "done": zod.int().optional(),
   "failed": zod.int().optional(),
+  "accountPending": zod.int().min(createOpsEventCancellationResponseProgressAccountPendingMin).optional().describe('가상계좌 결제라 환불 계좌를 기다리는 항목 수(ACCOUNT_PENDING, 다시 보내지 않고 COMPLETED 셈에서는 끝난 항목). 있을 때만 싣고 결제사별 몫에는 없다(docs/features/payment.md §6 \'계좌 대기\', 추천 적용 2026-11-19, BAT-420-rest 리뷰 반영 RV-05, R-T40 ⑤)'),
   "perPg": zod.array(zod.object({
   "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
   "state": zod.enum(['RUNNING', 'PAUSED', 'COMPLETED']).optional(),
-  "pauseReason": zod.union([zod.literal('AUTO_FAILURE_RATE'),zod.literal('AUTO_CONSECUTIVE_FAILURES'),zod.literal('AUTO_CIRCUIT_OPEN'),zod.literal('AUTO_REJECT_RATE'),zod.literal('MANUAL'),zod.literal(null)]).nullish().describe('PAUSED일 때만. AUTO_로 시작하면 스스로 멈춤'),
+  "pauseReason": zod.union([zod.literal('AUTO_FAILURE_RATE'),zod.literal('AUTO_FAILED_AMOUNT'),zod.literal('AUTO_CONSECUTIVE_FAILURES'),zod.literal('AUTO_CIRCUIT_OPEN'),zod.literal('AUTO_REJECT_RATE'),zod.literal('MANUAL'),zod.literal(null)]).nullish().describe('PAUSED일 때만. AUTO_로 시작하면 스스로 멈춤'),
   "done": zod.int().optional(),
   "failed": zod.int().optional(),
+  "resume": zod.object({
+  "circuitState": zod.union([zod.literal('closed'),zod.literal('half_open'),zod.literal('open'),zod.literal(null)]).nullish(),
+  "calls": zod.int().min(createOpsEventCancellationResponseProgressPerPgItemResumeCallsMin).optional(),
+  "failures": zod.int().min(createOpsEventCancellationResponseProgressPerPgItemResumeFailuresMin).optional(),
+  "failureRateBp": zod.int().min(createOpsEventCancellationResponseProgressPerPgItemResumeFailureRateBpMin).nullish(),
+  "windowSeconds": zod.literal(300).optional(),
+  "state": zod.enum(['ELIGIBLE', 'NO_SAMPLE', 'FAILURE_RATE_HIGH', 'CIRCUIT_OPEN', 'CIRCUIT_UNAVAILABLE']).optional()
+}).optional().describe('SCR-047 결제사 몫의 재개 조건(F-07-15 I-06). calls=0이면 NO_SAMPLE, 서킷 open은 CIRCUIT_OPEN, 서킷을 읽지 못하면 CIRCUIT_UNAVAILABLE, 실패율 500bp 이상은 FAILURE_RATE_HIGH, 그 밖은 ELIGIBLE'),
   "unknown": zod.int().optional().describe('결과 모름으로 재시도 큐에 있는 건')
-})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)')
-}).optional()
+})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)'),
+  "onsaleDeferral": zod.object({
+  "since": zod.iso.datetime({"offset":true}),
+  "until": zod.iso.datetime({"offset":true})
+}).optional().describe('온세일 윈도우 미룸(지금 미루는 중일 때만 싣는다, transfer-refund §5 \'관제 진행률에 싣기\', R-T53 ⑫). since는 미룸 시작, until은 다시 볼 시각. 파트너 응답에는 싣지 않는다')
+}).optional(),
+  "promoterId": zod.string().optional(),
+  "title": zod.string().optional().describe('공연 제목'),
+  "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
+  "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
+  "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
+  "newStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('연기일 때 바뀐 공연 시작 시각'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "judgedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional().describe('판정한 commander. 관제 GET에만 싣고 파트너 응답에는 싣지 않는다')
 }).describe('회차 취소 요청(ADR-0046 결정 4)')
 
 /**
- * FR-055, POL-038. 요청 접수 뒤 1영업일 안
+ * FR-055, POL-038, SCR-047, docs/planning/03 §3 '회차 취소·연기 요청·판정·확정' 행(viewer·CS는 읽기), ADR-0100. 목록 항목에는 dryRun과 progress.perPg를 싣지 않는다. 정렬은 요청 시각 최신순 [가정]. Cache-Control: no-store
+ * @summary 회차 취소·연기 요청 목록
+ */
+export const listOpsEventCancellationsQueryLimitMax = 100;
+
+
+
+export const ListOpsEventCancellationsQueryParams = zod.object({
+  "eventId": zod.string().optional(),
+  "status": zod.array(zod.enum(['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED', 'REJECTED'])).optional().describe('쉼표로 여럿'),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsEventCancellationsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const listOpsEventCancellationsResponseItemsItemFanNoticeReasonMax = 200;
+
+export const listOpsEventCancellationsResponseItemsItemProgressAccountPendingMin = 0;
+
+export const listOpsEventCancellationsResponseItemsItemProgressPerPgItemResumeCallsMin = 0;
+
+export const listOpsEventCancellationsResponseItemsItemProgressPerPgItemResumeFailuresMin = 0;
+
+export const listOpsEventCancellationsResponseItemsItemProgressPerPgItemResumeFailureRateBpMin = 0;
+
+
+
+export const ListOpsEventCancellationsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "requestId": zod.string().optional(),
+  "eventId": zod.string().optional(),
+  "kind": zod.enum(['CANCEL', 'POSTPONE']).optional(),
+  "status": zod.enum(['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED', 'REJECTED']).optional().describe('REFUND_WINDOW는 연기(POSTPONE) 확정 뒤 바뀐 공연 시작 전까지 환급 신청을 받는 때(docs/planning/03 §2.11, 기술 검토 중간-044)'),
+  "fault": zod.enum(['ORGANIZER', 'FORCE_MAJEURE', 'CONTENT_CHANGE']).optional(),
+  "fanNoticeReason": zod.string().max(listOpsEventCancellationsResponseItemsItemFanNoticeReasonMax).optional().describe('팬 통지의 사유 요약(200자 [가정], 판정자가 통지 문안 미리보기에서 씀, docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(ADR-0062)'),
+  "dryRun": zod.looseObject({
+
+}).optional().describe('대상 주문 수, 환급 총액, 배상 대상 수와 총액, 결제사별 건수와 예상 소요 시간'),
+  "progress": zod.object({
+  "total": zod.int().optional(),
+  "done": zod.int().optional(),
+  "failed": zod.int().optional(),
+  "accountPending": zod.int().min(listOpsEventCancellationsResponseItemsItemProgressAccountPendingMin).optional().describe('가상계좌 결제라 환불 계좌를 기다리는 항목 수(ACCOUNT_PENDING, 다시 보내지 않고 COMPLETED 셈에서는 끝난 항목). 있을 때만 싣고 결제사별 몫에는 없다(docs/features/payment.md §6 \'계좌 대기\', 추천 적용 2026-11-19, BAT-420-rest 리뷰 반영 RV-05, R-T40 ⑤)'),
+  "perPg": zod.array(zod.object({
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "state": zod.enum(['RUNNING', 'PAUSED', 'COMPLETED']).optional(),
+  "pauseReason": zod.union([zod.literal('AUTO_FAILURE_RATE'),zod.literal('AUTO_FAILED_AMOUNT'),zod.literal('AUTO_CONSECUTIVE_FAILURES'),zod.literal('AUTO_CIRCUIT_OPEN'),zod.literal('AUTO_REJECT_RATE'),zod.literal('MANUAL'),zod.literal(null)]).nullish().describe('PAUSED일 때만. AUTO_로 시작하면 스스로 멈춤'),
+  "done": zod.int().optional(),
+  "failed": zod.int().optional(),
+  "resume": zod.object({
+  "circuitState": zod.union([zod.literal('closed'),zod.literal('half_open'),zod.literal('open'),zod.literal(null)]).nullish(),
+  "calls": zod.int().min(listOpsEventCancellationsResponseItemsItemProgressPerPgItemResumeCallsMin).optional(),
+  "failures": zod.int().min(listOpsEventCancellationsResponseItemsItemProgressPerPgItemResumeFailuresMin).optional(),
+  "failureRateBp": zod.int().min(listOpsEventCancellationsResponseItemsItemProgressPerPgItemResumeFailureRateBpMin).nullish(),
+  "windowSeconds": zod.literal(300).optional(),
+  "state": zod.enum(['ELIGIBLE', 'NO_SAMPLE', 'FAILURE_RATE_HIGH', 'CIRCUIT_OPEN', 'CIRCUIT_UNAVAILABLE']).optional()
+}).optional().describe('SCR-047 결제사 몫의 재개 조건(F-07-15 I-06). calls=0이면 NO_SAMPLE, 서킷 open은 CIRCUIT_OPEN, 서킷을 읽지 못하면 CIRCUIT_UNAVAILABLE, 실패율 500bp 이상은 FAILURE_RATE_HIGH, 그 밖은 ELIGIBLE'),
+  "unknown": zod.int().optional().describe('결과 모름으로 재시도 큐에 있는 건')
+})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)'),
+  "onsaleDeferral": zod.object({
+  "since": zod.iso.datetime({"offset":true}),
+  "until": zod.iso.datetime({"offset":true})
+}).optional().describe('온세일 윈도우 미룸(지금 미루는 중일 때만 싣는다, transfer-refund §5 \'관제 진행률에 싣기\', R-T53 ⑫). since는 미룸 시작, until은 다시 볼 시각. 파트너 응답에는 싣지 않는다')
+}).optional(),
+  "promoterId": zod.string().optional(),
+  "title": zod.string().optional().describe('공연 제목'),
+  "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
+  "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
+  "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
+  "newStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('연기일 때 바뀐 공연 시작 시각'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "judgedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional().describe('판정한 commander. 관제 GET에만 싣고 파트너 응답에는 싣지 않는다')
+}).describe('회차 취소 요청(ADR-0046 결정 4)')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * FR-055, POL-038. 요청 접수 뒤 1영업일 안. 판정을 JUDGED로 저장한 뒤 purchase-svc PreviewEventRefund로 미리보기를 계산해 dryRun에 쓰고 PENDING_APPROVAL로 둔다(T3·T5). 대상 주문 수는 주문 단위다. REQUESTED·JUDGED·PENDING_APPROVAL에서 다시 판정할 수 있고 그때마다 미리보기를 새로 계산한다(추천 적용 2026-11-16, BUILD_ORDER GAT-110, docs/features/transfer-refund.md §5 '판정·미리보기·확정의 차례')
  * @summary 귀책 판정(commander)과 미리보기 계산
  */
-export const PostV1OpsEventCancellationsRequestIdJudgementParams = zod.object({
+export const CreateOpsEventCancellationJudgementParams = zod.object({
   "requestId": zod.string()
 })
 
-export const postV1OpsEventCancellationsRequestIdJudgementBodyFanNoticeReasonMax = 200;
+export const createOpsEventCancellationJudgementBodyFanNoticeReasonMax = 200;
 
 
 
-export const PostV1OpsEventCancellationsRequestIdJudgementBody = zod.object({
+export const CreateOpsEventCancellationJudgementBody = zod.object({
   "fault": zod.enum(['ORGANIZER', 'FORCE_MAJEURE', 'CONTENT_CHANGE']),
   "reason": zod.string(),
-  "fanNoticeReason": zod.string().max(postV1OpsEventCancellationsRequestIdJudgementBodyFanNoticeReasonMax).describe('팬 통지의 사유 요약(200자 [가정], docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(추천 적용 2026-10-14, ADR-0062)')
-})
+  "fanNoticeReason": zod.string().max(createOpsEventCancellationJudgementBodyFanNoticeReasonMax).describe('팬 통지의 사유 요약(200자 [가정], docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(추천 적용 2026-10-14, ADR-0062)')
+}).strict()
 
-export const postV1OpsEventCancellationsRequestIdJudgementResponseFanNoticeReasonMax = 200;
+export const createOpsEventCancellationJudgementResponseFanNoticeReasonMax = 200;
+
+export const createOpsEventCancellationJudgementResponseProgressAccountPendingMin = 0;
+
+export const createOpsEventCancellationJudgementResponseProgressPerPgItemResumeCallsMin = 0;
+
+export const createOpsEventCancellationJudgementResponseProgressPerPgItemResumeFailuresMin = 0;
+
+export const createOpsEventCancellationJudgementResponseProgressPerPgItemResumeFailureRateBpMin = 0;
 
 
 
-export const PostV1OpsEventCancellationsRequestIdJudgementResponse = zod.object({
+export const CreateOpsEventCancellationJudgementResponse = zod.object({
   "requestId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "kind": zod.enum(['CANCEL', 'POSTPONE']).optional(),
   "status": zod.enum(['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED', 'REJECTED']).optional().describe('REFUND_WINDOW는 연기(POSTPONE) 확정 뒤 바뀐 공연 시작 전까지 환급 신청을 받는 때(docs/planning/03 §2.11, 기술 검토 중간-044)'),
   "fault": zod.enum(['ORGANIZER', 'FORCE_MAJEURE', 'CONTENT_CHANGE']).optional(),
-  "fanNoticeReason": zod.string().max(postV1OpsEventCancellationsRequestIdJudgementResponseFanNoticeReasonMax).optional().describe('팬 통지의 사유 요약(200자 [가정], 판정자가 통지 문안 미리보기에서 씀, docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(ADR-0062)'),
+  "fanNoticeReason": zod.string().max(createOpsEventCancellationJudgementResponseFanNoticeReasonMax).optional().describe('팬 통지의 사유 요약(200자 [가정], 판정자가 통지 문안 미리보기에서 씀, docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(ADR-0062)'),
   "dryRun": zod.looseObject({
 
 }).optional().describe('대상 주문 수, 환급 총액, 배상 대상 수와 총액, 결제사별 건수와 예상 소요 시간'),
@@ -2403,69 +4134,102 @@ export const PostV1OpsEventCancellationsRequestIdJudgementResponse = zod.object(
   "total": zod.int().optional(),
   "done": zod.int().optional(),
   "failed": zod.int().optional(),
+  "accountPending": zod.int().min(createOpsEventCancellationJudgementResponseProgressAccountPendingMin).optional().describe('가상계좌 결제라 환불 계좌를 기다리는 항목 수(ACCOUNT_PENDING, 다시 보내지 않고 COMPLETED 셈에서는 끝난 항목). 있을 때만 싣고 결제사별 몫에는 없다(docs/features/payment.md §6 \'계좌 대기\', 추천 적용 2026-11-19, BAT-420-rest 리뷰 반영 RV-05, R-T40 ⑤)'),
   "perPg": zod.array(zod.object({
   "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
   "state": zod.enum(['RUNNING', 'PAUSED', 'COMPLETED']).optional(),
-  "pauseReason": zod.union([zod.literal('AUTO_FAILURE_RATE'),zod.literal('AUTO_CONSECUTIVE_FAILURES'),zod.literal('AUTO_CIRCUIT_OPEN'),zod.literal('AUTO_REJECT_RATE'),zod.literal('MANUAL'),zod.literal(null)]).nullish().describe('PAUSED일 때만. AUTO_로 시작하면 스스로 멈춤'),
+  "pauseReason": zod.union([zod.literal('AUTO_FAILURE_RATE'),zod.literal('AUTO_FAILED_AMOUNT'),zod.literal('AUTO_CONSECUTIVE_FAILURES'),zod.literal('AUTO_CIRCUIT_OPEN'),zod.literal('AUTO_REJECT_RATE'),zod.literal('MANUAL'),zod.literal(null)]).nullish().describe('PAUSED일 때만. AUTO_로 시작하면 스스로 멈춤'),
   "done": zod.int().optional(),
   "failed": zod.int().optional(),
+  "resume": zod.object({
+  "circuitState": zod.union([zod.literal('closed'),zod.literal('half_open'),zod.literal('open'),zod.literal(null)]).nullish(),
+  "calls": zod.int().min(createOpsEventCancellationJudgementResponseProgressPerPgItemResumeCallsMin).optional(),
+  "failures": zod.int().min(createOpsEventCancellationJudgementResponseProgressPerPgItemResumeFailuresMin).optional(),
+  "failureRateBp": zod.int().min(createOpsEventCancellationJudgementResponseProgressPerPgItemResumeFailureRateBpMin).nullish(),
+  "windowSeconds": zod.literal(300).optional(),
+  "state": zod.enum(['ELIGIBLE', 'NO_SAMPLE', 'FAILURE_RATE_HIGH', 'CIRCUIT_OPEN', 'CIRCUIT_UNAVAILABLE']).optional()
+}).optional().describe('SCR-047 결제사 몫의 재개 조건(F-07-15 I-06). calls=0이면 NO_SAMPLE, 서킷 open은 CIRCUIT_OPEN, 서킷을 읽지 못하면 CIRCUIT_UNAVAILABLE, 실패율 500bp 이상은 FAILURE_RATE_HIGH, 그 밖은 ELIGIBLE'),
   "unknown": zod.int().optional().describe('결과 모름으로 재시도 큐에 있는 건')
-})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)')
-}).optional()
+})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)'),
+  "onsaleDeferral": zod.object({
+  "since": zod.iso.datetime({"offset":true}),
+  "until": zod.iso.datetime({"offset":true})
+}).optional().describe('온세일 윈도우 미룸(지금 미루는 중일 때만 싣는다, transfer-refund §5 \'관제 진행률에 싣기\', R-T53 ⑫). since는 미룸 시작, until은 다시 볼 시각. 파트너 응답에는 싣지 않는다')
+}).optional(),
+  "promoterId": zod.string().optional(),
+  "title": zod.string().optional().describe('공연 제목'),
+  "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
+  "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
+  "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
+  "newStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('연기일 때 바뀐 공연 시작 시각'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "judgedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional().describe('판정한 commander. 관제 GET에만 싣고 파트너 응답에는 싣지 않는다')
 }).describe('회차 취소 요청(ADR-0046 결정 4)')
 
 /**
- * FR-055, POL-038. 판정자 본인은 403. 실행된 환불은 되돌리지 않음
+ * FR-055, POL-038. 판정자 본인은 403. 실행된 환불은 되돌리지 않음. X-Reauth-Token은 identity-svc 재인증(패스키 포함) 토큰이며 결제사 HTTP URL과 무관하다. 검증기를 조립하지 못하면 503 reauth-unavailable, 토큰이 없거나 계정·동작이 다르면 403 reauth-required다. PENDING_APPROVAL에서만 확정한다. 회차 취소(CANCEL)는 일괄 환불을 시작하기 전에 그 회차의 판매를 멈추고(판매 중지 집행, suspensionRef = 요청 ID), 멈추지 못하면 확정하지 않는다(추천 적용 2026-11-16, BUILD_ORDER GAT-110, ADR-0280)
  * @summary 회차 취소 확정 승인(판정자 외 operator 이상). 승인되면 팬 통지와 일괄 환불 작업 시작
  */
-export const PostV1OpsEventCancellationsRequestIdApprovalsParams = zod.object({
+export const CreateOpsEventCancellationApprovalParams = zod.object({
   "requestId": zod.string()
 })
 
-export const PostV1OpsEventCancellationsRequestIdApprovalsHeader = zod.object({
-  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7)')
+export const CreateOpsEventCancellationApprovalHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
 })
 
-export const PostV1OpsEventCancellationsRequestIdApprovalsResponse = zod.unknown()
+export const CreateOpsEventCancellationApprovalResponse = zod.unknown()
 
 /**
- * FR-055, POL-038. 판정 뒤 반려는 판정자 외 operator 이상. 허용 역할 [가정]: 판정 전 반려(docs/planning/03 §2.11 T4)를 누가 하는지 정본에 없다. 역할 칸은 판정 뒤 반려에 맞춰 operator·commander로 두고, 판정 전 반려는 귀책을 판정하는 commander만 한다(추천 적용 2026-10-30, docs/security/authz-matrix.md §5.5)
+ * FR-055, POL-038. 판정 뒤 반려는 판정자 외 operator 이상. 허용 역할 [가정]: 판정 전 반려(docs/planning/03 §2.11 T4)를 누가 하는지 정본에 없다. 역할 칸은 판정 뒤 반려에 맞춰 operator·commander로 두고, 판정 전 반려는 귀책을 판정하는 commander만 한다(추천 적용 2026-10-30, docs/security/authz-matrix.md §5.5). 판정 전 반려는 반려 사유를 저장하고, 판정 뒤(JUDGED·PENDING_APPROVAL) 반려는 JUDGED(재판정 대기, T7)로 돌아가 미리보기를 지운다(추천 적용 2026-11-16, BUILD_ORDER GAT-110)
  * @summary 회차 취소 반려(사유 필수). 판정 전이면 요청 반려(REJECTED), 판정 뒤 승인자가 반려하면 재판정 대기
  */
-export const PostV1OpsEventCancellationsRequestIdRejectionsParams = zod.object({
+export const CreateOpsEventCancellationRejectionParams = zod.object({
   "requestId": zod.string()
 })
 
-export const PostV1OpsEventCancellationsRequestIdRejectionsBody = zod.object({
+export const CreateOpsEventCancellationRejectionBody = zod.object({
   "reason": zod.string()
-})
+}).strict()
 
-export const PostV1OpsEventCancellationsRequestIdRejectionsResponse = zod.unknown()
+export const CreateOpsEventCancellationRejectionResponse = zod.unknown()
 
 /**
  * FR-055. 작업 전체나 결제사 몫 하나를 멈춘다(pg를 비우면 전체). 이미 보낸 결제사 취소 호출의 답은 기다리고 새 호출만 보내지 않는다. 수동으로 멈춘 몫은 재개로만 다시 시작한다. 결제사 몫이 스스로 멈추는 기준(1분 창 실패율 5% [가정]·연속 실패 20건 [가정]·서킷 열림, 거절률 5% [가정]이면 전체)은 transfer-refund §5다(추천 적용 2026-10-28, 기술 검토 중간-045)
  * @summary 일괄 환불 작업 일시정지(commander, 사유 필수)
  */
-export const PostV1OpsEventCancellationsRequestIdPausesParams = zod.object({
+export const CreateOpsEventCancellationPauseParams = zod.object({
   "requestId": zod.string()
 })
 
-export const PostV1OpsEventCancellationsRequestIdPausesBody = zod.object({
+export const CreateOpsEventCancellationPauseBody = zod.object({
   "pg": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal('SIMULATOR'),zod.literal(null)]).nullish().describe('멈출 결제사 몫. 비우면 작업 전체'),
   "reason": zod.string()
-})
+}).strict()
 
-export const postV1OpsEventCancellationsRequestIdPausesResponseFanNoticeReasonMax = 200;
+export const createOpsEventCancellationPauseResponseFanNoticeReasonMax = 200;
+
+export const createOpsEventCancellationPauseResponseProgressAccountPendingMin = 0;
+
+export const createOpsEventCancellationPauseResponseProgressPerPgItemResumeCallsMin = 0;
+
+export const createOpsEventCancellationPauseResponseProgressPerPgItemResumeFailuresMin = 0;
+
+export const createOpsEventCancellationPauseResponseProgressPerPgItemResumeFailureRateBpMin = 0;
 
 
 
-export const PostV1OpsEventCancellationsRequestIdPausesResponse = zod.object({
+export const CreateOpsEventCancellationPauseResponse = zod.object({
   "requestId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "kind": zod.enum(['CANCEL', 'POSTPONE']).optional(),
   "status": zod.enum(['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED', 'REJECTED']).optional().describe('REFUND_WINDOW는 연기(POSTPONE) 확정 뒤 바뀐 공연 시작 전까지 환급 신청을 받는 때(docs/planning/03 §2.11, 기술 검토 중간-044)'),
   "fault": zod.enum(['ORGANIZER', 'FORCE_MAJEURE', 'CONTENT_CHANGE']).optional(),
-  "fanNoticeReason": zod.string().max(postV1OpsEventCancellationsRequestIdPausesResponseFanNoticeReasonMax).optional().describe('팬 통지의 사유 요약(200자 [가정], 판정자가 통지 문안 미리보기에서 씀, docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(ADR-0062)'),
+  "fanNoticeReason": zod.string().max(createOpsEventCancellationPauseResponseFanNoticeReasonMax).optional().describe('팬 통지의 사유 요약(200자 [가정], 판정자가 통지 문안 미리보기에서 씀, docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(ADR-0062)'),
   "dryRun": zod.looseObject({
 
 }).optional().describe('대상 주문 수, 환급 총액, 배상 대상 수와 총액, 결제사별 건수와 예상 소요 시간'),
@@ -2473,41 +4237,74 @@ export const PostV1OpsEventCancellationsRequestIdPausesResponse = zod.object({
   "total": zod.int().optional(),
   "done": zod.int().optional(),
   "failed": zod.int().optional(),
+  "accountPending": zod.int().min(createOpsEventCancellationPauseResponseProgressAccountPendingMin).optional().describe('가상계좌 결제라 환불 계좌를 기다리는 항목 수(ACCOUNT_PENDING, 다시 보내지 않고 COMPLETED 셈에서는 끝난 항목). 있을 때만 싣고 결제사별 몫에는 없다(docs/features/payment.md §6 \'계좌 대기\', 추천 적용 2026-11-19, BAT-420-rest 리뷰 반영 RV-05, R-T40 ⑤)'),
   "perPg": zod.array(zod.object({
   "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
   "state": zod.enum(['RUNNING', 'PAUSED', 'COMPLETED']).optional(),
-  "pauseReason": zod.union([zod.literal('AUTO_FAILURE_RATE'),zod.literal('AUTO_CONSECUTIVE_FAILURES'),zod.literal('AUTO_CIRCUIT_OPEN'),zod.literal('AUTO_REJECT_RATE'),zod.literal('MANUAL'),zod.literal(null)]).nullish().describe('PAUSED일 때만. AUTO_로 시작하면 스스로 멈춤'),
+  "pauseReason": zod.union([zod.literal('AUTO_FAILURE_RATE'),zod.literal('AUTO_FAILED_AMOUNT'),zod.literal('AUTO_CONSECUTIVE_FAILURES'),zod.literal('AUTO_CIRCUIT_OPEN'),zod.literal('AUTO_REJECT_RATE'),zod.literal('MANUAL'),zod.literal(null)]).nullish().describe('PAUSED일 때만. AUTO_로 시작하면 스스로 멈춤'),
   "done": zod.int().optional(),
   "failed": zod.int().optional(),
+  "resume": zod.object({
+  "circuitState": zod.union([zod.literal('closed'),zod.literal('half_open'),zod.literal('open'),zod.literal(null)]).nullish(),
+  "calls": zod.int().min(createOpsEventCancellationPauseResponseProgressPerPgItemResumeCallsMin).optional(),
+  "failures": zod.int().min(createOpsEventCancellationPauseResponseProgressPerPgItemResumeFailuresMin).optional(),
+  "failureRateBp": zod.int().min(createOpsEventCancellationPauseResponseProgressPerPgItemResumeFailureRateBpMin).nullish(),
+  "windowSeconds": zod.literal(300).optional(),
+  "state": zod.enum(['ELIGIBLE', 'NO_SAMPLE', 'FAILURE_RATE_HIGH', 'CIRCUIT_OPEN', 'CIRCUIT_UNAVAILABLE']).optional()
+}).optional().describe('SCR-047 결제사 몫의 재개 조건(F-07-15 I-06). calls=0이면 NO_SAMPLE, 서킷 open은 CIRCUIT_OPEN, 서킷을 읽지 못하면 CIRCUIT_UNAVAILABLE, 실패율 500bp 이상은 FAILURE_RATE_HIGH, 그 밖은 ELIGIBLE'),
   "unknown": zod.int().optional().describe('결과 모름으로 재시도 큐에 있는 건')
-})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)')
-}).optional()
+})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)'),
+  "onsaleDeferral": zod.object({
+  "since": zod.iso.datetime({"offset":true}),
+  "until": zod.iso.datetime({"offset":true})
+}).optional().describe('온세일 윈도우 미룸(지금 미루는 중일 때만 싣는다, transfer-refund §5 \'관제 진행률에 싣기\', R-T53 ⑫). since는 미룸 시작, until은 다시 볼 시각. 파트너 응답에는 싣지 않는다')
+}).optional(),
+  "promoterId": zod.string().optional(),
+  "title": zod.string().optional().describe('공연 제목'),
+  "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
+  "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
+  "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
+  "newStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('연기일 때 바뀐 공연 시작 시각'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "judgedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional().describe('판정한 commander. 관제 GET에만 싣고 파트너 응답에는 싣지 않는다')
 }).describe('회차 취소 요청(ADR-0046 결정 4)')
 
 /**
  * FR-055. 스스로 멈춘 몫과 수동으로 멈춘 몫을 다시 시작한다(pg를 비우면 멈춘 몫 모두). 결과 모름 건을 결제사 조회로 먼저 끝낸 뒤 새 취소를 보낸다. 화면은 그 결제사의 서킷 상태와 최근 5분 실패율로 '재개 조건 충족'을 보이고, 자동 정지 기준은 재개 뒤에도 살아 있다(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)
  * @summary 일괄 환불 작업 재개(commander, 확정 범위 안, 사유 필수)
  */
-export const PostV1OpsEventCancellationsRequestIdResumptionsParams = zod.object({
+export const CreateOpsEventCancellationResumptionParams = zod.object({
   "requestId": zod.string()
 })
 
-export const PostV1OpsEventCancellationsRequestIdResumptionsBody = zod.object({
+export const CreateOpsEventCancellationResumptionBody = zod.object({
   "pg": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal('SIMULATOR'),zod.literal(null)]).nullish().describe('다시 시작할 결제사 몫. 비우면 멈춘 몫 모두'),
   "reason": zod.string()
-})
+}).strict()
 
-export const postV1OpsEventCancellationsRequestIdResumptionsResponseFanNoticeReasonMax = 200;
+export const createOpsEventCancellationResumptionResponseFanNoticeReasonMax = 200;
+
+export const createOpsEventCancellationResumptionResponseProgressAccountPendingMin = 0;
+
+export const createOpsEventCancellationResumptionResponseProgressPerPgItemResumeCallsMin = 0;
+
+export const createOpsEventCancellationResumptionResponseProgressPerPgItemResumeFailuresMin = 0;
+
+export const createOpsEventCancellationResumptionResponseProgressPerPgItemResumeFailureRateBpMin = 0;
 
 
 
-export const PostV1OpsEventCancellationsRequestIdResumptionsResponse = zod.object({
+export const CreateOpsEventCancellationResumptionResponse = zod.object({
   "requestId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "kind": zod.enum(['CANCEL', 'POSTPONE']).optional(),
   "status": zod.enum(['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED', 'REJECTED']).optional().describe('REFUND_WINDOW는 연기(POSTPONE) 확정 뒤 바뀐 공연 시작 전까지 환급 신청을 받는 때(docs/planning/03 §2.11, 기술 검토 중간-044)'),
   "fault": zod.enum(['ORGANIZER', 'FORCE_MAJEURE', 'CONTENT_CHANGE']).optional(),
-  "fanNoticeReason": zod.string().max(postV1OpsEventCancellationsRequestIdResumptionsResponseFanNoticeReasonMax).optional().describe('팬 통지의 사유 요약(200자 [가정], 판정자가 통지 문안 미리보기에서 씀, docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(ADR-0062)'),
+  "fanNoticeReason": zod.string().max(createOpsEventCancellationResumptionResponseFanNoticeReasonMax).optional().describe('팬 통지의 사유 요약(200자 [가정], 판정자가 통지 문안 미리보기에서 씀, docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(ADR-0062)'),
   "dryRun": zod.looseObject({
 
 }).optional().describe('대상 주문 수, 환급 총액, 배상 대상 수와 총액, 결제사별 건수와 예상 소요 시간'),
@@ -2515,78 +4312,107 @@ export const PostV1OpsEventCancellationsRequestIdResumptionsResponse = zod.objec
   "total": zod.int().optional(),
   "done": zod.int().optional(),
   "failed": zod.int().optional(),
+  "accountPending": zod.int().min(createOpsEventCancellationResumptionResponseProgressAccountPendingMin).optional().describe('가상계좌 결제라 환불 계좌를 기다리는 항목 수(ACCOUNT_PENDING, 다시 보내지 않고 COMPLETED 셈에서는 끝난 항목). 있을 때만 싣고 결제사별 몫에는 없다(docs/features/payment.md §6 \'계좌 대기\', 추천 적용 2026-11-19, BAT-420-rest 리뷰 반영 RV-05, R-T40 ⑤)'),
   "perPg": zod.array(zod.object({
   "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
   "state": zod.enum(['RUNNING', 'PAUSED', 'COMPLETED']).optional(),
-  "pauseReason": zod.union([zod.literal('AUTO_FAILURE_RATE'),zod.literal('AUTO_CONSECUTIVE_FAILURES'),zod.literal('AUTO_CIRCUIT_OPEN'),zod.literal('AUTO_REJECT_RATE'),zod.literal('MANUAL'),zod.literal(null)]).nullish().describe('PAUSED일 때만. AUTO_로 시작하면 스스로 멈춤'),
+  "pauseReason": zod.union([zod.literal('AUTO_FAILURE_RATE'),zod.literal('AUTO_FAILED_AMOUNT'),zod.literal('AUTO_CONSECUTIVE_FAILURES'),zod.literal('AUTO_CIRCUIT_OPEN'),zod.literal('AUTO_REJECT_RATE'),zod.literal('MANUAL'),zod.literal(null)]).nullish().describe('PAUSED일 때만. AUTO_로 시작하면 스스로 멈춤'),
   "done": zod.int().optional(),
   "failed": zod.int().optional(),
+  "resume": zod.object({
+  "circuitState": zod.union([zod.literal('closed'),zod.literal('half_open'),zod.literal('open'),zod.literal(null)]).nullish(),
+  "calls": zod.int().min(createOpsEventCancellationResumptionResponseProgressPerPgItemResumeCallsMin).optional(),
+  "failures": zod.int().min(createOpsEventCancellationResumptionResponseProgressPerPgItemResumeFailuresMin).optional(),
+  "failureRateBp": zod.int().min(createOpsEventCancellationResumptionResponseProgressPerPgItemResumeFailureRateBpMin).nullish(),
+  "windowSeconds": zod.literal(300).optional(),
+  "state": zod.enum(['ELIGIBLE', 'NO_SAMPLE', 'FAILURE_RATE_HIGH', 'CIRCUIT_OPEN', 'CIRCUIT_UNAVAILABLE']).optional()
+}).optional().describe('SCR-047 결제사 몫의 재개 조건(F-07-15 I-06). calls=0이면 NO_SAMPLE, 서킷 open은 CIRCUIT_OPEN, 서킷을 읽지 못하면 CIRCUIT_UNAVAILABLE, 실패율 500bp 이상은 FAILURE_RATE_HIGH, 그 밖은 ELIGIBLE'),
   "unknown": zod.int().optional().describe('결과 모름으로 재시도 큐에 있는 건')
-})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)')
-}).optional()
+})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)'),
+  "onsaleDeferral": zod.object({
+  "since": zod.iso.datetime({"offset":true}),
+  "until": zod.iso.datetime({"offset":true})
+}).optional().describe('온세일 윈도우 미룸(지금 미루는 중일 때만 싣는다, transfer-refund §5 \'관제 진행률에 싣기\', R-T53 ⑫). since는 미룸 시작, until은 다시 볼 시각. 파트너 응답에는 싣지 않는다')
+}).optional(),
+  "promoterId": zod.string().optional(),
+  "title": zod.string().optional().describe('공연 제목'),
+  "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
+  "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
+  "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
+  "newStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('연기일 때 바뀐 공연 시작 시각'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "judgedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional().describe('판정한 commander. 관제 GET에만 싣고 파트너 응답에는 싣지 않는다')
 }).describe('회차 취소 요청(ADR-0046 결정 4)')
 
 /**
- * FR-052, POL-037. 공연 단위로 승인하고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 확인 항목에 아티스트·공연장 연결이 있다: 운영자가 파트너가 고르거나 적은 값을 기존 아티스트·공연장에 잇거나, POST /v1/ops/artists·POST /v1/ops/places로 새로 만든 뒤 그 ID로 승인한다. 회차에 결제사 지정이 없으면 그때의 플랫폼 기본값을 지정으로 저장한다(POL-036). 회차마다 공연 규모를 정하고, LARGE면 다른 LARGE 공연의 회차와 오픈 30분 간격을 검사한다. 오픈 시각 검사는 다른 승인과 같은 잠금으로 직렬화한다(POL-030, 추천 적용 2026-10-14, ADR-0062). 확인 패널은 수요 예측(demand-forecast)의 예상 진입 인원과 제안 등급을 보이고 운영자가 정한다. 승인 뒤 규모 바꾸기는 scale-changes(올리기만, 추천 적용 2026-10-21, ADR-0078)
+ * FR-052, POL-037. 공연 단위로 승인하고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). BAT-617 화면은 등록된 공연장을 확인하고 회차별 규모를 정해 승인한다. 아티스트 연결은 artists, 새 공연장 연결은 placeId로 한다(2026-11-24 F-07-3). 다른 이름 고치기는 LCH-080 잔여다. 회차에 결제사 지정이 없으면 그때의 플랫폼 기본값을 지정으로 저장한다(POL-036). 승인 쓰기 전에 payment 등록 읽기로 켜진 결제사의 조건을 보고, 참이면 payment에 판매자 확인을 쓴 뒤 승인한다(ADR-0370 결정 4). 회차마다 공연 규모를 정하고, LARGE면 다른 LARGE 공연의 회차와 오픈 30분 간격을 검사한다. 오픈 시각 검사는 다른 승인과 같은 잠금으로 직렬화한다(POL-030, 추천 적용 2026-10-14, ADR-0062). 확인 패널은 수요 예측(demand-forecast)의 예상 진입 인원과 제안 등급을 보이고 운영자가 정한다. 승인 뒤 규모 바꾸기는 scale-changes(올리기만, 추천 적용 2026-10-21, ADR-0078). 승인 커밋 뒤 비취소 회차마다 시작 시각 오름차순으로 purchase-svc 내부 판매 열기(POST /internal/v1/events/{eventId}/sale-open)를 부르고, 성공한 회차만 대기열 q:cfg·q:epoch를 쓴다. 열기나 사본 쓰기가 실패해도 승인은 200으로 남고 정비 일 sale-config-publish가 다시 시도한다(BAT-616, ADR-0327)
  * @summary 판매 승인(operator). 판매 조건은 고치지 않음
  */
-export const PostV1OpsSaleReviewsProductionIdApprovalsParams = zod.object({
+export const CreateOpsSaleReviewApprovalParams = zod.object({
   "productionId": zod.string().describe('공연(회차 묶음, ADR-0093)')
 })
 
 
-export const postV1OpsSaleReviewsProductionIdApprovalsBodyAliasesItemMax = 100;
-
-export const postV1OpsSaleReviewsProductionIdApprovalsBodyAliasesMax = 5;
 
 
-
-export const PostV1OpsSaleReviewsProductionIdApprovalsBody = zod.object({
+export const CreateOpsSaleReviewApprovalBody = zod.object({
   "scales": zod.array(zod.object({
   "eventId": zod.string(),
   "scale": zod.enum(['LARGE', 'MEDIUM', 'SMALL'])
-})).min(1).describe('그 공연의 회차마다 규모(architecture §9.5). 빠진 회차가 있으면 422. LARGE면 다른 LARGE 공연의 회차와 오픈 30분 간격 검사'),
-  "placeId": zod.string().describe('확인한 공연장'),
-  "artistIds": zod.array(zod.string()).describe('확인한 아티스트(보이는 순서, 없으면 빈 배열)'),
-  "aliases": zod.array(zod.string().min(1).max(postV1OpsSaleReviewsProductionIdApprovalsBodyAliasesItemMax)).max(postV1OpsSaleReviewsProductionIdApprovalsBodyAliasesMax).optional().describe('공연의 다른 이름 최종 목록(파트너가 적은 것에서 고친다, POL-045)')
-})
+}).strict()).min(1).describe('그 공연의 회차마다 규모(architecture §9.5). 빠진 회차가 있으면 422. LARGE면 다른 LARGE 공연의 회차와 오픈 30분 간격 검사'),
+  "placeId": zod.uuid().optional().describe('확인한 공연장. 새 공연장 요청이면 필수다. 등록된 공연장 공연은 없으면 지금 값을 그대로 둔다'),
+  "artists": zod.array(zod.object({
+  "name": zod.string().describe('파트너가 적은 새 이름'),
+  "artistId": zod.uuid()
+}).strict()).optional().describe('파트너가 새 이름으로 요청한 아티스트를 잇는 목록(LCH-080 잔여). 요청 이름마다 하나씩이고, 빠지거나 모르는 artistId면 422 sale-review-artists-missing이다'),
+  "accessibleSeatingCheck": zod.boolean().optional().describe('운영자가 표시 사항의 휠체어석 줄(서버가 다시 센 수·파트너 확인)을 확인했는지. 판매 승인 요청 때 남긴 값에 opsChecked로 합치고 파트너 확인·다시 센 수는 덮지 않는다(ADR-0401 결정 1). 없으면 지금 값을 둔다')
+}).strict()
 
-export const PostV1OpsSaleReviewsProductionIdApprovalsResponse = zod.unknown()
+export const CreateOpsSaleReviewApprovalResponse = zod.unknown()
 
 /**
- * FR-052, POL-037. 공연 단위(ADR-0093)
+ * FR-052, POL-037. 공연 단위(ADR-0093). 사유 1~1,000자를 production.rejection_reason에 남기고 파트너 화면과 관제 상세가 읽는다(BAT-616, ADR-0327). 반려는 공개본·재승인 대기 변경분을 고치지 않는다
  * @summary 판매 승인 반려(사유 필수)
  */
-export const PostV1OpsSaleReviewsProductionIdRejectionsParams = zod.object({
+export const CreateOpsSaleReviewRejectionParams = zod.object({
   "productionId": zod.string().describe('공연(회차 묶음, ADR-0093)')
 })
 
-export const PostV1OpsSaleReviewsProductionIdRejectionsBody = zod.object({
-  "reason": zod.string()
-})
+export const createOpsSaleReviewRejectionBodyReasonMax = 1000;
 
-export const PostV1OpsSaleReviewsProductionIdRejectionsResponse = zod.unknown()
+
+
+export const CreateOpsSaleReviewRejectionBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsSaleReviewRejectionBodyReasonMax)
+}).strict()
+
+export const CreateOpsSaleReviewRejectionResponse = zod.unknown()
 
 /**
  * 추천 적용 2026-10-27, ADR-0093. 이름과 다른 이름으로 찾는다(정규화·낱자·초성)
  * @summary 아티스트 찾기(판매 승인 화면, viewer 이상과 CS 담당자 조회, 소유자 결정 2026-10-30, open-items 82번 ③)
  */
-export const getV1OpsArtistsQueryQMax = 50;
+export const listOpsArtistsQueryQMax = 50;
 
-export const getV1OpsArtistsQueryLimitMax = 100;
+export const listOpsArtistsQueryLimitMax = 100;
 
 
 
-export const GetV1OpsArtistsQueryParams = zod.object({
-  "q": zod.string().min(1).max(getV1OpsArtistsQueryQMax),
+export const ListOpsArtistsQueryParams = zod.object({
+  "q": zod.string().min(1).max(listOpsArtistsQueryQMax),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsArtistsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsArtistsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const GetV1OpsArtistsResponse = zod.object({
+export const ListOpsArtistsResponse = zod.object({
   "items": zod.array(zod.object({
   "artistId": zod.string().optional(),
   "name": zod.string().optional(),
+  "version": zod.int().optional().describe('다른 이름 고치기의 If-Match 판'),
   "aliases": zod.array(zod.string()).optional()
 })).optional(),
   "nextCursor": zod.string().nullish()
@@ -2596,66 +4422,69 @@ export const GetV1OpsArtistsResponse = zod.object({
  * 추천 적용 2026-10-27, ADR-0093. 판매 승인 때 파트너가 적은 새 이름이 기존 아티스트가 아닐 때 만든다. 정규화한 이름이 같은 아티스트가 이미 있으면 409와 그 ID를 준다(같은 아티스트가 둘로 갈라지지 않게)
  * @summary 아티스트 만들기(operator, 사유 필수, 감사 로그)
  */
-export const postV1OpsArtistsBodyNameMax = 100;
+export const createOpsArtistBodyNameMax = 100;
 
-export const postV1OpsArtistsBodyReasonMax = 500;
+export const createOpsArtistBodyReasonMax = 500;
 
 
 
-export const PostV1OpsArtistsBody = zod.object({
-  "name": zod.string().min(1).max(postV1OpsArtistsBodyNameMax),
-  "reason": zod.string().min(1).max(postV1OpsArtistsBodyReasonMax)
+export const CreateOpsArtistBody = zod.object({
+  "name": zod.string().min(1).max(createOpsArtistBodyNameMax),
+  "reason": zod.string().min(1).max(createOpsArtistBodyReasonMax)
 }).strict()
 
-export const PostV1OpsArtistsResponse = zod.void()
+export const CreateOpsArtistResponse = zod.object({
+  "artistId": zod.uuid()
+})
 
 /**
  * POL-045, 추천 적용 2026-10-27, ADR-0093·0094. 다른 이름은 검색에만 쓰고 화면 이름은 바꾸지 않는다. 다음 판 확인(10초 [가정]) 때 자동완성 사전에 반영된다. 지운 이름을 바로 내려야 하면 검색 경로 CDN 무효화를 함께 부른다
  * @summary 아티스트 다른 이름 고치기(목록 통째로, operator, 사유 필수, 감사 로그)
  */
-export const PutV1OpsArtistsArtistIdAliasesParams = zod.object({
+export const PutOpsArtistAliasesParams = zod.object({
   "artistId": zod.string()
 })
 
-export const PutV1OpsArtistsArtistIdAliasesHeader = zod.object({
+export const PutOpsArtistAliasesHeader = zod.object({
   "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
 })
 
-export const putV1OpsArtistsArtistIdAliasesBodyAliasesItemMax = 100;
+export const putOpsArtistAliasesBodyAliasesItemMax = 100;
 
-export const putV1OpsArtistsArtistIdAliasesBodyAliasesMax = 20;
+export const putOpsArtistAliasesBodyAliasesMax = 20;
 
-export const putV1OpsArtistsArtistIdAliasesBodyReasonMax = 500;
+export const putOpsArtistAliasesBodyReasonMax = 500;
 
 
 
-export const PutV1OpsArtistsArtistIdAliasesBody = zod.object({
-  "aliases": zod.array(zod.string().min(1).max(putV1OpsArtistsArtistIdAliasesBodyAliasesItemMax)).max(putV1OpsArtistsArtistIdAliasesBodyAliasesMax).describe('20개 [가정]까지'),
-  "reason": zod.string().min(1).max(putV1OpsArtistsArtistIdAliasesBodyReasonMax)
+export const PutOpsArtistAliasesBody = zod.object({
+  "aliases": zod.array(zod.string().min(1).max(putOpsArtistAliasesBodyAliasesItemMax)).max(putOpsArtistAliasesBodyAliasesMax).describe('20개 [가정]까지'),
+  "reason": zod.string().min(1).max(putOpsArtistAliasesBodyReasonMax)
 }).strict()
 
-export const PutV1OpsArtistsArtistIdAliasesResponse = zod.unknown()
+export const PutOpsArtistAliasesResponse = zod.unknown()
 
 /**
  * 추천 적용 2026-10-27, ADR-0093. 이름과 다른 이름으로 찾는다
  * @summary 공연장 찾기(판매 승인 화면, viewer 이상과 CS 담당자 조회, 소유자 결정 2026-10-30, open-items 82번 ③)
  */
-export const getV1OpsPlacesQueryQMax = 50;
+export const listOpsPlacesQueryQMax = 50;
 
-export const getV1OpsPlacesQueryLimitMax = 100;
+export const listOpsPlacesQueryLimitMax = 100;
 
 
 
-export const GetV1OpsPlacesQueryParams = zod.object({
-  "q": zod.string().min(1).max(getV1OpsPlacesQueryQMax),
+export const ListOpsPlacesQueryParams = zod.object({
+  "q": zod.string().min(1).max(listOpsPlacesQueryQMax),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsPlacesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsPlacesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const GetV1OpsPlacesResponse = zod.object({
+export const ListOpsPlacesResponse = zod.object({
   "items": zod.array(zod.object({
   "placeId": zod.string().optional(),
   "name": zod.string().optional(),
+  "version": zod.int().optional().describe('공연장 고치기·다른 이름 고치기의 If-Match 판'),
   "address": zod.string().optional(),
   "region": zod.string().optional(),
   "status": zod.enum(['ACTIVE', 'CLOSED']).optional(),
@@ -2668,118 +4497,142 @@ export const GetV1OpsPlacesResponse = zod.object({
  * 추천 적용 2026-10-27, ADR-0093. 파트너가 요청한 새 공연장이 목록에 없을 때 만든다. 정규화한 이름과 주소가 같은 공연장이 있으면 409와 그 ID를 준다
  * @summary 공연장 만들기(operator, 사유 필수, 감사 로그)
  */
-export const postV1OpsPlacesBodyNameMax = 100;
+export const createOpsPlaceBodyNameMax = 100;
 
-export const postV1OpsPlacesBodyAddressMax = 200;
+export const createOpsPlaceBodyAddressMax = 200;
 
-export const postV1OpsPlacesBodyReasonMax = 500;
+export const createOpsPlaceBodyReasonMax = 500;
 
 
 
-export const PostV1OpsPlacesBody = zod.object({
-  "name": zod.string().min(1).max(postV1OpsPlacesBodyNameMax),
-  "address": zod.string().min(1).max(postV1OpsPlacesBodyAddressMax).describe('도로명 주소'),
+export const CreateOpsPlaceBody = zod.object({
+  "name": zod.string().min(1).max(createOpsPlaceBodyNameMax),
+  "address": zod.string().min(1).max(createOpsPlaceBodyAddressMax).describe('도로명 주소'),
   "region": zod.string().describe('시·도'),
-  "reason": zod.string().min(1).max(postV1OpsPlacesBodyReasonMax)
+  "reason": zod.string().min(1).max(createOpsPlaceBodyReasonMax)
 }).strict()
 
-export const PostV1OpsPlacesResponse = zod.void()
+export const CreateOpsPlaceResponse = zod.object({
+  "placeId": zod.uuid()
+})
 
 /**
  * 추천 적용 2026-10-27, ADR-0093. 이름이 바뀌면 옛 이름을 다른 이름으로 남길지 함께 정한다(예: 올림픽체조경기장 → KSPO DOME). 바꾸면 그 공연장 공연의 검색 읽기 모델을 같은 트랜잭션에서 고친다(ADR-0094)
  * @summary 공연장 고치기(이름·주소·운영 상태, operator, 사유 필수, 감사 로그)
  */
-export const PatchV1OpsPlacesPlaceIdParams = zod.object({
+export const UpdateOpsPlaceParams = zod.object({
   "placeId": zod.string()
 })
 
-export const PatchV1OpsPlacesPlaceIdHeader = zod.object({
+export const UpdateOpsPlaceHeader = zod.object({
   "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
 })
 
-export const patchV1OpsPlacesPlaceIdBodyNameMax = 100;
+export const updateOpsPlaceBodyNameMax = 100;
 
-export const patchV1OpsPlacesPlaceIdBodyAddressMax = 200;
+export const updateOpsPlaceBodyAddressMax = 200;
 
-export const patchV1OpsPlacesPlaceIdBodyKeepOldNameAsAliasDefault = true;
-export const patchV1OpsPlacesPlaceIdBodyReasonMax = 500;
+export const updateOpsPlaceBodyKeepOldNameAsAliasDefault = true;
+export const updateOpsPlaceBodyReasonMax = 500;
 
 
 
-export const PatchV1OpsPlacesPlaceIdBody = zod.object({
-  "name": zod.string().min(1).max(patchV1OpsPlacesPlaceIdBodyNameMax).optional(),
-  "address": zod.string().min(1).max(patchV1OpsPlacesPlaceIdBodyAddressMax).optional(),
+export const UpdateOpsPlaceBody = zod.object({
+  "name": zod.string().min(1).max(updateOpsPlaceBodyNameMax).optional(),
+  "address": zod.string().min(1).max(updateOpsPlaceBodyAddressMax).optional(),
   "region": zod.string().optional(),
   "status": zod.enum(['ACTIVE', 'CLOSED']).optional(),
-  "keepOldNameAsAlias": zod.boolean().default(patchV1OpsPlacesPlaceIdBodyKeepOldNameAsAliasDefault),
-  "reason": zod.string().min(1).max(patchV1OpsPlacesPlaceIdBodyReasonMax)
+  "keepOldNameAsAlias": zod.boolean().default(updateOpsPlaceBodyKeepOldNameAsAliasDefault),
+  "reason": zod.string().min(1).max(updateOpsPlaceBodyReasonMax)
 }).strict()
 
-export const PatchV1OpsPlacesPlaceIdResponse = zod.unknown()
+export const UpdateOpsPlaceResponse = zod.unknown()
 
 /**
  * POL-045, 추천 적용 2026-10-27, ADR-0093·0094. 검색에만 쓰고 화면 이름은 바꾸지 않는다. 다음 판 확인 때 자동완성 사전에 반영된다
  * @summary 공연장 다른 이름 고치기(목록 통째로, operator, 사유 필수, 감사 로그)
  */
-export const PutV1OpsPlacesPlaceIdAliasesParams = zod.object({
+export const PutOpsPlaceAliasesParams = zod.object({
   "placeId": zod.string()
 })
 
-export const PutV1OpsPlacesPlaceIdAliasesHeader = zod.object({
+export const PutOpsPlaceAliasesHeader = zod.object({
   "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
 })
 
-export const putV1OpsPlacesPlaceIdAliasesBodyAliasesItemMax = 100;
+export const putOpsPlaceAliasesBodyAliasesItemMax = 100;
 
-export const putV1OpsPlacesPlaceIdAliasesBodyAliasesMax = 20;
+export const putOpsPlaceAliasesBodyAliasesMax = 20;
 
-export const putV1OpsPlacesPlaceIdAliasesBodyReasonMax = 500;
+export const putOpsPlaceAliasesBodyReasonMax = 500;
 
 
 
-export const PutV1OpsPlacesPlaceIdAliasesBody = zod.object({
-  "aliases": zod.array(zod.string().min(1).max(putV1OpsPlacesPlaceIdAliasesBodyAliasesItemMax)).max(putV1OpsPlacesPlaceIdAliasesBodyAliasesMax).describe('20개 [가정]까지'),
-  "reason": zod.string().min(1).max(putV1OpsPlacesPlaceIdAliasesBodyReasonMax)
+export const PutOpsPlaceAliasesBody = zod.object({
+  "aliases": zod.array(zod.string().min(1).max(putOpsPlaceAliasesBodyAliasesItemMax)).max(putOpsPlaceAliasesBodyAliasesMax).describe('20개 [가정]까지'),
+  "reason": zod.string().min(1).max(putOpsPlaceAliasesBodyReasonMax)
 }).strict()
 
-export const PutV1OpsPlacesPlaceIdAliasesResponse = zod.unknown()
+export const PutOpsPlaceAliasesResponse = zod.unknown()
 
 /**
  * POL-045, 추천 적용 2026-10-27, ADR-0093·0094. 파트너가 등록 때 적은 다른 이름을 승인 뒤에도 고친다(재승인 대상 아님). 검색에만 쓴다
  * @summary 공연 다른 이름 고치기(목록 통째로, operator, 사유 필수, 감사 로그)
  */
-export const PutV1OpsProductionsProductionIdAliasesParams = zod.object({
+export const PutOpsProductionAliasesParams = zod.object({
   "productionId": zod.string().describe('공연(회차 묶음, ADR-0093)')
 })
 
-export const PutV1OpsProductionsProductionIdAliasesHeader = zod.object({
+export const PutOpsProductionAliasesHeader = zod.object({
   "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
 })
 
-export const putV1OpsProductionsProductionIdAliasesBodyAliasesItemMax = 100;
+export const putOpsProductionAliasesBodyAliasesItemMax = 100;
 
-export const putV1OpsProductionsProductionIdAliasesBodyAliasesMax = 5;
+export const putOpsProductionAliasesBodyAliasesMax = 5;
 
-export const putV1OpsProductionsProductionIdAliasesBodyReasonMax = 500;
+export const putOpsProductionAliasesBodyReasonMax = 500;
 
 
 
-export const PutV1OpsProductionsProductionIdAliasesBody = zod.object({
-  "aliases": zod.array(zod.string().min(1).max(putV1OpsProductionsProductionIdAliasesBodyAliasesItemMax)).max(putV1OpsProductionsProductionIdAliasesBodyAliasesMax).describe('5개 [가정]까지'),
-  "reason": zod.string().min(1).max(putV1OpsProductionsProductionIdAliasesBodyReasonMax)
+export const PutOpsProductionAliasesBody = zod.object({
+  "aliases": zod.array(zod.string().min(1).max(putOpsProductionAliasesBodyAliasesItemMax)).max(putOpsProductionAliasesBodyAliasesMax).describe('5개 [가정]까지'),
+  "reason": zod.string().min(1).max(putOpsProductionAliasesBodyReasonMax)
 }).strict()
 
-export const PutV1OpsProductionsProductionIdAliasesResponse = zod.unknown()
+export const PutOpsProductionAliasesResponse = zod.unknown()
+
+/**
+ * docs/features/search.md §11 '0건 검색어 목록', 추천 적용 2026-12-03, ADR-0414. 그 주(KST 월요일 0시부터 7일)에 서로 다른 검색 요청으로 5번 [가정] 이상 결과가 0건이었던 검색어를 많은 차례로 50개 준다. 같은 횟수는 검색어 글자 차례다. 검색어는 search_query 줄과 같은 값(정규화하고 이메일·전화·5자리 이상 숫자를 가린 50자 이하)이고 계정·IP와 잇지 않는다. CDN이 받아 준 검색은 세지 않으므로 횟수는 대략이다. 운영자는 이 목록을 보고 다른 이름을 더한다. 주가 끝나고 30일이 지나면 그 주 목록은 지워진다
+ * @summary 결과 0건 검색어 주간 목록(viewer 이상)
+ */
+export const ListOpsSearchZeroResultQueriesQueryParams = zod.object({
+  "weekStart": zod.iso.date().optional().describe('그 주 월요일(KST 날짜). 없으면 지난주다. 월요일이 아니면 400')
+})
+
+
+export const listOpsSearchZeroResultQueriesResponseItemsMax = 50;
+
+
+
+export const ListOpsSearchZeroResultQueriesResponse = zod.object({
+  "weekStart": zod.iso.date().describe('그 주 월요일(KST 날짜)'),
+  "minCount": zod.int().describe('목록에 오르는 최소 횟수(5 [가정])'),
+  "items": zod.array(zod.object({
+  "query": zod.string().describe('가린 정규화 검색어(코드 포인트 50자 이하)'),
+  "count": zod.int().min(1).describe('그 주에 결과 0건이었던 검색 요청 수(대략)')
+})).max(listOpsSearchZeroResultQueriesResponseItemsMax)
+})
 
 /**
  * POL-030, 추천 적용 2026-10-21, ADR-0078 결정 1. 예상 진입 인원 = 오픈 알림 구독 수 × 구독 대비 진입 비율이다. 비율은 구독 수가 이 회차의 0.5~2배 [가정]인 지난 회차(골드, 최근 2년)의 '실제 진입 ÷ 오픈 30분 전 구독 수' 중앙값과 75번째 백분위이고, 그런 회차가 10개 미만이면 기본 비율(중앙 2.0·상단 3.0 [가정])을 쓴다. 판매 승인 화면을 열 때, 승인 뒤 매일 09:00 [가정], T-30분 점검 때 계산하며 가장 최근 값을 준다. 머신러닝이 아니다. 회차 경로다(판매 승인은 공연 단위, ADR-0093)
  * @summary 수요 예측 조회(viewer 이상)
  */
-export const GetV1OpsEventsEventIdDemandForecastParams = zod.object({
-  "eventId": zod.string()
+export const GetOpsEventDemandForecastParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
-export const GetV1OpsEventsEventIdDemandForecastResponse = zod.object({
+export const GetOpsEventDemandForecastResponse = zod.object({
   "eventId": zod.string().optional(),
   "computedAt": zod.iso.datetime({"offset":true}).optional(),
   "trigger": zod.enum(['SALE_REVIEW', 'DAILY', 'T_MINUS_30']).optional(),
@@ -2799,45 +4652,45 @@ export const GetV1OpsEventsEventIdDemandForecastResponse = zod.object({
  * POL-030, 추천 적용 2026-10-21, ADR-0078 결정 1. 사유 필수, 감사 로그에 남는다. 올리면 변경 동결 달력이 다음 갱신(10분 안)에 창을 다시 계산한다(devops §8.1). LARGE로 올릴 때 다른 LARGE 공연과 오픈 30분 안이면 409이고, commander가 재인증하고 intervalException=true와 사유를 주면 '간격 예외'로 올린다(두 회차의 CDN 한도와 동결 창을 다시 확인한다). 오픈 시각 검사는 판매 승인과 같은 잠금으로 직렬화한다
  * @summary 회차의 공연 규모 올리기(operator 이상, 판매 승인 뒤 T-30분 점검 시작 전까지). 내리기는 없음
  */
-export const PostV1OpsEventsEventIdScaleChangesParams = zod.object({
-  "eventId": zod.string()
+export const CreateOpsEventScaleChangeParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
-export const PostV1OpsEventsEventIdScaleChangesHeader = zod.object({
+export const CreateOpsEventScaleChangeHeader = zod.object({
   "X-Reauth-Token": zod.string().optional().describe('intervalException=true일 때 필수(guidelines §7)')
 })
 
-export const postV1OpsEventsEventIdScaleChangesBodyReasonMax = 500;
+export const createOpsEventScaleChangeBodyReasonMax = 500;
 
-export const postV1OpsEventsEventIdScaleChangesBodyIntervalExceptionDefault = false;
+export const createOpsEventScaleChangeBodyIntervalExceptionDefault = false;
 
-export const PostV1OpsEventsEventIdScaleChangesBody = zod.object({
+export const CreateOpsEventScaleChangeBody = zod.object({
   "scale": zod.enum(['LARGE', 'MEDIUM']).describe('지금보다 큰 등급만'),
-  "reason": zod.string().min(1).max(postV1OpsEventsEventIdScaleChangesBodyReasonMax),
-  "intervalException": zod.boolean().default(postV1OpsEventsEventIdScaleChangesBodyIntervalExceptionDefault).describe('commander만. 다른 LARGE와 30분 안이어도 올린다')
-})
+  "reason": zod.string().min(1).max(createOpsEventScaleChangeBodyReasonMax),
+  "intervalException": zod.boolean().default(createOpsEventScaleChangeBodyIntervalExceptionDefault).describe('commander만. 다른 LARGE와 30분 안이어도 올린다')
+}).strict()
 
-export const PostV1OpsEventsEventIdScaleChangesResponse = zod.unknown()
+export const CreateOpsEventScaleChangeResponse = zod.unknown()
 
 /**
  * FR-062, POL-039. 관제 역할(viewer·operator·commander)만. CS 담당자는 정산 화면(SCR-049)을 쓰지 않아 403이고, 정산 이의는 CS 처리함 '정산 이의' 건으로만 본다. 응답의 정산 계좌는 은행과 끝 4자리뿐이다(소유자 결정 2026-10-30, open-items 72번, docs/features/settlement.md §9)
  * @summary 정산서 목록(종류·상태·결제사·결제 상점·지급일 필터)
  */
-export const getV1OpsSettlementsQueryLimitMax = 100;
+export const listOpsSettlementsQueryLimitMax = 100;
 
 
 
-export const GetV1OpsSettlementsQueryParams = zod.object({
+export const ListOpsSettlementsQueryParams = zod.object({
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('회차(EVENT)·상품(PRODUCT) 정산서(추천 적용 2026-10-14, ADR-0062)'),
   "status": zod.string().optional(),
   "pg": zod.string().optional(),
   "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
   "payoutDate": zod.iso.date().optional(),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsSettlementsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsSettlementsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const GetV1OpsSettlementsResponse = zod.object({
+export const ListOpsSettlementsResponse = zod.object({
   "items": zod.array(zod.object({
   "statementId": zod.string().optional(),
   "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
@@ -2860,7 +4713,8 @@ export const GetV1OpsSettlementsResponse = zod.object({
   "disputeDueAt": zod.iso.datetime({"offset":true}).optional(),
   "payoutDate": zod.iso.date().optional(),
   "payoutBankCode": zod.string().optional().describe('정산 은행 코드(docs/data.md promoter.payout_bank_code). 화면은 은행 이름으로 바꿔 끝 4자리와 함께 보인다(ADR-0162 결정 5, 추천 적용 2026-10-30)'),
-  "payoutAccountLast4": zod.string().optional()
+  "payoutAccountLast4": zod.string().optional(),
+  "kycNotice": zod.boolean().optional().describe('토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9)')
 }).describe('정산서(회차 정산서는 회차·결제사, 상품 정산서는 파트너·결제사·결제 상점·주 단위, POL-039, ADR-0047, 상품 정산서는 추천 적용 2026-10-14, ADR-0062). 계좌는 끝 4자리만')).optional(),
   "nextCursor": zod.string().nullish()
 })
@@ -2869,62 +4723,108 @@ export const GetV1OpsSettlementsResponse = zod.object({
  * FR-062, POL-038, POL-039. DISPUTED → NOTIFIED. 조정이 필요하면 adjustments를 쓴다. cs_lead가 CS 처리함 '정산 이의' 건 상세에서 부른다(정산 화면에서 부르지 않는다, open-items 72번, docs/features/settlement.md §9)
  * @summary 정산 이의 기각(사유 필수, 파트너에게 다시 알림)
  */
-export const PostV1OpsSettlementsStatementIdDisputeDismissalParams = zod.object({
+export const CreateOpsSettlementDisputeDismissalParams = zod.object({
   "statementId": zod.string()
 })
 
-export const PostV1OpsSettlementsStatementIdDisputeDismissalBody = zod.object({
+export const CreateOpsSettlementDisputeDismissalBody = zod.object({
   "reason": zod.string()
+}).strict()
+
+export const CreateOpsSettlementDisputeDismissalResponse = zod.unknown()
+
+/**
+ * F-06-3 S3, SCR-046, settlement §4.3·§9, d5 §7.7. cs_lead가 이의 없는 조정을 요청하기 전에, commander가 승인 전에 그 정산서의 상태·금액 항목만 본다. 결제사(pg·결제 상점)·정산 계좌·지급 묶음·대사 제외 결제·판본·기간·지급 건 ID는 싣지 않는다(open-items 72번, 정산 화면은 CS에게 열지 않는다). payoutAmount만 0 아래일 수 있다. DISPUTED는 브리프로 보이되 조정 요청은 CS 처리함 '정산 이의' 건에서 한다. 성공·403·404·503 모두 Cache-Control: no-store이고, 400(경로 파라미터)은 처리기 전에 끝나지만 본문에 값이 없어 캐시 문제가 없다. 이 읽기는 돈이 움직이지 않고 계좌·개인정보가 없어 감사 체인에 남기지 않는다
+ * @summary 정산서 수기 조정 승인 브리프(cs_lead·commander, 단건·여덟 칸)
+ */
+export const getOpsSettlementApprovalBriefPathStatementIdMax = 64;
+
+
+
+export const GetOpsSettlementApprovalBriefParams = zod.object({
+  "statementId": zod.string().min(1).max(getOpsSettlementApprovalBriefPathStatementIdMax)
 })
 
-export const PostV1OpsSettlementsStatementIdDisputeDismissalResponse = zod.unknown()
+export const getOpsSettlementApprovalBriefResponseStatementIdMax = 64;
+
+export const getOpsSettlementApprovalBriefResponseGrossAmountMin = 0;
+export const getOpsSettlementApprovalBriefResponseGrossAmountMax = 9007199254740991;
+
+export const getOpsSettlementApprovalBriefResponseRefundAmountMin = 0;
+export const getOpsSettlementApprovalBriefResponseRefundAmountMax = 9007199254740991;
+
+export const getOpsSettlementApprovalBriefResponseCommissionAmountMin = 0;
+export const getOpsSettlementApprovalBriefResponseCommissionAmountMax = 9007199254740991;
+
+export const getOpsSettlementApprovalBriefResponseCommissionVatMin = 0;
+export const getOpsSettlementApprovalBriefResponseCommissionVatMax = 9007199254740991;
+
+export const getOpsSettlementApprovalBriefResponseOffsetAmountMin = 0;
+export const getOpsSettlementApprovalBriefResponseOffsetAmountMax = 9007199254740991;
+
+export const getOpsSettlementApprovalBriefResponsePayoutAmountMin = -9007199254740991;
+export const getOpsSettlementApprovalBriefResponsePayoutAmountMax = 9007199254740991;
+
+
+
+export const GetOpsSettlementApprovalBriefResponse = zod.object({
+  "statementId": zod.string().min(1).max(getOpsSettlementApprovalBriefResponseStatementIdMax).describe('요청한 정산서 ID와 같아야 한다(ops가 대조한다)'),
+  "status": zod.enum(['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED']).describe('정산서 상태. DISPUTED는 브리프에 보이되 조정 요청은 CS 처리함 \'정산 이의\' 건에서 한다'),
+  "grossAmount": zod.int().min(getOpsSettlementApprovalBriefResponseGrossAmountMin).max(getOpsSettlementApprovalBriefResponseGrossAmountMax).describe('판매 대금(원). JS 안전 정수까지만 받는다'),
+  "refundAmount": zod.int().min(getOpsSettlementApprovalBriefResponseRefundAmountMin).max(getOpsSettlementApprovalBriefResponseRefundAmountMax).describe('환급(원)'),
+  "commissionAmount": zod.int().min(getOpsSettlementApprovalBriefResponseCommissionAmountMin).max(getOpsSettlementApprovalBriefResponseCommissionAmountMax).describe('중개수수료(원)'),
+  "commissionVat": zod.int().min(getOpsSettlementApprovalBriefResponseCommissionVatMin).max(getOpsSettlementApprovalBriefResponseCommissionVatMax).describe('수수료 부가세(원)'),
+  "offsetAmount": zod.int().min(getOpsSettlementApprovalBriefResponseOffsetAmountMin).max(getOpsSettlementApprovalBriefResponseOffsetAmountMax).describe('상계(원)'),
+  "payoutAmount": zod.int().min(getOpsSettlementApprovalBriefResponsePayoutAmountMin).max(getOpsSettlementApprovalBriefResponsePayoutAmountMax).describe('지급액(원). 감액 조정으로 0 아래가 될 수 있어 minimum을 두지 않는다(JS 안전 정수 경계만)')
+}).describe('SCR-046 정산서 수기 조정 승인 브리프(F-06-3 S3, settlement §4.3·§9, d5 §7.7). cs_lead·commander만 읽고 여덟 칸만 싣는다. 결제사·결제 상점·정산 계좌·지급 묶음·대사 제외 결제·판본·기간·지급 건 ID는 싣지 않는다(응답 객체는 열어 두고 화면·CS는 이 여덟 칸만 읽는다, guidelines §1). payoutAmount만 0 아래일 수 있다(감액 조정). 성공·오류 모두 Cache-Control: no-store')
 
 /**
  * FR-062, POL-038, POL-039. 승인 업무로 만들어지고 조정 행만 더함. 앞의 다섯 코드는 그 정산서의 이의를 받아들일 때만, 그 이의와 같은 코드로 쓴다. 뒤의 세 코드(LEDGER_ERROR 원장 오류 정정, CONTRACT_CORRECTION 계약 수수료율 정정, AGREED_DEDUCTION 합의한 차감)는 이의 없이 쓴다. 상품 정산서도 같다(추천 적용 2026-10-14, ADR-0062). cs_lead는 정산 화면(SCR-049)을 쓰지 않으므로, 이의 인정 조정은 CS 처리함 '정산 이의' 건에서, 이의 없는 조정은 승인 업무 화면(SCR-046)에서 정산서 ID로 부른다. 그때 화면에는 그 정산서의 금액 항목·상태만 보인다(소유자 결정 2026-10-30, open-items 72번, 세부는 추천 적용 2026-10-30)
  * @summary 정산서 수기 조정 요청(cs_lead 요청, commander 승인)
  */
-export const PostV1OpsSettlementsStatementIdAdjustmentsParams = zod.object({
+export const CreateOpsSettlementAdjustmentParams = zod.object({
   "statementId": zod.string()
 })
 
-export const PostV1OpsSettlementsStatementIdAdjustmentsHeader = zod.object({
+export const CreateOpsSettlementAdjustmentHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsSettlementsStatementIdAdjustmentsBodyEvidenceNoteMax = 2000;
+export const createOpsSettlementAdjustmentBodyEvidenceNoteMax = 2000;
 
 
 
-export const PostV1OpsSettlementsStatementIdAdjustmentsBody = zod.object({
+export const CreateOpsSettlementAdjustmentBody = zod.object({
   "amount": zod.int().describe('+는 지급 늘림, −는 줄임'),
   "reasonCode": zod.enum(['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER', 'LEDGER_ERROR', 'CONTRACT_CORRECTION', 'AGREED_DEDUCTION']),
   "disputeId": zod.string().optional().describe('앞의 다섯 코드면 필수. 그 이의의 사유 코드와 같아야 함'),
-  "evidenceNote": zod.string().max(postV1OpsSettlementsStatementIdAdjustmentsBodyEvidenceNoteMax).optional().describe('OTHER와 뒤의 세 코드면 필수. 팬 개인정보 금지')
-})
+  "evidenceNote": zod.string().max(createOpsSettlementAdjustmentBodyEvidenceNoteMax).optional().describe('OTHER와 뒤의 세 코드면 필수. 팬 개인정보 금지')
+}).strict()
 
-export const postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAccountCountMin = 0;
+export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAccountCountMin = 0;
 
-export const postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneTicketCountMin = 0;
+export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneTicketCountMin = 0;
 
-export const postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOnePurchaseCountMin = 0;
-
-
-export const postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
-
-export const postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
-
-export const postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
-
-export const postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
-
-export const postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
-
-export const postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
-export const postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneTargetsMax = 100;
+export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOnePurchaseCountMin = 0;
 
 
+export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
 
-export const PostV1OpsSettlementsStatementIdAdjustmentsResponse = zod.object({
+export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
+
+export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
+
+export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
+
+export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
+
+export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneTargetsMax = 100;
+
+export const createOpsSettlementAdjustmentResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const CreateOpsSettlementAdjustmentResponse = zod.object({
   "approvalId": zod.string().optional(),
   "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
@@ -2933,7 +4833,7 @@ export const PostV1OpsSettlementsStatementIdAdjustmentsResponse = zod.object({
   "reasonCode": zod.string().optional(),
   "reasonText": zod.string().optional(),
   "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다'),
-  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2)]).optional().describe('서버가 정한다'),
+  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2),zod.literal(3)]).optional().describe('서버가 정한다'),
   "approvals": zod.array(zod.string()).optional(),
   "status": zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED']).optional().describe('승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)'),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
@@ -2943,55 +4843,78 @@ export const PostV1OpsSettlementsStatementIdAdjustmentsResponse = zod.object({
   "caseId": zod.uuid().optional(),
   "eventId": zod.string().optional(),
   "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
-  "accountCount": zod.int().min(postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAccountCountMin).optional(),
-  "ticketCount": zod.int().min(postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
-  "purchaseCount": zod.int().min(postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
+  "accountCount": zod.int().min(createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAccountCountMin).optional(),
+  "ticketCount": zod.int().min(createOpsSettlementAdjustmentResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
+  "purchaseCount": zod.int().min(createOpsSettlementAdjustmentResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
   "limitPerPerson": zod.int().min(1).optional(),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']).optional().describe('묶음의 점수대'),
   "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
   "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
   "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
   "investigatorOpinion": zod.string().nullish(),
   "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
   "appealCounts": zod.object({
-  "accepted": zod.int().min(postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
-  "rejected": zod.int().min(postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
-  "expired": zod.int().min(postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
-  "submitted": zod.int().min(postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
-  "pending": zod.int().min(postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
+  "accepted": zod.int().min(createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
+  "rejected": zod.int().min(createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
+  "expired": zod.int().min(createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
+  "submitted": zod.int().min(createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
+  "pending": zod.int().min(createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
 }).optional().describe('계정별 소명 결과의 수. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)'),
-  "snapshotHash": zod.string().regex(postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
+  "snapshotHash": zod.string().regex(createOpsSettlementAdjustmentResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
   "targets": zod.array(zod.object({
   "accountId": zod.string().optional(),
   "ticketIds": zod.array(zod.string()).optional().describe('이 요청에 든 그 계정 결제 표(CANCEL_TICKETS만)'),
   "holderTicketIds": zod.array(zod.string()).optional().describe('그 가운데 받은 사람(사건 밖 계정)이 가진 표. 조사관이 받은 사람의 진술을 보고 넣은 표다'),
   "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional()
-})).max(postV1OpsSettlementsStatementIdAdjustmentsResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
-}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)')
+})).max(createOpsSettlementAdjustmentResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
+}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsSettlementAdjustmentResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
+  "contractTerms": zod.object({
+  "current": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "requestedCommissionRateBp": zod.int().nullish(),
+  "requestedGuaranteeRateBp": zod.int().nullish(),
+  "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
+}).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
 }).describe('승인 업무(POL-038)')
 
 /**
  * FR-062, POL-038, POL-039. 지급일 전 영업일 15시까지 승인되지 않으면 지급일이 다음 영업일로 밀림
  * @summary 지급 묶음 확인 요청(operator). 승인 업무(commander)로 넘어감
  */
-export const PostV1OpsPayoutBatchesHeader = zod.object({
+export const CreateOpsPayoutBatchHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsPayoutBatchesBodyPortoneBalanceAmountMin = 0;
+export const createOpsPayoutBatchBodyPortoneBalanceAmountMin = 0;
 
 
 
-export const PostV1OpsPayoutBatchesBody = zod.object({
+export const CreateOpsPayoutBatchBody = zod.object({
   "pg": zod.enum(['TOSS', 'PORTONE']),
   "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('pg가 TOSS면 필수. 결제 상점별로 묶음을 만들고 잔액도 상점마다 본다(추천 적용 2026-10-14, ADR-0062)'),
   "payoutDate": zod.iso.date(),
   "portoneBalance": zod.object({
-  "amount": zod.int().min(postV1OpsPayoutBatchesBodyPortoneBalanceAmountMin),
+  "amount": zod.int().min(createOpsPayoutBatchBodyPortoneBalanceAmountMin),
   "observedAt": zod.iso.datetime({"offset":true})
-}).optional().describe('pg=PORTONE이면 필수. 포트원 콘솔 \'내 가상계좌\'의 지급 대행 계좌 잔액(운영자 확인값). 포트원에는 잔액 조회 API가 없고 이 값은 검증할 수 없어 지급을 미루는 쪽으로만 쓴다. 입력자·값·본 시각을 묶음과 감사 로그에 남긴다(추천 적용 2026-10-14, ADR-0062)')
-})
+}).strict().optional().describe('pg=PORTONE이면 필수. 포트원 콘솔 \'내 가상계좌\'의 지급 대행 계좌 잔액(운영자 확인값). 포트원에는 잔액 조회 API가 없고 이 값은 검증할 수 없어 지급을 미루는 쪽으로만 쓴다. 입력자·값·본 시각을 묶음과 감사 로그에 남긴다(추천 적용 2026-10-14, ADR-0062)')
+}).strict()
 
-export const PostV1OpsPayoutBatchesResponse = zod.object({
+export const CreateOpsPayoutBatchResponse = zod.object({
   "batchId": zod.string().optional(),
   "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
   "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062)'),
@@ -3008,56 +4931,394 @@ export const PostV1OpsPayoutBatchesResponse = zod.object({
   "observedAt": zod.iso.datetime({"offset":true}).optional(),
   "observedBy": zod.string().optional().describe('OPERATOR_CONSOLE일 때 입력한 operator')
 }).optional().describe('묶음 때 본 결제사 지급 가능 잔액. 토스페이먼츠는 잔액 API, 포트원은 operator가 콘솔에서 본 값이다. 포트원 값은 검증할 수 없어 지급을 미루는 쪽으로만 쓴다(ADR-0062)'),
-  "status": zod.enum(['PREPARED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'COMPLETED', 'PARTIAL_FAILED']).optional()
+  "status": zod.enum(['PREPARED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'COMPLETED', 'PARTIAL_FAILED', 'EXPIRED']).optional(),
+  "payeeDigest": zod.string().nullish().describe('정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 계산하고 승인·실행 직전에 다시 계산해 다르면 409 payout-batch-payee-mismatch다(F-06-3, BAT-625 RV-02)'),
+  "approvalDueAt": zod.iso.datetime({"offset":true}).nullish().describe('승인 기한(지급일 전 영업일 15시, POL-039)')
 }).describe('지급 묶음(지급일·결제사·결제 상점, 2인 승인)')
+
+/**
+ * FR-062, POL-038, POL-039, SCR-049, ADR-0100. CS 담당자는 정산 화면을 쓰지 않아 403이다(소유자 결정 2026-10-30, open-items 72번, listOpsSettlements와 같다). 정렬은 지급일 최신순 [가정]. Cache-Control: no-store
+ * @summary 지급 묶음 목록(지급일·결제사·결제 상점·상태 거르기)
+ */
+export const listOpsPayoutBatchesQueryLimitMax = 100;
+
+
+
+export const ListOpsPayoutBatchesQueryParams = zod.object({
+  "payoutDate": zod.iso.date().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
+  "status": zod.array(zod.enum(['PREPARED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'COMPLETED', 'PARTIAL_FAILED'])).optional().describe('쉼표로 여럿'),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsPayoutBatchesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsPayoutBatchesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "batchId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062)'),
+  "payoutDate": zod.iso.date().optional(),
+  "totalAmount": zod.int().optional(),
+  "statementCount": zod.int().optional(),
+  "approvalId": zod.string().optional(),
+  "portoneBulkPayoutId": zod.string().optional(),
+  "pgBalance": zod.object({
+  "amount": zod.int().optional(),
+  "pendingAmount": zod.int().optional().describe('토스페이먼츠만. 정산 주기가 지나지 않은 \'정산 대기\' 금액'),
+  "ledgerAmount": zod.int().optional().describe('포트원만. 이체 원장으로 계산한 지급대행 계좌 잔액. operator 입력값과 다르면 작은 값으로 잔액 부족을 판정하고 CS 처리함 건을 만든다(settlement §5.1, 추천 적용 2026-10-28, ADR-0108)'),
+  "source": zod.enum(['PG_API', 'OPERATOR_CONSOLE']).optional(),
+  "observedAt": zod.iso.datetime({"offset":true}).optional(),
+  "observedBy": zod.string().optional().describe('OPERATOR_CONSOLE일 때 입력한 operator')
+}).optional().describe('묶음 때 본 결제사 지급 가능 잔액. 토스페이먼츠는 잔액 API, 포트원은 operator가 콘솔에서 본 값이다. 포트원 값은 검증할 수 없어 지급을 미루는 쪽으로만 쓴다(ADR-0062)'),
+  "status": zod.enum(['PREPARED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'COMPLETED', 'PARTIAL_FAILED', 'EXPIRED']).optional(),
+  "payeeDigest": zod.string().nullish().describe('정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 계산하고 승인·실행 직전에 다시 계산해 다르면 409 payout-batch-payee-mismatch다(F-06-3, BAT-625 RV-02)'),
+  "approvalDueAt": zod.iso.datetime({"offset":true}).nullish().describe('승인 기한(지급일 전 영업일 15시, POL-039)')
+}).describe('지급 묶음(지급일·결제사·결제 상점, 2인 승인)')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * FR-062, POL-038, POL-039, SCR-049, BAT-630 LCH-110. CS 담당자는 정산 화면을 쓰지 않아 403이다(open-items 72번). 계좌는 은행과 끝 4자리만 싣는다. Cache-Control: no-store
+ * @summary 지급 묶음 상세(정산서·지급 건·보류·KYC 예고)
+ */
+export const GetOpsPayoutBatchParams = zod.object({
+  "batchId": zod.string()
+})
+
+export const GetOpsPayoutBatchResponse = zod.object({
+  "batch": zod.object({
+  "batchId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점. 같은 지급일·같은 상점이면 회차·상품 정산서가 한 묶음에 든다(추천 적용 2026-10-14, ADR-0062)'),
+  "payoutDate": zod.iso.date().optional(),
+  "totalAmount": zod.int().optional(),
+  "statementCount": zod.int().optional(),
+  "approvalId": zod.string().optional(),
+  "portoneBulkPayoutId": zod.string().optional(),
+  "pgBalance": zod.object({
+  "amount": zod.int().optional(),
+  "pendingAmount": zod.int().optional().describe('토스페이먼츠만. 정산 주기가 지나지 않은 \'정산 대기\' 금액'),
+  "ledgerAmount": zod.int().optional().describe('포트원만. 이체 원장으로 계산한 지급대행 계좌 잔액. operator 입력값과 다르면 작은 값으로 잔액 부족을 판정하고 CS 처리함 건을 만든다(settlement §5.1, 추천 적용 2026-10-28, ADR-0108)'),
+  "source": zod.enum(['PG_API', 'OPERATOR_CONSOLE']).optional(),
+  "observedAt": zod.iso.datetime({"offset":true}).optional(),
+  "observedBy": zod.string().optional().describe('OPERATOR_CONSOLE일 때 입력한 operator')
+}).optional().describe('묶음 때 본 결제사 지급 가능 잔액. 토스페이먼츠는 잔액 API, 포트원은 operator가 콘솔에서 본 값이다. 포트원 값은 검증할 수 없어 지급을 미루는 쪽으로만 쓴다(ADR-0062)'),
+  "status": zod.enum(['PREPARED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'COMPLETED', 'PARTIAL_FAILED', 'EXPIRED']).optional(),
+  "payeeDigest": zod.string().nullish().describe('정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 계산하고 승인·실행 직전에 다시 계산해 다르면 409 payout-batch-payee-mismatch다(F-06-3, BAT-625 RV-02)'),
+  "approvalDueAt": zod.iso.datetime({"offset":true}).nullish().describe('승인 기한(지급일 전 영업일 15시, POL-039)')
+}).optional().describe('지급 묶음(지급일·결제사·결제 상점, 2인 승인)'),
+  "statements": zod.array(zod.object({
+  "statementId": zod.string().optional(),
+  "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
+  "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
+  "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
+  "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)'),
+  "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)'),
+  "grossAmount": zod.int().optional(),
+  "refundAmount": zod.int().optional(),
+  "commissionAmount": zod.int().optional(),
+  "commissionVat": zod.int().optional(),
+  "offsetAmount": zod.int().optional(),
+  "payoutAmount": zod.int().optional(),
+  "revision": zod.int().optional().describe('판본. 회차 취소·연기 환급이나 승인된 수기 판단으로 다시 계산하면 1 올린 새 판을 만든다(settlement §4.1, 기술 검토 중간-043)'),
+  "supersedesId": zod.string().nullish().describe('이 판이 대신한 옛 판의 statementId. 첫 판은 null'),
+  "excludedPayments": zod.array(zod.string()).optional().describe('대사 불일치로 이번 계산에서 뺀 결제 ID 목록(settlement §4.1)'),
+  "status": zod.enum(['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED']).optional().describe('SUPERSEDED는 다시 계산해 새 판으로 바뀐 옛 판이다. 금액은 알린 그대로 남는다(settlement §4.1·§4.4, 추천 적용 2026-10-28, 기술 검토 중간-043)'),
+  "holdReason": zod.enum(['KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED']).optional().describe('ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123)'),
+  "disputeDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "payoutDate": zod.iso.date().optional(),
+  "payoutBankCode": zod.string().optional().describe('정산 은행 코드(docs/data.md promoter.payout_bank_code). 화면은 은행 이름으로 바꿔 끝 4자리와 함께 보인다(ADR-0162 결정 5, 추천 적용 2026-10-30)'),
+  "payoutAccountLast4": zod.string().optional(),
+  "kycNotice": zod.boolean().optional().describe('토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9)')
+}).describe('정산서(회차 정산서는 회차·결제사, 상품 정산서는 파트너·결제사·결제 상점·주 단위, POL-039, ADR-0047, 상품 정산서는 추천 적용 2026-10-14, ADR-0062). 계좌는 끝 4자리만')).optional(),
+  "payouts": zod.array(zod.object({
+  "payoutId": zod.string().optional(),
+  "statementId": zod.string().optional(),
+  "seq": zod.int().optional(),
+  "amount": zod.int().optional(),
+  "refPayoutId": zod.string().optional(),
+  "pgPayoutId": zod.string().nullish(),
+  "status": zod.enum(['REQUESTED', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'CANCELED']).optional(),
+  "errorCode": zod.string().nullish(),
+  "transferCheck": zod.union([zod.literal('MATCHED'),zod.literal('MISMATCH'),zod.literal('MISSING'),zod.literal(null)]).nullish(),
+  "transferCheckedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('SCR-049 지급 건(openapi OpsPayout). 계좌번호 전체는 싣지 않는다')).optional(),
+  "holds": zod.array(zod.object({
+  "statementId": zod.string().optional(),
+  "kind": zod.enum(['EVENT', 'PRODUCT']).optional().describe('EVENT는 티켓, PRODUCT는 굿즈·티켓 연동 부가 상품'),
+  "eventId": zod.string().optional().describe('회차. 상품 정산서는 null(ADR-0086)'),
+  "pg": zod.enum(['TOSS', 'PORTONE']).optional(),
+  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional().describe('토스페이먼츠 결제 상점(ESCROW는 굿즈 택배)'),
+  "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)'),
+  "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)'),
+  "grossAmount": zod.int().optional(),
+  "refundAmount": zod.int().optional(),
+  "commissionAmount": zod.int().optional(),
+  "commissionVat": zod.int().optional(),
+  "offsetAmount": zod.int().optional(),
+  "payoutAmount": zod.int().optional(),
+  "revision": zod.int().optional().describe('판본. 회차 취소·연기 환급이나 승인된 수기 판단으로 다시 계산하면 1 올린 새 판을 만든다(settlement §4.1, 기술 검토 중간-043)'),
+  "supersedesId": zod.string().nullish().describe('이 판이 대신한 옛 판의 statementId. 첫 판은 null'),
+  "excludedPayments": zod.array(zod.string()).optional().describe('대사 불일치로 이번 계산에서 뺀 결제 ID 목록(settlement §4.1)'),
+  "status": zod.enum(['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED']).optional().describe('SUPERSEDED는 다시 계산해 새 판으로 바뀐 옛 판이다. 금액은 알린 그대로 남는다(settlement §4.1·§4.4, 추천 적용 2026-10-28, 기술 검토 중간-043)'),
+  "holdReason": zod.enum(['KYC', 'ACCOUNT_CHANGE', 'BALANCE', 'ACCOUNT_MISMATCH', 'SALE_SUSPENDED']).optional().describe('ACCOUNT_MISMATCH는 포트원 파트너의 정산 계좌가 PEAKET 기록과 달라 그 파트너의 포트원 결제분 지급을 멈춘 것(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). SALE_SUSPENDED는 그 회차의 공연이 판매 중지되어 지급을 멈춘 것(settlement §6, 추천 적용 2026-10-28, ADR-0123)'),
+  "disputeDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "payoutDate": zod.iso.date().optional(),
+  "payoutBankCode": zod.string().optional().describe('정산 은행 코드(docs/data.md promoter.payout_bank_code). 화면은 은행 이름으로 바꿔 끝 4자리와 함께 보인다(ADR-0162 결정 5, 추천 적용 2026-10-30)'),
+  "payoutAccountLast4": zod.string().optional(),
+  "kycNotice": zod.boolean().optional().describe('토스페이먼츠 정산서의 지급일까지 판매자 KYC가 끝나지 않을 것으로 보여 지급이 보류될 수 있다는 예고(settlement §6, SCR-027). 파트너 응답만 싣고 관제 응답은 싣지 않는다. 포트원 정산서는 늘 false(ADR-0370 결정 9)')
+}).describe('정산서(회차 정산서는 회차·결제사, 상품 정산서는 파트너·결제사·결제 상점·주 단위, POL-039, ADR-0047, 상품 정산서는 추천 적용 2026-10-14, ADR-0062). 계좌는 끝 4자리만')).optional().describe('같은 지급일·결제사·상점의 HELD 정산서(제외 목록). holdReason이 사유다'),
+  "kycNotices": zod.array(zod.object({
+  "promoterId": zod.string().optional(),
+  "sellerStatus": zod.enum(['PENDING', 'PARTIALLY_APPROVED', 'APPROVED', 'KYC_REQUIRED', 'REJECTED']).optional(),
+  "from": zod.iso.date().optional(),
+  "to": zod.iso.date().optional(),
+  "amount": zod.int().optional(),
+  "threshold": zod.int().optional(),
+  "notice": zod.boolean().optional()
+}).describe('KYC 예고(settlement §6, J-T19). PARTIALLY_APPROVED 셀러의 지급일 앞뒤 6일 토스 지급 합계가 1,000만 원 이상일 때 notice=true')).optional()
+}).describe('SCR-049 묶음 상세(BAT-630 LCH-110). 묶인 정산서·지급 건·같은 지급일의 HELD 정산서·KYC 예고')
+
+/**
+ * FR-062, POL-039 ⑤, settlement §7, BAT-630 LCH-110. 미수금 발생 30일 뒤에만, 그 미수금 근거 정산서의 판매 대금 × 계약 보증 비율까지 충당한다. `receivable_movement.kind=GUARANTEE`와 남은 금액·상태를 한 트랜잭션에 쓴다. 같은 Idempotency-Key 재요청은 처음 결과를 그대로 준다
+ * @summary 미수금 보증금·이행보증보험 충당(commander, 재인증·멱등 키)
+ */
+export const CreateOpsReceivableGuaranteeCollectionParams = zod.object({
+  "receivableId": zod.string()
+})
+
+export const CreateOpsReceivableGuaranteeCollectionHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)'),
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const createOpsReceivableGuaranteeCollectionBodyReasonMax = 2000;
+
+
+
+export const CreateOpsReceivableGuaranteeCollectionBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsReceivableGuaranteeCollectionBodyReasonMax).describe('보증 충당 사유. 팬 개인정보 금지')
+}).strict()
+
+export const CreateOpsReceivableGuaranteeCollectionResponse = zod.object({
+  "collection": zod.object({
+  "collectionId": zod.string().optional(),
+  "idempotencyKey": zod.string().optional(),
+  "receivableId": zod.string().optional(),
+  "promoterId": zod.string().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "amount": zod.int().optional(),
+  "basisAmount": zod.int().optional().describe('보증 한도를 계산한 기준 정산서 판매 대금'),
+  "guaranteeRateBp": zod.int().optional(),
+  "actor": zod.string().optional(),
+  "reason": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional()
+}).optional().describe('보증금·이행보증보험 충당 한 건(settlement §7, J-T33)'),
+  "receivable": zod.object({
+  "receivableId": zod.string().optional(),
+  "promoterId": zod.string().optional(),
+  "promoterName": zod.string().nullish().describe('파트너사 상호. payment-svc가 판매 승인 때 core promoter.legal_name을 복사한 seller_kyc.legal_name이다. 판매자 확인 전이거나 이름이 없으면 null이고, 화면은 promoterId를 대신 보인다(F-07-15-partner)'),
+  "pg": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish(),
+  "cause": zod.enum(['REFUND_AFTER_PAYOUT', 'CHARGEBACK', 'COMPENSATION_ADVANCE', 'NEGATIVE_STATEMENT']).optional(),
+  "eventId": zod.string().nullish(),
+  "amount": zod.int().optional(),
+  "remaining": zod.int().optional(),
+  "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional().describe('미수금이 생긴 시각. settlement §7의 청구·보증 30일 유예를 셈하는 기준이다(더하기만 하는 읽기 전용 칸, F-07-15-scr049)')
+}).optional().describe('미수금(상계 → 보증 → 청구)')
+})
 
 /**
  * FR-062, ADR-0047. 공개 API에 지급 생성이 없어 콘솔에서 실행하고 일괄 지급 ID를 적음. 결과는 지급 내역 조회로 맞춤
  * @summary 포트원 콘솔 일괄 지급 실행 기록(operator)
  */
-export const PostV1OpsPayoutBatchesBatchIdPortoneExecutionParams = zod.object({
+export const CreateOpsPayoutBatchPortoneExecutionParams = zod.object({
   "batchId": zod.string()
 })
 
-export const PostV1OpsPayoutBatchesBatchIdPortoneExecutionBody = zod.object({
+export const CreateOpsPayoutBatchPortoneExecutionBody = zod.object({
   "bulkPayoutId": zod.string()
-})
+}).strict()
 
-export const PostV1OpsPayoutBatchesBatchIdPortoneExecutionResponse = zod.unknown()
+export const CreateOpsPayoutBatchPortoneExecutionResponse = zod.unknown()
 
 /**
- * POL-039. 상계 → 보증 → 청구. 목록은 커서로 나눈다(추천 적용 2026-10-21, ADR-0081). 관제 역할(viewer·operator·commander)만이고 CS 담당자는 403이다(open-items 72번, 2026-10-30)
- * @summary 미수금 목록(원인·상태)
+ * F-07-15, settlement §7. 남은 미수금 전액을 청구로 옮기고 receivable_movement·receivable_action에 한 트랜잭션으로 남긴다. 같은 Idempotency-Key는 같은 결과를 준다
+ * @summary 미수금 청구(commander, 사유·멱등 키·재인증)
  */
-export const getV1OpsReceivablesQueryLimitMax = 100;
-
-
-
-export const GetV1OpsReceivablesQueryParams = zod.object({
-  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsReceivablesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+export const CreateOpsReceivableBillingParams = zod.object({
+  "receivableId": zod.uuid()
 })
 
-export const GetV1OpsReceivablesResponse = zod.object({
-  "items": zod.array(zod.object({
+export const CreateOpsReceivableBillingHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)'),
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const createOpsReceivableBillingBodyReasonMax = 2000;
+
+
+
+export const CreateOpsReceivableBillingBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsReceivableBillingBodyReasonMax)
+}).strict()
+
+export const CreateOpsReceivableBillingResponse = zod.object({
+  "actionId": zod.string().optional(),
+  "kind": zod.enum(['BILLED', 'COLLECTED', 'WRITE_OFF']).optional(),
+  "amount": zod.int().optional(),
+  "remainingAfter": zod.int().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "receivable": zod.object({
   "receivableId": zod.string().optional(),
+  "promoterId": zod.string().optional(),
+  "promoterName": zod.string().nullish().describe('파트너사 상호. payment-svc가 판매 승인 때 core promoter.legal_name을 복사한 seller_kyc.legal_name이다. 판매자 확인 전이거나 이름이 없으면 null이고, 화면은 promoterId를 대신 보인다(F-07-15-partner)'),
+  "pg": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish(),
   "cause": zod.enum(['REFUND_AFTER_PAYOUT', 'CHARGEBACK', 'COMPENSATION_ADVANCE', 'NEGATIVE_STATEMENT']).optional(),
+  "eventId": zod.string().nullish(),
   "amount": zod.int().optional(),
   "remaining": zod.int().optional(),
-  "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional()
+  "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional().describe('미수금이 생긴 시각. settlement §7의 청구·보증 30일 유예를 셈하는 기준이다(더하기만 하는 읽기 전용 칸, F-07-15-scr049)')
+}).optional().describe('미수금(상계 → 보증 → 청구)')
+}).describe('미수금 수동 전이 결과(J-T11 ⑤, F-07-15). 청구·회수·손실을 한 번만 적용하고 남은 금액을 돌려준다')
+
+/**
+ * F-07-15, settlement §7. 회수 금액만큼 남은 미수금을 줄이고 receivable_movement·receivable_action에 한 트랜잭션으로 남긴다. 부분 회수를 허용하고 남은 금액을 넘으면 422다
+ * @summary 미수금 회수(commander, 사유·멱등 키·재인증)
+ */
+export const CreateOpsReceivableCollectionParams = zod.object({
+  "receivableId": zod.uuid()
+})
+
+export const CreateOpsReceivableCollectionHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)'),
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+
+export const createOpsReceivableCollectionBodyReasonMax = 2000;
+
+
+
+export const CreateOpsReceivableCollectionBody = zod.object({
+  "amount": zod.int().min(1),
+  "reason": zod.string().min(1).max(createOpsReceivableCollectionBodyReasonMax)
+}).strict()
+
+export const CreateOpsReceivableCollectionResponse = zod.object({
+  "actionId": zod.string().optional(),
+  "kind": zod.enum(['BILLED', 'COLLECTED', 'WRITE_OFF']).optional(),
+  "amount": zod.int().optional(),
+  "remainingAfter": zod.int().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "receivable": zod.object({
+  "receivableId": zod.string().optional(),
+  "promoterId": zod.string().optional(),
+  "promoterName": zod.string().nullish().describe('파트너사 상호. payment-svc가 판매 승인 때 core promoter.legal_name을 복사한 seller_kyc.legal_name이다. 판매자 확인 전이거나 이름이 없으면 null이고, 화면은 promoterId를 대신 보인다(F-07-15-partner)'),
+  "pg": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish(),
+  "cause": zod.enum(['REFUND_AFTER_PAYOUT', 'CHARGEBACK', 'COMPENSATION_ADVANCE', 'NEGATIVE_STATEMENT']).optional(),
+  "eventId": zod.string().nullish(),
+  "amount": zod.int().optional(),
+  "remaining": zod.int().optional(),
+  "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional().describe('미수금이 생긴 시각. settlement §7의 청구·보증 30일 유예를 셈하는 기준이다(더하기만 하는 읽기 전용 칸, F-07-15-scr049)')
+}).optional().describe('미수금(상계 → 보증 → 청구)')
+}).describe('미수금 수동 전이 결과(J-T11 ⑤, F-07-15). 청구·회수·손실을 한 번만 적용하고 남은 금액을 돌려준다')
+
+/**
+ * F-07-15, settlement §7. 남은 미수금을 손실로 옮기고 receivable_movement·receivable_action에 한 트랜잭션으로 남긴다. 손실은 되돌리지 않는다
+ * @summary 미수금 손실 처리(commander, 사유·멱등 키·재인증)
+ */
+export const CreateOpsReceivableWriteOffParams = zod.object({
+  "receivableId": zod.uuid()
+})
+
+export const CreateOpsReceivableWriteOffHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)'),
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
+export const createOpsReceivableWriteOffBodyReasonMax = 2000;
+
+
+
+export const CreateOpsReceivableWriteOffBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsReceivableWriteOffBodyReasonMax)
+}).strict()
+
+export const CreateOpsReceivableWriteOffResponse = zod.object({
+  "actionId": zod.string().optional(),
+  "kind": zod.enum(['BILLED', 'COLLECTED', 'WRITE_OFF']).optional(),
+  "amount": zod.int().optional(),
+  "remainingAfter": zod.int().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "receivable": zod.object({
+  "receivableId": zod.string().optional(),
+  "promoterId": zod.string().optional(),
+  "promoterName": zod.string().nullish().describe('파트너사 상호. payment-svc가 판매 승인 때 core promoter.legal_name을 복사한 seller_kyc.legal_name이다. 판매자 확인 전이거나 이름이 없으면 null이고, 화면은 promoterId를 대신 보인다(F-07-15-partner)'),
+  "pg": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish(),
+  "cause": zod.enum(['REFUND_AFTER_PAYOUT', 'CHARGEBACK', 'COMPENSATION_ADVANCE', 'NEGATIVE_STATEMENT']).optional(),
+  "eventId": zod.string().nullish(),
+  "amount": zod.int().optional(),
+  "remaining": zod.int().optional(),
+  "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional().describe('미수금이 생긴 시각. settlement §7의 청구·보증 30일 유예를 셈하는 기준이다(더하기만 하는 읽기 전용 칸, F-07-15-scr049)')
+}).optional().describe('미수금(상계 → 보증 → 청구)')
+}).describe('미수금 수동 전이 결과(J-T11 ⑤, F-07-15). 청구·회수·손실을 한 번만 적용하고 남은 금액을 돌려준다')
+
+/**
+ * POL-039. 상계 → 보증 → 청구. 정렬은 미수금이 생긴 시각 최신순(createdAt DESC, id DESC)이고, 같은 시각은 ID 내림차순으로 가른다. 커서는 마지막으로 돌려준 줄의 불투명 값(nextCursor)을 그대로 보낸다. 다음 쪽이 없으면 nextCursor가 null이고 빈 문자열은 주지 않는다(guidelines §3: 끝은 nextCursor null로만 판정하고 항목 수로 판정하지 않는다). status를 생략하면 전체 상태이고, OPEN·BILLED만 거를 수 있다(필터 기본값은 전체, F-07-15-cursor). 관제 역할(viewer·operator·commander)만이고 CS 담당자는 403이다(open-items 72번, 2026-10-30). Cache-Control: no-store
+ * @summary 미수금 목록(원인·상태)
+ */
+export const listOpsReceivablesQueryLimitMax = 100;
+
+
+
+export const ListOpsReceivablesQueryParams = zod.object({
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "status": zod.array(zod.enum(['OPEN', 'BILLED'])).optional().describe('쉼표로 여럿. OPEN·BILLED만 받고 중복은 줄인다(F-07-15-cursor)'),
+  "limit": zod.int().min(1).max(listOpsReceivablesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsReceivablesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "receivableId": zod.string().optional(),
+  "promoterId": zod.string().optional(),
+  "promoterName": zod.string().nullish().describe('파트너사 상호. payment-svc가 판매 승인 때 core promoter.legal_name을 복사한 seller_kyc.legal_name이다. 판매자 확인 전이거나 이름이 없으면 null이고, 화면은 promoterId를 대신 보인다(F-07-15-partner)'),
+  "pg": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish(),
+  "cause": zod.enum(['REFUND_AFTER_PAYOUT', 'CHARGEBACK', 'COMPENSATION_ADVANCE', 'NEGATIVE_STATEMENT']).optional(),
+  "eventId": zod.string().nullish(),
+  "amount": zod.int().optional(),
+  "remaining": zod.int().optional(),
+  "status": zod.enum(['OPEN', 'OFFSET', 'GUARANTEE', 'BILLED', 'CLOSED', 'WRITTEN_OFF']).optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional().describe('미수금이 생긴 시각. settlement §7의 청구·보증 30일 유예를 셈하는 기준이다(더하기만 하는 읽기 전용 칸, F-07-15-scr049)')
 }).describe('미수금(상계 → 보증 → 청구)')).optional(),
   "nextCursor": zod.string().nullish()
+})
+
+/**
+ * BAT-425 GAT-130 잔여, transfer-refund §5. payment-svc 내부 /internal/v1/circuits의 상태를 관제에 노출한다. 회차 취소 재개 화면이 결제사 몫마다 서킷 상태와 최근 실패율로 '재개 조건 충족'을 보인다. 계정·구독 주소는 싣지 않는다. Cache-Control: no-store
+ * @summary 결제사 서킷 상태(회차 취소 재개 조건)
+ */
+export const ListOpsPgCircuitsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']),
+  "state": zod.enum(['closed', 'half_open', 'open'])
+})).optional()
 })
 
 /**
  * FR-068, POL-040, ADR-0052. viewer 이상
  * @summary 공연 리포트 판 목록과 마감 상태(SCR-029 ④)
  */
-export const GetV1OpsEventsEventIdReportsParams = zod.object({
-  "eventId": zod.string()
+export const GetOpsEventReportsParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
-export const GetV1OpsEventsEventIdReportsResponseItem = zod.object({
+export const GetOpsEventReportsResponseItem = zod.object({
   "eventId": zod.string().optional(),
   "stage": zod.enum(['R0', 'R1', 'R2', 'R3', 'FROZEN']).optional().describe('마감 단계(POL-040, docs/features/analytics.md §4.2)'),
   "status": zod.enum(['DONE', 'DELAYED', 'PENDING']).optional(),
@@ -3066,18 +5327,18 @@ export const GetV1OpsEventsEventIdReportsResponseItem = zod.object({
   "rulesTriggered": zod.int().optional(),
   "rulesDeferred": zod.int().optional()
 }).describe('공연 리포트 판 목록의 한 줄(FR-068)')
-export const GetV1OpsEventsEventIdReportsResponse = zod.array(GetV1OpsEventsEventIdReportsResponseItem)
+export const GetOpsEventReportsResponse = zod.array(GetOpsEventReportsResponseItem)
 
 /**
  * FR-068, ADR-0052. Accept가 text/markdown이면 첨부 파일(Content-Disposition, 서버가 정한 이름)로 준다. 마감 상태가 '완료'인 판만
  * @summary 공연 리포트 한 판(JSON 또는 Markdown)
  */
-export const GetV1OpsEventsEventIdReportsStageParams = zod.object({
-  "eventId": zod.string(),
+export const GetOpsEventReportParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다'),
   "stage": zod.enum(['R0', 'R1', 'R2', 'R3', 'FROZEN'])
 })
 
-export const GetV1OpsEventsEventIdReportsStageResponse = zod.object({
+export const GetOpsEventReportResponse = zod.object({
   "eventId": zod.string().optional(),
   "stage": zod.enum(['R0', 'R1', 'R2', 'R3', 'FROZEN']).optional().describe('마감 단계(POL-040, docs/features/analytics.md §4.2)'),
   "generatedAt": zod.iso.datetime({"offset":true}).optional(),
@@ -3110,7 +5371,8 @@ export const GetV1OpsEventsEventIdReportsStageResponse = zod.object({
   "decisionId": zod.string().optional(),
   "metric": zod.string().optional(),
   "target": zod.string().optional(),
-  "observed": zod.number().optional()
+  "observed": zod.number().optional(),
+  "suggestedResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional().describe('시스템 제안(확정은 commander가 결정 고치기로 한다, docs/features/analytics.md §10.3 \'확인 줄 규칙\')')
 })).optional()
 }).describe('공연 리포트(지표 뷰와 회차 요약·규칙 판정만 읽어 만든다, ADR-0052). 가명 값·개인 단위 행 없음')
 
@@ -3118,42 +5380,42 @@ export const GetV1OpsEventsEventIdReportsStageResponse = zod.object({
  * FR-068, POL-040. viewer 이상
  * @summary 결정 기록 목록(회차·상태 필터)
  */
-export const getV1OpsDecisionsQueryLimitMax = 100;
+export const listOpsDecisionsQueryLimitMax = 100;
 
 
 
-export const GetV1OpsDecisionsQueryParams = zod.object({
+export const ListOpsDecisionsQueryParams = zod.object({
   "eventId": zod.string().optional(),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsDecisionsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsDecisionsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const getV1OpsDecisionsResponseItemsItemSummaryMax = 4000;
+export const listOpsDecisionsResponseItemsItemSummaryMax = 4000;
 
-export const getV1OpsDecisionsResponseItemsItemDecisionMax = 4000;
+export const listOpsDecisionsResponseItemsItemDecisionMax = 4000;
 
-export const getV1OpsDecisionsResponseItemsItemRevertConditionMax = 4000;
+export const listOpsDecisionsResponseItemsItemRevertConditionMax = 4000;
 
 
 
-export const GetV1OpsDecisionsResponse = zod.object({
+export const ListOpsDecisionsResponse = zod.object({
   "items": zod.array(zod.object({
   "decisionId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "triggerRule": zod.string().optional(),
   "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
   "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
-  "summary": zod.string().max(getV1OpsDecisionsResponseItemsItemSummaryMax).optional(),
-  "decision": zod.string().max(getV1OpsDecisionsResponseItemsItemDecisionMax).optional(),
+  "summary": zod.string().max(listOpsDecisionsResponseItemsItemSummaryMax).optional(),
+  "decision": zod.string().max(listOpsDecisionsResponseItemsItemDecisionMax).optional(),
   "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
   "expectedEffect": zod.object({
   "metric": zod.string().optional(),
   "target": zod.string().optional(),
   "checkAfterEvents": zod.int().optional()
 }).optional(),
-  "revertCondition": zod.string().max(getV1OpsDecisionsResponseItemsItemRevertConditionMax).optional(),
+  "revertCondition": zod.string().max(listOpsDecisionsResponseItemsItemRevertConditionMax).optional(),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
   "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
@@ -3168,33 +5430,58 @@ export const GetV1OpsDecisionsResponse = zod.object({
  * FR-068, POL-040. commander만. 계기 지표가 '판정 보류'면 409 TRIGGER_DEFERRED
  * @summary 결정 기록 작성
  */
-export const PostV1OpsDecisionsHeader = zod.object({
+export const CreateOpsDecisionHeader = zod.object({
   "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
 })
 
-export const postV1OpsDecisionsBodySummaryMax = 4000;
+export const createOpsDecisionBodySummaryMax = 4000;
 
-export const postV1OpsDecisionsBodyDecisionMax = 4000;
+export const createOpsDecisionBodyDecisionMax = 4000;
 
-export const postV1OpsDecisionsBodyRevertConditionMax = 4000;
+export const createOpsDecisionBodyRevertConditionMax = 4000;
 
 
 
-export const PostV1OpsDecisionsBody = zod.object({
+export const CreateOpsDecisionBody = zod.object({
+  "eventId": zod.string().optional(),
+  "triggerRule": zod.string().optional(),
+  "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
+  "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
+  "summary": zod.string().max(createOpsDecisionBodySummaryMax).optional(),
+  "decision": zod.string().max(createOpsDecisionBodyDecisionMax).optional(),
+  "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
+  "expectedEffect": zod.object({
+  "metric": zod.string().optional(),
+  "target": zod.string().optional(),
+  "checkAfterEvents": zod.int().optional()
+}).strict().optional(),
+  "revertCondition": zod.string().max(createOpsDecisionBodyRevertConditionMax).optional(),
+  "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID')
+}).strict().describe('DecisionRecord의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(DecisionRecord)와 같고 응답은 DecisionRecord(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040). 서버가 채우는 칸(decisionId·status·decidedBy·decidedAt)과 나중에 PATCH로 고치는 칸(checkResult·partnerResponse)은 받지 않는다.')
+
+export const createOpsDecisionResponseSummaryMax = 4000;
+
+export const createOpsDecisionResponseDecisionMax = 4000;
+
+export const createOpsDecisionResponseRevertConditionMax = 4000;
+
+
+
+export const CreateOpsDecisionResponse = zod.object({
   "decisionId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "triggerRule": zod.string().optional(),
   "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
   "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
-  "summary": zod.string().max(postV1OpsDecisionsBodySummaryMax).optional(),
-  "decision": zod.string().max(postV1OpsDecisionsBodyDecisionMax).optional(),
+  "summary": zod.string().max(createOpsDecisionResponseSummaryMax).optional(),
+  "decision": zod.string().max(createOpsDecisionResponseDecisionMax).optional(),
   "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
   "expectedEffect": zod.object({
   "metric": zod.string().optional(),
   "target": zod.string().optional(),
   "checkAfterEvents": zod.int().optional()
 }).optional(),
-  "revertCondition": zod.string().max(postV1OpsDecisionsBodyRevertConditionMax).optional(),
+  "revertCondition": zod.string().max(createOpsDecisionResponseRevertConditionMax).optional(),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
   "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
@@ -3203,29 +5490,37 @@ export const PostV1OpsDecisionsBody = zod.object({
   "decidedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('결정 기록(POL-040, docs/data.md decision_record)')
 
-export const postV1OpsDecisionsResponseSummaryMax = 4000;
+/**
+ * FR-068, POL-040. viewer 이상. 응답의 ETag(decision_record.version)를 고치기의 If-Match로 보낸다(guidelines §12, docs/features/analytics.md §10.3)
+ * @summary 결정 기록 한 건(ETag는 판)
+ */
+export const GetOpsDecisionParams = zod.object({
+  "decisionId": zod.string()
+})
 
-export const postV1OpsDecisionsResponseDecisionMax = 4000;
+export const getOpsDecisionResponseSummaryMax = 4000;
 
-export const postV1OpsDecisionsResponseRevertConditionMax = 4000;
+export const getOpsDecisionResponseDecisionMax = 4000;
+
+export const getOpsDecisionResponseRevertConditionMax = 4000;
 
 
 
-export const PostV1OpsDecisionsResponse = zod.object({
+export const GetOpsDecisionResponse = zod.object({
   "decisionId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "triggerRule": zod.string().optional(),
   "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
   "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
-  "summary": zod.string().max(postV1OpsDecisionsResponseSummaryMax).optional(),
-  "decision": zod.string().max(postV1OpsDecisionsResponseDecisionMax).optional(),
+  "summary": zod.string().max(getOpsDecisionResponseSummaryMax).optional(),
+  "decision": zod.string().max(getOpsDecisionResponseDecisionMax).optional(),
   "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
   "expectedEffect": zod.object({
   "metric": zod.string().optional(),
   "target": zod.string().optional(),
   "checkAfterEvents": zod.int().optional()
 }).optional(),
-  "revertCondition": zod.string().max(postV1OpsDecisionsResponseRevertConditionMax).optional(),
+  "revertCondition": zod.string().max(getOpsDecisionResponseRevertConditionMax).optional(),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
   "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
@@ -3238,43 +5533,43 @@ export const PostV1OpsDecisionsResponse = zod.object({
  * FR-068, POL-040. commander만. 바꿀 수 있는 필드는 checkResult, partnerResponse, status(WITHDRAWN)뿐
  * @summary 결정 기록의 확인 결과 확정, 파트너 응답 기록, 철회
  */
-export const PatchV1OpsDecisionsDecisionIdParams = zod.object({
+export const UpdateOpsDecisionParams = zod.object({
   "decisionId": zod.string()
 })
 
-export const PatchV1OpsDecisionsDecisionIdHeader = zod.object({
+export const UpdateOpsDecisionHeader = zod.object({
   "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
 })
 
-export const PatchV1OpsDecisionsDecisionIdBody = zod.object({
+export const UpdateOpsDecisionBody = zod.object({
   "checkResult": zod.enum(['MET', 'NOT_MET', 'INCONCLUSIVE']).optional(),
   "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
   "status": zod.enum(['WITHDRAWN']).optional()
 }).strict()
 
-export const patchV1OpsDecisionsDecisionIdResponseSummaryMax = 4000;
+export const updateOpsDecisionResponseSummaryMax = 4000;
 
-export const patchV1OpsDecisionsDecisionIdResponseDecisionMax = 4000;
+export const updateOpsDecisionResponseDecisionMax = 4000;
 
-export const patchV1OpsDecisionsDecisionIdResponseRevertConditionMax = 4000;
+export const updateOpsDecisionResponseRevertConditionMax = 4000;
 
 
 
-export const PatchV1OpsDecisionsDecisionIdResponse = zod.object({
+export const UpdateOpsDecisionResponse = zod.object({
   "decisionId": zod.string().optional(),
   "eventId": zod.string().optional(),
   "triggerRule": zod.string().optional(),
   "triggerStage": zod.enum(['R0', 'R1', 'R2', 'R3']).optional().describe('결정 규칙이 걸린 마감 단계(동결 FROZEN은 계기가 아니다, docs/data.md decision_record)'),
   "kind": zod.enum(['OPERATING_DEFAULT', 'PRODUCT', 'SALES_POLICY', 'BOT_POLICY', 'PARTNER_RECOMMENDATION', 'TARGET']).optional(),
-  "summary": zod.string().max(patchV1OpsDecisionsDecisionIdResponseSummaryMax).optional(),
-  "decision": zod.string().max(patchV1OpsDecisionsDecisionIdResponseDecisionMax).optional(),
+  "summary": zod.string().max(updateOpsDecisionResponseSummaryMax).optional(),
+  "decision": zod.string().max(updateOpsDecisionResponseDecisionMax).optional(),
   "evidenceStrength": zod.enum(['WEAK', 'MEDIUM', 'STRONG']).optional(),
   "expectedEffect": zod.object({
   "metric": zod.string().optional(),
   "target": zod.string().optional(),
   "checkAfterEvents": zod.int().optional()
 }).optional(),
-  "revertCondition": zod.string().max(patchV1OpsDecisionsDecisionIdResponseRevertConditionMax).optional(),
+  "revertCondition": zod.string().max(updateOpsDecisionResponseRevertConditionMax).optional(),
   "ref": zod.string().optional().describe('ADR·POL 번호나 설정 변경 ID'),
   "partnerResponse": zod.enum(['ACCEPTED', 'DECLINED', 'NONE']).optional(),
   "status": zod.enum(['AWAITING_CHECK', 'CHECKED', 'WITHDRAWN']).optional(),
@@ -3287,16 +5582,16 @@ export const PatchV1OpsDecisionsDecisionIdResponse = zod.object({
  * FR-065, SCR-053. 목록은 커서로 나눈다(추천 적용 2026-10-21, ADR-0081)
  * @summary 스캐너 기기 목록(이름, 배정 파트너, 상태, 인증서 만료, 마지막 연락, 지금 로그인한 세션)
  */
-export const getV1OpsScannerDevicesQueryLimitMax = 100;
+export const listOpsScannerDevicesQueryLimitMax = 100;
 
 
 
-export const GetV1OpsScannerDevicesQueryParams = zod.object({
+export const ListOpsScannerDevicesQueryParams = zod.object({
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
-  "limit": zod.int().min(1).max(getV1OpsScannerDevicesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+  "limit": zod.int().min(1).max(listOpsScannerDevicesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const GetV1OpsScannerDevicesResponse = zod.object({
+export const ListOpsScannerDevicesResponse = zod.object({
   "items": zod.array(zod.object({
   "deviceId": zod.string().optional(),
   "name": zod.string().optional(),
@@ -3314,12 +5609,15 @@ export const GetV1OpsScannerDevicesResponse = zod.object({
  * FR-065, ADR-0051. operator 이상. 기기 자격의 기본안은 기기 키 DPoP다(추천 적용 2026-10-28, 기술 검토 중간-057). 기기 원장의 주인은 ticket-svc다. 등록·폐기·등록 코드 새로 만들기 모두 ops-svc가 권한 확인과 감사 기록 뒤 ticket-svc 내부 gRPC를 부른다(docs/architecture.md §3.2, 추천 적용 2026-10-29. 내부 계약은 docs/api/proto/peaket/ticket/v1/ticket.proto `ScannerDeviceService`, ADR-0148)
  * @summary 스캐너 기기 등록(이름, 배정 파트너). 등록 코드 발급(mTLS 선택지면 관리 앱 등록 절차 시작)
  */
-export const PostV1OpsScannerDevicesBody = zod.object({
+export const CreateOpsScannerDeviceBody = zod.object({
   "name": zod.string(),
   "promoterId": zod.string()
-})
+}).strict()
 
-export const PostV1OpsScannerDevicesResponse = zod.object({
+export const createOpsScannerDeviceResponseEnrollmentCodeRegExp = new RegExp('^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$');
+
+
+export const CreateOpsScannerDeviceResponse = zod.object({
   "deviceId": zod.string().optional(),
   "name": zod.string().optional(),
   "promoterId": zod.string().optional(),
@@ -3327,22 +5625,24 @@ export const PostV1OpsScannerDevicesResponse = zod.object({
   "credentialType": zod.enum(['MTLS_CERT', 'DEVICE_KEY']).optional(),
   "certExpiresAt": zod.iso.datetime({"offset":true}).optional(),
   "lastSeenAt": zod.iso.datetime({"offset":true}).optional(),
-  "activeSessionNickname": zod.string().optional()
+  "activeSessionNickname": zod.string().optional(),
+  "enrollmentCode": zod.string().regex(createOpsScannerDeviceResponseEnrollmentCodeRegExp),
+  "enrollmentCodeExpiresAt": zod.iso.datetime({"offset":true})
 })
 
 /**
  * FR-065, RB-22, ADR-0051. operator 이상, 감사 로그
  * @summary 스캐너 기기 즉시 폐기(사유 필수). 그 기기의 스캐너 요청과 스태프 세션을 다음 요청부터 막는다
  */
-export const PostV1OpsScannerDevicesDeviceIdRevocationParams = zod.object({
+export const CreateOpsScannerDeviceRevocationParams = zod.object({
   "deviceId": zod.string()
 })
 
-export const PostV1OpsScannerDevicesDeviceIdRevocationBody = zod.object({
+export const CreateOpsScannerDeviceRevocationBody = zod.object({
   "reason": zod.string()
-})
+}).strict()
 
-export const PostV1OpsScannerDevicesDeviceIdRevocationResponse = zod.object({
+export const CreateOpsScannerDeviceRevocationResponse = zod.object({
   "deviceId": zod.string().optional(),
   "name": zod.string().optional(),
   "promoterId": zod.string().optional(),
@@ -3354,64 +5654,2317 @@ export const PostV1OpsScannerDevicesDeviceIdRevocationResponse = zod.object({
 })
 
 /**
- * FR-065, ADR-0051, 추천 적용 2026-10-14, ADR-0062. operator 이상. 코드는 RFC 8628 §6.1 문자 집합(BCDFGHJKLMNPQRSTVWXZ) 12자를 4자씩 하이픈으로 나눈 XXXX-XXXX-XXXX, 만든 뒤 10분 [가정] 한 번만 쓴다. 서버는 코드의 SHA-256만 Redis에 10분 TTL로 두고 등록되면 바로 지운다. SCR-053은 코드와 QR(https://<스캐너 주소>/enroll#code=…, 코드는 URL 조각에만)을 보인다
+ * FR-065, ADR-0051, 추천 적용 2026-10-14, ADR-0062. operator 이상. 코드는 RFC 8628 §6.1 문자 집합(BCDFGHJKLMNPQRSTVWXZ) 12자를 4자씩 하이픈으로 나눈 XXXX-XXXX-XXXX, 만든 뒤 10분 [가정] 한 번만 쓴다. 서버는 코드의 SHA-256만 Redis에 10분 TTL로 두고 등록되면 바로 지운다. 폐기·퇴역 기기는 409다. SCR-053은 코드와 QR(https://<스캐너 주소>/enroll#code=…, 코드는 URL 조각에만)을 보인다
  * @summary 스캐너 기기 등록 코드 새로 만들기. 이전 코드는 무효
  */
-export const PostV1OpsScannerDevicesDeviceIdEnrollmentCodeParams = zod.object({
+export const CreateOpsScannerDeviceEnrollmentCodeParams = zod.object({
   "deviceId": zod.string()
 })
 
-export const postV1OpsScannerDevicesDeviceIdEnrollmentCodeResponseEnrollmentCodeRegExp = new RegExp('^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$');
+export const createOpsScannerDeviceEnrollmentCodeResponseEnrollmentCodeRegExp = new RegExp('^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$');
 
 
-export const PostV1OpsScannerDevicesDeviceIdEnrollmentCodeResponse = zod.object({
-  "enrollmentCode": zod.string().regex(postV1OpsScannerDevicesDeviceIdEnrollmentCodeResponseEnrollmentCodeRegExp).optional(),
+export const CreateOpsScannerDeviceEnrollmentCodeResponse = zod.object({
+  "enrollmentCode": zod.string().regex(createOpsScannerDeviceEnrollmentCodeResponseEnrollmentCodeRegExp).optional(),
   "enrollmentCodeExpiresAt": zod.iso.datetime({"offset":true}).optional()
 })
 
 /**
- * FR-029·030, NFR-008, ADR-0100(GraphQL 구독과 Socket.IO를 대신한다). text/event-stream. event는 command·approval·alert·control·autoAction·presence·reset이고 id는 ops DB 알림 표의 순번이다. 다시 붙을 때 Last-Event-ID 뒤를 다시 보내고, 1시간 [가정]보다 오래된 번호면 reset을 보낸다(화면은 REST로 다시 읽는다). 15초 [가정]마다 주석 줄. 액세스 토큰 만료·세션 종료 때 서버가 닫는다. gw-ops 경로 시간 초과를 끈다(timeouts.request 0s). 계약은 asyncapi sse.ops-live
- * @summary 관제 늘 여는 SSE 흐름(명령 상태·ack, 내 승인 대기, 경보, 자동 제어 상태, 걸린 자동 조치, 접속자)
+ * BAT-465 GAT-310. viewer 이상. Cache-Control: no-store
+ * @summary 감사 체크포인트 목록(최신순)
  */
-export const GetV1OpsLiveQueryParams = zod.object({
-  "eventId": zod.string().optional().describe('접속자를 보일 회차')
+export const listOpsAuditCheckpointsQueryLimitMax = 100;
+
+
+
+export const ListOpsAuditCheckpointsQueryParams = zod.object({
+  "limit": zod.int().min(1).max(listOpsAuditCheckpointsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
 
-export const GetV1OpsLiveHeader = zod.object({
+export const ListOpsAuditCheckpointsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "checkpointId": zod.uuid().optional(),
+  "fromSeq": zod.int().optional().describe('체크포인트 JSON의 firstSeq'),
+  "toSeq": zod.int().optional().describe('체크포인트 JSON의 lastSeq'),
+  "rootHash": zod.string().optional().describe('새 행은 머클 루트(merkleRoot와 같다), 옛 행은 구간 기록의 (seq, hash)를 이어 붙인 SHA-256 16진'),
+  "prevCheckpointHash": zod.string().optional().describe('공개 행은 직전 공개 체크포인트의 checkpointHash, 내부·옛 행은 직전 내부 체크포인트의 rootHash. 첫 체크포인트는 빈 글자'),
+  "reason": zod.string().optional(),
+  "actorRef": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "signature": zod.string().nullish().describe('공개 행은 체크포인트 JSON 바이트의 ECDSA P-256 / SHA-256 서명(DER의 base64, 게시 작업이 채운다. 서명 전이면 null). 옛 행은 옛 Ed25519 서명(base64)'),
+  "keyId": zod.string().nullish().describe('서명 키 ID(공개 행은 KMS 키 ID 또는 local 키 ID)'),
+  "anchorRef": zod.string().nullish().describe('공개 행은 게시한 체크포인트 파일 이름(transparency/v1/checkpoints/<번호 10자리>.json, 게시 전이면 null), 옛 행은 local:<checkpointId>'),
+  "anchoredAt": zod.iso.datetime({"offset":true}).nullish(),
+  "no": zod.int().nullish().describe('공개 체크포인트 번호(1부터 빈틈 없음). 내부·옛 행은 null(ADR-0348 결정 3)'),
+  "kind": zod.union([zod.literal('DAILY'),zod.literal('EVENT_CLOSE'),zod.literal('MANUAL'),zod.literal('EXECUTION'),zod.literal(null)]).nullish().describe('만든 때: 일(00:10 KST 뒤 첫 실행)·회차 마감·손으로·명령 실행 앞뒤(내부). 옛 행은 null'),
+  "leafCount": zod.int().nullish().describe('잎(기록) 수. 옛 행은 null'),
+  "merkleRoot": zod.string().nullish().describe('RFC 9162 머클 루트 16진(옛 행은 null)'),
+  "checkpointHash": zod.string().nullish().describe('체크포인트 JSON(RFC 8785) 바이트의 SHA-256 16진. 공개 행만'),
+  "signatureAlg": zod.union([zod.literal('ECDSA_P256_SHA256'),zod.literal(null)]).nullish().describe('공개 행의 서명 알고리즘. 내부·옛 행은 null'),
+  "otsState": zod.union([zod.literal('PENDING'),zod.literal('COMPLETE'),zod.literal(null)]).nullish().describe('공개 타임스탬프 상태. 캘린더가 모두 실패했거나 서명 전이면 null'),
+  "publishedAt": zod.iso.datetime({"offset":true}).nullish().describe('두 버킷에 모두 게시한 시각'),
+  "legacy": zod.boolean().optional().describe('0023 이전 옛 행(공개 사슬 밖)인가')
+}).describe('감사 체크포인트(BAT-465 GAT-310·R-584, ADR-0075, ADR-0348). 감사 체인의 fromSeq~toSeq 기록을 묶은 요약이다. 공개 사슬(kind DAILY·EVENT_CLOSE·MANUAL)은 번호 no가 1부터 빈틈 없이 붙고, 루트는 잎 솔트를 섞은 RFC 9162 머클 루트(잎 바이트는 ADR-0348 결정 2), 값은 RFC 8785 체크포인트 JSON이며 직전 공개 체크포인트의 checkpointHash와 잇는다. 서명(KMS ECDSA P-256)·공개 타임스탬프(OpenTimestamps)·게시(두 버킷의 transparency/v1/)는 게시 작업 audit-anchor만 하고, 손으로 만든 체크포인트는 다음 실행 전까지 서명 칸이 비어 있다. 명령 실행 앞뒤 체크포인트(kind EXECUTION)는 번호·JSON·서명·게시가 없는 내부용이다. 0023 이전 옛 행(legacy)은 공개 사슬 밖이고 루트는 (seq, hash) 줄의 SHA-256, 서명은 옛 Ed25519다(확인하지 않는다).')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * BAT-465 GAT-310, ADR-0348 결정 1·3. commander가 사유와 함께 공개 사슬의 다음 번호(kind MANUAL)를 만든다. 구간 기록을 잎 솔트를 섞은 머클 루트로 묶고 직전 공개 체크포인트 해시와 잇는다. 만든 사실도 감사 체인에 남는다(AUDIT_CHECKPOINT_CREATED). 이 서버는 서명 키를 갖지 않아, 서명·공개 타임스탬프·게시는 다음 게시 작업(audit-anchor) 실행이 한다(그 전까지 signature는 null). 묶을 새 기록이 없으면 마지막 공개 체크포인트를 돌려준다.
+ * @summary 감사 체크포인트 생성(마지막 공개 체크포인트 뒤~지금 머리)
+ */
+export const createOpsAuditCheckpointBodyReasonMax = 500;
+
+
+
+export const CreateOpsAuditCheckpointBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsAuditCheckpointBodyReasonMax)
+}).strict()
+
+export const CreateOpsAuditCheckpointResponse = zod.object({
+  "checkpointId": zod.uuid().optional(),
+  "fromSeq": zod.int().optional().describe('체크포인트 JSON의 firstSeq'),
+  "toSeq": zod.int().optional().describe('체크포인트 JSON의 lastSeq'),
+  "rootHash": zod.string().optional().describe('새 행은 머클 루트(merkleRoot와 같다), 옛 행은 구간 기록의 (seq, hash)를 이어 붙인 SHA-256 16진'),
+  "prevCheckpointHash": zod.string().optional().describe('공개 행은 직전 공개 체크포인트의 checkpointHash, 내부·옛 행은 직전 내부 체크포인트의 rootHash. 첫 체크포인트는 빈 글자'),
+  "reason": zod.string().optional(),
+  "actorRef": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "signature": zod.string().nullish().describe('공개 행은 체크포인트 JSON 바이트의 ECDSA P-256 / SHA-256 서명(DER의 base64, 게시 작업이 채운다. 서명 전이면 null). 옛 행은 옛 Ed25519 서명(base64)'),
+  "keyId": zod.string().nullish().describe('서명 키 ID(공개 행은 KMS 키 ID 또는 local 키 ID)'),
+  "anchorRef": zod.string().nullish().describe('공개 행은 게시한 체크포인트 파일 이름(transparency/v1/checkpoints/<번호 10자리>.json, 게시 전이면 null), 옛 행은 local:<checkpointId>'),
+  "anchoredAt": zod.iso.datetime({"offset":true}).nullish(),
+  "no": zod.int().nullish().describe('공개 체크포인트 번호(1부터 빈틈 없음). 내부·옛 행은 null(ADR-0348 결정 3)'),
+  "kind": zod.union([zod.literal('DAILY'),zod.literal('EVENT_CLOSE'),zod.literal('MANUAL'),zod.literal('EXECUTION'),zod.literal(null)]).nullish().describe('만든 때: 일(00:10 KST 뒤 첫 실행)·회차 마감·손으로·명령 실행 앞뒤(내부). 옛 행은 null'),
+  "leafCount": zod.int().nullish().describe('잎(기록) 수. 옛 행은 null'),
+  "merkleRoot": zod.string().nullish().describe('RFC 9162 머클 루트 16진(옛 행은 null)'),
+  "checkpointHash": zod.string().nullish().describe('체크포인트 JSON(RFC 8785) 바이트의 SHA-256 16진. 공개 행만'),
+  "signatureAlg": zod.union([zod.literal('ECDSA_P256_SHA256'),zod.literal(null)]).nullish().describe('공개 행의 서명 알고리즘. 내부·옛 행은 null'),
+  "otsState": zod.union([zod.literal('PENDING'),zod.literal('COMPLETE'),zod.literal(null)]).nullish().describe('공개 타임스탬프 상태. 캘린더가 모두 실패했거나 서명 전이면 null'),
+  "publishedAt": zod.iso.datetime({"offset":true}).nullish().describe('두 버킷에 모두 게시한 시각'),
+  "legacy": zod.boolean().optional().describe('0023 이전 옛 행(공개 사슬 밖)인가')
+}).describe('감사 체크포인트(BAT-465 GAT-310·R-584, ADR-0075, ADR-0348). 감사 체인의 fromSeq~toSeq 기록을 묶은 요약이다. 공개 사슬(kind DAILY·EVENT_CLOSE·MANUAL)은 번호 no가 1부터 빈틈 없이 붙고, 루트는 잎 솔트를 섞은 RFC 9162 머클 루트(잎 바이트는 ADR-0348 결정 2), 값은 RFC 8785 체크포인트 JSON이며 직전 공개 체크포인트의 checkpointHash와 잇는다. 서명(KMS ECDSA P-256)·공개 타임스탬프(OpenTimestamps)·게시(두 버킷의 transparency/v1/)는 게시 작업 audit-anchor만 하고, 손으로 만든 체크포인트는 다음 실행 전까지 서명 칸이 비어 있다. 명령 실행 앞뒤 체크포인트(kind EXECUTION)는 번호·JSON·서명·게시가 없는 내부용이다. 0023 이전 옛 행(legacy)은 공개 사슬 밖이고 루트는 (seq, hash) 줄의 SHA-256, 서명은 옛 Ed25519다(확인하지 않는다).')
+
+/**
+ * BAT-465 GAT-310. viewer 이상. 없는 ID는 404. Cache-Control: no-store
+ * @summary 감사 체크포인트 상세
+ */
+export const GetOpsAuditCheckpointParams = zod.object({
+  "checkpointId": zod.uuid()
+})
+
+export const GetOpsAuditCheckpointResponse = zod.object({
+  "checkpointId": zod.uuid().optional(),
+  "fromSeq": zod.int().optional().describe('체크포인트 JSON의 firstSeq'),
+  "toSeq": zod.int().optional().describe('체크포인트 JSON의 lastSeq'),
+  "rootHash": zod.string().optional().describe('새 행은 머클 루트(merkleRoot와 같다), 옛 행은 구간 기록의 (seq, hash)를 이어 붙인 SHA-256 16진'),
+  "prevCheckpointHash": zod.string().optional().describe('공개 행은 직전 공개 체크포인트의 checkpointHash, 내부·옛 행은 직전 내부 체크포인트의 rootHash. 첫 체크포인트는 빈 글자'),
+  "reason": zod.string().optional(),
+  "actorRef": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "signature": zod.string().nullish().describe('공개 행은 체크포인트 JSON 바이트의 ECDSA P-256 / SHA-256 서명(DER의 base64, 게시 작업이 채운다. 서명 전이면 null). 옛 행은 옛 Ed25519 서명(base64)'),
+  "keyId": zod.string().nullish().describe('서명 키 ID(공개 행은 KMS 키 ID 또는 local 키 ID)'),
+  "anchorRef": zod.string().nullish().describe('공개 행은 게시한 체크포인트 파일 이름(transparency/v1/checkpoints/<번호 10자리>.json, 게시 전이면 null), 옛 행은 local:<checkpointId>'),
+  "anchoredAt": zod.iso.datetime({"offset":true}).nullish(),
+  "no": zod.int().nullish().describe('공개 체크포인트 번호(1부터 빈틈 없음). 내부·옛 행은 null(ADR-0348 결정 3)'),
+  "kind": zod.union([zod.literal('DAILY'),zod.literal('EVENT_CLOSE'),zod.literal('MANUAL'),zod.literal('EXECUTION'),zod.literal(null)]).nullish().describe('만든 때: 일(00:10 KST 뒤 첫 실행)·회차 마감·손으로·명령 실행 앞뒤(내부). 옛 행은 null'),
+  "leafCount": zod.int().nullish().describe('잎(기록) 수. 옛 행은 null'),
+  "merkleRoot": zod.string().nullish().describe('RFC 9162 머클 루트 16진(옛 행은 null)'),
+  "checkpointHash": zod.string().nullish().describe('체크포인트 JSON(RFC 8785) 바이트의 SHA-256 16진. 공개 행만'),
+  "signatureAlg": zod.union([zod.literal('ECDSA_P256_SHA256'),zod.literal(null)]).nullish().describe('공개 행의 서명 알고리즘. 내부·옛 행은 null'),
+  "otsState": zod.union([zod.literal('PENDING'),zod.literal('COMPLETE'),zod.literal(null)]).nullish().describe('공개 타임스탬프 상태. 캘린더가 모두 실패했거나 서명 전이면 null'),
+  "publishedAt": zod.iso.datetime({"offset":true}).nullish().describe('두 버킷에 모두 게시한 시각'),
+  "legacy": zod.boolean().optional().describe('0023 이전 옛 행(공개 사슬 밖)인가')
+}).describe('감사 체크포인트(BAT-465 GAT-310·R-584, ADR-0075, ADR-0348). 감사 체인의 fromSeq~toSeq 기록을 묶은 요약이다. 공개 사슬(kind DAILY·EVENT_CLOSE·MANUAL)은 번호 no가 1부터 빈틈 없이 붙고, 루트는 잎 솔트를 섞은 RFC 9162 머클 루트(잎 바이트는 ADR-0348 결정 2), 값은 RFC 8785 체크포인트 JSON이며 직전 공개 체크포인트의 checkpointHash와 잇는다. 서명(KMS ECDSA P-256)·공개 타임스탬프(OpenTimestamps)·게시(두 버킷의 transparency/v1/)는 게시 작업 audit-anchor만 하고, 손으로 만든 체크포인트는 다음 실행 전까지 서명 칸이 비어 있다. 명령 실행 앞뒤 체크포인트(kind EXECUTION)는 번호·JSON·서명·게시가 없는 내부용이다. 0023 이전 옛 행(legacy)은 공개 사슬 밖이고 루트는 (seq, hash) 줄의 SHA-256, 서명은 옛 Ed25519다(확인하지 않는다).')
+
+/**
+ * ADR-0348 결정 8, C-T39. 그 체크포인트가 덮는 기록 하나의 정규화 기록·잎 솔트·포함 증명과 체크포인트 JSON·서명·공개키·증명 파일을 준다. 잎 솔트가 실리는 외부 제공 자료라 commander만이다(viewer·operator는 403). 내보내기는 같은 요청에서 감사 기록 AUDIT_BUNDLE_EXPORTED(체크포인트·seq·사유·내보낸 관리 계정)로 남고, 기록을 남기지 못하면 묶음을 주지 않는다. Cache-Control: no-store
+ * @summary 검증 묶음 내보내기(기록 하나, commander만)
+ */
+export const CreateOpsAuditVerificationBundleParams = zod.object({
+  "checkpointId": zod.uuid()
+})
+
+
+export const createOpsAuditVerificationBundleBodyReasonMax = 2000;
+
+
+
+export const CreateOpsAuditVerificationBundleBody = zod.object({
+  "seq": zod.int().min(1).describe('기록 번호. 체크포인트의 fromSeq~toSeq 밖이면 422 seq-not-in-checkpoint'),
+  "reason": zod.string().min(1).max(createOpsAuditVerificationBundleBodyReasonMax).describe('내보내는 사유. 앞뒤 공백을 지우고 NFC로 한 번 정규화한 뒤 1~2,000자, 제어 문자·양방향 제어 문자가 있으면 400. 감사 기록 AUDIT_BUNDLE_EXPORTED에 남는다')
+}).strict().describe('검증 묶음 요청(ADR-0348 결정 8). 그 체크포인트가 덮는 기록 하나의 seq와 내보내는 사유')
+
+export const CreateOpsAuditVerificationBundleResponse = zod.object({
+  "version": zod.literal(1),
+  "checkpoint": zod.object({
+  "no": zod.int(),
+  "checkpointId": zod.uuid(),
+  "json": zod.string().describe('체크포인트 JSON 글(RFC 8785, 게시 파일과 같은 바이트)'),
+  "checkpointHash": zod.string(),
+  "signature": zod.string().describe('DER의 base64'),
+  "keyId": zod.string(),
+  "signatureAlg": zod.enum(['ECDSA_P256_SHA256']),
+  "publicKeyPem": zod.string(),
+  "otsProof": zod.string().nullable().describe('OpenTimestamps 증명 파일(.ots)의 base64. 아직 없으면 null')
+}),
+  "record": zod.object({
+  "seq": zod.int(),
+  "recordJson": zod.string().describe('정규화 기록 글(recordType·recordId·payload·at, 키 차례 정렬)'),
+  "prevHash": zod.string().describe('직전 기록 해시 16진(첫 기록은 빈 글)'),
+  "recordSha256": zod.string(),
+  "leafSalt": zod.string().describe('잎 솔트 16진 64자')
+}),
+  "inclusionProof": zod.object({
+  "leafIndex": zod.int().describe('seq − firstSeq(0부터)'),
+  "treeSize": zod.int().describe('= leafCount'),
+  "path": zod.array(zod.string()).describe('형제 해시 16진(잎 쪽부터, RFC 9162 §2.1.3.1)')
+})
+}).describe('검증 묶음 판 1(ADR-0348 결정 8). 받은 쪽이 tools/audit-verify로 recordSha256 = SHA-256(prevHash 16진 글 ‖ recordJson) → 잎 = SHA-256(0x00 ‖ \'PEAKET-audit-leaf-v1\' ‖ seq u64 big-endian ‖ recordSha256 ‖ leafSalt) → 포함 증명(RFC 9162 §2.1.3.2) → 체크포인트 JSON의 merkleRoot → 서명 → 증명 파일의 대상 해시를 확인한다. 잎 솔트가 실리는 외부 제공 자료다')
+
+/**
+ * BAT-465 GAT-310. 구간 기록을 다시 모아 루트를 비교하고, record_json으로 기록 해시를 다시 계산하며 prev_hash 연쇄와 ops_command·command_event 원본 행을 대조하고 직전 체크포인트 루트와 잇는지 본다(B3-H03, R-614). viewer 이상. Cache-Control: no-store
+ * @summary 감사 체크포인트 검증(루트·기록·연쇄·직전 사슬)
+ */
+export const GetOpsAuditCheckpointVerificationParams = zod.object({
+  "checkpointId": zod.uuid()
+})
+
+export const GetOpsAuditCheckpointVerificationResponse = zod.object({
+  "checkpointId": zod.uuid().optional(),
+  "valid": zod.boolean().optional().describe('루트·기록 재계산·연쇄·원본 대조·직전 사슬·서명·앵커가 모두 맞는가'),
+  "rootValid": zod.boolean().optional().describe('구간 기록을 다시 모은 루트가 저장값과 같고(새 행은 잎 솔트를 섞은 머클 루트, 옛 행은 줄 SHA-256), record_json으로 다시 계산한 기록 해시와 prev_hash 연쇄, 원본 행 대조, 공개 행의 저장 JSON과 칸·해시가 모두 맞는가(B3-H03, ADR-0348)'),
+  "prevValid": zod.boolean().optional().describe('공개 행은 직전 번호의 checkpointHash와 구간이 이어지는가, 내부·옛 행은 직전 내부 체크포인트 루트와 이어지는가'),
+  "signatureValid": zod.boolean().optional().describe('공개 행: 서명이 있으면 저장된 공개키로 체크포인트 JSON에 맞는가(서명 전이면 참이고 signed가 거짓). 내부·옛 행은 해당 없음(참)'),
+  "anchorValid": zod.boolean().optional().describe('공개 행: 게시했으면 증명 파일의 대상 해시가 checkpointHash와 같은가(게시 전이면 참). 옛 행: 앵커 참조가 남았는가. 내부 행은 해당 없음(참)'),
+  "fromSeq": zod.int().optional(),
+  "toSeq": zod.int().optional(),
+  "checkedAt": zod.iso.datetime({"offset":true}).optional(),
+  "no": zod.int().nullish(),
+  "kind": zod.union([zod.literal('DAILY'),zod.literal('EVENT_CLOSE'),zod.literal('MANUAL'),zod.literal('EXECUTION'),zod.literal(null)]).nullish(),
+  "legacy": zod.boolean().optional(),
+  "signed": zod.boolean().optional().describe('공개 행에 게시 작업의 서명이 있는가'),
+  "checkpointHash": zod.string().nullish(),
+  "otsState": zod.union([zod.literal('PENDING'),zod.literal('COMPLETE'),zod.literal(null)]).nullish(),
+  "publishedAt": zod.iso.datetime({"offset":true}).nullish()
+})
+
+/**
+ * BAT-465 R-584, ADR-0075, ADR-0348 결정 12. 세션 없이 읽는다. 공개 행은 checkpointJson 바이트에 대한 ECDSA P-256 서명을 publicKey(SPKI PEM)로 확인한다. 옛 행(legacy)은 Ed25519였고 공개키를 더 내주지 않는다. 감사 체인 구간을 다시 모은 검증은 같은 경로의 /verification이 한다. 게시한 공개 파일(transparency/v1/checkpoints/…·public-keys.json·index.json)과 공개 검증 도구(tools/audit-verify)는 피켓 서버 없이 같은 것을 확인한다. Cache-Control: no-store
+ * @summary 감사 체크포인트 공개 앵커(체크포인트 JSON·서명·공개키)
+ */
+export const GetOpsAuditAnchorParams = zod.object({
+  "checkpointId": zod.uuid()
+})
+
+export const GetOpsAuditAnchorResponse = zod.object({
+  "checkpointId": zod.uuid().optional(),
+  "fromSeq": zod.int().optional(),
+  "toSeq": zod.int().optional(),
+  "rootHash": zod.string().optional(),
+  "prevCheckpointHash": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "signature": zod.string().nullish(),
+  "keyId": zod.string().nullish(),
+  "anchorRef": zod.string().nullish(),
+  "anchoredAt": zod.iso.datetime({"offset":true}).nullish(),
+  "algorithm": zod.enum(['Ed25519', 'ECDSA_P256_SHA256']).optional().describe('공개 행은 ECDSA_P256_SHA256, 옛 행은 Ed25519'),
+  "publicKey": zod.string().optional().describe('서명 키의 SPKI PEM 공개키. 서명 전·옛 행이면 빈 글'),
+  "no": zod.int().nullish(),
+  "kind": zod.union([zod.literal('DAILY'),zod.literal('EVENT_CLOSE'),zod.literal('MANUAL'),zod.literal('EXECUTION'),zod.literal(null)]).nullish(),
+  "leafCount": zod.int().nullish(),
+  "merkleRoot": zod.string().nullish(),
+  "checkpointHash": zod.string().nullish(),
+  "checkpointJson": zod.string().nullish().describe('서명 대상인 RFC 8785 체크포인트 JSON 글(공개 행만, 게시 파일 <번호>.json과 같은 바이트)'),
+  "signatureAlg": zod.union([zod.literal('ECDSA_P256_SHA256'),zod.literal(null)]).nullish(),
+  "otsState": zod.union([zod.literal('PENDING'),zod.literal('COMPLETE'),zod.literal(null)]).nullish(),
+  "publishedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "legacy": zod.boolean().optional()
+}).describe('공개 앵커(BAT-465 R-584, ADR-0075, ADR-0348 결정 12). 세션 없이 읽는다. 공개 행은 checkpointJson 바이트에 대한 ECDSA P-256 / SHA-256 서명(signature, DER의 base64)을 publicKey(SPKI PEM)로 확인한다(algorithm ECDSA_P256_SHA256). 서명 전이면 signature·keyId가 null이고 publicKey는 빈 글이다. 옛 행(legacy)의 algorithm은 Ed25519이고 서명 대상은 \'audit-checkpoint-v1\' 판과 체크포인트 ID·구간·루트·직전 루트·만든 시각을 줄바꿈으로 이은 UTF-8 바이트였다(그 공개키는 더 내주지 않아 publicKey가 빈 글).')
+
+/**
+ * BAT-465 R-584·R-614, ADR-0348. 세션 없이 읽는다. 구간 기록을 다시 모아 루트를 비교하고, record_json으로 기록 해시를 다시 계산하며 prev_hash 연쇄와 원본 행을 대조하고, 직전 체크포인트와 잇는지, 공개 행의 ECDSA 서명이 저장된 공개키로 체크포인트 JSON에 맞는지, 게시한 증명 파일의 대상 해시가 체크포인트 해시와 같은지 본다(B3-H03). Cache-Control: no-store
+ * @summary 공개 앵커 검증(루트·기록·연쇄·직전 사슬·서명·앵커)
+ */
+export const GetOpsAuditAnchorVerificationParams = zod.object({
+  "checkpointId": zod.uuid()
+})
+
+export const GetOpsAuditAnchorVerificationResponse = zod.object({
+  "checkpointId": zod.uuid().optional(),
+  "valid": zod.boolean().optional().describe('루트·기록 재계산·연쇄·원본 대조·직전 사슬·서명·앵커가 모두 맞는가'),
+  "rootValid": zod.boolean().optional().describe('구간 기록을 다시 모은 루트가 저장값과 같고(새 행은 잎 솔트를 섞은 머클 루트, 옛 행은 줄 SHA-256), record_json으로 다시 계산한 기록 해시와 prev_hash 연쇄, 원본 행 대조, 공개 행의 저장 JSON과 칸·해시가 모두 맞는가(B3-H03, ADR-0348)'),
+  "prevValid": zod.boolean().optional().describe('공개 행은 직전 번호의 checkpointHash와 구간이 이어지는가, 내부·옛 행은 직전 내부 체크포인트 루트와 이어지는가'),
+  "signatureValid": zod.boolean().optional().describe('공개 행: 서명이 있으면 저장된 공개키로 체크포인트 JSON에 맞는가(서명 전이면 참이고 signed가 거짓). 내부·옛 행은 해당 없음(참)'),
+  "anchorValid": zod.boolean().optional().describe('공개 행: 게시했으면 증명 파일의 대상 해시가 checkpointHash와 같은가(게시 전이면 참). 옛 행: 앵커 참조가 남았는가. 내부 행은 해당 없음(참)'),
+  "fromSeq": zod.int().optional(),
+  "toSeq": zod.int().optional(),
+  "checkedAt": zod.iso.datetime({"offset":true}).optional(),
+  "no": zod.int().nullish(),
+  "kind": zod.union([zod.literal('DAILY'),zod.literal('EVENT_CLOSE'),zod.literal('MANUAL'),zod.literal('EXECUTION'),zod.literal(null)]).nullish(),
+  "legacy": zod.boolean().optional(),
+  "signed": zod.boolean().optional().describe('공개 행에 게시 작업의 서명이 있는가'),
+  "checkpointHash": zod.string().nullish(),
+  "otsState": zod.union([zod.literal('PENDING'),zod.literal('COMPLETE'),zod.literal(null)]).nullish(),
+  "publishedAt": zod.iso.datetime({"offset":true}).nullish()
+})
+
+/**
+ * FR-029·030, NFR-008, ADR-0100(GraphQL 구독과 Socket.IO를 대신한다), ADR-0360. text/event-stream. 첫 덩이는 retry: 10000이다. event는 command·approval·alert·control·autoAction·presence·reset이고 id는 ops DB 알림 표의 순번이다(presence는 id가 없다). Last-Event-ID가 없으면 첫 덩이에 지금 순번을 id로만 둔다. 다시 붙을 때 Last-Event-ID 뒤를 다시 보내고, 1시간 [가정]보다 오래됐거나 지운 번호면 reset(reason too-old), 숫자가 아니거나 만든 적 없는 번호면 reset(reason invalid)을 보낸다(reset의 id는 지금 순번, 화면은 REST로 다시 읽는다). approval은 그 명령을 내가 승인할 수 있을 때만 온다(요청자·viewer·CS에는 가지 않는다). 15초 [가정]마다 주석 줄(: hb). 액세스 토큰 만료(gw-ops가 넣는 만료 시각, 없으면 연 뒤 15분)·세션 종료(종료 세션 목록) 때 서버가 닫고, 읽지 않아 쌓인 양이 1MiB [가정]를 넘어도 닫는다(브라우저가 다시 붙는다). gw-ops 경로 시간 초과를 끈다(timeouts.request 0s). 계약은 asyncapi sse.ops-live
+ * @summary 관제 늘 여는 SSE 흐름(명령 상태·ack, 내 승인 대기, 경보, 자동 제어 상태, 걸린 자동 조치, 접속자)
+ */
+export const GetOpsLiveQueryParams = zod.object({
+  "eventId": zod.string().optional().describe('접속자를 보일 회차'),
+  "screen": zod.string().optional().describe('보고 있는 화면(접속자의 screen, 소문자·숫자·-, 40자 이하). 없으면 console')
+})
+
+export const GetOpsLiveHeader = zod.object({
   "Last-Event-ID": zod.string().optional()
 })
 
-export const GetV1OpsLiveResponse = zod.unknown()
+export const GetOpsLiveResponse = zod.unknown()
 
 /**
- * FR-029, NFR-009, ADR-0100. text/event-stream. event widget(위젯 키마다 전체 값), id는 계산 시각(밀리초). 보이는 위젯 목록이 바뀌면 브라우저가 1초 [가정] 묶어 새 widgets로 다시 연다. 다시 붙으면 지금 값부터 보낸다. gw-ops 경로 시간 초과를 끈다. 계약은 asyncapi sse.ops-event-live
+ * FR-029, NFR-009, ADR-0100, ADR-0360. text/event-stream. 첫 덩이는 retry: 10000이다. event widget(OpsWidgetValue, 위젯 키마다 전체 값, value는 위젯 조회 응답과 같은 모양), id는 계산 시각(밀리초). 파드마다 (회차, 위젯 키)별로 1초 [가정]에 한 번 계산해 나눠 준다. 보이는 위젯 목록이 바뀌면 브라우저가 1초 [가정] 묶어 새 widgets로 다시 연다. 다시 붙으면 지금 값부터 보낸다. 하트비트(: hb)·닫힘(토큰 만료·세션 종료·쌓임 상한)은 늘 여는 흐름과 같다. gw-ops 경로 시간 초과를 끈다. 계약은 asyncapi sse.ops-event-live
  * @summary 관제 위젯 SSE 흐름(보이는 위젯의 값)
  */
-export const GetV1OpsEventsEventIdLiveParams = zod.object({
-  "eventId": zod.string()
+export const GetOpsEventLiveParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
-export const GetV1OpsEventsEventIdLiveQueryParams = zod.object({
-  "widgets": zod.string().describe('쉼표로 이은 위젯 키 목록')
+export const GetOpsEventLiveQueryParams = zod.object({
+  "widgets": zod.string().describe('쉼표로 이은 위젯 키 목록(16개 이하). 키는 위젯 조회 /v1/ops/widgets/{widgetKey}의 키와 같다')
 })
 
-export const GetV1OpsEventsEventIdLiveResponse = zod.unknown()
+export const GetOpsEventLiveResponse = zod.unknown()
 
 /**
- * FR-029, ADR-0100. 위젯 키마다 응답 모양이 다르고 위젯 키 열거와 모양은 wbs 0.2.3에서 적는다. 임의 쿼리를 받지 않는다. Cache-Control: no-store
+ * FR-029, ADR-0100 결정 2, ADR-0371 결정 9(F-03-3 OPS-380). 걸린 경보 전부와 풀린 지 60분 [가정] 안의 경보를 500건 [가정]까지 준다(넘으면 풀린 것 가운데 오래된 것부터 뺀다, docs/frontend.md §3.10). 본문은 늘 여는 흐름 alert 사건과 같은 OpsAlert이고 받는 역할도 같다(cs_agent·cs_lead 403). seq 뒤 순번의 alert 사건만 화면이 목록 위에 다시 얹는다. eventId를 주면 그 회차 경보만. Cache-Control: no-store
+ * @summary 경보 목록(콘솔을 처음 열 때와 늘 여는 흐름 reset 뒤 경보 패널을 다시 채운다)
+ */
+export const ListOpsAlertsQueryParams = zod.object({
+  "eventId": zod.uuid().optional()
+})
+
+export const listOpsAlertsResponseItemsMax = 500;
+
+
+
+export const ListOpsAlertsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "alertId": zod.string(),
+  "status": zod.enum(['firing', 'resolved']),
+  "startsAt": zod.iso.datetime({"offset":true}),
+  "endsAt": zod.iso.datetime({"offset":true}).optional().describe('풀렸을 때'),
+  "severity": zod.enum(['SEV1', 'SEV2', 'SEV3']),
+  "title": zod.string(),
+  "kind": zod.enum(['slo', 'cause', 'invariant', 'control', 'hygiene', 'legal', 'field', 'change', 'security', 'flow']),
+  "sourceKind": zod.string().optional().describe('경보 기록 표의 내부 종류'),
+  "eventId": zod.uuid().optional().describe('회차 경보의 회차 ID'),
+  "journey": zod.enum(['detail', 'queue_entry', 'queue_state', 'hold', 'seat_status', 'payment_accept', 'payment_confirm']).optional(),
+  "foldedUnder": zod.string().optional().describe('억제되어 접힌 경보면 위 경보의 alertId'),
+  "runbookUrl": zod.string().optional(),
+  "dashboardUrl": zod.string().optional(),
+  "exploreUrl": zod.string().optional(),
+  "dependency": zod.string().optional()
+}).describe('경보 한 건(경보 목록 REST와 늘 여는 흐름 alert 사건이 같은 모양, asyncapi OpsAlert). ops DB 경보 기록 표의 행이 알림 표 트리거(마이그레이션 0028·0029)와 목록 처리기에서 같은 칸으로 바뀐다. kind는 계약 열거에 없는 내부 종류면 hygiene이고 내부 종류는 sourceKind다. journey·foldedUnder·runbookUrl·dashboardUrl·exploreUrl·dependency는 경보 기록의 detail에 그 이름의 글 칸이 있을 때만 싣는다(F-03-3, ADR-0371 결정 9)')).max(listOpsAlertsResponseItemsMax),
+  "seq": zod.int()
+}).describe('경보 목록(GET /v1/ops/alerts). seq는 응답을 만들기 직전의 알림 표 마지막 순번이라, 화면은 늘 여는 흐름에서 그 뒤 순번의 alert 사건만 목록 위에 다시 얹는다(ADR-0100 결정 2, ADR-0371 결정 9)')
+
+/**
+ * FR-029, NFR-008, ADR-0371(F-03-3 OPS-380). 단계는 core-svc 판매 설정(판매 시작·끝·입장 창)으로 서버가 정한다. 항목은 서버 고정 쿼리로 지표 창고(Prometheus)에서 읽고 화면이 쿼리를 보내지 못한다. 판매 설정이 없으면 stage none(200). core-svc를 읽지 못하면 503 readiness-source-unavailable. Cache-Control: no-store
+ * @summary 회차 단계와 T-30분 점검(항목별 결과·지금 판정 미리 보기·마지막 판정)
+ */
+export const GetOpsEventReadinessParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const GetOpsEventReadinessResponse = zod.object({
+  "eventId": zod.uuid(),
+  "stage": zod.enum(['t30', 't0', 'live', 'after', 'entry', 'none']),
+  "schedule": zod.object({
+  "opensAt": zod.iso.datetime({"offset":true}),
+  "saleEndsAt": zod.iso.datetime({"offset":true}),
+  "entryOpensAt": zod.iso.datetime({"offset":true}).optional(),
+  "entryClosedAt": zod.iso.datetime({"offset":true}).optional()
+}).optional(),
+  "items": zod.array(zod.object({
+  "key": zod.string().describe('항목 키(예 clock-offset)'),
+  "group": zod.enum(['required', 'recommended', 'display']),
+  "status": zod.enum(['pass', 'fail', 'unknown', 'not-in-env', 'deferred', 'display-only']),
+  "value": zod.number().optional().describe('잰 값(있을 때)'),
+  "unit": zod.string().optional().describe('값의 단위(ms·ratio·requests 등)'),
+  "at": zod.iso.datetime({"offset":true}).optional().describe('값을 읽은 시각'),
+  "reason": zod.string().optional().describe('확인할 수 없음의 까닭(source-unavailable·source-not-built·no-sample)')
+}).describe('T-30분 점검 항목 하나(F-03-3 OPS-380, ADR-0371 결정 2·3). key는 영문 소문자·-이고 화면 글자는 화면이 만든다. 기준 숫자는 싣지 않는다(정본 docs/features/control-tower.md §2를 따른 서버 상수). status: pass 통과, fail 실패, unknown 확인할 수 없음(원천을 못 읽음·빈 결과·NaN·5분 넘게 표본 없음, 필수면 실패로 센다), not-in-env 이 환경에 없음(local·ci·demo의 클라우드 전용 항목, 판정에서 뺀다), deferred 판정 보류(CDN 적중률의 요청 수 부족), display-only 표시만(판정에 들지 않는다)')),
+  "preview": zod.object({
+  "verdict": zod.enum(['go', 'no-go']),
+  "failedRequired": zod.array(zod.string()),
+  "failedRecommended": zod.array(zod.string())
+}).describe('지금 판정 미리 보기. 필수 중 fail·unknown은 failedRequired, 권고 중 fail은 failedRecommended, failedRequired가 있으면 no-go(ADR-0371 결정 3)'),
+  "judgeableFrom": zod.iso.datetime({"offset":true}).optional().describe('판정 창의 시작(판매 시작 30분 전)'),
+  "judgeableUntil": zod.iso.datetime({"offset":true}).optional().describe('판정 창의 끝(판매 시작 20분 전)'),
+  "lastJudgement": zod.object({
+  "judgementId": zod.uuid(),
+  "verdict": zod.enum(['go', 'no-go']),
+  "failedRequired": zod.array(zod.string()),
+  "failedRecommended": zod.array(zod.string()),
+  "recommendedReasons": zod.record(zod.string(), zod.string()).optional(),
+  "judgedAt": zod.iso.datetime({"offset":true}),
+  "sequence": zod.int().describe('같은 회차 안에서 1씩 느는 판정 순번(재판정은 다음 순번)')
+}).optional().describe('회차의 마지막 Go/No-Go 판정(판정자는 싣지 않는다)')
+}).describe('회차 단계와 T-30분 점검(F-03-3 OPS-380, ADR-0371). stage: t30 T-30분 점검(판매 시작 30분 전부터), t0 T=0 집중(시작부터 10분), live 판매 진행 중, after 온세일 종료 후, entry 공연 당일 입장, none 활성 회차 아님(판매 설정 없음 포함). judgeableUntil은 판정 창의 끝(판매 시작 20분 전)이고 그때까지 판정이 없으면 No-Go로 본다')
+
+/**
+ * FR-029, control-tower §2 'Go/No-Go 판정', RB-02, ADR-0371 결정 3·4·5(F-03-3 OPS-380). 서버가 점검 항목을 다시 계산해 판정을 정하고(본문의 판정·항목은 받지 않는다), 판정·실패 항목·권고 실패 사유를 판정 기록 표와 같은 트랜잭션의 감사 체인(GO_NO_GO_JUDGED, 판정자 계정 ID 없음)에 남긴다. 판정 창은 판매 시작 30분 전부터 20분 전까지이고(재판정도 같다) 그 밖은 409. 같은 회차의 판정은 sequence가 1씩 는다
+ * @summary Go/No-Go 판정 기록(서버가 항목을 다시 계산한다)
+ */
+export const CreateOpsGoNoGoJudgementParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const createOpsGoNoGoJudgementBodyRecommendedReasonsMaxOne = 500;
+
+
+
+export const CreateOpsGoNoGoJudgementBody = zod.object({
+  "recommendedReasons": zod.record(zod.string(), zod.string().max(createOpsGoNoGoJudgementBodyRecommendedReasonsMaxOne)).optional().describe('실패한 권고 항목 키 → 계속하는 사유(500자 이하)')
+}).describe('Go/No-Go 판정 요청. 서버가 항목을 다시 계산해 판정을 정하므로 받는 칸은 실패한 권고 항목의 사유뿐이다(항목 결과·판정 값을 보내도 쓰지 않는다, ASVS 8.2.3)')
+
+export const CreateOpsGoNoGoJudgementResponse = zod.object({
+  "judgementId": zod.uuid(),
+  "eventId": zod.uuid(),
+  "verdict": zod.enum(['go', 'no-go']),
+  "failedRequired": zod.array(zod.string()),
+  "failedRecommended": zod.array(zod.string()),
+  "recommendedReasons": zod.record(zod.string(), zod.string()).optional(),
+  "items": zod.array(zod.object({
+  "key": zod.string().describe('항목 키(예 clock-offset)'),
+  "group": zod.enum(['required', 'recommended', 'display']),
+  "status": zod.enum(['pass', 'fail', 'unknown', 'not-in-env', 'deferred', 'display-only']),
+  "value": zod.number().optional().describe('잰 값(있을 때)'),
+  "unit": zod.string().optional().describe('값의 단위(ms·ratio·requests 등)'),
+  "at": zod.iso.datetime({"offset":true}).optional().describe('값을 읽은 시각'),
+  "reason": zod.string().optional().describe('확인할 수 없음의 까닭(source-unavailable·source-not-built·no-sample)')
+}).describe('T-30분 점검 항목 하나(F-03-3 OPS-380, ADR-0371 결정 2·3). key는 영문 소문자·-이고 화면 글자는 화면이 만든다. 기준 숫자는 싣지 않는다(정본 docs/features/control-tower.md §2를 따른 서버 상수). status: pass 통과, fail 실패, unknown 확인할 수 없음(원천을 못 읽음·빈 결과·NaN·5분 넘게 표본 없음, 필수면 실패로 센다), not-in-env 이 환경에 없음(local·ci·demo의 클라우드 전용 항목, 판정에서 뺀다), deferred 판정 보류(CDN 적중률의 요청 수 부족), display-only 표시만(판정에 들지 않는다)')),
+  "judgedAt": zod.iso.datetime({"offset":true}),
+  "sequence": zod.int()
+}).describe('기록한 Go/No-Go 판정(같은 트랜잭션에서 감사 체인 GO_NO_GO_JUDGED에도 남는다)')
+
+/**
+ * FR-029, ADR-0100, ADR-0360. 위젯 키는 '위젯이름.대상'이고 지금 키는 queue-admission-rate.summary(대기열 팀 입장 비율·빈자리)·purchase-pg-status.summary(구매 팀 결제사)·rt-sales.summary(관제 실시간 표 판매 누적·구역별 잔여석, F-04-1)와 관제 판단 위젯 넷 ops-readiness.checklist·ops-budget.journeys·ops-saturation.summary·ops-diagnostics.summary(F-03-3, 모양은 OpsWidgetOps* 스키마)다. 응답은 OpsWidgetValue(공통 네 칸)이고 나머지 칸은 위젯 키마다 OpsWidgetQueueAdmissionRateSummary·OpsWidgetPurchasePgStatusSummary·OpsWidgetRtSalesSummary 모양이며, 원천(Prometheus·ClickHouse)을 읽지 못하면 OpsWidgetUnavailable(error source-unavailable, 200)이다. 모르는 키는 404다. from·to가 없으면 지금부터 15분 [가정] 앞까지이고 창은 1시간 [가정]을 넘지 않는다. 임의 쿼리를 받지 않는다. Cache-Control: no-store
  * @summary 관제 위젯 조회(처음 그릴 때와 다시 보일 때의 지난 값, 그래프 최근 15분 창)
  */
-export const GetV1OpsWidgetsWidgetKeyParams = zod.object({
+export const GetOpsWidgetParams = zod.object({
   "widgetKey": zod.string()
 })
 
-export const GetV1OpsWidgetsWidgetKeyQueryParams = zod.object({
+export const GetOpsWidgetQueryParams = zod.object({
   "eventId": zod.string().optional(),
   "from": zod.iso.datetime({"offset":true}).optional(),
   "to": zod.iso.datetime({"offset":true}).optional()
 })
 
-export const GetV1OpsWidgetsWidgetKeyResponse = zod.looseObject({
+export const GetOpsWidgetResponse = zod.looseObject({
+  "widgetKey": zod.string().describe('위젯 키(queue-admission-rate.summary·purchase-pg-status.summary·rt-sales.summary)'),
+  "source": zod.enum(['prometheus', 'clickhouse']).describe('값의 원천. clickhouse는 관제 실시간 표(rt 뷰, 잠정값)'),
+  "at": zod.iso.datetime({"offset":true}).describe('값을 계산한 시각'),
+  "eventId": zod.string().nullable(),
+  "error": zod.enum(['source-unavailable']).optional().describe('원천을 읽지 못했을 때만')
+}).describe('관제 위젯 값(위젯 조회 응답이자 위젯 흐름 widget 사건의 value, ADR-0100 결정 1·4, ADR-0360 결정 9). 네 칸(widgetKey·source·at·eventId)은 모든 키에 있고, 나머지 칸은 위젯 키마다 다르다: queue-admission-rate.summary는 OpsWidgetQueueAdmissionRateSummary, purchase-pg-status.summary는 OpsWidgetPurchasePgStatusSummary, rt-sales.summary는 OpsWidgetRtSalesSummary(관제 실시간 표, 2026-11-23 F-04-1), 원천을 읽지 못하면 OpsWidgetUnavailable(error source-unavailable)이다. 숫자·상태만 싣고 화면 글자는 위젯이 만든다. series는 위젯 조회만 싣는다. 2026-11-23 응답을 type object로 두었던 계약을 깨지 않으려고 oneOf로 묶지 않고 키별 모양은 이름으로 가리킨다(ADR-0360 결정 10)')
 
+/**
+ * FR-030, POL-021, SCR-030, ADR-0100, ADR-0143. 승인자 화면에는 요청자·사유·dry-run 결과를 빼거나 더하지 않고 그대로 보인다(docs/design/d2 §3.5). 명령 확인의 정본은 이 응답의 상태다(ADR-0100). viewer는 목록만 보므로 부르지 못한다(d5 메뉴 표의 '목록만'을 상세 금지로 읽었다 [가정]). Cache-Control: no-store
+ * @summary 운영 명령 상세(승인자가 보는 요청자·사유·dry-run, 전파 상태)
+ */
+export const GetOpsCommandParams = zod.object({
+  "commandId": zod.string()
 })
+
+export const GetOpsCommandResponse = zod.object({
+  "commandId": zod.string().optional(),
+  "state": zod.enum(['DRAFTED', 'DRY_RUN', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED', 'ACKED', 'SUCCEEDED', 'FAILED', 'REVERT_PENDING', 'REVERTED', 'AUTO_EXPIRED']).optional().describe('DISPATCHED는 대상 실행 중, FAILED는 실행 실패(재시도 가능)다. 성공한 끝 상태는 카탈로그 명령 1~12가 ACKED(받는 쪽 ack, 되돌릴 수 있음), 1회 실행 명령(EVENT_CANCEL·EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME·SCALE_CHANGE·SALE_STOP·SALE_RESUME)이 SUCCEEDED(되돌리지 않음)다(추천 적용 2026-11-21, ADR-0340 결정 1). REVERT_PENDING은 명령 3·11의 되돌리기 요청이 두 번째 승인을 기다리는 상태(10분, docs/planning/03 §2.6, 추천 적용 2026-10-20, ADR-0073)'),
+  "dryRun": zod.object({
+  "version": zod.literal(1),
+  "approvalMode": zod.enum(['NONE', 'ONE', 'TWO']).describe('NONE은 commander 1인 즉시 실행(명령 3·11), ONE은 1인, TWO는 요청자 아닌 두 번째 승인. 명령 4는 대역·ASN으로 정한다(ADR-0339 결정 1)'),
+  "reauthRequired": zod.boolean().describe('접수·승인에 X-Reauth-Token이 필요한 위험 명령인가'),
+  "counted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "source": zod.string().describe('원천'),
+  "measuredAt": zod.iso.datetime({"offset":true}).describe('센 시각')
+})),
+  "predicted": zod.array(zod.object({
+  "key": zod.string(),
+  "value": zod.number(),
+  "formula": zod.string().describe('식'),
+  "inputs": zod.record(zod.string(), zod.number()).describe('넣은 값'),
+  "assumptions": zod.array(zod.string())
+})).describe('예측 값. 명령 1과 명령 12·명령 6 결제 갈래(동시 입장 목표 상한 지금 admissionTargetCapNow → 새 값 admissionTargetCapNew, 명령 6 회차 범위는 키 끝에 \':<회차 ID>\', 결제사 승인 상한을 받지 못하면 unavailable, ADR-0349 결정 4·6)가 식을 낸다(그 밖은 빈 목록)'),
+  "unavailable": zod.array(zod.object({
+  "key": zod.string(),
+  "source": zod.string(),
+  "reason": zod.string()
+})).describe('세지 못한 값과 까닭(원천 없음 source-not-wired, 원천 오류, 넣을 값 없음 등)'),
+  "limits": zod.record(zod.string(), zod.number()).describe('그 명령에 건 안전 한계 값(ops-svc 도메인 상수, ADR-0340 결정 9)'),
+  "protectedRangeHits": zod.array(zod.object({
+  "kind": zod.enum(['ASN', 'CIDR']),
+  "value": zod.string(),
+  "category": zod.enum(['KR_CARRIER', 'CLOUD']),
+  "label": zod.string()
+})).optional().describe('명령 4만: 걸린 보호 대역 항목'),
+  "protectedRangesVersion": zod.string().optional().describe('명령 4만: 보호 대역 목록 판(ADR-0339 결정 3)')
+}).optional().describe('접수 때 DRY_RUN 사건에 남긴 dry-run 기록(승인자가 보는 값). 상세에만 싣는다(ADR-0340 결정 2)'),
+  "approvals": zod.array(zod.string()).optional().describe('명령을 승인·거부한 관리 계정 ID(대응 표로 푼 값, 결정 차례). 3년 뒤 대응을 지우면 빈 글자다(ADR-0149)'),
+  "ackedAt": zod.iso.datetime({"offset":true}).optional(),
+  "expiresAt": zod.iso.datetime({"offset":true}).optional().describe('만료 있는 명령(2·4·8)의 만료 시각. 명령 2는 연장하면 바뀐다(ADR-0062)'),
+  "type": zod.string().optional().describe('명령 유형(Command.type과 같은 값)'),
+  "eventId": zod.string().nullish().describe('회차 하나에 건 명령이면 그 회차. 범위가 여럿이거나 전체면 null이고 params로 본다'),
+  "reason": zod.string().optional().describe('실행 사유. 승인자에게 그대로 보인다'),
+  "params": zod.looseObject({
+
+}).optional().describe('유형별 값. 상세에만 싣는다'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('요청자. 명령 기록에는 가명 참조만 있고 관리 계정 ID는 대응 표(command_actor)로 푼다. 대응을 지웠으면 adminAccountId가 없고 역할만 보인다(ADR-0340 결정 8, ADR-0149 결정 4)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('두 번째 승인 기한(10분, PENDING_APPROVAL·REVERT_PENDING일 때만)'),
+  "attempts": zod.int().optional().describe('실행 시도 횟수(재시도 포함). 첫 실행 전에는 0'),
+  "lastError": zod.string().nullish().describe('마지막 실행 실패 사유. 성공하면 null'),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish().describe('마지막 실행이 끝난 시각'),
+  "result": zod.looseObject({
+
+}).nullish().describe('대상이 돌려준 결과(성공했을 때만)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·거부할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "postReviewDueAt": zod.iso.datetime({"offset":true}).nullish().describe('명령 3·11의 사후 검토 보고서 기한(48시간, control-tower §6)'),
+  "runbookCommand": zod.string().optional().describe('ack 시간 초과로 FAILED가 된 명령을 채운 비상 런북 CLI 한 줄(C-T7 ③, F-02-7). 상세에만 싣고 목록에는 싣지 않는다. 런북 사유 200자를 넘거나 프리셋이 없는 명령이면 없다'),
+  "delivery": zod.object({
+  "kind": zod.enum(['ACK', 'APPLY_CHECK']).optional(),
+  "ackedCount": zod.int().optional(),
+  "targetCount": zod.int().optional(),
+  "unackedTargets": zod.array(zod.string()).optional(),
+  "applyStatus": zod.union([zod.literal('OUTBOX_WAITING'),zod.literal('CHECKING'),zod.literal('CONFIRMED'),zod.literal('UNCONFIRMED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullish().describe('APPLY_CHECK일 때만')
+}).nullish().describe('전파 상태. 제어 gRPC 명령은 ack 수, 설정형 명령은 적용 확인(ADR-0143). 상세에만 싣는다')
+})
+
+/**
+ * FR-055, POL-038, SCR-047, ADR-0046, ADR-0100, 기술 검토 중간-045. 판정 전이면 fault·dryRun은 비어 있다. 일괄 환불 진행의 정본은 progress다. Cache-Control: no-store
+ * @summary 회차 취소·연기 요청 상세(파트너 요청, 판정, dry-run, 결제사별 진행)
+ */
+export const GetOpsEventCancellationParams = zod.object({
+  "requestId": zod.string()
+})
+
+export const getOpsEventCancellationResponseFanNoticeReasonMax = 200;
+
+export const getOpsEventCancellationResponseProgressAccountPendingMin = 0;
+
+export const getOpsEventCancellationResponseProgressPerPgItemResumeCallsMin = 0;
+
+export const getOpsEventCancellationResponseProgressPerPgItemResumeFailuresMin = 0;
+
+export const getOpsEventCancellationResponseProgressPerPgItemResumeFailureRateBpMin = 0;
+
+
+
+export const GetOpsEventCancellationResponse = zod.object({
+  "requestId": zod.string().optional(),
+  "eventId": zod.string().optional(),
+  "kind": zod.enum(['CANCEL', 'POSTPONE']).optional(),
+  "status": zod.enum(['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED', 'REJECTED']).optional().describe('REFUND_WINDOW는 연기(POSTPONE) 확정 뒤 바뀐 공연 시작 전까지 환급 신청을 받는 때(docs/planning/03 §2.11, 기술 검토 중간-044)'),
+  "fault": zod.enum(['ORGANIZER', 'FORCE_MAJEURE', 'CONTENT_CHANGE']).optional(),
+  "fanNoticeReason": zod.string().max(getOpsEventCancellationResponseFanNoticeReasonMax).optional().describe('팬 통지의 사유 요약(200자 [가정], 판정자가 통지 문안 미리보기에서 씀, docs/design/d5 §9.3). 내부 판정 사유와 따로 둔다(ADR-0062)'),
+  "dryRun": zod.looseObject({
+
+}).optional().describe('대상 주문 수, 환급 총액, 배상 대상 수와 총액, 결제사별 건수와 예상 소요 시간'),
+  "progress": zod.object({
+  "total": zod.int().optional(),
+  "done": zod.int().optional(),
+  "failed": zod.int().optional(),
+  "accountPending": zod.int().min(getOpsEventCancellationResponseProgressAccountPendingMin).optional().describe('가상계좌 결제라 환불 계좌를 기다리는 항목 수(ACCOUNT_PENDING, 다시 보내지 않고 COMPLETED 셈에서는 끝난 항목). 있을 때만 싣고 결제사별 몫에는 없다(docs/features/payment.md §6 \'계좌 대기\', 추천 적용 2026-11-19, BAT-420-rest 리뷰 반영 RV-05, R-T40 ⑤)'),
+  "perPg": zod.array(zod.object({
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "state": zod.enum(['RUNNING', 'PAUSED', 'COMPLETED']).optional(),
+  "pauseReason": zod.union([zod.literal('AUTO_FAILURE_RATE'),zod.literal('AUTO_FAILED_AMOUNT'),zod.literal('AUTO_CONSECUTIVE_FAILURES'),zod.literal('AUTO_CIRCUIT_OPEN'),zod.literal('AUTO_REJECT_RATE'),zod.literal('MANUAL'),zod.literal(null)]).nullish().describe('PAUSED일 때만. AUTO_로 시작하면 스스로 멈춤'),
+  "done": zod.int().optional(),
+  "failed": zod.int().optional(),
+  "resume": zod.object({
+  "circuitState": zod.union([zod.literal('closed'),zod.literal('half_open'),zod.literal('open'),zod.literal(null)]).nullish(),
+  "calls": zod.int().min(getOpsEventCancellationResponseProgressPerPgItemResumeCallsMin).optional(),
+  "failures": zod.int().min(getOpsEventCancellationResponseProgressPerPgItemResumeFailuresMin).optional(),
+  "failureRateBp": zod.int().min(getOpsEventCancellationResponseProgressPerPgItemResumeFailureRateBpMin).nullish(),
+  "windowSeconds": zod.literal(300).optional(),
+  "state": zod.enum(['ELIGIBLE', 'NO_SAMPLE', 'FAILURE_RATE_HIGH', 'CIRCUIT_OPEN', 'CIRCUIT_UNAVAILABLE']).optional()
+}).optional().describe('SCR-047 결제사 몫의 재개 조건(F-07-15 I-06). calls=0이면 NO_SAMPLE, 서킷 open은 CIRCUIT_OPEN, 서킷을 읽지 못하면 CIRCUIT_UNAVAILABLE, 실패율 500bp 이상은 FAILURE_RATE_HIGH, 그 밖은 ELIGIBLE'),
+  "unknown": zod.int().optional().describe('결과 모름으로 재시도 큐에 있는 건')
+})).optional().describe('결제사 몫마다의 진행과 멈춘 이유(transfer-refund §5, 추천 적용 2026-10-28, 기술 검토 중간-045)'),
+  "onsaleDeferral": zod.object({
+  "since": zod.iso.datetime({"offset":true}),
+  "until": zod.iso.datetime({"offset":true})
+}).optional().describe('온세일 윈도우 미룸(지금 미루는 중일 때만 싣는다, transfer-refund §5 \'관제 진행률에 싣기\', R-T53 ⑫). since는 미룸 시작, until은 다시 볼 시각. 파트너 응답에는 싣지 않는다')
+}).optional(),
+  "promoterId": zod.string().optional(),
+  "title": zod.string().optional().describe('공연 제목'),
+  "partnerReason": zod.string().nullish().describe('파트너가 적은 사유(docs/data.md partner_reason). commander가 직접 낸 요청이면 그 사유'),
+  "faultOpinion": zod.union([zod.literal('ORGANIZER'),zod.literal('FORCE_MAJEURE'),zod.literal('CONTENT_CHANGE'),zod.literal(null)]).nullish().describe('파트너의 귀책 의견(참고값)'),
+  "evidenceRef": zod.string().nullish().describe('증빙 참조값'),
+  "newStartsAt": zod.iso.datetime({"offset":true}).nullish().describe('연기일 때 바뀐 공연 시작 시각'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "judgedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional().describe('판정한 commander. 관제 GET에만 싣고 파트너 응답에는 싣지 않는다')
+}).describe('회차 취소 요청(ADR-0046 결정 4)')
+
+/**
+ * FR-052, POL-037, SCR-048, docs/planning/03 §2.14·§3 '공연 판매 승인' 행(viewer·CS는 읽기), ADR-0093, ADR-0123, ADR-0100. 공연 단위다. status를 주지 않으면 SUBMITTED(승인 대기)만 준다 [가정]. 재승인 대기는 status SUBMITTED이고 reapproval이 true다. 정렬은 승인 요청 시각 오래된 순 [가정]. Cache-Control: no-store
+ * @summary 판매 승인 목록(승인 대기·승인됨·판매 중지 탭)
+ */
+export const listOpsSaleReviewsQueryLimitMax = 100;
+
+
+
+export const ListOpsSaleReviewsQueryParams = zod.object({
+  "status": zod.array(zod.enum(['SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED'])).optional().describe('쉼표로 여럿. DRAFT는 받지 않는다'),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsSaleReviewsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsSaleReviewsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "productionId": zod.string().optional(),
+  "title": zod.string().optional(),
+  "promoterId": zod.string().optional(),
+  "promoterName": zod.string().optional().describe('파트너사 상호(docs/data.md promoter.legal_name)'),
+  "status": zod.enum(['SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED']).optional(),
+  "reapproval": zod.boolean().optional().describe('승인 이력이 있는 공연의 변경 재승인인지(docs/planning/03 §2.14)'),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "firstOpenAt": zod.iso.datetime({"offset":true}).nullish().describe('회차 가운데 가장 이른 오픈 시각'),
+  "eventCount": zod.int().optional(),
+  "suspensionApprovalPending": zod.boolean().optional().describe('승인 업무 SALE_SUSPENSION이 대기 중인지(ADR-0123)')
+}).describe('판매 승인 목록의 한 줄(공연 단위, ADR-0093). 확인 패널의 내용은 싣지 않는다')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * BAT-616 LCH-080, FR-052, SCR-048, ADR-0093·ADR-0327. 공연·파트너 상호·판매자 정보·회차(오픈·시작·규모)·판매 정책 읽기 전용·제출 시각·재승인 여부·반려 사유를 준다. viewer·CS도 읽는다. 계좌번호 전체·토스 셀러 ID·포트원 파트너 ID는 없다. 지급대행 등록은 LCH-110 전이라 화면이 '연동 전'이라고 적는다. Cache-Control: no-store
+ * @summary 판매 승인 상세(SCR-048 확인 패널)
+ */
+export const GetOpsSaleReviewParams = zod.object({
+  "productionId": zod.string().describe('공연(회차 묶음, ADR-0093)')
+})
+
+export const GetOpsSaleReviewResponse = zod.object({
+  "productionId": zod.string().optional(),
+  "title": zod.string().optional(),
+  "promoterId": zod.string().optional(),
+  "promoterName": zod.string().optional(),
+  "status": zod.enum(['SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED']).optional(),
+  "placeId": zod.uuid().nullish().describe('등록된 공연장. 새 공연장 요청이면 null'),
+  "placeName": zod.string().nullish().describe('등록된 공연장 이름. 새 공연장 요청이면 요청한 이름'),
+  "requestedPlace": zod.boolean().optional().describe('등록하지 않은 새 공연장 요청인지. 승인 본문 placeId로 잇는다'),
+  "artists": zod.array(zod.object({
+  "artistId": zod.uuid().nullable().describe('등록된 아티스트 ID. 새 이름 요청이면 null'),
+  "name": zod.string().describe('보이는 이름(등록 이름 또는 파트너가 적은 새 이름)')
+}).describe('판매 승인 확인 패널의 아티스트 한 줄(SCR-048, LCH-080 잔여). 등록된 아티스트는 artistId가 있고, 파트너가 새 이름으로 요청한 아티스트는 artistId가 null이다(운영자가 승인 때 잇는다, ADR-0093 결정 4·ADR-0198 결정 4)')).optional().describe('등록된 아티스트와 파트너가 요청한 새 이름을 보이는 순서대로 합친 목록(LCH-080 잔여). 승인 본문 artists로 요청 이름을 잇는다'),
+  "accessibleSeatingCheck": zod.boolean().nullish().describe('파트너가 휠체어석 확인을 했는지(호환 값)'),
+  "accessibleSeating": zod.union([zod.object({
+  "confirmed": zod.boolean(),
+  "shortfallReason": zod.union([zod.literal('RELAXED_STANDARD'),zod.literal('RECOMMENDED_FACILITY'),zod.literal('NOT_USED_THIS_SHOW'),zod.literal('OTHER'),zod.literal(null)]).nullish(),
+  "note": zod.string().nullish(),
+  "totalSeats": zod.int().nullish().describe('판매 제외를 포함한 전체 좌석 수'),
+  "wheelchairSeats": zod.int().nullish().describe('휠체어석 수(판매 제외 포함)'),
+  "requiredSeats": zod.int().nullish().describe('기준 수 min(⌈전체÷100⌉, 20)'),
+  "locationCheckSeats": zod.int().nullish().describe('열 안 위치 확인이 필요한 휠체어석 수(W2)'),
+  "onlineWheelchairSeats": zod.int().nullish().describe('온라인 판매 가능 휠체어석 수(판매 제외가 아닌 것)'),
+  "opsChecked": zod.boolean().nullish().describe('판매 승인 때 운영자가 이 휠체어석 줄을 확인했는지(승인 본문 accessibleSeatingCheck를 합친 값, ADR-0401 결정 1). 승인 전이거나 새 판매 승인 요청 뒤면 null')
+}).describe('파트너가 확인한 휠체어석과 서버가 저장된 좌석맵으로 다시 센 값(FR-023, LCH-090). 좌석맵이 없으면 수 칸은 null이고 확인·이유만 있다'),zod.null()]).optional().describe('파트너 확인과 서버가 좌석맵으로 다시 센 휠체어석 값(LCH-090). 아직 요청 전이면 null'),
+  "reapproval": zod.boolean().optional().describe('승인 이력이 있는 공연의 변경 재승인인지'),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "rejectionReason": zod.string().nullish().describe('마지막 반려 사유'),
+  "seller": zod.union([zod.object({
+  "legalName": zod.string(),
+  "representative": zod.string(),
+  "address": zod.string(),
+  "phone": zod.string(),
+  "email": zod.email(),
+  "businessRegNo": zod.string(),
+  "mailOrderReportNo": zod.string().optional().describe('통신판매업 신고번호. 없으면 exemptionBasis 필수'),
+  "exemptionBasis": zod.string().optional()
+}).describe('판매자 신원정보(전자상거래법 §20②, POL-037)'),zod.null()]).optional().describe('판매자 신원정보. 아직 받지 않았으면 null'),
+  "verifiedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "salePolicy": zod.array(zod.record(zod.string(), zod.unknown())).optional().describe('확인 패널이 보는 판매 정책 규칙(재승인 대기 변경분이 있으면 그 규칙). 읽기 전용이다'),
+  "events": zod.array(zod.object({
+  "eventId": zod.string().optional(),
+  "openAt": zod.iso.datetime({"offset":true}).optional(),
+  "startsAt": zod.iso.datetime({"offset":true}).optional(),
+  "status": zod.enum(['SCHEDULED', 'CANCELLED', 'POSTPONED']).optional(),
+  "scale": zod.union([zod.literal('LARGE'),zod.literal('MEDIUM'),zod.literal('SMALL'),zod.literal(null)]).nullish().describe('판매 승인 때 정한 규모. 승인 전이면 null'),
+  "pgPrimary": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('판매 승인 때 고정한 기본 결제사(R-T19). 승인 전이면 null'),
+  "pgFallback": zod.union([zod.literal('TOSS'),zod.literal('PORTONE'),zod.literal(null)]).nullish().describe('판매 승인 때 고정한 대체 결제사(R-T19). 없으면 null'),
+  "demandForecastPath": zod.string().optional().describe('GET /v1/ops/events/{eventId}/demand-forecast')
+}).describe('판매 승인 확인 패널의 회차 한 줄(SCR-048). 수요 예측은 링크로 가리킨다')).optional(),
+  "suspensionApprovalPending": zod.boolean().optional().describe('LCH-090 전에는 늘 false다'),
+  "payoutAccount": zod.object({
+  "bankCode": zod.string().optional(),
+  "last4": zod.string().optional(),
+  "holdUntil": zod.iso.datetime({"offset":true}).nullish().describe('변경 뒤 3영업일 지급 보류의 끝'),
+  "holderVerified": zod.boolean().optional().describe('예금주가 판매자 상호·대표자와 같다고 확인됨')
+}).nullish().describe('정산 계좌의 은행과 끝 4자리만(payment 등록 읽기, ADR-0370 결정 4). cs_agent·cs_lead에게는 null(authz-matrix §4.1). 계좌가 없거나 등록 읽기가 실패하면 null'),
+  "pgRegistration": zod.object({
+  "tossEnabled": zod.boolean().optional().describe('토스페이먼츠 지급대행이 켜졌는지'),
+  "portoneEnabled": zod.boolean().optional().describe('포트원 파트너 정산이 켜졌는지'),
+  "tossSellers": zod.array(zod.object({
+  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
+  "status": zod.union([zod.literal('APPROVAL_REQUIRED'),zod.literal('PENDING'),zod.literal('PARTIALLY_APPROVED'),zod.literal('KYC_REQUIRED'),zod.literal('APPROVED'),zod.literal('REJECTED'),zod.literal(null)]).nullish()
+})).optional().describe('결제 상점마다 하나(일반·에스크로, settlement §3)'),
+  "portonePartnerRegistered": zod.boolean().optional()
+}).optional().describe('결제사 지급대행 등록 상태(payment 등록 읽기, ADR-0370 결정 4). 결제사의 셀러·파트너 ID 원문은 없다. 꺼진 결제사는 화면이 \'연동 전\'이라고 적는다. 등록 읽기가 실패하면 둘 다 꺼진 모양(빈 목록과 false)이다')
+}).describe('관제 판매 승인 확인 패널(SCR-048, BAT-616). 계좌번호 전체·토스 셀러 ID·포트원 파트너 ID는 없다. 지급대행 등록 값은 payment 등록 읽기에서 온다(ADR-0370 결정 4). 꺼진 결제사는 화면이 \'연동 전\'이라고 적는다')
+
+/**
+ * SCR-065, docs/design/d5 §1.6 9번, docs/planning/03 §3 '파트너사·계약' 행(CS는 읽기, viewer는 쓰지 않는다). q는 상호를 찾는 검색어다. 정렬은 상호 가나다순 [가정]. Cache-Control: no-store
+ * @summary 파트너사 목록
+ */
+export const listOpsPromotersQueryQMax = 100;
+
+export const listOpsPromotersQueryLimitMax = 100;
+
+
+
+export const ListOpsPromotersQueryParams = zod.object({
+  "q": zod.string().min(1).max(listOpsPromotersQueryQMax).optional().describe('상호 검색어'),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsPromotersQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsPromotersResponse = zod.object({
+  "items": zod.array(zod.object({
+  "promoterId": zod.string().optional(),
+  "legalName": zod.string().optional(),
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "contractChangePending": zod.boolean().optional().describe('승인 대기 중인 CONTRACT_TERMS_CHANGE가 있는지')
+}).describe('파트너사 표의 한 줄')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * SCR-065, docs/planning/03 §3 '파트너사·계약' 행, ADR-0060, ADR-0086. 관리 계정 초대의 promoterId는 여기에 등록된 파트너사여야 한다(422 unknown-promoter). 첫 계약 조건은 입력 한 번으로 정하고 승인 업무를 만들지 않는다(promoter_contract.approval_id는 NULL) [가정]. 이후 변경은 POST /v1/ops/promoters/{promoterId}/contract-term-changes의 2인 승인이다. 판매자 정보와 결제사 등록은 이 경로가 받지 않는다(판매 승인 요청과 결제사 등록 흐름, 따로 정한다). 감사 기록에 남긴다
+ * @summary 파트너사 등록(상호와 첫 계약 조건)
+ */
+export const CreateOpsPromoterHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsPromoterBodyLegalNameMax = 100;
+
+export const createOpsPromoterBodyCommissionRateBpMin = 0;
+export const createOpsPromoterBodyCommissionRateBpMax = 10000;
+
+export const createOpsPromoterBodyGuaranteeRateBpMin = 0;
+export const createOpsPromoterBodyGuaranteeRateBpMax = 10000;
+
+
+
+export const CreateOpsPromoterBody = zod.object({
+  "legalName": zod.string().min(1).max(createOpsPromoterBodyLegalNameMax).describe('상호. 100자 [가정]'),
+  "commissionRateBp": zod.int().min(createOpsPromoterBodyCommissionRateBpMin).max(createOpsPromoterBodyCommissionRateBpMax).describe('계약 중개수수료율(만분율, docs/data.md commission_rate_bp). 10% = 1000'),
+  "guaranteeRateBp": zod.int().min(createOpsPromoterBodyGuaranteeRateBpMin).max(createOpsPromoterBodyGuaranteeRateBpMax).describe('계약 보증 비율(회차 예상 매출 대비 만분율, transfer-refund §6의 10% = 1000) [가정]'),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).describe('보증금·이행보증보험(transfer-refund §6) [가정]')
+}).strict().describe('파트너사 등록 본문(SCR-065). 첫 계약 조건을 함께 받는다')
+
+
+
+
+export const CreateOpsPromoterResponse = zod.object({
+  "promoterId": zod.string().optional(),
+  "legalName": zod.string().optional(),
+  "contract": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "pendingContractApprovalId": zod.string().nullish().describe('승인 대기 중인 변경의 승인 업무'),
+  "seller": zod.union([zod.object({
+  "legalName": zod.string(),
+  "representative": zod.string(),
+  "address": zod.string(),
+  "phone": zod.string(),
+  "email": zod.email(),
+  "businessRegNo": zod.string(),
+  "mailOrderReportNo": zod.string().optional().describe('통신판매업 신고번호. 없으면 exemptionBasis 필수'),
+  "exemptionBasis": zod.string().optional()
+}).describe('판매자 신원정보(전자상거래법 §20②, POL-037)'),zod.null()]).optional().describe('판매자 신원정보. 아직 받지 않았으면 null'),
+  "pendingSellerChange": zod.union([zod.object({
+  "requestId": zod.string().optional(),
+  "status": zod.enum(['IN_REVIEW', 'APPLIED', 'REJECTED']).optional(),
+  "fields": zod.array(zod.string()).optional().describe('바뀌는 항목 이름(changes의 field와 같은 차례)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "identityReviewRequired": zod.boolean().optional().describe('상호(legalName)나 대표자(representative)를 바꾸면 true(ADR-0066 결정 12)'),
+  "changes": zod.array(zod.object({
+  "field": zod.enum(['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo']),
+  "newValue": zod.string().min(1)
+})).optional(),
+  "evidenceRef": zod.string().optional().describe('근거 서류 참조(파일은 받지 않는다)')
+}).describe('판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다.'),zod.null()]).optional().describe('검토 중인 판매자 정보 변경 요청(바꿀 값·근거 서류 참조). 없으면 null(F-07-9, SCR-065 판매자 정보 탭)'),
+  "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('사업자 진위 확인 시각'),
+  "payoutAccount": zod.object({
+  "bankCode": zod.string().optional(),
+  "last4": zod.string().optional(),
+  "holdUntil": zod.iso.datetime({"offset":true}).nullish().describe('변경 뒤 3영업일 지급 보류의 끝'),
+  "holderVerified": zod.boolean().optional().describe('예금주가 판매자 상호·대표자와 같다고 확인됨')
+}).nullish().describe('정산 계좌의 은행과 끝 4자리만(payment 등록 읽기, ADR-0370 결정 4). cs_agent·cs_lead에게는 null(authz-matrix §4.1). 계좌가 없거나 등록 읽기가 실패하면 null'),
+  "pgRegistration": zod.object({
+  "tossEnabled": zod.boolean().optional().describe('토스페이먼츠 지급대행이 켜졌는지'),
+  "portoneEnabled": zod.boolean().optional().describe('포트원 파트너 정산이 켜졌는지'),
+  "tossSellers": zod.array(zod.object({
+  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
+  "status": zod.union([zod.literal('APPROVAL_REQUIRED'),zod.literal('PENDING'),zod.literal('PARTIALLY_APPROVED'),zod.literal('KYC_REQUIRED'),zod.literal('APPROVED'),zod.literal('REJECTED'),zod.literal(null)]).nullish()
+})).optional().describe('결제 상점마다 하나(일반·에스크로, settlement §3)'),
+  "portonePartnerRegistered": zod.boolean().optional()
+}).optional().describe('결제사 지급대행 등록 상태(payment 등록 읽기, ADR-0370 결정 4). 결제사의 셀러·파트너 ID 원문은 없다. 꺼진 결제사는 화면이 \'연동 전\'이라고 적는다. 등록 읽기가 실패하면 둘 다 꺼진 모양(빈 목록과 false)이다')
+}).describe('파트너사 상세(SCR-065). 결제사의 셀러·파트너 ID 원문은 없다')
+
+/**
+ * SCR-065, settlement §4.1·§10, transfer-refund §6, docs/security/authz-matrix.md §4.1. 결제사의 셀러·파트너 ID 원문은 싣지 않고 상태만 준다. 정산 계좌는 은행과 끝 4자리뿐이고, cs_agent·cs_lead에게는 payoutAccount를 null로 준다(authz-matrix §4.1 정산 계좌 행, open-items 72번). Cache-Control: no-store
+ * @summary 파트너사 상세(지금 계약 조건, 판매자 정보, 결제사 등록 상태, 정산 계좌 끝 4자리)
+ */
+export const GetOpsPromoterParams = zod.object({
+  "promoterId": zod.string()
+})
+
+
+
+
+export const GetOpsPromoterResponse = zod.object({
+  "promoterId": zod.string().optional(),
+  "legalName": zod.string().optional(),
+  "contract": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "pendingContractApprovalId": zod.string().nullish().describe('승인 대기 중인 변경의 승인 업무'),
+  "seller": zod.union([zod.object({
+  "legalName": zod.string(),
+  "representative": zod.string(),
+  "address": zod.string(),
+  "phone": zod.string(),
+  "email": zod.email(),
+  "businessRegNo": zod.string(),
+  "mailOrderReportNo": zod.string().optional().describe('통신판매업 신고번호. 없으면 exemptionBasis 필수'),
+  "exemptionBasis": zod.string().optional()
+}).describe('판매자 신원정보(전자상거래법 §20②, POL-037)'),zod.null()]).optional().describe('판매자 신원정보. 아직 받지 않았으면 null'),
+  "pendingSellerChange": zod.union([zod.object({
+  "requestId": zod.string().optional(),
+  "status": zod.enum(['IN_REVIEW', 'APPLIED', 'REJECTED']).optional(),
+  "fields": zod.array(zod.string()).optional().describe('바뀌는 항목 이름(changes의 field와 같은 차례)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "identityReviewRequired": zod.boolean().optional().describe('상호(legalName)나 대표자(representative)를 바꾸면 true(ADR-0066 결정 12)'),
+  "changes": zod.array(zod.object({
+  "field": zod.enum(['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo']),
+  "newValue": zod.string().min(1)
+})).optional(),
+  "evidenceRef": zod.string().optional().describe('근거 서류 참조(파일은 받지 않는다)')
+}).describe('판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다.'),zod.null()]).optional().describe('검토 중인 판매자 정보 변경 요청(바꿀 값·근거 서류 참조). 없으면 null(F-07-9, SCR-065 판매자 정보 탭)'),
+  "verifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('사업자 진위 확인 시각'),
+  "payoutAccount": zod.object({
+  "bankCode": zod.string().optional(),
+  "last4": zod.string().optional(),
+  "holdUntil": zod.iso.datetime({"offset":true}).nullish().describe('변경 뒤 3영업일 지급 보류의 끝'),
+  "holderVerified": zod.boolean().optional().describe('예금주가 판매자 상호·대표자와 같다고 확인됨')
+}).nullish().describe('정산 계좌의 은행과 끝 4자리만(payment 등록 읽기, ADR-0370 결정 4). cs_agent·cs_lead에게는 null(authz-matrix §4.1). 계좌가 없거나 등록 읽기가 실패하면 null'),
+  "pgRegistration": zod.object({
+  "tossEnabled": zod.boolean().optional().describe('토스페이먼츠 지급대행이 켜졌는지'),
+  "portoneEnabled": zod.boolean().optional().describe('포트원 파트너 정산이 켜졌는지'),
+  "tossSellers": zod.array(zod.object({
+  "pgStore": zod.enum(['STANDARD', 'ESCROW']).optional(),
+  "status": zod.union([zod.literal('APPROVAL_REQUIRED'),zod.literal('PENDING'),zod.literal('PARTIALLY_APPROVED'),zod.literal('KYC_REQUIRED'),zod.literal('APPROVED'),zod.literal('REJECTED'),zod.literal(null)]).nullish()
+})).optional().describe('결제 상점마다 하나(일반·에스크로, settlement §3)'),
+  "portonePartnerRegistered": zod.boolean().optional()
+}).optional().describe('결제사 지급대행 등록 상태(payment 등록 읽기, ADR-0370 결정 4). 결제사의 셀러·파트너 ID 원문은 없다. 꺼진 결제사는 화면이 \'연동 전\'이라고 적는다. 등록 읽기가 실패하면 둘 다 꺼진 모양(빈 목록과 false)이다')
+}).describe('파트너사 상세(SCR-065). 결제사의 셀러·파트너 ID 원문은 없다')
+
+/**
+ * SCR-065 [계약] '변경 이력', docs/data.md promoter_contract, ADR-0086. 시작 시각 최신순이고 맨 앞이 지금 조건이다. Cache-Control: no-store
+ * @summary 계약 조건 변경 이력(수수료율·보증, 유효 기간과 승인 업무)
+ */
+export const ListOpsPromoterContractTermsParams = zod.object({
+  "promoterId": zod.string()
+})
+
+export const listOpsPromoterContractTermsQueryLimitMax = 100;
+
+
+
+export const ListOpsPromoterContractTermsQueryParams = zod.object({
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsPromoterContractTermsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsPromoterContractTermsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).describe('계약 조건 한 기간(docs/data.md promoter_contract)')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * SCR-065, SCR-046, POL-038, ADR-0060, docs/planning/03 §3 '파트너사·계약' 행. 승인 업무(kind CONTRACT_TERMS_CHANGE, targetRef 파트너사 ID)를 만들고 202로 돌려준다. 요청자가 아닌 commander가 POST /v1/ops/approval-requests/{approvalId}/approvals(재인증)로 승인하면 새 promoter_contract 행이 시작되고 promoter.commission_rate_bp가 바뀐다. 요청 자체에는 재인증을 받지 않는다(승인 쪽에서 본다, createOpsPayoutBatch와 같다). 바뀐 수수료율은 승인 뒤 판매 승인을 받는 공연부터 쓰고, 이미 고정된 공연은 바뀌지 않는다(ADR-0060). 칸은 바꿀 것만 보낸다. 바꿀 칸이 하나도 없으면 422다. POST /v1/ops/approval-requests로 이 종류를 만들면 바꿀 값을 실을 칸이 없으므로 이 경로만 만든다 [가정]. 같은 Idempotency-Key·같은 본문 재요청은 처음 만든 승인 업무와 같은 202를 돌려주고, 같은 키에 다른 본문이면 422 idempotency-key-reused다. 콘솔의 같은 키 재시도는 다른 운영자 계정으로 보내도 같은 답을 받는다(멱등 범위는 계정이 아니라 작업, RV-03)
+ * @summary 수수료율·보증 변경 요청 → 승인 업무 CONTRACT_TERMS_CHANGE
+ */
+export const CreateOpsPromoterContractTermChangeParams = zod.object({
+  "promoterId": zod.string()
+})
+
+export const CreateOpsPromoterContractTermChangeHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsPromoterContractTermChangeBodyCommissionRateBpMin = 0;
+export const createOpsPromoterContractTermChangeBodyCommissionRateBpMax = 10000;
+
+export const createOpsPromoterContractTermChangeBodyGuaranteeRateBpMin = 0;
+export const createOpsPromoterContractTermChangeBodyGuaranteeRateBpMax = 10000;
+
+export const createOpsPromoterContractTermChangeBodyReasonMax = 2000;
+
+
+
+export const CreateOpsPromoterContractTermChangeBody = zod.object({
+  "commissionRateBp": zod.int().min(createOpsPromoterContractTermChangeBodyCommissionRateBpMin).max(createOpsPromoterContractTermChangeBodyCommissionRateBpMax).optional(),
+  "guaranteeRateBp": zod.int().min(createOpsPromoterContractTermChangeBodyGuaranteeRateBpMin).max(createOpsPromoterContractTermChangeBodyGuaranteeRateBpMax).optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "reason": zod.string().min(1).max(createOpsPromoterContractTermChangeBodyReasonMax).describe('변경 사유(감사 기록과 승인자 화면)')
+}).strict().describe('수수료율·보증 변경 요청 본문. 바꿀 칸만 보낸다')
+
+export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAccountCountMin = 0;
+
+export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneTicketCountMin = 0;
+
+export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOnePurchaseCountMin = 0;
+
+
+export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
+
+export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
+
+export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
+
+export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
+
+export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
+
+export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneTargetsMax = 100;
+
+export const createOpsPromoterContractTermChangeResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const CreateOpsPromoterContractTermChangeResponse = zod.object({
+  "approvalId": zod.string().optional(),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "targetRef": zod.string().optional(),
+  "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
+  "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
+  "reasonCode": zod.string().optional(),
+  "reasonText": zod.string().optional(),
+  "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다'),
+  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2),zod.literal(3)]).optional().describe('서버가 정한다'),
+  "approvals": zod.array(zod.string()).optional(),
+  "status": zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED']).optional().describe('승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)'),
+  "dueAt": zod.iso.datetime({"offset":true}).optional(),
+  "fraudAction": zod.union([zod.literal('CANCEL_TICKETS'),zod.literal('RESTRICT'),zod.literal('LIFT_RESTRICTION'),zod.literal(null)]).nullish().describe('FRAUD_ACTION에만. 그 밖의 종류는 null(docs/data.md approval_request.fraud_action)'),
+  "summaryViewedAt": zod.iso.datetime({"offset":true}).nullish().describe('FRAUD_ACTION에만, 읽기 전용. 지금 부른 관리 계정 자신이 이 상세(fraudCaseSummary가 붙은 GET)를 처음 연 시각이다(docs/data.md approval_summary_view.first_viewed_at, 승인자마다 따로). 처음 여는 이번 응답에는 이번 시각이 실린다. 다른 종류면 null이다. 자기 열람 기록이 없는 승인자가 승인하면 409 fraud-summary-not-viewed다(POL-038 ⑪, 자동화된 결정 안내서 pp.7–8의 개입 과정 기록(추천 적용 2026-10-31, ADR-0173)'),
+  "fraudCaseSummary": zod.union([zod.object({
+  "caseId": zod.uuid().optional(),
+  "eventId": zod.string().optional(),
+  "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
+  "accountCount": zod.int().min(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAccountCountMin).optional(),
+  "ticketCount": zod.int().min(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
+  "purchaseCount": zod.int().min(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
+  "limitPerPerson": zod.int().min(1).optional(),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']).optional().describe('묶음의 점수대'),
+  "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
+  "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
+  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
+  "investigatorOpinion": zod.string().nullish(),
+  "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
+  "appealCounts": zod.object({
+  "accepted": zod.int().min(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
+  "rejected": zod.int().min(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
+  "expired": zod.int().min(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
+  "submitted": zod.int().min(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
+  "pending": zod.int().min(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
+}).optional().describe('계정별 소명 결과의 수. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)'),
+  "snapshotHash": zod.string().regex(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
+  "targets": zod.array(zod.object({
+  "accountId": zod.string().optional(),
+  "ticketIds": zod.array(zod.string()).optional().describe('이 요청에 든 그 계정 결제 표(CANCEL_TICKETS만)'),
+  "holderTicketIds": zod.array(zod.string()).optional().describe('그 가운데 받은 사람(사건 밖 계정)이 가진 표. 조사관이 받은 사람의 진술을 보고 넣은 표다'),
+  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional()
+})).max(createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
+}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsPromoterContractTermChangeResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
+  "contractTerms": zod.object({
+  "current": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "requestedCommissionRateBp": zod.int().nullish(),
+  "requestedGuaranteeRateBp": zod.int().nullish(),
+  "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
+}).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
+}).describe('승인 업무(POL-038)')
+
+/**
+ * SCR-065 [판매자 정보] 검토 구획, d5 §1.6 38번(해소), settlement §6, POL-037·POL-039, ADR-0066 결정 12, F-07-9. 운영자가 판매자 정보 변경 요청(SCR-020 [변경 요청], POST /v1/partner/seller-profile/change-requests)을 승인(APPLIED)하면 promoter의 7항목(legal_name·representative·address·phone·email·business_reg_no·mail_order_report_no)을 저장된 새 값으로 덮고, 반려(REJECTED)하면 값을 바꾸지 않는다. 사유는 필수(1~500자)이고 seller_profile_change.decided_by·decision_reason에 남긴다. 결정은 operator·commander가 한다(CS 두 역할과 viewer는 403). 판매자 정보는 계약 조건이 아니므로 재인증과 2인 승인을 받지 않는다(POL-038 ⑨는 계약 조건 변경에만 적용하고 d5 §7.13·§3.3도 판매자 정보는 operator·commander가 입력·조회한다고 적는다). 같은 결정을 다시 보내면 처음 결정 시각·결과를 그대로 200으로 답하고(자연 멱등, guidelines §4), 다른 결정이면 409 seller-change-decided다. 요청이 없거나 다른 파트너사의 요청이면 같은 404다. 계좌번호 전체는 응답·감사에 싣지 않는다(정산 계좌는 payment-svc 몫, ASVS 8.2.3·14.2.6). Cache-Control: no-store
+ * @summary 판매자 정보 변경 요청 승인·반려(7항목 반영, 사유 필수)
+ */
+export const CreateOpsPromoterSellerProfileChangeDecisionParams = zod.object({
+  "promoterId": zod.string(),
+  "requestId": zod.string()
+})
+
+export const createOpsPromoterSellerProfileChangeDecisionBodyReasonMax = 500;
+
+
+
+export const CreateOpsPromoterSellerProfileChangeDecisionBody = zod.object({
+  "decision": zod.enum(['APPLIED', 'REJECTED']).describe('APPLIED 승인(저장된 새 값 7항목 반영), REJECTED 반려(값을 바꾸지 않음)'),
+  "reason": zod.string().min(1).max(createOpsPromoterSellerProfileChangeDecisionBodyReasonMax).describe('승인·반려 사유(1~500자). 승인과 반려 모두 필요하다')
+}).strict().describe('판매자 정보 변경 요청 결정(F-07-9, SCR-065 판매자 정보 탭). 사유는 필수이고 앞뒤 공백은 지운다.')
+
+export const CreateOpsPromoterSellerProfileChangeDecisionResponse = zod.object({
+  "promoterId": zod.string().optional(),
+  "requestId": zod.string().optional(),
+  "status": zod.enum(['APPLIED', 'REJECTED']).optional(),
+  "decidedAt": zod.iso.datetime({"offset":true}).optional(),
+  "reason": zod.string().optional().describe('저장한 결정 사유'),
+  "fields": zod.array(zod.string()).optional().describe('APPLIED면 실제로 덮은 칸, REJECTED면 빈 배열'),
+  "seller": zod.object({
+  "legalName": zod.string(),
+  "representative": zod.string(),
+  "address": zod.string(),
+  "phone": zod.string(),
+  "email": zod.email(),
+  "businessRegNo": zod.string(),
+  "mailOrderReportNo": zod.string().optional().describe('통신판매업 신고번호. 없으면 exemptionBasis 필수'),
+  "exemptionBasis": zod.string().optional()
+}).optional().describe('판매자 신원정보(전자상거래법 §20②, POL-037)')
+}).describe('판매자 정보 변경 요청 결정 결과(F-07-9). APPLIED면 seller가 바뀐 값을, REJECTED면 지금 값을 그대로 싣는다.')
+
+/**
+ * SCR-066, docs/planning/03 §3 '팬 조회' 행, identity §1, transfer-refund §7.3, guidelines §9·§12. 찾는 값이 주소와 로그에 남지 않게 GET 대신 POST …-lookups로 받는다(회원 코드를 본문으로 받는 POST /v1/transfer-recipient-lookups와 같다). 상태를 바꾸지 않는 읽기라 Idempotency-Key를 받지 않는다. 이름·전화로는 찾지 않는다(그런 칸을 두지 않는다). 찾는 값은 정확히 하나다(둘 이상이면 400). 응답은 가린 값만 싣는다. 조회는 관리 계정 접속기록과 대량 조회 점검(FR-064) 대상이다. 계정당 요청 한도 [가정]. Cache-Control: no-store
+ * @summary 팬 찾기(주문번호·예매번호·회원 코드 가운데 하나)
+ */
+export const createOpsFanLookupBodyOrderNoMax = 40;
+
+export const createOpsFanLookupBodyReservationNoMax = 40;
+
+export const createOpsFanLookupBodyMemberCodeMax = 40;
+
+
+
+export const CreateOpsFanLookupBody = zod.object({
+  "orderNo": zod.string().min(1).max(createOpsFanLookupBodyOrderNoMax).optional().describe('주문번호'),
+  "reservationNo": zod.string().min(1).max(createOpsFanLookupBodyReservationNoMax).optional().describe('예매번호'),
+  "memberCode": zod.string().min(1).max(createOpsFanLookupBodyMemberCodeMax).optional().describe('회원 코드(docs/data.md account.member_code)')
+}).strict().refine((() => {
+  const maxProperties = 1;
+  return ((v) => Object.keys(v).length <= maxProperties);
+})()).meta({ "maxProperties": 1 }).describe('팬 찾기 본문. 셋 가운데 정확히 하나. 칸 이름은 [가정]이다(화면 표시 번호의 정본 칸이 아직 없다)')
+
+export const CreateOpsFanLookupResponse = zod.object({
+  "accountId": zod.string().optional(),
+  "memberCode": zod.string().optional(),
+  "nickname": zod.string().optional(),
+  "status": zod.enum(['ACTIVE', 'WITHDRAWAL_PENDING', 'MERGED', 'DELETED']).optional(),
+  "mergedIntoAccountId": zod.string().nullish().describe('MERGED일 때 대표 계정')
+}).describe('찾은 팬 계정(가린 값만)')
+
+/**
+ * SCR-066, docs/planning/03 §3 '팬 조회' 행, authz-matrix §4.1·§4.3, POL-023. 이름·전화·이메일은 서버가 가려서 준다(화면에서 가리는 것은 통제로 세지 않는다). 원문은 POST /v1/ops/fans/{accountId}/unmaskings로만 받는다. 조회는 관리 계정 접속기록과 대량 조회 점검(FR-064) 대상이다. Cache-Control: no-store
+ * @summary 팬 계정 요약(가린 값, 본인확인 상태, 로그인 수단, 병합 이력, 예매 제한)
+ */
+export const GetOpsFanParams = zod.object({
+  "accountId": zod.string()
+})
+
+export const GetOpsFanResponse = zod.object({
+  "accountId": zod.string().optional(),
+  "memberCode": zod.string().optional(),
+  "nickname": zod.string().optional(),
+  "status": zod.enum(['ACTIVE', 'WITHDRAWAL_PENDING', 'MERGED', 'DELETED']).optional(),
+  "nameMasked": zod.string().nullish().describe('저장된 예매자 성명을 가린 값'),
+  "phoneMasked": zod.string().nullish().describe('휴대폰 번호를 가린 값'),
+  "emailMasked": zod.string().nullish().describe('이메일을 가린 값'),
+  "identityVerifiedAt": zod.iso.datetime({"offset":true}).nullish().describe('휴대폰 본인확인 완료 시각'),
+  "loginProviders": zod.array(zod.string()).optional().describe('연결된 로그인 수단(최대 3종, guidelines §3)'),
+  "mergeHistory": zod.array(zod.object({
+  "absorbedAccountId": zod.string().optional(),
+  "mergedAt": zod.iso.datetime({"offset":true}).optional()
+})).optional().describe('계정 병합 이력(FR-048)'),
+  "bookingRestriction": zod.object({
+  "reasonCode": zod.string().optional(),
+  "startsAt": zod.iso.datetime({"offset":true}).optional(),
+  "endsAt": zod.iso.datetime({"offset":true}).optional(),
+  "appealDueAt": zod.iso.datetime({"offset":true}).optional()
+}).nullish().describe('지금 걸린 예매 제한. 없으면 null'),
+  "selfRequestCaseIds": zod.array(zod.string()).optional().describe('본인 확인을 요청한 문의·건. 비어 있으면 [대기 참여] 탭은 비활성이다(SCR-066). 비어 있지 않아도 관제 역할은 그 경로를 부르지 못한다')
+}).describe('팬 계정 요약(SCR-066). 원문 칸은 없고 가린 값만 싣는다')
+
+/**
+ * SCR-066, authz-matrix §4.3 '가린 값을 여는 절차', POL-023, NFR-017, FR-064. 서버는 사유가 없는 원문 요청을 거절한다. 연 기록(계정, 대상 팬, 고른 칸, 사유, 시각, 접속지)을 admin_data_access(action VIEW_UNMASKED, target_kind FAN_PROFILE)에 응답 전에 남기고, 기록하지 못하면 원문을 주지 않는다(503) [가정]. 원문 값 자체는 기록에 넣지 않는다. orderId를 주면 그 주문의 예매자 성명·휴대폰 번호(purchase_order.buyer_name·buyer_phone)를, 없으면 계정의 저장값을 연다. 상태를 바꾸지 않는 읽기라 Idempotency-Key를 받지 않고(POST /v1/ops/fraud-cases/{caseId}/ip-reveals와 같다), 재인증은 authz-matrix §6에 없어 받지 않는다. 계정당 하루 200회 [가정]를 넘으면 429다. 응답은 Cache-Control: no-store이고 화면은 메모리에만 둔다
+ * @summary 가린 값의 원문 열기(사유 필수, 접속기록에 남음)
+ */
+export const CreateOpsFanUnmaskingParams = zod.object({
+  "accountId": zod.string()
+})
+
+export const createOpsFanUnmaskingBodyFieldsMax = 3;
+
+export const createOpsFanUnmaskingBodyReasonMin = 5;
+export const createOpsFanUnmaskingBodyReasonMax = 500;
+
+
+
+export const CreateOpsFanUnmaskingBody = zod.object({
+  "fields": zod.array(zod.enum(['NAME', 'PHONE', 'EMAIL'])).min(1).max(createOpsFanUnmaskingBodyFieldsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true }),
+  "orderId": zod.string().optional().describe('주면 그 주문의 예매자 성명·휴대폰 번호를 연다(EMAIL은 주문에 없어 422)'),
+  "reason": zod.string().min(createOpsFanUnmaskingBodyReasonMin).max(createOpsFanUnmaskingBodyReasonMax).describe('열람 사유(접속기록에 남는다, 화면에 \'열람 사유\'로 되보인다). 개인정보를 적지 않는다')
+}).strict().describe('가린 값 원문 열기 본문(authz-matrix §4.3)')
+
+export const CreateOpsFanUnmaskingResponse = zod.object({
+  "name": zod.string().nullish(),
+  "phone": zod.string().nullish(),
+  "email": zod.string().nullish(),
+  "reason": zod.string().optional().describe('기록된 열람 사유'),
+  "unmaskedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('연 원문. Cache-Control: no-store이고 화면은 메모리에만 둔다')
+
+/**
+ * SCR-066 [주문], docs/planning/03 §3 '팬 조회'·'좌석 홀드·주문·결제' 행. 예매자 성명·휴대폰 번호는 가린 값만 싣는다. 계정 묶음(대표 계정과 흡수 계정)의 주문을 함께 준다(identity §2.1). 정렬은 주문 시각 최신순 [가정]. Cache-Control: no-store operator·commander는 받지 않는다(docs/planning/03 §3의 표, authz-matrix §4.1).
+ * @summary 그 팬의 주문 원장(가린 값)
+ */
+export const ListOpsFanOrdersParams = zod.object({
+  "accountId": zod.string()
+})
+
+export const listOpsFanOrdersQueryLimitMax = 100;
+
+
+
+export const ListOpsFanOrdersQueryParams = zod.object({
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsFanOrdersQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsFanOrdersResponse = zod.object({
+  "items": zod.array(zod.object({
+  "orderId": zod.string().optional(),
+  "orderNo": zod.string().optional(),
+  "reservationNo": zod.string().nullish().describe('티켓 주문만'),
+  "kind": zod.enum(['TICKET', 'MERCH']).optional(),
+  "eventId": zod.string().nullish(),
+  "title": zod.string().optional(),
+  "status": zod.string().optional(),
+  "amount": zod.int().optional().describe('원 단위'),
+  "orderedAt": zod.iso.datetime({"offset":true}).optional(),
+  "buyerNameMasked": zod.string().nullish(),
+  "buyerPhoneMasked": zod.string().nullish()
+}).describe('팬 조회의 주문 한 줄')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * SCR-066 [티켓], docs/planning/03 §3 '팬 조회' 행. 입장 코드와 서명 키는 싣지 않는다. operator·commander는 §3 '티켓·월렛·양도' 행에 칸이 없지만 '팬 조회' 행과 d5 §7.14의 사용자에 맞춰 넣었다 [가정]. Cache-Control: no-store operator·commander는 받지 않는다(docs/planning/03 §3의 표, authz-matrix §4.1).
+ * @summary 그 팬의 티켓
+ */
+export const ListOpsFanTicketsParams = zod.object({
+  "accountId": zod.string()
+})
+
+export const listOpsFanTicketsQueryLimitMax = 100;
+
+
+
+export const ListOpsFanTicketsQueryParams = zod.object({
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsFanTicketsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsFanTicketsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "ticketId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "eventId": zod.string().optional(),
+  "title": zod.string().optional(),
+  "seatLabel": zod.string().optional(),
+  "status": zod.string().optional(),
+  "transferLocked": zod.boolean().optional(),
+  "holderIsPayer": zod.boolean().optional()
+}).describe('팬 조회의 티켓 한 줄. 입장 코드는 없다')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * SCR-066 [양도], transfer-refund §7.3, authz-matrix §4.1 양도 요청 행(결제자 이름·전화는 가려서). operator·commander를 넣은 까닭은 listOpsFanTickets와 같다 [가정]. Cache-Control: no-store operator·commander는 받지 않는다(docs/planning/03 §3의 표, authz-matrix §4.1).
+ * @summary 그 팬의 양도 요청(보낸 것·받은 것, 가린 값)
+ */
+export const ListOpsFanTransfersParams = zod.object({
+  "accountId": zod.string()
+})
+
+export const listOpsFanTransfersQueryLimitMax = 100;
+
+
+
+export const ListOpsFanTransfersQueryParams = zod.object({
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsFanTransfersQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsFanTransfersResponse = zod.object({
+  "items": zod.array(zod.object({
+  "offerId": zod.string().optional(),
+  "ticketId": zod.string().optional(),
+  "direction": zod.enum(['SENT', 'RECEIVED']).optional(),
+  "counterpartNicknameMasked": zod.string().nullish(),
+  "status": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('팬 조회의 양도 요청 한 줄')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * SCR-066 [대기 참여], docs/planning/03 §3 '로비·대기열 참여' 행(CS는 본인 확인 요청 시에만, 관제 역할은 집계만). caseId는 그 계정이 낸 본인 확인 요청 문의·건(OpsFanDetail.selfRequestCaseIds의 값)이다. 없거나 그 계정의 건이 아니면 403이고, 거절은 보안 이벤트로 남긴다(authz-matrix §2 7). 순번·위험 점수·판정 근거는 싣지 않는다. Cache-Control: no-store
+ * @summary 그 팬의 대기 참여(본인 확인을 요청한 건이 있을 때만)
+ */
+export const ListOpsFanQueueEntriesParams = zod.object({
+  "accountId": zod.string()
+})
+
+export const listOpsFanQueueEntriesQueryLimitMax = 100;
+
+
+
+export const ListOpsFanQueueEntriesQueryParams = zod.object({
+  "caseId": zod.string().describe('본인 확인을 요청한 문의·건'),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsFanQueueEntriesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsFanQueueEntriesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "eventId": zod.string().optional(),
+  "title": zod.string().optional(),
+  "status": zod.string().optional(),
+  "enteredAt": zod.iso.datetime({"offset":true}).optional(),
+  "endedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('팬 조회의 대기 참여 한 줄. 순번·위험 점수는 없다')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * SCR-066 [문의·건], FR-057. GET /v1/ops/cases와 같은 모양이고 그 계정이 당사자인 건만 준다. cs_case에 계정 칸이 없어 target_ref로 잇는다: 문의(inquiry.account_id)와 소명(appeal.account_id)의 건이다 [가정]. 그 계정이 신고한 건(CONTENT_REPORT의 신고자)은 넣지 않고, 부정 거래 소명(FRAUD_CASE)은 지정된 조사관 밖으로 드러나지 않게 뺀다(authz-matrix §4.1). CS 담당자에게는 정산 건 가운데 정산 이의만 싣는 등 처리함과 같은 나눔을 쓴다(open-items 72번). Cache-Control: no-store
+ * @summary 그 팬의 문의·CS 처리함 건
+ */
+export const ListOpsFanCasesParams = zod.object({
+  "accountId": zod.string()
+})
+
+export const listOpsFanCasesQueryLimitMax = 100;
+
+
+
+export const ListOpsFanCasesQueryParams = zod.object({
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsFanCasesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const listOpsFanCasesResponseItemsItemResultNoteMax = 2000;
+
+
+
+export const ListOpsFanCasesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "caseId": zod.string().optional(),
+  "kind": zod.enum(['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'FLAGGED', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'ABUSE_FLAG', 'DISPUTE', 'JUDGEMENT_PENDING', 'STATEMENT_DISPUTE', 'SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'SCANNER_UNREPORTED', 'KOPIS_REPORT_FAILED', 'VERIFICATION_APPEAL', 'APPROVAL_EXECUTION_FAILED', 'RETURN_DELAYED', 'MINOR_CONTRACT_CANCEL', 'INQUIRY', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'PORTONE_LEDGER_MISMATCH', 'TICKET_NOT_ISSUED', 'PG_BALANCE_MISMATCH', 'APPEAL', 'FRAUD_OBJECTION_COMPENSATION', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'CHARGED_ON_CLOSED_ORDER']).optional().describe('CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(실패·만료·보상으로 끝난 주문에 결제 승인·입금 대기가 늦게 옴. 대상 = 주문 ID, category = 과금 사건 종류 APPROVED·AWAITING_DEPOSIT, 확인 4시간 [가정]. purchase-svc가 그 결과를 반영하지 않고 보류한 뒤 연다. POST /v1/ops/cases/{caseId}/system-refund의 \'시스템 잘못이 확인된 환불\'로 닫는다, docs/features/payment.md §2 \'닫힌 주문에 과금\', ADR-0106 결정 3, ADR-0400). NOTIFICATION_UNDELIVERED는 예매 확정 알림이 끝내 닿지 않은 건(대상 = deliveryId, 기한 1영업일 [가정]. SCR-045 알림 미도달 건의 [다시 보내기]는 POST /v1/ops/notification-deliveries/{deliveryId}/resends, docs/features/notify.md §4.10.1, ADR-0389). SETTLEMENT_ADJUSTMENT_SUGGESTED는 대사 불일치로 계산에서 뺀 결제가 풀린 뒤의 조정 제안(대상은 조정할 정산서 ID, 본문에 결제 ID·순액. 조정 행은 2인 승인 뒤 적용한다, settlement §4.1, 추천 적용 2026-11-23, ADR-0380 결정 7). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명, POST /v1/appeals). core-svc support 모듈이 받아 건을 요청하고, 건은 그 대상(예매 제한, 양도 회수 승인 업무)에 이어진다. 결과 기한은 예매 제한 소명이 3영업일 [가정], 양도 회수 소명이 그 승인 업무의 기한(입장 시작 전)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). PG_BALANCE_MISMATCH는 결제사 잔액 대사 차이(결제사·상점별 지급대행 잔액이 PEAKET 원장과 다름. 차이가 0이 아니면 건을 만들고 1만 원 [가정]을 넘으면 SEV3, 지급 묶음은 멈추지 않는다, settlement §5.5, 추천 적용 2026-10-28, 기술 검토 중간-043). TICKET_NOT_ISSUED는 결제 뒤 미발권(승인 뒤 발권 기한 30분 [가정]을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문. 확인 4시간 [가정], 발권 다시 실행 또는 \'시스템 잘못이 확인된 환불\', 추천 적용 2026-10-28, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(PEAKET 지급과 이어지지 않거나 금액·받는 계좌가 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력). targetRef는 포트원 이체 ID·파트너 ID·지급 묶음 ID이고, 열린 건에서 (kind, targetRef)가 하나다(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). RETURN_DELAYED는 굿즈 반품 요청 뒤 7일 [가정] 동안 판매자 도착 확인이 없는 건(transfer-refund §7.1). MINOR_CONTRACT_CANCEL은 미성년자 계약 취소 요청(확인 결과 안내 3영업일, 승인 뒤 환급 3영업일, POL-038 ⑧). 추천 적용 2026-10-14, ADR-0062. INQUIRY는 고객 문의(답변 3영업일 [가정], 문의 유형 \'공연(판매자) 관련 분쟁\'은 DISPUTE, \'미성년자 계약 취소\'는 MINOR_CONTRACT_CANCEL로 온다), CONTENT_REPORT는 게시물 신고(같은 후기의 신고는 한 건, 결과 3영업일 [가정]), RIGHTS_REQUEST는 권리 침해 삭제 요청(정보통신망법 §44의2, 1영업일 [가정]). 추천 적용 2026-10-19, ADR-0066'),
+  "targetRef": zod.string().optional().describe('문의 건은 inquiryId, 신고 건은 신고된 reviewId, 소명 건은 appealId, 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID'),
+  "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
+  "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
+  "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "resultNote": zod.string().max(listOpsFanCasesResponseItemsItemResultNoteMax).nullish().describe('해결 메모(평문). 해결할 때 필수'),
+  "reportSummary": zod.object({
+  "total": zod.int().optional(),
+  "byCategory": zod.record(zod.string(), zod.int()).optional()
+}).optional().describe('CONTENT_REPORT·RIGHTS_REQUEST만. 신고 수와 사유별 수. 신고자는 싣지 않는다(ADR-0066)')
+}).describe('CS 처리함 건(POL-038)')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * FR-049, POL-006, SCR-067, ADR-0174, docs/planning/03 §3 '봇 판정 표본 검토' 행, docs/features/bot-defense.md §13. reviewKind 질의로 표본 종류를 고른다(기본 PASSED_SAMPLE, BAT-197 2026-11-21). reviewKind HUMAN_BASELINE(출시 뒤 실제 사람 기준 표본 검토, 두 묶음)이면 묶음별 진행 수와 결과 비율을 싣지 않고 interim은 null이다(그것으로 방금 본 세션의 묶음을 알 수 있어서, d5 §7.15). 표본이 아직 없으면 404다. 경로와 칸은 wbs 3.2.3이 정한다고 d5·bot-defense §20에 적혀 있어 이 초안이 먼저 정한다 [가정]. Cache-Control: no-store
+ * @summary 회차의 봇 표본 검토 진행(건수, 기한, 중간 결과)
+ */
+export const GetOpsEventBotReviewParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const getOpsEventBotReviewQueryReviewKindDefault = `PASSED_SAMPLE`;
+
+export const GetOpsEventBotReviewQueryParams = zod.object({
+  "reviewKind": zod.enum(['PASSED_SAMPLE', 'HUMAN_BASELINE']).default(getOpsEventBotReviewQueryReviewKindDefault).describe('표본 종류. PASSED_SAMPLE은 통과 세션 표본(FR-049, 기본값), HUMAN_BASELINE은 출시 뒤 실제 사람 기준 표본(ADR-0174, 두 묶음 섞기). 한 회차에 두 종류가 있을 수 있어 두 GET이 이 값으로 고른다(BAT-197, 2026-11-21)')
+})
+
+export const GetOpsEventBotReviewResponse = zod.object({
+  "eventId": zod.string().optional(),
+  "reviewKind": zod.enum(['PASSED_SAMPLE', 'HUMAN_BASELINE']).optional().describe('통과 세션 표본(FR-049)·출시 뒤 실제 사람 기준 표본(ADR-0174)'),
+  "reviewedCount": zod.int().optional(),
+  "targetCount": zod.int().optional().describe('검토 목표 건수. PASSED_SAMPLE 200건 [가정], HUMAN_BASELINE은 두 묶음 합 400건 [가정]이되, 모집단이 더 작으면 그 수(전수 검토)다'),
+  "deadlineAt": zod.iso.datetime({"offset":true}).optional().describe('행동 신호 삭제 전(오픈 + 30일)'),
+  "r2DueAt": zod.iso.datetime({"offset":true}).nullish().describe('R2 마감(오픈 7일 뒤)'),
+  "interim": zod.object({
+  "missedBotRate": zod.number().optional().describe('놓친 봇 비율 추정'),
+  "ci95Low": zod.number().optional(),
+  "ci95High": zod.number().optional()
+}).nullish().describe('중간 결과(잠정). HUMAN_BASELINE은 null')
+}).describe('회차의 봇 표본 검토 진행(SCR-067). targetCount는 목표 건수이되 모집단이 더 작으면 모집단 수(전수 검토)다')
+
+/**
+ * FR-049, POL-006, SCR-067, ADR-0174, authz-matrix §4.1 봇 판정 범주 행. reviewKind 질의로 표본 종류를 고른다(기본 PASSED_SAMPLE, BAT-197 2026-11-21). 개인 식별 정보(계정·이름·연락처·IP·기기 가명)와 판정 기준의 세부 가중치를 싣지 않는다. 서버가 정한 무작위 순서로 준다. HUMAN_BASELINE이면 riskBand·behaviorSummaryBand를 null로 두고 묶음과 판정을 싣지 않는다. status를 주지 않으면 아직 기록하지 않은 표본만 준다 [가정]. Cache-Control: no-store
+ * @summary 검토할 세션 표본(개인 식별 정보·판정 가중치 없음)
+ */
+export const ListOpsEventBotReviewSamplesParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const listOpsEventBotReviewSamplesQueryReviewKindDefault = `PASSED_SAMPLE`;
+export const listOpsEventBotReviewSamplesQueryLimitMax = 100;
+
+
+
+export const ListOpsEventBotReviewSamplesQueryParams = zod.object({
+  "reviewKind": zod.enum(['PASSED_SAMPLE', 'HUMAN_BASELINE']).default(listOpsEventBotReviewSamplesQueryReviewKindDefault).describe('표본 종류. PASSED_SAMPLE은 통과 세션 표본(FR-049, 기본값), HUMAN_BASELINE은 출시 뒤 실제 사람 기준 표본(ADR-0174, 두 묶음 섞기). 한 회차에 두 종류가 있을 수 있어 두 GET이 이 값으로 고른다(BAT-197, 2026-11-21)'),
+  "status": zod.enum(['PENDING', 'RECORDED']).optional(),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsEventBotReviewSamplesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsEventBotReviewSamplesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "sampleId": zod.string().optional(),
+  "sessionRef": zod.string().optional().describe('가명 세션 ID'),
+  "status": zod.enum(['PENDING', 'RECORDED']).optional(),
+  "riskBand": zod.string().nullish().describe('위험 점수 범주. HUMAN_BASELINE은 null'),
+  "behaviorSummaryBand": zod.string().nullish().describe('행동 신호 요약 범주. HUMAN_BASELINE은 null'),
+  "timeline": zod.array(zod.object({
+  "step": zod.enum(['ENTRY', 'HOLD', 'PAYMENT']).optional(),
+  "at": zod.iso.datetime({"offset":true}).optional()
+})).optional().describe('진입 → 홀드 → 결제'),
+  "evidenceAvailable": zod.array(zod.enum(['CONFIRMED_SIGNAL', 'SHARED_DEVICE_OR_PAYMENT', 'POST_LABEL', 'VERIFICATION_FAILED'])).optional().describe('행동 요약 밖의 근거 가운데 있는 것만')
+}).describe('검토할 세션 표본. 개인 식별 정보와 판정 가중치가 없다(POL-006)')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * FR-049, POL-006, SCR-067, ADR-0174. 표본마다 한 번이다. 기록은 세션 ID와 판정 결과·근거 종류만 남기고 메모 칸은 두지 않는다(POL-006, d5의 '그 밖'은 근거 종류 OTHER로 받는다 [가정]). ops-svc가 trust.proto TrustLabelService.ApplyLabel(출처 SAMPLE_REVIEW, 표본의 묶음 review_batch와 적용 판 판정 applied_verdict를 함께)로 반영한다(bot-defense §9·§12). 같은 표본에 두 검토자가 동시에 오면 ApplyLabel 전에 표본 단위 선점을 잡아 한 요청만 라벨을 부르고 다른 요청은 409 bot-review-claim-in-progress다. reviewKind HUMAN_BASELINE에서 BOT이면 행동 요약 밖의 근거 evidenceKinds가 하나 이상 있어야 한다(없으면 422). UNDECIDED는 trust-svc로 보내지 않아 라벨과 차단 목록 변화가 없고, 표본 판정 기록에만 남아 fp_review.csv의 unsure로 센다(추천 적용 2026-11-10, bot-defense §9 '첫 구현', ADR-0174). ApplyLabel이 실패하면 판정 행을 쓰지 않고 503 bot-review-label-unavailable이다(같은 Idempotency-Key로 다시 보낸다, B15). Cache-Control: no-store
+ * @summary 표본 판정 기록(세션 ID와 판정 결과·근거 종류만)
+ */
+export const CreateOpsBotReviewSampleJudgementParams = zod.object({
+  "sampleId": zod.string()
+})
+
+export const CreateOpsBotReviewSampleJudgementHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsBotReviewSampleJudgementBodyEvidenceKindsMax = 5;
+
+
+
+export const CreateOpsBotReviewSampleJudgementBody = zod.object({
+  "verdict": zod.enum(['HUMAN', 'BOT', 'UNDECIDED']),
+  "evidenceKinds": zod.array(zod.enum(['CONFIRMED_SIGNAL', 'SHARED_DEVICE_OR_PAYMENT', 'POST_LABEL', 'VERIFICATION_FAILED', 'OTHER'])).max(createOpsBotReviewSampleJudgementBodyEvidenceKindsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('HUMAN_BASELINE의 BOT이면 하나 이상 필수')
+}).strict().describe('표본 판정 기록 본문. 메모 칸은 두지 않는다(POL-006)')
+
+export const CreateOpsBotReviewSampleJudgementResponse = zod.object({
+  "sampleId": zod.string().optional(),
+  "verdict": zod.enum(['HUMAN', 'BOT', 'UNDECIDED']).optional(),
+  "recordedAt": zod.iso.datetime({"offset":true}).optional()
+})
+
+/**
+ * POL-021 명령 7, SCR-068, SCR-030, ADR-0060, ADR-0062. 명령 7의 파라미터 templateId는 status APPROVED인 템플릿만 받는다. 작은 목록이지만 guidelines §3대로 커서를 둔다. version은 PATCH의 If-Match에 쓰는 판이다(단건 GET이 없어 목록 칸으로 준다, guidelines §12). Cache-Control: no-store
+ * @summary 대기실 공지 템플릿 목록
+ */
+export const listOpsNoticeTemplatesQueryLimitMax = 100;
+
+
+
+export const ListOpsNoticeTemplatesQueryParams = zod.object({
+  "status": zod.enum(['IN_REVIEW', 'APPROVED']).optional(),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsNoticeTemplatesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsNoticeTemplatesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "templateId": zod.string().optional(),
+  "title": zod.string().optional(),
+  "texts": zod.object({
+  "ko": zod.string().optional(),
+  "en": zod.string().optional(),
+  "ja": zod.string().optional(),
+  "zh": zod.string().optional()
+}).optional(),
+  "status": zod.enum(['IN_REVIEW', 'APPROVED']).optional(),
+  "approvedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional(),
+  "approvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "lastUsedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "version": zod.int().optional().describe('판. 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다')
+}).describe('대기실 공지 템플릿(POL-021 명령 7)')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * POL-021 명령 7, SCR-068, ADR-0060, ADR-0062. 검토 중(IN_REVIEW)으로 시작하고 승인 전에는 명령 7에서 고를 수 없다. 언어별 120자 [가정](NFC 기준). 바뀌는 값(시각·숫자·공연명·회사명)을 넣지 않는 작성 규칙은 사람이 승인할 때 본다. 감사 기록에 남긴다
+ * @summary 대기실 공지 템플릿 만들기(검토 중으로 시작)
+ */
+export const CreateOpsNoticeTemplateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsNoticeTemplateBodyTemplateIdRegExp = new RegExp('^[a-z][a-z0-9-]{2,39}$');
+export const createOpsNoticeTemplateBodyTitleMax = 60;
+
+export const createOpsNoticeTemplateBodyTextsKoMax = 120;
+
+export const createOpsNoticeTemplateBodyTextsEnMax = 120;
+
+export const createOpsNoticeTemplateBodyTextsJaMax = 120;
+
+export const createOpsNoticeTemplateBodyTextsZhMax = 120;
+
+
+
+export const CreateOpsNoticeTemplateBody = zod.object({
+  "templateId": zod.string().regex(createOpsNoticeTemplateBodyTemplateIdRegExp).describe('명령 7의 templateId(asyncapi LobbyBannerValue). 예 entry-delay. 만든 뒤 바꾸지 않는다'),
+  "title": zod.string().min(1).max(createOpsNoticeTemplateBodyTitleMax).describe('운영자용 제목. 60자 [가정]'),
+  "texts": zod.object({
+  "ko": zod.string().min(1).max(createOpsNoticeTemplateBodyTextsKoMax).optional(),
+  "en": zod.string().min(1).max(createOpsNoticeTemplateBodyTextsEnMax).optional(),
+  "ja": zod.string().min(1).max(createOpsNoticeTemplateBodyTextsJaMax).optional(),
+  "zh": zod.string().min(1).max(createOpsNoticeTemplateBodyTextsZhMax).optional()
+}).strict().describe('언어별 문구. 언어마다 120자 [가정](NFC 기준). 네 언어가 모두 있어야 승인한다')
+}).strict()
+
+export const CreateOpsNoticeTemplateResponse = zod.object({
+  "templateId": zod.string().optional(),
+  "title": zod.string().optional(),
+  "texts": zod.object({
+  "ko": zod.string().optional(),
+  "en": zod.string().optional(),
+  "ja": zod.string().optional(),
+  "zh": zod.string().optional()
+}).optional(),
+  "status": zod.enum(['IN_REVIEW', 'APPROVED']).optional(),
+  "approvedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional(),
+  "approvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "lastUsedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "version": zod.int().optional().describe('판. 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다')
+}).describe('대기실 공지 템플릿(POL-021 명령 7)')
+
+/**
+ * SCR-068, ADR-0060, guidelines §12 '동시 수정'. 승인된 문장만 나가게 하려고, 승인한 템플릿의 제목이나 문구를 고치면 IN_REVIEW로 돌아가고 승인 칸을 비운다 [가정]. 지금 명령 7로 대기실에 걸린 템플릿은 고칠 수 없다(409) [가정]
+ * @summary 대기실 공지 템플릿 고치기(승인한 템플릿은 다시 검토 중이 된다)
+ */
+export const UpdateOpsNoticeTemplateParams = zod.object({
+  "templateId": zod.string()
+})
+
+export const UpdateOpsNoticeTemplateHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
+})
+
+export const updateOpsNoticeTemplateBodyTitleMax = 60;
+
+export const updateOpsNoticeTemplateBodyTextsKoMax = 120;
+
+export const updateOpsNoticeTemplateBodyTextsEnMax = 120;
+
+export const updateOpsNoticeTemplateBodyTextsJaMax = 120;
+
+export const updateOpsNoticeTemplateBodyTextsZhMax = 120;
+
+
+
+export const UpdateOpsNoticeTemplateBody = zod.object({
+  "title": zod.string().min(1).max(updateOpsNoticeTemplateBodyTitleMax).optional(),
+  "texts": zod.object({
+  "ko": zod.string().min(1).max(updateOpsNoticeTemplateBodyTextsKoMax).optional(),
+  "en": zod.string().min(1).max(updateOpsNoticeTemplateBodyTextsEnMax).optional(),
+  "ja": zod.string().min(1).max(updateOpsNoticeTemplateBodyTextsJaMax).optional(),
+  "zh": zod.string().min(1).max(updateOpsNoticeTemplateBodyTextsZhMax).optional()
+}).strict().optional().describe('언어별 문구. 언어마다 120자 [가정](NFC 기준). 네 언어가 모두 있어야 승인한다')
+}).strict()
+
+export const UpdateOpsNoticeTemplateResponse = zod.object({
+  "templateId": zod.string().optional(),
+  "title": zod.string().optional(),
+  "texts": zod.object({
+  "ko": zod.string().optional(),
+  "en": zod.string().optional(),
+  "ja": zod.string().optional(),
+  "zh": zod.string().optional()
+}).optional(),
+  "status": zod.enum(['IN_REVIEW', 'APPROVED']).optional(),
+  "approvedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional(),
+  "approvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "lastUsedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "version": zod.int().optional().describe('판. 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다')
+}).describe('대기실 공지 템플릿(POL-021 명령 7)')
+
+/**
+ * POL-021 명령 7, SCR-068, ADR-0060, docs/planning/03 §3 '공지 관리' 행. ko·en·ja·zh 네 언어가 모두 있어야 승인한다(없으면 422). 승인하면 명령 7에서 고를 수 있다. 재인증: authz-matrix §6에 이 작업의 행이 없어, 승인 업무와 같은 작업 묶음 APPROVAL과 패스키 요소로 둔다 [가정]. 작성자 본인의 승인은 정본이 막지 않아 막지 않는다 [가정]. 상태 전이라 Idempotency-Key를 받지 않고, 이미 승인한 판을 다시 승인하면 같은 200이다(guidelines §4) If-Match로 검토한 판을 받아, 검토 뒤 고쳐진 문구를 승인하지 않는다(guidelines §12).
+ * @summary 대기실 공지 템플릿 승인(commander, 재인증)
+ */
+export const CreateOpsNoticeTemplateApprovalParams = zod.object({
+  "templateId": zod.string()
+})
+
+export const CreateOpsNoticeTemplateApprovalHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다'),
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
+})
+
+export const CreateOpsNoticeTemplateApprovalResponse = zod.object({
+  "templateId": zod.string().optional(),
+  "title": zod.string().optional(),
+  "texts": zod.object({
+  "ko": zod.string().optional(),
+  "en": zod.string().optional(),
+  "ja": zod.string().optional(),
+  "zh": zod.string().optional()
+}).optional(),
+  "status": zod.enum(['IN_REVIEW', 'APPROVED']).optional(),
+  "approvedBy": zod.union([zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),zod.null()]).optional(),
+  "approvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "lastUsedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "version": zod.int().optional().describe('판. 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다')
+}).describe('대기실 공지 템플릿(POL-021 명령 7)')
+
+/**
+ * POL-022, SCR-068, observability §5. 정렬은 보낸 시각 최신순이다. Cache-Control: no-store
+ * @summary 파트너 긴급 공지 발송 이력
+ */
+export const listOpsPartnerNoticesQueryLimitMax = 100;
+
+
+
+export const ListOpsPartnerNoticesQueryParams = zod.object({
+  "eventId": zod.string().optional(),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsPartnerNoticesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsPartnerNoticesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "noticeId": zod.string().optional(),
+  "targetKind": zod.enum(['ALL', 'EVENT']).optional(),
+  "eventId": zod.string().nullish(),
+  "phase": zod.enum(['OCCURRED', 'ONGOING', 'RESOLVED']).optional(),
+  "title": zod.string().optional(),
+  "body": zod.string().optional(),
+  "channels": zod.array(zod.enum(['CONSOLE_POPUP', 'EMAIL'])).optional(),
+  "sentBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "sentAt": zod.iso.datetime({"offset":true}).optional(),
+  "recipientCount": zod.int().nullish().describe('보낸 파트너사 수. 접수 직후에는 null')
+}).describe('파트너 긴급 공지 한 건')).optional(),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * POL-022, SCR-068, observability §5, ADR-0062. 템플릿 승인 없이 1인으로 보내고 감사 기록에 남긴다(재인증은 authz-matrix §6에 없어 받지 않는다). targetKind EVENT면 eventId가 필수이고 그 회차의 파트너사에만 보낸다. 제목은 말머리를 뺀 글이고 화면이 phase로 '[발생]'·'[진행]'·'[해결]'을 앞에 붙인다. 제목 40자 [가정], 본문 500자 [가정]. 팬 개인정보·개별 주문·봇 탐지 세부를 넣지 않는 규칙은 작성 안내로 지킨다. 다시 보내도 두 번 나가지 않게 Idempotency-Key를 받는다. 발송은 알림 쪽에 맡기므로 접수 202다
+ * @summary 파트너 긴급 공지 보내기(말머리·제목·본문, 1인, 감사 기록)
+ */
+export const CreateOpsPartnerNoticeHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsPartnerNoticeBodyTitleMax = 40;
+
+export const createOpsPartnerNoticeBodyBodyMax = 500;
+
+
+
+
+export const CreateOpsPartnerNoticeBody = zod.object({
+  "targetKind": zod.enum(['ALL', 'EVENT']).describe('전체 파트너·그 회차의 파트너'),
+  "eventId": zod.string().optional().describe('EVENT면 필수'),
+  "phase": zod.enum(['OCCURRED', 'ONGOING', 'RESOLVED']).describe('말머리 발생·진행·해결'),
+  "title": zod.string().min(1).max(createOpsPartnerNoticeBodyTitleMax).describe('말머리를 뺀 제목. 40자 [가정]'),
+  "body": zod.string().min(1).max(createOpsPartnerNoticeBodyBodyMax).describe('무슨 일 → 언제부터·지금 상태 → 파트너 영향과 할 일 → 다음 안내 시각. 500자 [가정]'),
+  "channels": zod.array(zod.enum(['CONSOLE_POPUP', 'EMAIL'])).min(1).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true })
+}).strict().describe('파트너 긴급 공지 본문(POL-022)')
+
+export const CreateOpsPartnerNoticeResponse = zod.object({
+  "noticeId": zod.string().optional(),
+  "targetKind": zod.enum(['ALL', 'EVENT']).optional(),
+  "eventId": zod.string().nullish(),
+  "phase": zod.enum(['OCCURRED', 'ONGOING', 'RESOLVED']).optional(),
+  "title": zod.string().optional(),
+  "body": zod.string().optional(),
+  "channels": zod.array(zod.enum(['CONSOLE_POPUP', 'EMAIL'])).optional(),
+  "sentBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "sentAt": zod.iso.datetime({"offset":true}).optional(),
+  "recipientCount": zod.int().nullish().describe('보낸 파트너사 수. 접수 직후에는 null')
+}).describe('파트너 긴급 공지 한 건')
+
+/**
+ * FR-028, POL-020, identity §6·§13, SCR-028, ADR-0206. 파트너 수락 시작(POST /v1/partner/auth/invitation-acceptances)과 같은 규칙이고, 이 경로는 관제 역할 계정만 받는다. 관제 배포의 허용 IP에서만 받고(ADR-0144 결정 2) gw-ops가 Origin을 확인한다. Cache-Control: no-store
+ * @summary 운영자·CS 초대 수락 시작(초대 링크 토큰 확인, 다음 단계 토큰 받기)
+ */
+export const createOpsAuthInvitationAcceptanceBodyInvitationTokenRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+
+
+export const CreateOpsAuthInvitationAcceptanceBody = zod.object({
+  "invitationToken": zod.string().regex(createOpsAuthInvitationAcceptanceBodyInvitationTokenRegExp).describe('32바이트 난수의 채움 없는 base64url. 서버는 SHA-256만 저장한다(docs/data.md admin_account.invite_token_hash). 수명 24시간')
+}).strict().describe('초대 수락 시작 본문. 초대 토큰은 링크의 URL 조각에만 있고 이 본문으로 보낸다(guidelines §9)')
+
+export const createOpsAuthInvitationAcceptanceResponseAcceptanceStepRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+
+
+export const CreateOpsAuthInvitationAcceptanceResponse = zod.object({
+  "acceptanceStep": zod.string().regex(createOpsAuthInvitationAcceptanceResponseAcceptanceStepRegExp).describe('수락 단계 토큰(32바이트 난수의 채움 없는 base64url). 서버는 SHA-256만 둔다. 화면은 메모리에만 둔다'),
+  "expiresInSeconds": zod.int().describe('수명(1800초 [가정])'),
+  "emailMasked": zod.string(),
+  "displayName": zod.string().describe('초대 때 받은 표시 이름. 완료 때 고칠 수 있다'),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다'),
+  "promoterName": zod.string().nullish().describe('파트너 계정의 파트너사 상호'),
+  "passkeyRequired": zod.boolean().describe('partner_admin·operator·commander면 true(identity §6 \'MFA\' 행)'),
+  "next": zod.enum(['PASSWORD']).describe('처음은 언제나 비밀번호다')
+}).describe('초대 수락 시작 응답')
+
+/**
+ * FR-028, POL-020, auth-controls §4, SCR-028. POST /v1/partner/auth/invitation-passwords와 같은 규칙이다. 관제 배포의 허용 IP에서만 받고 gw-ops가 Origin을 확인한다. Cache-Control: no-store
+ * @summary 운영자·CS 초대 수락: 비밀번호 만들기
+ */
+export const createOpsAuthInvitationPasswordBodyAcceptanceStepRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+export const createOpsAuthInvitationPasswordBodyPasswordMin = 15;
+export const createOpsAuthInvitationPasswordBodyPasswordMax = 256;
+
+
+
+export const CreateOpsAuthInvitationPasswordBody = zod.object({
+  "acceptanceStep": zod.string().regex(createOpsAuthInvitationPasswordBodyAcceptanceStepRegExp),
+  "password": zod.string().min(createOpsAuthInvitationPasswordBodyPasswordMin).max(createOpsAuthInvitationPasswordBodyPasswordMax).describe('새 비밀번호 원문. 서버가 NFC로 맞춘다')
+}).strict().describe('초대 수락의 비밀번호 본문(docs/security/auth-controls.md §4, POL-020)')
+
+export const CreateOpsAuthInvitationPasswordResponse = zod.object({
+  "next": zod.enum(['TOTP', 'PASSKEY', 'COMPLETE']).describe('다음 단계')
+})
+
+/**
+ * FR-028, POL-020, identity §6, SCR-028. POST /v1/partner/auth/invitation-totp-enrollments와 같은 규칙이다. 관제 배포의 허용 IP에서만 받고 gw-ops가 Origin을 확인한다. Cache-Control: no-store TOTP 확인을 마친 초대에서 다시 부르면 새 시드와 복구 코드를 내지 않고 409다.
+ * @summary 운영자·CS 초대 수락: 인증 앱 등록 시작(otpauth 주소)
+ */
+export const createOpsAuthInvitationTotpEnrollmentBodyAcceptanceStepRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+
+
+export const CreateOpsAuthInvitationTotpEnrollmentBody = zod.object({
+  "acceptanceStep": zod.string().regex(createOpsAuthInvitationTotpEnrollmentBodyAcceptanceStepRegExp)
+}).strict().describe('수락 단계 토큰만 보내는 본문(인증 앱 등록 시작, 패스키 등록 시작)')
+
+export const CreateOpsAuthInvitationTotpEnrollmentResponse = zod.object({
+  "otpauthUri": zod.string().describe('otpauth:// 주소(시드 포함). 화면은 QR로 그리고 저장하지 않는다')
+}).describe('인증 앱 등록 시작 응답. 시드는 이 응답에서만 나간다')
+
+/**
+ * FR-028, POL-020, identity §6, SCR-028. POST /v1/partner/auth/invitation-totp-confirmations와 같은 규칙이다. 관제 배포의 허용 IP에서만 받고 gw-ops가 Origin을 확인한다. Cache-Control: no-store
+ * @summary 운영자·CS 초대 수락: 인증 앱 코드 확인(복구 코드는 이 응답에서 한 번만)
+ */
+export const createOpsAuthInvitationTotpConfirmationBodyAcceptanceStepRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+export const createOpsAuthInvitationTotpConfirmationBodyCodeRegExp = new RegExp('^[0-9]{6}$');
+
+
+export const CreateOpsAuthInvitationTotpConfirmationBody = zod.object({
+  "acceptanceStep": zod.string().regex(createOpsAuthInvitationTotpConfirmationBodyAcceptanceStepRegExp),
+  "code": zod.string().regex(createOpsAuthInvitationTotpConfirmationBodyCodeRegExp).describe('인증 앱 코드 6자리. 복구 코드는 받지 않는다')
+}).strict()
+
+export const CreateOpsAuthInvitationTotpConfirmationResponse = zod.object({
+  "recoveryCodes": zod.array(zod.string()).describe('복구 코드 10개 [가정]. Crockford base32 16자를 4자씩 붙임표로 이은 꼴(identity §6)'),
+  "next": zod.enum(['PASSKEY', 'COMPLETE']).describe('패스키 단계는 필수 역할이 아니어도 PASSKEY로 알리고 화면이 건너뛰기를 보인다 [가정]')
+}).describe('인증 앱 확인 응답. 복구 코드는 이 응답에서 한 번만 나간다')
+
+/**
+ * FR-028, POL-020, I-T53 ①, ADR-0206. POST /v1/ops/auth/passkey-registrations와 같은 등록 옵션과 응답이고, 세션과 재인증 토큰 대신 acceptanceStep으로 부른다. RP ID는 console.peaket.example이고 사용자 확인 필수다. operator·commander는 필수이고 viewer·cs_agent·cs_lead는 건너뛸 수 있다(identity §6 'MFA' 행). 관제 배포의 허용 IP에서만 받고 gw-ops가 Origin을 확인한다. Cache-Control: no-store
+ * @summary 운영자·CS 초대 수락: 패스키 등록 시작(등록 옵션)
+ */
+export const createOpsAuthInvitationPasskeyRegistrationBodyAcceptanceStepRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+
+
+export const CreateOpsAuthInvitationPasskeyRegistrationBody = zod.object({
+  "acceptanceStep": zod.string().regex(createOpsAuthInvitationPasskeyRegistrationBodyAcceptanceStepRegExp)
+}).strict().describe('수락 단계 토큰만 보내는 본문(인증 앱 등록 시작, 패스키 등록 시작)')
+
+export const createOpsAuthInvitationPasskeyRegistrationResponseRegistrationIdRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+
+
+export const CreateOpsAuthInvitationPasskeyRegistrationResponse = zod.object({
+  "registrationId": zod.string().regex(createOpsAuthInvitationPasskeyRegistrationResponseRegistrationIdRegExp).describe('32바이트 난수의 채움 없는 base64url. 그 세션에서 5분 [가정] 한 번'),
+  "publicKey": zod.object({
+  "rp": zod.object({
+  "id": zod.string().optional().describe('그 콘솔 호스트'),
+  "name": zod.string().optional()
+}).optional(),
+  "user": zod.object({
+  "id": zod.string().optional().describe('관리 계정 ID 16바이트의 base64url'),
+  "name": zod.string().optional().describe('업무 이메일'),
+  "displayName": zod.string().optional()
+}).optional(),
+  "challenge": zod.string().optional().describe('32바이트 난수의 base64url. 5분 [가정] 한 번'),
+  "pubKeyCredParams": zod.array(zod.object({
+  "type": zod.string().optional(),
+  "alg": zod.int().optional().describe('COSE 알고리즘(-7 ES256, -8 EdDSA, -257 RS256)')
+})).optional(),
+  "timeout": zod.int().optional().describe('밀리초'),
+  "excludeCredentials": zod.array(zod.object({
+  "id": zod.string().optional(),
+  "type": zod.enum(['public-key']).optional(),
+  "transports": zod.array(zod.string()).optional()
+}).describe('패스키 하나를 가리키는 값(PublicKeyCredentialDescriptorJSON)')).optional().describe('이미 등록한 패스키(다시 등록하지 않게)'),
+  "authenticatorSelection": zod.object({
+  "residentKey": zod.string().optional(),
+  "userVerification": zod.enum(['required']).optional()
+}).optional(),
+  "attestation": zod.enum(['none']).optional(),
+  "extensions": zod.looseObject({
+
+}).optional(),
+  "hints": zod.array(zod.string()).optional()
+}).describe('패스키 등록 옵션(W3C WebAuthn Level 3 PublicKeyCredentialCreationOptionsJSON). 화면은 PublicKeyCredential.parseCreationOptionsFromJSON()으로 바꿔 navigator.credentials.create()에 넘긴다'),
+  "expiresInSeconds": zod.int()
+}).describe('내 패스키 등록 시작 응답(추천 적용 2026-11-05, BUILD_ORDER BOT-122)')
+
+/**
+ * FR-028, POL-020, I-T53 ①, ADR-0206. POST /v1/ops/auth/passkeys와 같은 확인이다: 출처는 관제 콘솔, RP ID는 console.peaket.example, 사용자 확인 필수. 관제 배포의 허용 IP에서만 받고 gw-ops가 Origin을 확인한다. Cache-Control: no-store
+ * @summary 운영자·CS 초대 수락: 패스키 등록 마치기
+ */
+export const createOpsAuthInvitationPasskeyBodyAcceptanceStepRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+export const createOpsAuthInvitationPasskeyBodyRegistrationIdRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+export const createOpsAuthInvitationPasskeyBodyCredentialIdMax = 1366;
+
+
+export const createOpsAuthInvitationPasskeyBodyCredentialIdRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthInvitationPasskeyBodyCredentialRawIdMax = 1366;
+
+
+export const createOpsAuthInvitationPasskeyBodyCredentialRawIdRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthInvitationPasskeyBodyCredentialAuthenticatorAttachmentMax = 32;
+
+export const createOpsAuthInvitationPasskeyBodyCredentialResponseClientDataJSONMax = 4096;
+
+
+export const createOpsAuthInvitationPasskeyBodyCredentialResponseClientDataJSONRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthInvitationPasskeyBodyCredentialResponseAttestationObjectMax = 16384;
+
+
+export const createOpsAuthInvitationPasskeyBodyCredentialResponseAttestationObjectRegExp = new RegExp('^[A-Za-z0-9_-]+$');
+export const createOpsAuthInvitationPasskeyBodyCredentialResponseAuthenticatorDataMax = 8192;
+
+
+export const createOpsAuthInvitationPasskeyBodyCredentialResponseAuthenticatorDataRegExp = new RegExp('^[A-Za-z0-9_-]*$');
+export const createOpsAuthInvitationPasskeyBodyCredentialResponsePublicKeyMax = 4096;
+
+
+export const createOpsAuthInvitationPasskeyBodyCredentialResponsePublicKeyRegExp = new RegExp('^[A-Za-z0-9_-]*$');
+export const createOpsAuthInvitationPasskeyBodyCredentialResponseTransportsItemRegExp = new RegExp('^[a-z-]{1,32}$');
+export const createOpsAuthInvitationPasskeyBodyCredentialResponseTransportsMax = 8;
+
+export const createOpsAuthInvitationPasskeyBodyNameMax = 30;
+
+
+
+export const CreateOpsAuthInvitationPasskeyBody = zod.object({
+  "acceptanceStep": zod.string().regex(createOpsAuthInvitationPasskeyBodyAcceptanceStepRegExp),
+  "registrationId": zod.string().regex(createOpsAuthInvitationPasskeyBodyRegistrationIdRegExp),
+  "credential": zod.object({
+  "id": zod.string().min(1).max(createOpsAuthInvitationPasskeyBodyCredentialIdMax).regex(createOpsAuthInvitationPasskeyBodyCredentialIdRegExp).describe('자격 ID(1~1023바이트)'),
+  "rawId": zod.string().min(1).max(createOpsAuthInvitationPasskeyBodyCredentialRawIdMax).regex(createOpsAuthInvitationPasskeyBodyCredentialRawIdRegExp),
+  "type": zod.enum(['public-key']),
+  "authenticatorAttachment": zod.string().max(createOpsAuthInvitationPasskeyBodyCredentialAuthenticatorAttachmentMax).optional(),
+  "clientExtensionResults": zod.looseObject({
+
+}),
+  "response": zod.object({
+  "clientDataJSON": zod.string().min(1).max(createOpsAuthInvitationPasskeyBodyCredentialResponseClientDataJSONMax).regex(createOpsAuthInvitationPasskeyBodyCredentialResponseClientDataJSONRegExp),
+  "attestationObject": zod.string().min(1).max(createOpsAuthInvitationPasskeyBodyCredentialResponseAttestationObjectMax).regex(createOpsAuthInvitationPasskeyBodyCredentialResponseAttestationObjectRegExp),
+  "authenticatorData": zod.string().max(createOpsAuthInvitationPasskeyBodyCredentialResponseAuthenticatorDataMax).regex(createOpsAuthInvitationPasskeyBodyCredentialResponseAuthenticatorDataRegExp).optional(),
+  "publicKey": zod.string().max(createOpsAuthInvitationPasskeyBodyCredentialResponsePublicKeyMax).regex(createOpsAuthInvitationPasskeyBodyCredentialResponsePublicKeyRegExp).optional(),
+  "publicKeyAlgorithm": zod.int().optional(),
+  "transports": zod.array(zod.string().regex(createOpsAuthInvitationPasskeyBodyCredentialResponseTransportsItemRegExp)).max(createOpsAuthInvitationPasskeyBodyCredentialResponseTransportsMax).optional().describe('인증기가 알린 전송 방식(internal·hybrid·usb·nfc·ble 등)')
+}).strict()
+}).strict().describe('패스키 등록 결과(W3C WebAuthn Level 3 RegistrationResponseJSON, navigator.credentials.create()의 PublicKeyCredential.toJSON()). 이진 값은 모두 채움 없는 base64url이다'),
+  "name": zod.string().min(1).max(createOpsAuthInvitationPasskeyBodyNameMax).optional().describe('이름표. 없으면 \'패스키\'')
+}).strict().describe('초대 수락의 패스키 등록 마치기 본문. AdminPasskeyCreate에 acceptanceStep을 더한 꼴이다(요청 본문은 allOf로 잇지 않는다, guidelines §1)')
+
+export const CreateOpsAuthInvitationPasskeyResponse = zod.object({
+  "passkeyId": zod.uuid().optional(),
+  "name": zod.string().optional(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "lastUsedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "backedUp": zod.boolean().optional().describe('백업 상태(여러 기기에 동기화되어 있는지)'),
+  "deviceType": zod.enum(['singleDevice', 'multiDevice']).optional(),
+  "transports": zod.array(zod.string()).optional()
+}).describe('내 패스키 한 줄(docs/data.md admin_passkey). 공개키와 자격 ID 원문은 싣지 않는다(추천 적용 2026-11-05, BUILD_ORDER BOT-122)')
+
+/**
+ * FR-028, POL-020, identity §6, I-T53 ①, docs/planning/03 §2.7 A2. POST /v1/partner/auth/invitation-completions와 같은 규칙이다. operator·commander는 패스키가 하나 이상 있어야 활성화된다(commander는 분실·보호 잠금 재초대로 이 경로를 지난다). 관제 배포의 허용 IP에서만 받고 gw-ops가 Origin을 확인한다
+ * @summary 운영자·CS 초대 수락 마치기(복구 코드 보관 확인, 계정 활성화)
+ */
+export const createOpsAuthInvitationCompletionBodyAcceptanceStepRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+export const createOpsAuthInvitationCompletionBodyDisplayNameMax = 30;
+
+
+
+export const CreateOpsAuthInvitationCompletionBody = zod.object({
+  "acceptanceStep": zod.string().regex(createOpsAuthInvitationCompletionBodyAcceptanceStepRegExp),
+  "recoveryCodesSaved": zod.literal(true).describe('복구 코드를 안전한 곳에 보관했다는 확인'),
+  "displayName": zod.string().min(1).max(createOpsAuthInvitationCompletionBodyDisplayNameMax).optional().describe('표시 이름을 고칠 때만. 30자 [가정](NFC 정규화 뒤 grapheme으로 센다)')
+}).strict()
+
+export const CreateOpsAuthInvitationCompletionResponse = zod.void()
+
+/**
+ * FR-053, docs/features/notify.md §4.10.1, ADR-0389, docs/design/d5-screen-blueprint.md §7.6. CS 처리함의 알림 미도달 건이다. status를 주지 않으면 미도달(FAILED·DEAD·EXPIRED)만 최근 순으로 준다. 받는 사람은 가린 값(이메일 첫 글자·휴대폰 끝 네 자리)뿐이고 원문 이메일·전화번호와 주문 ID 원문은 싣지 않는다. 화면은 deliveryId로 다시 보내기를 부른다. Cache-Control: private, no-store
+ * @summary 알림 발송 기록 목록(SCR-045 알림 미도달 건)
+ */
+export const listOpsNotificationDeliveriesQueryLimitMax = 100;
+
+
+
+export const ListOpsNotificationDeliveriesQueryParams = zod.object({
+  "status": zod.enum(['PENDING', 'SENT', 'FAILED', 'DEAD', 'EXPIRED']).optional().describe('배송 상태. 없으면 FAILED·DEAD·EXPIRED만'),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsNotificationDeliveriesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+
+export const listOpsNotificationDeliveriesResponseItemsItemResendNoMin = 0;
+
+
+
+export const ListOpsNotificationDeliveriesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "deliveryId": zod.uuid().describe('다시 보내기 경로의 대상'),
+  "kind": zod.string(),
+  "channel": zod.enum(['EMAIL', 'WEB_PUSH', 'ALIMTALK', 'SMS']).describe('실제로 나간 채널. 알림톡이 문자로 대체되면 SMS다'),
+  "requestedChannel": zod.enum(['EMAIL', 'WEB_PUSH', 'ALIMTALK', 'SMS']).describe('요청한 채널'),
+  "status": zod.enum(['PENDING', 'SENT', 'FAILED', 'DEAD', 'EXPIRED']),
+  "providerStatus": zod.union([zod.literal('ACCEPTED'),zod.literal('DELIVERED'),zod.literal('BOUNCED'),zod.literal('COMPLAINED'),zod.literal('REJECTED'),zod.literal('DELAYED'),zod.literal('FAILED'),zod.literal('UNKNOWN'),zod.literal(null)]).nullable(),
+  "providerResultCode": zod.string().nullable(),
+  "recipientMasked": zod.string().nullable().describe('이메일은 아이디 첫 글자와 도메인, 휴대폰은 끝 네 자리만. 웹 푸시·조회 실패는 null'),
+  "attempts": zod.int().min(1).describe('원장에 남는 마지막 시도 횟수(영구 실패 1, DEAD는 6). 재시도 중 작업은 원장에 없다'),
+  "lastAttemptAt": zod.iso.datetime({"offset":true}),
+  "resendNo": zod.int().min(listOpsNotificationDeliveriesResponseItemsItemResendNoMin).describe('다시 보낸 횟수. 처음 0'),
+  "orderIdMasked": zod.string().describe('주문 ID 끝 네 자리만'),
+  "csCaseQueue": zod.union([zod.literal('PENDING'),zod.literal('RETRYING'),zod.literal('DONE'),zod.literal('DEAD'),zod.literal(null)]).nullish().describe('그 배송의 알림 미도달 CS 건 열기 상태(notification_cs_case_job, docs/features/notify.md §4.10.1 \'CS 건 열기 대기열의 보이기·다시 열기\'). DEAD면 CS 건을 끝내 열지 못했으므로 POST /v1/ops/notification-deliveries/{deliveryId}/cs-case-retries로 다시 연다. 다시 보낸 배송은 원래 배송의 행을 본다. 대기열 행이 없거나 정리됐거나 제공자 웹훅이 연 건이면 null. 예전 서버는 칸이 없을 수 있다(없으면 null로 읽는다)')
+}).describe('CS 처리함 알림 미도달 건 한 줄(SCR-045, docs/features/notify.md §4.10.1, ADR-0389). 받는 사람·주문은 가린 값만 있고 원문 이메일·전화번호·주문 ID는 없다')),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * FR-053, docs/features/notify.md §4.10.1, ADR-0389. BOOKING_CONFIRMED 배송 가운데 FAILED·DEAD·EXPIRED만 받는다. SENT·DELIVERED는 409 notification-resend-not-allowed, BOUNCED·COMPLAINED는 같은 주소로 다시 보내지 않는다. 배송당 3회 [가정], 주문 하루 3회 [가정], cs_lead 분당 10회 [가정]. 새 작업은 notice-view·catalog로 vars를 다시 만들고 resend_of·resend_no를 남긴다. 같은 Idempotency-Key는 202 하나다. SCR-045 알림 미도달 건이 부른다
+ * @summary 예매 확정 알림 다시 보내기(CS 책임자, 사유 필수)
+ */
+export const CreateOpsNotificationResendParams = zod.object({
+  "deliveryId": zod.uuid()
+})
+
+export const CreateOpsNotificationResendHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)'),
+  "X-Requested-With": zod.string().describe('쿠키 인증 쓰기의 사전 요청을 강제하는 비-safelisted 머리(docs/api/guidelines.md §9). 없으면 400')
+})
+
+export const createOpsNotificationResendBodyReasonMax = 200;
+
+
+
+export const CreateOpsNotificationResendBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsNotificationResendBodyReasonMax).describe('다시 보내는 사유. 공백만이면 422')
+}).strict()
+
+export const CreateOpsNotificationResendResponse = zod.object({
+  "status": zod.enum(['PENDING'])
+})
+
+/**
+ * FR-053, docs/features/notify.md §4.10.1 'CS 건 열기 대기열의 보이기·다시 열기', docs/design/d5-screen-blueprint.md §7.6. 배송의 csCaseQueue가 DEAD일 때(ops 입구 장애·검증 결함으로 CS 건을 끝내 열지 못함) 원인을 고친 뒤 부른다. core-svc가 DEAD 행만 PENDING·시도 0으로 되돌리고 다음 바퀴에 같은 사건 키로 CS 건을 연다(건이 둘 생기지 않는다). 본문 없음, 재인증·Idempotency-Key 없음(같은 요청을 다시 보내도 결과가 같다). 이미 처리 중(PENDING·RETRYING)이면 바꾸지 않고 202다. 감사 체인에 NOTIFICATION_CS_CASE_REQUEUED 한 줄을 남기고 받는 사람 원문은 싣지 않는다. Cache-Control: no-store
+ * @summary 알림 미도달 CS 건 다시 열기(CS 건 열기 대기열의 DEAD 행을 되돌림)
+ */
+export const CreateOpsNotificationCsCaseRetryParams = zod.object({
+  "deliveryId": zod.uuid()
+})
+
+export const CreateOpsNotificationCsCaseRetryHeader = zod.object({
+  "X-Requested-With": zod.string().describe('쿠키 인증 쓰기의 사전 요청을 강제하는 비-safelisted 머리(docs/api/guidelines.md §9). 없으면 400')
+})
+
+export const CreateOpsNotificationCsCaseRetryResponse = zod.object({
+  "status": zod.enum(['PENDING'])
+})
+
+/**
+ * FR-053, docs/features/notify.md §4.12, ADR-0391. 종류·언어별 판과 지금 ACTIVE 판을 최근 판 먼저 준다. viewer·cs_agent는 읽기만 한다. 본문 스냅숏·제공자 ID는 상세에서 주고 목록은 요약만 싣는다. Cache-Control: private, no-store
+ * @summary 알림 템플릿 판 목록(종류·언어·상태, 활성 판)
+ */
+export const listOpsNotificationTemplatesQueryLimitMax = 100;
+
+
+
+export const ListOpsNotificationTemplatesQueryParams = zod.object({
+  "kind": zod.string().optional(),
+  "locale": zod.enum(['ko', 'en', 'ja', 'zh']).optional(),
+  "status": zod.enum(['DRAFT', 'IN_REVIEW', 'READY', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACTIVE', 'RETIRED', 'SUSPENDED']).optional(),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsNotificationTemplatesQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+
+export const listOpsNotificationTemplatesResponseItemsItemContentSha256RegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const ListOpsNotificationTemplatesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "templateId": zod.uuid(),
+  "kind": zod.string(),
+  "locale": zod.enum(['ko', 'en', 'ja', 'zh']),
+  "version": zod.int().min(1),
+  "status": zod.enum(['DRAFT', 'IN_REVIEW', 'READY', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACTIVE', 'RETIRED', 'SUSPENDED']),
+  "active": zod.boolean().describe('지금 (kind, locale)의 ACTIVE인지'),
+  "templateCode": zod.string().describe('우리 장부 안의 판 키 PEAKET_{KIND}_{LOCALE}_V{n}. 제공자에는 name으로 보낸다'),
+  "categoryCode": zod.string().nullish().describe('Solapi 정보성 카테고리 코드. 등록 전이면 null'),
+  "messageType": zod.enum(['BA', 'EX', 'AD', 'MI']).optional().describe('1차 BA'),
+  "emphasizeType": zod.enum(['NONE', 'TEXT', 'IMAGE', 'ITEM_LIST']).optional().describe('1차 NONE'),
+  "contentSha256": zod.string().regex(listOpsNotificationTemplatesResponseItemsItemContentSha256RegExp),
+  "gitSha": zod.string(),
+  "provider": zod.string().nullish().describe('SOLAPI. 아직 제출 전이면 null'),
+  "providerTemplateId": zod.string().nullish(),
+  "providerStatus": zod.string().nullish().describe('PENDING|INSPECTING|APPROVED|REJECTED|SUSPENDED|DELETED|UNKNOWN'),
+  "rejectReasonCode": zod.union([zod.literal('CONTENT_PROHIBITED'),zod.literal('AD_UNDECLARED'),zod.literal('VARIABLE_INVALID'),zod.literal('LINK_INVALID'),zod.literal('LENGTH'),zod.literal('DUPLICATE'),zod.literal('PROVIDER_TEMPORARY'),zod.literal('OTHER'),zod.literal(null)]).nullish(),
+  "reviewChecklistVersion": zod.string().nullish(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "reviewedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "providerDecidedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "activatedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "retiredAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('알림 템플릿 판 요약(목록·상태 변경 응답, docs/features/notify.md §4.12, ADR-0391)')),
+  "nextCursor": zod.string().nullish()
+})
+
+/**
+ * FR-053, docs/features/notify.md §4.12.1, ADR-0391. 코드에 있는 {kind}.{locale}.v{n} 판을 읽어 해시·본문 스냅숏을 만들고 DRAFT로 등록한다. 코드에 판이 없거나 해시를 만들 수 없으면 422다. 같은 (kind, locale, version)은 409 notification-template-version-exists다. 같은 Idempotency-Key는 201 하나다. x-peaket-trace-rare: 한 달에 몇 번 아래인 감사 대상 쓰기다
+ * @summary 알림 템플릿 판 등록(코드에 있는 판을 장부에 올림)
+ */
+export const CreateOpsNotificationTemplateHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsNotificationTemplateBodyKindMax = 64;
+
+
+
+
+export const CreateOpsNotificationTemplateBody = zod.object({
+  "kind": zod.string().min(1).max(createOpsNotificationTemplateBodyKindMax).describe('알림 종류(예 BOOKING_CONFIRMED)'),
+  "locale": zod.enum(['ko', 'en', 'ja', 'zh']),
+  "version": zod.int().min(1)
+}).strict()
+
+
+export const createOpsNotificationTemplateResponseContentSha256RegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const CreateOpsNotificationTemplateResponse = zod.object({
+  "templateId": zod.uuid(),
+  "kind": zod.string(),
+  "locale": zod.enum(['ko', 'en', 'ja', 'zh']),
+  "version": zod.int().min(1),
+  "status": zod.enum(['DRAFT', 'IN_REVIEW', 'READY', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACTIVE', 'RETIRED', 'SUSPENDED']),
+  "active": zod.boolean().describe('지금 (kind, locale)의 ACTIVE인지'),
+  "templateCode": zod.string().describe('우리 장부 안의 판 키 PEAKET_{KIND}_{LOCALE}_V{n}. 제공자에는 name으로 보낸다'),
+  "categoryCode": zod.string().nullish().describe('Solapi 정보성 카테고리 코드. 등록 전이면 null'),
+  "messageType": zod.enum(['BA', 'EX', 'AD', 'MI']).optional().describe('1차 BA'),
+  "emphasizeType": zod.enum(['NONE', 'TEXT', 'IMAGE', 'ITEM_LIST']).optional().describe('1차 NONE'),
+  "contentSha256": zod.string().regex(createOpsNotificationTemplateResponseContentSha256RegExp),
+  "gitSha": zod.string(),
+  "provider": zod.string().nullish().describe('SOLAPI. 아직 제출 전이면 null'),
+  "providerTemplateId": zod.string().nullish(),
+  "providerStatus": zod.string().nullish().describe('PENDING|INSPECTING|APPROVED|REJECTED|SUSPENDED|DELETED|UNKNOWN'),
+  "rejectReasonCode": zod.union([zod.literal('CONTENT_PROHIBITED'),zod.literal('AD_UNDECLARED'),zod.literal('VARIABLE_INVALID'),zod.literal('LINK_INVALID'),zod.literal('LENGTH'),zod.literal('DUPLICATE'),zod.literal('PROVIDER_TEMPORARY'),zod.literal('OTHER'),zod.literal(null)]).nullish(),
+  "reviewChecklistVersion": zod.string().nullish(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "reviewedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "providerDecidedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "activatedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "retiredAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('알림 템플릿 판 요약(목록·상태 변경 응답, docs/features/notify.md §4.12, ADR-0391)')
+
+/**
+ * FR-053, docs/features/notify.md §4.12.6, ADR-0391. 본문 스냅숏·문자 대체·검토 항목 판·해시·git SHA·제공자 상태·사건 시간선·이전 판 요약을 준다. 실제 수신자 개인정보는 없다. Cache-Control: private, no-store
+ * @summary 알림 템플릿 판 상세(본문·검토 항목·제공자 시간선)
+ */
+export const GetOpsNotificationTemplateParams = zod.object({
+  "templateId": zod.uuid()
+})
+
+
+export const getOpsNotificationTemplateResponseOneContentSha256RegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const GetOpsNotificationTemplateResponse = zod.object({
+  "templateId": zod.uuid(),
+  "kind": zod.string(),
+  "locale": zod.enum(['ko', 'en', 'ja', 'zh']),
+  "version": zod.int().min(1),
+  "status": zod.enum(['DRAFT', 'IN_REVIEW', 'READY', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACTIVE', 'RETIRED', 'SUSPENDED']),
+  "active": zod.boolean().describe('지금 (kind, locale)의 ACTIVE인지'),
+  "templateCode": zod.string().describe('우리 장부 안의 판 키 PEAKET_{KIND}_{LOCALE}_V{n}. 제공자에는 name으로 보낸다'),
+  "categoryCode": zod.string().nullish().describe('Solapi 정보성 카테고리 코드. 등록 전이면 null'),
+  "messageType": zod.enum(['BA', 'EX', 'AD', 'MI']).optional().describe('1차 BA'),
+  "emphasizeType": zod.enum(['NONE', 'TEXT', 'IMAGE', 'ITEM_LIST']).optional().describe('1차 NONE'),
+  "contentSha256": zod.string().regex(getOpsNotificationTemplateResponseOneContentSha256RegExp),
+  "gitSha": zod.string(),
+  "provider": zod.string().nullish().describe('SOLAPI. 아직 제출 전이면 null'),
+  "providerTemplateId": zod.string().nullish(),
+  "providerStatus": zod.string().nullish().describe('PENDING|INSPECTING|APPROVED|REJECTED|SUSPENDED|DELETED|UNKNOWN'),
+  "rejectReasonCode": zod.union([zod.literal('CONTENT_PROHIBITED'),zod.literal('AD_UNDECLARED'),zod.literal('VARIABLE_INVALID'),zod.literal('LINK_INVALID'),zod.literal('LENGTH'),zod.literal('DUPLICATE'),zod.literal('PROVIDER_TEMPORARY'),zod.literal('OTHER'),zod.literal(null)]).nullish(),
+  "reviewChecklistVersion": zod.string().nullish(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "reviewedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "providerDecidedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "activatedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "retiredAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('알림 템플릿 판 요약(목록·상태 변경 응답, docs/features/notify.md §4.12, ADR-0391)').and(zod.object({
+  "body": zod.string().describe('제공자에 낸 본문 스냅숏. 실제 개인정보는 없다'),
+  "fallbackBody": zod.string().describe('제공자에 낸 문자 대체 본문 스냅숏'),
+  "checks": zod.array(zod.string()).describe('검토 항목 ID(C1~C10)'),
+  "previousTemplateId": zod.string().nullish().describe('같은 (kind, locale)의 이전 판 ID'),
+  "previousVersion": zod.int().nullish().describe('이전 판 번호'),
+  "events": zod.array(zod.object({
+  "eventId": zod.uuid(),
+  "event": zod.enum(['REGISTERED', 'REVIEW_REQUESTED', 'REVIEW_APPROVED', 'REVIEW_REJECTED', 'SUBMITTED', 'PROVIDER_APPROVED', 'PROVIDER_REJECTED', 'ACTIVATED', 'RETIRED', 'SUSPENDED']),
+  "actorId": zod.string().nullish().describe('ops 관리 계정 ID. system이면 null'),
+  "reasonCode": zod.string().nullish(),
+  "note": zod.string().nullish().describe('사람이 적은 사유. 본문 원문은 없다'),
+  "createdAt": zod.iso.datetime({"offset":true})
+}))
+})).describe('알림 템플릿 판 상세(본문·검토 항목·제공자 시간선, GET /v1/ops/notification-templates/{templateId})')
+
+/**
+ * FR-053, docs/features/notify.md §4.12.2, ADR-0391. DRAFT/IN_REVIEW만 받는다. APPROVED는 검토 항목 10개와 checklistVersion이 모두 있어야 하고 하나라도 빠지면 409 notification-template-review-required다. REJECTED는 note(1~1,000자)가 필요하고 DRAFT로 되돌린다. 등록자와 같은 사람은 검토할 수 없다(403). 검토 때 지금 코드 해시와 contentSha256이 다르면 409 notification-template-hash-mismatch다. x-peaket-trace-rare: 감사 대상 쓰기다
+ * @summary 알림 템플릿 내부 검토 승인·반려(CS 책임자)
+ */
+export const CreateOpsNotificationTemplateReviewParams = zod.object({
+  "templateId": zod.uuid()
+})
+
+export const CreateOpsNotificationTemplateReviewHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsNotificationTemplateReviewBodyChecklistVersionMax = 32;
+
+export const createOpsNotificationTemplateReviewBodyChecksItemMax = 16;
+
+export const createOpsNotificationTemplateReviewBodyNoteMax = 1000;
+
+
+
+export const CreateOpsNotificationTemplateReviewBody = zod.object({
+  "decision": zod.enum(['APPROVED', 'REJECTED']),
+  "checklistVersion": zod.string().min(1).max(createOpsNotificationTemplateReviewBodyChecklistVersionMax).describe('검토 항목 판(예 v1)'),
+  "checks": zod.array(zod.string().min(1).max(createOpsNotificationTemplateReviewBodyChecksItemMax)).describe('확인한 검토 항목 ID. APPROVED는 C1~C10 열 개가 모두 있어야 한다'),
+  "note": zod.string().max(createOpsNotificationTemplateReviewBodyNoteMax).optional().describe('반려 사유(REJECTED는 1~1,000자 필수, APPROVED는 선택)')
+}).strict()
+
+
+export const createOpsNotificationTemplateReviewResponseContentSha256RegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const CreateOpsNotificationTemplateReviewResponse = zod.object({
+  "templateId": zod.uuid(),
+  "kind": zod.string(),
+  "locale": zod.enum(['ko', 'en', 'ja', 'zh']),
+  "version": zod.int().min(1),
+  "status": zod.enum(['DRAFT', 'IN_REVIEW', 'READY', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACTIVE', 'RETIRED', 'SUSPENDED']),
+  "active": zod.boolean().describe('지금 (kind, locale)의 ACTIVE인지'),
+  "templateCode": zod.string().describe('우리 장부 안의 판 키 PEAKET_{KIND}_{LOCALE}_V{n}. 제공자에는 name으로 보낸다'),
+  "categoryCode": zod.string().nullish().describe('Solapi 정보성 카테고리 코드. 등록 전이면 null'),
+  "messageType": zod.enum(['BA', 'EX', 'AD', 'MI']).optional().describe('1차 BA'),
+  "emphasizeType": zod.enum(['NONE', 'TEXT', 'IMAGE', 'ITEM_LIST']).optional().describe('1차 NONE'),
+  "contentSha256": zod.string().regex(createOpsNotificationTemplateReviewResponseContentSha256RegExp),
+  "gitSha": zod.string(),
+  "provider": zod.string().nullish().describe('SOLAPI. 아직 제출 전이면 null'),
+  "providerTemplateId": zod.string().nullish(),
+  "providerStatus": zod.string().nullish().describe('PENDING|INSPECTING|APPROVED|REJECTED|SUSPENDED|DELETED|UNKNOWN'),
+  "rejectReasonCode": zod.union([zod.literal('CONTENT_PROHIBITED'),zod.literal('AD_UNDECLARED'),zod.literal('VARIABLE_INVALID'),zod.literal('LINK_INVALID'),zod.literal('LENGTH'),zod.literal('DUPLICATE'),zod.literal('PROVIDER_TEMPORARY'),zod.literal('OTHER'),zod.literal(null)]).nullish(),
+  "reviewChecklistVersion": zod.string().nullish(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "reviewedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "providerDecidedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "activatedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "retiredAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('알림 템플릿 판 요약(목록·상태 변경 응답, docs/features/notify.md §4.12, ADR-0391)')
+
+/**
+ * FR-053, docs/features/notify.md §4.12.3, ADR-0391. READY만 받는다. 내부 검토·해시를 다시 보고 Solapi POST /kakao/v2/templates에 channelId·name·content·categoryCode·buttons·messageType=BA·emphasizeType=NONE을 보낸 뒤 검수 요청을 따로 보낸다. 등록만 되고 검수 요청이 실패하면 등록을 다시 하지 않고 검수 요청만 다시 한다. 10초 [가정] 안에 답이 없으면 SUBMITTED로 두고 같은 channelId·name·본문 해시로 목록을 조회해 결과를 맞춘다. 같은 Idempotency-Key는 202 하나다. x-peaket-trace-rare: 감사 대상 쓰기다
+ * @summary 알림 템플릿을 제공자에 제출(카카오 심사)
+ */
+export const CreateOpsNotificationTemplateSubmissionParams = zod.object({
+  "templateId": zod.uuid()
+})
+
+export const CreateOpsNotificationTemplateSubmissionHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+
+export const createOpsNotificationTemplateSubmissionResponseContentSha256RegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const CreateOpsNotificationTemplateSubmissionResponse = zod.object({
+  "templateId": zod.uuid(),
+  "kind": zod.string(),
+  "locale": zod.enum(['ko', 'en', 'ja', 'zh']),
+  "version": zod.int().min(1),
+  "status": zod.enum(['DRAFT', 'IN_REVIEW', 'READY', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACTIVE', 'RETIRED', 'SUSPENDED']),
+  "active": zod.boolean().describe('지금 (kind, locale)의 ACTIVE인지'),
+  "templateCode": zod.string().describe('우리 장부 안의 판 키 PEAKET_{KIND}_{LOCALE}_V{n}. 제공자에는 name으로 보낸다'),
+  "categoryCode": zod.string().nullish().describe('Solapi 정보성 카테고리 코드. 등록 전이면 null'),
+  "messageType": zod.enum(['BA', 'EX', 'AD', 'MI']).optional().describe('1차 BA'),
+  "emphasizeType": zod.enum(['NONE', 'TEXT', 'IMAGE', 'ITEM_LIST']).optional().describe('1차 NONE'),
+  "contentSha256": zod.string().regex(createOpsNotificationTemplateSubmissionResponseContentSha256RegExp),
+  "gitSha": zod.string(),
+  "provider": zod.string().nullish().describe('SOLAPI. 아직 제출 전이면 null'),
+  "providerTemplateId": zod.string().nullish(),
+  "providerStatus": zod.string().nullish().describe('PENDING|INSPECTING|APPROVED|REJECTED|SUSPENDED|DELETED|UNKNOWN'),
+  "rejectReasonCode": zod.union([zod.literal('CONTENT_PROHIBITED'),zod.literal('AD_UNDECLARED'),zod.literal('VARIABLE_INVALID'),zod.literal('LINK_INVALID'),zod.literal('LENGTH'),zod.literal('DUPLICATE'),zod.literal('PROVIDER_TEMPORARY'),zod.literal('OTHER'),zod.literal(null)]).nullish(),
+  "reviewChecklistVersion": zod.string().nullish(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "reviewedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "providerDecidedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "activatedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "retiredAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('알림 템플릿 판 요약(목록·상태 변경 응답, docs/features/notify.md §4.12, ADR-0391)')
+
+/**
+ * FR-053, docs/features/notify.md §4.12.3, ADR-0391. SUBMITTED·ACTIVE 판의 제공자 상태를 읽어 승인·반려·정지·삭제를 장부에 반영한다. 15분 [가정] 정합 작업과 같은 일을 사람이 지금 부른다. 제공자에 닿지 못하면 503이고 장부는 그대로다
+ * @summary 알림 템플릿 제공자 상태 새로 고침
+ */
+export const CreateOpsNotificationTemplateProviderRefreshParams = zod.object({
+  "templateId": zod.uuid()
+})
+
+
+export const createOpsNotificationTemplateProviderRefreshResponseContentSha256RegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const CreateOpsNotificationTemplateProviderRefreshResponse = zod.object({
+  "templateId": zod.uuid(),
+  "kind": zod.string(),
+  "locale": zod.enum(['ko', 'en', 'ja', 'zh']),
+  "version": zod.int().min(1),
+  "status": zod.enum(['DRAFT', 'IN_REVIEW', 'READY', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACTIVE', 'RETIRED', 'SUSPENDED']),
+  "active": zod.boolean().describe('지금 (kind, locale)의 ACTIVE인지'),
+  "templateCode": zod.string().describe('우리 장부 안의 판 키 PEAKET_{KIND}_{LOCALE}_V{n}. 제공자에는 name으로 보낸다'),
+  "categoryCode": zod.string().nullish().describe('Solapi 정보성 카테고리 코드. 등록 전이면 null'),
+  "messageType": zod.enum(['BA', 'EX', 'AD', 'MI']).optional().describe('1차 BA'),
+  "emphasizeType": zod.enum(['NONE', 'TEXT', 'IMAGE', 'ITEM_LIST']).optional().describe('1차 NONE'),
+  "contentSha256": zod.string().regex(createOpsNotificationTemplateProviderRefreshResponseContentSha256RegExp),
+  "gitSha": zod.string(),
+  "provider": zod.string().nullish().describe('SOLAPI. 아직 제출 전이면 null'),
+  "providerTemplateId": zod.string().nullish(),
+  "providerStatus": zod.string().nullish().describe('PENDING|INSPECTING|APPROVED|REJECTED|SUSPENDED|DELETED|UNKNOWN'),
+  "rejectReasonCode": zod.union([zod.literal('CONTENT_PROHIBITED'),zod.literal('AD_UNDECLARED'),zod.literal('VARIABLE_INVALID'),zod.literal('LINK_INVALID'),zod.literal('LENGTH'),zod.literal('DUPLICATE'),zod.literal('PROVIDER_TEMPORARY'),zod.literal('OTHER'),zod.literal(null)]).nullish(),
+  "reviewChecklistVersion": zod.string().nullish(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "reviewedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "providerDecidedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "activatedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "retiredAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('알림 템플릿 판 요약(목록·상태 변경 응답, docs/features/notify.md §4.12, ADR-0391)')
+
+/**
+ * FR-053, docs/features/notify.md §4.12.4, ADR-0391. APPROVED만 받는다. 지금 코드·제공자 승인 해시가 맞아야 하고, 제출자와 같은 사람이면 403 notification-template-activation-forbidden이다(2인 규칙). 새 ACTIVE를 만들고 옛 ACTIVE를 RETIRED로 내린다. 진행 중 작업은 template_version의 옛 판으로 가고 옛 templateId는 24시간 [가정] 런타임 매핑에 남는다. 감사에 바뀐 판·옛 판·행위자를 남긴다. x-peaket-trace-rare: 감사 대상 쓰기다
+ * @summary 알림 템플릿 활성(승인된 판을 지금 판으로)
+ */
+export const CreateOpsNotificationTemplateActivationParams = zod.object({
+  "templateId": zod.uuid()
+})
+
+export const CreateOpsNotificationTemplateActivationHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsNotificationTemplateActivationBodyNoteMax = 1000;
+
+
+
+export const CreateOpsNotificationTemplateActivationBody = zod.object({
+  "note": zod.string().max(createOpsNotificationTemplateActivationBodyNoteMax).optional().describe('활성 사유·메모(선택)')
+}).strict()
+
+
+export const createOpsNotificationTemplateActivationResponseContentSha256RegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const CreateOpsNotificationTemplateActivationResponse = zod.object({
+  "templateId": zod.uuid(),
+  "kind": zod.string(),
+  "locale": zod.enum(['ko', 'en', 'ja', 'zh']),
+  "version": zod.int().min(1),
+  "status": zod.enum(['DRAFT', 'IN_REVIEW', 'READY', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACTIVE', 'RETIRED', 'SUSPENDED']),
+  "active": zod.boolean().describe('지금 (kind, locale)의 ACTIVE인지'),
+  "templateCode": zod.string().describe('우리 장부 안의 판 키 PEAKET_{KIND}_{LOCALE}_V{n}. 제공자에는 name으로 보낸다'),
+  "categoryCode": zod.string().nullish().describe('Solapi 정보성 카테고리 코드. 등록 전이면 null'),
+  "messageType": zod.enum(['BA', 'EX', 'AD', 'MI']).optional().describe('1차 BA'),
+  "emphasizeType": zod.enum(['NONE', 'TEXT', 'IMAGE', 'ITEM_LIST']).optional().describe('1차 NONE'),
+  "contentSha256": zod.string().regex(createOpsNotificationTemplateActivationResponseContentSha256RegExp),
+  "gitSha": zod.string(),
+  "provider": zod.string().nullish().describe('SOLAPI. 아직 제출 전이면 null'),
+  "providerTemplateId": zod.string().nullish(),
+  "providerStatus": zod.string().nullish().describe('PENDING|INSPECTING|APPROVED|REJECTED|SUSPENDED|DELETED|UNKNOWN'),
+  "rejectReasonCode": zod.union([zod.literal('CONTENT_PROHIBITED'),zod.literal('AD_UNDECLARED'),zod.literal('VARIABLE_INVALID'),zod.literal('LINK_INVALID'),zod.literal('LENGTH'),zod.literal('DUPLICATE'),zod.literal('PROVIDER_TEMPORARY'),zod.literal('OTHER'),zod.literal(null)]).nullish(),
+  "reviewChecklistVersion": zod.string().nullish(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "reviewedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "providerDecidedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "activatedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "retiredAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('알림 템플릿 판 요약(목록·상태 변경 응답, docs/features/notify.md §4.12, ADR-0391)')
+
+/**
+ * FR-053, docs/features/notify.md §4.12.4·§4.12.5, ADR-0391. ACTIVE만 받는다. emergency=true면 지금 런타임 매핑에서 빼고 그 종류의 알림톡을 멈추며 문자 대체·이메일·웹 푸시로 보낸다(법정 고지가 틀렸을 때). false면 24시간 [가정] 뒤 뺀다. 사유는 필수다. 감사에 행위자·사유·긴급 여부를 남긴다. x-peaket-trace-rare: 감사 대상 쓰기다
+ * @summary 알림 템플릿 폐기·긴급 중지(지금 판을 내림)
+ */
+export const CreateOpsNotificationTemplateRetirementParams = zod.object({
+  "templateId": zod.uuid()
+})
+
+export const CreateOpsNotificationTemplateRetirementHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsNotificationTemplateRetirementBodyReasonMax = 200;
+
+
+
+export const CreateOpsNotificationTemplateRetirementBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsNotificationTemplateRetirementBodyReasonMax),
+  "emergency": zod.boolean().describe('true면 지금 바로 멈추고 문자 대체로 보낸다')
+}).strict()
+
+
+export const createOpsNotificationTemplateRetirementResponseContentSha256RegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const CreateOpsNotificationTemplateRetirementResponse = zod.object({
+  "templateId": zod.uuid(),
+  "kind": zod.string(),
+  "locale": zod.enum(['ko', 'en', 'ja', 'zh']),
+  "version": zod.int().min(1),
+  "status": zod.enum(['DRAFT', 'IN_REVIEW', 'READY', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ACTIVE', 'RETIRED', 'SUSPENDED']),
+  "active": zod.boolean().describe('지금 (kind, locale)의 ACTIVE인지'),
+  "templateCode": zod.string().describe('우리 장부 안의 판 키 PEAKET_{KIND}_{LOCALE}_V{n}. 제공자에는 name으로 보낸다'),
+  "categoryCode": zod.string().nullish().describe('Solapi 정보성 카테고리 코드. 등록 전이면 null'),
+  "messageType": zod.enum(['BA', 'EX', 'AD', 'MI']).optional().describe('1차 BA'),
+  "emphasizeType": zod.enum(['NONE', 'TEXT', 'IMAGE', 'ITEM_LIST']).optional().describe('1차 NONE'),
+  "contentSha256": zod.string().regex(createOpsNotificationTemplateRetirementResponseContentSha256RegExp),
+  "gitSha": zod.string(),
+  "provider": zod.string().nullish().describe('SOLAPI. 아직 제출 전이면 null'),
+  "providerTemplateId": zod.string().nullish(),
+  "providerStatus": zod.string().nullish().describe('PENDING|INSPECTING|APPROVED|REJECTED|SUSPENDED|DELETED|UNKNOWN'),
+  "rejectReasonCode": zod.union([zod.literal('CONTENT_PROHIBITED'),zod.literal('AD_UNDECLARED'),zod.literal('VARIABLE_INVALID'),zod.literal('LINK_INVALID'),zod.literal('LENGTH'),zod.literal('DUPLICATE'),zod.literal('PROVIDER_TEMPORARY'),zod.literal('OTHER'),zod.literal(null)]).nullish(),
+  "reviewChecklistVersion": zod.string().nullish(),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "reviewedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "providerDecidedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "activatedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "retiredAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('알림 템플릿 판 요약(목록·상태 변경 응답, docs/features/notify.md §4.12, ADR-0391)')
 

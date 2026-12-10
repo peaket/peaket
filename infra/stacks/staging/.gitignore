@@ -1,0 +1,9 @@
+# 상태·계획 파일과 변수 파일은 커밋하지 않는다(docs/devops.md §9.1).
+.terraform/
+.terraform.tfstate.lock.info
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+crash.log
+crash.*.log

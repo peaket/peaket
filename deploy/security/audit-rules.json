@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "windowSeconds": { "waf": 300, "cloudtrail": 60 },
+  "rules": [
+    {
+      "id": "waf-blocked",
+      "source": "waf",
+      "metric": "blocked",
+      "where": {
+        "action": ["BLOCK"],
+        "terminatingRuleId": { "not": ["console-allowlist", "rate"] }
+      },
+      "groupBy": "webacl",
+      "threshold": 100
+    },
+    {
+      "id": "waf-console-ip-denied",
+      "source": "waf",
+      "metric": "console_ip_denied",
+      "where": {
+        "terminatingRuleId": ["console-allowlist"],
+        "action": ["BLOCK"]
+      },
+      "threshold": 20
+    },
+    {
+      "id": "waf-rate-limit",
+      "source": "waf",
+      "metric": "rate_limit",
+      "where": {
+        "terminatingRuleId": ["rate"],
+        "action": ["BLOCK", "COUNT"]
+      },
+      "threshold": 50
+    },
+    {
+      "id": "waf-count-mode",
+      "source": "waf",
+      "metric": "count_mode",
+      "where": {
+        "action": ["COUNT"],
+        "terminatingRuleId": ["ip-reputation", "common"]
+      },
+      "threshold": 500
+    },
+    {
+      "id": "waf-bot-control",
+      "source": "waf",
+      "metric": "bot_control",
+      "where": {
+        "terminatingRuleId": ["bot-control"],
+        "action": ["COUNT"]
+      },
+      "threshold": 200
+    },
+    {
+      "id": "cloudtrail-root-activity",
+      "source": "cloudtrail",
+      "metric": "root_activity",
+      "where": {
+        "eventName": ["ConsoleLogin"],
+        "userIdentity.type": ["Root"]
+      },
+      "threshold": 1
+    },
+    {
+      "id": "cloudtrail-trail-tampered",
+      "source": "cloudtrail",
+      "metric": "trail_tampered",
+      "where": {
+        "eventName": ["StopLogging", "DeleteTrail", "UpdateTrail"]
+      },
+      "threshold": 1
+    },
+    {
+      "id": "cloudtrail-break-glass-used",
+      "source": "cloudtrail",
+      "metric": "break_glass_used",
+      "where": {
+        "eventName": ["AssumeRole"],
+        "requestParameters.roleArn": ["${PEAKET_BREAK_GLASS_ROLE_ARN}"]
+      },
+      "threshold": 1
+    },
+    {
+      "id": "cloudtrail-protected-kms-disabled",
+      "source": "cloudtrail",
+      "metric": "protected_kms_disabled",
+      "where": {
+        "eventName": ["DisableKey", "ScheduleKeyDeletion"],
+        "requestParameters.keyId": ["${PEAKET_PROTECTED_KMS_KEY_IDS}"]
+      },
+      "threshold": 1
+    },
+    {
+      "id": "cloudtrail-protected-kms-policy-change",
+      "source": "cloudtrail",
+      "metric": "protected_kms_policy_change",
+      "where": {
+        "eventName": ["PutKeyPolicy", "CreateGrant", "RetireGrant"],
+        "requestParameters.keyId": ["${PEAKET_PROTECTED_KMS_KEY_IDS}"]
+      },
+      "threshold": 1
+    },
+    {
+      "id": "cloudtrail-iam-change",
+      "source": "cloudtrail",
+      "metric": "iam_change",
+      "where": {
+        "eventName": [
+          "CreateAccessKey",
+          "DeleteAccessKey",
+          "UpdateAccessKey",
+          "CreateUser",
+          "DeleteUser",
+          "CreateLoginProfile",
+          "UpdateLoginProfile",
+          "AttachUserPolicy",
+          "DetachUserPolicy",
+          "AttachRolePolicy",
+          "DetachRolePolicy",
+          "PutUserPolicy",
+          "PutRolePolicy",
+          "CreatePolicyVersion",
+          "SetDefaultPolicyVersion"
+        ]
+      },
+      "threshold": 1
+    },
+    {
+      "id": "cloudtrail-log-bucket-change",
+      "source": "cloudtrail",
+      "metric": "log_bucket_change",
+      "where": {
+        "eventName": ["PutBucketPolicy", "DeleteBucketPolicy", "PutBucketPublicAccessBlock", "DeleteBucketPublicAccessBlock", "PutBucketAcl"],
+        "requestParameters.bucketName": ["${PEAKET_PROTECTED_BUCKET_NAMES}"]
+      },
+      "threshold": 1
+    },
+    {
+      "id": "cloudtrail-security-group-change",
+      "source": "cloudtrail",
+      "metric": "security_group_change",
+      "where": {
+        "eventName": ["AuthorizeSecurityGroupIngress", "RevokeSecurityGroupIngress", "ModifySecurityGroupRules"],
+        "requestParameters.groupId": ["${PEAKET_OPS_SECURITY_GROUP_IDS}"]
+      },
+      "threshold": 1
+    },
+    {
+      "id": "cloudtrail-console-login-without-mfa",
+      "source": "cloudtrail",
+      "metric": "console_login_without_mfa",
+      "where": {
+        "eventName": ["ConsoleLogin"],
+        "additionalEventData.MFAUsed": { "not": ["Yes"] },
+        "userIdentity.type": { "not": ["Root"] }
+      },
+      "threshold": 1
+    }
+  ]
+}

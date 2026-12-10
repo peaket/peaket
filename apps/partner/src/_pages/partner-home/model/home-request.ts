@@ -1,0 +1,16 @@
+// SCR-062 라이브 홈의 첫 목록·할 일 요청(CIFIX-WB ⑤, F-07-12).
+// 다른 파트너 화면은 실행부를 늦게 가져오지만(shared/api, docs/frontend.md §4.1), 홈은 첫 화면이 곧 게시판이라
+// 실행부를 첫 묶음에 함께 실어 하이드레이션 전에 요청을 시작한다. 파트너 콘솔 첫 JS 예산 250KB [가정] 안이다.
+import { OPERATIONS, partnerApi } from '@/shared/api';
+import type { PartnerHomePage, PartnerHomeQuery, PartnerHomeTodo } from '@/shared/api/partner-live';
+
+/** GET /v1/partner/productions 첫 쪽(라이브 홈 목록). shared/api/partner-live와 같은 이름을 홈 전용 입구로 낸다 */
+export function listPartnerProductions(query: PartnerHomeQuery, signal?: AbortSignal): Promise<PartnerHomePage> {
+  const q: Record<string, string | number | boolean | undefined | readonly (string | number | boolean)[]> = { ...query };
+  return partnerApi().request<PartnerHomePage>(OPERATIONS.listPartnerProductions, { query: q, signal });
+}
+
+/** GET /v1/partner/todo-summary(라이브 홈 할 일 요약) */
+export function getPartnerTodoSummary(signal?: AbortSignal): Promise<PartnerHomeTodo> {
+  return partnerApi().request<PartnerHomeTodo>(OPERATIONS.getPartnerTodoSummary, { signal });
+}

@@ -1,0 +1,152 @@
+# F-01-9 Grafana 운영 무대 Helm 값(T3). 정본: docs/observability.md §1·§2·§9, ADR-0356,
+# deploy/platform/observability/grafana/provisioning/datasources-platform.yaml.
+# 차트: grafana/grafana 10.5.15. 데이터 소스 연결(Loki↔Tempo)은 정본 YAML과 같은 내용을 여기에 옮겼다.
+# 실제 배포는 T4다. helm template/lint와 tools/ci/f01-9-t3.test.mjs가 정본 YAML과 견준다.
+replicas: 2
+
+image:
+  repository: grafana/grafana
+  tag: 12.3.1
+
+nodeSelector:
+  peaket.io/pool: observability
+tolerations:
+  - key: peaket.io/pool
+    operator: Equal
+    value: observability
+    effect: NoSchedule
+priorityClassName: peaket-addon
+
+admin:
+  existingSecret: peaket-grafana-admin
+  userKey: admin-user
+  passwordKey: admin-password
+
+persistence:
+  enabled: true
+  size: 10Gi
+
+grafana.ini:
+  server:
+    domain: grafana.peaket.example
+    root_url: https://grafana.peaket.example/
+  analytics:
+    reporting_enabled: false
+    check_for_updates: false
+  auth.anonymous:
+    enabled: false
+  users:
+    allow_sign_up: false
+  security:
+    disable_gravatar: true
+
+# 운영 데이터 소스. datasources-platform.yaml의 uid·orgId·url·연결 키를 그대로 옮긴다.
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Mimir 원본
+        uid: mimir-raw
+        orgId: 1
+        type: prometheus
+        access: proxy
+        url: http://mimir.observability.svc:8080/prometheus
+        jsonData:
+          httpHeaderName1: X-Scope-OrgID
+          exemplarTraceIdDestinations:
+            - name: traceId
+              datasourceUid: tempo
+        secureJsonData:
+          httpHeaderValue1: raw
+        editable: false
+      - name: Mimir 5분 집계
+        uid: mimir-agg5m
+        orgId: 1
+        type: prometheus
+        access: proxy
+        url: http://mimir.observability.svc:8080/prometheus
+        jsonData:
+          httpHeaderName1: X-Scope-OrgID
+        secureJsonData:
+          httpHeaderValue1: agg5m
+        editable: false
+      - name: Loki
+        uid: loki
+        orgId: 1
+        type: loki
+        access: proxy
+        url: http://loki.observability.svc:3100
+        jsonData:
+          derivedFields:
+            - name: traceId
+              matcherRegex: '"traceId":"([0-9a-f]{32})"'
+              datasourceUid: tempo
+        editable: false
+      - name: Tempo
+        uid: tempo
+        orgId: 1
+        type: tempo
+        access: proxy
+        url: http://tempo.observability.svc:3200
+        jsonData:
+          serviceMap:
+            datasourceUid: mimir-raw
+          nodeGraph:
+            enabled: true
+          tracesToProfiles:
+            datasourceUid: pyroscope
+            tags:
+              - key: service.name
+                value: service_name
+            profileTypeId: process_cpu:cpu:nanoseconds:cpu:nanoseconds
+          tracesToLogsV2:
+            datasourceUid: loki
+            filterByTraceID: true
+            tags:
+              - key: service.name
+                value: service
+              - key: k8s.namespace.name
+                value: namespace
+        editable: false
+      - name: Pyroscope
+        uid: pyroscope
+        orgId: 1
+        type: grafana-pyroscope-datasource
+        access: proxy
+        url: http://pyroscope.observability.svc:4040
+        editable: false
+      - name: ClickHouse 골드
+        uid: clickhouse-gold
+        orgId: 1
+        type: grafana-clickhouse-datasource
+        jsonData:
+          host: clickhouse.analytics.svc
+          port: 9440
+          protocol: native
+          secure: true
+          username: an_grafana_reader
+        secureJsonData:
+          password: $__env{PEAKET_GRAFANA_CLICKHOUSE_PASSWORD}
+        editable: false
+
+# 대시보드는 F-01-2가 만든 ConfigMap을 그대로 읽는다. ConfigMap 생성은 T4(INF-020)다.
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: peaket
+        orgId: 1
+        folder: PEAKET
+        type: file
+        disableDeletion: true
+        editable: false
+        options:
+          path: /var/lib/grafana/dashboards/peaket
+extraConfigmapMounts:
+  - name: peaket-grafana-dashboards
+    mountPath: /var/lib/grafana/dashboards/peaket
+    readOnly: true
+    configMap: peaket-grafana-dashboards
+
+serviceMonitor:
+  enabled: true

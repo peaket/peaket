@@ -1,13 +1,14 @@
 // 통합 시험용 PostgreSQL 18 컨테이너(packages/platform/test-int/postgres.ts와 같은 방식: 라이브러리 없이 docker 명령). Docker 엔진이 떠 있어야 한다.
 // 원본 DB 셋(purchase·payment·ticket)과 표가 없는 bare를 한 서버에 만든다. 표 칸은 docs/data.md의 정본 칸이고, 검사기가 읽지 않아야 할 칸(개인정보)도 둔다.
+// payment_migrated는 빈 DB다. 시험이 payment-svc 마이그레이션을 모두 적용해 실제 payment 표로 검사기의 표 목록을 본다(손으로 만든 표만으로는 이름 차이를 못 본다, docs/verification.md §2.5, FIX-invariant-m3).
 import { execFileSync } from 'node:child_process';
 import pg from 'pg';
 
 export const POSTGRES_IMAGE = 'postgres:18-alpine';
-export const DATABASES = ['purchase', 'payment', 'ticket', 'bare'] as const;
+export const DATABASES = ['purchase', 'payment', 'ticket', 'bare', 'payment_migrated'] as const;
 export type DbName = (typeof DATABASES)[number];
 
-const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
 
 export interface PostgresServer {
   url(db: DbName): string;
@@ -21,7 +22,7 @@ export async function startPostgres(): Promise<PostgresServer> {
   const url = (db: string) => `postgres://postgres:peaket-test@127.0.0.1:${port}/${db}`;
   const stop = () => {
     try {
-      docker(['rm', '-f', id]);
+      docker(['rm', '-f', '-v', id]);
     } catch {
       // 이미 멈췄다
     }
@@ -67,8 +68,9 @@ export const SCHEMA: Record<'purchase' | 'payment' | 'ticket', string> = {
     CREATE TABLE ticket_issue_job (order_id uuid PRIMARY KEY, event_id uuid NOT NULL, attempts int NOT NULL DEFAULT 0, next_attempt_at timestamptz, issue_due_at timestamptz NOT NULL, last_error text, created_at timestamptz NOT NULL);
   `,
   payment: `
-    CREATE TABLE payment (id uuid PRIMARY KEY, order_id uuid NOT NULL, event_id uuid NOT NULL, attempt_id uuid, pg text NOT NULL, pg_payment_ref text, pg_confirm_token text, amount int NOT NULL,
+    CREATE TABLE payment (id uuid PRIMARY KEY, order_id uuid NOT NULL, order_kind text NOT NULL DEFAULT 'TICKET' CHECK (order_kind IN ('TICKET', 'MERCH')), event_id uuid, CHECK ((order_kind = 'TICKET') = (event_id IS NOT NULL)), attempt_id uuid, pg text NOT NULL, pg_payment_ref text, pg_confirm_token text, amount int NOT NULL,
       status text NOT NULL, virtual_account_no text, idempotency_key text, card_bin text, created_at timestamptz NOT NULL DEFAULT now(), approved_at timestamptz, status_changed_at timestamptz);
+    CREATE TABLE payment_event (payment_id uuid NOT NULL, seq bigint NOT NULL, type text NOT NULL, occurred_at timestamptz NOT NULL, PRIMARY KEY (payment_id, seq));
     CREATE TABLE payment_cancel (id uuid PRIMARY KEY, payment_id uuid NOT NULL, amount int NOT NULL, idempotency_key text, status text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), canceled_at timestamptz);
     CREATE TABLE settlement_statement (id uuid PRIMARY KEY, promoter_id uuid NOT NULL, kind text NOT NULL, event_id uuid, pg text NOT NULL, pg_store text, period_start date, period_end date,
       gross_amount bigint NOT NULL, refund_amount bigint NOT NULL, commission_amount bigint NOT NULL, commission_vat bigint NOT NULL, offset_amount bigint NOT NULL, payout_amount bigint NOT NULL,
@@ -86,6 +88,6 @@ export const SCHEMA: Record<'purchase' | 'payment' | 'ticket', string> = {
 
 export const TABLES: Record<'purchase' | 'payment' | 'ticket', string[]> = {
   purchase: ['purchase_order', 'order_event', 'order_item', 'order_cancellation', 'seat_sale', 'purchase_quota', 'event_sale', 'ticket_issue_job'],
-  payment: ['payment', 'payment_cancel', 'settlement_statement', 'statement_source', 'payout', 'partner_receivable', 'receivable_movement', 'reconciliation_run'],
+  payment: ['payment', 'payment_event', 'payment_cancel', 'settlement_statement', 'statement_source', 'payout', 'partner_receivable', 'receivable_movement', 'reconciliation_run'],
   ticket: ['ticket'],
 };

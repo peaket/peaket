@@ -1,0 +1,227 @@
+// SCR-046 승인 업무 화면의 값 해석 시험(F-06-3 GAT-290·GAT-300, 시험 담당, 2026-11-26).
+// 정본: docs/design/d5-screen-blueprint.md §7.7, docs/features/transfer-refund.md §7.2, docs/features/settlement.md §9,
+// docs/api/openapi.yaml ApprovalRequest·PayoutBatch.payeeDigest, docs/api/guidelines.md '판·ETag'.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { approvalPageOf, approvalViewOf, canAct, digestMatches, errorOf, evidenceOf, ifMatchOf, kindLabel, payeeDigestOf, quorumLabel, statusOf, versionOfEtag } from './live.ts';
+
+const BASE = {
+  approvalId: '0194f063-0000-7000-8000-000000000001',
+  kind: 'SETTLEMENT_ADJUSTMENT',
+  targetRef: 'statement-1',
+  amount: 30_000,
+  reasonCode: 'OTHER',
+  reasonText: '근거 메모',
+  evidenceChecked: null,
+  requiredApprovals: 2,
+  approvals: [],
+  status: 'PENDING_APPROVAL',
+  requestedBy: { adminAccountId: 'admin-1', displayName: null, role: 'cs_lead' },
+  requestedAt: '2026-11-26T01:00:00.000Z',
+  canApprove: true,
+  dueAt: null,
+  closeReason: null,
+  payeeDigest: null,
+  version: 3,
+};
+
+test('알 수 없는 칸은 버리고 화면이 쓰는 칸만 남긴다', () => {
+  const v = approvalViewOf({ ...BASE, payerName: '홍길동', phone: '010-0000-0000', bankAccount: '123-456', nested: { x: 1 }, requiredApprovals: 2, evidenceChecked: 'PHONE_VERIFICATION', version: 7 });
+  assert.ok(v);
+  for (const k of ['payerName', 'phone', 'bankAccount', 'nested']) assert.equal(k in v, false, k);
+  assert.equal(v.approvalId, BASE.approvalId);
+  assert.equal(v.amount, 30_000);
+  assert.equal(v.requiredApprovals, 2);
+  assert.equal(v.evidenceChecked, 'PHONE_VERIFICATION');
+  assert.equal(v.version, 7);
+});
+
+test('계약 조건 변경 줄은 현재 값↔바꿀 값을 남기고, 다른 종류는 계약 값을 버린다', () => {
+  const terms = { current: { commissionRateBp: 1000, guaranteeRateBp: 1000, guaranteeKind: 'DEPOSIT', validFrom: '2026-10-01T00:00:00.000Z', validUntil: null, approvalId: null }, requestedCommissionRateBp: 875, requestedGuaranteeRateBp: null, requestedGuaranteeKind: 'PERFORMANCE_BOND' };
+  const contract = approvalViewOf({ ...BASE, kind: 'CONTRACT_TERMS_CHANGE', contractTerms: terms });
+  assert.deepEqual(contract.contractTerms, terms);
+  const other = approvalViewOf({ ...BASE, contractTerms: terms });
+  assert.equal(other.contractTerms, null);
+  assert.equal(approvalViewOf({ ...BASE, kind: 'CONTRACT_TERMS_CHANGE', contractTerms: null }).contractTerms, null);
+});
+
+test('1·2인 배지는 요청자 말고 필요한 승인 인원으로 읽는다', () => {
+  assert.equal(quorumLabel(2), '1인 승인');
+  assert.equal(quorumLabel(3), '2인 승인');
+  assert.equal(quorumLabel(1), '승인 없음');
+  assert.equal(quorumLabel(9), null);
+});
+
+test('증빙은 확인한 종류만 보이고 파일·내용은 보이지 않는다', () => {
+  assert.equal(evidenceOf({ evidenceChecked: 'DOCUMENT:진단서', evidenceFile: 'x' }), '서류: 진단서');
+  assert.equal(evidenceOf({ evidenceChecked: 'PHONE_VERIFICATION' }), '휴대폰 본인확인 대조');
+  assert.equal(evidenceOf({}), null);
+  assert.equal(evidenceOf({ evidenceChecked: 'OTHER' }), 'OTHER');
+});
+
+test('필수 칸이 빠지거나 모르는 종류·상태면 그 줄을 버린다', () => {
+  assert.equal(approvalViewOf(null), null);
+  assert.equal(approvalViewOf({ ...BASE, approvalId: '' }), null);
+  assert.equal(approvalViewOf({ ...BASE, kind: 'UNKNOWN_KIND' }), null);
+  assert.equal(approvalViewOf({ ...BASE, status: 'CLOSED' }), null);
+  assert.equal(approvalViewOf({ ...BASE, requiredApprovals: 9 }), null);
+});
+
+test('목록은 받은 항목만 남기고 nextCursor를 그대로 준다', () => {
+  const page = approvalPageOf({ items: [BASE, { ...BASE, status: 'X' }, 'row', { ...BASE, approvalId: '0194f063-0000-7000-8000-000000000002' }], nextCursor: 'abc', secret: 1 });
+  assert.equal(page.items.length, 2);
+  assert.equal(page.nextCursor, 'abc');
+  assert.equal('secret' in page, false);
+});
+
+test('R-T13 ② 종류 이름은 열두 가지를 한국어로 읽고 BOOKING_RESTRICTION은 예매 제한이며 모르는 값은 그대로 보인다', () => {
+  assert.equal(kindLabel('SYSTEM_FAULT_REFUND'), '시스템 잘못 환불');
+  assert.equal(kindLabel('DISCRETIONARY_WAIVER'), '재량 면제');
+  assert.equal(kindLabel('TRANSFER_RECLAIM'), '양도 회수');
+  assert.equal(kindLabel('MINOR_CONTRACT_CANCEL'), '미성년자 계약 취소');
+  assert.equal(kindLabel('PAYOUT_BATCH'), '지급 묶음');
+  assert.equal(kindLabel('SETTLEMENT_ADJUSTMENT'), '정산서 수기 조정');
+  assert.equal(kindLabel('FRAUD_ACTION'), '부정 예매 조치');
+  assert.equal(kindLabel('BOOKING_RESTRICTION'), '예매 제한');
+  assert.equal(kindLabel('X'), 'X');
+});
+
+test('상태 배지는 지급·승인 공통 열 가지를 읽는다', () => {
+  assert.equal(statusOf('PENDING_APPROVAL'), '승인 대기');
+  assert.equal(statusOf('ESCALATED'), '상위 알림');
+  assert.equal(statusOf('WITHDRAWN'), '철회');
+  assert.equal(statusOf('EXPIRED'), '만료');
+  assert.equal(statusOf('DONE'), '완료');
+  assert.equal(statusOf('FAILED'), '실패');
+});
+
+test('요청자·역할·상태로 승인·반려·철회 버튼을 가른다', () => {
+  const asLead = canAct({ ...BASE, canApprove: true }, { accountId: 'lead-1', role: 'cs_lead' });
+  assert.deepEqual(asLead, { approve: true, reject: true, withdraw: false });
+  const requester = canAct({ ...BASE, requestedBy: { ...BASE.requestedBy, adminAccountId: 'lead-1' } }, { accountId: 'lead-1', role: 'cs_lead' });
+  assert.deepEqual(requester, { approve: false, reject: false, withdraw: true });
+  const commander = canAct({ ...BASE, status: 'ESCALATED' }, { accountId: 'cmd-1', role: 'commander' });
+  assert.deepEqual(commander, { approve: true, reject: true, withdraw: false });
+  const done = canAct({ ...BASE, status: 'DONE' }, { accountId: 'cmd-1', role: 'commander' });
+  assert.deepEqual(done, { approve: false, reject: false, withdraw: false });
+  const failed = canAct({ ...BASE, status: 'FAILED', canApprove: true }, { accountId: 'cmd-1', role: 'commander' });
+  assert.deepEqual(failed, { approve: true, reject: true, withdraw: false });
+});
+
+test('오류 응답을 화면 문구로 옮긴다(만료·대상 변경·자기 승인·역할·소명 기한·지문)', () => {
+  assert.deepEqual(errorOf({ type: 'https://peaket.example/problems/approval-expired', status: 409 }, 409), { kind: 'expired', text: '승인 기한이 지나 만료되었습니다' });
+  assert.deepEqual(errorOf({ type: 'https://peaket.example/problems/approval-target-changed', status: 409 }, 409), { kind: 'target-changed', text: '대상이 바뀌어 승인할 수 없습니다' });
+  assert.deepEqual(errorOf({ type: 'https://peaket.example/problems/approval-self-not-allowed', status: 403 }, 403), { kind: 'self', text: '요청한 분은 승인할 수 없습니다' });
+  assert.deepEqual(errorOf({ type: 'https://peaket.example/problems/approval-role-required', status: 403 }, 403), { kind: 'role', text: '이 업무를 승인할 역할이 아닙니다' });
+  assert.deepEqual(errorOf({ type: 'https://peaket.example/problems/reclaim-appeal-window', status: 409 }, 409), { kind: 'appeal-window', text: '받은 분의 소명 기한이 지난 뒤에 승인할 수 있습니다' });
+  assert.deepEqual(errorOf({ type: 'https://peaket.example/problems/payout-batch-payee-mismatch', status: 409 }, 409), { kind: 'payee-mismatch', text: '지급 대상이 바뀌었습니다. 다시 불러와 확인해 주세요' });
+});
+
+test('지급 대상 지문은 64자 소문자 16진만 받고 다르면 false다', () => {
+  const a = 'a'.repeat(64);
+  assert.equal(payeeDigestOf({ payeeDigest: a }), a);
+  assert.equal(payeeDigestOf({ payeeDigest: 'A'.repeat(64) }), null);
+  assert.equal(payeeDigestOf({ payeeDigest: 'a'.repeat(63) }), null);
+  assert.equal(payeeDigestOf({ payeeDigest: null }), null);
+  assert.equal(digestMatches(a, 'a'.repeat(64)), true);
+  assert.equal(digestMatches(a, 'b'.repeat(64)), false);
+  assert.equal(digestMatches(a, null), false);
+});
+
+test('F-06-3 S2a 지급 묶음 승인의 지급 대상 지문을 approvalViewOf가 버리지 않는다(회귀 guard)', () => {
+  const digest = 'a'.repeat(64);
+  const v = approvalViewOf({ ...BASE, kind: 'PAYOUT_BATCH', payeeDigest: digest });
+  assert.ok(v);
+  assert.equal(v.kind, 'PAYOUT_BATCH');
+  assert.equal(v.payeeDigest, digest);
+  assert.equal(payeeDigestOf(v), digest);
+});
+
+test('판은 ETag에서 읽고 If-Match 꼴로 만든다', () => {
+  assert.equal(versionOfEtag('"3"'), 3);
+  assert.equal(versionOfEtag(null), null);
+  assert.equal(versionOfEtag('3'), null);
+  assert.equal(ifMatchOf(3), '"3"');
+  assert.equal(ifMatchOf(null), null);
+});
+
+// ---- F-06-3 S3 정산 승인 브리프(SCR-046, settlement §4.3·§9, d5 §7.7) ----
+// 새 함수가 없으면 동적 import가 거절되어 이 시험들만 실패하고, 기존 승인 업무 시험은 그대로 돈다.
+const S3_STATEMENT = '0194c000-0000-7000-8000-00000000f001';
+const S3_EIGHT = ['statementId', 'status', 'grossAmount', 'refundAmount', 'commissionAmount', 'commissionVat', 'offsetAmount', 'payoutAmount'];
+const s3Brief = (over = {}) => ({
+  statementId: S3_STATEMENT,
+  status: 'NOTIFIED',
+  grossAmount: 30_000_000,
+  refundAmount: 2_000_000,
+  commissionAmount: 2_800_000,
+  commissionVat: 280_000,
+  offsetAmount: 0,
+  payoutAmount: 24_920_000,
+  ...over,
+});
+
+test('[ASVS v5.0.0-8.2.2] F-06-3 S3 ① settlementBriefOf는 여덟 칸만 남기고 결제사·계좌·대사 제외 결제를 버린다', async () => {
+  const { settlementBriefOf } = await import('./live.ts');
+  const brief = settlementBriefOf({
+    ...s3Brief(),
+    pg: 'TOSS',
+    pgStore: 'STANDARD',
+    payoutBankCode: '004',
+    payoutAccountLast4: '1234',
+    payoutBatchId: 'batch-0194c000',
+    excludedPayments: ['pay-1:RECONCILIATION_MISMATCH'],
+    kind: 'EVENT',
+    eventId: 'event-1',
+    revision: 2,
+    disputeDueAt: '2026-11-20T06:00:00.000Z',
+  });
+  assert.ok(brief);
+  assert.deepEqual(Object.keys(brief).sort(), [...S3_EIGHT].sort());
+  for (const key of ['pg', 'pgStore', 'payoutBankCode', 'payoutAccountLast4', 'payoutBatchId', 'excludedPayments', 'kind', 'eventId', 'revision', 'disputeDueAt']) {
+    assert.equal(key in brief, false, key);
+  }
+  assert.equal(JSON.stringify(brief).includes('1234'), false);
+});
+
+test('F-06-3 S3 ② settlementBriefOf는 음수 payoutAmount를 보존한다', async () => {
+  const { settlementBriefOf } = await import('./live.ts');
+  assert.equal(settlementBriefOf(s3Brief({ payoutAmount: -300_000 })).payoutAmount, -300_000);
+  assert.equal(settlementBriefOf(s3Brief({ payoutAmount: 0 })).payoutAmount, 0);
+});
+
+test('F-06-3 S3 ③ 칸 누락·문자열/소수/안전 정수 밖 금액·모르는 상태·빈 statementId는 null이다', async () => {
+  const { settlementBriefOf } = await import('./live.ts');
+  const missing = s3Brief();
+  delete missing.offsetAmount;
+  const cases = [
+    missing,
+    s3Brief({ grossAmount: '30000000' }),
+    s3Brief({ refundAmount: 2.5 }),
+    s3Brief({ commissionAmount: Number.MAX_SAFE_INTEGER + 1 }),
+    s3Brief({ grossAmount: -1 }),
+    s3Brief({ status: 'PENDING_APPROVAL' }),
+    s3Brief({ status: '' }),
+    s3Brief({ statementId: '' }),
+    null,
+    'brief',
+  ];
+  for (const [i, raw] of cases.entries()) assert.equal(settlementBriefOf(raw), null, `case ${i}`);
+});
+
+test('F-06-3 S3 ④ 상태·사유 코드 라벨이 열 상태·여덟 코드를 덮고 모르는 값을 닫는다', async () => {
+  const { adjustmentReasonLabel, statementStatusLabel } = await import('./live.ts');
+  for (const status of ['CALCULATED', 'NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'SCHEDULED', 'FAILED', 'PAID', 'CARRIED_OVER', 'SUPERSEDED']) {
+    const label = statementStatusLabel(status);
+    assert.ok(label.length > 0, status);
+    assert.notEqual(label, status, status);
+  }
+  assert.equal(statementStatusLabel('UNKNOWN'), '상태 확인 필요');
+  for (const code of ['GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER', 'LEDGER_ERROR', 'CONTRACT_CORRECTION', 'AGREED_DEDUCTION']) {
+    const label = adjustmentReasonLabel(code);
+    assert.ok(label.length > 0, code);
+    assert.notEqual(label, code, code);
+  }
+  assert.equal(adjustmentReasonLabel('UNKNOWN'), '기타');
+  assert.equal(adjustmentReasonLabel(null), '기타');
+});

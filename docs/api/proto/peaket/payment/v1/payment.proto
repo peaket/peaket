@@ -9,10 +9,20 @@ package peaket.payment.v1;
 import "google/protobuf/timestamp.proto";
 import "peaket/common/v1/common.proto";
 
-// 부르는 쪽: purchase-svc(booking 모듈), core-svc(shop 모듈과 판매 승인), ops-svc(지급 묶음 승인).
+// 부르는 쪽: purchase-svc(booking 모듈), core-svc(shop 모듈과 판매 승인), ops-svc(지급 묶음 승인, 명령 12 결제사 지정 사전 판정, 명령 6 대체 결제사 전환의 갈 곳 묻기).
 service PaymentService {
   // 결제창 준비. 결제사를 고르고(결제사 전환 → 공연 지정 → 플랫폼 기본) 결제사 SDK에 넘길 값을 돌려준다.
-  // 결제 시도(READY) 기록은 부르는 쪽이 자기 DB에 한다.
+  // 결제 시도(READY) 기록은 부르는 쪽이 자기 DB에 한다. 데드라인 300ms [가정]. 결제사를 부르지 않는다.
+  // 쓰기는 시험 재개에서 받은 주문을 payment_entry_trial에 적는 것뿐이고(PRF-202), 그 밖에는 읽기만 한다(추천 적용 2026-11-09, BUILD_ORDER PRF-201).
+  // 고른 결제사를 쓸 수 없으면 UNAVAILABLE이고 글은 pg-unavailable이다(다른 결제사로 넘기지 않는다, 추천 적용 2026-11-09, BUILD_ORDER PRF-190).
+  // 고른 결제사가 새 결제 일시 정지거나 채널이 없거나 비활성이면 FAILED_PRECONDITION이고 글은 new-payment-paused다. 이미 받은 시험 재개 주문의 재호출은 다시 통과하고,
+  // 멱등 재생(pinned_pg)은 정지를 보지 않는다(추천 적용 2026-11-09, BUILD_ORDER PRF-201).
+  // order_kind는 ORDER_KIND_TICKET과 ORDER_KIND_MERCH를 받는다(그 밖은 INVALID_ARGUMENT). 굿즈(MERCH)는 event_id가 비어도 되고, 있으면(티켓 연동 부가 상품의 연결 회차)
+  // 그 회차의 전환·지정 행을 보고 비면 플랫폼 행과 플랫폼 기본·대체만 본다. 굿즈의 복귀 주소는 {웹 출처}/shop/checkout/return?order={order_id}&pg={결제사}(성공·실패 같음)이고,
+  // 굿즈도 가상계좌를 받는다(입금 대기 O2~O4, BAT-605 계획). payment_store가 ESCROW면 결제창에 escrow_products를 싣고
+  // 허용 수단을 카드·계좌이체·가상계좌로 좁힌다(간편결제·휴대폰 제외, docs/features/payment.md §6 '결제대금예치 선택권').
+  // 전환이 포트원을 고르면 두 번째 읽기로 포트원 채널의 관측 하위 결제사 표(파드 캐시, 읽지 못하면 10초 안의 마지막 값, 그런 값이 없으면 실패)를 보고,
+  // 그 수단의 채널이 하위 결제사 검사로 빠지면 대체가 없을 때처럼 기준 결제사로 간다(switched 거짓, 추천 적용 2026-11-10, BUILD_ORDER PRF-203, 코드 리뷰).
   rpc PrepareCheckout(PrepareCheckoutRequest) returns (PrepareCheckoutResponse);
 
   // 승인 명령. 결제 시도에 기록된 결제사로만 승인 API를 부른다. 같은 주문의 결제사 멱등키는 confirm-{order_id}다.
@@ -30,11 +40,16 @@ service PaymentService {
   // 부르는 쪽은 사건으로 받은 것과 같은 처리기로 반영하고, 이미 반영한 event_seq 이하는 건너뛴다. 읽기만 하므로 멱등 키가 없다.
   rpc BatchGetPayments(BatchGetPaymentsRequest) returns (BatchGetPaymentsResponse);
 
-  // 결제 상태 조회. 결과를 모르는 건의 정리와 대사가 쓴다.
+  // 결제 상태 조회. 결과를 모르는 건의 정리와 대사가 쓰고, 입금 대기의 결제 상태 응답이 은행·계좌번호·입금 기한을 읽는다(추천 적용 2026-11-09, BUILD_ORDER HOT-151).
+  // 원장이 없으면 NOT_FOUND다. 결제사는 부르지 않는다.
   rpc GetPayment(GetPaymentRequest) returns (GetPaymentResponse);
 
   // 취소(전액·부분). 결제사 멱등키는 cancel-{cancellation_id}다.
   // 예매 취소, 회차 취소 일괄 환불, 발권 불가 보상(회차 취소 확정·CS 확인 뒤, ADR-0106)이 쓴다. 실패 건의 재시도는 payment-svc 워커가 맡는다.
+  // 첫 구현은 입금 대기 결제의 입금 전 취소만이고 그 밖의 상태는 FAILED_PRECONDITION이다(추천 적용 2026-11-09, BUILD_ORDER HOT-152).
+  // GAT-080 뒤로는 원장 상태로 갈래를 고른다(입금 대기 → 입금 전 취소, 승인·부분 취소 → 결제 후 일반 취소). 요청의 scope가
+  // CANCEL_SCOPE_DEPOSIT_ONLY면 늘 입금 전 취소로 보내고, 입금 대기가 아니면 결제사를 부르지 않고 REJECTED다
+  // (docs/features/payment.md §6 '입금 전 취소만 부르기', 추천 적용 2026-11-18, BAT-010 계획).
   rpc CancelPayment(CancelPaymentRequest) returns (CancelPaymentResponse);
 
   // 지급대행 판매자 등록(판매 승인 때 core-svc가 부른다).
@@ -49,7 +64,29 @@ service PaymentService {
   // 회차의 결제사는 결제사 선택(결제사 전환 → 공연 지정 → 플랫폼 기본)으로 정하고, 일시 정지 중인 회차만 돌려준다.
   // 정지 판정자가 payment DB payment_entry_pause에 쓴 상태를 모든 파드가 1초마다 읽어 답한다(ADR-0105).
   // 확인 호출 단계와 시험 재개 단계는 모두 일시 정지로 돌려준다. 모두 열거나 commander가 명령 6 해제로 열면 빠진다.
+  // 읽기만 한다. 회차 1~200개 [가정], 틀리면 INVALID_ARGUMENT. 부르는 쪽 데드라인 500ms [가정](추천 적용 2026-11-09, BUILD_ORDER PRF-201).
+  // 전환 대상이 포트원인데 쓰는 포트원 채널 가운데 하나라도 하위 결제사 검사로 빠졌고 기준 결제사가 정지면 그 회차도 돌려준다(수단을 모르므로 좌석을 지키는 쪽,
+  // 추천 적용 2026-11-10, BUILD_ORDER PRF-203, 코드 리뷰).
   rpc GetNewPaymentPause(GetNewPaymentPauseRequest) returns (GetNewPaymentPauseResponse);
+
+  // 명령 12(결제사 지정)의 사전 판정. 부르는 쪽은 ops-svc뿐이고 미리보기·접수·실행 직전에 묻는다(ADR-0349 결정 3, docs/features/control-tower.md §3).
+  // 회차 지정 쓰임새 AssignEventPg와 같은 하위 결제사 규칙 함수(subProviderConflict)와 같은 포트원 채널 표로 판정하고 아무것도 쓰지 않는다
+  // (docs/features/payment.md §2.2 '하위 결제사 검사의 첫 구현', BUILD_ORDER PRF-203). 회차는 소문자 UUID, 결제사는 TOSS·PORTONE이고 대체는 비울 수 있다.
+  // 틀린 입력, SIMULATOR·UNSPECIFIED 기본, 기본과 같은 대체는 INVALID_ARGUMENT다. 걸리면 allowed 거짓과 걸린 하위 결제사 이름·까닭만 싣는다(채널 키는 싣지 않는다).
+  // 지금 회차 지정(event_pg_config)과 결제사별 승인 상한(설정에 있는 결제사만)을 함께 준다. 부르는 쪽 데드라인 2초 [가정]. 읽기만 하므로 멱등 키가 없다.
+  rpc CheckEventPgAssignment(CheckEventPgAssignmentRequest) returns (CheckEventPgAssignmentResponse);
+
+  // 명령 6 대체 결제사 전환(DEGRADED_MODE PAYMENT_PG_FALLBACK)을 보내기 직전에 ops-svc가 묻는다(ADR-0366 결정 5). 부르는 쪽은 ops-svc뿐이고 데드라인 2초 [가정]이다.
+  // 회차마다 '전환이 켜졌을 때 그 회차의 새 결제 시도가 갈 결제사'를 결제사 선택(PrepareCheckout)과 같은 규칙으로 정한다: to_pg가 있으면 그 결제사,
+  // 없으면 회차 지정(event_pg_config)의 대체, 지정이 없으면 플랫폼 대체(PEAKET_PG_FALLBACK)이고, 대체가 없으면 기준 결제사다.
+  // approvals_per_second는 그 결제사의 승인 상한(payment-svc 설정)이고 설정에 없으면 0이다. approval_limits는 설정에 있는 결제사의 상한 목록이다.
+  // 회차 0~100개(소문자 UUID, 겹침 없음), to_pg는 UNSPECIFIED·TOSS·PORTONE이고 틀리면 INVALID_ARGUMENT다. 읽기만 하므로 멱등 키가 없다.
+  rpc ResolvePgSwitch(ResolvePgSwitchRequest) returns (ResolvePgSwitchResponse);
+
+  // 공연예술통합전산망 1일 전송이 읽는 대사 완료 원장(F-07-16 G-1, ADR-0434 결정 1·4·5).
+  // 부르는 쪽은 core-svc뿐이고, 설정된 결제사가 그날 모두 DONE일 때만 reconciled=true다.
+  // 읽기만 하고 상태를 쓰지 않는다. 응답에는 회차 ID와 숫자만 싣는다.
+  rpc GetReconciledLedgerDay(GetReconciledLedgerDayRequest) returns (GetReconciledLedgerDayResponse);
 }
 
 // 주문 종류.
@@ -59,6 +96,14 @@ enum OrderKind {
   ORDER_KIND_TICKET = 1;
   // 굿즈·티켓 연동 부가 상품(core-svc shop)
   ORDER_KIND_MERCH = 2;
+}
+
+// 결제 상점. 토스페이먼츠는 상점 단위로 결제대금예치(에스크로)를 켠다(docs/features/payment.md §6 '결제대금예치 선택권', ADR-0062).
+// 굿즈 택배 주문만 에스크로 상점(ESCROW)으로 결제하고, 티켓·부가 상품·현장 수령 굿즈는 STANDARD 상점이다(docs/review/plans/BAT-605.md).
+enum PaymentStore {
+  PAYMENT_STORE_UNSPECIFIED = 0;
+  PAYMENT_STORE_STANDARD = 1;
+  PAYMENT_STORE_ESCROW = 2;
 }
 
 message PrepareCheckoutRequest {
@@ -74,6 +119,22 @@ message PrepareCheckoutRequest {
   string order_name = 6;
   // 결제 채널이 요구할 때만 채운다(처리방침에 수탁자로 공개, ADR-0044 결정 10).
   BuyerContact buyer = 7;
+  // 부르는 쪽이 만든 결제 시도 ID(추천 적용 2026-11-09, BUILD_ORDER PRF-190).
+  string attempt_id = 8;
+  // 토스 구매자 키. 비우면 payment-svc가 CSPRNG 값을 만든다. 계정 ID를 쓰지 않는다.
+  string customer_key = 9;
+  // 이 회차에 가상계좌를 내도 되는가(POL-014). 칸이 없으면 참이다.
+  optional bool virtual_account_allowed = 10;
+  // 회차의 입장 시작 시각. 있으면 입금 기한이 입장 시작 24시간 전을 넘지 않는다.
+  google.protobuf.Timestamp entry_opens_at = 11;
+  // 멱등 재생에서 그 시도의 결제사로 고정한다. 값이 있으면 전환·지정을 보지 않고 이 결제사로 값을 만들고, 쓸 수 없으면 UNAVAILABLE이다.
+  // 비우면(UNSPECIFIED) 평소처럼 고른다(추천 적용 2026-11-09, BUILD_ORDER PRF-191).
+  peaket.common.v1.PgProvider pinned_pg = 12;
+  // 결제 상점(선택, 비면 STANDARD). ESCROW면 에스크로 상점으로 결제하고 허용 수단을 카드·계좌이체·가상계좌로 좁힌다
+  // (간편결제·휴대폰 제외, docs/features/payment.md §6 '결제대금예치 선택권', BAT-605 계획).
+  PaymentStore payment_store = 13;
+  // 에스크로 상점의 주문 상품(선택). TossCheckout.escrow_products로 그대로 실어 보낸다. useEscrow는 넣지 않아 구매자가 고른다.
+  repeated TossEscrowProduct escrow_products = 14;
 }
 
 message BuyerContact {
@@ -84,6 +145,7 @@ message BuyerContact {
 message PrepareCheckoutResponse {
   peaket.common.v1.PgProvider pg = 1;
   // 결제사 전환(감내 모드)으로 대체 결제사가 골라졌으면 true. 화면이 안내 문구를 띄운다.
+  // 전환 중이어도 대체 채널이 하위 결제사 검사로 빠져 기준 결제사로 갔으면 false다(추천 적용 2026-11-10, BUILD_ORDER PRF-203, 코드 리뷰).
   bool switched = 2;
   // 결제사 SDK에 넘길 값. 결제사마다 메시지를 따로 두어 키 이름 실수를 컴파일과 buf가 잡게 한다(openapi `PaymentAttempt.checkout`과 같은 칸).
   // 2026-10-28에 map<string, string>에서 바꿨다. 계약 검사(wbs 0.2.2)를 붙이기 전 초안이라 번호 3을 다시 썼다(README §2 '버전', 기술 검토 낮음-028).
@@ -93,6 +155,10 @@ message PrepareCheckoutResponse {
     // 결제사 시뮬레이터는 토스와 같은 값을 쓴다(부하·시험 환경 전용).
     TossCheckout simulator = 5;
   }
+  // 화면에 내도 되는 결제수단(pay_method와 같은 값, 추천 적용 2026-11-09, BUILD_ORDER PRF-190).
+  repeated string allowed_pay_methods = 6;
+  // 입금 기한. 가상계좌를 낼 수 있을 때만 채운다.
+  google.protobuf.Timestamp deposit_due_at = 7;
 }
 
 // 토스페이먼츠 결제창 값.
@@ -104,6 +170,18 @@ message TossCheckout {
   peaket.common.v1.Money amount = 5;
   string success_url = 6;
   string fail_url = 7;
+  // 에스크로 상점의 주문 상품. 에스크로가 아니면 비어 있다(docs/features/payment.md §6 '결제대금예치 선택권', BAT-605 계획).
+  repeated TossEscrowProduct escrow_products = 8;
+}
+
+// 토스 에스크로 결제창의 주문 상품. 칸 이름·형은 토스페이먼츠 문서로 확인한다 [가정](openapi createShopOrderPayment의 escrowProducts).
+message TossEscrowProduct {
+  string id = 1;
+  string name = 2;
+  // 상품 코드. 없으면 비운다.
+  string code = 3;
+  int64 unit_price = 4;
+  int32 quantity = 5;
 }
 
 // 포트원 V2 결제창 값.
@@ -119,6 +197,12 @@ message PortoneCheckout {
   string redirect_url = 7;
   // 채널이 요구할 때만 채운다(처리방침에 수탁자로 공개, ADR-0044 결정 10).
   BuyerContact customer = 8;
+  // 결제사가 그대로 돌려주는 값. 대사의 주문 대조(ORDER_MISMATCH)가 읽는다(추천 적용 2026-11-09, BUILD_ORDER PRF-190).
+  PortoneCustomData custom_data = 9;
+}
+
+message PortoneCustomData {
+  string order_id = 1;
 }
 
 message ConfirmPaymentRequest {
@@ -132,6 +216,25 @@ message ConfirmPaymentRequest {
   }
   // 서버 금액. 토스는 복귀 금액과 대조하고, 포트원은 승인 API의 totalAmount로 넘겨 포트원이 대조한다.
   peaket.common.v1.Money amount = 6;
+  // 회차 ID. 결제 원장 payment.event_id와 결제 사건의 eventId가 이 값이다(추천 적용 2026-11-09, BUILD_ORDER PRF-180).
+  // order_kind가 MERCH면 비운다(ADR-0299 결정 2).
+  string event_id = 7;
+  // 결제창 인증 시각(결제 시도의 authenticated_at). 승인 기한(인증 + 10분)의 기준이다.
+  google.protobuf.Timestamp authenticated_at = 8;
+  // 같은 주문의 결제 시도 순번(1부터). 결제 사건의 필수 칸 attemptNo가 이 값이다.
+  int32 attempt_no = 9;
+  // 회차의 입장 시작 시각(선택). 입금 오류 되돌림의 새 기한을 입장 시작 24시간 전으로 자른다(추천 적용 2026-11-09, BUILD_ORDER PRF-190).
+  google.protobuf.Timestamp entry_opens_at = 10;
+  // 이 회차에서 가상계좌를 내도 되는가(선택, 칸이 없으면 지금처럼 받는다). 거짓인데 승인 답이 입금 대기면 payment-svc가 입금 전 취소로 끝낸다(POL-014, BUILD_ORDER HOT-358 리뷰 H2).
+  optional bool virtual_account_allowed = 11;
+  // 주문 종류(추천 적용 2026-11-18, BAT-600 계획, ADR-0299 결정 2). UNSPECIFIED는 TICKET으로 본다(지금 purchase-svc는 이 칸을 보내지 않는다).
+  // TICKET은 event_id가 필수다. MERCH(굿즈·티켓 연동 부가 상품)는 event_id와 entry_opens_at이 비어야 하고, 있으면 INVALID_ARGUMENT이며 아무것도 쓰지 않는다.
+  // 원장 payment.order_kind에 적고, 같은 order_id로 다시 부를 때 attempt_id·pg·amount와 함께 대조한다(다르면 FAILED_PRECONDITION).
+  // 굿즈 결제 사건은 eventId가 null, orderKind가 MERCH이고 Kafka 키는 주문 ID다.
+  OrderKind order_kind = 12;
+  // 결제 상점(선택, 비면 STANDARD). 원장 payment.pg_store에 적고, 같은 order_id로 다시 부를 때 대조한다(다르면 FAILED_PRECONDITION).
+  // 값은 PrepareCheckoutRequest.payment_store와 같아야 한다(docs/features/payment.md §6 '결제대금예치 선택권', BAT-605 계획).
+  PaymentStore payment_store = 13;
 }
 
 message TossPaymentRef {
@@ -172,6 +275,8 @@ enum FailureCategory {
   FAILURE_CATEGORY_EXPIRED = 4;
   FAILURE_CATEGORY_PG_ERROR = 5;
   FAILURE_CATEGORY_THROTTLED = 6;
+  // 입금 대기 결제의 입금 전 취소(추천 적용 2026-11-09, BUILD_ORDER HOT-152).
+  FAILURE_CATEGORY_DEPOSIT_CANCELED = 7;
 }
 
 message ConfirmPaymentResponse {
@@ -207,8 +312,24 @@ message GetPaymentResponse {
   peaket.common.v1.PgProvider pg = 3;
   PaymentStatus status = 4;
   peaket.common.v1.Money amount = 5;
+  // 취소한 금액의 합. 취소를 만드는 단계 전에는 0원이다(추천 적용 2026-11-09, BUILD_ORDER HOT-151).
   peaket.common.v1.Money cancelled_amount = 6;
   google.protobuf.Timestamp approved_at = 7;
+  // 입금 대기일 때만 채운다. 입금이 확정되거나 입금 기한이 지나면 칸이 없다(추천 적용 2026-11-09, BUILD_ORDER HOT-151).
+  VirtualAccountInfo virtual_account = 8;
+  // 가상계좌로 받은 결제인지. 그 결제에 수출 사건 AWAITING_DEPOSIT이 한 번이라도 있으면 참이다. 입금 확정·부분 취소 뒤에도 참이고,
+  // 카드 결제와 입금 기한이 지나 끝난 결제(승인 없음)는 거짓이다(docs/features/payment.md §6 '가상계좌 환불 계좌 전달의 첫 구현',
+  // 추천 적용 2026-11-19, BUILD_ORDER GAT-090).
+  bool virtual_account_paid = 9;
+}
+
+// 가상계좌 입금 안내(docs/features/payment.md §6). 입금처 번호라 구매자의 계좌가 아니다.
+message VirtualAccountInfo {
+  string bank = 1;
+  // 평문. 저장소에는 필드 암호화로만 있고, 복호하지 못했거나 저장하지 않았으면 비어 있다. 로그에 싣지 않는다.
+  string account_number = 2;
+  // 입금 기한. 결제사가 주지 않았으면 비어 있다.
+  google.protobuf.Timestamp due_at = 3;
 }
 
 message BatchGetPaymentsRequest {
@@ -232,19 +353,53 @@ message OrderPaymentState {
   google.protobuf.Timestamp approved_at = 6;
   // 실패일 때만 채운다. trade.payments 사건의 failureCategory와 같은 값이다.
   FailureCategory failure_category = 7;
-  // 마지막 결제 사건(payment_event 행)의 eventKey. 같은 사건이 trade.payments로 늦게 와도 이 값으로 거른다.
+  // 마지막 수출 사건(payment_event 행 가운데 exported = true이고 RESOLVED가 아닌 것의 순번 최대)의 eventKey. 같은 사건이 trade.payments로 늦게 와도 이 값으로 거른다.
+  // 수출 사건이 없으면(아직 ACCEPTED) event_key와 event_seq를 비운다(추천 적용 2026-11-09, BUILD_ORDER PRF-180).
   string event_key = 8;
   // 마지막 결제 사건의 순번(주문마다 늘어나기만 한다). 부르는 쪽은 이미 반영한 순번 이하를 건너뛴다.
   int64 event_seq = 9;
+  // 입금 대기일 때만 채운다(결제 사건의 depositDueAt과 같은 값, 추천 적용 2026-11-09, BUILD_ORDER HOT-151).
+  google.protobuf.Timestamp deposit_due_at = 10;
 }
 
 message CancelPaymentRequest {
   string payment_id = 1;
   // 취소 건마다 하나. 결제사 멱등키 cancel-{cancellation_id}의 재료다.
+  // 영문자·숫자·`_`·`-` 9~64자다(포트원 멱등키는 16자 이상이라 `cancel-` 7자를 붙여 16자가 되게 한다). 어기면 INVALID_ARGUMENT다.
+  // 부르는 쪽 purchase-svc는 늘 UUID(36자)를 보낸다(docs/features/payment.md §4.1 '취소 ID의 길이', 추천 적용 2026-11-16, BUILD_ORDER GAT-080).
+  // 탈퇴 참여자의 입금 전 취소만 withdrawal-{주문 ID}(47자)다(추천 적용 2026-11-18, BAT-010 계획).
   string cancellation_id = 2;
   // 비우면 전액 취소다.
   peaket.common.v1.Money amount = 3;
   string reason = 4;
+  // 어느 취소를 받을지. 비우면(UNSPECIFIED) 원장 상태로 고른다(추천 적용 2026-11-18, BAT-010 계획).
+  CancelScope scope = 5;
+  // 가상계좌 결제의 환불 계좌(선택). 결제사 취소 본문에만 싣고 payment_cancel·사건·Outbox·로그·지표 어디에도 저장·기록하지 않는다
+  // (ADR-0050 결정 3, docs/features/payment.md §6 '가상계좌 환불 계좌 전달의 첫 구현', 추천 적용 2026-11-19, BUILD_ORDER GAT-090).
+  // 가상계좌가 아닌 결제에 온 계좌는 결제사로 보내지 않고 버린다.
+  RefundAccount refund_account = 6;
+  // 같은 취소 ID의 계좌 다시 받기 시도 번호(추천 적용 2026-11-20, BAT-425, ADR-0316, docs/features/payment.md §4.1).
+  // 0/빈 값 = 첫 시도이고 멱등키는 cancel-{cancellation_id}다. 1~3 [가정] = 지연 환급 계좌를 다시 받은 시도이고 멱등키는
+  // cancel-{cancellation_id}-a{n}이다. 4 이상은 INVALID_ARGUMENT다(시도 상한 3회 [가정]).
+  // 시도 0이 CANCELED면 같은 취소 ID의 새 시도는 만들지 않고 CANCELLED다. FAILED(SUPERSEDED)로 닫은 옛 시도를 다시 부르면
+  // 결제사 0·REJECTED다. 다른 취소 ID의 시도 0(회차 취소·부정 예매·탈퇴)은 지금 그대로다.
+  uint32 refund_attempt = 7;
+}
+
+// 가상계좌 환불을 받을 구매자 계좌. 이 호출 안에서만 쓰고 저장하지 않는다. 로그에 싣지 않는다.
+message RefundAccount {
+  // 은행 코드(결제사 은행 코드 표의 두 자리 숫자 등)
+  string bank_code = 1;
+  string account_number = 2;
+  string holder_name = 3;
+}
+
+// CancelPayment가 받는 취소의 범위(docs/features/payment.md §6 '입금 전 취소만 부르기').
+enum CancelScope {
+  // 원장 상태로 고른다: 입금 대기면 입금 전 취소, 승인·부분 취소면 결제 후 일반 취소(GAT-080)
+  CANCEL_SCOPE_UNSPECIFIED = 0;
+  // 입금 전 취소만. 입금 대기가 아니면 결제사를 부르지 않고 원장을 바꾸지 않은 채 REJECTED, 이 취소 ID로 이미 끝났으면 CANCELLED
+  CANCEL_SCOPE_DEPOSIT_ONLY = 1;
 }
 
 // 정규화한 취소 결과(docs/features/payment.md §2.1 '결제 취소 API' 행).
@@ -255,6 +410,9 @@ enum CancelResult {
   CANCEL_RESULT_CANCEL_PENDING = 2;
   CANCEL_RESULT_REJECTED = 3;
   CANCEL_RESULT_UNKNOWN = 4;
+  // 가상계좌 결제인데 환불 계좌가 없거나 결제사가 계좌를 거절했다. 결제사로 돈이 나가지 않았다. 부르는 쪽은 계좌 대기로 둔다
+  // (docs/features/payment.md §6 '가상계좌 환불 계좌 전달의 첫 구현', 추천 적용 2026-11-19, BUILD_ORDER GAT-090).
+  CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED = 5;
 }
 
 message CancelPaymentResponse {
@@ -335,6 +493,139 @@ message GetNewPaymentPauseResponse {
 
 message EventPaymentPause {
   string event_id = 1;
-  // 이번 일시 정지가 시작된 시각
+  // 이번 일시 정지가 시작된 시각. 채널이 없거나 비활성이라 멈춘 회차는 0이다(시작 시각이 정해지지 않았다, 추천 적용 2026-11-09, BUILD_ORDER PRF-201)
   google.protobuf.Timestamp paused_since = 2;
+}
+
+message CheckEventPgAssignmentRequest {
+  // 회차 ID(소문자 UUID)
+  string event_id = 1;
+  // 기본 결제사(TOSS·PORTONE)
+  peaket.common.v1.PgProvider primary_pg = 2;
+  // 대체 결제사(TOSS·PORTONE). UNSPECIFIED면 대체 없음
+  peaket.common.v1.PgProvider fallback_pg = 3;
+}
+
+message CheckEventPgAssignmentResponse {
+  // 하위 결제사 규칙에 걸리지 않으면 true
+  bool allowed = 1;
+  // 걸렸을 때만: 걸린 하위 결제사 이름(포트원 PgProvider 값). allowed면 빈 글
+  string conflict_sub_provider = 2;
+  // 걸렸을 때만: SAME_PROVIDER(같은 결제사) 또는 UNCONFIRMED(확인 전). allowed면 빈 글
+  string conflict_reason = 3;
+  // 지금 회차 지정(event_pg_config)의 기본 결제사. 지정이 없으면 UNSPECIFIED
+  peaket.common.v1.PgProvider current_primary_pg = 4;
+  // 지금 회차 지정의 대체 결제사. 없으면 UNSPECIFIED
+  peaket.common.v1.PgProvider current_fallback_pg = 5;
+  // 결제사별 승인 상한. payment-svc 설정에 값이 있는 결제사만 담고, 없으면 빈 목록이다(부르는 쪽 dry-run은 그 값을 '세지 못함'으로 둔다, ADR-0349 결정 4)
+  repeated PgApprovalLimit approval_limits = 6;
+}
+
+message PgApprovalLimit {
+  peaket.common.v1.PgProvider pg = 1;
+  // 그 결제사 채널의 초당 승인 호출 상한
+  double approvals_per_second = 2;
+}
+
+message ResolvePgSwitchRequest {
+  // 전환할 회차 ID(소문자 UUID, 0~100개). 비우면 approval_limits만 돌려준다(전체 범위 전환)
+  repeated string event_ids = 1;
+  // 옮겨 갈 결제사(TOSS·PORTONE). UNSPECIFIED면 미리 지정한 대체 결제사다
+  peaket.common.v1.PgProvider to_pg = 2;
+}
+
+message ResolvePgSwitchResponse {
+  // 요청한 회차마다 한 줄(요청 차례)
+  repeated PgSwitchRoute routes = 1;
+  // 설정에 있는 결제사의 승인 상한(CheckEventPgAssignmentResponse와 같은 값)
+  repeated PgApprovalLimit approval_limits = 2;
+}
+
+message PgSwitchRoute {
+  string event_id = 1;
+  // 전환이 켜졌을 때 그 회차의 새 결제 시도가 갈 결제사
+  peaket.common.v1.PgProvider pg = 2;
+  // 그 결제사의 초당 승인 상한. 설정에 없으면 0
+  double approvals_per_second = 3;
+}
+
+// 배상 송금(BAT-425 GAT-130 잔여, FR-056, POL-014·019, ADR-0046 결정 5).
+// 지급대행·은행 계정이 없으면 어댑터가 UNAVAILABLE을 돌려주고, 받는 쪽은 503과 Retry-After로 답한다.
+// 계좌 원문은 저장하지 않고 이 요청으로만 넘긴다(POL-014). compensation_id가 멱등 키다.
+service CompensationTransferService {
+  rpc RequestCompensationTransfer(RequestCompensationTransferRequest) returns (RequestCompensationTransferResponse);
+  rpc GetCompensationTransfer(GetCompensationTransferRequest) returns (GetCompensationTransferResponse);
+}
+
+enum CompensationTransferStatus {
+  COMPENSATION_TRANSFER_STATUS_UNSPECIFIED = 0;
+  // 송금 요청을 받았다(지급대행이 처리 중)
+  COMPENSATION_TRANSFER_STATUS_REQUESTED = 1;
+  // 송금 완료
+  COMPENSATION_TRANSFER_STATUS_PAID = 2;
+  // 송금 실패(사유는 failure_reason)
+  COMPENSATION_TRANSFER_STATUS_FAILED = 3;
+  // 지급대행·계정이 없어 지금은 보낼 수 없다(503)
+  COMPENSATION_TRANSFER_STATUS_UNAVAILABLE = 4;
+}
+
+message RequestCompensationTransferRequest {
+  // compensation.id. 멱등 키다.
+  string compensation_id = 1;
+  string order_id = 2;
+  // 결제자 계정
+  string account_id = 3;
+  int64 amount = 4;
+  // 계좌 원문은 저장하지 않는다(POL-014)
+  string bank_code = 5;
+  string account_number = 6;
+  string holder_name = 7;
+  // 요청한 관리 계정(감사 기록용)
+  string requested_by = 8;
+  // 배상금을 상계할 파트너(주최 측). PAID일 때 COMPENSATION_ADVANCE 미수금의 promoter_id가 된다(BAT-425, ADR-0317, settlement §7).
+  string promoter_id = 9;
+  // 원래 회차. 상품 배상은 비운다. PAID일 때 미수금의 event_id가 된다.
+  string event_id = 10;
+}
+
+message RequestCompensationTransferResponse {
+  string transfer_id = 1;
+  CompensationTransferStatus status = 2;
+  string failure_reason = 3;
+  // PAID일 때 만든 partner_receivable(COMPENSATION_ADVANCE)의 ID. REQUESTED·FAILED·UNAVAILABLE이면 비운다(BAT-425, ADR-0317).
+  string receivable_id = 4;
+  // 계좌번호 끝 4자리만. 계좌 원문은 저장·응답에 싣지 않는다(POL-014).
+  string account_last4 = 5;
+}
+
+message GetCompensationTransferRequest {
+  string transfer_id = 1;
+}
+
+message GetCompensationTransferResponse {
+  string transfer_id = 1;
+  string compensation_id = 2;
+  int64 amount = 3;
+  CompensationTransferStatus status = 4;
+  string failure_reason = 5;
+}
+
+// 공연예술통합전산망 1일 전송의 원장 읽기(F-07-16 G-1, ADR-0434). report_date는 KST YYYY-MM-DD다.
+message GetReconciledLedgerDayRequest {
+  string report_date = 1;
+}
+
+// 회차 하나의 그날 payment 원장 합. 금액 단위는 원이다.
+message ReconciledLedgerEvent {
+  string event_id = 1;
+  int64 approved_count = 2;
+  int64 approved_amount = 3;
+  int64 refunded_count = 4;
+  int64 refunded_amount = 5;
+}
+
+message GetReconciledLedgerDayResponse {
+  // 설정된 결제사가 그날 모두 DONE이면 true. 아니면 events는 비고 core-svc는 그날을 보내지 않는다.
+  bool reconciled = 1;
+  repeated ReconciledLedgerEvent events = 2;
 }

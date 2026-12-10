@@ -1,0 +1,45 @@
+# image-worker 동결 로컬 무대(계획 docs/review/plans/F-10-2.md E6·D-T35).
+# core-svc와 같은 이미지의 다른 진입점이며 DB·Kafka·Redis Secret을 받지 않는다. AWS는 IRSA로 S3만 쓴다.
+name: image-worker
+
+# 로컬 전용 작업자다. 기본 배포는 꺼 두고, 로컬 무대가 env 값으로 이미지와 service.enabled를 켠다.
+# 출시 환경 값에는 이미지를 넣지 않는다(ADR-0386, D-T33).
+
+# IRSA: 격리 버킷 읽기·준비 위치 쓰기만 하는 역할. 출시 환경 값에는 넣지 않는다(ADR-0386).
+serviceAccountAnnotations:
+  eks.amazonaws.com/role-arn: arn:aws:iam::<ACCOUNT_ID>:role/peaket-image-worker
+
+managementPort: 9464
+probes:
+  enabled: false
+
+service:
+  enabled: false
+  replicas: 1
+  port: 50051
+  command: ["node", "dist/image-worker/main.js"]
+  env:
+    PEAKET_GRPC_PORT: "50051"
+    # 로컬 kind의 AWS 흉내 서버(deploy/local/aws.yaml: Service aws, namespace peaket-local, port 5000).
+    # 출시 환경 값은 이 파일을 쓰지 않는다(ADR-0386). endpoint와 egress는 같은 서비스를 가리켜야 한다(IR-11).
+    PEAKET_IMAGE_S3_ENDPOINT: "http://aws.peaket-local.svc.cluster.local:5000"
+    PEAKET_IMAGE_S3_REGION: "ap-northeast-2"
+    PEAKET_IMAGE_BUCKET: "peaket-image"
+    PEAKET_IMAGE_CONCURRENCY: "1"
+    PEAKET_IMAGE_TIMEOUT_MS: "30000"
+    PEAKET_IMAGE_MAX_PIXELS: "40000000"
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  networkPolicy:
+    enabled: true
+    egress:
+      publicHttps: false
+      internal:
+        # 로컬 kind 전용: 위 endpoint의 moto 서비스(aws.peaket-local)에만 5000을 연다.
+        - namespaces: [peaket-local]
+          podLabels: { app: aws }
+          ports: [5000]
+        # 실제 S3 VPC 엔드포인트(10.20.0.0/16 [가정], 443). 공인 HTTPS는 열지 않는다(D-T35 ③).
+        - cidrs: [10.20.0.0/16]
+          ports: [443]

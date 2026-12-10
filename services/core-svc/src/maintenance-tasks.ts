@@ -1,0 +1,147 @@
+// core-svc relay 프로세스의 정비 일(identity-svc relay의 maintenanceTasks와 같은 꼴, ADR-0086·ADR-0261 결정 7·9, BUILD_ORDER HOT-250).
+// 판매 자격 명단 파기(sale-eligibility-purge)와 사본 다시 넘기기(sale-eligibility-copy)다. 정비 역할 연결(PEAKET_MAINTENANCE_DATABASE_URL, 모든 테넌트)을 쓴다.
+// 그 로그인 사용자는 core_maintenance 역할(마이그레이션 0008)에 들어 있어야 한다(리뷰 S7).
+// 사본을 쓰는 쪽은 소유자 결정 대기라 사본 어댑터는 늘 실패하는 어댑터다(지표 sale_eligibility_copy_unwired_total, 일은 실패로 끝나 정비 실패 지표에도 남는다).
+import { type Clock, type Database, type MaintenanceMetrics, type MaintenanceTask, createPlatformLogger, dropMonthlyPartitions, ensureMonthlyPartitions, loadPlatformConfig, monthlyPartitionsAhead } from '@peaket/platform';
+import { sql } from 'drizzle-orm';
+import {
+  DrizzleSaleConfigMaintenanceStore,
+  DrizzleSaleConfigReader,
+  DrizzleSaleConfigStore,
+  DrizzleSaleMaintenanceStore,
+  DrizzleSaleStore,
+  LocalFolderImageStore,
+  NoopSaleConfigFacts,
+  PublishSaleConfigs,
+  S3ImageObjectStore,
+  SaleConfigMetrics,
+  SaleEligibilityMetrics,
+  assemblePgAssignmentPublisher,
+  saleConfigMaintenanceTasks,
+  saleEligibilityMaintenanceTasks,
+  UnwiredSaleEligibilityCopy,
+  type SaleConfigStore,
+  type SaleOpen,
+} from './modules/catalog/index.js';
+import { DrizzleKopisCatalogFacts, DrizzleKopisReportStore, type KopisGateway, type KopisOverdueCases, type KopisPause, KopisSignals, kopisReportTasks, OutboxKopisOverdueCases, type ReconciledLedger } from './modules/kopis/index.js';
+import { DrizzleReviewStore, reviewMaintenanceTasks } from './modules/review/index.js';
+import { DrizzleShopOrderStore, type MerchPayments, MerchUnclaimed, MERCH_UNCLAIMED_TASK, PRODUCT_ATTRIBUTES_TASK, ProductAttributesCheck, type ShopSignals } from './modules/shop/index.js';
+
+/**
+ * 후기 정비 일은 임시조치 끝내기(review-temp-block-expire, 매일)와 이전 판이 남긴 후기 행 고치기(review-purge-legacy, 정비 시간, ADR-0278·W8-audit2a 리뷰 A2)다.
+ * shop 정비 일은 상품 속성 검증(product-attributes-check, 정비 시간 안 04:40 KST [가정], ADR-0300 결정 2)과 미수령 자동 취소(merch-unclaimed-cancel, 매일 10:00 KST [가정] 뒤 영업일,
+ * ADR-0301 결정 5)다. 둘은 서비스 역할 연결(core_app, PEAKET_DATABASE_URL)이 있을 때만 돈다(BAT-600)
+ */
+/**
+ * 공연예술통합전산망 1일 전송 연결(ADR-0433 결정 2). 원장 읽기(실제 어댑터는 남긴 몫 G-1)와 전산망 보내기(HttpKopisGateway, PEAKET_KOPIS_URL)를 준다.
+ * CS 처리함 건(남긴 몫 G-2)이 없으면 로그 어댑터, 지표 면이 없으면 등록부에 달지 않은 새 면을 쓴다.
+ * 명령 9 멈춤 포트(ADR-0445 결정 4·5)가 없으면 늘 실행한다
+ */
+export interface KopisWiring {
+  ledger: ReconciledLedger;
+  gateway: KopisGateway;
+  cases?: KopisOverdueCases;
+  signals?: KopisSignals;
+  pause?: KopisPause;
+}
+
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-cs-case-purge'] as const;
+
+export function coreMaintenanceTasks(
+  database: Database,
+  clock: Clock,
+  env: NodeJS.ProcessEnv = process.env,
+  o: { saleConfigStore?: SaleConfigStore; opsDatabase?: Database; saleOpen?: SaleOpen; saleConfigMetrics?: SaleConfigMetrics; pgAssignmentPublisher?: import('./modules/catalog/index.js').PgAssignmentPublisher; saleReopen?: import('./modules/catalog/index.js').SaleReopenPort; shop?: { database: Database; payments: MerchPayments; signals: ShopSignals }; kopis?: KopisWiring; maintenanceMetrics?: MaintenanceMetrics } = {},
+): { tasks: MaintenanceTask[]; copy: UnwiredSaleEligibilityCopy; metrics: SaleEligibilityMetrics } {
+  const config = loadPlatformConfig(env);
+  const logger = createPlatformLogger({ service: 'core-svc', env: config.env, version: config.version, clock, level: config.logLevel });
+  const copy = new UnwiredSaleEligibilityCopy();
+  // 넘기지 못한 명단 수 sale_eligibility_copy_pending과 사본 넘기기 결과(리뷰 C2). 등록부에 다는 것은 relay.ts
+  const metrics = new SaleEligibilityMetrics();
+  const tasks = saleEligibilityMaintenanceTasks(new DrizzleSaleMaintenanceStore(database), copy, clock, logger, metrics);
+  if (o.opsDatabase) {
+    const store = o.saleConfigStore ?? new DrizzleSaleConfigStore(o.opsDatabase);
+    // 정비 일도 승인과 같은 경로로 회차 결제사 지정을 payment에 다시 보낸다(F-07-4). 주소가 없으면 경고만 남는다
+    const pgPublisher = o.pgAssignmentPublisher ?? assemblePgAssignmentPublisher(env, { warn: (m) => logger.warn({ kind: 'pg-assignment-publisher-wiring' }, m) });
+    const publish = new PublishSaleConfigs(new DrizzleSaleStore(o.opsDatabase), store, new NoopSaleConfigFacts(), clock, o.saleOpen, o.saleConfigMetrics, logger, pgPublisher, o.saleReopen);
+    tasks.push(...saleConfigMaintenanceTasks(new DrizzleSaleConfigMaintenanceStore(o.opsDatabase), publish, logger));
+  }
+  // 후기 사진 정리는 웹 요청과 같은 저장소를 써야 공개 파생본을 실제로 지운다(HOT-200 S3, 개발은 폴더).
+  // 둘 다 없으면 사진 행만 남고 객체를 지우는 일은 등록하지 않는다.
+  const imageBucket = env.PEAKET_IMAGE_BUCKET;
+  const imageStoreDir = env.PEAKET_IMAGE_STORE_DIR;
+  const imageObjects = imageBucket
+    ? new S3ImageObjectStore({
+        bucket: imageBucket,
+        region: env.PEAKET_IMAGE_S3_REGION ?? 'ap-northeast-2',
+        ...(env.PEAKET_IMAGE_S3_ENDPOINT ? { endpoint: env.PEAKET_IMAGE_S3_ENDPOINT } : {}),
+        ...(env.PEAKET_IMAGE_S3_KMS_KEY_ID ? { kmsKeyId: env.PEAKET_IMAGE_S3_KMS_KEY_ID } : {}),
+        ...(env.PEAKET_ENV ? { env: env.PEAKET_ENV } : {}),
+      })
+    : imageStoreDir
+      ? new LocalFolderImageStore(imageStoreDir)
+      : undefined;
+  tasks.push(...reviewMaintenanceTasks(new DrizzleReviewStore(database), clock, imageObjects ? { images: { objects: imageObjects } } : {}));
+  // BAT-455: notification_delivery 월 파티션(90일 보존, docs/data.md §2 '파티션 표 규칙'). 날짜를 박은 첫 파티션을 두지 않는다
+  // F-01-11-s2 OPS-140: ensure 뒤에 미리 만든 달 수를 재서 partitions_ahead{service,table}을 낸다. DDL 권한 없이 pg_class만 읽는다
+  const deliverySpec = { table: 'notification_delivery', key: 'timestamptz' } as const;
+  tasks.push({
+    name: 'notification-delivery-partitions',
+    when: 'daily',
+    run: async () => {
+      const labels = { service: o.maintenanceMetrics?.service ?? '', table: deliverySpec.table };
+      try {
+        const r = await ensureMonthlyPartitions(database, clock, deliverySpec);
+        o.maintenanceMetrics?.partitionsAhead.set(labels, await monthlyPartitionsAhead(database, clock, deliverySpec));
+        return r;
+      } catch (err) {
+        // 파티션이 모자란 채로 다음 날까지 조용히 지나가지 않게 0을 먼저 적고 원래 오류를 다시 던진다
+        o.maintenanceMetrics?.partitionsAhead.set(labels, 0);
+        throw err;
+      }
+    },
+  });
+  tasks.push({
+    name: 'notification-delivery-purge',
+    when: 'window',
+    run: async () => void (await dropMonthlyPartitions(database, clock, deliverySpec, async (p) => Date.parse(p.to) <= clock.now() - 90 * 24 * 60 * 60 * 1000)),
+  });
+  tasks.push({
+    name: 'notification-subscription-expired',
+    when: 'daily',
+    run: async () => void (await database.db.execute(sql`delete from notification_subscription ns using event e where e.id = ns.event_id and ((ns.kind = 'OPEN' and e.open_at <= now()) or e.ends_at <= now())`)),
+  });
+  tasks.push({ name: 'notification-dedup-purge', when: 'daily', run: async () => void (await database.db.execute(sql`delete from notification_dedup where created_at < now() - interval '7 days'`)) });
+  // F-06-9 GAT-252-cs: 끝난(DONE·DEAD) CS 건 열기 행만 완료 30일 [가정] 뒤 지운다. 처리 중(PENDING·RETRYING) 행은 남긴다
+  tasks.push({
+    name: 'notification-cs-case-purge',
+    when: 'daily',
+    run: async () => void (await database.db.execute(sql`delete from "notification_cs_case_job" where status in ('DONE', 'DEAD') and completed_at < now() - interval '30 days'`)),
+  });
+  if (o.shop) {
+    const store = new DrizzleShopOrderStore(o.shop.database, clock);
+    const attributes = new ProductAttributesCheck({ store, clock, signals: o.shop.signals, logger });
+    const unclaimed = new MerchUnclaimed({ store, payments: o.shop.payments, clock, signals: o.shop.signals, logger });
+    tasks.push({ name: PRODUCT_ATTRIBUTES_TASK, when: 'window', run: (signal) => attributes.run(signal) }, { name: MERCH_UNCLAIMED_TASK, when: 'daily', run: (signal) => unclaimed.run(signal) });
+  }
+  // 공연예술통합전산망 1일 전송(F-07-16, ADR-0433 결정 2). 원장 읽기 연결이 없으면 일을 넣지 않는다(판매·환급 경로와 상관없는 3등급 일)
+  if (o.kopis) {
+    tasks.push(
+      ...kopisReportTasks({
+        ledger: o.kopis.ledger,
+        gateway: o.kopis.gateway,
+        catalog: new DrizzleKopisCatalogFacts(database),
+        store: new DrizzleKopisReportStore(database),
+        cases: o.kopis.cases ?? new OutboxKopisOverdueCases(database, clock),
+        onsale: new DrizzleSaleConfigReader(database),
+        clock,
+        signals: o.kopis.signals ?? new KopisSignals(),
+        log: logger,
+        ...(o.kopis.pause ? { pause: o.kopis.pause } : {}),
+      }),
+    );
+  } else {
+    logger.warn({ kind: 'kopis-report-unwired' }, '대사가 끝난 원장 읽기 연결이 없어 공연예술통합전산망 1일 전송 일(kopis-report)을 등록하지 않는다');
+  }
+  return { tasks, copy, metrics };
+}

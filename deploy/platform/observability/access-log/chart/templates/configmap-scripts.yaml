@@ -1,0 +1,89 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "peaket-access-log.fullname" . }}-scripts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "peaket-access-log.labels" . | nindent 4 }}
+data:
+  run-job.sh: |
+    #!/bin/sh
+    # F-01-8 법정 접속기록 작업 실행기. 지표는 파일로 받아 Pushgateway로 민다.
+    set -u
+    mode="${1:-}"
+    shift || true
+    case "$mode" in
+      reconcile)
+        set -- --reconcile \
+          --clickhouse "$PEAKET_CLICKHOUSE_URL" \
+          --clickhouse-user "$PEAKET_CLICKHOUSE_USER" \
+          --clickhouse-password "$PEAKET_AL_EXPORT_PASSWORD" \
+          --envoy "$PEAKET_ENVOY_URL" \
+          --envoy-query "$PEAKET_ENVOY_INGRESS_QUERY" \
+          --metrics "$PEAKET_METRICS_FILE"
+        ;;
+      anchor)
+        day="$(node -e 'const d=new Date(Date.now()+9*3600e3-24*3600e3);process.stdout.write(d.toISOString().slice(0,10))')"
+        set -- --anchor --date "$day" \
+          --clickhouse "$PEAKET_CLICKHOUSE_URL" \
+          --clickhouse-user "$PEAKET_CLICKHOUSE_USER" \
+          --clickhouse-password "$PEAKET_AL_EXPORT_PASSWORD" \
+          --envoy "$PEAKET_ENVOY_URL" \
+          --envoy-query "$PEAKET_ENVOY_DAY_QUERY" \
+          --bucket "$PEAKET_BUCKET_ENDPOINT/$PEAKET_BUCKET_NAME" \
+          --metrics "$PEAKET_METRICS_FILE"
+        ;;
+      copy)
+        day="$(node -e 'const d=new Date(Date.now()+9*3600e3-24*3600e3);process.stdout.write(d.toISOString().slice(0,10))')"
+        set -- --copy --date "$day" \
+          --clickhouse "$PEAKET_CLICKHOUSE_URL" \
+          --clickhouse-user "$PEAKET_CLICKHOUSE_USER" \
+          --clickhouse-password "$PEAKET_AL_EXPORT_PASSWORD" \
+          --bucket "$PEAKET_BUCKET_ENDPOINT/$PEAKET_BUCKET_NAME" \
+          --metrics "$PEAKET_METRICS_FILE"
+        ;;
+      restore)
+        day="${1:-}"
+        if [ -z "$day" ]; then
+          echo "복원 날짜가 없다(--set restore.date=YYYY-MM-DD)" >&2
+          exit 2
+        fi
+        set -- --restore --date "$day" \
+          --clickhouse "$PEAKET_CLICKHOUSE_URL" \
+          --clickhouse-user "$PEAKET_CLICKHOUSE_USER" \
+          --clickhouse-password "$PEAKET_AL_EXPORT_PASSWORD" \
+          --bucket "$PEAKET_BUCKET_ENDPOINT/$PEAKET_BUCKET_NAME" \
+          --metrics "$PEAKET_METRICS_FILE"
+        ;;
+      *)
+        echo "모르는 작업 모드: $mode" >&2
+        exit 2
+        ;;
+    esac
+    set +e
+    node /app/tools/local/access-log-jobs.mjs "$@"
+    code=$?
+    set -e
+    if [ -s "$PEAKET_METRICS_FILE" ] && [ -n "${PEAKET_PUSHGATEWAY_URL:-}" ]; then
+      node /opt/peaket/push-metrics.mjs "$PEAKET_PUSHGATEWAY_URL" "$PEAKET_JOB_NAME" "$PEAKET_METRICS_FILE" || code=1
+    fi
+    exit "$code"
+  push-metrics.mjs: |
+    // Pushgateway에 마지막 실행의 지표를 민다. 그룹은 job 이름 하나다.
+    import { readFileSync } from 'node:fs';
+    const [base, job, file] = process.argv.slice(2);
+    if (!base || !job || !file) {
+      console.error('쓰는 법: push-metrics.mjs <pushgateway-url> <job> <file>');
+      process.exit(2);
+    }
+    const body = readFileSync(file, 'utf8');
+    const url = `${base.replace(/\/$/, '')}/metrics/job/${encodeURIComponent(job)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain; version=0.0.4' },
+      body,
+    });
+    if (!res.ok) {
+      console.error(`Pushgateway ${res.status}: ${await res.text()}`);
+      process.exit(1);
+    }

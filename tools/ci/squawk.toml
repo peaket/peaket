@@ -1,0 +1,26 @@
+# F-09-2 Squawk 설정(docs/devops.md §7.3, D-T8·D-T9 보조 검사).
+# 규칙 이름은 Squawk 2.74.0 기준이다. CI는 ghcr.io/sbdchd/squawk 2.74.0 이미지를 다이제스트로 고정한다.
+# 더 오래된 Squawk는 모르는 규칙 이름에서 설정 오류로 끝나고, 검사기는 그 실패를 통과로 세지 않는다.
+#
+# 남기는 규칙은 devops.md §7.3이 말하는 위험 패턴이다. 파일 전체의 트랜잭션과
+# lock_timeout·statement_timeout은 실행기(packages/platform/src/migrations.ts)가
+# 파일마다 직접 걸기 때문에, 파일만 보는 Squawk의 시간 초과 규칙은 뺀다.
+# 그 대신 실행기 단위 시험(migrations.test.ts·migrations.int.test.ts)이 3초·5회·30초를 본다.
+excluded_rules = [
+  # 실행기가 파일마다 건다(devops.md §7.2). Squawk는 파일 밖의 SET을 보지 못한다.
+  "require-lock-timeout",
+  "require-statement-timeout",
+  "require-timeout-settings",
+  # 실행기가 트랜잭션 파일을 BEGIN/COMMIT으로 감싼다. no-transaction 파일의 재실행 안전은
+  # migration-check의 첫 줄 표시 검사와 리뷰가 본다.
+  "prefer-robust-stmts",
+  # 이 저장소의 표 관례(docs/data.md). 위험 패턴과 무관한 스타일 규칙이다.
+  "prefer-bigint-over-int",
+  "prefer-bigint-over-smallint",
+  "prefer-identity",
+  "prefer-text-field",
+  "prefer-timestamptz",
+  "ban-char-field",
+  # PostgreSQL 11+에서 기본값이 있는 열 추가는 다시 쓰지 않는다(devops.md §7.2).
+  "adding-field-with-default",
+]

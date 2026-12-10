@@ -1,0 +1,36 @@
+﻿## before-cpu-only  2026-12-08T07:02:41.1515096+09:00
+cpu: Intel(R) Core(TM) i9-14900HX logical=32
+mem_free_gb: 2.8 / 31.7
+host_cpu_processor_time_pct_samples: 19.4,10.6,27.9,14.2,24.3
+docker_stats:
+ticketing-httpcache-edge1-1 cpu=2.90% mem=6.398MiB / 23.46GiB
+ticketing-httpcache-edge2-1 cpu=0.00% mem=5.289MiB / 23.46GiB
+ticketing-httpcache-cache-1 cpu=0.00% mem=5.113MiB / 23.46GiB
+ticketing-httpcache-shield-1 cpu=0.00% mem=4.566MiB / 23.46GiB
+ticketing-shard-shard2-1 cpu=0.01% mem=511.8MiB / 23.46GiB
+ticketing-shard-shard1-1 cpu=0.01% mem=566.1MiB / 23.46GiB
+ticketing-shard-shard0-1 cpu=0.01% mem=585MiB / 23.46GiB
+## before-network  2026-12-08T07:06:46.4743498+09:00
+cpu: Intel(R) Core(TM) i9-14900HX logical=32
+mem_free_gb: 4.0 / 31.7
+host_cpu_processor_time_pct_samples: 32.2,14.3,13.2,15,20.6
+docker_stats:
+ticketing-httpcache-edge1-1 cpu=8.54% mem=5.504MiB / 23.46GiB
+ticketing-httpcache-edge2-1 cpu=4.41% mem=4.367MiB / 23.46GiB
+ticketing-httpcache-cache-1 cpu=7.33% mem=5.348MiB / 23.46GiB
+ticketing-httpcache-shield-1 cpu=9.17% mem=5.336MiB / 23.46GiB
+ticketing-shard-shard2-1 cpu=8.33% mem=512.3MiB / 23.46GiB
+ticketing-shard-shard1-1 cpu=8.23% mem=566.6MiB / 23.46GiB
+ticketing-shard-shard0-1 cpu=0.10% mem=584.2MiB / 23.46GiB
+ticketing-shard-shard3-1 cpu=7.21% mem=99.89MiB / 23.46GiB
+ticketing-lab-db-1 cpu=101.01% mem=817.7MiB / 23.46GiB
+lane4-demo-control-plane cpu=62.06% mem=7.408GiB / 23.46GiB
+top_processes_cpu_s:
+  chrome cpu_s=19563 ws_mb=102
+  chrome cpu_s=11337 ws_mb=319
+  com.docker.backend cpu_s=7525 ws_mb=285
+  Docker Desktop cpu_s=7039 ws_mb=554
+  claude cpu_s=5633 ws_mb=271
+  claude cpu_s=5473 ws_mb=849
+  ipf_helper cpu_s=5267 ws_mb=8
+  logioptionsplus_agent cpu_s=5012 ws_mb=76

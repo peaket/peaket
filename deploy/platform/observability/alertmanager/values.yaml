@@ -1,0 +1,226 @@
+# F-01-10 Alertmanager 운영 무대 Helm 값(T3, ADR-0403 결정 2). 정본: docs/observability.md §4·§5 '경보 보내는 길'·'경보 묶기와 억제',
+# deploy/platform/observability/alertmanager/alertmanager.yaml(경로·억제·받는 곳)·templates/peaket.tmpl(Slack 문구 틀).
+# 차트: prometheus-community/alertmanager 2.5.3 [가정]. 차트는 config·templates를 글 그대로(tpl 없이) ConfigMap에 넣고 /etc/alertmanager에 건다.
+# config는 alertmanager.yaml과 같은 내용이고, 문구 틀 자리만 차트가 거는 /etc/alertmanager/*.tmpl로 바뀐다. templates는 peaket.tmpl과 같다.
+# 원천을 고치면 이 파일도 같이 고친다. tools/ci/f01-10-t3.test.mjs ②가 원천 두 파일과 견준다.
+# 이미지는 플랫폼 통합 시험과 같은 판·다이제스트(alertmanager/README.md '시험에 쓰는 이미지')로 고정한다. 차트 기본 판(v0.35.1)을 쓰지 않는다.
+# 받는 곳 주소·토큰 비밀 파일 아홉(README '받는 곳과 비밀')은 Secret peaket-alertmanager-receivers를 /etc/alertmanager/secrets에 건다.
+# 복제 셋을 영역마다 하나씩 둔다 [가정]. Secret·ExternalSecret과 실제 helm 그리기·동기화는 T4다.
+image:
+  repository: docker.io/prom/alertmanager
+  tag: v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c
+replicaCount: 3
+podAntiAffinity: hard
+podAntiAffinityTopologyKey: topology.kubernetes.io/zone
+priorityClassName: peaket-addon
+nodeSelector:
+  peaket.io/pool: observability
+tolerations:
+- key: peaket.io/pool
+  operator: Equal
+  value: observability
+  effect: NoSchedule
+persistence:
+  enabled: true
+  size: 1Gi
+extraSecretMounts:
+- name: receivers
+  mountPath: /etc/alertmanager/secrets
+  secretName: peaket-alertmanager-receivers
+  readOnly: true
+
+# 경로·억제·받는 곳: alertmanager.yaml과 같은 내용(문구 틀 자리만 다르다)
+config:
+  enabled: true
+  route:
+    receiver: slack-ops
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h
+    routes:
+    - matchers:
+      - alertname="Watchdog"
+      receiver: deadman
+      group_by:
+      - alertname
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+    - matchers:
+      - severity=~"sev1|sev2|sev3"
+      receiver: ops-svc
+      continue: true
+      group_by:
+      - '...'
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 4h
+    - matchers:
+      - alertname="OpsApprovalPending"
+      receiver: irm-oncall
+      group_by:
+      - kind
+      - severity
+    - matchers:
+      - severity="sev1"
+      receiver: evidence-collector
+      continue: true
+      group_by:
+      - event_id
+      - journey
+      - dependency
+      - kind
+      - severity
+      group_wait: 5s
+      group_interval: 1m
+    - matchers:
+      - severity="sev2"
+      - kind="cause"
+      receiver: evidence-collector
+      continue: true
+      group_by:
+      - event_id
+      - journey
+      - dependency
+      - kind
+      - severity
+      group_wait: 5s
+      group_interval: 1m
+    - matchers:
+      - alertname="IncidentDeclared"
+      receiver: evidence-collector
+      continue: true
+      group_by:
+      - kind
+      - severity
+    - matchers:
+      - severity="sev1"
+      receiver: irm-oncall
+      continue: true
+      group_by:
+      - event_id
+      - journey
+      - dependency
+      - kind
+      - severity
+      group_wait: 5s
+      group_interval: 1m
+    - matchers:
+      - severity="sev1"
+      receiver: slack-ops
+      group_by:
+      - event_id
+      - journey
+      - dependency
+      - kind
+      - severity
+      group_wait: 5s
+      group_interval: 1m
+    - matchers:
+      - severity="sev2"
+      - event_id=~".+"
+      receiver: slack-ops
+      group_by:
+      - event_id
+      - journey
+      - severity
+      group_wait: 5s
+      group_interval: 1m
+    - matchers:
+      - severity="sev2"
+      - dependency=~".+"
+      receiver: slack-ops
+      group_by:
+      - dependency
+      - severity
+      group_wait: 5s
+      group_interval: 1m
+    - matchers:
+      - severity="sev2"
+      receiver: slack-ops
+      group_by:
+      - kind
+      - severity
+      group_wait: 5s
+      group_interval: 1m
+    - matchers:
+      - severity="sev3"
+      receiver: github-issues
+      group_by:
+      - kind
+      - severity
+  inhibit_rules:
+  - source_matchers:
+    - severity="sev1"
+    - kind="slo"
+    - event_id=~".+"
+    - journey=~".+"
+    target_matchers:
+    - severity="sev2"
+    equal:
+    - event_id
+    - journey
+  receivers:
+  - name: irm-oncall
+    webhook_configs:
+    - url_file: /etc/alertmanager/secrets/irm-oncall-url
+      send_resolved: true
+  - name: slack-ops
+    slack_configs:
+    - api_url_file: /etc/alertmanager/secrets/slack-ops-url
+      send_resolved: true
+      title: '{{ template "peaket.slack.title" . }}'
+      text: '{{ template "peaket.slack.text" . }}'
+      fallback: '{{ template "peaket.slack.fallback" . }}'
+  - name: github-issues
+    webhook_configs:
+    - url_file: /etc/alertmanager/secrets/alert-issue-relay-url
+      send_resolved: true
+      http_config:
+        authorization:
+          type: Bearer
+          credentials_file: /etc/alertmanager/secrets/alert-issue-relay-token
+  - name: deadman
+    webhook_configs:
+    - url_file: /etc/alertmanager/secrets/healthchecks-ping-url
+      send_resolved: false
+  - name: evidence-collector
+    webhook_configs:
+    - url_file: /etc/alertmanager/secrets/evidence-collector-url
+      send_resolved: false
+      http_config:
+        authorization:
+          type: Bearer
+          credentials_file: /etc/alertmanager/secrets/evidence-collector-token
+  - name: ops-svc
+    webhook_configs:
+    - url_file: /etc/alertmanager/secrets/ops-svc-webhook-url
+      send_resolved: true
+      max_alerts: 0
+      http_config:
+        authorization:
+          type: Bearer
+          credentials_file: /etc/alertmanager/secrets/ops-svc-webhook-token
+  templates:
+  - /etc/alertmanager/*.tmpl
+  global:
+    resolve_timeout: 5m
+
+# Slack 문구 틀: templates/peaket.tmpl과 같은 내용
+templates:
+  peaket.tmpl: |
+    {{- /* Slack 문구 틀. 정본: docs/observability.md §5 '경보 보내는 길' '문구에 싣는 것', ADR-0139 결정 4, V-T53 ⑤·V-T54 ⑤.
+           싣는 칸은 경보 이름과 라벨 severity·kind·event_id·journey·dependency, 주석 summary·runbook_url·dashboard_url·explore_url뿐이다.
+           그 밖의 라벨과 description 주석은 싣지 않는다(이용자 식별값이 온콜·협업 도구에 남지 않게).
+           runbook_url이 빈 경보는 그 자리에 '런북 없음'을 적고 알림은 그대로 보낸다(docs/observability.md:435). */ -}}
+    {{ define "peaket.slack.title" }}[{{ .CommonLabels.severity }}] {{ .CommonLabels.alertname }}{{ end }}
+    {{ define "peaket.slack.fallback" }}[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.severity }}{{ if .CommonLabels.kind }}, {{ .CommonLabels.kind }}{{ end }}){{ end }}
+    {{ define "peaket.slack.text" }}{{ range .Alerts }}*{{ .Labels.alertname }}* ({{ .Labels.severity }}{{ if .Labels.kind }}, {{ .Labels.kind }}{{ end }})
+    {{ if .Annotations.summary }}{{ .Annotations.summary }}{{ end }}
+    {{ if .Labels.event_id }}event_id: {{ .Labels.event_id }}{{ end }}
+    {{ if .Labels.journey }}journey: {{ .Labels.journey }}{{ end }}
+    {{ if .Labels.dependency }}dependency: {{ .Labels.dependency }}{{ end }}
+    {{ if .Annotations.runbook_url }}runbook: {{ .Annotations.runbook_url }}{{ else }}runbook: 런북 없음{{ end }}
+    {{ if .Annotations.dashboard_url }}dashboard: {{ .Annotations.dashboard_url }}{{ end }}
+    {{ if .Annotations.explore_url }}explore: {{ .Annotations.explore_url }}{{ end }}
+    {{ end }}{{ end }}

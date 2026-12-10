@@ -1,0 +1,53 @@
+# DB 마이그레이션 검사(docs/devops.md §7.3, BAS-060, F-09-2). 바뀐 마이그레이션의 Squawk·N-1·역할·파일 규칙을 본다.
+name: migration-check
+
+on:
+  workflow_call:
+    inputs:
+      # develop 푸시에서는 origin/develop이 HEAD와 같아 바뀐 SQL이 0개였다(BAS-060). 호출 쪽이 푸시 직전 커밋을 넘긴다.
+      base:
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  migration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile
+      - run: node tools/ci/migration-check.mjs check
+      - run: node tools/ci/migration-check.mjs roles
+      - name: N-1 호환 검사
+        env:
+          BASE: ${{ inputs.base }}
+        run: node tools/ci/migration-check.mjs n1 --base "${BASE:-origin/develop}"
+      # Squawk는 고정 이미지에서 실행 파일만 꺼내 쓴다. 이미지를 못 받거나 결과를 읽지 못하면
+      # migration-check가 끝 코드 2로 닫힌 실패한다(통과로 세지 않는다, F-09-2).
+      - name: Squawk 준비
+        run: |
+          image='ghcr.io/sbdchd/squawk@sha256:54319ad1c14de54abc3471029c62d7eccd485dddff31dad96238384f7a89d1d4'
+          docker create --name peaket-squawk "$image"
+          docker cp peaket-squawk:/usr/local/bin/squawk "$RUNNER_TEMP/squawk"
+          docker rm peaket-squawk
+          chmod +x "$RUNNER_TEMP/squawk"
+          "$RUNNER_TEMP/squawk" --version
+          echo "PEAKET_SQUAWK=$RUNNER_TEMP/squawk" >> "$GITHUB_ENV"
+      - name: Squawk 실행
+        env:
+          BASE: ${{ inputs.base }}
+        run: node tools/ci/migration-check.mjs squawk --base "${BASE:-origin/develop}"

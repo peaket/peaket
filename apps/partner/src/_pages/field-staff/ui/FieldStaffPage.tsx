@@ -4,11 +4,14 @@
 import { requireProduction } from '@/entities/production';
 import { routes } from '@/shared/config/routes';
 import { STAFF_OPS_STATES, STAFF_STATES, type StaffState } from '@/shared/config/states/scr037';
-import { readPreview, type RouteProps } from '@/shared/lib/preview';
+import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
 import { EventContextHeader } from '@/widgets/event-context';
-import { opsData, placements, staffRows, type OpsMode } from '../model/fixtures';
+import { placements, staffRows, type OpsMode } from '../model/fixtures';
+import { fieldStaffModeOf } from '../model/live';
+import { previewOpsViewOf } from '../model/ops-preview';
 import { PlacementDialog, RevokeDialog } from './Dialogs';
+import { LiveFieldStaffPage } from './LiveFieldStaffPage';
 import { OpsPanel } from './OpsPanel';
 import { StaffPanel } from './StaffPanel';
 import { SubTabs } from './SubTabs';
@@ -33,11 +36,19 @@ const PREVIEW_REVOKE = 'gs-doyun';
 
 export default async function FieldStaffPage({ params, searchParams }: RouteProps<{ id: string }>) {
   const { id } = await params;
-  const pv = readPreview(await searchParams, STAFF_STATES, '스태프');
+  const sp = await searchParams;
+  // 소문자 UUID 공연이고 ?state=가 없으면 실제 API 경로(SCR-037). 목업 공연과 ?state= 보드는 아래 미리보기 그대로다.
+  if (fieldStaffModeOf(id, { state: readParam(sp, 'state') }) === 'live') {
+    const keep = new URLSearchParams();
+    if (readParam(sp, 'theme') === 'dark') keep.set('theme', 'dark');
+    if (readParam(sp, 'role') === 'member') keep.set('role', 'member');
+    return <LiveFieldStaffPage productionId={id} round={readParam(sp, 'round') ?? null} keep={keep.toString()} />;
+  }
+  const pv = readPreview(sp, STAFF_STATES, '스태프');
   const production = requireProduction(id);
   const isOps = STAFF_OPS_STATES.includes(pv.state);
   const mode = opsModeOf(pv.state);
-  const data = opsData(mode, pv.state === '이상 표시 없음');
+  const data = previewOpsViewOf(mode, pv.state === '이상 표시 없음');
   const placeOpen = pv.state === '배치 바꾸기' || pv.state === '퇴장 모드 불가';
   const rounds = production.rounds;
   const roundLabel = rounds[0]?.startsAt ?? '회차';
@@ -77,7 +88,7 @@ export default async function FieldStaffPage({ params, searchParams }: RouteProp
           key={pv.state}
           initial={isOps ? 'ops' : 'staff'}
           staff={<StaffPanel roundLabel={roundLabel} inviteFail={pv.state === '초대 실패'} empty={pv.state === '빈 화면'} />}
-          ops={<OpsPanel mode={mode} data={data} />}
+          ops={<OpsPanel view={data} />}
         />
       </section>
 

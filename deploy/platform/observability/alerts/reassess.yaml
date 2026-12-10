@@ -1,0 +1,28 @@
+# 대기 중 재평가 격리 상한 도달 경보(F-04-21-close, OPS-250, B-T12 '상한 도달 SEV3').
+# 정본: docs/observability.md §5 '재평가 후보 소비 신호'(경보 이름·식·SEV3·kind control·지속 0분·평가 30초 [가정]), docs/features/bot-defense.md §8·B-T12.
+# 지표는 trust-svc가 적용(ENFORCE) 모드에서 queue-svc IsolateWaiting의 CAP_REACHED 답을 받을 때마다 센다(services/trust-svc reassess 소비자).
+# 그림자(SHADOW) 모드의 상한 도달과 queue-svc 지표(queue_reassess_isolations_total)는 패널용이라 이 경보가 읽지 않는다(계획 §7 열린 질문 7).
+# 회차·pid 같은 높은 카디널리티 라벨은 올리지 않는다(sum). 규칙 시험: deploy/platform/observability/test/reassess.test.yaml(+ .test.mjs).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: reassess
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: reassess
+      interval: 30s
+      rules:
+        - alert: reassess_isolation_cap_reached
+          # 10분 칸 안에 적용 모드 상한 도달이 한 번이라도 늘면 바로 SEV3(지속 0분)
+          expr: sum(increase(trust_reassess_isolations_total{mode="ENFORCE", result="cap_reached"}[10m])) > 0
+          labels:
+            severity: sev3
+            kind: control
+          annotations:
+            summary: 대기 중 재평가 격리가 회차 대기 인원의 0.5% 상한에 닿아 남은 후보가 그림자에 남았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/bot-defense.md
+            dashboard_url: /d/peaket-svc-trust-svc
+            description: '적용 모드 재평가가 회차 대기 인원 × 0.5%/10분 [가정] 상한에 닿아 더 격리하지 않았다(bot-defense §8·B-T12). 한 회차에 후보가 몰렸는지 trust-svc 후보 소비 지표의 pattern(DEVICE_SHARE·BEHAVIOR_REPLAY)과 queue-svc 격리 지표를 보고, 오탐이 의심되면 재평가 모드를 SHADOW로 낮춘다(bot-defense §8).'

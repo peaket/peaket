@@ -1,0 +1,258 @@
+// F-07-9 T1(남은 T2): 판매자 정보 변경 요청의 운영자 검토 HTTP 경로.
+// SCR-065 판매자 정보 탭이 읽는 OpsPromoterDetail.pendingSellerChange와 결정 경로를 메모리 저장소로 본다.
+// 경계: 7항목 반영·반려 무변경·같은 결정 멱등·다른 결정 409·역할 403·없는 요청/다른 파트너 404·사유 422·감사 로그·계좌 미노출.
+import 'reflect-metadata';
+import { createService, fakeClock, ProblemError } from '@peaket/platform';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { AppModule } from '../src/app.module.js';
+import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
+import type { OpsApprovalClient } from '../src/modules/catalog/index.js';
+import { FakeIdentity, logSinkUnit, NOW_MS } from './support.js';
+import { RecordingPayoutRegistration } from './payout-registration-double.js';
+
+class NoApprovals implements OpsApprovalClient {
+  async createContractTermsChange(): Promise<never> {
+    throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '시험에서는 부르지 않는다' });
+  }
+}
+
+const identity = new FakeIdentity();
+const repo = new MemoryCatalogRepository();
+const logs = logSinkUnit();
+let svc: Awaited<ReturnType<typeof createService>>;
+
+beforeAll(async () => {
+  svc = await createService({
+    name: 'core-svc-seller-review',
+    module: AppModule.register({ memory: true, catalog: repo, opsApprovals: new NoApprovals(), payoutRegistration: new RecordingPayoutRegistration() }),
+    env: { PEAKET_ENV: 'ci' },
+    clock: fakeClock({ now: NOW_MS }),
+    logDestination: logs.stream,
+    adminAuthz: identity,
+  });
+});
+afterAll(async () => {
+  await svc?.close();
+});
+beforeEach(() => {
+  repo.promoters.clear();
+  repo.promoterContracts.clear();
+  repo.sellerChanges.clear();
+  repo.sellerNames.clear();
+});
+
+const json = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, unknown>;
+const withJson = (h: Record<string, string>): Record<string, string> => ({ ...h, 'content-type': 'application/json' });
+const withJsonKey = (h: Record<string, string>): Record<string, string> => ({ ...withJson(h), 'idempotency-key': randomUUID() });
+
+const PROMOTER = (legalName = '(주)피켓공연') => ({
+  legalName,
+  commissionRateBp: 1000,
+  guaranteeRateBp: 1000,
+  guaranteeKind: 'DEPOSIT' as const,
+});
+
+/** 관제 등록으로 파트너 하나와 첫 계약을 만든 뒤, 판매자 7항목을 채운다(등록 본문은 상호만 받는다). */
+async function createPromoter(legalName = '(주)피켓공연'): Promise<string> {
+  const r = await svc.http.inject({ method: 'POST', url: '/v1/ops/promoters', headers: withJsonKey(identity.ops('operator')), payload: JSON.stringify(PROMOTER(legalName)) });
+  expect(r.statusCode).toBe(201);
+  const id = json(r).promoterId as string;
+  const p = repo.promoters.get(id);
+  if (!p) throw new Error('등록한 파트너가 메모리에 없다');
+  p.representative = '김대표';
+  p.address = '서울시 마포구 어딘가 1';
+  p.phone = '02-0000-0001';
+  p.email = 'seller@example.test';
+  p.businessRegNo = '123-45-67890';
+  p.mailOrderReportNo = '2026-서울-0001';
+  return id;
+}
+
+const changeBody = (over: Record<string, unknown> = {}) => ({
+  changes: [
+    { field: 'legalName', newValue: '(주)피켓공연 새이름' },
+    { field: 'representative', newValue: '박대표' },
+    { field: 'address', newValue: '서울시 성동구 새 주소 2' },
+    { field: 'phone', newValue: '02-1111-2222' },
+    { field: 'email', newValue: 'new-seller@example.test' },
+    { field: 'businessRegNo', newValue: '111-22-33333' },
+    { field: 'mailOrderReportNo', newValue: '2026-서울-9999' },
+  ],
+  evidenceRef: '사업자등록증 2026-12',
+  ...over,
+});
+
+async function requestChange(promoterId: string, body = changeBody()): Promise<{ statusCode: number; payload: string; requestId: string }> {
+  const r = await svc.http.inject({
+    method: 'POST',
+    url: '/v1/partner/seller-profile/change-requests',
+    headers: { ...identity.partner(promoterId), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
+    payload: JSON.stringify(body),
+  });
+  return { statusCode: r.statusCode, payload: r.payload, requestId: (json(r).requestId as string | undefined) ?? '' };
+}
+
+const decide = (promoterId: string, requestId: string, body: Record<string, unknown>, role: 'operator' | 'commander' | 'cs_agent' | 'cs_lead' | 'viewer' = 'operator', header = identity.ops(role)) =>
+  svc.http.inject({
+    method: 'POST',
+    url: `/v1/ops/promoters/${promoterId}/seller-profile-change-decisions/${requestId}`,
+    headers: withJson(header),
+    payload: JSON.stringify(body),
+  });
+
+const detail = (promoterId: string, role: 'operator' | 'commander' | 'cs_agent' | 'cs_lead' = 'operator') =>
+  svc.http.inject({ method: 'GET', url: `/v1/ops/promoters/${promoterId}`, headers: identity.ops(role) });
+const partnerProfile = (promoterId: string) => svc.http.inject({ method: 'GET', url: '/v1/partner/seller-profile', headers: identity.partner(promoterId) });
+
+const auditLines = () => logs.lines().filter((l) => l.event === 'seller_profile_change_decided');
+
+describe('F-07-9 T1-01 판매자 정보 변경 요청 읽기(파트너·관제)', () => {
+  test('F-07-9 T1-01_검토_중_요청은_바꿀_값과_근거_서류를_pendingSellerChange로_준다', async () => {
+    const promoterId = await createPromoter();
+    const accepted = await requestChange(promoterId);
+    expect(accepted.statusCode).toBe(202);
+
+    const mine = await partnerProfile(promoterId);
+    expect(mine.statusCode).toBe(200);
+    expect(json(mine).pendingSellerChange).toMatchObject({
+      requestId: accepted.requestId,
+      status: 'IN_REVIEW',
+      identityReviewRequired: true,
+      evidenceRef: '사업자등록증 2026-12',
+    });
+    expect((json(mine).pendingSellerChange as { changes: { field: string; newValue: string }[] }).changes).toHaveLength(7);
+
+    const ops = await detail(promoterId);
+    expect(ops.statusCode).toBe(200);
+    expect(json(ops).pendingSellerChange).toMatchObject({ requestId: accepted.requestId, status: 'IN_REVIEW', evidenceRef: '사업자등록증 2026-12' });
+    // CS도 판매자 정보와 검토 대기 요청을 읽는다(읽기 전용)
+    expect(json(await detail(promoterId, 'cs_lead')).pendingSellerChange).toMatchObject({ requestId: accepted.requestId });
+  });
+});
+
+describe('F-07-9 T1-02 승인은 7항목을 반영하고 반려는 바꾸지 않는다', () => {
+  test('F-07-9 T1-02_APPLIED는_promoter_7항목과_파트너_응답을_갱신하고_대기_요청을_지운다', async () => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId);
+    const r = await decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '  사업자등록증과 대조했습니다  ' });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(json(r)).toMatchObject({
+      promoterId,
+      requestId: requested.requestId,
+      status: 'APPLIED',
+      reason: '사업자등록증과 대조했습니다',
+      fields: ['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo'],
+    });
+    expect((json(r).seller as Record<string, unknown>).legalName).toBe('(주)피켓공연 새이름');
+
+    const after = await detail(promoterId);
+    expect(json(after).pendingSellerChange).toBeNull();
+    expect(json(after).seller).toMatchObject({ legalName: '(주)피켓공연 새이름', representative: '박대표', email: 'new-seller@example.test' });
+    expect(json(after).legalName).toBe('(주)피켓공연 새이름');
+
+    const partner = await partnerProfile(promoterId);
+    expect(json(partner).pendingChange).toBeNull();
+    expect(json(partner).pendingSellerChange).toBeNull();
+    expect(json(partner).seller).toMatchObject({ legalName: '(주)피켓공연 새이름', businessRegNo: '111-22-33333' });
+  });
+
+  test('F-07-9 T1-03_REJECTED는_값을_바꾸지_않고_사유를_남긴다', async () => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId, changeBody({ changes: [{ field: 'phone', newValue: '02-9999-0000' }] }));
+    const r = await decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '사업자등록증이 확인되지 않았습니다' });
+    expect(r.statusCode).toBe(200);
+    expect(json(r)).toMatchObject({ status: 'REJECTED', fields: [], reason: '사업자등록증이 확인되지 않았습니다' });
+    const after = await detail(promoterId);
+    expect(json(after).seller).toMatchObject({ phone: '02-0000-0001' });
+    expect(json(after).pendingSellerChange).toBeNull();
+  });
+
+  test('F-07-9 T1-03_상호만_바꾼_승인도_갱신된_seller_객체를_준다', async () => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId, changeBody({ changes: [{ field: 'legalName', newValue: '(주)상호만바꿈' }] }));
+    const r = await decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '상호만 대조' });
+    expect(r.statusCode).toBe(200);
+    expect(json(r).seller).toMatchObject({ legalName: '(주)상호만바꿈', representative: '김대표' });
+  });
+});
+
+describe('F-07-9 T1-04 멱등·동시 결정·이미 결정된 요청', () => {
+  test('F-07-9 T1-04_같은_결정_재요청은_처음_시각·사유로_같은_200이다', async () => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId);
+    const first = await decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '처음 사유' });
+    expect(first.statusCode).toBe(200);
+    const again = await decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '다른 사유로 다시 보냄' });
+    expect(again.statusCode).toBe(200);
+    expect(json(again)).toMatchObject({ status: 'APPLIED', decidedAt: json(first).decidedAt, reason: '처음 사유', fields: json(first).fields });
+  });
+
+  test('F-07-9 T1-04_다른_결정은_409이고_같은_결정을_동시에_보내도_한_번만_바꾼다', async () => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId);
+    const [a, b] = await Promise.all([
+      decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '승인' }),
+      decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '승인' }),
+    ]);
+    expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+    expect(json(a).decidedAt).toBe(json(b).decidedAt);
+    expect((await decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '반려' })).statusCode).toBe(409);
+    const conflict = await decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '반려' });
+    expect(json(conflict)).toMatchObject({ status: 409, type: 'https://peaket.example/problems/seller-change-decided' });
+  });
+});
+
+describe('F-07-9 T1-05 권한·없는 요청·사유 경계', () => {
+  test('F-07-9 T1-05_operator와_commander만_결정하고_CS·viewer는_403이다', async () => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId);
+    for (const role of ['cs_agent', 'cs_lead', 'viewer'] as const) {
+      const r = await decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '승인' }, role);
+      expect(r.statusCode).toBe(403);
+    }
+    expect((await decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '승인' }, 'commander')).statusCode).toBe(200);
+  });
+
+  test('F-07-9 T1-05_없는_요청과_다른_파트너의_요청은_같은_404다', async () => {
+    const a = await createPromoter('(주)에이');
+    const b = await createPromoter('(주)비');
+    const requested = await requestChange(b);
+    expect((await decide(a, requested.requestId, { decision: 'APPLIED', reason: '승인' })).statusCode).toBe(404);
+    expect((await decide(a, randomUUID(), { decision: 'APPLIED', reason: '승인' })).statusCode).toBe(404);
+  });
+
+  test('F-07-9 T1-05_사유가_공백이면_422이고_500자를_넘으면_400이며_결정하지_않는다', async () => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId);
+    const blank = await decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '   ' });
+    expect(blank.statusCode).toBe(422);
+    expect(json(blank)).toMatchObject({ type: 'https://peaket.example/problems/seller-change-reason-required' });
+    expect((await decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '가'.repeat(501) })).statusCode).toBe(400);
+    expect(json(await detail(promoterId)).pendingSellerChange).not.toBeNull();
+  });
+});
+
+describe('F-07-9 T1-06 감사 로그와 민감정보', () => {
+  test('F-07-9 T1-06_결정_로그는_행위자·사유·바뀐_칸의_전후_값을_남기고_계좌번호는_없다', async () => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId, changeBody({ changes: [{ field: 'phone', newValue: '02-1111-2222' }] }));
+    const r = await decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '전화번호 대조' });
+    expect(r.statusCode).toBe(200);
+    const line = auditLines().at(-1);
+    expect(line).toMatchObject({
+      event: 'seller_profile_change_decided',
+      promoterId,
+      requestId: requested.requestId,
+      decision: 'APPLIED',
+      reviewerAccountId: expect.any(String),
+      reviewerRole: 'operator',
+      reason: '전화번호 대조',
+      changes: [{ field: 'phone', from: '02-0000-0001', to: '02-1111-2222' }],
+    });
+    expect(JSON.stringify(line)).not.toMatch(/accountNumber|account_number|계좌번호/);
+    expect(JSON.stringify(json(r))).not.toMatch(/accountNumber|account_number|계좌번호/);
+    expect(JSON.stringify(await detail(promoterId).then(json))).not.toMatch(/accountNumber|account_number|계좌번호/);
+  });
+});

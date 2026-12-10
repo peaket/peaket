@@ -29,3 +29,13 @@ jobs:
             terraform -chdir="$stack" validate
             echo "::endgroup::"
           done
+      # 새 플랫폼 모듈(F-09-4, 알림 F-06-6 notify-ses, 비상 런북 F-02-7-t3 runbook-breakglass): stacks에 들어가기 전에 모듈 자체를 검증한다.
+      # provider 잠금 파일이 없는 동안에도 fmt·validate 대상에서 빠지지 않게 한다.
+      # runbook-breakglass는 도쿄 복제 키 때문에 provider 별칭이 있어 모듈 폴더가 아니라 test/ 틀에서 providers를 넘겨 validate한다.
+      - run: |
+          for module in infra/modules/kms infra/modules/msk-iam infra/modules/cloudfront-waf infra/modules/db-secrets infra/modules/notify-ses infra/modules/runbook-breakglass/test; do
+            echo "::group::$module"
+            terraform -chdir="$module" init -backend=false -input=false
+            (cd "$module" && terraform validate)
+            echo "::endgroup::"
+          done

@@ -1,6 +1,8 @@
 // 관제 경로 표(d5 §2 인벤토리, docs/frontend.md §2.5·§5.7). 화면마다 경로 lazy로 따로 싣는다(ADR-0091 결정 1).
 // 화면 구현은 src/pages/<화면 폴더>/index.ts의 Page(또는 이름 붙은 내보내기)다. 다음 담당은 이 표를 고치지 않고 그 폴더만 바꾼다.
+// 메뉴 위 미리 부르기와 대시보드 2초 뒤 명령 화면 미리 받기는 이 표의 lazy를 shared/lib/preload.ts에 꽂아 쓴다(ADR-0091 결정 1, ADR-0361 결정 6).
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
+import { registerScreenPreloads } from '@/shared/lib/preload';
 import { ConsoleLayout } from './layout/ConsoleLayout';
 import { RootError, ScreenError } from './RouteError';
 
@@ -17,8 +19,10 @@ const shellScreens: RouteObject[] = [
   { path: 'compliance', lazy: () => import(/* webpackChunkName: "scr-032" */ '@/pages/compliance').then((m) => ({ Component: m.Page })) },
   // SCR-045 CS 처리함
   { path: 'cs/inbox', lazy: () => import(/* webpackChunkName: "scr-045" */ '@/pages/cs-inbox').then((m) => ({ Component: m.Page })) },
+  { path: 'cs/inbox/:caseId', lazy: () => import(/* webpackChunkName: "scr-045" */ '@/pages/cs-inbox').then((m) => ({ Component: m.Page })) },
   // SCR-046 승인 업무
-  { path: 'cs/approvals', lazy: () => import(/* webpackChunkName: "scr-046" */ '@/pages/cs-approvals').then((m) => ({ Component: m.Page })) },
+  { path: 'cs/approvals', lazy: () => import(/* webpackChunkName: "scr-046" */ '@/pages/cs-approvals').then((m) => ({ Component: m.ConnectedPage })) },
+  { path: 'cs/approvals/:approvalId', lazy: () => import(/* webpackChunkName: "scr-046" */ '@/pages/cs-approvals').then((m) => ({ Component: m.ConnectedPage })) },
   // SCR-047 회차 취소 판정·일괄 환불
   { path: 'cancellations/:requestId', lazy: () => import(/* webpackChunkName: "scr-047" */ '@/pages/cancellation').then((m) => ({ Component: m.Page })) },
   // SCR-048 판매 승인
@@ -37,13 +41,28 @@ const shellScreens: RouteObject[] = [
   { path: 'partners', lazy: () => import(/* webpackChunkName: "scr-065" */ '@/pages/partners').then((m) => ({ Component: m.Page })) },
   // SCR-066 팬 조회
   { path: 'customers', lazy: () => import(/* webpackChunkName: "scr-066" */ '@/pages/customers').then((m) => ({ Component: m.Page })) },
+  { path: 'customers/:accountId', lazy: () => import(/* webpackChunkName: "scr-066" */ '@/pages/customers').then((m) => ({ Component: m.Page })) },
   // SCR-067 봇 판정 표본 검토
   { path: 'bot-review', lazy: () => import(/* webpackChunkName: "scr-067" */ '@/pages/bot-review').then((m) => ({ Component: m.Page })) },
   // SCR-068 공지 관리
   { path: 'notices', lazy: () => import(/* webpackChunkName: "scr-068" */ '@/pages/notices').then((m) => ({ Component: m.Page })) },
+  // SCR-073 알림 템플릿 관리
+  { path: 'notifications/templates', lazy: () => import(/* webpackChunkName: "scr-073" */ '@/pages/notification-templates').then((m) => ({ Component: m.Page })) },
+  { path: 'notifications/templates/:templateId', lazy: () => import(/* webpackChunkName: "scr-073" */ '@/pages/notification-templates').then((m) => ({ Component: m.Page })) },
   // SCR-059 관제 변형: 없는 주소
   { path: '*', lazy: () => import(/* webpackChunkName: "scr-059" */ '@/pages/system').then((m) => ({ Component: m.NotFoundPage })) },
 ];
+
+// 경로(정해진 주소만, 매개변수·없는 주소 빼고) → 그 화면 lazy. 같은 덩어리 이름이라 미리 부르면 이동 때 그 덩어리를 다시 받지 않는다
+registerScreenPreloads(
+  Object.fromEntries(
+    shellScreens
+      .filter((r): r is RouteObject & { path: string; lazy: () => Promise<unknown> } => typeof r.path === 'string' && !r.path.includes(':') && r.path !== '*' && typeof r.lazy === 'function')
+      .map((r) => [`/${r.path}`, r.lazy]),
+  ),
+  // 명령 화면 덩어리를 낮은 우선순위로(webpack 매직 주석 webpackFetchPriority, 같은 덩어리 scr-030)
+  () => import(/* webpackChunkName: "scr-030", webpackFetchPriority: "low" */ '@/pages/commands'),
+);
 
 const routes: RouteObject[] = [
   { index: true, element: <Navigate to="/dashboard" replace /> },

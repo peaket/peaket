@@ -12,14 +12,17 @@ export interface SourceTable {
 
 export const SOURCE_TABLES: readonly SourceTable[] = [
   { name: 'purchase_order', source: 'purchase', columns: ['id', 'account_id', 'event_id', 'status', 'amount', 'created_at'] },
-  { name: 'order_event', source: 'purchase', columns: ['order_id', 'seq', 'to_status', 'occurred_at'] },
+  // from_status: P4 발권 기한의 기준 시각을 가른다(결과 모름·입금 대기에서 온 승인 반영은 반영 시각 기준, W9-fix2 PRF-182)
+  { name: 'order_event', source: 'purchase', columns: ['order_id', 'seq', 'to_status', 'occurred_at', 'from_status'] },
   { name: 'order_item', source: 'purchase', columns: ['order_id', 'line_no', 'seat_id', 'ticket_id'] },
   { name: 'order_cancellation', source: 'purchase', columns: ['id', 'order_id', 'ticket_id', 'status'] },
   { name: 'seat_sale', source: 'purchase', columns: ['event_id', 'seat_id', 'order_id', 'status'] },
   { name: 'purchase_quota', source: 'purchase', columns: ['account_id', 'event_id', 'used', 'limit_count'] },
   { name: 'event_sale', source: 'purchase', columns: ['event_id', 'sellable_seats'] },
   { name: 'ticket_issue_job', source: 'purchase', columns: ['order_id', 'event_id', 'issue_due_at', 'created_at'] },
-  { name: 'payment', source: 'payment', columns: ['id', 'order_id', 'event_id', 'pg', 'amount', 'status', 'approved_at'] },
+  // order_kind: P3·P4는 TICKET 결제만 본다(굿즈·부가 상품 MERCH는 purchase 주문·발권이 없다). P1·P2·P6은 모든 결제(docs/verification.md §2.5, ADR-0299 결정 1)
+  { name: 'payment', source: 'payment', columns: ['id', 'order_id', 'event_id', 'pg', 'amount', 'status', 'approved_at', 'order_kind'] },
+  { name: 'payment_event', source: 'payment', columns: ['payment_id', 'seq', 'type', 'occurred_at'] },
   { name: 'payment_cancel', source: 'payment', columns: ['id', 'payment_id', 'amount', 'status', 'canceled_at'] },
   {
     name: 'settlement_statement',

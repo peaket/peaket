@@ -12,8 +12,10 @@ import { QrPattern, RotatingQR } from '@peaket/ds/RotatingQR';
 import { Stepper } from '@peaket/ds/Stepper';
 import { ProductionPoster } from '@/entities/production';
 import { cx } from '@/shared/lib/cx';
+import { InAppBrowserNotice } from '@/shared/ui/InAppBrowserNotice';
 import { PAST, T1, T2, T3, WALLET, walletView, type WalletState, type WalletView } from '../model/wallet';
-import { BoothReissue, CopyNoButton, GoButton, ReturnToPayerButton, ToastButton } from './WalletClient';
+import { WALLET_QR_SKELETON } from './qr-skeleton';
+import { BoothReissue, CopyNoButton, DeviceQrLazy, GoButton, OfflineBannerLazy, ReturnToPayerButton, ToastButton, type DeviceQrSnapshot } from './WalletClient';
 
 export interface WalletProps {
   state: WalletState;
@@ -33,12 +35,7 @@ export function Wallet({ state, path, dark }: WalletProps) {
 
   return (
     <>
-      {v.offline ? (
-        <div className="banner banner-offline banner-strip md:px-6 lg:px-8" role="status" id="off-msg">
-          <i className="ic ic-wifi-off" aria-hidden="true" />
-          <div className="banner-body">오프라인입니다. 마지막 동기화 {WALLET.lastSyncOffline} · QR은 그대로 표시됩니다</div>
-        </div>
-      ) : null}
+      <OfflineBannerLazy forceOffline={v.offline} fallbackLastSyncText={v.offline ? WALLET.lastSyncOffline : undefined} />
       <main className="page-main" id="main" tabIndex={-1}>
         <div className="col mx-auto w-full max-w-[1040px] gap-6 px-4 pt-5 pb-10 md:gap-7 md:px-6 md:pb-12 lg:gap-8 lg:px-8 lg:pt-8 lg:pb-16">
           <h1 className="t-xl lg:text-[32px] lg:leading-[42px]">마이 티켓</h1>
@@ -148,9 +145,38 @@ export function Wallet({ state, path, dark }: WalletProps) {
 
 const T1Title = T1.title;
 
+/** 오프라인 진입 때 IndexedDB에 남길 티켓 스냅샷(화면 목업 값, 서버 연결 단계에서 티켓 API 응답으로 바뀐다) */
+const T1_SNAPSHOT: DeviceQrSnapshot = { title: T1.title, whenText: T1.whenText, venueName: T1.venueName, seat: T1.seat, gate: T1.gate };
+const T3_SNAPSHOT: DeviceQrSnapshot = { title: T1.title, whenText: T3.whenText, venueName: T1.venueName, seat: T3.seat, gate: T3.gate };
+
 /** 카드 머리의 포스터(보드 .poster-sm, 휴대폰 48 · 태블릿 이상 56) */
 function Poster() {
   return <ProductionPoster art="lumen" size="sm" title="LUMEN" label={`${T1.title} 포스터`} className="w-[48px] shrink-0 md:w-[56px]" />;
+}
+
+/**
+ * QR 조각을 받기 전에 서버가 먼저 그리는 자리(R-563). QR과 같은 400px 높이를 잡아 layout shift를 막고,
+ * QR 모양 뼈대 그림을 첫 HTML data URI로 넣어 LCP가 그림 요청·폰트 교체에 기대지 않게 한다(BAT-177). 그림은 첫 JS에 들어가지 않는다.
+ */
+function DeviceQrFallback() {
+  return (
+    <div className="card-flat col items-center gap-3 px-4 py-7 text-center" style={{ minHeight: 400 }} aria-busy="true">
+      <span className="state-icon is-primary">
+        <i className="ic ic-phone" aria-hidden="true" />
+      </span>
+      <p className="t-md fw-b">입장할 때 쓸 휴대폰을 등록해야 QR이 나옵니다</p>
+      <p className="t-sm muted">등록한 휴대폰에서만 입장 QR이 만들어집니다. 공연장에 가져갈 휴대폰에서 등록하세요.</p>
+      <img
+        src={WALLET_QR_SKELETON}
+        alt=""
+        width={312}
+        height={156}
+        fetchPriority="high"
+        className="wallet-qr-skeleton w-full max-w-[312px] rounded-(--r-lg)"
+        style={{ height: 'auto' }}
+      />
+    </div>
+  );
 }
 
 /** 접힌 티켓 카드(CMP-028 wallet). flat이면 회색(환급됨·지난 공연) */
@@ -368,14 +394,25 @@ function FirstTicket({ v, go, path }: { v: WalletView; go: Go; path: string }) {
       <div className="md:grid md:grid-cols-[320px_minmax(0,1fr)] md:items-start md:gap-7 md:p-5 lg:grid-cols-12 lg:gap-x-6 lg:gap-y-6 lg:px-7 lg:pt-6 lg:pb-7">
         <div className="lg:col-span-5">
           {v.showQr ? (
-            <div className={cx('col items-center gap-3 px-px pb-[18px] md:p-0', mobileOnly)}>
-              <RotatingQR
-                label={`입장 QR, 티켓 ${T1.qrTicketId}, ${T1.seat}, 15초마다 바뀝니다`}
-                seed={17}
-                startTime={v.qrStale ? WALLET.nowStaleText : WALLET.nowText}
-                running={!v.qrStale}
-                stale={v.qrStale}
-              />
+            <div className={cx('col items-center gap-3 px-px pb-[18px] md:p-0', mobileOnly)} style={{ minHeight: 400 }}>
+              {v.qrStale ? (
+                // 'QR 15초 지남'은 디자인 미리보기다. 실제 기기 키가 없어도 보드와 같은 지난 QR을 그린다.
+                <RotatingQR
+                  label={`입장 QR, 티켓 ${T1.qrTicketId}, ${T1.seat}, 15초마다 바뀝니다`}
+                  seed={17}
+                  startTime={WALLET.nowStaleText}
+                  running={false}
+                  stale
+                />
+              ) : (
+                <DeviceQrLazy
+                  ticketId={T1.qrUuid}
+                  label={`입장 QR, 티켓 ${T1.qrTicketId}, ${T1.seat}, 15초마다 바뀝니다`}
+                  offline={v.offline}
+                  snapshot={T1_SNAPSHOT}
+                  fallback={<DeviceQrFallback />}
+                />
+              )}
               <QrHints />
             </div>
           ) : null}
@@ -396,6 +433,7 @@ function FirstTicket({ v, go, path }: { v: WalletView; go: Go; path: string }) {
                     </DetailLink>
                   </>
                 ) : null}
+                <InAppBrowserNotice next={`/my/tickets/${T1.id}`} />
                 {v.keyBtn ? (
                   <>
                     <p className="t-sm muted">등록한 휴대폰에서만 입장 QR이 만들어집니다. 공연장에 가져갈 휴대폰에서 등록하세요.</p>
@@ -417,6 +455,7 @@ function FirstTicket({ v, go, path }: { v: WalletView; go: Go; path: string }) {
               </span>
               <h4 className="t-lg">입장 QR은 휴대폰에서 등록하세요</h4>
               {v.keyRevoked ? <p className="t-sm">계정을 합치거나 티켓을 다시 받아 전에 등록한 입장 키가 폐기되었습니다. 다시 등록해 주세요</p> : null}
+              <InAppBrowserNotice next={`/my/tickets/${T1.id}`} />
               <p className="t-sm">
                 입장할 때 쓸 휴대폰을 등록해야 QR이 나옵니다. 공연장에 가져갈 휴대폰에서 피켓에 로그인하고 마이 티켓을 연 뒤 &apos;이 휴대폰을 입장용으로
                 등록&apos;을 누르세요.
@@ -424,10 +463,14 @@ function FirstTicket({ v, go, path }: { v: WalletView; go: Go; path: string }) {
               <p className="t-sm muted" id="d-why">
                 이 컴퓨터에 등록하면 공연 당일 휴대폰에서는 티켓을 다시 받아야 합니다. 다시 받기는 티켓당 24시간에 1번만 할 수 있습니다.
               </p>
-              <ToastButton className="btn btn-text" label={`${T1.seat}, 그래도 이 기기에 등록`} message="이 기기를 입장용으로 등록했습니다">
-                그래도 이 기기에 등록
-                <i className="ic ic-chevron-right" aria-hidden="true" />
-              </ToastButton>
+              {/* ( 그래도 이 기기에 등록 › ): 실제 등록 부품(늦게 싣는다)이 그린다. 누르면 이 기기에 키를 만들어 등록한다(ADR-0363 결정 10) */}
+              <DeviceQrLazy
+                ticketId={T1.qrUuid}
+                label={`입장 QR, 티켓 ${T1.qrTicketId}, ${T1.seat}, 15초마다 바뀝니다`}
+                offline={v.offline}
+                snapshot={T1_SNAPSHOT}
+                desktopProceedLabel={`${T1.seat}, 그래도 이 기기에 등록`}
+              />
             </div>
           ) : null}
 
@@ -448,7 +491,7 @@ function FirstTicket({ v, go, path }: { v: WalletView; go: Go; path: string }) {
                   </li>
                 ))}
               </ol>
-              <BoothReissue seat={T1.seat} showButton={v.boothBtn} initialOpen={v.consentOpen} nextHref={go('부스 코드(10분)')} />
+              <BoothReissue seat={T1.seat} showButton={v.boothBtn} initialOpen={v.consentOpen} nextHref={go('부스 코드(10분)')} ticketId={T1.qrUuid} />
               {v.boothLimit ? (
                 <NoticeBanner tone="danger" role="alert">
                   오늘은 부스 재발급을 더 요청할 수 없습니다(하루 3회)
@@ -739,8 +782,13 @@ function ReceivedOpen() {
         {facts(false)}
       </div>
       <div className="md:grid md:grid-cols-[320px_minmax(0,1fr)] md:items-start md:gap-7 md:p-5 lg:grid-cols-12 lg:gap-x-6 lg:px-7 lg:pt-6 lg:pb-7">
-        <div className="col items-center gap-3 px-px pb-[18px] md:p-0 lg:col-span-5">
-          <RotatingQR label={`입장 QR, 티켓 ${T3.qrTicketId}, 받은 티켓 ${T3.seat}, 15초마다 바뀝니다`} seed={29} startTime={WALLET.nowText} />
+        <div className="col items-center gap-3 px-px pb-[18px] md:p-0 lg:col-span-5" style={{ minHeight: 400 }}>
+          <DeviceQrLazy
+            ticketId={T3.qrUuid}
+            label={`입장 QR, 티켓 ${T3.qrTicketId}, 받은 티켓 ${T3.seat}, 15초마다 바뀝니다`}
+            snapshot={T3_SNAPSHOT}
+            fallback={<DeviceQrFallback />}
+          />
           <p className="t-sm muted px-[15px] text-center md:px-0">인터넷이 없어도 QR이 표시됩니다 · 화면 밝기를 올려 주세요</p>
         </div>
         <div className="col gap-3 border-t border-(--border) p-4 md:gap-[18px] md:border-t-0 md:p-0 lg:col-span-7">

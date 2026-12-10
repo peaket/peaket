@@ -1,0 +1,428 @@
+# 갈래 1 — 구간 끝 정리 목록
+
+- 2026-11-18 `docs/PROGRESS.md`의 같은 이름 절에서 옮겼다(ADR-0283 결정 1). 매 턴 읽는 PROGRESS를 가볍게 하려는 것이다. 갈래 1은 SEG 단계에서, 그 밖에는 이 목록을 고칠 때만 읽는다.
+
+- 새 맥락 리뷰의 중간·낮은 지적 가운데 그 단계에서 고치지 않은 것을 '단계 ID: 지적 한 줄(파일)' 꼴로 적는다(ADR-0190 결정 2).
+- F-09-6 구현 리뷰 IR096-05: 초대 수락 완료 유스케이스가 `recoveryCodesSaved`를 받지 않아 HTTP 컨트롤러 밖 호출은 보관 확인을 건너뛸 수 있다(identity `accept-admin-invitation.ts`, `admin-invitation.controller.ts`).
+- F-09-6 구현 리뷰 IR096-07: 메모리 관리 계정 저장소 `listRecoveryCodes`·`listPasskeys`가 동기 배열을 `as unknown as Promise`로 돌려준다. 고정 시험을 `await`로 고친 뒤 캐스트를 없앤다(identity `memory-admin-account-store.ts`).
+- F-09-6 구현 리뷰 IR096-08: 계획의 정본·기록이 빠졌다. identity §6·§12·§13, authz-matrix §6.1, devops §3·§4.4, data.md `admin_account`(0039 새 칸), ledger-notes, 이 파일의 RV-10·11a·11b·11d를 기록 커밋에서 맞춘다.
+- F-09-6 구현 리뷰 IR096-09: `HttpCorePromoterDirectory`의 404→false·2xx→true·그 밖 throw·`x-peaket-internal-token`을 보는 시험이 없다(ops `http-core-promoters.ts`).
+- F-09-6 구현 리뷰 IR096-10: Drizzle `markRemoved`·`expireInvites`가 `invite_step_*`·`invitation_accepted_at`을 지우지 않는다. 메모리 저장소와 짝을 맞춘다(identity `drizzle-admin-account-store.ts`).
+- F-09-6 구현 리뷰 IR096-11: 역할 변경 멱등 `#prior`가 대상 계정 감사에서 찾아 호출자 범위를 보지 않는다. guidelines §4의 '부른 계정 × 작업'으로 좁힌다(ops `admin-accounts.ts`).
+- F-09-6 구현 리뷰 IR096-12: 초대 수락 `beginTotp`가 주입된 시계를 넘기지 않아 `setTotpPending`의 `updated_at`이 `Date.now()`가 된다(identity `accept-admin-invitation.ts`).
+- F-09-6 시험 리뷰 잔여(RV096-06·09): 비밀번호 응답의 `Cache-Control: no-store` 미단언, 야간 이슈 시험이 따옴표 명령 치환·다음 줄 `then`을 받지 않는 낮은 잔여.
+- F-09-6 BAT-045 잔여(RV-10·11a·11b·11d): 세션 강제 종료 REST 재전송의 `already_done` 노출, 세션 브라우저·OS 빈 값, 지정 시각을 identity가 아니라 ops가 만듦, 승인 목록 `cursor` 무시.
+- F-09-6-t2(R-967)로 닫힘: IR096-04 잔여·05·07·08·09·10·11·12, RV096-06·09, BAT-045 RV-10·11a·11b, 두 파일 BOM. 위 해당 줄은 기록으로 남긴다.
+- F-09-6-t2 구현 리뷰 IR-01(낮음): DAST 미끼 점검에서 High 0건일 때와 docker 시간 초과일 때는 오류 글에 표준 오류 끝이 실리지 않는다(시험 먼저로 고칠 것, `tools/ci/scan-tools.mjs`).
+- F-09-6-t2 구현 리뷰 IR-02(낮음): ops 시험용 가짜 identity가 같은 종류 지정이 있어도 성공을 줘 ⑲-3이 운영에 없는 경로를 단언한다(`Fix-By: test`, `services/ops-svc/test/admin-support.ts`).
+- F-09-6 BAT-045 RV-11d: 승인 업무 목록이 `cursor`·`kind`를 무시한다 — SCR-046 승인 목록 기능 몫으로 넘김(F-09-6-t2 계획 판정).
+- F-09-6-t3(R-971)로 닫힘: F-09-6-t2 구현 리뷰 IR-01(High 0·시간 초과 때 오류 글의 표준 오류 끝).
+- F-09-6-t3 구현 리뷰 IR-01(중간): 같은 `--out` 폴더로 다시 돌리면 지난 실행의 `zap-decoy.json`·`zap.json`을 읽어, ZAP이 보고서를 못 쓴 실행에서도 미끼가 통과할 수 있다(CI는 대상마다 새 폴더라 일어나지 않음). 시험 먼저 — 옛 High 보고서를 둔 폴더에서 보고서를 쓰지 않는 가짜 docker로 DecoyError·대상 호출 0, 구현은 docker 전에 보고서 지우기(`tools/ci/scan-tools.mjs`).
+- F-09-6-t3 계획 감독에게 1: `zap-baseline.py`가 `-silent` 없이 돌아 실행마다 추가 기능을 올려 규칙 동작이 이미지 다이제스트와 따로 바뀐다. 추가 기능 판 고정은 새 묶음 후보.
+- PRF-136: 구매 세션 확인 경로(`StoredPurchaseSessions.advance`)의 좌석 Redis 메모리 부족 503이 `seat_lua_errors_total`에 세어지지 않는다(홀드·만료만 센다. 지표 script 라벨에 session이 없다, adapters/stored-purchase-sessions.ts).
+- PRF-136: queue-svc의 같은 대기표 다시 받기(ADMIT_LUA)가 자리 점수를 `ZADD XX GT 지금 + 5분`으로 올려, 시작된 세션도 최대 체류 끝 5분 안에 되풀이해 다시 받으면 자리가 최대 체류를 넘겨 산다(queue-svc adapters/admission-lua.ts. purchase-svc는 처음 최대 체류에 세션을 끝낸다).
+- PRF-135: 만료 반복의 BACKOFF와 경고 로그 간격을 단조 시계(`clock.monotonicMs()`)로 잰다(application/expiry-sweeper.ts, application/log-gate.ts, inventory.module.ts).
+- PRF-135: 회차 목록을 읽지 못한 틱도 `seat_expiry_ticks_total`에 센다(application/expiry-sweeper.ts `#tick`).
+- PRF-135: Redis의 WRONGTYPE(`bitmap`·`rel`·`ctl`·`idem`·`epoch` 키의 형 오류)도 `seatLuaErrorOf`가 `CORRUPT_KEY`로 센다(domain/lua-errors.ts).
+- PRF-135: 만료 Lua가 좌석마다 `TYPE`과 `HMGET`을 둘 다 부르는 것을 줄인다. S-T27을 다시 재는 PRF-220(측정 창 1)에서 같이 본다(adapters/expire-lua.ts).
+- PRF-137: 스냅샷·홀드 컨트롤러의 메모리 부족 경고 로그(`OOM_WARN_GATE`, 파드마다 1초에 한 줄)와 `queuePhase` 로그 칸을 단언하는 시험이 없다(inbound/snapshot.controller.ts, holds.controller.ts).
+- PRF-137: 시험 ID 접두가 정본과 어긋난 곳이 있다(seat-layout.test.ts의 `ST26_③_` 넓은 사용, 503 시험의 `NFR015_`). seat-hold.md §2가 'S-T35 ⑥'을 이진 본문 시험으로 인용하지만 ⑥은 부하 측정(PRF-220)이다.
+- PRF-137: `LayoutSeatMap`이 처음 읽을 때 5만 석 판 파일의 JSON 해석이 이벤트 루프를 수십 ms 막는다(워커 스레드나 쪼개 해석을 PRF-220 측정 뒤 본다. refresh는 표시(stamp)가 같으면 읽지 않는다).
+- PRF-137: 첫 홀드의 구매 세션 기록이 실패하면 둘째 홀드가 `firstHeldInSession` true로 보고된다(보조 기록이라 생긴다. 이 값을 지표에 쓰는 BAS-030에서 정한다).
+- PRF-137: 인증 가드가 내는 거절의 `no-store`를 purchase-svc의 Nest 미들웨어(app.module.ts)로 달았다. 다른 서비스도 필요하면 플랫폼으로 올린다.
+- PRF-138: 시작 사건 더하기를 다시 하는 재시도(`needsStarted`)가 이미 끝난 세션의 정리 색인 멤버를 `ZADD NX`로 되살릴 수 있다. 다음 점검이 GONE으로 빼고 종료 사건 뒤의 SESSION_STARTED는 같은 `eventKey`라 받는 쪽이 거르므로 해는 없다(adapters/purchase-session-lua.ts APPEND_SESSION_STARTED_LUA).
+- PRF-138: 시작 사건 더하기가 끝내 실패하고 같은 입장 토큰으로 다시 요청도 오지 않은 세션은 정리 색인에 없어 유휴 정리를 못 받는다(최대 체류까지 요청이 통과한다). Redis 장애가 겹쳐야 하는 경우라 설계로 두었다(입장 자리 5분 회수가 덮는다).
+- PRF-138: 점검 Lua(`SWEEP_SESSION_LUA`)의 `now >= idle` 경계는 Redis 시각을 시험이 정하지 못해 원문 글 단언과 메모리 쌍둥이 시험으로만 지킨다.
+- PRF-138: 만료 반복(`ExpirySweeper`)에도 `STOPPED` 결과를 단언하는 시험이 없다(session-sweeper.test.ts에는 더했다).
+- PRF-140 ①: 한도를 되돌리는 `greatest(used - n, 0)`가 `used < n`인 어긋남(손으로 고친 행 등)을 소리 없이 덮는다. 지표나 경고 로그를 단다(adapters/db/drizzle-seat-sales.ts #settle).
+- PRF-140 ①: 경합 결과를 되돌리는 표지 `Rollback`이 Error를 이어받아 경합마다 호출 스택을 만든다. 핫패스 비용을 재고 필요하면 스택 없는 표지로 바꾼다.
+- PRF-140 ①: `reserve`는 한도 행의 `limit_count`를 호출이 준 값으로 맞추므로, 옛 한도를 쥔 파드가 부르면 낮춘 한도를 도로 올린다. 결제 접수 Saga(PRF-160)는 한도를 회차 설정에서 그때그때 읽는다.
+- PRF-140 ①: 통합 시험 전체를 한 번에 돌리면 `seat-store.int.test.ts`의 만료 Lua 모양 시험(ST6)이 PostgreSQL 컨테이너 시험과 겹친 부하에서 100ms 마감으로 한 번 실패했다(혼자·다시 돌리면 통과).
+- PRF-141: 릴레이의 늘려 쉬기는 릴레이 전체에 걸려, 한 회차의 보내기 실패(시간 초과 10초)가 다른 회차도 최대 5초 늦춘다. 회차별 늘려 쉬기는 측정(PRF-220) 뒤 정한다(application/seat-stream-relay.ts #run).
+- PRF-141: 파티션 넘기기 동안 같은 좌석을 두 파드가 동시에 적재하면 부분 유일 위반(23505)이 날 수 있다. 같은 결과일 실패로 5회 다시 하다 풀리는데, 이 경우의 시험이 없다(adapters/db/drizzle-seat-hold-ledger.ts).
+- PRF-141: 우선 구매 보류(PRIORITY) 홀드의 Stream 칸(priorityGrantId)을 쓰는 Lua가 아직 없어 그 바꾸기는 시험하지 않았다. PRIORITY 홀드를 만드는 단계에서 시험을 더한다.
+- PRF-142: 실패 해제가 fence·exp·kind 칸이 빠진 홀드 Hash도 풀어 빈 칸의 RELEASED를 낸다(릴레이가 malformed로 넘기고 원장 행은 HELD로 남는다). 만료 Lua처럼 망가진 Hash는 건너뛰고 지표를 올린다(adapters/pin-lua.ts RELEASE_FAILED_LUA).
+- PRF-142: 묶기·실패 해제의 형이 틀린 키(PEAKET_CORRUPT_KEY)·지난 keepUntil(PEAKET_KEEP_UNTIL_PAST) 경로를 시험이 다루지 않는다(코드 읽기로만 확인).
+- PRF-143: 다시 만들기의 판매·원장 세 읽기가 한 시점이 아니다(트랜잭션 하나의 REPEATABLE READ 읽기로 묶으면 쌉니다, adapters/db/drizzle-seat-rebuild.ts).
+- PRF-143: 다시 만들기가 묶인 우선 구매 보류(PRIORITY) 판매 좌석을 kind FAN으로 되살린다(PRIORITY 홀드를 만드는 단계에서 함께 본다).
+- PRF-143: 판매 뒤 판매 제외석이 된 좌석은 좌석맵 판의 resolve가 주지 않아 다시 만들기가 넘긴다(byIndex로 찾는 길은 판매 행에 좌석 색인이 없어 없다).
+- PRF-150 ①: 진행성 검사(seat_live 17초 등)는 주 1회 전수 검사에서만 돌아, 명세를 고친 PR이 진행성을 깨도 다음 전수 검사까지 드러나지 않는다(짧은 진행성 검사는 PR 때도 TLC로 돌리는 방안, tools/spec-check/spec-check.mjs).
+- PRF-150 ①: 진행성 ②(접수한 결제는 판매나 실패로 끝난다)를 깨는 반례 변형이 없다(지금 변형은 ①만 살아 있음을 보인다). 시도 3개짜리 진행성 모듈은 큰 러너 묶음 후보다.
+- PRF-151: 재생 기록 12개가 모두 loseAll·rebuild를 relay보다 먼저 해, 원장 홀드·판매 좌석을 되살리는 다시 만들기와 K1~K3를 재생이 견주지 않는다('다시 만들기 앞에 relay가 있음' 목격 조건으로 기록을 더 낸다, spec-check traces).
+- PRF-151: 무작위 경합에서 같은 좌석·같은 한도를 두고 겹친 판매 예약이 40번에 0~3번이라 단언하지 않는다(집중 시험이 맡는다). 대기열 하네스와 patient·DUMP/RESTORE·#drive·decode가 겹친다(공용 시험 도우미 후보).
+- FND-160: CI에서 platform `test-int/keyed-consumer.int.test.ts`의 ST_T18 재조정 시험(처리 중에 소비자를 더 띄움)이 한 번 흔들렸다(두 번째 소비자가 받은 것 0, 2026-11-05 PR #5 첫 실행, 실패한 잡만 다시 돌려 통과).
+- 0.2.0 출시: 계약 깨짐 예외 승인 라벨 `breaking-approved`(docs/api/breaking/README.md)가 저장소에 없어 2026-11-05에 손으로 만들었다. Terraform(`infra/modules/github`)은 라벨을 관리하지 않는다(`github_issue_label`로 둘지 본다).
+- PRF-160: `order_event`를 쓰는 DB 역할에서 UPDATE·DELETE 권한을 빼는 일(ADR-0113 결정 2)은 서비스 DB 역할을 만드는 BAS-060·wbs 2.11에서 한다(지금 마이그레이션은 역할이 하나).
+- PRF-160: `db:generate`는 빌드된 `@peaket/platform`을 읽는다. platform 원본을 고치고 빌드하지 않으면 옛 표 정의로 마이그레이션을 만든다(낡은 빌드를 알아채지 못한다).
+- PRF-160: 전이 함수 밖 상태 SQL의 글 검사는 변수에 담아 이어 붙인 SQL·객체 변수로 넘긴 `.set()`을 여전히 놓친다(지연 제약 트리거가 커밋 때 막으므로 낮음).
+- PRF-160: `order_event` BRIN은 5년 뒤 보존 삭제가 시작되면 빈 자리 재사용으로 범위가 넓어질 수 있다(autosummarize만 켰다). 매일 검사의 실행 시간은 성능 장부(wbs 2.12.1)에서 잰다.
+- PRF-161: 본인확인 재확인의 대체 판정 때 끝난 로그인 세션 목록을 보지 못한다(control.sessions-terminated를 받아 채우는 소비자가 purchase-svc에 없다, ADR-0055).
+- PRF-161: 주문 생성 한 번의 왕복(Redis 약 7·DB 약 11·gRPC 2)을 더 줄일 곳: 가드와 쓰임새의 구매 세션 두 번 읽기, 가명 호출과 예매 제한 읽기 함께 돌리기(거절될 요청에도 가명 호출이 나가니 상한과 견줘서). 측정(성능 장부) 뒤에 정한다.
+- PRF-161: 좌석맵 판을 판매 설정 읽기와 홀드 확인에서 두 번 읽어, 그 사이 30초 갱신으로 등급 ID가 바뀌면 잠깐 가격 없음 500이 날 수 있다(추측).
+- PRF-161: 예매 제한 사본에 모르는 칸만 있는 키는 사본 없음으로 본다(HMGET 한 번만 쓴다).
+- PRF-162: 결제 접수 트랜잭션은 주문 행을 한 트랜잭션에서 세 번 고치고 왕복이 약 21번이다(주문·시도 읽기를 한 질의로, seat_gen·작업 행을 한 문장으로 줄일 수 있다). 측정 뒤 정한다.
+- PRF-162: 커밋된 멱등 기록 읽기(findCommitted)가 주문 생성·결제 접수에 같은 코드로 두 번 있다(공용 함수로 뺄 만하다).
+- PRF-165: 모든 판매 예약이 같은 seat_rebuild 회차 행을 FOR SHARE로 잡는다. 인기 회차에서 초당 수백 건이면 행 헤더 쓰기·MultiXact가 쌓일 수 있다(측정 뒤, 대안은 트랜잭션 단위 권고 잠금).
+- PRF-165: 승인 명령이 정해진 거절로 1시간 미뤄진 작업은 결과 당기기(PRF-171)가 맞출 때까지 RESERVED로 남는다. PRF-170에서 그 작업 행과 함께 정리한다. 넘긴 PRF-170은 끝났으나 정리한 근거를 찾지 못했다(2026-11-17 확인, 다시 본다).
+- PRF-165: 실행기가 요청 맥락을 node:async_hooks AsyncResource로 떼어 낸다. 플랫폼 도우미(storage.exit 같은 것)로 두고 추적 연결을 잇는 편이 낫다.
+- PRF-165: 0006의 CHECK 추가가 NOT VALID 없이 표 전체를 훑는다(지금은 표가 작다).
+- PRF-163: 닫힌 주문 과금 보류의 대상은 FAILED·EXPIRED·COMPENSATED다. REFUNDED 주문에 새 APPROVED가 오면 IMPOSSIBLE(SEV2)인데, 환불 뒤 다시 과금이라 SEV1로 올릴지 취소·환불 단계에서 정한다.
+- PRF-163: 커밋 뒤 구매 세션 일이 주문이 아니라 구매 세션 단위라, 한 세션에서 앞 주문(UNKNOWN)의 결과가 뒤 주문의 결제 중에 오면 세션을 끝내거나 Paying을 풀 수 있다(추측, 화면이 UNKNOWN 중 새 주문을 막는지 확인).
+- PRF-163: 보류 로그를 같은 사건·까닭 60초에 한 번으로 줄였지만 처리기가 몇 번째 시도인지 받지 못한다(플랫폼 KeyedHandler에 시도 수를 넘기면 마지막 한 번만 남길 수 있다).
+- PRF-166: 파드가 몰려 이벤트 루프 지연이 2초를 넘으면 25초 기다림 + 다시 읽기가 게이트웨이 27초를 넘을 수 있다(추측, P-T44 ④ 기준과 어긋남). 측정 뒤 여유(지금 1초)를 정한다.
+- PRF-166: 경로별 남은 시간 상한(@RouteDeadline)은 운영이 서비스 상한을 낮춰도 내려가지 않는다(docs/api/guidelines.md §5). 비상 때 낮추려면 장식자 값을 고쳐 배포해야 한다.
+- PRF-167: 묶기 Lua와 `pinned_at` 기록(`recordPinned`) 사이 DB 왕복 하나 동안 전체 유실·다시 만들기가 끼면 그 주문은 원장만 보고 되살려 K1이 그만큼 남는다(결과는 과금 없는 실패, application/order-saga.ts).
+- PRF-167: 판매 주문의 holdId·psid 읽기(`saleOrders`)가 주문 1,000개씩 왕복한다. 판매가 수만 석인 회차면 수십 번이라 다시 만들기 시간을 성능 장부에서 잴 때 같이 본다(adapters/db/drizzle-rebuild-orders.ts).
+- PRF-167: 판 번호가 바뀐 뒤에도 `pinned_at`이 남아 두 번째 전체 유실 때 그 주문 좌석이 7분을 더 가질 수 있다(K5 범위, 안전 문제는 아님, adapters/db/drizzle-saga.ts `recordPinned`).
+- PRF-164: API 파드마다 두 소비자가 보류 수 집계 질의를 30초마다 돌려 같은 지표를 내므로 파드끼리 더하면 N배가 된다. 경보·화면은 합이 아니라 최댓값으로 보거나 집계를 한 곳에서만 한다(src/consumers.ts, 플랫폼 heldEventCounts).
+- PRF-164: 릴레이 프로세스의 회차 목록이 폴더의 판을 모두 LayoutSeatMap에 올리고 빼지 않아, 지난 회차 파일이 쌓이면 메모리와 리더가 바뀐 뒤 첫 틱이 늘어난다(판매 종료 + 1시간이 지난 판은 메모리에서 빼기, adapters/seat-map-event-catalog.ts).
+- PRF-164: relay.ts는 SIGTERM 처리기를 startPurchaseRelay가 끝난 뒤 붙여, 그 사이 신호면 Lease를 놓지 못해 대기 복제가 12초를 기다린다. relay.ts·main.ts의 시작·종료 차례(소비자 시작 실패 종료 코드 1, SIGTERM 때 소비자 먼저)를 보는 시험이 없다.
+- PRF-164: 판매를 연 기록(seat_rebuild 행)을 남기는 운영 코드는 판매 열기를 부르는 LCH-080이 생길 때까지 없어, 그 전 회차는 전체 유실 뒤 손으로 행을 넣어야 다시 만들어진다(SeatRebuildMarks.markOpened).
+- PRF-161: orders-e2e의 201 시험이 조사용 가명 호출 50ms 한도에 기대어, 통합 시험 전체 실행의 부하에서 가끔 refMissing true로 실패한다(2026-11-05 한 번, 따로 두 번 통과, test-int/orders-e2e.int.test.ts).
+- PRF-168: 통합 시험 전체 실행에서 Redis 호출 마감 100ms 시간 초과가 매번 다른 시험 2~5개에서 난다(파일 34개가 동시에 컨테이너를 띄우고, 클러스터 모드 Valkey 묶음이 늘었다. 따로 돌리면 통과). 통합 설정의 동시 파일 수를 줄이거나 시험용 마감을 늘린다(vitest.integration.config.mjs).
+- PRF-168: 좌석을 쓰는 Lua마다 CLUSTER MYID 한 번과 chk 쓰기가 더해졌으니 S-T27(홀드 Lua 처리량)을 PRF-220(측정 창 1)에서 다시 잰다.
+- PRF-168: 접근 문자열에서 cluster 명령이 빠진 것을 시작 때 알아채는 확인(파드 준비 확인에서 노드 표지를 한 번 구하기)과, 운영에서 좌석 Redis가 단일 노드(standalone)면 시작을 거절하는 검사가 없다(복제본이 있는 비클러스터 주소면 장애 조치를 못 잡는다).
+- PRF-168: 쓰는 Lua가 올린 세대는 감시 반복이 bumps 차이로만 센다. 릴레이 리더가 바뀐 뒤 첫 확인은 기준만 잡아 그 사이 올린 수를 지표에서 놓친다(seat-epoch-watch.ts).
+- PRF-170: 실제 gRPC 채널과 차단기를 거친 업무 거절 코드(FAILED_PRECONDITION 등)가 차단기를 실패로 세지 않고 멈춤으로 가는지 함께 보는 시험이 없다(adapters/grpc-ticket-issue.ts, 차단기 판정은 platform CircuitBreaker).
+- PRF-170: ticket-svc가 몇 분 멈춰 큐 행이 수만 개로 쌓이면 ISSUE_DELAYED·기한 넘김·게이지 질의가 큐 표를 훑는다. 그때 1초 틱을 압박하면 data.md §5.1에 적은 부분 인덱스 둘을 더한다(성능 장부에서 잰다).
+- PRF-170: 발권 실행기 전용 풀(연결 4개)로 파드마다 DB 연결이 늘었다. 소비자 풀(4개)·핫패스 풀과 합친 연결 예산을 PgBouncer 배치(wbs 2.11.2)에서 함께 본다.
+- PRF-171: 결제 원장 상태가 ACCEPTED(승인 중)로 오래 이어지면 당기기가 5초마다 끝없이 묻는데 경보가 없다(얼마 뒤 무엇을 낼지 정본이 정해야 한다, application/payment-result-pull.ts).
+- PRF-171: 마이그레이션 0010 전에 접수돼 작업 행이 이미 지워진 주문(RESERVED·UNKNOWN·입금 대기)은 당기기 대상이 아니다. 운영 전이라 채우는 SQL을 두지 않았다(운영 데이터가 생기기 전에 없어도 되는지 배포 전에 본다).
+- PRF-171: payment-svc BatchGetPayments 서버가 없어 대역으로만 시험했다(PRF-180이 서버를 두면 계약 시험을 잇는다). 한 틱의 첫 묶음은 답을 본 뒤 다음 묶음을 잡아 실제 동시 요청은 3개까지다(상한 4개 안, 측정 창에서 본다).
+- PRF-172: 주문 저장소 조립(`DrizzleOrderExpiry`와 재고 다리)이 `main.ts`와 `relay-app.ts` 두 곳에 있다. 한 함수로 모은다.
+- PRF-172: P-T41의 사건 유실 시험은 세 고리가 모두 빠진 뒤 안전망이 끝내는 길을 한 번만 본다. 릴레이가 오래 멈춘 뒤 다시 켜진 경우(하루 넘은 주문이 정비 일로 넘어가는 길)를 끝까지 잇는 시험을 더한다.
+- PRF-172: 통합 전체를 돌리면 부하로 Redis 100ms 기한과 identity gRPC 50ms 기한 시험이 가끔 실패한다(한 파일씩은 통과, `identity-grpc.int` 46/46). 기한을 시험 설정으로 뺄지 정한다.
+- PRF-144: 판정 임대는 먼저 잡은 파드에 몰리고, 임대 시도가 파드 수 × 회차 수로 는다(회차 1,000이면 틱이 1초를 넘을 수 있다). 측정 창 1에서 `purchase_event_sale_tick_seconds`를 본 뒤 회차 해시로 파드를 나눈다.
+- PRF-144: SOLD_OUT을 쓰기 직전에 셈을 다시 읽지 않는다. 읽기와 쓰기 사이에 좌석이 돌아오면 다음 틱에 매진 풀림으로 회복되지만 그 사이 대기가 끝난다.
+- PRF-144: 결제 중 읽기를 가용 0인 등급이 있거나 다시 낼 때만 하면 초당 쿼리를 줄일 수 있다. 통합 시험은 실제 타이머 겹침·임대 만료·읽기 사이 커밋 차례를 보지 않는다(틱을 손으로 부른다).
+- PRF-180: 시험 빈 곳: 앞 트랜잭션이 열린 채 뒤가 기다리는 차례와 앞이 되돌려져 뒤가 만드는 차례를 강제하지 않는다, ConfirmPayment 200ms 안에 끝나는지 재는 시험이 없다, 처리 중인 호출이 있을 때의 종료를 보지 않는다.
+- PRF-180: 문장 시간 한도는 문장마다 걸려 INSERT 셋의 합이 남은 시간을 조금 넘을 수 있고 핫패스에 왕복이 한 번 는다. 측정 창에서 왕복 비용을 재서 정한다. 릴레이 정비 일 가운데 통계 스냅샷(`stat_snapshot`)을 payment DB에 언제 넣을지 정한다.
+- PRF-181: 시험 빈 곳: 실제 프로세스가 시뮬레이터로 승인까지 가는 길, `markSent`와 임대 끝난 잡기의 실제 동시 경합. 결과 반영 처리기는 decode까지만 잇는다(UNKNOWN 뒤 최종 결과 T12→T13은 PRF-182에서 끝까지 잇는다).
+- PRF-181: 원장 읽기가 계속 실패하는 행은 100ms마다 다시 잡혀 로그가 늘 수 있다(종료 유예는 W9-fix2 R-678이, 취소 어댑터의 JSON `code` 없는 4xx는 PRF-184가 고쳤다, 2026-11-17 확인).
+- PRF-182: 시험 빈 곳: 실제 코덱, 조회 중 SIGKILL, 호출이 간격보다 긴 겹침, 대량 적체. 잡기가 빈자리만큼(파드당 초당 16건 상한)이라 결제사가 빠를 때 끝나는 대로 채우면 더 빠르다. SKIP LOCKED는 SQL 글자 검사로만 잡힌다(동작 시험은 0건으로 끝나 빠뜨리지 못한다).
+- PRF-183: `PEAKET_PAYMENT_POD_COUNT`는 파드 수를 고정값으로 나눈다. 정본 값이 2(평시)·6(온세일 목표)·12(DB 예산 최대)로 갈려 12 [가정]로 뒀고, 6개만 띄우면 토큰 합이 초당 150건이라 300 TPS 피크에 못 미친다. wbs 2.12.1·4.6.1에서 값을 정하거나 실제 파드 수를 동적으로 읽는다.
+- PRF-183: `pg_quota_utilization_ratio`(observability.md)는 코드에 없다(어느 단계 몫인지 확인). 파드 합산 상한은 측정 창에서 잰다. 낮춘 상한의 회복 규칙은 PRF-200이다.
+- PRF-184: 실제 토스 응답 모양·API 버전 고정·`DEPOSIT_CALLBACK`의 `paymentKey`·웹훅 전송 ID의 뜻(공식 문서는 사건 ID를 쓰라고 한다)은 HOT-145·HOT-150에서 원문과 대조한다. `customerKey`를 누가 저장할지는 호출자가 생기는 단계에서 정한다. 넘긴 HOT-145·HOT-150은 끝났으나 실제 결제사 계정이 없어 대조하지 못했다(2026-11-17 확인, 계정이 생기면 본다).
+- HOT-140: 실제 포트원 동작은 HOT-145에서 대조한다: 카드 거절·기한 만료의 실제 응답, READY가 이어지는 건의 종결, 틀린 상점의 답, 웹훅 시크릿 형식과 재전송 `webhook-id`, 카드 거절이 502 → UNKNOWN → PG_ERROR로 집계되는 분석 범주. 넘긴 HOT-145는 끝났으나 실제 결제사 계정이 없어 대조하지 못했다(2026-11-17 확인, 계정이 생기면 본다).
+- HOT-145: 실제 결제사로 확인 못 한 것: 토스 가리는 규칙(바뀌면 같은 카드의 값이 갈린다, P-T50 ⑦), 포트원 `issuer` 실제 값과 마스킹 규칙, 웹훅 머리 이름·재전송 ID, 카드 거절의 실제 응답, READY 지속. 시험 빈 곳: 입금 대기 뒤 승인 경로의 연결값, `ALREADY_APPROVED`의 저장, `main.ts` 조립(글자 검사뿐). 실제 결제사 대조는 계정이 생기면 보고, 시험 빈 곳은 아직 남았다(2026-11-17 확인).
+- HOT-150: `deleteInBatches`의 복제 지연·CPU 멈춤은 재는 부품이 플랫폼에 없어 자리만 있다(운영에서는 아직 안 멈춘다). 시험 빈 곳: 풀 고갈의 429 → 503, `main.ts` 웹훅 조립과 종료 중 웹훅, 운영 구성(`allowSimulator` 거짓, 실제 토스 어댑터)의 통합 경로, 정비 DB 역할의 DELETE 권한. 토스 전송 ID는 공식 문서가 형식 검사를 말리지만 글자·길이만 묶었다(길이가 늘면 `invalid` 경보, 결제는 정기 조회로 확정).
+- HOT-151: 은행 코드를 이름으로 맞추지 않아 화면에 코드가 그대로 나온다(포트원은 열거값이라 모양도 다르다). 전 구간(HTTP·gRPC·화면) 시험이 없고 시뮬레이터 입금은 DONE과 통보가 동시라 통보 뒤 지연을 실물처럼 만들지 못한다. 토스 `dueDate`의 시간대는 공식 문서에 없어 KST [가정]이다.
+- HOT-152: 조회가 입금 대기라고 답한 뒤 커밋 전에 재입금 통보가 오면 `STATE_IGNORED`로 버려져 다음 조회가 새 기한까지 밀린다(창은 매우 좁다). 포트원 입금 오류 신호(`Transaction.VirtualAccountIssued`로 추정)와 발급만 된 가상계좌의 일반 취소는 문서로 확인하지 못했다. 티켓 서비스가 대역이라 VOIDED·키 폐기는 HOT-160에서 잇는다. `specs/payment.qnt`에 T21·입금 모델이 없다(PRF-210).
+- HOT-153: 온세일 일정 부품이 없어 운영에서는 대사가 꺼져 있다(그 부품이 생길 때 켠다). 릴레이 배포에 결제사 설정 환경 값이 없으면 그 결제사는 대사를 건너뛴다(배포 값이 생길 때 넣는다). 입금 확정 뒤 해시 보관 90일은 [가정]이다. 실제 포트원 거래 목록 모양은 확인하지 못했다. 전액 취소 닫기와 두 리더 겹침은 시험하지만 자정 경계의 실제 결제사 지연은 시험하지 못한다.
+- PRF-190: 시험 빈 곳: 파드 둘 사이의 전환 전파, `hot` 풀 프로필(통합 시험은 `general`), 실제 SDK의 복귀 쿼리와 기한 전달, 자정 근처 KST 경계. 재입금 불가 건은 재입금 안내 뒤에 실패 안내가 바로 이어진다(알림 단계에서 합친다). `pg_switch` 주기 읽기와 새 파드 준비 조건은 OPS-310이다.
+- PRF-191: 홀드가 풀린 뒤에도 시도를 만든다(정본대로, 만료 조건 ③이 주문을 40분 더 잡고 카드 인증 뒤 RESERVE에서 실패한다. 홀드 없음과 장애를 구분해 409로 답할지 정한다). 행동 신호 전송이 기동 때 연결 실패면 파드 수명 내내 버려질 수 있다. 텔레메트리 클러스터 주소 분리는 BAS-030이다. 실제 purchase↔payment 왕복 시험이 없다(가짜 gRPC 서버). 재생은 저장 응답이 아니라 `pinned_pg`로 값을 다시 만든다(guidelines §4에 예외로 적음).
+- PRF-192: 이그레스는 `enabled`가 환경 값이라 아직 어디서도 켜지지 않았고 공인 대역 전체다(호스트 단위는 앱과 wbs 0.4.2). 켤 때 Pod Identity 에이전트·앰비언트 메시·API 서버(릴레이의 Lease) 허용을 환경 값으로 넣어야 한다. queue-svc 엣지 `entry-viewer-request.js:151`의 `dependency-unavailable` 제목이 오류 목록과 다르다. 실제 차단을 보는 시험(V-T34)에 payment-svc가 없다.
+- PRF-200: 서킷 값(창 10초, 20건·50%, 5초)은 결제사 전용 값이 정본에 없어 공용 기본값이다. 시험 빈 곳: 진짜 차단기로 시험 호출이 멈추는 경우, 두 실행기가 함께 도는 반 열림, 표시 뒤 `reschedule` 실패.
+- PRF-201: 시험 빈 곳: 통합 시험이 일반 풀이라 회차 200개·핫패스 풀 대기를 보지 못한다(503의 남은 시간 문제는 HOT-070이 끝나 풀렸다, 2026-11-17 확인).
+- PRF-202: 로컬 관측 스택에 kube-state-metrics가 없어 `kube_pod_status_ready`를 잇는 PromQL을 가짜 응답으로만 시험했다. 실제 환경에 그 지표가 없으면 입력 없음이 되어 자동으로 다시 열리지 않는다(`deploy/local/observability.yaml`, 실제 PromQL을 한 번 돌려 본다).
+- PRF-202: Prometheus 주소는 저장소 밖 환경 값 파일에 넣어야 한다(local·ci 밖에서 없으면 payment-svc가 시작을 실패한다). NetworkPolicy의 API 서버·Prometheus 나감도 환경 값 몫이라 렌더 시험은 값 파일의 주석까지만 본다(배포 검사가 필요하다).
+- PRF-202: Lease 실패가 로그로 드러나지 않는다(`packages/platform/src/lease.ts`가 실패를 삼키고, 리더 아닌 파드와 구분되지 않는다). 판정자가 없는 상태는 `payment_entry_pause_judge_leader` 합이 0인 것으로만 보인다.
+- PRF-202: P-T43의 실제 11분 멈춤과 실제 쿠버네티스 Lease 판정자 교체는 Game Day G-05 몫이다. 이 단계 시험은 주입 시계·줄인 값·혼자 리더로 돌렸다.
+- 시범 묶음(R-438): 옮기기·되돌리기 Lua 200석이 이 PC에서 p50 1.6ms·p99 2.0ms로 S-T23 ⑥의 1ms [가정]을 넘는다(docs/review/pilot-purchase-path-perf.md, 좌석당 명령 약 7번). 측정 창에서 부하 아래 다시 재고, 그래도 넘으면 `FREEZE_BATCH_SIZE`나 좌석당 명령 수를 줄인다.
+- 시범 묶음(R-438): 결제 SDK 로딩 실패 `sdk_load_failed`가 콘솔 기록까지다(웹에 화면 관측 전송 경로가 아직 없다).
+- 시범 묶음(R-438): 포트원 결제창에 구매자 정보 `customer`를 아직 넘기지 않는다(서버가 보내지 않고, SDK 칸 이름은 openapi가 "연동 때 확인"으로 뒀다).
+- 시범 묶음(R-438): Valkey TIME에 묶인 `exp <= now` 1ms 경계는 틀린 구현 검사로 넣어 보지 못했다. purchase-svc 통합 시험 전체는 틀린 구현 검사 뒤 로컬에서 다시 돌리지 않았다(CI 몫).
+- CI 흔들림(214103ad, 실행 42707868451): 대기실 FE-T3 WebKit "T=0 두 호출(진입·입장 확정)과 대기열 파일 GET에 CORS 사전 요청(OPTIONS)이 없다"가 1.5분 만에 `page.evaluate: Target page, context or browser has been closed`로 실패했다가, 실패한 잡만 다시 돌려 통과했다. 대기실 코드는 바뀌지 않았다(tools/web-checks/queue-room/t0.spec.mjs).
+- CI 흔들림(c9ddbb9c, 실행 42697021230): 월렛 Lighthouse LCP 7,302ms가 한도 7,255ms(기준선 + 25%)를 넘었다가 다음 실행에서 통과했다. 월렛 화면은 바뀌지 않았다(tools/web-checks/budgets/lighthouse.spec.mjs).
+- BAT-020(PRF-203, R-448): 하위 결제사 불일치 SEV2 로그가 관측 표 쓰기 전에 나가, 쓰기가 실패하면 로그는 '뺐다'인데 어느 파드도 빼지 않는다(다음 관측 때 다시 쓴다).
+- BAT-020(PRF-203, R-448): 결제사 답의 `pgProvider` 값을 목록·길이로 검사하지 않고 DB·로그에 싣고, 중복 로그 막기 집합에 상한이 없다(상대가 인증된 포트원이라 위험 낮음).
+- BAT-020(PRF-203, R-448): 포트원형 시뮬레이터가 하위 결제사를 인증 때가 아니라 답할 때 다시 찾아, 표를 바꾸면 이미 인증한 결제의 답도 바뀐다. 시뮬레이터 프로세스는 채널 표 시작 옵션을 받지 않아 다시 띄우면 표가 빈다.
+- BAT-020(PRF-210, R-448): 결제 모델 기반 시험의 스케줄러 문을 `tx.insert`·`tx.select`가 지나지 않는다(차례가 한쪽으로 치우침. 지금 경합 쌍에서 닿는 것은 당기기 읽기뿐).
+- BAT-020(PRF-210, R-448): admission-ctrl 통합 시험이 queue-svc 소스를 가져오는데 CI `--affected` 타입 검사가 그 변경을 따라가지 않는다(purchase-svc는 이 묶음에서 늘 돌게 고쳤다).
+- BAT-020(R-448): 틀린 구현 검사에서 한 겹으로만 잡힌 것: 판 번호 조건(두 파드가 같은 판의 UPDATE를 겨루는 경우는 돌지 않음), 관측 불일치 조건·10,000ms 경계·관측 표 읽기 실패(단위 시험만). 결함 없이도 `payment-new-pause.int.test.ts`의 `P-T43_회차와 시작 시각을 돌려주고…`가 한 번 실패했다가 세 번 통과했다(부하 때 시각 의존으로 보임).
+- BAT-030(R-451): docs/verification.md §2.1 표는 명세 넷을 queue·seat·payment·entry로 적는데, 지금 목록은 entry가 없고(GAT-060 대기) seat_lifecycle이 있다(§2.6에만 나온다). 계획한 넷인지 지금 있는 것인지 문장을 나눈다.
+- BAT-030(R-451): 블로그 M1 글 제목·본문의 "티켓팅"을 용어집 §5.4 표기 "티케팅"으로 고친다(docs/blog/m1-v0-breaking-point.md).
+- BAT-022(PRF-215, R-458): 틀린 구현 표본에서 놓친 셋(합본 SIGTERM의 닫기 신호, 진입 시행이 모자랄 때 무효 합치기, purchase-svc 종료 차례)에 더한 시험은 소스 글을 읽는 시험이라 약하다. 실제 동작은 통합 시험이나 리허설에 경우를 더해 본다. 결과 모름을 끝 상태로 세던 결함(k6 시나리오)은 Docker가 필요한 k6 시험만 잡는다.
+- BAT-051(HOT-252, R-535): core-svc 내부 HTTP `GET /internal/v1/events/{eventId}/sale-config` 호출자 인증은 NetworkPolicy(wbs 0.4.4) 전제다. 운영 배포 때 purchase-svc만 받게 제한하고 `PEAKET_CORE_HTTP_URL` 값을 workloads에 넣는다.
+- BAT-051(HOT-252, R-535): `lst`는 게이트웨이가 서명 확인 뒤 넘기는 계약(seat-hold §2)이지만 purchase-svc에서 구매 세션 jti와 묶는 검사를 후속으로 더한다.
+- BAT-051(HOT-252, R-535): `payment-model` V-T40 확률 경합 시험이 한 번 흔들렸다. 재실행에서 통과했지만 흔들림 원인을 따로 본다.
+- W7-L1-roles-check(R-643, RV-04): 구현 커밋이 시험 설정 파일(`services/*/vitest*.config.mjs`의 include·exclude, 패키지 `package.json`의 시험 스크립트)을 바꿔 시험을 빼도 ⑤가 못 잡는다. 정본에서 시험 설정 파일을 시험 쪽으로 볼지 정한 뒤 시험 → 구현(tools/ci/roles-check.mjs).
+- W7-L1-roles-check(R-643, RV-06): 같은 Finding의 `Fix-By: test` 커밋이 시험 파일을 하나도 바꾸지 않아도(계획 파일만 고치거나 빈 커밋) 뒤의 `Fix-By: impl`이 통과한다. 지적마다 시험 쪽 커밋 하나 이상이 시험 파일을 바꿔야 하는지 정한다(tools/ci/roles-check.mjs).
+- W7-L1-roles-check(R-643): 바꾼 파일이 없는 `Fix-By: impl` 커밋(빈 커밋)이 '.md만 바꾼 구현 쪽 커밋'의 예외에 드는지 정본에 빈칸이 있다(docs/architecture.md §8.6 '합치기 전 역할 확인' 세부, tools/ci/roles-check.mjs).
+- W7-L1-roles-testonly(R-653, RV-02): `tools/web-checks/`의 시각 비교 기준 그림(`visual/__screenshots__/{chromium,webkit}/*.png`), 성능 예산 기준선(`budgets/js-baseline.json`·`lighthouse-baseline.json`), 시험 도우미(`visual/queue-room-states.mjs`·`budgets/pages.mjs`·`lib/*.mjs` 등)가 시험 파일 정의 밖이다. 시험만 묶음에서는 기준 그림 다시 찍기 같은 대표 일을 지나치게 막고, 코드 묶음에서는 구현 커밋이 기댓값을 바꿔도 못 잡는 구멍이다(tools/ci/roles-check.mjs).
+- W7-L1-roles-testonly(R-653, RV-03): 코드 묶음에서 마지막 verify 뒤에 `test` 커밋이 기존 시험의 단언을 바꿔도(느슨하게 해도) 다시 검증하지 않고 통과한다. 시험만 묶음은 같은 변경을 다시 검증받게 해 두 묶음의 선이 다르다(tools/ci/roles-check.mjs).
+- W7-L1-roles-testonly(R-653, RV-04): '절을 바꿨다'는 글이 다르기만 하면 되어, 빈 하위 제목 한 줄을 더하거나 다른 역할 커밋이 지운 '검증' 절 줄을 되살리는 것만으로 다시 검증 없이 마지막 verify를 세게 할 수 있다(tools/ci/roles-check.mjs).
+- W7-L1-roles-testonly(R-653, M-09): 종류를 가를 때 doc을 `Batch-Kind`보다 먼저 보는 틀린 구현을 시험이 못 잡는다. `Batch-Kind: test-only`인데 plan·doc·review뿐인 묶음이 문서 묶음으로 보여 검증 없이 통과한다. RC-55에 묶음 줄 종류 `시험만`과 까닭의 `doc`을 보는 단언이나 새 사례를 더한다(tools/ci/roles-check.test.mjs).
+- W7-L1-roles-testonly(R-653): RC-71('절 비교는 그 커밋의 첫 부모와 한다')의 사례가 첫 부모와 범위 base를 가르지 못한다(그 틀린 구현 M-28은 RC-67·RC-70이 잡는다). 첫 verify가 '검증' 절을 채운 뒤 둘째 verify가 다른 절만 고치는 사례를 더한다(tools/ci/roles-check.test.mjs).
+- W8-L1-roles-implfirst(R-662, M-29): 밝히는 때를 가장 이른 `Batch-Order` plan이 아니라 가장 늦은 것과 견주는 틀린 구현을 시험이 못 잡는다. 두 plan 커밋이 첫 impl·test의 앞과 뒤로 갈리는 사례가 없다. RC-80에 'plan(`Batch-Order`) → impl → test → plan2(`Batch-Order`) → review → verify는 통과' 사례를 더한다(tools/ci/roles-check.test.mjs).
+- W8-L1-roles-implfirst(R-662, M-30): 정방향 시험 쪽 커밋이 막힌 경로를 첫 하나만 찍는 틀린 구현을 시험이 못 잡는다. 한 커밋에 막힌 경로가 둘인 사례가 없다. RC-76에 '한 test 커밋이 `services/a/src/y.ts`와 `package.json`을 함께 더함 → `[코드 경로]` 두 줄' 사례를 더한다(tools/ci/roles-check.test.mjs).
+- W8-L1-roles-implfirst(R-662, RV-01): 시험만·문서 묶음의 plan 커밋에 틀린 `Batch-Order`(값 틀림·둘)가 있으면 `[꼬리말]`과 함께 `[구성] … Batch-Order를 달지 않는다` 줄이 더 나온다. 계획 1의 1 '`[꼬리말]` 실패가 난 꼬리말은 밝힌 것으로 세지 않는다'와 어긋난다(끝 코드는 같다). RC-79에 틀린 값·둘 사례를 더한 뒤 충돌을 바른 꼬리말로만 보거나, 계획·§8.6을 '충돌은 값과 상관없이'로 고친다(tools/ci/roles-check.mjs, docs/architecture.md §8.6).
+- W8-L1-roles-implfirst(R-662, RV-02): ⑤의 시험 파일 정의 `isTestPath`가 넓어 폴더 마디 `test`·`e2e` 아래면 `deploy/charts/…/test/values-prod.yaml`·`services/a/src/test/helper.ts`도 시험 파일로 본다. 정방향 시험 쪽 커밋과 시험만 묶음이 배포·제품 트리 아래 시험 폴더의 시험 이름 아닌 파일을 바꿀 수 있다. `deploy/`·`infra/`·`.github/` 아래를 뺄지 정한다(tools/ci/roles-check.mjs).
+- W8-L1-roles-implfirst(R-662): 다른 묶음 리뷰의 지적을 받아 이 묶음에서 고치는 리뷰 반영 커밋을 나타낼 꼬리말이 없다(BAT-060은 감독 예외로 넘긴 사례). 지적이 온 묶음을 밝히는 `Finding-From: <묶음 ID>` 꼬리말을 둘지와 roles-check가 그것으로 무엇을 볼지 정한다(tools/ci/roles-check.mjs, docs/architecture.md §8.6).
+- W8-L1-roles-implfirst(R-662): 정방향 묶음 계획 파일의 '시험 결과' 절(구현 위에서 시험이 모두 통과했는지, ADR-0281 결정 2)을 `[계획 파일]` 필수 절로 할지 정한다. 지금은 사람이 본다(계획 파일 1의 6과 6 '기계로 보지 않는 것', docs/review/plans/W8-L1-roles-implfirst.md, tools/ci/roles-check.mjs).
+- BAT-055(R-665, RV-06): partner-api CORS의 `X-Requested-With`와 scanner-api의 `WWW-Authenticate`는 들어갔다(2026-11-17 확인). 남은 것: 다섯 호스트의 노출·허용 머리 목록이 정본(guidelines §9)과 같은지 전체를 대조한다(deploy/gateways/gw-partner.yaml, gw-scanner.yaml).
+- BAT-055(R-665, RV-10): gw-fan에 `www`의 `/_t/*` 라우트가 없고, 게이트웨이가 CloudFront의 `X-Peaket-App`을 늘 `web`으로 덮어 partner·console·scanner 화면 지표가 web으로 셈해진다. 텔레메트리 입구 단계에서 고친다(deploy/gateways/gw-fan.yaml).
+- BAT-055(R-665, RV-15): `Vary: Origin`을 CloudFront 뒤 넷의 모든 응답에 붙인다. 정본은 쿠키를 받는 API에만 둔다. CDN 캐시(`queue-files`·www 화면)의 캐시 키·적중률에 닿는지 HOT-450에서 확인한다(deploy/gateways/gw-fan.yaml·gw-partner.yaml·gw-ops.yaml·gw-queue.yaml).
+- BAT-055(R-665, RV-20): 리스너에는 들어왔지만 `Host`가 어느 라우트 호스트와도 맞지 않는 요청은 Lua가 돌지 않아 그 접근 로그 줄에 위조 끝단 머리가 남을 수 있다(CloudFront·NLB 전제로 닿기 어렵다). kind 시험을 두거나 남는 차이로 적는다(deploy/gateways/*.yaml).
+- BAT-055(R-665, RV-21): gw-fan 구매 경로가 core-svc 쪽 정규식보다 앞서는 까닭이 '정규식끼리는 긴 쪽이 앞'이라는 정렬뿐이고, 정본 문장의 '정규식 라우트가 있는 호스트'에 `partner-api`가 빠졌다. HOT-410 생성기가 겹치는 경로를 검사한다(deploy/gateways/gw-fan.yaml, docs/infra.md §4.1 '호스트와 내부 경로').
+- BAT-055(R-665, RV-22): web·partner `instrumentation.ts`의 `catch`가 끝내기 함수를 얻으려고 같은 모듈을 다시 가져와, 처음 실패가 그 모듈 가져오기였다면 프로세스를 끝내지 못한다(apps/web/instrumentation.ts, apps/partner/instrumentation.ts).
+- BAT-055(R-665, RV-23): 계획 파일에 `### 13.`이 둘이다('고른 Envoy Gateway 판'과 '리뷰 반영')(docs/review/plans/BAT-055.md).
+- BAT-055(R-665, RV-24): `exitAfterStartupFailure`가 '서버 안인가'를 Next.js 내부 환경 값 `__NEXT_PRIVATE_ORIGIN`으로 가른다. 판을 올려 이름이 바뀌면 조용히 끝내지 않게 된다(실패에 열림). 가르는 법을 정하거나 Next.js 판 올림 때 boot 시험을 꼭 돌리는 규칙을 적는다(packages/platform/src/telemetry-app-server.ts).
+- BAT-055(R-665, RV-26): VF-02 정적 시험이 '쿠키 인증 쓰기 라우트'를 jwt가 쿠키를 읽는 라우트로 골라, 공개 쓰기 라우트(gw-fan 토큰 갱신, gw-partner·gw-ops `/auth/*` POST)의 csrf를 떼는 결함을 라우트 단위로 보지 않는다(deploy/gateways/test/gateways.test.mjs).
+- BAT-055(R-665, RV-27): gw-queue 프록시 설정(`peaket-proxy-queue`)이 공통 것의 손 사본인데 `filterOrder`·원본 확인 환경 값·`allowedEnvVars`를 두 벌이 같게 갖는지 보는 정적 시험이 없다. BAT-060과 함께 본다(deploy/gateways/00-common.yaml, deploy/gateways/test/gateways.test.mjs).
+- BAT-055(R-665, RV-28): partner-api CORS `allowHeaders`에 결제사 웹훅 서명 머리 일곱이 들어갔다(브라우저가 부르지 않는 작업). 정본 줄(guidelines §9)에 '브라우저가 부르지 않는 작업은 뺀다'를 더하고 BAT-060 생성기에서 라우트마다 채운다(deploy/gateways/gw-partner.yaml).
+- BAT-055(R-665, RV-30): 추적 경계의 경로 쿼리 떼기가 앞 글자가 시작·빈칸·따옴표·`(`일 때만 돈다. `=`·`:`·`,` 뒤의 경로, 상대 경로, `https?` 밖 scheme 주소의 쿼리는 남는다(packages/platform/src/trace-boundary.ts `PATH_WITH_QUERY`).
+- BAT-055(R-665): web `POST /demo/pg-simulator/authenticate`는 출처 확인이 없어, 데모 환경에서 다른 사이트가 이 경로를 부르게 할 수 있다(local·ci·demo에서만 열림)(apps/web/app/(request)/).
+- BAT-055(R-665, U04b): 브라우저 추적 값이 틀린 꼴이면 `traceparent`로 물러나는 결함을 잡는 단위 사례가 없다. 두 층 모두 놓친 틀린 구현 가운데 남은 하나다(게이트웨이가 바깥 `traceparent`를 지워 운영에서는 둘이 함께 오지 않는다)(packages/platform/src/telemetry-app-server.ts).
+- BAT-055(R-665, U15): Envoy Gateway 설치 주소에 판 칸이 든다는 단위 단언이 없다. 지금은 kind 설치의 해시 대조가 막는다(tools/local/cluster.mjs).
+- BAT-055(R-665, W7-SEC-05): 운영 정의가 프록시 이미지를 적지 않아 컨트롤러 기본값(태그)을 쓴다. 다이제스트를 단 이름과 정적 시험 한 줄을 더한다(deploy/gateways/00-common.yaml `envoyDeployment.container`).
+- BAT-055(R-665, W7-SEC-06): 원본 확인 값 Secret이 `optional: true`라 운영에서 빠뜨리면 `ja4`·`asn`·`edgeBotLabels`·`x-peaket-arrival`이 소리 없이 늘 빈다. `optional: false`나 원본 확인 실패 수 지표를 정한다(deploy/gateways/00-common.yaml).
+- BAT-055(R-665, W7-CON-03): 원본 확인 두 값이 프록시 환경 값이라 Secret을 바꿔도 떠 있는 파드에 닿지 않는다. 교체 차례(Secret 고침 → 프록시 다시 띄움 → CloudFront 값 바꿈 → 옛 값 지움)를 정본에 적는다(deploy/gateways/00-common.yaml, tools/local/gateway-objects.mjs).
+- BAT-055(R-665, W7-CON-04): 프록시 Deployment가 게이트웨이마다 복제 1이고 HPA·PDB·영역 고르게 놓기가 없다. 배포 단계 HOT-450 전에 꼭 고친다(deploy/gateways/00-common.yaml `peaket-proxy`).
+- BAT-055(R-665, W7-CON-05): 검색 IP 한도가 IPv6를 주소(/128)마다 세어 주소를 바꿔 가며 보내면 한도가 걸리지 않는다(identity는 /64로 묶음). BAT-056 측정과 함께 정한다(deploy/gateways/gw-fan.yaml). BAT-056 관찰(2026-11-18, 성능 장부 `2026-11-18-bat056-ms-ip-v6-64`): 같은 /64 안 주소 100개가 429 0건 — 지금 모양으로는 걸리지 않음을 확인했다.
+- BAT-055(R-665, W7-CON-06): identity-svc가 멈췄을 때 게이트웨이의 공개키 묶음 다시 읽기 동작(마지막 키를 계속 쓰는 것 밖의 다른 점)을 정본과 운영 확인 표에 맞춘다(deploy/gateways/gw-*.yaml `remoteJWKS`).
+- BAT-055(R-665, W7-CON-07): 요청 중의 Lua 실행 오류는 Envoy가 오류 수만 세고 요청을 그대로 넘긴다(열림). 운영 확인 표와 경보를 정한다(deploy/gateways/00-common.yaml `envoy_on_request`, docs/infra.md §4.1 '운영 확인').
+- BAT-055(R-665, W7-CON-08): `cluster.mjs gateways`가 컨트롤러가 받지 않은 정의를 찍기만 하고 종료 0이라 CI가 그 실패를 보지 못한다(tools/local/cluster.mjs, .github/workflows/ci-kind.yml).
+- BAT-055(R-665, W7-CON-09): identity test-int '한 계정에 동시에 온 시도 10개'가 172개 가운데 한 번 흔들렸다(두 번 다시 돌려 통과). 경합 결함이 아니라 시험 가정(Redis 명령 시간 상한 100ms) 탓으로 판단했다. 시험의 시간 가정을 고친다(services/identity-svc/test-int/admin-login.int.test.ts, packages/platform/src/redis.ts).
+- BAT-055(R-665, W7-COR-03): Envoy가 span을 게이트웨이 수집기 Service로 바로 보내 꼬리 표본의 'trace ID 기준 같은 수집기 복제' 전제와 어긋날 수 있다(확인 필요)(deploy/gateways/00-common.yaml `tracing.provider.backendRefs`).
+- BAT-055(R-665, W7-COR-05): 정적 시험이 요청의 라우트를 고르는 규칙(Exact > PathPrefix > 정규식)이 Envoy Gateway(Exact > 정규식 > PathPrefix)와 반대다. BAT-060 생성기 대조와 함께 본다(deploy/gateways/test/gateways.test.mjs `pathScore`·`routeFor`).
+- BAT-055(R-665, W7-COR-07): `web` 범위 규칙의 platform 모듈 목록에 `deadline.ts`가 실행 때 가져오는 `problem.ts`가 빠졌다. 손 목록이라 사슬이 바뀌면 또 빠진다(tools/ci/changes.mjs).
+- BAT-055(R-665, W7-COR-08): 정본은 출처 확인 필터가 'Origin이 없으면 403'이라 적지만 Envoy 필터는 Origin이 없으면 Referer로 견줄 수 있다(확인 필요). Q-T41 ⑤ 판정이 여기에 기댄다(docs/architecture.md §4 'CSRF 확인 규칙', tools/local/e2e/gateways.e2e.mjs).
+- BAT-055(R-665, W7-COR-09): boot 단계 주석이 'partner(next start)'인데 VF-11 뒤 partner도 standalone이다(.github/workflows/ci-web.yml).
+- BAT-055(R-665, W7-WIR-02): 라우트를 ops-svc로 돌리는 일은 BAT-060이 하고, ticket-svc의 옛 받는 층(`ops-scanner-devices.controller.ts`)을 지우는 일이 남는다(services/ticket-svc).
+- BAT-055(R-665, W7-WIR-07): Lua가 교차 출처 필터보다 앞에서 직접 답해 `typ` 401·`/internal/` 404에 `Access-Control-Allow-Origin`이 없다. 화면의 '401이면 한 번 갱신'이 그 401을 네트워크 오류로 받는다(deploy/gateways/00-common.yaml `filterOrder`·Lua 직접 응답).
+- BAT-055(R-665, W7-WIR-08): 게이트웨이 Problem 본문은 BAT-060(HOT-410)이 하고, 대기실이 `type` 없는 입장 확정 403을 '다른 곳에서 이미' 화면으로 끝내는 화면 쪽 처리가 남는다(apps/web/queue-room/src/live/controller.ts).
+- BAT-055(R-665, W7-WIR-10): 소비자 웹의 후기 운영자 조치가 `ops-api`를 쿠키와 함께 불러 gw-ops 허용 출처(`console` 하나)에 늘 막힌다(운영 빌드에서는 켜는 호출자가 없음)(apps/web/src/widgets/reviews/ui/ReviewModerationActions.tsx).
+- BAT-055(R-665, W7-WIR-11): 화면 코드에 `traceparent`를 싣는 브라우저 계측이 없어 운영의 `x-peaket-browser-traceparent`는 늘 비고 V-T31 ②의 링크 길이 쓰이지 않는다. 텔레메트리 입구 단계와 함께 본다(deploy/gateways/gw-fan.yaml, apps/web/src).
+- BAT-055(R-665): 검증이 제안한 시험 둘을 더한다. ① Lua `direct_headers`와 `HTTPRouteFilter` `directResponse.header`마다 HSTS·nosniff·기본 CSP가 있다는 정적 시험(지금은 `lateResponseHeaders`와 겹친 가드라 하나만 빠지면 kind가 못 본다) ② 따옴표 쿠키 안의 맞는 at+jwt 토큰은 통과한다는 kind 되돌림 가드(deploy/gateways/test/gateways.test.mjs, tools/local/e2e/gateways.e2e.mjs).
+- BAT-055(R-665, W7-L1-roles-check R-643에서 넘어옴): kind 클러스터 이름을 고르는 `PEAKET_CLUSTER`(기본 `peaket`)를 BAT-055가 더했으나 그 시험이 없다(tools/local/cluster.mjs).
+- BAT-055(R-665): platform O-T37 스캐너 가드 시험이 한 번 흔들렸다(다시 돌려 통과). 원인을 따로 본다(packages/platform/test/scanner-auth.test.ts).
+- BAT-055(R-665): queue-admission §2 순서도는 로비 참가(`POST /lobby-participants`)에서 게이트웨이가 `ticket:buy`를 확인한다고 그리지만, 게이트웨이 정본(docs/infra.md §4.1 '토큰 확인과 인가')과 구현은 `ticket:buy`를 대기열 진입·입장 확정과 구매 경로에 둔다. 어느 쪽에 맞출지 정한다(docs/features/queue-admission.md, deploy/gateways/gw-queue.yaml).
+- BAT-060(R-666, RV-06): 라우트 생성기가 다섯 API 호스트와 손으로 두는 호스트(`www`·`queue-files`) 어디에도 속하지 않는 계약 경로(경로 `servers`의 호스트 오타, `x-peaket-gateways` 규칙 빠짐)에서 멈추지 않아 라우트 없이 지나간다(운영에서는 404). '생성기가 멈추는 경우'에 더하고 호스트 오타 사본이면 2로 끝나는 단위 시험을 둔다(tools/ci/gateway-routes.mjs, docs/infra.md §4.1).
+- BAT-060(R-666, RV-08): 운영에도 쓰는 컨트롤러 설정이 레이트 리밋 서비스·`shutdownManager` 이미지를 태그로만 적는다. BAT-055 W7-SEC-05와 함께 다이제스트를 단 이름으로 고친다(deploy/gateways/controller/envoy-gateway.yaml).
+- BAT-060(R-666, RV-09): 경로별 시간 상한으로 게이트웨이가 만드는 504(와 502)가 Problem이 아니라 Envoy 기본 글 본문이다. '게이트웨이 오류의 Problem' 상태 목록에 502·504를 더할지 정하고 다섯 게이트웨이 정적 시험을 둔다(docs/infra.md §4.1, deploy/gateways/gw-*.yaml `responseOverride`).
+- BAT-060(R-666, RV-10): 429 `Retry-After`를 요청 머리 `X-User-Id`가 있으면 60, 없으면 1로 고른다. 토큰으로 세는 로컬 한도(대기열 진입 단말당·gw-ops 계정당)를 거는 단계의 지시문과 infra §4.1 확인 줄에 'Retry-After 고르기를 다시 본다'를 적는다(deploy/gateways/gw-*.yaml).
+- BAT-060(R-666, RV-11): 한 경로를 메서드로 나눈 곳(`/v1/orders`, 후기 두 경로)에서 `OPTIONS` 맞춤이 두 라우트에 겹친다. 겹친 `OPTIONS` 라우트들의 CORS가 같다는 정적 시험을 두거나 `OPTIONS`를 한 라우트에만 넣는다(tools/ci/gateway-routes.mjs, deploy/gateways/gw-fan.routes.yaml).
+- BAT-060(R-666, RV-12): `/v1/tickets/{ticketId}/addons`(POST·GET)를 처리할 서비스(core-svc shop인지 ticket-svc인지)를 docs/architecture.md §3.1에서 정한다. 처리기가 아직 없는 작업의 백엔드는 원천 앞부분의 추정이고, 처리기가 생기면 '백엔드 대조'가 잡는다(deploy/gateways/test/route-contract.test.mjs).
+- BAT-060(R-666, RV-17): 묶은 정규식(`peaket.io/match: merged`)의 갈래 수·길이 상한을 보지 않아, 경로가 늘면 `--check`는 통과하고 배포에서 Envoy가 설정을 거절할 수 있다. 상한 [가정](예 32)을 넘으면 2로 멈추고 infra §4.1 '생성기가 멈추는 경우'에 적는다(tools/ci/gateway-routes.mjs `mergeMatches`).
+- BAT-060(R-666, RV-18): Lua가 내는 `/internal/` 404에 `X-Trace-Id`가 없고, 응답 고치기에서 404를 뺀 뒤 라우트를 거치지 않는 Envoy 자체 404(모르는 호스트 등)는 기본 본문일 수 있다(kind에서 보지 않음). D-T43 ①의 '없는 경로 404'에 넣을지 정한다(deploy/gateways/00-common.yaml).
+- BAT-060(R-666, S12·D20): TRACE 라우트의 '원천 앞부분마다의 정규식'은 동작을 바꾸지 않는다(kind에서 모든 경로 맞춤 둘만 남겨도 TRACE가 모두 405). 정본 문장을 '모든 경로 맞춤 둘'로 줄이고 생성기에서 그 줄을 뺄지 정한다(낮음)(docs/infra.md §4.1 '호스트와 내부 경로', tools/ci/gateway-routes.mjs).
+- BAT-060(R-666, D15): kind의 로컬 덧씌우기가 모든 백엔드를 대역 하나로 바꿔 백엔드 차이를 kind가 보지 못한다(정적 '백엔드 대조'만 지킨다). 원래 백엔드 이름을 요청 머리로 대역에 넘겨 W7-WIR-01·W7-WIR-03 K 시험이 단언하게 하거나, 시험 이름의 '(identity-svc 자리)'를 뺀다(tools/local/gateway-objects.mjs, tools/local/e2e/gateway-routes.e2e.mjs).
+- BAT-060(R-666): D-T50 ⑤ 판정 칸의 '주문'은 주문 읽기 셋이 gw-fan-api로 옮겨(W7-COR-04) 계정당 한도가 붙으므로 지금은 '주문 만들기·결제(gw-fan-buy)'만 맞다. 판정 칸 문구를 고친다(docs/devops.md §14 D-T50).
+- BAT-060(R-666): 다음 Docker 차례에 다시 볼 것 둘: D17(VF-D17로 상태를 먼저 단언하게 고친 W7-CON-02 K 시험에 결함 S15(결제 상태 27초 상한 지움)를 넣어 새 실패 글을 본다), D4(컨트롤러 설정 `rateLimit.failClosed: true` 판 V22b를 넣고 `cluster.mjs gateways`를 다시 돌려 kind `D-T50 ③`이 실패하는지 본다)(tools/local/e2e/gateway-routes.e2e.mjs, tools/local/e2e/gateway-limits.e2e.mjs).
+- BAT-060(R-666, RV-16): roles-check가 재현 시험이 이미 있는 시험인 지적(RV-01, 재현은 앞서 실패한 kind D-T42 ④·D-T43 ①)을 받는 길이 없어 `Fix-By: impl` 앞에 `Fix-By: test`가 없다는 `[차례]` 실패를 감독 예외로 남겼다. 예: plan 커밋에 `Finding`과 기존 시험 이름을 적으면 그 지적의 시험 먼저로 센다(tools/ci/roles-check.mjs, docs/architecture.md §8.6).
+- BAT-060(R-666, RV-16): roles-check가 다른 묶음 리뷰에서 넘어온 지적(BAT-055 웨이브 끝 리뷰 → BAT-060)을 받는 길이 없어 '첫 review-fix가 첫 review·verify보다 먼저'라는 `[차례]` 실패를 감독 예외로 남겼다. 넘겨받은 지적의 review 커밋을 가리키는 꼬리말 같은 길을 정한다(tools/ci/roles-check.mjs).
+- BAT-060(R-666): roles-check의 `[구성]` 검사가 review·verify 커밋이 웨이브 끝 관점 리뷰(docs/review/measurements/W*-lane*-review-*.md)·브라우저 확인(docs/review/browser-check/*.md)·측정 문서(docs/review/measurements/*.md)에만 쓴 커밋을 '자기 절을 바꾸지 않음'으로 잡는다(갈래 2 BAT-165 13건, 갈래 3 W7-audit 3건, 이번엔 감독 예외). 그 문서들을 자기 절과 같이 셀지 정한다(tools/ci/roles-check.mjs).
+- BAT-060(R-666): `ledger.mjs --batch <묶음> --require`가 '다른 단계'를 실패로 세어(`--allow-unverified` 없이) BAT-060이 D-T50 ⑦(HOT-173으로 넘김) 하나 때문에 1로 끝난다. docs/architecture.md §8.6 1의 '빈칸과 ID만이 없어야 한다'와 다르다. 다른 묶음으로 넘긴 항목을 받는 법을 정한다(tools/ci/ledger.mjs).
+- BAT-060(R-666): 원격 작업 가지 푸시(소유자 결정 R-656, `3863df67`)가 이 PC 하위 에이전트 세션 권한에 막혀 BAT-055·060의 초안 PR과 CI kind 잡을 쓰지 못했다. 권한 설정은 소유자 몫이다. 그때까지 kind는 이 PC Docker로 하고, 합친 뒤 develop CI kind 잡 결과로 다시 본다.
+- W8-L1-ci-fix2(R-668, 계획 6의 1): 뿌리 ESLint에 `no-dupe-keys`(객체의 같은 키를 막는 규칙)를 켠다. 지금 걸리는 곳은 고친 `apps/web/next.config.ts` 하나뿐이었고, 가지를 다시 올릴 때 생기는 '같은 키 두 번'을 next.config 밖에서도 막는다(따옴표 붙은 키도 같은 키로 본다)(eslint 설정).
+- W8-L1-ci-fix2(R-668, RV-3·계획 6의 2): `loadtest` 범위 규칙이 `loadtest/` 실행 코드가 가져오는 `tools/local/` 모듈을 파일 이름을 손으로 더해 덮어 이번처럼 빠뜨린다. 가져오기 그래프로 덮는지 보는 시험을 두고, 이제 설치에 기대므로 `package.json`(packageManager 판)·`pnpm-lock.yaml`·`.nvmrc`만 바뀐 가지에서도 `loadtest-check`가 돌게 할지 정한다(tools/ci/changes.mjs, tools/ci/changes.test.mjs).
+- W8-L1-ci-fix2(R-668, 계획 6의 3): 의존성을 설치하지 않고 도는 다른 잡(`docs-check` 등)에 같은 꼴(뿌리 개발 의존성을 가져오는 코드가 생기면 실패)의 위험이 있는지 훑는다(.github/workflows/).
+- W8-L1-ci-fix2(R-668, 계획 6의 4): `deploy/gateways/*.yaml`을 읽는 다른 시험·도구가 생성 파일 `*.routes.yaml`을 함께 읽는지 훑는다(이번엔 `gateway-cors.mjs` 주석·parity 시험·`changes.test.mjs`만 봤다)(apps, tools, deploy).
+- W8-L1-ci-fix3(R-669, RV-2): CF3-06 ⓑ′(게이트웨이 쪽 RST 내기)가 정말 게이트웨이 쪽 끊김을 냈는지 단언하지 않는다. Envoy 판·설정이 바뀌어 `Connection: close` 뒤에도 연결을 열어 두면 자극 없이 통과해 포트 전달로 되돌린 꼴(M-13)을 다시 못 잡는다. `resetByGateway`가 닫힘 여부를 돌려주게 하고 게이트웨이마다 닫힌 수가 0이면 '자극이 듣지 않았다'로 실패하게 한다(tools/local/e2e/gateways.e2e.mjs).
+- W8-L1-ci-fix3(R-669, RV-4): `ci-kind.yml` 실패 때 단계의 `docker port peaket-control-plane`이 클러스터 이름을 손으로 적어, CI가 이름을 바꾸면 진단 줄만 조용히 빈다. 잡 `env`에 `PEAKET_CLUSTER: peaket`을 두고 진단 줄과 `kubeconfig-…`를 그 값으로 묶는다(.github/workflows/ci-kind.yml).
+- W8-L1-ci-fix3(R-669, RV-5): 포트 전달을 까닭으로 든 주석과 관용이 남았다. V-T31 ①의 동시 4('Windows kubectl 포트 전달이 동시 연결에 약하다')와 gateway-limits의 `CONN_ERROR`·`sendOrConnError`(포트 전달이 끊긴 꼴의 연결 오류를 '아직'으로 보고 다시 보냄)다. 주석을 새 길에 맞게 고치고, 관용을 남길지(설정 다시 읽기 때 연결 비우기라는 까닭을 실측으로 적고) 뺄지, 동시 수를 되돌릴지 계획 담당이 가린 뒤 시험 담당이 고친다(tools/local/e2e/gateways.e2e.mjs, tools/local/e2e/gateway-limits.e2e.mjs).
+- W8-L1-ci-fix3(R-669, RV-6): 이제 `cluster.mjs`가 만드는 모든 클러스터(게이트웨이를 안 쓰는 무대, 다른 갈래 클러스터 포함)가 127.0.0.1:18441~18445를 잡는다. 남은 클러스터가 있으면 다음 `up`이 Docker의 '포트 이미 씀'으로 실패하는데 메시지에 안내가 없고, `gateways` 때의 `PEAKET_GATEWAY_BASE_PORT`가 실제 공개와 달라도 알리지 않는다. `kind create cluster` 실패 때 '`kind get clusters`로 남은 클러스터를 보거나 `PEAKET_GATEWAY_BASE_PORT`를 바꾼다'를 덧붙이고, 환경 값과 실제 공개가 다르면 경고 한 줄을 찍는다(tools/local/cluster.mjs).
+- W8-L1-ci-fix3(R-669, RV-7·계획 6의 2): `ci-kind.yml`의 e2e 넷이 한 `bash -e` 블록이라 앞 파일이 실패하면 뒤 셋의 결과를 못 본다(원래 실패에서도 뒤 셋이 안 돌았다). 단계 넷으로 나눠 실패 때도 뒤를 돌릴지 정하고, 나누면 CF3-03의 차례·멈춤 조건 단언(RV-7의 `if`·`continue-on-error`·`set +e` 몫은 V-20으로 `43032e32`에서 이미 더함)을 새 꼴에 맞춘다(.github/workflows/ci-kind.yml, tools/ci/check-workflows.test.mjs).
+- W8-L1-ci-fix3(R-669, V-18·V-19): `cluster.mjs`의 잇는 곳 둘을 단위 시험이 못 잡는다. V-18(`gateways`가 `targetPort`를 Envoy Gateway Service에서 읽지 않고 443으로 손으로 적음)은 kind에서 TLS 기다림이 잡았고, V-19(`ensureCluster`가 매핑 없는 `deploy/local/kind.yaml`로 만듦)는 `gateways`의 '`down` 뒤 `up`' 멈춤이 잡을 것이라 코드 읽기로만 봤다(kind 안 돌림). 둘 다 닫히는 쪽 고장이고 이 PC 밖 노출·인증·출처·한도와 상관없어 보안 꼬리표 없음으로 가렸다. 그 줄을 순수 함수로 빼 단위로 보거나, RV-6 경고와 함께 시작 값을 바꾼 kind 한 바퀴를 둔다(tools/local/cluster.mjs, tools/local/cluster.test.mjs).
+- W8-L1-ci-fix3(R-669, 검증 '그 밖에 본 것'): 노드 포트에 받는 것이 없을 때(M-14·V-18) CF3-06은 자기 오류 목록 단언이 아니라 잡히지 않은 TLS 소켓 오류(`ECONNRESET` 127.0.0.1:18441)로 4ms 만에 끝나, ⓐ·ⓑ·ⓑ′·ⓒ 가운데 어디서 샜는지 실패 메시지에 없다. 그 단계들의 소켓에 오류 처리기를 먼저 달아 오류 목록으로 모은다(tools/local/e2e/gateways.e2e.mjs).
+- W8-L1-ci-fix3(R-669, 검증 '마지막 검증'): CF3-08은 `cluster.mjs` `gateways()` 본문의 글자를 읽는 시험이라, 같은 뜻을 다른 글자로 어기는 꼴은 놓치고 이름을 바꾸거나 감싸 같은 뜻을 지키는 꼴은 실패로 볼 수 있다. 공개를 읽어 접속 정보 포트를 만드는 줄을 순수 함수로 빼서 값으로 보는 시험으로 바꿀지 정한다(V-18·V-19 줄과 함께)(tools/local/cluster.mjs, tools/local/cluster.test.mjs).
+- W8-L1-ci-fix3(R-669, 계획 6의 1): v0 입구(`v0-forward`)와 v0 e2e도 kubectl 포트 전달을 쓰므로 같은 위험(파드 쪽 RST 하나에 전달 전체가 끝남)이 있는지 훑고, 있으면 같은 길(kind 포트 매핑과 NodePort)로 옮긴다(tools/local/cluster.mjs, tools/local/e2e/, .github/workflows/ci-kind.yml).
+- W8-L1-ci-fix4(R-670, RV-1): CF4-04가 덩어리가 실제로 부르는 해시 붙은 이름(`@opentelemetry/sdk-node-<해시>`)과 이름 그대로 가운데 어느 하나만 standalone 안에서 풀리면 통과해, 해시 연결이 없고 standalone 뿌리에 이름 그대로의 사본만 있어도 통과한다(리뷰가 재현). CF4-03이 찾은 텔레메트리 덩어리에서 `.y(…)`·`require(…)`로 부르는 이름을 그대로 뽑아 그 이름만 풀게 한다(apps/web/test-int/otel-external.build.test.mjs).
+- W8-L1-ci-fix4(R-670, RV-2·검증 X-08): CF4-02는 한 방향만 본다. ⓐ platform 텔레메트리 길(`telemetry-app-server.ts` → `telemetry-sdk.ts` → `trace-boundary.ts`)이 목록 밖 OTel 패키지를 가져오면 배열에 없어 조용히 다시 묶이고, CF4-03은 고정 여섯과 100kB만 본다(검증 X-08이 빌드로 재현: 덩어리 50,176바이트로 CF4-01~04 통과, 하위 의존성이 풀리지 않아 기존 R170-8이 우연히 잡음). ⓑ 판 적기가 같아도 `^1.10.0`(`api`)은 잠금 파일을 고칠 때 web·platform이 다른 판으로 풀릴 수 있다. 텔레메트리 길의 `@opentelemetry/` 가져오기 모음과 배열의 OTel 이름이 같은지, 잠금 파일 `importers` 두 항목의 `version`이 같은지 보는 시험을 계획 6의 3과 묶어 둔다(apps/web/server/server-external.test.mjs, packages/platform/src/).
+- W8-L1-ci-fix4(R-670, RV-3): docs/frontend.md §5.18 '앱 서버 실행'이 '모듈 수가 늘어 번호가 한 자리 길어진다'를 확인된 규칙처럼 적는다. 확인한 것은 같은 코드의 번호가 다섯 자리에서 여섯 자리가 된 것이고, 모듈 수가 자리 수를 정하는 문턱은 추정이다. 규칙 쪽에만 '추정'을 남긴다(계획 6의 1 문턱 확인과 함께)(docs/frontend.md §5.18).
+- W8-L1-ci-fix4(R-670, RV-4): 계획 파일 '시험 이의' 계획 담당 판정 1이 `.mjs`만 실리는 패키지를 셋(`core`·`resources`·`sdk-trace`)으로 적었으나 `exporter-trace-otlp-proto`까지 넷이다(판정 결론은 바뀌지 않는다)(docs/review/plans/W8-L1-ci-fix4.md).
+- W8-L1-ci-fix4(R-670, 검증 M-02): web 직접 의존성 없이 배열에만 여섯을 넣어도 이 PC 빌드에서는 Turbopack이 여섯을 밖에 두고 standalone에 싣는다(산출물·첫 JS·시작 확인이 구현과 같음, platform 쪽 `node_modules` 실제 경로로 풀리는 것으로 추정). 계획 M-02와 구현 주석·정본이 든 까닭('직접 의존성이 있어야 밖에 둔다')을 고칠지, 판 맞추기 까닭만 남길지 계획 담당이 RV-3과 함께 본다. 보안 꼬리표 없음(docs/frontend.md §5.18, apps/web/next.config.ts).
+- W8-L1-ci-fix4(R-670, 검증 M-11·M-13): 시작 확인(R-2)이 standalone `server.js`를 저장소 안 자리에서 띄워, standalone에서 빠진 모듈이 위로 올라가 standalone 밖 빌드 산출물이나 개발 설치로 풀리고 서버가 그대로 뜬다(X-09처럼 밖의 연결까지 지워야 실패). 그래서 standalone 짐 싣기는 CF4-04가 홀로 지키고 RV-1의 무게가 조금 커진다(감독 판단). R-2를 standalone 밖이 보이지 않는 자리(복사본이나 임시 폴더)에서 띄울지, 계측 훅 싣기 실패 때도 프로세스를 끝낼지 정한다. 보안 꼬리표 없음(tools/web-checks/boot/production-start.test.mjs, apps/web/instrumentation.ts).
+- W8-L1-ci-fix4(R-670, 검증 보탬 관찰 1): 첫 JS(R-1)는 여섯 가운데 하나만 다시 묶이는 꼴(M-04 `sdk-node` 582kB, M-05 `api`)을 잡지 못한다. 모듈 번호가 여섯 자리로 넘어가지 않아 175.6·161.5 그대로이고, 부분 되돌림은 CF4-03이 홀로 막는다. 서버 묶음 크기나 모듈 수를 직접 보는 검사를 계획 6의 1과 함께 정한다(apps/web/test-int/, tools/web-checks/budgets/).
+- W8-L1-ci-fix4(R-670, 계획 6의 1): 고친 뒤에도 첫 JS가 한도에 0.1kB 붙어 있다(`web /` 175.6 한도 175.7, `web /my/tickets` 161.5 한도 161.6, `033bb26d`와 같음). 서버 모듈이 다시 늘어 번호가 여섯 자리가 되면 첫 화면 코드와 상관없이 경로마다 약 0.4~0.5kB가 한꺼번에 늘어 다시 깨진다. Turbopack 번호 자리 수 문턱을 확인하고, 서버 모듈 수의 여유를 재는 검사나 기준선 규칙(§5.8 '첫 JS 열')을 wbs 7.5.2 전에 다시 볼지 정한다(docs/frontend.md §5.8, tools/web-checks/budgets/js-baseline.json).
+- W8-L1-ci-fix4(R-670, 계획 6의 2): 파트너 앱도 `serverExternalPackages`에 `@peaket/platform` 하나만 넣어 OTel SDK가 서버 묶음에 들어 있다(이번 CI에서 파트너 첫 JS는 통과). 같은 고침(SDK 여섯을 직접 의존성 + 밖 패키지)과 같은 시험(CF4-01~04 꼴)을 파트너에 넣는다(apps/partner/next.config.ts, apps/partner/package.json, docs/frontend.md §5.18).
+- W8-L1-ci-fix4(R-670, 계획 6의 3): `serverExternalPackages`에 적은 모든 이름이 실제로 밖 모듈이 됐는지(덩어리에 그 이름의 밖 부르기가 있는지) 산출물로 보는 일반 시험을 둔다. 지금은 redis를 `standalone-scm.build.test.mjs`가, OTel을 CF4-03이 따로 본다(apps/web/test-int/, apps/partner).
+- W8-L1-ci-fix4(R-670, 계획 7): web/budgets Lighthouse 단계에서 standalone 서버가 `…/.next/standalone/apps/web/app/sw.ts`를 해석하지 못한다는 빌드 오류가 27줄 난다(033bb26d·108f029a 같음, 시험은 통과). 운영 빌드에서 서비스 워커(sw.js)가 실제로 나가는지, 오류가 standalone 실행 방식(next start 경고 포함) 탓인지 확인한다. 낮음, 원인 미확인(apps/web/app/serwist/[path]/route.ts, apps/web/app/sw.ts, tools/web-checks/budgets/).
+- W8-L1-ci-fix4(R-670, CI 흔들림): develop CI 실행 43907749815 1차에서 `node / node`의 services/identity-svc `test/trust-login-risk.test.ts` `BOT-050_맥락은LOGIN이고_회차·pid·토큰을비우고_기기·IP·ASN·UA를싣는다`가 `expected { verdict: 'UNKNOWN' } to deeply equal { verdict: 'ALLOW' }`(525ms)로 실패했고, 실패 잡만 다시 돌려(2차) 통과했다. `108f029a..4105bd83`에서 services·packages/platform은 바뀌지 않았다. 원인은 첫 gRPC 호출이 데드라인 300ms에 걸려 UNKNOWN이 된 것이다(바쁜 CI에서 한 번 났고 다시 돌려 통과했다, 감독 확인). 연결을 미리 데울지, 데드라인을 시험 전용 값으로 둘지 정한다(services/identity-svc/test/trust-login-risk.test.ts).
+- W9-fix2(R-678) 리뷰 R3 낮음: 불변식 P4의 반영 시각은 `transition()` 안에서 다시 읽은 시계 값(`order_event.occurred_at`)이고, purchase가 큐 행 기한에 쓰는 `appliedAtMs`는 트랜잭션 전 `clock.now()`라 SQL 기준이 수 ms 늦어 위반을 아주 조금 덜 셀 수 있다. 정본 '같은 규칙' 옆에 반영 시각의 출처를 적거나 한 값으로 맞춘다(services/invariant-checker/sql/p4_issue_deadline_exceeded.sql:12, purchase `apply-payment-result.ts:202`)
+- W9-fix2(R-678) §9 다시 보기 N1 낮음: 합본의 자식 멈추기가 끝남을 `exitCode !== null`로만 본다. 신호로 죽은 자식(OOM 등)은 `exitCode`가 null이라 payment-svc면 이미 죽은 프로세스를 95초 기다린 뒤 SIGKILL하고, 자식 하나가 죽어 합본이 스스로 끝나는 길에서 유예 125초를 넘길 수 있다. `signalCode`도 보고 시험 한 줄을 더한다(services/bundle/src/stop-child.ts:33)
+- W9-fix2(R-678) §9 다시 보기 N2 낮음: 합본 유예 시험(chart G2)과 자식 대기 시험(G4)에 다른 자식 수 2·닫기 10초가 박혀 있어 자식이 늘어도 G2가 깨지지 않고, G4는 소스 글 검사다. `spawnChild` 호출 수를 세어 견준다(tools/local/chart.test.mjs, services/bundle/test/stop-child.test.ts)
+- W9-fix2(R-678) 검증 시험 빈 곳(모두 낮음): `held_at`이 이미 있는 행에 한도만 채우는 경우(M-H2a-where), 틀린 Stream 칸 `holdLimit`이면 `toSeatEvent`가 던지는 변이(M-H3a), 메모리 구현의 SOLD 줄 `lim`(M-H5b)과 자동 배정 HELD 칸(M-H6c-auto), P4에서 반영 시각이 승인 시각보다 이른 경우의 `greatest`(M-P2a), 안 끝난 주문이 `as_of` 정확히 기준 + 30분인 경계(M-P2d). 계획 docs/review/plans/W9-fix2.md '## 검증'
+- W9-ci-route(R-677) 리뷰 낮음: docs/infra.md §4.1 게이트웨이 표(86행)의 gw-partner 백엔드 ops-svc 칸이 '실시간 판매 현황'뿐이다. '회차 취소 요청·상태'(transfer-refund T1)를 더한다
+- BAT-056(R-679) 리뷰 R5 낮음: `loadtest/run.mjs`가 멈춤 신호(Ctrl+C)를 측정 흐름에 넘기지 않아 정리와 본 흐름이 함께 돈다. CPU 묶음 도중 멈추면 정리 뒤 발생기 파드가 만들어져 남을 수 있다(CPU 묶음 못 되돌림은 R6 주석이 드러낸다). 신호를 흐름에 넘기고 U7을 실제 길로 바꾼다(loadtest/run.mjs, runner/gw-run.mjs)
+- BAT-056(R-679) 리뷰 다시 보기 N1 낮음: 과부하 단계의 결과 파일 판정(k6 p99 ≤ 3ms)과 성능 장부 판정(3ms 넘은 503 비율의 통계 상한 ≤ 1%)이 규칙이 달라 경계 근처에서 갈릴 수 있다. 측정(9단계)에서는 모두 같았다(3ms 넘은 503 최대 0.12%). V-T43 ② 판정 규칙을 하나로 정한다(runner/gw-run.mjs `gwCollectArgs`, runner/gw.mjs)
+- BAT-056(R-679) 리뷰 다시 보기 N2 낮음: `gw capacity`가 gw-fan·gw-partner·gw-ops·gw-scanner에서도 돌지만 넷은 EnvoyProxy `peaket-proxy` 하나를 함께 써서 하나를 재면 넷이 함께 CPU 0.5로 묶인다. 함께 쓰는 프록시 설정이면 인자 오류로 막는다(runner/gw-run.mjs)
+- BAT-056(R-679) 시험 빈 곳 낮음: `loadtest/scenarios/gw.js`의 3ms 경계 그 자체(3.0 통과·3.01 넘음)는 망을 거친 k6 시험으로 고를 수 없다. 응답 분류를 순수 모듈로 떼어 경계 단위 시험을 둔다
+- BAT-056(R-679) 측정 M-B: 보류 1·16·64의 503이 1·0·0으로 같지 않았다(1/8과 어긋나지는 않음). 보류 비율 q를 다시 볼지 계획 담당이 정한다(docs/review/measurements/BAT-056-gateway-breaker.md)
+- W10-guards(R-682) RV-01 중간: 기록 크기가 1로 끝나는 길은 `records.mjs --check`뿐인데 CI는 `--check`를 돌리지 않는다(절차 몫은 턴 규칙에 더함, tools/ci/records.mjs, .github/workflows).
+- W10-guards(R-682) RV-02 중간: `promisify(execFile)`를 변수에 담은 꼴, 이름 바꾼 import, 상수에 담은 명령, `cp['…']`, `?.(`, `sudo docker` 호출은 막지도 세지도 않는다(tools/ci/check-docker-timeouts.mjs). 지금 저장소에는 없다.
+- W10-guards(R-682) RV-03·VF-X20·VF-X22 낮음: 호출 괄호 안 어디든 통과하는 `timeout`이 하나 있으면 통과로 본다(뒤에 펼친 옵션, 중복 키, 다른 인자 속 객체, 콜백 몸, 정규식 괄호, 주석·글 조각 속 글을 가리는 시험이 없다)(tools/ci/check-docker-timeouts.mjs).
+- W10-guards(R-682) RV-04 낮음: 확장자 목록에 `.jsx`가 없어 역할 확인의 시험 파일 정의와 조금 다르다(tools/ci/check-docker-timeouts.mjs).
+- PRF-169(BAT-010 RV-02): purchase 취소 어댑터 `GrpcPaymentCancellations`가 `GetPayment`와 `CancelPayment`에 데드라인을 따로 걸어 한 취소가 남은 시간의 최대 두 배까지 걸린다(refund/adapters/grpc-payment-cancellations.ts). identity 고리의 60초 안 끝남은 identity 쪽 호출에만 맞고 purchase 안의 취소는 그 뒤까지 돌 수 있다(취소 ID가 같아 해는 없다).
+- PRF-169(BAT-010 RV-07): 다시 하기 고리의 잡기가 실패하면 `identity_withdrawal_pending_oldest_seconds`가 옛 값에 머물러 1시간 경보가 울리지 않을 수 있다(application/retry-pending-withdrawals.ts).
+- PRF-169(BAT-010 RV-08): 정본의 50ms 하한과 '남은 시간 − 100ms' 여유가 남은 50~100ms에서 맞지 않아 1ms 데드라인으로 부른다(purchase booking/application/process-account-withdrawal.ts, payment.md §6).
+- PRF-169(BAT-010 RV-09): `CancelPaymentRequest.scope`를 옛 payment-svc가 버린다. 정본에 배포 차례(payment-svc 먼저)만 적었고, 답에 받은 범위를 되돌려 purchase가 확인하는 코드 가드는 없다.
+- PRF-169(BAT-010 RV-05): 재확인 거부와 409 `withdrawal-pending`을 까닭 이름표로 세는 지표가 없다(지금은 요청 기록의 상태·문제 이름으로 본다).
+- PRF-169(BAT-010 리뷰): `grpc-merge-checkers.ts:120`의 `PEAKET_ENV ?? 'local'`이 RV-01과 같은 꼴이다(값이 없으면 운영으로 봐야 한다, 보안 중간).
+- PRF-169(BAT-010 RV-10): 바퀴 마감·멈춤 신호로 부르지 않은 계정이 결과·로그·지표에 드러나지 않고, 잘린 계정과 끝낸 계정의 다음 확인 시각이 같아 다음 바퀴 차례가 정해지지 않는다.
+- PRF-169(BAT-010 RV-11): RV-01 시험에 단 `[ASVS v5.0.0-7.4.2]` 표시가 단언 내용과 맞지 않는다(identity test/withdrawal-participant.grpc.test.ts).
+- PRF-169(BAT-010 검증 C3·X5·M11b·X1): `main.ts`의 고리 간격을 바꿔도 시험이 통과한다(시험용 간격 설정이 없다), 고리가 멈춤 신호를 무시해도 통과한다, 겹친 요청의 답을 `toBeDefined`로만 본다, 재인증 토큰의 계정 대조를 빼도 세션 묶음이 먼저 막아 드러나지 않는다.
+- 흔들리는 시험(2026-11-18 BAT-010·061 중 관찰): purchase `test/payment-confirm.test.ts`(부하 아래 3번 중 2번, 매번 다른 시험), identity `BOT-050_맥락은LOGIN…`(한 번), purchase 통합 `test-int/payment-model.int.test.ts` V-T40(주문 1·시도 2, fast-check 시드 122710908, '결제사 1 대역이 주문을 풀지 못한 호출', 초안 PR #15), web/budgets Lighthouse 월렛(`lighthouse.spec.mjs:58`, 초안 PR #13·#15에서 실패, develop 푸시에서는 통과).
+- HOT-420(BAT-061 RV-06): ADR-0285 결정 5는 메시 없는 실행에도 `<워크로드>-grpc` Service가 같다고 하지만 생성기는 그 Service를 운영 오버레이 파일에만 낸다. 그래서 메시 없는 환경에서는 ops-svc 값 `identity-svc-grpc:50051`이 풀리지 않는다(지금 이 값을 올리는 kind·CI 무대는 없다).
+- HOT-420(BAT-061 RV-07): 메시 전체 STRICT와 `envoy-gateway-system` 앰비언트 등록을 함께 둘 때 바깥(NLB) 평문을 게이트웨이 파드가 받는지 확인한 기록이 없다(BAS-140 운영 확인 항목).
+- HOT-420(BAT-061 RV-08~11): kind 시험에서 거부 사례만 가진 시험 파드는 자기 연결 대조군이 없다, 생성기가 짧은 이름 공개키 묶음 주소를 조용히 건너뛰고 부르는 쪽 주체·고르개 겹침과 podLabels·차트 라벨 대조를 하지 않는다, 공용 차트 NetworkPolicy와 생성 NetworkPolicy가 같은 파드를 고르면 합집합으로 넓어진다(차트 쪽을 끄라는 정본 없음), 로컬에서 무대를 다시 돌리면 옛 객체가 남는다.
+- HOT-420(BAT-061 구현 메모): Envoy Gateway v1.10의 `envoyServiceAccount.name`을 EnvoyProxy `peaket-proxy`(게이트웨이 넷 공용)에 적으면 넷이 한 신원이 된다(ADR-0285 되돌릴 조건 1이 이미 맞음, 게이트웨이 정의를 바꿔야 함). `docs/api/proto/README.md` §3 호출 목록에 `TicketService/VoidTickets`(purchase-svc) 줄이 없다. ci-kind 시간 상한 70분이 mesh-netpol 단계(대역 13개)로 빠듯하다. MS-13이 istiod 값을 칸까지 견주므로 다른 메시 기본값(wbs 4.6.1)을 더하면 함께 고친다.
+- 게이트 교훈(BAT-010): `docs/api/openapi.yaml`을 고치는 묶음은 게이트에 `node tools/ci/gateway-routes.mjs --check`(라우트 생성 파일의 계약 지문)를 넣는다. 계획 커밋이 openapi를 고치고 구현이 다시 만들지 않아 초안 PR tools-check(D-T42 ①②)에서 잡혔다. '자주 놓친 결함' 목록 후보.
+- HOT-405(BAT-058 RV-07): 보고서 §10과 docs/infra.md의 '정본 규칙은 큰 쪽을 고르므로 안전한 쪽'은 정상 부하 503 쪽만 본 말이다. 상한이 크면 과부하 차단이 늦게 걸린다(차단이 처음 걸리는 업스트림 지연이 늘어남). 그 쪽 트레이드오프를 정본에 적는다.
+- HOT-405(BAT-058 RV-08·RV-11): A/A는 한 명령 두 단계라 후보가 안는 첫 단계 잡음을 재지 못하고, A/A 한 회가 무효일 때 짝짓는 규칙이 없다. 일꾼 수로 무효인 단계는 성능 장부에 실행이 남지 않는다(정본 ①은 결과 파일과 notes에 적는다).
+- HOT-405(BAT-058 RV-09·RV-10·V13·보고서): docs/infra.md 'q = 1/8이라 R_pod' 문구(q는 R_pod의 입력이 아님), 성능 장부 첨부 `infra.txt`의 클러스터 이름이 글로 박혀 실제(bench-l1-b058m)와 다름, 일꾼 수 지표 읽기가 꼬리표 붙은 줄도 받음, 측정 보고서 §8의 되돌릴 조건 문구가 옛 '5보다 크면'(지금 '5 이상').
+- HOT-405(BAT-058 RV-05): kind 덧씌우기 값(CPU 요청 100m·512Mi)이 Envoy Gateway 기본값과 같아 kind 시험이 `resources` 칸이 먹었는지를 가르지 못한다(진단 측정에서 CPU 요청 2 패치로 운영 값이 실린 것은 확인). 덧씌우기를 기본값과 다른 값으로 둔다.
+- 시험(2026-11-19 BAT-058 사고): `loadtest/test/`의 `v1`·`gw-scenario`·`manifests090`·`scenarios` 시험이 Docker가 있으면 잠금 없이 `docker run --rm`을 띄운다. 갈래 1 담당이 `node --test loadtest/test/*.test.mjs`를 잠금 없이 돌려 갈래 2 측정(03:16)·갈래 4 잠금(02:29)과 겹쳤다. 그 시험이 스스로 잠금(`lock.sh who docker`)을 보거나 Docker를 쓰는 시험을 따로 표시·분리한다.
+- HOT-400(BAT-057 §13-1): realtime-gw의 입장 토큰 묶음이 아직 정적(`PEAKET_ADMISSION_JWKS`)이고 `peaket_until`을 보지 않는다(packages/platform/src/admission-token.ts, ADR-0296). 배포 전에 purchase-svc와 같은 주기 읽기로 맞추고, 같은 규칙의 두 복사본(purchase-svc 도메인, platform)을 하나로 합칠지 본다.
+- HOT-400(BAT-057 §13-2·5): gw-fan 다른 라우트의 공통 Lua 401(`typ` 확인)과 출처 확인·인가가 낸 Local 403에 교차 출처 머리가 없다(조건 없는 403 고치기가 지움, BAT-055부터, W7-WIR-08). www 출처 403은 R057-1로 남는다. 다른 게이트웨이 넷도 같은지, 화면이 그 본문을 읽어야 하는지 보고 정한다.
+- HOT-400(BAT-057 §13-3): `POST /v1/shop/orders`는 입장 토큰이 선택이라 게이트웨이가 확인하지 않는다. 받는 서비스가 그 머리를 믿으면 안 된다(굿즈 결제 단계가 정한다).
+- HOT-400(BAT-057 §13-4): 입장 토큰 키 교체 런북(게이트웨이 ConfigMap과 queue-svc 설정을 함께 바꾸는 차례)을 런북 문서에 넣는다(OPS 단계).
+- HOT-400(BAT-057 §13-6): 메시 L7(웨이포인트 `AuthorizationPolicy` 경로)로 purchase-svc → queue-svc를 `GET /internal/jwks/admission.json` 하나로 좁힌다(지금 L4라 앱 포트 전체).
+- HOT-460(BAT-057 §13-7): Lua 입장 토큰 확인이 한도·JWT 확인보다 앞이라 틀린 서명 홍수가 프록시 CPU를 쓴다. 부하 측정에 넣는다(ADR-0288 되돌릴 조건 셋째).
+- HOT-400(BAT-057 §13-8): docs/security/asvs/queue-admission.md 9.1.3 행 앞머리 '게이트웨이의 캐시'를 '배포 때 받는 사본(ConfigMap)'으로 고친다.
+- HOT-400(BAT-057 검증 M45): 정적 시험에 'Lua를 쓰는 다섯 게이트웨이의 정책이 같은 공통 Lua를 쓰고 `/internal/` 404 갈래에 조건이 없다'를 더한다(지금은 겹친 가드라 바깥에서 구별할 수 없어 남는 차이).
+- 시험(BAT-057 구현): 이 PC에서 `node --test "tools/ci/*.test.mjs"` 전체가 15분 안에 끝나지 않고 `changes.test.mjs` 하나도 150초 시간 초과였다(다른 갈래 시험과 겹친 때). 원인을 보고 CI와 로컬 시간을 견준다.
+- 흔들림(2026-11-19 전체 감독 넘김): 갈래 2 PR #34 CI(run 44412242338) node 잡에서 purchase-svc V-T40(결제 채널 상한·경합) 시험이 한 번 실패했다. 결제 핵심이라 다시 열면 원인부터 본다.
+- BAT-013(R-705, RV-03): `services/purchase-svc/src/modules/refund/application/account-withdrawal-tickets.ts`의 취소 loop가 `left`·`nowMs`를 시작 때 한 번만 계산하고 상한·남은 시간 검사보다 `#configOf`/`#price`를 먼저 부른다. loop마다 다시 계산하고 검사를 앞으로 옮기며, 49/50ms와 11번째 미호출을 시험한다.
+- BAT-013(R-705, RV-04): `quote`가 표를 읽기 전에 `cancelTicket`을 요구해 주소 하나가 빠지면 0장 계정까지 503이 된다. `quote`가 티켓을 먼저 읽어 0장이면 0을 돌려주고, 표가 있을 때만 취소 능력을 요구한다. `start.ts` 경고에 payment 주소 없음도 넣고 `start-files` 기대를 고친다.
+- BAT-013(R-705, RV-05): 주소 없음 운영 참여자 `unavailableWithdrawalParticipant`에 `unusedTickets`가 없어 견적 실패 503이 아니라 202 미룸으로 간다. 견적 능력 없는 참여자를 503으로 보거나 `unusedTickets`를 더하고, I-T84⑦ 202 기대를 503으로 고치는 결정을 함께 한다.
+- BAT-013(R-705, RV-06): `QuoteAccountWithdrawal`을 identity가 먼저 배포하면 옛 purchase-svc `UNIMPLEMENTED`로 모든 탈퇴가 503이 된다. proto README·ADR-0284·배포 절차에 'purchase-svc 먼저'를 적거나 `UNIMPLEMENTED` 배포 호환을 ADR로 정한다.
+- BAT-013(R-705, RV-07): `cancellationStatus`가 read-only 트랜잭션·문장 시간 한도 없이 돈다. `statementTimeoutMs`를 넘기고 read-only로 실행하며, DB 시간 초과 주입에서 UNAVAILABLE·202를 본다.
+- BAT-013(R-705, RV-08): 견적 0장으로 미룬 계정에 나중에 표가 발권되면 고리가 사용자가 409를 본 적 없는 표를 취소한다. 이 경우를 ADR/정본에 수용으로 명시하거나, 고리가 표를 발견하면 409/재견적을 다시 받는 차례를 정한다.
+- BAT-013(R-705, RV-09): ASVS 8.2.1 테스트 결과가 identity 클라이언트 시험만 가리킨다. 서버의 토큰 없음/틀림·다른 호출자 거부를 보는 purchase `test/withdrawal-participant.grpc.test.ts` I-T26 ①-4도 함께 가리킨다.
+- BAT-013(R-705, RV-10): ③-1 `I-T26③_결제사답CANCEL_PENDING·UNKNOWN·REJECTED...`가 한 값만 돌고 `REFUNDED`/`VOIDED` 제외를 실제 행으로 보지 않으며, HTTP→identity→purchase 전체 사슬 시험이 없다. 세 답과 실제 행을 만들거나 시험 이름을 실제 범위로 줄이고, 전체 사슬 시험의 필요성과 자리를 검증 담당이 정한다.
+- BAT-013(R-705, RV-11): `EVENT_CANCELLED` skip은 `ACCOUNT_WITHDRAWAL`에서 도달하지 않는다(`CancelTicket`은 `USER`+회차 취소 확정 때만). 도달하지 않는 case/주석을 지우거나 미래 결과로 표시하고 정본 skip 목록과 맞춘다.
+- BAT-013(R-705, RV-12): 게이트 결과(`gen:check`·`trace-check`·`lint`·`doc-check`)를 계획/커밋 본문에 다 적지 않았다. 다음 기록부터 게이트 결과를 계획 '시험 결과'에 함께 적는다.
+- BAT-059(R-741, R059-2): identity·core·payment·ticket가 브로커 없는 local·ci에서도 `@peaket/platform/stream-worker`를 실어 Kafka 네이티브 모듈이 열려야 시작한다(docs/streaming.md:29와 어긋남, 각 서비스 main.ts·start.ts). 꺼진 설정이면 도우미를 싣지 않게 한다.
+- BAT-059(R-741, R059-3): ADR-0333 결정 1의 '합본은 브로커 주소를 지운다'가 코드와 다르다(`--hold`만 지움, services/bundle/src/service-worker.ts). v1·데모 무대 토픽 목록(tools/local/v1-objects.mjs:24)에 제어 토픽 둘이 없어 30초 뒤 준비·`control_sync_lagging`=1·관리 연결 1초마다 다시 맺기가 남는다.
+- BAT-059(R-741, R059-4): 배포 뒤처리(제어 토픽 둘 만들기, identity 앱·payment·ticket 파드의 `PEAKET_KAFKA_BROKERS`, MSK 권한·파드별 그룹 이름)가 어느 단계 줄의 '넘긴 것'에도 없다. 놓치면 첫 배포에서 일곱 서비스가 시작하지 않는다(ADR-0333 '결과', 계획 §13-1). 구간 5 배포 단계 줄에 붙인다(감독에게 알림).
+- BAT-059(R-741, R059-6): 방송형 읽기 포트의 메모리 대역이 셋이다(control-codec·control·identity terminated-session-consume 시험). 실제 `kafkaBroadcastSource`와 같은 사례를 돌리는 계약 시험이 없다.
+- BAT-059(R-741, R059-7): 브로커 주소 규칙이 서비스 소비자 설정 넷에 이어 platform stream-worker.ts:523·538에 다섯 번째로 복사됐다. 플랫폼 규칙 하나를 함께 쓴다.
+- BAT-059(R-741, R059-9): 종료 사건 `sessionId` 길이에 상한이 없다(가드는 1,024자 넘는 머리를 읽지 않음, control-codec.ts:41). 넘는 값은 건너뛰고 센다.
+- BAT-059(R-741, R059-10): BUILD_ORDER OPS-450 줄의 되찾기 절차가 없앤 처리할 때 집합(`q:{wdr}:…`)을 가리킨다. '만료 당기기 쓰기를 잃었을 때'로 고친다(ADR-0333 결정 5).
+- BAT-059(R-741, R059-11): I-T3 ② 실제 시작 시험은 queue·purchase만 있다. payment·ticket(시작에 DB)·identity·core·ops(main.ts)는 소스 경계 시험뿐이다. 통합 시험 DB로 띄워 `/ready`의 `sessions`를 본다.
+- BAT-059(R-741, R059-13): `trustedTerminatedAt`의 기준 Kafka 시각은 0 이하·수가 아님만 본다. 레코드 시각과 종료 시각이 같은 단위로 함께 틀리면 범위 안으로 보인다(packages/platform/src/control.ts).
+- BAT-059(R-741, R059-14): `time_replaced` 경고가 바꾼 레코드마다 한 줄이라, 릴레이가 오래 멈췄다 밀린 사건을 보내면 파드마다 줄이 많아진다. 처음 한 줄과 주기 요약으로 줄인다.
+- BAT-059(R-741, 검증): 기기 부하가 클 때 platform `control-sync-reread.test.ts`(I-T48 ③-3)·`service-control-sync*.test.ts`(②-4)가 기본 5초 시간 한도에 걸린 적이 있다(부하가 내려가면 통과). CI에서 흔들리면 시험 한도를 늘린다.
+- W12-vt40(R-745): `lane1-cleanup`의 V-T40 흔들림 줄(BAT-051·2026-11-18·2026-11-19 넘김)은 이 묶음에서 원인 둘(끊긴 판 섞임, 응답 ∥ 재시작 단언)을 고쳤다. BAT-051 한 번은 로그가 없어 어느 쪽인지 가리지 못했다.
+- W12-vt40(R-745, 계획): purchase `test-int/seat-model.int.test.ts:43`도 같은 `interruptAfterTimeLimit`(480초) 꼴이라 끊긴 판이 계속 돌 수 있다. 같은 도우미로 바꾼다.
+- W12-vt40(R-745, 계획): 고친 뒤에도 집중 경합이 한도에 끊기면 판 수가 줄어 갈래 단언이 거짓 실패를 낼 수 있다(거짓 통과는 아님).
+- W12-vt40(R-745, 리뷰 RVvt-3~5): 매달린 판(본문이 던지지 않고 멈춤)을 끝없이 기다림, 닫기 실패를 '끊긴 판'으로 잘못 부르고 뒤 시험이 모두 막힘, 끊긴 판 마지막 걸음의 위반을 버림(payment-model 하네스).
+- W12-vt40(R-745, 검증): R1·R2가 멈추는 때는 발권 행이 없어 `#isolate`의 발권 줄을 빼도 잡지 못한다(읽어서 앎). 시험 이의 8: 3초 한도 재현 명령은 `interrupted after 0 tests`로 실패한다(45초 설정에서는 문제 아님).
+- 흔들림 후보(갈래 4 PR #54, 2026-11-22 감독 넘김): platform `test-int/idempotency.int.test.ts` FND080(처리 중 첫 요청이 기다림 안에 커밋, lock_timeout 시간 민감)과 `test-int/control-sync.int.test.ts` I-T48 ③-2(Kafka 끊김 복구, BAT-059)가 한 번씩 흔들렸다(다시 돌리면 통과).
+- W12-pt36(R-754, 리뷰 RVpt-3): `test/payment-deposit.test.ts:256`과 R3은 미리 묻기 뒤 ORDER·OTHER도 300ms 마감이다. 이벤트 고리가 300ms 넘게 멈추는 극심한 부하에서는 여전히 `TRANSIENT`로 실패할 수 있다. 제품 마감이 정본 값(`docs/features/payment.md:743`)이라 시험으로 줄일 수 없는 남은 위험이다. CI에서 다시 보이면 이 목록에서 다룬다.
+- W12-pt36(R-754, 계획 6절 1~9): 짧은 기본·명시 마감으로 찬 연결의 첫 호출을 부르는 시험이 아홉 행 더 있다(payment-deposit `:294`·`:316`·`:331`, payment-pull-adapters `:299`, grpc-new-payment-pause `:86`, identity-grpc.int `:107`·`:115`, orders-e2e.int `:205-206`, start-payment.int `:126`, purchase-path-e2e.int `:254`). 같은 `warmUp` 꼴을 공용 시험 도우미로 빼서 쓴다(계획 6절 10~12 고정 날짜·실제 시계는 coord에 있음).
+- BAT-215(R-776, 검증 M12): trust-svc `src/main.ts`의 stream-worker 싣기 `.catch`가 브로커 주소를 빼고 판정해도 시험이 잡지 못한다. `PEAKET_ENV: 'ci'`·`PEAKET_KAFKA_BROKERS` 있음 + 모듈 싣기 실패면 시작도 실패하는지 보는 통합 시험을 `test-int/main-kafka-module*.int.test.ts` 꼴로 더한다(운영 값에는 닿지 않는다). 같은 때 realtime-gw `src/start.ts`·admission-ctrl `src/start.ts`의 감싸지 않은 싣기도 trust-svc와 같은 규칙(local·ci·브로커 없음만 경고)으로 맞출지 정한다.
+- BAT-220(R-778, 검증 놓침 M2b·M4b·M8b·M8c와 리뷰 낮음): 다시 시도할 때 뒤에 기다리는 닫힌 묶음을 합쳐 중복 토큰을 바꿔도 통합 ④가 잡지 못한다(실행기를 띄우기 전에 건수 한도 × 2 넘게 넣고 첫 쓰기를 실패시키는 시험). 레지스트리 장애가 풀린 뒤 `decodeRetries`를 0으로 되돌리는지 보는 시험이 없다. 전체 동시 한도 두 겹 가운데 하나만 빼면 못 잡는다(RV220-3 주입과 함께, F-04-1). 리뷰 낮음 RV220-5(모르는 기호를 쓰기 전에 세어 다시 받으면 두 번 셈)·6(레지스트리 본문 읽기 실패 감싸기)·7(local·ci 밖 레지스트리 자격 필수)·9(받기 처리기 하나라 다시 시도 동안 다른 파티션도 멈춤)·10(`long` 2^53)·11(`avsc`는 stream-worker에서만 싣는다는 검사)을 정본과 대조해 고치거나 해당 없음으로 닫는다.
+- F-01-2(R-786, 리뷰 넘김 RV012-6~16·검증 놓침 M4c·X3): 오류 수집 범위를 gRPC INTERNAL·Kafka 소비자·릴레이·작업자 오류로 넓힐지(RV012-6, ADR-0356 결정 4), 이름 붙은 5xx 경계(RV012-7), 종료 2초(RV012-8)·치명 예외 뒤 2초(RV012-9), `min-versions` 꼬리·항목 줄 삭제(RV012-10)·PgBouncer 꼴(RV012-11), Grafana `orgId` 글자(RV012-12), 관측 설정 검사 범위(RV012-13)·데이터 소스 머리말(RV012-14), 시험 포트 표기(RV012-15), `accountRef` 꼴 검사·`@sentry/*` 가져오기 린트(RV012-16), 'span을 만들지 않는다' 시험(M4c). `grafana-access.test.mjs` CLI 시험이 붐빌 때 끝 코드 0xC0000409로 흔들림(`process.exit` 대신 `process.exitCode`).
+- 흔들림 후보(2026-11-23, 갈래 4 PR #69 CI): platform `test/control-log-sampling.test.ts:150` C-T75 ② 첫 시험이 5초 한도 초과. 원인은 표본 1/100에서 한 건도 안 남을 확률을 없애려고 Fastify 전체 경로로 요청 2,000건을 차례로 보내는 것(#64 CI에서도 3.6초). 고칠 길(감독 지시): 정한 trace ID로 표본 결과를 확정해 요청 수를 줄인다(뽑히는 ID와 안 뽑히는 ID를 둘 다 넣고, 비율 값을 바꾸면 결과가 달라지는지까지 본다). 안 되면 시험별 시간 한도. CI를 막을 때만 시험만 고치는 작은 고침으로 한다(소유자 결정 2026-11-23, 7일 완성).
+- F-09-10(RV0910-04, 중간): 카나리 단계 시험이 정수(5.5)·엄격 증가(50,50,100 동률)·`pauseSeconds >= 1`(0·음수)을 보지 않는다. 계획 §5 C2의 검증을 시험에 더한다(tools/local/chart.test.mjs ⑨).
+- F-09-10(RV0910-05, 중간): NodePool `peaket.io/pool` 라벨을 객체 `metadata.labels`에서만 보고, Karpenter가 노드에 붙이는 `spec.template.metadata.labels`를 보지 않는다. 노드 라벨까지 단언하거나 라벨의 자리를 계획에 명시한다(deploy/platform/test/platform-addons.test.mjs ⑤).
+- F-09-10(RV0910-06, 중간): ArgoCD Application 시험이 `destination.server`·`metadata.namespace: argocd`·`sources[1].targetRevision`·`syncOptions: [CreateNamespace=true]`를 보지 않는다. 기존 Kyverno Application과 같은 필수 필드를 단언한다(deploy/platform/test/platform-addons.test.mjs `assertApplication`).
+- F-09-10(RV0910-07, 낮음): 정본 §3.1의 일반 풀 notify 워커·데이터 풀 원본 적재 작업자 Spot 허용을 시험이 `on-demand`만으로 못 박고 "정본의 구매 방식"이라 부른다. 이번 범위에서 Spot을 켜지 않는 선택을 정본 빈칸/범위 밖에 적거나 시험 이름을 좁힌다(deploy/platform/test/platform-addons.test.mjs ⑤, docs/infra-handover.md §3.1).
+- F-09-10(RV0910-08, 낮음): NodePool `limits`를 ResourceQuota의 `requests`만으로 계산해 quota의 `limits.cpu`·`limits.memory`가 NodePool 한도를 넘는다. Karpenter `limits`가 노드 용량(requests 기준)이라는 해석을 계획 §3·§12에 적거나 limits 차원도 맞춘다(deploy/platform/test/platform-addons.test.mjs ⑦, deploy/policies/resource-quotas.yaml).
+- F-09-10(RV0910-09, 낮음): 시험 파일 머리 주석이 옛 카나리 값(10/50/100·60/120초)과 fallback `replicas: -1`을 그대로 적는다. 새 계약(5/25/50/100·300초·0/currentReplicas)으로 고친다(tools/local/chart.test.mjs:866-867).
+- F-09-10(RV0910-10, 낮음): 장부 범위를 `-`로 좁힌 근거가 D-T1만 OPS-320으로 적고 D-T2·D-T4·D-T5(OPS-320)·D-T3(F-09-11)을 뭉뚱그린다. 빈칸 42의 항목별 소유를 계획 §2에 적는다(docs/review/plans/F-09-10.md:50, docs/review/ledger/devops.md).
+- F-09-10(RV0910-11, 낮음): 완료의 정의가 "바뀐 CH-01·CH-04"를 따로 적지만 CH-04는 OPS-430 ①로 이름을 바꿨다. `CH-04`를 빼고 실제 실패 목록과 맞춘다(docs/review/plans/F-09-10.md:144).
+- F-09-10(RV0910-12, 낮음): 계획 파일이 리뷰 전 33,872바이트로 이미 §8.6 3의 30KB [가정] 목표를 넘었고, 리뷰 절을 더해 약 45KB가 됐다. 같은 값을 여러 절에 반복한 곳을 줄인다(docs/review/plans/F-09-10.md, docs/architecture.md:1140).
+- F-09-10(RV0910-13, 낮음): 계획 §검증이 "이번 정지점에는 리뷰·구현·검증 커밋이 없어"라고 적어 리뷰 커밋 뒤에는 사실과 다르다. "구현·검증 커밋이 없어"로 고친다(docs/review/plans/F-09-10.md:240).
+- FIX-agrade-impl-review(R-795, RV-11 낮음): ADR-0381 결정 7의 작성 시각 기준에 두 구절을 더할지 정한다. ① 다시 쌓을 때 작성 시각을 바꾸지 않는다(`rebase --ignore-date`·`--reset-author-date`·`GIT_AUTHOR_DATE` 금지, 바꾸면 진행 중 기능이 새 A 기능으로 갈려 막힌다), ② 적용 시각과 견줄 때 같은 오프셋으로 바꿔 시각으로 견준다(글자로 견주지 않는다). 적용 시각 앞에 계획 커밋을 미리 만들어 새 기능이 빠지는 틈은 소유자 의도(진행 중 방해 금지)를 앞세워 받아들였다(docs/review/plans/FIX-agrade-impl-review.md 리뷰 절).
+- F-09-8(RV098-06, 2026-11-26, 중간·그 밖): `fe21934d` 이후 kind 실패를 가르는 일반 명령(`git log --oneline fe21934d..HEAD -- tools/local .github/workflows deploy/local deploy/gateways`·`git diff --stat`)은 복구 절차에 넣었다. ADR-0332가 든 후보(Kyverno 입장 시험·게이트웨이 e2e·데모 시드)별 재현 명령과 실패 줄은 실행 담당이 `docs/review/measurements/F-09-8-kind.md`에 채운다(시험은 문자열만 보므로 이 몫은 시험으로 닫히지 않는다).
+- F-09-8(2026-11-26, 구현): DAST는 Windows Docker Desktop의 `--network host` 제약으로 ZAP 미끼가 3회 실패했다. Linux CI에서 미끼와 대상 High 0을 다시 본다.
+- F-09-8(2026-11-26, 구현): 야간 성능 `nightly.py run`은 이 PC에서 `dropped_iterations` 155·70으로 무효였다. 측정 창 전용 러너에서 1,000 VU 발생기를 다시 재고 `compare`까지 돌린다.
+- F-09-8(2026-11-26, 구현): 로컬 Prometheus `/api/v1/rules` groups가 0개다. `deploy/local/observability.yaml`에 `rule_files`와 규칙 파일 싣기를 F-01-5 후속으로 한다.
+- F-01-7(2026-11-23 구현 메모 넘김): realtime-gw의 자체 히스토그램 칸(`services/realtime-gw/src/start.ts:17` 등)이 표준 목록 밖 칸을 둔다. V-T16은 규칙의 `le`·서비스 템플릿·Envoy 설정만 보므로 이 기능의 검사 밖이다(docs/observability.md §8 '개별 서비스가 칸을 마음대로 바꾸지 않는다'와 어긋나 보인다).
+- F-09-2(2026-11-27 리뷰, RV092-09): Squawk `--base` 시험이 임시 `--root`(git 저장소 아님)로 돌아 '바뀐 파일만'을 실제로 고르지 못한다. `tools/ci/git-fixture.mjs`로 기준 커밋을 만들거나 `--files` 규칙 시험과 `--base` 시험을 나눈다(tools/ci/migration-check.test.mjs:135-160).
+- F-09-2(2026-11-27 리뷰, RV092-10): 릴리스 플래그의 OpenFeature/flagd 파일 공급자를 정하지 않았다. `provider?: unknown`은 OpenFeature `Provider` 계약이 아니고, `targeting`의 `account` 평가를 네트워크 없이 하려면 파일 평가기나 파일 모드 공급자를 골라야 한다(packages/platform/test/flags.test.ts:43-66, 계획 §3.4·§5).
+- F-09-2(2026-11-27 리뷰, RV092-11): `afterMigrate`가 '같은 연결'을 받을 수 없다. `ensureOutboxPartitions`·`ensureMonthlyPartitions`는 `Database`(Drizzle/pool)를 받는데 실행기는 `MigrationClient`(단일 client)만 받는다(packages/platform/src/outbox.ts:117, partitions.ts:93, database.ts:147, 계획 §3.2).
+- F-09-2(2026-11-27 리뷰, RV092-12): 릴리스 플래그의 ConfigMap 마운트/파일 공급자 배선과 앱의 실제 읽는 곳이 계획에 없다. 라이브러리·로컬 JSON·검사기까지만 있어 '앱(꺼짐)→켜기'를 로컬 kind에서 확인할 수 없다(docs/devops.md:499, 계획 §1 P5·§3.4).
+- F-09-2(2026-11-27 리뷰, RV092-13): 마이그레이션 검사 워크플로 시험이 `ci.yml`의 문자열만 본다. `ci-summary.needs`, 바뀐 `services/*/migrations` 경로 필터, `changes.mjs` 범위를 단언하지 않아 주석 한 줄로도 통과한다(tools/ci/migration-check.test.mjs:228-236, 계획 §4).
+- F-09-2(2026-11-27 리뷰, RV092-14): D-T44 ⑤(DDL 역할 직접 연결)는 도구가 아니라 호출하는 쪽이 정하는 주소 문제다. Atlas·node-pg-migrate도 직접 주소를 주면 ⑤를 채우므로, ⑤를 탈락 사유로 세기보다 ③만으로 판정하고 ⑤는 하네스가 강제한다고 적는다(docs/devops.md:612-616).
+- F-09-2(2026-11-27 리뷰, RV092-15): 드라이런이 적용 기록을 읽지 않아 일부 적용된 DB에서도 모든 파일을 대기로 보여 준다. 읽기 전용으로 기록을 읽거나 빈 DB 가정을 로그·문서에 적는다(packages/platform/test/migrations.test.ts:238-252, 계획 §3.2).
+- F-09-2(2026-11-27 리뷰, RV092-16): `docs/devops.md` §7.2의 요구 목록은 넷(④=DDL 직접 연결)인데 D-T44·계획은 다섯(⑤=직접 연결)이다. 'D-T44 ⑤ = §7.2 ④' 매핑을 한 줄 적어 번호 혼동을 없앤다(docs/devops.md:612, :617).
+- F-09-3(RV093-07 중간): `F09-3-GEN-01`이 생성 파일 아홉 가운데 셋만 견준다. 나머지 여섯도 `render*`와 견주는 단언을 더한다(tools/ci/data-platform.test.mjs).
+- F-09-3(RV093-08 중간): `topicOverrides`의 `cluster`와 생성 `topics.yaml`의 보존·조각·cleanupPolicy를 단언하지 않는다. 조사 토픽은 텔레메트리, `_schemas`는 거래·제어인지 본다(tools/ci/data-platform.test.mjs).
+- F-09-3(RV093-09 중간): `F09-3-NEG-06`이 전역 `podIdentityHasKafkaPermissions`만 뒤집는다. 실제 `workloads[].podIdentityRole.kafkaActions`에 `kafka-cluster:*`를 넣은 사례를 막는지 본다(tools/ci/data-platform.test.mjs).
+- F-09-3(RV093-10 중간): 장부 표의 13.2.2 'ID만' 표기와 실제(기준 커밋에서 이미 자동 시험)가 다르다. 6/6이 새 시험의 성과가 아님을 `docs/review/ledger-notes.md`에 적고, 13.3.4의 ClickHouse·Schema Registry·ElastiCache 몫은 F-09-4와 나눈다(docs/review/plans/F-09-3.md).
+- F-09-3(RV093-11 중간): `maxPods` 40·12를 F-09-3 계약에 고정했다. 2.12.1(F-09-10)이 정할 값을 이 기능이 굳히지 않게 원천을 나누거나 [가정]으로 표시한다(tools/ci/data-platform.test.mjs).
+- F-09-3(RV093-12 중간): ROLE-02/03이 `_app_clone` 값·나머지 서비스 maintenance/relay 값·다섯 서비스 `_ddl` 존재를 보지 않는다. 값까지 단언한다(tools/ci/data-platform.test.mjs).
+- F-09-3(RV093-13 낮음): 통합 시험 ③ 주석의 '지금 세대(second)'와 코드(`third`)가 다르고, 재시작 잡 단계가 없다. 주석·이름을 맞추거나 단계를 더한다(packages/platform/test-int/secret-rotation.int.test.ts).
+- F-09-3(RV093-14 낮음): 생성 파일 머리글 `generated by ...`를 단언하는 시험이 없다. 아홉 파일의 머리글을 본다(tools/ci/data-platform.test.mjs).
+- F-09-3(RV093-15 낮음): `role-defaults.sql`을 F-09-2 역할 생성·GRANT보다 먼저 적용하면 실패한다. 적용 차례를 계획에 적거나 없는 역할을 건너뛰게 한다(docs/review/plans/F-09-3.md).
+- F-09-4(2026-11-27 리뷰, RV094-13): 이 기능의 TLS 시험은 CloudFront 시청자·원본뿐이다. DB `verify-full`·ElastiCache 전송 암호화·MSK TLS 1.2를 어느 시험이 보는지 F-09-2·F-09-3 계획에 가리키고, API의 평문 HTTP는 `redirect-to-https`가 아니라 거부(https-only)인지 정본과 맞춘다(tools/ci/platform-security.test.mjs:432-442, docs/infra.md:550, docs/security/asvs/delivery.md:55). → 2026-11-27 시험·계획에서 고쳤다(queue·api·partner/console `/v1/*`가 https-only인지 단언하고, DB·ElastiCache·MSK는 F-09-2·F-09-3 시험을 가리킨다).
+- F-09-4(2026-11-27 리뷰, RV094-14): F-09-2 행은 `frontend:v5.0.0-3.4.4`를 F-09-4 몫이라 했는데 F-09-4는 그 항목을 빼고 `delivery:v5.0.0-3.4.4`로 대신한다. 화면 헤더 시험이 이미 닫았다면 `docs/review/ledger-notes.md:98`의 '다른 단계'를 자동 시험으로 바꾸고, 아니면 이 항목의 주인을 정한다(docs/BUILD_ORDER.md:139, :141).
+- F-09-4(2026-11-27 리뷰, RV094-15): D-T30·D-T34가 F-09-3과 겹치는데 공통 원천이 없다. F-09-3의 `deploy/data/peaket-data.yaml`·`tools/ci/data-platform.mjs`와 이 기능의 `infra/modules/*-plan.json`·`secret-rotation.ts` 가운데 하나를 정본으로 정하고 다른 쪽이 그것을 읽게 한다(계획 §9, docs/architecture.md §8.6 2).
+- F-09-4(2026-11-27 리뷰, RV094-16): D-T34는 로컬에서 PgBouncer와 moto Secrets Manager까지 쓰고 교체를 세 번 돌리라고 적는다. 통합 시험은 실제 PostgreSQL만, 한 시험에서 두 번만 돌린다. Docker·moto 차례에 세 번 교체와 판·단계 API를 실제로 본다(packages/platform/test-int/secret-rotation.int.test.ts:125-163, docs/devops.md:943).
+- F-09-4(2026-11-27 리뷰, RV094-17): `platform-security.mjs`의 끝 코드 2(인자·파일·정본 읽기 오류)와 `checkKms`·`checkIam`·`checkEdge`·`readPlan` 내보내기를 보는 시험이 없다. 계획 §3.5의 계약을 시험한다(tools/ci/platform-security.test.mjs, 계획 §3.5). → 2026-11-27 끝 코드 2 시험을 더했다. 내보내기 이름 시험은 구현 차례로 남긴다.
+- F-09-4(2026-11-27 리뷰, RV094-18): 계획 `시험 결과`가 "실패 경로 넷"이라 적지만 §6과 시험 파일은 다섯이다. 계획 파일도 45KB로 §8.6의 30KB 목표를 넘는다. 수와 크기를 맞춘다(docs/review/plans/F-09-4.md:189). → 2026-11-27 실패 경로 수를 아홉으로 맞췄다. 계획 크기(45KB)는 이번 동결 가지에서 줄이지 않고 이 줄에 남긴다.
+- F-09-4(2026-11-27 리뷰, RV094-19): D-T30 ③이 `mskRole`가 비어 있지 않은지, 소비자 그룹(`entry.group`)에 `*`가 없는지 단언하지 않는다. 역할 짝과 그룹 와일드카드를 시험한다(tools/ci/platform-security.test.mjs:565-577, docs/devops.md:771). → 2026-11-27 시험·계획에서 고쳤다(`mskRole` 비어 있음·토픽/동작/그룹 `*`를 단언).
+- F-09-11(2026-11-27 시험 반영): RV0911-09·11~15·17·18·22~26은 `deploy/platform/test/f0911-canary.test.mjs`·`services/admission-ctrl/test/shadow.test.ts`·계획에 반영했다. 아래 줄은 이력으로 남긴다. 남은 것은 RV0911-16·19~21이다.
+- F-09-11(RV0911-09, 중간): 기존 `service.pdb.maxUnavailable: 1` 기본값과 새 `minAvailable`이 겹쳐 Helm 병합 값으로 기본 1과 명시 1을 가를 수 없다. 기본값을 0/널로 두고 템플릿이 둘 다 없을 때 1을 내는 규칙을 정하며 CH-03과 맞춘다. `minAvailable`이 복제 수 이상인 경우도 시험한다(deploy/charts/peaket-service/values.yaml:64-67, templates/pdb.yaml:1-18, tools/local/chart.test.mjs CH-03).
+- F-09-11(RV0911-11, 중간): `count`·`interval`·`failureLimit`는 오류 템플릿만 보고, 25%·50% 분석 단계의 `service`·해시 인자·`clusterScope`도 5%만 본다. 지연·이벤트루프 템플릿과 25/50% 단계의 같은 값을 단언한다(deploy/platform/test/f0911-canary.test.mjs:186-188, 204-219, 221-240).
+- F-09-11(RV0911-12, 중간): 판정 불가 경보의 `for: 5m` [가정]을 단언하지 않아 `0m`으로 두어도 통과한다. `severity: sev3`·RB-23과 함께 `for`를 본다(deploy/platform/test/f0911-canary.test.mjs:164-167, 계획 §1A).
+- F-09-11(RV0911-13, 중간): `service.rollout.analysis.enabled=true`인데 `service.rollout.enabled=false`일 때 렌더를 멈춘다는 계약을 시험하지 않는다. 분석 단계가 없는 Deployment에 분석을 켠 값이 조용히 무시될 수 있다(deploy/platform/test/f0911-canary.test.mjs:236-240, 계획 §5).
+- F-09-11(RV0911-14, 중간): 100% 뒤 단계가 없다는 것만 보고 100% 단계 자체에 `analysis`가 없는지는 보지 않는다. `setWeight:100`에 분석을 붙여도 통과한다(deploy/platform/test/f0911-canary.test.mjs:234-235).
+- F-09-11(RV0911-15, 중간): 오류 경계값이 정확히 2배인 경우(2.0% 대 1.0%, 통과해야 함)와 2.25배이면서 0.5%p 경계인 경우(0.9% 대 0.4%, 실패해야 함), 비율 미달이지만 0.5%p는 충족하는 경우(1.5% 대 1.0%, 통과해야 함)를 시험하지 않아 `>`/`>=`를 뒤집은 질의가 통과할 수 있다. 지연도 999건 경로와 `×1.2+5ms` 딱 한계를 시험한다(deploy/platform/test/f0911-canary.test.mjs:56-75, 111, 143-146, 172-177, docs/architecture.md:1185).
+- F-09-11(RV0911-16, 중간): `canary-analysis.mjs --check`가 항상 exit 0이어도 OPS-440 ①이 통과한다. 생성 파일을 손으로 고치거나 정책과 다르게 만든 경우 `--check`가 exit 1을 내는 음성 사례를 더한다(deploy/platform/test/f0911-canary.test.mjs:204-206, 계획 §5).
+- F-09-11(RV0911-17, 중간): admission-ctrl·그림자 값 파일을 `helm template -f`로 렌더하지 않고 YAML 키만 읽어, 값 키가 차트 스키마와 어긋나도 ④·⑤가 통과할 수 있다. 두 값 파일을 실제 렌더해 Deployment·PDB·Service·worker 모드를 본다(deploy/platform/test/f0911-canary.test.mjs:265-293, deploy/charts/peaket-service/values.yaml).
+- F-09-11(RV0911-18, 중간): 계획은 "정본 그대로"라 적지만 5% 단계에서 정본이 요구하는 불변식·충돌 판정을 넣지 않고 정본에 없는 이벤트루프를 더한다. 불변식은 invariant-checker/RB-36, 충돌은 다른 경로라는 설명을 §11·§12에 항목별로 적거나 5% 분석을 맞춘다(계획 §1A, docs/devops.md:532·537, docs/observability.md:466).
+- F-09-11(RV0911-19, 중간): 정본은 카나리 자동 중단 경보를 `rollout_aborted_total{service}`로 적는데 시험은 `analysis_run_phase{phase="Failed"}`만 본다. 게이지는 지난 AnalysisRun이 남으면 계속 1이라 고착될 수 있고 수동 중단이 빠진다. 새 지표·경보를 docs/observability.md §8/§5에 더하는 계획도 없다(deploy/platform/test/f0911-canary.test.mjs:295-304, docs/observability.md:471).
+- F-09-11(RV0911-20, 중간): 그림자 시험은 건강한 입력 하나만 줘 `paused`·`autoStopped`·결제사 상한·입력 없음이 그림자 목표에 반영되는지 보지 않는다. 같은 입력으로 계산한다는 계약의 나머지 갈래를 시험한다(services/admission-ctrl/test/shadow.test.ts:55, 84-96, docs/devops.md:545).
+- F-09-11(RV0911-21, 낮음): 계획 파일이 리뷰 전 29,981바이트로 §8.6 3의 30KB [가정] 목표에 닿았고 리뷰 절을 더해 넘는다. 같은 값을 여러 절에 반복한 곳을 줄인다(docs/review/plans/F-09-11.md, docs/architecture.md:1140).
+- F-09-11(RV0911-22, 낮음): `OPS-440 ⑦`이 경보의 `interval`·`summary`·`dashboard_url`을 보지 않는다. `alert-check`가 잡는 종류라 게이트는 막지만 시험만 보면 빠진 경보가 통과한다(deploy/platform/test/f0911-canary.test.mjs:295-308, docs/observability.md:448-450).
+- F-09-11(RV0911-23, 낮음): 그림자 egress가 포트 6379·9090만 보고 목적지(`namespaces`/`podLabels`/`cidrs`)를 보지 않아 넓은 사설 CIDR로 열어도 통과한다(deploy/platform/test/f0911-canary.test.mjs:290-292, docs/infra.md:548).
+- F-09-11(RV0911-24, 낮음): 계획 §검증이 "이번 정지점에는 리뷰·구현 커밋이 없어"라 적지만 이 리뷰 커밋 뒤에는 리뷰 커밋이 있다. "구현·검증 커밋이 없어"로 고친다(docs/review/plans/F-09-11.md:200, ADR-0373 결정 3).
+- F-11-2(2026-11-26 감독 결정 1): `bot_sample_review` DDL·적재기와 `bot-review-assign` 스케줄러의 주인이 없다. OPS-220은 dbt 15사실·11차원으로 끝났고 `data/`에 표가 없다. 첫 온세일 전에 주인을 정하지 않으면 표본 검토가 시작되지 않는다(소유자 결정 목록).
+- F-11-2(2026-11-26 감독 결정 2): BOT-080 잔여 — `services/ops-svc/src/modules/bot-review/domain/bot-review.ts`의 `sampleView`가 `PASSED_SAMPLE`에도 `riskBand`·`behaviorSummaryBand`를 null로 주게 고친다. `reviewKind` 노출은 승인된 한계다.
+- F-11-2(2026-11-26 감독 결정 3): BOT-080 잔여 — `HUMAN_BASELINE`의 `PASSED` 부분에 `PASSED_SAMPLE`에서 판정한 세션이 있으면 그 판정을 재사용하고 `ApplyLabel`을 두 번 부르지 않는다. 배정에서 세션을 빼지 않는다(첫째 묶음 무작위성).
+- F-11-2(2026-11-26 감독 결정 4): BOT-080 잔여 — `record-judgement.ts`의 `evidenceRequired()`를 `PASSED_SAMPLE`에도 걸어 BOT 근거 0개 저장을 막는다. 지금은 `PASSED_SAMPLE` BOT이 근거 0개로도 200이다.
+- F-11-2(2026-11-26 감독 결정 5): `PASSED_SAMPLE`은 구조적으로 첫째 묶음이라 묶음 가림이 불가능하다. 승인된 한계로 두고, 정본과 맞추려면 두 묶음을 섞은 `HUMAN_BASELINE`만 화면에 남기는 안을 소유자 결정 목록에 올린다.
+- F-11-2 TR-11(낮음): `OTHER` 하나만으로 `BOT`을 붙이지 않는다는 규칙은 추천 적용이고 제품은 강제하지 않는다. 감독이 정할 때 `evidenceKinds` 검사에 `OTHER` 예외를 넣을지 함께 본다.
+- F-11-2 TR-12(낮음): 계획 §9.7·§11의 역할 문구를 '계획·시험은 같은 세션, 리뷰는 새 세션, review-fix·doc·record는 이 세션'으로 고쳤다.
+- F-11-2 TR-13(낮음): 블로그 목차 시험이 README 8번째 M3 행의 `초안(2026-11-26)`·`게시 전`·링크·제목을 함께 본다.
+- F-11-2 TR-14(낮음): 카드에 pid·계정 ID가 없어 '그 표본의 계정 소유자'는 검토자가 확인할 수 없다. 검토자 목록·이해관계 self-declaration·다른 검토자 교체로 확인하고, 제품 강제가 아님을 마감 기록에 적는다.
+- F-11-2 TR-15(낮음): OPS-220은 dbt 15사실·11차원으로 끝났고 `bot_sample_review` 적재는 그 범위에 없다. 검사기의 `OPS-220` 필수 토큰을 `원장 적재 주인`·`미정`으로 바꾸고, 적재 주인을 소유자 결정 목록에 올렸다.
+- F-11-2 TR-16(낮음): 봇 점유율 5% 목표의 정본 자리를 `docs/features/bot-defense.md` §19·`docs/planning/01-overview.md` §5.2로 고쳐 NFR-022의 95%·0.5%와 분리했다.
+- F-09-6 구현 리뷰(2026-11-27, `8da1fdd97`)가 `lane1-cleanup`으로 넘긴 것:
+  - **IR096-08(중간)**: 정본 기록이 구현을 아직 반영하지 않았다. `docs/features/identity.md` §6·§12·§13(초대 수락·14경로·`0039`), `docs/security/authz-matrix.md` §6.1, `docs/devops.md` §3·§4.4(DAST 닫힘 실패·riskcode 규칙), `docs/data.md` `admin_account`(초대 단계 칸), `docs/review/ledger-notes.md`, 이 파일의 BAT-045 잔여(RV-10·11a·11b·11d)를 구현 사실과 맞춘다.
+  - **IR096-09(중간)**: `services/ops-svc/src/adapters/http-core-promoters.ts`를 직접 보는 시험이 없다. 가짜 HTTP 클라이언트로 404→false·2xx→true·503→throw·내부 토큰 머리·경로를 본다. 고정 시험은 대역 포트만 본다.
+  - **IR096-10(낮음)**: Drizzle `markRemoved`·`expireInvites`가 새 `invite_step_*` 칸을 지우지 않는다(메모리는 지운다). 상태 검사가 막지만 계획 B6/B12의 "완료·재초대·만료 때 지운다"와 저장소 짝을 맞춘다. `invitation_accepted_at`은 IR096-01 고침으로 사라졌다.
+  - **IR096-11(낮음)**: `#prior`가 대상 계정 감사 기록에서 멱등 키를 찾아 호출자 범위를 보지 않는다. `guidelines` §4의 '부른 계정 × 작업' 범위로 좁히려면 감사 payload의 `actorAdminAccountId`를 대조한다.
+  - **F-09-6 재리뷰 낮은 잔여(2026-11-27, `253ea9703`)**: `memory-admin-account-store.ts`·`admin-invitation.controller.ts` 첫 줄 UTF-8 BOM(동작·lint 영향 없음), `complete()`를 HTTP가 아닌 유스케이스로 직접 부르며 `recoveryCodesSaved: false`면 409(HTTP는 400), IR096-05·12의 `Fix-By: test`/`시험 없음` 꼬리말이 `887e9d29d`에 모인 것(force 금지로 소급 수정 안 함). IR096-04의 code 있는 raw 드라이버 오류는 `d9ec32c5c`에서 503으로 고쳤다.
+  - **남은 화면·BAT-045**: SCR-064 관리 계정 화면, 세션 강제 종료 콘솔 표시, BAT-045 RV-10·RV-11a·RV-11b·RV-11d는 이번에도 열려 있다. 실제 PostgreSQL·kind·DAST 야간·IP/VPN/AWS는 미실행이다.
+- F-10-1(IR-02, 구현 리뷰 중간): core-svc 홈 피드 DB 원천(`services/core-svc/src/modules/catalog/adapters/db/drizzle-home-feed-source.ts`)이 앱 `DATABASE`(core_app, 풀 10·일반 연결 대기 1초)로 `search_document`를 오픈 예정·판매 중·기타로 세 번 `select *`하고 `LIMIT`이 없다. `search_document`에는 `(sale_status, next_open_at)`·`(sale_status, sale_ends_at)` 색인이 없어 캐시가 빗나갈 때마다 전체를 정렬한다. 검색 복제본/전용 풀, `LIMIT`, 색인, `EXPLAIN (ANALYZE, BUFFERS)` 측정을 릴리스 통합에서 정한다(계획 F-10-1 §15.3 7).
+- F-10-1(IR-03, 구현 리뷰 중간): `PEAKET_WEB_INTERNAL_URL`이 어느 배포 값에도 없고 `demo-web`·웹 워크로드 Secret에 `PEAKET_INTERNAL_TOKEN`이 없다. 그래서 `HttpNextCacheInvalidator`가 웹을 부르지 않거나 401을 받는다. core-svc 환경 값과 web Secret에 같은 토큰을 넣고, 운영에서 값이 없으면 시작 때 경고·실패하게 한다(`deploy/envs/local/demo/core-svc.yaml`, `deploy/envs/local/demo/web.yaml:8`, `tools/local/demo-objects.mjs:366`).
+- F-10-1(IR-04, 구현 리뷰 중간): 계획 §8이 요구한 `home.int.test.ts`가 없다. DB 원천의 `search_document` 공개·판매 상태·날짜 질의, 0051 적용, `core_app` GRANT가 메모리 시험에만 덮인다. 이번 리뷰에서 실제 PostgreSQL로 한 번 확인했지만 반복 시험으로 남긴다(`services/core-svc/test-int/`).
+- F-10-1(IR-05, 구현 리뷰 낮음): 판매 중지·회차 전부 취소가 `HomeCacheInvalidator`를 부르지 않는다. 정본 search §2.4는 `home` 태그를 함께 비우라고 하고 계획 §3.1은 줄일 때 이 연결을 빼도 된다고 했다. 남은 차이는 30·60초 캐시 수명 안에서 사라진다(`services/core-svc/src/modules/catalog/application/change-sale-suspension.ts`, `apply-event-cancellation-status.ts`).
+- F-10-1(IR-06, 구현 리뷰 낮음): `HomeController` 응답 스키마가 top-level 칸을 모두 optional로 두고 카드 안쪽을 `passthrough`로 통과시킨다. 계약 `HomeFeed`에 `required`가 없어 top-level은 맞지만 카드 타입 검사는 라우트에서 사라진다. 시작 시간(5.1초→1.5초)을 지키면서 `GetHomeResponse`를 쓰는 방법(스키마 미리 컴파일 등)을 정한다(`services/core-svc/src/modules/catalog/inbound/home.controller.ts`).
+- F-10-1(IR-07, 구현 리뷰 낮음): 원천 저하 로그 이름이 계획의 `home_feed_source_degraded`와 달리 `home_feed_layout_degraded`이고, `home_cache_invalidate_failed`에 지표가 없다. 정본 search §2.4의 '로그·지표'를 맞춘다(`application/home-feed.ts`, `application/home-cache.ts`, TR-14).
+- F-10-1(IR-08, 구현 리뷰 낮음): 계획 I-05가 요구한 `docs/BUILD_ORDER.md` F-10-1·HOT-305 줄, `docs/lanes/lane1.md`, `docs/data.md` §2 구현 자리가 아직 구현 결과를 가리키지 않는다. 기록 단계에서 맞춘다.
+- F-10-1(IR-09, 구현 리뷰 낮음): `NoopNextCacheInvalidator`가 쓰이지 않고 `INTERNAL_TOKEN` 제공자가 `catalog.module.ts`에 두 번씩 있다. 지운다(`adapters/http-next-cache.ts`, `catalog.module.ts:247,275,286,311`).
+- F-10-2(2026-11-26 시험 리뷰 TR-19 낮음): image-worker 통합 시험이 같은 원본 키를 다시 맡겼을 때 파생본 키 목록만 견준다. 바이트·ETag·LastModified가 그대로인지(공개 파생본을 덮어쓰지 않았는지)는 이후 구현 단계에서 시험을 더한다.
+- F-10-2(2026-11-26 시험 리뷰 TR-20 낮음): S3 저장소 시험이 `randomUUID()`(v4)를 쓰는데 `docs/data.md`는 이미지 ID를 UUIDv7로 정한다. 또 image-worker 배포 값 시험 주석은 AWS 자격 증명을 Secret으로 받는다고 하면서 `secretEnvFrom`을 금지한다. UUIDv7 시험 값과 AWS 자격 증명 전달 방식(서비스 어카운트 IRSA만 쓸지)을 구현 전에 정리한다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-05): `image-job.test`의 SQL 문자열 단언이 열 순서와 `timestamptz` 표기까지 고정해 조금 빡빡하다. 구현이 정본 `docs/data.md`와 같은 칸·제약을 갖는지만 보도록 느슨하게 바꾼다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-06): 화소 상한 정확한 +1(40,000,001)은 시험하지 않고 8,000×5,001(40,008,000)로 본다. +1 경계 시험을 더한다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-07): `image-worker-queue.test`가 실제 20ms를 기다린다. 계획 §7의 '실제 시간을 기다리지 않는다'에 맞게 가짜 시계·즉시 resolve로 바꾼다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-10): 폭 960 정확한 경계는 시험하지 않는다(959·1,280만). 960 경계를 더한다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-13): IRSA 버킷 이름이 임의 허용이고, 공용 차트에 `serviceAccountAnnotations`를 싣는 변경이 계획 §4 E6 파일 목록에 아직 없다. 버킷 이름을 고정하고 차트 파일을 계획에 더한다.
+- F-10-2(2026-11-26 시험 재리뷰 낮음 TR-18): EXIF·GPS는 보지만 XMP 별도 문자열은 보지 않는다. XMP 메타데이터 제거 시험을 더한다.
+- F-10-2(2026-11-26 구현 리뷰 중간 IR-08): `DrizzleImageJobStore.save`가 `id`만 보고 써서 lease가 만료돼 다른 파드가 집은 작업을 늦게 덮어쓸 수 있다. `lease_until`·lease 토큰을 조건에 넣어 소유를 확인한다(복제를 늘릴 때).
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-09): `S3ImageObjectStore.putPublic`이 계획 §3의 `If-None-Match: *` 대신 HeadObject 뒤 PutObject를 쓴다. 같은 키의 동시 쓰기에서 원자적이지 않고, `image-worker-config.test.ts:120`의 정적 단언은 주석 낱말로 통과한다. SDK의 `IfNoneMatch`를 실제로 싣고, 모토가 무시하면 시험 대역에서 대신 거절하게 한다.
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-11): `deploy/workloads/image-worker/values.yaml`은 endpoint를 `moto.data.svc.cluster.local:5000`으로 두지만 egress는 `10.20.0.0/16:443` 하나다. 로컬 kind에 올릴 때 moto에 닿지 못하므로 로컬 전용 egress(또는 endpoint 없는 시험)와 배포 값을 맞춘다.
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-12): `image_job.id`를 `randomUUID()`(v4)로 만든다. `docs/data.md` §2는 UUIDv7이므로 `uuidv7(clock)`로 바꾼다.
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-13): `createImageQueue`가 시한을 넘긴 작업을 취소하지 않고 다음 작업을 시작해 동시 처리 1이 깨질 수 있다. 시한 뒤 원래 작업의 정리를 기다리거나 sharp 취소 수단을 둔다.
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-14): image-worker가 `TOO_SMALL`을 돌려주지 않아 후기 사진 짧은 변 320px 미만을 거르지 않는다. F-10-1이 이 포트를 쓰기 전에 worker 또는 review 경로에 최소 크기 검사를 둔다.
+- F-10-2(2026-11-26 구현 리뷰 낮음 IR-17): 워커는 성공·거절에도 `attempts`를 +1 하지만 순수 상태 함수는 +하지 않는다. `docs/data.md`의 '다시 맡긴 횟수' 뜻과 시험 단언(`image-job.int` 첫 성공 attempts 1)을 한쪽으로 맞춘다.
+- F-04-9(2026-12-04 검증 중간 VF-01): `apps/forensics/scripts/loadtest-to-replay.test.mjs`에 정본 `docs/features/forensic-replay.md` §5.4 '세부'(세션 번호는 끝 시각 차례의 첫 등장, 옮기지 않는 줄의 계정은 번호 없음, 회차 하나면 `eventId`에 실음)를 지키는 단언이 없다. 구현은 맞다(일회용 확인). 시험 담당이 단언 셋을 더한다(`Fix-By: test`).
+- F-04-9(검증 낮음 VF-03): FX-T2 ⑩이 메타데이터 키 차례를 보지 않는다. 계획 §17.3 '키 차례 고정'을 판정으로 삼을 때만 단언 한 줄.
+- F-04-9(검증 낮음 VF-04): `apps/forensics/scripts/measure-replay.mjs` 명령줄에서 모르는 `--preset`·수가 아닌 `--points`가 끝 코드 1(측정 실패)로 섞인다. `RangeError`를 끝 코드 2로.
+- F-04-9 넘김(계획 §17.8): [파일 불러오기]·[이 시나리오 내려받기] 화면 연결과 거절 때 '아무것도 그리지 않음'은 F-04-17 남은 몫, FX-T1 ⑩ 세 엔진 시험을 CI(`ci-web.yml`)에 넣을지, FX-T6·FX-T7·FX-T24 장부 범위를 F-04-17·F-04-18·F-04-11 가운데 어디에 둘지, 홀드·결제 줄 변환(시험 기록 형식 `docs/verification.md` §2.5에 그 줄이 생길 때).
+- 2026-12-04 F-04-9 게이트에서 본 남의 실패: `tools/web-checks` `corepack pnpm test`의 `F081-06`·`F081-06b`가 `/my/notifications`(커밋 aadcab37e)가 `budgets/routes.mjs` 예산표에 없어 빨갛다. 그 화면 담당 몫.
+- CIFIX-2(2026-12-04 감독, 다음 CI 고침 묶음): ① tools-check 뒤 단계 기존 실패 — `deploy/workloads/test` `/forensics 응답은 … COEP require-corp`(데모 nginx `deploy/local/demo/nginx/console-host.conf` img-src에 `https://www.peaket.example:18441`가 더 있어 생성기 값과 다름), 같은 폴더 `OPS-150 ⑨`(keda.yaml minReplicaCount 오류가 기대보다 먼저 남). 기준 트리 b77a79887에서도 실패(CIFIX 검증 M-1). ② web 잡: budgets 첫 JS 초과(`/` 175.8/175.7kB, 결제 194.2/180kB, `/my/tickets` 240.2/166kB, 월렛 TBT 230/200ms), visual `F081-06`·`F081-06b`(`/my/notifications`가 `budgets/routes.mjs` 표에 없음), seats·reflow·scanner-enroll('Load failed'). 1,395커밋 합치기(R-856~858) 뒤 처음 돈 web 잡. ③ node `PT27_요청의 pinned_pg·order_kind가 선을 지나고 답을 읽는다`(purchase-svc grpc-payment-checkout.test.ts:216)가 CI에서 PG_UNAVAILABLE — 300ms 마감 안 첫 gRPC 연결 흔들림으로 봄(로컬 3/3 통과, W12-pt36 P-T36 ③과 같은 꼴). 이 실패로 PR #78 node 잡의 통합 시험 단계가 건너뛰어짐. ④ PR 전용: contract-check 깨짐 비교(oasdiff)·gitops-check freeze-gate `calendar-missing`(기준 가지에 동결 달력 없음) — develop 푸시에서는 앞 커밋과 견줘 해당 없음, 필요하면 확인.
+- CIFIX 검증 낮음 L-1: `tools/ci/staging-infra.mjs` `escapeRegExp`에서 글자 하나가 빠져도 `staging-infra.test.mjs`가 못 잡는다. MSK 설정 시험에 이름이 비슷한 줄(점 자리에 다른 글자) 하나를 더한다.
+- CIFIX 검증 낮음 L-2: `tools/ci/gitleaks.toml` 허용 범위 두 곳(결제 흉내 번호 값 꼴, 시험 값 셋의 시험 폴더 전체)이 devops §4.4 '시험·데모 값' ①의 글자보다 넓다. 실제 비밀 꼴 여덟은 잡힘을 확인했다. 좁힐지 정한다.
+- CIFIX 2.8 곁가지: `packages/platform/bench/vt41/samples.mjs:48`도 `file:///`+경로 꼴 직접 실행 판정을 쓴다(`endsWith` 대체 판정이 있어 Linux에서도 돈다).
+- CIFIX-3(2026-12-04 감독, 다음 CI 고침 묶음, CIFIX-2 계획 2.7·검증·PR #79 CI에서): ① platform `test-int/secret-rotation-pgbouncer.int.test.ts` D-T34 ①②③이 CI(Linux)에서만 실패 — PgBouncer 컨테이너가 `host.docker.internal`(host-gateway)로 Postgres 포트에 붙다 `timeout expired`, ③은 SASL 실패. 이 PC에서는 통과. 이 실패가 ci-node의 첫 통합 단계라 뒤 서비스 통합이 모두 건너뛰어진다(PR #79 실행 47230887887). ② web 잡(CIFIX-2 줄 ② 그대로). ③ node 원인 미확정 셋: core `wish-list` GAT-260 배지, payment `settlement-portone` J-T20 ②, purchase `orders-e2e` '201 Order'(refMissing). ④ 시간 초과 꼴(queue 9건, purchase pin·seat-model·seat-snapshot·session-sweeper, core 다수, payment P-T43)은 CI 로그로 가림 — seat-model 반례가 CI에서도 나면 A(좌석 불변식). ⑤ purchase `grpc-payment-checkout.test.ts` '리뷰 고침 H1·L8' 셋: 차단기 있는 클라이언트의 첫 호출 300ms — 플랫폼 채널이 `grpc.use_local_subchannel_pool: 1`이라 다른 클라이언트로 데울 수 없음, 시험만으로 못 고침. ⑥ core `partner-home` S-T42 ④(`pendingSellerChange: null`, fee7daf08 F-07-9). ⑦ 흔들림 후보: platform I-T3 ①, ops C-T53 ④·F-06-5 ⑨, core C5.
+- CIFIX-2 시험 이의 1: `services/purchase-svc/test-int/relay-app.int.test.ts:568` — 릴레이 프로세스 관리 포트 `/metrics`는 따로 만든 Prometheus 글 `Registry`(`packages/platform/src/relay-process.ts` 138줄). docs/observability.md §3 'OpenMetrics' 문장이 릴레이에도 걸리는지 정해, 걸리면 제품과 시험을 함께 고친다.
+- CIFIX-2 감독 정리: v0-monolith 통합 시험은 CI 예외(F-06-2 RV-05)라 검사기 칸이 바뀌어도 v0 검사 뷰 어긋남을 CI가 모른다. invariant-checker 쪽에 v0 마이그레이션 SQL과 칸 목록을 견주는 가벼운 시험을 둘지 정한다.
+- CIFIX-2 검증 낮음 L1: AZ-T5 정본 둘째 경우('`SET LOCAL` 없이 0건')를 `production_artist`에는 시험하지 않는다(정책에서 `nullif`를 빼도 모름). L3: `services/v0-monolith/test-int/invariants.int.test.ts` 236줄 주석 들여쓰기.
+- CIFIX-2 생성기 곁가지: core-svc `drizzle-kit generate --custom`이 기존 스냅샷 충돌(0027·0029, 0052·0053이 같은 부모)로 멈춰 0074는 작업 폴더 밖 사본에서 뼈대를 만들었다. 스냅샷 사슬을 정리할지 정한다.
+- CIFIX-4(2026-12-04 감독, 다음 CI 고침 묶음, CIFIX-3 초안 PR #80 실행 47243173202 node 잡에서 처음 보인 통합 실패 — CIFIX-3 2.2로 모든 통합 단계가 돌았다): ① core `test-int/shop-notify.int.test.ts` '0014·0015가 표·RLS·권한을 만들고 다시 적용해도 같다'·'0016이 merch_order…' — `expected { applied: [], adopted: [], dryRun: false, … } to be undefined`(마이그레이션 실행기 결과값이 생긴 뒤 낡은 시험으로 보임, CIFIX-2 payment 실행기 결과값과 같은 꼴). ② core `test-int/image-worker.int.test.ts` D-T35 ④ 30초 초과(ASVS 표 달린 시험이라 node 잡 ASVS 보고 단계도 빨강). ③ analytics-ingest `test-int/analytics-ingest.int.test.ts` F-04-3 둘(갈래 1 영역): '쓰기 뒤 커밋 … 커버리지 빈 곳 없음 60000ms 안에 오지 않음', 'ST-T22 회차 키를 얻지 못하는 동안 … 행 0' 기대에 1. ④ payment `settlement-portone` J-T20 ② `check_result: 'MISMATCH'` 0행(CIFIX-3 계획 7.5). ⑤ web budgets(첫 JS `/` 175.8kB·결제 194.2kB·`/my/tickets` 240.2kB·파트너 LCP)·reflow 38·scanner-enroll WebKit 2(CIFIX-3 계획 7.2~7.4 그대로). ⑥ purchase `grpc-payment-checkout` H1·L8은 PR #80 purchase 82 통과·2 건너뜀으로 이번에는 나지 않음(흔들림 후보로 둠). 넘긴 까닭과 추정은 `docs/review/plans/CIFIX-3-2026-12-04.md` 7절.
+- CIFIX-3 정리: Docker 잠금 줄이 한 시간 넘게 차 있어(한 자리 모드, 줄 4번째) 통합 시험은 이 PC가 아니라 초안 PR CI(Linux)로만 봤다. 이 PC(Docker Desktop)에서 D-T34 새 도우미(컨테이너 주소 연결)가 도는지는 다음 Docker 차례에 한 번 본다.
+
+## F-01-11-outbox(2026-12-05, 시험 리뷰)
+
+- TR-01(낮음): `deploy/platform/observability/test/outbox.test.yaml`의 리더 시험은 2분만 봐서 `for: 0m` 구현도 동적 시험을 통과한다. `eval_time: 30s`의 빈 결과를 더한다.
+- TR-02(낮음): 같은 파일의 파티션 시험은 30초에만 확인해 `for: 30s` 구현도 통과한다. `eval_time: 0s` 또는 15초 firing 기대를 더한다.
+- TR-03(낮음): `tools/ci/alert-rules.test.mjs`가 `description`의 조건 문구(5초·1분·3일·0개·RB-39)를 직접 보지 않는다. 핵심 문구 assertion을 더한다.

@@ -1,0 +1,40 @@
+{{- if .Values.rbac.enabled }}
+# 운영자가 비상 런북 Job을 만들고 로그를 보는 최소 권한(F-02-7-t3, 계획 §3.1).
+# Job 만들기 권한은 비상 역할(Group)에만 있고 secrets·pods/exec·* 권한은 없다(ADR-0053 결정 11).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: runbook-operator
+  namespace: ops-breakglass
+  labels:
+    {{- include "runbook-job.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create", "get", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: runbook-operator
+  namespace: ops-breakglass
+  labels:
+    {{- include "runbook-job.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: runbook-operator
+subjects:
+  - kind: Group
+    name: {{ required "rbac.operatorGroup이 필요하다(비상 역할 Group)" .Values.rbac.operatorGroup }}
+    apiGroup: rbac.authorization.k8s.io
+{{- end }}

@@ -19,11 +19,15 @@ export const BUILDER = 'peaket-oci';
 export const PLATFORMS = { 'linux/amd64': { arch: 'amd64', nodeArch: 'x64' }, 'linux/arm64': { arch: 'arm64', nodeArch: 'arm64' } };
 
 const IMAGE_NAME = /^[a-z0-9._-]{1,64}$/;
+/** 출시·핫픽스 가지의 출시 후보 빌드인가(docs/devops.md §3.4, D-T32 ②) */
+export const RELEASE_REF = /^refs\/heads\/(release|hotfix)\//;
+export const isReleaseRef = (ref) => typeof ref === 'string' && RELEASE_REF.test(ref);
 
 /**
  * 명령줄 인자. 빠졌거나 틀리면 던진다(이미지 이름은 소문자·숫자·.·_·- 1~64자, 플랫폼은 PLATFORMS 가운데 하나)
+ * `--build-arg 이름=값`은 여러 번 줄 수 있다. 공개 빌드 값만 넣는다(비밀 값은 이미지 계층에 남는다).
  * @param {string[]} argv
- * @returns {{ dockerfile: string, image: string, platform: keyof typeof PLATFORMS, out: string, smoke: boolean }}
+ * @returns {{ dockerfile: string, image: string, platform: keyof typeof PLATFORMS, out: string, buildArgs: string[], smoke: boolean }}
  */
 export function parseImageArgs(argv) {
   const { values, positionals } = parseArgs({
@@ -33,6 +37,7 @@ export function parseImageArgs(argv) {
       image: { type: 'string' },
       platform: { type: 'string' },
       out: { type: 'string' },
+      'build-arg': { type: 'string', multiple: true },
       'no-smoke': { type: 'boolean' },
     },
     strict: true,
@@ -46,18 +51,28 @@ export function parseImageArgs(argv) {
   const platform = /** @type {string} */ (values.platform);
   if (!IMAGE_NAME.test(image)) throw new Error(`이미지 이름이 틀렸다(소문자·숫자·.·_·- 1~64자): ${image}`);
   if (!Object.hasOwn(PLATFORMS, platform)) throw new Error(`플랫폼은 ${Object.keys(PLATFORMS).join('·')} 가운데 하나다: ${platform}`);
+  const buildArgs = (values['build-arg'] ?? []).map((raw) => {
+    const eq = raw.indexOf('=');
+    if (eq <= 0) throw new Error(`--build-arg는 이름=값 꼴이어야 한다: ${raw}`);
+    const name = raw.slice(0, eq);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`--build-arg 이름이 틀렸다: ${name}`);
+    return raw;
+  });
   return {
     dockerfile: /** @type {string} */ (values.dockerfile),
     image,
     platform: /** @type {keyof typeof PLATFORMS} */ (platform),
     out: /** @type {string} */ (values.out),
+    buildArgs,
     smoke: !values['no-smoke'],
   };
 }
 
 /**
  * OCI 묶음을 만드는 docker buildx build 인자(빌드 맥락은 저장소 뿌리 '.')
- * @param {{ dockerfile: string, image: string, platform: string, ociFile: string, metadataFile: string }} o
+ * noCache가 참이면 층 캐시를 쓰지 않는다(출시·핫픽스 후보 빌드, D-T32 ②)
+ * buildArgs는 공개 빌드 값만 받는다(비밀 값은 이미지 계층에 남는다).
+ * @param {{ dockerfile: string, image: string, platform: string, ociFile: string, metadataFile: string, buildArgs?: string[], noCache?: boolean }} o
  * @returns {string[]}
  */
 export function ociBuildArgs(o) {
@@ -68,6 +83,8 @@ export function ociBuildArgs(o) {
     BUILDER,
     '--platform',
     o.platform,
+    ...(o.buildArgs ?? []).flatMap((a) => ['--build-arg', a]),
+    ...(o.noCache ? ['--no-cache'] : []),
     '-f',
     o.dockerfile,
     // 출처 증명·SBOM은 게시 잡이 붙인다(빌드 잡은 그 권한이 없다, docs/devops.md §4.2)
@@ -83,20 +100,48 @@ export function ociBuildArgs(o) {
 
 /**
  * 스모크용으로 같은 빌드를 이 기계의 Docker에 싣는 인자(캐시로 다시 만든다)
- * @param {{ dockerfile: string, platform: string, tag: string }} o
+ * noCache가 참이면 스모크 다시 빌드도 층 캐시를 쓰지 않는다(출시·핫픽스 후보 빌드, D-T32 ②)
+ * buildArgs는 OCI 빌드와 같은 값을 넘긴다(두 빌드의 결과가 같아야 한다).
+ * @param {{ dockerfile: string, platform: string, tag: string, buildArgs?: string[], noCache?: boolean }} o
  * @returns {string[]}
  */
 export function loadBuildArgs(o) {
-  return ['buildx', 'build', '--builder', BUILDER, '--platform', o.platform, '-f', o.dockerfile, '--provenance=false', '--sbom=false', '--load', '-t', o.tag, '.'];
+  return [
+    'buildx',
+    'build',
+    '--builder',
+    BUILDER,
+    '--platform',
+    o.platform,
+    ...(o.buildArgs ?? []).flatMap((a) => ['--build-arg', a]),
+    ...(o.noCache ? ['--no-cache'] : []),
+    '-f',
+    o.dockerfile,
+    '--provenance=false',
+    '--sbom=false',
+    '--load',
+    '-t',
+    o.tag,
+    '.',
+  ];
 }
 
 /**
- * 스모크 실행 인자: 네트워크 없이, 스모크 스크립트를 읽기 전용으로 붙여 그 이미지의 node로 돌린다
+ * 스모크 실행 인자: 네트워크 없이, 스모크 스크립트를 읽기 전용으로 붙여 그 이미지의 node로 돌린다. 네이티브 모듈 열기는 앱이 도는 이미지 사용자로 본다
  * @param {{ tag: string, platform: string, smokeScript: string, nodeArch: string }} o
  * @returns {string[]}
  */
 export function smokeRunArgs(o) {
   return ['run', '--rm', '--network', 'none', '--platform', o.platform, '-v', `${o.smokeScript}:/smoke.mjs:ro`, o.tag, 'node', '/smoke.mjs', o.nodeArch];
+}
+
+/**
+ * 이미지 안 소스 관리 메타데이터 검사 인자(ASVS 13.4.1, ADR-0263 결정 9·13 ⑦): 이미지 사용자가 못 읽는 폴더(/root 등)도 보도록 이 검사만 루트로 띄운다
+ * @param {{ tag: string, platform: string, smokeScript: string }} o
+ * @returns {string[]}
+ */
+export function scmRunArgs(o) {
+  return ['run', '--rm', '--network', 'none', '--platform', o.platform, '--user', '0:0', '-v', `${o.smokeScript}:/smoke.mjs:ro`, o.tag, 'node', '/smoke.mjs', '--scm', '/'];
 }
 
 /**
@@ -204,23 +249,26 @@ function ensureBuilder() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const o = parseImageArgs(process.argv.slice(2));
+  // 출시·핫픽스 후보 빌드는 캐시를 쓰지 않는다. OCI 빌드와 스모크 다시 빌드 둘 다다(D-T32 ②, docs/devops.md §3.4)
+  const noCache = isReleaseRef(process.env.GITHUB_REF);
   const { arch, nodeArch } = PLATFORMS[o.platform];
   mkdirSync(o.out, { recursive: true });
   const ociFile = join(o.out, `${o.image}-${arch}.oci.tar`);
   const metadataFile = join(o.out, `${o.image}-${arch}.metadata.json`);
   ensureBuilder();
-  docker(ociBuildArgs({ dockerfile: o.dockerfile, image: o.image, platform: o.platform, ociFile, metadataFile }));
+  docker(ociBuildArgs({ dockerfile: o.dockerfile, image: o.image, platform: o.platform, ociFile, metadataFile, buildArgs: o.buildArgs, noCache }));
   const digest = ociManifestDigest(readFileSync(ociFile));
   const meta = JSON.parse(readFileSync(metadataFile, 'utf8'));
   if (meta['containerimage.digest'] && meta['containerimage.digest'] !== digest) {
     throw new Error(`빌더가 알린 다이제스트(${meta['containerimage.digest']})와 OCI 묶음의 다이제스트(${digest})가 다르다`);
   }
   writeFileSync(join(o.out, `${o.image}-${arch}.digest`), `${digest}\n`);
-  console.log(`이미지 ${o.image} ${o.platform}: ${digest}`);
+  console.log(`이미지 ${o.image} ${o.platform}: ${digest}${noCache ? ' (캐시 없이)' : ''}`);
   if (o.smoke) {
     const tag = `peaket-smoke/${o.image}:${arch}`;
-    docker(loadBuildArgs({ dockerfile: o.dockerfile, platform: o.platform, tag }));
+    docker(loadBuildArgs({ dockerfile: o.dockerfile, platform: o.platform, tag, buildArgs: o.buildArgs, noCache }));
     const smokeScript = resolve(dirname(fileURLToPath(import.meta.url)), 'image-smoke.mjs');
     docker(smokeRunArgs({ tag, platform: o.platform, smokeScript, nodeArch }));
+    docker(scmRunArgs({ tag, platform: o.platform, smokeScript }));
   }
 }

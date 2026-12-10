@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "peaket-access-log.fullname" . }}-anchor
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "peaket-access-log.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.schedules.anchor | quote }}
+  timeZone: {{ .Values.schedules.timeZone | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            {{- include "peaket-access-log.labels" . | nindent 12 }}
+            peaket.io/job: anchor
+        spec:
+          {{- include "peaket-access-log.jobSpec" (dict "ctx" . "mode" "anchor") | nindent 10 }}

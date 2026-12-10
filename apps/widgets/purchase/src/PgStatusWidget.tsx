@@ -8,6 +8,8 @@ export interface PgStatusData {
     approval: string;
     callP99: string;
     confirmP99: string;
+    /** '전체(재시도 포함) p99 …' 작은 줄 */
+    confirmP99All?: string;
     limitUse: string;
     overLimit: string;
     /** 상태 글. warning이면 배지로 그린다 */
@@ -50,10 +52,11 @@ export function PgStatusWidget({ data, ...base }: PgStatusWidgetProps) {
           </li>
           <li className="col" style={{ gap: 2 }}>
             <div className="row between" style={{ gap: 8 }}>
-              <span className="muted">결제 확정 소요 p99(재시도 포함)</span>
+              <span className="muted">결제 확정 소요 p99(direct)</span>
               <span className="num fw-b">{p.confirmP99}</span>
             </div>
             <span className="muted">전환 검토 기준 5초(RB-07)</span>
+            {p.confirmP99All ? <span className="muted">{p.confirmP99All} · Degraded 목표 60초</span> : null}
           </li>
           <li className="row between" style={{ gap: 8 }}>
             <span className="muted">한도 사용률</span>

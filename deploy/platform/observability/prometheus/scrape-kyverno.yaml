@@ -1,0 +1,24 @@
+# Kyverno admission controller 지표 긁기(F-01-11-close §3.4, ADR-0054·RB-27, 시험 F011C ⑫·⑬).
+# 정본: docs/observability.md §4 '긁기·평가·알림 간격'(그 밖의 긁기 15초), §5 변경 신호 '이미지 입장 검증 오류'(RB-27),
+#       docs/runbooks/RB-27.md. Kyverno 이미지 검증 정책(verifyImages)의 실행 결과를 남기는
+#       kyverno_image_validating_policy_results_total{execution_cause,result}를 15초마다 긁는다.
+# 규칙(deploy/platform/observability/alerts/ops-140.yaml ops-140-image)은 result="error"만 센다(fail은 정상 거절).
+# 포트 이름 metrics-port는 Kyverno 1.20 admission controller Service의 지표 포트다(F011C ⑬ kind 확인으로 고정, 2026-12-10).
+# 적용(Prometheus Operator)은 INF-020이다. 규칙과 함께 관측 네임스페이스에 두고, 대상은 kyverno 네임스페이스다.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: kyverno
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  namespaceSelector:
+    matchNames: [kyverno]
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: admission-controller
+  endpoints:
+    - port: metrics-port
+      path: /metrics
+      interval: 15s

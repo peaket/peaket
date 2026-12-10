@@ -1,5 +1,9 @@
 // SCR-038 예매 취소: 상태별로 보이는 구역(캔버스 보드 SCR-038-m renderVals를 그대로 옮겼다), 취소 수수료 기준표, 환급액 계산.
 import type { Scr038State } from '@/shared/config/screens.booking';
+// 결과 판정은 cancel-flow.ts 한 벌만 둔다(RV-09)
+import { resultViewOf, type CancelResultKind } from './cancel-flow.ts';
+
+export { resultViewOf };
 
 export type CancelSheet = 'reauth' | 'final' | 'expired' | 'postFinal';
 export type CancelResult = 'pending' | 'hold' | 'check' | 'void' | 'delay';
@@ -94,4 +98,74 @@ export const SAME_DAY_FEE_BP = 9000;
 export function refundOf(price: number, bp: number): { deduction: number; refund: number } {
   const deduction = Math.floor((price * bp) / 10000);
   return { deduction, refund: price - deduction };
+}
+
+/* ---------- 실제 API 값 해석(SCR-038 live) ---------- */
+
+/** 견적 응답에서 화면이 쓰는 값만 골라 담는다. 모르는 칸·모양 틀린 값은 담지 않는다 */
+export interface QuoteView {
+  ticketId: string;
+  daysBefore: number;
+  within24h: boolean;
+  deductionRate: number;
+  basis: string;
+  ticketPrice: number;
+  deductionAmount: number;
+  refundAmount: number;
+  refundAfterEntryClose: boolean;
+  refundAccountRequired: boolean;
+}
+
+const intAtLeast0 = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
+const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/**
+ * 견적(CancellationQuote)을 화면 값으로 바꾼다. 서버가 준 값만 옮기고 모르는 키는 버린다.
+ * 금액·일수·비율이 숫자가 아니면 0으로 두고, `refundAccountRequired`는 참(true)일 때만 참이다(모르는 것을 '계좌 필요 없음'으로 그리지 않기 위해 호출 쪽이 quote 상태를 따로 본다).
+ */
+export function quoteView(v: unknown): QuoteView {
+  const q = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+  return {
+    ticketId: textOf(q.ticketId),
+    daysBefore: intAtLeast0(q.daysBefore) ?? 0,
+    within24h: q.within24h === true,
+    deductionRate: typeof q.deductionRate === 'number' && Number.isFinite(q.deductionRate) && q.deductionRate >= 0 ? q.deductionRate : 0,
+    basis: textOf(q.basis),
+    ticketPrice: intAtLeast0(q.ticketPrice) ?? 0,
+    deductionAmount: intAtLeast0(q.deductionAmount) ?? 0,
+    refundAmount: intAtLeast0(q.refundAmount) ?? 0,
+    refundAfterEntryClose: q.refundAfterEntryClose === true,
+    refundAccountRequired: q.refundAccountRequired === true,
+  };
+}
+
+/** 202 응답의 결과 카드 종류(정본 d5 §5.20 ⑥) */
+export type ResultKind = CancelResultKind;
+
+export interface ResultView {
+  kind: ResultKind;
+  cancellationId: string;
+  refundAmount: number;
+  refundAccountRequired: boolean;
+}
+
+/** 취소(Cancellation)를 결과 카드 값으로 바꾼다. 모르는 칸은 버린다 */
+export function resultView(c: unknown): ResultView {
+  const v = (typeof c === 'object' && c !== null ? c : {}) as Record<string, unknown>;
+  const kind = resultViewOf(v);
+  return {
+    kind,
+    cancellationId: textOf(v.cancellationId),
+    refundAmount: intAtLeast0(v.refundAmount) ?? 0,
+    refundAccountRequired: v.refundAccountRequired === true,
+  };
+}
+
+/**
+ * 견적·확인 문구의 환급 수단. 계좌가 필요해도 입력 전에는 '입력한 환불 계좌'로 쓰지 않는다.
+ * 계좌는 재인증에서 돌아온 뒤 ⑤→⑦ 차례에 받으므로, 견적 ③에서는 받을 자리만 알린다(d5 §5.20).
+ */
+export function refundMethodText(refundAccountRequired: boolean, accountReady: boolean): string {
+  if (!refundAccountRequired) return '원결제 수단';
+  return accountReady ? '입력한 환불 계좌' : '환불 계좌(다시 로그인한 뒤 입력)';
 }

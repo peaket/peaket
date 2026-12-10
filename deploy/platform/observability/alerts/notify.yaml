@@ -1,0 +1,199 @@
+# 알림 대행사·예산 경보 규칙(기능 F-06-9 갈래 A, GAT-252 T1, 시험 N-T32).
+# 정본: docs/features/notify.md §4.10.3 '관측·경보'·§4.10.4 '비용·예산'·§11 'N-T32 경보 규칙' 글과 'SES 쿼터·평판'·'Solapi 잔액·한도'·'다시 보내기와 비용' 행,
+#   ADR-0389 결정 4·5. 경보 이름·식·지속 시간·잔액 경보 둘의 배타성은 계획 docs/review/plans/F-06-9.md '2026-12-04 RECLASS 남은 몫' A-2를 따른다.
+# 평가 간격 30초(docs/observability.md §4 '그 밖의 규칙 평가 간격'). 라벨은 severity·kind·dependency만 쓰고 provider·channel로 묶지 않는다
+#   (§5 '경보 규칙 검사'의 허용 라벨). 묶을 때는 라벨 없는 max·min·sum을 쓰고, 제공자는 고정 라벨 dependency(amazon-ses·solapi)로 단다.
+# 계정 상태 값(SES 쿼터·반송·스팸, Solapi 잔액·일일 한도)은 파드마다 같은 계정 값을 내므로 max·min으로 본다. 같은 원장을 읽은
+#   월 예산 비율도 파드마다 같은 값이라 max로 본다(sum이면 파드 수만큼 부푼다). 화면·알림톡 응답 수처럼 파드가 따로 세는 값만 sum이다.
+# 이 규칙이 읽는 일곱 제공자 지표는 F-06-9 GAT-252 T1이 core-svc notify에서 원장·확인값으로 낸다(notify §11). 확인값의 실제 값과
+#   템플릿 반려 코드 표는 T4가 제공자 계정 API·응답으로 채운다. 그때까지 규칙은 합성 시계열 시험으로만 확인한다.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: notify
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: notify-providers
+      interval: 30s
+      rules:
+        - alert: notify_ses_quota_high
+          # SES 하루 보내기 쿼터를 80% [가정] 넘게 쓴 채 5분이면 SEV3(정본 §4.10.3)
+          expr: max(notify_ses_quota_used_ratio) > 0.8
+          for: 5m
+          labels:
+            severity: sev3
+            kind: cause
+            dependency: amazon-ses
+          annotations:
+            summary: Amazon SES 하루 보내기 쿼터를 80% 넘게 썼다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4103-관측경보
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'SES 쿼터 사용 비율이 5분 동안 80% [가정]를 넘었다(notify §4.10.3). 쿼터가 차면 예매 확인서 이메일이 밀리거나 거절된다. SES 콘솔의 쿼터와 보내는 양을 보고, 필요하면 쿼터 상향을 요청한다.'
+        - alert: notify_ses_bounce_ratio_high
+          # SES 반송률이 5% [가정]를 넘은 채 5분이면 SEV3(평판, 정본 §4.10.3)
+          expr: max(notify_ses_bounce_ratio) > 0.05
+          for: 5m
+          labels:
+            severity: sev3
+            kind: hygiene
+            dependency: amazon-ses
+          annotations:
+            summary: Amazon SES 반송률이 5%를 넘었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4103-관측경보
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'SES 계정 반송률이 5분 동안 5% [가정]를 넘었다(notify §4.10.3). 오래 이어지면 SES가 계정을 검토하거나 보내기를 멈춘다. 반송 사건(notify_provider_events_total)과 받는 주소 정리를 본다.'
+        - alert: notify_ses_complaint_ratio_high
+          # SES 스팸 신고율이 0.1% [가정]를 넘은 채 5분이면 SEV3(평판, 정본 §4.10.3)
+          expr: max(notify_ses_complaint_ratio) > 0.001
+          for: 5m
+          labels:
+            severity: sev3
+            kind: hygiene
+            dependency: amazon-ses
+          annotations:
+            summary: Amazon SES 스팸 신고율이 0.1%를 넘었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4103-관측경보
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'SES 계정 스팸 신고율이 5분 동안 0.1% [가정]를 넘었다(notify §4.10.3). 광고성 메일의 수신 동의·수신 거부 처리와 최근 보낸 문안을 본다.'
+        - alert: notify_solapi_daily_quota_high
+          # Solapi 일일 보내기 한도를 80% [가정] 넘게 쓴 채 5분이면 SEV3(정본 §4.10.3)
+          expr: max(notify_solapi_daily_quota_ratio) > 0.8
+          for: 5m
+          labels:
+            severity: sev3
+            kind: cause
+            dependency: solapi
+          annotations:
+            summary: Solapi 일일 보내기 한도를 80% 넘게 썼다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4103-관측경보
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'Solapi 일일 한도 사용 비율이 5분 동안 80% [가정]를 넘었다(notify §4.10.3). 한도가 차면 알림톡·대체 문자가 거절된다. 한도 상향을 요청하거나 남은 알림을 이메일·웹 푸시로 돌린다.'
+        - alert: notify_solapi_balance_low
+          # Solapi 잔액(보낼 수 있는 건수)이 3일치 [가정]보다 적은 채 5분이면 SEV3. 3일치 = 지난 하루 보낸 알림톡·대체 문자 수(accepted·fallback)의 세 배.
+          # 하루 보낸 것이 없으면 울리지 않는다. 잔액 0은 notify_solapi_balance_empty(SEV2)만 울리도록 0보다 큰 잔액만 본다(계획 A-2)
+          expr: |
+            min(notify_solapi_balance_messages) > 0
+            and
+            min(notify_solapi_balance_messages)
+              < 3 * sum(increase(notify_alimtalk_responses_total{result=~"accepted|fallback"}[1d]))
+          for: 5m
+          labels:
+            severity: sev3
+            kind: cause
+            dependency: solapi
+          annotations:
+            summary: Solapi 잔액이 3일치보다 적다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4103-관측경보
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'Solapi 잔액이 지난 하루 보낸 알림톡·대체 문자 수의 세 배(3일치 [가정])보다 적은 채 5분이 지났다(notify §4.10.3). 잔액이 0이 되면 알림톡·문자가 모두 멈춘다. 잔액을 충전한다.'
+        - alert: notify_solapi_balance_empty
+          # Solapi 잔액이 0이면 1분 뒤 SEV2(정본 §4.10.3). 알림톡·문자가 모두 멈추지만 예매·결제·발권은 멈추지 않는다
+          expr: min(notify_solapi_balance_messages) <= 0
+          for: 1m
+          labels:
+            severity: sev2
+            kind: cause
+            dependency: solapi
+          annotations:
+            summary: Solapi 잔액이 0이다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4103-관측경보
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'Solapi 잔액이 0이라 알림톡·대체 문자가 나가지 않는다(notify §4.10.3). 예매·결제·발권은 멈추지 않고 이메일·웹 푸시는 그대로 간다. 잔액을 바로 충전한다.'
+        - alert: notify_solapi_template_rejected
+          # 템플릿 반려·휴면이 5분 안에 1건이라도 생기면 바로 SEV3(정본 §4.10.3)
+          expr: sum(increase(notify_solapi_template_rejected_total[5m])) > 0
+          for: 0m
+          labels:
+            severity: sev3
+            kind: hygiene
+            dependency: solapi
+          annotations:
+            summary: Solapi 알림톡 템플릿이 반려되거나 휴면 상태다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4103-관측경보
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'Solapi가 알림톡 템플릿 반려·휴면으로 요청을 거절했다(notify §4.10.2·§4.10.3). 그 템플릿의 알림은 문자로 대체되거나 나가지 않는다. 템플릿 상태를 확인하고 다시 심사를 낸다.'
+        - alert: notify_solapi_ip_denied
+          # 허용 IP 밖이라는 거절이 5분 안에 1건이라도 생기면 바로 SEV3(정본 §4.10.3)
+          expr: sum(increase(notify_solapi_ip_denied_total[5m])) > 0
+          for: 0m
+          labels:
+            severity: sev3
+            kind: cause
+            dependency: solapi
+          annotations:
+            summary: Solapi가 허용 IP 밖이라고 요청을 거절했다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4103-관측경보
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'Solapi가 보내는 쪽 IP가 허용 목록 밖이라고 거절했다(notify §4.10.3). 나가는 주소(NAT)가 바뀌었는지 보고 Solapi 콘솔의 허용 IP를 맞춘다.'
+    - name: notify-budget
+      interval: 30s
+      rules:
+        - alert: notify_budget_half
+          # 월 알림 예산의 50% 이상 80% 미만을 썼으면 SEV3. 구간이 겹치지 않아 예산 경보는 한때 하나만 울린다(정본 §11 'N-T32 경보 규칙')
+          expr: max(notify_budget_ratio) >= 0.5 and max(notify_budget_ratio) < 0.8
+          for: 0m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 월 알림 예산의 50%를 썼다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4104-비용예산부하-시험
+            dashboard_url: /d/peaket-svc-core-svc
+            description: '이번 달 알림 비용이 월 예산(PEAKET_NOTIFY_MONTHLY_BUDGET_KRW)의 50% [가정]를 넘었다(notify §4.10.4). 남은 공연 일정과 보낼 양을 견주어 본다.'
+        - alert: notify_budget_high
+          # 월 알림 예산의 80% 이상 100% 미만을 썼으면 SEV3(정본 §4.10.4: 광고성 알림은 80%에서 먼저 멈춘다)
+          expr: max(notify_budget_ratio) >= 0.8 and max(notify_budget_ratio) < 1
+          for: 0m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 월 알림 예산의 80%를 썼다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4104-비용예산부하-시험
+            dashboard_url: /d/peaket-svc-core-svc
+            description: '이번 달 알림 비용이 월 예산의 80% [가정]를 넘었다(notify §4.10.4). 광고성 알림은 여기서 먼저 멈춘다. 예산을 늘릴지 정한다.'
+        - alert: notify_budget_exhausted
+          # 월 알림 예산을 다 썼으면 SEV2. 예매 확인서 이메일은 계속 나가고 문자 대체만 멈춘다(정본 §4.10.4, ADR-0389 결정 5)
+          expr: max(notify_budget_ratio) >= 1
+          for: 0m
+          labels:
+            severity: sev2
+            kind: hygiene
+          annotations:
+            summary: 월 알림 예산을 다 썼다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4104-비용예산부하-시험
+            dashboard_url: /d/peaket-svc-core-svc
+            description: '이번 달 알림 비용이 월 예산(PEAKET_NOTIFY_MONTHLY_BUDGET_KRW)에 닿았다(notify §4.10.4). 예매 확인서 이메일·웹 푸시는 계속 나가고 문자 대체만 멈춘다. 예산을 늘릴지 소유자가 정한다.'
+    # F-06-9-queue 알림 실패 CS 건 열기 대기열(notification_cs_case_job, 정본 notify §11 'CS 건 열기가 밀리지 않는다'·'CS 건 열기 대기열 지표',
+    #   docs/observability.md §5 '알림 발송 신호'). 두 게이지는 파드마다 같은 표를 읽어 같은 값을 내므로 max로, DEAD 계수는 파드가 따로 세므로
+    #   sum(increase(…[5m]))로 읽는다. 제공자 경보가 아니어서 dependency 라벨은 달지 않는다.
+    - name: notify-cs-case-queue
+      interval: 30s
+      rules:
+        - alert: notify_cs_case_queue_stuck
+          # 가장 오래된 처리 중 행이 30분 [가정]을 넘은 채 5분이면 SEV3(재시도 30초·1분·5분·30분이 연달아 실패했다는 뜻)
+          expr: max(notify_cs_case_job_oldest_open_seconds) > 1800
+          for: 5m
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 알림 미도달 CS 건을 30분 넘게 열지 못하고 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4101-cs-다시-보내기
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'CS 건 열기 대기열에서 가장 오래된 처리 중 행이 30분 [가정]을 넘었다(notify §11). core-svc 발송 워커가 ops-svc 내부 CS 건 입구(POST /internal/v1/cs-cases)에 닿지 못하고 있다. ops-svc 상태와 내부 토큰을 확인한다. 행이 DEAD가 되면 원인을 고친 뒤 SCR-045 알림 미도달 건에서 [CS 건 다시 열기]로 다시 연다.'
+        - alert: notify_cs_case_dead
+          # CS 건 열기 대기열 행이 DEAD가 되면 5분 안에 1건이어도 바로 SEV3(ADR-0078 DEAD 1건)
+          expr: sum(increase(notify_cs_case_job_dead_total[5m])) > 0
+          for: 0m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 알림 미도달 CS 건을 끝내 열지 못했다(DEAD)
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4101-cs-다시-보내기
+            dashboard_url: /d/peaket-svc-core-svc
+            description: 'CS 건 열기 대기열 행이 8번 실패(max_attempts)나 ops 입구 거절(rejected)로 DEAD가 됐다(notify §4.10.1·§11). 그 배송은 CS 건이 없어 1영업일 기한이 걸리지 않는다. ops 입구 장애·검증 결함을 고친 뒤 SCR-045 알림 미도달 건에서 [CS 건 다시 열기]를 누른다.'
