@@ -345,3 +345,75 @@ test('F08T1 ④-10 realtime-gw 사전 점검은 WebSocket 연결이 0이면 시�
   const http = { ...base, target: 'purchase-svc', summary: { dropped: 0, setupFailed: 0, wsConnections: 0, mainRequests: 1 } };
   assert.equal(soak.preflightOf(http).ok, true);
 });
+
+// ---------------------------------------------------------------------------------------------
+// ④-11: queue의 q:adm 재입장 차단과 예열·본구간 계정 분리(구현 리뷰 IR-07)
+
+test('F08T1 ④-11 예열 계정 50,000..54,999와 본구간 0..49,999를 가르고, q:adm 409를 성공으로 세지 않는다', async () => {
+  // 시나리오를 가짜 k6 계층에서 실제로 돌린다. 가짜 queue는 진짜 queue-svc처럼 입장 확정한
+  // 계정·회차를 기억하고, 같은 계정의 두 번째 진입을 409 ALREADY_ADMITTED로 막는다(IR-07)
+  const r = await runPurchaseTokenScenario({ users: 20, warmupMinutes: 30, tokenTtlMinutes: 10 });
+
+  // (a) 가짜 queue의 q:adm: 이미 입장한 계정의 두 번째 /entries는 409 ALREADY_ADMITTED다.
+  // 이 흉내가 없으면 ④-9는 항상 201을 받아 같은 계정 재입장 결함을 거짓 초록불로 통과시킨다
+  assert.equal(
+    r.sameAccountReentry?.status,
+    409,
+    `이미 입장한 계정 ${r.sameAccountReentry?.account}의 재입장이 ${r.sameAccountReentry?.status}다 — 가짜 queue가 q:adm을 흉내 내지 않는다(IR-07)`,
+  );
+  assert.equal(
+    r.sameAccountReentry?.code,
+    'ALREADY_ADMITTED',
+    `재입장 거절 코드가 ${r.sameAccountReentry?.code}다(진짜 queue-svc는 ALREADY_ADMITTED)`,
+  );
+
+  // (b) 예열(setup·warm) 계정과 본구간 계정이 겹치지 않는다. 예열은 50,000..54,999만,
+  // 본구간은 0..49,999만 쓴다. 겹치면 본구간 첫 진입부터 q:adm 409로 막힌다(IR-07)
+  const warm = [...new Set(r.warm.accounts)].sort((a, b) => a - b);
+  assert.equal(warm.length, 20, `예열에 쓴 계정이 ${warm.length}개다: ${warm.join(',')}`);
+  for (const id of warm) {
+    assert.ok(
+      id >= 50_000 && id < 55_000,
+      `예열 계정 ${id}가 50,000..54,999 밖이다 — 본구간 0..49,999와 겹치면 q:adm 409로 본구간이 막힌다(IR-07)`,
+    );
+  }
+  const body = [...new Set(r.body.accounts)];
+  for (const id of body) assert.ok(id >= 0 && id < 50_000, `본구간 계정 ${id}가 0..49,999 밖이다`);
+  assert.deepEqual(warm.filter((id) => body.includes(id)), [], '예열 계정과 본구간 계정이 겹친다(IR-07)');
+
+  // (c) 로더는 409를 성공으로 세지 않는다: 시나리오가 보낸 /entries에 409가 없고 본구간 첫 홀드가 201이다
+  const rejected = r.entries.filter((e) => e.status === 409);
+  assert.deepEqual(rejected, [], `로더가 이미 입장한 계정으로 다시 진입해 409 ALREADY_ADMITTED를 받았다: ${JSON.stringify(rejected)}(IR-07)`);
+  assert.equal(r.body.entryStatus, 201, `본구간 첫 진입이 ${r.body.entryStatus}다 — q:adm 409로 입장이 막혔다(IR-07)`);
+  assert.equal(r.body.status, 201, `본구간 첫 홀드가 ${r.body.status}다 — q:adm 409로 입장이 막혔다(IR-07)`);
+
+  // (d) 401 복구는 같은 계정으로 queue에 다시 들어가지 않는다(있는 입장을 다시 쓰거나 새 계정을 쓴다)
+  assert.equal(r.expired.status, 401, '만료 토큰 홀드가 401이어야 한다');
+  const reentries = r.recoveryEntries.filter((e) => e.account === r.expired.account);
+  assert.deepEqual(reentries, [], `401 복구가 같은 계정 ${r.expired.account}으로 /entries를 다시 보냈다 — q:adm 409(IR-07)`);
+  assert.equal(r.recovered.status, 201, '401 복구 뒤 홀드가 201이 아니다');
+
+  // (e) 계획 계약: 본구간 코호트 계정 50,000개(0..49,999)와 예열 전용 5,000개(50,000..54,999)를 가른다
+  const p = await planModule();
+  assert.equal(
+    typeof p.warmupAccountOf,
+    'function',
+    'lib/soak-plan.mjs에 warmupAccountOf가 없다 — 예열 계정을 따로 두지 않으면 본구간이 q:adm 409로 막힌다(IR-07)',
+  );
+  const plan = p.cohortPlan();
+  assert.equal(plan.accounts, 50_000, '본구간 코호트 계정 수');
+  assert.equal(plan.warmupAccounts, 5_000, '예열 전용 계정 수');
+  assert.equal(plan.totalAccounts, 55_000, '예열 5,000 + 본구간 50,000');
+  const warmIds = new Set();
+  for (let slot = 0; slot < 5_000; slot += 1) {
+    const id = p.warmupAccountOf(slot);
+    assert.ok(Number.isInteger(id) && id >= 50_000 && id < 55_000, `예열 계정 ${id}가 50,000..54,999 밖이다(IR-07)`);
+    warmIds.add(id);
+  }
+  assert.equal(warmIds.size, 5_000);
+  assert.equal(p.warmupAccountOf(0), 50_000);
+  assert.equal(p.warmupAccountOf(4_999), 54_999);
+  const bodyIds = new Set();
+  for (let c = 0; c < 10; c += 1) for (let slot = 0; slot < 5_000; slot += 1) bodyIds.add(p.accountOf(c, slot));
+  assert.deepEqual([...warmIds].filter((id) => bodyIds.has(id)), [], '예열 계정과 본구간 계정이 겹친다(IR-07)');
+});
