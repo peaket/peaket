@@ -4,7 +4,7 @@
 - **왜**: 2026-12-10 소유자 결정 C-1이 "Sentry 먼저, CloudFront 다음, WAF 마지막"을 골랐다. F-01-12-kind(R-986)가 kind에서 V-T56 ⑤(화면 → 게이트웨이 → 수집기 → Prometheus)를 끝냈고, BUILD_ORDER F-01-12 행과 OPS-070 단계 줄에 남은 것은 "CloudFront 화면 배포 넷·WAF·Sentry 전달"(T4/소유자)뿐이다. ADR-0356 결정 7은 브라우저 Sentry SDK를 "맡을 기능 미정"으로 남겼고, 이 묶음이 그 기능이다. F-08-15(2026-12-06 소유자 결정)가 운영 방식을 **Sentry 관리형(클라우드)**으로 이미 골랐으므로(GlitchTip 철회) 이 계획은 그 결정을 다시 열지 않는다.
 - **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-f0112-sentry`, 가지 `feature/lane-obs-F-01-12-sentry`, `origin/develop` = `b3407e07e`(2026-12-11, R-1004 머리). 시작할 때 `git status`는 깨끗했고 이 계획 커밋은 `docs/review/plans/F-01-12-sentry.md` 한 파일만 바꾼다.
 - **묶음**: `Batch: F-01-12-sentry`(커밋 꼬리말). 이 계획 커밋의 역할은 `Role: plan`이고, 기록은 다음다음 열차의 `Role: record` 담당이 맡는다(§10).
-- **등급·차례**: **B**(BUILD_ORDER F-01-12). 계획 → 시험(기준 트리 실패 확인) → 시험 리뷰(고정) → 구현 → 게이트 확인 → 기록. B라 구현 리뷰·검증 커밋·`Batch-Grade`가 없다(ADR-0372·ADR-0373). 시험을 먼저 쓴다(`Batch-Order`를 뒤집지 않는다).
+- **등급·차례**: **A**(2026-12-11 감독 보정 지시. BUILD_ORDER F-01-12 표기는 B이므로 기록 담당이 맞춘다). 계획 → 시험(기준 트리 실패 확인) → 시험 리뷰(`Review-Of: test`, 고정) → 구현 → 구현 리뷰(`Review-Of: impl`) → 게이트 확인 → 기록. 계획 커밋에 `Batch-Grade: A`가 아직 없어 `roles-check`의 A 검사는 켜지지 않는다(감독이 보정한다). 시험을 먼저 쓴다(`Batch-Order`를 뒤집지 않는다).
 - **크기**: ① Sentry 약 2일 [가정], ② CloudFront 약 1일 [가정], ③ WAF 약 0.5일 [가정]. 이번 가지(①)는 약 2일 [가정]이다. ①~③은 한 계획이지만 서로 다른 열차라 한 번에 합치지 않는다.
 - **넣지 않는 것**: 다른 화면 기능·결제·관제 화면, 수집기 `rum_*`·`csp_violation_total` 계약 변경(T1 고정), V-T56 ①~④ 재작성, 데이터 분석 저장소, Sentry 요약 위젯(C-T30, OPS-380), WAF 한도 보정을 위한 가짜 트래픽 생성. 실제 계정·DSN·원본 확인 값·AWS apply는 **소유자**가 한다(§10).
 - **정본**: `docs/BUILD_ORDER.md` F-01-12(59행)·OPS-070(691행)·F-09-4·F-08-15(151행), `docs/review/plans/F-01-12-kind.md` '감독에게'·'기록', `docs/observability.md` §11(719~748행), `docs/infra.md` §4.1(358~384행)·§9 WAF 규칙표, `docs/api/guidelines.md` §9(260~264행), `docs/frontend.md` §5.16(1563~1590행)·§5.14.1, `docs/security/data-classification.md` 'Sentry 오류 사건'·'국-07', `docs/security/secrets-and-keys.md`, `docs/verification.md` V-T39(676행)·V-T56(656행), ADR-0439·ADR-0356 결정 4·6·7·ADR-0067 결정 6·ADR-0139 결정 3·ADR-0145 결정 6·ADR-0271 결정 20·ADR-0332, `infra/modules/cloudfront-waf/edge-plan.json`·`main.tf`.
@@ -89,11 +89,17 @@ export interface BrowserErrorOptions {
   /** 시험용. 기본은 window.location·document·fetch */
   deps?: BrowserErrorDeps;
 }
+export interface BrowserErrorDeps { init(o: unknown): void; fetch: typeof fetch; href: string }
+export interface BrowserErrorEvent { /* Sentry Event 모양(사건 본문) */ }
+/** 시험이 잠금·표본을 직접 본다. SDK를 띄우지 않는 순수 함수 */
+export function browserSentryOptions(o: BrowserErrorOptions): Record<string, unknown>;
+/** 시험이 가림·버리기를 직접 본다. null이면 보내지 않는다 */
+export function browserBeforeSend(event: BrowserErrorEvent, o: { routes: readonly string[]; href: string }): BrowserErrorEvent | null;
 export function startBrowserErrorReporting(o: BrowserErrorOptions): { enabled: boolean; reason: 'enabled' | 'no-dsn' | 'invalid-dsn'; close(): void };
 ```
 
 - **끄는 조건**: `dsn`이 비면 SDK를 만들지 않고 네트워크 호출도 없다(시작 로그 한 줄, DSN은 남기지 않음). 꼴이 틀리거나 `local`·`ci` 밖에서 `http://`면 끈다. DSN 꼴 검사는 서버와 같은 함수를 쓴다(`packages/platform`의 `isSentryDsn`을 밖으로 내보내 재사용).
-- **수집 잠금(코드에 고정, 인자로 못 바꿈)**: `sendDefaultPii: false`, `dataCollection: { userInfo: false, cookies: false, httpHeaders: false, httpBodies: [], urlQueryParams: false, graphQL: { document: false, variables: false }, genAI: { inputs: false, outputs: false } }`, `maxBreadcrumbs: 0`, `attachStacktrace: false`, `autoSessionTracking: false`, `sendClientReports: false`, `enableLogs: false`(판이 지원하면), `tracesSampleRate` 없음, `tracePropagationTargets: []`, `tunnel: SENTRY_TUNNEL`, `defaultIntegrations: false`.
+- **수집 잠금(코드에 고정, 인자로 못 바꿈)**: `sendDefaultPii: false`, `dataCollection: { userInfo: false, cookies: false, httpHeaders: false, httpBodies: [], urlQueryParams: false, graphQL: { document: false, variables: false }, genAI: { inputs: false, outputs: false } }`, `maxBreadcrumbs: 0`, `attachStacktrace: false`, `autoSessionTracking: false`, `sendClientReports: false`, `enableLogs: false`(판이 모르면 무시한다), `tracesSampleRate` 없음, `tracePropagationTargets: []`, `tunnel: SENTRY_TUNNEL`, `defaultIntegrations: false`.
 - **허용 통합**: `globalHandlers`(window `error`·`unhandledrejection`), `dedupe`, `functionToString`, `linkedErrors`만. `browserTracing`·`replay`·`httpContext`·`breadcrumbs`·`captureConsole`은 넣지 않는다.
 - **표본**: `sampleRate`는 오류 사건 표본이다(성능 표본이 아니다). 앱별 기본값 웹 0.1, 나머지 1.0 [가정]. 0보다 크고 1 이하만 받는다.
 - **보내는 사건**: 처리되지 않은 예외·거절, 그리고 브라우저가 낸 런타임 오류만. API 4xx·5xx 실패는 이미 RUM `apiFail`이 세므로 `ignoreErrors`/`beforeSend`에서 뺀다(중복 집계 방지). `ResizeObserver loop`·`AbortError`·확장 프로그램 출처(`chrome-extension:`·`moz-extension:`·`safari-extension:`)는 버린다.
@@ -117,16 +123,17 @@ export function startBrowserErrorReporting(o: BrowserErrorOptions): { enabled: b
 | `apps/console-host` | `src/shared/lib/telemetry/sentry.ts` | `src/bootstrap.tsx` 첫 import | `PEAKET_CONSOLE_SENTRY_DSN`(webpack DefinePlugin) |
 | `apps/scanner` | `src/telemetry/sentry.ts` | `src/main.tsx` 첫 import | `VITE_PEAKET_SENTRY_DSN` |
 
-- **서버 DSN과 브라우저 DSN을 나눈다**: 서버는 `PEAKET_SENTRY_DSN`(클라이언트 키 A), 브라우저는 공개 키 B를 쓴다. 브라우저 번들에 서버 키가 들어가지 않게 시험 ②가 빌드 산출물을 본다. 키를 나누면 브라우저 키만 폐기·교체할 수 있다.
+- **서버 DSN과 브라우저 DSN을 나눈다**: 서버는 `PEAKET_SENTRY_DSN`(클라이언트 키 A), 브라우저는 공개 키 B를 쓴다. 브라우저 번들에 서버 키가 들어가지 않게 시험 ②가 의존성·import 그래프와 서버 DSN 이름의 부재를 본다(실제 산출물은 `ci-web`의 `test:build`·`budgets`·`boot` 게이트가 본다). 키를 나누면 브라우저 키만 폐기·교체할 수 있다.
+- **웹·파트너 공개 설정 함수**: `config.ts`는 `browserErrorConfig(env: Record<string, string | undefined>)`를 이름으로 내보내고 `{ app, dsn, environment, release?, routes }`를 돌려준다. `env`는 `NEXT_PUBLIC_PEAKET_SENTRY_DSN`·`NEXT_PUBLIC_PEAKET_ENV`·`NEXT_PUBLIC_PEAKET_DPL`을 읽는다. DSN이 비었거나 공백뿐이면 `dsn: undefined`다. 공용 함수는 환경 변수를 직접 읽지 않는다(서버 DSN이 브라우저로 새지 않게).
 - **초기화 때**: 클라이언트 조각은 모듈 평가 때 한 번 초기화한다(중복 초기화 표식). `useEffect`만 쓰면 첫 그리기 전 오류를 놓치므로 쓰지 않는다.
 - **표본·환경 값**: `PEAKET_*_SENTRY_SAMPLE_RATE` 같은 공개 빌드 변수는 선택이다. 없으면 앱별 기본값을 쓴다. 값이 0 이하·1 초과·숫자가 아니면 시작하지 않고 경고 한 줄만 남긴다.
-- **대기실**: `apps/web/queue-room`은 `@peaket/telemetry/lite`만 쓰고 Sentry를 싣지 않는다. 시험 ②가 빌드 산출물에 `@sentry/`가 없는지 본다.
+- **대기실**: `apps/web/queue-room`은 `@peaket/telemetry/lite`만 쓰고 Sentry를 싣지 않는다. 시험 ②가 대기실 패키지·소스에 `@sentry/`와 `@peaket/telemetry/sentry`가 없는지 본다.
 
 ### 3.4 수집기 전달(`services/telemetry-ingest`)
 
-- **새 모듈**: `src/sentry-forward.ts`(새). `createSentryForwarder({ dsn, env, fetch, now, bufferSize, timeoutMs })`가 `forward(body): Promise<ForwardResult>`와 `close()`를 돌려준다. `env`는 `PEAKET_ENV`, `dsn`은 `PEAKET_SENTRY_DSN`(서버와 같은 이름)이다. 기본 큐 256건 [가정], 시한 5초, 동시 4건이다.
+- **새 모듈**: `src/sentry-forward.ts`(새). `createSentryForwarder({ dsn, env, fetch, now, bufferSize, concurrency, timeoutMs })`가 `forward(body): Promise<ForwardResult>`와 `close()`를 돌려준다. `env`는 `PEAKET_ENV`, `dsn`은 `PEAKET_SENTRY_DSN`(서버와 같은 이름)이다. 기본 큐 256건 [가정], 시한 5초, 동시 4건이다. 시험은 `bufferSize`·`concurrency`·`now`를 주입해 큐·한도·시계를 결정적으로 본다.
 - **받는 즉시 204**: `ingest-app.ts`는 봉투 형식이 맞으면 지금처럼 204를 먼저 돌려주고, 전달은 큐에 넣어 비동기로 한다. 큐가 차면 새 봉투를 버리고 `overflow`를 센다. 요청 처리 시간에 네트워크 왕복을 넣지 않는다.
-- **전달 규칙**: ① 봉투 머리의 `dsn`은 무시하고 설정 DSN으로만 보낸다 ② 항목은 `type: 'event'`만 넘긴다(`attachment`·`session`·`replay_event`·`client_report`·`check_in`·`profile`·`log` 등은 버린다) ③ 이벤트 본문을 `lockEvent`(플랫폼의 서버 가림 함수, `browser`·`device` 문맥을 남기게 확장)로 가린 뒤 봉투를 다시 만든다 ④ `fetch`는 `POST`·`application/x-sentry-envelope`·`credentials: 'omit'`·`redirect: 'error'`·`AbortSignal.timeout(5_000)`·추적 헤더 없음 ⑤ 실패·시간 초과·3xx·비 2xx는 재시도 없이 버리고 `failed`를 센다 ⑥ 동시에 4건까지만 보낸다.
+- **전달 규칙**: ① 봉투 머리의 `dsn`은 무시하고 설정 DSN으로 덮어 설정 DSN으로만 보낸다 ② 항목은 `type: 'event'`만 넘긴다(`attachment`·`session`·`replay_event`·`client_report`·`check_in`·`profile`·`log` 등은 버린다) ③ 이벤트 본문을 `lockEvent`(플랫폼의 서버 가림 함수, `browser`·`device` 문맥을 남기게 확장)로 가린 뒤 봉투를 다시 만든다. 브라우저 사건에는 서버 문맥이 없으므로 가린 뒤 `server_name`과 `runtime` 문맥을 지워 §3.2와 같은 문맥(`browser`·`os`·`device`·`trace`)만 남긴다 ④ `fetch`는 `POST`·`application/x-sentry-envelope`·`credentials: 'omit'`·`redirect: 'error'`·`AbortSignal.timeout(5_000)`·추적 헤더 없음 ⑤ 실패·시간 초과·3xx·비 2xx는 재시도 없이 버리고 `failed`를 센다 ⑥ 동시에 4건까지만 보낸다.
 - **전체 한도**: 초당 50건 [가정] 토큰 버킷으로 Sentry 쿼터를 보호한다. 넘으면 `rate_limited`로 버린다. IP 단위 제한은 WAF(③)가 맡는다.
 - **지표**: `telemetry_ingest_sentry_forward_total{result}`(`forwarded`·`failed`·`disabled`·`invalid`·`overflow`·`rate_limited`), `telemetry_ingest_sentry_forward_seconds` 히스토그램. 본문·주소·사용자 식별값은 라벨·로그에 남기지 않는다. 받은 봉투 수는 기존 `telemetry_ingest_requests_total{path="err",result="accepted"}`가 이미 센다.
 - **DSN 없음**: `disabled`만 세고 네트워크 호출은 0. 지금 동작(204·형식 검사)과 같다.
@@ -172,8 +179,8 @@ export function startBrowserErrorReporting(o: BrowserErrorOptions): { enabled: b
 | ID | 이름 | 파일 | 본다 |
 | --- | --- | --- | --- |
 | `F0112S ①` | `[V-T39 ②]` 브라우저 오류 SDK의 수집 잠금·표본·가림은 서버 잠금과 같고 개인정보를 싣지 않는다 | `packages/telemetry/test/sentry.test.ts`(새) | ① DSN 없음·틀린 꼴·`local`·`ci` 밖 `http` → `enabled false`·네트워크 0 ② 잠금 값(`sendDefaultPii: false`, `dataCollection` 일곱(사용자 정보·쿠키·머리·본문·쿼리·graphQL·genAI), `httpBodies: []`, `maxBreadcrumbs: 0`, `autoSessionTracking: false`, `sendClientReports: false`, `tracesSampleRate` 없음, `tracePropagationTargets: []`, `tunnel: '/_t/err'`) ③ 허용 통합은 `globalHandlers`·`dedupe`·`functionToString`·`linkedErrors`뿐 ④ `beforeSend`가 `request`·`breadcrumbs`·`extra`·`server_name`을 지우고 `user`는 `{id}`만, `contexts`는 browser·os·device·trace만 ⑤ 이메일·전화·카드 글과 쿼리 URL이 가려지고 `route`가 템플릿 ⑥ 앱별 표본(web 0.1, 나머지 1.0 [가정])·0<rate≤1 ⑦ `pii-patterns.json`의 각 규칙이 브라우저 가림 모듈과 같고 같은 입력의 결과가 서버 `maskPiiText`와 같다 ⑧ SDK에 `browserTracing`·`replay`·`httpContext` 통합이 없다 |
-| `F0112S ②` | 화면 넷이 같은 출처 `/_t/err`로만 오류를 보내고, DSN이 없으면 아무것도 보내지 않는다 | `apps/web/src/_app/telemetry/browser-error-reporting.test.mjs`(새), `apps/partner/src/_app/telemetry/browser-error-reporting.test.mjs`(새), `apps/console-host/src/shared/lib/telemetry/sentry.test.mjs`(새), `apps/scanner/src/telemetry/sentry.test.mjs`(새) | ① 앱 넷이 `app`·`dsn`·`environment`·`release`(있으면)·`routes`를 넘겨 초기화한다 ② DSN 빈 값이면 SDK 생성·`fetch` 0 ③ `tunnel`은 `/_t/err` 하나이고 다른 출처가 없다 ④ `window` `error`·`unhandledrejection`만 잡고 `console.error`·API 4xx/5xx는 잡지 않는다 ⑤ `sentry-trace`·`baggage`·`X-Peaket-App`을 브라우저가 싣지 않는다 ⑥ 빌드 산출물(웹·관제·파트너·스캐너)에 `@sentry/`가 들어가되 대기실 산출물에는 없다 ⑦ 브라우저 번들에 서버 DSN이 없다(공개 키만) |
-| `F0112S ③` | 수집기가 봉투를 검사·가림해 DSN이 있을 때만 Sentry로 넘기고, CSP·게이트웨이 계약은 그대로다 | `services/telemetry-ingest/test/sentry-forward.test.ts`(새), `services/telemetry-ingest/test/ingest-app.test.ts`(새), `tools/ci/browser-sentry.test.mjs`(새) | ① DSN 없음 → 204·전달 0·`disabled` ② 유효 봉투 → 204 먼저, 가짜 수신기가 5초 안에 `application/x-sentry-envelope`를 받는다 ③ 봉투 머리의 `dsn`을 무시·덮어쓰고 설정 DSN으로만 보낸다(위조 DSN으로 다른 호스트 0) ④ `event`만 넘기고 `attachment`·`session`·`replay_event`·`client_report`는 버린다 ⑤ 이벤트 글·쿼리 URL·쿠키·사용자 식별값이 서버 `lockEvent`와 같은 가림을 거친다 ⑥ 실패·시간 초과·3xx는 재시도 없이 버리고 `failed` ⑦ 본문·식별값이 로그에 0 ⑧ CSP A·A′·B·C·D에 Sentry 출처 0, `Reporting-Endpoints: csp="/_t/csp"`·`report-to csp` 유지 ⑨ gw-fan `/_t/err` 라우트(POST·64KiB·쿠키/인증 제거·`x-peaket-origin-app` 승격) 불변 ⑩ `telemetry_ingest_sentry_forward_total{result}`·전달 시간 히스토그램이 는다 |
+| `F0112S ②` | 화면 넷이 같은 출처 `/_t/err`로만 오류를 보내고, DSN이 없으면 아무것도 보내지 않는다 | `apps/web/src/_app/telemetry/browser-error-reporting.test.mjs`(새), `apps/partner/src/_app/telemetry/browser-error-reporting.test.mjs`(새), `apps/console-host/src/shared/lib/telemetry/sentry.test.mjs`(새), `apps/scanner/src/telemetry/sentry.test.mjs`(새) | ① 앱 넷이 `app`·`dsn`·`environment`·`release`(있으면)·`routes`를 넘겨 초기화한다 ② DSN 빈 값이면 SDK 생성·`fetch` 0 ③ `tunnel`은 `/_t/err` 하나이고 다른 출처가 없다 ④ `window` `error`·`unhandledrejection`만 잡고 `console.error`·API 4xx/5xx는 잡지 않는다 ⑤ `sentry-trace`·`baggage`·`X-Peaket-App`을 브라우저가 싣지 않는다 ⑥ 의존성·import 그래프로 앱 넷이 `@sentry/`를 공용 모듈 하나로만 쓰고 대기실에는 없다(실제 산출물은 `ci-web` 게이트가 본다) ⑦ 브라우저 코드·패키지에 서버 DSN 이름이 없다(공개 키만) |
+| `F0112S ③` | 수집기가 봉투를 검사·가림해 DSN이 있을 때만 Sentry로 넘기고, CSP·게이트웨이 계약은 그대로다 | `services/telemetry-ingest/test/sentry-forward.test.ts`(새), `services/telemetry-ingest/test/ingest-app.test.ts`(새), `tools/ci/browser-sentry.test.mjs`(새) | ① DSN 없음 → 204·전달 0·`disabled` ② 유효 봉투 → 204 먼저, 가짜 수신기가 5초 안에 `application/x-sentry-envelope`를 받는다 ③ 봉투 머리의 `dsn`을 무시·덮어쓰고 설정 DSN으로만 보낸다(위조 DSN으로 다른 호스트 0) ④ `event`만 넘기고 `attachment`·`session`·`replay_event`·`client_report`는 버린다 ⑤ 이벤트 글·쿼리 URL·쿠키·사용자 식별값이 서버 `lockEvent`와 같은 가림을 거치고, 브라우저 사건의 `server_name`·`runtime`은 지운다(§3.4 ③) ⑥ 실패·시간 초과·3xx는 재시도 없이 버리고 `failed` ⑦ 본문·식별값이 로그에 0 ⑧ CSP A·A′·B·C·D에 Sentry 출처 0, `Reporting-Endpoints: csp="/_t/csp"`·`report-to csp` 유지 ⑨ gw-fan `/_t/err` 라우트(POST·64KiB·쿠키/인증 제거·`x-peaket-origin-app` 승격) 불변 ⑩ `telemetry_ingest_sentry_forward_total{result}`·전달 시간 히스토그램이 는다 |
 | `F0112S ④` | CloudFront 화면 배포 넷이 `/_t/*`를 POST로 받아 원본 확인·앱 머리를 붙여 gw-fan으로 보낸다 | `tools/ci/f0112s-edge.test.mjs`(새) | ① www·partner·console·scanner 각각 `/_t/*` 동작, `no-store`·`methods: "all"`(POST 포함)·`redirect-to-https`/`https-only` ② **console·scanner의 `/_t/*` 대상 원본은 `telemetry-origin`(① gw-fan NLB)이고 콘솔의 `console-origin`(gw-ops)·스캐너의 `scanner-origin`이 아니다.** www·partner는 `www-origin`/`partner-origin`(①) ③ 원본 `custom_header` 둘: `x-peaket-origin-verify`(변수, 저장소에 값 없음)과 `X-Peaket-App`(web/partner/console/scanner) ④ `content-type`을 원본으로 넘긴다 ⑤ `www`는 쿠키를 넘기고, 나머지 셋은 넘기지 않는다 ⑥ `main.tf`가 `methods`를 매핑하고 `variables.tf`에 `origin_verify_value`(sensitive)·`telemetry_origin_domain_name`이 있다 ⑦ 기존 F-09-4 정적 시험(`f09-4-t3.test.mjs`·`platform-security.test.mjs`)이 그대로 통과한다 |
 | `F0112S ⑤` | WAF 화면 ACL이 `/_t/*`만 IP당 속도 제한으로 세고, 한도는 실제 트래픽 뒤에 조정한다 | `tools/ci/f0112s-waf.test.mjs`(새) | ① `screen-partner-console` ACL에 `telemetry-rate`, `console-allowlist` 뒤·`bot-control` 앞 ② 범위: 네 호스트·`/_t/*`, IP·300초·한도 60 [가정] ③ 처음 `count`, `visibility_config` 켬 ④ WAF 로그는 BLOCK·COUNT만·쿼리 문자열 제거 유지 ⑤ `queue-files`·`developers` ACL 없음 그대로 ⑥ `block` 전환·한도 조정은 이 시험이 아니라 출시 뒤 운영 기록이 맡는다 |
 
@@ -202,16 +209,23 @@ export function startBrowserErrorReporting(o: BrowserErrorOptions): { enabled: b
 ### 7.1 저장소 게이트(클러스터 없음)
 
 ```bash
+corepack pnpm --filter @peaket/platform test
+corepack pnpm --filter @peaket/platform typecheck
 corepack pnpm --filter @peaket/telemetry test
 corepack pnpm --filter @peaket/telemetry typecheck
 corepack pnpm --filter @peaket/telemetry-ingest test
 corepack pnpm --filter @peaket/telemetry-ingest typecheck
 corepack pnpm --filter @peaket/web exec node --test "src/**/*.test.mjs"
+corepack pnpm --filter @peaket/web typecheck
 corepack pnpm --filter @peaket/partner test
+corepack pnpm --filter @peaket/partner typecheck
 corepack pnpm --filter @peaket/console-host test
+corepack pnpm --filter @peaket/console-host typecheck
 corepack pnpm --filter @peaket/scanner test
+corepack pnpm --filter @peaket/scanner typecheck
 node tools/ci/min-versions.mjs
 node --test tools/ci/f09-4-t3.test.mjs tools/ci/platform-security.test.mjs
+node --test tools/ci/browser-sentry.test.mjs
 node --test tools/ci/f0112s-edge.test.mjs tools/ci/f0112s-waf.test.mjs   # ②③ 열차에서
 node tools/ci/gateway-routes.mjs --check
 corepack pnpm lint
@@ -357,7 +371,40 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 
 ## 리뷰
 
-(시험 리뷰 담당이 채운다. B 묶음이라 구현 리뷰는 없다.)
+### 시험 리뷰
+
+- **판정: 시험 고정 보류(시험 고침 필요).** 감독 보정 지시(2026-12-11)로 이 묶음은 A등급 절차(`Review-Of: test`)를 따른다. 계획의 B 표기와 BUILD_ORDER F-01-12의 B도 기록 담당이 감독과 맞춘다. 기준 트리 `b3407e07e`에서 계획 §6.2의 실패를 다시 돌려 확인했고, 새 시험의 실패는 모두 **구현 파일이 아직 없어서** 생겼다(오타·환경 잡음 아님). 다만 시험 코드에 구현으로는 통과할 수 없는 지적 넷(RV-01~RV-04)이 있어, 시험 담당이 고친 뒤 다시 리뷰해 시험을 고정한다. **고치기 전에는 구현을 시작하지 않는다.**
+- **다시 돌린 기준선**:
+
+| 명령 | 다시 돌린 결과 |
+| --- | --- |
+| `corepack pnpm --filter @peaket/telemetry test` | 시험 파일 1 실패·2 통과. 새 `test/sentry.test.ts`는 `../src/sentry`가 없어 0건 실행으로 파일 실패, 기존 13건 통과 |
+| `corepack pnpm --filter @peaket/web exec node --test src/_app/telemetry/browser-error-reporting.test.mjs` | 4 실패·1 통과(대기실 제외 가드). `config.ts`·조각·`RootDocument` 배선이 없다 |
+| `corepack pnpm --filter @peaket/partner exec node --test src/_app/telemetry/browser-error-reporting.test.mjs` | 4 실패·1 통과. 웹과 같고 `@peaket/telemetry` 의존도 없다 |
+| `corepack pnpm --filter @peaket/console-host exec node --test src/shared/lib/telemetry/sentry.test.mjs` | 4 실패. 초기화 파일·첫 import·webpack 정의·의존이 없다 |
+| `corepack pnpm --filter @peaket/scanner exec node --test src/telemetry/sentry.test.mjs` | 4 실패. 초기화 파일·첫 import·의존·시험 목록이 없다 |
+| `corepack pnpm --filter @peaket/telemetry-ingest test` | 시험 파일 2 실패·3 통과, 시험 5 실패·18 통과. `../src/sentry-forward`가 없고, 전달 지표·fetch 호출이 0이다. 204·text/plain(1)은 지금처럼 통과 |
+| `node --test tools/ci/browser-sentry.test.mjs` | 3 통과(CSP·게이트웨이 불변 가드) |
+| `node --test tools/ci/f09-4-t3.test.mjs tools/ci/platform-security.test.mjs` | 69 통과(F-09-4 정적 시험 회귀) |
+| `corepack pnpm --filter @peaket/platform test` | 80 파일·908 통과·1 건너뜀(V-T39 ① 회귀) |
+| `node tools/ci/gateway-routes.mjs --check` | 통과(생성 라우트가 원천과 같다) |
+| `node tools/ci/ledger.mjs --scope "V-T39 ②"` | 다른 단계 1(아래 장부 줄) |
+
+- **RV-01 (높음, 통과 불가)**: `services/telemetry-ingest/test/sentry-forward.test.ts` 212행은 `PII`의 모든 값이 보낸 사건 글에 없어야 한다고 단언하는데, 217행은 `event.user`가 `{ id: PII.accountRef }`임을 요구한다. `accountRef`는 `user.id`에 남으므로 `JSON.stringify(event)`에 들어가 두 단언은 동시에 참일 수 없다. 구현이 무엇을 해도 이 파일은 빨강이다. `accountRef`를 유출 금지 목록에서 빼고, 사용자 칸은 `{id}`만인지와 다른 식별값이 없는지를 따로 단언하도록 시험 담당이 고쳐야 한다.
+- **RV-02 (높음, DSN 꼴)**: `packages/telemetry/test/sentry.test.ts` 29행의 유효 DSN `https://public-key@o1.ingest.sentry.io/123`은 공개 키에 `-`가 있어 서버 `isSentryDsn` 규칙(`u.username`이 `^\w+$`)에서 **틀린 DSN**이다. 계획 §3.1은 서버와 같은 함수를 쓰라고 했으므로 `startBrowserErrorReporting`이 `disabled('invalid-dsn')`을 돌려주어 244행의 유효 DSN 시험이 실패한다. 웹·파트너 `config.ts` 시험의 같은 리터럴도 실제 초기화에서 꺼진다. 유효 DSN은 16진 키(예 `0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/123`)로 바꾸고, `public-key`는 틀린 꼴 시험에만 남긴다. `sentry-forward.test.ts`의 DSN도 전달자가 같은 꼴 검사를 쓰면 같은 문제가 생긴다.
+- **RV-03 (높음, Windows)**: `apps/web/src/_app/telemetry/browser-error-reporting.test.mjs` 35행과 `apps/partner/src/_app/telemetry/browser-error-reporting.test.mjs` 33행의 `await import(configPath)`는 Windows 절대 경로(`D:\...`)를 ESM 로더에 넘겨 `ERR_UNSUPPORTED_ESM_URL_SCHEME`로 실패한다. 기준 트리에서는 `existsSync`가 먼저 실패해 드러나지 않지만, 구현 뒤에는 유효한 설정 파일에서도 실패한다. `pathToFileURL(configPath).href`로 불러야 한다.
+- **RV-04 (중간, 약한 단언)**: `apps/console-host/src/shared/lib/telemetry/sentry.test.mjs` 52~56행은 `PEAKET_CONSOLE_SENTRY_DSN` 글자와 `DefinePlugin|EnvironmentPlugin|define` 중 하나만 있으면 통과한다. 기존 webpack 설정에 `DefinePlugin`이 이미 있어, 새 DSN을 주석에만 적고 정의를 빠뜨려도 초록불이 된다. 새 정의 키(예 `__CONSOLE_SENTRY_DSN__`)와 `process.env.PEAKET_CONSOLE_SENTRY_DSN`의 짝을 단언하도록 고쳐야 한다.
+- **계획에서 맞춘 것(시험은 그대로)**: ① `lockEvent`는 `server_name`과 `runtime`을 남기므로, 브라우저 봉투에서 둘을 지우는 규칙을 §3.4 ③·§6.1에 명시했다(③ 시험의 기대와 맞춤). ② `F0112S ②` 시험의 "빌드 산출물"은 실제로 의존성·import 그래프 검사라 표를 §350 설명과 맞췄다. ③ 시험이 부르는 `browserSentryOptions`·`browserBeforeSend`·`BrowserErrorEvent`·`BrowserErrorDeps`, `browserErrorConfig(env)`와 `NEXT_PUBLIC_PEAKET_ENV`·`NEXT_PUBLIC_PEAKET_DPL`, `createSentryForwarder`의 `concurrency`·`now`를 계획에 명시했다. ④ `enableLogs: false`는 판 지원과 무관하게 넘기도록 바꿨다(판이 모르면 무시).
+- **게이트 보강**: `packages/platform`을 고치므로 `@peaket/platform test`·`typecheck`를, 새 가드 `tools/ci/browser-sentry.test.mjs`를, 앱 넷 `typecheck`를 §7.1에 더했다.
+- **확인했으나 문제 없음**: `[V-T39 ②]`가 시험 이름(모든 사건)에 있어 `scanTests`/`marksIn`이 `V-T39 ②`를 잡는다. `F0112S ①~③`은 이름으로 찾을 수 있고 `F0112S` 자체는 장부 ID가 아니다(계획 §6). ④·⑤는 시험 파일을 만들지 않아 다른 묶음의 `node --test "tools/ci/*.test.mjs"`를 빨강으로 만들지 않는다. CSP·게이트웨이 불변 가드는 기준 트리에서 초록불이다. `skip`·`only`·고정 대기·재시도·타입 탈출은 새 시험에 없다. `vi.waitFor`는 호출 수·큐 길이·지표 같은 조건에만 쓴다.
+- **관찰(차단 아님)**: `tools/ci/browser-sentry.test.mjs` 64행의 `/sentry/i`는 출처뿐 아니라 주석의 "Sentry" 글자도 막는다. 지금은 통과하지만 설명 주석을 더하면 오탐이 된다. 수집기 지표 시험은 `overflow`·`rate_limited` 라벨을 직접 세지 않는다(전달자 단위 시험이 결과를 본다).
+- **장부·대조**: `docs/review/ledger-notes.md` 368행이 `V-T39 ②`를 아직 '다른 단계'로 덮는다. 기록 담당이 그 줄을 지우면 이름의 `[V-T39 ②]`로 자동 시험이 된다(지금 지우면 안 된다, 기록 몫).
+- **④·⑤**: 계획 §2.2·§2.3·§6.1·§11.2에 다음 열차 본보기가 고정되어 있고, 이 열차는 시험 파일을 만들지 않았다. '미실행'이 아니라 '다음 열차'다.
+
+### 구현 리뷰
+
+- 구현 리뷰는 구현이 고정된 시험을 모두 통과하고 `## 시험 결과`를 적은 뒤에 시작한다(ADR-0381 결정 1). 이 절은 구현 리뷰 담당이 채운다.
+- 판정: 아직 구현 전이라 구현 리뷰를 하지 않았다.
 
 ## 시험 결과
 
@@ -369,6 +416,7 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 | --- | --- | --- | --- | --- |
 | plan | ses_d9f2250d4ffdxHLZ0525DM5uMD | deepseek-v4.1-flash | 2026-12-11T01:40+09:00 | 2026-12-11T02:20+09:00 |
 | test | ses_d9ec017f8ffehjnHp6WWLW4OSb | deepseek-v4.1-flash | 2026-12-11T03:20+09:00 | 2026-12-11T03:55+09:00 |
+| review | ses_d9eae4617ffeQxbLP06l2gOeXI | deepseek-v4.1-flash | 2026-12-11T03:56+09:00 | 2026-12-11T04:16+09:00 |
 
 - 뒤 역할(시험·시험 리뷰·구현·기록)은 자기 커밋에서 줄을 더한다.
 
