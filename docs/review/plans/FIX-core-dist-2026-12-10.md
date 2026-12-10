@@ -194,7 +194,8 @@ RV-03(중간)을 시험 도우미와 시험만 고쳐 반영했다(2026-12-10 12
 
 ## 기록
 
-- **R-998(기록 담당, 2026-12-10)**: 계획 → 시험(기준 실패) → 시험 리뷰 → 기록 순서와 `buildDist`의 잠금·스탬프 결과를 `docs/PROGRESS.md` R-998 줄에 남긴다. 정합 표·요약의 R-998 행은 합치기 뒤 전체 감독의 `records.mjs` 몫이다.
+- **R-998(기록 담당, 2026-12-10)**: `docs/PROGRESS.md` 진행 로그 맨 위에 R-998을 남겼다. 계획 `19b9dfb34` → 시험(`b2c0f28b5`, 기준 실패 기록) → 시험 리뷰(`94edba8e8`) → 리뷰 반영(`425f5858a`·`d1730fa7a`) → 다시 보기(`45ea01e9d`·`f6a4d6d85`) → 기록 순서다. 고친 것은 시험용 `services/core-svc/test-int/media-support.ts`의 `ensureDistBuilt`(프로세스 간 잠금·`dist/.build-stamp` 신선도·성공 뒤에만 스탬프)와 `services/core-svc/test-int/media-support.int.test.ts`의 `FIXCD ①`~`⑦`뿐이고 제품 코드는 0이다. focused 7/7, A5 `search-bat166` 10/10, 나머지 `buildDist` 사용처 여섯 109/109, typecheck·lint·doc-check 통과. RV-01·RV-02·RV-03 닫힘(④ 결정적 seam 100 trial 이중 빌드 0). 정합 표·요약의 R-998 행은 두 번째 열차의 기록 단계가 넣는다(이 커밋은 `docs/review/consistency-review.md`·`docs/00-summary.md`를 건드리지 않는다).
+- **남은 것(2026-12-10)**: 전체 core 통합(약 19분, 31 컨테이너)은 로컬 Docker 자원 한계로 돌리지 못했다(준비 단계 시간 초과, 여러 파일 `skipped`). A5·focused·나머지 사용처로 닫고 **전체 통합은 CI 최종 게이트**로 남긴다. 이 기록 커밋은 문서만 고쳐 제품 코드·계약·릴리스 범위는 그대로이고, `docs/BUILD_ORDER.md` 기능 행은 더하지 않는다(시험만 묶음).
 
 ## 10. 열차 메모
 
