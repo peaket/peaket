@@ -173,6 +173,12 @@ leaderPodMark:
 - **계획 커밋**: 이 파일 하나만. `docs(plan): F-02-8-kyverno — Kyverno 이미지 입증 제한과 CI kind 배선 계획 (F-02-8, OPS-300)`. 꼬리말 `Role: plan`·`Agent-Session`·`Agent-Model: deepseek-v4.1-flash`·`Batch: F-02-8-kyverno`. 합치기·푸시는 하지 않는다.
 - **기록(R-1009)**: BUILD_ORDER F-02-8(후속 완료)·F-09-11(D-T31 정책 부분 닫힘, 20회 롤링은 남음), PROGRESS R-1009, `lane6-cleanup.md`(배선·RV-04 닫힘), ASVS 적용, 이 계획 `## 시험 결과`에 CI 실행 ID·시간·측정.
 
+## 기록
+
+- **R-1009(2026-12-11, record)**: `docs/PROGRESS.md` R-1009(진행 로그의 옛 줄 R-997·R-998은 `docs/progress-archive.md` §6.18로 옮김), `docs/BUILD_ORDER.md` F-02-8·F-09-11 비고, `docs/lanes/lane6-cleanup.md`(RV-04·Kyverno·CI kind 닫힘, F-09-11 남은 몫), 장부 `docs/review/ledger/devops.md` D-T11을 기록했다. F-02-8 행은 `완료`, F-09-11 행은 `일부 완료` 그대로다.
+- **ASVS 13.2.2 태그 0**: `F028K ①`(20/20·15/15)·`②`(kind 8/8, 스테이징 Deny 사본의 거부)를 근거로 `docs/security/asvs/queue-admission.md` 13.2.2를 `적용`으로 올렸다. 다만 시험 고정 파일(`50478c376`)에는 `[ASVS v5.0.0-13.2.2]` 태그가 없어 `asvs-report`의 태그 집계는 0이다. 시험을 고치지 않는 규칙에 따라 태그를 더하지 않았고, 이 0을 기록으로 남긴다. F-09-11은 20회 롤링·`pod-deletion-cost` 유무·serving 측정이 남아 `일부 완료`다.
+- **게이트**: doc-check 오류 0, `records --check`·`ledger --check`·`release-scope --check`·`roles-check --base 44256cd33 --head HEAD` 통과. 커밋은 기록 문서와 이 계획만 담는다.
+
 ## 리뷰
 
 ### 시험 리뷰

@@ -21,7 +21,7 @@
 | D-T8 | — | 확장 마이그레이션을 적용한 DB에서 N-1 앱 시험 묶음을 실행한다 | 통과한다. 옛 열을 지우는 축소 마이그레이션을 같은 배포에 넣으면 N-1 시험이 실패해 PR이 막힌다 | 자동 시험 | B | 시험: packages/platform/test-int/migrations.int.test.ts, services/identity-svc/test-int/n1-compat.int.test.ts 외 2곳 |
 | D-T9 | — | `-- peaket:no-transaction` 표시가 있는 파일의… | 트랜잭션 밖에서 성공하고 기록 표에 남는다. 표시가 없는 파일에 같은 문장이 있으면 Squawk가 막는다 | 자동 시험 | B | 시험: packages/platform/test/migrations.test.ts, tools/ci/migration-check.test.mjs |
 | D-T10 | — | 핫 테이블에 긴 트랜잭션이 열린 상태에서 그 표를 바꾸는 마이그레이션 | 3초 뒤 물러나 5회 다시 시도한 뒤 잡이 실패한다. 롤아웃은 시작되지 않는다. 그동안 핫패스 p99는 변하지 않는다 | 자동 시험 | B | 시험: packages/platform/test-int/migrations.int.test.ts, packages/platform/test/migrations.test.ts |
-| D-T11 | — | 서명이나 출처 증명이 없는 이미지 배포 | 스테이징·운영에서는 기동이 거부되고, 데모에서는 위반이 기록된다. 구현(추천 적용 2026-11-20, BAT-085, ADR-0318):… | 자동 시험 | B | 시험: deploy/policies/test/kyverno-policies.test.mjs, tools/local/e2e/kyverno.e2e.mjs |
+| D-T11 | — | 서명이나 출처 증명이 없는 이미지 배포 | 스테이징·운영에서는 기동이 거부되고, 데모에서는 위반이 기록된다. 구현(추천 적용 2026-11-20, BAT-085, ADR-0318):… | 자동 시험 | B | 시험: deploy/policies/test/f028k-leader-pod-mark.test.mjs, deploy/policies/test/kyverno-policies.test.mjs 외 1곳 |
 | D-T12 | ① | 워크플로가 서드파티 액션을 태그로 참조하거나, 조직 허용 목록에 없는… | ① 저장소의 워크플로 검사(`tools/ci/check-workflows.mjs`)가 PR에서 막는다: 태그·가지·짧은 SHA 참조와, GitHub 소유가… | 자동 시험 | B | 시험: tools/ci/check-workflows.test.mjs |
 | D-T12 | ② | 워크플로가 서드파티 액션을 태그로 참조하거나, 조직 허용 목록에 없는… | ② 조직 정책 때문에 워크플로가 실패한다(소유자가 조직 설정을 적용한 뒤 한 번 확인한다). 연결: ADR-0263 결정 10(추천 적용 2026-11-10… | 미검증 | B | BAT-202 · 조직 Actions 정책은 GitHub 조직 설정이라 저장소 시험으로 보지 못한다. 2026-11-10 조직 API에서 `sha_pinning_required: true`·허용 목록을 읽었지만… |
 | D-T13 | — | 수정본이 공개된 지 31일째인 높음 등급 취약점이 있는 이미지를… | 승격 PR이 막힌다. 30일 뒤 만료되는 예외 기록이 있으면 통과하고, 예외가 만료되면 다시 막힌다 | 빈칸 | B | — |

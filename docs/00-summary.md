@@ -997,6 +997,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-1002 FIX-vt40 — V-T40 집중 경합을 직렬 두 판으로 결정적으로 관측하게 고친 시험-only 고침을 PROGRESS·progress-archive·lane2·verification·계획에 기록했다.
 - R-1003 FIX-f021 — admission `f021-leader-control` 제어 gRPC 포트 경쟁(EADDRINUSE, 26 skip)을 `PORT:0`·20000~29999 도우미로 시험만 고쳤다.
 - R-1004 FIX-f021-sale-rev — 판매 제어 사본 쓰기의 판 비교를 PROGRESS·BUILD_ORDER F-02-1·lane2-cleanup·계획에 기록했다.
+- R-1009 F-02-8-kyverno — Kyverno 다섯째 정책·이미지 UPDATE 범위·CI kind f028과 ASVS 13.2.2 적용을 PROGRESS·BUILD_ORDER·lane6·장부·계획에 기록했다.
 
 ## 5. [충돌] 결정 결과
 
