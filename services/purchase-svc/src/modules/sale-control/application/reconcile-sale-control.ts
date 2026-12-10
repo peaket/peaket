@@ -42,7 +42,7 @@ export class SaleControlReconciler implements ControlStateSource {
 
   constructor(private readonly deps: SaleControlReconcilerDeps) {}
 
-  /** 한 번 다시 맞춘다: 원본을 읽어 메모리를 맞추고 정지 행의 사본을 다시 쓴다. 원본을 읽지 못하거나 사본 쓰기가 실패하면 던진다 */
+  /** 한 번 다시 맞춘다: 원본을 한 번 읽어 메모리를 맞추고 정지 행의 사본을 그 판으로 다시 쓴다(원자 판 비교는 사본 Lua가 한다). 원본을 읽지 못하거나 사본 쓰기가 실패하면 던진다 */
   async runOnce(): Promise<void> {
     const s = await this.deps.store.snapshot();
     this.deps.memory.load(s);
@@ -54,6 +54,8 @@ export class SaleControlReconciler implements ControlStateSource {
         await copies.writePause?.({ eventId: row.eventId, paused: true, revision: pausedRevision, ...(row.pausedCommandId !== undefined ? { commandId: row.pausedCommandId } : {}) });
       }
       if (row.suspended) {
+        // 이 행의 판(스냅숏을 읽은 시점)을 그대로 넘긴다. 스냅숏 뒤에 더 새 재개가 커밋됐다면 사본 Lua가 이 낡은 쓰기를 거절한다.
+        // suspended=false 행은 시작 1회 복구(후속 계획) 전까지 쓰지 않으므로, 이미 낡은 사본은 다음 SALE_STOP/SALE_RESUME이나 DEL로 고친다(이번 범위 밖).
         await copies.write({ eventId: row.eventId, suspended: true, revision: row.revision, ...(row.commandId !== undefined ? { commandId: row.commandId } : {}), ...(row.suspensionRef !== undefined ? { suspensionRef: row.suspensionRef } : {}) });
       }
     }

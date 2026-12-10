@@ -7,11 +7,13 @@ export class MemorySaleControlCopies implements SaleControlCopies {
   /** 회차 목록 s:ctl:events(전체 범위 사본을 쓸 회차) */
   readonly events = new Set<string>();
 
+  /** 실제 Lua와 같은 규칙: 사본의 rev 칸보다 큰 판일 때만 쓰고, 같은 판은 멱등 재작성으로 허용한다(낡은 판은 아무 칸도 건드리지 않는다) */
   async write(c: Pick<SaleControl, 'eventId' | 'suspended' | 'revision' | 'commandId' | 'suspensionRef'>): Promise<void> {
-    const fields: Record<string, string> = { suspended: c.suspended ? '1' : '0', rev: String(c.revision) };
-    if (c.commandId !== undefined) fields.cmd = c.commandId;
+    const cur = this.written.get(c.eventId) ?? {};
+    if (c.revision < Number(cur.rev ?? '0')) return;
+    const fields: Record<string, string> = { suspended: c.suspended ? '1' : '0', rev: String(c.revision), cmd: c.commandId ?? '' };
     if (c.suspensionRef !== undefined) fields.suspRef = c.suspensionRef;
-    this.written.set(c.eventId, { ...(this.written.get(c.eventId) ?? {}), ...fields });
+    this.written.set(c.eventId, { ...cur, ...fields });
   }
 
   async writePause(c: { eventId: string; paused: boolean; revision: number; commandId?: string }): Promise<number> {

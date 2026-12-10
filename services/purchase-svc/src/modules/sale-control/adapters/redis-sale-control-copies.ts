@@ -1,7 +1,8 @@
 // 판매 중지·명령 3 사본을 좌석 Redis s:{event:E}:ctl에 쓴다(BAT-465 R-584, F-02-1 OPS-300, docs/data.md §3 s:{event:E}:ctl, ADR-0103·0123·0365).
 // 홀드 Lua가 이 칸을 비트맵과 같은 원자 연산에서 읽어 paused·allPaused·suspended 가운데 '1'이면 423 sale-paused로 거절한다.
 // 종류마다 판·명령 칸이 따로다(ADR-0365 결정 6): 판매 중지 suspended·rev·cmd·suspRef, 명령 3 회차 범위 paused·pausedRev·pausedCmd,
-// 전체 범위 allPaused·allRev·allCmd. 한 종류의 쓰기는 다른 종류의 칸을 건드리지 않는다. 명령 3 두 쓰기는 판이 지금 칸보다 클 때만 쓴다(비교하고 쓰기).
+// 전체 범위 allPaused·allRev·allCmd. 한 종류의 쓰기는 다른 종류의 칸을 건드리지 않는다. 명령 3 두 쓰기와 판매 중지 사본 모두 판을 비교한다
+// (낡은 판은 쓰지 않고, 같은 판 멱등 재작성은 허용한다: docs/data.md §3, ADR-0365 결정 7).
 // 수명이 없는 키에는 30일 [가정] 수명을 건다(정지가 풀린 뒤에도 늦게 온 사본을 가릴 수 있게).
 import { Inject, Injectable } from '@nestjs/common';
 import { type HotRedis, redisScript } from '@peaket/platform';
@@ -13,10 +14,14 @@ import type { SaleControl } from '../domain/sale-control.js';
 export const SALE_CONTROL_COPY_TTL_MS = 30 * 86_400_000;
 
 const WRITE = redisScript(`
+local cur = tonumber(redis.call('HGET', KEYS[1], 'rev') or '0') or 0
+local rev = tonumber(ARGV[2])
+if rev == nil then return redis.error_reply('rev') end
+if rev < cur then return string.format('%.0f', cur) end
 redis.call('HSET', KEYS[1], 'suspended', ARGV[1], 'rev', ARGV[2], 'cmd', ARGV[3])
 if ARGV[4] ~= '' then redis.call('HSET', KEYS[1], 'suspRef', ARGV[4]) end
 if redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[5])) end
-return 1
+return ARGV[2]
 `);
 
 /**
@@ -39,6 +44,7 @@ const EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 export class RedisSaleControlCopies implements SaleControlCopies {
   constructor(@Inject(SEAT_REDIS) private readonly redis: HotRedis) {}
 
+  /** 판매 중지 사본. 사본의 rev 칸보다 큰 판일 때만 쓰고, 같은 판은 멱등 재작성으로 허용한다(낡은 판은 suspRef·수명을 포함해 아무 칸도 건드리지 않는다) */
   async write(c: Pick<SaleControl, 'eventId' | 'suspended' | 'revision' | 'commandId' | 'suspensionRef'>): Promise<void> {
     const key = seatKeys.ctl(c.eventId);
     await this.redis.evalScript(WRITE, [key], [c.suspended ? '1' : '0', String(c.revision), c.commandId ?? '', c.suspensionRef ?? '', String(SALE_CONTROL_COPY_TTL_MS)]);
