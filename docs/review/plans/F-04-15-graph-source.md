@@ -59,7 +59,7 @@ SELECT account_id,
  ORDER BY account_id, ip, asn
 ```
 
-한 계정·IP·ASN 묶음마다 선 하나이고 `count`는 요청 수, `first/last`는 그 묶음의 요청 시각 최솟값·최댓값이다. IP 점은 (계정, IP) 행들을 IP로 묶어 만들고 대표 `source_request_id`는 모든 행의 `min(request_id)`다. `ja4`·`pid`·`journey_id`는 SELECT하지 않는다. `FINAL`은 같은 키 중 가장 이른 적재 행만 남긴다.
+한 계정·IP·ASN 묶음마다 선 하나이고 `count`는 요청 수, `first/last`는 그 묶음의 요청 시각 최솟값·최댓값이다. IP 점은 (계정, IP) 행들을 IP로 묶어 만들고 대표 `source_request_id`는 모든 행의 `min(request_id)`다. `ja4`·`pid`·`journey_id`는 SELECT하지 않는다. `FINAL`은 같은 키 중 `ingest_rank`가 가장 큰(최신 `ingest_rank`) 행만 남긴다.
 
 **B. 연결에서 기기·결제 수단·연락처·계정 충돌 점과 선**
 
@@ -362,6 +362,13 @@ Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝�
 ## 8. 열차 메모
 
 - 기준 `97d3502de`(2026-12-10). 다음 열차(F-02-7-t3/partner/reauth) 뒤에 `origin/develop` 위로 다시 쌓고, `main.ts`·`0064` 번호·`BUILD_ORDER` 행 충돌을 다시 확인한다. `deploy/`·`infra/`·`tools/local` e2e·F-07-15 payment/ops 수취 파일은 건드리지 않고, ClickHouse env는 코드가 읽는 이름만 정하며 values/Secret은 소유자·배포 묶음이 넣는다. 화면을 바꾸지 않으므로 T2는 열차 끝의 화면 묶음과 함께 한다.
+
+## 기록
+
+- **기록 담당(2026-12-10, `ses_da24a902cffevq9yJOtdak9LSl`, deepseek-v4.1-flash)**: 이 doc 커밋 하나로 `docs/PROGRESS.md` R-995(F-04-15-graph-source, A, F-04-15, LCH-310), `docs/BUILD_ORDER.md` F-04-15 행 비고, `docs/lanes/lane6-cleanup.md`의 그래프 원천 닫힘 표시, 이 절을 담았다. `docs/review/consistency-review.md`의 R-995 행과 `docs/00-summary.md` §4는 그래프 열차 기록 단계가 더하므로 이 커밋은 건드리지 않았다. `docs/release/v1-scope.md`·`v1-scope.json`의 F-04-15(`일부 완료`·frozen-local)도 그대로다.
+- **닫힌 것**: ClickHouse `inv` 그래프 원천(`inv_request`·`inv_link`, `inv_reader`), IP `/24`·`/48` 가림, IP 원문(사유·UTC 하루 200개·감사 `{nodeCount, reason, rateLimited}`), `fraud_graph_node` 마이그레이션 0064(여섯 CHECK·부분 유일 인덱스 둘·CASCADE·`GRANT SELECT, INSERT`·`REVOKE UPDATE, DELETE`), env 기본값(`PEAKET_CLICKHOUSE_URL`·`PEAKET_INV_READER_USER=inv_reader`·`PEAKET_INV_READER_PASSWORD`·`PEAKET_INV_GRAPH_TIMEOUT_MS=2000`). F04G ①~⑩·IR-01 58, ClickHouse 6·PostgreSQL 3 통합, 구현 리뷰 승인(RV-11 없음).
+- **남은 것**: deploy values·실제 staging ClickHouse·운영 확인(T4)과 사람 브라우저 확인(T2). 그래서 LCH-310은 `[ ]`, F-04-15는 `일부 완료`다. 계획 §3.2의 `FINAL` 문구는 정본 `ingest_rank`의 최댓값 기준으로 이 기록에서 바로잡았다(구현·시험은 이미 정본을 따른다).
+- **게이트(2026-12-10, 이 작업 폴더)**: `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기존 것만), `node tools/ci/ledger.mjs --batch F-04-15 --require` 12/12, `node tools/ci/release-scope.mjs --check` 통과(기능 118·release 39·frozen-local 79), `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 통과. `records.mjs --check`는 이 가지에 아직 없는 R-995 행을 요구하므로(합치기 뒤 그래프 열차 기록 단계 몫), `docs/PROGRESS.md` 크기만 40,960바이트 아래(39,949바이트)인지 확인했다. 코드·시험·계약·생성물·`deploy/`·`infra/`는 바꾸지 않았다.
 
 ## 담당 표
 
