@@ -988,6 +988,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-993: F-07-15-partner — 미수금 파트너 이름 계약·조인·화면과 생성물·라우트 다섯을 기록했다.
 - R-994: F-07-15-reauth — 지급 승인 ReauthDialog 안내 글·act를 고친 구현과 시험을 기록했다.
 - R-998: FIX-core-dist-2026-12-10 — core-svc 통합 시험의 buildDist 잠금·신선도 스탬프를 기록했다.
+- R-999 FIX-f027t3-s3-kms-2026-12-10 — T3 앵커 버킷에 고객 관리 KMS 키 SSE(aws:kms·버킷 키)·감사 키·Job KMS 3동작·iac-check 검사를 넣어 CI Trivy AWS-0132를 닫았다.
 
 ## 5. [충돌] 결정 결과
 

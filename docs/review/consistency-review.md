@@ -1042,6 +1042,7 @@
 | R-993 | SCR-049 미수금 표의 '파트너' 칸이 파트너 이름 없이 promoterId를 그려 관제 담당이 파트너를 알아보기 어려웠다 | docs/api/openapi.yaml, packages/contracts·api-client 생성물, deploy/gateways, services/payment-svc, services/ops-svc, apps/console-host, docs/features/settlement.md·docs/design/d5-screen-blueprint.md·data.md | openapi Receivable.promoterName(읽기 전용 nullable)과 payment seller_kyc LEFT JOIN·ops 통과·콘솔 이름/ID 대체, 정본 한 줄씩, F07P ①~⑥ 시험 | 통과 |
 | R-994 | SCR-049 지급 묶음 승인 재인증 대화상자가 회차 취소 기본 글을 보여 승인 대상을 오해하게 했다 | apps/console-host/src/pages/settlements/ui/ConnectedPage.tsx, apps/console-host/src/pages/settlements/ui/wiring.test.mjs | 지급 승인 설명과 act="APPROVAL"을 넘기고 F07R ①로 글·동작·패스키 흐름을 고정했다 | 통과 |
 | R-998 | R-991 CI 재실행이 core-svc search-bat166 A5에서 dist/main.js의 InternalNotifyTicketController export 누락으로 결정적으로 실패했다 | services/core-svc/test-int/media-support.ts, services/core-svc/test-int/media-support.int.test.ts, docs/PROGRESS.md | buildDist를 ensureDistBuilt로 바꿔 프로세스 간 잠금·dist/.build-stamp 신선도로 tsc를 한 번만 돌리고 성공한 빌드에만 스탬프를 쓴다(제품 코드 0) | 통과 |
+| R-999 | CI 48471449881의 security-scan / iac-config가 T3 앵커 버킷에 고객 관리 KMS 키 SSE가 없어 Trivy AWS-0132(심각도 8)로 막혔다 | infra/modules/runbook-breakglass, tools/ci/iac-check.mjs, tools/ci/f027t3-iac.test.mjs, docs | 감사용 대칭 KMS 키·별칭·키 정책(계정 루트 관리·S3 kms:ViaService·Job 3동작)과 Job IAM 3동작, S3 SSE-KMS(aws:kms·버킷 키), iac-check 새 검사(SSE·회전·ViaService·Job KMS, 운영자 키 가드 유지)를 넣고 T3 14/14·Trivy gate exit 0·blocking 0을 확인했다 | 통과 |
 
 ## 4. 숫자 일치표
 
