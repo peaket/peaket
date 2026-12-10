@@ -80,7 +80,7 @@ SELECT kind, value, account_id,
 
 ### 3.3 점·선 만들기
 
-- **점 후보**: 활성 ACCOUNT, `IDENTITY_CONFLICT` 상대 ACCOUNT, 원문 IP별 IP, ASN(0 제외), DEVICE·CONTACT·PAYMENT_METHOD.
+- **점 후보**: 활성 ACCOUNT(요청·연결·충돌에 한 번이라도 등장한 계정만. 행이 없는 계정은 점을 만들지 않아 0행 사건은 빈 그래프다), `IDENTITY_CONFLICT` 상대 ACCOUNT, 원문 IP별 IP, ASN(0 제외), DEVICE·CONTACT·PAYMENT_METHOD. 빈 `account_id`·빈 `value`·잘못된 IP·잘못된 ASN(UInt32 범위 밖) 행은 버리고 전체 그래프를 실패시키지 않는다.
 - **선 후보**: 계정→IP(`IP`), 계정→ASN(`ASN`), 계정→DEVICE/CONTACT/PAYMENT_METHOD(각 kind), 충돌 계정→상대 계정(`IDENTITY_CONFLICT`). `from`·`to`는 내부 키(계정 ID, 원문 IP, ASN, `kind:value`)로 두고 저장된 `nodeId`로 바꾼다.
 - **라벨·시각·빈 값**: §2 2·3. IP는 `maskGraphIp`가 `maskIp`(`services/ops-svc/src/modules/security-audit/domain/mask.ts:34-41`)를 쓰되 `::ffff:`를 먼저 IPv4로 푼다. `firstSeenAt`·`lastSeenAt`은 ISO, `count`는 1 이상 정수다. 빈 `account_id`·빈 `value`·잘못된 IP/ASN 행은 버리고 전체 그래프를 실패시키지 않는다. `IDENTITY_CONFLICT` 상대만 사건 밖 계정으로 보인다.
 
@@ -88,7 +88,7 @@ SELECT kind, value, account_id,
 
 표는 `fraud_graph_node(case_id uuid REFERENCES fraud_case(id) ON DELETE CASCADE, node_id uuid, kind text, ref_value text DEFAULT '', source_request_id text, created_at timestamptz, PRIMARY KEY(case_id,node_id))`이다. `kind`는 여섯 값 CHECK, 값 CHECK는 IP면 `ref_value=''`·`source_request_id IS NOT NULL`, 그 밖이면 `ref_value<>''`·`source_request_id IS NULL`이다. 부분 유일 인덱스 `(case_id,kind,ref_value) WHERE kind<>'IP'`와 `(case_id,source_request_id) WHERE kind='IP'`를 두고 `GRANT SELECT, INSERT ON fraud_graph_node TO ops_app`을 준다.
 
-`node_id`는 `randomUUID()`(UUIDv4)다. `ref_value`는 ACCOUNT=계정 ID, DEVICE/CONTACT/PAYMENT_METHOD=연결 값, ASN=`String(asn)`, IP=빈 값이다. IP의 `source_request_id`는 대표 요청 ID이고, 기존 IP 점은 이 값으로 `inv.inv_request`에서 원문 IP를 읽어 현재 IP와 맞춘다(요청 행이 파기되면 새 점). 같은 사건·같은 값은 부분 유일 인덱스와 `ON CONFLICT DO NOTHING`으로 한 행만 남고, `sync`는 “목록→빠진 행 넣기→다시 목록”이라 경쟁해도 기존 ID를 쓴다. 응답에 실릴 점만 넣고 사건 삭제는 CASCADE로 지운다. `DrizzleFraudGraphNodeStore`는 raw SQL로 `list`·`sync`·`listIps`를, `MemoryFraudGraphNodeStore`는 메모리로 같은 계약을 구현한다.
+`node_id`는 `randomUUID()`(UUIDv4)다. `ref_value`는 ACCOUNT=계정 ID, DEVICE/CONTACT/PAYMENT_METHOD=연결 값, ASN=`String(asn)`, IP=빈 값이다. IP의 `source_request_id`는 대표 요청 ID이고, 기존 IP 점은 이 값으로 `inv.inv_request`에서 원문 IP를 읽어 현재 IP와 맞춘다(요청 행이 파기되면 새 점). 같은 사건·같은 값은 부분 유일 인덱스와 `ON CONFLICT DO NOTHING`으로 한 행만 남고, `sync`는 “목록→빠진 행 넣기→다시 목록”이라 경쟁해도 기존 ID를 쓴다. 응답에 실릴 점만 넣고 사건 삭제는 CASCADE로 지운다. `DrizzleFraudGraphNodeStore`는 raw SQL로 `list`·`sync`·`listIps`를, `MemoryFraudGraphNodeStore`는 메모리로 같은 계약을 구현한다. **권한**: `0015_event_cancellation_partner_rls.sql:27`의 `ALTER DEFAULT PRIVILEGES ... SELECT, INSERT, UPDATE, DELETE` 때문에 새 표에 `ops_app`의 UPDATE·DELETE가 기본으로 열린다. `GRANT SELECT, INSERT` 뒤에 `REVOKE UPDATE, DELETE ON fraud_graph_node FROM ops_app;`을 반드시 둔다(RV-09).
 
 ### 3.5 자르기
 
@@ -96,11 +96,11 @@ SELECT kind, value, account_id,
 
 ### 3.6 IP 원문 열기
 
-응용 순서는 지정(403)→사건(404)→보존(410)→본문(422)→그래프 IP 점 확인(422)→한도(429)→원문(410/503)→접속기록(ALLOWED)이다. `nodeIds`(1~50, 중복 없음)·`reason`(trim 5~500자)을 보고(`investigations.ts:593-597`), `graph.graph(scope)`로 그 사건의 지금 IP 점인지 확인한다. `IpRevealLimiter.take({ accountId, points: nodeIds.length, nowMs })`가 거절하면 `ip-reveal-rate-limited` 429+`Retry-After`이고 감사는 `DENIED`·`nodeCount`·`rateLimited:true`만 남긴다. 어댑터는 `fraud_graph_node`의 `source_request_id`로 `inv_request`에서 원문 IP·`account_id`를 읽고, 그 계정이 지금 사건 계정이 아니면 같은 IP의 활성 계정 요청을 `WHERE event_id={eventId:String} AND account_id IN (...) AND IPv6NumToString(ip)={ip:String} LIMIT 1`로 다시 찾는다. 요청 점·요청 행·대체 행을 찾지 못하면 그 요청 전체를 410 `investigation-source-expired`로 닫는다(부분 응답 없음). 응답 `ip`는 IPv4-mapped를 `a.b.c.d`로 풀고 IPv6는 `IPv6NumToString`의 RFC 5952 표기를 쓰며, `no-store`는 컨트롤러가 이미 붙인다.
+응용 순서는 지정(403)→사건(404)→보존(410)→본문(422)→그래프 IP 점 확인(422)→한도(429)→원문(410/503)→접속기록(ALLOWED)이다. `nodeIds`(1~50, 중복 없음)·`reason`(trim 5~500자)을 보고(`investigations.ts:593-597`), `graph.graph(scope)`로 그 사건의 지금 IP 점인지 확인한다. `IpRevealLimiter.take({ accountId, points: nodeIds.length, nowMs })`가 거절하면 `ip-reveal-rate-limited` 429+`Retry-After`이고 감사는 `DENIED`·`{ nodeCount, reason:'ip-reveal-rate-limited', rateLimited:true }`를 남긴다(세 값 모두 §3.7과 같다). 원천 장애 503에는 `dependency-unavailable`과 `Retry-After`를 함께 싣고 URL·비밀번호·오류 원문을 싣지 않는다. 어댑터는 `fraud_graph_node`의 `source_request_id`로 `inv_request`에서 원문 IP·`account_id`를 읽고, 그 계정이 지금 사건 계정이 아니면 같은 IP의 활성 계정 요청을 `WHERE event_id={eventId:String} AND account_id IN (...) AND IPv6NumToString(ip)={ip:String} LIMIT 1`로 다시 찾는다. 요청 점·요청 행·대체 행을 찾지 못하면 그 요청 전체를 410 `investigation-source-expired`로 닫는다(부분 응답 없음). 응답 `ip`는 IPv4-mapped를 `a.b.c.d`로 풀고 IPv6는 `IPv6NumToString`의 RFC 5952 표기를 쓰며, `no-store`는 컨트롤러가 이미 붙인다.
 
 ### 3.7 하루 200개 한도와 감사
 
-`MemoryIpRevealLimiter`는 `Map<accountId|utcDay, used>`로 `used + points > 200`이면 거절하고 UTC 자정이 지나면 키가 달라져 풀린다. `RedisIpRevealLimiter`는 `tenantRedis`(없으면 `reauthRedis`)에 Lua 한 번으로 `GET`→한도 확인→`INCRBY`→첫 증가에 `PEXPIREAT(다음 UTC 자정 + 1시간)`을 하고 키는 `ops:graph-ip-reveal:{accountId}:{YYYY-MM-DD}`다. Redis 오류는 503이고 원문 IP를 내지 않는다. 성공은 기존 `GRAPH_IP_REVEAL`에 `nodeCount`·`reason`을, 429는 같은 action에 `DENIED`·`{ nodeCount, reason:'ip-reveal-rate-limited' }`를 남긴다(`investigations.ts:605-613`). 어느 쪽도 원문 IP를 싣지 않는다.
+`MemoryIpRevealLimiter`는 `Map<accountId|utcDay, used>`로 `used + points > 200`이면 거절하고 UTC 자정이 지나면 키가 달라져 풀린다. `RedisIpRevealLimiter`는 `tenantRedis`(없으면 `reauthRedis`)에 Lua 한 번으로 `GET`→한도 확인→`INCRBY`→첫 증가에 `PEXPIREAT(다음 UTC 자정 + 1시간)`을 한다. 호출은 `evalScript(스크립트, [키], [한도, 이번 개수, 만료 epoch ms], { deadlineMs })`이고 키는 `ops:graph-ip-reveal:{accountId}:{YYYY-MM-DD}`다. Lua 응답은 `[허용(1/0), 쓴 수, 남은 TTL ms]`다. 거절이면 `retryAfterSeconds = ceil(남은 TTL ms/1000)`을 돌려준다. Redis 오류는 503이고 원문 IP를 내지 않는다. 성공은 기존 `GRAPH_IP_REVEAL`에 `nodeCount`·`reason`을, 429는 같은 action에 `DENIED`·`{ nodeCount, reason:'ip-reveal-rate-limited', rateLimited:true }`를 남긴다(`investigations.ts:605-613`). 어느 쪽도 원문 IP를 싣지 않는다.
 
 ### 3.8 환경 값과 fail-closed
 
@@ -111,11 +111,11 @@ SELECT kind, value, account_id,
 | local·ci | ClickHouse, IP 원문은 Redis 있으면 Redis·없으면 메모리 | 메모리 빈 그래프·메모리 한도 |
 | staging·prod·demo | ClickHouse, IP 원문은 Redis 있으면 Redis·없으면 503 | 그래프 503 `dependency-unavailable`·IP 원문 503 |
 
-URL만 있고 비밀번호가 없으면 어디서든 503이다. `PEAKET_INV_READER_USER` 기본 `inv_reader`, `PEAKET_INV_GRAPH_TIMEOUT_MS` 기본 2,000ms(허용 200~10,000). 경고에는 이유(`clickhouse-url-missing`, `inv-reader-password-missing`)와 환경 이름만 쓰고 URL·비밀번호는 쓰지 않는다. `main.ts`는 `database`가 있으면 `DrizzleFraudGraphNodeStore`, local·ci 메모리 원천이면 `MemoryFraudGraphNodeStore`를 쓰고 Redis는 이미 만든 `tenantRedis ?? reauthRedis`를 재사용한다(새 연결 없음).
+URL만 있고 비밀번호가 없으면 어디서든 503이다. `PEAKET_INV_READER_USER` 기본 `inv_reader`, `PEAKET_INV_GRAPH_TIMEOUT_MS` 기본 2,000ms(허용 200~10,000). 숫자가 아니거나 범위 밖이면 기본 2,000ms로 두고 경고 이유 `inv-graph-timeout-ms-invalid`를 남긴다. 경고에는 이유(`clickhouse-url-missing`, `inv-reader-password-missing`, `inv-graph-timeout-ms-invalid`)와 환경 이름만 쓰고 URL·비밀번호는 쓰지 않는다. `main.ts`는 `database`가 있으면 `DrizzleFraudGraphNodeStore`, local·ci 메모리 원천이면 `MemoryFraudGraphNodeStore`를 쓰고 Redis는 이미 만든 `tenantRedis ?? reauthRedis`를 재사용한다(새 연결 없음). ClickHouse 500·깨진 JSON·시간 초과는 `FraudGraphUnavailableError`로 닫고 오류 원문·URL·비밀번호를 싣지 않는다.
 
 ### 3.9 계약(openapi)
 
-새 경로·스키마 없음. 기존 `FraudCaseGraph`·`FraudLinkKind`·`FraudIpRevealCreate`·`FraudIpReveal`와 두 경로의 `no-store`를 그대로 쓴다. 410·422·429·403·404는 기존 Problem type, 503은 공통 `dependency-unavailable`이고 openapi에 새 응답을 더하지 않는다. 생성물·게이트웨이 라우트는 바뀌지 않고, 바뀌면 이 계획을 먼저 고친다.
+새 경로·스키마 없음. 기존 `FraudCaseGraph`·`FraudLinkKind`·`FraudIpRevealCreate`·`FraudIpReveal`와 두 경로의 `no-store`를 그대로 쓴다. 410·422·429·403·404는 기존 Problem type, 429·503에는 `Retry-After`를 붙이고 503은 공통 `dependency-unavailable`이며 openapi에 새 응답을 더하지 않는다. 생성물·게이트웨이 라우트는 바뀌지 않고, 바뀌면 이 계획을 먼저 고친다.
 
 ## 4. 공개 인터페이스
 
@@ -152,8 +152,9 @@ URL만 있고 비밀번호가 없으면 어디서든 503이다. `PEAKET_INV_READ
 | `F04G ⑨ [ASVS v5.0.0-14.1.2]` | `inv_reader` 자격이 있을 때만 ClickHouse, 없으면 local·ci 메모리·그 밖 503. 비밀번호가 경고에 없다 | `test/fraud-graph-wiring.test.ts` |
 | `F04G ⑩` | 빈 원천: 그래프 200 빈 배열, IP 원문 422. 기존 화면 메모리·`no-store` 경계(14.3.1, F-04-15 기존 시험)를 깨지 않는다 | `test/investigation-http.test.ts` |
 
-- **단위**: `maskGraphIp`(IPv4·`::ffff:`·IPv6·잘못된 값), `graphPseudonym`, `planFraudGraph`(기존 ID 재사용·새 점만 `newId`·사건 밖/빈 값/ASN 0 제외), 정렬(`newId`를 바꿔도 순서 같음), 자르기(2,001→2,000·2,000→거짓·10,001→10,000·10,000→거짓·잘린 점 가리키는 선 없음), `graphViewOf`.
-- **HTTP·통합**: `IR-01` 회귀. 410은 `SALE_ENDS+32일` 뒤 410·원천 호출 0, 503은 `FraudGraphUnavailableError` 모드에서 503·IP 없음, 429는 `graphLimiter` 거절→429·`retry-after`·`no-store`·`DENIED`·`ALLOWED` 없음·원문 IP 없음. 본문 경계는 계약(openapi)이 컨트롤러 앞에서 먼저 막는 0·51·중복·사유 4·501자를 400(계약 검증, type `about:blank`)으로, 계약을 통과한 ‘IP 아닌 점’ 하나를 422로 본다(50점·500자 통과). 계획 초안의 ‘422 0·51·중복·4·501자’는 2026-12-10 실제 `@ContractBody` 동작과 다르므로 바로잡는다. ClickHouse 픽스처는 회차 E의 A1·A2, IPv4 `203.0.113.45`·`.46`(같은 /24), IPv6 `2001:db8:abcd:12::1`, ASN 64500·64501, JA4 `ja4-secret`, DEVICE/CONTACT/PAYMENT_METHOD/ACCOUNT/PID, `IDENTITY_CONFLICT A1:A3`; 다른 회차 E2. `F04G ①` 응답에 원문 IP·`ja4-secret`·`k1.` 없음, `③` 같은 store 두 번 같은 ID·새 store는 ID만 다름·UUIDv4·PG `0064` `sync` 중복·`listIps`·CASCADE 0, `④` IP 2,001→2,000, `⑤` `::ffff:` 풀기·다른 사건 제외·A2만 있던 IP 410/빈 결과.
+- **단위**: `maskGraphIp`(IPv4·`::ffff:`·IPv6·잘못된 값), `graphPseudonym`, `planFraudGraph`(기존 ID 재사용·새 점만 `newId`·사건 밖/빈 값/잘못된 IP·ASN/ASN 0 제외·행 없는 계정은 점 없음), 정렬(`newId`를 바꿔도 순서 같음), 자르기(2,001→2,000·2,000→거짓·10,001→10,000·10,000→거짓·잘린 점 가리키는 선 없음), `graphViewOf`. `0064` 정적 시험은 CHECK·부분 유일 인덱스·CASCADE·`GRANT SELECT, INSERT`·`REVOKE UPDATE, DELETE`를 본다.
+- **HTTP·통합**: `IR-01` 회귀. 410은 `SALE_ENDS+31일` 경계(`-1ms` 200·정확히 410)와 원천 호출 0, 503은 `FraudGraphUnavailableError` 모드에서 503·IP 없음·`Retry-After`·오류 원문 없음, 429는 `graphLimiter` 거절→429·`retry-after`·`no-store`·`DENIED`·`ALLOWED` 없음·원문 IP 없음. 본문 경계는 계약(openapi)이 컨트롤러 앞에서 먼저 막는 0·51·중복·사유 4·501자를 400(계약 검증, type `about:blank`)으로, 계약을 통과한 ‘IP 아닌 점’ 하나를 422로 본다(50점·500자·5자 통과). ClickHouse 픽스처는 회차 E의 A1·A2, IPv4 `203.0.113.45`·`.46`(같은 /24), IPv6 `2001:db8:abcd:12::1`, ASN 64500·64501, JA4 `ja4-secret`, DEVICE/CONTACT/PAYMENT_METHOD/ACCOUNT/PID, `IDENTITY_CONFLICT A1:A3`; 다른 회차 E2. `F04G ①` 응답에 원문 IP·`ja4-secret`·`k1.` 없음, `③` 같은 store 두 번 같은 ID·새 store는 ID만 다름·UUIDv4·PG `0064` `sync` 중복·`listIps` 사건 간 격리·CASCADE 0, `④` IP 2,001→2,000, `⑤` `::ffff:` 풀기·다른 사건 제외·A2만 있던 IP 410/빈 결과, `⑩` 실제 `inv` 0행·범위 밖 계정만 있는 회차도 빈 그래프.
+- **어댑터·조립**: 실제 가짜 HTTP 서버로 `ClickHouseGraphReader`의 500·깨진 JSON·시간 초과(기본 2,000ms·env 200~10,000)를 `FraudGraphUnavailableError`로 보고 URL·비밀번호·오류 원문 비노출을 본다. 쿼리는 `{eventId:String}`·`{a0:String}`·`param_*`·`FINAL`·`min(request_id)`·`min/max(ts·first_seen_at/last_seen_at)`을 단언한다. Redis 한도는 가짜 `evalScript`로 키 `ops:graph-ip-reveal:{accountId}:{YYYY-MM-DD}`·args·TTL·199/200/201·`Retry-After`를 본다. 경고는 URL 없음/비밀번호 없음/시간 초과 범위 밖을 각각 구분한다.
 
 ## 실패 확인
 
@@ -174,7 +175,7 @@ URL만 있고 비밀번호가 없으면 어디서든 503이다. `PEAKET_INV_READ
 | `typecheck` | 실패(예상) | 새 시험의 import·`graphLimiter`가 아직 없다. 구현 뒤 0을 확인한다 |
 | `eslint`(뿌리) | 무시됨 | 뿌리 설정이 `test/`·`test-int/`를 검사 대상에서 뺀다(경고만). `node --check`는 새 시험 파일 문법을 통과했다 |
 
-Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝난 뒤 놓았다. 컨테이너 이름 접두사는 `lane-obs-F-04-15-graph-source-`다.
+Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝난 뒤 놓았다. 컨테이너 이름 접두사는 `lane-obs-F-04-15-graph-source-`다. 시험 리뷰 RV-01~08·10 보강 뒤 기준선(50개)은 아래 `#### 리뷰 반영`에 다시 적었다.
 
 ## 리뷰
 
@@ -222,6 +223,30 @@ Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝�
 
 **다시 확인**: RV-01~RV-08을 고친 시험 커밋 뒤 단위·HTTP 39·CH/PG 통합을 다시 돌리고, 410/422/429/503의 호출 수·감사·비밀 비노출이 빨개졌다가 초록이 되는지 본다. RV-09·RV-10은 구현·계획 담당이 반영한 뒤 구현 리뷰에서 확인한다.
 
+#### 리뷰 반영
+
+2026-12-10T09:25~09:40+09:00, 같은 세션 `ses_da2d34318ffeQyYPaaKcY54PeE`가 RV-01~RV-08·RV-10과 RV-09의 시험·계획 몫을 반영했다. 제품 코드는 고치지 않았다.
+
+| RV | 반영 |
+| --- | --- |
+| RV-01 | `test/fraud-graph-domain.test.ts`에 F04G ⑧ 시험을 더했다. 빈 `account_id`·빈 `value`·`not-an-ip`·ASN `-1`/`4,294,967,296`·깨진 `IDENTITY_CONFLICT` 행을 섞어도 던지지 않고 유효한 점·선만 남기며 빈 라벨·`unknown` IP가 없는지 본다 |
+| RV-02 | `F04G ⑧` 제한 범위의 ASN 라벨을 `['64500']`로, `F04G ②`(ClickHouse)도 `['64500']`로 단언했다. `test-int/fraud-graph-node-store.int.test.ts`는 `listIps(CASE, [다른 사건 IP.nodeId])`가 `[]`이고 그 사건에서는 1건인지 본다 |
+| RV-03 | `test/fraud-graph-wiring.test.ts`가 가짜 HTTP 서버의 500·깨진 JSON·2,050ms 지연을 실제 `ClickHouseGraphReader`로 받아 `FraudGraphUnavailableError`·URL/비밀번호/오류 원문 비노출을 본다. HTTP 503은 계속 `graphFake`로 경계를 보고 `Retry-After`·본문 비노출을 더했다 |
+| RV-04 | 조립 시험의 가짜 서버가 요청 URL을 기록해 `param_eventId`·`param_a0`, 본문의 `{eventId:String}`·`{a0:String}`·`FINAL`·`min(request_id)`·`min/max(ts·first_seen_at/last_seen_at)`, 계정 ID 문자열 비보간을 단언한다. ClickHouse 픽스처는 표에 저장된 IP 점의 `sourceRequestId`가 `min`인지, A1→`.45` 선의 처음/마지막 시각이 `T0`·`T0+5초`인지 본다 |
+| RV-05 | `RedisIpRevealLimiter` 가짜 `evalScript`가 키·args·deadline을 기록한다. 키 `ops:graph-ip-reveal:{accountId}:{YYYY-MM-DD}`, args `[200, 이번 개수, 다음 UTC 자정+1시간 epoch ms]`, 응답 `[허용, 쓴 수, 남은 TTL ms]`로 199/200/201·UTC 자정 ±1ms·`Retry-After`(TTL 올림)를 본다 |
+| RV-06 | HTTP ⑥⑦이 `graphFake.graphCalls`·`revealCalls`·한도 호출 수를 센다. 404/410은 원천 0, 422/429/503은 `revealIps` 0, 실패에는 `GRAPH_IP_REVEAL` ALLOWED 0이다. 410은 `saleEnds+31일-1ms` 200·정확히 410 경계를 새 사건으로 본다. 503은 `Retry-After`·오류 원문 비노출도 본다 |
+| RV-07 | `test-int/fraud-graph-clickhouse.int.test.ts`에 F04G ⑩을 더했다. 실제 `inv` 0행 회차와 범위 밖 계정 행만 있는 회차는 빈 그래프이고, 그 계정이 범위에 있으면 점·IP가 보인다. 계획 §3.3은 “요청·연결·충돌에 등장한 활성 ACCOUNT만 점”으로 확정해 HTTP F04G ⑩과 맞췄다 |
+| RV-08 | 경고를 URL 없음/비밀번호 없음으로 나눠 각각만 나오는지 보고, timeout은 기본 2,000ms(2,050ms 지연 닫힘)·`2500` env 통과·200/10,000 허용·199/10,001/숫자 아님 `inv-graph-timeout-ms-invalid`를 본다. 사유 5자 통과와 429·503 `Retry-After`를 더했다. 계획 §3.8·§3.9에 이유·`Retry-After`를 적었다 |
+| RV-09 | 구현 몫으로 남기고, 계획 §3.4·`## 감독에게` 8에 `REVOKE UPDATE, DELETE ON fraud_graph_node FROM ops_app;` 필요(0015 기본 권한)를 적었다. `test/migration-0064.test.ts`는 0064 텍스트에 그 REVOKE가 있는지 단언한다 |
+| RV-10 | 계획 §3.6을 §3.7과 같은 `DENIED`·`{ nodeCount, reason:'ip-reveal-rate-limited', rateLimited:true }`로 고쳤다. 시험은 세 값을 모두 요구한다 |
+
+**기준 트리 실패(보강 뒤 `fbd29d4af`+시험 수정)**
+
+- 단위: `corepack pnpm --filter @peaket/ops-svc test test/fraud-graph-domain.test.ts test/fraud-graph-wiring.test.ts test/migration-0064.test.ts test/investigation-http.test.ts` → **50개 중 13 실패·37 통과, domain suite 적재 실패**. HTTP 39개는 그대로 2 실패(`F04G ⑥` 410→200, `F04G ⑦` 429→200)·37 통과, wiring 8/8 실패(undefined/생성자 없음·배선 regex), migration 3/3 실패(0064 없음). 새 F04G ⑧/⑩ domain·RV-01~05 단언은 모듈이 없어 실행 전에 멈춘다.
+- 통합: Docker 잠금 `lane-obs-F-04-15-graph-source` 안에서 `corepack pnpm --filter @peaket/ops-svc test:integration test-int/fraud-graph-clickhouse.int.test.ts test-int/fraud-graph-node-store.int.test.ts` → **ClickHouse 6/6 실패**(`MemoryFraudGraphNodeStore`/`ClickHouseGraphReader` 없음), **PostgreSQL suite 실패·3 skipped**(`DrizzleFraudGraphNodeStore` 없음). 실제 컨테이너·표·픽스처는 그대로 만들고 정리했고 남은 컨테이너는 0이다.
+- 보강한 단언은 모두 구현 전에 빨간불이 된다(모듈·0064 없음, F04G ⑥⑦ 410/429). 기존 47개(HTTP 39 포함) 단언은 지우거나 약화하지 않았고, 새 줄에 `skip`·`only`·`todo`·`retry`·고정 대기·`as any`/`as unknown as`가 없다.
+- `node --check` 새/고친 시험 6개 0, `eslint` 변경 파일 0오류(루트 설정이 `test/`·`test-int/`를 빼 경고만), `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기존), `git diff --check` 0.
+
 ### 구현 리뷰
 
 구현 뒤 `Review-Of: impl` 커밋이 이 절을 채운다. 판정 기준과 구현의 대조, 노드 ID 불변식, 원문 IP 비유출(응답·로그·감사·DB), 동시 `sync` 경쟁, 멱등, 시험이 덮지 않는 곳(권한·Problem·503 닫힘), `inv_reader` 최소 권한을 본다.
@@ -246,6 +271,7 @@ Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝�
 | plan | ses_da2ee6ecbffer1NkzK4zvXyj6H | deepseek-v4.1-flash | 2026-12-10T08:20:00+09:00 | 2026-12-10T08:38:00+09:00 |
 | test | ses_da2d34318ffeQyYPaaKcY54PeE | deepseek-v4.1-flash | 2026-12-10T08:39:00+09:00 | 2026-12-10T08:58:00+09:00 |
 | review | ses_da2beb214ffenwjHpir2HR6bv1 | deepseek-v4.1-flash | 2026-12-10T09:02:00+09:00 | 2026-12-10T09:21:00+09:00 |
+| test | ses_da2d34318ffeQyYPaaKcY54PeE | deepseek-v4.1-flash | 2026-12-10T09:25:00+09:00 | 2026-12-10T09:40:00+09:00 |
 
 ## 감독에게
 
@@ -256,3 +282,4 @@ Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝�
 5. **`PID`·`ACCOUNT`·`ja4`**: `FraudLinkKind`에 없어 점·선으로 내지 않는다. `ACCOUNT`는 계정 점 확인, `PID`는 계정 연결 확인에만 쓴다. `ja4`는 점 종류가 없어 응답에 내지 않는다. 계약 확장이 먼저다.
 6. **배포 값·장부 batch**: deploy values/Secret은 이 묶음에서 고치지 않는다. 소유자/배포 묶음이 `PEAKET_CLICKHOUSE_URL`·`PEAKET_INV_READER_USER`·`PEAKET_INV_READER_PASSWORD`를 넣어야 켜진다. `ledger --batch F-04-15-graph-source`는 BUILD_ORDER 행이 필요하니 감독이 기록 단계에서 행을 더할지 `F-04-15` batch로 확인할지 정해 주세요.
 7. **p95 2초·보존 410**: `inv_request` 정렬 키에 `account_id`가 없어 회차 파티션을 훑는다. 2초를 넘으면 503으로 닫고 필요하면 후속 묶음에서 projection·skip index를 검토한다. 보존은 리플레이와 같은 `saleEndsAtMs + 31일` 식이다. 공연 시작 + 30일과 같은지 다시 확인해 주세요.
+8. **0064 권한(RV-09)**: `0015`의 기본 권한 때문에 새 표에 `ops_app`의 UPDATE·DELETE가 열린다. 구현은 `GRANT SELECT, INSERT` 뒤에 `REVOKE UPDATE, DELETE ON fraud_graph_node FROM ops_app;`을 넣어야 하고, 정적·통합 시험이 그 결과를 확인한다. 등록·감사 로그를 이 표에 직접 쓰지 않는지 구현 리뷰에서 다시 본다.

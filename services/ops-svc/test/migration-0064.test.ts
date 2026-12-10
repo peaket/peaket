@@ -52,9 +52,11 @@ describe('F04G ③ 0064 연결 그래프 노드 표 마이그레이션(정적)',
     expect(lower).not.toMatch(/create\s+unique\s+index[^;]*on\s+fraud_graph_node\s*\(\s*case_id\s*,\s*ref_value\s*\)/);
   });
 
-  test('F04G ③ [ASVS v5.0.0-8.2.3] 0064는 ops_app에 SELECT·INSERT만 주고 기존 표를 지우거나 조이지 않는다', () => {
+  test('F04G ③ [ASVS v5.0.0-8.2.3] 0064는 ops_app에 SELECT·INSERT만 주고 기본 권한의 UPDATE·DELETE를 거두며 기존 표를 지우거나 조이지 않는다', () => {
     expect(sql.trim(), `${FILE}이 있어야 권한을 확인할 수 있다`).not.toBe('');
     expect(lower).toMatch(/grant\s+select\s*,\s*insert\s+on\s+fraud_graph_node\s+to\s+ops_app/);
+    // 0015의 ALTER DEFAULT PRIVILEGES가 새 표에 UPDATE·DELETE를 열어 두므로 0064가 명시적으로 거둔다
+    expect(lower).toMatch(/revoke\s+update\s*,\s*delete\s+on\s+fraud_graph_node\s+from\s+ops_app/);
     expect(lower).not.toMatch(/grant\s+(?:all|update|delete|truncate)[^;]*on\s+fraud_graph_node/);
     // 파괴적 변경·온라인 인덱스·트랜잭션 밖 실행이 없다
     expect(lower).not.toMatch(/\bdrop\s+table\b/);

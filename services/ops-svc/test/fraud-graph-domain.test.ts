@@ -276,9 +276,55 @@ describe('F-04-15-graph-source 도메인', () => {
       links: [link({ kind: 'PAYMENT_METHOD', value: 'k3.uvwxyz0123', account: A2 })],
     });
     expect(scoped.view.nodes.filter((n) => n.kind === 'ACCOUNT').map((n) => n.label)).toEqual([A1]);
-    // A2의 IP(.46)와 결제 수단은 점도 선도 되지 않는다
+    // A2의 IP(.46)·ASN(64501)·결제 수단은 점도 선도 되지 않는다
     expect(scoped.view.nodes.filter((n) => n.kind === 'IP')).toHaveLength(1);
+    expect(scoped.view.nodes.filter((n) => n.kind === 'ASN').map((n) => n.label)).toEqual(['64500']);
     expect(scoped.view.nodes.some((n) => n.label === 'uvwxyz01')).toBe(false);
     expect(scoped.view.edges.every((e) => e.kind !== 'PAYMENT_METHOD')).toBe(true);
+  });
+
+  test('F04G ⑧ [ASVS v5.0.0-8.1.2] 빈 계정·빈 값·잘못된 IP/ASN 행은 버리고 전체 그래프를 실패시키지 않는다', () => {
+    const requests = [
+      req({ account: A1, ip: '203.0.113.45', asn: 64500, source: 'req-ok' }),
+      req({ account: '', ip: '203.0.113.99', asn: 64500 }),
+      req({ account: A1, ip: 'not-an-ip', asn: 64500 }),
+      // ASN은 UInt32(0~4,294,967,295)만 받는다. 잘못된 ASN 행은 IP 점도 만들지 않는다
+      req({ account: A1, ip: '198.51.100.8', asn: -1 }),
+      req({ account: A1, ip: '198.51.100.9', asn: 4_294_967_296 }),
+      req({ account: A2, ip: '203.0.113.46', asn: 64501 }),
+    ];
+    const links = [
+      link({ kind: 'DEVICE', value: 'k1.abcdefghij', account: A1 }),
+      link({ kind: 'DEVICE', value: '', account: A1 }),
+      link({ kind: 'DEVICE', value: 'k1.emptyaccount', account: '' }),
+      link({ kind: 'ACCOUNT', value: '', account: A1 }),
+      link({ kind: 'IDENTITY_CONFLICT', value: 'broken', account: A1 }),
+      link({ kind: 'IDENTITY_CONFLICT', value: `${A1}:`, account: A1 }),
+    ];
+    const { view } = planOf({ requests, links });
+
+    // 잘못된 행이 하나 있어도 전체를 던지지 않고 유효한 행만 남긴다
+    expect(view.nodes.map((n) => n.kind)).toEqual(['ACCOUNT', 'ACCOUNT', 'IP', 'IP', 'ASN', 'ASN', 'DEVICE']);
+    expect(view.nodes.filter((n) => n.kind === 'ACCOUNT').map((n) => n.label)).toEqual([A1, A2]);
+    expect(view.nodes.filter((n) => n.kind === 'IP').map((n) => n.label)).toEqual(['203.0.113.0/24', '203.0.113.0/24']);
+    expect(view.nodes.filter((n) => n.kind === 'ASN').map((n) => n.label)).toEqual(['64500', '64501']);
+    expect(view.nodes.find((n) => n.kind === 'DEVICE')!.label).toBe('abcdefgh');
+    // 빈 라벨·unknown IP·빈 가명은 응답에 없다
+    expect(view.nodes.some((n) => n.label === '' || n.label === 'unknown')).toBe(false);
+    expect(view.nodes.some((n) => n.label === '198.51.100.0/24')).toBe(false);
+    expect(view.edges.every((e) => ['IP', 'ASN', 'DEVICE'].includes(e.kind))).toBe(true);
+    expect(view.truncated).toBe(false);
+  });
+
+  test('F04G ⑩ [ASVS v5.0.0-8.1.2] 원천 행이 없는 사건 계정은 점을 만들지 않아 빈 그래프다', () => {
+    // 사건에 활성 계정 A1이 있어도 inv 행이 하나도 없으면 200 빈 그래프다(계획 §3.1·§3.3)
+    const none = planOf({ scope: scopeOf([A1]) });
+    expect(none.view).toEqual({ nodes: [], edges: [], truncated: false });
+    const otherAccountOnly = planOf({
+      scope: scopeOf([A1]),
+      requests: [req({ account: A2, ip: '203.0.113.46', asn: 64501 })],
+      links: [link({ kind: 'DEVICE', value: 'k1.abcdefghij', account: A2 })],
+    });
+    expect(otherAccountOnly.view).toEqual({ nodes: [], edges: [], truncated: false });
   });
 });

@@ -100,10 +100,13 @@ describe('F04G ③ 연결 그래프 노드 표(PostgreSQL)', () => {
     expect(other.find((n) => n.kind === 'ACCOUNT')!.nodeId).not.toBe(account.nodeId);
     expect(other.find((n) => n.kind === 'IP')!.nodeId).not.toBe(ip.nodeId);
 
-    // IP 점만 source_request_id로 골라 낸다
+    // IP 점만 source_request_id로 골라 내고, 다른 사건의 IP 점 ID는 이 사건에서 읽히지 않는다
     const ips = await store.listIps(CASE, [ip.nodeId, account.nodeId]);
     expect(ips).toHaveLength(1);
     expect(ips[0]).toMatchObject({ nodeId: ip.nodeId, sourceRequestId: 'req-1' });
+    expect(await store.listIps(CASE, [otherIp.nodeId])).toEqual([]);
+    expect(await store.listIps(CASE2, [otherIp.nodeId])).toHaveLength(1);
+    expect(await store.listIps(CASE2, [otherIp.nodeId])).toContainEqual(expect.objectContaining({ nodeId: otherIp.nodeId, sourceRequestId: 'req-1' }));
   });
 
   test('F04G ③ [ASVS v5.0.0-8.2.3] 표는 여섯 종류·IP/비IP 값 규칙을 강제하고 사건을 지우면 CASCADE로 함께 지운다', async () => {

@@ -23,11 +23,15 @@ const E2 = ID(0x102);
 const E4 = ID(0x104);
 const E5 = ID(0x105);
 const E4B = ID(0x106);
+const E7 = ID(0x107);
+const E8 = ID(0x108);
 const C1 = ID(0x201);
 const C2 = ID(0x202);
 const C4 = ID(0x204);
 const C4B = ID(0x206);
 const C5 = ID(0x205);
+const C7 = ID(0x207);
+const C8 = ID(0x208);
 const A1 = ID(0x301);
 const A2 = ID(0x302);
 const A3 = ID(0x303);
@@ -102,11 +106,14 @@ const insertLinks = async (rows: readonly LinkRow[]): Promise<void> => {
   );
 };
 
-const newGraph = (): ClickHouseFraudGraph =>
-  new ClickHouseFraudGraph({
+const newGraph = (): ClickHouseFraudGraph => graphWithStore().graph;
+const graphWithStore = (nodeStore = new MemoryFraudGraphNodeStore()): { graph: ClickHouseFraudGraph; nodeStore: MemoryFraudGraphNodeStore } => ({
+  graph: new ClickHouseFraudGraph({
     reader: new ClickHouseGraphReader({ baseUrl: ch!.url, user: ch!.user, password: ch!.password }),
-    nodeStore: new MemoryFraudGraphNodeStore(),
-  });
+    nodeStore,
+  }),
+  nodeStore,
+});
 
 const scopeOf = (caseId: string, eventId: string, accountIds: readonly string[]) => ({ caseId, eventId, accountIds });
 const SCOPE1 = scopeOf(C1, E1, [A1, A2]);
@@ -134,6 +141,8 @@ beforeAll(async () => {
     { event: E2, request: 'r-e2-out-1', ts: T0 + MINUTE + 1, account: AOUT, ip: '::ffff:198.51.100.99', asn: 64999 },
     // 다른 사건의 같은 값
     { event: E5, request: 'r-e5-a1-45-1', ts: T0 + 2 * MINUTE, account: A1, ip: '::ffff:203.0.113.45', asn: 64500 },
+    // 사건 계정이 아닌 계정만 있는 회차(범위 밖 값은 읽지 않는다)
+    { event: E8, request: 'r-e8-out-1', ts: T0 + 3 * MINUTE, account: AOUT, ip: '::ffff:192.0.2.10', asn: 64500 },
   ];
   // 2,001점·1,999점 자르기: ASN 0은 ASN 점을 만들지 않는다
   const bulk = (event: string, count: number): ReqRow[] =>
@@ -157,7 +166,8 @@ afterAll(() => {
 
 describe('F-04-15-graph-source ClickHouse inv', () => {
   test('F04G ① [ASVS v5.0.0-8.1.2] inv에서 점·선을 만들고 IP·가명을 가리며 원문 IP·JA4·PID·여정 ID를 내지 않는다', async () => {
-    const view = await newGraph().graph(SCOPE1);
+    const { graph, nodeStore } = graphWithStore();
+    const view = await graph.graph(SCOPE1);
     expect(labelsOf(view, 'ACCOUNT')).toEqual([A1, A2, A3]);
     expect(view.nodes.find((n) => n.kind === 'ACCOUNT' && n.label === A1)!.inCluster).toBe(true);
     expect(view.nodes.find((n) => n.kind === 'ACCOUNT' && n.label === A2)!.inCluster).toBe(true);
@@ -179,6 +189,21 @@ describe('F-04-15-graph-source ClickHouse inv', () => {
     for (const secret of ['203.0.113.45', '203.0.113.46', '203.0.113.47', '::ffff', 'ja4-secret', 'pid-secret', 'jny-secret', 'k1.', 'k2.', 'k3.', '2001:db8:abcd:12']) {
       expect(payload, secret).not.toContain(secret);
     }
+
+    // 표에 저장한 IP 점의 대표 요청은 그 IP의 모든 요청 중 min(request_id)이고,
+    // A1→.45 선의 처음·마지막 시각은 min(ts)·max(ts)다
+    const records = await nodeStore.list(C1);
+    expect(records.filter((r) => r.kind === 'IP')).toHaveLength(4);
+    const ip45 = records.find((r) => r.kind === 'IP' && r.sourceRequestId === 'r-e1-a1-45-1');
+    expect(ip45, '대표 요청 ID는 min이다').toBeDefined();
+    const accountA1 = view.nodes.find((n) => n.kind === 'ACCOUNT' && n.label === A1)!;
+    const edge45 = view.edges.find((e) => e.from === accountA1.nodeId && e.to === ip45!.nodeId)!;
+    expect(edge45).toMatchObject({
+      kind: 'IP',
+      count: 2,
+      firstSeenAt: new Date(T0).toISOString(),
+      lastSeenAt: new Date(T0 + 5_000).toISOString(),
+    });
   });
 
   test('F04G ② [ASVS v5.0.0-8.2.3] 사건 회차·활성 계정만 읽고 IDENTITY_CONFLICT 상대만 사건 밖 ACCOUNT로 보인다', async () => {
@@ -191,6 +216,8 @@ describe('F-04-15-graph-source ClickHouse inv', () => {
     expect(restricted.nodes.some((n) => n.label === '198.51.100.0/24')).toBe(false);
     expect(restricted.nodes.some((n) => n.kind === 'CONTACT')).toBe(false);
     expect(labelsOf(restricted, 'IP')).toEqual(['203.0.113.0/24', '203.0.113.0/24']);
+    // A2의 ASN 64501은 A1 범위에 새지 않는다
+    expect(labelsOf(restricted, 'ASN')).toEqual(['64500']);
     // 충돌 상대 A3만 사건 밖 계정이다
     const byId = new Map(restricted.nodes.map((n) => [n.nodeId, n]));
     const conflict = restricted.edges.find((e) => e.kind === 'IDENTITY_CONFLICT')!;
@@ -254,5 +281,17 @@ describe('F-04-15-graph-source ClickHouse inv', () => {
     // A1이 쓴 .45 점을 A2 범위로 열면 같은 IP를 쓴 활성 계정 A2 요청으로 대체한다
     const id45 = items.find((i) => i.ip === '203.0.113.45')!.nodeId;
     expect(await graph.revealIps(scopeOf(C1, E1, [A2]), [id45])).toEqual([{ nodeId: id45, ip: '203.0.113.45' }]);
+  });
+
+  test('F04G ⑩ [ASVS v5.0.0-8.1.2] 실제 inv가 0행이거나 사건 계정 행이 없으면 200 빈 그래프다', async () => {
+    // 회차 E7은 inv_request·inv_link가 0행이다. 사건 계정 A1이 있어도 점을 만들지 않는다
+    expect(await newGraph().graph(scopeOf(C7, E7, [A1]))).toEqual({ nodes: [], edges: [], truncated: false });
+    // 회차 E8에는 범위 밖 AOUT 행만 있다. A1 범위에서는 여전히 빈 그래프다
+    expect(await newGraph().graph(scopeOf(C8, E8, [A1]))).toEqual({ nodes: [], edges: [], truncated: false });
+    // 같은 회차라도 AOUT이 범위에 있으면 그 계정의 점·IP가 보인다(0행이 아니라 범위 문제임을 확인)
+    const outScope = await newGraph().graph(scopeOf(C8, E8, [AOUT]));
+    expect(labelsOf(outScope, 'ACCOUNT')).toEqual([AOUT]);
+    expect(labelsOf(outScope, 'IP')).toEqual(['192.0.2.0/24']);
+    expect(outScope.edges.every((e) => e.kind === 'IP' || e.kind === 'ASN')).toBe(true);
   });
 });

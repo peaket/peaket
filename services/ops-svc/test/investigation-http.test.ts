@@ -59,6 +59,8 @@ const EVENT_RUNNER_OK = id(0x208);
 const EVENT_GRAPH_OLD = id(0x209);
 const EVENT_GRAPH_EMPTY = id(0x20a);
 const EVENT_GRAPH_WIDE = id(0x20b);
+const EVENT_GRAPH_EDGE_NOW = id(0x20c);
+const EVENT_GRAPH_EDGE_SOON = id(0x20d);
 
 const CL_MAIN = id(0x301);
 const CL_PATCH = id(0x302);
@@ -87,6 +89,8 @@ const CL_IR20 = id(0x318);
 const CL_GRAPH_OLD = id(0x319);
 const CL_GRAPH_EMPTY = id(0x31a);
 const CL_GRAPH_WIDE = id(0x31b);
+const CL_GRAPH_EDGE_NOW = id(0x31c);
+const CL_GRAPH_EDGE_SOON = id(0x31d);
 
 const A = (n: number) => id(0x1000 + n);
 const HOLDER = id(0x1500);
@@ -103,6 +107,8 @@ const CASE_IR20 = id(0x403);
 const CASE_GRAPH_OLD = id(0x404);
 const CASE_GRAPH_EMPTY = id(0x405);
 const CASE_GRAPH_WIDE = id(0x406);
+const CASE_GRAPH_EDGE_NOW = id(0x407);
+const CASE_GRAPH_EDGE_SOON = id(0x408);
 
 type Req = { statusCode: number; payload: string; headers: Record<string, string | string[] | undefined> };
 const json = (r: Req) => (r.payload === '' ? {} : (JSON.parse(r.payload) as Record<string, unknown>));
@@ -121,6 +127,9 @@ const scheduleMap = new Map<string, { opensAtMs: number; saleEndsAtMs: number; e
   [EVENT_GRAPH_OLD, { opensAtMs: NOW - 41 * DAY, saleEndsAtMs: NOW - 40 * DAY - 24 * HOUR, entryOpensAtMs: NOW - 40 * DAY, entryClosedAtMs: NOW - 40 * DAY + 3 * HOUR }],
   [EVENT_GRAPH_EMPTY, { opensAtMs: SHOW - 7 * DAY, saleEndsAtMs: SALE_ENDS, entryOpensAtMs: SHOW, entryClosedAtMs: SHOW + 3 * HOUR }],
   [EVENT_GRAPH_WIDE, { opensAtMs: SHOW - 7 * DAY, saleEndsAtMs: SALE_ENDS, entryOpensAtMs: SHOW, entryClosedAtMs: SHOW + 3 * HOUR }],
+  // 보존 = 판매 끝 + 31일. NOW와 정확히 같으면 지났고(410), 1ms 남으면 아직이다(200)
+  [EVENT_GRAPH_EDGE_NOW, { opensAtMs: NOW - 40 * DAY, saleEndsAtMs: NOW - 31 * DAY, entryOpensAtMs: NOW - 30 * DAY, entryClosedAtMs: NOW - 30 * DAY + 3 * HOUR }],
+  [EVENT_GRAPH_EDGE_SOON, { opensAtMs: NOW - 40 * DAY, saleEndsAtMs: NOW - 31 * DAY + 1, entryOpensAtMs: NOW - 30 * DAY, entryClosedAtMs: NOW - 30 * DAY + 3 * HOUR }],
 ]);
 const schedule: SaleScheduleSource = { get: async (eventId: string) => scheduleMap.get(eventId) };
 
@@ -306,10 +315,12 @@ const events = new FakeEvents();
 const verifier = new FakeVerifier();
 const graphFake = {
   fail: null as Error | null,
+  graphCalls: 0,
   revealCalls: 0,
   /** 케이스별 IP 점 50개. IP 원문 50개 경계를 본다 */
   wideNodes: Array.from({ length: 50 }, (_, i) => ({ nodeId: `w-ip-${i + 1}`, kind: 'IP' as const, label: '198.51.100.0/24', inCluster: false })),
   async graph(target: unknown) {
+    graphFake.graphCalls += 1;
     const caseId = typeof target === 'string' ? target : String((target as { caseId?: unknown }).caseId ?? '');
     if (graphFake.fail) throw graphFake.fail;
     if (caseId === CASE_GRAPH_EMPTY) return { nodes: [], edges: [], truncated: false };
@@ -501,9 +512,13 @@ beforeAll(async () => {
   await store.putClusters(EVENT_GRAPH_OLD, 1, [clusterOf(CL_GRAPH_OLD, [A(70)], { eventId: EVENT_GRAPH_OLD, purchaseCount: 1, scoreBand: 'LOW' })], 'fraud-rules-v1');
   await store.putClusters(EVENT_GRAPH_EMPTY, 1, [clusterOf(CL_GRAPH_EMPTY, [A(71)], { eventId: EVENT_GRAPH_EMPTY, purchaseCount: 1, scoreBand: 'LOW' })], 'fraud-rules-v1');
   await store.putClusters(EVENT_GRAPH_WIDE, 1, [clusterOf(CL_GRAPH_WIDE, [A(72)], { eventId: EVENT_GRAPH_WIDE, purchaseCount: 1, scoreBand: 'LOW' })], 'fraud-rules-v1');
+  await store.putClusters(EVENT_GRAPH_EDGE_NOW, 1, [clusterOf(CL_GRAPH_EDGE_NOW, [A(73)], { eventId: EVENT_GRAPH_EDGE_NOW, purchaseCount: 1, scoreBand: 'LOW' })], 'fraud-rules-v1');
+  await store.putClusters(EVENT_GRAPH_EDGE_SOON, 1, [clusterOf(CL_GRAPH_EDGE_SOON, [A(74)], { eventId: EVENT_GRAPH_EDGE_SOON, purchaseCount: 1, scoreBand: 'LOW' })], 'fraud-rules-v1');
   await store.putCase(caseOf({ caseId: CASE_GRAPH_OLD, clusterId: CL_GRAPH_OLD, eventId: EVENT_GRAPH_OLD, members: [memberOf(A(70))] }));
   await store.putCase(caseOf({ caseId: CASE_GRAPH_EMPTY, clusterId: CL_GRAPH_EMPTY, eventId: EVENT_GRAPH_EMPTY, members: [memberOf(A(71))] }));
   await store.putCase(caseOf({ caseId: CASE_GRAPH_WIDE, clusterId: CL_GRAPH_WIDE, eventId: EVENT_GRAPH_WIDE, members: [memberOf(A(72))] }));
+  await store.putCase(caseOf({ caseId: CASE_GRAPH_EDGE_NOW, clusterId: CL_GRAPH_EDGE_NOW, eventId: EVENT_GRAPH_EDGE_NOW, members: [memberOf(A(73))] }));
+  await store.putCase(caseOf({ caseId: CASE_GRAPH_EDGE_SOON, clusterId: CL_GRAPH_EDGE_SOON, eventId: EVENT_GRAPH_EDGE_SOON, members: [memberOf(A(74))] }));
   for (const run of [
     runOf(EVENT_RETRY, { status: 'FAILED', failureReason: 'TIMEOUT', resultFingerprint: null, clusterCount: null, attempt: 1 }),
     runOf(EVENT_MANUAL, { status: 'FAILED', failureReason: 'OTHER', resultFingerprint: null, clusterCount: null, attempt: 4 }),
@@ -1471,7 +1486,7 @@ describe('F-04-12 조사 HTTP', () => {
     expect(bad.statusCode, bad.payload).toBe(422);
   });
 
-  test('F04G ⑥ [ASVS v5.0.0-8.2.1] 그래프·IP 원문은 지정 없음 403, 사건 없음 404, 보존 지남 410, 원천 없음 503이고 503에 IP가 없다', async () => {
+  test('F04G ⑥ [ASVS v5.0.0-8.2.1] 그래프·IP 원문은 지정 없음 403, 사건 없음 404, 보존 경계 410, 원천 없음 503이고 실패에 원천·원문 호출이 없다', async () => {
     // 403 — 지정 없는 계정은 본문이 성립해도 열 수 없다
     const outsider = identity.ops('cs_lead');
     admin.seed({ adminAccountId: outsider['x-user-id']!, role: 'cs_lead', designations: [] });
@@ -1484,36 +1499,59 @@ describe('F-04-12 조사 HTTP', () => {
     expect(typeOf(reveal403)).toMatch(/investigator-required$/);
     const denied = access.records.slice(beforeDenied).filter((r) => r.outcome === 'DENIED').map((r) => String(r.action));
     expect(denied.sort()).toEqual(['FRAUD_CASE_GRAPH', 'FRAUD_CASE_IP_REVEAL']);
+    const noAllowed = (from: number) => access.records.slice(from).every((r) => !(r.action === 'GRAPH_IP_REVEAL' && r.outcome === 'ALLOWED'));
+    expect(noAllowed(beforeDenied)).toBe(true);
 
     // 404 — 사건이 없으면 원천을 읽지 않는다
     const who = investigator();
     const missing = randomUUID();
+    const before404 = { graph: graphFake.graphCalls, reveal: graphFake.revealCalls, access: access.records.length };
     const graph404 = await send('GET', `/v1/ops/fraud-cases/${missing}/graph`, who);
     expect(graph404.statusCode, graph404.payload).toBe(404);
     const reveal404 = await send('POST', `/v1/ops/fraud-cases/${missing}/ip-reveals`, who, { body: { nodeIds: ['n-ip'], reason: REVEAL_REASON } });
     expect(reveal404.statusCode, reveal404.payload).toBe(404);
+    expect(graphFake.graphCalls, '404는 그래프 원천을 읽지 않는다').toBe(before404.graph);
+    expect(graphFake.revealCalls, '404는 원문을 읽지 않는다').toBe(before404.reveal);
+    expect(noAllowed(before404.access)).toBe(true);
 
-    // 410 — 보존(판매 끝 + 31일)이 지나면 IP 점 확인보다 먼저 닫는다
-    const graph410 = await send('GET', `/v1/ops/fraud-cases/${CASE_GRAPH_OLD}/graph`, who);
+    // 410 — 보존은 판매 끝 + 31일이다. 정확히 같으면 410, 1ms 남으면 200
+    const beforeBoundary = graphFake.graphCalls;
+    const notYet = await send('GET', `/v1/ops/fraud-cases/${CASE_GRAPH_EDGE_SOON}/graph`, who);
+    expect(notYet.statusCode, notYet.payload).toBe(200);
+    expect(graphFake.graphCalls).toBe(beforeBoundary + 1);
+    const before410 = { graph: graphFake.graphCalls, reveal: graphFake.revealCalls, access: access.records.length };
+    const graph410 = await send('GET', `/v1/ops/fraud-cases/${CASE_GRAPH_EDGE_NOW}/graph`, who);
     expect(graph410.statusCode, graph410.payload).toBe(410);
     expect(typeOf(graph410)).toMatch(/investigation-source-expired$/);
-    const reveal410 = await send('POST', `/v1/ops/fraud-cases/${CASE_GRAPH_OLD}/ip-reveals`, who, { body: { nodeIds: ['n-ip'], reason: REVEAL_REASON } });
+    expect(graphFake.graphCalls, '410은 그래프 원천을 읽지 않는다').toBe(before410.graph);
+    const old410 = await send('GET', `/v1/ops/fraud-cases/${CASE_GRAPH_OLD}/graph`, who);
+    expect(old410.statusCode, old410.payload).toBe(410);
+    const reveal410 = await send('POST', `/v1/ops/fraud-cases/${CASE_GRAPH_EDGE_NOW}/ip-reveals`, who, { body: { nodeIds: ['n-ip'], reason: REVEAL_REASON } });
     expect(reveal410.statusCode, reveal410.payload).toBe(410);
     expect(typeOf(reveal410)).toMatch(/investigation-source-expired$/);
+    expect(graphFake.revealCalls, '410은 원문을 읽지 않는다').toBe(before410.reveal);
+    expect(noAllowed(before410.access)).toBe(true);
 
-    // 503 — 원천 장애는 dependency-unavailable로 닫고 IP를 싣지 않는다
-    graphFake.fail = new FraudGraphUnavailableError('clickhouse down');
+    // 503 — 원천 장애는 dependency-unavailable + Retry-After로 닫고 IP·오류 원문을 싣지 않는다
+    graphFake.fail = new FraudGraphUnavailableError('clickhouse down 203.0.113.45');
     try {
+      const before503 = { reveal: graphFake.revealCalls, access: access.records.length };
       const graph503 = await send('GET', `/v1/ops/fraud-cases/${CASE_SEEDED}/graph`, who);
       expect(graph503.statusCode, graph503.payload).toBe(503);
       expect(typeOf(graph503)).toMatch(/dependency-unavailable$/);
       expect(graph503.payload).not.toContain('203.0.113');
+      expect(graph503.payload).not.toContain('clickhouse down');
+      expect(Number(String(graph503.headers['retry-after']))).toBeGreaterThan(0);
       expectNoStore(graph503);
       const reveal503 = await send('POST', `/v1/ops/fraud-cases/${CASE_SEEDED}/ip-reveals`, who, { body: { nodeIds: ['n-ip'], reason: REVEAL_REASON } });
       expect(reveal503.statusCode, reveal503.payload).toBe(503);
       expect(typeOf(reveal503)).toMatch(/dependency-unavailable$/);
       expect(reveal503.payload).not.toContain('203.0.113');
+      expect(reveal503.payload).not.toContain('clickhouse down');
+      expect(Number(String(reveal503.headers['retry-after']))).toBeGreaterThan(0);
       expectNoStore(reveal503);
+      expect(graphFake.revealCalls, '503은 원문을 읽지 않는다').toBe(before503.reveal);
+      expect(noAllowed(before503.access)).toBe(true);
     } finally {
       graphFake.fail = null;
     }
@@ -1522,7 +1560,8 @@ describe('F-04-12 조사 HTTP', () => {
   test('F04G ⑦ [ASVS v5.0.0-16.3.3] IP 원문 본문 경계·429·Retry-After·no-store·DENIED 감사와 성공 감사의 원문 IP 비노출', async () => {
     const who = investigator();
     const post = (caseId: string, body: unknown) => send('POST', `/v1/ops/fraud-cases/${caseId}/ip-reveals`, who, { body });
-    // 계약(openapi) 경계는 컨트롤러 앞에서 400 invalid-body다: 0·51·중복·사유 4자·501자
+    // 계약(openapi) 경계는 컨트롤러 앞에서 400 about:blank다: 0·51·중복·사유 4자·501자. 원천·한도는 부르지 않는다
+    const beforeSchema = { graph: graphFake.graphCalls, reveal: graphFake.revealCalls, limiter: graphLimiterFake.calls.length };
     for (const body of [
       { nodeIds: [], reason: REVEAL_REASON },
       { nodeIds: Array.from({ length: 51 }, (_, i) => `n-${i}`), reason: REVEAL_REASON },
@@ -1534,16 +1573,29 @@ describe('F-04-12 조사 HTTP', () => {
       expect(r.statusCode, `${r.payload} ${JSON.stringify(body).slice(0, 120)}`).toBe(400);
       expect(typeOf(r), r.payload).toBe('about:blank');
     }
-    // 계약을 통과해도 그 사건의 IP 점이 아니면 422다
+    expect(graphFake.graphCalls).toBe(beforeSchema.graph);
+    expect(graphFake.revealCalls).toBe(beforeSchema.reveal);
+    expect(graphLimiterFake.calls.length).toBe(beforeSchema.limiter);
+
+    // 계약을 통과해도 그 사건의 IP 점이 아니면 422다. IP 점 확인까지만 하고 원문·한도는 부르지 않는다
+    const before422 = { graph: graphFake.graphCalls, reveal: graphFake.revealCalls, limiter: graphLimiterFake.calls.length, access: access.records.length };
     const notIp = await post(CASE_SEEDED, { nodeIds: ['n-dev'], reason: REVEAL_REASON });
     expect(notIp.statusCode, notIp.payload).toBe(422);
+    expect(graphFake.graphCalls).toBe(before422.graph + 1);
+    expect(graphFake.revealCalls).toBe(before422.reveal);
+    expect(graphLimiterFake.calls.length).toBe(before422.limiter);
+    expect(access.records.slice(before422.access).some((r) => r.action === 'GRAPH_IP_REVEAL' && r.outcome === 'ALLOWED')).toBe(false);
 
-    // 50점·사유 500자는 통과한다
+    // 50점·사유 500자와 사유 5자 경계는 통과한다
     const wide = await post(CASE_GRAPH_WIDE, { nodeIds: Array.from({ length: 50 }, (_, i) => `w-ip-${i + 1}`), reason: '가'.repeat(500) });
     expect(wide.statusCode, wide.payload).toBe(200);
     expect(json(wide).items).toBeInstanceOf(Array);
     expect((json(wide).items as unknown[]).length).toBe(50);
     expectNoStore(wide);
+    const shortest = await post(CASE_SEEDED, { nodeIds: ['n-ip'], reason: '가나다라마' });
+    expect(shortest.statusCode, shortest.payload).toBe(200);
+    expect(json(shortest).items).toEqual([{ nodeId: 'n-ip', ip: '203.0.113.45' }]);
+    expectNoStore(shortest);
 
     // 429 — 한도가 거절하면 Retry-After·no-store·DENIED만 남고 원문 IP를 내지 않는다
     const before = access.records.length;
