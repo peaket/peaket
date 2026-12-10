@@ -84,19 +84,23 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 
 ## 8. 실패 확인
 
-계획 담당은 `node_modules`가 없어 실행하지 못했다. 시험 담당이 2026-12-10 설치 뒤 채운다.
+계획 담당은 `node_modules`가 없어 실행하지 못했다. 시험 담당이 2026-12-10 `corepack pnpm install --frozen-lockfile` 뒤 채웠다.
 
 | 검사 | 결과 | 근거 |
 | --- | --- | --- |
 | CI 48429491810 `core-svc test:integration` | A5 실패, `does not provide an export named 'InternalNotifyTicketController'`; 같은 SHA 재실행도 같은 지점 | 3절 |
-| focused(기준 트리) | (채운다: ①②③ 실패 문장) | 2026-12-10 |
-| focused(고친 뒤) | (채운다: 3 통과, 소요) | 2026-12-10 |
-| A5(고친 뒤) | (채운다: 통과, 소요) | 2026-12-10 |
-| 나머지 사용처 | (채운다: 돌린 파일·결과·못 돌린 까닭) | 2026-12-10 |
+| focused(기준 트리, `ensureDistBuilt` 없음) | 3 실패(640ms): ①·③은 `TypeError: … ensureDistBuilt … is not a function`, ②는 자식 둘 다 code 1 같은 `TypeError` | 2026-12-10 10:44 |
+| focused(기준 트리, 프로세스 안 표시만 둔 임시 구현) | 3 실패(0.58s): ① `expected true to be false`(tsbuildinfo 잔존), ② **`expected [ 'start', 'start' ] to have a length of 1 but got 2`**(두 OS 프로세스가 각자 빌드), ③ `expected false to be true`(성공 빌드 뒤에도 스탬프 없음) | 2026-12-10 11:01 |
+| focused(고친 뒤) | 3 통과(1.0~1.1s): ① `built`→`fresh`·빌드 1회, ② 시작 줄 1·`built`/`fresh` 하나씩, ③ 실패 뒤 스탬프 없음·잠금 없음·다음 호출 `built` | 2026-12-10 11:01 |
+| A5(고친 뒤) | 10 통과(101.51s). 실제 tsc가 `dist`를 만들고 스탬프를 쓴 뒤 `dist/main.js`가 `/ready` 200까지 떴다 | 2026-12-10 10:46 |
+| 나머지 사용처 | `startup-db-role`·`image-worker`·`review-image-worker`·`sale-eligibility`·`seatmap-editor`·`seatmap-save` 함께 109 통과(176.26s) | 2026-12-10 10:48 |
+| 전체 통합 시험 | 로컬에서 시도했으나 한 번에 31개 컨테이너가 떠 준비 단계가 시간 초과(여러 파일 `skipped`, `image-worker`·`review-image-worker` 등 실패)해 11:00경 중단. 로컬 Docker 자원 한계라 판정 근거로 쓰지 않는다 | 2026-12-10 11:00 |
+| typecheck·lint·doc-check | typecheck 통과(11 tasks, 14.9s), lint 통과(exit 0), doc-check 오류 0(경고 26, 기존) | 2026-12-10 |
 
-- 기준 트리 ①②③은 `ensureDistBuilt`가 없어 첫 단언에서 실패한다. 실패 문장과 고친 뒤 통과 이유를 잠금·스탬프 값으로 적는다.
-- 로컬 기준 트리 A5는 tsc가 전체를 다시 내면 통과할 수 있다. 재현 못 하면 그 사실과 함께 ②를 경쟁의 결정적 근거로 적는다. 통과를 꾸미지 않는다.
-- 고친 뒤 A5가 통과해도 ②의 시작 줄 1개로 tsc가 실행당 한 번만 돌았는지 함께 본다.
+- **기준 실패 해석**: `ensureDistBuilt`가 없을 때는 세 시험이 첫 단언에서 멈춘다. 프로세스 안 `built` 표시만 둔 임시 구현에서는 ②가 OS 프로세스 둘을 막지 못해 가짜 빌드가 **두 번** 시작됐고(①은 tsbuildinfo를 지우지 않아 잔존, ③은 스탬프를 쓰지 않아 없음), 이것이 CI의 `dist` 경쟁을 그대로 재현한다. `skip`·`only`·`retry`·고정 대기 없이 잠금·스탬프만으로 3 통과로 바뀌었다.
+- **열린 질문 1(잠금 120초 vs hookTimeout)**: A5(101.51s 전체, tsc 포함)와 나머지 6파일(176.26s 전체)에서 잠금 대기가 120초에 가까운 파일이 없어 `beforeAll` 한도를 올리지 않았다. 6파일은 A5가 만든 신선한 스탬프를 보아 실제 대기는 ②의 가짜 빌드로만 확인했다.
+- **열린 질문 2(CI 체크아웃 mtime)**: 체크아웃마다 `src` mtime이 새로 찍히므로 스탬프가 없거나 달라 실행당 전체 빌드가 한 번 돈다. 이 비용은 계획대로 받아들인다(잠금 뒤 tsc 1회).
+- **열린 질문 3(Node 24 타입 지우기)**: Node v24.18.0에서 ②의 자식이 `media-support.ts`를 **플래그 없이** `import()`했고 정상 동작했다(`--experimental-strip-types` 불필요). 자식은 셸 없이 `spawn(process.execPath, ['--input-type=module', '-e', …])`로 띄웠다.
 
 ## 9. 리뷰
 
@@ -122,6 +126,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da27a147bffeBU1V37qeDjgbp4 | deepseek-v4.1-flash | 2026-12-10T10:04:00+09:00 | 2026-12-10T10:32:00+09:00 |
+| test | ses_da26460f0ffexflalgiDmsrfqv | deepseek-v4.1-flash | 2026-12-10T10:42:00+09:00 | 2026-12-10T11:06:00+09:00 |
 
 - 각 역할은 자기 커밋에서 자기 줄을 더한다. `roles-check`가 `Role`·`Agent-Session`과 대조한다(기록 제외).
 

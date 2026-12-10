@@ -4,6 +4,7 @@
 // - multipart 본문은 플랫폼의 Request로 만든다(화면의 api-client와 같은 인코딩).
 // - 로그는 Writable에 모아 JSON 줄로 읽는다.
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -13,15 +14,173 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SERVICE_DIR = join(HERE, '..');
 
+/** 죽은 프로세스가 남긴 잠금을 이만큼 지나면 걷어낸다 */
+const STALE_LOCK_MS = 10 * 60_000;
+/** 잠금 대기 상한. hookTimeout(120초)과 같아 아주 느린 날은 대기 쪽 훅이 먼저 끝날 수 있다 */
+const LOCK_WAIT_MS = 120_000;
+const LOCK_NAME = 'peaket-core-svc-build.lock';
+const STAMP_NAME = '.build-stamp';
+const TS_BUILD_INFO = 'tsconfig.build.tsbuildinfo';
+
+export interface DistBuildOptions {
+  serviceDir?: string;
+  build?: () => void;
+  lockWaitMs?: number;
+  staleLockMs?: number;
+}
+
+interface SourceState {
+  count: number;
+  newestSourceMtimeMs: number;
+  tsconfigMtimeMs: number;
+}
+
+/** src 아래 .ts의 개수·최신 수정 시각과 tsconfig.build.json의 수정 시각. 스탬프와 다르면 전체 빌드한다 */
+function sourceState(serviceDir: string): SourceState {
+  let count = 0;
+  let newest = 0;
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.isFile() && entry.name.endsWith('.ts')) {
+        count++;
+        const mtime = statSync(path).mtimeMs;
+        if (mtime > newest) newest = mtime;
+      }
+    }
+  };
+  walk(join(serviceDir, 'src'));
+  return { count, newestSourceMtimeMs: newest, tsconfigMtimeMs: statSync(join(serviceDir, 'tsconfig.build.json')).mtimeMs };
+}
+
+function stampMatches(stampPath: string, state: SourceState): boolean {
+  try {
+    const stamp = JSON.parse(readFileSync(stampPath, 'utf8')) as Partial<SourceState>;
+    return stamp.count === state.count && stamp.newestSourceMtimeMs === state.newestSourceMtimeMs && stamp.tsconfigMtimeMs === state.tsconfigMtimeMs;
+  } catch {
+    return false;
+  }
+}
+
+/** 임시 파일에 쓴 뒤 이름을 바꿔, 반쯤 쓴 스탬프를 다른 프로세스가 읽지 않게 한다 */
+function writeStamp(stampPath: string, state: SourceState): void {
+  mkdirSync(dirname(stampPath), { recursive: true });
+  const tmp = `${stampPath}.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ ...state, builtAt: Date.now() }));
+  try {
+    renameSync(tmp, stampPath);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** 잠금 표지가 죽은 프로세스의 것이거나 10분보다 오래됐으면 걷어도 된다 */
+function lockIsStale(lockPath: string, staleMs: number): boolean {
+  let owner: Partial<{ pid: number; at: number; token: string }> | undefined;
+  try {
+    owner = JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8')) as Partial<{ pid: number; at: number; token: string }>;
+  } catch {
+    owner = undefined;
+  }
+  if (owner && typeof owner.pid === 'number') {
+    try {
+      process.kill(owner.pid, 0);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ESRCH') return true;
+      // EPERM 등은 살아 있는 것으로 본다
+    }
+    return typeof owner.at === 'number' && Date.now() - owner.at > staleMs;
+  }
+  // owner.json을 쓰기 전에 죽었거나 읽을 수 없다: 잠금 폴더의 나이로만 판단한다
+  try {
+    return Date.now() - statSync(lockPath).mtimeMs > staleMs;
+  } catch {
+    return false;
+  }
+}
+
+/** mkdirSync의 원자성으로 한 번에 하나만 잠금을 잡는다. 잡은 쪽은 token을 돌려받고 finally에서 푼다 */
+function acquireLock(lockPath: string, waitMs: number, staleMs: number): string {
+  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const deadline = Date.now() + waitMs;
+  const sleep = new Int32Array(new SharedArrayBuffer(4));
+  mkdirSync(dirname(lockPath), { recursive: true });
+  for (;;) {
+    let acquired = false;
+    try {
+      mkdirSync(lockPath);
+      acquired = true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    }
+    if (acquired) {
+      try {
+        writeFileSync(join(lockPath, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now(), token }));
+      } catch (e) {
+        rmSync(lockPath, { recursive: true, force: true });
+        throw e;
+      }
+      return token;
+    }
+    if (lockIsStale(lockPath, staleMs)) {
+      rmSync(lockPath, { recursive: true, force: true });
+      continue;
+    }
+    if (Date.now() >= deadline) throw new Error(`core-svc 빌드 잠금을 ${waitMs}ms 기다렸지만 풀리지 않았다: ${lockPath}`);
+    Atomics.wait(sleep, 0, 0, 100);
+  }
+}
+
+/** 내 token이 적힌 잠금만 푼다(낡은 잠금으로 다른 프로세스가 가져갔으면 그대로 둔다) */
+function releaseLock(lockPath: string, token: string): void {
+  try {
+    const owner = JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8')) as Partial<{ token: string }>;
+    if (owner.token !== token) return;
+  } catch {
+    return;
+  }
+  rmSync(lockPath, { recursive: true, force: true });
+}
+
+function runTsc(serviceDir: string): void {
+  try {
+    execFileSync(process.execPath, [join(serviceDir, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json'], { cwd: serviceDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) {
+    throw new Error(`core-svc 빌드 실패: ${(e as { stdout?: string }).stdout ?? String(e)}`);
+  }
+}
+
+/**
+ * dist가 지금 소스와 맞는지 스탬프로 보고, 아니면 잠금 안에서 한 번만 빌드한다.
+ * 잠금은 dist 밖(node_modules/.cache)이라 Turbo 캐시에 실리지 않고, 스탬프는 성공한 빌드 뒤에만 쓴다.
+ */
+export function ensureDistBuilt(options: DistBuildOptions = {}): 'built' | 'fresh' {
+  const serviceDir = options.serviceDir ?? SERVICE_DIR;
+  const build = options.build ?? (() => runTsc(serviceDir));
+  const lockPath = join(serviceDir, 'node_modules', '.cache', LOCK_NAME);
+  const stampPath = join(serviceDir, 'dist', STAMP_NAME);
+  const token = acquireLock(lockPath, options.lockWaitMs ?? LOCK_WAIT_MS, options.staleLockMs ?? STALE_LOCK_MS);
+  try {
+    const state = sourceState(serviceDir);
+    if (existsSync(join(serviceDir, 'dist', 'main.js')) && stampMatches(stampPath, state)) return 'fresh';
+    // 낡은 스탬프와 tsc의 빌드 메모를 먼저 지운다: 캐시가 복원한 출력·메모가 최신인 척하지 않게
+    rmSync(stampPath, { force: true });
+    rmSync(join(serviceDir, 'dist', TS_BUILD_INFO), { force: true });
+    build();
+    writeStamp(stampPath, state);
+    return 'built';
+  } finally {
+    releaseLock(lockPath, token);
+  }
+}
+
 let built = false;
 /** tsc로 dist를 만든다(한 번만). 타입 오류면 그 글로 던진다 */
 export function buildDist(): void {
   if (built) return;
-  try {
-    execFileSync(process.execPath, [join(SERVICE_DIR, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json'], { cwd: SERVICE_DIR, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (e) {
-    throw new Error(`core-svc 빌드 실패: ${(e as { stdout?: string }).stdout ?? String(e)}`);
-  }
+  ensureDistBuilt();
   built = true;
 }
 
