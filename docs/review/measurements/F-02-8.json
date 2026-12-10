@@ -1,47 +1,49 @@
 {
   "batch": "F-02-8",
-  "method": "IR-11·12·14 반영: 리더 파드 프로세스에 SIGKILL(pidof node → kill -9), Lease renewTime을 250ms 목표로 계속 표본해 마지막 갱신+15초를 만료로 계산, 표본 실제 간격 기록",
+  "method": "IR-15 반영: 리더 파드 삭제 표시(grace 60) → exec pidof node → kill -9 → force-0 삭제 순서로 재시작 경합 제거. Lease renewTime을 목표 250ms로 계속 표본해 마지막 갱신+15초를 만료로 계산하고 표본 실제 간격을 기록",
   "runs": [
     {
       "run": 1,
-      "ranAt": "2026-12-10T04:11:00.614Z",
+      "deletedAt": "2026-12-10T04:50:04.563Z",
+      "killPath": "exec",
+      "batch": "F-02-8",
+      "ranAt": "2026-12-10T04:50:19.500Z",
       "cluster": "lane-obs-f028",
       "namespace": "f028",
       "eventId": "f028-swap",
-      "oldLeader": "admission-ctrl-6c68f9c86d-qnxvx",
-      "newLeader": "admission-ctrl-6c68f9c86d-mxr6v",
-      "oldIp": "10.244.0.6",
-      "newIp": "10.244.0.7",
-      "killedAt": "2026-12-10T04:10:42.503Z",
-      "killExec": "ok",
-      "newLeaderFirstObservedAt": "2026-12-10T04:10:58.650Z",
-      "newLeaderAcquireAt": "2026-12-10T04:10:58.582Z",
-      "lastRenewAt": "2026-12-10T04:10:39.350Z",
+      "oldLeader": "admission-ctrl-6c68f9c86d-bl7kx",
+      "newLeader": "admission-ctrl-6c68f9c86d-rn9wl",
+      "oldIp": "10.244.0.11",
+      "newIp": "10.244.0.6",
+      "killedAt": "2026-12-10T04:50:05.061Z",
+      "newLeaderFirstObservedAt": "2026-12-10T04:50:17.955Z",
+      "newLeaderAcquireAt": "2026-12-10T04:50:17.802Z",
+      "lastRenewAt": "2026-12-10T04:50:01.854Z",
       "leaseDurationMs": 15000,
-      "leaseExpiresAt": "2026-12-10T04:10:54.350Z",
-      "killToLeaderMs": 16079,
-      "expiryToLeaderMs": 4300,
-      "killToServingResumeMs": 17847,
-      "oldServing": 5000,
-      "firstNewServing": 6600,
-      "samples": 19,
+      "leaseExpiresAt": "2026-12-10T04:50:16.854Z",
+      "killToLeaderMs": 12741,
+      "expiryToLeaderMs": 1101,
+      "killToServingResumeMs": 14179,
+      "oldServing": 3400,
+      "firstNewServing": 4800,
+      "samples": 22,
       "sampleSleepMs": 250,
       "sampleIntervalsMs": {
-        "count": 18,
-        "minMs": 813,
-        "medianMs": 906,
-        "meanMs": 1061,
-        "maxMs": 2267
+        "count": 21,
+        "minMs": 602,
+        "medianMs": 640,
+        "meanMs": 730,
+        "maxMs": 1501
       },
-      "leaseSamples": 36,
+      "leaseSamples": 41,
       "leaseSampleIntervalsMs": {
-        "count": 35,
+        "count": 40,
         "minMs": 0,
-        "medianMs": 555,
-        "meanMs": 517,
-        "maxMs": 1638
+        "medianMs": 423,
+        "meanMs": 362,
+        "maxMs": 1202
       },
-      "oldAfterKillSamples": 32,
+      "oldAfterKillSamples": 37,
       "oldRenewAfterKill": 0,
       "limitsMs": {
         "killToLeader": 26000,
@@ -53,49 +55,51 @@
         "servingLogEqualsServing": true,
         "duplicateIncrements": 0,
         "oldRenewAfterKill": 0,
-        "leaseTransitions": 2
+        "leaseTransitions": 6
       }
     },
     {
       "run": 2,
-      "ranAt": "2026-12-10T04:11:36.546Z",
+      "deletedAt": "2026-12-10T04:50:31.653Z",
+      "killPath": "exec",
+      "batch": "F-02-8",
+      "ranAt": "2026-12-10T04:50:44.659Z",
       "cluster": "lane-obs-f028",
       "namespace": "f028",
       "eventId": "f028-swap",
-      "oldLeader": "admission-ctrl-6c68f9c86d-mxr6v",
-      "newLeader": "admission-ctrl-6c68f9c86d-96ktm",
-      "oldIp": "10.244.0.7",
-      "newIp": "10.244.0.8",
-      "killedAt": "2026-12-10T04:11:19.601Z",
-      "killExec": "ok",
-      "newLeaderFirstObservedAt": "2026-12-10T04:11:34.712Z",
-      "newLeaderAcquireAt": "2026-12-10T04:11:34.235Z",
-      "lastRenewAt": "2026-12-10T04:11:18.636Z",
+      "oldLeader": "admission-ctrl-6c68f9c86d-rn9wl",
+      "newLeader": "admission-ctrl-6c68f9c86d-sdl9f",
+      "oldIp": "10.244.0.6",
+      "newIp": "10.244.0.12",
+      "killedAt": "2026-12-10T04:50:32.193Z",
+      "newLeaderFirstObservedAt": "2026-12-10T04:50:43.002Z",
+      "newLeaderAcquireAt": "2026-12-10T04:50:42.880Z",
+      "lastRenewAt": "2026-12-10T04:50:27.816Z",
       "leaseDurationMs": 15000,
-      "leaseExpiresAt": "2026-12-10T04:11:33.636Z",
-      "killToLeaderMs": 14634,
-      "expiryToLeaderMs": 1076,
-      "killToServingResumeMs": 14842,
-      "oldServing": 4800,
-      "firstNewServing": 5000,
-      "samples": 19,
+      "leaseExpiresAt": "2026-12-10T04:50:42.816Z",
+      "killToLeaderMs": 10687,
+      "expiryToLeaderMs": 186,
+      "killToServingResumeMs": 12204,
+      "oldServing": 4200,
+      "firstNewServing": 5600,
+      "samples": 17,
       "sampleSleepMs": 250,
       "sampleIntervalsMs": {
-        "count": 18,
-        "minMs": 786,
-        "medianMs": 954,
-        "meanMs": 999,
-        "maxMs": 1843
+        "count": 16,
+        "minMs": 680,
+        "medianMs": 713,
+        "meanMs": 843,
+        "maxMs": 1748
       },
-      "leaseSamples": 35,
+      "leaseSamples": 31,
       "leaseSampleIntervalsMs": {
-        "count": 34,
+        "count": 30,
         "minMs": 0,
-        "medianMs": 551,
-        "meanMs": 500,
-        "maxMs": 1478
+        "medianMs": 461,
+        "meanMs": 420,
+        "maxMs": 1411
       },
-      "oldAfterKillSamples": 31,
+      "oldAfterKillSamples": 27,
       "oldRenewAfterKill": 0,
       "limitsMs": {
         "killToLeader": 26000,
@@ -107,49 +111,51 @@
         "servingLogEqualsServing": true,
         "duplicateIncrements": 0,
         "oldRenewAfterKill": 0,
-        "leaseTransitions": 3
+        "leaseTransitions": 7
       }
     },
     {
       "run": 3,
-      "ranAt": "2026-12-10T04:12:10.336Z",
+      "deletedAt": "2026-12-10T04:50:57.637Z",
+      "killPath": "exec",
+      "batch": "F-02-8",
+      "ranAt": "2026-12-10T04:51:17.247Z",
       "cluster": "lane-obs-f028",
       "namespace": "f028",
       "eventId": "f028-swap",
-      "oldLeader": "admission-ctrl-6c68f9c86d-96ktm",
-      "newLeader": "admission-ctrl-6c68f9c86d-jrj6c",
-      "oldIp": "10.244.0.8",
-      "newIp": "10.244.0.9",
-      "killedAt": "2026-12-10T04:11:52.814Z",
-      "killExec": "ok",
-      "newLeaderFirstObservedAt": "2026-12-10T04:12:08.264Z",
-      "newLeaderAcquireAt": "2026-12-10T04:12:07.761Z",
-      "lastRenewAt": "2026-12-10T04:11:49.268Z",
+      "oldLeader": "admission-ctrl-6c68f9c86d-sdl9f",
+      "newLeader": "admission-ctrl-6c68f9c86d-8nvcl",
+      "oldIp": "10.244.0.12",
+      "newIp": "10.244.0.14",
+      "killedAt": "2026-12-10T04:50:58.340Z",
+      "newLeaderFirstObservedAt": "2026-12-10T04:51:15.696Z",
+      "newLeaderAcquireAt": "2026-12-10T04:51:15.455Z",
+      "lastRenewAt": "2026-12-10T04:50:57.906Z",
       "leaseDurationMs": 15000,
-      "leaseExpiresAt": "2026-12-10T04:12:04.268Z",
-      "killToLeaderMs": 14947,
-      "expiryToLeaderMs": 3996,
-      "killToServingResumeMs": 17270,
-      "oldServing": 4800,
-      "firstNewServing": 7000,
-      "samples": 18,
+      "leaseExpiresAt": "2026-12-10T04:51:12.906Z",
+      "killToLeaderMs": 17115,
+      "expiryToLeaderMs": 2790,
+      "killToServingResumeMs": 18655,
+      "oldServing": 4600,
+      "firstNewServing": 6000,
+      "samples": 22,
       "sampleSleepMs": 250,
       "sampleIntervalsMs": {
-        "count": 17,
-        "minMs": 808,
-        "medianMs": 943,
-        "meanMs": 1095,
-        "maxMs": 2565
+        "count": 21,
+        "minMs": 672,
+        "medianMs": 724,
+        "meanMs": 966,
+        "maxMs": 2536
       },
-      "leaseSamples": 33,
+      "leaseSamples": 42,
       "leaseSampleIntervalsMs": {
-        "count": 32,
+        "count": 41,
         "minMs": 0,
-        "medianMs": 535,
-        "meanMs": 543,
-        "maxMs": 2215
+        "medianMs": 456,
+        "meanMs": 475,
+        "maxMs": 1887
       },
-      "oldAfterKillSamples": 29,
+      "oldAfterKillSamples": 38,
       "oldRenewAfterKill": 0,
       "limitsMs": {
         "killToLeader": 26000,
@@ -161,42 +167,47 @@
         "servingLogEqualsServing": true,
         "duplicateIncrements": 0,
         "oldRenewAfterKill": 0,
-        "leaseTransitions": 4
+        "leaseTransitions": 8
       }
     }
   ],
   "summary": {
     "runs": 3,
     "allPassed": true,
-    "killToLeaderMs": [
-      16079,
-      14634,
-      14947
-    ],
-    "expiryToLeaderMs": [
-      4300,
-      1076,
-      3996
-    ],
-    "killToServingResumeMs": [
-      17847,
-      14842,
-      17270
+    "killPath": [
+      "exec",
+      "exec",
+      "exec"
     ],
     "oldRenewAfterKill": [
       0,
       0,
       0
     ],
+    "killToLeaderMs": [
+      12741,
+      10687,
+      17115
+    ],
+    "expiryToLeaderMs": [
+      1101,
+      186,
+      2790
+    ],
+    "killToServingResumeMs": [
+      14179,
+      12204,
+      18655
+    ],
     "sampleIntervalMedianMs": [
-      906,
-      954,
-      943
+      640,
+      713,
+      724
     ],
     "sampleIntervalMaxMs": [
-      2267,
-      1843,
-      2565
+      1501,
+      1748,
+      2536
     ]
   }
 }

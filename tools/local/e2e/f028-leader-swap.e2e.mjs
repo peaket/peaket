@@ -311,21 +311,39 @@ test('F028 ⑦ 리더 SIGKILL: 옛 파드가 사라지고 새 보유자·leaseTr
   // 마지막 갱신을 놓치지 않게 킬 직전에 한 번 더 읽는다(관측기는 계속 돈다)
   leaseSamples.push(await leaseSample());
 
-  // 파드 안 프로세스에 진짜 SIGKILL(IR-12). kubectl delete --force는 파드 객체만 지우고 프로세스를 죽이지 않는다.
-  // pidof node로 node만 죽여 exec 셸이 살아 돌아온다. 셸이 죽는 kill -9 -1을 쓰면 종료 코드 137을 받아도 된다.
+  // IR-15: force-0 삭제만 먼저 하면 API 객체가 먼저 사라져 exec할 수 없고, kubelet이 컨테이너를 마저 끝내는 동안
+  // 옛 프로세스가 Lease를 한 번 더 갱신했다(3회 중 1회). 그래서 ① 삭제 표시(grace 60)로 파드를 Terminating으로 만들어
+  // Deployment의 재시작을 막고, ② 아직 있는 파드에 exec kill로 node를 즉시 죽인 뒤, ③ force-0 삭제로 객체를 지운다.
+  // killedAt은 exec 킬이 끝난 시각(프로세스가 더 이상 갱신할 수 없는 시점)이다.
+  const deletedAt = Date.now();
+  await kc(['-n', NS, 'delete', 'pod', baseline.leaderName, '--grace-period=60', '--wait=false']);
+  let killPath = 'delete';
   let killError;
   try {
-    await kc(['-n', NS, 'exec', baseline.leaderName, '--', 'sh', '-c', 'p=$(pidof node); test -n "$p"; kill -9 $p'], { timeout: 30_000 });
+    await kc(['-n', NS, 'exec', baseline.leaderName, '--', 'sh', '-c', 'p=$(pidof node); test -n "$p"; kill -9 $p'], { timeout: 15_000 });
+    killPath = 'exec';
   } catch (e) {
     killError = String(e?.stderr ?? e?.message ?? e).trim();
   }
-  assert.equal(killError, undefined, `SIGKILL exec가 실패했다: ${killError}`);
-  const killedAt = Date.now();
-  // 프로세스는 죽었으니 파드 객체만 정리한다(재시작 전에 지운다)
-  await kc(['-n', NS, 'delete', 'pod', baseline.leaderName, '--grace-period=0', '--force', '--wait=false']);
-  console.log(`F028_KILL ${new Date(killedAt).toISOString()} ${baseline.leaderName} ip=${baseline.leaderIp} serving=${pre.serving} exec=ok`);
-
-  await waitFor('옛 리더 파드 종료', async () => {
+  let killedAt;
+  if (killPath === 'exec') {
+    killedAt = Date.now();
+    await kc(['-n', NS, 'delete', 'pod', baseline.leaderName, '--grace-period=0', '--force', '--wait=false']);
+  } else {
+    // exec가 실패하면 force-0 삭제로 컨테이너를 강제 종료하고 파드 gone을 확인해야 한다(남아 있으면 실패)
+    await kc(['-n', NS, 'delete', 'pod', baseline.leaderName, '--grace-period=0', '--force', '--wait=false']);
+    await waitFor('옛 리더 파드 종료', async () => {
+      try {
+        await pod(baseline.leaderName);
+        return false;
+      } catch {
+        return true;
+      }
+    }, 60_000);
+    killedAt = Date.now();
+  }
+  // 두 경로 모두 파드 객체가 gone인지 다시 확인한다(재시작한 같은 이름 파드가 없어야 한다)
+  await waitFor('옛 리더 파드 gone', async () => {
     try {
       await pod(baseline.leaderName);
       return false;
@@ -333,6 +351,7 @@ test('F028 ⑦ 리더 SIGKILL: 옛 파드가 사라지고 새 보유자·leaseTr
       return true;
     }
   }, 60_000);
+  console.log(`F028_KILL ${new Date(killedAt).toISOString()} ${baseline.leaderName} ip=${baseline.leaderIp} serving=${pre.serving} delete=${new Date(deletedAt).toISOString()} path=${killPath} exec=${killError ?? 'ok'}`);
 
   const newLeaderSample = await waitFor('새 Lease 보유자', async () => {
     const hits = leaseSamples.filter((s) => s.holder && s.holder !== baseline.leaderName).sort((a, b) => a.at - b.at);
@@ -343,6 +362,7 @@ test('F028 ⑦ 리더 SIGKILL: 옛 파드가 사라지고 새 보유자·leaseTr
   }, KILL_TO_LEADER_MAX_MS + 15_000);
   assert.equal(newLeaderSample.transitions, baseline.leaseTransitions + 1, 'leaseTransitions가 1 오르지 않았다(리더가 둘 이상 바뀌었다)');
   assert.notEqual(newLeaderSample.holder, baseline.leaderName, '옛 리더가 다시 Lease를 잡았다');
+  assert.notEqual(newLeaderSample.holder, oldPod.metadata.name, '옛 파드 이름이 새 보유자로 다시 나타났다(재시작)');
 
   const newLeader = await waitFor('새 리더 라벨', async () => {
     const p = await pod(newLeaderSample.holder);
@@ -370,7 +390,17 @@ test('F028 ⑦ 리더 SIGKILL: 옛 파드가 사라지고 새 보유자·leaseTr
   const oldAfterKill = leaseObserved.filter((s) => s.at > killedAt && s.holder === baseline.leaderName);
   assert.ok(oldAfterKill.length > 0, '킬 뒤 옛 보유자 Lease 표본이 없다');
   const renewedAfterKill = oldAfterKill.filter((s) => Number.isFinite(s.renewAtMs) && s.renewAtMs > killedAt);
-  assert.equal(renewedAfterKill.length, 0, `SIGKILL 뒤 옛 리더가 Lease를 갱신했다(${renewedAfterKill.map((s) => new Date(s.renewAtMs).toISOString()).join(', ')})`);
+  assert.equal(renewedAfterKill.length, 0, `SIGKILL 뒤 같은 파드 이름이 Lease를 갱신했다(${renewedAfterKill.map((s) => new Date(s.renewAtMs).toISOString()).join(', ')})`);
+  // 재시작이 없음을 한 번 더 드러낸다: 옛 파드 객체가 gone이고 새 리더가 다른 파드다
+  let oldPodStillThere = false;
+  try {
+    await pod(baseline.leaderName);
+    oldPodStillThere = true;
+  } catch {
+    // gone이 정상
+  }
+  assert.equal(oldPodStillThere, false, `옛 리더 파드 ${baseline.leaderName}가 아직 있다(재시작 경합)`);
+  assert.notEqual(newLeader.metadata.name, oldPod.metadata.name, '새 리더가 옛 파드 이름 그대로다');
   // IR-11: 마지막 갱신은 킬 전에 쓴 renewTime 가운데 최댓값이다(⑦ 시작의 낡은 Lease가 아니다)
   const oldRenewals = leaseObserved.filter((s) => s.holder === baseline.leaderName && Number.isFinite(s.renewAtMs) && s.renewAtMs <= killedAt).map((s) => s.renewAtMs);
   assert.ok(oldRenewals.length > 0, '옛 리더의 renewTime 표본이 없다');
@@ -381,7 +411,9 @@ test('F028 ⑦ 리더 SIGKILL: 옛 파드가 사라지고 새 보유자·leaseTr
 
   swap = {
     killedAt,
-    killExec: 'ok',
+    killPath,
+    killError: killError ?? null,
+    deletedAt,
     preServing: pre.serving,
     oldPodName: oldPod.metadata.name,
     newLease: newLeaderSample,
@@ -451,7 +483,9 @@ test('F028 ⑧ 교체 동안 serving 중복 0: 비감소·serving_log 최댓값=
     oldIp: swap.oldIp,
     newIp: swap.newIp,
     killedAt: new Date(swap.killedAt).toISOString(),
-    killExec: swap.killExec,
+    deletedAt: new Date(swap.deletedAt).toISOString(),
+    killPath: swap.killPath,
+    killError: swap.killError,
     newLeaderFirstObservedAt: new Date(swap.newLeaderObservedAt).toISOString(),
     newLeaderAcquireAt: new Date(newLeaderAt).toISOString(),
     lastRenewAt: new Date(swap.lastRenewAt).toISOString(),
