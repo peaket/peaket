@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| B | 119 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 30 | 169 |
-| 합계 | 122 | 4 | 12 | 1 | 2 | 1 | 0 | 0 | 30 | 172 |
+| B | 120 | 4 | 12 | 1 | 2 | 0 | 0 | 0 | 30 | 169 |
+| 합계 | 123 | 4 | 12 | 1 | 2 | 0 | 0 | 0 | 30 | 172 |
 
 ## docs/verification.md
 
@@ -66,7 +66,7 @@
 | V-T55 | ② | 로컬 Prometheus 경보 싣기(W2-ALERTS, OPS-460… | ② 다섯 칸이 모두 같다 | 자동 시험 | B | 시험: deploy/platform/observability/test/local-alerts.test.mjs |
 | V-T55 | ③ | 로컬 Prometheus 경보 싣기(W2-ALERTS, OPS-460… | ③ 운영 전용 경보가 없고 `rule_files`가 `/etc/prometheus/rules.yaml` 하나다 | 자동 시험 | B | 시험: deploy/platform/observability/test/local-alerts.test.mjs |
 | V-T55 | ④ | 로컬 Prometheus 경보 싣기(W2-ALERTS, OPS-460… | ④ 검사를 통과하고 조사 수집 경보만 울리며 `pay` `NO_KEY`는 로컬에서 아무 경보도 없다 | 자동 시험 | B | 시험: deploy/platform/observability/test/local-alerts.test.mjs |
-| V-T56 | ① | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ① 세 경로만 POST이고 다른 메서드는 405 `Allow: POST`, 65,537바이트는 413, 쿠키·인증·원본 확인 머리는 수집기에 닿지 않는다. 원본… | 자동 시험 | B | 시험: deploy/gateways/test/telemetry-ingress.test.mjs, tools/ci/gateway-routes.test.mjs |
+| V-T56 | ① | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ① 세 경로만 POST이고 다른 메서드는 405 `Allow: POST`, 65,537바이트는 413, 쿠키·인증·원본 확인 머리는 수집기에 닿지 않는다. 원본… | 자동 시험 | B | 시험: deploy/gateways/test/telemetry-ingress.test.mjs, tools/ci/browser-sentry.test.mjs 외 1곳 |
 | V-T56 | ② | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ② 204·본문 없음, `app`·`route`·`device_class` 라벨이 계약과 같고, 히스토그램·카운터가 표본만큼 증가한다. `sampleRate`는… | 자동 시험 | B | 시험: services/telemetry-ingest/test/rum-ingest.test.ts |
 | V-T56 | ③ | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ③ 415·413·405, 헤더/본문 앱 불일치는 `app_rejected`, 상한 밖 경로는 `_other`, 같은 `eventKey`는… | 자동 시험 | B | 시험: services/telemetry-ingest/test/ingest-reject.test.ts |
 | V-T56 | ④ | 화면 텔레메트리 입구·수집기(F-01-12, OPS-070… | ④ CSP 지시어는 아는 값만 라벨로 쓰고 나머지는 `other`, 오류 봉투는 204와 `path="err"`로 센다. 주소·사용자 식별값은 라벨·로그에 없다 | 자동 시험 | B | 시험: services/telemetry-ingest/test/csp-error-ingest.test.ts |
@@ -125,7 +125,7 @@
 | V-T38 | ③ | 파트너 웹훅 주소 등록(추천 적용 2026-10-28, 기술 검토… | ③ 등록되고 엔드포인트마다 `whsec_` 서명 비밀이 발급된다. | 빈칸 | B | — |
 | V-T38 | ④ | 파트너 웹훅 주소 등록(추천 적용 2026-10-28, 기술 검토… | ④ 바꾸는 동안 24시간 두 서명이 함께 붙는다(ADR-0053). 연결: FR-025 | 빈칸 | B | — |
 | V-T39 | ① | Sentry 수집 설정 잠금이 실제로 먹는지(추천 적용… | ① 수신기가 받은 서버 사건 본문에 사용자 IP·요청 본문·쿠키 값·쿼리 문자열 값이 없고, 사용자 식별값은 `accountRef`뿐이다. 4xx·정상 분기… | 자동 시험 | B | 시험: packages/platform/test/error-reporting.test.ts |
-| V-T39 | ② | Sentry 수집 설정 잠금이 실제로 먹는지(추천 적용… | ② 브라우저 사건도 | 다른 단계 | B | 미정 · 브라우저 Sentry SDK를 대기실 경량 페이지를 뺀 앱에 싣는 일(docs/frontend.md §5.16 '오류 도구', 첫 JS 몫은 §5.8 '관측 라이브러리의 몫')이 어느 WBS 단계에도… |
+| V-T39 | ② | Sentry 수집 설정 잠금이 실제로 먹는지(추천 적용… | ② 브라우저 사건도 | 자동 시험 | B | 시험: packages/telemetry/test/sentry.test.ts |
 | V-T39 | ③ | Sentry 수집 설정 잠금이 실제로 먹는지(추천 적용… | ③ 잠금 파일의 SDK 판을 10.57.0보다 낮추거나 브라우저·서버 판을 다르게 한 PR은 CI 최소 판 검사가 막는다. 정본의 최소 판이나 잠금 파일을 읽지… | 자동 시험 | B | 시험: tools/ci/min-versions.test.mjs |
 | V-T47 | ① | 대시보드·Grafana 조직·보존 설정을 코드로 두기(추천 적용… | ① docs/architecture.md §3.1의 업무 서비스마다 대시보드가 하나씩 있고 첫 행이 네 신호다. 서비스가 빠지거나 표에 없는 대시보드가 남으면… | 자동 시험 | B | 시험: tools/ci/changes.test.mjs, tools/local/dashboards.test.mjs |
 | V-T47 | ② | 대시보드·Grafana 조직·보존 설정을 코드로 두기(추천 적용… | ② '온세일 공용' 폴더의 온세일 공용 대시보드에 배포·장애 주입·운영 사건 줄(`ops_event`) 주석 셋이 있다 | 자동 시험 | B | 시험: tools/local/dashboards.test.mjs |
