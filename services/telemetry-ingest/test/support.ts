@@ -37,9 +37,11 @@ export interface TelemetryIngestApp {
 export interface BuildOptions {
   env?: Record<string, string | undefined>;
   logDestination?: Writable;
+  /** F0112S ③: Sentry 전달의 바깥 경계(fetch)만 가짜로 둔다. 기본은 진짜 fetch(테스트는 네트워크를 열지 않는다) */
+  sentryFetch?: typeof fetch;
+  /** F0112S ③: 초당 한도·시한을 결정적으로 보기 위한 시계 */
+  sentryNow?: () => number;
 }
-
-type BuildTelemetryIngest = (options?: BuildOptions) => Promise<TelemetryIngestApp>;
 
 /** 시험 환경 값. 수집기는 DB·Kafka가 없어 PEAKET_ENV만 있으면 뜬다 */
 export const ENV: Record<string, string> = { PEAKET_ENV: 'ci', PEAKET_LOG_SAMPLE_ONE_IN: '1' };
@@ -48,12 +50,13 @@ export const ENV: Record<string, string> = { PEAKET_ENV: 'ci', PEAKET_LOG_SAMPLE
  * 앱 모듈을 동적으로 읽는다. 서비스가 아직 없으면 이 시험은 '모듈이 없다'로 실패한다(계획 §실패 확인).
  * 정적 import를 쓰지 않는 까닭은, 구현 전 기준 트리에서 실패 까닭을 한 줄로 남기기 위해서다.
  */
-export async function buildApp(logDestination?: Writable): Promise<TelemetryIngestApp> {
-  const mod = (await import('../src/ingest-app.js')) as unknown as { buildTelemetryIngest?: BuildTelemetryIngest };
+export async function buildApp(logDestination?: Writable, options: Omit<BuildOptions, 'logDestination'> = {}): Promise<TelemetryIngestApp> {
+  const mod = await import('../src/ingest-app.js');
   if (typeof mod.buildTelemetryIngest !== 'function') {
     throw new Error("services/telemetry-ingest/src/ingest-app.js가 buildTelemetryIngest를 내보내지 않는다(계획 §8.5)");
   }
-  return mod.buildTelemetryIngest({ env: ENV, ...(logDestination ? { logDestination } : {}) });
+  const { env, ...rest } = options;
+  return mod.buildTelemetryIngest({ env: { ...ENV, ...env }, ...(logDestination ? { logDestination } : {}), ...rest });
 }
 
 /** 요청 하나. 204 응답도 payload가 빈 문자열이어야 한다 */
