@@ -49,7 +49,7 @@ node --test --test-timeout=600000 tools/local/e2e/f028-leader-swap.e2e.mjs
 node tools/local/cluster.mjs f028-down
 ```
 
-F-02-8(OPS-300) 제어 포트·리더 Lease·kind 리더 교체 무대입니다. 전용 클러스터 `lane-obs-f028`(`PEAKET_CLUSTER`, 게이트웨이 포트 시작 18741, kubeconfig `.cache/peaket-tools/kubeconfig-lane-obs-f028`)에 `services/admission-ctrl/Dockerfile`로 `peaket/admission-ctrl:local`을 만들어 싣고, 네임스페이스 `f028`에 Valkey 8.1·Secret `admission-ctrl-secrets`·공용 차트 릴리스 `f028-admission-ctrl`(복제 3)를 올립니다. e2e는 합성 회차 `f028-swap` 하나만(`startsAtMs = now + 2일`, 판매 종료 `now + 1일`, `q:{admission}:events` 점수 `startsAtMs`) 심고 ⑥ 기준선 → ⑦ 리더 강제 종료 뒤 새 리더·끝점 이동 → ⑧ serving 번호 중복 0·공백 한도를 봅니다. 측정값은 `docs/review/measurements/F-02-8.json`에 남깁니다. `f028-down`은 네임스페이스만 지웁니다(클러스터·kubeconfig는 그대로). Docker 잠금(`bash D:/ticketpass-locks/lock.sh take docker lane-obs-F-02-8`) 안에서 실행합니다.
+F-02-8(OPS-300) 제어 포트·리더 Lease·kind 리더 교체 무대입니다. 전용 클러스터 `lane-obs-f028`(`PEAKET_CLUSTER`, 게이트웨이 포트 시작 18741, kubeconfig `.cache/peaket-tools/kubeconfig-lane-obs-f028`)에 `services/admission-ctrl/Dockerfile`로 `peaket/admission-ctrl:local`을 만들어 싣고, 네임스페이스 `f028`에 Valkey 8.1·Secret `admission-ctrl-secrets`·공용 차트 릴리스 `f028-admission-ctrl`(복제 3)를 올립니다. e2e는 합성 회차 `f028-swap` 하나만(`startsAtMs = now + 2일`, 판매 종료 `now + 1일`, `q:{admission}:events` 점수 `startsAtMs`) 심고 ⑥ 기준선 → ⑦ 리더 강제 종료 뒤 새 리더·끝점 이동 → ⑧ serving 번호 중복 0·공백 한도를 봅니다. 측정값은 `docs/review/measurements/F-02-8.json`에 남깁니다. `f028-down`은 네임스페이스만 지웁니다(클러스터·kubeconfig는 그대로). Docker 잠금(`bash D:/ticketpass-locks/lock.sh take docker lane-obs-F-02-8`) 안에서 실행합니다. `ci-kind.yml`은 Kyverno e2e까지 모두 통과한 뒤 메인 클러스터를 내리고 이 무대를 단계 상한 30분으로 돌며, 측정 파일을 `kind-f028-measurements` 산출물로 올리고 f028 실패를 모은 뒤 main·f028 클러스터를 차례로 지웁니다.
 
 ```bash
 PEAKET_CLUSTER=peaket-gw node tools/local/cluster.mjs gateways   # 클러스터가 없으면 게이트웨이 포트 매핑을 건 채로 만든다
@@ -98,7 +98,7 @@ node tools/local/cluster.mjs kyverno --env demo   # Kyverno 3.10.0 설치 + 데�
 node --test --test-timeout=900000 tools/local/e2e/kyverno.e2e.mjs  # 시험 담당이 더하면
 ```
 
-Kyverno CEL 입장 정책(docs/devops.md §4.3, D-T11·D-T18 ②·D-T33, BUILD_ORDER BAS-150·BAT-085, ADR-0318)을 kind에서 봅니다. `kyverno`는 차트 3.10.0(appVersion v1.20.0)을 `deploy/platform/kyverno/values.yaml`(복제 3·PDB `minAvailable: 2`·관제 풀·이미지 다이제스트 고정)로 설치하고, `deploy/policies/kyverno/envs/<환경>/policies.yaml`을 적용한 뒤 admission controller가 준비될 때까지 기다립니다. 환경은 `--env demo|staging|prod`(기본 demo)입니다. 서명·출처 검증 시험은 테스트 서명 키를 시험할 때 임시 폴더에 만들고 지웁니다(저장소에 비밀 키를 두지 않습니다). 오프라인 검증 PoC의 기준은 `docs/review/measurements/BAT-085-offline-verify.md`, GHCR 익명 끌어오기는 `BAT-085-ghcr.md`에 적습니다.
+Kyverno CEL 입장 정책(docs/devops.md §4.3, D-T11·D-T18 ②·D-T33, BUILD_ORDER BAS-150·BAT-085, ADR-0318)을 kind에서 봅니다. 2026-12-11 F-02-8-kyverno부터 다섯째 정책 `peaket-leader-pod-mark`가 `queue`의 admission-ctrl 서비스 계정이 보내는 파드 UPDATE를 `role`·`pod-deletion-cost`로 제한하고, `peaket-image-admission`은 CREATE이거나 이미지가 바뀌는 UPDATE만 검증합니다. e2e의 `F028K ②`·`③`이 그 판정과 Kyverno v1.20의 `oldObject` 지원을 봅니다. `kyverno`는 차트 3.10.0(appVersion v1.20.0)을 `deploy/platform/kyverno/values.yaml`(복제 3·PDB `minAvailable: 2`·관제 풀·이미지 다이제스트 고정)로 설치하고, `deploy/policies/kyverno/envs/<환경>/policies.yaml`을 적용한 뒤 admission controller가 준비될 때까지 기다립니다. 환경은 `--env demo|staging|prod`(기본 demo)입니다. 서명·출처 검증 시험은 테스트 서명 키를 시험할 때 임시 폴더에 만들고 지웁니다(저장소에 비밀 키를 두지 않습니다). 오프라인 검증 PoC의 기준은 `docs/review/measurements/BAT-085-offline-verify.md`, GHCR 익명 끌어오기는 `BAT-085-ghcr.md`에 적습니다.
 
 ```bash
 node tools/local/cluster.mjs down

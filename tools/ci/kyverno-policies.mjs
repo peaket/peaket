@@ -21,6 +21,7 @@ export const POLICY_NAMES = {
   registry: 'peaket-registry-allowlist',
   pod: 'peaket-pod-baseline',
   placement: 'peaket-hotpath-placement',
+  leaderMark: 'peaket-leader-pod-mark',
 };
 /** 생성 객체가 다는 라벨(시험이 생성물과 손 고침을 가른다) */
 export const GENERATED_BY_LABEL = 'peaket.io/generated-by';
@@ -35,6 +36,8 @@ const IMAGE_TOKEN = /^[a-z0-9][a-z0-9._-]*$/;
 const ECR_ACCOUNT = /^(?:[0-9]{12}|[0-9]{4}-[0-9]{4}-[0-9]{4})$/;
 const ECR_TOKEN = '{ecr}';
 const REGION = /^[a-z]{2}-[a-z]+-[0-9]$/;
+/** 파드 이름 접두사: DNS-1123 하위 이름의 앞부분이라 끝의 '-'를 허용한다(admission-ctrl-) */
+const POD_NAME_PREFIX = /^[a-z0-9][-a-z0-9.]*$/;
 const REF_PREFIX = /^refs\/heads\/(release|hotfix)\/\*$/;
 const REPO_PREFIX = /^[a-z0-9.-]+(\/[a-z0-9._-]+)*\/$/;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -72,7 +75,7 @@ export function checkValues(raw) {
   const problems = [];
   const at = (msg) => problems.push(msg);
   if (!isObject(raw)) return { problems: ['원천이 YAML 묶음(키: 값)이 아니다'] };
-  for (const p of unknownKeys(raw, ['version', 'namespaces', 'demoImages', 'hotPathWorkloads', 'image', 'ecr', 'environments'], '맨 위')) at(p);
+  for (const p of unknownKeys(raw, ['version', 'namespaces', 'demoImages', 'hotPathWorkloads', 'leaderPodMark', 'image', 'ecr', 'environments'], '맨 위')) at(p);
   if (raw.version !== 1) at(`version이 1이 아니다(${JSON.stringify(raw.version)})`);
 
   const ns = stringList(raw.namespaces, 'namespaces', { dns: true });
@@ -109,6 +112,41 @@ export function checkValues(raw) {
     if (typeof image.provenanceType === 'string' && !/^https:\/\//.test(image.provenanceType)) at('image.provenanceType: https 주소가 아니다');
     if (typeof image.buildType === 'string' && !/^https:\/\//.test(image.buildType)) at('image.buildType: https 주소가 아니다');
     if (typeof image.runnerEnvironment === 'string' && image.runnerEnvironment !== 'github-hosted') at(`image.runnerEnvironment: github-hosted만 받는다(${image.runnerEnvironment})`);
+  }
+
+  // F028K ①(plan §4.1): 리더 표시 정책의 대상. 네임스페이스는 위 namespaces 목록 안이어야 한다(따로 넓은 제외를 만들지 않는다)
+  const leader = raw.leaderPodMark;
+  let normalizedLeader;
+  if (!isObject(leader)) at('leaderPodMark: 묶음이 아니다');
+  else {
+    for (const p of unknownKeys(leader, ['namespace', 'serviceAccount', 'podNamePrefix', 'podLabel', 'label', 'labelValues', 'annotation', 'annotationValues'], 'leaderPodMark')) at(p);
+    if (typeof leader.namespace !== 'string' || !DNS_LABEL.test(leader.namespace)) at(`leaderPodMark.namespace: DNS 이름이 아니다(${JSON.stringify(leader.namespace)})`);
+    else if (SYSTEM_NAMESPACES.includes(leader.namespace)) at(`leaderPodMark.namespace: 시스템 네임스페이스 ${leader.namespace}는 쓸 수 없다`);
+    else if (!ns.list.includes(leader.namespace)) at(`leaderPodMark.namespace: namespaces 목록에 ${leader.namespace}가 없다(파드 정책 대상 목록 안에서만 쓴다)`);
+    if (typeof leader.serviceAccount !== 'string' || !DNS_LABEL.test(leader.serviceAccount)) at(`leaderPodMark.serviceAccount: DNS 이름이 아니다(${JSON.stringify(leader.serviceAccount)})`);
+    if (typeof leader.podNamePrefix !== 'string' || !POD_NAME_PREFIX.test(leader.podNamePrefix)) at(`leaderPodMark.podNamePrefix: 파드 이름 접두사가 아니다(${JSON.stringify(leader.podNamePrefix)})`);
+    if (!isObject(leader.podLabel)) at(`leaderPodMark.podLabel: 묶음이 아니다(${JSON.stringify(leader.podLabel)})`);
+    else {
+      for (const p of unknownKeys(leader.podLabel, ['key', 'value'], 'leaderPodMark.podLabel')) at(p);
+      if (typeof leader.podLabel.key !== 'string' || leader.podLabel.key === '') at(`leaderPodMark.podLabel.key: 비었거나 글이 아니다(${JSON.stringify(leader.podLabel.key)})`);
+      if (typeof leader.podLabel.value !== 'string' || leader.podLabel.value === '') at(`leaderPodMark.podLabel.value: 비었거나 글이 아니다(${JSON.stringify(leader.podLabel.value)})`);
+    }
+    if (typeof leader.label !== 'string' || leader.label === '') at(`leaderPodMark.label: 비었거나 글이 아니다(${JSON.stringify(leader.label)})`);
+    const labelValues = stringList(leader.labelValues, 'leaderPodMark.labelValues');
+    problems.push(...labelValues.problems);
+    if (typeof leader.annotation !== 'string' || leader.annotation === '') at(`leaderPodMark.annotation: 비었거나 글이 아니다(${JSON.stringify(leader.annotation)})`);
+    const annotationValues = stringList(leader.annotationValues, 'leaderPodMark.annotationValues');
+    problems.push(...annotationValues.problems);
+    normalizedLeader = {
+      namespace: leader.namespace,
+      serviceAccount: leader.serviceAccount,
+      podNamePrefix: leader.podNamePrefix,
+      podLabel: isObject(leader.podLabel) ? { key: leader.podLabel.key, value: leader.podLabel.value } : leader.podLabel,
+      label: leader.label,
+      labelValues: labelValues.list,
+      annotation: leader.annotation,
+      annotationValues: annotationValues.list,
+    };
   }
 
   const envs = raw.environments;
@@ -149,16 +187,17 @@ export function checkValues(raw) {
     }
   }
   if (problems.length) return { problems };
-  return { problems: [], values: { namespaces: ns.list, demoImages: demo.list, hotPathWorkloads: hot.list, image, ecr: { ...raw.ecr, account: normalizeAccount(raw.ecr.account) }, environments: normalized } };
+  return { problems: [], values: { namespaces: ns.list, demoImages: demo.list, hotPathWorkloads: hot.list, leaderPodMark: normalizedLeader, image, ecr: { ...raw.ecr, account: normalizeAccount(raw.ecr.account) }, environments: normalized } };
 }
 
 /** 정책 파일의 머리 주석 */
 const header = (env) => [
   `# 생성 파일이다. 손으로 고치지 않는다(원천 ${SOURCE_FILE}에서 node tools/ci/kyverno-policies.mjs --write가 만든다, ADR-0318).`,
   `# 환경: ${env}. 모드·허용 레지스트리·데모 이미지 목록은 원천이 정한다.`,
-  '# 정책 넷: peaket-image-admission(서명·출처·다이제스트), peaket-registry-allowlist(환경별 허용 레지스트리),',
+  '# 정책 다섯: peaket-image-admission(서명·출처·다이제스트, 이미지가 바뀌는 UPDATE만), peaket-registry-allowlist(환경별 허용 레지스트리),',
   '#           peaket-pod-baseline(자원·PSS Restricted·latest·hostPath·데모 이미지·PEAKET_ENV·평문 Kafka 값·--disable-sigusr1),',
-  '#           peaket-hotpath-placement(핫패스 온디맨드·ops-svc 관제 풀)',
+  '#           peaket-hotpath-placement(핫패스 온디맨드·ops-svc 관제 풀),',
+  '#           peaket-leader-pod-mark(admission-ctrl 리더 파드의 role·pod-deletion-cost만)',
   '',
 ].join('\n');
 
@@ -191,17 +230,31 @@ function common(spec, env, failurePolicy) {
 /** CEL 목록 글자(작은따옴표) */
 const celList = (list) => `[${list.map((x) => `'${x.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`).join(', ')}]`;
 
+/** CEL 글자 하나(작은따옴표). 이름·값에 따옴표가 있어도 깨지지 않게 한다 */
+const celString = (value) => `'${String(value).replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
+
 /**
  * 환경 하나의 정책 넷
  * @param {any} values checkValues가 돌려준 값
  * @param {'demo'|'staging'|'prod'} env
  */
 export function policiesFor(values, env) {
-  const { namespaces, demoImages, hotPathWorkloads, image, environments } = values;
+  const { namespaces, demoImages, hotPathWorkloads, leaderPodMark, image, environments } = values;
   const e = environments[env];
   const match = podMatch(namespaces);
   const matchConditions = podMatchConditions(namespaces);
   const identitySubjects = image.workflowRefs.map((ref) => `${image.workflowRepository}/${image.workflowPath}@${ref}`);
+
+  // 이미지 정책의 UPDATE 범위(plan §4.2): CREATE이거나 본·초기·임시 컨테이너 이미지가 바뀐 UPDATE만 검증한다.
+  // 리더 라벨 PATCH도 파드 UPDATE라, 이 범위가 없으면 Rekor·서명 검증을 다시 불러 리더 표시가 Rekor 장애에 묶인다.
+  // 이미지 목록은 없는 목록(초기·임시 컨테이너)을 빈 배열로 본다. CREATE는 oldObject가 없으므로 앞에서 갈라 평가 오류를 막는다
+  const imageList = (side) =>
+    `${side}.spec.containers.map(c, c.image) + ` +
+    `(has(${side}.spec.initContainers) ? ${side}.spec.initContainers.map(c, c.image) : []) + ` +
+    `(has(${side}.spec.ephemeralContainers) ? ${side}.spec.ephemeralContainers.map(c, c.image) : [])`;
+  const imageUpdateScope =
+    "request.operation == 'CREATE' || " +
+    `(oldObject != null && (${imageList('object')}) != (${imageList('oldObject')}))`;
 
   const imagePolicy = {
     apiVersion: 'policies.kyverno.io/v1',
@@ -210,7 +263,7 @@ export function policiesFor(values, env) {
     spec: {
       ...common(e, env, e.failurePolicy),
       matchConstraints: match,
-      matchConditions,
+      matchConditions: [...matchConditions, { name: 'peaket-image-update-scope', expression: imageUpdateScope }],
       // 서명·출처 검증은 이 정책이 맡고, 허용 레지스트리는 peaket-registry-allowlist가 본다(D-T33 ⑤와 분리)
       matchImageReferences: [{ glob: '*' }],
       // required: 검증을 한 번도 하지 않은 이미지를 통과시키지 않는다. verifyDigest: 태그가 아니라 다이제스트로 검증한다
@@ -424,7 +477,72 @@ export function policiesFor(values, env) {
     },
   };
 
-  return [imagePolicy, registryPolicy, podBaseline, placementPolicy];
+  // F028K ①(plan §4.1): queue의 admission-ctrl 서비스 계정이 보내는 파드 UPDATE를 리더 표시(role·pod-deletion-cost)로 좁힌다.
+  // 대상은 admission-ctrl- 이름 접두사와 app.kubernetes.io/name=admission-ctrl 라벨을 모두 가진 파드뿐이다.
+  // 라벨·주석 지도는 object·oldObject 양쪽에서 견주어 바뀐 키가 하나뿐인지 보고, spec·ownerReferences·finalizers·deletionTimestamp는
+  // 그대로여야 한다. 자기 파드만으로는 좁힐 수 없다(파드 이름이 런타임에 정해진다). 남는 위험은 실행 직전 Lease·세대 확인이 막는다(ADR-0056)
+  const key = leaderPodMark.label;
+  const annotation = leaderPodMark.annotation;
+  const l = (side) => `${side}.metadata.labels`;
+  // 지도에서 다른 키는 그대로, 허용 키(role·pod-deletion-cost)만 달라지는지. 한쪽에만 있는 키도 잡는다
+  const mapUnchangedExcept = (side, other, field, allow) => {
+    const m = (x) => `${x}.metadata.${field}`;
+    return (
+      `(has(${m(side)}) ? ${m(side)}.all(k, k == ${celString(allow)} || ` +
+      `(k in (has(${m(other)}) ? ${m(other)} : {}) && ${m(other)}[k] == ${m(side)}[k])) : true)`
+    );
+  };
+  const mapValueAllowed = (field, allow, values) =>
+    `(!(has(object.metadata.${field}) && ${celString(allow)} in object.metadata.${field}) || ` +
+    `object.metadata.${field}[${celString(allow)}] in ${celList(values)})`;
+  const leaderPolicy = {
+    apiVersion: 'policies.kyverno.io/v1',
+    kind: 'ValidatingPolicy',
+    metadata: meta(POLICY_NAMES.leaderMark, env),
+    spec: {
+      ...common(e, env, e.failurePolicy),
+      matchConstraints: {
+        resourceRules: [{ apiGroups: [''], apiVersions: ['v1'], operations: ['UPDATE'], resources: ['pods'] }],
+      },
+      matchConditions: [
+        { name: 'peaket-leader-pod-mark-service-account', expression: `request.userInfo.username == ${celString(`system:serviceaccount:${leaderPodMark.namespace}:${leaderPodMark.serviceAccount}`)}` },
+        { name: 'peaket-leader-pod-mark-namespace', expression: `object.metadata.namespace == ${celString(leaderPodMark.namespace)}` },
+      ],
+      validations: [
+        {
+          expression:
+            `object.metadata.name.startsWith(${celString(leaderPodMark.podNamePrefix)}) && ` +
+            `has(object.metadata.labels) && ${celString(leaderPodMark.podLabel.key)} in ${l('object')} && ` +
+            `${l('object')}[${celString(leaderPodMark.podLabel.key)}] == ${celString(leaderPodMark.podLabel.value)}`,
+          message: `${leaderPodMark.podNamePrefix} 이름과 ${leaderPodMark.podLabel.key}=${leaderPodMark.podLabel.value} 라벨을 가진 파드만 리더 표시를 바꿀 수 있다`,
+        },
+        {
+          expression:
+            `${mapUnchangedExcept('object', 'oldObject', 'labels', key)} && ` +
+            `${mapUnchangedExcept('oldObject', 'object', 'labels', key)} && ` +
+            mapValueAllowed('labels', key, leaderPodMark.labelValues),
+          message: `리더 표시는 ${key} 라벨(${leaderPodMark.labelValues.join('·')} 또는 없음)만 바꿀 수 있다`,
+        },
+        {
+          expression:
+            `${mapUnchangedExcept('object', 'oldObject', 'annotations', annotation)} && ` +
+            `${mapUnchangedExcept('oldObject', 'object', 'annotations', annotation)} && ` +
+            mapValueAllowed('annotations', annotation, leaderPodMark.annotationValues),
+          message: `리더 표시는 ${annotation} 주석(${leaderPodMark.annotationValues.join('·')} 또는 없음)만 바꿀 수 있다`,
+        },
+        {
+          expression:
+            'object.spec == oldObject.spec && ' +
+            `(has(object.metadata.ownerReferences) ? object.metadata.ownerReferences : []) == (has(oldObject.metadata.ownerReferences) ? oldObject.metadata.ownerReferences : []) && ` +
+            `(has(object.metadata.finalizers) ? object.metadata.finalizers : []) == (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : []) && ` +
+            `(has(object.metadata.deletionTimestamp) ? object.metadata.deletionTimestamp : '') == (has(oldObject.metadata.deletionTimestamp) ? oldObject.metadata.deletionTimestamp : '')`,
+          message: '리더 표시 밖의 파드 변경(스펙·소유자·finalizer·삭제 시각)은 할 수 없다',
+        },
+      ],
+    },
+  };
+
+  return [imagePolicy, registryPolicy, podBaseline, placementPolicy, leaderPolicy];
 }
 
 /**

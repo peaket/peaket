@@ -19,8 +19,9 @@ permissions:
 jobs:
   kind:
     runs-on: ubuntu-24.04
-    # BAT-075 e2e 둘(각 시험 상한 15분)을 더해 70분에서 늘렸다
-    timeout-minutes: 90
+    # BAT-075 e2e 둘(각 시험 상한 15분)을 더해 70분에서 늘렸다.
+    # F-02-8-kyverno: Kyverno e2e 뒤에 f028 리더 교체 무대(단계 상한 30분)를 더해 90분에서 늘렸다
+    timeout-minutes: 115
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,5 +168,34 @@ jobs:
             python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:5000/peaket-diag-e2e?list-type=2').read().decode())" || true
           # moto 로그(AWS 흉내 서버). S3 업로드 거절의 원인을 가른다
           "$k" --kubeconfig .cache/peaket-tools/kubeconfig-peaket -n peaket-local logs deploy/aws --tail=500 --prefix || true
+      # F-02-8-kyverno(plan §4.3): Kyverno e2e까지 모두 통과했을 때만 메인 클러스터를 내리고 전용 클러스터 lane-obs-f028을 세운다.
+      # 앞 단계가 하나라도 실패하면 이 단계는 돌지 않는다(if 없음). cluster.mjs f028이 전용 이름·포트(18741)를 고정하고,
+      # e2e는 PEAKET_CLUSTER를 스스로 lane-obs-f028로 맞춘다. 리더 SIGKILL·새 리더·끝점 이동·serving 중복 0과 exec 킬 경로(RV-04)를 본다
+      - name: F-02-8 리더 교체(전용 클러스터)
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          node tools/local/cluster.mjs down
+          node tools/local/cluster.mjs f028
+          node --test --test-timeout=600000 tools/local/e2e/f028-leader-swap.e2e.mjs
+      # 측정 JSON은 커밋하지 않고 산출물로 올린다(실패한 실행에서도 남긴다)
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kind-f028-measurements
+          path: docs/review/measurements/F-02-8.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - if: ${{ failure() }}
+        run: |
+          node tools/local/cluster.mjs status || true
+          k=$(node tools/local/tools.mjs kubectl | cut -d' ' -f2)
+          "$k" --kubeconfig .cache/peaket-tools/kubeconfig-lane-obs-f028 -n f028 get pods,leases,services,endpointslices,events -o wide || true
+          "$k" --kubeconfig .cache/peaket-tools/kubeconfig-lane-obs-f028 -n f028 describe pods || true
+          "$k" --kubeconfig .cache/peaket-tools/kubeconfig-lane-obs-f028 -n f028 logs deploy/admission-ctrl --all-containers --tail=500 --prefix || true
+          "$k" --kubeconfig .cache/peaket-tools/kubeconfig-lane-obs-f028 get events -A --field-selector reason=FailedScheduling || true
       - if: ${{ always() }}
         run: node tools/local/cluster.mjs down || true
+      # f028 전용 클러스터 정리(메인 정리 뒤). 실패한 실행에서도 남은 kind 클러스터를 지운다
+      - if: ${{ always() }}
+        run: PEAKET_CLUSTER=lane-obs-f028 node tools/local/cluster.mjs down || true

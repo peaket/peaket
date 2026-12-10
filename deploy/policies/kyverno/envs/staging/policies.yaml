@@ -1,8 +1,9 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/policies/kyverno/policy-values.yaml에서 node tools/ci/kyverno-policies.mjs --write가 만든다, ADR-0318).
 # 환경: staging. 모드·허용 레지스트리·데모 이미지 목록은 원천이 정한다.
-# 정책 넷: peaket-image-admission(서명·출처·다이제스트), peaket-registry-allowlist(환경별 허용 레지스트리),
+# 정책 다섯: peaket-image-admission(서명·출처·다이제스트, 이미지가 바뀌는 UPDATE만), peaket-registry-allowlist(환경별 허용 레지스트리),
 #           peaket-pod-baseline(자원·PSS Restricted·latest·hostPath·데모 이미지·PEAKET_ENV·평문 Kafka 값·--disable-sigusr1),
-#           peaket-hotpath-placement(핫패스 온디맨드·ops-svc 관제 풀)
+#           peaket-hotpath-placement(핫패스 온디맨드·ops-svc 관제 풀),
+#           peaket-leader-pod-mark(admission-ctrl 리더 파드의 role·pod-deletion-cost만)
 ---
 apiVersion: policies.kyverno.io/v1
 kind: ImageValidatingPolicy
@@ -31,6 +32,8 @@ spec:
   matchConditions:
     - name: peaket-service-namespace
       expression: object.metadata.namespace in ['queue', 'purchase', 'ticket', 'trust', 'core', 'web', 'platform', 'ops-breakglass']
+    - name: peaket-image-update-scope
+      expression: "request.operation == 'CREATE' || (oldObject != null && (object.spec.containers.map(c, c.image) + (has(object.spec.initContainers) ? object.spec.initContainers.map(c, c.image) : []) + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers.map(c, c.image) : [])) != (oldObject.spec.containers.map(c, c.image) + (has(oldObject.spec.initContainers) ? oldObject.spec.initContainers.map(c, c.image) : []) + (has(oldObject.spec.ephemeralContainers) ? oldObject.spec.ephemeralContainers.map(c, c.image) : [])))"
   matchImageReferences:
     - glob: "*"
   validationConfigurations:
@@ -188,3 +191,41 @@ spec:
       message: "핫패스 워크로드는 온디맨드 노드(nodeSelector karpenter.sh/capacity-type: on-demand)에 둔다(ADR-0102)"
     - expression: variables.appName != 'ops-svc' || (has(object.spec.priorityClassName) && object.spec.priorityClassName == 'peaket-control' && has(object.spec.tolerations) && object.spec.tolerations.exists(t, t.key == 'peaket.io/pool' && t.value == 'ops' && t.effect == 'NoSchedule'))
       message: ops-svc는 관제 풀(peaket.io/pool=ops:NoSchedule) toleration과 priorityClassName peaket-control을 받아야 한다(ADR-0102 결정 3)
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: peaket-leader-pod-mark
+  labels:
+    peaket.io/generated-by: kyverno-policies
+    peaket.io/environment: staging
+spec:
+  validationActions:
+    - Deny
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 15
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - UPDATE
+        resources:
+          - pods
+  matchConditions:
+    - name: peaket-leader-pod-mark-service-account
+      expression: request.userInfo.username == 'system:serviceaccount:queue:admission-ctrl'
+    - name: peaket-leader-pod-mark-namespace
+      expression: object.metadata.namespace == 'queue'
+  validations:
+    - expression: object.metadata.name.startsWith('admission-ctrl-') && has(object.metadata.labels) && 'app.kubernetes.io/name' in object.metadata.labels && object.metadata.labels['app.kubernetes.io/name'] == 'admission-ctrl'
+      message: admission-ctrl- 이름과 app.kubernetes.io/name=admission-ctrl 라벨을 가진 파드만 리더 표시를 바꿀 수 있다
+    - expression: "(has(object.metadata.labels) ? object.metadata.labels.all(k, k == 'role' || (k in (has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}) && oldObject.metadata.labels[k] == object.metadata.labels[k])) : true) && (has(oldObject.metadata.labels) ? oldObject.metadata.labels.all(k, k == 'role' || (k in (has(object.metadata.labels) ? object.metadata.labels : {}) && object.metadata.labels[k] == oldObject.metadata.labels[k])) : true) && (!(has(object.metadata.labels) && 'role' in object.metadata.labels) || object.metadata.labels['role'] in ['leader'])"
+      message: 리더 표시는 role 라벨(leader 또는 없음)만 바꿀 수 있다
+    - expression: "(has(object.metadata.annotations) ? object.metadata.annotations.all(k, k == 'controller.kubernetes.io/pod-deletion-cost' || (k in (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}) && oldObject.metadata.annotations[k] == object.metadata.annotations[k])) : true) && (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations.all(k, k == 'controller.kubernetes.io/pod-deletion-cost' || (k in (has(object.metadata.annotations) ? object.metadata.annotations : {}) && object.metadata.annotations[k] == oldObject.metadata.annotations[k])) : true) && (!(has(object.metadata.annotations) && 'controller.kubernetes.io/pod-deletion-cost' in object.metadata.annotations) || object.metadata.annotations['controller.kubernetes.io/pod-deletion-cost'] in ['1000'])"
+      message: 리더 표시는 controller.kubernetes.io/pod-deletion-cost 주석(1000 또는 없음)만 바꿀 수 있다
+    - expression: "object.spec == oldObject.spec && (has(object.metadata.ownerReferences) ? object.metadata.ownerReferences : []) == (has(oldObject.metadata.ownerReferences) ? oldObject.metadata.ownerReferences : []) && (has(object.metadata.finalizers) ? object.metadata.finalizers : []) == (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : []) && (has(object.metadata.deletionTimestamp) ? object.metadata.deletionTimestamp : '') == (has(oldObject.metadata.deletionTimestamp) ? oldObject.metadata.deletionTimestamp : '')"
+      message: 리더 표시 밖의 파드 변경(스펙·소유자·finalizer·삭제 시각)은 할 수 없다

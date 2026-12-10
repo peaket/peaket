@@ -136,6 +136,37 @@ leaderPodMark:
 - **정리**: `cluster.mjs f028-down`·`PEAKET_CLUSTER=lane-obs-f028 cluster.mjs down`·메인 `cluster.mjs down`, Docker 잠금 `lane-f028-kyverno`(docker-2) 반납.
 - **약화 없음**: skip·only·retry·고정 대기·`as any`·`as unknown as` 없음. `D-T11 ②`·`D-T54 ②`·`D-T33 ①·②`·`F028 ⑥~⑧` 단언은 그대로 두고 F028K ⑤만 더했다. kind 대기는 `waitPolicy`(Ready)·조건 대기 그대로다.
 
+## 시험 결과
+
+구현 담당(2026-12-11, `ses_d9f878807ffeBrJERsaeZaQaVd`, deepseek-v4.1-flash)이 시험 고정 `50478c376`(시험 `f8a581c1a`) 위에서 넣었다. 시험 파일과 `F028K ⑤` 단언은 고치지 않았다.
+
+| 게이트 | 결과 | 비고 |
+| --- | --- | --- |
+| `node --test "deploy/policies/test/*.test.mjs"` | **20/20** | F028K ① 넷과 기존 KV-01·05·06·07·08·09 회귀 |
+| `node --test tools/ci/kyverno-policies.test.mjs` | **15/15** | leaderPodMark 값 검사·다섯째 문서·`--check` 0 |
+| `node tools/ci/kyverno-policies.mjs --check` | exit 0 | `생성 파일 3개가 원천과 같다`(정책 5개 × 환경 3개) |
+| `node --test tools/ci/f09-8-t3.test.mjs` | **11/11** | KIND ② 115분과 F028K ④ |
+| `node --test tools/ci/check-workflows.test.mjs` | **68 통과·0 실패·1 skip**(69개) | 새 F028K ④ 포함. skip은 `yaml`이 없을 때만 건너뛰는 기존 조건부 시험 하나(로컬 CI 밖) |
+| `node --check tools/ci/kyverno-policies.mjs`·e2e 둘, `ci-kind.yml` YAML 파싱 | exit 0 | 문법 |
+| `corepack pnpm lint` | exit 0 | 뿌리 ESLint |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0·경고 26 | 경고는 기존 문서·API 항목 |
+| `node tools/ci/asvs-report.mjs --scan deploy/policies --scan tools/local/e2e --json .cache/asvs-f028k.json` | exit 0 | 13.2.2가 적용으로 보인다. 시험 고정 파일에는 `[ASVS v5.0.0-13.2.2]` 태그가 없어(시험 파일을 고치지 않는다) 태그 집계는 0이다. 기록 때 태그를 더할지는 시험 담당 몫으로 남긴다 |
+
+### kind `F028K ②`·`③`(Kyverno, 클러스터 `peaket`)
+
+`node tools/local/cluster.mjs up` → `node tools/local/cluster.mjs kyverno --env demo` → `node --test --test-timeout=900000 tools/local/e2e/kyverno.e2e.mjs` **8/8**(149.7초). 데모 정책 다섯(새 `peaket-leader-pod-mark` 포함)이 모두 Audit로 설치·준비됐고, `peaket-image-admission`의 `oldObject` 조건도 v1.20에서 Ready가 됐다. `F028K ②`는 queue의 admission-ctrl 서비스 계정(`--as`)으로 허용 5·거부 7을, 다른 서비스 계정·`default` 네임스페이스 음성 대조를 봤다. `F028K ③`은 라벨만 바꾸는 UPDATE가 서명 없는 파드에서도 통과하고 CREATE·이미지 변경 UPDATE는 거부되는 것을 봤다. 뒤에 `cluster.mjs down`으로 메인 클러스터를 내렸다.
+
+### kind `F028K ⑤`(f028, 클러스터 `lane-obs-f028`)
+
+`node tools/local/cluster.mjs f028` → `node --test --test-timeout=600000 tools/local/e2e/f028-leader-swap.e2e.mjs` **4/4**(31.6초, ⑥⑦⑧+F028K ⑤). 측정 JSON(실행 산출, 커밋하지 않음)은 `killPath: "exec"`, `killError: null`, `killToLeaderMs: 18057`(한도 26000), `expiryToLeaderMs: 5350`(한도 11000), `killToServingResumeMs: 19776`(한도 27000), `servingNeverDecreased: true`, `duplicateIncrements: 0`, `oldRenewAfterKill: 0`, `leaseTransitions: 2`다. 옛 리더 `admission-ctrl-6c68f9c86d-xhdmx`가 사라지고 새 리더 `admission-ctrl-6c68f9c86d-l9vlr`가 Lease·라벨·주석·끝점을 이어받았다. 뒤에 `f028-down`·`PEAKET_CLUSTER=lane-obs-f028 cluster.mjs down`·메인 `cluster.mjs down`으로 정리하고 Docker 잠금 `lane-f028-kyverno`(docker)를 놓았다. 측정 파일은 실행 전 상태로 되돌려 커밋하지 않는다.
+
+### 넣은 것·남긴 것
+
+- **넣은 것**: 원천 `leaderPodMark`와 생성기 `POLICY_NAMES.leaderMark`·값 검사·다섯째 정책, 이미지 정책 `matchConditions`의 UPDATE 범위, `ci-kind.yml`의 f028 단계(30분)·잡 115분·측정 산출물·f028 실패 수집·2단계 `always()` 정리, `deploy/policies/kyverno/README.md`·`docs/devops.md` §3.1·§4.3·§6.3·`docs/infra.md` §7·§8·`tools/local/README.md`·ASVS 13.2.2.
+- **ASVS**: `queue-admission.md` 13.2.2를 `적용`으로 올리고 `F028K ①`(20/20·15/15)·`②`(kind 8/8 Deny)와 "자기 파드만은 표현할 수 없다"는 잔여 위험을 적었다. `F-09-11`은 20회 롤링·`pod-deletion-cost` 유무·serving 측정이 남아 `일부 완료` 그대로다.
+- **roles-check**: `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`가 `통과: 묶음 1개, 커밋 4개`다. 기록 R-1009는 이 몫이 아니어서 `docs/BUILD_ORDER.md`·`docs/PROGRESS.md`·`docs/lanes/lane6-cleanup.md`를 바꾸지 않았다.
+- **손대지 않은 것**: 시험 파일(`deploy/policies/test/*.test.mjs`, `tools/ci/*.test.mjs`, `tools/local/e2e/kyverno.e2e.mjs`, `tools/local/e2e/f028-leader-swap.e2e.mjs`)과 `F028K ⑤` 단언, 서비스 코드, `docs/BUILD_ORDER.md`·`docs/PROGRESS.md`·`docs/lanes/lane6-cleanup.md`(기록 R-1009 몫).
+
 ## 7. 기차·기록
 
 - **기차**: 3차 열차 `44256cd33` 뒤의 **다음다음 기차**다. 4차가 `develop`에 들어간 뒤 rebase·재시험.
@@ -177,6 +208,7 @@ leaderPodMark:
 | plan | ses_d9fde8ad5ffe5ABYlAe6Q641KF | deepseek-v4.1-flash | 2026-12-10T15:20:00+09:00 | 2026-12-10T15:20:00+09:00 |
 | test | ses_d9fbfde70ffetr6o76Ydu9RNS1 | deepseek-v4.1-flash | 2026-12-10T22:45:00+09:00 | 2026-12-10T23:40:00+09:00 |
 | review | ses_d9f9b08c5fferC3cBgCh4eyiuy | deepseek-v4.1-flash | 2026-12-10T23:45:00+09:00 | 2026-12-11T00:10:00+09:00 |
+| impl | ses_d9f878807ffeBrJERsaeZaQaVd | deepseek-v4.1-flash | 2026-12-11T00:10:00+09:00 | 2026-12-11T00:30:00+09:00 |
 
 ## 감독에게
 

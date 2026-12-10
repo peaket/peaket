@@ -35,6 +35,24 @@ hotPathWorkloads:
   - realtime-gw
   - web
 
+# admission-ctrl 리더 파드 표시(F-02-8, ASVS 13.2.2, F028K ①). queue의 admission-ctrl 서비스 계정이 보내는
+# 파드 UPDATE를 role 라벨(leader/없음)과 pod-deletion-cost 주석("1000"/없음)으로만 좁힌다.
+# 네임스페이스는 위 namespaces 목록 안이어야 하고(시스템 네임스페이스 금지), 나머지 변경(스펙·소유자·finalizer·삭제 시각)은 거부한다.
+# 자기 파드만으로는 좁힐 수 없다(파드 이름이 런타임에 정해진다). 남는 위험은 실행 직전 Lease·세대 확인이 막는다(ADR-0056, docs/infra.md §8).
+leaderPodMark:
+  namespace: queue
+  serviceAccount: admission-ctrl
+  podNamePrefix: admission-ctrl-
+  podLabel:
+    key: app.kubernetes.io/name
+    value: admission-ctrl
+  label: role
+  labelValues:
+    - leader
+  annotation: controller.kubernetes.io/pod-deletion-cost
+  annotationValues:
+    - "1000"
+
 # 서명·출처 증명의 신원(docs/devops.md §4.2·§4.3, ADR-0169·ADR-0130). 값은 정본 자리에서 옮겨 적는다.
 image:
   # Sigstore Fulcio 발급자
