@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tempDir } from './git-fixture.mjs';
+import { commit, repo, tempDir } from './git-fixture.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'release-scope.mjs');
@@ -48,8 +48,7 @@ function manifest() {
   };
 }
 
-function writeFixture(mutate = () => {}) {
-  const dir = tempDir('release-scope-');
+function writeFixture(mutate = () => {}, dir = tempDir('release-scope-')) {
   const data = {
     build: buildOrderRows(),
     table: tableRows(),
@@ -222,6 +221,48 @@ test('--release는 마이그레이션 주석에 섞인 동결 기능을 잡는�
   const r = run(dir, '--release', '--branch', 'release/1.0.0');
   assert.equal(r.status, 1);
   assert.match(r.stderr, /동결 기능 F-01-40가 마이그레이션에 있다/);
+});
+
+// --base 시험 무대: 기준 커밋에 역사 마이그레이션(동결 ID 주석)을 넣고, 그 뒤 릴리스 메타데이터만 더한 저장소를 만든다.
+// 마이그레이션은 `git diff --name-only <base> HEAD`가 볼 수 있게 커밋해야 한다.
+function baseFixture() {
+  const dir = repo('release-scope-base-');
+  writeFixture(() => {}, dir);
+  const base = commit(
+    dir,
+    { 'services/core-svc/migrations/0048_history.sql': '-- F-01-40 동결 기능에서 나온 역사 스키마\nCREATE TABLE hist (id int);\n' },
+    'base',
+  );
+  return { dir, base };
+}
+
+test('RELEASE-1.0.0 --release --base는 기준 커밋의 역사 마이그레이션 주석을 막지 않는다', () => {
+  const { dir, base } = baseFixture();
+  commit(dir, { 'docs/release/release-note.md': 'release metadata\n' }, 'release metadata');
+  const r = run(dir, '--release', '--branch', 'release/1.0.0', '--base', base);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /기준 .* 뒤 바뀐 마이그레이션 0개/);
+});
+
+test('RELEASE-1.0.0 --release --base는 기준 뒤에 생긴 마이그레이션의 동결 ID를 막는다', () => {
+  const { dir, base } = baseFixture();
+  commit(
+    dir,
+    { 'services/core-svc/migrations/0049_new.sql': '-- F-01-40 새 변경\nCREATE TABLE new_table (id int);\n' },
+    'new migration',
+  );
+  const r = run(dir, '--release', '--branch', 'release/1.0.0', '--base', base);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /0049_new\.sql: 동결 기능 F-01-40가 마이그레이션에 있다/);
+});
+
+test('RELEASE-1.0.0 --release --base도 릴리스 플래그 검사는 그대로 한다', () => {
+  const { dir, base } = baseFixture();
+  mkdirSync(join(dir, 'deploy/envs/demo/flags'), { recursive: true });
+  writeFileSync(join(dir, 'deploy/envs/demo/flags/demo.yaml'), 'flags:\n  someFlag:\n    feature: F-01-40\n');
+  const r = run(dir, '--release', '--branch', 'release/1.0.0', '--base', base);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /동결 기능 F-01-40가 릴리스 플래그에 있다/);
 });
 
 test('RECLASS-ROWS ② 저장소의 v1 범위는 39·0·79이고 gate가 없다', () => {
