@@ -401,6 +401,13 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 - **관찰(차단 아님)**: `tools/ci/browser-sentry.test.mjs` 64행의 `/sentry/i`는 출처뿐 아니라 주석의 "Sentry" 글자도 막는다. 지금은 통과하지만 설명 주석을 더하면 오탐이 된다. 수집기 지표 시험은 `overflow`·`rate_limited` 라벨을 직접 세지 않는다(전달자 단위 시험이 결과를 본다).
 - **장부·대조**: `docs/review/ledger-notes.md` 368행이 `V-T39 ②`를 아직 '다른 단계'로 덮는다. 기록 담당이 그 줄을 지우면 이름의 `[V-T39 ②]`로 자동 시험이 된다(지금 지우면 안 된다, 기록 몫).
 - **④·⑤**: 계획 §2.2·§2.3·§6.1·§11.2에 다음 열차 본보기가 고정되어 있고, 이 열차는 시험 파일을 만들지 않았다. '미실행'이 아니라 '다음 열차'다.
+- **다시 본 결과(2026-12-11 04:30, 시험 고침 `6a5780b48`): RV-01~RV-04 모두 고쳐졌고 시험을 고정한다. 구현 담당이 시작해도 된다.**
+  - **RV-01 고침 확인**: `services/telemetry-ingest/test/sentry-forward.test.ts`는 가명 `accountRef`를 유출 금지 목록에서 빼는 대신, 사건의 `user`가 `{ id: accountRef }` 하나인지(`toEqual`)와 `accountRef`가 사건 글에 정확히 한 번만 나오는지(`split(...).toHaveLength(2)`)를 함께 본다. 이메일·전화번호·카드번호·쿼리·쿠키·머리·본문·IP·이동 기록·추가 칸·서버 이름은 그대로 `not.toContain`으로 막아 가림이 약해지지 않았다.
+  - **RV-02 고침 확인**: 유효 DSN을 16진 공개 키(32자)로 바꿨다(`https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/123`). 서버 DSN 꼴 검사(`^\w+$`·`/\/\d+$/`·쿼리/조각 금지·`local`·`ci` 밖 `http://` 금지)를 그대로 적용해도 통과함을 확인했다. 주소 아님·키 없음·프로젝트 번호 자리·쿼리·조각·스킴·운영 `http://`의 틀린 꼴 시험은 그대로 남아 있다. 웹·파트너·수집기 시험의 가짜 DSN도 같은 16진 꼴이다.
+  - **RV-03 고침 확인**: 웹·파트너 시험이 `pathToFileURL(configPath).href`로 설정 파일을 불러 Windows 절대 경로(`D:\…`)를 ESM 로더에 넘기지 않는다. Node 24에서 같은 방식으로 `.ts` 파일을 불러오는 것을 따로 확인했다.
+  - **RV-04 고침 확인**: 관제 webpack 시험이 기존 `DefinePlugin`의 존재만 보지 않고 `__CONSOLE_SENTRY_DSN__: JSON.stringify(process.env.PEAKET_CONSOLE_SENTRY_DSN…)`의 키·값 짝을 단언한다. 기준 트리에서는 이 짝이 없어 실패하고, 키나 값을 빠뜨리거나 다른 환경 변수를 쓰면 실패한다. 다만 키를 따옴표로 감싸거나 값을 상수로 빼면 통과하지 않으므로 구현은 인라인 짝으로 쓴다(차단 아님, 구현 안내).
+  - **다시 돌린 수(2026-12-11 04:28~04:29, 구현 없음)**: 텔레메트리 1파일 실패·2파일 통과(13 통과), 웹 4실패·1통과, 파트너 4실패·1통과, 관제 4실패, 스캐너 4실패, 수집기 2파일 실패·3파일 통과(5실패·18통과), `tools/ci/browser-sentry.test.mjs` 3/3 통과. 계획 `## 실패 확인` 표와 수·까닭이 같고, 실패는 모두 모듈·파일이 없어서 생긴다.
+  - **안티패턴 없음**: 새 시험에 `skip`·`only`·재시도·고정 대기·실제 DSN은 없다. `vi.waitFor`는 호출 수·큐 길이·지표 값 같은 조건만 본다.
 
 ### 구현 리뷰
 
@@ -419,6 +426,7 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 | test | ses_d9ec017f8ffehjnHp6WWLW4OSb | deepseek-v4.1-flash | 2026-12-11T03:20+09:00 | 2026-12-11T03:55+09:00 |
 | review | ses_d9eae4617ffeQxbLP06l2gOeXI | deepseek-v4.1-flash | 2026-12-11T03:56+09:00 | 2026-12-11T04:16+09:00 |
 | test | ses_d9e9d05b5ffe9C3QNzb2uMmv0v | deepseek-v4.1-flash | 2026-12-11T04:18+09:00 | 2026-12-11T04:24+09:00 |
+| review | ses_d9e948ab6ffeoeV4Xk1x62fKJz | deepseek-v4.1-flash | 2026-12-11T04:26+09:00 | 2026-12-11T04:36+09:00 |
 
 - 마지막 `test` 줄은 시험 리뷰 지적(RV-01~RV-04)을 고친 `review-fix`(`Fix-By: test`) 세션이다. 원래 시험 줄은 그대로 둔다.
 
