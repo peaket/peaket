@@ -199,6 +199,16 @@
 - **기준 실패(현재 구현 `385af3e45`, 잘못된 필드가 남은 상태)**: `node --test tools/ci/f011c-report.test.mjs` → `# tests 4`, `# pass 3`, `# fail 1`, `not ok 1 - F011C ⑦-1 … restartPolicy Never는 파드 템플릿에만 …`. 실패 지점은 `jobTemplate.spec`에 `restartPolicy`가 있다는 단언이다.
 - **구현 담당 몫**: `deploy/jobs/alert-hygiene-report.yaml`의 `jobTemplate.spec.restartPolicy` 한 줄을 지운다. 파드 템플릿 쪽은 그대로 둔다. 그 뒤 `f011c-report.test.mjs`가 4/4이고, 정적 29개도 다시 29/29가 된다.
 
+#### 다시 보기(restartPolicy 파드 템플릿)
+
+**판정: 시험 재고정.** 원인·수정·기준 실패를 다시 대조했고, 다른 F011C 시험은 바뀌지 않았다. 고친 파일은 `tools/ci/f011c-report.test.mjs`와 계획 둘뿐이다(`4a2fe1085`).
+
+- **원인**: ⑦-1이 `cron.spec.jobTemplate.spec.restartPolicy`를 읽었다. Kubernetes의 `restartPolicy`는 파드 템플릿(`cron.spec.jobTemplate.spec.template.spec.restartPolicy`)에만 허용되고 `jobTemplate.spec.restartPolicy`는 API 서버가 모르는 필드다. 구현 담당이 두 자리에 모두 넣은 것은 시험이 잘못된 자리를 읽었기 때문이다.
+- **수정**: 이제 `job.template.spec.restartPolicy === 'Never'`를 단언하고, `assert.ok(!('restartPolicy' in job))`로 `jobTemplate.spec`에 다시 들어오지 않게 막는다. 시험 이름과 주석도 "restartPolicy Never는 파드 템플릿에만"을 가리킨다. 올바른 테스트 퍼스트다.
+- **기준선(현재 구현 `385af3e45`, 잘못된 필드가 남은 상태)**: `node --test tools/ci/f011c-report.test.mjs` → `# tests 4`, `# pass 3`, `# fail 1`(⑦-1의 `restartPolicy in job` 단언). 구현 담당이 `deploy/jobs/alert-hygiene-report.yaml:70`의 잘못된 필드를 지우면 4/4가 된다. 그 위의 "시험 ⑦-1이 이 자리에서 읽는다"는 안내 주석(69행)도 함께 지워야 한다(시험은 필드만 본다).
+- **다른 F011C 시험**: `4a2fe1085`는 `tools/ci/f011c-report.test.mjs`와 계획만 바꿨다. ①~⑥·⑧~⑭ 시험 파일은 그대로다.
+- **검사**: `node --check`·`pnpm lint` 0, doc-check 오류 0/경고 26. `RV-08` 없음.
+
 **확인했으나 문제 없음**
 
 - `F011C ①`: 403일 경계 양쪽·`received_at`·FIRING·묶음·중단·DB 오류·지표·`relay-app` 조립. `②`: 실제 PostgreSQL 역할과 `ops_app` DELETE 거부, `received_at` 기준. `③`: 새 sev3·hygiene 규칙과 legal 규칙의 표 제외, 47개. `④`: KST 달·`[from,to)`·등급·비율·24시간 명령/사고 경계·마스킹. `⑤`의 토큰 401·month 400·읽기 전용, `⑥`의 PATCH/POST·라벨·503/5xx, `⑦`의 CronJob/ExternalSecret/SA/메시, `⑨`의 SEV2/SEV3 1시간 경계, `⑩`의 이름·라벨·식 조각, `⑫`·`⑭`는 계획과 맞다. `⑬`은 kind가 없어 미실행+이유이며 규칙 이름을 바꾸지 않는 게이트가 맞다.
@@ -252,6 +262,7 @@ git diff --check
 | review | ses_da2714204ffeQnhnuZSCBp853D | deepseek-v4.1-flash | 2026-12-10T11:05+09:00 | 2026-12-10T11:30+09:00 |
 | impl | ses_da23a2e5fffeiH25Ge9cz9p5ht | deepseek-v4.1-flash | 2026-12-10T11:35+09:00 | 2026-12-10T13:00+09:00 |
 | test | ses_da2998d75ffebmA2FH4ubwGCjh | deepseek-v4.1-flash | 2026-12-10T13:00+09:00 | 2026-12-10T13:15+09:00 |
+| review | ses_da2714204ffeQnhnuZSCBp853D | deepseek-v4.1-flash | 2026-12-10T13:02+09:00 | 2026-12-10T13:20+09:00 |
 
 ## 감독에게
 
