@@ -1,3 +1,4 @@
+-- peaket:no-transaction
 -- F-04-15-graph-source(SCR-071, LCH-310): 연결 그래프 노드 ID 대응표 docs/data.md fraud_graph_node.
 -- 정본: docs/data.md fraud_graph_node, docs/features/forensic-replay.md §6.7.8, docs/api/openapi.yaml FraudCaseGraph, ADR-0171.
 -- 점 ID는 무작위 UUIDv4이고 값에서 계산하지 않는다. 같은 사건·같은 값(IP는 대표 요청)은 한 행만 남는다.
@@ -19,9 +20,9 @@ CREATE TABLE IF NOT EXISTS fraud_graph_node (
 );
 --> statement-breakpoint
 -- 같은 사건의 같은 종류·값은 한 행이다. IP는 가린 값이 늘 같으므로 대표 요청 ID로 묶는다.
-CREATE UNIQUE INDEX IF NOT EXISTS fraud_graph_node_kind_value_key ON fraud_graph_node (case_id, kind, ref_value) WHERE kind <> 'IP';
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS fraud_graph_node_kind_value_key ON fraud_graph_node (case_id, kind, ref_value) WHERE kind <> 'IP';
 --> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS fraud_graph_node_ip_request_key ON fraud_graph_node (case_id, source_request_id) WHERE kind = 'IP';
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS fraud_graph_node_ip_request_key ON fraud_graph_node (case_id, source_request_id) WHERE kind = 'IP';
 --> statement-breakpoint
 -- 앱은 노드 대응표를 읽고 새 점을 넣기만 한다. 0015의 ALTER DEFAULT PRIVILEGES가 연 UPDATE·DELETE는 거둔다(RV-09).
 GRANT SELECT, INSERT ON fraud_graph_node TO ops_app;

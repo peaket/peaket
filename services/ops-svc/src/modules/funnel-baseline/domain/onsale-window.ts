@@ -4,12 +4,12 @@
 // ops-svc는 60초 [가정]마다 core에서 오픈 시각이 [지금 − 70분, 지금 + 24시간 + 70분 + 1ms)인 회차를 읽어
 // onsale_window_active(지금 진행 중), onsale_window_upcoming(지금부터 24시간 안에 창이 시작)을 0/1로 낸다.
 // ClickHouse 없이 PEAKET_CORE_HTTP_URL만 있으면 돈다(기준선 갱신과 분리). 규모 LARGE·MEDIUM만 보고 scale=null·SMALL은 무시한다.
+import { ONSALE_WINDOW_AFTER_MS, ONSALE_WINDOW_BEFORE_MS } from '@peaket/onsale-window';
 import type { BaselineOnsaleOpen } from './funnel-baseline.js';
 
-/** 창 시작 전 여유(T−10분, docs/features/control-tower.md §8) */
-export const ONSALE_WINDOW_BEFORE_MS = 10 * 60_000;
-/** 창 끝 여유(T+60분). 끝 정각은 반열린 구간이라 창 밖이다 */
-export const ONSALE_WINDOW_AFTER_MS = 60 * 60_000;
+// 창 시작 전 여유(T−10분)와 창 끝 여유(T+60분)의 정의는 공용 패키지 @peaket/onsale-window 한 곳에 둔다(ADR-0442).
+// 끝 정각은 반열린 구간이라 창 밖이다. 이 파일은 F-01-11 게이지가 쓰는 이름으로 재수출만 한다.
+export { ONSALE_WINDOW_AFTER_MS, ONSALE_WINDOW_BEFORE_MS };
 /** 게이지를 다시 맞추는 주기([가정] 60초) */
 export const ONSALE_WINDOW_TICK_MS = 60_000;
 /** 다가올 창을 보는 지평(24시간 [가정]) */
