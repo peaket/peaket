@@ -484,6 +484,17 @@ test('D-T8 ⑯ [보호] 기준이 없는 SHA면 N-1이 전체 SQL로 물러선�
   assert.match(result.stderr, /0002_c\.sql/);
 });
 
+test('D-T8 ⑯b [보호] main 병합 푸시는 옛 main 기준 대신 origin/develop 기준이다', () => {
+  const { root } = gitRepo();
+  const result = run(
+    ['n1', '--root', root, '--base', '6bcea3c71f1af94b9e4ab3667942207b83652733'],
+    { env: { GITHUB_REF: 'refs/heads/main' } },
+  );
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /0002_c\.sql/, 'develop 뒤 바뀐 파일은 본다');
+  assert.doesNotMatch(result.stderr, /0001_b\.sql/, 'main 병합 푸시도 develop 이전 역사를 보지 않는다');
+});
+
 test('W4CI1 ③ 기준선 예외가 있는 파일의 기존 규칙은 지나가고, 예외 표에 없는 새 파일의 같은 지적은 막는다', () => {
   const root = migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);', '0001_b.sql': 'CREATE TABLE b (id int);' });
   mkdirSync(join(root, 'tools', 'ci'), { recursive: true });
