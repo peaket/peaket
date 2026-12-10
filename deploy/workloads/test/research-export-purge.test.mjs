@@ -92,7 +92,7 @@ test('ArgoCD peaket-jobs Application이 deploy/jobs 디렉터리를 재귀 적�
   assert.ok(jobsApp, 'deploy/projects/applicationsets.yaml에 peaket-jobs Application이 없다');
   assert.equal(jobsApp.spec.project, 'peaket-platform');
   assert.equal(jobsApp.spec.source.repoURL, 'https://github.com/peaket/peaket');
-  assert.equal(jobsApp.spec.source.targetRevision, 'develop');
+  assert.equal(jobsApp.spec.source.targetRevision, 'v1.0.0');
   assert.equal(jobsApp.spec.source.path, 'deploy/jobs');
   assert.equal(jobsApp.spec.source.directory.recurse, true);
   assert.equal(jobsApp.spec.destination.namespace, 'platform');
