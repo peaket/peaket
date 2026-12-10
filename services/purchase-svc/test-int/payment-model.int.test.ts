@@ -509,10 +509,20 @@ function judgeRespondRestart(seen: Record<string, number>): void {
   expect(Object.keys(seen).filter((k) => !RESPOND_RESTART_ALLOWED.includes(k))).toEqual([]);
 }
 
+/** 늦게 온 발권 성공 답 ∥ 보상 시작의 허용 결과(명세 ⑥): 성공 반영이 먼저면 CONFIRMED, 보상이 먼저면 보상 중(COMPENSATING) */
+const LATE_TICKET_ALLOWED: readonly string[] = ['CONFIRMED', 'COMPENSATING'];
+
 test('V-T40 집중 경합: 늦게 온 발권 성공 답과 보상 시작이 겹쳐도 결과는 어느 한 차례와 같고, 두 갈래(성공 반영이 먼저면 CONFIRMED, 보상이 먼저면 보상 중)가 모두 나온다(명세 ⑥)', async () => {
-  const seen = await focusedPair(ONE, LATE_TICKET_SETUP, { a: 'issueAck', o: 1 }, { a: 'compStart', o: 1 }, (s) => s.obs.ord[1]!.st, 16);
-  console.info(`발권 답 ∥ 보상 시작: ${JSON.stringify(seen)}`);
-  expect(Object.keys(seen).sort()).toEqual(['COMPENSATING', 'CONFIRMED']);
+  // 겹친 판: 스케줄러가 섞은 차례가 직렬 가능한지만 본다. 두 갈래가 한 실행에 모두 나오는지는 실제 시간에 기댄다(파일 머리 13줄)
+  const raced = await focusedPair(ONE, LATE_TICKET_SETUP, { a: 'issueAck', o: 1 }, { a: 'compStart', o: 1 }, (s) => s.obs.ord[1]!.st, 16);
+  // 차례를 정한 판 둘: 두 갈래를 결정적으로 관측한다. serial은 a를 끝낸 뒤 b를 시작한다(pair의 serial, 736~738줄)
+  const ackFirst = await focusedPair(ONE, LATE_TICKET_SETUP, { a: 'issueAck', o: 1 }, { a: 'compStart', o: 1 }, (s) => s.obs.ord[1]!.st, 1, { serial: true });
+  const compFirst = await focusedPair(ONE, LATE_TICKET_SETUP, { a: 'compStart', o: 1 }, { a: 'issueAck', o: 1 }, (s) => s.obs.ord[1]!.st, 1, { serial: true });
+  console.info(`발권 답 ∥ 보상 시작: 겹침 ${JSON.stringify(raced)}, 답 먼저 ${JSON.stringify(ackFirst)}, 보상 먼저 ${JSON.stringify(compFirst)}`);
+  expect(Object.keys(raced).length).toBeGreaterThan(0);
+  expect(Object.keys(raced).filter((k) => !LATE_TICKET_ALLOWED.includes(k))).toEqual([]);
+  expect(ackFirst).toEqual({ CONFIRMED: 1 });
+  expect(compFirst).toEqual({ COMPENSATING: 1 });
 }, PROPERTY_TIMEOUT_MS);
 
 test('V-T40 집중 경합: 접수 ∥ 새 결제 시도가 겹쳐도 결과는 어느 한 차례와 같고, 두 갈래(접수가 먼저면 ACCEPTED, 새 시도가 먼저면 앞 시도 대체)가 모두 나온다(코드 리뷰 H5)', async () => {
