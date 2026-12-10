@@ -24,6 +24,7 @@ import { DrizzleQueryError } from 'drizzle-orm';
 import { redactDeep } from './log.js';
 import { maskPiiText } from './pii-text.js';
 import { queryErrorInfo } from './request-log.js';
+import { isSentryDsn } from './sentry-dsn.js';
 import { withoutTracePropagation } from './trace-boundary.js';
 
 /** 받는 곳 주소 환경 변수. 조직이 없는 동안은 모든 환경에서 비어 있다(ADR-0139 결정 3) */
@@ -113,9 +114,10 @@ export function lockEvent(event: ErrorEvent): ErrorEvent {
   const id = (event.user as { id?: unknown } | undefined)?.id;
   if (typeof id === 'string' && id.length > 0) kept.user = { id };
   else delete kept.user;
-  // 요청 문맥(contexts.request 등)과 trace 밖 문맥은 싣지 않는다. 실행 환경(runtime·os)과 SDK의 trace 문맥만 남긴다
+  // 요청 문맥(contexts.request 등)과 trace 밖 문맥은 싣지 않는다. 실행 환경(runtime·os·browser·device)과 SDK의 trace 문맥만 남긴다.
+  // browser·device는 브라우저 사건을 수집기가 다시 가릴 때 쓴다(packages/telemetry의 beforeSend와 같은 허용 칸, F-01-12-sentry).
   const contexts = (event.contexts ?? {}) as Record<string, unknown>;
-  kept.contexts = Object.fromEntries(Object.entries(contexts).filter(([k]) => k === 'runtime' || k === 'os' || k === 'trace'));
+  kept.contexts = Object.fromEntries(Object.entries(contexts).filter(([k]) => k === 'runtime' || k === 'os' || k === 'browser' || k === 'device' || k === 'trace'));
   const masked = redactDeep(kept) as Record<string, unknown>;
   maskEventText(masked);
   const sdk = (masked.sdk ?? {}) as Record<string, unknown>;
@@ -206,24 +208,6 @@ export async function flushErrorReporting(timeoutMs: number = ERROR_REPORTING_FL
   await Promise.all([...active].map((r) => r.flush(timeoutMs)));
 }
 
-/** 평문(http://) 받는 곳을 허락하는 환경: 로컬 가짜 수신기만(docs/api/guidelines.md §8 바깥 호출 표의 오류 수집 행은 HTTPS, 리뷰 RV012-1) */
-const PLAINTEXT_DSN_ENVS: readonly string[] = ['local', 'ci'];
-
-/**
- * DSN 꼴(<https>://<공개 키>@<호스트>[:포트]/<경로…>/<프로젝트 번호>)인지 본다. http://는 local·ci에서만 받는다.
- * Sentry의 해석기는 틀린 값을 콘솔에 그대로 찍어(키가 로그에 남는다) 쓰지 않는다
- */
-function isDsn(value: string, environment: string): boolean {
-  let u: URL;
-  try {
-    u = new URL(value);
-  } catch {
-    return false;
-  }
-  const scheme = u.protocol === 'https:' || (u.protocol === 'http:' && PLAINTEXT_DSN_ENVS.includes(environment));
-  return scheme && /^\w+$/.test(u.username) && u.hostname.length > 0 && /\/\d+$/.test(u.pathname) && !u.search && !u.hash;
-}
-
 const disabled = (reason: 'no-dsn' | 'invalid-dsn'): ErrorReporting => ({
   enabled: false,
   reason,
@@ -239,7 +223,7 @@ const disabled = (reason: 'no-dsn' | 'invalid-dsn'): ErrorReporting => ({
 export function startErrorReporting(env: Record<string, string | undefined>, o: { service: string; version: string; environment: string }): ErrorReporting {
   const dsn = env[SENTRY_DSN_ENV]?.trim();
   if (!dsn) return disabled('no-dsn');
-  if (!isDsn(dsn, o.environment)) return disabled('invalid-dsn');
+  if (!isSentryDsn(dsn, o.environment)) return disabled('invalid-dsn');
 
   const client = new ServerRuntimeClient({
     ...LOCKED,

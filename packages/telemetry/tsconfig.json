@@ -4,7 +4,15 @@
   "compilerOptions": {
     "types": [
       "node"
-    ]
+    ],
+    "paths": {
+      "@peaket/platform/pii-text": [
+        "../../packages/platform/src/pii-text.ts"
+      ],
+      "@peaket/platform/sentry-dsn": [
+        "../../packages/platform/src/sentry-dsn.ts"
+      ]
+    }
   },
   "include": [
     "src",

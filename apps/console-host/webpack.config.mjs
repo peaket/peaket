@@ -168,6 +168,10 @@ export default (_env, argv) => {
         // 콘솔 밖 도구 링크(F-03-3): 주소 틀 둘과 허용 호스트(쉼표). 비면 화면이 목업 주소를 쓰고 경보 링크는 글자로만 보인다
         __CONSOLE_GRAFANA_URL__: JSON.stringify(process.env.PEAKET_CONSOLE_GRAFANA_URL || ''),
         __CONSOLE_SENTRY_URL__: JSON.stringify(process.env.PEAKET_CONSOLE_SENTRY_URL || ''),
+        // 브라우저 오류 수집 공개 DSN·환경·배포 ID(F-01-12-sentry). 서버 DSN(PEAKET_SENTRY_DSN)과 다른 공개 키다
+        __CONSOLE_SENTRY_DSN__: JSON.stringify(process.env.PEAKET_CONSOLE_SENTRY_DSN || ''),
+        __CONSOLE_ENV__: JSON.stringify(process.env.PEAKET_ENV || ''),
+        __CONSOLE_DPL__: JSON.stringify(process.env.PEAKET_DPL || ''),
         __CONSOLE_LINK_HOSTS__: JSON.stringify(process.env.PEAKET_CONSOLE_LINK_HOSTS || ''),
         // 데모 빌드(C-T60 자기 점검(시연) 자리, BAT-375 데모 막대와 같은 값): PEAKET_CONSOLE_DEMO가 정확히 '1'일 때만 참. 운영 빌드 기본은 꺼짐
         __CONSOLE_DEMO__: JSON.stringify(process.env.PEAKET_CONSOLE_DEMO === '1'),

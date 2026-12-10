@@ -4,8 +4,8 @@
   "compilerOptions": {
     "lib": ["ES2023"],
     "types": ["node"],
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "paths": {

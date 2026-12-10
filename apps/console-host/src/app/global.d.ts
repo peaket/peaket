@@ -7,6 +7,10 @@ declare const __SCANNER_ORIGIN__: string;
 declare const __CONSOLE_GRAFANA_URL__: string;
 declare const __CONSOLE_SENTRY_URL__: string;
 declare const __CONSOLE_LINK_HOSTS__: string;
+// 브라우저 오류 수집 공개 값(F-01-12-sentry, webpack DefinePlugin): 공개 DSN·환경·배포 ID(dpl)
+declare const __CONSOLE_SENTRY_DSN__: string;
+declare const __CONSOLE_ENV__: string;
+declare const __CONSOLE_DPL__: string;
 // 데모 빌드 여부(C-T60, BAT-375 데모 막대와 같은 값): 빌드 때 PEAKET_CONSOLE_DEMO=1이면 true, 그 밖에는 false. 읽기는 shared/lib/demo-build.ts isDemoBuild()로만
 declare const __CONSOLE_DEMO__: boolean;
 

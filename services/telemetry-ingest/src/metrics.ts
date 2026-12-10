@@ -44,6 +44,10 @@ export class TelemetryMetrics {
   readonly scannerJudge: Histogram<'app' | 'route'>;
   readonly wsReconnect: Counter<'app' | 'route'>;
 
+  /** Sentry 봉투 전달 결과(F-01-12-sentry, 계획 §3.4). forwarded·failed·disabled·invalid·overflow·rate_limited */
+  readonly sentryForward: Counter<'result'>;
+  readonly sentryForwardSeconds: Histogram<string>;
+
   readonly remoteLoadFailed: Counter<'app' | 'route' | 'remote' | 'reason'>;
   readonly cspViolation: Counter<'app' | 'directive'>;
   readonly searchResultsShown: Counter<'app' | 'route' | 'zero'>;
@@ -90,6 +94,20 @@ export class TelemetryMetrics {
     this.scannerJudge = histogram('scanner_judge_seconds', '스캐너 판정 지연(초)', ['app', 'route'], [...LATENCY_BUCKETS_SECONDS]);
     this.wsReconnect = new Counter({ name: 'ws_reconnect_total', help: 'WebSocket 다시 연결 수', labelNames: ['app', 'route'], registers });
 
+    this.sentryForward = new Counter({
+      name: 'telemetry_ingest_sentry_forward_total',
+      help: 'Sentry 봉투 전달 결과(결과별). 본문·주소·사용자 식별값은 라벨에 쓰지 않는다',
+      labelNames: ['result'],
+      registers,
+    });
+    this.sentryForwardSeconds = new Histogram<string>({
+      name: 'telemetry_ingest_sentry_forward_seconds',
+      help: 'Sentry 봉투 전달 요청 지연(초, 보낸 사건만)',
+      labelNames: [],
+      buckets: [...LATENCY_BUCKETS_SECONDS],
+      registers,
+    });
+
     this.remoteLoadFailed = new Counter({
       name: 'remote_load_failed_total',
       help: '원격 위젯 불러오기 실패 수(원격·까닭별, ADR-0361 결정 5)',
@@ -129,6 +147,7 @@ export class TelemetryMetrics {
         this.requests.inc({ path, result }, 0);
       for (const reason of ['invalid', 'app', 'route', 'duplicate'] as const) this.droppedSamples.inc({ path, reason }, 0);
     }
+    for (const result of ['forwarded', 'failed', 'disabled', 'invalid', 'overflow', 'rate_limited'] as const) this.sentryForward.inc({ result }, 0);
   }
 
   request(path: IngestPath, result: IngestResult): void {
