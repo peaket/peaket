@@ -388,6 +388,14 @@ test('IR-03 ③ gitops-check 워크플로가 되돌리기에 필요한 전체 �
   assert.doesNotMatch(text, /--depth=1/, '기준 가지 fetch가 깊이 1로 이력을 자른다');
 });
 
+test('RELEASE-1.0.0 릴리스 PR의 동결 게이트는 main 대신 develop 기준을 쓴다', () => {
+  const text = readFileSync(join(REPO, '.github', 'workflows', 'gitops-check.yml'), 'utf8');
+  assert.match(text, /case "\$\{GITHUB_HEAD_REF:-\}" in/);
+  assert.match(text, /release\/\*\) base=develop; diff_base=origin\/develop ;;/);
+  assert.match(text, /PEAKET_PR_BASE="\$diff_base"/);
+  assert.doesNotMatch(text, /git diff --name-only "\$PR_BASE" HEAD/, 'main 기준 전체 diff를 쓰지 않는다');
+});
+
 test('IR-04 ① T-30 동결 기록 규칙이 scope 0과 hotpath 1을 합쳐 1로 본다', () => {
   const text = readFileSync(join(REPO, 'deploy', 'platform', 'observability', 'rules', 'freeze.yaml'), 'utf8');
   const docs = parseAllDocuments(text).map((d) => d.toJS()).filter(Boolean);

@@ -61,11 +61,19 @@ jobs:
           # 라벨·본문은 사용자가 고칠 수 있으므로 워크플로 식에 싣지 않고 사건 파일에서 읽는다(스크립트 주입 방지)
           PR_LABELS="$(node -e "const e=require(process.env.GITHUB_EVENT_PATH); process.stdout.write((e.pull_request?.labels??[]).map((l)=>l.name).join(','))")"
           PR_BODY="$(node -e "const e=require(process.env.GITHUB_EVENT_PATH); process.stdout.write(e.pull_request?.body??'')")"
-          git fetch --no-tags origin "$PR_BASE"
-          PEAKET_CHANGED_FILES="$(git diff --name-only "$PR_BASE" HEAD)" \
+          # 릴리스 PR은 main이 릴리스 기준(develop)보다 멀어 바뀐 파일이 1만 개를 넘는다. 그대로 main과 비교하면
+          # 변경 파일 환경 변수가 exec 한도를 넘고, develop에만 있는 과거 배포 변경까지 동결 게이트가 본다.
+          # 릴리스 PR만 develop을 기준으로 삼아 릴리스 가지의 변경만 본다(RELEASE-1.0.0).
+          base="$PR_BASE"
+          diff_base="$base"
+          case "${GITHUB_HEAD_REF:-}" in
+            release/*) base=develop; diff_base=origin/develop ;;
+          esac
+          git fetch --no-tags origin "$base"
+          PEAKET_CHANGED_FILES="$(git diff --name-only "$diff_base" HEAD)" \
           PEAKET_PR_LABELS="$PR_LABELS" \
           PEAKET_PR_BODY="$PR_BODY" \
-          PEAKET_PR_BASE="$PR_BASE" \
+          PEAKET_PR_BASE="$diff_base" \
           node tools/ci/freeze-gate.mjs --check --env prod
       # 시험 파일은 시험 담당이 더한다. 있으면 돌리고, 없으면 생성기 대조만 한다
       - name: 검사 도구 시험
