@@ -59,7 +59,7 @@ import {
   type HomeLayoutPublisher,
   type HomeLayoutStore,
 } from './modules/home-layout/index.js';
-import { AlertsModule, DrizzleOpsAlertStore, MemoryOpsAlertStore, RecordOpsAlert, type OpsAlertStore } from './modules/alerts/index.js';
+import { AlertsModule, DrizzleAlertHygieneSource, DrizzleOpsAlertStore, MemoryOpsAlertStore, RecordOpsAlert, type OpsAlertStore } from './modules/alerts/index.js';
 import { CsUndeliveredCases, NotificationDeliveriesModule, type NotificationDeliveryCore, type NotificationUndeliveredCases } from './modules/notification-deliveries/index.js';
 import { LiveModule, OpsLiveFeed, widgetSourcesFromEnv, type LiveModuleExtras } from './modules/live/index.js';
 import { PriorityModule, type PriorityModuleDeps } from './modules/priority/index.js';
@@ -605,7 +605,7 @@ export class AppModule {
           LiveModule.register(new OpsLiveFeed({ commands: store, checkpoints }), liveExtrasOf(o)),
           casesModule(o, cases, background, background),
           notificationDeliveriesModule(o, cases, chain),
-          AlertsModule.register(alerts),
+          AlertsModule.register(alerts, new DrizzleAlertHygieneSource(o.database)),
           StatisticsLogModule.register(
             o.statisticsLog?.store ?? new DrizzleStatisticsLogStore(o.database),
             o.statisticsLog?.keyVersion ?? process.env.PEAKET_ANALYTICS_KEY_VERSION ?? 'v1',

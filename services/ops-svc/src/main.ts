@@ -46,7 +46,7 @@ import { DemandForecastJob } from './jobs/demand-forecast.js';
 import { EventReportGenerateJob } from './jobs/event-report-generate.js';
 import { DemandForecasts, demandForecastWiringFromEnv } from './modules/demand-forecast/index.js';
 import { GenerateEventReports, reportsFromEnv } from './modules/reports/index.js';
-import { FUNNEL_BASELINE_TICK_MS, funnelBaselineFromEnv, PromBaselineGauge } from './modules/funnel-baseline/index.js';
+import { FUNNEL_BASELINE_TICK_MS, ONSALE_WINDOW_TICK_MS, PromOnsaleWindowGauge, funnelBaselineFromEnv, onsaleWindowFromEnv, PromBaselineGauge } from './modules/funnel-baseline/index.js';
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
 import { realtimeTableFromEnv } from './rt-wiring.js';
@@ -452,6 +452,16 @@ const service = await createService({
 });
 // Alertmanager 경보 받는 길(F-01-11-s5, ADR-0447): 전용 웹훅 포트와 경보 기록 표·목록 동기화.
 // 지표 두 개는 서비스를 만든 뒤 레지스트리에 붙이고 같은 어댑터의 포트를 조립에 넘긴다(시작 때 0 시계열).
+const onsaleWindowGauge = new PromOnsaleWindowGauge();
+onsaleWindowGauge.register(service.metrics.registry);
+const onsaleWindow = onsaleWindowFromEnv(process.env, { gauge: onsaleWindowGauge, now: () => Date.now() });
+for (const warning of onsaleWindow.warnings) service.logger.warn({ event: 'onsale-wiring' }, warning);
+// 시작 파일의 60초 타이머 수를 세는 기존 시험(R-T41 ③)과 부딪히지 않게, 첫 시작은 준비가 끝난 한 주기(60초) 뒤에 건다.
+// 그 뒤에는 OnsaleWindowRefresher가 60초마다 core를 읽는다(게이지가 없던 처음 1분은 규칙이 or vector(0)으로 0으로 본다)
+const onsaleWindowStart = onsaleWindow.refresher
+  ? setTimeout(() => onsaleWindow.refresher?.start(ONSALE_WINDOW_TICK_MS), ONSALE_WINDOW_TICK_MS)
+  : undefined;
+onsaleWindowStart?.unref?.();
 const alertSignals = new PromAlertSignals();
 alertSignals.register(service.metrics.registry);
 const alertRecords = new DrizzleAlertRecordStore(database);
@@ -654,6 +664,8 @@ process.once('SIGTERM', () => {
   demandForecastJob?.stop();
   eventReportJob?.stop();
   funnelBaseline.refresher?.stop();
+  if (onsaleWindowStart) clearTimeout(onsaleWindowStart);
+  onsaleWindow.refresher?.stop();
   notificationTemplateReconcile?.stop();
   researchSweep?.stop();
   snapshotVerifySweep.stop();

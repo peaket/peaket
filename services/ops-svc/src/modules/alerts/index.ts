@@ -28,3 +28,27 @@ export { HttpAlertmanagerSource } from './adapters/http-alertmanager-source.js';
 export { PromAlertSignals } from './adapters/prom-alert-signals.js';
 export { ALERT_WEBHOOK_BODY_LIMIT, startAlertWebhookListener, type AlertWebhookListener } from './inbound/alert-webhook-listener.js';
 export { InternalAlertsController } from './inbound/internal-alerts.controller.js';
+export {
+  ALERT_HYGIENE_UNACTIONED_WINDOW_MS,
+  kstMonthRange,
+  previousKstMonth,
+  type AlertHygieneAlert,
+  type AlertHygieneCommand,
+  type AlertHygieneIncident,
+  type AlertHygieneReport,
+  type AlertHygieneSource,
+  type AlertHygieneSourceRows,
+  type AlertHygieneUnactioned,
+  type KstMonthRange,
+} from './domain/alert-hygiene.js';
+export { buildAlertHygieneReport } from './application/alert-hygiene.js';
+export {
+  ALERT_RECORD_RETENTION_MS,
+  ALERT_RECORD_RETENTION_TASK,
+  ALERT_RECORD_RETENTION_TABLE,
+  alertRecordOverdueSeconds,
+  alertRecordRetentionTask,
+  isAlertRecordExpired,
+} from './adapters/db/alert-record-retention.js';
+export { ALERT_HYGIENE_SOURCE, ALERT_HYGIENE_TOKEN, InternalAlertHygieneController } from './inbound/internal-alert-hygiene.controller.js';
+export { DrizzleAlertHygieneSource } from './adapters/db/drizzle-alert-hygiene-source.js';

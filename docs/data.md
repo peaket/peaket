@@ -2990,7 +2990,7 @@ erDiagram
         text folded_under "억제한 상위 경보의 alertId. Alertmanager 경보 목록 API를 30초 [가정]마다 읽어 채운다. 넣을 때·status나 folded_under가 바뀔 때 알림 표(ops_push_event)에 alert 줄을 남긴다"
         timestamptz starts_at
         timestamptz ends_at
-        timestamptz received_at "13개월 [가정] 뒤 정비 시간에 지운다. 월 경보 위생 보고·분기 탐지 경로 집계·분석 마감 R0~R3을 덮는 길이다(ADR-0146 결정 5)"
+        timestamptz received_at "13개월 [가정] 뒤 정비 시간에 지운다(정비 잡 ops_alert_record-retention, received_at 기준 403일=13×31일 [가정]. maintenance_retention_incomplete·maintenance_retention_overdue_seconds{service='ops-svc',table='ops_alert_record'}, 5일 넘으면 SEV3 hygiene ops_alert_record_retention_overdue, F-01-11-close). 월 경보 위생 보고·분기 탐지 경로 집계·분석 마감 R0~R3을 덮는 길이다(ADR-0146 결정 5)"
     }
     approval_vote {
         uuid request_id PK

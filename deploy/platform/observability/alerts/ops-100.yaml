@@ -231,8 +231,9 @@ spec:
             dashboard_url: /d/peaket-observability-pipeline
             description: '정비 시간에 보존 지우기를 끝내지 못한 표가 있다. 04:00에 처음 멈추면 가장 이른 발생이 06:00이라 정비 시간이 끝난 뒤에만 운다(2h [가정]). 다음 정비 시간에 다시 지우고, 표 이름은 경보 인스턴스 라벨(table)로 본다.'
         - alert: maintenance_retention_overdue
-          # 보존 기한을 5일 [가정] 넘긴 행이 남은 채 5분이면 SEV2 legal. core-svc의 review_withdrawal_recheck도 같은 규칙이 잡는다
-          expr: maintenance_retention_overdue_seconds > 5 * 24 * 3600
+          # 보존 기한을 5일 [가정] 넘긴 행이 남은 채 5분이면 SEV2 legal. core-svc의 review_withdrawal_recheck도 같은 규칙이 잡는다.
+          # 경보 기록 표(ops_alert_record)는 법정 보존이 아니라 13개월 위생 보존이라 이 규칙에서 빼고 아래 sev3 규칙이 본다(F-01-11-close)
+          expr: maintenance_retention_overdue_seconds{table!="ops_alert_record"} > 5 * 24 * 3600
           for: 5m
           labels:
             severity: sev2
@@ -241,7 +242,20 @@ spec:
             summary: '{{ $labels.service }}의 보존 기한을 5일 넘긴 행이 남았다'
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/data.md#2-erd-postgresql-주요-엔티티
             dashboard_url: /d/peaket-observability-pipeline
-            description: '남은 가장 오래된 지울 행이 기한을 5일 [가정] 넘겼다. 보존 기한을 어기면 법정 의무 위반이라 SEV2(legal)다. 표 이름은 경보 인스턴스 라벨(table)로 본다.'
+            description: '남은 가장 오래된 지울 행이 기한을 5일 [가정] 넘겼다. 보존 기한을 어기면 법정 의무 위반이라 SEV2(legal)다. 표 이름은 경보 인스턴스 라벨(table)로 본다. 경보 기록 표(ops_alert_record)의 13개월 위생 보존은 이 규칙에서 빼고 ops_alert_record_retention_overdue가 본다.'
+        - alert: ops_alert_record_retention_overdue
+          # 경보 기록 표는 13개월 [가정] 위생 보존이라 법정 지연(legal) 규칙이 아니라 sev3 hygiene으로 본다(F-01-11-close 계획 §3.1).
+          # 정비 잡 이름은 ops_alert_record-retention이고, 남은 가장 오래된 received_at이 기한을 5일 넘긴 채 5분이면 운다
+          expr: maintenance_retention_overdue_seconds{table="ops_alert_record"} > 5 * 24 * 3600
+          for: 5m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: '{{ $labels.service }}의 경보 기록 13개월 지우기가 5일 넘게 밀렸다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/data.md#2-erd-postgresql-주요-엔티티
+            dashboard_url: /d/peaket-observability-pipeline
+            description: 'ops_alert_record의 received_at이 13개월(403일 [가정]) 지난 행을 정비 시간에 지우지 못해 가장 오래된 행이 기한을 5일 [가정] 넘겼다. 법정 보존이 아니라 위생 보존이라 SEV3(hygiene)이고, 다음 정비 시간에 다시 지운다. 마지막 성공(task=ops_alert_record-retention)과 실패 수를 함께 본다.'
         - alert: maintenance_partitions_ahead_low
           # 미리 만든 달이 2개 [가정] 미만인 채 10분이면 SEV2 hygiene. partitions_ahead를 내는 서비스·표에만 반응한다
           expr: partitions_ahead < 2

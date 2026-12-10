@@ -308,7 +308,7 @@ export function onsaleDashboard(services) {
  * - OTel 수집기: 판정 전 버림, 내보내기별 보내기 실패, 큐 사용률(크기 ÷ 용량), 받기 거절. 카운터 이름은 수집기 판에 따라 _total 꼬리가 붙어
  *   이름 고르기(__name__=~)로 둘 다 받는다
  * - Loki: 받은 바이트, 까닭별 거절
- * - Alertmanager: 경보 상태별 수, 대기→발생 비율(경보 이름 단위), 대기만 하다 끝난 경보. Prometheus 합성 시계열 ALERTS를 읽는다
+ * - Alertmanager: 경보 상태별 수, 대기→발생 비율(경보 이름 단위), 대기만 하다 끝난 경보, 런북 없음 증가, 경보 목록 동기화 실패. Prometheus 합성 시계열 ALERTS와 ops-svc 위생 지표를 읽는다. 패널 다섯은 접힌 행의 row.panels에 둔다(F011C ⑭)
  * 같은 입력이면 같은 JSON이다
  */
 export function pipelineDashboard() {
@@ -317,6 +317,46 @@ export function pipelineDashboard() {
   const row = (title, y) => ({ id: next(), type: 'row', title, collapsed: false, gridPos: { h: 1, w: 24, x: 0, y }, panels: [] });
   // 수집기 카운터: 신호별 이름(spans·log_records·metric_points)과 판에 따른 _total 꼬리를 한 고르기로
   const counters = (prefix) => `{__name__=~"${['spans', 'log_records', 'metric_points'].map((k) => `${prefix}_${k}(_total)?`).join('|')}"}`;
+  // Alertmanager 행(F011C ⑭): 패널 다섯을 row.panels에 담는다. Grafana는 접힌 행(collapsed: true)의 패널을 row.panels에 둔다.
+  // ALERTS 합성 시계열로 상태·대기→발생·대기만 하다 끝난 경보를 보고, 위생 보고가 찾는 런북 없음 증가·경보 목록 동기화 실패를 더한다
+  const alertRow = { ...row('Alertmanager', 27), collapsed: true };
+  alertRow.panels = [
+    panel(next(), '경보 상태별 수', { h: 8, w: 12, x: 0, y: 28 }, [
+      ['sum by (severity, alertstate) (ALERTS)', '{{severity}} {{alertstate}}'],
+    ], 'short'),
+    panel(next(), '대기→발생 비율', { h: 8, w: 6, x: 12, y: 28 }, [
+      [
+        '(count(count by (alertname) (max_over_time(ALERTS{alertstate="firing"}[$__range]))) or vector(0)) / clamp_min((count(count by (alertname) (max_over_time(ALERTS{alertstate=~"pending|firing"}[$__range]))) or vector(0)), 1)',
+        '대기→발생 비율',
+      ],
+    ], 'percentunit', { type: 'stat', options: { reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false } } }),
+    {
+      id: next(),
+      type: 'table',
+      title: '대기만 하다 끝난 경보',
+      datasource: DS,
+      gridPos: { h: 8, w: 6, x: 18, y: 28 },
+      fieldConfig: { defaults: { unit: 'short' }, overrides: [] },
+      options: {},
+      targets: [
+        {
+          refId: 'A',
+          datasource: DS,
+          format: 'table',
+          instant: true,
+          expr: 'count by (alertname, severity) (max_over_time(ALERTS{alertstate="pending"}[$__range])) unless count by (alertname, severity) (max_over_time(ALERTS{alertstate="firing"}[$__range]))',
+          legendFormat: '{{alertname}} {{severity}}',
+        },
+      ],
+    },
+    // 위생 보고(월 1회)가 함께 보는 신호: 런북 없음 증가와 경보 목록 동기화 실패(F011C ⑭)
+    panel(next(), '런북 없음 증가', { h: 8, w: 12, x: 0, y: 36 }, [
+      ['sum(increase(ops_alert_runbook_missing_total[$__range]))', '런북 없음'],
+    ], 'ops'),
+    panel(next(), '경보 목록 동기화 실패', { h: 8, w: 12, x: 12, y: 36 }, [
+      ['sum(rate(ops_alertmanager_sync_failures_total[$__rate_interval]))', '동기화 실패'],
+    ], 'ops'),
+  ];
   return {
     uid: PIPELINE_DASHBOARD.uid,
     title: '관측 파이프라인',
@@ -360,35 +400,9 @@ export function pipelineDashboard() {
       // ALERTS는 Prometheus가 대기·발생 경보마다 저장하는 합성 시계열이다(observability §5 '경보 위생 관리').
       // 비율은 경보 이름 단위로 보고(경보 하나가 대기에서 발생으로 넘어갔는가), for: 길이를 고르는 데 쓴다.
       // 분모가 0이면 NaN이 아니라 0%가 보이게 clamp_min으로 1을 두고, 빈 분자·분모는 vector(0)로 메운다.
-      row('Alertmanager', 27),
-      panel(next(), '경보 상태별 수', { h: 8, w: 12, x: 0, y: 28 }, [
-        ['sum by (severity, alertstate) (ALERTS)', '{{severity}} {{alertstate}}'],
-      ], 'short'),
-      panel(next(), '대기→발생 비율', { h: 8, w: 6, x: 12, y: 28 }, [
-        [
-          '(count(count by (alertname) (max_over_time(ALERTS{alertstate="firing"}[$__range]))) or vector(0)) / clamp_min((count(count by (alertname) (max_over_time(ALERTS{alertstate=~"pending|firing"}[$__range]))) or vector(0)), 1)',
-          '대기→발생 비율',
-        ],
-      ], 'percentunit', { type: 'stat', options: { reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false } } }),
-      {
-        id: next(),
-        type: 'table',
-        title: '대기만 하다 끝난 경보',
-        datasource: DS,
-        gridPos: { h: 8, w: 6, x: 18, y: 28 },
-        fieldConfig: { defaults: { unit: 'short' }, overrides: [] },
-        options: {},
-        targets: [
-          {
-            refId: 'A',
-            datasource: DS,
-            format: 'table',
-            instant: true,
-            expr: 'count by (alertname, severity) (max_over_time(ALERTS{alertstate="pending"}[$__range])) unless count by (alertname, severity) (max_over_time(ALERTS{alertstate="firing"}[$__range]))',
-            legendFormat: '{{alertname}} {{severity}}',
-          },
-        ],
-      },
+      // F011C ⑭: Alertmanager 행은 패널 다섯을 row.panels에 담는다(Grafana는 접힌 행의 패널을 row.panels에 둔다.
+      // 시험 tools/local/observability-dashboard.test.mjs가 row.panels에서 제목 다섯을 그대로 읽는다)
+      alertRow,
     ],
   };
 }

@@ -387,6 +387,12 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: platform
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alert-hygiene-report
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: core
           podSelector:
             matchLabels:

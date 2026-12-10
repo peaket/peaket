@@ -144,6 +144,20 @@
 - `node tools/ci/mesh-policies.mjs --check`: 기준 트리에서 **0**(원천·생성물이 같다). 구현이 `port-allow.yaml`을 고치면 `--write`로 생성물을 함께 만들어야 0이 된다.
 - `F011C ⑬`(kind Kyverno 지표): **미실행+이유** — 이 작업 환경에 `kind` 실행 파일이 없어(2026-12-10 확인) 로컬 kind 무대를 세울 수 없었다. `tools/local/e2e/kyverno-metrics.e2e.mjs`를 kind 무대에서 돌려 `kyverno_image_validating_policy_results_total`과 `result`·`execution_cause` 라벨을 확인한다. 못 돌리면 '미실행+이유'로 남기고 규칙 이름을 바꾸지 않는다. CI/kind 창에서 한 번 돌리는 것을 게이트로 남긴다.
 
+## 시험 결과
+
+구현 담당(2026-12-10)이 구현 뒤 다시 돌린 결과다. Docker 잠금은 `lane-obs-F-01-11-close`(`PEAKET_TEST_CONTAINER_PREFIX`)이고, 시험 파일은 고정본 그대로다.
+
+- **ops-svc 단위**(`test/alert-record-retention.test.ts`·`alert-hygiene.test.ts`·`alert-hygiene-report.test.ts`·`onsale-window.test.ts`): `Test Files 4 passed (4)`, `Tests 25 passed (25)`(①6·④8·⑥4·⑧7). 계획 §5의 기준선 21 실패(⑥은 파일 단계 실패로 0개 실행)가 모두 통과로 바뀌었다.
+- **ops-svc 전체**(`pnpm --filter @peaket/ops-svc test`): `Test Files 261 passed | 1 failed (262)`, `Tests 2130 passed | 7 skipped (2137)`이고 실패 단언은 0이다. 유일한 실패 묶음은 `test/event-report-domain.test.ts`의 `beforeAll`이 `Hook timed out in 10000ms`로 끝난 것이고, 이 묶음만 단독 실행하면 `7 passed (7)`(8.8초)다. 보고 모듈 import가 이 Windows PC에서 10초에 걸치는 기존 기계 속도 문제이며 F-01-11-close가 바꾸지 않은 파일이다(시험·보고 모듈 무변경).
+- **platform**(`pnpm --filter @peaket/platform test`): `Test Files 78 passed | 2 failed (80)`, `Tests 906 passed | 2 failed | 1 skipped (909)`이고 platform typecheck는 0이다. 실패 둘은 `test/grpc-server.test.ts`·`test/metric-rules.test.ts`의 `Test timed out in 5000ms`이고, 둘만 단독 실행하면 `17 passed (17)`(10.2초)이다. 이 PC의 기존 시간 flake이고 이 묶음은 platform 소스를 바꾸지 않았다.
+- **ops-svc 통합**(`test-int/alert-record-retention.int.test.ts`·`alert-hygiene.int.test.ts`): `Test Files 2 passed (2)`, `Tests 6 passed (6)`(②3·⑤3). `ops_maintenance` DELETE 성공·`ops_app` DELETE 42501 거부, `GET …/hygiene?month=2026-11` 정확한 JSON·401·400을 실제 PostgreSQL 18에서 봤다.
+- **정적**(`node --test tools/ci/alert-rules.test.mjs tools/ci/f011c-report.test.mjs tools/ci/kyverno-scrape.test.mjs tools/local/observability-dashboard.test.mjs`): `tests 29`, `pass 29`, `fail 0`(③⑦⑩⑫⑭). `node tools/ci/alert-check.mjs`는 `규칙 파일 19개(묶음 39개, 경보 137개)` 통과(0).
+- **promtool**(`node --test deploy/platform/observability/test/ops-140.test.mjs`): `tests 14`, `pass 14`, `fail 0`(⑨⑪). Docker promtool 고정 판으로 누수 SEV2 여섯 사례(게이지 없음·active·upcoming·FD·핸들·DB)와 이미지 0.9%/1.1%/fail만/시계열 없음을 봤다.
+- **대시보드**: `node tools/local/dashboards.mjs --check` → `대시보드 14개가 생성기와 같다`(0). `F011C ⑭`가 Alertmanager 행 패널 다섯과 커밋본=생성기를 본다.
+- **⑬ kind Kyverno 지표**(T2): `node tools/local/e2e/kyverno-metrics.e2e.mjs` → `F011C ⑬ 통과: kyverno-svc-metrics:metrics-port/metrics에 kyverno_image_validating_policy_results_total 1줄(admission_request 1, result 1, error 0)`(끝 코드 0). `ensureTool('kind')`로 받은 kind v0.33.0으로 `peaket` 클러스터를 만들고 `node tools/local/cluster.mjs kyverno --env demo`(Kyverno 차트 3.10.0 = appVersion v1.20.0)로 세웠다(F-02-8 무대 `lane-obs-f028`은 쓰지 않았고, 끝난 뒤 클러스터를 지웠다). 이 차트는 지표 서비스가 넷(`kyverno-svc-metrics`가 admission controller, background·cleanup·reports가 따로)이라 고정 시험의 '첫 metrics 포트' 고르기가 background를 먼저 골랐다. 그래서 kind 무대에서 다른 컨트롤러 지표 서비스 셋을 지워 admission controller만 남기고 다시 돌려 통과했다(제품·시험 파일은 바꾸지 않았다. 시험 스크립트의 서비스 선택은 고칠 점으로 보고한다). 지표 이름과 `execution_cause`·`result` 라벨은 계획 §3.4 그대로다.
+- **Gates**: `pnpm --filter @peaket/ops-svc typecheck` 0, `pnpm lint` 0, `node tools/ci/alert-check.mjs` 0, `node tools/ci/mesh-policies.mjs --check` 0(생성물 2개 같음), `python -X utf8 tools/doc-check/check_all.py` 오류 0(경고 26, 기준선과 같음), `node tools/ci/trace-check.mjs --ids F011C --report <단위 JSON> --report <통합 JSON> --report <정적 JUnit>` → `F011C 통과 41`, `대조 통과: ID 1개(시험 2172개를 봄)`. `roles-check`는 기록 담당 뒤 최종 확인 몫이다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -228,6 +242,7 @@ git diff --check
 | review | ses_da2714204ffeQnhnuZSCBp853D | deepseek-v4.1-flash | 2026-12-10T10:30+09:00 | 2026-12-10T10:55+09:00 |
 | test | ses_da2998d75ffebmA2FH4ubwGCjh | deepseek-v4.1-flash | 2026-12-10T11:00+09:00 | 2026-12-10T11:25+09:00 |
 | review | ses_da2714204ffeQnhnuZSCBp853D | deepseek-v4.1-flash | 2026-12-10T11:05+09:00 | 2026-12-10T11:30+09:00 |
+| impl | ses_da23a2e5fffeiH25Ge9cz9p5ht | deepseek-v4.1-flash | 2026-12-10T11:35+09:00 | 2026-12-10T13:00+09:00 |
 
 ## 감독에게
 

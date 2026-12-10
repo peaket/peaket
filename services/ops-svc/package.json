@@ -16,6 +16,7 @@
     "access-review:sweep": "node --import @peaket/platform/telemetry/register dist/jobs/access-review-sweep.js",
     "waf:expire": "node --import @peaket/platform/telemetry/register dist/jobs/waf-block-expirer.js",
     "security-audit:scan": "node --import @peaket/platform/telemetry/register dist/jobs/security-log-scan.js",
+    "alert-hygiene:report": "node --import @peaket/platform/telemetry/register dist/jobs/alert-hygiene-report.js",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.mjs",
     "typecheck": "tsc --noEmit"

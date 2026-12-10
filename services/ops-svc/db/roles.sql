@@ -20,6 +20,12 @@ GRANT MAINTAIN ON "audit_chain" TO "ops_maintenance";
 REVOKE DELETE, UPDATE, TRUNCATE ON "command_event", "command_approval", "audit_chain", "audit_chain_head", "audit_checkpoint" FROM "ops_maintenance";
 GRANT MAINTAIN ON "held_event" TO "ops_maintenance";
 GRANT SELECT ("reprocessed_at"), DELETE ON "held_event" TO "ops_maintenance";
+-- 경보 기록 표는 13개월 [가정] 위생 보존이라 정비 역할이 received_at이 지난 행을 지운다(F-01-11-close, docs/data.md ops_alert_record).
+-- 경계 판정은 received_at이라 그 칸과 지우기용 id, 지우기 조건에 쓰는 alert_id만 읽는다(제목·회차·주소는 읽지 않는다).
+-- 0015의 ALTER DEFAULT PRIVILEGES가 새 표에 앱 DELETE를 주므로 앱 역할(ops_app)에서는 이 표의 DELETE·TRUNCATE를 거둔다(앱은 넣기·고치기·풀기만 한다).
+GRANT MAINTAIN ON "ops_alert_record" TO "ops_maintenance";
+GRANT SELECT ("id", "alert_id", "received_at"), DELETE ON "ops_alert_record" TO "ops_maintenance";
+REVOKE DELETE, TRUNCATE ON "ops_alert_record" FROM "ops_app";
 -- 정비 시간에 보관 기간이 지난 멱등 기록을 지운다(docs/data.md §2 '서비스마다 둔 멱등 기록 표', 플랫폼 deleteExpiredIdempotencyRecords가 읽는 칸만 읽기).
 GRANT SELECT ("account_ref", "operation", "idempotency_key", "created_at"), DELETE ON "idempotency_record" TO "ops_maintenance";
 

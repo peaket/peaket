@@ -102,3 +102,12 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 - **필수 설정**은 스캔 공통 `PEAKET_PUSHGATEWAY_URL`, WAF `PEAKET_WAF_LOG_BUCKET`, CloudTrail `PEAKET_CLOUDTRAIL_REGIONS`이다. 없거나 틀리면 일회 진입점이 **끝 코드 2**로 멈춘다. WAF 스캔은 버킷 없이 규칙을 평가하지 않고, CloudTrail 스캔은 지역 목록 없이 시작하지 않는다. `PEAKET_WAF_LOG_PREFIX`·`PEAKET_WAF_LOG_REGION`은 기본값(`""`·`ap-northeast-2`)이 있다.
 - **T4 전에는 두 CronJob 모두 `suspend: true`다.** 풀기 전에 할 일: (1) 서명된 ops-svc 이미지 다이제스트로 `image`를 고정한다. (2) WAF 로그 버킷·KMS 키 ARN과 CloudTrail 지역을 넣고 `infra/modules/security-audit`로 IAM 역할·Pod Identity를 만든다(`infra/stacks/staging/security-audit.tf`의 `enable_security_audit`·`enable_security_audit_pod_identity`). (3) Pushgateway를 배포하고 `PEAKET_PUSHGATEWAY_URL`을 실제 주소로 바꾼다. (4) 보호 KMS 키·버킷·ops 보안 그룹·비상 접근 역할 값을 넣는다. (5) 첫 실행 뒤 `security_audit_scan_last_success_timestamp_seconds`와 경보 발생을 눈으로 확인한다.
 - 정적 시험: `node --test tools/ci/f09-6-t1.test.mjs`(AWS·Docker 없이).
+
+# alert-hygiene-report — 월간 경보 위생 보고(F-01-11-close, OPS-140)
+
+플랫폼 네임스페이스의 CronJob `alert-hygiene-report`가 매달 1일 09:00 KST [가정]에 지난달(KST) 경보 위생 보고를 만들어 운영 이슈 저장소(데모에서는 `peaket/peaket`)의 `alert-hygiene` 라벨 `[경보 위생] YYYY-MM` 이슈로 올린다. 정본은 [docs/observability.md](../../docs/observability.md) §5 '경보 위생 보고'·[docs/features/control-tower.md](../../docs/features/control-tower.md) §8이고, 정적 시험은 `node --test tools/ci/f011c-report.test.mjs`다.
+
+- 파일: `alert-hygiene-report.yaml`(ServiceAccount `alert-hygiene-report`, ExternalSecret `alert-hygiene-report-secrets`, CronJob `alert-hygiene-report`). 셋 다 `platform` 네임스페이스다.
+- 명령: ops-svc 이미지의 일회 진입점 `node --import @peaket/platform/telemetry/register dist/jobs/alert-hygiene-report.js`. 끝 코드 0 성공, 1 ops-svc 읽기 경로·GitHub 호출 실패, 2 설정 빠짐이다.
+- ops-svc는 이 작업 전용 읽기 전용 경로 `GET /internal/v1/ops-alerts/hygiene?month=YYYY-MM`을 열고, 전용 Bearer(`PEAKET_ALERT_HYGIENE_TOKEN`)가 맞을 때만 그달 집계를 돌려준다. ops-svc는 GitHub 쓰기 토큰을 갖지 않는다.
+- **T4 전에는 `suspend: true`다(위생).** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager `peaket/ops-alert-hygiene/token`·`peaket/github-app/alert-hygiene/*`(앱 ID·설치 ID·개인 키) 채우기 (3) GitHub 앱 설치와 운영 이슈 저장소 정하기 (4) platform → core(ops-svc REST)·GitHub 아웃바운드 메시 허용 (5) 첫 실행 뒤 이슈 본문과 `alert-hygiene` 라벨을 눈으로 확인한다.

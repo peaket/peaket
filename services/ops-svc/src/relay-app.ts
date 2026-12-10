@@ -6,6 +6,7 @@ import {
   type Clock,
   type Database,
   type LeaseApi,
+  type MaintenanceMetrics,
   type MaintenanceTask,
   type OutboxPublisher,
   type OutboxRelayProcess,
@@ -15,6 +16,7 @@ import {
   systemClock,
 } from '@peaket/platform';
 import { DrizzleCsCaseStore } from './modules/cases/index.js';
+import { alertRecordRetentionTask } from './modules/alerts/index.js';
 
 export const OPS_RELAY_SERVICE = 'ops-svc';
 
@@ -42,13 +44,16 @@ export interface OpsRelayOptions {
 export const APPEAL_ACCOUNT_PURGE_BATCH = 10_000;
 
 /**
- * 릴레이 정비 리더의 일 목록: 플랫폼 공용 일 가운데 Outbox 일 파티션 일과 소명 계정 링크 파기(하루 한 번, 1만 건씩 나눠 지운다).
- * 멱등 기록·보류 사건 지우기는 서비스 프로세스 몫이라 넣지 않는다. 지표는 정비 일 공통(maintenance_task_last_success_timestamp_seconds{task} 등)이다
+ * 릴레이 정비 리더의 일 목록: 플랫폼 공용 일 가운데 Outbox 일 파티션 일과 소명 계정 링크 파기(하루 한 번, 1만 건씩 나눠 지운다),
+ * 경보 기록 표(ops_alert_record)의 13개월 보존 지우기(F-01-11-close, OPS-140).
+ * 멱등 기록·보류 사건 지우기는 서비스 프로세스 몫이라 넣지 않는다. 지표는 정비 일 공통(maintenance_task_last_success_timestamp_seconds{task} 등)이다.
+ * metrics는 프로세스가 만든 정비 지표를 작업 공장(relay-process의 maintenanceTasks 공장형)이 넘긴다. 없으면 지우기만 한다(기존 시험).
  */
-export function opsMaintenanceTasks(maintenanceDatabase: Database, clock: Clock): MaintenanceTask[] {
+export function opsMaintenanceTasks(maintenanceDatabase: Database, clock: Clock, metrics?: MaintenanceMetrics): MaintenanceTask[] {
   const cases = new DrizzleCsCaseStore(maintenanceDatabase);
   return [
     ...platformMaintenanceTasks(maintenanceDatabase, clock).filter((task) => task.name.startsWith('outbox-partitions-')),
+    alertRecordRetentionTask(maintenanceDatabase, clock, metrics),
     {
       name: 'appeal-account-purge',
       when: 'daily',
@@ -84,6 +89,6 @@ export async function startOpsRelay(o: OpsRelayOptions): Promise<OutboxRelayProc
     lease: o.lease,
     stopTimeoutMs: o.stopTimeoutMs,
     logDestination: o.logDestination,
-    maintenanceTasks: opsMaintenanceTasks(o.maintenanceDatabase, clock),
+    maintenanceTasks: (metrics) => opsMaintenanceTasks(o.maintenanceDatabase, clock, metrics),
   });
 }

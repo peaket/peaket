@@ -111,11 +111,14 @@ spec:
       interval: 30s
       rules:
         - alert: resource_leak_memory
-          # 컨테이너 작업 메모리의 6시간 추세가 24시간 안에 메모리 한도에 닿고 1시간 이어짐. 막 뜬 컨테이너는 시작 때 가파르게 올라 6시간 넘게 산 것만 본다
+          # 컨테이너 작업 메모리의 6시간 추세가 24시간 안에 메모리 한도에 닿고 1시간 이어짐. 막 뜬 컨테이너는 시작 때 가파르게 올라 6시간 넘게 산 것만 본다.
+          # 대형·중형 온세일 윈도우 밖일 때만(onsale_window_active·upcoming이 없거나 0) SEV3다. 창 안은 아래 _onsale SEV2가 본다
           expr: |
             predict_linear(container_memory_working_set_bytes{container!="", container!="POD"}[6h], 24 * 3600)
               >= on(namespace, pod, container) group_left() kube_pod_container_resource_limits{resource="memory", unit="byte"}
             and on(namespace, pod, container) (time() - container_start_time_seconds{container!="", container!="POD"} > 6 * 3600)
+            and on() (max(onsale_window_active or vector(0)) == 0)
+            and on() (max(onsale_window_upcoming or vector(0)) == 0)
           for: 1h
           labels:
             severity: sev3
@@ -124,12 +127,14 @@ spec:
             summary: '{{ $labels.pod }}의 메모리가 24시간 안에 한도에 닿을 추세다'
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
             dashboard_url: /d/peaket-onsale
-            description: '6시간 추세로 본 작업 메모리가 24시간 안에 컨테이너 메모리 한도에 닿는다. 재시작 전에 파드 하나의 진단 증거(힙 스냅샷)를 남긴다(RB-31).'
+            description: '6시간 추세로 본 작업 메모리가 24시간 안에 컨테이너 메모리 한도에 닿는다. 온세일 윈도우 밖이라 티켓(SEV3)이다. 재시작 전에 파드 하나의 진단 증거(힙 스냅샷)를 남긴다(RB-31).'
         - alert: resource_leak_fds
-          # 열린 FD의 6시간 추세가 24시간 안에 FD 한도에 닿음
+          # 열린 FD의 6시간 추세가 24시간 안에 FD 한도에 닿음. 온세일 윈도우 밖일 때만 SEV3다
           expr: |
             predict_linear(process_open_fds[6h], 24 * 3600) >= process_max_fds
             and (time() - process_start_time_seconds > 6 * 3600)
+            and on() (max(onsale_window_active or vector(0)) == 0)
+            and on() (max(onsale_window_upcoming or vector(0)) == 0)
           for: 1h
           labels:
             severity: sev3
@@ -138,12 +143,14 @@ spec:
             summary: '{{ $labels.pod }}의 열린 FD가 24시간 안에 한도에 닿을 추세다'
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
             dashboard_url: /d/peaket-onsale
-            description: '6시간 추세로 본 열린 파일 디스크립터 수가 24시간 안에 프로세스 한도에 닿는다. 닫지 않은 소켓·파일을 의심하고 재시작 전에 진단 증거를 남긴다(RB-31).'
+            description: '6시간 추세로 본 열린 파일 디스크립터 수가 24시간 안에 프로세스 한도에 닿는다. 온세일 윈도우 밖이라 티켓(SEV3)이다. 닫지 않은 소켓·파일을 의심하고 재시작 전에 진단 증거를 남긴다(RB-31).'
         - alert: resource_leak_handles
-          # 활성 핸들에는 정해진 한도가 없다. 소켓·파일 핸들은 FD를 하나씩 쥐므로 FD 한도를 한도로 본다([가정])
+          # 활성 핸들에는 정해진 한도가 없다. 소켓·파일 핸들은 FD를 하나씩 쥐므로 FD 한도를 한도로 본다([가정]). 온세일 윈도우 밖일 때만 SEV3다
           expr: |
             predict_linear(nodejs_active_handles_total[6h], 24 * 3600) >= process_max_fds
             and (time() - process_start_time_seconds > 6 * 3600)
+            and on() (max(onsale_window_active or vector(0)) == 0)
+            and on() (max(onsale_window_upcoming or vector(0)) == 0)
           for: 1h
           labels:
             severity: sev3
@@ -152,12 +159,14 @@ spec:
             summary: '{{ $labels.pod }}의 활성 핸들이 24시간 안에 한도에 닿을 추세다'
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
             dashboard_url: /d/peaket-onsale
-            description: '6시간 추세로 본 Node 활성 핸들 수가 24시간 안에 FD 한도에 닿는다. 해제하지 않은 타이머·소켓을 의심하고 재시작 전에 진단 증거를 남긴다(RB-31).'
+            description: '6시간 추세로 본 Node 활성 핸들 수가 24시간 안에 FD 한도에 닿는다. 온세일 윈도우 밖이라 티켓(SEV3)이다. 해제하지 않은 타이머·소켓을 의심하고 재시작 전에 진단 증거를 남긴다(RB-31).'
         - alert: resource_leak_db_connections
-          # 사용 중 DB 연결의 6시간 추세가 24시간 안에 서비스 풀 상한에 닿음. 돌려주지 않은 연결은 서버 max_connections보다 풀 상한에서 먼저 막힌다([가정])
+          # 사용 중 DB 연결의 6시간 추세가 24시간 안에 서비스 풀 상한에 닿음. 온세일 윈도우 밖일 때만 SEV3다
           expr: |
             predict_linear(db_pool_connections_in_use[6h], 24 * 3600) >= db_pool_connections_max
             and on(namespace, pod) (time() - process_start_time_seconds > 6 * 3600)
+            and on() (max(onsale_window_active or vector(0)) == 0)
+            and on() (max(onsale_window_upcoming or vector(0)) == 0)
           for: 1h
           labels:
             severity: sev3
@@ -166,7 +175,66 @@ spec:
             summary: '{{ $labels.pod }}의 DB 연결 사용이 24시간 안에 풀 상한에 닿을 추세다'
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
             dashboard_url: /d/peaket-onsale
-            description: '6시간 추세로 본 사용 중 DB 연결 수가 24시간 안에 서비스 연결 풀 상한에 닿는다. 돌려주지 않은 연결(트랜잭션 밖 connect)을 의심하고 재시작 전에 진단 증거를 남긴다(RB-31).'
+            description: '6시간 추세로 본 사용 중 DB 연결 수가 24시간 안에 서비스 연결 풀 상한에 닿는다. 온세일 윈도우 밖이라 티켓(SEV3)이다. 돌려주지 않은 연결(트랜잭션 밖 connect)을 의심하고 재시작 전에 진단 증거를 남긴다(RB-31).'
+        # F-01-11-close §3.3: 같은 추세가 대형·중형 온세일 윈도우 [T−10분, T+60분) 안이거나 24시간 안에 창이 시작하면 SEV2다.
+        # ops-svc의 onsale_window_active·onsale_window_upcoming이 없으면 or vector(0)으로 0이라 위 SEV3만 운다.
+        - alert: resource_leak_memory_onsale
+          expr: |
+            predict_linear(container_memory_working_set_bytes{container!="", container!="POD"}[6h], 24 * 3600)
+              >= on(namespace, pod, container) group_left() kube_pod_container_resource_limits{resource="memory", unit="byte"}
+            and on(namespace, pod, container) (time() - container_start_time_seconds{container!="", container!="POD"} > 6 * 3600)
+            and on() (max(onsale_window_active or vector(0)) == 1 or max(onsale_window_upcoming or vector(0)) == 1)
+          for: 1h
+          labels:
+            severity: sev2
+            kind: hygiene
+          annotations:
+            summary: '{{ $labels.pod }}의 메모리가 온세일 윈도우 안에서 24시간 안에 한도에 닿을 추세다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
+            dashboard_url: /d/peaket-onsale
+            description: '대형·중형 온세일 윈도우 [T−10분, T+60분) 안이거나 24시간 안에 창이 시작한다. 이때 6시간 추세로 본 작업 메모리가 24시간 안에 컨테이너 메모리 한도에 닿으면 사용자 요청을 잃기 전에 SEV2로 알린다. 재시작 전에 진단 증거(힙 스냅샷)를 남긴다(RB-31).'
+        - alert: resource_leak_fds_onsale
+          expr: |
+            predict_linear(process_open_fds[6h], 24 * 3600) >= process_max_fds
+            and (time() - process_start_time_seconds > 6 * 3600)
+            and on() (max(onsale_window_active or vector(0)) == 1 or max(onsale_window_upcoming or vector(0)) == 1)
+          for: 1h
+          labels:
+            severity: sev2
+            kind: hygiene
+          annotations:
+            summary: '{{ $labels.pod }}의 열린 FD가 온세일 윈도우 안에서 24시간 안에 한도에 닿을 추세다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
+            dashboard_url: /d/peaket-onsale
+            description: '대형·중형 온세일 윈도우 안이거나 24시간 안에 창이 시작한다. 열린 FD가 24시간 안에 프로세스 한도에 닿을 추세면 사용자 요청을 잃기 전에 SEV2로 알린다. 닫지 않은 소켓·파일을 의심한다(RB-31).'
+        - alert: resource_leak_handles_onsale
+          expr: |
+            predict_linear(nodejs_active_handles_total[6h], 24 * 3600) >= process_max_fds
+            and (time() - process_start_time_seconds > 6 * 3600)
+            and on() (max(onsale_window_active or vector(0)) == 1 or max(onsale_window_upcoming or vector(0)) == 1)
+          for: 1h
+          labels:
+            severity: sev2
+            kind: hygiene
+          annotations:
+            summary: '{{ $labels.pod }}의 활성 핸들이 온세일 윈도우 안에서 24시간 안에 한도에 닿을 추세다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
+            dashboard_url: /d/peaket-onsale
+            description: '대형·중형 온세일 윈도우 안이거나 24시간 안에 창이 시작한다. 활성 핸들 수가 24시간 안에 FD 한도에 닿을 추세면 사용자 요청을 잃기 전에 SEV2로 알린다. 해제하지 않은 타이머·소켓을 의심한다(RB-31).'
+        - alert: resource_leak_db_connections_onsale
+          expr: |
+            predict_linear(db_pool_connections_in_use[6h], 24 * 3600) >= db_pool_connections_max
+            and on(namespace, pod) (time() - process_start_time_seconds > 6 * 3600)
+            and on() (max(onsale_window_active or vector(0)) == 1 or max(onsale_window_upcoming or vector(0)) == 1)
+          for: 1h
+          labels:
+            severity: sev2
+            kind: hygiene
+          annotations:
+            summary: '{{ $labels.pod }}의 DB 연결 사용이 온세일 윈도우 안에서 24시간 안에 풀 상한에 닿을 추세다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-31.md
+            dashboard_url: /d/peaket-onsale
+            description: '대형·중형 온세일 윈도우 안이거나 24시간 안에 창이 시작한다. 사용 중 DB 연결 수가 24시간 안에 풀 상한에 닿을 추세면 사용자 요청을 잃기 전에 SEV2로 알린다. 돌려주지 않은 연결을 의심한다(RB-31).'
     # '런북 없음' 위생 경보(F-01-11-s5). ops-svc가 런북·대시보드가 비었거나 허용 밖인 경보를 새로 기록할 때마다 카운터가 오른다(행마다 한 번).
     # 1일 창의 증가가 0보다 크면 바로 울리고(티켓 중계가 해제 때 티켓을 닫는다), 라벨에는 어떤 경보인지 싣지 못하므로(§8 허용 라벨) 대시보드·콘솔 목록에서 찾는다
     - name: ops-140-hygiene
@@ -182,3 +250,22 @@ spec:
             summary: 런북이나 대시보드가 없거나 허용 밖인 경보가 지난 하루에 기록됐다
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/observability.md
             dashboard_url: /d/peaket-observability-pipeline
+    # 이미지 입장 검증 오류(F-01-11-close §3.4, ADR-0054·RB-27): Kyverno admission controller가 이미지 검증 정책을 실행하다
+    # 오류를 낸 비율이 5분 동안 1% [가정]를 넘으면 SEV2(change)다. result="fail"은 정상 거절이라 세지 않고 result="error"만 센다.
+    # 긁기는 deploy/platform/observability/prometheus/scrape-kyverno.yaml(15초)이 한다. 규칙 이름·지표 이름은 F011C ⑬ kind 확인으로 고정한다.
+    - name: ops-140-image
+      interval: 30s
+      rules:
+        - alert: image_admission_verification_error_high
+          expr: |
+            (sum(rate(kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="error"}[5m]))
+              / clamp_min(sum(rate(kyverno_image_validating_policy_results_total{execution_cause="admission_request"}[5m])), 0.001)) > 0.01
+          for: 0m
+          labels:
+            severity: sev2
+            kind: change
+          annotations:
+            summary: '이미지 입장 검증 오류가 5분 동안 1%를 넘었다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-27.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: 'Kyverno admission controller가 이미지 검증 정책(verifyImages)을 실행하다 오류를 낸 비율이 5분 창에서 1% [가정]를 넘었다. 정상 거절(result=fail)은 세지 않는다. 서명·레지스트리 자격·정책 판·Kyverno 판을 RB-27에서 본다.'
