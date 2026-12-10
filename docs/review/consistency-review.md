@@ -1046,6 +1046,7 @@
 | R-995 | F-04-15-graph-source 기록 | docs/PROGRESS.md·docs/BUILD_ORDER.md·docs/lanes/lane6-cleanup.md·docs/review/plans/F-04-15-graph-source.md | R-995 행·F-04-15 행 비고·lane6 닫힘·계획 기록 절 추가, §3.2 FINAL 문구 정본화 | 통과 |
 | R-996 | F-01-11 남은 T1(보존·위생 보고·누수 SEV2·Kyverno·패널)이 기록에 빠짐 | docs/PROGRESS.md·docs/BUILD_ORDER.md·docs/lanes/lane6-cleanup.md·docs/review/plans/F-01-11-close.md | F011C ①~⑭ 결과와 남은 것을 적었다 | 통과 |
 | R-997 | F-02-8이 계획·시험·구현·리뷰까지만 닫혀 기록·장부·정리 목록과 남은 몫이 맞지 않았다 | docs/PROGRESS.md, docs/BUILD_ORDER.md, docs/lanes/lane6-cleanup.md, docs/review/plans/F-02-8.md | F-02-8을 R-997로 완료하고 Q-T12 장부·OPS-300 체크·kind 3/3 증거·RV-04/T4 남은 몫을 기록했다 | 통과 |
+| R-1000 | 3차 열차 사전 점검에서 F-01-11의 alert-hygiene-report SA가 mesh-policies.test.mjs 기대 집합(MS-10·MS-18·MS-19)에 빠져 세 디렉터리 182/3으로 막혔다 | deploy/platform/mesh/test/mesh-policies.test.mjs, docs/PROGRESS.md·docs/BUILD_ORDER.md·docs/lanes/lane6-cleanup.md·docs/review/plans/FIX-f0111-mesh-2026-12-10.md | JOB_IDENTITY·CALLER_IDENTITY·REST_JOB_CALLERS로 위생 보고 SA를 REST 호출자 기대에 더하고, 원천·생성물·IDENTITY·MS-15·namespaces.yaml은 그대로 두었다(30/30·185/185·mesh-policies --check 0) | 통과 |
 
 ## 4. 숫자 일치표
 
