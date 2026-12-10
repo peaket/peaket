@@ -1,6 +1,6 @@
 # ArgoCD ApplicationSet, 환경마다 하나(docs/devops.md §5.2, ADR-0169). 이름은 `peaket-<환경>`이다.
 # - Git 파일 생성기로 `deploy/envs/<환경>/*.yaml` 값 파일을 읽는다. 디렉터리 생성기는 폴더만 찾아 값 파일을 만들지 못한다(BAT-080 DP-03).
-# - 가지는 `develop`만 읽는다(`main`의 `deploy/`는 출시 때의 사본이다).
+# - 출시 환경(staging·demo·prod)과 `peaket-jobs`는 `v1.0.0` 태그의 `deploy/`를, local·ci는 `develop`을 읽는다.
 # - 자동 동기화(prune·selfHeal)를 켠다. 되돌리기는 Git 되돌리기로 한다.
 # - Gateway API 트래픽 플러그인이 HTTPRoute에 넣는 규칙은 `ignoreDifferences`로 비교에서 뺀다(플러그인이 넣은 규칙을 ArgoCD가 되돌리지 않게).
 # - 각 값 파일은 Application 하나가 되고, 그 파일 경로가 Helm valueFiles로 들어간다.
@@ -97,7 +97,7 @@ spec:
   generators:
     - git:
         repoURL: https://github.com/peaket/peaket
-        revision: develop
+        revision: v1.0.0
         files:
           - path: deploy/envs/staging/*.yaml
   template:
@@ -110,7 +110,7 @@ spec:
       project: peaket-platform
       source:
         repoURL: https://github.com/peaket/peaket
-        targetRevision: develop
+        targetRevision: v1.0.0
         path: deploy/charts/peaket-service
         helm:
           valueFiles:
@@ -137,7 +137,7 @@ spec:
   generators:
     - git:
         repoURL: https://github.com/peaket/peaket
-        revision: develop
+        revision: v1.0.0
         files:
           - path: deploy/envs/demo/*.yaml
   template:
@@ -155,7 +155,7 @@ spec:
       project: peaket-platform
       source:
         repoURL: https://github.com/peaket/peaket
-        targetRevision: develop
+        targetRevision: v1.0.0
         path: deploy/charts/peaket-service
         helm:
           valueFiles:
@@ -182,7 +182,7 @@ spec:
   generators:
     - git:
         repoURL: https://github.com/peaket/peaket
-        revision: develop
+        revision: v1.0.0
         files:
           - path: deploy/envs/prod/*.yaml
   template:
@@ -200,7 +200,7 @@ spec:
       project: peaket-platform
       source:
         repoURL: https://github.com/peaket/peaket
-        targetRevision: develop
+        targetRevision: v1.0.0
         path: deploy/charts/peaket-service
         helm:
           valueFiles:
@@ -230,7 +230,7 @@ spec:
   project: peaket-platform
   source:
     repoURL: https://github.com/peaket/peaket
-    targetRevision: develop
+    targetRevision: v1.0.0
     path: deploy/jobs
     directory:
       recurse: true

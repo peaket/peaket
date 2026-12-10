@@ -53,7 +53,7 @@ GitHub 조직 계정(무료 등급) 아래 저장소 둘을 둔다(소유자 결
 
 | 저장소 | 공개 | 담는 것 | 배포 대상 | 따로 두는 이유 |
 | --- | --- | --- | --- | --- |
-| `peaket` | 공개 | 문서(`docs/` 한 폴더, ADR-0168), 계약 원본(`docs/api/`), 화면 앱(`apps/`), 서버와 작업자(`services/`), 공용 패키지(`packages/`), dbt 모델(`data/`), 인프라 코드(`infra/`), 배포 상태(`deploy/`, §5.2), 부하 시험(`loadtest/`), 빌드·서명 절차(`.github/workflows/`, §3.1), 점검 도구(`tools/`), 스펙 주도 개발 기록(`openspec/`, architecture §8.6) | 서비스 이미지 10개, 마이그레이션 잡, 작업·스트림 작업자 이미지(§4.1), 앱 서버 이미지 2개(web, partner), 정적 자산, 설치형 앱처럼 쓰는 웹 앱인 PWA 2개(web의 지갑, scanner), 관제 콘솔 MF 호스트와 원격 위젯 둘(§6.6), dbt 이미지, AWS·GitHub 설정. 배포 상태는 Argo CD가 `develop`의 `deploy/`에서 끌어간다 | — |
+| `peaket` | 공개 | 문서(`docs/` 한 폴더, ADR-0168), 계약 원본(`docs/api/`), 화면 앱(`apps/`), 서버와 작업자(`services/`), 공용 패키지(`packages/`), dbt 모델(`data/`), 인프라 코드(`infra/`), 배포 상태(`deploy/`, §5.2), 부하 시험(`loadtest/`), 빌드·서명 절차(`.github/workflows/`, §3.1), 점검 도구(`tools/`), 스펙 주도 개발 기록(`openspec/`, architecture §8.6) | 서비스 이미지 10개, 마이그레이션 잡, 작업·스트림 작업자 이미지(§4.1), 앱 서버 이미지 2개(web, partner), 정적 자산, 설치형 앱처럼 쓰는 웹 앱인 PWA 2개(web의 지갑, scanner), 관제 콘솔 MF 호스트와 원격 위젯 둘(§6.6), dbt 이미지, AWS·GitHub 설정. 배포 상태는 Argo CD가 출시 환경은 `v1.0.0` 태그, local·ci는 `develop`의 `deploy/`에서 끌어간다 | — |
 | `peaket-bots` | **비공개** | 합성 봇 시뮬레이터(봇 등급표 1~3단계의 봇 코드) | 운영으로 배포하지 않는다 | 봇 코드는 공개하지 않는다(POL-026). 공개 저장소 안에서 폴더 하나만 숨길 수는 없다. wbs 1.2.2에서 봇 시뮬레이터를 처음 만들 때 만든다 |
 
 - **`peaket`의 폴더(추천 적용 2026-10-30, ADR-0165·0169)**: 폴더별 내용과 가상 팀은 architecture §10 표다. 서버에서 도는 배포 단위(서비스, 스트림 작업자, 작업 이미지)는 모두 `services/<이름>`에 둔다. 코드 주인은 뿌리의 `.github/CODEOWNERS`가 폴더 단위로 가상 팀 아홉에 나눈다. 계약 원본은 설계 문서 자리(`docs/api/`)에 그대로 두고, 계약에서 만든 코드(Zod 스키마, TypeScript 타입, gRPC 스텁)와 Pact 파일은 `packages/contracts`가 갖는다.
@@ -141,7 +141,7 @@ flowchart LR
 | `peaket`의 `.github/workflows/` | 같은 저장소의 같은 출시를 따른다. 공용 절차(재사용 워크플로)는 같은 저장소 안 경로로 부른다. 절차를 바꾸는 PR에는 다른 코드 변경을 섞지 않는다(§2.2.6 가지 규칙 검사, ADR-0169) |
 | `peaket`의 문서 | 같은 규칙을 따른다. 새 결정·요구사항은 `feat`, 정정은 `fix`로 적는다(범위는 `docs`). 기획 버전(review §9의 판정)은 저장소 태그와 별개다. 예외(추천 적용 2026-10-28, 기술 검토 낮음-162): 원격 저장소(`peaket`)를 만들기 전까지는 작업 가지·PR 없이 `develop`에 스쿼시 형식 커밋(작업 하나에 커밋 하나, Conventional Commits 제목, 본문에 관련 ID)을 바로 쌓는다. 원격이 없어 PR을 열 곳과 규칙 세트(§2.2.6)를 걸 곳이 없고, 여러 작업 세션이 한 작업 트리를 함께 써서 가지를 바꾸면 다른 세션이 고치던 파일이 섞이기 때문이다. 원격을 만든 날(2026-11-03)부터 규칙 세트는 걸되, 1인 기간에는 소유자 계정 우회로 작업 가지·PR 없이 `develop`에 바로 쌓고 단계마다 푸시한다. CI는 기다리지 않고 다음 단계를 시작할 때 직전 결과를 본다(ADR-0222) |
 | `peaket`의 `loadtest/` | 같은 저장소의 같은 출시를 따른다. 운영으로 배포하지 않는다 |
-| `peaket`의 `deploy/`(배포 상태, ADR-0169) | Argo CD는 `develop`의 `deploy/`만 읽는다. 바꿀 때는 작업 가지나 봇의 `promote/*`·`calendar/*` 가지에서 `develop`으로 PR을 연다. `develop`에 병합하는 것이 곧 배포이고, 환경 승격은 환경 디렉터리의 다이제스트가 맡는다. 릴리스 가지와 `main`에 따라가는 `deploy/`는 그때의 사본일 뿐 읽지 않는다. 그래야 같은 환경의 원하는 상태가 두 벌이 되지 않는다 |
+| `peaket`의 `deploy/`(배포 상태, ADR-0169) | Argo CD는 출시 환경(staging·demo·prod)과 `peaket-jobs`는 `v1.0.0` 태그의 `deploy/`를, local·ci는 `develop`의 `deploy/`를 읽는다. 바꿀 때는 작업 가지나 봇의 `promote/*`·`calendar/*` 가지에서 `develop`으로 PR을 연다. `develop`에 병합하면 local·ci에 곧 배포되고, 출시 환경은 다음 출시 태그의 `deploy/`를 읽을 때 바뀐다. 환경 승격은 환경 디렉터리의 다이제스트가 맡는다. 그래야 같은 환경의 원하는 상태가 두 벌이 되지 않는다 |
 | `peaket-bots`(비공개) | `main` 하나를 쓴다. 무료 등급의 비공개 저장소에는 규칙 세트가 없고 운영으로 배포하지 않는다(§15) |
 
 #### 2.2.6 강제 장치
@@ -224,7 +224,7 @@ flowchart LR
 | 계약(`docs/api/`, `packages/contracts`) | `buf breaking`, OpenAPI·AsyncAPI 차이, Avro 호환(대상 가지와 마지막 출시 태그 둘 다와 견준다), 생성 코드 차이, 소비자 Pact 파일 형식, 제공자 Pact 검증(같은 실행 안), `security-scan`, `branch-policy` | 같은 검사 | — | 개발자 포털 정적 사이트 빌드·게시(openapi·asyncapi에서 웹훅과 오류 `type` 문서만, docs/api/guidelines.md §1, 추천 적용 2026-10-28, 기술 검토 중간-085), 태그, 역병합 PR. 계약 패키지는 게시하지 않는다(ADR-0165) |
 | 데이터(`data/`, 스트림 작업자 `services/analytics-ingest`·`services/ops-rt`) | 스트림 작업자 단위·통합 시험과 `rt` 뷰 정답 시험(docs/streaming.md §13), dbt `build`(대량 이벤트 집계에 강한 분석용 데이터베이스인 ClickHouse의 시험용 컨테이너와 고정 시드), 이벤트 계약 대조, `security-scan`, `branch-policy` | 같은 검사 | 이미지 빌드·서명, 데모 승격 PR | 태그, 운영 승격 PR, 역병합 PR |
 | IaC(`infra/`) | `iac-check`(plan·보안 검사·비용), `security-scan`, `branch-policy` | 비운영 apply(§9.3) | 운영 plan 검토 | 운영 apply(prod 환경 승인, 정비 시간, 동결 창 밖), 태그, 역병합 PR |
-| 배포 상태(`deploy/`, ADR-0169) | `gitops-check`, `security-scan`, `branch-policy`. 경보 규칙·Alertmanager 설정이 바뀌면 `alert-check`도 돈다(`promtool test rules`, `amtool config routes test`, 경보 주석 검사, docs/verification.md §2.7, ADR-0069). 첫 구현은 `tools-check`의 규칙 검사(`tools/ci/alert-check.mjs`: 주석·라벨·간격·히스토그램 칸·Alertmanager 묶음 값)와 SLO 규칙 시험 잡(`promtool`), 경로·묶기·억제는 Docker로 띄운 Alertmanager에 경보를 넣어 보는 플랫폼 통합 시험이다(`amtool config routes test`는 받는 곳 이름만 보여 주고 묶기·억제를 보지 못한다, 추천 적용 2026-11-23, F-01-7 계획). 이미지는 빌드하지 않는다 | ArgoCD가 `develop`의 `deploy/`를 끌어간다 | — | — |
+| 배포 상태(`deploy/`, ADR-0169) | `gitops-check`, `security-scan`, `branch-policy`. 경보 규칙·Alertmanager 설정이 바뀌면 `alert-check`도 돈다(`promtool test rules`, `amtool config routes test`, 경보 주석 검사, docs/verification.md §2.7, ADR-0069). 첫 구현은 `tools-check`의 규칙 검사(`tools/ci/alert-check.mjs`: 주석·라벨·간격·히스토그램 칸·Alertmanager 묶음 값)와 SLO 규칙 시험 잡(`promtool`), 경로·묶기·억제는 Docker로 띄운 Alertmanager에 경보를 넣어 보는 플랫폼 통합 시험이다(`amtool config routes test`는 받는 곳 이름만 보여 주고 묶기·억제를 보지 못한다, 추천 적용 2026-11-23, F-01-7 계획). 이미지는 빌드하지 않는다 | ArgoCD가 출시 환경은 `v1.0.0` 태그, local·ci는 `develop`의 `deploy/`를 끌어간다 | — | — |
 | 부하 시험(`loadtest/`, ADR-0169) | 린트, 시나리오 형식 검사(`loadtest-check`), `security-scan`, `branch-policy` | 야간 축소 성능 시험(§3.3) | — | 태그 |
 | 문서(`peaket`의 문서 폴더) | `docs-check`, `security-scan`, `branch-policy` | — | — | 태그, 역병합 PR |
 
@@ -408,7 +408,7 @@ allowBuilds: {}             # 설치 스크립트를 허용할 패키지. 빈 �
 
 ### 5.2 배포 상태 구조(`deploy/`)
 
-배포 상태는 `peaket`의 `deploy/`에 둔다(소유자 결정 2026-10-30, ADR-0169. 처음에는 `peaket-gitops` 저장소였다). ArgoCD는 `develop` 가지의 `deploy/`만 읽는다. 승격·달력 봇은 `promote/*`·`calendar/*` 가지에서 `develop`으로 PR을 연다(§2.2.5·§2.2.6).
+배포 상태는 `peaket`의 `deploy/`에 둔다(소유자 결정 2026-10-30, ADR-0169. 처음에는 `peaket-gitops` 저장소였다). 출시 환경(staging·demo·prod)과 `peaket-jobs`는 `v1.0.0` 태그의 `deploy/`를, local·ci는 `develop` 가지의 `deploy/`를 읽는다. 승격·달력 봇은 `promote/*`·`calendar/*` 가지에서 `develop`으로 PR을 연다(§2.2.5·§2.2.6).
 
 ```text
 deploy/
@@ -426,7 +426,7 @@ deploy/
   calendar/freeze.json        변경 동결 달력이 쓴 창 목록(§8.2, 봇이 갱신)
 ```
 
-- ArgoCD는 클러스터마다 하나 둔다. ApplicationSet(Git 파일 생성기)이 `peaket`의 `develop`에서 `deploy/envs/<환경>/*.yaml` 값 파일을 읽어 Application을 만든다. AppProject는 가상 팀별(queue, purchase, ticket, trust, core, frontend, data, observability, platform)로 배포할 수 있는 네임스페이스와 자원 종류를 제한한다.
+- ArgoCD는 클러스터마다 하나 둔다. ApplicationSet(Git 파일 생성기)이 `peaket`의 출시 환경은 `v1.0.0` 태그, local·ci는 `develop`에서 `deploy/envs/<환경>/*.yaml` 값 파일을 읽어 Application을 만든다. AppProject는 가상 팀별(queue, purchase, ticket, trust, core, frontend, data, observability, platform)로 배포할 수 있는 네임스페이스와 자원 종류를 제한한다.
 - **승격 값의 배치 값(추천 적용 2026-11-20, BAT-085, ADR-0319)**: 승격 CLI가 만드는 새 환경 값 파일(`deploy/envs/<환경>/<서비스>.yaml`)은 배치(`service.nodeSelector`·`tolerations`·`priorityClassName`)를 `deploy/workloads/<서비스>/values.yaml`에서 이어받는다. ArgoCD가 Helm 값으로 쓰는 것은 이 환경 값 파일 하나이므로, 셋이 빠지면 차트 기본값으로 돌아가 `peaket-hotpath-placement`(§4.3)가 승격 파드를 거부한다. 이미 있는 값 파일은 승격 PR이 배치 값을 갱신하지 않고 이미지 다이제스트 줄만 바꾼다.
 - 자동 동기화(prune, selfHeal)를 켠다. 되돌리기는 Git 되돌리기로 한다. 자동 동기화를 켠 앱에서는 ArgoCD의 롤백(이전 버전으로 되돌리는 것) API가 거부된다(2026-10-13 소스 확인).
 - 비밀 값은 저장소에 없다. ExternalSecret은 Secrets Manager의 경로만 가리킨다.

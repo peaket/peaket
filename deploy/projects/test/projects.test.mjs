@@ -15,6 +15,8 @@ const REPO = resolve(HERE, '..', '..', '..');
 const PROJECTS = join(REPO, 'deploy', 'projects');
 const REPO_URL = 'https://github.com/peaket/peaket';
 const ENVS = ['local', 'ci', 'staging', 'demo', 'prod'];
+// v1.0.0 출시 뒤: 출시 환경은 태그에 고정하고, 개발·CI는 develop을 읽는다.
+const readRef = (env) => (['local', 'ci'].includes(env) ? 'develop' : 'v1.0.0');
 /** docs/devops.md §5.2 네임스페이스 지도의 가상 팀 아홉 */
 const TEAMS = ['queue', 'purchase', 'ticket', 'trust', 'core', 'frontend', 'data', 'observability', 'platform'];
 /** 각 팀이 배포하는 네임스페이스(지도). platform은 애드온이 쓰는 차트 기본 네임스페이스도 맡는다 */
@@ -75,7 +77,7 @@ test('DP-01 AppProject가_가상팀아홉_peaket-<팀>이고_각destinations가_
   }
 });
 
-test('DP-02 ApplicationSet이_환경마다_peaket-<환경>이고_Git파일생성기로_deploy/envs/<환경>/*.yaml을_읽으며_develop만·prune/selfHeal·HTTPRouteignoreDifferences를켠다', () => {
+test('DP-02 ApplicationSet이_환경마다_peaket-<환경>이고_Git파일생성기로_deploy/envs/<환경>/*.yaml을_읽으며_출시환경은v1.0.0_local·ci는develop·prune/selfHeal·HTTPRouteignoreDifferences를켠다', () => {
   const sets = byKind(docs('applicationsets.yaml'), 'ApplicationSet');
   assert.deepEqual(namesOf(sets), ENVS.map((e) => `peaket-${e}`).sort());
   for (const s of sets) {
@@ -87,8 +89,8 @@ test('DP-02 ApplicationSet이_환경마다_peaket-<환경>이고_Git파일생성
     const git = gens[0].git;
     assert.ok(git, `${env}: Git 생성기`);
     assert.equal(git.repoURL, REPO_URL, `${env}: repoURL`);
-    // main은 출시 뒤의 사본이다. develop만 읽는다(docs/devops.md §5.2 401행)
-    assert.equal(git.revision, 'develop', `${env}: revision`);
+    // 출시 뒤: staging·demo·prod는 v1.0.0 태그에 고정하고 local·ci는 develop을 읽는다(docs/devops.md §5.2).
+    assert.equal(git.revision, readRef(env), `${env}: revision`);
     assert.notEqual(git.revision, 'main', `${env}: main을 읽는다`);
     // 파일 생성기다. 디렉터리 생성기는 폴더만 찾아 deploy/envs/<환경>/*.yaml 값 파일을 만들지 못한다(BAT-080 DP-03)
     assert.equal(git.directories, undefined, `${env}: 디렉터리 생성기를 쓴다`);
@@ -108,7 +110,7 @@ test('DP-02 ApplicationSet이_환경마다_peaket-<환경>이고_Git파일생성
     const sources = t.sources ?? (t.source ? [t.source] : []);
     assert.equal(sources.length, 1, `${env}: source 하나`);
     assert.equal(sources[0].repoURL, REPO_URL, `${env}: source.repoURL`);
-    assert.equal(sources[0].targetRevision, 'develop', `${env}: source.targetRevision`);
+    assert.equal(sources[0].targetRevision, readRef(env), `${env}: source.targetRevision`);
     assert.equal(sources[0].path, 'deploy/charts/peaket-service', `${env}: 차트 경로`);
     assert.deepEqual(sources[0].helm.valueFiles, ['{{ .path.path }}'], `${env}: valueFiles`);
     assert.equal(t.destination.server, 'https://kubernetes.default.svc', `${env}: destination.server`);
@@ -155,8 +157,10 @@ test('DP-03 ApplicationSet 파일 생성기가 deploy/envs/local의 값 파일 �
     const matched = git.files.flatMap((f) => filesMatching(f.path)).sort();
     assert.deepEqual(matched, expected, `${env}: 파일 생성기가 값 파일과 다르다`);
     if (env === 'local') {
-      // v0-gateway·v0-monolith·v1-bundle·v1-payment-relay·v1-purchase-relay·v1-realtime-gw
-      assert.equal(expected.length, 6, `local 값 파일 ${expected.length}개`);
+      // f028-admission-ctrl·telemetry-ingest·v0-gateway·v0-monolith·v1-bundle·v1-payment-relay·v1-purchase-relay·v1-realtime-gw
+      assert.equal(expected.length, 8, `local 값 파일 ${expected.length}개`);
+      assert.ok(expected.includes('deploy/envs/local/f028-admission-ctrl.yaml'), 'f028-admission-ctrl.yaml');
+      assert.ok(expected.includes('deploy/envs/local/telemetry-ingest.yaml'), 'telemetry-ingest.yaml');
       assert.ok(expected.includes('deploy/envs/local/v1-realtime-gw.yaml'), 'v1-realtime-gw.yaml');
     }
     // 파일마다 Application 하나: 이름은 파일 이름에서 .yaml을 뺀 것, valueFiles는 그 파일 경로(.path.path)다
@@ -167,4 +171,13 @@ test('DP-03 ApplicationSet 파일 생성기가 deploy/envs/local의 값 파일 �
     // 폴더(flags/)는 파일 생성기의 결과가 아니다
     for (const file of matched) assert.ok(file.endsWith('.yaml') && statSync(join(REPO, ...file.split('/'))).isFile(), `${env}: ${file}`);
   }
+});
+
+test('RELEASE-1.0.0 peaket-jobs Application은 v1.0.0 태그의 deploy/jobs를 읽는다', () => {
+  const apps = byKind(docs('applicationsets.yaml'), 'Application');
+  const jobs = apps.find((a) => a.metadata.name === 'peaket-jobs');
+  assert.ok(jobs, 'peaket-jobs Application이 없다');
+  assert.equal(jobs.spec.source.repoURL, REPO_URL, 'peaket-jobs: repoURL');
+  assert.equal(jobs.spec.source.targetRevision, 'v1.0.0', 'peaket-jobs: targetRevision');
+  assert.equal(jobs.spec.source.path, 'deploy/jobs', 'peaket-jobs: path');
 });
