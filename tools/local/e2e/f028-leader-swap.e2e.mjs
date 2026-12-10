@@ -7,10 +7,10 @@
 // 판정(계획 docs/review/plans/F-02-8.md §5 ⑥~⑧, 정본 docs/features/queue-admission.md Q-T12·docs/observability.md G-09 기대):
 //   ⑥ Lease 보유자 = role=leader 파드 하나, pod-deletion-cost=1000, admission-ctrl-control 준비된 끝점 하나(그 파드 IP),
 //      일반 Service에 50061 없음, serving이 두 번 증가하고 serving_log의 최댓값이 serving과 같다.
-//   ⑦ 강제 종료 뒤 옛 파드가 사라지고, 새 보유자·leaseTransitions+1·새 파드 라벨/주석·끝점이 새 IP 하나로 이동, 옛 IP 없음.
+//   ⑦ 파드 안 프로세스에 SIGKILL(pidof node kill -9)한 뒤 옛 파드가 사라지고, 새 보유자·leaseTransitions+1·새 파드 라벨/주석·끝점이 새 IP 하나로 이동, 옛 IP 없음. 킬 뒤 옛 보유자의 Lease 갱신 0.
 //   ⑧ 교체 동안 serving 비감소·serving_log 최댓값=serving·새 리더 첫 전진>옛 리더 마지막 전진(중복 0),
-//      Lease 만료→새 리더 ≤ 5초+1초, kill→serving 재개 ≤ 15+5+1초.
-// 대기(고정 대기 없음): 매 250ms 조건을 다시 읽는다. 실제 측정 값은 끝에 docs/review/measurements/F-02-8.json에 남긴다.
+//      마지막 갱신+Lease 기간(15초) 기준 만료→새 리더 첫 관측 ≤ 11초, kill→serving 재개 ≤ 27초.
+// 대기(고정 대기 없음): 표본 사이 목표 250ms로 조건을 다시 읽고, kubectl 왕복이 더해진 실제 간격을 측정 파일에 남긴다.
 // 이 시험은 실제 AWS·게이트웨이·Kafka를 부르지 않는다. 합성 회차 f028-swap만 심는다.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,9 +37,12 @@ const MAIN_SERVICE = 'admission-ctrl';
 const DELETE_COST = 'controller.kubernetes.io/pod-deletion-cost';
 const KUBECTL_TIMEOUT_MS = 60_000;
 const WAIT_MS = 30_000;
-const KILL_TO_LEADER_MAX_MS = 15_000 + 5_000 + 1_000;
-const EXPIRY_TO_LEADER_MAX_MS = 5_000 + 1_000;
-const KILL_TO_SERVING_MAX_MS = 15_000 + 5_000 + 1_000;
+// 도전자(LeaseElector)는 마지막 갱신을 최대 5초 늦게 관측하고(client-go 관측), 5초 재시도 주기로 다시 시도한다.
+// kill→새 리더는 Lease 15 + 관측 5 + 재시도 5 + 1초, Lease 만료(마지막 갱신 + 15초)→새 리더는 관측 5 + 재시도 5 + 1초로 잰다.
+const KILL_TO_LEADER_MAX_MS = 15_000 + 5_000 + 5_000 + 1_000;
+const EXPIRY_TO_LEADER_MAX_MS = 5_000 + 5_000 + 1_000;
+const KILL_TO_SERVING_MAX_MS = KILL_TO_LEADER_MAX_MS + 1_000;
+/** 표본 사이 쉬는 목표 간격. kubectl 왕복이 더해져 실제 간격은 더 길다(측정에 실제 간격을 남긴다) */
 const SAMPLE_MS = 250;
 
 const servingKey = `q:{event:${F028.eventId}}:serving`;
@@ -95,14 +98,28 @@ async function allAddresses() {
   return (list.items ?? []).flatMap((s) => (s.endpoints ?? []).flatMap((e) => e.addresses ?? []));
 }
 
+const DAY_MS = 86_400_000;
+/** valkey 파드에서 valkey-cli를 부른다(시드·관측). 키는 인자로만 넘겨 셸 인용 문제를 피한다 */
+async function valkey(args, o = {}) {
+  return String(await kc(['-n', NS, 'exec', 'deploy/valkey', '--', 'valkey-cli', '--raw', ...args], { timeout: 30_000, ...o }));
+}
+
 /** 합성 회차 시드(계획 §4.4). valkey 파드의 valkey-cli로만 쓴다 */
 async function seed() {
   const plan = f028Seed({ eventId: F028.eventId, nowMs: Date.now() });
-  for (const c of plan.commands) await kc(['-n', NS, 'exec', 'deploy/valkey', '--', 'valkey-cli', '--raw', ...c.args]);
+  for (const c of plan.commands) await valkey(c.args);
+  // f028Seed는 events에 회차를 마지막에 노출한다. 그 사이 리더의 RB-05가 epoch(node) 없이 42만 개를 건너뛰어
+  // serving이 seq에 붙는 경합이 있었다. 회차를 다시 숨기고 epoch(node=standalone)·seq를 원자적으로 심은 뒤 노출한다.
+  const ev = `q:{event:${F028.eventId}}`;
+  await valkey(['ZREM', 'q:{admission}:events', F028.eventId]);
+  await valkey(['DEL', `${ev}:serving`, `${ev}:serving_log`, `${ev}:skipped`, `${ev}:seq`, `${ev}:leader`, `${ev}:ctl`, `${ev}:epoch`, `${ev}:calls`, `${ev}:call_req`, `${ev}:slots`, `${ev}:removed`, `${ev}:soon`, `${ev}:soon_at`, `${ev}:soon_first`]);
+  await valkey(['HSET', `${ev}:epoch`, 'node', 'standalone']);
+  await valkey(['SET', `${ev}:seq`, '100000']);
+  await valkey(['ZADD', 'q:{admission}:events', String(plan.nowMs + 2 * DAY_MS), F028.eventId]);
 }
 
 /**
- * serving과 serving_log를 한 번의 EVAL로 같은 시점에 읽는다(250ms 관측, RV-02).
+ * serving과 serving_log를 한 번의 EVAL로 같은 시점에 읽는다(표본 사이 목표 250ms, RV-02).
  * 반환은 [serving, serving_log의 최댓값] 두 줄이다(없으면 빈 줄). 서로 다른 두 호출 사이의 전진이 끼어
  * logMax > serving이 되는 거짓 실패를 막는다. [멤버(초), 점수(serving)] 모양은 leader-store.int.test.ts Q-T10과 같다.
  */
@@ -118,6 +135,35 @@ async function sample() {
   return { at: Date.now(), serving, logMax };
 }
 
+/** Lease 하나를 표본으로 읽는다. renewTime은 옛 리더가 쓴 시각(마이크로초)이라 kill 시각과 직접 견줄 수 있다 */
+async function leaseSample() {
+  const l = await lease();
+  return {
+    at: Date.now(),
+    holder: String(l.spec?.holderIdentity ?? ''),
+    renewAtMs: Date.parse(l.spec?.renewTime ?? ''),
+    acquireAtMs: Date.parse(l.spec?.acquireTime ?? ''),
+    transitions: Number(l.spec?.leaseTransitions ?? 0),
+    durationMs: Number(l.spec?.leaseDurationSeconds ?? 0) * 1_000,
+  };
+}
+
+/** 표본 시각 사이의 실제 간격(ms). sleep(250)에 kubectl 왕복이 더해진 값을 숨기지 않는다(IR-14) */
+function intervalStats(times) {
+  const gaps = [];
+  for (let i = 1; i < times.length; i += 1) gaps.push(times[i] - times[i - 1]);
+  if (gaps.length === 0) return null;
+  const sorted = [...gaps].sort((a, b) => a - b);
+  const sum = gaps.reduce((a, b) => a + b, 0);
+  return {
+    count: gaps.length,
+    minMs: sorted[0],
+    medianMs: sorted[Math.floor(sorted.length / 2)],
+    meanMs: Math.round(sum / gaps.length),
+    maxMs: sorted[sorted.length - 1],
+  };
+}
+
 let clusterReachable = false;
 let baseline;
 let swap;
@@ -125,6 +171,9 @@ let measure;
 let observing = false;
 let observer;
 let samples = [];
+let observingLease = false;
+let leaseObserver;
+let leaseSamples = [];
 
 function startObserver(initial) {
   samples = [initial];
@@ -148,6 +197,28 @@ async function stopObserver() {
   observer = undefined;
 }
 
+function startLeaseObserver(initial) {
+  leaseSamples = [initial];
+  observingLease = true;
+  leaseObserver = (async () => {
+    while (observingLease) {
+      try {
+        leaseSamples.push(await leaseSample());
+      } catch {
+        // 다음 바퀴에 다시 본다
+      }
+      await sleep(SAMPLE_MS);
+    }
+  })();
+}
+
+async function stopLeaseObserver() {
+  if (!observingLease) return;
+  observingLease = false;
+  await leaseObserver;
+  leaseObserver = undefined;
+}
+
 before(async () => {
   assert.ok(existsSync(KUBECONFIG_FILE), `kubeconfig가 없다: ${KUBECONFIG_FILE}. Docker 잠금 안에서 node tools/local/cluster.mjs f028을 먼저 실행한다`);
   assert.equal(resolve(KUBECONFIG), resolve(KUBECONFIG_FILE), `cluster.mjs가 다른 kubeconfig를 쓴다: ${KUBECONFIG}`);
@@ -165,6 +236,7 @@ before(async () => {
 });
 
 after(async () => {
+  await stopLeaseObserver();
   await stopObserver();
   if (!measure) return;
   const file = join(REPO, 'docs', 'review', 'measurements', 'F-02-8.json');
@@ -228,16 +300,30 @@ test('F028 ⑥ 기준선: Lease 보유자=role=leader 파드 하나, pod-deletio
 
 test('F028 ⑦ 리더 SIGKILL: 옛 파드가 사라지고 새 보유자·leaseTransitions+1·새 라벨/주석·끝점이 새 IP 하나로 이동한다', async () => {
   assert.ok(baseline, '기준선(⑥)이 없어 교체를 시작하지 않는다');
-  const l = await lease();
+  const firstLease = await leaseSample();
+  assert.equal(firstLease.holder, baseline.leaderName, '기준선 뒤 리더가 이미 바뀌었다');
   const oldPod = await pod(baseline.leaderName);
-  assert.equal(l.spec?.holderIdentity, baseline.leaderName, '기준선 뒤 리더가 이미 바뀌었다');
   const pre = await sample();
   assert.equal(pre.logMax, pre.serving, '교체 전 serving_log 최댓값이 serving과 다르다');
 
   startObserver(pre);
+  startLeaseObserver(firstLease);
+  // 마지막 갱신을 놓치지 않게 킬 직전에 한 번 더 읽는다(관측기는 계속 돈다)
+  leaseSamples.push(await leaseSample());
+
+  // 파드 안 프로세스에 진짜 SIGKILL(IR-12). kubectl delete --force는 파드 객체만 지우고 프로세스를 죽이지 않는다.
+  // pidof node로 node만 죽여 exec 셸이 살아 돌아온다. 셸이 죽는 kill -9 -1을 쓰면 종료 코드 137을 받아도 된다.
+  let killError;
+  try {
+    await kc(['-n', NS, 'exec', baseline.leaderName, '--', 'sh', '-c', 'p=$(pidof node); test -n "$p"; kill -9 $p'], { timeout: 30_000 });
+  } catch (e) {
+    killError = String(e?.stderr ?? e?.message ?? e).trim();
+  }
+  assert.equal(killError, undefined, `SIGKILL exec가 실패했다: ${killError}`);
   const killedAt = Date.now();
+  // 프로세스는 죽었으니 파드 객체만 정리한다(재시작 전에 지운다)
   await kc(['-n', NS, 'delete', 'pod', baseline.leaderName, '--grace-period=0', '--force', '--wait=false']);
-  console.log(`F028_KILL ${new Date(killedAt).toISOString()} ${baseline.leaderName} ip=${baseline.leaderIp} serving=${pre.serving}`);
+  console.log(`F028_KILL ${new Date(killedAt).toISOString()} ${baseline.leaderName} ip=${baseline.leaderIp} serving=${pre.serving} exec=ok`);
 
   await waitFor('옛 리더 파드 종료', async () => {
     try {
@@ -248,15 +334,18 @@ test('F028 ⑦ 리더 SIGKILL: 옛 파드가 사라지고 새 보유자·leaseTr
     }
   }, 60_000);
 
-  const newLease = await waitFor('새 Lease 보유자', async () => {
-    const got = await lease();
-    return got.spec?.holderIdentity && got.spec.holderIdentity !== baseline.leaderName ? got : false;
+  const newLeaderSample = await waitFor('새 Lease 보유자', async () => {
+    const hits = leaseSamples.filter((s) => s.holder && s.holder !== baseline.leaderName).sort((a, b) => a.at - b.at);
+    if (hits[0]) return hits[0];
+    const s = await leaseSample();
+    leaseSamples.push(s);
+    return s.holder && s.holder !== baseline.leaderName ? s : false;
   }, KILL_TO_LEADER_MAX_MS + 15_000);
-  assert.equal(Number(newLease.spec.leaseTransitions), baseline.leaseTransitions + 1, 'leaseTransitions가 1 오르지 않았다(리더가 둘 이상 바뀌었다)');
-  assert.notEqual(newLease.spec.holderIdentity, baseline.leaderName, '옛 리더가 다시 Lease를 잡았다');
+  assert.equal(newLeaderSample.transitions, baseline.leaseTransitions + 1, 'leaseTransitions가 1 오르지 않았다(리더가 둘 이상 바뀌었다)');
+  assert.notEqual(newLeaderSample.holder, baseline.leaderName, '옛 리더가 다시 Lease를 잡았다');
 
   const newLeader = await waitFor('새 리더 라벨', async () => {
-    const p = await pod(newLease.spec.holderIdentity);
+    const p = await pod(newLeaderSample.holder);
     return p.metadata?.labels?.role === 'leader' ? p : false;
   });
   assert.equal(newLeader.metadata.annotations?.[DELETE_COST], '1000', '새 리더 파드의 pod-deletion-cost가 1000이 아니다');
@@ -275,14 +364,48 @@ test('F028 ⑦ 리더 SIGKILL: 옛 파드가 사라지고 새 보유자·leaseTr
   assert.equal(allNow.includes(baseline.leaderIp), false, '옛 리더 IP가 끝점에 남았다');
   assert.deepEqual(await readyAddresses(), [newIp], '준비된 끝점이 새 리더 IP 하나가 아니다');
 
-  swap = { killedAt, preServing: pre.serving, oldPodName: oldPod.metadata.name, oldLease: l, newLease, newLeader, oldIp: baseline.leaderIp, newIp };
-  console.log(`F028_SWAP ${JSON.stringify({ killedAt: new Date(killedAt).toISOString(), old: baseline.leaderName, new: newLease.spec.holderIdentity, oldIp: baseline.leaderIp, newIp })}`);
+  await stopLeaseObserver();
+  const leaseObserved = [...leaseSamples].sort((a, b) => a.at - b.at);
+  // IR-12: SIGKILL 뒤에도 옛 보유자의 renewTime이 그대로인지(킬 뒤 갱신 0)
+  const oldAfterKill = leaseObserved.filter((s) => s.at > killedAt && s.holder === baseline.leaderName);
+  assert.ok(oldAfterKill.length > 0, '킬 뒤 옛 보유자 Lease 표본이 없다');
+  const renewedAfterKill = oldAfterKill.filter((s) => Number.isFinite(s.renewAtMs) && s.renewAtMs > killedAt);
+  assert.equal(renewedAfterKill.length, 0, `SIGKILL 뒤 옛 리더가 Lease를 갱신했다(${renewedAfterKill.map((s) => new Date(s.renewAtMs).toISOString()).join(', ')})`);
+  // IR-11: 마지막 갱신은 킬 전에 쓴 renewTime 가운데 최댓값이다(⑦ 시작의 낡은 Lease가 아니다)
+  const oldRenewals = leaseObserved.filter((s) => s.holder === baseline.leaderName && Number.isFinite(s.renewAtMs) && s.renewAtMs <= killedAt).map((s) => s.renewAtMs);
+  assert.ok(oldRenewals.length > 0, '옛 리더의 renewTime 표본이 없다');
+  const lastRenewAt = Math.max(...oldRenewals);
+  const leaseDurationMs = newLeaderSample.durationMs;
+  assert.ok(Number.isInteger(leaseDurationMs) && leaseDurationMs > 0, `Lease 기간을 읽지 못했다: ${leaseDurationMs}`);
+  assert.ok(Number.isFinite(newLeaderSample.acquireAtMs), `새 리더 acquireTime을 읽지 못했다: ${newLeaderSample.acquireAtMs}`);
+
+  swap = {
+    killedAt,
+    killExec: 'ok',
+    preServing: pre.serving,
+    oldPodName: oldPod.metadata.name,
+    newLease: newLeaderSample,
+    newLeader,
+    oldIp: baseline.leaderIp,
+    newIp,
+    leaseObserved,
+    lastRenewAt,
+    leaseDurationMs,
+    leaseExpiresAt: lastRenewAt + leaseDurationMs,
+    newLeaderObservedAt: newLeaderSample.at,
+    newLeaderAcquireAt: newLeaderSample.acquireAtMs,
+    oldAfterKillSamples: oldAfterKill.length,
+    oldRenewAfterKill: renewedAfterKill.length,
+  };
+  console.log(
+    `F028_SWAP ${JSON.stringify({ killedAt: new Date(killedAt).toISOString(), old: baseline.leaderName, new: newLeaderSample.holder, oldIp: baseline.leaderIp, newIp, lastRenewAt: new Date(lastRenewAt).toISOString(), newLeaderObservedAt: new Date(newLeaderSample.at).toISOString() })}`,
+  );
 });
 
-test('F028 ⑧ 교체 동안 serving 중복 0: 비감소·serving_log 최댓값=serving·새 첫 전진>옛 마지막 전진, Lease 만료→새 리더 ≤6초, kill→serving 재개 ≤21초', async () => {
+test('F028 ⑧ 교체 동안 serving 중복 0: 비감소·serving_log 최댓값=serving·새 첫 전진>옛 마지막 전진, Lease 만료→새 리더 ≤11초, kill→serving 재개 ≤27초', async () => {
   assert.ok(swap, '교체(⑦)가 없어 공백을 재지 않는다');
-  const newLeaderAt = Date.parse(swap.newLease.spec.acquireTime);
-  assert.ok(Number.isFinite(newLeaderAt), `새 리더 acquireTime을 읽지 못했다: ${swap.newLease.spec.acquireTime}`);
+  const newLeaderAt = swap.newLeaderAcquireAt;
+  assert.ok(Number.isFinite(newLeaderAt), `새 리더 acquireTime을 읽지 못했다: ${newLeaderAt}`);
   // 옛 리더의 마지막 전진: kill 전에 관측한 값과 새 리더가 잡기 전까지의 관측값 가운데 최댓값
   const oldLast = Math.max(swap.preServing, ...samples.filter((s) => s.at <= newLeaderAt).map((s) => s.serving));
   // 재개는 관측기 표본에서만 기다린다(수동 표본을 따로 만들지 않는다, RV-03). 처음 잡힌 전진 표본을 resumed로 쓴다
@@ -306,14 +429,10 @@ test('F028 ⑧ 교체 동안 serving 중복 0: 비감소·serving_log 최댓값=
   assert.equal(after[0].serving, resumed.serving, '처음 관측한 새 전진과 재개 값이 다르다');
   assert.ok(resumed.serving > oldLast, `새 리더 첫 전진(${resumed.serving})이 옛 리더 마지막(${oldLast})보다 크지 않다`);
 
-  // 시간: Lease 만료(마지막 갱신 + 15초)→새 리더 ≤5+1초, kill→새 리더 ≤15+5+1초, kill→serving 재개 ≤15+5+1초
-  const oldLease = swap.oldLease;
-  const newLease = swap.newLease;
-  const oldRenewAt = Date.parse(oldLease.spec.renewTime);
-  assert.ok(Number.isFinite(oldRenewAt), `옛 리더 renewTime을 읽지 못했다: ${oldLease.spec.renewTime}`);
-  const leaseExpiresAt = oldRenewAt + Number(oldLease.spec.leaseDurationSeconds) * 1_000;
+  // 시간: Lease 만료(마지막 갱신 + 15초)→새 리더 첫 관측 ≤ 관측 5 + 재시도 5 + 1초,
+  // kill→새 리더 ≤ Lease 15 + 관측 5 + 재시도 5 + 1초, kill→serving 재개 ≤ kill→새 리더 + 1초
   const killToLeaderMs = newLeaderAt - swap.killedAt;
-  const expiryToLeaderMs = newLeaderAt - leaseExpiresAt;
+  const expiryToLeaderMs = swap.newLeaderObservedAt - swap.leaseExpiresAt;
   const killToServingMs = resumed.at - swap.killedAt;
   assert.ok(killToLeaderMs >= 0, `새 리더 acquireTime이 kill보다 이르다(${killToLeaderMs}ms)`);
   assert.ok(killToLeaderMs <= KILL_TO_LEADER_MAX_MS, `kill→새 리더 ${killToLeaderMs}ms > ${KILL_TO_LEADER_MAX_MS}ms`);
@@ -328,26 +447,35 @@ test('F028 ⑧ 교체 동안 serving 중복 0: 비감소·serving_log 최댓값=
     namespace: NS,
     eventId: F028.eventId,
     oldLeader: baseline.leaderName,
-    newLeader: newLease.spec.holderIdentity,
+    newLeader: swap.newLease.holder,
     oldIp: swap.oldIp,
     newIp: swap.newIp,
     killedAt: new Date(swap.killedAt).toISOString(),
+    killExec: swap.killExec,
+    newLeaderFirstObservedAt: new Date(swap.newLeaderObservedAt).toISOString(),
     newLeaderAcquireAt: new Date(newLeaderAt).toISOString(),
-    oldLeaseRenewAt: new Date(oldRenewAt).toISOString(),
-    leaseExpiresAt: new Date(leaseExpiresAt).toISOString(),
+    lastRenewAt: new Date(swap.lastRenewAt).toISOString(),
+    leaseDurationMs: swap.leaseDurationMs,
+    leaseExpiresAt: new Date(swap.leaseExpiresAt).toISOString(),
     killToLeaderMs,
     expiryToLeaderMs,
     killToServingResumeMs: killToServingMs,
     oldServing: oldLast,
     firstNewServing: resumed.serving,
     samples: observed.length,
-    sampleIntervalMs: SAMPLE_MS,
+    sampleSleepMs: SAMPLE_MS,
+    sampleIntervalsMs: intervalStats(observed.map((s) => s.at)),
+    leaseSamples: swap.leaseObserved.length,
+    leaseSampleIntervalsMs: intervalStats(swap.leaseObserved.map((s) => s.at)),
+    oldAfterKillSamples: swap.oldAfterKillSamples,
+    oldRenewAfterKill: swap.oldRenewAfterKill,
     limitsMs: { killToLeader: KILL_TO_LEADER_MAX_MS, expiryToLeader: EXPIRY_TO_LEADER_MAX_MS, killToServing: KILL_TO_SERVING_MAX_MS },
     verdict: {
       servingNeverDecreased: true,
       servingLogEqualsServing: true,
       duplicateIncrements: 0,
-      leaseTransitions: Number(newLease.spec.leaseTransitions),
+      oldRenewAfterKill: swap.oldRenewAfterKill,
+      leaseTransitions: swap.newLease.transitions,
     },
   };
   console.log(`F028_MEASURE ${JSON.stringify(measure)}`);

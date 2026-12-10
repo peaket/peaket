@@ -1,33 +1,202 @@
 {
   "batch": "F-02-8",
-  "ranAt": "2026-12-10T03:04:53.903Z",
-  "cluster": "lane-obs-f028",
-  "namespace": "f028",
-  "eventId": "f028-swap",
-  "oldLeader": "admission-ctrl-6c68f9c86d-z2gp5",
-  "newLeader": "admission-ctrl-6c68f9c86d-psjrk",
-  "oldIp": "10.244.0.25",
-  "newIp": "10.244.0.24",
-  "killedAt": "2026-12-10T03:04:38.594Z",
-  "newLeaderAcquireAt": "2026-12-10T03:04:51.977Z",
-  "oldLeaseRenewAt": "2026-12-10T03:04:36.271Z",
-  "leaseExpiresAt": "2026-12-10T03:04:51.271Z",
-  "killToLeaderMs": 13383,
-  "expiryToLeaderMs": 706,
-  "killToServingResumeMs": 15043,
-  "oldServing": 5400,
-  "firstNewServing": 7000,
-  "samples": 26,
-  "sampleIntervalMs": 250,
-  "limitsMs": {
-    "killToLeader": 21000,
-    "expiryToLeader": 6000,
-    "killToServing": 21000
-  },
-  "verdict": {
-    "servingNeverDecreased": true,
-    "servingLogEqualsServing": true,
-    "duplicateIncrements": 0,
-    "leaseTransitions": 11
+  "method": "IR-11·12·14 반영: 리더 파드 프로세스에 SIGKILL(pidof node → kill -9), Lease renewTime을 250ms 목표로 계속 표본해 마지막 갱신+15초를 만료로 계산, 표본 실제 간격 기록",
+  "runs": [
+    {
+      "run": 1,
+      "ranAt": "2026-12-10T04:11:00.614Z",
+      "cluster": "lane-obs-f028",
+      "namespace": "f028",
+      "eventId": "f028-swap",
+      "oldLeader": "admission-ctrl-6c68f9c86d-qnxvx",
+      "newLeader": "admission-ctrl-6c68f9c86d-mxr6v",
+      "oldIp": "10.244.0.6",
+      "newIp": "10.244.0.7",
+      "killedAt": "2026-12-10T04:10:42.503Z",
+      "killExec": "ok",
+      "newLeaderFirstObservedAt": "2026-12-10T04:10:58.650Z",
+      "newLeaderAcquireAt": "2026-12-10T04:10:58.582Z",
+      "lastRenewAt": "2026-12-10T04:10:39.350Z",
+      "leaseDurationMs": 15000,
+      "leaseExpiresAt": "2026-12-10T04:10:54.350Z",
+      "killToLeaderMs": 16079,
+      "expiryToLeaderMs": 4300,
+      "killToServingResumeMs": 17847,
+      "oldServing": 5000,
+      "firstNewServing": 6600,
+      "samples": 19,
+      "sampleSleepMs": 250,
+      "sampleIntervalsMs": {
+        "count": 18,
+        "minMs": 813,
+        "medianMs": 906,
+        "meanMs": 1061,
+        "maxMs": 2267
+      },
+      "leaseSamples": 36,
+      "leaseSampleIntervalsMs": {
+        "count": 35,
+        "minMs": 0,
+        "medianMs": 555,
+        "meanMs": 517,
+        "maxMs": 1638
+      },
+      "oldAfterKillSamples": 32,
+      "oldRenewAfterKill": 0,
+      "limitsMs": {
+        "killToLeader": 26000,
+        "expiryToLeader": 11000,
+        "killToServing": 27000
+      },
+      "verdict": {
+        "servingNeverDecreased": true,
+        "servingLogEqualsServing": true,
+        "duplicateIncrements": 0,
+        "oldRenewAfterKill": 0,
+        "leaseTransitions": 2
+      }
+    },
+    {
+      "run": 2,
+      "ranAt": "2026-12-10T04:11:36.546Z",
+      "cluster": "lane-obs-f028",
+      "namespace": "f028",
+      "eventId": "f028-swap",
+      "oldLeader": "admission-ctrl-6c68f9c86d-mxr6v",
+      "newLeader": "admission-ctrl-6c68f9c86d-96ktm",
+      "oldIp": "10.244.0.7",
+      "newIp": "10.244.0.8",
+      "killedAt": "2026-12-10T04:11:19.601Z",
+      "killExec": "ok",
+      "newLeaderFirstObservedAt": "2026-12-10T04:11:34.712Z",
+      "newLeaderAcquireAt": "2026-12-10T04:11:34.235Z",
+      "lastRenewAt": "2026-12-10T04:11:18.636Z",
+      "leaseDurationMs": 15000,
+      "leaseExpiresAt": "2026-12-10T04:11:33.636Z",
+      "killToLeaderMs": 14634,
+      "expiryToLeaderMs": 1076,
+      "killToServingResumeMs": 14842,
+      "oldServing": 4800,
+      "firstNewServing": 5000,
+      "samples": 19,
+      "sampleSleepMs": 250,
+      "sampleIntervalsMs": {
+        "count": 18,
+        "minMs": 786,
+        "medianMs": 954,
+        "meanMs": 999,
+        "maxMs": 1843
+      },
+      "leaseSamples": 35,
+      "leaseSampleIntervalsMs": {
+        "count": 34,
+        "minMs": 0,
+        "medianMs": 551,
+        "meanMs": 500,
+        "maxMs": 1478
+      },
+      "oldAfterKillSamples": 31,
+      "oldRenewAfterKill": 0,
+      "limitsMs": {
+        "killToLeader": 26000,
+        "expiryToLeader": 11000,
+        "killToServing": 27000
+      },
+      "verdict": {
+        "servingNeverDecreased": true,
+        "servingLogEqualsServing": true,
+        "duplicateIncrements": 0,
+        "oldRenewAfterKill": 0,
+        "leaseTransitions": 3
+      }
+    },
+    {
+      "run": 3,
+      "ranAt": "2026-12-10T04:12:10.336Z",
+      "cluster": "lane-obs-f028",
+      "namespace": "f028",
+      "eventId": "f028-swap",
+      "oldLeader": "admission-ctrl-6c68f9c86d-96ktm",
+      "newLeader": "admission-ctrl-6c68f9c86d-jrj6c",
+      "oldIp": "10.244.0.8",
+      "newIp": "10.244.0.9",
+      "killedAt": "2026-12-10T04:11:52.814Z",
+      "killExec": "ok",
+      "newLeaderFirstObservedAt": "2026-12-10T04:12:08.264Z",
+      "newLeaderAcquireAt": "2026-12-10T04:12:07.761Z",
+      "lastRenewAt": "2026-12-10T04:11:49.268Z",
+      "leaseDurationMs": 15000,
+      "leaseExpiresAt": "2026-12-10T04:12:04.268Z",
+      "killToLeaderMs": 14947,
+      "expiryToLeaderMs": 3996,
+      "killToServingResumeMs": 17270,
+      "oldServing": 4800,
+      "firstNewServing": 7000,
+      "samples": 18,
+      "sampleSleepMs": 250,
+      "sampleIntervalsMs": {
+        "count": 17,
+        "minMs": 808,
+        "medianMs": 943,
+        "meanMs": 1095,
+        "maxMs": 2565
+      },
+      "leaseSamples": 33,
+      "leaseSampleIntervalsMs": {
+        "count": 32,
+        "minMs": 0,
+        "medianMs": 535,
+        "meanMs": 543,
+        "maxMs": 2215
+      },
+      "oldAfterKillSamples": 29,
+      "oldRenewAfterKill": 0,
+      "limitsMs": {
+        "killToLeader": 26000,
+        "expiryToLeader": 11000,
+        "killToServing": 27000
+      },
+      "verdict": {
+        "servingNeverDecreased": true,
+        "servingLogEqualsServing": true,
+        "duplicateIncrements": 0,
+        "oldRenewAfterKill": 0,
+        "leaseTransitions": 4
+      }
+    }
+  ],
+  "summary": {
+    "runs": 3,
+    "allPassed": true,
+    "killToLeaderMs": [
+      16079,
+      14634,
+      14947
+    ],
+    "expiryToLeaderMs": [
+      4300,
+      1076,
+      3996
+    ],
+    "killToServingResumeMs": [
+      17847,
+      14842,
+      17270
+    ],
+    "oldRenewAfterKill": [
+      0,
+      0,
+      0
+    ],
+    "sampleIntervalMedianMs": [
+      906,
+      954,
+      943
+    ],
+    "sampleIntervalMaxMs": [
+      2267,
+      1843,
+      2565
+    ]
   }
 }

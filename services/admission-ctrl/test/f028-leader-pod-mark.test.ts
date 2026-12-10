@@ -178,6 +178,65 @@ describe('F028 ④ 리더 파드 표시', () => {
     expect(JSON.parse(calls[1]!.body)).toEqual(RELEASE_WRITE);
   });
 
+  test('F028 ④ IR-13 리더 PATCH가 진행 중일 때 stop()이 해제 PATCH를 보내고 기다린다', async () => {
+    const calls: Call[] = [];
+    let leaderStarted!: () => void;
+    let releaseLeader!: () => void;
+    let releaseStarted!: () => void;
+    let releaseRelease!: () => void;
+    const leaderStartedP = new Promise<void>((r) => {
+      leaderStarted = r;
+    });
+    const leaderGate = new Promise<void>((r) => {
+      releaseLeader = r;
+    });
+    const releaseStartedP = new Promise<void>((r) => {
+      releaseStarted = r;
+    });
+    const releaseGate = new Promise<void>((r) => {
+      releaseRelease = r;
+    });
+    const mark = new LeaderPodMark({
+      env: BASE_ENV,
+      readFile,
+      sleep: async () => undefined,
+      request: async (req: RequestArg) => {
+        calls.push(callOf(req));
+        if (calls.length === 1) {
+          leaderStarted();
+          await leaderGate;
+        } else if (calls.length === 2) {
+          releaseStarted();
+          await releaseGate;
+        }
+        return { statusCode: 200 };
+      },
+    });
+
+    const leading = mark.leaderChanged(true);
+    await leaderStartedP;
+    // elector.stop()이 부르는 해제 요청. 아직 리더 PATCH가 진행 중이라 차례를 기다린다
+    const releasing = mark.leaderChanged(false);
+    let stopped = false;
+    const stopping = mark.stop().then(() => {
+      stopped = true;
+    });
+
+    releaseLeader();
+    await leading;
+    // 고친 구현은 여기서 해제 PATCH를 시작한다. 리뷰 전 구현은 #stopping이 먼저 서서 해제를 건너뛴다
+    const firstSettled = await Promise.race([releaseStartedP.then(() => 'release'), stopping.then(() => 'stop')]);
+    expect(firstSettled).toBe('release');
+    expect(stopped).toBe(false);
+
+    releaseRelease();
+    await Promise.all([releasing, stopping]);
+    expect(stopped).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.method).toBe('PATCH');
+    expect(JSON.parse(calls[1]!.body)).toEqual(RELEASE_WRITE);
+  });
+
   test('F028 ④ PEAKET_LEADER_POD_MARK가 없으면 아무것도 하지 않는다(플래그 없는 기존 배포)', async () => {
     const h = make({ env: { PEAKET_LEADER_POD_MARK: undefined } });
     expect(h.mark.enabled).toBe(false);
