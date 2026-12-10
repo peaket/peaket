@@ -558,6 +558,32 @@ test('DT32_실제build-image.yml은_재사용워크플로이고_빌드잡은플�
   assert.ok(steps.some((s) => /^actions\/upload-artifact@/.test(s.uses ?? '')), '묶음과 다이제스트를 잡 산출물로 남긴다');
 });
 
+test('RELEASE-1.0.0 이미지 게시는 develop/main 푸시만 하고 릴리스 가지 푸시는 빌드만 한다', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
+  const ci = YAML.parse(readFileSync(join(REPO, '.github', 'workflows', 'ci.yml'), 'utf8'));
+  const image = ci.jobs?.image;
+  assert.ok(image, 'ci.yml image 잡');
+  assert.equal(image.uses, './.github/workflows/build-image.yml');
+  const publish = String(image.with?.publish ?? '');
+  assert.match(publish, /github\.event_name == 'push'/);
+  assert.match(publish, /github\.ref == 'refs\/heads\/develop'/);
+  assert.match(publish, /github\.ref == 'refs\/heads\/main'/);
+  assert.doesNotMatch(publish, /release\//, '릴리스 가지 푸시에서는 게시하지 않는다');
+
+  const build = YAML.parse(readFileSync(join(REPO, '.github', 'workflows', 'build-image.yml'), 'utf8'));
+  const input = build.on?.workflow_call?.inputs?.publish;
+  assert.equal(input?.type, 'boolean');
+  assert.equal(input?.default, false);
+  assert.match(String(build.jobs?.publish?.if ?? ''), /inputs\.publish/);
+});
+
+test('RELEASE-1.0.0 ci.yml image 잡은 publish 입력을 넘기고 build-image.yml은 그 입력으로만 게시한다', () => {
+  const ci = readFileSync(join(REPO, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(ci, /publish:\s*\$\{\{ github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/develop' \|\| github\.ref == 'refs\/heads\/main'\) \}\}/);
+  const build = readFileSync(join(REPO, '.github', 'workflows', 'build-image.yml'), 'utf8');
+  assert.match(build, /publish:\n\s+description:[^\n]*\n\s+type: boolean\n\s+default: false/);
+  assert.match(build, /if: \$\{\{ !cancelled\(\) && inputs\.publish \}\}/);
+});
+
 test('DT32_빌드잡이_다른잡뒤에있어도_그위반을잡는다', () => {
   // 게시 잡을 앞에, 위반이 있는 빌드 잡을 뒤에 둔다(첫 잡만 보는 검사를 잡는다)
   const publishFirst = (text) => text.replace('jobs:\n', `jobs:\n${PUBLISH_JOB}`);
@@ -611,7 +637,8 @@ test('BSL050_실제ci.yml_잡image는_범위image일때_이미지넷을build-ima
   assert.match(cond, /needs\.changes\.outputs\.image\s*==\s*'true'/, cond);
   assert.match(cond, /needs\.changes\.result\s*!=\s*'success'/, cond);
   assert.equal(job.uses, './.github/workflows/build-image.yml');
-  // 부르는 잡은 게시 잡이 요구하는 권한을 그대로 덮는다. 게시 잡은 출시·핫픽스 ref에서만 돌고, 빌드 잡은 자기 권한(contents: read)만 쓴다(BAS-020)
+  // 부르는 잡은 게시 잡이 요구하는 권한을 그대로 덮는다. 게시는 develop/main 푸시에서만 켜고(RELEASE-1.0.0),
+  // 릴리스·핫픽스 가지 푸시는 publish=false로 빌드만 한다. 빌드 잡은 자기 권한(contents: read)만 쓴다(BAS-020)
   assert.deepEqual(job.permissions, { contents: 'read', 'id-token': 'write', packages: 'write', attestations: 'write' });
   assert.equal(JSON.stringify(job.secrets ?? null).includes('inherit'), false, '비밀을 물려주지 않는다');
   // 이미지 넷(한 프로세스 합본은 BUILD_ORDER PRF-215, docs/devops.md §3.1): 행렬 조합마다 build-image.yml의 Dockerfile 입력을 채워 본다
@@ -620,8 +647,13 @@ test('BSL050_실제ci.yml_잡image는_범위image일때_이미지넷을build-ima
   assert.ok(dockerKey, `with에 Dockerfile 입력이 없다: ${Object.keys(job.with ?? {})}`);
   const dockerfiles = combos.map((c) => fillMatrix(job.with[dockerKey], c)).sort();
   assert.deepEqual(dockerfiles, ['packages/platform/template/Dockerfile', 'services/bundle/Dockerfile', 'services/inv-forensics/Dockerfile', 'services/ops-svc/Dockerfile', 'services/pg-simulator/Dockerfile', 'services/v0-monolith/Dockerfile']);
-  // 올리기를 켜는 입력이 없다
-  assert.equal(Object.entries(job.with).some(([k, v]) => /push|publish|registry/i.test(k) && String(v) !== 'false'), false, JSON.stringify(job.with));
+  // 올리기는 develop/main 푸시에서만 켠다(릴리스·핫픽스 가지 푸시는 빌드만).
+  const publish = String(job.with?.publish ?? '');
+  assert.match(publish, /github\.event_name == 'push'/);
+  assert.match(publish, /github\.ref == 'refs\/heads\/develop'/);
+  assert.match(publish, /github\.ref == 'refs\/heads\/main'/);
+  assert.doesNotMatch(publish, /release\//, '릴리스 가지 푸시에서는 게시하지 않는다');
+  assert.equal(Object.entries(job.with).some(([k]) => /push|registry/i.test(k)), false, JSON.stringify(job.with));
   // 필수 검사(ci-summary)가 이 잡을 기다린다
   assert.ok([doc.jobs['ci-summary'].needs].flat().includes('image'), 'ci-summary.needs에 image');
 });

@@ -18,6 +18,10 @@ on:
         description: 이미지 이름(소문자·숫자·.·_·-, 산출물 이름에 쓴다)
         type: string
         required: true
+      publish:
+        description: develop/main 푸시에서 이미지 인덱스·SBOM·서명·출처 증명을 게시한다(릴리스·핫픽스 가지 푸시는 빌드만)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -81,9 +85,10 @@ jobs:
   # 게시 잡(BAS-020, D-T32 ①): 저장소 코드를 체크아웃하지 않고 빌드 산출물만 쓴다. 서명 신원·레지스트리 쓰기·출처 증명 권한은 이 잡만 받는다.
   publish:
     needs: build
-    # 출시·핫픽스 가지의 후보 빌드만 게시·서명한다(develop·PR 빌드는 푸시 없이 빌드만, docs/devops.md §3.2·§4.2).
-    # release 환경의 보호 규칙(필수 검토자)이 한 번 더 막는다: ci.yml이 부르는 쪽 권한을 덮어도 PR에서는 이 잡이 승인 없이 돌지 않는다
-    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/')) }}
+    # 게시는 ci.yml이 publish=true로 부른 develop/main 푸시에서만 한다. 릴리스·핫픽스 가지 푸시와 PR은
+    # 빌드만 한다(릴리스 가지 첫 푸시의 GHCR 403을 피하고, 이미지 게시는 main 병합 뒤 CI가 맡는다).
+    # release 환경의 보호 규칙이 한 번 더 막고, PR에서는 이 잡이 승인 없이 돌지 않는다.
+    if: ${{ !cancelled() && inputs.publish }}
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 30
