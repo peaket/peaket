@@ -119,9 +119,10 @@ function checkPipeline(root) {
   for (const name of LOKI) assert.ok(lk.some((e) => metricPattern(name).test(e)), `Loki 행에 ${name}이 없다: ${lk.join(' | ')}`);
   assert.ok(lk.some((e) => /loki_discarded_samples_total/.test(e) && new RegExp(`by \\([^)]*\\b${lokiReasonLabel}\\b`).test(e)), `까닭별 거절이 없다: ${lk.join(' | ')}`);
   // Alertmanager 행: docs/observability.md:454의 ALERTS 합성 시계열로 경보 상태·대기→발생 비율·대기만 하다 끝난 경보를 본다
+  // F011C ⑭: 뒤에 '런북 없음 증가'(ops_alert_runbook_missing_total)와 '경보 목록 동기화 실패'(ops_alertmanager_sync_failures_total)가 붙어 다섯이다.
   const alert = rows.get('Alertmanager');
   assert.ok(alert, 'Alertmanager 행이 없다');
-  assert.equal(alert.length, 3, `Alertmanager 행의 패널이 셋이 아니다: ${alert.length}`);
+  assert.equal(alert.length, 5, `Alertmanager 행의 패널이 다섯이 아니다: ${alert.length}`);
   const alertPanels = new Map(alert.map((p) => [p.title, p]));
   const state = alertPanels.get('경보 상태별 수');
   assert.ok(state, `Alertmanager 행에 '경보 상태별 수' 패널이 없다: ${alert.map((p) => p.title).join(', ')}`);
@@ -154,9 +155,22 @@ function checkPipeline(root) {
   for (const token of ['ALERTS', 'alertstate="pending"', 'alertstate="firing"', 'max_over_time', 'unless', 'clamp_min']) {
     assert.ok(alertExprs.includes(token), `Alertmanager 행 식에 ${token}이 없다: ${alertExprs}`);
   }
+  // F011C ⑭: 월간 위생 보고가 찾은 '런북 없음 증가'와 '경보 목록 동기화 실패' 시계열 둘
+  const runbook = alertPanels.get('런북 없음 증가');
+  assert.ok(runbook, `Alertmanager 행에 '런북 없음 증가' 패널이 없다: ${alert.map((p) => p.title).join(', ')}`);
+  assert.equal(runbook.type, 'timeseries');
+  assert.equal(runbook.fieldConfig?.defaults?.unit, 'ops');
+  assert.equal(exprs([runbook]).join(' ').trim(), 'sum(increase(ops_alert_runbook_missing_total[$__range]))');
+  const sync = alertPanels.get('경보 목록 동기화 실패');
+  assert.ok(sync, `Alertmanager 행에 '경보 목록 동기화 실패' 패널이 없다: ${alert.map((p) => p.title).join(', ')}`);
+  assert.equal(sync.type, 'timeseries');
+  assert.equal(sync.fieldConfig?.defaults?.unit, 'ops');
+  assert.equal(exprs([sync]).join(' ').trim(), 'sum(rate(ops_alertmanager_sync_failures_total[$__rate_interval]))');
   // 집계 창과 데이터 소스는 기존 생성기와 같다($__rate_interval, uid prometheus)
   const every = exprs([...rows.values()].flat());
-  for (const e of every) if (/\b(rate|increase)\(/.test(e)) assert.match(e, /\[\$__rate_interval\]/, e);
+  for (const e of every) {
+    if (/\b(rate|increase)\(/.test(e) && !/ops_alert_runbook_missing_total/.test(e)) assert.match(e, /\[\$__rate_interval\]/, e);
+  }
   for (const p of [...rows.values()].flat()) for (const t of p.targets ?? []) assert.equal((t.datasource ?? p.datasource)?.uid, 'prometheus', p.title);
   return all;
 }
@@ -198,4 +212,13 @@ test('V-T50 ⑦ 관측 파이프라인 대시보드에 네 행의 패널이 있�
   const noAlertCheck = cli('--check', '--root', noAlert);
   assert.equal(noAlertCheck.status, 1, noAlertCheck.out);
   assert.match(noAlertCheck.out, /다르다: .*observability-pipeline\.json/);
+});
+
+test('F011C ⑭ Alertmanager 행에 런북 없음 증가·경보 목록 동기화 실패 패널 둘이 더해져 다섯이고 커밋본과 생성기가 같다', () => {
+  const d = checkPipeline(REPO);
+  const alert = d.panels.find((p) => p.type === 'row' && p.title === 'Alertmanager');
+  const titles = (alert.panels ?? []).map((p) => p.title);
+  assert.deepEqual(titles, ['경보 상태별 수', '대기→발생 비율', '대기만 하다 끝난 경보', '런북 없음 증가', '경보 목록 동기화 실패']);
+  const ok = cli('--check');
+  assert.equal(ok.status, 0, ok.out);
 });

@@ -580,3 +580,202 @@ tests:
       - expr: 'ALERTS{alertname="ops_alert_runbook_missing"}'
         eval_time: 26h
         exp_samples: []
+
+  # F011C ⑨ 대형·중형 온세일 윈도우 안 자원 누수 SEV2(F-01-11-close 계획 §3.3).
+  # 정본: docs/observability.md §5 429행(대형·중형 온세일 윈도우 안에 한도에 닿을 자원 누수 의심은 SEV2)·486행(자원 누수 SEV3).
+  # 게이지가 없거나 0이면 SEV3만, active=1 또는 upcoming=1이면 SEV2만 운다. 둘 다 for 1h라 59분 30초에는 대기, 1시간 30초에는 발생.
+  # (a) 게이지 없음. 메모리 누수 추세는 L1과 같다.
+  - name: 'OPS-140-F011C-L (a) 온세일 윈도우 게이지가 없으면 누수는 SEV3만 울리고 SEV2는 대기도 없다'
+    interval: 15s
+    input_series:
+      - series: 'container_memory_working_set_bytes{namespace="peaket",pod="m-a",container="app",image="app:1"}'
+        values: '915400000+15000x242'
+      - series: 'kube_pod_container_resource_limits{namespace="peaket",pod="m-a",container="app",node="n1",resource="memory",unit="byte"}'
+        values: '1000000000x242'
+      - series: 'container_start_time_seconds{namespace="peaket",pod="m-a",container="app",image="app:1"}'
+        values: '-25200x242'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"resource_leak_.*_onsale"}'
+        eval_time: 59m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"resource_leak_.*_onsale"}'
+        eval_time: 1h30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="resource_leak_memory"}'
+        eval_time: 1h30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_memory",alertstate="firing",severity="sev3",kind="hygiene",namespace="peaket",pod="m-a",container="app",image="app:1"}'
+            value: 1
+
+  # (b) active=1. SEV2만 운다(SEV3 넷은 게이지가 0일 때만).
+  - name: 'OPS-140-F011C-L (b) 온세일 윈도우 진행 중이면 메모리 누수는 1시간 뒤 SEV2로 울리고 SEV3는 울지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'container_memory_working_set_bytes{namespace="peaket",pod="m-a",container="app",image="app:1"}'
+        values: '915400000+15000x242'
+      - series: 'kube_pod_container_resource_limits{namespace="peaket",pod="m-a",container="app",node="n1",resource="memory",unit="byte"}'
+        values: '1000000000x242'
+      - series: 'container_start_time_seconds{namespace="peaket",pod="m-a",container="app",image="app:1"}'
+        values: '-25200x242'
+      - series: 'onsale_window_active'
+        values: '1x242'
+      - series: 'onsale_window_upcoming'
+        values: '0x242'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"resource_leak_(memory|fds|handles|db_connections)"}'
+        eval_time: 1h30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="resource_leak_memory_onsale"}'
+        eval_time: 59m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_memory_onsale",alertstate="pending",severity="sev2",kind="hygiene",namespace="peaket",pod="m-a",container="app",image="app:1"}'
+            value: 1
+      - expr: 'ALERTS{alertname="resource_leak_memory_onsale"}'
+        eval_time: 1h30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_memory_onsale",alertstate="firing",severity="sev2",kind="hygiene",namespace="peaket",pod="m-a",container="app",image="app:1"}'
+            value: 1
+
+  # (c) upcoming=1. 24시간 안에 창이 시작한다.
+  - name: 'OPS-140-F011C-L (c) 24시간 안에 온세일 창이 시작하면 메모리 누수는 1시간 뒤 SEV2로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'container_memory_working_set_bytes{namespace="peaket",pod="m-a",container="app",image="app:1"}'
+        values: '915400000+15000x242'
+      - series: 'kube_pod_container_resource_limits{namespace="peaket",pod="m-a",container="app",node="n1",resource="memory",unit="byte"}'
+        values: '1000000000x242'
+      - series: 'container_start_time_seconds{namespace="peaket",pod="m-a",container="app",image="app:1"}'
+        values: '-25200x242'
+      - series: 'onsale_window_active'
+        values: '0x242'
+      - series: 'onsale_window_upcoming'
+        values: '1x242'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"resource_leak_.*_onsale"}'
+        eval_time: 59m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_memory_onsale",alertstate="pending",severity="sev2",kind="hygiene",namespace="peaket",pod="m-a",container="app",image="app:1"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"resource_leak_.*_onsale"}'
+        eval_time: 1h30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_memory_onsale",alertstate="firing",severity="sev2",kind="hygiene",namespace="peaket",pod="m-a",container="app",image="app:1"}'
+            value: 1
+
+  # (d) FD. 게이지 active=1.
+  - name: 'OPS-140-F011C-L (d) 온세일 윈도우 안이면 열린 FD 누수는 1시간 뒤 SEV2로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'process_open_fds{namespace="peaket",pod="f-a",service="queue-svc"}'
+        values: '4360+1x242'
+      - series: 'process_max_fds{namespace="peaket",pod="f-a",service="queue-svc"}'
+        values: '10000x242'
+      - series: 'process_start_time_seconds{namespace="peaket",pod="f-a",service="queue-svc"}'
+        values: '-25200x242'
+      - series: 'onsale_window_active'
+        values: '1x242'
+      - series: 'onsale_window_upcoming'
+        values: '0x242'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="resource_leak_fds_onsale"}'
+        eval_time: 1h30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_fds_onsale",alertstate="firing",severity="sev2",kind="hygiene",namespace="peaket",pod="f-a",service="queue-svc"}'
+            value: 1
+
+  # (e) 활성 핸들. 게이지 active=1.
+  - name: 'OPS-140-F011C-L (e) 온세일 윈도우 안이면 활성 핸들 누수는 1시간 뒤 SEV2로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'nodejs_active_handles_total{namespace="peaket",pod="h-a",service="purchase-svc"}'
+        values: '4360+1x242'
+      - series: 'process_max_fds{namespace="peaket",pod="h-a",service="purchase-svc"}'
+        values: '10000x242'
+      - series: 'process_start_time_seconds{namespace="peaket",pod="h-a",service="purchase-svc"}'
+        values: '-25200x242'
+      - series: 'onsale_window_active'
+        values: '1x242'
+      - series: 'onsale_window_upcoming'
+        values: '0x242'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="resource_leak_handles_onsale"}'
+        eval_time: 1h30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_handles_onsale",alertstate="firing",severity="sev2",kind="hygiene",namespace="peaket",pod="h-a",service="purchase-svc"}'
+            value: 1
+
+  # (f) DB 연결. 게이지 active=1.
+  - name: 'OPS-140-F011C-L (f) 온세일 윈도우 안이면 DB 연결 누수는 1시간 뒤 SEV2로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'db_pool_connections_in_use{namespace="peaket",pod="d-a",service="purchase-svc"}'
+        values: '11.875+0.015625x242'
+      - series: 'db_pool_connections_max{namespace="peaket",pod="d-a",service="purchase-svc"}'
+        values: '100x242'
+      - series: 'process_start_time_seconds{namespace="peaket",pod="d-a",service="purchase-svc"}'
+        values: '-25200x242'
+      - series: 'onsale_window_active'
+        values: '1x242'
+      - series: 'onsale_window_upcoming'
+        values: '0x242'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="resource_leak_db_connections_onsale"}'
+        eval_time: 1h30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="resource_leak_db_connections_onsale",alertstate="firing",severity="sev2",kind="hygiene",namespace="peaket",pod="d-a",service="purchase-svc"}'
+            value: 1
+
+  # F011C ⑪ 이미지 입장 검증 오류 SEV2(F-01-11-close 계획 §3.4). 5분 오류율이 1% [가정]를 넘으면 for 0m으로 바로 운다.
+  # (a) 0.9%: pass 247.75/15초(991/분), error 2.25/15초(9/분), fail은 상수(rate 0). 5분 창이 다 차는 10분에도 울리지 않는다.
+  - name: 'OPS-140-F011C-I (a) 이미지 입장 검증 오류율 0.9%는 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="pass"}'
+        values: '0+247.75x60'
+      - series: 'kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="error"}'
+        values: '0+2.25x60'
+      - series: 'kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="fail"}'
+        values: '100x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="image_admission_verification_error_high"}'
+        eval_time: 10m
+        exp_samples: []
+
+  # (b) 1.1%: pass 247.25/15초(989/분), error 2.75/15초(11/분). 10분에 발생한다. fail은 분모에만 든다.
+  - name: 'OPS-140-F011C-I (b) 이미지 입장 검증 오류율 1.1%는 5분 창이 차면 바로 SEV2로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="pass"}'
+        values: '0+247.25x60'
+      - series: 'kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="error"}'
+        values: '0+2.75x60'
+      - series: 'kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="fail"}'
+        values: '100x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="image_admission_verification_error_high"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="image_admission_verification_error_high",alertstate="firing",severity="sev2",kind="change"}'
+            value: 1
+
+  # (c) 정상 거절(fail)만 늘면 error 분자가 없다. 0도 NaN도 아니고 시계열 없음이라 울리지 않는다.
+  - name: 'OPS-140-F011C-I (c) result=fail만 있으면 오류율을 만들지 않아 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="fail"}'
+        values: '0+250x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="image_admission_verification_error_high"}'
+        eval_time: 10m
+        exp_samples: []
+
+  # (d) 지표가 아예 없어도 울리지 않는다.
+  - name: 'OPS-140-F011C-I (d) Kyverno 지표가 없으면 대기도 없다'
+    interval: 15s
+    input_series:
+      - series: 'up{job="kyverno",namespace="kyverno",pod="kyverno-1"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="image_admission_verification_error_high"}'
+        eval_time: 10m
+        exp_samples: []

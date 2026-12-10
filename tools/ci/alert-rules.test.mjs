@@ -144,7 +144,9 @@ const OPS_ALERTS = [
   ['security_incident_duty_breached', 'sev2', 'legal', '0m', ['security_incident_duty_breached_total', '> 0']],
   // F-01-11-s2(OPS-140): 정비·보존 지표 경보 셋(docs/observability.md §5 '정비 잡이 날마다 돌고…')
   ['maintenance_retention_incomplete', 'sev3', 'hygiene', '2h', ['maintenance_retention_incomplete == 1']],
-  ['maintenance_retention_overdue', 'sev2', 'legal', '5m', ['maintenance_retention_overdue_seconds', '> 5 * 24 * 3600']],
+  ['maintenance_retention_overdue', 'sev2', 'legal', '5m', ['maintenance_retention_overdue_seconds', 'table!="ops_alert_record"', '> 5 * 24 * 3600']],
+  // F-01-11-close(F011C ③): 경보 기록 표는 법정 보존이 아니라 13개월 위생 보존이라 legal 규칙에서 빼고 sev3·hygiene으로 따로 본다
+  ['ops_alert_record_retention_overdue', 'sev3', 'hygiene', '5m', ['maintenance_retention_overdue_seconds{table="ops_alert_record"}', '> 5 * 24 * 3600']],
   ['maintenance_partitions_ahead_low', 'sev2', 'hygiene', '10m', ['partitions_ahead', '< 2']],
   // F-01-11-s3(OPS-140): 정비 일의 침묵(stale·실패·absent) 다섯. stale은 리더 join으로 옛 복제의 series를 거른다
   ['maintenance_task_stale', 'sev2', 'hygiene', '5m', ['maintenance_task_last_success_timestamp_seconds', 'and on(instance, service)', 'outbox_relay_is_leader == 1', '> 26 * 3600']],
@@ -254,7 +256,8 @@ test('OPS-140-S2-A4 정비 경보 셋은 정본 이름·라벨·for를 쓰고 �
   };
   const want = [
     ['maintenance_retention_incomplete', 'sev3', 'hygiene', '2h', 'maintenance_retention_incomplete == 1'],
-    ['maintenance_retention_overdue', 'sev2', 'legal', '5m', 'maintenance_retention_overdue_seconds > 5 * 24 * 3600'],
+    // F011C ③: 경보 기록 표는 13개월 위생 보존이라 법정 지연(legal) 규칙에서 뺀다(table!="ops_alert_record")
+    ['maintenance_retention_overdue', 'sev2', 'legal', '5m', 'maintenance_retention_overdue_seconds{table!="ops_alert_record"} > 5 * 24 * 3600'],
     ['maintenance_partitions_ahead_low', 'sev2', 'hygiene', '10m', 'partitions_ahead < 2'],
   ];
   for (const [name, severity, kind, forValue, expr] of want) {
@@ -284,6 +287,7 @@ test('OPS-140-S3-A4 정비 stale·실패·absent 경보 다섯은 계획의 이�
     [
       'maintenance_retention_incomplete',
       'maintenance_retention_overdue',
+      'ops_alert_record_retention_overdue',
       'maintenance_partitions_ahead_low',
       'maintenance_task_stale',
       'maintenance_task_failures',
@@ -291,10 +295,10 @@ test('OPS-140-S3-A4 정비 stale·실패·absent 경보 다섯은 계획의 이�
       'maintenance_retention_overdue_absent',
       'maintenance_partitions_ahead_absent',
     ],
-    'ops-100-maintenance: 경보 이름·차례(S2 셋 뒤에 S3 다섯)',
+    'ops-100-maintenance: 경보 이름·차례(S2 셋, F011C 새 규칙 하나, S3 다섯)',
   );
   const alerts = groups.flatMap((g) => g.rules ?? []).filter((r) => r.alert);
-  assert.equal(alerts.length, 46, '경보 수');
+  assert.equal(alerts.length, 47, '경보 수');
   const by = (name) => {
     const hits = alerts.filter((r) => r.alert === name);
     assert.equal(hits.length, 1, `${name}이 하나가 아니다(${hits.length})`);
@@ -348,6 +352,39 @@ test('OPS-140-S3-A4 정비 stale·실패·absent 경보 다섯은 계획의 이�
   assert.match(String(stale.expr), /outbox_relay_is_leader/, 'stale 식에 리더 지표가 없다');
   assert.match(String(stale.expr), /on\(instance, service\)/, 'stale 식에 on(instance, service) join이 없다');
   assert.doesNotMatch(readFileSync(OPS_FILE, 'utf8'), /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
+});
+
+// ---------------------------------------------------------------------------
+// F011C ③ 경보 기록 표 13개월 보존의 지연 경보(F-01-11-close 계획 §3.1·§4).
+// 정본: docs/data.md ops_alert_record(received_at 13개월 뒤 정비 시간에 지운다), docs/observability.md §5 '정비 잡이 날마다 돌고…'.
+// 기존 maintenance_retention_overdue(legal, 5일)에서 이 표를 빼고, ops_alert_record_retention_overdue(sev3·hygiene, 5일)를 더한다.
+// ---------------------------------------------------------------------------
+test('F011C ③ ops_alert_record 지우기 지연은 sev3·hygiene·5m이고 기존 legal 지연 규칙은 이 표를 뺐다', () => {
+  const groups = opsGroups();
+  const maintenance = groups.find((g) => g.name === 'ops-100-maintenance');
+  assert.ok(maintenance, '묶음 ops-100-maintenance이 없다');
+  const alerts = maintenance.rules ?? [];
+  const by = (name) => {
+    const hits = alerts.filter((r) => r.alert === name);
+    assert.equal(hits.length, 1, `${name}이 하나가 아니다(${hits.length})`);
+    return hits[0];
+  };
+  const squashed = (r) => String(r.expr).replace(/\s+/g, ' ').trim();
+  const legal = by('maintenance_retention_overdue');
+  assert.equal(String(legal.expr).replace(/\s+/g, ''), 'maintenance_retention_overdue_seconds{table!="ops_alert_record"}>5*24*3600', '법정 지연 규칙에서 경보 기록 표를 뺀다');
+  const own = by('ops_alert_record_retention_overdue');
+  assert.deepEqual(own.labels, { severity: 'sev3', kind: 'hygiene' }, '라벨');
+  assert.equal(String(own.for), '5m', 'for');
+  assert.equal(squashed(own), 'maintenance_retention_overdue_seconds{table="ops_alert_record"} > 5 * 24 * 3600', '식');
+  for (const key of ['summary', 'runbook_url', 'dashboard_url']) assert.ok(String(own.annotations?.[key] ?? '').trim() !== '', `주석 ${key}`);
+  assert.match(own.annotations.runbook_url, /^https:\/\/github\.com\/peaket\/peaket\/blob\/develop\/docs\//);
+  // 표 이름은 원천 지표 라벨로 실리지만 주석 틀은 service만 읽는다(정본 §8 허용 라벨)
+  for (const [key, value] of Object.entries(own.annotations ?? {})) {
+    assert.doesNotMatch(String(value), /\$labels\.table\b/, `주석 ${key}가 $labels.table을 쓴다`);
+    const refs = [...String(value).matchAll(/(?:\$labels|\.Labels)\.([A-Za-z_]\w*)/g)].map((m) => m[1]);
+    for (const label of refs) assert.equal(label, 'service', `주석 ${key}가 $labels.${label}을 쓴다`);
+  }
+  assert.match(own.annotations.summary, /\$labels\.service\b/);
 });
 
 // ---------------------------------------------------------------------------
@@ -607,6 +644,9 @@ const OPS140_LEAK = [
   ['resource_leak_handles', 'nodejs_active_handles_total'],
   ['resource_leak_db_connections', 'db_pool_connections_in_use'],
 ];
+/** F-01-11-close(F011C ⑩): 대형·중형 온세일 윈도우 안에서 같은 추세면 SEV2로 올린 넷(이름 = 기존 이름 + _onsale) */
+const OPS140_LEAK_ONSALE = OPS140_LEAK.map(([name]) => `${name}_onsale`);
+const OPS140_IMAGE = 'image_admission_verification_error_high';
 const squash = (s) => String(s).replace(/\s+/g, '');
 
 function ops140Groups() {
@@ -630,11 +670,11 @@ function ops140Groups() {
 /** 주석 틀이 읽는 $labels 이름들 */
 const labelRefs = (r) => Object.values(r.annotations ?? {}).flatMap((v) => [...String(v).matchAll(/(?:\$labels|\.Labels)\.([A-Za-z_]\w*)/g)].map((m) => m[1]));
 
-test('OPS-140-S4-A1 ① ops-140.yaml은 묶음 ops-140-flow·ops-140-leak(30초)과 경보 여덟이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
+test('OPS-140-S4-A1 ① ops-140.yaml은 묶음 ops-140-flow·ops-140-leak(30초)과 경보 열둘이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
   const [flow, leak] = ops140Groups();
   assert.deepEqual((flow.rules ?? []).map((r) => r.alert).sort(), [...OPS140_ONSALE.map(([n]) => n), ...OPS140_OFFPEAK.map(([n]) => n)].sort(), 'flow 경보 이름');
-  assert.deepEqual((leak.rules ?? []).map((r) => r.alert).sort(), OPS140_LEAK.map(([n]) => n).sort(), 'leak 경보 이름');
-  const mine = new Set([...OPS140_ONSALE, ...OPS140_OFFPEAK, ...OPS140_LEAK].map(([n]) => n));
+  assert.deepEqual((leak.rules ?? []).map((r) => r.alert).sort(), [...OPS140_LEAK.map(([n]) => n), ...OPS140_LEAK_ONSALE].sort(), 'leak 경보 이름');
+  const mine = new Set([...OPS140_ONSALE.map(([n]) => n), ...OPS140_OFFPEAK.map(([n]) => n), ...OPS140_LEAK.map(([n]) => n), ...OPS140_LEAK_ONSALE]);
   for (const dir of RULE_DIRS) {
     const abs = join(REPO, 'deploy', 'platform', 'observability', dir);
     if (!existsSync(abs)) continue;
@@ -737,15 +777,25 @@ const OBS_DOC = 'https://github.com/peaket/peaket/blob/develop/docs/observabilit
 /** 관측 파이프라인 대시보드(deploy/local/dashboards/platform/observability-pipeline.json uid) */
 const OBS_PIPELINE = '/d/peaket-observability-pipeline';
 
-test('OPS-140-S5-A1 ① ops-140.yaml은 묶음 셋(ops-140-flow·ops-140-leak·ops-140-hygiene, 30초)이고 경보 아홉의 이름이 다른 규칙 파일과 겹치지 않는다', () => {
+test('OPS-140-S5-A1 ① ops-140.yaml은 묶음 넷(ops-140-flow·ops-140-leak·ops-140-hygiene·ops-140-image, 30초)이고 경보 열넷의 이름이 다른 규칙 파일과 겹치지 않는다', () => {
   const groups = ops140Groups();
-  assert.deepEqual(groups.map((g) => g.name), ['ops-140-flow', 'ops-140-leak', 'ops-140-hygiene'], '묶음 셋과 차례');
+  assert.deepEqual(groups.map((g) => g.name), ['ops-140-flow', 'ops-140-leak', 'ops-140-hygiene', 'ops-140-image'], '묶음 넷과 차례');
   const hygiene = groups[2];
   assert.equal(String(hygiene.interval), '30s');
   assert.deepEqual((hygiene.rules ?? []).map((r) => r.alert), [OPS140_HYGIENE], 'hygiene 묶음의 규칙');
+  const image = groups[3];
+  assert.equal(String(image.interval), '30s');
+  assert.deepEqual((image.rules ?? []).map((r) => r.alert), [OPS140_IMAGE], 'image 묶음의 규칙');
   const all = groups.flatMap((g) => (g.rules ?? []).map((r) => r.alert));
-  const nine = [...OPS140_ONSALE, ...OPS140_OFFPEAK, ...OPS140_LEAK].map(([n]) => n).concat(OPS140_HYGIENE);
-  assert.deepEqual([...all].sort(), [...nine].sort(), '경보 아홉');
+  const fourteen = [
+    ...OPS140_ONSALE.map(([n]) => n),
+    ...OPS140_OFFPEAK.map(([n]) => n),
+    ...OPS140_LEAK.map(([n]) => n),
+    ...OPS140_LEAK_ONSALE,
+    OPS140_HYGIENE,
+    OPS140_IMAGE,
+  ];
+  assert.deepEqual([...all].sort(), [...fourteen].sort(), '경보 열넷');
   for (const dir of RULE_DIRS) {
     const abs = join(REPO, 'deploy', 'platform', 'observability', dir);
     if (!existsSync(abs)) continue;
@@ -753,7 +803,7 @@ test('OPS-140-S5-A1 ① ops-140.yaml은 묶음 셋(ops-140-flow·ops-140-leak·o
       const full = join(abs, f);
       if (full === OPS140_FILE) continue;
       for (const d of parseAllDocuments(readFileSync(full, 'utf8')).map((x) => x.toJS()).filter(Boolean)) {
-        for (const g of d?.spec?.groups ?? d?.groups ?? []) for (const r of g.rules ?? []) assert.ok(!r.alert || !nine.includes(r.alert), `${r.alert}이 ${dir}/${f}에도 있다`);
+        for (const g of d?.spec?.groups ?? d?.groups ?? []) for (const r of g.rules ?? []) assert.ok(!r.alert || !fourteen.includes(r.alert), `${r.alert}이 ${dir}/${f}에도 있다`);
       }
     }
   }
@@ -783,4 +833,44 @@ test('OPS-140-S5-A1 ③ 런북 없음 경보의 주석은 summary·runbook_url(�
   assert.equal(r.annotations.dashboard_url, OBS_PIPELINE);
   assert.deepEqual(labelRefs(r), [], '주석이 $labels를 읽는다');
   assert.doesNotMatch(JSON.stringify(r.annotations), /\$labels|\.Labels/, '주석에 라벨 틀');
+});
+
+// ---------------------------------------------------------------------------
+// F011C ⑩ 대형·중형 온세일 윈도우 안 자원 누수 SEV2(F-01-11-close 계획 §3.3·§4).
+// 정본: docs/observability.md §5 429행(대형·중형 온세일 윈도우 안에 한도에 닿을 자원 누수 의심은 SEV2)·
+//       486행(자원 누수 의심 SEV3), ADR-0070. 계획 §3.3: 기존 SEV3 넷은 온세일 윈도우 밖일 때만 울리고,
+//       같은 기본 식에 윈도우 안 조건을 단 SEV2 넷(resource_leak_*_onsale, for 1h, sev2·hygiene, runbook RB-31)을 더한다.
+// 게이지가 없으면 or vector(0)으로 0이라 SEV3만 운다. 합성 시계열 시험은 deploy/platform/observability/test/ops-140.test.yaml.
+// ---------------------------------------------------------------------------
+test('F011C ⑩ 누수 SEV2 넷은 sev2·hygiene·for 1h이고 식이 온세일 윈도우 게이지(없으면 0)로 갈리며 SEV3 넷은 윈도우 밖만 본다', () => {
+  const rules = ops140Groups()[1].rules ?? [];
+  const by = (name) => {
+    const hits = rules.filter((r) => r.alert === name);
+    assert.equal(hits.length, 1, `${name}이 하나가 아니다(${hits.length})`);
+    return hits[0];
+  };
+  for (let i = 0; i < OPS140_LEAK.length; i += 1) {
+    const [base, metric] = OPS140_LEAK[i];
+    const name = `${base}_onsale`;
+    const r = by(name);
+    assert.deepEqual(r.labels, { severity: 'sev2', kind: 'hygiene' }, `${name}: 라벨`);
+    assert.equal(String(r.for), '1h', `${name}: for`);
+    const e = squash(r.expr);
+    assert.ok(e.includes(metric), `${name}: 식에 ${metric}이 없다: ${r.expr}`);
+    for (const piece of ['onsale_window_active', 'onsale_window_upcoming', 'orvector(0)', '==1']) {
+      assert.ok(e.includes(piece), `${name}: 식에 '${piece}'가 없다: ${r.expr}`);
+    }
+    assert.ok(!/\b(by|without)\s*\(/.test(String(r.expr)), `${name}: by·without을 썼다`);
+    assert.equal(r.annotations?.runbook_url, RB31, `${name}: runbook_url`);
+    assert.equal(r.annotations?.dashboard_url, '/d/peaket-onsale', `${name}: dashboard_url`);
+    assert.match(r.annotations?.summary ?? '', /\{\{\s*\$labels\.pod\s*\}\}/, `${name}: summary가 파드를 읽지 않는다`);
+    assert.deepEqual([...new Set(labelRefs(r))], ['pod'], `${name}: 주석이 읽는 $labels`);
+    // SEV3는 같은 기본 식이되 게이지가 0일 때만(윈도우 밖) 운다
+    const sev3 = by(base);
+    const s3 = squash(sev3.expr);
+    for (const piece of ['onsale_window_active', 'onsale_window_upcoming', 'orvector(0)', '==0']) {
+      assert.ok(s3.includes(piece), `${base}: 식에 '${piece}'가 없다: ${sev3.expr}`);
+    }
+  }
+  assert.equal(new Set(rules.map((r) => r.alert)).size, rules.length, '경보 이름이 겹친다');
 });

@@ -131,16 +131,22 @@
 | `F011C ⑬` | `tools/local/e2e/kyverno-metrics.e2e.mjs`(T2, Docker·kind) | 로컬 kind Kyverno `/metrics`에 `kyverno_image_validating_policy_results_total`과 `result`·`execution_cause` 라벨이 있다. 없으면 구현 담당이 멈추고 보고한다(규칙 이름을 바꾸지 않는다). |
 | `F011C ⑭` | `tools/local/observability-dashboard.test.mjs` | Alertmanager 행 패널 5개, 새 제목 둘·식 둘, 생성기 `--check`가 커밋된 JSON과 같다. |
 
-## 5. 실패 확인(시험 담당이 채운다)
+## 5. 실패 확인
 
-기준 트리 `dad12dfc2`에서 구현 전에 아래가 실패해야 한다. Docker는 잠금 `lane-obs-F-01-11-close`.
+기준 트리 `dad12dfc2`에서 구현 전에 아래가 실패해야 한다. Docker는 잠금 `lane-obs-F-01-11-close`. 시험 담당이 2026-12-10에 실제로 돌린 결과다.
 
-- ops-svc 단위(`alert-record-retention`·`alert-hygiene`·`alert-hygiene-report`·`onsale-window`): 새 모듈이 없어 파일 실패(0개 실행). `F011C ①④⑥⑧`.
-- ops-svc 통합(`alert-record-retention.int`·`alert-hygiene.int`): 모듈 없음으로 beforeAll 실패. `F011C ②⑤`.
-- 정적(`alert-rules`·`f011c-report`·`kyverno-scrape`): 새 규칙·CronJob·scrape가 없어 실패. `F011C ③⑦⑩⑫`.
-- promtool(`ops-140.test.mjs`): `ops-140-leak` 새 사례·`ops-140-image` 없음. `F011C ⑨⑪`.
-- 대시보드(`observability-dashboard`): Alertmanager 패널이 3개라 실패. `F011C ⑭`.
-- `node tools/ci/alert-check.mjs`: 새 규칙이 없어 0이 아니다. 실제 출력·경계 값은 시험 담당이 이 절에 적는다.
+- **ops-svc 단위**(`test/alert-record-retention.test.ts`·`alert-hygiene.test.ts`·`alert-hygiene-report.test.ts`·`onsale-window.test.ts`): `Test Files 4 failed (4)`, `Tests 21 failed (21)`. `alert-hygiene-report.test.ts`는 `../src/jobs/alert-hygiene-report.js`가 없어 파일 단계에서 실패(0개 실행)했고, 나머지 셋은 새 함수·상수가 `undefined`라 21개가 실패했다. `F011C ①④⑥⑧`.
+- **ops-svc 통합**(`test-int/alert-record-retention.int.test.ts`·`alert-hygiene.int.test.ts`): `Test Files 2 failed (2)`, `Tests 6 failed (6)`. ②는 `ops_maintenance` DELETE 권한이 없고(권한 조회 `m_del:false`), `alertRecordRetentionTask`·`alertRecordOverdueSeconds`가 없어 3개 실패. ⑤는 경로가 없어 `GET …/hygiene`이 404이고 401·400 기대도 404로 실패해 3개 실패. `F011C ②⑤`.
+- **정적**: `alert-rules.test.mjs` 20개 중 8개 실패(경보 이름 집합·S2·S3· 새 `F011C ③`·S4 ①·S5 ①·`F011C ⑩`), `f011c-report.test.mjs` 4개 모두 실패(CronJob·ExternalSecret·ServiceAccount·메시 파일 없음), `kyverno-scrape.test.mjs` 3개 중 2개 실패(scrape 파일 없음, 규칙 없음. `alert-check` 0은 통과), `observability-dashboard.test.mjs` 2개 모두 실패(Alertmanager 패널 3개). `F011C ③⑦⑩⑫⑭`.
+- **promtool**(`ops-140.test.mjs`): `Tests 14`, `pass 12`, `fail 2` — `F011C ⑨`(누수 SEV2 규칙 없음, 6개 사례 모두 `got: nil`)와 `F011C ⑪`(이미지 규칙 없음, 1.1% 사례 `got: nil`)가 실패한다.
+- **대시보드**: Alertmanager 행 패널이 3개라 `F011C ⑭`와 기존 `V-T50 ⑦`이 `3 !== 5`로 실패한다(위 정적 2개에 포함).
+- `node tools/ci/alert-check.mjs`: 기준 트리에서 **0**이다(현재 규칙 파일이 유효하고 새 규칙이 아직 없기 때문). 구현이 `ops_alert_record_retention_overdue`·누수 SEV2 넷·이미지 규칙을 더한 뒤 다시 0인지 본다.
+- `node tools/ci/mesh-policies.mjs --check`: 기준 트리에서 **0**(원천·생성물이 같다). 구현이 `port-allow.yaml`을 고치면 `--write`로 생성물을 함께 만들어야 0이 된다.
+- `F011C ⑬`(kind Kyverno 지표): **미실행+이유** — 이 작업 환경에 `kind` 실행 파일이 없어(2026-12-10 확인) 로컬 kind 무대를 세울 수 없었다. `tools/local/e2e/kyverno-metrics.e2e.mjs`를 kind 무대에서 돌려 `kyverno_image_validating_policy_results_total`과 `result`·`execution_cause` 라벨을 확인한다. 못 돌리면 '미실행+이유'로 남기고 규칙 이름을 바꾸지 않는다. CI/kind 창에서 한 번 돌리는 것을 게이트로 남긴다.
+
+## 리뷰
+
+시험 리뷰는 다음 세션(시험 고정 전)이다. 리뷰 담당이 이 절에 시험 파일·ID·단언 값을 대조한 결과를 적고, 아래 담당 표의 review 행을 채운다. 시험이 고정되면 구현 담당이 `## 5. 실패 확인`의 기준선을 다시 확인한다.
 
 ## 6. 게이트
 
@@ -184,9 +190,7 @@ git diff --check
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da2a94173ffeu0DU7hO935wLxl | deepseek-v4.1-flash | 2026-12-10T09:33+09:00 | 2026-12-10T10:05+09:00 |
-| test | (다음 세션) | — | — | — |
-| review | (다음 세션) | — | — | — |
-| impl | (다음 세션) | — | — | — |
+| test | ses_da2998d75ffebmA2FH4ubwGCjh | deepseek-v4.1-flash | 2026-12-10T10:05+09:00 | 2026-12-10T10:30+09:00 |
 
 ## 감독에게
 

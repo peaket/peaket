@@ -124,3 +124,13 @@ test('OPS-140-S5-R1 런북 없음 위생 경보는 1일 창 증가가 있으면 
   // (a)~(d) 네 묶음, 입력 26시간
   runGroups('OPS-140-S5-R1', 4);
 });
+
+test('F011C ⑨ 온세일 윈도우 게이지가 없으면 누수는 SEV3만, active/upcoming=1이면 SEV2만 1시간 지속 뒤 울리고 FD·핸들·DB도 같은 표다', SLOW, () => {
+  // (a)~(f) 여섯 묶음: 게이지 없음, active, upcoming, FD, 핸들, DB. 입력 1시간.
+  runGroups('OPS-140-F011C-L', 6);
+});
+
+test('F011C ⑪ 이미지 입장 검증 오류율은 5분 창 0.9%에서 조용하고 1.1%에서 바로 SEV2 change로 울리며 fail만·시계열 없음은 울리지 않는다', () => {
+  // (a)~(d) 네 묶음
+  runGroups('OPS-140-F011C-I', 4);
+});
