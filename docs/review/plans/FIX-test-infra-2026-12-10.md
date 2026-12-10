@@ -232,3 +232,9 @@ python -X utf8 tools/doc-check/check_all.py
 3. **등급·종류**: ③⑤가 검사기 코드를 바꿔 `Batch-Kind: test-only`를 쓸 수 없다(roles-check가 시험 파일로 보지 않는다). 등급 B 일반 코드 묶음으로 계획 → 시험 → 시험 리뷰 → 구현 → 기록. ①·②·④만 `test-only`, ③⑤를 `fix(tools)`로 나누는 안도 가능하다.
 4. **FIXCIOW ④ 잔여 중복**: 시험만 `dependencies` 정본으로 바꾸면 `ops-svc/package.json`의 `devDependencies` 줄이 남는다. 지우면 잠금 파일 갱신이 필요해 여기서는 두고, 별도 정리를 원하면 알려 달라.
 5. **migration-check 확대 파급**: UNIQUE까지 잡으면 표시 없는 옛 파일이 새로 걸릴 수 있다. 실제 저장소 `check` 0을 확인하고, 걸리면 그 파일은 별도 고침으로 넘긴다.
+
+## 기록
+
+- **R-1006**(2026-12-10, 기록 담당): `FIXTI ⑥`의 제품 `start.ts`(제어 포트 `>= 0`·실제 `controlPort` 반환)와 검사기 둘(`iac-check` Sid 정확 집합, `migration-check` UNIQUE 동시 색인), 고정 시험 셋(`f028` e2e `killPath`, `FIXCIOW ①` `dependencies`, `FIXTI ③`·⑤)을 PROGRESS 진행 로그 맨 위 R-1006으로 기록했다. 오래된 R-998·R-997 줄은 `docs/progress-archive.md` 끝으로 옮겼다(PROGRESS 38,664바이트, 40,960 이하). BUILD_ORDER는 F-02-1(포트 0·`controlPort` 반환), F-01-11(IR-01 iac-check Sid), F-02-8(RV-04 `killPath='exec'`) 비고만 더했고 상태(`완료`·`일부 완료`·`완료`)와 출시 범위는 그대로다. lane2 정리 목록에 f022/f025/f027 포트 0과 migration-check 정규식을, lane6 정리 목록에 RV-04·IR-01·FIXCIOW ① 닫힘과 FIXCIOW ④·kind e2e 후속을 적었다. `records.mjs`로 `docs/review/consistency-review.md` R 행과 `docs/00-summary.md` §4 줄을 만들었다.
+- **확인**: `FIXTI ⑥` f022 **17/17**·f025 **4/4**(값 없음 포함)·f027 **16/16**(재시작 포함), f021 **26/26**, admission 통합 **176/176**; `FIXTI ③` 8/8, `FIXTI ④` 14/14, `FIXTI ⑤` 30/30·실제 저장소 `check` 0; `FIXTI ②`는 `node --check`만(미실행). typecheck·lint·doc-check·`ledger --check`·`release-scope --check`·`records --check`·`roles-check --base 44256cd33 --head HEAD` 통과.
+- **후속**: `FIXTI ②`의 kind e2e는 클러스터가 없어 여전히 미실행이고, RV-04 단언은 kind에서 한 번 돌려 봐야 한다. `FIXCIOW ④`(ops-svc `devDependencies` 중복 줄 정리)는 잠금 파일 갱신이 필요해 별도 고침으로 남긴다. 전체 purchase·kind CI는 최종 게이트다.
