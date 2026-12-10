@@ -110,6 +110,15 @@ service:
       replicas: 0
       behavior: currentReplicas
   leaderLease: ""
+  # 제어 gRPC 포트(F-02-8, OPS-300, ADR-0102). 켜면 컨테이너에 control 포트와 헤드리스 <name>-control Service를 만든다.
+  # 일반 Service에는 넣지 않아 업무 트래픽과 제어를 나눈다. leaderOnly면 Service 고르개에 role: leader를 더해 리더 파드만 끝점으로 낸다
+  control:
+    enabled: false
+    port: 50061
+    leaderOnly: false
+  # 리더 파드 표시(F-02-8, ADR-0131): 켜면 PEAKET_LEADER_POD_MARK=1과 파드 patch RBAC를 주고, 앱이 리더일 때 자기 파드에
+  # role=leader 라벨과 controller.kubernetes.io/pod-deletion-cost: "1000" 주석을 단다. leaderLease가 필요하다
+  leaderPodMark: false
   # 앱 포트(port) 밖의 포트(BUILD_ORDER PRF-215: 합본은 서비스마다 앱 포트가 다르다). 칸마다 { name, port }이고 컨테이너 포트와 Service 포트가 함께 열린다
   extraPorts: []
   # 서비스 파드에 더 붙일 볼륨과 붙일 자리(쿠버네티스 볼륨·volumeMount 꼴 그대로. 합본의 서비스별 환경 파일 Secret·좌석맵 판 ConfigMap, BUILD_ORDER PRF-215)

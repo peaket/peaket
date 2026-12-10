@@ -11,6 +11,12 @@ secretEnvFrom: payment-svc-secrets
 service:
   # 새 결제 진입 정지 판정자를 뽑는 Lease(ADR-0105 결정 8, BUILD_ORDER PRF-202). 입력을 읽을 클러스터 Prometheus 주소 PEAKET_PROMETHEUS_URL은 환경 값이다(local·ci 밖에서 없으면 시작이 실패한다, 코드 리뷰)
   leaderLease: payment-entry-pause
+  # 제어 gRPC 받는 쪽(F-02-1·F-02-8, ADR-0102·0366). 일반 Service가 아니라 헤드리스 payment-svc-control로만 연다
+  control:
+    enabled: true
+    port: 50061
+  env:
+    PEAKET_PAYMENT_CONTROL_GRPC_PORT: "50061"
   # 종료 유예 105초 [가정](docs/devops.md §6.4 '일반 서비스', docs/features/payment.md §2 '승인 실행기의 첫 구현' '잡기', W9-fix2 PRF-181).
   # 승인 실행기는 멈출 때 돌던 결제사 호출과 그 뒤 쓰기를 기다린다: preStop 5초 + 실행기가 돌던 호출을 끝내는 최악 87.5초(호출 한도 72초 + 결과 쓰기 3번 × 5초 + 다시 하기 쉬기 0.5초) + 서비스·풀 닫기 여유 약 12.5초.
   # 차트 기본 30초면 배포·축소 때마다 돌던 승인 호출이 끊겨 결과 모름(UNKNOWN)이 되고 조회로 늦게 확정된다. 릴레이 파드(outboxRelay)는 승인 호출을 하지 않아 기본 30초 그대로다

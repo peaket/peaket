@@ -1,5 +1,6 @@
 # purchase-svc 배포 단위 기본 값(docs/devops.md §5.2, BUILD_ORDER PRF-137이 넘긴 것, 묶음 BAT-057, ADR-0288 결정 7·8). 환경 값은 deploy/envs/<환경>/purchase-svc.yaml에 둔다.
-# 포트는 메시 원천 deploy/platform/mesh/port-allow.yaml의 purchase-svc와 같다(앱 8080·지표 9464). 업무 gRPC·제어 gRPC 포트와 다른 서비스 주소는 그 단계가 더한다.
+# 포트는 메시 원천 deploy/platform/mesh/port-allow.yaml의 purchase-svc와 같다(앱 8080·지표 9464·제어 gRPC 50061). 업무 gRPC 포트와 다른 서비스 주소는 그 단계가 더한다.
+# 제어 gRPC는 일반 Service가 아니라 헤드리스 purchase-svc-control로만 연다(F-02-8, ADR-0102).
 # 이 파일의 세 값(docs/features/seat-hold.md §2 '입장 토큰 공개키 묶음 주기 읽기' '배포 값'):
 # - PEAKET_ADMISSION_JWKS_URL: queue-svc 앱 포트의 입장 토큰 공개키 묶음. 5분마다 다시 읽는다(키를 바꿔도 다시 시작하지 않는다).
 #   정적 묶음 PEAKET_ADMISSION_JWKS는 local·ci만 받으므로 여기에 두지 않는다(두 값이 함께 있으면 시작하지 않는다). 메시는 purchase-svc → queue-svc rest를 허용한다
@@ -20,7 +21,12 @@ service:
   replicas: 2
   port: 8080
   command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
+  # 제어 gRPC 받는 쪽(F-02-1·F-02-8, ADR-0102). 준비된 모든 파드가 받고 실행 직전 Lease·리더 세대를 확인한다
+  control:
+    enabled: true
+    port: 50061
   env:
+    PEAKET_PURCHASE_CONTROL_GRPC_PORT: "50061"
     PEAKET_ADMISSION_JWKS_URL: http://queue-svc.queue.svc.cluster.local:8080/internal/jwks/admission.json
     PEAKET_ADMISSION_ISSUER: https://queue.peaket.example
     PEAKET_SEATMAP_DIR: /etc/peaket/seatmaps

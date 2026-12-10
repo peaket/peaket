@@ -77,9 +77,16 @@ spec:
         {{- range .Values.service.extraPorts }}
         - { name: {{ .name }}, containerPort: {{ int .port }} }
         {{- end }}
+        {{- if .Values.service.control.enabled }}
+        - { name: control, containerPort: {{ int .Values.service.control.port }} }
+        {{- end }}
       env:
         {{- include "peaket.commonEnv" . | nindent 8 }}
         {{- include "peaket.evidenceEnv" . | nindent 8 }}
+        {{- if .Values.service.leaderPodMark }}
+        - name: PEAKET_LEADER_POD_MARK
+          value: "1"
+        {{- end }}
         {{- if not .Values.worker.enabled }}
         - name: PORT
           value: {{ .Values.service.port | quote }}
@@ -98,9 +105,12 @@ spec:
       {{- if .Values.probes.enabled }}
       {{- include "peaket.probes" . | nindent 6 }}
       {{- end }}
+      {{- /* preStop 0은 훅을 넣지 않는다(종료 유예 0인 무대에서 sleep 0이 유예보다 작지 않아 API가 거부한다) */}}
+      {{- if gt (int .Values.service.preStopSleepSeconds) 0 }}
       lifecycle:
         preStop:
           sleep: { seconds: {{ .Values.service.preStopSleepSeconds }} }
+      {{- end }}
       resources: {{- toYaml .Values.service.resources | nindent 8 }}
       securityContext: {{- include "peaket.containerSecurity" . | nindent 8 }}
       volumeMounts:
@@ -438,6 +448,28 @@ startupProbe:
 {{- if include "peaket.leaderLeases" . | fromJsonArray -}}{{- fail "worker.enabled이면 service.leaderLease를 받지 않는다(작업자에는 쿠버네티스 API 권한을 주지 않는다, docs/streaming.md §2.3)" -}}{{- end -}}
 {{- if or .Values.service.autoscaling.enabled .Values.service.keda.enabled .Values.service.rollout.enabled -}}{{- fail "worker.enabled이면 service.autoscaling·keda·rollout을 켜지 않는다(복제 수를 고정하고 롤링으로 올린다, docs/streaming.md §2.2)" -}}{{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/* 제어 포트·리더 파드 표시의 값 검사(F-02-8, OPS-300, ADR-0102·0131). 잘못된 조합은 렌더를 멈춘다:
+    ① 제어 포트 1~65535 ② service.port·managementPort·extraPorts와 포트 겹침 ③ extraPorts 이름 control
+    ④ leaderOnly인데 leaderLease가 빔 ⑤ leaderPodMark인데 leaderLease가 빔 ⑥ leaderOnly인데 leaderPodMark가 꺼짐
+    ⑦ worker.enabled인데 control.enabled(작업자는 앱 포트·Service가 없다) */}}
+{{- define "peaket.controlChecks" -}}
+{{- $c := .Values.service.control -}}
+{{- if $c.enabled -}}
+{{- $port := int $c.port -}}
+{{- if or (lt $port 1) (gt $port 65535) -}}{{- fail (printf "service.control.port는 1~65535다(%v)" $c.port) -}}{{- end -}}
+{{- if eq $port (int .Values.service.port) -}}{{- fail (printf "service.control.port %d가 service.port와 겹친다" $port) -}}{{- end -}}
+{{- if eq $port (int .Values.managementPort) -}}{{- fail (printf "service.control.port %d가 managementPort와 겹친다" $port) -}}{{- end -}}
+{{- range .Values.service.extraPorts -}}
+{{- if eq $port (int .port) -}}{{- fail (printf "service.control.port %d가 service.extraPorts의 %v와 겹친다" $port .name) -}}{{- end -}}
+{{- if eq (toString .name) "control" -}}{{- fail "service.extraPorts의 name control은 service.control이 쓴다" -}}{{- end -}}
+{{- end -}}
+{{- if and $c.leaderOnly (not (include "peaket.leaderLeases" . | fromJsonArray)) -}}{{- fail "service.control.leaderOnly면 service.leaderLease가 필요하다(리더 전용 Service)" -}}{{- end -}}
+{{- if and $c.leaderOnly (not .Values.service.leaderPodMark) -}}{{- fail "service.control.leaderOnly면 service.leaderPodMark가 필요하다(role=leader 라벨을 앱이 단다)" -}}{{- end -}}
+{{- if .Values.worker.enabled -}}{{- fail "worker.enabled이면 service.control.enabled를 켤 수 없다(작업자는 앱 포트·Service를 만들지 않는다)" -}}{{- end -}}
+{{- end -}}
+{{- if and .Values.service.leaderPodMark (not (include "peaket.leaderLeases" . | fromJsonArray)) -}}{{- fail "service.leaderPodMark면 service.leaderLease가 필요하다(파드 patch RBAC)" -}}{{- end -}}
 {{- end -}}
 
 {{/* 서비스 파드의 앱 포트 밖 포트(service.extraPorts, BUILD_ORDER PRF-215: 합본은 서비스마다 앱 포트가 다르다). 칸마다 name(소문자·숫자·-, 15자 안)·port(1~65535)이고

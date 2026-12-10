@@ -1,6 +1,7 @@
 {{- if .Values.service.enabled }}
 {{- $name := include "peaket.name" . }}
 {{- include "peaket.workerChecks" . }}
+{{- include "peaket.controlChecks" . }}
 {{- include "peaket.extraPorts" . }}
 # 서비스 파드. 쿠버네티스 API를 부르지 않으므로 서비스 계정 토큰을 붙이지 않는다(ASVS v5.0.0-13.2.2)
 apiVersion: v1

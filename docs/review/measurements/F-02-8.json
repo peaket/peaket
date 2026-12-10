@@ -1,0 +1,33 @@
+{
+  "batch": "F-02-8",
+  "ranAt": "2026-12-10T03:04:53.903Z",
+  "cluster": "lane-obs-f028",
+  "namespace": "f028",
+  "eventId": "f028-swap",
+  "oldLeader": "admission-ctrl-6c68f9c86d-z2gp5",
+  "newLeader": "admission-ctrl-6c68f9c86d-psjrk",
+  "oldIp": "10.244.0.25",
+  "newIp": "10.244.0.24",
+  "killedAt": "2026-12-10T03:04:38.594Z",
+  "newLeaderAcquireAt": "2026-12-10T03:04:51.977Z",
+  "oldLeaseRenewAt": "2026-12-10T03:04:36.271Z",
+  "leaseExpiresAt": "2026-12-10T03:04:51.271Z",
+  "killToLeaderMs": 13383,
+  "expiryToLeaderMs": 706,
+  "killToServingResumeMs": 15043,
+  "oldServing": 5400,
+  "firstNewServing": 7000,
+  "samples": 26,
+  "sampleIntervalMs": 250,
+  "limitsMs": {
+    "killToLeader": 21000,
+    "expiryToLeader": 6000,
+    "killToServing": 21000
+  },
+  "verdict": {
+    "servingNeverDecreased": true,
+    "servingLogEqualsServing": true,
+    "duplicateIncrements": 0,
+    "leaseTransitions": 11
+  }
+}

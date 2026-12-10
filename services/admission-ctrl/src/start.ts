@@ -6,7 +6,7 @@ import type { Writable } from 'node:stream';
 import { createHotRedis, createService, inClusterLeaseApi, LeaseElector, type LeaseApi, memoryLeaseApi, runbookGateConfigFromProcess, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { CommittedSeedSource, kmsSeedClient, LocalResultFiles, minReplicasOf, RedisBatchStore, RedisShuffleRecords, shuffleRuntimeFromEnv } from './modules/batch/index.js';
-import { AdmissionLeader, ApplyLeaderControl, LEADER_STORE, LeaderCycleSnapshots, LeaderMetrics, PreviewLeader, type LeaderStore, PrometheusControlInputs } from './modules/leader/index.js';
+import { AdmissionLeader, ApplyLeaderControl, LEADER_STORE, LeaderCycleSnapshots, LeaderMetrics, LeaderPodMark, PreviewLeader, type LeaderStore, PrometheusControlInputs } from './modules/leader/index.js';
 import { startAdmissionControlServer } from './control/control-server.js';
 import { ApplyRb35, commanderKeysFromProcess, RedisRb35Store, Rb35Worker, SignedMarkAuth } from './modules/rb35/index.js';
 
@@ -74,8 +74,26 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const baseApi: LeaseApi = env.KUBERNETES_SERVICE_HOST ? inClusterLeaseApi(SERVICE, env) : memoryLeaseApi();
   const counted = <T>(p: Promise<T>): Promise<T> => p.catch((err: unknown) => (metrics.leaseFailure(), Promise.reject(err)));
   const leaseApi: LeaseApi = { get: () => counted(baseApi.get()), create: (s) => counted(baseApi.create(s)), update: (s, v) => counted(baseApi.update(s, v)) };
+  // 리더 파드 표시(F-02-8, ADR-0131): PEAKET_LEADER_POD_MARK=1일 때만 리더가 자기 파드에 role=leader·pod-deletion-cost를 단다.
+  // 리더 전용 헤드리스 Service가 이 라벨을 고르므로, 리더를 놓을 때 지우기를 elector.stop() 뒤에 기다린다
+  const podMark = new LeaderPodMark({ env });
   // Lease 15초·갱신 시도 5초(docs/infra.md), 갱신 한도 10초 [가정](ADR-0182 결정 1)
-  const elector = new LeaseElector({ api: leaseApi, identity: env.HOSTNAME ?? `${SERVICE}-local`, clock: systemClock, leaseDurationMs: 15_000, renewDeadlineMs: 10_000, retryPeriodMs: 5_000 });
+  const elector = new LeaseElector({
+    api: leaseApi,
+    identity: env.HOSTNAME ?? `${SERVICE}-local`,
+    clock: systemClock,
+    leaseDurationMs: 15_000,
+    renewDeadlineMs: 10_000,
+    retryPeriodMs: 5_000,
+    ...(podMark.enabled
+      ? {
+          onChange: (leader: boolean) => {
+            // 표시는 5초마다 다시 시도하고 stop()이 기다린다. 실패해도 리더 루프를 막지 않는다
+            void podMark.leaderChanged(leader).catch(() => undefined);
+          },
+        }
+      : {}),
+  });
 
   const batch = plan.batch
     ? {
@@ -169,6 +187,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       return (control?.close() ?? Promise.resolve())
         .then(() => leader.stop())
         .then(() => elector.stop())
+        .then(() => podMark.stop())
         .then(() => service.close())
         .then(() => controlSync?.close())
         .catch((err: unknown) => service.logger.error({ err }, 'admission-ctrl 종료 실패'))

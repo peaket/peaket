@@ -44,6 +44,14 @@ v0 배포(K6·K9의 비교 기준, docs/infra.md §3 'v0 배포')를 네임스�
 `v1`은 증명 핵심 측정의 무대(docs/verification.md §3.8 '합본의 v1 무대')를 네임스페이스 `v1`에 올리고, `v1-down`은 그 네임스페이스와 kind 노드 폴더를 지웁니다(클러스터는 그대로). 전제: 대기 상태 파일 앞 캐시의 고정 판 nginx(`nginxinc/nginx-unprivileged:1.29.3-alpine@sha256:5aea7cc5…`, `v1-objects.mjs`의 `V1_NGINX_IMAGE`)가 이 PC의 Docker에 미리 받아져 있어야 합니다(`docker pull <그 판>`. `v1`은 이미지를 받지 않고, 태그의 이미지 ID가 고정 다이제스트와 같고 Docker 엔진 아키텍처의 매니페스트가 있는지 본 뒤 그 플랫폼 하나만 싣습니다). 같은 클러스터에 다시 올리면 합본·릴레이를 먼저 0개로 줄이고 전용 PostgreSQL·Valkey·시험 키를 새로 만듭니다. 확인: `node --test --test-concurrency=1 loadtest/e2e/v1-rehearsal.e2e.mjs`(무대를 `--replicas 2`로 올린 뒤).
 
 ```bash
+node tools/local/cluster.mjs f028
+node --test --test-timeout=600000 tools/local/e2e/f028-leader-swap.e2e.mjs
+node tools/local/cluster.mjs f028-down
+```
+
+F-02-8(OPS-300) 제어 포트·리더 Lease·kind 리더 교체 무대입니다. 전용 클러스터 `lane-obs-f028`(`PEAKET_CLUSTER`, 게이트웨이 포트 시작 18741, kubeconfig `.cache/peaket-tools/kubeconfig-lane-obs-f028`)에 `services/admission-ctrl/Dockerfile`로 `peaket/admission-ctrl:local`을 만들어 싣고, 네임스페이스 `f028`에 Valkey 8.1·Secret `admission-ctrl-secrets`·공용 차트 릴리스 `f028-admission-ctrl`(복제 3)를 올립니다. e2e는 합성 회차 `f028-swap` 하나만(`startsAtMs = now + 2일`, 판매 종료 `now + 1일`, `q:{admission}:events` 점수 `startsAtMs`) 심고 ⑥ 기준선 → ⑦ 리더 강제 종료 뒤 새 리더·끝점 이동 → ⑧ serving 번호 중복 0·공백 한도를 봅니다. 측정값은 `docs/review/measurements/F-02-8.json`에 남깁니다. `f028-down`은 네임스페이스만 지웁니다(클러스터·kubeconfig는 그대로). Docker 잠금(`bash D:/ticketpass-locks/lock.sh take docker lane-obs-F-02-8`) 안에서 실행합니다.
+
+```bash
 PEAKET_CLUSTER=peaket-gw node tools/local/cluster.mjs gateways   # 클러스터가 없으면 게이트웨이 포트 매핑을 건 채로 만든다
 PEAKET_CLUSTER=peaket-gw node --test tools/local/e2e/gateways.e2e.mjs
 PEAKET_CLUSTER=peaket-gw node --test tools/local/e2e/gateway-limits.e2e.mjs   # 경로별 메서드·한도·게이트웨이 오류(HOT-410). 1분 창 시험이 있어 몇 분 걸린다

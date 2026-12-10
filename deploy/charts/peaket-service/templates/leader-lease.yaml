@@ -28,6 +28,13 @@ rules:
     resources: ["leases"]
     resourceNames: {{ toJson $leases }}
     verbs: ["get", "update", "patch"]
+  {{- if .Values.service.leaderPodMark }}
+  # 리더 표시(F-02-8, ADR-0131): 리더가 자기 파드에 role=leader 라벨과 pod-deletion-cost 주석을 단다.
+  # 파드 이름은 런타임에 정해져 resourceNames로 좁힐 수 없다. 실제 범위는 앱이 자기 파드만 고치고, 남는 위험은 ASVS 13.2.2·docs/infra.md §8에 적는다(좁히기는 F-09-11 D-T31 Kyverno)
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["patch"]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

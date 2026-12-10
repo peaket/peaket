@@ -74,6 +74,12 @@ service:
     PEAKET_ALERTMANAGER_URL: http://alertmanager.observability.svc.cluster.local:9093
     PEAKET_OPS_ALERT_LINK_HOSTS: github.com,grafana.peaket.example
     PEAKET_OPS_GRAFANA_URL: https://grafana.peaket.example
+    # 제어 gRPC 받는 네 서비스의 헤드리스 Service(F-02-8, ADR-0365 결정 3). staging·prod는 하나라도 없으면 시작하지 않는다(controlTargetsFromEnv).
+    # 이름·포트는 deploy/platform/mesh/port-allow.yaml의 네임스페이스·제어 포트와 같다(정적 시험이 견준다)
+    PEAKET_ADMISSION_CONTROL_GRPC_DNS: admission-ctrl-control.queue.svc.cluster.local:50061
+    PEAKET_QUEUE_CONTROL_GRPC_DNS: queue-svc-control.queue.svc.cluster.local:50061
+    PEAKET_PURCHASE_CONTROL_GRPC_DNS: purchase-svc-control.purchase.svc.cluster.local:50061
+    PEAKET_PAYMENT_CONTROL_GRPC_DNS: payment-svc-control.purchase.svc.cluster.local:50061
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }

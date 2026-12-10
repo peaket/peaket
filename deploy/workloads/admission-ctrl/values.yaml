@@ -1,6 +1,6 @@
-# admission-ctrl 배포 단위 기본 값(F-09-11, docs/devops.md §6.3).
+# admission-ctrl 배포 단위 기본 값(F-09-11·F-02-8, docs/devops.md §6.3).
 # 리더 하나가 200ms 루프를 돌고 나머지 둘은 대기한다. 롤링은 복제 3에서 1/0으로 순차 재시작한다.
-# 제어 gRPC 50061·Lease RBAC·리더 전용 Service·<서비스>-control Service는 F-09-8(OPS-300) 몫이라 여기에 두지 않는다.
+# F-02-8(OPS-300)이 제어 gRPC 50061·Lease RBAC·리더 전용 헤드리스 Service·리더 파드 표시(pod-deletion-cost)를 넣었다(ADR-0102·0131).
 name: admission-ctrl
 
 secretEnvFrom: admission-ctrl-secrets
@@ -20,15 +20,26 @@ service:
     enabled: true
     maxUnavailable: 1
     maxSurge: 0
-  # 3 가운데 2를 남겨 정족수를 지킨다. 리더 전용 Service는 F-09-8이 붙인다
+  # 3 가운데 2를 남겨 정족수를 지킨다
   pdb:
     enabled: true
     minAvailable: 2
+  # 제어 gRPC는 리더만 받는다. 리더 전용 헤드리스 Service admission-ctrl-control이 role=leader 파드만 고른다(ADR-0102, F-02-8)
+  control:
+    enabled: true
+    port: 50061
+    leaderOnly: true
+  # 리더가 자기 파드에 role=leader·pod-deletion-cost=1000을 달고 놓을 때 지운다(ADR-0131, F-02-8)
+  leaderPodMark: true
+  # 서비스 파드끼리 리더를 뽑는 Lease. 차트가 빈 Lease와 leases·pods RBAC를 만든다(ADR-0182)
+  leaderLease: admission-ctrl
   env:
     # 자동 제어 입력(클러스터 안 Prometheus, ADR-0226 결정 13)
     PEAKET_PROMETHEUS_URL: http://prometheus.observability.svc:9090
     # 묶음 결과 파일을 쓸 곳(운영의 회차별 S3 어댑터는 HOT-012). 이 기능은 경로만 둔다
     PEAKET_BATCH_RESULT_DIR: /tmp/peaket-batch
+    # 제어 gRPC 포트(F-02-1·F-02-8, ADR-0365 결정 5). ops-svc·비상 런북이 이 Service로 명령을 보낸다
+    PEAKET_ADMISSION_CONTROL_GRPC_PORT: "50061"
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }

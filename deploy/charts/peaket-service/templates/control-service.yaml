@@ -1,0 +1,21 @@
+# 제어 전용 헤드리스 Service(F-02-8, OPS-300, ADR-0102·0365 결정 3). 업무 Service(<name>)에는 제어 포트를 넣지 않는다.
+# 켜면 컨테이너의 control 포트로만 닿는다. leaderOnly면 role: leader 라벨을 고른다(리더만 엔드포인트, 라벨은 앱이 단다).
+# 부르는 쪽은 <이름>-control.<네임스페이스>.svc.cluster.local:<port>로 받는 파드를 찾는다. 검사는 peaket.controlChecks(deployment.yaml).
+{{- if and .Values.service.enabled (not .Values.worker.enabled) .Values.service.control.enabled }}
+{{- $name := include "peaket.name" . }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-control
+  labels: {{- include "peaket.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/component: service
+    {{- if .Values.service.control.leaderOnly }}
+    role: leader
+    {{- end }}
+  ports:
+    - { name: control, port: {{ int .Values.service.control.port }}, targetPort: control }
+{{- end }}

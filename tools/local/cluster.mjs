@@ -13,6 +13,8 @@
 //   node tools/local/cluster.mjs v0-forward  v0 입구를 127.0.0.1:8443으로 연다(포트 전달)
 //   node tools/local/cluster.mjs v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N]  v1 측정 무대(한 프로세스 합본·릴레이·Valkey 둘·전용 PostgreSQL·DB 마이그레이션·Kafka 토픽·nginx 캐시, docs/verification.md §3.8 '합본의 v1 무대')
 //   node tools/local/cluster.mjs v1-down   v1 측정 무대를 내린다(네임스페이스 v1과 kind 노드 폴더. 클러스터는 그대로)
+//   node tools/local/cluster.mjs f028      F-02-8(OPS-300) 리더 교체 무대: 전용 클러스터 lane-obs-f028에 admission-ctrl 3복제·Valkey·합성 회차를 올린다
+//   node tools/local/cluster.mjs f028-down f028 네임스페이스만 지운다(클러스터는 그대로)
 //   node tools/local/cluster.mjs gateways  게이트웨이 다섯(Envoy Gateway 고정 판·deploy/gateways 로컬 덧씌우기·대역 백엔드·시험 키, docs/infra.md §4.1)과 시험 접속 정보 .cache/peaket-tools/gateways-e2e.json.
 //                                         다섯은 kind 포트 매핑과 로컬 전용 NodePort Service로 127.0.0.1:18441~18445에 바로 열린다(포트 전달 없음)
 //   node tools/local/cluster.mjs gateways-admission restore|empty|remove  gw-fan의 입장 토큰 키 목록 ConfigMap peaket-admission-jwks를 처음 값·빈 묶음·지움으로
@@ -51,14 +53,19 @@ import { jsonFilesUnder } from './dashboards.mjs';
 import { applyGrafanaAccess, loadGrafanaAccess, reloadGrafanaProvisioning } from './grafana-access.mjs';
 import { dockerPlatform, kafkaTopicArgs, nodeImageDigest, OBSERVABILITY_IMAGES, pinnedImagePlan, redisTlsCertArgs, V1_DATABASES, V1_HOST_DIRS, V1_IMAGES, V1_KAFKA_TOPICS, V1_NGINX_IMAGE, V1_PRELOAD_IMAGES, v1HelmArgs, v1Layout, v1MigrationJob, v1Plan, v1PostgresObjects, v1PublicConfigMap, v1ScaleDownArgs, v1SchemaIdsConfigMap, v1Secrets, v1SimulatorObjects, v1StateCacheObjects, v1ValkeyObjects } from './v1-objects.mjs';
 import { V1_NAMESPACE, v1Keys } from './v1-stage.mjs';
+import { F028, f028HelmArgs, f028Objects } from './f028-objects.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** demo 계열 명령은 기본 클러스터를 lane4-demo로 쓴다(다른 갈래의 peaket·lane4-* 클러스터를 건드리지 않는다) */
 const demoCommand = /^demo(?:-|$)/.test(process.argv[2] ?? '');
-/** demo 계열은 PEAKET_DEMO_CLUSTER를 먼저 읽는다. 다른 명령은 지금처럼 PEAKET_CLUSTER(기본 peaket)다(RV-05) */
+/** F-02-8 무대는 전용 클러스터 lane-obs-f028을 기본으로 쓴다(계획 §4.4). e2e는 PEAKET_CLUSTER를 직접 넣고 import한다 */
+const f028Command = /^f028(?:-|$)/.test(process.argv[2] ?? '');
+/** demo 계열은 PEAKET_DEMO_CLUSTER를 먼저 읽는다. f028은 전용 클러스터가 기본이고, 다른 명령은 PEAKET_CLUSTER(기본 peaket)다(RV-05) */
 export const CLUSTER = demoCommand
   ? process.env.PEAKET_DEMO_CLUSTER || process.env.PEAKET_CLUSTER || DEMO_CLUSTER
-  : process.env.PEAKET_CLUSTER || 'peaket';
+  : f028Command
+    ? process.env.PEAKET_CLUSTER || F028.cluster
+    : process.env.PEAKET_CLUSTER || 'peaket';
 export const KUBECONFIG = process.env.PEAKET_KUBECONFIG || join(DEFAULT_ROOT, `kubeconfig-${CLUSTER}`);
 export const IMAGE = 'peaket/example-svc:local';
 
@@ -173,7 +180,7 @@ async function up(argv = []) {
 }
 
 /** 게이트웨이 이 PC 포트의 시작 값(PEAKET_GATEWAY_BASE_PORT, 없으면 18441). 클러스터를 만들 때만 쓴다 */
-const gatewayBasePort = () => Number(process.env.PEAKET_GATEWAY_BASE_PORT || GATEWAY_BASE_PORT);
+const gatewayBasePort = () => Number(process.env.PEAKET_GATEWAY_BASE_PORT || (f028Command ? F028.gatewayBasePort : GATEWAY_BASE_PORT));
 
 /**
  * 데모의 정본 호스트 차례대로 이 PC 포트를 매긴다: gw-fan 18441, gw-queue 18442, gw-partner 18443, gw-ops 18444, gw-scanner 18445.
@@ -1082,6 +1089,46 @@ async function v1Down() {
   console.log(`v1 무대를 내렸다(네임스페이스 ${V1_NAMESPACE})`);
 }
 
+// --- F-02-8(OPS-300) 리더 교체 무대(계획 §4.4) ---
+
+/**
+ * 전용 클러스터 lane-obs-f028에 admission-ctrl 이미지·Valkey·공용 차트 3복제를 올린다.
+ * Kafka·게이트웨이·PostgreSQL은 올리지 않는다(리더 Lease·제어 Service·serving 전진만 본다).
+ * 합성 회차 시드는 e2e(tools/local/e2e/f028-leader-swap.e2e.mjs)가 심는다.
+ */
+async function f028() {
+  if (CLUSTER !== F028.cluster) {
+    throw new Error(`f028은 전용 클러스터 ${F028.cluster}만 쓴다(지금 PEAKET_CLUSTER=${CLUSTER})`);
+  }
+  step('Docker 엔진과 도구');
+  run('docker', ['info', '--format', '{{.ServerVersion}}'], { quiet: true });
+  for (const t of ['kind', 'kubectl', 'helm']) await ensureTool(t);
+  await ensureCluster();
+
+  step(`이미지 ${F028.image}`);
+  execFileSync('docker', ['build', '-f', join(REPO, F028.dockerfile), '-t', F028.image, REPO], { stdio: 'inherit' });
+  await preloadLocalImages([F028.image]);
+
+  step(`f028 객체(네임스페이스·Valkey·Secret)`);
+  const objects = f028Objects();
+  await applyList(objects.filter((o) => o.kind === 'Namespace'));
+  await applyList(objects.filter((o) => o.kind !== 'Namespace' && o.kind !== 'Secret'));
+  for (const o of objects.filter((o) => o.kind === 'Secret')) await createSecret(o);
+  await kubectl(['-n', F028.namespace, 'rollout', 'status', 'deploy/valkey', '--timeout=300s']);
+
+  step(`admission-ctrl 3복제(${F028.release} 차트)`);
+  await helm(f028HelmArgs(REPO));
+  await kubectl(['-n', F028.namespace, 'rollout', 'status', 'deploy/admission-ctrl', '--timeout=300s']);
+  console.log(`f028 무대가 준비됐다: 클러스터 ${CLUSTER}, 네임스페이스 ${F028.namespace}, kubeconfig ${KUBECONFIG}`);
+  console.log(`다음: node --test --test-timeout=600000 tools/local/e2e/f028-leader-swap.e2e.mjs`);
+}
+
+/** f028 네임스페이스만 지운다(클러스터·kubeconfig는 그대로). 두 번 불러도 exit 0 */
+async function f028Down() {
+  await kubectl(['delete', 'namespace', F028.namespace, '--ignore-not-found', '--wait=true', '--timeout=300s']);
+  console.log(`f028 무대를 내렸다(네임스페이스 ${F028.namespace}). 클러스터 ${CLUSTER}는 그대로다`);
+}
+
 // --- 게이트웨이 다섯(docs/infra.md §4.1 'Envoy 게이트웨이의 첫 구현', BUILD_ORDER HOT-400, 묶음 BAT-055) ---
 
 /** 시험 접속 정보 파일(개인키가 들어 있어 이 PC에만 둔다) */
@@ -1764,9 +1811,9 @@ export async function demoDown() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2];
-  const cmds = { up, image, observability, 'telemetry-ingest': telemetryIngest, grafana, prometheus, v0, 'v0-forward': v0Forward, v1, 'v1-down': v1Down, gateways, 'gateways-admission': gatewaysAdmission, 'mesh-netpol': meshNetpol, kyverno, 'realtime-gw': realtimeGw, demo, 'demo-seed': demoSeed, 'demo-status': demoStatus, 'demo-down': demoDown, down, status: async () => console.log(await kubectl(['get', 'pods', '-A', '-o', 'wide'])) };
+  const cmds = { up, image, observability, 'telemetry-ingest': telemetryIngest, grafana, prometheus, v0, 'v0-forward': v0Forward, v1, 'v1-down': v1Down, f028, 'f028-down': f028Down, gateways, 'gateways-admission': gatewaysAdmission, 'mesh-netpol': meshNetpol, kyverno, 'realtime-gw': realtimeGw, demo, 'demo-seed': demoSeed, 'demo-status': demoStatus, 'demo-down': demoDown, down, status: async () => console.log(await kubectl(['get', 'pods', '-A', '-o', 'wide'])) };
   const usage = () => {
-    console.error('쓰는 법: node tools/local/cluster.mjs up [--v0-only]|image|observability|telemetry-ingest|grafana|prometheus|v0|v0-forward|v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>]|v1-down|gateways|gateways-admission restore|empty|remove|mesh-netpol|kyverno [--env demo|staging|prod]|realtime-gw [--image <이름:태그>]|demo [--skip-build] [--only <목록>]|demo-seed [--check|--apply]|demo-status|demo-down|status|down');
+    console.error('쓰는 법: node tools/local/cluster.mjs up [--v0-only]|image|observability|telemetry-ingest|grafana|prometheus|v0|v0-forward|v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>]|v1-down|f028|f028-down|gateways|gateways-admission restore|empty|remove|mesh-netpol|kyverno [--env demo|staging|prod]|realtime-gw [--image <이름:태그>]|demo [--skip-build] [--only <목록>]|demo-seed [--check|--apply]|demo-status|demo-down|status|down');
     process.exit(2);
   };
   if (!cmds[cmd]) usage();
