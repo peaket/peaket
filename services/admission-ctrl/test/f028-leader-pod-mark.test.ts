@@ -15,7 +15,10 @@ import { LeaderPodMark } from '../src/modules/leader/adapters/leader-pod-mark.js
 const POD = 'admission-ctrl-7f9c8d6b5-x2m4q';
 const NAMESPACE = 'queue';
 const API_HOST = '10.96.0.1';
-const API_PORT = '443';
+// https 기본 포트 443은 WHATWG URL이 정규화해 u.port가 ''가 된다(제품은 https://<host>:443으로 실제 443에 연결한다).
+// 그대로 443을 기대하면 정상 구현도 u.port === '443'을 만족할 수 없다. KUBERNETES_SERVICE_PORT가 URL에 실제로 쓰이는지
+// 검증하려면 비기본 포트를 쓴다.
+const API_PORT = '6443';
 const TOKEN = 'test-service-account-token';
 const CA = 'test-ca';
 const DELETE_COST = 'controller.kubernetes.io/pod-deletion-cost';
@@ -86,6 +89,7 @@ describe('F028 ④ 리더 파드 표시', () => {
     const u = new URL(call.url);
     expect(u.protocol).toBe('https:');
     expect(u.hostname).toBe(API_HOST);
+    // 443이면 URL이 기본 포트를 정규화해 ''가 된다. 비기본 포트로 KUBERNETES_SERVICE_PORT 사용을 본다(위 주석)
     expect(u.port).toBe(API_PORT);
     expect(u.pathname).toBe(`/api/v1/namespaces/${NAMESPACE}/pods/${POD}`);
     expect(call.method).toBe('PATCH');
