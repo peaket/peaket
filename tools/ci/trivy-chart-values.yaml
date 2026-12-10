@@ -27,6 +27,11 @@ service:
   extraPorts:
     - name: grpc
       port: 9090
+  # 제어 전용 헤드리스 Service(<name>-control, F-02-8·ADR-0102)도 그린다. 차트 기본값은 꺼짐이고 이 CI 값 파일만 켠다.
+  # 포트는 앱 8080·관리 9464·추가 9090과 겹치지 않는다. leaderOnly는 끈 기본값(모든 파드를 고른다)
+  control:
+    enabled: true
+    port: 50061
   volumes:
     - name: trivy-ci-config
       configMap:

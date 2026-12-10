@@ -515,3 +515,30 @@ test('CIFIXF5 ① 0063_ops_alert_record.sql은 첫 줄이 -- peaket:no-transacti
   const result = run(['check', '--root', REPO]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
+
+// ---- FIXT3 ① FIX-train3-2026-12-10: 0064도 0063과 같은 실행 방식(첫 줄 표시·동시 색인·문장 하나) ----
+// 검사기 `check`의 concurrent 정규식은 `CREATE INDEX CONCURRENTLY`만 찾고 UNIQUE 갈래는 찾지 못한다(고치지 않고 둔다).
+// 0064는 새 정적 사례가 직접 첫 줄 표시와 색인 둘의 CONCURRENTLY, breakpoint 덩이마다 색인 하나를 본다.
+const OPS_FRAUD_GRAPH_NODE_0064 = join(REPO, 'services', 'ops-svc', 'migrations', '0064_fraud_graph_node.sql');
+
+test('FIXT3 ① 0064_fraud_graph_node.sql은 첫 줄이 -- peaket:no-transaction이고 색인 둘이 모두 CONCURRENTLY이며 색인마다 문장이 하나다', () => {
+  assert.ok(existsSync(OPS_FRAUD_GRAPH_NODE_0064), `0064 파일이 없다: ${OPS_FRAUD_GRAPH_NODE_0064}`);
+  const sql = readFileSync(OPS_FRAUD_GRAPH_NODE_0064, 'utf8').replace(/\r\n/g, '\n');
+  // ㉮ 첫 줄 표시(앞에 주석이 있으면 실행기가 이 파일을 트랜잭션 밖에서 돌리지 않는다)
+  assert.equal(sql.split('\n')[0].trim(), '-- peaket:no-transaction', '0064 첫 줄이 -- peaket:no-transaction이 아니다');
+  // ㉯ 색인 둘 모두 CONCURRENTLY(표를 잠그지 않는 색인 생성)
+  const indexes = [...sql.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*/gi)].map((m) => m[0]);
+  assert.equal(indexes.length, 2, `0064의 색인 둘을 찾지 못했다: ${indexes.length}개`);
+  for (const statement of indexes) {
+    assert.match(statement, /\bCONCURRENTLY\b/i, `CONCURRENTLY가 없는 색인: ${statement.split('\n').find((l) => l.trim() !== '')}`);
+  }
+  // ㉰ 실행기는 --> statement-breakpoint 덩이를 한 번의 client.query로 보낸다: 한 덩이에 색인 둘이면 cannot run inside a transaction block이다
+  const chunks = sql.split(/^[ \t]*-->[ \t]*statement-breakpoint[ \t]*$/m);
+  chunks.forEach((chunk, i) => {
+    const count = [...chunk.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\b/gi)].length;
+    assert.ok(count <= 1, `${i + 1}번째 breakpoint 덩이에 색인 문장이 ${count}개다(색인마다 statement-breakpoint로 나눈다)`);
+  });
+  // 보조 확인: 검사기 check가 실제 저장소를 통과한다(위 단언만으로 통과하지 않게 둘 다 본다)
+  const result = run(['check', '--root', REPO]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});

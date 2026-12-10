@@ -939,6 +939,9 @@ function chartFailChecks(values) {
   const steps = Array.isArray(r.steps) ? r.steps : [];
   const ru = s.rollingUpdate ?? {};
   const ruOn = Boolean(s.enabled && !r.enabled && ru.enabled);
+  const c = s.control ?? {};
+  const cOn = Boolean(c.enabled);
+  const controlPort = Number(c.port);
   const p = s.pdb ?? {};
   const pOn = Boolean(s.enabled && p.enabled);
   const has = (o, key) => isMap(o) && Object.hasOwn(o, key);
@@ -979,6 +982,18 @@ function chartFailChecks(values) {
       const names = ['http', 'management', ...(s.extraPorts ?? []).map((x) => String(x.name))];
       return new Set(ports).size === ports.length && new Set(names).size === names.length;
     })(),
+    // 제어 포트·리더 파드 표시(F-02-8, OPS-300, ADR-0102·0131, peaket.controlChecks): 켤 때 포트는 1~65535이고
+    // 앱·관리·추가 포트와 겹치지 않으며 extraPorts 이름 control을 쓰지 않는다. leaderOnly는 Lease·파드 표시와 함께 켜고,
+    // worker(앱 포트·Service가 없다)는 control을 켜지 않는다. leaderPodMark는 Lease가 있어야 한다
+    'control 포트 1~65535': !cOn || (controlPort >= 1 && controlPort <= 65535),
+    'control 포트가 service.port와 겹치지 않음': !cOn || controlPort !== Number(s.port),
+    'control 포트가 managementPort와 겹치지 않음': !cOn || controlPort !== Number(values.managementPort),
+    'control 포트가 extraPorts와 겹치지 않음': !cOn || (s.extraPorts ?? []).every((x) => controlPort !== Number(x.port)),
+    'extraPorts 이름 control을 쓰지 않음(control.enabled일 때)': !cOn || (s.extraPorts ?? []).every((x) => String(x.name) !== 'control'),
+    'control.leaderOnly면 leaderLease가 있음': !cOn || !c.leaderOnly || leaderLeases(values).length > 0,
+    'control.leaderOnly면 leaderPodMark가 켜짐': !cOn || !c.leaderOnly || Boolean(s.leaderPodMark),
+    'worker.enabled면 control.enabled를 켜지 않음': !(values.worker?.enabled && cOn),
+    'leaderPodMark면 leaderLease가 있음': !s.leaderPodMark || leaderLeases(values).length > 0,
     // 진단 수집(BAT-075, ADR-0303 결정 3): 메모리 한도 꼴, 힙 상한 백분율, local·ci 밖의 흉내 S3 주소·AWS 주소 환경 값, 안전 옵션을 끄는 NODE_OPTIONS
     '메모리 한도는 <정수>Mi·<정수>Gi(서비스·릴레이)': [s.resources?.limits?.memory, values.outboxRelay.resources?.limits?.memory].every((m) => /^[1-9][0-9]*(Mi|Gi)$/.test(String(m))),
     'diagnose.heapPercent 10~90': values.diagnose.heapPercent >= 10 && values.diagnose.heapPercent <= 90,
@@ -1056,15 +1071,43 @@ test('공용 차트의 CI 값 파일은 템플릿의 required 값을 모두 채�
   }
   // 새 fail이 생기면 chartFailChecks 표도 고친다(센 수가 다르면 실패). 지금 차트의 fail 수: 값 꼴·태그 환경·HPA 넷·이그레스 칸, 갈래 1 PRF-215가 더한
   // Lease 이름·볼륨·추가 포트 검사, BAT-075 진단 수집 다섯, BAT-220 작업자 모드 넷(여기까지 39), F-01-8 법정 seq 셋, F-04-14 증거 저장소 둘,
-  // F-09-11 롤링 업데이트 둘·PDB 넷·카나리 여덟, OPS-430 KEDA 열하나(30 더해 69)
+  // F-09-11 롤링 업데이트 둘·PDB 넷·카나리 여덟, OPS-430 KEDA 열하나(30 더해 69), F-02-8 제어 포트·리더 파드 표시 아홉(78)
   const failCount = files.reduce((n, [, t]) => n + (t.match(/\bfail\s+(?:"|\(printf)/g) ?? []).length, 0);
-  assert.equal(failCount, 69, `fail ${failCount}개`);
+  assert.equal(failCount, 78, `fail ${failCount}개`);
   // 표가 정말 값을 본다: 잘못된 조합은 걸린다
   const [, base] = sets[0];
   const broken = (patch) => Object.entries(chartFailChecks(chartMerge(base, patch))).filter(([, ok]) => !ok).map(([w]) => w);
   assert.deepEqual(broken({ service: { keda: { enabled: true, minReplicaCount: 1, maxReplicaCount: 2, triggers: [{ type: 'cpu', metadata: {} }] } } }), ['KEDA와 HPA를 함께 켜지 않음', 'KEDA trigger type은 cron·prometheus·kafka·redis']);
   assert.deepEqual(broken({ service: { rollout: { steps: [{ weight: 50, pauseSeconds: 60 }, { weight: 25 }] } } }), ['rollout weight는 단계마다 커진다', 'rollout 마지막 weight는 100']);
   assert.deepEqual(broken({ service: { legalAccessSeq: { enabled: true } } }), ['legalAccessSeq는 autoscaling과 함께 켜지 않음', 'legalAccessSeq는 rollout과 함께 켜지 않음']);
+  // F-02-8: 잘못된 제어 조합은 실제로 걸린다(worker+control, control 포트가 앱 포트와 같음, leaderOnly인데 leaderPodMark 없음)
+  assert.deepEqual(
+    broken({
+      service: {
+        extraPorts: [],
+        networkPolicy: { enabled: true, appFromPodLabels: null },
+        autoscaling: { enabled: false },
+        keda: { enabled: false },
+        rollout: { enabled: false, analysis: { enabled: false } },
+        rollingUpdate: { enabled: false },
+        leaderLease: [],
+        control: { enabled: true, port: 50061 },
+      },
+      worker: { enabled: true },
+    }),
+    ['worker.enabled면 control.enabled를 켜지 않음'],
+    'worker+control',
+  );
+  assert.deepEqual(
+    broken({ service: { control: { enabled: true, port: 8080 } } }),
+    ['control 포트가 service.port와 겹치지 않음'],
+    'control 포트가 앱 포트와 같음',
+  );
+  assert.deepEqual(
+    broken({ service: { control: { enabled: true, port: 50061, leaderOnly: true } } }),
+    ['control.leaderOnly면 leaderPodMark가 켜짐'],
+    'leaderOnly인데 leaderPodMark 없음',
+  );
 });
 
 test('CIFIX ② PRF-215 S1·F-01-8 IR-13 차트 fail 대조표의 볼륨 항목은 서비스 PVC를 persistence 켜짐·같은 이름일 때만 받고 릴레이 PVC는 거부하며, 차트가 어디서나 받는 종류에 PVC가 없다 [ASVS v5.0.0-13.2.2]', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
@@ -1098,7 +1141,7 @@ test('CIFIX ② PRF-215 S1·F-01-8 IR-13 차트 fail 대조표의 볼륨 항목�
   const body = helpers.slice(start, next >= 0 ? next : helpers.length);
   const lists = [...body.matchAll(/has \$kind \(list ((?:"[A-Za-z]+"\s*)+)\)/g)].map((m) => [...m[1].matchAll(/"([A-Za-z]+)"/g)].map((x) => x[1]));
   assert.deepEqual(lists, [[...CHART_VOLUME_KINDS]], `peaket.volumes의 받는 종류 목록: ${JSON.stringify(lists)}`);
-  // 렌더로 본 차트 동작은 tools/local/chart.test.mjs CIFIX ①, fail 수(69, 새 fail 없이 기존 줄 조건을 고친다)는 앞 시험이 본다
+  // 렌더로 본 차트 동작은 tools/local/chart.test.mjs CIFIX ①, fail 수(78, 새 fail 없이 기존 줄 조건을 고친다)는 앞 시험이 본다
 });
 
 // ===================== ZAP 기준선(DAST, BAT-045 BOT-161, ADR-0323) =====================

@@ -42,11 +42,13 @@ describe('F04G ③ 0064 연결 그래프 노드 표 마이그레이션(정적)',
   test('F04G ③ [ASVS v5.0.0-8.2.3] 0064가 (사건,종류,값)과 (사건,대표요청) 부분 유일 인덱스를 만든다', () => {
     expect(sql.trim(), `${FILE}이 있어야 인덱스를 확인할 수 있다`).not.toBe('');
     expect(lower).toMatch(
-      /create\s+unique\s+index\s+if\s+not\s+exists\s+\w+\s+on\s+fraud_graph_node\s*\(\s*case_id\s*,\s*kind\s*,\s*ref_value\s*\)\s+where\s+kind\s*<>\s*'ip'/,
+      /create\s+unique\s+index\s+concurrently\s+if\s+not\s+exists\s+\w+\s+on\s+fraud_graph_node\s*\(\s*case_id\s*,\s*kind\s*,\s*ref_value\s*\)\s+where\s+kind\s*<>\s*'ip'/,
     );
     expect(lower).toMatch(
-      /create\s+unique\s+index\s+if\s+not\s+exists\s+\w+\s+on\s+fraud_graph_node\s*\(\s*case_id\s*,\s*source_request_id\s*\)\s+where\s+kind\s*=\s*'ip'/,
+      /create\s+unique\s+index\s+concurrently\s+if\s+not\s+exists\s+\w+\s+on\s+fraud_graph_node\s*\(\s*case_id\s*,\s*source_request_id\s*\)\s+where\s+kind\s*=\s*'ip'/,
     );
+    // 0063 선례(docs/devops.md §7.3): 새 빈 표라 동시 색인이 안전하다. 색인 정의는 그대로 두고 실행 방식만 바꾼다
+    expect(lower.match(/create\s+unique\s+index\s+concurrently\s+if\s+not\s+exists\b/g) ?? []).toHaveLength(2);
     // 같은 사건·값은 한 행만 남고 IP는 대표 요청 ID로만 묶인다
     expect(lower).not.toMatch(/create\s+unique\s+index[^;]*on\s+fraud_graph_node\s*\(\s*case_id\s*,\s*kind\s*,\s*ref_value\s*\)\s*(?:;|$)/);
     expect(lower).not.toMatch(/create\s+unique\s+index[^;]*on\s+fraud_graph_node\s*\(\s*case_id\s*,\s*ref_value\s*\)/);
@@ -58,13 +60,15 @@ describe('F04G ③ 0064 연결 그래프 노드 표 마이그레이션(정적)',
     // 0015의 ALTER DEFAULT PRIVILEGES가 새 표에 UPDATE·DELETE를 열어 두므로 0064가 명시적으로 거둔다
     expect(lower).toMatch(/revoke\s+update\s*,\s*delete\s+on\s+fraud_graph_node\s+from\s+ops_app/);
     expect(lower).not.toMatch(/grant\s+(?:all|update|delete|truncate)[^;]*on\s+fraud_graph_node/);
-    // 파괴적 변경·온라인 인덱스·트랜잭션 밖 실행이 없다
+    // 파괴적 변경이 없다
     expect(lower).not.toMatch(/\bdrop\s+table\b/);
     expect(lower).not.toMatch(/\bdrop\s+column\b/);
     expect(lower).not.toMatch(/\balter\s+column\b/);
     expect(lower).not.toMatch(/\btruncate\b/);
-    expect(lower).not.toMatch(/create\s+index\s+concurrently/);
-    expect(sql.split('\n', 1)[0]?.trim()).not.toBe('-- peaket:no-transaction');
+    // 0063 선례와 docs/devops.md §7.3: 첫 줄 표시로 문장마다 자동 커밋에 보내고, 색인 둘은 표를 잠그지 않는 CONCURRENTLY로 만든다
+    expect(sql.split('\n', 1)[0]?.trim()).toBe('-- peaket:no-transaction');
+    expect(lower.match(/create\s+(?:unique\s+)?index\b/g) ?? []).toHaveLength(2);
+    expect(lower.match(/create\s+(?:unique\s+)?index\s+concurrently\b/g) ?? []).toHaveLength(2);
     // 다른 사건 표의 계약을 이 묶음에서 바꾸지 않는다
     expect(lower).not.toMatch(/alter\s+table\s+fraud_case\b/);
   });

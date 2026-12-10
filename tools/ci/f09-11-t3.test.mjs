@@ -56,7 +56,11 @@ test('OPS-440 ⑨ 리더 인지 롤링·그림자 배포 값은 정족수·순�
   assert.deepEqual(leader.service?.rollingUpdate, { enabled: true, maxUnavailable: 1, maxSurge: 0 }, '순차 재시작');
   assert.deepEqual(leader.service?.pdb, { enabled: true, minAvailable: 2 }, '정족수 2');
   assert.equal(leader.leaderLease, undefined, 'Lease RBAC는 F-09-8 몫이라 값에 없다');
-  assert.equal(JSON.stringify(leader).includes('50061'), false, '제어 포트 50061은 일반 Service에 열지 않는다');
+  // F-02-8(ADR-0102): 일반 Service <name>은 앱 포트 8080만 열고, 제어 포트 50061은 extraPorts에 없다.
+  // 제어 포트는 <name>-control 헤드리스 Service(service.control, leaderOnly)와 컨테이너 control 포트에만 있다.
+  assert.equal(leader.service?.port, 8080, '일반 Service는 앱 포트 8080만 연다');
+  assert.equal((leader.service?.extraPorts ?? []).some((entry) => Number(entry?.port) === 50061 || entry?.name === 'control'), false, '제어 포트 50061·control은 일반 Service의 extraPorts에 열지 않는다');
+  assert.deepEqual(leader.service?.control, { enabled: true, port: 50061, leaderOnly: true }, '제어 포트 50061은 service.control로 리더 전용 <name>-control Service에 연다');
 
   const shadowRel = 'deploy/workloads/admission-ctrl-shadow/values.yaml';
   assert.ok(exists(shadowRel), `그림자 값이 없다: ${shadowRel}`);
