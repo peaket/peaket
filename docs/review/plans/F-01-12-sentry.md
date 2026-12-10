@@ -173,7 +173,7 @@ export function startBrowserErrorReporting(o: BrowserErrorOptions): { enabled: b
 | --- | --- | --- | --- |
 | `F0112S ①` | `[V-T39 ②]` 브라우저 오류 SDK의 수집 잠금·표본·가림은 서버 잠금과 같고 개인정보를 싣지 않는다 | `packages/telemetry/test/sentry.test.ts`(새) | ① DSN 없음·틀린 꼴·`local`·`ci` 밖 `http` → `enabled false`·네트워크 0 ② 잠금 값(`sendDefaultPii: false`, `dataCollection` 일곱(사용자 정보·쿠키·머리·본문·쿼리·graphQL·genAI), `httpBodies: []`, `maxBreadcrumbs: 0`, `autoSessionTracking: false`, `sendClientReports: false`, `tracesSampleRate` 없음, `tracePropagationTargets: []`, `tunnel: '/_t/err'`) ③ 허용 통합은 `globalHandlers`·`dedupe`·`functionToString`·`linkedErrors`뿐 ④ `beforeSend`가 `request`·`breadcrumbs`·`extra`·`server_name`을 지우고 `user`는 `{id}`만, `contexts`는 browser·os·device·trace만 ⑤ 이메일·전화·카드 글과 쿼리 URL이 가려지고 `route`가 템플릿 ⑥ 앱별 표본(web 0.1, 나머지 1.0 [가정])·0<rate≤1 ⑦ `pii-patterns.json`의 각 규칙이 브라우저 가림 모듈과 같고 같은 입력의 결과가 서버 `maskPiiText`와 같다 ⑧ SDK에 `browserTracing`·`replay`·`httpContext` 통합이 없다 |
 | `F0112S ②` | 화면 넷이 같은 출처 `/_t/err`로만 오류를 보내고, DSN이 없으면 아무것도 보내지 않는다 | `apps/web/src/_app/telemetry/browser-error-reporting.test.mjs`(새), `apps/partner/src/_app/telemetry/browser-error-reporting.test.mjs`(새), `apps/console-host/src/shared/lib/telemetry/sentry.test.mjs`(새), `apps/scanner/src/telemetry/sentry.test.mjs`(새) | ① 앱 넷이 `app`·`dsn`·`environment`·`release`(있으면)·`routes`를 넘겨 초기화한다 ② DSN 빈 값이면 SDK 생성·`fetch` 0 ③ `tunnel`은 `/_t/err` 하나이고 다른 출처가 없다 ④ `window` `error`·`unhandledrejection`만 잡고 `console.error`·API 4xx/5xx는 잡지 않는다 ⑤ `sentry-trace`·`baggage`·`X-Peaket-App`을 브라우저가 싣지 않는다 ⑥ 빌드 산출물(웹·관제·파트너·스캐너)에 `@sentry/`가 들어가되 대기실 산출물에는 없다 ⑦ 브라우저 번들에 서버 DSN이 없다(공개 키만) |
-| `F0112S ③` | 수집기가 봉투를 검사·가림해 DSN이 있을 때만 Sentry로 넘기고, CSP·게이트웨이 계약은 그대로다 | `services/telemetry-ingest/test/sentry-forward.test.ts`(새), `services/telemetry-ingest/test/ingest-app.test.ts`(기존에 더함), `tools/ci/browser-sentry.test.mjs`(새) | ① DSN 없음 → 204·전달 0·`disabled` ② 유효 봉투 → 204 먼저, 가짜 수신기가 5초 안에 `application/x-sentry-envelope`를 받는다 ③ 봉투 머리의 `dsn`을 무시·덮어쓰고 설정 DSN으로만 보낸다(위조 DSN으로 다른 호스트 0) ④ `event`만 넘기고 `attachment`·`session`·`replay_event`·`client_report`는 버린다 ⑤ 이벤트 글·쿼리 URL·쿠키·사용자 식별값이 서버 `lockEvent`와 같은 가림을 거친다 ⑥ 실패·시간 초과·3xx는 재시도 없이 버리고 `failed` ⑦ 본문·식별값이 로그에 0 ⑧ CSP A·A′·B·C·D에 Sentry 출처 0, `Reporting-Endpoints: csp="/_t/csp"`·`report-to csp` 유지 ⑨ gw-fan `/_t/err` 라우트(POST·64KiB·쿠키/인증 제거·`x-peaket-origin-app` 승격) 불변 ⑩ `telemetry_ingest_sentry_forward_total{result}`·전달 시간 히스토그램이 는다 |
+| `F0112S ③` | 수집기가 봉투를 검사·가림해 DSN이 있을 때만 Sentry로 넘기고, CSP·게이트웨이 계약은 그대로다 | `services/telemetry-ingest/test/sentry-forward.test.ts`(새), `services/telemetry-ingest/test/ingest-app.test.ts`(새), `tools/ci/browser-sentry.test.mjs`(새) | ① DSN 없음 → 204·전달 0·`disabled` ② 유효 봉투 → 204 먼저, 가짜 수신기가 5초 안에 `application/x-sentry-envelope`를 받는다 ③ 봉투 머리의 `dsn`을 무시·덮어쓰고 설정 DSN으로만 보낸다(위조 DSN으로 다른 호스트 0) ④ `event`만 넘기고 `attachment`·`session`·`replay_event`·`client_report`는 버린다 ⑤ 이벤트 글·쿼리 URL·쿠키·사용자 식별값이 서버 `lockEvent`와 같은 가림을 거친다 ⑥ 실패·시간 초과·3xx는 재시도 없이 버리고 `failed` ⑦ 본문·식별값이 로그에 0 ⑧ CSP A·A′·B·C·D에 Sentry 출처 0, `Reporting-Endpoints: csp="/_t/csp"`·`report-to csp` 유지 ⑨ gw-fan `/_t/err` 라우트(POST·64KiB·쿠키/인증 제거·`x-peaket-origin-app` 승격) 불변 ⑩ `telemetry_ingest_sentry_forward_total{result}`·전달 시간 히스토그램이 는다 |
 | `F0112S ④` | CloudFront 화면 배포 넷이 `/_t/*`를 POST로 받아 원본 확인·앱 머리를 붙여 gw-fan으로 보낸다 | `tools/ci/f0112s-edge.test.mjs`(새) | ① www·partner·console·scanner 각각 `/_t/*` 동작, `no-store`·`methods: "all"`(POST 포함)·`redirect-to-https`/`https-only` ② **console·scanner의 `/_t/*` 대상 원본은 `telemetry-origin`(① gw-fan NLB)이고 콘솔의 `console-origin`(gw-ops)·스캐너의 `scanner-origin`이 아니다.** www·partner는 `www-origin`/`partner-origin`(①) ③ 원본 `custom_header` 둘: `x-peaket-origin-verify`(변수, 저장소에 값 없음)과 `X-Peaket-App`(web/partner/console/scanner) ④ `content-type`을 원본으로 넘긴다 ⑤ `www`는 쿠키를 넘기고, 나머지 셋은 넘기지 않는다 ⑥ `main.tf`가 `methods`를 매핑하고 `variables.tf`에 `origin_verify_value`(sensitive)·`telemetry_origin_domain_name`이 있다 ⑦ 기존 F-09-4 정적 시험(`f09-4-t3.test.mjs`·`platform-security.test.mjs`)이 그대로 통과한다 |
 | `F0112S ⑤` | WAF 화면 ACL이 `/_t/*`만 IP당 속도 제한으로 세고, 한도는 실제 트래픽 뒤에 조정한다 | `tools/ci/f0112s-waf.test.mjs`(새) | ① `screen-partner-console` ACL에 `telemetry-rate`, `console-allowlist` 뒤·`bot-control` 앞 ② 범위: 네 호스트·`/_t/*`, IP·300초·한도 60 [가정] ③ 처음 `count`, `visibility_config` 켬 ④ WAF 로그는 BLOCK·COUNT만·쿼리 문자열 제거 유지 ⑤ `queue-files`·`developers` ACL 없음 그대로 ⑥ `block` 전환·한도 조정은 이 시험이 아니라 출시 뒤 운영 기록이 맡는다 |
 
@@ -302,7 +302,7 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 | `apps/console-host/src/shared/lib/telemetry/sentry.ts`(새), `src/bootstrap.tsx`, `webpack.config.mjs`, `apps/console-host/package.json` | impl | 관제 초기화·DSN DefinePlugin·의존성 |
 | `apps/scanner/src/telemetry/sentry.ts`(새), `src/main.tsx`, `apps/scanner/package.json`, `apps/scanner/package.json`의 `test` 목록 | impl | 스캐너 초기화·의존성·시험 목록 |
 | `apps/web/src/_app/telemetry/browser-error-reporting.test.mjs`(새), `apps/partner/...test.mjs`(새), `apps/console-host/...test.mjs`(새), `apps/scanner/src/telemetry/sentry.test.mjs`(새) | test | `F0112S ②` |
-| `services/telemetry-ingest/src/sentry-forward.ts`(새), `src/ingest-app.ts`, `src/metrics.ts`, `src/main.ts`, `test/sentry-forward.test.ts`(새), `test/ingest-app.test.ts` | impl·test | §3.4, `F0112S ③` |
+| `services/telemetry-ingest/src/sentry-forward.ts`(새), `src/ingest-app.ts`, `src/metrics.ts`, `src/main.ts`, `test/sentry-forward.test.ts`(새), `test/ingest-app.test.ts`(새), `test/support.ts`(시험 seam) | impl·test | §3.4, `F0112S ③` |
 | `tools/ci/browser-sentry.test.mjs`(새) | test | `F0112S ③` CSP·게이트웨이 대조 |
 | `tools/local/e2e/sentry-browser.e2e.mjs`(새) | test | §6.3 로컬 전용 |
 | `deploy/workloads/telemetry-ingest/values.yaml`, `deploy/envs/local/telemetry-ingest.yaml` | impl | `PEAKET_SENTRY_DSN` 자리(기본 빈 값, 로컬은 실행 때 주입) |
@@ -334,7 +334,26 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 
 ## 실패 확인
 
-(시험 담당이 채운다. 기준 트리 `b3407e07e`에서 `F0112S ①~③`을 돌려 명령·통과/실패 수·까닭을 적는다. §6.2는 예측이다.)
+기준 트리 `b3407e07e`(시험 파일만 더한 상태)에서 돌린 결과다. 시험은 `F0112S ①`~`③`을 썼고, `④`(CloudFront)·`⑤`(WAF)는 다음 열차(§2.2·§2.3, §11.2)라 **이 열차에서 쓰지 않는다**(아래 '④·⑤를 지금 쓰지 않는 까닭').
+
+| 명령 | 결과 | 까닭 |
+| --- | --- | --- |
+| `corepack pnpm --filter @peaket/telemetry test` | 시험 파일 1 실패·2 통과(13 통과) | `test/sentry.test.ts`가 `../src/sentry`를 읽지 못한다(모듈 없음). 기존 `rum.test.ts`·`cleanup.test.ts` 13건은 통과 |
+| `corepack pnpm --filter @peaket/web exec node --test src/_app/telemetry/browser-error-reporting.test.mjs` | 4 실패·1 통과 | `config.ts`·`browser-error-reporting.tsx`가 없고 `RootDocument`가 조각을 싣지 않는다. 대기실 제외(1)는 기준 트리에서도 통과하는 가드 |
+| `corepack pnpm --filter @peaket/partner exec node --test src/_app/telemetry/browser-error-reporting.test.mjs` | 4 실패·1 통과 | 웹과 같다. 파트너 패키지에 `@peaket/telemetry` 의존이 없다 |
+| `corepack pnpm --filter @peaket/console-host exec node --test src/shared/lib/telemetry/sentry.test.mjs` | 4 실패 | `src/shared/lib/telemetry/sentry.ts`가 없고, `bootstrap.tsx` 첫 import·webpack DefinePlugin·패키지 의존이 아직 없다 |
+| `corepack pnpm --filter @peaket/scanner exec node --test src/telemetry/sentry.test.mjs` | 4 실패 | `src/telemetry/sentry.ts`가 없고, `main.tsx` 첫 import·패키지 의존·시험 목록이 아직 없다 |
+| `corepack pnpm --filter @peaket/telemetry-ingest test` | 시험 파일 2 실패·3 통과(5 실패·18 통과) | `test/sentry-forward.test.ts`가 `../src/sentry-forward`를 읽지 못한다. `test/ingest-app.test.ts`는 204·text/plain(1)은 통과하고, 전달 지표·fetch 호출(5)이 실패한다. 기존 수집기 시험 3파일은 통과 |
+| `node --test tools/ci/browser-sentry.test.mjs` | 3 통과 | ③⑧⑨(CSP·게이트웨이 불변)는 **기준 트리에서도 통과해야 하는 가드**다. CSP A·A′·B·C·D에 Sentry 출처 0, `Reporting-Endpoints: csp="/_t/csp"`·`report-to csp` 유지, gw-fan `/_t/err` POST·64KiB·쿠키/인증 제거·원본 확인 뒤 앱 머리 승격, 기존 V-T56 ① 시험 통과를 함께 본다 |
+
+- ①~③의 실패는 모두 **구현 파일이 아직 없어서** 생긴다. ③⑧(CSP)과 ③⑨(게이트웨이)는 구현이 계약을 건드리지 않았는지 보는 가드라 지금 초록불이어야 하고, 실제로 그렇다.
+- ②의 ⑥⑦(빌드 산출물에 `@sentry/` 포함·대기실 제외·서버 DSN 부재)은 단위 시험이 앱 넷을 빌드하지 않고 **의존성·import 그래프·공개 DSN 이름**으로 본다(앱 패키지가 SDK를 직접 들이지 않고 `@peaket/telemetry/sentry`만 쓴다, 대기실 소스·패키지에 `@sentry/`가 없다). 실제 번들 산출물 검사는 각 앱의 운영 빌드 게이트(`ci-web`의 `test:build`·`budgets`·`boot`)가 맡고, 이 묶음은 그 게이트를 새로 만들지 않는다.
+
+### ④·⑤를 지금 쓰지 않는 까닭
+
+- **④ CloudFront `/_t/*`**: 다음 열차(§2.2)의 구현이 먼저 있어야 시험이 뜻이 있다. 지금 `f0112s-edge.test.mjs`를 쓰면 `tool-check`의 `node --test "tools/ci/*.test.mjs"`가 다음 열차 전까지 빨강이 되어 다른 묶음의 CI를 막는다. 시험 이름·본보기(edge-plan 네 배포·`methods`·`telemetry-origin`·원본 확인·`X-Peaket-App`·`content-type`·쿠키 유무·`main.tf` 매핑)는 §6.1 ④와 §4에 고정되어 있고, ② 열차가 그대로 쓴다.
+- **⑤ WAF**: 마지막 열차(§2.3)의 실제 트래픽 뒤 `count`→한도 조정과 함께 쓴다. 지금 쓰면 규칙이 없어 빨강이고, 한도(60 [가정])는 운영 기록 전에는 확정 값이 아니다. 시험 본보기는 §6.1 ⑤·§5에 고정되어 있다.
+- 두 시험을 이 열차에서 '미실행'으로 적지 않고 **다음 열차로 넘긴다**. ①~③의 초록불과 섞이지 않게 이 열차의 완료 판정은 ①~③만 본다.
 
 ## 리뷰
 
@@ -349,6 +368,7 @@ bash D:/ticketpass-locks/lock.sh drop docker lane-f0112s
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9f2250d4ffdxHLZ0525DM5uMD | deepseek-v4.1-flash | 2026-12-11T01:40+09:00 | 2026-12-11T02:20+09:00 |
+| test | ses_d9ec017f8ffehjnHp6WWLW4OSb | deepseek-v4.1-flash | 2026-12-11T03:20+09:00 | 2026-12-11T03:55+09:00 |
 
 - 뒤 역할(시험·시험 리뷰·구현·기록)은 자기 커밋에서 줄을 더한다.
 
