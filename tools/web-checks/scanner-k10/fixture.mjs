@@ -292,7 +292,7 @@ const vector = (seq) => ({ eventId: EVENT, seq, ticketSeq: 0, keySeq: seq, polic
  * `inFlight`는 지금 늦게 답하는 중인 경로(`scans`·`changes`)다.
  */
 export async function fakeApi(page, { tickets, offline = false, scanDelayMs = 0, changesDelayMs = 0, scanReply, changesReply, reentryAllowed = false } = {}) {
-  const log = { scans: [], scanCalls: [], changeCalls: [], unknownPaths: [], order: [], offline, shifts: 0, packages: 0, changes: 0, inFlight: undefined, scanDelayMs, changesDelayMs, scanReply, changesReply, loseScanResponseOnce: false };
+  const log = { scans: [], scanCalls: [], changeCalls: [], queueReports: [], unknownPaths: [], order: [], offline, shifts: 0, packages: 0, changes: 0, inFlight: undefined, scanDelayMs, changesDelayMs, scanReply, changesReply, loseScanResponseOnce: false };
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   await page.route(`${API}/**`, async (route) => {
     const req = route.request();
@@ -359,6 +359,30 @@ export async function fakeApi(page, { tickets, offline = false, scanDelayMs = 0,
       return json(200, { changes: pageData.changes, lastSeq: pageData.lastSeq, hasMore: false, versionVector: vector(pageData.lastSeq) });
     }
     if (path === `/v1/scanner/events/${EVENT}/flags`) return json(200, { items: [] });
+    // 큐 비움 보고(F-05-9-t2-t1, F-05-12, docs/api/openapi.yaml PUT /v1/scanner/queue-reports/{eventId}):
+    // Content-Type application/json, 본문 { pendingUploads: 정수 ≥ 0 }이면 204로 받고 기록한다.
+    // JSON이 아닌 Content-Type은 415, 잘못된 본문은 400이며 기록하지 않는다. PUT이 아닌 메서드는 405다(경로는 아는 길이다)
+    const reportMatch = /^\/v1\/scanner\/queue-reports\/([^/]+)$/.exec(path);
+    if (reportMatch) {
+      if (req.method() !== 'PUT') return json(405, { type: 'about:blank', title: 'Method Not Allowed', status: 405 });
+      const contentType = String(req.headers()['content-type'] ?? '').trim();
+      if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
+        return json(415, { type: 'https://peaket.example/problems/unsupported-media-type', title: 'Content-Type application/json이 아니다', status: 415 });
+      }
+      let body;
+      try {
+        body = req.postDataJSON();
+      } catch {
+        return json(400, { type: 'https://peaket.example/problems/bad-queue-report', title: '본문이 JSON이 아니다', status: 400 });
+      }
+      const pendingUploads = body !== null && typeof body === 'object' && !Array.isArray(body) ? body.pendingUploads : undefined;
+      if (!Number.isInteger(pendingUploads) || pendingUploads < 0) {
+        return json(400, { type: 'https://peaket.example/problems/bad-queue-report', title: 'pendingUploads는 0 이상의 정수다', status: 400 });
+      }
+      log.order.push('queue-report');
+      log.queueReports.push({ eventId: decodeURIComponent(reportMatch[1]), pendingUploads, at: Date.now() });
+      return route.fulfill({ status: 204, headers: cors });
+    }
     if (path === '/v1/scanner/scans' && req.method() === 'POST') {
       const body = req.postDataJSON();
       const ids = body.map((b) => b.id);

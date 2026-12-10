@@ -10,8 +10,9 @@ import exec from 'k6/execution';
 import encoding from 'k6/encoding';
 import { check, sleep } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
-import { userSeats } from '../lib/seats.mjs';
-import { v1Headers, v1SeatIds } from '../lib/v1.mjs';
+import { seatCount, userSeats } from '../lib/seats.mjs';
+import { accountOf, cohortIndexAt, seatPairAt } from '../lib/soak-plan.mjs';
+import { v1Headers, v1SeatIds, v1SeatUuid } from '../lib/v1.mjs';
 import {
   admitAndOpen,
   admitV1,
@@ -44,8 +45,12 @@ const PREP_BATCH = envInt('PREP_BATCH', 100);
 const PREP_TIMEOUT_S = envInt('PREP_TIMEOUT_S', 1800);
 const ENTRY_SECONDS = envInt('ENTRY_SECONDS', 10);
 const GRID = { sections: envStr('SECTIONS').split(','), rows: envInt('ROWS'), perRow: envInt('PER_ROW') };
-const HOLD_SIZE = envInt('HOLD_SIZE', 2);
+// 공식 T1 모양: 1석·1,000/s·6회전(30초 다시 잡기). 2석 모양은 참고 실행으로만 남긴다(F-08-5 계획 §6.2)
+const HOLD_SIZE = envInt('HOLD_SIZE', 1);
+const SEAT_ROTATIONS = envInt('SEAT_ROTATIONS', 6);
+const SEAT_COUNT = seatCount(GRID);
 const SEATS_PER_ORDER = envInt('SEATS_PER_ORDER', 2);
+const OUT_DIR = envStr('OUT_DIR', '/work/out');
 const CONNECTIONS = envInt('CONNECTIONS', 2500);
 const HOLD_RATE = envInt('HOLD_RATE', 63);
 const SIM_URL = envStr('SIM_URL', 'http://pg-simulator.v1.svc.cluster.local:8790');
@@ -129,6 +134,9 @@ export const options = {
     setup_failed: ['count==0'],
     limit_hit: ['count>=0'],
     http_req_failed: ['rate<0.01'],
+    // 본구간 요청이 0이면 6시간을 채워도 유효 부하가 없다(queue 4a의 회귀, F-08-5 측정 보고 §2).
+    // realtime-gw는 WebSocket이라 http_reqs 대신 연결 수를 본다
+    ...(TARGET === 'realtime-gw' ? {} : { 'http_reqs{phase:main}': ['count>0'] }),
   },
 };
 
@@ -228,30 +236,39 @@ export function setup() {
 }
 
 /**
- * VU 안의 구매 세션. 준비(setup)가 연 5,000개의 입장 토큰을 그대로 쓴다.
- * 입장 토큰은 45분이 지나면 만료되고, 같은 회차에 이미 입장한 계정의 재진입은 409 already-admitted로 막힌다.
- * 그래서 35분마다 다시 입장하지 않고, 만료는 홀드 401로 드러나게 둔다(6시간 창의 한계, 보고서에 적는다).
+ * VU 안의 구매 세션. 준비(setup)가 연 코호트 0의 5,000개 입장 토큰을 그대로 쓰고,
+ * 36분마다 다음 코호트(계정 5,000개씩)는 처음 쓸 때 한 번만 새로 입장한다(토큰 수명 45분).
+ * 같은 회차에 이미 입장한 계정의 재진입은 409 already-admitted로 막히므로 계정마다 한 번만 입장한다.
  */
 const sessions = new Map();
 
-function sessionFor(u, data) {
+/** 실행 경과(초)의 코호트 계정과 회전 번호. 공식 T1: 36분 코호트·1석·6회전(30초 다시 잡기) */
+function accountAt(iterationInTest) {
+  // main 시나리오의 시작 시각(epoch ms)부터 센다. 예열은 30분이라 코호트 0 안이다
+  const elapsedSec = Math.max(0, (Date.now() - exec.scenario.startTime) / 1000);
+  const cohort = cohortIndexAt(elapsedSec) ?? 0;
+  return { account: accountOf(cohort, iterationInTest % USERS), rotation: Math.floor(iterationInTest / USERS) };
+}
+
+function sessionFor(account, data) {
   const now = Date.now();
-  const s = sessions.get(u);
+  const s = sessions.get(account);
   if (s) return s;
-  const token = data.tokens?.[u];
+  const token = data.tokens?.[account];
   if (typeof token === 'string') {
-    const at = data.openedAt?.[u] ?? now;
-    const opened = { session: new V1Session(u, token), at };
-    sessions.set(u, opened);
+    const at = data.openedAt?.[account] ?? now;
+    const opened = { session: new V1Session(account, token), at };
+    sessions.set(account, opened);
     return opened;
   }
-  const opened = admitAndOpen(EVENT_ID, u, { phase: 'prep', waitS: 120 });
+  // 코호트 1~9는 본구간 안에서 처음 쓸 때 입장한다(준비 꼬리표라 판정 창 밖이다)
+  const opened = admitAndOpen(EVENT_ID, account, { phase: 'prep', waitS: 120 });
   if (!opened) {
     setupFailed.add(1, { target: TARGET });
     return undefined;
   }
-  const fresh = { session: new V1Session(u, opened.admissionToken), at: now };
-  sessions.set(u, fresh);
+  const fresh = { session: new V1Session(account, opened.admissionToken), at: now };
+  sessions.set(account, fresh);
   return fresh;
 }
 
@@ -266,15 +283,20 @@ function record(target, route, started, status, ok) {
   if (loggedRecords % 100 === 0) console.log(`record ${JSON.stringify({ kind: 'request', target, route, at: started, ms: Date.now() - started, status, ok, run: RUN_TAG })}`);
 }
 
-function holdAndRelease(u, data, order = false) {
-  const s = sessionFor(u, data);
+/** 한 사람의 회전 좌석. 6회전은 서로 다른 좌석이고 7번째(30초 뒤)에 처음 자리로 돌아온다 */
+function seatsFor(account, rotation, holdSize) {
+  return seatPairAt({ user: account, iteration: rotation, holdSize, seats: SEAT_COUNT, rotations: SEAT_ROTATIONS }).map(v1SeatUuid);
+}
+
+function holdAndRelease(account, rotation, data, order = false) {
+  const s = sessionFor(account, data);
   if (!s) return;
-  const seats = v1SeatIds(GRID, userSeats(GRID, u, order ? SEATS_PER_ORDER : HOLD_SIZE));
+  const seats = seatsFor(account, rotation, order ? SEATS_PER_ORDER : HOLD_SIZE);
   const started = Date.now();
   const held = s.session.call('POST', `/v1/events/${EVENT_ID}/holds`, { seatIds: seats }, { route: 'hold', name: 'hold', expected: [201, 409, 422], base: HOLD_BASE });
   if (held.status === 401) {
     // 입장 토큰 만료(45분)다. 재입장은 q:adm에 막히므로 같은 반복에서 다시 시도하지 않는다(다음 반복이 새 세션을 만든다)
-    sessions.delete(u);
+    sessions.delete(account);
     scenarioErrors.add(1);
     return;
   }
@@ -301,14 +323,16 @@ function holdAndRelease(u, data, order = false) {
   }
 }
 
-function pay(u, data, retry = 0) {
-  const s = sessionFor(u, data);
+function pay(account, data, retry = 0) {
+  const s = sessionFor(account, data);
   if (!s) return;
-  const seats = v1SeatIds(GRID, userSeats(GRID, u, SEATS_PER_ORDER));
+  // 결제는 주문마다 2석을 잡는다. 좌석 풀을 넘는 계정 번호는 슬롯으로 접어 같은 자리를 다시 쓰지 않게 한다
+  const slots = Math.max(1, Math.floor(SEAT_COUNT / SEATS_PER_ORDER));
+  const seats = v1SeatIds(GRID, userSeats(GRID, account % slots, SEATS_PER_ORDER));
   const held = s.session.call('POST', `/v1/events/${EVENT_ID}/holds`, { seatIds: seats }, { route: 'hold', name: 'hold', expected: [201], base: HOLD_BASE });
   if (held.status === 401) {
-    sessions.delete(u);
-    if (retry === 0) return pay(u, data, 1);
+    sessions.delete(account);
+    if (retry === 0) return pay(account, data, 1);
     scenarioErrors.add(1);
     return;
   }
@@ -398,16 +422,18 @@ function queueHit(data) {
 
 export function hit(data) {
   if (TARGET === 'queue-svc') return queueHit(data);
-  const u = exec.scenario.iterationInTest % prepUsers;
-  if (TARGET === 'purchase-svc') return holdAndRelease(u, data, false);
-  if (TARGET === 'outbox-relay') return holdAndRelease(u, data, true);
-  if (TARGET === 'payment-svc') return pay(u, data);
   if (TARGET === 'realtime-gw') return stream(data);
+  const it = exec.scenario.iterationInTest;
+  const { account, rotation } = accountAt(it);
+  if (TARGET === 'purchase-svc') return holdAndRelease(account, rotation, data, false);
+  if (TARGET === 'outbox-relay') return holdAndRelease(account, rotation, data, true);
+  if (TARGET === 'payment-svc') return pay(account, data);
   return undefined;
 }
 
-/** 요약과 records.ndjson(실행 도구가 콘솔 `record ` 줄을 모아 채운다) */
+/** 요약(본구간 main 요청 수 포함)과 records.ndjson. 실행 도구는 OUT_DIR/summary.json을 읽는다 */
 export function handleSummary(data) {
+  const mainRequests = data.metrics['http_reqs{phase:main}']?.values?.count ?? null;
   const summary = {
     target: TARGET,
     rate: RATE,
@@ -415,16 +441,24 @@ export function handleSummary(data) {
     warmS: WARM_S,
     connections: CONNECTIONS,
     holdRate: HOLD_RATE,
+    holdSize: HOLD_SIZE,
+    seatRotations: SEAT_ROTATIONS,
     records: data.metrics.soak_records_total?.values?.count ?? 0,
     dropped: data.metrics.dropped_iterations?.values?.count ?? 0,
     setupFailed: data.metrics.setup_failed?.values?.count ?? 0,
     limitHits: data.metrics.limit_hit?.values?.count ?? 0,
+    mainRequests,
     wsConnections: data.metrics.ws_connections?.values?.count ?? 0,
     wsDisconnects: data.metrics.ws_disconnects?.values?.count ?? 0,
     wsReconnects: data.metrics.ws_reconnects?.values?.count ?? 0,
   };
   return {
-    'records.ndjson': `${JSON.stringify({ kind: 'summary', ...summary })}\n`,
+    [`${OUT_DIR}/summary.json`]: JSON.stringify(
+      { generated_at: new Date().toISOString(), mainRequests, metrics: data.metrics, root_group: data.root_group, options: data.options, state: data.state },
+      null,
+      2,
+    ),
+    [`${OUT_DIR}/records.ndjson`]: `${JSON.stringify({ kind: 'summary', ...summary })}\n`,
     stdout: `${JSON.stringify(summary)}\n`,
   };
 }

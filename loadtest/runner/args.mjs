@@ -253,15 +253,28 @@ export function parseOrderingCellArgs(argv) {
  * `parseSoakArgs`의 판정 규칙을 그대로 쓰고, 실행 도구 몫인 `--phase`·`--prom-url`만 더 읽는다.
  * @param {string[]} argv `v1 soak` 뒤의 인자
  */
+/** 6시간 soak 발생기 메모리 하한(MiB). 4GiB OOM + 1GiB(F-08-5 계획 §6.2) */
+const SOAK_MIN_MEMORY_MI = 5120;
+
 function parseSoakCommandArgs(argv) {
   const rest = [];
   let phase = '4a';
   let promUrl;
   let connections;
   let holdRate;
+  let memoryMi;
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
-    if (a === '--phase') {
+    if (a === '--memory-mi') {
+      // 6시간 soak은 기본 5,120MiB다. 다른 시나리오 기본값 4,096MiB는 그대로 둔다
+      const raw = argv[i + 1];
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < SOAK_MIN_MEMORY_MI || n > 32768) {
+        fail(`soak 발생기 메모리(--memory-mi)는 ${SOAK_MIN_MEMORY_MI.toLocaleString('en-US')}MiB 이상 32,768MiB 이하다: ${raw ?? '(없음)'}`);
+      }
+      memoryMi = n;
+      i += 1;
+    } else if (a === '--phase') {
       phase = argv[i + 1];
       if (!['4a', '4b', '4c'].includes(phase)) fail(`--phase는 4a·4b·4c 가운데 하나다: ${phase ?? '(없음)'}`);
       i += 1;
@@ -306,7 +319,8 @@ function parseSoakCommandArgs(argv) {
     ...(connections !== undefined ? { connections } : {}),
     ...(holdRate !== undefined ? { holdRate } : {}),
     cpus: DEFAULTS.cpus,
-    memoryMi: DEFAULTS.memoryMi,
+    // soak은 4GiB OOM을 넘기려고 5,120MiB 이상으로 잡는다(2026-11-27 4a가 31분 45초에 OOM)
+    memoryMi: memoryMi ?? SOAK_MIN_MEMORY_MI,
     record: o.record,
     runId: o.runId,
     ...(o.record ? { profile: 'local-10k' } : {}),
