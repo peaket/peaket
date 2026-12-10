@@ -993,6 +993,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-996: F-01-11-close 기록 — PROGRESS R-996, BUILD_ORDER F-01-11 행, lane6 정리 목록, 계획 기록 절
 - R-997: F-02-8 — 제어 포트·헤드리스 Service·리더 Lease·kind 리더 교체를 완료로 기록하고 RV-04·T4를 남겼다.
 - R-1000 FIX-f0111-mesh — 메시 정책 시험 기대에 위생 보고 SA를 더한 시험-only 고침을 PROGRESS·BUILD_ORDER·lane6·계획에 기록했다.
+- R-1001 FIX-train3 — 3차 열차 CI의 마이그레이션·값·시험 공백 고침을 PROGRESS·BUILD_ORDER·lane6·lane2·계획에 기록했다.
 
 ## 5. [충돌] 결정 결과
 
