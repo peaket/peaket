@@ -308,8 +308,9 @@
 | --- | --- | --- | --- | --- |
 | plan | ses_d9f2250ddffdbOTjRBLsXmhJlJ | deepseek-v4.1-flash | 2026-12-11T02:00+09:00 | 2026-12-11T02:53+09:00 |
 | doc | ses_d9e1e6a5fffeKkfm3seNiFtYl7 | deepseek-v4.1-flash | 2026-12-11T06:30+09:00 | 2026-12-11T07:45+09:00 |
+| review | ses_d9de82701ffeWe5d0ExLEBQl9D | deepseek-v4.1-flash | 2026-12-11T07:37+09:00 | 2026-12-11T07:47+09:00 |
 
-- `plan`은 계획 커밋 `b20a5d3ea`를 썼다. `doc`은 T1 확인 뒤 첫 공식 측정(F-08-1 T2·F-05-9 T2)과 이 문서 묶음을 맡았다. 리뷰는 다음 역할이고, 기록(record) 역할은 이 표에 넣지 않는다.
+- `plan`은 계획 커밋 `b20a5d3ea`를 썼다. `doc`은 T1 확인 뒤 첫 공식 측정(F-08-1 T2·F-05-9 T2)과 이 문서 묶음을 맡았다. `review`는 이 커밋으로 값·판정·증거를 대조했고, 기록(record) 역할은 이 표에 넣지 않는다.
 
 ## 12. 창 열기 점검의 정확한 기록(02:00~02:50)
 
@@ -373,9 +374,20 @@
 
 ### 13.4 게이트(이 문서 묶음 커밋 전)
 
-- `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/records.mjs --check` 0, `node tools/ci/roles-check.mjs --base b3407e07e --head HEAD` 결과는 커밋 본문과 최종 보고에 적는다. 이 문서 묶음은 `review` 커밋이 아직 없어 `[구성] 문서 묶음에 review 커밋이 없다`가 남는 것이 정상이다.
+- `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/records.mjs --check` 0, `node tools/ci/roles-check.mjs --base b3407e07e --head HEAD` 결과는 커밋 본문과 최종 보고에 적는다. 이 문서 묶음은 `review` 커밋이 아직 없어 `[구성] 문서 묶음에 review 커밋이 없다`가 남는 것이 정상이었다(이 리뷰 커밋이 닫았다).
 
 ## 리뷰
 
-- **상태**: 리뷰 전이다. review 역할이 이 절을 채운다. 이 문서 묶음은 계획·첫 측정·문서만 했고, 제품·시험·도구 코드는 바꾸지 않았다.
-- **리뷰가 볼 것**: ① F-08-1 T2의 2차 실행이 공식 조건(20회·캐시 20/20·재수신 0·호스트 CPU p95 <80%)을 채웠는지, 1차 확인 실행을 공식에 섞지 않았는지. ② F-05-9 T2의 세 회차가 `valid: true`이고 미달을 통과로 쓰지 않았는지, `queueReports`가 실행 JSON에 없는 T1 수용 기준 미충족을 정확히 적었는지. ③ F-04-8 S4를 드릴 실행 경로 없이 시작하지 않은 판단과 F-08-5 40시간을 `pending`으로 둔 것이 맞는지. ④ 장부 경로·보고 새 절·`F-08.json` 값이 실행 JSON과 같은지.
+- **상태**: 리뷰 완료(2026-12-11 07:37~07:47 KST, review 역할). 이 문서 묶음(계획·첫 측정·문서)을 **통과(차단 지적 없음)**로 본다. 이 묶음은 제품·시험·도구 코드를 바꾸지 않았다. 값·판정·증거 경로를 실행 JSON·장부와 대조했고, 이 묶음의 판정을 막지 않는 낮은 지적 셋은 아래에 남겼다.
+- **검증한 것**:
+  1. **F-08-1 T2**: 장부 `2026-12-11-f081-lab-net-r1`의 `worker.json`·`canvas.json`·`summary.json`에서 다시 계산한 값이 `F-08.json`·`F-08-1.md` §7·계획 §13.1과 같다. Worker 첫 그림 p50/p75/p95 **817.3/822.6/839.9ms**(최대 842.3), INP 16/16ms, LCP 192/216ms, CLS 0, 긴 작업 0, 메시지 p95 p50/p95/최대 0/0.2/0.5ms, 캐시 20/20·미스 0·재수신 0, 좌석맵 전송 0, 정적 자원 최대 br 37,710B(원본 143,397B), 20회 모두 `status: ready`·50,000석. 호스트 CPU는 07:19:04~07:21:18 5초 표본 **27개** 중앙값 4.3%·p95 7.2%·최대 8.1%로 80% 문을 넘지 않았다. 1차 확인 실행(06:37~06:39, 828.6/834.9/843.6ms)은 `official: false`로 공식 판정에 섞지 않았다. 장부 사본은 `.cache`의 2차 실행 원본과 바이트가 같고 `SHA256SUMS` 7개도 맞는다. Canvas는 20/20 유효지만 메시지 p95 최대 5.6ms로 실패이며, 계획대로 비교용이고 제품 판정이 아니다.
+  2. **F-05-9 T2**: O-T40 (a) r1~r3의 실행 JSON이 모두 `valid: true`·`invalidReasons: []`·`unknownPaths: 0`이고, 요약의 판정은 셋 다 `pass: false`다. 평소 p95 **9,865.8/9,827.6/9,867.1ms**, 전환 최대 **9,979.6/9,984.9/9,991.9ms**, 복구 전 큐 140, 올린 기록 315/340, 간격 중앙값 1,998.9/1,998.7/1,999.2ms·초과 0. **150ms를 넘은 유효한 미달을 통과로 쓰지 않았고**, ADR-0446 결정 7대로 `미달(받아들임)`으로 적었다. (b) 업로드 응답 유실·(c) 변경분 중단도 통과다.
+  3. **`queueReports` 구분**: 대역 API는 `PUT /v1/scanner/queue-reports/{eventId}`를 204로 받고 `unknownPaths`는 0이다. 그러나 원본 O-T40 실행 JSON에는 `queueReports` 칸이 없고(`k10-measure.spec.mjs`가 `api.queueReports`를 싣지 않는다), 보고 건수를 수치로 확인할 수 없다. 이 둘을 섞지 않고 **경로 처리 통과·계측 누락(T1 수용 기준 미충족)**으로 나눠 blocker에 적은 것이 맞다.
+  4. **F-04-8 S4·F-08-5**: `loadtest/analytics/run.mjs`는 `classifyStartupExit`·`fatalNodeFlags`만 쓰고 `startupDrillPlan`을 실행하는 CLI가 없다. 10회 드릴 기록 없이 S4를 시작하지 않고 `blocked`로 둔 것은 계획 §3.1 ③·§10과 맞다. F-08-5 40시간(4a~4c)은 소유자 밤 일정(12-16~19)으로 `pending`이고 10분 사전 점검도 하지 않았으며, 40시간을 짧게 줄여 통과로 적은 곳이 없다. kind 행(F-08-4·8·2·9·10)도 `pending`이다.
+  5. **이름·참조·정리**: 옛 이름 `F-08-measurements-window-2026-12-11.md`를 가리키는 추적 파일이 없고, `F-08.json`의 `window.plan`·`F-08-t1-2026-12-11.md`·`docs/lanes/lane6-cleanup.md`가 새 이름을 가리킨다. `## 담당 표`에는 plan `ses_d9f2250ddffdbOTjRBLsXmhJlJ`·doc `ses_d9e1e6a5fffeKkfm3seNiFtYl7`·review `ses_d9de82701ffeWe5d0ExLEBQl9D` 줄이 있고 record 줄은 없다. 정리는 `F-08.json`의 `cleanup`(07:23, 컨테이너 0·kind 0·잠금 빔·CPU p95 5.2%)과 계획 §13에 남았고, 리뷰 때 다시 확인해도 컨테이너 0·kind 클러스터 0·잠금 빔이었다.
+- **남긴 지적(낮음, 이 묶음의 판정을 막지 않음)**:
+  1. O-T40의 `offlineScans`는 151칸이지만 `offlineVerdictsBeforeReconnect`는 132·131·131이다. 판정 함수가 내는 실패 사유 `큐 140 < 오프라인 판정 151`은 '칸 수'와의 비교이고, 무효 규칙은 '다시 연결 전 판정 화면'과 견주어 `140 >= 132/131`로 통과한다. 계획 §13.2가 151을 '칸'으로 적은 것은 맞지만, 장부 `README.md`의 "오프라인 151건 가운데 140건만 판정"은 132·131과 섞여 오해를 부를 수 있다. 다음 record·doc에서 '칸 151·판정 화면 132·131·131·큐 140'으로 풀어 적기를 권한다.
+  2. 호스트 CPU 표본 27개는 실행 전체(07:18:54~07:21:18)가 아니라 **07:19:04~07:21:18** 구간 값이다. 값은 맞고 `infra.txt`에 구간이 적혀 있으나, 계획 §13.1·`F-08-1.md`의 "실행 구간" 문구는 이 구간을 밝히면 더 정확하다.
+  3. `F-08.json`의 `items.F-08-1-T2.command`에 `PEAKET_LAB_REPS=20`이 빠져 있고(실행 `runs.command`에는 있다), `items.F-05-9-T2.verdict`는 `fail (미달·받아들임)`이라는 설명 문자열이다(실행 `runs`의 `verdict`는 `fail`). 다음 record에서 스키마 값을 `fail`로 맞추고 설명은 `notes`로 옮기는 편이 좋다.
+- **게이트**: 리뷰 전 `python -I -X utf8 tools/doc-check/check_all.py` 오류 0(경고 19), `node tools/ci/records.mjs --check` 0, `node tools/ci/roles-check.mjs --base b3407e07e --head 9bf3382bf`는 `[구성] review 커밋 없음` 하나였다. 이 리뷰 커밋 뒤 같은 명령이 두 묶음 모두 통과하는 것을 확인했다. 계획 §13.4의 "review 커밋이 아직 없다"는 이 커밋 전 상태다.
+- **남은 몫**: F-04-8 10회 드릴 CLI, `queueReports` 계측, kind 행, F-08-5 40시간 40분이다. 이 값들은 이 묶음에서 측정하지 않았고, 통과로 적지 않았다.
