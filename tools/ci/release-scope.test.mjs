@@ -265,15 +265,15 @@ test('RELEASE-1.0.0 --release --base도 릴리스 플래그 검사는 그대로 
   assert.match(r.stderr, /동결 기능 F-01-40가 릴리스 플래그에 있다/);
 });
 
-test('RELEASE-1.0.0 ② 저장소의 v1 범위는 39·1·78이고 F-02-8 gate가 있다', () => {
+test('RELEASE-1.0.0 ② 저장소의 v1 범위는 40·0·78이고 gate가 없다', () => {
   const r = spawnSync(process.execPath, [script, '--check'], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const manifest = JSON.parse(readFileSync(join(repoRoot, 'docs/release/v1-scope.json'), 'utf8'));
-  assert.deepEqual(manifest.gates, ['F-02-8']);
+  assert.deepEqual(manifest.gates, []);
   const counts = { release: 0, gate: 0, 'frozen-local': 0 };
   for (const value of Object.values(manifest.features)) counts[value.class] += 1;
-  assert.deepEqual(counts, { release: 39, gate: 1, 'frozen-local': 78 });
-  assert.match(r.stdout, /기능 118개\(release 39, gate 1, frozen-local 78\)/);
+  assert.deepEqual(counts, { release: 40, gate: 0, 'frozen-local': 78 });
+  assert.match(r.stdout, /기능 118개\(release 40, gate 0, frozen-local 78\)/);
 });
 
 // 저장소의 표를 읽는 시험(RECLASS-ROWS ③·④, F-03-8-rows ③·④, F-03-9-rows ③·④, RR2 ①·③·④·⑤)의 도우미. 칸 나누기는 release-scope.mjs의 splitRow와 같은 셈이다:
@@ -461,11 +461,11 @@ test('F-03-9-rows ④ 단계 줄 OPS-400 꼬리가 맡을 행 F-03-9를 가리�
 });
 
 // 2026-12-08 소유자 결정("네, 더해 주세요")으로 더한 행 둘(계획 docs/review/plans/RECLASS-ROWS2-2026-12-08.md §2.1·§3).
-// 기능 수는 116 + 2 = 118, frozen-local은 77 + 2 = 79였다. 2026-12-11 RELEASE-1.0.0이 F-02-8을 gate로 올려 78이다.
+// 기능 수는 116 + 2 = 118, frozen-local은 77 + 2 = 79였다. 2026-12-11 RELEASE-1.0.0이 F-02-8 gate를 닫아 78이다.
 const RR2_FEATURES = 118;
 const RR2_FROZEN = 78;
 const RR2_ROWS = [
-  { id: 'F-02-8', area: '관제 명령·감사', grade: 'A', step: 'OPS-300', prev: 'F-02-7', cls: 'gate' },
+  { id: 'F-02-8', area: '관제 명령·감사', grade: 'A', step: 'OPS-300', prev: 'F-02-7', cls: 'release' },
   { id: 'F-04-22', area: '분석·포렌식', grade: 'B', step: 'OPS-190', prev: 'F-04-21', cls: 'frozen-local' },
 ];
 
@@ -543,6 +543,9 @@ test('RR2 ③ 기능 표·분류 표·manifest에 F-02-8(관제 명령·감사·
     const inGates = manifest.gates.filter((x) => x === id).length;
     if (cls === 'gate') {
       assert.equal(inGates, 1, `docs/release/v1-scope.json gates 배열에 ${id}가 ${inGates}번 있다(1번이어야 한다)`);
+      assert.equal(inFrozen, 0, `docs/release/v1-scope.json frozen 배열에 ${id}가 ${inFrozen}번 있다(0번이어야 한다)`);
+    } else if (cls === 'release') {
+      assert.equal(inGates, 0, `docs/release/v1-scope.json gates 배열에 ${id}가 ${inGates}번 있다(0번이어야 한다)`);
       assert.equal(inFrozen, 0, `docs/release/v1-scope.json frozen 배열에 ${id}가 ${inFrozen}번 있다(0번이어야 한다)`);
     } else {
       assert.equal(inFrozen, 1, `docs/release/v1-scope.json frozen 배열에 ${id}가 ${inFrozen}번 있다(1번이어야 한다)`);
