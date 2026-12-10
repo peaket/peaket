@@ -26,6 +26,10 @@ import {
   transitionWindowIndexes,
   waitPartsOf,
 } from './k10-lib.mjs';
+// O-T40 queueReports 계측(시험 역할, F-08-tooling-2026-12-11 §4.1): 구현 전에도 기존 k10-schedule ⑨의
+// '가져온 이름은 실제로 내보낸다' 지킴이 초록불이도록 이름 있는 가져오기 대신 이름 공간으로 부른다.
+// 구현이 k10-lib.mjs에 queueReportSummaryOf를 더하면 요약이 그 함수로 회차별 보고 수를 낸다.
+import * as k10Lib from './k10-lib.mjs';
 import {
   apiReachable,
   fakeApi,
@@ -533,6 +537,8 @@ async function runTransition(page, run) {
     reconnectAtScan,
     queueAfter,
     queueBeforeReconnect,
+    queueReports: api.queueReports,
+    queueReportsCount: api.queueReports.length,
     uploadedIds: uploaded,
     uploadedCount: uploaded.length,
     expectedUploadCount: 10 + plan.length,
@@ -709,7 +715,11 @@ test('O-T40 전환 앞뒤 판정이 오류·결과 없음 0건, 150ms, 멈춘 �
   const variants = ['o-t40-upload.json', 'o-t40-changes.json'].map((f) => readRun(f));
   const failed = verdicts.filter((v) => !v.pass);
   // MR-07: 판정이 실패해도 세 회차의 사유를 남기도록 요약을 먼저 쓴다. 실패 단언은 그 뒤에 둔다.
-  writeRun('o-t40-summary.json', { verdicts, variants });
+  writeRun('o-t40-summary.json', {
+    verdicts,
+    variants,
+    queueReports: runs.map((run) => ({ run: run.run, ...k10Lib.queueReportSummaryOf(run) })),
+  });
   expect(failed, failed.map((v) => v.reasons.join(' / ')).join('\n')).toHaveLength(0);
   expect(variants.every((v) => v.pass)).toBe(true);
 });
