@@ -37,7 +37,23 @@ node loadtest/analytics/run.mjs cleanup                           # 이름표 pe
 - `--workers 2`는 운영 복제 2개를 흉내 낸다(같은 소비자 그룹, 파티션 나눔).
 - `--shards 4`는 발생기를 네 프로세스로 나눈다. 한 프로세스가 8,000~12,000건/초 [가정]을 낸다.
 - `--keep`은 끝나도 컨테이너를 남긴다(디버깅). 끝나면 `cleanup`으로 지운다.
+- `--run-id <ID>`는 실행 ID와 산출물 기본 폴더, 컨테이너 이름표(`peaket.f048.run`)를 함께 정한다. 드릴이 회차 컨테이너만 지울 때 쓴다.
 - `hot`은 ST-T17이다. 핫 회차의 좌석·주문이 `--hot-rate`(기본 4,500건/초)이고, 배경 11회차는 각각 그 1/10이다. 총 입력은 약 9,450건/초가 된다. 핫 회차는 토픽마다 파티션 0에만, 배경 회차 `e`는 파티션 `1 + (e mod (파티션 수 − 1))`에 들어간다. 발생기는 레코드 번호마다 같은 규칙(`lib.mjs` `hotSlotOf`)으로 회차와 파티션을 함께 정하므로, 어느 구간을 잘라도 핫·배경 비율이 계획과 같다. 집계기는 실행 인자로 계획(`buildHotPlan`)을 다시 만들어 토픽·파티션별 오프셋 건수와 매니페스트의 회차별 건수가 계획과 정확히 같은지 먼저 보고, 다르면 '인기 회차 조건 불일치'로 무효다([F-04-8-hot 계획](../../docs/review/plans/F-04-8-hot.md)).
+
+## 세그폴트 시작 드릴
+
+2026-12-08에 하네스 본체가 작업자를 띄운 직후 출력 없이 종료 코드 139(세그폴트)로 세 번 죽었다. 드릴은 실패한 순서(스모크 → hot)를 10회(모두 20 실행) 한 번씩 띄워 "시작이 살아 끝까지 돌았나"만 가른다. 실패를 재시도로 덮지 않는다(`retries: 0`).
+
+```bash
+node loadtest/analytics/drill.mjs --reps 10 --out .cache/f048/segv-drill-<YYYYMMDD-HHmmss>
+```
+
+- 회차마다 `rNN-smoke`·`rNN-hot` 폴더와 `segv-drill-rNN-smoke|hot` 실행 ID를 쓴다. hot은 S4와 같은 모양(핫 4,500건/초·배경 11회차·파티션 12·작업자 2)에서 길이만 60초인 시작 드릴이고 ST-T17 판정이 아니다.
+- 자식 하네스 본체에도 Node 치명 오류 보고서 깃발(`--report-on-fatalerror`·`--report-dir=<out>/crash`·`--report-compact`)을 붙인다. 작업자·발생기 보고서는 기존처럼 `.cache/f048/crash/`에 남는다.
+- 분류 순서: 세그폴트(139·0xC0000005·SIGSEGV) → 시간 초과(`--timeout-min`, 기본 10분) → `run.json` status `pass`·`fail`·`invalid`면 `ok`(시작 생존) → 그 밖은 `failed`. `ok`는 S4 통과가 아니다.
+- Docker를 못 쓰면 `status: 'error'`로 2, 호스트 CPU p95 ≥ 80%면 `status: 'refused'`로 3, SIGINT면 `status: 'interrupted'`로 130으로 끝난다. 실패·시간 초과 회차는 `cleanupContainers(item.runId)`로 그 회차 컨테이너만 지운다(`--keep`이면 남긴다).
+- 산출물: `drill.json`(회차마다 갱신), `drill-runs.ndjson`, `admin-calls.ndjson`(회차 줄에 `runId`를 더해 합침), `logs/<runId>.log`, `crash/`.
+- `drill.json`의 `summary.officialAllowed === true`이고 `hostGate.ok === true`일 때만 30분 S4를 시작한다. 세그폴트가 1회라도 나오면 `tool-defect`로 공식 S4를 하지 않고 다음 창으로 넘긴다.
 
 ## 판정
 

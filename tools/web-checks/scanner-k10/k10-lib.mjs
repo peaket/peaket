@@ -521,3 +521,28 @@ export function harnessValidity(run, { toleranceMs = K10.intervalToleranceMs } =
   }
   return reasons;
 }
+
+// ---------------------------------------------------------------------------
+// F-05-9-t2 — O-T40 실행 JSON의 queueReports 계측(계획 docs/review/plans/F-08-tooling-2026-12-11.md §4.1).
+// 대역 API가 `PUT /v1/scanner/queue-reports/{eventId}`로 기록한 보고(`{eventId, pendingUploads, at}`)를
+// 회차별 수로 요약한다. 이 값은 증거이지 O-T40 판정 조건이 아니다(judgeTransition·unknownPaths 규칙을 바꾸지 않는다).
+// ---------------------------------------------------------------------------
+
+/**
+ * 실행 JSON의 queueReports 기록을 세고, 보고마다의 pendingUploads와 마지막 값을 낸다.
+ * 기록이 없거나(null·undefined·빈 배열·없는 칸) 던지지 않고 count 0·빈 배열·null을 낸다.
+ * 원문 배열은 바꾸지 않는다.
+ * @param {{ queueReports?: { pendingUploads?: number }[] | null } | undefined} run O-T40 회차 JSON
+ * @returns {{ count: number, pendingUploads: (number|null)[], lastPendingUploads: number|null }}
+ */
+export function queueReportSummaryOf(run) {
+  const reports = Array.isArray(run?.queueReports) ? run.queueReports : [];
+  const pendingUploads = reports.map((r) => (
+    typeof r?.pendingUploads === 'number' && Number.isFinite(r.pendingUploads) ? r.pendingUploads : null
+  ));
+  return {
+    count: reports.length,
+    pendingUploads,
+    lastPendingUploads: pendingUploads.length > 0 ? pendingUploads[pendingUploads.length - 1] : null,
+  };
+}

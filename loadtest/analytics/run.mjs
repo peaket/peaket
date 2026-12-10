@@ -28,7 +28,8 @@ const USAGE = `사용:
   node loadtest/analytics/run.mjs ladder --rates 30000,40000,50000,60000,75000,100000 --duration 300
   node loadtest/analytics/run.mjs verify --out .cache/f048/<이름>
   node loadtest/analytics/run.mjs cleanup
-공통: --keep(끝나도 컨테이너를 남긴다), --min-freshness-samples 5, --partition-mode hash|spread, --no-kill
+공통: --keep(끝나도 컨테이너를 남긴다), --min-freshness-samples 5, --partition-mode hash|spread, --no-kill,
+      --run-id <ID>(실행 ID·산출물 기본 폴더·peaket.f048.run 이름표. 드릴이 회차 ID로 컨테이너를 지우는 데 쓴다)
 `;
 
 function parseArgs(argv) {
@@ -49,6 +50,13 @@ function parseArgs(argv) {
       case '--no-kill': o.noKill = true; break;
       case '--partition-mode': o.partitionMode = val(); break;
       case '--out': o.out = val(); break;
+      case '--run-id': {
+        const v = val();
+        // 컨테이너 이름표(peaket.f048.run)·산출물 기본 폴더에 쓰므로 공백·빈 값을 받지 않는다
+        if (/\s/.test(v)) throw new Error(`--run-id에 공백이 있다: ${v}`);
+        o.runId = v;
+        break;
+      }
       case '--rates': o.rates = val(); break;
       case '--keep': o.keep = true; break;
       case '--min-freshness-samples': o.minFreshnessSamples = Number(val()); break;
