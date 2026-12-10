@@ -84,14 +84,17 @@ function assertNoSecrets(v, secrets, label) {
   assert.doesNotMatch(raw, /"kty"|"d"\s*:|BEGIN [A-Z ]*PRIVATE KEY/, `${label}: 키 값이 들어 있다`);
 }
 
-test('PRF-050 queue-svc 배포 단위: 이름·앱 8080·관리 9464, extraPorts 업무 gRPC 50051·제어 50061과 그 포트를 가리키는 PEAKET_GRPC_PORT·PEAKET_QUEUE_CONTROL_GRPC_PORT, 시작 명령 dist/main.js, 업무 gRPC 주소 둘', () => {
+test('PRF-050 F-02-8 queue-svc 배포 단위: 이름·앱 8080·관리 9464, 일반 Service에는 업무 gRPC 50051만 두고 제어 50061은 service.control/헤드리스 queue-svc-control로 옮겼으며, 그 포트를 가리키는 PEAKET_GRPC_PORT·PEAKET_QUEUE_CONTROL_GRPC_PORT, 시작 명령 dist/main.js, 업무 gRPC 주소 둘', () => {
   const v = load('queue-svc');
   assert.equal(v.name, 'queue-svc');
   assert.equal(v.service?.port, REST_PORT, 'service.port');
   assert.equal(v.managementPort, METRICS_PORT, 'managementPort');
   assert.notEqual(v.service?.enabled, false, '서비스 Deployment가 꺼졌다');
+  // F-02-8: 제어 포트는 일반 Service에서 빼고 <서비스>-control Service로만 연다(ADR-0102, 계획 §4.1)
+  assert.deepEqual(v.service?.control, { enabled: true, port: CONTROL_PORT }, 'service.control');
   const extra = (v.service?.extraPorts ?? []).map((p) => ({ name: p.name, port: p.port }));
-  assert.deepEqual(extra.map((p) => p.port).sort(), [GRPC_PORT, CONTROL_PORT].sort(), `extraPorts ${JSON.stringify(extra)}`);
+  assert.deepEqual(extra.map((p) => p.port).sort(), [GRPC_PORT].sort(), `extraPorts ${JSON.stringify(extra)}`);
+  assert.equal(extra.some((p) => p.name === 'control' || p.port === CONTROL_PORT), false, '제어 포트가 extraPorts에 남았다');
   assert.equal(new Set(extra.map((p) => p.name)).size, extra.length, 'extraPorts 이름이 겹친다');
   assert.deepEqual(v.service?.command, COMMAND, '시작 명령');
   const pkg = JSON.parse(readFileSync(join(REPO, 'services', 'queue-svc', 'package.json'), 'utf8'));

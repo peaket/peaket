@@ -347,7 +347,7 @@ test('OPS-440 ③ 리더 인지 롤링은 복제 3·maxUnavailable 1·maxSurge 0
   assert.match(render([...BASE, 'service.replicas=3', 'service.pdb.enabled=true', 'service.pdb.minAvailable=3']).error, /minAvailable/);
 });
 
-test('OPS-440 ④ admission-ctrl 배포 값은 3복제·순차 롤링·정족수 2를 갖고 제어 포트·Lease는 F-09-8로 넘긴다', () => {
+test('OPS-440 ④ F-02-8 admission-ctrl 배포 값은 3복제·순차 롤링·정족수 2에 제어 리더 Service·Lease RBAC·리더 표시(pod-deletion-cost)를 갖는다', () => {
   const v = yamlFile('deploy/workloads/admission-ctrl/values.yaml');
   assert.equal(v.name, 'admission-ctrl');
   assert.equal(v.managementPort, 9464);
@@ -355,9 +355,11 @@ test('OPS-440 ④ admission-ctrl 배포 값은 3복제·순차 롤링·정족수
   assert.deepEqual(v.service?.rollingUpdate, { enabled: true, maxUnavailable: 1, maxSurge: 0 }, '순차 롤링 opt-in');
   assert.equal(v.service?.pdb?.enabled, true);
   assert.equal(v.service?.pdb?.minAvailable, 2, '정족수 2');
-  // 제어 gRPC·Lease RBAC·리더 전용 Service는 F-09-8(OPS-300) 몫이다. 일반 Service에 제어 포트를 열지 않는다
-  assert.equal((v.service?.extraPorts ?? []).some((p) => p.name === 'control' || p.port === 50061), false, '제어 포트 없음');
-  assert.equal(v.service?.leaderLease ?? '', '', 'Lease는 F-09-8');
+  // F-02-8(OPS-300)이 넣었다: 제어 gRPC 50061·Lease RBAC·리더 전용 Service·리더 표시
+  assert.deepEqual(v.service?.control, { enabled: true, port: 50061, leaderOnly: true }, '제어 리더 Service');
+  assert.equal(v.service?.leaderPodMark, true, 'leaderPodMark');
+  assert.equal(v.service?.leaderLease, 'admission-ctrl', 'Lease admission-ctrl');
+  assert.equal(v.service?.env?.PEAKET_ADMISSION_CONTROL_GRPC_PORT, '50061', 'PEAKET_ADMISSION_CONTROL_GRPC_PORT');
   assert.equal(v.service?.rollout?.enabled ?? false, false, 'Rollout을 쓰지 않는다');
   assert.equal(v.service?.autoscaling?.enabled ?? false, false, 'HPA를 쓰지 않는다');
   assert.equal(v.service?.keda?.enabled ?? false, false, 'KEDA를 쓰지 않는다');
@@ -368,10 +370,21 @@ test('OPS-440 ④ admission-ctrl 배포 값은 3복제·순차 롤링·정족수
   assert.equal(dep.spec.replicas, 3);
   assert.deepEqual(dep.spec.strategy, { type: 'RollingUpdate', rollingUpdate: { maxUnavailable: 1, maxSurge: 0 } });
   assert.equal(find(r.objects, 'PodDisruptionBudget', 'admission-ctrl').spec.minAvailable, 2);
-  assert.equal(all(r.objects, 'Lease').length, 0, '차트가 Lease를 만들지 않는다');
-  assert.equal(all(r.objects, 'Role').some((x) => x.metadata?.name?.includes('leader-lease')), false, 'Lease RBAC 없음');
+  assert.deepEqual(all(r.objects, 'Lease').map((x) => x.metadata?.name), ['admission-ctrl'], 'Lease admission-ctrl');
+  const role = find(r.objects, 'Role', 'admission-ctrl-leader-lease');
+  assert.ok(role, 'Lease RBAC Role');
+  const podsRule = (role.rules ?? []).find((x) => x.apiGroups?.length === 1 && x.apiGroups[0] === '' && x.resources?.[0] === 'pods');
+  assert.ok(podsRule, '파드 patch RBAC');
+  assert.deepEqual(podsRule.verbs, ['patch'], '파드 패치만 준다');
+  assert.equal(find(r.objects, 'RoleBinding', 'admission-ctrl-leader-lease')?.roleRef?.name, 'admission-ctrl-leader-lease', 'RoleBinding');
   const svc = find(r.objects, 'Service', 'admission-ctrl');
-  assert.equal((svc.spec.ports ?? []).some((p) => p.port === 50061), false, '일반 Service에 제어 포트 없음');
+  assert.equal((svc.spec.ports ?? []).some((p) => Number(p.port) === 50061), false, '일반 Service에 제어 포트 없음');
+  const control = find(r.objects, 'Service', 'admission-ctrl-control');
+  assert.ok(control, '리더 전용 Service');
+  assert.equal(control.spec.clusterIP, 'None', '헤드리스');
+  assert.equal(control.spec.selector?.role, 'leader', 'role=leader만 고른다');
+  const env = Object.fromEntries((dep.spec.template.spec.containers[0].env ?? []).map((e) => [e.name, e.value]));
+  assert.equal(env.PEAKET_LEADER_POD_MARK, '1', 'PEAKET_LEADER_POD_MARK');
 });
 
 test('OPS-440 ⑤ 그림자 배포 값은 작업자 모드·1복제·Lease 없음·다른 Secret·Prometheus 주소를 갖는다', () => {
