@@ -122,8 +122,8 @@ test('KV-04 같은 입력을 두 번 만들면 같은 바이트이고, 세 환�
   assert.deepEqual([...one.files.keys()].sort(), ENVS.map((env) => `${ENV_ROOT}/${env}/policies.yaml`).sort());
   for (const env of ENVS) {
     const docs = policiesFor(checked.values, env);
-    assert.deepEqual(docs.map((d) => d.metadata.name), [POLICY_NAMES.image, POLICY_NAMES.registry, POLICY_NAMES.pod, POLICY_NAMES.placement]);
-    assert.deepEqual(docs.map((d) => d.kind), ['ImageValidatingPolicy', 'ValidatingPolicy', 'ValidatingPolicy', 'ValidatingPolicy']);
+    assert.deepEqual(docs.map((d) => d.metadata.name), [POLICY_NAMES.image, POLICY_NAMES.registry, POLICY_NAMES.pod, POLICY_NAMES.placement, POLICY_NAMES.leaderMark]);
+    assert.deepEqual(docs.map((d) => d.kind), ['ImageValidatingPolicy', 'ValidatingPolicy', 'ValidatingPolicy', 'ValidatingPolicy', 'ValidatingPolicy']);
     for (const d of docs) {
       assert.equal(d.apiVersion, 'policies.kyverno.io/v1');
       assert.equal(d.metadata.labels['peaket.io/generated-by'], 'kyverno-policies');
@@ -145,6 +145,92 @@ test('V-01 생성기는 matchConditions를 spec 바로 아래에 두고 attestat
     assert.ok(image.spec.attestors.length > 0, `${env}: attestors`);
     for (const a of image.spec.attestations) assert.equal(a.attestors, undefined, `${env}/${a.name}: attestations[].attestors`);
   }
+});
+
+// ===================== F028K ①: 리더 파드 표시(leaderPodMark) =====================
+// plan docs/review/plans/F-02-8-kyverno.md §4.1. queue의 admission-ctrl 서비스 계정이 보내는 파드 UPDATE를
+// `role`(leader/없음)·`controller.kubernetes.io/pod-deletion-cost`("1000"/없음)로 좁히는 다섯째 정책의 원천 값이다.
+
+const LEADER_POD_MARK = {
+  namespace: 'queue',
+  serviceAccount: 'admission-ctrl',
+  podNamePrefix: 'admission-ctrl-',
+  podLabel: { key: 'app.kubernetes.io/name', value: 'admission-ctrl' },
+  label: 'role',
+  labelValues: ['leader'],
+  annotation: 'controller.kubernetes.io/pod-deletion-cost',
+  annotationValues: ['1000'],
+};
+
+/** 원천을 고쳐 leaderPodMark 검사 문제를 받는다. leaderPodMark가 없으면 먼저 실패한다 */
+const leaderProblems = (change) => {
+  const raw = parse(SOURCE);
+  assert.ok(raw.leaderPodMark, '원천(deploy/policies/kyverno/policy-values.yaml)에 leaderPodMark가 없다(plan §4.1)');
+  change(raw.leaderPodMark, raw);
+  return checkValues(raw).problems;
+};
+
+test('F028K ① 원천의 leaderPodMark가 queue·admission-ctrl·admission-ctrl-·role/leader·pod-deletion-cost/1000으로 정리된다', () => {
+  const r = checkValues(parse(SOURCE));
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(r.values.leaderPodMark, LEADER_POD_MARK);
+});
+
+test('F028K ① leaderPodMark: 모르는 칸·빈 값·네임스페이스 밖·DNS 이름 아님·빈 목록을 거부한다', () => {
+  const cases = [
+    ['모르는 칸', (l) => (l.extra = 1), /leaderPodMark: 모르는 칸/],
+    ['네임스페이스가 목록 밖', (l) => (l.namespace = 'payments'), /leaderPodMark\.namespace/],
+    ['네임스페이스가 시스템', (l) => (l.namespace = 'kube-system'), /leaderPodMark\.namespace/],
+    ['namespace 목록에서 queue 제거', (_l, raw) => (raw.namespaces = raw.namespaces.filter((n) => n !== 'queue')), /leaderPodMark\.namespace/],
+    ['네임스페이스가 DNS 이름이 아님', (l) => (l.namespace = 'queue_1'), /leaderPodMark\.namespace/],
+    ['서비스 계정이 비었음', (l) => (l.serviceAccount = ''), /leaderPodMark\.serviceAccount/],
+    ['서비스 계정이 DNS 이름이 아님', (l) => (l.serviceAccount = 'admission_ctrl'), /leaderPodMark\.serviceAccount/],
+    ['이름 접두사가 비었음', (l) => (l.podNamePrefix = ''), /leaderPodMark\.podNamePrefix/],
+    ['이름 접두사가 DNS 이름이 아님', (l) => (l.podNamePrefix = 'admission_ctrl-'), /leaderPodMark\.podNamePrefix/],
+    ['podLabel이 묶음이 아님', (l) => (l.podLabel = 'app.kubernetes.io/name'), /leaderPodMark\.podLabel/],
+    ['podLabel.key가 비었음', (l) => (l.podLabel.key = ''), /leaderPodMark\.podLabel/],
+    ['podLabel.value가 비었음', (l) => (l.podLabel.value = ''), /leaderPodMark\.podLabel/],
+    ['라벨 이름이 비었음', (l) => (l.label = ''), /leaderPodMark\.label/],
+    ['라벨 값 목록이 비었음', (l) => (l.labelValues = []), /leaderPodMark\.labelValues/],
+    ['라벨 값이 빈 글', (l) => (l.labelValues = ['']), /leaderPodMark\.labelValues/],
+    ['라벨 값이 두 번', (l) => (l.labelValues = ['leader', 'leader']), /leaderPodMark\.labelValues/],
+    ['주석 이름이 비었음', (l) => (l.annotation = ''), /leaderPodMark\.annotation/],
+    ['주석 값 목록이 비었음', (l) => (l.annotationValues = []), /leaderPodMark\.annotationValues/],
+    ['주석 값이 빈 글', (l) => (l.annotationValues = ['']), /leaderPodMark\.annotationValues/],
+    ['주석 값이 두 번', (l) => (l.annotationValues = ['1000', '1000']), /leaderPodMark\.annotationValues/],
+  ];
+  for (const [what, change, pattern] of cases) {
+    const problems = leaderProblems(change);
+    assert.ok(problems.some((p) => pattern.test(p)), `${what}: ${problems.join(' / ') || '문제를 잡지 않았다'}`);
+  }
+});
+
+test('F028K ① 생성 문서: peaket-leader-pod-mark가 다섯째이고 환경 모드·UPDATE 범위를 따른다', () => {
+  const checked = checkValues(parse(SOURCE));
+  assert.deepEqual(checked.problems, []);
+  for (const env of ENVS) {
+    const docs = policiesFor(checked.values, env);
+    assert.equal(docs.length, 5, `${env}: 정책 다섯`);
+    assert.equal(docs.at(-1).metadata.name, POLICY_NAMES.leaderMark, `${env}: 다섯째 정책`);
+    const leader = docs.at(-1);
+    assert.equal(leader.kind, 'ValidatingPolicy');
+    assert.deepEqual(leader.spec.validationActions, [env === 'demo' ? 'Audit' : 'Deny'], `${env}: 모드`);
+    assert.equal(leader.spec.failurePolicy, env === 'demo' ? 'Ignore' : 'Fail', `${env}: failurePolicy`);
+    assert.deepEqual(
+      leader.spec.matchConstraints.resourceRules,
+      [{ apiGroups: [''], apiVersions: ['v1'], operations: ['UPDATE'], resources: ['pods'] }],
+      `${env}: pods UPDATE만`,
+    );
+    const conditions = leader.spec.matchConditions.map((c) => c.expression).join('\n');
+    assert.ok(conditions.includes("request.userInfo.username == 'system:serviceaccount:queue:admission-ctrl'"), `${env}: SA`);
+    assert.ok(conditions.includes("object.metadata.namespace == 'queue'"), `${env}: namespace`);
+  }
+});
+
+test('F028K ① 저장소 루트의 node tools/ci/kyverno-policies.mjs --check가 0이다(생성 파일이 원천과 같다)', () => {
+  const r = cli(['--check']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /생성 파일 3개가 원천과 같다/);
 });
 
 // ===================== KV-04: 생성기 CLI =====================

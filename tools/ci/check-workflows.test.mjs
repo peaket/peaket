@@ -1095,9 +1095,9 @@ test('KE-02 ci-kind.yml의_실패수집이_diagnose-e2e파드전·현재로그_�
   // 릴리스가 지워졌어도 무엇으로 떴는지 남긴다
   assert.match(collect, /helm/);
   assert.match(collect, /status diag/);
-  // 마지막 내리기는 실패해도 돈다
-  const down = steps.findIndex((s) => typeof s.run === 'string' && s.run.includes('cluster.mjs down'));
-  assert.ok(down >= 0, 'cluster down 단계');
+  // 마지막 내리기는 실패해도 돈다(F028K ④ 뒤로는 f028 단계 안의 메인 down과 always() 정리 둘이 있다)
+  const down = steps.findIndex((s) => typeof s.run === 'string' && s.run.includes('cluster.mjs down') && String(s.if ?? '').includes('always()'));
+  assert.ok(down >= 0, 'always() cluster down 단계');
   assert.match(String(steps[down].if), /always\(\)/, 'cluster down은 always()');
   // 측정 파일은 커밋하지 않고 산출물로 올린다
   const artifact = steps.find((s) => typeof s.uses === 'string' && s.uses.startsWith('actions/upload-artifact@'));
@@ -1106,6 +1106,48 @@ test('KE-02 ci-kind.yml의_실패수집이_diagnose-e2e파드전·현재로그_�
   for (const p of ['docs/review/measurements/BAT-075-probes.md', 'docs/review/measurements/BAT-075-diagnose.md']) {
     assert.ok(artifact.with.path.includes(p), `산출물에 ${p}가 없다`);
   }
+});
+
+// --- F028K ④(plan docs/review/plans/F-02-8-kyverno.md §4.3): ci-kind.yml의 f028 리더 교체 배선 ---
+// Kyverno e2e까지 통과한 뒤에만 메인 클러스터를 내리고 lane-obs-f028을 세워 30분 상한으로 e2e를 돈다.
+// 측정 파일은 산출물로 올리고(실패해도), f028 실패 수집과 always() 정리를 둔다. 잡 상한은 90 → 115분이다.
+test('F028K ④ ci-kind.yml은 Kyverno e2e 뒤에 f028 단계(하한 30분·600초 e2e)를 두고 잡 상한을 115분으로 늘리며, 측정 산출물·f028 실패 수집·always() 정리를 둔다', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
+  const workflow = YAML.parse(readFileSync(join(REPO, '.github', 'workflows', 'ci-kind.yml'), 'utf8'));
+  const steps = workflow.jobs.kind.steps;
+  assert.equal(workflow.jobs.kind['timeout-minutes'], 115, 'f028 단계(30분)를 더했으므로 잡 상한은 115분이다');
+  const runsOf = (s) => (typeof s.run === 'string' ? s.run : '');
+  const f028 = steps.findIndex((s) => runsOf(s).includes('tools/local/e2e/f028-leader-swap.e2e.mjs'));
+  assert.ok(f028 >= 0, 'f028 리더 교체 e2e 단계가 없다');
+  const kyverno = steps.findIndex((s) => runsOf(s).includes('tools/local/e2e/kyverno.e2e.mjs'));
+  assert.ok(kyverno >= 0 && kyverno < f028, `f028 단계가 Kyverno e2e(${kyverno}) 뒤가 아니다(${f028})`);
+  const step = steps[f028];
+  assert.equal(step['timeout-minutes'], 30, 'f028 단계 상한');
+  assert.equal(step.if, undefined, 'f028 단계에 if가 있다(앞 단계가 실패해도 돈다)');
+  assert.equal(step['continue-on-error'], undefined, 'f028 단계가 실패를 삼킨다');
+  // 한 단계 안에서 메인 클러스터를 내리고 → f028 무대를 세우고 → e2e를 돈다(앞 단계가 실패하면 이 단계는 돌지 않는다)
+  const run = runsOf(step);
+  const order = (needle) => {
+    const i = run.indexOf(needle);
+    assert.ok(i >= 0, `f028 단계에 "${needle}"가 없다`);
+    return i;
+  };
+  assert.ok(order('node tools/local/cluster.mjs down') < order('node tools/local/cluster.mjs f028'), '메인 down → f028 차례가 아니다');
+  assert.ok(order('node tools/local/cluster.mjs f028') < order('node --test --test-timeout=600000 tools/local/e2e/f028-leader-swap.e2e.mjs'), 'f028 → e2e 차례가 아니다');
+  assert.doesNotMatch(run, /\|\|\s*true\b/, 'f028 단계가 || true로 실패를 삼킨다');
+
+  // 측정 산출물(실패한 실행에서도)
+  const artifact = steps.find((s) => String(s.uses ?? '').startsWith('actions/upload-artifact@') && s.with?.name === 'kind-f028-measurements');
+  assert.ok(artifact, 'kind-f028-measurements 산출물이 없다');
+  assert.ok(String(artifact.if).includes('!cancelled()'), 'f028 산출물이 실패한 실행에서 올라가지 않는다');
+  assert.ok(String(artifact.with.path).includes('docs/review/measurements/F-02-8.json'), 'f028 산출물에 측정 파일이 없다');
+  // f028 실패 수집(f028 e2e 뒤)
+  const collectAt = steps.findIndex((s, i) => i > f028 && String(s.if ?? '').includes('failure()') && runsOf(s).includes('-n f028'));
+  assert.ok(collectAt > f028, 'f028 실패 수집 단계가 f028 e2e 뒤에 없다');
+  // 정리: 메인(always) 뒤에 f028(always)이 온다
+  const mainDownAt = steps.findIndex((s, i) => i > f028 && String(s.if ?? '').includes('always()') && runsOf(s).includes('node tools/local/cluster.mjs down || true'));
+  const f028DownAt = steps.findIndex((s, i) => i > f028 && String(s.if ?? '').includes('always()') && runsOf(s).includes('PEAKET_CLUSTER=lane-obs-f028 node tools/local/cluster.mjs down || true'));
+  assert.ok(mainDownAt >= 0, '메인 always() 정리 단계가 없다');
+  assert.ok(f028DownAt > mainDownAt, 'f028 always() 정리가 메인 정리 앞이거나 없다');
 });
 
 test('M8 diagnose.e2e.mjs는 실패 때 dumpDiagnose를 부르고 stageDiag·실패경로에서 helm uninstall을 먼저 부르지 않는다', () => {

@@ -8,6 +8,10 @@
 //   본·초기 컨테이너의 PEAKET_KAFKA_AUTH=plaintext를 거부하고 msk-iam·값 없음은 통과시킨다(ADR-0425).
 // - D-T33 ①: 데모 정책(감사)이 허용 GHCR 이미지를 막지 않는다.
 // - D-T33 ②: 운영 레지스트리 정책(Deny) 사본이 GHCR·다른 계정 ECR을 거부하고 PEAKET ECR은 통과시킨다.
+// - F028K ②: 리더 파드 표시 정책(Deny) 사본으로 queue의 admission-ctrl 서비스 계정이 보내는 파드 UPDATE를 본다.
+//   자기 파드의 role=leader·pod-deletion-cost="1000"만 허용하고, 다른 이름·앱 라벨·라벨·주석·spec·finalizer는 거부한다.
+// - F028K ③: 이미지 정책의 UPDATE 범위 사본으로 라벨만 바꾸는 UPDATE는 평가하지 않고, CREATE와 이미지 변경 UPDATE는
+//   검증하는지 본다(plan §4.2). 먼저 Kyverno v1.20이 matchConditions의 oldObject를 지원하는지 확인하고, 아니면 멈춘다.
 // - 오프라인 PoC: Kyverno admission의 egress를 로컬 레지스트리·DNS만 남기고 막은 뒤 같은 다이제스트와 새 다이제스트를 다시 띄워
 //   결과를 .cache/peaket-tools/BAT-085-offline-verify.md에 적는다(시험이 아니라 측정이다. 통과/실패를 단언하지 않는다).
 // 테스트 서명 키는 임시 폴더에 만들고 지운다(저장소에 비밀 키를 두지 않는다). 정책 이름은 임시 사본에만 -e2e를 붙인다.
@@ -29,6 +33,16 @@ const E2E_LABEL = { 'peaket.io/kyverno-e2e': 'true' };
 const E2E_POLICY = 'peaket-image-admission-e2e';
 const E2E_BASELINE = 'peaket-pod-baseline-e2e';
 const E2E_REGISTRY = 'peaket-registry-allowlist-e2e';
+// F028K ②: 리더 파드 표시 정책(peaket-leader-pod-mark)의 Deny 사본과 그 정책이 보는 서비스 계정
+const E2E_LEADER = 'peaket-leader-pod-mark-e2e';
+const LEADER_SA = 'system:serviceaccount:queue:admission-ctrl';
+const SHADOW_SA_NAME = 'admission-ctrl-shadow';
+const SHADOW_SA = `system:serviceaccount:queue:${SHADOW_SA_NAME}`;
+const POD_PATCH_ROLE = `f028k-e2e-pod-patch-${Date.now().toString(36)}`;
+const DELETE_COST = 'controller.kubernetes.io/pod-deletion-cost';
+const LEADER_APP_LABEL = { 'app.kubernetes.io/name': 'admission-ctrl' };
+// F028K ③: 이미지 정책(peaket-image-admission)의 UPDATE 범위 사본. 같은 서명 시험 키를 쓴다
+const E2E_IMAGE_SCOPE = 'peaket-image-admission-scope-e2e';
 const LOCAL_PREFIX = 'peaket-registry.default:5000/peaket-e2e/';
 const REGISTRY_CONTAINER = `peaket-kyverno-registry-${RUN}`;
 const REGISTRY_SERVICE = 'peaket-registry';
@@ -156,6 +170,88 @@ async function waitPolicy(kind, name) {
     await sleep(1000);
   }
 }
+// ----- F028K ②: 리더 파드 표시 정책의 kind 판정표 -----
+/** 리더 표시 정책의 대상 꼴(admission-ctrl- 이름 + app.kubernetes.io/name=admission-ctrl) 파드. 사례마다 라벨·네임스페이스를 바꾼다 */
+function leaderPod(name, o = {}) {
+  const p = pod(name, { image: POD_IMAGE, env: 'demo', ...(o.pod ?? {}) });
+  p.metadata.labels = { ...E2E_LABEL, ...(o.labels ?? {}) };
+  if (o.namespace) p.metadata.namespace = o.namespace;
+  return p;
+}
+/** 서비스 계정으로 파드를 패치한다(--as). RBAC이 없으면 거부되므로 시험이 Role·RoleBinding을 먼저 만든다 */
+async function patchPod(name, body, o = {}) {
+  return kc(['patch', 'pod', name, '-n', o.namespace ?? NS, '--type=merge', '-p', JSON.stringify(body), ...(o.as ? [`--as=${o.as}`] : [])], { timeout: 30_000 });
+}
+/** 패치가 입장 웹훅의 거부로 끝나야 한다(RBAC 거부와 구별한다). pattern은 거부 문구에서 찾을 글 */
+async function patchDenied(name, body, o = {}) {
+  let passed = false;
+  try {
+    await patchPod(name, body, o);
+    passed = true;
+    assert.fail(`패치가 허용됐다: ${name} ${JSON.stringify(body)}`);
+  } catch (e) {
+    if (passed) throw e;
+    const text = String(e.stderr ?? e.message);
+    // RBAC 거부(is forbidden)가 아니라 입장 웹훅의 거부여야 이 사례가 뜻이 있다
+    assert.match(text, /denied the request/, `${name}: 입장 웹훅의 거부가 아니다(RBAC 거부일 수 있다): ${text}`);
+    assert.match(text, new RegExp(o.pattern ?? E2E_LEADER), `${name}: 다른 까닭으로 거부됐다: ${text}`);
+  }
+}
+/** 이 시험이 만든 서비스 계정만 after에서 지운다(이미 있던 SA를 지워 무대를 망가뜨리지 않는다) */
+const createdServiceAccounts = [];
+async function ensureServiceAccount(name) {
+  try {
+    await kc(['-n', NS, 'get', 'serviceaccount', name, '-o', 'name'], { quiet: true });
+  } catch {
+    await applyDoc({ apiVersion: 'v1', kind: 'ServiceAccount', metadata: { name, namespace: NS, labels: E2E_LABEL } });
+    createdServiceAccounts.push(name);
+  }
+}
+/** namespace의 파드 get·patch Role/RoleBinding을 subjects(서비스 계정)에게 준다(정책 판정까지 요청이 닿게) */
+async function bindPodPatch(namespace, subjects) {
+  await applyDoc({
+    apiVersion: 'rbac.authorization.k8s.io/v1',
+    kind: 'Role',
+    metadata: { name: POD_PATCH_ROLE, namespace, labels: E2E_LABEL },
+    rules: [{ apiGroups: [''], resources: ['pods'], verbs: ['get', 'patch'] }],
+  });
+  await applyDoc({
+    apiVersion: 'rbac.authorization.k8s.io/v1',
+    kind: 'RoleBinding',
+    metadata: { name: POD_PATCH_ROLE, namespace, labels: E2E_LABEL },
+    subjects,
+    roleRef: { apiGroup: 'rbac.authorization.k8s.io', kind: 'Role', name: POD_PATCH_ROLE },
+  });
+}
+/** 이미지 정책의 생성된 matchConditions(네임스페이스·UPDATE 범위)를 그대로 쓰고, 검증자만 시험 키로 바꾼 사본 */
+function imageScopePolicy() {
+  const doc = policyOf('demo', 'peaket-image-admission');
+  const conditions = doc.spec.matchConditions ?? [];
+  assert.equal(conditions.length, 2, `이미지 정책 matchConditions가 둘이 아니다(${conditions.length}). UPDATE 범위(oldObject) 조건이 생성 파일에 있어야 한다(plan §4.2)`);
+  assert.ok(conditions.some((c) => String(c.expression).includes('oldObject')), '이미지 정책 matchConditions에 oldObject를 보는 UPDATE 범위 조건이 없다');
+  return {
+    apiVersion: doc.apiVersion,
+    kind: doc.kind,
+    metadata: { name: E2E_IMAGE_SCOPE, labels: E2E_LABEL },
+    spec: {
+      validationActions: ['Deny'],
+      failurePolicy: 'Fail',
+      webhookConfiguration: doc.spec.webhookConfiguration,
+      matchConstraints: doc.spec.matchConstraints,
+      // UPDATE 범위는 생성 파일의 조건을 그대로 쓴다(시험이 조건을 지어내지 않는다)
+      matchConditions: doc.spec.matchConditions,
+      matchImageReferences: [{ glob: `${LOCAL_PREFIX}*` }],
+      credentials: { allowInsecureRegistry: true },
+      validationConfigurations: doc.spec.validationConfigurations,
+      attestors: [{ name: 'e2eKey', cosign: { key: { data: publicKey }, ctlog: { insecureIgnoreTlog: true, insecureIgnoreSCT: true } } }],
+      validations: [
+        { expression: 'images.containers.map(image, verifyImageSignatures(image, [attestors.e2eKey])).all(result, result > 0)', message: 'E2E 이미지 서명을 확인하지 못했다' },
+        { expression: 'images.initContainers.map(image, verifyImageSignatures(image, [attestors.e2eKey])).all(result, result > 0)', message: 'E2E 초기 컨테이너 이미지 서명을 확인하지 못했다' },
+        { expression: 'images.ephemeralContainers.map(image, verifyImageSignatures(image, [attestors.e2eKey])).all(result, result > 0)', message: 'E2E 임시 컨테이너 이미지 서명을 확인하지 못했다' },
+      ],
+    },
+  };
+}
 function cosign(args) {
   // keyDir는 mkdtempSync가 만든 러너 사용자 전용 폴더(0700)다. cosign 이미지는 비루트 사용자로 돌아 그 폴더에 쓰지 못하므로
   // POSIX에서는 컨테이너를 러너와 같은 uid:gid로 돌린다(폴더를 0777로 넓히지 않는다: 시험용 개인키가 든다, CIFIX-2026-12-04 2.6).
@@ -273,7 +369,16 @@ after(async () => {
     ['imagevalidatingpolicies', E2E_POLICY],
     ['validatingpolicies', E2E_BASELINE],
     ['validatingpolicies', E2E_REGISTRY],
+    ['validatingpolicies', E2E_LEADER],
+    ['imagevalidatingpolicies', E2E_IMAGE_SCOPE],
   ]) await deletePolicy(kind, name);
+  // F028K ②가 만든 RBAC과 서비스 계정(큐 네임스페이스와 default의 바인딩)
+  for (const ns of [NS, 'default']) {
+    for (const [kind, name] of [['rolebinding', POD_PATCH_ROLE], ['role', POD_PATCH_ROLE]]) {
+      await kc(['-n', ns, 'delete', kind, name, '--ignore-not-found']).catch(() => {});
+    }
+  }
+  for (const name of createdServiceAccounts) await kc(['-n', NS, 'delete', 'serviceaccount', name, '--ignore-not-found']).catch(() => {});
   await kc(['delete', 'networkpolicy', 'kyverno-egress-offline-e2e', '-n', 'kyverno', '--ignore-not-found']).catch(() => {});
   await kc(['delete', 'service,endpoints', REGISTRY_SERVICE, '-n', 'default', '--ignore-not-found']).catch(() => {});
   docker(['rm', '-f', REGISTRY_CONTAINER], { stdio: 'ignore' });
@@ -404,6 +509,85 @@ test('D-T33 ② GV-06 운영 정책(Deny)은 GHCR·다른 계정 ECR을 거부�
   await denied(pod(name('otheracct'), { image: `999999999999.dkr.ecr.ap-northeast-2.amazonaws.com/queue-svc@${DIGEST}`, env: 'prod' }), /허용 레지스트리/);
   await admitted(pod(name('ecr'), { image: `${ECR}queue-svc@${DIGEST}`, env: 'prod' }));
   await deletePolicy('validatingpolicies', E2E_REGISTRY);
+});
+
+// ===================== F028K ②: 리더 파드 표시 정책(peaket-leader-pod-mark, plan §4.1) =====================
+
+test('F028K ② 리더 파드 표시(Deny 사본): 자기 파드의 role·pod-deletion-cost만 허용하고 다른 이름·라벨·필드는 거부하며, queue의 admission-ctrl 서비스 계정 요청만 본다', async () => {
+  const own = `admission-ctrl-e2e-own-${RUN}`;
+  const otherName = `e2e-other-name-${RUN}`;
+  const wrongApp = `admission-ctrl-e2e-wrongapp-${RUN}`;
+  const otherNamespace = `admission-ctrl-e2e-default-${RUN}`;
+  // 준비: impersonate한 요청이 RBAC에서 막히지 않고 입장 웹훅까지 닿아야 한다
+  for (const sa of ['admission-ctrl', SHADOW_SA_NAME]) await ensureServiceAccount(sa);
+  const leaderSubject = { kind: 'ServiceAccount', name: 'admission-ctrl', namespace: NS };
+  await bindPodPatch(NS, [leaderSubject, { kind: 'ServiceAccount', name: SHADOW_SA_NAME, namespace: NS }]);
+  // 같은 서비스 계정에 default 네임스페이스의 파드 patch 권한도 준다(정책의 네임스페이스 조건을 가른다)
+  await bindPodPatch('default', [leaderSubject]);
+  await createPod(leaderPod(own, { labels: LEADER_APP_LABEL }));
+  await createPod(leaderPod(otherName, { labels: LEADER_APP_LABEL }));
+  await createPod(leaderPod(wrongApp, { labels: { 'app.kubernetes.io/name': 'other' } }));
+  await createPod(leaderPod(otherNamespace, { labels: LEADER_APP_LABEL, namespace: 'default' }));
+  // 데모 정책은 감사라 거부를 볼 수 없다. 스테이징 정책(Deny/Fail)을 임시 이름으로 복사한다
+  await applyDoc(copyPolicy('staging', 'peaket-leader-pod-mark', E2E_LEADER));
+  await waitPolicy('validatingpolicies', E2E_LEADER);
+  try {
+    // 허용: 자기 파드의 role=leader·pod-deletion-cost="1000"·둘 함께·같은 값 다시·둘을 지움
+    await patchPod(own, { metadata: { labels: { role: 'leader' } } }, { as: LEADER_SA });
+    await patchPod(own, { metadata: { annotations: { [DELETE_COST]: '1000' } } }, { as: LEADER_SA });
+    await patchPod(own, { metadata: { labels: { role: 'leader' }, annotations: { [DELETE_COST]: '1000' } } }, { as: LEADER_SA });
+    await patchPod(own, { metadata: { labels: { role: 'leader' } } }, { as: LEADER_SA });
+    await patchPod(own, { metadata: { labels: { role: null }, annotations: { [DELETE_COST]: null } } }, { as: LEADER_SA });
+
+    // 거부: 다른 이름·다른 앱 라벨·다른 라벨·role≠leader·주석≠"1000"·spec(이미지)·finalizer
+    await patchDenied(otherName, { metadata: { labels: { role: 'leader' } } }, { as: LEADER_SA });
+    await patchDenied(wrongApp, { metadata: { labels: { role: 'leader' } } }, { as: LEADER_SA });
+    await patchDenied(own, { metadata: { labels: { 'peaket.io/e2e-extra': 'x' } } }, { as: LEADER_SA });
+    await patchDenied(own, { metadata: { labels: { role: 'worker' } } }, { as: LEADER_SA });
+    await patchDenied(own, { metadata: { annotations: { [DELETE_COST]: '0' } } }, { as: LEADER_SA });
+    // 파드 스펙은 이미지만 바꿀 수 있어, 지금 컨테이너 목록에서 이미지만 갈아 끼운다(다른 필드는 그대로)
+    const ownContainers = JSON.parse(await kc(['-n', NS, 'get', 'pod', own, '-o', 'json'])).spec.containers;
+    await patchDenied(own, { spec: { containers: ownContainers.map((c) => ({ ...c, image: BUSYBOX_IMAGE })) } }, { as: LEADER_SA });
+    await patchDenied(own, { metadata: { finalizers: ['peaket.io/e2e'] } }, { as: LEADER_SA });
+
+    // 정책은 queue의 그 서비스 계정만 본다: 다른 SA·다른 네임스페이스의 같은 꼴 파드는 평가하지 않는다
+    await patchPod(own, { metadata: { labels: { 'peaket.io/e2e-shadow': 'yes' } } }, { as: SHADOW_SA });
+    const defaultContainers = JSON.parse(await kc(['-n', 'default', 'get', 'pod', otherNamespace, '-o', 'json'])).spec.containers;
+    await patchPod(otherNamespace, { spec: { containers: defaultContainers.map((c) => ({ ...c, image: BUSYBOX_IMAGE })) } }, { as: LEADER_SA, namespace: 'default' });
+  } finally {
+    await deletePolicy('validatingpolicies', E2E_LEADER);
+  }
+});
+
+// ===================== F028K ③: 이미지 정책의 UPDATE 범위(plan §4.2) =====================
+
+test('F028K ③ 이미지 정책 UPDATE 범위: oldObject 조건이 v1.20에서 동작하고, 라벨만 바꾸는 UPDATE는 평가하지 않으며 CREATE·이미지 변경 UPDATE는 검증한다', async () => {
+  const name = `kyverno-f028k-scope-${RUN}`;
+  // 사본 정책을 걸기 전에 서명 없는 이미지 파드를 만든다(사본이 걸리면 CREATE가 거부된다)
+  await createPod(pod(name, { image: unsignedImage }));
+  const policy = imageScopePolicy();
+  await applyDoc(policy);
+  try {
+    // oldObject 지원 확인: 정책이 준비되지 않으면 v1.20이 matchConditions의 oldObject를 못 보는 것이다(멈추고 보고한다)
+    try {
+      await waitPolicy('imagevalidatingpolicies', E2E_IMAGE_SCOPE);
+    } catch (e) {
+      assert.fail(`Kyverno v1.20이 matchConditions의 oldObject를 지원하지 않는 듯하다(정책이 준비되지 않았다). D-T11을 약화하지 말고 멈춘다: ${e.message}`);
+    }
+    // CREATE는 그대로 검증한다: 서명 없는 이미지는 거부된다
+    await denied(pod(`kyverno-f028k-scope-create-${RUN}`, { image: unsignedImage }), /E2E 이미지 서명/);
+    // 라벨만 바꾸는 UPDATE는 이미지가 그대로라 평가하지 않는다: 서명 없는 파드인데도 통과해야 한다(평가했다면 거부된다)
+    try {
+      await patchPod(name, { metadata: { labels: { 'peaket.io/e2e-scope': 'label' } } });
+    } catch (e) {
+      assert.fail(`라벨만 바꾸는 UPDATE가 거부됐다. v1.20이 matchConditions의 oldObject를 지원하지 않거나 UPDATE 범위 조건이 틀렸다. D-T11을 약화하지 말고 멈춘다: ${String(e.stderr ?? e.message)}`);
+    }
+    // 이미지가 바뀌는 UPDATE는 다시 검증한다: 서명 없는 이미지로 바꾸면 거부된다
+    const containers = JSON.parse(await kc(['-n', NS, 'get', 'pod', name, '-o', 'json'])).spec.containers;
+    await patchDenied(name, { spec: { containers: containers.map((c) => ({ ...c, image: wrongKeyImage })) } }, { pattern: 'E2E 이미지 서명' });
+  } finally {
+    await deletePolicy('imagevalidatingpolicies', E2E_IMAGE_SCOPE);
+  }
 });
 
 // ===================== 오프라인 검증 PoC(측정) =====================

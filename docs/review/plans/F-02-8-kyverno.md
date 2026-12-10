@@ -128,6 +128,14 @@ leaderPodMark:
 - 정적: `kyverno-policies.test.mjs`(deploy) **16/16**, `tools/ci/kyverno-policies.test.mjs` **11/11**, `kyverno-policies.mjs --check` **exit 0**(정책 4개), `check-workflows.test.mjs` **67 통과·1 skip**(openssl 없음), `f09-8-t3.test.mjs` **10/10**, 새 e2e 둘 `node --check` 0. 지금 ci-kind 90분·f028 없음, e2e는 `killPath='delete'` 폴백.
 - **시험 퍼스트**: ①은 다섯째 정책·`leaderPodMark` 없음, ②③은 정책 없음(무대 필요), ④는 f028·115분 없음으로 실패. ⑤는 제품 변경 없이 통과해야 하는 회귀다. `skip` 없음.
 
+### 시험 역할(2026-12-10, `ses_d9fbfde70ffetr6o76Ydu9RNS1`, deepseek-v4.1-flash)
+
+- **시험 퍼스트(red, 구현 전)**: `node --test "deploy/policies/test/*.test.mjs"` **15/20**(실패 5: 새 `f028k-leader-pod-mark` 4 + KV-01 정책 다섯), `node --test tools/ci/kyverno-policies.test.mjs` **11/15**(실패 4: leaderPodMark 원천·값 검증·다섯째 문서·KV-04 다섯), `node --test tools/ci/f09-8-t3.test.mjs` **9/11**(KIND ② 115분·F028K ④ f028 단계 없음), `node --test tools/ci/check-workflows.test.mjs` **67/69·1 skip**(F028K ④ 잡 상한 90). `node tools/ci/kyverno-policies.mjs --check` **exit 0**(아직 정책 넷, 구현이 `--write`를 빠뜨리면 1). 일곱 파일 `node --check` 0·eslint 0.
+- **kind(실행)**: `cluster.mjs up`→`cluster.mjs kyverno --env demo`(Kyverno 3.10.0/appVersion v1.20.0)에서 `node --test --test-timeout=900000 tools/local/e2e/kyverno.e2e.mjs` **6/8**. 실패 2는 구현 전이라 정책·조건이 없어서다(`F028K ②` "staging/peaket-leader-pod-mark 정책이 없다", `F028K ③` "이미지 정책 matchConditions가 둘이 아니다(1)"). **v1.20 `oldObject` 지원 확인**: matchConditions에 `oldObject != null && object.spec.containers.map(c, c.image) != oldObject.spec.containers.map(c, c.image)`를 둔 ValidatingPolicy가 Ready가 되고, 라벨만 바꾸는 UPDATE는 통과, 이미지 변경 UPDATE는 `Policy … failed: 프로브: oldObject 조건이 참이다`로 거부됐다(계획 §4.2 조건 꼴 그대로). 지원하므로 D-T11을 약화하지 않는다.
+- **kind(실행, F028K ⑤)**: `cluster.mjs f028`→`node --test --test-timeout=600000 tools/local/e2e/f028-leader-swap.e2e.mjs` **4/4**(⑥⑦⑧ + F028K ⑤). 측정 `docs/review/measurements/F-02-8.json`(실행 산출, 커밋하지 않음)은 `killPath: "exec"`, `killError: null`, `killToLeaderMs: 18286`, `cluster: lane-obs-f028`이다.
+- **정리**: `cluster.mjs f028-down`·`PEAKET_CLUSTER=lane-obs-f028 cluster.mjs down`·메인 `cluster.mjs down`, Docker 잠금 `lane-f028-kyverno`(docker-2) 반납.
+- **약화 없음**: skip·only·retry·고정 대기·`as any`·`as unknown as` 없음. `D-T11 ②`·`D-T54 ②`·`D-T33 ①·②`·`F028 ⑥~⑧` 단언은 그대로 두고 F028K ⑤만 더했다. kind 대기는 `waitPolicy`(Ready)·조건 대기 그대로다.
+
 ## 7. 기차·기록
 
 - **기차**: 3차 열차 `44256cd33` 뒤의 **다음다음 기차**다. 4차가 `develop`에 들어간 뒤 rebase·재시험.
@@ -143,6 +151,7 @@ leaderPodMark:
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9fde8ad5ffe5ABYlAe6Q641KF | deepseek-v4.1-flash | 2026-12-10T15:20:00+09:00 | 2026-12-10T15:20:00+09:00 |
+| test | ses_d9fbfde70ffetr6o76Ydu9RNS1 | deepseek-v4.1-flash | 2026-12-10T22:45:00+09:00 | 2026-12-10T23:40:00+09:00 |
 
 ## 감독에게
 

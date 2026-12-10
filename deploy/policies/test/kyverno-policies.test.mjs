@@ -73,12 +73,13 @@ const deploymentOf = (objects, name) => {
 
 // ===================== KV-01 D-T11 ①: 서명·출처·다이제스트 정책 =====================
 
-test('KV-01 D-T11 ① 환경마다 정책 넷이 정해진 이름·종류·API 판으로 있고, 데모는 Audit/Ignore, 스테이징·운영은 Deny/Fail이다', () => {
+test('KV-01 D-T11 ① 환경마다 정책 다섯이 정해진 이름·종류·API 판으로 있고, 데모는 Audit/Ignore, 스테이징·운영은 Deny/Fail이다', () => {
   for (const env of ENVS) {
     const docs = load(env);
-    assert.equal(docs.length, 4, `${env}: 정책이 넷이 아니다(${docs.length})`);
+    assert.equal(docs.length, 5, `${env}: 정책이 다섯이 아니다(${docs.length})`);
     assert.deepEqual(docs.map((d) => [d.metadata.name, d.kind]).sort(), [
       [POLICY_NAMES.image, 'ImageValidatingPolicy'],
+      [POLICY_NAMES.leaderMark, 'ValidatingPolicy'],
       [POLICY_NAMES.placement, 'ValidatingPolicy'],
       [POLICY_NAMES.pod, 'ValidatingPolicy'],
       [POLICY_NAMES.registry, 'ValidatingPolicy'],
@@ -93,9 +94,17 @@ test('KV-01 D-T11 ① 환경마다 정책 넷이 정해진 이름·종류·API �
       assert.equal(d.metadata.labels['peaket.io/generated-by'], 'kyverno-policies');
       assert.equal(d.metadata.labels['peaket.io/environment'], env);
       // 파드에만 건다(서비스 네임스페이스를 이름 목록으로 고정)
-      assert.deepEqual(d.spec.matchConstraints.resourceRules, [{ apiGroups: [''], apiVersions: ['v1'], operations: ['CREATE', 'UPDATE'], resources: ['pods'] }]);
-      assert.deepEqual(namespaceList(d.spec).sort(), [...SERVICE_NAMESPACES].sort(), `${env}/${d.metadata.name} namespaces`);
-      for (const system of SYSTEM_NAMESPACES) assert.equal(namespaceList(d.spec).includes(system), false, `${env}/${d.metadata.name}: ${system}`);
+      if (d.metadata.name === POLICY_NAMES.leaderMark) {
+        // 리더 표시 정책은 파드 UPDATE만 본다(만들기·지우기는 서비스 계정이 하지 않는다, F028K ①)
+        assert.deepEqual(d.spec.matchConstraints.resourceRules, [{ apiGroups: [''], apiVersions: ['v1'], operations: ['UPDATE'], resources: ['pods'] }]);
+        const conditions = (d.spec.matchConditions ?? []).map((c) => c.expression).join('\n');
+        assert.ok(conditions.includes("request.userInfo.username == 'system:serviceaccount:queue:admission-ctrl'"), `${env}/${d.metadata.name}: SA`);
+        assert.ok(conditions.includes("object.metadata.namespace == 'queue'"), `${env}/${d.metadata.name}: namespace`);
+      } else {
+        assert.deepEqual(d.spec.matchConstraints.resourceRules, [{ apiGroups: [''], apiVersions: ['v1'], operations: ['CREATE', 'UPDATE'], resources: ['pods'] }]);
+        assert.deepEqual(namespaceList(d.spec).sort(), [...SERVICE_NAMESPACES].sort(), `${env}/${d.metadata.name} namespaces`);
+        for (const system of SYSTEM_NAMESPACES) assert.equal(namespaceList(d.spec).includes(system), false, `${env}/${d.metadata.name}: ${system}`);
+      }
       // 넓은 제외(kube-*·*-system)를 쓰지 않는다
       assert.doesNotMatch(JSON.stringify(d.spec.matchConstraints), /kube-\*|\*-system/, `${env}/${d.metadata.name}`);
     }

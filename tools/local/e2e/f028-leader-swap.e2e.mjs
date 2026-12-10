@@ -10,6 +10,7 @@
 //   ⑦ 파드 안 프로세스에 SIGKILL(pidof node kill -9)한 뒤 옛 파드가 사라지고, 새 보유자·leaseTransitions+1·새 파드 라벨/주석·끝점이 새 IP 하나로 이동, 옛 IP 없음. 킬 뒤 옛 보유자의 Lease 갱신 0.
 //   ⑧ 교체 동안 serving 비감소·serving_log 최댓값=serving·새 리더 첫 전진>옛 리더 마지막 전진(중복 0),
 //      마지막 갱신+Lease 기간(15초) 기준 만료→새 리더 첫 관측 ≤ 11초, kill→serving 재개 ≤ 27초.
+//   F028K ⑤(RV-04): ⑥~⑧ 뒤에 킬 경로가 exec인지 단언한다. force-0 삭제로 폴백하면 ⑥~⑧이 green이어도 실패한다.
 // 대기(고정 대기 없음): 표본 사이 목표 250ms로 조건을 다시 읽고, kubectl 왕복이 더해진 실제 간격을 측정 파일에 남긴다.
 // 이 시험은 실제 AWS·게이트웨이·Kafka를 부르지 않는다. 합성 회차 f028-swap만 심는다.
 import { after, before, test } from 'node:test';
@@ -513,4 +514,19 @@ test('F028 ⑧ 교체 동안 serving 중복 0: 비감소·serving_log 최댓값=
     },
   };
   console.log(`F028_MEASURE ${JSON.stringify(measure)}`);
+});
+
+// ★ RV-04(plan §4.4): exec 킬 경로가 아니면(force-0 삭제로 폴백하면) ⑥~⑧이 green이어도 이 시험은 실패한다.
+// force-0 삭제는 프로세스를 실제로 죽이지 않아 옛 보유자가 Lease를 한 번 더 갱신할 수 있다(IR-12). 그래서 킬 경로를 따로 고정한다.
+test('F028K ⑤ RV-04: 리더 파드 안 프로세스를 exec로 SIGKILL한 경로만 통과한다(force 삭제 폴백이면 실패)', () => {
+  assert.ok(swap, '교체(⑦)가 없어 킬 경로를 확인하지 못했다');
+  assert.equal(
+    swap.killPath,
+    'exec',
+    `exec 킬이 아니라 force 삭제로 폴백했다(RV-04). killError=${swap.killError ?? '(없음)'}. D-T31·Q-T12를 약화하지 않는다`,
+  );
+  assert.equal(swap.killError, null, `exec 킬이 성공했는데 killError가 남았다: ${swap.killError}`);
+  assert.ok(measure, '측정(⑧)이 없어 측정 JSON의 killPath를 확인하지 못했다');
+  assert.equal(measure.killPath, 'exec', '측정 JSON(docs/review/measurements/F-02-8.json)의 killPath가 exec가 아니다');
+  assert.equal(measure.killError, null, `측정 JSON의 killError가 남았다: ${measure.killError}`);
 });

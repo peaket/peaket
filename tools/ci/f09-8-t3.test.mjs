@@ -183,7 +183,8 @@ test('KIND ① ci.yml은 저장소 변수 PEAKET_KIND_IN_CI가 true일 때만 ki
 test('KIND ② ci-kind.yml은 실패 진단을 모으고 언제나 이 클러스터만 지운다', () => {
   const k = workflow('ci-kind.yml');
   assert.equal(k.jobs.kind['runs-on'], 'ubuntu-24.04');
-  assert.equal(k.jobs.kind['timeout-minutes'], 90);
+  // F028K ④(plan §4.3): Kyverno e2e 뒤에 f028 무대·리더 교체 e2e(단계 상한 30분)가 붙어 90 → 115분이 됐다
+  assert.equal(k.jobs.kind['timeout-minutes'], 115);
   assert.equal(k.permissions?.contents, 'read');
   assert.equal(k.permissions?.issues, undefined, 'ci-kind는 참고용이라 이슈를 열지 않는다');
   const steps = k.jobs.kind.steps;
@@ -206,11 +207,54 @@ test('KIND ② ci-kind.yml은 실패 진단을 모으고 언제나 이 클러스
     assert.ok(failureRun.includes(s), `실패 진단에 '${s}'가 없다`);
   }
 
+  // 정리는 실패한 실행에서도 돈다(앞 단계가 실패해도 남은 kind 클러스터를 지운다).
+  // F028K ④: 메인 클러스터(peaket) 정리 뒤에 f028 전용 클러스터(lane-obs-f028) 정리가 하나 더 있다.
+  const cleanups = steps.filter((s) => String(s.if ?? '').includes('always()') && String(s.run ?? '').includes('cluster.mjs down'));
+  assert.equal(cleanups.length, 2, `always() 정리 단계가 둘(메인·f028)이 아니다(${cleanups.length})`);
+  assert.ok(!String(cleanups[0].run).includes('PEAKET_CLUSTER='), '메인 정리 단계가 f028 클러스터를 가리킨다');
+  assert.ok(String(cleanups[0].run).includes('node tools/local/cluster.mjs down || true'), '메인 정리 단계가 이 클러스터를 지우지 않는다');
   const down = steps[steps.length - 1];
-  assert.ok(String(down.if ?? '').includes('always()'), '정리 단계가 always()가 아니다');
-  assert.ok(String(down.run).includes('node tools/local/cluster.mjs down || true'), '정리 단계가 이 클러스터를 지우지 않는다');
-  // 정리는 실패한 실행에서도 돈다(앞 단계가 실패해도 남은 kind 클러스터를 지운다)
-  assert.ok(steps.filter((s) => String(s.run ?? '').includes('cluster.mjs down')).length === 1, '정리 단계가 하나가 아니다');
+  assert.ok(String(down.if ?? '').includes('always()'), '마지막 정리 단계가 always()가 아니다');
+  assert.ok(String(down.run).includes('PEAKET_CLUSTER=lane-obs-f028 node tools/local/cluster.mjs down || true'), '마지막 정리 단계가 f028 클러스터를 지우지 않는다');
+});
+
+test('F028K ④ ci-kind는 Kyverno e2e 뒤에 메인 클러스터를 내리고 f028 무대·리더 교체 e2e를 30분 상한으로 돌며, 측정 산출물·f028 실패 수집을 둔다', () => {
+  const k = workflow('ci-kind.yml');
+  const steps = k.jobs.kind.steps;
+  const at = (needle) => steps.findIndex((s) => String(s.run ?? '').includes(needle));
+  const f028 = at('tools/local/e2e/f028-leader-swap.e2e.mjs');
+  assert.ok(f028 >= 0, 'f028 리더 교체 e2e 단계가 없다');
+  const kyverno = at('tools/local/e2e/kyverno.e2e.mjs');
+  assert.ok(kyverno >= 0 && kyverno < f028, `f028 단계가 Kyverno e2e(${kyverno}) 뒤가 아니다(${f028})`);
+  const step = steps[f028];
+  assert.equal(step['timeout-minutes'], 30, 'f028 단계 상한이 30분이 아니다(plan §4.3)');
+  assert.equal(step.if, undefined, 'f028 단계에 if가 있다(앞 단계가 실패해도 돈다)');
+  assert.equal(step['continue-on-error'], undefined, 'f028 단계가 실패를 삼킨다(failure() 수집과 always() 정리가 뜻이 없다)');
+  const run = String(step.run);
+  const order = (needle) => {
+    const i = run.indexOf(needle);
+    assert.ok(i >= 0, `f028 단계에 "${needle}"가 없다`);
+    return i;
+  };
+  // 앞 단계가 모두 통과했을 때만 메인 클러스터를 내리고, f028 무대를 세운 뒤 e2e를 돈다
+  assert.ok(order('node tools/local/cluster.mjs down') < order('node tools/local/cluster.mjs f028'), '메인 클러스터를 내리기 전에 f028을 세운다');
+  assert.ok(order('node tools/local/cluster.mjs f028') < order('node --test --test-timeout=600000 tools/local/e2e/f028-leader-swap.e2e.mjs'), 'f028 무대보다 e2e가 앞이다');
+  assert.doesNotMatch(run, /\|\|\s*true\b/, 'f028 단계가 실패를 || true로 삼킨다');
+  assert.doesNotMatch(run, /\bset\s+\+e\b/, 'f028 단계가 set +e로 실패를 삼킨다');
+
+  // 측정 값은 커밋하지 않고 산출물로 올린다(실패한 실행에서도 남긴다, plan §4.3)
+  const artifact = steps.find((s) => String(s.uses ?? '').startsWith('actions/upload-artifact@') && s.with?.name === 'kind-f028-measurements');
+  assert.ok(artifact, 'kind-f028-measurements 산출물이 없다');
+  assert.ok(String(artifact.if).includes('!cancelled()'), 'f028 산출물이 실패한 실행에서 올라가지 않는다');
+  assert.ok(String(artifact.with.path).includes('docs/review/measurements/F-02-8.json'), 'f028 산출물 경로에 측정 파일이 없다');
+
+  // f028 실패 수집: f028 네임스페이스의 파드·Lease·Service·EndpointSlice·이벤트와 admission-ctrl 로그
+  const collectAt = steps.findIndex((s, i) => i > f028 && String(s.if ?? '').includes('failure()') && String(s.run ?? '').includes('-n f028'));
+  assert.ok(collectAt > f028, 'f028 실패 수집 단계가 f028 e2e 뒤에 없다');
+  const collect = String(steps[collectAt].run);
+  for (const want of ['-n f028 get pods,leases,services,endpointslices,events -o wide', '-n f028 describe pods', '-n f028 logs deploy/admission-ctrl']) {
+    assert.ok(collect.includes(want), `f028 실패 수집에 "${want}"가 없다`);
+  }
 });
 
 test('KIND ③ 복구 절차는 저장소 변수·기본 가지 한계·이름 붙은 정리를 적는다', () => {
