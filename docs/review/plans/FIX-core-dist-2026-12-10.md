@@ -179,6 +179,19 @@ RV-03(중간)을 시험 도우미와 시험만 고쳐 반영했다(2026-12-10 12
 - **실행 수치**(2026-12-10, 이 작업 폴더): focused `media-support.int.test.ts` **7 통과**(16.16s, ④ 결정적 seam 10회 포함, 이 시험을 10회 연속 실행해도 모두 통과) · A5 `search-bat166.int.test.ts` **10 통과**(64.48s, `dist/.build-stamp`를 지워 실제 tsc를 강제하고 스탬프가 다시 쓰인 뒤 `/ready` 200. 같은 트리에서 12:32 실행은 271s로 느려져 SR-T13 시간 단언 2개가 실패했고, 곧바로 다시 돌린 12:36 실행은 10/10이었다) · typecheck **11/11**(35.9s) · lint **통과** · doc-check **오류 0, 경고 26**(기존) · `node --check` 두 파일 **0** · `git diff --check` **0**. Docker 컨테이너 `fix-core-dist-2026-12-10`은 A5 뒤 남지 않았고 잠금도 남지 않았다.
 - **TRIALS 정합**: 계획의 옛 “20회 × 20번” 표현은 실제 시험에 맞춰 “회당 seam trial 10번, 10회 연속”으로 고쳤다. ④의 `TRIALS`는 10이다.
 
+#### 다시 보기(RV-03)
+
+- 받은 것: 시험 커밋 `d1730fa7a`, `git diff 45ea01e9d..d1730fa7a`(계획·`media-support.ts`·`media-support.int.test.ts`), 앞 `### 시험 리뷰`·`#### 리뷰 반영(RV-03)`. 시험·소스는 고치지 않았고, 임시 사본은 끝나고 지웠다(`git status` 깨끗).
+- **token 재확인·복원**: `staleOwnerToken`이 낡음 판정 때 owner token(owner.json이 없으면 null)을 함께 돌려주고, `reapStaleLock`이 rename 뒤 trash의 `readOwnerToken`·`staleOwnerToken`으로 다시 대조한다. 다르거나 더 이상 낡음이 아니면 `onStaleMismatch`를 부르고 trash를 `lockPath`로 되돌리며, 되돌리기 `EEXIST`/`ENOENT`/`EPERM`이면 빌드하지 않고 100ms 뒤 `mkdir`부터 재시도한다. rename `EPERM`은 최대 3회(2회 더) 시도하고, 그래도 실패하면 `mkdir` 재시도로 돌아간다. 낡은 잠금을 `rmSync(lockPath)`로 지우는 문장은 없다.
+- **acquire·tsc 직전 재확인**: `mkdir` 뒤 owner.json을 쓰고 token을 다시 읽어 내 것이 아니면 `releaseLock`(자기 token만) 후 재시도한다. 스탬프·tsbuildinfo 삭제 뒤 tsc 직전에도 `readOwnerToken(lockPath) === token`을 확인하고, 아니면 `finally`로 풀고 다시 잡는다. 정상 해제는 자기 token만 지우고, owner.json 없음 2초 유예는 그대로다.
+- **결정적 ④ seam**: `beforeReap`은 late가 낡음 판정 뒤 rename 전에 멈추고 winner가 새 잠금을 만든 뒤 풀리게 하고, `afterAcquire`는 winner가 새 잠금을 만들었음을 알리며, `onStaleMismatch`는 late가 실제로 새 소유자를 확인해 되돌렸음을 표시한다. ④는 매 trial마다 mismatch 표식이 있는지 단언하므로 seam이 헛돌면 실패한다. `TRIALS = 10`이고, 이 시험을 `-t RV-01`로 **10회 연속** 돌려 100 trial 모두 `start` 1·자식 오류 0·`built`/`fresh` 하나씩인 것을 확인했다(127.83s).
+- **검출력**: token 대조·복원 블록만 뺀 임시 사본(`tmp-rerev3-no-token`)에서 ④가 **trial 1/10**에 `['start','start']`로 실패했다(852ms). token 대조·복원이 실제로 이 경쟁을 막는다. 임시 사본은 지웠다.
+- **계획 문구**: 옛 “20회×20번”은 `## 8`·`#### 리뷰 반영`에서 “20회 반복(회당 자식 2개)”, 새 ④는 “회당 10 trial × 10회 연속(100 trial)”으로 고쳐졌다. 앞 리뷰 인용의 “20회×20번”은 옛 주장을 가리키는 기록으로 남는다. “고친 구현에서 반복 실행에도 통과”도 “재리뷰가 6회 중 1회(trial 18/20) 이중 빌드를 찾았다”로 정정됐다. RV-02(`main.js` 없음) 단언은 그대로다(① 152행).
+- **A5/271초 SR-T13**: A5 `search-bat166.int.test.ts` **10 통과**(77.59s, `.build-stamp` 삭제로 실제 tsc 강제, 스탬프 12:52:44, Docker 잠금 `fix-core-dist-2026-12-10` 잡고 놓음). 기록의 12:32 271초 실행에서 SR-T13 R166-1 두 시험의 `held < busy/2` 시간 단언이 실패했고, 12:36 64초 재실행은 10/10, 내 77.59초 실행도 10/10이었다. 271초는 같은 트리·같은 코드에서 4배 느린 실행이라 Docker/CPU 부하가 `held`(pool acquire→release) 측정을 늘린 환경 지연으로 판단한다. 코드 실패가 아니고, 이 묶음이 바꾼 잠금·스탬프와 무관한 기존 시간 기반 시험이다. 새 지적(RV-04)으로 올리지 않는다.
+- **정적 검사**: focused `media-support.int.test.ts` **7 통과**(16.86s), typecheck **11/11**(캐시 0, 16.29s), `pnpm lint` **0**, doc-check **오류 0·경고 26**(기존), `node --check` 두 파일 **0**, `git diff --check` **0**. Docker `who` 비어 있음.
+- **범위·안티패턴**: `git diff --name-only origin/develop...HEAD` = 계획 + `test-int` 두 파일, 제품 코드 0. 두 파일에 `skip`·`only`·`retry`·`todo`·`as any`·`as unknown as` 없음. `hooks` seam은 `buildDist`가 넘기지 않고 ④만 쓴다. ④의 300ms는 가짜 빌드가 잠금을 쥐는 시간, ⑦의 250ms는 상한을 보는 값이고, 결과를 기다리는 고정 대기가 아니다. 기존 ②③·일곱 사용처 단언은 그대로다.
+- **판정: 시험 재고정.** RV-03의 잔여 경쟁은 token 대조·복원과 acquire·tsc 직전 재확인으로 닫혔고, ④가 결정적 seam으로 100 trial을 통과하며, token 대조·복원을 뺀 사본은 trial 1/10에 실패한다. RV-02도 닫혀 있고 RV-04 없음. 기록(R-998)으로 간다.
+
 ## 기록
 
 - **R-998(기록 담당, 2026-12-10)**: 계획 → 시험(기준 실패) → 시험 리뷰 → 기록 순서와 `buildDist`의 잠금·스탬프 결과를 `docs/PROGRESS.md` R-998 줄에 남긴다. 정합 표·요약의 R-998 행은 합치기 뒤 전체 감독의 `records.mjs` 몫이다.
@@ -193,7 +206,7 @@ RV-03(중간)을 시험 도우미와 시험만 고쳐 반영했다(2026-12-10 12
 | --- | --- | --- | --- | --- |
 | plan | ses_da27a147bffeBU1V37qeDjgbp4 | deepseek-v4.1-flash | 2026-12-10T10:04:00+09:00 | 2026-12-10T10:32:00+09:00 |
 | test | ses_da26460f0ffexflalgiDmsrfqv | deepseek-v4.1-flash | 2026-12-10T10:42:00+09:00 | 2026-12-10T12:45:00+09:00 |
-| review | ses_da24cb8a3ffezQvW1tZAaDNM0f | deepseek-v4.1-flash | 2026-12-10T11:07:00+09:00 | 2026-12-10T12:15:00+09:00 |
+| review | ses_da24cb8a3ffezQvW1tZAaDNM0f | deepseek-v4.1-flash | 2026-12-10T11:07:00+09:00 | 2026-12-10T13:00:00+09:00 |
 
 - 각 역할은 자기 커밋에서 자기 줄을 더한다. `roles-check`가 `Role`·`Agent-Session`과 대조한다(기록 제외).
 
