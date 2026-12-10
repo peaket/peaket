@@ -277,7 +277,42 @@ Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝�
 
 ### 구현 리뷰
 
-구현 뒤 `Review-Of: impl` 커밋이 이 절을 채운다. 판정 기준과 구현의 대조, 노드 ID 불변식, 원문 IP 비유출(응답·로그·감사·DB), 동시 `sync` 경쟁, 멱등, 시험이 덮지 않는 곳(권한·Problem·503 닫힘), `inv_reader` 최소 권한을 본다.
+- **받은 것**: 이 계획 파일 전체(§0~§8, `## 실패 확인`, `### 시험 리뷰`·`#### 리뷰 반영`·`#### 다시 보기`, `## 시험 결과`, `## 감독에게`), 구현 커밋 `de547b4a2`와 `git diff 4032eb2ca..de547b4a2`(16파일, +1,208/−11: 도메인·어댑터 여섯·응용·모듈·`index`·`main`·`0064`·계획). 동결 시험 `13566e3d1`은 이 커밋에서 바뀌지 않았다(`services/ops-svc/test`·`test-int` diff 0). `docs/api/`·`packages/contracts`·`packages/api-client`·게이트웨이 라우트·`deploy/`·`infra/`·`tools/local` diff 0. 구현 담당의 설명은 받지 않고 파일·정본·실행으로 확인했다.
+- **시각·세션**: 2026-12-10T10:30+09:00~11:10+09:00, `ses_da26c1865ffeGY6Tvur0KVuvPR`(deepseek-v4.1-flash). Docker 잠금(컨테이너 접두사) `lane-obs-F-04-15-graph-source-`로 통합을 돌렸고, 끝난 뒤 `docker ps -a`에 남은 컨테이너가 0이었다.
+
+**IR별 대조**
+
+- **RV-09(0064 권한)**: `0064_fraud_graph_node.sql`에 `GRANT SELECT, INSERT ... TO ops_app` 뒤 `REVOKE UPDATE, DELETE ... FROM ops_app`이 있다. 실제 PostgreSQL 18에서 0063까지 적용한 뒤 `has_table_privilege('ops_app','fraud_graph_node', ...)`가 SELECT·INSERT true, UPDATE·DELETE·TRUNCATE false임을 확인했다(통합 3/3). 저장소 어댑터는 `list`·`listIps`·`sync`(INSERT ... ON CONFLICT DO NOTHING)뿐이고 UPDATE·DELETE 문장이 없다.
+- **RV-10(429 감사)**: 응용 429는 `GRAPH_IP_REVEAL` `DENIED`에 `{ nodeCount, reason:'ip-reveal-rate-limited', rateLimited:true }`를 남기고, 성공은 `{ nodeCount, reason }` `ALLOWED`다. §3.6·§3.7과 시험이 같은 세 값을 본다.
+
+**확인했으나 문제 없음**
+
+- **마스킹·가명**: `maskGraphIp`가 IPv4 `/24`·IPv6 `/48`·`::ffff:a.b.c.d` 풀기·잘못된 값 `unknown`을 지키고(`fraud-graph.ts:98-139`), `graphPseudonym`이 `k1.` 뒤 8글자·그 밖 SHA-256 8글자를 낸다. 응답·질의에 원문 IP·JA4·PID·여정 ID가 없다(F04G ①·⑤, 통합 픽스처 `ja4-secret`·`pid-secret`·`jny-secret`).
+- **행 검증·정렬·자르기**: 빈 `account_id`·빈 `value`·`not-an-ip`·ASN `-1`/`4,294,967,296`·깨진 `IDENTITY_CONFLICT`를 버리고 전체를 실패시키지 않는다. 점은 종류→(ACCOUNT 활성 우선)→라벨→내부 값, 선은 종류→from→to 순이며 `newId`를 바꿔도 같다. 2,000점·10,000선 경계와 `truncated`, 잘린 점을 가리키는 선 없음이 시험으로 고정됐다(F04G ④·⑧, 통합 ④).
+- **노드 ID 불변식**: `randomUUID()`만 쓰고 값에서 계산하지 않는다. 같은 사건·같은 (종류,값)·같은 IP 대표 요청은 저장 ID를 재사용하고, 대표 요청 행이 파기된 옛 IP 점은 다시 쓰지 않는다. 같은 store 두 번은 같고 새 store·다른 사건은 ID만 다르다(F04G ③, PG ③). `nodeId`는 응답의 `from`·`to`와 같고, 시험은 UUIDv4 정규식과 값 비포함을 본다.
+- **동시 `sync` 경쟁·멱등**: `graph`는 기존 목록으로 ID를 배정→`sync`(ON CONFLICT DO NOTHING)→저장 표를 다시 읽어 `(종류,값)`·IP `sourceRequestId`로 정규화한다(`clickhouse-fraud-graph.ts:145-149`, `:209-223`). 두 호출이 같은 키로 경쟁해도 DB가 먼저 넣은 ID를 응답에 쓴다. 실제 두 연결의 동시 경쟁은 재현하지 않았지만, 순차 중복 `sync`(다른 nodeId)가 기존 행을 지키는 것을 실제 PostgreSQL에서 봤고(PG ③), 같은 그래프를 두 번 불러 같은 응답을 봤다(통합 ③).
+- **ClickHouse 질의·범위**: 본문은 `{eventId:String}`·`{a0:String}`…와 `param_eventId`·`param_a0`…만 쓰고 계정 ID를 문자열로 붙이지 않는다. `FINAL`, `min(request_id)`, `min/max(ts)`·`min/max(first_seen_at/last_seen_at)`, `inv_request`·`inv_link`, 여섯 kind, `PID`·`ACCOUNT` 점·선 없음, `ja4` 없음이 고정됐다(F04G ⑨, 통합 ①·②). 회차·활성 계정 범위 밖 행과 다른 사건의 같은 값이 새지 않고, `IDENTITY_CONFLICT` 상대만 `inCluster=false` ACCOUNT로 보인다. IP 대체 조회는 표 별칭 `r`로 SELECT 별칭 `ip`와 충돌하지 않는다(통합 ⑤).
+- **FINAL 재시도(구현 결정 재확인)**: 코드는 환경을 가리지 않고 HTTP 실패 본문에 `Code: 181`이 있을 때만 같은 문장을 `FINAL` 없이 **한 번** 다시 보낸다(`clickhouse-graph-reader.ts:27-29`, `:46-52`). 지시서의 “ReplacingMergeTree에서 181”은 성립하지 않는다. ClickHouse 24.12에서 직접 확인했다: 평범한 `MergeTree`는 `Code: 181 ILLEGAL_FINAL`, `ReplacingMergeTree(ingest_rank)`는 `FINAL` 200이다. 181이 나는 엔진은 FINAL을 지원하지 않는 엔진(평범한 MergeTree 등)이고 그 엔진에는 치환 병합이 없어 `FINAL`을 빼도 **치환으로 생기는 중복**은 새로 생기지 않는다. 운영 `inv`는 `ReplicatedReplacingMergeTree(ingest_rank)`라 181을 타지 않는다. 남는 위험은 FINAL 미지원 **래퍼**(예: Merge/Distributed over Replacing)가 생기는 스키마 이탈인데, canonical 배포 형태가 아니고 그때는 그래프보다 앞선 스키마 사고다. 후속 하드닝으로 `PEAKET_ENV` local·ci에만 재시도를 허용하는 옵션을 권한다(이 묶음의 결함은 아니다).
+- **마이그레이션 0064**: `fraud_graph_node`에 여섯 kind CHECK, IP/비IP 값 규칙(`ref_value=''`·`source_request_id IS NOT NULL` 대 그 반대), 부분 유일 인덱스 둘, `fraud_case` CASCADE, PK가 있다. `0015`의 기본 권한을 `REVOKE`로 거둔다. 실제 PG 18에서 CHECK 위반·부분 유일 위반·CASCADE가 모두 동작했다(통합 ③).
+- **IP 원문 한도**: `ops:graph-ip-reveal:{accountId}:{YYYY-MM-DD}` 키, args `[200, 이번 개수, 다음 UTC 자정+1시간 epoch ms]`, Lua GET→한도→INCRBY→PEXPIREAT, 199/200/201·UTC ±1ms·`Retry-After`(TTL 올림)·거절 미증가를 확인했다(F04G ⑦). Redis 오류는 그대로 던져 응용이 503으로 닫고, staging에서 Redis가 없으면 503이다. 메모리 한도는 local·ci 전용이다.
+- **응용 순서·감사·비유출**: 403→404→410→본문 422→그래프 IP 점 422→한도 429→원문 410/503→`ALLOWED` 순서다. 410은 `saleEndsAtMs + 31일`에서 `>=`이고 `-1ms`는 200이다. 404/410은 그래프·원문 호출 0, 422/429/503은 `revealIps` 0, 실패에는 `ALLOWED` 0, 429는 `DENIED` 1, 성공 감사에 원문 IP 0이다. 503 `dependency-unavailable`·429 `ip-reveal-rate-limited`에 `Retry-After`가 붙고 `no-store`이며 오류 원문·URL·비밀번호·IP가 본문에 없다(F04G ⑥·⑦). 410은 보존·IP 원문 대체 실패에만 쓴다.
+- **환경·배선·fail-closed**: `PEAKET_CLICKHOUSE_URL`·`PEAKET_INV_READER_USER`(기본 `inv_reader`)·`PEAKET_INV_READER_PASSWORD`·`PEAKET_INV_GRAPH_TIMEOUT_MS`(기본 2,000, 200~10,000)를 읽고, URL·비밀번호가 둘 다 있어야 ClickHouse다. 하나만 있으면 어디서든 503, 둘 다 없으면 local·ci는 메모리 빈 그래프·그 밖은 503이다. 경고 이유는 `clickhouse-url-missing`·`inv-reader-password-missing`·`inv-graph-timeout-ms-invalid`(URL이 URL이 아니면 `clickhouse-url-invalid`)이고 환경 이름만 싣는다. `main.ts`는 이미 만든 `tenantRedis ?? reauthRedis`를 재사용하고 `DrizzleFraudGraphNodeStore`를 넘긴다. deploy 값은 이 묶음에서 고치지 않았으므로 운영에서 켜려면 배포 묶음이 env/Secret을 넣어야 한다(F04G ⑨, `감독에게` 6).
+- **`inv_reader` 최소 권한**: `0002_inv_users.sql`의 `inv_reader`는 `inv.*` SELECT·readonly 60초·4GB 그대로이고, 어댑터는 SELECT 문장만 보낸다. `x-clickhouse-user`/`x-clickhouse-key`는 `inv-forensics`와 같은 헤더이며 URL·비밀번호·오류 원문은 응답·경고·감사에 없다. `0064`의 `REVOKE`로 노드 표에 UPDATE·DELETE 경로가 없다.
+- **시험·금지**: 동결 시험 파일 diff 0, 새 줄에 `skip`·`only`·`todo`·`retry`·고정 대기·`as any`/`as unknown as`가 없다. 가짜 서버의 `setTimeout`은 제품 timeout(2,050ms 지연)을 보는 장애 지연이고 테스트 동기화 대기가 아니다. 기존 35 HTTP·`IR-01`·`F04G ⑩`가 유지되고 `F04G ①~⑩`이 모두 통과한다.
+
+**계획 문구(구현 결함 아님)**: 계획 §3.2는 “`FINAL`은 같은 키 중 가장 이른 적재 행만 남긴다”고 적지만, 정본 `data/clickhouse/inv/0001_inv_tables.sql`·`docs/data.md`의 `ingest_rank`는 최댓값(최신 적재)을 남긴다. 구현·`## 시험 결과`·정본은 최신 쪽이고 시험은 평범한 MergeTree 픽스처라 이 차이를 실행으로 고정하지 않는다. 기록 단계에서 §3.2 문구를 정본에 맞추는 것이 좋다(구현 코드는 정본을 따른다).
+
+**명령과 결과**
+
+- 단위: `corepack pnpm --filter @peaket/ops-svc test test/fraud-graph-domain.test.ts test/fraud-graph-wiring.test.ts test/migration-0064.test.ts test/investigation-http.test.ts` → **58 통과·0 실패**(F04G 22·IR-01·기존 35).
+- 타입·빌드: `corepack pnpm --filter @peaket/ops-svc typecheck` 0, `corepack pnpm exec turbo run build --filter=@peaket/ops-svc^...` 7/7 성공.
+- 통합: Docker 접두사 `lane-obs-F-04-15-graph-source-`로 `corepack pnpm --filter @peaket/ops-svc test:integration test-int/fraud-graph-clickhouse.int.test.ts test-int/fraud-graph-node-store.int.test.ts` → **9 통과·0 실패**(ClickHouse 6, PostgreSQL 3). 끝난 뒤 남은 컨테이너 0.
+- 정적: `corepack pnpm lint` 0, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기준선과 같음), `git diff --check 4032eb2ca..de547b4a2` 0.
+- ID 대조: `node tools/ci/trace-check.mjs --ids "F04G" --report <vitest JSON>` → **F04G 통과 22**, 대조 통과(시험 58개를 봄).
+- 장부·범위: `node tools/ci/ledger.mjs --batch F-04-15 --require` **12/12**, `node tools/ci/release-scope.mjs --check` 통과(기능 118·release 39·frozen-local 79). `ledger --check`는 이 가지 기준선에서 4,400행·빈칸 330·ID만 961·미연결 15로 실패하는데, 이 묶음이 바꾼 문서·코드와 무관한 저장소 전체 기준선이다(이 묶음은 `--batch F-04-15`로 확인).
+- 역할: 리뷰 커밋 전 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 `[구성] Review-Of: impl review 커밋이 없다` 하나만 남는다. 이 커밋이 그 하나를 채운다.
+
+**판정: 구현 승인**(제품 결함 0, RV-09·RV-10 닫힘, F04G ①~⑩·IR-01·CH 6·PG 3 통과. FINAL 181 재시도는 canonical `ReplacingMergeTree`에서 181이 나지 않고, 181이 나는 FINAL 미지원 엔진에는 치환 병합이 없어 치환 중복을 새로 만들지 않는다. FINAL 미지원 래퍼 같은 스키마 이탈은 후속 하드닝·감독 판단 몫으로 남긴다. 계획 §3.2의 ‘가장 이른 적재 행’ 문구는 기록 단계에서 정본(최신)에 맞춘다.)
 
 ## 시험 결과
 
@@ -337,6 +372,7 @@ Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝�
 | review | ses_da2beb214ffenwjHpir2HR6bv1 | deepseek-v4.1-flash | 2026-12-10T09:02:00+09:00 | 2026-12-10T09:21:00+09:00 |
 | test | ses_da2d34318ffeQyYPaaKcY54PeE | deepseek-v4.1-flash | 2026-12-10T09:25:00+09:00 | 2026-12-10T09:40:00+09:00 |
 | impl | ses_da295fa1fffeRcO2OYMjuG7IYJ | deepseek-v4.1-flash | 2026-12-10T09:47:00+09:00 | 2026-12-10T10:20:00+09:00 |
+| review | ses_da26c1865ffeGY6Tvur0KVuvPR | deepseek-v4.1-flash | 2026-12-10T10:30:00+09:00 | 2026-12-10T11:10:00+09:00 |
 
 ## 감독에게
 
