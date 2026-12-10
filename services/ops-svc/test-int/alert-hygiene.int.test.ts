@@ -105,7 +105,8 @@ async function seed(): Promise<{ E3: string }> {
   await insertAlert({ alertId: 'a-command', severity: 'SEV1', kind: 'flow', eventId: E1, startsAt: '2026-11-01T00:00:00+09:00', endsAt: '2026-11-01T00:30:00+09:00' });
   await insertAlert({ alertId: 'b-out-before', severity: 'SEV2', kind: 'flow', eventId: E2, startsAt: '2026-10-31T23:59:59.999+09:00', endsAt: '2026-11-01T00:10:00+09:00' });
   await insertAlert({ alertId: 'c-unactioned', severity: 'SEV2', kind: 'cause', eventId: E3, title: '결제 실패 user@example.com', startsAt: '2026-11-15T10:00:00+09:00', endsAt: '2026-11-15T11:00:00+09:00' });
-  await insertAlert({ alertId: 'd-firing', severity: 'SEV3', kind: 'hygiene', eventId: E2, startsAt: '2026-11-20T10:00:00+09:00' });
+  // FIRING은 등급·종류별 수에는 들어가지만 '조치 없이 닫힌' 목록(unactioned)에는 들어가지 않는다(④-4와 같은 규칙)
+  await insertAlert({ alertId: 'd-firing', status: 'FIRING', severity: 'SEV3', kind: 'hygiene', eventId: E2, startsAt: '2026-11-20T10:00:00+09:00' });
   await insertAlert({ alertId: 'e-security', severity: 'SEV1', kind: 'security', startsAt: '2026-11-30T23:59:59.999+09:00', endsAt: '2026-12-01T00:30:00+09:00' });
   await insertAlert({ alertId: 'f-out-after', severity: 'SEV2', kind: 'flow', startsAt: '2026-12-01T00:00:00+09:00', endsAt: '2026-12-01T00:30:00+09:00' });
   // A: 발생 + 24시간 − 1ms(조치), C: 정확히 +24시간과 그 전 1ms(둘 다 창 밖)
@@ -123,6 +124,7 @@ describe('F011C ⑤ 경보 위생 내부 경로(PostgreSQL)', () => {
     const before = await counts();
     const r = await get();
     expect(r.statusCode, r.payload).toBe(200);
+    // d-firing은 FIRING이라 등급·종류별 수(total 4, SEV3 1, hygiene 1)에는 들어가고 unactioned에는 들어가지 않는다
     expect(JSON.parse(r.payload)).toEqual({
       month: '2026-11',
       from: '2026-10-31T15:00:00.000Z',

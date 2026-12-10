@@ -59,7 +59,7 @@ function harness() {
 const open = (n: number, opensAtMs: number, scale: 'LARGE' | 'MEDIUM' | 'SMALL' | null): BaselineOnsaleOpen => ({ eventId: E(n), opensAtMs, scale });
 
 describe('F011C ⑧ 온세일 윈도우 게이지', () => {
-  test('F011C ⑧-1 창은 T−10분~T+60분이고 core에는 [지금−70분, 지금+24시간+70분+1ms)로 물으며 LARGE·MEDIUM만 본다', async () => {
+  test('F011C ⑧-1 창은 [T−10분, T+60분)이고 core에는 [지금−70분, 지금+24시간+70분+1ms)로 물으며 LARGE·MEDIUM만 본다', async () => {
     expect(ONSALE_WINDOW_BEFORE_MS).toBe(10 * MIN);
     expect(ONSALE_WINDOW_AFTER_MS).toBe(60 * MIN);
     const h = harness();
@@ -77,20 +77,34 @@ describe('F011C ⑧ 온세일 윈도우 게이지', () => {
     expect(await h.registry.metrics()).toContain('# TYPE onsale_window_active gauge');
     expect(await h.registry.metrics()).toContain('# TYPE onsale_window_upcoming gauge');
     expect(validateMetricRegistry(h.registry)).toEqual([]);
+
+    // 규모를 거르지 않는 구현은 여기서 1이 된다: SMALL·null만 있는 틱은 둘 다 0이다
+    h.core.events = [open(5, NOW, 'SMALL'), open(6, NOW, null)];
+    await h.refresher.tick();
+    expect(await h.values()).toEqual({ active: 0, upcoming: 0 });
   });
 
-  test('F011C ⑧-2 창 시작(T−10분)과 끝(T+60분)은 포함하고 1ms 밖은 뺀다', async () => {
+  test('F011C ⑧-2 반열림 [T−10분, T+60분)에서 시작 정각은 안, 끝 정각은 밖이며 1ms 차이로 0/1이 갈린다', async () => {
     const h = harness();
-    // T−10분 정각(창 시작)과 T+60분 정각(창 끝)은 진행 중이다
-    h.core.events.push(open(1, NOW + 10 * MIN, 'LARGE'), open(2, NOW - 60 * MIN, 'MEDIUM'));
+    // T−10분 정각(창 시작)은 안이다
+    h.core.events = [open(1, NOW + 10 * MIN, 'LARGE')];
     await h.refresher.tick();
     expect(await h.values()).toEqual({ active: 1, upcoming: 0 });
 
-    // 1ms 밖: 하나는 끝났고 하나는 아직 시작 전(24시간 안이면 upcoming)
-    h.core.events = [open(3, NOW - 60 * MIN - 1, 'LARGE'), open(4, NOW + 10 * MIN + 1, 'MEDIUM')];
-    h.clock.advance(MIN);
+    // 시작 1ms 전: 아직 진행 중이 아니고, 24시간 안이라 upcoming이다
+    h.core.events = [open(2, NOW + 10 * MIN + 1, 'MEDIUM')];
     await h.refresher.tick();
     expect(await h.values()).toEqual({ active: 0, upcoming: 1 });
+
+    // T+60분 정각(창 끝)은 반열림이라 밖이다
+    h.core.events = [open(3, NOW - 60 * MIN, 'LARGE')];
+    await h.refresher.tick();
+    expect(await h.values()).toEqual({ active: 0, upcoming: 0 });
+
+    // 끝 1ms 전은 아직 안이다
+    h.core.events = [open(4, NOW - 60 * MIN + 1, 'MEDIUM')];
+    await h.refresher.tick();
+    expect(await h.values()).toEqual({ active: 1, upcoming: 0 });
   });
 
   test('F011C ⑧-3 upcoming은 지금부터 24시간 안에 창 시작이 있는지이고 24시간 정각은 포함·1ms 뒤는 뺀다', async () => {

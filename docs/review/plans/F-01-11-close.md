@@ -79,7 +79,7 @@
 ### 3.3 자원 누수 SEV2
 
 - `services/ops-svc/src/modules/funnel-baseline/domain/funnel-baseline.ts`: `ONSALE_WINDOW_BEFORE_MS = 10분`, `ONSALE_WINDOW_AFTER_MS = 60분`(T-10~T+60, `docs/features/control-tower.md:10`), `OnsaleWindowGauge { set(active: 0|1, upcoming: 0|1): void }`.
-- 새 `OnsaleWindowRefresher`(기준선 갱신과 분리, ClickHouse 불필요): 60초마다 core 목록을 `[now−70분, now+24시간+70분+1ms)`로 읽어 `LARGE`·`MEDIUM`만 본다. `active`는 지금이 어느 창의 `[opensAt−10분, opensAt+60분]` 안, `upcoming`은 지금부터 24시간 안에 창 시작이 있는지다. `scale=null`·`SMALL`은 무시하고, core 실패는 이전 값을 유지한다. `main.ts`는 `PEAKET_CORE_HTTP_URL`만 있으면 이 갱신을 시작한다(기존 `funnelBaselineFromEnv`의 ClickHouse 조건과 별개).
+- 새 `OnsaleWindowRefresher`(기준선 갱신과 분리, ClickHouse 불필요): 60초마다 core 목록을 `[now−70분, now+24시간+70분+1ms)`로 읽어 `LARGE`·`MEDIUM`만 본다. `active`는 지금이 어느 창의 반열림 `[opensAt−10분, opensAt+60분)` 안, `upcoming`은 지금부터 24시간 안에 창 시작이 있는지다. `scale=null`·`SMALL`은 무시하고, core 실패는 이전 값을 유지한다. `main.ts`는 `PEAKET_CORE_HTTP_URL`만 있으면 이 갱신을 시작한다(기존 `funnelBaselineFromEnv`의 ClickHouse 조건과 별개).
 - 새 게이지 `onsale_window_active`·`onsale_window_upcoming`(라벨 없음, 0/1, ops-svc 레지스트리). `main.ts`에서 `PromOnsaleWindowGauge`를 붙이고 `onsaleWindowFromEnv`에 넘긴다.
 - `ops-140.yaml` `ops-140-leak`: 기존 SEV3 넷의 식 끝에 `and on() (max(onsale_window_active or vector(0)) == 0) and on() (max(onsale_window_upcoming or vector(0)) == 0)`를 더하고, 같은 기본 식에 `and on() (max(onsale_window_active or vector(0)) == 1 or max(onsale_window_upcoming or vector(0)) == 1)`를 단 SEV2 넷 `resource_leak_memory_onsale`·`_fds_onsale`·`_handles_onsale`·`_db_connections_onsale`(`for: 1h`, `severity: sev2`, `kind: hygiene`, `summary`는 기존 `$labels.pod`만, `runbook_url` RB-31)을 더한다. 게이지가 없으면 `or vector(0)`으로 0이 되어 SEV3만 운다. "닿을 시각이 창 안"을 정확히 비교하는 대신 24시간 안 예측+24시간 안 창 시작/진행을 보수적으로 올린다 [가정].
 
@@ -123,7 +123,7 @@
 | `F011C ⑤` | `services/ops-svc/test-int/alert-hygiene.int.test.ts` | 실제 PostgreSQL·실제 컨트롤러: `GET …/hygiene?month=2026-11` 정확한 JSON. 토큰 없음·틀림 401, `month=2026-13` 400, GET만, 쓰기 0. |
 | `F011C ⑥` | `services/ops-svc/test/alert-hygiene-report.test.ts` | 가짜 ops HTTP·가짜 GitHub: 2026-12-01T00:00Z 실행→2026-11 보고. 네 항목·마스킹·이슈 지문으로 조치 판정. 같은 달 이슈가 있으면 PATCH만, 없으면 POST+라벨 생성. ops 503이면 GitHub 호출 0·끝 코드 1. GitHub 5xx는 끝 코드 1. |
 | `F011C ⑦` | `tools/ci/f011c-report.test.mjs`(새) | CronJob/ExternalSecret/ServiceAccount: 이름·namespace·schedule·timeZone·Forbid·suspend·이미지·명령·환경 값·비밀 참조·인라인 키 없음. `deploy/jobs/README.md` 줄. `port-allow.yaml`의 주체·고르개와 ops-svc REST callers. |
-| `F011C ⑧` | `services/ops-svc/test/onsale-window.test.ts` | LARGE/MEDIUM만, T-10분·T+60분 경계(직전/직후), SMALL·null 무시, 24시간 upcoming 경계, core 실패 시 이전 값 유지, ClickHouse 없이도 시작, 60초 틱·stop, 게이지 등록·`main.ts` 조립. |
+| `F011C ⑧` | `services/ops-svc/test/onsale-window.test.ts` | LARGE/MEDIUM만, 반열림 `[T-10분, T+60분)` 경계(시작 정각 안·끝 정각 밖·1ms 차이), SMALL·null 무시, 24시간 upcoming 경계, core 실패 시 이전 값 유지, ClickHouse 없이도 시작, 60초 틱·stop, 게이지 등록·`main.ts` 조립. |
 | `F011C ⑨` | `deploy/platform/observability/test/ops-140.test.yaml`·`ops-140.test.mjs` | 누수 메모리 사례: 게이지 없음/0이면 SEV3만, `active=1` 또는 `upcoming=1`이면 SEV2만, 둘 다 1시간 경계(59m 대기·60m 발생). FD·핸들·DB도 같은 표. |
 | `F011C ⑩` | `tools/ci/alert-rules.test.mjs` | 누수 SEV2 이름 넷·`sev2`·`hygiene`·`for: 1h`·식에 `onsale_window_*`·`or vector(0)`; SEV3 넷에 윈도우 제외; 이름 중복 0; 주석 `$labels.pod`만. `OPS-140-S4-A1`·`S5-A1`의 묶음 목록을 넷(flow·leak·hygiene·image)으로, 경보 이름 집합도 고친다. |
 | `F011C ⑪` | `ops-140.test.yaml`·`ops-140.test.mjs` | 이미지: 0.9%는 안 울리고 1.1%는 5분 창에서 바로 울린다. `result="fail"`만 있으면 0, `error`와 전체가 없으면 NaN/0으로 안 울린다. `kind: change`. |
@@ -156,6 +156,15 @@
 - **RV-04(중간, `F011C ⑧`)**: ⑧-2가 `T+60분`을 창 안(포함)으로 단언하지만 정본 `docs/features/control-tower.md:108`과 기존 `services/ops-svc/src/modules/commands/domain/onsale-window.ts`는 `[T−10분, T+60분)` 반열림이다(`T+60` 정각은 창 밖). 또 ⑧-2 첫 절반은 `T+60` 사례를 `T−10` 사례와 함께 두어 0/1 게이지로는 경계를 가른다. 정본에 맞춰 `T+60`은 창 밖, `T+60−1ms`만 창 안으로 고치고 시험 이름과 계획 §3.3 문구도 반열림으로 맞춘다(정본이 이긴다, §8.6 6).
 - **RV-05(중간, `F011C ⑪`)**: `1.1%가 5분 창에서 바로`를 10분에만 본다. `for: 0m`이면 5분에 발생하고 `for: 5m`이어도 10분에는 발생해 구분하지 못한다. 5분(또는 창이 찬 첫 평가, 5m30s)에 `firing`을 보이거나 정적 시험에서 `for: 0m`을 단언한다.
 - **RV-06(참고, `F011C ③`)**: `tools/ci/alert-rules.test.mjs` `V-T52 ⑪` 이름이 아직 `경보 46개`인데 목록·단언은 47이다. 이름을 47로 고친다(동작에는 영향 없음).
+
+**고친 것 반영(2026-12-10, 시험 담당)**
+
+- **RV-01**: `d-firing` 씨앗에 `status: 'FIRING'`을 넣었다. ④-4의 'unactioned은 RESOLVED만' 규칙과 맞춰 `d-firing`은 등급·종류별 수(total 4·SEV3 1·hygiene 1)에는 들어가고 `unactioned`에는 들어가지 않는다. 리뷰 문구의 'unactioned에 포함'은 ④-4와 어긋나 시험끼리 모순이 되므로, FIRING을 미조치 목록 밖에 두는 쪽으로 반영하고 ⑤-1 주석에 그 뜻을 적었다.
+- **RV-02·RV-04**: ⑧-2에서 `advance(MIN)`을 없애고 반열림 `[T−10분, T+60분)` 경계를 한 틱씩 본다. `T−10분` 정각은 `active:1`, `T−10분+1ms`는 `active:0·upcoming:1`, `T+60분` 정각은 `active:0·upcoming:0`, `T+60분−1ms`는 `active:1`이다. 시험 이름과 계획 §3.3 문구도 반열림으로 맞췄다.
+- **RV-03**: ⑧-1 뒤에 `SMALL`·`null`만 있는 틱을 더해 `{active:0, upcoming:0}`을 단언했다.
+- **RV-05**: ⑪-1.1%를 5분(창이 다 찬 첫 평가)에 `firing`으로, 같은 시각 `pending`이 없음을 함께 단언했다. `for: 5m`이면 5분에 pending이라 이 시험이 실패한다(10분 발생도 유지).
+- **RV-06**: `V-T52 ⑪` 이름의 경보 수를 47로 고쳤다.
+- 위 수정 뒤 기준선은 그대로다: 단위 21 실패(①6·④8·⑥0·⑧7), 통합 6 실패(②3·⑤3), 정적 16/29, promtool 14 중 2 실패, ⑬ 미실행+이유.
 
 **확인했으나 문제 없음**
 
@@ -206,6 +215,7 @@ git diff --check
 | plan | ses_da2a94173ffeu0DU7hO935wLxl | deepseek-v4.1-flash | 2026-12-10T09:33+09:00 | 2026-12-10T10:05+09:00 |
 | test | ses_da2998d75ffebmA2FH4ubwGCjh | deepseek-v4.1-flash | 2026-12-10T10:05+09:00 | 2026-12-10T10:30+09:00 |
 | review | ses_da2714204ffeQnhnuZSCBp853D | deepseek-v4.1-flash | 2026-12-10T10:30+09:00 | 2026-12-10T10:55+09:00 |
+| test | ses_da2998d75ffebmA2FH4ubwGCjh | deepseek-v4.1-flash | 2026-12-10T11:00+09:00 | 2026-12-10T11:25+09:00 |
 
 ## 감독에게
 

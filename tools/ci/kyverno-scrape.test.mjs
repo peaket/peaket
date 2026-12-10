@@ -58,6 +58,8 @@ test('F011C ⑫-2 이미지 입장 검증 규칙이 scrape의 지표 이름과 r
   assert.match(expr, /result="error"/);
   // fail은 정상 거절이라 분자에 넣지 않는다
   assert.doesNotMatch(expr, /result="fail"/);
+  // 5분 창이 차면 바로 울린다(계획 §3.4 for 0m). for 5m이면 5분에 pending이라 ⑪ 합성 시험이 실패한다
+  assert.ok(rule.for === undefined || /^0[smh]?$/.test(String(rule.for)), `for ${rule.for}`);
 });
 
 test('F011C ⑫-3 정적 alert-check가 0이다', () => {

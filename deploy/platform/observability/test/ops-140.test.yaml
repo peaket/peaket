@@ -726,8 +726,8 @@ tests:
             value: 1
 
   # F011C ⑪ 이미지 입장 검증 오류 SEV2(F-01-11-close 계획 §3.4). 5분 오류율이 1% [가정]를 넘으면 for 0m으로 바로 운다.
-  # (a) 0.9%: pass 247.75/15초(991/분), error 2.25/15초(9/분), fail은 상수(rate 0). 5분 창이 다 차는 10분에도 울리지 않는다.
-  - name: 'OPS-140-F011C-I (a) 이미지 입장 검증 오류율 0.9%는 울리지 않는다'
+  # (a) 0.9%: pass 247.75/15초(991/분), error 2.25/15초(9/분), fail은 상수(rate 0). 5분 창이 다 찬 5분에도 울리지 않는다.
+  - name: 'OPS-140-F011C-I (a) 이미지 입장 검증 오류율 0.9%는 5분 창이 차도 울리지 않는다'
     interval: 15s
     input_series:
       - series: 'kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="pass"}'
@@ -738,11 +738,15 @@ tests:
         values: '100x60'
     promql_expr_test:
       - expr: 'ALERTS{alertname="image_admission_verification_error_high"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="image_admission_verification_error_high"}'
         eval_time: 10m
         exp_samples: []
 
-  # (b) 1.1%: pass 247.25/15초(989/분), error 2.75/15초(11/분). 10분에 발생한다. fail은 분모에만 든다.
-  - name: 'OPS-140-F011C-I (b) 이미지 입장 검증 오류율 1.1%는 5분 창이 차면 바로 SEV2로 울린다'
+  # (b) 1.1%: pass 247.25/15초(989/분), error 2.75/15초(11/분). for 0m이므로 5분 창이 다 찬 5분에 바로 발생하고,
+  # for 5m이면 같은 시각에 pending이어야 한다(그래서 pending이 없고 firing이 있는지 함께 본다). fail은 분모에만 든다.
+  - name: 'OPS-140-F011C-I (b) 이미지 입장 검증 오류율 1.1%는 5분 창이 차면 for 0m으로 바로 SEV2로 울린다'
     interval: 15s
     input_series:
       - series: 'kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="pass"}'
@@ -752,6 +756,14 @@ tests:
       - series: 'kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="fail"}'
         values: '100x60'
     promql_expr_test:
+      - expr: 'ALERTS{alertname="image_admission_verification_error_high",alertstate="pending"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="image_admission_verification_error_high"}'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'ALERTS{alertname="image_admission_verification_error_high",alertstate="firing",severity="sev2",kind="change"}'
+            value: 1
       - expr: 'ALERTS{alertname="image_admission_verification_error_high"}'
         eval_time: 10m
         exp_samples:

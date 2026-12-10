@@ -194,7 +194,7 @@ function opsGroups() {
   return pr.spec.groups ?? [];
 }
 
-test('V-T52 ⑪ OPS-100 규칙은 묶음 열·평가 30초·경보 46개이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
+test('V-T52 ⑪ OPS-100 규칙은 묶음 열·평가 30초·경보 47개이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
   const groups = opsGroups();
   assert.deepEqual(groups.map((g) => g.name), OPS_GROUPS, '묶음 이름·차례');
   for (const g of groups) assert.equal(String(g.interval), '30s', `${g.name}: 평가 간격`);
