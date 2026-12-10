@@ -160,8 +160,19 @@ const listValues = (text) => [...text.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
 // ---- 정책 문(statement) 읽기: jsonencode·JSON과 aws_iam_policy_document 두 꼴 ----
 
 function principalTokens(text) {
-  const literals = (t) => listValues(t).filter((v) => !['AWS', 'Service', 'Federated', 'CanonicalUser'].includes(v));
-  return literals(text);
+  const literals = listValues(text).filter((v) => !['AWS', 'Service', 'Federated', 'CanonicalUser'].includes(v));
+  // 따옴표 밖의 local./var./data./aws_iam_role. 식도 주체 하나로 센다(로컬 별칭을 쓰는 구현을 읽는다).
+  let visible = '';
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '"') {
+      i = stringEnd(text, i);
+      visible += ' ';
+    } else {
+      visible += text[i];
+    }
+  }
+  const identifiers = [...visible.matchAll(/\b(?:local|var|data|aws_iam_role)\.[A-Za-z0-9_]+/g)].map((m) => m[0]);
+  return [...new Set([...literals, ...identifiers])];
 }
 function jsonStatement(obj) {
   const effect = /\bEffect"?\s*[=:]\s*"(Allow|Deny)"/.exec(obj)?.[1];
@@ -203,6 +214,63 @@ function statementsIn(text) {
     }
   }
   for (const m of text.matchAll(/(?:^|\n)\s*statement\s*\{/g)) out.push(docStatement(balancedFrom(text, m.index + m[0].length - 1)));
+  return out;
+}
+
+/** 위치를 품는 중괄호 객체들(작은 것부터). 문자열 안 중괄호는 세지 않는다 */
+function objectsAround(code, at) {
+  const out = [];
+  for (let i = 0; i < code.length; i += 1) {
+    if (code[i] === '"') {
+      i = stringEnd(code, i);
+      continue;
+    }
+    if (code[i] !== '{') continue;
+    const body = balancedFrom(code, i);
+    if (i <= at && at < i + body.length) out.push(body);
+    if (i > at) break;
+  }
+  return out.sort((a, b) => a.length - b.length);
+}
+
+/** kms:Sign 같은 글자를 품은 statement 객체(Effect·Principal이 함께 있는 가장 작은 객체) */
+function statementAround(code, at) {
+  const objects = objectsAround(code, at);
+  return (
+    objects.find(
+      (body) => /(?:^|\{)\s*Effect\s*=\s*"(?:Allow|Deny)"/m.test(body) && /(?:Principal\s*=|principals\s*\{)/.test(body),
+    ) ??
+    objects[0] ??
+    ''
+  );
+}
+
+/** 위치를 품는 가장 작은 배열([...]) */
+function smallestArrayAround(code, at) {
+  const out = [];
+  for (let i = 0; i < code.length; i += 1) {
+    if (code[i] === '"') {
+      i = stringEnd(code, i);
+      continue;
+    }
+    if (code[i] !== '[') continue;
+    const body = balancedFrom(code, i);
+    if (i <= at && at < i + body.length) out.push(body);
+    if (i > at) break;
+  }
+  return out.sort((a, b) => a.length - b.length)[0] ?? '';
+}
+
+/** 본문에서 이름이 붙은 중괄호 블록(예: advanced_event_selector)들 */
+function blocksNamed(body, name) {
+  const out = [];
+  const re = new RegExp(`\\b${name}\\b\\s*(?:=\\s*)?\\{`, 'g');
+  for (let m = re.exec(body); m; m = re.exec(body)) {
+    const open = m.index + m[0].length - 1;
+    const block = balancedFrom(body, open);
+    out.push(block);
+    re.lastIndex = open + block.length;
+  }
   return out;
 }
 
@@ -298,12 +366,39 @@ test('F027T3 ⑨ 키 정책은 그 운영자 역할 하나에만 kms:Sign을 주
   const { checkRunbookBreakglass } = await checker();
   assertClean(checkRunbookBreakglass(REPO));
 
-  const { code } = loadModule();
+  const { code, blocks } = loadModule();
   assert.equal((code.match(/kms:Sign/g) ?? []).length, 1, 'kms:Sign은 운영자 서명 Allow 문 하나에만 있다');
-  const signAt = code.indexOf('kms:Sign');
-  const around = code.slice(Math.max(0, signAt - 900), signAt + 900);
-  assert.match(around, /Allow/, 'kms:Sign이 Allow 문에 없다');
-  assert.match(around, /operator_role_names|operator_role_arns/, '서명 주체가 operator_role_names에서 온 역할이 아니다');
+  // RV-01: 글자 창이 아니라 kms:Sign을 품은 statement를 골라 effect·주체를 직접 본다.
+  const signStatements = statementsIn(code).filter((s) => s.body.includes('kms:Sign'));
+  assert.ok(signStatements.length <= 1, `kms:Sign을 품는 statement가 ${signStatements.length}개다(하나여야 한다)`);
+  let signStatement;
+  let signEffect;
+  let signPrincipals = [];
+  if (signStatements.length === 1) {
+    signStatement = signStatements[0].body;
+    signEffect = signStatements[0].effect;
+    signPrincipals = [...new Set(signStatements[0].principals)];
+  } else {
+    signStatement = statementAround(code, code.indexOf('kms:Sign'));
+    signEffect = /(?:^|\{)\s*Effect\s*=\s*"(Allow|Deny)"/m.exec(signStatement)?.[1];
+  }
+  assert.ok(signStatement, 'kms:Sign을 품은 statement를 찾지 못했다');
+  assert.equal(signEffect, 'Allow', `kms:Sign 문의 effect가 Allow가 아니다: ${signEffect ?? '읽지 못함'}`);
+  assert.doesNotMatch(signStatement, /(?:^|\{)\s*Effect\s*=\s*"Deny"/m, 'kms:Sign 문이 Deny다');
+  assert.match(signStatement, /(?:Principal\s*=|principals\s*\{)/, 'kms:Sign 문에 주체가 없다');
+  const localsBody = blocks.filter((b) => b.kind === 'locals').map((b) => b.body).join('\n');
+  const signPrincipalSource = /local\./.test(signStatement) ? `${signStatement}\n${localsBody}` : signStatement;
+  assert.match(signPrincipalSource, /operator_role_(?:names|arns)/, 'kms:Sign 문의 주체가 operator_role_names(또는 그 로컬)에서 온 역할이 아니다');
+  assert.deepEqual([...signStatement.matchAll(/kms:[A-Za-z*]+/g)].map((m) => m[0]), ['kms:Sign'], 'kms:Sign 문에 다른 KMS 동작이 있다');
+  if (signPrincipals.length > 0) {
+    assert.equal(signPrincipals.length, 1, `kms:Sign 문의 주체가 하나가 아니다: ${signPrincipals.join(', ')}`);
+    if (/^arn:/.test(signPrincipals[0])) {
+      assert.match(signPrincipals[0], /^arn:[^:]*:iam::[^:]*:role\//, `kms:Sign 문의 주체가 IAM 역할 ARN이 아니다: ${signPrincipals[0]}`);
+      assert.match(signPrincipals[0], /operator_role_(?:names|arns)/, `kms:Sign 문의 주체가 운영자 역할이 아니다: ${signPrincipals[0]}`);
+    } else {
+      assert.match(signPrincipals[0], /^local\.[A-Za-z0-9_]+$/, `kms:Sign 문의 주체가 역할 ARN이나 그 로컬 별칭이 아니다: ${signPrincipals[0]}`);
+    }
+  }
   assert.match(code, /var\.operator_role_names\s*\[|for\s+[A-Za-z0-9_, ]+\s+in\s+var\.operator_role_names/, '키 정책 주체가 operator_role_names를 쓰지 않는다');
   assert.match(code, /data\.aws_caller_identity\.current\.account_id/, '역할 ARN이 이 계정을 가리키지 않는다');
   assert.doesNotMatch(code, /kms:\*/, 'kms:*를 쓴다');
@@ -312,9 +407,15 @@ test('F027T3 ⑨ 키 정책은 그 운영자 역할 하나에만 kms:Sign을 주
   }
   assert.doesNotMatch(code, /(?:AWS|Principal)\s*=\s*"\*"/, '키 정책 Allow에 "*" 주체가 있다');
   assert.doesNotMatch(code, /not_principals\s*\{|\bNotPrincipal\b/, '키 정책에 NotPrincipal이 있다');
-  // 관리 문의 동작 목록에 서명이 없다(서명은 위 한 곳뿐이다)
+  // 관리 문: kms:GetKeyPolicy를 품은 statement/동작 목록에 kms:Sign이 없어야 한다(RV-01).
   assert.match(code, /kms:GetKeyPolicy/);
   assert.match(code, /kms:ScheduleKeyDeletion/);
+  const adminStatements = statementsIn(code).filter((s) => s.body.includes('kms:GetKeyPolicy'));
+  for (const s of adminStatements) assert.equal(s.body.includes('kms:Sign'), false, '관리 문 statement에 kms:Sign이 있다');
+  const adminAt = code.indexOf('kms:GetKeyPolicy');
+  const adminContainer = smallestArrayAround(code, adminAt) || statementAround(code, adminAt);
+  assert.ok(adminContainer, '관리 동작 목록을 찾지 못했다');
+  assert.equal(adminContainer.includes('kms:Sign'), false, '관리 동작 목록에 kms:Sign이 있다');
 
   const root = tempTree();
   assertClean(checkRunbookBreakglass(root));
@@ -448,9 +549,28 @@ test('F027T3 ⑫ CloudTrail은 로그 버킷 이름이 있을 때만 다중 리�
   assert.match(trail, /include_global_service_events\s*=\s*true/);
   assert.match(trail, /enable_logging\s*=\s*true/);
   assert.match(trail, /advanced_event_selector\s*\{/);
-  assert.match(trail, /"Data"/);
-  assert.match(trail, /"AWS::KMS::Key"/);
-  assert.match(trail, /"Sign"/);
+  // RV-02: 블록 안의 field/equals를 직접 읽어 한 선택자 안에 세 조건이 함께 있는지 본다.
+  const selectors = blocksNamed(trail, 'advanced_event_selector');
+  assert.ok(selectors.length > 0, 'advanced_event_selector 블록이 없다');
+  const fieldsOf = (selector) => {
+    const fields = new Map();
+    for (const fieldBlock of blocksNamed(selector, 'field_selector')) {
+      const field = /(?:^|\s)field\s*=\s*"([^"]+)"/.exec(fieldBlock)?.[1];
+      const equals = /(?:^|\s)equals\s*=\s*(\[[^\]]*\])/.exec(fieldBlock)?.[1];
+      if (!field || !equals) continue;
+      fields.set(field, new Set(listValues(equals)));
+    }
+    return fields;
+  };
+  const selectorCovering = selectors.find((selector) => {
+    const fields = fieldsOf(selector);
+    return (
+      fields.get('eventCategory')?.has('Data') === true &&
+      fields.get('resources.type')?.has('AWS::KMS::Key') === true &&
+      fields.get('eventName')?.has('Sign') === true
+    );
+  });
+  assert.ok(selectorCovering, '한 advanced_event_selector 블록에 eventCategory=Data·resources.type=AWS::KMS::Key·eventName=Sign이 함께 있지 않다');
   assert.equal(defaultOf(variable(blocks, 'cloudtrail_s3_bucket_name')), '', 'CloudTrail 로그 버킷 기본값은 비어 있어야 한다');
 
   const workflow = readFileSync(WORKFLOW, 'utf8');

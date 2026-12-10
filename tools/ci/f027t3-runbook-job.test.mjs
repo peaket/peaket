@@ -223,7 +223,10 @@ test('F027T3 ④ 파드·컨테이너 보안 문맥과 NetworkPolicy(Egress만: 
   const np = only(objects, 'NetworkPolicy');
   assert.deepEqual(np.spec.policyTypes, ['Egress'], 'NetworkPolicy는 Egress만 다룬다');
   assert.deepEqual(np.spec.podSelector?.matchLabels, { 'app.kubernetes.io/name': 'runbook-job' });
-  assert.equal(np.spec.ingress, undefined, 'Ingress 규칙을 두지 않는다');
+  assert.ok(
+    np.spec.ingress === undefined || (Array.isArray(np.spec.ingress) && np.spec.ingress.length === 0),
+    `Ingress 규칙을 두지 않는다: ${JSON.stringify(np.spec.ingress)}`,
+  );
   const egress = np.spec.egress ?? [];
   assert.ok(egress.length > 0, 'Egress 규칙이 없다');
   for (const rule of egress) {
@@ -232,12 +235,27 @@ test('F027T3 ④ 파드·컨테이너 보안 문맥과 NetworkPolicy(Egress만: 
   }
 
   const control = egress.filter((rule) => portsOf(rule).includes(CONTROL_PORT));
-  assert.equal(control.length, 2, '제어 50061 규칙이 queue·purchase 둘이 아니다');
-  const controlNamespaces = new Set(
-    control.flatMap((rule) => (rule.to ?? []).flatMap((to) => to.namespaceSelector?.matchExpressions?.find((e) => e.key === 'kubernetes.io/metadata.name')?.values ?? [])),
-  );
-  assert.deepEqual([...controlNamespaces].sort(), ['purchase', 'queue'], '제어 50061 대상 네임스페이스');
-  for (const rule of control) assert.equal(JSON.stringify(rule.to ?? []).includes('ipBlock'), false, `제어 규칙에 ipBlock이 있다: ${JSON.stringify(rule.to)}`);
+  assert.ok(control.length > 0, '제어 50061 규칙이 없다');
+  const controlNamespaces = new Set();
+  for (const rule of control) {
+    const targets = rule.to ?? [];
+    assert.ok(targets.length > 0, `제어 50061 규칙에 대상이 없다: ${JSON.stringify(rule)}`);
+    let namespaces = 0;
+    for (const to of targets) {
+      assert.equal(Boolean(to.ipBlock), false, `제어 규칙에 ipBlock이 있다: ${JSON.stringify(to)}`);
+      const selector = to.namespaceSelector;
+      if (!selector) continue;
+      const expression = (selector.matchExpressions ?? []).find((e) => e.key === 'kubernetes.io/metadata.name');
+      const values = [...(expression?.values ?? [])];
+      if (selector.matchLabels?.['kubernetes.io/metadata.name']) values.push(selector.matchLabels['kubernetes.io/metadata.name']);
+      for (const value of values) {
+        controlNamespaces.add(value);
+        namespaces += 1;
+      }
+    }
+    assert.ok(namespaces > 0, `제어 50061 규칙에 네임스페이스 선택자가 없다: ${JSON.stringify(rule.to)}`);
+  }
+  assert.deepEqual([...controlNamespaces].sort(), ['purchase', 'queue'], `제어 50061 대상 네임스페이스: ${[...controlNamespaces].join(', ')}`);
 
   const dns = egress.filter((rule) => portsOf(rule).includes(53));
   assert.equal(dns.length, 1, 'DNS 규칙이 하나가 아니다');
