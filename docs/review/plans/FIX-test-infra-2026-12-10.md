@@ -135,6 +135,7 @@ python -X utf8 tools/doc-check/check_all.py
 | --- | --- | --- | --- | --- |
 | plan | ses_d9fde8adaffemc6YVhsbRYRGuL | deepseek-v4.1-flash | 2026-12-10T22:12:00+09:00 | 2026-12-10T22:45:00+09:00 |
 | test | ses_d9fcb0066ffeoM37O9RPS9RieC | deepseek-v4.1-flash | 2026-12-10T22:52:00+09:00 | 2026-12-10T23:20:00+09:00 |
+| review | ses_d9faee223ffen78nKy09evl7ze | deepseek-v4.1-flash | 2026-12-10T23:20:00+09:00 | 2026-12-10T23:40:00+09:00 |
 
 - 시험·리뷰·구현·기록은 시작할 때 자기 줄을 더한다. **시험**: §5 시험 파일, **구현**: 검사기 둘, **기록**: R-1006.
 - 시험 담당은 f021 커밋이 `develop`에 있는지 확인한 뒤 시작하고, 없으면 멈춰 보고한다(도우미 복제 금지).
@@ -176,7 +177,38 @@ python -X utf8 tools/doc-check/check_all.py
 
 ## 11. 리뷰
 
-아직 없다. 시험 커밋 뒤 시험 리뷰 담당이 채운다(등급 B, 구현 리뷰 없음).
+### 시험 리뷰
+
+- **판정: 시험 고정**(지적 0, 고정 기준 `8e88627a0`). 구현 담당은 시험 파일을 고치지 않고 `tools/ci/iac-check.mjs`·`tools/ci/migration-check.mjs`·`services/admission-ctrl/src/start.ts`를 고친다.
+- 본 것: 계획 §1~§11, 시험 커밋 `8e88627a0`의 바뀐 7파일, `docs/architecture.md` §8.6, F-02-8 RV-04, FIX-f027t3-s3-kms IR-01, FIX-train3 §4.4, ADR-0442 결정 5, `src/start.ts`·`src/control/control-server.ts`·`packages/platform/src/grpc-server.ts`, 시험 안티패턴 지침.
+- 계획 문서의 §1·§3·§4·§5·§6·§7·§9 문구 변경은 감독 결정(⑥이 ① 흡수)과 실제 시험 결과를 계획에 맞춘 기록이다. 시험 목록·기대값·변이를 줄이지 않았고, 구현 대상도 검사기 둘과 `start.ts` 하나로 그대로다.
+
+다시 돌린 결과(기준 트리 `8e88627a0`, Windows·Node 24.18.0·Docker 29.8.1, Docker 잠금 `docker` 태그 `lane-fixtest-ports`):
+
+| 확인 | 결과 |
+| --- | --- |
+| ③ `node --test tools/ci/f027t3-iac.test.mjs` | 8개 중 7 통과·1 실패. 새 `FIXTI ③`이 첫 변이(Job `kms:ScheduleKeyDeletion` 추가)에서 `RBK-BUCKET 문제가 없다: []`로 빨강 |
+| ④ `node --test tools/ci/check-workspace-protocol.test.mjs` | 14개 모두 통과 |
+| ⑤ `node --test tools/ci/migration-check.test.mjs` | 30개 중 29 통과·1 실패. 새 `FIXTI ⑤`의 표시 없는 `CREATE UNIQUE INDEX CONCURRENTLY`가 `check` 0(기대 1) |
+| ⑤ 실제 저장소 `node tools/ci/migration-check.mjs check` | 0 |
+| ⑥ f022 / f025 / f027 | 17 skipped / 4 skipped / 16 skipped. 셋 다 beforeAll이 `started.controlPort === undefined`로 실패 |
+| ⑥ typecheck `--filter=@peaket/admission-ctrl` | `TS2339` 4건(f022 54행·f025 81·188행·f027 242행) |
+| f021 | 26개 모두 통과(명시 포트 유지, 시험 파일은 이 묶음에서 바뀌지 않음) |
+| ② `node --check tools/local/e2e/f028-leader-swap.e2e.mjs` | 통과. `kind`·kubectl이 없어 e2e는 미실행 |
+| 정적 검사 | `node --check` 네 `.mjs` 0, ESLint 네 `.mjs` 0 |
+
+| 보는 점 | 판단 |
+| --- | --- |
+| ⑥이 `start()`의 실제 포트를 쓰고 도우미를 만들지 않는가 | 그렇다. f022·f025·f027은 제어 포트를 `'0'`, 앱·관리 포트를 `'0'`으로 맡기고 `started.controlPort`로 붙는다. f027은 `startAdmission()`이 시작 뒤 `admissionPort`를 갱신하고 재시작도 다시 0으로 띄워 새 포트를 받는다. `control-client.ts`와 도우미는 그대로다. |
+| f025의 값 없음 경우가 포트 0과 구분되는가 | 그렇다. `PEAKET_ADMISSION_CONTROL_GRPC_PORT`를 넣지 않은 두 번째 `start()`가 `controlPort === undefined`인지 단언한다. `start()`는 인자 env만 읽으므로 프로세스 환경의 간섭이 없다. |
+| ⑥의 현재 빨강이 제품 공백인가 | 그렇다. 현 `start.ts`는 `controlPort > 0`만 열고 `{close}`만 돌려주므로 세 파일의 beforeAll이 빨강이고 typecheck가 4건 깨진다. 시험 커밋은 제품 파일을 바꾸지 않았다. 초록은 계획대로 구현 몫이며, 임시 패치 증거(17/17·4/4·16/16·f021 26/26·typecheck 7/7)는 `startGrpcServer`가 실제 포트를 돌려주는 계약(`grpc-server.ts` 115~118행)과 맞는다. 이 리뷰는 제품을 고쳐 초록을 다시 만들지 않았다. |
+| ②의 단언이 폴백을 빨강으로 만드는가 | 그렇다. `killPath === 'exec'`를 `killedAt` 사용 전에 단언하고 실패 메시지에 `killError`를 싣는다. exec 킬이 실패해 force-0 삭제로 내려가면 이제 초록으로 통과하지 못한다. 클러스터가 없어 실행 대신 `node --check`와 줄 위치·스코프를 정적으로 봤다. |
+| ③의 두 변이가 Sid별 동작 이동을 잡는가 | 그렇다. `mutateSection`이 `RunbookJobUsesAuditKey`와 `S3UsesAuditKeyForRunbookAnchor` 뒤쪽만 잘라 각각 `kms:ScheduleKeyDeletion` 추가·`kms:DescribeKey` 삭제를 만들고 둘 다 `RBK-BUCKET`을 요구한다. 현 검사기는 동작 포함 여부만 보므로 첫 변이에서 빨강이고, Sid별 정확 집합을 구현하면 둘 다 잡힌다. |
+| ④의 술어가 `dependencies` 정본과 dev-only를 가르는가 | 그렇다. `dependencies['@peaket/onsale-window']`가 `workspace:*`가 아니면 문제, `devDependencies`에 있으면 `workspace:*`만 허용한다. 실제 선언은 0, `dependencies`만 둔 올바른 모양은 0, dev-only 옛 모양은 1, `^1.0.0`은 1이다. 현재 `ops-svc/package.json`의 중복 `devDependencies` 줄은 계획 §2·감독에게 4대로 이 묶음에서 지우지 않았다. |
+| ⑤의 표시 없는 UNIQUE 동시 색인을 잡는가 | 그렇다. 표시 없음 → `check` 1, 첫 줄 표시 → 0, `DROP INDEX CONCURRENTLY` → 1을 요구한다. 현 검사기는 UNIQUE 갈래를 놓쳐 29/30 빨강이고, 실제 저장소 `check`는 0이다. 표시 파일 경우는 현 검사기에서도 0이라 지금은 통과하지만, 표시 없음 경우가 빨강이라 회귀 가드로 선다. |
+| 안티패턴·범위 | 바뀐 시험에 `skip`·`only`·`retry`·고정 대기·`as any`·`as unknown as`가 없다. f027의 `setTimeout` 폴링은 기존 `untilLeader`이고, e2e의 `sleep`은 기존 import다. 시험 파일과 계획만 바뀌었고 제품·검사기·`package.json`·잠금 파일 변경은 없다. 시험 이름에 `FIXTI` ID가 붙었고 계획 §10의 실패 수·까닭과 다시 돌린 결과가 같다. |
+
+- 지적: 없음(RV 0건). 구현 담당은 고정된 시험을 고치지 않고 검사기 둘과 `start.ts`의 포트 0·`controlPort` 반환을 구현한다. 구현 뒤 ③⑤가 8/8·30/30이 되고 ⑥과 typecheck가 초록인지 확인한다.
 
 ## 감독에게
 
