@@ -266,6 +266,11 @@ git diff --check
 | review | ses_da2714204ffeQnhnuZSCBp853D | deepseek-v4.1-flash | 2026-12-10T13:02+09:00 | 2026-12-10T13:20+09:00 |
 | impl | ses_da23a2e5fffeiH25Ge9cz9p5ht | deepseek-v4.1-flash | 2026-12-10T13:01+09:00 | 2026-12-10T13:12+09:00 |
 
+## 기록
+
+- **R-996(2026-12-10)**: F-01-11-close를 기록했다. `ops_alert_record` 403일(13×31) 보존 정비 잡(`received_at` 기준, 1만 건 묶음, `maintenance_retention_incomplete`·`overdue_seconds`, `ops_maintenance` 권한, `ops_app` DELETE 회수), 월간 경보 위생 보고(`GET /internal/v1/ops-alerts/hygiene`, KST, `unactioned`=RESOLVED만, GitHub `peaket-alert` 지문 PATCH/POST, `alert-hygiene-report` CronJob/ExternalSecret/SA `suspend: true`), 누수 SEV2(`onsale_window_active`·`onsale_window_upcoming` 게이지, `resource_leak_*_onsale` SEV2 넷, 기존 SEV3 넷 윈도우 밖), Kyverno 이미지 입증 오류 SEV2(scrape·5분 1% 규칙), Alertmanager 패널 둘(총 5)을 닫았다. `F011C ①~⑭`: 단위 25·통합 6·정적 29·promtool 14·대시보드, kind ⑬ 통과(스테이지에서 다른 컨트롤러 지표 서비스 셋을 지워 admission controller 지표 확인 — 고정 e2e가 첫 `metrics-port`를 고르는 시험 결함, 제품·시험 파일 무변경, `peaket` 클러스터 삭제). 남은 것: F-01-6 파이프라인 경보 둘(소유자 결정 GitHub vs Pushgateway), 월간 보고 실제 실행 T4(GitHub 앱 키·Secrets Manager·운영 저장소, `suspend: true`), kind e2e 서비스 선택 시험 수정.
+- **장부**: `node tools/ci/ledger.mjs --batch F-01-11 --require`는 기존 `C-T32 ①` ID만(경보 패널 시험은 ②③만 있고 ① 세부 시험이 없다)으로 실패한다. 새 `F011C` 시험은 장부 시나리오 ID가 아니어서 이 범위 밖이고, 기록은 이 상태를 그대로 적는다.
+
 ## 감독에게
 
 1. **묶음 크기**: A(보존·월간 보고)와 B(누수·이미지·패널)를 한 묶음으로 두면 약 2.5일 [가정]이다. 추천: 한 계획·시험 묶음, 구현 커밋 둘(A/B). 더 줄이려면 이미지(3.4)를 다음 묶음으로 뺀다.
