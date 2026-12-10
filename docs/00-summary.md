@@ -983,6 +983,11 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-988(2026-12-09, 커밋 3af1d411e): Playwright `page.route`가 실제 pagehide keepalive fetch를 보지 못해 K5가 `until` 120초에서 실패하고 전달 본문이 0이었다 → 시험 안 edge 대역이 `/_t/rum` 원문 바이트를 받아 `forwardRum`으로 실제 gw-fan에 넘기게 고치고, 실제 pagehide로 `K5-FIX ①`~`⑥` 통과(145,620ms 실패 → 12,451ms)
 - R-989: F-04-15-cleanup — 승인 시드 eventId·FAILED 목록·FRAUD_OFF 중복 정리, T2·T4만 남김
 - R-990: F-07-15-cursor — 서버 키셋 커서·상태 필터·[더 보기] 구현과 생성물·라우트·authz 행을 기록했다.
+- R-991: FIX-problem-titles-2026-12-10 — 미수금 오류 제목을 openapi 표준 title+detail로 정본화했다.
+- R-992: F-02-7-t3 — 비상 런북 Job 차트·KMS/IAM·Object Lock 앵커·CloudTrail·iac-check를 T3로 닫고 T4/T2를 남겼다.
+- R-993: F-07-15-partner — 미수금 파트너 이름 계약·조인·화면과 생성물·라우트 다섯을 기록했다.
+- R-994: F-07-15-reauth — 지급 승인 ReauthDialog 안내 글·act를 고친 구현과 시험을 기록했다.
+- R-998: FIX-core-dist-2026-12-10 — core-svc 통합 시험의 buildDist 잠금·신선도 스탬프를 기록했다.
 
 ## 5. [충돌] 결정 결과
 
