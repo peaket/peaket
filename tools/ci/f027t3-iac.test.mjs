@@ -185,12 +185,16 @@ function jsonStatement(obj) {
   return { effect, principals: principalTokens(principalText), body: obj };
 }
 function docStatement(block) {
-  const effect = /^\s*effect\s*=\s*"(Allow|Deny)"/m.exec(block)?.[1] ?? 'Allow';
+  const effect = /\beffect\s*=\s*"(Allow|Deny)"/.exec(block)?.[1] ?? 'Allow';
   const principals = [];
-  for (const m of block.matchAll(/(?:^|\n)\s*principals\s*\{/g)) {
+  for (const m of block.matchAll(/\bprincipals\s*\{/g)) {
     const p = balancedFrom(block, m.index + m[0].length - 1);
-    const ids = /identifiers\s*=\s*(\[[^\]]*\]|[^\n]+)/.exec(p);
-    if (ids) principals.push(...principalTokens(ids[1]));
+    const im = /\bidentifiers\s*=\s*/.exec(p);
+    if (!im) continue;
+    const at = im.index + im[0].length;
+    // identifiers의 배열은 안쪽 문자열에 `]`(예: var.operator_role_names[each.key])가 있어도 balancedFrom으로 끝까지 읽는다.
+    const idsText = p[at] === '[' ? balancedFrom(p, at) : (/^("[^"]*"|[^\n,}]+)/.exec(p.slice(at))?.[0] ?? '');
+    principals.push(...principalTokens(idsText));
   }
   return { effect, principals, body: block };
 }
@@ -237,12 +241,18 @@ function objectsAround(code, at) {
 function statementAround(code, at) {
   const objects = objectsAround(code, at);
   return (
-    objects.find(
-      (body) => /(?:^|\{)\s*Effect\s*=\s*"(?:Allow|Deny)"/m.test(body) && /(?:Principal\s*=|principals\s*\{)/.test(body),
-    ) ??
-    objects[0] ??
-    ''
+    objects.find((body) => /\bEffect\s*=\s*"(?:Allow|Deny)"/.test(body) && /(?:Principal\s*=|principals\s*\{)/.test(body)) ?? objects[0] ?? ''
   );
+}
+
+/** statement 객체에서 주체 목록을 읽는다(Principal = { ... }·Principal = "..."·principals { ... } 모두) */
+function principalsInStatement(body) {
+  if (/\bprincipals\s*\{/.test(body)) return docStatement(body).principals;
+  const pm = /\bPrincipal"?\s*[=:]\s*/.exec(body);
+  if (!pm) return [];
+  const at = pm.index + pm[0].length;
+  const principalText = body[at] === '{' ? balancedFrom(body, at) : (/^("[^"]*"|[^\s,}]+)/.exec(body.slice(at))?.[0] ?? '');
+  return principalTokens(principalText);
 }
 
 /** 위치를 품는 가장 작은 배열([...]) */
@@ -380,24 +390,23 @@ test('F027T3 ⑨ 키 정책은 그 운영자 역할 하나에만 kms:Sign을 주
     signPrincipals = [...new Set(signStatements[0].principals)];
   } else {
     signStatement = statementAround(code, code.indexOf('kms:Sign'));
-    signEffect = /(?:^|\{)\s*Effect\s*=\s*"(Allow|Deny)"/m.exec(signStatement)?.[1];
+    signEffect = /\bEffect\s*=\s*"(Allow|Deny)"/.exec(signStatement)?.[1];
+    signPrincipals = [...new Set(principalsInStatement(signStatement))];
   }
   assert.ok(signStatement, 'kms:Sign을 품은 statement를 찾지 못했다');
   assert.equal(signEffect, 'Allow', `kms:Sign 문의 effect가 Allow가 아니다: ${signEffect ?? '읽지 못함'}`);
-  assert.doesNotMatch(signStatement, /(?:^|\{)\s*Effect\s*=\s*"Deny"/m, 'kms:Sign 문이 Deny다');
+  assert.doesNotMatch(signStatement, /\bEffect\s*=\s*"Deny"/, 'kms:Sign 문이 Deny다');
   assert.match(signStatement, /(?:Principal\s*=|principals\s*\{)/, 'kms:Sign 문에 주체가 없다');
   const localsBody = blocks.filter((b) => b.kind === 'locals').map((b) => b.body).join('\n');
   const signPrincipalSource = /local\./.test(signStatement) ? `${signStatement}\n${localsBody}` : signStatement;
   assert.match(signPrincipalSource, /operator_role_(?:names|arns)/, 'kms:Sign 문의 주체가 operator_role_names(또는 그 로컬)에서 온 역할이 아니다');
   assert.deepEqual([...signStatement.matchAll(/kms:[A-Za-z*]+/g)].map((m) => m[0]), ['kms:Sign'], 'kms:Sign 문에 다른 KMS 동작이 있다');
-  if (signPrincipals.length > 0) {
-    assert.equal(signPrincipals.length, 1, `kms:Sign 문의 주체가 하나가 아니다: ${signPrincipals.join(', ')}`);
-    if (/^arn:/.test(signPrincipals[0])) {
-      assert.match(signPrincipals[0], /^arn:[^:]*:iam::[^:]*:role\//, `kms:Sign 문의 주체가 IAM 역할 ARN이 아니다: ${signPrincipals[0]}`);
-      assert.match(signPrincipals[0], /operator_role_(?:names|arns)/, `kms:Sign 문의 주체가 운영자 역할이 아니다: ${signPrincipals[0]}`);
-    } else {
-      assert.match(signPrincipals[0], /^local\.[A-Za-z0-9_]+$/, `kms:Sign 문의 주체가 역할 ARN이나 그 로컬 별칭이 아니다: ${signPrincipals[0]}`);
-    }
+  assert.equal(signPrincipals.length, 1, `kms:Sign 문의 주체가 하나가 아니다(읽은 주체: ${signPrincipals.join(', ') || '없음'})`);
+  if (/^arn:/.test(signPrincipals[0])) {
+    assert.match(signPrincipals[0], /^arn:[^:]*:iam::[^:]*:role\//, `kms:Sign 문의 주체가 IAM 역할 ARN이 아니다: ${signPrincipals[0]}`);
+    assert.match(signPrincipals[0], /operator_role_(?:names|arns)/, `kms:Sign 문의 주체가 운영자 역할이 아니다: ${signPrincipals[0]}`);
+  } else {
+    assert.match(signPrincipals[0], /^local\.[A-Za-z0-9_]+$/, `kms:Sign 문의 주체가 역할 ARN이나 그 로컬 별칭이 아니다: ${signPrincipals[0]}`);
   }
   assert.match(code, /var\.operator_role_names\s*\[|for\s+[A-Za-z0-9_, ]+\s+in\s+var\.operator_role_names/, '키 정책 주체가 operator_role_names를 쓰지 않는다');
   assert.match(code, /data\.aws_caller_identity\.current\.account_id/, '역할 ARN이 이 계정을 가리키지 않는다');
