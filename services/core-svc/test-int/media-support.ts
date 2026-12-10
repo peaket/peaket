@@ -16,6 +16,11 @@ export const SERVICE_DIR = join(HERE, '..');
 
 /** 죽은 프로세스가 남긴 잠금을 이만큼 지나면 걷어낸다 */
 const STALE_LOCK_MS = 10 * 60_000;
+/**
+ * owner.json이 아직 없는 잠금을 빼앗지 않도록 두는 유예. mkdir 직후 owner.json을 쓰기 전의
+ * 아주 짧은 창에서 다른 프로세스가 새 잠금을 낡음으로 오판하지 않게 한다.
+ */
+const OWNERLESS_GRACE_MS = 2_000;
 /** 잠금 대기 상한. hookTimeout(120초)과 같아 아주 느린 날은 대기 쪽 훅이 먼저 끝날 수 있다 */
 const LOCK_WAIT_MS = 120_000;
 const LOCK_NAME = 'peaket-core-svc-build.lock';
@@ -76,7 +81,11 @@ function writeStamp(stampPath: string, state: SourceState): void {
   }
 }
 
-/** 잠금 표지가 죽은 프로세스의 것이거나 10분보다 오래됐으면 걷어도 된다 */
+/**
+ * 잠금 표지가 낡았는지. (1) owner.json의 pid가 죽었으면 바로, (2) 살아 있어도 기록 시각이
+ * staleMs보다 오래됐으면, (3) owner.json이 없으면 잠금 폴더 mtime이 최소 유예(2초)보다 오래됐을 때만.
+ * (3)의 유예가 없으면 mkdir 직후 owner.json 쓰기 전의 새 잠금을 다른 프로세스가 빼앗는다.
+ */
 function lockIsStale(lockPath: string, staleMs: number): boolean {
   let owner: Partial<{ pid: number; at: number; token: string }> | undefined;
   try {
@@ -93,11 +102,37 @@ function lockIsStale(lockPath: string, staleMs: number): boolean {
     }
     return typeof owner.at === 'number' && Date.now() - owner.at > staleMs;
   }
-  // owner.json을 쓰기 전에 죽었거나 읽을 수 없다: 잠금 폴더의 나이로만 판단한다
+  // owner.json을 쓰기 전에 죽었거나 읽을 수 없다: 폴더 나이가 staleMs와 유예(2초) 가운데 큰 값보다 오래됐을 때만
   try {
-    return Date.now() - statSync(lockPath).mtimeMs > staleMs;
+    return Date.now() - statSync(lockPath).mtimeMs > Math.max(staleMs, OWNERLESS_GRACE_MS);
   } catch {
     return false;
+  }
+}
+
+/**
+ * 낡은 잠금을 고유한 trash 이름으로 원자적으로 옮긴다. rename에 성공한 쪽만 그 trash를 지우므로
+ * 다른 대기가 방금 만든 새 잠금을 rmSync로 지우는 일이 없다. 옮기지 못했으면(다른 쪽이 먼저 가져감)
+ * 100ms 기다렸다가 mkdir부터 다시 시도한다.
+ */
+function reapStaleLock(lockPath: string, sleep: Int32Array): void {
+  const trash = `${lockPath}.stale-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    renameSync(lockPath, trash);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT' && code !== 'EPERM') throw e;
+    // 다른 쪽이 먼저 가져갔거나(ENOENT) 아직 쓰는 중(EPERM): 잠깐 기다렸다 다시 mkdir
+    Atomics.wait(sleep, 0, 0, 100);
+    return;
+  }
+  try {
+    rmSync(trash, { recursive: true, force: true, maxRetries: 3, retryDelay: 25 });
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT' && code !== 'EPERM') throw e;
+    // best effort: 고유 trash라 남아도 잠금 경로를 막지 않는다. 다른 쪽이 먼저 걷었으면 잠깐 뒤 mkdir 재시도
+    Atomics.wait(sleep, 0, 0, 100);
   }
 }
 
@@ -125,7 +160,9 @@ function acquireLock(lockPath: string, waitMs: number, staleMs: number): string 
       return token;
     }
     if (lockIsStale(lockPath, staleMs)) {
-      rmSync(lockPath, { recursive: true, force: true });
+      reapStaleLock(lockPath, sleep);
+      // 걷지 못한 채 상한을 넘었으면 여기서 멈춘다(낡은 잠금이 계속 EPERM이어도 무한 대기하지 않게)
+      if (Date.now() >= deadline) throw new Error(`core-svc 빌드 잠금을 ${waitMs}ms 기다렸지만 풀리지 않았다: ${lockPath}`);
       continue;
     }
     if (Date.now() >= deadline) throw new Error(`core-svc 빌드 잠금을 ${waitMs}ms 기다렸지만 풀리지 않았다: ${lockPath}`);
