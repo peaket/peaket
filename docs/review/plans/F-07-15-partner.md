@@ -216,6 +216,11 @@ export function receivablePartnerLabel(row: ReceivableRow): string;
 - 생성물은 `pnpm --filter @peaket/contracts gen`·`--filter @peaket/api-client gen`·`node tools/ci/gateway-routes.mjs --write`로만 만들었다. 손으로 고친 생성 파일은 없다.
 - 정본에는 settlement §9 SCR-049 행, d5 §7.10 '미수금 동작' 문단, data.md `seller_kyc.legal_name` 설명에 이름 표시와 null 대체 규칙을 한 줄씩 더했다.
 
+## 기록
+
+- **R-993(기록 담당, 2026-12-10)**: F-07-15-partner 구현 `d75735a53`과 시험 고정 `b53125e98`을 기록했다. openapi `Receivable.promoterName`(읽기 전용·`string | null`·필수 아님)과 contracts·api-client 생성물·게이트웨이 라우트 다섯, payment `partner_receivable` LEFT JOIN `seller_kyc.legal_name`(없거나 빈 이름은 `null`, 줄은 늘지 않음), ops 통과, 콘솔 `receivablePartnerLabel` 이름·없으면 `promoterId` 대체, 정본 settlement §9·d5 §7.10·data.md 한 줄을 넣었다. F07P ①~⑥(계약 3·payment 메모리 2·실제 PostgreSQL 2·ops 6·콘솔 모델·화면 15)·payment 3749·ops 2105(무관 flaky 1 재실행 통과)·콘솔 785·contracts 69·api-client 123·typecheck 20작업·lint·doc-check·ledger 4400·release-scope·gateway-routes 5개 check 통과. `docs/lanes/lane5-cleanup.md` F-07-15 `## 감독에게` 4(파트너 이름)를 닫았다. `docs/review/consistency-review.md`·`docs/00-summary.md` R-993 행은 지시대로 이 커밋에서 고치지 않고 다음 열차 합치기 뒤 전체 감독이 넣는다.
+- **남은 것**: T2 브라우저·kind 실서버 확인(SCR-043·060·047·049, 패스키 창·데모 시드), 보증 충당 단추 소유자 확인, `board-d/m/t` 디자인 보드(별도 C 묶음), 지급 승인 기본 글은 F-07-15-reauth(R-994)가 별도로 맡고, T4(실제 송금·결제사·부하). 계획 `## 감독에게` 1~7은 그대로 유효하다.
+
 ## 5. 손댈 파일과 차례
 
 - **계획(이 커밋)**: `docs/review/plans/F-07-15-partner.md` 하나.
