@@ -1,0 +1,274 @@
+{
+  "schema": 1,
+  "id": "F-04-19",
+  "measurement": "FX-T22",
+  "batch": "F-04-19-measure",
+  "r": "R-1007",
+  "train": "다음다음 열차",
+  "runId": "2026-12-10T22-33-f0419-t2-1-10-r1",
+  "asOf": "2026-12-10T22:57:00+09:00",
+  "commitBase": "44256cd3312369e274e2e439dfe08821c17b6a5e",
+  "label": "실측(PC)·1/10·하네스 일부",
+  "environment": {
+    "pc": "Intel Core i9-14900HX, 24코어/32논리 CPU, 31.7GiB RAM, Windows 11 10.0.26300, D: 69.5GiB 여유",
+    "freeMemoryGiBAtEnd": 7.1,
+    "hostCpuBaselinePercent": 39,
+    "node": "24.18.0",
+    "pnpm": "12.16.0",
+    "docker": "29.8.1",
+    "clickhouse": {
+      "image": "clickhouse/clickhouse-server:24.12",
+      "imageDigest": "sha256:a65ca89ddbe8e04a05036dd7d7110a203256293b407b9359130ed5e4333f45ff",
+      "serverVersion": "24.12.6.70",
+      "note": "시험용 24.12다. 운영 대상 26.8 LTS와 다르다"
+    },
+    "postgresql": {
+      "image": "postgres:18",
+      "imageDigest": "sha256:c699303802144847d238196173655dbbecf7a96aeca1565f2b02eb671a1f0b6b",
+      "serverVersion": "18.7 (Debian 18.7-1.pgdg13+5)",
+      "migration": "services/ops-svc/migrations/0041_research_export.sql 적용(역할 ops_app 생성, GRANT 포함)"
+    },
+    "dockerLock": {
+      "name": "lane-measure-f0419",
+      "slot": "docker-2",
+      "takenAt": "2026-12-10T22:33:10+09:00",
+      "note": "다른 갈래가 docker 자리를 쥐고 있어 자동으로 docker-2를 받았다. 측정 뒤 drop했다"
+    },
+    "otherLoad": "다른 갈래의 lane4-demo-control-plane kind 클러스터와 valkey·kafka 컨테이너가 함께 떠 있었다. 건드리지 않았다"
+  },
+  "seed": {
+    "type": "측정 하네스(저장소의 buildInvSeed가 아님). .cache/f0419/seed-fixture.mjs, 커밋하지 않음",
+    "eventId": "0194b240-0000-7000-8000-00000000a419",
+    "seed": "f0419-t2-1-10",
+    "saleStart": "2026-11-28T09:00:00.000Z",
+    "windowEnd": "2026-11-28T09:30:00.000Z",
+    "ingestedAt": "2026-12-01T09:50:00.000Z",
+    "frozenAt": "2026-12-01T10:00:00.000Z",
+    "retainUntil": "2030-01-31T00:00:00.000Z",
+    "rows": {
+      "inv_request": 1000000,
+      "inv_step": 200000,
+      "inv_behavior": 110000,
+      "inv_link": 100000
+    },
+    "canonicalRowsAt10m": {
+      "inv_request": 10000000,
+      "inv_step": 2000000,
+      "inv_behavior": 1100000,
+      "inv_link": 1000000
+    },
+    "planted": [
+      "결제 수단 연결값 하나를 쓴 9계정·27장(한도 4) — 후보 1, HIGH",
+      "입장 토큰 없는 홀드 1계정(acct-bypass) — 후보 1",
+      "같은 연락처의 가족 2계정·4장 — 묶이지만 후보 아님",
+      "이동통신 망의 같은 IP를 쓴 50계정 — 묶이지 않음"
+    ],
+    "notPlanted": "행동 요약만 비슷한 10계정과 약한 결제 연결 2계정은 따로 심지 않았다. 이번 측정은 시간·행 수가 목적이고 FX-T24 판정이 아니다",
+    "seedBuildMs": 22976,
+    "note": "행 수는 §7.2의 회차당 기록을 1/10로 맞췄다. 시각·계정 모양은 측정용으로 단순화했고, 제품 시드 정답 표 전체를 재현한 것이 아니다"
+  },
+  "candidateCheck": {
+    "tool": "services/inv-forensics/dist/main.js cluster",
+    "candidateCount": 2,
+    "clusters": 22494,
+    "outputBytes": 6370180,
+    "resultFingerprint": "97f9d5c129031c7c0fe15140f4995c57b49b0765ff0fabe3393f6c2742ee5900",
+    "plantedNine": {
+      "accounts": 9,
+      "purchaseCount": 27,
+      "limitPerPerson": 4,
+      "scoreBand": "HIGH",
+      "signals": ["LINK_GRAPH", "SYNC_STEPS"]
+    },
+    "bypass": {
+      "account": "acct-bypass",
+      "purchaseCount": 0,
+      "signals": ["SYNC_STEPS", "BYPASS_TRACE"],
+      "candidate": true
+    }
+  },
+  "measurements": {
+    "snapshot": {
+      "kind": "제품 코드",
+      "command": "node --max-old-space-size=6144 services/inv-forensics/dist/main.js snapshot --event 0194b240-0000-7000-8000-00000000a419 --version 1 --frozen-at 2026-12-01T10:00:00.000Z",
+      "runs": [
+        { "id": "snap-2", "elapsedMs": 35983.0714 },
+        { "id": "snap-3", "elapsedMs": 41375.5276 },
+        { "id": "snap-4", "elapsedMs": 32238.7139 }
+      ],
+      "medianMs": 35983.0714,
+      "minMs": 32238.7139,
+      "maxMs": 41375.5276,
+      "rowCounts": { "inv_request": 1000000, "inv_step": 200000, "inv_behavior": 110000, "inv_link": 100000 },
+      "invHash": "8e51a8ff6f3747b3ba605e07a9918865a95e807ae41acc6dfe440ec670f56e31",
+      "includes": "CLI 기동·ClickHouse 질의·JSON 파싱·정규 JSON·SHA-256·stdout",
+      "note": "해시 3회가 같은 값이다. 피크 메모리는 재지 않았다"
+    },
+    "cluster": {
+      "kind": "제품 코드",
+      "command": "node --max-old-space-size=6144 services/inv-forensics/dist/main.js cluster --event 0194b240-0000-7000-8000-00000000a419 --limit 4 --sale-start 2026-11-28T09:00:00.000Z --frozen-at 2026-12-01T10:00:00.000Z --snapshot-version 1",
+      "runs": [
+        { "id": "cluster-2", "elapsedMs": 10604.7391 },
+        { "id": "cluster-3", "elapsedMs": 14484.8702 },
+        { "id": "cluster-4", "elapsedMs": 13009.9978 }
+      ],
+      "medianMs": 13009.9978,
+      "minMs": 10604.7391,
+      "maxMs": 14484.8702,
+      "candidateCount": 2,
+      "resultFingerprint": "97f9d5c129031c7c0fe15140f4995c57b49b0765ff0fabe3393f6c2742ee5900",
+      "note": "세 회차 지문이 같다. 출력 6,370,180바이트. 같은 입력을 다시 돌린 값이지 p95가 아니다"
+    },
+    "researchExportHttp": {
+      "kind": "제품 AppModule·컨트롤러 + 하네스 실버(1M행 파일을 미리 만들어 돌려줌)",
+      "sourceShape": "inv_request 1,000,000행을 연구 16열로 바꾼 stand-in. 실제 silver 7표 UNION 질의는 아니다",
+      "bootMs": 971.7776,
+      "fileBytes": 39016570,
+      "rows": 1000000,
+      "runs": [
+        { "id": 0, "postMs": 600.8544, "buildDueMs": 0.7686, "getMs": 123.794, "postStatus": 202, "getStatus": 200, "getBytes": 39016570 },
+        { "id": 1, "postMs": 2.8421, "buildDueMs": 0.0882, "getMs": 115.6537, "postStatus": 202, "getStatus": 200, "getBytes": 39016570 },
+        { "id": 2, "postMs": 2.2308, "buildDueMs": 0.0914, "getMs": 119.098, "postStatus": 202, "getStatus": 200, "getBytes": 39016570 }
+      ],
+      "median": { "postMs": 2.8421, "buildDueMs": 0.0914, "getMs": 119.098 },
+      "note": "첫 POST 601ms는 기동·첫 경로 데우기다. GET은 39MB를 같은 프로세스 주입으로 보낸 값이라 실제 망 전송이 아니다. buildDue는 미리 만든 바이트를 넣는 값이라 파일 만들기(아래 researchExportFileHarness)를 더해야 한다"
+    },
+    "researchExportPostgres": {
+      "kind": "제품 ResearchExports + 제품 Drizzle 저장소/가명정보 기록 + PostgreSQL 18 + 하네스 실버",
+      "sourceShape": "researchExportHttp와 같은 1M행 stand-in",
+      "runs": [
+        { "id": 0, "postMs": 24.5876, "buildDueMs": 32.9106, "getMs": 12.1099 },
+        { "id": 1, "postMs": 14.2687, "buildDueMs": 15.7808, "getMs": 6.3157 },
+        { "id": 2, "postMs": 9.5565, "buildDueMs": 13.6536, "getMs": 7.1018 }
+      ],
+      "median": { "postMs": 14.2687, "buildDueMs": 15.7808, "getMs": 7.1018 },
+      "note": "buildDue는 미리 만든 39MB 바이트를 넣는 값이다. 파일 만들기 하네스 756ms를 더하면 한 번 빌드가 약 0.77초다"
+    },
+    "researchExportFileHarness": {
+      "kind": "하네스(ClickHouse ArrowStream → Arrow IPC). 제품 어댑터 아님",
+      "rows": 1000000,
+      "streamBytes": 39016152,
+      "fileBytes": 39016570,
+      "queryMs": 630.5542,
+      "parseMs": 36.9416,
+      "writeMs": 32.3429,
+      "totalMs": 756.5135,
+      "envelope": ["ARROW1", "ARROW1"],
+      "columns": 16,
+      "under200MbLimit": true,
+      "note": "§6.3의 7개 silver 표 UNION이 아니라 inv_request 한 표를 16열로 바꾼 값이다. 200MB 한도(209,715,200바이트) 안이다"
+    },
+    "replayFileHarness": {
+      "kind": "하네스(ClickHouse ArrowStream → Arrow IPC). 제품 InvestigationReplaySource 어댑터는 아직 없다",
+      "window": "2026-11-28T09:00:00Z ~ 09:30:00Z",
+      "rows": 200000,
+      "streamBytes": 7804688,
+      "fileBytes": 7804818,
+      "queryMs": 222.1897,
+      "parseMs": 8.1871,
+      "writeMs": 8.6624,
+      "totalMs": 242.1556,
+      "envelope": ["ARROW1", "ARROW1"],
+      "columns": 16,
+      "note": "§6.7.1의 조사 원천 질의·마스크를 그대로 구현한 것이 아니라 16열 상수 마스크로 모양만 맞춘 하네스다"
+    },
+    "evidenceBundleHarness": {
+      "kind": "하네스(200계정 4표 ArrowStream + 제품 manifestOf + 메모리 쓰기). 제품 EvidenceInventory 어댑터는 아직 없다",
+      "accounts": 200,
+      "tables": {
+        "inv_request": { "rows": 800, "fileBytes": 33026, "queryMs": 70.6244 },
+        "inv_link": { "rows": 409, "fileBytes": 17866, "queryMs": 24.5742 },
+        "inv_step": { "rows": 1352, "fileBytes": 54554, "queryMs": 30.4607 },
+        "inv_behavior": { "rows": 200, "fileBytes": 9626, "queryMs": 40.3133 }
+      },
+      "rows": 2761,
+      "files": 9,
+      "totalBytes": 116381,
+      "inventoryMs": 183.0946,
+      "manifestMs": 3.0936,
+      "writeMs": 0.0085,
+      "totalMs": 186.264,
+      "manifestSha256": "886dd5f65eaa8bc11977613329acb9fe4b175541b5d343189c66da6200b94658",
+      "note": "S3 Object Lock·수집본(한 건 10MB)·악성코드 검사·1GB 한도는 재지 않았다. 이 값은 제품 증거 묶음 시간이 아니다"
+    }
+  },
+  "extrapolation": {
+    "factor": 10,
+    "method": "선형 비례. 1/10 측정값 × 10. 실측 아님",
+    "items": [
+      {
+        "id": "snapshot",
+        "measuredMs": 35983.0714,
+        "extrapolatedMs": 359830.714,
+        "targetMs": 600000,
+        "target": "§7.2 기록 고정: 해시 계산 10분 안",
+        "ratio": 0.5997178567,
+        "verdict": "PASS_ESTIMATE",
+        "label": "[추정]",
+        "note": "적재를 기다리는 시간은 재지 않았다. 해시·읽기 시간만이다"
+      },
+      {
+        "id": "cluster",
+        "measuredMs": 13009.9978,
+        "extrapolatedMs": 130099.978,
+        "targetMs": 1200000,
+        "target": "§7.2 첫 후보: 후보 만들기 한 번 p95 20분 안",
+        "ratio": 0.1084166483,
+        "verdict": "PASS_ESTIMATE",
+        "label": "[추정]",
+        "note": "세 회차 중앙값이라 p95가 아니다. 대상 계정 3만 안팎 가정과 다르다"
+      },
+      {
+        "id": "replay-file",
+        "measuredMs": 242.1556,
+        "extrapolatedMs": 2421.556,
+        "targetMs": 30000,
+        "target": "§7.2 조사 원천 리플레이 파일: 만들기 p95 30초",
+        "ratio": 0.0807185333,
+        "verdict": "PASS_ESTIMATE",
+        "label": "[추정]",
+        "note": "하네스 값이다. 제품 어댑터·실제 마스크·FX-T2 검증은 미실행"
+      },
+      {
+        "id": "evidence-bundle",
+        "measuredMs": 186.264,
+        "extrapolatedMs": 1862.64,
+        "targetMs": 600000,
+        "target": "§7.2 증거 묶음: 한 묶음 1GB 이하, 만들기 10분 안",
+        "ratio": 0.0031044,
+        "verdict": "PARTIAL",
+        "label": "[추정] 참고",
+        "note": "S3·수집본·검사·Object Lock을 빼서 목표 판정에 쓰지 않는다. 200계정·116KB짜리 하네스다"
+      }
+    ]
+  },
+  "blockers": [
+    "제품에 실제 ResearchSilverSource(an_forensic_reader·ArrowStream→IPC) 어댑터가 없다. base 44256cd33의 UnavailableResearchSilverSource가 던지고, ops-svc는 apache-arrow에 의존하지 않는다(계획 §1.2·§13 1의 T4)",
+    "제품에 실제 InvestigationReplaySource 어댑터가 없다. UnavailableInvestigationReplaySource가 410 expired를 돌려준다",
+    "제품에 실제 EvidenceInventory 어댑터가 없다. UnavailableEvidenceInventory가 503을 던진다. S3 Object Lock·수집본·악성코드 검사도 미실행",
+    "ops-research 배포·IAM 역할(an_forensic_reader)·gw-ops 경로·S3·ArgoCD·CronJob은 이 워크트리 범위 밖이다",
+    "ClickHouse는 시험용 24.12.6.70이고 운영 대상 26.8 LTS가 아니다. inv_reader 권한이 아니라 it 사용자로 읽었다",
+    "여러 파드의 메모리 버퍼·세션 어피니티·실제 망 GET 전송·동시 실행은 재지 않았다",
+    "FX-T22의 '점 2,000개를 넘는 그래프 truncation' 화면 판정은 이 측정에 넣지 않았다. 브라우저 확인 몫이다",
+    "피크 메모리·GC 시간은 재지 않았다. 호스트 CPU 기준선 39%에 다른 갈래 kind 클러스터가 함께 떠 있었다"
+  ],
+  "notMeasured": [
+    "실제 silver 7표 UNION 질의와 30분 창의 연구 내보내기",
+    "실제 조사 원천 마스크(묶음 밖 계정 비우기·member·post_seat)와 FX-T2 통과",
+    "증거 묶음의 1GB 한도·수집본 10MB·S3 Object Lock·SSE-KMS",
+    "PostgreSQL 0041의 ops_app 실제 권한 행동(측정은 it 소유자로 적용·질의했다)",
+    "브라우저 POST/GET·다운로드 금지·COEP/COOP",
+    "30분 창 밖 늦은 적재·판 2 이상의 증분 고정"
+  ],
+  "sourceFiles": [
+    "docs/BUILD_ORDER.md F-04-19 행",
+    "docs/review/plans/F-04-19.md ## 구현·§13",
+    "docs/features/forensic-replay.md §6.7·§7.2·§8 FX-T22",
+    "docs/verification.md(문서에 FX-T22 항목이 없다. V-T 항목만 있다)",
+    "docs/review/ledger-notes.md FX-T22",
+    "services/inv-forensics/src/{main,snapshot,cluster,clickhouse,canonical}.ts",
+    "services/ops-svc/src/modules/research-exports/**",
+    "services/ops-svc/src/modules/investigations/{adapters/unavailable-*,domain/fraud-evidence.ts}",
+    "services/ops-svc/migrations/0041_research_export.sql"
+  ]
+}
