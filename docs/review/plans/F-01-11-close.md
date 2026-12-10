@@ -1,0 +1,200 @@
+# 기능 계획: F-01-11-close (OPS-140 남은 목표 T1 닫기)
+
+- **무엇**: F-01-11(관측·경보, B, OPS-140)의 남은 목표 T1을 닫는 묶음이다. ① 경보 기록 표 `ops_alert_record`의 13개월 보존 지우기와 지연 경보 ② 월간 경보 위생 보고(CronJob `alert-hygiene-report`, ops-svc 읽기 전용 집계 경로, 가짜 GitHub 시험) ③ 자원 누수 SEV2 올림(다가올 대형·중형 온세일 윈도우 게이지와 규칙 넷) ④ 이미지 입장 검증 오류 SEV2(RB-27, Kyverno 1.20) ⑤ 관측 파이프라인 대시보드의 런북 없음·동기화 실패 패널. 퍼널·처리량 급감·정비 잡·결제 확정 패널·`ALERTS` 패널·콘솔 접힌 줄·런북 없음 지표는 앞 조각에서 끝났으므로 다시 만들지 않는다.
+- **왜**: s5(R-977)가 Alertmanager 수신·억제 접기·런북 없음 지표·콘솔 접힌 줄을 끝냈고, 남은 것은 월간 보고·13개월 지우기·누수 SEV2·이미지 입장 검증 오류·F-01-6 파이프라인 경보뿐이다(`docs/BUILD_ORDER.md:58`, s5 계획 §10). 이 가운데 파이프라인 경보는 원천 선택(GitHub vs Pushgateway)이 소유자 결정 대기라 이 묶음에서 넣지 않는다. 나머지를 닫아야 행을 `일부 완료`에서 움직일 수 있다.
+- **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-obs-f0111-close`, 가지 `feature/lane-obs-F-01-11-close`, `origin/develop` `dad12dfc2`. 이 계획 커밋은 이 파일만 바꾼다.
+- **등급·차례**: B(`docs/BUILD_ORDER.md:58`). 계획 → 시험(기준 트리 실패 확인) → 시험 리뷰 → 구현(ADR-0372, B등급이라 구현 리뷰 없음) → 검증. 목표 등급 T1+T2(`docs/planning/05-portfolio-scope.md:21`). T2는 이미지 입장 검증 지표 이름의 로컬 kind 확인 하나이고, 브라우저 확인은 넣지 않는다.
+- **크기**: 약 2.5일 [가정]. A(보존·월간 보고)와 B(누수 SEV2·이미지·패널)로 나눠 구현 커밋 둘로 쌓아도 된다.
+
+## 1. 남은 것과 증거(중복 금지)
+
+| 항목 | 지금 상태·근거 | 이 묶음 |
+| --- | --- | --- |
+| 퍼널 단계 지표·기준선 게이지 | `packages/platform/src/funnel.ts`, `services/ops-svc/src/modules/funnel-baseline/`, `ops-140.yaml` `funnel_stage_total`·`funnel_baseline_ratio`(R-957). | 이미 됨 |
+| 처리량 급감 넷(V-T11) | `ops-140.yaml` `throughput_drop_*` 넷(온세일 둘·평시 둘, R-957). | 이미 됨 |
+| 자원 누수 SEV3 넷 | `ops-140.yaml` `resource_leak_*` 넷(6h 추세·24h 예측, R-957). | SEV2만 더함 |
+| 정비 잡 일반 | `ops-100.yaml` `ops-100-maintenance`의 `maintenance_task_stale`·`failures`·`absent`·보존·파티션(R-920·R-925). | 이미 됨 |
+| 결제 확정 소요 패널 | 구매 대시보드 p99 세 칸(승인 호출·direct·전체, R-913). | 이미 됨 |
+| `ALERTS` 패널 셋 | `observability-pipeline.json` Alertmanager 행(상태별 수·대기→발생 비율·대기만, R-913). | 이미 됨 |
+| 콘솔 접힌 줄 | `apps/console-host/src/shared/model/alert-fold.ts`·`LiveAlertPanel`, s5 E1·C-T55. | 이미 됨 |
+| 런북 없음 지표 | `ops_alert_runbook_missing_total`·`ops-140-hygiene`(R-977). | 이미 됨 |
+| 월간 경보 위생 보고 | 저장소에 `alert-hygiene-report`·읽기 경로·보고 작업이 없다(`git grep` 0). | **넣음** |
+| 경보 기록 13개월 지우기 | `0063_ops_alert_record.sql`은 `ops_app`에 DELETE를 주지 않고, 정비 작업도 없다. | **넣음** |
+| 자원 누수 SEV2 올림 | `ops-140.yaml`은 SEV3만. 다가올 온세일 윈도우 게이지가 없다. | **넣음** |
+| 이미지 입장 검증 오류 SEV2(RB-27) | Kyverno 지표를 긁지 않고 규칙도 없다. | **넣음** |
+| 파이프라인 경보 둘·파이프라인 지표 | 원천이 GitHub/Argo. 소유자 결정 대기(`docs/lanes/handoff-2026-12-09.md:33`). | **넣지 않음** |
+| 런북 없음·동기화 실패 패널 | Alertmanager 행에 `ops_alert_runbook_missing_total`·`ops_alertmanager_sync_failures_total` 패널이 없다. | **넣음**(작음) |
+
+## 2. 범위
+
+**넣는다**
+
+1. `ops_alert_record` 13개월 보존: ops-svc 정비 작업(보존 시간 창, `received_at` 기준), `ops_maintenance` 권한, 늦은 지우기 SEV3 위생 규칙.
+2. 월간 보고: ops-svc 내부 읽기 전용 집계 `GET /internal/v1/ops-alerts/hygiene?month=YYYY-MM`, 전용 Bearer, 메시 부르는 쪽 `alert-hygiene-report`; `services/ops-svc/src/jobs/alert-hygiene-report.ts`; `deploy/jobs/alert-hygiene-report.yaml`(ExternalSecret·ServiceAccount·CronJob); 가짜 GitHub 시험.
+3. 누수 SEV2: ops-svc가 `onsale_window_active`·`onsale_window_upcoming`(대형·중형, T-10분~T+60분)을 내고, `ops-140.yaml`의 누수 SEV3 넷을 윈도우 밖으로 좁히며 `resource_leak_*_onsale` SEV2 넷을 더한다.
+4. 이미지 입장 검증: `prometheus/scrape-kyverno.yaml`(Kyverno 1.20 `kyverno_image_validating_policy_results_total`)과 `image_admission_verification_error_high`(5분 오류율 1% [가정] 초과, SEV2 `kind: change`).
+5. 대시보드: Alertmanager 행에 `런북 없음 증가`·`경보 목록 동기화 실패` 패널 둘. 생성기 `tools/local/dashboards.mjs`로 만든다.
+6. 정본: `docs/observability.md` §5·§3, `docs/features/control-tower.md` §8, `docs/data.md` `ops_alert_record`, `docs/security/secrets-and-keys.md`, `docs/architecture.md` 포트 표.
+
+**넣지 않는다**
+
+- F-01-6 파이프라인 경보 둘·파이프라인 지표(소유자 결정 전). 결정이 나면 다음 묶음.
+- T4/AWS GitHub 앱·Secrets Manager·월간 실행. 보고 CronJob은 `suspend: true`로 두고 시험은 가짜 GitHub로 돈다.
+- 브라우저 확인, kind 전체 배포, k6·부하 시험.
+- 계약(`docs/api/`)·생성물, 결제·미수금(F-07-15), F-02-7 deploy/infra, K5 e2e.
+- 이미 끝난 퍼널·처리량·정비·결제 패널·`ALERTS`·접힌 줄 복제.
+
+## 3. 바꿀 것
+
+### 3.1 13개월 보존(ops-svc 정비)
+
+- `services/ops-svc/src/modules/alerts/domain/alert-record-retention.ts`(새):
+  ```ts
+  export const ALERT_RECORD_RETENTION_MS = 13 * 31 * 24 * 60 * 60 * 1000; // 13개월 상한 [가정]
+  export function alertRecordRetentionTask(database, clock, metrics: MaintenanceMetrics): MaintenanceTask;
+  export async function alertRecordOverdueSeconds(database, clock): Promise<number>;
+  ```
+  `received_at < now − 13개월`인 행을 `deleteInBatches`로 나눠 지운다(`id` UUIDv7가 아니라 `received_at` 기준, `id`는 선택·삭제에만). `when: 'window'`, 이름 `ops_alert_record-retention`. 끝나면 `maintenance_retention_incomplete{service:"ops-svc",table:"ops_alert_record"}`를 0/1, `maintenance_retention_overdue_seconds`를 남은 가장 오래된 행의 기한 초과 초로 쓴다. DB 오류면 incomplete=1을 먼저 쓰고 overdue는 best effort 뒤 던진다. `aborted`면 갱신하지 않는다.
+- `services/ops-svc/src/relay-app.ts`: `opsMaintenanceTasks(database, clock, metrics)`로 넓히고 `maintenanceTasks: (metrics) => opsMaintenanceTasks(...)` 공장으로 넘긴다(플랫폼의 공장형은 s2에서 이미 있다).
+- `services/ops-svc/db/roles.sql`: `GRANT MAINTAIN ON "ops_alert_record" TO "ops_maintenance"; GRANT SELECT ("id","received_at"), DELETE ON "ops_alert_record" TO "ops_maintenance";` `ops_app`에는 DELETE를 주지 않는다.
+- `deploy/platform/observability/alerts/ops-100.yaml`: 기존 `maintenance_retention_overdue`의 식을 `maintenance_retention_overdue_seconds{table!="ops_alert_record"} > 5 * 24 * 3600`로 좁히고, `ops_alert_record_retention_overdue`(`...{table="ops_alert_record"} > 5 * 24 * 3600`, `for: 5m`, `sev3`·`hygiene`)를 더한다. `maintenance_retention_incomplete` SEV3 규칙은 그대로 적용된다.
+
+### 3.2 월간 경보 위생 보고
+
+- **집계 경로**: `GET /internal/v1/ops-alerts/hygiene?month=YYYY-MM`(KST 달, 없으면 지난달). `Authorization: Bearer <PEAKET_ALERT_HYGIENE_TOKEN>`를 `constantTimeEqual`로 보고, 틀리면 401·기록 없음. 토큰이 없으면 이 경로는 503이고 다른 내부 경로는 기존 `InternalTokenGuard` 그대로다. `Roles(['public'])`.
+  ```ts
+  interface AlertHygieneReport {
+    month: string; from: string; to: string;
+    severity: { SEV1: number; SEV2: number; SEV3: number };
+    kind: Record<string, number>; total: number;
+    onsales: number; alertsPerOnsale: number | null; sev1PerWeek: number;
+    unactioned: { alertId: string; severity: string; kind: string; title: string; eventId?: string; startsAt: string }[];
+  }
+  ```
+  `starts_at`이 `[from,to)`인 행을 센다. `onsales`는 `event_id`가 있는 행의 서로 다른 회차 수, `alertsPerOnsale = total/onsales`(소수 첫째 자리), `sev1PerWeek = SEV1 수 ÷ (그달 일수/7)`(소수 첫째). `unactioned`는 `status='RESOLVED'`이고 24시간 안에 ① 같은 `event_id`의 `ops_command.created_at` ② `kind='security'`면 `security_incident.aware_at` ③ 보고 작업이 GitHub에서 찾은 같은 지문의 `peaket-alert` 이슈가 없는 경보다. ①·②는 SQL이, ③은 작업이 판정한다. `title`은 저장된 2차 마스킹 글 그대로.
+- **작업**: `services/ops-svc/src/jobs/alert-hygiene-report.ts`(새). 지난달(KST)을 정하고, 내부 경로를 Bearer로 읽고, GitHub 앱 설치 토큰으로 `peaket-alert` 라벨 이슈를 `state=all`로 페이지 읽어 지문 줄(`peaket-alert-fingerprint: …`)과 `created_at`을 맞춘다. `alert-hygiene` 라벨(없으면 만든다)의 `[경보 위생] YYYY-MM` 이슈가 있으면 본문을 PATCH, 없으면 POST. GitHub 호출은 `createExternalHttpClient`(ASVS 15.3.2), 실패는 끝 코드 1. 본문 항목은 등급·종류별 수, 온세일당 경보 수, 주당 SEV1, 조치 없이 닫힌 경보 목록, 대시보드 링크다. 제목은 다시 `maskPiiText`하고 계정·이메일·전화번호를 싣지 않는다.
+- **배포**: `deploy/jobs/alert-hygiene-report.yaml`(새) — `CronJob alert-hygiene-report`(platform, `schedule: "0 0 1 * *"` UTC=1일 09:00 KST [가정], `timeZone: Etc/UTC`, `concurrencyPolicy: Forbid`, `suspend: true`(T4 전), `restartPolicy: Never`), `ServiceAccount alert-hygiene-report`, `ExternalSecret alert-hygiene-report-secrets`(`PEAKET_ALERT_HYGIENE_TOKEN`·GitHub 앱 개인 키), 이미지 `ghcr.io/peaket/ops-svc:0.1.0`, 명령 `dist/jobs/alert-hygiene-report.js`, 환경 `PEAKET_OPS_ALERT_HYGIENE_URL`, `PEAKET_GITHUB_*`, `HOME=/tmp`. `deploy/jobs/README.md`에 한 줄.
+- **메시**: `deploy/platform/mesh/port-allow.yaml`에 `alert-hygiene-report`(주체 `cluster.local/ns/platform/sa/alert-hygiene-report`, 메시 없는 고르개 `{namespace: platform, podLabels: {app.kubernetes.io/name: alert-hygiene-report}}`)를 더하고 `ops-svc.rest.callers`에 넣는다. 생성물 `policies.yaml`·`meshless-networkpolicies.yaml`은 `node tools/ci/mesh-policies.mjs --write`로만 만든다. `ops-svc`는 `ops-svc-secrets`의 `PEAKET_ALERT_HYGIENE_TOKEN`을 읽고, 보고 작업은 같은 키를 platform 네임스페이스 ExternalSecret으로 읽는다.
+
+### 3.3 자원 누수 SEV2
+
+- `services/ops-svc/src/modules/funnel-baseline/domain/funnel-baseline.ts`: `ONSALE_WINDOW_BEFORE_MS = 10분`, `ONSALE_WINDOW_AFTER_MS = 60분`(T-10~T+60, `docs/features/control-tower.md:10`), `OnsaleWindowGauge { set(active: 0|1, upcoming: 0|1): void }`.
+- 새 `OnsaleWindowRefresher`(기준선 갱신과 분리, ClickHouse 불필요): 60초마다 core 목록을 `[now−70분, now+24시간+70분+1ms)`로 읽어 `LARGE`·`MEDIUM`만 본다. `active`는 지금이 어느 창의 `[opensAt−10분, opensAt+60분]` 안, `upcoming`은 지금부터 24시간 안에 창 시작이 있는지다. `scale=null`·`SMALL`은 무시하고, core 실패는 이전 값을 유지한다. `main.ts`는 `PEAKET_CORE_HTTP_URL`만 있으면 이 갱신을 시작한다(기존 `funnelBaselineFromEnv`의 ClickHouse 조건과 별개).
+- 새 게이지 `onsale_window_active`·`onsale_window_upcoming`(라벨 없음, 0/1, ops-svc 레지스트리). `main.ts`에서 `PromOnsaleWindowGauge`를 붙이고 `onsaleWindowFromEnv`에 넘긴다.
+- `ops-140.yaml` `ops-140-leak`: 기존 SEV3 넷의 식 끝에 `and on() (max(onsale_window_active or vector(0)) == 0) and on() (max(onsale_window_upcoming or vector(0)) == 0)`를 더하고, 같은 기본 식에 `and on() (max(onsale_window_active or vector(0)) == 1 or max(onsale_window_upcoming or vector(0)) == 1)`를 단 SEV2 넷 `resource_leak_memory_onsale`·`_fds_onsale`·`_handles_onsale`·`_db_connections_onsale`(`for: 1h`, `severity: sev2`, `kind: hygiene`, `summary`는 기존 `$labels.pod`만, `runbook_url` RB-31)을 더한다. 게이지가 없으면 `or vector(0)`으로 0이 되어 SEV3만 운다. "닿을 시각이 창 안"을 정확히 비교하는 대신 24시간 안 예측+24시간 안 창 시작/진행을 보수적으로 올린다 [가정].
+
+### 3.4 이미지 입장 검증 오류 SEV2
+
+- `deploy/platform/observability/prometheus/scrape-kyverno.yaml`(새): `ServiceMonitor`(namespace `kyverno`, selector `app.kubernetes.io/component: admission-controller`, endpoint `metrics-port`/`/metrics`, `interval: 15s`). 실제 포트 이름은 `F011C ⑬` kind 확인으로 고정한다.
+- `ops-140.yaml` 새 묶음 `ops-140-image`(30초):
+  ```yaml
+  - alert: image_admission_verification_error_high
+    expr: |
+      (sum(rate(kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="error"}[5m]))
+        / clamp_min(sum(rate(kyverno_image_validating_policy_results_total{execution_cause="admission_request"}[5m])), 0.001)) > 0.01
+    for: 0m
+    labels: { severity: sev2, kind: change }
+    annotations: { summary: '이미지 입장 검증 오류가 5분 동안 1%를 넘었다', runbook_url: '…/docs/runbooks/RB-27.md', dashboard_url: '/d/peaket-observability-pipeline', description: '…' }
+  ```
+  Kyverno 1.20의 `kyverno_image_validating_policy_results_total`을 쓴다(2026-12-10 Kyverno 문서 확인). `result="fail"`은 정상 거절이라 세지 않고 `result="error"`만 센다.
+
+### 3.5 대시보드
+
+- `tools/local/dashboards.mjs` `pipelineDashboard()`의 Alertmanager 행 뒤에 시계열 둘: `런북 없음 증가`(`sum(increase(ops_alert_runbook_missing_total[$__range]))`, unit ops)와 `경보 목록 동기화 실패`(`sum(rate(ops_alertmanager_sync_failures_total[$__rate_interval]))`, unit ops). `deploy/local/dashboards/platform/observability-pipeline.json`은 생성기로 다시 만든다.
+
+### 3.6 정본
+
+- `docs/observability.md`: §5 월간 보고에 경로·토큰·항목 넷·`alert-hygiene-report`를, §3 운영 확인 표에 13개월 지우기·보고 한 줄을 더한다.
+- `docs/features/control-tower.md` §8: 읽기 전용 경로와 `alert-hygiene-report` 서비스 계정을 exact path로 적는다.
+- `docs/data.md` `ops_alert_record.received_at`: 13개월 지우기 작업 이름·지표를 적는다.
+- `docs/security/secrets-and-keys.md`: `PEAKET_ALERT_HYGIENE_TOKEN`과 GitHub 앱 개인 키 줄(기존 위생 보고 줄에 토큰 칸을 더한다).
+- `docs/architecture.md` 포트 표: ops-svc REST 8080 부르는 쪽에 `alert-hygiene-report`를 더한다(새 포트 없음).
+
+## 4. 시험 계획
+
+시험 이름 앞에 `F011C`와 세부 번호를 단다. 단언 값은 정본·계획에서 읽고 코드 상수를 가져오지 않는다. 시간은 가짜 시계, DB는 Docker 잠금을 잡고 실제 PostgreSQL을 쓴다.
+
+| ID | 파일 | 기대 |
+| --- | --- | --- |
+| `F011C ①` | `services/ops-svc/test/alert-record-retention.test.ts` | 경계: `received_at`이 `지금−403일−1ms`는 지우고 `−403일`·`−403일+1ms`는 남긴다. `starts_at`이 오래돼도 `received_at`이 새로우면 남는다. FIRING도 기간이 지나면 지운다. 2건 묶음·중단·DB 오류(incomplete=1·overdue best effort·던짐)를 본다. 라벨 `{service:"ops-svc",table:"ops_alert_record"}`, 작업 이름·`when:"window"`, `relay-app.ts` 공장 조립. |
+| `F011C ②` | `services/ops-svc/test-int/alert-record-retention.int.test.ts` | 실제 표·역할: `SET ROLE ops_maintenance`로 지우기가 되고 `ops_app`은 DELETE가 거부된다. `received_at` 기준으로만 지운다. |
+| `F011C ③` | `tools/ci/alert-rules.test.mjs` | `maintenance_retention_overdue`가 `table!="ops_alert_record"`를 갖고, `ops_alert_record_retention_overdue`가 `{table="ops_alert_record"} > 5*24*3600`·`sev3`·`hygiene`·`for: 5m`다. 기존 `OPS-140-S2-A4`·`S3-A4`의 이름 목록·경보 수(46→47)도 고친다. `alert-check` 0. |
+| `F011C ④` | `services/ops-svc/test/alert-hygiene.test.ts` | KST 달 경계, 등급·종류별 수, `onsales`·`alertsPerOnsale`·`sev1PerWeek`(반올림), `unactioned`은 RESOLVED만, 같은 회차 명령 24시간 경계(포함·제외), 보안 사고 경계, 24시간 밖 미연결, `title` 마스킹. |
+| `F011C ⑤` | `services/ops-svc/test-int/alert-hygiene.int.test.ts` | 실제 PostgreSQL·실제 컨트롤러: `GET …/hygiene?month=2026-11` 정확한 JSON. 토큰 없음·틀림 401, `month=2026-13` 400, GET만, 쓰기 0. |
+| `F011C ⑥` | `services/ops-svc/test/alert-hygiene-report.test.ts` | 가짜 ops HTTP·가짜 GitHub: 2026-12-01T00:00Z 실행→2026-11 보고. 네 항목·마스킹·이슈 지문으로 조치 판정. 같은 달 이슈가 있으면 PATCH만, 없으면 POST+라벨 생성. ops 503이면 GitHub 호출 0·끝 코드 1. GitHub 5xx는 끝 코드 1. |
+| `F011C ⑦` | `tools/ci/f011c-report.test.mjs`(새) | CronJob/ExternalSecret/ServiceAccount: 이름·namespace·schedule·timeZone·Forbid·suspend·이미지·명령·환경 값·비밀 참조·인라인 키 없음. `deploy/jobs/README.md` 줄. `port-allow.yaml`의 주체·고르개와 ops-svc REST callers. |
+| `F011C ⑧` | `services/ops-svc/test/onsale-window.test.ts` | LARGE/MEDIUM만, T-10분·T+60분 경계(직전/직후), SMALL·null 무시, 24시간 upcoming 경계, core 실패 시 이전 값 유지, ClickHouse 없이도 시작, 60초 틱·stop, 게이지 등록·`main.ts` 조립. |
+| `F011C ⑨` | `deploy/platform/observability/test/ops-140.test.yaml`·`ops-140.test.mjs` | 누수 메모리 사례: 게이지 없음/0이면 SEV3만, `active=1` 또는 `upcoming=1`이면 SEV2만, 둘 다 1시간 경계(59m 대기·60m 발생). FD·핸들·DB도 같은 표. |
+| `F011C ⑩` | `tools/ci/alert-rules.test.mjs` | 누수 SEV2 이름 넷·`sev2`·`hygiene`·`for: 1h`·식에 `onsale_window_*`·`or vector(0)`; SEV3 넷에 윈도우 제외; 이름 중복 0; 주석 `$labels.pod`만. `OPS-140-S4-A1`·`S5-A1`의 묶음 목록을 넷(flow·leak·hygiene·image)으로, 경보 이름 집합도 고친다. |
+| `F011C ⑪` | `ops-140.test.yaml`·`ops-140.test.mjs` | 이미지: 0.9%는 안 울리고 1.1%는 5분 창에서 바로 울린다. `result="fail"`만 있으면 0, `error`와 전체가 없으면 NaN/0으로 안 울린다. `kind: change`. |
+| `F011C ⑫` | `tools/ci/kyverno-scrape.test.mjs`(새) | `scrape-kyverno.yaml`의 namespace·selector·endpoint·path·interval. 정적 `alert-check` 0. |
+| `F011C ⑬` | `tools/local/e2e/kyverno-metrics.e2e.mjs`(T2, Docker·kind) | 로컬 kind Kyverno `/metrics`에 `kyverno_image_validating_policy_results_total`과 `result`·`execution_cause` 라벨이 있다. 없으면 구현 담당이 멈추고 보고한다(규칙 이름을 바꾸지 않는다). |
+| `F011C ⑭` | `tools/local/observability-dashboard.test.mjs` | Alertmanager 행 패널 5개, 새 제목 둘·식 둘, 생성기 `--check`가 커밋된 JSON과 같다. |
+
+## 5. 실패 확인(시험 담당이 채운다)
+
+기준 트리 `dad12dfc2`에서 구현 전에 아래가 실패해야 한다. Docker는 잠금 `lane-obs-F-01-11-close`.
+
+- ops-svc 단위(`alert-record-retention`·`alert-hygiene`·`alert-hygiene-report`·`onsale-window`): 새 모듈이 없어 파일 실패(0개 실행). `F011C ①④⑥⑧`.
+- ops-svc 통합(`alert-record-retention.int`·`alert-hygiene.int`): 모듈 없음으로 beforeAll 실패. `F011C ②⑤`.
+- 정적(`alert-rules`·`f011c-report`·`kyverno-scrape`): 새 규칙·CronJob·scrape가 없어 실패. `F011C ③⑦⑩⑫`.
+- promtool(`ops-140.test.mjs`): `ops-140-leak` 새 사례·`ops-140-image` 없음. `F011C ⑨⑪`.
+- 대시보드(`observability-dashboard`): Alertmanager 패널이 3개라 실패. `F011C ⑭`.
+- `node tools/ci/alert-check.mjs`: 새 규칙이 없어 0이 아니다. 실제 출력·경계 값은 시험 담당이 이 절에 적는다.
+
+## 6. 게이트
+
+저장소 뿌리에서:
+
+```bash
+pnpm exec turbo run build --filter=@peaket/ops-svc^...
+pnpm exec turbo run typecheck test --filter=@peaket/ops-svc --filter=@peaket/platform
+pnpm lint
+node --test tools/ci/alert-rules.test.mjs tools/ci/f011c-report.test.mjs tools/ci/kyverno-scrape.test.mjs
+node --test tools/local/observability-dashboard.test.mjs
+node --test tools/ci/mesh-policies.test.mjs deploy/platform/mesh/test/mesh-policies.test.mjs
+node tools/ci/mesh-policies.mjs --write && node tools/ci/mesh-policies.mjs --check
+node tools/ci/alert-check.mjs
+node --test deploy/platform/observability/test/ops-140.test.mjs   # Docker promtool
+pnpm --filter @peaket/ops-svc test:integration test-int/alert-record-retention.int.test.ts test-int/alert-hygiene.int.test.ts
+python -X utf8 tools/doc-check/check_all.py
+node tools/ci/roles-check.mjs --base origin/develop --head HEAD
+git diff --check
+```
+
+- `F011C ⑬`은 kind가 있는 사람/CI에서 한 번. 못 돌리면 '미실행+이유'로 남기고 이미지 규칙을 합치지 않는다.
+- 새 규칙·CronJob·scrape 파일은 생성기가 아니라 손으로 쓴 원천이다. 대시보드 JSON·메시 생성물만 `--write`로 만든다.
+
+## 7. 차례
+
+1. 시험 파일 `F011C ①~⑭`를 쓰고 기준 트리 실패를 `## 5`에 채운다(시험 리뷰 뒤 고정).
+2. 보존(도메인·`relay-app`·`roles.sql`) → ①; 보고(집계·SQL·컨트롤러·가드) → ④⑤, 작업·GitHub → ⑥, CronJob·ExternalSecret·메시 → ⑦.
+3. 누수(게이지·refresher·`main.ts`) → ⑧, 규칙 → ⑩, promtool ⑨; 이미지(scrape → ⑫, 규칙 → ⑪, kind ⑬).
+4. 대시보드 ⑭·정본 → 게이트. `BUILD_ORDER`·`PROGRESS`·장부·기록은 감독/기록 담당 몫이다.
+
+## 8. Train notes
+
+- 바탕 `dad12dfc2`(origin/develop). 현재 다음 train 뒤에 별도 train으로 rebase해 쌓는다. 이 계획 커밋은 rebase 전 기준이다.
+- 기록은 R-996(그래프 원천 R-995 다음, 현재 다음 train 뒤 별도 train). 이 계획 커밋에는 R 번호를 달지 않는다.
+- 계약·생성물 없음. `deploy/platform/mesh/policies.yaml`·`meshless-networkpolicies.yaml`은 `mesh-policies.mjs --write`, 대시보드 JSON은 `dashboards.mjs`, 나머지 규칙·CronJob·scrape는 원천이다.
+- 가지 `feature/lane-obs-F-01-11-close`; 이 역할은 push·merge하지 않는다.
+
+## 9. 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ses_da2a94173ffeu0DU7hO935wLxl | deepseek-v4.1-flash | 2026-12-10T09:33+09:00 | 2026-12-10T10:05+09:00 |
+| test | (다음 세션) | — | — | — |
+| review | (다음 세션) | — | — | — |
+| impl | (다음 세션) | — | — | — |
+
+## 감독에게
+
+1. **묶음 크기**: A(보존·월간 보고)와 B(누수·이미지·패널)를 한 묶음으로 두면 약 2.5일 [가정]이다. 추천: 한 계획·시험 묶음, 구현 커밋 둘(A/B). 더 줄이려면 이미지(3.4)를 다음 묶음으로 뺀다.
+2. **파이프라인 경보**: 소유자 결정(GitHub vs Pushgateway)이 없다(`handoff-2026-12-09.md:33`). 추천: 이 묶음에서 넣지 않고, 결정 전이면 F-01-11을 `일부 완료`로 두며 '미실행+이유'를 적는다.
+3. **월간 보고의 실제 실행**: GitHub 앱 키·Secrets Manager·운영 저장소는 T4다. 추천: 가짜 GitHub 시험과 `suspend: true` CronJob으로 T1을 닫고, 실제 실행은 INF-020/T4에서 켠다. 이 뜻으로 닫아도 되는지 확인.
+4. **13개월 구현 값**: 달력 13개월 대신 403일(13×31) [가정]을 쓴다. 보수값이며, 달력 기준을 원하면 알려 준다.
+5. **'조치 없이 닫힌' 연결**: 같은 회차 명령 24시간, 보안 경보는 보안 사고 24시간, GitHub `peaket-alert` 지문 이슈 24시간으로 본다(감사 로그 전체를 뒤지지 않는다). 확인.
+6. **이미지 규칙**: Kyverno 1.20 `kyverno_image_validating_policy_results_total{execution_cause="admission_request",result="error"}`. `F011C ⑬` kind 확인이 실패하면 규칙을 넣지 않고 '미실행+이유'로 남긴다.
+7. **보존 경보 등급**: `ops_alert_record` 지우기 지연은 법정 보존이 아니므로 `sev3`·`hygiene`(5일 초과)로 두고, 기존 legal 규칙에서 이 표만 뺀다. 확인.
+8. **새 ADR 없음**: 보고 경로·토큰은 `docs/observability.md` §5·`control-tower` §8의 '읽기 전용 경로'를 exact path로 채우는 것이고, 이미지 규칙은 ADR-0054·RB-27을 따른다.
