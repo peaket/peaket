@@ -213,18 +213,18 @@
       "reps": "O-T40 (a) 3회",
       "verdict": "fail (미달·받아들임)",
       "evidence": "docs/perf-ledger/runs/2026-12-11-f059-k10-r4/, .cache/k10/2026-12-11-f08-t2-ot40/, docs/review/measurements/F-05-9-k10.md 2026-12-11 절",
-      "notes": "2026-12-11 06:40:19~07:17:01. O-T40 (a) 3회 모두 valid:true·invalidReasons:[]·unknownPaths:0. 결과 없음/오류 28·30·29, 평소 p95 9,865.8·9,827.6·9,867.1ms(목표 150ms), 전환 최대 9,979.6·9,984.9·9,991.9ms, 복구 전 큐 140<151, 올린 기록 315/340. (b)·(c) 통과. 하네스 무효가 아니라 제품 판정면 유지로 인한 유효한 미달이므로 ADR-0446 결정 7대로 미달(받아들임)로 적는다. queueReports는 실행 JSON에 없어(T1 수용 기준 미충족) 수치를 적지 못했고, 대역 경로 처리·unknownPaths 0만 확인했다."
+      "notes": "2026-12-11 06:40:19~07:17:01. O-T40 (a) 3회 모두 valid:true·invalidReasons:[]·unknownPaths:0. 결과 없음/오류 28·30·29, 평소 p95 9,865.8·9,827.6·9,867.1ms(목표 150ms), 전환 최대 9,979.6·9,984.9·9,991.9ms, 복구 전 큐 140<151, 올린 기록 315/340. (b)·(c) 통과. 하네스 무효가 아니라 제품 판정면 유지로 인한 유효한 미달이므로 ADR-0446 결정 7대로 미달(받아들임)로 적는다. queueReports는 이 실행 JSON에 없어(T1 수용 기준 미충족) 보고 건수를 적지 못했다. R-1013이 회차 JSON의 queueReports·queueReportsCount와 요약의 회차별 count를 넣었고(queueReportSummaryOf), 다음 O-T40 3회 재측정이 실제 건수를 만든다. 대역 경로 처리·unknownPaths 0은 확인했다."
     },
     {
       "id": "F-04-8-S4",
       "feature": "F-04-8",
-      "status": "blocked",
-      "blockedBy": "F-04-8-segv 10회 드릴 실행 CLI 없음",
-      "command": "node loadtest/analytics/run.mjs hot --hot-rate 4500 --duration 1800 --background-events 11 --partitions 12 --workers 2 --out .cache/f048/<실행 ID>",
-      "reps": "1회(무효면 1회 더)",
+      "status": "pending",
+      "blockedBy": null,
+      "command": "node loadtest/analytics/run.mjs hot --hot-rate 4500 --duration 1800 --background-events 11 --partitions 12 --workers 2 --run-id <실행 ID> --out .cache/f048/<실행 ID>",
+      "reps": "드릴 10회(20 실행) → S4 1회(무효면 1회 더)",
       "verdict": "pending",
       "evidence": ".cache/f048/<실행 ID>/, docs/review/measurements/F-04-8.md",
-      "notes": "T1 ③은 순수 함수(classifyStartupExit·startupDrillPlan·summarizeStartupDrill)만 있고 10회×(스모크→hot) 드릴을 실행하는 CLI가 loadtest/analytics/run.mjs에 없다. 계획 §3.1 ③ 수용 기준을 채우지 못해 공식 S4를 시작하지 않았다. 호스트 CPU p95 80% 문은 hostGate로 확인할 수 있지만, 10회 드릴 기록이 먼저다."
+      "notes": "R-1013에서 드릴 CLI가 생겼다(loadtest/analytics/drill.mjs). 회차마다 스모크→hot 20 실행을 자식으로 한 번씩 띄우고 세그폴트→시간 초과→run.json 시작 생존(ok)→실패로 가르며 재시도하지 않는다. 실제 10회 드릴과 30분 S4는 아직 0회이고 측정 창 몫이다. drill.json의 summary.officialAllowed가 true이고 hostGate.ok일 때만 S4를 시작하고, 세그폴트가 1회라도 나오면 tool-defect로 공식 S4를 하지 않는다. --run-id는 R-1013에서 run.mjs에 더했다."
     },
     {
       "id": "F-08-4",
@@ -566,16 +566,16 @@
     {
       "item": "F-05-9-T2",
       "kind": "missing-instrumentation",
-      "status": "blocked",
-      "reason": "queueReports가 O-T40 실행 JSON(o-t40-a-r*.json)에 없다(T1 수용 기준 미충족). O-T40 판정 자체는 세 회 모두 valid:true·unknownPaths:0이다. k10-measure.spec.mjs가 api.queueReports를 실행 JSON에 싣게 고친 뒤 보고 건수를 확인한다.",
-      "evidence": "docs/perf-ledger/runs/2026-12-11-f059-k10-r4/README.md"
+      "status": "pending",
+      "reason": "계측을 고쳤다(R-1013): k10-measure.spec.mjs가 회차 JSON에 queueReports·queueReportsCount를 싣고, k10-lib.mjs의 queueReportSummaryOf가 요약의 회차별 count·pendingUploads를 낸다. 실제 보고 건수는 아직 0회인 O-T40 3회 재측정이 만든다. 150ms 미달(받아들임) 판정과 unknownPaths 0 규칙은 바꾸지 않는다.",
+      "evidence": "tools/web-checks/scanner-k10/k10-measure.spec.mjs, tools/web-checks/scanner-k10/k10-lib.mjs"
     },
     {
       "item": "F-04-8-S4",
-      "kind": "missing-tool-path",
-      "status": "blocked",
-      "reason": "T1 ③은 classifyStartupExit·startupDrillPlan·summarizeStartupDrill 순수 함수만 있고 10회×(스모크→hot) 드릴을 실행하는 CLI가 loadtest/analytics/run.mjs에 없다. 계획 §3.1 ③ 수용 기준 전이라 공식 S4를 시작하지 않았다.",
-      "evidence": "loadtest/analytics/crash.mjs, loadtest/analytics/run.mjs"
+      "kind": "run-pending",
+      "status": "pending",
+      "reason": "드릴 CLI가 생겼다(R-1013, loadtest/analytics/drill.mjs). 실제 10회 드릴(20 실행)과 30분 S4는 아직 0회이고 측정 창 몫이다. 드릴 summary.officialAllowed가 true일 때만 S4를 시작하고, 세그폴트가 1회라도 나오면 tool-defect로 공식 S4를 하지 않는다.",
+      "evidence": "loadtest/analytics/drill.mjs, loadtest/analytics/README.md"
     },
     {
       "item": "F-08-5",
