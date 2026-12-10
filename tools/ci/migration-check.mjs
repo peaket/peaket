@@ -87,9 +87,10 @@ function check() {
 }
 
 function changedSqlFiles(base) {
-  // 새 가지의 첫 푸시는 github.event.before가 0 채움이고, 릴리스 PR은 base가 main이라
+  // 새 가지의 첫 푸시는 github.event.before가 0 채움이고, 릴리스 PR·main 병합 푸시는 base가 옛 main이라
   // 릴리스 기준(develop)보다 뒤의 역사 마이그레이션을 전부 보게 된다. 그때는 develop 기준으로 물러선다.
-  const ref = !base || /^0+$/.test(base) ? 'origin/develop' : base;
+  const mainPush = process.env.GITHUB_REF === 'refs/heads/main';
+  const ref = mainPush || !base || /^0+$/.test(base) ? 'origin/develop' : base;
   const result = spawnSync('git', ['diff', '--name-only', `${ref}...HEAD`, '--', 'services'], {
     cwd: ROOT,
     encoding: 'utf8',
