@@ -94,6 +94,8 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const targetOf = (id) => TARGET_BY_ID.get(id) ?? null;
 /** HTTP 대상 http_reqs{phase:main} 규칙을 적용하는 대상(WebSocket인 realtime-gw는 연결을 본다, F-08-5 계획 §6.4) */
 const HTTP_LOAD = 'http';
+/** WebSocket 대상은 main 요청 대신 연결 수(wsConnections)를 본다(IR-02) */
+const WS_LOAD = 'ws';
 
 /**
  * k6 요약에서 본구간 main 요청 수(`http_reqs{phase:main}`의 count)를 읽는다.
@@ -248,6 +250,10 @@ export function preflightOf({ target, durationMin = 10, summary, samples, genera
   if (t?.load === HTTP_LOAD) {
     if (!Number.isFinite(s.mainRequests)) reasons.push('본구간 main 요청 수를 읽지 못했다');
     else if (s.mainRequests <= 0) reasons.push('본구간 main 요청이 0건이다(http_reqs{phase:main} > 0이어야 한다)');
+  } else if (t?.load === WS_LOAD) {
+    // realtime-gw는 http_reqs{phase:main} 대신 WebSocket 연결을 본다(IR-02). 값 없음도 통과로 세지 않는다
+    if (!Number.isFinite(s.wsConnections)) reasons.push('본구간 WebSocket 연결 수를 읽지 못했다(wsConnections)');
+    else if (s.wsConnections <= 0) reasons.push(`본구간 WebSocket 연결이 ${s.wsConnections}개다(0보다 커야 한다)`);
   }
 
   const rows = (Array.isArray(samples) ? samples : []).filter((x) => Number.isFinite(x?.min) && x.min >= 0).sort((a, b) => a.min - b.min);
