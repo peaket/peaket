@@ -20,6 +20,8 @@ export interface StartOptions {
 }
 
 export interface StartedService {
+  /** 제어 gRPC를 연 실제 포트(환경 값이 없어 끄면 없다). 포트 0은 OS가 고른 값을 돌려준다 */
+  controlPort?: number;
   /** 종료 차례대로 닫는다. 여러 번 불러도 한 번만 닫고 같은 약속을 돌려준다 */
   close(): Promise<void>;
 }
@@ -138,10 +140,12 @@ export async function start(o: StartOptions): Promise<StartedService> {
   if (plan.elector) elector.start();
   if (plan.leader) leader.start();
   else leader.startShadow();
-  // 제어 gRPC 받는 쪽(F-02-1 OPS-300, ADR-0365 결정 5): 제어 전용 포트가 있을 때만 연다. 리더만 쓰고(아니면 UNAVAILABLE not-leader), 세대 확인 Lua로 쓴다
-  const controlPort = Number(env.PEAKET_ADMISSION_CONTROL_GRPC_PORT ?? '');
+  // 제어 gRPC 받는 쪽(F-02-1 OPS-300, ADR-0365 결정 5): 제어 전용 포트가 있을 때만 연다. 리더만 쓰고(아니면 UNAVAILABLE not-leader), 세대 확인 Lua로 쓴다.
+  // 값이 없거나 빈 글자면 끄고, 0이면 OS가 빈 포트를 고르게 한 뒤 실제 포트를 controlPort로 돌려준다(시험 병렬 실행의 포트 경쟁 회피)
+  const configuredControlPort = env.PEAKET_ADMISSION_CONTROL_GRPC_PORT;
+  const controlPort = configuredControlPort === undefined || configuredControlPort.trim() === '' ? undefined : Number(configuredControlPort);
   const control =
-    plan.control && Number.isInteger(controlPort) && controlPort > 0
+    plan.control && controlPort !== undefined && Number.isInteger(controlPort) && controlPort >= 0
       ? await startAdmissionControlServer({
           host: env.PEAKET_CONTROL_GRPC_HOST ?? '0.0.0.0',
           port: controlPort,
@@ -196,5 +200,5 @@ export async function start(o: StartOptions): Promise<StartedService> {
     })();
     return closing;
   };
-  return { close };
+  return control ? { controlPort: control.port, close } : { close };
 }

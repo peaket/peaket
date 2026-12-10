@@ -76,7 +76,7 @@ function check() {
       const first = (lines[0] ?? '').trim();
       const markerFirst = first === MARKER;
       const mentionsMarker = lines.some((row) => row.trim() === MARKER);
-      const concurrent = /CREATE\s+INDEX\s+CONCURRENTLY/i.test(sql) || /DROP\s+INDEX\s+CONCURRENTLY/i.test(sql);
+      const concurrent = /CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY/i.test(sql) || /DROP\s+INDEX\s+CONCURRENTLY/i.test(sql);
       if (mentionsMarker && !markerFirst) line(rel(path), 'no-transaction 표시는 첫 줄에만 쓴다');
       if (concurrent && !markerFirst) line(rel(path), 'CREATE INDEX CONCURRENTLY는 no-transaction 표시 파일에만 쓴다');
       if (markerFirst && (/\bBEGIN\s*;/i.test(sql) || /\bCOMMIT\s*;/i.test(sql))) {

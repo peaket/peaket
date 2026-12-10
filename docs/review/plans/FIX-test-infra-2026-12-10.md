@@ -136,6 +136,7 @@ python -X utf8 tools/doc-check/check_all.py
 | plan | ses_d9fde8adaffemc6YVhsbRYRGuL | deepseek-v4.1-flash | 2026-12-10T22:12:00+09:00 | 2026-12-10T22:45:00+09:00 |
 | test | ses_d9fcb0066ffeoM37O9RPS9RieC | deepseek-v4.1-flash | 2026-12-10T22:52:00+09:00 | 2026-12-10T23:20:00+09:00 |
 | review | ses_d9faee223ffen78nKy09evl7ze | deepseek-v4.1-flash | 2026-12-10T23:20:00+09:00 | 2026-12-10T23:40:00+09:00 |
+| impl | ses_d9fa079c0ffelsJLq5Pw8FM0O4 | deepseek-v4.1-flash | 2026-12-10T23:33:00+09:00 | 2026-12-10T23:44:00+09:00 |
 
 - 시험·리뷰·구현·기록은 시작할 때 자기 줄을 더한다. **시험**: §5 시험 파일, **구현**: 검사기 둘, **기록**: R-1006.
 - 시험 담당은 f021 커밋이 `develop`에 있는지 확인한 뒤 시작하고, 없으면 멈춰 보고한다(도우미 복제 금지).
@@ -209,6 +210,20 @@ python -X utf8 tools/doc-check/check_all.py
 | 안티패턴·범위 | 바뀐 시험에 `skip`·`only`·`retry`·고정 대기·`as any`·`as unknown as`가 없다. f027의 `setTimeout` 폴링은 기존 `untilLeader`이고, e2e의 `sleep`은 기존 import다. 시험 파일과 계획만 바뀌었고 제품·검사기·`package.json`·잠금 파일 변경은 없다. 시험 이름에 `FIXTI` ID가 붙었고 계획 §10의 실패 수·까닭과 다시 돌린 결과가 같다. |
 
 - 지적: 없음(RV 0건). 구현 담당은 고정된 시험을 고치지 않고 검사기 둘과 `start.ts`의 포트 0·`controlPort` 반환을 구현한다. 구현 뒤 ③⑤가 8/8·30/30이 되고 ⑥과 typecheck가 초록인지 확인한다.
+
+## 시험 결과
+
+구현 담당(`ses_d9fa079c0ffelsJLq5Pw8FM0O4`, 2026-12-10T23:33~23:44+09:00, Windows·Node 24.18.0·Docker 29.8.1)이 고정 시험 `8e88627a0` 위에서 계획 §4.3·§4.5·§4.6의 제품·검사기 세 파일만 고쳤다. 시험 파일은 고치지 않았다.
+
+- 바꾼 곳: `services/admission-ctrl/src/start.ts`(제어 포트 `>= 0`·실제 `controlPort` 반환), `tools/ci/iac-check.mjs`(감사 키 정책 Sid별 정확 집합), `tools/ci/migration-check.mjs`(`CREATE UNIQUE INDEX CONCURRENTLY` 인식). `git diff --stat`은 3파일 **68줄 더하기·11줄 빼기**뿐이고 시험·계약·생성물·다른 문서는 바뀌지 않았다.
+- `node --test tools/ci/f027t3-iac.test.mjs` → **8 통과**(8). 새 `FIXTI ③`의 두 변이(Job `kms:ScheduleKeyDeletion` 추가·S3 `kms:DescribeKey` 삭제)가 모두 `RBK-BUCKET`으로 잡힌다.
+- `node --test tools/ci/check-workspace-protocol.test.mjs` → **14 통과**(14).
+- `node --test tools/ci/migration-check.test.mjs` → **30 통과**(30, `FIXTI ⑤` 포함). `node tools/ci/migration-check.mjs check` → **0**.
+- admission 통합(Docker 잠금 `docker-2`, 태그 `lane-fixtest-ports`): f022 **17/17**, f025 **4/4**, f027 **16/16**(CLI·`direct()`·재시작 포함), f021 **26/26**(명시 포트 유지). 전체 `test:integration`은 **9파일 176/176**(116.5초)이다. 계획의 175에 `FIXTI ⑥`의 값 없음 시험 하나가 늘어 176이다.
+- `corepack pnpm exec turbo run typecheck --filter=@peaket/admission-ctrl` → **7 통과**(7), `--filter=@peaket/admission-ctrl --filter=@peaket/queue-svc` → **8 통과**(8).
+- ② `node --check tools/local/e2e/f028-leader-swap.e2e.mjs` → 통과. `kind`·kubectl·클러스터가 없어 e2e는 **미실행**이다(계획 §4.2·§7). 새 `killPath === 'exec'` 단언은 그대로다.
+- `node --check tools/ci/iac-check.mjs`·`tools/ci/migration-check.mjs` → 통과. `corepack pnpm lint` → **통과**(끝 코드 0). `python -X utf8 tools/doc-check/check_all.py` → **오류 0, 경고 26**(모두 이번 변경 밖의 기존 경고).
+- `node tools/ci/roles-check.mjs --base 44256cd33 --head HEAD` → 구현 커밋 뒤 **남은 역할은 기록(R-1006) 하나**다.
 
 ## 감독에게
 

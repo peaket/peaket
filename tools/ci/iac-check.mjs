@@ -624,14 +624,70 @@ export function checkRunbookBreakglass(root = process.cwd()) {
   if (!auditPolicy) {
     add('RBK-BUCKET', moduleFile('main.tf'), '감사 버킷 키 정책 local(audit_key_policy)이 없다');
   } else {
-    if (!/kms:ViaService"?\s*=\s*"s3\.\$\{data\.aws_region\.current\.region\}\.amazonaws\.com"/.test(auditPolicy)) {
-      add('RBK-BUCKET', moduleFile('main.tf'), '감사 키 정책 S3 문의 kms:ViaService가 s3.<지역>.amazonaws.com이 아니다');
+    // FIXTI ③(F-01-11 IR-01): 문장을 Sid별로 나눠 동작·주체를 정확한 집합으로 본다.
+    // "동작이 들어 있는지"만 보면 Job 문장에 kms:ScheduleKeyDeletion을 더하거나 S3 문장에서 kms:DescribeKey를 빼도 통과한다.
+    const expected = [
+      {
+        sid: 'AccountRootAdministersAuditKey',
+        actions: ['kms:*'],
+        principal: /^arn:\$\{local\.partition\}:iam::\$\{(?:local\.account_id|data\.aws_caller_identity\.current\.account_id)\}:root$/,
+        principalLabel: '이 계정 루트(arn:<partition>:iam::<account>:root)',
+      },
+      {
+        sid: 'S3UsesAuditKeyForRunbookAnchor',
+        actions: ['kms:Decrypt', 'kms:DescribeKey', 'kms:Encrypt', 'kms:GenerateDataKey'],
+        principal: /^s3\.amazonaws\.com$/,
+        principalLabel: 's3.amazonaws.com 서비스 주체',
+      },
+      {
+        sid: 'RunbookJobUsesAuditKey',
+        actions: ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey'],
+        principal: /^aws_iam_role\.job$/,
+        principalLabel: 'Job 역할(aws_iam_role.job)',
+      },
+    ];
+    const bySid = new Map();
+    for (const statement of statementsIn(auditPolicy)) {
+      const sid = /\bSid"?\s*[=:]\s*"([^"]+)"/.exec(statement.body)?.[1];
+      if (!sid) {
+        add('RBK-BUCKET', moduleFile('main.tf'), '감사 키 정책 문장에 Sid가 없다');
+        continue;
+      }
+      if (bySid.has(sid)) {
+        add('RBK-BUCKET', moduleFile('main.tf'), `감사 키 정책 Sid가 겹친다: ${sid}`);
+        continue;
+      }
+      bySid.set(sid, statement);
     }
-    if (!/aws_iam_role\.job\.arn/.test(auditPolicy)) {
-      add('RBK-BUCKET', moduleFile('main.tf'), '감사 키 정책에 Job 역할 주체가 없다');
+    const knownSids = new Set(expected.map((e) => e.sid));
+    for (const sid of bySid.keys()) {
+      if (!knownSids.has(sid)) add('RBK-BUCKET', moduleFile('main.tf'), `감사 키 정책에 모르는 Sid가 있다: ${sid}`);
     }
-    for (const action of ['kms:Decrypt', 'kms:GenerateDataKey']) {
-      if (!auditPolicy.includes(action)) add('RBK-BUCKET', moduleFile('main.tf'), `감사 키 정책에 ${action}가 없다`);
+    for (const want of expected) {
+      const statement = bySid.get(want.sid);
+      if (!statement) {
+        add('RBK-BUCKET', moduleFile('main.tf'), `감사 키 정책에 ${want.sid} 문장이 없다`);
+        continue;
+      }
+      if (statement.effect !== 'Allow') {
+        add('RBK-BUCKET', moduleFile('main.tf'), `감사 키 정책 ${want.sid} 문장의 Effect가 Allow가 아니다`);
+      }
+      const actions = kmsActionsIn(statement.body);
+      if (JSON.stringify(actions) !== JSON.stringify(want.actions)) {
+        add('RBK-BUCKET', moduleFile('main.tf'), `감사 키 정책 ${want.sid} 문장의 KMS 동작이 ${want.actions.join('·')}가 아니다: ${actions.join(', ') || '없음'}`);
+      }
+      if (want.sid !== 'AccountRootAdministersAuditKey' && actions.includes('kms:*')) {
+        add('RBK-BUCKET', moduleFile('main.tf'), `감사 키 정책 ${want.sid} 문장에 루트 밖 kms:*가 있다`);
+      }
+      if (!/\bResource"?\s*[=:]\s*"\*"/.test(statement.body)) {
+        add('RBK-BUCKET', moduleFile('main.tf'), `감사 키 정책 ${want.sid} 문장의 Resource가 "*"가 아니다`);
+      }
+      if (statement.principals.length !== 1 || !want.principal.test(statement.principals[0])) {
+        add('RBK-BUCKET', moduleFile('main.tf'), `감사 키 정책 ${want.sid} 문장의 주체가 ${want.principalLabel}가 아니다: ${statement.principals.join(', ') || '없음'}`);
+      }
+      if (want.sid === 'S3UsesAuditKeyForRunbookAnchor' && !/kms:ViaService"?\s*=\s*"s3\.\$\{data\.aws_region\.current\.region\}\.amazonaws\.com"/.test(statement.body)) {
+        add('RBK-BUCKET', moduleFile('main.tf'), '감사 키 정책 S3 문의 kms:ViaService가 s3.<지역>.amazonaws.com이 아니다');
+      }
     }
     if (auditPolicy.includes('kms:Sign')) add('RBK-BUCKET', moduleFile('main.tf'), '감사 키 정책에 kms:Sign이 있다');
   }
