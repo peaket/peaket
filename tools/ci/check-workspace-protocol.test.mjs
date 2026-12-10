@@ -120,10 +120,21 @@ test('git이 추적하지 않는 package.json은 보지 않는다', () => {
 });
 
 // FIXCIOW ①: ops-svc 시험이 상대 경로로 읽는 purchase-svc 환불 사슬이 @peaket/onsale-window에 닿는다면,
-// ops-svc devDependencies에 그 패키지가 workspace:로 선언돼 있어야 turbo ^build가 dist를 먼저 만든다.
+// ops-svc가 그 패키지를 workspace:로 선언해야 turbo ^build가 dist를 먼저 만든다.
 // 선언이 빠지면 ops-svc의 tsc가 상대 경로로 따라간 purchase-svc 원본에서 TS2307을 낸다
 // (docs/review/plans/FIX-ci-onsale-window-2026-12-09.md §3.2·§4.2, ADR-0442 결정 5).
-test('FIXCIOW ① ops-svc 시험이 닿는 @peaket/onsale-window를 devDependencies에 workspace:로 선언한다', () => {
+// FIXTI ④: 선언 자리는 런타임 의존인 dependencies가 정본이다(FIX-train3-2026-12-10 §4.4가 devDependencies에서 옮겼다).
+// devDependencies에 남아 있어도 workspace:일 때만 허용한다(중복 줄 제거는 별도 정리).
+function opsOnsaleWindowProblems(manifest) {
+  const problems = [];
+  const runtime = manifest?.dependencies?.['@peaket/onsale-window'];
+  const dev = manifest?.devDependencies?.['@peaket/onsale-window'];
+  if (runtime !== 'workspace:*') problems.push('dependencies["@peaket/onsale-window"]가 workspace:*가 아니다');
+  if (dev !== undefined && dev !== 'workspace:*') problems.push('devDependencies["@peaket/onsale-window"]가 workspace:*가 아니다');
+  return problems;
+}
+
+test('FIXTI ④ ops-svc 시험이 닿는 @peaket/onsale-window를 dependencies에 workspace:로 선언한다', () => {
   const read = (relative) => readFileSync(join(repoRoot, relative), 'utf8');
   const opsTest = read('services/ops-svc/test/cs-cases-intake.test.ts');
   const adapter = read('services/purchase-svc/src/modules/refund/adapters/http-refund-failure-notice.ts');
@@ -154,11 +165,27 @@ test('FIXCIOW ① ops-svc 시험이 닿는 @peaket/onsale-window를 devDependenc
     '㉯ onsale-deferral이 @peaket/onsale-window를 재수출하지 않는다. 사슬이 짧아졌으면 ㉰의 필요를 다시 정한다.',
   );
 
-  // ㉰ 그 사슬의 끝 패키지를 ops-svc가 workspace:로 선언한다(turbo ^build가 dist를 먼저 빌드한다)
+  // ㉰ 그 사슬의 끝 패키지를 ops-svc가 dependencies에 workspace:로 선언한다(turbo ^build가 dist를 먼저 빌드한다).
+  // dev-only 옛 모양은 dependencies가 없으므로 문제 1개이고, 실제 선언은 문제 0개다.
   const opsPackage = JSON.parse(read('services/ops-svc/package.json'));
+  assert.deepEqual(
+    opsOnsaleWindowProblems(opsPackage),
+    [],
+    '㉰ services/ops-svc/package.json dependencies["@peaket/onsale-window"]가 workspace:*가 아니다. 빠지면 CI typecheck가 TS2307로 깨진다(ADR-0442 결정 5, FIX-train3-2026-12-10 §4.4).',
+  );
+  assert.deepEqual(
+    opsOnsaleWindowProblems({ dependencies: { '@peaket/onsale-window': 'workspace:*' } }),
+    [],
+    '㉰ dependencies만 둔 올바른 모양을 문제로 보면 안 된다(FIXCIOW ①의 정본).',
+  );
   assert.equal(
-    opsPackage.devDependencies?.['@peaket/onsale-window'],
-    'workspace:*',
-    '㉰ services/ops-svc/package.json devDependencies["@peaket/onsale-window"]가 workspace:*가 아니다. 시험만 상대 경로로 쓰므로 devDependencies에 두고, 빠지면 CI typecheck가 TS2307로 깨진다(ADR-0442 결정 5).',
+    opsOnsaleWindowProblems({ devDependencies: { '@peaket/onsale-window': 'workspace:*' } }).length,
+    1,
+    '㉰ dependencies가 빠진 dev-only 옛 모양은 문제 1개여야 한다.',
+  );
+  assert.equal(
+    opsOnsaleWindowProblems({ dependencies: { '@peaket/onsale-window': '^1.0.0' } }).length,
+    1,
+    '㉰ dependencies가 workspace:가 아니면 문제여야 한다.',
   );
 });

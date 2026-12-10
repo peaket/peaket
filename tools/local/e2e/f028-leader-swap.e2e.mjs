@@ -343,6 +343,9 @@ test('F028 ⑦ 리더 SIGKILL: 옛 파드가 사라지고 새 보유자·leaseTr
     }, 60_000);
     killedAt = Date.now();
   }
+  // F-02-8 RV-04: exec 킬이 실패해 force-0 삭제로 폴백하면 측정이 SIGKILL 교체가 아니다(IR-15가 지적한 경합을 재현하지 못한다).
+  // 폴백 분기·로그는 남기되(진단용) 시험은 초록으로 통과시키지 않는다.
+  assert.equal(killPath, 'exec', `exec 킬이 실패해 force-0 삭제로 폴백했다(측정이 SIGKILL 교체가 아니다): ${killError ?? '이유 없음'}`);
   // 두 경로 모두 파드 객체가 gone인지 다시 확인한다(재시작한 같은 이름 파드가 없어야 한다)
   await waitFor('옛 리더 파드 gone', async () => {
     try {

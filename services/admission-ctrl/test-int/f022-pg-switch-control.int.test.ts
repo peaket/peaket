@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { RedisLeaderStore } from '../src/modules/leader/adapters/redis-leader-store.js';
 import { AdmissionLeader, ApplyLeaderControl, type ApplyLeaderControlInput, type Elector } from '../src/modules/leader/index.js';
 import { start, type StartedService } from '../src/start.js';
-import { type ApplyRequest, type ControlClient, controlClient, freePort, status, until } from '../../queue-svc/test-int/control-client.js';
+import { type ApplyRequest, type ControlClient, controlClient, status, until } from '../../queue-svc/test-int/control-client.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
 const POD = 'admission-f022-a';
@@ -31,8 +31,9 @@ beforeAll(async () => {
   valkey = await startValkey();
   redis = await createHotRedis({ url: valkey.url });
   resultDir = await mkdtemp(join(tmpdir(), 'peaket-f022-adm-'));
-  const controlPort = await freePort();
-  svc = await start({
+  // FIXTI ⑥: 제어 포트를 미리 골라 두면 앱·관리·Redis·Nest·Kafka를 지나 gRPC를 열 때까지 그 포트가 비어 있어야 하는데,
+  // 병렬 CI의 다른 프로세스가 먼저 잡아 EADDRINUSE로 파일이 통째 실패했다. 0으로 맡기고 start()가 돌려준 실제 포트를 쓴다.
+  const started = await start({
     env: {
       PEAKET_ENV: 'ci',
       PEAKET_POD: POD,
@@ -40,15 +41,19 @@ beforeAll(async () => {
       PEAKET_QUEUE_REDIS_URL: valkey.url,
       PEAKET_BATCH_RESULT_DIR: resultDir,
       PEAKET_TEST_BATCH_RANDOMNESS: Buffer.alloc(32, 5).toString('base64'),
-      PEAKET_ADMISSION_CONTROL_GRPC_PORT: String(controlPort),
+      PEAKET_ADMISSION_CONTROL_GRPC_PORT: '0',
       PEAKET_CONTROL_GRPC_HOST: '127.0.0.1',
-      PORT: String(await freePort()),
-      PEAKET_MANAGEMENT_PORT: String(await freePort()),
+      PORT: '0',
+      PEAKET_MANAGEMENT_PORT: '0',
       PEAKET_LOG_PSEUDONYM_KEY: Buffer.alloc(32, 7).toString('base64'),
       PEAKET_LOG_LEVEL: 'fatal',
     },
     logDestination: new Writable({ write: (_c, _e, cb) => cb() }),
   });
+  svc = started;
+  const controlPort = started.controlPort;
+  if (controlPort === undefined) throw new Error('포트 0으로 시작했는데 start()가 실제 제어 포트를 돌려주지 않았다(FIXTI ⑥, F-02-2)');
+  expect(controlPort).toBeGreaterThan(0);
   control = controlClient(`127.0.0.1:${controlPort}`);
   const probe = randomUUID();
   let v = 1;

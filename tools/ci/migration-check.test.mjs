@@ -80,6 +80,24 @@ test('D-T9 표시 없는 파일의 CREATE INDEX CONCURRENTLY를 막는다', () =
   assert.match(result.stdout + result.stderr, /CONCURRENTLY|no-transaction/);
 });
 
+// FIXTI ⑤: `CREATE UNIQUE INDEX CONCURRENTLY`도 트랜잭션 밖에서만 돌 수 있다. 검사기가 UNIQUE 갈래를 놓치면
+// 표시 없는 파일이 통과해 실제 마이그레이션이 트랜잭션 안에서 실패한다(0063·0064가 UNIQUE 동시 색인을 쓴다).
+test('FIXTI ⑤ 표시 없는 CREATE UNIQUE INDEX CONCURRENTLY를 막고, 표시가 첫 줄이면 통과하며 DROP INDEX CONCURRENTLY는 계속 막는다', () => {
+  const missing = migrationRoot({ '0000_a.sql': 'CREATE UNIQUE INDEX CONCURRENTLY a_idx ON a (id);' });
+  const blocked = run(['check', '--root', missing]);
+  assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+  assert.match(blocked.stdout + blocked.stderr, /CONCURRENTLY|no-transaction/);
+
+  const marked = migrationRoot({ '0000_a.sql': '-- peaket:no-transaction\nCREATE UNIQUE INDEX CONCURRENTLY a_idx ON a (id);' });
+  const ok = run(['check', '--root', marked]);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+
+  const drop = migrationRoot({ '0000_a.sql': 'DROP INDEX CONCURRENTLY a_idx;' });
+  const dropped = run(['check', '--root', drop]);
+  assert.equal(dropped.status, 1, dropped.stdout + dropped.stderr);
+  assert.match(dropped.stdout + dropped.stderr, /CONCURRENTLY|no-transaction/);
+});
+
 test('D-T9 표시 파일 안의 BEGIN·COMMIT을 막는다', () => {
   const root = migrationRoot({
     '0000_a.sql': '-- peaket:no-transaction\nBEGIN;\nCREATE INDEX CONCURRENTLY a_idx ON a (id);\nCOMMIT;',
@@ -549,7 +567,7 @@ test('CIFIXF5 ① 0063_ops_alert_record.sql은 첫 줄이 -- peaket:no-transacti
 });
 
 // ---- FIXT3 ① FIX-train3-2026-12-10: 0064도 0063과 같은 실행 방식(첫 줄 표시·동시 색인·문장 하나) ----
-// 검사기 `check`의 concurrent 정규식은 `CREATE INDEX CONCURRENTLY`만 찾고 UNIQUE 갈래는 찾지 못한다(고치지 않고 둔다).
+// 검사기 `check`의 concurrent 정규식은 FIXTI ⑤에서 UNIQUE 갈래까지 넓혔다(위 `CREATE UNIQUE INDEX CONCURRENTLY` 시험).
 // 0064는 새 정적 사례가 직접 첫 줄 표시와 색인 둘의 CONCURRENTLY, breakpoint 덩이마다 색인 하나를 본다.
 const OPS_FRAUD_GRAPH_NODE_0064 = join(REPO, 'services', 'ops-svc', 'migrations', '0064_fraud_graph_node.sql');
 

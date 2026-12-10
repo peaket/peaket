@@ -665,6 +665,31 @@ test('F027K ① 앵커 버킷은 고객 관리 감사 키(alias/<name_prefix>-au
   );
 });
 
+// ---- FIXTI ③ F-01-11 IR-01: 감사 키 정책 문장을 Sid별 동작 집합까지 본다 ----
+// 지금 검사기는 audit_key_policy에 kms:Decrypt·kms:GenerateDataKey가 "있는지"만 보므로,
+// Job 문장에 kms:ScheduleKeyDeletion을 더해도, S3 문장에서 kms:DescribeKey를 빼도 통과한다.
+// 문장을 Sid별로 나눠 정확한 동작 집합을 보게 되면 두 변이 모두 RBK-BUCKET이어야 한다.
+test('FIXTI ③ 감사 키 정책은 Sid별 문장의 동작 집합을 정확히 보고, Job 문장의 추가 동작과 S3 문장의 빠진 동작을 RBK-BUCKET으로 막는다', async () => {
+  const { checkRunbookBreakglass } = await checker();
+  assertClean(checkRunbookBreakglass(REPO));
+
+  const mutatedJob = tempTree();
+  assertClean(checkRunbookBreakglass(mutatedJob));
+  mutateSection(
+    mutatedJob,
+    `${MODULE}/main.tf`,
+    'Sid    = "RunbookJobUsesAuditKey"',
+    /"kms:GenerateDataKey",\n/,
+    '"kms:GenerateDataKey",\n          "kms:ScheduleKeyDeletion",\n',
+  );
+  assertHasCode(checkRunbookBreakglass(mutatedJob), 'RBK-BUCKET');
+
+  const mutatedS3 = tempTree();
+  assertClean(checkRunbookBreakglass(mutatedS3));
+  mutateSection(mutatedS3, `${MODULE}/main.tf`, 'Sid    = "S3UsesAuditKeyForRunbookAnchor"', /^ *"kms:DescribeKey",\n/m, '');
+  assertHasCode(checkRunbookBreakglass(mutatedS3), 'RBK-BUCKET');
+});
+
 // ===================== ⑪ 앵커 버킷·정책 =====================
 
 test('F027T3 ⑪ 앵커 버킷은 Object Lock COMPLIANCE 7년·버전 관리·공개 차단·BucketOwnerEnforced이고 정책이 TLS 아닌 요청과 삭제를 거부하며 Allow는 Job 역할 하나다', async () => {

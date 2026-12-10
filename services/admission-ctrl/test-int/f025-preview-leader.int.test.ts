@@ -16,7 +16,7 @@ import { Writable } from 'node:stream';
 import { createHotRedis, type HotRedis } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { start, type StartedService } from '../src/start.js';
-import { freePort, status } from '../../queue-svc/test-int/control-client.js';
+import { status } from '../../queue-svc/test-int/control-client.js';
 import { type PreviewClient, previewClient } from '../../queue-svc/test-int/preview-client.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
@@ -59,8 +59,8 @@ beforeAll(async () => {
   await cmd(['ZADD', k.events, String(startedAt + 2 * DAY), E]);
   await cmd(['ZADD', k.slots(E), ...Array.from({ length: SLOTS }, (_, i) => [String(startedAt + HOUR), `slot-${i}`]).flat()]);
   await cmd(['ZADD', k.soon(E), ...Array.from({ length: SOON }, (_, i) => [String(startedAt + HOUR), `soon-${i}`]).flat()]);
-  const controlPort = await freePort();
-  svc = await start({
+  // FIXTI ⑥: 제어 포트는 0으로 맡기고 start()가 돌려준 실제 포트를 쓴다(앱·관리 포트도 OS에 맡긴다).
+  const started = await start({
     env: {
       PEAKET_ENV: 'ci',
       PEAKET_POD: POD,
@@ -68,15 +68,19 @@ beforeAll(async () => {
       PEAKET_QUEUE_REDIS_URL: valkey.url,
       PEAKET_BATCH_RESULT_DIR: resultDir,
       PEAKET_TEST_BATCH_RANDOMNESS: Buffer.alloc(32, 5).toString('base64'),
-      PEAKET_ADMISSION_CONTROL_GRPC_PORT: String(controlPort),
+      PEAKET_ADMISSION_CONTROL_GRPC_PORT: '0',
       PEAKET_CONTROL_GRPC_HOST: '127.0.0.1',
-      PORT: String(await freePort()),
-      PEAKET_MANAGEMENT_PORT: String(await freePort()),
+      PORT: '0',
+      PEAKET_MANAGEMENT_PORT: '0',
       PEAKET_LOG_PSEUDONYM_KEY: Buffer.alloc(32, 7).toString('base64'),
       PEAKET_LOG_LEVEL: 'fatal',
     },
     logDestination: new Writable({ write: (_c, _e, cb) => cb() }),
   });
+  svc = started;
+  const controlPort = started.controlPort;
+  if (controlPort === undefined) throw new Error('포트 0으로 시작했는데 start()가 실제 제어 포트를 돌려주지 않았다(FIXTI ⑥, F-02-5)');
+  expect(controlPort).toBeGreaterThan(0);
   client = previewClient(`127.0.0.1:${controlPort}`);
 }, 180_000);
 
@@ -160,3 +164,30 @@ describe('C-T6 ① admission-ctrl PreviewControl 센 값 = 같은 시각 대기�
     await expect(client.preview({ scope: E, kind: 'CONTROL_KIND_SALE_PAUSE', keys: ['waiting'] })).rejects.toMatchObject({ code: status.UNIMPLEMENTED });
   });
 });
+
+// FIXTI ⑥: 값이 없으면 제어 gRPC를 열지 않는다. 포트 0(위 beforeAll)과 구분해야 하므로 missing은 controlPort가 undefined다.
+test('FIXTI ⑥ PEAKET_ADMISSION_CONTROL_GRPC_PORT가 없으면 start()는 controlPort를 돌려주지 않는다(제어 gRPC를 열지 않는다)', async () => {
+  const noControlDir = await mkdtemp(join(tmpdir(), 'peaket-f025-none-'));
+  const noControl = await start({
+    env: {
+      PEAKET_ENV: 'ci',
+      PEAKET_POD: `${POD}-none`,
+      HOSTNAME: `${POD}-none`,
+      PEAKET_QUEUE_REDIS_URL: valkey.url,
+      PEAKET_BATCH_RESULT_DIR: noControlDir,
+      PEAKET_TEST_BATCH_RANDOMNESS: Buffer.alloc(32, 5).toString('base64'),
+      PEAKET_CONTROL_GRPC_HOST: '127.0.0.1',
+      PORT: '0',
+      PEAKET_MANAGEMENT_PORT: '0',
+      PEAKET_LOG_PSEUDONYM_KEY: Buffer.alloc(32, 7).toString('base64'),
+      PEAKET_LOG_LEVEL: 'fatal',
+    },
+    logDestination: new Writable({ write: (_c, _e, cb) => cb() }),
+  });
+  try {
+    expect(noControl.controlPort).toBeUndefined();
+  } finally {
+    await noControl.close();
+    await rm(noControlDir, { recursive: true, force: true });
+  }
+}, 180_000);

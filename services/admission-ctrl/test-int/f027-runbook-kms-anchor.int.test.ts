@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { GrpcRunbookControlTransport, type RunbookControlRequest } from '../src/modules/runbook/index.js';
 import { runRunbookCliMain } from '../src/runbook-cli-main.js';
 import { type StartedService, start } from '../src/start.js';
-import { controlClient, freePort, status } from '../../queue-svc/test-int/control-client.js';
+import { controlClient, status } from '../../queue-svc/test-int/control-client.js';
 import {
   AWS_CREDENTIALS,
   AWS_REGION,
@@ -109,7 +109,7 @@ let admissionPort: number;
 let redis: HotRedis;
 const logs = new LogLines();
 
-function admissionEnv(port: number): Record<string, string | undefined> {
+function admissionEnv(controlPort: string): Record<string, string | undefined> {
   return {
     PEAKET_ENV: 'ci',
     PEAKET_POD: 'admission-f027-local',
@@ -120,7 +120,7 @@ function admissionEnv(port: number): Record<string, string | undefined> {
     PEAKET_QUEUE_REDIS_URL: valkey.url,
     PEAKET_BATCH_RESULT_DIR: join(dir, 'batch'),
     PEAKET_TEST_BATCH_RANDOMNESS: Buffer.alloc(32, 5).toString('base64'),
-    PEAKET_ADMISSION_CONTROL_GRPC_PORT: String(port),
+    PEAKET_ADMISSION_CONTROL_GRPC_PORT: controlPort,
     PEAKET_RUNBOOK_COMMANDER_KEYS: keys.listJson,
   };
 }
@@ -233,11 +233,18 @@ async function direct(address: string, request: RunbookControlRequest): Promise<
   }
 }
 
-async function startAdmission(port: number): Promise<StartedService> {
+async function startAdmission(): Promise<StartedService> {
+  // FIXTI ⑥: 제어 포트를 미리 고르지 않고 0으로 맡긴 뒤 start()가 돌려준 실제 포트로 붙는다(앱·관리 포트도 OS에 맡긴다).
   const started = await start({
-    env: { ...admissionEnv(port), PORT: String(await freePort()), PEAKET_MANAGEMENT_PORT: String(await freePort()) },
+    env: { ...admissionEnv('0'), PORT: '0', PEAKET_MANAGEMENT_PORT: '0' },
     logDestination: logs,
   });
+  const port = started.controlPort;
+  if (port === undefined) {
+    await started.close().catch(() => undefined);
+    throw new Error('포트 0으로 시작했는데 start()가 실제 제어 포트를 돌려주지 않았다(FIXTI ⑥, F-02-7)');
+  }
+  admissionPort = port;
   const probe = controlClient(`127.0.0.1:${port}`);
   let version = 1;
   try {
@@ -272,9 +279,8 @@ beforeAll(async () => {
   await Promise.all([createAuditBucket(moto.endpoint, BUCKET), createAuditBucket(moto.endpoint, EMPTY_BUCKET), createAuditBucket(moto.endpoint, CONFLICT_BUCKET)]);
   relay = await startS3Relay(moto.endpoint);
   dir = await mkdtemp(join(tmpdir(), 'peaket-f027-local-'));
-  admissionPort = await freePort();
   redis = await createHotRedis({ url: valkey.url });
-  admission = await startAdmission(admissionPort);
+  admission = await startAdmission();
 }, 300_000);
 
 afterAll(async () => {
@@ -756,7 +762,7 @@ describe('F-02-7-local moto KMS·S3·Valkey 실제 받는 쪽', () => {
     expect(Number(resumed.admitRev)).toBeGreaterThan(Number(paused.admitRev));
 
     await admission.close();
-    admission = await startAdmission(admissionPort);
+    admission = await startAdmission();
 
     const replayOld = await direct(`127.0.0.1:${admissionPort}`, requestOf(await readBundle(pausePath)));
     expect(replayOld).toMatchObject({ ok: true, appliedVersion: Number(resumed.admitRev) });
