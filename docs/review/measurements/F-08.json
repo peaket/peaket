@@ -1,0 +1,365 @@
+{
+  "batch": "F-08-measurements",
+  "window": {
+    "id": "2026-12-11-f08-window",
+    "openedAt": "2026-12-11T02:00:00+09:00",
+    "base": "b3407e07e",
+    "branch": "measure/f08-window-2026-12-11",
+    "ownerDecision": "A-7 측정 창 재개(소유자 결정 2026-12-10, 감독 전달)",
+    "status": "open",
+    "plan": "docs/review/plans/F-08-measurements-window-2026-12-11.md"
+  },
+  "entryChecks": {
+    "r955": {
+      "lane4DemoStopped": true,
+      "ticketingStopped": true,
+      "codeLanesIdle": true,
+      "evidence": "docker ps 실행 중 0개, docker ps -a 전부 Exited, kind get clusters 결과 없음, docker/docker-2 잠금 빔, pause 없음"
+    },
+    "host": {
+      "checkedAt": "2026-12-11T02:02:00+09:00",
+      "cpuSamples": 12,
+      "cpuSampleIntervalS": 5,
+      "cpuMedianPct": 9.2,
+      "cpuP95Pct": 12.2,
+      "cpuMaxPct": 12.2,
+      "freeRamGb": 19.3,
+      "totalRamGb": 31.7,
+      "diskDFreeGb": 67.9,
+      "diskCFreeGb": 152.6
+    },
+    "docker": {
+      "version": "29.8.1",
+      "cpus": 32,
+      "memoryBytes": 25194864640
+    },
+    "lock": {
+      "docker": "free",
+      "docker2": "free",
+      "pause": false,
+      "queue": "empty"
+    },
+    "tools": {
+      "kind": "v0.33.0",
+      "kubectl": "v1.35.8",
+      "helm": "v3.22.1",
+      "verifiedBy": "node tools/local/tools.mjs kind kubectl helm"
+    },
+    "harnessTests": {
+      "loadtest": {
+        "command": "node --test loadtest/test/f048-hot.test.mjs loadtest/test/f085-soak.test.mjs loadtest/test/f086-gameday.test.mjs loadtest/test/f0812-gameday-local.test.mjs loadtest/test/f0813-recovery.test.mjs",
+        "tests": 58,
+        "pass": 58,
+        "fail": 0
+      },
+      "webChecksMeasurement": {
+        "command": "node --test scanner-k10/k10-lib.test.mjs scanner-k10/k10-schedule.test.mjs scanner-k10/k10-contract.test.mjs seats/lab-judge.test.mjs seats/net-transfer.test.mjs seats/configs.test.mjs",
+        "tests": 66,
+        "pass": 66,
+        "fail": 0
+      },
+      "webChecksFull": {
+        "command": "corepack pnpm test",
+        "result": "pass",
+        "tests": 186,
+        "pass": 186,
+        "fail": 0,
+        "detail": "저장소 뿌리에서 pnpm install --frozen-lockfile을 한 뒤 다시 돌린 값이다"
+      }
+    }
+  },
+  "preflightRuns": [
+    {
+      "id": "2026-12-11-preflight-cluster-up",
+      "at": "2026-12-11T02:04:00+09:00",
+      "item": "kind 무대 점검",
+      "command": "PEAKET_CLUSTER=lane-measure-f08 node tools/local/cluster.mjs up",
+      "result": "성공",
+      "valid": true,
+      "evidence": ".cache/cluster-up.log"
+    },
+    {
+      "id": "2026-12-11-preflight-observability",
+      "at": "2026-12-11T02:06:00+09:00",
+      "item": "관측 최소 점검",
+      "command": "PEAKET_CLUSTER=lane-measure-f08 node tools/local/cluster.mjs observability",
+      "result": "성공(Prometheus·Grafana 준비)",
+      "valid": true,
+      "evidence": ".cache/cluster-obs.log"
+    },
+    {
+      "id": "2026-12-11-preflight-v1-fail",
+      "at": "2026-12-11T02:07:00+09:00",
+      "item": "v1 무대 점검",
+      "command": "PEAKET_CLUSTER=lane-measure-f08 node tools/local/cluster.mjs v1 --redis-tls on --replicas 3 --cpus 1 --memory-mi 2048",
+      "result": "실패: PATH에 openssl 없음",
+      "valid": false,
+      "evidence": ".cache/cluster-v1.log"
+    },
+    {
+      "id": "2026-12-11-preflight-v1-ok",
+      "at": "2026-12-11T02:22:00+09:00",
+      "item": "v1 무대 점검(재시도)",
+      "command": "PATH에 Git usr/bin 추가 뒤 같은 명령",
+      "result": "성공: 합본 3복제·릴레이·PostgreSQL·Valkey·Kafka 9토픽·마이그레이션·nginx 캐시, 파드 12개 1/1 Running",
+      "valid": true,
+      "evidence": ".cache/cluster-v1-r2.log, .cache/v1-pods.log"
+    },
+    {
+      "id": "2026-12-11-preflight-k1-500",
+      "at": "2026-12-11T02:27:00+09:00",
+      "item": "K1 500명 도구 점검(공식 아님)",
+      "command": "node loadtest/run.mjs v1 queue --users 500 --entry-rate 100 --admit-per-second 10 --warm 10 --main 20 --cpus 1 --memory-mi 512 --generators 1",
+      "result": "유효(도구 점검): dropped 0, VU 102, status 12001건 p99 6.5ms, admission 200건 p99 56.2ms, 실패 0",
+      "valid": true,
+      "metrics": {
+        "dropped": 0,
+        "vusMax": 102,
+        "statusCount": 12001,
+        "statusP99Ms": 6.5,
+        "admissionCount": 200,
+        "admissionP99Ms": 56.2,
+        "failures": 0
+      },
+      "evidence": ".cache/peaket-f08-preflight/k1-500-smoke/"
+    },
+    {
+      "id": "2026-12-11-preflight-k1-1000-g1",
+      "at": "2026-12-11T02:30:00+09:00",
+      "item": "K1 1000명 도구 점검(공식 아님)",
+      "command": "node loadtest/run.mjs v1 queue --users 1000 --entry-rate 500 --admit-per-second 28 --warm 10 --main 30 --cpus 1 --memory-mi 512 --generators 1",
+      "result": "무효(도구 점검): dropped 648, VU 최대 154",
+      "valid": false,
+      "metrics": {
+        "dropped": 648,
+        "vusMax": 154
+      },
+      "evidence": ".cache/peaket-f08-preflight/k1-1k-smoke/"
+    },
+    {
+      "id": "2026-12-11-preflight-k1-1000-g3",
+      "at": "2026-12-11T02:32:00+09:00",
+      "item": "K1 1000명 도구 점검(공식 아님)",
+      "command": "같은 실행 --generators 3",
+      "result": "무효(도구 점검): dropped 706, VU 최대 461, 발생기 셋이 각각 236·232·238 dropped",
+      "valid": false,
+      "metrics": {
+        "dropped": 706,
+        "vusMax": 461
+      },
+      "evidence": ".cache/peaket-f08-preflight/k1-1k-smoke-g3/"
+    },
+    {
+      "id": "2026-12-11-preflight-k2",
+      "at": "2026-12-11T02:33:00+09:00",
+      "item": "K2 인기 좌석 도구 점검(공식 아님)",
+      "command": "node loadtest/run.mjs v1 seat-hold --users 500 --rate 200 --mode hot --hot-count 1 --keep --warm 10 --main 20 --cpus 1 --memory-mi 512 --generators 1",
+      "result": "유효(도구 점검): hold 4001건 p99 17.5ms, dropped 0, 실패 0",
+      "valid": true,
+      "metrics": {
+        "holdCount": 4001,
+        "holdP99Ms": 17.5,
+        "dropped": 0,
+        "failures": 0
+      },
+      "evidence": ".cache/peaket-f08-preflight/k2-smoke/"
+    },
+    {
+      "id": "2026-12-11-preflight-k7",
+      "at": "2026-12-11T02:35:00+09:00",
+      "item": "K7 결제 도구 점검(공식 아님)",
+      "command": "node loadtest/run.mjs v1 payment --users 1000 --rate 20 --warm 10 --main 20 --cpus 1 --memory-mi 512 --generators 1",
+      "result": "무효(도구 점검): dropped 1, 시나리오 오류 1, payment p99 992.9ms, payment_status p99 3169.5ms, 503 0",
+      "valid": false,
+      "metrics": {
+        "dropped": 1,
+        "scenarioErrors": 1,
+        "paymentP99Ms": 992.9,
+        "paymentStatusP99Ms": 3169.5,
+        "s503": 0
+      },
+      "evidence": ".cache/peaket-f08-preflight/k7-smoke/"
+    },
+    {
+      "id": "2026-12-11-preflight-cleanup",
+      "at": "2026-12-11T02:38:00+09:00",
+      "item": "정리",
+      "command": "cluster.mjs v1-down → cluster.mjs down → lock.sh drop docker lane-measure-f08",
+      "result": "컨테이너 0, kind 클러스터 0, 잠금 빔",
+      "valid": true,
+      "evidence": ".cache/cluster-v1-down.log, .cache/cluster-down.log"
+    }
+  ],
+  "items": [
+    {
+      "id": "F-08-1-T2",
+      "feature": "F-08-1",
+      "status": "blocked",
+      "blockedBy": "F-08-1-t1",
+      "command": "cd tools/web-checks && PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab",
+      "reps": "모드마다 20회",
+      "verdict": "pending",
+      "evidence": "tools/web-checks/reports/seats-lab/, docs/review/measurements/F-08-1.md, docs/perf-ledger/runs/<실행 ID>/",
+      "notes": "랩의 미리 받기 단계와 캐시 헤더가 아직 없다. 빈 캐시 2026-12-08 값(첫 그림 p75 1,525ms)은 최악의 경우 참고로만 둔다."
+    },
+    {
+      "id": "F-05-9-T2",
+      "feature": "F-05-9",
+      "status": "blocked",
+      "blockedBy": "F-05-9-t2-t1",
+      "command": "K10_MEASURE=1 K10_RUN_ID=<ID> K10_RUN_TOKEN=<토큰> pnpm exec playwright test -c playwright.scanner-k10.config.mjs --grep \"O-T40\"",
+      "reps": "O-T40 (a) 3회",
+      "verdict": "pending",
+      "evidence": "tools/web-checks/reports/scanner-k10.junit.xml, .cache/k10/<실행 ID>/, docs/review/measurements/F-05-9-k10.md, docs/perf-ledger/runs/<실행 ID>/",
+      "notes": "대역 API에 PUT /v1/scanner/queue-reports/{eventId}(F-05-12)가 없다. 유효한 150ms 미달은 미달(받아들임)으로 적는다(ADR-0446)."
+    },
+    {
+      "id": "F-04-8-S4",
+      "feature": "F-04-8",
+      "status": "blocked",
+      "blockedBy": "F-04-8-segv",
+      "command": "node loadtest/analytics/run.mjs hot --hot-rate 4500 --duration 1800 --background-events 11 --partitions 12 --workers 2 --out .cache/f048/<실행 ID>",
+      "reps": "1회(무효면 1회 더)",
+      "verdict": "pending",
+      "evidence": ".cache/f048/<실행 ID>/, docs/review/measurements/F-04-8.md",
+      "notes": "간헐 세그폴트(종료 코드 139)와 호스트 포화를 먼저 고친다. 호스트 CPU p95 80% 초과는 무효."
+    },
+    {
+      "id": "F-08-4",
+      "feature": "F-08-4",
+      "status": "pending",
+      "blockedBy": null,
+      "command": "node loadtest/run.mjs v1 ordering --cell <hybrid·fifo·prequeue> --users 100000 --out <폴더>",
+      "reps": "셀마다 3회",
+      "verdict": "pending",
+      "evidence": "docs/review/measurements/F-08-4-ordering.md(예정), docs/perf-ledger/runs/<실행 ID>/",
+      "notes": "v1 복제 3·CPU 1·메모리 2048MiB. 약 4시간."
+    },
+    {
+      "id": "F-08-8",
+      "feature": "F-08-8",
+      "status": "pending",
+      "blockedBy": null,
+      "command": "node loadtest/run.mjs v1 queue|seat-hold|payment ... --invariants",
+      "reps": "조건마다 3회",
+      "verdict": "pending",
+      "evidence": "docs/review/measurements/F-08-8-after.md, docs/perf-ledger/runs/<실행 ID>/",
+      "notes": "A/A 두 쌍 → K2 → K1 1천·1만·10만 → K7 ① 3회 → K7 ② 3회(회마다 새 클러스터). K1 1,000명 점검의 발생기 VU 상한은 계획 F-08-8 §6.1의 calibrate로 보정한다(코드 고침 아님). 약 5~6시간."
+    },
+    {
+      "id": "F-08-2",
+      "feature": "F-08-2",
+      "status": "pending",
+      "blockedBy": null,
+      "command": "node loadtest/run.mjs v1 entry-steps ...",
+      "reps": "단계별",
+      "verdict": "pending",
+      "evidence": "docs/review/measurements/F-08-2-msr020.md, docs/perf-ledger/runs/<실행 ID>/",
+      "notes": "queue-svc 단일 무대. 약 7시간."
+    },
+    {
+      "id": "F-08-9",
+      "feature": "F-08-9",
+      "status": "pending",
+      "blockedBy": null,
+      "command": "node loadtest/run.mjs v1 relay-fault|payment-fault|search ...",
+      "reps": "조건마다 3회",
+      "verdict": "pending",
+      "evidence": "docs/review/measurements/(기능 계획이 정한 파일), docs/perf-ledger/runs/<실행 ID>/",
+      "notes": "약 6~8시간. F-08-4·8·2 뒤에 한다."
+    },
+    {
+      "id": "F-08-10",
+      "feature": "F-08-10",
+      "status": "pending",
+      "blockedBy": null,
+      "command": "node loadtest/run.mjs v1 compare --config bundle|by-role --entry 100|120 ...",
+      "reps": "3회",
+      "verdict": "pending",
+      "evidence": "docs/review/measurements/(기능 계획이 정한 파일), docs/perf-ledger/runs/<실행 ID>/",
+      "notes": "약 8~10시간. (다) 10개 서비스는 미측정."
+    },
+    {
+      "id": "F-08-12",
+      "feature": "F-08-12",
+      "status": "next-window",
+      "blockedBy": null,
+      "command": "node loadtest/run.mjs v1 gameday-local --window 3a|3b|3c ...",
+      "reps": "14종",
+      "verdict": "pending",
+      "evidence": "docs/review/measurements/F-08-12-gameday-local.md(예정)",
+      "notes": "약 21시간. 이 창(5일)에는 F-08-5와 겹쳐 넣지 않는다."
+    },
+    {
+      "id": "F-08-13",
+      "feature": "F-08-13",
+      "status": "next-window",
+      "blockedBy": null,
+      "command": "node loadtest/run.mjs v1 gameday-recovery --window 3d~3f ...",
+      "reps": "6종+3종",
+      "verdict": "pending",
+      "evidence": "docs/review/measurements/F-08-13-recovery.md(예정)",
+      "notes": "약 18시간. 다음 창."
+    },
+    {
+      "id": "F-08-6",
+      "feature": "F-08-6",
+      "status": "next-window",
+      "blockedBy": null,
+      "command": "node loadtest/run.mjs v1 gameday --window 4d~4g ...",
+      "reps": "33종",
+      "verdict": "pending",
+      "evidence": "docs/review/measurements/F-08-6-gameday.md(예정)",
+      "notes": "약 20시간+. F-08-12/13 뒤 다음 창."
+    },
+    {
+      "id": "F-08-5",
+      "feature": "F-08-5",
+      "status": "blocked",
+      "blockedBy": "F-08-5-soak-t1",
+      "command": "node loadtest/run.mjs v1 soak --phase 4a|4b|4c --target <대상> ...",
+      "reps": "5대상 6시간 + 누수 판 6시간",
+      "verdict": "pending",
+      "evidence": "docs/review/measurements/F-08-5-soak.md, docs/perf-ledger/runs/<실행 ID>/",
+      "notes": "약 40시간 40분. 오늘 시작하지 않았다. 6시간 purchase 코호트 회전·발생기 메모리·queue main 집계를 먼저 고친다."
+    }
+  ],
+  "soak": {
+    "phases": [
+      {
+        "phase": "4a",
+        "targets": ["queue-svc", "purchase-svc"],
+        "status": "pending",
+        "estimated": "13시간 40분"
+      },
+      {
+        "phase": "4b",
+        "targets": ["payment-svc", "realtime-gw"],
+        "status": "pending",
+        "estimated": "13시간 30분"
+      },
+      {
+        "phase": "4c",
+        "targets": ["outbox-relay", "purchase-svc-leak"],
+        "status": "pending",
+        "estimated": "13시간 30분"
+      }
+    ],
+    "report": {
+      "status": "pending",
+      "estimated": "2시간"
+    }
+  },
+  "cleanup": {
+    "at": "2026-12-11T02:38:00+09:00",
+    "containers": 0,
+    "kindClusters": 0,
+    "lock": "free",
+    "hostCpuCheckedAt": "2026-12-11T02:46:36+09:00",
+    "hostCpuSamples": 12,
+    "hostCpuMedianPct": 6.2,
+    "hostCpuP95Pct": 7.9,
+    "hostCpuMaxPct": 7.9,
+    "freeRamGb": 22.0
+  }
+}

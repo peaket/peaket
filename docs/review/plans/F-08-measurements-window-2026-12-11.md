@@ -1,0 +1,316 @@
+# 계획: F-08 측정 창 재개(2026-12-11) — R-955 조건에서 F-08-1 T2·F-05-9 T2·F-04-8 S4·kind 행·F-08-5를 다시 연다
+
+- **묶음**: `F-08-measurements`(계획·측정 문서만, 구간 `SEG-040`). 측정 도구 고침(T1)과 40시간 장시간 시험의 도구 고침은 다른 코드 묶음 몫이다. 이 파일은 그 차례·조건·명령·판정·산출물을 미리 못박는 계획이고, 규범이 아니다. 정본과 다르면 정본이 이긴다.
+- **가지·폴더**: 가지 `measure/f08-window-2026-12-11`, 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-measure-f08`, 기준 커밋 `b3407e07e`(2026-12-10 `develop`). 이 계획 커밋만 이 가지에 쌓고 푸시하지 않는다.
+- **소유자 결정**: A-7 "측정 창 재개"(2026-12-10 소유자 결정, 감독 전달). 소유자는 `lane4-demo`·ticketing·코드 갈래를 멈추고 R-955의 조건에서 측정 창을 다시 열기로 했다. R-955의 다시 시작 조건 셋은 `docs/progress-archive.md` R-955, 정본 결정 둘은 [ADR-0446](../../adr/0446-seatmap-lab-warm-cache-and-o-t40-accept-miss.md)에 있다.
+- **상태**: 2026-12-11 02:00~02:50 KST에 창을 열고 진입 점검·kind 무대 점검·도구 점검용 소규모 실행까지 했다. **공식 판정 측정은 아직 하나도 하지 않았다.** F-08-1·F-05-9·F-04-8의 T1 고침이 아직 이 트리에 없어서다(§2.5). 40시간 장시간 시험은 시작하지 않았다.
+- **쉬운 말**:
+  - **T1**은 "측정 도구를 정본 조건대로 고치는 일"이고, **T2**는 "고친 도구로 실제 값을 재는 일"이다.
+  - **F-08-1 T2**는 좌석 화면을 20번 열어 '대기실을 통과한 뒤 첫 그림'·조작 반응(INP)·긴 작업을 재는 일이다. 판정 조건은 대기 중 미리 받은 캐시다(ADR-0446).
+  - **F-05-9 T2**는 스캐너에 2초마다 QR을 대며 온라인·오프라인을 오갈 때 판정이 150ms 안에 끝나는지 3회 재는 일이다. 유효한 미달은 '미달(받아들임)'으로 적는다(ADR-0446).
+  - **F-04-8 S4**는 인기 회차 하나에 좌석·주문이 몰릴 때 관제 표가 5초 [가정] 안에 따라오는지 30분 재는 일이다.
+  - **kind 행**은 이 PC의 kind 클러스터에 v1 합본·데모 무대를 올려 재는 측정이다. **F-08-5**는 서비스 다섯을 하나씩 6시간씩 오래 켜 두고 메모리·파일 핸들·DB 연결이 새는지 보는 장시간 시험이다(약 40시간 40분).
+
+## 1. 목표와 비목표
+
+### 1.1 목표
+
+1. R-955의 차례대로 측정 창을 다시 열고, 항목마다 **실제 실행·유효/무효·판정·증거 경로**를 남긴다.
+2. 공식 측정 전에 막는 T1 고침 셋을 정확한 수용 기준과 함께 다른 묶음에 넘긴다(§3.1).
+3. 이 창의 모든 실행을 `docs/review/measurements/F-08.json` 한 파일에 같은 꼴로 남긴다(§7).
+4. 40시간 장시간 시험을 **거짓 없이** 4a·4b·4c 세 밤으로 나눠 잰다(§3.6·§5). 오늘은 시작하지 않는다.
+5. 끝나면 Docker 잠금·kind·컨테이너를 모두 정리하고, 호스트가 깨끗한 상태로 돌아왔는지 다시 잰다.
+
+### 1.2 비목표
+
+- 이 묶음에서 코드·시험 도구(`tools/`·`apps/`·`services/`·`loadtest/`)를 고치지 않는다. T1 고침은 별도 코드 묶음(계획 → 시험 → 구현 → 리뷰)이다.
+- 정본 값(첫 그림 1초·INP 200ms·O-T40 150ms·밀림 5초·NFR-027 기울기 1% 등)을 바꾸지 않는다.
+- 측정하지 않은 값을 채우거나, 40시간을 짧은 실행으로 대신하거나, 무효 실행을 통과로 바꾸지 않는다.
+- v1 100만·30,000건/초·K1/K2/K7의 새 수치를 이 창에서 주장하지 않는다. 기존 값은 문서 인용만 한다.
+- `develop`·`release/1.0.0`·`main`에 합치거나 푸시하지 않는다. 이 가지는 측정 창 전용이다.
+
+## 2. 창 열기 전 확인(2026-12-11 02:00~02:50 KST)
+
+### 2.1 R-955의 다시 시작 조건 셋
+
+| 조건 | 확인한 것 | 결과 |
+| --- | --- | --- |
+| ① `lane4-demo` kind 멈춤 | `docker ps -a`에 `lane4-demo-*` 컨테이너 없음, 도구 캐시의 `kind.exe get clusters`가 "No kind clusters found", Docker 컨테이너 전부 `Exited` | **충족** |
+| ② `ticketing-*` 컨테이너 멈춤 | `docker ps` 실행 중 컨테이너 0개. `ticketing-lab-db-1`·`sharp_poitras` 등은 `Exited (255)` | **충족** |
+| ③ 코드 갈래 셋이 끝났거나 쉼 | `D:/ticketpass-locks/docker`·`docker-2` 모두 비어 있고 `pause` 파일 없음. `docker-queue` 대기줄 비어 있음. 실행 중 Node는 이 세션의 것 둘뿐이고 k6·kind·Docker 시험 프로세스 없음 | **충족(이 창 기준)** |
+
+- 이 PC에는 다른 작업 폴더와 미완 가지가 여럿 있지만, **Docker를 쓰는 프로세스와 컨테이너가 없다**는 것만 창의 조건으로 본다. 다른 세션이 문서만 고치는 것은 이 창을 막지 않는다.
+- `docker ps -a`의 옛 컨테이너(`writingel-*`·`relay-*` 등)는 오래전에 끝난 것이고 이 창에서 건드리지 않았다. 이름에 `ticketing-*`가 없는 것도 확인했다.
+
+### 2.2 자원·잠금
+
+| 것 | 값(2026-12-11 02:00~02:47 KST) | 판정 |
+| --- | --- | --- |
+| Docker | 29.8.1, CPU 32, 메모리 24GiB | 창 조건(24GiB) 충족 |
+| 호스트 CPU | 창 열기 전 5초 표본 12개, 중앙값 9.2%·p95 12.2%·최대 12.2% | 유휴 |
+| 호스트 RAM | 가용 19.3GB(전체 31.7GB), Docker 몫 24GiB | 충분 |
+| 디스크 | D: 67.9GB, C: 152.6GB 여유 | F-08-5 기준 30GB 충족 |
+| Docker 잠금 | `docker`·`docker-2` 비어 있음, `pause` 없음, 대기줄 없음 | 잡을 수 있음 |
+| kind·kubectl·helm | `node tools/local/tools.mjs kind kubectl helm`이 SHA 표와 맞는 실행 파일 셋을 냈다(kind v0.33.0·kubectl v1.35.8·helm v3.22.1) | 준비됨 |
+| 필요한 이미지 | `peaket/bundle:local`·`peaket/pg-simulator:local`·`nginxinc/nginx-unprivileged:1.29.3-alpine`·`grafana/k6:1.4.2` 등이 이 PC Docker에 있음 | 준비됨 |
+
+### 2.3 오늘 실제로 돈 것(공식 판정 아님)
+
+| 때(KST) | 무엇 | 결과 | 증거 |
+| --- | --- | --- | --- |
+| 02:04~02:06 | `PEAKET_CLUSTER=lane-measure-f08 node tools/local/cluster.mjs up` → `observability` | kind 클러스터·Strimzi Kafka·PostgreSQL·관측 최소가 준비됨 | `.cache/cluster-up.log`·`.cache/cluster-obs.log` |
+| 02:07~02:22 | `... cluster.mjs v1 --redis-tls on --replicas 3 --cpus 1 --memory-mi 2048` | v1 무대 준비됨(합본 3복제·릴레이·PostgreSQL·Valkey·Kafka 9토픽·마이그레이션·nginx 캐시). 첫 시도는 PATH에 `openssl`이 없어 실패했고, Git `usr/bin`을 PATH에 더한 두 번째 시도가 통과 | `.cache/cluster-v1.log`(첫 실패)·`.cache/cluster-v1-r2.log`·`.cache/v1-pods.log`(12개 파드 1/1 Running) |
+| 02:27~02:29 | `v1 queue --users 500 --entry-rate 100 --admit-per-second 10 --warm 10 --main 20 --generators 1` | **유효(도구 점검)** — dropped 0, status 12,001건 p99 6.5ms, admission 200건 p99 56.2ms, 실패 0 | `.cache/peaket-f08-preflight/k1-500-smoke/` |
+| 02:30~02:32 | `v1 queue --users 1000 --entry-rate 500 --admit-per-second 28 --generators 1` | **무효(도구 점검)** — dropped 648, VU 최대 154에서 반복 시작 실패 | `.cache/peaket-f08-preflight/k1-1k-smoke/` |
+| 02:32~02:34 | 같은 실행 `--generators 3` | **무효(도구 점검)** — dropped 706, VU 최대 461에서도 반복 시작 실패 | `.cache/peaket-f08-preflight/k1-1k-smoke-g3/` |
+| 02:33~02:35 | `v1 seat-hold --users 500 --rate 200 --mode hot --hot-count 1 --keep --warm 10 --main 20` | **유효(도구 점검)** — hold 4,001건 p99 17.5ms, dropped 0, 실패 0 | `.cache/peaket-f08-preflight/k2-smoke/` |
+| 02:35~02:36 | `v1 payment --users 1000 --rate 20 --warm 10 --main 20` | **무효(도구 점검)** — dropped 1, 시나리오 오류 1. 결제 경로 자체는 503 0건으로 지나갔다 | `.cache/peaket-f08-preflight/k7-smoke/` |
+| 02:37~02:38 | `v1-down` → `cluster.mjs down` → `lock.sh drop docker lane-measure-f08` | 컨테이너 0·kind 클러스터 0·잠금 빔 | 위 로그·`docker ps`·`kind get clusters` |
+
+- 이 실행들은 **공식 판정이 아니다.** 3회 반복·A/A·정본 창 길이를 채우지 않았고, 성능 장부에 넣지 않았다. "무대와 도구가 이 PC에서 실제로 돈다"는 것과 "K1 1,000명은 발생기 VU 상한을 먼저 풀어야 한다"는 것을 보인 점검이다.
+- K1 1,000명 점검에서 `dropped`가 난 것은 **측정 대상 문제가 아니라 발생기 설정 문제**다. 계획 F-08-8 §2 4의 `⌈최고 도착률 ÷ 800⌉`만으로는 이 시나리오의 VU가 모자랐다. 공식 K1 전에 계획 F-08-8 §6.1의 `calibrate`로 발생기 세기와 VU 여유를 다시 정한다(코드 고침이 아니라 측정 준비다).
+- K7 점검의 dropped 1·시나리오 오류 1은 §6.4의 무효 규칙대로 **무효**다. 공식 K7 ①·② 전에 발생기 사전 점검을 한 번 더 한다.
+
+### 2.4 하네스 단위 시험(오늘 통과)
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test loadtest/test/f048-hot.test.mjs loadtest/test/f085-soak.test.mjs loadtest/test/f086-gameday.test.mjs loadtest/test/f0812-gameday-local.test.mjs loadtest/test/f0813-recovery.test.mjs` | **58/58 통과** |
+| `tools/web-checks`에서 `node --test scanner-k10/k10-lib.test.mjs scanner-k10/k10-schedule.test.mjs scanner-k10/k10-contract.test.mjs seats/lab-judge.test.mjs seats/net-transfer.test.mjs seats/configs.test.mjs` | **66/66 통과** |
+| `tools/web-checks`에서 `pnpm test`(전체) | **186/186 통과**. 처음에는 이 작업 공간만 따로 설치해 `static/assets.test.mjs`의 `@peaket/ds` 확인이 1건 실패했고, 저장소 뿌리에서 `pnpm install --frozen-lockfile`을 한 뒤 다시 돌려 통과했다 |
+
+### 2.5 아직 트리에 없는 T1(공식 측정을 막는 것)
+
+| 항목 | 트리에 없는 것 | 확인한 증거 |
+| --- | --- | --- |
+| F-08-1 T2 | 랩의 '대기 중 미리 받기' 단계와 캐시 헤더. `seats/lab.spec.mjs`는 회차마다 새 문맥(빈 캐시)을 만들고, 랩 서버는 모든 응답에 `cache-control: no-store`를 단다 | `tools/web-checks/seats/lab.spec.mjs`(새 문맥)·`seats/server.mjs`(`no-store`)·ADR-0446 결정 3·4 |
+| F-05-9 T2 | 대역 API의 `PUT /v1/scanner/queue-reports/{eventId}`(F-05-12) 처리. 지금 경로는 shift·readiness·package·changes·flags·scans뿐이라 큐 비움 보고가 예상 밖 경로로 샌다 | `tools/web-checks/scanner-k10/fixture.mjs` 297~362행, `docs/api/openapi.yaml` 7019행, R-954 |
+| F-04-8 S4 | 간헐 세그폴트(종료 코드 139) 원인. 2026-12-08에 세 번째로 났고 원인을 찾지 못했다. 호스트 포화도 함께 막아야 한다 | `docs/review/measurements/F-04-8.md` §10·§11, 계획 `F-04-8-hot.md` §7 '하지 않는 것' |
+| F-08-5 | 6시간 purchase 창의 45분 토큰 만료·30초 다시 잡기(limit_hit 75.5%)·발생기 4GiB OOM을 넘는 창 설계. queue 4a의 `phase:main` 요청 0 집계도 다시 봐야 한다 | `docs/review/measurements/F-08-5-soak.md` §2·§4·§6 |
+| kind 공통 | 없음. 오늘 v1 무대가 올라왔으므로 kind 행 자체는 잴 수 있다. 다만 F-08-8 K1 1,000명처럼 발생기 VU 상한은 공식 실행 전에 보정한다 | §2.3의 K1 1,000명 무효 |
+
+- **까닭**: 측정 담당은 측정 도구를 고치지 않는다(이 묶음은 문서만). T1 없이 공식 T2를 돌리면 조건이 틀린 값이 나오고, 그 값을 판정에 쓰면 거짓이 된다. 그래서 오늘은 T1을 확인하고, 그 고침을 코드 묶음에 넘기는 데서 멈췄다.
+
+## 3. 차례와 의존
+
+### 3.1 먼저: T1 고침 넷(다른 코드 묶음)
+
+#### ① F-08-1-t1 — 랩에 대기 중 미리 받기 단계
+
+- **바꿀 곳**: `tools/web-checks/seats/lab.spec.mjs`, `seats/server.mjs`, `seats/lab-judge.mjs`, `seats/net-transfer.test.mjs`(또는 새 시험). 제품 코드·정본 값은 바꾸지 않는다.
+- **동작**:
+  1. **회차마다 새 문맥을 만든 뒤, 그 문맥의 잰 구간 밖**에서 제품이 미리 받는 자원만 데운다: ① 좌석맵 파일(`/v1/events/{id}/seatmap-layouts/{n}.json`), ② `/_q/seat-preload.json`의 `assets` 가운데 `/_next/static/` 아래 `.js`·`.css`. 좌석 화면 HTML·스냅샷·Worker 스크립트·목록에 없는 늦게 싣는 묶음은 데우지 않는다(ADR-0446 결정 3).
+  2. 랩 서버는 그 자원에 제품과 같은 캐시 헤더를 준다. 지금처럼 모두 `no-store`면 브라우저가 캐시에 두지 못하므로, 데우는 자원만 `cache-control`을 제품 값으로 바꾼다(ADR-0446 결정 4).
+  3. 회차마다 데운 자원이 캐시에서 왔는지 따로 남긴다. 지금 무효 규칙은 '망 흉내 회차에 좌석맵 파일 전송이 없으면 무효'인데, 캐시에서 왔으면 전송이 없는 것이 정상이다. 그래서 규칙을 **'캐시에서 왔다고 기록된 회차는 전송이 없어도 유효, 캐시 기록도 전송도 없으면 무효, 데운 자원을 망에서 다시 받으면 무효'**로 나눈다.
+  4. 빈 캐시 값은 '최악의 경우' 참고로만 적고, 공식 판정에 쓰지 않는다(결정 2).
+- **시험**: 빈 캐시 회차는 지금처럼 전송 기록이 남고, 데운 회차는 캐시 기록이 있으면 좌석맵 파일 전송이 없어도 유효하며, 캐시 기록 없이 전송도 없으면 무효이고, 데운 자원을 망에서 다시 받으면 무효다. 데우지 않은 Worker 스크립트는 여전히 망에서 받는 것을 단위 시험으로 고정한다. 기준 트리에서 실패를 먼저 본다.
+- **수용 기준**: 위 동작 + 20회 공식 실행에서 `summary.json`의 `network: true`·`transfer`·캐시 기록이 회차마다 있고, 데운 자원 재수신이 0회다. `F081-15~17` 기존 시험이 그대로 통과한다.
+
+#### ② F-05-9-t2-t1 — 대역 API에 큐 비움 보고 길
+
+- **바꿀 곳**: `tools/web-checks/scanner-k10/fixture.mjs`, `k10-measure.spec.mjs`, 필요하면 `k10-lib.mjs`. 제품 코드는 바꾸지 않는다.
+- **동작**: `PUT /v1/scanner/queue-reports/{eventId}`를 받아 `pendingUploads`를 기록하고 `204`를 돌려준다. 경로·메서드·본문은 `docs/api/openapi.yaml` 7019행(F-05-12) 그대로다. 예상 밖 경로 목록에 이 경로를 넣지 않는다.
+- **시험**: ① 큐 비움 보고가 `204`로 지나가고 보고 수가 기록된다, ② 다른 메서드·잘못된 본문은 415·400으로 거절된다, ③ O-T40 3회 점검에서 예상 밖 경로가 0건이다.
+- **수용 기준**: §4.2의 3회 중 예상 밖 경로 0건, `queueReports` 기록이 실행 JSON에 남는다.
+
+#### ③ F-04-8-segv — 세그폴트 원인 찾기와 멈춤 규칙
+
+- **바꿀 곳**: `loadtest/analytics/*`, 필요하면 `loadtest/run.mjs`의 시작 경로. 제품·정본 값은 바꾸지 않는다.
+- **동작**:
+  1. 실패한 시작 순서(스모크 → hot)를 10회 반복해 재현률을 잰다. 실행마다 `--report-on-fatalerror`·Windows WER 덤프·`k6`·Kafka 관리 클라이언트 호출 시각을 남긴다.
+  2. 발생기와 집계기(샘플러)를 다른 프로세스로 나눌 수 있는지 확인한다. 세그폴트가 발생기 쪽이면 집계기와 분리해도 측정이 성립하는지 본다.
+  3. 원인을 못 찾으면 **공식 S4는 하지 않는다.** 재시도로 덮지 않고, '이 PC에서 무효(도구 결함)'로 적고 다음 창으로 넘긴다.
+- **수용 기준**: 10회 연속 시작 실패 0, 또는 원인·회피책이 문서화되고 30분 S4가 호스트 CPU p95 80% 미만에서 유효하게 끝난다.
+
+#### ④ F-08-5-soak-t1 — 6시간 창이 유효하게 서는 도구
+
+- **바꿀 곳**: `loadtest/runner/args.mjs`·`loadtest/run.mjs`·`loadtest/scenarios/v1-soak.js`·`loadtest/soak/*`. 제품 코드는 바꾸지 않는다.
+- **동작**:
+  1. **purchase 6시간**: 45분 입장 토큰 만료와 `q:adm` 재입장 차단을 피하도록 5,000명 묶음(코호트)을 10개로 나눠 36분마다 바꾼다. 같은 좌석을 30초 안에 다시 잡아 409가 쌓이지 않도록 넓은 좌석 풀에서 고르거나 해제 뒤 대기 규칙을 지킨다. 발생기 메모리는 1GiB 이상으로 올린다(2026-11-28 4GiB OOM의 재발 방지).
+  2. **queue 6시간**: 본구간 `http_reqs{phase:main}`가 0으로 집계되던 원인을 고치고, 10분 사전 점검에서 main 요청이 0이 아닌 것을 확인한다. 진입은 5,000명·10초만, 본구간은 상태 조회·입장이다.
+  3. **공통**: `dropped_iterations` 1건이면 무효, 발생기 CPU 80%·메모리 90% 초과면 무효, 표본 간격 2분 초과면 무효. 표본·재시작·p99 두 창을 실행 JSON에 남긴다.
+  4. **누수 판**: `loadtest/soak/db-conn-leak.patch`가 그대로 도는지, 시작 FD가 600 미만인지 사전 점검에서 확인한다. 600 이상이면 `판정 못 함` 규칙을 그대로 쓴다.
+- **수용 기준**: 10분 사전 점검에서 다섯 대상이 모두 표본·main 요청·dropped 0을 내고, 6시간 창을 실제로 시작할 수 있다. 6시간을 채운 실행만 NFR-027 후보가 된다.
+
+### 3.2 F-08-1 T2(좌석맵 랩, 공식 20회)
+
+- **선행**: §3.1 ①.
+- **명령**: `tools/web-checks`에서 `PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab`. 필요하면 `PEAKET_LAB_REPS=20`을 명시한다. 서버 시작 시간(압축 포함)을 기록한다.
+- **조건**: 412×823·배율 2.625·CPU 4배·왕복 150ms·1.6Mbps·20회·p75(최근접 순위). 회차마다 새 문맥(빈 캐시)이지만, 잰 구간 전에 데운 자원은 캐시에 있다.
+- **판정**: Worker가 제품 길이다. FE-T10 첫 그림 p75 ≤1,000ms·INP ≤200ms·LCP ≤2,500ms·CLS ≤0.1·조작 경로 긴 작업 0·메시지 p95 ≤2ms. Canvas는 비교용 메인 스레드 길이고 제품 판정이 아니다.
+- **무효**: 데운 자원 재수신·캐시 기록 없이 좌석맵 전송도 없음·`status≠ready`·좌석 수 50,000 아님·호스트 CPU p95 80% 초과·다른 무거운 프로세스. 무효 회차는 빼고 수와 까닭을 적는다.
+- **증거**: 도구 폴더의 랩 보고 폴더(실행 때 생기는 `summary.json`·`worker.json`·`canvas.json`·`report.md`), `docs/perf-ledger/runs/<실행 ID>/`, `docs/review/measurements/F-08-1.md` 새 절.
+
+### 3.3 F-05-9 T2(O-T40 3회)
+
+- **선행**: §3.1 ②.
+- **준비**: `pnpm --filter @peaket/scanner build`로 운영 빌드를 만들고, `tools/web-checks`에서 K10 설정을 쓴다.
+- **명령**: `K10_MEASURE=1 K10_RUN_ID=<ID> K10_RUN_TOKEN=<토큰> pnpm exec playwright test -c playwright.scanner-k10.config.mjs --grep "O-T40"`. O-T40 (a) 3회와 (b)·(c)를 포함한다. O-T41은 제품·도구가 바뀌지 않았으면 2026-11-27 통과(상대 100.02%)를 문서 인용으로 둔다.
+- **조건**: 2초 고정 일정(페이지 시계)·300건+예열 10건·온라인→오프라인 전환·실제 제품 판정 Worker 안 가짜 디코더. 호스트 CPU 80% 미만·브라우저 외 부하 없음.
+- **판정**: (a) 3회 모두 유효해야 한다. 150ms를 넘으면 **미달(받아들임)**으로 적고 통과로 쓰지 않는다(ADR-0446 결정 7). 2초 간격 무효는 받아들이지 않고 다시 잰다. (b) 응답 유실·(c) 변경분 중단은 통과해야 한다. O-T41은 제품·도구가 바뀌지 않았으면 2026-11-27 통과(상대 100.02%)를 문서 인용으로 둔다.
+- **증거**: `reports/scanner-k10.junit.xml`·`.cache/k10/<실행 ID>/` 사본, `docs/perf-ledger/runs/<실행 ID>/`, `docs/review/measurements/F-05-9-k10.md` 새 절.
+
+### 3.4 F-04-8 S4(ST-T17 인기 회차 30분)
+
+- **선행**: §3.1 ③ + 호스트 격리.
+- **명령**: `node loadtest/analytics/run.mjs hot --hot-rate 4500 --duration 1800 --background-events 11 --partitions 12 --workers 2 --out .cache/f048/<실행 ID>`.
+- **조건**: 다른 kind·컨테이너·Docker 시험 없음. 호스트 CPU p95 80% 미만(넘으면 무효). ClickHouse·Kafka가 같은 PC 시계를 쓰고 차이 20ms 이하.
+- **판정**: ST-T17의 핫 파티션 밀림 5초 [가정]·신선도 NFR-009·누락률·정확성. 하네스 조건 확인(파티션별·회차별 건수)이 맞아야 유효하다. 세그폴트·발생기 실패·조건 불일치는 무효다.
+- **멈춤**: 세그폴트 2회 연속이면 공식 실행을 멈추고 §3.1 ③으로 돌아간다. 호스트 CPU p95 80% 초과도 같은 실행을 무효로 하고, 다른 부하를 끄고 한 번만 다시 잰다.
+- **증거**: `.cache/f048/<실행 ID>/`의 `run.json`·`manifest.json`·`verify.json`·`host_cpu.jsonl`·`report.md`, `docs/review/measurements/F-04-8.md` 새 절.
+
+### 3.5 kind 행
+
+- **공통 무대**: `PEAKET_CLUSTER=lane-measure-f08`로 하나의 클러스터를 쓴다. `cluster.mjs up` → `observability` → 필요한 무대(`v1` 또는 `demo.mjs up`) → `prometheus`(포트 9090). 끝나면 `v1-down`/`demo.mjs down` → `cluster.mjs down` → 잠금 놓기.
+- **차례(가치·시간·의존 순)**:
+  1. **F-08-4**(약 4시간): Q-T1·Q-T23. v1 복제 3·CPU 1·메모리 2048MiB. 명령·셀·판정은 계획 `F-08-4.md` §6·§10 그대로. 10만 순번 표본·1만 부하·(조건부) 10만 부하.
+  2. **F-08-8**(약 5~6시간): K1·K2·K7 After. A/A 두 쌍 → K2 3회+흩음 1회 → K1 1천·1만·10만 → K7 ① 3회 → K7 ② 3회(회마다 새 클러스터). 불변식 `--invariants`를 모든 실행에 붙인다. K1 발생기는 계획 F-08-8 §6.1의 `calibrate` 결과를 쓴다.
+  3. **F-08-2**(약 7시간): MSR-020 진입 서버 비례. `v1 entry-steps`와 `--services queue-svc` 무대. F-08-8과 클러스터를 공유하지 않고 새로 올린다.
+  4. **F-08-9**(약 6~8시간): V-T27·V-T28·P-T1·SR-T13. `v1 relay-fault`·`payment-fault`·`search`. 장애 주입 전에 불변식·재시작 규칙을 확인한다.
+  5. **F-08-10**(약 8~10시간): V-T18 (가) 합본·(나) 역할별. (다) 10개 서비스는 이 무대에 없어 `미측정`. 진입 100·120%는 F-08-2의 유효 도착률을 인용한다.
+  6. **F-08-12/13**(각 약 21·18시간): Game Day 로컬 14종·복구 6종+연습 3종. 데모 무대(`demo.mjs up`·`seed`·`kyverno`)가 필요하다. 창이 모자라면 다음 창으로 넘긴다.
+  7. **F-08-6**(약 20시간+): Game Day 33종 전체. F-08-12/13과 같은 데모 무대를 쓰되, 먼저 12/13의 14종·6종이 끝난 뒤에 한다.
+- **우선**: 이 창에서는 1·2·3을 먼저 끝내고, 4~7은 시간이 남으면 한다. **"kind 행 완료"라고 한 번에 적지 않는다.** 항목마다 실행·판정·증거를 따로 남긴다.
+- **정리**: 각 항목 사이에 파드를 되돌리고, 다음 항목 전에 호스트 CPU를 1분 재어 p95 80% 미만인지 확인한다. 넘으면 10분 쉰다.
+
+### 3.6 F-08-5 장시간(약 40시간 40분)
+
+- **선행**: §3.1 ④. 40시간은 **세 밤**으로 나눈다. 밤 사이 낮에는 그 실행 정리·검토만 하고 새 측정을 시작하지 않는다.
+- **4a(약 13시간 40분)**: queue-svc 6시간 → purchase-svc 6시간. 예열 30분·본구간 6시간·정리 15분씩.
+- **4b(약 13시간 30분)**: payment-svc 6시간 → realtime-gw 6시간.
+- **4c(약 13시간 30분)**: Outbox 릴레이 6시간 → DB 연결 누수 판 6시간.
+- **보고(약 2시간)**: 표 채우기·장부·게이트.
+- **명령 예(4a queue)**: `node loadtest/run.mjs v1 soak --phase 4a --target queue-svc --rate 500 --duration-min 360 --warmup-min 30 --out .cache/peaket-f085/<날짜>-queue-4a`.
+- **명령 예(4a purchase)**: 같은 꼴로 `--target purchase-svc --rate 1000`, 발생기 메모리 1GiB 이상, 코호트 회전 적용.
+- **판정**: NFR-027 여섯 지표 기울기·재시작 0·p99 두 창·오류 상한, V-T10 누수 판/고친 판 대조. 표본 330개·간격 2분·`dropped` 0을 채우지 못하면 무효다.
+- **감시**: 실행은 백그라운드로 띄우고 30분마다 `dropped`·발생기 자원·표본 수·파드 재시작을 확인한다. 창이 끝나면 잠금을 놓고 `F-08.json`에 실행 ID·판정을 적는다.
+- **오늘 하지 않는 것**: 40시간을 짧게 대신하거나, 4a만 돌리고 NFR-027 통과로 적지 않는다. 오늘은 T1 요구사항과 일정만 남긴다.
+
+## 4. 시나리오·명령·수용 기준 요약
+
+| 항목 | 실행 | 반복 | 유효 조건 | 판정 | 어림 |
+| --- | --- | --- | --- | --- | --- |
+| F-08-1 T2 | `PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab`(도구 폴더) | 모드마다 20회 | 데운 자원 재수신 0·캐시 기록과 전송 기록 있음·호스트 CPU p95 <80% | Worker FE-T10. Canvas는 참고 | 15~30분 |
+| F-05-9 T2 | `K10_MEASURE=1 ... pnpm exec playwright test -c playwright.scanner-k10.config.mjs --grep "O-T40"` | O-T40 (a) 3회 | 2초 고정 일정·예상 밖 경로 0·호스트 CPU <80% | 150ms 미달은 미달(받아들임) | 40~60분 |
+| F-04-8 S4 | `node loadtest/analytics/run.mjs hot ... --duration 1800` | 1회(무효면 1회 더) | 조건 확인 맞음·호스트 CPU p95 <80%·세그폴트 0 | ST-T17·NFR-009 | 1~2시간(준비 포함) |
+| F-08-4 | `node loadtest/run.mjs v1 ordering --cell <hybrid·fifo·prequeue> --users 100000 --out <폴더>` | 3회/셀 | 10만 표본 99%·dropped 0·호스트 여유 | Q-T1·Q-T23 | 약 4시간 |
+| F-08-8 | `v1 queue`·`v1 seat-hold`·`v1 payment` + `--invariants` | 3회/조건 | dropped 0·발생기 자원·불변식 | Q-T2·S-T1·P-T1 | 약 5~6시간 |
+| F-08-2 | `v1 entry-steps` | 단계별 | 유효 도착률·발생기 자원 | V-T2·V-T4·V-T5·V-T17 | 약 7시간 |
+| F-08-9 | `v1 relay-fault`·`payment-fault`·`search` | 3회/조건 | 주입 성공·불변식·재시작 | V-T27·V-T28·P-T1·SR-T13 | 약 6~8시간 |
+| F-08-10 | `v1 compare --config <bundle·by-role> --entry <100·120>` | 3회 | 유효 도착률·dropped 0 | V-T18(부분) | 약 8~10시간 |
+| F-08-12 | `v1 gameday-local --window 3a·3b·3c` + 실제 장애 주입 | 14종 | 시나리오별 무대·증거 | docs/observability §12 | 약 21시간 |
+| F-08-13 | `v1 gameday-recovery --window 3d~3f` + 복구 연습 3종 | 6종+3종 | 복구·정확성·증거 | OPS-480·490 | 약 18시간 |
+| F-08-6 | `v1 gameday --window 4d~4g` | 33종 | 33종 목록·K8 | MSR-060·070 | 약 20시간+ |
+| F-08-5 | `v1 soak --phase 4a·4b·4c` | 5대상+누수 | 6시간·표본 330·dropped 0 | NFR-027·V-T10 | 약 40시간 40분 |
+
+- **공통 무효**: 호스트 CPU p95 80% 초과, 다른 무거운 Docker·kind·브라우저 작업, 잠금 없음, 발생기 `dropped` 1건 이상, 시계 차이 20ms 초과(F-04-8), 표본 부족, 실행 중 코드·설정 변경. 무효는 다시 재되, 같은 조건으로 한 번만 더 하고 그래도 무효면 무효로 적는다.
+
+## 5. 일정(2026-12-11~12-17, KST)
+
+| 날 | 낮/밤 | 무엇 | 어림 | 잠금 |
+| --- | --- | --- | --- | --- |
+| 12-11(금) | 02:00~02:50 | 창 열기·진입 점검·kind 무대 점검·정리(오늘 한 것) | 50분 | `docker`(잡음·놓음) |
+| 12-11~12-12 | 코드 묶음 | T1 넷(§3.1) 계획·시험·구현·리뷰. 측정 담당은 대기 | 1~2일 | 없음(코드 갈래 몫) |
+| 12-12(토) | 오전 | T1 고침 확인 → F-08-1 T2 20회 | 1시간 | `docker` |
+| 12-12(토) | 오후 | F-05-9 T2 O-T40 3회 + (b)(c) | 1시간 | `docker` |
+| 12-13(일) | 오전 | F-04-8 S4 30분(준비·정리 포함) | 2시간 | `docker` |
+| 12-13(일) | 오후 | kind 무대 올리기 + F-08-4 | 5시간 | `docker` |
+| 12-14(월) | 종일 | F-08-8 K1·K2·K7 | 6시간 | `docker` |
+| 12-15(화) | 종일 | F-08-2 MSR-020 | 7시간 | `docker` |
+| 12-16(수) | 낮 | F-08-9(가능하면) | 6~8시간 | `docker` |
+| 12-16(수) 밤~12-17(목) 아침 | 밤 1 | F-08-5 4a(queue+purchase) | 13시간 40분 | `docker`(밤샘) |
+| 12-17(목) 밤~12-18(금) 아침 | 밤 2 | F-08-5 4b(payment+realtime-gw) | 13시간 30분 | `docker`(밤샘) |
+| 12-18(금) 밤~12-19(토) 아침 | 밤 3 | F-08-5 4c(Outbox+누수) | 13시간 30분 | `docker`(밤샘) |
+| 12-19(토) | 낮 | F-08-5 보고·장부·게이트 | 2시간 | 없음 |
+
+- 위 일정은 **T1이 12-12 오전까지 끝난다는 전제**다. T1이 늦어지면 F-08-1·F-05-9·F-04-8을 뒤로 미루고, kind 행부터 시작한다. 그때도 우선순위는 F-08-4 → F-08-8 → F-08-2다.
+- F-08-12/13/6은 위 표에 넣지 않았다. 21·18·20시간이라 이 창(약 5일)에 넣으면 F-08-5와 겹친다. **다음 창**으로 넘기고, 이 창에서는 F-08-4·8·2·9·10까지를 목표로 한다. 소유자가 원하면 12-16 낮을 F-08-12 3a로 바꾸고 F-08-9를 다음 창으로 넘긴다.
+- 매일 끝에 `docker ps`·`kind get clusters`·잠금 상태·호스트 CPU p95를 기록한다. 하나라도 남아 있으면 다음 항목을 시작하지 않는다.
+
+## 6. 판정·게이트
+
+### 6.1 항목별 완료의 정의
+
+- **F-08-1 T2**: Worker 20회 유효, FE-T10 판정(통과/미달), 전송 압축·캐시 기록·데운 자원 재수신 0, 측정 보고 새 절, 성능 장부 실행 폴더, `F-08.json` 항목.
+- **F-05-9 T2**: O-T40 (a) 3회 유효, (b)·(c) 통과, 미달이면 '미달(받아들임)', 측정 보고 새 절, 성능 장부 실행 폴더, `F-08.json` 항목.
+- **F-04-8 S4**: 유효 1회 이상, ST-T17·NFR-009 판정(통과/미달/무효), 측정 보고 새 절, `F-08.json` 항목.
+- **kind 행**: 각 기능의 측정 보고 파일(`F-08-4-ordering.md`·`F-08-8-after.md`·`F-08-2-msr020.md` 등, 예정 파일은 그 기능 계획이 정한 이름)과 장부 실행 폴더, `F-08.json` 항목.
+- **F-08-5**: NFR-027 다섯 대상·V-T10 판정, `F-08-5-soak.md` 표 채움, 성능 장부, `F-08.json` 항목.
+
+### 6.2 창 전체 게이트
+
+1. `python tools/doc-check/check_all.py` 오류 0(경고는 기존 수).
+2. `node tools/ci/records.mjs --check`(문서 크기·기록 규칙).
+3. `node tools/ci/roles-check.mjs`(커밋 꼬리말·역할).
+4. 각 공식 실행의 `docs/perf-ledger/runs/<실행 ID>/`가 실제로 있고, `F-08.json`의 실행 ID와 같다.
+5. `node tools/ci/ledger.mjs --batch F-08-1 --require`·`--batch F-05-9`·`--batch F-04-8`·`--batch F-08-5`의 결과를 적는다. 측정 전 빈칸은 측정 뒤 `docs/review/ledger-notes.md`로 닫는다.
+6. Docker·kind·컨테이너·잠금이 모두 정리됐고, 호스트 CPU p95가 80% 미만으로 돌아왔다.
+
+## 7. 산출물 `docs/review/measurements/F-08.json`
+
+- 이 창의 실행을 한 파일에 모은다. 스키마는 다음을 지킨다.
+  - `batch`: `F-08-measurements`.
+  - `window`: `{id, openedAt, base, branch, ownerDecision, status}`.
+  - `entryChecks`: R-955 조건 셋·자원·도구·하네스 시험 결과.
+  - `preflightRuns`: 오늘의 도구 점검 실행(공식 아님). 항목마다 `id`·`at`·`command`·`result`·`valid`·`evidence`.
+  - `items`: 항목마다 `{id, feature, status, blockedBy, command, reps, verdict, evidence, notes}`. `status`는 `pending`·`blocked`·`running`·`measured`·`invalid`·`not-run`·`next-window` 가운데 하나.
+  - `soak`: 4a·4b·4c의 `{phase, target, status, runId, startedAt, endedAt, verdict, evidence}`.
+  - `cleanup`: `{at, containers, kindClusters, lock, hostCpuP95}`.
+- **오늘 값**: 진입 점검과 도구 점검 실행만 `preflightRuns`에 넣고, 공식 항목은 `blocked`·`pending`으로 둔다. 40시간 항목은 `pending`이고 절대 `measured`로 쓰지 않는다.
+- 새 실행이 끝나면 항목을 `measured`/`invalid`로 바꾸고 증거 경로를 더한다. 같은 파일을 손으로 고치지 않고, 실행 JSON에서 옮겨 적은 뒤 `python -m json.tool`로 문법을 확인한다.
+
+## 8. 사용자 PC 규칙(측정 창 동안)
+
+- **한 대의 PC**: 이 창은 이 PC의 로컬 kind·Playwright·k6로만 잰다. AWS·다른 PC·실기기는 쓰지 않는다(T4·다른 창).
+- **소유자 동의·감독**: 40시간 밤샘은 소유자가 PC를 켜 두고 잠들지 않게 설정해야 한다. 감독이 창을 열고, 소유자가 급히 PC를 써야 하면 창을 멈춘다.
+- **잠들지 않게**: Windows 전원 설정에서 화면 끄기·절전·최대 절전을 모두 끄고, 덮개를 닫아도 잠들지 않게 한다. 전원은 연결한다. Windows Update의 자동 재시작을 창 동안 미룬다.
+- **다른 작업 금지**: `lane4-demo`·`ticketing-*`·다른 Docker 시험·이미지 빌드·kind 클러스터를 창 동안 띄우지 않는다. Chrome은 F-08-1 랩용 외에 닫는다. 바이러스 검사·대용량 다운로드도 피한다.
+- **Docker Desktop**: 메모리 24GiB·CPU 32를 유지한다. Docker Desktop이 재시작되면 kind 무대가 끊기므로, 재시작이 필요하면 실행을 멈추고 감독에게 알린다.
+- **디스크**: 최소 30GB 여유를 유지한다. 40시간 실행은 수 GB를 쓴다. 15GB를 넘길 것 같으면 세기를 낮추고 `데이터 한도로 낮춤(50% 아님)`을 적는다(계획 F-08-5 §6.1).
+- **온도·소음**: 노트북이 뜨거워지거나 팬이 계속 최대면 10분 쉰다. 열로 CPU가 느려지면 그 실행은 무효다.
+- **중단·재개**: 정전·Docker 재시작·세션 종료로 실행이 끊기면 그 실행은 무효다. 이어 붙이지 말고 새 실행 ID로 다시 잰다. 40시간 중 밤 1이 무효면 밤 2를 미루고 원인을 먼저 고친다.
+- **가지·잠금**: 작업 폴더는 이 가지(`measure/f08-window-2026-12-11`)만 쓴다. Docker는 `docker` 한 자리(`docker-all` 금지)를 잡고, 슬롯 이름은 `lane-measure-f08`로 한다. 끝나면 반드시 놓는다.
+
+## 9. 멈춤·재개 규칙
+
+- **멈춤**: 호스트 CPU p95 80% 초과가 10분 이어짐, Docker Desktop 재시작, kind 무대가 15분 안에 준비되지 않음, 같은 무효가 3회 연속, 40시간 실행의 표본이 30분 넘게 끊김.
+- **재개**: 원인을 적고, 호스트를 10분 재운 뒤 1회만 다시 잰다. 그래도 무효면 `무효`로 적고 다음 항목으로 간다. 무효를 통과로 바꾸지 않는다.
+- **T1이 늦어질 때**: F-08-1·F-05-9·F-04-8을 기다리지 않고 kind 행을 먼저 시작할 수 있다. 이때도 kind 행의 순서(F-08-4 → F-08-8 → F-08-2)를 지킨다. F-08-1·F-05-9·F-04-8은 T1이 끝난 뒤 별도 짧은 창에서 한다.
+
+## 10. 하지 않는 것·주장하지 않는 것
+
+- T1 없이 F-08-1 T2·F-05-9 T2·F-04-8 S4를 공식으로 재지 않는다.
+- 40시간을 6시간 이하로 줄여 NFR-027·V-T10을 통과로 적지 않는다.
+- v1 100만·30,000건/초·K1/K2/K7의 새 수치를 이 창에서 주장하지 않는다. 기존 값은 문서 인용만 한다.
+- F-08-12/13/6이 이 창에서 끝나지 않으면 'kind 행 전체 완료'라고 쓰지 않는다. 항목별 상태를 그대로 적는다.
+- 측정 중 코드·설정·정본 값을 바꾸지 않는다. 바꿔야 하면 멈추고 감독에게 묻고, `F-08.json`의 `notes`에 때와 까닭을 적는다.
+
+## 감독에게
+
+1. **차례**: R-955 차례는 ① T1 넷(F-08-1 미리 받기, F-05-9 큐 비움 보고, F-04-8 세그폴트, F-08-5 6시간 창 도구) → ② F-08-1 T2 → ③ F-05-9 T2 → ④ F-04-8 S4 → ⑤ kind(F-08-4 → F-08-8 → F-08-2 → F-08-9 → F-08-10) → ⑥ F-08-5 40시간 → ⑦ F-08-12/13/6(다음 창)이다. 오늘 ①이 트리에 없어 ②~④를 시작하지 못했고, kind 무대가 실제로 도는 것만 점검했다.
+2. **T1 담당**: T1 넷은 코드 묶음이다. ① F-08-1-t1, ② F-05-9-t2-t1, ③ F-04-8-segv, ④ F-08-5-soak-t1로 각각 계획·시험·구현·리뷰를 맡길 세션이 필요하다. 이 계획의 §3.1이 수용 기준이다. ①~③이 12-12 오전까지 끝나면 F-08-1·F-05-9·F-04-8을 그날 안에 끝낼 수 있다.
+3. **40시간**: F-08-5는 4a 13시간 40분·4b 13시간 30분·4c 13시간 30분·보고 2시간으로 **약 40시간 40분**이다. 사흘 밤이 필요하고, 그동안 PC를 켜 두어야 한다. WBS 1.50일과 맞지 않는 것은 계획 F-08-5가 이미 적었다. 오늘은 시작하지 않았다.
+4. **사용자 PC**: 이 창은 소유자 PC 한 대에서만 돈다. 절전·화면 끄기·자동 재시작을 끄고, `lane4-demo`·`ticketing-*`·다른 Docker·kind·이미지 빌드를 창 동안 멈춰 달라. 40시간 밤에는 PC를 다른 용도로 쓰지 않는 편이 좋다. 자세한 것은 §8.
+5. **kind 행의 범위**: F-08-12/13/6은 각 21·18·20시간이라 이 창(약 5일)에 F-08-5와 함께 넣을 수 없다. 이 창은 **F-08-4·8·2·9·10까지**를 목표로 하고, 12/13/6은 다음 창으로 넘긴다. 소유자가 원하면 12-16 낮을 F-08-12 3a로 바꾸고 F-08-9를 다음 창으로 넘긴다.
+6. **오늘 한 것**: 진입 조건 충족 확인, 하네스 단위 시험 58/58·66/66, kind 무대 점검(v1 12파드), K1 500·K2 200 유효 점검, K1 1,000·K7 점검 무효(발생기 VU), 정리 완료. 공식 측정은 0건이다. 상세 값은 §2.3·`F-08.json`의 `preflightRuns`에 있다.
+7. **정할 것**: (가) T1 넷을 지금 코드 갈래에 넣을지, (나) F-08-12/13/6을 다음 창으로 미룰지, (다) 40시간 밤을 12-16부터 시작할지. 추천은 (가) 지금, (나) 미룸, (다) T1과 kind 앞 항목이 끝난 뒤다.
+
+## 11. 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan·measurement | `ses_d9f2250ddffdbOTjRBLsXmhJlJ` | deepseek-v4.1-flash | 2026-12-11T02:00+09:00 | 2026-12-11T03:00+09:00 |
+
+- 이 묶음은 계획·진입 점검·도구 점검만 했다. 공식 측정·T1 코드 고침·성능 장부 기록은 다음 묶음(측정 실행·코드 갈래)이 맡는다.
+
+## 12. 오늘의 정확한 기록
+
+- **환경**: Docker 29.8.1, CPU 32논리, Docker 메모리 24GiB. 창 열기 전 호스트 CPU 12표본(5초 간격) 중앙값 9.2%·p95 12.2%·최대 12.2%. 가용 RAM 19.3GB. 디스크 D 67.9GB·C 152.6GB. 정리 뒤(02:46:36~02:47:36) 다시 잰 12표본은 중앙값 6.2%·p95 7.9%·최대 7.9%, 가용 RAM 22.0GB였다.
+- **잠금**: `docker`·`docker-2` 비어 있음, `pause` 없음, `docker-queue` 빈 값. 02:04 `take docker lane-measure-f08` → 02:38 `drop` 완료.
+- **kind**: `PEAKET_CLUSTER=lane-measure-f08`로 `up`(02:04) → `observability`(02:06) → `v1`(02:22) 준비. v1 파드 12개 1/1 Running. `v1-down`(02:37) → `down`(02:38) → 컨테이너 0·클러스터 0.
+- **K1 500 점검**: `v1 queue --users 500 --entry-rate 100 --admit-per-second 10 --warm 10 --main 20 --generators 1`. dropped 0, VU 최대 102, status 12,001건 p99 6.5ms, admission 200건 p99 56.2ms, 실패 0. 판정: **유효(도구 점검, 공식 아님)**.
+- **K1 1,000 점검**: `--users 1000 --entry-rate 500 --admit-per-second 28 --generators 1`은 dropped 648·VU 154, `--generators 3`은 dropped 706·VU 461. 둘 다 **무효(발생기 VU 상한)**. 공식 K1 전에 `calibrate`와 VU 여유를 정한다.
+- **K2 점검**: `v1 seat-hold --users 500 --rate 200 --mode hot --hot-count 1 --keep --warm 10 --main 20`. hold 4,001건 p99 17.5ms, dropped 0, 실패 0. 판정: **유효(도구 점검, 공식 아님)**.
+- **K7 점검**: `v1 payment --users 1000 --rate 20 --warm 10 --main 20`. dropped 1·시나리오 오류 1, payment p99 992.9ms·payment_status p99 3,169.5ms, 503 0. 판정: **무효(도구 점검)**.
+- **하네스 시험**: loadtest 58/58, web-checks 측정 하네스 66/66, `tools/web-checks` 전체 `pnpm test` 186/186. 전체는 저장소 뿌리에서 `pnpm install --frozen-lockfile`을 한 뒤 다시 돌린 값이다.
+- **T1 확인**: `tools/web-checks/seats/lab.spec.mjs`는 회차마다 새 문맥(빈 캐시), `seats/server.mjs`는 `cache-control: no-store`; `scanner-k10/fixture.mjs`의 경로 목록에 `queue-reports` 없음; F-04-8 세그폴트는 2026-12-08 세 번째 발생·원인 미확인. 그래서 공식 T2는 0건이다.
