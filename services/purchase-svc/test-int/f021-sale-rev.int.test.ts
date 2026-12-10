@@ -85,9 +85,12 @@ describe('F021-REV 판매 제어 사본의 판 비교 (B13·M10)', () => {
     await copies.write({ eventId: e, suspended: false, revision: 50_001, commandId: resumeCmd });
     expect(await hash(key), '더 새 재개 판이 이기지 않았다').toEqual({ suspended: '0', rev: '50001', cmd: resumeCmd });
 
-    // 같은 판(50,001·false) 재작성은 사본 쓰기 실패를 고치는 멱등 재작성이다: 던지지 않고 해시가 그대로다
+    // 같은 판(50,001·false) 재작성은 사본 쓰기 실패를 고치는 멱등 재작성이다.
+    // 판 칸은 남기고 값 칸을 지워, 같은 판 쓰기가 실제로 그 칸을 다시 쓰는지 본다(rev <= cur 구현은 복구하지 못한다)
+    expect(Number(await redis.command(['HDEL', key, 'suspended'], { key }))).toBe(1);
+    expect(await hash(key)).toEqual({ rev: '50001', cmd: resumeCmd });
     await expect(copies.write({ eventId: e, suspended: false, revision: 50_001, commandId: resumeCmd })).resolves.toBeUndefined();
-    expect(await hash(key)).toEqual({ suspended: '0', rev: '50001', cmd: resumeCmd });
+    expect(await hash(key), '같은 판 재작성이 지운 칸을 복구하지 못했다').toEqual({ suspended: '0', rev: '50001', cmd: resumeCmd });
 
     // 낡은 판(50,000·true)은 그 뒤에도 못 덮는다
     await copies.write({ eventId: e, suspended: true, revision: 50_000, commandId: stopCmd, suspensionRef: 'stale' });

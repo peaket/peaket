@@ -16,9 +16,13 @@ describe('F021-REV 메모리 사본의 판 비교 (B13·M10)', () => {
     await copies.write({ eventId, suspended: true, revision: 50_000, commandId: stopCmd, suspensionRef: 'stale' });
     expect(copies.written.get(eventId), '낡은 쓰기가 새 사본을 덮었다').toEqual({ suspended: '0', rev: '50001', cmd: resumeCmd });
 
-    // 같은 판(50,001·false) 재작성은 멱등이다: 던지지 않고 값이 그대로다
+    // 같은 판(50,001·false) 재작성은 멱등이다. 판 칸은 남기고 값 칸을 지워 실제로 그 칸을 다시 쓰는지 본다(rev <= cur 구현은 복구하지 못한다)
+    const cell = copies.written.get(eventId);
+    expect(cell).toEqual({ suspended: '0', rev: '50001', cmd: resumeCmd });
+    delete cell?.suspended;
+    expect(copies.written.get(eventId)).toEqual({ rev: '50001', cmd: resumeCmd });
     await expect(copies.write({ eventId, suspended: false, revision: 50_001, commandId: resumeCmd })).resolves.toBeUndefined();
-    expect(copies.written.get(eventId)).toEqual({ suspended: '0', rev: '50001', cmd: resumeCmd });
+    expect(copies.written.get(eventId), '같은 판 재작성이 지운 칸을 복구하지 못했다').toEqual({ suspended: '0', rev: '50001', cmd: resumeCmd });
 
     // 반대 방향: 더 새 판(50,002·true)은 이긴다
     await copies.write({ eventId, suspended: true, revision: 50_002, commandId: stop2Cmd });
