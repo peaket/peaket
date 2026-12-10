@@ -157,6 +157,11 @@ for (const s of lagSamples(rows, Date.now())) lag.set({ topic: s.topic, partitio
 - **검사**: `pnpm --filter @peaket/inv-ingest typecheck`는 `src/lag.js`가 없어 `lag.test.ts` 한 줄만 실패한다(구현 몫, 시험 결함 아님). `pnpm lint` 0, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(이 묶음 몫 없음), `node tools/ci/ledger.mjs --batch F-04-10 --require` 통과(자동 3·빈칸 0).
 - **참고(지적 아님)**: `tools/ci/alert-rules.test.mjs` 465·471줄 주석이 아직 '경보 다섯'·'topic은 inv_ingest_lag_high에만'이라고 적혀 새 여섯·두 경보와 어긋난다. 단언(523·528~529줄)은 새 값을 맞게 보므로 시험 고정을 막지 않는다.
 
+## 기록
+
+- **R-1005**(2026-12-11, 기록 담당): F-04-10-partition 구현을 PROGRESS 맨 위 진행 로그에 R-1005로 넣고, 오래된 R-997 줄은 `docs/progress-archive.md` 끝으로 옮겼다(PROGRESS 40,313바이트, 40,960 이하). BUILD_ORDER F-04-10 행에 파티션 경보 T1 완료·토픽 경보(R-915) 불변·남은 T4(실제 MSK/S3/IAM·1,000만 행)와 모르는 JSON 칸(소유자)을 적었고 상태는 `일부 완료` 그대로다. lane6 정리 목록에 닫힘과 남은 것을 적었다. `records.mjs`로 `docs/review/consistency-review.md` R 표와 `docs/00-summary.md` §4 줄을 만들었다.
+- **확인**: `alert-rules` 21/21, `alert-check` 13/13(경보 138개), `lag.test.ts` 4/4, promtool 24/24, typecheck·lint·doc-check·`ledger --batch F-04-10 --require`·`release-scope --check`·`roles-check --base 44256cd33 --head HEAD` 통과.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
