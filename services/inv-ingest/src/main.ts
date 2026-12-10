@@ -8,6 +8,7 @@ import { createPlatformLogger, kafkaAuthFromEnv, onSigterm, systemClock } from '
 import { schemaRegistrySource } from '@peaket/platform/stream-worker';
 import { CLICKHOUSE_WRITER, ClickHouseHttp } from './clickhouse.js';
 import { eventDatesFromEnv } from './events.js';
+import { lagSamples, type LagRow } from './lag.js';
 import { migrateInv, type Topology } from './migrate.js';
 import { purgeExpired } from './purge.js';
 import { BatchRefResolver } from './refs.js';
@@ -69,7 +70,14 @@ async function main(argv: string[], env: Env): Promise<void> {
     return;
   }
   const registry = new Registry();
-  const lag = new Gauge({ name: 'inv_ingest_lag_seconds', help: '조사 적재 진행 표시와 지금 시각의 차(topic)', labelNames: ['topic'], registers: [registry] });
+  // (topic, partition)마다 표본을 낸다. 토픽 경보는 max by (topic)으로 파티션 라벨을 지우므로 그대로 동작하고,
+  // 파티션 경보(inv_ingest_lag_partition_high)가 10분 넘게 밀린 파티션을 지목한다(ADR-0440 결정 1, ADR-0450).
+  const lag = new Gauge({
+    name: 'inv_ingest_lag_seconds',
+    help: '조사 적재 진행 표시와 지금 시각의 차(topic, partition)',
+    labelNames: ['topic', 'partition'],
+    registers: [registry],
+  });
   // 공연 날짜를 몰라 싣지 못한 사건 수(계획 F-04-10 §1.2 2). SEV3 후보 판단의 원천이다.
   const eventDateMissing = new Counter({
     name: 'inv_event_date_missing_total',
@@ -107,11 +115,14 @@ async function main(argv: string[], env: Env): Promise<void> {
     const timer = setInterval(() => {
       void (async () => {
         // DateTime64를 문자열로 받아 Date.parse하면 프로세스 시간대만큼 지연이 틀어진다. 밀리초 정수로 받는다.
-        const rows = await reader.rows<{ topic: string; at_ms: string | number }>(
-          `SELECT topic, toUnixTimestamp64Milli(max(ingested_at)) AS at_ms FROM inv.inv_ingest_progress GROUP BY topic`,
+        // partition은 Kafka 파티션 번호라 십진 문자열로 받아 경보 라벨로 그대로 쓴다(ADR-0450).
+        const rows = await reader.rows<LagRow>(
+          `SELECT topic, toString(partition) AS partition, toUnixTimestamp64Milli(max(ingested_at)) AS at_ms
+           FROM inv.inv_ingest_progress GROUP BY topic, partition`,
         );
-        const now = Date.now();
-        for (const r of rows) lag.set({ topic: r.topic }, Math.max(0, (now - Number(r.at_ms)) / 1000));
+        for (const sample of lagSamples(rows, Date.now())) {
+          lag.set({ topic: sample.topic, partition: sample.partition }, sample.seconds);
+        }
       })().catch(() => undefined);
     }, 15_000);
     timer.unref?.();

@@ -643,6 +643,19 @@ spec:
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
             dashboard_url: /d/peaket-observability-pipeline
             description: '진행 중인 회차가 있는 동안 토픽 {{ $labels.topic }}의 조사 적재 지연이 300초를 넘었다. 그 토픽의 소비자·릴레이·ClickHouse 적재를 본다.'
+        - alert: inv_ingest_lag_partition_high
+          # 온세일 윈도우 안에서 (topic, partition)별 조사 적재 지연이 300초를 넘은 채 10분 이어지면 그 파티션을 지목해 SEV3(F-04-10-partition, ADR-0450).
+          # 토픽 경보는 0m에 먼저 울려 토픽을 알리고, 이 경보는 10분 넘게 이어진 파티션을 지목한다. 실제 MSK·inv-ingest 배포(T4) 전에는 지표가 없어 잠복한다(absent()는 두지 않는다).
+          expr: max by (topic, partition) (inv_ingest_lag_seconds) > 300 and on() (count(admission_target) > 0)
+          for: 10m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: '토픽 {{ $labels.topic }} 파티션 {{ $labels.partition }}의 조사 저장소 적재가 5분 넘게 밀린 채 10분 이어졌다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '진행 중인 회차가 있는 동안 토픽 {{ $labels.topic }} 파티션 {{ $labels.partition }}의 조사 적재 지연이 300초를 넘은 채 10분 [가정] 이어졌다. 그 파티션의 소비자·릴레이·ClickHouse 적재를 본다. 10분 지속은 F-04-10 §14.5 예시를 따른 [가정]이고, 토픽 경보(inv_ingest_lag_high)는 0m에 먼저 울린다.'
         - alert: inv_event_date_missing_rising
           # 거래 이벤트의 날짜 칸 없음이 5분 넘게 늘면 SEV3
           expr: sum(rate(inv_event_date_missing_total[5m])) > 0

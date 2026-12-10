@@ -130,6 +130,18 @@ for (const s of lagSamples(rows, Date.now())) lag.set({ topic: s.topic, partitio
 
 아직 없음.
 
+## 시험 결과
+
+- 구현 위(`D:/ticketpass/.claude/worktrees/lane-f-0410-partition`, 머리 `aefbe6df5` + 이 구현, 2026-12-10 23:51~2026-12-11 00:02 KST)에서 계획 §5의 게이트를 모두 돌렸다.
+- `node --test tools/ci/alert-rules.test.mjs` → **21/21 통과**(실패 0). 새 경보 `inv_ingest_lag_partition_high`(sev3·hygiene·10m·`max by (topic, partition)`·`> 300`·`admission_target`)와 경보 48개·조사 경보 여섯·`topic`/`partition` 허용 범위·토픽 경보 불변을 단언한다. `F0410P ①-1` 초록불.
+- `node --test tools/ci/alert-check.test.mjs` → **13/13 통과**(실패 0). `by (topic, partition)`·`$labels.partition`이 §8 허용 라벨로 통과하고, `by (topic, partition, account_id)`는 막히며, `F0410P ③` 전역 138경보가 초록불이다.
+- `corepack pnpm --filter @peaket/inv-ingest test test/lag.test.ts` → **4/4 통과**(시험 파일 1). `lagSamples`가 (topic, partition)마다 표본 하나를 내고, 같은 토픽의 다른 파티션·다른 토픽의 같은 파티션 번호를 섞지 않으며, `partition`은 문자열이고 미래 시각은 0, 빈 입력은 빈 배열이다.
+- `node --test deploy/platform/observability/test/ops-100.test.mjs`(Docker promtool, 잠금 자리 `docker`, 갈래 이름 `lane-f-0410-partition`) → **24/24 통과**(실패 0). `F0410P ②-1~④`가 9분 30초 없음·10분 발생, 300초 경계, 토픽·파티션 비혼합, 회차 없음(빈 값)을 본다. 끝나고 잠금을 놓았고 `prom-rules-*` 컨테이너도 남지 않았다.
+- `node tools/ci/alert-check.mjs` → 규칙 파일 19개(묶음 39개, **경보 138개**)·규칙 시험 파일 14개 통과, 끝 코드 0.
+- `corepack pnpm --filter @peaket/inv-ingest typecheck` 0, `corepack pnpm lint` 0, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기준선과 같다), `node tools/ci/records.mjs --check` 통과, `node tools/ci/ledger.mjs --batch F-04-10 --require` 통과, `node tools/ci/release-scope.mjs --check` 통과.
+- **구현 결함: 없음.** 계획 §4와 다르게 쓴 곳: ADR 번호는 구현 직전 최댓값이 0449라 계획대로 `0450`을 썼다(계획 §3.3의 '구현 때 최댓값을 다시 본다' 확인). `services/inv-ingest/src/lag.ts`의 `lagSamples`는 같은 (topic, partition) 행이 두 번 와도 늦은 쪽 하나만 표본으로 내고, 숫자가 아닌 `at_ms`는 건너뛰어 게이지에 NaN을 넣지 않는다(정본 값 뜻은 그대로).
+- 바꾼 파일: `services/inv-ingest/src/lag.ts`(새 파일)·`src/main.ts`, `deploy/platform/observability/alerts/ops-100.yaml`, `docs/observability.md` §5·§8, `docs/features/forensic-replay.md` 운영 확인 표, `docs/verification.md` V-T52 ⑬, `docs/adr/0450-inv-ingest-lag-partition-label-alert.md`(새 파일). 시험 파일은 고치지 않았다(스테이징 전 `git diff --cached --name-only`로 확인).
+
 ## 리뷰
 
 ### 시험 리뷰(ses_d9fa637daffej9M2g2iOH7OS7v, 시험 커밋 `9ef8a8d81`, 2026-12-10 23:29~23:50)
@@ -152,6 +164,7 @@ for (const s of lagSamples(rows, Date.now())) lag.set({ topic: s.topic, partitio
 | plan | ses_d9fde8adeffe6Zv4qr7DR92kAY | deepseek-v4.1-flash | 2026-12-10T22:20+09:00 | 2026-12-10T22:55+09:00 |
 | test | ses_d9fc78c20ffe4m6yBvt4Uo3Fp7 | deepseek-v4.1-flash | 2026-12-10T22:58+09:00 | 2026-12-10T23:23+09:00 |
 | review | ses_d9fa637daffej9M2g2iOH7OS7v | deepseek-v4.1-flash | 2026-12-10T23:29+09:00 | 2026-12-10T23:50+09:00 |
+| impl | ses_d9f90c56cffeE0zJi2PVQcs7RT | deepseek-v4.1-flash | 2026-12-10T23:51+09:00 | 2026-12-11T00:02+09:00 |
 
 - 역할은 plan·test·review·impl·record다(구현 리뷰·검증 없음). test·review·impl·record 담당은 자기 커밋에서 이 표에 행을 더한다.
 
