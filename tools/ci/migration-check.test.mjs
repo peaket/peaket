@@ -420,7 +420,18 @@ test('D-T8 ⑬ ci.yml의 migration-check 잡은 node 잡과 같은 식을 with.b
   const job = ci.jobs['migration-check'];
   assert.equal(job.uses, './.github/workflows/migration-check.yml');
   assert.equal(job.with?.base, ci.jobs.node.with?.base, 'with.base가 node 잡의 base와 다르다');
-  assert.match(String(job.with?.base), /github\.event\.pull_request\.base\.sha \|\| github\.event\.before/);
+  assert.match(String(job.with?.base), /github\.event\.before != '0000000000000000000000000000000000000000'/);
+  assert.match(String(job.with?.base), /github\.event_name == 'pull_request' && 'origin\/develop'/);
+  assert.match(String(job.with?.base), /origin\/develop/);
+});
+
+test('D-T8 ⑬b ci.yml의 base는 첫 푸시 0과 PR에서 origin/develop로 물러선다', () => {
+  const ci = parse(readFileSync(join(REPO, '.github', 'workflows', 'ci.yml'), 'utf8'));
+  const base = String(ci.jobs['migration-check'].with?.base);
+  assert.match(base, /github\.event\.before != '0000000000000000000000000000000000000000' && github\.event\.before/, '첫 푸시 0은 버린다');
+  assert.match(base, /github\.event_name == 'pull_request' && 'origin\/develop'/, 'PR은 개발 기준이다');
+  assert.match(base, /\|\| 'origin\/develop'/, '비어 있으면 develop로 물러선다');
+  assert.doesNotMatch(base, /github\.head_ref/, '신뢰할 수 없는 head_ref를 식에 쓰지 않는다');
 });
 
 function gitRepo() {
@@ -437,6 +448,8 @@ function gitRepo() {
   git('add', '-A');
   git('commit', '-q', '-m', 'first');
   const first = git('rev-parse', 'HEAD');
+  // 새 가지 첫 푸시(before=0)와 릴리스 PR이 물러설 기준이다.
+  git('update-ref', 'refs/remotes/origin/develop', first);
   writeFileSync(join(root, 'services/core-svc/migrations/0002_c.sql'), 'ALTER TABLE t RENAME COLUMN x TO y;\n', 'utf8');
   git('add', '-A');
   git('commit', '-q', '-m', 'second');
@@ -453,14 +466,22 @@ test('D-T8 ⑭ [보호] 기준과 HEAD 사이에 바뀐 SQL만 N-1로 본다, �
   assert.equal(same.status, 0, same.stdout + same.stderr);
 });
 
-test('D-T8 ⑮ [보호] 기준이 0 채움이거나 없는 SHA면 N-1이 전체 SQL로 물러선다', () => {
+test('D-T8 ⑮ [보호] 첫 푸시처럼 기준이 0 채움이거나 비면 N-1이 origin/develop로 물러선다', () => {
   const { root } = gitRepo();
-  for (const base of ['0'.repeat(40), 'f'.repeat(40)]) {
+  for (const base of ['0'.repeat(40), '']) {
     const result = run(['n1', '--root', root, '--base', base]);
     assert.equal(result.status, 1, `${base}: ${result.stdout}${result.stderr}`);
-    assert.match(result.stderr, /0001_b\.sql/, '전체로 물러서서 옛 파일도 봐야 한다');
-    assert.match(result.stderr, /0002_c\.sql/);
+    assert.match(result.stderr, /0002_c\.sql/, 'develop 뒤 바뀐 파일은 본다');
+    assert.doesNotMatch(result.stderr, /0001_b\.sql/, 'develop 이전 역사 파일은 보지 않는다');
   }
+});
+
+test('D-T8 ⑯ [보호] 기준이 없는 SHA면 N-1이 전체 SQL로 물러선다', () => {
+  const { root } = gitRepo();
+  const result = run(['n1', '--root', root, '--base', 'f'.repeat(40)]);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /0001_b\.sql/, '없는 기준이면 전체로 물러서서 옛 파일도 봐야 한다');
+  assert.match(result.stderr, /0002_c\.sql/);
 });
 
 test('W4CI1 ③ 기준선 예외가 있는 파일의 기존 규칙은 지나가고, 예외 표에 없는 새 파일의 같은 지적은 막는다', () => {

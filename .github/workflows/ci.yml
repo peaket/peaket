@@ -67,7 +67,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.js == 'true' || needs.changes.outputs.tools == 'true' || needs.changes.outputs.ci == 'true') }}
     uses: ./.github/workflows/migration-check.yml
     with:
-      base: ${{ github.event.pull_request.base.sha || github.event.before }}
+      base: ${{ (github.event_name == 'pull_request' && 'origin/develop') || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/develop' }}
 
   # 부하 시험 점검(docs/devops.md §3.1): 시나리오 계산·실행 도구 시험과 k6 형식 검사
   loadtest-check:
@@ -94,7 +94,7 @@ jobs:
     uses: ./.github/workflows/ci-node.yml
     with:
       all: ${{ needs.changes.result != 'success' || needs.changes.outputs.js_all == 'true' }}
-      base: ${{ github.event.pull_request.base.sha || github.event.before }}
+      base: ${{ (github.event_name == 'pull_request' && 'origin/develop') || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/develop' }}
 
   # 로컬 kind 클러스터 시험(무겁다): 클러스터 정의·공용 차트·릴레이 코드가 바뀌었거나 develop 푸시(§3.3 E2E는 CI의 kind)
   # 배포 구간 전까지는 미룬다(소유자 결정 2026-11-21, ADR-0331 결정 9): 저장소 변수 PEAKET_KIND_IN_CI가 'true'일 때만 위 조건으로 돈다.
@@ -137,6 +137,9 @@ jobs:
     with:
       dockerfile: ${{ matrix.dockerfile }}
       image: ${{ matrix.image }}
+      # 게시는 develop/main 푸시에서만 한다. 릴리스·핫픽스 가지 푸시는 빌드만 하고,
+      # 이미지 게시는 main 병합 뒤의 CI가 맡는다(릴리스 가지 첫 푸시의 GHCR 403을 피한다).
+      publish: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') }}
 
   # 규칙 모델 검사(docs/verification.md §2.2): 명세·검사 도구가 바뀌면 시뮬레이션, 명세 목록이 적은 관련 ADR이 바뀌면 TLC 전수 검사(PR에서만 전수 검사, 가지 푸시는 시뮬레이션)
   spec-check:
