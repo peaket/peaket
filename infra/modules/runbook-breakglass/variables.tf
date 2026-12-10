@@ -84,7 +84,7 @@ variable "cloudtrail_s3_bucket_name" {
 }
 
 variable "key_deletion_window_in_days" {
-  description = "KMS 키 삭제 대기 일수(7~30). 기본은 KMS 최대값 30일(docs/security/secrets-and-keys.md 관리 규칙 9)"
+  description = "KMS 키 삭제 대기 일수(7~30). 기본은 KMS 최대값 30일(docs/security/secrets-and-keys.md 관리 규칙 9). 운영자 서명 키·도쿄 복제 키·감사 버킷 키가 함께 쓴다"
   type        = number
   default     = 30
 

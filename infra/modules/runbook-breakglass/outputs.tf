@@ -10,6 +10,11 @@ output "audit_bucket_arn" {
   value       = aws_s3_bucket.audit.arn
 }
 
+output "audit_key_arn" {
+  description = "앵커 버킷 SSE-KMS에 쓰는 고객 관리 감사 키 ARN(T4 암호화 대조)"
+  value       = aws_kms_key.audit.arn
+}
+
 output "operator_key_arns" {
   description = "운영자 키 ID → 서울 KMS 키 ARN. 키 정책·감사 대조의 원천이다"
   value       = { for id, key in aws_kms_key.operator : id => key.arn }

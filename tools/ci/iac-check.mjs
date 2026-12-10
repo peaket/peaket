@@ -17,6 +17,7 @@ const OPERATOR_ALIAS_PREFIX = 'alias/peaket-runbook-operator-';
 const REQUIRED_OUTPUTS = [
   'audit_bucket_name',
   'audit_bucket_arn',
+  'audit_key_arn',
   'operator_key_arns',
   'operator_key_aliases',
   'tokyo_replica_arns',
@@ -152,6 +153,10 @@ function smallestArrayAround(code, at) {
 
 const listValues = (text) => [...text.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
 
+/** 정책 글에서 KMS 동작만 뽑는다(조건 키 kms:ViaService는 동작이 아니다) */
+const kmsActionsIn = (text) =>
+  [...new Set([...text.matchAll(/kms:[A-Za-z*]+/g)].map((m) => m[0]))].filter((action) => action !== 'kms:ViaService').sort();
+
 function principalTokens(text) {
   const literals = listValues(text).filter((v) => !['AWS', 'Service', 'Federated', 'CanonicalUser'].includes(v));
   // 따옴표 밖의 local./var./data./aws_iam_role. 식도 주체 하나로 센다
@@ -246,6 +251,17 @@ function variable(blocks, name) {
   return blockOf(blocks, 'variable', name);
 }
 
+/** locals의 이름 붙은 값(배열·객체·jsonencode({...}))을 글자로 돌려준다(없으면 null) */
+function localValue(blocks, name) {
+  const locals = blocks.filter((b) => b.kind === 'locals').map((b) => b.body).join('\n');
+  const m = new RegExp(`(?:^|\\n)\\s*${name}\\s*=\\s*`).exec(locals);
+  if (!m) return null;
+  const rest = locals.slice(m.index + m[0].length);
+  const at = rest.startsWith('jsonencode(') ? rest.indexOf('{') : 0;
+  if (at < 0 || (rest[at] !== '{' && rest[at] !== '[')) return null;
+  return balancedFrom(rest, at);
+}
+
 function defaultOf(body) {
   const m = /^\s*default\s*=\s*(.+)$/m.exec(body ?? '');
   if (!m) return undefined;
@@ -314,8 +330,9 @@ export function checkRunbookBreakglass(root = process.cwd()) {
       add('RBK-KMS', moduleFile('main.tf'), '별칭이 운영자 키를 가리키지 않는다');
     }
   }
-  if (/SYMMETRIC_DEFAULT|ENCRYPT_DECRYPT|enable_key_rotation|rotation_period_in_days/.test(code)) {
-    add('RBK-KMS', moduleFile('main.tf'), '비대칭 서명 키에 대칭 키·회전 값이 있다');
+  // 감사 버킷 키(F027K)는 대칭·회전 키라 회전 값 금지는 운영자 키 블록에만 건다(계획 FIX-f027t3-s3-kms §3.3).
+  if (/SYMMETRIC_DEFAULT|ENCRYPT_DECRYPT/.test(code)) {
+    add('RBK-KMS', moduleFile('main.tf'), '비대칭 서명 키에 대칭 키 종류가 있다');
   }
 
   // ---- RBK-REPLICA: 도쿄 복제 키·별칭·provider 연결 ----
@@ -339,6 +356,14 @@ export function checkRunbookBreakglass(root = process.cwd()) {
     }
     if (!/target_key_id\s*=\s*aws_kms_replica_key\.operator\[each\.key\]\.key_id/.test(replicaAlias)) {
       add('RBK-REPLICA', moduleFile('main.tf'), '복제 별칭이 복제 키를 가리키지 않는다');
+    }
+  }
+  for (const [label, body] of [
+    ['aws_kms_key.operator', key ?? ''],
+    ['aws_kms_replica_key.operator', replica ?? ''],
+  ]) {
+    if (/enable_key_rotation|rotation_period_in_days/.test(body)) {
+      add('RBK-KMS', moduleFile('main.tf'), `운영자 서명 키(${label})에 회전 값을 둔다`);
     }
   }
   if (!/configuration_aliases\s*=\s*\[\s*aws\.tokyo\s*\]/.test(source['versions.tf'] ?? '')) {
@@ -384,9 +409,18 @@ export function checkRunbookBreakglass(root = process.cwd()) {
       add('RBK-KEYPOL', moduleFile('main.tf'), `kms:Sign 문의 주체가 IAM 역할 ARN이 아니다: ${principals[0]}`);
     }
   }
-  if (/kms:\*/.test(code)) add('RBK-KEYPOL', moduleFile('main.tf'), 'kms:*를 쓴다');
+  // 감사 버킷 키(F027K)가 kms:*·데이터 키 동작을 쓰므로 금지는 운영자 키 정책 local 범위로 좁힌다(계획 §3.3).
+  const operatorPolicyLocal = localValue(blocks, 'operator_key_policies') ?? '';
+  const operatorAdminLocal = localValue(blocks, 'operator_key_admin_actions') ?? '';
+  if (!operatorPolicyLocal) add('RBK-KEYPOL', moduleFile('main.tf'), '운영자 키 정책 local(operator_key_policies)이 없다');
+  if (!operatorAdminLocal) add('RBK-KEYPOL', moduleFile('main.tf'), '운영자 키 관리 동작 local(operator_key_admin_actions)이 없다');
+  if (operatorPolicyLocal.includes('kms:*') || operatorAdminLocal.includes('kms:*')) {
+    add('RBK-KEYPOL', moduleFile('main.tf'), '운영자 키 정책에 kms:*가 있다');
+  }
   for (const action of ['kms:Encrypt', 'kms:Decrypt', 'kms:GenerateDataKey']) {
-    if (code.includes(action)) add('RBK-KEYPOL', moduleFile('main.tf'), `운영자 키 정책에 ${action}가 있다`);
+    if (operatorPolicyLocal.includes(action) || operatorAdminLocal.includes(action)) {
+      add('RBK-KEYPOL', moduleFile('main.tf'), `운영자 키 정책에 ${action}가 있다`);
+    }
   }
   if (/(?:AWS|Principal)\s*=\s*"\*"/.test(code)) add('RBK-KEYPOL', moduleFile('main.tf'), '키 정책 Allow에 "*" 주체가 있다');
   if (/not_principals\s*\{|\bNotPrincipal\b/.test(code)) add('RBK-KEYPOL', moduleFile('main.tf'), '키 정책에 NotPrincipal이 있다');
@@ -422,15 +456,50 @@ export function checkRunbookBreakglass(root = process.cwd()) {
     const jobPolicy = withPolicyDocs(blocks, jobPolicyBody);
     const actionLists = [...jobPolicy.matchAll(/\b(?:Action|actions)\s*=\s*(\[[^\]]*\]|"[^"]*")/g)].map((m) => m[1]);
     const actions = [...new Set(actionLists.flatMap(listValues))].sort();
-    const expected = ['s3:GetObject', 's3:PutObject', 's3:PutObjectRetention'];
+    const expected = ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey', 's3:GetObject', 's3:PutObject', 's3:PutObjectRetention'];
     if (JSON.stringify(actions) !== JSON.stringify(expected)) {
       add('RBK-IAM', moduleFile('main.tf'), `Job 정책 동작이 ${expected.join('·')}가 아니다: ${actions.join(', ') || '없음'}`);
     }
+    const expectedKms = ['kms:Decrypt', 'kms:DescribeKey', 'kms:GenerateDataKey'];
+    const statements = statementsIn(jobPolicy);
+    // S3 문장과 KMS 문장을 따로 읽어 자원·동작이 섞이지 않았는지 본다(계획 §3.3).
+    const s3Statement = statements.find((s) => s.body.includes('aws_s3_bucket.audit.arn') && /s3:PutObject/.test(s.body));
+    if (!s3Statement) {
+      add('RBK-IAM', moduleFile('main.tf'), 'Job 정책에 앵커 버킷 S3 문장이 없다');
+    } else {
+      if (!s3Statement.body.includes('aws_s3_bucket.audit.arn}/runbook/v1/*')) {
+        add('RBK-IAM', moduleFile('main.tf'), 'Job 정책 S3 자원이 <앵커 버킷>/runbook/v1/*가 아니다');
+      }
+      const expectedS3 = ['s3:GetObject', 's3:PutObject', 's3:PutObjectRetention'];
+      const s3Actions = [...new Set([...s3Statement.body.matchAll(/s3:[A-Za-z]+/g)].map((m) => m[0]))].sort();
+      if (JSON.stringify(s3Actions) !== JSON.stringify(expectedS3)) {
+        add('RBK-IAM', moduleFile('main.tf'), `Job 정책 S3 문장 동작이 ${expectedS3.join('·')}가 아니다: ${s3Actions.join(', ') || '없음'}`);
+      }
+      if (/kms:/.test(s3Statement.body)) add('RBK-IAM', moduleFile('main.tf'), 'Job 정책 S3 문장에 KMS 동작이 섞였다');
+    }
+    const kmsStatement = statements.find((s) => s.body.includes('aws_kms_key.audit.arn'));
+    if (!kmsStatement) {
+      add('RBK-IAM', moduleFile('main.tf'), 'Job 정책에 감사 키 KMS 문장이 없다');
+    } else {
+      if (!/Resource\s*=\s*aws_kms_key\.audit\.arn/.test(kmsStatement.body)) {
+        add('RBK-IAM', moduleFile('main.tf'), 'Job 정책 KMS 문장 자원이 감사 키 ARN이 아니다');
+      }
+      if (JSON.stringify(kmsActionsIn(kmsStatement.body)) !== JSON.stringify(expectedKms)) {
+        add('RBK-IAM', moduleFile('main.tf'), `Job 정책 KMS 문장 동작이 ${expectedKms.join('·')}가 아니다: ${kmsActionsIn(kmsStatement.body).join(', ') || '없음'}`);
+      }
+      if (/s3:GetObject|s3:PutObject|s3:PutObjectRetention/.test(kmsStatement.body)) {
+        add('RBK-IAM', moduleFile('main.tf'), 'Job 정책 KMS 문장에 S3 동작이 섞였다');
+      }
+    }
+    if (/s3:DeleteObject|s3:BypassGovernanceRetention|s3:PutBucket/.test(jobPolicy)) {
+      add('RBK-IAM', moduleFile('main.tf'), 'Job 정책에 동작 목록 밖 s3 권한이 있다');
+    }
+    const jobKmsActions = kmsActionsIn(jobPolicy);
+    if (jobKmsActions.some((action) => !expectedKms.includes(action))) {
+      add('RBK-IAM', moduleFile('main.tf'), `Job 정책에 동작 목록 밖 kms 권한이 있다: ${jobKmsActions.join(', ')}`);
+    }
     if (!jobPolicy.includes('aws_s3_bucket.audit.arn}/runbook/v1/*')) {
       add('RBK-IAM', moduleFile('main.tf'), 'Job 정책 자원이 <앵커 버킷>/runbook/v1/*가 아니다');
-    }
-    if (/s3:DeleteObject|s3:BypassGovernanceRetention|s3:PutBucket|kms:/.test(jobPolicy)) {
-      add('RBK-IAM', moduleFile('main.tf'), 'Job 정책에 동작 목록 밖 s3·kms 권한이 있다');
     }
     if (/Resource\s*=\s*"\*"|resources\s*=\s*\[[^\]]*"\*"/.test(jobPolicy)) {
       add('RBK-IAM', moduleFile('main.tf'), 'Job 정책 자원에 "*"가 있다');
@@ -497,6 +566,74 @@ export function checkRunbookBreakglass(root = process.cwd()) {
   if (!ownership) add('RBK-BUCKET', moduleFile('main.tf'), '버킷 소유권 설정 자원이 없다');
   else if (!/object_ownership\s*=\s*"BucketOwnerEnforced"/.test(ownership)) {
     add('RBK-BUCKET', moduleFile('main.tf'), '버킷 소유권이 BucketOwnerEnforced가 아니다');
+  }
+  // F027K: 앵커 버킷을 고객 관리 감사 키로 SSE-KMS하고, 감사 키는 회전·삭제 대기·좁힌 정책을 쓴다.
+  const sse = blockOf(blocks, 'resource', 'aws_s3_bucket_server_side_encryption_configuration', 'audit');
+  if (!sse) {
+    add('RBK-BUCKET', moduleFile('main.tf'), '앵커 버킷 SSE 설정(aws_s3_bucket_server_side_encryption_configuration.audit)이 없다');
+  } else {
+    if (!/bucket\s*=\s*aws_s3_bucket\.audit\.id/.test(sse)) {
+      add('RBK-BUCKET', moduleFile('main.tf'), 'SSE 설정이 앵커 버킷에 걸리지 않았다');
+    }
+    const rules = blocksNamed(sse, 'rule');
+    if (rules.length !== 1) {
+      add('RBK-BUCKET', moduleFile('main.tf'), `SSE rule이 ${rules.length}개다(하나여야 한다)`);
+    } else {
+      const defaults = blocksNamed(rules[0], 'apply_server_side_encryption_by_default');
+      if (defaults.length !== 1) {
+        add('RBK-BUCKET', moduleFile('main.tf'), `SSE apply_server_side_encryption_by_default가 ${defaults.length}개다(하나여야 한다)`);
+      } else {
+        if (!/sse_algorithm\s*=\s*"aws:kms"/.test(defaults[0])) {
+          add('RBK-BUCKET', moduleFile('main.tf'), 'SSE 알고리즘이 aws:kms가 아니다');
+        }
+        if (!/kms_master_key_id\s*=\s*aws_kms_key\.audit\.arn/.test(defaults[0])) {
+          add('RBK-BUCKET', moduleFile('main.tf'), 'SSE 키가 감사 키(aws_kms_key.audit.arn)가 아니다');
+        }
+      }
+      if (!/bucket_key_enabled\s*=\s*true/.test(rules[0])) {
+        add('RBK-BUCKET', moduleFile('main.tf'), 'SSE 버킷 키가 꺼져 있다');
+      }
+    }
+  }
+  const auditKey = blockOf(blocks, 'resource', 'aws_kms_key', 'audit');
+  if (!auditKey) {
+    add('RBK-BUCKET', moduleFile('main.tf'), '감사 버킷 키(aws_kms_key.audit)가 없다');
+  } else {
+    if (!/enable_key_rotation\s*=\s*true/.test(auditKey)) {
+      add('RBK-BUCKET', moduleFile('main.tf'), '감사 버킷 키 자동 회전이 꺼져 있다');
+    }
+    if (!/deletion_window_in_days\s*=\s*var\.key_deletion_window_in_days/.test(auditKey)) {
+      add('RBK-BUCKET', moduleFile('main.tf'), '감사 버킷 키 삭제 대기가 변수를 읽지 않는다');
+    }
+    if (!/policy\s*=\s*local\.audit_key_policy/.test(auditKey)) {
+      add('RBK-BUCKET', moduleFile('main.tf'), '감사 버킷 키 정책이 local.audit_key_policy가 아니다');
+    }
+  }
+  const auditAlias = blockOf(blocks, 'resource', 'aws_kms_alias', 'audit');
+  if (!auditAlias) {
+    add('RBK-BUCKET', moduleFile('main.tf'), '감사 버킷 키 별칭(aws_kms_alias.audit)이 없다');
+  } else {
+    if (!/name\s*=\s*"alias\/\$\{var\.name_prefix\}-audit-anchor"/.test(auditAlias)) {
+      add('RBK-BUCKET', moduleFile('main.tf'), '감사 버킷 키 별칭이 alias/<name_prefix>-audit-anchor가 아니다');
+    }
+    if (!/target_key_id\s*=\s*aws_kms_key\.audit\.key_id/.test(auditAlias)) {
+      add('RBK-BUCKET', moduleFile('main.tf'), '감사 버킷 키 별칭이 감사 키를 가리키지 않는다');
+    }
+  }
+  const auditPolicy = localValue(blocks, 'audit_key_policy');
+  if (!auditPolicy) {
+    add('RBK-BUCKET', moduleFile('main.tf'), '감사 버킷 키 정책 local(audit_key_policy)이 없다');
+  } else {
+    if (!/kms:ViaService"?\s*=\s*"s3\.\$\{data\.aws_region\.current\.region\}\.amazonaws\.com"/.test(auditPolicy)) {
+      add('RBK-BUCKET', moduleFile('main.tf'), '감사 키 정책 S3 문의 kms:ViaService가 s3.<지역>.amazonaws.com이 아니다');
+    }
+    if (!/aws_iam_role\.job\.arn/.test(auditPolicy)) {
+      add('RBK-BUCKET', moduleFile('main.tf'), '감사 키 정책에 Job 역할 주체가 없다');
+    }
+    for (const action of ['kms:Decrypt', 'kms:GenerateDataKey']) {
+      if (!auditPolicy.includes(action)) add('RBK-BUCKET', moduleFile('main.tf'), `감사 키 정책에 ${action}가 없다`);
+    }
+    if (auditPolicy.includes('kms:Sign')) add('RBK-BUCKET', moduleFile('main.tf'), '감사 키 정책에 kms:Sign이 있다');
   }
   const bucketPolicyBody = blockOf(blocks, 'resource', 'aws_s3_bucket_policy', 'audit');
   if (!bucketPolicyBody) {

@@ -8,6 +8,9 @@ data "aws_caller_identity" "current" {}
 
 data "aws_partition" "current" {}
 
+# 감사 키 정책의 kms:ViaService는 이 모듈을 적용하는 지역을 따른다(.name은 낡은 이름이라 .region을 쓴다)
+data "aws_region" "current" {}
+
 locals {
   account_id = data.aws_caller_identity.current.account_id
   partition  = data.aws_partition.current.partition
@@ -72,6 +75,55 @@ locals {
       )
     })
   }
+
+  # 감사 앵커 버킷의 고객 관리 키 정책. 계정 루트 관리, 이 지역 S3(kms:ViaService), Job 셋 문장뿐이다.
+  # 서명 동작(kms:Sign)은 넣지 않는다. 키를 지우면 7년 Object Lock 객체를 읽을 수 없으므로 관리 문은 루트에만 둔다.
+  audit_key_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "AccountRootAdministersAuditKey"
+        Effect = "Allow"
+        Principal = {
+          AWS = "arn:${local.partition}:iam::${local.account_id}:root"
+        }
+        Action   = "kms:*"
+        Resource = "*"
+      },
+      {
+        Sid    = "S3UsesAuditKeyForRunbookAnchor"
+        Effect = "Allow"
+        Principal = {
+          Service = "s3.amazonaws.com"
+        }
+        Action = [
+          "kms:Encrypt",
+          "kms:Decrypt",
+          "kms:GenerateDataKey",
+          "kms:DescribeKey",
+        ]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
+          }
+        }
+      },
+      {
+        Sid    = "RunbookJobUsesAuditKey"
+        Effect = "Allow"
+        Principal = {
+          AWS = aws_iam_role.job.arn
+        }
+        Action = [
+          "kms:Decrypt",
+          "kms:DescribeKey",
+          "kms:GenerateDataKey",
+        ]
+        Resource = "*"
+      },
+    ]
+  })
 }
 
 # --- 운영자별 서명 키: ECC_NIST_P256·SIGN_VERIFY·다중 리전. 비대칭 키라 자동 교체 설정은 두지 않는다 ---
@@ -114,6 +166,21 @@ resource "aws_kms_alias" "operator_replica" {
   target_key_id = aws_kms_replica_key.operator[each.key].key_id
 }
 
+# --- 감사 앵커 버킷의 고객 관리 키: 대칭 기본값·자동 회전·30일 삭제 대기(Trivy AWS-0132 고침) ---
+
+resource "aws_kms_key" "audit" {
+  description             = "PEAKET runbook audit anchor bucket (SSE-KMS)"
+  enable_key_rotation     = true
+  deletion_window_in_days = var.key_deletion_window_in_days
+  policy                  = local.audit_key_policy
+  tags                    = var.tags
+}
+
+resource "aws_kms_alias" "audit" {
+  name          = "alias/${var.name_prefix}-audit-anchor"
+  target_key_id = aws_kms_key.audit.key_id
+}
+
 # --- Job IAM 역할: EKS Pod Identity(pods.eks.amazonaws.com)만 믿고, 앵커 버킷의 runbook/v1/ 접두사만 다룬다 ---
 
 data "aws_iam_policy_document" "job_assume" {
@@ -147,6 +214,12 @@ resource "aws_iam_policy" "job" {
         Effect   = "Allow"
         Action   = ["s3:PutObject", "s3:PutObjectRetention", "s3:GetObject"]
         Resource = "${aws_s3_bucket.audit.arn}/runbook/v1/*"
+      },
+      {
+        Sid      = "AnchorBucketAuditKey"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKey"]
+        Resource = aws_kms_key.audit.arn
       },
     ]
   })
@@ -218,6 +291,19 @@ resource "aws_s3_bucket_ownership_controls" "audit" {
 
   rule {
     object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+# 새 객체를 감사 키로 암호화한다(SSE-KMS). 버킷 키로 KMS 호출을 줄이고, 기존 객체 재암호화는 T4 소유자 몫이다
+resource "aws_s3_bucket_server_side_encryption_configuration" "audit" {
+  bucket = aws_s3_bucket.audit.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.audit.arn
+    }
+    bucket_key_enabled = true
   }
 }
 

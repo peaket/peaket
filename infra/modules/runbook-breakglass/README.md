@@ -11,8 +11,9 @@ ops-svc가 멈췄을 때 운영자가 쓰는 비상 런북 Job(`deploy/charts/ru
 | 운영자별 KMS 키(`aws_kms_key.operator`) | `ECC_NIST_P256`·`SIGN_VERIFY`·`multi_region = true`, 별칭 `alias/peaket-runbook-operator-<op-key-id>` |
 | 도쿄 복제 키·별칭 | `provider = aws.tokyo`, 서울 키를 `primary_key_arn`으로 가리킨다(정책은 원본 복제) |
 | 키 정책 | `kms:Sign`은 그 키 ID의 운영자 IAM 역할 하나에만. 관리 문에는 서명 동작이 없다 |
-| Job IAM 역할·정책·Pod Identity | 신뢰는 `pods.eks.amazonaws.com`만. S3 `PutObject`·`PutObjectRetention`·`GetObject`를 `<버킷>/runbook/v1/*`에만 |
-| S3 앵커 버킷 | Object Lock 준수 모드 7년, 버전 관리, 공개 차단 넷, `BucketOwnerEnforced`, TLS/삭제 거부 정책 |
+| 감사 버킷 KMS 키(`aws_kms_key.audit`) | 대칭 기본값·`enable_key_rotation = true`·`key_deletion_window_in_days` 삭제 대기, 별칭 `alias/<name_prefix>-audit-anchor`. 정책은 계정 루트 관리·이 지역 S3(`kms:ViaService`)·Job 셋 문장 |
+| Job IAM 역할·정책·Pod Identity | 신뢰는 `pods.eks.amazonaws.com`만. S3 `PutObject`·`PutObjectRetention`·`GetObject`를 `<버킷>/runbook/v1/*`에만, KMS `Decrypt`·`DescribeKey`·`GenerateDataKey`를 감사 키 ARN에만 |
+| S3 앵커 버킷 | Object Lock 준수 모드 7년, 버전 관리, 공개 차단 넷, `BucketOwnerEnforced`, TLS/삭제 거부 정책, 고객 관리 감사 키로 SSE-KMS(`bucket_key_enabled = true`) |
 | CloudTrail(선택) | `cloudtrail_s3_bucket_name`이 있을 때만 다중 리전 추적과 KMS `Sign` 데이터 선택자 |
 
 ## 이 묶음이 하지 않은 것
@@ -29,7 +30,7 @@ ops-svc가 멈췄을 때 운영자가 쓰는 비상 런북 Job(`deploy/charts/ru
 3. `key_admin_role_names`에 플랫폼 관리 역할을 넣는다(비우면 관리 문이 없다).
 4. EKS 클러스터가 있으면 `cluster_name`과 `create_pod_identity_association = true`로 Pod Identity를 켠다.
 5. `cloudtrail_s3_bucket_name`이 있을 때만 CloudTrail을 켠다. 로그 버킷 정책은 소유자가 따로 만든다.
-6. `terraform plan`을 검토한 뒤 apply한다. 출력의 `audit_bucket_name`·`job_role_arn`·`operator_key_aliases`를 차트 값과 감사 대조에 쓴다.
+6. `terraform plan`을 검토한 뒤 apply한다. 출력의 `audit_bucket_name`·`audit_key_arn`·`job_role_arn`·`operator_key_aliases`를 차트 값과 감사 대조에 쓴다. 앵커 버킷에 이미 있던 객체는 옛 SSE-S3로 남으므로 재암호화(복사) 여부를 정한다.
 
 ## 되돌리기
 
