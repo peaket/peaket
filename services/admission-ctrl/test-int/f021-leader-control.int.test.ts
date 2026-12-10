@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { RedisLeaderStore } from '../src/modules/leader/adapters/redis-leader-store.js';
 import { AdmissionLeader, ApplyLeaderControl, type ApplyLeaderControlInput, type Elector } from '../src/modules/leader/index.js';
 import { start, type StartedService } from '../src/start.js';
-import { type ApplyRequest, type ControlClient, controlClient, freePort, status, until } from '../../queue-svc/test-int/control-client.js';
+import { type ApplyRequest, type ControlClient, controlClient, controlPortOutsideEphemeralRange, status, until } from '../../queue-svc/test-int/control-client.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
 const POD = 'admission-f021-a';
@@ -32,7 +32,11 @@ beforeAll(async () => {
   valkey = await startValkey();
   redis = await createHotRedis({ url: valkey.url });
   resultDir = await mkdtemp(join(tmpdir(), 'peaket-f021-adm-'));
-  const controlPort = await freePort();
+  // FIXF21 ①: 앱·관리 포트는 OS가 바인딩 순간 실제 포트를 고르게 0으로 맡긴다(이 시험은 두 포트를 읽지 않는다, packages/platform/src/config.ts의 port()가 0을 받는다).
+  // 제어 포트는 OS 자동 임시 대역 밖(20000~29999)에서 고른다. freePort()가 돌려준 포트는 start()가 제어 gRPC를 마지막에 열 때까지
+  // 주인 없이 남아, 같은 스위트의 다른 워커·Docker 동적 매핑·나가는 연결이 그사이 잡을 수 있었다(CI 48524954955의 EADDRINUSE로 파일 통째 실패).
+  // 도우미의 주석(control-client.ts)을 본다. 예약이라고 주장하지 않는다.
+  const controlPort = await controlPortOutsideEphemeralRange();
   svc = await start({
     env: {
       PEAKET_ENV: 'ci',
@@ -43,8 +47,8 @@ beforeAll(async () => {
       PEAKET_TEST_BATCH_RANDOMNESS: Buffer.alloc(32, 5).toString('base64'),
       PEAKET_ADMISSION_CONTROL_GRPC_PORT: String(controlPort),
       PEAKET_CONTROL_GRPC_HOST: '127.0.0.1',
-      PORT: String(await freePort()),
-      PEAKET_MANAGEMENT_PORT: String(await freePort()),
+      PORT: '0',
+      PEAKET_MANAGEMENT_PORT: '0',
       PEAKET_LOG_PSEUDONYM_KEY: Buffer.alloc(32, 7).toString('base64'),
       PEAKET_LOG_LEVEL: 'fatal',
     },

@@ -1,6 +1,7 @@
 // 제어 gRPC ControlReceiver.ApplyControl의 시험 클라이언트(BUILD_ORDER F-02-1 OPS-300, ADR-0102·0103·0365).
 // 생성물이 아니라 계약 원본 docs/api/proto/peaket/control/v1/control.proto를 그대로 읽어, 받는 쪽이 정본 계약으로 답하는지 본다.
 // queue-svc·admission-ctrl·purchase-svc·ops-svc 통합 시험이 상대 경로로 함께 쓴다(admission-ctrl은 gRPC 의존이 없어 이 파일 자리의 의존을 쓴다).
+import { randomInt } from 'node:crypto';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
@@ -82,6 +83,31 @@ export async function freePort(): Promise<number> {
       s.close(() => resolve(port));
     });
   });
+}
+
+/** 127.0.0.1의 그 포트를 지금 바인딩할 수 있는지 본다. 잠깐 빌려 보는 검사이고 예약이 아니다(닫는 순간 다른 프로세스가 잡을 수 있다) */
+function bindable(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = createServer();
+    s.once('error', () => resolve(false));
+    s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
+  });
+}
+
+/**
+ * 제어 gRPC 포트를 OS 자동 임시 대역 **밖**(20000~29999)에서 고른다(FIXF21 ①, F-02-1/C-T50).
+ * freePort()가 돌려준 포트는 start()가 제어 서버를 열 때까지 아무도 소유하지 않는다. 그 창에 같은 스위트의 다른 워커의 freePort(),
+ * Docker의 동적 포트 매핑(-p 127.0.0.1::6379), 수많은 나가는 연결이 모두 OS 임시 대역에서 포트를 받아 잡을 수 있고,
+ * admission-ctrl은 앱·관리·Redis·Nest·Kafka를 지나 제어 gRPC를 **마지막에** 열어 그 창이 길다(CI 48524954955의 EADDRINUSE).
+ * 20000~29999는 리눅스 자동 대역(32768~60999)·윈도우·macOS 자동 대역(49152~65535) 밖이라 그 경쟁자들이 자동으로 받지 않는다.
+ * 검사와 실제 바인딩 사이의 작은 창은 남는다. **예약이라고 주장하지 않는다.**
+ */
+export async function controlPortOutsideEphemeralRange(): Promise<number> {
+  for (let i = 0; i < 20; i++) {
+    const port = randomInt(20_000, 30_000);
+    if (await bindable(port)) return port;
+  }
+  throw new Error('제어 gRPC 포트를 고르지 못했다(20000~29999에서 20회 시도, FIXF21 ①)');
 }
 
 /**
