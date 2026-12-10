@@ -32,7 +32,8 @@ test('F0112S ② 관제 콘솔은 자기 공개 DSN을 읽어 app·environment·
   assert.match(text, /@peaket\/telemetry\/sentry/, '공용 잠금 모듈을 쓰지 않는다');
   assert.match(text, /startBrowserErrorReporting\s*\(/, '초기화를 부르지 않는다');
   assert.match(text, /app\s*:\s*['"]console['"]/, 'app 태그가 console이 아니다');
-  assert.match(text, /PEAKET_CONSOLE_SENTRY_DSN/, '관제 공개 DSN 환경 변수를 읽지 않는다');
+  // webpack DefinePlugin이 넣는 빌드 상수다(환경 변수는 빌드 때만 읽는다). 서버 DSN(A)과 섞지 않는다
+  assert.match(text, /__CONSOLE_SENTRY_DSN__/, 'webpack이 넣는 관제 공개 DSN 상수를 읽지 않는다');
   assert.match(text, /\bdsn\s*:/, 'dsn을 넘기지 않는다');
   assert.match(text, /\benvironment\s*:/, 'environment를 넘기지 않는다');
   assert.match(text, /\brelease\s*:/, 'release를 넘기지 않는다');
@@ -51,8 +52,13 @@ test('F0112S ② 관제 콘솔 진입점은 오류 수집 초기화를 첫 impor
 
 test('F0112S ② 관제 webpack 빌드는 공개 DSN을 DefinePlugin으로 넣는다', () => {
   const text = read('webpack.config.mjs');
-  assert.match(text, /PEAKET_CONSOLE_SENTRY_DSN/, 'webpack 설정에 관제 DSN이 없다');
-  assert.match(text, /DefinePlugin|EnvironmentPlugin|define/i, '빌드 때 값을 넣는 자리가 없다');
+  assert.match(text, /DefinePlugin/, '빌드 때 값을 넣는 자리가 없다');
+  // 기존 DefinePlugin이 이미 있어 이름만 보면 통과한다. 새 정의 키와 process.env 값이 짝인지 함께 본다
+  assert.match(
+    text,
+    /__CONSOLE_SENTRY_DSN__\s*:\s*JSON\.stringify\(\s*process\.env\.PEAKET_CONSOLE_SENTRY_DSN\b/,
+    '관제 공개 DSN 정의 키와 process.env.PEAKET_CONSOLE_SENTRY_DSN 값이 짝이 아니다',
+  );
 });
 
 test('F0112S ② 관제 패키지는 공용 텔레메트리를 쓰고 SDK를 직접 들이지 않는다', () => {
