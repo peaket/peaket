@@ -26,7 +26,8 @@ const TELEMETRY_PKG = readJson('packages/telemetry/package.json');
 const PLATFORM_PKG = readJson('packages/platform/package.json');
 const LOCK = readText('pnpm-lock.yaml');
 
-const DSN = 'https://public-key@o1.ingest.sentry.io/123';
+// 공개 키는 16진수다(서버 isSentryDsn의 `^\w+$`). `public-key`처럼 `-`가 있으면 틀린 DSN이다.
+const DSN = 'https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/123';
 const ROUTES = ['/events/[id]', '/booking/[eventId]/seats', '/my/tickets/[ticketId]', '/'];
 
 /** 정본의 잠금 값(observability §11). 시험 값은 상수와 다르게 고른다 */

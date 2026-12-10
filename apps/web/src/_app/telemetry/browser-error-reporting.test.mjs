@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP = resolve(HERE, '..', '..', '..');
@@ -28,20 +28,22 @@ const importsOf = (text) => [...text.matchAll(/^import\s+(?:[^'"]*?\s+from\s+)?[
 
 const PUBLIC_DSN = 'NEXT_PUBLIC_PEAKET_SENTRY_DSN';
 const SERVER_DSN = 'PEAKET_SENTRY_DSN';
+// 공개 키는 16진수다(서버 isSentryDsn의 `^\w+$`). `public-key`처럼 `-`가 있으면 실제 초기화가 꺼진다.
+const FAKE_DSN = 'https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/123';
 
 test('F0112S ② 소비자 웹은 공개 DSN만 읽고 app·environment·release·routes를 넘겨 초기화한다', async () => {
   const configPath = join(APP, 'src', '_app', 'telemetry', 'config.ts');
   assert.ok(existsSync(configPath), 'src/_app/telemetry/config.ts가 없다');
-  const { browserErrorConfig } = await import(configPath);
+  const { browserErrorConfig } = await import(pathToFileURL(configPath).href);
   assert.equal(typeof browserErrorConfig, 'function');
 
   const cfg = browserErrorConfig({
-    [PUBLIC_DSN]: 'https://public-key@o1.ingest.sentry.io/123',
+    [PUBLIC_DSN]: FAKE_DSN,
     NEXT_PUBLIC_PEAKET_ENV: 'staging',
     NEXT_PUBLIC_PEAKET_DPL: 'dpl-42',
   });
   assert.equal(cfg.app, 'web');
-  assert.equal(cfg.dsn, 'https://public-key@o1.ingest.sentry.io/123');
+  assert.equal(cfg.dsn, FAKE_DSN);
   assert.equal(cfg.environment, 'staging');
   assert.equal(cfg.release, 'dpl-42');
   assert.ok(Array.isArray(cfg.routes) && cfg.routes.length > 0, '경로 틀 목록이 비었다');

@@ -6,7 +6,8 @@ import { describe, expect, test, vi } from 'vitest';
 import { maskPiiText } from '@peaket/platform';
 import { createSentryForwarder } from '../src/sentry-forward';
 
-const DSN = 'https://public-key@o1.ingest.sentry.io/123';
+// 공개 키는 16진수다(플랫폼 isSentryDsn의 `^\w+$`). `public-key`처럼 `-`가 있으면 틀린 DSN이다.
+const DSN = 'https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/123';
 const EVIL_DSN = 'https://attacker@evil.example/9';
 const PII = {
   email: 'fan.secret@example.com',
@@ -209,12 +210,18 @@ describe('F0112S ③ 가림', () => {
     const event = item!.body as Record<string, unknown>;
     const text = JSON.stringify(event);
 
-    for (const [what, value] of Object.entries(PII)) expect(text, what).not.toContain(value);
+    // 가명 식별값(accountRef)만 user.id 하나에 남긴다(계획 §3.2). 그 밖의 표지는 사건 글 어디에도 없어야 한다.
+    for (const [what, value] of Object.entries(PII)) {
+      if (what === 'accountRef') continue;
+      expect(text, what).not.toContain(value);
+    }
     expect(event.request).toBeUndefined();
     expect(event.breadcrumbs).toBeUndefined();
     expect(event.extra).toBeUndefined();
     expect(event.server_name).toBeUndefined();
+    // 사용자 칸은 가명 id 하나뿐이다(이메일·IP·닉네임은 지운다)
     expect(event.user).toEqual({ id: PII.accountRef });
+    expect(text.split(PII.accountRef), '가명 id가 user.id 밖으로 번졌다').toHaveLength(2);
     expect(Object.keys((event.contexts ?? {}) as Record<string, unknown>).sort()).toEqual(['browser', 'device', 'os', 'trace']);
     const sdk = event.sdk as { settings?: unknown } | undefined;
     expect(sdk?.settings).toEqual({ infer_ip: 'never' });
