@@ -1,0 +1,137 @@
+# F-04-10-partition 계획 — 조사 적재 지연 파티션 경보 (LCH-240 꼬리)
+
+- **무엇**: F-04-10 행의 남은 T1 가운데 `inv_ingest_lag_seconds`의 **파티션 단위** 경보를 닫는다. 토픽 경보(R-915, ADR-0440)는 그대로 두고, 같은 지표에 `partition` 라벨을 더해 어느 파티션이 10분 넘게 밀리는지 SEV3로 지목한다. 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다.
+- **등급·차례**: B. 시험 먼저. 계획 → 시험(기준 트리 실패 확인) → 시험 리뷰 → 구현 → 기록. 구현 리뷰·검증 없음(ADR-0372, B).
+- **바탕**: `D:/ticketpass/.claude/worktrees/lane-f-0410-partition`, 가지 `feature/lane-lch-F-04-10-partition`, 기준 `44256cd33`. 열차: **다음다음 열차**. 기록 **R-1005**. 이 계획 커밋은 이 파일만 고친다(감독 제한).
+
+## 1. 정본 근거
+
+| 무엇 | 정본 | 쓰는 부분 |
+| --- | --- | --- |
+| 규칙·검사 | `docs/observability.md` §5 '경보 규칙 검사', §8 '메트릭 카디널리티 규칙' | `deploy/platform/observability/alerts/ops-100.yaml`의 `ops-100-investigation`. `alert-check.mjs`가 허용 라벨을 §8 줄에서 읽는다 |
+| 운영 확인·판정 | `docs/features/forensic-replay.md` '조사용 기록이 늦지 않게 쌓인다', `docs/verification.md` V-T52 ⑬ | 온세일 윈도우(`admission_target`) 안 5분(300초) 넘음, SEV3. 지금은 토픽마다, 파티션은 이 계획이 더한다 |
+| 지표 | `services/inv-ingest/src/main.ts` 72·110~114, `src/sink.ts` 82~87, `src/worker.ts` 15~20 | 진행 표는 `(topic, partition, event_id)` 행을 쓴다. 게이지는 지금 `topic`만 낸다 |
+| 범위 | BUILD_ORDER F-04-10 행, `docs/review/plans/F-04-10.md` §14.5, ADR-0440 결정 3 | §14.5의 '파티션 단위 + 10분 지속' 예시를 이 묶음이 T1으로 당긴다(감독 지시) |
+
+## 2. 지금 상태
+
+- **규칙**: `inv_ingest_lag_high` = `max by (topic) (inv_ingest_lag_seconds) > 300 and on() (count(admission_target) > 0)`, `for: 0m`, sev3·hygiene. 토픽까지만 알린다.
+- **지표**: 게이지 `labelNames`가 `['topic']`, 질의가 `GROUP BY topic`이다. 진행 표에는 `partition`이 있고 싱크가 `batch.partition`을 쓴다. **제품 코드를 고쳐야 `partition`이 나온다.**
+- **정본 라벨**: §8에 `partition`이 없어 `by (topic, partition)`·`$labels.partition`을 `alert-check`가 막는다.
+- **시험**: `ops-100.test.yaml` V-T52 ⑬-1a~1f(토픽), 실행기 이름 '토픽 라벨 없이'는 낡았다. `alert-rules.test.mjs`는 경보 47개를 단언하고 `alert-check.test.mjs`는 `by (partition)`을 막힘 사례로 쓴다.
+- **BUILD_ORDER**: 행은 파티션 단위를 T4로, 2026-12-04 다시 나눔 줄은 '선택'으로 적는다. 이 계획은 행을 고치지 않고 기록 담당이 R-1005에서 T1/T4 표기를 맞춘다.
+- **지표 가용성**: `inv-ingest`가 배포돼야 지표가 있다(감독에게 3).
+
+## 3. 결정
+
+### 3.1 지표 — 토픽·파티션마다 표본
+
+`services/inv-ingest/src/lag.ts`(새 순수 함수)에 `lagSamples(rows, now)`를 두고 `main.ts`가 게이지에 넣는다.
+
+```ts
+const lag = new Gauge({ name: 'inv_ingest_lag_seconds', labelNames: ['topic', 'partition'], … });
+const rows = await reader.rows(`SELECT topic, toString(partition) AS partition,
+  toUnixTimestamp64Milli(max(ingested_at)) AS at_ms
+  FROM inv.inv_ingest_progress GROUP BY topic, partition`);
+for (const s of lagSamples(rows, Date.now())) lag.set({ topic: s.topic, partition: s.partition }, s.seconds);
+```
+
+- 값 뜻은 그대로다: 그 `(topic, partition)`의 가장 늦은 `ingested_at`과 지금 시각의 차(초). 미래 시각은 0으로 자른다.
+- `partition`은 십진 문자열이고 값은 Kafka 파티션 번호뿐이다. 진행 표에 행이 없는 파티션은 표본이 없다(지금 토픽 단위와 같은 한계).
+- 기존 `max by (topic)` 경보는 `partition`을 지우므로 그대로 동작한다.
+
+### 3.2 경보 — 이름·심각도·임계·창
+
+- 이름 `inv_ingest_lag_partition_high`, 식 `max by (topic, partition) (inv_ingest_lag_seconds) > 300 and on() (count(admission_target) > 0)`, `for: 10m`, `severity: sev3`, `kind: hygiene`.
+- `summary`는 `{{ $labels.topic }}`·`{{ $labels.partition }}`을, `description`은 두 라벨과 '10분 지속은 [가정]'을 담는다. `runbook_url`·`dashboard_url`은 토픽 경보와 같다.
+- 임계 `> 300`은 정본 그대로, `for: 10m`은 F-04-10 §14.5 예시를 따른 **[가정]**이다. 토픽 경보(0m)가 먼저 울리고 같은 파티션이 10분 넘게 이어지면 이 경보가 파티션을 지목한다(리밸런스 직후의 짧은 밀림은 따로 울리지 않는다).
+- `labels`에 `topic`·`partition`을 또 적지 않는다. 식이 낸 라벨이 경보 라벨로 간다. `count(admission_target)`에는 `by`를 두지 않고 `on()`이 왼쪽과 맞는다. Alertmanager `group_by`는 그대로이며 `summary`가 토픽·파티션을 남긴다.
+- 토픽 경보의 이름·식·`for: 0m`·주석은 바꾸지 않는다.
+
+### 3.3 `partition` 허용 라벨과 정본 글
+
+- `docs/observability.md` §8 허용 라벨 줄에 `partition`(Kafka 파티션 번호. `topic`과 함께 쓰고 MSK 파티션 수만큼만 늘어난다)을 더한다.
+- 새 ADR(번호 0450, 구현 때 최댓값을 다시 본다)로 ADR-0440 결정 3의 '`partition`은 더하지 않는다·T4'를 바꾼다.
+- 같은 구현 커밋에서 `docs/observability.md` §5 '경보 다섯'을 '여섯'으로, `docs/features/forensic-replay.md` 운영 확인 표와 `docs/verification.md` V-T52 ⑬에 파티션 경보를 더한다.
+- 계획 커밋은 정본을 못 고친다(감독 제한). 시험은 §3으로 단언하고 구현이 정본·ADR을 옮긴다.
+
+### 3.4 하지 않는 것
+
+- 토픽 경보와 V-T52 ⑬-1a~1f의 뜻(300초·회차 존재·토픽별)은 그대로다.
+- `absent()`, Alertmanager `group_by`·문구, 대시보드(이 지표를 읽는 패널 없음), `alert-check.yaml`은 바꾸지 않는다.
+- 실제 MSK·S3·IAM·1,000만 행, 모르는 JSON 칸(소유자)은 T4·소유자 몫 그대로다.
+
+## 4. 바꿀 파일
+
+| 파일 | 담당 | 내용 | 커밋 |
+| --- | --- | --- | --- |
+| `tools/ci/alert-rules.test.mjs` | test | `F0410P ①-1` 정적 단언, `F0410P ③` 48개·이름·라벨 범위 | 시험 |
+| `tools/ci/alert-check.test.mjs` | test | `F0410P ③` `by (topic, partition)` 통과, 막힘을 `account_id`로, `by (topic)` 회귀 | 시험 |
+| `deploy/platform/observability/test/ops-100.test.yaml` | test | `F0410P ②-1~④` 합성 시계열 | 시험 |
+| `deploy/platform/observability/test/ops-100.test.mjs` | test | `F0410P ②` 실행기, V-T52 ⑬-1 이름 | 시험 |
+| `services/inv-ingest/test/lag.test.ts` | test | `F0410P ①-2` 표본 계약(새 파일) | 시험 |
+| `deploy/platform/observability/alerts/ops-100.yaml` | impl | 새 경보 하나 | 구현 |
+| `services/inv-ingest/src/lag.ts` | impl | `lagSamples`(새 파일) | 구현 |
+| `services/inv-ingest/src/main.ts` | impl | 게이지 라벨·`GROUP BY topic, partition` | 구현 |
+| `docs/observability.md` §5·§8, `docs/features/forensic-replay.md` 운영 확인 표, `docs/verification.md` V-T52 ⑬ | impl | `partition` 허용·경보 여섯·파티션 판정 | 구현 |
+| 새 ADR(0450) | impl | ADR-0440 결정 3을 바꿈 | 구현 |
+| PROGRESS·BUILD_ORDER·lanes·consistency-review·00-summary | record | R-1005·행 T1/T4 정리 | 기록 |
+
+## 5. 시험 계획
+
+### F0410P ① 정적 규칙·지표 계약
+
+- **①-1** `alert-rules.test.mjs`: `OPS_ALERTS`에 새 경보(sev3·hygiene·`10m`·`max by (topic, partition)`·`> 300`·`admission_target`)를 더하고 차례·경보 47→48·`$labels` 두 라벨·거르개 없음·`by` 이름 허용 범위(`topic`은 두 적재 경보, `partition`은 새 경보만; `label`·`reason`·`pod`·`namespace`·`instance`·`job`은 계속 막음)를 본다.
+- **①-2** `services/inv-ingest/test/lag.test.ts`: `lagSamples`가 `(topic, partition)`마다 표본 하나를 내고, 같은 토픽의 다른 파티션·다른 토픽의 같은 파티션을 섞지 않으며, `partition`이 문자열이고, 미래 시각은 0, 빈 입력은 빈 배열임을 단언한다.
+
+### F0410P ② 합성 시계열(promtool, Docker)
+
+`ops-100.test.yaml`에 `F0410P ②` 묶음을 넣고 `ops-100.test.mjs`가 `runGroups('F0410P ②')`로 돌린다. 입력 15초·평가 30초는 그대로다.
+
+| 시험 | 입력 | 기대 |
+| --- | --- | --- |
+| `F0410P ②-1` 300초 넘은 채 10분 이어지면 그 파티션만 | `trade.orders` 파티션 0: 파드 0=301, 파드 1=299, 파티션 1=299, 회차 있음 | 9분 30초 없음. 10분에 `topic="trade.orders",partition="0"` 하나(값 1). 파티션 1 없음 |
+| `F0410P ②-2` 토픽이 달라도 파티션 번호가 같으면 안 섞는다 | `trade.orders`·`trade.payments` 모두 파티션 0, 하나만 301, 회차 있음 | 301인 `(topic, partition)` 하나만. 교차곱 없음 |
+| `F0410P ②-3` 300초는 울리지 않고 301초만 | 같은 토픽 파티션 0=300, 파티션 1=301, 회차 있음 | 10분에 파티션 1만(값 1) |
+| `F0410P ②-4` 회차가 없으면 10분이어도 안 운다 | 파티션 0=301, `admission_target` 없음 | 11분에 빈 값 |
+
+- 기대 라벨은 `alertname`·`alertstate`·`kind`·`severity`·`topic`·`partition`만이다. `pod`·`namespace`·`instance`가 새면 promtool 라벨 대조에서 실패해야 한다. 기존 V-T52 ⑬-1a~1f는 그대로 통과해야 한다(새 규칙이 `partition=""`로 더 울려도 조회 식이 `alertname="inv_ingest_lag_high"`라 섞이지 않는다).
+
+### F0410P ③ alert-check·회귀
+
+- `alert-check.test.mjs`: `max by (topic, partition) … > 300`과 `{{ $labels.partition }}`이 통과한다(§8에 `partition`이 있다는 증명). 기존 `by (topic)` 통과는 그대로 두고, 막힘은 `by (account_id)`로 바꿔 허용 목록이 무제한이 아님을 유지한다.
+- `node tools/ci/alert-check.mjs`가 19파일·39묶음·138경보로 끝 코드 0이고, `node --test "deploy/platform/observability/test/*.test.mjs"`(promtool 포함)와 `node --test tools/ci/alert-rules.test.mjs`가 통과한다.
+
+### 기준 트리 실패(예상)
+
+시험 커밋 직후 ①-1·①-2·②·③가 실패하고 기존 V-T52 ①~⑫·⑬-2는 통과해야 한다. 실제 명령·시험 수는 시험 담당이 `## 실패 확인`에 적는다.
+
+### 게이트
+
+`alert-check`·`prom-rules check/test`(Docker)·`deploy/platform/observability/test/*.test.mjs`·`inv-ingest test`/`typecheck`·`doc-check`·`ledger --batch F-04-10 --require`·`release-scope --check`·`records --check`.
+
+## 실패 확인
+
+시험 담당이 채운다.
+
+## 시험 이의
+
+아직 없음.
+
+## 리뷰
+
+시험 리뷰 담당이 채운다.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ses_d9fde8adeffe6Zv4qr7DR92kAY | deepseek-v4.1-flash | 2026-12-10T22:20+09:00 | 2026-12-10T22:55+09:00 |
+
+- 역할은 plan·test·review·impl·record다(구현 리뷰·검증 없음). test·review·impl·record 담당은 자기 커밋에서 이 표에 행을 더한다.
+
+## 감독에게
+
+1. **`partition` 카디널리티**: 값은 Kafka 파티션 번호(작은 정수)뿐이고 사용자 데이터가 아니다. 시계열은 `토픽 10 × 파티션 수 × 파드 수`로 늘고, 경보 인스턴스는 300초를 넘은 `(topic, partition)`만 생긴다. ADR-0440 결정 3은 이를 T4로 미뤘는데 이 묶음은 T1으로 당긴다(감독 지시). §8에 더하지 않으면 멈춘다.
+2. **선택 몫의 T1 승격**: BUILD_ORDER F-04-10 행의 2026-12-04 다시 나눔 줄과 ADR-0418은 '파티션 단위는 선택', 남은 것 줄은 T4로 적는다. 이 계획은 감독 지시대로 T1으로 닫고 기록 담당이 R-1005에서 표기를 맞춘다. 선택으로 남기라는 결정이면 멈춘다.
+3. **지표 가용성**: `inv-ingest`는 배포 차트가 없고 local·kind에 뜨지 않으며, `PEAKET_INV_READER_CLICKHOUSE_URL`이 없으면 게이지 자체가 없다. 새 경보는 실제 MSK·inv-ingest 배포(T4) 전까지 잠복한다. `absent()`는 지금 항상 울리므로 더하지 않는다. T4 배포 때 absent 여부를 함께 정할지 확인해 달라.
