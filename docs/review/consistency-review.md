@@ -1043,6 +1043,9 @@
 | R-994 | SCR-049 지급 묶음 승인 재인증 대화상자가 회차 취소 기본 글을 보여 승인 대상을 오해하게 했다 | apps/console-host/src/pages/settlements/ui/ConnectedPage.tsx, apps/console-host/src/pages/settlements/ui/wiring.test.mjs | 지급 승인 설명과 act="APPROVAL"을 넘기고 F07R ①로 글·동작·패스키 흐름을 고정했다 | 통과 |
 | R-998 | R-991 CI 재실행이 core-svc search-bat166 A5에서 dist/main.js의 InternalNotifyTicketController export 누락으로 결정적으로 실패했다 | services/core-svc/test-int/media-support.ts, services/core-svc/test-int/media-support.int.test.ts, docs/PROGRESS.md | buildDist를 ensureDistBuilt로 바꿔 프로세스 간 잠금·dist/.build-stamp 신선도로 tsc를 한 번만 돌리고 성공한 빌드에만 스탬프를 쓴다(제품 코드 0) | 통과 |
 | R-999 | CI 48471449881의 security-scan / iac-config가 T3 앵커 버킷에 고객 관리 KMS 키 SSE가 없어 Trivy AWS-0132(심각도 8)로 막혔다 | infra/modules/runbook-breakglass, tools/ci/iac-check.mjs, tools/ci/f027t3-iac.test.mjs, docs | 감사용 대칭 KMS 키·별칭·키 정책(계정 루트 관리·S3 kms:ViaService·Job 3동작)과 Job IAM 3동작, S3 SSE-KMS(aws:kms·버킷 키), iac-check 새 검사(SSE·회전·ViaService·Job KMS, 운영자 키 가드 유지)를 넣고 T3 14/14·Trivy gate exit 0·blocking 0을 확인했다 | 통과 |
+| R-995 | F-04-15-graph-source 기록 | docs/PROGRESS.md·docs/BUILD_ORDER.md·docs/lanes/lane6-cleanup.md·docs/review/plans/F-04-15-graph-source.md | R-995 행·F-04-15 행 비고·lane6 닫힘·계획 기록 절 추가, §3.2 FINAL 문구 정본화 | 통과 |
+| R-996 | F-01-11 남은 T1(보존·위생 보고·누수 SEV2·Kyverno·패널)이 기록에 빠짐 | docs/PROGRESS.md·docs/BUILD_ORDER.md·docs/lanes/lane6-cleanup.md·docs/review/plans/F-01-11-close.md | F011C ①~⑭ 결과와 남은 것을 적었다 | 통과 |
+| R-997 | F-02-8이 계획·시험·구현·리뷰까지만 닫혀 기록·장부·정리 목록과 남은 몫이 맞지 않았다 | docs/PROGRESS.md, docs/BUILD_ORDER.md, docs/lanes/lane6-cleanup.md, docs/review/plans/F-02-8.md | F-02-8을 R-997로 완료하고 Q-T12 장부·OPS-300 체크·kind 3/3 증거·RV-04/T4 남은 몫을 기록했다 | 통과 |
 
 ## 4. 숫자 일치표
 

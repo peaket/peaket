@@ -989,6 +989,9 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-994: F-07-15-reauth — 지급 승인 ReauthDialog 안내 글·act를 고친 구현과 시험을 기록했다.
 - R-998: FIX-core-dist-2026-12-10 — core-svc 통합 시험의 buildDist 잠금·신선도 스탬프를 기록했다.
 - R-999 FIX-f027t3-s3-kms-2026-12-10 — T3 앵커 버킷에 고객 관리 KMS 키 SSE(aws:kms·버킷 키)·감사 키·Job KMS 3동작·iac-check 검사를 넣어 CI Trivy AWS-0132를 닫았다.
+- R-995(2026-12-10, 커밋 4e2acc004): F-04-15-graph-source 기록 → R-995 행·F-04-15 행 비고·lane6 닫힘·계획 기록 절 추가, §3.2 FINAL 문구 정본화
+- R-996: F-01-11-close 기록 — PROGRESS R-996, BUILD_ORDER F-01-11 행, lane6 정리 목록, 계획 기록 절
+- R-997: F-02-8 — 제어 포트·헤드리스 Service·리더 Lease·kind 리더 교체를 완료로 기록하고 RV-04·T4를 남겼다.
 
 ## 5. [충돌] 결정 결과
 
