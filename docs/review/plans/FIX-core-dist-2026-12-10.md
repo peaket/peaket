@@ -98,7 +98,8 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 | typecheck·lint·doc-check | typecheck 통과(11 tasks, 14.9s), lint 통과(exit 0), doc-check 오류 0(경고 26, 기존) | 2026-12-10 |
 
 - **기준 실패 해석**: `ensureDistBuilt`가 없을 때는 세 시험이 첫 단언에서 멈춘다. 프로세스 안 `built` 표시만 둔 임시 구현에서는 ②가 OS 프로세스 둘을 막지 못해 가짜 빌드가 **두 번** 시작됐고(①은 tsbuildinfo를 지우지 않아 잔존, ③은 스탬프를 쓰지 않아 없음), 이것이 CI의 `dist` 경쟁을 그대로 재현한다. `skip`·`only`·`retry`·고정 대기 없이 잠금·스탬프만으로 3 통과로 바뀌었다.
-- **RV-01·RV-02 반영(2026-12-10 11:49)**: 낡은 잠금 정리를 `renameSync(lockPath, 고유 trash)`로 원자화하고, 새 `FIXCD ④`가 죽은 pid의 낡은 잠금에서 OS 자식 둘을 20회 × 20번 맞붙인다. `owner.json`이 없는 잠금은 폴더 mtime이 `staleMs`와 유예 2초 가운데 큰 값보다 오래됐을 때만 낡음으로 보고(`FIXCD ⑦`), 죽은 pid(`⑤`)·10분 경과(`⑥`)와 나란히 시험에 드러냈다. ①은 끝에 `dist/main.js`를 지워 `built`·빌드 2회를 단언한다. focused 7 통과(13.07s), A5 10 통과(33.26s, 스탬프를 지워 실제 tsc 강제). 자세한 수치는 `### 시험 리뷰` 아래 `#### 리뷰 반영`.
+- **RV-01·RV-02 반영(2026-12-10 11:49)**: 낡은 잠금 정리를 `renameSync(lockPath, 고유 trash)`로 원자화하고, 새 `FIXCD ④`가 죽은 pid의 낡은 잠금에서 OS 자식 둘을 20회 반복(회당 자식 2개) 맞붙였다. `owner.json`이 없는 잠금은 폴더 mtime이 `staleMs`와 유예 2초 가운데 큰 값보다 오래됐을 때만 낡음으로 보고(`FIXCD ⑦`), 죽은 pid(`⑤`)·10분 경과(`⑥`)와 나란히 시험에 드러냈다. ①은 끝에 `dist/main.js`를 지워 `built`·빌드 2회를 단언한다. focused 7 통과(13.07s), A5 10 통과(33.26s, 스탬프를 지워 실제 tsc 강제). 자세한 수치는 `### 시험 리뷰` 아래 `#### 리뷰 반영`.
+- **RV-03 반영(2026-12-10 12:40)**: 낡은 잠금 rename 뒤 owner token을 다시 대조해 다르면 되돌리고, acquire·tsc 직전에 내 token을 재확인한다. ④는 결정적 seam 10회 × 10회 연속(100 trial)으로 이중 빌드 0, focused 7 통과(16.16s), A5 10 통과(64.48s, 실제 tsc). 자세한 수치는 `#### 리뷰 반영(RV-03)`.
 - **열린 질문 1(잠금 120초 vs hookTimeout)**: A5(101.51s 전체, tsc 포함)와 나머지 6파일(176.26s 전체)에서 잠금 대기가 120초에 가까운 파일이 없어 `beforeAll` 한도를 올리지 않았다. 6파일은 A5가 만든 신선한 스탬프를 보아 실제 대기는 ②의 가짜 빌드로만 확인했다.
 - **열린 질문 2(CI 체크아웃 mtime)**: 체크아웃마다 `src` mtime이 새로 찍히므로 스탬프가 없거나 달라 실행당 전체 빌드가 한 번 돈다. 이 비용은 계획대로 받아들인다(잠금 뒤 tsc 1회).
 - **열린 질문 3(Node 24 타입 지우기)**: Node v24.18.0에서 ②의 자식이 `media-support.ts`를 **플래그 없이** `import()`했고 정상 동작했다(`--experimental-strip-types` 불필요). 자식은 셸 없이 `spawn(process.execPath, ['--input-type=module', '-e', …])`로 띄웠다.
@@ -146,9 +147,9 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 
 RV-01(중간)·RV-02(낮음)을 시험만 고쳐 반영했다(2026-12-10 11:49). 리뷰 판정 문구는 그대로 두고 결과만 덧붙인다.
 
-- **RV-01**: `media-support.ts`의 낡은 잠금 정리를 `reapStaleLock`으로 뺐다. `renameSync(lockPath, 고유 trash)`에 **성공한 쪽만** 그 trash를 지우고, 낡은 잠금을 `rmSync(lockPath)`로 지우는 문장은 없앴다. rename이 `ENOENT`/`EPERM`이면 다른 쪽이 먼저 가져갔거나 아직 쓰는 중으로 보고 100ms 기다린 뒤 `mkdir`부터 다시 시도한다. trash 삭제는 best effort라 `ENOENT`/`EPERM`이면 고유 trash를 남겨 두고 100ms 뒤 `mkdir`을 다시 시도한다. 걷기를 시도한 뒤 상한을 넘었으면 잠금 오류로 멈춰 무한 대기하지 않는다. 정상 해제(`finally`)는 자기 token이 적힌 잠금만 지운다. 새 `FIXCD ④`는 죽은 pid(`999999`)의 낡은 잠금에서 OS 자식 둘을 준비 파일 진입 장벽으로 맞붙이고, 가짜 빌드는 두 준비 파일 뒤 300ms를 더 쥔다. **20회 × 20번** 반복해 `start` 1·자식 오류 0·`built`/`fresh` 하나씩을 매번 단언한다.
+- **RV-01**: `media-support.ts`의 낡은 잠금 정리를 `reapStaleLock`으로 뺐다. `renameSync(lockPath, 고유 trash)`에 **성공한 쪽만** 그 trash를 지우고, 낡은 잠금을 `rmSync(lockPath)`로 지우는 문장은 없앴다. rename이 `ENOENT`/`EPERM`이면 다른 쪽이 먼저 가져갔거나 아직 쓰는 중으로 보고 100ms 기다린 뒤 `mkdir`부터 다시 시도한다. trash 삭제는 best effort라 `ENOENT`/`EPERM`이면 고유 trash를 남겨 두고 100ms 뒤 `mkdir`을 다시 시도한다. 걷기를 시도한 뒤 상한을 넘었으면 잠금 오류로 멈춰 무한 대기하지 않는다. 정상 해제(`finally`)는 자기 token이 적힌 잠금만 지운다. 새 `FIXCD ④`는 죽은 pid(`999999`)의 낡은 잠금에서 OS 자식 둘을 준비 파일 진입 장벽으로 맞붙이고, 가짜 빌드는 두 준비 파일 뒤 300ms를 더 쥔다. 20회 반복(회당 OS 자식 2개)해 `start` 1·자식 오류 0·`built`/`fresh` 하나씩을 매번 단언했다. RV-03에서 이 ④를 결정적 seam 10회로 바꿨다.
 - **owner.json 없는 잠금의 유예(추가 보강)**: `owner.json`을 쓰기 전의 짧은 창에서 새 잠금을 빼앗지 않도록 `OWNERLESS_GRACE_MS = 2_000`을 두고, owner.json이 없을 때는 잠금 폴더 mtime이 `Math.max(staleLockMs, 2초)`보다 오래됐을 때만 낡음으로 본다. `FIXCD ⑤`는 죽은 pid(시각 최근), `⑥`은 살아 있는 pid+11분 전 기록, `⑦`은 owner.json 없음(fresh는 `staleLockMs: 0`·250ms 대기에서 걷지 않고 build 0, 11분 전 mtime은 걷음)을 각각 단언한다. 유예를 잠시 빼면 ⑦이 “즉시 걷음”으로 실패하는 것도 확인했다.
-- **RV-01 재현 확인**: 고친 시험을 잠시 옛 `rmSync(lockPath)` 구현에 붙여 돌리자 trial 13/20에서 자식 B가 `Error: EPERM … peaket-core-svc-build.lock`(reapStaleLock의 `rmSync`)로 죽었다. 같은 시험이 고친 구현에서는 반복 실행에도 통과해, 낡은 잠금 경쟁을 실제로 덮는다.
+- **RV-01 재현 확인**: 고친 시험을 잠시 옛 `rmSync(lockPath)` 구현에 붙여 돌리자 trial 13/20에서 자식 B가 `Error: EPERM … peaket-core-svc-build.lock`(reapStaleLock의 `rmSync`)로 죽었다. 그때 실행에서는 고친 구현도 통과했지만, 재리뷰가 6회 중 1회(trial 18/20) 이중 빌드(RV-03)를 찾았다. 아래 `#### 리뷰 반영(RV-03)`에서 결정적 seam으로 덮었다.
 - **RV-02**: `FIXCD ①` 끝에 `dist/main.js`를 지우고 다시 불러 `built`·빌드 2회를 단언한다. `existsSync(dist/main.js)` 줄을 지운 구현은 이제 ①에서 실패한다.
 - **실행 수치**(2026-12-10, 이 작업 폴더): focused `media-support.int.test.ts` **7 통과**(13.07s, ④ 20회 반복 포함) · A5 `search-bat166.int.test.ts` **10 통과**(33.26s, `dist/.build-stamp`를 지워 실제 tsc를 강제하고 스탬프가 다시 쓰인 뒤 `/ready` 200) · typecheck **11/11**(6.06s) · lint **통과** · doc-check **오류 0, 경고 26**(기존) · `node --check` 두 파일 **0** · `git diff --check` **0**. Docker 컨테이너 `fix-core-dist-2026-12-10`은 A5 뒤 남지 않았고 잠금도 남지 않았다.
 - **안 지킨 것 없음**: RV 반영 시험에도 `skip`·`only`·`retry`·`todo`·고정 대기가 없다. 준비 파일 대기와 ⑦의 250ms 대기는 조건·상한을 보는 값이고, 300ms는 가짜 빌드가 잠금을 쥐는 시간을 늘려 경쟁 창을 넓히는 값이다. 기존 ②③과 일곱 `buildDist` 사용처의 단언은 바뀌지 않았다.
@@ -167,6 +168,17 @@ RV-01(중간)·RV-02(낮음)을 시험만 고쳐 반영했다(2026-12-10 11:49).
 - **범위**: `git diff --name-only origin/develop...HEAD` = 계획 + `test-int` 두 파일. 제품 코드 0. 새 시험에 `skip`·`only`·`retry`·`todo`·`as any`·`as unknown as`가 없다. ④의 300ms는 가짜 빌드가 잠금을 쥐는 시간, ⑦의 250ms는 상한을 보는 값이고, 결과를 기다리는 고정 대기가 아니다. 기존 ②③·일곱 사용처의 단언은 바뀌지 않았다.
 - **판정: 시험 고칠 것 — RV-02 닫힘, RV-01 부분 닫힘, 새 RV-03(중간). 시험 재고정 아님.** ④를 반복해서 통과시키는 것이 완료 조건이고 지금은 6회 중 1회 실패한다. RV-03을 고친 뒤 ④를 20회×20회(또는 결정적 seam)로 확인하고, A5·정적 검사를 다시 돌린 뒤 새 리뷰를 받는다. 기록(R-998)은 그 뒤다.
 
+#### 리뷰 반영(RV-03)
+
+RV-03(중간)을 시험 도우미와 시험만 고쳐 반영했다(2026-12-10 12:43). 리뷰 판정 문구는 그대로 두고 결과만 덧붙인다.
+
+- **rename 뒤 token 재확인·복원**: `owner.json`의 고유 `token`을 낡음 판정 때 함께 읽어(`staleOwnerToken`, owner.json이 없으면 null) `reapStaleLock`에 넘긴다. rename 뒤 trash의 `owner.json` token을 다시 읽고, 옮긴 잠금이 그때 판단한 낡은 token과 다르거나 더 이상 낡음이 아니면(그 사이 새 소유자) trash를 지우지 않고 `lockPath`로 되돌린다. 되돌리기 rename이 `EEXIST`/`ENOENT`/`EPERM`이면 다른 쪽이 이미 잡은 것으로 보고 아무것도 빌드하지 않고 100ms 뒤 `mkdir`부터 재시도한다.
+- **acquire·tsc 직전 재확인**: `mkdir` 뒤 owner.json을 쓰고 그 token을 다시 읽어 내 것이 아니면 잠금을 풀고 재시도한다. 스탬프·tsbuildinfo를 지운 뒤 tsc 직전에도 `readOwnerToken`으로 내 token인지 확인하고, 아니면 빌드하지 않고 잠금을 풀고 다시 잡는다. 정상 해제는 자기 token일 때만 지우고, owner.json 없음의 2초 유예는 그대로다.
+- **결정적 ④ seam**: `DistBuildHooks`(`beforeReap`·`afterAcquire`·`onStaleMismatch`)를 두고 ④가 역할을 나눈다. 'late'는 낡음 판정 직후 rename 전에 멈추고, 'winner'가 먼저 낡은 잠금을 걷어 새 잠금·owner.json을 만든 뒤 신호를 준다. late의 rename이 그 새 잠금을 trash로 옮기면 token 대조가 이를 잡아 되돌린다. 매 trial마다 `onStaleMismatch` 표식이 실제로 찍혔는지 함께 단언한다. 회당 seam trial 10번이고, 이 시험을 **10회 연속** 돌려 100 trial 모두 `start` 1·자식 오류 0·`built`/`fresh` 하나씩이었다.
+- **검출력**: token 대조·복원을 잠시 뺀 임시 구현에서 ④가 **trial 1/10**에 `['start','start']`로 실패했다. Windows에서 새 디렉터리 rename이 간헐 `EPERM`이 나와(초기 trial 4/10) seam이 헛도는 것도 확인해, rename `EPERM`은 같은 원자 이동을 최대 2회 더 시도한 뒤 실패하면 `mkdir` 재시도로 돌아가게 했다. 이동 뒤 token 대조가 있으므로 새 잠금을 잡아도 되돌린다.
+- **실행 수치**(2026-12-10, 이 작업 폴더): focused `media-support.int.test.ts` **7 통과**(16.16s, ④ 결정적 seam 10회 포함, 이 시험을 10회 연속 실행해도 모두 통과) · A5 `search-bat166.int.test.ts` **10 통과**(64.48s, `dist/.build-stamp`를 지워 실제 tsc를 강제하고 스탬프가 다시 쓰인 뒤 `/ready` 200. 같은 트리에서 12:32 실행은 271s로 느려져 SR-T13 시간 단언 2개가 실패했고, 곧바로 다시 돌린 12:36 실행은 10/10이었다) · typecheck **11/11**(35.9s) · lint **통과** · doc-check **오류 0, 경고 26**(기존) · `node --check` 두 파일 **0** · `git diff --check` **0**. Docker 컨테이너 `fix-core-dist-2026-12-10`은 A5 뒤 남지 않았고 잠금도 남지 않았다.
+- **TRIALS 정합**: 계획의 옛 “20회 × 20번” 표현은 실제 시험에 맞춰 “회당 seam trial 10번, 10회 연속”으로 고쳤다. ④의 `TRIALS`는 10이다.
+
 ## 기록
 
 - **R-998(기록 담당, 2026-12-10)**: 계획 → 시험(기준 실패) → 시험 리뷰 → 기록 순서와 `buildDist`의 잠금·스탬프 결과를 `docs/PROGRESS.md` R-998 줄에 남긴다. 정합 표·요약의 R-998 행은 합치기 뒤 전체 감독의 `records.mjs` 몫이다.
@@ -180,7 +192,7 @@ RV-01(중간)·RV-02(낮음)을 시험만 고쳐 반영했다(2026-12-10 11:49).
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_da27a147bffeBU1V37qeDjgbp4 | deepseek-v4.1-flash | 2026-12-10T10:04:00+09:00 | 2026-12-10T10:32:00+09:00 |
-| test | ses_da26460f0ffexflalgiDmsrfqv | deepseek-v4.1-flash | 2026-12-10T10:42:00+09:00 | 2026-12-10T11:52:00+09:00 |
+| test | ses_da26460f0ffexflalgiDmsrfqv | deepseek-v4.1-flash | 2026-12-10T10:42:00+09:00 | 2026-12-10T12:45:00+09:00 |
 | review | ses_da24cb8a3ffezQvW1tZAaDNM0f | deepseek-v4.1-flash | 2026-12-10T11:07:00+09:00 | 2026-12-10T12:15:00+09:00 |
 
 - 각 역할은 자기 커밋에서 자기 줄을 더한다. `roles-check`가 `Role`·`Agent-Session`과 대조한다(기록 제외).

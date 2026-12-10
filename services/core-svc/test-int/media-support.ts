@@ -32,6 +32,15 @@ export interface DistBuildOptions {
   build?: () => void;
   lockWaitMs?: number;
   staleLockMs?: number;
+  /** 시험 전용 seam. 실제 buildDist는 넘기지 않는다 */
+  hooks?: DistBuildHooks;
+}
+
+/** 시험 전용 seam. 낡은 잠금 판정과 rename 사이, 잠금을 잡은 뒤, token이 달라 되돌릴 때를 관찰한다 */
+export interface DistBuildHooks {
+  beforeReap?: (judgedToken: string | null) => void;
+  afterAcquire?: (token: string) => void;
+  onStaleMismatch?: (judgedToken: string | null, movedToken: string | null) => void;
 }
 
 interface SourceState {
@@ -82,11 +91,12 @@ function writeStamp(stampPath: string, state: SourceState): void {
 }
 
 /**
- * 잠금 표지가 낡았는지. (1) owner.json의 pid가 죽었으면 바로, (2) 살아 있어도 기록 시각이
+ * 잠금 표지가 낡았는지와 그때 읽은 owner token. (1) pid가 죽었으면 바로, (2) 살아 있어도 기록 시각이
  * staleMs보다 오래됐으면, (3) owner.json이 없으면 잠금 폴더 mtime이 최소 유예(2초)보다 오래됐을 때만.
- * (3)의 유예가 없으면 mkdir 직후 owner.json 쓰기 전의 새 잠금을 다른 프로세스가 빼앗는다.
+ * 낡음이면 token(owner.json이 없으면 null), 아니면 undefined를 돌려준다. 이 token을 rename 뒤 다시
+ * 대조해야 '내가 읽은 낡은 잠금'과 '그 순간 경로에 있던 잠금'이 같은지 알 수 있다.
  */
-function lockIsStale(lockPath: string, staleMs: number): boolean {
+function staleOwnerToken(lockPath: string, staleMs: number): string | null | undefined {
   let owner: Partial<{ pid: number; at: number; token: string }> | undefined;
   try {
     owner = JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8')) as Partial<{ pid: number; at: number; token: string }>;
@@ -94,35 +104,65 @@ function lockIsStale(lockPath: string, staleMs: number): boolean {
     owner = undefined;
   }
   if (owner && typeof owner.pid === 'number') {
+    const token = typeof owner.token === 'string' ? owner.token : null;
     try {
       process.kill(owner.pid, 0);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ESRCH') return true;
+      if ((e as NodeJS.ErrnoException).code === 'ESRCH') return token;
       // EPERM 등은 살아 있는 것으로 본다
     }
-    return typeof owner.at === 'number' && Date.now() - owner.at > staleMs;
+    return typeof owner.at === 'number' && Date.now() - owner.at > staleMs ? token : undefined;
   }
   // owner.json을 쓰기 전에 죽었거나 읽을 수 없다: 폴더 나이가 staleMs와 유예(2초) 가운데 큰 값보다 오래됐을 때만
   try {
-    return Date.now() - statSync(lockPath).mtimeMs > Math.max(staleMs, OWNERLESS_GRACE_MS);
+    return Date.now() - statSync(lockPath).mtimeMs > Math.max(staleMs, OWNERLESS_GRACE_MS) ? null : undefined;
   } catch {
-    return false;
+    return undefined;
+  }
+}
+
+/** 잠금 폴더의 owner.json token. 파일이 없거나 token이 없으면 null */
+function readOwnerToken(lockPath: string): string | null {
+  try {
+    const owner = JSON.parse(readFileSync(join(lockPath, 'owner.json'), 'utf8')) as Partial<{ token: string }>;
+    return typeof owner.token === 'string' ? owner.token : null;
+  } catch {
+    return null;
   }
 }
 
 /**
  * 낡은 잠금을 고유한 trash 이름으로 원자적으로 옮긴다. rename에 성공한 쪽만 그 trash를 지우므로
- * 다른 대기가 방금 만든 새 잠금을 rmSync로 지우는 일이 없다. 옮기지 못했으면(다른 쪽이 먼저 가져감)
- * 100ms 기다렸다가 mkdir부터 다시 시도한다.
+ * 다른 대기가 방금 만든 새 잠금을 rmSync로 지우는 일이 없다. 다만 rename은 '그 순간의 경로'를 옮기므로,
+ * 옮긴 뒤 owner token과 낡음 여부를 다시 대조해 내가 판단한 낡은 잠금이 아니면 지우지 말고 되돌린다.
+ * 되돌리지 못했으면(다른 쪽이 이미 잡음) 아무 것도 빌드하지 않고 100ms 뒤 mkdir부터 다시 시도한다.
  */
-function reapStaleLock(lockPath: string, sleep: Int32Array): void {
+function reapStaleLock(lockPath: string, judgedToken: string | null, staleMs: number, sleep: Int32Array, hooks?: DistBuildHooks): void {
   const trash = `${lockPath}.stale-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  try {
-    renameSync(lockPath, trash);
-  } catch (e) {
-    const code = (e as NodeJS.ErrnoException).code;
-    if (code !== 'ENOENT' && code !== 'EPERM') throw e;
-    // 다른 쪽이 먼저 가져갔거나(ENOENT) 아직 쓰는 중(EPERM): 잠깐 기다렸다 다시 mkdir
+  // Windows는 새 디렉터리의 owner.json을 검사기가 잠깐 잡으면 rename이 EPERM이 된다. 같은 원자 이동을
+  // 두어 번 더 시도하고, 그래도 안 되면 다른 쪽이 가져간 것으로 보고 mkdir부터 다시 시도한다.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      renameSync(lockPath, trash);
+      break;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && code !== 'EPERM') throw e;
+      Atomics.wait(sleep, 0, 0, 100);
+      if (code === 'ENOENT' || attempt >= 3) return;
+    }
+  }
+  const movedToken = readOwnerToken(trash);
+  // token이 다르거나 옮긴 잠금이 더 이상 낡음이 아니면(그 사이 새 소유자가 생김) 새 잠금을 빼앗은 것이다
+  if (movedToken !== judgedToken || staleOwnerToken(trash, staleMs) === undefined) {
+    hooks?.onStaleMismatch?.(judgedToken, movedToken);
+    try {
+      renameSync(trash, lockPath);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST' && code !== 'ENOENT' && code !== 'EPERM') throw e;
+      // 다른 쪽이 이미 새 잠금을 잡았다: 이 trash는 건드리지 않고 아무 것도 빌드하지 않는다
+    }
     Atomics.wait(sleep, 0, 0, 100);
     return;
   }
@@ -137,7 +177,7 @@ function reapStaleLock(lockPath: string, sleep: Int32Array): void {
 }
 
 /** mkdirSync의 원자성으로 한 번에 하나만 잠금을 잡는다. 잡은 쪽은 token을 돌려받고 finally에서 푼다 */
-function acquireLock(lockPath: string, waitMs: number, staleMs: number): string {
+function acquireLock(lockPath: string, waitMs: number, staleMs: number, hooks?: DistBuildHooks): string {
   const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const deadline = Date.now() + waitMs;
   const sleep = new Int32Array(new SharedArrayBuffer(4));
@@ -154,13 +194,23 @@ function acquireLock(lockPath: string, waitMs: number, staleMs: number): string 
       try {
         writeFileSync(join(lockPath, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now(), token }));
       } catch (e) {
-        rmSync(lockPath, { recursive: true, force: true });
+        // owner.json을 못 쓴 잠금은 여기서 지우지 않는다. 그 사이 다른 쪽이 새 잠금을 잡았다면
+        // rmSync가 그것을 지울 수 있고, owner.json 없는 잠금은 2초 유예 뒤 정상적으로 걷힌다.
         throw e;
       }
+      // owner.json을 쓴 뒤 다시 읽어 내 token인지 확인한다. 그 사이 다른 쪽이 빼앗았으면 내 잠금이 아니다
+      if (readOwnerToken(lockPath) !== token) {
+        releaseLock(lockPath, token);
+        Atomics.wait(sleep, 0, 0, 100);
+        continue;
+      }
+      hooks?.afterAcquire?.(token);
       return token;
     }
-    if (lockIsStale(lockPath, staleMs)) {
-      reapStaleLock(lockPath, sleep);
+    const judgedToken = staleOwnerToken(lockPath, staleMs);
+    if (judgedToken !== undefined) {
+      hooks?.beforeReap?.(judgedToken);
+      reapStaleLock(lockPath, judgedToken, staleMs, sleep, hooks);
       // 걷지 못한 채 상한을 넘었으면 여기서 멈춘다(낡은 잠금이 계속 EPERM이어도 무한 대기하지 않게)
       if (Date.now() >= deadline) throw new Error(`core-svc 빌드 잠금을 ${waitMs}ms 기다렸지만 풀리지 않았다: ${lockPath}`);
       continue;
@@ -198,18 +248,26 @@ export function ensureDistBuilt(options: DistBuildOptions = {}): 'built' | 'fres
   const build = options.build ?? (() => runTsc(serviceDir));
   const lockPath = join(serviceDir, 'node_modules', '.cache', LOCK_NAME);
   const stampPath = join(serviceDir, 'dist', STAMP_NAME);
-  const token = acquireLock(lockPath, options.lockWaitMs ?? LOCK_WAIT_MS, options.staleLockMs ?? STALE_LOCK_MS);
-  try {
-    const state = sourceState(serviceDir);
-    if (existsSync(join(serviceDir, 'dist', 'main.js')) && stampMatches(stampPath, state)) return 'fresh';
-    // 낡은 스탬프와 tsc의 빌드 메모를 먼저 지운다: 캐시가 복원한 출력·메모가 최신인 척하지 않게
-    rmSync(stampPath, { force: true });
-    rmSync(join(serviceDir, 'dist', TS_BUILD_INFO), { force: true });
-    build();
-    writeStamp(stampPath, state);
-    return 'built';
-  } finally {
-    releaseLock(lockPath, token);
+  const sleep = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    const token = acquireLock(lockPath, options.lockWaitMs ?? LOCK_WAIT_MS, options.staleLockMs ?? STALE_LOCK_MS, options.hooks);
+    try {
+      const state = sourceState(serviceDir);
+      if (existsSync(join(serviceDir, 'dist', 'main.js')) && stampMatches(stampPath, state)) return 'fresh';
+      // 낡은 스탬프와 tsc의 빌드 메모를 먼저 지운다: 캐시가 복원한 출력·메모가 최신인 척하지 않게
+      rmSync(stampPath, { force: true });
+      rmSync(join(serviceDir, 'dist', TS_BUILD_INFO), { force: true });
+      // tsc 직전에 내 잠금인지 다시 확인한다. 아니면 빌드하지 않고 잠금을 풀고 다시 잡는다
+      if (readOwnerToken(lockPath) !== token) {
+        Atomics.wait(sleep, 0, 0, 100);
+        continue;
+      }
+      build();
+      writeStamp(stampPath, state);
+      return 'built';
+    } finally {
+      releaseLock(lockPath, token);
+    }
   }
 }
 

@@ -70,8 +70,21 @@ function runChild(env: Record<string, string>): Promise<ChildRun> {
   });
 }
 
-/** 한 시도(자식 둘)의 공통 환경. staleLockMs는 ④에서만 넘긴다 */
-function childEnv(f: Fixture, o: { log: string; ready: string; readyA: string; readyB: string; staleLockMs?: number }): Record<string, string> {
+/** 한 시도(자식 둘)의 공통 환경. staleLockMs와 seam은 ④에서만 넘긴다 */
+function childEnv(
+  f: Fixture,
+  o: {
+    log: string;
+    ready: string;
+    readyA: string;
+    readyB: string;
+    staleLockMs?: number;
+    role?: 'late' | 'winner';
+    staleRead?: string;
+    newLock?: string;
+    mismatch?: string;
+  },
+): Record<string, string> {
   return {
     FIXCD_MEDIA_SUPPORT: MEDIA_SUPPORT_TS,
     FIXCD_SERVICE_DIR: f.dir,
@@ -80,6 +93,10 @@ function childEnv(f: Fixture, o: { log: string; ready: string; readyA: string; r
     FIXCD_READY_A: o.readyA,
     FIXCD_READY_B: o.readyB,
     ...(o.staleLockMs === undefined ? {} : { FIXCD_STALE_LOCK_MS: String(o.staleLockMs) }),
+    ...(o.role === undefined ? {} : { FIXCD_ROLE: o.role }),
+    ...(o.staleRead === undefined ? {} : { FIXCD_SEAM_STALE_READ: o.staleRead }),
+    ...(o.newLock === undefined ? {} : { FIXCD_SEAM_NEW_LOCK: o.newLock }),
+    ...(o.mismatch === undefined ? {} : { FIXCD_SEAM_MISMATCH: o.mismatch }),
   };
 }
 
@@ -182,9 +199,9 @@ describe('FIX-core-dist-2026-12-10 buildDist 잠금·신선도 스탬프', () =>
   });
 
   test(
-    'FIXCD ④ 죽은 pid의 낡은 잠금을 OS 자식 둘이 동시에 걷어도 한 번만 빌드한다(RV-01)',
+    'FIXCD ④ 낡은 잠금을 걷는 사이 새 잠금이 생겨도 결정적 seam에서 복원하고 한 번만 빌드한다(RV-01·RV-03)',
     async () => {
-      const TRIALS = 20;
+      const TRIALS = 10;
       for (let trial = 1; trial <= TRIALS; trial++) {
         const f = makeFixture();
         writeFileSync(join(f.dist, 'main.js'), '// old output\n');
@@ -194,11 +211,21 @@ describe('FIX-core-dist-2026-12-10 buildDist 잠금·신선도 스탬프', () =>
         const log = join(f.dir, 'build.log');
         const readyA = join(f.dir, 'ready-a');
         const readyB = join(f.dir, 'ready-b');
-        const env = { log, readyA, readyB, staleLockMs: 5_000 };
-        // 두 자식이 같은 낡은 잠금을 동시에 보고 rename으로 걷는다. 원자 정리가 깨지면
-        // 한쪽이 다른 쪽의 새 잠금을 지워 둘 다 build에 들어가고 start가 둘이 된다(리뷰 100회 중 6회).
-        const [a, b] = await Promise.all([runChild(childEnv(f, { ...env, ready: readyA })), runChild(childEnv(f, { ...env, ready: readyB }))]);
-        expectOneBuild(`FIXCD ④ trial ${trial}/${TRIALS}`, a, b, log, f.lock);
+        const staleRead = join(f.dir, 'seam-stale-read');
+        const newLock = join(f.dir, 'seam-new-lock');
+        const mismatch = join(f.dir, 'seam-mismatch');
+        const common = { log, readyA, readyB, staleLockMs: 5_000, staleRead, newLock, mismatch } as const;
+        // 결정적 seam: 'late'는 낡음 판정 직후 rename 전에 멈추고, 'winner'가 먼저 낡은 잠금을 걷어
+        // 새 잠금과 owner.json을 만든 뒤 풀어 준다. late의 rename은 그 새 잠금을 가져가므로 token 대조가
+        // 없으면 새 잠금을 지우고 둘 다 build한다. 있으면 되돌리고 한 번만 빌드한다.
+        const [late, winner] = await Promise.all([
+          runChild(childEnv(f, { ...common, ready: readyA, role: 'late' })),
+          runChild(childEnv(f, { ...common, ready: readyB, role: 'winner' })),
+        ]);
+        expectOneBuild(`FIXCD ④ trial ${trial}/${TRIALS}`, late, winner, log, f.lock);
+        // late가 실제로 '다른 소유자'를 확인해 되돌린 경로를 지났는지 본다(seam이 헛돌면 실패)
+        expect(existsSync(mismatch), `FIXCD ④ trial ${trial}/${TRIALS}: 새 잠금 복원 seam\nlate stderr: ${late.stderr}\nwinner stderr: ${winner.stderr}`).toBe(true);
+        expect(readStamp(f).count).toBe(1);
       }
     },
     120_000,
@@ -252,7 +279,7 @@ describe('FIX-core-dist-2026-12-10 buildDist 잠금·신선도 스탬프', () =>
   });
 });
 
-/** ②가 띄우는 자식 본문: 준비 파일을 쓴 뒤 ensureDistBuilt를 부르고 결과를 JSON 한 줄로 낸다 */
+/** ②④가 띄우는 자식 본문: 준비 파일을 쓴 뒤(④는 seam hooks와 함께) ensureDistBuilt를 부르고 결과를 JSON 한 줄로 낸다 */
 const CHILD_SCRIPT = `
 const fs = await import('node:fs');
 const { pathToFileURL } = await import('node:url');
@@ -267,10 +294,36 @@ while (!(fs.existsSync(process.env.FIXCD_READY_A) && fs.existsSync(process.env.F
   Atomics.wait(sleep, 0, 0, 25);
 }
 const staleLockMs = process.env.FIXCD_STALE_LOCK_MS ? Number(process.env.FIXCD_STALE_LOCK_MS) : undefined;
+const role = process.env.FIXCD_ROLE;
+const waitSeam = (path, what) => {
+  const until = Date.now() + 5_000;
+  while (!fs.existsSync(path)) {
+    if (Date.now() > until) throw new Error(what + ' 기다리다 시간이 지났다');
+    Atomics.wait(sleep, 0, 0, 25);
+  }
+};
+// ④의 결정적 seam: late는 낡음 판정과 rename 사이에서 멈추고, winner가 새 잠금을 만든 뒤에야 rename한다.
+const hooks = role === undefined ? undefined : {
+  beforeReap() {
+    if (role === 'late') {
+      fs.writeFileSync(process.env.FIXCD_SEAM_STALE_READ, 'read');
+      waitSeam(process.env.FIXCD_SEAM_NEW_LOCK, '새 잠금');
+    } else {
+      waitSeam(process.env.FIXCD_SEAM_STALE_READ, '늦은 자식의 낡음 판정');
+    }
+  },
+  afterAcquire() {
+    if (role === 'winner') fs.writeFileSync(process.env.FIXCD_SEAM_NEW_LOCK, 'new');
+  },
+  onStaleMismatch() {
+    if (role === 'late') fs.writeFileSync(process.env.FIXCD_SEAM_MISMATCH, 'mismatch');
+  },
+};
 const result = ensureDistBuilt({
   serviceDir: process.env.FIXCD_SERVICE_DIR,
   lockWaitMs: 10_000,
   ...(staleLockMs === undefined ? {} : { staleLockMs }),
+  ...(hooks === undefined ? {} : { hooks }),
   build() {
     fs.appendFileSync(process.env.FIXCD_LOG, 'start\\n');
     const until = Date.now() + 5_000;
