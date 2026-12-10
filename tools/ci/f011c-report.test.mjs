@@ -49,7 +49,7 @@ const secretRef = (entry, name) => {
   assert.equal(entry?.value, undefined, `${entry?.name}: 값을 직접 넣었다`);
 };
 
-test('F011C ⑦-1 CronJob은 platform의 1일 09:00 KST·Forbid·suspend true·restartPolicy Never이고 ops-svc 일회 진입점을 부른다', () => {
+test('F011C ⑦-1 CronJob은 platform의 1일 09:00 KST·Forbid·suspend true이고 restartPolicy Never는 파드 템플릿에만 있으며 ops-svc 일회 진입점을 부른다', () => {
   const cron = one('CronJob', 'alert-hygiene-report');
   assert.equal(cron.apiVersion, 'batch/v1');
   assert.equal(cron.metadata.namespace, 'platform');
@@ -61,7 +61,9 @@ test('F011C ⑦-1 CronJob은 platform의 1일 09:00 KST·Forbid·suspend true·r
   // T4(GitHub 앱 키·Secrets Manager·운영 이슈 저장소) 전에는 멈춰 둔다(계획 §2 '넣지 않는다')
   assert.equal(cron.spec.suspend, true);
   const job = cron.spec.jobTemplate.spec;
-  assert.equal(job.restartPolicy, 'Never');
+  // Kubernetes에서 restartPolicy는 파드 템플릿(template.spec)에만 있다. JobTemplate.spec에 두면 API 서버가 모르는 필드로 거절한다
+  assert.equal(job.template.spec.restartPolicy, 'Never');
+  assert.ok(!('restartPolicy' in job), 'restartPolicy를 jobTemplate.spec(잘못된 자리)에 두었다');
   assert.ok(Number.isInteger(job.backoffLimit) && job.backoffLimit >= 0, `backoffLimit ${job.backoffLimit}`);
   assert.ok(Number.isInteger(job.activeDeadlineSeconds) && job.activeDeadlineSeconds > 0, `activeDeadlineSeconds ${job.activeDeadlineSeconds}`);
   const pod = job.template.spec;

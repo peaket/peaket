@@ -143,6 +143,7 @@
 - `node tools/ci/alert-check.mjs`: 기준 트리에서 **0**이다(현재 규칙 파일이 유효하고 새 규칙이 아직 없기 때문). 구현이 `ops_alert_record_retention_overdue`·누수 SEV2 넷·이미지 규칙을 더한 뒤 다시 0인지 본다.
 - `node tools/ci/mesh-policies.mjs --check`: 기준 트리에서 **0**(원천·생성물이 같다). 구현이 `port-allow.yaml`을 고치면 `--write`로 생성물을 함께 만들어야 0이 된다.
 - `F011C ⑬`(kind Kyverno 지표): **미실행+이유** — 이 작업 환경에 `kind` 실행 파일이 없어(2026-12-10 확인) 로컬 kind 무대를 세울 수 없었다. `tools/local/e2e/kyverno-metrics.e2e.mjs`를 kind 무대에서 돌려 `kyverno_image_validating_policy_results_total`과 `result`·`execution_cause` 라벨을 확인한다. 못 돌리면 '미실행+이유'로 남기고 규칙 이름을 바꾸지 않는다. CI/kind 창에서 한 번 돌리는 것을 게이트로 남긴다.
+- **구현 중 드러난 고정 시험 결함(2026-12-10, `F011C ⑦-1`)**: Kubernetes에서 `restartPolicy`는 파드 템플릿(`cron.spec.jobTemplate.spec.template.spec`)에만 있고 `jobTemplate.spec`에는 없다. 고정 시험이 잘못된 자리(`job.restartPolicy`)를 읽어 구현 담당이 두 자리에 모두 넣게 했다. 시험을 파드 템플릿의 `restartPolicy: Never`만 읽고 `jobTemplate.spec`에는 `restartPolicy`가 없음을 단언하도록 고쳤다. 현재 구현 `385af3e45`의 `deploy/jobs/alert-hygiene-report.yaml`은 잘못된 자리에 `restartPolicy: Never`를 남겨 `node --test tools/ci/f011c-report.test.mjs`가 `tests 4 / pass 3 / fail 1`(⑦-1의 `restartPolicy in job` 단언)이다. 구현 담당이 잘못된 필드를 지우면 4/4다.
 
 ## 시험 결과
 
@@ -190,6 +191,13 @@
 - **RV-05 닫힘**: 1.1%가 5분에 `firing`이고 같은 시각 `pending`은 없으며 10분 발생도 남는다. ⑫-2가 `for: 0m`(또는 없음)을 단언한다. 임시 사본에서 같은 규칙을 `for: 0m`으로 돌리면 F011C-I 4묶음이 통과하고, `for: 5m`으로 바꾸면 5분에 pending이 생겨 ⑪이 실패하는 것도 확인했다.
 - **RV-06 닫힘**: `V-T52 ⑪` 이름이 `경보 47개`다.
 - **새 지적 없음(RV-07 없음)**: 고친 곳에서 새로 약해진 단언이나 제품·배포 원천 변경은 찾지 못했다. `⑬`은 여전히 kind가 없어 미실행+이유이며, 게이트는 그대로다.
+
+#### 리뷰 반영: CronJob restartPolicy(2026-12-10, 시험 담당)
+
+- **문제**: `tools/ci/f011c-report.test.mjs`의 `F011C ⑦-1`이 `const job = cron.spec.jobTemplate.spec; assert.equal(job.restartPolicy, 'Never')`로 잘못된 자리를 읽었다. Kubernetes의 `restartPolicy`는 파드 템플릿(`cron.spec.jobTemplate.spec.template.spec.restartPolicy`)에만 허용되고, `jobTemplate.spec.restartPolicy`는 API 서버가 모르는 필드다. 구현 담당은 시험을 맞추려고 두 자리에 모두 넣었다(`deploy/jobs/alert-hygiene-report.yaml:69-70` 잘못된 자리, `:80` 올바른 자리).
+- **고침**: `job.template.spec.restartPolicy === 'Never'`를 단언하고, `assert.ok(!('restartPolicy' in job))`로 `jobTemplate.spec`에 다시 들어오지 않게 막았다. 시험 이름·주석도 "restartPolicy Never는 파드 템플릿에만"으로 고쳤다.
+- **기준 실패(현재 구현 `385af3e45`, 잘못된 필드가 남은 상태)**: `node --test tools/ci/f011c-report.test.mjs` → `# tests 4`, `# pass 3`, `# fail 1`, `not ok 1 - F011C ⑦-1 … restartPolicy Never는 파드 템플릿에만 …`. 실패 지점은 `jobTemplate.spec`에 `restartPolicy`가 있다는 단언이다.
+- **구현 담당 몫**: `deploy/jobs/alert-hygiene-report.yaml`의 `jobTemplate.spec.restartPolicy` 한 줄을 지운다. 파드 템플릿 쪽은 그대로 둔다. 그 뒤 `f011c-report.test.mjs`가 4/4이고, 정적 29개도 다시 29/29가 된다.
 
 **확인했으나 문제 없음**
 
@@ -243,6 +251,7 @@ git diff --check
 | test | ses_da2998d75ffebmA2FH4ubwGCjh | deepseek-v4.1-flash | 2026-12-10T11:00+09:00 | 2026-12-10T11:25+09:00 |
 | review | ses_da2714204ffeQnhnuZSCBp853D | deepseek-v4.1-flash | 2026-12-10T11:05+09:00 | 2026-12-10T11:30+09:00 |
 | impl | ses_da23a2e5fffeiH25Ge9cz9p5ht | deepseek-v4.1-flash | 2026-12-10T11:35+09:00 | 2026-12-10T13:00+09:00 |
+| test | ses_da2998d75ffebmA2FH4ubwGCjh | deepseek-v4.1-flash | 2026-12-10T13:00+09:00 | 2026-12-10T13:15+09:00 |
 
 ## 감독에게
 
