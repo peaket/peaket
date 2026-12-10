@@ -153,6 +153,20 @@ RV-01(중간)·RV-02(낮음)을 시험만 고쳐 반영했다(2026-12-10 11:49).
 - **실행 수치**(2026-12-10, 이 작업 폴더): focused `media-support.int.test.ts` **7 통과**(13.07s, ④ 20회 반복 포함) · A5 `search-bat166.int.test.ts` **10 통과**(33.26s, `dist/.build-stamp`를 지워 실제 tsc를 강제하고 스탬프가 다시 쓰인 뒤 `/ready` 200) · typecheck **11/11**(6.06s) · lint **통과** · doc-check **오류 0, 경고 26**(기존) · `node --check` 두 파일 **0** · `git diff --check` **0**. Docker 컨테이너 `fix-core-dist-2026-12-10`은 A5 뒤 남지 않았고 잠금도 남지 않았다.
 - **안 지킨 것 없음**: RV 반영 시험에도 `skip`·`only`·`retry`·`todo`·고정 대기가 없다. 준비 파일 대기와 ⑦의 250ms 대기는 조건·상한을 보는 값이고, 300ms는 가짜 빌드가 잠금을 쥐는 시간을 늘려 경쟁 창을 넓히는 값이다. 기존 ②③과 일곱 `buildDist` 사용처의 단언은 바뀌지 않았다.
 
+#### 다시 보기(RV-01·RV-02·RV-03)
+
+- 받은 것: 시험 커밋 `425f5858a`, `git diff 94edba8e8..425f5858a`(계획·`media-support.ts`·`media-support.int.test.ts`), 앞 `### 시험 리뷰`와 `#### 리뷰 반영`. 작업 트리의 시험·소스는 고치지 않고, 검출력은 임시 사본에서만 봤다(끝나고 지웠고 `git status`는 깨끗하다).
+- **RV-02 닫힘**: `FIXCD ①` 끝의 `dist/main.js` 삭제→`built`·빌드 2회 단언을 확인했다. `existsSync(join(serviceDir, 'dist', 'main.js'))` 줄을 지운 임시 사본에서 ①이 `expected 'fresh' to be 'built'`로 실패했다. 이제 ①이 그 조건을 지킨다.
+- **RV-01 코드·검출력 확인(부분 닫힘)**:
+  - `reapStaleLock`이 `renameSync(lockPath, 고유 trash)`에 성공한 쪽만 trash를 지운다. 낡은 잠금을 `rmSync(lockPath)`로 지우는 문장은 없고(정상 해제 `releaseLock`의 token 확인만 남는다), rename `ENOENT`/`EPERM`은 100ms 뒤 `mkdir` 재시도, 걷기 뒤 상한 확인이 있다. `owner.json` 없음은 mtime이 `Math.max(staleLockMs, 2초)`보다 오래됐을 때만 낡음이다. ⑤~⑦이 이 갈래를 지킨다.
+  - 옛 `rmSync(lockPath)`로 되돌린 임시 사본에서 ④가 **trial 11/20**에 `['start','start']`(빌드 2회)로 실패했다. `Math.max` 유예를 뺀 임시 사본에서 ⑦이 `expected [Function] to throw an error`로 실패했다. 시험 담당의 검출력 주장은 재현됐다.
+- **새 RV-03(중간) 잔여 경쟁**: 고친 구현도 ④를 반복해서 통과하지 못했다. `-t RV-01`로 ④만 반복하니 **1회차 trial 18/20에서 `['start','start']`로 실패**했고, 이어 5회는 통과했다(총 6회 중 1회 실패). A5·focused 7 한 번은 통과했지만, 이 실패는 테스트가 잡은 실제 이중 빌드다.
+  - 원인: `lockIsStale`의 읽기와 `renameSync` 사이에 다른 프로세스가 낡은 잠금을 걷고 새 잠금을 만들면, 늦은 쪽의 rename이 **그 새 잠금**을 trash로 옮겨 지운다. rename은 '그 순간의 경로'를 원자적으로 옮길 뿐 '내가 읽은 낡은 잠금'을 옮긴다는 보장이 없다. 두 프로세스가 각자 `built`가 된다. ④의 20회는 이 창을 확률적으로만 덮고, 계획의 '20회×20번'과 달리 코드의 `TRIALS`는 20이다. 앞 `#### 리뷰 반영`의 '고친 구현에서는 반복 실행에도 통과'도 이번 6회 중 1회 실패와 맞지 않는다.
+  - 고칠 것: rename 뒤 trash의 `owner.json`을 다시 읽어 내가 판단한 낡은 owner와 다르면(살아 있는 pid·최근 `at`) trash를 지우지 말고 `lockPath`로 되돌리거나(경로가 비었을 때) 아무 것도 빌드하지 않고 다시 시도한다. 더 강하게는 `O_EXCL` claim·generation을 두고 acquire도 owner token을 다시 확인한다. ④가 결정적으로 재현되도록 테스트 전용 지연/seam을 두고, `TRIALS`를 20으로 둘지 400으로 늘릴지 계획과 코드를 맞춘다.
+- **실행 수치**(2026-12-10, 이 작업 폴더): focused `media-support.int.test.ts` **7 통과**(13.11s, ④ 20회) — 한 번의 실행이고, 위 ④ 반복 실패가 있다. A5 `search-bat166.int.test.ts` **10 통과**(49.81s, `dist/.build-stamp`를 지워 실제 tsc를 강제하고 스탬프가 11:54:10에 새로 쓰인 뒤 `/ready` 200). typecheck **11/11**(캐시 0, 24.08s), `pnpm lint` **0**, doc-check **오류 0·경고 26**(기존), `node --check` 두 파일 **0**, `git diff --check` **0**. Docker 잠금 `fix-core-dist-2026-12-10`은 A5 뒤 놓았고 `who docker`는 비어 있다.
+- **범위**: `git diff --name-only origin/develop...HEAD` = 계획 + `test-int` 두 파일. 제품 코드 0. 새 시험에 `skip`·`only`·`retry`·`todo`·`as any`·`as unknown as`가 없다. ④의 300ms는 가짜 빌드가 잠금을 쥐는 시간, ⑦의 250ms는 상한을 보는 값이고, 결과를 기다리는 고정 대기가 아니다. 기존 ②③·일곱 사용처의 단언은 바뀌지 않았다.
+- **판정: 시험 고칠 것 — RV-02 닫힘, RV-01 부분 닫힘, 새 RV-03(중간). 시험 재고정 아님.** ④를 반복해서 통과시키는 것이 완료 조건이고 지금은 6회 중 1회 실패한다. RV-03을 고친 뒤 ④를 20회×20회(또는 결정적 seam)로 확인하고, A5·정적 검사를 다시 돌린 뒤 새 리뷰를 받는다. 기록(R-998)은 그 뒤다.
+
 ## 기록
 
 - **R-998(기록 담당, 2026-12-10)**: 계획 → 시험(기준 실패) → 시험 리뷰 → 기록 순서와 `buildDist`의 잠금·스탬프 결과를 `docs/PROGRESS.md` R-998 줄에 남긴다. 정합 표·요약의 R-998 행은 합치기 뒤 전체 감독의 `records.mjs` 몫이다.
@@ -167,7 +181,7 @@ RV-01(중간)·RV-02(낮음)을 시험만 고쳐 반영했다(2026-12-10 11:49).
 | --- | --- | --- | --- | --- |
 | plan | ses_da27a147bffeBU1V37qeDjgbp4 | deepseek-v4.1-flash | 2026-12-10T10:04:00+09:00 | 2026-12-10T10:32:00+09:00 |
 | test | ses_da26460f0ffexflalgiDmsrfqv | deepseek-v4.1-flash | 2026-12-10T10:42:00+09:00 | 2026-12-10T11:52:00+09:00 |
-| review | ses_da24cb8a3ffezQvW1tZAaDNM0f | deepseek-v4.1-flash | 2026-12-10T11:07:00+09:00 | 2026-12-10T11:32:00+09:00 |
+| review | ses_da24cb8a3ffezQvW1tZAaDNM0f | deepseek-v4.1-flash | 2026-12-10T11:07:00+09:00 | 2026-12-10T12:15:00+09:00 |
 
 - 각 역할은 자기 커밋에서 자기 줄을 더한다. `roles-check`가 `Role`·`Agent-Session`과 대조한다(기록 제외).
 
