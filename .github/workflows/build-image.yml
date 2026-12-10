@@ -126,9 +126,16 @@ jobs:
         run: |
           set -euo pipefail
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          # skopeo는 컨테이너 안에서 돌아 docker login 자격을 보지 못한다. Docker 설정을 복사해 넘긴다.
+          test -f "$HOME/.docker/config.json"
+          auth="$RUNNER_TEMP/skopeo-auth.json"
+          cp "$HOME/.docker/config.json" "$auth"
           for arch in amd64 arm64; do
-            docker run --rm -v "$PWD/image-in:/in:ro" quay.io/skopeo/stable@sha256:c4c8a9d6fc95e331fa92fc31de3f6c9b5fe4761c82f0acb99669eef067fb7c33 \
-              copy --all "oci-archive:/in/$IMAGE-$arch.oci.tar" "docker://ghcr.io/$OWNER/$IMAGE:$TAG-$arch"
+            docker run --rm \
+              -v "$PWD/image-in:/in:ro" \
+              -v "$auth:/auth.json:ro" \
+              quay.io/skopeo/stable@sha256:c4c8a9d6fc95e331fa92fc31de3f6c9b5fe4761c82f0acb99669eef067fb7c33 \
+              copy --dest-authfile /auth.json --all "oci-archive:/in/$IMAGE-$arch.oci.tar" "docker://ghcr.io/$OWNER/$IMAGE:$TAG-$arch"
           done
           docker buildx imagetools create -t "ghcr.io/$OWNER/$IMAGE:$TAG" "ghcr.io/$OWNER/$IMAGE:$TAG-amd64" "ghcr.io/$OWNER/$IMAGE:$TAG-arm64"
           digest=$(docker buildx imagetools inspect "ghcr.io/$OWNER/$IMAGE:$TAG" --format '{{.Manifest.Digest}}')
