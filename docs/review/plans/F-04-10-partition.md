@@ -132,7 +132,18 @@ for (const s of lagSamples(rows, Date.now())) lag.set({ topic: s.topic, partitio
 
 ## 리뷰
 
-시험 리뷰 담당이 채운다.
+### 시험 리뷰(ses_d9fa637daffej9M2g2iOH7OS7v, 시험 커밋 `9ef8a8d81`, 2026-12-10 23:29~23:50)
+
+**판정: 통과 — 시험 고정(지적 0).** 시험 다섯 파일이 계획 §5의 ①-1·①-2·②·③을 그대로 단언하고, 기준 트리 실패가 계획 `## 실패 확인`과 같다. 제품·규칙은 바뀌지 않았고 `skip`·`only`·`retry`·고정 대기·`as any`도 없다.
+
+- **기준 트리 재확인**: `node --test tools/ci/alert-rules.test.mjs` 21개 가운데 통과 16·실패 5(`V-T52 ⑪` 둘: 경보 이름 집합과 경보마다 새 규칙 하나, `OPS-140-S3-A4` 경보 수 48, 조사 경보 여섯, `F0410P ①-1`), `tools/ci/alert-check.test.mjs` 13개 가운데 통과 11·실패 2(`V-T54 ②`의 `by (topic, partition)` 통과와 `F0410P ③` 138경보), `services/inv-ingest`의 `lag.test.ts`는 `src/lag.js`가 없어 파일 1개가 뜨지 못했고(0개), promtool은 24개 가운데 통과 23·실패 1(`F0410P ②`만. `②-4` 회차 없음은 빈 값이라 통과).
+- **①-1**: 새 경보의 이름·sev3·hygiene·`10m`·식(`max by (topic, partition) … > 300 and on() (count(admission_target) > 0)`)·라벨 두 키·`summary`/`description`의 `$labels.topic`·`$labels.partition`·`[가정]`·runbook/dashboard를 정확히 본다. `absent()`와 `topic=~` 거르개를 막고, 토픽 경보의 이름·식·`0m`·라벨·summary가 그대로임을 함께 고정한다. 경보 47→48과 조사 경보 다섯→여섯, `by`의 `topic` 둘·`partition` 하나 허용, `label`·`reason`·`pod`·`namespace`·`instance`·`job` 막음도 그대로다.
+- **①-2**: `lagSamples`가 `(topic, partition)`마다 표본 하나를 내고 같은 토픽의 다른 파티션·다른 토픽의 같은 파티션을 섞지 않으며, `partition`이 문자열이고 미래 시각은 0, 빈 입력은 빈 배열임을 단언한다. 표본 차례는 계약으로 묶지 않아 질의 행 차례에 기대지 않는다.
+- **②**: `ops-100.test.yaml`의 네 묶음이 300초 경계(300은 안 울리고 301만), 10분 경계(9분 30초 없음·10분 발생), 토픽·파티션 비혼합, 회차 없음(빈 값)을 본다. `②-4`는 규칙이 없어도 통과하는 빈 값 사례라, 계획 §3.2 규칙을 넣은 임시 사본에서 `F0410P ②` 4묶음이 모두 통과하는 것을 직접 확인했다(같은 사본의 시험 파일 14개도 모두 통과). 기대 라벨은 alertname·alertstate·kind·severity·topic·partition뿐이라 pod·namespace가 새면 실패한다.
+- **③**: `alert-check --root <임시 사본>`에 규칙과 §8 `partition` 허용 라벨을 넣어 `규칙 파일 19개(묶음 39개, 경보 138개)·규칙 시험 파일 14개 통과`·끝 코드 0을 직접 확인했다. `by (account_id)` 막힘은 허용 목록이 무제한이 아님을 유지하고, `by (topic)` 통과 회귀도 남아 있다.
+- **test-the-test**: 계획의 기록(규칙·§8을 임시로 넣은 트리에서 alert-rules+alert-check 34/34, promtool 24/24, 임시 `lagSamples` 4/4와 typecheck)과 기준 실패 까닭이 맞는다. promtool은 시험 담당 기록에 더해 위 임시 사본으로 독립 재현했고, 되돌린 뒤 이 트리에 제품·규칙 변경이 없음을 `git diff`로 확인했다.
+- **검사**: `pnpm --filter @peaket/inv-ingest typecheck`는 `src/lag.js`가 없어 `lag.test.ts` 한 줄만 실패한다(구현 몫, 시험 결함 아님). `pnpm lint` 0, `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(이 묶음 몫 없음), `node tools/ci/ledger.mjs --batch F-04-10 --require` 통과(자동 3·빈칸 0).
+- **참고(지적 아님)**: `tools/ci/alert-rules.test.mjs` 465·471줄 주석이 아직 '경보 다섯'·'topic은 inv_ingest_lag_high에만'이라고 적혀 새 여섯·두 경보와 어긋난다. 단언(523·528~529줄)은 새 값을 맞게 보므로 시험 고정을 막지 않는다.
 
 ## 담당 표
 
@@ -140,6 +151,7 @@ for (const s of lagSamples(rows, Date.now())) lag.set({ topic: s.topic, partitio
 | --- | --- | --- | --- | --- |
 | plan | ses_d9fde8adeffe6Zv4qr7DR92kAY | deepseek-v4.1-flash | 2026-12-10T22:20+09:00 | 2026-12-10T22:55+09:00 |
 | test | ses_d9fc78c20ffe4m6yBvt4Uo3Fp7 | deepseek-v4.1-flash | 2026-12-10T22:58+09:00 | 2026-12-10T23:23+09:00 |
+| review | ses_d9fa637daffej9M2g2iOH7OS7v | deepseek-v4.1-flash | 2026-12-10T23:29+09:00 | 2026-12-10T23:50+09:00 |
 
 - 역할은 plan·test·review·impl·record다(구현 리뷰·검증 없음). test·review·impl·record 담당은 자기 커밋에서 이 표에 행을 더한다.
 
