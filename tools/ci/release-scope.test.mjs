@@ -265,15 +265,15 @@ test('RELEASE-1.0.0 --release --base도 릴리스 플래그 검사는 그대로 
   assert.match(r.stderr, /동결 기능 F-01-40가 릴리스 플래그에 있다/);
 });
 
-test('RECLASS-ROWS ② 저장소의 v1 범위는 39·0·79이고 gate가 없다', () => {
+test('RELEASE-1.0.0 ② 저장소의 v1 범위는 39·1·78이고 F-02-8 gate가 있다', () => {
   const r = spawnSync(process.execPath, [script, '--check'], { cwd: repoRoot, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const manifest = JSON.parse(readFileSync(join(repoRoot, 'docs/release/v1-scope.json'), 'utf8'));
-  assert.deepEqual(manifest.gates, []);
+  assert.deepEqual(manifest.gates, ['F-02-8']);
   const counts = { release: 0, gate: 0, 'frozen-local': 0 };
   for (const value of Object.values(manifest.features)) counts[value.class] += 1;
-  assert.deepEqual(counts, { release: 39, gate: 0, 'frozen-local': 79 });
-  assert.match(r.stdout, /기능 118개\(release 39, gate 0, frozen-local 79\)/);
+  assert.deepEqual(counts, { release: 39, gate: 1, 'frozen-local': 78 });
+  assert.match(r.stdout, /기능 118개\(release 39, gate 1, frozen-local 78\)/);
 });
 
 // 저장소의 표를 읽는 시험(RECLASS-ROWS ③·④, F-03-8-rows ③·④, F-03-9-rows ③·④, RR2 ①·③·④·⑤)의 도우미. 칸 나누기는 release-scope.mjs의 splitRow와 같은 셈이다:
@@ -461,12 +461,12 @@ test('F-03-9-rows ④ 단계 줄 OPS-400 꼬리가 맡을 행 F-03-9를 가리�
 });
 
 // 2026-12-08 소유자 결정("네, 더해 주세요")으로 더한 행 둘(계획 docs/review/plans/RECLASS-ROWS2-2026-12-08.md §2.1·§3).
-// 기능 수는 116 + 2 = 118, frozen-local은 77 + 2 = 79다(계획 §1.1 목표 2).
+// 기능 수는 116 + 2 = 118, frozen-local은 77 + 2 = 79였다. 2026-12-11 RELEASE-1.0.0이 F-02-8을 gate로 올려 78이다.
 const RR2_FEATURES = 118;
-const RR2_FROZEN = 79;
+const RR2_FROZEN = 78;
 const RR2_ROWS = [
-  { id: 'F-02-8', area: '관제 명령·감사', grade: 'A', step: 'OPS-300', prev: 'F-02-7' },
-  { id: 'F-04-22', area: '분석·포렌식', grade: 'B', step: 'OPS-190', prev: 'F-04-21' },
+  { id: 'F-02-8', area: '관제 명령·감사', grade: 'A', step: 'OPS-300', prev: 'F-02-7', cls: 'gate' },
+  { id: 'F-04-22', area: '분석·포렌식', grade: 'B', step: 'OPS-190', prev: 'F-04-21', cls: 'frozen-local' },
 ];
 
 // 글에서 무늬가 꼭 한 번 나오는지 보고 그 수를 돌려준다. 같은 문장이 둘이면 어느 쪽을 고쳤는지 모르므로 막는다.
@@ -480,7 +480,7 @@ function stepsOf(row) {
   return row[3].split('·').map((s) => s.trim());
 }
 
-test('RR2 ① 기능 수 118과 frozen-local 수 79가 도구·기능 표·분류 표·manifest·v1-scope 문장에서 한 값이다', () => {
+test('RR2 ① 기능 수 118과 frozen-local 수 78이 도구·기능 표·분류 표·manifest·v1-scope 문장에서 한 값이다', () => {
   const tool = readRepo('tools/ci/release-scope.mjs');
   assert.equal(onlyCount(tool, /^const FEATURE_COUNT = (\d+);$/, 'tools/ci/release-scope.mjs'), RR2_FEATURES, 'release-scope.mjs의 FEATURE_COUNT');
   assert.equal(buildOrderTable().length, RR2_FEATURES, 'docs/BUILD_ORDER.md 기능 표의 행 수');
@@ -516,7 +516,7 @@ test('RR2 ③ 기능 표·분류 표·manifest에 F-02-8(관제 명령·감사·
   const scope = scopeTable();
   const rawManifest = readRepo('docs/release/v1-scope.json');
   const manifest = JSON.parse(rawManifest);
-  for (const { id, area, grade, step, prev } of RR2_ROWS) {
+  for (const { id, area, grade, step, prev, cls } of RR2_ROWS) {
     const at = build.map((c) => c[0]).flatMap((rowId, i) => (rowId === id ? [i] : []));
     assert.equal(at.length, 1, `docs/BUILD_ORDER.md 기능 표에 ${id} 행이 ${at.length}개다(1개여야 한다)`);
     const row = build[at[0]];
@@ -533,14 +533,20 @@ test('RR2 ③ 기능 표·분류 표·manifest에 F-02-8(관제 명령·감사·
     const sat = scope.map((c) => c[0]).flatMap((rowId, i) => (rowId === id ? [i] : []));
     assert.equal(sat.length, 1, `docs/release/v1-scope.md 분류 표에 ${id} 행이 ${sat.length}개다(1개여야 한다)`);
     assert.equal(sat[0] > 0 ? scope[sat[0] - 1][0] : null, prev, `docs/release/v1-scope.md 분류 표에서 ${id} 바로 앞 행`);
-    assert.equal(scope[sat[0]][4], 'frozen-local', `docs/release/v1-scope.md ${id}의 분류`);
+    assert.equal(scope[sat[0]][4], cls, `docs/release/v1-scope.md ${id}의 분류`);
 
     // JSON.parse는 같은 열쇠를 하나로 합치므로 원문에서 센다.
     const keys = [...rawManifest.matchAll(new RegExp(`"${id}"\\s*:`, 'g'))].length;
     assert.equal(keys, 1, `docs/release/v1-scope.json features에 ${id} 열쇠가 ${keys}번 나온다(1번이어야 한다)`);
-    assert.equal(manifest.features[id]?.class, 'frozen-local', `docs/release/v1-scope.json features의 ${id} class`);
+    assert.equal(manifest.features[id]?.class, cls, `docs/release/v1-scope.json features의 ${id} class`);
     const inFrozen = manifest.frozen.filter((x) => x === id).length;
-    assert.equal(inFrozen, 1, `docs/release/v1-scope.json frozen 배열에 ${id}가 ${inFrozen}번 있다(1번이어야 한다)`);
+    const inGates = manifest.gates.filter((x) => x === id).length;
+    if (cls === 'gate') {
+      assert.equal(inGates, 1, `docs/release/v1-scope.json gates 배열에 ${id}가 ${inGates}번 있다(1번이어야 한다)`);
+      assert.equal(inFrozen, 0, `docs/release/v1-scope.json frozen 배열에 ${id}가 ${inFrozen}번 있다(0번이어야 한다)`);
+    } else {
+      assert.equal(inFrozen, 1, `docs/release/v1-scope.json frozen 배열에 ${id}가 ${inFrozen}번 있다(1번이어야 한다)`);
+    }
   }
 });
 
