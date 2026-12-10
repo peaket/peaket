@@ -119,6 +119,9 @@ const INTERNAL_HTTP = [
   ['ticket-svc', 'ops-svc'],
   ['web', 'identity-svc'],
 ];
+/** ADR-0285 결정 9 표(20쌍) 밖에서 REST 포트를 부르는 Job 신원(F-01-11-close, port-allow.yaml:188 ops-svc rest.callers).
+ * 표와 섞지 않아 INTERNAL_HTTP.length === 20 단언(MS-19)을 지킨다. */
+const REST_JOB_CALLERS = { 'ops-svc': ['alert-hygiene-report'] };
 /**
  * 업무 gRPC 부르는 쪽(받는 워크로드 → proto 서비스 → 부르는 쪽, 메서드마다 다르면 { 메서드: 부르는 쪽 }).
  * docs/api/proto/README.md:39 '부르는 쪽 확인', §3 '호출 목록'(:65-122) 첫 칸, docs/architecture.md:743·:290, docs/features/payment.md:720.
@@ -283,9 +286,16 @@ for (const [n, ns] of Object.entries(NAMESPACE_OF)) {
   else IDENTITY[n] = { principal: `cluster.local/ns/${ns}/sa/${n}`, namespace: ns, podLabels: serviceLabels(n) };
 }
 for (const g of GATEWAYS) IDENTITY[g] = { principal: `cluster.local/ns/${GW_NS}/sa/${gatewayServiceAccount(g)}`, namespace: GW_NS, podLabels: gatewayLabels(g) };
+/** 워크로드가 아닌 부르는 쪽(Job): 월간 경보 위생 보고 CronJob(F-01-11-close, deploy/jobs/alert-hygiene-report.yaml, port-allow.yaml:74).
+ * platform 네임스페이스는 앰비언트가 아니고 CronJob은 T4 전 suspend: true라 MS-15가 보는 IDENTITY에는 넣지 않는다. */
+const JOB_IDENTITY = {
+  'alert-hygiene-report': { principal: 'cluster.local/ns/platform/sa/alert-hygiene-report', namespace: 'platform', podLabels: { 'app.kubernetes.io/name': 'alert-hygiene-report' } },
+};
+/** 워크로드 + Job 부르는 쪽 신원 전체: MS-10·18·19의 기대와 주체 되짚기가 본다 */
+const CALLER_IDENTITY = { ...IDENTITY, ...JOB_IDENTITY };
 const waypointPrincipal = (w) => `cluster.local/ns/${NAMESPACE_OF[w]}/sa/${w}-waypoint`;
-const principalOf = (n) => IDENTITY[n].principal;
-const nameOfPrincipal = new Map(Object.entries(IDENTITY).map(([n, v]) => [v.principal, n]));
+const principalOf = (n) => CALLER_IDENTITY[n].principal;
+const nameOfPrincipal = new Map(Object.entries(CALLER_IDENTITY).map(([n, v]) => [v.principal, n]));
 const sorted = (xs) => [...new Set(xs)].sort();
 const show = (xs) => JSON.stringify(sorted(xs));
 
@@ -493,7 +503,7 @@ function restGateways() {
 function expectedCallers() {
   const out = new Map(WORKLOADS.map((w) => [w, new Map()]));
   const gw = restGateways();
-  for (const w of REST_RECEIVERS) out.get(w).set(REST_PORT(w), new Set([...gw.get(w), ...INTERNAL_HTTP.filter(([, to]) => to === w).map(([from]) => from)]));
+  for (const w of REST_RECEIVERS) out.get(w).set(REST_PORT(w), new Set([...gw.get(w), ...INTERNAL_HTTP.filter(([, to]) => to === w).map(([from]) => from), ...(REST_JOB_CALLERS[w] ?? [])]));
   for (const w of GRPC_RECEIVERS) {
     const all = new Set();
     for (const v of Object.values(GRPC[w])) for (const c of Array.isArray(v) ? v : Object.values(v).flat()) all.add(c);
@@ -622,7 +632,7 @@ function meshlessAllows(objs, w, port, who) {
   );
 }
 /** 메시 없는 정책이 그 (워크로드, 포트)에 받는 정본 신원 이름들 */
-const meshlessCallerNames = (objs, w, port) => Object.keys(IDENTITY).filter((n) => meshlessAllows(objs, w, port, IDENTITY[n]));
+const meshlessCallerNames = (objs, w, port) => Object.keys(CALLER_IDENTITY).filter((n) => meshlessAllows(objs, w, port, CALLER_IDENTITY[n]));
 /** 목록 밖 신원 가운데 받는 것(있으면 결함) */
 const meshlessOutsidersIn = (objs, w, port) => OUTSIDERS.filter((o) => meshlessAllows(objs, w, port, o)).map((o) => o.who);
 /** 워크로드의 정본 포트들(정본 밖 포트도 막혀야 하므로 함께 본다) */
@@ -1190,7 +1200,7 @@ test('MS-18 메시 없는 출처 칸의 꼴: 다른 네임스페이스의 부르
         } else {
           assert.ok(Object.keys(peer.podSelector.matchLabels ?? {}).length > 0 && !peer.podSelector.matchExpressions, `${where}: 빈 podSelector(네임스페이스의 모든 파드)`);
           // 검증 V09: 출처 칸의 (네임스페이스, 파드 라벨)은 신원 표(ADR-0285 결정 7)의 한 부르는 쪽과 정확히 같다(라벨을 하나 빼면 릴레이·작업 파드까지 고른다)
-          const who = Object.entries(IDENTITY).filter(([n, i]) => n !== 'ops-breakglass' && i.namespace === ns && JSON.stringify(sorted(Object.entries(i.podLabels).map(String))) === JSON.stringify(sorted(Object.entries(peer.podSelector.matchLabels).map(String))));
+          const who = Object.entries(CALLER_IDENTITY).filter(([n, i]) => n !== 'ops-breakglass' && i.namespace === ns && JSON.stringify(sorted(Object.entries(i.podLabels).map(String))) === JSON.stringify(sorted(Object.entries(peer.podSelector.matchLabels).map(String))));
           assert.equal(who.length, 1, `${where}: 신원 표의 어느 부르는 쪽과도 (네임스페이스, 라벨)이 정확히 같지 않다`);
         }
       }
@@ -1206,7 +1216,7 @@ test('MS-19 내부 HTTP 부르는 쪽: ADR-0285 결정 9 표의 17쌍(2026-11-22
     assert.equal(meshlessAllows(meshless, to, REST_PORT(to), IDENTITY[from]), true, `meshless ${to} REST에 ${from}가 닿지 못한다`);
   }
   for (const w of REST_RECEIVERS) {
-    const want = sorted(INTERNAL_HTTP.filter(([, to]) => to === w).map(([from]) => from));
+    const want = sorted([...INTERNAL_HTTP.filter(([, to]) => to === w).map(([from]) => from), ...(REST_JOB_CALLERS[w] ?? [])]);
     const got = [...allowedOn(meshNodeAllow(mesh, w), REST_PORT(w))].map((p) => nameOfPrincipal.get(p) ?? p).filter((n) => !GATEWAYS.includes(n));
     assert.deepEqual(sorted(got), want, `policies.yaml ${w} REST의 게이트웨이 밖 신원`);
     const gotNl = meshlessCallerNames(meshless, w, REST_PORT(w)).filter((n) => !GATEWAYS.includes(n));
