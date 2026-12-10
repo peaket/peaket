@@ -490,10 +490,18 @@ test('V-T54 ② [ASVS v5.0.0-14.2.3] 경보 라벨·주석 틀·묶기 이름에
     ),
     'by (topic)과 $labels.topic',
   );
-  // 막힘: 같은 식을 by (partition)으로 바꾸면 §8 허용 목록 밖이라 막는다(topic 하나만 열렸고 목록은 무제한이 아니다)
-  assertBlocked(add(alert('vt54_partition_by', 'max by (partition) (inv_ingest_lag_seconds) > 300')), SLO28D, {
-    name: 'vt54_partition_by',
-    has: ['partition'],
+  // 통과: F-04-10-partition이 §8 허용 라벨에 더한 partition을 topic과 함께 쓰는 적재 지연 경보
+  assertPass(
+    add(alert('vt54_topic_partition_by', 'max by (topic, partition) (inv_ingest_lag_seconds) > 300', {
+        annotations: { summary: '토픽 {{ $labels.topic }} 파티션 {{ $labels.partition }}의 적재가 밀렸다' },
+      }),
+    ),
+    'by (topic, partition)과 $labels.partition',
+  );
+  // 막힘: 허용 라벨을 넓혀도 목록은 무제한이 아니다. partition과 함께 계정 ID를 넣으면 막는다
+  assertBlocked(add(alert('vt54_topic_partition_account_by', 'max by (topic, partition, account_id) (inv_ingest_lag_seconds) > 300')), SLO28D, {
+    name: 'vt54_topic_partition_account_by',
+    has: ['account_id'],
     only: true,
   });
 
@@ -533,4 +541,14 @@ test('V-T54 ② [ASVS v5.0.0-14.2.3] 경보 라벨·주석 틀·묶기 이름에
   // 주석 글의 2차 마스킹 꼴(pii-patterns.json): 이메일·전화번호를 따로
   assertBlocked(add(alert('vt54_email', expr, { annotations: { summary: '문의 kim@example.com' } })), SLO28D, { name: 'vt54_email', only: true });
   assertBlocked(add(alert('vt54_phone', expr, { annotations: { summary: '연락 010-1234-5678' } })), SLO28D, { name: 'vt54_phone', only: true });
+});
+
+// ---------------------------------------------------------------------------
+// F0410P ③ 전역 경보 수(F-04-10-partition, LCH-240): §8에 partition을 더하고 파티션 경보 하나를 더한 뒤
+// alert-check가 규칙 파일 19·묶음 39·경보 138을 막지 않고 끝 코드 0으로 끝나는지 본다.
+// baseline(구현 전)은 137개라 이 시험이 실패해야 한다.
+// ---------------------------------------------------------------------------
+test('F0410P ③ 전역 alert-check는 19파일·39묶음·138경보를 막지 않고 통과한다', (t) => {
+  const r = assertPass(fixture(t), '전역 규칙 파일');
+  assert.match(r.out, /규칙 파일 19개\(묶음 39개, 경보 138개\)·규칙 시험 파일 14개 통과/, r.out);
 });

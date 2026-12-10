@@ -177,6 +177,8 @@ const OPS_ALERTS = [
   ['inv_ref_missing_rising', 'sev3', 'cause', '5m', ['sum by (service)', 'inv_ref_missing_total', 'KMS_ERROR', 'THROTTLED', 'NO_KEY', '> 0']],
   ['kms_request_quota_utilization_high', 'sev3', 'cause', '5m', ['max(kms_request_quota_utilization_ratio)', '> 0.7']],
   ['inv_ingest_lag_high', 'sev3', 'hygiene', '0m', ['max by (topic)', 'inv_ingest_lag_seconds', '> 300', 'admission_target']],
+  // F-04-10-partition(LCH-240): 같은 지표를 (topic, partition)으로 나눠 10분 넘게 밀린 파티션을 지목한다
+  ['inv_ingest_lag_partition_high', 'sev3', 'hygiene', '10m', ['max by (topic, partition)', 'inv_ingest_lag_seconds', '> 300', 'admission_target']],
   ['inv_event_date_missing_rising', 'sev3', 'hygiene', '5m', ['sum(rate(inv_event_date_missing_total[5m]))', '> 0']],
 ];
 
@@ -194,7 +196,7 @@ function opsGroups() {
   return pr.spec.groups ?? [];
 }
 
-test('V-T52 ⑪ OPS-100 규칙은 묶음 열·평가 30초·경보 47개이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
+test('V-T52 ⑪ OPS-100 규칙은 묶음 열·평가 30초·경보 48개이고 이름이 다른 규칙 파일과 겹치지 않는다', () => {
   const groups = opsGroups();
   assert.deepEqual(groups.map((g) => g.name), OPS_GROUPS, '묶음 이름·차례');
   for (const g of groups) assert.equal(String(g.interval), '30s', `${g.name}: 평가 간격`);
@@ -298,7 +300,7 @@ test('OPS-140-S3-A4 정비 stale·실패·absent 경보 다섯은 계획의 이�
     'ops-100-maintenance: 경보 이름·차례(S2 셋, F011C 새 규칙 하나, S3 다섯)',
   );
   const alerts = groups.flatMap((g) => g.rules ?? []).filter((r) => r.alert);
-  assert.equal(alerts.length, 47, '경보 수');
+  assert.equal(alerts.length, 48, '경보 수');
   const by = (name) => {
     const hits = alerts.filter((r) => r.alert === name);
     assert.equal(hits.length, 1, `${name}이 하나가 아니다(${hits.length})`);
@@ -465,7 +467,7 @@ test('V-T52 ⑪ 엣지 502·504 기록 규칙은 1분·5분 묶음과 여정 셋
 // 합성 시계열 시험은 test/ops-100.test.yaml(V-T52 ⑫-1·⑫-2·⑫-5, ⑬)과 test/ops-100-deployed.test.yaml(⑫-3·⑫-4)이 맡는다.
 // ---------------------------------------------------------------------------
 const DEPLOYED_FILE = join(REPO, 'deploy', 'platform', 'observability', 'alerts', 'ops-100-deployed.yaml');
-const NEW_ALERTS = ['inv_ref_missing_rising', 'kms_request_quota_utilization_high', 'inv_ingest_lag_high', 'inv_event_date_missing_rising'];
+const NEW_ALERTS = ['inv_ref_missing_rising', 'kms_request_quota_utilization_high', 'inv_ingest_lag_high', 'inv_ingest_lag_partition_high', 'inv_event_date_missing_rising'];
 /** 경보 라벨에 새면 안 되는 원천 라벨(alert-check의 허용 라벨 밖). topic은 inv_ingest_lag_high에만 허용한다(ADR-0440) */
 const LEAKY = ['label', 'reason', 'pod', 'namespace', 'instance', 'job'];
 
@@ -509,21 +511,22 @@ test('V-T52 ⑪ ops-100-deployed.yaml은 묶음 하나·평가 30초·경보 하
   assert.doesNotMatch(text, /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
 });
 
-test('V-T52 ⑪ 조사 수집·적재 경보 다섯은 원천 라벨을 labels에 옮기지 않고 topic만 적재 지연 경보의 by 절에 쓴다', () => {
+test('V-T52 ⑪ 조사 수집·적재 경보 여섯은 원천 라벨을 labels에 옮기지 않고 topic·partition을 적재 지연 경보의 by 절에만 쓴다', () => {
   const investigation = opsGroups().find((g) => g.name === 'ops-100-investigation');
   assert.ok(investigation, '묶음 ops-100-investigation이 없다');
   assert.deepEqual((investigation.rules ?? []).map((r) => r.alert), NEW_ALERTS, '묶음의 경보 이름·차례');
   const rules = [...(investigation.rules ?? []), ...deployedRule().groups.flatMap((g) => g.rules ?? [])];
-  assert.equal(rules.length, 5);
+  assert.equal(rules.length, 6);
   for (const r of rules) {
-    // 라벨 키: severity·kind(+ KMS 의존이면 dependency)뿐. topic은 labels에 적지 않고 식이 낸 라벨을 그대로 쓴다
+    // 라벨 키: severity·kind(+ KMS 의존이면 dependency)뿐. topic·partition은 labels에 적지 않고 식이 낸 라벨을 그대로 쓴다
     const keys = Object.keys(r.labels ?? {}).sort();
-    const want = r.alert === 'inv_ingest_lag_high' || r.alert === 'inv_event_date_missing_rising' ? ['kind', 'severity'] : ['dependency', 'kind', 'severity'];
+    const want = ['inv_ingest_lag_high', 'inv_ingest_lag_partition_high', 'inv_event_date_missing_rising'].includes(r.alert) ? ['kind', 'severity'] : ['dependency', 'kind', 'severity'];
     assert.deepEqual(keys, want, `${r.alert}: 경보 라벨 키`);
     for (const m of String(r.expr).matchAll(/\b(?:by|without)\s*\(([^)]*)\)/g)) {
       for (const k of m[1].split(',').map((x) => x.trim()).filter(Boolean)) {
-        // topic은 적재 지연 경보에만 허용한다. 다른 경보가 토픽 라벨을 끌어오면 막는다
-        if (k === 'topic') assert.equal(r.alert, 'inv_ingest_lag_high', `${r.alert}: topic은 inv_ingest_lag_high에만 쓴다`);
+        // topic은 적재 지연 경보 둘에만, partition은 파티션 경보에만 허용한다
+        if (k === 'topic') assert.ok(['inv_ingest_lag_high', 'inv_ingest_lag_partition_high'].includes(r.alert), `${r.alert}: topic은 적재 지연 경보 둘에만 쓴다`);
+        else if (k === 'partition') assert.equal(r.alert, 'inv_ingest_lag_partition_high', `${r.alert}: partition은 파티션 적재 지연 경보에만 쓴다`);
         else assert.ok(!LEAKY.includes(k), `${r.alert}: by/without에 허용 밖 라벨 ${k}`);
       }
     }
@@ -546,6 +549,60 @@ test('V-T52 ⑪ 조사 수집·적재 경보 다섯은 원천 라벨을 labels�
     const r = rules.find((x) => x.alert === name);
     assert.ok(Object.values(r.annotations ?? {}).some((v) => String(v).includes('[가정]')), `${name}: 주석에 [가정] 표시가 없다`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// F-04-10-partition(LCH-240): 적재 지연 파티션 경보(F0410P ①).
+// 정본: docs/observability.md §5 'OPS-100 규칙과 이름이 없던 지표'·§8 허용 라벨(F-04-10-partition 구현이 partition을 더한다),
+// docs/features/forensic-replay.md 운영 확인 표, docs/verification.md V-T52 ⑬. 계획 docs/review/plans/F-04-10-partition.md §3.2.
+// 토픽 경보(inv_ingest_lag_high)는 그대로 두고, 같은 지표의 (topic, partition)별 경보를 하나 더한다.
+// ---------------------------------------------------------------------------
+test('F0410P ①-1 파티션 적재 지연 경보는 sev3·hygiene·10m이고 (topic, partition)마다 300초를 넘으면 지목하며 토픽 경보는 그대로다', () => {
+  const investigation = opsGroups().find((g) => g.name === 'ops-100-investigation');
+  assert.ok(investigation, '묶음 ops-100-investigation이 없다');
+  const rules = investigation.rules ?? [];
+  assert.deepEqual(rules.map((r) => r.alert), NEW_ALERTS, '묶음의 경보 이름·차례');
+  const by = (name) => {
+    const hits = rules.filter((r) => r.alert === name);
+    assert.equal(hits.length, 1, `${name}이 하나가 아니다(${hits.length})`);
+    return hits[0];
+  };
+
+  const partition = by('inv_ingest_lag_partition_high');
+  assert.deepEqual(partition.labels, { severity: 'sev3', kind: 'hygiene' }, '라벨은 severity·kind뿐');
+  assert.equal(String(partition.for), '10m', '10분 지속');
+  assert.equal(
+    String(partition.expr).replace(/\s+/g, ' ').trim(),
+    'max by (topic, partition) (inv_ingest_lag_seconds) > 300 and on() (count(admission_target) > 0)',
+    '식',
+  );
+  // 오른쪽 회차 존재 조건은 by 없이 on()으로 맞고, 알려진 토픽 목록 거르개는 두지 않는다
+  assert.match(String(partition.expr), /and on\(\) \(count\(admission_target\) > 0\)\s*$/, '회차 존재 조건');
+  assert.doesNotMatch(String(partition.expr), /\btopic\s*=~/, '알려진 토픽 목록 거르개(topic=~)가 있다');
+  // T4(inv-ingest 배포) 전에는 지표가 없으므로 지금 absent()를 더하지 않는다(계획 §3.4, 감독 결정)
+  assert.doesNotMatch(String(partition.expr), /\babsent\s*\(/, 'absent()를 썼다');
+
+  // 주석이 두 라벨을 읽고, 10분 지속은 정본 예시를 따른 [가정]임을 밝힌다. 런북·대시보드는 토픽 경보와 같다
+  for (const key of ['summary', 'description']) {
+    assert.match(String(partition.annotations?.[key] ?? ''), /\{\{\s*\$labels\.topic\s*\}\}/, `${key}가 $labels.topic을 읽지 않는다`);
+    assert.match(String(partition.annotations?.[key] ?? ''), /\{\{\s*\$labels\.partition\s*\}\}/, `${key}가 $labels.partition을 읽지 않는다`);
+  }
+  const description = String(partition.annotations?.description ?? '');
+  assert.ok(description.includes('10분'), `설명에 10분 지속이 없다: ${description}`);
+  assert.ok(description.includes('[가정]'), `설명에 [가정] 표시가 없다: ${description}`);
+  assert.equal(partition.annotations?.runbook_url, 'https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md', 'runbook_url');
+  assert.equal(partition.annotations?.dashboard_url, '/d/peaket-observability-pipeline', 'dashboard_url');
+
+  // 토픽 경보(ADR-0440)의 이름·식·for·주석은 그대로다
+  const topic = by('inv_ingest_lag_high');
+  assert.deepEqual(topic.labels, { severity: 'sev3', kind: 'hygiene' }, '토픽 경보 라벨');
+  assert.equal(String(topic.for), '0m', '토픽 경보 for');
+  assert.equal(
+    String(topic.expr).replace(/\s+/g, ' ').trim(),
+    'max by (topic) (inv_ingest_lag_seconds) > 300 and on() (count(admission_target) > 0)',
+    '토픽 경보 식은 그대로다',
+  );
+  assert.equal(topic.annotations?.summary, '토픽 {{ $labels.topic }}의 조사 저장소 적재가 5분 넘게 밀렸다', '토픽 경보 summary는 그대로다');
 });
 
 // ---------------------------------------------------------------------------

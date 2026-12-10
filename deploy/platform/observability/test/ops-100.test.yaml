@@ -857,3 +857,81 @@ tests:
       - expr: 'ALERTS{alertname=~"maintenance_retention_incomplete_absent|maintenance_retention_overdue_absent|maintenance_partitions_ahead_absent",alertstate=~"pending|firing"}'
         eval_time: 27h
         exp_samples: []
+
+  # F-04-10-partition(F0410P ②): 적재 지연 파티션 경보. 같은 지표를 (topic, partition)으로 나눠 300초를 넘고 10분 지속일 때만 지목한다.
+  # 기대 라벨은 alertname·alertstate·kind·severity·topic·partition만이다. 원천의 namespace·pod가 새면 promtool 라벨 대조에서 실패한다.
+
+  - name: 'F0410P ②-1 300초를 넘은 채 10분 이어지면 그 파티션 하나만 운다(9분 30초에는 울리지 않는다)'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",partition="0",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x80'
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",partition="0",namespace="peaket",pod="inv-ingest-1"}'
+        values: '299x80'
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",partition="1",namespace="peaket",pod="inv-ingest-0"}'
+        values: '299x80'
+      - series: 'admission_target{event_id="E1",namespace="peaket",pod="admission-0"}'
+        values: '1000x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="inv_ingest_lag_partition_high",alertstate="firing"}'
+        eval_time: 9m30s
+        exp_samples: []
+      # 10분: 두 파드 가운데 301초인 파드가 있어 (topic, partition) 하나만 발생한다
+      - expr: 'ALERTS{alertname="inv_ingest_lag_partition_high",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ingest_lag_partition_high",alertstate="firing",kind="hygiene",partition="0",severity="sev3",topic="trade.orders"}'
+            value: 1
+      # 같은 토픽의 파티션 1은 299초라 울리지 않는다
+      - expr: 'ALERTS{alertname="inv_ingest_lag_partition_high",alertstate="firing",partition="1"}'
+        eval_time: 10m
+        exp_samples: []
+
+  - name: 'F0410P ②-2 토픽이 달라도 파티션 번호가 같으면 섞지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",partition="0",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x80'
+      - series: 'inv_ingest_lag_seconds{topic="trade.payments",partition="0",namespace="peaket",pod="inv-ingest-0"}'
+        values: '299x80'
+      - series: 'admission_target{event_id="E1",namespace="peaket",pod="admission-0"}'
+        values: '1000x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="inv_ingest_lag_partition_high",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ingest_lag_partition_high",alertstate="firing",kind="hygiene",partition="0",severity="sev3",topic="trade.orders"}'
+            value: 1
+      # 같은 파티션 번호 0이어도 토픽이 다르면 교차곱으로 번지지 않는다
+      - expr: 'ALERTS{alertname="inv_ingest_lag_partition_high",alertstate="firing",topic="trade.payments"}'
+        eval_time: 10m
+        exp_samples: []
+
+  - name: 'F0410P ②-3 300초는 울리지 않고 301초만 운다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",partition="0",namespace="peaket",pod="inv-ingest-0"}'
+        values: '300x80'
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",partition="1",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x80'
+      - series: 'admission_target{event_id="E1",namespace="peaket",pod="admission-0"}'
+        values: '1000x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="inv_ingest_lag_partition_high",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_ingest_lag_partition_high",alertstate="firing",kind="hygiene",partition="1",severity="sev3",topic="trade.orders"}'
+            value: 1
+      - expr: 'ALERTS{alertname="inv_ingest_lag_partition_high",alertstate="firing",partition="0"}'
+        eval_time: 10m
+        exp_samples: []
+
+  - name: 'F0410P ②-4 진행 중인 회차가 없으면 10분이어도 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_ingest_lag_seconds{topic="trade.orders",partition="0",namespace="peaket",pod="inv-ingest-0"}'
+        values: '301x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="inv_ingest_lag_partition_high",alertstate="firing"}'
+        eval_time: 11m
+        exp_samples: []

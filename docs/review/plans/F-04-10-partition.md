@@ -112,7 +112,19 @@ for (const s of lagSamples(rows, Date.now())) lag.set({ topic: s.topic, partitio
 
 ## 실패 확인
 
-시험 담당이 채운다.
+시험 담당이 시험 커밋 직전 기준 트리(구현 없음)에서 돌린 결과다(2026-12-10 23:0x KST). 새 시험은 실패하고 기존 시험은 통과해야 한다.
+
+| 명령 | 시험 수 | 실패 | 까닭 한 줄 |
+| --- | --- | --- | --- |
+| `node --test tools/ci/alert-rules.test.mjs` | 21 | 5 | `ops-100-investigation`에 `inv_ingest_lag_partition_high`가 없어 `V-T52 ⑪`(경보 48개·이름 집합·조사 경보 여섯)·`OPS-140-S3-A4`(경보 수 48)·`F0410P ①-1`이 실패한다. 나머지 16개는 통과한다 |
+| `node --test tools/ci/alert-check.test.mjs` | 13 | 2 | `vt54_topic_partition_by`가 §8 허용 라벨에 `partition`이 없어 `by (…)`·`$labels.partition`으로 막히고(막음 2줄), `F0410P ③`은 전역 경보가 137개라 138개 단언이 실패한다. 나머지 11개는 통과한다 |
+| `corepack pnpm --filter @peaket/inv-ingest test test/lag.test.ts` | 0(시험 파일 1) | 1 | `src/lag.ts`가 없어 `Cannot find module '../src/lag.js'`로 시험 파일이 뜨지 못한다 |
+| `node --test deploy/platform/observability/test/ops-100.test.mjs`(Docker, promtool) | 24 | 1 | `F0410P ②`만 실패한다. 그 묶음 넷 가운데 `②-1`·`②-2`·`②-3`이 새 경보가 없어 기대 표본과 다르고, `②-4`(회차 없음)는 빈 값이라 통과한다. 나머지 23개는 통과한다 |
+| `node tools/ci/alert-check.mjs`(기준 트리) | — | 0 | 경보 137개로 아직 통과한다(구현이 138개가 되면 `F0410P ③`가 초록불) |
+
+- **시험이 제대로 실패하는지 확인(test-the-test)**: 임시로 `ops-100.yaml`에 계획 §3.2의 규칙과 `docs/observability.md` §8의 `partition`을 넣은 트리에서 `alert-rules`+`alert-check` **34/34**와 `ops-100.test.mjs` **24/24**(promtool)가 통과하는 것을 확인한 뒤 두 파일을 되돌렸다. 임시 `lagSamples` 구현에서는 `lag.test.ts` **4/4**와 `@peaket/inv-ingest` typecheck가 통과했고, 임시 파일은 지웠다. 즉 실패는 규칙·허용 라벨·함수가 없어서이고, 구현이 계획대로 들어오면 초록불이 된다.
+- `node --check tools/ci/alert-rules.test.mjs`·`tools/ci/alert-check.test.mjs`·`deploy/platform/observability/test/ops-100.test.mjs`는 셋 다 0으로 끝났고, `ops-100.test.yaml`은 `yaml` 파서로 읽어 `F0410P ②` 묶음 넷을 확인했다.
+- `python -X utf8 tools/doc-check/check_all.py`는 오류 0·경고 26이다(계획 문서만 더한 기준선과 같다). 뿌리 `corepack pnpm lint`도 0이다.
 
 ## 시험 이의
 
@@ -127,6 +139,7 @@ for (const s of lagSamples(rows, Date.now())) lag.set({ topic: s.topic, partitio
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9fde8adeffe6Zv4qr7DR92kAY | deepseek-v4.1-flash | 2026-12-10T22:20+09:00 | 2026-12-10T22:55+09:00 |
+| test | ses_d9fc78c20ffe4m6yBvt4Uo3Fp7 | deepseek-v4.1-flash | 2026-12-10T22:58+09:00 | 2026-12-10T23:23+09:00 |
 
 - 역할은 plan·test·review·impl·record다(구현 리뷰·검증 없음). test·review·impl·record 담당은 자기 커밋에서 이 표에 행을 더한다.
 
