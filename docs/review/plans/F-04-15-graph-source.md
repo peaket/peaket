@@ -180,7 +180,47 @@ Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝�
 
 ### 시험 리뷰
 
-시험 뒤 `Role: review` 커밋이 이 절을 채운다. 판정 기준과 단언의 대조, `F04G ①~⑩`의 빈칸·ID만 없음, A등급 경계값(0·1·50·51점, 4·5·500·501자, 199·200·201개, 2,000·2,001점, 10,000·10,001선, UTC 자정 ±1ms), 장애 주입(ClickHouse 시간 초과·Redis 없음·표 파기)을 본다.
+- **받은 것**: 이 계획 파일 전체(§0~§8, `## 실패 확인`, `### 시험 리뷰`), 시험 커밋 `fbd29d4af`(바탕 `ef4b20401`), `git diff --name-status ef4b20401..fbd29d4af`와 전체 diff. 바뀐 것은 시험 파일 여섯과 이 계획 하나뿐이고, 제품·`docs/api/`·`packages/contracts`·`packages/api-client`·게이트웨이 라우트·`deploy/`·`infra/`·`tools/local` diff는 0이다. 시험 담당의 설명은 받지 않고 파일과 실행으로 확인했다.
+- **시각·세션**: 2026-12-10T09:02+09:00~2026-12-10T09:21+09:00, `ses_da2beb214ffenwjHpir2HR6bv1`(deepseek-v4.1-flash). Docker 잠금 `lane-obs-F-04-15-graph-source`(docker 자리)를 잡고 통합 기준선을 돌린 뒤 놓았다. 컨테이너 접두사는 `lane-obs-F-04-15-graph-source-`이고 끝난 뒤 남은 컨테이너는 0이다.
+
+**판정: 시험 고침 필요(RV-01~RV-08).** 시험은 계획 §6의 파일·이름·층과 F04G ①~⑩을 거의 그대로 따르고 기준선 실패도 정직하다. 다만 아래 여덟 빈칸은 지금 틀린 구현도 초록불이 될 수 있어 시험 고정 전에 보강해야 한다. RV-09·RV-10은 구현·계획에서 확인할 몫이고, 503 `Retry-After`는 RV-08에 함께 적었다.
+
+**명령과 결과**(기준 트리 `fbd29d4af`)
+
+- 단위: `corepack pnpm --filter @peaket/ops-svc test test/fraud-graph-domain.test.ts test/fraud-graph-wiring.test.ts test/migration-0064.test.ts test/investigation-http.test.ts` → **47개 중 10 실패·37 통과**. HTTP 39개 중 2 실패·37 통과로 `F04G ⑥`은 410이 200, `F04G ⑦`은 429가 200이었고 `IR-01`·`F04G ⑩`·기존 35개는 통과했다. wiring 5/5 실패(`assembleFraudGraph`·`MemoryIpRevealLimiter`·`RedisIpRevealLimiter`가 undefined/생성자 아님, 모듈 배선 regex), migration 3/3 실패(파일 없음), domain 0개(모듈 적재 실패). 계획 `## 실패 확인`과 같다.
+- 통합: `corepack pnpm exec turbo run build --filter=@peaket/ops-svc^...` 7/7(캐시 6) → 잠금 안에서 `corepack pnpm --filter @peaket/ops-svc test:integration test-int/fraud-graph-clickhouse.int.test.ts test-int/fraud-graph-node-store.int.test.ts` → **ClickHouse 5/5 실패**(`ClickHouseGraphReader is not a constructor`), **PostgreSQL suite 실패·3 skipped**(`DrizzleFraudGraphNodeStore is not a constructor`). 실제 ClickHouse 24.12와 PostgreSQL 18을 띄워 표·픽스처를 만들었고(CH 요청 4,010행·연결 7행 insert 성공, `migrateOps`가 0063까지·Outbox 파티션 8개 적용), 두 컨테이너는 시험이 정리했다. 계획 기록과 같다.
+- 정적: `node --check` 시험 파일 여섯 모두 0, `corepack pnpm exec eslint` 변경 파일 0오류(루트 설정이 `test/`·`test-int/`를 빼 경고 6), `corepack pnpm lint` 0, `git diff --check` 0. `python -X utf8 tools/doc-check/check_all.py` **오류 0·경고 26**(기존 경고만). `corepack pnpm --filter @peaket/ops-svc typecheck`는 새 export·`graphLimiter`가 없어 실패(계획 기록대로, 구현 뒤 0).
+- 역할: 리뷰 커밋 전 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 `[차례] Review-Of: test 없음`, `[구성] review·impl 없음`, `[구성] Review-Of: impl 없음` 셋이었다. 이 커밋이 첫째를 채우고, 뒤 둘은 구현 전 A 묶음의 정상 상태다.
+- Docker: 잠금 take/drop, 남은 컨테이너 0.
+
+**발견**
+
+| 번호 | 심각도 | 파일:줄 | 지금 | 깨질 때 | Fix-By |
+| --- | --- | --- | --- | --- | --- |
+| RV-01 | 보통 | `services/ops-svc/test/fraud-graph-domain.test.ts:35-73`, `:75-284` | `planFraudGraph` 시험이 기존 ID·사건 밖·ASN 0·자르기는 보지만 빈 `account_id`·빈 `value`·잘못된 IP/ASN 행을 버리는지 보지 않는다. `req`·`link`가 늘 유효한 값만 만든다. | 계획 §3.3·§6 단위가 요구한 “빈 값·잘못된 행은 버리고 전체를 실패시키지 않는다”를 어기고 던지거나 `unknown` IP·빈 가명 점을 실어도 통과한다. | test: `req({account:''})`, `link({value:''})`, `ip:'not-an-ip'`, `asn:-1`/범위 밖 행을 섞고 점·선이 없고 예외가 없는지 단언 |
+| RV-02 | 보통 | `test/fraud-graph-domain.test.ts:264-283`, `test-int/fraud-graph-clickhouse.int.test.ts:184-201`, `test-int/fraud-graph-node-store.int.test.ts:103-106` | 사건 범위 시험이 ACCOUNT·IP·결제 수단은 보지만 ASN을 보지 않는다. `F04G ②`의 A2 `64501`, `F04G ⑧`의 A2 `64501`이 A1 범위에 새도 단언이 없다. `listIps`도 같은 사건만 본다. | 범위 밖 ASN 점이나 다른 사건의 IP 노드 ID로 `listIps`가 원문 요청 ID를 내도 초록불이다(사건 간 IP 연결 차단이 약해진다). | test: 제한 범위의 ASN 라벨을 `['64500']`로, `listIps(CASE2,[CASE1 ip.nodeId])`가 `[]`인지 단언 |
+| RV-03 | 보통 | `test/fraud-graph-wiring.test.ts:31-54`, `:89-117`, `test/investigation-http.test.ts:1504-1518` | 가짜 ClickHouse가 늘 200을 주고, HTTP 503은 `graphFake.fail = new FraudGraphUnavailableError(...)`로 주입한다. 실제 reader의 실패·시간 초과·오류 본문 비노출을 보는 시험이 없다. | `ClickHouseGraphReader`가 500·깨진 JSON·시간 초과를 `FraudGraphUnavailableError`로 바꾸지 않거나 오류 원문·URL·비밀번호를 503에 실어도 통과한다(계획 §3.2·§3.8). | test: 가짜 서버 500/깨진 JSON/지연 + 작은 `PEAKET_INV_GRAPH_TIMEOUT_MS`로 `FraudGraphUnavailableError`·503·URL/비밀번호/원문 비노출·no-store를 단언 |
+| RV-04 | 보통 | `test/fraud-graph-wiring.test.ts:89-117`, `test-int/fraud-graph-clickhouse.int.test.ts:121-142` | 쿼리 본문에 `inv.inv_request`·`inv_link`·`FORMAT JSON`·`ja4` 없음만 본다. `{eventId:String}`·`{a0:String}`·`param_*`·`FINAL`·`min/max` 시각·대표 `source_request_id`의 min을 보지 않는다. | 계정 ID를 문자열 보간해도, `FINAL` 없이 중복 적재를 세도, `min`/`max`를 뒤집어도, 대표 요청을 max로 골라도 통과한다. | test: 본문의 자리표시자·`param_*`·`FINAL`을 단언하고, CH 픽스처에서 A1→`.45` 선의 처음/마지막 시각과 IP 점의 대표 요청을 단언 |
+| RV-05 | 보통 | `test/fraud-graph-wiring.test.ts:141-167` | `RedisIpRevealLimiter`는 `evalScript`가 던질 때 거절하는지만 본다. 성공·허용/거절 경계·키·args·TTL을 보지 않는다. | Redis 한도가 늘 허용하거나 키·한도·TTL을 틀리게 써도 모든 시험이 통과한다(운영 staging의 하루 200개가 지켜지지 않는다). | test: `evalScript` 가짜가 `keys`·`args`·`deadlineMs`를 기록하게 하고 `ops:graph-ip-reveal:{accountId}:{YYYY-MM-DD}`, 199/200/201 경계, 허용/거절을 단언 |
+| RV-06 | 보통 | `test/investigation-http.test.ts:1474-1520`, `:1522-1594` | 404·410·422·503의 상태만 보고 원천 호출 0·`revealIps` 호출 0·ALLOWED 감사 없음을 보지 않는다. 410도 `SALE_ENDS+31일` 경계가 아니라 9일 지난 값이다. | 보존이 지난 사건에서 원천을 읽거나, IP 점 확인 전에 원문을 읽거나, 실패 요청에 ALLOWED 감사를 남겨도 통과한다. 410 경계 `>=`도 고정되지 않는다. | test: `graphCalls`·`revealCalls`를 세어 404/410은 0, 422/429/503은 `revealIps` 0, 실패에 ALLOWED 없음; `saleEnds+31일-1ms` 200·정확히 410을 추가 |
+| RV-07 | 보통 | `test-int/fraud-graph-clickhouse.int.test.ts:118-152`, `test/investigation-http.test.ts:1586-1593` | 빈 원천은 HTTP 가짜 그래프(`CASE_GRAPH_EMPTY`의 fake empty)로만 본다. 실제 `inv`에 0행인 회차·활성 계정은 통합 시험에 없다. | 실제 어댑터가 0행에서 활성 계정 점을 만들거나 503·예외를 내도 HTTP 가짜가 숨겨 통과한다(§3.1 “0행이면 200 빈 그래프”가 고정되지 않는다). | test: CH에 `inv_request`·`inv_link` 0행인 회차·계정을 넣고 보존 전 그래프가 빈 배열인지, 활성 계정을 점으로 둘지 계획에서 확정해 단언 |
+| RV-08 | 추가 | `test/fraud-graph-wiring.test.ts:76-87`, `test/investigation-http.test.ts:1522-1583` | 경고 이유를 `clickhouse-url-missing`·`inv-reader-password-missing` 둘 중 하나로만 보고, `PEAKET_INV_GRAPH_TIMEOUT_MS` 기본 2,000·범위 200~10,000을 보지 않는다. 사유 5자 통과·503 `Retry-After`도 없다. | URL만 없는데 비밀번호 경고를 내거나, timeout env를 무시·범위 밖으로 받거나, 5자를 거절하거나, 503에 `Retry-After`를 빼도 통과한다(guidelines §12는 429·503에 `Retry-After` 필수). | test·plan: URL만/비밀번호만의 경고 이유를 각각 단언, timeout 기본·범위, 사유 5자 200, 503 `Retry-After`를 계획과 시험에 추가 |
+
+**확인했으나 문제 없음**
+
+- **기준선 정직**: 단위 10/37, HTTP 2/37, wiring 5/5, migration 3/3, CH 5/5, PG suite/3 skipped가 모두 기록과 같고, 실패 까닭도 모듈·마이그레이션 없음이다. 기존 35개·IR-01·F04G ⑩는 HTTP에서 통과한다.
+- **400/422 바로잡음**: 계약(openapi)이 컨트롤러 앞에서 0·51·중복·사유 4·501자를 400 `about:blank`로 막고, 계약을 통과한 IP 아닌 점 하나를 422로 본다. `@ContractBody` 실제 동작과 맞고, 계획 초안의 422 표기를 정확히 고쳤다.
+- **약화 없음**: HTTP diff는 추가뿐이고 `graphFake`의 `graph(target)`·`revealIps(target)`는 기존 문자열/새 scope 모두 받는다. 새 줄에 `skip`·`only`·`todo`·`retry`·고정 대기·`as any`/`as unknown as`가 없다(기존 `:566`의 `as unknown as`는 diff 밖).
+- **ID·구조**: F04G ①~⑩이 계획 §6의 파일과 이름에 모두 있고, ① CH, ② CH, ③ domain·migration·node-store·CH, ④ domain·CH, ⑤ CH, ⑥ HTTP, ⑦ HTTP·wiring, ⑧ domain, ⑨ wiring, ⑩ HTTP로 층이 맞다. 시험 이름의 ASVS 태그도 계획 표와 같다.
+- **실물 픽스처·표**: 실제 ClickHouse 표의 칸과 시험 DDL이 맞고 요청 4,010행·연결 7행이 들어갔다. PostgreSQL은 `migrateOps`가 0063까지 적용한 뒤 `fraud_case` insert까지 가기 전에 생성자에서 멈췄다. 0064의 부분 유일·CHECK·CASCADE·GRANT는 정적·통합 시험이 나눠 본다(권한의 REVOKE는 RV-09).
+- **경계·금지**: `F04G ⑦`이 점 1/50/51·199/200/201·500/501·UTC ±1ms를, `F04G ④`가 2,000/2,001점·10,000/10,001선을 본다(5자 사유는 RV-08). `deploy/`·`infra/`·`tools/local`·계약 생성물 diff 0.
+
+**계획·구현에서 확인할 것**
+
+- **RV-09(구현)**: `0015_event_cancellation_partner_rls.sql:27`의 `ALTER DEFAULT PRIVILEGES ... SELECT, INSERT, UPDATE, DELETE` 때문에 0064 표는 기본으로 `ops_app`에 UPDATE/DELETE가 열린다. 노드 표 시험은 UPDATE/DELETE/TRUNCATE false를 요구하므로 0064에 `REVOKE UPDATE, DELETE ON fraud_graph_node FROM ops_app;`이 필요하다. 계획 §3.4는 GRANT만 적었고 정적 시험도 REVOKE를 고정하지 않는다. 정적 시험에 REVOKE 단언을 더하거나 구현이 반드시 넣어야 한다(Fix-By: impl·plan).
+- **RV-10(계획)**: 계획 §3.6은 429 DENIED 감사를 “`nodeCount`·`rateLimited:true`만”이라 하고 §3.7은 “`nodeCount`·`reason:'ip-reveal-rate-limited'`”라 한다. 시험은 셋을 모두 요구한다. §3.6의 “만”을 셋으로 맞춰야 구현이 시험과 어긋나지 않는다(Fix-By: plan).
+
+**다시 확인**: RV-01~RV-08을 고친 시험 커밋 뒤 단위·HTTP 39·CH/PG 통합을 다시 돌리고, 410/422/429/503의 호출 수·감사·비밀 비노출이 빨개졌다가 초록이 되는지 본다. RV-09·RV-10은 구현·계획 담당이 반영한 뒤 구현 리뷰에서 확인한다.
 
 ### 구현 리뷰
 
@@ -205,6 +245,7 @@ Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝�
 | --- | --- | --- | --- | --- |
 | plan | ses_da2ee6ecbffer1NkzK4zvXyj6H | deepseek-v4.1-flash | 2026-12-10T08:20:00+09:00 | 2026-12-10T08:38:00+09:00 |
 | test | ses_da2d34318ffeQyYPaaKcY54PeE | deepseek-v4.1-flash | 2026-12-10T08:39:00+09:00 | 2026-12-10T08:58:00+09:00 |
+| review | ses_da2beb214ffenwjHpir2HR6bv1 | deepseek-v4.1-flash | 2026-12-10T09:02:00+09:00 | 2026-12-10T09:21:00+09:00 |
 
 ## 감독에게
 
