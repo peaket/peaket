@@ -44,6 +44,9 @@ const SAMPLE_MS = 250;
 
 const servingKey = `q:{event:${F028.eventId}}:serving`;
 const servingLogKey = `q:{event:${F028.eventId}}:serving_log`;
+/** serving과 serving_log를 같은 시점에 읽는 Lua(RV-02). valkey는 TICK_LUA 하나에서 두 값을 함께 쓰므로 한 번의 EVAL로 읽어야 한다 */
+const SAMPLE_LUA =
+  "local s=redis.call('GET',KEYS[1]); local z=redis.call('ZRANGE',KEYS[2],0,-1,'WITHSCORES'); local m=nil; for i=2,#z,2 do local v=tonumber(z[i]); if v and (not m or v>m) then m=v end end; return {s or '', m and tostring(m) or ''}";
 
 const kc = (args, o = {}) => kubectl(args, { timeout: KUBECTL_TIMEOUT_MS, quiet: true, ...o });
 const kcText = async (args, o = {}) => String(await kc(args, o)).trim();
@@ -99,26 +102,20 @@ async function seed() {
 }
 
 /**
- * serving과 serving_log를 한 번에 읽는다(250ms 관측). valkey-cli --raw GET은 없으면 빈 줄,
- * ZRANGE ... WITHSCORES는 [멤버(초), 점수(serving)] 줄을 낸다(leader-store.int.test.ts Q-T10과 같은 모양).
+ * serving과 serving_log를 한 번의 EVAL로 같은 시점에 읽는다(250ms 관측, RV-02).
+ * 반환은 [serving, serving_log의 최댓값] 두 줄이다(없으면 빈 줄). 서로 다른 두 호출 사이의 전진이 끼어
+ * logMax > serving이 되는 거짓 실패를 막는다. [멤버(초), 점수(serving)] 모양은 leader-store.int.test.ts Q-T10과 같다.
  */
 async function sample() {
   const out = String(
-    await kc(
-      ['-n', NS, 'exec', 'deploy/valkey', '--', 'sh', '-c', `valkey-cli --raw GET '${servingKey}'; echo '@@'; valkey-cli --raw ZRANGE '${servingLogKey}' 0 -1 WITHSCORES`],
-      { timeout: 30_000 },
-    ),
+    await kc(['-n', NS, 'exec', 'deploy/valkey', '--', 'valkey-cli', '--raw', 'EVAL', SAMPLE_LUA, '2', servingKey, servingLogKey], { timeout: 30_000 }),
   );
-  const [servingPart, logPart] = out.split('@@');
-  const serving = Number((servingPart ?? '').trim() || '0');
-  assert.ok(Number.isInteger(serving) && serving >= 0, `serving을 읽지 못했다: ${JSON.stringify(servingPart)}`);
-  const numbers = (logPart ?? '')
-    .split(/\r?\n/)
-    .map((x) => x.trim())
-    .filter(Boolean)
-    .map(Number);
-  const scores = numbers.filter((_, i) => i % 2 === 1);
-  return { at: Date.now(), serving, logMax: scores.length > 0 ? Math.max(...scores) : null };
+  const lines = out.replace(/\r/g, '').split('\n').map((x) => x.trim());
+  const serving = Number(lines[0] || '0');
+  const logMax = lines[1] === undefined || lines[1] === '' ? null : Number(lines[1]);
+  assert.ok(Number.isInteger(serving) && serving >= 0, `serving을 읽지 못했다: ${JSON.stringify(out)}`);
+  assert.ok(logMax === null || (Number.isInteger(logMax) && logMax >= 0), `serving_log 최댓값을 읽지 못했다: ${JSON.stringify(out)}`);
+  return { at: Date.now(), serving, logMax };
 }
 
 let clusterReachable = false;
@@ -288,24 +285,26 @@ test('F028 ⑧ 교체 동안 serving 중복 0: 비감소·serving_log 최댓값=
   assert.ok(Number.isFinite(newLeaderAt), `새 리더 acquireTime을 읽지 못했다: ${swap.newLease.spec.acquireTime}`);
   // 옛 리더의 마지막 전진: kill 전에 관측한 값과 새 리더가 잡기 전까지의 관측값 가운데 최댓값
   const oldLast = Math.max(swap.preServing, ...samples.filter((s) => s.at <= newLeaderAt).map((s) => s.serving));
+  // 재개는 관측기 표본에서만 기다린다(수동 표본을 따로 만들지 않는다, RV-03). 처음 잡힌 전진 표본을 resumed로 쓴다
   const resumed = await waitFor('serving 재개', async () => {
-    const s = await sample();
-    return s.at > newLeaderAt && s.serving > oldLast ? s : false;
+    const hits = samples.filter((s) => s.at > newLeaderAt && s.serving > oldLast).sort((a, b) => a.at - b.at);
+    return hits[0] ?? false;
   }, KILL_TO_SERVING_MAX_MS + 15_000);
   await stopObserver();
-  samples.push(resumed);
+  const observed = [...samples].sort((a, b) => a.at - b.at);
 
   // ① 관측한 serving이 줄지 않는다
-  for (let i = 1; i < samples.length; i += 1) {
-    assert.ok(samples[i].serving >= samples[i - 1].serving, `serving이 줄었다(${samples[i - 1].serving} → ${samples[i].serving}, ${new Date(samples[i].at).toISOString()})`);
+  for (let i = 1; i < observed.length; i += 1) {
+    assert.ok(observed[i].serving >= observed[i - 1].serving, `serving이 줄었다(${observed[i - 1].serving} → ${observed[i].serving}, ${new Date(observed[i].at).toISOString()})`);
   }
   // ② serving_log의 최댓값이 매 관측의 serving과 같다
-  for (const s of samples) assert.equal(s.logMax, s.serving, `serving_log 최댓값이 serving과 다르다(${new Date(s.at).toISOString()})`);
-  // ③ 새 리더의 첫 전진 값이 옛 리더의 마지막 전진 값보다 크다(같은 번호를 다시 세지 않는다)
-  assert.ok(resumed.serving > oldLast, `새 리더 첫 전진(${resumed.serving})이 옛 리더 마지막(${oldLast})보다 크지 않다`);
-  const after = samples.filter((s) => s.at > newLeaderAt && s.serving > oldLast);
+  for (const s of observed) assert.equal(s.logMax, s.serving, `serving_log 최댓값이 serving과 다르다(${new Date(s.at).toISOString()})`);
+  // ③ 새 리더의 첫 전진 표본 하나가 옛 리더의 마지막 전진보다 크다(같은 번호를 다시 세지 않는다)
+  const after = observed.filter((s) => s.at > newLeaderAt && s.serving > oldLast);
   assert.ok(after.length > 0, '교체 뒤 serving이 오른 관측이 없다');
+  assert.equal(after[0], resumed, '관측기가 잡은 첫 전진 표본과 재개 표본이 같은 사건이 아니다');
   assert.equal(after[0].serving, resumed.serving, '처음 관측한 새 전진과 재개 값이 다르다');
+  assert.ok(resumed.serving > oldLast, `새 리더 첫 전진(${resumed.serving})이 옛 리더 마지막(${oldLast})보다 크지 않다`);
 
   // 시간: Lease 만료(마지막 갱신 + 15초)→새 리더 ≤5+1초, kill→새 리더 ≤15+5+1초, kill→serving 재개 ≤15+5+1초
   const oldLease = swap.oldLease;
@@ -341,7 +340,7 @@ test('F028 ⑧ 교체 동안 serving 중복 0: 비감소·serving_log 최댓값=
     killToServingResumeMs: killToServingMs,
     oldServing: oldLast,
     firstNewServing: resumed.serving,
-    samples: samples.length,
+    samples: observed.length,
     sampleIntervalMs: SAMPLE_MS,
     limitsMs: { killToLeader: KILL_TO_LEADER_MAX_MS, expiryToLeader: EXPIRY_TO_LEADER_MAX_MS, killToServing: KILL_TO_SERVING_MAX_MS },
     verdict: {

@@ -152,12 +152,18 @@ test('F028 ⑤ 시드: 합성 회차 f028-swap 하나만 q:{admission}:events·c
   // 진행 중인 회차 목록·일정 사본·로비 표시·발급 번호
   assert.ok(has('ZADD', 'q:{admission}:events', 'f028-swap'), 'events에 합성 회차를 넣는 명령이 없다');
   const zadd = a.commands.find((c) => c.args[0] === 'ZADD' && c.args[1] === 'q:{admission}:events');
-  assert.equal(Number(zadd.args[2]), nowMs + DAY_MS, '회차 목록 점수는 판매 종료 + 1일');
+  // 판매 종료(startsAtMs - 1일)가 지난 회차는 리더가 건너뛴다. 시드는 판매 종료와 회차 키 수명(판매 종료 + 1일)을 모두 미래로 둔다
+  const startsAtMs = nowMs + 2 * DAY_MS;
+  const saleEndMs = startsAtMs - DAY_MS;
+  assert.ok(saleEndMs > nowMs, `판매 종료(${saleEndMs})가 nowMs(${nowMs})보다 이르면 리더가 회차를 건너뛴다`);
+  assert.equal(Number(zadd.args[2]), saleEndMs + DAY_MS, '회차 목록 점수는 판매 종료 + 1일');
+  assert.equal(Number(zadd.args[2]), startsAtMs, '판매 종료 + 1일 = startsAtMs(판매 종료 = startsAtMs - 1일)');
   const cfg = a.commands.find((c) => c.args[0] === 'HSET' && c.args[1] === `${ev}:cfg`);
   assert.ok(cfg, 'cfg HSET 명령이 없다');
   const fields = Object.fromEntries(cfg.args.slice(2).reduce((pairs, v, i, all) => (i % 2 === 0 ? [...pairs, [v, all[i + 1]]] : pairs), []));
   assert.equal(Number(fields.opensAtMs), nowMs - 60_000, 'cfg.opensAtMs는 과거');
-  assert.equal(Number(fields.startsAtMs), nowMs + 3_600_000, 'cfg.startsAtMs는 미래');
+  assert.equal(Number(fields.startsAtMs), startsAtMs, 'cfg.startsAtMs는 지금 + 2일(판매 종료 + 1일이 미래)');
+  assert.ok(Number(fields.startsAtMs) - nowMs > DAY_MS, 'startsAtMs는 nowMs + 1일보다 충분히 뒤여야 한다');
   assert.equal(fields.lobbyShuffle, '1', 'lobbyShuffle=1(로비 셔플 회차)');
   assert.equal(fields.openBatch, '0', 'openBatch=0(묶음 없음)');
   const bd = a.commands.find((c) => c.args[0] === 'HSET' && c.args[1] === `${ev}:batch_done`);
