@@ -102,7 +102,10 @@ export class LeaderPodMark {
     if (!this.enabled) return Promise.resolve();
     const version = ++this.#version;
     const run = this.#chain.then(() => {
-      if (this.#stopping || this.#version !== version) return;
+      // 새 표시는 stop()이 막는다. 다만 이미 요청된 해제(false)는 stop 뒤에도 보내야 한다(IR-13):
+      // 리더 PATCH가 진행 중일 때 elector.stop()이 부른 해제 요청을 #stopping이 먼저 서서 잃지 않는다
+      if (this.#version !== version) return;
+      if (this.#stopping && leader) return;
       return this.#apply(leader, version);
     });
     this.#chain = run.catch(() => undefined);
@@ -112,7 +115,10 @@ export class LeaderPodMark {
     });
   }
 
-  /** 재시도를 멈추고 진행 중인 지우기를 기다린다. start.ts가 elector.stop() 뒤에 부른다 */
+  /**
+   * 새 표시를 멈추고 진행 중인 PATCH를 기다린다. 마지막 원하는 상태가 해제(leaderChanged(false))면
+   * 차례가 온 뒤 해제 PATCH를 보내고 그 완료까지 기다린다(IR-13). start.ts가 elector.stop() 뒤에 부른다
+   */
   async stop(): Promise<void> {
     this.#stopping = true;
     await this.#pending;
@@ -121,7 +127,9 @@ export class LeaderPodMark {
   async #apply(leader: boolean, version: number): Promise<void> {
     const body = leader ? LEADER_WRITE : RELEASE_WRITE;
     for (;;) {
-      if (this.#stopping || this.#version !== version) return;
+      // 해제는 종료 중에도 보낸다. 표시는 stop() 뒤에 보내지 않는다. 새 요청(version)이 오면 이 차례는 끝난다
+      if (this.#version !== version) return;
+      if (this.#stopping && leader) return;
       try {
         const ca = this.#caOf();
         const res = await this.#request({
@@ -138,7 +146,8 @@ export class LeaderPodMark {
       } catch {
         // 응답 코드가 실패거나 부르기가 던졌다. 같은 본문으로 다시 시도한다
       }
-      if (this.#stopping || this.#version !== version) return;
+      // 종료 중에는 한 번만 시도한다(멈추지 못한 해제가 stop()을 영원히 붙잡지 않게). 그 밖에는 5초 뒤 다시 시도한다
+      if (this.#version !== version || this.#stopping) return;
       await this.#sleep(LEADER_POD_MARK_RETRY_MS);
     }
   }
