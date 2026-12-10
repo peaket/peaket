@@ -1,0 +1,58 @@
+<testsuites id="" name="" tests="7" failures="1" skipped="0" errors="0" time="2201.55665">
+<testsuite name="k10-measure.spec.mjs" timestamp="2026-12-10T21:40:20.103Z" hostname="chromium" tests="7" failures="1" skipped="0" time="2200.235" errors="0">
+<testcase name="K10-O-T40-a 전환 사이에 끊기 r1" classname="k10-measure.spec.mjs" time="693.34">
+</testcase>
+<testcase name="K10-O-T40-a 전환 사이에 끊기 r2" classname="k10-measure.spec.mjs" time="692.87">
+</testcase>
+<testcase name="K10-O-T40-a 전환 사이에 끊기 r3" classname="k10-measure.spec.mjs" time="692.912">
+</testcase>
+<testcase name="K10-O-T40-t1 고정 일정 맛보기: 온라인 20칸을 2초 일정에 대고 하네스 연결만 본다" classname="k10-measure.spec.mjs" time="43.377">
+</testcase>
+<testcase name="K10-O-T40-b 업로드가 진행 중일 때 끊겨도 큐에 남아 다시 연결되면 올라간다" classname="k10-measure.spec.mjs" time="10.586">
+</testcase>
+<testcase name="K10-O-T40-c 변경분 받기가 진행 중일 때 끊겨도 다음 동기화가 이어진다" classname="k10-measure.spec.mjs" time="67.142">
+</testcase>
+<testcase name="O-T40 전환 앞뒤 판정이 오류·결과 없음 0건, 150ms, 멈춘 시간 0초, 큐 0을 지킨다" classname="k10-measure.spec.mjs" time="0.008">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|..\test-results\k10-measure-O-T40-전환-앞뒤-판정-cff3c--0건-150ms-멈춘-시간-0초-큐-0을-지킨다-chromium\error-context.md]]
+
+[[ATTACHMENT|..\test-results\k10-measure-O-T40-전환-앞뒤-판정-cff3c--0건-150ms-멈춘-시간-0초-큐-0을-지킨다-chromium\trace.zip]]
+]]>
+</system-out>
+<failure message="결과 없음 28건 / 오류·비정상 판정 28건 / 다시 연결하기 전 큐 140건 &lt; 오프라인 판정 151건 / 평소 p95 9865.8ms &gt; 150ms / 전환 앞뒤 최대 9979.6ms &gt; 150ms / 멈춘 시간 1877380ms &gt; 0 / 올린 기록 315/340건" type="expect.toHaveLength">
+<![CDATA[  [chromium] › k10-measure.spec.mjs:705:1 › O-T40 전환 앞뒤 판정이 오류·결과 없음 0건, 150ms, 멈춘 시간 0초, 큐 0을 지킨다 ─
+
+    Error: 결과 없음 28건 / 오류·비정상 판정 28건 / 다시 연결하기 전 큐 140건 < 오프라인 판정 151건 / 평소 p95 9865.8ms > 150ms / 전환 앞뒤 최대 9979.6ms > 150ms / 멈춘 시간 1877380ms > 0 / 올린 기록 315/340건
+    결과 없음 30건 / 오류·비정상 판정 30건 / 다시 연결하기 전 큐 140건 < 오프라인 판정 151건 / 평소 p95 9827.6ms > 150ms / 전환 앞뒤 최대 9984.9ms > 150ms / 멈춘 시간 1878908ms > 0 / 올린 기록 315/340건
+    결과 없음 29건 / 오류·비정상 판정 29건 / 다시 연결하기 전 큐 140건 < 오프라인 판정 151건 / 평소 p95 9867.1ms > 150ms / 전환 앞뒤 최대 9991.9ms > 150ms / 멈춘 시간 1879436ms > 0 / 올린 기록 315/340건
+
+    expect(received).toHaveLength(expected)
+
+    Expected length: 0
+    Received length: 3
+    Received array:  [{"metrics": {"errorCount": 28, "expectedScans": 330, "intervalMaxMs": 2015.2000000029802, "intervalMedianMs": 1998.8999999985099, "intervalOverruns": 0, "missingCount": 28, "normalP95Ms": 9865.79999999702, "offlineScans": 151, "queueAfter": 0, "queueBeforeReconnect": 140, "scans": 330, "stoppedMs": 1877380.1999998987, "transitionMaxMs": 9979.59999999404}, "pass": false, "reasons": ["결과 없음 28건", "오류·비정상 판정 28건", "다시 연결하기 전 큐 140건 < 오프라인 판정 151건", "평소 p95 9865.8ms > 150ms", "전환 앞뒤 최대 9979.6ms > 150ms", "멈춘 시간 1877380ms > 0", "올린 기록 315/340건"]}, {"metrics": {"errorCount": 30, "expectedScans": 330, "intervalMaxMs": 2014.1000000089407, "intervalMedianMs": 1998.7499999925494, "intervalOverruns": 0, "missingCount": 30, "normalP95Ms": 9827.59999999404, "offlineScans": 151, "queueAfter": 0, "queueBeforeReconnect": 140, "scans": 330, "stoppedMs": 1878908.3000000864, "transitionMaxMs": 9984.89999999106}, "pass": false, "reasons": ["결과 없음 30건", "오류·비정상 판정 30건", "다시 연결하기 전 큐 140건 < 오프라인 판정 151건", "평소 p95 9827.6ms > 150ms", "전환 앞뒤 최대 9984.9ms > 150ms", "멈춘 시간 1878908ms > 0", "올린 기록 315/340건"]}, {"metrics": {"errorCount": 29, "expectedScans": 330, "intervalMaxMs": 2014.7000000029802, "intervalMedianMs": 1999.2000000029802, "intervalOverruns": 0, "missingCount": 29, "normalP95Ms": 9867.10000000894, "offlineScans": 151, "queueAfter": 0, "queueBeforeReconnect": 140, "scans": 330, "stoppedMs": 1879436.4000000358, "transitionMaxMs": 9991.90000000596}, "pass": false, "reasons": ["결과 없음 29건", "오류·비정상 판정 29건", "다시 연결하기 전 큐 140건 < 오프라인 판정 151건", "평소 p95 9867.1ms > 150ms", "전환 앞뒤 최대 9991.9ms > 150ms", "멈춘 시간 1879436ms > 0", "올린 기록 315/340건"]}]
+
+      711 |   // MR-07: 판정이 실패해도 세 회차의 사유를 남기도록 요약을 먼저 쓴다. 실패 단언은 그 뒤에 둔다.
+      712 |   writeRun('o-t40-summary.json', { verdicts, variants });
+    > 713 |   expect(failed, failed.map((v) => v.reasons.join(' / ')).join('\n')).toHaveLength(0);
+          |                                                                       ^
+      714 |   expect(variants.every((v) => v.pass)).toBe(true);
+      715 | });
+      716 |
+        at D:\ticketpass\.claude\worktrees\lane-measure-f08\tools\web-checks\scanner-k10\k10-measure.spec.mjs:713:71
+
+    Error Context: ..\test-results\k10-measure-O-T40-전환-앞뒤-판정-cff3c--0건-150ms-멈춘-시간-0초-큐-0을-지킨다-chromium\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    ..\test-results\k10-measure-O-T40-전환-앞뒤-판정-cff3c--0건-150ms-멈춘-시간-0초-큐-0을-지킨다-chromium\trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ..\test-results\k10-measure-O-T40-전환-앞뒤-판정-cff3c--0건-150ms-멈춘-시간-0초-큐-0을-지킨다-chromium\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+]]>
+</failure>
+</testcase>
+</testsuite>
+</testsuites>

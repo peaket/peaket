@@ -1,0 +1,1417 @@
+{
+  "name": "canvas",
+  "label": "Canvas(메인 스레드)",
+  "reps": 20,
+  "profile": "412×823·배율 2.625·CPU 4배·왕복 150ms·1.6Mbps",
+  "runs": [
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 500,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 5.600000008940697,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 196,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 74.1,
+          "top": [
+            {
+              "startTime": 1020.4000000059605,
+              "duration": 74.09999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 8
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 503,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.9000000059604645,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 200,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 67.5,
+          "top": [
+            {
+              "startTime": 1034.2000000029802,
+              "duration": 67.5,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 5
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 530.199951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 212,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 69.6,
+          "top": [
+            {
+              "startTime": 1079.0999999940395,
+              "duration": 69.6000000089407,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 8
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 509.10009765625,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.7999999970197678,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 200,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 68.5,
+          "top": [
+            {
+              "startTime": 1045.0999999940395,
+              "duration": 68.5,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 501.699951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.2000000029802322,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 188,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 65.9,
+          "top": [
+            {
+              "startTime": 1047.2999999970198,
+              "duration": 65.90000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 503,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.7999999970197678,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 192,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 76.2,
+          "top": [
+            {
+              "startTime": 1029.5999999940395,
+              "duration": 76.20000000298023,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 8
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 510.699951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.7999999970197678,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 196,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 64.4,
+          "top": [
+            {
+              "startTime": 1051.0999999940395,
+              "duration": 64.40000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 527,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.300000011920929,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 212,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 70.9,
+          "top": [
+            {
+              "startTime": 1056.7999999970198,
+              "duration": 70.90000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 507.699951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.300000011920929,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 208,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 70.2,
+          "top": [
+            {
+              "startTime": 1053,
+              "duration": 70.20000000298023,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 485.39990234375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.7000000029802322,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 184,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 56.8,
+          "top": [
+            {
+              "startTime": 1025.8999999910593,
+              "duration": 56.80000001192093,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 5
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 504.39990234375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.7000000029802322,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 196,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 51.1,
+          "top": [
+            {
+              "startTime": 1029.6000000089407,
+              "duration": 51.099999994039536,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 487.60009765625,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.7999999970197678,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 188,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 67.4,
+          "top": [
+            {
+              "startTime": 1047.0999999940395,
+              "duration": 67.40000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 484.699951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.0999999940395355,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 200,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 63.1,
+          "top": [
+            {
+              "startTime": 1059.300000011921,
+              "duration": 63.099999994039536,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 8
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 537.699951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.2000000029802322,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 32,
+        "lcpMs": 212,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 64,
+          "top": [
+            {
+              "startTime": 1082.5,
+              "duration": 64,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 504.39990234375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.300000011920929,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 200,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 60.3,
+          "top": [
+            {
+              "startTime": 1052.2000000029802,
+              "duration": 60.29999999701977,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 499.39990234375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.8999999910593033,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 188,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 58.6,
+          "top": [
+            {
+              "startTime": 1028.0999999940395,
+              "duration": 58.6000000089407,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 5
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 506.10009765625,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.9000000059604645,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 196,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 57.5,
+          "top": [
+            {
+              "startTime": 1039.5,
+              "duration": 57.5,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 513.199951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.2999999970197678,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 196,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 62.9,
+          "top": [
+            {
+              "startTime": 1030.7000000029802,
+              "duration": 62.8999999910593,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 516.39990234375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.1000000089406967,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 196,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 68.1,
+          "top": [
+            {
+              "startTime": 1047.7000000029802,
+              "duration": 68.1000000089407,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 523.5,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.9000000059604645,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 204,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 66.1,
+          "top": [
+            {
+              "startTime": 1044.6000000089407,
+              "duration": 66.09999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 368,
+          "rawBytes": 750,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      },
+      "cache": {
+        "mode": "warm",
+        "warmed": [
+          "/v1/events/evt-50k/seatmap-layouts/1.json",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "hits": [
+          "layout",
+          "/_next/static/index-DZbfUeT7.js"
+        ],
+        "misses": [],
+        "refetched": []
+      }
+    }
+  ],
+  "summary": {
+    "reps": 20,
+    "n": 20,
+    "invalid": [],
+    "provisional": false,
+    "metrics": {
+      "firstPaintMs": {
+        "p75": 513.199951171875,
+        "max": 537.699951171875,
+        "n": 20
+      },
+      "inpMs": {
+        "p75": 24,
+        "max": 32,
+        "n": 20
+      },
+      "lcpMs": {
+        "p75": 200,
+        "max": 212,
+        "n": 20
+      },
+      "cls": {
+        "p75": 0,
+        "max": 0,
+        "n": 20
+      },
+      "messageP95Ms": {
+        "p75": 2.2000000029802322,
+        "max": 5.600000008940697,
+        "n": 20
+      }
+    },
+    "longTasks": {
+      "count": 0,
+      "totalMs": 0
+    },
+    "loaf": {
+      "count": 20
+    },
+    "heapMB": {
+      "p75": 6.44,
+      "max": 6.44,
+      "n": 20
+    },
+    "mode": "main-thread"
+  },
+  "verdict": {
+    "status": "fail",
+    "reasons": [
+      "메시지 p95 최댓값 5.600000008940697 > 2"
+    ],
+    "metrics": {
+      "firstPaintMs": {
+        "value": 513.199951171875,
+        "limit": 1000,
+        "status": "pass"
+      },
+      "inpMs": {
+        "value": 24,
+        "limit": 200,
+        "status": "pass"
+      },
+      "lcpMs": {
+        "value": 200,
+        "limit": 2500,
+        "status": "pass"
+      },
+      "cls": {
+        "value": 0,
+        "limit": 0.1,
+        "status": "pass"
+      },
+      "messageP95Ms": {
+        "value": 5.600000008940697,
+        "limit": 2,
+        "status": "fail"
+      },
+      "longTasks": {
+        "value": 0,
+        "limit": 0,
+        "status": "pass"
+      }
+    },
+    "longTasks": {
+      "count": 0,
+      "totalMs": 0
+    },
+    "provisional": false
+  }
+}

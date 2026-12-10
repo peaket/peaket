@@ -1,0 +1,108 @@
+{
+  "runId": "2026-12-11-f08-t2-ot40",
+  "verdicts": [
+    {
+      "pass": false,
+      "reasons": [
+        "결과 없음 28건",
+        "오류·비정상 판정 28건",
+        "다시 연결하기 전 큐 140건 < 오프라인 판정 151건",
+        "평소 p95 9865.8ms > 150ms",
+        "전환 앞뒤 최대 9979.6ms > 150ms",
+        "멈춘 시간 1877380ms > 0",
+        "올린 기록 315/340건"
+      ],
+      "metrics": {
+        "scans": 330,
+        "expectedScans": 330,
+        "missingCount": 28,
+        "errorCount": 28,
+        "normalP95Ms": 9865.79999999702,
+        "transitionMaxMs": 9979.59999999404,
+        "stoppedMs": 1877380.1999998987,
+        "queueAfter": 0,
+        "intervalMedianMs": 1998.8999999985099,
+        "intervalMaxMs": 2015.2000000029802,
+        "intervalOverruns": 0,
+        "offlineScans": 151,
+        "queueBeforeReconnect": 140
+      }
+    },
+    {
+      "pass": false,
+      "reasons": [
+        "결과 없음 30건",
+        "오류·비정상 판정 30건",
+        "다시 연결하기 전 큐 140건 < 오프라인 판정 151건",
+        "평소 p95 9827.6ms > 150ms",
+        "전환 앞뒤 최대 9984.9ms > 150ms",
+        "멈춘 시간 1878908ms > 0",
+        "올린 기록 315/340건"
+      ],
+      "metrics": {
+        "scans": 330,
+        "expectedScans": 330,
+        "missingCount": 30,
+        "errorCount": 30,
+        "normalP95Ms": 9827.59999999404,
+        "transitionMaxMs": 9984.89999999106,
+        "stoppedMs": 1878908.3000000864,
+        "queueAfter": 0,
+        "intervalMedianMs": 1998.7499999925494,
+        "intervalMaxMs": 2014.1000000089407,
+        "intervalOverruns": 0,
+        "offlineScans": 151,
+        "queueBeforeReconnect": 140
+      }
+    },
+    {
+      "pass": false,
+      "reasons": [
+        "결과 없음 29건",
+        "오류·비정상 판정 29건",
+        "다시 연결하기 전 큐 140건 < 오프라인 판정 151건",
+        "평소 p95 9867.1ms > 150ms",
+        "전환 앞뒤 최대 9991.9ms > 150ms",
+        "멈춘 시간 1879436ms > 0",
+        "올린 기록 315/340건"
+      ],
+      "metrics": {
+        "scans": 330,
+        "expectedScans": 330,
+        "missingCount": 29,
+        "errorCount": 29,
+        "normalP95Ms": 9867.10000000894,
+        "transitionMaxMs": 9991.90000000596,
+        "stoppedMs": 1879436.4000000358,
+        "queueAfter": 0,
+        "intervalMedianMs": 1999.2000000029802,
+        "intervalMaxMs": 2014.7000000029802,
+        "intervalOverruns": 0,
+        "offlineScans": 151,
+        "queueBeforeReconnect": 140
+      }
+    }
+  ],
+  "variants": [
+    {
+      "runId": "2026-12-11-f08-t2-ot40",
+      "scenario": "O-T40-b",
+      "pass": true,
+      "batches": 2,
+      "responseLost": true,
+      "sameIdRetried": true,
+      "receivedCount": 2,
+      "uniqueCount": 1
+    },
+    {
+      "runId": "2026-12-11-f08-t2-ot40",
+      "scenario": "O-T40-c",
+      "pass": true,
+      "calls": 2,
+      "aborted": 1,
+      "nextAfter": "10",
+      "appliedStatus": "REFUNDED",
+      "verdict": "거부취소되었거나 무효가 된 티켓입니다2초 뒤 다음 스캔"
+    }
+  ]
+}
