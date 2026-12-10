@@ -166,6 +166,17 @@
 - **RV-06**: `V-T52 ⑪` 이름의 경보 수를 47로 고쳤다.
 - 위 수정 뒤 기준선은 그대로다: 단위 21 실패(①6·④8·⑥0·⑧7), 통합 6 실패(②3·⑤3), 정적 16/29, promtool 14 중 2 실패, ⑬ 미실행+이유.
 
+#### 다시 보기(RV-01~05)
+
+**판정: 시험 재고정.** 고친 7파일은 시험 6개(서비스·도구 4 + `deploy/platform/observability/test/*` 2)와 계획뿐이고 제품·배포 원천은 바뀌지 않았다. 기준선은 그대로다(단위 21 실패(①6·④8·⑥0·⑧7), 통합 6 실패(②3·⑤3), 정적 16/29, promtool 2/14, `⑬` 미실행+이유). `node --check`·`pnpm lint`·doc-check(오류 0/경고 26)·`trace-check --ids F011C`(통과)도 다시 확인했다.
+
+- **RV-01 닫힘**: `d-firing`이 `status: 'FIRING'`이 됐고, ⑤-1은 total 4·SEV3 1·hygiene 1에는 들어가되 `unactioned`에는 `c-unactioned`만 남긴다. 계획 §3.2와 ④-4의 "unactioned는 RESOLVED만"과 일치한다. 첫 리뷰가 `d-firing`을 `unactioned`에 넣는다고 적은 것은 씨앗이 RESOLVED로 남을 때의 결과를 그대로 쓴 것이고, FIRING을 미조치 목록에서 빼는 계획의 뜻을 흐린 잘못이다. 그 문구를 정정한다.
+- **RV-02·RV-04 닫힘**: ⑧-2는 `advance` 없이 ①`T−10분` 정각 `active:1`, ②`T−10분+1ms` `{0,1}`, ③`T+60분` 정각 `{0,0}`, ④`T+60분−1ms` `active:1`을 한 틱씩 본다. 계획 §3.3과 시험 이름도 반열림 `[T−10분, T+60분)`으로 맞다.
+- **RV-03 닫힘**: ⑧-1이 `SMALL`·`null`만 있는 틱에서 `{0,0}`을 단언한다. 규모를 안 거르는 구현은 이제 실패한다.
+- **RV-05 닫힘**: 1.1%가 5분에 `firing`이고 같은 시각 `pending`은 없으며 10분 발생도 남는다. ⑫-2가 `for: 0m`(또는 없음)을 단언한다. 임시 사본에서 같은 규칙을 `for: 0m`으로 돌리면 F011C-I 4묶음이 통과하고, `for: 5m`으로 바꾸면 5분에 pending이 생겨 ⑪이 실패하는 것도 확인했다.
+- **RV-06 닫힘**: `V-T52 ⑪` 이름이 `경보 47개`다.
+- **새 지적 없음(RV-07 없음)**: 고친 곳에서 새로 약해진 단언이나 제품·배포 원천 변경은 찾지 못했다. `⑬`은 여전히 kind가 없어 미실행+이유이며, 게이트는 그대로다.
+
 **확인했으나 문제 없음**
 
 - `F011C ①`: 403일 경계 양쪽·`received_at`·FIRING·묶음·중단·DB 오류·지표·`relay-app` 조립. `②`: 실제 PostgreSQL 역할과 `ops_app` DELETE 거부, `received_at` 기준. `③`: 새 sev3·hygiene 규칙과 legal 규칙의 표 제외, 47개. `④`: KST 달·`[from,to)`·등급·비율·24시간 명령/사고 경계·마스킹. `⑤`의 토큰 401·month 400·읽기 전용, `⑥`의 PATCH/POST·라벨·503/5xx, `⑦`의 CronJob/ExternalSecret/SA/메시, `⑨`의 SEV2/SEV3 1시간 경계, `⑩`의 이름·라벨·식 조각, `⑫`·`⑭`는 계획과 맞다. `⑬`은 kind가 없어 미실행+이유이며 규칙 이름을 바꾸지 않는 게이트가 맞다.
@@ -216,6 +227,7 @@ git diff --check
 | test | ses_da2998d75ffebmA2FH4ubwGCjh | deepseek-v4.1-flash | 2026-12-10T10:05+09:00 | 2026-12-10T10:30+09:00 |
 | review | ses_da2714204ffeQnhnuZSCBp853D | deepseek-v4.1-flash | 2026-12-10T10:30+09:00 | 2026-12-10T10:55+09:00 |
 | test | ses_da2998d75ffebmA2FH4ubwGCjh | deepseek-v4.1-flash | 2026-12-10T11:00+09:00 | 2026-12-10T11:25+09:00 |
+| review | ses_da2714204ffeQnhnuZSCBp853D | deepseek-v4.1-flash | 2026-12-10T11:05+09:00 | 2026-12-10T11:30+09:00 |
 
 ## 감독에게
 
