@@ -92,6 +92,18 @@ const EPS = 1e-12;
 const int = (v) => (typeof v === 'number' && Number.isInteger(v) ? v : null);
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const targetOf = (id) => TARGET_BY_ID.get(id) ?? null;
+/** HTTP 대상 http_reqs{phase:main} 규칙을 적용하는 대상(WebSocket인 realtime-gw는 연결을 본다, F-08-5 계획 §6.4) */
+const HTTP_LOAD = 'http';
+
+/**
+ * k6 요약에서 본구간 main 요청 수(`http_reqs{phase:main}`의 count)를 읽는다.
+ * 지표가 없으면 0으로 채우지 않고 null이다(옛 산출물에 새 규칙을 적용하지 않는다).
+ * @param {object | null} summary
+ */
+export function mainRequestsOf(summary) {
+  const v = summary?.metrics?.['http_reqs{phase:main}']?.values?.count;
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
 
 function takeValue(argv, i, flag) {
   const v = argv[i + 1];
@@ -218,6 +230,53 @@ function cannotJudge(reasons, metrics = null) {
 }
 
 /**
+ * 10분 사전 점검(F-08-5 계획 §6.4). 하나라도 어기면 `ok: false`와 까닭을 내고 6시간 실행을 시작하지 않는다.
+ * 여덟 조건: dropped 0·setup 실패 0·본구간 main 요청 > 0(HTTP)·표본 수·표본 간격·발생기 CPU 80% 이하·
+ * 발생기 메모리 90% 이하·호스트 CPU 85% 미만(+ procs_running ≤ 논리 프로세서). realtime-gw는 main 요청 대신 연결을 본다.
+ * @param {{ target: string, durationMin?: number, summary?: object, samples?: object[], generator?: object, host?: object }} input
+ */
+export function preflightOf({ target, durationMin = 10, summary, samples, generator, host } = {}) {
+  const reasons = [];
+  const t = targetOf(target);
+  if (!t) reasons.push(`모르는 대상: ${target}`);
+  const s = summary && typeof summary === 'object' ? summary : {};
+
+  if (!Number.isFinite(s.dropped) || s.dropped < 0) reasons.push('dropped_iterations를 읽지 못했다');
+  else if (s.dropped > 0) reasons.push(`dropped_iterations ${s.dropped}건 > 0`);
+  if (!Number.isFinite(s.setupFailed) || s.setupFailed < 0) reasons.push('setup_failed를 읽지 못했다');
+  else if (s.setupFailed > 0) reasons.push(`setup_failed ${s.setupFailed}건 > 0`);
+  if (t?.load === HTTP_LOAD) {
+    if (!Number.isFinite(s.mainRequests)) reasons.push('본구간 main 요청 수를 읽지 못했다');
+    else if (s.mainRequests <= 0) reasons.push('본구간 main 요청이 0건이다(http_reqs{phase:main} > 0이어야 한다)');
+  }
+
+  const rows = (Array.isArray(samples) ? samples : []).filter((x) => Number.isFinite(x?.min) && x.min >= 0).sort((a, b) => a.min - b.min);
+  const need = Math.max(2, Math.floor(Number.isFinite(durationMin) ? durationMin : 10) + 1);
+  if (rows.length < need) reasons.push(`표본 ${rows.length}개 < ${need}개`);
+  else {
+    let maxGap = 0;
+    for (let i = 1; i < rows.length; i += 1) maxGap = Math.max(maxGap, rows[i].min - rows[i - 1].min);
+    if (maxGap > 2) reasons.push(`표본 간격 ${maxGap}분 > 2분`);
+  }
+
+  if (!generator || !Number.isFinite(generator.cpuPct) || !Number.isFinite(generator.memoryPct)) {
+    reasons.push('발생기 지표를 읽지 못했다');
+  } else {
+    if (generator.cpuPct > 80) reasons.push(`발생기 CPU ${generator.cpuPct}% > 80%`);
+    if (generator.memoryPct > 90) reasons.push(`발생기 메모리 ${generator.memoryPct}% > 90%`);
+  }
+
+  if (!host || !Number.isFinite(host.cpuPct) || !Number.isFinite(host.procsRunning) || !Number.isFinite(host.logicalCpus)) {
+    reasons.push('호스트 지표를 읽지 못했다');
+  } else {
+    if (host.cpuPct >= 85) reasons.push(`호스트 CPU ${host.cpuPct}% >= 85%`);
+    if (host.procsRunning > host.logicalCpus) reasons.push(`procs_running ${host.procsRunning} > 논리 프로세서 ${host.logicalCpus}`);
+  }
+
+  return { ok: reasons.length === 0, reasons };
+}
+
+/**
  * NFR-027 한 실행을 판정한다. 자원 여섯의 시간당 기울기·재시작 0·p99 두 창·오류 상한을 본다.
  * 유효 조건(360분·예열 30분·표본 330·2분 간격·발생기/호스트 포화·의존 저장소 재시작)을
  * 먼저 보고, 근거가 모자라면 `판정 못 함`, 어기면 `무효`다.
@@ -237,12 +296,19 @@ export function judgeNFR027(run = {}) {
     host: run.host,
     dependencyRestarts: run.dependencyRestarts,
     limitHits: Number.isFinite(run.limitHits) ? run.limitHits : 0,
+    limitHitBudget: Number.isFinite(run.limitHitBudget) ? run.limitHitBudget : null,
+    mainRequests: Number.isFinite(run.mainRequests) ? run.mainRequests : null,
   };
   if (!Number.isFinite(run.durationMin) || run.durationMin < SOAK_DEFAULTS.durationMin) {
     return invalid([`실행 길이 ${run.durationMin}분 < 360분`], validity);
   }
   if (!Number.isFinite(run.warmupMin) || run.warmupMin < SOAK_DEFAULTS.warmupMin) {
     return invalid([`예열 ${run.warmupMin}분 < 30분`], validity);
+  }
+  // F-08-4 큐 창의 회귀(F-08-5 측정 보고 §2): 본구간 http_reqs{phase:main}가 0이면 6시간을 채워도 유효 부하가 없었다.
+  // HTTP 대상에만 적용하고, 값이 없는 옛 산출물과 WebSocket(realtime-gw)에는 적용하지 않는다
+  if (target.load === HTTP_LOAD && Number.isFinite(run.mainRequests) && run.mainRequests <= 0) {
+    return invalid([`본구간 main 요청이 ${run.mainRequests}건이다(http_reqs{phase:main} > 0이어야 한다)`], validity);
   }
 
   const raw = (Array.isArray(run.samples) ? run.samples : [])
@@ -273,8 +339,13 @@ export function judgeNFR027(run = {}) {
   }
   if (!Number.isFinite(run.dependencyRestarts) || run.dependencyRestarts < 0) return invalid(['의존 저장소 재시작 수를 읽지 못했다'], validity);
   if (run.dependencyRestarts > 0) return invalid([`의존 저장소 재시작 ${run.dependencyRestarts}회`], validity);
-  if (validity.limitHits > 0) {
-    return cannotJudge([`limit_hit ${validity.limitHits}건: 좌석·주문 상한에 닿아 유효 부하가 줄었다`], null);
+  // 기대 409(limit_hit)는 계획 예산 안이면 판정을 막지 않는다(F-08-5 계획 §6.2). 예산이 없거나 넘으면 판정 못 함이다
+  if (validity.limitHitBudget === null) {
+    if (validity.limitHits > 0) {
+      return cannotJudge([`limit_hit ${validity.limitHits}건: 좌석·주문 상한에 닿아 유효 부하가 줄었다`], null);
+    }
+  } else if (validity.limitHits > validity.limitHitBudget) {
+    return cannotJudge([`limit_hit ${validity.limitHits}건 > 계획 예산 ${validity.limitHitBudget}건: 유효 부하가 계획보다 줄었다`], null);
   }
 
   const metrics = {};

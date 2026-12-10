@@ -3,11 +3,12 @@
 // Docker 잠금은 부르는 쪽이 잡는다(bash D:/ticketpass-locks/lock.sh take docker-all lane6-F-04-8).
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { cpus, freemem, platform, release, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { classifyStartupExit, fatalNodeFlags } from './crash.mjs';
 import { CH_PASSWORD, CH_USER, cleanupContainers, clickhouseClient, errText, freePort, sleep, startClickHouse, startKafka, waitFor } from './docker.mjs';
 import { HOT_PARTITION, allocCounts, buildHotPlan, hotLagOf, judgeAccuracy, listOf, ms, percentile } from './lib.mjs';
 import { loadPlatform, loadContracts } from './modules.mjs';
@@ -64,11 +65,53 @@ const commitOf = () => {
   return r.status === 0 ? r.stdout.trim() : null;
 };
 
+/** Node 치명 오류 보고서(세그폴트로 죽어도 남는다)를 두는 폴더. 실행 산출물 밖이라 회차마다 지우지 않는다 */
+const CRASH_DIR = join(REPO, '.cache', 'f048', 'crash');
+
+/** 시작 프로세스 하나의 끝을 `startup-exits.ndjson`에 남긴다(세그폴트 재현을 사후에 가르기 위해) */
+function noteStartupExit(spec, code, signal) {
+  try {
+    mkdirSync(CRASH_DIR, { recursive: true });
+    appendFileSync(
+      join(CRASH_DIR, 'startup-exits.ndjson'),
+      `${JSON.stringify({ at: new Date().toISOString(), name: spec.name, role: spec.role, ...classifyStartupExit({ code, signal }) })}\n`,
+    );
+  } catch {
+    // 진단 기록 실패가 실행을 막지 않는다
+  }
+}
+
 function spawnLogged(spec) {
+  // Node 치명 오류 보고서 깃발(`--report-on-fatalerror`·`--report-dir`·`--report-compact`)은 스크립트 앞에 온다(작업자·발생기 모두).
+  // 세그폴트처럼 출력 없이 죽어도 .cache/f048/crash에 보고서가 남아 원인을 좁힐 수 있다
+  mkdirSync(CRASH_DIR, { recursive: true });
   const fd = openSync(spec.log, 'a');
-  const proc = spawn(NODE, spec.args, { cwd: REPO, env: spec.env, stdio: ['ignore', fd, fd] });
+  const proc = spawn(NODE, [...fatalNodeFlags(CRASH_DIR), ...spec.args], { cwd: REPO, env: spec.env, stdio: ['ignore', fd, fd] });
   closeSync(fd);
+  proc.once('exit', (code, signal) => noteStartupExit(spec, code, signal));
   return proc;
+}
+
+/**
+ * Kafka 관리 클라이언트 호출을 `admin-calls.ndjson`에 남긴다(F-04-8-segv).
+ * 세그폴트 시각과 관리 클라이언트 호출 시각을 견주려는 것이다(2026-12-08 드릴의 단서).
+ */
+function withAdminLog(admin, logPath) {
+  mkdirSync(dirname(logPath), { recursive: true });
+  return new Proxy(admin, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== 'function') return value;
+      return (...args) => {
+        try {
+          appendFileSync(logPath, `${JSON.stringify({ at: new Date().toISOString(), method: String(prop) })}\n`);
+        } catch {
+          // 기록 실패가 Kafka 호출을 막지 않는다
+        }
+        return value.apply(target, args);
+      };
+    },
+  });
 }
 
 function waitExit(proc, timeoutMs = 30_000) {
@@ -183,7 +226,7 @@ async function runOne(o) {
     writeFileSync(runPath, `${JSON.stringify(run, null, 2)}\n`, 'utf8');
 
     const platform = await loadPlatform();
-    admin = platform.createKafkaAdmin({ brokers: kafka.brokers, clientId: `f048-run-${runId}` });
+    admin = withAdminLog(platform.createKafkaAdmin({ brokers: kafka.brokers, clientId: `f048-run-${runId}` }), join(out, 'admin-calls.ndjson'));
     await waitFor(async () => {
       await admin.connect();
       await admin.listTopics();
@@ -343,6 +386,8 @@ async function runOne(o) {
     const codes = await Promise.all(producers.map((p) => waitExit(p.proc, durationMs + 180_000)));
     clearTimeout(killTimer);
     run.producerExit = codes;
+    // 시작 세그폴트를 재시도로 덮지 않고 그대로 가른다(analytics/crash.mjs)
+    run.producerExitClass = codes.map((c) => classifyStartupExit(c));
     process.stderr.write(`[f048] 발생기 끝: ${codes.map((c) => c.code).join(',')}\n`);
 
     // ── 따라잡기 ──

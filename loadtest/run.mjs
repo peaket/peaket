@@ -35,6 +35,7 @@ import { ensureTool } from '../tools/local/tools.mjs';
 import { V1_DATABASES, V1_HOST_DIRS, V1_NGINX_TAG, v1Layout } from '../tools/local/v1-objects.mjs';
 import { V1_CONSENT_VERSION, V1_NAMESPACE, v1ClientKey } from '../tools/local/v1-stage.mjs';
 import { v1SeatMap } from './lib/v1.mjs';
+import { purchaseSoakShape } from './lib/soak-plan.mjs';
 import { activeEventsProblem, entryTrials, pausedDelta, pauseReasons, readLeaseHolders, servingLogFromZset, skippedProblem, stagePgKey, V1_EXPECTED_SKIPPED, v1LedgerJudge, v1PaymentDbUrl, v1RecordProblem, withEntryRecords } from './runner/v1.mjs';
 import { generateV0TokenKey, loadOrCreateV0TokenKey, signV0Token } from '../tools/local/v0-token.mjs';
 import { pollStages } from './lib/model.mjs';
@@ -441,7 +442,13 @@ function gridFor(a) {
     seatCount(grid);
     return grid;
   }
-  // 6시간 장시간 시험: 구매·결제·Outbox는 사용자마다 2석을 잡을 수 있게 10,000석 격자를 쓴다
+  // 6시간 장시간 시험(F-08-5): purchase는 1석·6회전(30초 다시 잡기)에 30,000석이 필요하다. 결제·Outbox는 사용자마다 2석
+  if (a.scenario === 'soak' && a.target === 'purchase-svc') {
+    const need = a.users * 6;
+    const grid = { sections: ['A', 'B', 'C', 'D'], rows: Math.max(1, Math.ceil(need / 200)), perRow: 50 };
+    seatCount(grid);
+    return grid;
+  }
   if (a.scenario === 'soak' && a.target !== 'queue-svc' && a.target !== 'realtime-gw') {
     const need = a.users * 2;
     const grid = { sections: ['A', 'B', 'C', 'D'], rows: Math.max(1, Math.ceil(need / 200)), perRow: 50 };
@@ -1234,7 +1241,8 @@ const ROUTES_V1 = {
   soak: [],
 };
 /** v1 실행의 시나리오 파일(진입 단계·6시간 soak은 V1_SCENARIOS 밖이다) */
-const v1ScenarioFile = (a) => (a.scenario === 'entry' ? V1_ENTRY_SCENARIO : a.scenario === 'soak' ? (a.target === 'queue-svc' ? V1_SCENARIOS.queue : 'v1-soak.js') : V1_SCENARIOS[a.scenario]);
+// queue soak도 phase:main 표시가 있는 v1-soak.js를 쓴다(v1-queue.js는 본구간 요청 수가 0으로 집계됐다, F-08-5 측정 보고 §2)
+const v1ScenarioFile = (a) => (a.scenario === 'entry' ? V1_ENTRY_SCENARIO : a.scenario === 'soak' ? 'v1-soak.js' : V1_SCENARIOS[a.scenario]);
 /** 서버 히스토그램 점검(합본의 서비스 꼬리표로 고른다). 대기 상태 파일은 캐시 앞이라 원본 히스토그램으로 보지 않는다 */
 const SERVER_CHECK_V1 = {
   'seat-hold': { route: 'hold', service: 'purchase-svc', path: '/v1/events/{eventId}/holds', le: 0.05, allowed: 0.01, label: 'p99', name: 'hold_server_p99_50ms' },
@@ -1462,7 +1470,8 @@ async function runV1(a, runTag) {
       ...(a.scenario === 'queue' ? { ENTRY_RATE: a.entryRate, ADMIT_PER_SECOND: a.admitPerSecond } : {}),
       ...(a.scenario === 'seat-hold' ? { RATE: a.rate, MODE: a.mode, HOLD_SIZE: a.holdSize, HOT_COUNT: a.hotCount, PAIRS: a.pairs, RELEASE_MS: a.releaseMs, KEEP: a.keep ? 1 : 0, PREP_TIMEOUT_S: Math.max(300, prepS * 3) } : {}),
       ...(a.scenario === 'payment' ? { RATE: a.rate, SEATS_PER_ORDER: a.seatsPerOrder, SIM_URL: L.pgSimUrl, FAULT_DROP_PCT: String(a.faultDropPct), FAULT_DELAY_PCT: String(a.faultDelayPct), FAULT_DELAY_MS } : {}),
-      ...(a.scenario === 'soak' ? { TARGET: a.target, RATE: a.rate, DURATION_S: String(a.durationS), PHASE: a.phase, SAMPLE_SEC: String(a.sampleSec), RUN: runTag, CONNECTIONS: String(a.connections ?? 0), HOLD_RATE: String(a.holdRate ?? 0), WS_BASE: 'ws://realtime-gw.realtime-gw.svc.cluster.local:8080', HOLD_SIZE: '2', SEATS_PER_ORDER: '2', ...(a.target === 'queue-svc' ? { ENTRY_RATE: String(a.rate), ADMIT_PER_SECOND: String(a.admitPerSecond) } : {}), SIM_URL: L.pgSimUrl, ...(simSecret ? { PG_SIMULATOR_SECRET_KEY: simSecret } : {}) } : {}),
+      // F-08-5 T1 모양: purchase 1석·6회전(30초 다시 잡기), 45분 토큰을 36분 코호트로 피한다
+      ...(a.scenario === 'soak' ? { TARGET: a.target, RATE: a.rate, DURATION_S: String(a.durationS), PHASE: a.phase, SAMPLE_SEC: String(a.sampleSec), RUN: runTag, CONNECTIONS: String(a.connections ?? 0), HOLD_RATE: String(a.holdRate ?? 0), WS_BASE: 'ws://realtime-gw.realtime-gw.svc.cluster.local:8080', HOLD_SIZE: '1', SEAT_ROTATIONS: String(purchaseSoakShape().rotationsNeeded), SEATS_PER_ORDER: '2', ...(a.target === 'queue-svc' ? { ENTRY_RATE: String(a.rate), ADMIT_PER_SECOND: String(a.admitPerSecond) } : {}), SIM_URL: L.pgSimUrl, ...(simSecret ? { PG_SIMULATOR_SECRET_KEY: simSecret } : {}) } : {}),
       ...(entryPlan ? { RATE: a.rate, ENTRY_VUS: entryPlan.entryVus } : {}),
     };
     const segments = executionSegments(nGen);
