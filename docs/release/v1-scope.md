@@ -161,7 +161,7 @@
 
 ## 5. 출시 자르기와 배포
 
-1. gate 0개의 결과(모두 닫힘)와 `node tools/ci/release-scope.mjs --check`, `node tools/ci/release-scope.mjs --release`, 전체 CI·장부·불변식 검사를 통과한다.
+1. gate 0개의 결과(모두 닫힘)와 `node tools/ci/release-scope.mjs --check`, `node tools/ci/release-scope.mjs --release --base <출시 기준 커밋>`, 전체 CI·장부·불변식 검사를 통과한다. `--base`는 그 커밋 뒤에 바뀐 마이그레이션만 본다. 역사 마이그레이션의 기능 ID 주석은 출처라 지우지 않고, 릴리스 전에 migrations diff를 사람이 동결 기능 계획과 대조한다.
 2. `develop`에서 `release/1.0.0`을 자른다. 릴리스 가지에는 버그 수정과 출시 메타데이터만 넣는다(ADR-0074).
 3. 릴리스 후보를 데모에서 검증하고 `main`에 병합 커밋으로 넣은 뒤 `v1.0.0` 태그를 단다.
 4. 운영 배포는 태그가 가리키는 후보 다이제스트로 한다. Argo CD가 지금은 `develop`의 `deploy/`를 읽으므로, `main`/릴리스 태그의 `deploy/`를 읽게 바꾸는 것은 배포 설정 변경이다. 소유자 확인 전에는 이 문서의 '소유자 확인' 목록에 남긴다.

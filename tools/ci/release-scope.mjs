@@ -13,17 +13,21 @@
 //   - 현재 가지가 release/* 또는 main인지 본다(--branch로 바꿀 수 있다).
 //   - deploy/envs/<환경>/flags/의 릴리스 플래그 파일에 동결 기능 ID가 적혀 있으면 막는다.
 //   - services/*/migrations/*.sql 주석에 동결 기능 ID가 적혀 있으면 막는다.
+//   - --base <기준 커밋>을 주면 마이그레이션은 그 커밋 뒤에 바뀐 파일만 본다. 역사 마이그레이션의
+//     기능 ID 주석은 그 스키마가 어느 기능에서 나왔는지 남긴 출처라 지우지 않는다. 기준을 주지 않으면
+//     지금처럼 전체를 본다(하위 호환). 플래그 검사는 기준과 무관하게 전체를 본다.
 //
 //   한계(자동화할 수 없는 것):
 //   - 마이그레이션 SQL은 기능 ID를 주석으로 달지 않는다. 그래서 파일 이름·주석만 보고는 동결 기능의
-//     표·칸 변경을 가려낼 수 없다. 릴리스 전에 `git diff <릴리스 기준>..release/1.0.0 --
-//     services/*/migrations`를 사람이 동결 기능 계획과 대조해야 한다.
+//     표·칸 변경을 가려낼 수 없다. --base는 '기준 뒤에 바뀐 파일'만 고르는 데까지이고, 그 파일 안의
+//     변경이 동결 몫인지는 사람이 동결 기능 계획과 대조해야 한다. 릴리스 전에 `git diff
+//     <릴리스 기준>..release/1.0.0 -- services/*/migrations`를 사람이 본다.
 //   - 릴리스 플래그 배포 기구(F-09-2)가 동결이라 지금은 deploy/envs/<환경>/flags/가 없다. 플래그가
 //     생기면 이 검사가 플래그 파일의 기능 ID를 보지만, 플래그 이름만 바꾼 동결 몫은 여전히 사람이 본다.
 //   - 릴리스 태그·main의 deploy/를 Argo CD가 읽는지, 게이트 측정이 끝났는지는 git 파일만으로 알 수
 //     없다. 이 도구는 선언된 범위의 정합성만 본다.
 //
-// 쓰는 법: node tools/ci/release-scope.mjs [--check|--release] [--root <폴더>] [--branch <가지>]
+// 쓰는 법: node tools/ci/release-scope.mjs [--check|--release] [--root <폴더>] [--branch <가지>] [--base <기준 커밋>]
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -43,12 +47,13 @@ const { values } = parseArgs({
     release: { type: 'boolean', default: false },
     root: { type: 'string', default: '.' },
     branch: { type: 'string' },
+    base: { type: 'string' },
     help: { type: 'boolean', default: false },
   },
 });
 
 if (values.help) {
-  console.log('사용법: node tools/ci/release-scope.mjs [--check|--release] [--root <폴더>] [--branch <가지>]');
+  console.log('사용법: node tools/ci/release-scope.mjs [--check|--release] [--root <폴더>] [--branch <가지>] [--base <기준 커밋>]');
   process.exit(0);
 }
 
@@ -335,7 +340,24 @@ function releaseChecks() {
     }
   }
 
-  const migrationFiles = walk(join(root, 'services')).filter((p) => /[\\/]migrations[\\/].*\.sql$/.test(p));
+  let migrationFiles;
+  let baseFailed = false;
+  if (values.base) {
+    const r = spawnSync('git', ['diff', '--name-only', values.base, 'HEAD', '--', 'services'], { cwd: root, encoding: 'utf8' });
+    if (r.status !== 0) {
+      baseFailed = true;
+      migrationFiles = [];
+      errors.push(`막음: --release --base: '${values.base}' 뒤 바뀐 마이그레이션 목록을 읽지 못했다(${(r.stderr || '').trim()})`);
+    } else {
+      migrationFiles = r.stdout
+        .split(/\r?\n/)
+        .filter((p) => /^services\/[^/]+\/migrations\/.*\.sql$/.test(p))
+        .map((p) => join(root, p));
+      console.log(`--release: 기준 ${values.base} 뒤 바뀐 마이그레이션 ${migrationFiles.length}개만 본다(역사 마이그레이션 주석은 출처라 지우지 않는다)`);
+    }
+  } else {
+    migrationFiles = walk(join(root, 'services')).filter((p) => /[\\/]migrations[\\/].*\.sql$/.test(p));
+  }
   let migrationHits = 0;
   for (const p of migrationFiles) {
     let text;
@@ -351,8 +373,12 @@ function releaseChecks() {
       }
     }
   }
-  console.log(`--release: deploy 플래그 파일 ${flagFiles.length}개, 마이그레이션 ${migrationFiles.length}개를 봤다(동결 ID 적중 ${deployHits + migrationHits}건)`);
-  console.log('--release 한계: 마이그레이션은 기능 ID 주석이 없으면 동결 몫을 가려내지 못한다. 릴리스 전에 migrations diff를 사람이 동결 기능 계획과 대조한다.');
+  if (baseFailed) {
+    console.log(`--release: deploy 플래그 파일 ${flagFiles.length}개를 봤다(기준 뒤 마이그레이션 목록을 읽지 못했다)`);
+  } else {
+    console.log(`--release: deploy 플래그 파일 ${flagFiles.length}개, 마이그레이션 ${migrationFiles.length}개를 봤다(동결 ID 적중 ${deployHits + migrationHits}건)`);
+  }
+  console.log('--release 한계: --base는 기준 뒤 바뀐 파일만 고른다. 그 파일 안의 변경이 동결 몫인지는 릴리스 전에 migrations diff를 사람이 동결 기능 계획과 대조한다.');
 }
 
 if (errors.length === 0 && values.release) releaseChecks();
