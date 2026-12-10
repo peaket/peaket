@@ -247,6 +247,34 @@ Docker 시험은 잠금 `lane-obs-F-04-15-graph-source`을 잡고 돌렸고 끝�
 - 보강한 단언은 모두 구현 전에 빨간불이 된다(모듈·0064 없음, F04G ⑥⑦ 410/429). 기존 47개(HTTP 39 포함) 단언은 지우거나 약화하지 않았고, 새 줄에 `skip`·`only`·`todo`·`retry`·고정 대기·`as any`/`as unknown as`가 없다.
 - `node --check` 새/고친 시험 6개 0, `eslint` 변경 파일 0오류(루트 설정이 `test/`·`test-int/`를 빼 경고만), `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 26(기존), `git diff --check` 0.
 
+#### 다시 보기(RV-01~08·10)
+
+- **받은 것**: 시험 수정 커밋 `13566e3d1`(바탕 `2a1bfc8cf`), `git diff --name-status 2a1bfc8cf..13566e3d1`와 전체 diff. 바뀐 것은 시험 여섯과 계획 하나뿐이고 `src/`·`deploy/`·`infra/`·`docs/api/`·계약 생성물·게이트웨이 라우트는 0이다. 시험 담당의 `#### 리뷰 반영`은 대조만 했고, 이 절은 파일과 실행으로 다시 봤다.
+- **시각·세션**: 2026-12-10T09:33+09:00~2026-12-10T09:45+09:00, `ses_da2beb214ffenwjHpir2HR6bv1`. Docker 잠금 `lane-obs-F-04-15-graph-source`를 잡고 통합을 돌린 뒤 놓았다. 남은 컨테이너는 0이다.
+
+**RV별 닫힘**
+
+- **RV-01 닫힘**: `test/fraud-graph-domain.test.ts:286`에 F04G ⑧을 더했다. 빈 `account_id`·빈 `value`·`not-an-ip`·ASN `-1`/`4,294,967,296`·깨진 `IDENTITY_CONFLICT`(`broken`, `A1:`)·빈 계정 연결을 섞고 유효한 점·선만 남는지, 빈 라벨·`unknown` IP·`198.51.100.0/24`가 없는지, 예외가 없는지 본다.
+- **RV-02 닫힘**: `test/fraud-graph-domain.test.ts:264`의 제한 범위가 ASN `['64500']`을, `test-int/fraud-graph-clickhouse.int.test.ts:209`의 제한 범위가 `['64500']`을 본다. `test-int/fraud-graph-node-store.int.test.ts:103`이 `listIps(CASE, [다른 사건 IP.nodeId])`가 `[]`이고 `listIps(CASE2, [otherIp.nodeId])`가 1건인지 본다.
+- **RV-03 닫힘**: `test/fraud-graph-wiring.test.ts:174`가 실제 `ClickHouseGraphReader`로 가짜 서버의 500·깨진 JSON·2,050ms 지연(200ms 상한)을 받아 `FraudGraphUnavailableError`와 메시지의 URL·비밀번호·오류 원문·IP 비노출을 본다. `test/investigation-http.test.ts:1489`의 503이 `Retry-After`와 오류 원문 비노출을 본다.
+- **RV-04 닫힘**: `test/fraud-graph-wiring.test.ts:108`이 `param_eventId`·`param_a0`·`{eventId:String}`·`{a0:String}`·`FINAL`·`min(request_id)`·`min/max(ts·first_seen_at/last_seen_at)`·계정 ID 비보간을 본다. `test-int/fraud-graph-clickhouse.int.test.ts:168`이 저장된 IP 점의 `sourceRequestId`가 `r-e1-a1-45-1`(min)인지, A1→`.45` 선의 처음/마지막 시각이 `T0`/`T0+5초`인지 본다.
+- **RV-05 닫힘**: `test/fraud-graph-wiring.test.ts:260`이 가짜 `evalScript`로 키 `ops:graph-ip-reveal:acct-1:{YYYY-MM-DD}`, args `[200, 개수, 다음 UTC 자정+1시간 epoch]`, 응답 `[허용, 쓴 수, 남은 TTL]`, 199/200/201, UTC 자정 ±1ms, `Retry-After` 3,599초를 본다.
+- **RV-06 닫힘**: `test/investigation-http.test.ts:1489`가 404/410의 `graphCalls`·`revealCalls` 0, 410의 `saleEnds+31일-1ms` 200·정확히 410, 422의 `graph` 1회·`revealIps`/한도 0, 503의 `revealIps` 0과 `Retry-After`, 실패에 `GRAPH_IP_REVEAL` ALLOWED 0을 본다. 같은 파일 `:1560`의 429/5자도 그대로다.
+- **RV-07 닫힘**: `test/fraud-graph-domain.test.ts:319`가 원천 행 없는 활성 계정과 범위 밖 계정만 있는 경우 빈 그래프를, `test-int/fraud-graph-clickhouse.int.test.ts:286`이 실제 `inv` 0행 E7·범위 밖 AOUT만 있는 E8을 빈 그래프로, E8을 AOUT 범위로 볼 때 ACCOUNT·IP·ASN이 보이는지 본다. 계획 §3.3도 “요청·연결·충돌에 등장한 계정만 점”으로 맞췄다.
+- **RV-08 닫힘**: `test/fraud-graph-wiring.test.ts:108`이 URL 없음/비밀번호 없음 경고를 각각 구분하고, `:202`가 기본 2,000ms(2,050ms 닫힘)·2,500ms 통과·200/10,000 허용·199/10,001/숫자 아님 `inv-graph-timeout-ms-invalid`를 본다. `test/investigation-http.test.ts:1560`이 사유 5자 200, 429/503 `Retry-After`를 본다.
+- **RV-09 시험·계획 닫힘(구현 대기)**: 계획 §3.4와 `## 감독에게` 8에 0015 기본 권한 때문에 `REVOKE UPDATE, DELETE ON fraud_graph_node FROM ops_app;`이 필요하다고 적었고, `test/migration-0064.test.ts:55`가 0064 텍스트의 REVOKE를 단언한다. 0064 구현은 아직 없어 이 기준선의 3/3 실패는 정상이고 구현 리뷰에서 확인한다.
+- **RV-10 닫힘**: 계획 §3.6이 §3.7과 같은 `{ nodeCount, reason:'ip-reveal-rate-limited', rateLimited:true }`를 적었고 `test/investigation-http.test.ts`의 429 `detail`이 세 값을 모두 요구한다.
+
+**결과**
+
+- 단위: `corepack pnpm --filter @peaket/ops-svc test ...` → **50개 중 13 실패·37 통과**. HTTP 39개는 그대로 2 실패(`F04G ⑥` 410 경계가 200, `F04G ⑦` 429가 200)·37 통과, wiring 8/8, migration 3/3, domain 0개(모듈 적재 실패). 첫 시험 커밋 기준 `## 실패 확인`의 5/5와 보강 뒤 `#### 리뷰 반영`의 8/8·6/6은 서로 다른 시점 기록이고, 현재 기준선은 뒤쪽과 맞다.
+- 통합: build 7/7 → ClickHouse **6/6 실패**(`MemoryFraudGraphNodeStore`/`ClickHouseGraphReader` 없음), PostgreSQL **suite 실패·3 skipped**(`DrizzleFraudGraphNodeStore` 없음). 실제 CH 24.12·PG 18에 표·픽스처를 만들었고(CH 요청 4,011행·연결 7행, `migrateOps`가 0063까지·Outbox 파티션 8개 적용), 두 컨테이너는 시험이 정리했다. 잠금은 끝난 뒤 놓았고 남은 컨테이너는 0이다.
+- 정적: `node --check` 시험 여섯 모두 0, `eslint` 변경 파일 0오류(루트 설정이 `test/`·`test-int/`를 빼 경고 6), doc-check 오류 0·경고 26, `git diff --check` 0. `node tools/ci/trace-check.mjs --ids "F04G" --report <JUnit>`은 **F04G 통과 1·대조 통과**(시험 51개를 봄)였다.
+- 기존 35 HTTP·`IR-01`·`F04G ⑩`는 37 통과로 유지됐다. `skip`·`only`·`todo`·`retry`·`as any`/`as unknown as`가 없고, 가짜 서버의 `setTimeout`은 제품 timeout을 보는 장애 지연이지 테스트 동기화 대기가 아니다. 약화된 기존 단언은 찾지 못했다.
+- **역할**: 이 다시 보기 커밋 뒤 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 `[구성] impl 커밋이 없다`와 `[구성] Review-Of: impl review 커밋이 없다` 둘만 남아야 한다(구현 전 A 묶음).
+
+**판정: 시험 재고정.** RV-01~08·10은 위와 같이 닫혔고 새 지적 RV-11은 없다. RV-09는 시험·계획에 표시됐고 0064 구현·권한은 구현 리뷰에서 확인한다. 시험 파일은 구현 전 기준선으로 고정한다.
+
 ### 구현 리뷰
 
 구현 뒤 `Review-Of: impl` 커밋이 이 절을 채운다. 판정 기준과 구현의 대조, 노드 ID 불변식, 원문 IP 비유출(응답·로그·감사·DB), 동시 `sync` 경쟁, 멱등, 시험이 덮지 않는 곳(권한·Problem·503 닫힘), `inv_reader` 최소 권한을 본다.
