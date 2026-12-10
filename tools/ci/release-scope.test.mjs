@@ -194,7 +194,7 @@ test('--release는 릴리스 가지에서 맞는 무대를 통과한다', () => 
   const r = run(writeFixture(), '--release', '--branch', 'release/1.0.0');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /플래그 0개/);
-  assert.match(r.stdout, /한계: 마이그레이션/);
+  assert.match(r.stdout, /한계: --base는 기준 뒤 바뀐 파일만 고른다/);
 });
 
 test('--release는 릴리스 가지가 아니면 실패한다', () => {

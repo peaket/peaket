@@ -53,6 +53,7 @@
   - `release`인데 BUILD_ORDER 상태가 `동결`·`막힘`·`대기`인 경우, `gate`인데 `완료`·`동결`·`막힘`인 경우, `frozen-local`인데 `완료`인 경우
 - `--release`는 `--check`에 더해 릴리스 가지(`release/*` 또는 `main`)에서 `deploy/envs/*/flags/`와 `services/*/migrations/*.sql`에 동결 기능 ID가 적혔는지 본다.
 - **한계**: 마이그레이션 SQL은 기능 ID를 주석으로 달지 않으므로 파일 이름·주석만 보고 동결 기능의 표·칸 변경을 가려낼 수 없다. 릴리스 전에 `git diff <릴리스 기준>..release/1.0.0 -- services/*/migrations`를 사람이 동결 기능 계획과 대조한다. 플래그 배포 기구가 생기기 전에는 검사할 플래그가 0개이고, 플래그가 생긴 뒤에도 이름만 바꾼 동결 몫은 사람이 본다. 게이트 측정이 끝났는지와 Argo CD 소스는 git 파일만으로 알 수 없어 이 도구가 보지 않는다. 한계는 도구 머리 주석에도 적는다.
+- **2026-12-11 보완(RELEASE-1.0.0, REL-010)**: `--release`에 `--base <출시 기준 커밋>`을 주면 `services/*/migrations/*.sql` 가운데 그 커밋 뒤에 바뀐 파일만 본다. 동결 전에 이미 `develop`에 들어간 역사 마이그레이션의 기능 ID 주석(예: `-- F-05-8`)은 그 스키마가 어느 기능에서 나왔는지 남긴 출처라 지우지 않는다. 기준을 주지 않으면 지금처럼 전체를 본다(하위 호환). 기준 뒤 바뀐 파일 안의 변경이 동결 몫인지는 여전히 사람이 대조한다.
 - 검사기는 저장소 루트에서 `node tools/ci/release-scope.mjs --check`로 돌린다. `.github/workflows/tools-check.yml`에 이 명령을 걸었고, 시험은 `node --test tools/ci/release-scope.test.mjs`다. `tools-check`는 `tools/ci/infra/js` 범위가 바뀔 때 불리므로, 문서만 바꾼 변경은 이 검사를 자동으로 돌지 않는다. 문서만 바꾼 변경은 같은 명령을 손으로 돌린다.
 
 ## 결과
