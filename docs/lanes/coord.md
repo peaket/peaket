@@ -167,3 +167,17 @@
 - 입장 마감 뒤 몫(F-05-6 계획이 찾음, 갈래 3, 2026-11-23, ADR-0373): ticket-svc에 `trade.tickets` 생산자가 없어 `ENTRY_CLOSED` 사건을 보낼 수 없다. F-05-6 뒤 몫은 새 행 F-05-12(동결: 부스 재발급 전부, SCR-052 실제 연결, 좌석 이름, 앱 큐 보고, O-T28·O-T2 ②)다. 갈래 3에 ticket-svc 0015를 다시 준다.
 - 관측 뒤 몫(F-01-6 계획이 찾음, 갈래 1, 2026-11-23, ADR-0373): `IncidentDeclared`를 보내는 쪽(C-T34)에 계약 경로와 맡을 행이 없다(F-03-7 동결 비고에 더할 것). 외부 합성 점검 묶음(Synthetic Monitoring·Upptime·Q-T50 ①~④·C-T15)은 새 행 F-01-11(동결, 외부 계정 필요)이다(그 행은 생기지 않았고, F-01-11은 ADR-0418이 OPS-140 몫에 썼다).
 - 분석 이벤트 뒤 몫(F-04-2가 찾음, 갈래 1, 2026-11-23, ADR-0373): ① queue-svc `QueueEntryRecord`·`QueueAggregate`(A-T26 ④) 발행은 가칭 F-04-20(선행 F-04-3)이다. 갈래 6이 F-04-3·F-04-4 계획에서 파트너·관제 콘솔이 대기열 사실을 읽는다고 판정하면 7일 범위로 하고, 아니면 동결한다. ② 서비스 안 JSON 소비자 토픽의 Avro 전환은 가칭 F-04-21(선행 F-04-1·F-04-3, 동결)이다(그 행은 생기지 않았고, F-04-21은 ADR-0418이 OPS-250 몫에 썼다). ③ AUTO 거절 홀드 시도의 `autoResult` 기호는 계약에 없어, 지금은 버리고 센다. 계약에 더하는 일은 동결이다.
+
+## 다음다음 열차 역할 검사 예외(2026-12-11)
+
+다음다음 열차 `MERGE-TRAIN-2026-12-11-1`(기준 `4dd619088`, 머리 `57ecd849a`)의 다섯 묶음 가운데 셋(F-02-8-kyverno·FIX-test-infra-2026-12-10·F-04-10-partition)은 코드 묶음으로 `roles-check`가 통과한다. `F-04-19-measure`(`b9c55a90d`)와 `F-05-11-r-t5`(`57ecd849a`)는 **검증 전용 측정 문서 커밋**이라 아래 여섯 줄이 실패로 남는다. 앞선 열차의 Browser/Owner 예외와 같은 성격의 **verify/plan 문서 예외**로 받아들인다. 측정 커밋을 다시 쓰지 않고 `roles-check` 규칙도 약화하지 않는다.
+
+- 두 커밋은 `docs/review/measurements/*.json`·`docs/review/ledger-notes.md`·기존 계획 파일의 '검증' 절만 바꾼다(Role: verify, Batch: F-04-19-measure·F-05-11-r-t5).
+- 계획 파일은 새 `docs/review/plans/<Batch>.md`가 아니라 기존 기능 계획 `docs/review/plans/F-04-19.md`·`docs/review/plans/F-05-11.md`다(묶음 이름에 측정 꼬리 `-measure`·`-r-t5`가 붙어 도구의 계획 파일 찾기와 어긋난다).
+- 실패 줄(그대로):
+  - `실패: [구성] F-04-19-measure b9c55a90de verify 커밋이 계획 파일 '검증' 절을 바꾸지 않았다(docs/review/plans/F-04-19-measure.md, 첫 부모와 견줌)` — 도구가 찾는 이름(예정 문서)
+  - `실패: [구성] F-04-19-measure - 코드 묶음에 plan·test·review·impl 커밋이 없다`
+  - `실패: [계획 파일] F-04-19-measure - 머리 커밋에 docs/review/plans/F-04-19-measure.md가 없다` — 도구가 찾는 이름(예정 문서)
+  - `실패: [구성] F-05-11-r-t5 57ecd849a2 verify 커밋이 계획 파일 '검증' 절을 바꾸지 않았다(docs/review/plans/F-05-11-r-t5.md, 첫 부모와 견줌)` — 도구가 찾는 이름(예정 문서)
+  - `실패: [구성] F-05-11-r-t5 - 코드 묶음에 plan·test·review·impl 커밋이 없다`
+  - `실패: [계획 파일] F-05-11-r-t5 - 머리 커밋에 docs/review/plans/F-05-11-r-t5.md가 없다` — 도구가 찾는 이름(예정 문서)

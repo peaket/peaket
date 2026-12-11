@@ -32,7 +32,7 @@
 | FX-T19 | — | 외부 게시물 등록(ADR-0171) | `http`·`https`가 아닌 주소는 422이고, 등록 중에 서버가 그 주소로 연결을 열지 않는다(시험의 나가는 연결 기록이 0). 캡처는 확장자와 매직… | 자동 시험 | B | 시험: apps/console-host/src/pages/investigations/model/investigations.test.mjs… |
 | FX-T20 | — | 내보내기 양식과 대량 조회(ADR-0171) | `AUTHORITY`는 자료 요청 번호가 없으면 422 `data-request-required`, 요청이 승인 상태가 아니거나 다른 회차면 409이고, 결과… | 자동 시험 | B | 시험: apps/console-host/src/pages/investigation-case/model/investigation-case.test.mjs… |
 | FX-T21 | — | 조사 원천 리플레이(ADR-0171) | 지정 조사관이 사건 작업대에서 묶음 하나를 넘겨 열면 그 묶음 계정이 잡은 좌석이 점등되고, 연구 원천은 고를 수 없다(FR-071 인수 조건). 파일에 IP… | 자동 시험 | B | 시험: apps/forensics/src/lib/operating.test.mjs, apps/forensics/src/lib/replay-export.test.mjs 외 5곳 |
-| FX-T22 | — | 조사 갈래 용량(ADR-0171) | 시험 시드 1/10 규모(요청 신호 100만 행)에서 기록 고정·후보 만들기·리플레이 파일·증거 묶음 만들기 시간을 재고 §7.2의 목표로 외삽해 장부에… | 측정 | B | F-04-19 · 조사 갈래 용량(기록 고정·후보 만들기·리플레이 파일·증거 묶음)은 1/10 규모 실측이 필요하다. 2026-11-27 동결 로컬 시험은 외삽 함수(`extrapolateCapacity`)와… |
+| FX-T22 | — | 조사 갈래 용량(ADR-0171) | 시험 시드 1/10 규모(요청 신호 100만 행)에서 기록 고정·후보 만들기·리플레이 파일·증거 묶음 만들기 시간을 재고 §7.2의 목표로 외삽해 장부에… | 측정 | B | F-04-19 · 2026-12-10 T2 1/10 측정(실측(PC), ClickHouse 24.12.6.70·PostgreSQL 18.7, runId… |
 | FX-T23 | — | 이의 인정과 되돌림(ADR-0171) | 이의는 계정마다 결과를 알린 날부터 30일 [가정] 안이면 공연이 끝난 뒤에도 받고, 지나면 '기한 경과'로 닫힌다. 결정되지 않은 이의가 하나라도 있으면… | 자동 시험 | B | 시험: services/ops-svc/test/fraud-evidence-domain.test.ts, services/ops-svc/test/fraud-evidence-http.test.ts |
 | FX-T24 | — | 행동 요약은 계정을 잇지 않는다(ADR-0173 결정 5, 추천 적용… | 시험 시드(§5.5)에서 행동 요약이 비슷하고 약한 연결이 한 종류뿐인 계정 둘(같은 결제 수단 연결값을 둘이 씀)은 묶이지 않는다. 행동 요약만 비슷한 계정… | 빈칸 | B | — |
 
