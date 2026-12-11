@@ -91,7 +91,7 @@ renderCsp('B', {nonce:'A'*22})의 connect-src → 'self https://api.peaket.examp
 
 ### 4.3 시험 파일과 시험 이름
 
-- `tools/local/demo-objects.test.mjs`에 `FIXDBR ①~④` 네 시험을 더한다. 기존 `DS-04` 시험(특히 212~236행)은 고치지 않고 새 회귀를 그 옆에 둔다.
+- `tools/local/demo-objects.test.mjs`에 `FIXDBR ①~④` 네 시험을 더한다. 기존 `DS-04` 시험(213행)은 시험 리뷰 RV-01에 따라 기본 포트 단언 한 줄만 구현(기본 포트 `{ web }`)에 맞추고, 19441 부분(215~237행)은 고치지 않는다.
 - 이름은 `test('FIXDBR ① …', …)` 꼴로 세부 번호를 단다. 시험 이름 자체에 ID가 들어가야 장부·대조 스크립트가 찾는다.
 - 시험은 **구현 전 기준 트리**에서 ①~④가 모두 빨강이어야 한다(§11 `실패 확인`에 시험 담당이 실제 수·까닭을 적는다).
 
@@ -100,7 +100,7 @@ renderCsp('B', {nonce:'A'*22})의 connect-src → 'self https://api.peaket.examp
 | 역할 | 파일 | 바꿀 것 |
 | --- | --- | --- |
 | 계획 | `docs/review/plans/FIX-demo-browser-repro.md` | 이 문서만 |
-| 시험 | `tools/local/demo-objects.test.mjs` | `FIXDBR ①~④` 네 시험(수정 아닌 추가), 기존 시험·단언은 그대로 |
+| 시험 | `tools/local/demo-objects.test.mjs` | `FIXDBR ①~④` 네 시험을 더하고, `DS-04`의 기본 포트 단언 한 줄을 RV-01대로 고친다(19441 부분은 그대로) |
 | 구현 | `tools/local/demo-objects.mjs` | `demoPortEnvOverrides`가 기본 포트에서도 `web`을 돌려주게, `demoGatewayObjects`가 `gw-ops-api-edge`·`gw-ops-public-edge` 사본의 `filterContext`만 local-demo 예외로 바꾸게 |
 | 기록 | `docs/PROGRESS.md`, `docs/BUILD_ORDER.md`, `docs/lanes/lane4.md`, `docs/review/consistency-review.md`, `docs/00-summary.md` | R-1019 한 줄, BAT-087 비고, 정리 목록, `records.mjs`가 만드는 표 |
 
@@ -183,6 +183,7 @@ node tools/local/demo.mjs seed
 | plan | ses_d9ba315e3ffextKcOJY9ZkTO5O | deepseek-v4.1-flash | 2026-12-11T18:17+09:00 | 2026-12-11T18:40+09:00 |
 | test | ses_d9b936302ffeMOUDz3Okk5yPCy | deepseek-v4.1-flash | 2026-12-11T18:26+09:00 | 2026-12-11T18:36+09:00 |
 | review | ses_d9b88630fffej8R8uTRQB5GOdk | deepseek-v4.1-flash | 2026-12-11T18:42+09:00 | 2026-12-11T18:58+09:00 |
+| test | ses_d9b936302ffeMOUDz3Okk5yPCy | deepseek-v4.1-flash | 2026-12-11T18:46+09:00 | 2026-12-11T18:49+09:00 |
 
 - 시험·시험 리뷰·구현·기록 담당은 시작할 때 자기 줄을 더한다. 세션 ID는 실제 값을 쓰고, 시각은 오프셋을 단 ISO 8601로 적는다.
 - B 묶음이라 시험 리뷰 뒤 구현하고, 구현 리뷰·검증 줄은 만들지 않는다.
@@ -205,11 +206,25 @@ node tools/local/demo.mjs seed
 
 같은 시점의 다른 게이트: `node --test "deploy/gateways/test/*.test.mjs"` **136/136**, `node --test packages/config/headers/headers.test.mjs` **11/11**, `node --check tools/local/demo-objects.mjs` 통과. kind/브라우저 확인은 데모 잠금 때문에 하지 않았다(§8).
 
+**RV-01·RV-02 반영 뒤 재실측(2026-12-11, Windows·Node 24.18.0, 시험 커밋 `f727e4ba2` + 후속 수정, 구현 전):**
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test tools/local/demo-objects.test.mjs` | **28개 중 25 통과·3 실패** |
+| 같은 명령 TAP 실패 이름 | `DS-04 포트를 옮긴 무대는 …`, `FIXDBR ① 기본 포트(18441) …`, `FIXDBR ③ 데모 오버레이는 gw-ops API 라우트 정책 둘 …` |
+
+- `DS-04`(빨강, RV-01 반영): 기본 포트 단언이 이제 `demoPortEnvOverrides(demoGatewayPorts(18441))`의 키가 `['web']`인지 본다. 구현 전에는 `[]`라 빨강이고, 구현 뒤 초록이 된다. 19441 부분(여섯 키·값)은 그대로 통과한다.
+- `FIXDBR ①`(빨강): 까닭은 위와 같다(웹 CSP 오버레이가 없다).
+- `FIXDBR ③`(빨강): `gw-ops-api-edge.filterContext.requireOriginVerify`가 `true`다. 새로 더한 `gw-ops-edge` 엄격성 단언(RV-02)은 지금 데모 사본이 원본 그대로라 통과하지만, 같은 시험이 앞 단언에서 먼저 멈춘다. 구현 뒤 "두 라우트 정책만 풀었는지"를 잠근다.
+- `FIXDBR ②`·`FIXDBR ④`(초록): 보호 시험 그대로다.
+- 구현 뒤 기대는 **28/28**이다(리뷰가 적은 "26/2"는 `DS-04`의 새 단언을 세지 않은 산술 오차다).
+
 ## 시험 이의
 
-- **계획 §4.3의 "①~④가 모두 빨강"은 §4.1·§4.2의 설계와 어긋난다.** ②(19441)는 이미 동작하는 경로를 잠그는 보호 시험이고, ④는 운영 정의·입력 불변·`demoConsoleEdge`를 지키는 보호 시험이라 구현 전에도 초록이다. 감독 지시대로 **①③만 빨강, ②④는 초록**으로 두었다. 시험 리뷰는 ②④가 빈 통과가 아니라 실제 값을 단언하는지 보면 된다.
-- **기존 `DS-04 포트를 옮긴 무대는 …` 시험(213행)과 §4.1 구현이 충돌한다.** 기존 시험은 기본 포트에서 `demoPortEnvOverrides(...)`가 `{}`라고 단언하는데, §4.1 구현은 기본 포트에서 `{ web }`을 돌려준다. 계획 §4.3이 "기존 시험·단언은 그대로"라고 했으므로 이번 시험 커밋에서는 고치지 않았다. **구현 담당이 §4.1대로 고치면 213행이 빨강이 되고, 구현 담당은 시험 파일을 고칠 수 없다(`roles-check`).** 시험 리뷰가 다음 최소 수정을 정하고 시험 담당이 별도 커밋으로 고쳐야 구현이 막히지 않는다: 213행을 `assert.deepEqual(Object.keys(demoPortEnvOverrides(demoGatewayPorts(18441))), ['web'], '기본 포트도 웹 CSP만 덮는다')`로 바꾼다. 새 `FIXDBR ①`과 같은 단언이라 커버리지는 줄지 않는다.
-- **`demoGatewayObjects`의 "정책·filterContext가 없으면 던진다"(계획 §4.2)는 시험하지 않는다.** `FIXDBR ③`은 정상 `deploy/gateways` 입력에서 두 정책을 이름으로 찾아 `filterContext`가 하나인지만 본다. 실패 입력(이름·모양이 바뀐 정의)에서 던지는지는 이 묶음의 두 결함 회귀와 별개라 넣지 않았다. 시험 리뷰가 원하면 별도 시험으로 더한다.
+- **RV-01·RV-02를 반영했다(후속 시험 커밋).** `DS-04`의 기본 포트 단언을 `['web']`으로 바꾸고, `FIXDBR ③`에 데모 `gw-ops-edge`가 엄격한지(`requireOriginVerify: true`·`opsAllowedIpsEnv`)를 더했다. 구현 파일은 건드리지 않았다.
+- **RV-01 뒤 구현 전 기대 수는 리뷰가 적은 "26 통과·2 실패"가 아니라 "25 통과·3 실패"다.** `DS-04`가 이제 구현이 낼 새 동작(`{ web }`)을 단언하므로 구현 전에는 그 한 줄도 빨강이다. ①③은 같은 까닭으로 빨강, ②④는 초록이다. 시험을 약화하지 않고 구현 뒤 28/28이 되는 정상적인 red→green이므로, 리뷰의 "26/2" 기대는 산술을 고쳐 읽으면 된다.
+- **계획 §4.3의 "①~④가 모두 빨강"은 §4.1·§4.2의 설계와 어긋난다.** ②(19441)는 이미 동작하는 경로를 잠그는 보호 시험이고, ④는 운영 정의·입력 불변·`demoConsoleEdge`를 지키는 보호 시험이라 구현 전에도 초록이다. 리뷰가 이 판단을 받아들였다(§12 "조건 아님").
+- **`demoGatewayObjects`의 "정책·filterContext가 없으면 던진다"(계획 §4.2)는 시험하지 않는다.** `FIXDBR ③`은 정상 `deploy/gateways` 입력에서 두 정책을 이름으로 찾아 `filterContext`가 하나인지만 본다. 실패 입력에서 던지는지는 이 묶음의 두 결함 회귀와 별개이고, 리뷰도 조건 아님으로 확인했다.
 
 ## 12. 리뷰
 

@@ -211,7 +211,8 @@ test('DS-04 다른 kind 클러스터가 18441~18445를 쓰면 데모 시작 포�
 });
 
 test('DS-04 포트를 옮긴 무대는 오버레이의 출처 환경 값을 그 포트로 덮는다', () => {
-  assert.deepEqual(demoPortEnvOverrides(demoGatewayPorts(18441)), {}, '기본 포트는 덮지 않는다');
+  // 기본 포트에서도 웹 CSP 출처만은 demoOrigins()의 포트 붙은 값으로 덮는다(포트 없는 PROD_ORIGINS로 떨어지지 않게, FIXDBR ①).
+  assert.deepEqual(Object.keys(demoPortEnvOverrides(demoGatewayPorts(18441))), ['web'], '기본 포트도 웹 CSP만 덮는다');
   const over = demoPortEnvOverrides(demoGatewayPorts(19441));
   assert.deepEqual(Object.keys(over).sort(), ['console-host', 'core-svc', 'identity-svc', 'realtime-gw', 'ticket-svc', 'web']);
   assert.equal(over['identity-svc'].PEAKET_OPS_CONSOLE_ORIGIN, 'https://console.peaket.example:19444');
@@ -322,7 +323,12 @@ test('FIXDBR ③ 데모 오버레이는 gw-ops API 라우트 정책 둘의 원�
     assert.equal(c.refreshPath, '/v1/ops/auth/access-tokens', `${name}.refreshPath`);
     assert.equal(c.csrfOrigin, 'https://console.peaket.example:18444', `${name}.csrfOrigin(데모 출처 rewrite)`);
   }
-  // (나) 한 대상에 정책 하나: 새 정책을 더하지 않고 기존 정책 사본만 바꿨는지 라우트마다 센다
+  // (나) 게이트웨이 수준 정책은 데모에서도 엄격하다: 예외는 API 라우트 정책 둘에만 닿고, 이름이 비슷한 정책을 함께 풀면 안 된다(RV-02)
+  const gatewayEdge = filterContextsOf(defs, 'gw-ops-edge');
+  assert.equal(gatewayEdge.length, 1, 'gw-ops-edge의 filterContext가 하나가 아니다');
+  assert.equal(gatewayEdge[0].requireOriginVerify, true, '데모에서도 게이트웨이 정책 gw-ops-edge는 원본 확인을 요구한다');
+  assert.equal(gatewayEdge[0].opsAllowedIpsEnv, 'PEAKET_OPS_ALLOWED_IPS', '데모에서도 gw-ops-edge는 허용 IP를 본다');
+  // (다) 한 대상에 정책 하나: 새 정책을 더하지 않고 기존 정책 사본만 바꿨는지 라우트마다 센다
   const extensions = defs.filter((o) => o.kind === 'EnvoyExtensionPolicy');
   for (const [route, expected] of [
     ['gw-ops-api', 'gw-ops-api-edge'],
