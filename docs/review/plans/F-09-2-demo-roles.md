@@ -122,7 +122,7 @@ git diff --check
 ## 실패 확인
 
 - **기준선(감독 보고, 2026-12-11)**: 로컬 데모 무대 첫 실행이 `demo-migrate-identity`에서 `MigrationError: file roles.sql: 42501 … CREATE ROLE "identity_outbox_relay" … Only roles with the CREATEROLE attribute may create roles.`로 실패했다. `identity_app`은 DB 소유자지만 `CREATEROLE`이 없다. 데모 운영자가 `tools/local/demo-objects.mjs`를 손으로 고쳐 `CREATEROLE`을 준 뒤 무대를 올리고 되돌렸으므로, `6a2927ebd`의 새 데모는 같은 자리에서 다시 실패한다. 이 묶음은 그 손 고침을 커밋으로 만든다.
-- **정적 시험 기준선(시험 담당이 채운다)**: 기준 트리 `6a2927ebd`에서 `node --test tools/local/demo-db-roles.test.mjs` → ① 실패(넷 모두 `CREATEROLE` 없음), ② 통과(보호 시험). 실제 실패 문장·시험 수를 여기에 더한다. Docker는 쓰지 않는다.
+- **정적 시험 기준선(2026-12-11, 시험 담당)**: 제품 코드는 계획 커밋 `3bbc62978`에서도 `origin/develop` `6a2927ebd`와 같은 `tools/local/demo-objects.mjs`다. `node --test tools/local/demo-db-roles.test.mjs` → 시험 2·통과 1·실패 1·건너뜀 0. ①은 `DB 소유자 identity_app의 CREATE USER 문에 CREATEROLE이 없다(roles.sql의 CREATE ROLE이 42501로 거절된다)`로 실패했고, 실제 문장은 `CREATE USER identity_app PASSWORD '…';`였다. ②는 통과했다(넷 모두 `SUPERUSER`·`BYPASSRLS` 없음, ops 로그인 둘과 core 로그인 다섯 권한 그대로). ①이 넷을 모두 확인하기 전에 첫 로그인에서 멈추므로, 시험을 통과시키는 고침은 `identity_app`·`ticket_app`·`purchase_app`·`payment_app`의 `CREATE USER` 문에 `CREATEROLE`을 더하는 것이다(계획 §2.1). 넓은 회귀 `node --test "tools/local/*.test.mjs"` → 시험 372·통과 358·실패 7·건너뜀 7. 실패 7 가운데 하나가 위 ①(구현 전이라 기대한 실패)이고, 나머지 6은 이 PC의 기존 환경 실패다: `demo-auth.test.mjs` 넷(openssl 없음, `spawnSync openssl ENOENT`), `demo-seed.test.mjs` 둘(`services/identity-svc/dist` 없음, `ERR_MODULE_NOT_FOUND`). Docker는 쓰지 않았다.
 
 ## 시험 결과
 
@@ -136,7 +136,8 @@ git diff --check
 
 ## 시험 이의
 
-(없다. 구현 담당이 시험이 정본과 어긋나 보이면 여기에 적고 멈춘다.)
+- 없다. `F092D ①`·`F092D ②`는 계획 §5의 단언 그대로이고, 단언 값(역할 이름 넷·DB 이름·권한 속성)은 계획 §2와 `demo-objects.mjs`의 데모 설계에서 왔으며 코드 상수를 가져오지 않았다. `③`(마이그레이션 잡 주소)은 계획대로 두지 않았다.
+- ①의 고침은 `demoDatabaseInitSql`의 네 `CREATE USER` 문에 `CREATEROLE`을 더하는 것 하나다. 시험은 그 SQL 글자만 보고, core·ops 마이그레이션이 슈퍼유저로 도는 실행부(`tools/local/cluster.mjs`의 잡 여섯)는 시험하지 않는다(계획 §5의 `F092D ③` 제외 이유).
 
 ## 기록
 
@@ -147,5 +148,6 @@ git diff --check
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9bd12cb6ffdEPAtVtK0FX7C60 | deepseek-v4.1-flash | 2026-12-11T17:05:00+09:00 | 2026-12-11T17:35:00+09:00 |
+| test | ses_d9bc2fc12ffeeZEsaLIDF1S2S1 | deepseek-v4.1-flash | 2026-12-11T17:35:00+09:00 | 2026-12-11T17:40:00+09:00 |
 
 - 뒤 역할(test·review·impl·record)은 자기 커밋에서 이 표에 자기 줄을 더한다.
