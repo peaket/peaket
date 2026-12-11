@@ -181,7 +181,26 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 
 ### 시험 리뷰
 
-시험 담당이 시험을 쓴 뒤 리뷰 담당이 채운다. 볼 것: 세 시험이 계획 §4의 단언을 모두 덮는지, 기준 트리에서 3개가 실패하는 까닭이 맞는지, F0716A ③이 '거짓 정상 없음'을 양쪽(릴레이만·API 파드 판 없음)으로 보는지, 기존 F025-PROM·F025-APPLY 단언이 약해지지 않았는지.
+판정: **통과 — 시험 고정(구현 시작 가능)**. 2026-12-11 시험 리뷰 담당이 계획 §4·ADR-0365 결정 10·15·바뀐 시험 셋을 대조하고 작업 폴더에서 Vitest로 다시 돌렸다. 시험을 고칠 지적은 없다. 구현 담당은 시험 파일을 고치지 않고 §3.1·§3.4를 구현하면 된다.
+
+| 번호 | 본 것 | 판정 | 근거 |
+| --- | --- | --- | --- |
+| RV-01 | 새 시험 F0716A ①이 여덟 서비스의 파드 목록 질의를 `up{app="<서비스>",component!="outbox-relay"} == 1`로, 판 질의를 `control_settings_applied_version{service="<서비스>",key="<키>"}`로 정확히 단언하는가 | 통과 | 받은 질의 16개를 정렬해 통째로 비교하므로 옛 질의(`up{app="<서비스>"} == 1`)가 하나라도 섞이면 실패한다. `probe()` 여덟 번의 결과도 모두 `{ok:true,pods:[]}`다 |
+| RV-02 | F0716A ②가 릴레이 파드를 빼고 '판 없음'으로 세지 않는가 | 통과 | `up`에 API·릴레이를 두고 판은 API만 낸 픽스처에서 결과가 `[{pod:API,version:V}]` 하나이고, `not.toContain(RELAY)`·질의 2회를 함께 단언한다 |
+| RV-03 | F0716A ③이 거짓 정상을 양쪽에서 막는가 | 통과 | ⓐ 릴레이만 있으면 `probe()`가 빈 파드 목록이고 31초 지난 행에서 `UNKNOWN`·`no-targets`·`targetCount 0`·경보 없음이다. ⓑ API 파드가 판을 내지 않으면 `UNCONFIRMED`·`targetCount 1`·`ackedCount 0`·`alert OPEN`·`alertOpen true`다 |
+| RV-04 | 기존 F025-PROM·F025-APPLY 단언이 약해지지 않았는가 | 통과 | F025-PROM ①은 받은 질의 배열을 정렬해 통째로 비교하므로 옛 질의가 있으면 실패한다(정확 비교라 `not.toContain`보다 강하다). trust-svc 단언도 새 질의를 찾는다. F025-APPLY는 새 질의를 `arrayContaining`으로 찾고 옛 질의를 `not.toContain`으로 막는다. `ReceiverPod.component` 기본값 `"api"`와 릴레이 파드 추가로 `targetCount 2`가 유지된다 |
+| RV-05 | 금지된 시험 습관이 없는가 | 통과 | 새 시험·고친 단위 시험에 `skip`·`only`·재시도·고정 대기가 없다. 새 시험은 즉시 답하는 가짜 `fetch`와 주입한 `now`만 쓰고, 가짜 경계는 `fetch` 하나다(진짜 `PrometheusSettingsProbe`·`nextApplyCheck`). `f025-prometheus-probe.test.ts`의 가짜 타이머는 2초 한도 시험의 기존 장치이고, `f025-apply-check.int.test.ts`의 50ms 대기는 이번에 건드리지 않은 기존 줄이다 |
+| RV-06 | 기준 트리 실패가 계획 §4·`## 실패 확인`과 같은가 | 통과 | 아래 '다시 돌린 결과'가 시험 수와 실패 까닭 모두 맞는다 |
+
+**다시 돌린 결과**(2026-12-11, 작업 폴더 `lane-f0716-apply`, 기준 트리 `63c0d1c69`, 구현 전):
+
+- 새 시험: `corepack pnpm --filter @peaket/ops-svc exec vitest run test/f0716-apply-check-relay.test.ts` → `Test Files 1 failed (1)`, `Tests 3 failed (3)`. ①은 옛 질의(여덟 서비스 모두), ②는 `pods`에 릴레이가 남아 두 줄, ③은 ⓐ가 `UNKNOWN`이 아니라 `UNCONFIRMED`라 실패한다.
+- 기존 단위: `corepack pnpm --filter @peaket/ops-svc exec vitest run test/f025-prometheus-probe.test.ts` → `Tests 2 failed | 34 passed (36)`. 둘 다 같은 질의 글 단언이다(F025-PROM ①·trust-svc).
+- 회귀 넷: `corepack pnpm --filter @peaket/ops-svc exec vitest run test/f025-apply-check.test.ts test/f025-check-settings-apply.test.ts test/f025-get-command-delivery.test.ts test/f025-setting-commands.test.ts` → `Test Files 4 passed (4)`, `Tests 51 passed (51)`.
+- Docker 통합: `test-int/f025-apply-check.int.test.ts`·`test-int/f025-prometheus-real.int.test.ts`는 이 PC의 Docker 잠금(F-08 측정) 때문에 **미실행(잠금)**. 구현 뒤 Docker가 풀리면 purchase-svc 시나리오의 `targetCount 2`·`unackedTargets`에 릴레이 없음·옛 질의 `not.toContain`을 실측하고, 실제 Prometheus 회귀도 함께 돌린다. 그 전까지는 CI가 지킨다.
+- `node --test`는 `.ts`를 읽지 못하므로(계획 `## 실패 확인` 실행 환경 메모) 위 Vitest 명령으로만 돌렸다.
+
+**경미한 관찰(지적 아님)**: `f025-apply-check.int.test.ts` 127행 클래스 설명은 `up{app="<s>"} == 1`로 줄여 적은 옛 글이 남아 있다. 동작·단언이 아니고 173-178행이 새 질의와 필터를 설명하므로 이번에 고치지 않는다. 다음에 이 파일을 만질 때 함께 고친다.
 
 ## 시험 결과
 
@@ -204,6 +223,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 | --- | --- | --- | --- | --- |
 | plan | ses_d9d6433afffeWgh05Y3JjrIELV | deepseek-v4.1-flash | 2026-12-11T10:00+09:00 | 2026-12-11T10:20+09:00 |
 | test | ses_d9d54c658ffe8iVAUauCQQM9Yz | deepseek-v4.1-flash | 2026-12-11T10:15+09:00 | 2026-12-11T10:35+09:00 |
+| review | ses_d9d4deed9ffebVea795AwALjz0 | deepseek-v4.1-flash | 2026-12-11T10:22+09:00 | 2026-12-11T10:30+09:00 |
 
 - 시험·시험 리뷰·구현 담당이 자기 역할 커밋에서 자기 줄을 더한다. 기록 담당은 roles-check가 받는 역할이 아니라 표에 넣지 않고 아래에 적는다.
 
