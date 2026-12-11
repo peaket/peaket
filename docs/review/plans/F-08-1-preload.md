@@ -231,6 +231,20 @@
 
 - 실제 명령·시험 수·실패 수·까닭 한 줄은 시험 커밋 본문과 이 절에 적는다. 브라우저 확인 `⑩`·`⑪`은 구현 전 트리에는 미리 받기 단계가 없어 `⑩`이 성립하지 않는다. 구현 뒤에 돌린다(시험 파일이 아니다).
 
+**실행 결과(2026-12-11 19:48~20:00 KST, 시험 담당 `ses_d9b4fc266ffecxOSvmdBSw9uGL`, 구현 전 기준 트리 `215e029e7` + 이 시험 커밋, Docker·kind·k6 없음)**
+
+| 명령(`tools/web-checks`) | 결과 | 까닭 한 줄 |
+| --- | --- | --- |
+| `node --test seats/preload-lab.test.mjs` | 시험 9, 통과 0, 실패 9 | 새 모듈·함수·규칙이 아직 없다: ① `preload.mjs` 없음, ② 서버가 아직 모두 `no-store`, ③④⑥ `warmOf`·`refetchOf`·`preloadSummary` 없음, ⑤ `invalidReason`이 `cache:'lukewarm'`을 통과시킴, ⑦ `lab.spec.mjs`에 `// F081P warm` 창이 없음, ⑧ `page/main.ts`가 `createSeatMap`을 맨 위에서 정적으로 가져옴, ⑨ `lab.spec.mjs`의 Worker 단언이 아직 `not.toBe('fail')` |
+| `node --test seats/net-transfer.test.mjs` | 시험 9, 통과 8, 실패 1 | F081-16 ①만 실패: 서버가 좌석맵 파일·해시 자산에 아직 `no-store`를 주는데 시험이 §5.3의 `immutable`을 단언한다. F081-15 ①②·F081-16 ②~④·F081-17 ①~③은 통과 |
+| `node --test seats/lab-judge.test.mjs seats/configs.test.mjs` | 시험 9, 통과 9, 실패 0 | 기존 판정·설정은 그대로다(`cache` 없음 = cold 호환). 새 캐시 시험은 `preload-lab.test.mjs`에만 둔다 |
+| `node --test seats/net-transfer.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs` | 시험 18, 통과 17, 실패 1 | 위 F081-16 ① 하나뿐이다 |
+| `pnpm test`(web-checks 전체) | 시험 195, 통과 185, 실패 10 | 새 파일 9개 + F081-16 ①. 나머지 web-checks 단위 시험은 기준선 그대로다(루트 `node_modules`를 설치한 뒤라 `[ASVS v5.0.0-15.1.2]` 환경 실패는 없다) |
+| `node --check seats/preload-lab.test.mjs`·`node --check seats/net-transfer.test.mjs` | 통과 | 문법 오류 없음. 실패는 파일 없음·단언 불일치 때문이고, 모듈 연결 오류로 죽지 않는다 |
+
+- `F081P ⑩`·`⑪`은 **미실행**이다. 구현 전 트리에는 `PEAKET_LAB_CACHE`·미리 받기 창·`cache`/`warm` 기록이 없어 `⑩`의 통과 조건(`cache:'warm'`, `warm.complete:true`, `transfer.layout:null`, `refetchedWarm:[]`)을 만들 수 없다. 로컬 Playwright Chromium은 있으나(ms-playwright `chromium-1248`), 계획 §9·§10대로 이 두 1회 확인은 구현 뒤 구현 담당이 돌린다. 돌리지 않은 실행을 돌렸다고 적지 않는다.
+- 브라우저 확인 `⑩`·`⑪`의 값은 1회 확인이며 FE-T10 판정이 아니다. T2(공식 20회)는 측정 창 보류(R-955) 뒤 별도 갈래다.
+
 ## 10. 게이트
 
 `tools/web-checks`에서 `pnpm install --frozen-lockfile`을 먼저 한다(이 작업 공간은 뿌리와 잠금 파일이 다르다).
@@ -305,10 +319,24 @@
 
 시험 리뷰 담당이 시험 커밋 뒤 이 절을 채운다. 볼 것: ① `F081P ①`~`⑨`의 단언이 §3 정본과 §5 규칙에 맞는가. ② 제품 `preloadSeat`의 fetch 옵션·범위를 랩이 그대로 옮겼는가(더 많이 데우지 않는가). ③ 캐시 무효 규칙이 '데운 자원을 다시 받음'과 '미리 받기 실패'를 모두 잡고, 0건·`null`을 통과로 세지 않는가. ④ `cold` 참고 모드가 옛 기록과 호환되는가(`cache` 없음 = cold). ⑤ 동적 가져오기·`manualChunks`가 제품보다 낙관적인 랩을 만들지 않는가. ⑥ 시험 값이 코드 상수가 아니라 정본(§2.5 캐시 표·§5.1·§5.9·§5.17·devops §6.6)에서 왔는가.
 
+### 시험 이의
+
+구현 담당이 채운다. 시험이 정본·계획과 어긋나 보이면 그 항목을 멈추고 여기에 적는다. 시험 담당이 시험에서 정한 것(계획이 모양을 정하지 않은 것. 바꾸려면 여기에 적는다):
+
+- `warmOf(...)`는 `{complete, reason?, list, layout, assets:{expected, fetched, missing}}`을 내고, `list`는 목록 전송 줄을 받았는지(boolean), `layout`은 마지막 좌석맵 인코딩 문자열(`'br'`·`'gzip'`·`'identity'`·`null`), `assets.fetched`·`missing`은 서버 목록 차례를 지킨 배열이다.
+- `preloadSummary(...)`는 `{cache, official, layout:{br,gzip,identity,none}, list, assets:{expected, fetched}}`를 내고, `list`는 목록을 받은 회차 수, `assets`는 회차를 더한 수다. 섞인 캐시 조건은 `/섞/`이 드러나는 Error로, 모르는 값은 `/캐시/`가 드러나는 Error로 던진다.
+- 서버 캐시 헤더 값은 `public, max-age=31536000, immutable`(좌석맵·`/assets/*`), `private, no-store`(HTML), `no-cache`(목록)로 단언했다. `docs/frontend.md` §2.5·`docs/devops.md` §6.6의 값이다.
+- `warmOf`의 `reason`은 목록이면 `/목록/`, 좌석맵이면 `/좌석맵/`, 빠진 자산이면 `/자산/`, 망 흉내의 원본 인코딩이면 `/압축 없이/`가 드러나야 한다. `invalidReason`의 warm 까닭은 `/미리 받기/`, 데운 좌석맵 재전송은 `/데운 좌석맵 파일을 망에서 다시 받았다/`, 데운 자산 재전송은 `/데운 자산을 망에서 다시 받았다/`다.
+- `invalidReason`은 warm 회차에서 기존 `network` 규칙(잰 구간 `transfer.layout` 필수)을 적용하지 않는다. 대신 warm 기록(`warm.complete`·`warm.layout` 인코딩)으로 압축을 본다. `cache`가 없거나 `cold`면 기존 규칙 그대로다.
+- `lab.spec.mjs`의 미리 받기 창은 `// F081P warm` 표시로 시작하고, 그 안의 `fetch`가 좌석맵 `{priority:'low', credentials:'omit'}`, 목록 `{priority:'low', credentials:'same-origin', cache:'no-cache'}`, 자산 `{priority:'low', credentials:'same-origin'}`을 쓴다. 잰 구간(`page.goto(path)` 뒤)에는 `fetch(`가 없다.
+
+아직 이의 없음.
+
 ## 16. 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9b630994ffeSA10b8N8bRoRlG | deepseek-v4.1-flash | 2026-12-11T19:20+09:00 | 2026-12-11T19:50+09:00 |
+| test | ses_d9b4fc266ffecxOSvmdBSw9uGL | deepseek-v4.1-flash | 2026-12-11T19:30+09:00 | 2026-12-11T19:55+09:00 |
 
 - 계획·시험·시험 리뷰·구현·기록만 한다. B등급이라 구현 뒤 코드 리뷰는 하지 않는다(ADR-0372). 기록 R·`BUILD_ORDER`·장부·다음 트레인은 기록 담당·감독 몫이다.

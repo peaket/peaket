@@ -194,13 +194,16 @@ test('F081-16 ① 랩 서버는 좌석맵 파일과 글 형식 정적 자원을 
       ['/assets/index-x.js', files['/assets/index-x.js'], 'text/javascript; charset=utf-8'],
       ['/index.html', files['/index.html'], 'text/html; charset=utf-8'],
     ];
+    // 캐시 계약은 F-08-1-preload 계획 §5.3이 바꿨다(docs/frontend.md §2.5): 좌석맵 파일·해시 자산은 immutable,
+    // 좌석 화면 HTML만 private, no-store다. 나머지 압축 단언은 F-08-1-net 그대로다.
+    const cacheControlOf = (path) => (path === '/index.html' ? 'private, no-store' : 'public, max-age=31536000, immutable');
     for (const [path, original, type] of targets) {
       for (const enc of ['br', 'gzip', null]) {
         const r = await raw(port, path, enc ?? undefined);
         const where = `${path} (Accept-Encoding ${enc ?? '없음'})`;
         assert.equal(r.status, 200, where);
         assert.equal(r.headers['content-type'], type, `${where}: 형식은 원래 파일의 것`);
-        assert.equal(r.headers['cache-control'], 'no-store', where);
+        assert.equal(r.headers['cache-control'], cacheControlOf(path), `${where}: F-08-1-preload의 캐시 계약`);
         assert.match(r.headers.vary ?? '', /(^|,)\s*accept-encoding\s*(,|$)/i, `${where}: vary에 accept-encoding`);
         assert.equal(r.headers['content-length'], String(r.body.length), `${where}: content-length는 보낸 바이트 수`);
         assert.equal(r.headers['content-encoding'], enc ?? undefined, where);
