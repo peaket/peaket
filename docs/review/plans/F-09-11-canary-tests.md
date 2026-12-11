@@ -217,3 +217,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head test/f0911-canary-tes
 - `deploy/platform/test/*.test.mjs`의 CI 연결(선택, 다음 열차).
 - T4: 실제 클러스터·Argo Rollouts 분석·자동 중단·리더 교체(D-T31)·그림자 트래픽. 행은 `일부 완료` 그대로다.
 - 그림자의 결제사 비율 입력 비교(후속), 그림자 `slotsUsed`·`gated` 비교(후속).
+
+## 기록
+
+- **R-1018**(2026-12-11, record, deepseek-v4.1-flash, `ses_d9ba68c69ffeHvdxrOFnvoA2rx`): 계획 `e8d57a4d4`·시험 `55445253`·리뷰 `b485341b0`. `docs/lanes/lane1-cleanup.md`에서 RV0911-16(`F0911C ①`·`②`, `f0911` 12/12)과 RV0911-20(`F0911C ③`~`⑥`, `shadow` 5/5·admission-ctrl 453/453)을 닫고, RV0911-19를 다음 열차 `F-09-11-canary-abort`로 넘겼다(정본 `docs/observability.md:476`의 `rollout_aborted_total{service}`를 Argo Rollouts가 내는 `rollout_events_total{reason=~"RolloutAborted.*"}`로 고치고 새 경보 SEV2·RB-23을 `deploy/platform/observability/alerts/argo-rollouts.yaml`에 더하는 일, 정확한 `reason` 값은 T4 확인). `docs/BUILD_ORDER.md` F-09-11 비고 한 줄(상태 `일부 완료` 그대로), `docs/PROGRESS.md` R-1018 한 줄, `docs/review/measurements/F-09-11.md` 정적 시험 보강 한 줄. `f0911` 12/12·`shadow` 5/5·`platform-addons` 5/5·`chart` 71/71·admission-ctrl 453/453, M1~M5. 게이트: doc-check 오류 0·`records --check` 0·`ledger --batch F-09-11 --require` 2항목·빈칸 0·`roles-check --base origin/develop --head HEAD` 통과·`git diff --check` 0. 남은 것: RV0911-19는 다음 열차, RV0911-21(옛 계획 크기), `deploy/platform/test/*.test.mjs` CI 연결(선택), T4.

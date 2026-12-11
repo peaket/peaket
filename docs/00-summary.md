@@ -1004,6 +1004,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - F-07-16-apply-check 기록 — R-1015, F-07-16 `완료`, PROGRESS·BUILD_ORDER·v1-scope·lane6·계획·정합 점검 표
 - F-06-1-D4 기록 — R-1016, F-06-1 `일부 완료` 그대로(D4만 닫고 D2·D3·T4 남음), PROGRESS·BUILD_ORDER·lane6·계획·정합 점검 표.
 - FIX-train-a-ci(R-1017) — tools-check 셋을 시험 기대와 복구 절차로 닫고(정책·워크플로 불변), A-list 세 묶음과 결합 열차를 기록했으며 남은 것은 결합 열차 CI 첫 115분 실행이다.
+- F-09-11-canary-tests(R-1018) — 카나리 `--check` 음성 사례(F0911C ①②)와 그림자 갈래(F0911C ③~⑥)를 더해 f0911 12/12·shadow 5/5·admission-ctrl 453/453으로 고정하고 RV0911-16·20을 닫았으며, RV0911-19의 정본 지표 이름 고침은 다음 열차 F-09-11-canary-abort로 넘겼다.
 
 ## 5. [충돌] 결정 결과
 
