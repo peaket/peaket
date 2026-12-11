@@ -60,10 +60,13 @@ test('INF-010 ② 복구 절차는 동결 로컬 한계와 다른 갈래 보호�
   }
   assert.match(doc, /cluster\.mjs down/, '복구 절차에 정리(down)가 없다');
   assert.match(doc, /다른 갈래|다른 클러스터/, '다른 갈래 클러스터를 건드리지 않는 주의가 없다');
-  // 새 셸에서 export가 빠져도 기본 peaket 클러스터를 만지지 않도록 명령마다 이름을 붙인다
+  // F-02-8의 f028은 전용 클러스터(lane-obs-f028)를 쓰고, 그 밖의 클러스터 명령은 freeze-f098을 쓴다.
   for (const line of fencedBlocks(doc).split(/\r?\n/)) {
     if (!line.includes('tools/local/cluster.mjs')) continue;
-    assert.ok(line.includes('PEAKET_CLUSTER=freeze-f098'), `클러스터 이름이 없는 명령: ${line.trim()}`);
+    assert.match(line, /PEAKET_CLUSTER=(freeze-f098|lane-obs-f028)/, `클러스터 이름이 없는 명령: ${line.trim()}`);
+    if (/cluster\.mjs\s+f028\b/.test(line)) {
+      assert.ok(line.includes('PEAKET_CLUSTER=lane-obs-f028'), `f028 단계는 전용 클러스터를 써야 한다: ${line.trim()}`);
+    }
   }
 });
 

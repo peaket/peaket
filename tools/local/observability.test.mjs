@@ -320,11 +320,11 @@ test('V-T56 ⑤ S4 CI kind가 수집기 단계를 게이트웨이 뒤·메시 �
     assert.equal(step['continue-on-error'], undefined, `${name} 단계가 실패를 삼킨다`);
   }
 
-  // K5(브라우저)와 잡 시간 한도는 그대로다(D-3)
+  // K5(브라우저)는 그대로이고, 잡 시간 한도는 F-02-8 f028 단계로 115분이다
   assert.ok(!text.includes('telemetry-browser.e2e.mjs'), 'CI에 K5 브라우저 단계를 넣었다(D-3)');
   const job = Object.values(wf.jobs ?? {}).find((j) => (j.steps ?? []).some((s) => (s.run ?? '').includes('cluster.mjs telemetry-ingest')));
   assert.ok(job, '수집기 단계가 든 잡이 없다');
-  assert.equal(job['timeout-minutes'], 90, 'kind 잡 시간 한도는 90분이다');
+  assert.equal(job['timeout-minutes'], 115, 'kind 잡 시간 한도는 115분이다(F-02-8 f028 단계)');
 
   // 복구 절차가 두 명령을 담고, INF-010 ①이 ci-kind의 모든 명령을 대조한다
   const runbook = readFileSync(join(REPO, 'docs', 'runbooks', 'F-09-8-kind-nightly-recovery.md'), 'utf8');

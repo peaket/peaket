@@ -308,7 +308,7 @@ test('F027T3 ④ 파드·컨테이너 보안 문맥과 NetworkPolicy(Egress만: 
 
 // ===================== ⑤ Kyverno =====================
 
-test('F027T3 ⑤ 렌더는 다이제스트 고정·latest 없음·데모 이미지 없음·PEAKET_ENV 직접 값·PSS Restricted·자원 한도이고 Kyverno 네임스페이스에 ops-breakglass가 있다', () => {
+test('F027T3 ⑤ 렌더는 다이제스트 고정·latest 없음·데모 이미지 없음·PEAKET_ENV 직접 값·PSS Restricted·자원 한도이고 Kyverno의 서비스 네임스페이스 정책에 ops-breakglass가 있으며 리더 표시 정책은 queue 전용이다', () => {
   const values = chartValues();
   assert.equal(values.env, '', 'env 기본값은 비어 있고 배포할 때 필수로 받는다');
   const objects = render();
@@ -342,8 +342,20 @@ test('F027T3 ⑤ 렌더는 다이제스트 고정·latest 없음·데모 이미�
     const docs = yamlDocs(`deploy/policies/kyverno/envs/${envName}/policies.yaml`);
     assert.ok(docs.length > 0, `${envName}: 생성 정책이 없다`);
     for (const doc of docs) {
-      const expression = doc.spec?.matchConditions?.[0]?.expression ?? '';
-      assert.ok(expression.includes("'ops-breakglass'"), `${envName}/${doc.metadata?.name}: 네임스페이스 목록에 ops-breakglass가 없다`);
+      // 네임스페이스 목록은 첫 조건이 아니라 이름이 peaket-service-namespace인 조건에 있다.
+      const conditions = doc.spec?.matchConditions ?? [];
+      const name = doc.metadata?.name;
+      if (name === 'peaket-leader-pod-mark') {
+        // F-02-8: queue의 admission-ctrl 서비스 계정만 보는 정책이라 네임스페이스 목록이 없다.
+        assert.ok(
+          conditions.some((c) => (c.expression ?? '').includes("object.metadata.namespace == 'queue'")),
+          `${envName}/${name}: queue 네임스페이스 조건이 없다`,
+        );
+        continue;
+      }
+      const namespace = conditions.find((c) => c.name === 'peaket-service-namespace');
+      assert.ok(namespace, `${envName}/${name}: peaket-service-namespace 조건이 없다`);
+      assert.ok(namespace.expression.includes("'ops-breakglass'"), `${envName}/${name}: 네임스페이스 목록에 ops-breakglass가 없다`);
     }
   }
 });

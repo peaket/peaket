@@ -140,9 +140,11 @@ if (/cluster\.mjs\s+f028\b/.test(line)) {
 
 | ID | 기준선(`6c01af19b`) | 시험 커밋 뒤 | 구현 커밋 뒤 |
 | --- | --- | --- | --- |
-| `FIXA ①` | 7 중 6/1(`:346`) | 7/7(기대 수정) | 7/7 |
-| `FIXA ②` | 5 중 4/1(`:43`) | 4/5(런북 f028 없음, 새 이름 규칙은 통과) | 5/5(런북 f028·115) |
-| `FIXA ③` | 13 중 12/1(`:327`, 115≠90) | 13/13(115) | 13/13 |
+| `FIXA ①` | 7 중 6/1(`:346`) | **7/7**(조건 이름으로 찾게 고침) | 7/7 |
+| `FIXA ②` | 5 중 4/1(`:43`) | **4/5**(INF-010 ① `:43` `복구 절차에 tools/local/e2e/f028-leader-swap.e2e.mjs가 없다`, 새 이름 규칙은 통과) | 5/5(런북 f028·115) |
+| `FIXA ③` | 13 중 12/1(`:327`, 115≠90) | **13/13**(115) | 13/13 |
+
+- 위 '시험 커밋 뒤'는 2026-12-11T11:56+09:00 이 작업 폴더(Windows·Node 24)에서 `node --test --test-reporter=tap`로 잰 값이다. ②의 빨강 하나는 시험이 느슨해진 것이 아니라 런북에 f028 단계가 아직 없기 때문이며, 구현 담당이 문서를 넣으면 초록이 된다. `skip`·`only`·`retry`·고정 대기는 쓰지 않았다.
 
 - 이 PC의 넓은 `node --test "tools/local/*.test.mjs"`는 370 중 355 통과·8 실패였고, 8개 중 6개는 `openssl`이 PATH에 없음(4)과 identity-svc dist 미빌드(2)라는 환경 실패다. tools-check의 빨강은 위 셋뿐이다.
 - `FIXA ②`의 기준선은 `ci-kind.yml`이 f028을 부르는데 복구 절차가 못 따라간 상태다. 시험을 느슨하게 푼 것이 아니라, 두 클러스터 이름을 정확히 구분하는 쪽으로 넓혔다.
@@ -214,11 +216,17 @@ Batch: FIX-train-a-ci
 
 - (시험 리뷰 담당이 채운다.) 받을 것: 이 계획, 시험 커밋 `git diff`, `FIXA ①~③`의 기준선·고친 뒤 수치, `deploy/policies/kyverno/envs/*/policies.yaml`, `ci-kind.yml`, 복구 절차. 볼 것: ①이 정책을 넓히지 않고 조건 이름으로 찾는가, ②가 기본 클러스터 금지를 유지하며 f028만 전용 이름을 쓰는가, ③이 115를 정본(F-02-8 §4.3·devops §3.1)에서 가져왔는가, `skip`·`only`·`retry`·약화가 없는가.
 
+## 시험 이의
+
+- **없음(계획 §4.1~4.3 그대로).** ①은 정책을 넓히지 않고 조건 이름 `peaket-service-namespace`로 찾으며, `peaket-leader-pod-mark`만 `queue` 전용 조건(`object.metadata.namespace == 'queue'`)을 확인한다. ②는 `freeze-f098`·`lane-obs-f028` 둘만 받고 f028 줄은 `lane-obs-f028`을 강제하며, 기본 `peaket`은 이름이 없어 막힌다. ③은 115를 `ci-kind.yml:24`와 F-02-8 §4.3에서 가져왔다.
+- **확인(고치지 않음, 다음 기회):** `tools/local/observability.test.mjs:332`의 `kind-recovery.test.mjs` 재귀 호출은 Node 24가 `node --test` 안의 `node --test`를 건너뛰어(경고 `node:test run() is being called recursively`) 종료 코드 0만 받는다. 그래서 S4의 교차 확인은 실제로 돌지 않는다. 이번 계획은 90→115만 바꾸라고 정했고(§4.3), `INF-010 ①`은 게이트에서 직접 돌아 f028 누락을 잡으므로 이 묶음의 커버리지는 비지 않는다. 재귀 호출을 없애는 일은 별도 고침으로 미룬다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9d080392ffeZ64sEbYnJvonGJ | deepseek-v4.1-flash | 2026-12-11T11:35:00+09:00 | 2026-12-11T12:05:00+09:00 |
+| test | ses_d9cfa08e3ffedNBLIUbj2juN1u | deepseek-v4.1-flash | 2026-12-11T11:47:00+09:00 | 2026-12-11T12:00:00+09:00 |
 
 - 뒤 역할(test·review·impl·record)은 자기 커밋에서 이 표에 자기 줄을 더한다.
 
