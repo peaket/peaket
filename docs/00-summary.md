@@ -1000,6 +1000,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-1005 F-04-10-partition — inv_ingest_lag_seconds 파티션 경보를 PROGRESS·BUILD_ORDER·lane6·계획에 기록했다.
 - R-1006 FIX-test-infra — 포트 0 제어·iac-check Sid·migration-check 정규식 고침을 PROGRESS·BUILD_ORDER·lane2·lane6·계획에 기록했다.
 - R-1009 F-02-8-kyverno — Kyverno 다섯째 정책·이미지 UPDATE 범위·CI kind f028과 ASVS 13.2.2 적용을 PROGRESS·BUILD_ORDER·lane6·장부·계획에 기록했다.
+- F-01-11-kindfix(R-1014) — kind 지표 e2e가 admission controller 지표 Service를 라벨+포트로 고르고 0/2개 이상이면 exit 2로 멈추게 고친 시험만 묶음을 기록했으며, ③ 실제 kind 증거는 Docker 잠금으로 후속이다.
 - F-07-16-apply-check 기록 — R-1015, F-07-16 `완료`, PROGRESS·BUILD_ORDER·v1-scope·lane6·계획·정합 점검 표
 - F-06-1-D4 기록 — R-1016, F-06-1 `일부 완료` 그대로(D4만 닫고 D2·D3·T4 남음), PROGRESS·BUILD_ORDER·lane6·계획·정합 점검 표.
 

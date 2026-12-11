@@ -223,6 +223,12 @@ git diff --check
 | test | ses_d9d545eecffeJXSwYOxDrw2xZJ | deepseek-v4.1-flash | 2026-12-11T10:15+09:00 | 2026-12-11T10:30+09:00 |
 | review | ses_d9d4e231effedamMRfL3PoOADG | deepseek-v4.1-flash | 2026-12-11T10:27+09:00 | 2026-12-11T10:35+09:00 |
 
+## 기록
+
+- **R-1014(2026-12-11, 기록 담당)**: 이 파일과 기록 파일만 고쳤다. `docs/PROGRESS.md` 진행 로그에 한 줄, `docs/BUILD_ORDER.md` F-01-11 비고의 '남은 것'에서 `kind e2e 서비스 선택 시험 수정`을 빼고 이 묶음 기록을 더했다(행은 `일부 완료` 그대로). `docs/lanes/lane1-cleanup.md`에 F-01-11-kindfix 절(③ 후속), `docs/lanes/owner-decisions-2026-12-10.md` F-6 제목 정정 줄(결정 문안 불변)을 더했다. `docs/review/consistency-review.md`·`docs/00-summary.md` §4는 `node tools/ci/records.mjs`가 채웠다.
+- `F0111K ①~③`은 이 시험 전용 단계 ID이고 `F011C ⑬`은 원 시나리오 ID라 둘 다 장부·`trace-check` 대상이 아니다. 장부(`ledger --batch F-01-11 --require`)와 `## 담당 표`의 `record` 행은 더하지 않았다(기록만 묶음의 세션은 담당 표에서 빼는 규칙).
+- **③ 실제 kind 증거는 미실행**이다. Docker 잠금(`lane-measure-f08` 측정) 때문에 지표 Service 넷을 둔 채 `kyverno-svc-metrics:metrics-port`가 선택되고 exit 0이 되는 것을 보지 못했다. ①·② fixture로 ③을 대신했다고 말하지 않으며, 후속은 CI kind 창 또는 측정 뒤 전용 클러스터로 §7 명령을 돌리는 것이다. 그 증거가 남기 전까지 `F0111K ③`은 미완이고 F-01-11은 `일부 완료`다.
+
 ## 감독에게
 
 1. **선택 고침**: `kyverno-metrics.e2e.mjs`가 `metrics`가 든 포트의 첫 Service를 고르는 대신, 제품 스크레이프와 같은 **라벨 `app.kubernetes.io/component=admission-controller` + 포트 `metrics-port`**로 정확히 하나를 고르게 한다. 후보가 0/2+면 exit 2로 멈추고 다른 컨트롤러를 읽지 않는다. 이름(`kyverno-svc-metrics`) 직접 비교는 쓰지 않는다(차트 릴리스 이름 의존).

@@ -148,6 +148,8 @@
 | F-6 | F-01-12 kind e2e | e2e가 첫 `metrics-port` 서비스를 골라 다른 컨트롤러 지표를 볼 수 있다(시험 결함) | 이름·라벨로 고르게 고친다 | R-996 기록, `docs/BUILD_ORDER.md` F-01-11 비고 |
 | F-7 | `migration-check` 정규식 | `CREATE INDEX CONCURRENTLY`만 찾고 `CREATE UNIQUE INDEX CONCURRENTLY`는 찾지 않는다 | 후속 도구 고침으로 넓힌다. 0064는 새 정적 시험이 잡아 당장은 안전하다 | `docs/review/plans/FIX-train3-2026-12-10.md` '감독에게' 4 |
 
+- 제목 정정(2026-12-11, R-1014): **F-6의 제목 `F-01-12 kind e2e`는 실제 몫과 어긋난다.** 이 결함의 정본은 `docs/BUILD_ORDER.md` F-01-11 비고와 R-996 기록이고, 시험 파일은 `docs/review/plans/F-01-11-close.md`의 `F011C ⑬`(F-01-11-close가 만든 것)이다. 실제 묶음은 **F-01-11-kindfix**(R-1014)다. 결정 문안(고치는 법)은 그대로 두고 제목만 F-01-11로 읽는다.
+
 ## G. 결정을 정본에 반영하는 법
 
 - 결정이 나면 `docs/BUILD_ORDER.md`의 행·단계 줄, `docs/release/v1-scope.md`와 `v1-scope.json`, 필요한 ADR을 같은 커밋에서 고친다. 분류를 바꾸면 `node tools/ci/release-scope.mjs --check`가 셋을 대조한다.

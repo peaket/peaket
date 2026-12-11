@@ -426,3 +426,8 @@
 - TR-01(낮음): `deploy/platform/observability/test/outbox.test.yaml`의 리더 시험은 2분만 봐서 `for: 0m` 구현도 동적 시험을 통과한다. `eval_time: 30s`의 빈 결과를 더한다.
 - TR-02(낮음): 같은 파일의 파티션 시험은 30초에만 확인해 `for: 30s` 구현도 통과한다. `eval_time: 0s` 또는 15초 firing 기대를 더한다.
 - TR-03(낮음): `tools/ci/alert-rules.test.mjs`가 `description`의 조건 문구(5초·1분·3일·0개·RB-39)를 직접 보지 않는다. 핵심 문구 assertion을 더한다.
+
+## F-01-11-kindfix(2026-12-11, 시험)
+
+- 고침·기록: `tools/local/e2e/kyverno-metrics.e2e.mjs`가 `metrics`가 든 포트의 첫 Service(`found[0]`)를 골라 background controller의 `/metrics`를 읽던 시험 결함을, 제품 스크레이프(`deploy/platform/observability/prometheus/scrape-kyverno.yaml:16-22`)와 같은 라벨 `app.kubernetes.io/component=admission-controller`+포트 `metrics-port`로 정확히 하나 고르게 바꿨다. 후보가 0개 또는 2개 이상이면 `/metrics`를 읽기 전에 exit 2로 멈추고 다른 컨트롤러로 폴백하지 않는다(`F0111K ①`·`②` fixture 통과). 계획 `docs/review/plans/F-01-11-kindfix.md`, R-1014.
+- 후속(남은 것): `F0111K ③` 실제 kind 증거(지표 Service 넷을 지우지 않고 `kyverno-svc-metrics:metrics-port` 선택·`F0111K ③ 통과`, exit 0)는 Docker 잠금(`lane-measure-f08` 측정)으로 미실행이다. CI kind 창 또는 측정이 끝난 뒤 `lane-f0111-kindfix` 잠금과 전용 클러스터로 계획 §7 명령을 돌린다. 그 증거 전까지 `F0111K ③`은 미완이고 F-01-11은 `일부 완료`다.
