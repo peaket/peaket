@@ -43,12 +43,11 @@ describe('F092M ③ 같은 client로 만드는 파티션 DDL', () => {
 
     expect(result.created).toEqual(['outbox_p20261211']);
     const sql = client.normalized();
-    // 파티션 목록도 같은 client에서 읽는다.
-    expect(sql[0]).toMatch(/pg_class/i);
     const begin = indexOf(sql, /^BEGIN$/i);
+    // 계획 §3.3·U-03이 고른 값이다: 같은 트랜잭션 안에서 SET LOCAL lock_timeout = '2s'.
     const lock = indexOf(sql, /^SET LOCAL lock_timeout = '2s'$/i, begin + 1);
-    const create = indexOf(sql, new RegExp(`^CREATE TABLE(?: IF NOT EXISTS)? ${quote('outbox_p20261211')} \\(LIKE ${quote('outbox')}`), lock + 1);
-    const attach = indexOf(sql, new RegExp(`^ALTER TABLE ${quote('outbox')} ATTACH PARTITION ${quote('outbox_p20261211')} FOR VALUES`), create + 1);
+    const create = indexOf(sql, new RegExp(`^CREATE TABLE(?: IF NOT EXISTS)? ${quote('outbox_p20261211')} \\(LIKE ${quote('outbox')}`, 'i'), lock + 1);
+    const attach = indexOf(sql, new RegExp(`^ALTER TABLE ${quote('outbox')} ATTACH PARTITION ${quote('outbox_p20261211')} FOR VALUES`, 'i'), create + 1);
     const commit = indexOf(sql, /^COMMIT$/i, attach + 1);
     expect(begin).toBeGreaterThanOrEqual(0);
     expect(lock).toBeGreaterThan(begin);
@@ -66,13 +65,13 @@ describe('F092M ③ 같은 client로 만드는 파티션 DDL', () => {
 
     expect(result.created).toEqual(['seat_hold_p202612']);
     const sql = client.normalized();
-    expect(sql[0]).toMatch(/pg_class/i);
     const begin = indexOf(sql, /^BEGIN$/i);
+    // 월 파티션도 같은 트랜잭션 안에서 SET LOCAL lock_timeout = '2s'를 쓴다(계획 §3.3·U-03).
     const lock = indexOf(sql, /^SET LOCAL lock_timeout = '2s'$/i, begin + 1);
-    const create = indexOf(sql, new RegExp(`^CREATE TABLE(?: IF NOT EXISTS)? ${quote('seat_hold_p202612')} \\(LIKE ${quote('seat_hold')}`), lock + 1);
-    const attach = indexOf(sql, new RegExp(`^ALTER TABLE ${quote('seat_hold')} ATTACH PARTITION ${quote('seat_hold_p202612')} FOR VALUES`), create + 1);
+    const create = indexOf(sql, new RegExp(`^CREATE TABLE(?: IF NOT EXISTS)? ${quote('seat_hold_p202612')} \\(LIKE ${quote('seat_hold')}`, 'i'), lock + 1);
+    const attach = indexOf(sql, new RegExp(`^ALTER TABLE ${quote('seat_hold')} ATTACH PARTITION ${quote('seat_hold_p202612')} FOR VALUES`, 'i'), create + 1);
     const commit = indexOf(sql, /^COMMIT$/i, attach + 1);
-    const analyze = indexOf(sql, new RegExp(`^ANALYZE ${quote('seat_hold')}$`), commit + 1);
+    const analyze = indexOf(sql, new RegExp(`^ANALYZE ${quote('seat_hold')}$`, 'i'), commit + 1);
     expect(begin).toBeGreaterThanOrEqual(0);
     expect(lock).toBeGreaterThan(begin);
     expect(create).toBeGreaterThan(lock);

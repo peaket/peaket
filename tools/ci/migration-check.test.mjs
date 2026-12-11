@@ -554,8 +554,18 @@ test('F092M ④ migration-check는 ci-summary의 필수 검사이고 바뀐 serv
   const condition = String(ci.jobs['migration-check']?.if ?? '');
   assert.match(condition, /!\s*cancelled\(\)/, 'migration-check 잡이 cancelled가 아닐 때 돈다는 조건이 없다');
   for (const scope of ['js', 'tools', 'ci']) {
-    assert.match(condition, new RegExp(`needs\\.changes\\.outputs\\.${scope}\\b`), `migration-check 잡이 changes.${scope}를 보지 않는다`);
+    assert.match(
+      condition,
+      new RegExp(`needs\\.changes\\.outputs\\.${scope}\\s*==\\s*'true'`),
+      `migration-check 잡이 changes.${scope}의 'true'를 보지 않는다(이름만 보면 == 'false'로 뒤집어도 통과한다)`,
+    );
   }
+  assert.match(
+    condition,
+    /needs\.changes\.result\s*!=\s*'success'/,
+    'changes 잡이 실패해 범위를 고르지 못했을 때 도는 대체 경로가 없다',
+  );
+  assert.match(String(ci.jobs['ci-summary']?.if ?? ''), /always\(\)/, 'ci-summary가 always()로 돌지 않아 필수 검사가 요약에서 빠질 수 있다');
   // 워크플로는 workflow_call이고 네 검사 단계(check·roles·n1·squawk)가 모두 있다.
   const migrationWorkflow = parse(readFileSync(join(REPO, '.github', 'workflows', 'migration-check.yml'), 'utf8'));
   assert.ok(migrationWorkflow.on?.workflow_call, 'migration-check.yml이 workflow_call이 아니다');

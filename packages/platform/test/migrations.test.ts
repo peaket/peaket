@@ -439,9 +439,9 @@ describe('마이그레이션 실행기', () => {
     expect(result).toMatchObject({ dryRun: true, applied: [], adopted: [], pending: ['0001_b.sql'] });
     expect(hook).not.toHaveBeenCalled();
     const sql = client.sqlCalls();
-    expect(sql.some((line) => /^SELECT\b.*\bFROM peaket_migration\b/i.test(line))).toBe(true);
+    expect(sql.some((line) => /^SELECT\b.*\bFROM\s+"?peaket_migration"?\b/i.test(line))).toBe(true);
     // 드라이런은 쓰기·잠금·역할 SQL을 하지 않는다.
-    expect(sql.some((line) => /^(BEGIN|COMMIT|ROLLBACK|INSERT|CREATE TABLE IF NOT EXISTS)\b/i.test(line))).toBe(false);
+    expect(sql.some((line) => /^(BEGIN|COMMIT|ROLLBACK|INSERT|CREATE TABLE)\b/i.test(line))).toBe(false);
     expect(sql.some((line) => /lock_timeout|pg_try_advisory_lock/i.test(line))).toBe(false);
     expect(sql.some((line) => /\bGRANT\b/i.test(line))).toBe(false);
   });
@@ -458,7 +458,10 @@ describe('마이그레이션 실행기', () => {
     expect(result.pending).toEqual(['0000_a.sql', '0001_b.sql']);
     expect(result.applied).toEqual([]);
     expect(log.some((line) => line.includes('빈 DB 가정'))).toBe(true);
-    expect(client.sqlCalls().some((line) => /^(BEGIN|INSERT|CREATE TABLE)\b/i.test(line))).toBe(false);
+    // 표가 없다는 것을 알려면 기록 표를 읽으려는 시도가 최소 한 번 있어야 한다(42P01 또는 to_regclass null).
+    const sql = client.sqlCalls();
+    expect(sql.some((line) => /to_regclass|FROM\s+"?peaket_migration"?/i.test(line))).toBe(true);
+    expect(sql.some((line) => /^(BEGIN|INSERT|CREATE TABLE)\b/i.test(line))).toBe(false);
   });
 
   it('F092M ⑤ 드라이런은 연결이 없으면 빈 DB 가정으로 모든 파일을 대기로 보여 준다', async () => {
