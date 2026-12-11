@@ -188,6 +188,7 @@ node tools/local/demo.mjs seed
 
 - 시험·시험 리뷰·구현·기록 담당은 시작할 때 자기 줄을 더한다. 세션 ID는 실제 값을 쓰고, 시각은 오프셋을 단 ISO 8601로 적는다.
 - B 묶음이라 시험 리뷰 뒤 구현하고, 구현 리뷰·검증 줄은 만들지 않는다.
+- 기록 담당(세션 `ses_d9b6cbf8effeDuNr17ZB6dCfFM`, deepseek-v4.1-flash, 2026-12-11T19:06+09:00~19:25+09:00)은 roles-check가 받는 표 역할(plan·test·impl·review·verify·doc)이 아니어서 표에 줄을 더하지 않고 이 줄과 `## 기록`으로 남긴다.
 
 ## 11. 실패 확인
 
@@ -340,8 +341,13 @@ node tools/local/demo.mjs seed
 2. **새 `demo`에서 반드시 확인할 것**: (가) 웹 Deployment `PEAKET_CSP_ORIGINS`에 `:18441`~`:18445`, (나) `/my/tickets` 응답 CSP `connect-src`에 `:18441`, (다) 브라우저 `/my/tickets`의 `GET /v1/tickets` 200·CSP 위반 0, (라) 관제 콘솔 프리플라이트 200/204, (마) 토큰 없는 API 401·잘못된 Origin 쓰기 403·올바른 토큰 200(JWT·CSRF 유지), (바) `gw-ops-api-edge`·`gw-ops-public-edge`에 `requireOriginVerify:false`·`opsAllowedIpsEnv` 없음. 이 여섯이 §8의 판정이다.
 3. **두 결함을 한 묶음으로 둘 것인가**: **한 묶음이 낫다.** 둘 다 `tools/local/demo-objects.mjs`의 기본 포트/오버레이 경로에서 나오고, 같은 `demo-objects.test.mjs`·같은 새 `demo` 한 번으로 확인한다. 나누면 비싼 데모 잠금·부팅을 두 번 잡아야 하고, CSP만 먼저 합치고 관제를 뒤로 미루는 이득도 크지 않다. 다만 둘은 서로 독립적인 변경이라, 열차 일정이 급하면 CSP(①②)만 먼저 합치고 관제(③④)를 다음 열차로 보내는 분리는 가능하다.
 4. **라이브 패치와 다른 점**: 라이브 패치는 `gw-ops-edge`(게이트웨이 수준)까지 풀었다. 이 계획은 브라우저가 부르는 API 라우트를 덮는 `gw-ops-api-edge`·`gw-ops-public-edge`만 푼다. 게이트웨이 정책은 `gw-ops-trace`(TRACE 전용)·`gw-ops-not-found`(없는 경로)에만 닿아 콘솔 API 성공 경로가 아니다. kind/브라우저 확인에서 404·TRACE까지 봐야 할 이유가 생기면 같은 함수에 `gw-ops-edge`를 더하는 한 줄로 끝난다. 지금 범위에 포함하길 원하면 알려 달라.
-5. **기록·열차**: 기록은 R-1019(기록 직전 `--next-r` 재확인)이고, `train/combined-2026-12-11`(`6a2927ebd`) 뒤 **다음 열차**에 싣는다. 데모 잠금 때문에 kind/브라우저를 이번에 못 하면 기록 R에 "미실행, 잠금 뒤 확인"으로 남기고, 데모 단계에서 다시 확인한다.
+5. **기록·열차**: 기록 R은 기록 직전 `--next-r`로 확정하며(계획 시점 R-1019는 낡아 실제 **R-1022**), `train/combined-2026-12-11`(`6a2927ebd`) 뒤 **다음 열차**에 싣는다. 데모 잠금 때문에 kind/브라우저를 이번에 못 하면 기록 R에 "미실행, 잠금 뒤 확인"으로 남기고, 데모 단계에서 다시 확인한다.
 
 ## 기록
 
-기록 담당이 채운다. R-1019, `docs/PROGRESS.md`·`docs/BUILD_ORDER.md`·`docs/lanes/lane4.md`·`docs/review/consistency-review.md`·`docs/00-summary.md`를 위 §9대로 갱신하고, 시험·게이트·데모 잠금 뒤 확인 상태를 한 줄로 남긴다.
+- **R-1022(2026-12-11, 기록 담당 세션 `ses_d9b6cbf8effeDuNr17ZB6dCfFM`)**: 계획 `4030a002d`·시험 `f727e4ba2`(+ 시험 조건 고침 `8621307fd`)·시험 리뷰 `70ad5121c`(조건부)·다시 보기 `3a0ae3045`(통과)·구현 `416525a2b`. 기록 직전 `node tools/ci/records.mjs --next-r`가 **R-1022**를 골랐다(계획 §9의 R-1019는 낡았고, 다른 가지의 R-1018~R-1021이 이미 자리를 잡았다).
+- **고침**: 기본 포트 데모의 웹 CSP(웹 파드 `PEAKET_CSP_ORIGINS`를 `demoOrigins()`의 18441~18445로)와 gw-ops API 라우트 원본 확인 예외(`gw-ops-api-edge`·`gw-ops-public-edge` 사본만 `requireOriginVerify:false`·`opsAllowedIpsEnv` 삭제, `originVerify`·JWT·CSRF·쿠키·`gw-ops-edge`·`deploy/gateways` 원본 불변). 바뀐 제품 파일은 `tools/local/demo-objects.mjs` 하나다.
+- **시험**: `FIXDBR ①~④` 포함 `node --test tools/local/demo-objects.test.mjs` **28/28**, `node --test "deploy/gateways/test/*.test.mjs"` **136/136**, `node --test packages/config/headers/headers.test.mjs` **11/11**.
+- **게이트(2026-12-11, 기록 커밋 뒤)**: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/records.mjs --check` "기록 표가 맞다", `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 통과, `git diff --check` 출력 없음.
+- **바꾼 기록 파일**: `docs/PROGRESS.md`(R-1022를 진행 로그 맨 위에, 가장 아래 R-1014는 `docs/progress-archive.md` §6.19로 옮겨 40,960바이트 이하 유지), `docs/BUILD_ORDER.md` BAT-087 비고, `docs/lanes/lane4.md` BAT-087 후속 줄, 이 계획 파일, `docs/review/consistency-review.md`·`docs/00-summary.md`(`records.mjs`가 채움). BAT-087 행 상태는 바꾸지 않았다.
+- **미실행·넘김**: **kind/브라우저 확인은 데모 잠금 때문에 미실행**이다. 이 고침의 증거는 잠금이 풀린 뒤 기본 포트(`PEAKET_DEMO_GATEWAY_BASE_PORT` 없이) 새 `node tools/local/demo.mjs all`과 §8 1~6의 웹 CSP 환경 값·응답 `connect-src`·두 정책·프리플라이트·JWT/CSRF 유지·브라우저 화면이다. 이 기록은 라이브 데모 동작을 주장하지 않으며 BAT-087을 코드 고침 밖으로 닫지 않는다. 다음 열차에 싣는다.
