@@ -10,7 +10,7 @@
 
 ## 파일
 
-- `RB-01.md`~`RB-42.md`: 절차 42종. 제목·ID는 `docs/infra.md` §10과 같다.
+- `RB-01.md`~`RB-43.md`: 절차 43종. 제목·ID는 `docs/infra.md` §10과 같다.
 - `_template.md`: 새 런북을 쓸 때 복사하는 틀.
 - `incident-criteria.md`: 심각도·탐지 경로·선언 7기준·역할·포스트모템·공지.
 - `index.md`: 서비스·영역 15, 증상 8, 원인 유형 9, 42종 목록.

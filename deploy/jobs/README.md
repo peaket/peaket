@@ -111,3 +111,14 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 - 명령: ops-svc 이미지의 일회 진입점 `node --import @peaket/platform/telemetry/register dist/jobs/alert-hygiene-report.js`. 끝 코드 0 성공, 1 ops-svc 읽기 경로·GitHub 호출 실패, 2 설정 빠짐이다.
 - ops-svc는 이 작업 전용 읽기 전용 경로 `GET /internal/v1/ops-alerts/hygiene?month=YYYY-MM`을 열고, 전용 Bearer(`PEAKET_ALERT_HYGIENE_TOKEN`)가 맞을 때만 그달 집계를 돌려준다. ops-svc는 GitHub 쓰기 토큰을 갖지 않는다.
 - **T4 전에는 `suspend: true`다(위생).** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager `peaket/ops-alert-hygiene/token`·`peaket/github-app/alert-hygiene/*`(앱 ID·설치 ID·개인 키) 채우기 (3) GitHub 앱 설치와 운영 이슈 저장소 정하기 (4) platform → core(ops-svc REST)·GitHub 아웃바운드 메시 허용 (5) 첫 실행 뒤 이슈 본문과 `alert-hygiene` 라벨을 눈으로 확인한다.
+
+# ci-signal-scan — CI 가지 신호 수집(F-01-11-pipeline, OPS-140)
+
+플랫폼 네임스페이스의 CronJob `ci-signal-scan`이 5분마다 GitHub Actions 실행 기록을 읽어 `develop`·`main`·`release/*` 가지 상태와 수집기 신선도를 Pushgateway 그룹 `job=ci-signal`로 민다. 소유자 결정 B-1(2026-12-11)대로 GitHub는 읽기만 하고, GitHub 장애는 마지막 밀기 시각의 `stale` 경보로 본다. 정본은 [docs/observability.md](../../docs/observability.md) §5 SEV3·[docs/devops.md](../../docs/devops.md) §13이고, 경보는 `deploy/platform/observability/alerts/ci-signal.yaml`(`ci_branch_broken_30m`·`ci_signal_stale`), 절차는 [RB-43](../../docs/runbooks/RB-43.md)이다.
+
+- 파일: `ci-signal-scan.yaml`(ServiceAccount `ci-signal-scan`, ExternalSecret `ci-signal-scan-secrets`, CronJob `ci-signal-scan` 5분). 셋 다 `platform` 네임스페이스다.
+- 명령: ops-svc 이미지의 일회 진입점 `node --import @peaket/platform/telemetry/register dist/jobs/ci-signal-scan.js`(package.json `ci-signal:scan`). 끝 코드 0 성공, 끝 코드 1 GitHub·Pushgateway 호출 실패, 끝 코드 2 설정 빠짐·꼴 오류다.
+- 지표: `ci_branch_failing_seconds`·`ci_branch_last_success_timestamp_seconds`·`ci_branch_last_run_duration_seconds`·`ci_signal_last_success_timestamp_seconds`. 라벨은 `repo`·`branch`(·`conclusion`)뿐이고 토큰·URL·IP는 넣지 않는다.
+- 값: `PEAKET_PUSHGATEWAY_URL`(상수), `PEAKET_GITHUB_REPOS`(기본 `peaket/peaket`), `PEAKET_CI_BRANCHES`(기본 `develop,main`), `PEAKET_CI_RELEASE_PREFIXES`(기본 `release/`), `PEAKET_CI_SIGNAL_TOKEN`(Secrets Manager `peaket/ci-signal/github-token`, 읽기 전용 `Actions: read`·`Metadata: read`).
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager 토큰 채우기 (3) platform → GitHub(443)·observability(Pushgateway 9091) 아웃바운드 허용 (4) 첫 실행 뒤 `ci_signal_last_success_timestamp_seconds`와 `job=ci-signal` 그룹을 확인한다.
+- 정적 시험: `node --test tools/ci/ci-signal.test.mjs`.

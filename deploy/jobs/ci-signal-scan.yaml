@@ -1,0 +1,122 @@
+# CI 가지 신호 수집 CronJob(F-01-11-pipeline, OPS-140).
+# 정본: 소유자 결정 B-1(2026-12-11), docs/review/plans/F-01-11-pipeline.md §4.1, ADR-0441(같은 Pushgateway 꼴).
+# 5분마다 GitHub Actions 실행 기록을 읽어 develop·main·release/* 가지 상태와 수집기 신선도를 Pushgateway(job=ci-signal)에 민다.
+# GitHub는 읽기만 한다(읽기 전용 토큰). 토큰은 Secrets Manager → ExternalSecret으로만 받고 이 파일에 값은 두지 않는다.
+# 정적 시험: tools/ci/ci-signal.test.mjs. T4 전에는 suspend: true다.
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ci-signal-scan-secrets
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: ci-signal-scan
+    app.kubernetes.io/part-of: peaket
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: peaket-secrets
+  target:
+    name: ci-signal-scan-secrets
+    creationPolicy: Owner
+  data:
+    # GitHub App(설치 토큰) 또는 세밀한 읽기 전용 토큰. 권한은 Actions: read·Metadata: read뿐이다
+    - secretKey: PEAKET_CI_SIGNAL_TOKEN
+      remoteRef:
+        key: peaket/ci-signal/github-token
+---
+# Kubernetes API를 쓰지 않는다(권한을 두지 않는다). 메시 허용 정책은 주체 cluster.local/ns/platform/sa/ci-signal-scan이다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ci-signal-scan
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: ci-signal-scan
+    app.kubernetes.io/part-of: peaket
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ci-signal-scan
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: ci-signal-scan
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 5분마다. 가지가 깨진 뒤 30분, 수집기가 멈춘 뒤 15분 안에 경보가 울린다
+  schedule: "*/5 * * * *"
+  timeZone: "Etc/UTC"
+  # 앞 실행이 끝나지 않았으면 건너뛴다(같은 Pushgateway 그룹을 두 번 밀지 않는다)
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # T4 전에는 멈춰 둔다: 서명된 ops-svc 이미지 다이제스트, Secrets Manager 경로, GitHub 읽기 전용 토큰,
+  # platform → GitHub(443)·observability(Pushgateway 9091) 아웃바운드 허용이 준비되면 푼다(deploy/jobs/README.md)
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 300
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: ci-signal-scan
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          serviceAccountName: ci-signal-scan
+          automountServiceAccountToken: false
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: ci-signal-scan
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288)
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              workingDir: /app
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/ci-signal-scan.js"]
+              env:
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: PEAKET_PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.observability.svc:9091" }
+                - { name: PEAKET_GITHUB_REPOS, value: "peaket/peaket" }
+                - { name: PEAKET_CI_BRANCHES, value: "develop,main" }
+                - { name: PEAKET_CI_RELEASE_PREFIXES, value: "release/" }
+                - { name: HOME, value: /tmp }
+                - name: PEAKET_CI_SIGNAL_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: ci-signal-scan-secrets
+                      key: PEAKET_CI_SIGNAL_TOKEN
+                      optional: false
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 25m, memory: 96Mi }
+                limits: { memory: 192Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

@@ -1,0 +1,40 @@
+# CI 가지 신호 경보(F-01-11-pipeline, OPS-140).
+# 정본: 소유자 결정 B-1(2026-12-11), docs/review/plans/F-01-11-pipeline.md §4.2, docs/observability.md §5 SEV3.
+# 수집기 deploy/jobs/ci-signal-scan.yaml가 5분마다 Pushgateway(job=ci-signal)에 지표를 민다.
+# - 가지가 30분 넘게 깨져 있으면 SEV3(다음 업무일 처리)
+# - 수집기가 15분 넘게 밀지 못하거나 지표가 없으면 SEV3(GitHub 장애·토큰·네트워크를 가른다)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ci-signal
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: ci-signal
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: ci-signal
+      interval: 30s
+      rules:
+        - alert: ci_branch_broken_30m
+          expr: ci_branch_failing_seconds > 1800
+          for: 1m
+          labels:
+            severity: sev3
+            kind: change
+          annotations:
+            summary: "CI 가지가 30분 넘게 깨져 있습니다"
+            description: "repo·branch 라벨의 가지에서 마지막 성공 뒤 실패가 이어지고 있습니다. GitHub Actions 실행과 최근 변경을 확인하세요."
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-43.md
+            dashboard_url: /d/peaket-observability-pipeline
+        - alert: ci_signal_stale
+          expr: time() - ci_signal_last_success_timestamp_seconds > 900 or absent(ci_signal_last_success_timestamp_seconds)
+          for: 5m
+          labels:
+            severity: sev3
+            kind: change
+          annotations:
+            summary: "CI 가지 신호 수집기가 15분 넘게 지표를 밀지 못했습니다"
+            description: "Pushgateway(job=ci-signal)의 마지막 성공 시각이 오래됐거나 지표가 없습니다. repo 라벨과 함께 GitHub API 장애, 읽기 토큰 만료, CronJob 중지, Pushgateway·네트워크를 확인하세요."
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-43.md
+            dashboard_url: /d/peaket-observability-pipeline

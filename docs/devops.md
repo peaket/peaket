@@ -912,6 +912,7 @@ infra/
     - 분모가 0이면 0이 아니라 '자료 없음'이다. 포트폴리오 기간에는 환경 `demo`만 센다(위 '포트폴리오 기간의 정의'). GitHub API를 읽지 못하면 보고를 쓰지 않고 실패한다.
   - 보고: 공용 워크플로 `.github/workflows/dora-weekly.yml`이 매주 월요일 [가정] 저장소 읽기 권한만으로 돌아 작업 요약(Markdown)과 산출물(JSON)을 남긴다. 보고 머리에는 '데모 환경 기준'을 적는다. Grafana 패널은 그 JSON을 받을 관측 저장소가 생길 때 INF-020이 더한다. 아래 파이프라인 지표는 이 산출에 아직 없다.
 - **파이프라인 지표**: PR 검사 시간 p50·p90(검사의 절반·열에 아홉이 이 시간 안에 끝난다는 뜻), `develop`이 깨져 있던 시간, 릴리스 가지 수명, 역병합 충돌 수, 3일 넘은 작업 가지 수, 불안정 시험 수, 승격 대기 시간, 동결로 미뤄진 승격 수, 조치 기한을 넘긴 취약점 수, 운영 이미지 나이.
+  - **지금 있는 것**: CronJob `ci-signal-scan`(F-01-11-pipeline, `deploy/jobs/ci-signal-scan.yaml`)이 5분마다 GitHub Actions 실행을 읽어 `develop`·`main`·`release/*` 가지의 `ci_branch_failing_seconds`·`ci_branch_last_success_timestamp_seconds`·`ci_branch_last_run_duration_seconds`와 수집기 신선도 `ci_signal_last_success_timestamp_seconds`를 Pushgateway(`job=ci-signal`)에 민다. 경보는 `ci_branch_broken_30m`·`ci_signal_stale`(둘 다 SEV3, `deploy/platform/observability/alerts/ci-signal.yaml`, [RB-43](runbooks/RB-43.md))이다. 나머지 지표(PR 검사 p50·p90, 릴리스 가지 수명, 역병합 충돌 등)는 원천이 더 있어 별도 묶음으로 남는다.
 
 ## 14. 시험 포인트
 
