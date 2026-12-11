@@ -384,6 +384,7 @@ node --test --test-reporter=tap tools/ci/ci-node-timeout.test.mjs
 | impl | ses_d9af3c686ffeHTD4bYV3Z4VWUA | deepseek-v4.1-flash | 2026-12-11T21:20+09:00 | 2026-12-11T21:33+09:00 |
 
 - 뒤 역할(test·review·impl·record)은 자기 커밋에서 이 표에 자기 줄을 더한다.
+- 기록 담당(세션 `ses_d9ae52115ffeR2K6DpS7emn68g`, deepseek-v4.1-flash, 2026-12-11T21:36+09:00~21:50+09:00)은 roles-check의 표 역할 목록(plan·test·impl·review·verify·doc)에 `record`가 없어 표에 줄을 더하지 않고 이 줄과 `## 기록`으로 남긴다.
 
 ## 감독에게
 
@@ -394,3 +395,12 @@ node --test --test-reporter=tap tools/ci/ci-node-timeout.test.mjs
 5. **범위는 작다.** 바뀌는 것은 `.github/workflows/ci-node.yml`의 상한·주석, 새 정적 시험 `tools/ci/ci-node-timeout.test.mjs`, `docs/devops.md` §3.1 한 문장뿐이다. 제품 코드·시험 선택·통합 단계·캐시는 그대로다.
 6. **후속 후보(이번에는 안 함).** 개별 통합 단계에 `timeout-minutes`를 두면 "한 단계가 행 걸려 잡 전체를 120분 채우는" 경우를 더 빨리 끊는다. 다음 열차에서 단계별 실제 시간을 본 뒤 필요하면 별도 묶음으로 다룬다.
 7. **기록·열차 순서(추천).** 이 가지에서 R-1023까지 쓴 뒤, 형제 R-1018~R-1022 위로 다시 쌓아 다음 열차를 세우고 한 번 푸시한다. PROGRESS 충돌은 형제 줄을 살리고 R-1023을 맨 위에 두는 것으로 푼다. 기록을 열차 머리에서 다시 쓰는 편이 낫다고 보면 그렇게 해도 된다(§8.2).
+
+## 기록
+
+- **R-1024(2026-12-11, 기록 담당 세션 `ses_d9ae52115ffeR2K6DpS7emn68g`)**: 계획 `3bd51a72c`·시험 `8c13e435c`·시험 리뷰 `161fb7c14`·구현 `fb7592db9`. 계획 §8.2·§9의 R-1023은 계획 시점 값이고, 기록 직전 `node tools/ci/records.mjs --next-r`가 **R-1024**를 골랐다(다른 가지의 R-1023이 먼저 자리를 잡았다).
+- **고침**: CI `48762362265`(`9113c7a06`, 2026-12-11)의 `node / node`가 시험 실패가 아니라 `timeout-minutes: 60` 때문에 60분 18초에 취소된 것을, `.github/workflows/ci-node.yml`의 `timeout-minutes: 60`→**120**과 바로 위 4줄 주석(2026-12-04 이력·60분 18초 취소·약 72분·48분 여유·180분 초과 시 통합 시험 병렬 분리)으로 풀었다. `docs/devops.md` §3.1 `ci-node.yml` 행에 같은 값과 까닭을 적었다. 제품 코드·시험 선택 규칙(`--affected`)·통합 단계 목록·캐시는 그대로다.
+- **시험**: `FIXNT ① ⓐⓑⓒ` 3/3(기준선 60에서 ⓐ·ⓒ 빨강), 이웃 `tools/ci` 시험 3파일 67/67, `check-workflows` 26, doc-check 오류 0(경고 23, 모두 기존), `git diff --check` 0.
+- **게이트(2026-12-11, 기록 커밋 뒤 작업 트리)**: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/records.mjs --check` "기록 표가 맞다", `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 통과(묶음 1개, 커밋 5개 — plan 1·test 1·review 1·impl 1·record 1), `git diff --check` 출력 없음.
+- **바꾼 기록 파일**: `docs/PROGRESS.md`(R-1024를 진행 로그 맨 위에, 가장 아래 R-1020은 `docs/progress-archive.md` §6.19로 옮겨 40,960바이트 이하 유지), 이 계획 파일, `docs/review/consistency-review.md`·`docs/00-summary.md`(`records.mjs`가 채움). `docs/BUILD_ORDER.md`·갈래 파일·F-09-8 상태는 바꾸지 않았다.
+- **미실행·넘김**: **다음 결합 열차의 `node / node`는 아직 돌지 않았다.** 그 실행이 통합 시험 20개를 모두 끝내고 약 72분(120분 미만)에 초록이어야 이 고침이 증명된다. 120분에 걸리면 상한을 올리지 말고 통합 시험을 병렬 잡으로 나눈다. 같은 실행의 `image / publish` 다섯 건 실패는 Sigstore Rekor 장애(외부)이고 코드 결함이 아니며, 다음 열차의 publish가 같은 외부 의존을 다시 시험한다.
