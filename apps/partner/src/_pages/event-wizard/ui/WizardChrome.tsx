@@ -9,6 +9,7 @@ import { ADMIN_ONLY_REASON } from '@/entities/partner-user';
 import { defaultReviewBadge } from '@/widgets/event-context';
 import { edit, summary } from '../model/fixtures';
 import type { ReviewSituation, WizardView } from '../model/view';
+import { ActionBarBase } from './parts/ActionBarBase';
 
 export { WizardStepper } from './parts/WizardStepper';
 
@@ -246,7 +247,7 @@ export function ActionBar({
   if (view.body.kind !== 'step') {
     if (view.review === 'suspended')
       return (
-        <div className={BAR} style={style}>
+        <ActionBarBase className={BAR} style={style}>
           {prev}
           <p className="row t-sm fw-m grow" id="sus-lock" style={{ gap: 6, justifyContent: 'flex-end' }}>
             <i className="ic ic-lock ic-16" aria-hidden="true" />
@@ -256,24 +257,24 @@ export function ActionBar({
             변경 저장
           </button>
           {next}
-        </div>
+        </ActionBarBase>
       );
     return (
-      <div className={BAR} style={style}>
+      <ActionBarBase className={BAR} style={style}>
         {prev}
         <span className="grow" />
         <button className="btn btn-secondary" type="button">
           변경 저장
         </button>
         {next}
-      </div>
+      </ActionBarBase>
     );
   }
 
   const step = view.body.step;
   if (step === 1)
     return (
-      <div className={BAR} style={style}>
+      <ActionBarBase className={BAR} style={style}>
         <button className="btn btn-outline" type="button" disabled aria-describedby="a1-why">
           <i className="ic ic-arrow-left" aria-hidden="true" />
           이전
@@ -288,11 +289,11 @@ export function ActionBar({
           임시저장
         </button>
         {next}
-      </div>
+      </ActionBarBase>
     );
   if (view.saving)
     return (
-      <div className={BAR} style={style}>
+      <ActionBarBase className={BAR} style={style}>
         {prev}
         <span className="t-sm muted grow" role="status" id="a4-st" style={{ textAlign: 'right' }}>
           입력이 바뀌어 자동 임시저장 중입니다
@@ -302,12 +303,12 @@ export function ActionBar({
           임시저장 중
         </button>
         {next}
-      </div>
+      </ActionBarBase>
     );
   if (step === 5) {
     const label = view.review === 'rejected' ? '고쳐서 다시 요청' : '판매 승인 요청';
     return (
-      <div className={BAR} style={{ ...style, alignItems: isMember ? 'flex-start' : 'center' }}>
+      <ActionBarBase className={BAR} style={{ ...style, alignItems: isMember ? 'flex-start' : 'center' }}>
         {prev}
         <span className="t-sm muted grow" role="status" style={{ textAlign: 'right', alignSelf: 'center' }}>
           자동 임시저장됨 14:36:12 KST
@@ -318,11 +319,11 @@ export function ActionBar({
         <AdminOnly isMember={isMember} id="a5-req" className="btn btn-primary">
           {label}
         </AdminOnly>
-      </div>
+      </ActionBarBase>
     );
   }
   return (
-    <div className={BAR} style={style}>
+    <ActionBarBase className={BAR} style={style}>
       {prev}
       <span className="t-sm muted grow" role="status" style={{ textAlign: 'right' }}>
         자동 임시저장됨 {step === 2 ? '14:32:05' : '14:33:10'} KST
@@ -331,6 +332,6 @@ export function ActionBar({
         임시저장
       </button>
       {next}
-    </div>
+    </ActionBarBase>
   );
 }

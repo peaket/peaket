@@ -23,7 +23,10 @@ export function useStickyInset(edge: StickyEdge): (el: HTMLElement | null) => ((
     (el: HTMLElement | null) => {
       if (!el) return undefined;
       const measure = () => {
-        bars[edge].set(el, Math.ceil(el.getBoundingClientRect().height));
+        // 띠가 화면 끝에서 띄워져 있으면(bottom-3 등) 그만큼도 여백에 더한다. 안 더하면 띠의 위쪽 12px에 글자가 걸린다
+        const offset = Number.parseFloat(edge === 'bottom' ? getComputedStyle(el).bottom : getComputedStyle(el).top);
+        const height = el.getBoundingClientRect().height + (Number.isFinite(offset) ? Math.max(0, offset) : 0);
+        bars[edge].set(el, Math.ceil(height));
         publish(edge);
       };
       measure();

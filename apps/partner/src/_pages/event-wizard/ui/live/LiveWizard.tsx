@@ -4,6 +4,7 @@
 // 고른 이미지 파일은 탭 메모리에만 있고, 등록이 성공한 바로 뒤에 포스터부터 한 장씩 올린다(올리기 코드는 그때 늦게 싣는다, ADR-0257 결정 4).
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useStickyInset } from '@peaket/ds/sticky-inset';
 import { routes } from '@/shared/config/routes';
 import { DraftKeeper } from '../../model/draft-keeper';
 import { clearFieldErrors, emptyDraft, problemToErrors, toCreateBody, validateStep, warningText, type FieldError, type InputStep, type WizardDraft } from '../../model/form';
@@ -182,6 +183,8 @@ export function LiveWizard() {
   const sending = useRef(false);
   /** 값이 밖에서 바뀌면(복원·다른 탭·처음부터) 편집기를 새로 그린다. 편집기는 처음 내용만 읽는다 */
   const [editorKey, setEditorKey] = useState(0);
+  // 하단 실행 막대의 그려진 높이를 문서 스크롤 여백으로 넘긴다(docs/frontend.md §5.11, WCAG 2.4.11)
+  const barInset = useStickyInset('bottom');
 
   const flush = useCallback(() => {
     const result = keeper.flush();
@@ -426,7 +429,7 @@ export function LiveWizard() {
         </div>
       </div>
 
-      <div className={BAR} style={BAR_STYLE}>
+      <div className={BAR} style={BAR_STYLE} ref={barInset}>
         <button className="btn btn-outline" type="button" disabled={step === 1 || submitting} aria-describedby={step === 1 ? 'l-prev-why' : undefined} onClick={() => show((step - 1) as LiveStep, [])}>
           <i className="ic ic-arrow-left" aria-hidden="true" />
           이전

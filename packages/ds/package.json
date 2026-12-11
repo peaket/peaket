@@ -16,6 +16,7 @@
     "./poc/seed-layer-probe": "./src/poc/SeedLayerProbe.tsx",
     "./seed-layered-alias": "./scripts/seed-layered-alias.mjs",
     "./color-mode-script": "./scripts/color-mode-script.mjs",
+    "./sticky-inset": "./src/lib/sticky-inset.ts",
     "./*": "./src/components/*/index.ts"
   },
   "scripts": {
