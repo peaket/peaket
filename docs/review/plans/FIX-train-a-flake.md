@@ -234,7 +234,15 @@ test('V-T40 집중(상한·재시작): 상한이 찬 send를 미룬 접수는 �
 
 ### 시험 리뷰
 
-(시험 리뷰 담당이 채운다. 볼 것: N-T20의 위조가 정말 다른 바이트인지, V-T40 하네스 고침이 `blockedSend`의 기존 단언을 약화하지 않았는지, 새 집중 시험이 고치기 전에 실패하고 고친 뒤에 통과하는지, 시험 이름·ID·52시험 구성, `retry`·`skip`/`only`·고정 대기 없음.)
+**판정: 통과.** 두 고침 모두 시험 쪽 결함을 정확히 닫았고, 새 집중 시험은 고치기 전 트리에서 실패하고 고친 뒤 통과하는 것을 시험 담당이 봤다. 바뀐 경로는 이 계획 파일과 시험 셋(`services/core-svc/test/fan-notify-http.test.ts`, `services/purchase-svc/test-int/payment-model.int.test.ts`, `services/purchase-svc/test-int/payment-model/system.ts`)뿐이고 제품 `services/*/src/`·계약·명세·마이그레이션은 그대로다. 그래서 이 묶음은 **시험만(test-only)으로 기록할 수 있다**. 시험 담당에게 남길 시험 결함은 없고, 검증·기록 담당이 지킬 것은 마지막 줄에 적는다.
+
+- **N-T20 ②**: `good`을 base64url로 풀어 **MAC의 마지막 바이트 하나**를 `^ 0x01`로 뒤집고 다시 base64url로 만든다. 실제 토큰과 문자열이 같아질 수도, 같은 바이트로 풀릴 수도 없다. 시험은 제품을 부르기 전에 `forged !== good`과 디코드 바이트 다름을 단언해 그 전제를 스스로 지키고, 제품 단언(두 번 200·신청 남음·GET 404)은 그대로다. 독립 확인: 새 난수 키로 UUID 20,000개를 돌려 옛 `slice(0,-2)+'AA'`는 문자열 82·바이트 82건이 실제 토큰과 같아졌고(≈1/256), 그 82건은 모두 `AA`로 끝났다. 새 뒤집기는 문자열 0·바이트 0·제품 MAC 검증 통과 0이었다. 파일 3회 `8 passed (8)`, exit 0(15.08s·13.43s·13.80s).
+- **V-T40 하네스**: `blockedSend`는 기존 두 위반 단언(작업 행 1개·대역에 요청 없음)을 그대로 둔 채 그 뒤에 `next_attempt_at`을 `command` 걸음과 같은 `FAR_MS`(115·893줄)로 되돌린다. 작업 행은 지우지 않는다. `restart`는 `CONFIRM_SENT`가 있는 행만 때가 되게 하므로(system.ts 946~952), 이 되돌리기는 '모델의 send는 작업 행의 때를 바꾸지 않는다'는 하네스 규칙을 복원할 뿐 T11을 숨기지 않는다. T11은 `expireCommand` 걸음(896~903줄)이 그대로 부르고 `confirmGateOf`(261줄) → `EXPIRE` → `FAILED(EXPIRED)`(runner 397~398줄)로 이어진다. 새 집중 시험은 재시작 뒤 `['UNKNOWN','ACCEPTED']`, `expireCommand` 뒤 `FAILED`를 둘 다 단언한다(1 passed·51 skipped, 총 52, 12.70s).
+- **시드 재현**: 같은 시드 `-1539867928`·경로 `5:4:2:9:20:21`·`MBT_RUNS=1`·`MBT_NO_SHRINK=1`로 10회 모두 `1 passed`(51 skipped, 총 52, 55~61초). 고치기 전 같은 시드의 `pay.2,1 운영 "FAILED" ≠ 명세 "ACCEPTED"`·걸음 15 `restart()` 실패는 시험 담당이 FIXF ⑤에 기록했고, 실패 자리가 `restart`이며 `blockedSend`가 때가 된 작업 행을 남긴 것이 원인이라는 진단과 맞는다(§4.3의 B급 조건에 걸리지 않았다).
+- **범위·안티패턴·수**: `git diff 6a2927ebd..HEAD`의 바뀐 경로는 계획 파일과 시험 셋뿐이다(`services/*/src` 0). `skip`·`only`·`todo`·`retry`·고정 대기·시간 한도 인상 없음(시험 파일 grep 0, 설정 무변경). `payment-model.int.test.ts`는 `test()` 27개 + 재생 19개 + `VARIANTS` 3개×2블록 = 52개이고, 새 집중 시험이 포함된 52가 계획 §5.3·§11과 맞는다.
+- **검사·Docker**: `turbo run typecheck --filter=@peaket/core-svc --filter=@peaket/purchase-svc --force` 14/14(캐시 0), `pnpm lint` exit 0(출력 없음), `python -X utf8 tools/doc-check/check_all.py` 오류 0·경고 23(기존), `git diff --check` 0. Docker `docker-2`를 2026-12-11 18:44:27에 잡아 집중·시드를 돌린 뒤 놓았고, `who`가 `docker-2: 비어 있음`을 확인했다. demo `docker`는 `lane-local-demo` 그대로였다.
+- **시험 이의 둘**: TO-1은 정확하다. 실제 충돌은 마지막 MAC 바이트가 `0x00`이라 토큰이 `AA`로 끝나는 1/256뿐이고, 20,000개 확인의 옛 충돌 82건도 모두 그 꼴이었다(`A`+`Q`/`g`/`w`는 Node 인코더가 내지 않으며 와도 바이트가 다르다). TO-2도 정확하다. 리뷰가 `-t "V-T40 집중(상한·재시작)"`를 그대로 돌려 `52 skipped`, exit 0을 재현했고(0개 실행이 초록불), 고친 `-t "상한·재시작"`은 `1 passed`였다.
+- **검증·기록 조건**: 검증 담당은 계획 §6의 `-t` 원문 대신 TO-2의 고친 패턴을 쓰고 매회 `Tests 1 passed`를 확인한다. `test-int`를 `node node_modules/vitest/vitest.mjs`로 직접 돌릴 때는 `--config vitest.integration.config.mjs`를 붙인다(빠뜨리면 'No test files found'). 기록 담당은 `node tools/ci/records.mjs --next-r`가 2026-12-11 18:48 기준 **R-1020**을 내므로 계획의 R-1018(예상) 대신 도구 값으로 R을 정하고, `docs/verification.md` V-T40 행에 2026-12-11 집중 시험·52시험을, `lane2-cleanup.md:336`에 닫힘을 적는다. `docs/BUILD_ORDER.md`는 고치지 않는다.
 
 ## 시험 이의
 
@@ -271,6 +279,7 @@ test('V-T40 집중(상한·재시작): 상한이 찬 send를 미룬 접수는 �
 | --- | --- | --- | --- | --- |
 | plan | ses_d9bd12cb6ffeBiq3JUSmKwKDVH | deepseek-v4.1-flash | 2026-12-11T16:55:00+09:00 | 2026-12-11T17:30:00+09:00 |
 | test | ses_d9bbf33c5ffeLzRFCefYn6ID3K | deepseek-v4.1-flash | 2026-12-11T17:37:00+09:00 | 2026-12-11T18:40:00+09:00 |
+| review | ses_d9b88f4f9ffebgInZKbtH03NG2 | deepseek-v4.1-flash | 2026-12-11T18:43:00+09:00 | 2026-12-11T18:58:00+09:00 |
 
 ## 감독에게
 
