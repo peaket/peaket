@@ -1,7 +1,7 @@
 # ADR-0452: 만료 응답을 잃어도 지급 묶음의 알림·경보를 한 번은 내도록 만든다
 
 - **상태**: 채택(2026-12-12, F-06-3-ir02, GAT-290). 설계 결정이며 구현은 후속 묶음이다. ADR-0381 결정 6(시험 먼저·리뷰 고정)을 따른다.
-- **관련**: [docs/features/settlement.md](../features/settlement.md) §5.1 '15시 만료의 구현', [docs/review/plans/F-06-3-s1c.md](../review/plans/F-06-3-s1c.md) IR-02·다시 보기, [docs/review/plans/F-06-3-ir02.md](../review/plans/F-06-3-ir02.md), [ADR-0381](0381-role-separated-delivery-and-a-grade-review.md).
+- **관련**: [docs/features/settlement.md](../features/settlement.md) §5.1 '15시 만료의 구현', [docs/review/plans/F-06-3-s1c.md](../review/plans/F-06-3-s1c.md) IR-02·다시 보기, [docs/review/plans/F-06-3-ir02.md](../review/plans/F-06-3-ir02.md), [ADR-0381](0381-agrade-post-impl-review.md).
 - **관련 ID**: F-06-3, GAT-290, IR-02.
 
 ## 맥락
