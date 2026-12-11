@@ -317,7 +317,53 @@
 
 ### 시험 리뷰
 
-시험 리뷰 담당이 시험 커밋 뒤 이 절을 채운다. 볼 것: ① `F081P ①`~`⑨`의 단언이 §3 정본과 §5 규칙에 맞는가. ② 제품 `preloadSeat`의 fetch 옵션·범위를 랩이 그대로 옮겼는가(더 많이 데우지 않는가). ③ 캐시 무효 규칙이 '데운 자원을 다시 받음'과 '미리 받기 실패'를 모두 잡고, 0건·`null`을 통과로 세지 않는가. ④ `cold` 참고 모드가 옛 기록과 호환되는가(`cache` 없음 = cold). ⑤ 동적 가져오기·`manualChunks`가 제품보다 낙관적인 랩을 만들지 않는가. ⑥ 시험 값이 코드 상수가 아니라 정본(§2.5 캐시 표·§5.1·§5.9·§5.17·devops §6.6)에서 왔는가.
+- **리뷰 담당**: `opencode-f081p-review`(`ses_d9b3de52dffeqkUSi1blXfe3G2`, deepseek-v4.1-flash), 2026-12-11. 대상: 시험 커밋 `d4d33d74a`의 `tools/web-checks/seats/preload-lab.test.mjs`(새, 시험 9개)와 `tools/web-checks/seats/net-transfer.test.mjs`의 F081-16 ① 고침. 계획 §5~§8·§15와 정본(`docs/frontend.md` §2.5 캐시 표·§5.1·§5.2·§5.9·§5.17 FE-T10, `docs/devops.md` §6.6, ADR-0446·ADR-0216·ADR-0063), 제품 `apps/web/queue-room/src/live/preload.ts`·`apps/web/scripts/seat-preload.mjs`를 대조했다. Docker·kind·k6·브라우저는 쓰지 않았다.
+
+- **판정: 조건부 통과(높음 0·중간 0·낮음 5) — 시험 동작은 고정하고 구현을 시작할 수 있다.** `F081P ①`~`⑨`가 모두 의도한 까닭으로 실패하고, 단언 값은 정본에서 왔으며, 거짓 통과·skip·only·retry·고정 대기·바깥 네트워크가 없다. 낮음 다섯은 시험 기대를 바꾸지 않는 기록 누락(TR-01)·구현 꼴(TR-02~04)·정적 확인의 한계(TR-05)다. TR-01은 시험 고정 때 계획 §15에 한 줄 보태는 것으로 닫고, 구현은 지금 시작할 수 있다.
+
+- **직접 실행한 결과(2026-12-11, `tools/web-checks`, Node 24.18.0, Docker·kind·k6 없음)**:
+  - `node --test seats/preload-lab.test.mjs` → **시험 9, 통과 0, 실패 9**. 첫 단언: ① `seats/preload.mjs에 PRELOAD_LIST_URL이 없다`, ② `.../seatmap-layouts/1.json: docs/frontend.md §2.5의 immutable 값`(실제 `no-store`), ③ `lab-judge.mjs에 warmOf가 없다`, ④ `refetchOf가 없다`, ⑤ `/캐시/` 불일치(`cache:'lukewarm'`을 통과시킴), ⑥ `preloadSummary가 없다`, ⑦ `one()에 '// F081P warm' 표시가 없다`, ⑧ `createSeatMap을 맨 위에서 정적으로 가져온다`, ⑨ `lab.spec.mjs가 Worker 판정에 '실패 아님'을 단언한다`. 문법·모듈 연결 오류로 죽지 않았다.
+  - `node --test seats/net-transfer.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs` → **시험 18, 통과 17, 실패 1**. 실패는 F081-16 ① 하나: 좌석맵 파일의 `cache-control` 실제 `no-store`, 기대 `public, max-age=31536000, immutable`.
+  - `node --test "seats/*.test.mjs"` → 시험 27, 통과 17, 실패 10(새 9 + F081-16 ①). `pnpm test`(web-checks 전체) → **시험 195, 통과 185, 실패 10, 건너뜀 0** — 계획 §9의 기록과 같다.
+  - 뿌리 ESLint(시험·`lab.spec.mjs`·`lab-judge.mjs`·`server.mjs`·`page/main.ts`) → **오류 0**(경고 1: `page/main.ts`는 뿌리 설정 범위 밖). `python tools/doc-check/check_all.py` → **오류 0, 경고 23, 통과**. `git diff --check` → 깨끗함.
+
+- **①~⑨의 실패 까닭과 구현 훅**
+
+| 시험 | 기준 트리 첫 실패 | 구현이 맞출 것(계획 §5) |
+| --- | --- | --- |
+| ① | `preload.mjs`가 없어 `PRELOAD_LIST_URL`이 `undefined` | §5.2 선택 규칙(문서 차례·중복 한 번·같은 출처 `/`·`..` 없음·`.js`/`.css`만), 첫 스크립트 없으면 throw |
+| ② | 좌석맵 응답이 `no-store` | §5.3 캐시 헤더, `/_q/seat-preload.json` `{v:1,assets}`, `/__seats/warm`, log `preload`, `kind:'list'`, warm 무기록 |
+| ③ | `warmOf` 없음 | 목록·좌석맵·자산 완전성, `listOk:false`·빈 기록 → 무효, 망 흉내 identity → 무효 |
+| ④ | `refetchOf` 없음 | 데운 자산만(같은 열쇠 한 번), warm `invalidReason`의 재전송·미리 받기 규칙, cold/옛 기록 호환 |
+| ⑤ | `cache:'lukewarm'`을 통과시킴 | 모르는 캐시·warm 기록 없음/불완전 무효, 0건·null unknown |
+| ⑥ | `preloadSummary` 없음 | `cache`·`official`·`layout`·`list`·`assets`, `summarizeMode` 칸, `lab.spec.mjs` 회차 기록·결과 파일·보고서 |
+| ⑦ | `one()`에 `// F081P warm` 없음 | warm 페이지 → 제품과 같은 fetch 옵션 → `page.goto(path)`, `arrayBuffer`, `navStart`, CACHE 기본 warm |
+| ⑧ | `createSeatMap` 정적 import | `await import('...seatmap/src/index')`, `new Worker` 유지, 목록에 Worker·좌석맵 청크 없음 |
+| ⑨ | `not.toBe('fail')` | 결과 파일을 쓴 뒤 `not.toBe('unknown')`, fail이어도 보고서·요약 남김 |
+
+- **계획 구현으로 시험을 고치지 않고 통과하는가: 그렇다.** 위 구현 훅을 채우면 ①~⑨가 통과한다. ⑩·⑪은 시험이 아니라 구현 뒤 1회 확인이다. ④의 `invalidReason`은 warm 회차에서 기존 `network` 전송 규칙(`transfer.layout` 필수)을 건너뛰고 `warm` 기록으로 압축을 봐야 정상 warm 회차가 무효로 나오지 않는다(§15에 적힌 대로). cold·`cache` 없음은 기존 규칙 그대로다.
+
+- **동적 불러오기·`typeof` 가드는 정당하다.** `loadPreload()`는 `preload.mjs`가 없을 때만 `null`을 돌려주고, 각 시험이 첫 단언으로 상수·함수의 존재를 확인한다. 숨은 skip이나 단언 약화가 아니고, F-08-1-net의 `net-transfer.test.mjs`가 받은 방식과 같다. 다만 `preload.mjs`가 잘못된 의존을 가져올 때의 `ERR_MODULE_NOT_FOUND` 메시지에도 `preload.mjs`가 들어가 `null`로 삼켜질 수 있어 '함수 없음'으로 보일 수 있다. 그래도 초록불은 아니므로 거짓 통과는 아니고, 구현은 `preload.mjs`를 의존 없는 순수 함수로 둔다(계획 §6.1·§8).
+
+- **F081-16 ①의 새 캐시 계약은 제품 헤더와 맞는다.** 좌석맵 파일 `public, max-age=31536000, immutable`은 `docs/api/openapi.yaml:5316`과 `apps/web/scripts/mock-api.mjs:795`가 같은 값을 쓰고, 해시 자산은 `docs/frontend.md` §2.5(325행)의 `/_next/static/*`·`/_q/assets/*` 값이며, 좌석 화면 HTML `private, no-store`는 같은 표 305행, 목록 `no-cache`는 `docs/devops.md` §6.6(577행)이다. 랩의 `/assets/*`는 제품 `/_next/static/*`의 대역이고 `/index.html`은 좌석 화면 HTML의 대역이다. F081-16 ①은 좌석맵·JS·HTML만 보고, 목록·CSS·Worker는 `F081P ②`가 본다. 두 시험이 합쳐 계약을 덮는다.
+
+- **안티패턴 점검**: skip·only·retry·고정 대기(`waitForTimeout`·`setTimeout`)가 없고, 바깥 네트워크를 부르지 않는다(127.0.0.1 빈 포트 0, `finally`에서 서버·임시 폴더 정리). 0건·null은 `unknown`/무효로 막고, `deepEqual`·정확한 문자열 단언을 쓴다. 서버 시험은 실제 포트를 잠깐 열지만 F-08-1-net의 `server.mjs` 시험과 같은 경계이고, 헤더를 날 바이트로 보려면 필요하다. `// real-time` 예외 표기는 없으나 이 저장소의 선례를 따랐고, 바깥 의존이 없어 불안정 위험은 낮다.
+
+- **⑩·⑪은 정직하게 미실행이다.** 계획 §9의 실행 결과가 `F081P ⑩`·`⑪`을 미실행으로 적고, 그 까닭(구현 전 트리에는 `PEAKET_LAB_CACHE`·미리 받기 창·`cache`/`warm` 기록이 없어 ⑩의 통과 조건을 만들 수 없다)과 사후 조건(⑩: `cache:'warm'`·`official:true`·`warm.complete:true`·`transfer.layout:null`·`refetchedWarm:[]`·`firstPaintMs>0`·`vitals.status:'ready'`·두 모드 파일·`summary.json`·`report.md`; ⑪: `cache:'cold'`·`official:false`·`warm:null`·`transfer.layout` 있음·보고서의 빈 캐시 문구)이 수치로 적혀 있다. 게이트 §10은 cold를 먼저, warm을 마지막에 돌려 `report.md`가 warm으로 남는다 — ⑪의 'warm 뒤에 하지 않는다'와 같다. 구현 뒤 이 순서를 지킨다.
+
+- **조건(구현이 지킬 것, 시험 기대는 바꾸지 않는다)**
+
+| 번호 | 정도 | 지적 | 길 |
+| --- | --- | --- | --- |
+| F081P-TR-01 | 낮음 | `refetchOf`가 같은 열쇠를 한 번만 내는 것과 `warmOf`/`refetchOf`가 `null`·비배열을 빈 기록으로 보는 것이 시험 ③④에만 있고 계획 §15·시험 머리에 없다. 계획 §6.2를 글자대로 읽어 중복을 내거나 `null`에서 던지는 구현은 맞아도 실패한다(거짓 통과 아님). | 시험 고정 때 §15 '시험 이의'에 한 줄로 적고, 구현은 그 꼴을 따른다. |
+| F081P-TR-02 | 낮음 | ⑦은 `one()`의 `// F081P warm` 구간 안에 세 `fetch`가 **글자로** 있어야 한다. 도우미 함수로 빼거나 옵션을 공유 변수로 묶으면 맞는 구현도 실패한다. | 구현은 세 fetch와 리터럴 옵션을 그 구간에 인라인으로 둔다. 실제 실행은 ⑩이 본다. |
+| F081P-TR-03 | 낮음 | ⑧이 동적 가져오기 지정자를 `seatmap/src/index`(작은/큰따옴표)로 고정한다. `@peaket/seatmap`은 `tools/web-checks`에 연결되어 있지 않아 빌드도 안 되므로 현실적으로 이 경로가 맞지만, 백틱·별칭은 실패한다. | 구현은 지금의 상대 경로를 그대로 `await import('../../../../packages/seatmap/src/index')`로 옮긴다. |
+| F081P-TR-04 | 낮음 | ⑥·⑨의 정적 확인이 `one()`·`summary` 변수 이름, `expect(summary.n`, `${name}.json`을 쓰는 `writeFileSync(new URL(...))` 꼴, F081-11/12 시험 이름에 묶여 있다. 회차 변수나 쓰기 꼴을 바꾸면 맞는 구현도 실패한다. | 구현은 그 이름·차례를 유지하고, 결과 파일을 쓴 뒤에 단언한다. |
+| F081P-TR-05 | 낮음(한계) | ⑦·⑧은 정적 확인이라 fetch의 실제 실행과 Vite의 청크 분리를 보지 않는다. ⑩이 그 몫을 맡는다. | ⑩의 통과 조건을 구현 뒤 그대로 돌린다. 실패하면 시험을 고치지 말고 멈춘다. |
+
+- **구현 참고(시험 결함 아님)**: ②의 두 번째 `startSeatsServer`(첫 화면 스크립트 없는 `index.html`)가 반환 전에 실패해야 서버가 새지 않는다. 목록을 `listen` 전에 만들고, 목록이 비면 그 전에 throw한다. 목록은 정적 자산 지도·압축 대상(`packs`)에 넣지 않는다. 기존 F081-16 ②가 `compressions = 2×4`와 `encoded` 키 넷을 고정한다.
+
+- **구현 시작 여부: 시작할 수 있다.** 시험 기대를 바꾸는 지적이 없고, TR-01은 계획 §15의 기록 한 줄, TR-02~05는 구현이 지킬 꼴이다. 구현 담당은 시험 파일을 고치지 않고, 시험이 정본과 어긋나 보이면 `### 시험 이의`에 적고 멈춘다. ⑩·⑪은 구현 뒤 계획 §10 순서(cold → warm)로 돌린다.
 
 ### 시험 이의
 
@@ -338,5 +384,6 @@
 | --- | --- | --- | --- | --- |
 | plan | ses_d9b630994ffeSA10b8N8bRoRlG | deepseek-v4.1-flash | 2026-12-11T19:20+09:00 | 2026-12-11T19:50+09:00 |
 | test | ses_d9b4fc266ffecxOSvmdBSw9uGL | deepseek-v4.1-flash | 2026-12-11T19:30+09:00 | 2026-12-11T19:55+09:00 |
+| review | ses_d9b3de52dffeqkUSi1blXfe3G2 | deepseek-v4.1-flash | 2026-12-11T20:00+09:00 | 2026-12-11T20:15+09:00 |
 
 - 계획·시험·시험 리뷰·구현·기록만 한다. B등급이라 구현 뒤 코드 리뷰는 하지 않는다(ADR-0372). 기록 R·`BUILD_ORDER`·장부·다음 트레인은 기록 담당·감독 몫이다.
