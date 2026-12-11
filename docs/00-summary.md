@@ -1003,6 +1003,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - F-01-11-kindfix(R-1014) — kind 지표 e2e가 admission controller 지표 Service를 라벨+포트로 고르고 0/2개 이상이면 exit 2로 멈추게 고친 시험만 묶음을 기록했으며, ③ 실제 kind 증거는 Docker 잠금으로 후속이다.
 - F-07-16-apply-check 기록 — R-1015, F-07-16 `완료`, PROGRESS·BUILD_ORDER·v1-scope·lane6·계획·정합 점검 표
 - F-06-1-D4 기록 — R-1016, F-06-1 `일부 완료` 그대로(D4만 닫고 D2·D3·T4 남음), PROGRESS·BUILD_ORDER·lane6·계획·정합 점검 표.
+- FIX-train-a-ci(R-1017) — tools-check 셋을 시험 기대와 복구 절차로 닫고(정책·워크플로 불변), A-list 세 묶음과 결합 열차를 기록했으며 남은 것은 결합 열차 CI 첫 115분 실행이다.
 
 ## 5. [충돌] 결정 결과
 

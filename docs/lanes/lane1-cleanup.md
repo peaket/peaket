@@ -431,3 +431,7 @@
 
 - 고침·기록: `tools/local/e2e/kyverno-metrics.e2e.mjs`가 `metrics`가 든 포트의 첫 Service(`found[0]`)를 골라 background controller의 `/metrics`를 읽던 시험 결함을, 제품 스크레이프(`deploy/platform/observability/prometheus/scrape-kyverno.yaml:16-22`)와 같은 라벨 `app.kubernetes.io/component=admission-controller`+포트 `metrics-port`로 정확히 하나 고르게 바꿨다. 후보가 0개 또는 2개 이상이면 `/metrics`를 읽기 전에 exit 2로 멈추고 다른 컨트롤러로 폴백하지 않는다(`F0111K ①`·`②` fixture 통과). 계획 `docs/review/plans/F-01-11-kindfix.md`, R-1014.
 - 후속(남은 것): `F0111K ③` 실제 kind 증거(지표 Service 넷을 지우지 않고 `kyverno-svc-metrics:metrics-port` 선택·`F0111K ③ 통과`, exit 0)는 Docker 잠금(`lane-measure-f08` 측정)으로 미실행이다. CI kind 창 또는 측정이 끝난 뒤 `lane-f0111-kindfix` 잠금과 전용 클러스터로 계획 §7 명령을 돌린다. 그 증거 전까지 `F0111K ③`은 미완이고 F-01-11은 `일부 완료`다.
+
+## FIX-train-a-ci(2026-12-11, 기록)
+
+- F-09-8 복구 절차 닫힘: `docs/runbooks/F-09-8-kind-nightly-recovery.md` §6에 ci-kind 마지막 f028 단계(`PEAKET_CLUSTER=lane-obs-f028 node tools/local/cluster.mjs f028` → `f028-leader-swap.e2e.mjs` → 같은 이름 `down`)를, §7에 115분 상한(30분 f028 포함)을 넣어 `INF-010 ①`을 닫았다(`FIXA ②` 5/5). `INF-010 ②`는 클러스터 이름을 `freeze-f098`·`lane-obs-f028` 둘만 받고 f028 줄은 전용 이름을 강제한다. 남은 것: 결합 열차 CI 첫 115분 실행(f028 4/4·실제 시간)이고, 그 전까지 F-09-8은 `일부 완료` 그대로다.

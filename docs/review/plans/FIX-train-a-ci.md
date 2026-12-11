@@ -267,3 +267,7 @@ Batch: FIX-train-a-ci
 4. **analytics 흔들림은 넣지 않는다.** 같은 CI의 `node / node`에서 F-04-3 analytics-ingest 시간 초과가 났고 rerun은 통과했다. 이 고침은 코드·시험·시간 한도를 건드리지 않는다. 기록에 흔들림으로 남기고, 다시 나오면 그때 로그·시험 이름을 붙여 별도 고침으로 뺀다.
 5. **결합 열차 순서(추천: 고침 → A-list 다시 쌓기 → R-1017 → 한 번 푸시).** A-list의 R-1014~R-1016을 살리고 R-1017을 그 뒤에 둔다. 기록을 먼저 쓰면 PROGRESS 충돌이 난다. 결합 머리에서 roles-check가 네 묶음을 모두 통과하는지 확인한 뒤 푸시한다.
 6. **데모 단계는 그 뒤.** 이 고침은 정적 tools-check만 닫는다. 결합 열차 CI가 초록이 된 뒤 데모 단계로 넘어간다. kind 잡이 켜져 있으면 첫 115분 실행에서 f028 4/4와 실제 시간을 확인해야 한다(R-1009의 남은 것).
+
+## 기록
+
+- **R-1017**(2026-12-11, record, deepseek-v4.1-flash, `ses_d9cec9ebcffed74CFa1UxU4aBc`): train A CI `48685162643` tools-check 셋을 `FIXA ①~③`(7/7·5/5·13/13)으로 닫고, A-list 세 묶음 위로 다시 쌓아 결합 열차 `train/combined-2026-12-11`(19커밋)을 세웠다. `docs/PROGRESS.md` R-1017(39,712바이트, R-1009를 `docs/progress-archive.md` §6.19로 옮김), `docs/BUILD_ORDER.md` F-02-8·F-09-8 비고(상태 불변), `docs/lanes/lane6-cleanup.md`·`lane1-cleanup.md` 닫힘, `docs/review/consistency-review.md`·`docs/00-summary.md` §4는 `node tools/ci/records.mjs`가 채웠다. 게이트: `records --check` 0·doc-check 오류 0·`roles-check --base origin/develop --head HEAD` 통과(FIX-train-a-ci 역할 다섯과 A-list 세 묶음·열차 기록)·`release-scope --check` 0·`git diff --check` 0. 남은 것: 결합 열차 CI 첫 실행, 그 가운데 첫 115분 kind 실행에서 f028 4/4와 실제 시간을 확인해 다음 기록에 남긴다.
