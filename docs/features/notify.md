@@ -519,7 +519,7 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 
 - `notification_inbox`에 `id`·`account_id`·`logical_key`·`kind`·`category`·`target_ref`·`vars`·`template_version`·`created_at`·`read_at`을 둔다. `(account_id, logical_key)`가 유일이다.
 - `logical_key`는 채널을 뺀 키다(예 `BOOKING_CONFIRMED:{orderId}:CONFIRMED:{accountId}`). 같은 알림이 이메일·푸시·문자로 여러 번 가도 항목은 하나이고, 다시 보내기(§4.10.1)도 새 항목을 만들지 않는다.
-- 알림 intake가 `notification_dedup`·`notification_job`과 **같은 트랜잭션**에서 한 행을 넣는다. 그래서 알림이 실제로 나가지 못해도(모든 채널 DEAD) 알림함에는 남는다. 알림함 쓰기가 실패하면 그 알림 자체를 적재하지 않고 재시도한다.
+- 알림함 행은 **첫 발송 시도**에 만든다. 첫 시도가 적재와 같은 순간인 알림(지금 보내는 알림)은 지금처럼 intake가 `notification_dedup`·`notification_job`과 **같은 트랜잭션**에서 넣는다. 시각을 미리 잡아 둔 안내(작업의 `next_attempt_at`이 적재 시각보다 뒤)는 적재할 때 넣지 않고, 워커가 보내기 직전 재확인·억제 검사를 통과한 뒤 채널 전송기로 넘기기 직전에 넣는다. 그래서 슬롯 전에는 알림함에 보이지 않고, 사전 재확인이 거절해 보내지 않은 안내(`EXPIRED`)는 행을 남기지 않는다. 행의 `created_at`은 행을 만든 때(첫 시도 시각)다. 알림함 쓰기가 실패하면 그 적재(또는 그 발송 시도)를 실패로 보고 재시도하며, 같은 논리 알림의 재시도·다른 채널은 `(account_id, logical_key)` 유일 제약으로 행을 늘리지 않는다. 알림이 실제로 나가지 못해도(모든 채널 DEAD) 첫 시도가 있었으면 알림함에는 남는다.
 - `vars`는 §12의 허용 목록만 갖고, 본문·이메일·전화번호·판매자 정보는 넣지 않는다. 제목·본문은 **읽을 때** 템플릿과 catalog로 만든다. 템플릿 판이 코드에 없으면 지금 판으로 그리고 `notify_template_fallback_total`을 올린다.
 - 보존은 1년 [가정]이고 `created_at` 기준 묶음 삭제다. 탈퇴하면 바로 지우고, 계정 병합 때 대표 계정으로 옮기며 `logical_key`가 겹치면 하나만 남긴다(둘 중 하나라도 읽었으면 읽음).
 - 분류(`category`)는 `BOOKING`·`PAYMENT`·`CANCEL_REFUND`·`TRANSFER`·`ENTRY`·`SUPPORT`·`SECURITY`·`EVENT_ALERT`·`AD`다. 화면의 필터가 이 값을 쓴다.
@@ -550,7 +550,7 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 
 - 알림함 쓰기 실패는 그 알림 적재 실패로 보고 재시도한다. 읽음 API 실패는 화면에서 되돌리고 다시 시도한다.
 - 지표: `notify_inbox_write_failures_total`, `notify_inbox_items_total{category}`, `notify_inbox_read_total`, `notify_inbox_unread_ratio`(계정별이 아니라 전체 분포만). 계정·주문·전화번호 라벨은 쓰지 않는다.
-- 시험은 N-T33(알림함 데이터·API·읽음·병합·보존), N-T34(화면·접근성·딥링크·배지)다.
+- 시험은 N-T33(알림함 데이터·API·읽음·병합·보존), N-T34(화면·접근성·딥링크·배지)다. 예약 안내의 행 시점은 F061D ①~③(단위, `services/core-svc/test/notify-intake-inbox.test.ts`)이 본다.
 
 ### 4.12 알림 템플릿 제작·심사·활성(추천 적용 2026-11-26, ADR-0391)
 
@@ -738,8 +738,9 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 - **채널**: 이메일과 문자(SMS). 웹 푸시·알림톡은 이 슬라이스에서 만들지 않는다(Solapi 템플릿 없이도 동작하게).
 - **중복 키**: `WALLET_OPEN_REMINDER:{eventId}:{slot}:{accountId}:{channel}`, slot은 `D-1`·`DAY`·`24H`. 같은 슬롯이 다시 와도 한 번이다.
 - **보내기 직전 재확인**: 워커가 `WalletReminderGuard`로 회차 상태·시작 시각·현재 보유자·티켓 상태·키 등록(24H)을 다시 본다. 깨졌으면 보내지 않고 `EXPIRED`로 끝내며 `notify_suppressed_total{reason}`에 사유를 더한다. 연기·취소 뒤 새 일정은 생산자가 다음 바퀴에 새 작업으로 만든다. 슬롯 시각을 지금 일정으로 다시 계산해 작업과 견주는 것은 첫 시도에서만 한다. 메일·문자 전송이나 재확인 조회가 일시 실패해 다시 집힌 작업은 자기 재시도 시각 때문에 일정이 바뀐 것으로 보지 않고, 회차 상태·시작 시각·보유자·티켓 상태·키만 다시 본다(ADR-0438 결정 7, §12 N-T19의 재시도, 계획 docs/review/plans/F-06-1-int.md §1.2).
+- **알림함 행 시점**: 예약 안내의 알림함 행은 적재할 때가 아니라 첫 발송 시도에 만든다(§4.11). 슬롯 전에는 알림함에 보이지 않고, 가드가 `EXPIRED`로 끝낸 안내는 행을 남기지 않는다. 이 묶음의 시험은 F061D ①~③(`services/core-svc/test/notify-intake-inbox.test.ts`)이다.
 - **계약**: ticket-svc `TicketService.ListWalletReminderCandidates`(event_id·cursor·limit → candidates·next_cursor). 응답에 이메일·전화번호·결제자·좌석·금액을 싣지 않는다. 부르는 쪽은 core-svc만이다(proto README 호출자 허용 표).
-- **시험**: N-T19 ⑳~㉙. 실제 PostgreSQL(core·ticket DB)·gRPC 왕복과 재시도(㉕~㉘)는 core-svc 통합 시험 `test-int/notify-wallet-reminder.int.test.ts`가 본다.
+- **시험**: N-T19 ⑳~㉙. 실제 PostgreSQL(core·ticket DB)·gRPC 왕복과 재시도(㉕~㉘)는 core-svc 통합 시험 `test-int/notify-wallet-reminder.int.test.ts`가 본다. 알림함 행 시점은 F061D ①~③(`services/core-svc/test/notify-intake-inbox.test.ts`)이다.
 - **남는 것**: 실제 SES·Solapi 발송과 키는 F-06-6·F-06-9, 알림톡·웹 푸시는 뒤 슬라이스다.
 
 ## 5. 대기실 오픈 안내 대량 발송(추천 적용 2026-10-30)
