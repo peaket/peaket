@@ -47,7 +47,6 @@ export interface BranchSignal {
 
 export interface ScanOptions {
   readonly env?: Env;
-  readonly fetch?: typeof fetch;
   readonly now?: () => number;
   /** 시험에서 GitHub·Pushgateway 클라이언트를 바꿔 끼운다 */
   readonly github?: ExternalHttpClient;
@@ -208,9 +207,8 @@ export async function scan(options: ScanOptions = {}): Promise<void> {
   const config = parseConfig(env);
   const nowMs = (options.now ?? Date.now)();
   const nowSec = Math.floor(nowMs / 1000);
-  const doFetch = options.fetch ?? fetch;
-  const github = options.github ?? createExternalHttpClient({ provider: 'github', baseUrl: GITHUB_BASE, timeoutCapMs: GITHUB_TIMEOUT_MS, fetch: doFetch });
-  const push = options.pushgateway ?? createExternalHttpClient({ provider: 'pushgateway', baseUrl: config.pushgateway, timeoutCapMs: PUSH_TIMEOUT_MS, fetch: doFetch });
+  const github = options.github ?? createExternalHttpClient({ provider: 'github', baseUrl: GITHUB_BASE, timeoutCapMs: GITHUB_TIMEOUT_MS });
+  const push = options.pushgateway ?? createExternalHttpClient({ provider: 'pushgateway', baseUrl: config.pushgateway, timeoutCapMs: PUSH_TIMEOUT_MS });
   for (const repo of config.repos) {
     const [, name = ''] = repo.split('/');
     const owner = repo.slice(0, repo.length - name.length - 1);

@@ -29,6 +29,7 @@ const EXPECTED = [
   { file: 'alert-hygiene-report.yaml', cronJob: 'alert-hygiene-report', container: 'alert-hygiene-report' },
   { file: 'security-log-scan.yaml', cronJob: 'waf-log-scan', container: 'waf-log-scan' },
   { file: 'security-log-scan.yaml', cronJob: 'cloudtrail-audit-scan', container: 'cloudtrail-audit-scan' },
+  { file: 'ci-signal-scan.yaml', cronJob: 'ci-signal-scan', container: 'ci-signal-scan' },
 ];
 
 let cached;
@@ -95,7 +96,7 @@ function imageRepository(image) {
     .split(':')[0];
 }
 
-test('FIX-OTEL-CRON ① 텔레메트리를 켜는 CronJob 컨테이너는 다섯 파일 여섯 개다', () => {
+test('FIX-OTEL-CRON ① 텔레메트리를 켜는 CronJob 컨테이너는 여섯 파일 일곱 개다', () => {
   const found = scan();
   const expected = EXPECTED.map((item) => `${item.file} / ${item.cronJob} / ${item.container}`).sort();
   assert.deepEqual(
@@ -105,17 +106,17 @@ test('FIX-OTEL-CRON ① 텔레메트리를 켜는 CronJob 컨테이너는 다섯
   );
   assert.equal(
     new Set(found.map((item) => item.file)).size,
-    5,
-    `텔레메트리 컨테이너가 있는 파일이 다섯이 아니다: ${[...new Set(found.map((item) => item.file))].join(', ')}`,
+    6,
+    `텔레메트리 컨테이너가 있는 파일이 여섯이 아니다: ${[...new Set(found.map((item) => item.file))].join(', ')}`,
   );
   assert.equal(
     new Set(found.map((item) => item.cronJob)).size,
-    6,
-    `텔레메트리 CronJob이 여섯이 아니다: ${[...new Set(found.map((item) => item.cronJob))].join(', ')}`,
+    7,
+    `텔레메트리 CronJob이 일곱이 아니다: ${[...new Set(found.map((item) => item.cronJob))].join(', ')}`,
   );
 });
 
-test('FIX-OTEL-CRON ② 여섯 컨테이너 모두 OTEL_SERVICE_NAME을 갖는다', () => {
+test('FIX-OTEL-CRON ② 일곱 컨테이너 모두 OTEL_SERVICE_NAME을 갖는다', () => {
   const found = requireScope();
   const missing = found
     .filter((item) => entriesNamed(item.container, ENV_NAME).length === 0)
