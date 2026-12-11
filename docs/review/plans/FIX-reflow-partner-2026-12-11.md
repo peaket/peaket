@@ -94,3 +94,13 @@ cd packages/ds && node --test         # 75
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9a6aa71affeQFEqlqKCKslj6S | deepseek-v4.1-flash | 2026-12-11T23:50:32+09:00 | 2026-12-11T23:50:32+09:00 |
+| test | ses_d9a69d546ffeGOyU5pGYMjMiX4 | deepseek-v4.1-flash | 2026-12-11T23:51:49+09:00 | 2026-12-11T23:51:49+09:00 |
+| review | ses_d9a68da01ffehvnC827X3R2QhL | deepseek-v4.1-flash | 2026-12-11T23:52:45+09:00 | 2026-12-11T23:52:45+09:00 |
+
+## 리뷰
+
+- **RV-01(고침·고정)**: `keyboard.spec.mjs`의 `measureBands`가 `page.evaluate` 안에서 모듈 상수 `BAND_GAP`을 그대로 참조해 브라우저 쪽에서 `ReferenceError`가 났다(T2가 빨강). `page.evaluate((bandGap) => …, BAND_GAP)`으로 인자를 넘겨 고쳤고, 같은 화면에서 다시 12/12를 확인했다. 이 결함은 시험 쪽 실수이며 제품과 무관하다.
+- **RV-02(근거)**: `LiveWizard`의 ref를 넣기 전 빌드에서 `/events/new`의 T2가 firefox·chromium 모두 빨강이었다. 새 조건(띠 여백 ≥ 높이+offset)이 실제로 여백 없는 막대를 잡는다는 증거다. ref를 넣은 빌드에서는 12/12다.
+- **RV-03(범위)**: `BAND_GAP=24`는 화면 끝에서 24px 안쪽에 띄운 막대만 띠로 넓힌다. 옆 패널(`top`이 24px 밖)·소비자 웹 배너 점(`bottom-3`이지만 폭이 화면 절반 미만)은 기존 폭·위치 조건에서 걸러진다. 파트너에서 24px 안쪽 하단 막대는 마법사 실행 막대 하나뿐임을 소스로 확인했다.
+- **RV-04(범위 밖)**: 부분 가림(띠와 12px 겹침)은 `obscuredFocusFindings`가 완전 가림만 보므로 keyboard 시험은 통과시킨다. 이 묶음은 제품 여백을 높이+띄운 값으로 잡아 부분 겹침도 없애지만, 시험 판정 자체를 부분 가림까지 넓히는 일은 다음 몫으로 남긴다.
+- **RV-05(통과)**: 구현 뒤 마법사 세 화면 keyboard·insets firefox·chromium 12/12, `reflow/rules.test.mjs`와 `partner-pages.test.mjs` 19/19, 파트너 `node --test` 415/415, ds 75/75, typecheck·lint 통과를 확인했다. 시험을 고정한다.
