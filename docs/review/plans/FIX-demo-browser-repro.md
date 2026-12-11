@@ -184,6 +184,7 @@ node tools/local/demo.mjs seed
 | test | ses_d9b936302ffeMOUDz3Okk5yPCy | deepseek-v4.1-flash | 2026-12-11T18:26+09:00 | 2026-12-11T18:36+09:00 |
 | review | ses_d9b88630fffej8R8uTRQB5GOdk | deepseek-v4.1-flash | 2026-12-11T18:42+09:00 | 2026-12-11T19:00+09:00 |
 | test | ses_d9b936302ffeMOUDz3Okk5yPCy | deepseek-v4.1-flash | 2026-12-11T18:46+09:00 | 2026-12-11T18:49+09:00 |
+| impl | ses_d9b7496ebffe1CbagoWLAZxulB | deepseek-v4.1-flash | 2026-12-11T19:01+09:00 | 2026-12-11T19:04+09:00 |
 
 - 시험·시험 리뷰·구현·기록 담당은 시작할 때 자기 줄을 더한다. 세션 ID는 실제 값을 쓰고, 시각은 오프셋을 단 ISO 8601로 적는다.
 - B 묶음이라 시험 리뷰 뒤 구현하고, 구현 리뷰·검증 줄은 만들지 않는다.
@@ -297,6 +298,30 @@ node tools/local/demo.mjs seed
 ## 13. 시험 결과
 
 구현 담당이 고정된 시험을 통과한 뒤 채운다. `FIXDBR ①~④` 통과 수, `node --test "deploy/gateways/test/*.test.mjs"`·`packages/config/headers/headers.test.mjs`·`pnpm lint`·`doc-check` 결과, 바뀐 파일이 `tools/local/demo-objects.mjs` 하나인지(`git diff --stat`), 데모 잠금 때문에 kind/브라우저를 못 했으면 **미실행**과 까닭을 적는다.
+
+**실측(2026-12-11, Windows·Node 24.18.0, 구현 커밋 직전 작업 트리·기반 `3a0ae3045`):**
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test tools/local/demo-objects.test.mjs` | **28/28 통과**(`FIXDBR ①~④` 넷 다 초록, 고정된 `DS-04` 포함) |
+| `node --test "deploy/gateways/test/*.test.mjs"` | **136/136 통과**(운영 정의 회귀 가드, 시험 파일 고치지 않음) |
+| `node --test packages/config/headers/headers.test.mjs` | **11/11 통과**(CSP 정본, 시험 파일 고치지 않음) |
+| `node --check tools/local/demo-objects.mjs` | 통과 |
+| `corepack pnpm lint` | 통과(exit 0) |
+| `python -I -X utf8 tools/doc-check/check_all.py` | **오류 0**(경고 23은 이 묶음 밖의 기존 경로·API·mermaid 경고) |
+| `git diff --check` | 깨끗함 |
+| `git diff --stat` | `tools/local/demo-objects.mjs` 하나(+48/−15) |
+
+- **kind·브라우저 확인은 미실행**이다. 데모 잠금(Docker·kind)이 다른 세션에 있어 `node tools/local/demo.mjs up`·`seed`와 §8의 브라우저 확인을 시작하지 못했다. 새 `demo`를 기본 포트(18441~18445)로 올린 뒤 §8 1~6(웹 `PEAKET_CSP_ORIGINS`·응답 CSP `connect-src`·gw-ops 두 정책·프리플라이트·JWT/CSRF 유지·브라우저 화면)을 확인하는 일은 **합치기 뒤로 미룬다**. 이 묶음은 라이브 데모·브라우저 동작을 주장하지 않으며, 새 `demo` 한 번이 그 증거다.
+- `roles-check`는 구현 커밋 직전 `impl`·`record`가 남아 실패하는 것이 정상이다(§7).
+
+## 구현
+
+- `tools/local/demo-objects.mjs`만 바꿨다(§4.1·§4.2, `git diff --stat` +48/−15). 시험 파일·`deploy/gateways/**`·`deploy/envs/**`·`packages/**`·`apps/**`·제품 코드는 건드리지 않았다.
+- `demoPortEnvOverrides()`: `web.PEAKET_CSP_ORIGINS`를 항상 `demoOrigins(ports)`에서 먼저 만들고, 기본 포트(`ports.www === DEMO_GATEWAY_PORTS.www`)에는 `{ web }`만 돌려준다. 그래서 `cluster.mjs demo`가 기본 포트에서도 웹 Deployment에 포트 붙은 출처를 넣고, 포트 없는 `PROD_ORIGINS`로 떨어지지 않는다. 비기본 포트의 기존 여섯 키 오버레이는 키 이름·값 그대로다(나머지 워크로드 롤아웃은 늘리지 않는다).
+- `demoGatewayObjects()`: 사본을 만든 뒤 `demoOpsRouteEdgeException()`이 이름이 `gw-ops-api-edge`·`gw-ops-public-edge`인 `EnvoyExtensionPolicy` 사본의 모든 ValueRef `filterContext`에서 `requireOriginVerify`만 `false`로 바꾸고 `opsAllowedIpsEnv`만 지운다. `originVerify`(끝단 머리 지우기)·`checkTyp`·토큰/리프레시 쿠키·`refreshPath`·`csrfOrigin`은 남기고, `gw-ops-edge`·`demo-console-edge`·`deploy/gateways` 원본·공통 Lua·JWT·CSRF·CORS는 건드리지 않았다. 정책이나 `filterContext`를 못 찾으면 던져, 운영 정의의 이름·모양이 바뀌면 데모가 조용히 예외를 잃지 않는다(fail-loud).
+- `demoConsoleEdge()` 주석은 API 라우트 정책을 "그대로 둔다"에서 "`demoOpsRouteEdgeException`이 같은 방식으로 기존 라우트 정책 사본만 푼다"로 맞췄다(객체 값은 그대로).
+- **미실행·넘김**: kind/브라우저 확인은 데모 잠금 때문에 하지 않았다. 기록 R에는 "기본 포트 새 `demo`·브라우저 확인은 잠금 뒤"로 남긴다(§8).
 
 ## 14. 위험과 대응
 

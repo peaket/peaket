@@ -61,11 +61,25 @@ const baseOrigins = (ports = demoGatewayPorts()) =>
 /**
  * `deploy/envs/local/demo/*.yaml`의 출처 환경 값은 18441~18445로 적혀 있다. 다른 kind 클러스터가 그 포트를
  * 쓰고 있어 시작 포트를 옮기면(예: 19441) WebAuthn Origin·CSRF 검사가 브라우저 출처와 어긋난다.
- * 그때만 워크로드별로 덮어쓸 환경 값을 돌려준다(기본 포트면 빈 객체). 값은 demoOrigins와 같은 포트 붙은 출처다.
+ * 그때만 워크로드별로 덮어쓸 환경 값을 돌려준다. 값은 demoOrigins와 같은 포트 붙은 출처다.
+ * 다만 웹 CSP는 기본 포트에서도 이 함수가 정한다(값이 없으면 포트 없는 PROD_ORIGINS로 떨어져 포트 붙은 API 출처를 막는다).
  */
 export function demoPortEnvOverrides(ports = demoGatewayPorts()) {
-  if (ports.www === DEMO_GATEWAY_PORTS.www) return {};
   const o = demoOrigins(ports);
+  // 소비자 웹의 CSP connect-src는 요청마다 이 값으로 만든다(포트 없는 기본값이면 브라우저가 API 출처를 막는다)
+  const web = {
+    PEAKET_CSP_ORIGINS: JSON.stringify({
+      api: o.api,
+      queue: o.queue,
+      queueFiles: o['queue-files'],
+      partnerApi: o['partner-api'],
+      opsApi: o['ops-api'],
+      scannerApi: o['scanner-api'],
+      apiWs: o.api.replace('https://', 'wss://'),
+    }),
+  };
+  // 기본 포트 데모는 웹 CSP만 덮는다. 나머지 워크로드 환경 값은 YAML에 이미 같은 포트로 적혀 있어 롤아웃을 늘리지 않는다
+  if (ports.www === DEMO_GATEWAY_PORTS.www) return { web };
   return {
     'core-svc': { PEAKET_IMAGE_BASE_URL: o.www },
     'identity-svc': {
@@ -79,18 +93,7 @@ export function demoPortEnvOverrides(ports = demoGatewayPorts()) {
     'ticket-svc': { PEAKET_PUBLIC_ORIGIN: o['scanner-api'], PEAKET_SCANNER_PWA_ORIGIN: o.scanner },
     // 관제 콘솔은 이미지 ENV의 18444·18445를 런타임 값으로 덮는다(서버가 시작할 때 읽는다)
     'console-host': { PEAKET_OPS_API_ORIGIN: o['ops-api'], PEAKET_SCANNER_ORIGIN: o.scanner },
-    // 소비자 웹의 CSP connect-src는 요청마다 이 값으로 만든다(포트 없는 기본값이면 브라우저가 19441 API를 막는다)
-    web: {
-      PEAKET_CSP_ORIGINS: JSON.stringify({
-        api: o.api,
-        queue: o.queue,
-        queueFiles: o['queue-files'],
-        partnerApi: o['partner-api'],
-        opsApi: o['ops-api'],
-        scannerApi: o['scanner-api'],
-        apiWs: o.api.replace('https://', 'wss://'),
-      }),
-    },
+    web,
   };
 }
 
@@ -673,6 +676,7 @@ const DEMO_SKIPPED_ROUTES = new Set(['gw-fan-telemetry']);
  * ③ 앱 리스너 둘(console·scanner)과 그 라우트, 대기실 라우트 셋
  * ④ trust 네임스페이스 ReferenceGrant(게이트웨이가 gRPC 백엔드를 가리키지 않아도, 정리·확인용으로 여섯을 맞춘다)
  * ⑤ 백엔드가 없는 객체를 뺀다: otel·observability 네임스페이스 객체, 텔레메트리 입구 라우트와 그 라우트만 겨눈 정책
+ * ⑥ 관제 API 라우트 정책 둘(gw-ops-api-edge·gw-ops-public-edge)의 원본 확인 필수·허용 IP만 끈다(브라우저는 원본 확인 머리를 못 보낸다)
  * 대역 백엔드(gateway-echo)와 localGatewayObjects는 쓰지 않는다(DS-03).
  * @param {Array<Record<string, any>>} objects deploy/gateways의 객체
  * @param {Record<string, string>} [origins] demoOrigins() 결과
@@ -740,8 +744,36 @@ export function demoGatewayObjects(objects, origins = demoOrigins()) {
   );
   // 추가 검증(/queue/{id}/verify)은 소비자 웹 화면이다. 대기실 정규식에 들지 않게 따로 웹 앱 서버로 보낸다
   out.push(appRoute('demo-queue-verify', 'gw-queue', 'queue', DEMO_HOSTS.queue, 'web', 3000, [{ type: 'RegularExpression', value: '^/(?:en|ja|zh)/(?:queue|events)/[^/]+/verify/?$|^/(?:queue|events)/[^/]+/verify/?$' }]));
+  // 브라우저는 원본 확인 머리를 못 보내므로 로컬 데모의 관제 API 라우트 정책 둘만 예외로 푼다(게이트웨이 정책은 그대로)
+  demoOpsRouteEdgeException(out);
   // 데모에서만 필요한 출처는 공용 deploy/gateways에 두지 않고 여기서 더한다(리뷰 RV-01). gw-fan 정책만 넓힌다
   return demoOriginSecurityPatch(out, origins);
+}
+
+/** 로컬 데모에서 원본 확인 필수·허용 IP 예외를 받는 gw-ops 라우트 정책(deploy/gateways 원본 이름) */
+const DEMO_OPS_ROUTE_EDGE_POLICIES = ['gw-ops-api-edge', 'gw-ops-public-edge'];
+
+/**
+ * 로컬 데모 관제 API 라우트의 원본 확인 예외. 브라우저의 프리플라이트·API 요청에는 `x-peaket-origin-verify`도
+ * `CloudFront-Viewer-Address`(끝단 신호 머리)도 없어, 공통 Lua가 `requireOriginVerify: true`·허용 IP 검사에서 403으로 끝낸다.
+ * 기존 라우트 정책 사본의 `filterContext`에서 그 둘만 끄고, `originVerify`(끝단 머리 지우기)·토큰/리프레시 쿠키·
+ * `checkTyp`·`csrfOrigin`·JWT·CSRF·CORS는 그대로 둔다. 새 정책을 더하지 않는 까닭: Envoy Gateway v1.10은 한 대상에
+ * EnvoyExtensionPolicy 하나만 붙여, 같은 라우트의 새 정책은 `Conflicted`로 채택되지 않는다. 운영·클라우드에는 없다.
+ * @param {Array<Record<string, any>>} defs demoGatewayObjects가 만든 사본
+ */
+function demoOpsRouteEdgeException(defs) {
+  for (const name of DEMO_OPS_ROUTE_EDGE_POLICIES) {
+    const policy = defs.find((o) => o.kind === 'EnvoyExtensionPolicy' && o.metadata?.name === name);
+    if (!policy) throw new Error(`데모 오버레이: EnvoyExtensionPolicy ${name}가 deploy/gateways에 없다`);
+    const contexts = (policy.spec?.lua ?? []).filter((l) => l.type === 'ValueRef').map((l) => l.filterContext);
+    if (contexts.length === 0 || contexts.some((c) => !c || typeof c !== 'object')) {
+      throw new Error(`데모 오버레이: ${name}의 ValueRef filterContext가 없다`);
+    }
+    for (const c of contexts) {
+      c.requireOriginVerify = false;
+      delete c.opsAllowedIpsEnv;
+    }
+  }
 }
 
 /** 게이트웨이 다섯이 가리킬 수 있게 trust 네임스페이스 Service를 허락한다 */
@@ -764,7 +796,8 @@ function referenceGrant(namespace) {
 /**
  * 로컬 데모 콘솔 문서 라우트의 원본 확인·허용 IP 예외. gw-ops 게이트웨이 정책은 `requireOriginVerify: true`라
  * 브라우저가 콘솔 문서를 열 때 403이 난다(2026-11-21 리뷰 반영에서 확인). 화면은 정적 콘솔 호스트라 예외로 두고,
- * API 라우트(gw-ops-api·gw-ops-public)의 정책은 그대로 둔다. 운영·클라우드에는 이 객체가 없다.
+ * API 라우트(gw-ops-api·gw-ops-public)는 demoOpsRouteEdgeException이 같은 방식으로 기존 라우트 정책 사본만 푼다.
+ * 운영·클라우드에는 이 객체가 없다.
  */
 function demoConsoleEdge() {
   return {
