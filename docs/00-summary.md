@@ -1001,6 +1001,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-1006 FIX-test-infra — 포트 0 제어·iac-check Sid·migration-check 정규식 고침을 PROGRESS·BUILD_ORDER·lane2·lane6·계획에 기록했다.
 - R-1009 F-02-8-kyverno — Kyverno 다섯째 정책·이미지 UPDATE 범위·CI kind f028과 ASVS 13.2.2 적용을 PROGRESS·BUILD_ORDER·lane6·장부·계획에 기록했다.
 - F-07-16-apply-check 기록 — R-1015, F-07-16 `완료`, PROGRESS·BUILD_ORDER·v1-scope·lane6·계획·정합 점검 표
+- F-06-1-D4 기록 — R-1016, F-06-1 `일부 완료` 그대로(D4만 닫고 D2·D3·T4 남음), PROGRESS·BUILD_ORDER·lane6·계획·정합 점검 표.
 
 ## 5. [충돌] 결정 결과
 
