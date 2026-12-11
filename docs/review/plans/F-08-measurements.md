@@ -311,8 +311,9 @@
 | doc | ses_d9e1e6a5fffeKkfm3seNiFtYl7 | deepseek-v4.1-flash | 2026-12-11T06:30+09:00 | 2026-12-11T07:45+09:00 |
 | review | ses_d9de82701ffeWe5d0ExLEBQl9D | deepseek-v4.1-flash | 2026-12-11T07:37+09:00 | 2026-12-11T07:47+09:00 |
 | doc | ses_d9dbda525ffeR3Xrbfv63If7B6 | deepseek-v4.1-flash | 2026-12-11T08:17+09:00 | 2026-12-11T11:45+09:00 |
+| review | ses_d9cf87892ffejEDPIAnPY39o7e | deepseek-v4.1-flash | 2026-12-11T12:00+09:00 | 2026-12-11T12:12+09:00 |
 
-- `plan`은 계획 커밋 `b20a5d3ea`를 썼다. 첫 `doc`은 T1 확인 뒤 첫 공식 측정(F-08-1 T2·F-05-9 T2)과 첫 문서 묶음을 맡았다. `review`는 그 묶음의 값·판정·증거를 대조했다. 두 번째 `doc`(2026-12-11 08:17~11:45)은 R-1013 도구 위에서 F-04-8 10회 드릴·30분 S4 2회·F-05-9 O-T40 3회 재측정을 하고 이 절을 썼다. 두 번째 `review`가 이어서 이 묶음을 본다. 기록(record) 역할은 이 표에 넣지 않는다.
+- `plan`은 계획 커밋 `b20a5d3ea`를 썼다. 첫 `doc`은 T1 확인 뒤 첫 공식 측정(F-08-1 T2·F-05-9 T2)과 첫 문서 묶음을 맡았다. `review`는 그 묶음의 값·판정·증거를 대조했다. 두 번째 `doc`(2026-12-11 08:17~11:45)은 R-1013 도구 위에서 F-04-8 10회 드릴·30분 S4 2회·F-05-9 O-T40 3회 재측정을 하고 이 절을 썼다. 두 번째 `review`(12:00~12:12)가 이어서 이 묶음을 봤다. 기록(record) 역할은 이 표에 넣지 않는다.
 
 ## 12. 창 열기 점검의 정확한 기록(02:00~02:50)
 
@@ -408,3 +409,17 @@
   3. `F-08.json`의 `items.F-08-1-T2.command`에 `PEAKET_LAB_REPS=20`이 빠져 있고(실행 `runs.command`에는 있다), `items.F-05-9-T2.verdict`는 `fail (미달·받아들임)`이라는 설명 문자열이다(실행 `runs`의 `verdict`는 `fail`). 다음 record에서 스키마 값을 `fail`로 맞추고 설명은 `notes`로 옮기는 편이 좋다.
 - **게이트**: 리뷰 전 `python -I -X utf8 tools/doc-check/check_all.py` 오류 0(경고 19), `node tools/ci/records.mjs --check` 0, `node tools/ci/roles-check.mjs --base b3407e07e --head 9bf3382bf`는 `[구성] review 커밋 없음` 하나였다. 이 리뷰 커밋 뒤 같은 명령이 두 묶음 모두 통과하는 것을 확인했다. 계획 §13.4의 "review 커밋이 아직 없다"는 이 커밋 전 상태다.
 - **남은 몫**: F-04-8 10회 드릴 CLI, `queueReports` 계측, kind 행, F-08-5 40시간 40분이다. 이 값들은 이 묶음에서 측정하지 않았고, 통과로 적지 않았다.
+- **두 번째 리뷰(2026-12-11 12:00~12:12 KST, review 역할, 커밋 `8a585ddcf`를 본다)**: 두 번째 문서 묶음(S4 드릴·30분 S4 2회·O-T40 재측정·`queueReports` 계측)을 **통과(차단 지적 없음)**로 본다. 이 묶음은 제품·시험·도구 코드를 바꾸지 않았고 문서·장부만 더했다. 값·판정·증거를 실행 JSON·장부·`SHA256SUMS`와 대조했고, 아래 낮은 지적 넷은 이 묶음의 판정을 막지 않는다.
+- **두 번째 묶음에서 검증한 것**:
+  1. **F-04-8 10회 드릴**: `.cache/f048/segv-drill-2026-12-11/drill.json`과 `drill-runs.ndjson` 20줄이 모두 `code 0`·`runStatus/runVerdict pass`이고, `summary.verdict: clean`·`officialAllowed: true`, `segv/failed/timeouts/retries 0`이다. `hostGate.p95 8.8%`(12표본), `admin-calls.ndjson` 7,766줄, `crash/` 0개, 콘솔 로그도 `clean`으로 끝났다. 계획 §14·`F-04-8.md` §12·`F-08.json`의 `drills`와 같다.
+  2. **F-04-8 S4 r1**: `verify.json`의 `reasons`가 인기 회차 조건 불일치(`hotCondition.reasons` 21개)·drain 창 29/30 신선도 18,432/20,440ms·브론즈 주문 -3,596·금액 -47,048,000원이고, 핫 밀림 p95 3,856.7ms·신선도 p95 3,685ms·호스트 CPU p95 39.7%·ClickHouse 139.3%다. `verdict: invalid`다.
+  3. **F-04-8 S4 r2**: `hotCondition.valid: true`(조건 일치)인데 핫 밀림 p95 381,878.8ms·관제 신선도 p95 5,434ms(1분 창 9개 위반)·관제 잔여 밀림 290,420건·관제 판매 좌석 -288,420이다. 호스트 CPU p95 55.9%·ClickHouse 199.3%. `verdict: invalid`이고, 통과·미달로 바꾼 곳이 없다. **유효한 `ST-T17`이 없다는 판정이 정직하다.**
+  4. **F-05-9 O-T40 r6**: (a) 3회 모두 `valid: true`·`invalidReasons: []`·`unknownPaths: 0`이고, `queueReportsCount` 61·61·61·마지막 pending 0, 평소 p95 9,830.5/9,882.8/9,847.1ms, 전환 최대 9,988.0/9,991.0/9,989.9ms, 올린 기록 316/340, 간격 중앙값 1,998.6~1,999.5ms·초과 0이다. 판정은 **150ms 미달(받아들임)**이며 통과로 쓰지 않았다. `missing-instrumentation` 차단은 닫혔고, r5(r1 하네스 무효, 316/314·2/3 유효)를 지우지 않고 r6를 한 번 더 잰 것도 계획 §4의 재측정 규칙과 맞다.
+  5. **장부·정리**: 네 장부 폴더(r1·r2·r5·r6)가 있고 `SHA256SUMS` 9·9·12·12개가 모두 맞는다. r1·r2 사본은 `.cache` 원본과 바이트가 같고, k10 사본은 `scans[].ticketId`·`uploadedIds`만 `ticket-N`으로 바꾼 사본이며 수치·판정은 원본과 같다. 리뷰 시점 다시 확인한 정리 상태는 **실행 중 컨테이너 0·kind 클러스터 0·`docker`/`docker-2` 잠금 없음**이다(`docker ps -a`의 옛 `ticketing-*` 등은 이 창 전부터 있던 것이고 §2.1대로 건드리지 않았다).
+- **남긴 지적(낮음, 이 묶음의 판정을 막지 않음)**:
+  1. `계획 §4.3 4`라는 참조가 계획 `F-08-measurements.md`에 없다(§14, `F-05-9-k10.md` 두 번째 절, r5·r6 README). 재측정 규칙은 이 계획 §4 '공통 무효' 또는 §9 '재개'다. 다음 doc에서 참조를 고치기를 권한다.
+  2. `F-08.json`의 `blockers` 가운데 F-08-5의 `evidence`가 아직 §13.3을 가리킨다. 40시간 pending의 최신 서술은 §14이므로 §14(또는 §13.3·§14)로 고치는 편이 좋다.
+  3. k10 장부 README가 폴더를 '원자료'라고 부르지만, 게시 사본은 티켓 ID를 `ticket-N`으로 바꾼 사본이다. `SHA256SUMS`는 그 사본을 검증한다. 원자료와 사본의 차이(식별자만 바꿈)를 README에 한 줄 적으면 오해가 없다.
+  4. 계획 §14의 "종료 코드 0"은 `drill.json`에 칸으로 남지 않는다(회차별 `code 0`·콘솔 `clean`으로 확인). 값은 맞지만, 다음에는 `drill.json`에 종료 코드를 남기면 더 단단하다.
+- **게이트(두 번째 리뷰)**: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0(경고 19), `node tools/ci/records.mjs --check` 0, `node tools/ci/roles-check.mjs --base b3407e07e --head HEAD` **통과**(커밋 전 27개, 이 리뷰 커밋을 더한 뒤 28개: `F-08-measurements` 문서 5개 + `F-08-t1`·`F-08-tooling`). 이 리뷰 커밋이 `## 리뷰`와 `## 담당 표`를 더해 두 번째 리뷰를 남긴다.
+- **남은 몫(두 번째 리뷰 기준)**: 유효한 F-04-8 S4(다음 창에서 도구·무대를 조정해 다시 잼), kind 행(F-08-4·8·2·9·10), F-08-5 40시간(12-16~19), T4/소유자다. O-T40 150ms 미달의 원인(제품 판정면 2초 유지·줄 처리)은 별도 제품 묶음 몫이다. 이 묶음은 S4 통과·O-T40 150ms 통과·`ST-T17` 통과를 주장하지 않는다.
