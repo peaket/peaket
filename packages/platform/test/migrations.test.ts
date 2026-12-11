@@ -30,6 +30,7 @@ class FakeClient implements MigrationClient {
   readonly calls: Call[] = [];
   fail: { matcher: RegExp; code: string; times: number }[] = [];
   pauseLedgerRead?: () => Promise<void>;
+  ledgerMissing = false;
   legacyNames = new Map<string, string[]>();
   legacyWhens: number[] = [];
 
@@ -67,7 +68,19 @@ class FakeClient implements MigrationClient {
     if (normalized.startsWith('create table if not exists peaket_migration')) {
       return { rows: [], rowCount: null };
     }
+    if (normalized.startsWith('select') && normalized.includes('to_regclass')) {
+      const value = this.ledgerMissing ? null : 'peaket_migration';
+      return {
+        rows: [{ to_regclass: value, regclass: value, ledger: value, name: value, exists: value !== null }],
+        rowCount: 1,
+      };
+    }
     if (normalized.startsWith('select') && normalized.includes('from peaket_migration')) {
+      if (this.ledgerMissing) {
+        const error = new Error('42P01') as Error & { code: string };
+        error.code = '42P01';
+        throw error;
+      }
       await this.pauseLedgerRead?.();
       return {
         rows: [...this.state.ledger.entries()].map(([name, checksum]) => ({ name, checksum })),
@@ -405,18 +418,60 @@ describe('마이그레이션 실행기', () => {
     await expect(runMigrations({ client, dir, ...quiet })).rejects.toMatchObject({ code: 'UNKNOWN_APPLIED' });
   });
 
-  it('드라이런은 연결 없이 순서만 보여 주고 아무것도 쓰지 않는다', async () => {
+  it('F092M ⑤ 드라이런은 읽기 전용으로 적용 기록을 읽어 대기 목록을 정확히 보여 준다', async () => {
+    const dir = await migrations({
+      '0000_a.sql': 'CREATE TABLE a (id int);',
+      '0001_b.sql': 'CREATE TABLE b (id int);',
+    });
+    await writeFile(join(dir, 'meta', 'roles.sql'), 'GRANT SELECT ON outbox TO "x";', 'utf8');
+    const client = new FakeClient(newState(), 'one');
+    client.ledger.set('0000_a.sql', sha256('CREATE TABLE a (id int);'));
+    const log: string[] = [];
+    const hook = vi.fn(async (_client: MigrationClient) => {});
+    const result = await runMigrations({
+      client,
+      dir,
+      dryRun: true,
+      rolesFile: join(dir, 'meta', 'roles.sql'),
+      afterMigrate: hook,
+      log: (line: string) => log.push(line),
+    });
+    expect(result).toMatchObject({ dryRun: true, applied: [], adopted: [], pending: ['0001_b.sql'] });
+    expect(hook).not.toHaveBeenCalled();
+    const sql = client.sqlCalls();
+    expect(sql.some((line) => /^SELECT\b.*\bFROM peaket_migration\b/i.test(line))).toBe(true);
+    // 드라이런은 쓰기·잠금·역할 SQL을 하지 않는다.
+    expect(sql.some((line) => /^(BEGIN|COMMIT|ROLLBACK|INSERT|CREATE TABLE IF NOT EXISTS)\b/i.test(line))).toBe(false);
+    expect(sql.some((line) => /lock_timeout|pg_try_advisory_lock/i.test(line))).toBe(false);
+    expect(sql.some((line) => /\bGRANT\b/i.test(line))).toBe(false);
+  });
+
+  it('F092M ⑤ 드라이런은 기록 표가 없으면 빈 DB로 보고 모든 파일을 대기로 보여 준다', async () => {
+    const dir = await migrations({
+      '0000_a.sql': 'CREATE TABLE a (id int);',
+      '0001_b.sql': 'CREATE TABLE b (id int);',
+    });
+    const client = new FakeClient(newState(), 'one');
+    client.ledgerMissing = true;
+    const log: string[] = [];
+    const result = await runMigrations({ client, dir, dryRun: true, log: (line: string) => log.push(line) });
+    expect(result.pending).toEqual(['0000_a.sql', '0001_b.sql']);
+    expect(result.applied).toEqual([]);
+    expect(log.some((line) => line.includes('빈 DB 가정'))).toBe(true);
+    expect(client.sqlCalls().some((line) => /^(BEGIN|INSERT|CREATE TABLE)\b/i.test(line))).toBe(false);
+  });
+
+  it('F092M ⑤ 드라이런은 연결이 없으면 빈 DB 가정으로 모든 파일을 대기로 보여 준다', async () => {
     const dir = await migrations({
       '0000_a.sql': 'CREATE TABLE a (id int);',
       '0001_b.sql': '-- peaket:no-transaction\nCREATE INDEX CONCURRENTLY b_idx ON b (id);',
     });
     const log: string[] = [];
-    const client = new FakeClient(newState(), 'one');
-    const result = await runMigrations({ client, dir, dryRun: true, log: (line: string) => log.push(line) });
+    const result = await runMigrations({ dir, dryRun: true, log: (line: string) => log.push(line) });
     expect(result.dryRun).toBe(true);
     expect(result.pending).toEqual(['0000_a.sql', '0001_b.sql']);
     expect(result.applied).toEqual([]);
-    expect(client.calls).toHaveLength(0);
+    expect(log.some((line) => line.includes('빈 DB 가정'))).toBe(true);
     expect(log.some((line) => line.includes('0000_a.sql') && line.includes('transaction'))).toBe(true);
     expect(log.some((line) => line.includes('0001_b.sql') && line.includes('no-transaction'))).toBe(true);
   });

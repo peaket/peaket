@@ -139,17 +139,34 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9bd12cbfffed5EGegDlwqT2BO | deepseek-v4.1-flash | 2026-12-11T17:20+09:00 | 2026-12-11T18:00+09:00 |
+| test | ses_d9bc1ed95ffeAGjwUJi7b3zu4o | deepseek-v4.1-flash | 2026-12-11T17:35+09:00 | 2026-12-11T18:00+09:00 |
 
 - 시험·리뷰·구현·기록 담당은 새 세션으로 띄우고 이 표에 줄을 더한다. 같은 세션이 두 역할을 맡지 않는다(ADR-0270·ADR-0372).
 
 ## 실패 확인
 
-계획 시점에는 새 시험이 없으므로 아래는 예상이다. 시험 담당이 시험을 쓴 뒤 기준 트리(`6a2927ebd`, 제품 코드는 그대로)에서 돌린 실제 명령·시험 수·실패 수·까닭 한 줄로 이 절을 고친다.
+시험 담당이 시험을 쓴 뒤 기준 트리(계획 커밋 `319680638`, 제품 코드는 `6a2927ebd` 그대로)에서 돌린 실제 결과다. Docker·kind·PostgreSQL 통합은 쓰지 않았다.
 
-- **도구 시험(계획 시점 실행)**: `node --test tools/ci/migration-check.test.mjs tools/ci/release-flags.test.mjs` → **46/46 통과**(11.0초). 새 F092M ①④⑥은 이 파일에 더하므로, 기준 트리에서 ①④⑥은 통과하는 보호 시험이 될 것으로 본다.
-- **플랫폼 단위**: 작업 폴더에 `node_modules`가 없어 계획 시점에는 돌리지 못했다. 시험 담당이 설치 뒤 `pnpm --filter @peaket/platform test`로 돌린다. 예상: F092M ②는 `resolveBooleanEvaluation` 공급자를 무시해 실패, F092M ③는 새 helper가 없어 실행 전 실패(모듈 없음), F092M ⑤는 드라이런이 client를 부르지 않아 `pending`이 0001뿐이어야 하는데 둘 다 나와 실패.
-- **정적 시험**: F092M ③의 서비스 스크립트 정적 시험은 `afterMigrate: async ()`와 `createDatabase` 훅 연결 때문에 실패한다. F092M ④는 지금 `ci.yml`·`changes.mjs`가 맞아 통과(보호)한다.
-- **실패를 볼 수 없는 시험의 까닭**: F092M ①은 `changedSqlFiles`가 이미 git diff를 쓰고, F092M ④는 `ci-summary.needs`·`if`·`changes.mjs`의 `services/` 규칙이 이미 있으며, F092M ⑥은 템플릿 가드·기본 false·여섯 true가 이미 있다. 셋 다 기존 시험이 그 동작을 보지 못했던 빈틈을 고정하는 보호 시험이다. 시험 리뷰가 이 까닭을 확인한다.
+- **도구 시험**: `node --test tools/ci/migration-check.test.mjs` → **37개 중 36 통과, 1 실패**(13.9초). `release-flags.test.mjs`까지 함께 돌리면 **50개 중 49 통과, 1 실패**(13.8초)다. 실패는 F092M ③ 정적 절반 하나이고, 까닭은 `core-svc: 훅이 실행기 연결을 받지 않는다`다(실제 `afterMigrate: async () =>`에 `createDatabase`로 새 연결). F092M ①④⑥은 기준 트리에서 통과하는 보호 시험임을 확인했다. 기존 `--base HEAD` 시험은 계획대로 `--files` 규칙 시험으로 바꿨다.
+- **플랫폼 단위(세 시험 파일만)**: `corepack pnpm --filter @peaket/platform exec vitest run test/flags.test.ts test/migrations.test.ts test/migration-hooks.test.ts` → **35개 중 29 통과, 6 실패**(6.2초).
+  - F092M ② 2개 실패: `resolveBooleanEvaluation`이 0회 불리고(`toHaveBeenCalledTimes(1)`), `false`를 답한 공급자를 무시해 파일 targeting의 `true`가 나온다. 같은 계약으로 고친 기존 BAS-060 공급자 실패 시험도 기준 트리에서는 `true`가 나와 함께 실패한다(구현 뒤 셋 다 통과해야 한다).
+  - F092M ③ 2개 실패: `ensureOutboxPartitionsOnClient`·`ensureMonthlyPartitionsOnClient`가 없어 `TypeError: ... is not a function`.
+  - F092M ⑤ 1개 실패: 적용 기록 `0000_a.sql`이 있는데도 드라이런 `pending`에 `0000_a.sql`이 함께 나온다(기대 `['0001_b.sql']`). 드라이런이 client를 부르지 않는다는 뜻이다.
+- **플랫폼 단위(전체)**: `corepack pnpm --filter @peaket/platform test` → 1차 실행 **915개 중 21 실패·848 통과·46 건너뜀**(실패 20개 파일), 2차 실행 **915개 중 9 실패·905 통과·1 건너뜀**(실패 5개 파일). 2차의 9 실패는 위 6개(기존 BAS-060 포함)와 무관한 `grpc-server`·`metric-rules`의 `Test timed out in 5000ms` 3개다. 그 두 파일만 따로 돌리면 **17/17 통과**(11.9초)라, 시간 초과는 전체 81개 파일을 한꺼번에 변환·실행하는 이 PC의 부하다. 구현 담당은 전체 게이트를 다시 돌리고, 같은 시간 초과가 반복되면 기계 부하(첫 변환)인지 먼저 확인한다.
+- **실패를 볼 수 없는 시험의 까닭**: F092M ①은 `changedSqlFiles`가 이미 `git diff ...HEAD`를 쓰고, F092M ④는 `ci-summary.needs`·잡 `if`·`changes.mjs`의 `services/` 규칙이 이미 있으며, F092M ⑥은 템플릿 가드·기본 false·여섯 true가 이미 있다. 셋 다 기존 시험이 그 동작을 보지 못했던 빈틈을 고정하는 보호 시험이다(계획 §6). 시험 리뷰가 이 까닭을 확인한다.
+- **게이트(시험 차례)**: `corepack pnpm lint` **0**, `python -I -X utf8 tools/doc-check/check_all.py` **오류 0·경고 23**, `node tools/ci/ledger.mjs --batch F-09-2 --require` **0**(자동 시험 10 그대로), `git diff --check` **0**. `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 **1**로, `[차례] 시험 파일을 고친 마지막 시험 쪽 커밋 뒤에 review 커밋이 없다`와 `[구성] 코드 묶음에 review·impl 커밋이 없다`를 낸다. 시험 차례에는 둘 다 아직 없으므로 예상된 실패이며, 시험 리뷰가 시작될 수 있다는 뜻이다.
+
+## 시험 이의
+
+시험 리뷰·구현 담당이 판단할 지점이다. 계획과 다르거나 계획이 열어 둔 갈래를 시험이 어떻게 고정했는지 밝힌다.
+
+- **U-01(files·flags)**: 기존 `BAS-060 공급자 평가가 실패하면 기본값(꺼짐)으로 동작한다` 시험은 옛 `evaluate` 공급자를 넘겼다. 계획 P2가 공급자 타입을 `ReleaseFlagsProvider`로 좁히므로 그대로 두면 구현 뒤 타입 검사가 깨진다. 같은 뜻을 유지하며 `resolveBooleanEvaluation`이 던지는 공급자로 바꿨다. 이 시험은 기준 트리에서도 실패한다(옛 코드가 `resolveBooleanEvaluation`을 무시해 파일 targeting의 `true`가 나온다). 구현 뒤 F092M ②와 함께 통과해야 한다.
+- **U-02(files·flags)**: F092M ②의 호출 단언은 셋째 인자를 `expect.objectContaining({ account })`로 본다. 공개 인터페이스의 `{ targetingKey?, account? }`를 구현이 채워도 통과하게 하려는 것이다. 첫째·둘째 인자(`checkout.new`, `false`)는 정확히 본다.
+- **U-03(migration-hooks)**: 단위 시험은 계획 §3.3의 순서를 그대로 고정한다. `BEGIN` → `SET LOCAL lock_timeout = '2s'` → `CREATE TABLE ... (LIKE ...)` → `ALTER TABLE ... ATTACH PARTITION ...` → `COMMIT`, 월 파티션은 `COMMIT` 뒤 `ANALYZE`. `select set_config('lock_timeout', ...)`로 구현하면 이 시험이 실패한다. 계획 §3.3이 `SET LOCAL`을 골랐으므로 구현이 계획을 따른다.
+- **U-04(migration-check)**: F092M ③ 정적 시험은 `createDatabase`를 `afterMigrate` 블록 안에서만 금지한다. purchase-svc의 `ensureSeatHoldPartitions`·`ensurePurchaseOutboxPartitions`는 계획 §3.3대로 기존 `Database` 판으로 남고 통합 시험이 부르므로, 파일 전체 `createDatabase` 0을 요구하지 않는다. ticket-svc는 계획 §6의 '월 파티션 둘'(scan_event·scanner_change)을 훅이 두 표 이름으로 다루는지로 보고, 호출 횟수로 고정하지 않는다(한 루프로 구현해도 통과).
+- **U-05(migrations)**: F092M ⑤의 '기록 표 없음' 시험은 가짜 client가 `to_regclass`에 null을 답하는 길과, `peaket_migration` SELECT에 42P01을 던지는 길을 모두 받는다. 계획 §3.5가 둘 중 하나를 허용하기 때문이다. 드라이런이 `BEGIN`·`INSERT`·`CREATE TABLE`·`lock_timeout`·`GRANT`를 쓰지 않는지도 함께 본다.
+- **U-06(migration-check)**: 기존 `Squawk는 바뀐 파일만 부르고 위반이면 막는다` 시험을 `--files` 규칙 시험으로 바꿨다. `--base`의 실제 선택은 새 F092M ①이 git fixture로 맡는다. D-T8 ⑯(없는 기준이면 전체로 물러섬)은 건드리지 않았다.
+- **U-07(전체 플랫폼 시험)**: 첫 전체 실행의 무관한 15개 시간 초과는 이 묶음의 변경 밖이다. 시험 리뷰는 세 시험 파일만 따로 돌린 결과(위)를 기준으로 보고, 전체 게이트는 구현 담당이 다시 돌린 결과로 판정한다.
 
 ## 시험 결과
 

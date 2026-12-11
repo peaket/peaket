@@ -37,14 +37,20 @@ function migrationRoot(files) {
   return temp(all);
 }
 
-function run(args, options = {}) {
-  const result = spawnSync(process.execPath, [CLI, ...args], {
+function runNode(script, args, options = {}) {
+  const env = { ...process.env, ...(options.env ?? {}) };
+  for (const name of options.dropEnv ?? []) delete env[name];
+  const result = spawnSync(process.execPath, [script, ...args], {
     cwd: options.cwd ?? REPO,
     encoding: 'utf8',
-    env: { ...process.env, ...(options.env ?? {}) },
+    env,
     timeout: 30_000,
   });
   return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', error: result.error };
+}
+
+function run(args, options = {}) {
+  return runNode(CLI, args, options);
 }
 
 function fakeSquawk(body) {
@@ -153,7 +159,7 @@ test('D-T8 NOT NULL DEFAULT 추가와 NOT VALID 제약은 통과한다', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('Squawk는 바뀐 파일만 부르고 위반이면 막는다', () => {
+test('Squawk는 --files로 받은 파일만 부르고 위반이면 막는다', () => {
   const root = migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);' });
   const log = join(root, 'squawk-args.txt');
   const fake = fakeSquawk(`
@@ -162,13 +168,42 @@ writeFileSync(${JSON.stringify(log)}, process.argv.slice(2).join('\\n'), 'utf8')
 console.error('0000_a.sql:1: prefer-text-field: 위험 패턴');
 process.exit(1);
 `);
-  const result = run(['squawk', '--root', root, '--base', 'HEAD', '--squawk', join(fake, 'fake-squawk.mjs')], {
+  const result = run(['squawk', '--root', root, '--files', 'services/core-svc/migrations/0000_a.sql', '--squawk', join(fake, 'fake-squawk.mjs')], {
     env: { PEAKET_SQUAWK: join(fake, 'fake-squawk.mjs') },
   });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stdout + result.stderr, /prefer-text-field/);
   const args = readFileSync(log, 'utf8');
   assert.match(args, /0000_a\.sql/);
+});
+
+// F092M ①(RV092-09): 기존 시험은 git 저장소가 아닌 임시 폴더에서 `--base HEAD`를 써서 `changedSqlFiles`가 실패하고
+// 전체 SQL로 물러섰다. 그래서 '바뀐 파일만 고르는가'를 보지 못했다. 실제 저장소에서 기준 커밋 뒤에 더한 SQL 하나만
+// 가짜 Squawk가 받는지 보고, 기준이 HEAD면 한 개도 부르지 않는지 본다(docs/devops.md §7.3, 계획 F-09-2 §3.1).
+test('F092M ① Squawk --base는 실제 git 저장소에서 기준 뒤에 바뀐 SQL만 부른다', () => {
+  const { root, first, head } = gitRepo();
+  const log = join(root, 'squawk-changed-args.txt');
+  const fake = fakeSquawk(`
+import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(log)}, process.argv.slice(2).join('\\n'), 'utf8');
+`);
+  const changed = run(['squawk', '--root', root, '--base', first, '--squawk', join(fake, 'fake-squawk.mjs')], {
+    env: { PEAKET_SQUAWK: join(fake, 'fake-squawk.mjs') },
+  });
+  assert.equal(changed.status, 0, changed.stdout + changed.stderr);
+  const args = readFileSync(log, 'utf8').split('\n').map((row) => row.trim()).filter((row) => row.endsWith('.sql'));
+  assert.deepEqual(args, ['services/core-svc/migrations/0002_c.sql'], '기준 뒤에 더한 SQL 하나만 Squawk에 넘긴다');
+
+  const sameLog = join(root, 'squawk-same-args.txt');
+  const sameFake = fakeSquawk(`
+import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(sameLog)}, process.argv.slice(2).join('\\n'), 'utf8');
+`);
+  const same = run(['squawk', '--root', root, '--base', head, '--squawk', join(sameFake, 'fake-squawk.mjs')], {
+    env: { PEAKET_SQUAWK: join(sameFake, 'fake-squawk.mjs') },
+  });
+  assert.equal(same.status, 0, same.stdout + same.stderr);
+  assert.equal(existsSync(sameLog), false, '같은 기준이면 바뀐 SQL이 없어 Squawk를 부르지 않는다');
 });
 
 test('Squawk 실행 파일이 없으면 통과로 보지 않는다', () => {
@@ -254,6 +289,36 @@ test('RV092-06 마이그레이션 Job은 기본 꺼짐이고 DB 서비스 여섯
   assert.notEqual(bundle?.migration?.enabled, true, 'v1-bundle에는 마이그레이션 Job이 붙으면 안 된다');
 });
 
+// F092M ⑥(RV092-06 잔여): 기존 시험은 환경 값만 보고 템플릿 가드를 보지 않았다. false일 때 Job을 감싸는
+// 첫 줄과 마지막 end, 차트 기본값 false, DB 서비스 여섯만 true를 함께 본다(계획 F-09-2 §3.6).
+test('F092M ⑥ 차트 migration.enabled가 false면 Job이 렌더되지 않고 DB 서비스 여섯만 true다', () => {
+  const templatePath = join(REPO, 'deploy', 'charts', 'peaket-service', 'templates', 'migration-job.yaml');
+  assert.ok(existsSync(templatePath), `차트 마이그레이션 Job이 없다: ${templatePath}`);
+  const text = readFileSync(templatePath, 'utf8').replace(/\r\n/g, '\n');
+  const lines = text.split('\n');
+  assert.equal(lines[0]?.trim(), '{{- if .Values.migration.enabled }}', '템플릿 첫 줄이 migration.enabled 조건이 아니다');
+  const last = [...lines].reverse().find((row) => row.trim() !== '')?.trim();
+  assert.equal(last, '{{- end }}', '템플릿 마지막 줄이 if를 닫지 않는다');
+  // false일 때는 Job이 렌더되지 않아야 한다. 템플릿 본문은 true일 때만 남는 자리에 있다.
+  assert.match(text, /argocd\.argoproj\.io\/hook:\s*PreSync/);
+  assert.match(text, /hook-delete-policy:\s*BeforeHookCreation/);
+  assert.match(text, /node", "scripts\/migrate\.mjs/);
+  assert.match(text, /PEAKET_MIGRATION_DATABASE_URL/);
+  assert.match(text, /PEAKET_MAINTENANCE_DATABASE_URL/);
+  assert.doesNotMatch(text, /PEAKET_DATABASE_URL/);
+
+  const chart = parse(readFileSync(join(REPO, 'deploy', 'charts', 'peaket-service', 'values.yaml'), 'utf8'));
+  assert.equal(chart?.migration?.enabled, false, '차트 기본값은 false여야 한다');
+  for (const service of ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'ticket-svc']) {
+    const values = parse(readFileSync(join(REPO, 'deploy', 'workloads', service, 'values.yaml'), 'utf8'));
+    assert.equal(values?.migration?.enabled, true, `${service}만 마이그레이션 Job을 켠다`);
+  }
+  for (const workload of ['web', 'queue-svc', 'realtime-gw', 'trust-svc']) {
+    const values = parse(readFileSync(join(REPO, 'deploy', 'workloads', workload, 'values.yaml'), 'utf8'));
+    assert.notEqual(values?.migration?.enabled, true, `${workload}에는 마이그레이션 Job이 붙으면 안 된다`);
+  }
+});
+
 test('D-T44 ⑤ 모든 PostgreSQL 서비스 스크립트는 공용 실행기를 부른다', () => {
   const services = ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'ticket-svc'];
   for (const service of services) {
@@ -275,6 +340,33 @@ test('D-T44 ⑤ 모든 PostgreSQL 서비스 스크립트는 공용 실행기를 
     }[service];
     assert.match(text, /legacy/, `${service}: 기존 적용 기록 이관을 넘기지 않는다`);
     assert.match(text, new RegExp(legacy.replace('.', '\\.')), `${service}: ${legacy} 이관을 넘기지 않는다`);
+  }
+});
+
+// F092M ③의 정적 절반(RV092-11): 실행기는 `afterMigrate(client)`로 그 실행의 연결을 넘긴다. 서비스 훅이
+// `createDatabase`로 새 연결을 열면 '같은 연결'이 아니다(docs/data.md §2 '파티션 표 규칙', docs/devops.md §7.2).
+// 훅이 받은 client로 Outbox·월 파티션 DDL을 하는지, 새 연결·정비 역할 주소를 쓰지 않는지 본다.
+test('F092M ③ 여섯 서비스 scripts/migrate.mjs의 afterMigrate는 받은 client로 파티션 DDL을 하고 새 연결을 열지 않는다', () => {
+  const services = ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'ticket-svc'];
+  const monthly = { 'core-svc': ['notification_delivery'], 'purchase-svc': ['seat_hold'], 'ticket-svc': ['scan_event', 'scanner_change'] };
+  for (const service of services) {
+    const text = readFileSync(join(REPO, 'services', service, 'scripts', 'migrate.mjs'), 'utf8').replace(/\r\n/g, '\n');
+    const start = text.indexOf('afterMigrate:');
+    assert.ok(start >= 0, `${service}: afterMigrate 훅이 없다`);
+    const end = text.indexOf('rolesFile:', start);
+    assert.ok(end > start, `${service}: afterMigrate 훅의 끝(rolesFile)을 찾지 못했다`);
+    const hook = text.slice(start, end);
+    assert.match(hook, /afterMigrate:\s*async\s*\(\s*client\s*\)/, `${service}: 훅이 실행기 연결을 받지 않는다`);
+    assert.match(hook, /ensureOutboxPartitionsOnClient\s*\(\s*client\b/, `${service}: Outbox 파티션을 받은 client로 만들지 않는다`);
+    assert.doesNotMatch(hook, /\bensureOutboxPartitions\s*\(/, `${service}: Database 판 Outbox 함수를 훅에서 부른다`);
+    const monthlyCalls = [...hook.matchAll(/ensureMonthlyPartitionsOnClient\s*\(\s*client\b/g)].length;
+    assert.equal(monthlyCalls > 0, Boolean(monthly[service]), `${service}: 월 파티션 DDL 호출 유무가 다르다`);
+    for (const table of ['notification_delivery', 'seat_hold', 'scan_event', 'scanner_change']) {
+      assert.equal(hook.includes(table), monthly[service]?.includes(table) ?? false, `${service}: ${table} 월 파티션을 훅에서 다루는지가 다르다`);
+    }
+    assert.doesNotMatch(hook, /\bensureMonthlyPartitions\s*\(/, `${service}: Database 판 월 파티션 함수를 훅에서 부른다`);
+    assert.doesNotMatch(hook, /createDatabase/, `${service}: 훅이 새 연결을 연다`);
+    assert.doesNotMatch(text, /PEAKET_MAINTENANCE_DATABASE_URL/, `${service}: 정비 역할 주소를 읽는다`);
   }
 });
 
@@ -450,6 +542,51 @@ test('D-T8 ⑬b ci.yml의 base는 첫 푸시 0과 PR에서 origin/develop로 물
   assert.match(base, /github\.event_name == 'pull_request' && 'origin\/develop'/, 'PR은 개발 기준이다');
   assert.match(base, /\|\| 'origin\/develop'/, '비어 있으면 develop로 물러선다');
   assert.doesNotMatch(base, /github\.head_ref/, '신뢰할 수 없는 head_ref를 식에 쓰지 않는다');
+});
+
+// F092M ④(RV092-13): 기존 시험은 ci.yml에 'migration-check' 글자가 있는지만 봐서 주석 한 줄로도 통과했다.
+// YAML을 파싱해 필수 검사(ci-summary.needs)와 잡 조건을 보고, changes.mjs를 실제 git fixture에서 돌려
+// services 마이그레이션만 바뀐 커밋이 js 범위를 켜는지 본다(계획 F-09-2 §3.4).
+test('F092M ④ migration-check는 ci-summary의 필수 검사이고 바뀐 services 마이그레이션에서 돈다', () => {
+  const ci = parse(readFileSync(join(REPO, '.github', 'workflows', 'ci.yml'), 'utf8'));
+  const summaryNeeds = Array.isArray(ci.jobs['ci-summary']?.needs) ? ci.jobs['ci-summary'].needs : [ci.jobs['ci-summary']?.needs];
+  assert.ok(summaryNeeds.includes('migration-check'), `ci-summary.needs에 migration-check가 없다: ${JSON.stringify(summaryNeeds)}`);
+  const condition = String(ci.jobs['migration-check']?.if ?? '');
+  assert.match(condition, /!\s*cancelled\(\)/, 'migration-check 잡이 cancelled가 아닐 때 돈다는 조건이 없다');
+  for (const scope of ['js', 'tools', 'ci']) {
+    assert.match(condition, new RegExp(`needs\\.changes\\.outputs\\.${scope}\\b`), `migration-check 잡이 changes.${scope}를 보지 않는다`);
+  }
+  // 워크플로는 workflow_call이고 네 검사 단계(check·roles·n1·squawk)가 모두 있다.
+  const migrationWorkflow = parse(readFileSync(join(REPO, '.github', 'workflows', 'migration-check.yml'), 'utf8'));
+  assert.ok(migrationWorkflow.on?.workflow_call, 'migration-check.yml이 workflow_call이 아니다');
+  const { steps } = migrationWorkflowSteps();
+  for (const command of ['migration-check.mjs check', 'migration-check.mjs roles', 'migration-check.mjs n1', 'migration-check.mjs squawk']) {
+    stepRunning(steps, command);
+  }
+  // changes.mjs는 services/ 아래만 바뀐 커밋에서 js만 켠다(docs·ci는 아니다).
+  const root = temp({ 'README.md': '기준\n' });
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'first');
+  const first = git('rev-parse', 'HEAD');
+  mkdirSync(join(root, 'services', 'core-svc', 'migrations'), { recursive: true });
+  writeFileSync(join(root, 'services', 'core-svc', 'migrations', '0001_x.sql'), 'ALTER TABLE t ADD COLUMN x int;\n', 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'second');
+  const changed = runNode(join(REPO, 'tools', 'ci', 'changes.mjs'), ['--base', first, '--head', 'HEAD'], {
+    cwd: root,
+    dropEnv: ['GITHUB_OUTPUT'],
+  });
+  assert.equal(changed.status, 0, changed.stdout + changed.stderr);
+  const scopes = JSON.parse(changed.stdout).scopes;
+  assert.equal(scopes.js, true, '바뀐 services 마이그레이션이 js 범위를 켜지 않는다');
+  assert.equal(scopes.docs, false, 'SQL 하나가 docs 범위를 켰다');
+  assert.equal(scopes.ci, false, 'SQL 하나가 ci 범위를 켰다');
 });
 
 function gitRepo() {

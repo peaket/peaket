@@ -56,19 +56,19 @@ describe('릴리스 플래그', () => {
 
   it('BAS-060 공급자 평가가 실패하면 기본값(꺼짐)으로 동작한다', async () => {
     const provider = {
-      evaluate: vi.fn(() => {
+      resolveBooleanEvaluation: vi.fn(() => {
         throw new Error('provider down');
       }),
     };
     const flags = await createReleaseFlags({ configPath: await config(valid), provider });
-    expect(flags.getBoolean('checkout.new', false)).toBe(false);
+    expect(flags.getBoolean('checkout.new', false, { account: 'test-account' })).toBe(false);
     await flags.close();
   });
 
   it('BAS-060 평가는 네트워크를 부르지 않는다', async () => {
-    const fetch = vi.fn(() => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() => {
       throw new Error('network must not be called');
-    }) as unknown as typeof globalThis.fetch;
+    });
     const flags = await createReleaseFlags({ configPath: await config(valid), fetch });
     expect(flags.getBoolean('checkout.new', false)).toBe(false);
     expect(fetch).not.toHaveBeenCalled();
@@ -91,5 +91,45 @@ describe('릴리스 플래그', () => {
         },
       }),
     ).toThrow(/FLAG_DEFAULT_NOT_OFF/);
+  });
+});
+
+// F092M ②(RV092-10): 공급자 계약은 OpenFeature Provider와 같은 모양의 `resolveBooleanEvaluation`이다
+// (docs/devops.md §5.4, ADR-0386 결정 5, 계획 F-09-2 §3.2). 공급자 값이 파일 targeting보다 앞서고,
+// 공급자가 던지면 꺼짐이며, 공급자가 없을 때만 파일 targeting을 쓰고 네트워크는 부르지 않는다.
+describe('F092M ② 릴리스 플래그 공급자 계약', () => {
+  it('F092M ② 공급자는 resolveBooleanEvaluation 계약으로 불리고 공급자 값이 파일 targeting보다 앞선다', async () => {
+    const on = vi.fn((_flagKey: string, _defaultValue: boolean, _context?: { targetingKey?: string; account?: string }) => ({ value: true }));
+    const flagsOn = await createReleaseFlags({ configPath: await config(valid), provider: { resolveBooleanEvaluation: on } });
+    expect(flagsOn.getBoolean('checkout.new', false, { account: 'test-account' })).toBe(true);
+    expect(on).toHaveBeenCalledTimes(1);
+    expect(on).toHaveBeenCalledWith('checkout.new', false, expect.objectContaining({ account: 'test-account' }));
+    await flagsOn.close();
+
+    // 파일 targeting은 test-account를 켜지만, 공급자가 false를 답하면 꺼진다(공급자가 앞선다).
+    const off = vi.fn(() => ({ value: false }));
+    const flagsOff = await createReleaseFlags({ configPath: await config(valid), provider: { resolveBooleanEvaluation: off } });
+    expect(flagsOff.getBoolean('checkout.new', false, { account: 'test-account' })).toBe(false);
+    await flagsOff.close();
+  });
+
+  it('F092M ② 공급자가 던지면 꺼짐이고, 공급자가 없으면 파일 targeting을 네트워크 없이 평가한다', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() => {
+      throw new Error('network must not be called');
+    });
+    const broken = {
+      resolveBooleanEvaluation: vi.fn(() => {
+        throw new Error('provider down');
+      }),
+    };
+    const flags = await createReleaseFlags({ configPath: await config(valid), provider: broken, fetch });
+    expect(flags.getBoolean('checkout.new', false, { account: 'test-account' })).toBe(false);
+    await flags.close();
+
+    const fileOnly = await createReleaseFlags({ configPath: await config(valid), fetch });
+    expect(fileOnly.getBoolean('checkout.new', false, { account: 'test-account' })).toBe(true);
+    expect(fileOnly.getBoolean('checkout.new', false, { account: 'other' })).toBe(false);
+    await fileOnly.close();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
