@@ -168,7 +168,13 @@ git diff --check
 
 ## 기록
 
-(기록 담당이 채운다. R-1018·게이트 결과·데모 재실행 결과.)
+- **R-1019(2026-12-11, 기록 담당)**: 계획 `3bbc62978`·시험 `33043eebd`·시험 리뷰 `733a13e9d`·구현 `ff3f7f989`. 계획 §8은 R-1018을 예상했으나 다른 가지의 기록 `29d45fead`(F-09-11-canary-tests)가 R-1018을 이미 썼으므로 `node tools/ci/records.mjs --next-r`가 R-1019를 골랐다.
+- **고침**: `tools/local/demo-objects.mjs`의 `demoDatabaseInitSql`이 돌려주는 SQL에서 마이그레이션 DDL 사용자인 `identity_app`·`ticket_app`·`purchase_app`·`payment_app`의 `CREATE USER` 문 넷에만 `CREATEROLE`을 더했다. ops 로그인 둘과 core 그룹 로그인 다섯, `demoCoreRolesSql`·`demoOpsRolesSql`, `tools/local/cluster.mjs`의 잡 주소, `services/*/db/roles.sql`, `deploy/`는 바꾸지 않았다. 운영의 DDL·앱 역할 분리와 `pgstattuple` 건너뛰기(정본)도 그대로다.
+- **시험**: `node --test tools/local/demo-db-roles.test.mjs` → `F092D ①`·`②` 2/2(구현 전 ① 실패·② 통과, 구현 뒤 2/2). 넓은 `node --test "tools/local/*.test.mjs"` → 시험 372·통과 358·실패 7·건너뜀 7. 실패 7은 이 PC의 기존 환경 결함이다: `demo-auth` 4(openssl 없음), `demo-seed` 2(`services/identity-svc/dist` 없음), `grafana-access` 병렬 libuv 중단 1(단독 3/3 통과). 이 묶음이 만든 실패는 없다. Docker·kind는 쓰지 않았다.
+- **게이트(2026-12-11, 저장소 뿌리)**: `python -I -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 23·통과. `node tools/ci/records.mjs --check` → `기록 표가 맞다`. `node tools/ci/ledger.mjs --batch F-09-2 --require` → 10항목·자동 시험 10·빈칸 0, 통과. `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → 묶음 F-09-2-demo-roles 커밋 다섯(plan 1·test 1·impl 1·review 1·record 1), 통과. `git diff --check` → 출력 없음.
+- **바뀐 기록 파일**: `docs/PROGRESS.md`(R-1019를 진행 로그 맨 위에, 가장 오래된 R-1014는 `docs/progress-archive.md` §6.19로 옮겨 40,960바이트 이하 유지), `docs/BUILD_ORDER.md`의 F-09-2 행 비고(행 상태 `일부 완료`는 그대로), 이 계획 파일, `docs/review/consistency-review.md`·`docs/00-summary.md`(`records.mjs`가 채움). `docs/lanes/lane1-cleanup.md`에는 이 42501 결함 줄이 없어 더하지 않았다.
+- **데모 재실행 대기**: 이 고침이 실제 42501을 없애는지는 합친 커밋의 빈 무대에서 `node tools/local/demo.mjs all`을 다시 돌려 `demo-migrate-identity`·`ticket`·`core`·`ops`·`purchase`·`payment` 여섯 잡 `Complete`, `demo-status` 15/15, S1~S9를 확인해야 닫힌다. 그 전에는 결함이 닫혔다고 보고하지 않는다(감독에게 2). Docker·kind가 필요해 이 묶음에서는 돌리지 않았다.
+- **남은 것**: 정비 역할의 파티션 붙이기·떼기 권한 방식은 소유자 결정 그대로다(`docs/review/plans/F-09-2-t2.md` §감독에게 4). 이 기록은 그 결정을 바꾸지 않으며 F-09-2는 `일부 완료`다.
 
 ## 담당 표
 
@@ -179,4 +185,5 @@ git diff --check
 | review | ses_d9bbcababffeV0QrDyB5BqqtDi | deepseek-v4.1-flash | 2026-12-11T17:40:00+09:00 | 2026-12-11T17:55:00+09:00 |
 | impl | ses_d9bb00663ffebz4GVjewh8werk | deepseek-v4.1-flash | 2026-12-11T17:55:00+09:00 | 2026-12-11T18:10:00+09:00 |
 
-- 뒤 역할(test·review·impl·record)은 자기 커밋에서 이 표에 자기 줄을 더한다.
+- 뒤 역할(test·review·impl)은 자기 커밋에서 이 표에 자기 줄을 더한다.
+- 기록 담당(세션 `ses_d9b9f4d44ffeZ3CB7lESQejqTd`, deepseek-v4.1-flash, 2026-12-11T18:14+09:00~18:30+09:00)은 roles-check가 받는 역할이 아니라 이 표에 넣지 않고 여기와 `## 기록`에 적는다.
