@@ -546,6 +546,60 @@ describe('N-T19 ㉓ 발송 직전 재확인', () => {
     expect(cancelled.store.deliveries.map((d) => d.status)).toEqual(['EXPIRED', 'EXPIRED']);
     expect(cancelled.reasons.sort()).toEqual(['wallet-event-cancelled', 'wallet-event-cancelled']);
   });
+
+  test('N-T19 ㉓ 연기된 회차는 새 일정으로 다시 예약하고 새 작업만 보낸다(D2·D3, ADR-0451)', async () => {
+    const createAt = kst('2026-12-23T17:55:00');
+    const newStart = kst('2026-12-24T21:00:00');
+    const event = eventRow({ startsAt: newStart, entryOpensAt: kst('2026-12-24T20:00:00'), status: 'POSTPONED' });
+    const h = harness(createAt);
+    h.events.rows.set(event.eventId, event);
+    const accountId = randomUUID();
+    h.recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'fan@example.com', phone: '+821012345678' });
+    h.source.put(event.eventId, [candidate(event, accountId)]);
+    const producer = await h.producer();
+
+    await producer.runOnce(createAt);
+
+    // 새 일정(12-24 21:00) 기준 D-1 18:00·24H 20:00. 중복 키 끝에 슬롯 시각이 붙는다
+    const d1 = kst('2026-12-23T18:00:00');
+    const h24 = kst('2026-12-23T20:00:00');
+    const d1Key = `${jobKey(event.eventId, 'D-1', accountId, 'EMAIL')}:${d1.getTime()}`;
+    const h24Key = `${jobKey(event.eventId, '24H', accountId, 'SMS')}:${h24.getTime()}`;
+    expect(h.store.jobs.has(d1Key)).toBe(true);
+    expect(h.store.jobs.has(h24Key)).toBe(true);
+    expect(h.store.jobs.get(d1Key)!.expiresAt.getTime()).toBe(newStart.getTime());
+    expect(h.store.jobs.get(d1Key)!.nextAttemptAt.getTime()).toBe(d1.getTime());
+
+    // 같은 일정에서 두 번째 바퀴는 같은 꼬리표라 중복이다
+    const again = await producer.runOnce(createAt);
+    expect(again.created).toBe(0);
+    expect(again.duplicate).toBeGreaterThan(0);
+
+    // 새 일정의 D-1 시각에 가드가 통과시켜 보낸다
+    const Guard = await loadGuard();
+    const worker = h.workerWithGuard(new Guard({ source: h.source, events: h.events, clock: h.clock }));
+    h.clock.advance(d1.getTime() - h.clock.now());
+    const result = await worker.processDue(new Date(h.clock.now()));
+    expect(result).toMatchObject({ attempted: 2, sent: 2, expired: 0 });
+    expect(h.reasons).toEqual([]);
+  });
+
+  test('N-T19 ㉓ 중복 키 꼬리표는 숫자만 받고 키 끝에 붙는다', async () => {
+    const h = harness(kst('2026-12-23T17:55:00'));
+    const eventId = randomUUID();
+    const accountId = randomUUID();
+    const input = {
+      kind: 'WALLET_OPEN_REMINDER' as const,
+      targetId: `${eventId}:D-1`,
+      accountId,
+      channel: 'EMAIL' as const,
+      vars: { title: '월렛 안내', body: '월렛에서 티켓을 열어 두세요.', url: '/my/tickets' },
+    };
+
+    expect(await h.intake.notice({ ...input, dedupSuffix: '1700000000000' })).toBe('created');
+    expect(h.store.jobs.has(`WALLET_OPEN_REMINDER:${eventId}:D-1:${accountId}:EMAIL:1700000000000`)).toBe(true);
+    await expect(h.intake.notice({ ...input, dedupSuffix: 'abc' })).rejects.toThrow();
+  });
 });
 
 describe('N-T19 ㉙ 재시도한 월렛 안내(F-06-1-int D1)', () => {
