@@ -281,6 +281,12 @@ test('V-T40 집중(상한·재시작): 상한이 찬 send를 미룬 접수는 �
 | test | ses_d9bbf33c5ffeLzRFCefYn6ID3K | deepseek-v4.1-flash | 2026-12-11T17:37:00+09:00 | 2026-12-11T18:40:00+09:00 |
 | review | ses_d9b88f4f9ffebgInZKbtH03NG2 | deepseek-v4.1-flash | 2026-12-11T18:43:00+09:00 | 2026-12-11T18:58:00+09:00 |
 
+## 기록
+
+- **R-1021(2026-12-11, 기록 담당)**: 계획 `51f5cd4e8`·시험 `078c31368`·시험 리뷰 `45c8acd1a` 위에 기록 파일만 고쳤다. `docs/PROGRESS.md` 진행 로그에 R-1021 한 줄(크기 상한 40,960바이트를 지키려고 가장 오래된 R-1014 줄을 `docs/progress-archive.md` §6.19로 옮겼다), `docs/verification.md` V-T40 행에 2026-12-11 집중 시험·52시험, `docs/lanes/lane2-cleanup.md:336`의 V-T40 흔들림 줄을 이 고침으로 닫는 문장을 더했다. `docs/review/consistency-review.md`·`docs/00-summary.md` §4는 `node tools/ci/records.mjs`가 채웠다. `docs/BUILD_ORDER.md`는 고치지 않았다(FIX 묶음).
+- **다음 열차가 마지막 게이트**: 이 가지에서는 CI를 돌리지 않았다. 다음 결합 열차의 `node / node`가 CI `48704404986`의 두 실패 자리(N-T20 ②·V-T40)에서 초록불이 되는지 확인하기 전에는 열차 CI를 통과했다고 말하지 않는다.
+- 게이트: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0(경고 23, 기존), `node tools/ci/records.mjs --check` 0, `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 통과(시험만: plan 1·test 1·review 1·record 1), `git diff --check` 0.
+
 ## 감독에게
 
 1. **판정: 시험만(test-only)**. N-T20 ②는 시험이 만든 '위조' 토큰이 실제 토큰과 같아질 수 있는 시험 설계 결함이다. V-T40은 제품이 정본 T11대로 기한 지난 접수를 `FAILED(EXPIRED)`로 끝낸 것이고, 하네스의 `blockedSend`가 명세에 없는 '때가 됨' 작업 행을 남겨 `restart` 걸음이 `expireCommand`까지 한꺼번에 한 것이다. 제품 코드·계약·명세는 바꾸지 않는다. 시드 재현이 §4.3의 조건에 걸리면 멈추고 B급으로 다시 계획한다.
