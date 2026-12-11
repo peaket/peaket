@@ -6,7 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAllDocuments, parse } from 'yaml';
@@ -447,4 +448,113 @@ test('OPS-440 ⑦ 분석 실패·판정 불가·그림자 불일치 경보와 �
   const values = yamlFile('deploy/platform/argo-rollouts/values.yaml');
   assert.equal(values.controller?.metrics?.enabled, true, '컨트롤러 지표');
   assert.equal(values.controller?.metrics?.serviceMonitor?.enabled, true, '지표 긁기(ServiceMonitor)');
+});
+
+// --- F0911C ①·②(RV0911-16): canary-analysis.mjs --check의 음성 사례 ---
+// 도구의 ROOT는 도구 파일에서 두 단계 위다(tools/ci/canary-analysis.mjs:10). 도구와 생성 파일을 같은 상대 경로로
+// 임시 폴더에 복사하면 저장소를 건드리지 않고 정책 대조의 끝 코드 0·1·2를 그대로 볼 수 있다(R2).
+// 저장소 파일은 읽기만 하고, 시험 앞뒤 바이트가 같은지 마지막에 확인한다(R8).
+
+const ANALYSIS_TOOL = 'tools/ci/canary-analysis.mjs';
+const GENERATED_ANALYSIS = 'deploy/platform/argo-rollouts/analysis-templates.yaml';
+
+function tempCopy() {
+  const root = mkdtempSync(join(tmpdir(), 'peaket-f0911-'));
+  for (const rel of [ANALYSIS_TOOL, GENERATED_ANALYSIS]) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    copyFileSync(join(REPO, rel), join(root, rel));
+  }
+  return root;
+}
+/** 임시 사본을 만들고 fn을 돌린 뒤 언제나 지운다(시험이 실패해도 남기지 않는다) */
+function inTempCopy(fn) {
+  const root = tempCopy();
+  try {
+    return fn(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+function runCanary(root, arg) {
+  return spawnSync(process.execPath, [join(root, ANALYSIS_TOOL), arg], { cwd: root, encoding: 'utf8' });
+}
+const repoBytes = (rel) => readFileSync(join(REPO, rel));
+
+test('F0911C ① canary-analysis --check는 생성 파일을 손으로 고치거나 도구의 정책을 바꾸면 exit 1을 낸다', () => {
+  const generatedBefore = repoBytes(GENERATED_ANALYSIS);
+  const toolBefore = repoBytes(ANALYSIS_TOOL);
+  // (가) 생성 파일 count 2 → 3, (나) 0.5%p 임계값 >= → >, (다) 사본 도구의 CANARY_POLICY count 2 → 3
+  const cases = [
+    ['사본 그대로(대조)', () => {}, 0],
+    [
+      '생성 파일 count 2 → 3',
+      (root) => {
+        const p = join(root, GENERATED_ANALYSIS);
+        writeFileSync(p, readFileSync(p, 'utf8').replace('count: 2', 'count: 3'), 'utf8');
+      },
+      1,
+    ],
+    [
+      '생성 파일 0.5%p 비교 >= → >',
+      (root) => {
+        const p = join(root, GENERATED_ANALYSIS);
+        writeFileSync(p, readFileSync(p, 'utf8').replace('>= bool 0.005', '> bool 0.005'), 'utf8');
+      },
+      1,
+    ],
+    [
+      '사본 도구의 CANARY_POLICY count 2 → 3',
+      (root) => {
+        const p = join(root, ANALYSIS_TOOL);
+        writeFileSync(p, readFileSync(p, 'utf8').replace('count: 2,', 'count: 3,'), 'utf8');
+      },
+      1,
+    ],
+  ];
+  for (const [label, edit, status] of cases) {
+    inTempCopy((root) => {
+      edit(root);
+      const r = runCanary(root, '--check');
+      assert.equal(r.status, status, `${label}: exit ${r.status} (${(r.stderr || r.stdout).trim()})`);
+      if (status === 0) assert.match(r.stdout, /정책과 같다/, `${label}: 통과 문구`);
+      else assert.match(r.stderr, /정책과 다르다/, `${label}: 정책과 다르다`);
+    });
+  }
+  assert.deepEqual(repoBytes(GENERATED_ANALYSIS), generatedBefore, '저장소 생성 파일 바이트가 그대로다');
+  assert.deepEqual(repoBytes(ANALYSIS_TOOL), toolBefore, '저장소 도구 바이트가 그대로다');
+});
+
+test('F0911C ② canary-analysis --check는 생성 파일이 없거나 인자가 틀리면 1·2로 끝나고 --write가 같은 파일을 다시 만든다', () => {
+  const generatedBefore = repoBytes(GENERATED_ANALYSIS);
+  const toolBefore = repoBytes(ANALYSIS_TOOL);
+  // 생성 파일 삭제: 1("없다")
+  inTempCopy((root) => {
+    rmSync(join(root, GENERATED_ANALYSIS));
+    const r = runCanary(root, '--check');
+    assert.equal(r.status, 1, `없는 파일: exit ${r.status}`);
+    assert.match(r.stderr, /없다/, '없는 파일: 없다고 알린다');
+  });
+  // 빈 파일: 1(정책과 다르다)
+  inTempCopy((root) => {
+    writeFileSync(join(root, GENERATED_ANALYSIS), '', 'utf8');
+    const r = runCanary(root, '--check');
+    assert.equal(r.status, 1, `빈 파일: exit ${r.status}`);
+    assert.match(r.stderr, /정책과 다르다/, '빈 파일: 정책과 다르다');
+  });
+  // 모르는 인자: 2(사용법)
+  inTempCopy((root) => {
+    const r = runCanary(root, '--fix');
+    assert.equal(r.status, 2, `모르는 인자: exit ${r.status}`);
+    assert.match(r.stderr, /쓰는 법/, '모르는 인자: 사용법');
+  });
+  // --write가 정책대로 다시 쓴다: 결과가 저장소 생성 파일과 바이트까지 같고 이어서 --check가 0이다
+  inTempCopy((root) => {
+    const w = runCanary(root, '--write');
+    assert.equal(w.status, 0, `--write: exit ${w.status} (${(w.stderr || w.stdout).trim()})`);
+    assert.deepEqual(readFileSync(join(root, GENERATED_ANALYSIS)), generatedBefore, '--write 결과가 저장소 생성 파일과 같다');
+    const c = runCanary(root, '--check');
+    assert.equal(c.status, 0, `--write 뒤 --check: exit ${c.status} (${(c.stderr || c.stdout).trim()})`);
+  });
+  assert.deepEqual(repoBytes(GENERATED_ANALYSIS), generatedBefore, '저장소 생성 파일 바이트가 그대로다');
+  assert.deepEqual(repoBytes(ANALYSIS_TOOL), toolBefore, '저장소 도구 바이트가 그대로다');
 });

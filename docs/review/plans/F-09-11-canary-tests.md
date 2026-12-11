@@ -159,11 +159,29 @@ node tools/ci/roles-check.mjs --base origin/develop --head test/f0911-canary-tes
 
 ## 실패 확인
 
-- 아직 없다. 시험 담당이 기준 트리에서 F0911C ①~⑥이 통과하는 것을 먼저 확인하고, 이어서 M1~M5를 하나씩 넣어 의도한 시험이 실패하는 것을 본 뒤 되돌린다. 표에 `M / 고친 곳 / 돌린 명령 / 실패한 시험 / 까닭 한 줄`을 적는다. 되돌린 뒤 `git diff --stat -- tools services`가 빈 것을 확인한 줄도 적는다.
+- 기준 제품 트리(제품 코드 diff 0)에서 F0911C ①~⑥이 모두 통과하는 것을 먼저 확인했다(아래 `## 시험 결과`). 이어서 시험 담당이 제품 코드를 일부러 고쳐 M1~M5를 하나씩 넣고 돌린 뒤, 파일을 다시 고쳐 되돌렸다(git 되돌리기 명령을 쓰지 않았다). `autoStopped`(M3)·`boundsOf`·`pgLimited`(M4)·`stale`(M5)는 계획의 지시대로 고쳤다.
+
+| M | 고친 곳 | 돌린 명령 | 실패한 시험(수) | 까닭 한 줄 |
+| --- | --- | --- | --- | --- |
+| M1 | `tools/ci/canary-analysis.mjs` `main`의 인자 검사 뒤에 `if (mode === '--check') return 0;` | `node --test deploy/platform/test/f0911-canary.test.mjs` | F0911C ①② (pass 10 / fail 2) | `--check`가 정책 대조 전에 0을 돌려줘 ①의 손수 고친 생성 파일·바꾼 정책과 ②의 없는 파일·빈 파일이 모두 통과로 보였다 |
+| M2 | `admission-leader.ts` `shadowTick`의 `paused:`를 `false`로 | `pnpm --filter @peaket/admission-ctrl test test/shadow.test.ts` | F0911C ③ (pass 4 / fail 1) | 회차·전체 일시정지를 무시해 목표가 2,100으로 늘었다(기대 2,000) |
+| M3 | 같은 자리의 `autoStopped:`를 `false`로 | 같음 | F0911C ④ (pass 4 / fail 1) | 명령 11을 무시해 목표가 2,100으로 늘었다(기대 2,000) |
+| M4 | 같은 자리의 `boundsOf(pg?.tps)`를 `boundsOf(undefined)`, `pgLimited`를 `false`로 | 같음 | F0911C ⑤ (pass 4 / fail 1) | 결제사 상한을 쓰지 않아 900·1,800·450으로 내려가야 할 목표가 5,000 그대로였다 |
+| M5 | `aimd.ts`의 `const stale = m.staleSince !== null;`을 `const stale = false;`로 | 같음 | F0911C ⑥ (pass 4 / fail 1) | 낡은 표본(30초 초과)을 신선하다고 봐 목표가 2,100으로 늘었다(기대 2,000) |
+
+- M1~M5는 각각 의도한 시험만 실패시켰고, 다른 새 시험은 그대로 초록이었다.
+- 되돌린 뒤 `git diff --stat -- tools/ci services/admission-ctrl/src`가 비었고, 남은 변경은 시험 파일 둘뿐이다(`git diff --name-only` = `deploy/platform/test/f0911-canary.test.mjs`, `services/admission-ctrl/test/shadow.test.ts`).
+
+## 시험 이의
+
+- 없다. 두 시험 모두 공개 인터페이스(`node tools/ci/canary-analysis.mjs --write|--check`, `AdmissionLeader.shadowTick()`, `LeaderMetrics.shadow`)를 그대로 썼고, 제품 코드에 시험용 export를 더하지 않았다. F0911C ⑤는 그림자가 결제사 비율 입력을 읽지 않는 첫 구현 한계를 그대로 두고 `pgTps` 상한만 본다(§10).
 
 ## 시험 결과
 
-- 아직 없다. 시험 담당이 시험 커밋 뒤에 `f0911`·`shadow`·`platform-addons`·`chart`·admission-ctrl 패키지 수와 실패 0을 한 줄씩 적는다. 출력은 붙여 넣지 않는다.
+- 기준 제품 트리에서 `node --test --test-timeout=180000 deploy/platform/test/f0911-canary.test.mjs` → tests 12, pass 12, fail 0(기존 10 + F0911C ①②). `pnpm --filter @peaket/admission-ctrl test test/shadow.test.ts` → tests 5, pass 5, fail 0(기존 1 + F0911C ③~⑥).
+- admission-ctrl 패키지 전체: Test Files 29 passed, Tests 453 passed, fail 0.
+- `platform-addons` 5/5, `chart` 71/71, 장부 `--batch F-09-11 --require` 2항목·빈칸 0, `records --check` 0(경고만), 문서 점검 오류 0·경고 23, `pnpm lint` 0, `git diff --check` 0.
+- 실제 클러스터·Argo Rollouts `AnalysisRun`·Docker·kind·AWS는 쓰지 않았다. 새 처리량·시간 수치도 주장하지 않는다.
 
 ## 리뷰
 
@@ -174,6 +192,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head test/f0911-canary-tes
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9bd12cbdffegEy3VVGIziQQfa | deepseek-v4.1-flash | 2026-12-11T17:10+09:00 | 2026-12-11T17:45+09:00 |
+| test | ses_d9bbe9158ffezXSX3TY6pML3UD | deepseek-v4.1-flash | 2026-12-11T17:39+09:00 | 2026-12-11T17:53+09:00 |
 
 - 시험·리뷰·기록 담당은 자기 줄을 더한다. 기록(`record`)은 도구가 모르는 역할이라 표에 넣지 않는다.
 
