@@ -204,7 +204,18 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 
 ## 시험 결과
 
-구현 담당이 채운다. 바꾼 파일, 돌린 명령과 결과(새 시험·F025-PROM·F025-APPLY·실제 Prometheus·ops 전체·typecheck·lint·doc-check·records·roles-check), Docker 미실행 여부를 적는다.
+구현 담당이 2026-12-11 작업 폴더 `lane-f0716-apply`(기준 트리 `9c9e3f4d8`, 시험 리뷰 커밋)에서 채웠다. 시험 파일은 고치지 않았다(§5 3). 바꾼 파일은 `services/ops-svc/src/modules/commands/adapters/prometheus-settings-probe.ts`(파드 목록 질의 `up{app="<서비스>",component!="outbox-relay"} == 1`·주석), `docs/adr/0365-apply-control-dispatch-version-ledger-receiver-fields-settings-apply-check.md`(결정 10·15 정본 문장), 이 계획(담당 표·이 절)이다.
+
+- **새 시험·F025-PROM**: `corepack pnpm --filter @peaket/ops-svc exec vitest run test/f0716-apply-check-relay.test.ts test/f025-prometheus-probe.test.ts` → `Test Files 2 passed (2)`, `Tests 39 passed (39)`(F0716A 3/3, F025-PROM 36/36).
+- **회귀 넷**: `corepack pnpm --filter @peaket/ops-svc exec vitest run test/f025-apply-check.test.ts test/f025-check-settings-apply.test.ts test/f025-get-command-delivery.test.ts test/f025-setting-commands.test.ts` → `Test Files 4 passed (4)`, `Tests 51 passed (51)`.
+- **빌드·타입**: `corepack pnpm exec turbo run build --filter=@peaket/ops-svc^...` → `Tasks: 7 successful, 7 total`, `corepack pnpm --filter @peaket/ops-svc typecheck` → 출력 없음(exit 0).
+- **lint**: `corepack pnpm lint` → 출력 없음(exit 0).
+- **doc-check**: `python -I -X utf8 tools/doc-check/check_all.py` → `결과: 오류 0, 경고 23 → 통과`(경고는 기준 트리와 같은 문서 링크·API 대비 설명·mermaid 건너뜀이다).
+- **records**: `node tools/ci/records.mjs --check` → `기록 표가 맞다`(기존 R 번호 경고만).
+- **roles-check**: `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → `통과`(구현 커밋 뒤, B등급: plan·test·review·impl, 구현 리뷰 없음).
+- **ops 전체**: `corepack pnpm --filter @peaket/ops-svc test` → `Test Files 265 passed | 1 failed (266)`, `Tests 2156 passed | 7 skipped (2163)`. 실패 한 건은 이 묶음과 무관한 `test/event-report-domain.test.ts`의 `beforeAll` 10초 훅 시간 초과이고, 같은 파일만 다시 돌리면 `Tests 7 passed (7)`다(전체 실행의 자원 경합으로 본다).
+- **Docker 통합**: `test-int/f025-apply-check.int.test.ts`·`test-int/f025-prometheus-real.int.test.ts`는 **미실행(잠금 — F-08 측정)**. 이 PC의 Docker 잠금이 F-08 측정에 잡혀 있어 돌리지 않았다. 새 질의의 purchase-svc 시나리오 `targetCount 2`·`unackedTargets`에 릴레이 없음과 실제 Prometheus 회귀는 Docker가 풀린 뒤 실측하고, 그 전까지 CI가 지킨다.
+- **실행 환경 메모**: 이 서비스 시험은 Vitest(TypeScript·별칭)이므로 §6의 Vitest 명령으로 돌렸다(`node --test`는 `.ts`를 읽지 못한다, `## 실패 확인`).
 
 ## 시험 이의
 
@@ -224,6 +235,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 | plan | ses_d9d6433afffeWgh05Y3JjrIELV | deepseek-v4.1-flash | 2026-12-11T10:00+09:00 | 2026-12-11T10:20+09:00 |
 | test | ses_d9d54c658ffe8iVAUauCQQM9Yz | deepseek-v4.1-flash | 2026-12-11T10:15+09:00 | 2026-12-11T10:35+09:00 |
 | review | ses_d9d4deed9ffebVea795AwALjz0 | deepseek-v4.1-flash | 2026-12-11T10:22+09:00 | 2026-12-11T10:30+09:00 |
+| impl | ses_d9d496b42ffey55NAVPm905Jpn | deepseek-v4.1-flash | 2026-12-11T10:20+09:00 | 2026-12-11T10:40+09:00 |
 
 - 시험·시험 리뷰·구현 담당이 자기 역할 커밋에서 자기 줄을 더한다. 기록 담당은 roles-check가 받는 역할이 아니라 표에 넣지 않고 아래에 적는다.
 

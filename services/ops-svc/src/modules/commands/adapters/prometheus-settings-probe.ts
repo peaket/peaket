@@ -84,8 +84,10 @@ export class PrometheusSettingsProbe implements SettingsApplyProbe {
       // 두 질의를 함께 보낸다(한 시간 한도 안에 둘 다 끝나야 한다).
       // up은 Prometheus가 긁기 대상마다 만드는 시계열이라 대상 라벨만 갖는다. 우리 긁기 규칙은 서비스 이름을 app 라벨로 붙이고
       // service는 지표 자체 라벨로만 둔다(deploy/local/observability.yaml pods 작업, docs/observability.md의 up{app="<서비스>"}, ADR-0365 결정 15)
+      // Outbox 릴레이 파드는 같은 app 이름표로 긁히지만 설정을 받는 서비스 파드가 아니고 판 지표를 내지 않아 '판 없음'으로 잘못 세므로 뺀다
+      // (component!="outbox-relay", ADR-0365 결정 10·15, F-07-16-apply-check)
       const [up, versions] = await Promise.all([
-        this.#query(`up{app="${q.service}"} == 1`),
+        this.#query(`up{app="${q.service}",component!="outbox-relay"} == 1`),
         this.#query(`control_settings_applied_version{service="${q.service}",key="${q.messageKey}"}`),
       ]);
       const pods = up

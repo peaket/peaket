@@ -53,7 +53,7 @@
 10. **설정형 명령의 적용 확인(F-02-5가 구현).** `ACKED`인 설정형 명령(5·7 purchase-svc·8·9·12)의 `delivery`는 `kind: APPLY_CHECK`다. 상태는 차례로 다음과 같다.
     - `OUTBOX_WAITING`: 그 명령의 Outbox 행이 5초 넘게 나가지 않았다(ADR-0143 결정 4).
     - `CHECKING`: 나간 뒤 30초까지. 정비 바퀴가 5초 [가정]마다 본다.
-    - `CONFIRMED`: 받는 서비스마다 Prometheus `up{app="<서비스>"} == 1`인 파드가 모두 `control_settings_applied_version{service="<서비스>", key="<설정 키>"}` ≥ 그 판(`occurredAt` 밀리초)이다.
+    - `CONFIRMED`: 받는 서비스마다 Prometheus `up{app="<서비스>", component!="outbox-relay"} == 1`인 파드가 모두 `control_settings_applied_version{service="<서비스>", key="<설정 키>"}` ≥ 그 판(`occurredAt` 밀리초)이다.
     - `UNCONFIRMED`: 30초에 못 미친 파드가 있다. 파드 이름과 그 파드의 판을 `unackedTargets`에 싣고 SEV3 ops 경보 `settings-apply-unconfirmed`(명령마다 하나)를 연다. 그 뒤 10분 동안 1분마다 다시 보고, 모두 맞으면 `CONFIRMED`로 바꾸고 경보를 닫는다.
     - `UNKNOWN`: Prometheus에 닿지 못했다(2초 [가정] 시간 초과). 다음 바퀴에 다시 본다.
     - 받는 서비스: `LOG_LEVEL:<서비스>`는 그 서비스, `FEATURE_FLAG:reviews`는 core-svc, `PG_ASSIGNMENT`는 payment-svc, `BOT_LEVEL`은 trust-svc, purchase-svc 공지(`LOBBY_BANNER`)는 purchase-svc다 [가정]. 표에 없는 설정은 `UNKNOWN`이다. 주소는 `PEAKET_PROMETHEUS_URL`이고 운영에서 없으면 ops-svc 시작이 실패한다.
@@ -89,7 +89,7 @@
     - 30초는 나간 시각부터 센다(Kafka가 멈춘 동안은 30초를 세지 않는다). 나간 시각 + 30,000ms 전에 모두 맞으면 `CONFIRMED`, 그 시각(정각 포함)에 못 미친 파드가 있으면 `UNCONFIRMED`이고 SEV3 ops 경보 `settings-apply-unconfirmed`(경보 사건 키 = 명령 ID)를 한 번 연다. 그 뒤 나간 시각 + 10분 30초까지 1분마다 다시 보고, 모두 맞으면 `CONFIRMED`로 바꾸고 경보를 닫는다. 그때까지 못 맞으면 `UNCONFIRMED`·경보 열림으로 멈춘다(온콜이 RB-11대로 본다).
     - 같은 키의 더 새 판이 나가도 '판 이상'으로 견주므로 옛 행은 새 판을 받은 파드에서 맞는다.
     - Outbox 행이 파티션 지우기로 없어졌으면 나간 것으로 보고, 처음 본 시각을 나간 시각으로 쓴다.
-15. **Prometheus 질의(결정 10 보충).** 주소는 `PEAKET_PROMETHEUS_URL`에서만 온다. 운영과 같은 환경(플랫폼 `isProductionLikeEnv`)에서 없으면 ops-svc 시작이 실패하고, local·ci에서 없으면 상태는 `UNKNOWN`(사유 `prometheus-not-wired`)이다. 받는 서비스마다 즉시 질의 둘(`GET /api/v1/query`, 2초 [가정])을 부른다: `up{app="<서비스>"} == 1`(파드 목록 P)과 `control_settings_applied_version{service="<서비스>", key="<메시지 키>"}`(파드별 판). 파드는 `pod` 라벨로 잇는다 [가정]. 파드 목록을 `app`으로 고르는 까닭: `up`은 Prometheus가 긁기 대상마다 만드는 시계열이라 대상 라벨만 갖고, 우리 긁기 규칙(`deploy/local/observability.yaml`의 `pods` 작업, `docs/observability.md` SLO 1층의 `up{app="<서비스>"}`)은 서비스 이름을 `app` 대상 라벨로 붙이며 `service`는 지표 자체 라벨로만 둔다. 그래서 처음 글의 `up{service="<서비스>"}`는 실제 Prometheus에서 늘 빈 결과였다(F-02-5-close에서 고침, 2026-12-04).
+15. **Prometheus 질의(결정 10 보충).** 주소는 `PEAKET_PROMETHEUS_URL`에서만 온다. 운영과 같은 환경(플랫폼 `isProductionLikeEnv`)에서 없으면 ops-svc 시작이 실패하고, local·ci에서 없으면 상태는 `UNKNOWN`(사유 `prometheus-not-wired`)이다. 받는 서비스마다 즉시 질의 둘(`GET /api/v1/query`, 2초 [가정])을 부른다: `up{app="<서비스>", component!="outbox-relay"} == 1`(파드 목록 P)과 `control_settings_applied_version{service="<서비스>", key="<메시지 키>"}`(파드별 판). 파드는 `pod` 라벨로 잇는다 [가정]. 파드 목록을 `app`으로 고르는 까닭: `up`은 Prometheus가 긁기 대상마다 만드는 시계열이라 대상 라벨만 갖고, 우리 긁기 규칙(`deploy/local/observability.yaml`의 `pods` 작업, `docs/observability.md` SLO 1층의 `up{app="<서비스>"}`)은 서비스 이름을 `app` 대상 라벨로 붙이며 `service`는 지표 자체 라벨로만 둔다. 그래서 처음 글의 `up{service="<서비스>"}`는 실제 Prometheus에서 늘 빈 결과였다(F-02-5-close에서 고침, 2026-12-04). Outbox 릴레이 파드는 서비스와 같은 `app` 이름표로 긁히지만 설정을 받는 서비스 파드가 아니고 판 지표를 내지 않아 '판 없음'으로 잘못 세므로 뺀다. core-svc 릴레이의 판 지표는 남기되 명령 카드의 대상에는 넣지 않는다(F-07-16-apply-check, 2026-12-11).
     - 라벨 값은 결정 13의 목록과 ops-svc가 만든 메시지 키에서만 오고, 질의 글에 넣기 직전에 `^[A-Za-z0-9:_-]{1,200}$`로 다시 본다. 맞지 않으면 부르지 않고 `UNKNOWN`(`invalid-label`)이다(ASVS 1.3.6).
     - P가 비면 `UNKNOWN`(`no-targets`)이다(빈 목록을 '모두 맞음'으로 보지 않는다). P의 파드 가운데 판 지표가 없는 파드는 못 미친 파드(판 없음)다.
     - 시간 초과·연결 실패·HTTP 오류·응답 꼴 오류는 모두 `UNKNOWN`이고 경보를 열지 않으며 다음 바퀴(5초)에 다시 본다. `UNKNOWN`이 나간 시각 + 30초를 넘겨도 `UNCONFIRMED`로 바꾸지 않는다.
