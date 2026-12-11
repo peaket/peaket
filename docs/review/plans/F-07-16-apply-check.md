@@ -151,14 +151,20 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 
 ## 실패 확인
 
-시험 담당이 채운다. 기준 트리 `4dd619088` + 이 계획 커밋(구현 전)에서 새 시험 파일 하나만 돌린 결과를 적는다. 예상은 다음과 같다.
+시험 담당이 채웠다(2026-12-11, 작업 폴더 `lane-f0716-apply`, 기준 트리 `8d5b25ed5`(이 계획 커밋), 구현 전).
 
-- 돌린 명령: `corepack pnpm --filter @peaket/ops-svc exec vitest run test/f0716-apply-check-relay.test.ts`
-- 예상: `Tests 3 failed (3)`.
-  - ①: 실제 파드 목록 질의가 `up{app="purchase-svc"} == 1`이라 기대 질의와 다르다.
-  - ②: 필터가 없어 `up` 결과에 릴레이 파드가 남고 `pods`가 두 개가 된다.
-  - ③: ⓐ 릴레이만 있는 경우 `UNKNOWN`이 아니라 31초 뒤 `UNCONFIRMED`·경보 OPEN이 되고, ⓑ `targetCount`가 2가 되어 1 단언에서 실패한다.
-- F025-PROM ①도 기준 트리에서 빨강이다(기대 질의를 새 질의로 바꾸었는데 코드는 옛 질의를 보낸다). 이 실패는 새 시험 파일의 ①과 같은 까닭이다.
+- **새 시험**: `corepack pnpm --filter @peaket/ops-svc exec vitest run test/f0716-apply-check-relay.test.ts`
+  - 결과: `Test Files 1 failed (1)`, `Tests 3 failed (3)`(9.29s). 세 시험 모두 §4 표의 기대대로 빨강이다.
+  - ①: 실제 파드 목록 질의가 `up{app="<서비스>"} == 1`이라 기대 질의 `up{app="<서비스>",component!="outbox-relay"} == 1`과 다르다(여덟 서비스 모두).
+  - ②: 필터가 없어 up 결과에 릴레이가 남아 `pods`가 `[{pod:"purchase-svc-api-0",version:V},{pod:"purchase-svc-outbox-relay-0"}]` 두 개가 된다.
+  - ③: ⓐ 릴레이만 있는데 `probe()`가 릴레이를 파드로 남겨 31초 뒤 `UNKNOWN`이 아니라 `UNCONFIRMED`가 되고 경보를 연다. ⓑ까지 가지 못했다(ⓐ에서 먼저 실패).
+- **기존 시험**: `corepack pnpm --filter @peaket/ops-svc exec vitest run test/f025-prometheus-probe.test.ts`
+  - 결과: `Tests 2 failed | 34 passed (36)`. 둘 다 같은 질의 글 단언이다(§4.2에서 고친 줄).
+  - F025-PROM ①: 기대 배열의 `up{app="purchase-svc",component!="outbox-relay"} == 1`과 실제 `up{app="purchase-svc"} == 1`이 다르다.
+  - '200자 키와 trust-svc …' 시험: 238행 `toContain('up{app="trust-svc",component!="outbox-relay"} == 1')`이 실제 `up{app="trust-svc"} == 1`과 맞지 않는다.
+- **회귀 기준**: `test/f025-apply-check.test.ts`·`test/f025-check-settings-apply.test.ts`·`test/f025-get-command-delivery.test.ts`·`test/f025-setting-commands.test.ts`는 구현 전에도 `Test Files 4 passed (4)`, `Tests 51 passed (51)`이다.
+- **Docker 통합**: `test-int/f025-apply-check.int.test.ts`는 이 PC의 Docker 잠금이 F-08 측정에 잡혀 있어 **미실행(Docker 잠금)**. 구현 전 트리에서 purchase-svc 시나리오에 릴레이를 더하면 새 가짜가 `component!="outbox-relay"`가 없을 때 릴레이를 거르지 않아 `target_count`가 3이 되어 `2` 단언에서 실패할 것으로 본다(§4.2의 빨강 까닭). 실측은 구현 뒤 Docker가 풀리면 한다.
+- **실행 환경 메모**: 이 서비스 시험은 Vitest(TypeScript·별칭)라서 `node --test services/ops-svc/test/f0716-apply-check-relay.test.ts`는 파일을 읽지 못한다(`ERR_MODULE_NOT_FOUND ... src/modules/commands/index.js`). §5·§6의 Vitest 명령으로 돌렸다.
 
 ## 리뷰
 
@@ -181,11 +187,23 @@ node tools/ci/roles-check.mjs --base origin/develop --head HEAD
 
 구현 담당이 채운다. 바꾼 파일, 돌린 명령과 결과(새 시험·F025-PROM·F025-APPLY·실제 Prometheus·ops 전체·typecheck·lint·doc-check·records·roles-check), Docker 미실행 여부를 적는다.
 
+## 시험 이의
+
+구현 담당에게 넘기는 인터페이스 메모다. 시험이 정본과 어긋나 보이면 여기에 적고 멈춘다.
+
+- 없음(정본·§4의 단언을 그대로 옮겼다). 구현이 바꾸는 인터페이스는 파드 목록 질의 글 하나다.
+- **질의 글**: 새 시험 ①과 `f025-prometheus-probe.test.ts`가 `up{app="<서비스>",component!="outbox-relay"} == 1`을 **쉼표 뒤 공백 없이** 단언한다. §3.1의 코드 글과 같고, ADR-0365 결정 10·15의 정본 문장도 같은 글로 고쳐야 한다.
+- **판 질의**: `control_settings_applied_version{service="<서비스>",key="<키>"}`는 글자 하나 바뀌지 않아야 한다. 새 시험 ①이 여덟 서비스의 글을 그대로 단언한다.
+- **기존 시험 빨강 수**: §4.2에서 238행을 고쳤기 때문에 `f025-prometheus-probe.test.ts`는 구현 전 빨강이 2개다(F025-PROM ① + '200자 키와 trust-svc'). 238행도 같은 질의 변경이라 약해진 단언은 없다.
+- **통합 가짜**: `f025-apply-check.int.test.ts`의 가짜 Prometheus는 `up` 질의에서 `app` 같음과 `component!="outbox-relay"` 다름만 읽고, 그 밖의 라벨·꼴은 400 `bad_data`로 답한다. `ReceiverPod`의 `component` 기본값은 `"api"`이고, purchase-svc 시나리오에 릴레이 파드 하나를 더했다.
+- **trust-svc 키**: 새 시험 ①은 trust-svc만 실제 받는 `PLATFORM:BOT_LEVEL:`을 쓴다(결정 19). 나머지 일곱은 `PLATFORM:LOG_LEVEL:<서비스>`다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9d6433afffeWgh05Y3JjrIELV | deepseek-v4.1-flash | 2026-12-11T10:00+09:00 | 2026-12-11T10:20+09:00 |
+| test | ses_d9d54c658ffe8iVAUauCQQM9Yz | deepseek-v4.1-flash | 2026-12-11T10:15+09:00 | 2026-12-11T10:35+09:00 |
 
 - 시험·시험 리뷰·구현 담당이 자기 역할 커밋에서 자기 줄을 더한다. 기록 담당은 roles-check가 받는 역할이 아니라 표에 넣지 않고 아래에 적는다.
 

@@ -3,9 +3,11 @@
 // 정본 값:
 // - 주소는 PEAKET_PROMETHEUS_URL에서만. 운영과 같은 환경(platform isProductionLikeEnv: NODE_ENV=production 또는 PEAKET_ENV prod·staging·production)에서
 //   없으면 시작 실패(PlatformConfigError), local·ci(그리고 demo, isProductionLikeEnv가 거짓)에서 없으면 늘 UNKNOWN 사유 prometheus-not-wired(결정 15)
-// - 질의는 GET /api/v1/query 즉시 질의 둘: up{app="<서비스>"} == 1(파드 목록)과 control_settings_applied_version{service="<서비스>",key="<키>"}(파드별 판), 파드는 pod 라벨로 잇는다.
+// - 질의는 GET /api/v1/query 즉시 질의 둘: up{app="<서비스>",component!="outbox-relay"} == 1(파드 목록)과
+//   control_settings_applied_version{service="<서비스>",key="<키>"}(파드별 판), 파드는 pod 라벨로 잇는다.
 //   up은 Prometheus가 긁기 대상마다 만드는 시계열이라 대상 라벨(namespace·pod·app·component)만 갖고 service 라벨이 없다
-//   (deploy/local/observability.yaml pods 작업, docs/observability.md 373행 up{app="<서비스>"}, F-02-5-close 감독 결정 D-1)
+//   (deploy/local/observability.yaml pods 작업, docs/observability.md 373행 up{app="<서비스>"}, F-02-5-close 감독 결정 D-1).
+//   Outbox 릴레이 파드는 같은 app 이름표로 긁히지만 설정을 받는 서비스 파드가 아니고 판 지표를 내지 않아 뺀다(F-07-16-apply-check, ADR-0365 결정 10·15)
 // - 한 질의 2초 [가정] 시간 초과·연결 실패·HTTP 오류·응답 꼴 오류는 모두 ok:false(호출 쪽이 UNKNOWN)
 // - 라벨 값은 넣기 직전에 ^[A-Za-z0-9:_-]{1,200}$로 다시 보고, 어긋나면 부르지 않고 invalid-label(ASVS 1.3.6)
 // 바깥 HTTP는 fetch 주입(typeof fetch)으로 바꾼다: 실제 포트를 열지 않는다. 답은 Prometheus HTTP API v1 즉시 질의 응답 꼴
@@ -69,7 +71,7 @@ describe('F025-PROM 질의와 해석(결정 15, B12)', () => {
     }
     expect(f.calls.map((c) => c.url.searchParams.get('query')).sort()).toEqual([
       'control_settings_applied_version{service="purchase-svc",key="PLATFORM:LOG_LEVEL:purchase-svc"}',
-      'up{app="purchase-svc"} == 1',
+      'up{app="purchase-svc",component!="outbox-relay"} == 1',
     ]);
   });
 
@@ -233,6 +235,6 @@ describe('[ASVS v5.0.0-1.3.6] Prometheus 질의의 주소와 라벨(결정 15, B
     expect(await probe.probe({ service: 'purchase-svc', messageKey: key200, version: V })).toEqual({ ok: true, pods: [] });
     expect(await probe.probe({ service: 'trust-svc', messageKey: 'PLATFORM:BOT_LEVEL:', version: V })).toEqual({ ok: true, pods: [] });
     expect(f.calls.length).toBeGreaterThanOrEqual(2);
-    expect(f.calls.map((c) => c.url.searchParams.get('query'))).toContain('up{app="trust-svc"} == 1');
+    expect(f.calls.map((c) => c.url.searchParams.get('query'))).toContain('up{app="trust-svc",component!="outbox-relay"} == 1');
   });
 });

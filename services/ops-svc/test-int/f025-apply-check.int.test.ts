@@ -4,7 +4,9 @@
 // - 받는 쪽 파드: 공용 서버 패키지의 실제 설정 저장(SettingsStore)과 실제 지표(ControlSyncMetrics의 control_settings_applied_version)를 파드마다 하나씩 만들고,
 //   실제 Kafka에서 읽은 레코드를 운영 해독기(controlEventCodec.setting)로 읽어 적용한다. 가짜 Prometheus는 그 파드들의 지표 글(registry.metrics())을 읽어
 //   Prometheus 즉시 질의 응답 꼴({status:'success', data:{resultType:'vector', result:[{metric:{pod,…}, value:[초, "<값>"]}]}})로 돌려준다(계획 9절 ④, 14절 5).
-//   파드 목록 질의는 긁기 규칙(deploy/local/observability.yaml pods 작업)이 up에 붙이는 대상 라벨 app으로만 받는다: up{app="<서비스>"} == 1.
+//   파드 목록 질의는 긁기 규칙(deploy/local/observability.yaml pods 작업)이 up에 붙이는 대상 라벨 app으로 서비스를 고르고,
+//   component!="outbox-relay"로 Outbox 릴레이 파드를 뺀다: up{app="<서비스>",component!="outbox-relay"} == 1.
+//   릴레이 파드는 같은 app 이름표로 긁히지만 설정을 받는 서비스 파드가 아니고 판 지표를 내지 않는다(F-07-16-apply-check).
 //   up의 결과 줄은 대상 라벨(job·instance·namespace·pod·app·component)만 갖고 service가 없다. 그 밖의 질의(예: up{service=…})는
 //   Prometheus 오류 꼴 400 bad_data로 답해 틀린 질의가 조용히 지나가지 않게 한다(F-02-5-close 감독 결정 D-1, 계획 '바뀔 파일').
 //   이 가짜와 실제 Prometheus의 짝은 f025-prometheus-real.int.test.ts(F025-PROM ⑫⑬)가 같은 긁기 규칙으로 본다.
@@ -82,6 +84,8 @@ class ReceiverPod {
   constructor(
     readonly service: string,
     readonly pod: string,
+    /** 긁기 규칙이 붙이는 대상 라벨 component. 서비스 API 파드는 'api', Outbox 릴레이 파드는 'outbox-relay'다 */
+    readonly component: string = 'api',
   ) {
     this.#metrics = new PlatformMetrics(service);
     this.settings = new SettingsStore(clock, new ControlSyncMetrics(this.#metrics.registry, service));
@@ -166,14 +170,17 @@ class FakePrometheus {
     const labels = labelsOf(rawLabels!);
     const names = Object.keys(labels).sort().join(',');
     const ts = clock.now() / 1000;
-    // up은 대상 라벨만 갖는다: 파드 목록은 app 하나로만 고른다(service로 고르면 실제 Prometheus에서는 늘 빈 결과다)
-    if (name === 'up' && eqOne && names === 'app') {
-      const pods = this.up.get(labels.app!) ?? [];
+    // up은 대상 라벨만 갖는다: 파드 목록은 app으로 서비스를 고르고, component!="outbox-relay"가 있으면 그 component를 뺀다
+    const upShape = /^\s*app="([^"]+)"\s*(?:,\s*component!="([^"]+)"\s*)?$/.exec(rawLabels!);
+    if (name === 'up' && eqOne && upShape) {
+      const app = upShape[1]!;
+      const excluded = upShape[2];
+      const pods = (this.up.get(app) ?? []).filter((p) => excluded === undefined || p.component !== excluded);
       return send(200, {
         status: 'success',
         data: {
           resultType: 'vector',
-          result: pods.map((p) => ({ metric: { __name__: 'up', job: 'pods', instance: `${p.pod}:9464`, namespace: 'peaket', pod: p.pod, app: p.service, component: 'api' }, value: [ts, '1'] })),
+          result: pods.map((p) => ({ metric: { __name__: 'up', job: 'pods', instance: `${p.pod}:9464`, namespace: 'peaket', pod: p.pod, app: p.service, component: p.component }, value: [ts, '1'] })),
         },
       });
     }
@@ -185,7 +192,7 @@ class FakePrometheus {
       for (const p of pods) {
         const v = (await p.appliedVersions()).get(key);
         // 결과 줄은 지표 라벨(service·key)에 긁기 대상 라벨(job·namespace·pod·app·component)이 더해진 꼴이다
-        if (v !== undefined) result.push({ metric: { __name__: name, job: 'pods', namespace: 'peaket', pod: p.pod, app: p.service, component: 'api', service: p.service, key }, value: [ts, String(v)] });
+        if (v !== undefined) result.push({ metric: { __name__: name, job: 'pods', namespace: 'peaket', pod: p.pod, app: p.service, component: p.component, service: p.service, key }, value: [ts, String(v)] });
       }
       return send(200, { status: 'success', data: { resultType: 'vector', result } });
     }
@@ -394,7 +401,9 @@ describe('C-T54 설정형 명령의 적용 확인(실제 PostgreSQL·Kafka·릴�
   test('C-T54 ① 명령 8을 내고 받는 서비스 파드 하나가 그 판을 내지 않으면 나간 뒤 30초 정각에 UNCONFIRMED·SEV3 하나이고 unackedTargets에 그 파드와 판(없으면 -)이 있다', async () => {
     const podA = new ReceiverPod('purchase-svc', 'purchase-svc-7d9f-a');
     const podB = new ReceiverPod('purchase-svc', 'purchase-svc-7d9f-b');
-    prometheus.up.set('purchase-svc', [podA, podB]);
+    // Outbox 릴레이 파드도 같은 app 이름표로 긁히지만 설정을 받지 않고 판 지표를 내지 않는다(새 질의가 파드 목록에서 뺀다)
+    const relayPod = new ReceiverPod('purchase-svc', 'purchase-svc-outbox-relay-0', 'outbox-relay');
+    prometheus.up.set('purchase-svc', [podA, podB, relayPod]);
     const { commandId, state } = await issue('LOG_LEVEL', { service: 'purchase-svc', level: 'DEBUG' });
     expect(state).toBe('ACKED');
 
@@ -432,7 +441,9 @@ describe('C-T54 설정형 명령의 적용 확인(실제 PostgreSQL·Kafka·릴�
     expect(view.state).toBe('ACKED');
     expect(view.delivery).toEqual({ kind: 'APPLY_CHECK', applyStatus: 'UNCONFIRMED', targetCount: 2, ackedCount: 1, unackedTargets: ['purchase-svc-7d9f-b:-'] });
     // 가짜 Prometheus가 받은 질의는 계약 꼴 둘뿐이고 라벨은 목록 값이다(ASVS 1.3.6은 단위 시험이 따로 본다)
-    expect(prometheus.queries).toEqual(expect.arrayContaining(['up{app="purchase-svc"} == 1']));
+    // 파드 목록 질의는 component!="outbox-relay"로 릴레이를 빼므로 target_count가 3이 아니라 2다
+    expect(prometheus.queries).toEqual(expect.arrayContaining(['up{app="purchase-svc",component!="outbox-relay"} == 1']));
+    expect(prometheus.queries).not.toContain('up{app="purchase-svc"} == 1');
     expect(prometheus.queries.some((q) => /^control_settings_applied_version\{service="purchase-svc",\s*key="PLATFORM:LOG_LEVEL:purchase-svc"\}$/.test(q))).toBe(true);
 
     // 같은 때 바퀴를 한 번 더 돌려도 경보를 다시 열지 않는다(명령마다 하나)
