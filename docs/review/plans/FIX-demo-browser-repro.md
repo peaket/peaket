@@ -182,7 +182,7 @@ node tools/local/demo.mjs seed
 | --- | --- | --- | --- | --- |
 | plan | ses_d9ba315e3ffextKcOJY9ZkTO5O | deepseek-v4.1-flash | 2026-12-11T18:17+09:00 | 2026-12-11T18:40+09:00 |
 | test | ses_d9b936302ffeMOUDz3Okk5yPCy | deepseek-v4.1-flash | 2026-12-11T18:26+09:00 | 2026-12-11T18:36+09:00 |
-| review | ses_d9b88630fffej8R8uTRQB5GOdk | deepseek-v4.1-flash | 2026-12-11T18:42+09:00 | 2026-12-11T18:58+09:00 |
+| review | ses_d9b88630fffej8R8uTRQB5GOdk | deepseek-v4.1-flash | 2026-12-11T18:42+09:00 | 2026-12-11T19:00+09:00 |
 | test | ses_d9b936302ffeMOUDz3Okk5yPCy | deepseek-v4.1-flash | 2026-12-11T18:46+09:00 | 2026-12-11T18:49+09:00 |
 
 - 시험·시험 리뷰·구현·기록 담당은 시작할 때 자기 줄을 더한다. 세션 ID는 실제 값을 쓰고, 시각은 오프셋을 단 ISO 8601로 적는다.
@@ -257,7 +257,7 @@ node tools/local/demo.mjs seed
 
 - 시험 이름·주석이 "포트를 옮긴 무대"만 말하므로, 기본 포트도 웹 CSP를 덮는다는 한 줄 주석을 바로 위에 더한다. 값의 전수 단언은 `FIXDBR ①`이 맡으므로 커버리지는 줄지 않는다.
 - 이 수정은 **구현 전 별도 시험 커밋**(`test(...)`, `Fix-By: test`, `Finding: RV-01`)으로 넣는다. 같은 커밋에서 계획 §4.3(94행)·§5(103행)의 "기존 시험·단언은 그대로"를 "`DS-04`는 이 조건대로 214행만 최소 수정한다"로 고쳐 계획과 시험을 맞춘다.
-- 고친 뒤 기대: `node --test tools/local/demo-objects.test.mjs` → 28개 중 26 통과·2 실패(①③, 까닭 같음). 구현 뒤에는 28/28.
+- 고친 뒤 기대(**2026-12-11 다시 보기에서 정정**): `node --test tools/local/demo-objects.test.mjs` → 28개 중 **25 통과·3 실패**(DS-04·①③). `DS-04`도 구현이 낼 새 동작(`['web']`)을 단언하므로 구현 전에는 함께 빨강이다. 처음 적은 "26/2"는 `DS-04`를 세지 않은 산술 오차였다. 구현 뒤에는 28/28.
 
 **RV-02 (필수, `Fix-By: test`) — 데모에서 `gw-ops-edge`가 엄격한지도 잠근다.**
 
@@ -281,11 +281,18 @@ node tools/local/demo.mjs seed
 - kind/브라우저 확인 미실행은 정직하다. 데모 잠금이 다른 세션에 있고, §8.6 9가 브라우저 확인을 합치기 조건이 아니라고 정한다. 계획 §8이 미실행과 잠금 뒤 확인 항목(웹 CSP 환경 값·응답 CSP·프리플라이트·JWT/CSRF·브라우저)을 구체적으로 남겼고 기록 R에도 넘긴다. 다만 이 묶음은 브라우저에서 재현되는 결함을 다루므로, 잠금이 풀리면 §8의 1~6을 실제로 눌러 보고 결과를 `docs/review/browser-check/` 또는 기록 R에 남기는 일을 생략하지 않는다.
 - 운영·스테이징 동작은 그대로다. `deploy/gateways` 원본 세 정책은 `requireOriginVerify: true`·`opsAllowedIpsEnv`를 유지하고(④ 초록), 게이트웨이 정적 시험 136개와 CSP 정본 시험 11개가 초록이다. 이 묶음의 예외는 `demoGatewayObjects`가 메모리에서 만드는 사본에만 있다.
 
-#### 다음 차례
+#### 다시 보기 — RV-01·RV-02 반영 확인(2026-12-11)
 
-1. 시험 담당이 RV-01·RV-02를 반영한 **별도 시험 커밋**을 만든다(구현 파일은 건드리지 않는다).
-2. 리뷰 담당이 고친 곳만 다시 보고 시험을 고정한다(짧은 리뷰 커밋). 그 전에는 구현을 시작하지 않는다.
-3. 고정 뒤 구현 담당이 §4.1·§4.2를 구현한다. 기대 결과는 `node --test tools/local/demo-objects.test.mjs` 28/28, 게이트웨이 136/136, 헤더 11/11, `pnpm lint`, doc-check 오류 0이다.
+**최종 판정: 통과(조건 없음).** RV-01·RV-02 모두 닫혔고, 시험을 약화한 곳이 없다. **구현을 시작해도 된다.**
+
+- 확인한 커밋: `8621307fd`(시험 후속). 바뀐 파일은 `tools/local/demo-objects.test.mjs`와 이 계획뿐이고, 구현 파일(`tools/local/demo-objects.mjs`)·`deploy/`·`packages/`는 건드리지 않았다.
+- **RV-01 닫힘.** `DS-04`의 기본 포트 단언은 `assert.deepEqual(Object.keys(demoPortEnvOverrides(demoGatewayPorts(18441))), ['web'], '기본 포트도 웹 CSP만 덮는다')`로 바뀌었고(주석이 한 줄 늘어 실제 줄은 214가 아니라 215다), 19441 부분(여섯 키·값)은 글자 그대로다. 최소 수정이다: 예전 `{}` 단언은 §4.1 구현과 충돌해 고칠 수밖에 없고, 새 단언은 기본 포트의 오버레이가 `web` 하나뿐임을 잠근다. 값의 전수 단언은 `FIXDBR ①`이 맡으므로(파싱한 CSP 객체·실제 `connect-src`) 커버리지는 줄지 않았고, 오히려 예전에 없던 기본 포트 웹 CSP 회귀를 잡는다. `web`이 빈 객체여도 DS-04는 통과하지만 ①이 빨강이 되므로 두 시험을 함께 읽으면 빈 통과가 없다.
+- **RV-02 닫힘.** `FIXDBR ③`이 기존 `filterContextsOf(defs, 'gw-ops-edge')`로 데모 사본의 게이트웨이 정책을 찾아 `filterContext` 수 1, `requireOriginVerify: true`, `opsAllowedIpsEnv: 'PEAKET_OPS_ALLOWED_IPS'`를 단언한다. 이름 접미사(`*-edge`)로 모든 정책을 풀거나, 라우트 정책과 게이트웨이 정책을 함께 고치는 구현은 이 세 단언에서 빨강이 된다. 라우트 정책 둘만 고치는 정상 구현은 통과한다. 새 헬퍼·모킹·분기 없이 기존 헬퍼만 썼다.
+- **산술 정정.** 시험 후속 커밋의 25/28이 맞다. 28 = 기존 24 + `FIXDBR` 4이고, 구현 전에는 `DS-04`(새 기본 포트 단언) + `FIXDBR ①` + `FIXDBR ③` 세 개가 빨강, 나머지 25개가 초록이다. RV-02가 ③의 앞 단언에서 멈추므로 실패 시험 수를 늘리지 않는다. 구현 뒤에는 28/28이 기대다. 1차 리뷰의 "26/2"는 `DS-04`가 새 동작을 단언하게 된 것을 세지 않은 오차였고, 시험 담당이 `## 시험 이의`에 바로잡은 것을 받아들인다.
+- **실측(이번 다시 보기).** `node --test tools/local/demo-objects.test.mjs` → **28개 중 25 통과·3 실패**, 실패는 `DS-04`(215행, `[]` vs `['web']`)·`FIXDBR ①`(261행)·`FIXDBR ③`(316행, `requireOriginVerify` `true` vs `false`)뿐이다. `node --test "deploy/gateways/test/*.test.mjs"` **136/136**, `node --test packages/config/headers/headers.test.mjs` **11/11**, `python -X utf8 tools/doc-check/check_all.py` **오류 0**(경고 23은 기존 것), `git diff --check` 깨끗함.
+- **안티패턴 없음.** 새 변경에 `skip`·`only`·`todo`·`retry`·고정 대기·`setTimeout`·`as any`·`as unknown`이 없다. ②④의 보호 단언과 ①③의 새 단언은 모두 정확한 값·모양을 본다.
+- **공정 기록(막는 조건 아님).** 시험 후속 커밋은 `Role: test`이고 `Fix-By: test`·`Finding: RV-01/RV-02` 꼬리말은 없다. `roles-check`는 이 커밋을 시험 쪽 커밋으로 세고, 마지막 시험 커밋 뒤에 이 다시 보기 리뷰가 오므로 차례는 맞다. 기록 담당이 기록 R에 RV-01·RV-02 반영을 한 줄로 남겨 추적을 보완한다.
+- **다음:** 구현 담당이 §4.1·§4.2를 구현한다. 구현 뒤 기대는 `node --test tools/local/demo-objects.test.mjs` 28/28, 게이트웨이 136/136, 헤더 11/11, `pnpm lint`, doc-check 오류 0이다. kind/브라우저 확인은 데모 잠금이 풀린 뒤 §8대로 한다.
 
 ## 13. 시험 결과
 
