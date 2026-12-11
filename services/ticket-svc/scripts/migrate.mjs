@@ -3,7 +3,7 @@
 // 마이그레이션 직후 훅(첫 파티션)과 역할 SQL(db/roles.sql, 매 실행 끝)은 정비 역할 주소로 따로 붙지 않고 이 DDL 역할로 돈다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
 // 쓰는 법: PEAKET_MIGRATION_DATABASE_URL=postgres://... node scripts/migrate.mjs
 import { fileURLToPath } from 'node:url';
-import { createDatabase, ensureMonthlyPartitions, ensureOutboxPartitions, systemClock } from '@peaket/platform';
+import { ensureMonthlyPartitionsOnClient, ensureOutboxPartitionsOnClient, systemClock } from '@peaket/platform';
 import { assertDirectDatabaseUrl, runMigrations } from '@peaket/platform/migrations';
 import pg from 'pg';
 
@@ -22,13 +22,9 @@ export async function migrateTicket(databaseUrl) {
       client,
       dir: MIGRATIONS,
       legacy: { table: 'ticket_migration', kind: 'name' },
-      afterMigrate: async () => {
-        // 파티션을 부모 표에 붙이는 일은 표 주인(DDL 역할)만 한다(docs/data.md §2 '파티션 표 규칙')
-        const database = createDatabase({
-          url: databaseUrl,
-          applicationName: 'ticket-svc-migrate-hooks',
-          max: 1,
-        });
+      afterMigrate: async (client) => {
+        // 파티션을 부모 표에 붙이는 일은 표 주인(DDL 역할)만 한다. 실행기가 넘긴 같은 연결(client)에서 한다
+        // (docs/data.md §2 '파티션 표 규칙'의 '같은 연결', docs/devops.md §7.2 '도구 판정과 실행기 계약').
         // 표가 실제 파티션 부모(relkind='p')일 때만 월 파티션을 만든다. 지금 스키마는 일반 표라
         // ATTACH PARTITION이 42809로 실패한다(정본 data.md의 파티션 규칙과 다른 점, open-items).
         /** @param {string} table */
@@ -36,26 +32,22 @@ export async function migrateTicket(databaseUrl) {
           const r = await client.query("select relkind from pg_class where oid = to_regclass($1)", [`public.${table}`]);
           return r.rows[0]?.relkind === 'p';
         };
-        try {
-          if (await partitioned('scan_event')) {
-            const scan = await ensureMonthlyPartitions(database, systemClock, { table: 'scan_event', key: 'uuidv7' });
-            console.log(`입장 기록 파티션 ${scan.created.length}개를 만들었다`);
-          } else {
-            console.log('scan_event는 파티션 표가 아니다(현 스키마). 월 파티션 유지보기를 건너뛴다');
-          }
-          if (await partitioned('scanner_change')) {
-            const change = await ensureMonthlyPartitions(database, systemClock, { table: 'scanner_change', key: 'uuidv7' });
-            console.log(`스캐너 변경 파티션 ${change.created.length}개를 만들었다`);
-          } else {
-            console.log('scanner_change는 파티션 표가 아니다(현 스키마). 월 파티션 유지보기를 건너뛴다');
-          }
-          const outboxExists = await client.query("SELECT to_regclass('public.outbox') AS name");
-          if (outboxExists.rows[0]?.name !== null && outboxExists.rows[0]?.name !== undefined) {
-            const outbox = await ensureOutboxPartitions(database, systemClock);
-            console.log(`Outbox 파티션 ${outbox.created.length}개를 만들었다`);
-          }
-        } finally {
-          await database.close();
+        if (await partitioned('scan_event')) {
+          const scan = await ensureMonthlyPartitionsOnClient(client, systemClock, { table: 'scan_event', key: 'uuidv7' });
+          console.log(`입장 기록 파티션 ${scan.created.length}개를 만들었다`);
+        } else {
+          console.log('scan_event는 파티션 표가 아니다(현 스키마). 월 파티션 유지보기를 건너뛴다');
+        }
+        if (await partitioned('scanner_change')) {
+          const change = await ensureMonthlyPartitionsOnClient(client, systemClock, { table: 'scanner_change', key: 'uuidv7' });
+          console.log(`스캐너 변경 파티션 ${change.created.length}개를 만들었다`);
+        } else {
+          console.log('scanner_change는 파티션 표가 아니다(현 스키마). 월 파티션 유지보기를 건너뛴다');
+        }
+        const outboxExists = await client.query("SELECT to_regclass('public.outbox') AS name");
+        if (outboxExists.rows[0]?.name !== null && outboxExists.rows[0]?.name !== undefined) {
+          const outbox = await ensureOutboxPartitionsOnClient(client, systemClock);
+          console.log(`Outbox 파티션 ${outbox.created.length}개를 만들었다`);
         }
       },
       rolesFile: ROLES,

@@ -396,11 +396,28 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<RunM
   const dryRun = options.dryRun ?? false;
   const log = options.log ?? (() => undefined);
   if (dryRun) {
-    log('[dry-run] 빈 DB 가정: 적용 기록을 읽지 않는다');
-    for (const file of files) {
+    const logFile = (file: MigrationFile) => {
       log(`[dry-run] ${file.name} (${file.noTransaction ? `no-transaction, ${file.statements.length}문장` : 'transaction'})`);
+    };
+    if (!options.client) {
+      log('[dry-run] 빈 DB 가정: 적용 기록을 읽지 않는다');
+      for (const file of files) logFile(file);
+      return { applied: [], adopted: [], pending: files.map((file) => file.name), dryRun: true };
     }
-    return { applied: [], adopted: [], pending: files.map((file) => file.name), dryRun: true };
+    let pendingFiles: MigrationFile[];
+    try {
+      // 드라이런은 기록 표를 읽기만 한다. BEGIN·INSERT·잠금·역할 SQL·훅은 하지 않는다(계획 F-09-2 §3.5).
+      const appliedRows = await readApplied(options.client);
+      pendingFiles = planMigrations(files, appliedRows).pending;
+      log(`[dry-run] 적용 기록을 읽었다: 적용 ${appliedRows.length}개, 대기 ${pendingFiles.length}개`);
+    } catch (error) {
+      // 기록 표가 없으면(42P01) 빈 DB로 본다. 그 밖의 오류(체크섬 불일치 등)는 숨기지 않는다.
+      if (sqlState(error) !== '42P01') throw error;
+      log('[dry-run] 빈 DB 가정: 적용 기록 표가 없어 모든 파일을 대기로 본다');
+      pendingFiles = files;
+    }
+    for (const file of pendingFiles) logFile(file);
+    return { applied: [], adopted: [], pending: pendingFiles.map((file) => file.name), dryRun: true };
   }
   if (!options.client) throw new MigrationError('CLIENT_REQUIRED', '마이그레이션 연결이 필요하다');
   const client = options.client;

@@ -59,15 +59,32 @@ export function parseFlagDefinitions(json: unknown): FlagDefinitions {
   return { flags: parsed };
 }
 
+export interface ReleaseFlagsContext {
+  targetingKey?: string;
+  account?: string;
+}
+
+/**
+ * OpenFeature Provider와 같은 모양의 작은 계약(docs/devops.md §5.4, ADR-0386 결정 5, F-09-2 계획 §3.2).
+ * v1은 SDK를 들이지 않고 이 모양만 고정한다. 공급자가 던지면 꺼짐이고, 호출해도 네트워크를 부르지 않는다.
+ */
+export interface ReleaseFlagsProvider {
+  resolveBooleanEvaluation(
+    flagKey: string,
+    defaultValue: boolean,
+    context: ReleaseFlagsContext,
+  ): { value: boolean; reason?: string };
+}
+
 export interface ReleaseFlags {
-  getBoolean(name: string, defaultValue?: boolean, context?: { account?: string }): boolean;
+  getBoolean(name: string, defaultValue?: boolean, context?: ReleaseFlagsContext): boolean;
   close(): Promise<void>;
 }
 
 export interface CreateReleaseFlagsOptions {
   configPath: string;
   now?: () => Date;
-  provider?: unknown;
+  provider?: ReleaseFlagsProvider;
   fetch?: typeof fetch;
   log?: (line: string) => void;
 }
@@ -96,14 +113,13 @@ export async function createReleaseFlags(options: CreateReleaseFlagsOptions): Pr
     options.log?.(`릴리스 플래그 정의를 읽지 못해 모두 꺼짐으로 동작한다: ${error instanceof Error ? error.name : 'unknown'}`);
   }
   return {
-    getBoolean(name, _defaultValue = false, context) {
+    getBoolean(name, defaultValue = false, context) {
       try {
         const flag = definitions.flags[name];
         if (!flag) return false;
-        const provider = asRecord(options.provider);
-        if (typeof provider?.evaluate === 'function') {
-          (provider.evaluate as (flagName: string, ctx?: unknown) => unknown)(name, context);
-        }
+        // 공급자가 있으면 그 값이 파일 targeting보다 앞선다. 던지면 바깥 catch가 꺼짐(false)으로 답한다.
+        const provider = options.provider;
+        if (provider) return provider.resolveBooleanEvaluation(name, defaultValue, context ?? {}).value === true;
         const variant = chooseVariant(flag, context);
         return variant === 'on' ? flag.variants.on : flag.variants.off;
       } catch {

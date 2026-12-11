@@ -3,7 +3,7 @@
 // 마이그레이션 직후 훅(첫 파티션)과 역할 SQL(db/roles.sql, 매 실행 끝)은 정비 역할 주소로 따로 붙지 않고 이 DDL 역할로 돈다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
 // 쓰는 법: PEAKET_MIGRATION_DATABASE_URL=postgres://... node scripts/migrate.mjs
 import { fileURLToPath } from 'node:url';
-import { createDatabase, ensureOutboxPartitions, ensureMonthlyPartitions, systemClock } from '@peaket/platform';
+import { createDatabase, ensureMonthlyPartitions, ensureMonthlyPartitionsOnClient, ensureOutboxPartitions, ensureOutboxPartitionsOnClient, systemClock } from '@peaket/platform';
 import { assertDirectDatabaseUrl, runMigrations } from '@peaket/platform/migrations';
 import pg from 'pg';
 
@@ -22,21 +22,13 @@ export async function migratePurchase(databaseUrl) {
       client,
       dir: MIGRATIONS,
       legacy: { table: 'drizzle.__drizzle_migrations', kind: 'drizzle' },
-      afterMigrate: async () => {
-        // 파티션을 부모 표에 붙이는 일은 표 주인(DDL 역할)만 한다(docs/data.md §2 '파티션 표 규칙')
-        const database = createDatabase({
-          url: databaseUrl,
-          applicationName: 'purchase-svc-migrate-hooks',
-          max: 1,
-        });
-        try {
-      const { created } = await ensureOutboxPartitions(database, systemClock);
-      console.log(`Outbox 파티션 ${created.length}개를 만들었다`);
-      const seat = await ensureMonthlyPartitions(database, systemClock, { table: 'seat_hold', key: 'uuidv7' });
-      console.log(`좌석 홀드 파티션 ${seat.created.length}개를 만들었다`);
-        } finally {
-          await database.close();
-        }
+      afterMigrate: async (client) => {
+        // 파티션을 부모 표에 붙이는 일은 표 주인(DDL 역할)만 한다. 실행기가 넘긴 같은 연결(client)에서 한다
+        // (docs/data.md §2 '파티션 표 규칙'의 '같은 연결', docs/devops.md §7.2 '도구 판정과 실행기 계약').
+        const { created } = await ensureOutboxPartitionsOnClient(client, systemClock);
+        console.log(`Outbox 파티션 ${created.length}개를 만들었다`);
+        const seat = await ensureMonthlyPartitionsOnClient(client, systemClock, { table: 'seat_hold', key: 'uuidv7' });
+        console.log(`좌석 홀드 파티션 ${seat.created.length}개를 만들었다`);
       },
       rolesFile: ROLES,
       log: (line) => console.log(line),

@@ -6,6 +6,7 @@ import { context, propagation } from '@opentelemetry/api';
 import { sql } from 'drizzle-orm';
 import type { Clock } from './clock.js';
 import type { Database, DbTransaction } from './database.js';
+import type { MigrationClient } from './migrations.js';
 import { uuidLowerBound, uuidv7, uuidv7Time } from './uuid.js';
 
 export const OUTBOX_TABLE = 'outbox';
@@ -131,6 +132,62 @@ export async function ensureOutboxPartitions(database: Database, clock: Clock, o
       await tx.execute(sql`create table if not exists ${name} (like ${sql.identifier(OUTBOX_TABLE)} including defaults including constraints)`);
       await tx.execute(sql`alter table ${sql.identifier(OUTBOX_TABLE)} attach partition ${name} for values ${range}`);
     });
+    created.push(p.name);
+  }
+  return { created };
+}
+
+/** 식별자 인용. 표 이름은 상수·검사된 이름만 들어온다(위 규칙) */
+const quoteIdent = (name: string): string => `"${name}"`;
+
+/** `MigrationClient`의 query만 쓰는 파티션 목록 조회(위 `partitionTables`와 같은 규칙) */
+async function partitionTablesOnClient(client: MigrationClient): Promise<PartitionTable[]> {
+  const rows = (
+    await client.query(
+      `select c.relname as name, i.inhrelid is not null as attached, coalesce(i.inhdetachpending, false) as pending
+       from pg_class c
+       left join pg_inherits i on i.inhrelid = c.oid and i.inhparent = $1::regclass
+       where c.relkind = 'r' and c.relname ~ '^outbox_p[0-9]{8}$'
+         and c.relnamespace = (select relnamespace from pg_class where oid = $1::regclass)`,
+      [OUTBOX_TABLE],
+    )
+  ).rows as { name: string; attached: boolean; pending: boolean }[];
+  const out: PartitionTable[] = [];
+  for (const r of rows) {
+    const day = dayOfName(r.name);
+    if (day !== undefined) out.push({ name: r.name, day, attached: r.attached, detachPending: r.pending });
+  }
+  return out.sort((a, b) => a.day - b.day);
+}
+
+/**
+ * 마이그레이션 실행기가 넘긴 같은 연결(client)로 오늘(KST)부터 daysAhead일 뒤까지 없는 Outbox 파티션을 만든다
+ * (docs/data.md §2 '파티션 표 규칙'의 '같은 연결', docs/devops.md §7.2 '도구 판정과 실행기 계약', F-09-2 계획 §3.3).
+ * 파티션마다 BEGIN → SET LOCAL lock_timeout = '2s' → CREATE TABLE(LIKE) → ATTACH PARTITION → COMMIT이고,
+ * 실패하면 ROLLBACK한다. 새 연결을 열지 않는다.
+ */
+export async function ensureOutboxPartitionsOnClient(
+  client: MigrationClient,
+  clock: Clock,
+  o: { daysAhead?: number } = {},
+): Promise<{ created: string[] }> {
+  const daysAhead = o.daysAhead ?? OUTBOX_PARTITION_DEFAULTS.daysAhead;
+  const today = kstDayStart(clock.now());
+  const existing = new Set((await partitionTablesOnClient(client)).filter((p) => p.attached).map((p) => p.name));
+  const created: string[] = [];
+  for (let i = 0; i <= daysAhead; i += 1) {
+    const p = outboxPartitionOf(today + i * DAY);
+    if (existing.has(p.name)) continue;
+    await client.query('BEGIN');
+    try {
+      await client.query(`SET LOCAL lock_timeout = '${MAINTENANCE_LOCK_TIMEOUT}'`);
+      await client.query(`CREATE TABLE IF NOT EXISTS ${quoteIdent(p.name)} (LIKE ${quoteIdent(OUTBOX_TABLE)} INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`);
+      await client.query(`ALTER TABLE ${quoteIdent(OUTBOX_TABLE)} ATTACH PARTITION ${quoteIdent(p.name)} FOR VALUES FROM ('${p.from}') TO ('${p.to}')`);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    }
     created.push(p.name);
   }
   return { created };

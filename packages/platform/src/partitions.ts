@@ -6,6 +6,7 @@
 import { sql } from 'drizzle-orm';
 import type { Clock } from './clock.js';
 import type { Database } from './database.js';
+import type { MigrationClient } from './migrations.js';
 import { inMaintenanceWindow, type DropResult } from './outbox.js';
 import { uuidLowerBound } from './uuid.js';
 
@@ -89,6 +90,30 @@ export async function analyzeTable(database: Database, table: string): Promise<v
   await database.db.execute(sql`analyze ${sql.identifier(table)}`);
 }
 
+/** 식별자 인용. 표 이름은 `checkTable`을 지난 소문자·숫자·밑줄만 들어온다 */
+const quoteIdent = (name: string): string => `"${name}"`;
+
+/** `MigrationClient`의 query만 쓰는 파티션 목록 조회(위 `partitionTables`와 같은 규칙) */
+async function partitionTablesOnClient(client: MigrationClient, table: string): Promise<PartitionTable[]> {
+  checkTable(table);
+  const rows = (
+    await client.query(
+      `select c.relname as name, i.inhrelid is not null as attached, coalesce(i.inhdetachpending, false) as pending
+       from pg_class c
+       left join pg_inherits i on i.inhrelid = c.oid and i.inhparent = $1::regclass
+       where c.relkind = 'r' and c.relname ~ $2
+         and c.relnamespace = (select relnamespace from pg_class where oid = $1::regclass)`,
+      [table, `^${table}_p[0-9]{6}$`],
+    )
+  ).rows as { name: string; attached: boolean; pending: boolean }[];
+  return rows
+    .map((r) => {
+      const m = /_p(\d{4})(\d{2})$/.exec(r.name)!;
+      return { name: r.name, month: Date.UTC(Number(m[1]), Number(m[2]) - 1, 1) - KST_OFFSET_MS, attached: r.attached, detachPending: r.pending };
+    })
+    .sort((a, b) => a.month - b.month);
+}
+
 /** 이번 달부터 monthsAhead 달 뒤까지 없는 파티션을 만든다. 하나라도 만들면 부모 표를 ANALYZE한다 */
 export async function ensureMonthlyPartitions(database: Database, clock: Clock, spec: MonthlyPartitionSpec): Promise<{ created: string[] }> {
   const ahead = spec.monthsAhead ?? MONTHLY_PARTITION_DEFAULTS.monthsAhead;
@@ -109,6 +134,40 @@ export async function ensureMonthlyPartitions(database: Database, clock: Clock, 
     created.push(p.name);
   }
   if (created.length > 0) await analyzeTable(database, spec.table);
+  return { created };
+}
+
+/**
+ * 마이그레이션 실행기가 넘긴 같은 연결(client)로 이번 달부터 monthsAhead 달 뒤까지 없는 월 파티션을 만든다
+ * (docs/data.md §2 '파티션 표 규칙'의 '같은 연결', docs/devops.md §7.2 '도구 판정과 실행기 계약', F-09-2 계획 §3.3).
+ * 파티션마다 BEGIN → SET LOCAL lock_timeout = '2s' → CREATE TABLE(LIKE) → ATTACH PARTITION → COMMIT이고,
+ * 실패하면 ROLLBACK한다. 하나라도 만들었으면 커밋 뒤 부모 표를 ANALYZE한다. 새 연결을 열지 않는다.
+ */
+export async function ensureMonthlyPartitionsOnClient(
+  client: MigrationClient,
+  clock: Clock,
+  spec: MonthlyPartitionSpec,
+): Promise<{ created: string[] }> {
+  const ahead = spec.monthsAhead ?? MONTHLY_PARTITION_DEFAULTS.monthsAhead;
+  const thisMonth = kstMonthStart(clock.now());
+  const existing = new Set((await partitionTablesOnClient(client, spec.table)).filter((p) => p.attached).map((p) => p.name));
+  const created: string[] = [];
+  for (let i = 0; i <= ahead; i += 1) {
+    const p = monthlyPartitionOf(spec, addKstMonths(thisMonth, i));
+    if (existing.has(p.name)) continue;
+    await client.query('BEGIN');
+    try {
+      await client.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+      await client.query(`CREATE TABLE IF NOT EXISTS ${quoteIdent(p.name)} (LIKE ${quoteIdent(spec.table)} INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`);
+      await client.query(`ALTER TABLE ${quoteIdent(spec.table)} ATTACH PARTITION ${quoteIdent(p.name)} FOR VALUES FROM ('${p.from}') TO ('${p.to}')`);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    }
+    created.push(p.name);
+  }
+  if (created.length > 0) await client.query(`ANALYZE ${quoteIdent(spec.table)}`);
   return { created };
 }
 

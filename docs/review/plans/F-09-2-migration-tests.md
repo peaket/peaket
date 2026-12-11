@@ -143,6 +143,7 @@
 | review | ses_d9bab3859ffeq5IiRLeuB0CZh6 | deepseek-v4.1-flash | 2026-12-11T18:00+09:00 | 2026-12-11T18:12+09:00 |
 | test | ses_d9bc1ed95ffeAGjwUJi7b3zu4o | deepseek-v4.1-flash | 2026-12-11T18:14+09:00 | 2026-12-11T18:30+09:00 |
 | review | ses_d9bab3859ffeq5IiRLeuB0CZh6 | deepseek-v4.1-flash | 2026-12-11T18:20+09:00 | 2026-12-11T18:30+09:00 |
+| impl | ses_d9b91e947ffe0w28Bhe7r163X9 | deepseek-v4.1-flash | 2026-12-11T18:30+09:00 | 2026-12-11T18:50+09:00 |
 
 - 시험·리뷰·구현·기록 담당은 새 세션으로 띄우고 이 표에 줄을 더한다. 같은 세션이 두 역할을 맡지 않는다(ADR-0270·ADR-0372). 둘째 test 줄은 시험 리뷰 RV-M01~03을 고친 같은 역할의 후속이고, 둘째 review 줄은 그 고침을 다시 본 같은 역할의 후속이며 새 역할을 맡은 것이 아니다.
 
@@ -159,6 +160,7 @@
 - **RV-M01~03 수정**: RV-M01은 F092M ④가 `needs.changes.outputs.<scope>` 이름만 보던 것을 `== 'true'`·`needs.changes.result != 'success'`·`ci-summary.if always()`로 고쳤다. RV-M02는 F092M ③ 단위의 `CREATE TABLE`·`ALTER TABLE`·`ANALYZE` 정규식에 `i`를 넣고 `sql[0]`의 `pg_class` 고정을 뺐다(`SET LOCAL lock_timeout = '2s'`는 계획 §3.3·U-03이 고른 값이라 유지). RV-M03은 F092M ⑤의 '기록 표 없음' 시험이 `to_regclass` 또는 `FROM "peaket_migration"` 읽기 시도를 단언하게 해 기준 트리에서 실패하고, 쓰기 금지 정규식을 `CREATE TABLE`로 넓히며 인용부호 있는 `FROM "peaket_migration"`도 받는다. RV-M04~07은 기록·후속으로 남기며 구현을 막지 않는다.
 - **실패를 볼 수 없는 시험의 까닭**: F092M ①은 `changedSqlFiles`가 이미 `git diff ...HEAD`를 쓰고, F092M ④는 `ci-summary.needs`·잡 `if`·`changes.mjs`의 `services/` 규칙이 이미 있으며, F092M ⑥은 템플릿 가드·기본 false·여섯 true가 이미 있다. F092M ⑤의 '연결 없음' 하위 시험도 기존 드라이런 동작(빈 DB 가정·모든 파일 pending)을 지키는 보호 시험이다. 이 넷은 기존 시험이 그 동작을 보지 못했던 빈틈을 고정하는 보호 시험이다(계획 §6). 반면 F092M ⑤의 '기록 표 없음' 하위 시험은 RV-M03 뒤 기준 트리에서 실패한다(읽기 시도가 없다).
 - **게이트(시험 고침 차례)**: `python -I -X utf8 tools/doc-check/check_all.py` **오류 0·경고 23**, `git diff --check` **0**. `node tools/ci/ledger.mjs --batch F-09-2 --require`는 리뷰 전 **0**(자동 시험 10 그대로)이고 이 고침은 장부 항목을 늘리지 않는다. `pnpm lint`도 리뷰 전 **0**이며 이 고침은 루트 린트 범위 밖의 시험 파일만 바꾼다. `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 **1**로, `[차례] 시험 파일을 고친 마지막 시험 쪽 커밋 뒤에 review 커밋이 없다`와 `[구성] 코드 묶음에 impl 커밋이 없다`를 낸다. 이 고침을 다시 확인할 review 커밋과 구현 커밋이 아직 없으므로 예상된 실패다.
+- **구현 뒤 닫힘(2026-12-11)**: 위 기준 트리 실패는 도구 F092M ③ 정적 1개와 플랫폼 세 파일 7개였다. 구현 뒤 도구 **37/37**, 플랫폼 세 파일 **35/35**로 모두 통과했다. 실제 명령·수는 `## 시험 결과`에 있다. Docker 연기 항목은 여전히 `미실행`이다.
 
 ## 시험 이의
 
@@ -178,7 +180,14 @@
 
 ## 시험 결과
 
-(구현 담당이 채운다. 구현 뒤 돌린 단위·정적 시험의 명령·수·실패, Docker 연기 항목의 `미실행`, `pnpm typecheck`·`lint`·`doc-check`·`ledger` 결과를 한 줄씩 적는다.)
+구현 담당(`ses_d9b91e947ffe0w28Bhe7r163X9`, deepseek-v4.1-flash)이 2026-12-11에 돌린 결과다. Docker·kind·실제 Squawk·helm은 쓰지 않았다.
+
+- **플랫폼 단위(세 시험 파일)**: `corepack pnpm --filter @peaket/platform exec vitest run test/flags.test.ts test/migrations.test.ts test/migration-hooks.test.ts` → **35/35 통과**. 기준 트리에서 실패했던 F092M ②2·기존 BAS-060 공급자 1·F092M ③2·F092M ⑤2가 모두 통과했다.
+- **도구 시험**: `node --test tools/ci/migration-check.test.mjs` → **37/37 통과**(14.2초). `tools/ci/release-flags.test.mjs`까지 함께 → **50/50 통과**(14.1초). F092M ③ 정적 절반도 여섯 스크립트가 같은 client helper를 부르도록 바뀌어 통과했다.
+- **플랫폼 전체**: `corepack pnpm --filter @peaket/platform test` → **915개 중 896 통과·18 실패·1 건너뜀**(81 파일, 56.8초). 18 실패는 모두 `Test timed out in 5000ms`이고 바뀐 네 파일 밖이다(`auth-guard`·`control`·`database`·`metric-rules` 등). 실패한 16 파일만 따로 돌리면 **209/209 통과**(14.8초)라, 전체 81 파일을 한꺼번에 변환·실행하는 이 PC의 병렬 부하로 본다. 기준선의 `grpc-server`·`metric-rules` 시간 초과와 같은 성질이며 이 묶음의 변경과 무관하다.
+- **타입 검사**: `corepack pnpm exec turbo run typecheck --filter=@peaket/platform --filter=@peaket/identity-svc --filter=@peaket/ticket-svc --filter=@peaket/purchase-svc --filter=@peaket/payment-svc --filter=@peaket/core-svc --filter=@peaket/ops-svc` → **20/20 작업 성공**. `provider` 타입이 `unknown`이 아님을 `tsc`가 확인했다. 새 작업 폴더에 `identity-svc`의 `dist`가 없어 첫 실행이 `scripts/seed-demo.mjs`의 `../dist` import로 실패했고, `turbo run build --filter=@peaket/identity-svc` 뒤 다시 돌려 통과했다(이 묶음 변경과 무관한 작업 폴더 준비 조건).
+- **게이트**: `corepack pnpm lint` **0**, `python -I -X utf8 tools/doc-check/check_all.py` **오류 0·경고 23**, `git diff --check` **0**, `node tools/ci/ledger.mjs --batch F-09-2 --require` **0**(항목 10·자동 시험 10·빈칸 0), `node tools/ci/records.mjs --check` **0**(기존 경고만), `node tools/ci/migration-check.mjs all --base origin/develop` **0**(Squawk 대상 0개), `node tools/ci/release-flags.mjs --check --local-only` **0**, `node --check services/{core,identity,ops,payment,purchase,ticket}-svc/scripts/migrate.mjs` **0**.
+- **미실행(Docker 연기)**: `packages/platform/test-int/migrations.int.test.ts` 9/9, 서비스 여섯 `test-int/migrate-hooks.int.test.ts` 31/31(특히 `afterMigrate` 같은 client), 실제 Squawk 실행 파일로 `migration-check.mjs squawk` 0, `helm template`의 `migration.enabled` false/true. 계획 §8 8·§9대로 Docker·helm 잠금 뒤 별도 차례에 돌린다.
 
 ## 리뷰
 
@@ -251,10 +260,22 @@
 - **구현 시작 가능.** 구현 담당은 고정된 시험을 고치지 않고 계획 §3.2·§3.3·§3.5대로 구현한다. Docker 연기 항목은 `미실행`으로 기록한다.
 - 이 커밋 뒤 `roles-check`는 `[구성] … impl 커밋이 없다` 하나만 낸다. Docker 연기 항목과 F-09-2의 `일부 완료`는 그대로다.
 
+## 구현
+
+- **구현 세션**: `ses_d9b91e947ffe0w28Bhe7r163X9`(deepseek-v4.1-flash), 2026-12-11. 고정된 시험 파일은 고치지 않았다.
+- **구현 커밋**: 이 커밋(부모는 시험 리뷰 `24fb3c9ab`). 해시는 `git log --oneline -1`로 확인한다.
+- **릴리스 플래그(F092M ②)**: `packages/platform/src/flags.ts`에 `ReleaseFlagsProvider`·`ReleaseFlagsContext`를 더하고 `CreateReleaseFlagsOptions.provider`를 `unknown`에서 그 계약으로 좁혔다. `getBoolean`은 공급자가 있으면 `resolveBooleanEvaluation(name, defaultValue, context)`의 `value`를 쓰고, 던지면 꺼짐이며, 공급자가 없으면 파일 `targeting.account`로 평가한다. `fetch`·네트워크는 부르지 않는다.
+- **같은 연결 파티션(F092M ③)**: `packages/platform/src/outbox.ts`·`partitions.ts`에 `ensureOutboxPartitionsOnClient`·`ensureMonthlyPartitionsOnClient`를 더했다. 둘은 `MigrationClient.query`만 쓰고 파티션마다 `BEGIN → SET LOCAL lock_timeout = '2s' → CREATE TABLE … (LIKE …) → ATTACH PARTITION → COMMIT`(실패 시 `ROLLBACK`)이며, 월 파티션은 하나라도 만들었으면 커밋 뒤 `ANALYZE`한다. 기존 `Database` 판 함수의 동작·반환 모양은 그대로다. 서비스 여섯 `scripts/migrate.mjs`의 `afterMigrate: async (client)`가 그 helper를 부르고 `createDatabase`·`PEAKET_MAINTENANCE_DATABASE_URL`을 쓰지 않는다(purchase-svc의 `ensureSeatHoldPartitions`·`ensurePurchaseOutboxPartitions`는 시험·정비 잡이 쓰므로 기존 `Database` 판으로 남긴다).
+- **드라이런(F092M ⑤)**: `packages/platform/src/migrations.ts`의 드라이런이 `client`가 있으면 `peaket_migration`을 `SELECT`만 해 적용 기록을 읽고 `planMigrations`로 대기 목록을 만든다. 기록 표가 없으면(42P01) 빈 DB 가정 로그 뒤 모든 파일을 대기로 두고, 연결이 없으면 기존처럼 빈 DB 가정 로그만 남긴다. `BEGIN`·`INSERT`·잠금·역할 SQL·`afterMigrate`는 하지 않는다.
+- **내보내기**: `packages/platform/src/index.ts`가 새 helper 둘과 타입 `ReleaseFlagsContext`·`ReleaseFlagsProvider`를 내보낸다.
+- **문서(D1)**: `docs/devops.md` §5.4 구현 문장을 v1 로컬 범위(파일 평가기·`ReleaseFlagsProvider` 계약)와 첫 소비자 뒤의 몫(OpenFeature SDK·flagd·ConfigMap 마운트·앱 배선)으로 나눴다. §7.2에 `D-T44 ⑤` = 이 절 ④ 매핑과 '⑤는 호출하는 쪽이 강제하므로 기성 도구 판정은 ③만으로도 선다', 드라이런의 읽기 전용 동작 한 줄을 더했다.
+- **RV-M06 기록 메모**: 문서의 매핑은 실제로 RV092-16이고, RV092-14는 '⑤는 하네스가 강제, 판정은 ③만으로도 선다' 문장이다. 코드·문서에 RV 번호를 새로 적지 않았고, 기록 담당이 `docs/lanes/lane1-cleanup.md`의 두 줄을 함께 닫는다.
+- **미실행**: Docker·kind·실제 Squawk·helm. 계획 §9의 위험(같은 세션 실제 확인)은 그대로 남는다.
+
 ## 기록
 
 - **R**: R-1018(계획 시점 `node tools/ci/records.mjs --next-r`; 기록 직전에 다시 확인).
-- **기록 커밋이 고칠 곳**: `docs/BUILD_ORDER.md` F-09-2 행 비고(닫은 RV092-09·10·11·13·14·15, 남은 RV092-12·소유자 결정 둘, 여전히 `일부 완료`), `docs/lanes/lane1-cleanup.md` RV092-09~15 줄(12는 남기고 나머지는 닫힘으로), `docs/PROGRESS.md` R-1018, `docs/review/consistency-review.md`, `docs/00-summary.md` §4.
+- **기록 커밋이 고칠 곳**: `docs/BUILD_ORDER.md` F-09-2 행 비고(닫은 RV092-09·10·11·13·14·15, 남은 RV092-12·소유자 결정 둘, 여전히 `일부 완료`), `docs/lanes/lane1-cleanup.md` RV092-09~16 줄(12는 남기고 나머지는 닫힘으로. ⑤=§7.2 ④ 매핑은 **RV092-16**, 판정 문장은 **RV092-14**다. RV-M06), `docs/PROGRESS.md` R-1018, `docs/review/consistency-review.md`, `docs/00-summary.md` §4.
 - **기록 게이트**: `node tools/ci/records.mjs --check` 0, `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/roles-check.mjs --base <묶음 시작 전 커밋> --head HEAD` 0, `node tools/ci/release-scope.mjs --check` 0.
 - **다음 열차**: push하지 않는다. 감독이 다음 통합 열차 위로 rebase해 넣고, 그 열차에서 `tools/ci/migration-check.test.mjs`·`packages/platform/*`·`docs/devops.md`·서비스 여섯 `scripts/migrate.mjs`의 충돌만 다시 확인한다.
 
