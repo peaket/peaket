@@ -1,0 +1,79 @@
+{
+  "run_id": "2026-12-11-f048-s4-r2",
+  "kpi": "ST-T17",
+  "version": "v1",
+  "profile": "local-hot",
+  "scale": {
+    "users": null,
+    "arrival_rps": 9450,
+    "duration_s": 1800,
+    "warmup_s": 0
+  },
+  "scenario": {
+    "path": "loadtest/analytics/run.mjs",
+    "args": "hot --hot-rate 4500 --duration 1800 --background-events 11 --partitions 12 --workers 2 --run-id 2026-12-11-f048-s4-r2 --out .cache/f048/2026-12-11-f048-s4-r2",
+    "open_model": true
+  },
+  "commit": {
+    "code": "a5da59deb68ac9d309083503bddb27ed15d7a69a",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": "2026-12-11-f048-s4-r1",
+  "host": {
+    "cpu": "Intel Core i9-14900HX",
+    "logical_cpus": 32,
+    "memory_gib": 31.7,
+    "free_gib_at_end": 5.4,
+    "docker": "29.8.1",
+    "kafka": "apache/kafka:3.9.2 1대",
+    "clickhouse": "clickhouse/clickhouse-server:24.12 1대",
+    "tags": [
+      "host-i9-14900hx",
+      "containers-only",
+      "kind-none",
+      "other-load-none"
+    ]
+  },
+  "generator": {
+    "description": "loadtest/analytics/produce.mjs 2 shards, open model, 4,500/s hot + 11 × 450/s background",
+    "dropped_iterations": 0
+  },
+  "started_at": "2026-12-11T00:39:54Z",
+  "ended_at": "2026-12-11T01:16:32Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": {
+    "requests": 17010000,
+    "dropped": 0,
+    "p99_ms": 5434,
+    "error_rate": 0
+  },
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "infra": "infra.json",
+    "extra": [
+      "run.json",
+      "report.json",
+      "verify.json",
+      "freshness.jsonl",
+      "bench.json",
+      "admin-calls.ndjson"
+    ]
+  },
+  "valid": false,
+  "invalid_reason": "관제 소비자 밀림 290,420건이 남아 따라잡기 실패 · 핫 파티션 밀림 p95 381,878.8ms(5초 목표) · 관제 신선도 p95 5,434ms(1분 창 9개 위반) · 관제 판매 좌석 정확성 차이(-288,420)",
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "invalid",
+  "notes": "F-04-8 S4 2회(무효, 계획의 무효 1회 뒤 같은 조건 1회 더). 인기 회차 조건은 계획과 정확히 맞았다(hotCondition.valid: true). 입력 17,010,000건, 발생기 실패 0, 누락률 0%, 호스트 CPU p95 55.9%, ClickHouse CPU p95 199.3%. 30분 동안 핫 파티션을 따라가지 못해(핫 밀림 p95 381.9초, 잔여 밀림 290,420건) 무효다. ST-T17 통과·미달을 단정하지 않는다.",
+  "collected_at": "2026-12-11T01:25:00Z",
+  "tool": "manual (docs role) — run.mjs 산출물을 옮겨 적음"
+}

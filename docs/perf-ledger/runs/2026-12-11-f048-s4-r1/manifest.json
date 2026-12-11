@@ -1,0 +1,79 @@
+{
+  "run_id": "2026-12-11-f048-s4-r1",
+  "kpi": "ST-T17",
+  "version": "v1",
+  "profile": "local-hot",
+  "scale": {
+    "users": null,
+    "arrival_rps": 9450,
+    "duration_s": 1800,
+    "warmup_s": 0
+  },
+  "scenario": {
+    "path": "loadtest/analytics/run.mjs",
+    "args": "hot --hot-rate 4500 --duration 1800 --background-events 11 --partitions 12 --workers 2 --run-id 2026-12-11-f048-s4-r1 --out .cache/f048/2026-12-11-f048-s4-r1",
+    "open_model": true
+  },
+  "commit": {
+    "code": "a5da59deb68ac9d309083503bddb27ed15d7a69a",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": null,
+  "host": {
+    "cpu": "Intel Core i9-14900HX",
+    "logical_cpus": 32,
+    "memory_gib": 31.7,
+    "free_gib_at_end": 3.3,
+    "docker": "29.8.1",
+    "kafka": "apache/kafka:3.9.2 1대",
+    "clickhouse": "clickhouse/clickhouse-server:24.12 1대",
+    "tags": [
+      "host-i9-14900hx",
+      "containers-only",
+      "kind-none",
+      "other-load-none"
+    ]
+  },
+  "generator": {
+    "description": "loadtest/analytics/produce.mjs 2 shards, open model, 4,500/s hot + 11 × 450/s background",
+    "dropped_iterations": 0
+  },
+  "started_at": "2026-12-11T00:02:01Z",
+  "ended_at": "2026-12-11T00:34:15Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": {
+    "requests": 17010000,
+    "dropped": 0,
+    "p99_ms": 3685,
+    "error_rate": 0
+  },
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "infra": "infra.json",
+    "extra": [
+      "run.json",
+      "report.json",
+      "verify.json",
+      "freshness.jsonl",
+      "bench.json",
+      "admin-calls.ndjson"
+    ]
+  },
+  "valid": false,
+  "invalid_reason": "인기 회차 조건 불일치(토픽·파티션 오프셋이 계획보다 미세하게 많음, 21사유) · drain 창 29·30 신선도 18,432/20,440ms · 브론즈 주문 정확성 차이(-3,596건, -47,048,000원)",
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "invalid",
+  "notes": "F-04-8 S4 1회(무효). 핫 밀림 p95 3,856.7ms·관제 신선도 p95 3,685ms·누락률 0%·호스트 CPU p95 39.7%·ClickHouse CPU p95 139.3%. 입력 17,010,000건, 발생기 실패 0. 조건 확인이 미세 오프셋 차이로 무효이고, 브론즈 주문 고유 수가 3,596건 모자란다. ST-T17 통과를 주장하지 않는다.",
+  "collected_at": "2026-12-11T01:25:00Z",
+  "tool": "manual (docs role) — run.mjs 산출물을 옮겨 적음"
+}
