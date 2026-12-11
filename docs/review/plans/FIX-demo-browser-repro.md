@@ -181,6 +181,7 @@ node tools/local/demo.mjs seed
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9ba315e3ffextKcOJY9ZkTO5O | deepseek-v4.1-flash | 2026-12-11T18:17+09:00 | 2026-12-11T18:40+09:00 |
+| test | ses_d9b936302ffeMOUDz3Okk5yPCy | deepseek-v4.1-flash | 2026-12-11T18:26+09:00 | 2026-12-11T18:36+09:00 |
 
 - 시험·시험 리뷰·구현·기록 담당은 시작할 때 자기 줄을 더한다. 세션 ID는 실제 값을 쓰고, 시각은 오프셋을 단 ISO 8601로 적는다.
 - B 묶음이라 시험 리뷰 뒤 구현하고, 구현 리뷰·검증 줄은 만들지 않는다.
@@ -188,6 +189,26 @@ node tools/local/demo.mjs seed
 ## 11. 실패 확인
 
 시험 담당이 채운다. 구현 전 기준 트리(계획 커밋 뒤)에서 `node --test tools/local/demo-objects.test.mjs`를 돌려 `FIXDBR ①~④`가 실패하는 것을 보고, 돌린 명령·시험 수·실패 수·실패 까닭 한 줄만 적는다. 출력 전체를 붙여 넣지 않는다.
+
+**실측(2026-12-11, Windows·Node 24.18.0, 계획 커밋 `4030a002d` 뒤 구현 전):**
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test tools/local/demo-objects.test.mjs` | **28개 중 26 통과·2 실패**(기존 24 + 새 `FIXDBR` 4) |
+| 같은 명령 TAP 실패 이름 | `FIXDBR ① 기본 포트(18441) …`, `FIXDBR ③ 데모 오버레이는 gw-ops API 라우트 정책 둘 …` |
+
+- `FIXDBR ①`(빨강): `demoPortEnvOverrides(demoGatewayPorts(18441))`가 `{}`를 돌려줘 웹 CSP 오버레이 키 목록이 `[]`다. 그래서 `renderCsp('B')`의 `connect-src`에 `:18441`을 넣을 값 자체가 없다.
+- `FIXDBR ②`(초록): 19441 오버레이의 여섯 키와 웹 CSP 값이 계획 §4.1의 기대와 같다(기본 포트 고침이 이 경로를 줄이지 않았는지 보는 보호 시험).
+- `FIXDBR ③`(빨강): 데모 오버레이의 `gw-ops-api-edge.filterContext.requireOriginVerify`가 `true`이고 `opsAllowedIpsEnv`가 남아 있다. `gw-ops-public-edge`도 같다.
+- `FIXDBR ④`(초록): `deploy/gateways` 원본 세 정책(`gw-ops-edge`·`gw-ops-api-edge`·`gw-ops-public-edge`)은 `requireOriginVerify: true`·`opsAllowedIpsEnv`를 그대로 싣고, `demoConsoleEdge`도 그대로이며, `demoGatewayObjects`는 입력을 바꾸지 않는다(운영 정의를 지키는 보호 시험).
+
+같은 시점의 다른 게이트: `node --test "deploy/gateways/test/*.test.mjs"` **136/136**, `node --test packages/config/headers/headers.test.mjs` **11/11**, `node --check tools/local/demo-objects.mjs` 통과. kind/브라우저 확인은 데모 잠금 때문에 하지 않았다(§8).
+
+## 시험 이의
+
+- **계획 §4.3의 "①~④가 모두 빨강"은 §4.1·§4.2의 설계와 어긋난다.** ②(19441)는 이미 동작하는 경로를 잠그는 보호 시험이고, ④는 운영 정의·입력 불변·`demoConsoleEdge`를 지키는 보호 시험이라 구현 전에도 초록이다. 감독 지시대로 **①③만 빨강, ②④는 초록**으로 두었다. 시험 리뷰는 ②④가 빈 통과가 아니라 실제 값을 단언하는지 보면 된다.
+- **기존 `DS-04 포트를 옮긴 무대는 …` 시험(213행)과 §4.1 구현이 충돌한다.** 기존 시험은 기본 포트에서 `demoPortEnvOverrides(...)`가 `{}`라고 단언하는데, §4.1 구현은 기본 포트에서 `{ web }`을 돌려준다. 계획 §4.3이 "기존 시험·단언은 그대로"라고 했으므로 이번 시험 커밋에서는 고치지 않았다. **구현 담당이 §4.1대로 고치면 213행이 빨강이 되고, 구현 담당은 시험 파일을 고칠 수 없다(`roles-check`).** 시험 리뷰가 다음 최소 수정을 정하고 시험 담당이 별도 커밋으로 고쳐야 구현이 막히지 않는다: 213행을 `assert.deepEqual(Object.keys(demoPortEnvOverrides(demoGatewayPorts(18441))), ['web'], '기본 포트도 웹 CSP만 덮는다')`로 바꾼다. 새 `FIXDBR ①`과 같은 단언이라 커버리지는 줄지 않는다.
+- **`demoGatewayObjects`의 "정책·filterContext가 없으면 던진다"(계획 §4.2)는 시험하지 않는다.** `FIXDBR ③`은 정상 `deploy/gateways` 입력에서 두 정책을 이름으로 찾아 `filterContext`가 하나인지만 본다. 실패 입력(이름·모양이 바뀐 정의)에서 던지는지는 이 묶음의 두 결함 회귀와 별개라 넣지 않았다. 시험 리뷰가 원하면 별도 시험으로 더한다.
 
 ## 12. 리뷰
 

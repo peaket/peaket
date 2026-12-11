@@ -35,6 +35,7 @@ import {
   demoValkeyObjects,
 } from './demo-objects.mjs';
 import { V1_KAFKA_TOPICS, kafkaTopicArgs } from './v1-objects.mjs';
+import { renderCsp } from '../../packages/config/headers/security-headers.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const GATEWAY_DIR = join(REPO, 'deploy', 'gateways');
@@ -233,6 +234,145 @@ test('DS-04 포트를 옮긴 무대는 오버레이의 출처 환경 값을 그 
     apiWs: 'wss://api.peaket.example:19441',
   });
   assert.equal(over['core-svc'].PEAKET_IMAGE_BASE_URL, 'https://www.peaket.example:19441');
+});
+
+// ---------- FIX-demo-browser-repro: 기본 포트(18441) 데모의 웹 CSP·gw-ops API 원본 확인 ----------
+// 정본: docs/review/plans/FIX-demo-browser-repro.md §4.1·§4.2, docs/infra.md §4.1 '로컬 데모 무대'·'원본 확인 머리',
+// docs/frontend.md §5.14.1(CSP), deploy/gateways/gw-ops.yaml의 정책 주석. 시험은 구현 전 ①③이 빨강, ②④는 지금도 초록인 보호 시험이다.
+
+/** EnvoyExtensionPolicy 하나의 ValueRef filterContext 목록(없으면 던진다) */
+function filterContextsOf(defs, name) {
+  const policy = defs.find((o) => o.kind === 'EnvoyExtensionPolicy' && o.metadata?.name === name);
+  assert.ok(policy, `EnvoyExtensionPolicy ${name}가 없다`);
+  return (policy.spec?.lua ?? []).filter((l) => l.type === 'ValueRef').map((l) => l.filterContext ?? {});
+}
+
+/** CSP 정책 문자열에서 지시문 하나의 출처 목록 */
+function directiveSources(policy, directive) {
+  const part = policy.split('; ').find((p) => p === directive || p.startsWith(`${directive} `));
+  assert.ok(part, `CSP에 ${directive} 지시문이 없다: ${policy}`);
+  return part.slice(directive.length).trim().split(/\s+/).filter(Boolean);
+}
+
+test('FIXDBR ① 기본 포트(18441) 데모는 웹 CSP 출처를 demoOrigins()의 포트 붙은 값으로 넘기고 connect-src에 :18441이 있다', () => {
+  const ports = demoGatewayPorts(18441);
+  const over = demoPortEnvOverrides(ports);
+  assert.deepEqual(Object.keys(over).sort(), ['web'], '기본 포트에서도 웹 CSP 오버레이 하나를 돌려준다(없으면 CSP가 포트 없는 PROD_ORIGINS로 떨어진다)');
+  const origins = demoOrigins(ports);
+  const cspOrigins = JSON.parse(over.web.PEAKET_CSP_ORIGINS);
+  assert.deepEqual(cspOrigins, {
+    api: origins.api,
+    queue: origins.queue,
+    queueFiles: origins['queue-files'],
+    partnerApi: origins['partner-api'],
+    opsApi: origins['ops-api'],
+    scannerApi: origins['scanner-api'],
+    apiWs: origins.api.replace('https://', 'wss://'),
+  }, '웹 CSP 출처는 demoOrigins()와 같은 값이어야 한다(YAML에 숫자를 옮겨 적지 않는다)');
+  for (const key of ['api', 'queue', 'queueFiles', 'partnerApi', 'opsApi', 'scannerApi']) assert.match(cspOrigins[key], /:1844[1-5]$/, `${key} 출처에 기본 포트가 없다`);
+  assert.equal(cspOrigins.apiWs, 'wss://api.peaket.example:18441', '좌석 WebSocket 출처');
+  // 브라우저가 보는 실제 CSP: 포트 붙은 API 출처가 connect-src에 있어야 /my/tickets의 fetch가 막히지 않는다
+  const policy = renderCsp('B', { nonce: 'A'.repeat(22), origins: cspOrigins });
+  const connect = directiveSources(policy, 'connect-src');
+  assert.ok(connect.includes('https://api.peaket.example:18441'), `connect-src에 :18441 API 출처가 없다: ${connect.join(' ')}`);
+  assert.ok(connect.includes('https://queue.peaket.example:18442'), `connect-src에 :18442 대기열 출처가 없다: ${connect.join(' ')}`);
+  assert.ok(connect.includes('https://queue-files.peaket.example:18442'), `connect-src에 :18442 대기열 파일 출처가 없다: ${connect.join(' ')}`);
+  for (const bare of ['https://api.peaket.example', 'https://queue.peaket.example', 'https://queue-files.peaket.example']) {
+    assert.ok(!connect.includes(bare), `connect-src에 포트 없는 정본 출처 ${bare}가 남아 있다(포트 붙은 브라우저 출처와 맞지 않는다)`);
+  }
+});
+
+test('FIXDBR ② 비기본 포트(19441) 데모는 기존 여섯 키 오버레이와 포트 붙은 웹 CSP 값을 그대로 유지한다', () => {
+  const ports = demoGatewayPorts(19441);
+  const over = demoPortEnvOverrides(ports);
+  assert.deepEqual(Object.keys(over).sort(), ['console-host', 'core-svc', 'identity-svc', 'realtime-gw', 'ticket-svc', 'web'], '비기본 포트 오버레이 키');
+  assert.deepEqual(JSON.parse(over.web.PEAKET_CSP_ORIGINS), {
+    api: 'https://api.peaket.example:19441',
+    queue: 'https://queue.peaket.example:19442',
+    queueFiles: 'https://queue-files.peaket.example:19442',
+    partnerApi: 'https://partner-api.peaket.example:19443',
+    opsApi: 'https://ops-api.peaket.example:19444',
+    scannerApi: 'https://scanner-api.peaket.example:19445',
+    apiWs: 'wss://api.peaket.example:19441',
+  }, '비기본 포트 웹 CSP 값');
+  // 기본 포트 고침이 비기본 포트 경로를 줄이지 않았는지 나머지 다섯 키도 다시 잠근다
+  assert.equal(over['core-svc'].PEAKET_IMAGE_BASE_URL, 'https://www.peaket.example:19441');
+  assert.equal(over['identity-svc'].PEAKET_OPS_CONSOLE_ORIGIN, 'https://console.peaket.example:19444');
+  assert.equal(over['identity-svc'].PEAKET_STAFF_INVITATION_URL, 'https://www.peaket.example:19441/staff/invitations');
+  assert.equal(over['realtime-gw'].PEAKET_ADMISSION_ISSUER, 'https://queue.peaket.example:19442');
+  assert.equal(over['ticket-svc'].PEAKET_SCANNER_PWA_ORIGIN, 'https://scanner.peaket.example:19445');
+  assert.equal(over['console-host'].PEAKET_OPS_API_ORIGIN, 'https://ops-api.peaket.example:19444');
+  assert.equal(over['console-host'].PEAKET_SCANNER_ORIGIN, 'https://scanner.peaket.example:19445');
+});
+
+test('FIXDBR ③ 데모 오버레이는 gw-ops API 라우트 정책 둘의 원본 확인 필수·허용 IP만 끄고 JWT·CSRF·CORS·쿠키 설정은 남긴다', () => {
+  const defs = objects();
+  // (가) 두 라우트 정책: requireOriginVerify만 끄고 opsAllowedIpsEnv를 뺀다. 나머지 공통 Lua 설정은 그대로다
+  for (const [name, checkTyp] of [['gw-ops-api-edge', true], ['gw-ops-public-edge', false]]) {
+    const ctxs = filterContextsOf(defs, name);
+    assert.equal(ctxs.length, 1, `${name}의 filterContext가 하나가 아니다: ${JSON.stringify(ctxs)}`);
+    const c = ctxs[0];
+    assert.equal(c.requireOriginVerify, false, `${name}.requireOriginVerify가 꺼져 있지 않다(브라우저는 원본 확인 머리를 보낼 수 없다)`);
+    assert.equal(Object.hasOwn(c, 'opsAllowedIpsEnv'), false, `${name}에 opsAllowedIpsEnv가 남아 있다(CloudFront 머리 없는 브라우저 요청을 403으로 끝낸다)`);
+    assert.equal(c.originVerify, true, `${name}.originVerify(끝단 머리 지우기)를 끄면 안 된다`);
+    assert.equal(c.checkTyp, checkTyp, `${name}.checkTyp`);
+    assert.equal(c.tokenCookie, '__Host-peaket_ops_at', `${name}.tokenCookie`);
+    assert.equal(c.tokenScheme, 'Bearer', `${name}.tokenScheme`);
+    assert.equal(c.refreshCookie, '__Host-peaket_ops_rt', `${name}.refreshCookie`);
+    assert.equal(c.refreshPath, '/v1/ops/auth/access-tokens', `${name}.refreshPath`);
+    assert.equal(c.csrfOrigin, 'https://console.peaket.example:18444', `${name}.csrfOrigin(데모 출처 rewrite)`);
+  }
+  // (나) 한 대상에 정책 하나: 새 정책을 더하지 않고 기존 정책 사본만 바꿨는지 라우트마다 센다
+  const extensions = defs.filter((o) => o.kind === 'EnvoyExtensionPolicy');
+  for (const [route, expected] of [
+    ['gw-ops-api', 'gw-ops-api-edge'],
+    ['gw-ops-api-2', 'gw-ops-api-edge'],
+    ['gw-ops-api-3', 'gw-ops-api-edge'],
+    ['gw-ops-api-4', 'gw-ops-api-edge'],
+    ['gw-ops-public', 'gw-ops-public-edge'],
+  ]) {
+    const hits = extensions.filter((o) => (o.spec?.targetRefs ?? []).some((t) => t.kind === 'HTTPRoute' && t.name === route));
+    assert.deepEqual(hits.map((o) => o.metadata.name), [expected], `${route}를 겨누는 EnvoyExtensionPolicy는 ${expected} 하나여야 한다(v1.10은 한 대상에 하나만 붙인다)`);
+  }
+  // (다) JWT·CSRF·CORS는 건드리지 않는다: gw-ops-api-security의 admin-ops JWT와 Deny 기본 인가가 그대로다
+  const apiSecurity = defs.find((o) => o.kind === 'SecurityPolicy' && o.metadata?.name === 'gw-ops-api-security');
+  assert.ok(apiSecurity, 'gw-ops-api-security가 없다');
+  const provider = (apiSecurity.spec?.jwt?.providers ?? []).find((p) => p.name === 'admin-ops');
+  assert.ok(provider, 'gw-ops-api-security에 admin-ops JWT 제공자가 없다');
+  assert.ok((provider.audiences ?? []).includes('ops'), 'admin-ops JWT audience에 ops가 없다');
+  assert.equal(provider.remoteJWKS?.uri, 'http://identity-svc.core.svc.cluster.local:8080/internal/jwks/admin.json', 'JWT 공개키 주소를 바꾸면 안 된다');
+  assert.equal(apiSecurity.spec?.authorization?.defaultAction, 'Deny', '인가 기본 동작(Deny)');
+  const allow = (apiSecurity.spec?.authorization?.rules ?? []).find((r) => r.name === 'valid-token');
+  assert.ok(allow && allow.action === 'Allow', 'valid-token Allow 규칙이 없다');
+  for (const securityName of ['gw-ops-api-security', 'gw-ops-public-security']) {
+    const security = defs.find((o) => o.kind === 'SecurityPolicy' && o.metadata?.name === securityName);
+    assert.ok(security, `${securityName}가 없다`);
+    assert.deepEqual(security.spec?.csrf?.additionalOrigins, ['https://console.peaket.example:18444'], `${securityName}.csrf.additionalOrigins`);
+    assert.ok((security.spec?.cors?.allowOrigins ?? []).includes('https://console.peaket.example:18444'), `${securityName}.cors.allowOrigins에 데모 콘솔 출처가 없다`);
+  }
+});
+
+test('FIXDBR ④ 운영 정의의 gw-ops 세 정책과 demo-console-edge는 그대로이고 demoGatewayObjects는 입력을 바꾸지 않는다', () => {
+  const source = readGatewayObjects(GATEWAY_DIR);
+  const before = stringify(source);
+  // (가) deploy/gateways 원본은 운영·스테이징 그대로다(이 묶음은 데모 사본만 바꾼다)
+  for (const name of ['gw-ops-edge', 'gw-ops-api-edge', 'gw-ops-public-edge']) {
+    const ctxs = filterContextsOf(source, name);
+    assert.equal(ctxs.length, 1, `${name}의 filterContext가 하나가 아니다: ${JSON.stringify(ctxs)}`);
+    assert.equal(ctxs[0].requireOriginVerify, true, `원본 ${name}.requireOriginVerify를 껐다(운영 정의를 약화하면 안 된다)`);
+    assert.equal(ctxs[0].opsAllowedIpsEnv, 'PEAKET_OPS_ALLOWED_IPS', `원본 ${name}.opsAllowedIpsEnv`);
+  }
+  assert.equal(source.some((o) => o.metadata?.name === 'demo-console-edge'), false, 'demo-console-edge가 deploy/gateways 원본에 있다');
+  // (나) 데모 객체를 만들어도 입력 배열은 바뀌지 않는다
+  const defs = demoGatewayObjects(source);
+  assert.equal(stringify(source), before, 'demoGatewayObjects가 입력 게이트웨이 객체를 바꿨다');
+  // (다) demoConsoleEdge는 demo-console 라우트 하나에만 붙고 값이 그대로다(로컬 데모 전용)
+  const consoleEdge = defs.find((o) => o.kind === 'EnvoyExtensionPolicy' && o.metadata?.name === 'demo-console-edge');
+  assert.ok(consoleEdge, '데모 콘솔 문서 라우트의 원본 확인 예외(demo-console-edge)가 없다');
+  assert.deepEqual(consoleEdge.spec?.targetRefs, [{ group: 'gateway.networking.k8s.io', kind: 'HTTPRoute', name: 'demo-console' }], 'demo-console-edge 대상');
+  const ctxs = filterContextsOf(defs, 'demo-console-edge');
+  assert.equal(ctxs.length, 1, 'demo-console-edge의 filterContext가 하나가 아니다');
+  assert.deepEqual(ctxs[0], { originVerify: true, requireOriginVerify: false, checkTyp: false, tokenCookie: '__Host-peaket_ops_at', tokenScheme: 'Bearer' }, 'demo-console-edge filterContext');
 });
 
 test('DS-04 CORS 허용 출처와 CSRF 추가 출처가 모두 포트 붙은 값이다', () => {
