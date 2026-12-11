@@ -13,6 +13,8 @@ import { REFLOW_PAGES, TEXT_SPACING_CSS, obscuredFocusFindings, stickyInsetFindi
 
 /** Tab을 이만큼까지 누른다(처음 초점으로 돌아오면 멈춘다) [가정] */
 const MAX_TABS = 80;
+/** 화면 끝에서 이만큼(px) 안쪽에 띄운 고정 막대까지 띠로 본다(파트너 마법사 실행 막대 bottom-3=12px) */
+const BAND_GAP = 24;
 /** 띠가 있어야 하는 화면: 소비자 웹 공연 상세의 섹션 바로가기 띠(위)·하단 예매 띠(아래, lg 미만)(docs/frontend.md §5.11, d5 §5.2). 파트너 /events/<id>·/events/new는 소비자 상세가 아니다 */
 const DETAIL_PATH = /^(\/en)?\/events\/[^/]+$/;
 const isConsumerDetail = (p) => p.app === 'web' && DETAIL_PATH.test(p.path);
@@ -44,14 +46,17 @@ const focusStep = (page) =>
   });
 
 /**
- * 화면 위·아래 끝에 붙은 고정 띠(position sticky·fixed이고 top 또는 bottom이 0, 문서 폭의 절반 이상, 조작 요소를 품는다)의 그려진 높이와
+ * 화면 위·아래 끝에 붙은 고정 띠(position sticky·fixed이고 top 또는 bottom이 0~24px, 문서 폭의 절반 이상, 조작 요소를 품는다)의 그려진 높이와
  * 문서의 계산된 scroll-padding-top·bottom. 잰 띠에는 data-fet18-band를 달아 둔다(폭·높이를 바꾼 뒤 같은 띠를 다시 본다).
- * 옆 패널(top이 0이 아님)·세로로 긴 옆 메뉴(폭이 좁음)·알림 자리(조작 요소 없음)는 띠가 아니다
+ * 옆 패널(top이 0이 아님)·세로로 긴 옆 메뉴(폭이 좁음)·알림 자리(조작 요소 없음)는 띠가 아니다.
+ * 화면 끝에서 24px 안쪽에 띄운 띠(파트너 마법사 실행 막대 bottom-3, R-946 E)도 띠로 재고, 띄운 값을 offset으로 함께 돌려준다.
  */
 const measureBands = (page) =>
-  page.evaluate(() => {
+  page.evaluate((bandGap) => {
     const controls = 'a[href],button,input:not([type="hidden"]),select,textarea,[tabindex]';
     const cw = document.documentElement.clientWidth;
+    /** px 값만 수로 읽는다(auto는 NaN) */
+    const num = (v) => (typeof v === 'string' && v.endsWith('px') ? Number.parseFloat(v) : Number.NaN);
     const label = (e) => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}${e.getAttribute('aria-label') ? `[${e.getAttribute('aria-label')}]` : ''}${typeof e.className === 'string' && e.className ? `.${e.className.split(/\s+/).slice(0, 3).join('.')}` : ''}`;
     const bands = [];
     for (const el of document.querySelectorAll('body *')) {
@@ -60,10 +65,12 @@ const measureBands = (page) =>
       if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
       const r = el.getBoundingClientRect();
       if (!(r.height > 0) || r.width < cw / 2 || !el.querySelector(controls)) continue;
-      const edge = cs.top === '0px' ? 'top' : cs.bottom === '0px' ? 'bottom' : null;
+      const top = num(cs.top);
+      const bottom = num(cs.bottom);
+      const edge = Number.isFinite(top) && top >= 0 && top <= bandGap ? 'top' : Number.isFinite(bottom) && bottom >= 0 && bottom <= bandGap ? 'bottom' : null;
       if (!edge) continue;
       el.setAttribute('data-fet18-band', edge);
-      bands.push({ id: label(el), edge, height: r.height });
+      bands.push({ id: label(el), edge, height: r.height, offset: edge === 'top' ? top : bottom });
     }
     const html = getComputedStyle(document.documentElement);
     const px = (v) => (v.endsWith('px') ? Number.parseFloat(v) : 0);
@@ -73,7 +80,7 @@ const measureBands = (page) =>
       raw: { top: html.scrollPaddingTop, bottom: html.scrollPaddingBottom },
       viewportHeight: window.innerHeight,
     };
-  });
+  }, BAND_GAP);
 
 /** 앞서 띠로 잰 요소(data-fet18-band)가 지금 흐름에 있는지: 위치·보임·안의 조작 요소 수 */
 const markedBands = (page) =>

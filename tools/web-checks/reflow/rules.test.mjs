@@ -240,6 +240,14 @@ test('FE-T18 고정 띠: 그 쪽 스크롤 여백이 띠의 실제 높이 이상
   assert.deepEqual(ids({ bands, padding: { top: 39, bottom: 192 }, viewportHeight: 232 }), []);
   assert.deepEqual(stickyInsetFindings({ bands, padding: { top: 39, bottom: 192 }, viewportHeight: 231 }), [{ id: '남는 높이', remaining: 0 }]);
   assert.deepEqual(ids({ bands, padding: { top: 39, bottom: 230 }, viewportHeight: 268 }), ['남는 높이']);
+  // 화면 끝에서 띄운 띠(bottom-3, R-946 E·FIX-reflow-partner): 여백은 높이+띄운 값 이상이어야 한다
+  const floated = [{ id: '마법사', edge: 'bottom', height: 66, offset: 12 }];
+  assert.deepEqual(ids({ bands: floated, padding: { top: 0, bottom: 78 }, viewportHeight: 400 }), []);
+  assert.deepEqual(stickyInsetFindings({ bands: floated, padding: { top: 0, bottom: 77 }, viewportHeight: 400 }), [
+    { id: '마법사', edge: 'bottom', height: 66, offset: 12, padding: 77 },
+  ]);
+  // 띄운 12px도 덮는 높이로 세므로 남는 보이는 높이도 그만큼 줄어든다
+  assert.deepEqual(ids({ bands: floated, padding: { top: 0, bottom: 78 }, viewportHeight: 78 }), ['남는 높이']);
   // 띠가 없으면 남는 높이만 본다(여백 0이면 통과)
   assert.deepEqual(ids({ bands: [], padding: { top: 0, bottom: 0 }, viewportHeight: 320 }), []);
 });
