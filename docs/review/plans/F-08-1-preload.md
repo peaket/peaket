@@ -382,6 +382,25 @@
 - **구현 담당이 지킬 것**: 다시 쌓는 구현 커밋은 `lab.spec.mjs`를 건드리지 않고 `preload.mjs`·`server.mjs`·`lab-judge.mjs`·`page/main.ts`·`vite.config.mjs`만 쓴다. 이 커밋의 `lab.spec.mjs` 판을 그대로 쓴다.
 - **뒤따르는 것**: 이 커밋은 시험 파일을 바꿨으므로 `Review-Of: test` **시험 재리뷰**가 필요하다. 재리뷰가 시험을 고정한 뒤 구현을 다시 쌓고, 그다음 게이트 §10을 돌린다. 이 고침 하나로 묶음이 끝난 것은 아니다.
 
+### 시험 재리뷰(시험 고침 c82ae81a5)
+
+- **리뷰 담당**: `ses_d9b3de52dffeqkUSi1blXfe3G2`(deepseek-v4.1-flash, 1차 시험 리뷰와 같은 세션의 재리뷰), 2026-12-11. 대상: 시험 고침 `c82ae81a5`(`docs/review/plans/F-08-1-preload.md`·`tools/web-checks/seats/lab.spec.mjs`). `Review-Of: test`.
+
+- **판정: 시험 고정(통과), 새 지적 0.** 1차 리뷰의 조건부 통과를 닫는다. 시험 고침이 `lab.spec.mjs`만 시험 쪽으로 옮겼고, 그 판은 구현 커밋 `024b23202`의 것과 바이트까지 같다. `F081P ⑦`·`⑨`가 초록불이 됐고, 남은 빨강은 모두 구현 몫이다. 구현은 `lab.spec.mjs`를 건드리지 않고 나머지 파일만 다시 쌓을 수 있다.
+
+- **확인한 것**:
+  - `git hash-object tools/web-checks/seats/lab.spec.mjs`와 `git rev-parse backup/f081p-impl-024b2320:tools/web-checks/seats/lab.spec.mjs`가 둘 다 `a6cf77cc72404253c825782563999ef65d5f9277` — **바이트 동일**.
+  - `node --test seats/preload-lab.test.mjs` → **시험 9, 통과 2(⑦·⑨), 실패 7(①②③④⑤⑥⑧)**. 남은 첫 단언: ① `preload.mjs` 없음, ② 좌석맵 `no-store`(기대 immutable), ③④⑥ `warmOf`·`refetchOf`·`preloadSummary` 없음, ⑤ `cache:'lukewarm'` 통과, ⑧ `createSeatMap` 정적 가져오기. 모두 구현 몫이다.
+  - `node --test seats/net-transfer.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs` → **18, 통과 17, 실패 1**. F081-16 ①만: 좌석맵 `cache-control` 실제 `no-store`, 기대 `public, max-age=31536000, immutable`.
+  - `python tools/doc-check/check_all.py` → 오류 0, 경고 23, 통과. `git diff --check` → 깨끗함.
+  - `node tools/ci/roles-check.mjs --base origin/develop --head feature/f081-preload` → 실패 둘: `[차례] … review 커밋이 없다`(이 재리뷰 커밋 전까지)와 `[구성] … impl 커밋이 없다`. **`[시험 파일]` 실패는 없다** — `lab.spec.mjs`가 시험 파일로 분류되어 시험 쪽 고침이 통과한다.
+  - 커밋 파일은 계획과 `lab.spec.mjs` 둘뿐이다. 구현 파일(`preload.mjs`·`server.mjs`·`lab-judge.mjs`·`page/main.ts`·`vite.config.mjs`)은 더하지 않았고 `preload.mjs`는 아직 없다.
+  - `lab.spec.mjs` 내용: `// F081P warm` 창과 세 fetch 옵션(좌석맵 `low`·`omit`, 목록 `low`·`same-origin`·`no-cache`, 자산 `low`·`same-origin`), `arrayBuffer`, 두 애니메이션 프레임, `PEAKET_LAB_CACHE`(기본 warm, cold 참고), 회차 `cache`/`warm`/`refetchedWarm`, `${name}.json`의 `cache`·`official`·`preload`, `summary.json`의 `cache`·`official`·`preload`, `report.md`의 '캐시 조건'·'미리 받기'·'공식 조건' 줄, Worker/보고서의 `not.toBe('unknown')`가 그대로 있다. `not.toBe('fail')`은 계획 §6.4대로 뺐고 판정은 `summary.json`·`report.md`가 남긴다 — 보이지 않는 약화가 아니라 계획이 정한 바꿈이다.
+
+- **TR-01**: §15 `### 시험 이의`에 `warmOf`·`refetchOf`의 null 허용과 `refetchOf` 중복 제거를 한 줄로 적었다(한 번). 1차 리뷰의 TR-01은 닫힌다.
+
+- **구현이 다시 쌓을 것**: `backup/f081p-impl-024b2320`에서 `preload.mjs`(새)·`server.mjs`·`lab-judge.mjs`·`page/main.ts`·`vite.config.mjs`만 가져오고, `lab.spec.mjs`는 이 커밋의 판을 그대로 쓴다. `lab.spec.mjs`를 구현 커밋에 넣으면 roles-check가 다시 `[시험 파일]`로 막는다. 게이트 §10과 ⑩·⑪은 구현 뒤에 돈다.
+
 ### 시험 이의
 
 구현 담당이 채운다. 시험이 정본·계획과 어긋나 보이면 그 항목을 멈추고 여기에 적는다. 시험 담당이 시험에서 정한 것(계획이 모양을 정하지 않은 것. 바꾸려면 여기에 적는다):
@@ -404,6 +423,7 @@
 | test | ses_d9b4fc266ffecxOSvmdBSw9uGL | deepseek-v4.1-flash | 2026-12-11T19:30+09:00 | 2026-12-11T19:55+09:00 |
 | review | ses_d9b3de52dffeqkUSi1blXfe3G2 | deepseek-v4.1-flash | 2026-12-11T20:00+09:00 | 2026-12-11T20:15+09:00 |
 | test | ses_d9b1f2862ffeORZ2UNsRBv8EJ1 | deepseek-v4.1-flash | 2026-12-11T20:33+09:00 | 2026-12-11T20:45+09:00 |
+| review | ses_d9b3de52dffeqkUSi1blXfe3G2 | deepseek-v4.1-flash | 2026-12-11T20:37+09:00 | 2026-12-11T20:50+09:00 |
 
 - 계획·시험·시험 리뷰·구현·기록만 한다. B등급이라 구현 뒤 코드 리뷰는 하지 않는다(ADR-0372). 기록 R·`BUILD_ORDER`·장부·다음 트레인은 기록 담당·감독 몫이다.
-- 마지막 `test` 줄은 시험 고침(`Role: review-fix`, `Fix-By: test`, `Finding: F081P-LABSPEC-1`) 세션이다. 담당 표에는 acting 역할인 `test`로 적는다(`tools/ci/roles-check.mjs`의 `TABLE_ROLES`가 `review-fix` 줄을 받지 않는다). `lab.spec.mjs`를 구현 커밋에서 시험 쪽으로 옮겼고, 시험 재리뷰가 뒤따른다(§15 `### 시험 고침`).
+- 마지막 `test` 줄은 시험 고침(`Role: review-fix`, `Fix-By: test`, `Finding: F081P-LABSPEC-1`) 세션이다. 담당 표에는 acting 역할인 `test`로 적는다(`tools/ci/roles-check.mjs`의 `TABLE_ROLES`가 `review-fix` 줄을 받지 않는다). `lab.spec.mjs`를 구현 커밋에서 시험 쪽으로 옮겼고, 시험 재리뷰가 시험을 고정했다(§15 `### 시험 고침`·`### 시험 재리뷰`).
