@@ -87,6 +87,7 @@ node tools/ci/records.mjs --check && node tools/ci/roles-check.mjs
 | plan | ses_d99df1da2ffeGRUU03Dh6SKfD7 | deepseek-v4.1-flash | 2026-12-12T02:22:48+09:00 | 2026-12-12T02:22:48+09:00 |
 | test | ses_d99c491e1ffeKXWpZiVTwTzzeP | deepseek-v4.1-flash | 2026-12-12T02:52:20+09:00 | 2026-12-12T02:52:20+09:00 |
 | review | ses_d99c38bf8ffepmD293R2kn20kn | deepseek-v4.1-flash | 2026-12-12T02:52:53+09:00 | 2026-12-12T02:52:53+09:00 |
+| impl | ses_d99c2491cffe1rdkcMsl21216T | deepseek-v4.1-flash | 2026-12-12T02:54:54+09:00 | 2026-12-12T02:54:54+09:00 |
 
 ## 리뷰
 
