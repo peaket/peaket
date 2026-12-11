@@ -34,8 +34,9 @@ export class WalletReminderGuard implements WalletReminderGuardPort {
     const event = await this.d.events.find(target.eventId);
     if (!event) return { allowed: false, reason: 'event-cancelled' };
     if (event.status === 'CANCELLED') return { allowed: false, reason: 'event-cancelled' };
-    // 연기(POSTPONED)는 새 일정으로 다시 계산한 슬롯이 작업과 다르다. 같은 날짜 안의 연기(20:00→21:00)도 expiresAt 비교로 잡는다
-    if (event.status === 'POSTPONED' || event.startsAt.getTime() !== job.expiresAt.getTime()) return { allowed: false, reason: 'event-changed' };
+    // 연기(POSTPONED)는 새 일정으로 다시 계산한 슬롯이 작업과 다르다. 같은 날짜 안의 연기(20:00→21:00)도 expiresAt 비교로 잡는다.
+    // 새 일정으로 다시 만든 작업은 expiresAt이 새 시작 시각이라 통과한다(ADR-0451)
+    if (event.startsAt.getTime() !== job.expiresAt.getTime()) return { allowed: false, reason: 'event-changed' };
 
     // 슬롯 비교는 첫 시도에서만 한다. 일시 실패로 다시 집힌 작업은 next_attempt_at이 재시도 시각으로 옮겨져 있어
     // 슬롯과 다른 것이 일정 바뀜이 아니다. 재시도에서도 위의 회차 상태·시작 시각과 아래 보유자·티켓·키는 다시 본다(notify §4.15)

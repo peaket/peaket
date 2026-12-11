@@ -116,6 +116,8 @@ export interface NoticeInput {
   /** 시각을 잡는 안내의 첫 시도 시각(notify §4.1). 없으면 지금이다 */
   nextAttemptAt?: Date;
   expiresAt?: Date;
+  /** 같은 알림의 일정이 바뀌어 새 작업이 필요할 때만 붙이는 꼬리표(연기된 월렛 안내). 숫자만 받는다 */
+  dedupSuffix?: string;
 }
 
 /** F-06-8 `trade.orders` CONFIRMED 사건. type이 CONFIRMED가 아니면 intake가 먼저 억제한다 */
@@ -422,13 +424,15 @@ export class NotificationIntake {
     if (i.channel === 'SMS' && !SMS_ALLOWED_KINDS.has(i.kind)) throw new FanNotifyProblem('INVALID', `문자(SMS)로 보낼 수 없는 알림 종류입니다: ${i.kind}`);
     // 알림톡은 d5 §9.1의 거래·안전·월렛 안내뿐이다. 광고는 알림톡으로 만들지 않는다(템플릿 심사 전 worker 연결도 미실행)
     if (i.channel === 'ALIMTALK' && !ALIMTALK_ALLOWED_KINDS.has(i.kind)) throw new FanNotifyProblem('INVALID', `알림톡으로 보낼 수 없는 알림 종류입니다: ${i.kind}`);
+    // 일정이 바뀐 같은 안내를 새 작업으로 만들 때만 쓰는 꼬리표다. 콜론이 들어가 키 모양을 바꾸지 않게 숫자만 받는다
+    if (i.dedupSuffix !== undefined && !/^\d+$/.test(i.dedupSuffix)) throw new FanNotifyProblem('INVALID', '중복 키 꼬리표는 숫자여야 합니다');
     return this.enqueue({
       kind: i.kind,
       targetId: i.targetId,
       accountId: i.accountId,
       channel: i.channel,
       vars: i.vars ?? {},
-      dedupKey: `${i.kind}:${i.targetId}:${i.accountId}:${i.channel}`,
+      dedupKey: `${i.kind}:${i.targetId}:${i.accountId}:${i.channel}${i.dedupSuffix === undefined ? '' : `:${i.dedupSuffix}`}`,
       ...(i.nextAttemptAt ? { nextAttemptAt: i.nextAttemptAt } : {}),
       ...(i.expiresAt ? { expiresAt: i.expiresAt } : {}),
     });

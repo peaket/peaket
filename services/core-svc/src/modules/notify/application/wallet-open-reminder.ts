@@ -1,6 +1,7 @@
-// F-06-1-wallet N-T19 ⑳~㉒: 월렛 열기 안내를 미리 잡아 두는 생산자(ADR-0438 결정 1·5·6, notify §4.15).
+// F-06-1-wallet N-T19 ⑳~㉒: 월렛 열기 안내를 미리 잡아 두는 생산자(ADR-0438 결정 1·5·6, ADR-0451, notify §4.15).
 // 회차 일정은 core event만 보고(starts_at·entry_opens_at), 대상은 ticket-svc 후보 조회(현재 보유자·ISSUED/ACTIVE·키 유무)로 받는다.
 // 시각을 잡는 안내라 `nextAttemptAt`에 슬롯 시각을 적고 `expiresAt`은 회차 시작이다. 같은 슬롯은 인테이크 중복 키가 막는다.
+// 연기(POSTPONED)된 회차는 새 시작 시각으로 슬롯을 다시 계산해 새 작업을 만들고, 중복 키에 그 슬롯 시각을 더한다(ADR-0451).
 import type { Clock } from '@peaket/platform';
 import type { NotificationEventDirectory, NotifyEvent } from '../domain/fan-notify-ports.js';
 import {
@@ -114,6 +115,9 @@ export class WalletOpenReminderProducer {
               vars: noticeVarsOf(slot),
               nextAttemptAt: slotAt,
               expiresAt: event.startsAt,
+              // 연기된 회차는 새 일정 시각을 중복 키에 더해 새 작업으로 만든다. 같은 일정의 SCHEDULED 작업 키는 그대로 둬
+              // 배포 때 모든 대기 작업이 다시 적재되지 않게 한다(ADR-0451, notify §4.15)
+              ...(event.status === 'POSTPONED' ? { dedupSuffix: String(slotAt.getTime()) } : {}),
             });
             if (r === 'created') out.created += 1;
             else out.duplicate += 1;
@@ -127,8 +131,8 @@ export class WalletOpenReminderProducer {
   }
 
   #eligible(event: NotifyEvent, now: Date): boolean {
-    // 취소·연기된 회차는 생산자가 새 작업을 만들지 않는다. 지난 회차도 몰아 보내지 않는다
-    return event.status === 'SCHEDULED' && event.startsAt.getTime() > now.getTime();
+    // 취소된 회차는 만들지 않는다. 연기된 회차는 새 일정 시각으로 다음 바퀴에 새 작업을 만든다(ADR-0451)
+    return (event.status === 'SCHEDULED' || event.status === 'POSTPONED') && event.startsAt.getTime() > now.getTime();
   }
 
   /** 원천 계약 밖 값(REFUNDED 등)이 섞여 와도 상태·회차를 다시 거른다. 계정이 빈 행도 대상이 아니다 */
