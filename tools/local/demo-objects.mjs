@@ -815,22 +815,31 @@ export function demoExpectedWorkloads() {
 /**
  * 데모 DB 초기화 SQL(PostgreSQL 슈퍼유저로 한 번). PostgreSQL 자체는 demoPostgresObjects가 만들고,
  * 이 SQL은 논리 DB 셋·로그인 사용자·core 그룹 역할 부여를 만든다. core 그룹 역할은 마이그레이션이 만든 뒤 `demoCoreRolesSql`로 붙인다.
+ *
+ * 로컬 데모 한정 예외 — identity·ticket·purchase·payment의 앱 로그인에만 CREATEROLE을 준다. 데모는 이 넷을 그 DB의 소유자이자
+ * 마이그레이션 DDL 사용자로 겸해서 쓰고(cluster.mjs의 demo-migrate-*가 그 로그인 주소로 scripts/migrate.mjs를 돌린다),
+ * 마이그레이션 끝의 services/<svc>/db/roles.sql이 `CREATE ROLE <db>_outbox_relay·<db>_maintenance`를 실행하기 때문이다.
+ * CREATEROLE이 없으면 그 문장이 42501(Only roles with the CREATEROLE attribute may create roles)로 거절되어 데모가 멈춘다.
+ * core·ops 마이그레이션은 슈퍼유저(postgres)가 돌리고 그 앱 로그인은 마이그레이션 뒤 `demoCoreRolesSql`·`demoOpsRolesSql`이
+ * 만들므로, ops 로그인 둘에는 주지 않는다(최소 권한). 운영은 DDL 역할과 앱 역할을 나누므로(docs/devops.md:623,
+ * docs/data.md §4의 7) 이 예외는 로컬 kind·빈 DB·PEAKET_ENV=local인 데모 무대에만 해당한다.
  * @param {string} password
  */
 export function demoDatabaseInitSql(password) {
   const p = String(password).replaceAll("'", "''");
   return [
-    `CREATE USER ${DEMO_DB_USERS.identity} PASSWORD '${p}';`,
+    `CREATE USER ${DEMO_DB_USERS.identity} PASSWORD '${p}' CREATEROLE;`,
     `CREATE DATABASE ${DEMO_DATABASES.identity} OWNER ${DEMO_DB_USERS.identity};`,
-    `CREATE USER ${DEMO_DB_USERS.ticket} PASSWORD '${p}';`,
+    `CREATE USER ${DEMO_DB_USERS.ticket} PASSWORD '${p}' CREATEROLE;`,
     `CREATE DATABASE ${DEMO_DATABASES.ticket} OWNER ${DEMO_DB_USERS.ticket};`,
-    // ops 로그인 사용자 둘: 관제(ops_app)와 파트너 회차 취소(ops_partner). 그룹 역할 둘은 마이그레이션이 만든다
+    // ops 로그인 사용자 둘: 관제(ops_app)와 파트너 회차 취소(ops_partner). 그룹 역할 둘은 마이그레이션이 만든다.
+    // ops 마이그레이션은 슈퍼유저가 하므로 이 둘에는 CREATEROLE을 주지 않는다
     `CREATE USER ${DEMO_DB_USERS.ops} PASSWORD '${p}';`,
     `CREATE USER ${DEMO_DB_USERS.opsPartner} PASSWORD '${p}';`,
     `CREATE DATABASE ${DEMO_DATABASES.ops} OWNER ${DEMO_DB_USERS.ops};`,
-    `CREATE USER ${DEMO_DB_USERS.purchase} PASSWORD '${p}';`,
+    `CREATE USER ${DEMO_DB_USERS.purchase} PASSWORD '${p}' CREATEROLE;`,
     `CREATE DATABASE ${DEMO_DATABASES.purchase} OWNER ${DEMO_DB_USERS.purchase};`,
-    `CREATE USER ${DEMO_DB_USERS.payment} PASSWORD '${p}';`,
+    `CREATE USER ${DEMO_DB_USERS.payment} PASSWORD '${p}' CREATEROLE;`,
     `CREATE DATABASE ${DEMO_DATABASES.payment} OWNER ${DEMO_DB_USERS.payment};`,
     `CREATE DATABASE ${DEMO_DATABASES.core};`,
   ].join('\n');

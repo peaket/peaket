@@ -124,9 +124,14 @@ git diff --check
 - **기준선(감독 보고, 2026-12-11)**: 로컬 데모 무대 첫 실행이 `demo-migrate-identity`에서 `MigrationError: file roles.sql: 42501 … CREATE ROLE "identity_outbox_relay" … Only roles with the CREATEROLE attribute may create roles.`로 실패했다. `identity_app`은 DB 소유자지만 `CREATEROLE`이 없다. 데모 운영자가 `tools/local/demo-objects.mjs`를 손으로 고쳐 `CREATEROLE`을 준 뒤 무대를 올리고 되돌렸으므로, `6a2927ebd`의 새 데모는 같은 자리에서 다시 실패한다. 이 묶음은 그 손 고침을 커밋으로 만든다.
 - **정적 시험 기준선(2026-12-11, 시험 담당)**: 제품 코드는 계획 커밋 `3bbc62978`에서도 `origin/develop` `6a2927ebd`와 같은 `tools/local/demo-objects.mjs`다. `node --test tools/local/demo-db-roles.test.mjs` → 시험 2·통과 1·실패 1·건너뜀 0. ①은 `DB 소유자 identity_app의 CREATE USER 문에 CREATEROLE이 없다(roles.sql의 CREATE ROLE이 42501로 거절된다)`로 실패했고, 실제 문장은 `CREATE USER identity_app PASSWORD '…';`였다. ②는 통과했다(넷 모두 `SUPERUSER`·`BYPASSRLS` 없음, ops 로그인 둘과 core 로그인 다섯 권한 그대로). ①이 넷을 모두 확인하기 전에 첫 로그인에서 멈추므로, 시험을 통과시키는 고침은 `identity_app`·`ticket_app`·`purchase_app`·`payment_app`의 `CREATE USER` 문에 `CREATEROLE`을 더하는 것이다(계획 §2.1). 넓은 회귀 `node --test "tools/local/*.test.mjs"` → 시험 372·통과 358·실패 7·건너뜀 7. 실패 7 가운데 하나가 위 ①(구현 전이라 기대한 실패)이고, 나머지 6은 이 PC의 기존 환경 실패다: `demo-auth.test.mjs` 넷(openssl 없음, `spawnSync openssl ENOENT`), `demo-seed.test.mjs` 둘(`services/identity-svc/dist` 없음, `ERR_MODULE_NOT_FOUND`). Docker는 쓰지 않았다.
 
+- **구현 뒤(2026-12-11, 구현 담당)**: `node --test tools/local/demo-db-roles.test.mjs` → 시험 2·통과 2·실패 0·건너뜀 0. 넓은 회귀 372/358/7/7에서 `F092D ①`은 통과로 바뀌었고, 실패 7은 `grafana-access`의 병렬 libuv 중단 1(단독 3/3 통과)과 이 PC의 기존 환경 실패 6(openssl·identity-svc dist)이다. 자세한 수는 `## 시험 결과`.
+
 ## 시험 결과
 
-(시험·구현 담당이 채운다. 새 시험 2/2, 넓은 `tools/local` 회귀, 구현 전후 결과를 명령·시험 수·실패 수로 적는다.)
+- **구현 전(2026-12-11, 시험 담당)**: `node --test tools/local/demo-db-roles.test.mjs` → 시험 2·통과 1·실패 1·건너뜀 0. `F092D ①`이 `DB 소유자 identity_app의 CREATE USER 문에 CREATEROLE이 없다`로 실패했고(기대한 빨강), `②`는 통과했다. 넓은 회귀 `node --test "tools/local/*.test.mjs"` → 시험 372·통과 358·실패 7·건너뜀 7(실패 7 = `①` + 이 PC의 기존 환경 실패 6: demo-auth 4·demo-seed 2). 자세한 원문은 `## 실패 확인`.
+- **구현 뒤(2026-12-11, 구현 담당)**: `node --test tools/local/demo-db-roles.test.mjs` → 시험 2·통과 2·실패 0·건너뜀 0(exit 0). `①`이 초록으로 바뀌었다.
+- **넓은 회귀(구현 뒤)**: `node --test --test-reporter=tap "tools/local/*.test.mjs"` → 시험 372·통과 358·실패 7·건너뜀 7(exit 1). 구현 전과 총계는 같지만 구성이 다르다. `F092D ①`은 통과로 바뀌었고, 이번에는 `grafana-access.test.mjs`가 병렬 실행 중 libuv 단언(`Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`, 종료 3221226505)으로 실패했다. 남은 실패 6은 이 PC의 기존 환경 실패 그대로다(demo-auth 4: `spawnSync openssl ENOENT`, demo-seed 2: `services/identity-svc/dist` 없음 `ERR_MODULE_NOT_FOUND`). `grafana-access.test.mjs` 단독 실행은 3/3 통과했다. 이 묶음이 만든 실패가 아니다.
+- **집계 방법**: 기본 reporter는 `grafana-access`의 네이티브 중단 때문에 마지막 집계 줄 없이 끝나서, TAP reporter(`--test-reporter=tap`)로 전체 수를 받았다. Docker·kind는 쓰지 않았다(데모 잠금).
 
 ## 리뷰
 
@@ -148,6 +153,14 @@ git diff --check
   3. 기록 담당은 BUILD_ORDER F-09-2 비고에 42501을 "닫았다"고 단정하지 말고 "정적 시험으로 고침, 데모 재실행 남음"으로 적는다. 여섯 잡 `Complete`·15/15·S1~S9를 본 뒤에만 닫힘으로 적는다.
 - **합친 뒤 조건(감독)**: 다음 열차/`develop` 커밋에서 빈 무대로 `node tools/local/demo.mjs all`(필요하면 `down` 먼저)을 돌려 여섯 잡 `Complete`·15/15·S1~S9를 확인한다. 실패하면 잡 로그 마지막 줄을 붙여 새 고침으로 넘긴다. 그 전에는 F-09-2 상태를 바꾸지 않는다.
 
+## 구현
+
+- **바뀐 파일**: `tools/local/demo-objects.mjs` 하나. `demoDatabaseInitSql`이 돌려주는 SQL에서 `CREATE USER` 문 넷(`identity_app`·`ticket_app`·`purchase_app`·`payment_app`)에만 `CREATEROLE`을 더했다(`CREATE USER <user> PASSWORD '…' CREATEROLE;`). 같은 함수 머리 주석에 왜 이 넷인지(그 DB의 소유자이자 마이그레이션 DDL 사용자), core·ops는 왜 아닌지(마이그레이션은 슈퍼유저가 하고 앱 로그인은 마이그레이션 뒤에 만든다), 운영의 DDL·앱 역할 분리와 어떻게 다른지(로컬 데모 한정 예외), `CREATEROLE`이 없으면 `db/roles.sql`의 `CREATE ROLE`이 42501로 거절된다는 것을 적었다.
+- **바꾸지 않은 것**: `ops_app_login`·`ops_partner_login`과 core 그룹 로그인 다섯의 문, `demoCoreRolesSql`·`demoOpsRolesSql`·`DEMO_DB_USERS`, `services/*/db/roles.sql`, `tools/local/cluster.mjs`, `deploy/`·차트, 제품 코드, 시험 파일. 공개 인터페이스(내보내기 이름·인자·반환)도 그대로다.
+- **확인**: `node --test tools/local/demo-db-roles.test.mjs` → 2/2. 넓은 회귀와 실패 구성은 `## 시험 결과`. Docker·kind는 쓰지 않았다.
+- **게이트(2026-12-11, 저장소 뿌리)**: `python -I -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 23·통과(exit 0). `node tools/ci/records.mjs --check` → `기록 번호 맞다`(exit 0, 기존 경고만). `corepack pnpm lint` → exit 0. `git diff --check` → 출력 없음. `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → `묶음 F-09-2-demo-roles: 코드 커밋 4개(plan 1·test 1·impl 1·review 1·review-fix 0·verify 0·record 0·doc 0)`, `통과: 묶음 1개, 커밋 4개`(exit 0). 기록 커밋이 아직 없어 `record 0`인 것이 이 단계의 정상 모양이다.
+- **아직 닫히지 않음**: 이 고침이 실제 `demo-migrate-*`의 42501을 없애는지는 합친 커밋에서 빈 무대로 `node tools/local/demo.mjs all`을 다시 돌려 여섯 잡 `Complete`·`demo-status` 15/15·S1~S9를 봐야 한다(감독에게 2). 그 전에는 결함이 닫혔다고 보고하지 않는다. F-09-2 상태는 `일부 완료` 그대로다(정비 역할 파티션 권한 결정이 남음).
+
 ## 시험 이의
 
 - 없다. `F092D ①`·`F092D ②`는 계획 §5의 단언 그대로이고, 단언 값(역할 이름 넷·DB 이름·권한 속성)은 계획 §2와 `demo-objects.mjs`의 데모 설계에서 왔으며 코드 상수를 가져오지 않았다. `③`(마이그레이션 잡 주소)은 계획대로 두지 않았다.
@@ -164,5 +177,6 @@ git diff --check
 | plan | ses_d9bd12cb6ffdEPAtVtK0FX7C60 | deepseek-v4.1-flash | 2026-12-11T17:05:00+09:00 | 2026-12-11T17:35:00+09:00 |
 | test | ses_d9bc2fc12ffeeZEsaLIDF1S2S1 | deepseek-v4.1-flash | 2026-12-11T17:35:00+09:00 | 2026-12-11T17:40:00+09:00 |
 | review | ses_d9bbcababffeV0QrDyB5BqqtDi | deepseek-v4.1-flash | 2026-12-11T17:40:00+09:00 | 2026-12-11T17:55:00+09:00 |
+| impl | ses_d9bb00663ffebz4GVjewh8werk | deepseek-v4.1-flash | 2026-12-11T17:55:00+09:00 | 2026-12-11T18:10:00+09:00 |
 
 - 뒤 역할(test·review·impl·record)은 자기 커밋에서 이 표에 자기 줄을 더한다.
