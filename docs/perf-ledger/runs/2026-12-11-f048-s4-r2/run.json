@@ -1,0 +1,1088 @@
+{
+  "runId": "2026-12-11-f048-s4-r2",
+  "version": "f048-2",
+  "commit": "a5da59deb68ac9d309083503bddb27ed15d7a69a",
+  "startedAt": "2026-12-11T00:39:54.936Z",
+  "out": "D:\\ticketpass\\.claude\\worktrees\\lane-measure-f08\\.cache\\f048\\2026-12-11-f048-s4-r2",
+  "config": {
+    "mode": "hot",
+    "rate": null,
+    "hotRate": 4500,
+    "duration": 1800,
+    "partitions": 12,
+    "shards": 2,
+    "workers": 2,
+    "kill": [],
+    "killAt": null,
+    "partitionMode": "hash",
+    "backgroundEvents": 11
+  },
+  "status": "invalid",
+  "env": "ci",
+  "groups": {
+    "analytics": "peaket.analytics-ingest.ci",
+    "rt": "peaket.ops-rt.ci"
+  },
+  "brokers": [
+    "127.0.0.1:55079"
+  ],
+  "clickhouse": "http://127.0.0.1:55080",
+  "start": {
+    "trade.orders": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "trade.payments": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "trade.seats": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "trade.purchase-sessions": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "trade.tickets": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "trade.settlements": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "control.settings": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "telemetry.queue": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "telemetry.purchase": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "telemetry.trust-verdicts": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    }
+  },
+  "eventId": "e6c3607f-d0cd-4df2-bd3f-e623e9b62a57",
+  "backgroundEventIds": [
+    "0a9ccaac-dff3-490a-83d5-479e6e4f40ba",
+    "dbf684c8-7326-43d2-941d-0cc62db53400",
+    "a58e8984-9d2e-4775-ad90-da1b78eade7c",
+    "310eb4e7-7ac4-4fff-88e3-502d1e697f93",
+    "54e55973-28f3-4fd7-bcb0-841aaad3ddb0",
+    "1bb707e2-c3bf-488a-bd5e-438de2a83f90",
+    "ae11478b-d981-4ca3-aff6-90237bfee0fa",
+    "bad12fdd-905d-41e0-be36-42bb784d4669",
+    "a394d97a-4d91-4bb9-bdd7-4398e6d6f23f",
+    "016b9389-622c-43d9-8e5c-4ccb3777b40c",
+    "c874bae4-a003-4d09-8e04-a3f3674e83e3"
+  ],
+  "manifestDirs": [
+    "D:\\ticketpass\\.claude\\worktrees\\lane-measure-f08\\.cache\\f048\\2026-12-11-f048-s4-r2\\shard-0",
+    "D:\\ticketpass\\.claude\\worktrees\\lane-measure-f08\\.cache\\f048\\2026-12-11-f048-s4-r2\\shard-1"
+  ],
+  "startAt": 1796949616808,
+  "producerExit": [
+    {
+      "code": 0,
+      "signal": null
+    },
+    {
+      "code": 0,
+      "signal": null
+    }
+  ],
+  "producerExitClass": [
+    {
+      "kind": "ok",
+      "code": 0,
+      "signal": null
+    },
+    {
+      "kind": "ok",
+      "code": 0,
+      "signal": null
+    }
+  ],
+  "firstDrainMs": 181533,
+  "drainMs": 302788,
+  "end": {
+    "trade.orders": {
+      "0": {
+        "low": 0,
+        "high": 2700000
+      },
+      "1": {
+        "low": 0,
+        "high": 270000
+      },
+      "2": {
+        "low": 0,
+        "high": 270000
+      },
+      "3": {
+        "low": 0,
+        "high": 270000
+      },
+      "4": {
+        "low": 0,
+        "high": 270000
+      },
+      "5": {
+        "low": 0,
+        "high": 270000
+      },
+      "6": {
+        "low": 0,
+        "high": 270000
+      },
+      "7": {
+        "low": 0,
+        "high": 270000
+      },
+      "8": {
+        "low": 0,
+        "high": 270000
+      },
+      "9": {
+        "low": 0,
+        "high": 270000
+      },
+      "10": {
+        "low": 0,
+        "high": 270000
+      },
+      "11": {
+        "low": 0,
+        "high": 270000
+      }
+    },
+    "trade.payments": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "trade.seats": {
+      "0": {
+        "low": 0,
+        "high": 5400000
+      },
+      "1": {
+        "low": 0,
+        "high": 540000
+      },
+      "2": {
+        "low": 0,
+        "high": 540000
+      },
+      "3": {
+        "low": 0,
+        "high": 540000
+      },
+      "4": {
+        "low": 0,
+        "high": 540000
+      },
+      "5": {
+        "low": 0,
+        "high": 540000
+      },
+      "6": {
+        "low": 0,
+        "high": 540000
+      },
+      "7": {
+        "low": 0,
+        "high": 540000
+      },
+      "8": {
+        "low": 0,
+        "high": 540000
+      },
+      "9": {
+        "low": 0,
+        "high": 540000
+      },
+      "10": {
+        "low": 0,
+        "high": 540000
+      },
+      "11": {
+        "low": 0,
+        "high": 540000
+      }
+    },
+    "trade.purchase-sessions": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "trade.tickets": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "trade.settlements": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "control.settings": {
+      "0": {
+        "low": 0,
+        "high": 0
+      },
+      "1": {
+        "low": 0,
+        "high": 0
+      },
+      "2": {
+        "low": 0,
+        "high": 0
+      },
+      "3": {
+        "low": 0,
+        "high": 0
+      },
+      "4": {
+        "low": 0,
+        "high": 0
+      },
+      "5": {
+        "low": 0,
+        "high": 0
+      },
+      "6": {
+        "low": 0,
+        "high": 0
+      },
+      "7": {
+        "low": 0,
+        "high": 0
+      },
+      "8": {
+        "low": 0,
+        "high": 0
+      },
+      "9": {
+        "low": 0,
+        "high": 0
+      },
+      "10": {
+        "low": 0,
+        "high": 0
+      },
+      "11": {
+        "low": 0,
+        "high": 0
+      }
+    },
+    "telemetry.queue": {
+      "0": {
+        "low": 0,
+        "high": 1965
+      },
+      "1": {
+        "low": 0,
+        "high": 1965
+      },
+      "2": {
+        "low": 0,
+        "high": 1965
+      },
+      "3": {
+        "low": 0,
+        "high": 1965
+      },
+      "4": {
+        "low": 0,
+        "high": 1965
+      },
+      "5": {
+        "low": 0,
+        "high": 1965
+      },
+      "6": {
+        "low": 0,
+        "high": 1965
+      },
+      "7": {
+        "low": 0,
+        "high": 1965
+      },
+      "8": {
+        "low": 0,
+        "high": 1965
+      },
+      "9": {
+        "low": 0,
+        "high": 1965
+      },
+      "10": {
+        "low": 0,
+        "high": 1965
+      },
+      "11": {
+        "low": 0,
+        "high": 1965
+      }
+    },
+    "telemetry.purchase": {
+      "0": {
+        "low": 0,
+        "high": 1965
+      },
+      "1": {
+        "low": 0,
+        "high": 1965
+      },
+      "2": {
+        "low": 0,
+        "high": 1965
+      },
+      "3": {
+        "low": 0,
+        "high": 1965
+      },
+      "4": {
+        "low": 0,
+        "high": 1965
+      },
+      "5": {
+        "low": 0,
+        "high": 1965
+      },
+      "6": {
+        "low": 0,
+        "high": 1965
+      },
+      "7": {
+        "low": 0,
+        "high": 1965
+      },
+      "8": {
+        "low": 0,
+        "high": 1965
+      },
+      "9": {
+        "low": 0,
+        "high": 1965
+      },
+      "10": {
+        "low": 0,
+        "high": 1965
+      },
+      "11": {
+        "low": 0,
+        "high": 1965
+      }
+    },
+    "telemetry.trust-verdicts": {
+      "0": {
+        "low": 0,
+        "high": 1965
+      },
+      "1": {
+        "low": 0,
+        "high": 1965
+      },
+      "2": {
+        "low": 0,
+        "high": 1965
+      },
+      "3": {
+        "low": 0,
+        "high": 1965
+      },
+      "4": {
+        "low": 0,
+        "high": 1965
+      },
+      "5": {
+        "low": 0,
+        "high": 1965
+      },
+      "6": {
+        "low": 0,
+        "high": 1965
+      },
+      "7": {
+        "low": 0,
+        "high": 1965
+      },
+      "8": {
+        "low": 0,
+        "high": 1965
+      },
+      "9": {
+        "low": 0,
+        "high": 1965
+      },
+      "10": {
+        "low": 0,
+        "high": 1965
+      },
+      "11": {
+        "low": 0,
+        "high": 1965
+      }
+    }
+  },
+  "kill": {
+    "at": null,
+    "roles": [],
+    "restoredAt": null
+  },
+  "producerManifests": [
+    "D:\\ticketpass\\.claude\\worktrees\\lane-measure-f08\\.cache\\f048\\2026-12-11-f048-s4-r2\\shard-0\\manifest.json",
+    "D:\\ticketpass\\.claude\\worktrees\\lane-measure-f08\\.cache\\f048\\2026-12-11-f048-s4-r2\\shard-1\\manifest.json"
+  ],
+  "endedAt": "2026-12-11T01:16:32.629Z",
+  "verdict": "invalid"
+}

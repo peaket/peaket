@@ -1,0 +1,74 @@
+{
+  "run_id": "2026-12-11-f059-k10-r5",
+  "kpi": "O-T40",
+  "version": "v1",
+  "profile": "local-chromium",
+  "scale": {
+    "users": null,
+    "arrival_rps": null,
+    "duration_s": 660,
+    "warmup_s": 10
+  },
+  "scenario": {
+    "path": "tools/web-checks/scanner-k10/k10-measure.spec.mjs",
+    "args": "K10_MEASURE=1 K10_RUN_ID=2026-12-11-f08-t2-ot40-rerun K10_RUN_TOKEN=<32hex> pnpm exec playwright test -c playwright.scanner-k10.config.mjs --grep \"O-T40\"",
+    "open_model": false
+  },
+  "commit": {
+    "code": "a5da59deb68ac9d309083503bddb27ed15d7a69a",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": "2026-12-11-f059-k10-r4",
+  "host": {
+    "cpu": "Intel Core i9-14900HX",
+    "logical_cpus": 32,
+    "memory_gib": 31.7,
+    "docker": "29.8.1",
+    "tags": [
+      "host-i9-14900hx",
+      "chromium-1.64.1",
+      "docker-unused",
+      "kind-none"
+    ]
+  },
+  "generator": {
+    "description": "Playwright Chromium 1회, 페이지 시계 고정 2초 일정, 330칸+예열 10칸, 대역 스캐너 API",
+    "dropped_iterations": null
+  },
+  "started_at": "2026-12-11T01:19:59Z",
+  "ended_at": "2026-12-11T01:56:43Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": null,
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "extra": [
+      "o-t40-a-r1.json",
+      "o-t40-a-r2.json",
+      "o-t40-a-r3.json",
+      "o-t40-summary.json",
+      "o-t40-upload.json",
+      "o-t40-changes.json",
+      "o-t40-t1-smoke.json",
+      "run-meta.json",
+      "scanner-k10.junit.xml",
+      "stdout.log"
+    ]
+  },
+  "valid": false,
+  "invalid_reason": "r1 하네스 무효(읽은 QR 316건 > 제품 판정 요청 314건) — O-T40 (a) 3회 가운데 2회 유효. 150ms 미달은 세 회 모두 같다.",
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "fail",
+  "notes": "queueReports 계측 뒤 첫 O-T40 3회 재측정. queueReportsCount 60·60·61, pendingUploads 모두 0(마지막 0). unknownPaths 0. 평소 p95 9,855.8·9,859.6·9,940.8ms, 전환 최대 9,939.8·9,997.1·9,921.4ms로 150ms 미달(받아들임). r1은 읽은 QR 2건이 판정 요청에 가지 않아 하네스 무효이고, r2·r3는 유효하다. r1 무효 때문에 같은 조건으로 1회 더 재측정했다(r6).",
+  "collected_at": "2026-12-11T02:10:00Z",
+  "tool": "manual (docs role) — Playwright 산출물을 옮겨 적음"
+}

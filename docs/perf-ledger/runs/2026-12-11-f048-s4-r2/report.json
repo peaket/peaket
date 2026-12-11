@@ -1,0 +1,1326 @@
+{
+  "runId": "2026-12-11-f048-s4-r2",
+  "mode": "hot",
+  "generatedAt": "2026-12-11T01:16:32.317Z",
+  "expectedOffsets": 17080740,
+  "coverage": {
+    "covered": 17080740,
+    "rejected": 0,
+    "skipped": 70740,
+    "byTopic": {
+      "telemetry.queue": {
+        "0": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "1": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "2": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "3": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "4": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "5": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "6": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "7": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "8": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "9": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "10": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "11": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        }
+      },
+      "telemetry.purchase": {
+        "0": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "1": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "2": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "3": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "4": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "5": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "6": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "7": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "8": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "9": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "10": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "11": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        }
+      },
+      "trade.seats": {
+        "0": {
+          "covered": 5400000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "1": {
+          "covered": 540000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "2": {
+          "covered": 540000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "3": {
+          "covered": 540000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "4": {
+          "covered": 540000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "5": {
+          "covered": 540000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "6": {
+          "covered": 540000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "7": {
+          "covered": 540000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "8": {
+          "covered": 540000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "9": {
+          "covered": 540000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "10": {
+          "covered": 540000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "11": {
+          "covered": 540000,
+          "rejected": 0,
+          "skipped": 0
+        }
+      },
+      "trade.orders": {
+        "0": {
+          "covered": 2700000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "1": {
+          "covered": 270000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "2": {
+          "covered": 270000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "3": {
+          "covered": 270000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "4": {
+          "covered": 270000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "5": {
+          "covered": 270000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "6": {
+          "covered": 270000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "7": {
+          "covered": 270000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "8": {
+          "covered": 270000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "9": {
+          "covered": 270000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "10": {
+          "covered": 270000,
+          "rejected": 0,
+          "skipped": 0
+        },
+        "11": {
+          "covered": 270000,
+          "rejected": 0,
+          "skipped": 0
+        }
+      },
+      "telemetry.trust-verdicts": {
+        "0": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "1": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "2": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "3": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "4": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "5": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "6": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "7": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "8": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "9": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "10": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        },
+        "11": {
+          "covered": 1965,
+          "rejected": 0,
+          "skipped": 1965
+        }
+      }
+    }
+  },
+  "lag": {
+    "analytics": {
+      "groupId": "peaket.analytics-ingest.ci",
+      "found": true,
+      "total": 0,
+      "max": 0,
+      "partitions": []
+    },
+    "rt": {
+      "groupId": "peaket.ops-rt.ci",
+      "found": true,
+      "total": 290420,
+      "max": 290420,
+      "partitions": [
+        {
+          "topic": "trade.seats",
+          "partition": 0,
+          "lag": 290420,
+          "committed": 5109580,
+          "high": 5400000
+        }
+      ]
+    }
+  },
+  "loss": {
+    "denominator": 17080740,
+    "missing": 0,
+    "numerator": 0,
+    "ratio": 0,
+    "valid": true,
+    "pass": true,
+    "small": false,
+    "reasons": []
+  },
+  "accuracy": {
+    "pass": false,
+    "compared": 39,
+    "reasons": [
+      "rt.seatSold: 기대 11340000, 실제 11051580(차이 -288420)",
+      "rtByEvent.e6c3607f-d0cd-4df2-bd3f-e623e9b62a57.seatSold: 기대 5400000, 실제 5111580(차이 -288420)"
+    ],
+    "expected": {
+      "bronze": {
+        "seat": 11340000,
+        "order": 5670000,
+        "payment": 0,
+        "ticket": 0,
+        "hold": 0,
+        "verdict": 0,
+        "queue": 0,
+        "orderAmount": 73710000000,
+        "paymentAmount": 0
+      },
+      "rt": {
+        "seatSold": 11340000,
+        "orderConfirmed": 5670000,
+        "paymentApproved": 0,
+        "ticketIssued": 0,
+        "paymentAmount": 0,
+        "holdHelped": 0,
+        "holdConflict": 0,
+        "verdictPass": 0
+      },
+      "rtByEvent": {
+        "0a9ccaac-dff3-490a-83d5-479e6e4f40ba": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "dbf684c8-7326-43d2-941d-0cc62db53400": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "e6c3607f-d0cd-4df2-bd3f-e623e9b62a57": {
+          "seatSold": 5400000,
+          "orderConfirmed": 2700000
+        },
+        "a58e8984-9d2e-4775-ad90-da1b78eade7c": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "310eb4e7-7ac4-4fff-88e3-502d1e697f93": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "54e55973-28f3-4fd7-bcb0-841aaad3ddb0": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "1bb707e2-c3bf-488a-bd5e-438de2a83f90": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "ae11478b-d981-4ca3-aff6-90237bfee0fa": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "bad12fdd-905d-41e0-be36-42bb784d4669": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "a394d97a-4d91-4bb9-bdd7-4398e6d6f23f": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "016b9389-622c-43d9-8e5c-4ccb3777b40c": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "c874bae4-a003-4d09-8e04-a3f3674e83e3": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        }
+      }
+    },
+    "actual": {
+      "bronze": {
+        "seat": 11340000,
+        "order": 5670000,
+        "payment": 0,
+        "ticket": 0,
+        "hold": 0,
+        "verdict": 0,
+        "queue": 0,
+        "rawRows": {
+          "seat": 11340000,
+          "order": 5670000,
+          "payment": 0,
+          "ticket": 0,
+          "hold": 0,
+          "verdict": 0,
+          "queue": 0
+        },
+        "orderAmount": 73710000000,
+        "paymentAmount": 0
+      },
+      "rt": {
+        "seatSold": 11051580,
+        "orderConfirmed": 5670000,
+        "paymentApproved": 0,
+        "ticketIssued": 0,
+        "orderAmount": 0,
+        "paymentAmount": 0,
+        "holdHelped": 0,
+        "holdConflict": 0,
+        "verdictPass": 0,
+        "rawRows": {
+          "sale": {
+            "ORDER/CONFIRMED": 5670000,
+            "SEAT/SOLD": 11051580
+          },
+          "hold": {},
+          "verdict": {}
+        }
+      },
+      "rtByEvent": {
+        "0a9ccaac-dff3-490a-83d5-479e6e4f40ba": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "dbf684c8-7326-43d2-941d-0cc62db53400": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "e6c3607f-d0cd-4df2-bd3f-e623e9b62a57": {
+          "seatSold": 5111580,
+          "orderConfirmed": 2700000
+        },
+        "a58e8984-9d2e-4775-ad90-da1b78eade7c": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "310eb4e7-7ac4-4fff-88e3-502d1e697f93": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "54e55973-28f3-4fd7-bcb0-841aaad3ddb0": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "1bb707e2-c3bf-488a-bd5e-438de2a83f90": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "ae11478b-d981-4ca3-aff6-90237bfee0fa": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "bad12fdd-905d-41e0-be36-42bb784d4669": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "a394d97a-4d91-4bb9-bdd7-4398e6d6f23f": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "016b9389-622c-43d9-8e5c-4ccb3777b40c": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        },
+        "c874bae4-a003-4d09-8e04-a3f3674e83e3": {
+          "seatSold": 540000,
+          "orderConfirmed": 270000
+        }
+      }
+    }
+  },
+  "freshness": {
+    "rt": {
+      "valid": true,
+      "pass": false,
+      "p95": 5434,
+      "limitMs": 5000,
+      "count": 1459,
+      "windows": [
+        {
+          "index": 0,
+          "from": 1796949617855,
+          "to": 1796949677855,
+          "count": 45,
+          "p95": 3467
+        },
+        {
+          "index": 1,
+          "from": 1796949677855,
+          "to": 1796949737855,
+          "count": 45,
+          "p95": 3533
+        },
+        {
+          "index": 2,
+          "from": 1796949737855,
+          "to": 1796949797855,
+          "count": 45,
+          "p95": 3582
+        },
+        {
+          "index": 3,
+          "from": 1796949797855,
+          "to": 1796949857855,
+          "count": 44,
+          "p95": 3257
+        },
+        {
+          "index": 4,
+          "from": 1796949857855,
+          "to": 1796949917855,
+          "count": 44,
+          "p95": 3584
+        },
+        {
+          "index": 5,
+          "from": 1796949917855,
+          "to": 1796949977855,
+          "count": 45,
+          "p95": 3456
+        },
+        {
+          "index": 6,
+          "from": 1796949977855,
+          "to": 1796950037855,
+          "count": 44,
+          "p95": 3516
+        },
+        {
+          "index": 7,
+          "from": 1796950037855,
+          "to": 1796950097855,
+          "count": 45,
+          "p95": 3444
+        },
+        {
+          "index": 8,
+          "from": 1796950097855,
+          "to": 1796950157855,
+          "count": 45,
+          "p95": 3200
+        },
+        {
+          "index": 9,
+          "from": 1796950157855,
+          "to": 1796950217855,
+          "count": 45,
+          "p95": 3418
+        },
+        {
+          "index": 10,
+          "from": 1796950217855,
+          "to": 1796950277855,
+          "count": 44,
+          "p95": 3267
+        },
+        {
+          "index": 11,
+          "from": 1796950277855,
+          "to": 1796950337855,
+          "count": 44,
+          "p95": 3437
+        },
+        {
+          "index": 12,
+          "from": 1796950337855,
+          "to": 1796950397855,
+          "count": 45,
+          "p95": 3494
+        },
+        {
+          "index": 13,
+          "from": 1796950397855,
+          "to": 1796950457855,
+          "count": 44,
+          "p95": 3145
+        },
+        {
+          "index": 14,
+          "from": 1796950457855,
+          "to": 1796950517855,
+          "count": 44,
+          "p95": 3576
+        },
+        {
+          "index": 15,
+          "from": 1796950517855,
+          "to": 1796950577855,
+          "count": 44,
+          "p95": 3448
+        },
+        {
+          "index": 16,
+          "from": 1796950577855,
+          "to": 1796950637855,
+          "count": 44,
+          "p95": 3636
+        },
+        {
+          "index": 17,
+          "from": 1796950637855,
+          "to": 1796950697855,
+          "count": 45,
+          "p95": 3614
+        },
+        {
+          "index": 18,
+          "from": 1796950697855,
+          "to": 1796950757855,
+          "count": 45,
+          "p95": 3935
+        },
+        {
+          "index": 19,
+          "from": 1796950757855,
+          "to": 1796950817855,
+          "count": 43,
+          "p95": 3766
+        },
+        {
+          "index": 20,
+          "from": 1796950817855,
+          "to": 1796950877855,
+          "count": 45,
+          "p95": 4004
+        },
+        {
+          "index": 21,
+          "from": 1796950877855,
+          "to": 1796950937855,
+          "count": 41,
+          "p95": 3726
+        },
+        {
+          "index": 22,
+          "from": 1796950937855,
+          "to": 1796950997855,
+          "count": 43,
+          "p95": 8584
+        },
+        {
+          "index": 23,
+          "from": 1796950997855,
+          "to": 1796951057855,
+          "count": 44,
+          "p95": 4910
+        },
+        {
+          "index": 24,
+          "from": 1796951057855,
+          "to": 1796951117855,
+          "count": 42,
+          "p95": 6849
+        },
+        {
+          "index": 25,
+          "from": 1796951117855,
+          "to": 1796951177855,
+          "count": 44,
+          "p95": 5758
+        },
+        {
+          "index": 26,
+          "from": 1796951177855,
+          "to": 1796951237855,
+          "count": 45,
+          "p95": 4336
+        },
+        {
+          "index": 27,
+          "from": 1796951237855,
+          "to": 1796951297855,
+          "count": 45,
+          "p95": 6552
+        },
+        {
+          "index": 28,
+          "from": 1796951297855,
+          "to": 1796951357855,
+          "count": 43,
+          "p95": 6380
+        },
+        {
+          "index": 29,
+          "from": 1796951357855,
+          "to": 1796951417855,
+          "count": 45,
+          "p95": 6573
+        },
+        {
+          "index": 30,
+          "from": 1796951417855,
+          "to": 1796951477855,
+          "count": 44,
+          "p95": 7276
+        },
+        {
+          "index": 31,
+          "from": 1796951477855,
+          "to": 1796951537855,
+          "count": 44,
+          "p95": 7474
+        },
+        {
+          "index": 32,
+          "from": 1796951537855,
+          "to": 1796951597855,
+          "count": 45,
+          "p95": 7012
+        }
+      ],
+      "fullWindows": 33,
+      "reasons": [
+        "전 구간 신선도 p95 5434ms가 5000ms 미만이 아니다",
+        "신선도 1분 창 22 p95 8584ms가 5000ms 미만이 아니다(43샘플)",
+        "신선도 1분 창 24 p95 6849ms가 5000ms 미만이 아니다(42샘플)",
+        "신선도 1분 창 25 p95 5758ms가 5000ms 미만이 아니다(44샘플)",
+        "신선도 1분 창 27 p95 6552ms가 5000ms 미만이 아니다(45샘플)",
+        "신선도 1분 창 28 p95 6380ms가 5000ms 미만이 아니다(43샘플)",
+        "신선도 1분 창 29 p95 6573ms가 5000ms 미만이 아니다(45샘플)",
+        "신선도 1분 창 30 p95 7276ms가 5000ms 미만이 아니다(44샘플)",
+        "신선도 1분 창 31 p95 7474ms가 5000ms 미만이 아니다(44샘플)",
+        "신선도 1분 창 32 p95 7012ms가 5000ms 미만이 아니다(45샘플)"
+      ]
+    },
+    "bronze": {
+      "valid": true,
+      "pass": false,
+      "p95": 83706,
+      "limitMs": 5000,
+      "count": 1458,
+      "windows": [
+        {
+          "index": 0,
+          "from": 0,
+          "to": 60000,
+          "count": 60,
+          "p95": 1872
+        },
+        {
+          "index": 1,
+          "from": 60000,
+          "to": 120000,
+          "count": 60,
+          "p95": 1603
+        },
+        {
+          "index": 2,
+          "from": 120000,
+          "to": 180000,
+          "count": 60,
+          "p95": 1915
+        },
+        {
+          "index": 3,
+          "from": 180000,
+          "to": 240000,
+          "count": 60,
+          "p95": 1995
+        },
+        {
+          "index": 4,
+          "from": 240000,
+          "to": 300000,
+          "count": 60,
+          "p95": 1977
+        },
+        {
+          "index": 5,
+          "from": 300000,
+          "to": 360000,
+          "count": 60,
+          "p95": 1865
+        },
+        {
+          "index": 6,
+          "from": 360000,
+          "to": 420000,
+          "count": 60,
+          "p95": 2193
+        },
+        {
+          "index": 7,
+          "from": 420000,
+          "to": 480000,
+          "count": 60,
+          "p95": 1670
+        },
+        {
+          "index": 8,
+          "from": 480000,
+          "to": 540000,
+          "count": 60,
+          "p95": 1730
+        },
+        {
+          "index": 9,
+          "from": 540000,
+          "to": 600000,
+          "count": 60,
+          "p95": 2141
+        },
+        {
+          "index": 10,
+          "from": 600000,
+          "to": 660000,
+          "count": 60,
+          "p95": 2451
+        },
+        {
+          "index": 11,
+          "from": 660000,
+          "to": 720000,
+          "count": 60,
+          "p95": 1850
+        },
+        {
+          "index": 12,
+          "from": 720000,
+          "to": 780000,
+          "count": 60,
+          "p95": 1965
+        },
+        {
+          "index": 13,
+          "from": 780000,
+          "to": 840000,
+          "count": 60,
+          "p95": 2082
+        },
+        {
+          "index": 14,
+          "from": 840000,
+          "to": 900000,
+          "count": 60,
+          "p95": 2607
+        },
+        {
+          "index": 15,
+          "from": 900000,
+          "to": 960000,
+          "count": 60,
+          "p95": 2324
+        },
+        {
+          "index": 16,
+          "from": 960000,
+          "to": 1020000,
+          "count": 60,
+          "p95": 2302
+        },
+        {
+          "index": 17,
+          "from": 1020000,
+          "to": 1080000,
+          "count": 60,
+          "p95": 2589
+        },
+        {
+          "index": 18,
+          "from": 1080000,
+          "to": 1140000,
+          "count": 60,
+          "p95": 2266
+        },
+        {
+          "index": 19,
+          "from": 1140000,
+          "to": 1200000,
+          "count": 60,
+          "p95": 2200
+        },
+        {
+          "index": 20,
+          "from": 1200000,
+          "to": 1260000,
+          "count": 60,
+          "p95": 2122
+        },
+        {
+          "index": 21,
+          "from": 1260000,
+          "to": 1320000,
+          "count": 60,
+          "p95": 3079
+        },
+        {
+          "index": 22,
+          "from": 1320000,
+          "to": 1380000,
+          "count": 60,
+          "p95": 71570
+        },
+        {
+          "index": 23,
+          "from": 1380000,
+          "to": 1440000,
+          "count": 60,
+          "p95": 152591
+        },
+        {
+          "index": 24,
+          "from": 1440000,
+          "to": 1500000,
+          "count": 18,
+          "p95": 180883
+        }
+      ],
+      "fullWindows": 24,
+      "reasons": [
+        "전 구간 신선도 p95 83706ms가 5000ms 미만이 아니다",
+        "신선도 1분 창 22 p95 71570ms가 5000ms 미만이 아니다(60샘플)",
+        "신선도 1분 창 23 p95 152591ms가 5000ms 미만이 아니다(60샘플)"
+      ]
+    },
+    "queryP95": 45.66500000003725,
+    "samples": 1459
+  },
+  "hot": {
+    "valid": true,
+    "pass": false,
+    "p95": 381878.76416015625,
+    "limitMs": 5000,
+    "count": 730,
+    "reasons": [
+      "파티션 밀림 p95 381879ms가 5000ms 미만이 아니다"
+    ],
+    "recordsP95": 907054
+  },
+  "hotCondition": {
+    "valid": true,
+    "reasons": [],
+    "rows": [
+      {
+        "topic": "trade.seats",
+        "partition": 0,
+        "expected": 5400000,
+        "actual": 5400000
+      },
+      {
+        "topic": "trade.seats",
+        "partition": 1,
+        "expected": 540000,
+        "actual": 540000
+      },
+      {
+        "topic": "trade.seats",
+        "partition": 2,
+        "expected": 540000,
+        "actual": 540000
+      },
+      {
+        "topic": "trade.seats",
+        "partition": 3,
+        "expected": 540000,
+        "actual": 540000
+      },
+      {
+        "topic": "trade.seats",
+        "partition": 4,
+        "expected": 540000,
+        "actual": 540000
+      },
+      {
+        "topic": "trade.seats",
+        "partition": 5,
+        "expected": 540000,
+        "actual": 540000
+      },
+      {
+        "topic": "trade.seats",
+        "partition": 6,
+        "expected": 540000,
+        "actual": 540000
+      },
+      {
+        "topic": "trade.seats",
+        "partition": 7,
+        "expected": 540000,
+        "actual": 540000
+      },
+      {
+        "topic": "trade.seats",
+        "partition": 8,
+        "expected": 540000,
+        "actual": 540000
+      },
+      {
+        "topic": "trade.seats",
+        "partition": 9,
+        "expected": 540000,
+        "actual": 540000
+      },
+      {
+        "topic": "trade.seats",
+        "partition": 10,
+        "expected": 540000,
+        "actual": 540000
+      },
+      {
+        "topic": "trade.seats",
+        "partition": 11,
+        "expected": 540000,
+        "actual": 540000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 0,
+        "expected": 2700000,
+        "actual": 2700000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 1,
+        "expected": 270000,
+        "actual": 270000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 2,
+        "expected": 270000,
+        "actual": 270000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 3,
+        "expected": 270000,
+        "actual": 270000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 4,
+        "expected": 270000,
+        "actual": 270000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 5,
+        "expected": 270000,
+        "actual": 270000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 6,
+        "expected": 270000,
+        "actual": 270000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 7,
+        "expected": 270000,
+        "actual": 270000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 8,
+        "expected": 270000,
+        "actual": 270000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 9,
+        "expected": 270000,
+        "actual": 270000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 10,
+        "expected": 270000,
+        "actual": 270000
+      },
+      {
+        "topic": "trade.orders",
+        "partition": 11,
+        "expected": 270000,
+        "actual": 270000
+      }
+    ]
+  },
+  "eventIds": {
+    "hot": "e6c3607f-d0cd-4df2-bd3f-e623e9b62a57",
+    "background": [
+      "0a9ccaac-dff3-490a-83d5-479e6e4f40ba",
+      "dbf684c8-7326-43d2-941d-0cc62db53400",
+      "a58e8984-9d2e-4775-ad90-da1b78eade7c",
+      "310eb4e7-7ac4-4fff-88e3-502d1e697f93",
+      "54e55973-28f3-4fd7-bcb0-841aaad3ddb0",
+      "1bb707e2-c3bf-488a-bd5e-438de2a83f90",
+      "ae11478b-d981-4ca3-aff6-90237bfee0fa",
+      "bad12fdd-905d-41e0-be36-42bb784d4669",
+      "a394d97a-4d91-4bb9-bdd7-4398e6d6f23f",
+      "016b9389-622c-43d9-8e5c-4ccb3777b40c",
+      "c874bae4-a003-4d09-8e04-a3f3674e83e3"
+    ]
+  },
+  "cpu": {
+    "hostP95": 55.89849316314466,
+    "clickhouseP95": 199.34
+  },
+  "manifest": {
+    "runId": "2026-12-11-f048-s4-r2",
+    "mode": "hot",
+    "shards": 2,
+    "total": 17010000,
+    "eventId": "e6c3607f-d0cd-4df2-bd3f-e623e9b62a57",
+    "backgroundEventIds": [
+      "0a9ccaac-dff3-490a-83d5-479e6e4f40ba",
+      "dbf684c8-7326-43d2-941d-0cc62db53400",
+      "a58e8984-9d2e-4775-ad90-da1b78eade7c",
+      "310eb4e7-7ac4-4fff-88e3-502d1e697f93",
+      "54e55973-28f3-4fd7-bcb0-841aaad3ddb0",
+      "1bb707e2-c3bf-488a-bd5e-438de2a83f90",
+      "ae11478b-d981-4ca3-aff6-90237bfee0fa",
+      "bad12fdd-905d-41e0-be36-42bb784d4669",
+      "a394d97a-4d91-4bb9-bdd7-4398e6d6f23f",
+      "016b9389-622c-43d9-8e5c-4ccb3777b40c",
+      "c874bae4-a003-4d09-8e04-a3f3674e83e3"
+    ],
+    "split": {
+      "seat": {
+        "total": 11340000,
+        "hot": 5400000,
+        "perBackground": 540000
+      },
+      "order": {
+        "total": 5670000,
+        "hot": 2700000,
+        "perBackground": 270000
+      }
+    },
+    "byRecord": {
+      "seat": 11340000,
+      "order": 5670000
+    },
+    "byPartition": {
+      "trade.seats": {
+        "0": 5400000,
+        "1": 540000,
+        "2": 540000,
+        "3": 540000,
+        "4": 540000,
+        "5": 540000,
+        "6": 540000,
+        "7": 540000,
+        "8": 540000,
+        "9": 540000,
+        "10": 540000,
+        "11": 540000
+      },
+      "trade.orders": {
+        "0": 2700000,
+        "1": 270000,
+        "2": 270000,
+        "3": 270000,
+        "4": 270000,
+        "5": 270000,
+        "6": 270000,
+        "7": 270000,
+        "8": 270000,
+        "9": 270000,
+        "10": 270000,
+        "11": 270000
+      }
+    },
+    "byEvent": {
+      "0a9ccaac-dff3-490a-83d5-479e6e4f40ba": {
+        "seat": 540000,
+        "order": 270000
+      },
+      "dbf684c8-7326-43d2-941d-0cc62db53400": {
+        "seat": 540000,
+        "order": 270000
+      },
+      "e6c3607f-d0cd-4df2-bd3f-e623e9b62a57": {
+        "seat": 5400000,
+        "order": 2700000
+      },
+      "a58e8984-9d2e-4775-ad90-da1b78eade7c": {
+        "seat": 540000,
+        "order": 270000
+      },
+      "310eb4e7-7ac4-4fff-88e3-502d1e697f93": {
+        "seat": 540000,
+        "order": 270000
+      },
+      "54e55973-28f3-4fd7-bcb0-841aaad3ddb0": {
+        "seat": 540000,
+        "order": 270000
+      },
+      "1bb707e2-c3bf-488a-bd5e-438de2a83f90": {
+        "seat": 540000,
+        "order": 270000
+      },
+      "ae11478b-d981-4ca3-aff6-90237bfee0fa": {
+        "seat": 540000,
+        "order": 270000
+      },
+      "bad12fdd-905d-41e0-be36-42bb784d4669": {
+        "seat": 540000,
+        "order": 270000
+      },
+      "a394d97a-4d91-4bb9-bdd7-4398e6d6f23f": {
+        "seat": 540000,
+        "order": 270000
+      },
+      "016b9389-622c-43d9-8e5c-4ccb3777b40c": {
+        "seat": 540000,
+        "order": 270000
+      },
+      "c874bae4-a003-4d09-8e04-a3f3674e83e3": {
+        "seat": 540000,
+        "order": 270000
+      }
+    },
+    "sums": {
+      "orderAmount": 73710000000,
+      "paymentAmount": 0
+    },
+    "results": {
+      "hold": {},
+      "verdict": {}
+    },
+    "producerFailures": 0,
+    "errors": [],
+    "shardStatus": [
+      {
+        "shard": 0,
+        "status": "done",
+        "sent": 8505000,
+        "failures": 0
+      },
+      {
+        "shard": 1,
+        "status": "done",
+        "sent": 8505000,
+        "failures": 0
+      }
+    ],
+    "partitions": 12,
+    "startedAt": "2026-12-11T00:40:12.580Z",
+    "endedAt": "2026-12-11T01:10:16.861Z",
+    "producerOk": true,
+    "producerReasons": []
+  },
+  "verdict": "invalid",
+  "pass": false,
+  "reasons": [
+    "관제 소비자 밀림이 290420건 남았다(따라잡기 실패)",
+    "전 구간 신선도 p95 5434ms가 5000ms 미만이 아니다",
+    "신선도 1분 창 22 p95 8584ms가 5000ms 미만이 아니다(43샘플)",
+    "신선도 1분 창 24 p95 6849ms가 5000ms 미만이 아니다(42샘플)",
+    "신선도 1분 창 25 p95 5758ms가 5000ms 미만이 아니다(44샘플)",
+    "신선도 1분 창 27 p95 6552ms가 5000ms 미만이 아니다(45샘플)",
+    "신선도 1분 창 28 p95 6380ms가 5000ms 미만이 아니다(43샘플)",
+    "신선도 1분 창 29 p95 6573ms가 5000ms 미만이 아니다(45샘플)",
+    "신선도 1분 창 30 p95 7276ms가 5000ms 미만이 아니다(44샘플)",
+    "신선도 1분 창 31 p95 7474ms가 5000ms 미만이 아니다(44샘플)",
+    "신선도 1분 창 32 p95 7012ms가 5000ms 미만이 아니다(45샘플)",
+    "정확성: rt.seatSold: 기대 11340000, 실제 11051580(차이 -288420)",
+    "정확성: rtByEvent.e6c3607f-d0cd-4df2-bd3f-e623e9b62a57.seatSold: 기대 5400000, 실제 5111580(차이 -288420)",
+    "파티션 밀림 p95 381879ms가 5000ms 미만이 아니다"
+  ],
+  "bench": {
+    "requests": 17010000,
+    "dropped": 0,
+    "p99_ms": 5434,
+    "error_rate": 0
+  }
+}

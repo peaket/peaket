@@ -1,0 +1,74 @@
+{
+  "run_id": "2026-12-11-f059-k10-r6",
+  "kpi": "O-T40",
+  "version": "v1",
+  "profile": "local-chromium",
+  "scale": {
+    "users": null,
+    "arrival_rps": null,
+    "duration_s": 660,
+    "warmup_s": 10
+  },
+  "scenario": {
+    "path": "tools/web-checks/scanner-k10/k10-measure.spec.mjs",
+    "args": "K10_MEASURE=1 K10_RUN_ID=2026-12-11-f08-t2-ot40-rerun2 K10_RUN_TOKEN=<32hex> pnpm exec playwright test -c playwright.scanner-k10.config.mjs --grep \"O-T40\"",
+    "open_model": false
+  },
+  "commit": {
+    "code": "a5da59deb68ac9d309083503bddb27ed15d7a69a",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": "2026-12-11-f059-k10-r5",
+  "host": {
+    "cpu": "Intel Core i9-14900HX",
+    "logical_cpus": 32,
+    "memory_gib": 31.7,
+    "docker": "29.8.1",
+    "tags": [
+      "host-i9-14900hx",
+      "chromium-1.64.1",
+      "docker-unused",
+      "kind-none"
+    ]
+  },
+  "generator": {
+    "description": "Playwright Chromium 1회, 페이지 시계 고정 2초 일정, 330칸+예열 10칸, 대역 스캐너 API",
+    "dropped_iterations": null
+  },
+  "started_at": "2026-12-11T01:59:09Z",
+  "ended_at": "2026-12-11T02:35:50Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": null,
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "extra": [
+      "o-t40-a-r1.json",
+      "o-t40-a-r2.json",
+      "o-t40-a-r3.json",
+      "o-t40-summary.json",
+      "o-t40-upload.json",
+      "o-t40-changes.json",
+      "o-t40-t1-smoke.json",
+      "run-meta.json",
+      "scanner-k10.junit.xml",
+      "stdout.log"
+    ]
+  },
+  "valid": true,
+  "invalid_reason": null,
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "fail",
+  "notes": "queueReports 계측 뒤 O-T40 3회 재측정(두 번째, r5의 r1 하네스 무효 뒤 1회 더). O-T40 (a) 3회 모두 valid:true·invalidReasons:[]·unknownPaths:0. queueReportsCount 61·61·61, pendingUploads 모두 0(마지막 0), 이로써 T1 수용 기준을 채웠다. 평소 p95 9,830.5·9,882.8·9,847.1ms, 전환 최대 9,988.0·9,991.0·9,989.9ms(150ms 목표 미달·받아들임), 멈춘 시간 1,881,125·1,875,395·1,875,707ms, 복구 전 큐 140, 올린 기록 316/340. (b) 업로드 응답 유실·(c) 변경분 중단 통과. 150ms 미달을 통과로 쓰지 않는다.",
+  "collected_at": "2026-12-11T02:38:00Z",
+  "tool": "manual (docs role) — Playwright 산출물을 옮겨 적음"
+}

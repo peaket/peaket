@@ -1,0 +1,45 @@
+
+Running 7 tests using 1 worker
+
+  ok 1 [chromium] ??scanner-k10\k10-measure.spec.mjs:571:1 ??K10-O-T40-a ?꾪솚 ?ъ씠???딄린 r1 (11.5m)
+  ok 2 [chromium] ??scanner-k10\k10-measure.spec.mjs:572:1 ??K10-O-T40-a ?꾪솚 ?ъ씠???딄린 r2 (11.5m)
+  ok 3 [chromium] ??scanner-k10\k10-measure.spec.mjs:573:1 ??K10-O-T40-a ?꾪솚 ?ъ씠???딄린 r3 (11.5m)
+  ok 4 [chromium] ??scanner-k10\k10-measure.spec.mjs:577:1 ??K10-O-T40-t1 怨좎젙 ?쇱젙 留쏅낫湲? ?⑤씪??20移몄쓣 2珥??쇱젙???怨??섎꽕???곌껐留?蹂몃떎 (43.4s)
+  ok 5 [chromium] ??scanner-k10\k10-measure.spec.mjs:631:1 ??K10-O-T40-b ?낅줈?쒓? 吏꾪뻾 以묒씪 ???딄꺼???먯뿉 ?⑥븘 ?ㅼ떆 ?곌껐?섎㈃ ?щ씪媛꾨떎 (10.6s)
+  ok 6 [chromium] ??scanner-k10\k10-measure.spec.mjs:666:1 ??K10-O-T40-c 蹂寃쎈텇 諛쏄린媛 吏꾪뻾 以묒씪 ???딄꺼???ㅼ쓬 ?숆린?붽? ?댁뼱吏꾨떎 (1.1m)
+  x  7 [chromium] ??scanner-k10\k10-measure.spec.mjs:711:1 ??O-T40 ?꾪솚 ?욌뮘 ?먯젙???ㅻ쪟쨌寃곌낵 ?놁쓬 0嫄? 150ms, 硫덉텣 ?쒓컙 0珥? ??0??吏?⑤떎 (8ms)
+
+
+  1) [chromium] ??scanner-k10\k10-measure.spec.mjs:711:1 ??O-T40 ?꾪솚 ?욌뮘 ?먯젙???ㅻ쪟쨌寃곌낵 ?놁쓬 0嫄? 150ms, 硫덉텣 ?쒓컙 0珥? ??0??吏?⑤떎 
+
+    Error: 寃곌낵 ?놁쓬 27嫄?/ ?ㅻ쪟쨌鍮꾩젙???먯젙 27嫄?/ ?ㅼ떆 ?곌껐?섍린 ????140嫄?< ?ㅽ봽?쇱씤 ?먯젙 151嫄?/ ?됱냼 p95 9830.5ms > 150ms / ?꾪솚 ?욌뮘 理쒕? 9988.0ms > 150ms / 硫덉텣 ?쒓컙 1881125ms > 0 / ?щ┛ 湲곕줉 316/340嫄?    寃곌낵 ?놁쓬 27嫄?/ ?ㅻ쪟쨌鍮꾩젙???먯젙 27嫄?/ ?ㅼ떆 ?곌껐?섍린 ????140嫄?< ?ㅽ봽?쇱씤 ?먯젙 151嫄?/ ?됱냼 p95 9882.8ms > 150ms / ?꾪솚 ?욌뮘 理쒕? 9991.0ms > 150ms / 硫덉텣 ?쒓컙 1875395ms > 0 / ?щ┛ 湲곕줉 316/340嫄?    寃곌낵 ?놁쓬 24嫄?/ ?ㅻ쪟쨌鍮꾩젙???먯젙 24嫄?/ ?ㅼ떆 ?곌껐?섍린 ????140嫄?< ?ㅽ봽?쇱씤 ?먯젙 151嫄?/ ?됱냼 p95 9847.1ms > 150ms / ?꾪솚 ?욌뮘 理쒕? 9989.9ms > 150ms / 硫덉텣 ?쒓컙 1875707ms > 0 / ?щ┛ 湲곕줉 316/340嫄?
+    expect(received).toHaveLength(expected)
+
+    Expected length: 0
+    Received length: 3
+    Received array:  [{"metrics": {"errorCount": 27, "expectedScans": 330, "intervalMaxMs": 2013.7000000029802, "intervalMedianMs": 1999.5, "intervalOverruns": 0, "missingCount": 27, "normalP95Ms": 9830.5, "offlineScans": 151, "queueAfter": 0, "queueBeforeReconnect": 140, "scans": 330, "stoppedMs": 1881124.7000000924, "transitionMaxMs": 9988}, "pass": false, "reasons": ["寃곌낵 ?놁쓬 27嫄?, "?ㅻ쪟쨌鍮꾩젙???먯젙 27嫄?, "?ㅼ떆 ?곌껐?섍린 ????140嫄?< ?ㅽ봽?쇱씤 ?먯젙 151嫄?, "?됱냼 p95 9830.5ms > 150ms", "?꾪솚 ?욌뮘 理쒕? 9988.0ms > 150ms", "硫덉텣 ?쒓컙 1881125ms > 0", "?щ┛ 湲곕줉 316/340嫄?]}, {"metrics": {"errorCount": 27, "expectedScans": 330, "intervalMaxMs": 2014.5, "intervalMedianMs": 1998.9500000029802, "intervalOverruns": 0, "missingCount": 27, "normalP95Ms": 9882.800000011921, "offlineScans": 151, "queueAfter": 0, "queueBeforeReconnect": 140, "scans": 330, "stoppedMs": 1875394.699999988, "transitionMaxMs": 9991}, "pass": false, "reasons": ["寃곌낵 ?놁쓬 27嫄?, "?ㅻ쪟쨌鍮꾩젙???먯젙 27嫄?, "?ㅼ떆 ?곌껐?섍린 ????140嫄?< ?ㅽ봽?쇱씤 ?먯젙 151嫄?, "?됱냼 p95 9882.8ms > 150ms", "?꾪솚 ?욌뮘 理쒕? 9991.0ms > 150ms", "硫덉텣 ?쒓컙 1875395ms > 0", "?щ┛ 湲곕줉 316/340嫄?]}, {"metrics": {"errorCount": 24, "expectedScans": 330, "intervalMaxMs": 2015.5, "intervalMedianMs": 1998.5999999940395, "intervalOverruns": 0, "missingCount": 24, "normalP95Ms": 9847.10000000894, "offlineScans": 151, "queueAfter": 0, "queueBeforeReconnect": 140, "scans": 330, "stoppedMs": 1875706.6000000536, "transitionMaxMs": 9989.89999999106}, "pass": false, "reasons": ["寃곌낵 ?놁쓬 24嫄?, "?ㅻ쪟쨌鍮꾩젙???먯젙 24嫄?, "?ㅼ떆 ?곌껐?섍린 ????140嫄?< ?ㅽ봽?쇱씤 ?먯젙 151嫄?, "?됱냼 p95 9847.1ms > 150ms", "?꾪솚 ?욌뮘 理쒕? 9989.9ms > 150ms", "硫덉텣 ?쒓컙 1875707ms > 0", "?щ┛ 湲곕줉 316/340嫄?]}]
+
+      721 |     queueReports: runs.map((run) => ({ run: run.run, ...k10Lib.queueReportSummaryOf(run) })),
+      722 |   });
+    > 723 |   expect(failed, failed.map((v) => v.reasons.join(' / ')).join('\n')).toHaveLength(0);
+          |                                                                       ^
+      724 |   expect(variants.every((v) => v.pass)).toBe(true);
+      725 | });
+      726 |
+        at D:\ticketpass\.claude\worktrees\lane-measure-f08\tools\web-checks\scanner-k10\k10-measure.spec.mjs:723:71
+
+    Error Context: test-results\k10-measure-O-T40-?꾪솚-?욌뮘-?먯젙-cff3c--0嫄?150ms-硫덉텣-?쒓컙-0珥???0??吏?⑤떎-chromium\error-context.md
+
+    attachment #2: trace (application/zip) ?????????????????????????????????????????????????????????
+    test-results\k10-measure-O-T40-?꾪솚-?욌뮘-?먯젙-cff3c--0嫄?150ms-硫덉텣-?쒓컙-0珥???0??吏?⑤떎-chromium\trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results\k10-measure-O-T40-?꾪솚-?욌뮘-?먯젙-cff3c--0嫄?150ms-硫덉텣-?쒓컙-0珥???0??吏?⑤떎-chromium\trace.zip
+
+    ????????????????????????????????????????????????????????????????????????????????????????????????
+
+  Slow test file: [chromium] ??scanner-k10\k10-measure.spec.mjs (36.7m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  1 failed
+    [chromium] ??scanner-k10\k10-measure.spec.mjs:711:1 ??O-T40 ?꾪솚 ?욌뮘 ?먯젙???ㅻ쪟쨌寃곌낵 ?놁쓬 0嫄? 150ms, 硫덉텣 ?쒓컙 0珥? ??0??吏?⑤떎 
+  6 passed (36.7m)
