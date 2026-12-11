@@ -142,8 +142,9 @@
 | test | ses_d9bc1ed95ffeAGjwUJi7b3zu4o | deepseek-v4.1-flash | 2026-12-11T17:35+09:00 | 2026-12-11T18:00+09:00 |
 | review | ses_d9bab3859ffeq5IiRLeuB0CZh6 | deepseek-v4.1-flash | 2026-12-11T18:00+09:00 | 2026-12-11T18:12+09:00 |
 | test | ses_d9bc1ed95ffeAGjwUJi7b3zu4o | deepseek-v4.1-flash | 2026-12-11T18:14+09:00 | 2026-12-11T18:30+09:00 |
+| review | ses_d9bab3859ffeq5IiRLeuB0CZh6 | deepseek-v4.1-flash | 2026-12-11T18:20+09:00 | 2026-12-11T18:30+09:00 |
 
-- 시험·리뷰·구현·기록 담당은 새 세션으로 띄우고 이 표에 줄을 더한다. 같은 세션이 두 역할을 맡지 않는다(ADR-0270·ADR-0372). 둘째 test 줄은 시험 리뷰 RV-M01~03을 고친 같은 역할의 후속이며 새 역할을 맡은 것이 아니다.
+- 시험·리뷰·구현·기록 담당은 새 세션으로 띄우고 이 표에 줄을 더한다. 같은 세션이 두 역할을 맡지 않는다(ADR-0270·ADR-0372). 둘째 test 줄은 시험 리뷰 RV-M01~03을 고친 같은 역할의 후속이고, 둘째 review 줄은 그 고침을 다시 본 같은 역할의 후속이며 새 역할을 맡은 것이 아니다.
 
 ## 실패 확인
 
@@ -213,7 +214,7 @@
 
 - **조건부 통과다.** RV-M01~03은 시험 담당이 고치고 이 리뷰 담당이 다시 확인해야 시험이 고정된다. 그전에는 구현을 시작하지 않는다. RV-M04~07은 기록·후속으로 남기며 구현을 막지 않는다.
 - 조건을 고친 뒤에는 ②③⑤를 계획 §3.2·§3.3·§3.5대로 구현할 때 시험 파일을 고치지 않고 통과할 수 있다. ②는 `resolveBooleanEvaluation` 계약과 provider 우선, ③은 `ensure...OnClient` 두 함수와 여섯 훅 배선, ⑤는 드라이런의 읽기 전용 `SELECT`와 빈 DB 로그다. ①④⑥은 코드를 바꾸지 않는 보호 시험이라 그대로 통과해야 한다.
-- **구현 시작 가능 여부: 현재는 보류.** RV-M01~03을 고친 시험을 이 리뷰 담당이 확인한 뒤 시작한다. Docker 연기 항목은 계속 `미실행`으로 기록한다.
+- **1차 판정 시점의 구현 시작 가능 여부: 보류.** RV-M01~03을 고친 시험을 이 리뷰 담당이 확인한 뒤 시작한다. 최종 판정은 아래 '조건 고침 재검토'에 있다. Docker 연기 항목은 계속 `미실행`으로 기록한다.
 
 **다시 돌린 것**
 
@@ -221,6 +222,34 @@
 - `corepack pnpm --filter @peaket/platform exec vitest run test/flags.test.ts test/migrations.test.ts test/migration-hooks.test.ts` → 35개 중 29 통과, 6 실패(4.63초).
 - `corepack pnpm --filter @peaket/platform exec vitest run test/grpc-server.test.ts test/metric-rules.test.ts` → 17/17 통과(13.21초). 무관한 시간 초과의 병렬 부하 귀속을 확인했다.
 - `python -I -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 23. `git diff --check` → 0. `node tools/ci/ledger.mjs --batch F-09-2 --require` → 0(자동 시험 10, 빈칸 0).
+
+#### 조건 고침 재검토(같은 리뷰 역할의 후속, 2026-12-11)
+
+`d2f47566`의 고침 diff와 다시 돌린 결과를 대조했다. 시험·제품 코드는 고치지 않았다.
+
+**조건 닫힘**
+
+- **RV-M01 닫힘.** F092M ④는 이제 `needs.changes.outputs.js`·`tools`·`ci` 각각에 `== 'true'`를 요구하고, `needs.changes.result != 'success'` 대체 경로와 `ci-summary.if`의 `always()`까지 본다. `ci.yml`의 `needs.changes.outputs.js == 'true'`를 임시로 `== 'false'`로 뒤집고 `--test-name-pattern ci-summary`로 돌리면 F092M ④가 `needs.changes.outputs.js == 'true'` 단언에서 실패했고(끝 코드 1), 원복 뒤 `git diff` 0을 확인했다. 이름만 보던 결함은 닫혔다.
+- **RV-M02 닫힘.** `CREATE TABLE`·`ALTER TABLE`·`ANALYZE` 정규식에 `i`가 붙었고, `sql[0]`이 `pg_class`여야 한다는 고정이 빠졌다. 소문자 SQL과 다른 첫 카탈로그 질의를 흉내 낸 합성 문장으로 `BEGIN → SET LOCAL lock_timeout = '2s' → CREATE TABLE … (LIKE …) → ATTACH PARTITION → COMMIT` 순서 단언이 통과함을 확인했다. `SET LOCAL`·2초는 계획 §3.3·U-03이 고른 값이라 유지한다.
+- **RV-M03 닫힘.** '기록 표 없음' 시험이 `to_regclass` 또는 `FROM "peaket_migration"` 읽기 시도를 단언해 기준 트리에서 실패한다(아래 ⑤2). 쓰기 금지 정규식은 `CREATE TABLE` 전체를 잡고, `FROM` 뒤 인용부호도 읽기로 인정한다.
+
+**새 빨간불 집합(정확히 의도한 것)**
+
+- `node --test tools/ci/migration-check.test.mjs` → 37개 중 36 통과·1 실패(13.7초). 실패는 F092M ③ 정적(`core-svc: 훅이 실행기 연결을 받지 않는다`) 하나뿐이다. F092M ④는 기준 트리에서 통과하는 보호 시험이고, 위 뒤집기 변형에서만 실패했다.
+- 플랫폼 세 파일 → 35개 중 28 통과·7 실패(5.0초): BAS-060 공급자 1 + F092M ②2 + F092M ③2 + F092M ⑤2. 실패 이름을 JSON 보고서로 확인했고, 무관한 시간 초과나 새 실패는 없었다.
+- `grpc-server`·`metric-rules` 개별 17/17은 1차 리뷰에서 확인했고 이번 고침은 그 파일을 건드리지 않는다. 전체 915개는 이번에도 돌리지 않았다.
+- `python -I -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 23. `git diff --check` → 0.
+
+**남는 후속(구현을 막지 않음)**
+
+- RV-M04(③ 정적 블록 경계·import·ticket 두 표, 실제 같은 세션은 Docker 통합), RV-M05(⑥ 여섯만 true 음성 확대), RV-M06(RV092-16 번호·기록, D1 문장 눈 확인), RV-M07(Docker 연기)은 그대로다.
+- RV-M08(낮음, 새 후속): ③ 단위 시험이 파티션 목록 조회·재실행 idempotence를 직접 단언하지 않고, ⑤ 쓰기 금지도 INSERT·CREATE TABLE 중심이라 UPDATE·DELETE·TRUNCATE는 보지 않는다. 이번 조건은 아니며 Docker 통합·다음 시험 보강 몫이다.
+
+**최종 판정**
+
+- **통과.** RV-M01~03은 닫혔다. RV-M04~08은 기록·후속이며 구현을 막지 않는다.
+- **구현 시작 가능.** 구현 담당은 고정된 시험을 고치지 않고 계획 §3.2·§3.3·§3.5대로 구현한다. Docker 연기 항목은 `미실행`으로 기록한다.
+- 이 커밋 뒤 `roles-check`는 `[구성] … impl 커밋이 없다` 하나만 낸다. Docker 연기 항목과 F-09-2의 `일부 완료`는 그대로다.
 
 ## 기록
 
