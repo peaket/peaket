@@ -182,6 +182,7 @@ node tools/local/demo.mjs seed
 | --- | --- | --- | --- | --- |
 | plan | ses_d9ba315e3ffextKcOJY9ZkTO5O | deepseek-v4.1-flash | 2026-12-11T18:17+09:00 | 2026-12-11T18:40+09:00 |
 | test | ses_d9b936302ffeMOUDz3Okk5yPCy | deepseek-v4.1-flash | 2026-12-11T18:26+09:00 | 2026-12-11T18:36+09:00 |
+| review | ses_d9b88630fffej8R8uTRQB5GOdk | deepseek-v4.1-flash | 2026-12-11T18:42+09:00 | 2026-12-11T18:58+09:00 |
 
 - 시험·시험 리뷰·구현·기록 담당은 시작할 때 자기 줄을 더한다. 세션 ID는 실제 값을 쓰고, 시각은 오프셋을 단 ISO 8601로 적는다.
 - B 묶음이라 시험 리뷰 뒤 구현하고, 구현 리뷰·검증 줄은 만들지 않는다.
@@ -214,7 +215,62 @@ node tools/local/demo.mjs seed
 
 ### 시험 리뷰
 
-시험 리뷰 담당이 채운다. 시험 커밋의 바뀐 부분과 이 계획·지시서·정본·장부만 보고, ① 판정 기준과 단언의 대조, ② `FIXDBR ①~④`가 두 결함을 실제로 잡는지(특히 기본 포트 CSP의 실제 `connect-src`, 라우트 정책 하나 규칙, JWT·CSRF 보존), ③ 시험 안티패턴(`skip`·`only`·`retry`·고정 대기·`as any`), ④ 운영 정의를 고치지 않았는지를 본다. 지적은 `RV-NN`으로 적고 시험 담당이 고친다. B라 구현 리뷰는 없다.
+#### 판정
+
+**조건부 통과(조건 2건, 둘 다 `Fix-By: test`).** 시험은 두 결함을 겨누고 있고 ①③이 의도한 까닭으로 빨강, ②④는 실제 값을 단언하는 보호 시험이다. 다만 (가) 기존 `DS-04` 시험이 §4.1 구현과 충돌해 구현 전에 시험 담당이 별도 커밋으로 고쳐야 하고, (나) 데모 사본의 `gw-ops-edge`가 엄격한지 아무 시험도 보지 않는다. 두 조건을 고친 뒤 짧은 다시 보기(리뷰)로 시험을 고정하고 나서 구현을 시작한다. 지금 구현을 시작하면 `DS-04`가 빨강이 되고 구현 담당은 시험 파일을 고칠 수 없어(`roles-check`) 막힌다. B라 구현 리뷰는 없다.
+
+#### 근거(실측)
+
+- 기준: 가지 `fix/demo-browser-repro`, 머리 `f727e4ba2`, 계획 `4030a002d`, Windows·Node 24.18.0. Docker·kind는 데모 잠금 때문에 부르지 않았다.
+- `node --test tools/local/demo-objects.test.mjs` → **28개 중 26 통과·2 실패**. 실패는 `FIXDBR ①`(260행: `Object.keys(over)`가 `[]`, 기대 `['web']`)과 `FIXDBR ③`(315행: `gw-ops-api-edge.requireOriginVerify`가 `true`, 기대 `false`)뿐이다. ②④는 초록. 계획 §11의 실패 확인과 같다.
+- `node --test "deploy/gateways/test/*.test.mjs"` → **136/136**, `node --test packages/config/headers/headers.test.mjs` → **11/11**. 운영 정의·CSP 정본을 고치지 않았다.
+- `python -X utf8 tools/doc-check/check_all.py` → **오류 0**(경고 23은 이 묶음 밖의 기존 경로·API·mermaid 경고), `node --check tools/local/demo-objects.mjs` 통과, `git diff --check` 깨끗함.
+- 시험 커밋 `f727e4ba2`는 `tools/local/demo-objects.test.mjs`(+140)와 이 계획(+21)만 바꿨다. `deploy/`·`packages/`·`apps/`·제품 코드는 바뀌지 않았다.
+- ①은 `renderCsp('B', …)`가 만든 실제 `connect-src` 토큰에 `https://api.peaket.example:18441`·`:18442`가 있고 포트 없는 정본 출처가 없음을 단언한다. 기대 객체를 `demoOrigins(ports)`에서 만들지만, 이 함수는 계획 §4.1이 정한 단일 원천이고 시험이 `:18441`~`:18445` 리터럴·`wss://api.peaket.example:18441`·실제 `connect-src` 토큰을 함께 잠그므로 빈 통과가 아니다.
+- ②는 19441의 여섯 키와 값을 정본 리터럴로 잠근다. ③은 두 라우트 정책의 `filterContext`에서 `requireOriginVerify`만 꺼지고 `opsAllowedIpsEnv`가 사라지며 `originVerify`·`checkTyp`·토큰/리프레시 쿠키·`refreshPath`·`csrfOrigin`이 남는지, 라우트마다 정책이 하나인지, `gw-ops-api-security`의 `admin-ops` JWT(`aud: ops`)·`Deny` 기본·`valid-token Allow`·CSRF/CORS 데모 출처가 남는지 본다. ④는 원본 세 정책의 엄격함, `demoGatewayObjects`의 입력 불변, `demo-console-edge`의 대상·값을 잠근다. `skip`·`only`·`retry`·고정 대기·`as any`·모킹은 없다. ②가 기존 `DS-04`의 19441 부분과 겹치지만 독립 보호 시험으로 남길 만하다.
+
+#### 조건
+
+**RV-01 (필수, `Fix-By: test`) — `DS-04`의 기본 포트 단언을 구현과 맞춘다.**
+
+- 지금 `tools/local/demo-objects.test.mjs:214`는 `assert.deepEqual(demoPortEnvOverrides(demoGatewayPorts(18441)), {}, '기본 포트는 덮지 않는다')`다. §4.1 구현은 기본 포트에서 `{ web }`을 돌려주므로 이 줄이 빨강이 된다.
+- 214행만 다음으로 바꾸고, 215~237행(19441의 여섯 키·값)은 그대로 둔다:
+
+  ```js
+  assert.deepEqual(Object.keys(demoPortEnvOverrides(demoGatewayPorts(18441))), ['web'], '기본 포트도 웹 CSP만 덮는다');
+  ```
+
+- 시험 이름·주석이 "포트를 옮긴 무대"만 말하므로, 기본 포트도 웹 CSP를 덮는다는 한 줄 주석을 바로 위에 더한다. 값의 전수 단언은 `FIXDBR ①`이 맡으므로 커버리지는 줄지 않는다.
+- 이 수정은 **구현 전 별도 시험 커밋**(`test(...)`, `Fix-By: test`, `Finding: RV-01`)으로 넣는다. 같은 커밋에서 계획 §4.3(94행)·§5(103행)의 "기존 시험·단언은 그대로"를 "`DS-04`는 이 조건대로 214행만 최소 수정한다"로 고쳐 계획과 시험을 맞춘다.
+- 고친 뒤 기대: `node --test tools/local/demo-objects.test.mjs` → 28개 중 26 통과·2 실패(①③, 까닭 같음). 구현 뒤에는 28/28.
+
+**RV-02 (필수, `Fix-By: test`) — 데모에서 `gw-ops-edge`가 엄격한지도 잠근다.**
+
+- `FIXDBR ④`는 `deploy/gateways` **원본**의 `gw-ops-edge`만 보고, `FIXDBR ③`은 라우트 정책 둘만 본다. 그래서 구현이 실수로(예: 이름 접미사로 모든 `gw-ops-*-edge`를 고쳐) 데모 사본의 게이트웨이 정책까지 풀어도 모든 시험이 초록으로 남는다. §14의 "과도한 예외 범위" 위험이 시험으로 잠기지 않은 곳이다.
+- `FIXDBR ③`의 두 라우트 정책 반복 뒤에 다음을 더한다:
+
+  ```js
+  const gatewayEdge = filterContextsOf(defs, 'gw-ops-edge');
+  assert.equal(gatewayEdge.length, 1, 'gw-ops-edge의 filterContext가 하나가 아니다');
+  assert.equal(gatewayEdge[0].requireOriginVerify, true, '데모에서도 게이트웨이 정책 gw-ops-edge는 원본 확인을 요구한다');
+  assert.equal(gatewayEdge[0].opsAllowedIpsEnv, 'PEAKET_OPS_ALLOWED_IPS', '데모에서도 gw-ops-edge는 허용 IP를 본다');
+  ```
+
+- 구현 전에는 ①③이 이미 빨강이라 이 단언이 실패까닭을 바꾸지 않고, 구현 뒤에는 "두 라우트 정책만 풀었다"를 잠근다.
+- 같은 시험 커밋(`Fix-By: test`, `Finding: RV-02`)으로 넣는다. RV-01과 한 커밋에 함께 넣어도 된다(둘 다 시험 파일과 계획 문서만 바꾼다).
+
+#### 조건 아님(확인만)
+
+- `demoGatewayObjects`가 정책·`filterContext`를 못 찾으면 던지는 동작(계획 §4.2)은 시험하지 않는다. 원본 이름·모양이 바뀌면 `FIXDBR ④`가 먼저 빨강이 되고, 이 던지기는 조용한 손실을 막는 fail-loud 보조 장치다. 별도 음성 시험은 이 묶음의 두 결함 회귀와 별개라 지금 넣지 않는다(시험 담당의 `## 시험 이의` 셋째 줄과 같은 판단).
+- ②④가 구현 전에 초록인 것은 빈 통과가 아니다. ②는 19441의 여섯 키·값을 리터럴로 잠그고, ④는 원본 세 정책·입력 불변·`demo-console-edge`를 리터럴로 잠근다. 계획 §4.3의 "①~④ 모두 빨강"은 §4.1·§4.2 설계와 어긋나므로 시험 담당이 "①③만 빨강, ②④는 보호 시험"으로 바로잡은 것을 받아들인다.
+- kind/브라우저 확인 미실행은 정직하다. 데모 잠금이 다른 세션에 있고, §8.6 9가 브라우저 확인을 합치기 조건이 아니라고 정한다. 계획 §8이 미실행과 잠금 뒤 확인 항목(웹 CSP 환경 값·응답 CSP·프리플라이트·JWT/CSRF·브라우저)을 구체적으로 남겼고 기록 R에도 넘긴다. 다만 이 묶음은 브라우저에서 재현되는 결함을 다루므로, 잠금이 풀리면 §8의 1~6을 실제로 눌러 보고 결과를 `docs/review/browser-check/` 또는 기록 R에 남기는 일을 생략하지 않는다.
+- 운영·스테이징 동작은 그대로다. `deploy/gateways` 원본 세 정책은 `requireOriginVerify: true`·`opsAllowedIpsEnv`를 유지하고(④ 초록), 게이트웨이 정적 시험 136개와 CSP 정본 시험 11개가 초록이다. 이 묶음의 예외는 `demoGatewayObjects`가 메모리에서 만드는 사본에만 있다.
+
+#### 다음 차례
+
+1. 시험 담당이 RV-01·RV-02를 반영한 **별도 시험 커밋**을 만든다(구현 파일은 건드리지 않는다).
+2. 리뷰 담당이 고친 곳만 다시 보고 시험을 고정한다(짧은 리뷰 커밋). 그 전에는 구현을 시작하지 않는다.
+3. 고정 뒤 구현 담당이 §4.1·§4.2를 구현한다. 기대 결과는 `node --test tools/local/demo-objects.test.mjs` 28/28, 게이트웨이 136/136, 헤더 11/11, `pnpm lint`, doc-check 오류 0이다.
 
 ## 13. 시험 결과
 
