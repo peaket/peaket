@@ -274,9 +274,10 @@
 
 ## 기록
 
-- **R**: R-1018(계획 시점 `node tools/ci/records.mjs --next-r`; 기록 직전에 다시 확인).
-- **기록 커밋이 고칠 곳**: `docs/BUILD_ORDER.md` F-09-2 행 비고(닫은 RV092-09·10·11·13·14·15, 남은 RV092-12·소유자 결정 둘, 여전히 `일부 완료`), `docs/lanes/lane1-cleanup.md` RV092-09~16 줄(12는 남기고 나머지는 닫힘으로. ⑤=§7.2 ④ 매핑은 **RV092-16**, 판정 문장은 **RV092-14**다. RV-M06), `docs/PROGRESS.md` R-1018, `docs/review/consistency-review.md`, `docs/00-summary.md` §4.
-- **기록 게이트**: `node tools/ci/records.mjs --check` 0, `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/roles-check.mjs --base <묶음 시작 전 커밋> --head HEAD` 0, `node tools/ci/release-scope.mjs --check` 0.
+- **R-1020**(2026-12-11, record, deepseek-v4.1-flash, `ses_d9b80de31ffel4HTnlcW2Fp2au`): 계획 `319680638`·시험 `af6c8c96`·1차 리뷰 `e193dd840`(조건부)·시험 고침 `d2f47566`·재검토 `24fb3c9ab`(통과)·구현 `2f0b8cee`를 묶었다. F092M ①~⑥을 닫고 `docs/devops.md` §5.4·§7.2(RV092-16 매핑·RV092-14 판정 문장·드라이런)를 정본에 맞췄다. `docs/PROGRESS.md` R-1020(R-1014·R-1015를 `docs/progress-archive.md` §6.19로 옮겨 40KB 아래), `docs/BUILD_ORDER.md` F-09-2 비고, `docs/lanes/lane1-cleanup.md` RV092-09·10·11·13·14·15·16 줄 닫힘(RV092-12는 남김, RV-M06대로 매핑은 RV092-16·판정 문장은 RV092-14), `docs/review/consistency-review.md`·`docs/00-summary.md` §4는 `node tools/ci/records.mjs`가 채웠다.
+- **시험 수**: migration-check 37/37(release-flags까지 50/50), 플랫폼 세 파일 35/35, 플랫폼 전체 896/915(18 시간 초과는 병렬 부하, 16 파일 따로 209/209), typecheck 20/20.
+- **게이트**: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0(경고 23), `node tools/ci/records.mjs --check` 0, `node tools/ci/ledger.mjs --batch F-09-2 --require` 0(항목 10·자동 시험 10·빈칸 0), `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 통과, `git diff --check` 0.
+- **미실행(Docker·helm)**: `packages/platform/test-int/migrations.int.test.ts` 9/9, 서비스 여섯 `test-int/migrate-hooks.int.test.ts` 31/31, 실제 Squawk 실행, `helm template` false/true. Docker 잠금이 풀리면 같은 client 훅을 먼저 확인한다. F-09-2는 `일부 완료`를 유지한다(RV092-12·소유자 결정 둘).
 - **다음 열차**: push하지 않는다. 감독이 다음 통합 열차 위로 rebase해 넣고, 그 열차에서 `tools/ci/migration-check.test.mjs`·`packages/platform/*`·`docs/devops.md`·서비스 여섯 `scripts/migrate.mjs`의 충돌만 다시 확인한다.
 
 ## 확인 명령
