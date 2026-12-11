@@ -140,6 +140,7 @@
 | --- | --- | --- | --- | --- |
 | plan | ses_d9bd12cbfffed5EGegDlwqT2BO | deepseek-v4.1-flash | 2026-12-11T17:20+09:00 | 2026-12-11T18:00+09:00 |
 | test | ses_d9bc1ed95ffeAGjwUJi7b3zu4o | deepseek-v4.1-flash | 2026-12-11T17:35+09:00 | 2026-12-11T18:00+09:00 |
+| review | ses_d9bab3859ffeq5IiRLeuB0CZh6 | deepseek-v4.1-flash | 2026-12-11T18:00+09:00 | 2026-12-11T18:12+09:00 |
 
 - 시험·리뷰·구현·기록 담당은 새 세션으로 띄우고 이 표에 줄을 더한다. 같은 세션이 두 역할을 맡지 않는다(ADR-0270·ADR-0372).
 
@@ -174,7 +175,46 @@
 
 ## 리뷰
 
-(시험 리뷰 담당이 채운다. 시험의 바뀐 부분·계획·정본·장부만 보고, 판정 기준과 단언의 대조, 보호 시험의 까닭, 장부 범위, '자주 놓친 결함'을 본다. 지적 번호는 `RV-M01`부터 쓴다.)
+### 시험 리뷰(독립 세션, 2026-12-11)
+
+계획·시험을 쓰지 않은 새 세션(`ses_d9bab3859ffeq5IiRLeuB0CZh6`, deepseek-v4.1-flash)이 계획 전체, 바뀐 시험 네 파일, 구현 대상(`tools/ci/migration-check.mjs`, `packages/platform/src/{flags,migrations,outbox,partitions}.ts`, 서비스 여섯 `scripts/migrate.mjs`, 차트 템플릿), `docs/devops.md` §5.4·§7, `docs/data.md` §2, ADR-0281·ADR-0386, `docs/lanes/lane1-cleanup.md` RV092-09~16을 읽고 대조했다. 시험·제품 코드는 고치지 않았다.
+
+**확인한 것(문제 없음)**
+
+- **빨간불의 까닭이 맞다.** ②는 지금 코드가 `resolveBooleanEvaluation`을 부르지 않아 `toHaveBeenCalledTimes(1)`이 0회로 깨지고, `{ value: false }`를 무시해 파일 targeting의 `true`가 나온다. 같은 계약으로 고친 기존 BAS-060 공급자 실패 시험도 함께 빨간불이다. ③은 단위 둘이 `TypeError: ensureOutboxPartitionsOnClient is not a function`·`...Monthly...`로 깨지고, 정적 절반은 `core-svc: 훅이 실행기 연결을 받지 않는다`(`afterMigrate: async () =>`)에서 멈춘다. ⑤는 적용 기록 `0000_a.sql`이 있는데도 드라이런 `pending`에 `0000_a.sql`이 함께 나온다. 셋 다 import·fixture 오류가 아니라 새 동작(공급자 계약·같은 client helper·기록 읽기)이 없어서 나는 실패다.
+- **①④⑥은 보호 시험으로 기준 트리에서 통과한다.** `node --test tools/ci/migration-check.test.mjs`는 37개 중 36 통과·1 실패였고, 실패는 위 ③ 정적 하나뿐이었다. ①은 `git init` 저장소의 기준 커밋 뒤 SQL 하나만 가짜 Squawk가 받고, 기준이 HEAD면 한 번도 부르지 않는다. ④는 `ci.yml`을 YAML로 파싱해 `ci-summary.needs`와 잡 `if`, `changes.mjs`의 `services` 변경 `js=true`·`docs=false`·`ci=false`를 본다. ⑥은 템플릿 첫 줄 `{{- if .Values.migration.enabled }}`·마지막 `{{- end }}`·차트 기본 false·DB 서비스 여섯 true를 본다.
+- **⑤는 대기 목록을 정확히 단언한다.** 첫 시험은 `pending: ['0001_b.sql']`, `applied: []`, `adopted: []`를 정확히 보고, `SELECT ... FROM peaket_migration`이 있고 `BEGIN`·`INSERT`·`CREATE TABLE IF NOT EXISTS`·`lock_timeout`·`pg_try_advisory_lock`·`GRANT`·`afterMigrate`가 없음을 본다. 기록 표 없음과 연결 없음 시험도 모든 파일 pending을 정확한 목록으로 본다.
+- **②의 세 갈래가 있다.** 공급자 성공(값 우선)·공급자 실패(꺼짐)·공급자 없음(파일 targeting, `fetch` 0회)을 모두 본다. 셋째 인자는 `objectContaining({ account })`라 구현이 `targetingKey`를 더 채워도 통과한다. 기존 BAS-060 시험을 `resolveBooleanEvaluation`으로 바꾼 것은 계획 P2의 타입 좁히기와 맞는다.
+- **안티패턴이 없다.** 바뀐 시험에 `skip`·`only`·`todo`·`retry`·고정 `setTimeout` 대기가 없고, 가짜는 `implements MigrationClient`, `fetch`는 `vi.fn<typeof globalThis.fetch>`로 짝지었다. 임시 폴더는 `test.after`에서 지우고, Vitest 단위 시험은 실제 포트·자식 프로세스를 열지 않는다. `node --test`의 child process는 도구 시험의 정상 수단이다.
+- **무관한 시간 초과의 귀속이 맞다.** 바뀐 플랫폼 세 파일만 돌리면 35개 중 29 통과·6 실패(위 ②2·BAS-060 1·③2·⑤1)이고 시간 초과는 없었다. 시험 담당이 전체 915개에서 본 `grpc-server`·`metric-rules`의 `Test timed out in 5000ms`는 그 두 파일만 따로 돌리면 17/17 통과(13.21초)라, 전체 81개 파일을 한꺼번에 변환·실행하는 이 PC의 병렬 부하로 보는 설명과 맞다. 전체 915개는 이 리뷰에서 다시 돌리지 않았다.
+- **RV092-12 연기는 정직하다.** ADR-0386은 v1에 릴리스 플래그 소비자가 없다고 정한다. 차트 ConfigMap 마운트·앱 읽기를 지금 넣으면 소비자 없는 죽은 배선이 되고, '앱(꺼짐)→켜기' 확인은 Docker 잠금 뒤다. 이 묶음이 문서 경계(§5.4)만 정리하고 F-09-2를 `일부 완료`로 두는 판단이 맞다.
+- **D1의 내용은 충분하다.** §7.2에 `D-T44 ⑤ = §7.2 ④` 매핑, '⑤는 하네스가 강제하므로 판정은 ③만으로도 선다', 드라이런 한 줄, §5.4에 v1 로컬 범위와 첫 소비자 뒤의 몫을 구분하는 문장이 있으면 RV092-14·RV092-16·RV092-12 경계와 드라이런 문서 몫을 함께 덮는다. 다만 번호·기록 문제는 RV-M06이다.
+
+**조건(구현 전에 시험 담당이 고칠 것, `Fix-By: test`)**
+
+- **RV-M01 · 중간 · 통과 기준 · `tools/ci/migration-check.test.mjs:554-558`** — F092M ④의 `if` 단언이 `needs.changes.outputs.js`·`tools`·`ci`라는 이름만 보고 `== 'true'`인지 보지 않는다. `needs.changes.outputs.js == 'false'`로 뒤집어도 이 시험은 통과하므로, '바뀐 services 마이그레이션에서 돈다'는 보호가 되지 않는다. 각 scope의 `== 'true'`(그리고 `needs.changes.result != 'success'` 대체 경로)를 단언하게 고친다. `ci-summary.if: always()`까지 보면 필수 검사가 요약에서 빠지는 변형도 막는다.
+- **RV-M02 · 중간 · 통과 기준 · `packages/platform/test/migration-hooks.test.ts:47-52,69-75`** — SQL 문장 정규식이 대소문자를 구분한다. `CREATE TABLE`·`ALTER TABLE`·`ANALYZE`에 `i`가 없어, 기존 `outbox.ts`·`partitions.ts`처럼 소문자 SQL을 쓰는 정당한 구현이 실패한다. 또 `sql[0]`이 반드시 `pg_class` 조회여야 한다고 고정해, 파티션 목록을 트랜잭션 안에서 읽거나 다른 카탈로그 질의를 쓰는 구현도 실패한다. 정규식에 `i`를 넣고 첫 질의 고정을 빼며(모든 질의가 가짜 client에 기록되는지와 순서로 충분), 필요하면 인용부호 허용을 넓힌다. `SET LOCAL`과 2초는 계획 §3.3·U-03이 고른 값이므로 유지해도 되지만, 그 선택이 시험 주석에 드러나야 한다.
+- **RV-M03 · 중간 · 통과 기준 · `packages/platform/test/migrations.test.ts:421-477`** — F092M ⑤의 '기록 표 없음' 시험은 기준 트리에서 초록불이다. 드라이런이 기록을 읽지 않아 표 없음 경로를 지나지 않기 때문이며, ADR-0281의 '모든 행동 시험은 한 번은 실패를 본다'에 어긋난다. `to_regclass`나 `FROM peaket_migration` 읽기가 최소 한 번 일어났다는 단언을 더해 기준 트리에서 실패하게 한다. '연결 없음' 시험도 기존 동작의 보호 시험이므로 계획 §6의 '실패를 볼 수 없는 시험' 목록에 그 까닭을 적거나, 두 하위 시험을 같은 방식으로 분류한다. 첫 시험의 쓰기 금지 정규식이 `CREATE TABLE IF NOT EXISTS`만 봐서 plain `CREATE TABLE`을 놓치고, `FROM peaket_migration`이 인용부호 있는 `FROM "peaket_migration"`을 놓치는 것도 함께 넓힌다.
+
+**후속(구현을 막지 않음)**
+
+- **RV-M04 · 낮음 · `tools/ci/migration-check.test.mjs:353-370`** — ③ 정적 시험은 `afterMigrate:`부터 `rolesFile:`까지를 잘라 `async (client)`와 `createDatabase` 부재를 본다. 훅을 이름 있는 함수로 빼거나 `rolesFile`을 훅 앞에 두는 정당한 리팩터는 계획과 같은 동작이어도 실패하고, 반대로 훅 밖 helper가 `createDatabase`로 새 연결을 열면 잡지 못한다. ticket-svc의 두 월 파티션도 이름이 훅 안에 있는지만 보므로 주석·로그 문자열로도 통과한다. 계획 §6/U-04가 인라인 `afterMigrate: async (client)`와 현재 순서를 정했으므로 이번 묶음에서는 수용하되, 구현 담당은 그 모양을 지킨다. helper import가 빠져도 정적 시험은 통과하므로 구현 뒤 `pnpm lint`·스크립트 import 확인으로 보완하고, 다음 차례에 블록 경계·import·두 표 생성을 더 단단히 본다. 실제 '같은 세션'과 두 표 생성은 Docker 뒤 `migrate-hooks.int.test.ts` 31/31이 확인해야 한다.
+- **RV-M05 · 낮음 · `tools/ci/migration-check.test.mjs:310-320`** — F092M ⑥은 DB 서비스 여섯 true와 `web`·`queue-svc`·`realtime-gw`·`trust-svc` 네 음성만 본다. 지금은 `deploy/workloads/*` 가운데 여섯만 `migration` 키를 가져 거짓 통과가 없지만, 다른 워크로드에 true를 더하면 시험이 놓친다. 여섯을 뺀 모든 `deploy/workloads/*/values.yaml`과 `v1-bundle`을 돌며 true가 아님을 확인하면 '여섯만'이 글자대로 성립한다.
+- **RV-M06 · 낮음 · 계획·기록** — 계획 `감독에게 1`·RV 표·D1은 `D-T44 ⑤ = §7.2 ④` 매핑을 RV092-14로 부르지만, 그 매핑은 RV092-16이고 RV092-14는 '⑤는 하네스가 강제, 판정은 ③만으로 선다'는 문장이다. D1 내용은 둘을 모두 덮으므로 구현은 시작할 수 있지만, 기록 담당은 RV092-16을 닫는 목록에 넣고 `docs/lanes/lane1-cleanup.md`의 두 줄을 함께 정리해야 한다. D1은 시험이 없고 doc-check가 문장 내용을 보지 않으므로, 기록 전에 §7.2·§5.4 문장을 눈으로 확인한다.
+- **RV-M07 · 낮음 · Docker 연기** — 실제 Squawk 실행, `helm template` false/true, `migrations.int.test.ts` 9/9, 서비스 여섯 `migrate-hooks.int.test.ts` 31/31은 이 묶음에서 미실행이다. 계획 §9가 그 위험을 밝혔고, 특히 P3의 '같은 연결'은 단위·정적으로는 직접 `createDatabase`만 막으므로 통합 시험이 풀린 뒤 먼저 돌려야 한다. 이 묶음이 끝나도 F-09-2는 `일부 완료`다.
+
+**판정**
+
+- **조건부 통과다.** RV-M01~03은 시험 담당이 고치고 이 리뷰 담당이 다시 확인해야 시험이 고정된다. 그전에는 구현을 시작하지 않는다. RV-M04~07은 기록·후속으로 남기며 구현을 막지 않는다.
+- 조건을 고친 뒤에는 ②③⑤를 계획 §3.2·§3.3·§3.5대로 구현할 때 시험 파일을 고치지 않고 통과할 수 있다. ②는 `resolveBooleanEvaluation` 계약과 provider 우선, ③은 `ensure...OnClient` 두 함수와 여섯 훅 배선, ⑤는 드라이런의 읽기 전용 `SELECT`와 빈 DB 로그다. ①④⑥은 코드를 바꾸지 않는 보호 시험이라 그대로 통과해야 한다.
+- **구현 시작 가능 여부: 현재는 보류.** RV-M01~03을 고친 시험을 이 리뷰 담당이 확인한 뒤 시작한다. Docker 연기 항목은 계속 `미실행`으로 기록한다.
+
+**다시 돌린 것**
+
+- `node --test tools/ci/migration-check.test.mjs` → 37개 중 36 통과, 1 실패(F092M ③ 정적, 14.3초).
+- `corepack pnpm --filter @peaket/platform exec vitest run test/flags.test.ts test/migrations.test.ts test/migration-hooks.test.ts` → 35개 중 29 통과, 6 실패(4.63초).
+- `corepack pnpm --filter @peaket/platform exec vitest run test/grpc-server.test.ts test/metric-rules.test.ts` → 17/17 통과(13.21초). 무관한 시간 초과의 병렬 부하 귀속을 확인했다.
+- `python -I -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 23. `git diff --check` → 0. `node tools/ci/ledger.mjs --batch F-09-2 --require` → 0(자동 시험 10, 빈칸 0).
 
 ## 기록
 
