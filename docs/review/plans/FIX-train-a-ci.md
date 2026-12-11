@@ -150,6 +150,22 @@ if (/cluster\.mjs\s+f028\b/.test(line)) {
 - 이 PC의 넓은 `node --test "tools/local/*.test.mjs"`는 370 중 355 통과·8 실패였고, 8개 중 6개는 `openssl`이 PATH에 없음(4)과 identity-svc dist 미빌드(2)라는 환경 실패다. tools-check의 빨강은 위 셋뿐이다.
 - `FIXA ②`의 기준선은 `ci-kind.yml`이 f028을 부르는데 복구 절차가 못 따라간 상태다. 시험을 느슨하게 푼 것이 아니라, 두 클러스터 이름을 정확히 구분하는 쪽으로 넓혔다.
 
+## 시험 결과
+
+구현 담당(2026-12-11, `ses_d9cf23b93ffe0WpcQIzmkgpJic`, deepseek-v4.1-flash)이 시험 고정 `00839439c` 위에서 런북만 고쳤다. 시험 파일 셋과 정책·워크플로·서비스 코드는 고치지 않았다.
+
+| 게이트 | 결과 | 비고 |
+| --- | --- | --- |
+| `node --test --test-reporter=tap tools/ci/f027t3-runbook-job.test.mjs` | **7/7**(통과 7·실패 0·건너뜀 0) | `F027T3 ⑤`가 조건 이름 `peaket-service-namespace`와 queue 전용 `peaket-leader-pod-mark`를 본다 |
+| `node --test --test-reporter=tap tools/local/kind-recovery.test.mjs` | **5/5**(통과 5·실패 0·건너뜀 0) | `INF-010 ①`이 런북의 f028 단계를, `②`가 `lane-obs-f028`을 확인 |
+| `node --test --test-reporter=tap tools/local/observability.test.mjs` | **13/13**(통과 13·실패 0·건너뜀 0) | `V-T56 ⑤`가 kind 잡 115분을 확인 |
+| `python -I -X utf8 tools/doc-check/check_all.py` | 오류 0 | 경고는 기존 것 |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` | 통과(B: plan·test·review·impl, 구현 리뷰 없음) | |
+
+- **넣은 것**: `docs/runbooks/F-09-8-kind-nightly-recovery.md` §6 정리에 f028 블록(`PEAKET_CLUSTER=lane-obs-f028 node tools/local/cluster.mjs f028` → `f028-leader-swap.e2e.mjs` → 같은 이름의 `down`)과 전용 클러스터(`18741`~, `freeze-f098`·기본 `peaket` 불변) 설명, §7의 kind 상한 90→115분(F-02-8 f028 단계 30분 포함).
+- **red→green**: 구현 전 트리(`00839439c`)에서 ① 7/7·② 4/5(`:43` `복구 절차에 tools/local/e2e/f028-leader-swap.e2e.mjs가 없다`)·③ 13/13이었고, 런북을 고친 뒤 ②가 **5/5**가 됐다. 시험은 느슨해지지 않았다.
+- **손대지 않은 것**: 시험 파일 셋, `deploy/policies/kyverno/*`, `.github/workflows/ci-kind.yml`, 서비스 코드. A-list 다시 쌓기와 R-1017은 감독 몫이다.
+
 ## 7. 게이트
 
 저장소 뿌리에서 실행한다. Windows PowerShell에서는 `pnpm` 대신 `corepack pnpm`을 쓴다.
@@ -239,6 +255,7 @@ Batch: FIX-train-a-ci
 | plan | ses_d9d080392ffeZ64sEbYnJvonGJ | deepseek-v4.1-flash | 2026-12-11T11:35:00+09:00 | 2026-12-11T12:05:00+09:00 |
 | test | ses_d9cfa08e3ffedNBLIUbj2juN1u | deepseek-v4.1-flash | 2026-12-11T11:47:00+09:00 | 2026-12-11T12:00:00+09:00 |
 | review | ses_d9cf56b2bffekTsR4U6wZXQXzJ | deepseek-v4.1-flash | 2026-12-11T11:59:00+09:00 | 2026-12-11T12:03:00+09:00 |
+| impl | ses_d9cf23b93ffe0WpcQIzmkgpJic | deepseek-v4.1-flash | 2026-12-11T12:03:00+09:00 | 2026-12-11T12:16:00+09:00 |
 
 - 뒤 역할(test·review·impl·record)은 자기 커밋에서 이 표에 자기 줄을 더한다.
 

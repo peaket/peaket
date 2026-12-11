@@ -157,6 +157,17 @@ PEAKET_CLUSTER=freeze-f098 node tools/local/cluster.mjs down
 ```
 
 - `down`은 `PEAKET_CLUSTER=freeze-f098` 클러스터만 지운다. 기본 이름 `peaket`이나 다른 갈래의 `lane*` 클러스터를 지우지 않았는지 `kind get clusters`와 `docker ps`로 확인한다. `ci-kind.yml`도 같은 정리를 `if: always()` 단계로 하므로, 실패한 실행도 이 클러스터를 남기지 않는다.
+
+`ci-kind.yml`의 마지막 F-02-8 단계와 같은 차례로, 메인 클러스터를 내린 뒤 f028 전용 클러스터에서 리더 교체를 잰다.
+
+```bash
+# F-02-8(ci-kind 마지막 단계): 메인 클러스터를 내린 뒤 f028 전용 클러스터에서 리더 교체를 잰다
+PEAKET_CLUSTER=lane-obs-f028 node tools/local/cluster.mjs f028
+node --test --test-timeout=600000 tools/local/e2e/f028-leader-swap.e2e.mjs
+PEAKET_CLUSTER=lane-obs-f028 node tools/local/cluster.mjs down
+```
+
+- f028은 게이트웨이 포트 `18741`부터 쓰는 전용 클러스터이고, `down`은 `lane-obs-f028`만 지운다. `freeze-f098`·기본 `peaket`·다른 갈래 클러스터는 건드리지 않는다.
 - Docker 잠금을 놓고 시각을 적는다.
 
   ```bash
@@ -172,4 +183,4 @@ PEAKET_CLUSTER=freeze-f098 node tools/local/cluster.mjs down
 - **야간 성능 러너**: `PEAKET_PERF_RUNNER`(러너 라벨)도 소유자가 정한다. 켜지 않으면 워크플로는 GitHub 호스트 러너에서 돈다. 이 PC에서 잰 값은 측정 창 전용 러너의 기준값으로 쓰지 않는다.
 - **Windows Kyverno**: Kyverno 입장 시험은 Linux 환경 몫이다. Windows에서는 설치·정책 적용까지만 본다.
 - **동결 몫**: INF-020의 배포 묶음, 운영 Grafana·Mimir·Loki·Tempo 응답, 수집기 셋의 실제 kind 확인, CronJob 마지막 성공 경보, F-01-4 운영 확인 표 네 줄·Tempo 마이크로서비스 모드는 이 절차에서 닫지 않는다.
-- **비용·알림**: 병합 뒤 예약이 돌면 주 1회 kind(약 90분 상한), 매일 DAST·야간 성능이 돌고, DAST·성능 실패는 SEV3 이슈를 연다. 동결을 풀 때 소유자가 판단한다.
+- **비용·알림**: 병합 뒤 예약이 돌면 주 1회 kind(약 115분 상한, F-02-8 f028 단계 30분 포함), 매일 DAST·야간 성능이 돌고, DAST·성능 실패는 SEV3 이슈를 연다. 동결을 풀 때 소유자가 판단한다.
