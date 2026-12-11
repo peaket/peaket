@@ -194,6 +194,20 @@ git diff --check
 - 기존 지표·라벨 단언을 약화하지 않는다. `F011C ⑬` 원 시나리오와 새 `F0111K ①~③` 단계 ID의 관계를 적었다.
 - 이 묶음은 장부·행 상태·제품 규칙을 바꾸지 않는다. 기록은 F-01-11을 `일부 완료`로 유지하고 B-1/T4를 남긴다.
 
+### 시험 리뷰(2026-12-11, 리뷰 담당)
+
+판정: **시험 고정**(①·②·정적 통과. ③ 실제 kind 증거는 후속).
+
+- **선택·닫힌 실패**: `tools/local/e2e/kyverno-metrics.e2e.mjs:36-55`는 `spec.ports[].name === 'metrics-port'`와 `metadata.labels["app.kubernetes.io/component"] === 'admission-controller'`를 모두 만족하는 Service를 정확히 하나 고른다. 후보가 0개 또는 2개 이상이면 `/metrics`를 읽기 전에 exit 2로 멈추고, `found[0]`·`includes('metrics')` 폴백이 없다. 조건은 `deploy/platform/observability/prometheus/scrape-kyverno.yaml:16-22`의 selector(`app.kubernetes.io/component: admission-controller`)·endpoint(`metrics-port`, `/metrics`)와 같다.
+- **기존 단언 유지**: 지표 이름 필터(`:64-65`), `execution_cause="admission_request"`, `result="(?:error|fail|pass)"`, `result="error"` 수 출력은 바뀌지 않았다. 성공 줄만 `F0111K ③ 통과(F011C ⑬)`로 두 ID를 남긴다(계획 §3.2).
+- **시험 위생**: `skip`·`only`·`todo`·재시도·고정 대기·`as any`가 없다(파일 grep 0). diff는 `tools/local/e2e/kyverno-metrics.e2e.mjs`와 계획 파일뿐이고, 제품·배포 값·경보 규칙·ServiceMonitor를 바꾸지 않았다(시험만 묶음).
+- **① 다시 돌림**: 같은 임시 fixture·preload(저장소 밖, 커밋 안 함)로 `node --require <preload> tools/local/e2e/kyverno-metrics.e2e.mjs` → exit 0. `F0111K ① 선택: kyverno-svc-metrics:metrics-port (metrics-port Service 4개)`, `F0111K ③ 통과(F011C ⑬): … 2줄(admission_request 2, result 2, error 1)`. 로그의 `/metrics` 요청은 `kyverno-svc-metrics:metrics-port` 하나.
+- **② 다시 돌림**: (a) admission 지표 Service 없음, (b) admission은 `https`뿐·background에 `metrics-port`와 대상 지표, (c) admission 지표 Service 둘. 셋 다 exit 2였고, 문구의 수가 fixture와 맞았다: (a) `Service 3개 가운데 후보 0개, metrics-port Service 2개`, (b) `Service 2개 가운데 후보 0개, metrics-port Service 1개`, (c) `Service 3개 가운데 후보 2개, metrics-port Service 3개`. 세 로그 모두 `get services` 한 줄뿐이고 `/metrics` 요청은 0이다.
+- **기준 실패 대조**: 같은 fixture로 기준 `1972fa49e`의 e2e 사본을 돌려, ①과 ②(a)는 background를 골라 exit 1, ②(b)는 background 지표로, ②(c)는 admission 후보 첫째로 **exit 0(거짓 통과)**임을 다시 확인했다. 고친 코드가 그 거짓 통과를 닫는다.
+- **정적**: `node --check` 0, `pnpm.cmd exec eslint tools/local/e2e/kyverno-metrics.e2e.mjs` 0, `node --test tools/ci/kyverno-scrape.test.mjs` 3/3(pass 3, fail 0, skipped 0), `python -I -X utf8 tools/doc-check/check_all.py` 오류 0·경고 19, `node tools/ci/records.mjs --check` 0, `git diff --check` 0.
+- **③ 미실행·후속**: `D:/ticketpass-locks/docker/owner.txt`가 `lane-measure-f08`(2026-12-11 08:21:42 시작)이고 F-08 측정이 Docker를 쓰는 중이라 kind 무대를 세우지 않았다. ③ 통과를 주장하지 않는다. 후속은 CI kind 창 또는 측정이 끝난 뒤 `lane-f0111-kindfix` Docker 잠금 + 전용 클러스터(`PEAKET_CLUSTER=lane-f0111-kindfix`, `PEAKET_KIND_CONTEXT=kind-lane-f0111-kindfix`)로 계획 §7 명령을 돌리는 것이다. 그 증거가 남기 전까지 `F0111K ③`은 미완으로 둔다.
+- **행·기록**: `docs/BUILD_ORDER.md:58` F-01-11은 `일부 완료` 그대로다. 기록 담당은 행을 `완료`로 바꾸지 않는다. 기록은 시험 선택 결함 수정과 ①·②·정적 증거를 적고, ③ 실제 kind 증거가 후속임을 남긴다. `docs/lanes/owner-decisions-2026-12-10.md` F-6 제목(`F-01-12 kind e2e`)과 실제 파일(`F-01-11-close`의 `F011C ⑬`)이 어긋난 사실도 한 줄 남긴다. 이 리뷰는 `record` 행을 더하지 않는다.
+
 ## 시험 이의
 
 - **선택 규칙(2026-12-11, 시험 담당)**: e2e는 `spec.ports[].name === 'metrics-port'`를 가진 Service 가운데 라벨 `app.kubernetes.io/component=admission-controller`가 붙은 것을 정확히 하나 고른다. `deploy/platform/observability/prometheus/scrape-kyverno.yaml:16-22`의 selector·endpoint와 같은 조건이며, Service 이름(`kyverno-svc-metrics`)은 비교하지 않는다. 포트 이름은 `includes('metrics')`로 넓히지 않고 `metrics-port`만 본다.
@@ -207,6 +221,7 @@ git diff --check
 | --- | --- | --- | --- | --- |
 | plan | ses_d9d63bff6ffeLRPd7uQWN27Bft | deepseek-v4.1-flash | 2026-12-11T10:08+09:00 | 2026-12-11T10:14+09:00 |
 | test | ses_d9d545eecffeJXSwYOxDrw2xZJ | deepseek-v4.1-flash | 2026-12-11T10:15+09:00 | 2026-12-11T10:30+09:00 |
+| review | ses_d9d4e231effedamMRfL3PoOADG | deepseek-v4.1-flash | 2026-12-11T10:27+09:00 | 2026-12-11T10:35+09:00 |
 
 ## 감독에게
 
