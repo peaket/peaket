@@ -2,7 +2,11 @@
 // 첫 그림(ready) 뒤 stream을 한 번 보내고, 탭 보임을 알리며, Worker의 connection·sections·metrics를 모아 검사가 읽게 한다.
 // ?main=1이면 Worker를 쓰지 않고 같은 엔진의 메인 스레드 대체 길로 그린다(F-08-1 Canvas/Worker 랩, docs/frontend.md FE-T15).
 // F-08-1 랩은 포인터로 좌석을 누르고(INP), 회차 사이에 reset()으로 긴 작업·메시지 기록을 비운다.
-import { createSeatMap, type FromWorker } from '../../../../packages/seatmap/src/index';
+// F-08-1-preload: 좌석맵 패키지는 제품(SeatsLive.tsx)처럼 늦게 싣는다. 진입 JS(첫 화면 자산)와 청크를 갈라
+// 미리 받기 목록에 좌석맵 패키지가 들어가지 않게 한다(제품이 미리 받지 않는 것을 랩이 데우지 않는다).
+import type { FromWorker } from '../../../../packages/seatmap/src/index';
+
+const { createSeatMap } = await import('../../../../packages/seatmap/src/index');
 
 const q = new URLSearchParams(location.search);
 const eventId = q.get('event') ?? 'evt-50k';

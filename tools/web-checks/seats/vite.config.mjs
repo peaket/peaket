@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 
 export default {
   root: fileURLToPath(new URL('./page/', import.meta.url)),
-  base: './',
+  // 서버(seats/server.mjs)가 뿌리('/')에서 내므로 자산 주소도 절대 경로로 둔다. 미리 받기 목록은 같은 출처의
+  // '/'로 시작하는 경로만 담으므로(F-08-1-preload 계획 §5.2), './assets/…'이면 목록이 비어 서버가 뜨지 않는다
+  base: '/',
   build: {
     outDir: fileURLToPath(new URL('./dist/', import.meta.url)),
     emptyOutDir: true,

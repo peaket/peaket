@@ -4,6 +4,8 @@
 // CPU 4배 느리게 하기는 메인 스레드에만 걸리고 Worker에는 걸리지 않는다(2026-11-04 PoC 확인).
 // 그래서 Worker 스레드 몫은 메인 몫 + 배수 × Worker 몫으로 보수적으로 어림하고, 원값과 섞지 않는다(seatmap/judge.mjs와 같은 규칙).
 // 망 흉내를 켠 회차는 좌석맵 파일이 압축되어 왔다는 전송 기록이 있어야 유효다(운영은 CDN이 압축해 보낸다. F-08-1-net 계획 §2.6).
+// 미리 받은 캐시(warm) 회차는 잰 구간에 데운 자원이 다시 닿지 않아야 유효다(F-08-1-preload 계획 §5.5, ADR-0446).
+// 캐시 칸이 없는 옛 기록과 cold는 예전 규칙 그대로다(옛 결과 파일을 다시 판정해도 뜻이 바뀌지 않는다).
 import { aggregateRuns, labVerdict } from '../lib/vitals.mjs';
 
 /** 5만 석(정본 K5·FE-T10의 규모) */
@@ -34,8 +36,23 @@ export function invalidReason(run) {
   if (!finite(v.inpMs) && !fastNoSample) return 'INP 표본이 없다';
   if (!finite(v.lcpMs) || v.lcpMs < 0) return 'LCP 표본이 없다';
   if (!finite(v.cls) || v.cls < 0) return 'CLS 표본이 없다';
+  // 캐시 조건(F-08-1-preload 계획 §5.5). 기존 규칙 뒤에 온다. 칸이 없는 옛 기록은 cold로 본다
+  const cache = run.cache ?? 'cold';
+  if (cache !== 'warm' && cache !== 'cold') return `캐시 조건 ${run.cache}을 모른다(PEAKET_LAB_CACHE는 warm 또는 cold다)`;
+  if (cache === 'warm') {
+    const warm = run.warm;
+    if (!warm || warm.complete !== true) return `미리 받기 기록이 없거나 불완전하다(미리 받기를 마친 warm 회차만 판정에 쓴다${warm?.reason ? `: ${warm.reason}` : ''})`;
+    if (Array.isArray(run.refetchedWarm) && run.refetchedWarm.length > 0) return `데운 자산을 망에서 다시 받았다: ${run.refetchedWarm.join(', ')}`;
+  }
   // 망 흉내를 켠 회차만 전송을 판정에 쓴다(끈 회차·network가 없는 옛 기록은 지금과 같다). F-08-1-net 계획 §2.6 '무효 규칙'
   if (run.network === true) {
+    // warm 회차는 잰 구간에 좌석맵 파일이 없는 것이 정상이라, 미리 받기 기록의 압축과 데운 좌석맵의 재전송을 본다
+    if (cache === 'warm') {
+      if (run.warm.layout === 'identity') return '망 흉내에서 미리 받은 좌석맵 파일이 압축 없이 왔다(운영은 CDN이 br·gzip으로 보낸다)';
+      const again = run.transfer?.layout;
+      if (again && typeof again === 'object') return '데운 좌석맵 파일을 망에서 다시 받았다(immutable 캐시가 적중하지 않았다)';
+      return null;
+    }
     const layout = run.transfer?.layout;
     if (!layout || typeof layout !== 'object') return '전송 기록이 없다(망 흉내 회차에 좌석맵 파일 전송 줄이 없다. 압축을 기록하지 않는 낡은 서버일 수 있다)';
     if (layout.encoding === 'identity') return '망 흉내에서 좌석맵 파일이 압축 없이 왔다(운영은 CDN이 br·gzip으로 보낸다)';
@@ -75,6 +92,99 @@ export function transferOf(entries) {
     assets.encodings[e.encoding]++;
   }
   return { layout, assets };
+}
+
+const isList = (e) => e !== null && typeof e === 'object' && e.kind === 'list';
+
+/**
+ * 미리 받기 창의 전송 줄에서 목록·좌석맵 파일·목록의 자산이 모두 받아졌는지 본다(F-08-1-preload 계획 §5.5).
+ * 목록이 없거나(`list`), 브라우저가 받은 목록이 서버 목록과 다르면(`listOk:false`), 좌석맵 파일이 없거나,
+ * 목록의 자산이 빠지면 무효다. 망 흉내 회차에서 좌석맵이 압축 없이 오면 운영(CDN)과 달라 무효다.
+ * 깨진 줄·모르는 kind는 버리고, `null`·비배열 기록은 빈 기록으로 본다.
+ * @param {object[] | null} entries 미리 받기 창의 전송 줄
+ * @param {string[]} assets 서버가 낸 목록
+ * @param {{network?: boolean, listOk?: boolean}} [o]
+ * @returns {{complete: boolean, reason?: string, list: boolean, layout: string | null, assets: {expected: string[], fetched: string[], missing: string[]}}}
+ */
+export function warmOf(entries, assets, { network = false, listOk = true } = {}) {
+  const expected = Array.isArray(assets) ? assets.filter((a) => typeof a === 'string') : [];
+  const lines = (Array.isArray(entries) ? entries : []).filter((e) => e !== null && typeof e === 'object');
+  const list = lines.some(isList);
+  let layout = null;
+  const fetchedKeys = new Set();
+  for (const e of lines) {
+    if (!isTransfer(e)) continue;
+    if (e.kind === 'layout') {
+      layout = e.encoding;
+      continue;
+    }
+    if (typeof e.key === 'string') fetchedKeys.add(e.key);
+  }
+  const fetched = expected.filter((a) => fetchedKeys.has(a));
+  const missing = expected.filter((a) => !fetchedKeys.has(a));
+  const result = { complete: false, list, layout, assets: { expected, fetched, missing } };
+  if (!list) return { ...result, reason: '미리 받기 목록을 받지 않았다' };
+  if (listOk === false) return { ...result, reason: '브라우저가 받은 미리 받기 목록이 서버가 낸 목록과 다르다' };
+  if (!layout) return { ...result, reason: '미리 받기에서 좌석맵 파일을 받지 않았다' };
+  if (missing.length > 0) return { ...result, reason: `미리 받기에서 자산 ${missing.length}개를 받지 못했다: ${missing.join(', ')}` };
+  if (network === true && layout === 'identity') return { ...result, reason: '미리 받기에서 좌석맵 파일이 압축 없이 왔다(운영은 CDN이 br·gzip으로 보낸다)' };
+  return { ...result, complete: true };
+}
+
+/**
+ * 잰 구간의 전송 줄 가운데 데운 목록의 자산을 다시 받은 열쇠를 낸다(F-08-1-preload 계획 §5.5).
+ * 좌석맵 파일은 목록에 없으므로 여기서 보지 않고 `run.transfer.layout`이 본다. 같은 열쇠는 한 번만 낸다.
+ * @param {object[] | null} entries 잰 구간의 전송 줄
+ * @param {string[] | null} warmedKeys 미리 받은 자산 열쇠
+ * @returns {string[]}
+ */
+export function refetchOf(entries, warmedKeys) {
+  const warmed = new Set(Array.isArray(warmedKeys) ? warmedKeys.filter((k) => typeof k === 'string') : []);
+  const out = [];
+  const seen = new Set();
+  for (const e of Array.isArray(entries) ? entries : []) {
+    if (e === null || typeof e !== 'object' || e.kind !== 'asset' || typeof e.key !== 'string') continue;
+    if (!warmed.has(e.key) || seen.has(e.key)) continue;
+    seen.add(e.key);
+    out.push(e.key);
+  }
+  return out;
+}
+
+/**
+ * 모드의 회차들에서 캐시 조건과 미리 받기 결과를 모은다(F-08-1-preload 계획 §5.6·§5.7).
+ * `official`은 조건만 뜻한다: 미리 받은 캐시(warm)이고 망 흉내를 켠 회차다(회차 수는 summarizeMode의 provisional이 본다).
+ * 캐시 칸이 없는 옛 기록은 cold다. 섞인 조건·모르는 조건은 조용히 한쪽으로 세지 않고 던진다.
+ * @param {object[]} runs
+ */
+export function preloadSummary(runs) {
+  if (!Array.isArray(runs)) throw new TypeError('회차 배열이 아니다');
+  const modes = new Set();
+  const layout = { br: 0, gzip: 0, identity: 0, none: 0 };
+  let list = 0;
+  let expected = 0;
+  let fetched = 0;
+  let official = runs.length > 0;
+  for (const r of runs) {
+    const cache = r?.cache ?? 'cold';
+    if (cache !== 'warm' && cache !== 'cold') throw new Error(`캐시 조건 ${r?.cache}을 모른다(PEAKET_LAB_CACHE는 warm 또는 cold다)`);
+    modes.add(cache);
+    if (cache !== 'warm') {
+      layout.none++;
+      continue;
+    }
+    const warm = r?.warm;
+    if (warm?.layout === 'br' || warm?.layout === 'gzip' || warm?.layout === 'identity') layout[warm.layout]++;
+    else layout.none++;
+    if (warm?.list === true) list++;
+    if (Array.isArray(warm?.assets?.expected)) expected += warm.assets.expected.length;
+    if (Array.isArray(warm?.assets?.fetched)) fetched += warm.assets.fetched.length;
+    if (r?.network !== true) official = false;
+  }
+  if (modes.size > 1) throw new Error(`캐시 조건이 섞였다(${[...modes].join(', ')})`);
+  const cache = [...modes][0] ?? null;
+  if (cache !== 'warm') official = false;
+  return { cache, official, layout, list, assets: { expected, fetched } };
 }
 
 /**
@@ -128,7 +238,9 @@ export function summarizeMode(runs, { mode, reps = 20 }) {
       heapMB: r?.heapMB,
     };
   });
-  return { ...aggregateRuns(prepared, { reps }), mode };
+  // 캐시 조건·미리 받기 결과를 모드 요약에 싣는다(F-08-1-preload 계획 §6.2). 섞인 조건은 여기서 던진다
+  const preload = preloadSummary(runs);
+  return { ...aggregateRuns(prepared, { reps }), mode, cache: preload.cache, official: preload.official, preload };
 }
 
 /** 한 모드의 요약과 FE-T10 판정 */

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { createSeatStreamMock } from '../../../apps/web/scripts/mock-api/stream.mjs';
 import { COMPRESSIBLE, fileIndex, keyOfUrl, pickEncoding, precompress } from '../lib/serve.mjs';
 import { SECTIONS, SEATS_PER_SECTION, fullSnapshot, sectionSnapshot, layoutFile } from './layout.mjs';
+import { PRELOAD_LIST_URL, WARM_PAGE_URL, seatPreloadAssets } from './preload.mjs';
 import { prepare } from './setup.mjs';
 
 const DIST = fileURLToPath(new URL('./dist/', import.meta.url));
@@ -32,6 +33,11 @@ const TYPES = {
 const JSON_TYPE = 'application/json; charset=utf-8';
 /** /__seats/log의 encoded에서 좌석맵 파일을 가리키는 열쇠 */
 const LAYOUT_KEY = 'layout';
+/** 캐시 머리글(F-08-1-preload 계획 §5.3). 정본: docs/frontend.md §2.5 캐시 표, docs/devops.md §6.6, ADR-0063 */
+const CACHE_IMMUTABLE = 'public, max-age=31536000, immutable';
+const CACHE_HTML = 'private, no-store';
+const CACHE_LIST = 'no-cache';
+const CACHE_NONE = 'no-store';
 
 /** 설정한 폴더 안의 경로만(CodeQL js/path-injection) */
 function within(root, p) {
@@ -52,6 +58,15 @@ const sizes = (p) => ({ identity: p.identity.length, br: p.br.length, gzip: p.gz
  */
 export async function startSeatsServer({ port, host = '127.0.0.1', dist, layoutBody, now = Date.now }) {
   const files = await fileIndex(dist);
+
+  // 미리 받기 목록은 귀를 열기 전에 만든다. 첫 화면 스크립트가 없으면 여기서 던져 서버를 남기지 않는다
+  // (빈 목록으로 조용히 빈 캐시를 재지 않는다. F-08-1-preload 계획 §5.2·§6.3)
+  const indexPath = files.get('/index.html');
+  if (!indexPath) throw new Error('dist/index.html이 없어 미리 받기 목록을 만들 수 없다');
+  const preload = seatPreloadAssets(await readFile(indexPath, 'utf8'));
+  const preloadBody = Buffer.from(JSON.stringify({ v: 1, assets: preload }));
+  /** 같은 출처의 빈 페이지. 스크립트가 없고 전송 줄을 남기지 않는다 */
+  const warmBody = Buffer.from('<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>미리 받기</title></head><body></body></html>');
 
   // 귀를 열기 전에 한 번만 압축한다(계획 §2.3). 요청 때는 고른 벌을 그대로 보낸다
   let compressions = 0;
@@ -75,15 +90,22 @@ export async function startSeatsServer({ port, host = '127.0.0.1', dist, layoutB
   /** 좌석 스트림 대역(같은 바이트·하위 프로토콜·닫힘 코드) */
   const stream = createSeatStreamMock({ now: () => now() });
 
-  const send = (res, status, type, body) => {
-    res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+  const send = (res, status, type, body, cache = CACHE_NONE) => {
+    res.writeHead(status, { 'content-type': type, 'cache-control': cache });
     res.end(body);
   };
   const json = (res, status, body) => send(res, status, JSON_TYPE, JSON.stringify(body));
+  /** 좌석맵 파일·/assets/* 해시 자산은 immutable, 좌석 화면 HTML만 private, no-store, 나머지는 캐시하지 않는다 */
+  const cacheControlFor = ({ kind, key, type }) => {
+    if (kind === 'layout') return CACHE_IMMUTABLE;
+    if (typeof key === 'string' && key.startsWith('/assets/')) return CACHE_IMMUTABLE;
+    if (typeof type === 'string' && type.startsWith('text/html')) return CACHE_HTML;
+    return CACHE_NONE;
+  };
 
   /** 전송 한 줄을 남기고 본문을 보낸다. content-length는 실제로 보낸(압축 뒤) 바이트 수다 */
   const deliver = (res, { kind, key, type, encoding, body, rawBytes, vary }) => {
-    const headers = { 'content-type': type, 'cache-control': 'no-store', 'content-length': body.length };
+    const headers = { 'content-type': type, 'cache-control': cacheControlFor({ kind, key, type }), 'content-length': body.length };
     if (vary) headers.vary = 'accept-encoding';
     if (encoding !== 'identity') headers['content-encoding'] = encoding;
     transfers.push({ at: now(), kind, key, encoding, bytes: body.length, rawBytes });
@@ -118,7 +140,8 @@ export async function startSeatsServer({ port, host = '127.0.0.1', dist, layoutB
     const u = new URL(req.url ?? '/', `http://${req.headers.host ?? `${host}:${port}`}`);
     try {
       if (req.method === 'GET' && u.pathname === '/__seats/log') {
-        return json(res, 200, { now: now(), layoutRequests, snapshots, stream: stream.log(), transfers, encoded, compressions });
+        // preload: 서버가 낸 미리 받기 목록. 낡은 서버에는 이 칸이 없어 랩이 큰 소리로 실패한다
+        return json(res, 200, { now: now(), layoutRequests, snapshots, stream: stream.log(), transfers, encoded, compressions, preload });
       }
       if (req.method === 'GET' && u.pathname === '/__seats/reset') {
         stream.control(new URLSearchParams({ op: 'reset' }));
@@ -139,6 +162,15 @@ export async function startSeatsServer({ port, host = '127.0.0.1', dist, layoutB
         if (code === null) return json(res, 400, { ok: false, error: 'bad-code' });
         return json(res, 200, stream.control(new URLSearchParams({ op: 'close', code: String(code) })));
       }
+
+      // 미리 받기 목록(제품 /_q/seat-preload.json의 대역). 목록 자체는 no-cache이고 전송 줄 kind:'list' 하나를 남긴다
+      if (req.method === 'GET' && u.pathname === PRELOAD_LIST_URL) {
+        transfers.push({ at: now(), kind: 'list', key: PRELOAD_LIST_URL, encoding: 'identity', bytes: preloadBody.length, rawBytes: preloadBody.length });
+        res.writeHead(200, { 'content-type': JSON_TYPE, 'cache-control': CACHE_LIST, 'content-length': preloadBody.length });
+        return res.end(preloadBody);
+      }
+      // 미리 받기를 하는 빈 페이지. 스크립트가 없고 전송 줄을 남기지 않는다(제어 응답과 같은 취급)
+      if (req.method === 'GET' && u.pathname === WARM_PAGE_URL) return send(res, 200, 'text/html; charset=utf-8', warmBody);
 
       const layoutMatch = /^\/v1\/events\/[^/]+\/seatmap-layouts\/\d+\.json$/.exec(u.pathname);
       if (req.method === 'GET' && layoutMatch) {

@@ -211,7 +211,7 @@
 | `tools/web-checks/seats/lab.spec.mjs` | 시험(고침) | 미리 받기 창·캐시 기록·보고·미달에도 끝까지. 이름이 `*.spec.*`이라 `tools/ci/roles-check.mjs`가 시험 파일로 본다. 시험 고침 커밋(`F081P-LABSPEC-1`)이 맡고 구현은 건드리지 않는다 |
 | `tools/web-checks/seats/page/main.ts` | 구현 | 좌석맵 패키지 `await import`(진입 JS와 분리) |
 | `tools/web-checks/seats/net-transfer.test.mjs` | 시험(기존 고침) | F081-16 ①의 `cache-control` 단언을 §5.3의 새 계약으로. ③의 전송 줄 수는 목록을 부르지 않으므로 그대로 |
-| `tools/web-checks/seats/vite.config.mjs` | 구현(필요할 때만) | 동적 가져오기가 한 묶음으로 인라인되면 랩 전용 `manualChunks`로 좌석맵 패키지를 가른다 |
+| `tools/web-checks/seats/vite.config.mjs` | 구현 | `base`를 `'/'`로 바꿔 미리 받기 목록 규칙(같은 출처 `/`로 시작)과 맞춘다. 동적 가져오기는 롤업이 `src-*.js`로 갈랐고 진입 `index-*.js`만 목록에 들어간다(`manualChunks` 불필요) |
 | `tools/web-checks/seats/lab-judge.test.mjs` | 시험(기존, 필요할 때만) | `summarizeMode`의 새 칸 때문에 기존 단언이 깨지면 최소한만 고친다. 새 캐시 시험은 `preload-lab.test.mjs`에 둔다 |
 
 - 제품 코드(`apps/`, `packages/seatmap/src`, queue-room)는 바꾸지 않는다. `seats/page/main.ts`는 검사 하네스다.
@@ -253,6 +253,19 @@
 | `node --test seats/net-transfer.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs` | 시험 18, 통과 17, 실패 1 | F081-16 ①(좌석맵 파일 캐시 머리글: 실제 `no-store`, 기대 `public, max-age=31536000, immutable`) 하나뿐이다. 구현이 §5.3의 머리글을 넣으면 초록불이 된다 |
 
 - ⑦·⑨가 구현 전에 초록불인 것은 정상이다. 이 두 시험은 고정 시험(`preload-lab.test.mjs`)이 **랩 원문**을 읽어 미리 받기 창·보고 꼴을 확인하므로, 그 원문을 시험 쪽 고침 커밋이 넣었기 때문이다. 나머지 ①~⑥·⑧은 구현이 맞춰야 한다(§15 `### 시험 고침`).
+
+**실행 결과(2026-12-11 20:45~21:00 KST, 구현 담당 `ses_d9b2fe36bffebLHBPB7vLi0nwb`, 시험 고정 `2cc1612dd` 위, Docker·kind·k6 없음)**
+
+| 명령(`tools/web-checks`) | 결과 | 까닭 한 줄 |
+| --- | --- | --- |
+| `node --test seats/preload-lab.test.mjs` | 시험 9, 통과 9, 실패 0 | `preload.mjs`·새 판정 함수·서버 캐시 계약·`page/main.ts` 동적 가져오기가 고정 시험 기대대로 맞았다. `lab.spec.mjs`는 시험 쪽 판을 그대로 썼다 |
+| `node --test seats/net-transfer.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs` | 시험 18, 통과 18, 실패 0 | F081-16 ①이 새 캐시 계약으로 통과하고, 기존 판정·설정은 그대로다 |
+| `pnpm test`(web-checks 전체) | 시험 195, 통과 195, 실패 0, 건너뜀 0 | 새 9개를 더한 전체가 초록불이다 |
+| `node --check seats/preload.mjs`·`server.mjs`·`lab-judge.mjs`·`lab.spec.mjs` | 통과 | 문법 오류 없음 |
+| `pnpm run seats`(S-T21·S-T31 ⑥, Chromium) | 3/3 통과(42.8초) | 동적 가져오기 뒤에도 좌석 화면이 같은 동작을 한다 |
+
+- 구현은 `backup/f081p-impl-024b2320`에서 `preload.mjs`(새)·`server.mjs`·`lab-judge.mjs`·`page/main.ts`·`vite.config.mjs` 다섯 파일만 다시 적용했다. `lab.spec.mjs`는 HEAD 판(`a6cf77cc…`)을 쓴다.
+- 브라우저 1회 확인 `⑩`·`⑪`은 구현 뒤 돌렸다. 결과는 §15 `### 구현`과 `## 구현`에 적었다. 둘 다 1회 값이며 공식 20회(T2)가 아니다.
 
 ## 10. 게이트
 
@@ -401,6 +414,13 @@
 
 - **구현이 다시 쌓을 것**: `backup/f081p-impl-024b2320`에서 `preload.mjs`(새)·`server.mjs`·`lab-judge.mjs`·`page/main.ts`·`vite.config.mjs`만 가져오고, `lab.spec.mjs`는 이 커밋의 판을 그대로 쓴다. `lab.spec.mjs`를 구현 커밋에 넣으면 roles-check가 다시 `[시험 파일]`로 막는다. 게이트 §10과 ⑩·⑪은 구현 뒤에 돈다.
 
+### 구현(재적용, 2026-12-11)
+
+- **구현 담당**: `opencode-f081p-impl`(`ses_d9b2fe36bffebLHBPB7vLi0nwb`, deepseek-v4.1-flash), 2026-12-11 20:45~21:05 KST. 시험 고정 `2cc1612dd` 위에서 `backup/f081p-impl-024b2320`의 다섯 파일만 다시 적용했다. `lab.spec.mjs`는 HEAD 판(`a6cf77cc…`)을 그대로 쓰고 구현 커밋에 넣지 않았다.
+- **게이트**: `preload-lab` 9/9, 전송·판정·설정 18/18, web-checks 전체 195/195(건너뜀 0), `pnpm run seats` 3/3(42.8초), 뿌리 lint 오류 0, doc-check 오류 0(경고 23), `git diff --check` 깨끗함. roles-check는 **통과**(묶음 1개·커밋 6개, 실패 0, `[시험 파일]` 없음). 기록 역할은 이 검사의 필수가 아니며 묶음 완성 절차 몫이다.
+- **브라우저 1회 확인(공식 아님)**: cold → 3/3(13.6초), worker/canvas 모두 `cache:'cold'`·`official:false`·`warm:null`·`transfer.layout` br 15,849B(원본 1,828,609B)·`refetchedWarm:[]`·`firstPaintMs` 1,491/1,259·`vitals.status:'ready'`·판정 `fail`. warm(마지막) → 3/3(15.3초), 모두 `cache:'warm'`·`official:true`·`warm.complete:true`(목록 받음·좌석맵 br·자산 1/1)·`transfer.layout:null`·`refetchedWarm:[]`·`firstPaintMs` 1,240/987·`vitals.status:'ready'`·`summary.n:1`·판정 `fail`. 둘 다 1회 값이며 T2도 FE-T10 판정도 아니다.
+- **TR-01**: `### 시험 이의`의 한 줄(null 허용·같은 열쇠 한 번)을 그대로 따랐고, 새 이의는 없다. 상세한 바뀐 것·게이트·1회 확인 값은 아래 `## 구현`에 있다.
+
 ### 시험 이의
 
 구현 담당이 채운다. 시험이 정본·계획과 어긋나 보이면 그 항목을 멈추고 여기에 적는다. 시험 담당이 시험에서 정한 것(계획이 모양을 정하지 않은 것. 바꾸려면 여기에 적는다):
@@ -415,6 +435,42 @@
 
 아직 이의 없음.
 
+## 구현
+
+구현 담당 `opencode-f081p-impl`(`ses_d9b2fe36bffebLHBPB7vLi0nwb`, deepseek-v4.1-flash)이 시험 재리뷰 `2cc1612dd` 위에서 2026-12-11 20:45~21:05 KST에 다시 적용했다. 시험 고침 `c82ae81a5`이 `lab.spec.mjs`를 시험 쪽으로 가져갔으므로, 구현은 `backup/f081p-impl-024b2320`의 다섯 파일만 쌓았다. 고정 시험(`preload-lab.test.mjs`·`net-transfer.test.mjs`)과 `lab.spec.mjs`는 고치지 않았다. Docker·kind·k6·공식 20회(T2)·측정 창은 쓰지 않았다.
+
+### 바뀐 것
+
+- `seats/preload.mjs`(새): `PRELOAD_LIST_URL`·`WARM_PAGE_URL`·`seatPreloadAssets`. 빌드한 `index.html`의 `<script src>`·`modulepreload`·`stylesheet`를 문서 차례대로 모아 같은 출처 `/` 경로·`..` 없음·`.js`/`.css`만 남기고 중복은 한 번만 담는다. 첫 화면 스크립트(.js)가 하나도 없으면 던진다. 의존 없는 순수 함수·상수만 둔다.
+- `seats/server.mjs`: 귀를 열기 전에 `index.html`에서 목록을 만들고, 비면 `listen` 전에 던진다(서버 누수 없음). `/_q/seat-preload.json`을 `no-cache`·`{v:1,assets}`로, `/__seats/warm`을 스크립트 없는 HTML·`no-store`·무전송 줄로 낸다. 좌석맵 파일·`/assets/*`는 `public, max-age=31536000, immutable`, 좌석 화면 HTML은 `private, no-store`, 목록은 `no-cache`, 스냅샷·제어·404는 `no-store`. `/__seats/log`에 `preload`를 더하고 목록 응답은 `kind:'list'` 한 줄을 남긴다. 목록은 `packs`·압축 횟수에 넣지 않아 F081-16 ②의 `compressions = 2×4`가 그대로다.
+- `seats/lab-judge.mjs`: `warmOf`·`refetchOf`·`preloadSummary`, `invalidReason`의 캐시 규칙(warm은 기존 `network` 전송 규칙 대신 미리 받기 기록의 압축과 데운 좌석맵 재전송을 본다), `summarizeMode`의 `cache`·`official`·`preload`. `cache`가 없거나 cold면 옛 규칙 그대로다(옛 결과 파일 재판정의 뜻이 바뀌지 않는다).
+- `seats/page/main.ts`: `createSeatMap`을 `await import('../../../../packages/seatmap/src/index')`로 늦게 싣는다. 정적 가져오기는 타입 `FromWorker`만 남는다. `new Worker(...)`는 그대로다.
+- `seats/vite.config.mjs`: `base`를 `'./'`에서 `'/'`로 바꿨다. 랩 서버가 뿌리(`/`)에서 내므로 목록 규칙(같은 출처 `/`로 시작)과 맞춘다. 빌드에서 좌석맵 패키지는 `src-*.js`(약 139KB)로 갈라져 진입 `index-*.js`(약 4.2KB)만 목록에 들어가고, Worker `worker-*.js`(약 142.6KB)도 목록에 없다.
+- `seats/lab.spec.mjs`는 바꾸지 않았다. 시험 고침 `c82ae81a5`의 판(시험 재리뷰 `2cc1612dd`가 고정, `a6cf77cc…`)을 그대로 쓴다. `// F081P warm` 창·회차 `cache`/`warm`/`refetchedWarm`·보고 줄은 그 판에 있다.
+
+### 게이트 결과
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test seats/preload-lab.test.mjs` | 시험 9, 통과 9, 실패 0 |
+| `node --test seats/net-transfer.test.mjs seats/lab-judge.test.mjs seats/configs.test.mjs` | 시험 18, 통과 18, 실패 0 |
+| `pnpm test`(web-checks 전체) | 시험 195, 통과 195, 실패 0, 건너뜀 0 |
+| `node --check`(preload·server·lab-judge·lab.spec) | 네 파일 통과 |
+| `pnpm run seats`(S-T21·S-T31 ⑥, Chromium) | 3/3 통과(42.8초) |
+| 뿌리 `pnpm lint` | exit 0(오류 0) |
+| 뿌리 ESLint(바뀐 파일) | 오류 0, 경고 1(`page/main.ts`는 뿌리 설정 범위 밖) |
+| `python -I -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 23, 통과 |
+| `git diff --check` | 깨끗함 |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` | **통과**: `묶음 F-08-1-preload: 코드 커밋 6개(plan 1·test 1·impl 1·review 2·review-fix 1)` → `통과: 묶음 1개, 커밋 6개`(exit 0). `[시험 파일]` 실패 없음 |
+
+### 브라우저 1회 확인(⑩·⑪, 공식 측정 아님)
+
+로컬 Playwright Chromium(ms-playwright `chromium-1248`)으로 돌렸다. 순서는 게이트 §10대로 cold를 먼저, warm을 마지막에 돌려 마지막 결과 파일이 warm으로 남는다.
+
+- **⑪ cold**: `PEAKET_LAB_CACHE=cold PEAKET_LAB_REPS=1 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab` → 3/3 통과(13.6초). `worker.json`·`canvas.json` 모두 `cache:'cold'`, `official:false`, `warm:null`, 잰 구간 `transfer.layout` 있음(br 15,849B/원본 1,828,609B), `refetchedWarm:[]`, `firstPaintMs` 1,491/1,259, `vitals.status:'ready'`, `summary.n:1`, 판정 `fail`(1회 값). `report.md`의 '캐시 조건: 빈 캐시(최악의 경우 참고, FE-T10 판정 아님)'를 확인했다.
+- **⑩ warm**: `PEAKET_LAB_CACHE=warm PEAKET_LAB_REPS=1 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab` → 3/3 통과(15.3초). `worker.json`·`canvas.json` 모두 `cache:'warm'`, `official:true`, `warm.complete:true`(목록 받음·좌석맵 br·자산 1/1), `transfer.layout:null`, `refetchedWarm:[]`, `firstPaintMs` 1,240/987, `vitals.status:'ready'`, `summary.n:1`, 판정 `fail`(1회 값). 잰 구간 전송은 worker 3줄·canvas 2줄 모두 br이고 목록에 없는 HTML·좌석맵 청크·Worker 스크립트다(데운 진입 JS는 다시 받지 않았다). `summary.json`은 `cache:'warm'`·`official:true`·미리 받기 자산 1/1·목록 1회, `report.md`는 '캐시 조건: 대기 중 미리 받은 캐시'·'미리 받기: … 자산 1/1'·'공식 조건: 그렇다'를 남겼다. 네 파일(`worker.json`·`canvas.json`·`summary.json`·`report.md`)이 있다.
+- 두 실행 모두 판정이 `fail`이지만 1회 확인은 '도구가 도는지·캐시에서 오는지·파일을 남기는지'만 본다(계획 §10). FE-T10 통과도 T2도 아니다. 1회 값을 2026-12-08의 1,525ms와 숫자로 견주지 않는다(도구 조건이 달라졌다).
+
 ## 16. 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -424,6 +480,7 @@
 | review | ses_d9b3de52dffeqkUSi1blXfe3G2 | deepseek-v4.1-flash | 2026-12-11T20:00+09:00 | 2026-12-11T20:15+09:00 |
 | test | ses_d9b1f2862ffeORZ2UNsRBv8EJ1 | deepseek-v4.1-flash | 2026-12-11T20:33+09:00 | 2026-12-11T20:45+09:00 |
 | review | ses_d9b3de52dffeqkUSi1blXfe3G2 | deepseek-v4.1-flash | 2026-12-11T20:37+09:00 | 2026-12-11T20:50+09:00 |
+| impl | ses_d9b2fe36bffebLHBPB7vLi0nwb | deepseek-v4.1-flash | 2026-12-11T20:45+09:00 | 2026-12-11T21:05+09:00 |
 
 - 계획·시험·시험 리뷰·구현·기록만 한다. B등급이라 구현 뒤 코드 리뷰는 하지 않는다(ADR-0372). 기록 R·`BUILD_ORDER`·장부·다음 트레인은 기록 담당·감독 몫이다.
 - 마지막 `test` 줄은 시험 고침(`Role: review-fix`, `Fix-By: test`, `Finding: F081P-LABSPEC-1`) 세션이다. 담당 표에는 acting 역할인 `test`로 적는다(`tools/ci/roles-check.mjs`의 `TABLE_ROLES`가 `review-fix` 줄을 받지 않는다). `lab.spec.mjs`를 구현 커밋에서 시험 쪽으로 옮겼고, 시험 재리뷰가 시험을 고정했다(§15 `### 시험 고침`·`### 시험 재리뷰`).
