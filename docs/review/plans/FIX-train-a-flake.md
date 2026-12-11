@@ -200,14 +200,27 @@ test('V-T40 집중(상한·재시작): 상한이 찬 send를 미룬 접수는 �
 | V-T40 하네스 경로 | `blockedSend`가 `next_attempt_at`을 지금으로 둔 채 끝난다 | 3.3, `system.ts` 1191~1207줄 읽음 |
 | 로컬 Docker 실행 | 하지 않음(계획 담당) | V-T40 재현·새 시험은 시험 담당이 채운다 |
 
-시험 담당이 채울 것:
+### 시험 담당 실행 결과(2026-12-11)
 
-| 검사 | 기대 |
-| --- | --- |
-| `FIXF ①` | 위조가 실제와 같아지는 토큰 한 쌍을 찾아 결함을 보인다 |
-| `FIXF ④` 기준 트리 | 새 집중 시험이 `pay.2,1 FAILED ≠ ACCEPTED`로 실패한다 |
-| `FIXF ⑤` 기준 트리 | 시드 재현이 CI attempt 1과 같은 문구로 실패한다 |
-| `FIXF ④~⑥` 고친 트리 | 표의 기대대로 통과한다 |
+- **환경**: 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-fix-train-a-flake`(머리 `51f5cd4e8`), Node 24.18.0·pnpm 12.16.0. 워크트리의 `node_modules`가 부분 설치라 `pnpm install --frozen-lockfile` 뒤 `pnpm exec turbo run build --filter=@peaket/core-svc^... --filter=@peaket/purchase-svc^...`(8/8 성공)를 먼저 돌렸다. Docker는 공용 잠금 `docker-2`를 잡아 썼고 끝난 뒤 놓았다(`docker`는 demo가 쥔 채 그대로).
+- **명령 주의**: Vitest `-t`는 정규식이다. 계획 §6의 `-t "V-T40 집중(상한·재시작)"`처럼 괄호를 그대로 쓰면 그룹으로 읽혀 0개가 선택되고, Vitest는 실패가 아니라 **52 skipped·exit 0**을 낸다(아래 시험 이의 TO-2). 실제 실행은 괄호를 뺀 `-t "상한·재시작"`과 `-t "무작위 명령 순서\(payment_proposed: 주문 2·시도 1\)"`를 썼고, 매회 `Tests` 줄의 `1 passed`를 확인했다. N-T20은 `-t "N-T20 ②"`. PowerShell 5.1에서 `pnpm.cmd`를 거치면 한글 인자가 깨져 `node node_modules/vitest/vitest.mjs`를 직접 불렀다.
+
+| ID | 결과 | 실제 실행·근거 |
+| --- | --- | --- |
+| `FIXF ①` | 결함 확인 | 스크래치 `node -e`(커밋 안 함). 고정 키로 UUID 1,622개를 돌려 옛 `slice(0,-2)+'AA'`가 실제 토큰과 **문자열까지 같아진 3건**을 봤다(예 `f62f2595-36c7-4e06-bb27-2a699362427e`, 토큰 끝 `dUAA`). 같은 키로 바이트 뒤집기는 20,000개 모두 달랐다(문자열 0·디코드 바이트 0). |
+| `FIXF ②` | 20/20 통과 | `node node_modules/vitest/vitest.mjs run test/fan-notify-http.test.ts -t "N-T20 ②"` 20회. 매회 `Tests`가 `1 passed`(7 skipped, 총 8), exit 0. |
+| `FIXF ③` | 3/3 파일 통과 | 같은 파일 전체 3회. 매회 `Test Files 1 passed (1)`, `Tests 8 passed (8)`(예 12.85s). |
+| `FIXF ④` 기준(고치기 전) | 예상대로 1건 실패 | 하네스 고침을 되돌린 트리에서 새 시험 1건 실패. `명세 다음 상태와 다름: pay.2,1 운영 "FAILED" ≠ 명세 "ACCEPTED" [걸음 13: … restart()]`, `Tests`가 `1 failed`(51 skipped, 총 52). |
+| `FIXF ④` 고친 뒤 | 1/1 통과 | `-t "상한·재시작"`: `Tests`가 `1 passed`(51 skipped, 총 52), 48.66s. 재시작 뒤 `['UNKNOWN','ACCEPTED']`, 이어 `expireCommand` 뒤 `FAILED` 단언 통과. |
+| `FIXF ⑤` 기준(고치기 전) | CI attempt 1과 같은 꼴로 1건 실패 | `MBT_RUNS=1 MBT_SEED=-1539867928 MBT_PATH="5:4:2:9:20:21" MBT_NO_SHRINK=1`. `Property failed after 1 tests`, `{ seed: -1539867928, path: "5:4:2:9:20:21", endOnFailure: true }`, `pay.2,1 운영 "FAILED" ≠ 명세 "ACCEPTED" [걸음 15: … restart()]`. |
+| `FIXF ⑤` 고친 뒤 | 10/10 통과 | 같은 시드·경로·`MBT_RUNS=1` 10회. 매회 `Tests`가 `1 passed`(51 skipped, 총 52), exit 0. |
+| `FIXF ⑥` 고친 뒤 | 2/2 파일 통과 | 전체 파일 2회. 매회 `Test Files 1 passed (1)`, `Tests 52 passed (52)`(369.43s·327.70s). **새 집중 시험이 52번째**다. |
+| `FIXF ⑦` | 통과 | `turbo run typecheck --filter=@peaket/core-svc --filter=@peaket/purchase-svc`: 14/14 성공(캐시 12). `pnpm lint`: exit 0, eslint 출력 없음. `python -I -X utf8 tools/doc-check/check_all.py`: 오류 0·경고 23(기존) → 통과. |
+| `FIXF ⑧` | 다음 열차에서 확인 | 이 가지에서는 돌리지 않는다. 다음 결합 열차의 `node / node`가 마지막 게이트다. |
+
+- **§4.3 판정**: 시드 재현은 계획의 진단과 일치했다. 고치기 전 트리에서 `blockedSend` 뒤 `payment_confirm_job.next_attempt_at <= now()`가 참(때가 됨)이었고, `deadlinePasses(2)` 뒤 `restart`가 그 접수를 `payment.status = 'FAILED', failure_category = 'EXPIRED'`로 끝냈다(같은 하네스 경로를 고정 순서로 재현한 스크래치 시험, 커밋 안 함). 실패 자리는 `restart` 걸음이었고 `move`·`send`·`blockedSend`가 아니었다. 고친 뒤 같은 시드는 10/10 통과했다. B급 재계획 조건에 걸리지 않았다.
+- **Docker**: `bash D:/ticketpass-locks/lock.sh take docker lane-fix-train-a-flake`로 `docker-2`를 잡고(2026-12-11 17:53:07) V-T40 시험을 모두 끝낸 뒤 `drop`으로 놓았다. demo의 `docker` 잠금은 건드리지 않았다.
+- `git diff --check` 이상 없음.
 
 ## 9. 리뷰
 
@@ -222,6 +235,18 @@ test('V-T40 집중(상한·재시작): 상한이 찬 send를 미룬 접수는 �
 ### 시험 리뷰
 
 (시험 리뷰 담당이 채운다. 볼 것: N-T20의 위조가 정말 다른 바이트인지, V-T40 하네스 고침이 `blockedSend`의 기존 단언을 약화하지 않았는지, 새 집중 시험이 고치기 전에 실패하고 고친 뒤에 통과하는지, 시험 이름·ID·52시험 구성, `retry`·`skip`/`only`·고정 대기 없음.)
+
+## 시험 이의
+
+### TO-1 시험 담당: 계획 §3.2의 '끝 두 글자 A + (A·Q·g·w)'는 실제 충돌 조건보다 넓다
+
+- **관찰**: base64url 마지막 글자는 2비트만 뜻이 있고 나머지 4비트는 버려진다. 실제 토큰 끝 두 글자가 `AA`일 때(마지막 MAC 바이트 `0x00`)만 옛 `good.slice(0,-2)+'AA'`가 문자열까지 같아진다. `AQ`·`Ag`·`Aw`는 바이트 1·2·3이라 `AA`(0)와 다른 바이트로 풀린다. 스크래치에서 충돌 3건은 모두 끝이 `AA`였고, `A`+(`Q`·`g`·`w`) 꼴의 충돌은 1,622개 가운데 없었다(문자열·디코드 바이트 모두).
+- **판정**: 고침(마지막 MAC 바이트 뒤집기)과 시험 판정에는 영향이 없다. §3.2의 원인 문장만 실제 조건보다 넓게 적혀 있다. §5.1의 주석과 시험은 그대로 두면 되고, 기록 담당이 §3.2를 인용할 때는 이 줄을 함께 본다.
+
+### TO-2 시험 담당: 계획 §6의 `-t` 명령은 괄호 때문에 0개를 고른다
+
+- **관찰**: Vitest `-t`는 정규식이다. `-t "V-T40 집중(상한·재시작)"`은 괄호를 그룹으로 읽어 실제 이름 `V-T40 집중(상한·재시작): …`과 맞지 않는다. 이때 Vitest는 실패가 아니라 **52 skipped, exit 0**을 낸다(시험 담당이 처음 받은 결과). `-t "V-T40 모델 기반 무작위 명령 순서(payment_proposed: 주문 2·시도 1)"`도 같은 이유로 0개다.
+- **대신**: 괄호를 뺀 `-t "상한·재시작"`과 `-t "무작위 명령 순서\(payment_proposed: 주문 2·시도 1\)"`를 썼고, 모든 반복에서 `Tests` 줄의 `1 passed`를 확인했다. 검증 담당이 §6 명령을 그대로 쓸 때는 `Tests 1 passed`를 반드시 확인한다(0개 실행이 초록불처럼 보인다).
 
 ## 10. 검증
 
@@ -245,6 +270,7 @@ test('V-T40 집중(상한·재시작): 상한이 찬 send를 미룬 접수는 �
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9bd12cb6ffeBiq3JUSmKwKDVH | deepseek-v4.1-flash | 2026-12-11T16:55:00+09:00 | 2026-12-11T17:30:00+09:00 |
+| test | ses_d9bbf33c5ffeLzRFCefYn6ID3K | deepseek-v4.1-flash | 2026-12-11T17:37:00+09:00 | 2026-12-11T18:40:00+09:00 |
 
 ## 감독에게
 

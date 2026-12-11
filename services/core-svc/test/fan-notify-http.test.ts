@@ -236,7 +236,14 @@ describe('N-T20 한 번 누름 수신 거부', () => {
     await post(account, eventId, { kind: 'OPEN' });
     const row = [...store.subscriptions.values()].find((s) => s.accountId === account && s.eventId === eventId && s.kind === 'OPEN')!;
     const good = optOutTokenFor(row.id, OPTOUT_KEY);
-    const forged = `${good.slice(0, -2)}AA`;
+    // 위조 토큰은 실제 토큰과 반드시 다른 바이트여야 한다. 끝 두 글자를 'AA'로 바꾸면
+    // base64url 마지막 글자의 남는 비트 때문에 실제 토큰과 같은 바이트로 풀릴 수 있다(약 1/256, CI 48704404986).
+    const raw = Buffer.from(good, 'base64url');
+    const forgedRaw = Buffer.from(raw);
+    forgedRaw[forgedRaw.length - 1] = forgedRaw[forgedRaw.length - 1]! ^ 0x01;
+    const forged = forgedRaw.toString('base64url');
+    expect(forged).not.toBe(good);
+    expect(Buffer.from(forged, 'base64url').equals(raw)).toBe(false);
 
     expect((await optOut(forged)).statusCode).toBe(200);
     expect((await optOut('not-a-token')).statusCode).toBe(200);

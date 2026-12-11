@@ -685,6 +685,18 @@ test('V-T40 집중(상한): 채널 동시 호출 상한(1)이 찬 동안 다른 
   });
 }, 60_000);
 
+test('V-T40 집중(상한·재시작): 상한이 찬 send를 미룬 접수는 기한이 지나고 재시작해도 접수 그대로이고, 실행기가 때가 되면 T11로 끝낸다(코드 리뷰)', async () => {
+  const s = await make(PROPOSED, { bulkhead: 1 });
+  await using(s, async () => {
+    await run(s, [...upToSent(1), { a: 'newAttempt', o: 2 }, { a: 'auth', o: 2, k: 1 }, { a: 'accept', o: 2, k: 1 }, { a: 'reserve', o: 2, c: 'RESERVED' }, { a: 'command', o: 2 }]);
+    await s.blockedSend(2, 1);
+    await run(s, [{ a: 'deadlinePasses', o: 2 }, { a: 'restart' }]);
+    expect([s.obs.pay['1,1'], s.obs.pay['2,1']]).toEqual(['UNKNOWN', 'ACCEPTED']);
+    await run(s, [{ a: 'expireCommand', o: 2, p: 1 }]);
+    expect(s.obs.pay['2,1']).toBe('FAILED');
+  });
+}, 60_000);
+
 test('V-T40 집중(임대): 옛 파드가 승인 명령을 잡은 채 멈춘 사이 새 실행기가 넘겨받아 보내면, 옛 파드의 늦은 쓰기(보냄 표시·다시 미룸·놓기·지우기)는 모두 임대 소유자 조건에 막힌다(코드 리뷰 M8)', async () => {
   const s = await make(ONE);
   await using(s, async () => {

@@ -1203,6 +1203,11 @@ export class PaymentSystem {
       const job = await this.payment.pool.query<{ n: number }>('select count(*)::int as n from payment_confirm_job where payment_id = $1', [id]);
       if (job.rows[0]!.n !== 1) this.#violate(`상한 찬 send(${o}, ${p}): 승인 작업 행이 남지 않았다`);
       if (this.#proxies.get(p)!.isWaiting(ids.orderId)) this.#violate(`상한 찬 send(${o}, ${p}): 상한이 찼는데 결제사에 보냈다`);
+      // 모델의 send 걸음은 작업 행의 때를 바꾸지 않는다. 상한이 찬 send는 행을 때가 되게 해 실행기를 돌려 보지만,
+      // 그대로 두면 뒤의 deadlinePasses 뒤 restart의 틱이 기한 지난 접수를 T11(expireCommand)로 실패시켜
+      // 명세의 restart(SENT → UNKNOWN)와 다른 상태가 된다. 확인 뒤에는 다시 먼 때로 돌려, 때를 바꾸는 일은
+      // send·expireCommand 걸음만 하게 한다(CI 48704404986, seed -1539867928).
+      await this.payment.pool.query('update payment_confirm_job set next_attempt_at = $2 where payment_id = $1', [id, new Date(this.clock.now() + FAR_MS)]);
     });
   }
 
