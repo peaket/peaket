@@ -225,6 +225,17 @@ node --test --test-reporter=tap tools/ci/ci-node-timeout.test.mjs
 
 - 구현 담당이 `.github/workflows/ci-node.yml`을 계획 §4.1대로 고치면 `FIXNT ①`은 3/3이 되어야 한다. 실제 값은 구현 커밋 뒤 이 표의 마지막 칸에 더한다.
 
+**구현 담당 실측(2026-12-11T21:22+09:00, 구현 커밋 직전 작업 트리, Node 24.18.0):**
+
+```text
+node --test --test-reporter=tap tools/ci/ci-node-timeout.test.mjs
+# tests 3
+# pass 3
+# fail 0
+```
+
+- `ⓐ` 통과(정수 `120`), `ⓑ` 통과(`120 ≤ 180`), `ⓒ` 통과(4줄 주석에 여섯 낱말). 기준선의 빨강 둘이 초록으로 바뀌었고, 시험 파일은 고치지 않았다.
+
 ## 7. 게이트
 
 저장소 뿌리에서 실행한다. Windows PowerShell에서는 `pnpm` 대신 `corepack pnpm`을 쓴다.
@@ -330,6 +341,7 @@ node --test --test-reporter=tap tools/ci/ci-node-timeout.test.mjs
 - **C1(비차단, 시험 결함)**: ⓒ의 `timeoutWithComment()`는 **파일 전체**에서 4칸 `timeout-minutes` 줄이 정확히 하나라고 가정한다. 지금은 잡이 `node` 하나뿐이라 그 줄이 곧 node 잡의 줄이지만, 이 묶음에서 잡을 나누거나 다른 잡에 잡 수준 상한을 더하면 node 잡 주석이 맞아도 ⓒ가 "줄이 하나가 아니다"로 빨강이 된다. 이번 구현은 잡을 나누지 않으므로 진행에 지장이 없다. 나중에 §8.4의 병렬 잡 분할을 할 때는 시험 담당이 이 함수를 `jobs.node` 블록 안으로 좁힌 뒤 구현한다(이 리뷰는 시험을 고치지 않는다).
 - **C2(구현 제약)**: 계획 §4.1대로 주석 네 줄을 `timeout-minutes: 120` 바로 위에 빈 줄 없이 4칸 들여쓰기로 붙이고, 여섯 낱말을 유지한다.
 - **C3(구현 제약)**: 값을 따옴표 없는 정수 `120`으로 쓴다. `'120'`(글자)은 ⓐ(`'120' !== 120`)와 ⓑ(`Number.isInteger` 거짓)가 빨강이다.
+- **구현 확인(2026-12-11T21:22+09:00)**: C1 — 잡을 나누지 않아 4칸 `timeout-minutes` 줄이 하나 그대로이고 시험 파일도 고치지 않았다. C2 — 네 줄 주석을 `timeout-minutes: 120` 바로 위에 빈 줄 없이 4칸으로 붙였고 여섯 낱말을 유지했다. C3 — 값을 따옴표 없는 정수 `120`으로 썼다.
 
 **구현 담당에게:** C1~C3만 지키면 계획 §4.1·§4.3 그대로 진행해도 된다. `tools/ci/ci-node-timeout.test.mjs`는 고치지 않는다. 구현 커밋 뒤 `node --test tools/ci/ci-node-timeout.test.mjs`가 3/3인지 확인해 §6의 구현 칸을 채운다.
 
@@ -339,6 +351,29 @@ node --test --test-reporter=tap tools/ci/ci-node-timeout.test.mjs
 - `ⓒ`가 주석의 낱말을 요구하므로, 구현 담당이 문구를 다시 써도 2026-12-11·취소·60분·72분·여유·통합은 남긴다. 이는 숫자만 바꾸고 까닭을 잃는 일을 막기 위한 의도된 고정이다. 문구를 바꿔야 할 이유가 있으면 구현을 멈추고 `## 시험 이의`에 적는다.
 - `ⓑ`는 기준선(60)에서도 통과한다. 기준선의 빨강은 `ⓐ`·`ⓒ`가 만든다. 세 검사를 한 파일에 두는 이유는 값·상한·까닭을 한자리에서 보기 위해서다.
 
+## 구현
+
+구현 담당(ses_d9af3c686ffeHTD4bYV3Z4VWUA, deepseek-v4.1-flash)이 2026-12-11T21:20~21:33+09:00에 했다. 시험 파일 `tools/ci/ci-node-timeout.test.mjs`·제품 코드·시험 선택 규칙(`--affected`·통합 단계 목록)은 고치지 않았다.
+
+### 바꾼 것
+
+- `.github/workflows/ci-node.yml:28-32`: `timeout-minutes: 60`을 따옴표 없는 정수 **120**으로 올리고, 바로 위에 4칸 들여쓰기 주석 네 줄을 빈 줄 없이 붙였다(계획 §4.1). 주석은 2026-12-04의 45분→60분 이력을 첫 줄에 남기고, 2026-12-11 실행 48762362265가 60분 상한(60분 18초)에 취소된 것, 전체 범위(`js_all`) 실행이 통합 시험 20개를 모두 돌면 약 72분인 것, 120분은 그 72분에 여유 48분을 더한 값이며 120분을 넘겨야 하면 상한을 더 올리지 않고 통합 시험을 병렬 잡으로 나눈다는 것을 적는다.
+- `docs/devops.md:188` `ci-node.yml` 행: §4.3의 한 문장을 서비스·패키지·앱 경로 칸 앞에 더했다. 옛 기록(2026-12-04의 60분 서술)은 그대로다.
+- C1 — 잡을 나누지 않아 `ci-node.yml`의 4칸 `timeout-minutes` 줄은 여전히 하나이고 시험 파일은 고치지 않았다. C2 — 네 줄 주석을 `timeout-minutes: 120` 바로 위에 4칸으로 붙였고 여섯 낱말을 유지했다. C3 — 값을 따옴표 없는 정수 `120`으로 썼다.
+
+### 돌린 것
+
+| 명령 | 결과 |
+| --- | --- |
+| `node --test --test-reporter=tap tools/ci/ci-node-timeout.test.mjs` | **3/3 통과**(`FIXNT ① ⓐ·ⓑ·ⓒ`, 0 실패·0 건너뜀) |
+| `node --test tools/ci/ci-node-int-steps.test.mjs tools/ci/brief.test.mjs tools/ci/changes.test.mjs` | **67/67 통과**(0 실패·0 건너뜀) |
+| `node tools/ci/check-workflows.mjs` | **통과: 워크플로 26개**(규칙 6 '잡마다 `timeout-minutes`' 유지) |
+| `python -I -X utf8 tools/doc-check/check_all.py` | **오류 0, 경고 23**(모두 기존 경고) |
+| `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` | 구현 커밋 전에는 `[구성] FIX-ci-node-timeout - 코드 묶음에 impl 커밋이 없다`로 실패(예상). 구현 커밋 뒤 **통과: 묶음 1개, 커밋 4개**(plan 1·test 1·impl 1·review 1, record 0) — 남은 역할은 기록뿐이다 |
+| `git diff --check` | 0(공백 오류 없음) |
+
+- **다음 CI가 최종 증거다.** 이 구현은 다음 결합 열차의 `node / node`가 20개 통합 시험을 모두 끝내고 약 72분(120분 미만)에 초록인지로 증명된다. 로컬에서 통합 시험·CI는 돌리지 않았다(계획 §8.1).
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -346,6 +381,7 @@ node --test --test-reporter=tap tools/ci/ci-node-timeout.test.mjs
 | plan | ses_d9b18ae98ffeDrlMM7VIpSfRdR | deepseek-v4.1-flash | 2026-12-11T20:34+09:00 | 2026-12-11T21:05+09:00 |
 | test | ses_d9b07dd44ffeGvD6nfGXIJB0Ag | deepseek-v4.1-flash | 2026-12-11T20:56+09:00 | 2026-12-11T21:08+09:00 |
 | review | ses_d9afed4a7ffe4QntUI1qaqpqff | deepseek-v4.1-flash | 2026-12-11T21:09+09:00 | 2026-12-11T21:19+09:00 |
+| impl | ses_d9af3c686ffeHTD4bYV3Z4VWUA | deepseek-v4.1-flash | 2026-12-11T21:20+09:00 | 2026-12-11T21:33+09:00 |
 
 - 뒤 역할(test·review·impl·record)은 자기 커밋에서 이 표에 자기 줄을 더한다.
 
