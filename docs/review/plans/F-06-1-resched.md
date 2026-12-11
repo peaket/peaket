@@ -85,3 +85,13 @@ node tools/ci/records.mjs --check && node tools/ci/roles-check.mjs
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d99df1da2ffeGRUU03Dh6SKfD7 | deepseek-v4.1-flash | 2026-12-12T02:22:48+09:00 | 2026-12-12T02:22:48+09:00 |
+| test | ses_d99c491e1ffeKXWpZiVTwTzzeP | deepseek-v4.1-flash | 2026-12-12T02:52:20+09:00 | 2026-12-12T02:52:20+09:00 |
+| review | ses_d99c38bf8ffepmD293R2kn20kn | deepseek-v4.1-flash | 2026-12-12T02:52:53+09:00 | 2026-12-12T02:52:53+09:00 |
+
+## 리뷰
+
+- **RV-01(설계)**: 중복 키 꼬리표를 연기된 회차에만 붙여 `SCHEDULED` 키를 바꾸지 않았다. 배포 직후 보내지 않은 예약 안내가 새 키로 다시 적재되는 일이 없다(ADR-0451 결정 2).
+- **RV-02(경계)**: 새 시작 시각이 `now+28시간` 밖이면 그 시각이 창에 들어온 뒤에야 작업이 생긴다. 기존 `SCHEDULED`와 같은 창 규칙이고, 이미 지난 시각이면 만들지 않는다.
+- **RV-03(가드)**: `status === 'POSTPONED'` 무조건 거절을 빼고 `starts_at === expires_at` 비교로 바꿨다. 옛 일정 작업은 계속 `EXPIRED`·`wallet-event-changed`이고 새 일정 작업만 발송된다. 재시도에서 슬롯 비교를 건너뛰는 기존 규칙(D1)도 그대로다.
+- **RV-04(시험)**: 연기 회차 13/13. 기존 "연기되면 EXPIRED·wallet-event-changed" 시험이 그대로 통과해 옛 작업 거절이 보존됐고, 새 시험은 기준 트리에서 생산자가 0을 만들어 빨강이다.
+- **RV-05(통과)**: core-svc typecheck 0, doc-check 0, records·roles-check 통과. 시험을 고정한다.
