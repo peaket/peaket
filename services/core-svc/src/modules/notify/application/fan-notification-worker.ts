@@ -57,6 +57,8 @@ import {
   type VapidConfig,
 } from '../domain/fan-notify-ports.js';
 import type { NotificationDeliveryRecord, NotificationJob, NotificationSubscription, NotifyCsCaseJob } from '../domain/fan-notify-records.js';
+import { notificationInboxRecordForJob } from '../domain/notification-inbox.js';
+import type { NotificationInboxWriter } from '../domain/notification-inbox-ports.js';
 import type { WalletReminderGuard } from '../domain/wallet-reminder.js';
 import { encryptWebPush, pushTopic, pushTtlUrgency, vapidAuthorization } from '../domain/push-crypto.js';
 import { renderBookingConfirmed, resolveBookingLocale } from '../templates/booking-confirmed/index.js';
@@ -90,6 +92,11 @@ export interface FanNotificationWorkerDeps {
   readonly smsFallback?: Pick<NotificationIntake, 'smsFallback'>;
   /** F-06-1-wallet 발송 직전 재확인(ADR-0438 결정 7). `WALLET_OPEN_REMINDER`에만 부른다 */
   readonly walletReminderGuard?: WalletReminderGuard;
+  /**
+   * F-06-1-D4 알림함 쓰기(notify §4.11·§4.15). 시각을 미리 잡은 안내는 적재할 때 행을 만들지 않고,
+   * 이 워커가 사전 검사를 통과한 첫 발송 시도에 한 행을 만든다. 운영은 core_notify 연결이어야 한다.
+   */
+  readonly inbox?: NotificationInboxWriter;
   readonly log?: (line: Record<string, unknown>) => void;
 }
 
@@ -305,6 +312,10 @@ export class FanNotificationWorker {
       }
     }
 
+    // 첫 발송 시도: 여기까지 온 알림만 알림함 행을 만든다(가드·억제 거절은 위에서 끝나 행이 남지 않는다).
+    // 즉시 알림은 인테이크가 같은 트랜잭션에 이미 넣었고, 같은 논리 키라 이 호출은 아무것도 하지 않는다.
+    await this.#ensureInbox(job, now);
+
     if (job.channel === 'EMAIL') return this.#email(job, now, subscription, out, notice);
     if (job.channel === 'WEB_PUSH') {
       await this.#webPush(job, now, out);
@@ -314,6 +325,17 @@ export class FanNotificationWorker {
     if (job.channel === 'ALIMTALK') return this.#alimtalk(job, now, out, notice);
     await this.#terminate(job, now, 'DEAD', null, out, 'dead');
     return undefined;
+  }
+
+  /**
+   * F-06-1-D4: 예약 안내의 알림함 행을 첫 발송 시도 시각으로 만든다. 재시도에서도 부른다.
+   * 이미 행이 있으면 (account_id, logical_key) 유일 제약과 onConflictDoNothing이 중복을 막는다.
+   * 실패하면 던져 #run의 catch가 이 시도를 실패로 세고 작업은 다음 바퀴에 다시 집힌다.
+   */
+  async #ensureInbox(job: NotificationJob, now: Date): Promise<void> {
+    if (!this.d.inbox) return;
+    const record = notificationInboxRecordForJob(job, uuidv7(this.d.clock), now);
+    if (record) await this.d.inbox.insert(record);
   }
 
   async #email(job: NotificationJob, now: Date, subscription: NotificationSubscription | undefined, out: WorkerResult, notice?: BookingNoticeView): Promise<JobOutcome> {

@@ -533,9 +533,11 @@ export class NotificationIntake {
       // 신청 알림 문안은 부르는 쪽이 정한다. 비어 있으면 조용히 보내지 않는다
       throw new FanNotifyProblem('INVALID', '신청 알림에는 문안이 필요합니다');
     }
-    // 대표 작업과 알림함 한 행을 같은 트랜잭션에 쓴다. SMS 대체·흡수 계정 통지는 대표 작업이 아니므로 작업만 쓴다
+    // 대표 작업과 알림함 한 행을 같은 트랜잭션에 쓴다. SMS 대체·흡수 계정 통지는 대표 작업이 아니므로 작업만 쓴다.
+    // 시각을 미리 잡은 안내는 워커가 첫 시도에 행을 만든다(notify §4.11·§4.15, F-06-1-D4). 즉시 알림은 같은 트랜잭션을 지킨다.
     const writer = this.d.jobWriter;
-    const inbox = writer ? notificationInboxRecordForJob(job, uuidv7(this.d.clock)) : null;
+    const scheduled = job.nextAttemptAt.getTime() > now.getTime();
+    const inbox = writer && !scheduled ? notificationInboxRecordForJob(job, uuidv7(this.d.clock)) : null;
     const r = writer && inbox ? await writer.enqueueWithInbox(job, inbox, now) : await this.d.store.enqueue(job, now);
     return r.created ? 'created' : 'duplicate';
   }

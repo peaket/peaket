@@ -246,8 +246,10 @@ export function notificationInboxLogicalKeyFromDedupKey(dedupKey: string): strin
  * 대표 작업 하나를 알림함 행으로 옮긴다. 이메일·푸시·문자 팬아웃은 같은 논리 키를 쓰므로
  * 첫 작업만 넣고 나머지는 (account_id, logical_key) 유일 제약이 걸러 낸다.
  * SMS 대체 작업과 흡수 계정 완료 통지는 넣지 않는다(대표 작업이 이미 있거나 읽을 계정이 없다).
+ * `createdAt`은 행을 만든 때다. 예약 안내는 워커가 첫 시도 시각을 넘기고, 적재와 같은 순간에
+ * 행을 만드는 즉시 알림은 기본값(작업의 적재 시각)을 쓴다(notify §4.11, F-06-1-D4).
  */
-export function notificationInboxRecordForJob(job: NotificationJob, id: string): NotificationInboxRecord | null {
+export function notificationInboxRecordForJob(job: NotificationJob, id: string, createdAt: Date = job.createdAt): NotificationInboxRecord | null {
   if (isSmsFallbackJob(job.dedupKey) || SKIP_INBOX_KINDS.has(job.kind)) return null;
   return {
     id,
@@ -258,7 +260,7 @@ export function notificationInboxRecordForJob(job: NotificationJob, id: string):
     targetRef: job.targetId,
     vars: job.vars,
     templateVersion: job.templateVersion ?? NOTIFICATION_INBOX_CODE_TEMPLATE_VERSION,
-    createdAt: job.createdAt,
+    createdAt,
     readAt: null,
   };
 }

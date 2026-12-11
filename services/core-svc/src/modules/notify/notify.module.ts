@@ -50,7 +50,7 @@ import { GrpcWalletReminderSource, emptyWalletReminderSource } from './adapters/
 import type { SolapiTemplateTransport } from './domain/template-submission.js';
 import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
 import type { WalletReminderSource } from './domain/wallet-reminder.js';
-import type { NotificationInboxReader, NotificationInboxStore, NotificationIntakeWriter } from './domain/notification-inbox-ports.js';
+import type { NotificationInboxReader, NotificationInboxStore, NotificationInboxWriter, NotificationIntakeWriter } from './domain/notification-inbox-ports.js';
 import { MemoryCatalogRepository } from '../catalog/index.js';
 
 export const NOTIFY_PARTNER_DATABASE = Symbol.for('peaket.notify.partner-database');
@@ -120,6 +120,9 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   // 알림함 읽기·읽음은 팬 경로(core_app)다. 알림함 쓰기는 발송기(core_notify)가 중복 키·작업과 같은 트랜잭션에 한다.
   // 그래서 intake에는 appDatabase가 아니라 senderDatabase로 만든 writer를 넣는다(정본 docs/data.md §2 ⑥, ADR-0390).
   const inboxStore: NotificationInboxStore = o.storage === 'memory' ? (o.wiring?.inboxStore ?? new MemoryNotificationInboxStore()) : new DrizzleNotificationInboxStore(o.appDatabase!);
+  // F-06-1-D4 예약 안내의 알림함 행은 워커가 첫 발송 시도에 쓴다. 그 쓰기는 발송기(core_notify) 연결이어야 한다.
+  // core_app은 알림함 INSERT 권한이 없으므로 읽기용 inboxStore를 워커에 넘기지 않는다(정본 docs/data.md §2 ⑥).
+  const inboxWriter: NotificationInboxWriter = o.storage === 'memory' ? inboxStore : new DrizzleNotificationInboxStore(o.senderDatabase!);
   const intakeWriter: NotificationIntakeWriter =
     o.storage === 'database'
       ? new DrizzleNotificationIntakeWriter(o.senderDatabase!)
@@ -256,6 +259,8 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           absorbedNotices,
           // 웹 푸시 주 채널 알림의 문자 대체를 같은 입구가 만든다(notify §8, F-06-1 계획 §12.5)
           smsFallback: intake,
+          // F-06-1-D4 예약 안내의 알림함 행을 첫 발송 시도에 만든다(core_notify 연결)
+          inbox: inboxWriter,
           ...(v ? { vapid: v } : {}),
           ...(guard ? { walletReminderGuard: guard } : {}),
           ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),
