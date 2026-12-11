@@ -185,7 +185,20 @@ node tools/ci/roles-check.mjs --base origin/develop --head test/f0911-canary-tes
 
 ## 리뷰
 
-- 아직 리뷰하지 않았다. 리뷰 담당(새 세션)이 볼 것: ① F0911C ①~⑥의 단언이 §3 R1~R8과 맞는가, ② 각 음성 갈래에 대조(정상이면 움직인다)가 있어 "늘 0"인 구현이 통과하지 않는가, ③ 임시 폴더 시험이 저장소 파일을 바꾸지 않는가(바이트 비교), ④ 시험이 제품 코드에 시험용 export를 더하지 않았는가, ⑤ 기존 시험 이름·번호를 바꾸지 않았는가, ⑥ `roles-check`의 시험만 구성(계획<시험<리뷰)과 맞는가. 지적 번호는 `RV0911C-NN`으로 달고, 판정과 근거를 이 절에 적는다.
+### 시험 리뷰
+
+- **판정**: 통과. 조건 없음. 시험 결함은 찾지 못했고, 이 묶음은 `Batch-Kind: test-only` 그대로 기록 차례를 시작할 수 있다. 기록 담당은 `docs/lanes/lane1-cleanup.md`에서 RV0911-16·20을 닫고 RV0911-19를 다음 열차로 넘긴다고 적으면 된다.
+- **다시 돌린 결과(2026-12-11, 리뷰 담당)**: `node --test deploy/platform/test/f0911-canary.test.mjs` → tests 12, pass 12, fail 0(4.4초). `pnpm --filter @peaket/admission-ctrl test test/shadow.test.ts` → Test Files 1, Tests 5, pass 5, fail 0. `python -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 23. `git diff --check` → 0, 작업 트리 깨끗함. helm은 계획 §8 게이트와 같이 `PEAKET_TOOLS_DIR` 캐시를 썼다.
+- **①·②(`--check` 음성 사례)**: 임시 폴더에 도구와 생성 파일을 같은 상대 경로로 복사하고 저장소 파일은 읽기만 한다(R2·R8). ①은 "사본 그대로" 대조(exit 0, "정책과 같다") 뒤에 생성 파일의 `count`·`>= bool 0.005`, 사본 도구의 `CANARY_POLICY.count`를 하나씩 바꿔 셋 다 exit 1과 "정책과 다르다"를 확인한다. 바꿀 글자가 사라지면 `.replace`가 아무것도 하지 않아 기대 exit 1이 0으로 나오므로 시험이 실패한다(조용히 통과하는 길이 없다). ②는 생성 파일 삭제 → 1("없다"), 빈 파일 → 1, 모르는 인자 → 2("쓰는 법"), 사본에서 `--write` → 0·저장소 생성 파일과 바이트 같음·이어서 `--check` → 0을 본다. 두 시험 모두 끝에 저장소 생성 파일·도구 바이트가 앞뒤 같은지 확인한다. 도구를 import하지 않고 CLI만 부르며 `renderAnalysisTemplates`·`CANARY_POLICY` 같은 내부 이름에 직접 기대지 않는다. 다만 "정책과 같다/다르다/없다/쓰는 법" 문구와 `ROOT`가 파일 위치에서 두 단계 위라는 점(R2)에 기댄다. 둘 다 CLI 사용자에게 보이는 계약과 문서화된 위치 규칙이라 지금은 받아들이고, 문구나 위치 규칙을 바꾸는 사람이 시험도 함께 고친다.
+- **③~⑥(그림자 갈래)**: 가짜는 저장소 포트·시계·지표뿐이고, 목표 계산은 진짜 `AdmissionLeader.shadowTick`과 `decideAimd`가 한다. ③은 `ctl.paused`와 `platformControl.allPaused`를 따로 보고, ④는 `autoStopped`, ⑤는 결제사 상한 없음(5,000 그대로)과 전체 ctl 10 TPS(900)·회차 ctl 20 TPS(1,800)·회차 ctl 5 TPS(450)를 본다. ⑥은 입력 없음·30초 초과 낡음·입력 리더 없음(지표·저장소 읽기 0)을 본다. 음성 갈래마다 목표가 실제로 움직이는 대조가 있다 — ③(다)·④(나)는 2,000→2,100, ⑤는 상한 없음 5,000과 상한 900/1,800/450의 차이, ⑥(나)는 2,000→2,100. 그래서 "늘 멈춘 그림자"나 "늘 같은 목표" 구현은 통과하지 못한다. 상한 값 900·1,800·450은 정본 공식(`pgTps × 180초 ÷ 1.0 × 0.5`, `docs/features/queue-admission.md:442`·`:457`)과 맞는다. 쓰기 함수(`bump`·`tick`·`close`·`rb05` 등)는 모든 갈래에서 0이다. ③이 증액만 막고 감축은 허용한다는 R4의 나머지 절반은 `services/admission-ctrl/test/aimd.test.ts:105-106`(일시정지 중 p99 감축)이 이미 본다.
+- **M1~M5 재현성**: 표의 고친 자리와 실패 시험이 코드와 1:1로 맞고 수(①·② pass 10/fail 2, ③~⑥ 각 pass 4/fail 1)도 산술적으로 맞는다. M1은 `--check`가 정책 대조 전에 0을 돌려주므로 ①·②가 실패하고, M2~M4는 `shadowTick`의 `paused`·`autoStopped`·`boundsOf(pg?.tps)`를 끄므로 ③·④·⑤가 각각 실패한다. M5는 `stale=false`로 낡은 표본을 신선하다고 봐 ⑥의 (가-2)가 2,100으로 늘어 실패한다(입력 없음 (가)는 `latency.ok=false`라 늘지 않지만 같은 시험의 (가-2)가 잡는다). 리뷰는 제품 코드를 고치지 않으므로 M1~M5를 다시 돌리지 않았다. 기록된 단계·수치가 코드와 맞아 신뢰한다.
+- **RV0911-19 제외**: 저장소에 `rollout_aborted_total`을 내는 코드도, 그 이름을 보는 경보도 없다(`rg` 결과: `docs/observability.md:476`·`docs/lanes/lane1-cleanup.md`·옛 계획·이 계획뿐). Argo Rollouts가 내는 것은 `rollout_events_total{namespace,name,type,reason}`(카운터)와 `rollout_info{…,phase}`이고, 중단 사유는 `RolloutAborted`다(컨트롤러 지표 코드·문서, 2026-12-11 확인). 고칠 일은 `deploy/platform/observability/alerts/argo-rollouts.yaml`에 새 경보를 더하고 `docs/observability.md:476`을 고치는 것이며, 그 경보 파일은 시험 파일·문서 경로가 아니라 `roles-check`의 시험만 묶음 경로 규칙(`isTestPath`·`isDocPath`)에 걸린다. 그래서 다음 열차 `F-09-11-canary-abort`로 넘긴 판단이 맞다. 다만 `## 감독에게` 1의 "시험만 묶음의 허용 경로(`deploy/`) 밖"이라는 표현은 "시험 파일·문서 경로 밖"으로 적는 편이 정확하다(기록 담당이 `lane1-cleanup`에 쓸 때 반영).
+- **꼬리말·경계**: 시험 커밋 `55445253`은 `Role: test`·`Agent-Session`·`Agent-Model`·`Batch`만 달고 `Batch-Kind`를 달지 않았다. `roles-check`는 `Batch-Kind`를 plan 커밋에만 허용하므로(`tools/ci/roles-check.mjs:245-250`) 맞다. 계획 커밋 `e8d57a4d4`에는 `Batch-Kind: test-only`가 있다. 시험 커밋이 바꾼 파일은 두 시험 파일과 이 계획뿐이고, 기존 시험 이름·번호(D-T6 ①·②, D-T7 ①·②, OPS-440 ①~⑦, OPS-440 ⑥)는 그대로다. 제품 코드에 시험용 export를 더하지 않았고, 이번 리뷰도 시험·제품을 고치지 않았다.
+- **후속(조건 아님)**:
+  - ⑤는 `pgGroupOf`의 셋째 갈래(일정 사본 `plan`의 `pgKey`·`pgTps`)를 아직 단언하지 않는다. R6의 "회차 ctl > 전체 ctl > 일정 사본" 가운데 앞의 둘만 본 것이다. 다음 카나리 묶음에서 한 갈래를 더하면 좋다.
+  - `deploy/platform/test/*.test.mjs`는 아직 CI에 없다(`.github/workflows/tools-check.yml`은 `deploy/platform/observability/test`·`mesh/test`·`workloads/test`를 돌린다). 다음 열차의 작은 코드 묶음 후보 그대로다.
+  - `rollout_events_total`의 정확한 `reason` 값(중단 변형)은 T4에서 `kubectl get --raw /metrics`로 확인한다(계획 §10).
+  - `--check`의 문구·`ROOT` 위치에 기대는 부분은 도구를 바꿀 때 시험도 함께 고쳐야 한다. `--root` 인자가 생기면 임시 사본 대신 그 인자로 단순화할 수 있다(계획 §10).
 
 ## 담당 표
 
@@ -193,6 +206,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head test/f0911-canary-tes
 | --- | --- | --- | --- | --- |
 | plan | ses_d9bd12cbdffegEy3VVGIziQQfa | deepseek-v4.1-flash | 2026-12-11T17:10+09:00 | 2026-12-11T17:45+09:00 |
 | test | ses_d9bbe9158ffezXSX3TY6pML3UD | deepseek-v4.1-flash | 2026-12-11T17:39+09:00 | 2026-12-11T17:53+09:00 |
+| review | ses_d9baf7eebffeVQTRE228F1SXyf | deepseek-v4.1-flash | 2026-12-11T17:55+09:00 | 2026-12-11T18:10+09:00 |
 
 - 시험·리뷰·기록 담당은 자기 줄을 더한다. 기록(`record`)은 도구가 모르는 역할이라 표에 넣지 않는다.
 
