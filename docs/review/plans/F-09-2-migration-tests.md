@@ -1,0 +1,191 @@
+# 작업 계획: F-09-2-migration-tests — 마이그레이션 도구의 로컬 시험 빈틈 닫기
+
+- **묶음**: `F-09-2-migration-tests`(기능 행 F-09-2, 단계 줄 BAS-060). 등급 B(`Batch-Grade` 없음). 차례는 계획 → 시험 → 시험 리뷰 → 구현 → 기록이다(docs/architecture.md §8.6 4의 3). 이 문서는 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다. 정본 값은 옮겨 적지 않고 자리(문서:줄, 이 커밋 기준)만 가리킨다.
+- **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-f09-2-migration`, 가지 `feature/f092-migration-tests`, 출발점 `origin/develop` `6a2927ebd`(2026-12-11 결합 열차). 지시서 `node tools/ci/brief.mjs --batch F-09-2`(같은 커밋). 앞 기록: `docs/BUILD_ORDER.md:153`(F-09-2, 일부 완료), `docs/lanes/lane1-cleanup.md:326-333`(RV092-09~16), `docs/review/plans/F-09-2.md`(원 계획·RV092-01~16·구현), `docs/review/plans/F-09-2-t1.md`(R-891)·`F-09-2-t2.md`(R-963)·`F-09-2-n1.md`.
+- **왜 이 묶음인가**: F-09-2-t2가 BAS-050 판정과 BAS-060 T2(훅을 DDL 역할 연결에서, 역할 SQL 매 실행 적용, 서비스 여섯 실제 PostgreSQL 31/31)를 끝냈다. 남은 것은 소유자 결정 둘(정비 잡의 파티션 붙이기·떼기 권한, 로컬 데모 마이그레이션 권한)과, 2026-11-27 리뷰가 `docs/lanes/lane1-cleanup.md`로 넘긴 로컬 시험 빈틈이다. 이 묶음은 뒤쪽만 닫고 앞쪽은 시작하지 않는다. 그래서 F-09-2는 계속 `일부 완료`다.
+- **정본**: docs/devops.md:492-502(§5.4 설정의 세 종류·릴리스 플래그), :600-640(§7.1~7.3, 특히 :618-623 실행기·도구 판정·:626 연결 경로·:634-637 검사), :953-957(D-T8·D-T9·D-T10·D-T44), docs/data.md:3301(파티션 표 규칙, '같은 연결'), docs/BUILD_ORDER.md:153·:592-594(BAS-060과 넘겨받은 몫), docs/security/asvs/delivery.md:75(13.2.2)·:134(16.3.4), ADR-0037 결정 6·ADR-0083·ADR-0086·ADR-0114·ADR-0116·ADR-0054·ADR-0373·ADR-0386, `.github/workflows/migration-check.yml`·`ci.yml`·`tools/ci/changes.mjs`.
+- **하지 않는 것**: 실제 Aurora·PgBouncer·AWS, Docker·kind·PostgreSQL 통합 실행(현재 Docker 잠금은 데모가 쓴다), 실제 Squawk 이미지 실행, 30k/s·100만·K1/K2/K7 수치, 정비 잡의 파티션 ATTACH·DETACH 권한 결정, 로컬 데모의 DB 소유자 마이그레이션 권한 결정, 출시 환경 릴리스 플래그.
+
+## 감독에게
+
+1. **이 묶음이 닫는 것**: RV092-09(Squawk `--base` 실제 선택), RV092-10(릴리스 플래그 공급자 계약), RV092-11(`afterMigrate`가 받은 같은 연결을 훅이 쓰는가), RV092-13(워크플로 시험이 `ci-summary.needs`·잡 범위·`changes.mjs`를 보는가), RV092-15(드라이런이 적용 기록을 읽는가), 그리고 RV092-06이 남긴 차트 `migration.enabled` 가드 시험. RV092-14는 문서 한 줄(D-T44 ⑤ = §7.2 ④)로 닫는다.
+2. **RV092-12는 이 묶음에서 닫지 않는다(추천).** 릴리스 플래그는 v1에 소비자가 없다(ADR-0386 결정 5). 차트 ConfigMap 마운트와 앱 읽는 곳만 넣으면 아무도 읽지 않는 죽은 배선이 되고, '앱(꺼짐)→켜기'를 로컬 kind에서 보는 일은 Docker 잠금 뒤다. 대신 docs/devops.md:502를 "v1 로컬은 `@peaket/platform/flags`의 프로세스 안 파일 평가기와 `ReleaseFlagsProvider` 계약까지, OpenFeature SDK·flagd 공급자·ConfigMap 마운트·앱 배선은 첫 소비자와 함께"로 고쳐 남은 몫을 정본에 밝힌다. 이 묶음이 끝나도 F-09-2가 `일부 완료`인 까닭 하나다.
+3. **Docker 연기**: 이 묶음의 게이트는 단위·정적 시험까지다. 아래 셋은 Docker 잠금이 풀린 뒤 별도 차례에 다시 돌리고, 이 계획에는 `미실행`으로 적는다. ① `packages/platform/test-int/migrations.int.test.ts` 9/9 ② 서비스 여섯 `test-int/migrate-hooks.int.test.ts` 31/31(특히 `afterMigrate`를 같은 client로 바꾼 뒤) ③ 실제 Squawk 실행 파일로 `migration-check.mjs squawk` 0. `helm template`으로 `migration.enabled` false/true를 보는 확인도 helm이 있는 정적 차례로 미룬다(이 묶음은 템플릿 첫 줄 조건을 글로 본다).
+4. **소유자 결정은 그대로 둔다**: (가) 정비 잡의 파티션 붙이기·떼기 권한(F-09-2-t2 '감독에게' 4의 가·나·다), (나) 로컬 데모가 DB 소유자로 마이그레이션할 때 `db/roles.sql`의 `CREATE ROLE`·`CREATE EXTENSION pgstattuple`에서 멈출 수 있는 권한. 둘 다 이 묶음은 건드리지 않고, F-09-2 행의 `일부 완료`와 `감독에게`에 남긴다.
+5. **다음 열차**: 이 가지는 push하지 않는다. 기록 뒤 감독이 `origin/develop`(지금 `6a2927ebd`)에서 새로 여는 다음 통합 열차 위로 계획·시험·리뷰·구현·기록 커밋을 rebase해 넣는다. 계획 커밋은 이 파일 하나만 바꾸므로 그때 충돌은 없다. 시험·구현이 만지는 `docs/devops.md`, `tools/ci/migration-check.test.mjs`, `packages/platform/*`, 서비스 여섯 `scripts/migrate.mjs`는 다른 갈래와 겹칠 수 있으니, 다음 열차에서 그 넷만 다시 확인한다.
+6. **기록 R**: `node tools/ci/records.mjs --next-r`가 이 계획 시점에 **R-1018**을 냈다. 기록 담당은 기록 직전에 다시 돌려 번호를 확정하고(다른 갈래가 먼저 먹을 수 있다), `docs/BUILD_ORDER.md` F-09-2 비고·`docs/lanes/lane1-cleanup.md` RV092-09~15 줄·`docs/PROGRESS.md`·`docs/review/consistency-review.md`·`docs/00-summary.md` §4를 R-1018로 맞춘다.
+
+## 계획
+
+### 1. 범위
+
+- **P1 Squawk `--base` 실제 선택(RV092-09)**: 시험만 고친다. 비-git 임시 폴더에서 `--base HEAD`를 쓰던 시험을 `--files` 시험으로 바꾸고, `git init`·기준 커밋·바뀐 SQL을 만든 실제 저장소에서 가짜 Squawk가 받은 인자를 본다. 코드는 바꾸지 않는다(이미 `changedSqlFiles`가 `git diff <base>...HEAD`를 쓴다). `--base`가 실패해 전체로 물러서는 동작은 D-T8 ⑯이 정본이므로 건드리지 않는다.
+- **P2 릴리스 플래그 공급자 계약(RV092-10)**: `provider?: unknown`을 지우고 `ReleaseFlagsProvider`(OpenFeature Provider의 `resolveBooleanEvaluation`과 같은 모양)로 좁힌다. 공급자가 있으면 그 값을 쓰고, 던지면 꺼짐이다. 파일 평가기의 `targeting.account` 평가는 그대로 둔다. 새 의존성은 넣지 않는다.
+- **P3 `afterMigrate` 같은 연결(RV092-11)**: 실행기가 이미 훅에 `MigrationClient`를 넘긴다(`packages/platform/src/migrations.ts:84`). 서비스 여섯 훅은 그 client를 무시하고 `createDatabase`로 새 연결을 연다(예 `services/core-svc/scripts/migrate.mjs:25-40`). `ensureOutboxPartitionsOnClient`·`ensureMonthlyPartitionsOnClient`를 더해 같은 client의 `query`로 파티션 DDL을 실행하고, 여섯 스크립트가 그 함수에 `client`를 넘기게 한다. 기존 `Database` 기반 함수는 정비 잡·통합 시험이 쓰므로 그대로 둔다.
+- **P4 워크플로 시험 강화(RV092-13)**: `ci.yml`을 문자열이 아니라 YAML로 파싱해 `ci-summary.needs`에 `migration-check`가 있는지, `migration-check` 잡의 `if`가 `needs.changes`의 js/tools/ci 출력을 보는지 본다. `changes.mjs`를 git fixture에서 돌려 `services/*/migrations`만 바뀐 커밋이 `js=true`가 되는지도 본다. 코드는 바꾸지 않는다.
+- **P5 드라이런 적용 기록 읽기(RV092-15)**: `runMigrations({ client, dryRun: true })`이면 `peaket_migration`을 **읽기만** 해 대기 목록을 정확히 보여 준다. 표가 없으면 빈 DB로 보고 로그에 남긴다. 연결이 없으면 지금처럼 빈 DB 가정을 로그에 남긴다. 쓰기·잠금·역할 SQL·훅은 하지 않는다.
+- **P6 차트 가드 시험(RV092-06 잔여)**: `migration-job.yaml` 첫 줄이 `{{- if .Values.migration.enabled }}`인지, 차트 기본값이 false인지, DB 서비스 여섯만 true인지 읽는 시험을 더한다. 템플릿·값은 바꾸지 않는다.
+- **P7 문서(RV092-14·RV092-12 경계)**: docs/devops.md §7.2에 `D-T44 ⑤ = §7.2 ④` 매핑과 "⑤는 하네스가 강제하므로 판정은 ③만으로도 선다"를 한 줄씩 적는다. §5.4 구현 문장은 v1 로컬 범위(파일 평가기·계약까지)와 첫 소비자 뒤로 미루는 몫(SDK·flagd·ConfigMap·앱)을 구분한다. 드라이런 문장도 §7.2에 한 줄 더한다.
+- **어림**: 시험 0.5일, 구현 0.5일, 리뷰·기록 0.25일. B라 한 묶음으로 둔다. 구현이 1일을 넘으면 P3의 서비스 여섯 배선을 별도 묶음으로 나눈다(플랫폼 helper와 서비스 배선은 파일이 겹치지 않는다).
+
+### 2. RV092 판정표
+
+| RV | 판정 | 닫는 것 | 비고 |
+| --- | --- | --- | --- |
+| RV092-09 | 이 묶음 | F092M ① 시험 | 코드 변경 없음. 기존 시험은 `--files`로 바꾼다 |
+| RV092-10 | 이 묶음 | F092M ② 시험 + `flags.ts` | `provider?: unknown` 제거 |
+| RV092-11 | 이 묶음(단위·정적) | F092M ③ 시험 + platform helper·여섯 스크립트 | 실제 DB 같은 세션 확인은 Docker 뒤 |
+| RV092-12 | **닫지 않음(추천)** | 문서만 §5.4 경계 정리 | 소비자 없음·kind는 Docker 뒤. F-09-2가 일부 완료인 까닭 |
+| RV092-13 | 이 묶음 | F092M ④ 시험 | 코드 변경 없음 |
+| RV092-14 | 이 묶음(문서) | D1 docs/devops.md §7.2 | 시험 없음. doc-check로 본다 |
+| RV092-15 | 이 묶음 | F092M ⑤ 시험 + `migrations.ts` | 드라이런 읽기 전용 |
+| RV092-06 잔여 | 이 묶음 | F092M ⑥ 시험 | 차트 템플릿 가드. 템플릿은 바꾸지 않는다 |
+
+### 3. 바른 동작과 근거
+
+- **3.1 Squawk는 바뀐 SQL만 본다**: `migration-check.mjs squawk --base <ref>`는 `git diff <ref>...HEAD -- services`로 바뀐 `.sql`만 골라야 한다(docs/devops.md:637, 계획 F-09-2 §3.3). 지금 시험은 임시 폴더가 git 저장소가 아니라 `changedSqlFiles`가 `undefined`를 돌려받고 `sqlFiles(ROOT)` 전체로 물러선다(`tools/ci/migration-check.test.mjs:156-172`). 그래서 '바뀐 파일만'을 실제로 고르는지 보지 못한다. 새 시험은 `git init`한 저장소에서 기준 커밋 뒤에 SQL 하나를 더하고, 가짜 Squawk가 받은 인자가 그 파일 하나인지 본다. `--files` 시험은 규칙 시험으로 따로 둔다. 없는 기준·0 채움 기준이 전체로 물러서는 동작은 D-T8 ⑯의 정본이므로 바꾸지 않는다.
+- **3.2 릴리스 플래그 공급자**: 정본은 OpenFeature 서버 SDK·flagd 공급자를 감싸고 네트워크 없이 평가하며 실패하면 꺼짐이라고 한다(docs/devops.md:500-502). v1은 릴리스 플래그가 로컬 한정이고 소비자가 없다(ADR-0386 결정 5, 계획 F-09-2 §3.4). 그래서 이 묶음은 무거운 SDK를 더하지 않고, OpenFeature Provider와 같은 모양의 작은 계약만 고정한다: `resolveBooleanEvaluation(flagKey, defaultValue, context) => { value: boolean }`. 공급자가 던지면 꺼짐, 없으면 파일의 `targeting.account`로 평가한다. `fetch`는 계속 부르지 않는다.
+- **3.3 `afterMigrate`는 같은 연결**: 정본은 실행기가 마이그레이션을 끝낸 뒤 같은 연결에서 `ensureOutboxPartitions`·`ensureMonthlyPartitions`를 부른다고 한다(docs/data.md:3301, docs/devops.md:623). 지금 실행기는 `afterMigrate(client)`로 연결을 넘기지만(`packages/platform/src/migrations.ts:84`), 서비스 훅은 `createDatabase`로 새 연결을 열고 그 연결로 파티션을 만든다(예 `services/core-svc/scripts/migrate.mjs:25-40`). 같은 DDL 역할이라 주인은 맞지만 '같은 연결'은 아니다. `ensureOutboxPartitionsOnClient(client, clock, opts)`·`ensureMonthlyPartitionsOnClient(client, clock, spec)`는 `client.query`만 쓴다. 파티션마다 `BEGIN` → `SET LOCAL lock_timeout` → `CREATE TABLE … (LIKE …)` → `ALTER TABLE … ATTACH PARTITION` → `COMMIT`(실패 시 `ROLLBACK`)이고, 월 파티션은 만든 뒤 `ANALYZE`한다. 기존 `Database` 기반 함수의 동작·반환 모양은 바꾸지 않는다. 서비스 훅은 `PEAKET_MAINTENANCE_DATABASE_URL`을 읽지 않는다.
+- **3.4 워크플로 범위**: `ci.yml`의 `migration-check` 잡은 `changes`의 js/tools/ci 출력이 true이거나 범위를 고르지 못했을 때 돈다(`ci.yml:65-70`). `ci-summary.needs`에 들어 있어야 필수 검사가 된다(`ci.yml:200-215`). `changes.mjs`의 `js` 규칙은 `services/`를 포함하므로 `services/*/migrations`만 바뀌어도 잡이 돈다(`changes.mjs:28`). 시험은 이 셋을 YAML·실행 결과로 단언한다. 주석 한 줄로 통과하지 않게 한다.
+- **3.5 드라이런**: 드라이런은 연결 없이 순서만 보여 주고 아무것도 쓰지 않는다(계획 F-09-2 §3.2). 지금은 `client`가 있어도 기록을 읽지 않아 일부 적용된 DB에서도 모든 파일을 대기로 보여 준다(`packages/platform/src/migrations.ts:396-403`, 시험 `packages/platform/test/migrations.test.ts:408-422`). `client`가 있으면 `peaket_migration`을 `SELECT`만 해 적용 기록을 읽고, `planMigrations`로 대기 목록을 만든다. 표가 없으면(42P01 또는 `to_regclass` null) 빈 DB로 보고 로그에 남긴다. `BEGIN`·`INSERT`·역할 SQL·`afterMigrate`는 부르지 않는다. `client`가 없으면 지금처럼 빈 DB 가정을 로그에 남긴다.
+- **3.6 차트 가드**: `migration.enabled` 기본값은 false이고 DB가 있는 서비스 여섯만 true다(계획 F-09-2 §3.5, `deploy/charts/peaket-service/values.yaml`). 템플릿은 `{{- if .Values.migration.enabled }}`로 감싸 false면 Job이 렌더되지 않아야 한다(`deploy/charts/peaket-service/templates/migration-job.yaml`). 지금 시험은 이 가드를 보지 않는다(`tools/ci/migration-check.test.mjs:229-260`는 환경 값만 본다). 새 시험은 첫 줄·마지막 `{{- end }}`·기본 false·여섯 true를 함께 본다.
+- **3.7 문서**: docs/devops.md:618의 요구 목록은 넷(④가 DDL 직접 연결)인데 D-T44·계획은 다섯(⑤가 직접 연결)이다. §7.2에 "`D-T44 ⑤` = 이 절의 ④"와 "⑤는 도구가 아니라 호출하는 쪽(스크립트·차트·실행기)이 강제하므로 판정은 ③만으로도 선다"를 적는다(RV092-14). §5.4에는 v1 로컬 범위와 첫 소비자 뒤의 몫(SDK·flagd·ConfigMap·앱 배선)을 구분한다(RV092-12 경계).
+
+### 4. 손댈 파일
+
+| 파일 | 담당 | 무엇 |
+| --- | --- | --- |
+| `tools/ci/migration-check.test.mjs` | 시험 | F092M ①(Squawk git fixture), ③의 스크립트 정적 배선, ④(워크플로·changes), ⑥(차트 가드). 기존 156-172 시험을 `--files`로 바꾼다 |
+| `packages/platform/test/flags.test.ts` | 시험 | F092M ② 공급자 성공·실패·계정 targeting·네트워크 미호출 |
+| `packages/platform/test/migrations.test.ts` | 시험 | F092M ⑤ 드라이런 기록 읽기·빈 DB·쓰기 없음 |
+| `packages/platform/test/migration-hooks.test.ts`(새) | 시험 | F092M ③ client 기반 Outbox·월 파티션 helper의 질의·트랜잭션·ANALYZE |
+| `packages/platform/src/flags.ts` | 구현 | `ReleaseFlagsProvider` 계약, `provider?: unknown` 제거, `resolveBooleanEvaluation` 호출 |
+| `packages/platform/src/index.ts` | 구현 | 새 타입·helper 내보내기 |
+| `packages/platform/src/migrations.ts` | 구현 | 드라이런 읽기 전용 기록 조회·빈 DB 로그 |
+| `packages/platform/src/outbox.ts`·`partitions.ts` | 구현 | `ensureOutboxPartitionsOnClient`·`ensureMonthlyPartitionsOnClient` |
+| `services/{core,identity,ops,payment,purchase,ticket}-svc/scripts/migrate.mjs` | 구현 | `afterMigrate: async (client)`에서 client 기반 helper를 부르고 `createDatabase` 훅 연결을 없앤다(ticket은 월 파티션 둘도) |
+| `docs/devops.md` | 구현(문서) | §7.2 D-T44 ⑤ 매핑·판정 문장·드라이런 한 줄, §5.4 로컬 범위·첫 소비자 경계 |
+| `docs/review/plans/F-09-2-migration-tests.md` | 계획·시험·리뷰·구현 | 이 파일의 `실패 확인`·`시험 결과`·`리뷰`·`담당 표` |
+
+- **손대지 않는 곳**: `services/*/migrations/*.sql`(지난 SQL), `deploy/charts/peaket-service/{templates,values.yaml}`와 `deploy/workloads/*/values.yaml`(P6은 시험만), `deploy/envs/{demo,staging,prod}`, `tools/ci/migration-check.mjs`(P1·P4는 시험만), `packages/platform/test-int/*`(Docker 뒤), `v0-monolith`, 계약·화면.
+- RV092-12로 차트 마운트·앱 읽기를 넣지 않는다. 넣으면 소비자 없는 죽은 배선이 된다.
+
+### 5. 공개 인터페이스(시험이 이 모양으로 쓴다)
+
+- `@peaket/platform/flags`:
+  - `interface ReleaseFlagsProvider { resolveBooleanEvaluation(flagKey: string, defaultValue: boolean, context: { targetingKey?: string; account?: string }): { value: boolean; reason?: string }; }`
+  - `CreateReleaseFlagsOptions.provider?: ReleaseFlagsProvider`(그 밖의 옵션은 그대로).
+  - 공급자가 있으면 `resolveBooleanEvaluation`의 `value`를 쓰고, 던지면 false다. 없으면 파일 `targeting.account`를 평가한다.
+- `@peaket/platform`:
+  - `ensureOutboxPartitionsOnClient(client: MigrationClient, clock: Clock, options?: { daysAhead?: number }): Promise<{ created: string[] }>`
+  - `ensureMonthlyPartitionsOnClient(client: MigrationClient, clock: Clock, spec: MonthlyPartitionSpec): Promise<{ created: string[] }>`
+  - 두 함수는 `client.query`만 쓰고, 기존 `ensureOutboxPartitions`·`ensureMonthlyPartitions`(Database 판)의 반환 모양과 파티션 이름 규칙은 그대로다.
+- `runMigrations(options)`:
+  - `dryRun: true`이고 `client`가 있으면 `peaket_migration`을 읽기만 한다. 반환 `pending`은 아직 적용되지 않은 파일 이름, `applied`는 빈 배열, `dryRun`은 true다.
+  - `client`가 없거나 기록 표가 없으면 빈 DB 가정을 로그에 남기고 모든 파일을 `pending`으로 돌려준다.
+  - 드라이런은 잠금·`BEGIN`·`INSERT`·`rolesFile`·`afterMigrate`를 하지 않는다.
+
+### 6. 시험 목록
+
+시험 이름에 `F092M <번호>`를 단다. 단언 값은 정본에서 적고 코드 상수를 가져오지 않는다.
+
+| ID | 파일 | 시험 이름 | 단언 | 기준 트리 예상 |
+| --- | --- | --- | --- | --- |
+| F092M ① | `tools/ci/migration-check.test.mjs` | `F092M ① Squawk --base는 실제 git 저장소에서 기준 뒤에 바뀐 SQL만 부른다` | `git init` 저장소에 기준 커밋(0000·0001)과 바뀐 0002를 만들고 `squawk --base <기준>`을 가짜 Squawk로 돌린다. 기록된 인자에 `0002_c.sql`만 있고 0000·0001은 없다. 같은 기준(HEAD)이면 가짜 Squawk를 부르지 않고 끝 코드 0이다. 기존 시험은 `--files`로 바꿔 규칙 시험으로 남긴다 | 통과(보호 시험). 지금 코드도 실제 git 저장소에서는 바뀐 파일만 고른다(D-T8 ⑭ n1 시험이 같은 함수를 본다). 기존 시험이 git이 아닌 폴더에서 `--base`를 써서 이 동작을 보지 못했던 것을 고친다 |
+| F092M ② | `packages/platform/test/flags.test.ts` | `F092M ② 릴리스 플래그 공급자는 resolveBooleanEvaluation 계약으로 부르고 계정 targeting은 네트워크 없이 평가한다` | `{ resolveBooleanEvaluation }` 공급자가 `checkout.new`·기본값 false·`{ account: 'test-account' }`로 불리고 `value: true`를 돌려주면 true다. 공급자가 던지면 false다. 공급자가 없으면 파일 `targeting.account`가 맞을 때만 true이고 `fetch`는 0회다 | 실패. 지금은 `provider?: unknown`이고 `evaluate`만 부른다. 새 공급자의 `resolveBooleanEvaluation`은 무시되어 true 기대가 false가 된다 |
+| F092M ③ | `packages/platform/test/migration-hooks.test.ts`(새), `tools/ci/migration-check.test.mjs` | `F092M ③ afterMigrate가 받은 같은 client로 Outbox·월 파티션을 만들고 새 연결을 열지 않는다` | 가짜 client가 빈 파티션 목록을 돌려줄 때 `ensureOutboxPartitionsOnClient(client, clock, { daysAhead: 0 })`가 오늘(KST) 파티션 하나를 `created`로 돌려주고, 기록된 질의가 모두 그 client에 있고 `BEGIN`·`CREATE TABLE`·`ATTACH PARTITION`·`COMMIT` 순서다. `ensureMonthlyPartitionsOnClient`도 같은 client로 월 파티션 하나와 `ANALYZE`를 한다. 서비스 여섯 `scripts/migrate.mjs`의 `afterMigrate` 블록이 `async (client)`이고 `ensureOutboxPartitionsOnClient(client`(core·ticket·purchase는 월 파티션도)를 부르며 `createDatabase`·`PEAKET_MAINTENANCE_DATABASE_URL`을 쓰지 않는다 | 실패. `ensure…OnClient`가 없고, 여섯 훅이 `createDatabase`로 새 연결을 연다 |
+| F092M ④ | `tools/ci/migration-check.test.mjs` | `F092M ④ migration-check는 ci-summary의 필수 검사이고 바뀐 services 마이그레이션에서 돈다` | `ci.yml`을 파싱해 `ci.jobs['ci-summary'].needs`에 `migration-check`가 있다. `ci.jobs['migration-check'].if`가 `!cancelled()`와 `needs.changes.outputs.js`·`tools`·`ci`를 본다. `changes.mjs`를 git fixture(기준 커밋 뒤 `services/core-svc/migrations/0001_x.sql`만 바뀜)에서 돌리면 `js=true`·`docs=false`·`ci=false`다. `migration-check.yml`은 `workflow_call`이고 check·roles·n1·squawk 단계가 있다 | 통과(보호 시험). 지금 `ci.yml`·`changes.mjs`는 그렇게 되어 있다. 기존 시험은 `ci.yml`에 'migration-check' 글자가 있는지만 봐서 주석 한 줄로도 통과한다 |
+| F092M ⑤ | `packages/platform/test/migrations.test.ts` | `F092M ⑤ 드라이런은 읽기 전용으로 적용 기록을 읽어 대기 목록을 정확히 보여 준다` | 가짜 client의 `peaket_migration`에 0000이 적용되어 있으면 `dryRun: true`의 `pending`은 0001뿐이고 `applied`는 빈 배열이다. client 질의에 `SELECT`는 있고 `BEGIN`·`INSERT`·`afterMigrate`·역할 SQL은 없다. 기록 표가 없으면 모든 파일이 pending이고 로그에 빈 DB 가정이 있다. client가 없으면 질의 0회·모든 파일 pending·빈 DB 가정 로그다 | 실패. 지금 드라이런은 client 호출 0회, 모든 파일 pending이다 |
+| F092M ⑥ | `tools/ci/migration-check.test.mjs` | `F092M ⑥ 차트 migration.enabled가 false면 Job이 렌더되지 않고 DB 서비스 여섯만 true다` | `migration-job.yaml` 첫 줄이 `{{- if .Values.migration.enabled }}`이고 마지막이 `{{- end }}`다. 차트 `values.yaml`의 `migration.enabled`는 false이고, `deploy/workloads/{core,identity,ops,payment,purchase,ticket}-svc/values.yaml`만 true다. Job은 `argocd.argoproj.io/hook: PreSync`·`hook-delete-policy: BeforeHookCreation`·`node scripts/migrate.mjs`·DDL/정비 Secret 두 키만 쓴다(기존 시험과 겹쳐도 된다) | 통과(보호 시험). 템플릿·값은 이미 그렇게 되어 있다. 기존 시험은 가드를 보지 않는다 |
+| D1(시험 없음) | `docs/devops.md` | RV092-14 문서 | §7.2에 `D-T44 ⑤ = §7.2 ④` 매핑과 '⑤는 하네스가 강제, 판정은 ③만으로도 선다'가 있다. §5.4에 v1 로컬 범위와 첫 소비자 뒤의 몫이 구분되어 있다. §7.2 드라이런 한 줄이 있다 | 문서 점검만. `python tools/doc-check/check_all.py` 오류 0 |
+
+- **기준 트리에서 실패를 볼 수 없는 시험**: F092M ①④⑥은 이미 있는 동작을 지키는 보호 시험이다. 까닭을 위 표에 적었고, 시험 리뷰가 이 까닭을 확인한다. F092M ②③⑤는 구현 전 트리에서 실패를 본다.
+- **자주 놓친 결함**: ①은 인자 목록을 실제로 본다(끝 코드만 보지 않는다). ②는 성공·실패·공급자 없음 세 갈래를 둔다. ③은 '새 연결을 열지 않았는가'를 정적·단위 양쪽에서 본다. ④는 YAML 파싱과 `changes.mjs` 실행 결과를 본다(문자열 검색 아님). ⑤는 쓰기 질의가 하나도 없는지 본다. ⑥은 첫 줄 조건과 기본값을 함께 본다.
+
+### 7. 차례·어림
+
+1. 계획(이 커밋): 이 파일만. `docs/devops.md` 정본 고침은 구현 차례로 미룬다(계획 커밋은 계획 파일만 바꾸는 규칙).
+2. 시험: 위 시험을 쓰고 기준 트리에서 돌려 `## 실패 확인`을 실제 결과로 채운다. 새 시험 파일 `packages/platform/test/migration-hooks.test.ts`를 더한다. Docker는 쓰지 않는다. 작업 폴더에 의존성이 없으면 `corepack pnpm install --frozen-lockfile`을 먼저 한다.
+3. 시험 리뷰: 시험·구현을 맡지 않은 새 세션이 계획·시험·정본·장부를 보고 `## 리뷰`를 채운다. 지적은 시험 담당이 `Fix-By: test`로 고친다.
+4. 구현: `flags.ts` → `outbox.ts`/`partitions.ts` → 여섯 스크립트 → `migrations.ts` 드라이런 → `docs/devops.md` 순서. 시험 파일은 고치지 않는다. `## 시험 결과`에 돌린 명령·수·실패를 적는다.
+5. 기록: R-1018(기록 직전 `--next-r` 재확인). `docs/BUILD_ORDER.md` F-09-2 비고(여전히 일부 완료, 닫은 RV·남은 RV092-12·소유자 결정 둘), `docs/lanes/lane1-cleanup.md` RV092-09~15 줄(12는 남김), `docs/PROGRESS.md`·`docs/review/consistency-review.md`·`docs/00-summary.md` §4. PROGRESS가 40KB를 넘으면 `docs/progress-archive.md`로 옮긴다.
+6. 다음 열차: push하지 않는다. 감독이 다음 통합 열차 위로 rebase해 넣는다.
+
+- **어림**: 시험 0.5일, 구현 0.5일, 리뷰·기록 0.25일. 1.25일 [가정]. B라 구현 리뷰·검증 커밋은 없다.
+
+### 8. 완료의 정의와 게이트
+
+1. `packages/platform` 단위 시험 통과: `pnpm --filter @peaket/platform test`(F092M ②③⑤ 포함). 새 `migration-hooks.test.ts`도 통과.
+2. `node --test tools/ci/migration-check.test.mjs tools/ci/release-flags.test.mjs` 통과(F092M ①④⑥ 포함, 기존 46개 + 새 시험).
+3. `pnpm exec turbo run typecheck --filter=@peaket/platform --filter=@peaket/core-svc --filter=@peaket/identity-svc --filter=@peaket/ops-svc --filter=@peaket/payment-svc --filter=@peaket/purchase-svc --filter=@peaket/ticket-svc` 0. `flags.ts`의 `provider` 타입이 `unknown`이 아님을 타입 검사가 확인한다.
+4. `pnpm lint` 0, `python -I -X utf8 tools/doc-check/check_all.py` 오류 0.
+5. `node tools/ci/ledger.mjs --batch F-09-2 --require` 0(항목 10·자동 시험 10·빈칸 0 그대로). 새 시험은 F092M 이름이라 장부 항목을 늘리지 않는다.
+6. `node tools/ci/migration-check.mjs all --base origin/develop` 0(이 묶음은 `services/*/migrations`를 바꾸지 않아 Squawk 대상 0개다. 실제 Squawk 실행은 Docker/도구가 있는 차례로 미룬다), `node tools/ci/release-flags.mjs --check --local-only` 0.
+7. `node tools/ci/records.mjs --check` 0, `node tools/ci/roles-check.mjs --base <묶음 시작 전 커밋> --head HEAD` 0. 계획·시험·리뷰·구현·기록 세션이 서로 다르고 차례가 계획 < 시험 < 리뷰 < 구현이다.
+8. **Docker 연기(미실행으로 기록)**: `packages/platform/test-int/migrations.int.test.ts` 9/9, 서비스 여섯 `test-int/migrate-hooks.int.test.ts` 31/31, 실제 Squawk, `helm template` false/true. Docker 잠금이 풀리면 다음 차례에 돌리고, 그전에는 F-09-2를 완료로 올리지 않는다.
+9. RV092-12는 닫지 않았음을 `docs/BUILD_ORDER.md` F-09-2 비고와 `docs/lanes/lane1-cleanup.md`에 남긴다.
+
+### 9. 남는 위험과 연기
+
+- **Docker 잠금**: 이 PC의 Docker는 로컬 데모가 쓴다. 통합 시험 9+31, 실제 Squawk, kind 확인은 이 묶음에서 돌리지 않는다. `afterMigrate`를 같은 client로 바꾸는 P3는 마이그레이션 실행기의 핵심 경로라, Docker가 풀리면 서비스 여섯 `migrate-hooks.int.test.ts`를 먼저 돌려야 한다. 그전에는 단위·정적 시험만으로 닫고 F-09-2는 `일부 완료`다.
+- **정비 잡의 파티션 권한(소유자 결정)**: `afterMigrate`가 DDL 역할로 첫 파티션을 붙이는 것은 이 묶음이 지킨다. 매일 도는 정비 잡이 정비 역할로 ATTACH·DETACH하는 권한은 F-09-2-t2 '감독에게' 4의 가·나·다 결정 전까지 운영에서 실패할 수 있다(로컬·kind는 슈퍼유저라 가려진다). 이 묶음은 그 결정을 시작하지 않는다.
+- **로컬 데모 마이그레이션 권한(소유자 결정)**: 데모가 DB 소유자로 마이그레이션하면 `db/roles.sql`의 `CREATE ROLE`·`CREATE EXTENSION pgstattuple`에서 멈출 수 있다. 이 묶음은 데모를 띄우지 않고, 권한 규칙도 바꾸지 않는다.
+- **RV092-12**: 릴리스 플래그 소비자가 v1에 없다. 차트 마운트·앱 읽기·kind 확인은 첫 소비자와 함께 별도 묶음으로 한다. 그때 정본 §5.4의 'OpenFeature SDK·flagd 공급자' 문장을 실제 구현과 다시 맞춘다.
+- **Squawk 실제 실행**: 가짜 실행 파일 시험은 인자 선택·결과 해석을 보지만, 실제 Squawk 2.74의 JSON 출력·예외 표는 Docker/도구 차례에 다시 본다. `squawk-exceptions.json`의 만료·규칙도 그때 확인한다.
+- **차트 가드 시험의 한계**: 템플릿 첫 줄 조건을 글로 본다. Helm 렌더 결과(Job 0개/1개)는 helm이 있는 차례에 `helm template`으로 확인한다. 이 묶음은 Docker를 쓰지 않는다.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ses_d9bd12cbfffed5EGegDlwqT2BO | deepseek-v4.1-flash | 2026-12-11T17:20+09:00 | 2026-12-11T18:00+09:00 |
+
+- 시험·리뷰·구현·기록 담당은 새 세션으로 띄우고 이 표에 줄을 더한다. 같은 세션이 두 역할을 맡지 않는다(ADR-0270·ADR-0372).
+
+## 실패 확인
+
+계획 시점에는 새 시험이 없으므로 아래는 예상이다. 시험 담당이 시험을 쓴 뒤 기준 트리(`6a2927ebd`, 제품 코드는 그대로)에서 돌린 실제 명령·시험 수·실패 수·까닭 한 줄로 이 절을 고친다.
+
+- **도구 시험(계획 시점 실행)**: `node --test tools/ci/migration-check.test.mjs tools/ci/release-flags.test.mjs` → **46/46 통과**(11.0초). 새 F092M ①④⑥은 이 파일에 더하므로, 기준 트리에서 ①④⑥은 통과하는 보호 시험이 될 것으로 본다.
+- **플랫폼 단위**: 작업 폴더에 `node_modules`가 없어 계획 시점에는 돌리지 못했다. 시험 담당이 설치 뒤 `pnpm --filter @peaket/platform test`로 돌린다. 예상: F092M ②는 `resolveBooleanEvaluation` 공급자를 무시해 실패, F092M ③는 새 helper가 없어 실행 전 실패(모듈 없음), F092M ⑤는 드라이런이 client를 부르지 않아 `pending`이 0001뿐이어야 하는데 둘 다 나와 실패.
+- **정적 시험**: F092M ③의 서비스 스크립트 정적 시험은 `afterMigrate: async ()`와 `createDatabase` 훅 연결 때문에 실패한다. F092M ④는 지금 `ci.yml`·`changes.mjs`가 맞아 통과(보호)한다.
+- **실패를 볼 수 없는 시험의 까닭**: F092M ①은 `changedSqlFiles`가 이미 git diff를 쓰고, F092M ④는 `ci-summary.needs`·`if`·`changes.mjs`의 `services/` 규칙이 이미 있으며, F092M ⑥은 템플릿 가드·기본 false·여섯 true가 이미 있다. 셋 다 기존 시험이 그 동작을 보지 못했던 빈틈을 고정하는 보호 시험이다. 시험 리뷰가 이 까닭을 확인한다.
+
+## 시험 결과
+
+(구현 담당이 채운다. 구현 뒤 돌린 단위·정적 시험의 명령·수·실패, Docker 연기 항목의 `미실행`, `pnpm typecheck`·`lint`·`doc-check`·`ledger` 결과를 한 줄씩 적는다.)
+
+## 리뷰
+
+(시험 리뷰 담당이 채운다. 시험의 바뀐 부분·계획·정본·장부만 보고, 판정 기준과 단언의 대조, 보호 시험의 까닭, 장부 범위, '자주 놓친 결함'을 본다. 지적 번호는 `RV-M01`부터 쓴다.)
+
+## 기록
+
+- **R**: R-1018(계획 시점 `node tools/ci/records.mjs --next-r`; 기록 직전에 다시 확인).
+- **기록 커밋이 고칠 곳**: `docs/BUILD_ORDER.md` F-09-2 행 비고(닫은 RV092-09·10·11·13·14·15, 남은 RV092-12·소유자 결정 둘, 여전히 `일부 완료`), `docs/lanes/lane1-cleanup.md` RV092-09~15 줄(12는 남기고 나머지는 닫힘으로), `docs/PROGRESS.md` R-1018, `docs/review/consistency-review.md`, `docs/00-summary.md` §4.
+- **기록 게이트**: `node tools/ci/records.mjs --check` 0, `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/roles-check.mjs --base <묶음 시작 전 커밋> --head HEAD` 0, `node tools/ci/release-scope.mjs --check` 0.
+- **다음 열차**: push하지 않는다. 감독이 다음 통합 열차 위로 rebase해 넣고, 그 열차에서 `tools/ci/migration-check.test.mjs`·`packages/platform/*`·`docs/devops.md`·서비스 여섯 `scripts/migrate.mjs`의 충돌만 다시 확인한다.
+
+## 확인 명령
+
+```bash
+# 도구 시험(의존성 없이)
+node --test tools/ci/migration-check.test.mjs tools/ci/release-flags.test.mjs
+
+# 플랫폼 단위(설치 뒤)
+pnpm --filter @peaket/platform test
+
+# 타입·린트·문서
+pnpm exec turbo run typecheck --filter=@peaket/platform --filter=@peaket/core-svc --filter=@peaket/identity-svc --filter=@peaket/ops-svc --filter=@peaket/payment-svc --filter=@peaket/purchase-svc --filter=@peaket/ticket-svc
+pnpm lint
+python -I -X utf8 tools/doc-check/check_all.py
+
+# 게이트
+node tools/ci/migration-check.mjs all --base origin/develop
+node tools/ci/release-flags.mjs --check --local-only
+node tools/ci/ledger.mjs --batch F-09-2 --require
+node tools/ci/records.mjs --check
+node tools/ci/roles-check.mjs --base <묶음 시작 전 커밋> --head HEAD
+```
+
+- Docker 연기 명령(이 묶음에서는 실행하지 않는다): `pnpm --filter @peaket/platform test:integration`, 서비스 여섯 `pnpm --filter @peaket/<서비스> test:integration test-int/migrate-hooks.int.test.ts`, `helm template deploy/charts/peaket-service -f deploy/workloads/core-svc/values.yaml`.
