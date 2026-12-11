@@ -484,3 +484,14 @@
 
 - 계획·시험·시험 리뷰·구현·기록만 한다. B등급이라 구현 뒤 코드 리뷰는 하지 않는다(ADR-0372). 기록 R·`BUILD_ORDER`·장부·다음 트레인은 기록 담당·감독 몫이다.
 - 마지막 `test` 줄은 시험 고침(`Role: review-fix`, `Fix-By: test`, `Finding: F081P-LABSPEC-1`) 세션이다. 담당 표에는 acting 역할인 `test`로 적는다(`tools/ci/roles-check.mjs`의 `TABLE_ROLES`가 `review-fix` 줄을 받지 않는다). `lab.spec.mjs`를 구현 커밋에서 시험 쪽으로 옮겼고, 시험 재리뷰가 시험을 고정했다(§15 `### 시험 고침`·`### 시험 재리뷰`).
+
+## 기록
+
+- **R-1023(2026-12-11, 기록 담당 세션 `ses_d9b0d9f1bffe0cscwxBxnm0d1h`)**: 계획 `215e029e7`·시험 `d4d33d74a`·시험 리뷰 `3cd08ca7d`(조건부)·시험 고침 `c82ae81a5`(`Fix-By: test`, `Finding: F081P-LABSPEC-1`)·시험 재리뷰 `2cc1612dd`(고정)·구현 `a7cdda6c`. 기록 직전 `node tools/ci/records.mjs --next-r`가 **R-1023**을 골랐다(계획 §11의 예상과 같다).
+- **T1의 바뀐 것**: `tools/web-checks/seats` 랩이 제품 `preloadSeat`와 같은 순서로 (a) 좌석맵 파일을 `priority:'low'`·`credentials:'omit'`, (b) `/_q/seat-preload.json` 목록을 `priority:'low'`·`credentials:'same-origin'`·`cache:'no-cache'`, (c) 목록이 가리키는 첫 화면 JS·CSS를 `priority:'low'`·`credentials:'same-origin'`으로 데운다. 서버는 좌석맵·`/assets/*`에 `public, max-age=31536000, immutable`, HTML에 `private, no-store`, 목록에 `no-cache`를 주고, `lab-judge.mjs`는 `warmOf`·`refetchOf`·`preloadSummary`와 `cache`·`official`·`preload` 기록을 낸다. 결과 파일 `cache`/`official`/`preload`, `report.md`의 캐시 조건·미리 받기·공식 조건 줄, `PEAKET_LAB_CACHE=warm`(기본)/`cold`, 좌석맵 패키지 `await import`, `vite.config.mjs` `base:'/'`가 들어갔다. 제품 코드·정본 값·`docs/review/measurements/F-08-1.md`는 바꾸지 않았다.
+- **F081P-LABSPEC-1**: `lab.spec.mjs`가 `*.spec.*`라 `roles-check`가 시험 파일로 보는데 계획 §8이 구현 몫으로 적어 구현 커밋이 막혔다. 구현을 `backup/f081p-impl-024b2320`에 보존하고 그 파일 변경만 시험 고침 `c82ae81a5`(`Role: review-fix`, `Fix-By: test`)로 옮겼으며, 시험 재리뷰 `2cc1612dd`가 바이트 동일(`a6cf77cc…`)을 확인하고 시험을 고정했다.
+- **시험**: `preload-lab` 9/9, `net-transfer`+`lab-judge`+`configs` 18/18, web-checks 전체 195/195(건너뜀 0), `pnpm run seats` 3/3, 뿌리 lint·doc-check 오류 0, `git diff --check` 깨끗함, `roles-check` 통과.
+- **⑩ warm·⑪ cold 1회 확인(공식 아님)**: 게이트 §10대로 cold를 먼저, warm을 마지막에 돌렸다. ⑪ cold는 `cache:'cold'`·`official:false`·`warm:null`·잰 구간 좌석맵 br 15,849/1,828,609B·첫 그림 1,491/1,259ms, ⑩ warm은 `cache:'warm'`·`official:true`·`warm.complete:true`(목록·좌석맵 br·자산 1/1)·`transfer.layout:null`·`refetchedWarm:[]`·첫 그림 1,240/987ms였고, 둘 다 1회라 판정은 `fail`이다. **T2도 FE-T10 판정도 아니며, 2026-12-08의 1,525ms와 숫자로 견주지 않는다.**
+- **게이트(기록 커밋 뒤)**: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0, `node tools/ci/records.mjs --check` "기록 표가 맞다", `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 통과, `git diff --check` 출력 없음.
+- **바꾼 기록 파일**: `docs/PROGRESS.md`(R-1023을 진행 로그 맨 위에, 가장 아래 R-1020은 `docs/progress-archive.md` §6.19로 옮겨 40,960바이트 이하 유지), `docs/BUILD_ORDER.md` F-08-1 비고, `docs/lanes/lane4.md` 후속 줄, 이 계획 파일, `docs/review/consistency-review.md`·`docs/00-summary.md`(`records.mjs`가 채움). F-08-1 행 상태는 `일부 완료` 그대로다.
+- **남은 것·넘김**: **T2(미리 받은 캐시 조건 공식 20회)는 측정 창 보류 R-955가 풀린 뒤 별도 갈래 몫**이다. 이 기록은 T2·FE-T10 통과를 주장하지 않는다. 푸시하지 않았고 다른 갈래의 미완 변경을 건드리지 않았다.
