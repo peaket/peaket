@@ -132,7 +132,21 @@ git diff --check
 
 ### 시험 리뷰
 
-(시험 리뷰 담당이 채운다. B등급 가벼운 리뷰다. 시험의 바뀐 부분·계획·정본만 보고, 시험이 `CREATEROLE` 넷·최소 권한·core/ops 미부여를 실제로 단언하는지 본다. 구현 리뷰는 없다.)
+- **판정: 통과.** 새 `tools/local/demo-db-roles.test.mjs`의 `F092D ①`·`F092D ②`는 계획 §5의 단언을 그대로 지키고, 의도한 까닭으로 실패하며, 계획 §1 P1의 고침이면 통과한다. 시험을 고쳐야 할 지적은 없다(아래 '비차단 메모'는 시험 고침 조건이 아니다). **구현을 시작할 수 있다**(시험 고정).
+- **검토 범위**: 시험 커밋 `33043eebd`의 새 시험 파일과 계획의 `## 실패 확인`·`## 시험 이의`·`## 담당 표`, 전제 대조용 `demo-objects.mjs`:820~850·`cluster.mjs`:1690~1713만 읽었다. 구현 리뷰는 없다(B, §8.6 4의 5).
+- **①이 의도한 까닭으로 실패한다**: `node --test tools/local/demo-db-roles.test.mjs` → 시험 2·통과 1·실패 1·건너뜀 0(exit 1). 실패는 `DB 소유자 identity_app의 CREATE USER 문에 CREATEROLE이 없다`이고 실제 값은 `CREATE USER identity_app PASSWORD 'f092d-demo-role-test-password';`다. 2026-12-11 데모가 `demo-migrate-identity`에서 만난 42501(`Only roles with the CREATEROLE attribute may create roles`)의 원인과 맞고, 파일을 못 읽어 생긴 실패가 아니다(ADR-0281). 기준 트리에서는 첫 사용자에서 멈추지만, 넷을 도는 `for`와 정확한 집합 `deepEqual`이 있어 하나만 빠져도 통과하지 못한다. `## 실패 확인`이 그 점(첫 로그인에서 멈춤)을 이미 정직하게 적었다.
+- **집합과 소유자**: ①은 넷 각각에 `CREATEROLE`이 있는지, `CREATE DATABASE <db> OWNER <user>;`로 각 DB의 주인인지(리터럴 표 `APP_OWNER_DATABASES`), `CREATEROLE`을 받은 `CREATE USER` 사용자 목록이 정확히 넷과 같은지(정렬 `deepEqual`)를 단언한다. `ops_app_login`·`ops_partner_login`이 끼면 실패한다. 전제 대조: `cluster.mjs`:1698~1709에서 identity·ticket은 `dbUrls`, purchase·payment는 `dbUrls[svc]`, core·ops는 `suDb`(1700·1702)다. 그래서 DDL 사용자는 정확히 그 넷이다. 시험은 코드 상수를 가져오지 않고 계획 §2의 리터럴을 쓴다(TA-C02).
+- **계획 고침이면 통과한다**: 계획 §1 P1의 치환(`CREATE USER <user> PASSWORD '…';` → `… CREATEROLE;` 넷)을 SQL 글자에만 적용해 이 시험의 단언을 같은 순서로 재생한 결과 ①·② 모두 통과했다(저장소 파일은 고치지 않은 임시 스크립트, Docker 없음). `CREATE USER … PASSWORD '…' CREATEROLE;`는 PostgreSQL `CREATE ROLE`/`CREATE USER`의 옵션 문법에 맞는다. 실제 PostgreSQL이 받아들이는지는 아래 데모 재실행이 최종 증거다. 구현은 계획대로 `CREATE USER` 문에 더해야 하고(테스트가 그 모양을 요구한다), `ALTER ROLE … CREATEROLE`로 우회하면 ①이 빨강이 된다.
+- **②가 실제 위험을 지킨다**: 넷에 `SUPERUSER`·`BYPASSRLS`가 없고, ops 로그인 둘에 `CREATEROLE`·`SUPERUSER`·`BYPASSRLS`가 없으며, `demoCoreRolesSql`의 core 로그인 다섯에 `NOSUPERUSER`·`NOBYPASSRLS`가 있고 `CREATEROLE`·`SUPERUSER`·`BYPASSRLS`가 없다. `attribute()`가 `NOSUPERUSER`·`NOBYPASSRLS`를 `SUPERUSER`·`BYPASSRLS`로 잘못 읽지 않는 것도 확인했다(앞 글자가 `O`라 경계에 걸리지 않는다). 기준 트리에서 통과하는 보호 시험이라는 까닭은 `## 실패 확인`과 계획 §5에 적혀 있다(§8.6 7).
+- **안티패턴 없음**: `skip`·`only`·`todo`·`retry`·고정 대기·실제 포트·자식 프로세스·`as any`/`as unknown as`·시간 한도 인상이 없다. 단언 없는 시험도 없다(`assert.ok(stmt, …)`는 뒤 단언의 전제를 메시지와 함께 확인하는 가드다). 새 파일은 `.github/workflows/tools-check.yml`:48의 `node --test "tools/local/*.test.mjs"` glob에 자동으로 들어가 CI에서 돈다. 시험 2개, 동적 생성 없음(0개 실행으로 새는 길 없음).
+- **정적 문자열 방식은 적절하다**: 이 함수의 산출물이 곧 SQL 글자이고 로컬 데모 전용 계약이라 SQL 파서를 들이지 않는 판단이 맞다. 파서를 써도 PostgreSQL이 그 SQL을 받아들이는지는 증명하지 못한다. 그 증명은 합친 뒤 `demo all`이 한다. 다만 단언이 `CREATE DATABASE … OWNER …;`의 정확한 띄어쓰기·세미콜론과 '`CREATE USER` 문 안의 속성'에 결합되어 있다. 계획이 구현 모양을 그렇게 고정했고 이 묶음의 구현은 그 네 줄만 바꾸므로 지금은 문제가 아니다. 나중에 초기화 SQL을 다듬는 사람은 이 시험도 함께 봐야 하고, `ALTER ROLE`처럼 다른 문장으로 속성을 주는 변경은 이 시험이 잡지 못한다(현재 그런 문장은 없다).
+- **Docker 미루기는 정직하다**: 시험은 '초기화 SQL이 넷에 `CREATEROLE`을 준다'만 본다. `cluster.mjs`가 그 넷으로 마이그레이션을 돌린다는 연결부(③을 두지 않은 이유)와 `roles.sql`의 42501이 실제로 사라진다는 사실은 시험 밖이다. 계획 §9·`## 실패 확인`·§6 7이 그 한계와 '합친 뒤 빈 무대에서 `node tools/local/demo.mjs all` 재실행'을 명시하고, 그 전에는 결함이 닫혔다고 보고하지 않는다고 적었다. 이 한계를 메우는 추가 정적 시험은 이 묶음 범위에서 필요 없다.
+- **게이트(이 리뷰에서 다시 돌림)**: `node --test tools/local/demo-db-roles.test.mjs` → 2/1/1/0(exit 1, 기대한 빨강·초록). `python -X utf8 tools/doc-check/check_all.py` → 오류 0, 경고 23, 통과. `git diff --check` → 출력 없음(작업 트리 깨끗). Docker·kind는 쓰지 않았다(데모 잠금).
+- **비차단 메모**:
+  1. ②의 이름은 "로그인·CREATEROLE만"이라고 하지만 실제 단언은 `SUPERUSER`·`BYPASSRLS`의 부재만 본다(`CREATEDB`·`REPLICATION` 같은 다른 속성의 배타성은 단언하지 않는다). 계획 고침은 `CREATEROLE`만 더하므로 지금 위험은 없다. 다음에 이 시험을 손대면 이름을 "…없이 로그인과 CREATEROLE을 갖고"로 낮추거나 속성 집합을 정확히 단언해 이름과 단언을 맞추는 편이 좋다. 시험을 고쳐야 하는 조건은 아니다.
+  2. 넓은 회귀 재실행(2026-12-11, 이 PC): 시험 372·통과 357·실패 8·건너뜀 7. `grafana-access.test.mjs`가 병렬 실행 중 libuv로 중단돼(`Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`) 계획의 7보다 하나 더 실패했고, 단독 실행은 3/3 통과했다. 이 묶음이 만든 실패가 아니며 `demo-db-roles` ①은 기대한 실패다. 기록 담당이 R-1018에 이 환경 편차를 한 줄 남긴다.
+  3. 기록 담당은 BUILD_ORDER F-09-2 비고에 42501을 "닫았다"고 단정하지 말고 "정적 시험으로 고침, 데모 재실행 남음"으로 적는다. 여섯 잡 `Complete`·15/15·S1~S9를 본 뒤에만 닫힘으로 적는다.
+- **합친 뒤 조건(감독)**: 다음 열차/`develop` 커밋에서 빈 무대로 `node tools/local/demo.mjs all`(필요하면 `down` 먼저)을 돌려 여섯 잡 `Complete`·15/15·S1~S9를 확인한다. 실패하면 잡 로그 마지막 줄을 붙여 새 고침으로 넘긴다. 그 전에는 F-09-2 상태를 바꾸지 않는다.
 
 ## 시험 이의
 
@@ -149,5 +163,6 @@ git diff --check
 | --- | --- | --- | --- | --- |
 | plan | ses_d9bd12cb6ffdEPAtVtK0FX7C60 | deepseek-v4.1-flash | 2026-12-11T17:05:00+09:00 | 2026-12-11T17:35:00+09:00 |
 | test | ses_d9bc2fc12ffeeZEsaLIDF1S2S1 | deepseek-v4.1-flash | 2026-12-11T17:35:00+09:00 | 2026-12-11T17:40:00+09:00 |
+| review | ses_d9bbcababffeV0QrDyB5BqqtDi | deepseek-v4.1-flash | 2026-12-11T17:40:00+09:00 | 2026-12-11T17:55:00+09:00 |
 
 - 뒤 역할(test·review·impl·record)은 자기 커밋에서 이 표에 자기 줄을 더한다.
