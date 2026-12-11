@@ -1,0 +1,193 @@
+# 작업 계획: F-01-11-kindfix — kind Kyverno 지표 e2e가 admission controller를 고르게 한다
+
+- **무엇**: F-01-11-close가 만든 kind 지표 확인 스크립트 `tools/local/e2e/kyverno-metrics.e2e.mjs`(시나리오 `F011C ⑬`)가 `metrics-port`를 가진 **첫** Service를 골라 다른 컨트롤러의 `/metrics`를 읽을 수 있는 시험 결함을 고친다. 제품 코드·배포 값·경보 규칙은 바꾸지 않는 **시험만 묶음**이다.
+- **왜**: Kyverno 차트 3.10.0은 지표 Service를 넷(admission·background·cleanup·reports) 만든다. 2026-12-10 kind 확인에서 고정 e2e의 `found[0]`이 background controller를 먼저 골라 `kyverno_image_validating_policy_results_total`을 찾지 못했고, 그때는 다른 지표 Service 셋을 지워 admission controller만 남겨 통과시켰다. 이 우회를 없애야 같은 확인을 다음 사람이 반복할 수 있다(`docs/review/plans/F-01-11-close.md:159`, `docs/lanes/owner-decisions-2026-12-10.md` F-6(148행), `docs/BUILD_ORDER.md:58` '남은 것').
+- **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-f0111-kindfix`, 가지 `test/f0111-kindfix`, 기준 `origin/develop` `4dd619088`(작업 지시 시점). 확인 시 `origin/develop`은 `6c01af19b`(12-11 열차)로 전진해 있다. 이 계획 커밋은 이 파일 하나만 바꾸며, 다음 열차에서 `6c01af19b` 위로 rebase해도 새 파일 하나라 충돌이 없다.
+- **묶음 ID와 종류**: `F-01-11-kindfix`. B급 **시험만 묶음**(`Batch-Kind: test-only`, `docs/architecture.md` §8.6 '시험만 기능'). 계획 → 시험 → 시험 리뷰 → 기록이고 **구현·검증 커밋은 없다**. `Batch-Grade`·`Batch-Order`는 달지 않는다.
+- **정본·근거**: `docs/BUILD_ORDER.md:58`, `docs/lanes/owner-decisions-2026-12-10.md` F-6, `docs/review/plans/F-01-11-close.md` §3.4·§4(`F011C ⑬`)·`## 시험 결과`(159행), `deploy/platform/observability/prometheus/scrape-kyverno.yaml:16-22`, `tools/local/cluster.mjs:95-97`과 `kyverno` 명령(1404-1409행), `docs/architecture.md` §8.6, `docs/planning/03-policies-glossary.md` §5.
+- **말 풀이**: 'e2e'는 실제 kind 클러스터를 띄워 끝에서 끝까지 확인하는 시험이다. 'Service'는 쿠버네티스에서 파드 묶음에 붙는 고정 주소이고, 'selector'는 그 Service가 어떤 파드를 가리킬지 정하는 라벨 조건이다. '라벨'은 자원에 붙는 이름표다. `metrics-port`는 지표를 내는 포트의 이름이다.
+
+## 1. 지금 상태와 결함
+
+| 무엇 | 지금 | 근거 |
+| --- | --- | --- |
+| e2e의 Service 선택 | `metrics`가 든 포트를 모두 모은 뒤 `found.find((f) => f.port === 'metrics-port') ?? found[0]`로 고른다. 같은 이름의 포트가 여럿이면 **API가 돌려준 순서의 첫 Service**가 이긴다 | `tools/local/e2e/kyverno-metrics.e2e.mjs:34-43` |
+| 실제 kind에서 | 차트 3.10.0의 지표 Service 넷 가운데 background가 먼저 잡혀 admission controller 지표가 없다고 실패했다. 당시에는 나머지 셋을 지워 통과시켰다 | `docs/review/plans/F-01-11-close.md:159` |
+| 제품 스크레이프 | 이미 올바르다. namespace `kyverno`에서 Service 라벨 `app.kubernetes.io/component: admission-controller`, endpoint 포트 `metrics-port`, path `/metrics`를 고른다 | `deploy/platform/observability/prometheus/scrape-kyverno.yaml:16-22` |
+| 차트 고정 | Kyverno 차트 3.10.0(appVersion v1.20.0). admission controller 지표 Service는 `kyverno-svc-metrics`이고, 차트의 admission controller 라벨 묶음에 `app.kubernetes.io/component: admission-controller`가 들어간다 | `tools/local/cluster.mjs:95-97`·`:1404-1409`, 차트 3.10.0 `templates/admission-controller/_helpers.tpl`·`service.yaml`(계획 단계에서 tgz를 풀어 확인) |
+| 행 상태 | F-01-11은 `일부 완료`다. 이 묶음은 kind e2e의 **시험 결함**만 닫고 기능 행은 움직이지 않는다 | `docs/BUILD_ORDER.md:58` |
+
+- 이 결함은 **제품 결함이 아니다**. 제품의 스크레이프 설정은 라벨로 admission controller를 고르므로, 시험도 같은 규칙을 써야 한다. 제품 쪽 `scrape-kyverno.yaml`을 고치지 않는다.
+- `docs/lanes/owner-decisions-2026-12-10.md` F-6은 제목을 `F-01-12 kind e2e`로 적었지만, 정본 칸이 가리키는 R-996 기록과 `docs/BUILD_ORDER.md` F-01-11 비고, 실제 파일(`F011C ⑬`, F-01-11-close)은 모두 F-01-11 몫이다. 이 계획은 **F-01-11의 시험 결함**으로 다룬다(기록 담당이 이 사실을 한 줄 남긴다).
+
+## 2. 범위
+
+**넣는다**
+
+1. `tools/local/e2e/kyverno-metrics.e2e.mjs`의 Service 선택을 **제품 스크레이프와 같은 라벨+포트**(`app.kubernetes.io/component: admission-controller`, `metrics-port`)로 바꾼다.
+2. admission controller 지표 Service가 없거나 둘 이상이면 **닫힌 실패**(exit 2)로 멈추고, 다른 컨트롤러의 `/metrics`를 대신 읽지 않는다.
+3. 기존 지표·라벨 단언(`kyverno_image_validating_policy_results_total`의 `execution_cause="admission_request"`·`result=`)은 그대로 둔다.
+4. 시험 ID `F0111K ①~③`을 e2e의 주석·출력과 이 계획에 남긴다.
+5. 기준 실패(임시 fixture/가짜 kubectl)와 실제 kind 수용(③)의 증거를 계획 파일 `## 실패 확인`·`## 시험 결과`에 남긴다.
+
+**넣지 않는다**
+
+- 제품 코드·배포 값·경보 규칙·ServiceMonitor(`deploy/platform/observability/prometheus/scrape-kyverno.yaml`). 이 시험은 이미 있는 제품 설정을 확인할 뿐이다.
+- F-01-6·F-01-11의 파이프라인 경보·지표(B-1 결정으로 Pushgateway, F-01-6 R-1010은 별도 가지에서 끝남)와 월간 보고 실제 실행(T4). 이 묶음 뒤의 별도 묶음이다.
+- CI 워크플로(`.github/workflows/ci-kind.yml`), `tools/local/README.md`, `tools/local/cluster.mjs`, 새 단위 시험 파일, 새 fixture 파일. e2e 파일 하나만 고친다.
+- K5(F-01-12) 브라우저 시험, kind 전체 배포, k6·부하 시험.
+- 계약·생성물·잠금 파일·디자인 토큰.
+
+## 3. 고치는 법
+
+### 3.1 선택 규칙(제품 스크레이프와 같은 자리)
+
+`kyverno` 네임스페이스의 Service 가운데 다음 둘을 모두 만족하는 것을 고른다.
+
+1. `metadata.labels["app.kubernetes.io/component"] === "admission-controller"`
+2. `spec.ports`에 `name === "metrics-port"`인 포트가 있다.
+
+이 둘은 `deploy/platform/observability/prometheus/scrape-kyverno.yaml:16-22`의 selector·endpoint와 같다. 이름(`kyverno-svc-metrics`)을 직접 비교하지 않는 까닭은 차트가 릴리스 이름으로 Service 이름을 만들기 때문이고, 라벨은 제품 스크레이프도 함께 쓰는 계약이기 때문이다. 차트 판올림으로 라벨이 바뀌면 제품 스크레이프도 함께 고쳐야 하므로, 시험만 조용히 따라가지 않는다.
+
+모양(설명용, 그대로 커밋하는 코드가 아니다):
+
+```js
+// 제품 스크레이프(scrape-kyverno.yaml)와 같은 selector·port로 admission controller 지표 Service를 고른다.
+const metricsPortServices = services.filter((svc) =>
+  (svc.spec?.ports ?? []).some((port) => port.name === 'metrics-port'),
+);
+const candidates = metricsPortServices.filter((svc) => {
+  const component = svc.metadata?.labels?.['app.kubernetes.io/component'];
+  return component === 'admission-controller';
+});
+if (candidates.length !== 1) {
+  stop(2, `F0111K ② admission controller 지표 Service를 하나로 고르지 못했다: ` +
+    `label app.kubernetes.io/component=admission-controller, port metrics-port, 후보 ${candidates.length}개, ` +
+    `metrics-port Service ${metricsPortServices.length}개. 다른 컨트롤러로 대신 읽지 않는다`);
+}
+const [target] = candidates;
+console.log(`F0111K ① 선택: ${target.service}:metrics-port (metrics-port Service ${metricsPortServices.length}개)`);
+```
+
+- 후보가 0개면 **다른 컨트롤러로 폴백하지 않는다**. 후보가 2개 이상이면 어느 것이 제품 대상인지 알 수 없으므로 역시 멈춘다(닫힌 실패).
+- `kyverno-svc`(admission controller의 본 Service)는 같은 라벨을 가질 수 있지만 `metrics-port`가 없어 후보에서 빠진다. profiling Service도 포트 이름이 달라 빠진다.
+- 포트 이름을 `includes('metrics')`로 넓게 잡지 않는다. 제품 endpoint가 `metrics-port`이므로 정확히 그 이름만 본다.
+
+### 3.2 바뀌는 출력과 끝 코드
+
+| 상황 | 끝 코드 | 출력(요지) |
+| --- | --- | --- |
+| 정상(후보 1개) | 0 | `F0111K ① 선택: <service>:metrics-port (...)` 뒤에 기존 성공 줄. 성공 줄은 `F0111K ③ 통과(F011C ⑬): <service>:metrics-port/metrics에 ...`로 두 ID를 함께 남긴다 |
+| 지표/라벨 없음 | 1 | 기존과 같은 `F011C ⑬ ... 없다` 문구. 지표 이름을 바꾸지 말라는 안내 유지 |
+| 무대 없음(kubectl·kind)·후보 0/2+ | 2 | `F0111K ② ...`와 필요한 라벨·포트, 본 Service 수, 후보 수. 다른 Service의 `/metrics`를 읽지 않았음을 알 수 있게 한다 |
+
+- 기존 `stop()`의 끝 코드 뜻(0 있음, 1 지표/라벨 없음, 2 무대·kubectl 없음)을 유지하고, 2에 '대상 선택 실패'를 더한다.
+- 지표 줄을 읽는 부분(`kyverno-metrics.e2e.mjs:51-58`)은 바꾸지 않는다. 단언을 약화하지 않는다.
+- `F011C ⑬`은 원래 시나리오 ID로 남기고, `F0111K ①~③`은 이 시험 전용 단계 ID다. 둘 다 장부 시나리오 ID가 아니어서 `trace-check`·`ledger`의 대상은 아니다(기록에 그 뜻을 적는다).
+
+## 4. 시험 계획(`F0111K ①~③`)
+
+시험 파일은 **`tools/local/e2e/kyverno-metrics.e2e.mjs` 하나**다. 새 시험 파일·fixture 파일을 만들지 않는다. ①·②는 임시 fixture(커밋하지 않음)로 결정적으로 보고, ③은 실제 kind에서 본다.
+
+| ID | 무엇을 단언하는가 | 어떻게 | 기준(고치기 전) | 수용(고친 뒤) |
+| --- | --- | --- | --- | --- |
+| `F0111K ①` | 지표 Service가 넷이고 그 가운데 admission controller가 **마지막**에 와도, 라벨+`metrics-port`로 `kyverno-svc-metrics`를 고른다. `kyverno-svc`(본 Service)와 다른 컨트롤러 셋은 고르지 않는다 | 임시 가짜 kubectl(`PEAKET_KUBECTL` 또는 `execFileSync` 가로채기)로 `kubectl -n kyverno get services -o json`에 fixture를 준다. fixture 순서는 background·cleanup·reports·admission, 본 Service `kyverno-svc`를 맨 앞에 둔다. 가짜 kubectl은 admission의 `/metrics`에만 대상 지표를 준다 | 옛 코드는 `found[0]`(background)를 골라 `F011C ⑬ ... 시계열이 kyverno-background-controller-metrics:metrics-port/metrics에 없다`로 exit 1 | `F0111K ① 선택: kyverno-svc-metrics:metrics-port`, 지표·라벨 단언 통과, exit 0 |
+| `F0111K ②` | 닫힌 실패: admission controller 지표 Service가 없거나, 있더라도 `metrics-port`가 없거나, 후보가 둘 이상이면 exit 2. 다른 컨트롤러의 `/metrics`를 읽지 않는다 | fixture 셋: (a) admission Service 자체가 없음 (b) admission Service는 있으나 포트가 `https`뿐이고 background에 `metrics-port`가 있음 (c) admission 지표 Service가 둘. (b)에는 background `/metrics`에 대상 지표를 넣어, 옛 코드의 폴백이면 거짓 통과할 수 있게 한다 | 옛 코드는 (a)에서 background를 읽어 exit 1, (b)에서는 background의 지표를 읽어 **exit 0(거짓 통과)** 할 수 있다. (c)는 첫 하나를 골라 거짓 통과할 수 있다 | 셋 다 exit 2, `F0111K ② ...`에 필요한 라벨·포트와 후보/Service 수가 보이고, background `/metrics` 요청 0 |
+| `F0111K ③` | 실제 kind의 Kyverno 3.10.0 차트가 만든 **네 지표 Service를 그대로 둔 채** admission controller의 `/metrics`에서 `kyverno_image_validating_policy_results_total`과 `execution_cause="admission_request"`·`result=` 라벨을 본다 | `node tools/local/cluster.mjs kyverno --env demo` 뒤 `node tools/local/e2e/kyverno-metrics.e2e.mjs`. Service를 지우지 않는다 | 2026-12-10 R-996: 다른 셋을 지워야 통과했다. 지우지 않은 상태의 옛 실행은 background를 골라 실패했다 | exit 0, `F0111K ① 선택: kyverno-svc-metrics:metrics-port`, `F0111K ③ 통과`, 지표 줄 수·라벨 수·error 수가 출력에 남는다 |
+
+- ①·②의 fixture/가짜 kubectl은 **임시 파일**이다(저장소에 커밋하지 않는다). Windows에서 `execFileSync`의 `.cmd` 실행 문제를 피하려면 `node --require <임시 preload>`로 `child_process.execFileSync`를 가로채는 방법을 쓴다(계획 단계에서 `kyverno-metrics.e2e.mjs`가 `execFileSync`만 쓴다는 것을 확인했다). 다른 동등한 가짜로 바꿔도 된다.
+- ③은 kind가 있는 환경에서만 한다. 이 계획 역할은 kind를 띄우지 않았고, 시험 담당이 시도해 결과를 남긴다. 못 띄우면 `미실행+이유`로 남기고 초록이라고 하지 않는다. 그때 ③은 다음 kind 창/CI의 게이트로 남는다.
+- 기존 단언(지표 이름, `execution_cause="admission_request"`, `result` 값, 줄 수 출력)은 빼지 않는다. `skip`·`only`·`todo`·고정 대기·`as any`를 쓰지 않는다.
+
+## 5. 실패 확인
+
+이 계획 역할은 시험 파일을 고치지 않으므로 아래는 **시험 담당이 고치기 전에** 돌려 채운다. 계획 단계에서 확인한 기준 evidence는 다음과 같다.
+
+| 확인 | 명령(저장소 뿌리) | 기준 결과 |
+| --- | --- | --- |
+| 실제 kind 기준선 | `node tools/local/e2e/kyverno-metrics.e2e.mjs`(Kyverno 3.10.0, 지표 Service 넷) | 2026-12-10 R-996: `found[0]`이 `kyverno-background-controller-metrics`를 골랐고 지표가 없어 실패. 다른 셋을 지운 뒤에만 `F011C ⑬ 통과: kyverno-svc-metrics:metrics-port/metrics에 ...`(`docs/review/plans/F-01-11-close.md:159`) |
+| fixture 기준선 ① | 옛 e2e + 임시 가짜 kubectl(background가 첫 지표 Service) | exit 1. 실패 문구의 대상이 `kyverno-background-controller-metrics:metrics-port`임을 확인 |
+| fixture 기준선 ② | 옛 e2e + admission 없음/포트 없음 fixture | (a) exit 1(background를 읽음), (b) background에 지표를 넣으면 **exit 0(거짓 통과)**. 고친 코드는 둘 다 exit 2 |
+| 문법·문서 | `node --check tools/local/e2e/kyverno-metrics.e2e.mjs`, `python -X utf8 tools/doc-check/check_all.py` | 계획 역할 확인(2026-12-11): `node --check` 0, doc-check 오류 0·경고 19. 시험 담당이 고친 뒤 다시 본다 |
+
+- 실패를 보지 못한 시험은 완료 근거로 세지 않는다. ①·②는 fixture로, ③은 실제 kind로 한 번씩 실패/통과를 본다. ③을 못 돌리면 그 이유를 적고, ①·②만으로 ③을 대신했다고 말하지 않는다.
+- fixture는 실제 `kubectl get services -o json`의 모양(`items`, `metadata.labels`, `spec.ports`)을 그대로 흉내 낸다. 그래야 선택 함수가 실제 API 응답에서 동작한다.
+- 지표 이름·라벨이 실제로 없을 때는 구현이 아니라 시험이 멈추고 보고한다(기존 규칙 그대로). 이 묶음에서 제품 규칙을 바꾸지 않는다.
+
+## 6. 시험 결과
+
+시험 담당이 고친 뒤 이 절을 채운다. 최소 증거:
+
+| 증거 | 기대 |
+| --- | --- |
+| fixture ① | `F0111K ① 선택: kyverno-svc-metrics:metrics-port`, exit 0, 지표·라벨 단언 통과 |
+| fixture ② | 세 경우 모두 exit 2, `F0111K ②`, background `/metrics` 요청 0 |
+| kind ③ | exit 0, `F0111K ③ 통과(F011C ⑬)`, `kyverno-svc-metrics:metrics-port`, 지표 줄·`admission_request`·`result` 수 출력. Service 삭제 0 |
+| 정적 | `node --check` 0, eslint 0, doc-check 오류 0, `git diff --check` 0 |
+| kind 못 돌림 | `미실행+이유`와 다음 확인 자리(CI kind 창)만 적고, ③ 통과를 주장하지 않는다 |
+
+## 7. 게이트
+
+저장소 뿌리에서(작업 폴더에 의존성이 없으면 먼저 `corepack pnpm install --frozen-lockfile`):
+
+```bash
+node --check tools/local/e2e/kyverno-metrics.e2e.mjs
+pnpm exec eslint tools/local/e2e/kyverno-metrics.e2e.mjs
+node tools/local/e2e/kyverno-metrics.e2e.mjs          # fixture 모드(임시 가짜 kubectl)에서 ①·②
+# kind가 있으면(전용 클러스터; 다른 세션의 클러스터를 내리지 않는다):
+$env:PEAKET_CLUSTER = 'lane-f0111-kindfix'
+node tools/local/cluster.mjs up --v0-only
+node tools/local/cluster.mjs kyverno --env demo
+$env:PEAKET_KIND_CONTEXT = 'kind-lane-f0111-kindfix'  # e2e의 kubectl 문맥
+node tools/local/e2e/kyverno-metrics.e2e.mjs          # ③
+node tools/local/cluster.mjs down
+python -X utf8 tools/doc-check/check_all.py
+node tools/ci/roles-check.mjs --base origin/develop --head HEAD
+git diff --check
+```
+
+- Docker/kind를 쓰면 저장소 규칙대로 Docker 잠금(`bash D:/ticketpass-locks/lock.sh take docker lane-f0111-kindfix`)을 잡고 끝나면 놓는다. 다른 세션의 kind·측정 무대와 겹치지 않게 클러스터 이름을 따로 정하고, 내가 만든 전용 클러스터만 `down`한다. e2e의 `kubectl`은 기본 kubeconfig를 보므로, `cluster.mjs`가 쓰는 `.cache/peaket-tools/kubeconfig-lane-f0111-kindfix`를 `KUBECONFIG`로 넘기거나 같은 문맥을 기본 kubeconfig에 둔다. `kubectl`이 PATH에 없으면 `PEAKET_KUBECTL`을 `.cache/peaket-tools`의 받은 실행 파일로 넘긴다.
+- `roles-check`는 계획 커밋만 있을 때 시험·리뷰가 없다고 실패하는 것이 정상이다. 시험·리뷰 커밋이 쌓인 뒤 0을 확인한다.
+- 장부(`node tools/ci/ledger.mjs --batch F-01-11 --require`)는 이 묶음의 게이트가 아니다. F-01-11 장부는 이미 `C-T32 ①` ID만으로 실패하는 상태이고(`docs/review/plans/F-01-11-close.md:272`), 이 묶음은 장부 범위를 바꾸지 않는다. 행 상태도 바꾸지 않는다.
+
+## 8. 차례와 기록
+
+1. **계획**(이 커밋): 이 파일만. 꼬리말 `Batch-Kind: test-only`. `Batch-Grade`·`Batch-Order` 없음.
+2. **시험**: `tools/local/e2e/kyverno-metrics.e2e.mjs`만 고친다. 고치기 전/뒤 결과를 이 파일 `## 실패 확인`·`## 시험 결과`에 적는다. 커밋 꼬리말 `Role: test`( `Batch-Kind`는 계획 커밋에만).
+3. **시험 리뷰**: 리뷰 담당이 계획·시험 diff·`scrape-kyverno.yaml`·F-01-11-close 기록을 대조하고 `## 리뷰` 아래 `### 시험 리뷰`를 채운다. 판정이 '시험 고정'이면 다음, 결함이면 `review-fix`(`Fix-By: test`)로 시험을 다시 고친 뒤 다시 본다.
+4. **기록**: 기록 담당이 `node tools/ci/records.mjs --next-r`로 R 번호를 고른다. `docs/BUILD_ORDER.md:58` F-01-11 비고의 '남은 것'에서 `kind e2e 서비스 선택 시험 수정`을 빼고, `F-01-11-kindfix(R-XXXX)`가 **시험만** 고쳤으며 행은 `일부 완료` 그대로임을 적는다. `docs/lanes/lane1-cleanup.md`의 F-01-11 자리에 같은 취지의 한 줄(또는 작은 절)을 더한다. 계획 파일 `## 기록`에도 R 번호와 바뀐 자리를 적는다. 레코드 표·PROGRESS 등 기록 담당의 평소 파일은 그 규칙대로 맞춘다.
+5. **다음 열차**: 이 가지는 푸시·합치기를 하지 않는다. 감독이 다음 열차에서 `6c01af19b` 위로 rebase해 합친다. 합친 뒤 실제 kind ③을 한 번 더 돌릴 수 있으면 기록에 남긴다.
+
+- 기록은 **F-01-11을 `완료`로 바꾸지 않는다**. 남은 것은 ① B-1로 정한 파이프라인 경보·지표(F-01-6 R-1010 Pushgateway는 별도 가지에서 끝났고, F-01-11 몫은 다음 묶음), ② 월간 경보 위생 보고의 실제 실행 T4(GitHub 앱 키·Secrets Manager·운영 저장소, `suspend: true` 해제)다. 이 둘은 이 묶음에서 시작하지 않는다.
+
+## 9. Train notes
+
+- 바탕 `4dd619088`(작업 지시 시점 `origin/develop`). 확인 시 원격 `develop`은 `6c01af19b`(12-11 열차, R-1005~R-1009 등)로 전진해 있다. 이 파일 하나만 더하므로 rebase 충돌이 없다. 계획 커밋에는 R 번호를 달지 않는다.
+- 코드 diff는 `tools/local/e2e/kyverno-metrics.e2e.mjs` **하나**로 유지한다. 계획·리뷰·기록 커밋은 이 묶음 계획 파일과 기록 파일만 고친다.
+- `deploy/`, `services/`, `packages/`, `apps/`, `infra/`, `.github/`, 잠금 파일, 생성 파일은 건드리지 않는다.
+- 같은 파일을 다른 열차 가지가 먼저 고쳤으면 강제로 덮지 말고 멈춰 감독에게 알린다.
+- 2026-12-10 F-6의 제목(`F-01-12 kind e2e`)과 실제 파일(`F-01-11-close`의 `F011C ⑬`)이 어긋난다. 이 묶음은 실제 파일 기준으로 F-01-11-kindfix라 하고, 기록에 그 사실을 한 줄 남긴다.
+
+## 10. 리뷰
+
+### 계획 자체 점검
+
+- 선택 규칙을 `deploy/platform/observability/prometheus/scrape-kyverno.yaml:16-22`(Service 라벨 `app.kubernetes.io/component: admission-controller`, endpoint `metrics-port`)과 대조했다. 제품 설정은 이미 옳고, 시험만 같은 규칙을 쓰게 한다.
+- Kyverno 차트 3.10.0 tgz를 풀어 admission controller의 Service 라벨·포트를 확인했다: `templates/admission-controller/_helpers.tpl`이 `app.kubernetes.io/component: admission-controller`를 붙이고, `templates/admission-controller/service.yaml`이 `...-metrics` Service에 `ports[].name: metrics-port`를 둔다. background·cleanup·reports도 각자의 component 라벨과 `metrics-port`를 가진다.
+- 옛 코드의 `found[0]` 폴백과 `includes('metrics')` 넓은 수집을 대조했다. 새 규칙은 후보가 정확히 하나가 아니면 멈추므로, 다른 컨트롤러를 읽는 거짓 통과가 없다.
+- 기존 지표·라벨 단언을 약화하지 않는다. `F011C ⑬` 원 시나리오와 새 `F0111K ①~③` 단계 ID의 관계를 적었다.
+- 이 묶음은 장부·행 상태·제품 규칙을 바꾸지 않는다. 기록은 F-01-11을 `일부 완료`로 유지하고 B-1/T4를 남긴다.
+
+## 11. 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ses_d9d63bff6ffeLRPd7uQWN27Bft | deepseek-v4.1-flash | 2026-12-11T10:08+09:00 | 2026-12-11T10:14+09:00 |
+
+## 감독에게
+
+1. **선택 고침**: `kyverno-metrics.e2e.mjs`가 `metrics`가 든 포트의 첫 Service를 고르는 대신, 제품 스크레이프와 같은 **라벨 `app.kubernetes.io/component=admission-controller` + 포트 `metrics-port`**로 정확히 하나를 고르게 한다. 후보가 0/2+면 exit 2로 멈추고 다른 컨트롤러를 읽지 않는다. 이름(`kyverno-svc-metrics`) 직접 비교는 쓰지 않는다(차트 릴리스 이름 의존).
+2. **F-01-11 상태**: 이 묶음은 kind e2e의 시험 결함만 닫는다. `docs/BUILD_ORDER.md` 행은 `일부 완료` 그대로다. F-01-6·F-01-11의 파이프라인 경보·지표는 B-1(Pushgateway) 결정에 따라 **다음 묶음**에서 만들고(F-01-6 R-1010은 별도 가지에서 이미 끝남), 월간 보고 실제 실행은 T4다. 이 묶음에서 시작하지 않는다.
+3. **B-1/T4**: B-1은 소유자 결정이 났고(Pushgateway), R-1010이 F-01-6 몫을 끝냈다. F-01-11 몫의 파이프라인 지표·경보와 T4는 이 시험-only 묶음의 범위 밖이다. 기록에 '남음'으로만 적는다.
+4. **시험 차례**: 계획 → 시험(기준 실패 확인) → 시험 리뷰 → 기록. **구현·검증 커밋은 없다.** 기록 담당은 `records.mjs --next-r`로 R 번호를 고르고 `BUILD_ORDER` F-01-11 비고와 `lane1-cleanup` F-01-11 자리를 고친 뒤, 다음 열차에서 합친다(이 가지는 푸시하지 않는다).
+5. **기준 SHA 확인**: 지시서의 `origin/develop`은 `4dd619088`이었고 그 기준으로 가지를 만들었다. 확인 시 원격은 `6c01af19b`로 전진해 있다. 새 파일 하나만 더하므로 다음 열차에서 그 위로 rebase하면 된다. 열차 기준을 달리 잡아야 하면 알려 달라.
