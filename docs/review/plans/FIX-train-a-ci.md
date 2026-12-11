@@ -145,6 +145,7 @@ if (/cluster\.mjs\s+f028\b/.test(line)) {
 | `FIXA ③` | 13 중 12/1(`:327`, 115≠90) | **13/13**(115) | 13/13 |
 
 - 위 '시험 커밋 뒤'는 2026-12-11T11:56+09:00 이 작업 폴더(Windows·Node 24)에서 `node --test --test-reporter=tap`로 잰 값이다. ②의 빨강 하나는 시험이 느슨해진 것이 아니라 런북에 f028 단계가 아직 없기 때문이며, 구현 담당이 문서를 넣으면 초록이 된다. `skip`·`only`·`retry`·고정 대기는 쓰지 않았다.
+- 시험 리뷰가 2026-12-11T12:00+09:00 같은 명령으로 다시 잰 값도 **① 7/7·② 4/5(`:43`)·③ 13/13**으로 같다. 표의 수치는 고칠 것이 없다.
 
 - 이 PC의 넓은 `node --test "tools/local/*.test.mjs"`는 370 중 355 통과·8 실패였고, 8개 중 6개는 `openssl`이 PATH에 없음(4)과 identity-svc dist 미빌드(2)라는 환경 실패다. tools-check의 빨강은 위 셋뿐이다.
 - `FIXA ②`의 기준선은 `ci-kind.yml`이 f028을 부르는데 복구 절차가 못 따라간 상태다. 시험을 느슨하게 푼 것이 아니라, 두 클러스터 이름을 정확히 구분하는 쪽으로 넓혔다.
@@ -214,7 +215,17 @@ Batch: FIX-train-a-ci
 
 ### 시험 리뷰
 
-- (시험 리뷰 담당이 채운다.) 받을 것: 이 계획, 시험 커밋 `git diff`, `FIXA ①~③`의 기준선·고친 뒤 수치, `deploy/policies/kyverno/envs/*/policies.yaml`, `ci-kind.yml`, 복구 절차. 볼 것: ①이 정책을 넓히지 않고 조건 이름으로 찾는가, ②가 기본 클러스터 금지를 유지하며 f028만 전용 이름을 쓰는가, ③이 115를 정본(F-02-8 §4.3·devops §3.1)에서 가져왔는가, `skip`·`only`·`retry`·약화가 없는가.
+- **판정: 통과(시험 동결).** 계획 §4.1~4.3, 시험 커밋 `7e04d977d`의 diff, 생성 정책·`ci-kind.yml`·복구 절차를 다시 읽고 셋을 다시 돌렸다. 시험은 약해지지 않았고, 구현은 런북(`docs/runbooks/F-09-8-kind-nightly-recovery.md`)만 고치면 된다.
+- **① 조건 이름 선택:** `F027T3 ⑤`는 각 정책의 `matchConditions`에서 이름이 `peaket-service-namespace`인 조건을 찾고, `peaket-leader-pod-mark`만 `object.metadata.namespace == 'queue'`를 확인한다. 생성 정책 `envs/{demo,staging,prod}/policies.yaml`을 직접 대조해 네 정책의 조건 이름과 `'ops-breakglass'`, 다섯째 정책의 `queue` 조건을 확인했다. `deploy/`·`.github/` diff는 0이라 정책을 넓히지 않았다. 이전의 `matchConditions[0]` 가정보다 정확하다.
+- **② 클러스터 이름:** `INF-010 ②`는 모든 `cluster.mjs` 줄에 `PEAKET_CLUSTER=(freeze-f098|lane-obs-f028)`을 요구하고, f028 줄은 `lane-obs-f028`을 강제한다. 이름 없는 기본 `peaket`은 여전히 막힌다. 계획 §4.2의 스니펫대로 `lane-obs-f028`이 f028 밖 줄에도 형식상 허용되는 여지는 있으나, 실제 런북에는 그런 줄이 없고 계획이 요구한 두 규칙(기본 이름 금지·f028 전용 이름)은 그대로다. 비차단 관찰로 남긴다.
+- **③ 115:** `ci-kind.yml:24`의 `timeout-minutes: 115`와 f028 단계 30분(`:175`), F-02-8 계획 §4.3, `docs/devops.md:189`를 대조했다. 시험 기대 115는 정본에서 온 값이다.
+- **금지 패턴:** 세 시험의 diff에 `skip`·`only`·`retry`·고정 대기·`as any`·`as unknown as`를 더하지 않았다(기존 `INF-010 ①`의 `skip: !YAML`은 설치 전 안내일 뿐, 이번 diff 밖이다).
+- **재실행(2026-12-11T12:00+09:00, Windows·Node 24.18.0, `node --test --test-reporter=tap`):**
+  - `F027T3 ⑤`: **7/7**(통과 7·실패 0·건너뜀 0)
+  - `INF-010 ①~③`·`INF-040 ①~②`: **4/5**. 빨강 하나는 `kind-recovery.test.mjs:43` `복구 절차에 tools/local/e2e/f028-leader-swap.e2e.mjs가 없다`이며, 시험이 느슨해서가 아니라 런북에 f028 단계가 아직 없기 때문이다. `INF-010 ②`는 통과한다.
+  - `V-T56 ⑤`: **13/13**(통과 13·실패 0·건너뜀 0)
+- **범위 밖(기록됨):** `observability.test.mjs:332`의 재귀 `node --test`는 Node 24가 건너뛰어 실제 교차 확인이 돌지 않는 기존 구멍이다. 이번 묶음은 90→115만 바꾸고, `INF-010 ①`을 게이트에서 직접 돌려 f028 누락을 잡으므로 커버리지는 비지 않는다. 재귀 호출 제거는 별도 고침으로 미룬다(`## 시험 이의`).
+- **구현 담당에게:** 시험 셋은 동결한다. 런북 §6에 f028 블록(계획 §4.2)을, §7의 "약 90분 상한"을 "약 115분 상한"으로 고치면 `INF-010 ①`이 초록이 된다. 정책·워크플로·시험 파일은 고치지 않는다.
 
 ## 시험 이의
 
@@ -227,6 +238,7 @@ Batch: FIX-train-a-ci
 | --- | --- | --- | --- | --- |
 | plan | ses_d9d080392ffeZ64sEbYnJvonGJ | deepseek-v4.1-flash | 2026-12-11T11:35:00+09:00 | 2026-12-11T12:05:00+09:00 |
 | test | ses_d9cfa08e3ffedNBLIUbj2juN1u | deepseek-v4.1-flash | 2026-12-11T11:47:00+09:00 | 2026-12-11T12:00:00+09:00 |
+| review | ses_d9cf56b2bffekTsR4U6wZXQXzJ | deepseek-v4.1-flash | 2026-12-11T11:59:00+09:00 | 2026-12-11T12:03:00+09:00 |
 
 - 뒤 역할(test·review·impl·record)은 자기 커밋에서 이 표에 자기 줄을 더한다.
 
