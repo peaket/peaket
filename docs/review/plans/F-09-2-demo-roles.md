@@ -1,0 +1,151 @@
+# 작업 계획: F-09-2-demo-roles — 로컬 데모 DB 소유자의 역할 생성 권한을 고친다
+
+- **묶음**: `F-09-2-demo-roles`(기능 행 F-09-2, 단계 줄 BAS-060), 등급 B. 데모 재현 결함 고침이라 정본·제품 코드의 동작을 바꾸지 않고, 로컬 데모 무대만 고친다. 이 문서는 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다. 정본 값은 옮겨 적지 않고 자리(문서:줄, 이 커밋 기준)만 가리킨다.
+- **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/lane-f09-2-demo-roles`, 가지 `fix/f092-demo-roles`, 출발점 `origin/develop` `6a2927ebd`(2026-12-11, R-1017 기록 커밋). 앞 기록: `docs/review/plans/F-09-2.md`, `docs/review/plans/F-09-2-t2.md`, `docs/review/plans/FIX-f092-roles-2026-12-08.md`, `docs/review/plans/FIX-train-a-ci.md`(다음 열차 절차).
+- **정본**: `docs/BUILD_ORDER.md`:153(F-09-2 행의 남은 것)·:594(BAS-060, FND-090·FND-110이 넘긴 역할·`pgstattuple`), `docs/devops.md`:623(공용 실행기가 마이그레이션 끝에 `db/roles.sql`을 매번 적용, `pgstattuple`만 42501이면 건너뜀), `docs/data.md` §2(파티션 표 규칙)·§4의 7번(Outbox 릴레이 역할), `docs/security/asvs/delivery.md`:75(13.2.2 최소 권한), `docs/architecture.md` §8.6(묶음 절차·역할), `services/{identity,ticket,purchase,payment}-svc/db/roles.sql`, `tools/local/demo-objects.mjs`:815~850(DB 초기화·core/ops 역할 SQL), `tools/local/cluster.mjs`:1692~1713(데모 마이그레이션 잡 여섯), `tools/local/e2e/demo-stage.e2e.mjs`:295~312(DS-07), `docs/review/plans/F-09-2-t2.md` §감독에게 4(정비 역할 파티션 권한 결정 요청).
+- **말 풀이**: 'DDL 역할'은 표·역할을 만드는 DB 사용자이고, '앱 역할'은 앱이 접속해 데이터를 읽고 쓰는 사용자다. 로컬 데모는 PostgreSQL 하나에 논리 DB 여섯을 두고, 로그인 사용자 하나가 그 DB의 소유자와 앱 로그인을 겸한다(운영처럼 DDL 역할과 앱 역할을 나누지 않는다). 'CREATEROLE'은 다른 역할을 `CREATE ROLE`로 만들 수 있는 역할 속성이다. `db/roles.sql`은 Outbox 릴레이(`<db>_outbox_relay`)·정비(`<db>_maintenance`) 역할을 만든다. '데모 재실행'은 빈 PostgreSQL에서 `node tools/local/demo.mjs all`을 다시 돌려 마이그레이션 잡 여섯과 S1~S9를 확인하는 일이다.
+
+## 감독에게
+
+1. **[고침 추천] 로컬 데모 DB 소유자 넷에만 `CREATEROLE`을 준다.** `tools/local/demo-objects.mjs`의 `demoDatabaseInitSql`이 만드는 로그인 가운데 마이그레이션 DDL 사용자로 쓰이는 `identity_app`·`ticket_app`·`purchase_app`·`payment_app`에만 `CREATEROLE`을 더한다. core·ops 마이그레이션은 슈퍼유저(`postgres`)로 돌고(cluster.mjs:1700·1702), 그 앱 로그인은 `demoCoreRolesSql`·`demoOpsRolesSql`이 마이그레이션 뒤에 만든다. 운영의 DDL·앱 역할 분리(`docs/devops.md`:623, `docs/data.md` §4의 7)는 바꾸지 않는다. 데모 앱 로그인이 `CREATEROLE`을 겸하는 것은 로컬 kind·빈 DB(emptyDir)·`PEAKET_ENV=local`에 한정한 예외이고, 데모가 이미 앱 로그인을 DB 소유자로 쓰는 단순화(cluster.mjs:1695~1696의 주석)의 연장이다. 이 예외를 받아들일지 확인 바란다(받아들이지 않으면 별도 DDL 로그인을 만드는 대안 1인데, DB 소유권·앱 권한·Secret·잡 주소가 함께 바뀌어 이 묶음보다 크다).
+2. **[데모 재실행, 합친 뒤] 새 커밋에서 빈 무대로 `node tools/local/demo.mjs all`을 다시 돌린다.** 첫 실행이 `demo-migrate-identity`에서 멈춘 결함이므로, 같은 조건(새 DB)에서 `demo-migrate-*` 여섯 잡이 모두 `Complete`이고 `demo-status` 15/15, S1~S9가 통과해야 한다. Docker·kind가 필요해 이 묶음(계획·시험·구현)에서는 돌리지 않는다. 결과는 R-1018에 적고, 실패하면 그 잡 로그의 마지막 줄을 붙여 새 고침으로 넘긴다.
+3. **[소유자 결정, 이 묶음 밖] 정비 역할의 파티션 붙이기·떼기 권한 방식은 그대로 남는다.** F-09-2-t2 계획 §감독에게 4의 (가)(나)(다) 가운데 아직 정하지 않았다. 이 묶음은 데모 DB 소유자가 역할을 만들 수 있게만 하고, 정비 역할 권한 모형(운영)은 건드리지 않는다. 그래서 F-09-2 상태는 `일부 완료` 그대로다. 이 결정은 새 묶음(시험 먼저)으로 정한다.
+4. **[다음 열차] 이 가지는 푸시하지 않는다.** 게이트가 끝나면 감독이 다음 결합 열차에 얹거나 `develop`에 스쿼시로 쌓는다. 열차 CI를 한 번만 돌리려면 이미 준비된 열차의 머리 위로 이 묶음의 커밋을 다시 쌓고, 아니면 `develop`에 쌓은 뒤 그 커밋에서 데모를 다시 돌린다. 어느 쪽이든 데모 재실행은 합친 커밋(이미지도 같은 커밋)에서 해야 한다. 결합 열차 CI가 실패하면 데모보다 CI 고침이 먼저다.
+
+## 계획
+
+### 1. 범위
+
+- **P1 고침(구현 담당)**: `tools/local/demo-objects.mjs`의 `demoDatabaseInitSql`에서 `identity_app`·`ticket_app`·`purchase_app`·`payment_app`의 `CREATE USER` 문에 `CREATEROLE`을 더한다. 같은 함수의 머리 주석에 왜 이 넷인지, core·ops는 왜 아닌지, 운영과 어떻게 다른지(로컬 데모 한정)를 적는다.
+- **P2 시험(시험 담당)**: 새 `tools/local/demo-db-roles.test.mjs`에 `F092D ①`·`F092D ②`를 쓴다. Docker 없이 `node --test`로 도는 정적 계약 시험이다.
+- **P3 게이트·기록**: 정적 게이트(§7)를 돌리고, 합친 뒤 데모를 다시 돌려 R-1018에 적는다.
+- **하지 않는 것**:
+  - 운영·스테이징·클라우드 데모(`deploy/envs/{demo,staging,prod}`)와 차트 값. 이 결함은 `tools/local` 데모 무대에만 있다.
+  - `services/*/db/roles.sql`·`packages/platform/src/migrations.ts`·`tools/ci/migration-check.mjs`. F-09-2-t2와 FIX-f092-roles가 이미 정한 동작이다.
+  - `tools/local/cluster.mjs`의 잡 주소·`demoCoreRolesSql`·`demoOpsRolesSql`. core·ops는 지금대로 슈퍼유저로 돌고, 로그인 역할 부여도 그대로다.
+  - 정비 역할의 파티션 붙이기·떼기 권한 결정(감독에게 3). F-09-2 상태 변경.
+  - `deploy/envs/demo`(클라우드 데모)의 DB 사용자·역할. 이 묶음은 로컬 데모만 본다.
+  - Docker·kind 실행. 데모 재실행은 합친 뒤 감독 몫이다.
+
+### 2. 바른 동작과 근거
+
+- **2.1 결함**: 2026-12-11 로컬 데모 무대의 첫 실행이 `demo-migrate-identity`에서 `MigrationError: file roles.sql: 42501 … CREATE ROLE "identity_outbox_relay" … Only roles with the CREATEROLE attribute may create roles.`로 멈췄다. 데모 DB 소유자 `identity_app`은 DB·표의 주인이지만 `CREATEROLE`이 없어, F-09-2-t2가 실행기 끝에 넣기 시작한 `services/identity-svc/db/roles.sql`의 `CREATE ROLE`이 42501로 거절됐다. 데모 운영자가 `tools/local/demo-objects.mjs`를 손으로 고쳐 `CREATEROLE`을 주고 무대를 올린 뒤 되돌렸으므로, 출발점 `6a2927ebd`의 새 데모는 같은 자리에서 다시 실패한다. 이것이 재현 결함이다.
+- **2.2 왜 넷인가**: `tools/local/cluster.mjs`:1692~1713의 잡 여섯 가운데 identity·ticket·purchase·payment는 `demoDatabaseUrls`의 앱 로그인 주소(그 DB의 소유자)로 `scripts/migrate.mjs`를 돌리고, core·ops는 `suDb(...)`(postgres)로 돌린다. 그래서 역할 SQL을 실행하는 DDL 사용자는 `identity_app`·`ticket_app`·`purchase_app`·`payment_app` 넷이다. `ops_app_login`도 ops DB의 소유자지만 마이그레이션은 슈퍼유저가 하므로 `CREATEROLE`이 필요 없고, 주지 않는다(최소 권한, `docs/security/asvs/delivery.md`:75).
+- **2.3 왜 `CREATEROLE`인가**: `db/roles.sql`은 `<db>_outbox_relay`·`<db>_maintenance`를 `CREATE ROLE`로 만든다(identity `db/roles.sql`:4~6 등). 이 문장을 실행하는 사용자는 `CREATEROLE`(또는 슈퍼유저)이어야 한다. 표·DB의 주인인 것만으로는 역할을 만들 수 없다. `pgstattuple` 확장 설치·EXECUTE는 FIX-f092-roles가 `insufficient_privilege`(42501)만 잡아 알림을 남기고 건너뛰게 했으므로(docs/devops.md:623), `CREATEROLE`만 가진 소유자는 확장 두 문장을 건너뛰고 나머지 역할·권한을 넣는다. 이 묶음은 그 동작을 바꾸지 않는다.
+- **2.4 다른 안과 왜 안 쓰나**:
+  - **대안 1 — DDL 로그인을 따로 만든다**: `<svc>_ddl` 로그인에 `CREATEROLE`을 주고 그 로그인을 DB 소유자로, 앱 로그인은 DML만 받게 한다. 운영 모양에 가깝지만 DB 소유권·표 권한·Secret·잡 주소·시드가 함께 바뀌고, 데모가 지금 앱 로그인을 표 주인으로 쓰는 단순화(cluster.mjs:1695~1696)를 깬다. 이 묶음의 "가장 작은 데모 고침"보다 크므로 다음 데모 정합 묶음 후보로 남긴다.
+  - **대안 2 — 넷의 마이그레이션도 postgres로 돌린다**: 표 주인이 postgres가 되어 앱 로그인(identity_app 등)이 표 권한을 잃어 앱이 42501로 죽는다. 권한 부여를 새로 넣어야 해서 더 크다.
+  - **대안 3 — `db/roles.sql`의 역할 만들기를 빼거나 미룬다**: 정본(docs/devops.md:623)이 매 실행 끝에 역할 SQL을 넣는다고 정했고, F-09-2-t2가 그렇게 구현했다. 데모만 예외로 두면 운영과 다른 길이 생긴다. 쓰지 않는다.
+- **2.5 운영과의 경계**: 운영은 DDL 역할(마이그레이션 Job)과 앱 DML 역할이 나뉘고, 앱 역할은 역할을 만들지 않는다(docs/devops.md:623, docs/data.md §4의 7). 이 묶음은 `tools/local`의 로컬 데모 생성 SQL만 바꾼다. `deploy/`·서비스 코드·계약은 바뀌지 않는다.
+- **2.6 데모의 다른 실패는 그대로**: `pgstattuple`은 `CREATEROLE`만으로는 설치·EXECUTE를 할 수 없어 NOTICE만 남기고 건너뛴다(정본 동작). 데모 정비 잡이 부푼 인덱스 확인을 하지 않는 것은 이 결함과 별개이고, 데모 무대에는 그 잡이 없다. `db/roles.sql`의 `MAINTAIN`·`DELETE` 부여는 표 주인인 소유자가 하므로 `CREATEROLE`과 함께 통과한다.
+
+### 3. 손댈 파일
+
+| 담당 | 파일 | 내용 |
+| --- | --- | --- |
+| plan | `docs/review/plans/F-09-2-demo-roles.md` | 이 계획만(이 커밋) |
+| test | 새 `tools/local/demo-db-roles.test.mjs` | `F092D ①`·`F092D ②`(§5) |
+| review | 같은 계획 파일 `### 시험 리뷰` | B등급 가벼운 시험 리뷰(구현 리뷰 없음) |
+| impl | `tools/local/demo-objects.mjs` | `demoDatabaseInitSql`의 네 `CREATE USER`에 `CREATEROLE`, 함수 주석(§2.1~2.5) |
+| record | `docs/PROGRESS.md`, `docs/BUILD_ORDER.md`(F-09-2 행 비고), `docs/review/plans/F-09-2-demo-roles.md`(기록), `docs/review/consistency-review.md`·`docs/00-summary.md`(`records.mjs`가 채움), `docs/progress-archive.md`(40KB 넘으면) | R-1018(§8) |
+
+- **시험 파일 규칙**: 구현 담당은 `tools/local/demo-db-roles.test.mjs`를 고치지 않는다. 시험이 정본과 어긋나 보이면 계획 파일 `## 시험 이의`에 적고 멈춘다.
+- `tools/local/demo-objects.test.mjs`는 고치지 않는다(새 파일이 `node --test "tools/local/*.test.mjs"` glob에 자동으로 들어간다). `tools/local/e2e/demo-stage.e2e.mjs`의 DS-07은 이미 여섯 잡 `Complete`를 보므로 고치지 않는다.
+
+### 4. 공개 인터페이스
+
+- `demoDatabaseInitSql(password: string): string`의 모양(내보내기 이름·인자·반환)은 그대로다. 바뀌는 것은 돌려주는 SQL 문의 글자뿐이다. 새 내보내기·새 함수·새 설정은 만들지 않는다.
+- `demoCoreRolesSql`·`demoOpsRolesSql`·`DEMO_DB_USERS`의 모양도 그대로다.
+- 시험은 `tools/local/demo-objects.mjs`에서 `demoDatabaseInitSql`·`demoCoreRolesSql`만 가져온다. 제품 코드·서비스 코드는 가져오지 않는다.
+
+### 5. 시험 목록(시험 담당. 이름에 `F092D`와 세부 번호)
+
+파일: 새 `tools/local/demo-db-roles.test.mjs`. 실행: 저장소 뿌리에서 `node --test tools/local/demo-db-roles.test.mjs`. Docker·kind·PostgreSQL을 쓰지 않는 정적 시험이다.
+
+| # | 시험 이름 | 단언(근거) |
+| --- | --- | --- |
+| ① | `F092D ① 데모 DB 초기화 SQL은 마이그레이션을 DB 소유자로 돌리는 identity·ticket·purchase·payment 로그인에만 CREATEROLE을 준다` | `demoDatabaseInitSql('...')`을 줄 단위로 나눠 `CREATE USER` 문을 찾는다. `identity_app`·`ticket_app`·`purchase_app`·`payment_app` 넷의 문에 `CREATEROLE`이 있고, `CREATE DATABASE <db> OWNER <user>`로 각 DB의 주인인지 함께 본다. `CREATEROLE`이 든 `CREATE USER` 문의 사용자 목록이 정확히 그 넷과 같다(`ops_app_login`·`ops_partner_login`은 없다). 기준 트리에서는 넷 모두 없어 실패한다 |
+| ② | `F092D ② 데모 DB 초기화 SQL의 네 DB 소유자는 SUPERUSER·BYPASSRLS 없이 로그인·CREATEROLE만 갖고, ops 로그인과 core 그룹 로그인에는 역할 만들기·슈퍼유저·행 보안 우회 권한이 없다` | 넷의 `CREATE USER` 문에 `SUPERUSER`·`BYPASSRLS`가 없다(최소 권한). `ops_app_login`·`ops_partner_login` 문에는 `CREATEROLE`·`SUPERUSER`·`BYPASSRLS`가 없다(ops 마이그레이션은 슈퍼유저가 한다, cluster.mjs:1702). `demoCoreRolesSql`이 만드는 core 로그인 다섯은 `NOBYPASSRLS NOSUPERUSER`이고 `CREATEROLE`이 없다(운영과 같은 앱 로그인, demo-objects.mjs:845~850). 기준 트리에서 통과하는 보호 시험이므로 그 까닭을 `## 실패 확인`에 적는다 |
+
+- `F092D ③`은 두지 않는다. 마이그레이션 잡 주소(누가 DDL 사용자인가)는 `tools/local/cluster.mjs`:1692~1713의 실행부라 순수 함수 시험으로 보기 어렵고, 실제 실행은 `tools/local/e2e/demo-stage.e2e.mjs`:295~312의 DS-07(여섯 잡 `Complete`)과 합친 뒤 `demo all`이 맡는다. 시험 파일에는 ①②만 둔다.
+
+- 시험 수: 2개. `skip`·`only`·`retry`·고정 대기·`as any`·`as unknown as`를 쓰지 않는다. 단언 값(역할 이름 넷, 권한 속성)은 이 계획 §2와 `demo-objects.mjs`의 데모 설계에서 왔고, 코드 상수를 가져오지 않는다.
+- 기준 트리 예상: ① 실패(넷 모두 `CREATEROLE` 없음), ② 통과(보호 시험). 시험 담당이 실제 결과를 `## 실패 확인`에 적는다. 예상과 다르면 그대로 적고 감독에게 알린다.
+
+### 6. 차례(B)
+
+1. **계획**(이 커밋): 이 파일만.
+2. **시험**: 새 시험 파일을 쓰고 기준 트리에서 ①의 실패를 본다. 시험 파일만 커밋한다(`Role: test`).
+3. **시험 리뷰**: 시험·구현을 맡지 않은 새 세션이 시험의 바뀐 부분·계획·정본만 읽고 가볍게 본다(§8.6 4의 5, B라 구현 리뷰는 없다). 지적은 `Fix-By: test`로 고치고, 리뷰 커밋은 계획 파일 `### 시험 리뷰`를 바꾼다.
+4. **구현**: `tools/local/demo-objects.mjs`만 고친다. 시험 파일은 고치지 않는다(`Role: impl`).
+5. **게이트**: §7의 정적 게이트를 돌린다. `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`가 계획·시험·리뷰·구현·기록의 구성과 차례를 본다.
+6. **기록**: R-1018과 F-09-2 행 비고를 쓴다. 이때는 아직 데모 재실행 전이므로 "남은 것: 합친 커밋의 데모 재실행"을 적는다.
+7. **합친 뒤 데모 재실행**: 감독이 다음 열차/`develop`에 얹고 빈 무대로 `node tools/local/demo.mjs all`을 돌린다. 결과(여섯 잡·15/15·S1~S9·측정 파일)를 R-1018에 더하거나 다음 기록에 남긴다. 실패하면 새 고침 묶음으로 넘긴다.
+
+### 7. 게이트
+
+저장소 뿌리에서 실행한다(Windows PowerShell은 `corepack pnpm`).
+
+```powershell
+node --test tools/local/demo-db-roles.test.mjs          # 2/2(구현 뒤)
+node --test "tools/local/*.test.mjs"                     # 넓은 회귀(CI tools-check와 같은 glob)
+python -X utf8 tools/doc-check/check_all.py              # 오류 0
+node tools/ci/records.mjs --check                        # 기록 맞춤 0
+node tools/ci/roles-check.mjs --base origin/develop --head HEAD
+node tools/ci/ledger.mjs --batch F-09-2 --require        # 10항목·빈칸 0 그대로
+corepack pnpm lint
+git diff --check
+```
+
+- 기대: 새 시험 2/2, `tools/local/*.test.mjs`는 기존 통과 수 + 2(이 PC에서 `openssl`·`identity-svc` dist 때문에 나는 기존 환경 실패는 그대로 적는다), 문서 점검 오류 0, 기록·장부·`roles-check` 0, lint 0.
+- `ledger.mjs --batch F-09-2 --require`는 **10항목·자동 시험 10·빈칸 0** 그대로여야 한다. 새 장부 ID를 만들지 않고, 시험 이름에도 기존 장부 ID를 달지 않는다(`F092D`는 이 고침의 시험 ID다).
+- **데모 재실행(합친 뒤, 이 묶음 밖)**: `node tools/local/demo.mjs all`(필요하면 먼저 `node tools/local/demo.mjs down`). 합격: `demo-migrate-identity`·`ticket`·`core`·`ops`·`purchase`·`payment` 여섯 잡 `Complete`, `demo-status` 15/15, S1~S9 통과, 측정 파일 기록. Docker·kind 잠금을 잡고 돌린다.
+
+### 8. 기록(R-1018)
+
+- `docs/PROGRESS.md` 맨 위 진행 로그에 R-1018. 지금 39,712바이트라 R-1018을 더하면 40,960을 넘을 수 있다. 넘으면 가장 오래된 진행 로그 줄을 `docs/progress-archive.md` 끝 절로 옮겨 40,960 이하로 맞춘다(R-1017이 R-1009를 §6.19로 옮겼다).
+- `docs/BUILD_ORDER.md` F-09-2 행 비고 끝에 "2026-12-11 F-09-2-demo-roles: 로컬 데모 DB 소유자 넷에 `CREATEROLE`을 주어 `demo-migrate-*`의 `roles.sql` 42501을 닫음. 새 데모 재실행 결과 …; 남은 소유자 결정은 정비 역할 파티션 권한"을 더한다. **행 상태(`일부 완료`)는 바꾸지 않는다.**
+- 이 계획 파일에 `## 기록`을 더해 R-1018·게이트 결과·데모 재실행 결과를 적는다.
+- `docs/review/consistency-review.md` R 표와 `docs/00-summary.md` §4는 `node tools/ci/records.mjs`가 채운다.
+- `docs/lanes/lane1-cleanup.md`에 이 결함이 적혀 있으면 "F-09-2-demo-roles(R-1018)로 닫힘"을 한 줄 더한다(현재 이 파일에 F-09-2 데모 줄은 확인되지 않았다. 없으면 더하지 않는다).
+- F-09-2의 남은 소유자 결정은 `docs/review/plans/F-09-2-t2.md` §감독에게 4를 가리키고, 이 기록에서 결정하지 않는다.
+
+### 9. 남는 위험
+
+- **데모 앱 로그인의 `CREATEROLE`**: 로컬 데모에서 `identity_app`·`ticket_app`·`purchase_app`·`payment_app`은 앱 런타임 로그인이면서 DB 소유자다. 이 넷에 `CREATEROLE`을 주면 데모 앱 프로세스가 역할을 만들 수 있다. 로컬 kind·빈 DB·`PEAKET_ENV=local`·비밀은 `.cache`/Secret에만 있는 무대라 위험을 받아들이고, 운영 역할 분리는 바꾸지 않는다(감독에게 1). 데모를 운영 모양에 더 가깝게 하려면 대안 1을 별도 묶음으로 한다.
+- **`pgstattuple` 건너뜀**: `CREATEROLE`만 가진 소유자는 확장 설치·EXECUTE를 못 해 NOTICE만 남긴다(정본 동작). 데모에서 부푼 인덱스 확인이 필요하면 슈퍼유저가 확장을 미리 설치해야 한다. 이 묶음은 데모 정비 잡을 만들지 않는다.
+- **데모 재실행은 합친 뒤**: 이 묶음의 정적 시험은 "초기화 SQL이 `CREATEROLE`을 준다"만 본다. 실제 `demo-migrate-*` 통과는 Docker·kind가 필요해 합친 뒤 `demo all`이 맡는다. 그 전에는 결함이 닫혔다고 보고하지 않는다.
+- **다른 세션의 데모 변경**: 다른 갈래가 `tools/local/demo-objects.mjs`를 동시에 고치면 충돌할 수 있다. 이 묶음은 `demoDatabaseInitSql`의 네 줄과 주석만 바꾸고, 스테이징은 이 파일과 계획 파일만 한다.
+- **정비 역할 결정 미완**: F-09-2가 `일부 완료`인 까닭은 그대로다. 이 묶음은 데모 재현만 닫고, 운영 정비 역할의 파티션 권한은 새 묶음의 시험 먼저로 정한다.
+- **데모 재실행 시간**: `demo all`은 이미지 빌드·S1~S9까지 수십 분이 걸린다. 합친 뒤 감독이 Docker·kind 잠금을 잡고 한 번에 돌린다. 이 묶음의 게이트는 정적 시험만이라 시간이 짧다.
+
+## 실패 확인
+
+- **기준선(감독 보고, 2026-12-11)**: 로컬 데모 무대 첫 실행이 `demo-migrate-identity`에서 `MigrationError: file roles.sql: 42501 … CREATE ROLE "identity_outbox_relay" … Only roles with the CREATEROLE attribute may create roles.`로 실패했다. `identity_app`은 DB 소유자지만 `CREATEROLE`이 없다. 데모 운영자가 `tools/local/demo-objects.mjs`를 손으로 고쳐 `CREATEROLE`을 준 뒤 무대를 올리고 되돌렸으므로, `6a2927ebd`의 새 데모는 같은 자리에서 다시 실패한다. 이 묶음은 그 손 고침을 커밋으로 만든다.
+- **정적 시험 기준선(시험 담당이 채운다)**: 기준 트리 `6a2927ebd`에서 `node --test tools/local/demo-db-roles.test.mjs` → ① 실패(넷 모두 `CREATEROLE` 없음), ② 통과(보호 시험). 실제 실패 문장·시험 수를 여기에 더한다. Docker는 쓰지 않는다.
+
+## 시험 결과
+
+(시험·구현 담당이 채운다. 새 시험 2/2, 넓은 `tools/local` 회귀, 구현 전후 결과를 명령·시험 수·실패 수로 적는다.)
+
+## 리뷰
+
+### 시험 리뷰
+
+(시험 리뷰 담당이 채운다. B등급 가벼운 리뷰다. 시험의 바뀐 부분·계획·정본만 보고, 시험이 `CREATEROLE` 넷·최소 권한·core/ops 미부여를 실제로 단언하는지 본다. 구현 리뷰는 없다.)
+
+## 시험 이의
+
+(없다. 구현 담당이 시험이 정본과 어긋나 보이면 여기에 적고 멈춘다.)
+
+## 기록
+
+(기록 담당이 채운다. R-1018·게이트 결과·데모 재실행 결과.)
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ses_d9bd12cb6ffdEPAtVtK0FX7C60 | deepseek-v4.1-flash | 2026-12-11T17:05:00+09:00 | 2026-12-11T17:35:00+09:00 |
+
+- 뒤 역할(test·review·impl·record)은 자기 커밋에서 이 표에 자기 줄을 더한다.
