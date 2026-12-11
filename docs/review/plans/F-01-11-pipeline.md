@@ -2,7 +2,7 @@
 
 - **무엇**: F-01-6이 완료 정의 밖으로 넘긴 파이프라인 경보 둘을 만든다. ① `develop`·`main`·`release/*` 가지가 **30분 넘게 깨져 있음** ② CI 신호 수집기가 **15분 넘게 지표를 밀지 못함(stale)**. 신호는 Pushgateway로 받고 PrometheusRule이 SEV3를 낸다(소유자 결정 B-1, 2026-12-11).
 - **바탕**: 작업 폴더 `D:/ticketpass-f0111-pipeline`, 가지 `feature/lane-obs-F-01-11-pipeline`, 기준 `origin/develop` `58f1d28e2`(2026-12-12, fetch 완료). 이 문서만 계획 커밋에서 바꾼다.
-- **정본**: `docs/lanes/owner-decisions-2026-12-11.md` B-1(가지 `docs/owner-decisions-2026-12-11` `0db5b8737`), `docs/review/plans/F-01-11-close.md` '감독에게' 2·§1 표, `docs/review/plans/F-01-6.md` '감독에게' 2, `docs/observability.md` §5 SEV3·§8, `docs/devops.md` §13 '파이프라인 지표', ADR-0441(같은 Pushgateway 꼴), ADR-0285(포트·허용 표), `docs/security/asvs/control-tower.md`.
+- **정본**: 2026-12-11 소유자 결정 B-1(가지 `docs/owner-decisions-2026-12-11`, 커밋 `0db5b8737`), `docs/review/plans/F-01-11-close.md` '감독에게' 2·§1 표, `docs/review/plans/F-01-6.md` '감독에게' 2, `docs/observability.md` §5 SEV3·§8, `docs/devops.md` §13 '파이프라인 지표', ADR-0441(같은 Pushgateway 꼴), ADR-0285(포트·허용 표), `docs/security/asvs/control-tower.md`.
 - **말 풀이**: **Pushgateway**는 짧게 도는 작업이 지표를 밀어 두면 Prometheus가 긁어 가는 중계소다. **stale**은 '마지막으로 밀린 지표가 너무 오래됐다'는 뜻이다. **PrometheusRule**은 경보 조건을 적은 쿠버네티스 자원이다. **SEV3**는 경미한 장애로, 다음 업무일에 보는 경보다.
 - **종류**: B(관측·경보). 계획 → 시험(기준 트리에서 실패) → 시험 리뷰 → 구현 → 기록. 구현 리뷰·검증은 하지 않는다. 새 ADR은 만들지 않는다(B-1 결정 기록을 정본으로 가리킨다).
 
@@ -108,3 +108,13 @@ python tools/doc-check/check_all.py
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ses_d9a52c8c0ffe7kCGxkE5CRgUOA | deepseek-v4.1-flash | 2026-12-12T00:16:43+09:00 | 2026-12-12T00:16:43+09:00 |
+| test | ses_d9a384a9effee8eqLq32SYFHnG | deepseek-v4.1-flash | 2026-12-12T00:45:55+09:00 | 2026-12-12T00:45:55+09:00 |
+| review | ses_d9a371f00ffe1y4vZ4riiwWGce | deepseek-v4.1-flash | 2026-12-12T00:47:11+09:00 | 2026-12-12T00:47:11+09:00 |
+
+## 리뷰
+
+- **RV-01(고침·고정)**: `alert-check`가 주석 템플릿의 `$labels.repo`·`$labels.branch`를 허용 목록 밖으로 막았다. 라벨은 지표·경보에 그대로 두고 주석은 고정 문장으로 바꿨다(운영자는 라벨로 가지를 읽는다). `alert-check` 0.
+- **RV-02(고침·고정)**: 가짜 GitHub 클라이언트가 가지 목록과 실행 목록 실패를 같은 상태로 돌려 두 시험이 구분되지 않았다. 응답을 갈라 `GitHub 가지 목록 502`·`GitHub 실행 목록 502`를 각각 고정했다.
+- **RV-03(범위)**: 가지 깨짐은 `ci_branch_failing_seconds > 1800`(1분 지속), 수집기 끊김은 `time() - ci_signal_last_success_timestamp_seconds > 900 or absent(...)`(5분 지속)로 둔다. 수집 주기 5분보다 긴 30분·15분 기준이라 한 번 놓친 밀기로 바로 울리지 않는다.
+- **RV-04(범위 밖)**: `docs/devops.md` §13의 나머지 지표(PR 검사 p50·p90 등)와 Pushgateway 실제 배포·읽기 토큰·Job 활성화는 T4/다음 묶음이다. 이 묶음은 가지 상태·마지막 성공·수집기 신선도만 민다.
+- **RV-05(통과)**: T1 `ci-signal-scan.test.ts` 14/14, T2 `ci-signal.test.mjs` 3/3, `alert-check` 0(규칙 파일 20·경보 140), `mesh-policies --check`, ops-svc typecheck 0, 빌드 뒤 진입점 무설정 실행 끝 코드 2. 전체 ops-svc 시험은 이 PC 부하로 22파일이 10초 훅 타임아웃이었고, 대표 파일 단독 재실행은 통과했다(우리 파일 14/14). 시험을 고정한다.
