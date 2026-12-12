@@ -43,8 +43,8 @@
 - `needsIsolation(file)`: 시험 파일과 그것이 상대 경로로 가져오는 **같은 서비스 `test/` 아래의 도움 파일**까지 따라가, 아래 가운데 하나라도 있으면 `true`다.
   - `vi.mock`·`doMock`·`unmock`·`doUnmock`·`resetModules`·`stubGlobal`·`stubEnv`·`useFakeTimers`
   - `process.env`에 쓰기(대입, `delete`, `Object.assign`)
-  - `globalThis`에 대입, `setGlobal…(`(OpenTelemetry 전역 등록), `registerInstrumentations`, `prom-client` 가져오기(전역 지표 등록소)
-  - 전역 기능 가로채기: `vi.spyOn`의 첫 인자가 `globalThis`·`global`·`process`·`console`
+  - `globalThis`에 대입, `setGlobal…(`(OpenTelemetry 전역 등록), `registerInstrumentations`, `startTelemetry(`(공용 패키지 안에서 전역 추적을 켠다), `@prometheus-io/client`·`prom-client` 가져오기(전역 지표 등록소)
+  - 전역 기능 가로채기: `vi.spyOn`의 첫 인자가 `globalThis`·`global`·`process`·`process.stdout`·`process.stderr`·`console`, 그리고 `process.stdout`·`process.stderr`의 함수에 직접 대입
 - `withIsolation(config, { root })`: Vitest 설정 객체를 받아 프로젝트 둘(`shared`: `isolate: false`, `isolated`: `isolate: true`)로 나눈 설정을 돌려준다. `include`·`exclude`·별칭·시간 한도는 두 프로젝트가 물려받고, 보고서와 `passWithNoTests`는 맨 위에 남는다. 두 목록은 합치면 원래 파일 전부이고 겹치지 않는다. 한쪽이 비면 그 프로젝트를 만들지 않는다.
 - 환경 변수 `PEAKET_TEST_ISOLATE=all`이면 모두 격리한다(함께 돌 때만 깨지는 시험의 원인을 가릴 때 쓴다).
 - 파일 하나만 돌리는 지금 명령(`pnpm --filter @peaket/queue-svc test test/admission-jwks.test.ts`)이 그대로 돈다.
