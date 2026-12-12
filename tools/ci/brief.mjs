@@ -280,7 +280,7 @@ export const JOBS = {
   'tools-check / tools': { file: 'tools-check.yml', what: 'node --test tools/ci·edge·pg-smoke·perf-ledger, 워크플로·CODEOWNERS·작업 공간 규칙 검사' },
   'loadtest-check / loadtest': { file: 'loadtest-check.yml', what: 'loadtest/test 시험과 k6 형식 검사' },
   'spec-check / spec': { file: 'spec-check.yml', what: '명세 형식 검사·시뮬레이션과 모델 기반 시험의 명세 이름·재생 기록 대조' },
-  'kind / kind': { file: 'ci-kind.yml', what: '로컬 kind 클러스터 시험(무겁다. develop 푸시에서는 늘 돈다)' },
+  'kind / kind': { file: 'ci-kind.yml', what: '로컬 kind 클러스터 시험(무겁다. develop 푸시에서도 바뀐 범위 kind일 때만 돈다)' },
   'image / build': { file: 'build-image.yml', what: '이미지 빌드와 네트워크 없는 스모크(v0-monolith·pg-simulator·example-svc)' },
   'web / tokens': { file: 'ci-web.yml', what: '토큰 생성물 차이·형식 FE-T45·대비표 FE-T44(@peaket/ds test)' },
   'web / visual': { file: 'ci-web.yml', what: '시각 비교 FE-T40(대기실 셸·ds Storybook)과 tools/web-checks 시험' },

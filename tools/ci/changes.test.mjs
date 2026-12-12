@@ -107,8 +107,8 @@ test('자바스크립트검사방식을바꾸면_전체js를고르고_서비스�
   assert.deepEqual(scopes({ '.github/workflows/ci-node.yml': 'x\n' }), ['js', 'js_all', 'ci']);
   // turbo.json·.nvmrc는 화면 잡(web)이 도는 방식이기도 하다(BAS-170)
   assert.deepEqual(scopes({ 'turbo.json': '{}\n' }), ['docs', 'js', 'js_all', 'web']);
-  // .nvmrc는 이미지 빌드 시험(image)의 작업 공간 파일에도 든다(BSL-050)
-  assert.deepEqual(scopes({ '.nvmrc': '24\n' }), ['js', 'js_all', 'image', 'web']);
+  // .nvmrc는 이미지 빌드 시험(image)의 작업 공간 파일에도 들고(BSL-050), kind 잡의 도구·e2e도 그 Node로 돈다(INF-010, 2026-12-12)
+  assert.deepEqual(scopes({ '.nvmrc': '24\n' }), ['js', 'js_all', 'kind', 'image', 'web']);
   assert.deepEqual(scopes({ 'docs/observability.md': '글\n' }), ['docs', 'js']);
 });
 
@@ -320,6 +320,29 @@ test("HOT-410 infra §4.1 '생성 대조' docs/api/openapi.yaml·deploy/gateways
   }
   // 다른 계약 파일(asyncapi)은 생성기가 읽지 않는다
   assert.ok(!scopes({ 'docs/api/asyncapi.yaml': 'asyncapi: 3.0.0\n' }).includes('tools'), 'docs/api/asyncapi.yaml');
+});
+
+// develop 푸시도 kind 범위일 때만 돌므로(ADR-0331 결정 9, 2026-12-12 고침) kind 잡이 이미지로 만들거나 읽는 파일은 모두 범위에 있어야 한다:
+// f028 무대의 admission-ctrl(contracts·shuffle을 담는다), 수집기 telemetry-ingest, v0 이미지의 validation, 두 배포 단위 값, 브라우저 시험의 Playwright 판, Node 판
+test('INF-010 kind 잡이 이미지로 만들거나 읽는 파일을 바꾸면 kind를 고른다', () => {
+  for (const f of [
+    'services/admission-ctrl/src/main.ts',
+    'services/telemetry-ingest/src/main.ts',
+    'packages/contracts/src/x.ts',
+    'packages/shuffle/src/x.ts',
+    'packages/validation/src/x.ts',
+    'deploy/workloads/admission-ctrl/values.yaml',
+    'deploy/workloads/telemetry-ingest/values.yaml',
+    'tools/web-checks/package.json',
+    'tools/web-checks/pnpm-lock.yaml',
+    '.nvmrc',
+  ]) {
+    assert.ok(scopes({ [f]: '바꿈\n' }).includes('kind'), f);
+  }
+  // kind에 올리지 않는 서비스·배포 값과 화면 검사 시험은 고르지 않는다(무거운 잡)
+  for (const f of ['services/core-svc/src/main.ts', 'deploy/workloads/core-svc/values.yaml', 'tools/web-checks/reflow/reflow.spec.mjs']) {
+    assert.equal(scopes({ [f]: '바꿈\n' }).includes('kind'), false, f);
+  }
 });
 
 test('BSL050_v0이미지에드는서비스·로컬환경값·바인딩대조를바꾸면_kind를고른다', () => {

@@ -96,12 +96,13 @@ jobs:
       all: ${{ needs.changes.result != 'success' || needs.changes.outputs.js_all == 'true' }}
       base: ${{ (github.event_name == 'pull_request' && 'origin/develop') || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/develop' }}
 
-  # 로컬 kind 클러스터 시험(무겁다): 클러스터 정의·공용 차트·릴레이 코드가 바뀌었거나 develop 푸시(§3.3 E2E는 CI의 kind)
+  # 로컬 kind 클러스터 시험(무겁다, 50~60분): 바뀐 범위 kind일 때만 돈다. develop 푸시도 같다(2026-12-12 소유자 결정, ADR-0331 결정 9 '바꿈').
+  # 이 잡이 쓰는 파일이 늘면 tools/ci/changes.mjs의 kind 규칙에도 더한다. 빠뜨리면 주간 예약 실행에서야 드러난다
   # 배포 구간 전까지는 미룬다(소유자 결정 2026-11-21, ADR-0331 결정 9): 저장소 변수 PEAKET_KIND_IN_CI가 'true'일 때만 위 조건으로 돈다.
   # 변수가 없으면 건너뛴다(ci-summary는 건너뛴 잡을 통과로 센다). 구간 5(인프라 구축, ADR-0332)에서 변수를 켠다. 그 전에는 수동 실행만 한다
   kind:
     needs: changes
-    if: ${{ !cancelled() && vars.PEAKET_KIND_IN_CI == 'true' && (needs.changes.result != 'success' || needs.changes.outputs.kind == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) }}
+    if: ${{ !cancelled() && vars.PEAKET_KIND_IN_CI == 'true' && (needs.changes.result != 'success' || needs.changes.outputs.kind == 'true') }}
     uses: ./.github/workflows/ci-kind.yml
 
   # 이미지 빌드 시험(푸시 없이, docs/devops.md §3.2): 이미지가 있는 배포 단위와 그 Dockerfile이 담는 것이 바뀌었을 때.

@@ -1,5 +1,5 @@
 # 로컬 kind 클러스터 시험(docs/devops.md §3.1 ci-kind, docs/infra.md §3 'CI 시험 환경도 같은 구성', openspec 변경
-# add-local-cluster-and-relay-deployment). ci.yml이 바뀐 범위에 kind가 있거나 develop에 푸시했을 때 부른다.
+# add-local-cluster-and-relay-deployment). ci.yml이 바뀐 범위에 kind가 있을 때 부른다(develop 푸시도 같다).
 # 로컬과 같은 스크립트(tools/local)로 kind 클러스터(Strimzi Kafka 3.9.1, PostgreSQL 18, 계정 없는 AWS 흉내 서버)를 띄운다.
 # 도구와 이미지는 판·해시·다이제스트로 고정했다. 비밀이 필요 없어 포크 PR에서도 돈다(비밀이 필요한 단계는 tools/ci/fork-guard.mjs를 거친다).
 # 구간 5(인프라 구축, ADR-0332) 전까지는 ci.yml이 부르지 않고(저장소 변수 PEAKET_KIND_IN_CI가 'true'일 때만, ADR-0331 결정 9)

@@ -38,10 +38,11 @@ const RULES = [
   [/^tools\/ci\/(gitops-check|supply-chain-verify|kyverno-policies)\.mjs$/, ['gitops']],
   [/^\.github\/workflows\/gitops-check\.yml$/, ['gitops']],
   // 로컬 kind 클러스터 시험(ci-kind.yml): 클러스터 정의·공용 차트·클러스터 도구, 서비스 이미지에 드는 것 전부(플랫폼 패키지와 서비스 뼈대,
-  // 공용 설정 패키지, 작업 공간 파일)(openspec 변경 add-local-cluster-and-relay-deployment). 무거운 잡이라 화면·문서 변경에는 돌지 않고,
-  // develop 푸시에서는 늘 돈다
+  // 공용 설정 패키지, 작업 공간 파일)(openspec 변경 add-local-cluster-and-relay-deployment). 무거운 잡이라 화면·문서 변경에는 돌지 않는다.
+  // develop 푸시도 이 범위일 때만 도므로(ADR-0331 결정 9, 2026-12-12 바꿈) 그 잡이 쓰는 파일이 늘면 여기에 더한다.
+  // 공용 패키지는 이미지에 드는 것(contracts·shuffle·validation)까지, tools/web-checks는 브라우저 시험이 쓰는 Playwright 판만이다
   [
-    /^(deploy\/(local|charts)\/|tools\/local\/|\.dockerignore$|\.github\/workflows\/ci-kind\.yml$|packages\/(platform|config)\/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)/,
+    /^(deploy\/(local|charts)\/|tools\/local\/|\.dockerignore$|\.github\/workflows\/ci-kind\.yml$|packages\/(platform|config|contracts|shuffle|validation)\/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.nvmrc$|tools\/web-checks\/(package\.json|pnpm-lock\.yaml)$)/,
     ['kind'],
   ],
   // 게이트웨이 다섯의 정의(docs/infra.md §4.1 'Envoy 게이트웨이의 첫 구현', BUILD_ORDER HOT-400): 정적 시험(deploy/gateways/test)은 tools-check, 올려 보는 시험(cluster.mjs gateways와 e2e 둘)은 kind가 돈다
@@ -55,6 +56,8 @@ const RULES = [
   [/^docs\/api\/proto\//, ['tools']],
   // v0 배포(docs/infra.md §3 'v0 배포', BUILD_ORDER BSL-050): v0 이미지에 드는 배포 단위와 로컬 환경 값, 이미지 빌드 단계의 바인딩 대조
   [/^(services\/(v0-monolith|pg-simulator|payment-svc)\/|deploy\/envs\/local\/|tools\/ci\/verify-native-binding\.mjs$)/, ['kind']],
+  // 리더 교체 무대(F-02-8, cluster.mjs f028)와 화면 텔레메트리 수집기(F-01-12, cluster.mjs telemetry-ingest)가 올리는 배포 단위와 그 값
+  [/^(services|deploy\/workloads)\/(admission-ctrl|telemetry-ingest)\//, ['kind']],
   // 이미지 빌드 시험(build-image.yml, docs/devops.md §3.2 '이미지 빌드 시험(푸시 없이)'): 이미지가 있는 배포 단위와 그 Dockerfile이 담는
   // 작업 공간 패키지, 작업 공간 파일, 빌드 맥락 규칙(.dockerignore)·Node 판, 이 워크플로와 그 스크립트(BSL-050). 빌드 잡의 이미지 비밀 검사가 쓰는
   // 고정 표·판정 도구·비밀 규칙 설정도 그 스크립트다(BAS-011 ②, ADR-0263 결정 7). 조사 계산기 inv-forensics는 단독 이미지이자 ops-svc 이미지에 굽는 CLI다(ADR-0403 결정 1)

@@ -153,7 +153,7 @@ test('PERF ② 시간 상한·기한·캐시·산출물 보존이 측정을 지�
 
 // ===================== kind 복구·PEAKET_KIND_IN_CI =====================
 
-test('KIND ① ci.yml은 저장소 변수 PEAKET_KIND_IN_CI가 true일 때만 kind를 부르고 범위·develop 푸시를 본다', () => {
+test('KIND ① ci.yml은 저장소 변수 PEAKET_KIND_IN_CI가 true일 때만 kind를 부르고, develop 푸시도 kind 범위일 때만 부른다', () => {
   const c = workflow('ci.yml');
   const kind = c.jobs.kind;
   assert.equal(kind.uses, './.github/workflows/ci-kind.yml');
@@ -176,7 +176,11 @@ test('KIND ① ci.yml은 저장소 변수 PEAKET_KIND_IN_CI가 true일 때만 ki
     true,
     'kind 범위 PR에서 kind를 부르지 않는다',
   );
-  assert.equal(evalKind({ github: { event_name: 'push', ref: 'refs/heads/develop' } }), true, 'develop 푸시에서 kind를 부르지 않는다');
+  // 2026-12-12 소유자 결정(ADR-0331 결정 9 고침): develop 푸시도 바뀐 범위를 본다. 문서만 바꾼 푸시가 kind 50분을 기다리지 않게 한다
+  const develop = { event_name: 'push', ref: 'refs/heads/develop' };
+  assert.equal(evalKind({ github: develop }), false, 'kind 범위가 아닌 develop 푸시에서 kind를 부른다');
+  assert.equal(evalKind({ github: develop, needs: { changes: { result: 'success', outputs: { kind: 'true' } } } }), true, 'kind 범위 develop 푸시에서 kind를 부르지 않는다');
+  assert.equal(evalKind({ github: develop, needs: { changes: { result: 'failure', outputs: {} } } }), true, 'develop 푸시에서 범위를 고르지 못하면 kind를 돌려야 한다');
   assert.equal(evalKind({ needs: { changes: { result: 'failure', outputs: {} } } }), true, '범위를 고르지 못하면 전체를 돌려야 한다');
 });
 
