@@ -3,7 +3,7 @@
 // 실제 Vitest가 나뉜 설정을 어떻게 읽고 도는지, 주간 워크플로와 Turborepo가 무엇을 도는지 본다. 가르는 규칙(CIU ①②)은 packages/config/vitest/isolation.test.mjs에 있다.
 // 여기 두는 까닭: Vitest와 서비스 의존성이 있어야 하는데 packages/config의 시험은 그것이 설치되지 않은 ci-web budgets 잡에서도 돈다.
 // 이 파일이 도는 tools-check는 전체 설치가 있고, 서비스 설정이 바뀌면(js 범위) Turborepo 캐시 없이 늘 돈다. 의존성이 없으면 건너뛰지 않고 실패한다.
-// 시험 담당(ci-unit-import-test·ci-unit-import-test2)이 구현 전에 썼다(ADR-0372).
+// 시험 담당(ci-unit-import-test·ci-unit-import-test2·ci-unit-import-test3)이 구현 전에 썼다(ADR-0372).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -233,8 +233,27 @@ test('CIU ③ 두 프로젝트가 별칭과 시간 한도를 물려받는다', (
 // ---- CIU ④ ----
 
 // 가르는 함수와 따로 둔 눈금: 파일 글에 이 꼴이 그대로 있으면 반드시 격리해야 한다
-const DIRECT =
-  /\bvi\.(mock|doMock|unmock|doUnmock|resetModules|stubGlobal|stubEnv|useFakeTimers)\(|\bvi\.spyOn\((globalThis|global|process|console),|\bdelete process\.env\b|\bprocess\.env\.\w+ = /;
+const DIRECT = new RegExp(
+  [
+    /\bvi\.(mock|doMock|unmock|doUnmock|resetModules|stubGlobal|stubEnv|useFakeTimers)\(/,
+    /\bvi\.spyOn\((globalThis|global|process|process\.stdout|process\.stderr|console),/,
+    // 형을 바꾼 꼴((process.stdout as …).write = )까지 본다
+    /\bprocess\.std(out|err)( as .*?\))?\.\w+ = /,
+    /\bdelete process\.env\b|\bprocess\.env\.\w+ = /,
+    /\bstartTelemetry\(/,
+    /^import (?!type\b)[^;]*?['"]@prometheus-io\/client['"]|\bimport\(['"]@prometheus-io\/client['"]\)/,
+  ]
+    .map((r) => r.source)
+    .join('|'),
+  'm',
+);
+// 실제로 전역을 남기는 것을 본 파일(계획 '리뷰' RV-01·02). 글의 꼴이 바뀌어 위 눈금과 needsIsolation이 함께 놓쳐도 이름으로 잡는다.
+// 파일을 옮기거나 지우면 여기도 고친다
+const KNOWN_LEAKS = {
+  'identity-svc': ['test/outbound-trace.test.ts'],
+  'trust-svc': ['test/outbound-trace.test.ts'],
+  'ops-svc': ['test/research-export-http.test.ts'],
+};
 
 /** 나누기 전의 목록: include는 test 아래의 모든 .test.ts다. core-svc만 node --test로 도는 migration 시험을 뺀다 */
 function unitTests(dir) {
@@ -257,9 +276,11 @@ for (const name of SERVICES) {
 
     const shared = got.projects.filter((p) => p.isolate === false);
     assert.deepEqual(shared.map((p) => p.name), ['shared'], '작업자를 함께 쓰는 프로젝트(isolate: false)가 없다');
+    const isolated = got.projects.filter((p) => p.isolate !== false);
+    const isolatedFiles = isolated.flatMap((p) => p.files);
+    assert.deepEqual((KNOWN_LEAKS[name] ?? []).filter((f) => !isolatedFiles.includes(f)), [], '전역을 남기는 파일이 격리되지 않았다');
     const { needsIsolation } = await import(pathToFileURL(ISOLATION).href);
     const risky = before.filter((f) => needsIsolation(join(dir, f)));
-    const isolated = got.projects.filter((p) => p.isolate !== false);
     assert.deepEqual(isolated.map((p) => [p.name, p.files]), risky.length ? [['isolated', risky]] : []);
     assert.deepEqual(shared[0].files.filter((f) => DIRECT.test(readFileSync(join(dir, f), 'utf8'))), []);
     for (const p of got.projects) assert.ok(p.aliases.some((a) => a.includes('@peaket\\/platform$')), `${p.name}: 별칭을 물려받지 않았다`);

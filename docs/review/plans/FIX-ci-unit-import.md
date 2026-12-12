@@ -109,7 +109,10 @@
   - ④ 일곱: purchase·payment·platform의 격리 끄기, 통합 시험 설정·`report.mjs`·명령줄 값(`--no-isolate`)으로 끄기, 여덟째 서비스를 감싸기(주간 목록에 없어 ⑥도 실패).
   - ⑥ 열여덟: 서비스 하나 빠짐, purchase-svc 더함, `--force` 없음, 환경 변수 없음, `|| true`·`tee`·`continue-on-error`로 실패 삼키기, 수동 실패에도 이슈, `failure()`·`needs` 빠짐, 찾는 글과 제목이 다름, 권한 과다 둘, 예약 시각 다름, push에도 돎, `turbo.json`의 `env`·`inputs` 빠짐, 넣은 `inputs`를 뒤에서 다시 빼기.
 - 첫 판은 ①~④에서 틀린 구현 열하나를 잡았다: 함께 돌 파일까지 격리, 모두 비격리, 맨 위 `include`를 남겨 두 번 돌기, 도움 파일을 따라가지 않기, `exclude` 잃기, 별칭 잃기, 파일 하나 빠뜨리기, `PEAKET_TEST_ISOLATE` 무시, `passWithNoTests` 잃기, 보고서 잃기, 서로 가져오는 파일에서 중간 답을 기억하기. 그 시험들은 ④의 대상 수 말고는 그대로다.
-- **정하지 않은 것**: `process.stdout`을 가로채는 파일(identity-svc 다섯, ops-svc 하나)은 §3.1의 네 이름에 들지 않아 시험이 어느 쪽도 요구하지 않는다. 다섯은 `vi.spyOn` 뒤 되돌리고 하나는 직접 되돌린다.
+- **시험 리뷰 RV-01·02·03 반영**(2026-12-12 21:03~): CIU ①의 두 목록과 ④의 눈금(`DIRECT`)에 `startTelemetry(`, `process.stdout`·`process.stderr`의 `vi.spyOn`과 직접 대입(형을 바꾼 꼴까지), `@prometheus-io/client` 가져오기를 더했다. 부르기·견주기·자식 프로세스의 출력·이름만 비슷한 함수·글로만 있는 패키지 이름은 격리하지 않는 짝으로 본다. ④는 전역을 남기는 실제 파일 셋(identity-svc·trust-svc의 `test/outbound-trace.test.ts`, ops-svc의 `test/research-export-http.test.ts`)을 이름으로도 본다.
+  - 구현 전 트리에서 까닭은 위 표와 같다: 두 파일의 31개 가운데 27개 실패, 지금 상태를 지키는 4개 통과.
+  - 일회용 구현에서는 두 파일이 모두 통과했다. 틀린 구현 열셋은 모두 잡았다: 새 규칙을 하나씩 뺀 것 넷, 형을 바꾼 대입을 못 보는 것, `stderr`를 빠뜨린 것 둘, 너무 넓게 잡는 것 다섯, ④의 눈금을 끄고 규칙도 뺀 것(이름으로만 잡는다).
+- **정하지 않은 것**: `@prometheus-io/client`에서 형(type)만 가져오는 글(`import type`)은 실행 때 사라지고, 일곱 서비스의 시험에 쓰는 곳이 없다. 그래서 시험이 어느 쪽도 요구하지 않는다.
 
 ## 리뷰
 
@@ -159,6 +162,7 @@
 | plan | ci-unit-import-plan | claude-opus-5-5 | 2026-12-12T13:16+09:00 | 2026-12-12T14:16+09:00 |
 | test | ci-unit-import-test | claude-opus-5-5 | 2026-12-12T14:18:42+09:00 | 2026-12-12T14:30:23+09:00 |
 | test | ci-unit-import-test2 | claude-opus-5-5 | 2026-12-12T20:39:51+09:00 | 2026-12-12T20:46:44+09:00 |
+| test | ci-unit-import-test3 | claude-opus-5-5 | 2026-12-12T21:02:06+09:00 | 2026-12-12T21:17:13+09:00 |
 | review | ci-unit-import-review | claude-opus-5-5 | 2026-12-12T20:48:20+09:00 | 2026-12-12T21:00:51+09:00 |
 
 - 뒤 역할(test·review·impl)은 자기 작업 때 이 표에 자기 줄을 더한다.

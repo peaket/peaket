@@ -2,7 +2,7 @@
 // 단위 시험의 선택 격리(FIX-ci-unit-import, INF-010, 계획 docs/review/plans/FIX-ci-unit-import.md §3.1) CIU ①②.
 // 파일 글을 읽어 가르는 규칙만 본다. 이 패키지의 시험은 ci-web의 budgets 잡에서도 도는데 거기에는 서비스 의존성이 설치되지 않는다.
 // 그래서 실제 Vitest를 띄우는 CIU ③과 실제 설정·주간 워크플로를 여는 CIU ④⑥은 전체 설치가 있는 tools/ci/unit-isolation.test.mjs에 있다.
-// 시험 담당(ci-unit-import-test·ci-unit-import-test2)이 구현 전에 썼다(ADR-0372).
+// 시험 담당(ci-unit-import-test·ci-unit-import-test2·ci-unit-import-test3)이 구현 전에 썼다(ADR-0372).
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -64,6 +64,14 @@ const RISKY = {
   'OpenTelemetry 추적 전역 등록': 'trace.setGlobalTracerProvider(provider);',
   'OpenTelemetry 전파 전역 등록': 'propagation.setGlobalPropagator(new W3CTraceContextPropagator());',
   registerInstrumentations: 'registerInstrumentations({ instrumentations: [] });',
+  // 전역 등록은 공용 패키지 안에서 일어나 시험 글에는 이 부르기만 보인다
+  startTelemetry: "const telemetry = startTelemetry({ serviceName: 'x-svc', env: 'ci', spanProcessors: [memory] });",
+  'startTelemetry(모듈을 거쳐)': "const platform = await import('@peaket/platform/telemetry');\nplatform.startTelemetry({ serviceName: 'x-svc', env: 'ci' });",
+  // 저장소가 쓰는 지표 라이브러리의 이름이다. prom-client는 옛 이름으로 들어오는 것을 막으려고 함께 본다
+  '@prometheus-io/client 가져오기(이름)': "import { Registry } from '@prometheus-io/client';",
+  '@prometheus-io/client 가져오기(여러 줄)': "import {\n  Counter,\n  Registry,\n} from '@prometheus-io/client';",
+  '@prometheus-io/client 가져오기(통째, 큰따옴표)': 'import * as prom from "@prometheus-io/client";',
+  '@prometheus-io/client 가져오기(동적)': "const { Registry } = await import('@prometheus-io/client');",
   'prom-client 가져오기(기본)': "import client from 'prom-client';",
   'prom-client 가져오기(이름, 큰따옴표)': 'import { register } from "prom-client";',
   'prom-client 가져오기(동적)': "const { register } = await import('prom-client');",
@@ -71,6 +79,13 @@ const RISKY = {
   '형을 바꾼 vi.spyOn(globalThis)': "vi.spyOn(globalThis as any, 'fetch');",
   'vi.spyOn(global)': "const spy = vi.spyOn(global, 'setTimeout');",
   'vi.spyOn(process)': "vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);",
+  'vi.spyOn(process.stdout)': "const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string | Uint8Array) => true) as never);",
+  'vi.spyOn(process.stderr)': "vi.spyOn(process.stderr, 'write').mockReturnValue(true);",
+  // Vitest는 파일 사이에 vi.spyOn은 되돌리지만 직접 대입은 되돌리지 않는다
+  'process.stdout 함수에 직접 대입': 'process.stdout.write = () => true;',
+  'process.stderr 함수에 직접 대입': 'process.stderr.write = () => true;',
+  '형을 바꾼 process.stdout 직접 대입': '(process.stdout as unknown as { write: (chunk: unknown) => boolean }).write = (chunk: unknown) => {\n  chunks.push(String(chunk));\n  return true;\n};',
+  '형을 바꾼 process.stderr 직접 대입': '(process.stderr as any).write = () => true;',
   'vi.spyOn(console)': "beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });",
   'vi.spyOn(console) 여러 줄': "vi.spyOn(\n  console,\n  'warn',\n);",
 };
@@ -85,6 +100,12 @@ const READ_ONLY = {
   '다른 객체의 vi.spyOn': "vi.spyOn(store, 'save');\nvi.spyOn(MemoryStore.prototype, 'find');\nvi.spyOn(svc.logs, 'write');",
   '이름만 비슷한 vi.spyOn': "vi.spyOn(processor, 'run');\nvi.spyOn(consoleSink, 'log');\nvi.spyOn(globalStore, 'get');\nvi.spyOn(app.process, 'exit');\nvi.spyOn(store, 'process');",
   '전역 이름이 뒤에만 있는 vi.spyOn': "vi.spyOn(store, 'save').mockImplementation(() => console.log(process.pid));",
+  'process.stdout 부르기와 읽기': "process.stdout.write('x');\nprocess.stderr.write('y');\nconst wide = process.stdout.columns >= 80;\nconst original = process.stdout.write.bind(process.stdout);\nconst sink = { write: (line: string) => process.stdout.write(line) };",
+  'process.stdout 견주기': 'const same = process.stdout.write === original;\nconst other = process.stderr.write !== original || process.stdout.isTTY == null;',
+  '자식 프로세스의 stdout': "vi.spyOn(child.stdout, 'write');\nvi.spyOn(childProcess.stderr, 'write');\nchild.stdout.write = () => true;",
+  '전역 출력이 뒤에만 있는 vi.spyOn': "vi.spyOn(sink, 'write').mockImplementation((line) => process.stdout.write(line));",
+  '이름만 비슷하거나 형만 쓰는 startTelemetry': "type Options = Parameters<typeof startTelemetry>[0];\nrestartTelemetry({ serviceName: 'x-svc' });\nstartTelemetryReport();",
+  '지표 패키지 이름이 글로만 있음': "const name = '@prometheus-io/client';\nexpect(Object.keys(pkg.dependencies)).toContain(name);",
   '가짜 함수만': 'const f = vi.fn<() => number>(() => 1);\nvi.mocked(f).mockReturnValue(2);\nvi.clearAllMocks();',
 };
 
