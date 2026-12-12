@@ -115,7 +115,42 @@
 
 ### 시험 리뷰
 
-시험 리뷰 담당이 적는다.
+시험 커밋 `7722e2d63`·`8595c750c`을 봤다. 확인은 저장소 밖 임시 사본에 일회용 구현을 만들어 했고 끝나고 지웠다.
+
+**지적**
+
+- **RV-01 (높음) 전역 추적을 켜는 파일이 함께 돌아도 모든 시험이 통과한다.**
+  - 근거: `services/identity-svc/test/outbound-trace.test.ts`와 `services/trust-svc/test/outbound-trace.test.ts`는 파일 맨 위에서 `startTelemetry(…)`를 부른다. 전역 등록은 공용 패키지 안에서 일어나 시험 글에는 `setGlobal…`도 `registerInstrumentations`도 없다. §3.1의 글자대로 만든 일회용 구현은 CIU ①~④·⑥을 모두 통과하면서 두 파일을 `shared`에 넣었다.
+  - 실제로 샌다: 같은 작업자에서 바로 뒤에 돈 파일의 `fetch`에 `traceparent`가 실렸고 전역 추적 등록이 남았다(두 서비스 모두). 격리하면 둘 다 없다. `telemetry.shutdown()`은 이것을 되돌리지 않는다. 추적 머리가 있고 없음을 보는 시험이 파일 차례에 따라 통과하거나 깨질 수 있다. ADR-0454 결정 1의 '전역 추적 등록소'가 막으려던 바로 그 경우다.
+  - 바라는 고침: CIU ①의 `RISKY`에 `startTelemetry({ … })` 꼴을 더하고, CIU ④의 `DIRECT`에도 더해 실제 두 파일이 격리되는지 본다. 이 꼴을 더한 일회용 규칙은 지금의 CIU ①② 65개를 그대로 통과했고, 격리 대상은 두 서비스에서 하나씩만 늘었다.
+- **RV-02 (중간) `process.stdout`·`process.stderr` 가로채기를 격리하기로 한 감독 결정을 시험이 요구하지 않는다.**
+  - 근거: `vi.spyOn(process.stdout, 'write')`를 쓰는 identity-svc 다섯(`admin-login-http`·`admin-passkey-http`·`admin-token-refresh`·`legal-access-log`·`session.grpc`)과 직접 대입하는 ops-svc 하나(`research-export-http.test.ts` 825줄)가 있다. `vi.spyOn`만 보는 규칙은 뒤의 것을 놓친다. Vitest는 파일 사이에 `vi.spyOn`은 되돌리지만 직접 대입은 되돌리지 않는다.
+  - 바라는 고침: `RISKY`에 `vi.spyOn(process.stdout, 'write')`, `vi.spyOn(process.stderr, 'write')`, `(process.stdout as unknown as { … }).write = …`를, `READ_ONLY`에 부르기만 하는 `process.stdout.write('x')`를 더한다. `DIRECT`에도 두 꼴을 더한다. '실패 확인'의 '정하지 않은 것' 줄을 결정에 맞춘다.
+- **RV-03 (중간) 전역 지표 등록소 규칙이 이 저장소가 쓰지 않는 패키지 이름을 본다.**
+  - 근거: 저장소의 지표 라이브러리는 `@prometheus-io/client`다(`packages/platform/package.json`, `packages/platform/src/metrics.ts`). `prom-client`를 가져오는 시험은 일곱 서비스에 하나도 없어 규칙이 아무것도 잡지 못한다. 지금 해는 없다: 새 이름을 가져오는 시험은 identity-svc 둘(`kms-failover`·`merge-notice-contract`)뿐이고 전역 등록소가 아니라 새 `Registry`를 만든다.
+  - 바라는 고침: `RISKY`에 `@prometheus-io/client` 가져오기(정적·동적)를 더한다. §3.1의 글은 감독이 같은 이름으로 고친다.
+- **RV-04 (낮음) 주간 실행에서 한 서비스가 실패하면 나머지를 돌지 않아도 통과한다.**
+  - 근거: Turborepo는 `--continue`가 없으면 첫 실패에서 멈춘다. 실패는 드러나지만 다른 서비스의 문제는 다음 주까지 가려진다.
+  - 바라는 고침: 시험은 그대로 두어도 된다. 구현이 `--continue`를 붙인다(붙인 명령도 지금 시험을 통과한다).
+
+**문제없다고 확인한 것**
+
+- 빠짐·겹침·삼킨 실패: CIU ②③④가 실제 폴더 전체와 견주고, 실패가 종료 코드와 보고서에 나오는지 본다.
+- 계획의 파일 수: ops-svc는 267개로 옳게 적혀 있다. 252라는 수는 계획과 ADR에 없다.
+- 클래스 원형(`prototype`) 가로채기: `vi.spyOn(MemoryStore.prototype, …)`을 거짓으로 고정한 것은 옳다. Vitest 5.0.5는 함께 도는 파일 사이에도 `vi.restoreAllMocks()`와 `vi.resetConfig()`를 부른다. 되돌리지 않은 가로채기를 두고 돌려 봤고 다음 파일에 새지 않았다.
+- 시간과 환경: 일회용 구현으로 `tools/ci/unit-isolation.test.mjs` 전체가 이 PC에서 20초였다(`CI`·`GITHUB_ACTIONS`를 켠 채, 23개 통과). tools-check의 15분 상한에 여유가 있다. 판정에 시간을 쓰지 않는다. Linux에서는 돌려 보지 못했다.
+- 섞어 돌리기: identity·trust·ticket·queue·admission-ctrl을 작업자 하나, 씨앗 둘(11·22)로 돌려 858·250·613·768·453개가 모두 통과했다. core-svc·ops-svc는 돌리지 않았다.
+
+**구현 담당 주의**
+
+- 격리 대상에 더한다: `startTelemetry(`(RV-01의 두 파일), `process.stdout`·`process.stderr`의 `vi.spyOn`과 직접 대입(RV-02의 여섯 파일), `@prometheus-io/client` 가져오기(RV-03).
+- `isolation.mjs`는 Node 기본 모듈만 가져온다. ci-web의 budgets 잡은 `vitest`가 없는 채로 `packages/config` 시험을 돈다.
+- 글의 꼴로 잡히지 않는 모듈 안 상태가 있다. 지금 깨지는 시험은 찾지 못했으니 격리하지 말고, 흔들림이 나오면 먼저 의심한다.
+  - ticket-svc `memory-ticket-store.ts`의 `memoryTicketRegistry`와 `memory-device-key-store.ts`의 `MemoryDeviceKeyStore.instances`: 파일을 넘어 쌓이고, 시험 여럿이 같은 티켓 ID를 쓴다. '없는 티켓' 시험(`device-keys.test.ts`)이 영향을 받을 수 있는 자리다.
+  - `packages/api-client/src/orval-fetch.ts`의 `client`: ops-svc `cs-charged-closed-case`·`cs-inbox-screen-link`가 `setOrvalClient`로 바꾸고 되돌리지 않는다.
+- core-svc와 ops-svc는 §5대로 씨앗 셋으로 섞어 돌리고, 작업자 하나로도 한 번 돌린다(모든 파일이 한 프로세스에 모여 새는 것이 가장 잘 드러난다).
+
+판정: 높음 1건(RV-01)으로 **고침 필요**.
 
 ## 담당 표
 
@@ -124,5 +159,6 @@
 | plan | ci-unit-import-plan | claude-opus-5-5 | 2026-12-12T13:16+09:00 | 2026-12-12T14:16+09:00 |
 | test | ci-unit-import-test | claude-opus-5-5 | 2026-12-12T14:18:42+09:00 | 2026-12-12T14:30:23+09:00 |
 | test | ci-unit-import-test2 | claude-opus-5-5 | 2026-12-12T20:39:51+09:00 | 2026-12-12T20:46:44+09:00 |
+| review | ci-unit-import-review | claude-opus-5-5 | 2026-12-12T20:48:20+09:00 | 2026-12-12T21:00:51+09:00 |
 
 - 뒤 역할(test·review·impl)은 자기 작업 때 이 표에 자기 줄을 더한다.
