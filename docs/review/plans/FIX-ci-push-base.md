@@ -67,7 +67,17 @@
 
 ## 실패 확인
 
-시험 담당이 구현 전 트리에서 새 시험의 실패를 적는다.
+`node --test tools/ci/ci-base.test.mjs`(구현 전 트리, 2026-12-12): 11개 모두 실패, 건너뜀 0.
+
+| 시험 | 실패한 까닭 |
+| --- | --- |
+| CIB ①~⑥, ④b | `tools/ci/ci-base.mjs`가 없어 자식 프로세스가 `MODULE_NOT_FOUND`, 종료 코드 1로 끝난다(기대 0, ⑥은 2) |
+| CIB ⑦ | `changes` 잡에 권한 칸이 없다 |
+| CIB ⑦b | 푸시 범위의 기준이 고른 기준이 아니라 `github.event.before`다 |
+| CIB ⑦c | 푸시의 `node` 기준이 `github.event.before`다 |
+| CIB ⑦d | `ci.yml`이 `contract-check`에 `base`를 넘기지 않는다 |
+
+저장소 밖 임시 폴더의 일회용 구현(커밋하지 않음)에서는 11개 모두 통과했다(약 36초, 그중 20초는 ④b의 API 시간 초과). 그 구현을 한 곳씩 틀리게 바꾼 10가지(취소도 기준, `success`만, 조상·머리 커밋·꼴·HTTP 상태 안 봄, 인코딩 없음, 푸시 범위가 `event.before`로 물러섬, 기준 단계가 늘 돎, `node` 기준의 물러섬 없음)는 모두 실패로 잡혔다.
 
 ## 리뷰
 
@@ -80,5 +90,6 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ci-push-base-plan | claude-opus-5-5 | 2026-12-12T11:10+09:00 | 2026-12-12T11:25+09:00 |
+| test | ci-push-base-test | claude-opus-5-5 | 2026-12-12T11:25:46+09:00 | 2026-12-12T11:34:15+09:00 |
 
 - 뒤 역할(test·review·impl)은 자기 작업 때 이 표에 자기 줄을 더한다.
