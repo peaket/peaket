@@ -662,8 +662,11 @@ test('MG-10 V20 V21 CI가 돌린다(ci-kind): 게이트웨이 무대·시험 뒤
   assert.deepEqual(bad, [], `ci-kind: ${bad.join(' / ')}`);
   const stage = stageLine ? kind.indexOf(stageLine) : -1;
   const e2e = e2eLine ? kind.indexOf(e2eLine) : -1;
-  const gateways = kind.findIndex((l) => !l.if && /^node tools\/local\/cluster\.mjs gateways$/.test(l.line));
-  const gwE2e = Math.max(...kind.map((l, i) => (!l.if && /tools\/local\/e2e\/gateway[\w-]*\.e2e\.mjs/.test(l.line) ? i : -1)));
+  // 잡마다 제 클러스터를 띄우므로(FIX-ci-split, ADR-0453 결정 3) 차례는 같은 잡 안에서만 뜻이 있다
+  assert.equal(e2eLine?.job, stageLine?.job, 'mesh-netpol 무대와 시험이 다른 잡(다른 클러스터)에 있다');
+  const sameJob = (l) => !l.if && l.job === stageLine?.job;
+  const gateways = kind.findIndex((l) => sameJob(l) && /^node tools\/local\/cluster\.mjs gateways$/.test(l.line));
+  const gwE2e = Math.max(...kind.map((l, i) => (sameJob(l) && /tools\/local\/e2e\/gateway[\w-]*\.e2e\.mjs/.test(l.line) ? i : -1)));
   assert.ok(stage >= 0, 'ci-kind에 cluster.mjs mesh-netpol run 줄이 없다(실패 때만 도는 단계 밖, 또는 줄 끝에 다른 것이 붙었다)');
   assert.ok(e2e >= 0, 'ci-kind에 mesh-netpol.e2e.mjs run 줄이 없다(줄 끝에 || true 같은 것이 붙었으면 찾지 않는다)');
   assert.ok(gateways >= 0 && gwE2e >= 0, 'ci-kind에 게이트웨이 무대·시험 줄이 없다');

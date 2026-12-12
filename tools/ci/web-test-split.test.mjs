@@ -106,7 +106,8 @@ test('HOT-381 ci-web.yml에 reflow 잡이 있고 운영 빌드 뒤 pnpm run refl
   const prodBuild = lines.findIndex((l, i) => l.includes('node seed-css/build.mjs') && /PEAKET_BUILDS:\s*prod\b/.test(stepAt(lines, i)));
   assert.ok(prodBuild >= 0, 'reflow 잡에 운영 빌드 단계(node seed-css/build.mjs, PEAKET_BUILDS: prod)가 없다');
   // 재배치 시험 묶음(playwright.reflow.config.mjs)을 실제로 부른다: tools/web-checks에서 pnpm run reflow
-  const run = lines.findIndex((l) => /^\s*(?:- )?run:\s*pnpm run reflow\s*$/.test(l));
+  // FIX-ci-split(ADR-0453 결정 4): 브라우저마다 나란히 도는 잡이라 그 브라우저의 프로젝트를 고른다(나눔이 빠짐없는지는 ci-split.test.mjs CIS ⑥이 본다)
+  const run = lines.findIndex((l) => /^\s*(?:- )?run:\s*pnpm run reflow --project "\$(?:BROWSER|\{BROWSER\})-\*"\s*$/.test(l));
   assert.ok(run >= 0, 'reflow 잡에 pnpm run reflow 단계가 없다');
   assert.ok(run > prodBuild, 'reflow 잡이 운영 빌드보다 먼저 pnpm run reflow를 돈다');
   const runStep = stepAt(lines, run);

@@ -279,11 +279,14 @@ test('V-T56 ⑤ S3 로컬 Prometheus는 수집기를 따로 긁고 화면 앱 �
   assert.ok((alerts.rules ?? []).every((r) => r.alert && !r.record), 'peaket-local-alerts에는 경보만 둔다');
 });
 
-/** ci-kind.yml의 run 글을 단계 차례로 이어 붙인다 */
+/** ci-kind.yml에서 수집기 단계가 든 잡 하나와 그 잡의 run 글(단계 차례로 이어 붙인다). 잡을 나눈 뒤로 차례는 같은 잡 안에서만 뜻이 있다(FIX-ci-split) */
 function ciKindRuns() {
   const wf = parseAllDocuments(readFileSync(join(REPO, '.github', 'workflows', 'ci-kind.yml'), 'utf8'))[0].toJS();
-  const steps = Object.values(wf.jobs ?? {}).flatMap((j) => j.steps ?? []);
-  return { wf, steps, text: steps.map((s) => s.run ?? '').join('\n') };
+  const jobs = Object.values(wf.jobs ?? {}).filter((j) => (j.steps ?? []).some((s) => (s.run ?? '').includes('cluster.mjs telemetry-ingest')));
+  assert.equal(jobs.length, 1, `수집기 단계가 든 잡이 하나가 아니다(${jobs.length})`);
+  const steps = jobs[0].steps;
+  const runs = (list) => list.map((s) => s.run ?? '').join('\n');
+  return { job: jobs[0], steps, text: runs(steps), all: runs(Object.values(wf.jobs).flatMap((j) => j.steps ?? [])) };
 }
 
 const commandIndex = (text, command) => {
@@ -295,7 +298,7 @@ const commandIndex = (text, command) => {
 };
 
 test('V-T56 ⑤ S4 CI kind가 수집기 단계를 게이트웨이 뒤·메시 앞에 돈다', () => {
-  const { wf, steps, text } = ciKindRuns();
+  const { job, steps, text, all } = ciKindRuns();
   // 차례: gateways < telemetry-ingest < telemetry-ingress.e2e.mjs < mesh-netpol
   const iGateways = commandIndex(text, 'cluster.mjs gateways');
   const iTelemetry = commandIndex(text, 'cluster.mjs telemetry-ingest');
@@ -320,11 +323,9 @@ test('V-T56 ⑤ S4 CI kind가 수집기 단계를 게이트웨이 뒤·메시 �
     assert.equal(step['continue-on-error'], undefined, `${name} 단계가 실패를 삼킨다`);
   }
 
-  // K5(브라우저)는 그대로이고, 잡 시간 한도는 F-02-8 f028 단계로 115분이다
-  assert.ok(!text.includes('telemetry-browser.e2e.mjs'), 'CI에 K5 브라우저 단계를 넣었다(D-3)');
-  const job = Object.values(wf.jobs ?? {}).find((j) => (j.steps ?? []).some((s) => (s.run ?? '').includes('cluster.mjs telemetry-ingest')));
-  assert.ok(job, '수집기 단계가 든 잡이 없다');
-  assert.equal(job['timeout-minutes'], 115, 'kind 잡 시간 한도는 115분이다(F-02-8 f028 단계)');
+  // K5(브라우저)는 어느 잡에도 없고, 나눈 잡의 시간 한도는 60분이다(계획 FIX-ci-split §3. 나누기 전에는 F-02-8 f028 단계까지 115분)
+  assert.ok(!all.includes('telemetry-browser.e2e.mjs'), 'CI에 K5 브라우저 단계를 넣었다(D-3)');
+  assert.equal(job['timeout-minutes'], 60, '수집기 단계가 든 잡의 시간 한도는 60분이다');
 
   // 복구 절차가 두 명령을 담고, INF-010 ①이 ci-kind의 모든 명령을 대조한다
   const runbook = readFileSync(join(REPO, 'docs', 'runbooks', 'F-09-8-kind-nightly-recovery.md'), 'utf8');

@@ -20,11 +20,15 @@ function nodeJob() {
   return job;
 }
 
-/** `timeout-minutes` 줄과 바로 위 주석 줄들(빈 줄이 나오면 멈춘다) */
+/** node 잡의 `timeout-minutes` 줄과 바로 위 주석 줄들(빈 줄이 나오면 멈춘다). 다른 잡(integration·asvs, FIX-ci-split)의 상한은 보지 않는다 */
 function timeoutWithComment() {
-  const lines = raw.split('\n');
+  const all = raw.split('\n');
+  const from = all.indexOf('  node:');
+  assert.ok(from >= 0, 'ci-node.yml에 node 잡이 없다');
+  const next = all.findIndex((l, i) => i > from && /^ {2}[A-Za-z][\w-]*:\s*$/.test(l));
+  const lines = all.slice(from, next < 0 ? undefined : next);
   const at = lines.flatMap((l, i) => (/^    timeout-minutes:\s*\d+\s*$/.test(l) ? [i] : []));
-  assert.equal(at.length, 1, `ci-node.yml의 잡 수준 timeout-minutes 줄이 하나가 아니다(${at.length})`);
+  assert.equal(at.length, 1, `node 잡의 timeout-minutes 줄이 하나가 아니다(${at.length})`);
   const comment = [];
   for (let j = at[0] - 1; j >= 0 && /^ {4}#/.test(lines[j]); j -= 1) comment.unshift(lines[j]);
   return { minutes: Number(lines[at[0]].split(':')[1].trim()), comment: comment.join('\n') };

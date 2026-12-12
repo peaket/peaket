@@ -562,6 +562,12 @@ test('CI 잡 표의 잡 이름이 실제 워크플로에 있고, 통합 시험 �
     assert.match(ci, new RegExp(`^  ${caller}:\\n(?:(?:    .*)?\\n)*?    uses: \\./\\.github/workflows/${file.replaceAll('.', '\\.')}$`, 'm'), `${label}: ci.yml의 ${caller} 잡이 ${file}을 부르지 않는다`);
     assert.match(wf(file), new RegExp(`^  ${job}:$`, 'm'), `${label}: ${file}에 ${job} 잡이 없다`);
   }
+  // 거꾸로도 본다: 나눈 잡(FIX-ci-split)이 지시서 잡 표에서 빠지지 않는다
+  for (const [caller, file] of [['node', 'ci-node.yml'], ['kind', 'ci-kind.yml']]) {
+    const text = wf(file);
+    const names = [...text.slice(text.search(/^jobs:\s*$/m)).matchAll(/^ {2}([A-Za-z][\w-]*):\s*$/gm)].map((m) => m[1]);
+    assert.deepEqual(names.filter((n) => JOBS[`${caller} / ${n}`]?.file !== file), [], `지시서 잡 표(JOBS)에 없는 ${file}의 잡`);
+  }
   const ints = [...wf('ci-node.yml').matchAll(/pnpm --filter @peaket\/([\w-]+) test:integration/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(ints)].sort(), [...INT_PACKAGES].sort());
 });
@@ -660,7 +666,8 @@ test('끝 코드 2: 없는 묶음, 단계 줄이 없는 단계, --batch 없음, 
   assert.equal(run(dir, '--batch', 'BAT-010', '--nope').status, 2);
 });
 
-// F-06-2 리뷰 RV-05 재현(시험 담당 lane3-f062-test, 2026-11-23): 통합 시험 스크립트(test:integration)가 있는 작업 공간은 모두 ci-node.yml node 잡에서 돈다.
+// F-06-2 리뷰 RV-05 재현(시험 담당 lane3-f062-test, 2026-11-23): 통합 시험 스크립트(test:integration)가 있는 작업 공간은 모두 ci-node.yml에서 돈다
+// (node 잡이었고 FIX-ci-split에서 integration 잡으로 옮겼다. 무리마다 정확히 하나인지는 ci-split.test.mjs CIS ①이 본다).
 // 위 시험은 INT_PACKAGES 손 목록과 워크플로를 견줘 둘이 함께 빠지면 지나간다. 여기서는 작업 공간(pnpm-workspace.yaml의 apps/*·apps/widgets/*·apps/web/queue-room·packages/*·services/*)의
 // package.json에서 읽는다(docs/architecture.md §8.6 7 '새 통합 시험은 CI 잡에서 실제로 돈다', TA-V15)
 /**
@@ -671,7 +678,7 @@ const INT_CI_EXCEPTIONS = new Map([
   ['@peaket/v0-monolith', 'v1과 견줄 단순한 비교 기준이고 운영에 배포하지 않는다(CLAUDE.md \'큰 그림\' services/ 줄, 감독 결정 2026-11-23 F-06-2 RV-05)'],
 ]);
 
-test('F-06-2 RV-05 ① test:integration 스크립트가 있는 모든 작업 공간이 ci-node.yml node 잡에서 pnpm --filter <이름> test:integration으로 돈다', () => {
+test('F-06-2 RV-05 ① test:integration 스크립트가 있는 모든 작업 공간이 ci-node.yml integration 잡에서 pnpm --filter <이름> test:integration으로 돈다', () => {
   const dirs = [];
   for (const parent of ['apps', 'apps/widgets', 'packages', 'services']) {
     const at = join(ROOT, parent);
@@ -693,7 +700,9 @@ test('F-06-2 RV-05 ① test:integration 스크립트가 있는 모든 작업 공
     assert.ok(withInt.includes(name), `${name}: 예외에 있지만 test:integration 스크립트가 있는 작업 공간이 아니다`);
   }
   const yml = readFileSync(join(ROOT, '.github/workflows/ci-node.yml'), 'utf8').replaceAll('\r\n', '\n');
-  const node = yml.slice(yml.search(/^ {2}node:\s*$/m)).split(/\n(?= {2}[A-Za-z][\w-]*:\s*$)/)[0];
-  const ran = new Set([...node.matchAll(/^\s+- run: pnpm --filter (@peaket\/[\w-]+) test:integration\s*$/gm)].map((m) => m[1]));
-  assert.deepEqual(withInt.filter((n) => !ran.has(n) && !INT_CI_EXCEPTIONS.has(n)), [], 'ci-node.yml node 잡이 돌지 않는 통합 시험 작업 공간');
+  const from = yml.search(/^ {2}integration:\s*$/m);
+  assert.ok(from >= 0, 'ci-node.yml에 integration 잡이 없다');
+  const job = yml.slice(from).split(/\n(?= {2}[A-Za-z][\w-]*:\s*$)/m)[0];
+  const ran = new Set([...job.matchAll(/^\s+- run: pnpm --filter (@peaket\/[\w-]+) test:integration\s*$/gm)].map((m) => m[1]));
+  assert.deepEqual(withInt.filter((n) => !ran.has(n) && !INT_CI_EXCEPTIONS.has(n)), [], 'ci-node.yml integration 잡이 돌지 않는 통합 시험 작업 공간');
 });

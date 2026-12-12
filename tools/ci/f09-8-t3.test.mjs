@@ -184,47 +184,53 @@ test('KIND ① ci.yml은 저장소 변수 PEAKET_KIND_IN_CI가 true일 때만 ki
   assert.equal(evalKind({ needs: { changes: { result: 'failure', outputs: {} } } }), true, '범위를 고르지 못하면 전체를 돌려야 한다');
 });
 
+// FIX-ci-split(ADR-0453 결정 3): kind 잡을 무대별 넷으로 나눴다. 잡마다 제 클러스터를 띄우므로 상한·실패 진단·정리를 잡마다 본다
+const KIND_JOBS = ['kind', 'kind-v0-policy', 'kind-gateways', 'kind-gateways-auth'];
+
 test('KIND ② ci-kind.yml은 실패 진단을 모으고 언제나 이 클러스터만 지운다', () => {
   const k = workflow('ci-kind.yml');
-  assert.equal(k.jobs.kind['runs-on'], 'ubuntu-24.04');
-  // F028K ④(plan §4.3): Kyverno e2e 뒤에 f028 무대·리더 교체 e2e(단계 상한 30분)가 붙어 90 → 115분이 됐다
-  assert.equal(k.jobs.kind['timeout-minutes'], 115);
+  assert.deepEqual(Object.keys(k.jobs).sort(), [...KIND_JOBS].sort());
   assert.equal(k.permissions?.contents, 'read');
   assert.equal(k.permissions?.issues, undefined, 'ci-kind는 참고용이라 이슈를 열지 않는다');
-  const steps = k.jobs.kind.steps;
+  // 나누기 전 한 단계에 모여 있던 진단은 그 무대가 있는 잡에 남는다
+  const perJob = {
+    kind: ['-n example logs', '-n diagnose-e2e get pods,events', '/diag', 'get values diag -a', 'list-type=2', 'logs deploy/aws'],
+    'kind-v0-policy': ['imagevalidatingpolicies,validatingpolicies'],
+    'kind-gateways': ['gateways,httproutes,securitypolicies'],
+    'kind-gateways-auth': ['gateways,httproutes,securitypolicies'],
+  };
+  for (const name of KIND_JOBS) {
+    assert.equal(k.jobs[name]['runs-on'], 'ubuntu-24.04', name);
+    // 나누기 전 115분(F028K ④의 30분 단계 포함)이던 상한은 잡마다 60분이다(계획 FIX-ci-split §3)
+    assert.equal(k.jobs[name]['timeout-minutes'], 60, name);
+    const steps = k.jobs[name].steps;
 
-  const failure = steps.find((s) => String(s.if ?? '') === '${{ failure() }}');
-  assert.ok(failure, '실패 진단 단계가 없다');
-  const failureRun = String(failure.run);
-  for (const s of [
-    'node tools/local/cluster.mjs status',
-    '-n example logs',
-    'get events -A --field-selector reason=FailedScheduling',
-    'gateways,httproutes,securitypolicies',
-    'imagevalidatingpolicies,validatingpolicies',
-    '-n diagnose-e2e get pods,events',
-    '/diag',
-    'get values diag -a',
-    'list-type=2',
-    'logs deploy/aws',
-  ]) {
-    assert.ok(failureRun.includes(s), `실패 진단에 '${s}'가 없다`);
+    const failure = steps.find((s) => String(s.if ?? '') === '${{ failure() }}');
+    assert.ok(failure, `${name}: 실패 진단 단계가 없다`);
+    const failureRun = String(failure.run);
+    for (const s of ['node tools/local/cluster.mjs status', 'get events -A --field-selector reason=FailedScheduling', ...perJob[name]]) {
+      assert.ok(failureRun.includes(s), `${name}: 실패 진단에 '${s}'가 없다`);
+    }
+
+    // 정리는 실패한 실행에서도 돈다(앞 단계가 실패해도 남은 kind 클러스터를 지운다).
+    // F028K ④: f028 무대가 있는 잡은 메인 클러스터(peaket) 정리 뒤에 전용 클러스터(lane-obs-f028) 정리가 하나 더 있다.
+    const cleanups = steps.filter((s) => String(s.if ?? '').includes('always()') && String(s.run ?? '').includes('cluster.mjs down'));
+    const want = name === 'kind-v0-policy' ? 2 : 1;
+    assert.equal(cleanups.length, want, `${name}: always() 정리 단계가 ${want}개가 아니다(${cleanups.length})`);
+    assert.ok(!String(cleanups[0].run).includes('PEAKET_CLUSTER='), `${name}: 메인 정리 단계가 f028 클러스터를 가리킨다`);
+    assert.ok(String(cleanups[0].run).includes('node tools/local/cluster.mjs down || true'), `${name}: 메인 정리 단계가 이 클러스터를 지우지 않는다`);
+    assert.equal(steps.at(-1), cleanups.at(-1), `${name}: 정리가 마지막 단계가 아니다`);
   }
-
-  // 정리는 실패한 실행에서도 돈다(앞 단계가 실패해도 남은 kind 클러스터를 지운다).
-  // F028K ④: 메인 클러스터(peaket) 정리 뒤에 f028 전용 클러스터(lane-obs-f028) 정리가 하나 더 있다.
-  const cleanups = steps.filter((s) => String(s.if ?? '').includes('always()') && String(s.run ?? '').includes('cluster.mjs down'));
-  assert.equal(cleanups.length, 2, `always() 정리 단계가 둘(메인·f028)이 아니다(${cleanups.length})`);
-  assert.ok(!String(cleanups[0].run).includes('PEAKET_CLUSTER='), '메인 정리 단계가 f028 클러스터를 가리킨다');
-  assert.ok(String(cleanups[0].run).includes('node tools/local/cluster.mjs down || true'), '메인 정리 단계가 이 클러스터를 지우지 않는다');
-  const down = steps[steps.length - 1];
+  const down = k.jobs['kind-v0-policy'].steps.at(-1);
   assert.ok(String(down.if ?? '').includes('always()'), '마지막 정리 단계가 always()가 아니다');
   assert.ok(String(down.run).includes('PEAKET_CLUSTER=lane-obs-f028 node tools/local/cluster.mjs down || true'), '마지막 정리 단계가 f028 클러스터를 지우지 않는다');
 });
 
 test('F028K ④ ci-kind는 Kyverno e2e 뒤에 메인 클러스터를 내리고 f028 무대·리더 교체 e2e를 30분 상한으로 돌며, 측정 산출물·f028 실패 수집을 둔다', () => {
   const k = workflow('ci-kind.yml');
-  const steps = k.jobs.kind.steps;
+  // FIX-ci-split: Kyverno e2e와 f028 무대는 kind-v0-policy 잡에 함께 있다
+  const steps = k.jobs['kind-v0-policy']?.steps;
+  assert.ok(steps, 'ci-kind.yml에 kind-v0-policy 잡이 없다');
   const at = (needle) => steps.findIndex((s) => String(s.run ?? '').includes(needle));
   const f028 = at('tools/local/e2e/f028-leader-swap.e2e.mjs');
   assert.ok(f028 >= 0, 'f028 리더 교체 e2e 단계가 없다');

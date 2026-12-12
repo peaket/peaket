@@ -824,9 +824,12 @@ test('CF3-03 HOT-400 ci-kind는 포트 전달 없이 게이트웨이 시험 넷�
   // 주석까지 포함해 글자가 없다(포트 전달 명령·로그 파일로 돌아가지 않는다)
   assert.ok(!text.includes('gateways-forward'), 'ci-kind.yml에 gateways-forward가 있다');
   assert.ok(!text.includes('port-forward'), 'ci-kind.yml에 port-forward가 있다');
-  const steps = workflowSteps(text);
+  // FIX-ci-split(ADR-0453 결정 3): 게이트웨이 무대가 두 잡에 있다. 넷은 kind-gateways 잡 하나에서 그 잡의 무대 뒤에 돈다
+  const job = /^ {2}kind-gateways:\n[\s\S]*?(?=^ {2}[A-Za-z][\w-]*:\s*$|(?![\s\S]))/m.exec(text.replaceAll('\r\n', '\n'))?.[0];
+  assert.ok(job, 'ci-kind.yml에 kind-gateways 잡이 없다');
+  const steps = workflowSteps(job);
   const gateways = steps.findIndex((s) => (s.run ?? '').trim() === 'node tools/local/cluster.mjs gateways');
-  assert.ok(gateways >= 0, '`node tools/local/cluster.mjs gateways` 단계가 없다');
+  assert.ok(gateways >= 0, 'kind-gateways 잡에 `node tools/local/cluster.mjs gateways` 단계가 없다');
   const FILES = ['gateways', 'queue-cors', 'gateway-limits', 'gateway-routes'];
   const at = FILES.map((f) => {
     const re = new RegExp(String.raw`^node --test\b[^\n]*\stools/local/e2e/${f}\.e2e\.mjs\s*$`);
@@ -1110,11 +1113,14 @@ test('KE-02 ci-kind.yml의_실패수집이_diagnose-e2e파드전·현재로그_�
 
 // --- F028K ④(plan docs/review/plans/F-02-8-kyverno.md §4.3): ci-kind.yml의 f028 리더 교체 배선 ---
 // Kyverno e2e까지 통과한 뒤에만 메인 클러스터를 내리고 lane-obs-f028을 세워 30분 상한으로 e2e를 돈다.
-// 측정 파일은 산출물로 올리고(실패해도), f028 실패 수집과 always() 정리를 둔다. 잡 상한은 90 → 115분이다.
-test('F028K ④ ci-kind.yml은 Kyverno e2e 뒤에 f028 단계(하한 30분·600초 e2e)를 두고 잡 상한을 115분으로 늘리며, 측정 산출물·f028 실패 수집·always() 정리를 둔다', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
+// 측정 파일은 산출물로 올리고(실패해도), f028 실패 수집과 always() 정리를 둔다. 잡 상한은 90 → 115분이었다가
+// FIX-ci-split(ADR-0453 결정 3)에서 잡을 나누며 60분이 됐다(f028 단계는 Kyverno와 함께 kind-v0-policy 잡에 있다).
+test('F028K ④ ci-kind.yml은 Kyverno e2e 뒤에 f028 단계(하한 30분·600초 e2e)를 두고 잡 상한이 그 단계 상한보다 크며(60분), 측정 산출물·f028 실패 수집·always() 정리를 둔다', { skip: !YAML && 'yaml 패키지가 없다(pnpm install 전)' }, () => {
   const workflow = YAML.parse(readFileSync(join(REPO, '.github', 'workflows', 'ci-kind.yml'), 'utf8'));
-  const steps = workflow.jobs.kind.steps;
-  assert.equal(workflow.jobs.kind['timeout-minutes'], 115, 'f028 단계(30분)를 더했으므로 잡 상한은 115분이다');
+  const job = workflow.jobs['kind-v0-policy'];
+  assert.ok(job, 'ci-kind.yml에 kind-v0-policy 잡이 없다');
+  const steps = job.steps;
+  assert.equal(job['timeout-minutes'], 60, 'f028 단계(30분)가 든 잡의 상한은 60분이다(계획 FIX-ci-split §3)');
   const runsOf = (s) => (typeof s.run === 'string' ? s.run : '');
   const f028 = steps.findIndex((s) => runsOf(s).includes('tools/local/e2e/f028-leader-swap.e2e.mjs'));
   assert.ok(f028 >= 0, 'f028 리더 교체 e2e 단계가 없다');

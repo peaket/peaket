@@ -71,7 +71,22 @@
 
 ## 실패 확인
 
-시험 담당이 구현 전 트리에서 새 시험의 실패를 적는다.
+구현 전 트리(`b405ef201`)에서 관련 파일만 돌렸다(2026-12-12, 시험 담당 ci-split-test). 실패는 모두 나눈 잡이 아직 없어서 난 단언 실패다.
+
+| 시험 | 구현 전 | 실패 까닭 |
+| --- | --- | --- |
+| `ci-split.test.mjs` CIS ①~⑥(22개) | 21 실패 · 1 통과 | `integration`·`asvs`·`kind-v0-policy`·`kind-gateways`·`kind-gateways-auth` 잡과 `matrix.browser`가 없다. `node` 잡에 통합 시험이 남아 있다. 통과한 하나(CIS ④ ⓒ `kind`)는 지금 차례를 지키는 시험이다 |
+| `ci-node-int-steps.test.mjs` CIFIX3 ① ⓐ~ⓓ | 4 실패 | `integration` 잡이 없다 |
+| `f09-8-t3.test.mjs` KIND ②·F028K ④ | 2 실패 · 9 통과 | kind 잡이 넷이 아니다, `kind-v0-policy`가 없다 |
+| `check-workflows.test.mjs` CF3-03·F028K ④ | 2 실패(KE-01·KE-02·INF-030은 통과) | `kind-gateways`·`kind-v0-policy`가 없다 |
+| `observability.test.mjs` V-T56 ⑤ S4 | 1 실패 · 12 통과 | 수집기 단계가 든 잡의 상한이 60분이 아니다 |
+| `brief.test.mjs` F-06-2 RV-05 ① | 1 실패 | `integration` 잡이 없다 |
+| `web-test-split.test.mjs` HOT-381 | 1 실패 · 1 통과 | `pnpm run reflow --project "$BROWSER-*"` 단계가 없다 |
+| `mesh-policies.test.mjs` MG-10 V21, `ci-node-timeout.test.mjs` FIXNT ①, `brief.test.mjs` 잡 표 | 통과 | 지켜 온 뜻이라 나누기 앞뒤 모두 통과해야 한다 |
+
+- **통과할 수 있다**: 저장소 밖 사본에 이 계획대로 만든 일회용 워크플로에서 위 시험이 모두 통과했다(사본은 지웠다).
+- **틀린 구현을 잡는다**: 사본을 일부러 32곳 틀리게 했을 때 31곳을 CIS가 잡았다(시험 빠짐·겹침, 조건, 의존 빌드, 산출물 뿌리, 무대 차례, 실패 수집, 정리, 고르개 등). 못 잡은 하나는 틀린 것이 아니다: `trust-svc` 앞의 `queue-svc` 의존 빌드를 빼도 같은 무리의 `bundle` 빌드가 `@peaket/shuffle`의 dist를 만든다. 새 e2e·새 통합 시험·새 브라우저를 더하고 CI에 안 넣은 경우도 실패했다.
+- **지금 빌드 줄을 그대로 옮기면 CIS ① ⓓ가 실패한다**: 무리 d의 `payment-svc` 시험은 `purchase-svc`·`core-svc` 원본을 거쳐 `@peaket/onsale-window`·`@peaket/search-normalize`의 dist를 읽는데, `--filter=@peaket/payment-svc...`만으로는 만들어지지 않는다.
 
 ## 리뷰
 
@@ -84,5 +99,6 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ci-split-plan | claude-opus-5-5 | 2026-12-12T11:21+09:00 | 2026-12-12T11:41+09:00 |
+| test | ci-split-test | claude-opus-5-5 | 2026-12-12T11:44+09:00 | 2026-12-12T12:16+09:00 |
 
 - 뒤 역할(test·review·impl)은 자기 작업 때 이 표에 자기 줄을 더한다.
