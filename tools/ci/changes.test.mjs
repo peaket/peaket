@@ -426,6 +426,17 @@ test('BSL060_부하시험이견주지않는서비스·도구·이름만비슷한
   }
 });
 
+// 게임데이·복구 리허설 시험(F0812-1 ③·F0813-1 ③)이 런북 파일·목차와 docs/infra.md §10의 개수·제목을 견준다. RB-43을 더한 변경에서
+// loadtest-check가 돌지 않아 어긋남이 뒤늦게 드러났다(FIX-ci-unit-import, INF-010, 시험 담당 ci-unit-import-test)
+test('CIU ⑤ 런북이나 docs/infra.md를 바꾸면 loadtest를 고르고, 이름만 비슷한 문서는 고르지 않는다', () => {
+  for (const f of ['docs/runbooks/RB-44.md', 'docs/runbooks/index.md', 'docs/infra.md']) {
+    assert.deepEqual(scopes({ [f]: '바꿈\n' }), ['docs', 'loadtest'], f);
+  }
+  for (const f of ['docs/infra-notes.md', 'docs/features/infra.md', 'apps/docs/runbooks/a.md']) {
+    assert.equal(scopeMap({ [f]: '바꿈\n' }).loadtest, false, f);
+  }
+});
+
 test('BSL060_범위loadtest가_출력에있고_비교기준을읽지못하면_고른다', () => {
   assert.equal(scopeMap({ 'docs/a.md': '글\n' }).loadtest, false);
   assert.ok(scopes({ 'docs/a.md': '글\n' }, 'no-such-ref').includes('loadtest'));
