@@ -274,13 +274,18 @@ export function codeSpots(root, ids) {
 // ---------- CI 잡 ----------
 /** 잡: 'ci.yml의 부르는 잡 / 불리는 워크플로의 잡'(GitHub 검사 목록의 이름) → 워크플로 파일과 하는 일 */
 export const JOBS = {
-  'node / node': { file: 'ci-node.yml', what: 'typecheck·test·build(바뀐 패키지와 그것에 기대는 패키지)·lint, 서비스 통합 시험' },
+  'node / node': { file: 'ci-node.yml', what: 'typecheck·test·build(바뀐 패키지와 그것에 기대는 패키지)·lint' },
+  'node / integration': { file: 'ci-node.yml', what: '서비스 통합 시험(실제 컨테이너). 네 무리로 나눠 node 잡과 나란히, 바뀐 범위와 상관없이 모두 돈다' },
+  'node / asvs': { file: 'ci-node.yml', what: 'ASVS 추적 시험 태그 리포트(node·integration의 보고서를 모아 작업 요약에 쓴다. 막지 않는다)' },
   'contract-check / contracts': { file: 'contract-check.yml', what: '계약 생성물 대조(contracts gen:check·test, api-client test)·계약 깨짐·서비스 OpenAPI 차이(D-T38)' },
   'docs-check / docs': { file: 'docs-check.yml', what: '문서 점검(tools/doc-check/check_all.py)과 그 도구 시험' },
   'tools-check / tools': { file: 'tools-check.yml', what: 'node --test tools/ci·edge·pg-smoke·perf-ledger, 워크플로·CODEOWNERS·작업 공간 규칙 검사' },
   'loadtest-check / loadtest': { file: 'loadtest-check.yml', what: 'loadtest/test 시험과 k6 형식 검사' },
   'spec-check / spec': { file: 'spec-check.yml', what: '명세 형식 검사·시뮬레이션과 모델 기반 시험의 명세 이름·재생 기록 대조' },
-  'kind / kind': { file: 'ci-kind.yml', what: '로컬 kind 클러스터 시험(무겁다. develop 푸시에서도 바뀐 범위 kind일 때만 돈다)' },
+  'kind / kind': { file: 'ci-kind.yml', what: '로컬 kind 클러스터 시험: 서비스·릴레이·관측·프로브·진단(kind 잡 넷은 무겁다. develop 푸시에서도 바뀐 범위 kind일 때만 저마다 새 클러스터에서 나란히 돈다)' },
+  'kind / kind-v0-policy': { file: 'ci-kind.yml', what: 'v0 배포, Kyverno 입장 정책, F-02-8 리더 교체(전용 클러스터)' },
+  'kind / kind-gateways': { file: 'ci-kind.yml', what: '게이트웨이 정의·한도·라우트와 브라우저 셋의 CORS' },
+  'kind / kind-gateways-auth': { file: 'ci-kind.yml', what: '입장 토큰 확인과 장애 주입, 화면 텔레메트리 입구, 메시 없는 NetworkPolicy' },
   'image / build': { file: 'build-image.yml', what: '이미지 빌드와 네트워크 없는 스모크(v0-monolith·pg-simulator·example-svc)' },
   'web / tokens': { file: 'ci-web.yml', what: '토큰 생성물 차이·형식 FE-T45·대비표 FE-T44(@peaket/ds test)' },
   'web / visual': { file: 'ci-web.yml', what: '시각 비교 FE-T40(대기실 셸·ds Storybook)과 tools/web-checks 시험' },

@@ -513,8 +513,14 @@ jobs:
   # 운영 빌드(web·partner·console)를 세 엔진 × 320×256·640×400·기본 폭에서 돈다. 소비자 웹 서버는 PEAKET_ENV=ci로 뜬다(seed-css/apps.mjs).
   # 두 공유 캐시 처리기는 늘 걸리고, 주소가 없어 처리기가 프로세스 메모리 저장소를 쓴다(docs/frontend.md §5.18, BAT-170 R170-1).
   # 운영 빌드만 쓰는 웹 컨테이너 시험(test:build)은 budgets 잡이 돈다(BAT-170 §17 G-6). 재배치 단계는 실패를 잡 실패로 낸다(continue-on-error 없음,
-  # 소유자 결정 2026-11-16 (나)). 실패 보고서(JUnit·화면 기록)는 reflow-reports 산출물로 남긴다
+  # 소유자 결정 2026-11-16 (나)). 실패 보고서(JUnit·화면 기록)는 reflow-reports-<브라우저> 산출물로 남긴다.
+  # 시험을 한 번에 하나씩 돌아 24분이 걸려 브라우저마다 나눠 나란히 돈다(FIX-ci-split, ADR-0453 결정 4). 프로젝트 이름이 '<브라우저>-<폭>'이라
+  # 고르개 '<브라우저>-*' 셋을 합치면 설정 파일의 프로젝트 전부다(tools/ci/ci-split.test.mjs CIS ⑥이 본다)
   reflow:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit, firefox]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     container:
@@ -540,14 +546,15 @@ jobs:
           PEAKET_BUILDS: prod
       - run: pnpm install --frozen-lockfile
         working-directory: tools/web-checks
-      - run: pnpm run reflow
+      - run: pnpm run reflow --project "$BROWSER-*"
         working-directory: tools/web-checks
         env:
           HOME: /root
+          BROWSER: ${{ matrix.browser }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: reflow-reports
+          name: reflow-reports-${{ matrix.browser }}
           path: tools/web-checks/reports/
           retention-days: 7
 

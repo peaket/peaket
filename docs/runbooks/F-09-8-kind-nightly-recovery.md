@@ -40,7 +40,7 @@ PEAKET_CLUSTER=freeze-f098 node tools/local/cluster.mjs status
 
 ## 3. ci-kind 시험
 
-`ci-kind.yml`과 같은 차례로 돈다. 준비·정리 단계까지 그대로 따른다. 각 명령의 실패 줄·소요 시간을 측정 기록에 적는다.
+`ci-kind.yml`과 같은 명령을 쓴다. CI는 2026-12-12부터 네 잡(`kind`·`kind-v0-policy`·`kind-gateways`·`kind-gateways-auth`)이 저마다 새 클러스터에서 나란히 돈다(FIX-ci-split, ADR-0453 결정 3). 이 절차는 이 PC에 무대 하나만 두고 네 잡의 시험을 차례로 잇는다. 그래서 무대 사이에 앞 작업 부하를 내려 자리를 내는 단계가 있고, 관측 무대는 `observability.e2e.mjs`가 올린 것을 뒤 시험이 이어 쓴다. 한 잡만 다시 볼 때는 그 잡의 무대 명령(예 `kind-v0-policy`는 `up --v0-only` 뒤 `observability`)을 `ci-kind.yml`에서 그대로 따른다. 각 명령의 실패 줄·소요 시간을 측정 기록에 적는다.
 
 ```bash
 PEAKET_CLUSTER=freeze-f098 node tools/local/cluster.mjs image
@@ -156,12 +156,12 @@ PEAKET_CLUSTER=freeze-f098 node tools/local/cluster.mjs status
 PEAKET_CLUSTER=freeze-f098 node tools/local/cluster.mjs down
 ```
 
-- `down`은 `PEAKET_CLUSTER=freeze-f098` 클러스터만 지운다. 기본 이름 `peaket`이나 다른 갈래의 `lane*` 클러스터를 지우지 않았는지 `kind get clusters`와 `docker ps`로 확인한다. `ci-kind.yml`도 같은 정리를 `if: always()` 단계로 하므로, 실패한 실행도 이 클러스터를 남기지 않는다.
+- `down`은 `PEAKET_CLUSTER=freeze-f098` 클러스터만 지운다. 기본 이름 `peaket`이나 다른 갈래의 `lane*` 클러스터를 지우지 않았는지 `kind get clusters`와 `docker ps`로 확인한다. `ci-kind.yml`도 잡마다 같은 정리를 `if: always()` 단계로 하므로, 실패한 실행도 이 클러스터를 남기지 않는다.
 
-`ci-kind.yml`의 마지막 F-02-8 단계와 같은 차례로, 메인 클러스터를 내린 뒤 f028 전용 클러스터에서 리더 교체를 잰다.
+`ci-kind.yml` `kind-v0-policy` 잡의 마지막 F-02-8 단계와 같은 차례로, 메인 클러스터를 내린 뒤 f028 전용 클러스터에서 리더 교체를 잰다.
 
 ```bash
-# F-02-8(ci-kind 마지막 단계): 메인 클러스터를 내린 뒤 f028 전용 클러스터에서 리더 교체를 잰다
+# F-02-8(ci-kind kind-v0-policy 잡의 마지막 단계): 메인 클러스터를 내린 뒤 f028 전용 클러스터에서 리더 교체를 잰다
 PEAKET_CLUSTER=lane-obs-f028 node tools/local/cluster.mjs f028
 node --test --test-timeout=600000 tools/local/e2e/f028-leader-swap.e2e.mjs
 PEAKET_CLUSTER=lane-obs-f028 node tools/local/cluster.mjs down
@@ -183,4 +183,4 @@ PEAKET_CLUSTER=lane-obs-f028 node tools/local/cluster.mjs down
 - **야간 성능 러너**: `PEAKET_PERF_RUNNER`(러너 라벨)도 소유자가 정한다. 켜지 않으면 워크플로는 GitHub 호스트 러너에서 돈다. 이 PC에서 잰 값은 측정 창 전용 러너의 기준값으로 쓰지 않는다.
 - **Windows Kyverno**: Kyverno 입장 시험은 Linux 환경 몫이다. Windows에서는 설치·정책 적용까지만 본다.
 - **동결 몫**: INF-020의 배포 묶음, 운영 Grafana·Mimir·Loki·Tempo 응답, 수집기 셋의 실제 kind 확인, CronJob 마지막 성공 경보, F-01-4 운영 확인 표 네 줄·Tempo 마이크로서비스 모드는 이 절차에서 닫지 않는다.
-- **비용·알림**: 병합 뒤 예약이 돌면 주 1회 kind(약 115분 상한, F-02-8 f028 단계 30분 포함), 매일 DAST·야간 성능이 돌고, DAST·성능 실패는 SEV3 이슈를 연다. 동결을 풀 때 소유자가 판단한다.
+- **비용·알림**: 병합 뒤 예약이 돌면 주 1회 kind 네 잡(나란히 돌고 잡마다 60분 상한, `kind-v0-policy`는 F-02-8 f028 단계 30분 포함), 매일 DAST·야간 성능이 돌고, DAST·성능 실패는 SEV3 이슈를 연다. 동결을 풀 때 소유자가 판단한다.

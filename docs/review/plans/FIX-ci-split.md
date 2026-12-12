@@ -144,6 +144,22 @@ RV-01~RV-05의 시험 고침은 시험 담당이 원하면 한 줄씩 더한다.
 
 판정: 높음 0, 중간 4, 낮음 3. 시험을 고정한다.
 
+## 구현 결과
+
+구현 담당 ci-split-impl이 2026-12-12에 §2~§4·§6과 '구현 담당 주의'대로 고쳤다. 시험 파일은 고치지 않았다.
+
+| 확인 | 결과 |
+| --- | --- |
+| §5의 시험 파일 10개(`ci-split`·`ci-node-int-steps`·`ci-node-timeout`·`f09-8-t3`·`check-workflows`·`mesh-policies`·`brief`·`web-test-split`·`observability`·`kind-recovery`) | 168개 가운데 167 통과 · 0 실패 · 1 건너뜀(`check-workflows`) |
+| `check-workflows.mjs` | 통과(워크플로 26개) |
+| `check_all.py` | 오류 0(경고 23은 모두 이 묶음과 상관없는 파일) |
+| 나누기 앞뒤의 `run` 줄 견주기 | 사라진 시험·실패 수집 줄 0. 없앤 것은 디스크 비우기(`sudo rm -rf …`)와 v0 앞의 `example`·`kafka` 네임스페이스 삭제 둘이다. 바뀐 꼴로 남은 것은 필터를 더한 의존 빌드 셋(payment-svc·trust-svc·invariant-checker)과 `pnpm run reflow`다 |
+| 무리별 의존 빌드(`turbo run build --dry=json`) | 20개 모두 필요한 dist를 만든다. `web^...`는 Next 운영 빌드를 부르지 않는다. 계산한 경로로 가져오는 원본(웹·스캐너 흐름 모듈, ops-svc가 띄우는 서비스)도 따라가 봤고 목록 밖의 dist는 없었다 |
+
+- **주의 4와 다르게 한 것**: 보고서는 `**/test-report*` 글롭으로 바로 올리지 않고, 나누기 전 ASVS 단계와 같은 `find`로 `ci-reports/`에 폴더 구조째 모아 올린다. 올리기 액션은 글롭을 풀 때 폴더를 링크까지 따라가며 훑는데, 제외 줄은 결과만 거르고 `node_modules`로 들어가는 것을 막지 않는다고 알고 있어서다(액션 원본으로 확인하지는 않았다). CIS ③ ⓐ가 허용하는 꼴이다.
+- **돌리지 못한 것**: 통합 시험(Docker)과 kind 잡의 무대 순서. 다른 세션과 겹칠 수 있어 이 PC에서 돌리지 않았다. 산출물 올리기·받기와 reflow 고르개도 실제 실행은 CI가 처음이다.
+- **첫 CI에서 눈으로 볼 것**: `node / asvs` 작업 요약에 통합 시험 행이 있는지, kind 잡마다 `df -h /`의 여유, 잡마다 걸린 시간(무리끼리 두 배 넘게 벌어지는지), reflow 세 잡의 시험 수 합이 나누기 전 921개인지.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -151,5 +167,6 @@ RV-01~RV-05의 시험 고침은 시험 담당이 원하면 한 줄씩 더한다.
 | plan | ci-split-plan | claude-opus-5-5 | 2026-12-12T11:21+09:00 | 2026-12-12T11:41+09:00 |
 | test | ci-split-test | claude-opus-5-5 | 2026-12-12T11:44+09:00 | 2026-12-12T12:16+09:00 |
 | review | ci-split-review | claude-opus-5-5 | 2026-12-12T12:17+09:00 | 2026-12-12T12:32+09:00 |
+| impl | ci-split-impl | claude-opus-5-5 | 2026-12-12T12:33+09:00 | 2026-12-12T12:40+09:00 |
 
 - 뒤 역할(test·review·impl)은 자기 작업 때 이 표에 자기 줄을 더한다.
