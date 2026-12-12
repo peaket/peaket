@@ -92,7 +92,57 @@
 
 ### 시험 리뷰
 
-시험 리뷰 담당이 적는다.
+시험 리뷰 담당 ci-split-review가 2026-12-12에 시험 커밋 `7c78ab8da`를 봤다. 저장소 밖 사본에 §2~§4대로 일회용 워크플로를 만들어 돌리고, 같은 사본을 일부러 틀리게 한 뒤 다시 돌렸다(사본은 지웠다). Docker와 클러스터는 쓰지 않았다.
+
+**확인한 것**
+
+- 계획대로 만든 워크플로에서 CIS 22개와 고친 기존 시험이 통과한다(`ci-node-int-steps`·`ci-node-timeout`·`web-test-split`·`f09-8-t3`·`check-workflows`·`mesh-policies`·`observability`, 고치지 않은 `kind-recovery`도). `brief.test.mjs`는 돌리지 않고 읽기만 했다. 옳은 구현을 막는 지나친 고정은 찾지 못했다.
+- 고친 기존 시험은 뜻을 잃지 않았다. 차례를 보는 단언(CF3-03, V-T56 ⑤ S4, MG-10 V21, KE-01)은 같은 잡 안에서 보고, CIFIX3 ①은 두 잡에서 조건과 실패 삼킴을 보며, FIXNT ①은 `node` 잡만 본다. 상한 115분이 60분으로 바뀐 것은 계획 §3의 값이다.
+- kind 네 잡의 무대: e2e 파일과 `cluster.mjs`를 하나씩 읽어, §3 표에 없는데 앞 단계가 우연히 남긴 것에 기대는 시험을 찾지 못했다. 아래 '구현 담당 주의'에 근거를 적었다.
+- §2 표의 무리별 시간은 실행 48685162643의 단계 시간을 더한 값과 맞는다(a 668초, b 645초, c 632초, d 696초). 의존 빌드 시간은 들어 있지 않다.
+
+| 번호 | 심각도 | 지적과 근거 | 바라는 고침 |
+| --- | --- | --- | --- |
+| RV-01 | 중간 | `integration` 잡에 `matrix.exclude: [{ group: d }]`를 넣어도 시험이 모두 통과했다. 그러면 무리 d의 시험 11개가 조용히 빠진다. CIS ⑥은 reflow의 `matrix`에 다른 축·제외가 없는지 보는데 CIS ①은 보지 않는다 | CIS ① ⓐ에 `Object.keys(strategy.matrix)`가 `['group']`인지 보는 단언 하나를 더한다 |
+| RV-02 | 중간 | `node` 잡의 `id: turbo` 단계에 `continue-on-error: true`나 `set +e`를 넣어도 통과했다. 그러면 단위 시험·타입 검사·빌드 실패가 초록으로 끝난다. CIS ② ⓐ는 린트·보고 도움 시험에만 `swallows`를 본다. 나누기 전부터 있던 구멍이다 | CIS ② ⓐ에서 turbo 단계에도 `swallows`와 `if` 없음을 본다 |
+| RV-03 | 중간 | `platform` 앞의 빌드를 `--filter=@peaket/platform^...`(의존만)로 적어도 통과했다. 실제로는 `packages/platform/test-int`의 `shutdown-child.mjs`·`st18-child.mjs`·`batch-worker-child.mjs`가 `../dist/index.js`·`../dist/stream-worker.js`를 읽으므로 자기 dist가 있어야 한다. CI에서는 빨강으로 드러난다(조용히 빠지지는 않는다) | `NEEDS_OWN_DIST`에 `@peaket/platform`을 더한다 |
+| RV-04 | 중간 | CIS ① ⓓ는 글자 그대로 적은 `import('…')`만 따라간다. `import(new URL('…').href)`처럼 계산한 경로는 보지 못한다. 실제 빈틈은 하나다: `invariant-checker`의 `payment-migrated.int.test.ts`가 `payment-svc/scripts/migrate.mjs`를 거쳐 `@peaket/platform`의 dist를 읽는데, 이 패키지의 작업 공간 의존은 `config`뿐이다. 무리 d의 맨 앞에 두고 지금 빌드 줄만 옮겨도 시험은 통과했다. 나머지 서비스의 계산한 경로도 손으로 따라가 봤고, 자기 의존 밖의 dist는 없었다 | 구현이 빌드 줄에 `@peaket/platform`을 드러내 더한다. 시험에는 이 쌍을 손 목록으로 적는다 |
+| RV-05 | 낮음 | reflow 잡에 `if: false`를 넣어도 통과했다. kind의 e2e 줄을 `if …; then … fi` 안에 넣어 돌지 않게 해도 통과했다. 줄 글자만 견주기 때문이다 | CIS ⑥에 잡 조건 없음을 더한다. kind는 구현이 새 셸 조건을 만들지 않는다 |
+| RV-06 | 낮음 | `node` 잡의 캐시 정리 단계(`find .turbo/cache … -delete`)를 지워도 통과했다. 계획 §2는 남기라고 한다 | 구현이 남긴다. 시험은 더하지 않아도 된다 |
+| RV-07 | 낮음 | 계획 §6에 빠진 글이 있다: 복구 절차 §7의 '약 115분 상한'과 `brief.mjs`의 `node / node` 설명('서비스 통합 시험') | 구현이 함께 고친다 |
+
+RV-01~RV-05의 시험 고침은 시험 담당이 원하면 한 줄씩 더한다. 더하지 않아도 아래 주의를 지키면 이 묶음의 구현에서는 생기지 않는 결함이라 고정을 막지 않는다.
+
+**구현 담당 주의**
+
+1. **통합 시험의 의존 빌드**. 지금 줄을 그대로 옮기고 아래 여섯만 더하거나 바꾼다. 각 빌드는 같은 무리에서 그 시험 바로 앞에 둔다.
+   - `platform`: `--filter=@peaket/platform`(자기 dist까지, `^...` 아님)
+   - `identity-svc`: `--filter=@peaket/identity-svc^...`
+   - `web`: `--filter=@peaket/web^...`. `...`로 적으면 Next 운영 빌드까지 돈다
+   - `payment-svc`: 지금 줄에 `--filter=@peaket/onsale-window --filter=@peaket/search-normalize`
+   - `trust-svc`: 지금 줄에 `--filter=@peaket/queue-svc^...`(`@peaket/shuffle`)
+   - `invariant-checker`: 지금 줄에 `--filter=@peaket/platform`(RV-04)
+2. **하지 않는 것**: `matrix`에 `group`·`browser` 밖의 축이나 `exclude`·`include`, turbo 단계의 `continue-on-error`·`set +e`·`|| true`, reflow 잡의 `if`, e2e 줄을 감싸는 새 셸 조건. `invariant-checker` 단계의 `PEAKET_START_FILES_PREBUILT`는 `bundle` 시험만 읽는 값이지만 이 묶음에서는 지금 모양대로 옮긴다.
+3. **`node` 잡의 차례**: 린트 → 보고 도움 시험 → 보고서 올리기 → 캐시 정리. 캐시 정리(`if: always()`)를 보고서 앞에 두면 CIFIX3 ① ⓑ가 실패한다.
+4. **산출물**: 올릴 경로는 저장소 뿌리부터 폴더가 남게 `**/test-report*.json`·`**/test-report*.xml`·`!**/node_modules/**`로 적고, `asvs`는 `pattern: test-reports-*`·`merge-multiple: true`로 뿌리에 푼다. `asvs-report.mjs`는 Node 기본 모듈과 저장소 파일만 쓰므로 `pnpm install`이 필요 없다. 이 잡은 막지 않으므로 첫 실행에서 작업 요약에 통합 시험 행이 있는지 눈으로 본다. 내려받기 액션은 저장소가 이미 고정해 쓰는 판(`actions/download-artifact` v7.0.0)을 쓴다.
+5. **kind 잡마다 더할 단계**(§3 표가 전부다. 더 필요한 무대는 찾지 못했다)
+   - `kind`: 지금 앞부분 그대로다. `observability` 무대는 `observability.e2e.mjs`가 스스로 올린다.
+   - `kind-v0-policy`: v0는 `up --v0-only`가 올린 PostgreSQL만 있으면 되고 Valkey·이미지·metrics-server는 `cluster.mjs v0`가 올린다. `observability`를 빼면 v0의 관리 포트 사례가 알림만 찍고 조용히 건너뛰므로 v0 시험 앞에 꼭 둔다. Kyverno 시험이 쓰는 `queue` 네임스페이스는 전에는 `mesh-netpol`이 남겼지만, 없으면 시험이 만들고 지운다. 노드 라벨(`peaket.io/pool=ops`)과 우선순위 클래스는 `cluster.mjs kyverno`가 단다. `example`·`kafka` 네임스페이스 삭제 단계는 필요 없다.
+   - `kind-gateways`: `gateways`의 정의는 모두 `envoy-gateway-system`에 들어가 `observability` 네임스페이스가 없어도 된다. Playwright 설치(`tools/web-checks`)는 `queue-cors` 때문에 이 잡에만 필요하다.
+   - `kind-gateways-auth`: 입장 시험은 `gateways`가 쓰는 접속 정보 파일과 kind 노드 시계만 쓴다. `telemetry-ingest`는 `observability`(네임스페이스·Prometheus)와 `gw-fan`이 없으면 던진다. 전에는 앞의 `observability.e2e.mjs`가 올려 주던 것이다. `mesh-netpol`의 Node 이미지는 없으면 스스로 싣고 네임스페이스도 스스로 만든다.
+6. **실패 수집**: 메인 클러스터를 보는 수집은 F-02-8 단계 **앞**에 둔다. 그 단계가 메인 클러스터를 내리기 때문이다. f028 수집은 그 뒤에 따로 둔다. `kind` 잡의 첫 `failure()` 단계에 진단 조회가 모두 있어야 한다(KE-02·KIND ②가 첫 단계만 본다). 주석에도 `port-forward`라는 글자를 쓰지 않는다(CF3-03).
+7. **지시서 잡 표**(`brief.mjs`): `JOBS`에 새 잡 다섯(`node / integration`·`node / asvs`·`kind / kind-v0-policy`·`kind / kind-gateways`·`kind / kind-gateways-auth`)을 더하고 `node / node`의 설명에서 통합 시험을 옮긴다. 경로별 잡 목록은 `brief.test.mjs`가 지금 값으로 고정하므로 건드리지 않는다.
+8. **복구 절차**: `kind-recovery.test.mjs`가 한 클러스터에서 차례로 도는 명령과 네임스페이스 삭제 줄을 요구한다. 명령은 그대로 두고 설명만 '잡마다 새 클러스터'로 고친다.
+
+**러너 자원과 시간**(실행 48685162643의 로그로 어림)
+
+- 디스크: 비운 뒤 145GB 가운데 42GB를 쓰고 104GB가 남았다. 비우지 않았을 때의 값은 로그에 없다. 잡마다 올리는 이미지가 줄어 모자랄 까닭은 찾지 못했지만, 첫 실행의 `df -h /` 줄로 확인한다.
+- 시간 [가정]: `kind` 약 19분, `kind-v0-policy` 약 13분, `kind-gateways` 약 19분, `kind-gateways-auth` 약 15분이다. `kind-v0-policy`는 f028 단계가 상한 30분을 다 써도 60분 안이다.
+- CPU: `kind-v0-policy`에서 v0 네임스페이스 삭제를 기다리지 않고 Kyverno를 올린다. v0 파드가 자리를 비우는 동안 Kyverno 파드가 잠시 대기할 수 있으나 설치가 10분까지 기다린다.
+
+**확인하지 못한 것**: 나눈 잡의 실제 실행(새 kind 클러스터, dist가 전혀 없는 상태의 통합 시험), 산출물 올리기·받기의 실제 폴더 모양, 디스크를 비우지 않은 여유 공간. 푸시 뒤 첫 `develop` CI에서 본다.
+
+판정: 높음 0, 중간 4, 낮음 3. 시험을 고정한다.
 
 ## 담당 표
 
@@ -100,5 +150,6 @@
 | --- | --- | --- | --- | --- |
 | plan | ci-split-plan | claude-opus-5-5 | 2026-12-12T11:21+09:00 | 2026-12-12T11:41+09:00 |
 | test | ci-split-test | claude-opus-5-5 | 2026-12-12T11:44+09:00 | 2026-12-12T12:16+09:00 |
+| review | ci-split-review | claude-opus-5-5 | 2026-12-12T12:17+09:00 | 2026-12-12T12:32+09:00 |
 
 - 뒤 역할(test·review·impl)은 자기 작업 때 이 표에 자기 줄을 더한다.
