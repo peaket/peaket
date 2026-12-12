@@ -36,7 +36,8 @@
         "$TURBO_ROOT$/docs/design/tokens.json",
         "$TURBO_ROOT$/docs/design/d2-design-system.md",
         "$TURBO_ROOT$/docs/frontend.md",
-        "$TURBO_ROOT$/services/core-svc/test-int/fixtures/seatmap-editor/**"
+        "$TURBO_ROOT$/services/core-svc/test-int/fixtures/seatmap-editor/**",
+        "$TURBO_ROOT$/packages/config/vitest/**"
       ],
       "outputs": [
         "test-report.json",
@@ -44,6 +45,7 @@
       ],
       "env": [
         "PEAKET_TEST_REPORT",
+        "PEAKET_TEST_ISOLATE",
         "NODE_OPTIONS"
       ],
       "dependsOn": [
