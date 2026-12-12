@@ -1,0 +1,97 @@
+# 작업 계획: FIX-ci-unit-import — 단위 시험의 파일 불러오기를 줄이고 런북 개수를 바로잡는다
+
+- **묶음**: FIX-ci-unit-import(B등급 CI 고침, INF-010). 소유자 결정 2026-12-12 "네"(loadtest 고치기 → 단위 시험 불러오기 줄이기).
+- **바탕**: 가지 `fix/loadtest-runbook-count-2026-12-12`, 기준 `origin/develop` `a0922426a`.
+- **말 풀이**: **격리**는 Vitest(단위 시험 실행기)가 시험 파일마다 새 작업 프로세스를 띄워 모듈을 처음부터 다시 불러오는 것이다. 파일끼리 상태가 섞이지 않는 대신, 같은 라이브러리를 수백 번 불러온다. **모듈 바꿔치기**(`vi.mock`)는 시험이 모듈을 가짜로 갈아 끼우는 것이다.
+
+## 1. 문제와 잰 값
+
+### 가. 단위 시험
+
+- 공용 패키지가 바뀌어 캐시 없이 전체를 도는 실행(48762362265)에서 타입 검사·단위 시험·빌드 단계가 25분이었다. 시간의 대부분은 불러오기다: core-svc 1,167초(불러오기 77%), ops-svc 1,139초(55%), purchase-svc 1,008초(90%), payment-svc 798초(86%).
+- `@peaket/platform` 하나를 불러오는 데 이 PC에서 6.8초가 든다. 그것을 시험 파일마다 되풀이한다.
+- 격리를 모두 끄면 크게 줄지만 `vi.mock` 등을 쓰는 파일 일부가 깨진다. 그 파일만 격리하고 파일 차례를 두세 번 섞어 돌린 시제품의 결과(작업자 4, 이 PC):
+
+| 서비스 | 격리한 파일 / 전체 | 시제품 시간 | 결과 |
+| --- | --- | --- | --- |
+| core-svc | 32 / 238 | 146~150초 | 1,608개 통과 × 3 |
+| ops-svc | 37 / 267 | 189~193초 | 2,177개 통과 × 2 |
+| purchase-svc | 7 / 198 | 33~40초 | 4,811개 통과 × 3 |
+| payment-svc | 8 / 104 | 36~38초 | 3,752개 통과 × 3 |
+| identity-svc | 3 / 80 | 23~35초 | 858개 통과 × 3 |
+| queue-svc | 0 / 59 | 19~26초 | 768개 통과 × 3 |
+| ticket-svc | 1 / 72 | 13~16초 | 613개 통과 × 3 |
+| admission-ctrl | 1 / 29 | 12~13초(지금 78초) | 453개 통과 × 3 |
+| trust-svc | 1 / 24 | 10~16초 | 250개 통과 × 3 |
+
+### 나. 런북 개수
+
+- `docs/runbooks/README.md` 제목이 '런북 42종', 16줄이 '42종 목록'인데 파일은 RB-01~RB-43이다(RB-43은 F-01-11-pipeline이 더함). `loadtest`의 F0812-1 ③·F0813-1 ③이 이 어긋남을 옳게 잡아 `loadtest-check`가 실패한다.
+- 런북이나 `docs/infra.md` §10을 바꿔도 그 시험이 도는 범위(`loadtest`)가 켜지지 않아 바로 드러나지 않았다.
+
+## 2. 목표와 비목표
+
+1. 아홉 서비스(core·ops·purchase·payment·identity·ticket·queue·trust·admission-ctrl)의 단위 시험이 **위험한 파일만 격리**하고 나머지는 작업자를 함께 쓴다. 도는 시험의 수는 그대로다.
+2. 런북 개수 글을 43으로 맞추고, 런북·`docs/infra.md`가 바뀌면 `loadtest` 범위가 켜진다.
+
+비목표: 시험 내용 바꾸기, 통합 시험(`test-int`)의 격리, `packages/platform`(전역 OpenTelemetry 상태를 쓰는 시험이 많아 지금대로 모두 격리), 나머지 작은 서비스, 시험 상한·재시도.
+
+## 3. 고침
+
+### 3.1 `packages/config/vitest/isolation.mjs`
+
+- `needsIsolation(file)`: 시험 파일과 그것이 상대 경로로 가져오는 **같은 서비스 `test/` 아래의 도움 파일**까지 따라가, 아래 가운데 하나라도 있으면 `true`다.
+  - `vi.mock`·`doMock`·`unmock`·`doUnmock`·`resetModules`·`stubGlobal`·`stubEnv`·`useFakeTimers`
+  - `process.env`에 쓰기(대입, `delete`, `Object.assign`)
+  - `globalThis`에 대입, `setGlobal…(`(OpenTelemetry 전역 등록), `registerInstrumentations`, `prom-client` 가져오기(전역 지표 등록소)
+- `withIsolation(config, { root })`: Vitest 설정 객체를 받아 프로젝트 둘(`shared`: `isolate: false`, `isolated`: `isolate: true`)로 나눈 설정을 돌려준다. `include`·`exclude`·별칭·시간 한도는 두 프로젝트가 물려받고, 보고서와 `passWithNoTests`는 맨 위에 남는다. 두 목록은 합치면 원래 파일 전부이고 겹치지 않는다. 한쪽이 비면 그 프로젝트를 만들지 않는다.
+- 환경 변수 `PEAKET_TEST_ISOLATE=all`이면 모두 격리한다(함께 돌 때만 깨지는 시험의 원인을 가릴 때 쓴다).
+- 파일 하나만 돌리는 지금 명령(`pnpm --filter @peaket/queue-svc test test/admission-jwks.test.ts`)이 그대로 돈다.
+
+### 3.2 서비스 아홉의 `vitest.config.mjs`
+
+`export default withIsolation(defineConfig({ … }), { root })` 꼴로 감싼다. 다른 값은 바꾸지 않는다.
+
+### 3.3 런북과 범위
+
+- `docs/runbooks/README.md`의 두 곳을 43으로 고친다.
+- `tools/ci/changes.mjs`: `docs/runbooks/`와 `docs/infra.md`가 `loadtest` 범위를 켠다.
+
+### 3.4 정본
+
+`docs/devops.md` §3.1 `ci-node.yml` 행에 선택 격리 한 문장과 `PEAKET_TEST_ISOLATE`를 적는다. FIX-ci-split이 첫 실행에서 잰 시간(전체 19.5분, kind 네 잡 11.3~18.8분, 통합 무리 9.4~11.7분, reflow 7.5~10.8분)을 그 계획 파일 '## 첫 실행 결과' 절로 더한다.
+
+## 4. 시험 계획
+
+| ID | 무엇을 보나 | 파일 |
+| --- | --- | --- |
+| CIU ① | `needsIsolation`이 §3.1의 꼴마다 참, 읽기만 하는 파일은 거짓이다. 도움 파일에 있는 꼴도 따라가며, 서로 가져오는 파일에서 끝없이 돌지 않는다 | 새 `packages/config/vitest/isolation.test.mjs` |
+| CIU ② | `withIsolation`이 모든 시험 파일을 빠짐도 겹침도 없이 나누고, `exclude`(core-svc의 migration 시험)와 설정을 지키며, `PEAKET_TEST_ISOLATE=all`이면 모두 격리한다 | 같은 파일 |
+| CIU ③ | 작은 임시 시험 묶음을 실제 Vitest로 돌려, 함께 도는 파일은 모듈을 한 번만 불러오고 `vi.mock` 파일은 서로 영향을 주지 않으며, 실패한 시험이 종료 코드 1로 나오고 JSON 보고서 하나에 모두 든다 | 같은 파일 |
+| CIU ④ | 아홉 서비스의 설정이 실제로 나뉜 프로젝트를 쓰고, 나누기 전과 같은 파일 목록을 돈다 | 같은 파일 |
+| CIU ⑤ | `docs/runbooks/…`·`docs/infra.md` 변경이 `loadtest` 범위를 켠다 | `tools/ci/changes.test.mjs` |
+| F0812-1 ③·F0813-1 ③ | 지금 빨강인 기존 시험이 문서 고침으로 초록이 된다(시험은 고치지 않는다) | `loadtest/test/` |
+
+## 5. 확인과 위험
+
+- 구현 담당은 아홉 서비스를 파일 차례를 섞어(`--sequence.shuffle.files`, 씨앗 셋) 돌려 시험 수가 지금과 같고 모두 통과하는지 적는다. `packages/platform`은 바뀌지 않는다.
+- 위험: 함께 도는 파일이 모듈 안의 상태(캐시, 싱글턴)를 남기면 다른 파일이 우연히 통과하거나 깨질 수 있다. 깨짐은 섞어 돌리기로, 우연한 통과는 §3.1의 꼴 목록으로 막는다. 흔들림이 나오면 `PEAKET_TEST_ISOLATE=all`로 가르고 그 꼴을 목록에 더한다.
+- 되돌릴 조건: 함께 돌아서 생긴 흔들림이 한 달에 세 번 [가정] 넘게 나오는 서비스는 감싸기를 푼다.
+
+## 실패 확인
+
+시험 담당이 구현 전 트리에서 새 시험의 실패를 적는다.
+
+## 리뷰
+
+### 시험 리뷰
+
+시험 리뷰 담당이 적는다.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ci-unit-import-plan | claude-opus-5-5 | 2026-12-12T13:16+09:00 | 2026-12-12T14:16+09:00 |
+
+- 뒤 역할(test·review·impl)은 자기 작업 때 이 표에 자기 줄을 더한다.
