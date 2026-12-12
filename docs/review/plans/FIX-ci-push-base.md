@@ -104,6 +104,26 @@
 
 판정: 높음 0, 중간 1, 낮음 4. 시험을 고정한다.
 
+## 구현 결과
+
+- `tools/ci/ci-base.mjs`를 더하고 `ci.yml`·`contract-check.yml`을 §3.2대로 이었다. 시간 제한은 상수 `API_TIMEOUT_MS`다(RV-03). 응답의 `head_branch`는 보지 않는다(RV-04). 실행 항목을 읽는 곳까지 오류 처리 안이라 꼴이 틀리면 빈 기준으로 끝난다(RV-05).
+- 실패 경고에는 오류 글 대신 이름과 코드만 남긴다. 오류 글에 요청 머리(토큰)가 섞일 수 있어서다.
+- RV-01·RV-02는 `docs/devops.md` §3.1 1번과 ADR-0331 결정 9에 남는 한계로 적었다. 같은 문서 §3.1 표의 `ci-node.yml` 행과 §3.3의 동시 실행 설명도 옛 기준을 말하고 있어 함께 고쳤다.
+- 실제 API 읽기: `develop`, 머리 커밋 3ab50860a에서 47c59bc93을 골랐다(종료 코드 0).
+
+| 확인(2026-12-12, 이 PC) | 결과 |
+| --- | --- |
+| `ci-base.test.mjs` | 11개 통과 |
+| `migration-check.test.mjs` | 37개 통과 |
+| `f09-8-t3.test.mjs` | 11개 통과 |
+| `mesh-policies.test.mjs`(`tools/ci`와 `deploy/platform/mesh/test` 둘) | 46개 통과 |
+| `security-scan-workflow.test.mjs` | 7개 통과 |
+| `check-workflows.test.mjs` | 72개 중 71개 통과, 1개 건너뜀 |
+| `check-workflows.mjs` | 워크플로 26개 통과 |
+| `check_all.py` | 오류 0 |
+
+GitHub 러너에서는 아직 돌지 않았다. 푸시 뒤 첫 `ci` 실행에서 `changes` 잡의 '비교 기준' 줄을 확인한다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -111,5 +131,6 @@
 | plan | ci-push-base-plan | claude-opus-5-5 | 2026-12-12T11:10+09:00 | 2026-12-12T11:25+09:00 |
 | test | ci-push-base-test | claude-opus-5-5 | 2026-12-12T11:25:46+09:00 | 2026-12-12T11:34:15+09:00 |
 | review | ci-push-base-review | claude-opus-5-5 | 2026-12-12T11:35:24+09:00 | 2026-12-12T11:46:03+09:00 |
+| impl | ci-push-base-impl | claude-opus-5-5 | 2026-12-12T11:47:38+09:00 | 2026-12-12T11:53:19+09:00 |
 
 - 뒤 역할(test·review·impl)은 자기 작업 때 이 표에 자기 줄을 더한다.

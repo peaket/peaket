@@ -21,7 +21,12 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # actions: read는 비교 기준을 고를 때 실행 목록을 읽는 데만 쓴다
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      base: ${{ steps.base.outputs.base }}
       docs: ${{ steps.scope.outputs.docs }}
       contracts: ${{ steps.scope.outputs.contracts }}
       tools: ${{ steps.scope.outputs.tools }}
@@ -44,10 +49,17 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
-      # PR은 대상 가지와의 병합 기준, 푸시는 직전 커밋과 견준다. 기준이 없으면 스크립트가 전체를 고른다
+      # 푸시의 비교 기준: 같은 가지에서 끝까지 돈 마지막 실행의 커밋. 바로 앞 푸시로 잡으면 줄을 서다 밀려 취소된 실행의 변경이 빠진다
+      - id: base
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.sha }}
+        run: node tools/ci/ci-base.mjs --head "$HEAD_SHA"
+      # PR은 대상 가지와의 병합 기준, 푸시는 위에서 고른 기준과 견준다. 기준이 비면 스크립트가 전체를 고른다
       - id: scope
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || steps.base.outputs.base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node tools/ci/changes.mjs --base "$BASE_SHA" --head "$HEAD_SHA"
 
@@ -67,7 +79,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.js == 'true' || needs.changes.outputs.tools == 'true' || needs.changes.outputs.ci == 'true') }}
     uses: ./.github/workflows/migration-check.yml
     with:
-      base: ${{ (github.event_name == 'pull_request' && 'origin/develop') || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/develop' }}
+      base: ${{ (github.event_name == 'pull_request' && 'origin/develop') || needs.changes.outputs.base || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/develop' }}
 
   # 부하 시험 점검(docs/devops.md §3.1): 시나리오 계산·실행 도구 시험과 k6 형식 검사
   loadtest-check:
@@ -86,6 +98,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.contracts == 'true') }}
     uses: ./.github/workflows/contract-check.yml
+    with:
+      base: ${{ needs.changes.outputs.base }}
 
   # 자바스크립트 작업 공간(apps·services·packages)의 타입 검사·시험·빌드. 넓게 쓰이는 것이 바뀌면 전체(§3.1 2번)
   node:
@@ -94,7 +108,7 @@ jobs:
     uses: ./.github/workflows/ci-node.yml
     with:
       all: ${{ needs.changes.result != 'success' || needs.changes.outputs.js_all == 'true' }}
-      base: ${{ (github.event_name == 'pull_request' && 'origin/develop') || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/develop' }}
+      base: ${{ (github.event_name == 'pull_request' && 'origin/develop') || needs.changes.outputs.base || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/develop' }}
 
   # 로컬 kind 클러스터 시험(무겁다, 50~60분): 바뀐 범위 kind일 때만 돈다. develop 푸시도 같다(2026-12-12 소유자 결정, ADR-0331 결정 9 '바꿈').
   # 이 잡이 쓰는 파일이 늘면 tools/ci/changes.mjs의 kind 규칙에도 더한다. 빠뜨리면 주간 예약 실행에서야 드러난다

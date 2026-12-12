@@ -5,6 +5,7 @@
 | 스크립트 | 하는 일 | 부르는 곳 |
 | --- | --- | --- |
 | `changes.mjs` | 바뀐 파일로 검사 범위(`docs`, `contracts`, `js`, `js_all`, `data`, `infra`, `deploy`, `gitops`, `loadtest`, `tools`, `ci`, `kind`, `image`, `specs`, `specs_full`)를 고릅니다. `specs`는 명세(`specs/`)·검사 도구(`tools/spec-check/`)·`spec-check.yml`이 바뀌었을 때, `specs_full`은 검사 목록 `specs/specs.json`이 적은 관련 ADR이 바뀌었을 때입니다(규칙 모델 검사, wbs 0.9.1). `kind`는 로컬 클러스터 정의·공용 차트·`tools/local`과, 서비스 이미지에 드는 것 전부(`packages/platform`·`packages/config`·작업 공간 파일 `package.json`·잠금 파일, v0 배포의 `services/v0-monolith`·`services/pg-simulator`·`services/payment-svc`·`deploy/envs/local`·`tools/ci/verify-native-binding.mjs`)가 바뀌었을 때입니다(무거운 잡이라 화면·문서 변경에는 고르지 않습니다). `gitops`는 `deploy/`와 `gitops-check`·`supply-chain-verify`·`kyverno-policies` 도구가 바뀌었을 때입니다(BUILD_ORDER BAS-150·BAT-085). `deploy/policies/`는 Kyverno 입장 시험을 위해 `kind`도 고릅니다. `image`는 이미지가 있는 배포 단위와 그 Dockerfile이 담는 패키지, 작업 공간 파일, `.dockerignore`·`.nvmrc`, `build-image.yml`과 그 스크립트가 바뀌었을 때입니다(이미지 빌드 시험, docs/devops.md §3.2). 비교 기준이 없거나 git이 실패하면 전체를 고릅니다(D-T47) | `ci.yml`의 `changes` |
+| `ci-base.mjs` | 가지 푸시의 비교 기준(바뀐 파일을 고르려고 견주는 앞 커밋)을 고릅니다(§3.1 1번, 시험 CIB ①~⑦). GitHub API로 실행 목록을 한 번 읽어, 같은 가지에서 `success`나 `failure`로 끝난 마지막 `ci.yml` 푸시 실행의 커밋을 냅니다. 취소된 실행, 머리 커밋과 그 조상이 아닌 커밋은 건너뜁니다. 찾지 못하거나 API를 읽지 못하면(제한 20초) 빈 값과 경고 한 줄을 내고 0으로 끝나며, 그러면 `changes.mjs`가 전체를 고릅니다. 토큰의 `contents: read`·`actions: read`만 씁니다 | `ci.yml`(`changes`, 푸시에서만) |
 | `ci-summary.mjs` | 앞선 잡이 하나라도 실패하거나 취소되면 실패합니다. 건너뛴 잡은 실패가 아닙니다 | `ci.yml`의 `ci-summary`(필수 검사) |
 | `fork-guard.mjs` | 비밀이 필요한 단계의 포크 PR 건너뛰기 표시(§4.5, 기술 검토 낮음-010). 포크에서 온 PR이면 출력 `run=false`와 '포크 PR 건너뜀' 알림·잡 요약 줄을 남기고 실패하지 않습니다. 조직 안 PR·푸시에서 비밀이 빠졌으면 실패합니다. 비밀 값은 읽지 않고 있는지만 봅니다. 지금 PR에서 비밀을 쓰는 단계는 없습니다(로컬·CI의 AWS 흉내는 계정이 없습니다) | 비밀이 필요한 단계(앞으로) |
 | `branch-policy.mjs` | 가지 쌍, PR 제목 형식, 빌드 절차 변경 PR에 다른 경로가 섞였는지를 봅니다. 같은 저장소의 릴리스·핫픽스·역병합 PR은 보호 가지에 아직 없는 새 커밋이 바꾼 파일만 섞임 검사를 합니다(이미 병합된 변경을 옮길 뿐입니다). 포크 PR은 바뀐 파일 전부를 봅니다. 작업 가지가 3일을 넘기면 경고합니다(§2.2.6, D-T41) | `branch-policy.yml`(필수 검사) |
@@ -68,6 +69,10 @@ node --test "tools/ci/*.test.mjs"
 
 ```bash
 node tools/ci/changes.mjs --base develop
+```
+
+```bash
+GITHUB_REPOSITORY=peaket/peaket GITHUB_REF_NAME=develop node tools/ci/ci-base.mjs --head "$(git rev-parse HEAD)"
 ```
 
 ```bash

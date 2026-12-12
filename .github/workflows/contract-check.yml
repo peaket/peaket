@@ -5,6 +5,12 @@ name: contract-check
 
 on:
   workflow_call:
+    inputs:
+      # 푸시의 비교 기준(ci.yml의 changes가 고른 커밋). 비면 바로 앞 푸시와 견준다. PR은 대상 가지와 견주므로 쓰지 않는다
+      base:
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -43,7 +49,7 @@ jobs:
       - env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ inputs.base || github.event.before }}
         run: |
           if [ "$EVENT" = "pull_request" ]; then
             node tools/ci/contract-breaking.mjs --target "origin/$BASE_REF" --pull-request
