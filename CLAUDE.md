@@ -60,7 +60,7 @@ pnpm --filter @peaket/api-client test       # 화면 생성물이 계약과 같�
 - 기능을 만들기 전에 `docs/security/asvs/<기능>.md` 보안 추적 표(`docs/architecture.md` §8.2)와 기능 설계서의 '운영 확인' 표(§8.4)를 먼저 쓴다.
 - 결정은 `docs/adr/NNNN-<요약>.md`로 번호순에 더한다.
 - 계약을 고치면 `packages/contracts`·`packages/api-client` 둘 다 `gen`을 돌려 생성물을 함께 커밋한다. 생성 파일은 생성기로만 고친다: 계약 생성물(`src/gen/`), 디자인 토큰(원천 `docs/design/tokens.json`, `pnpm --filter @peaket/ds tokens`), 게이트웨이 라우트(원천 `deploy/gateways/routes/`, `node tools/ci/gateway-routes.mjs --write`), 로컬 대시보드(`node tools/local/dashboards.mjs`).
-- 1인 기간에는 작업 가지·PR 없이 `develop`에 스쿼시 형식 커밋을 바로 쌓고 묶음마다 푸시한다(`docs/architecture.md` §8.5 5). 멈추고 소유자에게 물어야 하는 일(`develop` 밖 원격 가지·태그 푸시, 강제 푸시, 비용이 드는 일 등)은 §8.6 '맡기기'에 있다.
+- 1인 기간에는 작업 가지·PR 없이 `develop`에 스쿼시 형식 커밋을 바로 쌓고, 푸시는 하루 한두 번으로 묶는다(닿는 통합 시험을 로컬에서 먼저 통과, CI 빨강 고침은 바로, ADR-0453, `docs/architecture.md` §8.5 5). 멈추고 소유자에게 물어야 하는 일(`develop` 밖 원격 가지·태그 푸시, 강제 푸시, 비용이 드는 일 등)은 §8.6 '맡기기'에 있다.
 - 커밋 메시지는 Conventional Commits 1.0.0이고 끝에 요구사항·시험 ID를 괄호로 단다(예 `fix(gateways): … (LCH-080)`). 시험 이름 자체에도 ID와 세부 번호를 단다(예 `S-T23 ① …`). 장부와 대조 스크립트가 그 이름으로 찾는다.
 - 다른 세션이 같은 저장소를 동시에 고친다. 내가 고친 파일만 골라 스테이징하고, 남의 미완 변경이나 낯선 추적 안 된 파일은 건드리지 않는다.
 
