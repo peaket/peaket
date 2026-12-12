@@ -1,8 +1,8 @@
 // asvs-report: ignore
 // 단위 시험의 선택 격리(FIX-ci-unit-import, INF-010, 계획 docs/review/plans/FIX-ci-unit-import.md §3.1) CIU ①②.
 // 파일 글을 읽어 가르는 규칙만 본다. 이 패키지의 시험은 ci-web의 budgets 잡에서도 도는데 거기에는 서비스 의존성이 설치되지 않는다.
-// 그래서 실제 Vitest를 띄우는 CIU ③과 아홉 서비스의 설정을 여는 CIU ④는 전체 설치가 있는 tools/ci/unit-isolation.test.mjs에 있다.
-// 시험 담당(ci-unit-import-test)이 구현 전에 썼다(ADR-0372).
+// 그래서 실제 Vitest를 띄우는 CIU ③과 실제 설정·주간 워크플로를 여는 CIU ④⑥은 전체 설치가 있는 tools/ci/unit-isolation.test.mjs에 있다.
+// 시험 담당(ci-unit-import-test·ci-unit-import-test2)이 구현 전에 썼다(ADR-0372).
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -67,6 +67,12 @@ const RISKY = {
   'prom-client 가져오기(기본)': "import client from 'prom-client';",
   'prom-client 가져오기(이름, 큰따옴표)': 'import { register } from "prom-client";',
   'prom-client 가져오기(동적)': "const { register } = await import('prom-client');",
+  'vi.spyOn(globalThis)': "vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));",
+  '형을 바꾼 vi.spyOn(globalThis)': "vi.spyOn(globalThis as any, 'fetch');",
+  'vi.spyOn(global)': "const spy = vi.spyOn(global, 'setTimeout');",
+  'vi.spyOn(process)': "vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);",
+  'vi.spyOn(console)': "beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });",
+  'vi.spyOn(console) 여러 줄': "vi.spyOn(\n  console,\n  'warn',\n);",
 };
 
 // 전역을 읽기만 하거나 이름만 비슷한 글. 저장소의 실제 시험에 있는 꼴이다
@@ -75,6 +81,10 @@ const READ_ONLY = {
   'process.env 견주기': "const on = process.env.PEAKET_A === '1' || process.env.PEAKET_B == null || process.env['C'] !== 'x';",
   'process.env 훑기': 'const keys = Object.entries(process.env).filter(([k]) => k);\nconst copy = Object.assign({}, process.env);',
   'globalThis 읽기와 견주기': 'const f = globalThis.fetch;\nconst same = globalThis.fetch === f;\nconst call = () => globalThis.fetch;',
+  // 시험이 만든 객체를 가로채는 것은 그 파일 안에서 끝난다. 이름에 전역 이름이 들어 있거나 뒤 인자에만 있는 것도 전역이 아니다
+  '다른 객체의 vi.spyOn': "vi.spyOn(store, 'save');\nvi.spyOn(MemoryStore.prototype, 'find');\nvi.spyOn(svc.logs, 'write');",
+  '이름만 비슷한 vi.spyOn': "vi.spyOn(processor, 'run');\nvi.spyOn(consoleSink, 'log');\nvi.spyOn(globalStore, 'get');\nvi.spyOn(app.process, 'exit');\nvi.spyOn(store, 'process');",
+  '전역 이름이 뒤에만 있는 vi.spyOn': "vi.spyOn(store, 'save').mockImplementation(() => console.log(process.pid));",
   '가짜 함수만': 'const f = vi.fn<() => number>(() => 1);\nvi.mocked(f).mockReturnValue(2);\nvi.clearAllMocks();',
 };
 
