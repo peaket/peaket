@@ -111,6 +111,7 @@ x-peaket-problem-types:
     checkpoint-empty: { status: 409, title: "묶을 감사 기록이 없습니다" }
     audit-chain-broken: { status: 409, title: "감사 체인 구간이 비었습니다" }
     checkpoint-not-ready: { status: 409, title: "아직 서명하지 않았거나 옛 체크포인트입니다" }
+    seller-change-category-invalid: { status: 422, title: "반려에는 사유 범주를 하나 고르고, 승인에는 고르지 않습니다" }
     seller-change-decided: { status: 409, title: "이미 결정된 판매자 정보 변경 요청입니다" }
     seller-change-invalid: { status: 422, title: "판매자 정보 변경 요청을 확인해 주세요" }
     seller-change-pending: { status: 409, title: "이미 검토 중인 변경 요청이 있습니다" }
@@ -3151,6 +3152,7 @@ components:
               field: { type: string, enum: [legalName, representative, address, phone, email, businessRegNo, mailOrderReportNo] }
               newValue: { type: string, minLength: 1 }
         evidenceRef: { type: string, description: "근거 서류 참조(파일은 받지 않는다)" }
+    SellerRejectionCategory: { type: string, enum: [EVIDENCE_MISSING, EVIDENCE_MISMATCH, REGISTRY_MISMATCH, DIFFERENT_BUSINESS, OTHER], description: "판매자 정보 변경 요청의 반려 사유 범주(ADR-0460). 파트너에게 보이는 글은 docs/features/settlement.md §6 표가 정본이다. 요청에만 쓴다(응답의 범주는 값이 늘 수 있는 열거다)" }
     SellerChangeDecision:
       type: object
       additionalProperties: false
@@ -3158,7 +3160,8 @@ components:
       required: [decision, reason]
       properties:
         decision: { type: string, enum: [APPLIED, REJECTED], description: "APPLIED 승인(저장된 새 값 7항목 반영), REJECTED 반려(값을 바꾸지 않음)" }
-        reason: { type: string, minLength: 1, maxLength: 500, description: "승인·반려 사유(1~500자). 승인과 반려 모두 필요하다" }
+        reason: { type: string, minLength: 1, maxLength: 500, description: "승인·반려 사유(1~500자). 승인과 반려 모두 필요하다. 내부 기록이고 파트너에게 보이지 않는다(ADR-0460)" }
+        reasonCategory: { $ref: '#/components/schemas/SellerRejectionCategory', description: "파트너에게 보이는 반려 사유 범주. REJECTED면 있어야 하고 APPLIED면 없어야 한다(어기면 422 seller-change-category-invalid)" }
     SellerChangeDecisionResult:
       type: object
       description: "판매자 정보 변경 요청 결정 결과(F-07-9). APPLIED면 seller가 바뀐 값을, REJECTED면 지금 값을 그대로 싣는다."
@@ -3168,9 +3171,21 @@ components:
         status: { type: string, enum: [APPLIED, REJECTED] }
         decidedAt: { type: string, format: date-time }
         reason: { type: string, description: "저장한 결정 사유" }
+        reasonCategory: { type: [string, 'null'], x-extensible-enum: [EVIDENCE_MISSING, EVIDENCE_MISMATCH, REGISTRY_MISMATCH, DIFFERENT_BUSINESS, OTHER], description: "저장한 반려 사유 범주. 같은 결정을 다시 보내면 이번에 보낸 범주가 아니라 처음 저장한 값이다. 승인과 범주가 없는 옛 반려는 null(ADR-0460)" }
         fields: { type: array, items: { type: string }, description: "APPLIED면 실제로 덮은 칸, REJECTED면 빈 배열" }
         seller: { $ref: '#/components/schemas/SellerInfo' }
-    SellerProfile: { type: object, description: "파트너 판매자 정보(SCR-020 [판매자 정보], FR-052·FR-053, POL-037, ADR-0066). 공연 상세·결제 직전·예매 확인서에 판매자 정보로 보이는 값(전자상거래법 §20②)", properties: { seller: { $ref: '#/components/schemas/SellerInfo' }, verifiedAt: { type: string, format: date-time, description: "마지막 확인(PEAKET 판매 승인에 쓰인 값)" }, pendingChange: { oneOf: [{ $ref: '#/components/schemas/SellerChangeRequestState' }, { type: 'null' }], description: "검토 중인 변경 요청. 없으면 null. 바꿀 값은 pendingSellerChange에 있다" }, pendingSellerChange: { oneOf: [{ $ref: '#/components/schemas/SellerChangeSummary' }, { type: 'null' }], description: "검토 중인 변경 요청의 바꿀 값·근거 서류 참조. 없으면 null(F-07-9)" } } }
+    SellerChangeOutcome:
+      type: object
+      description: "파트너에게 보이는 판매자 정보 변경 요청의 결과(SCR-020, settlement §6, ADR-0460 결정 2). 운영자가 쓴 글·결정한 사람·감사 값·바꿀 값은 싣지 않는다"
+      required: [requestId, status, fields, requestedAt, decidedAt, reasonCategory]
+      properties:
+        requestId: { type: string }
+        status: { type: string, enum: [APPLIED, REJECTED] }
+        fields: { type: array, items: { type: string }, description: "바꾸려던 항목 이름(요청한 차례)" }
+        requestedAt: { type: string, format: date-time }
+        decidedAt: { type: string, format: date-time }
+        reasonCategory: { type: [string, 'null'], x-extensible-enum: [EVIDENCE_MISSING, EVIDENCE_MISMATCH, REGISTRY_MISMATCH, DIFFERENT_BUSINESS, OTHER], description: "반려 사유 범주. 승인과 범주가 없는 옛 반려는 null. 화면은 모르는 값을 OTHER의 글로 보인다" }
+    SellerProfile: { type: object, description: "파트너 판매자 정보(SCR-020 [판매자 정보], FR-052·FR-053, POL-037, ADR-0066). 공연 상세·결제 직전·예매 확인서에 판매자 정보로 보이는 값(전자상거래법 §20②)", properties: { seller: { $ref: '#/components/schemas/SellerInfo' }, verifiedAt: { type: string, format: date-time, description: "마지막 확인(PEAKET 판매 승인에 쓰인 값)" }, pendingChange: { oneOf: [{ $ref: '#/components/schemas/SellerChangeRequestState' }, { type: 'null' }], description: "검토 중인 변경 요청. 없으면 null. 바꿀 값은 pendingSellerChange에 있다" }, pendingSellerChange: { oneOf: [{ $ref: '#/components/schemas/SellerChangeSummary' }, { type: 'null' }], description: "검토 중인 변경 요청의 바꿀 값·근거 서류 참조. 없으면 null(F-07-9)" }, lastDecision: { oneOf: [{ $ref: '#/components/schemas/SellerChangeOutcome' }, { type: 'null' }], description: "가장 최근 요청의 결과. 검토 중인 요청이 있거나 결정된 요청이 없으면 null(ADR-0460)" } } }
     VerificationStart:
       type: object
       description: "본인확인 시작 응답(SCR-006 본인확인 흐름, 소유자 결정 2026-10-14, ADR-0063)"
@@ -5993,7 +6008,7 @@ paths:
     get: { operationId: getPartnerPayoutAccount, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "지금 정산 계좌(은행·끝 4자리·보류·판)", description: "FR-062, POL-039, ADR-0370 결정 5. SCR-020 정산 계좌가 읽고, 응답의 ETag(판)를 PUT의 If-Match로 보낸다. 계좌가 아직 없으면 bankCode·payoutAccountLast4가 null이고 version은 0이다. 계좌번호 전체는 싣지 않는다. Cache-Control: no-store", security: [{ partnerCookie: [] }], responses: { '200': { description: "지금 정산 계좌", headers: { ETag: { $ref: '#/components/headers/ETag' }, Cache-Control: { schema: { type: string, enum: [no-store] } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PartnerPayoutAccount' } } } }, '401': { $ref: '#/components/responses/Unauthorized' }, '503': { $ref: '#/components/responses/Problem', description: "authz-unavailable: 테넌트를 확인하지 못함" } } }
     put: { operationId: putPartnerPayoutAccount, tags: [partner], x-peaket-roles: [partner_admin], summary: "정산 계좌 변경(관리자 재인증, 예금주가 판매자와 같을 때만)", description: "FR-062, POL-039, ADR-0047, ADR-0370 결정 5. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, 없으면 403 reauth-required, POL-020, 기술 검토 중간-051). 차례: 재인증 → If-Match → 본문 → 판매자 확인 → 포트원 예금주 조회와 이름 비교 → 포트원 파트너·토스 두 상점 셀러 수정. 계좌번호는 저장하지 않고 결제사 요청에 바로 넘긴다. 예금주가 다르면 아무것도 바꾸지 않고 422다. 변경 뒤 3영업일 지급 보류. 결제사 한 곳이라도 실패하면 바뀐 계좌를 저장하되 수정 대기(agencySyncPending)로 지급을 막고 502다. 시도마다 변경 기록을 남겨 관제 감사로 보낸다. 변경 알림 이메일·전화는 운영 전이다. 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ReauthToken' }], requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/PayoutAccountChange' } } } }, responses: { '412': { $ref: '#/components/responses/Problem', description: "판 불일치(precondition-failed, 다른 사람이 먼저 고침)" }, '428': { $ref: '#/components/responses/Problem', description: "If-Match 없음(precondition-required)" }, '200': { description: "변경됨(은행·끝 4자리, 보류 끝 시각, 예금주 확인)", content: { application/json: { schema: { type: object, required: [bankCode, payoutAccountLast4, holdUntil, version, holderVerified], properties: { bankCode: { type: string }, payoutAccountLast4: { type: string }, holdUntil: { type: string, format: date-time }, version: { type: integer }, holderVerified: { type: boolean, description: "늘 true다. 예금주가 판매자 상호·대표자와 다르면 저장하지 않고 422로 끝난다(ADR-0370 결정 5)" }, agencySyncPending: { type: boolean, description: "결제사 수정 대기. 200이면 늘 false" } } } } } }, '400': { $ref: '#/components/responses/Problem', description: "invalid-body: 모르는 칸, 은행 코드가 두 자리 표 밖, 계좌번호가 숫자 6~20자리가 아님, 예금주 1~100자 밖" }, '403': { $ref: '#/components/responses/Problem', description: "재인증 없음·만료·재사용(REAUTH_REQUIRED), 파트너 관리자가 아님(partner_member)" }, '409': { $ref: '#/components/responses/Problem', description: "payout-seller-unverified: 판매자 확인(상호·대표자)이 없음" }, '422': { $ref: '#/components/responses/Problem', description: "payout-account-holder-mismatch: 예금주가 판매자 상호나 대표자와 다름(계좌·결제사 등록 그대로)" }, '502': { $ref: '#/components/responses/Problem', description: "payout-agency-update-failed: 결제사 한 곳 이상에 반영하지 못함. 확장 칸 failedAgencies(TOSS_STANDARD·TOSS_ESCROW·PORTONE). 바뀐 계좌는 수정 대기로 저장하고 다시 보내면 실패한 곳만 부른다" }, '503': { $ref: '#/components/responses/Problem', description: "payout-holder-lookup-unavailable: 포트원 예금주 조회가 꺼졌거나 응답하지 않음. payout-gateway-unavailable: 등록이 있는 결제사가 꺼짐" } } }
   /v1/partner/seller-profile:
-    get: { operationId: getPartnerSellerProfile, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "판매자 정보(판매자 신원정보 7항목, 마지막 확인, 검토 중인 변경 요청)", description: "FR-052, FR-053, POL-037, 추천 적용 2026-10-19, ADR-0066. 공연 상세·결제 직전·예매 확인서에 판매자 정보로 보이는 값이고 PEAKET 판매 승인에 쓰인 값이다(전자상거래법 §20②). 소속 파트너만, 파트너 관리자·실무자 모두 읽는다", security: [{ partnerCookie: [] }], responses: { '200': { description: 판매자 정보, content: { application/json: { schema: { $ref: '#/components/schemas/SellerProfile' } } } } } }
+    get: { operationId: getPartnerSellerProfile, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "판매자 정보(판매자 신원정보 7항목, 마지막 확인, 검토 중인 변경 요청이나 가장 최근 요청의 결과)", description: "FR-052, FR-053, POL-037, 추천 적용 2026-10-19, ADR-0066. 공연 상세·결제 직전·예매 확인서에 판매자 정보로 보이는 값이고 PEAKET 판매 승인에 쓰인 값이다(전자상거래법 §20②). 소속 파트너만, 파트너 관리자·실무자 모두 읽는다", security: [{ partnerCookie: [] }], responses: { '200': { description: 판매자 정보, content: { application/json: { schema: { $ref: '#/components/schemas/SellerProfile' } } } } } }
   /v1/partner/seller-profile/change-requests:
     post: { operationId: createPartnerSellerProfileChangeRequest, tags: [partner], x-peaket-roles: [partner_admin], summary: "판매자 정보 변경 요청(바꿀 항목·새 값·근거 서류 참조, 파일 없음)", description: "FR-052, POL-037, 추천 적용 2026-10-19, ADR-0066. 파트너 관리자(partner_admin)만 부른다. partner_member는 403(화면은 '변경 요청은 파트너 관리자만 할 수 있습니다'). 근거 서류는 참조값만 받고 파일은 받지 않는다. PEAKET 운영자가 확인해 반영할 때까지 공연 상세·결제 직전·예매 확인서에는 지금 정보가 보인다. 상호나 대표자를 바꾸면 PEAKET 운영자가 판매자 정보를 다시 확인하므로 응답의 identityReviewRequired가 true다(공연의 판매 재승인이 아니다, POL-039, docs/planning/03 §2.14, ADR-0066 결정 12). 검토 중인 요청이 있으면 409", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }], requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SellerChangeRequest' } } } }, responses: { '202': { description: "요청 접수(검토 중)", content: { application/json: { schema: { $ref: '#/components/schemas/SellerChangeRequestState' } } } }, '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님(partner_member)" }, '409': { $ref: '#/components/responses/Problem', description: "검토 중인 변경 요청이 있음" }, '422': { $ref: '#/components/responses/Problem', description: "바꿀 항목 없음·형식 오류(사업자등록번호·이메일 등)" } } }
   /v1/partner/events/{eventId}/staff-invitations:
@@ -8066,7 +8081,7 @@ paths:
       x-peaket-roles: [operator, commander]
       x-peaket-trace-rare: true
       summary: "판매자 정보 변경 요청 승인·반려(7항목 반영, 사유 필수)"
-      description: "SCR-065 [판매자 정보] 검토 구획, d5 §1.6 38번(해소), settlement §6, POL-037·POL-039, ADR-0066 결정 12, F-07-9. 운영자가 판매자 정보 변경 요청(SCR-020 [변경 요청], POST /v1/partner/seller-profile/change-requests)을 승인(APPLIED)하면 promoter의 7항목(legal_name·representative·address·phone·email·business_reg_no·mail_order_report_no)을 저장된 새 값으로 덮고, 반려(REJECTED)하면 값을 바꾸지 않는다. 사유는 필수(1~500자)이고 seller_profile_change.decided_by·decision_reason에 남긴다. 결정은 operator·commander가 한다(CS 두 역할과 viewer는 403). 판매자 정보는 계약 조건이 아니므로 재인증과 2인 승인을 받지 않는다(POL-038 ⑨는 계약 조건 변경에만 적용하고 d5 §7.13·§3.3도 판매자 정보는 operator·commander가 입력·조회한다고 적는다). 같은 결정을 다시 보내면 처음 결정 시각·결과를 그대로 200으로 답하고(자연 멱등, guidelines §4), 다른 결정이면 409 seller-change-decided다. 요청이 없거나 다른 파트너사의 요청이면 같은 404다. 계좌번호 전체는 응답·감사에 싣지 않는다(정산 계좌는 payment-svc 몫, ASVS 8.2.3·14.2.6). Cache-Control: no-store"
+      description: "SCR-065 [판매자 정보] 검토 구획, d5 §1.6 38번(해소), settlement §6, POL-037·POL-039, ADR-0066 결정 12, F-07-9. 운영자가 판매자 정보 변경 요청(SCR-020 [변경 요청], POST /v1/partner/seller-profile/change-requests)을 승인(APPLIED)하면 promoter의 7항목(legal_name·representative·address·phone·email·business_reg_no·mail_order_report_no)을 저장된 새 값으로 덮고, 반려(REJECTED)하면 값을 바꾸지 않는다. 사유는 필수(1~500자)이고 seller_profile_change.decided_by·decision_reason에 남긴다. 반려에는 파트너에게 보이는 사유 범주 reasonCategory도 있어야 하고 승인에는 없어야 한다(ADR-0460). 결정은 operator·commander가 한다(CS 두 역할과 viewer는 403). 판매자 정보는 계약 조건이 아니므로 재인증과 2인 승인을 받지 않는다(POL-038 ⑨는 계약 조건 변경에만 적용하고 d5 §7.13·§3.3도 판매자 정보는 operator·commander가 입력·조회한다고 적는다). 같은 결정을 다시 보내면 처음 결정 시각·결과를 그대로 200으로 답하고(자연 멱등, guidelines §4), 다른 결정이면 409 seller-change-decided다. 요청이 없거나 다른 파트너사의 요청이면 같은 404다. 계좌번호 전체는 응답·감사에 싣지 않는다(정산 계좌는 payment-svc 몫, ASVS 8.2.3·14.2.6). Cache-Control: no-store"
       security:
         - opsCookie: []
       parameters:
@@ -8094,7 +8109,7 @@ paths:
         '403': { $ref: '#/components/responses/Problem', description: "operator·commander가 아님(seller-review-role-required)" }
         '404': { $ref: '#/components/responses/Problem', description: "없는 파트너사·요청이거나 다른 파트너사의 요청(not-found)" }
         '409': { $ref: '#/components/responses/Problem', description: "이미 다른 결정을 했다(seller-change-decided)" }
-        '422': { $ref: '#/components/responses/Problem', description: "사유 없음·공백(seller-change-reason-required), 저장된 요청 행이 깨졌거나 바꿀 항목이 없음(seller-change-invalid)" }
+        '422': { $ref: '#/components/responses/Problem', description: "사유 없음·공백(seller-change-reason-required), 반려에 사유 범주가 없거나 승인에 있음(seller-change-category-invalid), 저장된 요청 행이 깨졌거나 바꿀 항목이 없음(seller-change-invalid)" }
   # ---------- 3-10. 팬 조회(SCR-066) ----------
   /v1/ops/fan-lookups:
     post:

@@ -1151,7 +1151,7 @@ export const PutPartnerPayoutAccountResponse = zod.object({
 
 /**
  * FR-052, FR-053, POL-037, 추천 적용 2026-10-19, ADR-0066. 공연 상세·결제 직전·예매 확인서에 판매자 정보로 보이는 값이고 PEAKET 판매 승인에 쓰인 값이다(전자상거래법 §20②). 소속 파트너만, 파트너 관리자·실무자 모두 읽는다
- * @summary 판매자 정보(판매자 신원정보 7항목, 마지막 확인, 검토 중인 변경 요청)
+ * @summary 판매자 정보(판매자 신원정보 7항목, 마지막 확인, 검토 중인 변경 요청이나 가장 최근 요청의 결과)
  */
 
 
@@ -1186,7 +1186,15 @@ export const GetPartnerSellerProfileResponse = zod.object({
   "newValue": zod.string().min(1)
 })).optional(),
   "evidenceRef": zod.string().optional().describe('근거 서류 참조(파일은 받지 않는다)')
-}).describe('판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다.'),zod.null()]).optional().describe('검토 중인 변경 요청의 바꿀 값·근거 서류 참조. 없으면 null(F-07-9)')
+}).describe('판매자 정보 변경 요청의 요약(SCR-020 [판매자 정보]·SCR-065 판매자 정보 탭, F-07-9). 바꿀 7항목 가운데 바뀌는 값과 근거 서류 참조를 함께 싣는다. 계좌번호는 이 요청에 없다.'),zod.null()]).optional().describe('검토 중인 변경 요청의 바꿀 값·근거 서류 참조. 없으면 null(F-07-9)'),
+  "lastDecision": zod.union([zod.object({
+  "requestId": zod.string(),
+  "status": zod.enum(['APPLIED', 'REJECTED']),
+  "fields": zod.array(zod.string()).describe('바꾸려던 항목 이름(요청한 차례)'),
+  "requestedAt": zod.iso.datetime({"offset":true}),
+  "decidedAt": zod.iso.datetime({"offset":true}),
+  "reasonCategory": zod.string().nullable().describe('반려 사유 범주. 승인과 범주가 없는 옛 반려는 null. 화면은 모르는 값을 OTHER의 글로 보인다')
+}).describe('파트너에게 보이는 판매자 정보 변경 요청의 결과(SCR-020, settlement §6, ADR-0460 결정 2). 운영자가 쓴 글·결정한 사람·감사 값·바꿀 값은 싣지 않는다'),zod.null()]).optional().describe('가장 최근 요청의 결과. 검토 중인 요청이 있거나 결정된 요청이 없으면 null(ADR-0460)')
 }).describe('파트너 판매자 정보(SCR-020 [판매자 정보], FR-052·FR-053, POL-037, ADR-0066). 공연 상세·결제 직전·예매 확인서에 판매자 정보로 보이는 값(전자상거래법 §20②)')
 
 /**

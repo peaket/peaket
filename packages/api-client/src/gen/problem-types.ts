@@ -505,6 +505,7 @@ export type ProblemType =
   | 'security-incident-state-conflict'
   | 'self-target-forbidden'
   | 'self-transfer'
+  | 'seller-change-category-invalid'
   | 'seller-change-decided'
   | 'seller-change-invalid'
   | 'seller-change-pending'
@@ -1070,6 +1071,7 @@ export const PROBLEM_TYPES = {
   'security-incident-state-conflict': { status: 409, title: "지금 보안 사고 상태에서는 할 수 없습니다" },
   'self-target-forbidden': { status: 403, title: "자기 계정에는 할 수 없습니다" },
   'self-transfer': { status: 422, title: "자신에게는 양도할 수 없습니다" },
+  'seller-change-category-invalid': { status: 422, title: "반려에는 사유 범주를 하나 고르고, 승인에는 고르지 않습니다" },
   'seller-change-decided': { status: 409, title: "이미 결정된 판매자 정보 변경 요청입니다" },
   'seller-change-invalid': { status: 422, title: "판매자 정보 변경 요청을 확인해 주세요" },
   'seller-change-pending': { status: 409, title: "이미 검토 중인 변경 요청이 있습니다" },

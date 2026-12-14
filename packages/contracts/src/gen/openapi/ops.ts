@@ -6644,7 +6644,7 @@ export const CreateOpsPromoterContractTermChangeResponse = zod.object({
 }).describe('승인 업무(POL-038)')
 
 /**
- * SCR-065 [판매자 정보] 검토 구획, d5 §1.6 38번(해소), settlement §6, POL-037·POL-039, ADR-0066 결정 12, F-07-9. 운영자가 판매자 정보 변경 요청(SCR-020 [변경 요청], POST /v1/partner/seller-profile/change-requests)을 승인(APPLIED)하면 promoter의 7항목(legal_name·representative·address·phone·email·business_reg_no·mail_order_report_no)을 저장된 새 값으로 덮고, 반려(REJECTED)하면 값을 바꾸지 않는다. 사유는 필수(1~500자)이고 seller_profile_change.decided_by·decision_reason에 남긴다. 결정은 operator·commander가 한다(CS 두 역할과 viewer는 403). 판매자 정보는 계약 조건이 아니므로 재인증과 2인 승인을 받지 않는다(POL-038 ⑨는 계약 조건 변경에만 적용하고 d5 §7.13·§3.3도 판매자 정보는 operator·commander가 입력·조회한다고 적는다). 같은 결정을 다시 보내면 처음 결정 시각·결과를 그대로 200으로 답하고(자연 멱등, guidelines §4), 다른 결정이면 409 seller-change-decided다. 요청이 없거나 다른 파트너사의 요청이면 같은 404다. 계좌번호 전체는 응답·감사에 싣지 않는다(정산 계좌는 payment-svc 몫, ASVS 8.2.3·14.2.6). Cache-Control: no-store
+ * SCR-065 [판매자 정보] 검토 구획, d5 §1.6 38번(해소), settlement §6, POL-037·POL-039, ADR-0066 결정 12, F-07-9. 운영자가 판매자 정보 변경 요청(SCR-020 [변경 요청], POST /v1/partner/seller-profile/change-requests)을 승인(APPLIED)하면 promoter의 7항목(legal_name·representative·address·phone·email·business_reg_no·mail_order_report_no)을 저장된 새 값으로 덮고, 반려(REJECTED)하면 값을 바꾸지 않는다. 사유는 필수(1~500자)이고 seller_profile_change.decided_by·decision_reason에 남긴다. 반려에는 파트너에게 보이는 사유 범주 reasonCategory도 있어야 하고 승인에는 없어야 한다(ADR-0460). 결정은 operator·commander가 한다(CS 두 역할과 viewer는 403). 판매자 정보는 계약 조건이 아니므로 재인증과 2인 승인을 받지 않는다(POL-038 ⑨는 계약 조건 변경에만 적용하고 d5 §7.13·§3.3도 판매자 정보는 operator·commander가 입력·조회한다고 적는다). 같은 결정을 다시 보내면 처음 결정 시각·결과를 그대로 200으로 답하고(자연 멱등, guidelines §4), 다른 결정이면 409 seller-change-decided다. 요청이 없거나 다른 파트너사의 요청이면 같은 404다. 계좌번호 전체는 응답·감사에 싣지 않는다(정산 계좌는 payment-svc 몫, ASVS 8.2.3·14.2.6). Cache-Control: no-store
  * @summary 판매자 정보 변경 요청 승인·반려(7항목 반영, 사유 필수)
  */
 export const CreateOpsPromoterSellerProfileChangeDecisionParams = zod.object({
@@ -6658,7 +6658,8 @@ export const createOpsPromoterSellerProfileChangeDecisionBodyReasonMax = 500;
 
 export const CreateOpsPromoterSellerProfileChangeDecisionBody = zod.object({
   "decision": zod.enum(['APPLIED', 'REJECTED']).describe('APPLIED 승인(저장된 새 값 7항목 반영), REJECTED 반려(값을 바꾸지 않음)'),
-  "reason": zod.string().min(1).max(createOpsPromoterSellerProfileChangeDecisionBodyReasonMax).describe('승인·반려 사유(1~500자). 승인과 반려 모두 필요하다')
+  "reason": zod.string().min(1).max(createOpsPromoterSellerProfileChangeDecisionBodyReasonMax).describe('승인·반려 사유(1~500자). 승인과 반려 모두 필요하다. 내부 기록이고 파트너에게 보이지 않는다(ADR-0460)'),
+  "reasonCategory": zod.enum(['EVIDENCE_MISSING', 'EVIDENCE_MISMATCH', 'REGISTRY_MISMATCH', 'DIFFERENT_BUSINESS', 'OTHER']).optional().describe('파트너에게 보이는 반려 사유 범주. REJECTED면 있어야 하고 APPLIED면 없어야 한다(어기면 422 seller-change-category-invalid)')
 }).strict().describe('판매자 정보 변경 요청 결정(F-07-9, SCR-065 판매자 정보 탭). 사유는 필수이고 앞뒤 공백은 지운다.')
 
 export const CreateOpsPromoterSellerProfileChangeDecisionResponse = zod.object({
@@ -6667,6 +6668,7 @@ export const CreateOpsPromoterSellerProfileChangeDecisionResponse = zod.object({
   "status": zod.enum(['APPLIED', 'REJECTED']).optional(),
   "decidedAt": zod.iso.datetime({"offset":true}).optional(),
   "reason": zod.string().optional().describe('저장한 결정 사유'),
+  "reasonCategory": zod.string().nullish().describe('저장한 반려 사유 범주. 같은 결정을 다시 보내면 이번에 보낸 범주가 아니라 처음 저장한 값이다. 승인과 범주가 없는 옛 반려는 null(ADR-0460)'),
   "fields": zod.array(zod.string()).optional().describe('APPLIED면 실제로 덮은 칸, REJECTED면 빈 배열'),
   "seller": zod.object({
   "legalName": zod.string(),

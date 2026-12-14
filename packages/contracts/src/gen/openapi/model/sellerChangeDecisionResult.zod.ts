@@ -17,6 +17,7 @@ export const SellerChangeDecisionResult = zod.object({
   "status": zod.enum(['APPLIED', 'REJECTED']).optional(),
   "decidedAt": zod.iso.datetime({"offset":true}).optional(),
   "reason": zod.string().optional().describe('저장한 결정 사유'),
+  "reasonCategory": zod.string().nullish().describe('저장한 반려 사유 범주. 같은 결정을 다시 보내면 이번에 보낸 범주가 아니라 처음 저장한 값이다. 승인과 범주가 없는 옛 반려는 null(ADR-0460)'),
   "fields": zod.array(zod.string()).optional().describe('APPLIED면 실제로 덮은 칸, REJECTED면 빈 배열'),
   "seller": zod.object({
   "legalName": zod.string(),

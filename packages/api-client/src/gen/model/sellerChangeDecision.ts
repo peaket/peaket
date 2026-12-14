@@ -10,6 +10,7 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 import type { SellerChangeDecisionDecision } from './sellerChangeDecisionDecision';
+import type { SellerRejectionCategory } from './sellerRejectionCategory';
 
 /**
  * 판매자 정보 변경 요청 결정(F-07-9, SCR-065 판매자 정보 탭). 사유는 필수이고 앞뒤 공백은 지운다.
@@ -18,9 +19,11 @@ export interface SellerChangeDecision {
   /** APPLIED 승인(저장된 새 값 7항목 반영), REJECTED 반려(값을 바꾸지 않음) */
   decision: SellerChangeDecisionDecision;
   /**
-     * 승인·반려 사유(1~500자). 승인과 반려 모두 필요하다
+     * 승인·반려 사유(1~500자). 승인과 반려 모두 필요하다. 내부 기록이고 파트너에게 보이지 않는다(ADR-0460)
      * @minLength 1
      * @maxLength 500
      */
   reason: string;
+  /** 파트너에게 보이는 반려 사유 범주. REJECTED면 있어야 하고 APPLIED면 없어야 한다(어기면 422 seller-change-category-invalid) */
+  reasonCategory?: SellerRejectionCategory;
 }
