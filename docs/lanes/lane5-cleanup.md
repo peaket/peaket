@@ -193,3 +193,10 @@
 - **닫음(R-994, 2026-12-10)** — 지급 묶음 승인의 `ReauthDialog`는 `description`을 넘기지 않아 기본 글("회차 취소 확정은…")이 틀리게 보인다. 한 줄 고침이 가능하나 범위 밖이다. (6) F-07-15-reauth가 `description`과 `act="APPROVAL"`을 넘겨 닫았다(F07R ① 9/9).
 - `board-d/m/t` 정적 보드는 ⑤ 미수금 옛 줄이라 새 단추를 그리지 않는다. 보드 동기화는 별도 C 묶음으로 둔다. (7)
 - 브라우저 확인/T2: SCR-049를 commander·viewer·operator, 320/768/데스크톱 폭에서 확인하고 결과 파일을 `docs/review/browser-check/`에 둔다. GAT-130 T2 목록(SCR-043·060·047)에 SCR-049가 더해져 있다.
+
+## F-07-9-partner-result(2026-12-14, 구현 리뷰)
+
+자세한 내용은 `docs/review/plans/F-07-9-partner-result.md` '구현 리뷰' 절에 있다. 자리는 둘 다 `apps/console-host/src/pages/partners/ui/ConnectedPage.tsx`다.
+
+- IR-04(낮음): 승인·반려가 끝난 뒤 상세를 다시 읽지 못하면(503) 알림은 맞지만 아래에 '검토 중인 변경 요청'과 [승인]·[반려]가 그대로 남고, [새로 고침]은 목록만 읽어 고치지 못한다. 실패하면 그 요청의 `pendingSellerChange`만 비우고 "바뀐 정보를 다시 읽지 못했습니다" 같은 글을 알림에 붙인다.
+- IR-05(낮음): 다른 파트너를 골라도 앞 파트너의 알림이 남아 그 파트너의 일로 읽힌다. 파트너를 바꿀 때 알림을 비우되, 등록 성공 글은 새 파트너를 고르며 나오므로 남긴다.

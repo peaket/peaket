@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 162 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 163 |
+| A | 170 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 171 |
 | B | 80 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
-| 합계 | 242 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 316 |
+| 합계 | 250 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 324 |
 
 ## docs/features/settlement.md
 
@@ -175,6 +175,14 @@
 | J-T44 | ⑧ | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ⑧ 실제 PostgreSQL에서 반려(묶음 풀기)가 만료·지급 건 넣기·승인·다른 반려와 겹쳐도 먼저 묶음을 잡은 쪽의 결과만 남는다. 만료된 묶음·감사와 지급… | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-release-race.int.test.ts, services/payment-svc/test/settlement-release.test… |
 | J-T44 | ⑨ | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ⑨ payment만 승인 대기로 남은 묶음은 승인 행이 없거나 `FAILED`이거나 15분 넘게 `EXECUTING`이면 한 번 만료하고 알린다. 대기 승인은… | 자동 시험 | A | 시험: services/ops-svc/test-int/payout-expiry-lost-response.int.test.ts, services/ops-svc/test-int/payout-expiry-unknown.i… |
 | J-T44 | ⑩ | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ⑩ 포트원 실행 기록은 승인됐거나 실행된 묶음에 ID가 비어 있을 때만 적히고, 반려된 묶음이나 다른 ID면 409와 함께 CS 처리함 건과 SEV2가 하나씩… | 자동 시험 | A | 시험: services/ops-svc/test/cs-case-portone-refused.test.ts, services/ops-svc/test/payout-portone-record-refused.test.ts… |
+| J-T45 | ① | 판매자 정보 변경 요청의 결과를 파트너에게 보이기(소유자 결정… | ① 검토 중 요청을 사유 범주 없이 반려하거나 범주를 붙여 승인하면 422 `seller-change-category-invalid`, 목록 밖 범주는… | 자동 시험 | A | 시험: packages/api-client/test/seller-profile-review-contract.test.ts, services/core-svc/test/seller-change-decision.test… |
+| J-T45 | ② | 판매자 정보 변경 요청의 결과를 파트너에게 보이기(소유자 결정… | ② 반려 뒤 파트너 조회의 `lastDecision`에는 요청 ID·상태·요청한 항목 이름·요청 시각·결정 시각·사유 범주 여섯 칸만 있다. 운영자가 쓴… | 자동 시험 | A | 시험: packages/api-client/test/seller-profile-review-contract.test.ts, services/core-svc/test-int/f079-partner-result.int… |
+| J-T45 | ③ | 판매자 정보 변경 요청의 결과를 파트너에게 보이기(소유자 결정… | ③ 같은 결정을 다시 보내면 다른 범주를 실어도 처음 저장한 범주·시각을 답하고, 두 반려가 겹쳐도 범주는 하나만 남는다. 이미 다른 상태로 결정됐으면 409… | 자동 시험 | A | 시험: packages/api-client/test/seller-profile-review-contract.test.ts, services/core-svc/test-int/f079-partner-result.int… |
+| J-T45 | ④ | 판매자 정보 변경 요청의 결과를 파트너에게 보이기(소유자 결정… | ④ 반려 뒤 다시 요청하면 `pendingChange`가 새 요청이고 `lastDecision`은 null이다. 새 요청이 결정되면 그 결과만 보인다 | 자동 시험 | A | 시험: services/core-svc/test-int/f079-partner-result.int.test.ts, services/core-svc/test/partner-home.http.test.ts |
+| J-T45 | ⑤ | 판매자 정보 변경 요청의 결과를 파트너에게 보이기(소유자 결정… | ⑤ 다른 파트너의 결과는 보이지 않는다(요청이 없는 파트너는 null). 파트너 DB 역할로 운영자가 쓴 글·결정한 사람·감사 칸을 읽으면 권한 오류다 | 자동 시험 | A | 시험: services/core-svc/test-int/f079-partner-result.int.test.ts, services/core-svc/test/partner-home.http.test.ts 외 1곳 |
+| J-T45 | ⑥ | 판매자 정보 변경 요청의 결과를 파트너에게 보이기(소유자 결정… | ⑥ 범주가 없는 옛 반려는 사유 범주 null로 보이고 마이그레이션이 그 행을 고치지 않는다. 목록 밖 범주나 반려가 아닌 행의 범주는 DB가 막는다 | 자동 시험 | A | 시험: services/core-svc/test-int/f079-partner-result.int.test.ts, services/core-svc/test/partner-home.http.test.ts 외 2곳 |
+| J-T45 | ⑦ | 판매자 정보 변경 요청의 결과를 파트너에게 보이기(소유자 결정… | ⑦ SCR-020은 반려면 배지·결정 시각·항목·범주의 글을, 고치면 풀리는 범주와 옛 반려에는 다시 요청… | 자동 시험 | A | 시험: apps/partner/src/_pages/partner-settings/model/seller-live.test.mjs, apps/partner/src/_pages/partner-settings/ui/sel… |
+| J-T45 | ⑧ | 판매자 정보 변경 요청의 결과를 파트너에게 보이기(소유자 결정… | ⑧ SCR-065는 반려할 때만 범주를 고르게 하고, 고르지 않으면 보내지 않으며, 글이 파트너에게 보이지 않는다고 적는다. 파트너를 바꾸면 고른 범주를… | 자동 시험 | A | 시험: apps/console-host/src/pages/partners/model/seller-review-switch.test.mjs… |
 
 ## docs/security/asvs/settlement.md
 
@@ -210,7 +218,7 @@
 | v5.0.0-2.1.1 | — | L1 | 데이터 항목이 기대 구조에 맞는지 확인하는 입력 검증 규칙을 문서에 정의한다. | 자동 시험 | B | 시험: services/core-svc/test/sale-eligibility.http.test.ts, services/core-svc/test/sale-policy.http.test.ts 외 1곳 |
 | v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | 자동 시험 | B | 시험: services/core-svc/test-int/production-image.int.test.ts, services/core-svc/test-int/sale-policy.int.test.ts 외 17곳 |
 | v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 자동 시험 | B | 시험: services/core-svc/test-int/home.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 12곳 |
-| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-checkout.int.test.ts, services/payment-svc/test-int/payment-deposit.int.test.t… |
+| v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/core-svc/test-int/f079-partner-result.int.test.ts, services/core-svc/test-int/seatmap-import.int.test.ts 외… |
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | ID만 | B | 다른 곳 시험: apps/partner/src/_pages/seatmap-editor/model/save-answer.test.mjs… |
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/core-svc/test-int/catalog.int.test.ts, services/core-svc/test-int/production-image.int.test.ts 외 38곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/core-svc/test/shop-order.http.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 6곳 |
@@ -251,9 +259,9 @@
 | v5.0.0-8.1.2 | — | L2 | 인가 문서에 호출자 권한과 자원 속성(상태 등)에 따라 필드 수준 읽기·쓰기 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-graph-clickhouse.int.test.ts, services/ops-svc/test/fraud-action-http.test.ts 외 2곳 |
 | v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: services/ops-svc/test-int/admin-accounts.int.test.ts, services/ops-svc/test/admin-accounts-authz.test.ts 외 15곳 |
 | v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-rls.int.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 23곳 |
-| v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/f073-seller-alias.int.test.ts, services/core-svc/test-int/notify-role.int.test.ts 외 11곳 |
+| v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/f073-seller-alias.int.test.ts, services/core-svc/test-int/f079-partner-result.int.test.ts… |
 | v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/partner-bulkhead-auth.test.ts, services/ops-svc/test-int/compliance-notice.int.test.ts 외 5곳 |
-| v5.0.0-8.4.1 | — | L2 | 다중 테넌트 애플리케이션은 테넌트 사이 통제로 호출자의 작업이 상호작용 권한이 없는 테넌트에 영향을 주지 않게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-migration.int.test.ts, services/core-svc/test-int/idempotency-rls.int.test.ts… |
+| v5.0.0-8.4.1 | — | L2 | 다중 테넌트 애플리케이션은 테넌트 사이 통제로 호출자의 작업이 상호작용 권한이 없는 테넌트에 영향을 주지 않게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/f079-partner-result.int.test.ts, services/core-svc/test-int/idempotency-migration.int.tes… |
 | v5.0.0-11.1.1 | — | L2 | NIST SP 800-57 같은 키 관리 표준을 따르는 키 관리 정책과 키 수명 주기를 문서로 두고, 키를 필요 이상의 주체와 공유하지 않는다(공유 비밀은 두… | ID만 | B | 다른 곳 시험: apps/web/src/widgets/ticket-wallet/model/transfer-actions.test.mjs… |
 | v5.0.0-11.1.2 | — | L2 | 애플리케이션이 쓰는 모든 암호 키·알고리즘·인증서의 암호 목록을 만들어 정기적으로 갱신하고, 키마다 쓸 수 있는 곳과 없는 곳, 보호할 수 있는 데이터와 없는… | 자동 시험 | B | 시험: services/ops-svc/test/fraud-evidence-domain.test.ts, services/ops-svc/test/fraud-evidence-http.test.ts |
 | v5.0.0-11.2.1 | — | L2 | 업계에서 검증된 암호 구현(라이브러리, 하드웨어 가속 구현)을 쓴다. | 자동 시험 | B | 시험: services/payment-svc/test/payment-method-ref.test.ts, services/payment-svc/test/settlement-toss-transport.test.ts |
@@ -279,7 +287,7 @@
 | v5.0.0-12.3.4 | — | L2 | 내부 서비스 사이 TLS는 신뢰한 인증서를 쓰고, 내부 발급·자체 서명 인증서를 쓰면 받는 서비스가 지정한 내부 CA와 지정한 자체 서명 인증서만 신뢰하게 한다. | 빈칸 | B | 영역: services/core-svc, services/ops-svc, services/payment-svc |
 | v5.0.0-13.1.1 | — | L2 | 애플리케이션의 통신 필요(의존하는 외부 서비스, 사용자가 외부 위치를 줄 수 있는 경우 포함)를 모두 문서화한다. | ID만 | B | 다른 곳 시험: services/purchase-svc/test/consumers.test.ts (영역: services/core-svc, services/ops-svc, services/payment-svc) |
 | v5.0.0-13.2.1 | — | L2 | 표준 사용자 세션을 쓰지 않는 백엔드 구성 요소 사이 통신을 개별 서비스 계정·단기 토큰·인증서로 인증하고, 바뀌지 않는 비밀번호·API 키를 쓰지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/push-crypto.test.ts, services/payment-svc/test-int/portone-gateway.int.test.ts 외 3곳 |
-| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/migrate-hooks.int.test.ts, services/payment-svc/test/portone-gateway.test.ts 외 1곳 |
+| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/migrate-hooks.int.test.ts, services/payment-svc/test-int/partition-functions.int.test… |
 | v5.0.0-13.2.3 | — | L2 | 서비스 인증에 기본 자격 증명을 쓰지 않는다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
 | v5.0.0-13.2.4 | — | L2 | 애플리케이션이 통신할 수 있는 외부 자원의 허용 목록을 정의한다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
 | v5.0.0-13.2.5 | — | L2 | 서버가 요청을 보내거나 자원을 불러올 수 있는 대상의 허용 목록을 설정한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/payment-svc/test/portone-config.test.ts 외 1곳 |
