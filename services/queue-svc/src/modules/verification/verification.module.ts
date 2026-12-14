@@ -28,7 +28,8 @@ import {
 import { DEFAULT_VERIFICATION_OPTIONS, type VerificationOptions } from './domain/verification.js';
 import { VerificationController } from './inbound/verification.controller.js';
 
-export type VerificationModuleOptions = ({ storage: 'redis'; redis: HotRedis } | { storage: 'memory'; store?: VerificationStore; schedules?: EventSchedules }) & {
+/** plainFifo: 순수 선착순 시험 값(local·ci만, ADR-0459 결정 6) */
+export type VerificationModuleOptions = ({ storage: 'redis'; redis: HotRedis; plainFifo?: boolean } | { storage: 'memory'; store?: VerificationStore; schedules?: EventSchedules }) & {
   /** identity-svc CheckReverification. 없으면 늘 503(주소가 없는 local·ci·demo) */
   reverification?: ReverificationPort;
   /** trust-svc ScoreRisk(VERIFICATION). 없으면 늘 503 */
@@ -47,7 +48,7 @@ export class VerificationModule {
         ? [
             { provide: QUEUE_REDIS, useValue: o.redis },
             { provide: VERIFICATION_STORE, useClass: RedisVerificationStore },
-            { provide: VERIFICATION_SCHEDULES, useFactory: (clock: Clock) => new RedisEventSchedules(o.redis, clock), inject: [CLOCK] },
+            { provide: VERIFICATION_SCHEDULES, useFactory: (clock: Clock) => new RedisEventSchedules(o.redis, clock, { plainFifo: o.plainFifo }), inject: [CLOCK] },
           ]
         : [
             o.store ? { provide: VERIFICATION_STORE, useValue: o.store } : { provide: VERIFICATION_STORE, useFactory: (clock: Clock) => new MemoryVerificationStore(clock), inject: [CLOCK] },

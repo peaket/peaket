@@ -29,8 +29,13 @@ const U32_MAX = 4_294_967_295;
 const int = (v: string | undefined): number | null => (v !== undefined && /^\d{1,16}$/.test(v) ? Number(v) : null);
 const flag = (v: string | undefined): boolean | null => (v === '1' ? true : v === '0' ? false : null);
 
+export interface ScheduleOptions {
+  /** 순수 선착순 시험 값(local·ci만, ADR-0459 결정 6): 로비 셔플도 묶음도 끈 회차를 읽는다 */
+  plainFifo?: boolean;
+}
+
 /** 사본 값을 읽는다. 칸이 빠졌거나 형이 틀리면 null(열리지 않은 회차로 본다) */
-export function parseSchedule(raw: unknown): EventSchedule | null {
+export function parseSchedule(raw: unknown, o: ScheduleOptions = {}): EventSchedule | null {
   const f = fieldsOf(raw);
   const opensAtMs = int(f.opensAtMs);
   const startsAtMs = int(f.startsAtMs);
@@ -38,7 +43,7 @@ export function parseSchedule(raw: unknown): EventSchedule | null {
   const openBatch = flag(f.openBatch);
   if (opensAtMs === null || startsAtMs === null || lobbyShuffle === null || openBatch === null) return null;
   // 둘 다 끈 조합은 받지 않는다(ADR-0118, 공연 등록 422·DB CHECK)
-  if (!lobbyShuffle && !openBatch) return null;
+  if (!lobbyShuffle && !openBatch && !o.plainFifo) return null;
   // 묶음 구간 길이는 선택 칸이다(없으면 2초 [가정], 있으면 1~60초만 받는다)
   const windowMs = f.batchWindowMs === undefined ? undefined : int(f.batchWindowMs);
   if (windowMs === null || (windowMs !== undefined && (windowMs < 1 || windowMs > 60_000))) return null;
@@ -61,6 +66,7 @@ export class RedisEventSchedules implements EventSchedules {
   constructor(
     @Inject(QUEUE_REDIS) private readonly redis: HotRedis,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly options: ScheduleOptions = {},
   ) {}
 
   async get(eventId: string): Promise<EventSchedule | null> {
@@ -68,7 +74,7 @@ export class RedisEventSchedules implements EventSchedules {
     const hit = this.#cache.get(eventId);
     if (hit && now - hit.at < SCHEDULE_CACHE_MS) return hit.value;
     // 읽으면서 세대 키를 맞춘다(없으면 쓰고, 오픈 전에 주 노드가 바뀌었으면 바꾼다, ADR-0181)
-    const value = parseSchedule(await guard(this.redis.evalScript(SCHEDULE, [keys.cfg(eventId), keys.epoch(eventId), keys.seq(eventId)], [])));
+    const value = parseSchedule(await guard(this.redis.evalScript(SCHEDULE, [keys.cfg(eventId), keys.epoch(eventId), keys.seq(eventId)], [])), this.options);
     this.#cache.delete(eventId);
     if (value === null) return null;
     // 리더(admission-ctrl)가 볼 진행 중인 회차 목록에 넣는다. 점수는 회차 키 수명(판매 종료 + 1일 = 공연 시작)이다(ADR-0182 결정 2).

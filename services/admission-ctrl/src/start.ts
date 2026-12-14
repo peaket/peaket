@@ -4,8 +4,9 @@
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
 import { createHotRedis, createService, inClusterLeaseApi, LeaseElector, type LeaseApi, memoryLeaseApi, runbookGateConfigFromProcess, systemClock } from '@peaket/platform';
+import { plainFifoFromEnv } from '@peaket/shuffle';
 import { AppModule } from './app.module.js';
-import { CommittedSeedSource, kmsSeedClient, minReplicasOf, RedisBatchStore, RedisShuffleRecords, resultFilesFromEnv, shuffleRuntimeFromEnv } from './modules/batch/index.js';
+import { CommittedSeedSource, kmsSeedClient, minReplicasOf, type RootDisclosure, RedisBatchStore, RedisShuffleRecords, resultFilesFromEnv, shuffleRuntimeFromEnv, ThreadRootCalculator } from './modules/batch/index.js';
 import { AdmissionLeader, ApplyLeaderControl, LEADER_STORE, LeaderCycleSnapshots, LeaderMetrics, LeaderPodMark, PreviewLeader, type LeaderStore, PrometheusControlInputs } from './modules/leader/index.js';
 import { startAdmissionControlServer } from './control/control-server.js';
 import { ApplyRb35, commanderKeysFromProcess, RedisRb35Store, Rb35Worker, SignedMarkAuth } from './modules/rb35/index.js';
@@ -43,6 +44,8 @@ export function startPlanOf(env: Record<string, string | undefined>): StartPlan 
 
 export async function start(o: StartOptions): Promise<StartedService> {
   const { env } = o;
+  // 순수 선착순 시험 값(ADR-0459 결정 7): local·ci가 아니면 이름이 있기만 해도 여기서 던진다. 다른 설정이나 Redis보다 먼저 본다
+  const plainFifo = plainFifoFromEnv(env);
   const plan = startPlanOf(env);
   // 대기열 Redis: 로컬·CI는 단일 노드 주소, 운영은 클러스터 시작 노드 주소들(쉼표)
   const clusterUrls = (env.PEAKET_QUEUE_REDIS_CLUSTER_URLS ?? '')
@@ -104,6 +107,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
         seeds: new CommittedSeedSource(shuffleRecords, shuffleRuntime!.opener),
         beacon: shuffleRuntime!.beacon(shuffleRecords),
         files: resultFiles,
+        roots: new ThreadRootCalculator(),
+        rootSignals: {
+          disclosed: (d: RootDisclosure) => {
+            metrics.rootDisclosed(d.sinceFixMs);
+            service.logger.info({ event: 'shuffle_root_disclosed', ...d }, '머클 루트를 공시했다');
+          },
+        },
         ...(commanderKeys ? { runbookAuth: new SignedMarkAuth(commanderKeys) } : {}),
         minReplicas,
         ...(waitRedis ? { waitRedis } : {}),
@@ -128,10 +138,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
     name: SERVICE,
     env,
     ...(o.logDestination ? { logDestination: o.logDestination } : {}),
-    module: AppModule.register({ redis, elector, metrics, snapshots, ...(controlInputs ? { controlInputs } : {}), batch }),
+    module: AppModule.register({ redis, elector, metrics, snapshots, plainFifo, ...(controlInputs ? { controlInputs } : {}), batch }),
   });
   metrics.register(service.metrics.registry);
   for (const message of resultFileWarnings) service.logger.warn({ dep: 'queue-files' }, message);
+  if (plainFifo) service.logger.warn({}, '순수 선착순 시험 값이 켜져 있다(운영 구성이 아니다, ADR-0459)');
   if (!controlInputs) service.logger.warn({}, '자동 제어 입력이 없어(PEAKET_PROMETHEUS_URL) AIMD를 끈 채 돈다(로컬·CI)');
   // 제어 설정 토픽(로그 레벨·온세일 로그 표본, ADR-0334 결정 2): 듣기 전에 control.settings를 읽기 시작한다(다 읽어야 /ready 200).
   // 신원 처리기가 없어 종료 세션 토픽은 읽지 않는다(ADR-0333 결정 1, docs/features/identity.md §3 '서비스에 잇기'). 브로커가 없으면 local·ci만 경고로 끄고

@@ -20,7 +20,8 @@ import { AdmissionJwksController } from './inbound/admission-jwks.controller.js'
 import { PriorityGrantInternalController } from './inbound/priority-grant-internal.controller.js';
 
 export type AdmissionModuleOptions = (
-  | { storage: 'redis'; redis: HotRedis; signer: AdmissionTokens }
+  /** plainFifo: 순수 선착순 시험 값(local·ci만, ADR-0459 결정 6) */
+  | { storage: 'redis'; redis: HotRedis; signer: AdmissionTokens; plainFifo?: boolean }
   /** 시험: 저장소·일정 사본을 넘기지 않으면 새로 만들고, 서명기를 넘기지 않으면 시험용 키를 만든다 */
   | {
       storage: 'memory';
@@ -58,7 +59,7 @@ export class AdmissionModule {
         ? [
             { provide: QUEUE_REDIS, useValue: o.redis },
             { provide: ADMISSION_STORE, useClass: RedisAdmissionStore },
-            { provide: ADMISSION_SCHEDULES, useFactory: (clock: Clock) => new RedisEventSchedules(o.redis, clock), inject: [CLOCK] },
+            { provide: ADMISSION_SCHEDULES, useFactory: (clock: Clock) => new RedisEventSchedules(o.redis, clock, { plainFifo: o.plainFifo }), inject: [CLOCK] },
             { provide: PRIORITY_GRANTS, useClass: RedisPriorityGrantStore },
             { provide: BOOKING_RESTRICTIONS, useClass: RedisBookingRestrictions },
           ]

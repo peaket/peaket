@@ -71,11 +71,18 @@ function fieldsOf(raw: unknown): Record<string, string> {
   return {};
 }
 
+export const LEADER_STORE_OPTIONS = Symbol('admission.LeaderStoreOptions');
+export interface LeaderStoreOptions {
+  /** 순수 선착순 시험 값(local·ci만, ADR-0459 결정 6): 로비 셔플도 묶음도 끈 회차를 읽는다 */
+  plainFifo?: boolean;
+}
+
 @Injectable()
 export class RedisLeaderStore implements LeaderStore {
   constructor(
     @Inject(ADMISSION_REDIS) private readonly redis: HotRedis,
     @Optional() @Inject(WAIT_REDIS) private readonly waitRedis?: HotRedis,
+    @Optional() @Inject(LEADER_STORE_OPTIONS) private readonly options: LeaderStoreOptions = {},
   ) {}
 
   async activeEvents(nowMs: number): Promise<string[]> {
@@ -99,7 +106,7 @@ export class RedisLeaderStore implements LeaderStore {
     const startsAtMs = int(f.startsAtMs);
     // queue-svc parseSchedule과 같이 읽는다: 칸이 빠졌거나 형이 틀리면, 둘 다 끈 조합이면, 묶음 구간 길이가 1~60초 밖이면 없는 회차다
     if (opensAtMs === null || startsAtMs === null || (f.lobbyShuffle !== '0' && f.lobbyShuffle !== '1') || (f.openBatch !== '0' && f.openBatch !== '1')) return null;
-    if (f.lobbyShuffle === '0' && f.openBatch === '0') return null;
+    if (f.lobbyShuffle === '0' && f.openBatch === '0' && !this.options.plainFifo) return null;
     const window = f.batchWindowMs === undefined ? undefined : int(f.batchWindowMs);
     if (window === null || (window !== undefined && (window < 1 || window > 60_000))) return null;
     const pg = pgOf(f.pgKey ?? null, f.pgTps ?? null);

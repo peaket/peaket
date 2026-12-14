@@ -12,9 +12,12 @@ import { VerificationModule, type VerificationModuleOptions, type VerificationSt
 
 @Module({})
 export class AppModule {
-  /** 운영은 redis, 시험은 memory를 고른다(저장소가 없을 때 조용히 메모리로 가지 않게 둘 중 하나를 꼭 적는다) */
+  /**
+   * 운영은 redis, 시험은 memory를 고른다(저장소가 없을 때 조용히 메모리로 가지 않게 둘 중 하나를 꼭 적는다).
+   * plainFifo는 순수 선착순 시험 값(local·ci만, ADR-0459 결정 6)이고 일정을 읽는 네 모듈이 모두 받는다
+   */
   static register(
-    o: ({ redis: HotRedis; waitRedis?: HotRedis } | { memory: true; schedules?: EventSchedules; snapshots?: StateSnapshots }) & {
+    o: ({ redis: HotRedis; waitRedis?: HotRedis; plainFifo?: boolean } | { memory: true; schedules?: EventSchedules; snapshots?: StateSnapshots }) & {
       tokens: QueueTokens;
       risk: RiskPort;
       /** 대기 상태 파일: 교차 출처 허용과 매초 다시 만들기(시험은 끈다), S3 대체 원본 사본을 쓸 곳(없으면 쓰지 않는다)과 그 실패 신호 */
@@ -52,18 +55,18 @@ export class AppModule {
     },
   ): DynamicModule {
     const entryRecord = o.entryRecord ? { entryRecord: o.entryRecord } : {};
-    const entry = 'redis' in o ? EntryModule.register({ storage: 'redis', redis: o.redis, ...(o.waitRedis ? { waitRedis: o.waitRedis } : {}), tokens: o.tokens, risk: o.risk, ...(o.sealer ? { sealer: o.sealer } : {}), ...(o.lobbySignals ? { lobbySignals: o.lobbySignals } : {}), ...(o.leaveSignals ? { leaveSignals: o.leaveSignals } : {}), ...(o.eligibilitySignals ? { eligibilitySignals: o.eligibilitySignals } : {}), ...(o.arrivals ? { arrivals: o.arrivals } : {}), ...(o.arrivalSignals ? { arrivalSignals: o.arrivalSignals } : {}), ...(o.firstVisit ? { firstVisit: o.firstVisit } : {}), ...(o.firstVisitSignals ? { firstVisitSignals: o.firstVisitSignals } : {}), ...(o.degradedLimits ? { degradedLimits: o.degradedLimits } : {}), ...(o.hotPath ? { hotPath: o.hotPath } : {}), ...(o.opsAudit ? { opsAudit: o.opsAudit } : {}), ...(o.queueCounts ? { counts: o.queueCounts } : {}), ...entryRecord }) : EntryModule.register({ storage: 'memory', schedules: o.schedules, tokens: o.tokens, risk: o.risk, ...(o.sealer ? { sealer: o.sealer } : {}), ...(o.lobbySignals ? { lobbySignals: o.lobbySignals } : {}), ...(o.leaveSignals ? { leaveSignals: o.leaveSignals } : {}), ...(o.eligibilitySignals ? { eligibilitySignals: o.eligibilitySignals } : {}), ...(o.arrivals ? { arrivals: o.arrivals } : {}), ...(o.arrivalSignals ? { arrivalSignals: o.arrivalSignals } : {}), ...(o.firstVisit ? { firstVisit: o.firstVisit } : {}), ...(o.firstVisitSignals ? { firstVisitSignals: o.firstVisitSignals } : {}), ...(o.degradedLimits ? { degradedLimits: o.degradedLimits } : {}), ...(o.hotPath ? { hotPath: o.hotPath } : {}), ...(o.opsAudit ? { opsAudit: o.opsAudit } : {}), ...(o.queueCounts ? { counts: o.queueCounts } : {}), ...entryRecord });
+    const entry = 'redis' in o ? EntryModule.register({ storage: 'redis', redis: o.redis, plainFifo: o.plainFifo, ...(o.waitRedis ? { waitRedis: o.waitRedis } : {}), tokens: o.tokens, risk: o.risk, ...(o.sealer ? { sealer: o.sealer } : {}), ...(o.lobbySignals ? { lobbySignals: o.lobbySignals } : {}), ...(o.leaveSignals ? { leaveSignals: o.leaveSignals } : {}), ...(o.eligibilitySignals ? { eligibilitySignals: o.eligibilitySignals } : {}), ...(o.arrivals ? { arrivals: o.arrivals } : {}), ...(o.arrivalSignals ? { arrivalSignals: o.arrivalSignals } : {}), ...(o.firstVisit ? { firstVisit: o.firstVisit } : {}), ...(o.firstVisitSignals ? { firstVisitSignals: o.firstVisitSignals } : {}), ...(o.degradedLimits ? { degradedLimits: o.degradedLimits } : {}), ...(o.hotPath ? { hotPath: o.hotPath } : {}), ...(o.opsAudit ? { opsAudit: o.opsAudit } : {}), ...(o.queueCounts ? { counts: o.queueCounts } : {}), ...entryRecord }) : EntryModule.register({ storage: 'memory', schedules: o.schedules, tokens: o.tokens, risk: o.risk, ...(o.sealer ? { sealer: o.sealer } : {}), ...(o.lobbySignals ? { lobbySignals: o.lobbySignals } : {}), ...(o.leaveSignals ? { leaveSignals: o.leaveSignals } : {}), ...(o.eligibilitySignals ? { eligibilitySignals: o.eligibilitySignals } : {}), ...(o.arrivals ? { arrivals: o.arrivals } : {}), ...(o.arrivalSignals ? { arrivalSignals: o.arrivalSignals } : {}), ...(o.firstVisit ? { firstVisit: o.firstVisit } : {}), ...(o.firstVisitSignals ? { firstVisitSignals: o.firstVisitSignals } : {}), ...(o.degradedLimits ? { degradedLimits: o.degradedLimits } : {}), ...(o.hotPath ? { hotPath: o.hotPath } : {}), ...(o.opsAudit ? { opsAudit: o.opsAudit } : {}), ...(o.queueCounts ? { counts: o.queueCounts } : {}), ...entryRecord });
     const options = { ...(o.state?.webOrigin ? { webOrigin: o.state.webOrigin } : {}), ...(o.state?.autoTick !== undefined ? { autoTick: o.state.autoTick } : {}) };
     const files = {
       ...(o.state?.resultDir ? { resultDir: o.state.resultDir } : {}),
       ...(o.state?.mirrorStore ? { mirrorStore: o.state.mirrorStore } : {}),
       ...(o.state?.mirrorSignals ? { mirrorSignals: o.state.mirrorSignals } : {}),
     };
-    const state = 'redis' in o ? StateModule.register({ storage: 'redis', redis: o.redis, options, ...files }) : StateModule.register({ storage: 'memory', schedules: o.schedules, snapshots: o.snapshots, ...(o.state?.proofSource ? { proofSource: o.state.proofSource } : {}), options, ...files });
+    const state = 'redis' in o ? StateModule.register({ storage: 'redis', redis: o.redis, plainFifo: o.plainFifo, options, ...files }) : StateModule.register({ storage: 'memory', schedules: o.schedules, snapshots: o.snapshots, ...(o.state?.proofSource ? { proofSource: o.state.proofSource } : {}), options, ...files });
     const a = o.admission ?? {};
     const admission =
       'redis' in o
-        ? AdmissionModule.register({ storage: 'redis', redis: o.redis, tokens: o.tokens, signer: requireSigner(a.signer), ...(a.signals ? { signals: a.signals } : {}), ...(a.funnel ? { funnel: a.funnel } : {}), ...(o.queueCounts ? { counts: o.queueCounts } : {}), ...entryRecord })
+        ? AdmissionModule.register({ storage: 'redis', redis: o.redis, plainFifo: o.plainFifo, tokens: o.tokens, signer: requireSigner(a.signer), ...(a.signals ? { signals: a.signals } : {}), ...(a.funnel ? { funnel: a.funnel } : {}), ...(o.queueCounts ? { counts: o.queueCounts } : {}), ...entryRecord })
         : AdmissionModule.register({
             storage: 'memory',
             schedules: o.schedules,
@@ -78,7 +81,7 @@ export class AppModule {
             ...entryRecord,
           });
     const { store: verificationStore, ...v } = o.verification ?? {};
-    const verification = 'redis' in o ? VerificationModule.register({ storage: 'redis', redis: o.redis, ...v }) : VerificationModule.register({ storage: 'memory', schedules: o.schedules, ...(verificationStore ? { store: verificationStore } : {}), ...v });
+    const verification = 'redis' in o ? VerificationModule.register({ storage: 'redis', redis: o.redis, plainFifo: o.plainFifo, ...v }) : VerificationModule.register({ storage: 'memory', schedules: o.schedules, ...(verificationStore ? { store: verificationStore } : {}), ...v });
     const saleSuspension = SaleSuspensionModule.register(o.saleSuspension ?? ('redis' in o ? new RedisSaleSuspensionCopies(o.redis) : new MemorySaleSuspensionCopies()));
     // 팬 조회(SCR-066, F-06-5) 대기 참여 이력. 진입·입장 처리기가 전역 토큰으로 기록을 남긴다
     const fanRead = FanReadModule.register('redis' in o ? { redis: o.redis } : { memory: true });
