@@ -260,6 +260,65 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
   | RV-09 | `writer-plan.json`을 지운 음성 사본 | 파일이 없으면 건너뜀 → 1 |
   | RV-10 | 알아볼 수 있는 시험 자격 증명과 `Signature=`·`AWS4-` 찾기 | 함수 로그·어댑터 오류·S3 오류에 싣기 → 1·4·1 |
 
+## 시험 이의
+
+**Q-T71 ⑪(경보 셋)을 멈췄다.** 고정한 시험을 통과하는 규칙 파일은 저장소의 경보 검사(`tools/ci/alert-check.mjs`, CI `tools-check`)를 통과할 수 없다. 규칙 파일 `deploy/platform/observability/alerts/edge-flag.yaml`은 이 가지에 넣지 않았다.
+
+| # | 고정한 시험 | 부딪치는 것 |
+| --- | --- | --- |
+| 1 | `edge-flag.test.mjs`가 미맞춤 경보 둘의 `kind`를 `dependency`로 요구한다 | `docs/observability.md` §5 '경보 묶기와 억제'의 `kind` 목록(slo·cause·invariant·control·hygiene·legal·field·change·security·flow)에 `dependency`가 없다. 같은 문서 §5 '엣지 매진 표시 신호'는 '둘 다 `kind` dependency'라고 적어 정본끼리 어긋난다. 의존성이 원인인 다른 경보(`realtime-gw.yaml`)는 `kind: cause`에 `dependency` 라벨을 단다 |
+| 2 | `edge-flag.test.yaml`의 입력 간격이 1초다 | 간격 규칙 ③은 입력을 긁기 간격(5초·15초)으로 두라고 하고, 예외를 '정확히 둘'로 `alert-check.test.mjs` V-T20 ③이 고정한다 |
+| 3 | 규칙 파일과 규칙 시험 파일이 하나씩 는다 | `alert-check.test.mjs` F0410P ③이 규칙 파일 20·묶음 40·경보 140·시험 파일 14를 글자로 고정한다(더하면 21·41·143·15) |
+
+- 2·3은 규칙 파일과 상관없이 시험 커밋만으로 이미 빨강이다. 기준 커밋 `23259c61b`에서 `alert-check`가 8건을 막는다.
+- **추천**: 경보 둘을 `kind: cause`와 `dependency: edge-kvs`로 하고 §5 '엣지 매진 표시 신호'의 두 낱말을 고친다. 규칙 시험은 입력 5초(59초 대신 55초)로 바꾸고 F0410P ③의 수를 고친다. 시험·정본을 고치는 일이라 구현 담당이 하지 않는다.
+- 고정한 시험 그대로 맞춘 규칙 파일 초안은 로컬 가지 `feature/HOT-012-edge-adapters-r5-alerts`에 커밋 하나로 두었다. 그 초안으로 `edge-flag.test.mjs` 3/3(promtool 포함)이 통과하고, `alert-check`는 1·2의 9건을 막는다.
+
+## 시험 결과
+
+구현 담당, 2026-12-14. 개발 PC(Windows, Node 24.18.0). 실제 AWS 호출·자원 생성·`terraform apply`는 하지 않았고 자격 증명은 시험 값뿐이다.
+
+| 명령(작업 공간 폴더 또는 뿌리) | 결과 |
+| --- | --- |
+| `vitest run --maxWorkers=2` edge-flag-writer | 153/153 |
+| 같은 명령 queue-svc | 855/855(파일 62) |
+| 같은 명령 admission-ctrl | 477/477(파일 30) |
+| 같은 명령 platform | 942 통과·1 건너뜀(Linux만 보는 있던 시험), 파일 82. 전에 시간 초과로 실패하던 있던 시험도 모두 통과해 기준 커밋과 견주지 않았다 |
+| 같은 명령 bundle | 86/86 |
+| `turbo run build typecheck --concurrency=2`(위 다섯과 ops-svc·trust-svc·purchase-svc) | 28/28 |
+| `pnpm lint` | 통과 |
+| `node --test tools/ci/edge-flag-writer.test.mjs tools/ci/platform-security.test.mjs` | 92/92 |
+| `node tools/ci/platform-security.mjs all`, `check-codeowners.mjs`, `terraform fmt -check -recursive infra` | 통과 |
+| `node --test`로 `tools/ci/*.test.mjs` 나머지 | 1,409 통과·2 건너뜀·**9 실패**. 아홉은 모두 `alert-check` 시험이고 원인은 '시험 이의' 2다(기준 커밋에도 있다). `prom-rules` 5/5는 Docker 자리에서 따로 봤다. `roles-check.test.mjs`는 바쁜 PC에서 25분 안에 끝나지 않아 멈췄다(**미확인**, 이 묶음은 그 도구를 고치지 않는다) |
+| `python tools/doc-check/check_all.py` | 오류 0 |
+| `node --test deploy/platform/observability/test/edge-flag.test.mjs` | 이 가지에서는 빨강(규칙 파일 없음, '시험 이의') |
+
+통합 시험(파일 하나씩, `--maxWorkers=1`):
+
+| 파일 | 결과 |
+| --- | --- |
+| platform `public-object-store` | 1/1 |
+| admission-ctrl `result-objects` | 1/1(18번 가운데 17번 통과, 아래) |
+| admission-ctrl `start-result-files` | 1/1 |
+| queue-svc `start-edge-writer` | 4/4 |
+| 시작 파일을 쓰는 있던 것: queue-svc `consumers` 4, `f021-queue-notice-control` 25, `f025-preview-waiting` 8, `start-control-sync` 2, admission-ctrl `f021-leader-control` 26, `f022-pg-switch-control` 17, `f025-preview-leader` 4 | 모두 통과 |
+
+- **`result-objects`가 한 번 실패했다.** 첫 실행에서 다시 쓰기 도중 파일 하나가 까닭 `error`(시간 초과·403·503이 아님)로 끝났다. 그때 오류에는 상태가 없어 원인을 확인하지 못했다. 오류를 적는 줄만 더한 코드로 17번 더 돌려(둘을 겹쳐 돌린 여섯 번 포함) 다시 나지 않았다. 다음에 나면 알 수 있게 오류 글에 HTTP 상태나 소켓 오류 코드를 더했다.
+- **실제 SDK로 확인한 것**: 저장소 요청 셋의 여러 리전용 서명 머리(`AWS4-ECDSA-P256-SHA256`), 호스트 앞의 계정 번호, SDK 재시도 끔, `AWS_ENDPOINT_URL`을 따르지 않음(저장소·Lambda·S3), 함수 별칭 ARN의 경로, 오류 이름 옮기기. 시험 리뷰 RV-12가 걱정한 여유 0.3초에서도 흔들리지 않았다.
+- **확인하지 못한 것(T4)**: 서명을 실제 AWS가 받는지, 판 표시가 어긋날 때의 실제 오류 이름, 첫 기동 시간, 실제 IAM 평가.
+- **패키지**: 셋 모두 게시 뒤 3일이 지났고(2026-10-28·10-28·09-22), Apache-2.0이며 설치 스크립트가 없다. 새 전이는 `@smithy/signature-v4a` 3.6.2(2026-08-15) 하나다. 잠금 파일 차이는 79줄 더하기뿐이고 지운 줄이 없다. `pnpm why @smithy/signature-v4 --filter @peaket/edge-flag-writer`는 5.7.5 한 판이다.
+- **경고가 실제 로그로 나가는지**: 흉내 Redis와 폴더만 준 `start()`를 `PEAKET_ENV`가 `staging`일 때와 없을 때로 띄워, 서비스 로그에 `"level":"warn","dep":"queue-files"` 한 줄이 남는 것을 봤다(일회용 스크립트).
+- **Terraform**: `terraform validate`는 AWS 제공자를 내려받아야 해 돌리지 않았다(iac-check CI가 본다). 리소스 자리를 지역 값으로 바꾼 사본으로 출력 식을 계산해, 함수 묶음 버킷이 비면 부르는 정책이 빈 맵이고 있으면 `…-sale:live` 하나인 것을 봤다.
+- **이미지**: 합본 이미지(`services/bundle/Dockerfile`)가 담는 파일만으로 `pnpm install --frozen-lockfile`과 `deploy --prod`가 된다. 개발 의존인 함수 작업 공간은 이미지에 들지 않아 Dockerfile을 고치지 않았다.
+
+**설계에서 벗어난 점**
+
+- 지표 어댑터 둘(`prom-edge-writer-signals.ts`·`prom-state-mirror-signals.ts`)과 함수의 `config.ts`를 §6에 없이 더했다. 있는 `Prom…Signals` 꼴과 같다.
+- S3 쓰기는 SDK에 옵션 대신 만든 `Agent`를 준다. 이 SDK 판은 http의 Agent를 첫 요청 때 만들어, 함께 시작한 요청들이 저마다 다른 Agent를 얻으면 연결 수 한도가 듣지 않는다(Q-T72 ② 소켓 시험이 잡았다).
+- 정본이 정하지 않아 구현이 고른 값 [가정]: mode 함수의 예약 동시성 1, 함수 메모리 512MB, 함수 로그 보존 30일, 부딪친 뒤 다시 읽기 전에 쉬는 시간 최대 20ms, 함수 제한 시간 앞에 남기는 0.1초.
+- 저장된 값은 남는 칸이 있어도 읽는다. 새 판의 함수가 칸을 더한 뒤 되돌려도 큰 판을 덮지 않게 하려는 것이다.
+- `docs/devops.md` §4.4와 ADR-0456의 서명 모듈 '소유자 확인 대기'는 고치지 않았다(2026-12-14 승인됨, 기록 담당 몫).
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -361,4 +420,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T12:30+09:00 | 2026-12-14T12:41+09:00 |
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T12:43+09:00 | 2026-12-14T13:43+09:00 |
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T13:47+09:00 | 2026-12-14T13:48+09:00 |
-| impl | hot012-edge-adapters-impl | claude-opus-5-5 | 2026-12-14T13:50+09:00 | 진행 중 |
+| impl | hot012-edge-adapters-impl | claude-opus-5-5 | 2026-12-14T13:50+09:00 | 2026-12-14T15:47+09:00 |

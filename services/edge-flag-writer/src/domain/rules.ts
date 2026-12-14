@@ -68,7 +68,7 @@ const RULES: Record<Scope, ScopeRules> = {
   },
 };
 
-/** 저장소를 보지 않고 가를 수 있는 것을 모두 확인한다. 거절한 키는 규칙을 지킨 것만 돌려준다(로그에 남길 수 있는 글) */
+/** 저장소를 보지 않고 가를 수 있는 것을 모두 확인한다. 거절할 때 key는 키 규칙을 지킨 것만 싣는다(로그에 남겨도 되는 글) */
 export function checkRequest(scope: Scope, event: unknown, now: number): Checked {
   const reject = (reason: RejectReason, key: string | null = null): Checked => ({ ok: false, reason, key });
   const rules = RULES[scope];
