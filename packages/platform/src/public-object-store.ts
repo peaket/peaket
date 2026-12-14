@@ -20,11 +20,13 @@ export interface PublicObjectPut {
 export type PublicObjectFailure = 'timeout' | 'denied' | 'throttled' | 'error';
 
 export class PublicObjectStoreError extends Error {
+  /** @param detail HTTP 상태나 소켓 오류 코드(AWS 오류 글이 아니다) */
   constructor(
     readonly reason: PublicObjectFailure,
     key: string,
+    detail?: string,
   ) {
-    super(`공개 파일을 올리지 못했다(${reason}): ${key}`);
+    super(`공개 파일을 올리지 못했다(${detail ? `${reason}, ${detail}` : reason}): ${key}`);
     this.name = 'PublicObjectStoreError';
   }
 }
@@ -74,10 +76,10 @@ export function s3PublicObjectStore(o: S3PublicObjectStoreOptions): PublicObject
       if (!o.keyPattern.test(i.key) || i.key.split('/').includes('..')) throw new RangeError('공개 파일의 키가 정한 꼴이 아니다');
       const abort = new AbortController();
       let timer: NodeJS.Timeout | undefined;
-      const expired = new Promise<PublicObjectFailure>((resolve) => {
+      const expired = new Promise<Failure>((resolve) => {
         timer = setTimeout(() => {
           // 결과를 먼저 정한 뒤 보낸 요청과 줄 선 요청을 끊는다
-          resolve('timeout');
+          resolve({ reason: 'timeout' });
           abort.abort();
         }, o.deadlineMs);
       });
@@ -92,7 +94,7 @@ export function s3PublicObjectStore(o: S3PublicObjectStoreOptions): PublicObject
       const sent = client.send(command, { abortSignal: abort.signal }).then(() => undefined, failureOf);
       try {
         const failure = await Promise.race([sent, expired]);
-        if (failure) throw new PublicObjectStoreError(failure, i.key);
+        if (failure) throw new PublicObjectStoreError(failure.reason, i.key, failure.detail);
       } finally {
         clearTimeout(timer);
       }
@@ -101,12 +103,22 @@ export function s3PublicObjectStore(o: S3PublicObjectStoreOptions): PublicObject
   };
 }
 
-function failureOf(err: unknown): PublicObjectFailure {
-  const status = (err as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode;
-  if (status === 403) return 'denied';
-  if (status === 429 || status === 503) return 'throttled';
-  return 'error';
+interface Failure {
+  reason: PublicObjectFailure;
+  detail?: string;
 }
+
+function failureOf(err: unknown): Failure {
+  const { code, $metadata } = (err ?? {}) as { code?: unknown; $metadata?: { httpStatusCode?: number } };
+  const status = $metadata?.httpStatusCode;
+  if (status === undefined) return { reason: 'error', ...(typeof code === 'string' && SOCKET_CODE.test(code) ? { detail: code } : {}) };
+  const detail = `HTTP ${status}`;
+  if (status === 403) return { reason: 'denied', detail };
+  if (status === 429 || status === 503) return { reason: 'throttled', detail };
+  return { reason: 'error', detail };
+}
+/** ECONNRESET·ENOTFOUND 같은 Node 소켓 오류 코드 */
+const SOCKET_CODE = /^E[A-Z0-9_]{2,40}$/;
 
 const BUCKET_ENV = 'PEAKET_QUEUE_FILES_BUCKET';
 const ENDPOINT_ENV = 'PEAKET_QUEUE_FILES_S3_ENDPOINT';
