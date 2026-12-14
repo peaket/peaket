@@ -16,7 +16,7 @@
 
 1. 작업자가 다른 작업자와 같은 꼴로 `/ready`·`/livez`·`/metrics`를 내고 밀림 지표가 거기 있다.
 2. 차트 값·네트워크 정책·PodMonitor가 같은 이름표와 포트로 이어진다.
-3. 경보가 '계속 늘어남'만 잡고, 지표가 아예 없는 것은 다른 경보가 잡는다.
+3. 경보가 '계속 늘어남'만 잡고, 작업자가 긁히지 않거나 준비되지 않은 것은 다른 경보가 잡는다.
 
 비목표: 실제 배포(Argo CD 앱·환경 값·이미지 다이제스트), MSK 읽기 권한, 실제 ClickHouse Service·비밀(모두 ADR-0406의 T4), 다른 작업자 넷의 경보·`/livez`·PodMonitor, 새 지표 이름, 표본 적재·판정 동작.
 
@@ -57,15 +57,21 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
   for: 10m        # severity: sev3, kind: hygiene
 - alert: bot_sample_ingest_metrics_missing
   expr: |
-    max(kube_deployment_spec_replicas{deployment="ops-svc-bot-sample"}) > 0
-    unless on()
-    count(stream_consumer_lag_records{worker="ops-svc-bot-sample"})
+    max(kube_deployment_spec_replicas{deployment="ops-svc-bot-sample"})
+      > (sum(up{app="ops-svc-bot-sample"}) or vector(0))
+    or
+    max(kube_deployment_spec_replicas{deployment="ops-svc-bot-sample"})
+      > (max(kube_deployment_status_replicas_available{deployment="ops-svc-bot-sample"}) or vector(0))
   for: 10m        # severity: sev3, kind: hygiene
 ```
 
 - 허용 라벨: 식은 `topic`·`partition`만 남긴다(§8 허용, ADR-0450). `worker`를 `by`나 주석의 `$labels`에 쓰면 `alert-check`가 막는다(이 계획에서 사본으로 확인: 위 두 식은 끝 코드 0, `by (worker, …)`는 1). §8은 고치지 않는다.
 - 간격: 3분 창은 15초 긁기의 4배 이상, 해상도 30초는 묶음 평가 간격과 같다.
-- `absent()`를 쓰지 않는 까닭은 ADR-0450 결정 5와 같다(배포 전에 늘 울린다). 대신 Deployment가 있을 때만 본다. 작업자가 Kafka에 붙지 못하면 맡은 파티션이 없어 밀림 계열도 없으므로 이 경보가 그 경우까지 잡는다.
+- **지표 없음의 판단 근거(2026-12-14 고침)**: 처음 계획은 밀림 계열이 있는지를 봤다. 그런데 플랫폼은 파티션의 첫 레코드를 받은 뒤에야 그 계열을 만들어, 새 사건이 없는 건강한 작업자에게 울린다(시험 담당의 '계획 확인 필요 2'). 그래서 첫 레코드와 상관없이 늘 있는 두 지표를 본다.
+  - `up{app="ops-svc-bot-sample"}`: Prometheus가 긁는 대상마다 남기는 성공(1)·실패(0)다. '긁히지 않음'을 바로 말하고, `app` 이름표는 PodMonitor가 붙인다. 저장소의 기록 규칙도 같은 꼴(`up{app="<서비스>"}`)을 쓴다. 작업자가 내는 프로세스 지표를 새로 더하는 길은 고르지 않았다. 작업자 넷은 `Registry`에 프로세스 지표를 넣지 않고, 더해도 `up`보다 알려 주는 것이 없다.
+  - `kube_deployment_status_replicas_available`: 준비된 파드 수다. Kafka 구독을 마치지 못한 작업자는 긁히기는 하므로(`up` 1) `/ready` 503으로만 드러난다. 차트의 준비 프로브가 이 값을 만든다.
+  - 파드마다 맡은 파티션이 달라 하나만 빠져도 그 파티션들의 밀림을 잃는다. 그래서 0개인지가 아니라 복제 수보다 적은지를 본다. `or vector(0)`은 대상이 하나도 없을 때(계열 없음)도 0으로 견주게 한다.
+  - 모르는 밀림을 0으로 내는 길은 '밀리지 않음'이라는 거짓이 되므로 고르지 않는다. `absent()`는 배포 전에 늘 울려 쓰지 않는다(ADR-0450 결정 5와 같은 까닭). Deployment 계열이 없거나 복제가 0이면 견줄 값이 없거나 0이라 울리지 않는다.
 - 주석(`runbook_url` RB-34, `dashboard_url`)과 머리 주석을 새 판정으로 고친다.
 
 ## 손댈 파일(구현)
@@ -79,7 +85,7 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 | `F112M ①` 지표를 넘긴다 | `services/ops-svc/test/bot-sample-worker.test.ts`(새) | `botSampleWorkerOptions`가 받은 그 `Registry`를 그대로 넘기고, `worker` `ops-svc-bot-sample`, 그룹 `peaket.ops-svc-bot-sample.<환경>`, 토픽 둘, 묶음 5,000건·1초, `startAt: earliest`가 그대로다 |
 | `F112M ②` 관리 HTTP | 같은 파일(Fastify `inject`) | 시작 전 `/ready` 503·`/livez` 200, 준비 뒤 200, 종료 중 다시 503. `/metrics`가 200이고 플랫폼의 `BatchWorkerMetrics`로 넣은 `stream_consumer_lag_records{worker="ops-svc-bot-sample",topic=…,partition="3"} 42`가 본문에 있다. `/`·`/admin`과 `POST /metrics`는 404 |
 | `F112M ③` 긁기·정책·차트가 이어진다 | `deploy/platform/observability/test/scrape-stream-workers.test.mjs`(새, helm 렌더) | 값 파일을 렌더한 Deployment의 파드 이름표를 PodMonitor 고르개가 고르고, 포트 이름 `management`가 컨테이너 포트 9464이며, NetworkPolicy 들어옴은 관측 네임스페이스 → 9464 하나다. Service 0개. 간격 15초, `honorLabels` 없음. 다른 PodMonitor는 이 파드를 고르지 않는다. 시작 명령의 파일이 ops-svc 원본에 있고, 비밀 같은 이름이 `env`에 없다 |
-| `F112M ④` 규칙 모양 | `tools/ci/bot-review-alert.test.mjs`(고침) | 경보가 위 둘이고 식·`for: 10m`·sev3·hygiene·RB-34·대시보드가 정확하다. 식과 주석에 `by (worker`·`$labels.worker`·`absent(`가 없다. 규칙의 `worker` 값이 `bot-sample-worker.ts`의 상수와 같고, `deployment` 값이 배포 값의 `name`과 같다. 앞의 이름 겹침·자격 증명 검사는 남긴다 |
+| `F112M ④` 규칙 모양 | `tools/ci/bot-review-alert.test.mjs`(고침) | 경보가 위 둘이고 식·`for: 10m`·sev3·hygiene·RB-34·대시보드가 정확하다. 식과 주석에 `by (worker`·`$labels.worker`·`absent(`가 없다. '지표 없음' 식은 `stream_consumer_lag_records`를 읽지 않는다. 규칙의 `worker` 값이 `bot-sample-worker.ts`의 상수와 같고, `deployment`와 `app` 값이 배포 값의 `name`과 같다. 앞의 이름 겹침·자격 증명 검사는 남긴다 |
 | `F112M ⑤` 늘어남의 경계 | `deploy/platform/observability/test/bot-review.test.yaml`(새)과 실행기 `bot-review.test.mjs`(새, 선례 `reassess.test.mjs`) | 입력 15초·평가 30초. 아래 표 |
 | `F112M ⑥` 지표 없음의 경계 | 같은 파일 | 아래 표 |
 | `F112M ⑦` 실제 작업자 | `services/ops-svc/test-int/bot-sample-e2e.int.test.ts`(고침, Docker) | 빌드한 작업자를 `PEAKET_ADMIN_PORT`로 띄워 `/ready` 200 뒤 `/metrics`에 두 토픽 네 파티션의 밀림이 있고 다 읽은 뒤 모두 0이다. ClickHouse 비밀번호를 틀리게 준 동안 사건을 더 보내면 그 파티션 값이 커진다 |
@@ -100,11 +106,24 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 | 2분에 한 건씩 늘어남 | 발생 |
 | 다른 작업자(`worker="ops-rt"`)만 늘어남 | 발생 없음 |
 
-`F112M ⑥`: Deployment 복제 2·밀림 계열 없음이면 9분 30초 대기·10분 발생 / Deployment 계열 자체가 없음(배포 전)·복제 0·밀림 계열이 값 0으로 있음이면 발생 없음 / 있던 계열이 사라지면(stale) 사라진 때부터 10분 뒤 발생, 다시 나오면 꺼짐.
+`F112M ⑥`(2026-12-14 고침, 원하는 복제 수 2. 따로 적지 않으면 준비된 파드 2, 묶음 8개):
+
+| 입력 | 기대 |
+| --- | --- |
+| 이 작업자의 `up` 계열이 없음(`up{app="ops-svc"}` 1은 있음) | 9분 30초 대기, 10분 발생 |
+| `up`이 둘 다 0 | 10분 발생 |
+| `up`이 하나는 1, 하나는 0 | 10분 발생 |
+| `up`이 둘 다 1, 준비된 파드 0(Kafka 구독을 마치지 못함) | 10분 발생 |
+| `up`이 둘 다 1, 준비된 파드 2, **밀림 계열 없음**(첫 레코드 전의 건강한 작업자) | 20분까지 대기·발생 모두 없음 |
+| 이 작업자의 Deployment 계열이 없음(배포 전, `ops-svc`만 있음) | 없음 |
+| 원하는 복제 0, `up`·준비된 파드 0 | 없음 |
+| 10분에 두 파드의 `up`이 사라지고(stale) 25분에 다시 1 | 9분 30초까지 없음, 19분 30초 대기, 20분 발생, 25분 30초 꺼짐 |
 
 ### 틀린 구현(시험이 잡아야 하는 것)
 
-1. `registry`를 넘기지 않는다(①·⑦). 2. 전역 기본 레지스트리의 지표를 낸다(②). 3. `/livez`가 없다(②). 4. 구독 전에 준비를 켠다(②). 5. PodMonitor가 이름을 `ops-svc`로 고른다(③). 6. 파티션별 기울기를 `max`로 합쳐 본다(⑤의 번갈아 늘어남). 7. `delta(…[10m]) > 0`으로 처음과 끝만 본다(⑤의 6분 늘고 머묾). 8. `absent()`만 쓴다(⑥ 배포 전). 9. `unless`에 `on()`을 빠뜨려 늘 울린다(⑥ 계열 있음).
+1. `registry`를 넘기지 않는다(①·⑦). 2. 전역 기본 레지스트리의 지표를 낸다(②). 3. `/livez`가 없다(②). 4. 구독 전에 준비를 켠다(②). 5. PodMonitor가 이름을 `ops-svc`로 고른다(③). 6. 파티션별 기울기를 `max`로 합쳐 본다(⑤의 번갈아 늘어남). 7. `delta(…[10m]) > 0`으로 처음과 끝만 본다(⑤의 6분 늘고 머묾). 8. `absent()`만 쓴다(⑥ 배포 전). 9. 밀림 계열이 있는지로 '지표 없음'을 판단한다(⑥ 첫 레코드 전의 건강한 작업자). 10. `or vector(0)`을 빠뜨려 긁는 대상이 하나도 없을 때 울리지 않는다(⑥ 첫 줄).
+
+처음에 9로 적었던 '`unless`에서 `on()`을 빠뜨리면 늘 울린다'는 사실이 아니었다. `max(…)`와 `count(…)`는 둘 다 라벨이 없어 `on()`이 있으나 없으나 결과가 같다. 그 식은 이제 쓰지 않는다.
 
 - 기준 트리에서 실패해야 할 것: ①~④·⑥은 파일이나 식이 없어, ⑤는 옛 식이 머묾·줄어듦에서 울려, `F0410P ③`은 숫자가 달라 실패한다.
 - `F112M ⑤·⑥`은 promtool(`PEAKET_PROMTOOL`이나 Docker 이미지)이, ⑦은 Docker가 필요하다. 못 돌리면 통과로 적지 않는다.
@@ -122,7 +141,9 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 
 - **실제로 긁히는지는 아직 증명하지 못한다.** PodMonitor 적용은 INF-020, 작업자 배포·MSK 권한·비밀은 T4다. 그때까지 두 경보는 잠복한다.
 - 작업자 넷의 관리 HTTP에 `/livez`가 없어, 공용 차트로 띄우면 생존 프로브가 404로 되풀이 실패한다. 이 묶음 밖이므로 정리 목록에 올린다.
-- 밀림이 꽤 쌓인 채 머물면(생산이 멈춤) 이 경보는 울리지 않는다. 정본이 늘어남만 보기 때문이다. 삽입 재시도 5분·재시작 3회 신호의 규칙은 아직 이 작업자에 없다.
+- 늘어남 경보는 `rt-pulse`가 돈다는 조건에 기댄다(정본 §5). `rt-pulse`는 코드(`services/rt-pulse`)만 있고 배포 단위가 없다. 작업자보다 먼저 띄우는 일을 정리 목록에 적었다.
+- 준비된 뒤에 Kafka와 끊기면 `/ready`는 200 그대로이고 밀림은 마지막 값에 머물 수 있어, 두 경보 모두 놓칠 수 있다.
+- 밀린 채 머물면 이 경보는 울리지 않는다. 정본이 늘어남만 보기 때문이다. 삽입 재시도 5분·재시작 3회 신호의 규칙은 아직 이 작업자에 없다.
 - `ops-svc-secrets`를 통째로 받으므로 작업자가 쓰지 않는 ops DB 주소도 환경에 든다. 배포 전에(T4) 전용 Secret으로 나눌지 정한다.
 
 ## 실패 확인
@@ -157,6 +178,24 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 - 그래서 두 한계는 모두 '`rt-pulse`가 돈다'에 기댄다. observability §5의 '지표 없음이 함께 본다'보다 이 조건을 적는 편이 정확하다(정본 고침은 계획 담당 몫).
 - 쓰기가 막혔는데 새 레코드가 없으면 밀림은 0이다(밀림은 '다음에 읽을 오프셋'까지라 받아 놓고 쓰지 못한 묶음을 세지 않는다). 이것은 삽입 재시도 5분 신호의 몫이고, 그 규칙은 아직 이 작업자에 없다('남은 위험' 그대로).
 
+## 계획 확인 필요에 대한 답(2026-12-14, 계획 담당)
+
+1. 틀린 구현 9는 설명이 틀렸다. 위 '틀린 구현'에서 고쳤다.
+2. 건강한 작업자에게 울리는 문제는 맞다. 판단 근거를 `up`과 준비된 파드 수로 바꿨다(위 '경보'). 정본 §5와 bot-defense §15도 고쳤다.
+3. 한계가 `rt-pulse`에 기댄다는 의견을 받아 정본 §5에 적고, 배포 단위가 없다는 사실은 `docs/lanes/lane6-cleanup.md`에 적었다.
+
+위 '실패 확인'의 ⑥ 결과는 옛 식의 것이다. 시험 담당이 ④·⑥을 고치고 다시 확인한다.
+
+**시험 담당이 고칠 것**
+
+| 파일 | 고칠 것 |
+| --- | --- |
+| `tools/ci/bot-review-alert.test.mjs` | `BOT080-T1 ① F112M ④`의 둘째 식을 위 '경보'의 식으로(한 줄로 편 글자), 시험 이름의 '10분 지표 없음'은 '10분 긁히지 않거나 준비되지 않음'으로. `F112M ④ 규칙이 읽는 …`에 `app` 값 = 배포 값 `name`, 둘째 식에 `stream_consumer_lag_records`가 없음을 더한다. 머리 주석의 '밀림 지표가 10분 없음'도 고친다 |
+| `deploy/platform/observability/test/bot-review.test.yaml` | `F112M ⑥` 묶음 다섯을 위 표의 여덟으로. 옛 '밀림이 0이어도 지표가 있으면'은 '첫 레코드 전의 건강한 작업자'로 바뀐다 |
+| `deploy/platform/observability/test/bot-review.test.mjs` | `F112M ⑥` 이름을 '작업자가 복제 수만큼 긁히지 않거나 준비되지 않은 채 10분이면 울리고, 밀림 지표가 없는 것만으로는 울리지 않는다'로, 묶음 수 5 → 8 |
+
+`F112M ①·②·③·⑤·⑦`과 `F0410P ③`(경보 142·시험 파일 15)은 그대로다. `up{app=…}`이 기대는 `app` 이름표 옮기기는 `F112M ③`이 이미 본다.
+
 ## 시험 이의
 
 (구현 담당이 적는다. 없으면 비운다.)
@@ -171,3 +210,4 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 | --- | --- | --- | --- | --- |
 | plan | f11-2-bot-sample-metrics-plan | claude-opus-5-5 | 2026-12-14T14:33+09:00 | 2026-12-14T14:42+09:00 |
 | test | f11-2-bot-sample-metrics-test | claude-opus-5-5 | 2026-12-14T15:20+09:00 | 2026-12-14T16:12+09:00 |
+| plan | f11-2-bot-sample-metrics-plan | claude-opus-5-5 | 2026-12-14T16:14+09:00 | 2026-12-14T16:24+09:00 |

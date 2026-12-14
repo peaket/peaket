@@ -187,3 +187,6 @@
 - 2026-12-14 통합(R-1033) INT-02(중간): `deploy/platform/observability/alerts/bot-review.yaml`의 `bot_sample_ingest_lag_high`는 밀림이 0보다 큰 채 10분이면 울리지만, 정본 `docs/observability.md` §5와 `docs/streaming.md` §14는 '10분 동안 계속 늘어남'이다. 둘 가운데 하나를 맞춘다(BOT-080).
 - 2026-12-14 통합(R-1033) INT-03(낮음): `tools/web-checks/scanner-k10/*.test.mjs`(51개)와 `scanner-t1`은 `tools/web-checks`의 `test` 스크립트와 CI 어디에도 걸려 있지 않아 손으로만 돈다.
 - 2026-12-14 통합(R-1033) INT-04(낮음): `docs/perf-ledger/runs/`의 2026-12-11 실행 폴더들이 `docs/perf-ledger.md` 표에 없다. 표를 다시 만들 때 `2026-12-11-f081-lab-net-r1`을 FE-T10 통과로 싣지 않는다(그 폴더 README).
+- 2026-12-14 F-11-2-bot-sample-metrics 계획(중간, T4 배포 전): 심장 박동 `rt-pulse`는 코드(`services/rt-pulse`)만 있고 배포 단위(`deploy/workloads/`)가 없다. 스트림 작업자의 '계속 늘어남' 경보는 `rt-pulse`가 돈다는 조건에 기대므로(`docs/observability.md` §5), 작업자보다 먼저 띄운다.
+- 2026-12-14 F-11-2-bot-sample-metrics 계획(중간, T4 배포 전): 스트림 작업자 넷(ops-rt·analytics-ingest·inv-ingest·trust-reassess)의 관리 HTTP에 `/livez`가 없다. 공용 차트의 생존·시작 프로브가 `/livez`를 불러, 그대로 띄우면 404로 되풀이 재시작한다.
+- 2026-12-14 F-11-2-bot-sample-metrics 계획(낮음): `docs/streaming.md` §2.7은 맡은 파티션마다 5초마다 밀림을 고친다고 적지만, 플랫폼 실행기(`packages/platform/src/stream-worker.ts`)는 첫 레코드를 받은 파티션만 고친다. 배정만 받고 아직 받지 못한 파티션의 밀림은 지표에 없다.
