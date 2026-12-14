@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 125 | 43 | 7 | 0 | 4 | 1 | 0 | 0 | 16 | 196 |
+| A | 145 | 42 | 7 | 0 | 4 | 1 | 0 | 0 | 16 | 215 |
 | B | 37 | 15 | 0 | 0 | 0 | 3 | 0 | 2 | 2 | 59 |
-| 합계 | 162 | 58 | 7 | 0 | 4 | 4 | 0 | 2 | 18 | 255 |
+| 합계 | 182 | 57 | 7 | 0 | 4 | 4 | 0 | 2 | 18 | 274 |
 
 ## docs/features/queue-admission.md
 
@@ -167,13 +167,13 @@
 | Q-T62 | ② | 우선 구매 입장(추천 적용 2026-10-31, ADR-0171… | ② 모두 같은 404 `priority-grant-not-found` | 자동 시험 | A | 시험: services/queue-svc/test/priority-grant.test.ts |
 | Q-T62 | ③ | 우선 구매 입장(추천 적용 2026-10-31, ADR-0171… | ③ 모두 같은 404 `priority-grant-not-found` | 자동 시험 | A | 시험: services/queue-svc/test/priority-grant.test.ts |
 | Q-T62 | ④ | 우선 구매 입장(추천 적용 2026-10-31, ADR-0171… | ④ 모두 같은 404 `priority-grant-not-found` | 자동 시험 | A | 시험: services/queue-svc/test/priority-grant.test.ts |
-| Q-T63 | ① | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ① 엣지 켬이 `notice`의 `SOLD_OUT` 쓰기보다 먼저다(Q-T54 ①의 차례) | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags.test.ts |
-| Q-T63 | ② | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ② 끔이 판 번호와 함께 남는다(판매 종료도 끔) | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags.test.ts |
-| Q-T63 | ③ | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ③ 저장된 판보다 작은 판은 엣지를 바꾸지 않고, `notice`의 지금 판으로 되돌린다. 같은 판의 다시 내기는 60초 [가정] 안에는 다시 쓰지 않는다… | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags.test.ts, services/queue-svc/test/sale-state-cases.ts |
-| Q-T63 | ④ | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ④ 실패해도 던지지 않고 `notice`는 쓴다. 맞추지 못한 회차 수가 1이고(`want`), 다시 받은 사건이나 다시 맞추기(다른 파드로 넘어간 회차… | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags.test.ts, services/queue-svc/test/sale-state-cases.ts |
-| Q-T63 | ⑤ | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ⑤ `sale:{회차 ID}` 키만 쓴다 | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags.test.ts |
+| Q-T63 | ① | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ① 엣지 켬이 `notice`의 `SOLD_OUT` 쓰기보다 먼저다(Q-T54 ①의 차례) | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags-cases.ts |
+| Q-T63 | ② | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ② 끔이 판 번호와 함께 남는다(판매 종료도 끔) | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags-cases.ts |
+| Q-T63 | ③ | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ③ 저장된 판보다 작은 판은 엣지를 바꾸지 않고, `notice`의 지금 판으로 되돌린다. 같은 판의 다시 내기는 60초 [가정] 안에는 다시 쓰지 않는다… | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags-cases.ts, services/queue-svc/test/sale-state-cases.ts |
+| Q-T63 | ④ | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ④ 실패해도 던지지 않고 `notice`는 쓴다. 맞추지 못한 회차 수가 1이고(`want`), 다시 받은 사건이나 다시 맞추기(다른 파드로 넘어간 회차… | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags-cases.ts, services/queue-svc/test/sale-state-cases.ts |
+| Q-T63 | ⑤ | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ⑤ `sale:{회차 ID}` 키만 쓴다 | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags-cases.ts |
 | Q-T63 | ⑥ | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ⑥ 켠 동안은 엣지를 쓰지 않고(손으로 바꾼 값을 되돌리지 않음) 셈이 0이며, 끈 뒤에는 다시 맞춘다. 공백·대소문자를 무시하고 off·false·0은 멈춤… | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags.test.ts |
-| Q-T63 | ⑦ | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ⑦ 옛 판 쓰기가 늦게 끝나도 새 판의 맞추지 못한 기록이 남고, 옛 판 쓰기의 '저장된 판이 더 큼'을 앞선 회차로 세지 않는다. 뒤 회차도 다음 주기에… | ID만 | A | 시험: services/queue-svc/test/edge-sale-flags.test.ts, services/queue-svc/test/sale-state-cases.ts |
+| Q-T63 | ⑦ | 엣지 매진 표시 켜고 끄기(추천 적용 2026-11-06… | ⑦ 옛 판 쓰기가 늦게 끝나도 새 판의 맞추지 못한 기록이 남고, 옛 판 쓰기의 '저장된 판이 더 큼'을 앞선 회차로 세지 않는다. 뒤 회차도 다음 주기에… | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags-cases.ts |
 | Q-T64 | ① | 대기 상태 파일의 좌석 수 칸(추천 적용 2026-11-06… | ① 지금 판 이상이고 셈 시각이 더 늦은 셈만 쓰고, 옛 판의 셈과 5초 [가정] 넘게 앞선 셈은 쓰지 않는다. 셈 칸의 모양만 틀린 사건은 셈 칸만 버리고… | 자동 시험 | A | 시험: services/queue-svc/test-int/sale-state.int.test.ts, services/queue-svc/test/sale-state-cases.ts 외 1곳 |
 | Q-T64 | ② | 대기 상태 파일의 좌석 수 칸(추천 적용 2026-11-06… | ② 30초 안이고 5초 넘게 앞서지 않으면 `remainingSeats`와 `avgTicketsPerOrder`를 함께 싣고 아니면 둘 다 뺀다 | 자동 시험 | A | 시험: services/queue-svc/test-int/sale-state.int.test.ts, services/queue-svc/test/state-files.test.ts |
 | Q-T64 | ③ | 대기 상태 파일의 좌석 수 칸(추천 적용 2026-11-06… | ③ 기본값 2 [가정]를 싣는다 | 자동 시험 | A | 시험: services/queue-svc/test/state-files.test.ts |
@@ -208,6 +208,25 @@
 | Q-T69 | ③ | 입장 토큰 공개키 묶음과 키 교체(추천 적용, 2026-11-19… | ③ 실패·시간 초과·빈 묶음·틀린 묶음이면 마지막으로 받은 키로 계속 확인하고 30초 뒤에 다시 읽는다. 끝 시각이 지난 옛 키는 마지막 묶음에 남아 있어도… | 자동 시험 | A | 시험: services/purchase-svc/test-int/start-admission-jwks.int.test.ts, services/purchase-svc/test/admission-jwks-loader.te… |
 | Q-T69 | ④ | 입장 토큰 공개키 묶음과 키 교체(추천 적용, 2026-11-19… | ④ 503 `dependency-unavailable`이고 구매 세션을 열지 않는다(jti를 쓰지 않는다) | 자동 시험 | A | 시험: deploy/workloads/test/workloads.test.mjs, services/purchase-svc/test-int/start-admission-jwks.int.test.ts 외 3곳 |
 | Q-T69 | ⑤ | 입장 토큰 공개키 묶음과 키 교체(추천 적용, 2026-11-19… | ⑤ 다시 읽기는 30초에 한 번이고 동시에 온 요청은 한 번만 읽는다 | 자동 시험 | A | 시험: services/purchase-svc/test/admission-jwks-loader.test.ts |
+| Q-T71 | ① | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ① `sale:{회차 ID}`에 세 칸 값이 남고, 그 값을 읽은 엣지 진입 함수가 410을 낸다. 저장소 요청은 여러 리전용 서명과 판 표시 조건을 싣는다 | 자동 시험 | A | 시험: services/queue-svc/test/edge-writer.test.ts |
+| Q-T71 | ② | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ② 작은 판은 쓰지 않고 '저장된 판이 더 큼', 같은 판·같은 값은 쓰지 않고 성공, 같은 판·다른 값과 큰 판은 쓴다. 늦게 도착한 옛 호출이 새 판을 덮지… | 자동 시험 | A | 시험: services/edge-flag-writer/test/write-edge-flag.test.ts, services/queue-svc/test/edge-writer.test.ts |
+| Q-T71 | ③ | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ③ 처음부터 다시 읽고, 3번 [가정]까지 다시 써서 성공한다. 끼어든 판이 더 크면 쓰지 않는다. 4번째도 부딪치면 실패이고 저장소는 끼어든 값 그대로다 | 자동 시험 | A | 시험: services/edge-flag-writer/test/write-edge-flag.test.ts |
+| Q-T71 | ④ | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ④ 저장소를 부르지 않거나(키·꼴·만료) 쓰지 않고(증가 폭) 까닭과 함께 거절한다 | 자동 시험 | A | 시험: services/edge-flag-writer/test/rules.test.ts |
+| Q-T71 | ⑤ | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ⑤ 키가 지워진다. 한쪽만 만료됐으면 지우지 않는다 | 자동 시험 | A | 시험: services/edge-flag-writer/test/write-edge-flag.test.ts |
+| Q-T71 | ⑥ | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ⑥ 마감 안에 실패로 끝나고 다시 부르지 않으며 까닭별로 세어진다. 판매 상태(`notice`)는 쓰인다 | 자동 시험 | A | 시험: services/edge-flag-writer/test/write-edge-flag.test.ts, services/queue-svc/test/edge-writer.test.ts |
+| Q-T71 | ⑦ | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ⑦ 없으면 엣지 없이 돌고, 별칭이 없거나 꼴이 틀리거나 흉내 주소가 local·ci 밖이면 시작이 실패한다 | 자동 시험 | A | 시험: services/edge-flag-writer/test/handler-config.test.ts, services/edge-flag-writer/test/lambda.test.ts 외 2곳 |
+| Q-T71 | ⑧ | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ⑧ 부르는 쪽에는 함수 하나의 호출 권한뿐이고, 함수 역할에는 저장소 하나의 네 동작뿐이며, 파일 버킷에는 정한 접두사의 쓰기뿐이다 | 자동 시험 | A | 시험: tools/ci/edge-flag-writer.test.mjs |
+| Q-T71 | ⑨ | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ⑨ AWS 오류 글·서명 키 이름·거절한 키 글이 없다 | 자동 시험 | A | 시험: services/edge-flag-writer/test/write-edge-flag.test.ts, services/queue-svc/test/edge-writer.test.ts |
+| Q-T71 | ⑩ | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ⑩ Q-T63의 판정과 같다 | 자동 시험 | A | 시험: services/queue-svc/test/edge-writer.test.ts |
+| Q-T71 | ⑪ | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ⑪ 끔 미맞춤·앞선 회차는 1분 [가정] 넘게 이어지면 SEV2, 켬 미맞춤은 SEV3이고 1분 안에 풀리면 울리지 않는다 | 자동 시험 | A | 시험: deploy/platform/observability/test/edge-flag.test.mjs |
+| Q-T71 | ⑫ | 엣지 쓰기 함수와 어댑터(추천 적용 2026-12-14, HOT-012… | ⑫ 다른 회차의 끔은 사건을 받은 그때 써진다. 거절된 같은 값은 60초 [가정]에 한 번만 다시 보내고 까닭이 경고에 남으며, 새 판은 바로 보낸다. 먼… | 자동 시험 | A | 시험: services/queue-svc/test/edge-sale-flags-cases.ts, services/queue-svc/test/edge-sale-flags.test.ts 외 1곳 |
+| Q-T72 | ① | 대기열 공개 파일의 S3 쓰기(추천 적용 2026-12-14… | ① 정한 키에 본문·`Content-Type`·`Cache-Control`이 그대로이고, 임박 구간 사본에만 `Expires`가 있다 | 자동 시험 | A | 시험: packages/platform/test-int/public-object-store.int.test.ts, packages/platform/test/public-object-store.test.ts 외 3곳 |
+| Q-T72 | ② | 대기열 공개 파일의 S3 쓰기(추천 적용 2026-12-14… | ② 결과 파일은 5초 [가정], 사본은 2초 [가정] 안에 실패로 끝난다 | 자동 시험 | A | 시험: packages/platform/test/public-object-store.test.ts, services/admission-ctrl/test/result-files.test.ts 외 1곳 |
+| Q-T72 | ③ | 대기열 공개 파일의 S3 쓰기(추천 적용 2026-12-14… | ③ 결과 파일은 3번 [가정]까지 시도해 성공하고, 사본은 한 번만 시도한다 | 자동 시험 | A | 시험: packages/platform/test/public-object-store.test.ts, services/queue-svc/test-int/start-edge-writer.int.test.ts |
+| Q-T72 | ④ | 대기열 공개 파일의 S3 쓰기(추천 적용 2026-12-14… | ④ 던져서 게시 표시를 쓰지 않고, 다시 쓰면 4,096개가 모두 있고 바이트가 같다 | 자동 시험 | A | 시험: services/admission-ctrl/test-int/result-objects.int.test.ts, services/admission-ctrl/test/result-files.test.ts |
+| Q-T72 | ⑤ | 대기열 공개 파일의 S3 쓰기(추천 적용 2026-12-14… | ⑤ 버킷이 없으면 지금 동작, 둘 다 있으면 버킷, 흉내 주소가 local·ci 밖이면 시작 실패 | 자동 시험 | A | 시험: packages/platform/test/public-object-store.test.ts, services/admission-ctrl/test-int/start-result-files.int.test.ts… |
+| Q-T72 | ⑥ | 대기열 공개 파일의 S3 쓰기(추천 적용 2026-12-14… | ⑥ 요청을 보내기 전에 던진다 | 자동 시험 | A | 시험: packages/platform/test/public-object-store.test.ts |
+| Q-T72 | ⑦ | 대기열 공개 파일의 S3 쓰기(추천 적용 2026-12-14… | ⑦ 파일 생성은 이어지고 `queue_state_mirror_failures_total`이 는다 | 자동 시험 | A | 시험: services/queue-svc/test-int/start-edge-writer.int.test.ts, services/queue-svc/test/state-mirror-wiring.test.ts |
 
 ## docs/security/asvs/queue-admission.md
 
@@ -264,7 +283,7 @@
 | v5.0.0-12.3.4 | — | L2 | 내부 서비스 사이 TLS는 신뢰한 인증서를 쓰고, 내부 발급·자체 서명 인증서를 쓰면 받는 서비스가 지정한 내부 CA와 지정한 자체 서명 인증서만 신뢰하게 한다. | 다른 단계 | B | 운영 확인 · 구현 위치가 '(운영 설계만)'이다 |
 | v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | ID만 | B | 다른 곳 시험: data/tests_int/test_analytics_access.py, deploy/workloads/test/evidence-store.test.mjs 외 39곳 (영역:… |
 | v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | 자동 시험 | B | 시험: services/queue-svc/test/first-visit-cookie.test.ts |
-| v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | 자동 시험 | B | 시험: services/admission-ctrl/test/kms-seed-opener.test.ts, services/admission-ctrl/test/seed-reveal.test.ts 외 5곳 |
+| v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | 자동 시험 | B | 시험: services/admission-ctrl/test/kms-seed-opener.test.ts, services/admission-ctrl/test/seed-reveal.test.ts 외 7곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/admission-ctrl/test/admission-leader.test.ts, services/admission-ctrl/test/aimd.test.ts 외 16곳 |
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: services/admission-ctrl/test-int/batch-store.int.test.ts, services/admission-ctrl/test-int/f027-runbook-kms-anchor.i… |
 | v5.0.0-14.3.1 | — | L1 | 클라이언트나 세션이 끝나면 브라우저 DOM 같은 클라이언트 저장소에서 인증 뒤 받은 데이터를 지우고, 서버에 연결되지 않을 때도 클라이언트가 스스로 지울 수… | 자동 시험 | B | 시험: apps/web/queue-room/test/logout.test.mjs, apps/web/src/features/session-cleanup/routine.test.mjs 외 2곳 |

@@ -4,8 +4,8 @@
 
 ## 완성 판정
 
-- 항목 4418개: 시험 시나리오(세부 단위) 2377, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
-- 빈칸 330, ID만 961: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 항목 4437개: 시험 시나리오(세부 단위) 2396, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
+- 빈칸 330, ID만 960: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 15(모두 사유가 있다): 완료로 세지 않고 따로 센다
 - 다시 볼 notes 20: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
@@ -14,10 +14,10 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 811 | 82 | 23 | 2 | 11 | 18 | 1 | 0 | 27 | 975 |
+| A | 831 | 81 | 23 | 2 | 11 | 18 | 1 | 0 | 27 | 994 |
 | B | 1914 | 879 | 30 | 3 | 4 | 63 | 1 | 245 | 302 | 3441 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2725 | 961 | 53 | 6 | 15 | 81 | 2 | 245 | 330 | 4418 |
+| 합계 | 2745 | 960 | 53 | 6 | 15 | 81 | 2 | 245 | 330 | 4437 |
 
 ## 분야별 상태
 
@@ -37,7 +37,7 @@
 | offline-gate | B | 150 | 96 | 2 | 0 | 0 | 2 | 0 | 19 | 33 | 302 |
 | payment | A | 174 | 24 | 5 | 0 | 3 | 8 | 0 | 0 | 0 | 214 |
 | payment | B | 60 | 0 | 0 | 0 | 0 | 29 | 0 | 0 | 0 | 89 |
-| queue-admission | A | 125 | 43 | 7 | 0 | 4 | 1 | 0 | 0 | 16 | 196 |
+| queue-admission | A | 145 | 42 | 7 | 0 | 4 | 1 | 0 | 0 | 16 | 215 |
 | queue-admission | B | 37 | 15 | 0 | 0 | 0 | 3 | 0 | 2 | 2 | 59 |
 | requirements | A | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | requirements | B | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 8 | 11 |
@@ -56,7 +56,7 @@
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 120 | 4 | 12 | 1 | 2 | 0 | 0 | 0 | 30 | 169 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2725 | 961 | 53 | 6 | 15 | 81 | 2 | 245 | 330 | 4418 |
+| 합계 |  | 2745 | 960 | 53 | 6 | 15 | 81 | 2 | 245 | 330 | 4437 |
 
 ## 다시 볼 notes
 
@@ -110,7 +110,7 @@
 - I-T51 ①: tools/poc/login-compare/login-compare.test.mjs
 - I-T51 ⑥: tools/poc/login-compare/login-compare.test.mjs
 - N-T29 ⑩: apps/console-host/src/pages/cs-inbox/model/deliveries.test.mjs, services/ops-svc/test/notification-deliveries.http.test.ts
-- N-T29 ⑪: services/ops-svc/test/http-core-notification-deliveries.test.ts
+- N-T29 ⑪: services/ops-svc/test-int/notification-deliveries-core.int.test.ts, services/ops-svc/test/http-core-notification-deliveries.test.ts
 - N-T29 ⑫: services/core-svc/test/notify-cs-case-queue.test.ts
 - N-T29 ⑬: services/core-svc/test/notify-cs-case-queue.test.ts
 - N-T29 ⑭: services/core-svc/test-int/notify-cs-case-queue.int.test.ts, services/core-svc/test/notify-cs-case-queue.test.ts
@@ -191,7 +191,7 @@
 - docs/features/identity.md:819: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:958: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:959: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/queue-admission.md:719: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/queue-admission.md:729: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/seat-hold.md:599: S-T30 시나리오 칸의 ①②③④이 판정 칸에 없어 세부로 세지 않는다
 - docs/frontend.md:1687: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
 - docs/frontend.md:1692: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
@@ -203,8 +203,8 @@
 - docs/security/authz-matrix.md:373: AZ-T18 ⑤가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
 - docs/security/authz-matrix.md:373: AZ-T18 ⑥가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
 - docs/security/authz-matrix.md:373: AZ-T18 ⑦가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
-- docs/verification.md:671: V-T32 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
-- docs/verification.md:678: V-T48 시나리오 칸의 ③이 판정 칸에 없어 세부로 세지 않는다
+- docs/verification.md:672: V-T32 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
+- docs/verification.md:679: V-T48 시나리오 칸의 ③이 판정 칸에 없어 세부로 세지 않는다
 
 ## 이 도구의 한계
 
