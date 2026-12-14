@@ -677,13 +677,14 @@ test('I-T34 ③ 데모 identity 값은 Outbox 릴레이를 켠다', () => {
   const coreSecrets = demoSecretsOf().filter((s) => s.metadata.namespace === 'core');
   const refs = [values.secretEnvFrom, relay.secretEnvFrom].filter((r) => typeof r === 'string' && r !== '');
   for (const ref of refs) assert.ok(coreSecrets.some((s) => s.metadata.name === ref), `릴레이가 받는 Secret ${ref}를 데모가 만들지 않는다`);
-  // 릴레이가 시작에 요구하는 주소 셋(packages/platform relay-process loadOutboxRelayProcessConfig)이 값이나 그 Secret에 있다. PEAKET_POD는 차트가 준다
+  // 릴레이가 시작에 요구하는 주소 넷(packages/platform relay-process loadOutboxRelayProcessConfig의 셋, identity 정비 일이 쓰는 서비스 역할 DB
+  // PEAKET_DATABASE_URL, docs/data.md §2 '정비 역할이 도는 일과 권한')이 값이나 그 Secret에 있다. PEAKET_POD는 차트가 준다
   const provided = new Map([
     ...Object.entries(values.env ?? {}),
     ...Object.entries(relay.env ?? {}),
     ...refs.flatMap((ref) => Object.entries(coreSecrets.find((s) => s.metadata.name === ref)?.stringData ?? {})),
   ]);
-  for (const name of ['PEAKET_OUTBOX_DATABASE_URL', 'PEAKET_MAINTENANCE_DATABASE_URL', 'PEAKET_KAFKA_BROKERS']) {
+  for (const name of ['PEAKET_OUTBOX_DATABASE_URL', 'PEAKET_MAINTENANCE_DATABASE_URL', 'PEAKET_KAFKA_BROKERS', 'PEAKET_DATABASE_URL']) {
     const v = provided.get(name);
     assert.ok(typeof v === 'string' && v.trim() !== '', `데모 identity 릴레이에 ${name}가 없다`);
   }

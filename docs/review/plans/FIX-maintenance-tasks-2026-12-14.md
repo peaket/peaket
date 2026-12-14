@@ -162,7 +162,59 @@
 
 ## 실패 확인
 
-시험 담당이 적는다.
+시험 담당, 2026-12-14. 기준은 커밋 `f6a857d26`이고 제품 코드·`db/roles.sql`·마이그레이션은 바꾸지 않았다. 무대의 정비 로그인은 주인도 슈퍼유저도 아니다(시험마다 `loginFacts`를 먼저 단언한다).
+
+**지금 실제로 실패하는 일**(시험이 일마다 SQLSTATE를 함께 낸다)
+
+| 서비스 | 실패한 일 |
+| --- | --- |
+| core | `idempotency-records-delete`·`stat-snapshot` 42501 |
+| identity | **자기 일 17개 모두 42501**(`verification-record-purge`·`withdrawal-finish`·`refresh-hash-expired` 포함), 공용 셋 42P01 |
+| ops | `ops_alert_record-retention` 42501. 멱등 기록·보류 행 지우기는 목록에 없어 돌지 않는다 |
+| payment | `webhook-receipts-delete` 42501 |
+| purchase | `idempotency-records-delete` 42P01, `stat-snapshot`·`order-history-check` 42501 |
+| ticket | 공용 셋 42P01 |
+
+identity 줄은 `identityRelayMaintenanceTasks`가 없어 ②가 '구현 없음'으로 실패하므로, 지금 `relay.ts`의 조립을 그대로 옮긴 임시 함수를 넣어 본 것이다. ⑧은 손대지 않은 `relay.ts`에서도 일 20개가 모두 정비 연결을 쓰는 것을 보인다.
+
+| 시험 | 지금 실패/전체 | 임시 고침 |
+| --- | --- | --- |
+| `test-int/maintenance-round.int.test.ts`(Docker, ①~⑥) | core 2/2, identity 1/2, ops 1/1, payment 1/1, purchase 1/1, ticket 1/1 | 모두 통과 |
+| core `idempotency-rls.int`·`migrate-hooks.int`(Docker) | 4/15(AZ-T17 ⑧, BAS-060 ②·④-a·④-b) | 15/15 |
+| identity `test/relay-maintenance-wiring.test.ts`(⑧) | 2/2 | 2/2 |
+| platform `test/maintenance.test.ts`(⑦, HOT153 '미룬 일') | 2/15 | 15/15 |
+| ops `test/alert-record-retention.test.ts`(⑨) | 1/7 | 7/7 |
+| `deploy/workloads/test`·`tools/local/demo-objects.test.mjs` | 1/49(릴레이 Secret 안내) | 49/49 |
+
+- **지금도 통과하는 새 단언**: identity 정비 로그인이 계정·세션·본인확인 표를 읽지 못한다(권한을 늘리는 고침을 막는다), 데모 `demo-identity` Secret에 `PEAKET_DATABASE_URL`이 있다(이미 있다).
+- **임시 고침에서 더 돌린 것**: identity 단위 860/860, ticket 613/613, purchase 4,813/4,813, 여섯 서비스 타입 검사, `tools/ci`의 migration-check·partition-functions·f09-2-t3 48/48. payment 단위는 3,750 통과·2 실패이고 둘은 앞 묶음이 이미 올린 이의다(`payment-schema.test.ts`가 0043을 모름, F-09-2-maintenance-functions '시험 이의' 1). ops·core·platform 단위 전체와 `tools/ci` 전체는 돌리지 않았다.
+
+**임시 고침에 넣어 본 틀린 구현**(모두 실패했다)
+
+| 틀린 구현 | 걸린 시험 |
+| --- | --- |
+| core 정책을 빠뜨림 | ① 둘, AZ-T17 ⑧ |
+| 정책 식이 `true`·12시간·48시간, 멱등 기록 표 전체 `SELECT` | ① 직접 읽기, AZ-T17 ⑧ |
+| `stat_snapshot`의 `INSERT`만 줌(core, purchase) | ①, ⑤ |
+| 주문 표·웹훅 표 전체 `SELECT` | ⑤, ④ |
+| purchase의 멱등 일을 지움 | ⑤, F092F ⑥ |
+| ops에서 실패하는 경보 일을 뺌 / `stat-snapshot`까지 켬 | ③ / ③⑨ |
+| identity 업무 일에 정비 연결을 넘김 | ②⑧ |
+| `relay.ts`가 정비 연결을 서비스 연결로 넘김, Outbox 일까지 서비스 연결로 돎, 주소가 없으면 정비 주소로 대신함 | ⑧ |
+| 본인확인 기록 파기를 목록에서 뺌 / 정비 역할에 그 표의 권한을 줌 | ② |
+| 마지막 성공 시각도 0, 실패했을 때만 0, 처음 깨어날 때 0 | ⑦ |
+| 데모 Secret에서 `PEAKET_DATABASE_URL`을 뺌 | I-T34 ③ |
+
+**시험이 정한 것**(계획보다 좁히거나 더한 것, 시험 리뷰가 본다)
+
+1. ⑧은 소스 글 대신 `relay.ts`를 실제로 불러 조립시키고, 일마다 어느 연결을 쓰는지 적는다. DB 연결 만들기·릴레이 프로세스·Lease API·Kafka 생산자만 대역이다. 이음 설정이 늘 넘어가므로 일은 17개가 아니라 조사용 가명 셋을 더한 20개다.
+2. 서비스 역할 주소 확인은 Kafka에 잇기 **전**이고, 빈 글도 없는 것으로 본다. 오류에 다른 주소의 값을 싣지 않는다.
+3. 배포 값의 확인(감독 결정): 운영 Secret의 내용은 저장소에 없으므로 `deploy/workloads/identity-svc/values.yaml`의 `outboxRelay` 바로 위 안내가 정확히 네 키를 적는지 본다. 그 주석 덩어리에 다른 `PEAKET_` 이름을 적으면 실패한다.
+4. ②에 본인확인 처리 기록(`retention.verification_record`)의 파기와 남김을 더했다(개인정보 파기).
+5. ④⑤는 서비스 역할로 도는 일의 이름을 빼고 **나머지를 모두** 정비 연결로 돌린다. 새 일이 생기면 여기서 드러난다.
+6. `migrate-hooks.int.test.ts`의 지우기 표 목록에 `idempotency_record`와 함께 `stat_snapshot`을 넣었다.
+
+임시 고침·임시 마이그레이션·틀린 구현은 모두 지웠다.
 
 ## 리뷰
 
@@ -177,3 +229,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | fix-maintenance-tasks-plan | claude-opus-5-5 | 2026-12-14T19:38:40+09:00 | 2026-12-14T20:14:20+09:00 |
+| test | fix-maintenance-tasks-test | claude-opus-5-5 | 2026-12-14T20:17:00+09:00 | 2026-12-14T23:58:10+09:00 |

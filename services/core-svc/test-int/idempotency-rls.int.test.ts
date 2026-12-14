@@ -1,5 +1,5 @@
 // 멱등 기록 표(idempotency_record)의 역할·작업 행 보안 통합 시험(실제 PostgreSQL 18 컨테이너, AZ-T17 ①~⑤·⑧, FR-021, W12-core-idem).
-// 정본: ADR-0337 결정 1(작업과 역할의 짝)·2(파트너 기록의 테넌트 칸)·3(정책 열 개, FORCE 없음)·4(칸 권한), docs/security/authz-matrix.md §5.3·§7 AZ-T17,
+// 정본: ADR-0337 결정 1(작업과 역할의 짝)·2(파트너 기록의 테넌트 칸)·3과 보충(정책 열둘, FORCE 없음)·4(칸 권한), docs/security/authz-matrix.md §5.3·§7 AZ-T17,
 // docs/api/guidelines.md §4(보관 기간 24시간 [가정], 같은 키 다른 지문 422 idempotency-key-reused).
 // 기록은 각 역할의 실제 연결로 platform IdempotencyStore.run을 불러 넣는다(파트너는 테넌트를 건 트랜잭션). 새 칸에 기대지 않으므로 0041 전 트리에서도 준비가 돈다.
 // 시험의 쿼리에는 일부러 조건(WHERE)을 빼 앱 쿼리 조건이 아니라 DB 행 보안·칸 권한만 거르는지 본다. 칸을 읽지 않는 고치기(WHERE·RETURNING 없음)는 고치기 USING만 본다.
@@ -22,11 +22,13 @@ const OPS_OPS = ['CREATE_OPS_PROMOTER', 'CREATE_OPS_PROMOTER_CONTRACT_CHANGE'] a
 type Role = 'core_partner' | 'core_app' | 'core_ops';
 const OPS_OF: Record<Role, readonly string[]> = { core_partner: PARTNER_OPS, core_app: APP_OPS, core_ops: OPS_OPS };
 
-/** 결정 3: 정책 열 개(이름 차례). using = USING 식이 있다, check = WITH CHECK 식이 있다 */
+/** 결정 3과 보충(2026-12-14): 정책 열둘(이름 차례). 정비 둘은 작업이 아니라 나이로 거른다. using = USING 식이 있다, check = WITH CHECK 식이 있다 */
 const POLICIES = [
   { name: 'idempotency_record_app_insert', cmd: 'INSERT', roles: ['core_app'], using: false, check: true },
   { name: 'idempotency_record_app_read', cmd: 'SELECT', roles: ['core_app'], using: true, check: false },
   { name: 'idempotency_record_app_update', cmd: 'UPDATE', roles: ['core_app'], using: true, check: true },
+  { name: 'idempotency_record_maintenance_delete', cmd: 'DELETE', roles: ['core_maintenance'], using: true, check: false },
+  { name: 'idempotency_record_maintenance_read', cmd: 'SELECT', roles: ['core_maintenance'], using: true, check: false },
   { name: 'idempotency_record_ops_delete', cmd: 'DELETE', roles: ['core_ops'], using: true, check: false },
   { name: 'idempotency_record_ops_insert', cmd: 'INSERT', roles: ['core_ops'], using: false, check: true },
   { name: 'idempotency_record_ops_read', cmd: 'SELECT', roles: ['core_ops'], using: true, check: false },
@@ -330,7 +332,7 @@ describe('AZ-T17 멱등 기록 표의 역할 나누기(행 보안)', () => {
     }
   });
 
-  test('AZ-T17 ⑧ 행 보안이 켜져 있고 FORCE가 없으며 소유자가 앱 역할이 아니고 정책 열 개와 작업 목록·칸 권한이 정한 모양이다 [ASVS v5.0.0-8.4.1]', async () => {
+  test('AZ-T17 ⑧ 행 보안이 켜져 있고 FORCE가 없으며 소유자가 앱 역할이 아니고 정책 열둘과 작업 목록·칸 권한이 정한 모양이다 [ASVS v5.0.0-8.4.1]', async () => {
     const table = (
       await admin.pool.query(
         `select c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner) as owner
@@ -357,6 +359,12 @@ describe('AZ-T17 멱등 기록 표의 역할 나누기(행 보안)', () => {
     const tenantExpr = tenantQual[0]!.qual.replace('promoter_id', 'tenant_id');
     const collected: Record<Role, Set<string>> = { core_partner: new Set(), core_app: new Set(), core_ops: new Set() };
     for (const p of policies) {
+      if (p.roles[0] === 'core_maintenance') {
+        // 정비 정책은 모든 작업의 24시간 [가정] 지난 기록이다. 식의 글은 DB가 다시 적은 꼴이라 뜻(경계)은 아래에서 행으로 본다
+        expect(opsIn(p.qual!), p.policyname).toEqual([]);
+        expect(p.qual, p.policyname).toContain('created_at');
+        continue;
+      }
       const role = p.roles[0] as Role;
       for (const expr of [p.qual, p.with_check]) {
         if (expr === null) continue;
@@ -391,18 +399,33 @@ describe('AZ-T17 멱등 기록 표의 역할 나누기(행 보안)', () => {
       ).rows as { sel: boolean; ins: boolean; upd: boolean; del: boolean }[];
       expect(t, role).toEqual([{ sel: true, ins: false, upd: false, del: role === 'core_ops' }]);
     }
-    // 정비·검색 역할은 이 표의 권한이 없다(정책도 없다, 결정 3)
+    // 정비 역할은 지우기 문장이 쓰는 네 칸 읽기와 지우기만 갖고(결정 3 보충), 검색 역할은 이 표의 권한이 없다(정책도 없다)
     for (const role of ['core_maintenance', 'core_search'] as const) {
+      const readable = role === 'core_maintenance' ? ['account_ref', 'operation', 'idempotency_key', 'created_at'] : [];
+      const cols = (
+        await admin.pool.query(
+          `select c as col, has_column_privilege($1, 'idempotency_record', c, 'SELECT') as sel from unnest($2::text[]) with ordinality as u(c, n) order by n`,
+          [role, [...COLUMNS]],
+        )
+      ).rows as { col: string; sel: boolean }[];
+      expect(cols, role).toEqual(COLUMNS.map((col) => ({ col, sel: readable.includes(col) })));
       const t = (
         await admin.pool.query(
-          `select has_any_column_privilege($1, 'idempotency_record', 'SELECT, INSERT, UPDATE') as cols, has_table_privilege($1, 'idempotency_record', 'DELETE') as del`,
+          `select has_any_column_privilege($1, 'idempotency_record', 'INSERT, UPDATE') as writes, has_table_privilege($1, 'idempotency_record', 'DELETE') as del`,
           [role],
         )
-      ).rows as { cols: boolean; del: boolean }[];
-      expect(t, role).toEqual([{ cols: false, del: false }]);
+      ).rows as { writes: boolean; del: boolean }[];
+      expect(t, role).toEqual([{ writes: false, del: role === 'core_maintenance' }]);
     }
+    // 정비 정책의 경계(DB 시계 24시간): 모든 작업에서 25시간 된 기록만 보이고 23시간 된 기록은 보이지 않는다
+    await admin.pool.query(`update idempotency_record set created_at = now() - case when operation = 'CREATE_INQUIRY' then interval '23 hours' else interval '25 hours' end`);
+    const seen = await admin.transaction(async (tx) => {
+      await tx.execute(sql`set local role core_maintenance`);
+      return (await tx.execute(sql`select idempotency_key::text as k from idempotency_record`)).rows.map((x) => String(x.k)).sort();
+    });
+    expect(seen).toEqual(SEEDS.filter((x) => x.operation !== 'CREATE_INQUIRY').map((x) => x.key).sort());
     // 행 보안을 거치지 않는 비우기(TRUNCATE)와 이 표에 쓰지 않는 참조·트리거 권한은 다섯 역할 모두 없다
-    // (결정 4: 표 단위로 남는 것은 읽기와 core_ops 지우기뿐, 결정 3 끝: 정비·검색 역할은 권한이 없다. 검증 V8·리뷰 RV6)
+    // (결정 4: 표 단위로 남는 것은 읽기와 core_ops 지우기뿐, 결정 3 보충: 정비 역할은 네 칸 읽기와 지우기뿐, 검색 역할은 권한이 없다. 검증 V8·리뷰 RV6)
     for (const role of ['core_partner', 'core_app', 'core_ops', 'core_maintenance', 'core_search'] as const) {
       const t = (
         await admin.pool.query(
