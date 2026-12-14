@@ -194,7 +194,21 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 
 ## 시험 결과
 
-구현 담당이 적는다.
+2026-12-14, 구현 커밋 `4dd376f55`(계약)·`07fc5c6a6`(core)·`7013c64a6`(파트너)·`4dd797500`(관제)의 트리. 시험 파일은 고치지 않았다.
+
+| 명령 | 결과 |
+| --- | --- |
+| core-svc `vitest run --maxWorkers=3`, `node --test "test/migration-*.test.ts"` | 239파일 1,641개, 24개 모두 통과. 앞서 브라우저 시험과 함께 돌린 실행은 32파일이 실패했다(준비 10초·시험 20초 시간 초과뿐). 따로 돌려 통과했다 |
+| `pnpm --filter @peaket/partner test`, `@peaket/console-host test` | 426개, 792개 모두 통과 |
+| core-svc 통합(실제 PostgreSQL 18, 한 파일씩): `f079-partner-result`·`f079-seller-profile-review`·`f079-seller-change-audit`·`partner-home`, 같은 표를 쓰는 `f073-seller-alias`·`promoter-contract` | 9·3·4·7개와 2·14개, 모두 통과. 나머지 core-svc 통합과 ops-svc 통합은 돌리지 않았다(§7대로 초안 PR CI) |
+| 브라우저 `partner-mobile`·`console-seller-review`(파트너·관제 운영 빌드) | 세 엔진(Chromium·WebKit·Firefox) 195개 모두 통과, 다시 돌린 것 없음 |
+| 계약: contracts `gen:check`·`test`, api-client `test`, 계약 깨짐 검사 | 생성물 같음, 69개·127개 통과, 깨짐 0 |
+| `gateway-routes.mjs --check`, `migration-check.mjs check`·`roles`·`n1`, 두 도구의 시험 | 통과, 시험 80개 통과. **Squawk는 돌리지 못했다**(이 PC에 실행 파일이 없다. CI migration-check가 본다) |
+| `turbo run typecheck build`(core·ops·partner·console-host·계약 둘), `pnpm lint`, 문서 점검 | 28개 작업 통과, 린트 오류 0, 문서 오류 0 |
+| 첫 JS(gzip, `js.spec.mjs`와 같은 방법) | 파트너 설정 167.3kB(예산 250), 관제 첫 화면 7.5kB(예산 250), 파트너사 화면 덩어리 9kB(예산 80). 예산 시험 3개 통과 |
+
+- **화면을 눌러 본 결과**(운영 빌드, API만 대역, Chromium 360·768·1440): 파트너는 반려(관리자·실무자)·`OTHER`·옛 반려·승인을 열었고 안내가 폭마다 하나씩만 보였다. 768·1440에서 다시 요청하면 반려가 사라지고 '검토 중'이 보였다. 관제는 범주 없이 보내면 안내만 나오고, 서버가 422로 거절하면 범주 안내 글이 나오며, 고른 범주가 본문에 실렸다. 가로 넘침과 화면 오류는 없었다.
+- **계획과 다른 점**: 없다. 관제의 글자 수 안내('1~500자')는 칸 이름이 바뀌어 칸 아래 도움말로 옮겼다.
 
 ## 리뷰
 
@@ -270,3 +284,4 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 | review | partner-result-review | claude-opus-5-5 | 2026-12-14T15:32+09:00 | 2026-12-14T15:37+09:00 |
 | test | partner-result-test | claude-opus-5-5 | 2026-12-14T15:56+09:00 | 2026-12-14T16:22+09:00 |
 | review | partner-result-review | claude-opus-5-5 | 2026-12-14T16:33+09:00 | 2026-12-14T16:37+09:00 |
+| impl | partner-result-impl | claude-opus-5-5 | 2026-12-14T16:39+09:00 | 2026-12-14T18:18+09:00 |
