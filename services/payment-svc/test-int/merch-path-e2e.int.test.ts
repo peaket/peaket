@@ -60,7 +60,7 @@ import {
   StaticPaymentGateways,
 } from '../src/modules/payment/server.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
-import { until } from './support.js';
+import { until, warmHotPool } from './support.js';
 
 const WEB = 'https://www.it.example';
 const SIM_KEY = 'sim_sk_merch_e2e';
@@ -221,6 +221,7 @@ beforeAll(async () => {
   const orders = new DrizzleShopOrderStore(coreApp, coreClock);
   results = new MerchPaymentResults({ store: orders, stock, payments, clock: coreClock });
   unclaimed = new MerchUnclaimed({ store: orders, payments, clock: coreClock });
+  await warmHotPool(payHot);
 }, 240_000);
 
 afterAll(async () => {

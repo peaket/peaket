@@ -75,7 +75,7 @@ import {
   StaticPaymentGateways,
 } from '../src/modules/payment/server.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
-import { until } from './support.js';
+import { until, warmHotPool } from './support.js';
 
 const CONSENT = '2026-10-30';
 const WEB = process.env.PEAKET_LOCAL_WEB ?? 'https://www.it.example';
@@ -315,6 +315,7 @@ beforeAll(async () => {
   const payResults = new DrizzlePaymentResults({ database: purchaseDb, store: orderStore, sales, clock: systemClock });
   const resultSessions = new InventoryPaymentResultSessions({ end: new EndPurchaseSession({ store: sessionStore, ended: new RedisSessionEndedLog(redis), clock: systemClock }), store: sessionStore });
   results = new PaymentResultHandler(new ApplyPaymentResult({ reads: payResults, writes: payResults, sessions: resultSessions, saga, log: { applied: () => {} } as never, clock: systemClock } as never));
+  await warmHotPool(payHot);
 }, 180_000);
 
 afterAll(async () => {

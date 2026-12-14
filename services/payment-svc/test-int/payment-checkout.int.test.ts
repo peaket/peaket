@@ -49,7 +49,7 @@ import { SimulatorPaymentGateway } from '../src/modules/payment/adapters/pg/simu
 import type { CheckoutValues, ConfirmResult, PaymentGatewayPort, PgCapabilities, PgName, QueryResult } from '../src/modules/payment/domain/payment-gateway.js';
 import type { PaymentGateways } from '../src/modules/payment/domain/ports.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
-import { failure, ledgerOf, msOf, newId, paymentClient, type PaymentClient, tableCounts, tossConfirm, unary } from './support.js';
+import { failure, ledgerOf, msOf, newId, paymentClient, type PaymentClient, tableCounts, tossConfirm, unary, warmHotPool } from './support.js';
 import { fakeClock, type FakeClock } from '@peaket/platform';
 
 const WEB_ORIGIN = 'https://www.it.example';
@@ -128,6 +128,7 @@ beforeAll(async () => {
   admin = createDatabase({ url: pgc.url, profile: 'general', max: 6, applicationName: 'payment-checkout-it-admin' });
   hot = createDatabase({ url: pgc.url, profile: 'general', max: 24, applicationName: 'payment-checkout-it-hot' });
   await ensureOutboxPartitions(admin, systemClock);
+  await warmHotPool(hot);
 }, 180_000);
 
 afterAll(async () => {

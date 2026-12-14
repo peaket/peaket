@@ -47,7 +47,7 @@ import {
 import { PaymentInputError } from '../src/modules/payment/domain/confirm-command.js';
 import { PaymentNewPausedError } from '../src/modules/payment/domain/entry-pause.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
-import { type GrpcStack, ledgerOf, newId, portoneConfirm, startGrpcStack, unary } from './support.js';
+import { type GrpcStack, ledgerOf, newId, portoneConfirm, startGrpcStack, unary, warmHotPool } from './support.js';
 
 const SIM_NOW_MS = Date.parse('2026-11-10T01:00:00.000Z');
 const CHANNEL = 'channel-kcp';
@@ -79,6 +79,7 @@ beforeAll(async () => {
   runnerDb = createDatabase({ url: pgc.url, profile: 'general', max: 8, applicationName: 'payment-sub-it-runner' });
   await ensureOutboxPartitions(admin, systemClock);
   portoneSim = await startSim();
+  await warmHotPool(hot);
 }, 180_000);
 
 afterAll(async () => {

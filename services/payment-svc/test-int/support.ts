@@ -182,6 +182,24 @@ export async function until(cond: () => boolean | Promise<boolean>, what: string
   }
 }
 
+/**
+ * 핫패스 풀의 연결을 미리 맺는다. 선택·정지 캐시의 읽기 150ms에는 연결을 얻는 시간도 들어가, 빈 풀의 첫 호출은 느린 러너에서 시간이 모자라 실패한다.
+ * 하나씩 얻고 돌려주면 연결이 하나만 생기므로 함께 얻는다. 풀은 10초 쉰 연결을 닫으니 준비 단계의 맨 끝에서 부른다.
+ */
+export async function warmHotPool(hot: Database, connections = 4): Promise<void> {
+  const got = await Promise.allSettled(Array.from({ length: connections }, () => hot.pool.connect()));
+  const clients = got.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  try {
+    const failed = got.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
+    for (const table of ['event_pg_config', 'pg_switch', 'payment_entry_pause']) {
+      await Promise.all(clients.map((c) => c.query(`select * from ${table} limit 1`)));
+    }
+  } finally {
+    for (const c of clients) c.release();
+  }
+}
+
 // ───────────────────────────── 원장 읽기·넣기 ─────────────────────────────
 
 export interface PaymentRow {

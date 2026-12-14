@@ -35,7 +35,7 @@ import {
 } from '../src/modules/payment/server.js';
 import { SimulatorPaymentGateway } from '../src/modules/payment/adapters/pg/simulator-gateway.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
-import { failure, msOf, newId, paymentClient, type PaymentClient, unary } from './support.js';
+import { failure, msOf, newId, paymentClient, type PaymentClient, unary, warmHotPool } from './support.js';
 
 let pgc: PostgresContainer | undefined;
 let admin: Database;
@@ -96,6 +96,7 @@ beforeAll(async () => {
   admin = createDatabase({ url: pgc.url, profile: 'general', max: 6, applicationName: 'payment-pause-it-admin' });
   hot = createDatabase({ url: pgc.url, profile: 'general', max: 24, applicationName: 'payment-pause-it-hot' });
   batch = createDatabase({ url: pgc.url, profile: 'general', max: 4, applicationName: 'payment-pause-it-batch' });
+  await warmHotPool(hot);
 }, 180_000);
 
 afterAll(async () => {
