@@ -21,6 +21,7 @@ import {
   platformMaintenanceTasks,
   createExternalHttpClient,
   internalGrpcTokenFromEnv,
+  monthlyPartitionTasks,
   startOutboxRelayProcess,
   systemClock,
 } from '@peaket/platform';
@@ -204,7 +205,7 @@ export interface PurchaseRelayOptions {
 
 /**
  * 릴레이 프로세스를 띄운다: startOutboxRelayProcess({ service: 'purchase-svc', … })에
- * - maintenanceTasks: [...platformMaintenanceTasks(maintenanceDatabase, clock), orderHistoryCheckTask({ database: maintenanceDatabase, clock, signals: PromOrderSignals, logger }),
+ * - maintenanceTasks: (metrics) => [...platformMaintenanceTasks(maintenanceDatabase, clock), seat_hold 월 파티션 만들기(monthlyPartitionTasks 가운데 seat_hold-partitions-ensure만), orderHistoryCheckTask({ database: maintenanceDatabase, clock, signals: PromOrderSignals, logger }),
  *   retireSeatEventsTask({ store: new RedisSeatStore(redis, logger, clock), seatMap, logger }), orderExpiryStaleTask({ store: DrizzleOrderExpiry(serviceDatabase), expiry: OrderExpiry, clock, signals: PromOrderExpirySignals, logger })]
  * - leaderLoops: (ctx) => [new SeatStreamRelay({ source: new RedisSeatStreamSource(redis), publisher: tradePublisher, codec: jsonTradeEventCodec, signals: PromSeatSignals(ctx.registry),
  *   logger: ctx.logger, leader: ctx.leader, sleep: streamSleep }), new SeatRebuildLoop({ catalog, marks: rebuildSource, store: RedisSeatStore, rebuilder: new SeatRebuilder({ source: rebuildSource,
@@ -432,8 +433,10 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
     stopTimeoutMs: o.stopTimeoutMs,
     logDestination: o.logDestination,
     // 공용 정비 일, 매일 주문 상태·이력 검사(정비 시간 창, docs/features/payment.md §3), 회차 목록 빼기(하루 한 번), 하루 넘은 열린 주문 다시 판정(정비 시간 창, payment §2 안전망 ③)
-    maintenanceTasks: [
+    // seat_hold 월 파티션은 만들기만 한다: 지울 때(회차 판매 종료 + 90일)를 정하는 시각이 core DB에 있다(docs/data.md §2 '정비 역할의 파티션 함수')
+    maintenanceTasks: (metrics) => [
       ...platformMaintenanceTasks(o.maintenanceDatabase, clock),
+      ...monthlyPartitionTasks(o.maintenanceDatabase, clock, { table: 'seat_hold', key: 'uuidv7' }, async () => false, metrics).filter((task) => task.name === 'seat_hold-partitions-ensure'),
       orderHistoryCheckTask({ database: o.maintenanceDatabase, clock, signals: orderSignals, logger: taskLogger }),
       retireSeatEventsTask({
         store: { saleEvents: () => bound().store.saleEvents(), retireEvent: (i) => bound().store.retireEvent(i) },
