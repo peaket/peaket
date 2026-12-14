@@ -2,6 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APPS, BUILDS, portOf, stylesheetHrefs, serverCommand } from './apps.mjs';
 import { loadCssBudgets } from '../lib/canon.mjs';
 
@@ -40,12 +43,34 @@ test('도구 HTML에서 스타일시트 링크만 문서 차례대로 뽑는다'
 });
 
 // Next.js는 next.config.ts의 상대 경로를 앱 폴더가 아니라 프로세스의 작업 폴더에서 찾는다(next/dist/build/next-config-ts/require-hook.js).
-// 검사 폴더에서 `next start ../../apps/partner`로 띄우면 설정이 가져오는 ./src/…를 못 찾아 서버가 뜨지 않는다(2026-12-15 web / reflow)
-test('도구 Playwright 설정은 Next 앱을 앱 폴더에서 띄운다(next start에 앱 폴더를 인자로 넘기지 않는다)', () => {
-  const root = new URL('../', import.meta.url);
-  const starts = readdirSync(root)
-    .filter((f) => /^playwright\..+\.config\.mjs$/.test(f))
-    .flatMap((f) => readFileSync(new URL(f, root), 'utf8').split(/\r?\n/).filter((l) => /^(?!\s*\/\/).*\bnext start\b/.test(l)).map((l) => `${f}: ${l.trim()}`));
-  assert.ok(starts.length >= 4, `next start 줄 ${starts.length}개`);
-  assert.deepEqual(starts.filter((l) => !/\bnext start -p /.test(l)), []);
+// 검사 폴더에서 띄우면 설정이 가져오는 ./src/…를 못 찾아 서버가 뜨지 않는다(2026-12-15 web / reflow)
+const CHECKS = fileURLToPath(new URL('../', import.meta.url));
+
+/** next start를 직접 적은 Playwright 설정의 webServer 목록(읽는 것만으로 던지는 설정이 있어 글로 먼저 고른다). @playwright/test는 빈 값으로 잇는다 */
+async function webServers() {
+  const stub = `data:text/javascript,${encodeURIComponent('export const defineConfig = (c) => c; export const devices = new Proxy({}, { get: () => ({}) });')}`;
+  const hooks = registerHooks({ resolve: (spec, ctx, next) => (spec === '@playwright/test' ? { url: stub, shortCircuit: true } : next(spec, ctx)) });
+  try {
+    const out = [];
+    for (const file of readdirSync(CHECKS).filter((f) => /^playwright\..+\.config\.mjs$/.test(f) && readFileSync(join(CHECKS, f), 'utf8').includes('next start'))) {
+      const { webServer } = (await import(pathToFileURL(join(CHECKS, file)).href)).default;
+      out.push(...[webServer ?? []].flat().map((server) => ({ file, server })));
+    }
+    return out;
+  } finally {
+    hooks.deregister();
+  }
+}
+
+test('도구 Playwright 설정은 Next 앱을 그 앱 폴더에서 띄운다', async () => {
+  const servers = (await webServers()).filter(({ server }) => /\bnext start\b/.test(server.command));
+  const files = new Set(servers.map(({ file }) => file));
+  for (const f of ['playwright.reflow.config.mjs', 'playwright.partner-account-security.config.mjs']) assert.ok(files.has(f), `${f}에서 next start를 찾지 못했다`);
+  const nextApps = APPS.filter((a) => a.kind === 'next').map((a) => resolve(CHECKS, '../..', a.dir));
+  for (const { file, server } of servers) {
+    // Playwright는 cwd를 설정 파일 폴더 기준으로 푼다. pnpm --dir은 그 폴더로 옮겨 가서 띄운다
+    const cwd = resolve(CHECKS, server.cwd ?? '.', /^pnpm --dir (\S+) /.exec(server.command)?.[1] ?? '.');
+    assert.ok(nextApps.includes(cwd), `${file}: ${cwd}에서 띄운다(${server.command})`);
+    assert.match(server.command, /\bnext start -p \d+$/, `${file}: next start에 포트 말고 다른 인자가 있다`);
+  }
 });
