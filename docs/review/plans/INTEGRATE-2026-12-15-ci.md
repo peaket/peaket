@@ -32,7 +32,18 @@
 
 ## 실패 확인
 
-(시험 담당이 적는다.)
+구현 전 트리(`ccc9271e7`)에서 본 빨강이다.
+
+| 시험 | 결과 |
+| --- | --- |
+| `lambda.test.ts` 새 Q-T71 ⑦(진입점을 읽는 동안 서명) | 실패. 서명 1번을 기대했는데 0번이다 |
+| `lambda.test.ts` 있던 Q-T71 ⑦(실제로 쓴다) | CI에서 실패(`UNAVAILABLE`·`timeout`). 이 PC에서는 통과한다 |
+| `apps.test.mjs` 새 시험 | 실패. reflow와 partner-account-security 설정 둘이 나온다 |
+| `scan-tools.test.mjs` 차트 `fail` 조건 | 실패. `fail` 79개인데 78을 기대했다 |
+| `ci-split.test.mjs` CIS ① ⓓ | 실패. ops-svc 무리 c가 `@peaket/search-normalize`의 dist를 만들지 않는다 |
+
+새 프로세스에서 잰 함수의 첫 호출은 100ms 안팎이고 둘째부터 10ms 안팎이다(이 PC, 흉내 저장소). CPU 기록에서 첫 호출의 대부분은 곡선 표 만들기(`getPrecomputes`)다.
+차트 수를 세는 시험은 조건 표에 새 조건을 더해, 운영·스테이징·데모에서는 값이 `0`이어도 걸리고 `ci`에서는 걸리지 않는 것까지 본다.
 
 ## 리뷰
 
@@ -45,3 +56,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | integrate-2026-12-15-ci-plan | claude-opus-5-5 | 2026-12-15T01:33+09:00 | 2026-12-15T01:46+09:00 |
+| test | integrate-2026-12-15-ci-test | claude-opus-5-5 | 2026-12-15T01:41+09:00 | 2026-12-15T01:48+09:00 |
