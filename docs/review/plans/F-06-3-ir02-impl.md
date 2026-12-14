@@ -267,7 +267,12 @@ payment 목록의 `PENDING_APPROVAL` 묶음마다 `listByBatch`로 ops 승인을
 | `REJECTED`·`EXPIRED` | payment가 묶음을 지웠거나 만료한 뒤에만 저장된다 | 목록이 묵었거나 있을 수 없는 짝 | **만료하지 않음**, `failed` + 1 |
 | 읽기 실패 | | 모름 | 원장에 쓰지도 부르지도 않음, `failed` + 1 |
 
-승인이 여럿이면 만료하지 않는 쪽이 이긴다(`PENDING_APPROVAL` → 15분 안의 `EXECUTING` → 있을 수 없는 짝 → 만료 대상 차례로 본다).
+**승인이 여럿일 때**: 하나라도 만료하지 않는 쪽이면 갈래 P는 그 묶음을 만료하지 않는다(`PENDING_APPROVAL` → 15분 안의 `EXECUTING` → 있을 수 없는 짝 → 만료 대상 차례로 본다). 대기 승인이 있으면 갈래 A가 그 대기 승인의 ID로 처리한다.
+
+**모두 만료 대상이면 가장 최근에 만든 승인 하나를 고른다.** `createdAt`이 가장 늦은 것이고, 같으면 승인 ID를 글자 차례로 견줘 큰 쪽이다. 그 ID로 payment를 한 번만 부르고 한 번만 알린다. 나머지 승인 행도 바꾸지 않는다. 저장소가 주는 차례에 기대지 않고 `pendingBatchLane`이 고른다.
+
+- **실제로 생기는가**: 지금 코드로는 생기지 않는다. 승인 행은 `request`만 넣고, payment는 한 묶음 ID를 승인 대기로 한 번만 바꾸며(`PREPARED`일 때만 바꾸는 조건부 갱신이거나 새 ID), 승인 대기에서 `PREPARED`로 돌아가는 길이 없다. 다만 DB에 묶음마다 하나라는 제약이 없어(`payout_approval_batch_idx`는 유일 인덱스가 아니고, 0061의 사전 점검은 활성 승인의 겹침만 막는다) 손으로 넣은 행이나 옛 자료에는 있을 수 있다. 그래서 만료를 멈추지 않고 하나를 정해 둔다.
+- **원장·승인 갈래와 맞는가**: 원장의 `approval_id`는 묶음마다 한 칸이다. 고른 ID가 그 칸에 들어가고, 다시 묻는 바퀴(단계 2)는 그 칸의 ID를 쓰므로 응답을 잃어도 같은 ID로 이어진다. 나중에 대기 승인이 생기면 지금 규칙대로 갈래 A가 그 ID로 바꾼다. 알림의 중복 열쇠는 묶음과 판매자로만 만들어 ID가 달라도 겹쳐 보내지 않는다. `wasReleased`는 `REJECTED`가 하나라도 있는지 보는 것이라 달라지지 않는다.
 
 **감독 원칙에서 바꾼 것 하나**: `EXECUTING`을 늘 빼면 ops가 죽어 멈춘 승인의 정산서가 묶인 채 남는다. 지금 코드는 필터가 빠진 덕에 이것도 우연히 만료시키므로 같은 회귀가 된다. 15분이 지난 것만 만료해도 돈에는 안전하다. payment가 승인을 이미 받았으면 만료가 409로 지고, 만료가 이기면 늦은 승인이 409로 지기 때문이다(아래). 가장 나쁜 결과는 지급이 하루 늦는 것이다. 시간은 승인의 `updated_at`과 앱 시계로 잰다.
 
@@ -304,7 +309,7 @@ payment 목록의 `PENDING_APPROVAL` 묶음마다 `listByBatch`로 ops 승인을
 
 ## 4. 시험
 
-새 시험 이름은 모두 `F-06-3 IR-02 J-T44 <동그라미 번호> …`로 시작한다. 이미 있는 시험 파일은 고치지 않는다. 지금 있는 만료 시험이 고치지 않고도 모두 통과하는 것이 조건이다(§4.6).
+새 시험 이름은 모두 `F-06-3 IR-02 J-T44 <동그라미 번호> …`로 시작한다. 이미 있는 시험 파일은 §4.6의 예외 하나 말고 고치지 않는다. 지금 있는 만료 시험이 고치지 않고도 모두 통과하는 것이 조건이다(§4.6).
 
 ### 4.1 단위 `services/ops-svc/test/payout-expiry-unknown.test.ts`
 
@@ -341,6 +346,9 @@ payment 목록의 `PENDING_APPROVAL` 묶음마다 `listByBatch`로 ops 승인을
 | U-33 | ⑨ 맞지 않는 짝은 만료하지 않고 실패로 드러낸다(표 시험) | payment는 `PENDING_APPROVAL`인데 승인이 `APPROVED`·`DONE`·`REJECTED`·`EXPIRED`: 호출 0, `{0,1}`, payment 상태·승인 그대로. `FAILED` 승인과 `EXECUTING`(1분 전) 승인이 함께 있으면 호출 0. 목록에 `SUBMITTED`·`EXPIRED` 행이 섞여 오면 호출 0·`{0,0}` |
 | U-34 | ⑨ 승인 상태를 읽지 못하면 그 묶음의 payment를 부르지 않는다 | `listByBatch`가 한 묶음에만 던짐 → 그 묶음 호출 0·원장 행 없음, `{1,1}`, 다른 묶음은 알린다. 다음 바퀴에 읽히면 한 번 만료한다 |
 | U-35 | ⑨ 승인 행을 쓰기 전에 만료된 묶음도 알림은 한 번이다 | 행 없이 정각에 만료·알림 → 그 뒤 `PENDING_APPROVAL` 승인 삽입 → 다음 바퀴 `{1,0}`, 승인 `EXPIRED`·감사 1, 알림·경보 추가 0 → 그다음 `{0,0}` |
+| U-37 | ⑨ 만료 대상 승인이 여럿이면 가장 최근에 만든 승인 하나로 한 번만 부르고 알린다(표 시험) | ⓐ `FAILED` 둘: 먼저 만든 쪽의 `updatedAt`을 더 늦게 둔다. 넣는 차례를 바꿔 두 번 본다 ⓑ 만든 시각이 같은 `FAILED` 둘: ID가 큰 쪽, 넣는 차례를 바꿔 두 번 ⓒ 먼저 만든 `FAILED`와 나중에 만든 15분 멈춘 `EXECUTING`: `EXECUTING` 쪽. 모두 `{1,0}`, payment 호출 1, 요청·판매자 알림·경보의 `approvalId`가 고른 ID, 판매자마다 알림 1·경보 1, 두 승인 행 그대로, 감사 0. 다음 바퀴 `{0,0}`·추가 호출 0 |
+| U-38 | ⑨ 여럿인 묶음의 응답을 잃어도 같은 승인 ID로 이어 한 번 알린다 | U-37 ⓐ에서 커밋 뒤 던짐: 첫 바퀴 `{0,1}`·알림 0·원장 행의 `approvalId`가 고른 ID. 다음 바퀴 `{1,0}`, 두 호출의 `approvalId`가 같고 알림·경보 한 번 |
+| U-39 | ⑨ `FAILED`와 기한 지난 대기 승인이 함께 있으면 승인 갈래가 대기 승인의 ID로 한 번만 처리한다 | `FAILED`를 더 늦게 만들어 둔다. `{1,0}`, 호출 1, 요청·알림·경보의 `approvalId`가 대기 승인 ID. 대기 승인만 `EXPIRED`·감사 1, `FAILED` 행은 그대로 |
 | U-36 | ⑨ 목록이 100건으로 꽉 차면 실패 1로 드러내고 받은 것은 처리한다 | 기한 전 99건과 지난 1건 → `{1,1}`. 기한 전 98건과 지난 1건 → `{1,0}` |
 
 ### 4.2 단위(그 밖)
@@ -429,6 +437,10 @@ L-05의 반대 차례(승인이 먼저)는 `APPROVED`도 풀 수 있다는 지�
 | `FAILED`를 만료 대상에서 뺀다, 또는 승인을 `EXPIRED`로 바꾼다 | U-30, I-07 |
 | `EXECUTING`을 늘 만료한다 / 늘 건너뛴다 / `createdAt`으로 잰다 | U-32 |
 | 여러 승인 가운데 `FAILED` 하나만 보고 만료한다 | U-33 |
+| 만료 대상 승인마다 부르거나 알린다 | U-37 |
+| 저장소가 준 첫 행이나 끝 행, `updatedAt`이 늦은 행, ID가 작은 행을 고른다 | U-37 |
+| 다시 물을 때 승인을 새로 골라 다른 ID로 부르거나 원장에 고른 ID를 적지 않는다 | U-38 |
+| 대기 승인이 있는데 더 최근 `FAILED`의 ID로 만료한다 | U-39 |
 | 맞지 않는 짝을 조용히 지나친다 | U-33 |
 | 승인 상태를 읽지 못하면 '행 없음'으로 본다 | U-34 |
 | 행 없이 만료한 묶음의 승인이 나중에 생기면 다시 알린다 | U-35 |
@@ -445,7 +457,9 @@ L-05의 반대 차례(승인이 먼저)는 `APPROVED`도 풀 수 있다는 지�
 
 고칠 새 시험 하나: U-18 '목록은 상태를 쿼리로 실어…'의 쿼리 단언을 `status=PREPARED,PENDING_APPROVAL`과 `limit=100`으로 바꾼다(목록 조건이 넓어졌다). 시험 이름의 'PREPARED 목록은'도 '만료 목록은'으로 고친다.
 
-고치지 않고 통과해야 하는 파일: `services/ops-svc/test/`의 `payout-expiry-notify`·`payout-expiry-false-success`·`payout-expiry-port`·`approval-expiry-payout`·`approval-tick`·`payout-approval-contract`, `services/ops-svc/test-int/`의 `payout-approval-expiry`·`payout-approval-shared`, `services/payment-svc`의 만료 시험 전부와 `test/settlement.test.ts`의 CONS-V02(반려 뒤 새 묶음). 하나라도 고쳐야 통과한다면 구현을 멈추고 이 계획을 먼저 고친다.
+**예외로 고칠 수 있는 이미 있는 시험(감독 결정 2026-12-14)**: `services/ops-svc/test-int/payout-approval-expiry.int.test.ts`의 payment 가짜 `FakePayments`에서 `approveBatch`와 `executeBatch` 두 메서드만 고친다. 실제 payment처럼 자기 묶음의 상태를 `APPROVED`·`SUBMITTED`로 저장한 뒤 그 묶음을 돌려준다. 지금 가짜는 새 상태를 답에만 실어, 실행이 끝난 묶음이 목록에 `PENDING_APPROVAL`로 다시 나온다. 단언·시험 이름·다른 가짜 메서드는 바꾸지 않는다. '14:59:59.999에는…' 시험의 `{ expired: 0, failed: 0 }`도 그대로 둔다. 고친 파일은 기준 트리에서 지금처럼 8개가 모두 통과해야 하고, §2.9대로 만든 구현에서도 모두 통과해야 한다.
+
+위 예외 말고 고치지 않고 통과해야 하는 파일: `services/ops-svc/test/`의 `payout-expiry-notify`·`payout-expiry-false-success`·`payout-expiry-port`·`approval-expiry-payout`·`approval-tick`·`payout-approval-contract`, `services/ops-svc/test-int/`의 `payout-approval-expiry`·`payout-approval-shared`, `services/payment-svc`의 만료 시험 전부와 `test/settlement.test.ts`의 CONS-V02(반려 뒤 새 묶음). 하나라도 고쳐야 통과한다면 구현을 멈추고 이 계획을 먼저 고친다.
 
 ## 5. 게이트
 
@@ -626,7 +640,7 @@ L-08에 시험을 하나 더했다. 승인은 상태와 `approval_id`를 함께 
 
 **미실행**: 없다. CI 실행은 아직이다.
 
-**계획과 어긋난 것**(계획 담당이 정한다)
+**계획과 어긋난 것**(계획 담당이 정한다. 2026-12-14 두 번째 고침이 답했다: 1은 §4.6의 예외, 2는 §2.9 '승인이 여럿일 때'와 U-37~U-39)
 
 1. **이미 있는 시험 하나가 §2.9대로 만든 구현에서 깨진다**: `services/ops-svc/test-int/payout-approval-expiry.int.test.ts`의 '…14:59:59.999에는 만료하지 않고 승인을 저장한다'. 승인이 `DONE`이 된 뒤의 바퀴가 `{0,0}`이어야 하는데 `{0,1}`이다. 그 시험의 payment 가짜가 `approveBatch`·`executeBatch`의 새 상태를 답에만 싣고 자기 묶음에는 남기지 않아(82~89줄), 실행이 끝난 묶음이 `PENDING_APPROVAL`로 목록에 다시 나오고 §2.9의 '있을 수 없는 짝'이 된다. 실제 payment는 `SUBMITTED`라 목록에 나오지 않는다. 구현이 아니라 가짜가 틀렸으므로, 가짜가 상태를 저장하게 고치는 것을 추천한다. §4.6이 이 파일을 고치지 말라고 적어 시험 담당이 손대지 않았다. 정하지 않으면 구현 담당이 여기서 막힌다.
 2. 승인이 여럿이고 모두 만료 대상일 때(예: `FAILED` 둘) 어느 승인 ID로 부르고 알릴지 §2.9에 없다. 묶음 하나에 승인은 보통 하나라 시험하지 않았다.
@@ -641,3 +655,4 @@ L-08에 시험을 하나 더했다. 승인은 상태와 `approval_id`를 함께 
 | test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T10:38+09:00 | 2026-12-14T11:36+09:00 |
 | plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T11:44+09:00 | 2026-12-14T12:24+09:00 |
 | test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T12:27+09:00 | 2026-12-14T14:09+09:00 |
+| plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T14:16+09:00 | 2026-12-14T14:19+09:00 |
