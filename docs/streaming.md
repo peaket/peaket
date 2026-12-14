@@ -568,7 +568,7 @@ TTL toDateTime(loaded_at) + INTERVAL 90 DAY;
 | 거래 사건이 끊기지 않음 | 거래 토픽 소비 밀림·마지막 사건 시각, Outbox 릴레이 지연(`outbox_relay_lag_seconds`) | — | '스트림 작업자' 화면 | 온세일 윈도우 안에서 60초 [가정] 넘게 거래 사건이 없으면 SEV3. 릴레이 지연이 5초 [가정]를 1분 넘게 넘으면 SEV2(ADR-0116) | 배포 직후 거래 처리량 |
 | 작업자가 멈추거나 되풀이 실패하지 않음 | 재시작 수, 파드 상태 | — | '스트림 작업자' 화면 | 10분 안 재시작 3회 [가정] SEV3 | 롤링 뒤 준비 상태 |
 | 삽입이 이어짐 | `stream_insert_retries_total`, `stream_paused_partitions`, `stream_insert_seconds` | — | 작업자별 삽입 | 재시도가 5분 [가정] 넘게 이어지면 SEV3 | 배포 뒤 첫 묶음 성공 |
-| 소비가 밀리지 않음 | `stream_consumer_lag_records` | — | '스트림 작업자' 화면 | 10분 동안 계속 늘면 SEV3 | 배포 전후 비교 |
+| 소비가 밀리지 않음 | `stream_consumer_lag_records` | — | '스트림 작업자' 화면 | 10분 동안 계속 늘면 SEV3(판정 식은 docs/observability.md §5 '스트림 작업자 신호') | 배포 전후 비교 |
 | 조회 시점 집계가 가벼움 | `rt_query_seconds{view}` | 회차당 조회 p95 0.25초 미만 [가정] | '실시간 표' | 10분 넘게 0.25초 초과 SEV3 | 카나리 동안 비교. 0.25초는 2026-11-11부터 표준 지연 칸의 경계다(open-items 99번) |
 | 재평가가 사람을 한꺼번에 격리하지 않음 | `trust_reassess_candidates_total{pattern}`(생산자), `trust_reassess_candidates_consumed_total{pattern, mode, result}`·`trust_reassess_isolations_total{mode, result}`(trust-svc), `queue_reassess_isolations_total{result}`(queue-svc) | — | 봇 패널 '재평가' | 격리 상한 도달 SEV3 | 그림자 기간 표본 검토 |
 | 원본 적재가 빠짐없음 | 마감 커버리지 대조, 적재 거절 기록 | — | 리포트 '데이터 품질' | 마감 보류(analytics §7), 거절 > 0 SEV3 | 마감 리포트 |

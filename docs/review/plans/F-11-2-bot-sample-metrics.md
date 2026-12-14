@@ -1,0 +1,144 @@
+# 작업 계획: F-11-2-bot-sample-metrics — 봇 표본 적재 작업자가 지표를 내고, 경보가 정본의 '계속 늘어남'을 본다
+
+- **묶음**: F-11-2-bot-sample-metrics(기능 행 F-11-2, BOT-080, FR-049, INT-02). B등급 코드 묶음이고 시험 먼저다(계획 → 시험 → 시험 리뷰 → 구현 → 기록, ADR-0372). `Batch-Grade`는 달지 않는다.
+- **바탕**: 통합 가지 `integrate/2026-12-14-r2`의 `beef6711f`, 작업 가지 `feature/F-11-2-bot-sample-metrics`.
+- **정본**: `docs/observability.md` §5 '스트림 작업자 신호'·§4 간격 규칙·§8 허용 라벨, `docs/streaming.md` §2.3·§2.7·§9·§14, `docs/features/bot-defense.md` §15, ADR-0406, ADR-0450. 이 계획 커밋이 §5의 빈칸(늘어남과 지표 없음을 어떻게 판정하나)과 bot-defense §15 운영 확인 줄을 먼저 채웠다. 정본 문장의 뜻은 그대로라 새 ADR은 쓰지 않는다.
+- **말 풀이**: '작업자'는 Kafka에서 사건을 읽어 저장소에 넣는 프로그램, '소비 밀림'은 아직 읽지 않은 사건 수, '긁기'는 Prometheus가 `/metrics`를 읽어 가는 일, 'PodMonitor'는 어느 파드를 긁을지 적는 쿠버네티스 객체다.
+
+## 지금 모습
+
+- `services/ops-svc/src/bot-sample-ingest.ts`는 `runBatchWorker`에 `registry`를 넘기지 않고 HTTP를 열지 않는다. 그래서 `bot_sample_ingest_lag_high`가 읽을 `stream_consumer_lag_records`가 없다.
+- 경보 식은 `max(밀림) > 0`이 10분이다. 밀림이 있어도 따라잡는 중이면 울리고, 파티션을 합쳐 봐서 서로 다른 파티션의 짧은 밀림도 이어 붙인다. 정본은 '10분 동안 계속 늘어남'이다.
+- 다른 스트림 작업자 넷(ops-rt·analytics-ingest·inv-ingest·trust-reassess)은 `Registry`를 넘기고 관리 포트(`PEAKET_ADMIN_PORT`, 기본 9464)에 Fastify로 `/ready`·`/metrics`를 연다. 공용 차트의 작업자 모드(`worker.enabled`)는 관리 포트 하나와, 관측 네임스페이스만 그 포트에 들이는 네트워크 정책을 늘 만든다. 같은 차트의 생존·시작 프로브는 `/livez`를 부르는데 작업자 넷에는 그 경로가 없다(아래 '남은 위험').
+- 저장소에는 스트림 작업자용 PodMonitor도, 이 작업자의 배포 단위 값도 없다.
+
+## 목표와 비목표
+
+1. 작업자가 다른 작업자와 같은 꼴로 `/ready`·`/livez`·`/metrics`를 내고 밀림 지표가 거기 있다.
+2. 차트 값·네트워크 정책·PodMonitor가 같은 이름표와 포트로 이어진다.
+3. 경보가 '계속 늘어남'만 잡고, 지표가 아예 없는 것은 다른 경보가 잡는다.
+
+비목표: 실제 배포(Argo CD 앱·환경 값·이미지 다이제스트), MSK 읽기 권한, 실제 ClickHouse Service·비밀(모두 ADR-0406의 T4), 다른 작업자 넷의 경보·`/livez`·PodMonitor, 새 지표 이름, 표본 적재·판정 동작.
+
+## 설계
+
+### 작업자
+
+```ts
+// services/ops-svc/src/bot-sample-worker.ts (새 파일. Kafka 네이티브 모듈을 값으로 싣지 않아 단위 시험이 바로 읽는다)
+export const BOT_SAMPLE_WORKER = 'ops-svc-bot-sample';
+export const botSampleGroupId = (env: string): string;
+/** runBatchWorker에 넘길 값 전부. registry는 필수다(빠뜨리면 타입 검사에서 막힌다) */
+export function botSampleWorkerOptions(o: {
+  env: string; pod: string; brokers: string[];
+  decode: BatchWorkerOptions<DecodedBotSampleEvent>['decode'];
+  sink: BatchSink<DecodedBotSampleEvent>;
+  registry: Registry; auth?: KafkaAuth; logger?: { warn(o: object, msg?: string): void };
+}): BatchWorkerOptions<DecodedBotSampleEvent>;
+/** 관리 HTTP. 경로는 셋뿐이다 */
+export function createBotSampleAdminApp(o: { registry: Registry; isReady(): boolean }): FastifyInstance;
+```
+
+- `/ready`는 구독을 마친 뒤 200, 그 전과 종료 중에는 503이다. `/livez`는 늘 200이다. `/metrics`는 `registry.contentType`과 본문이다. 다른 경로는 404다(관리 API 없음, streaming §2.3).
+- `bot-sample-ingest.ts`: `loadBotSampleIngestConfig`에 `port: Number(env.PEAKET_ADMIN_PORT || 9464)`를 더하고, `main`은 `Registry` → 관리 HTTP 열기 → `run.started` → 준비 켜기 차례다. 종료는 준비 끄기 → `run.stop()` → HTTP 닫기다. 기존 이름(`BOT_SAMPLE_WORKER`·`botSampleGroupId`)은 다시 내보낸다.
+- `services/ops-svc/package.json`에 `@prometheus-io/client` `^0.16.1`(작업자 넷과 같은 판)을 더하고 잠금 파일을 `corepack pnpm install --lockfile-only`로 고친다. 잠금 파일 변경은 ops-svc 가져오기 줄뿐이어야 한다.
+
+### 배포 값·네트워크 정책·긁기
+
+- `deploy/workloads/ops-svc-bot-sample/values.yaml`(새): 선례 `core-notify-sender`처럼 같은 ops-svc 이미지를 작업자 모드로 띄우는 값이다. `name: ops-svc-bot-sample`, `worker.enabled: true`, `managementPort: 9464`, 복제 2 [가정](`docs/infra.md` §4 '스트림 작업자' 행), 시작 명령 `node --import @peaket/platform/telemetry/register dist/bot-sample-ingest.js`, 관제 풀 배치(ops-svc와 같다), `PEAKET_ANALYTICS_CLICKHOUSE_URL`·`PEAKET_BOT_SAMPLE_CLICKHOUSE_USER`, `secretEnvFrom: ops-svc-secrets`(secrets-and-keys의 정본 자리). 환경 값이 더할 것과 T4에 남는 것을 머리 주석에 적는다. 환경 값 파일이 없어 어디에도 배포되지 않는다.
+- 네트워크 정책은 차트 작업자 모드가 만든다(관측 네임스페이스 → 9464 하나). 새 정책 파일을 만들지 않는다. 작업자는 업무 gRPC를 부르지 않아 메시 허용 목록도 바뀌지 않는다.
+- `deploy/platform/observability/prometheus/scrape-stream-workers.yaml`(새): PodMonitor `stream-workers`. 이름표 `app.kubernetes.io/name` In `[ops-svc-bot-sample]`, 포트 이름 `management`, `/metrics`, 15초(§4 '그 밖의 긁기 작업'), 이름표를 `app`으로 옮긴다. `honorLabels`는 켜지 않는다. 다른 작업자는 배포할 때 목록에 더한다.
+
+### 경보(`deploy/platform/observability/alerts/bot-review.yaml`)
+
+```yaml
+- alert: bot_sample_ingest_lag_high
+  expr: deriv(max by (topic, partition) (stream_consumer_lag_records{worker="ops-svc-bot-sample"})[3m:30s]) > 0
+  for: 10m        # severity: sev3, kind: hygiene
+- alert: bot_sample_ingest_metrics_missing
+  expr: |
+    max(kube_deployment_spec_replicas{deployment="ops-svc-bot-sample"}) > 0
+    unless on()
+    count(stream_consumer_lag_records{worker="ops-svc-bot-sample"})
+  for: 10m        # severity: sev3, kind: hygiene
+```
+
+- 허용 라벨: 식은 `topic`·`partition`만 남긴다(§8 허용, ADR-0450). `worker`를 `by`나 주석의 `$labels`에 쓰면 `alert-check`가 막는다(이 계획에서 사본으로 확인: 위 두 식은 끝 코드 0, `by (worker, …)`는 1). §8은 고치지 않는다.
+- 간격: 3분 창은 15초 긁기의 4배 이상, 해상도 30초는 묶음 평가 간격과 같다.
+- `absent()`를 쓰지 않는 까닭은 ADR-0450 결정 5와 같다(배포 전에 늘 울린다). 대신 Deployment가 있을 때만 본다. 작업자가 Kafka에 붙지 못하면 맡은 파티션이 없어 밀림 계열도 없으므로 이 경보가 그 경우까지 잡는다.
+- 주석(`runbook_url` RB-34, `dashboard_url`)과 머리 주석을 새 판정으로 고친다.
+
+## 손댈 파일(구현)
+
+`services/ops-svc/src/bot-sample-worker.ts`(새), `services/ops-svc/src/bot-sample-ingest.ts`, `services/ops-svc/package.json`, `pnpm-lock.yaml`, `deploy/workloads/ops-svc-bot-sample/values.yaml`(새), `deploy/platform/observability/prometheus/scrape-stream-workers.yaml`(새), `deploy/platform/observability/alerts/bot-review.yaml`.
+
+## 시험
+
+| 시험 | 파일 | 단언 |
+| --- | --- | --- |
+| `F112M ①` 지표를 넘긴다 | `services/ops-svc/test/bot-sample-worker.test.ts`(새) | `botSampleWorkerOptions`가 받은 그 `Registry`를 그대로 넘기고, `worker` `ops-svc-bot-sample`, 그룹 `peaket.ops-svc-bot-sample.<환경>`, 토픽 둘, 묶음 5,000건·1초, `startAt: earliest`가 그대로다 |
+| `F112M ②` 관리 HTTP | 같은 파일(Fastify `inject`) | 시작 전 `/ready` 503·`/livez` 200, 준비 뒤 200, 종료 중 다시 503. `/metrics`가 200이고 플랫폼의 `BatchWorkerMetrics`로 넣은 `stream_consumer_lag_records{worker="ops-svc-bot-sample",topic=…,partition="3"} 42`가 본문에 있다. `/`·`/admin`과 `POST /metrics`는 404 |
+| `F112M ③` 긁기·정책·차트가 이어진다 | `deploy/platform/observability/test/scrape-stream-workers.test.mjs`(새, helm 렌더) | 값 파일을 렌더한 Deployment의 파드 이름표를 PodMonitor 고르개가 고르고, 포트 이름 `management`가 컨테이너 포트 9464이며, NetworkPolicy 들어옴은 관측 네임스페이스 → 9464 하나다. Service 0개. 간격 15초, `honorLabels` 없음. 다른 PodMonitor는 이 파드를 고르지 않는다. 시작 명령의 파일이 ops-svc 원본에 있고, 비밀 같은 이름이 `env`에 없다 |
+| `F112M ④` 규칙 모양 | `tools/ci/bot-review-alert.test.mjs`(고침) | 경보가 위 둘이고 식·`for: 10m`·sev3·hygiene·RB-34·대시보드가 정확하다. 식과 주석에 `by (worker`·`$labels.worker`·`absent(`가 없다. 규칙의 `worker` 값이 `bot-sample-worker.ts`의 상수와 같고, `deployment` 값이 배포 값의 `name`과 같다. 앞의 이름 겹침·자격 증명 검사는 남긴다 |
+| `F112M ⑤` 늘어남의 경계 | `deploy/platform/observability/test/bot-review.test.yaml`(새)과 실행기 `bot-review.test.mjs`(새, 선례 `reassess.test.mjs`) | 입력 15초·평가 30초. 아래 표 |
+| `F112M ⑥` 지표 없음의 경계 | 같은 파일 | 아래 표 |
+| `F112M ⑦` 실제 작업자 | `services/ops-svc/test-int/bot-sample-e2e.int.test.ts`(고침, Docker) | 빌드한 작업자를 `PEAKET_ADMIN_PORT`로 띄워 `/ready` 200 뒤 `/metrics`에 두 토픽 네 파티션의 밀림이 있고 다 읽은 뒤 모두 0이다. ClickHouse 비밀번호를 틀리게 준 동안 사건을 더 보내면 그 파티션 값이 커진다 |
+| `F0410P ③` | `tools/ci/alert-check.test.mjs`(고침) | 규칙 파일 21·묶음 41·경보 142·규칙 시험 파일 15(정확한 수) |
+
+`F112M ⑤`(한 파티션 기준. 값은 이 계획에서 같은 식을 손으로 흉내 내 확인했고, 시험 담당이 promtool로 다시 본다):
+
+| 입력 | 기대 |
+| --- | --- |
+| 5분부터 쉬지 않고 늘어남 | 15분 00초 대기(pending), 15분 30초 발생 |
+| 5분부터 6분 늘고 그 값에 머묾 | 40분까지 발생 없음 |
+| 처음부터 500에 머묾(옛 식은 울린다) | 발생 없음 |
+| 5,000에서 계속 줄어듦 | 발생 없음 |
+| 4분 늘고 4분 줄기를 되풀이, 1분 톱니 | 발생 없음 |
+| 파티션마다 6분 늘고 4분에 비워지기를 되풀이하고, 파티션 1은 0보다 5분 늦음(`max(deriv(…))`로 합치면 울린다) | 발생 없음 |
+| 파티션 0은 늘고 1은 줄어듦 | `topic`·`partition="0"` 하나만 발생 |
+| 늘어나는 중에 맡은 파드가 a에서 b로 바뀜 | 끊기지 않고 발생 |
+| 2분에 한 건씩 늘어남 | 발생 |
+| 다른 작업자(`worker="ops-rt"`)만 늘어남 | 발생 없음 |
+
+`F112M ⑥`: Deployment 복제 2·밀림 계열 없음이면 9분 30초 대기·10분 발생 / Deployment 계열 자체가 없음(배포 전)·복제 0·밀림 계열이 값 0으로 있음이면 발생 없음 / 있던 계열이 사라지면(stale) 사라진 때부터 10분 뒤 발생, 다시 나오면 꺼짐.
+
+### 틀린 구현(시험이 잡아야 하는 것)
+
+1. `registry`를 넘기지 않는다(①·⑦). 2. 전역 기본 레지스트리의 지표를 낸다(②). 3. `/livez`가 없다(②). 4. 구독 전에 준비를 켠다(②). 5. PodMonitor가 이름을 `ops-svc`로 고른다(③). 6. 파티션별 기울기를 `max`로 합쳐 본다(⑤의 번갈아 늘어남). 7. `delta(…[10m]) > 0`으로 처음과 끝만 본다(⑤의 6분 늘고 머묾). 8. `absent()`만 쓴다(⑥ 배포 전). 9. `unless`에 `on()`을 빠뜨려 늘 울린다(⑥ 계열 있음).
+
+- 기준 트리에서 실패해야 할 것: ①~④·⑥은 파일이나 식이 없어, ⑤는 옛 식이 머묾·줄어듦에서 울려, `F0410P ③`은 숫자가 달라 실패한다.
+- `F112M ⑤·⑥`은 promtool(`PEAKET_PROMTOOL`이나 Docker 이미지)이, ⑦은 Docker가 필요하다. 못 돌리면 통과로 적지 않는다.
+
+## 구현 뒤 확인
+
+`pnpm --filter @peaket/ops-svc test`와 타입 검사, `node --test tools/ci/bot-review-alert.test.mjs tools/ci/alert-check.test.mjs`, `node --test "deploy/platform/observability/test/*.test.mjs" "deploy/workloads/test/*.test.mjs"`, `node tools/ci/alert-check.mjs`, `node tools/ci/release-scope.mjs --check`, `pnpm lint`, 문서 점검. Docker 자리를 얻으면 ⑦과 promtool.
+
+## 되돌리기
+
+- 배포된 것이 없어 이 묶음의 커밋을 되돌리면 끝이다. 저장 자료·계약·마이그레이션은 바뀌지 않는다.
+- 배포한 뒤 경보만 시끄러우면 `bot-review.yaml`만 되돌린다. 작업자의 관리 HTTP는 적재 길과 따로라 그대로 두어도 된다.
+
+## 남은 위험
+
+- **실제로 긁히는지는 아직 증명하지 못한다.** PodMonitor 적용은 INF-020, 작업자 배포·MSK 권한·비밀은 T4다. 그때까지 두 경보는 잠복한다.
+- 작업자 넷의 관리 HTTP에 `/livez`가 없어, 공용 차트로 띄우면 생존 프로브가 404로 되풀이 실패한다. 이 묶음 밖이므로 정리 목록에 올린다.
+- 밀림이 꽤 쌓인 채 머물면(생산이 멈춤) 이 경보는 울리지 않는다. 정본이 늘어남만 보기 때문이다. 삽입 재시도 5분·재시작 3회 신호의 규칙은 아직 이 작업자에 없다.
+- `ops-svc-secrets`를 통째로 받으므로 작업자가 쓰지 않는 ops DB 주소도 환경에 든다. 배포 전에(T4) 전용 Secret으로 나눌지 정한다.
+
+## 실패 확인
+
+(시험 담당이 적는다.)
+
+## 시험 이의
+
+(구현 담당이 적는다. 없으면 비운다.)
+
+## 리뷰
+
+(시험 리뷰 담당이 적는다.)
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | f11-2-bot-sample-metrics-plan | claude-opus-5-5 | 2026-12-14T14:33+09:00 | 2026-12-14T14:42+09:00 |
