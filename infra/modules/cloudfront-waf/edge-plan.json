@@ -191,7 +191,7 @@
     { "name": "static", "headers": [] }
   ],
   "queueFiles": {
-    "fallbackOrigin": { "path": "/queue/fallback", "s3ListBucketPrefixes": ["queue/shuffle-results/", "queue/batch-results/"] },
+    "fallbackOrigin": { "path": "/queue/fallback", "s3ListBucketPrefixes": ["queue/fallback/v1/queues/"] },
     "resultPathPrefixes": ["/v1/queues/*/shuffle-results/*", "/v1/queues/*/batch-results/*"],
     "errorCachingMinTtl": 1,
     "resultHeaders": { "Access-Control-Allow-Origin": "https://www.peaket.example" },

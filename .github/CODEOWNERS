@@ -19,6 +19,7 @@
 /services/                          @peaket/platform
 /services/queue-svc/                @peaket/queue
 /services/admission-ctrl/           @peaket/queue
+/services/edge-flag-writer/         @peaket/queue
 /services/purchase-svc/             @peaket/purchase
 /services/payment-svc/              @peaket/purchase
 /services/realtime-gw/              @peaket/purchase

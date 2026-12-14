@@ -382,7 +382,7 @@ export function checkEdge(root = ROOT) {
 
   const queueFilesPlan = plan.queueFiles ?? {};
   if (queueFilesPlan.fallbackOrigin?.path !== '/queue/fallback') fail(planPath, '대기열 파일', 'S3 대체 원본 경로가 없다');
-  if (JSON.stringify(queueFilesPlan.fallbackOrigin?.s3ListBucketPrefixes ?? []) !== JSON.stringify(['queue/shuffle-results/', 'queue/batch-results/'])) fail(planPath, '대기열 파일', '결과 접두사 s3:ListBucket 목록이 다르다');
+  if (JSON.stringify(queueFilesPlan.fallbackOrigin?.s3ListBucketPrefixes ?? []) !== JSON.stringify(['queue/fallback/v1/queues/'])) fail(planPath, '대기열 파일', '결과 접두사 s3:ListBucket 목록이 다르다');
   if (queueFilesPlan.errorCachingMinTtl !== 1) fail(planPath, '대기열 파일', '404 캐시 최소 TTL이 1초가 아니다');
   if (queueFilesPlan.resultHeaders?.['Access-Control-Allow-Origin'] !== 'https://www.peaket.example') fail(planPath, '대기열 파일', '결과 파일 CORS 출처가 다르다');
   if (queueFilesPlan.shuffleProof?.cacheControl !== 'public, max-age=5') fail(planPath, '대기열 파일', 'shuffle-proof 캐시가 5초가 아니다');
@@ -638,6 +638,108 @@ export function checkT3(root = ROOT) {
   return errors.length - before;
 }
 
+// 엣지 쓰기 함수와 대기열 공개 파일의 권한(ADR-0456 결정 1·5·6·7). 정본 값을 글자로 적는다
+const EDGE_WRITER = 'infra/modules/edge-flag-writer';
+const EDGE_WRITER_FUNCTIONS = {
+  'peaket-edge-flag-writer-sale': { scope: 'sale', reservedConcurrency: 5 },
+  // mode 함수의 예약 동시성은 정본이 정하지 않는다(부르는 쪽이 아직 없다)
+  'peaket-edge-flag-writer-mode': { scope: 'mode' },
+};
+const EDGE_WRITER_STORE_ACTIONS = ['DeleteKey', 'DescribeKeyValueStore', 'GetKey', 'PutKey'].map((name) => `cloudfront-keyvaluestore:${name}`);
+const EDGE_WRITER_LITERAL_ACTIONS = ['logs:CreateLogStream', 'logs:PutLogEvents', 'sts:AssumeRole'];
+const EDGE_WRITER_CALLERS = [{ workload: 'queue-svc', function: 'peaket-edge-flag-writer-sale', actions: ['lambda:InvokeFunction'] }];
+const QUEUE_FILE_KEYS = 'queue/fallback/v1/queues/*';
+const QUEUE_FILE_WRITERS = [
+  { workload: 'admission-ctrl', actions: ['s3:PutObject'], keyPatterns: [`${QUEUE_FILE_KEYS}/batch-results/*.json`, `${QUEUE_FILE_KEYS}/shuffle-results/*.json`] },
+  { workload: 'queue-svc', actions: ['s3:PutObject'], keyPatterns: [`${QUEUE_FILE_KEYS}/segment-states/*.json`] },
+];
+/** 정책 문장이 동작을 읽는 자리와, 그때 열어도 되는 자원의 꼴. 다른 짝은 모두 막는다 */
+const EDGE_WRITER_STATEMENTS = [
+  { name: '저장소', action: /^local\.plan\.iam\.writer$/, resource: /^var\.key_value_store_arn$/ },
+  { name: '로그', action: /^\["logs:CreateLogStream", "logs:PutLogEvents"\]$/, resource: /^"\$\{aws_cloudwatch_log_group\.writer\[each\.key\]\.arn\}:\*"$/ },
+  { name: '부르기', action: /^c\.actions$/, resource: /^aws_lambda_alias\.writer\[c\.function\]\.arn$/ },
+  { name: '파일 버킷', action: /^r\.actions$/, resource: /^\[for p in r\.keyPatterns : "\$\{var\.queue_files_bucket_arn\}\/\$\{p\}"\]$/ },
+];
+
+const sorted = (list) => [...(Array.isArray(list) ? list : [])].sort();
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * 엣지 쓰기 함수 모듈(계획 JSON과 HCL)이 최소 권한 그대로인지 본다.
+ * 파일이 없어도 던지지 않고 '막음'으로 남긴다(끝 코드 2는 다른 검사의 결과까지 가린다).
+ */
+export function checkEdgeWriter() {
+  const before = errors.length;
+  const planPath = `${EDGE_WRITER}/writer-plan.json`;
+  let plan;
+  try {
+    plan = readPlan(planPath);
+  } catch (error) {
+    fail(planPath, 'ADR-0456', error.message);
+    return errors.length - before;
+  }
+  const functions = Array.isArray(plan.functions) ? plan.functions : [];
+  if (!same(sorted(functions.map((f) => f.name)), sorted(Object.keys(EDGE_WRITER_FUNCTIONS)))) fail(planPath, '결정 1', '함수가 sale·mode 둘이 아니다');
+  for (const f of functions) {
+    const want = EDGE_WRITER_FUNCTIONS[f.name];
+    if (want && f.scope !== want.scope) fail(planPath, '결정 1', `${f.name}의 범위가 ${want.scope}가 아니다`);
+    if (f.alias !== 'live') fail(planPath, '결정 6', `${f.name}의 별칭이 live가 아니다`);
+    if (f.timeoutSeconds !== 3) fail(planPath, '결정 5', `${f.name}의 제한 시간이 3초가 아니다`);
+    const concurrency = f.reservedConcurrency;
+    if (!Number.isInteger(concurrency) || concurrency < 1) fail(planPath, '결정 7', `${f.name}의 평소 예약 동시성이 1보다 작다(0은 손으로 멈출 때만이다)`);
+    else if (want?.reservedConcurrency && concurrency !== want.reservedConcurrency) fail(planPath, '결정 7', `${f.name}의 예약 동시성이 ${want.reservedConcurrency}가 아니다`);
+  }
+  if (!same(sorted(plan.iam?.writer), EDGE_WRITER_STORE_ACTIONS)) fail(planPath, '결정 6', '함수 역할의 저장소 동작이 정한 넷이 아니다');
+  if (!same(plan.iam?.callers, EDGE_WRITER_CALLERS)) fail(planPath, '결정 6', '부르는 권한이 queue-svc의 sale 함수 부르기 하나가 아니다');
+  const writers = (Array.isArray(plan.iam?.queueFiles) ? plan.iam.queueFiles : [])
+    .map((r) => ({ workload: r.workload, actions: r.actions, keyPatterns: sorted(r.keyPatterns) }))
+    .sort((a, b) => String(a.workload).localeCompare(String(b.workload)));
+  if (!same(writers, QUEUE_FILE_WRITERS)) fail(planPath, '결정 6', '대기열 공개 파일 버킷의 동작이나 키 꼴이 정본과 다르다');
+
+  checkEdgeWriterHcl();
+  if (!readTextOrEmpty('.github/workflows/iac-check.yml').includes(EDGE_WRITER)) fail('.github/workflows/iac-check.yml', 'iac-check', `${EDGE_WRITER}를 검증하지 않는다`);
+  return errors.length - before;
+}
+
+function checkEdgeWriterHcl() {
+  const texts = new Map(
+    ['main.tf', 'outputs.tf', 'variables.tf', 'versions.tf'].map((file) => {
+      const rel = `${EDGE_WRITER}/${file}`;
+      const text = readTextOrEmpty(rel);
+      if (!text) fail(rel, 'HCL', '파일이 없다');
+      return [rel, text.replace(/^\s*(?:#|\/\/).*$/gm, '')];
+    }),
+  );
+  const main = texts.get(`${EDGE_WRITER}/main.tf`);
+  for (const [needed, message] of [
+    ['jsondecode(file("${path.module}/writer-plan.json"))', 'writer-plan.json을 읽지 않는다'],
+    ['resource "aws_lambda_alias" "writer"', '별칭이 없다'],
+  ]) {
+    if (!main.includes(needed)) fail(`${EDGE_WRITER}/main.tf`, 'HCL', message);
+  }
+  for (const [argument, column] of Object.entries({ timeout: 'timeoutSeconds', reserved_concurrent_executions: 'reservedConcurrency', PEAKET_EDGE_WRITER_SCOPE: 'scope' })) {
+    if (!new RegExp(`\\b${argument}\\s*=\\s*local\\.functions\\[each\\.key\\]\\.${column}\\b`).test(main)) fail(`${EDGE_WRITER}/main.tf`, 'HCL', `${argument}를 계획의 ${column}에서 읽지 않는다`);
+  }
+
+  const seen = new Set();
+  for (const [rel, text] of texts) {
+    if (/aws_iam_(?:role_)?policy_attachment|managed_policy_arns/.test(text)) fail(rel, '결정 6', '계획 밖의 정책을 역할에 붙인다');
+    for (const [, action] of text.matchAll(/"((?:[a-z][a-z0-9-]*|\*):[A-Z*][A-Za-z*]*)"/g)) {
+      if (!EDGE_WRITER_LITERAL_ACTIONS.includes(action)) fail(rel, '결정 6', `계획 밖의 동작 ${action}이 있다`);
+    }
+    // 문장마다 Resource가 하나다. Action 바로 다음 줄에 있는 것만 짝으로 읽고, 남는 것은 모르는 문장으로 막는다
+    const pairs = [...text.matchAll(/\bAction\s*=\s*(.+)\r?\n\s*Resource\s*=\s*(.+)/g)];
+    if (pairs.length !== [...text.matchAll(/\b(?:Not)?Resource\s*=/g)].length) fail(rel, '결정 6', '동작과 자원을 짝지을 수 없는 정책 문장이 있다');
+    for (const [, action, resource] of pairs) {
+      const statement = EDGE_WRITER_STATEMENTS.find((s) => s.action.test(action.trim()));
+      if (!statement) fail(rel, '결정 6', `모르는 동작의 정책 문장이 있다: ${action.trim()}`);
+      else if (!statement.resource.test(resource.trim())) fail(rel, '결정 6', `${statement.name} 문장의 자원이 정한 것이 아니다: ${resource.trim()}`);
+      else seen.add(statement.name);
+    }
+  }
+  for (const { name } of EDGE_WRITER_STATEMENTS) if (!seen.has(name)) fail(`${EDGE_WRITER}/main.tf`, '결정 6', `${name} 문장이 없다`);
+}
+
 function main() {
   if (!['kms', 'iam', 'edge', 'secrets', 't3', 'all'].includes(command)) {
     console.error('쓰는 법: node tools/ci/platform-security.mjs <kms|iam|edge|secrets|t3|all> [--root <폴더>]');
@@ -658,6 +760,7 @@ function main() {
       checkIacCheck();
       checkSecrets();
       checkT3();
+      checkEdgeWriter();
     }
   } catch (error) {
     if (error instanceof LoadError) {

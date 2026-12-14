@@ -34,6 +34,9 @@ service:
     PEAKET_TRUST_GRPC_URL: trust-svc-grpc:50051
     # 입장 토큰 발급자(iss) [가정]. purchase-svc PEAKET_ADMISSION_ISSUER, gw-fan gw-fan-buy-edge의 admissionIssuer와 같은 값이다(ADR-0288 결정 8, 정적 시험이 셋을 견준다)
     PEAKET_ADMISSION_TOKEN_ISSUER: https://queue.peaket.example
+    # 배포할 때 값이 정해지는 것(T4, ADR-0456). 없으면 엣지 매진 표시와 S3 사본 없이 돈다:
+    # PEAKET_EDGE_WRITER_FUNCTION(쓰기 함수의 별칭 live ARN, infra/modules/edge-flag-writer 출력 function_alias_arns),
+    # PEAKET_QUEUE_FILES_BUCKET(대기열 공개 파일 버킷 이름)
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }

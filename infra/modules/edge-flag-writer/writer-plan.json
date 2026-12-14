@@ -1,0 +1,48 @@
+{
+  "$comment": "PEAKET 엣지 쓰기 함수와 대기열 공개 파일의 최소 권한 계획(HOT-012, ADR-0456 결정 1·5·6·7, docs/infra.md §4.1·§9). 값은 tools/ci/platform-security.mjs의 checkEdgeWriter와 tools/ci/edge-flag-writer.test.mjs가 정본과 대조한다. 실제 Lambda·IAM·S3 적용은 AWS 계정 뒤(T4, 미실행)다.",
+  "functions": [
+    {
+      "name": "peaket-edge-flag-writer-sale",
+      "scope": "sale",
+      "alias": "live",
+      "runtime": "nodejs24.x",
+      "handler": "lambda.handler",
+      "timeoutSeconds": 3,
+      "memoryMb": 512,
+      "reservedConcurrency": 5
+    },
+    {
+      "name": "peaket-edge-flag-writer-mode",
+      "scope": "mode",
+      "alias": "live",
+      "runtime": "nodejs24.x",
+      "handler": "lambda.handler",
+      "timeoutSeconds": 3,
+      "memoryMb": 512,
+      "reservedConcurrency": 1
+    }
+  ],
+  "iam": {
+    "writer": [
+      "cloudfront-keyvaluestore:DescribeKeyValueStore",
+      "cloudfront-keyvaluestore:GetKey",
+      "cloudfront-keyvaluestore:PutKey",
+      "cloudfront-keyvaluestore:DeleteKey"
+    ],
+    "callers": [
+      { "workload": "queue-svc", "function": "peaket-edge-flag-writer-sale", "actions": ["lambda:InvokeFunction"] }
+    ],
+    "queueFiles": [
+      {
+        "workload": "queue-svc",
+        "actions": ["s3:PutObject"],
+        "keyPatterns": ["queue/fallback/v1/queues/*/segment-states/*.json"]
+      },
+      {
+        "workload": "admission-ctrl",
+        "actions": ["s3:PutObject"],
+        "keyPatterns": ["queue/fallback/v1/queues/*/shuffle-results/*.json", "queue/fallback/v1/queues/*/batch-results/*.json"]
+      }
+    ]
+  }
+}
