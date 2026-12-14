@@ -1,0 +1,126 @@
+# 작업 계획: FIX-sentry-frame-url-2026-12-14 — 브라우저 오류 사건의 스택 줄에 화면 주소가 남지 않게 한다
+
+- **묶음**: FIX-sentry-frame-url-2026-12-14(OPS-070, V-T39 ②). B등급 코드 묶음이고 시험 먼저다(계획 → 시험 → 시험 리뷰 → 구현 → 기록, ADR-0372). `Batch-Grade`는 달지 않는다.
+- **바탕·차례**: `fix/sentry-lazy-2026-12-14-r3`의 `d2fae66d1`, 가지 `fix/sentry-frame-url-2026-12-14`. FIX-sentry-lazy의 구현이 합쳐진 뒤에 그 위로 올려 합친다. 실제 DSN을 넣기 전에 끝나야 한다.
+- **정본**: `docs/observability.md` §11('브라우저 사건은 허용 칸만으로 다시 만든다', 이 커밋이 채움)·§7, `docs/frontend.md` §5.16, `docs/security/asvs/frontend.md` 14.2.3, `docs/verification.md` V-T39 ②, ADR-0457. 한 모듈이 잠그고 수집기가 다시 가린다는 결정은 그대로라 새 ADR은 쓰지 않는다.
+- **말 풀이**: '프레임'은 오류가 지나온 함수 호출 한 줄(파일·줄·칸·함수 이름), '경로 틀'은 ID 자리를 이름으로 바꾼 주소(`/events/[id]`), '묶기'는 같은 원인의 오류를 하나로 모으는 일이다.
+
+## 결함
+
+- `packages/telemetry/src/sentry.ts`의 `browserBeforeSend`는 `exception`을 통째로 남기고 오류 글만 가린다. `stacktrace.frames[].filename`은 그대로 나간다.
+- `@sentry/browser` 11.15.0의 `integrations/globalhandlers.js`는 프레임이 없는 오류에 `getFilenameFromUrl(url) ?? getLocationHref()`로 프레임 하나를 만든다. 스크립트 주소가 없으면 쿼리와 조각까지 든 화면 주소 전체다. 화면 HTML 안의 인라인 스크립트에서 난 오류도 스택 줄의 파일이 화면 주소다.
+- `services/telemetry-ingest/src/sentry-forward.ts`는 `lockEvent`(서버 사건용)만 거쳐 프레임을 그대로 넘긴다.
+
+## 남는 칸마다 무엇이 들어올 수 있나(SDK 11.15.0 원본)
+
+| 칸 | 원본에서 채우는 곳 | 주소·ID가 남을 수 있나 | 새 규칙 |
+| --- | --- | --- | --- |
+| `exception.values[].stacktrace.frames[].filename` | `stack-parsers.js`(스택 줄에서 뽑음), `globalhandlers.js`(위) | **예**: 화면 주소 전체, `data:` 주소 | 아래 '주소 규칙' |
+| `frames[].function` | 스택 줄의 앞부분. 여러 줄 오류 글의 둘째 줄이 프레임으로 읽히기도 한다 | 드물게 예 | 함수 이름 글자(`\w $ . < > [ ] # * / -`과 빈칸, 200자)만이면 남기고 아니면 `?` |
+| `frames[].lineno`·`colno`·`in_app` | 같은 곳 | 아니오 | 0 이상 정수, 참·거짓만 |
+| 프레임의 다른 칸(`abs_path`·`module`·`vars`·`context_line`·`pre_context`·`post_context`·`debug_id` 등) | 지금 SDK 설정에서는 비지만 공개 입력이나 다음 판이 채울 수 있다 | 예 | 버린다 |
+| `exception.values[].value` | 오류 글. 주소가 든 글이 흔하다(덩어리·모듈을 받지 못함, `replaceState` 거절, React 오류 안내) | **예** | 아래 '글 규칙' |
+| `exception.values[].type` | `error.name`(아무 글자나 가능) | 드물게 예 | 이름 글자 100자만, 아니면 `Error` |
+| `exception.values[].mechanism` | `type`·`handled`·`synthetic`·`source`·`exception_id`·`parent_id`·`is_exception_group`. `data`는 자유 칸 | `data`·`description`·`help_link`는 예 | 앞의 일곱만 꼴을 보고 남긴다 |
+| `message`(글·객체), `fingerprint` | `eventFromString`, 앱이 주는 값 | 예 | 글 규칙. 객체면 `message`·`formatted`·`params`만 |
+| `transaction` | 스코프의 이름(보통 주소 경로) | **예**(경로 속 ID) | 버린다. 같은 뜻이 `tags.route`에 있다 |
+| `tags` | 앱·스코프가 주는 값 모두 | 예 | `route`(경로 틀 꼴)·`browserTraceId`(16진 32자)만. 꼴이 틀리면 `route`는 `(unknown)`, 나머지는 버린다 |
+| `contexts.trace` | `trace_id`·`span_id`·`parent_span_id`, `data`(주소가 들 수 있다) | `data`는 예 | 16진 ID 셋만 |
+| `contexts.browser`·`os`·`device` | 이 SDK 설정에서는 채우지 않는다 | 공개 입력이면 예 | `name`·`version`·`family`·`model`·`brand`만, 글 규칙과 100자 |
+| `sdk` | `name`·`version`·`settings`, `packages`·`integrations` | 아니오 | 앞의 셋만. `settings`는 `infer_ip: never` 고정 |
+| `event_id`·`timestamp`·`platform`·`level`·`release`·`environment` | SDK와 우리 설정 | 공개 입력이면 예 | 꼴이 맞을 때만(16진 32자, 수, `javascript`, 정한 단계 이름, `[\w.@+-]` 100자) |
+| `user.id` | 우리 코드의 `accountRef` | 가명 | 그대로(글자 128자, 빈칸·`@`·`/` 없음) |
+| `debug_meta`(`code_file`에 파일 주소)·`logentry`·`dist`·`modules` | `prepareEvent.js`, `eventbuilder.js` | 예 | 지금처럼 버린다 |
+| 봉투 머리 `event_id`·`sent_at` | SDK. 수집기가 그대로 옮긴다 | 공개 입력이면 예 | 꼴이 맞을 때만. 아니면 `event_id`는 빼고 `sent_at`은 수집기 시각 |
+
+`beforeSend` 뒤에 SDK가 다시 붙이는 것은 `sdk.packages`·`integrations`와 봉투 머리뿐이다(`envelope.js`). 수집기가 새로 만들며 버린다.
+
+## 설계
+
+- **한 함수, 두 자리**: 의존이 없는 새 파일 `packages/platform/src/browser-event.ts`(하위 경로 `./browser-event`, `pii-text`·`sentry-dsn`과 같은 방식)가 허용 칸으로 사건을 **새로 만든다**. 받은 객체에서 지우는 방식은 모르는 칸이 새 판에서 생기면 새므로 쓰지 않는다. 브라우저는 경로 틀과 자기 출처를 넘기고, 수집기는 둘 다 모른 채 부른다.
+
+```ts
+export interface BrowserEventRules { origin?: string; routes?: readonly string[] }
+export function rebuildBrowserEvent(event: unknown, rules?: BrowserEventRules): Record<string, unknown>;
+export function cleanEventUrl(url: string, rules?: BrowserEventRules): string;
+export function cleanEventText(text: string, rules?: BrowserEventRules): string;
+export function routeTemplate(url: string, routes: readonly string[]): string; // telemetry에서 옮기고 거기서 다시 내보낸다
+```
+
+- **주소 규칙**(`cleanEventUrl`, 위에서부터)
+
+| 들어온 것 | 나가는 것 |
+| --- | --- |
+| `<anonymous>`·`[native code]`·`native`·`?` | 그대로 |
+| 정적 파일: 경로가 `/_next/static/`·`/assets/`·`/remotes/` 아래 `[\w.~@/-]`의 `.js`·`.mjs`·`.wasm`(뒤의 `:wasm-function[n]` 포함), 또는 `/seed-color-mode.js`·`/sw.js`·`/push/sw.js` | `<출처><경로>`(쿼리 `?dpl=…`와 조각을 뗀다). 출처를 아는 브라우저는 자기 출처일 때만 |
+| 자기 출처의 다른 주소(브라우저) | `app://` + 경로 틀, 모르면 `app:///(unknown)` |
+| 이미 바꾼 `app:///…` | 조각마다 `[이름]`이나 숫자 없는 소문자·`-`면 그대로, 아니면 `app:///(unknown)` |
+| 그 밖의 `http(s)`(바깥 주소, 수집기가 본 화면 주소) | `<출처>/(path)`. 로그인 정보는 출처에 넣지 않는다 |
+| `blob:`·`data:`·확장 프로그램·그 밖·해석 실패 | `app:///(other)` |
+
+- **글 규칙**(`cleanEventText`): 4,096자 [가정]로 자른 뒤 ① 글 속 `스킴://…`을 위 주소 규칙으로(끝의 괄호·마침표는 글로 돌린다) ② `/`로 시작하고 `?`나 `#`이 붙은 상대 주소는 그 뒤를 떼고, 경로에서 `v1` 같은 판 말고 숫자가 든 조각은 `[id]`로 ③ UUID는 `[ID]`, `eyJ…`로 시작하는 세 토막 토큰은 `[REDACTED]` ④ 마지막에 `maskPiiText`. `pii-patterns.json`은 로그 수집기 설정의 원천이라 고치지 않는다.
+- **같은 값**: 두 번 걸어도 결과가 같아야 한다. 브라우저가 만든 것을 수집기가 다시 만들어도 프레임·경로 틀이 바뀌지 않는다.
+- **자리**: 브라우저는 `browserBeforeSend`가 버릴 사건을 가른 뒤 부른다. `safari-web-extension:`도 버리는 출처에 더한다(SDK가 내는 꼴인데 지금 목록에 없다). 수집기는 지울 칸의 값 모으기 → `lockEvent` → `rebuildBrowserEvent` → 모은 값 지우기 차례다. `lockEvent`는 서버 사건도 쓰므로 고치지 않는다(서버 프레임은 우리 파일 경로다).
+- **상한**: 예외 6개·프레임 50개(SDK의 상한과 같다). 공개 입력이 큰 사건을 만들지 못하게 한다.
+
+### 영향
+
+- **소스맵**: 정적 파일의 출처·경로·줄·칸이 그대로라 소스맵 찾기에 쓸 것은 남는다. `?dpl=`을 떼도 배포 ID는 `release`에 있다. 지금은 맵을 올리지 않는다(frontend §5.18). 올릴 때 `debug_id`는 쓸 수 없고(버린다) 릴리스와 파일 주소로 잇는다.
+- **묶기**: ID마다 달랐던 화면 주소 프레임이 경로 틀 하나로 모여 같은 오류가 덜 갈라진다. `transaction`이 없어지지만 SDK는 원래 채우지 않는다. 실제 묶기 결과는 Sentry 계정이 없어 확인하지 못한다.
+- **크기**: 첫 JS는 늘지 않는다. 새 파일은 `sentry.ts`와 함께 늦은 덩어리에만 실리고, 시작 조각에 들면 `F0112L ④`가 막는다. 늦은 덩어리는 gzip 약 2kB [가정] 는다. 구현 담당이 잰 값을 적는다.
+
+## 손댈 파일(구현)
+
+`packages/platform/src/browser-event.ts`(새), `packages/platform/src/index.ts`, `packages/platform/package.json`(하위 경로), `packages/telemetry/src/sentry.ts`, `services/telemetry-ingest/src/sentry-forward.ts`.
+
+## 시험(이름은 `F0112U`로 시작한다)
+
+| 시험 | 파일 | 단언 |
+| --- | --- | --- |
+| `F0112U ①` 주소 | `packages/platform/test/browser-event.test.ts`(새) | 주소 표의 줄마다 정확한 출력. `https://www.peaket.example/events/evt-lumen-1025?token=T#frag` → 브라우저 `app:///events/[id]`, 수집기 `https://www.peaket.example/(path)`. `…/_next/static/chunks/a.js?dpl=d1` → 쿼리만 빠짐. 정적 파일처럼 보이는 바깥 주소, `https://u:p@host/x`, `/assets/../events/1`, `%2e%2e`, 대문자 스킴도 본다 |
+| `F0112U ②` 글 | 같은 파일 | 덩어리 받기 실패 글은 파일 이름이 남는다. `replaceState` 거절 글의 토큰, 상대 주소 `/v1/orders/0194…?q=아이유`, UUID, 토큰 꼴, 쿼리 속 이메일이 없다. 주소가 없는 글과 `Minified React error #418`의 번호는 그대로다 |
+| `F0112U ③` 칸 | 같은 파일 | 위 표의 칸마다 표지 글자를 넣은 사건 하나를 만들고, 결과의 키 모양 전체를 `toEqual`로 견준다(모르는 칸을 새로 넣어도 같은 결과). 줄·칸·함수·정적 파일은 남는다. 예외 7개·프레임 51개는 6·50. 객체가 아닌 값과 깊이가 이상한 값에 던지지 않는다. 두 번 건 결과가 한 번과 같다 |
+| `F0112U ④` 브라우저 | `packages/telemetry/test/sentry.test.ts` | 진짜 SDK와 가짜 `location`(토큰이 든 주소)으로 스크립트 주소 없는 `window.onerror`를 부르면, `/_t/err` 봉투에 프레임 `app:///events/[id]`가 있고 토큰·조각·회차 ID가 없다. `safari-web-extension:` 프레임 사건은 보내지 않는다 |
+| `F0112U ⑤` 수집기 | `services/telemetry-ingest/test/sentry-forward.test.ts` | 옛 판 브라우저가 보낸 사건(프레임·`transaction`·`tags.path`·`contexts.trace.data`·`mechanism.data`·봉투 머리에 화면 주소)을 넘긴 글 어디에도 토큰·ID가 없고, 정적 파일·줄·칸은 있다. 새 판 브라우저의 사건은 프레임과 `route`가 그대로다. `tags.route`가 `/events/evt-1025`면 `(unknown)` |
+| `F0112U ⑥` 실제 브라우저 | `tools/web-checks/budgets/error-sdk.spec.mjs` | 스캐너를 `/scan/evt-1025?token=…#…`로 열고 스크립트 주소 없는 오류를 내면 봉투에 토큰·`evt-1025`가 없고 `app:///scan/[eventId]`가 있다. 짝 확인: 자기 파일에서 난 오류는 `/assets/….js`와 줄 번호가 있다 |
+
+고칠 기존 시험: `F0112S ①`(가림 시험의 `out.transaction`)과 `F0112S ③`(`event.transaction`)은 `undefined`로 바꾼다. 나머지 단언은 그대로 통과해야 한다. `packages/telemetry/vitest.config.mjs`와 `tsconfig.json`에 `@peaket/platform/browser-event` 원본 별칭을 더하는 일은 시험 담당이 한다(시험 설정이다).
+
+기준 트리에서 실패해야 할 것: ①~③은 파일이 없어, ④~⑥은 화면 주소가 그대로 나가서 실패한다.
+
+### 틀린 구현(시험이 잡아야 하는 것)
+
+1. `filename`에서 쿼리만 떼고 경로의 ID를 남긴다(①·④). 2. 정적 파일까지 틀로 바꿔 파일 이름을 잃는다(①·③·⑥). 3. 프레임을 펼쳐 넣어 모르는 칸이 따라온다(③). 4. 브라우저만 고치고 수집기를 두거나 그 반대(④·⑤). 5. 수집기가 브라우저의 경로 틀을 `(unknown)`으로 다시 바꾼다(⑤ 새 판). 6. 글 속 주소를 두고 프레임만 고친다(②). 7. `maskPiiText`를 먼저 걸어 주소가 깨지고 쿼리가 남는다(②). 8. 경로에 `/assets/`가 들기만 하면 정적 파일로 본다(① `/events/1/assets/x.js`). 9. `sentry-lazy.ts`가 새 파일을 가져온다(`F0112L ④`).
+
+## 구현 뒤 확인
+
+`pnpm --filter @peaket/platform test`, `@peaket/telemetry`·`@peaket/telemetry-ingest`의 `test`, 세 패키지와 앱 넷의 타입 검사, `playwright.budgets.config.mjs --project=error-sdk --project=js`, `pnpm lint`, 문서 점검. 늦은 덩어리의 앞뒤 크기를 적는다.
+
+## 되돌리기
+
+- 급하면 공개 DSN이나 수집기의 `PEAKET_SENTRY_DSN`을 비워 전달을 끈다. 코드 되돌리기는 구현 커밋 하나다. 저장 자료와 계약은 바뀌지 않는다.
+- 프레임이 너무 지워져 오류를 못 찾으면 정적 파일 목록을 넓힌다. 화면 주소 규칙은 풀지 않는다.
+
+## 남은 위험
+
+- 주소 꼴이 아닌 자유 글은 꼴로 알아볼 수 있는 것만 가린다(정본 §11 '남는 한계').
+- 소비자 웹의 경로 틀 목록이 실제 경로와 다르다(`/my/tickets`·`/booking/[eventId]/checkout`이 없고 없는 `/my/wallet`·`/booking/[eventId]/payment`가 있다). 새지는 않지만 `(unknown)`이 많아진다. `docs/lanes/lane6-cleanup.md`에 적었다.
+- `route` 태그는 SDK를 켠 때의 주소로 정해진다(FIX-sentry-lazy의 '남은 위험' 그대로).
+
+## 실패 확인
+
+(시험 담당이 적는다.)
+
+## 시험 이의
+
+(구현 담당이 적는다. 없으면 비운다.)
+
+## 리뷰
+
+(시험 리뷰 담당이 적는다.)
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | sentry-frame-url-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T16:26+09:00 | 2026-12-14T16:32+09:00 |
