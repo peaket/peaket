@@ -106,13 +106,22 @@ export function commitment(eventId: string, seed: Uint8Array): Buffer {
  */
 export function merkleRoot(sortedLeaves: readonly Uint8Array[]): Buffer {
   if (sortedLeaves.length === 0) return sha256();
-  let level = sortedLeaves.map((l) => sha256(LEAF, l));
+  return foldRoots(sortedLeaves.map((l) => sha256(LEAF, l)));
+}
+
+/**
+ * 같은 크기(2의 거듭제곱)로 자른 부분 나무의 루트들을 조각 차례로 받아 전체 루트로 합친다(ADR-0459 결정 3). 마지막 조각만 작아도 된다.
+ * 크기가 2의 거듭제곱이 아니면 RFC 6962의 나누는 자리와 달라 루트가 달라진다
+ */
+export function foldRoots(digests: readonly Uint8Array[]): Buffer {
+  if (digests.length === 0) throw new RangeError('합칠 부분 루트가 없다');
+  let level = digests;
   while (level.length > 1) {
-    const next: Buffer[] = [];
+    const next: Uint8Array[] = [];
     for (let i = 0; i < level.length; i += 2) next.push(i + 1 < level.length ? sha256(NODE, level[i]!, level[i + 1]!) : level[i]!);
     level = next;
   }
-  return level[0]!;
+  return Buffer.from(level[0]!);
 }
 
 export function combinedKey(seed: Uint8Array, beacon: Uint8Array, root: Uint8Array, eventId: string): Buffer {
@@ -155,3 +164,57 @@ export function shuffleWith<T>(items: readonly T[], next: () => number): T[] {
 export function sortHashes(hexes: readonly string[]): string[] {
   return [...hexes].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
 }
+
+/** 토큰 해시 하나의 바이트 수(SHA-256) */
+const HASH_BYTES = 32;
+/** 배정밀도 수가 정확히 담는 정수의 비트 수. 정렬 열쇠 = 해시 앞자리 ‖ 자리 번호를 이 안에 넣는다 */
+const KEY_BITS = 53;
+const PREFIX_BITS = 32;
+
+const bufferOver = (b: Uint8Array): Buffer => Buffer.from(b.buffer, b.byteOffset, b.byteLength);
+
+/**
+ * 32바이트씩 이어 붙인 해시를 바이트 오름차순으로 세우고 겹친 값을 하나로 줄인 사본(ADR-0459 결정 3). 차례는 sortHashes와 같다.
+ * 결과는 작업 스레드가 베끼지 않고 함께 읽게 SharedArrayBuffer 위에 둔다. 입력은 바꾸지 않는다
+ */
+export function sortPacked(packed: Uint8Array): Uint8Array {
+  if (packed.byteLength % HASH_BYTES !== 0) throw new RangeError(`이어 붙인 해시의 길이(${packed.byteLength})가 ${HASH_BYTES}의 배수가 아니다`);
+  const n = packed.byteLength / HASH_BYTES;
+  const b = bufferOver(packed);
+  // 해시 앞 32비트와 자리 번호를 수 하나로 묶으면 형식 배열의 수 정렬로 끝난다(비교 함수를 부르지 않는다). 자리 번호가 커서 다 못 담으면 앞자리를 줄인다
+  const indexBits = Math.ceil(Math.log2(Math.max(n, 1)));
+  const droppedBits = Math.max(0, indexBits + PREFIX_BITS - KEY_BITS);
+  const indexSpan = 2 ** indexBits;
+  const order = new Float64Array(n);
+  for (let i = 0; i < n; i++) order[i] = (b.readUInt32BE(i * HASH_BYTES) >>> droppedBits) * indexSpan + i;
+  order.sort();
+
+  const compareAt = (x: number, y: number): number => b.compare(b, y * HASH_BYTES, (y + 1) * HASH_BYTES, x * HASH_BYTES, (x + 1) * HASH_BYTES);
+  const prefixAt = (k: number): number => Math.floor(order[k]! / indexSpan);
+  const kept = new Uint32Array(n);
+  let count = 0;
+  for (let from = 0; from < n; ) {
+    const prefix = prefixAt(from);
+    let to = from + 1;
+    while (to < n && prefixAt(to) === prefix) to += 1;
+    if (to - from === 1) {
+      kept[count++] = order[from]! % indexSpan;
+    } else {
+      // 앞자리가 같은 값들만 32바이트를 모두 견준다. 겹친 값은 언제나 이 안에서 이웃한다
+      const run = Array.from(order.subarray(from, to), (key) => key % indexSpan).sort(compareAt);
+      for (const [k, at] of run.entries()) if (k === 0 || compareAt(run[k - 1]!, at) !== 0) kept[count++] = at;
+    }
+    from = to;
+  }
+  const out = new Uint8Array(new SharedArrayBuffer(count * HASH_BYTES));
+  for (let i = 0; i < count; i++) out.set(packed.subarray(kept[i]! * HASH_BYTES, (kept[i]! + 1) * HASH_BYTES), i * HASH_BYTES);
+  return out;
+}
+
+/** 이어 붙인 해시를 16진 소문자 64자씩 푼다 */
+export function unpackHashes(packed: Uint8Array): string[] {
+  const b = bufferOver(packed);
+  return Array.from({ length: Math.floor(b.length / HASH_BYTES) }, (_, i) => b.toString('hex', i * HASH_BYTES, (i + 1) * HASH_BYTES));
+}
+
+export { PLAIN_FIFO_ENV, plainFifoFromEnv } from './plain-fifo.js';
