@@ -2,6 +2,7 @@
 // 서비스별 Outbox 릴레이 프로세스 안에서 Lease 리더가 돈다. 10분 [가정]마다 깨어나 '매일' 일은 한국 시각 하루에 한 번 성공할 때까지,
 // '정비 시간' 일은 04:00~06:00 안에서 그날 성공할 때까지 한다. 일마다 마지막 성공 시각과 실패 수를 지표로 낸다.
 import { Counter, Gauge, type Registry } from '@prometheus-io/client';
+import { DrizzleQueryError } from 'drizzle-orm';
 import type { Clock } from './clock.js';
 import type { Database } from './database.js';
 import { deleteReprocessedHeldEvents } from './held-events.js';
@@ -11,6 +12,7 @@ import { describeDropFailures } from './partition-functions.js';
 import type { LeaderState } from './outbox-relay.js';
 import { realSleep } from './outbox-relay.js';
 import { analyzeTable, dropMonthlyPartitions, ensureMonthlyPartitions, monthlyPartitionsAhead, type MonthlyPartition, type MonthlyPartitionSpec } from './partitions.js';
+import { queryErrorInfo } from './request-log.js';
 import { deleteExpiredRows, reindexBloatedIndexes, retentionOverdueSeconds, type RetentionResult, type RetentionSpec } from './retention.js';
 import { takeStatSnapshot } from './stat-snapshot.js';
 
@@ -64,6 +66,12 @@ export interface MaintenanceRunnerOptions {
 /** 일이 도는 동안 리더 여부를 다시 보는 기본 간격 1초 [가정] */
 const LEADER_POLL_MS = 1_000;
 
+/** 로그에 남길 실패 내용. 쿼리 오류의 메시지는 매개변수 값(계정 ID 등)을 싣고 있어 쿼리 틀과 DB 오류 코드만 남긴다(ASVS v5.0.0-16.2.5) */
+function failureInfo(err: unknown): { type: string; message: string } | string {
+  if (err instanceof DrizzleQueryError) return { type: err.name, message: queryErrorInfo(err).message };
+  return err instanceof Error ? { type: err.name, message: err.message } : String(err);
+}
+
 export class MaintenanceRunner {
   readonly metrics: MaintenanceMetrics | undefined;
   readonly #done = new Map<string, number>();
@@ -72,6 +80,8 @@ export class MaintenanceRunner {
 
   constructor(private readonly o: MaintenanceRunnerOptions) {
     this.metrics = o.metrics ?? (o.registry ? maintenanceMetrics(o.registry, o.service) : undefined);
+    // 새 파드의 첫 실패도 increase()가 세게 실패 수를 0에서 시작한다. 마지막 성공 시각은 내지 않는다(0이면 시작하자마자 26시간 경보가 된다)
+    for (const task of o.tasks) this.metrics?.failures.inc({ service: o.service, task: task.name }, 0);
   }
 
   /**
@@ -104,7 +114,7 @@ export class MaintenanceRunner {
       } catch (err) {
         if (taskSignal.aborted) break;
         this.metrics?.failures.inc({ service: this.o.service, task: task.name });
-        this.o.logger?.warn({ kind: 'maintenance', task: task.name, err: err instanceof Error ? { type: err.name, message: err.message } : String(err) }, '정비 일 실패(다음에 다시 한다)');
+        this.o.logger?.warn({ kind: 'maintenance', task: task.name, err: failureInfo(err) }, '정비 일 실패(다음에 다시 한다)');
         out.failed.push(task.name);
       } finally {
         clearInterval(watch);

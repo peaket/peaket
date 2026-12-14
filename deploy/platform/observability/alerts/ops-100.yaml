@@ -296,7 +296,7 @@ spec:
             summary: '{{ $labels.service }}의 정비 일이 실패했다'
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/data.md#2-erd-postgresql-주요-엔티티
             dashboard_url: /d/peaket-observability-pipeline
-            description: '한 시간 안에 정비 일 실패 수가 늘었다. 10분 [가정]마다 다시 시도하므로 일시적 오류면 다음 번에 풀린다. 같은 일이 계속 실패하면 26시간 stale 경보와 보존 미완료·파티션 부족 경보가 뒤따른다. 어떤 일인지는 경보 인스턴스의 task 라벨로 본다.'
+            description: '한 시간 안에 정비 일 실패 수가 늘었다. 10분 [가정]마다 다시 시도하므로 일시적 오류면 다음 번에 성공하고 이 경보는 한 시간 안에 풀린다. 같은 일이 계속 실패하면 이 경보가 풀리지 않는다. 26시간 stale 경보는 릴레이가 시작한 뒤 한 번이라도 성공한 일에만 뒤따르고, 한 번도 성공하지 못한 일에는 울리지 않는다. 어떤 일인지는 경보 인스턴스의 task 라벨로 본다.'
         - alert: maintenance_retention_incomplete_absent
           # 지표가 없으면 == 1 규칙이 조용하다. 26시간 [가정] 동안 series가 없으면 SEV2 hygiene.
           expr: absent(maintenance_retention_incomplete{service="payment-svc"})
