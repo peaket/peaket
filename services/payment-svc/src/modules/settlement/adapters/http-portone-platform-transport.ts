@@ -161,9 +161,9 @@ export class HttpPortonePlatformTransport implements PortonePlatformTransport {
     const template = `POST ${path}`;
     const r = await this.#call('POST', path, { body: { id: input.transferId, partnerId: input.partnerId, settlementAmount: input.amount, settlementDate: input.settlementDate } });
     if (r.status === 409) {
-      // 같은 아이디가 이미 있다: 금액·정산일이 같을 때만 같은 건으로 본다(다르면 멈춘다)
+      // 같은 아이디가 이미 있다: 살아 있고 금액·정산일이 같을 때만 같은 건으로 본다(다르면 멈춘다). 취소된 건은 이어 써도 지급되지 않는다(ADR-0466)
       const existing = await this.getManualTransfer(input.transferId);
-      if (existing && existing.amount === input.amount && existing.settlementDate === input.settlementDate) return { transferId: input.transferId, created: false };
+      if (existing && existing.status !== 'CANCELLED' && existing.amount === input.amount && existing.settlementDate === input.settlementDate) return { transferId: input.transferId, created: false };
       throw new PortoneTransportError('REJECTED', template, 409);
     }
     return { transferId: this.#ok(r, TransferAnswer, template).transfer.id, created: true };
@@ -182,7 +182,10 @@ export class HttpPortonePlatformTransport implements PortonePlatformTransport {
     const path = '/platform/transfers/{id}';
     const template = `DELETE ${path}`;
     const r = await this.#call('DELETE', path, { params: { id: transferId } });
-    if (r.status < 200 || r.status >= 300) throw new PortoneTransportError('REJECTED', template, r.status);
+    if ((r.status >= 200 && r.status < 300) || r.status === 404) return;
+    // 되풀이한 취소의 거절은 정말 취소됐을 때만 성공이다(이미 나간 건의 거절과 가른다)
+    const existing = r.status >= 400 && r.status < 500 ? await this.getManualTransfer(transferId) : null;
+    if (existing?.status !== 'CANCELLED') throw new PortoneTransportError('REJECTED', template, r.status);
   }
 
   async listPayouts(input: { bulkPayoutId: string }): Promise<readonly PortonePayoutItem[]> {

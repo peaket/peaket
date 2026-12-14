@@ -9,17 +9,21 @@ import type {
   ReceivableFilter,
   ReceivablePage,
   PayoutFactSnapshot,
+  PayoutOverlap,
   PayoutWrite,
   PayoutWriteResult,
   StatementFilter,
   StatementNotification,
   StatementPage,
   SettlementStore,
+  StartPayoutsInput,
+  StartPayoutsResult,
   StatementSupersede,
   StatementTransition,
 } from '../domain/ports.js';
 import type { AdjustmentRecord } from '../domain/adjustment.js';
-import { nextBankBusinessDay } from '../domain/payout-failure.js';
+import { nextBankBusinessDay, payoutRetryable } from '../domain/payout-failure.js';
+import { isLivePayout, isUnansweredPayout, PULLED_STATEMENT_STATUSES } from '../domain/payout-liveness.js';
 import { decodeReceivableCursor, encodeReceivableCursor } from '../domain/receivable-cursor.js';
 import {
   ReceivableBalanceConflict,
@@ -148,7 +152,7 @@ export class MemorySettlementStore implements SettlementStore {
   }
 
   /** 전이 묶음을 검사하고 쓸 값을 만든다(쓰지는 않는다). 필수 전이가 맞지 않으면 undefined */
-  #planTransitions(ts: readonly StatementTransition[]): TransitionPlan | undefined {
+  #planTransitions(ts: readonly StatementTransition[], payouts: ReadonlyMap<string, PayoutRecord> = this.payouts): TransitionPlan | undefined {
     const statements = new Map<string, StatementRecord>();
     const disputes = new Map<string, DisputeRecord>();
     const adjustments = new Map<string, AdjustmentRecord>();
@@ -175,6 +179,8 @@ export class MemorySettlementStore implements SettlementStore {
         if (t.optional) continue;
         return undefined;
       }
+      // 살아 있는 지급 건이 있으면 optional이어도 쓰기 전체를 되돌린다(ADR-0466 결정 4). 같은 쓰기에서 닫은 것은 payouts에 이미 반영돼 있다
+      if (e?.noLivePayout && [...payouts.values()].some((p) => p.statementId === t.statementId && isLivePayout(p))) return undefined;
       const next: StatementRecord = { ...s, status: t.to, updatedAt: t.updatedAt };
       if (t.set?.holdReason !== undefined) next.holdReason = t.set.holdReason;
       if (t.set?.disputeDueAt !== undefined) next.disputeDueAt = t.set.disputeDueAt;
@@ -248,6 +254,8 @@ export class MemorySettlementStore implements SettlementStore {
       for (const u of w.payoutUpdates ?? []) {
         const p = get(u.payoutId);
         if (!p || (u.from && !u.from.includes(p.status))) throw new WriteRejected();
+        if (u.expect?.unsent && !isUnansweredPayout(p)) throw new WriteRejected();
+        if (u.expect?.updatedAt && u.expect.updatedAt.getTime() !== p.updatedAt.getTime()) throw new WriteRejected();
         const next: PayoutRecord = { ...p, updatedAt: u.set.updatedAt };
         if (u.set.pgPayoutId !== undefined) next.pgPayoutId = u.set.pgPayoutId;
         if (u.set.status !== undefined) next.status = u.set.status;
@@ -279,6 +287,8 @@ export class MemorySettlementStore implements SettlementStore {
         const old = get(r.oldPayoutId);
         const all = () => [...new Map([...this.payouts, ...working]).values()];
         if (!old || old.status !== 'FAILED' || all().some((p) => p.retryOfPayoutId === old.payoutId)) throw new WriteRejected();
+        const statement = this.statements.get(old.statementId);
+        if (!statement || !payoutRetryable(statement, old.batchId)) throw new WriteRejected();
         const seq = Math.max(0, ...all().filter((p) => p.statementId === old.statementId).map((p) => p.seq)) + 1;
         const next: PayoutRecord = {
           ...old,
@@ -302,7 +312,7 @@ export class MemorySettlementStore implements SettlementStore {
         retried.push(next);
         audits.push({ auditId: r.auditId, payoutId: old.payoutId, newPayoutId: next.payoutId, oldSeq: old.seq, newSeq: seq, actor: r.actor, reason: r.reason, createdAt: r.at });
       }
-      const plan = this.#planTransitions(w.transitions ?? []);
+      const plan = this.#planTransitions(w.transitions ?? [], new Map([...this.payouts, ...working]));
       if (!plan) throw new WriteRejected();
       let batch: PayoutBatchRecord | undefined;
       if (w.batch) {
@@ -503,10 +513,13 @@ export class MemorySettlementStore implements SettlementStore {
     for (const id of input.statementIds) this.statements.set(id, { ...this.statements.get(id)!, payoutBatchId: record.batchId, updatedAt: record.updatedAt });
     this.#emit(input.events ?? []);
   }
-  async releasePayoutBatch(batchId: string): Promise<boolean> {
+  async releasePayoutBatch(batchId: string, closed: readonly { payoutId: string; updatedAt: Date }[] = []): Promise<boolean> {
     const batch = this.batches.get(batchId);
     if (!batch || (batch.status !== 'PENDING_APPROVAL' && batch.status !== 'APPROVED')) return false;
-    if ([...this.payouts.values()].some((p) => p.batchId === batchId)) return false;
+    const payouts = [...this.payouts.values()].filter((p) => p.batchId === batchId);
+    const confirmed = new Map(closed.map((c) => [c.payoutId, c.updatedAt.getTime()]));
+    if (payouts.some((p) => !isUnansweredPayout(p) || confirmed.get(p.payoutId) !== p.updatedAt.getTime())) return false;
+    for (const p of payouts) this.payouts.delete(p.payoutId);
     // 묶음만 푼다. 정산서 상태는 그대로(CONFIRMED)다(ADR-0369 결정 14 ①)
     for (const s of this.statements.values()) if (s.payoutBatchId === batchId) this.statements.set(s.statementId, { ...s, payoutBatchId: null });
     this.batches.delete(batchId);
@@ -576,8 +589,46 @@ export class MemorySettlementStore implements SettlementStore {
   async insertPayouts(records: readonly PayoutRecord[]) {
     for (const r of records) this.payouts.set(r.payoutId, r);
   }
+  async startPayouts(input: StartPayoutsInput): Promise<StartPayoutsResult> {
+    const batch = this.batches.get(input.batchId);
+    if (!batch || batch.status !== 'APPROVED' || batch.approvalId === null || batch.totalAmount !== input.expectTotal) return { ok: false, reason: 'BATCH' };
+    const existing = [...this.payouts.values()].filter((p) => p.batchId === input.batchId).sort((a, b) => a.seq - b.seq);
+    const paid = new Set(existing.map((p) => p.statementId));
+    const fresh = input.payouts.filter((p) => !paid.has(p.statementId));
+    if (fresh.length === 0) return { ok: true, payouts: existing };
+    const wanted = new Map(input.statements.filter((s) => !paid.has(s.statementId)).map((s) => [s.statementId, s.payoutAmount]));
+    const bound = [...wanted].every(([id, amount]) => {
+      const s = this.statements.get(id);
+      return s?.status === 'CONFIRMED' && s.payoutBatchId === input.batchId && s.payoutAmount === amount;
+    });
+    if (!bound || fresh.some((p) => !wanted.has(p.statementId))) return { ok: false, reason: 'STATEMENT' };
+    for (const p of fresh) this.payouts.set(p.payoutId, p);
+    if (input.nextSubmitAt) this.batches.set(batch.batchId, { ...batch, nextSubmitAt: input.nextSubmitAt });
+    return { ok: true, payouts: [...existing, ...fresh] };
+  }
   async listPayouts(batchId: string) {
     return [...this.payouts.values()].filter((p) => p.batchId === batchId).sort((a, b) => a.seq - b.seq);
+  }
+  async listStatementPayouts(statementId: string) {
+    return [...this.payouts.values()].filter((p) => p.statementId === statementId).sort((a, b) => a.seq - b.seq);
+  }
+  async listPayoutOverlaps(since: Date, limit: number): Promise<PayoutOverlap[]> {
+    return [...this.payouts.values()]
+      .filter((p) => isLivePayout(p) && p.createdAt.getTime() >= since.getTime())
+      .filter((p) => p.status === 'REQUESTED' || !this.caseRequests.has(`payout-overlap:${p.payoutId}`))
+      .flatMap((p) => {
+        const s = this.statements.get(p.statementId);
+        const pulled = s !== undefined && ((PULLED_STATEMENT_STATUSES as readonly string[]).includes(s.status) || s.payoutBatchId !== p.batchId);
+        return pulled ? [{ payout: p, pg: s.pg, pgStore: s.pgStore }] : [];
+      })
+      .sort((a, b) => a.payout.createdAt.getTime() - b.payout.createdAt.getTime() || a.payout.payoutId.localeCompare(b.payout.payoutId))
+      .slice(0, limit);
+  }
+  async listUnansweredPortonePayouts(createdBefore: Date, limit: number) {
+    return [...this.payouts.values()]
+      .filter((p) => isUnansweredPayout(p) && p.createdAt.getTime() <= createdBefore.getTime() && this.batches.get(p.batchId)?.pg === 'PORTONE')
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.payoutId.localeCompare(b.payoutId))
+      .slice(0, limit);
   }
   async findPayout(payoutId: string) {
     return this.payouts.get(payoutId);
