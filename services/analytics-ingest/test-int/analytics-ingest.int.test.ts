@@ -5,12 +5,13 @@ import { execSync, fork, type ChildProcess } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import avsc from 'avsc';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 import { avroSchemas, localSchemaIds } from '../../../packages/contracts/src/gen/avro/index.js';
 import { encodeConfluent } from '../../../packages/platform/src/avro.js';
 import { createKafkaProducer, type KafkaProducer } from '../../../packages/platform/src/stream-worker.js';
 import { startKafka, type KafkaContainer } from '../../../packages/platform/test-int/containers.js';
 import { ClickHouseHttp } from '../src/clickhouse.js';
+import { coverageOf } from '../src/coverage.js';
 import { migrateRt } from '../src/migrate.js';
 import { EventPseudonymizer, LocalEventKeySource, PSEUDONYM_DOMAIN, type EventKeySource } from '../src/pseudonym.js';
 import { localSchemaSource, startAnalyticsIngest } from '../src/worker.js';
@@ -66,6 +67,8 @@ let kafka: KafkaContainer;
 let ch: ClickHouseContainer;
 let producer: KafkaProducer;
 const children: ChildProcess[] = [];
+/** 몸 안에서 띄운 실행(자식 프로세스가 아닌 작업자) */
+const runs: ReturnType<typeof startAnalyticsIngest>[] = [];
 
 const env = (pod: string) => ({
   ...process.env,
@@ -88,7 +91,8 @@ const startWorker = (pod: string, args: string[] = []) => {
   return c;
 };
 const kill = async (c: ChildProcess) => {
-  if (c.exitCode !== null) return;
+  // 강제 종료된 자식은 끝 코드가 없고 신호 이름만 있다. 그것도 봐야 이미 내린 작업자를 끝없이 기다리지 않는다
+  if (c.exitCode !== null || c.signalCode !== null) return;
   const gone = new Promise((r) => c.once('exit', r));
   c.kill('SIGKILL');
   await gone;
@@ -99,6 +103,18 @@ const until = async (cond: () => Promise<boolean>, what: string, ms = 90_000) =>
     if (Date.now() > end) throw new Error(`기다린 ${what}이(가) ${ms}ms 안에 오지 않았다`);
     await new Promise((r) => setTimeout(r, 250));
   }
+};
+/** 커버리지 빈 곳이 없어질 때까지 기다린다. 실패하면 마지막으로 본 빈 곳을 오류 글에 싣는다 */
+const untilCovered = async (what: string, ms: number) => {
+  let seen = '한 번도 대조하지 못했다';
+  const covered = async () => {
+    const gaps = await coverageGaps();
+    seen = gaps.join(', ') || '없음';
+    return gaps.length === 0;
+  };
+  await until(covered, what, ms).catch((e: unknown) => {
+    throw new Error(`${e instanceof Error ? e.message : String(e)}. 마지막으로 본 빈 곳: ${seen}`, { cause: e });
+  });
 };
 const n = async (sql: string) => Number((await ch.rows<{ c: string }>(sql))[0]!.c);
 const send = async (topic: string, messages: { key?: string; value: Buffer; partition?: number }[]) => {
@@ -124,7 +140,9 @@ async function coverageGaps(): Promise<string[]> {
     for (const [partition, high] of await highWater(topic)) {
       if (high === 0) continue;
       const present = await n(`SELECT uniqExact(offset) c FROM bronze.brz_offset WHERE topic = '${topic}' AND partition = ${partition} AND offset < ${high}`);
-      if (present !== high) gaps.push(`${topic}#${partition}: ${present}/${high}`);
+      if (present === high) continue;
+      const { gaps: holes } = await coverageOf(ch, { topic, partition, from: 0n, to: BigInt(high - 1) });
+      gaps.push(`${topic}#${partition}: ${present}/${high}(오프셋 ${holes.map((g) => `${g.from}~${g.to}`).join('·')})`);
     }
   }
   return gaps;
@@ -138,6 +156,12 @@ beforeAll(async () => {
   producer = createKafkaProducer({ brokers: kafka.brokers, clientId: 'f043-producer', kind: 'default' });
   await producer.connect();
 }, 300_000);
+
+// 시험이 중간에 실패해도 그 시험의 작업자를 내린다. 남으면 같은 그룹에서 다음 시험의 사건까지 싣는다(FIX-ch T4)
+afterEach(async () => {
+  await Promise.all(children.map(kill));
+  await Promise.all(runs.splice(0).map((r) => r.stop()));
+}, 120_000);
 
 afterAll(async () => {
   for (const c of children) c.kill('SIGKILL');
@@ -196,7 +220,7 @@ test('F-04-3 쓰기 뒤 커밋: 사건 2,000건과 심장 박동·1초 집계·�
   await send('trade.orders', orders.slice(N / 2));
   const b = startWorker('commit-b');
   await until(async () => (await n(`SELECT uniqExact(event_key) c FROM bronze.brz_order_event WHERE payload LIKE '%CONFIRMED%'`)) === N, `확정 주문 ${N}건`, 120_000);
-  await until(async () => (await coverageGaps()).length === 0, '커버리지 빈 곳 없음', 60_000);
+  await untilCovered('커버리지 빈 곳 없음', 60_000);
   const raw = await n(`SELECT count() c FROM bronze.brz_order_event WHERE payload LIKE '%CONFIRMED%'`);
   const rejected = await ch.rows<{ error_class: string }>(`SELECT error_class FROM bronze.brz_rejected`);
   expect(rejected.map((r) => r.error_class)).toEqual(['DESERIALIZE']);
@@ -223,6 +247,7 @@ test('F-04-3 ST-T22 회차 키를 얻지 못하는 동안 아무 행도 쓰지 �
     backfillTag: 'st-t22',
     maxWaitMs: 200,
   });
+  runs.push(run);
   await run.started;
   await send('trade.tickets', [{ key: E3, value: encode('trade.tickets', 'peaket.trade.TicketEvent', { ticketId: 'tk-RAW', eventId: E3, orderId: 'ord-RAW', accountId: 'acc-RAW', type: 'ISSUED', occurredAt: Date.now(), eventKey: randomUUID() }) }]);
   await until(async () => calls >= 2, '키 다시 시도');
@@ -243,7 +268,7 @@ test('F-04-3 다시 적재: 브론즈를 비우고 버리는 그룹으로 다시
   for (const t of ['brz_order_event', 'brz_payment_event', 'brz_queue_entry', 'brz_purchase_session', 'brz_hold_attempt', 'brz_trust_verdict', 'brz_ticket_event', 'brz_offset', 'brz_rejected']) await ch.query(`TRUNCATE TABLE bronze.${t}`);
   const w = startWorker('replay', ['backfill', 'replay-1']);
   await until(async () => (await n(`SELECT uniqExact(event_key) c FROM bronze.brz_order_event`)) === before, `주문 고유 ${before}건 다시`, 120_000);
-  await until(async () => (await coverageGaps()).length === 0, '다시 적재 뒤 커버리지', 60_000);
+  await untilCovered('다시 적재 뒤 커버리지', 60_000);
   console.log(`[F-04-3 다시 적재] 주문 고유 ${before}건 그대로, 커버리지 빈 곳 0`);
   await kill(w);
 }, 240_000);
