@@ -1,7 +1,7 @@
 // 지급 승인 업무 Drizzle 스키마(ops DB payout_batch_approval).
 // F-06-3-s2b 1단계: 지급 승인의 정본은 공용 승인 표(approval_request kind PAYOUT_BATCH·approval_vote)이고,
-// 이 표는 지급 고유 값(묶음·결제사·지급일·지문·실패 사유·승인·실행 시각)만 둔다. 옛 payout_approval은
-// N-1 호환·되돌리기용 그림자라 새 코드의 Drizzle 표로 두지 않는다(쓰기는 drizzle-store의 raw SQL).
+// 이 표는 지급 고유 값(묶음·결제사·지급일·지문·실패 사유·승인·실행 시각)만 둔다. 옛 승인 표는
+// 앱이 쓰지 않고, 앞 판과 함께 도는 동안 DB 트리거가 따라 쓴다(ops 0069, ADR-0465).
 // 정본: docs/data.md payout_batch_approval, docs/features/settlement.md §5.1·§10, ops 마이그레이션 0061.
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';

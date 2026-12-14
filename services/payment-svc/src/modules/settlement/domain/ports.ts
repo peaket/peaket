@@ -305,7 +305,7 @@ export interface PayoutBatchAtomicInput {
   events?: readonly SettlementEventValue[];
 }
 
-/** ops-svc payout_approval 한 건을 결제사가 대조할 값만 옮긴 모양. 계좌·사유 글은 싣지 않는다. */
+/** ops-svc 지급 승인 한 건을 결제사가 대조할 값만 옮긴 모양. 계좌·사유 글은 싣지 않는다. */
 export interface VerifiedPayoutApproval {
   approvalId: string;
   kind: 'PAYOUT_BATCH';

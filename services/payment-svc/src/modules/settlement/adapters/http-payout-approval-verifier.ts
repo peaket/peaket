@@ -1,6 +1,6 @@
 // ops-svc 지급 승인 기록 확인(BAT-625 LCH-100, W12-mesh RV-01).
 // payment-svc가 REST 8080으로 닿는 내부 신원·공유 토큰만으로 지급 묶음을 승인하지 못하게,
-// ops-svc의 payout_approval 한 건을 읽어 대상·금액·통화·건수·2인 승인·상태를 대조한다.
+// ops-svc의 지급 승인 한 건을 읽어 대상·금액·통화·건수·2인 승인·상태를 대조한다.
 // ops가 5xx·시간 초과·응답 모양 위반이면 503으로 닫고 아무것도 바꾸지 않는다(fail-closed).
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
 import { z } from 'zod';
