@@ -27,6 +27,8 @@ interface Active {
 
 /** S3 사본의 키: 요청 경로와 같게 맞춘다. CloudFront S3 원본의 원본 경로는 /queue/fallback이다(ADR-0223 결정 9) */
 export const mirrorKeyOf = (eventId: string, segment: number): string => `queue/fallback/v1/queues/${eventId}/segment-states/${segment}.json`;
+/** mirrorKeyOf가 만드는 키만. 공용 S3 쓰기가 이 꼴 밖의 키를 보내지 않는다 */
+export const MIRROR_KEY = /^queue\/fallback\/v1\/queues\/[A-Za-z0-9_-]{1,64}\/segment-states\/(?:0|[1-9][0-9]{0,6})\.json$/;
 
 /** 이 초 경계에 이 구간의 사본을 쓰는가: 시각으로만 정해 쓰는 파드가 바뀌어도 주기가 같다. 구간 번호를 더해 먼 구간의 쓰기를 초마다 나눈다(ADR-0223 결정 9) */
 export const mirrorDue = (segment: number, boundaryMs: number, everyMs: number): boolean => (Math.floor(boundaryMs / 1000) + segment) % Math.round(everyMs / 1000) === 0;

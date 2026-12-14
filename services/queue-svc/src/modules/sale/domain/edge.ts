@@ -1,13 +1,13 @@
 // 엣지 매진 표시의 값과 포트(docs/features/queue-admission.md §4 '엣지 매진 표시와 좌석 수 칸의 첫 구현', docs/infra.md §4.1 '엣지 매진 응답', ADR-0219).
 // 엣지 함수(대기열 API 배포 진입 경로의 시청자 요청 함수)가 키 값 저장소(KeyValueStore)에서 sale:{회차 ID}를 읽어, soldOut이 참이고 만료 전이면 410을 바로 낸다.
-// 실제 KeyValueStore 어댑터는 BUILD_ORDER HOT-012(OPEN[24] 대기)다. 이 파일은 값의 꼴과 포트만 정한다.
+// 저장소에는 쓰기 전용 함수를 거쳐 쓴다(adapters/lambda-edge-sale-flags.ts, ADR-0456). 이 파일은 값의 꼴과 포트만 정한다.
 
 /** 바라는 엣지 값: 켬(매진)·끔과 그 notice의 판 번호, 엣지가 무시하기 시작하는 때(판매 종료) */
 export interface EdgeSaleFlag {
   soldOut: boolean;
   /** notice의 saleVersion. 저장된 판보다 작은 판은 쓰지 않는다 */
   version: number;
-  /** 유닉스 밀리초. 엣지는 이 시각이 지난 값을 무시하고, 어댑터가 지운다 */
+  /** 유닉스 밀리초. 엣지는 이 시각이 지난 값을 무시하고, 쓰기 함수가 지난 값을 다시 받을 때 지운다 */
   expireAtMs: number;
 }
 

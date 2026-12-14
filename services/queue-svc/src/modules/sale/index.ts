@@ -1,7 +1,9 @@
 // 회차 판매 상태 받기 컨텍스트의 공개 면(HOT-010, ADR-0214). Kafka 구독(src/consumers)과 시험은 이 파일로만 들어온다.
-// 엣지 매진 표시 포트와 시험 대역(HOT-011, ADR-0219)도 여기서 낸다. 실제 KeyValueStore 어댑터는 HOT-012다.
+// 엣지 매진 표시 포트와 시험 대역(HOT-011, ADR-0219)도 여기서 낸다. 실제 어댑터는 쓰기 전용 함수를 부르는 LambdaEdgeSaleFlags다(HOT-012, ADR-0456).
+export { type EdgeWriterResult, edgeSaleFlagsFromEnv, LambdaEdgeSaleFlags, type LambdaEdgeSaleFlagsOptions } from './adapters/lambda-edge-sale-flags.js';
 export { MemoryEdgeSaleFlags } from './adapters/memory-edge-sale-flags.js';
 export { MemorySaleStates } from './adapters/memory-sale-states.js';
+export { PromEdgeWriterSignals } from './adapters/prom-edge-writer-signals.js';
 export { RedisSaleStates, SALE_STATE_LUA } from './adapters/redis-sale-states.js';
 export { ApplySaleChange, type ApplySaleChangeOptions } from './application/apply-sale-change.js';
 export { EdgeFlagSync, type EdgeFlagSyncOptions, edgeSyncPausedFromEnv } from './application/edge-flag-sync.js';

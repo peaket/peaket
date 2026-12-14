@@ -5,7 +5,7 @@
 // 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고(ADR-0333 결정 2), 듣기 시작한 뒤 Kafka 소비자(구매 세션·탈퇴·회차 판매 상태, ADR-0214)를 켠다.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { CircuitBreaker, Counter, createExternalHttpClient, createHotRedis, createService, errorSummary, FunnelStageSignals, Gauge, HotPathMetrics, loadPlatformConfig, ReloadingAsnTable, runbookGateConfigFromProcess, systemClock } from '@peaket/platform';
+import { CircuitBreaker, Counter, createExternalHttpClient, createHotRedis, createService, errorSummary, FunnelStageSignals, Gauge, HotPathMetrics, loadPlatformConfig, queueFilesStoreFromEnv, ReloadingAsnTable, runbookGateConfigFromProcess, systemClock } from '@peaket/platform';
 import { startServiceControlSync } from '@peaket/platform/stream-worker';
 import { AppModule } from './app.module.js';
 import { kafkaConsumersFromEnv } from './consumers/index.js';
@@ -18,7 +18,8 @@ import { startGrpcServer } from './grpc-server.js';
 import { startQueueControlServer } from './control/control-server.js';
 import { BOOKING_RESTRICTIONS, Es256AdmissionTokens, priorityGrantHandlers, bookingRestrictionHandlers, PromAdmissionSignals, PurchaseSessionHandler, PurchaseSessionSlots, SetPriorityGrant } from './modules/admission/index.js';
 import { AccountWithdrawnHandler, GrpcTrustRisk, kmsSealClient, MemoryDegradedLimits, PreviewWaiting, PromRiskSignals, RedisQueueWaitingReader, seedSealerFromEnv, HmacArrivalCookies, HmacFirstVisitCookies, HmacQueueTokens, PromArrivalSignals, PromEligibilitySignals, PromFirstVisitSignals, PromLeaveSignals, PromLobbySignals, PurgeWithdrawnKeys, RedisEventSchedules, RedisWithdrawnKeys, ShuffleCommits, ShuffleCommitWorker, TRUST_BREAKER, unavailableRisk } from './modules/entry/index.js';
-import { ApplySaleChange, type EdgeFlagSync, edgeSyncPausedFromEnv, EventSaleChangedHandler, RedisQueueNotices, RedisSaleStates, SetQueueNotice, SetSaleSuspensionCopy } from './modules/sale/index.js';
+import { ApplySaleChange, type EdgeFlagSync, edgeSaleFlagsFromEnv, edgeSyncPausedFromEnv, EventSaleChangedHandler, PromEdgeWriterSignals, RedisQueueNotices, RedisSaleStates, SetQueueNotice, SetSaleSuspensionCopy } from './modules/sale/index.js';
+import { MIRROR_KEY, PromStateMirrorSignals } from './modules/state/index.js';
 import { IsolateWaiting, isolateWaitingHandlers, PromReassessSignals } from './modules/reassess/index.js';
 import { type CaseRequestPublisher, GetVerificationAppeal, GrpcReverification, KafkaCaseRequests, LocalCaseRequests, PromVerificationSignals, queuePackage, ResolveVerificationAppeal, verificationAppealHandlers } from './modules/verification/index.js';
 import { FAN_QUEUE_HISTORY, fanQueueQueryHandlers } from './modules/fan-read/index.js';
@@ -41,6 +42,9 @@ export interface StartedService {
   close(): Promise<void>;
 }
 
+/** 사본 PUT 하나의 마감 [가정]. 다시 시도하지 않는다: 옛 초의 파일이 늦게 가서 새 파일을 덮지 않게 하고, 다음 주기가 새로 쓴다(ADR-0456 결정 9) */
+const MIRROR_PUT_DEADLINE_MS = 2_000;
+
 export async function start(o: StartOptions): Promise<StartedService> {
   const { env } = o;
   // 대기열 Redis: 로컬·CI는 단일 노드 주소, 운영은 클러스터 시작 노드 주소들(쉼표)
@@ -55,6 +59,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 입장 토큰 서명 키(개인 JWK)와 발급자: 비밀 관리에서 시작 때 메모리로 읽는다(OPEN[10] 추천 적용, docs/security/secrets-and-keys.md)
   const signer = Es256AdmissionTokens.fromEnv(env);
   const signals = new PromAdmissionSignals();
+  // 엣지 매진 표시를 쓰는 함수(ADR-0456)와 대기 상태 파일 사본의 버킷. 환경 값이 없으면 둘 다 없이 돈다. 틀린 값은 Redis에 잇기 전에 던진다
+  const edgeWriterSignals = new PromEdgeWriterSignals();
+  const edge = edgeSaleFlagsFromEnv(env, { onResult: (r) => edgeWriterSignals.called(r) });
+  const mirrorSignals = new PromStateMirrorSignals();
+  const mirrorStore = queueFilesStoreFromEnv(env, { keyPattern: MIRROR_KEY, deadlineMs: MIRROR_PUT_DEADLINE_MS, maxAttempts: 1 });
   const redis = await createHotRedis(clusterUrls.length > 0 ? { clusterUrls } : { url });
   // RB-05 복제 확인(WAIT)은 그 연결을 막으므로 클러스터에서는 따로 연결한다(ADR-0186). 단일 노드(로컬·CI)는 복제본이 없어 기다리지 않는다
   const waitRedis = clusterUrls.length > 0 ? await createHotRedis({ clusterUrls }) : undefined;
@@ -158,7 +167,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       lobbySignals,
       leaveSignals,
       eligibilitySignals,
-      state: { ...(webOrigin ? { webOrigin } : {}), ...(env.PEAKET_BATCH_RESULT_DIR ? { resultDir: env.PEAKET_BATCH_RESULT_DIR } : {}) },
+      state: { ...(webOrigin ? { webOrigin } : {}), ...(env.PEAKET_BATCH_RESULT_DIR ? { resultDir: env.PEAKET_BATCH_RESULT_DIR } : {}), ...(mirrorStore ? { mirrorStore } : {}), mirrorSignals },
       admission: { signer, signals, funnel },
       ...(arrivals ? { arrivals } : {}),
       arrivalSignals,
@@ -215,6 +224,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
   lobbySignals.register(service.metrics.registry);
   leaveSignals.register(service.metrics.registry);
   eligibilitySignals.register(service.metrics.registry);
+  edgeWriterSignals.register(service.metrics.registry);
+  mirrorSignals.register(service.metrics.registry);
   // 종료 세션 목록(ADR-0333 결정 2): 듣기 전에 두 제어 토픽을 읽기 시작한다(다 읽어야 /ready 200). 브로커가 없으면 local·ci만 경고로 끄고 그 밖은 여기서 시작에 실패한다
   let controlSync: ReturnType<typeof startServiceControlSync>;
   try {
@@ -228,6 +239,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
     identityBreakerHolder.b?.shutdown();
     trustRisk?.close();
     reverification?.close();
+    edge?.close();
+    mirrorStore?.close();
     await Promise.allSettled([redis.close(), waitRedis?.close(), kafkaCases?.close()]);
     throw err;
   }
@@ -299,6 +312,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
     identityBreakerHolder.b?.shutdown();
     trustRisk?.close();
     reverification?.close();
+    edge?.close();
+    mirrorStore?.close();
     await Promise.allSettled([redis.close(), waitRedis?.close(), kafkaCases?.close()]);
     throw err;
   }
@@ -337,22 +352,23 @@ export async function start(o: StartOptions): Promise<StartedService> {
   else {
     const pod = (env.PEAKET_POD ?? env.HOSTNAME ?? 'local').slice(0, 64);
     const registers = [service.metrics.registry];
-    // 엣지 매진 표시(ADR-0219): 실제 KeyValueStore 어댑터는 HOT-012(OPEN[24]·OPEN[25] 대기)라 아직 없다. 그동안 엣지 410 없이 원본 410만 낸다.
-    // 지표는 지금 만들어 둔다(엣지 포트가 없으면 늘 0, docs/observability.md §5). 멈춤 스위치 PEAKET_EDGE_SYNC(off·false·0이면 멈춤)는 엣지를 손으로 바꾸는 런북이 쓴다(바꾸면 다시 시작)
+    // 엣지 매진 표시(ADR-0219): 쓰기 함수의 환경 값(PEAKET_EDGE_WRITER_FUNCTION)이 없으면 엣지 410 없이 원본 410만 낸다.
+    // 지표는 늘 만들어 둔다(엣지 포트가 없으면 늘 0, docs/observability.md §5). 멈춤 스위치 PEAKET_EDGE_SYNC(off·false·0이면 멈춤)는 엣지를 손으로 바꾸는 런북이 쓴다(바꾸면 다시 시작)
     const edgeSyncOff = edgeSyncPausedFromEnv(env);
-    service.logger.warn({ dep: 'edge-kvs', paused: edgeSyncOff }, '엣지 매진 표시 저장소가 없어 엣지 410을 켜지 않는다(원본 410만, BUILD_ORDER HOT-012)');
+    if (!edge) service.logger.warn({ dep: 'edge-kvs', paused: edgeSyncOff }, '엣지 매진 표시 저장소가 없어 엣지 410을 켜지 않는다(PEAKET_EDGE_WRITER_FUNCTION 없음, 원본 410만)');
     const edgeFailed = new Counter({ name: 'queue_edge_flag_failures_total', help: '엣지 매진 표시(키 값 저장소 sale:{회차}) 쓰기 실패', registers });
     const edgeUnsynced = new Gauge({ name: 'queue_edge_flag_unsynced_events', help: '마지막 쓰기가 실패해 notice와 맞추지 못한 회차 수(want: 바라는 값 on·off)', labelNames: ['want'] as const, registers });
     const edgeAhead = new Gauge({ name: 'queue_edge_flag_ahead_events', help: 'notice보다 큰 판의 엣지 매진 표시가 있어 바꾸지 못한 회차 수(꾸민 값이거나 notice를 잃었다)', registers });
     const edgeSignals = { failed: () => edgeFailed.inc(), unsynced: (want: 'on' | 'off', n: number) => edgeUnsynced.set({ want }, n), ahead: (n: number) => edgeAhead.set(n) };
     const applySale = new ApplySaleChange(new RedisSaleStates(redis), new RedisEventSchedules(redis, systemClock), systemClock, {
+      ...(edge ? { edge } : {}),
       logger: service.logger,
       signals: edgeSignals,
       entryRecord: entryRecorder,
       paused: () => edgeSyncOff,
       registry: service.metrics.registry,
     });
-    // 엣지 포트가 생기면(HOT-012) 파드 안 다시 맞추기(5초 [가정])를 돌린다
+    // 엣지 포트가 있으면 파드 안 다시 맞추기(5초 [가정])를 돌린다
     edgeSync = applySale.edgeSync;
     edgeSync?.start();
     consumers = startQueueConsumers({
@@ -402,6 +418,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
           identityBreakerHolder.b?.shutdown();
           trustRisk?.close();
           reverification?.close();
+          edge?.close();
+          mirrorStore?.close();
           return Promise.all([redis.close(), waitRedis?.close(), kafkaCases?.close()]);
         })
         .then(() => undefined);

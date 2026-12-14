@@ -14,7 +14,7 @@ import { StateFilesController } from './inbound/state-files.controller.js';
 
 export type StateModuleOptions = ({ storage: 'redis'; redis: HotRedis } | { storage: 'memory'; schedules?: EventSchedules; snapshots?: StateSnapshots; proofSource?: ShuffleProofSource }) & {
   options?: Partial<StateOptions>;
-  /** S3 대체 원본 사본 쓰기(실제 어댑터는 BUILD_ORDER HOT-012). 없으면 사본을 쓰지 않는다 */
+  /** S3 대체 원본 사본 쓰기(운영은 @peaket/platform의 공용 S3 쓰기). 없으면 사본을 쓰지 않는다 */
   mirrorStore?: StateMirrorStore;
   mirrorSignals?: StateMirrorSignals;
   /** local·ci·demo의 결과 파일 폴더(운영은 대기열 파일 배포가 S3에서 낸다, ADR-0232 결정 4) */
