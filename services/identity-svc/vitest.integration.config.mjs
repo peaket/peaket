@@ -17,6 +17,8 @@ export default defineConfig({
     ...testReport(),
     environment: 'node',
     include: ['test-int/**/*.int.test.ts'],
+    // 서비스 연결을 슈퍼유저가 아니라 앱 역할로 돌린다(BAS-060 FAG ⑦). 아직 못 도는 파일은 app-role-pending.ts에 까닭과 함께 있다
+    setupFiles: [src('../../packages/platform/test-int/app-role.setup.ts')],
     passWithNoTests: false,
     testTimeout: 30_000,
     hookTimeout: 120_000,
