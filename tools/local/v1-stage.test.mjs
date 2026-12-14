@@ -450,3 +450,52 @@ test('F082-10 ③ cluster.mjs v1 --cpus는 계획 6.4의 몫 0.5·0.25를 받아
   }
   for (const bad of [['--cpus', '0'], ['--cpus', '0.3'], ['--cpus', '-0.5']]) assert.throws(() => v1Plan(bad), Error, bad.join(' '));
 });
+
+// --- F-08-4-t1-2026-12-14: 순수 선착순 무대(ADR-0459 결정 6, 계획 §3.7) ---
+
+const v1Objects = await import('./v1-objects.mjs');
+const PLAIN_FIFO = 'PEAKET_TEST_PLAIN_FIFO';
+/** 무대 인자로 만든 Secret과 공개 ConfigMap */
+function stageOf(argv) {
+  const plan = v1Plan(argv);
+  const keys = v1Keys();
+  const layout = v1Layout({ redisTls: plan.redisTls });
+  const { plainFifo } = plan;
+  const secrets = v1Secrets({ keys, layout, tls: TLS, replicas: 2, plainFifo });
+  return {
+    plan,
+    secrets,
+    files: secrets[0].stringData,
+    publicMap: v1Objects.v1PublicConfigMap({ keys, redisTls: plan.redisTls, replicas: 2, nginx: { imageId: 'sha256:aa', platform: 'linux/amd64', manifest: 'sha256:bb' }, plainFifo }),
+  };
+}
+
+test('MSR-040 ⑯ --plain-fifo를 주면 queue-svc·admission-ctrl 환경 파일과 공개 ConfigMap에만 시험 값이 있다', () => {
+  const on = stageOf(['--plain-fifo', '--memory-mi', '1024']);
+  assert.equal(on.plan.plainFifo, true);
+  assert.equal(on.plan.memoryMi, 1024, '값을 받지 않는 인자라 다음 인자를 삼키지 않는다');
+  assert.equal(envOf(on.files['queue-svc.env'])[PLAIN_FIFO], '1');
+  assert.equal(envOf(on.files['admission-ctrl.env'])[PLAIN_FIFO], '1');
+  assert.deepEqual(Object.keys(on.files).filter((f) => on.files[f].includes(PLAIN_FIFO)).sort(), ['admission-ctrl.env', 'queue-svc.env'], '결제·구매 파일에는 넣지 않는다');
+  for (const s of on.secrets.slice(1)) assert.ok(!JSON.stringify(s).includes(PLAIN_FIFO), s.metadata.name);
+  // 실행 도구가 기준선 셀을 재도 되는 무대인지 여기서 읽는다
+  assert.equal(on.publicMap.data.plainFifo, 'true');
+});
+
+test('MSR-040 ⑯ --plain-fifo를 주지 않으면 시험 값이 어디에도 없다', () => {
+  const off = stageOf([]);
+  assert.ok(!off.plan.plainFifo);
+  assert.ok(!JSON.stringify(off.secrets).includes(PLAIN_FIFO));
+  assert.equal(Object.hasOwn(off.publicMap.data, 'plainFifo'), false);
+  for (const argv of [['--plain-fifo', 'on'], ['--plain-fifo=1'], ['--plainfifo']]) assert.throws(() => v1Plan(argv), Error, argv.join(' '));
+});
+
+test('MSR-040 ⑯ 무대를 올리는 명령이 인자를 Secret과 공개 ConfigMap에 넘긴다', () => {
+  // 무대 올리기는 Docker가 있어야 돈다. 여기서는 잇는 자리만 글로 본다
+  const src = readFileSync(join(REPO, 'tools', 'local', 'cluster.mjs'), 'utf8');
+  for (const name of ['v1Secrets', 'v1PublicConfigMap']) {
+    const call = new RegExp(`${name}\\(\\{([\\s\\S]*?)\\}\\)`).exec(src)?.[1];
+    assert.ok(call, `cluster.mjs가 ${name}을 부르지 않는다`);
+    assert.match(call, /plainFifo/, `cluster.mjs가 ${name}에 plainFifo를 넘기지 않는다`);
+  }
+});

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, parseAllDocuments } from 'yaml';
@@ -290,8 +290,8 @@ test('D-T54 ① (가) KV-05 ⑤ 스테이징·운영 파드 기준이 PEAKET_KAF
     assert.ok(String(v.message).includes('ADR-0425'), `${env}: 거부 문구에 근거 ADR-0425가 없다: ${v.message}`);
     assert.deepEqual(p.spec.validationActions, ['Deny'], `${env}: 거부 모드`);
     assert.equal(p.spec.failurePolicy, 'Fail', `${env}: failurePolicy`);
-    // 기존 검사 여덟에 이 검사 하나가 더해진다(다른 검사를 빼거나 합쳐 넣지 않았다)
-    assert.equal(p.spec.validations.length, 9, `${env}: 파드 기준 검사 수`);
+    // 이 검사를 뺀 여덟에 이 검사와 순수 선착순 시험 값 검사(KV-05 ⑥)가 더해진다(다른 검사를 빼거나 합쳐 넣지 않았다)
+    assert.equal(p.spec.validations.length, 10, `${env}: 파드 기준 검사 수`);
   }
 });
 
@@ -336,9 +336,45 @@ test('D-T54 ① (라) KV-05 ⑤ 데모 정책에도 같은 검사가 있으나 �
   assert.deepEqual(p.spec.validationActions, ['Audit'], 'demo: 감사 모드여야 파드를 막지 않는다');
   assert.equal(p.spec.failurePolicy, 'Ignore', 'demo: failurePolicy');
   // 데모 이미지 검사는 데모에 없으므로 스테이징·운영보다 하나 적다
-  assert.equal(p.spec.validations.length, 8, 'demo: 파드 기준 검사 수');
+  assert.equal(p.spec.validations.length, 9, 'demo: 파드 기준 검사 수');
   // 스테이징·운영과 같은 식이다(환경마다 다른 규칙으로 갈라지지 않는다)
   for (const env of ['staging', 'prod']) assert.equal(found[0].expression, kafkaAuthValidations(byName(load(env), POLICY_NAMES.pod).spec)[0]?.expression, `demo와 ${env}의 검사 식`);
+});
+
+// ----- KV-05 ⑥: 순수 선착순 시험 값(PEAKET_TEST_PLAIN_FIFO) 거부(ADR-0459 결정 8, docs/devops.md §4.3 '그 밖의 정책') -----
+// 이름이 있기만 해도 값과 상관없이 거부한다(서비스의 시작 거절과 같은 규칙). 실제로 거부하는지는 kind 시험이 본다.
+
+const PLAIN_FIFO = 'PEAKET_TEST_PLAIN_FIFO';
+const plainFifoValidations = (spec) => (spec.validations ?? []).filter((v) => String(v.expression).includes(PLAIN_FIFO));
+
+test('KV-05 ⑥ 모든 환경의 파드 기준이 모든 컨테이너에서 PEAKET_TEST_PLAIN_FIFO라는 이름을 값과 상관없이 막는 검사를 하나 둔다', () => {
+  for (const env of ENVS) {
+    const p = byName(load(env), POLICY_NAMES.pod);
+    const found = plainFifoValidations(p.spec);
+    assert.equal(found.length, 1, `${env}: ${PLAIN_FIFO}를 보는 검사가 정확히 하나가 아니다(${found.length})`);
+    const [v] = found;
+    // 계획 F-08-4-t1-2026-12-14 §3.6의 식. 값을 보지 않으므로 '0'·빈 글자·valueFrom도 걸린다. env 칸이 없는 컨테이너는 has(c.env)로 먼저 가른다
+    assert.equal(normalizeCel(v.expression), `variables.allContainers.all(c,!has(c.env)||!c.env.exists(e,e.name=='${PLAIN_FIFO}'))`, `${env}: 검사 식`);
+    assert.doesNotMatch(v.expression, /e\.value/, `${env}: 값을 보면 valueFrom과 '0'이 빠져나간다`);
+    assert.ok(String(v.message).includes(PLAIN_FIFO), `${env}: 거부 문구에 ${PLAIN_FIFO}가 없다: ${v.message}`);
+    assert.ok(String(v.message).includes('ADR-0459'), `${env}: 거부 문구에 근거 ADR-0459가 없다: ${v.message}`);
+    // 스테이징·운영은 거부하고 데모는 기록만 한다
+    assert.deepEqual(p.spec.validationActions, [env === 'demo' ? 'Audit' : 'Deny'], `${env}: 거부 모드`);
+    assert.equal(p.spec.failurePolicy, env === 'demo' ? 'Ignore' : 'Fail', `${env}: failurePolicy`);
+  }
+});
+
+test('KV-05 ⑥ 배포 값에 시험 값이 없다', () => {
+  const texts = ['workloads', 'envs', 'jobs', 'data'].flatMap((dir) =>
+    readdirSync(join(REPO, 'deploy', dir), { recursive: true, withFileTypes: true })
+      .filter((f) => f.isFile())
+      .map((f) => join(f.parentPath, f.name)),
+  );
+  // 폴더를 잘못 짚어 아무것도 안 보고 통과하지 않게, 폴더마다 아는 파일이 들어 있는지 함께 본다
+  for (const known of ['workloads/admission-ctrl/values.yaml', 'envs/local/v1-bundle.yaml', 'jobs/freeze-guard.yaml', 'data/peaket-data.yaml']) {
+    assert.ok(texts.includes(join(REPO, 'deploy', ...known.split('/'))), `훑은 목록에 deploy/${known}이 없다`);
+  }
+  assert.deepEqual(texts.filter((f) => readFileSync(f, 'utf8').includes(PLAIN_FIFO)), [], '배포 값에 시험 값 이름이 있다(주석도 안 된다)');
 });
 
 // ===================== KV-06: 노드 배치 =====================
