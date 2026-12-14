@@ -1,0 +1,179 @@
+# 작업 계획: FIX-maintenance-tasks-2026-12-14 — 정비 일이 실제 정비 역할로 실패 없이 돈다
+
+- **묶음**: `FIX-maintenance-tasks-2026-12-14`(F-09-2·BAS-060), 등급 B(`Batch-Grade` 꼬리말 없음). 차례는 plan → test → review(시험 리뷰) → impl → 게이트 → 기록이다(docs/architecture.md §8.6, ADR-0372).
+- **바탕**: 가지 `fix/maintenance-tasks-2026-12-14`, 기준 `1abc23e00`(F-09-2-maintenance-functions 구현). 그 묶음이 넘긴 것(그 계획 §8과 감독 결정)을 닫는다.
+- **말 풀이**: **정비 일**은 릴레이 프로세스의 리더가 하루 한 번(또는 04:00~06:00 정비 시간에) 도는 지우기·파티션·통계 일이다. **정비 역할**은 그때 쓰는 DB 계정 `<서비스>_maintenance`, **서비스 역할**은 서비스가 업무 데이터를 다루는 계정이다. 42501은 권한 없음, 42P01은 없는 표를 뜻하는 DB 오류 번호다.
+
+## 감독에게
+
+1. **넘겨받은 사실보다 넓다. identity는 자기 정비 일 17개가 모두 42501이다.** 탈퇴 뒤 정리(`withdrawal-finish`), 본인확인 기록 파기, 만료 세션의 토큰 해시 지우기가 정비 역할로는 하나도 돌지 않는다. payment 웹훅 기록 지우기, ops 경보 기록 지우기, purchase 주문 이력 검사도 42501이다. 같은 결함이라 이 묶음에서 함께 고친다.
+2. **[추천 적용] identity의 일 17개(라벨 키가 있으면 19~20개)는 권한을 늘리지 않고 서비스 역할 연결로 옮긴다**(§3.2). 릴레이가 `PEAKET_DATABASE_URL`을 더 받아야 한다. 운영 Secret `identity-svc-relay-secrets`에 그 키를 넣는 일은 배포 쪽 몫이고, 없으면 릴레이가 시작하지 않는다(payment·purchase 릴레이와 같다). 데모는 `demo-identity` Secret에 이미 있다.
+3. **[추천 적용] core 멱등 기록은 정비 역할에 '24시간 지난 행만' 권한을 준다**(§3.3). ADR-0337 결정 3의 '정비 연결은 표 소유자로 돈다'가 F-09-2의 역할 나누기로 더는 사실이 아니라서, 새 ADR 대신 그 결정에 보충을 달았다.
+4. **[합치는 차례] 새 마이그레이션은 core 0083 하나다.** 0082 뒤에 합친다. 나머지는 매 실행 끝에 다시 적용되는 `db/roles.sql`과 코드라 ops 0069 문제가 없다.
+
+## 1. 지금 실제로 일어나는 일
+
+2026-12-14에 서비스 여섯의 실제 마이그레이션을 PostgreSQL 18 컨테이너에 올리고, 주인도 슈퍼유저도 아닌 정비 로그인으로 정비 일을 하나씩 돌렸다(임시 파일, 지웠다). Outbox 파티션 일 둘은 여섯 서비스 모두 성공했다.
+
+| 서비스 | 일 | 표 | 정비 역할 권한 | 지금 결과 | 고친 뒤 |
+| --- | --- | --- | --- | --- | --- |
+| core | `idempotency-records-delete` | 있음(행 보안) | 없음 | 42501 | 돈다(§3.3) |
+| core | `held-events-delete` | 있음 | 있음 | 성공 | 그대로 |
+| core | `stat-snapshot` | 있음 | 없음 | 42501 | 돈다(§3.1) |
+| core | core 자기 일(명단·후기·알림 열 개) | 있음 | 있음 | 성공 | 그대로 |
+| identity | 공용 셋(멱등·보류·통계) | 없음 | — | 42P01 셋 | 목록에서 뺀다 |
+| identity | identity 자기 일 17개 | 있음 | `SELECT` 없음 | 42501 모두 | 서비스 역할로 돈다(§3.2) |
+| ops | `idempotency-records-delete`·`held-events-delete` | 있음 | 있음 | **아무도 돌리지 않는다** | 릴레이가 돈다(§3.4) |
+| ops | `stat-snapshot` | 없음 | — | 이미 뺐다 | 그대로 |
+| ops | `ops_alert_record-retention` | 있음 | `FOR UPDATE`에 드는 권한 없음 | 42501 | 돈다(§3.1) |
+| ops | `appeal-account-purge` | 있음 | 있음 | 성공 | 그대로 |
+| payment | 공용 셋 | 없음 | — | 이미 뺐다 | 그대로 |
+| payment | `payment-retention` | 있음 | 있음 | 성공 | 그대로 |
+| payment | `webhook-receipts-delete` | 있음 | `DELETE`만, `SELECT` 없음 | 42501 | 돈다(§3.1) |
+| purchase | `idempotency-records-delete` | `order_idempotency` | 있음 | 42P01(이름이 틀림) | 돈다(§3.4) |
+| purchase | `held-events-delete`·`seat_hold-partitions-ensure` | 있음 | 있음 | 성공 | 그대로 |
+| purchase | `stat-snapshot` | 있음 | 없음 | 42501 | 돈다(§3.1) |
+| purchase | `order-history-check` | 있음 | `SELECT` 없음 | 42501 | 돈다(§3.1) |
+| ticket | 공용 셋 | 없음 | — | 42P01 셋 | 목록에서 뺀다 |
+
+- **묻히는가**: 실패한 일은 10분마다 다시 하므로 실패 수가 계속 늘어 `maintenance_task_failures`(SEV3)가 풀리지 않는다. 날마다 켜져 있는 경보라 새 실패가 생겨도 눈에 띄지 않는다.
+- `maintenance_task_stale`(SEV2, 26시간)은 울리지 않는다. 한 번도 성공하지 못한 일은 마지막 성공 시각 자체가 없어서다. 경보 설명의 '26시간 stale 경보가 뒤따른다'는 이 경우에 틀리다.
+- ops의 두 일은 실패조차 나지 않는다. `opsMaintenanceTasks`가 '서비스 프로세스 몫'이라며 뺐는데, 서비스 프로세스에 그 일이 없다. 24시간 뒤 지운다는 멱등 기록과 다시 처리한 보류 사건이 계속 쌓인다.
+- 로컬·데모·CI 무대는 표 주인이나 슈퍼유저를 정비 주소로 써서 보이지 않았다.
+
+## 2. 목표와 비목표
+
+1. 서비스 여섯의 릴레이가 넘기는 정비 일 목록을 실제 정비 역할로 한 바퀴 돌려 실패가 0이고, 지울 행은 실제로 지워진다.
+2. 정비 역할이 늘리는 권한은 그 일의 문장이 쓰는 칸뿐이다.
+3. 새 파드의 첫 실패도 경보가 센다.
+
+비목표: 일 이름·보존 기간·경보 식 바꾸기, 없는 표(identity·ops·payment·ticket의 `stat_snapshot`) 만들기.
+
+## 3. 고침
+
+### 3.1 `db/roles.sql`에 더하는 권한
+
+| 파일 | 더할 문장(정비 역할) | 까닭 |
+| --- | --- | --- |
+| core·purchase | `GRANT SELECT ("taken_at"), INSERT, DELETE ON "stat_snapshot"` | 90일 지난 행 지우기, 오늘 것이 있는지 보기, 넣기. 다른 칸은 읽지 않는다 |
+| ops | `GRANT UPDATE ("id") ON "ops_alert_record"` | `SELECT … FOR UPDATE`는 칸 하나의 `UPDATE` 권한이 있어야 한다(`payment`의 `UPDATE ("id")`와 같은 꼴) |
+| payment | `GRANT SELECT ("pg", "dedup_key", "received_at") ON "webhook_receipt"` | 지우기 조건이 읽는 칸 |
+| purchase | `GRANT SELECT ("order_id", "occurred_at", "seq", "to_status") ON "order_event"`, `GRANT SELECT ("id", "status", "event_seq") ON "purchase_order"` | 매일 이력 검사가 읽는 칸. 예매자 이름·전화번호는 열지 않는다 |
+
+### 3.2 identity: 업무 일은 서비스 역할로
+
+- `src/maintenance-tasks.ts`에 `identityRelayMaintenanceTasks(o: { maintenanceDatabase, serviceDatabase, clock, invRefs?, bridges?, knownSourceWindowMs? })`를 더한다. 정비 연결에는 `outbox-partitions-` 일 둘만, 서비스 연결에는 `identityMaintenanceTasks` 전부를 만든다. `src/relay.ts`는 이 함수의 결과만 넘긴다.
+- `src/relay.ts`는 `PEAKET_DATABASE_URL`로 서비스 연결(일반 풀, 최대 2)을 만들고, 값이 없으면 이름을 적어 멈춘다. 종료 때 함께 닫는다. 값은 로그에 남기지 않는다.
+- `deploy/workloads/identity-svc/values.yaml`과 `deploy/charts/peaket-service/values.yaml`의 주석(릴레이가 받는 주소 목록)에 더한다. 값은 파일에 두지 않는다(workloads 시험 ID-02가 이미 막는다).
+- **고른 까닭**: 이 일들은 계정 상태를 바꾸고 이름·전화번호 칸을 비운다. 정비 역할에 주면 표 열넷 남짓의 읽기·고치기에 보존 전용 스키마까지 열려 서비스 역할과 다를 바 없다. payment·purchase 릴레이도 자기 업무 데이터는 서비스 역할로 다룬다.
+- **고르지 않은 것**: 일부만 정비 역할에 남기기. 한 목록이 두 역할에 갈리면 새 일을 더할 때마다 같은 실수가 되풀이된다.
+
+### 3.3 core 멱등 기록: 기한 지난 행만 보이는 권한
+
+- `db/roles.sql`: `GRANT SELECT ("account_ref", "operation", "idempotency_key", "created_at"), DELETE ON "idempotency_record" TO "core_maintenance"`. 권한을 주지 않는다던 주석을 고친다.
+- 마이그레이션 `0083_idempotency_record_maintenance.sql`: 정책 둘 `idempotency_record_maintenance_read`(SELECT)·`idempotency_record_maintenance_delete`(DELETE), 대상 `core_maintenance`, 식은 `created_at < now() - interval '24 hours'`. `DROP POLICY IF EXISTS`를 앞에 두는 0041의 꼴을 따른다. 주석은 UTF-8로 저장한다.
+- 정비 역할은 `request_hash`·`result_ref`·`tenant_id`를 읽지 못하고, 24시간 안의 기록은 보지도 지우지도 못한다. 앱 시계가 DB 시계보다 빠르면 그 행은 다음 날 지워진다.
+- 실제 DB에서 확인했다: 사흘 지난 행은 지워지고 방금 넣은 행은 남는다.
+- **고르지 않은 것**: 주인 권한 함수(ADR-0458 꼴)는 공용 일이 core에서만 다른 문장을 쓰게 된다. `core_ops` 연결은 관제 작업 기록만 지울 수 있다.
+
+### 3.4 서비스가 넘기는 목록
+
+| 서비스 | 고침 |
+| --- | --- |
+| ticket | `src/relay-app.ts`가 `maintenanceTasks`로 `outbox-partitions-` 일 둘만 넘긴다 |
+| purchase | `platformMaintenanceTasks(…, { idempotencyTable: 'order_idempotency' })`. 일 이름은 그대로다(F092F ⑥) |
+| ops | 공용 일 가운데 `stat-snapshot`만 뺀다. 함수 주석의 '서비스 프로세스 몫'을 지운다 |
+| core·payment | 그대로 |
+
+### 3.5 실패 수 0으로 시작하기
+
+- `MaintenanceRunner` 생성자가 넘겨받은 일마다 `failures.inc({ service, task }, 0)`을 부른다. 마지막 성공 시각은 미리 내지 않는다(0을 내면 시작하자마자 26시간 경보가 된다).
+- `maintenance_task_failures` 식 `increase(…[1h]) > 0`은 그대로 맞다. 0이 한 번이라도 긁힌 뒤의 첫 실패를 잡는다. 첫 긁기 전에 난 실패는 10분 뒤 다시 실패할 때 잡힌다.
+- 경보 설명만 고친다: 계속 실패하면 이 경보가 풀리지 않고, 시작한 뒤 한 번도 성공하지 못한 일에는 26시간 경보가 울리지 않는다.
+
+### 3.6 정본
+
+이 계획 커밋에서 맞췄다: docs/data.md §2 '정비 역할이 도는 일과 권한', ADR-0337 결정 3 보충, docs/security/authz-matrix.md §5.3·AZ-T17 ⑧, docs/observability.md 정비 잡 행, docs/security/asvs/delivery.md 13.2.2.
+
+## 4. 시험 계획
+
+이름 머리는 `BAS-060 FMT`다. 통합 시험은 서비스마다 새 파일 `test-int/maintenance-round.int.test.ts`이고, 무대는 `packages/platform/test-int/partition-service-stage.ts`의 `serviceStage`(실제 마이그레이션, 슈퍼유저도 주인도 아닌 정비 로그인)를 쓴다. 시계는 DB의 오늘 04:30(한국 시각)이다. 앱 시계와 DB 시계가 하루 안에서 어긋나므로, 한 바퀴의 씨앗은 사흘과 1시간처럼 두 시계 모두에서 답이 같은 나이로 둔다.
+
+### 4.1 통합(중심)
+
+**공통 단언**: `loginFacts`가 `expectedLogins`와 같다(무대가 주인으로 붙지 않았다). `MaintenanceRunner.tick()`의 `failed`가 `[]`이고 `ran`이 아래 이름 목록과 **같다**(빠진 일이 통과로 보이지 않게). 씨앗 행은 주인 연결로 넣고 남은 행을 주인 연결로 센다.
+
+| 번호 | 서비스 | 도는 목록 | 더 보는 것 |
+| --- | --- | --- | --- |
+| ① | core | `relay.ts`와 같은 묶음: 공용 다섯 + `coreMaintenanceTasks(정비 연결).tasks` | 사흘 지난 멱등 기록(팬·관제·파트너 작업 하나씩)은 지워지고 1시간 된 것은 남는다. 91일 된 `stat_snapshot` 행은 지워지고 오늘 `table`·`index` 행이 있다. 정비 로그인이 직접 읽으면 DB 시계로 25시간 된 기록은 보이고 23시간 된 기록은 0행(조건 없는 지우기도 그 행을 남긴다), `result_ref`·`request_hash` 읽기와 넣기·고치기는 42501 |
+| ② | identity | `identityRelayMaintenanceTasks`: 정비 연결은 정비 로그인, 서비스 연결은 주인 로그인(§5) | 기한 지난 `refresh_token_hash` 한 행이 지워진다 |
+| ③ | ops | `opsMaintenanceTasks(정비 연결)` | 기한 지난 멱등 기록·다시 처리한 보류 행·403일 지난 경보 기록이 지워지고, 기한 안의 행과 다시 처리하지 않은 보류 행은 남는다 |
+| ④ | payment | 릴레이가 넘긴 목록 가운데 정비 연결로 도는 넷 | 기한 지난 웹훅 기록만 지워진다. 정비 로그인의 다른 칸 읽기는 42501 |
+| ⑤ | purchase | 릴레이가 넘긴 목록 가운데 정비 연결로 도는 일곱(공용 다섯, `seat_hold-partitions-ensure`, `order-history-check`) | 사흘 지난 `order_idempotency`만 지워진다. 어제 이력이 어긋난 주문 하나를 1건으로 센다. `stat_snapshot`은 ①과 같다. 정비 로그인의 예매자 이름·전화번호 칸 읽기는 42501 |
+| ⑥ | ticket | 릴레이가 넘긴 목록 전부 | 이름이 Outbox 파티션 일 둘이다 |
+
+④⑤⑥의 목록은 손으로 다시 짜지 않고, `test/seat-hold-partitions-wiring.test.ts`처럼 `startOutboxRelayProcess`만 바꿔 끼워 실제 조립이 넘긴 것을 받는다.
+
+### 4.2 단위
+
+| 번호 | 파일 | 단언 |
+| --- | --- | --- |
+| ⑦ | `packages/platform/test/maintenance.test.ts` | 만든 직후(리더 아님, `tick` 전) 일마다 `maintenance_task_failures_total{…} 0`이 있고 마지막 성공 시각은 없다. 실패하면 1이고 0으로 돌아가지 않는다 |
+| ⑧ | `services/identity-svc/test/relay-maintenance-wiring.test.ts`(새) | 정비 연결을 쓰면 던지는 대역으로 업무 일 전부가 서비스 연결에만 닿고, Outbox 일 둘은 정비 연결에만 닿는다. 이름이 겹치지 않는다. `relay.ts`가 이 함수의 결과를 넘긴다(소스 글 확인, ops F011C ①-6과 같은 꼴) |
+| ⑨ | `services/ops-svc/test/alert-record-retention.test.ts` 또는 새 파일 | 이름 목록이 `outbox-partitions-ensure`·`outbox-partitions-drop`·`idempotency-records-delete`·`held-events-delete`·`ops_alert_record-retention`·`appeal-account-purge`다 |
+
+경보 식은 바꾸지 않으므로 promtool 시험은 그대로 둔다(OPS-140-S3-A2가 0 → 1을 이미 본다).
+
+### 4.3 고칠 기존 시험
+
+- `packages/platform/test/maintenance.test.ts` HOT153 '미룬 일': `failures_total` series가 **없다**는 단언을 값이 **0**이라는 단언으로 바꾼다. 실패로 세지 않는다는 뜻은 그대로다.
+- `services/core-svc/test-int/idempotency-rls.int.test.ts` AZ-T17 ⑧: 정비 역할의 권한 없음 → §3.3의 네 칸 읽기와 지우기만. 정책 열 개 → 열둘. `core_search`는 그대로 없음.
+- `services/core-svc/test-int/migrate-hooks.int.test.ts`의 정비 권한 목록과, 마이그레이션 목록을 박아 둔 시험이 있으면 0083.
+- `tools/local/demo-objects.test.mjs`의 identity 릴레이 주소 목록에 `PEAKET_DATABASE_URL`.
+
+### 4.4 걸려야 하는 틀린 구현
+
+| 틀린 구현 | 걸리는 시험 |
+| --- | --- |
+| core에 권한만 주고 정책을 빠뜨림: 오류 없이 0건을 지운다 | ① 남은 행 |
+| 정책 식이 `true`이거나 24시간보다 짧음 | ① 직접 읽기, AZ-T17 ⑧ |
+| 멱등 기록 표 전체 `SELECT`, 웹훅·주문 표 전체 `SELECT` | ①④⑤ 42501 |
+| 실패하는 일을 목록에서 빼서 통과시킴 | 공통 단언의 `ran` |
+| `stat_snapshot`의 `INSERT`만 줌 | ①⑤ |
+| purchase의 일을 지우거나 이름을 바꿈 | ⑤, F092F ⑥ |
+| identity 업무 일에 정비 연결을 넘김, `relay.ts`가 옛 조립을 그대로 씀 | ②⑧ |
+| ops에 `stat-snapshot`까지 켬 | ③⑨(42P01) |
+| 마지막 성공 시각도 0으로 냄, 실패가 났을 때만 0을 냄 | ⑦ |
+
+## 5. 확인과 위험
+
+- 명령: 고친 서비스와 platform의 단위·통합 시험, `pnpm typecheck`, `pnpm lint`, `node --test "tools/ci/*.test.mjs"`, `tools/local`·`deploy/workloads/test` 시험, 마이그레이션 점검, `python tools/doc-check/check_all.py`. platform을 바꾸므로 여섯 서비스의 새 통합 시험을 모두 돌린다.
+- §3.1·§3.3의 권한을 임시로 주고 같은 정비 로그인으로 다시 돌려 core·ops·payment·purchase의 실패가 없어지는 것을 봤다. identity의 17개는 주인 로그인으로 모두 성공했다. 행이 많은 때의 시간은 재지 않았다.
+- **②의 서비스 연결이 주인 로그인인 까닭**: `identity_app`에 표 권한을 주는 문장이 저장소에 없다(데모는 `identity_app`이 표 주인이다). 앱 역할이 주인이 아닌 환경에서는 릴레이보다 서비스가 먼저 막히므로 이 묶음이 새로 만드는 문제는 아니다.
+- **[가정] 서비스 역할의 문장 시간 한도 1초**(`deploy/data/generated/role-defaults.sql`)가 identity 정비 일에도 걸린다. 나눠 지우지 않는 일(예: `reauth-use-expired`)이 밀려 있으면 넘을 수 있고, 그러면 실패 수로 드러난다.
+- 코드가 권한보다 먼저 나가면 지금처럼 실패하고 다음 깨어남에 풀린다. 권한이 먼저 나가면 아무 일도 없다.
+
+**넘기는 것**(이 묶음 밖):
+
+1. 서비스 네 곳(identity·payment·purchase·ticket)의 앱 역할에 표 권한을 주는 문장이 없다. DDL 역할과 앱 역할을 실제로 나누기 전에 정해야 한다.
+2. identity 정비 역할에 남은 `DELETE` 네 개(`session`·`refresh_token_hash`·`session_create_key`·`verification_attempt`)는 쓰는 일이 없어진다. F-09-2 고정 시험이 있다고 단언하므로 거두는 일은 따로 한다.
+3. core `kopis-report`가 기한을 넘기면 정비 연결로 Outbox에 쓰는데 `core_maintenance`에 Outbox 넣기 권한이 없다(코드로만 확인).
+4. `stat_snapshot`은 정본이 모든 서비스 DB에 둔다고 했지만 core·purchase에만 있다.
+
+## 실패 확인
+
+시험 담당이 적는다.
+
+## 리뷰
+
+시험 리뷰 담당이 적는다.
+
+## 시험 결과
+
+구현 담당이 적는다.
+
+## 담당 표
+
+| 역할 | 세션 | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | fix-maintenance-tasks-plan | claude-opus-5-5 | 2026-12-14T19:38:40+09:00 | 2026-12-14T20:14:20+09:00 |
