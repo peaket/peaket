@@ -3,7 +3,7 @@
 // viewer는 메뉴에서 숨기고(들어와도 안내), CS는 읽기만 한다. 승인은 SCR-046(다음 묶음)에서 한다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
-import type { SellerChangeSummary } from '@peaket/api-client/model';
+import type { SellerChangeSummary, SellerRejectionCategory } from '@peaket/api-client/model';
 import { useChosenRole } from '@/features/preview-host';
 import { NoAccess } from '@/features/screen-access';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
@@ -11,6 +11,7 @@ import { useLayout } from '@/shared/lib/layout';
 import { contractProblemMessage, formatBp, formatKst, guaranteeLabel, parseBp, periodLabel, type GuaranteeKind } from '../model/contracts';
 import {
   EMPTY_SELLER_REVIEW,
+  SELLER_REJECTION_OPTIONS,
   beginSellerReview,
   canDecideSellerChange,
   decisionLabel,
@@ -94,6 +95,7 @@ export function ConnectedPage() {
   const [changeReason, setChangeReason] = useState('');
   const [review, setReview] = useState<SellerReviewDraft>(EMPTY_SELLER_REVIEW);
   const reviewDecision = review.decision;
+  const reviewCategory = review.category;
   const reviewReason = review.reason;
   const reviewBusy = review.busy;
   const reviewError = review.error;
@@ -224,7 +226,7 @@ export function ConnectedPage() {
       setReview(EMPTY_SELLER_REVIEW);
       return;
     }
-    const invalid = validateSellerDecision(reviewReason);
+    const invalid = validateSellerDecision(reviewDecision, reviewReason, reviewCategory);
     if (invalid) {
       setReview((prev) => ({ ...prev, error: invalid }));
       return;
@@ -232,7 +234,7 @@ export function ConnectedPage() {
     setReview((prev) => ({ ...prev, busy: true, error: null }));
     try {
       const [{ createOpsPromoterSellerProfileChangeDecision, getOpsPromoter }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      await createOpsPromoterSellerProfileChangeDecision(selectedId, requestId, sellerDecisionBody(reviewDecision, reviewReason));
+      await createOpsPromoterSellerProfileChangeDecision(selectedId, requestId, sellerDecisionBody(reviewDecision, reviewReason, reviewCategory));
       // 응답을 기다리는 사이 다른 파트너를 골랐으면 그 화면의 상세·검토를 덮지 않는다.
       if (selectedRef.current !== selectedId) return;
       setNotice({ tone: 'ok', text: `판매자 정보 변경 요청을 ${decisionLabel(reviewDecision)}했습니다.` });
@@ -536,16 +538,34 @@ export function ConnectedPage() {
                           {reviewOpen ? (
                             <section className="card-flat col" style={{ gap: 10, padding: 14 }} aria-labelledby="h-seller-review-reason">
                               <h4 className="t-sm fw-b" id="h-seller-review-reason">{decisionLabel(reviewDecision)} 사유</h4>
+                              {reviewDecision === 'REJECTED' ? (
+                                <label className="field">
+                                  <span className="label">사유 범주(파트너에게 보입니다)</span>
+                                  <select
+                                    className="input"
+                                    value={reviewCategory ?? ''}
+                                    onChange={(e) => {
+                                      const category = (e.target.value || null) as SellerRejectionCategory | null;
+                                      setReview((prev) => ({ ...prev, category, error: null }));
+                                    }}
+                                  >
+                                    <option value="">사유 범주를 고르세요</option>
+                                    {SELLER_REJECTION_OPTIONS.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
+                                  </select>
+                                </label>
+                              ) : null}
                               <label className="field">
-                                <span className="label">사유(1~500자, 승인·반려 모두 필요)</span>
+                                <span className="label">내부 사유(파트너에게 보이지 않습니다)</span>
                                 <textarea
                                   className="input"
                                   rows={3}
                                   maxLength={500}
+                                  aria-describedby="seller-review-reason-hint"
                                   value={reviewReason}
                                   onChange={(e) => setReview((prev) => ({ ...prev, reason: e.target.value, error: null }))}
                                 />
                               </label>
+                              <p className="hint" id="seller-review-reason-hint">1~500자로 적습니다. 승인과 반려 모두 필요합니다.</p>
                               {reviewError ? <p className="t-sm" role="alert">{reviewError}</p> : null}
                               <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
                                 <button className="btn btn-outline" type="button" disabled={reviewBusy} onClick={() => setReview(EMPTY_SELLER_REVIEW)}>
