@@ -216,6 +216,31 @@ describe('포트원 플랫폼 전송 요청 모양(계약 시험)', () => {
     expect(fake.calls('DELETE /platform/transfers/{id}')).toHaveLength(1);
   });
 
+  test('FIX-payout-cancel-race J-T46 A-01 취소된 수기 정산건은 금액·날짜가 같아도 이어 쓰지 않고 REJECTED다 [ASVS v5.0.0-2.3.4]', async () => {
+    const t = transport();
+    const input = { transferId: '01937b2e-5d0a-7c11-8a2b-3c4d5e6f7a8c', partnerId: 'peaket-a', amount: 12_193_000, settlementDate: '2026-11-27' };
+    await t.createManualTransfer(input);
+    fake.transfers.get(input.transferId)!.status = 'CANCELLED';
+    await expect(t.createManualTransfer(input)).rejects.toMatchObject({ kind: 'REJECTED', status: 409 });
+    expect(fake.transfers.get(input.transferId)!.status).toBe('CANCELLED');
+  });
+
+  test.each([
+    { name: '없는 정산건(404)', transfer: undefined, fault: undefined, ok: true },
+    { name: '거절(4xx)인데 조회하니 이미 취소됨', transfer: 'CANCELLED', fault: '4xx', ok: true },
+    { name: '거절(4xx)이고 아직 살아 있음', transfer: 'SCHEDULED', fault: '4xx', ok: false },
+    { name: '거절(4xx)인데 조회도 실패', transfer: 'CANCELLED', fault: '4xx', lookup: '5xx', ok: false },
+    { name: '응답 없음(5xx)', transfer: 'CANCELLED', fault: '5xx', ok: false },
+  ] as const)('FIX-payout-cancel-race J-T46 A-02 수기 정산건 취소: $name', async (c) => {
+    const t = transport();
+    const id = '01937b2e-5d0a-7c11-8a2b-3c4d5e6f7a8d';
+    if (c.transfer) fake.transfers.set(id, { id, partnerId: 'peaket-a', settlementAmount: 1, settlementDate: '2026-11-27', status: c.transfer });
+    if (c.fault) fake.fault('DELETE /platform/transfers/{id}', c.fault, 1);
+    if ('lookup' in c && c.lookup) fake.fault('GET /platform/transfers/{id}', c.lookup, 1);
+    if (c.ok) await expect(t.cancelManualTransfer(id)).resolves.toBeUndefined();
+    else await expect(t.cancelManualTransfer(id)).rejects.toBeInstanceOf(PortoneTransportError);
+  });
+
   test('J-T41 ③-1 지급 내역은 일괄 지급 ID로 거르고 상태·완료 시각·실패 코드를 옮긴다', async () => {
     const t = transport();
     fake.payouts.push(

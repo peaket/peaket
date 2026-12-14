@@ -26,6 +26,7 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Gate } from './gate.js';
 
 export type FakeStore = 'STANDARD' | 'ESCROW';
 export type FakePayoutStatus = 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED' | 'CANCELED';
@@ -153,6 +154,8 @@ export interface TossPayoutFake {
   readonly settlementRows: Record<FakeStore, { paymentKey: string; amount: number; fee: number; date?: string }[]>;
   /** 다음 맞는 요청에 장애를 넣는다(times번, 기본 1) */
   inject(rule: { method: string; path: RegExp; store?: FakeStore; when?: (r: RecordedRequest) => boolean; times?: number }, fault: Fault): void;
+  /** 맞는 다음 요청 하나를 처리하기 전(before) 또는 처리한 뒤 답하기 전(after)에 세운다(J-T46, 문은 gate.ts) */
+  gate(method: string, path: RegExp, at: 'before' | 'after'): Gate;
   /** 그 방법·경로(정규식)의 요청 */
   calls(method: string, path: RegExp): RecordedRequest[];
   /** 결제사 쪽 지급 상태를 바꾼다(단건 조회가 이 값을 준다) */
@@ -170,6 +173,14 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
   const balances: Record<FakeStore, { available: number; pending: number }> = { STANDARD: { available: 900_000_000_000, pending: 0 }, ESCROW: { available: 900_000_000_000, pending: 0 } };
   const settlementRows: Record<FakeStore, { paymentKey: string; amount: number; fee: number; date?: string }[]> = { STANDARD: [], ESCROW: [] };
   const rules: FaultRule[] = [];
+  const gates: { method: string; path: RegExp; at: 'before' | 'after'; gate: Gate }[] = [];
+  const takeGate = (req: IncomingMessage, at: 'before' | 'after'): Gate | undefined => {
+    const path = new URL(req.url ?? '/', 'http://fake.local').pathname;
+    const i = gates.findIndex((g) => g.at === at && g.method === req.method && g.path.test(path));
+    return i < 0 ? undefined : gates.splice(i, 1)[0]!.gate;
+  };
+  /** 답하기 전에 세울 응답 */
+  const heldAnswers = new Map<ServerResponse, Gate>();
   let seq = 0;
   const nextId = (prefix: string) => `${prefix}${String((seq += 1)).padStart(6, '0')}`;
 
@@ -191,8 +202,13 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
   };
 
   const send = (res: ServerResponse, status: number, body: string, contentType: string) => {
-    res.writeHead(status, { 'content-type': contentType, connection: 'close' });
-    res.end(body);
+    const answer = () => {
+      res.writeHead(status, { 'content-type': contentType, connection: 'close' });
+      res.end(body);
+    };
+    const held = heldAnswers.get(res);
+    if (held) void held.pass().then(answer);
+    else answer();
   };
   const plain = (res: ServerResponse, status: number, payload: unknown) => send(res, status, JSON.stringify(payload), 'application/json');
   const sealed = (res: ServerResponse, status: number, payload: unknown, store: FakeStore, header: Record<string, unknown> = {}) =>
@@ -375,7 +391,14 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
-    req.on('end', () => handle(req, res, Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => {
+      const after = takeGate(req, 'after');
+      if (after) heldAnswers.set(res, after);
+      const run = () => handle(req, res, Buffer.concat(chunks).toString('utf8'));
+      const before = takeGate(req, 'before');
+      if (before) void before.pass().then(run);
+      else run();
+    });
   });
   // real-time: 결제사 HTTP 경계(경로·머리·JWE 본문)를 실제 HTTP로 봐야 해서 단위 시험에서 127.0.0.1 임의 포트를 연다. 시험마다 close()로 닫는다 F-07-6
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -390,6 +413,11 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
     settlementRows,
     inject(rule, fault) {
       rules.push({ method: rule.method, path: rule.path, ...(rule.store ? { store: rule.store } : {}), ...(rule.when ? { when: rule.when } : {}), times: rule.times ?? 1, fault });
+    },
+    gate(method, path, at) {
+      const gate = new Gate();
+      gates.push({ method, path, at, gate });
+      return gate;
     },
     calls(method, path) {
       return requests.filter((r) => r.method === method && path.test(r.path));

@@ -579,3 +579,174 @@ describe('J-T22 포트원 잔액 대조와 대사 멈춤', () => {
     expect(h.store.pgBalanceReconciliations.filter((r) => r.pg === 'PORTONE')).toHaveLength(1);
   });
 });
+
+describe('FIX-payout-cancel-race J-T46 ⑦ 포트원에만 있거나 오래 모르는 정산건을 찾는다', () => {
+  const NINE = Date.parse('2026-12-02T00:00:00.000Z');
+  const HOUR = 3_600_000;
+  const stage = (now: number) => {
+    h = harness({ now, portone: fake, toss: true, ops });
+    const worker = new SettlementDueWorker({ settlements: h.settlements, leader: { isLeader: () => true }, clock: h.clock });
+    return { tick: () => worker.tick(false) };
+  };
+  const tracesOf = (eventKey: string) => ({ case: h.store.caseRequests.get(eventKey), alert: h.store.alertRequests.get(eventKey) });
+  const NONE = { case: undefined, alert: undefined };
+  /** 그날 포트원 정산 내역에 나오는 정산건. 정산서 상태를 주지 않으면 PEAKET에 없는 건이다 */
+  const listed = async (status?: StatementRecord['status'], transfer: 'SCHEDULED' | 'CANCELLED' = 'SCHEDULED') => {
+    const { P, partnerId } = partner();
+    const s = statement({ promoterId: P, pg: 'PORTONE', payoutDate: PAYOUT_DATE, payoutAmount: 1_000_000, at: new Date(NINE - 2 * 86_400_000), ...(status ? { status } : {}) });
+    if (status) await h.store.saveStatement(s);
+    fake.transfers.set(s.statementId, { id: s.statementId, partnerId, settlementAmount: 1_000_000, settlementDate: PAYOUT_DATE, status: transfer });
+    fake.partnerSettlements.set(PAYOUT_DATE, [...(fake.partnerSettlements.get(PAYOUT_DATE) ?? []), { partnerId, transferId: s.statementId, settlementAmount: 1_000_000 }]);
+    return s.statementId;
+  };
+  /** 실행 기록을 기다리는 그날 포트원 묶음(정상 정산서 하나) */
+  const submitted = async () => {
+    const { P, partnerId } = partner();
+    const b = batch({ pg: 'PORTONE', payoutDate: PAYOUT_DATE, totalAmount: 2_000_000, statementCount: 1, status: 'SUBMITTED', at: new Date(NINE - 86_400_000) });
+    await h.store.insertPayoutBatch(b);
+    const s = statement({ promoterId: P, pg: 'PORTONE', payoutDate: PAYOUT_DATE, status: 'SCHEDULED', payoutAmount: 2_000_000, payoutBatchId: b.batchId, at: new Date(NINE - 86_400_000) });
+    await h.store.saveStatement(s);
+    await h.store.insertPayouts([payout({ batchId: b.batchId, statementId: s.statementId, amount: 2_000_000, pgPayoutId: s.statementId, payoutDate: PAYOUT_DATE, at: new Date(NINE - 86_400_000) })]);
+    fake.transfers.set(s.statementId, { id: s.statementId, partnerId, settlementAmount: 2_000_000, settlementDate: PAYOUT_DATE, status: 'SCHEDULED' });
+    fake.partnerSettlements.set(PAYOUT_DATE, [...(fake.partnerSettlements.get(PAYOUT_DATE) ?? []), { partnerId, transferId: s.statementId, settlementAmount: 2_000_000 }]);
+    return { batchId: b.batchId, statementId: s.statementId };
+  };
+  const executionDetail = (batchId: string) => h.store.caseRequests.get(`portone-execution:${batchId}`)?.detail ?? '';
+
+  test.each([
+    { name: 'PEAKET에 정산서가 없음', status: undefined, cancelled: false },
+    { name: 'CONFIRMED', status: 'CONFIRMED', cancelled: false },
+    { name: 'HELD', status: 'HELD', cancelled: true },
+    { name: 'SUPERSEDED', status: 'SUPERSEDED', cancelled: true },
+    { name: 'CARRIED_OVER', status: 'CARRIED_OVER', cancelled: true },
+    { name: 'NOTIFIED', status: 'NOTIFIED', cancelled: true },
+    { name: 'DISPUTED', status: 'DISPUTED', cancelled: true },
+  ] as const)('FIX-payout-cancel-race J-T46 ⑦ O-03 지급일 09시에 지급할 수 없는 정산건($name)을 찾아 건과 SEV2를 하나씩 남긴다 [ASVS v5.0.0-2.3.4]', async ({ status, cancelled }) => {
+    const { tick } = stage(NINE);
+    const id = await listed(status);
+    const normal = await submitted();
+    await tick();
+
+    expect(fake.transfers.get(id)?.status).toBe(cancelled ? 'CANCELLED' : 'SCHEDULED');
+    expect(tracesOf(`portone-orphan:${id}`)).toEqual({
+      case: expect.objectContaining({ kind: 'PORTONE_LEDGER_MISMATCH', sourceId: id, detail: expect.stringContaining(cancelled ? '취소함' : '취소하지 못함') }),
+      alert: expect.objectContaining({ kind: 'settlement_payout_overlap', severity: 'SEV2', sourceId: id }),
+    });
+    // 취소하지 못한 것만 그날 실행에서 뺄 목록에 실린다
+    expect(executionDetail(normal.batchId).includes(`${id}(NOT_PAYABLE)`)).toBe(!cancelled);
+    expect(executionDetail(normal.batchId)).not.toContain(normal.statementId);
+    expect(fake.transfers.get(normal.statementId)?.status).toBe('SCHEDULED');
+
+    const before = [h.store.caseRequests.size, h.store.alertRequests.size];
+    at(NINE + HOUR / 2);
+    await tick();
+    expect([h.store.caseRequests.size, h.store.alertRequests.size]).toEqual(before);
+  });
+
+  test.each(['SCHEDULED', 'PAID', 'FAILED'] as const)('FIX-payout-cancel-race J-T46 ⑦ O-03 정상 정산건(%s)은 건드리지 않고 알리지 않는다', async (status) => {
+    const { tick } = stage(NINE);
+    const id = await listed(status);
+    await tick();
+    expect(fake.transfers.get(id)?.status).toBe('SCHEDULED');
+    expect(tracesOf(`portone-orphan:${id}`)).toEqual(NONE);
+  });
+
+  test('FIX-payout-cancel-race J-T46 ⑦ O-03 이미 취소된 정산건이 내역에 나오면 넘긴다', async () => {
+    const { tick } = stage(NINE);
+    const id = await listed('HELD', 'CANCELLED');
+    await tick();
+    expect(tracesOf(`portone-orphan:${id}`)).toEqual(NONE);
+  });
+
+  test('FIX-payout-cancel-race J-T46 ⑦ O-03 취소가 실패하면 실행 건의 뺀 정산서에 실어 그날 지급하지 않게 한다 [ASVS v5.0.0-16.5.3]', async () => {
+    const { tick } = stage(NINE);
+    const id = await listed('HELD');
+    const { batchId } = await submitted();
+    fake.fault('DELETE /platform/transfers/{id}', '5xx');
+    await tick();
+    expect(fake.transfers.get(id)?.status).toBe('SCHEDULED');
+    expect(tracesOf(`portone-orphan:${id}`).case?.detail).toContain('취소하지 못함');
+    expect(executionDetail(batchId)).toContain(`${id}(NOT_PAYABLE)`);
+  });
+
+  test('FIX-payout-cancel-race J-T46 ⑦ O-03 실행 건이 없는 날에도 찾는다', async () => {
+    const { tick } = stage(NINE);
+    const id = await listed('SUPERSEDED');
+    await tick();
+    expect(fake.transfers.get(id)?.status).toBe('CANCELLED');
+    expect(tracesOf(`portone-orphan:${id}`).alert?.severity).toBe('SEV2');
+  });
+
+  test('FIX-payout-cancel-race J-T46 ⑦ O-03 정산 내역을 읽지 못하면 실행 건에 commander 확인 필요를 달고 다음 tick에 다시 찾는다 [ASVS v5.0.0-16.5.3]', async () => {
+    const { tick } = stage(NINE);
+    const id = await listed('HELD');
+    const { batchId } = await submitted();
+    fake.fault('GET /platform/partner-settlements', '5xx');
+    await tick();
+    expect(executionDetail(batchId)).toContain('commander 확인 필요');
+    expect(tracesOf(`portone-orphan:${id}`)).toEqual(NONE);
+
+    fake.clearFaults();
+    at(NINE + HOUR / 2);
+    await tick();
+    expect(fake.transfers.get(id)?.status).toBe('CANCELLED');
+    expect(tracesOf(`portone-orphan:${id}`).case).toBeDefined();
+  });
+
+  /** 포트원에 보냈는데 답을 모르는 지급 건(REQUESTED, 결제사 지급 ID 빔)과 묶인 CONFIRMED 정산서 */
+  const unanswered = async (sentAt: number, o: { pg?: Pg; pgPayoutId?: string } = {}) => {
+    const { P, partnerId } = partner();
+    const pg = o.pg ?? 'PORTONE';
+    const b = batch({ pg, payoutDate: PAYOUT_DATE, totalAmount: 1_000_000, statementCount: 1, status: 'APPROVED', at: new Date(sentAt) });
+    await h.store.insertPayoutBatch(b);
+    const s = statement({ promoterId: P, pg, payoutDate: PAYOUT_DATE, payoutAmount: 1_000_000, payoutBatchId: b.batchId, at: new Date(sentAt) });
+    await h.store.saveStatement(s);
+    const p = payout({ batchId: b.batchId, statementId: s.statementId, amount: 1_000_000, payoutDate: PAYOUT_DATE, at: new Date(sentAt), ...(o.pgPayoutId ? { pgPayoutId: o.pgPayoutId } : {}) });
+    await h.store.insertPayouts([p]);
+    return { P, partnerId, batchId: b.batchId, statementId: s.statementId, payoutId: p.payoutId };
+  };
+  /** 지급일 전날 낮(09시 실행 건과 겹치지 않는 때) */
+  const SENT = Date.parse('2026-12-01T03:00:00.000Z');
+
+  test('FIX-payout-cancel-race J-T46 O-04 포트원 답을 모른 지 1시간에서 1ms 모자라면 알리지 않고 정각이면 SEV3 하나이며 되풀이하지 않는다', async () => {
+    const { tick } = stage(SENT);
+    const x = await unanswered(SENT);
+    const registered = await unanswered(SENT, { pgPayoutId: 'tr-registered' });
+    const toss = await unanswered(SENT, { pg: 'TOSS' });
+    const keyOf = (payoutId: string) => `portone-unconfirmed:${payoutId}`;
+    at(SENT + HOUR - 1);
+    await tick();
+    expect(h.store.alertRequests.get(keyOf(x.payoutId))).toBeUndefined();
+    for (const ms of [SENT + HOUR, SENT + HOUR + HOUR / 2]) {
+      at(ms);
+      await tick();
+      expect(alerts().filter((a) => a.kind === 'settlement_portone_transfer_unconfirmed')).toEqual([expect.objectContaining({ eventKey: keyOf(x.payoutId), severity: 'SEV3' })]);
+    }
+    for (const other of [registered, toss]) expect(h.store.alertRequests.get(keyOf(other.payoutId))).toBeUndefined();
+  });
+
+  test('FIX-payout-cancel-race J-T46 ② O-05 계좌 대조는 답을 모르는 정산건의 정산서를 빼지 않고, 10분 뒤 정산건을 취소하고 나서 뺀다 [ASVS v5.0.0-2.3.4]', async () => {
+    stage(SENT);
+    const x = await unanswered(SENT);
+    fake.transfers.set(x.statementId, { id: x.statementId, partnerId: x.partnerId, settlementAmount: 1_000_000, settlementDate: PAYOUT_DATE, status: 'SCHEDULED' });
+    fake.partners.get(x.partnerId)!.account = { bank: 'WOORI', number: '10012121212121', holder: LEGAL };
+    const transferCalls = () => fake.requests.filter((r) => r.template.includes('/platform/transfers/')).map((r) => r.method);
+    const state = () => ({ statement: h.store.statements.get(x.statementId)?.status, payout: h.store.payouts.get(x.payoutId)?.status, transfer: fake.transfers.get(x.statementId)?.status });
+
+    at(SENT + 10 * 60_000 - 1);
+    await expect(h.settlements.checkPortonePartnerAccounts()).resolves.toMatchObject({ mismatched: 1, excludedStatements: [] });
+    expect(state()).toEqual({ statement: 'CONFIRMED', payout: 'REQUESTED', transfer: 'SCHEDULED' });
+    expect(transferCalls()).toEqual([]);
+    // 불일치 자체는 지금처럼 바로 알린다
+    expect(ledgerCases().map((c) => c.sourceId)).toEqual([x.P]);
+
+    at(SENT + 10 * 60_000);
+    fake.fault('GET /platform/transfers/{id}', '5xx', 1);
+    await h.settlements.checkPortonePartnerAccounts();
+    expect(state()).toEqual({ statement: 'CONFIRMED', payout: 'REQUESTED', transfer: 'SCHEDULED' });
+
+    await expect(h.settlements.checkPortonePartnerAccounts()).resolves.toMatchObject({ excludedStatements: [x.statementId] });
+    expect(state()).toEqual({ statement: 'HELD', payout: 'CANCELED', transfer: 'CANCELLED' });
+    expect(h.store.statements.get(x.statementId)?.holdReason).toBe('ACCOUNT_MISMATCH');
+  });
+});

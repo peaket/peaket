@@ -22,6 +22,7 @@ import {
 } from '../src/modules/settlement/index.js';
 import { boundBatch, NOW, PAYOUT_DATE, POSTPONED, releaseCases, releasePayout } from '../test/settlement-release-contract.js';
 import { noApprovals, noSaleSuspensions } from '../test/settlement-support.js';
+import { type Outcome, raceBehind, settle, untilWaiting as untilAppWaiting } from './lock-race.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
 const APP_A = 'ir02-release-a';
@@ -85,49 +86,18 @@ const podOn = (database: Database) => {
 };
 const expire = (s: Settlements, batchId: string, postponedPayoutDate = POSTPONED) => s.expireBatch(batchId, { approvalId: `system:${batchId}`, postponedPayoutDate });
 
-const waitingOn = async (app: string): Promise<number> =>
-  Number((await watcher.query("select count(*)::int as n from pg_stat_activity where application_name = $1 and wait_event_type = 'Lock'", [app])).rows[0]!.n);
-/** 그 연결이 잠금을 기다리는 것을 본다. ended를 주면 막히지 않고 끝난 것도 받아들인다 */
-const untilWaiting = async (app: string, ended: () => boolean = () => false): Promise<'waiting' | 'ended'> => {
-  for (let i = 0; i < 1_000; i += 1) {
-    if ((await waitingOn(app)) > 0) return 'waiting';
-    if (ended()) return 'ended';
-    // fixed-wait: 잠금 대기는 알림이 없어 pg_stat_activity를 짧게 되묻는다(한도 안에 안 보이면 실패) F-06-3 IR-02
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error(`${app} 연결이 잠금을 기다리지 않았다`);
-};
+const untilWaiting = (app: string, ended?: () => boolean) => untilAppWaiting(watcher, app, ended);
 const hold = async (statementId: string): Promise<void> => {
   await gatekeeper.query('begin');
   expect((await gatekeeper.query('select id from settlement_statement where id = $1 for no key update', [statementId])).rowCount).toBe(1);
 };
 
-type Outcome<T> = { ok: true; value: T } | { ok: false; error: unknown };
-const settle = <T>(p: Promise<T>): { outcome: Promise<Outcome<T>>; ended: () => boolean } => {
-  let done = false;
-  const outcome = p.then((value): Outcome<T> => ({ ok: true, value }), (error: unknown): Outcome<T> => ({ ok: false, error })).finally(() => {
-    done = true;
-  });
-  return { outcome, ended: () => done };
-};
-/** 오류와 그 원인에서 PostgreSQL 오류 코드를 찾는다 */
-const pgCode = (e: unknown): string | undefined => {
-  for (let at = e; at instanceof Error; at = at.cause) if ('code' in at && typeof at.code === 'string' && /^[0-9A-Z]{5}$/.test(at.code)) return at.code;
-  return undefined;
-};
 const refused = (type: string): Outcome<never> => ({ ok: false, error: expect.objectContaining({ status: 409, type: expect.stringMatching(new RegExp(`/${type}$`)) }) });
 
 /** 문지기를 세우고 first(A 연결)가 묶음을 잡은 채 멈춘 뒤 second(B 연결)를 겹친다. 둘 다 교착 없이 끝난다 */
 const race = async <T, U>(statementId: string, first: () => Promise<T>, second: () => Promise<U>): Promise<[Outcome<T>, Outcome<U>]> => {
   await hold(statementId);
-  const a = settle(first());
-  await untilWaiting(APP_A);
-  const b = settle(second());
-  await untilWaiting(APP_B, b.ended);
-  await gatekeeper.query('commit');
-  const outcomes: [Outcome<T>, Outcome<U>] = [await a.outcome, await b.outcome];
-  expect(outcomes.map((o) => (o.ok ? undefined : pgCode(o.error))), '교착(40P01)으로 끝난 쪽이 있다').not.toContain('40P01');
-  return outcomes;
+  return raceBehind({ gatekeeper, watcher, appA: APP_A, appB: APP_B }, first, second);
 };
 
 const facts = async (batchId: string) => ({

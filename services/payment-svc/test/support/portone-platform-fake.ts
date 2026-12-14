@@ -15,9 +15,12 @@
 //   GET    /platform/payouts?bulkPayoutId= → 200 { items: [{ id, bulkPayoutId, transferId, status, completedAt, failureCode }] }
 //   GET    /platform/account-transfers?from&until → 200 { items: [{ id, type, withdrawalType, payoutId, amount, bank, accountNumber, holderName, balance, tradedAt }] }
 //   GET    /platform/partner-settlements?settlementDate= → 200 { items: [{ partnerId, transferId, settlementAmount }] }
-// 장애 주입(fault): 'reset'(응답 전에 연결을 끊음 = 응답 없음), '5xx'(503), 'shape'(칸 이름을 바꾼 응답, 녹화 응답의 칸 바꾸기 J-T22 ③).
+// 장애 주입(fault): 'reset'(응답 전에 연결을 끊음 = 응답 없음), '5xx'(503), 'shape'(칸 이름을 바꾼 응답, 녹화 응답의 칸 바꾸기 J-T22 ③),
+//   'reset-after'(처리한 뒤 답하기 전에 끊음 = 만들어졌는데 답을 잃음), '4xx'(처리하지 않고 409 거절).
+// 문(gate): 다음 요청 하나를 처리하기 전이나 처리한 뒤 답하기 전에 세운다(J-T46, 문은 gate.ts).
 // 받은 요청은 경로 틀(template)과 함께 남긴다. 계좌번호가 든 실제 경로·본문은 시험의 단언에만 쓴다.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { Gate } from './gate.js';
 
 export type PortoneFakeTemplate =
   | 'GET /platform/bank-accounts/{bank}/{accountNumber}/holder'
@@ -32,7 +35,7 @@ export type PortoneFakeTemplate =
   | 'GET /platform/account-transfers'
   | 'GET /platform/partner-settlements';
 
-export type PortoneFaultMode = 'reset' | '5xx' | 'shape';
+export type PortoneFaultMode = 'reset' | 'reset-after' | '5xx' | '4xx' | 'shape';
 
 export interface PortoneFakeRequest {
   method: string;
@@ -129,6 +132,7 @@ export class PortonePlatformFake {
   /** 정산일 → 정산 내역 */
   readonly partnerSettlements = new Map<string, FakePartnerSettlement[]>();
   readonly #faults = new Map<PortoneFakeTemplate, { mode: PortoneFaultMode; remaining: number }>();
+  readonly #gates: { template: PortoneFakeTemplate; at: 'before' | 'after'; gate: Gate }[] = [];
   /** 요청을 받을 때마다 부른다(토스 대역과 한 줄로 차례를 볼 때) */
   onRequest: ((r: PortoneFakeRequest) => void) | undefined;
   #server: Server | undefined;
@@ -154,6 +158,18 @@ export class PortonePlatformFake {
     this.#faults.clear();
   }
 
+  /** 그 경로의 다음 요청 하나를 처리하기 전(before) 또는 처리한 뒤 답하기 전(after)에 세운다 */
+  gate(template: PortoneFakeTemplate, at: 'before' | 'after'): Gate {
+    const gate = new Gate();
+    this.#gates.push({ template, at, gate });
+    return gate;
+  }
+
+  #takeGate(template: PortoneFakeTemplate, at: 'before' | 'after'): Gate | undefined {
+    const i = this.#gates.findIndex((g) => g.template === template && g.at === at);
+    return i < 0 ? undefined : this.#gates.splice(i, 1)[0]!.gate;
+  }
+
   calls(template: PortoneFakeTemplate): PortoneFakeRequest[] {
     return this.requests.filter((r) => r.template === template);
   }
@@ -167,6 +183,7 @@ export class PortonePlatformFake {
     this.accountTransfers.length = 0;
     this.partnerSettlements.clear();
     this.#faults.clear();
+    for (const g of this.#gates.splice(0)) g.gate.open();
     this.onRequest = undefined;
   }
 
@@ -212,10 +229,19 @@ export class PortonePlatformFake {
     };
     this.requests.push(record);
     this.onRequest?.(record);
-    const send = (status: number, value: unknown) => {
+    let dropAnswer = false;
+    const before = route && this.#takeGate(route.template, 'before');
+    const after = route && this.#takeGate(route.template, 'after');
+    const answer = (status: number, value: unknown) => {
+      if (dropAnswer) {
+        req.socket.destroy();
+        return;
+      }
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(value));
     };
+    const send = (status: number, value: unknown) => (after ? void after.pass().then(() => answer(status, value)) : answer(status, value));
+    await before?.pass();
     if (!route || !match) return send(404, { type: 'NOT_FOUND' });
     if (req.headers.authorization !== `PortOne ${this.secret}`) return send(401, { type: 'UNAUTHORIZED' });
     const fault = this.#faults.get(route.template);
@@ -227,7 +253,9 @@ export class PortonePlatformFake {
         return;
       }
       if (fault.mode === '5xx') return send(503, { type: 'INTERNAL_SERVER_ERROR', message: '대역 서버 장애 주입' });
-      shape = true;
+      if (fault.mode === '4xx') return send(409, { type: 'PLATFORM_REQUEST_REJECTED', message: '대역 서버 거절 주입' });
+      if (fault.mode === 'reset-after') dropAnswer = true;
+      shape = fault.mode === 'shape';
     }
     const p1 = decodeURIComponent(match[1] ?? '');
     const p2 = decodeURIComponent(match[2] ?? '');
@@ -295,7 +323,8 @@ export class PortonePlatformFake {
       case 'GET /platform/transfers/{id}': {
         const t = this.transfers.get(p1);
         if (!t) return send(404, { type: 'PLATFORM_TRANSFER_NOT_FOUND' });
-        return send(200, transferView(t));
+        const view = transferView(t);
+        return send(200, shape ? { ...view, status: undefined, transferStatus: view.status } : view);
       }
       case 'DELETE /platform/transfers/{id}': {
         const t = this.transfers.get(p1);

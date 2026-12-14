@@ -129,14 +129,30 @@ describe('J-T41 ① 수기 정산건과 SCHEDULED', () => {
     expect(events('PAYOUT_SCHEDULED')).toHaveLength(scheduled);
   });
 
-  test('J-T41 ① 같은 아이디의 수기 정산건이 금액이 다르면 502로 멈추고 그 정산서의 지급 건·SCHEDULED·사건을 쓰지 않는다', async () => {
+  test('J-T41 ① 같은 아이디의 수기 정산건이 금액이 다르면 502로 멈추고 그 정산서의 지급 건은 보내는 중으로 남으며 SCHEDULED·사건을 쓰지 않는다', async () => {
     const a = partner();
     const { batchId, ss } = await approvedBatch([{ P: a.P, amount: 12_193_000 }]);
     fake.transfers.set(ss[0]!.statementId, { id: ss[0]!.statementId, partnerId: a.partnerId, settlementAmount: 12_193_001, settlementDate: PAYOUT_DATE, status: 'SCHEDULED' });
     await expect(h.settlements.executeBatch(batchId)).rejects.toMatchObject({ status: 502 });
-    expect(await h.store.listPayouts(batchId)).toEqual([]);
+    // 보내기 전에 적은 지급 건은 답을 확인해 닫을 때까지 남는다(ADR-0466 결정 1)
+    expect(await h.store.listPayouts(batchId)).toEqual([expect.objectContaining({ statementId: ss[0]!.statementId, status: 'REQUESTED', pgPayoutId: null })]);
     expect(h.store.statements.get(ss[0]!.statementId)?.status).toBe('CONFIRMED');
     expect(events('PAYOUT_SCHEDULED')).toEqual([]);
+  });
+});
+
+describe('FIX-payout-cancel-race J-T46 포트원 실행이 적기 전에 보는 것', () => {
+  test('FIX-payout-cancel-race J-T46 E-01 파트너 등록이 하나라도 없으면 503이고 어느 정산서에도 지급 건을 적거나 포트원을 부르지 않는다', async () => {
+    const { batchId, ss } = await approvedBatch([
+      { P: partner().P, amount: 12_193_000 },
+      { P: partner().P, amount: 3_456_789 },
+    ]);
+    // 실행이 마지막에 볼 정산서의 등록만 지운다. 앞의 정산서를 보내고 나서 알아채면 늦다
+    h.store.portonePartners.delete((await h.store.listStatementsByBatch(batchId)).at(-1)!.promoterId);
+    await expect(h.settlements.executeBatch(batchId)).rejects.toMatchObject({ status: 503 });
+    expect(await h.store.listPayouts(batchId)).toEqual([]);
+    expect(fake.requests).toEqual([]);
+    expect(ss.map((s) => h.store.statements.get(s.statementId)?.status)).toEqual(['CONFIRMED', 'CONFIRMED']);
   });
 });
 
