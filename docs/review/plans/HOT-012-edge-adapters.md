@@ -423,6 +423,27 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 - 저장된 값은 남는 칸이 있어도 읽는다. 새 판의 함수가 칸을 더한 뒤 되돌려도 큰 판을 덮지 않게 하려는 것이다.
 - `docs/devops.md` §4.4와 ADR-0456의 서명 모듈 '소유자 확인 대기'는 고치지 않았다(2026-12-14 승인됨, 기록 담당 몫).
 
+### 구현 리뷰 지적을 고친 뒤(2026-12-14)
+
+IR-01·02·05·06을 §10.1대로 고쳤다. 시험은 고치지 않았고 새 시험 이의는 없다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `vitest run --maxWorkers=2` queue-svc | 890/890(파일 62) |
+| 같은 명령 admission-ctrl·edge-flag-writer·bundle | 477/477, 153/153, 86/86 |
+| 같은 명령 platform | **한 번에 초록인 전체 실행은 없다.** 세 번 돌려 950·956·954 통과, 9·3·5 실패, 1 건너뜀. 실패는 모두 기본 제한 5초를 넘긴 시간 초과이고 이 묶음이 바꾼 시험은 없다(`public-object-store` 45/45). 실패한 파일 열을 명령 줄 한도 120초로 돌리면 164/164다. 기준 커밋 `f4420d8c9`에서도 그 가운데 파일 셋을 돌리면 셋이 같은 까닭으로 실패한다. 조용한 CI에서 본다 |
+| `turbo run build typecheck`(위 다섯과 의존) | 24/24 |
+| `pnpm lint`, `platform-security.mjs all`, `alert-check.mjs`, `terraform fmt -check -recursive infra` | 통과 |
+| `node --test`: `edge-flag-writer`·`platform-security`·`alert-check`·`kyverno-scrape`, 런북 시험(`f0811-runbooks`·`f09-4-t3`·`f0812-gameday-local`·`f0813-recovery`) | 166/166 |
+| `edge-flag.test.mjs`·`prom-rules.test.mjs`(promtool) | 3/3, 5/5 |
+| 통합(파일 하나씩): `start-result-files` 2, `start-edge-writer` 4, `public-object-store` 1, `result-objects` 1, queue-svc `sale-state` 17·`consumers` 4·`start-control-sync` 2, admission-ctrl `f025-preview-leader` 4·`f021-leader-control` 26 | 모두 통과 |
+| `ledger.mjs --batch F-09-9` | 자동 시험 45·빈칸 1(Q-T56, T4) |
+| `doc-check` | 오류 0 |
+
+- **바쁜 PC에서 한 번 시간을 넘긴 것**: `edge-writer.test.ts`의 첫 사례(Q-T71 ①)가 기본 제한 5초에 25ms 차이로 걸렸다. SDK를 처음 싣는 시간이 이 사례에 든다. 이어 돌린 전체 실행에서는 통과했다. 단언이 정본과 어긋난 것이 아니라 이의로 올리지 않았지만, RV-13과 같은 종류라 CI에서 흔들리면 그 사례에도 한도를 준다.
+- **'구현 담당에게 알릴 것' 가운데 시험이 보지 않는 것**: 거절 기억은 `EDGE_FLAG_CACHE_MAX`까지만 두고 오래된 회차부터 버린다(3). 보내지 않은 때의 미맞춤 기록도 줄이지 않은 판매 종료를 담는다(4). 종류 이름은 꼴 검사를 지난 것만 싣는다(6). S3는 리더·서비스·제어 토픽을 멈춘 뒤 Redis를 닫는 자리에서 닫는다(7).
+- `terraform validate`는 여전히 돌리지 않았다(제공자를 내려받아야 한다. iac-check CI가 본다). 이번에 HCL은 바꾸지 않았다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -639,3 +660,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T19:30+09:00 | 2026-12-14T19:35+09:00 |
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T19:39+09:00 | 2026-12-14T19:43+09:00 |
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T19:46+09:00 | 2026-12-14T19:47+09:00 |
+| impl | hot012-edge-adapters-impl | claude-opus-5-5 | 2026-12-14T19:49+09:00 | 2026-12-14T21:09+09:00 |
