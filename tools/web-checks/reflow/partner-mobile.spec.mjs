@@ -401,6 +401,10 @@ test.describe('FE-T31 파트너 320: 휴대폰에서 큰 화면 전용 일은 �
     await expect(banner).toContainText('바꾸려던 항목: 상호 · 대표자 · 주소 · 전화 · 전자우편 · 사업자등록번호 · 통신판매업 신고번호');
     await expect(banner).toContainText('바꿀 값이 사업자등록이나 통신판매업 신고 내용과 다릅니다. 등록된 내용을 확인해 다시 요청해 주세요');
     await expect(page.getByText('반려 · 10/16 결정')).toBeVisible();
+    // 이 폭에는 [변경 요청]이 없으므로 다시 요청 안내도 큰 화면을 가리키는 글만 보인다(d5 §6.1)
+    await expect(banner.getByText('내용을 고쳐 태블릿이나 데스크톱에서 다시 요청할 수 있습니다.')).toBeVisible();
+    await expect(banner.getByText('내용을 고쳐 다시 요청할 수 있습니다.')).toBeHidden();
+    await expect(page.getByRole('button', { name: '변경 요청' })).toBeHidden();
     const m = await overflow(page);
     expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth + 1);
   });
@@ -471,9 +475,11 @@ test.describe('FE-T31 파트너 640: 태블릿 768 경계', () => {
     );
     await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
     await expect(page.getByText('반려 · 10/16 결정')).toBeVisible();
-    await expect(page.getByText(/내용을 고쳐 다시 요청할 수 있습니다\./)).toBeVisible();
-    // 화면 머리의 [변경 요청]. 반려 배너 안에도 같은 이름의 단추를 둘 수 있다(d5 §6.1)
-    await page.locator('.page-head').getByRole('button', { name: '변경 요청' }).click();
+    await expect(page.getByText('내용을 고쳐 다시 요청할 수 있습니다.')).toBeVisible();
+    await expect(page.getByText('내용을 고쳐 태블릿이나 데스크톱에서 다시 요청할 수 있습니다.')).toBeHidden();
+    const request = page.getByRole('button', { name: '변경 요청' });
+    await expect(request).toHaveCount(1);
+    await request.click();
     await page.getByRole('checkbox', { name: '대표자' }).check();
     await page.getByLabel('대표자 새 값 (필수)').fill('새 대표자');
     await page.getByRole('button', { name: '변경을 요청합니다' }).click();
