@@ -245,7 +245,8 @@ describe('V-T31 ③ 외부 호출 헤더 검사', () => {
   });
 
   test('VT31_경로값이없거나_틀이아닌경로는_보내기전에던진다', async () => {
-    await expect(client().request({ method: 'GET', path: '/v1/payments/{paymentKey}' })).rejects.toThrow(/paymentKey/);
+    // 글자 경로라면 타입이 먼저 막는다(http-client-params.test.ts FHUP ③). 여기서는 넓은 string으로 실행할 때를 본다
+    await expect(client().request({ method: 'GET', path: '/v1/payments/{paymentKey}' as string })).rejects.toThrow(/paymentKey/);
     await expect(client().request({ method: 'GET', path: 'v1/no-slash' })).rejects.toThrow(/경로/);
     expect(() => platform.createExternalHttpClient({ provider: 'Toss Payments', baseUrl: 'http://x', timeoutCapMs: 1 })).toThrow(/provider/);
     expect(() => platform.createExternalHttpClient({ provider: 'toss', baseUrl: 'ftp://x', timeoutCapMs: 1 })).toThrow(/baseUrl/);
