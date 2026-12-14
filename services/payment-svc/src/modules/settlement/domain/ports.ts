@@ -539,7 +539,11 @@ export interface SettlementStore {
   insertPayoutBatchAudit(audit: PayoutBatchAuditRecord): Promise<void>;
   findPayoutBatch(batchId: string): Promise<PayoutBatchRecord | undefined>;
   listPayoutBatches(filter: { pg?: Pg | undefined; pgStore?: PgStore | undefined; payoutDate?: string | undefined; status?: readonly string[] | undefined; limit: number }): Promise<PayoutBatchRecord[]>;
-  savePayoutBatch(record: PayoutBatchRecord): Promise<void>;
+  /**
+   * 포트원 콘솔 실행의 일괄 지급 ID를 적고 SUBMITTED로 둔다(settlement §5.3, ADR-0452 결정 11).
+   * 승인됐거나 실행된 포트원 묶음에 ID가 비어 있을 때만 바꾸는 한 문장이고, 한 행도 바꾸지 못했으면 false다.
+   */
+  recordPortoneExecution(batchId: string, bulkPayoutId: string, at: Date): Promise<boolean>;
   /** 아직 어느 지급 묶음에도 붙지 않은 확정 정산서만. */
   listConfirmed(pg: Pg, pgStore: PgStore, payoutDate: string): Promise<StatementRecord[]>;
   listStatementsByBatch(batchId: string): Promise<StatementRecord[]>;
