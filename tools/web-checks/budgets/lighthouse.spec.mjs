@@ -85,6 +85,8 @@ for (const page of lighthousePages(HOST)) {
           cls: audits['cumulative-layout-shift'].numericValue,
           tbtMs: audits['total-blocking-time'].numericValue,
           lcp: readLcp(audits),
+          // 이 회차를 잰 기계의 속도(Lighthouse 성능 지수). 기록만 하고 판정에는 쓰지 않는다(NFR-012, FIX-tbt T4)
+          benchmarkIndex: r.lhr.environment.benchmarkIndex,
         };
         if (stub) {
           // 잰 탭의 마지막 문서에서 게시판이 그려졌는지 본다. 대역이 안 붙으면 '불러오지 못했습니다' 배너가 남는다.

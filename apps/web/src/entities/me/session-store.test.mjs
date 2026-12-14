@@ -65,6 +65,7 @@ test('다시 받기: 받는 동안 지금 값을 두고, 늦게 온 앞선 답�
     isUnauthorized: () => false,
   });
   s.subscribe(() => {});
+  await tick(); // 첫 요청은 다음 작업에서 나간다(FIX-tbt T3)
   answers[0].resolve({ nickname: '지민', signupCompleted: true, verified: false, hasStaffAssignment: false });
   await tick();
   assert.equal(s.get().me.verified, false);
@@ -92,4 +93,50 @@ test('페이지 보관에서 돌아온 때: 이미 받기 시작했을 때만 �
   await s.refreshIfStarted();
   assert.equal(calls, 2);
   assert.deepEqual(s.get(), { status: 'guest' });
+});
+
+// 첫 화면을 붙이는 작업에서 회원 정보 받기를 뺀다(docs/frontend.md §5.8 '첫 화면을 붙이는 작업을 짧게 둔다' ③, 계획 docs/review/plans/FIX-tbt-2026-12-15.md §4 T3)
+/** 부른 요청을 모아 두고 시험이 답한다 */
+function heldStore() {
+  const requests = [];
+  const store = createFanSessionStore({
+    apiAvailable: () => true,
+    fetchMe: () => {
+      const d = deferred();
+      requests.push(d);
+      return d.promise;
+    },
+    isUnauthorized: () => false,
+  });
+  return { store, requests };
+}
+const member = (nickname) => ({ nickname, signupCompleted: true, verified: true, hasStaffAssignment: false });
+
+test('NFR-012 FIX-tbt T3 ① 첫 구독의 받기는 듣기를 시작한 작업이 끝난 뒤 다음 작업에서 시작한다', async () => {
+  const { store, requests } = heldStore();
+  store.subscribe(() => {});
+  assert.equal(requests.length, 0, '구독한 자리에서 요청이 나갔다');
+  // 프라미스 뒤처리(마이크로태스크)는 같은 작업이다
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(requests.length, 0, '같은 작업 안에서 요청이 나갔다');
+  assert.deepEqual(store.get(), { status: 'loading' });
+  await tick();
+  assert.equal(requests.length, 1);
+  requests[0].resolve(member('지민'));
+  await tick();
+  assert.equal(store.get().status, 'member');
+  assert.equal(store.get().me.name, '지민');
+});
+
+test('NFR-012 FIX-tbt T3 ② 다음 작업을 기다리는 사이 refresh()를 부르면 그 자리에서 받고, 요청은 한 번뿐이다', async () => {
+  const { store, requests } = heldStore();
+  store.subscribe(() => {});
+  const refreshed = store.refresh();
+  assert.equal(requests.length, 1, 'refresh()는 바로 받는다(구독이 먼저 보내지 않았다)');
+  await tick();
+  assert.equal(requests.length, 1, '미뤄 둔 첫 받기가 또 나갔다');
+  requests[0].resolve(member('지민'));
+  await refreshed;
+  assert.equal(store.get().status, 'member');
+  assert.equal(store.get().me.name, '지민');
 });
