@@ -30,6 +30,19 @@
 - 실패 확인: 고치기 전 두 시험이 위 '원인' 표대로 실패하는 것, 그리고 고친 뒤에도 단언이 살아 있는 것(경보 하나를 잠깐 빼면 `F0410P ③`이 실패하고, `@sentry/browser`를 기대에서 어긋나게 하면 실패)을 본다. 잠깐 바꾼 것은 커밋하지 않는다.
 - 게이트: `node --test tools/ci/alert-check.test.mjs tools/ci/min-versions.test.mjs`, `node tools/ci/alert-check.mjs`, `node tools/ci/min-versions.mjs`, 문서 점검, 역할 확인.
 
+## 더한 범위(2026-12-14, Docker 통합 시험에서 나온 것)
+
+Docker 자리를 얻어 `services/ops-svc/test-int/bot-review.int.test.ts`를 돌리자 8개 중 2개가 실패했다. BOT-080-t1이 표본 검토의 두 묶음(`PASSED_SAMPLE`·`HUMAN_BASELINE`) 모두에서 `BOT` 판정에 근거를 요구하게 바꿨는데, 그 가지는 Docker가 없어 이 통합 시험을 고치지도 돌리지도 않았다.
+
+| 시험 | 낡은 요청 | 지금 답 |
+| --- | --- | --- |
+| `FR-049 같은 표본에 두 검토자가 동시에 오면…`(264줄) | 둘째 검토자가 근거 없이 `{ verdict: 'BOT' }` | 409가 아니라 422(근거 없음)라 경합을 보지 못한다 |
+| `FR-049 진행은 실제 판정 행을 세고…`(285줄) | 근거 없이 `{ verdict: 'BOT' }` | 200이 아니라 422 |
+
+- 고침: 두 요청에 근거(`evidenceKinds`)를 넣어 원래 보려던 것(409·판정 행 하나·진행 집계)을 그대로 본다. 기대 값은 바꾸지 않는다.
+- 빈칸 채우기: 실제 PostgreSQL에서 근거 없는 `PASSED_SAMPLE` `BOT`이 422이고 판정 행을 남기지 않는지 보는 단언을 더한다. 지금은 `HUMAN_BASELINE`만 본다.
+- 확인: `pnpm --filter @peaket/ops-svc test:integration test-int/bot-review.int.test.ts`(Docker 자리를 잡고). 제품 코드는 고치지 않는다.
+
 ## 실패 확인
 
 **고치기 전**(통합 가지 `f43ab733f`, `node --test tools/ci/alert-check.test.mjs tools/ci/min-versions.test.mjs`): 18개 가운데 16 통과·2 실패, 끝 코드 1. 실패한 둘은 '원인' 표 그대로다.
