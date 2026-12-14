@@ -137,3 +137,4 @@
 | review | control-sync-offset-20261215-test-review | claude-opus-5-5 | 2026-12-15T04:04+09:00 | 2026-12-15T04:10+09:00 |
 | test | control-sync-offset-20261215-test | claude-opus-5-5 | 2026-12-15T04:11+09:00 | 2026-12-15T04:11+09:00 |
 | review | control-sync-offset-20261215-test-review | claude-opus-5-5 | 2026-12-15T04:12+09:00 | 2026-12-15T04:15+09:00 |
+| impl | control-sync-offset-20261215-impl | claude-opus-5-5 | 2026-12-15T04:15+09:00 | 2026-12-15T04:16+09:00 |
