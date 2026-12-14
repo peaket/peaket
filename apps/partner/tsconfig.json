@@ -2,7 +2,7 @@
   "extends": "@peaket/config/tsconfig/nextjs.json",
   "compilerOptions": {
     "allowImportingTsExtensions": true,
-    "paths": { "@/*": ["./src/*"] }
+    "paths": { "@/*": ["./src/*"], "peaket-browser-errors": ["./src/_app/telemetry/browser-error-reporting-absent.tsx"] }
   },
   "include": ["next-env.d.ts", "app/**/*.ts", "app/**/*.tsx", "src/**/*.ts", "src/**/*.tsx", ".next/types/**/*.ts"],
   "exclude": ["node_modules"]
