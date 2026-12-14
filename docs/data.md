@@ -817,7 +817,8 @@ erDiagram
         timestamptz requested_at
         timestamptz decided_at
         uuid decided_by "검토한 관리 계정(operator·commander, 0068 F-07-9)"
-        text decision_reason "승인·반려 사유(1~500자, 0068 F-07-9)"
+        text decision_reason "승인·반려 사유(1~500자, 0068 F-07-9). 내부 기록이라 파트너에게 보이지 않는다"
+        text decision_reason_category "파트너에게 보이는 반려 사유 범주(settlement §6의 다섯). 승인·검토 중과 ADR-0460 전의 반려는 NULL. 반려가 아닌 행에는 CHECK가 막는다"
         timestamptz audit_sent_at "ops-svc 감사 받기(SELLER_PROFILE_CHANGE_DECIDED)가 받은 시각. 결정된 행에서 비면 core relay가 30분 [가정]마다 다시 보낸다(F-07-9-audit)"
         int audit_refused_count "ops 감사 받기가 거절한 횟수(202 accepted false·400·422). 일시 실패는 세지 않는다(F-07-9-audit)"
         timestamptz audit_failed_at "거절 3번 [가정]째의 영구 실패 시각. 채워지면 더 보내지 않는다(F-07-9-audit)"
