@@ -19,6 +19,8 @@ export interface InvSignals {
   skipped(reason: string): void;
   rejected(reason: string): void;
   eventDateMissing(n: number): void;
+  /** 조사 요청에 온 정해 두지 않은 칸의 수. 이름과 값은 넘기지 않는다 */
+  unknownRequestFields(n: number): void;
 }
 
 export interface InvSinkOptions {
@@ -43,6 +45,7 @@ export class InvSink implements BatchSink<DecodedInvEvent> {
     const rows = new Map<InvTable, InvRow[]>();
     const seen = new Set<string>();
     const eventIds = new Set<string>();
+    let unknownFields = 0;
     for (const r of batch.records) {
       // 진행 표는 회차 단위로도 읽는다(고정 대기는 그 회차의 토픽들이 따라왔는지 본다). 사건의 회차 ID를 모은다.
       const eventId = r.value.value.eventId;
@@ -53,6 +56,7 @@ export class InvSink implements BatchSink<DecodedInvEvent> {
         asnTable: this.o.asnTable,
         ...(resolved.size ? { refs: resolved } : {}),
       });
+      unknownFields += mapped.unknownFields ?? 0;
       if (mapped.outcome === 'REJECTED') {
         this.o.signals?.rejected(mapped.reason ?? 'REJECTED');
         if (mapped.reason === 'EVENT_DATE_MISSING') this.o.signals?.eventDateMissing(1);
@@ -85,5 +89,7 @@ export class InvSink implements BatchSink<DecodedInvEvent> {
       { topic: batch.topic, partition: batch.partition, event_id: '', offset, ingested_at: ingestedIso },
     ];
     await this.o.clickhouse.insert('inv.inv_ingest_progress', progress, `${batch.dedupToken}:progress`);
+    // 쓰기가 실패하면 실행기가 같은 묶음을 다시 보낸다. 다 쓴 뒤에 알려야 다시 쓴 만큼 부풀지 않는다.
+    if (unknownFields > 0) this.o.signals?.unknownRequestFields(unknownFields);
   }
 }

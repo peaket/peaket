@@ -7,7 +7,7 @@ import type { ConsumedMessage, KafkaAuth } from '@peaket/platform';
 import { UnknownSchemaError, createAvroReader, runBatchWorker, type BatchWorkerRun, type DecodeOutcome, type SchemaSource } from '@peaket/platform/stream-worker';
 import type { ClickHouseHttp } from './clickhouse.js';
 import type { EventDates } from './events.js';
-import type { AsnTable } from './records.js';
+import { isObj, type AsnTable } from './records.js';
 import type { BatchRefResolver } from './refs.js';
 import { InvSink, type DecodedInvEvent, type InvSignals } from './sink.js';
 
@@ -66,7 +66,9 @@ export function startInvIngest(o: InvIngestOptions): { started: Promise<void>; s
     const bytes = m.value ?? new Uint8Array();
     if (m.topic === 'investigation.requests') {
       try {
-        const value = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+        const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+        // 객체가 아닌 본문(null·배열·숫자 등)은 깨진 JSON처럼 그 건만 거절한다. 본문은 로그에 남기지 않는다(§6.4).
+        if (!isObj(value)) return { kind: 'rejected', schemaId: null, reason: 'DESERIALIZE' };
         const decoded: DecodedInvEvent = { record: 'InvestigationRequest', key: m.key, schemaId: null, value };
         return { kind: 'record', schemaId: 0, recordName: 'InvestigationRequest', value: decoded, unrecognized: [] };
       } catch {
