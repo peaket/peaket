@@ -13,6 +13,23 @@ export interface CloudFrontKvsOptions {
   requestHandler?: object;
 }
 
+/**
+ * 첫 서명이 만드는 곡선 표를 모듈을 읽는 동안 만들어 둔다. 순수 자바스크립트 계산이라 CPU가 적은 함수에서는 첫 호출의 마감(1.5초 [가정])을 먹고,
+ * 그러면 쉬다 뜬 함수의 첫 쓰기가 timeout이 된다. Lambda는 이 때를 호출 시간에 넣지 않는다. 가짜 자격 증명으로 서명만 하고 아무것도 보내지 않는다.
+ */
+async function prepareSigner(): Promise<void> {
+  const client = new CloudFrontKeyValueStoreClient({
+    region: 'ap-northeast-2',
+    maxAttempts: 1,
+    ignoreConfiguredEndpointUrls: true,
+    credentials: { accessKeyId: 'unused', secretAccessKey: 'unused' },
+    requestHandler: { handle: () => Promise.reject(new Error('보내지 않는다')) },
+  });
+  // 준비가 실패해도 함수는 뜬다. 첫 호출이 느릴 뿐이다
+  await client.send(new DescribeKeyValueStoreCommand({ KvsARN: 'arn:aws:cloudfront::000000000000:key-value-store/unused' })).catch(() => undefined);
+}
+await prepareSigner();
+
 export function cloudFrontKvs(o: CloudFrontKvsOptions): EdgeStore {
   const client = new CloudFrontKeyValueStoreClient({
     region: o.region,
