@@ -8,6 +8,7 @@ import { deploymentIdOf } from './server/deployment-id.mjs';
 import { hideSourceMaps } from './scripts/hide-source-maps.mjs';
 import { writeSeatPreload } from './scripts/seat-preload.mjs';
 import { writeServiceWorker } from './scripts/service-worker.mjs';
+import { browserErrorsModule } from './src/_app/telemetry/build-alias.mjs';
 
 // SEED CSS 층 PoC 빌드(FE-T36, tools/web-checks/seed-css/). 이때만 page.poc.tsx가 경로가 된다(운영 빌드에는 탐침 화면이 없다)
 const seedCssPoc = process.env.PEAKET_POC === 'seed-css';
@@ -60,7 +61,11 @@ const config: NextConfig = {
   ],
   transpilePackages: ['@peaket/ds', '@peaket/api-client', '@peaket/seatmap'],
   // SEED recipe를 층 판(@layer seed-components)으로 돌린다. Turbopack은 내보내기 조건 seed-layered를 고르지 못해서다(d2 §1, FE-T36)
-  turbopack: { root: path.join(import.meta.dirname, '../..'), resolveAlias: { ...seedLayeredAlias(import.meta.dirname), 'peaket-pg-simulator-window': simulatorWindowModule } },
+  // 오류 수집 조각은 공개 DSN이 있을 때만 묶음에 든다(docs/frontend.md §5.8 '관측 라이브러리의 몫')
+  turbopack: {
+    root: path.join(import.meta.dirname, '../..'),
+    resolveAlias: { ...seedLayeredAlias(import.meta.dirname), 'peaket-pg-simulator-window': simulatorWindowModule, 'peaket-browser-errors': browserErrorsModule(process.env) },
+  },
   pageExtensions: seedCssPoc ? ['poc.tsx', 'tsx', 'ts', 'jsx', 'js'] : ['tsx', 'ts', 'jsx', 'js'],
   // 루트 레이아웃이 둘((cached)·(request))이라 맞는 경로가 없는 주소는 app/global-not-found.tsx가 받는다(Next.js 16 실험 기능)
   cacheComponents: true,

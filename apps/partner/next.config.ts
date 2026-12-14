@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { NextConfig } from 'next';
 import { staticAssetCsp } from '@peaket/config/headers/security-headers.mjs';
 import { seedLayeredAlias } from '@peaket/ds/seed-layered-alias';
+import { browserErrorsModule } from './src/_app/telemetry/build-alias.mjs';
 
 // SEED CSS 층 PoC 빌드(FE-T36, tools/web-checks/seed-css/). 이때만 page.poc.tsx가 경로가 된다(운영 빌드에는 탐침 화면이 없다)
 const seedCssPoc = process.env.PEAKET_POC === 'seed-css';
@@ -19,7 +20,11 @@ const config: NextConfig = {
   // 앱 서버 텔레메트리(instrumentation.ts, BUILD_ORDER HOT-400)는 묶지 않고 Node가 그대로 읽는다(OTel SDK가 모듈 읽기를 가로채 계측한다)
   serverExternalPackages: ['@peaket/platform'],
   // SEED recipe를 층 판(@layer seed-components)으로 돌린다. Turbopack은 내보내기 조건 seed-layered를 고르지 못해서다(d2 §1, FE-T36)
-  turbopack: { root: path.join(import.meta.dirname, '../..'), resolveAlias: seedLayeredAlias(import.meta.dirname) },
+  // 오류 수집 조각은 공개 DSN이 있을 때만 묶음에 든다(docs/frontend.md §5.8 '관측 라이브러리의 몫')
+  turbopack: {
+    root: path.join(import.meta.dirname, '../..'),
+    resolveAlias: { ...seedLayeredAlias(import.meta.dirname), 'peaket-browser-errors': browserErrorsModule(process.env) },
+  },
   pageExtensions: [...(seedCssPoc ? ['poc.tsx'] : []), 'tsx', 'ts', 'jsx', 'js'],
   // next dev가 앱 폴더에 AGENTS.md를 만들지 않게 한다(저장소 규칙은 뿌리 CLAUDE.md·docs가 정한다)
   agentRules: false,

@@ -8,7 +8,7 @@
 // - 글꼴: Pretendard 가변 글꼴 동적 서브셋(styles/globals.css, 화면에 쓰인 글자의 조각만 받는다, docs/frontend.md §5.8).
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
-import { BrowserErrorReporting } from '../telemetry/browser-error-reporting';
+import { BrowserErrorReporting } from 'peaket-browser-errors';
 import { SEED_COLOR_MODE_SRI } from '../theme/seed-color-mode-sri';
 import '../styles/globals.css';
 
@@ -36,7 +36,7 @@ export function RootDocument({ children, nonce }: { children: ReactNode; nonce?:
         <script src="/seed-color-mode.js" nonce={nonce} integrity={SEED_COLOR_MODE_SRI} />
       </head>
       <body className="pk">
-        {/* 오류 수집은 화면을 그리지 않고 브라우저에서 모듈 평가 때 한 번 초기화한다(F-01-12-sentry) */}
+        {/* 오류 수집은 화면을 그리지 않는다. 공개 DSN이 없는 빌드에서는 빈 조각이다(빌드 별칭, src/_app/telemetry/build-alias.mjs) */}
         <BrowserErrorReporting />
         {/* 서비스 워커는 월렛 화면(WalletPwa)에서만 동적으로 등록한다. 루트 문서에 두면 모든 경로 첫 JS에 Serwist가 들어간다 */}
         {children}
