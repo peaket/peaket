@@ -375,7 +375,8 @@ export function edgeSaleFlagsCases(label: string, tag: string, stage: EdgeStage)
       w.edge.failWith = null;
       await w.apply.edgeSync!.tick();
       expect(w.edge.flagOf(ids[EDGE_FLAG_RESYNC_BATCH]!)).toMatchObject({ soldOut: false, version: 1 });
-    });
+      // 실제 어댑터로는 함수 호출이 301번이라 바쁜 기계에서 기본 5초를 넘는다. 시험의 한도일 뿐 판정 값이 아니다
+    }, 30_000);
 
     test(`${tag}Q-T63④ Q-T63⑦_다시맞추기는지금일정의판매종료로엣지값의만료를다시정하고_판매종료가지난회차는뺀다`, async () => {
       const w = await edgeWorld(await stage.make());
@@ -566,15 +567,25 @@ export function edgeSaleFlagsCases(label: string, tag: string, stage: EdgeStage)
       expect(w.edge.flagOf(farther)).toEqual({ soldOut: false, version: 1, expireAtMs: EXPIRY_CAP_AT_NOW + 450 * DAY });
     });
 
-    test(`${tag}[ASVS v5.0.0-16.5.2] Q-T71⑫_다시맞추기는한회차의예상못한오류에서멈추지않는다`, async () => {
+    test.each(['일정', '판매 상태'])(`${tag}[ASVS v5.0.0-16.5.2] Q-T71⑫_다시맞추기는한회차의예상못한오류에서멈추지않는다: %s 읽기`, async (broken) => {
       const w = await edgeWorld(await stage.make());
       const b = await w.addEvent(NOW + DAY);
       w.edge.failWith = new EdgeFlagsUnavailable(new Error('잠시 안 됨'));
       for (const id of [w.eventId, b]) await w.apply.run(saleEvent(id, { status: 'ON_SALE', version: 1 }));
       w.edge.failWith = null;
+      // 한 회차의 다시 맞추기는 판매 종료(일정)와 판매 상태를 차례로 읽는다. 그 가운데 하나가 먼저 본 회차에서만 던진다
+      const failing = { at: broken };
+      const throwAt = (read: string, id: string) => {
+        if (failing.at === read && id === w.eventId) throw new TypeError('읽은 값이 정한 꼴이 아니다');
+      };
+      const schedule = w.schedules.get.bind(w.schedules);
+      w.schedules.get = async (id) => {
+        throwAt('일정', id);
+        return schedule(id);
+      };
       const current = w.states.current.bind(w.states);
       w.states.current = async (id) => {
-        if (id === w.eventId) throw new TypeError('읽은 값이 정한 꼴이 아니다');
+        throwAt('판매 상태', id);
         return current(id);
       };
       w.warnings.length = 0;
@@ -583,7 +594,7 @@ export function edgeSaleFlagsCases(label: string, tag: string, stage: EdgeStage)
       expect(w.warnings).toHaveLength(1);
       expect(w.unsynced).toEqual({ on: 0, off: 1 });
       // 오류가 풀리면 남은 회차도 맞춘다
-      w.states.current = current;
+      failing.at = '없음';
       await w.apply.edgeSync!.tick();
       expect(w.edge.flagOf(w.eventId)).toMatchObject({ soldOut: false, version: 1 });
       expect(w.unsynced).toEqual({ on: 0, off: 0 });
