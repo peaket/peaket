@@ -35,7 +35,7 @@ import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriori
 import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
 import { complianceExtractionFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals } from './modules/compliance/index.js';
 import { DataRequestExtractRetryJob } from './jobs/data-request-extract-retry.js';
-import { HttpPayoutPaymentClient, JwksApprovalVerifier } from './modules/payouts/index.js';
+import { DrizzleExpiryLedger, HttpPayoutPaymentClient, JwksApprovalVerifier, PromPayoutExpirySignals } from './modules/payouts/index.js';
 import { ApprovalLifecycle, HttpApprovalLifecyclePorts, LogApprovalAlerts, LogApprovalNotifier, TicketReclaimClient } from './modules/approvals/index.js';
 import { ApprovalTickJob } from './jobs/approval-tick.js';
 import { AccessReviewSweepJob } from './jobs/access-review.js';
@@ -390,6 +390,8 @@ const complianceExtraction = complianceExtractionFromEnv(process.env, {
 });
 // 법정 자료 추출 지표(control-tower §16 자료 추출 줄, F-03-8-ops-retry R-3): 뽑기 결과 계수기와, 긁힐 때 DB에서 읽는 APPROVED 머문 건 게이지 셋
 const dataRequestSignals = new PromDataRequestSignals(new DrizzleComplianceRecords(database), { onError: (err: unknown) => service.logger.warn({ err }, '법정 자료 추출 지표를 읽지 못했다') });
+// 15시 지급 만료의 밀림 지표(settlement §11, ADR-0452): 긁힐 때 만료 시도 원장에서 읽는 게이지 둘. 경보 payout_expiry_attempt_stuck이 읽는다
+const payoutExpirySignals = new PromPayoutExpirySignals(new DrizzleExpiryLedger(database), { onError: (err: unknown) => service.logger.warn({ err }, '지급 만료 밀림 지표를 읽지 못했다') });
 // 관제 공연 리포트(F-04-21-close, analytics §8.2): 분석 ClickHouse dbt gold 원천·리포트 버킷 S3 저장소. 없으면 local·ci는 메모리, 그 밖은 503·작업 끔
 const eventReports = reportsFromEnv(process.env);
 const service = await createService({
@@ -501,6 +503,7 @@ csDispatchSignals.register(service.metrics.registry);
 restrictionDispatchSignals.register(service.metrics.registry);
 notificationTemplateSignals.register(service.metrics.registry);
 dataRequestSignals.register(service.metrics.registry);
+payoutExpirySignals.register(service.metrics.registry);
 if (csAppealPorts.missing.length > 0) {
   service.logger.warn({ missing: csAppealPorts.missing }, '추가 검증 이의 처리 주소가 없어 그 보낼 호출을 NOT_CONFIGURED로 쌓아 둔다(local·ci·demo만 허락한다)');
 }
