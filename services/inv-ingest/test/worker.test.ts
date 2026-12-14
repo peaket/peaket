@@ -3,6 +3,7 @@
 // 실행기의 커밋·다시 시도는 packages/platform/test-int/batch-worker.int.test.ts가, 같은 본문을 실제 Kafka로 보내는 것은 test-int의 ST-T21 ⑬-9가 본다.
 import { BatchPartition, type ClosedBatch, type ConsumedMessage } from '@peaket/platform';
 import type { BatchWorkerOptions, DecodeOutcome } from '@peaket/platform/stream-worker';
+import { inspect } from 'node:util';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DecodedInvEvent } from '../src/sink.js';
 import { localSchemaSource, startInvIngest } from '../src/worker.js';
@@ -32,6 +33,7 @@ beforeEach(() => {
 
 function assemble() {
   const inserts: { table: string; rows: readonly Record<string, unknown>[] }[] = [];
+  const logged: unknown[][] = [];
   startInvIngest({
     env: 'ci',
     pod: 'inv-ingest-0',
@@ -41,6 +43,7 @@ function assemble() {
     eventDates: new Map([[EVENT, '2026-12-01']]),
     asnTable: { version: 0, hosting: [], proxy: [] },
     clock: () => NOW,
+    logger: { warn: (...args: unknown[]) => void logged.push(args) },
   });
   expect(captured.options).toHaveLength(1);
   const { decode, sink } = captured.options[0] as BatchWorkerOptions<DecodedInvEvent>;
@@ -60,7 +63,7 @@ function assemble() {
     if (!batch) throw new Error('묶음이 닫히지 않았다');
     return { outcomes, batch };
   };
-  return { read, sink, inserts };
+  return { read, sink, inserts, logged };
 }
 
 describe('객체가 아닌 조사 요청 본문', () => {
@@ -96,5 +99,18 @@ describe('객체가 아닌 조사 요청 본문', () => {
     expect(outcomes[1]).toEqual({ kind: 'rejected', schemaId: null, reason: 'DESERIALIZE' });
     await sink.write(batch);
     expect(inserts.filter((i) => i.table === 'inv.inv_request').flatMap((i) => i.rows.map((r) => r.request_id))).toEqual(['req-3']);
+  });
+
+  test('[ASVS v5.0.0-1.5.2] ST-T21 ⑬-9 읽지 못한 본문도, 정해 두지 않은 칸의 이름과 값도 로그에 남기지 않는다', async () => {
+    const { read, sink, inserts, logged } = assemble();
+    // 깨진 JSON은 JSON.parse의 오류 글에 본문 조각이 섞인다. 그 오류를 그대로 적는 것도 막는다
+    const bodies = [`${body('req-1').slice(0, -1)},"leakName":"leak-value-object"}`, '["leak-value-array","203.0.113.7"]', '"leak-value-string"', 'leak-value-broken {'];
+    const { outcomes, batch } = await read(bodies);
+    expect(outcomes.map((o) => o.kind)).toEqual(['record', 'rejected', 'rejected', 'rejected']);
+    await sink.write(batch);
+    expect(inserts.filter((i) => i.table === 'inv.inv_request').flatMap((i) => i.rows.map((r) => r.request_id))).toEqual(['req-1']);
+    // 위치 로그는 남겨도 된다(§2.4). JSON.stringify는 Error의 글을 빠뜨려 inspect로 편다
+    const text = inspect(logged, { depth: null, maxArrayLength: null, maxStringLength: null, showHidden: true });
+    expect(['leakName', 'leak-value', 'leak-va', '203.0.113.7', 'acct-1'].filter((v) => text.includes(v))).toEqual([]);
   });
 });

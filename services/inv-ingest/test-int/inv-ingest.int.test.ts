@@ -11,7 +11,7 @@ import { startKafka, type KafkaContainer } from '../../../packages/platform/test
 import { ClickHouseHttp } from '../src/clickhouse.js';
 import { migrateInv } from '../src/migrate.js';
 import { purgeExpired } from '../src/purge.js';
-import { localSchemaSource, startInvIngest } from '../src/worker.js';
+import { invGroupId, localSchemaSource, startInvIngest } from '../src/worker.js';
 import { CH_PASSWORD, CH_USER, startClickHouse, type ClickHouseContainer } from './clickhouse.js';
 
 const SVC = fileURLToPath(new URL('..', import.meta.url));
@@ -19,6 +19,9 @@ const EVENT_ID = '11111111-1111-7111-8111-111111111111';
 const JOURNEY = '22222222-2222-7222-8222-222222222222';
 const T0 = Date.parse('2026-12-01T09:00:00.000Z');
 const iso = (n: number) => new Date(T0 + n).toISOString();
+// 적재 시각과 공연일은 실제 시각에서 만든다. 진행 표의 TTL(ingested_at + 30일)과 표 넷의 TTL(retain_until + 30일)이 시험 도중 행을 지우지 않게 한다.
+// 요청·사건의 업무 시각(T0)은 TTL에 쓰이지 않아 고정해도 된다.
+const EVENT_DATE = new Date().toISOString().slice(0, 10);
 
 const TOPICS: Record<string, number> = {
   'investigation.requests': 1,
@@ -65,7 +68,10 @@ let producer: KafkaProducer;
 let run: ReturnType<typeof startInvIngest>;
 
 const n = async (sql: string) => Number((await ch.rows<{ c: string }>(sql))[0]!.c);
+/** 토픽마다 보낸 건수(파티션이 하나라 다 읽은 뒤의 커밋 위치와 같다) */
+const sent = new Map<string, number>();
 const send = async (topic: string, values: Buffer[]) => {
+  sent.set(topic, (sent.get(topic) ?? 0) + values.length);
   for (let i = 0; i < values.length; i += 100) await producer.send({ topic, messages: values.slice(i, i + 100).map((value) => ({ key: null, value })) });
 };
 const waitFor = async (cond: () => Promise<boolean>, what: string, ms = 90_000) => {
@@ -90,9 +96,9 @@ beforeAll(async () => {
     brokers: kafka.brokers,
     schemas: localSchemaSource(),
     clickhouse: http,
-    eventDates: new Map([[EVENT_ID, '2026-12-01']]),
+    eventDates: new Map([[EVENT_ID, EVENT_DATE]]),
     asnTable: { version: 1, hosting: [16509], proxy: [9009] },
-    clock: () => Date.parse('2026-12-01T10:00:00.000Z'),
+    clock: () => Date.now(),
   });
   await run.started;
 }, 300_000);
@@ -232,16 +238,15 @@ test('ST-T24 ⑧ 실제 ClickHouse에서 사용자 권한이 최소 권한이다
 test('[ASVS v5.0.0-1.5.2] ST-T21 ⑬-9 객체가 아닌 조사 요청이 섞여도 실제 Kafka에서 나머지가 실리고 파티션이 멈추지 않는다', async () => {
   const body = (requestId: string, over: Record<string, unknown> = {}) =>
     Buffer.from(JSON.stringify({ ts: iso(0), requestId, gateway: 'GW_QUEUE', routeKind: 'QUEUE_ENTRY', status: 200, ip: '203.0.113.7', eventId: EVENT_ID, pid: 'pid-body', ...over }));
-  const progress = async () =>
-    Number((await ch.rows<{ o: string }>(`SELECT toString(max(toUInt64(offset))) o FROM inv.inv_ingest_progress WHERE topic = 'investigation.requests' AND event_id = ''`))[0]!.o);
-  const before = await progress();
+  // 실행기는 쓰기가 성공한 묶음만 '끝 오프셋 + 1'로 커밋한다(§2.4). 파티션이 멈추면 커밋 위치가 더 나아가지 않는다
+  const committedAll = async () => (await kafka.groupOffsets(invGroupId('ci'), 'investigation.requests')).get(0) === sent.get('investigation.requests');
   // 한 묶음에 섞이게 한 번에 보낸다. 모르는 칸이 든 요청도 실린다(⑬-2)
   const values = [body('req-body-1'), Buffer.from('null'), Buffer.from('[]'), Buffer.from('7'), Buffer.from('"abc"'), body('req-body-2', { extra: 'leak-value' })];
   await send('investigation.requests', values);
-  await waitFor(async () => (await progress()) >= before + values.length, '조사 요청의 적재 진행');
+  await waitFor(committedAll, '조사 요청의 커밋 위치');
   // 다음 묶음도 이어서 실린다(파티션이 멈추지 않았다)
   await send('investigation.requests', [body('req-body-3')]);
-  await waitFor(async () => (await progress()) >= before + values.length + 1, '다음 조사 요청의 적재 진행');
+  await waitFor(committedAll, '다음 조사 요청의 커밋 위치');
   const rows = await ch.rows<{ request_id: string }>(`SELECT request_id FROM inv.inv_request FINAL WHERE startsWith(request_id, 'req-body-') ORDER BY request_id`);
   expect(rows.map((r) => r.request_id)).toEqual(['req-body-1', 'req-body-2', 'req-body-3']);
 }, 120_000);
