@@ -19,7 +19,9 @@ export default defineConfig({
   use: { ...devices['Desktop Chrome'], locale: 'ko-KR', timezoneId: 'Asia/Seoul', trace: 'off' },
   webServer: [
     {
-      command: `node ../../apps/partner/node_modules/next/dist/bin/next start ../../apps/partner -p ${port}`,
+      // Next.js가 next.config.ts의 상대 경로를 작업 폴더에서 찾으므로 앱 폴더(cwd)에서 띄운다
+      command: `node node_modules/next/dist/bin/next start -p ${port}`,
+      cwd: '../../apps/partner',
       env: { NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY || randomBytes(32).toString('base64') },
       url: `http://127.0.0.1:${port}/login`,
       reuseExistingServer: !process.env.CI,
