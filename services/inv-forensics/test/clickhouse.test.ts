@@ -101,25 +101,31 @@ describe('판 범위와 연결 시각 읽기', () => {
 });
 
 describe('적재 진행', () => {
-  test('FX-T14 ⑩ 적재 진행은 회차·토픽 단위로 읽고 가장 뒤진 토픽을 따른다', async () => {
-    const reader = new FakeReader((sql) =>
-      sql.includes('FROM inv.inv_ingest_progress')
-        ? [
-            { topic: 'trade.orders', at: 900 },
-            { topic: 'trade.tickets', at: 500 },
-          ]
-        : [],
-    );
-    // 정본은 회차의 토픽들을 '모두' 읽었을 때 고정한다. 한 토픽만 앞서도 뒤진 값을 쓴다.
+  test('FX-T14 ⑩ 적재 진행은 회차의 파티션마다 읽은 데까지로 재고 가장 뒤진 것을 따른다', async () => {
+    const progress = (rows: { topic: string; partition: number; at: unknown }[]) => new FakeReader((sql) => (sql.includes('FROM inv.inv_ingest_progress') ? rows : []));
+    // 정본은 회차의 토픽들을 '모두' 읽었을 때 고정한다. 같은 토픽의 두 파티션도 따로 보고 뒤진 값을 쓴다
+    const reader = progress([
+      { topic: 'trade.orders', partition: 1, at: 500 },
+      { topic: 'trade.orders', partition: 0, at: '900' },
+      { topic: 'trade.tickets', partition: 0, at: 700 },
+    ]);
     await expect(ingestProgressAt(reader, { eventId: EVENT })).resolves.toBe(500);
     const call = reader.calls[0]!;
     expect(call.params).toEqual({ eventId: EVENT });
-    expect(call.sql).toContain('WHERE event_id = {eventId:String}');
-    expect(call.sql).toContain("'trade.orders'");
-    expect(call.sql).toContain("'telemetry.queue'");
+    // 회차 ID는 글자로 잇지 않고 매개변수로만 보낸다. 토픽은 정한 목록이 모두 들어간다
+    expect(call.sql).not.toContain(EVENT);
+    for (const topic of INV_PROGRESS_TOPICS) expect(call.sql).toContain(`'${topic}'`);
 
-    const empty = new FakeReader();
-    await expect(ingestProgressAt(empty, { eventId: EVENT })).resolves.toBe(0);
+    // 값을 모르는 파티션을 빼면 이른 고정이 된다. 아직 못 읽은 것(0)으로 본다
+    for (const at of [null, undefined, 'not-a-number', Number.NaN]) {
+      const unknown = progress([
+        { topic: 'trade.orders', partition: 0, at: 900 },
+        { topic: 'trade.orders', partition: 1, at },
+      ]);
+      await expect(ingestProgressAt(unknown, { eventId: EVENT }), String(at)).resolves.toBe(0);
+    }
+
+    await expect(ingestProgressAt(new FakeReader(), { eventId: EVENT })).resolves.toBe(0);
     await expect(ingestProgressAt(new FakeReader(), { eventId: '' })).rejects.toThrow(/회차/);
     await expect(ingestProgressAt(new FakeReader(), { eventId: EVENT, topics: ['trade.unknown'] })).rejects.toThrow(/토픽/);
     expect(INV_PROGRESS_TOPICS).toContain('investigation.requests');
