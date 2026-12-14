@@ -102,7 +102,9 @@ export function cleanEventUrl(url: string, rules: BrowserEventRules = {}): strin
   const schemeless = url.startsWith('//');
   if (schemeless && !hasHostName(url)) return OTHER_URL;
   const parsed = parseUrl(schemeless ? `https:${url}` : url);
-  if (!parsed || !WEB_ORIGIN.test(parsed.origin) || maskPiiText(parsed.origin) !== parsed.origin) return OTHER_URL;
+  // blob: 주소의 origin은 안쪽 https: 출처라 프로토콜을 따로 본다
+  if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')) return OTHER_URL;
+  if (!WEB_ORIGIN.test(parsed.origin) || maskPiiText(parsed.origin) !== parsed.origin) return OTHER_URL;
 
   const isOwn = parsed.origin === rules.origin;
   if (isStaticFile(parsed.pathname) && (isOwn || rules.origin === undefined)) return `${parsed.origin}${parsed.pathname}`;
