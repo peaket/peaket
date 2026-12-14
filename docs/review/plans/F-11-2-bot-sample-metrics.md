@@ -148,7 +148,7 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 
 ## 실패 확인
 
-**시험**(`F112M`): ① 2개·② 3개 `bot-sample-worker.test.ts`, ③ 3개 `scrape-stream-workers.test.mjs`, ④ 2개 `bot-review-alert.test.mjs`, ⑤ 묶음 11개·⑥ 묶음 5개 `bot-review.test.yaml`, ⑦ 2개 `bot-sample-e2e.int.test.ts`, `F0410P ③`의 수 둘(경보 142·시험 파일 15). ⑤에는 계획의 표에 '오르내리면서 늘어남' 한 줄을, ⑦에는 Kafka에 붙지 못한 작업자의 `/ready` 503을 더했다.
+**시험**(`F112M`): ① 2개·② 3개 `bot-sample-worker.test.ts`, ③ 3개 `scrape-stream-workers.test.mjs`, ④ 2개 `bot-review-alert.test.mjs`, ⑤ 묶음 11개·⑥ 묶음 8개 `bot-review.test.yaml`, ⑦ 2개 `bot-sample-e2e.int.test.ts`, `F0410P ③`의 수 둘(경보 142·시험 파일 15). ⑤에는 계획의 표에 '오르내리면서 늘어남' 한 줄을, ⑦에는 Kafka에 붙지 못한 작업자의 `/ready` 503을 더했다.
 
 **기준 트리**(`d91362bd5`, 시험만 더함)
 
@@ -156,7 +156,7 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 | --- | --- | --- |
 | `node --test tools/ci/bot-review-alert.test.mjs tools/ci/alert-check.test.mjs` | 15개 가운데 3 실패 | 옛 식·경보 하나, 작업자 파일과 배포 값이 없음, 수가 141·14 |
 | `… scrape-stream-workers.test.mjs` | 3개 모두 실패 | PodMonitor와 배포 값이 없다 |
-| `… bot-review.test.mjs`(promtool, 고정 이미지) | ⑤ 11묶음 가운데 9, ⑥ 실패 | 옛 식은 머묾·줄어듦·번갈아 늘어남에서 울리고 파티션 라벨이 없다. ⑥은 경보가 없다 |
+| `… bot-review.test.mjs`(promtool, 고정 이미지) | ⑤ 11묶음 가운데 9, ⑥ 실패 | 옛 식은 머묾·줄어듦·번갈아 늘어남에서 울리고 파티션 라벨이 없다. ⑥(새 식의 여덟 묶음)은 경보가 없어 울려야 할 다섯 묶음이 실패한다 |
 | `test/bot-sample-worker.test.ts` | 읽지 못함 | `@prometheus-io/client` 의존성과 새 파일이 없다. 실행되지 않으므로 실패로 세지 않고 아래 틀린 구현에서 실패를 봤다 |
 | `test-int/bot-sample-e2e.int.test.ts`(실제 Kafka·ClickHouse·PostgreSQL) | 7개 가운데 ⑦ 둘 실패, 앞의 다섯 통과 | 관리 포트에 아무도 듣지 않는다(`ECONNREFUSED`) |
 
@@ -166,7 +166,11 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 
 **경계 값 확인**: 계획의 표는 promtool로 모두 맞았다(15분 00초 대기·15분 30초 발생, 9분 30초 대기·10분 발생, 나머지 발생 여부). 시험을 맞추려고 바꾼 값은 없다.
 
-**틀린 구현**: 규칙 15개(promtool) 가운데 14개, 배포·긁기·규칙 글자 16개, 작업자 조립 12개, 통합 2개(구독 전에 준비를 켬, `registry`를 안 넘김)를 잡았다.
+**'지표 없음'을 긁힌 파드·준비된 파드로 바꾼 뒤(2026-12-14, 계획 커밋 `dd8df827b`)**: 새 식의 임시 규칙에서 ⑤ 11묶음과 ⑥ 8묶음이 promtool로 모두 통과했다. 첫 레코드 전의 건강한 작업자는 20분까지 대기에도 들지 않는다. 계획의 표는 모두 맞았고 시험을 맞추려고 바꾼 값은 없다. `node --test tools/ci/bot-review-alert.test.mjs tools/ci/alert-check.test.mjs`는 기준 트리에서 15개 가운데 3 실패, 임시 규칙에서 15 통과, `alert-check`는 경보 142로 통과했다. 임시 규칙은 지웠다.
+
+**틀린 구현**: 규칙 22개 가운데 21개(promtool)를 잡았다. 계획의 9(밀림 계열 유무로 판단)는 ⑥ '첫 레코드 전의 건강한 작업자'가, 10(`up`의 `or vector(0)` 빠짐)은 ⑥ '긁는 대상이 하나도 없으면'이 잡는다. 그 밖에 둘 중 하나만 봄, 0개일 때만 봄, `absent()`만 씀, 값 대신 계열 수, 이름 거르개 없음도 넣어 봤다. 배포·긁기·규칙 글자 16개, 작업자 조립 12개, 통합 2개(구독 전에 준비를 켬, `registry`를 안 넘김)도 잡았고, 새 식의 글자 변이 3개는 ④가 잡는다. promtool이 놓친 하나는 준비된 파드 쪽의 `or vector(0)`을 빼는 것이다. kube-state-metrics는 복제 수와 준비된 수를 함께 내므로 그 계열만 없는 때가 드물어 묶음을 더하지 않았고, 식의 글자를 보는 ④가 잡는다.
+
+아래 '계획 확인 필요' 둘은 옛 식을 두고 적은 것이고, 답은 다음 절에 있다.
 
 - **계획 확인 필요 1**: 틀린 구현 9('`on()`을 빠뜨리면 늘 울린다')는 사실이 아니다. `max(…)`와 `count(…)`는 둘 다 라벨이 없어 `on()`이 있으나 없으나 결과가 같고 ⑥ 전체가 통과한다. ④가 식의 글자로만 잡는다. 식은 그대로 두어도 된다.
 - **계획 확인 필요 2(건강한 작업자에게 거짓으로 울릴 수 있음)**: 플랫폼의 밀림 지표는 그 파티션에서 **첫 레코드를 받은 뒤에야** 생긴다(`packages/platform/src/stream-worker.ts`의 `slotOf`·`setLag`). 실제로 띄워 보니 `/ready` 200 뒤 20초가 지나도 계열이 0개였다. 그래서 다시 시작한 작업자에 10분 동안 새 사건이 없으면 `bot_sample_ingest_metrics_missing`이 울린다. 정본(docs/streaming.md §3의 2)대로 `rt-pulse`가 파티션마다 1초에 하나씩 심장 박동을 넣으면 곧 생기지만, `rt-pulse`의 배포 단위는 아직 저장소에 없다(`deploy/workloads/`). 작업자보다 `rt-pulse`를 먼저 배포한다는 조건을 T4 목록에 적거나, 배정받을 때 0을 내도록 플랫폼을 고치는 일을 따로 정해야 한다. ⑥은 정본대로 '계열이 없으면 울림'을 고정했다.
@@ -184,7 +188,7 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 2. 건강한 작업자에게 울리는 문제는 맞다. 판단 근거를 `up`과 준비된 파드 수로 바꿨다(위 '경보'). 정본 §5와 bot-defense §15도 고쳤다.
 3. 한계가 `rt-pulse`에 기댄다는 의견을 받아 정본 §5에 적고, 배포 단위가 없다는 사실은 `docs/lanes/lane6-cleanup.md`에 적었다.
 
-위 '실패 확인'의 ⑥ 결과는 옛 식의 것이다. 시험 담당이 ④·⑥을 고치고 다시 확인한다.
+시험 담당이 ④·⑥을 고치고 새 식으로 다시 확인했다(위 '실패 확인').
 
 **시험 담당이 고칠 것**
 
@@ -211,3 +215,4 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 | plan | f11-2-bot-sample-metrics-plan | claude-opus-5-5 | 2026-12-14T14:33+09:00 | 2026-12-14T14:42+09:00 |
 | test | f11-2-bot-sample-metrics-test | claude-opus-5-5 | 2026-12-14T15:20+09:00 | 2026-12-14T16:12+09:00 |
 | plan | f11-2-bot-sample-metrics-plan | claude-opus-5-5 | 2026-12-14T16:14+09:00 | 2026-12-14T16:24+09:00 |
+| test | f11-2-bot-sample-metrics-test | claude-opus-5-5 | 2026-12-14T16:25+09:00 | 2026-12-14T17:47+09:00 |

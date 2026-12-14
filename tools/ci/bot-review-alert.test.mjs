@@ -1,6 +1,6 @@
 // 봇 표본 적재 작업자의 경보 둘(deploy/platform/observability/alerts/bot-review.yaml)의 정적 시험(BOT-080, FR-049).
 // 묶음 BOT-080-t1의 BOT080-T1 ①을 F-11-2-bot-sample-metrics(F112M ④, INT-02)가 정본의 '계속 늘어남'·'지표 없음' 판정으로 고쳤다.
-// 정본: docs/observability.md §5 '스트림 작업자 신호'(파티션마다 3분 기울기가 10분 동안 0보다 큼, Deployment가 있는데 밀림 지표가 10분 없음,
+// 정본: docs/observability.md §5 '스트림 작업자 신호'(파티션마다 3분 기울기가 10분 동안 0보다 큼, 원하는 복제 수보다 긁힌 파드나 준비된 파드가 10분 적음,
 // 둘 다 SEV3·kind hygiene, RB-34)·§8 허용 라벨(topic·partition, ADR-0450), docs/features/bot-defense.md §15, ADR-0406.
 // 울리는 때와 울리지 않는 때는 합성 시계열 시험(deploy/platform/observability/test/bot-review.test.mjs, F112M ⑤·⑥)이 본다.
 // 실행(저장소 뿌리): node --test tools/ci/bot-review-alert.test.mjs
@@ -54,7 +54,7 @@ function elsewhere() {
 
 const oneLine = (expr) => String(expr).replace(/\s+/g, ' ').trim();
 
-test('BOT080-T1 ① F112M ④ 경보는 파티션마다 10분 계속 늘어남과 10분 지표 없음 둘이고, 모두 SEV3 hygiene이며 런북·대시보드를 가리킨다', () => {
+test('BOT080-T1 ① F112M ④ 경보는 파티션마다 10분 계속 늘어남과 10분 긁히지 않거나 준비되지 않음 둘이고, 모두 SEV3 hygiene이며 런북·대시보드를 가리킨다', () => {
   const { text, rules } = ruleFile();
   assert.deepEqual(
     rules.map((r) => [r.alert, oneLine(r.expr), String(r.for)]),
@@ -62,7 +62,9 @@ test('BOT080-T1 ① F112M ④ 경보는 파티션마다 10분 계속 늘어남�
       ['bot_sample_ingest_lag_high', 'deriv(max by (topic, partition) (stream_consumer_lag_records{worker="ops-svc-bot-sample"})[3m:30s]) > 0', '10m'],
       [
         'bot_sample_ingest_metrics_missing',
-        'max(kube_deployment_spec_replicas{deployment="ops-svc-bot-sample"}) > 0 unless on() count(stream_consumer_lag_records{worker="ops-svc-bot-sample"})',
+        'max(kube_deployment_spec_replicas{deployment="ops-svc-bot-sample"}) > (sum(up{app="ops-svc-bot-sample"}) or vector(0))' +
+          ' or max(kube_deployment_spec_replicas{deployment="ops-svc-bot-sample"})' +
+          ' > (max(kube_deployment_status_replicas_available{deployment="ops-svc-bot-sample"}) or vector(0))',
         '10m',
       ],
     ],
@@ -96,5 +98,11 @@ test('F112M ④ 규칙이 읽는 작업자 이름·Deployment 이름·지표 이
   assert.deepEqual(valuesOf('worker'), [worker]);
   const deployment = parse(readFileSync(join(REPO, 'deploy/workloads/ops-svc-bot-sample/values.yaml'), 'utf8')).name;
   assert.deepEqual(valuesOf('deployment'), [deployment]);
+  // up의 app은 PodMonitor가 파드 이름표(app.kubernetes.io/name = 배포 값 name)에서 옮긴 것이다(F112M ③)
+  assert.deepEqual(valuesOf('app'), [deployment]);
+  // 밀림 계열은 파티션의 첫 레코드 뒤에야 생긴다. 있고 없음으로 판단하면 새 사건이 없는 건강한 작업자에게 울린다(§5)
+  const missing = ruleFile().rules.find((r) => r.alert === 'bot_sample_ingest_metrics_missing');
+  assert.ok(missing, 'bot_sample_ingest_metrics_missing 경보가 없다');
+  assert.doesNotMatch(String(missing.expr), /stream_consumer_lag_records/);
   assert.ok(readFileSync(join(REPO, 'packages/platform/src/batch-consumer.ts'), 'utf8').includes("name: 'stream_consumer_lag_records'"), '플랫폼이 이 이름의 지표를 내지 않는다');
 });
