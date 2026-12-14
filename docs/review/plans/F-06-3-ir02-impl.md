@@ -215,6 +215,7 @@ payment `POST /internal/v1/settlements/payout-batches/{batchId}/expiry`의 요�
 - 경보 `payout_expiry_attempt_stuck`: `max by (state) (ops_payout_expiry_open_oldest_seconds)`가 §11의 기준을 넘으면 `for: 1m`, `severity: sev3`, `kind: cause`, 런북 RB-19, 대시보드 `/d/peaket-svc-ops-svc`, 평가 간격 30초.
 - 런북 RB-19에 '지급 연기 확인·알림 밀림' 단계를 더한다: ① 경보의 `state`를 본다 ② 열린 행을 읽는 SQL(묶음·상태·시도 수·실패 이름·시각) ③ `unconfirmed`면 payment-svc 상태와 묶음 상세의 `status`를 본다(404가 이어지면 배포·주소·토큰을 먼저 의심한다. 반려로 풀린 묶음은 저절로 닫힌다. 묶음은 없는데 승인이 대기로 남아 있으면 반려가 중간에 멈춘 것이므로 인시던트로 넘긴다, F15) ④ `undelivered`면 로그에서 `dedupeKey`로 이미 나간 판매자를 확인한다 ⑤ 행을 손으로 고쳐 닫지 않는다. 고칠 일이 생기면 두 사람이 확인하고 인시던트 기록에 남긴다.
 - **원장에 행이 없는 실패는 로그뿐이다**: 있을 수 없는 짝(§2.9), 승인 읽기 실패, 열린 시도 읽기 실패, 꽉 찬 목록은 `failed`로 세어 `approval-tick-failed` 로그에 남는다. 위 게이지와 경보는 원장의 열린 행만 세므로 이것들로는 울리지 않는다. 원장에 시도로 적으면 단계 2가 승인 상태를 보지 않고 만료를 부르게 되어 싣지 않는다. 이 로그를 읽는 경보 규칙도 없다. 새 경보는 만들지 않고 한계로 둔다(§7).
+- 런북 RB-19의 '포트원 실행 기록이 거절됐을 때'는 이 계획 고침에서 이미 적었다(§2.10). 구현 담당은 위 단계만 더하고 이 절은 그대로 둔다.
 - 대시보드: 새 패널을 만들지 않는다(서비스 대시보드는 생성기가 모두 같은 모양으로 만든다).
 - 감사: ops 감사 체인에 새 기록 종류를 더하지 않는다. 만료 자체의 감사는 payment `payout_batch_audit`(모든 묶음)과 ops `PAYOUT_APPROVAL_EXPIRED`(승인 행이 있는 묶음)가 지금처럼 남긴다. 감사 체크포인트는 원장을 읽지 않는다.
 
@@ -306,7 +307,7 @@ UPDATE payout_batch SET portone_bulk_payout_id = $ID, status = 'SUBMITTED', upda
 
 **`Settlements.recordPortoneExecution`의 차례**
 
-1. ID의 앞뒤 빈칸을 떼고, 비었거나 200자 [가정]를 넘으면 422 `invalid-query`.
+1. ID의 앞뒤 빈칸을 떼고, 비었거나 100자 [가정]를 넘으면 422 `invalid-query`. ops는 사건 키를 200자까지만 받고(`EVENT_KEY_MAX`) 넘으면 건을 영영 열지 않는다. 100자면 아래 사건 키가 163자다. 저장소에 포트원이 주는 실제 길이의 근거는 없다. 흉내 서버가 답 모양에서 200자까지 받는 것은 다른 ID 칸에도 똑같이 준 넉넉한 상한이지 포트원 명세 값이 아니다. 계약 때 원문으로 확인해 100자를 넘으면 키에 해시를 쓰는 방식으로 바꾼다.
 2. 묶음이 있고 포트원이 아니면 409 `payout-batch-not-portone`(지금과 같다).
 3. 저장된 ID가 같으면 상태와 상관없이 지금 묶음을 그대로 200으로 준다(되풀이는 멱등).
 4. 위 문장이 한 행을 바꾸면 200.
@@ -322,7 +323,10 @@ UPDATE payout_batch SET portone_bulk_payout_id = $ID, status = 'SUBMITTED', upda
 | 2 | 묶음이 없음, 또는 적힌 ID가 없고 상태가 `APPROVED`·`SUBMITTED`가 아님 | 409 `payout-batch-not-approved` |
 
 - **안내 글(오류 제목)**: '실행을 기록하지 못했습니다. 콘솔에서 이미 지급했다면 다시 지급하지 말고 CS 처리함의 포트원 원장 불일치 건을 확인해 주세요'. ops는 payment 4xx의 글을 그대로 전한다.
-- **남기는 것**: `settlement_case_request` `PORTONE_LEDGER_MISMATCH`(대상 = 묶음 ID)와 `settlement_alert_request` SEV2 `settlement_portone_withdrawal_unmatched`(대상 = 묶음 ID)를 한 트랜잭션에 넣는다(`writePayoutChanges`의 `caseRequests`·`alertRequests`). 사건 키는 둘 다 `portone-execution-refused:{묶음 ID}:{일괄 지급 ID}`라 되풀이해도 하나다. 쓰지 못하면 409가 아니라 5xx로 답해 다시 부르게 한다. 종류가 모두 지금 있는 것이라 마이그레이션과 ops 변경이 없고, 정산 일꾼이 30분마다 ops로 보낸다.
+- **남기는 것**: `settlement_case_request` `PORTONE_LEDGER_MISMATCH`와 `settlement_alert_request` SEV2 `settlement_portone_withdrawal_unmatched`를, 대상을 둘 다 `{묶음 ID}:{일괄 지급 ID}`로 해 한 트랜잭션에 넣는다(`writePayoutChanges`의 `caseRequests`·`alertRequests`). 사건 키는 둘 다 `portone-execution-refused:{묶음 ID}:{일괄 지급 ID}`라 되풀이해도 하나다. 쓰지 못하면 409가 아니라 5xx로 답해 다시 부르게 한다. 종류가 모두 지금 있는 것이라 마이그레이션과 ops 변경이 없고, 정산 일꾼이 30분마다 ops로 보낸다.
+- **대상이 묶음 ID가 아닌 까닭(시험 리뷰 RV-07, 감독 결정)**: ops는 같은 종류·같은 대상의 열린 건이 있으면 새 건을 열지 않고 본문 글을 버린다. 묶음을 만들 때의 잔액 차이 건(`portone-balance:{묶음 ID}`)이 이미 같은 종류·묶음 ID로 열려 있을 수 있다. 두 ID를 이으면 그때도 새 건이 열리고, 다른 일괄 지급 ID마다 건이 따로 열린다. 같은 ID의 되풀이는 사건 키가 막아 하나다(해결한 뒤에도 다시 열리지 않는다).
+- **대상 값을 풀어 쓰는 자리는 없다**: 이 종류의 대상은 지금도 이체·파트너·정산서·묶음 ID가 섞여 있다. ops는 열린 건을 찾을 때 글자 그대로 견주고, CS 처리함 화면은 목록·상세에 글로만 보인다(링크 없음). 정산 화면이 묶음 ID로 찾는 것은 승인 업무의 대상이지 이 건이 아니다. 팬 조회는 이 종류를 빼고, 칸에 길이·형식 제약도 없다. 그래서 함께 고칠 코드가 없다. data.md가 정한 `cs_case.target_ref` 고아 행 대조는 아직 코드에 없고, 만들 때 이 꼴을 ID 하나로 읽지 않아야 한다.
+- **경보에도 두 ID가 간다**: payment는 경보의 대상을 ops 경보의 `source` 칸으로 보낸다. 대상에 두 ID가 있으므로 경보만 봐도 어느 묶음의 어느 실행인지 안다. 까닭 칸은 지금처럼 종류 이름이고, 할 일은 싣지 못한다. 할 일의 정본은 CS 건의 본문이며 런북 RB-19에 그렇게 적었다. 두 ID는 내부 묶음 번호와 포트원 콘솔의 실행 번호라 비밀·개인정보가 아니다(이미 ops 실행 감사에 남기는 값이다).
 - **건 본문 글**: '실행 기록 거절: 묶음 {ID}, 일괄 지급 ID {ID}, 까닭 {묶음 없음 / 상태 이름 / 이미 적힌 ID}. 콘솔 출금을 확인할 때까지 다음 포트원 묶음을 승인하지 않는다'.
 - **왜 저절로 막지 않나**: 반려가 묶음을 지우면 어느 정산서였는지 payment에 남지 않는다. 확인되지 않은 ID 하나로 포트원 지급 전체를 멈추는 것도 지나치다. 사람이 두 명 승인하는 다음 묶음 앞에서 알리는 것으로 한다(§7, 후속 §7.1).
 - **왜 다른 ID로 덮지 않나**: 정본은 묶음마다 ID 하나를 적는다고 하고, 이 API를 부르는 화면은 아직 없다. 두 ID가 '잘못 적음'인지 '두 번 실행'인지 시스템이 가릴 수 없다. 덮으면 첫 실행의 결과 동기화가 끊기고 두 번 지급한 흔적이 사라진다. 거절하면 묶음이 `SUBMITTED`로 남아 정산서가 다시 지급될 수 없다.
@@ -458,18 +462,20 @@ L-05의 반대 차례(승인이 먼저)는 `APPROVED`도 풀 수 있다는 지�
 
 ### 4.4c 포트원 실행 기록(§2.10)
 
-이름은 `F-06-3 IR-02 J-T44 ⑩ …` 꼴이다. U-40~U-44와 U-46은 `services/payment-svc/test/settlement-portone-record.test.ts`(새, 실제 `Settlements`와 메모리 저장소), U-45는 `services/ops-svc/test/payout-portone-record-refused.test.ts`(새, 실제 `HttpPayoutPaymentClient`와 로컬 HTTP 서버), L-10~L-12는 `settlement-release-race.int.test.ts`에 더한다.
+이름은 `F-06-3 IR-02 J-T44 ⑩ …` 꼴이다. U-40~U-44와 U-46·U-48은 `services/payment-svc/test/settlement-portone-record.test.ts`(새, 실제 `Settlements`와 메모리 저장소), U-45는 `services/ops-svc/test/payout-portone-record-refused.test.ts`(새, 실제 `HttpPayoutPaymentClient`와 로컬 HTTP 서버), L-10~L-12는 `settlement-release-race.int.test.ts`에 더한다.
 
 | 번호 | 시험 | 단언 |
 | --- | --- | --- |
-| U-40 | 기록할 수 없는 묶음은 409이고 건과 경보를 하나씩 남긴다(표 시험) | 묶음 없음, `PREPARED`, `PENDING_APPROVAL`, `EXPIRED`, `COMPLETED`, `PARTIAL_FAILED`: 409 `payout-batch-not-approved`, 안내 글에 'CS 처리함'과 '다시 지급하지'가 있음, 묶음 그대로. CS 건 1(`PORTONE_LEDGER_MISMATCH`, 대상 = 묶음 ID, 사건 키, 본문 글에 묶음 ID·일괄 지급 ID·까닭), 경보 1(SEV2, 같은 사건 키). 같은 요청을 되풀이해도 409이고 각각 1, 다른 일괄 지급 ID면 각각 2 |
+| U-40 | 기록할 수 없는 묶음은 409이고 건과 경보를 하나씩 남긴다(표 시험) | 묶음 없음, `PREPARED`, `PENDING_APPROVAL`, `EXPIRED`, `COMPLETED`, `PARTIAL_FAILED`: 409 `payout-batch-not-approved`, 안내 글에 'CS 처리함'과 '다시 지급하지'가 있음, 묶음 그대로. CS 건 1(`PORTONE_LEDGER_MISMATCH`, 대상 = `{묶음 ID}:{일괄 지급 ID}`, 사건 키, 본문 글에 묶음 ID·일괄 지급 ID·까닭), 경보 1(SEV2, 같은 대상·같은 사건 키). 같은 요청을 되풀이해도 409이고 각각 1, 다른 일괄 지급 ID면 각각 2 |
 | U-41 | 같은 일괄 지급 ID를 되풀이하면 처음 답을 준다 | `SUBMITTED`·`COMPLETED`·`PARTIAL_FAILED` 모두 200, 묶음이 한 칸도 바뀌지 않음(`updatedAt`·상태 포함), 건·경보 0. 앞뒤 빈칸만 다른 ID도 같다 |
 | U-42 | 다른 일괄 지급 ID로 덮지 않는다 | 409 `settlement-state-conflict`, 저장된 ID 그대로, 건 1·경보 1이고 본문 글에 두 ID가 있음 |
 | U-46 | 다른 일괄 지급 ID가 적힌 채 끝난 묶음도 다른 ID로 답한다(표 시험) | `COMPLETED`·`PARTIAL_FAILED`에 `bulk-first`가 적혀 있을 때 `bulk-second`를 적으면 409 `settlement-state-conflict`(`payout-batch-not-approved`가 아님). 묶음 그대로(상태·ID·`updatedAt`), 건 1·경보 1이고 본문 글에 두 ID가 있음. 되풀이해도 각각 1 |
 | U-43 | 실행하는 도중에 적힌 일괄 지급 ID가 지워지지 않는다(표 시험) | ⓐ 포트원 수기 어댑터의 `submit` 안에서 ⓑ 플랫폼 전송의 `createManualTransfer` 안에서 `recordPortoneExecution`을 부른다. `executeBatch`가 끝난 뒤 묶음은 `SUBMITTED`이고 ID가 남으며 답에도 그 ID가 있다 ⓒ `submit` 안에서 묶음이 `COMPLETED`가 되면 `COMPLETED` 그대로 |
-| U-44 | 입력 오류와 포트원이 아닌 묶음은 건을 남기지 않는다 | 빈칸과 201자는 422 `invalid-query`, 200자는 받음. 토스 묶음은 409 `payout-batch-not-portone`. 모두 건·경보 0 |
+| U-44 | 입력 오류와 포트원이 아닌 묶음은 건을 남기지 않는다 | 빈칸과 101자는 422 `invalid-query`, 100자는 받음(앞뒤 빈칸을 뗀 길이). 토스 묶음은 409 `payout-batch-not-portone`. 모두 건·경보 0 |
 | U-45 | payment가 거절하면 ops는 실행 감사를 남기지 않고 안내 글을 그대로 전한다 | 409의 종류와 글이 그대로, 감사 `PAYOUT_PORTONE_EXECUTION` 0. 기준 트리에서 통과해도 된다 |
-| L-10 | 반려가 묶음을 잡은 뒤 실행 기록 | 반려는 `{ released: true }`, 기록은 409 `payout-batch-not-approved`, 묶음 0행, 정산서는 묶음 없음, `settlement_case_request` 1행·`settlement_alert_request` 1행. 지금 코드는 200 `SUBMITTED`를 준다 |
+| U-47 | 거절 건은 잔액 차이 건이 열려 있어도 본문 글이 있는 새 건으로 열린다(ops, `services/ops-svc/test/cs-case-portone-refused.test.ts` 새) | 실제 `ReceiveCaseRequested`와 메모리 저장소. 잔액 차이 건(`portone-balance:{묶음}`, 대상 = 묶음 ID)을 연 뒤 거절 요청 ⓐ(대상 = `{묶음}:{bulk-1}`)를 넣으면 `opened`이고 본문 글이 그대로 있음. 다른 ID의 거절 ⓑ도 `opened`, ⓐ의 되풀이는 `duplicate`이고 ⓐ를 해결한 뒤에도 `duplicate`. 건은 모두 셋이고 잔액 차이 건은 바뀌지 않음. 대조 한 줄: 대상을 묶음 ID로 보내면 `existing`이고 본문 글이 어디에도 없다(이 규칙이 까닭임을 굳힘). 기준 트리에서 통과해도 된다 |
+| U-48 | 가장 긴 일괄 지급 ID로 거절해도 ops가 받는 길이다 | 100자 ID로 거절: 사건 키 200자 이하(163자), 건 1·경보 1, 건의 사건 키와 대상·본문 글이 100자 ID를 자르지 않고 담음, 본문 글 2,000자 이하 |
+| L-10 | 반려가 묶음을 잡은 뒤 실행 기록 | 반려는 `{ released: true }`, 기록은 409 `payout-batch-not-approved`, 묶음 0행, 정산서는 묶음 없음, `settlement_case_request` 1행·`settlement_alert_request` 1행(둘 다 대상 = `{묶음 ID}:{일괄 지급 ID}`). 지금 코드는 200 `SUBMITTED`를 준다 |
 | L-11 | 실행 기록의 커밋 전 트랜잭션(묶음을 `SUBMITTED`와 일괄 지급 ID로 바꿈)이 먼저, 반려가 뒤 | 반려가 기다리는 것을 본 뒤 커밋. 반려는 409 `payout-batch-not-releasable`, 묶음 `SUBMITTED`·ID 그대로, 정산서 결속 그대로. 지금 코드는 묶음을 지운다 |
 | L-12 | 서로 다른 일괄 지급 ID의 기록 둘이 겹침(문지기가 묶음 행을 잡아 둘 다 기다리게 함) | 하나는 200, 하나는 409 `settlement-state-conflict`. 저장된 ID는 200을 받은 쪽, 건 1·경보 1. 지금 코드는 둘 다 200이고 나중 것이 덮는다 |
 
@@ -522,6 +528,8 @@ L-05의 반대 차례(승인이 먼저)는 `APPROVED`도 풀 수 있다는 지�
 | 409만 주고 건이나 경보를 남기지 않는다, 먼저 읽을 때 없던 묶음은 404로 끝낸다 | U-40, L-10 |
 | 갱신이 0행인데 성공으로 답한다 | L-10, L-12 |
 | 적힌 ID보다 상태를 먼저 본다 | U-46 |
+| 건이나 경보의 대상을 묶음 ID로만 둔다 | U-40, L-10(까닭은 U-47) |
+| 일괄 지급 ID를 200자까지 받는다, 또는 긴 ID를 키에서 잘라 다른 ID와 겹치게 한다 | U-44, U-48 |
 | 되풀이마다 건·경보를 새로 연다, 성공이나 입력 오류에도 연다 | U-40 / U-41, U-44 |
 | 같은 ID의 되풀이가 `COMPLETED`를 `SUBMITTED`로 되돌린다 | U-41 |
 | 실행 끝의 묶음 쓰기가 먼저 읽은 행을 통째로 저장한다(지금 코드) | U-43 |
@@ -851,6 +859,8 @@ RV-06의 근거는 §2.2 '시각은 부르는 쪽이 앱 시계 값으로 준다
 | RV-07 | 중간 | `services/payment-svc/test/settlement-portone-record.test.ts` `caseOf`, `test-int/settlement-release-race.int.test.ts` `traceOf`(둘 다 건의 대상을 묶음 ID로 못 박음), §2.10 '남기는 것' | 거절 건이 사람에게 닿지 않을 수 있다. ops는 같은 (종류, 대상)의 열린 건이 있으면 새 건을 열지 않고 **본문 글을 버린다**(`receive-case-requested.ts` 머리말, `drizzle-cs-case-store.ts` `#insertOpen`). 포트원 묶음을 만들 때 잔액이 원장 계산값과 다르면 이미 같은 종류·같은 대상(묶음 ID)의 건이 열린다(`settlements.ts` 1595줄, `portone-balance:{묶음}`). 그 건이 열려 있는 동안 거절이 생기면 처리함에는 잔액 차이 건만 있고 일괄 지급 ID와 '확인할 때까지 다음 묶음을 승인하지 않는다'가 없다. 같은 묶음의 두 번째 다른 ID도 첫 건에 묻힌다. SEV2는 따로 가지만 까닭 칸이 경보 종류 이름뿐이라 할 일을 말하지 않는다. §2.10에서 이중 지급을 막는 것은 이 글을 읽은 사람뿐이고, 정본 §5.3의 '두 ID를 적은 건을 하나씩 남긴다'도 이때는 사실이 아니다 | 계획 그대로 만든 구현이 그렇다. payment의 요청 행만 보고 ops가 실제로 연 건은 보지 않아 모두 통과한다 | 계획 담당이 먼저 정한다. 추천: 건의 대상을 `{묶음 ID}:{일괄 지급 ID}`로 한다(대상 칸은 형식 제한이 없는 글이고 본문에 묶음 ID가 있다). 시험의 대상 값을 맞추고, ops의 실제 `ReceiveCaseRequested`에 잔액 차이 건이 열린 채 거절 요청을 넣으면 본문 글이 있는 새 건이 열리는 시험 하나를 더한다 |
 | RV-08 | 낮음 | 같은 단위 시험 U-44(200자를 받음) | 사건 키가 `portone-execution-refused:`(26) + 묶음 ID(36) + `:` + 일괄 지급 ID라, ID가 137자를 넘으면 200자를 넘는다. ops는 사건 키를 200자까지만 받고(`EVENT_KEY_MAX`, `cs_case_request`의 CHECK), 거절 세 번이면 영구 실패라 건이 열리지 않는다. 실제 ID가 그만큼 길 가능성은 작고(추측) SEV2는 길이 제한이 없어 간다 | 200자 ID를 받고 그대로 사건 키에 넣는다(계획 그대로) | ID 상한을 137자 이하(예: 100자 [가정])로 줄이거나 키에 ID의 해시를 쓴다. 시험은 상한 길이의 ID로 거절했을 때 사건 키가 200자를 넘지 않는지 본다 |
 
+계획 담당 답(2026-12-14): 둘 다 고쳤다. RV-07은 건과 경보의 대상을 `{묶음 ID}:{일괄 지급 ID}`로(§2.10, U-40·L-10 고침, U-47 새), RV-08은 상한을 100자로(U-44 고침, U-48 새).
+
 **이중 지급을 막는가(payment 안)**
 
 | 길 | 확인 |
@@ -880,3 +890,4 @@ RV-06의 근거는 §2.2 '시각은 부르는 쪽이 앱 시계 값으로 준다
 | plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T16:44+09:00 | 2026-12-14T16:47+09:00 |
 | test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T16:49+09:00 | 2026-12-14T16:49+09:00 |
 | review | claude-ir02-impl-test-review | claude-opus-5-5 | 2026-12-14T16:50+09:00 | 2026-12-14T16:55+09:00 |
+| plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T16:56+09:00 | 2026-12-14T17:01+09:00 |
