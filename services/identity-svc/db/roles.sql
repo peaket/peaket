@@ -10,6 +10,10 @@ GRANT UPDATE (sent_at) ON outbox TO "identity_outbox_relay";
 
 -- 정비 역할은 파티션 부모 표의 통계를 다시 모은다(ANALYZE, docs/data.md §2 '파티션 표 규칙'). Outbox는 여섯 서비스 모두의 파티션 부모 표다.
 GRANT MAINTAIN ON outbox TO "identity_maintenance";
+-- 파티션을 붙이고 지우는 일은 표 주인의 함수 둘로만 한다(docs/data.md §2 '정비 역할의 파티션 함수', ADR-0458). 실행 권한은 정비 역할에만 있다.
+-- PUBLIC은 마이그레이션이 이미 거뒀지만, 손으로 넓힌 권한을 다음 실행이 되돌리게 여기서도 거둔다.
+REVOKE ALL ON FUNCTION public.peaket_partition_attach(text, date), public.peaket_partition_drop(text, date) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.peaket_partition_attach(text, date), public.peaket_partition_drop(text, date) TO "identity_maintenance";
 
 GRANT MAINTAIN ON "session" TO "identity_maintenance";
 GRANT DELETE ON "session" TO "identity_maintenance";
