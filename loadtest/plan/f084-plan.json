@@ -81,7 +81,8 @@
           "--replicas",
           "3",
           "--memory-mi",
-          "2048"
+          "2048",
+          "--plain-fifo"
         ],
         [
           "node",
@@ -161,8 +162,7 @@
       "cells": [
         "hybrid",
         "fifo",
-        "prequeue",
-        "none"
+        "prequeue"
       ],
       "users": 100000,
       "rounds": 3,
@@ -187,6 +187,37 @@
       ],
       "artifact": ".cache/peaket-f084/{day}-{cell}-ordering-r{round}/records.ndjson",
       "note": "5,000/s가 발생기 한계로 무효면 Q-T23은 미측정/부분이고 다시 도착률을 바꾸지 않는다"
+    },
+    {
+      "key": "f084-ordering-100k-none",
+      "window": 4,
+      "estimate_min": 20,
+      "title": "10만 순번 표본의 순수 선착순 기준선(운영 아님, ADR-0459)",
+      "cell": "none",
+      "users": 100000,
+      "rounds": 3,
+      "scenario": "loadtest/scenarios/v1-ordering.js",
+      "commands": [
+        [
+          "node",
+          "loadtest/run.mjs",
+          "v1",
+          "ordering",
+          "--cell",
+          "none",
+          "--baseline",
+          "--users",
+          "100000",
+          "--batch-users",
+          "10000",
+          "--batch-rate",
+          "5000",
+          "--out",
+          ".cache/peaket-f084/{day}-none-ordering-r{round}"
+        ]
+      ],
+      "artifact": ".cache/peaket-f084/{day}-none-ordering-r{round}/records.ndjson",
+      "note": "--plain-fifo로 올린 무대에서만 돈다. 운영 구성의 결과로 적지 않는다"
     },
     {
       "key": "f084-load-100k",
