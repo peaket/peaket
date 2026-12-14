@@ -4,10 +4,11 @@
 // 대기실 경량 페이지(FE-T1)는 파일 이름이 정해져 있어 size-limit이 본다(apps/web/queue-room/.size-limit.json).
 // 예산을 넘은 경로는 이 숫자를 다시 정하는 wbs 7.5.2까지 기준선 + 1kB [가정]를 넘지 않게만 막는다(js-baseline.json).
 import { test, expect } from '@playwright/test';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { APPS, HOST, portOf, scriptSrcs } from '../seed-css/apps.mjs';
 import { gzipKB } from '../seed-css/check-css.mjs';
-import { loadJsBudgets } from '../lib/canon.mjs';
+import { loadJsBudgets, repoRoot } from '../lib/canon.mjs';
 import { JS_OVER_BUDGET_MARGIN, jsLimit } from './limits.mjs';
 
 const budgets = loadJsBudgets();
@@ -42,16 +43,16 @@ for (const app of APPS) {
 }
 
 /** 첫 화면 HTML이 가리키는 스크립트 본문을 모두 받는다(CIFIX-WB ①·②). 크기·표지 모두 이 본문에서 본다 */
-async function firstScriptBodies(request, path) {
-  const web = APPS.find((a) => a.name === 'web');
-  const origin = `http://${HOST}:${portOf(web, 'prod')}`;
-  const res = await request.get(origin + path, { maxRedirects: 0 });
-  expect(res.status(), `${origin}${path} HTML`).toBe(200);
+async function firstScriptBodies(request, pagePath, appName = 'web') {
+  const app = APPS.find((a) => a.name === appName);
+  const origin = `http://${HOST}:${portOf(app, 'prod')}`;
+  const res = await request.get(origin + pagePath, { maxRedirects: 0 });
+  expect(res.status(), `${origin}${pagePath} HTML`).toBe(200);
   const srcs = scriptSrcs(await res.text());
   expect(srcs.length, '스크립트가 없다').toBeGreaterThan(0);
   const bodies = [];
   for (const src of srcs) {
-    const js = await request.get(new URL(src, origin + path).href);
+    const js = await request.get(new URL(src, origin + pagePath).href);
     expect(js.status(), src).toBe(200);
     bodies.push(await js.text());
   }
@@ -135,4 +136,51 @@ test('FE-T46 ⑬ 에디터 경로 첫 JS에 Konva가 없고 늦게 싣는 에디
   expect(lazy.length, '늦게 받은 덩어리가 없다').toBeGreaterThan(0);
   expect(lazy.some((x) => x.text.includes(KONVA_MARK)), '늦게 받은 덩어리에 Konva가 없다').toBe(true);
   expect(kb, `늦게 싣는 에디터 덩어리 ${kb}kB > ${EDITOR_LAZY_KB}kB`).toBeLessThanOrEqual(EDITOR_LAZY_KB);
+});
+
+// F0112L ⑥ 오류 SDK는 첫 JS에 들지 않는다(FIX-sentry-lazy-2026-12-14, OPS-070, INF-010, docs/frontend.md §5.8 '관측 라이브러리의 몫')
+/** SDK의 전역 듣기 통합이 사건에 붙이는 이름. 최소화해도 글자로 남는다(DSN을 넣은 빌드에서 찾아지는 것은 error-sdk.spec.mjs가 본다) */
+const ERROR_SDK_MARK = 'auto.browser.global_handlers';
+/** 공개 DSN이 있는 빌드에만 첫 JS에 남는 시작 조각의 몫(kB, 정본 §5.8 '0.5kB [가정] 이하'). 이 검사는 DSN 없는 빌드를 재므로 더해서 본다 */
+const ERROR_STARTER_SHARE_KB = 0.5;
+/** 브라우저 오류를 Sentry로 모으는 앱 넷(observability §11)과 그 운영 빌드가 브라우저에 내는 폴더 */
+const ERROR_APPS = { web: '.next/static', partner: '.next/static', console: 'dist', scanner: 'dist' };
+
+/** 폴더 아래 모든 자바스크립트 파일의 본문(소스 맵은 배포하지 않으므로 뺀다) */
+function scriptsUnder(dir) {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && /\.m?js$/.test(e.name))
+    .map((e) => ({ file: path.relative(dir, path.join(e.parentPath, e.name)), text: readFileSync(path.join(e.parentPath, e.name), 'utf8') }));
+}
+
+for (const [name, dist] of Object.entries(ERROR_APPS)) {
+  const app = APPS.find((a) => a.name === name);
+
+  test(`F0112L ⑥ ${name}: 공개 DSN이 없는 운영 빌드의 산출 폴더 어디에도 오류 SDK가 없다`, () => {
+    const scripts = scriptsUnder(path.join(repoRoot, app.dir, dist));
+    expect(scripts.length, `${app.dir}/${dist}에 스크립트가 없다`).toBeGreaterThan(0);
+    expect(scripts.filter((s) => s.text.includes(ERROR_SDK_MARK)).map((s) => s.file)).toEqual([]);
+  });
+
+  for (const page of app.pages) {
+    const key = `${name} ${page.path}`;
+    test(`F0112L ⑥ ${key}: 잰 첫 JS에 시작 조각 몫 ${ERROR_STARTER_SHARE_KB}kB를 더해도 한도 안이다`, async ({ request }) => {
+      const kb = gzipKB(await firstScriptBodies(request, page.path, name));
+      const limit = jsLimit(budgets.get(page.row), baseline[key]);
+      const withStarter = Math.round((kb + ERROR_STARTER_SHARE_KB) * 10) / 10;
+      expect(withStarter, `${key}: ${kb}kB + 시작 조각 ${ERROR_STARTER_SHARE_KB}kB > 한도 ${limit}kB`).toBeLessThanOrEqual(limit);
+    });
+  }
+}
+
+test('F0112L ⑥ 월렛·로그인 첫 JS에 후기 신고 화면의 글자가 실리지 않는다', async ({ request }) => {
+  // 오류 화면(error.tsx)이 안내 화면 묶음 전체를 가져오면 미리보기 상태 목록이 모든 경로에 실린다. 글자는 후기 신고 모달의 것이다(FR-024)
+  const mark = '신고기관 바로가기';
+  for (const p of ['/my/tickets', '/login']) {
+    const text = (await firstScriptBodies(request, p)).join('\n');
+    expect.soft(text.includes(mark), `${p} 첫 JS에 '${mark}'가 있다`).toBe(false);
+  }
+  // 짝 확인: 같은 빌드의 다른 덩어리에는 그 글자가 그대로 있다
+  const all = scriptsUnder(path.join(repoRoot, 'apps/web', ERROR_APPS.web));
+  expect(all.some((s) => s.text.includes(mark)), `빌드 어디에도 '${mark}'가 없다(표지가 낡았다)`).toBe(true);
 });

@@ -5,7 +5,7 @@
 // 표본 웹 0.1·나머지 1.0 [가정], 허용 통합 넷, 가림 표시 `[REDACTED]`.
 // 가짜는 경계 둘뿐이다: SDK `init`(네트워크를 열지 않는다)과 `fetch`(호출 0을 센다). 업무 로직(가림·경로 틀)은 진짜를 부른다.
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_ERROR_SAMPLE_RATES,
   SENTRY_TUNNEL,
@@ -368,5 +368,122 @@ describe('F0112S ① [V-T39 ②] 개인정보 꼴 대조', () => {
     for (const input of inputs) expect(browserMaskPiiText(input), input).toBe(serverMaskPiiText(input));
     expect(browserMaskPiiText('fan@example.com')).toBe('[REDACTED]');
     expect(browserMaskPiiText(42)).toBe(42);
+  });
+});
+
+describe('F0112L ③ SDK가 늦게 켜질 때 모아 둔 오류를 같은 잠금으로 넘긴다', () => {
+  type Capture = NonNullable<BrowserErrorDeps['capture']>;
+  type Queued = NonNullable<Parameters<typeof startBrowserErrorReporting>[0]['queued']>;
+
+  // 사건의 칸은 브라우저의 ErrorEvent(error·message)·PromiseRejectionEvent(reason)와 같다(Node에는 두 클래스가 없다)
+  const errorEvent = (error: unknown, message: string) => Object.assign(new Event('error'), { error, message }) as ErrorEvent;
+  const rejection = (reason: unknown) => Object.assign(new Event('unhandledrejection'), { reason }) as PromiseRejectionEvent;
+
+  /** 부른 차례를 한 줄로 적는 바깥 경계 셋 */
+  function boundary(events: ReturnType<Queued>) {
+    const order: string[] = [];
+    const captured: Array<Parameters<Capture>> = [];
+    const init = vi.fn<Init>(() => void order.push('init'));
+    const queued = vi.fn<Queued>(() => {
+      order.push('queued');
+      return events;
+    });
+    const capture = vi.fn<Capture>((...args) => {
+      order.push('capture');
+      captured.push(args);
+    });
+    const fetcher = fakeFetch();
+    return { order, captured, init, queued, capture, fetcher, deps: { init, capture, fetch: fetcher, href: 'https://www.peaket.example/' } };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('F0112L ③ 차례는 init → queued → capture이고, 값과 handled: false·종류를 난 차례로 넘기며 스스로 보내지 않는다', () => {
+    const error = new Error('첫 화면 오류');
+    const reason = new TypeError('거절 이유');
+    const b = boundary([errorEvent(error, 'Uncaught Error: 첫 화면 오류'), errorEvent(null, 'Script error.'), rejection(reason), rejection('글자뿐인 거절')]);
+    const started = startBrowserErrorReporting({ app: 'web', dsn: DSN, environment: 'ci', routes: ROUTES, queued: b.queued, deps: b.deps });
+
+    expect(started.enabled).toBe(true);
+    // SDK가 자기 듣기를 건(init) 뒤에 시작 조각의 듣기를 떼야(queued) 비는 틈이 없다
+    expect(b.order).toEqual(['init', 'queued', 'capture', 'capture', 'capture', 'capture']);
+    const onerror = { mechanism: { handled: false, type: 'auto.browser.global_handlers.onerror' } };
+    const onunhandledrejection = { mechanism: { handled: false, type: 'auto.browser.global_handlers.onunhandledrejection' } };
+    expect(b.captured).toEqual([
+      [error, onerror],
+      ['Script error.', onerror],
+      [reason, onunhandledrejection],
+      ['글자뿐인 거절', onunhandledrejection],
+    ]);
+    expect(b.captured[0]![0]).toBe(error);
+    expect(b.captured[2]![0]).toBe(reason);
+    // 대기열은 SDK의 가림·표본을 거쳐야 한다. 이 모듈이 직접 보내지 않는다
+    expect(b.fetcher).not.toHaveBeenCalled();
+    started.close();
+  });
+
+  it('F0112L ③ 모아 둔 오류가 없으면 capture를 부르지 않고, queued를 주지 않아도 켜진다', () => {
+    const b = boundary([]);
+    expect(startBrowserErrorReporting({ app: 'scanner', dsn: DSN, environment: 'ci', routes: ROUTES, queued: b.queued, deps: b.deps }).enabled).toBe(true);
+    expect(b.order).toEqual(['init', 'queued']);
+    const alone = boundary([]);
+    expect(startBrowserErrorReporting({ app: 'scanner', dsn: DSN, environment: 'ci', routes: ROUTES, deps: alone.deps }).enabled).toBe(true);
+    expect(alone.order).toEqual(['init']);
+  });
+
+  it('F0112L ③ DSN 없음·틀린 꼴·틀린 표본·init 예외면 대기열을 비우기만 하고 하나도 보내지 않는다', () => {
+    const cases: Array<[string, { dsn?: string; sampleRate?: number; initThrows?: boolean }, string]> = [
+      ['DSN 없음', { dsn: undefined }, 'no-dsn'],
+      ['DSN 공백', { dsn: '   ' }, 'no-dsn'],
+      ['틀린 DSN', { dsn: 'https://o1.ingest.sentry.io/123' }, 'invalid-dsn'],
+      ['표본 0', { dsn: DSN, sampleRate: 0 }, 'invalid-sample-rate'],
+      ['표본 1 초과', { dsn: DSN, sampleRate: 1.5 }, 'invalid-sample-rate'],
+      ['init 예외', { dsn: DSN, initThrows: true }, 'invalid-dsn'],
+    ];
+    for (const [name, { dsn, sampleRate, initThrows }, reason] of cases) {
+      const b = boundary([errorEvent(new Error('남은 오류'), '남은 오류'), rejection('남은 거절')]);
+      if (initThrows) {
+        b.init.mockImplementation(() => {
+          throw new Error('SDK가 설정을 거절했다');
+        });
+      }
+      const started = startBrowserErrorReporting({
+        app: 'web', dsn, environment: 'production', routes: ROUTES, queued: b.queued, deps: b.deps,
+        ...(sampleRate === undefined ? {} : { sampleRate }),
+      });
+      expect(started.enabled, name).toBe(false);
+      expect(started.reason, name).toBe(reason);
+      expect(b.queued, name).toHaveBeenCalledTimes(1);
+      expect(b.capture, name).not.toHaveBeenCalled();
+      expect(b.fetcher, name).not.toHaveBeenCalled();
+    }
+  });
+
+  it('F0112L ③ 바깥 경계를 바꾸지 않은 진짜 SDK로도 모아 둔 오류가 가림을 거쳐 같은 출처 터널로 간다', async () => {
+    const bodies: Array<{ url: string; body: string }> = [];
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      bodies.push({ url: String(input), body: typeof init?.body === 'string' ? init.body : new TextDecoder().decode(init?.body as Uint8Array) });
+      return new Response(null, { status: 204 });
+    }));
+    const started = startBrowserErrorReporting({
+      app: 'scanner', dsn: DSN, environment: 'ci', routes: ROUTES,
+      queued: () => [errorEvent(new Error('입장 실패 fan.secret@example.com 010-5555-0199'), '입장 실패'), rejection(new Error('거절 4111 1111 1111 1111'))],
+    });
+    expect(started.enabled).toBe(true);
+    await vi.waitFor(() => expect(bodies).toHaveLength(2));
+    started.close();
+    expect(bodies.map((b) => new URL(b.url, 'https://www.peaket.example').pathname)).toEqual(['/_t/err', '/_t/err']);
+    const events = bodies.map((b) => {
+      expect(b.body).not.toMatch(/fan\.secret@example\.com|010-5555-0199|4111 1111 1111 1111/);
+      const item = b.body.split('\n').map((line) => JSON.parse(line) as Record<string, unknown>).find((o) => 'exception' in o);
+      return item as unknown as { exception: { values: Array<{ value: string; mechanism: { handled: boolean; type: string } }> } };
+    });
+    expect(events.map((e) => e.exception.values[0]!.value)).toEqual(['입장 실패 [REDACTED] [REDACTED]', '거절 [REDACTED]']);
+    expect(events.map((e) => e.exception.values[0]!.mechanism)).toEqual([
+      { handled: false, type: 'auto.browser.global_handlers.onerror' },
+      { handled: false, type: 'auto.browser.global_handlers.onunhandledrejection' },
+    ]);
   });
 });

@@ -160,8 +160,8 @@ const stripComments = (src) =>
 
 test('BAT-177-r2 T6 ① limits.mjs는 임시 알림(목록·한국 시각 날짜·판정)을 내보내지 않고 한도 계산만 내보낸다', () => {
   for (const name of ['WARN_ONLY', 'kstDate', 'loadVerdict']) assert.equal(name in limitsModule, false, `limits.mjs가 ${name}를 내보내지 않아야 한다`);
-  // 계획 4: I2 뒤 내보내기는 이 여섯뿐이다
-  assert.deepEqual(Object.keys(limitsModule).sort(), ['JS_OVER_BUDGET_MARGIN', 'LOAD_MARGIN', 'RUNS', 'jsLimit', 'loadLimit', 'median']);
+  // 계획 4: I2 뒤 내보내기는 이 여섯뿐이다. 오류 시작 조각 몫(ERROR_STARTER_KB)은 FIX-sentry-lazy-2026-12-14가 더한 한도 상수다
+  assert.deepEqual(Object.keys(limitsModule).sort(), ['ERROR_STARTER_KB', 'JS_OVER_BUDGET_MARGIN', 'LOAD_MARGIN', 'RUNS', 'jsLimit', 'loadLimit', 'median']);
 });
 
 test('BAT-177-r2 T6 ③ lighthouse.spec.mjs에 알림 고리가 없고, 기록 파일을 먼저 쓴 뒤 지표마다 한도와 견준다', () => {
@@ -226,4 +226,11 @@ test('BAT-177 T10 ② js.spec.mjs는 jsLimit를 곱하거나 더하지 않고 �
   assert.doesNotMatch(spec, /jsLimit\([^)]*\)\s*[-+*/%]/, '한도에 산술 접미사를 붙이지 않는다');
   assert.doesNotMatch(spec, /limit\s*[-+*/%]\s*\d/, '한도를 곱하거나 더해 비교하지 않는다');
   assert.match(spec, /expect\(kb,[\s\S]{0,300}\)\.toBeLessThanOrEqual\(limit\)/, '그 한도로 kb를 막는다');
+});
+
+test('F0112L ⑥ 시작 조각 몫은 정본 §5.8의 0.5kB다', () => {
+  // 예산 검사(js.spec.mjs)는 정본 값을 직접 쓰고, 여기서 공용 상수와 정본 글이 같은지 본다
+  const canon = readFileSync(new URL('../../../docs/frontend.md', import.meta.url), 'utf8');
+  assert.match(canon, /시작 조각뿐이고 0\.5kB \[가정\] 이하다/);
+  assert.equal(limitsModule.ERROR_STARTER_KB, 0.5);
 });

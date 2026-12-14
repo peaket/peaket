@@ -104,6 +104,22 @@ test('F-03-2 T11 FE-T25 ① 관제: 로그인·대시보드 첫 화면에 다른
   expect(over, `화면 덩어리 ${SCREEN_KB}kB 넘음: ${JSON.stringify(sizes)}`).toEqual([]);
 });
 
+test('F0112L ⑥ 관제 로그인·대시보드 첫 화면이 받는 모든 JS에 오류 SDK가 없고, 시작 조각 몫 0.5kB를 더해도 호스트 예산 안이다', async ({ browser, request }) => {
+  // 관제는 첫 HTML이 작은 진입 파일 하나만 싣고 나머지를 바로 이어 받으므로(ADR-0360), 첫 화면 크기는 여기서 본다(js.spec.mjs는 첫 HTML 스크립트만 잰다)
+  expect(HOST_KB, '§5.8 관제 콘솔 호스트 예산').toBeGreaterThan(0);
+  const app = APPS.find((a) => a.name === 'console');
+  const origin = `http://${HOST}:${portOf(app, 'prod')}`;
+  for (const [url, chunk] of SCREENS.filter(([u]) => ['/login', '/dashboard?tab=live'].includes(u))) {
+    const scripts = [];
+    for (const p of await scriptsOf(browser, origin, url, chunk)) scripts.push({ p, text: await (await request.get(origin + p)).text() });
+    expect(scripts.length, `${url}: 받은 스크립트가 없다`).toBeGreaterThan(1);
+    expect(scripts.filter((s) => s.text.includes('auto.browser.global_handlers')).map((s) => s.p), `${url} 첫 화면에 오류 SDK가 있다`).toEqual([]);
+    // 시작 조각 몫은 정본 §5.8 '0.5kB [가정] 이하'
+    const kb = gzipKB(scripts.map((s) => s.text));
+    expect(kb + 0.5, `${url}: ${kb}kB + 시작 조각 0.5kB > 호스트 ${HOST_KB}kB`).toBeLessThanOrEqual(HOST_KB);
+  }
+});
+
 /** 파트너 운영 빌드의 모든 덩어리(.next/static) */
 function partnerChunks() {
   const root = path.join(repoRoot, 'apps/partner/.next/static');
