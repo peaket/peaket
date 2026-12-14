@@ -1,0 +1,42 @@
+# ops-svc-bot-sample 배포 단위 기본 값(F-11-2-bot-sample-metrics, BOT-080, FR-049, ADR-0406 결정 2).
+# 같은 ops-svc 이미지로 표본 후보 원장의 사본 적재 작업자(bot-sample-ingest)를 따로 띄운다. 앱 포트·Service가 없는 작업자 모드다(선례 core-notify-sender).
+# 관리 포트 9464에 /ready·/livez·/metrics만 있고, 차트의 네트워크 정책이 관측 네임스페이스만 그 포트에 들인다(docs/streaming.md §2.3).
+# 긁기는 deploy/platform/observability/prometheus/scrape-stream-workers.yaml, 경보는 같은 폴더의 alerts/bot-review.yaml이다.
+# 업무 gRPC를 부르지 않으므로 메시 허용 목록(deploy/platform/mesh/port-allow.yaml)에 없다.
+#
+# 아직 어디에도 배포되지 않는다(환경 값 deploy/envs/<환경>/ops-svc-bot-sample.yaml이 없다). 배포(T4) 때 할 것:
+#   1. 환경 값: PEAKET_ENV, PEAKET_KAFKA_BROKERS(텔레메트리 클러스터), PEAKET_SCHEMA_REGISTRY_URL, 이미지 다이제스트(승격 값), diagnose.bucket
+#   2. MSK 읽기 권한: 토픽 telemetry.trust-verdicts·telemetry.queue, 소비자 그룹 peaket.ops-svc-bot-sample.<환경>
+#   3. Secret ops-svc-secrets에 PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD(docs/security/secrets-and-keys.md). 이 Secret에는 작업자가 쓰지 않는
+#      ops DB 주소도 들어 있다. 전용 Secret으로 나눌지 그때 정한다
+#   4. 분석 저장소 ClickHouse의 실제 Service 이름 확인(아래 주소)
+#   5. 심장 박동 rt-pulse를 먼저 띄운다. '계속 밀림' 경보가 그것에 기댄다(docs/observability.md §5 '스트림 작업자 신호')
+name: ops-svc-bot-sample
+
+secretEnvFrom: ops-svc-secrets
+
+# 앱의 기본값(PEAKET_ADMIN_PORT 9464)과 같아야 한다
+managementPort: 9464
+
+worker:
+  enabled: true
+
+service:
+  # 관제·시스템 풀(ADR-0102 결정 3). ops-svc와 같은 배치다
+  nodeSelector:
+    peaket.io/pool: ops
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: ops
+      effect: NoSchedule
+  # 스트림 작업자는 2개씩 [가정](docs/infra.md §4 '스트림 작업자')
+  replicas: 2
+  command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/bot-sample-ingest.js"]
+  env:
+    # 비밀번호는 env에 두지 않고 Secret(secretEnvFrom)으로 받는다
+    PEAKET_ANALYTICS_CLICKHOUSE_URL: http://clickhouse.analytics.svc.cluster.local:8123
+    PEAKET_BOT_SAMPLE_CLICKHOUSE_USER: bot_sample_writer
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }

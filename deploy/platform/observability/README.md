@@ -21,6 +21,7 @@
 | `exporters/yace.yaml` | CloudWatch 내보내기 도구 YACE의 CloudFront 수집 작업 둘 | `observability-stores.mjs` |
 | `prometheus/remote-write.yaml` | 클러스터 Prometheus → Mimir 원격 쓰기 | `observability-config.mjs` |
 | `prometheus/scrape-gateway-edge.yaml` | gw-queue·gw-fan 프록시의 Envoy 502·504 업스트림 응답을 `gateway_50x_responses_total{distribution}`으로 바꿔 긁기(엣지 502·504 몫, ADR-0403) | `f01-10-t3.test.mjs` |
+| `prometheus/scrape-stream-workers.yaml` | 스트림 작업자(지금은 `ops-svc-bot-sample` 하나)의 관리 포트 `/metrics` 긁기. `up{app}`이 '지표 없음' 경보의 근거다 | `scrape-stream-workers.test.mjs` |
 | `rules/`, `alerts/` | 기록 규칙과 경보 규칙 | `observability-config.mjs` |
 | `alerts/ops-100-deployed.yaml` | 운영·스테이징 Prometheus에만 싣는 경보(결제수단 가명 열쇠 없음 SEV2). local·ci·demo에는 싣지 않는다 | `alert-rules.test.mjs`, `local-alerts.test.mjs` |
 | `alertmanager/` | Alertmanager 받는 곳 여섯·경로·Slack 문구 틀, 데드맨 규칙의 받는 곳 | `tools/ci/alertmanager-config.test.mjs`, 플랫폼 통합 시험 |

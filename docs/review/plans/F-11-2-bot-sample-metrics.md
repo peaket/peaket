@@ -208,7 +208,29 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 
 ## 시험 이의
 
-(구현 담당이 적는다. 없으면 비운다.)
+없다.
+
+## 시험 결과
+
+2026-12-14 18:41~19:16, 시험 고정 커밋 `35a9f3303` 위에서 구현했다. 시험은 바꾸지 않았다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `pnpm --filter @peaket/ops-svc test`(전체, ①·② 포함) | 파일 269개, 2,186개 모두 통과 |
+| `… test:integration test-int/bot-sample-e2e.int.test.ts`(⑦, 실제 Kafka·ClickHouse·PostgreSQL) | 7개 모두 통과(약 5분 44초) |
+| `node --test "deploy/platform/observability/test/*.test.mjs"`(③, promtool로 ⑤·⑥) | 91개 모두 통과 |
+| `node --test tools/ci/bot-review-alert.test.mjs tools/ci/alert-check.test.mjs tools/ci/alert-rules.test.mjs`(④, `F0410P ③`) | 36개 모두 통과 |
+| `node --test "deploy/workloads/test/*.test.mjs"` | 65개 모두 통과 |
+| `node tools/ci/alert-check.mjs` | 규칙 파일 21·묶음 41·경보 142·규칙 시험 파일 15 통과 |
+| `node tools/ci/release-scope.mjs --check` | 통과 |
+| `pnpm exec turbo run typecheck build --filter=@peaket/ops-svc`, `pnpm lint` | 통과 |
+| `node tools/ci/ledger.mjs --batch F-11-2 --require` | 통과 |
+| `python tools/doc-check/check_all.py` | 오류 0 |
+
+- **단위 시험 첫 실행은 실패했다**: 같은 PC에서 여러 작업이 함께 돌아 준비 훅 열셋이 10초를 넘겼고, `packages/api-client`의 의존 패키지가 이 작업 폴더에 깔려 있지 않았다. 깔고 `--maxWorkers=3`으로 다시 돌려 위 결과를 얻었다. 코드와 시험은 그 사이에 바꾸지 않았다.
+- **RV-02(종료 차례)**: 준비 끄기 → `run.stop()` → HTTP 닫기다. `run.stop()`이 실패해도 HTTP는 닫는다. 실제 Kafka에 붙은 작업자에서 프로세스 안에 `SIGTERM` 사건을 일으켜(윈도에는 그 신호가 없다) 0.5초 안에 종료 코드 0으로 스스로 끝나는 것을 봤다. 짧은 종료 동안 `/ready`가 503인 것은 잡지 못했다. 그 값은 ②가 본다. 리눅스 컨테이너의 실제 신호로는 보지 않았다.
+- **잠금 파일**: ops-svc의 `@prometheus-io/client` 세 줄만 늘었다.
+- 손댈 파일 목록에 없던 것 하나: `deploy/platform/observability/README.md`의 파일 표에 새 PodMonitor 한 줄을 더했다.
 
 ## 리뷰
 
@@ -260,3 +282,4 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 | review | f11-2-bot-sample-metrics-review | claude-opus-5-5 | 2026-12-14T17:54+09:00 | 2026-12-14T17:57+09:00 |
 | test | f11-2-bot-sample-metrics-testfix | claude-opus-5-5 | 2026-12-14T18:01+09:00 | 2026-12-14T18:30+09:00 |
 | review | f11-2-bot-sample-metrics-review | claude-opus-5-5 | 2026-12-14T18:38+09:00 | 2026-12-14T18:38+09:00 |
+| impl | unknown-fields-impl | claude-opus-5-5 | 2026-12-14T18:41+09:00 | 2026-12-14T19:16+09:00 |

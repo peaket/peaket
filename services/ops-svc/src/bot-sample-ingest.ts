@@ -2,18 +2,18 @@
 // 실행: PEAKET_ENV=... PEAKET_KAFKA_BROKERS=... PEAKET_ANALYTICS_CLICKHOUSE_URL=... PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD=... node dist/bot-sample-ingest.js
 // telemetry.trust-verdicts·telemetry.queue를 묶음 소비자(그룹 peaket.ops-svc-bot-sample.<환경>)로 읽어 trust 사본 두 표에 넣는다.
 // 가명으로 바꾸지 않고 조사 칸은 싣지 않는다. 원장 만들기와 배정은 bot-review-assign --due가 한다.
-// 이 파일은 Kafka 네이티브 모듈(@peaket/platform/stream-worker)을 싣는다. 배포 단위(Deployment)·Kafka 읽기 권한은 T4다.
+// 관리 포트(PEAKET_ADMIN_PORT, 기본 9464)에 /ready·/livez·/metrics만 연다(docs/streaming.md §2.3). 조립은 bot-sample-worker.ts에 있다.
+// 이 파일은 Kafka 네이티브 모듈(@peaket/platform/stream-worker)을 싣는다. 실제 배포·Kafka 읽기 권한은 T4다.
 import { fileURLToPath } from 'node:url';
 import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
 import { createPlatformLogger, kafkaAuthFromEnv, onSigterm, systemClock } from '@peaket/platform';
 import { UnknownSchemaError, createAvroReader, runBatchWorker, schemaRegistrySource, type DecodeOutcome, type SchemaSource } from '@peaket/platform/stream-worker';
 import type { ConsumedMessage } from '@peaket/platform';
-import { BOT_SAMPLE_TOPICS, BotSampleSink, ClickHouseBotSampleLedger, CLICKHOUSE_BOT_SAMPLE_WRITER, type DecodedBotSampleEvent } from './modules/bot-review/index.js';
+import { Registry } from '@prometheus-io/client';
+import { BOT_SAMPLE_WORKER, botSampleWorkerOptions, createBotSampleAdminApp } from './bot-sample-worker.js';
+import { BotSampleSink, ClickHouseBotSampleLedger, CLICKHOUSE_BOT_SAMPLE_WRITER, type DecodedBotSampleEvent } from './modules/bot-review/index.js';
 
-export const BOT_SAMPLE_WORKER = 'ops-svc-bot-sample';
-export const botSampleGroupId = (env: string): string => `peaket.ops-svc-bot-sample.${env}`;
-/** 묶음 5,000건 또는 1초 [가정](docs/streaming.md §2.4의 묶음 세부와 같은 꼴) */
-const BATCH = { maxRecords: 5_000, maxWaitMs: 1_000 } as const;
+export { BOT_SAMPLE_WORKER, botSampleGroupId } from './bot-sample-worker.js';
 
 type Env = Record<string, string | undefined>;
 const list = (v: string | undefined) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -32,6 +32,7 @@ export function loadBotSampleIngestConfig(env: Env) {
     clickhouseUrl: env.PEAKET_BOT_SAMPLE_CLICKHOUSE_URL || env.PEAKET_ANALYTICS_CLICKHOUSE_URL!,
     clickhouseUser: env.PEAKET_BOT_SAMPLE_CLICKHOUSE_USER || CLICKHOUSE_BOT_SAMPLE_WRITER,
     clickhousePassword: env.PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD ?? '',
+    port: Number(env.PEAKET_ADMIN_PORT || 9464),
   };
 }
 
@@ -69,25 +70,34 @@ async function main(env: Env): Promise<void> {
     return { ...out, value };
   };
   const auth = kafkaAuthFromEnv(BOT_SAMPLE_WORKER, env);
-  const run = runBatchWorker<DecodedBotSampleEvent>({
-    worker: BOT_SAMPLE_WORKER,
-    env: c.env,
-    pod: c.pod,
-    groupId: botSampleGroupId(c.env),
-    brokers: c.brokers,
-    topics: [...BOT_SAMPLE_TOPICS],
-    decode,
-    sink: new BotSampleSink({ ledger: new ClickHouseBotSampleLedger({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword, timeoutCapMs: 10_000 }) }),
-    maxRecords: BATCH.maxRecords,
-    maxWaitMs: BATCH.maxWaitMs,
-    startAt: 'earliest',
-    ...(auth ? { auth } : {}),
-    logger,
-  });
+  const registry = new Registry();
+  let ready = false;
+  const admin = createBotSampleAdminApp({ registry, isReady: () => ready });
+  // 프로브(kubelet)와 Prometheus는 파드 IP로 부른다. 주소를 주지 않으면 localhost에만 붙어 닿지 않는다
+  await admin.listen({ host: '0.0.0.0', port: c.port });
+  const run = runBatchWorker<DecodedBotSampleEvent>(
+    botSampleWorkerOptions({
+      env: c.env,
+      pod: c.pod,
+      brokers: c.brokers,
+      decode,
+      sink: new BotSampleSink({ ledger: new ClickHouseBotSampleLedger({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword, timeoutCapMs: 10_000 }) }),
+      registry,
+      ...(auth ? { auth } : {}),
+      logger,
+    }),
+  );
   await run.started;
+  ready = true;
   logger.info({ kind: 'bot-sample-ingest-started' }, '표본 후보 원장 사본 적재 시작');
+  // 멈추기가 실패해도 HTTP는 닫는다. 열린 서버가 프로세스를 붙잡아 종료 유예를 다 쓰게 하지 않는다
   onSigterm(async () => {
-    await run.stop();
+    ready = false;
+    try {
+      await run.stop();
+    } finally {
+      await admin.close();
+    }
   });
 }
 

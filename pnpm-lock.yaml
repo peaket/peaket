@@ -1574,6 +1574,9 @@ importers:
       '@peaket/platform':
         specifier: workspace:*
         version: link:../../packages/platform
+      '@prometheus-io/client':
+        specifier: ^0.16.1
+        version: 0.16.1
       canonicalize:
         specifier: 5.1.0
         version: 5.1.0
