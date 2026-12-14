@@ -403,9 +403,48 @@ node tools/ci/roles-check.mjs
 
 판정: 중간 이상 0, 낮음 2(RV-08·09). **시험을 고정한다**(시험 커밋 `0aba99120`).
 
+## 시험 이의
+
+1. **`services/payment-svc/test/payment-schema.test.ts`의 둘이 마이그레이션 0043을 모른다(2026-12-14, 구현 담당).** 이 파일은 payment 마이그레이션의 태그·SQL 파일·스냅샷 파일 목록을 0042까지 글자로 적어 두고 정확히 같은지 본다. 계획 §3.1과 고정된 F092F ①이 요구하는 `0043_partition_maintenance_functions`을 더하면 어떤 구현이든 실패한다. 시험 담당의 '실패 확인'은 마이그레이션을 더하지 않은 트리에서 단위 시험을 돌려 이것이 보이지 않았다.
+   - 실패하는 시험: `PRF182_PRF183_기록은 0000~0027 차례이고 …`(기록 37개를 기대하는데 38개), `PRF180_migrations 폴더의 SQL과 스냅샷은 기록에 있는 것뿐이다`.
+   - 고칠 곳: `TAG_0043 = '0043_partition_maintenance_functions'`를 더하고 기록·SQL 파일 목록, 마지막 태그 단언(`known.at(-1)`), 스냅샷 목록(`0043_snapshot.json`)에 하나씩 더한다. 예외 번호(`RESERVED_ELSEWHERE`)에 43을 넣는 길은 검사가 빠지므로 쓰지 않는다.
+   - 구현 담당은 시험을 고치지 않고 이 항목을 멈췄다. 고치기 전에는 payment 단위 시험이 빨강이라 합칠 수 없다.
+
 ## 시험 결과
 
-구현 담당이 적는다.
+2026-12-14, 구현 담당. 바탕은 시험을 고정한 `e7f346523`이고 시험 파일·건너뛰기 표시·시험 설정은 고치지 않았다. 통합 시험은 서비스마다 Docker 자리(`maint-1214`)를 따로 잡아 PostgreSQL 18에서 돌렸다.
+
+| 본 것 | 명령 | 결과 |
+| --- | --- | --- |
+| F092F ①② | `node --test tools/ci/partition-functions.test.mjs` | 5/5 |
+| ③④ | `pnpm --filter @peaket/platform test test/partition-functions.test.ts` | 10/10 |
+| ⑤ | `pnpm --filter @peaket/core-svc exec vitest run test/notify-maintenance.test.ts test/migrations-journal.test.ts` | 8/8 |
+| ⑥ | `pnpm --filter @peaket/purchase-svc test test/seat-hold-partitions-wiring.test.ts test/purchase-schema.test.ts test/order-expiry.test.ts` | 159/159 |
+| ⑦~⑭ | `pnpm --filter @peaket/platform test:integration test-int/partition-functions.int.test.ts` | 28/28, 첫 실행에 통과 |
+| ⑮~⑲ 28개와 관련 통합 시험 | `pnpm --filter @peaket/<서비스>-svc test:integration test-int/partition-functions.int.test.ts test-int/migrate-hooks.int.test.ts …` | 모두 통과. 아래 표 |
+| platform의 기존 통합 시험 | `… test-int/{partition-functions,maintenance,outbox,migrations,template,relay-process,held-events}.int.test.ts` | 63/63(⑦~⑭ 28개는 두 번째 통과) |
+| 단위 시험 전체 | `pnpm --filter @peaket/<이름> test --maxWorkers=4` | platform 924(건너뜀 1), ticket 613, identity 858, ops 2,177, purchase 4,813 통과. payment 3,750 통과·**2 실패**('시험 이의' 1). core 1,601 통과·건너뜀 8, 파일 둘은 준비의 10초 시간 초과로 시작하지 못했고(다른 묶음의 시험과 겹친 때) 둘만 다시 돌려 8/8 통과 |
+| 형 검사 | `pnpm exec turbo run typecheck --filter=...@peaket/platform` | 48/48(platform에 기대는 패키지 모두) |
+| 빌드·린트 | `pnpm exec turbo run build`(서비스 여섯과 의존), `pnpm lint` | 13/13, 통과 |
+| 마이그레이션 검사 | `node tools/ci/migration-check.mjs all --base f30ca04da --squawk <고정 이미지 2.74.0을 부르는 껍데기>` | 끝 코드 0 |
+| CI 도구 시험 | `node --test tools/ci/{changes,migration-check,partition-functions,unit-isolation,f0811-runbooks}.test.mjs`, `f09-8-t3.test.mjs`, `tools/local/demo-db-roles.test.mjs` | 모두 통과 |
+| 장부·문서 | `node tools/ci/ledger.mjs --batch F-09-2 --require`, `python tools/doc-check/check_all.py` | 통과(미검증 0), 오류 0 |
+
+| 서비스 | F092F | 함께 돌린 파일(모두 통과) | 합 |
+| --- | --- | --- | --- |
+| core | ⑮~⑱과 ⑲의 거절 6 | `migrate-hooks`·`notify-maintenance`·`idempotency-migration` | 16 |
+| purchase | ⑮~⑰·⑲ 6 | `migrate-hooks`·`purchase-migration`·`relay-app` | 109 |
+| identity | 4 | `migrate-hooks`·`staff-assignment-maintenance` | 16 |
+| ops | 4 | `migrate-hooks`·`alert-record-retention`·`appeal-account-purge`·`settings-outbox-relay` | 19 |
+| payment | 4 | `migrate-hooks`·`payment-retention`·`payment-grpc` | 107 |
+| ticket | 4 | `migrate-hooks`·`f0511-relay` | 14 |
+
+**구현에서 정한 것(계획에 없던 세부)**
+
+- 함수 부르기와 결과 옮기기는 새 파일 `packages/platform/src/partition-functions.ts`에 두었다. 일 파티션과 월 파티션이 같은 코드를 쓴다. `DropResult`도 여기로 옮겼고 패키지 바깥에서 가져오는 이름은 그대로다. 실패 목록을 글로 적는 `describeDropFailures`를 패키지 밖에 내놓아 core의 발송 기록 지우기가 함께 쓴다.
+- `errors`의 값은 SQLSTATE이고, DB 오류가 아니면 그 오류의 코드(`ECONNRESET` 등), 코드가 없으면 `UNKNOWN`이다.
+- Drizzle 스냅샷은 표가 그대로라 앞 것을 복사하고 ID만 새로 달았다(payment `0043`, purchase `0050`). core·identity는 얼마 전부터 스냅샷을 두지 않아 더하지 않았다.
+- core 저널은 `idx` 82, `when` 1796000000028이다(다른 묶음의 0081은 1796000000027). 공용 실행기는 번호가 아니라 저널·파일 이름의 차례만 보므로 빈 번호(core 0081, ops 0065~0067)가 있어도 새 DB에서 막히지 않는다. 먼저 적용된 DB에 빈 번호가 뒤늦게 들어오면 `OUT_OF_ORDER`로 멈추는 것은 §8 그대로다.
 
 ## 담당 표
 
@@ -418,3 +457,4 @@ node tools/ci/roles-check.mjs
 | review | f092-maintenance-functions-review | claude-opus-5-5 | 2026-12-14T15:18:16+09:00 | 2026-12-14T15:26:25+09:00 |
 | test | f092-maintenance-functions-test | claude-opus-5-5 | 2026-12-14T15:28:00+09:00 | 2026-12-14T16:42:57+09:00 |
 | review | f092-maintenance-functions-review | claude-opus-5-5 | 2026-12-14T16:46:29+09:00 | 2026-12-14T16:49:05+09:00 |
+| impl | f092-maintenance-functions-impl | claude-opus-5-5 | 2026-12-14T16:52:00+09:00 | 2026-12-14T19:29:04+09:00 |
