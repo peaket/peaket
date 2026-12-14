@@ -198,7 +198,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
         .then(() => service.close())
         .then(() => controlSync?.close())
         .catch((err: unknown) => service.logger.error({ err }, 'admission-ctrl 종료 실패'))
-        .finally(() => Promise.all([redis.close(), waitRedis?.close()]))
+        .finally(() => {
+          // 리더가 쓰던 결과 파일까지 끝난 뒤다. 먼저 닫으면 게시가 끊긴다
+          resultFiles.close();
+          return Promise.all([redis.close(), waitRedis?.close()]);
+        })
         .then(() => undefined);
     })();
     return closing;
