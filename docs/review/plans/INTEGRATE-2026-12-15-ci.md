@@ -47,6 +47,16 @@
 
 RV-01을 고친 뒤의 `apps.test.mjs`는 구현 전 설정, reflow의 `cwd`만 뺀 것, partner-account-security의 `cwd`만 뺀 것, 앱 폴더를 포트 뒤에 적은 것에서 모두 실패하고, 고친 설정에서 통과한다. 줄 수 하한(RV-02)은 설정 두 파일의 이름을 찾는 것으로 바꿨다.
 
+### 고친 뒤
+
+| 확인 | 결과 |
+| --- | --- |
+| edge-flag-writer 단위 시험 | 154 통과. 새 프로세스의 첫 호출이 100ms 안팎에서 35ms로 줄었다(이 PC) |
+| `scan-tools.test.mjs`, `ci-split.test.mjs` | 46 통과(Windows라 1 건너뜀), 22 통과 |
+| `notification-deliveries-core.int.test.ts`(Docker) | 무리 c의 새 빌드 명령 뒤 2 통과 |
+| `tools/web-checks` 단위 시험, partner-account-security 브라우저 검사 | 200 통과, 1 통과(서버가 뜬다) |
+| gitleaks 8.30.1 전체 이력(`scan-tools.mjs gitleaks`) | 0건. 미끼 비밀은 찾았다 |
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -116,3 +126,4 @@ RV-01을 고친 뒤의 `apps.test.mjs`는 구현 전 설정, reflow의 `cwd`만 
 | test | integrate-2026-12-15-ci-test | claude-opus-5-5 | 2026-12-15T01:41+09:00 | 2026-12-15T01:45+09:00 |
 | review | integrate-2026-12-15-ci-review | claude-opus-5-5 | 2026-12-15T01:45+09:00 | 2026-12-15T01:49+09:00 |
 | review | integrate-2026-12-15-ci-review | claude-opus-5-5 | 2026-12-15T01:52+09:00 | 2026-12-15T01:53+09:00 |
+| impl | integrate-2026-12-15-ci-impl | claude-opus-5-5 | 2026-12-15T01:43+09:00 | 2026-12-15T01:59+09:00 |

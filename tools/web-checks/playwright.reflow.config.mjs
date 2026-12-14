@@ -13,12 +13,14 @@ const SERVER_ACTIONS_KEY = process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY || ran
 const SERVERS = ['web', 'partner', 'console'].map((name) => {
   const app = APPS.find((a) => a.name === name);
   // 이 PC에는 pnpm이 PATH에 없을 수 있어 파트너는 next 바이너리를 직접 부른다(빌드는 미리 해 둔다).
-  const { command, env } =
+  // Next.js가 next.config.ts의 상대 경로를 작업 폴더에서 찾으므로 앱 폴더(cwd)에서 띄운다.
+  const { command, env, cwd } =
     name === 'partner'
-      ? { command: `node ../../apps/partner/node_modules/next/dist/bin/next start ../../apps/partner -p ${portOf(app, 'prod')}`, env: {} }
+      ? { command: `node node_modules/next/dist/bin/next start -p ${portOf(app, 'prod')}`, env: {}, cwd: '../../apps/partner' }
       : serverCommand(app, 'prod');
   return {
     command,
+    ...(cwd ? { cwd } : {}),
     env: name === 'console' ? env : { ...env, NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: SERVER_ACTIONS_KEY },
     url: `http://127.0.0.1:${portOf(app, 'prod')}${readyPath(app, 'prod')}`,
     reuseExistingServer: !process.env.CI,
