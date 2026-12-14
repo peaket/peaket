@@ -1,0 +1,22 @@
+{
+  "name": "@peaket/edge-flag-writer",
+  "private": true,
+  "version": "0.0.0",
+  "description": "edge-flag-writer. 엣지 저장소(CloudFront KeyValueStore)의 매진 표시(sale:)와 진입 모드(mode:entry)만 쓰는 작은 AWS Lambda 함수. 판 비교·한도·만료 확인을 여기서 강제해, 부르는 서비스는 저장소 권한 없이 쓴다(BUILD_ORDER HOT-012, ADR-0234·0456).",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cloudfront-keyvaluestore": "3.1159.0",
+    "@aws-sdk/signature-v4a": "3.1138.0"
+  },
+  "devDependencies": {
+    "@peaket/config": "workspace:*",
+    "@types/node": "^24.19.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  }
+}
