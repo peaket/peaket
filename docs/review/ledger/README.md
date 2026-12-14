@@ -191,7 +191,7 @@
 - docs/features/identity.md:819: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:958: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:959: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/queue-admission.md:729: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/queue-admission.md:730: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/seat-hold.md:599: S-T30 시나리오 칸의 ①②③④이 판정 칸에 없어 세부로 세지 않는다
 - docs/frontend.md:1687: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
 - docs/frontend.md:1692: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
@@ -203,8 +203,8 @@
 - docs/security/authz-matrix.md:373: AZ-T18 ⑤가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
 - docs/security/authz-matrix.md:373: AZ-T18 ⑥가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
 - docs/security/authz-matrix.md:373: AZ-T18 ⑦가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
-- docs/verification.md:672: V-T32 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
-- docs/verification.md:679: V-T48 시나리오 칸의 ③이 판정 칸에 없어 세부로 세지 않는다
+- docs/verification.md:673: V-T32 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
+- docs/verification.md:680: V-T48 시나리오 칸의 ③이 판정 칸에 없어 세부로 세지 않는다
 
 ## 이 도구의 한계
 
