@@ -41,7 +41,8 @@ afterAll(async () => {
   if (resultDir) await rm(resultDir, { recursive: true, force: true });
 });
 
-const cmd = (key: string, args: string[]) => redis.command(args, { key, deadlineMs: 5_000 });
+// 시작 파일이 같은 프로세스에서 결과 파일 4,096개를 동기로 쓰는 동안 이 시험의 Redis 답도 밀린다. 바쁜 PC에서 수십 초라 마감을 넉넉히 준다(합격 조건이 아니다)
+const cmd = (key: string, args: string[]) => redis.command(args, { key, deadlineMs: 120_000 });
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
 async function addMembers(eventId: string, members: readonly string[]): Promise<void> {
   const k = keys.lobbyMembers(eventId);
@@ -55,14 +56,18 @@ test('Q-T6 이어 읽은 참가자는 한 명씩 읽은 참가자와 같다', as
     const e = `evt-bytes-${n}-${Date.now()}`;
     const members = Array.from({ length: n }, (_, i) => hash(`${e}-${i}`));
     await addMembers(e, members);
-    const packed = sortPacked(await store.memberBytes(e, 'lobby'));
+    const read = await store.memberBytes(e, 'lobby');
+    expect(read.size, `${n}명의 집합 크기`).toBe(Number(await cmd(keys.lobbyMembers(e), ['SCARD', keys.lobbyMembers(e)])));
+    expect(read.size).toBe(n);
+    const packed = sortPacked(read.packed);
     expect(unpackHashes(packed), `${n}명`).toEqual(sortHashes(members));
     expect(unpackHashes(packed), `${n}명`).toEqual(sortHashes(await store.members(e, 'lobby')));
     // 길이가 다른 값이 하나라도 있으면 전체를 거절한다
     await cmd(keys.lobbyMembers(e), ['SADD', keys.lobbyMembers(e), 'ab'.repeat(31)]);
     await expect(store.memberBytes(e, 'lobby'), `${n}명 + 62자`).rejects.toThrow('MEMBERHASH');
   }
-  expect((await store.memberBytes(`evt-none-${Date.now()}`, 'lobby')).byteLength).toBe(0);
+  const none = await store.memberBytes(`evt-none-${Date.now()}`, 'lobby');
+  expect([none.packed.byteLength, none.size]).toEqual([0, 0]);
 }, 120_000);
 
 test('Q-T6 루트 공시는 다시 불러도 먼저 쓴 값과 저장소 시각을 지킨다', async () => {
@@ -117,7 +122,7 @@ test('Q-T6 로비 5천 명이 라운드 전에 루트를 공시하고 결과를 
   expect(await new RedisEventSchedules(redis, systemClock).get(e)).not.toBeNull();
 
   const done = keys.batchDone(e);
-  await until(async () => cmd(done, ['HGET', done, 'pub:lobby']), (v) => v !== null, '로비 게시', { timeoutMs: 90_000, intervalMs: 100 });
+  await until(async () => cmd(done, ['HGET', done, 'pub:lobby']), (v) => v !== null, '로비 게시', { timeoutMs: 240_000, intervalMs: 100 });
   const [root, rootAt, marker] = ((await cmd(done, ['HMGET', done, 'root:lobby', 'rootAt:lobby', 'lobby'])) as unknown[]).map(String) as [string, string, string];
   expect(Number(rootAt)).toBeGreaterThanOrEqual(opensAtMs);
   expect(Number(rootAt)).toBeLessThanOrEqual(roundAtMs);
@@ -147,4 +152,7 @@ test('Q-T6 로비 5천 명이 라운드 전에 루트를 공시하고 결과를 
   expect(logged[0]!.fallback).toBeUndefined();
   const metrics = await (await fetch(`http://127.0.0.1:${managementPort}/metrics`)).text();
   expect(metrics).toMatch(/^queue_shuffle_root_disclose_seconds_count 1$/m);
-}, 180_000);
+  // 밀리초가 아니라 초로 넣는다
+  const sum = Number(/^queue_shuffle_root_disclose_seconds_sum (\S+)$/m.exec(metrics)?.[1]);
+  expect(sum).toBeCloseTo((Number(rootAt) - opensAtMs) / 1_000, 6);
+}, 360_000);

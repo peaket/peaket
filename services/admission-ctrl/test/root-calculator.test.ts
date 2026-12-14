@@ -2,19 +2,31 @@
 // 스레드는 진짜로 띄운다. 감싼 Worker는 몇 개를 어떤 값으로 띄웠고 끝났는지만 본다(계산은 그대로다).
 // 4,096명 이상이면 16,384명씩 잘라 최대 4개 스레드가 세고, 스레드가 실패하거나 5초를 넘기면 주 스레드가 처음부터 센다.
 import { createHash } from 'node:crypto';
-import { availableParallelism } from 'node:os';
-import type { Worker, WorkerOptions } from 'node:worker_threads';
+import { BroadcastChannel, type Worker, type WorkerOptions } from 'node:worker_threads';
 import { merkleRoot } from '@peaket/shuffle';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ThreadRootCalculator } from '../src/modules/batch/index.js';
 
 const spawned = vi.hoisted(() => [] as { worker: Worker; options: WorkerOptions | undefined }[]);
+/** 스레드들이 보낸 답을 온 차례대로 적는다(계산기가 받기 바로 앞) */
+const replies = vi.hoisted(() => ({ seen: [] as unknown[], onReply: undefined as (() => void) | undefined }));
+/** 이 서버에서 쓸 수 있는 코어 수. 실행하는 PC와 CI 서버의 코어 수에 기대지 않게 정해 둔다 */
+const cores = vi.hoisted(() => ({ n: 16 }));
+vi.mock(import('node:os'), async (importOriginal) => {
+  const real = await importOriginal();
+  const availableParallelism = (): number => cores.n;
+  return { ...real, availableParallelism, default: { ...real.default, availableParallelism } };
+});
 vi.mock(import('node:worker_threads'), async (importOriginal) => {
   const real = await importOriginal();
   class SeenWorker extends real.Worker {
     constructor(filename: string | URL, options?: WorkerOptions) {
       super(filename, options);
       spawned.push({ worker: this, options });
+      this.on('message', (m) => {
+        replies.seen.push(m);
+        replies.onReply?.();
+      });
     }
   }
   return { ...real, Worker: SeenWorker, default: { ...real.default, Worker: SeenWorker } };
@@ -40,6 +52,9 @@ afterEach(async () => {
   vi.useRealTimers();
   await Promise.all(spawned.map((s) => s.worker.terminate()));
   spawned.length = 0;
+  replies.seen.length = 0;
+  replies.onReply = undefined;
+  cores.n = 16;
 });
 
 /** reference/shuffle.py의 mth()로 센 루트(packages/shuffle/test/packed.test.ts와 같은 목록) */
@@ -53,9 +68,8 @@ const REFERENCE_ROOTS: Record<number, string> = {
 };
 
 test('Q-T6 작업 스레드로 나눠 센 루트는 한 번에 센 루트와 같다', SLOW, async () => {
-  const spare = Math.max(1, availableParallelism() - 1);
-  // [인원, 조각 수]. 4,096명 미만은 스레드를 띄우지 않는다. 다섯 조각이어도 스레드는 최대 4개다
-  for (const [n, pieces] of [[4_095, 0], [4_096, 1], [16_384, 1], [16_385, 2], [40_000, 3], [81_920, 5]] as const) {
+  // [인원, 스레드 수]. 코어가 넉넉할 때(16개): 4,096명 미만은 스레드를 띄우지 않고, 조각(16,384명)마다 하나, 다섯 조각이어도 최대 4개다
+  for (const [n, threads] of [[4_095, 0], [4_096, 1], [16_384, 1], [16_385, 2], [40_000, 3], [81_920, 4]] as const) {
     spawned.length = 0;
     const { packed, leaves } = sortedMembers(n);
     const before = Buffer.from(packed).toString('base64');
@@ -63,12 +77,60 @@ test('Q-T6 작업 스레드로 나눠 센 루트는 한 번에 센 루트와 같
     expect(got.root.toString('hex'), `${n}명`).toBe(REFERENCE_ROOTS[n]);
     expect(got.root.toString('hex'), `${n}명`).toBe(rootOf(leaves));
     expect(got.fallback, `${n}명`).toBeUndefined();
-    expect(got.threads, `${n}명의 스레드 수`).toBe(Math.min(4, spare, pieces));
+    expect(got.threads, `${n}명의 스레드 수`).toBe(threads);
     expect(spawned, `${n}명이 띄운 스레드`).toHaveLength(got.threads);
     expect(Buffer.from(packed).toString('base64') === before, `${n}명: 입력을 바꾸지 않는다`).toBe(true);
     // 스레드에 환경 값과 실행 인자(추적 초기화)를 넘기지 않는다
     for (const s of spawned) expect(s.options).toMatchObject({ env: {}, execArgv: [] });
     await allEnded();
+  }
+});
+
+test('Q-T6 스레드는 주 스레드 몫으로 코어 하나를 남기고 적어도 하나다', SLOW, async () => {
+  const { packed } = sortedMembers(81_920);
+  for (const [available, threads] of [[1, 1], [2, 1], [3, 2], [4, 3], [5, 4], [64, 4]] as const) {
+    cores.n = available;
+    spawned.length = 0;
+    const got = await new ThreadRootCalculator({ timeoutMs: PATIENT_MS }).root(packed);
+    expect([got.threads, spawned.length], `코어 ${available}개`).toEqual([threads, threads]);
+    expect(got.root.toString('hex'), `코어 ${available}개`).toBe(REFERENCE_ROOTS[81_920]);
+    await allEnded();
+  }
+});
+
+/** 앞 40,000명 목록의 첫 조각(16,384명)의 루트(reference/shuffle.py의 mth()). fixtures/thread-first-piece-last.mjs도 같은 값을 쓴다 */
+const FIRST_PIECE = '25c45a1d22ee2ec6dc1df0ad03794718d8e0764a07c4bf87dee9a1f44862691e';
+/** 답 안의 32바이트 값(메시지 모양은 정하지 않는다) */
+const digestsIn = (v: unknown): string[] =>
+  v instanceof Uint8Array ? (v.byteLength === 32 ? [Buffer.from(v).toString('hex')] : []) : v && typeof v === 'object' ? Object.values(v).flatMap(digestsIn) : [];
+
+test('Q-T6 첫 조각의 답이 가장 늦게 와도 루트는 조각 차례로 합친다', SLOW, async () => {
+  // 시험용 스레드는 첫 조각의 답을 쥐고 알린 뒤(holding) 신호(release)를 받고서 보낸다. 신호는 쥐었고 다른 두 조각의 답이 모두 온 뒤에 낸다(시간에 기대지 않는다)
+  const { packed } = sortedMembers(40_000);
+  const signal = new BroadcastChannel('peaket-root-first-piece');
+  let holding = false;
+  const releaseWhenLast = () => {
+    if (holding && replies.seen.flatMap(digestsIn).length === 2) signal.postMessage('release');
+  };
+  replies.onReply = releaseWhenLast;
+  signal.onmessage = () => {
+    holding = true;
+    releaseWhenLast();
+  };
+  try {
+    for (const maxThreads of [2, 4]) {
+      replies.seen.length = 0;
+      holding = false;
+      const got = await new ThreadRootCalculator({ threadUrl: fixture('thread-first-piece-last.mjs'), maxThreads, timeoutMs: PATIENT_MS }).root(packed);
+      const order = replies.seen.flatMap(digestsIn);
+      expect(order, `스레드 ${maxThreads}개: 답 셋`).toHaveLength(3);
+      expect(order[2], `스레드 ${maxThreads}개: 첫 조각이 마지막에 왔다`).toBe(FIRST_PIECE);
+      expect(got.fallback, `스레드 ${maxThreads}개`).toBeUndefined();
+      expect(got.root.toString('hex'), `스레드 ${maxThreads}개`).toBe(REFERENCE_ROOTS[40_000]);
+      await allEnded();
+    }
+  } finally {
+    signal.close();
   }
 });
 
