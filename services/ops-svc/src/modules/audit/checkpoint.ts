@@ -862,30 +862,36 @@ export class DrizzleAuditChain implements AuditChain, AuditChainReader {
       case 'PAYOUT_BATCH_DONE':
       case 'PAYOUT_BATCH_FAILED':
       case 'PAYOUT_APPROVAL_REJECTED': {
+        // 앱이 실제로 읽는 공용 승인 표와 견준다. 지급일은 시간대로 하루가 밀리지 않게 글자로 읽는다(ADR-0465)
         const [row] = (await this.database.db.execute(sql`
-          select batch_id, pg, pg_store, payout_date, amount, statement_count, requester_id from payout_approval where id = ${id}::uuid`)).rows as {
+          select r.target_ref, d.batch_id, d.pg, d.pg_store, d.payout_date::text as payout_date, r.amount, d.statement_count, r.requested_by
+            from approval_request r join payout_batch_approval d on d.approval_id = r.id
+           where r.id = ${id}::uuid and r.kind = 'PAYOUT_BATCH'`)).rows as {
+          target_ref: string;
           batch_id: string;
           pg: string;
           pg_store: string;
           payout_date: string;
           amount: number | string;
           statement_count: number | string;
-          requester_id: string;
+          requested_by: string;
         }[];
         if (!row) return false;
         return (
+          row.target_ref === p.batchId &&
           row.batch_id === p.batchId &&
           row.pg === p.pg &&
           row.pg_store === p.pgStore &&
           row.payout_date === p.payoutDate &&
           Number(row.amount) === Number(p.amount) &&
           Number(row.statement_count) === Number(p.statementCount) &&
-          row.requester_id === p.requesterId
+          row.requested_by === p.requesterId
         );
       }
       case 'PAYOUT_PORTONE_EXECUTION': {
         const [row] = (await this.database.db.execute(sql`
-          select amount from payout_approval where batch_id = ${String(p.batchId)}::uuid limit 1`)).rows as { amount: number | string }[];
+          select r.amount from payout_batch_approval d join approval_request r on r.id = d.approval_id
+           where d.batch_id = ${String(p.batchId)}::uuid and r.kind = 'PAYOUT_BATCH' order by r.created_at, r.id limit 1`)).rows as { amount: number | string }[];
         return !row || Number(row.amount) === Number(p.amount);
       }
       case ADMIN_DATA_ACCESS_RECORD_TYPE: {
