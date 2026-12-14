@@ -1,7 +1,7 @@
-// identity-svc의 정비 일(relay 프로세스의 정비 리더가 돈다, packages/platform MaintenanceRunner). 플랫폼 공용 일과 함께 넘긴다.
+// identity-svc의 정비 일(relay 프로세스의 정비 리더가 돈다, packages/platform MaintenanceRunner). Outbox 파티션 일과 함께 넘긴다(identityRelayMaintenanceTasks).
 // 탈퇴 뒤 정리와 만 14세 미만 정리 마무리(withdrawal-finish), 끝난 세션의 리프레시 토큰 해시(R-255), 쓴 재인증 토큰 기록,
 // 다른 계정 시도 기록 1년(BOT-020), 보존 전용 표의 연계정보 처리 기록 1년(docs/features/identity.md §5·§8 '탈퇴의 첫 구현', BUILD_ORDER BOT-030)
-import type { Clock, Database, MaintenanceTask } from '@peaket/platform';
+import { type Clock, type Database, type MaintenanceTask, platformMaintenanceTasks } from '@peaket/platform';
 import { AdminAccountStoreForMaintenance, DEFAULT_ADMIN_AUTH_CONFIG } from './modules/admin/index.js';
 import { ACCOUNT_HOLD_CLOSED_KEEP_MS, BackfillContactRefs, CloseInvRefBridge, DrizzleSessionStore, DrizzleStaffAssignmentStore, FinishWithdrawals, InvRefKeyRing, PurgeIncompleteSignups, RotateContactRefs } from './modules/session/index.js';
 import { DrizzleVerificationStore, VerificationEraser } from './modules/verification/index.js';
@@ -84,5 +84,27 @@ export function identityMaintenanceTasks(database: Database, clock: Clock, invRe
     ...(bridges
       ? [{ name: 'inv-ref-bridge-close', when: 'daily' as const, run: async () => { const r = await new CloseInvRefBridge(sessions, bridges, clock).run(); return (r.device?.cleared ?? 0) + (r.device?.removed ?? 0) + (r.contact?.cleared ?? 0); } }]
       : []),
+  ];
+}
+
+export interface IdentityRelayMaintenanceOptions {
+  /** 정비 역할 연결(PEAKET_MAINTENANCE_DATABASE_URL): Outbox 일 파티션 일 둘만 쓴다 */
+  maintenanceDatabase: Database;
+  /** 서비스 역할 연결(PEAKET_DATABASE_URL): identity의 자기 정비 일 전부가 쓴다 */
+  serviceDatabase: Database;
+  clock: Clock;
+  invRefs?: InvRefKeyRing;
+  bridges?: ReturnType<typeof InvRefKeyRing.bridgesFromEnv>;
+  knownSourceWindowMs?: number;
+}
+
+/**
+ * 릴레이 정비 리더의 일 목록(docs/data.md §2 '정비 역할이 도는 일과 권한'). identity의 일은 계정 상태와 개인정보 칸을 고치므로
+ * 정비 역할에 그 권한을 또 주지 않고 서비스 역할로 돈다. 공용 멱등 기록·보류 사건·통계 스냅샷은 identity DB에 표가 없어 넣지 않는다.
+ */
+export function identityRelayMaintenanceTasks(o: IdentityRelayMaintenanceOptions): MaintenanceTask[] {
+  return [
+    ...platformMaintenanceTasks(o.maintenanceDatabase, o.clock).filter((task) => task.name.startsWith('outbox-partitions-')),
+    ...identityMaintenanceTasks(o.serviceDatabase, o.clock, o.invRefs, o.bridges, o.knownSourceWindowMs),
   ];
 }
