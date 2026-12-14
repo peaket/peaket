@@ -21,10 +21,14 @@ GRANT MAINTAIN ON "production" TO "core_maintenance";
 GRANT MAINTAIN ON "event" TO "core_maintenance";
 GRANT MAINTAIN ON "review" TO "core_maintenance";
 GRANT MAINTAIN ON "search_document" TO "core_maintenance";
--- 멱등 기록 idempotency_record는 정비 역할에 권한을 주지 않는다: 행 보안 표라 정비 연결은 표 소유자로 지운다(ADR-0337 결정 3, AZ-T17 ⑧).
+-- 정비 시간에 보관 기간이 지난 멱등 기록을 지운다(플랫폼 deleteExpiredIdempotencyRecords가 읽는 칸만 읽기). 행 보안 표라 24시간 지난 행만
+-- 보이고 지워진다(정책은 마이그레이션 0083, ADR-0337 결정 3 보충, AZ-T17 ⑧). request_hash·result_ref·tenant_id는 읽지 못한다.
+GRANT SELECT ("account_ref", "operation", "idempotency_key", "created_at"), DELETE ON "idempotency_record" TO "core_maintenance";
 -- 다시 처리한 보류 행을 정비 시간에 지운다(docs/data.md §4의 15 'DB 권한'). 0022가 준 것과 같다.
 GRANT SELECT ("reprocessed_at") ON "held_event" TO "core_maintenance";
 GRANT DELETE ON "held_event" TO "core_maintenance";
+-- 통계 스냅샷은 하루 한 번 넣고 90일 지난 행을 지운다(docs/data.md §2 '정비 역할이 도는 일과 권한'). 읽는 칸은 찍은 시각뿐이다.
+GRANT SELECT ("taken_at"), INSERT, DELETE ON "stat_snapshot" TO "core_maintenance";
 
 -- 부푼 인덱스 확인용 pgstattuple은 슈퍼유저만 설치할 수 있고 함수의 실행 권한도 슈퍼유저만 줄 수 있다.
 -- 권한이 없으면(42501) 이 둘만 건너뛰고 알림을 남긴다. 다른 오류는 잡지 않는다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
