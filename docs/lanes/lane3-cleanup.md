@@ -23,6 +23,9 @@
 - BAT-195(BOT-065): `RESTORE`에 바이트 인자를 넘기려고 `HotRedis` 인자 형을 trust-svc 어댑터 안에서만 넓혔다(`packages/platform/src/redis.ts` 형을 넓힐 후보). 운영 ElastiCache에서 `DUMP`·`RESTORE`를 쓸 수 있는지는 배포 단계에서 본다
 - BAT-195(BOT-065): 조사 적재 `inv-ingest`가 그림자 판정 기록(`shadow` true, `pairedEventKey`)을 어떻게 싣는지 docs/streaming.md §6.4 조사 적재 표에 없다(그 작업자를 만드는 단계에서 정한다)
 - BAT-195(BOT-065) 측정 몫: 그림자 판이 켜진 판정의 지연(p99)과 키 회전 이음 기간 판정의 지연을 측정 창에서 잰다. 핫패스의 기존 Lua 여섯은 바뀌지 않아 `loadtest/micro/lua-compare.mjs`(좌석 Lua 전용)는 돌리지 않았다
+- HOT-012 구현 리뷰 IR-03(낮음): `mode:entry` 값에는 판이 없어, 부른 쪽이 포기한 켬이 늦게 돌면 뒤의 끔을 덮어 진입 Degraded가 만료(길면 24시간)까지 켜진다. 지금은 부르는 코드가 없다. 명령 6의 실제 어댑터(F-02-6의 T4)를 만들 때 쓴 값을 다시 확인하거나 판을 둔다(`services/edge-flag-writer/src/domain/rules.ts`).
+- HOT-012 구현 리뷰 IR-04(낮음, T4 전에): `infra/modules/edge-flag-writer`의 `function_bucket` 기본값이 빈 글이라 변수를 빠뜨린 `terraform apply` 한 번이 함수·별칭·부르는 정책을 지운다. 버킷이 있으면 키도 있어야 한다는 확인과 함수·별칭의 지우기 막기를 더한다.
+- HOT-012 구현 리뷰 IR-07(낮음): 층 의존 규칙(`eslint.config.mjs`)이 `services/*/src/modules`만 봐서 `services/edge-flag-writer/src`의 `domain`·`application`·`adapters`에는 걸리지 않는다. 지금 어긴 곳은 없다.
 - HOT-011: queue-svc 통합 전체 실행 때만 시간에 기댄 묶음 시험 Q-T52③(test/batch-cases.ts)이 한 번 흔들렸다(따로 돌리면 통과). 부하가 겹쳐 시간이 밀린 것으로 보이나 원인은 확인하지 않았다.
 - BOT-044 뒤처리: 본인확인 복귀·탈퇴·로그인 수단 흐름의 손으로 쓴 fetch도 `fetchOnce`(시간 한도, 쓰지 않는 본문 버리기)로 바꾼다(docs/frontend.md §4.1 'api-client 밖의 호출'의 남는 한계, apps/web features/identity-verify·account-withdraw·login-methods).
 - BOT-047 브라우저 확인: 만 14세 미만 가입 취소 화면의 [홈으로]가 d5 §5.5의 보조 버튼이 아니라 글자 링크다(HOT-323부터, apps/web signup-consent)
