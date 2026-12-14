@@ -57,12 +57,37 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 | 자기 출처의 다른 주소(브라우저) | `app://` + 경로 틀, 모르면 `app:///(unknown)` |
 | 이미 바꾼 `app:///…` | 조각마다 `[이름]`이나 숫자 없는 소문자·`-`면 그대로, 아니면 `app:///(unknown)` |
 | 그 밖의 `http(s)`(바깥 주소, 수집기가 본 화면 주소) | `<출처>/(path)`. 로그인 정보는 출처에 넣지 않는다 |
+| 스킴 없는 `//호스트/…` | `https:`를 붙여 위 줄들을 그대로 건다. 호스트에 점이 없고 `localhost`도 아니면 `app:///(other)` |
 | `blob:`·`data:`·확장 프로그램·그 밖·해석 실패 | `app:///(other)` |
 
-- **글 규칙**(`cleanEventText`): 4,096자 [가정]로 자른 뒤 ① 글 속 `스킴://…`을 위 주소 규칙으로(끝의 괄호·마침표는 글로 돌린다) ② 글 첫머리나 빈칸·따옴표·괄호·`=`·`,`·`:` 뒤에 `/`로 시작하는 상대 주소는 쿼리·조각을 떼고, 정적 파일 규칙에 맞지 않으면 경로를 조각마다 본다. 빈 조각, 이미 바꾼 `[이름]`, `v1` 같은 판, 밑줄로 시작하는 짧은 낱말(`_t`), 영문자를 `-`·`_`로 이은 낱말(이은 낱말마다 20자 미만)만 남기고 나머지(숫자, 한글·퍼센트 부호, 긴 글)는 `[id]`로 바꾼다. 끝의 마침표·쌍점·물음표는 글로 돌린다 ③ UUID와 ULID는 `[ID]`, `eyJ…`로 시작하는 세 토막 토큰은 `[REDACTED]` ④ 마지막에 `maskPiiText`. `pii-patterns.json`은 로그 수집기 설정의 원천이라 고치지 않는다.
+- **글 규칙**(`cleanEventText`): 4,096자 [가정]로 자른 뒤 ① 글 속 `스킴://…`과 스킴 없는 `//…`을 위 주소 규칙으로(끝의 괄호·마침표는 글로 돌린다. 스킴은 31자까지만 찾는다) ② 글 첫머리나 빈칸·따옴표·괄호·`=`·`,`·`:` 뒤에 `/`로 시작하는 상대 주소는 쿼리·조각을 떼고, 정적 파일 규칙에 맞지 않으면 경로를 조각마다 본다. 빈 조각, 이미 바꾼 `[이름]`, `v1` 같은 판, 밑줄로 시작하는 짧은 낱말(`_t`), 영문자를 `-`·`_`로 이은 낱말(이은 낱말마다 20자 미만)만 남기고 나머지(숫자, 한글·퍼센트 부호, 긴 글)는 `[id]`로 바꾼다. 끝의 마침표·쌍점·물음표는 글로 돌린다 ③ UUID와 ULID는 `[ID]`, `eyJ…`로 시작하는 세 토막 토큰은 `[REDACTED]` ④ `maskPiiText` ⑤ 잘렸을 때만 끝 토막을 버린다(정본 §7 '오류 수집 가림 꼴'). 새로 쓰는 정규식도 모두 길이에 비례해야 한다. `pii-patterns.json`의 이메일 꼴은 아래 '이메일 꼴'대로 고친다.
 - **같은 값**: 두 번 걸어도 결과가 같아야 한다. 브라우저가 만든 것을 수집기가 다시 만들어도 프레임·경로 틀이 바뀌지 않는다.
-- **자리**: 브라우저는 `browserBeforeSend`가 버릴 사건을 가른 뒤 부른다. `safari-web-extension:`도 버리는 출처에 더한다(SDK가 내는 꼴인데 지금 목록에 없다). 수집기는 지울 칸의 값 모으기 → `lockEvent` → `rebuildBrowserEvent` → 모은 값 지우기 차례다. `lockEvent`는 서버 사건도 쓰므로 고치지 않는다(서버 프레임은 우리 파일 경로다).
+- **자리**: 브라우저는 `browserBeforeSend`가 버릴 사건을 가른 뒤 부른다. `safari-web-extension:`도 버리는 출처에 더한다(SDK가 내는 꼴인데 지금 목록에 없다). 수집기는 지울 칸의 값 모으기 → `rebuildBrowserEvent`(여기서 모든 글이 먼저 잘린다) → `lockEvent` → 모은 값 지우기 차례다(2026-12-14 고침). `lockEvent`의 칸 거름은 그대로 두고, 글 가림만 `maskPiiText` 대신 먼저 자르는 `maskLongPiiText`로 바꾼다. 서버 오류 글도 같은 멈춤을 겪을 수 있어서다(서버 프레임은 우리 파일 경로라 손대지 않는다).
 - **상한**: 예외 6개·프레임 50개(SDK의 상한과 같다). 넘으면 둘 다 뒤쪽을 남긴다. SDK는 처음 난 원인을 앞에, 잡힌 오류와 오류가 난 줄을 맨 뒤에 둔다. 공개 입력이 큰 사건을 만들지 못하게 한다.
+
+### 이메일 꼴(2026-12-14, 시험 리뷰 RV-02)
+
+지금 꼴 `[A-Za-z0-9._%+-]+@…`은 글자마다 새로 시작해 `@`를 찾으러 끝까지 갔다 온다. 이 PC에서 `@` 없는 4,096자에 약 0.2초, 60,000자면 수십 초다. 새 꼴은 다음이고 바꿀 글은 `$1[REDACTED]`다.
+
+```
+(^|[^A-Za-z0-9._%+-])(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:[.][A-Za-z0-9-]+)*[.][A-Za-z]{2,})+
+```
+
+- **길이 한도(64자·253자)를 쓰지 않은 까닭**: 감독 안대로 `{1,64}`를 두면 빨라지지만(65,536자 0.1~0.5초), 앞부분이 100자인 주소에서 앞 36자가 남는다. 바로 앞 글자를 잡아 시작 자리를 고정하면 한도 없이도 선형이고 **남는 글자가 없다**. 카드·국내 전화 꼴이 이미 쓰는 방식이라 RE2도 받는다.
+- **끝의 `+`**: `_`·`%2C`처럼 이메일 글자로 붙은 주소들은 앞 글자가 시작 자리가 되지 못해, 묶음을 되풀이해 한 번에 잡는다. 이때 표시가 주소 수만큼이 아니라 하나가 된다. 쉼표·따옴표로 붙은 것은 지금처럼 하나씩이다.
+- **확인한 것**(자바스크립트만, Go RE2는 수집기 통합 시험 몫): 무작위 글 40만 개에서 이어진 표시를 하나로 보면 옛 꼴과 결과가 같았다. 최악 입력 11가지 65,536자에서 모두 0.1초 아래다.
+- **다른 네 꼴**: 카드·국제 전화·국내 전화는 길이가 정해져 있고, 계좌 경로는 `/`를 넘지 않는다. 65,536자 최악 입력에서 모두 0.02초 아래라 고치지 않는다.
+
+```ts
+// packages/platform/src/pii-text.ts (더하는 것)
+export const PII_TEXT_LIMIT = 4_096;
+/** 자르기 → maskPiiText → 잘렸으면 끝 토막 버리기. 글이 아니면 그대로. rebuildBrowserEvent의 글 규칙도 같은 자르기·버리기를 쓴다 */
+export function maskLongPiiText<T>(value: T): T;
+```
+
+`maskPiiText`는 자르지 않는다. 경보 티켓 같은 다른 쓰는 곳은 글 전체가 필요하고, 새 꼴이면 길어도 멈추지 않는다. 수집기의 '모은 값 지우기'는 지울 값 수 × 글 길이다. 값 4,500개에 글 4KB 하나가 약 0.07초, 글 칸을 합쳐 32KB면 약 1초다. 그래서 값이 200개 [가정]를 넘는 사건은 넘기지 않고 `invalid`로 센다. 우리 SDK 설정은 지우는 칸을 아예 보내지 않으므로(값 0개) 진짜 사건은 걸리지 않는다.
+
+**모은 값 지우기에서 함께 고칠 것**(이 계획에서 찾음): 지금은 지운 자리에 넣은 `[REDACTED]`를 다음 값이 다시 찾는다. 공개 입력이 지우는 칸에 `DACT` 같은 표시의 조각을 넣으면 글이 부푼다(조각 28개로 4KB가 199KB). 지울 때는 글에 없는 글자 하나(`\u0000`, 원문의 것은 먼저 뺀다)로 바꾸고, 다 끝난 뒤 한 번에 `[REDACTED]`로 바꾼다.
 
 ### 영향
 
@@ -72,7 +97,7 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 
 ## 손댈 파일(구현)
 
-`packages/platform/src/browser-event.ts`(새), `packages/platform/src/index.ts`, `packages/platform/package.json`(하위 경로), `packages/telemetry/src/sentry.ts`, `services/telemetry-ingest/src/sentry-forward.ts`.
+`packages/platform/src/browser-event.ts`(새), `packages/platform/src/index.ts`, `packages/platform/package.json`(하위 경로), `packages/platform/src/pii-patterns.json`(이메일), `packages/platform/src/pii-text.ts`, `packages/platform/src/error-reporting.ts`(`lockEvent`의 글 가림), `packages/telemetry/src/sentry.ts`, `services/telemetry-ingest/src/sentry-forward.ts`, 그리고 생성물 `deploy/platform/observability/collector/generated/pii-masking.yaml`(`node tools/ci/collector-config.mjs --write`로만).
 
 ## 시험(이름은 `F0112U`로 시작한다)
 
@@ -91,7 +116,7 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 
 ### 틀린 구현(시험이 잡아야 하는 것)
 
-1. `filename`에서 쿼리만 떼고 경로의 ID를 남긴다(①·④). 2. 정적 파일까지 틀로 바꿔 파일 이름을 잃는다(①·③·⑥). 3. 프레임을 펼쳐 넣어 모르는 칸이 따라온다(③). 4. 브라우저만 고치고 수집기를 두거나 그 반대(④·⑤). 5. 수집기가 브라우저의 경로 틀을 `(unknown)`으로 다시 바꾼다(⑤ 새 판). 6. 글 속 주소를 두고 프레임만 고친다(②). 7. `maskPiiText`를 먼저 걸어 주소가 깨지고 쿼리가 남는다(②). 8. 경로에 `/assets/`가 들기만 하면 정적 파일로 본다(① `/events/1/assets/x.js`). 9. `sentry-lazy.ts`가 새 파일을 가져온다(`F0112L ④`).
+1. `filename`에서 쿼리만 떼고 경로의 ID를 남긴다(①·④). 2. 정적 파일까지 틀로 바꿔 파일 이름을 잃는다(①·③·⑥). 3. 프레임을 펼쳐 넣어 모르는 칸이 따라온다(③). 4. 브라우저만 고치고 수집기를 두거나 그 반대(④·⑤). 5. 수집기가 브라우저의 경로 틀을 `(unknown)`으로 다시 바꾼다(⑤ 새 판). 6. 글 속 주소를 두고 프레임만 고친다(②). 7. `maskPiiText`를 먼저 걸어 주소가 깨지고 쿼리가 남는다(②). 8. 경로에 `/assets/`가 들기만 하면 정적 파일로 본다(① `/events/1/assets/x.js`). 9. `sentry-lazy.ts`가 새 파일을 가져온다(`F0112L ④`). 10. 다 바꾼 뒤에 자른다(②의 60,000자). 11. 수집기가 `lockEvent`를 먼저 부르거나 `lockEvent`가 자르지 않는다(⑤·`F0112U ⑦`). 12. 이메일 앞부분에 길이 한도를 둬 앞 글자를 남긴다(⑦). 13. 상대 주소에서 `//`를 통째로 건너뛴다(②). 14. 지운 표시를 다시 찾아 글이 부푼다(⑤). 15. 지울 값의 수에 상한이 없다(⑤).
 
 ## 구현 뒤 확인
 
@@ -176,6 +201,34 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 
 더할 틀린 구현: 쿼리가 붙은 상대 주소만 본다, 숫자가 든 조각만 바꾼다(`/search/아이유`가 남는다), 정적 파일 이름의 숫자까지 바꾼다.
 
+## 시험 리뷰 지적에 대한 답(2026-12-14, 계획 담당)
+
+| 지적 | 답 |
+| --- | --- |
+| RV-01 | 받는다. `//호스트/…`는 `https:` 주소로 본다(감독 결정, 정본 §11) |
+| RV-02 | 받는다. 원천 꼴을 선형으로 고치고, 그래도 모든 정규식보다 먼저 자른다. 수집기는 다시 만들기를 `lockEvent` 앞에 두고, `lockEvent`도 스스로 자른다 |
+| RV-03 | 시험에 넣는다. 규칙은 이미 있다(꼴이 다른 값은 버린다) |
+| RV-04 | 받는다. 잘렸을 때만 끝 토막과 그 앞의 이어진 숫자를 버린다(정본 §7). 먼저 가린 뒤에 버려야 한다. 빈칸 없는 긴 글에서는 버린 자리에 온전한 주소가 걸릴 수 있기 때문이다 |
+
+**시험 담당이 더하거나 고칠 것**
+
+| 자리 | 단언 |
+| --- | --- |
+| `F0112U ②` 글 표 | `이동 실패 //www.peaket.example/events/evt-lumen-1025?token=T` → 브라우저 `이동 실패 app:///events/[id]`, 수집기 `이동 실패 https://www.peaket.example/(path)` · `실패://www.peaket.example/events/evt-lumen-1025` → `실패:` 뒤가 위와 같음 · `//www.peaket.example/assets/a.js?token=T` → `https://www.peaket.example/assets/a.js` · `//evt-lumen-1025/x` → `app:///(other)` · `{"url":"/events/evt-lumen-1025"}` → `{"url":"/events/[id]"}` · `(/events/evt-lumen-1025)` → `(/events/[id])` · `/assets/a.js?token=T` → `/assets/a.js` |
+| `F0112U ①` 주소 표 | `//www.peaket.example/events/evt-lumen-1025?token=T`와 `//u:p@host.example/x`를 더한다(위와 같은 규칙) |
+| `F0112U ②` 자르기 | 4,096자는 그대로 4,096자, 빈칸 없는 4,097자는 3,840자(지금의 4,096 기대를 고친다). 빈칸 뒤의 이메일·`010-5555-0199`·`4111 1111 1111 1111`이 4,096자 자리에 걸리게 자리를 하나씩 옮겨 가며, 어느 자리에서도 값의 앞 4글자가 끝에 남지 않는다. 빈칸 없이 이메일이 3,840자 자리에 걸려도 남지 않는다 |
+| `F0112U ②` 시간 | `cleanEventText`에 60,000자를 넣어 5초 안에 끝난다. 입력은 `a` 되풀이, `x@`+`a`, `x@`+`1.`, `/` 되풀이, `//` 되풀이, `/a` 되풀이, `https://` 되풀이, `eyJ` 되풀이, 16진 되풀이 |
+| `F0112U ③` | RV-03 그대로: 잎 칸(수·참거짓 포함)을 모두 `PAGE`·`[PAGE]`·`{ a: PAGE }`로 바꾼 셋과, 객체 꼴 `message`에서 던지지 않고 `expectNoSecrets`를 지난다 |
+| `F0112U ⑤` | 봉투 상한에 가까운 사건 둘이 5초 안에 `forwarded`다: `message`에 `a` 60,000자 / 예외 글에 같은 글. 지우는 칸(`extra`)의 서로 다른 값이 200개면 `forwarded`, 201개면 `invalid`이고 네트워크 호출 0이다. `extra`에 `[REDACTED]`의 4글자 이상 조각 28개와 `abcd`, `message`에 `abcd` 되풀이 4,000자를 넣으면 나간 `message`가 12,000자 이하이고 `abcd`가 없다. 요청이 멈추지 않는지 `ingest-app.test.ts`에서 같은 본문을 넣어 204도 본다 |
+| `F0112U ⑦`(새) `packages/platform/test/pii-text.test.ts` | ⓐ 앞부분 100자·300자 이메일에서 남는 글자가 없다 ⓑ `a@b.kr_c@d.kr_e@f.kr`, `a@b.kr%2Cc@d.kr%2Ce@f.kr`에 원문이 없다 ⓒ 꼴 다섯 각각의 최악 입력 60,000자가 5초 안에 끝난다(이메일: `a` 되풀이, `x@`+`a`, `x@`+`1.`, `a@b.`, `a@b.kr_` / 나머지: `1234-`, `1`, `+1`, `010-`, `/bank-accounts/` 되풀이와 그 뒤의 긴 글) ⓓ 길이를 두 배로 늘려도 네 배가 되지 않는다 |
+| `packages/platform/test/error-reporting.test.ts` | `F0112U ⑦` `lockEvent`에 60,000자 글(오류 글·`message`·지문)을 넣어 5초 안에 끝나고 4,096자 이하다. 짧은 글은 지금 결과와 같다 |
+| 수집기 통합 `packages/platform/test-int/collector-masking.int.test.ts`(Docker) | `V-T49 ③-9`·`③-10`의 입력에 긴 앞부분 이메일과 붙은 이메일 셋을 더해, 실제 수집기(RE2)와 `maskPiiText`의 결과가 같은지 본다 |
+| 생성물 | `node tools/ci/collector-config.mjs`와 `tools/ci/collector-config.test.mjs`가 그대로 통과한다(고칠 시험 없음) |
+
+**ⓓ를 흔들리지 않게 보는 법**: 길이 8,192와 16,384로 세 번씩 재어 가장 짧은 값을 쓰고, `긴 쪽 ≤ 짧은 쪽 × 3 + 50ms`를 본다. 선형이면 둘 다 몇 ms라 50ms 여유 안이고, 옛 꼴은 약 0.6초와 2.3초라 3배를 넘는다. 절대 시간은 5초 하나만 쓴다. 시간을 재는 시험은 한 파일 안에서 차례로 돌린다.
+
+더할 틀린 구현: 다 바꾼 뒤 자름, 수집기 차례 되돌림, `lockEvent`가 자르지 않음, 이메일 `{1,64}` 한도, 묶음 되풀이(`+`)를 뺌, 끝 토막을 가리기 전에 버림, 상대 주소 정규식의 `\/(?!\/)`.
+
 ## 시험 이의
 
 (구현 담당이 적는다. 없으면 비운다.)
@@ -213,3 +266,4 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 | plan | sentry-frame-url-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T17:54+09:00 | 2026-12-14T17:56+09:00 |
 | test | sentry-frame-url-2026-12-14-test | claude-opus-5-5 | 2026-12-14T18:00+09:00 | 2026-12-14T18:12+09:00 |
 | review | sentry-frame-url-2026-12-14-review | claude-opus-5-5 | 2026-12-14T18:17+09:00 | 2026-12-14T18:25+09:00 |
+| plan | sentry-frame-url-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T18:30+09:00 | 2026-12-14T18:33+09:00 |
