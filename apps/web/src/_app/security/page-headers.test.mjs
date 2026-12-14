@@ -253,3 +253,26 @@ test('[ASVS v5.0.0-3.4.3] demo도 local·ci처럼 모의 기관 출처(PEAKET_TE
   assert.ok(directives(effectiveCsp('/queue/e-1/verify', origins))['form-action'].includes('http://127.0.0.1:4020'));
   for (const env of ['prod', 'staging', undefined]) assert.deepEqual(headersModule.identityAgencyOrigins({ PEAKET_ENV: env, PEAKET_TEST_VERIFICATION_URL: 'http://127.0.0.1:4020/verify' }), {}, String(env));
 });
+
+// 전체 이동 규칙(계획 docs/review/plans/FIX-demo-findings-2026-12-14.md §2 D1·§4 T2). 값은 경로 표 ROUTES 한 곳에서 나온다
+const byPattern = (a, b) => (a.pattern < b.pattern ? -1 : a.pattern > b.pattern ? 1 : 0);
+
+test('[ASVS v5.0.0-3.4.3] FIX-demo-findings T2 ① 전체 이동 규칙은 그 묶음의 변형 있는 화면과 하나도 빠짐없이 같고 두 묶음이 섞이지 않는다', () => {
+  for (const group of ['cached', 'request']) {
+    const want = ROUTES.filter((r) => r.group === group && r.kind === 'page' && r.variants?.length).map((r) => ({ pattern: r.pattern, needs: [...r.variants] }));
+    assert.ok(want.length > 0, `${group}: 변형 있는 화면이 하나도 없다`);
+    const got = headersModule.navigationRules(group).map((r) => ({ pattern: r.pattern, needs: [...r.needs] }));
+    assert.deepEqual(got.sort(byPattern), want.sort(byPattern), group);
+  }
+  // 정본 글 상자의 '+' 줄이 가리키는 화면(docs/frontend.md §5.14.1)
+  const needs = (group, pattern) => headersModule.navigationRules(group).find((r) => r.pattern === pattern)?.needs;
+  assert.deepEqual(needs('cached', '/events/[id]'), ['humanCheck', 'identityForm']);
+  assert.deepEqual(needs('request', '/login'), ['socialLogin']);
+  assert.equal(needs('cached', '/login'), undefined);
+  assert.equal(needs('request', '/events/[id]'), undefined);
+});
+
+test('[ASVS v5.0.0-3.4.3] FIX-demo-findings T2 ② 화면마다 그 묶음 규칙으로 고른 권한이 경로 표의 변형과 같다(변형 없는 화면이 동적 틀에 잘못 걸리지 않는다)', async () => {
+  const { needsOf } = await import('../../shared/lib/document-navigation.ts');
+  for (const r of ROUTES.filter((x) => x.kind === 'page')) assert.deepEqual([...needsOf(sample(r.pattern), headersModule.navigationRules(r.group))], r.variants ?? [], `${r.group} ${r.pattern}`);
+});

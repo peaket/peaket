@@ -293,3 +293,151 @@ test('H3 S-T23 멈춘 홀드는 시간이 지나도 만료로 끝내지 않고 �
   assert.equal(saved.cleared, 0);
   assert.equal(b.held().frozen, true);
 });
+
+// 자동 배정 공연의 희망 조건(docs/design/d5-screen-blueprint.md §5.10 ⑦, 계획 docs/review/plans/FIX-demo-findings-2026-12-14.md §2 D3·§4 T5). 오류 이름은 openapi createEventHold에서 가져왔다
+const wish = (over = {}) => ({ firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false, ...over });
+/** 구독자가 알림을 받을 때마다 읽은 자동 배정 실패 값(화면이 보는 값) */
+function watchFailure(b) {
+  const seen = [];
+  b.subscribe(() => seen.push(b.autoFailure()));
+  return seen;
+}
+
+test('FIX-demo-findings T5 ⑤ 저장한 희망 조건이 없으면 홀드를 보내지 않고 choose이고, 고른 뒤 요청 하나로 홀드한다', async () => {
+  const { b, log, saved } = harness(async () => hold());
+  const seen = watchFailure(b);
+  await b.autoHold(null);
+  assert.equal(log.length, 0);
+  assert.equal(b.autoFailure(), 'choose');
+  assert.equal(seen.at(-1), 'choose', '화면이 알림을 받고 choose를 읽는다');
+  assert.equal(b.actor.getSnapshot().value, 'selecting');
+
+  await b.autoHold(wish());
+  assert.deepEqual(log.map((x) => x.op), ['createEventHold']);
+  assert.deepEqual(log[0].o.body, { auto: wish(), clientEphemeralPublicKey: 'k' });
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.equal(b.held().holdId, 'h1');
+  assert.equal(saved.saved.holdId, 'h1');
+  assert.equal(b.autoFailure(), null);
+});
+
+test('FIX-demo-findings T5 ⑥ 서버가 400·422로 거절하면 wish-error, 409면 no-match이고 고르기로 돌아온다', async () => {
+  for (const [status, type, want] of [
+    [400, 'auto-condition-invalid', 'wish-error'],
+    [422, 'invalid-auto-condition', 'wish-error'],
+    [422, 'purchase-limit-exceeded', 'wish-error'],
+    [409, 'manual-selection-required', 'no-match'],
+  ]) {
+    const { b, log } = harness(async () => {
+      throw apiError(status, type);
+    });
+    await b.autoHold(wish());
+    assert.equal(log.length, 1, type);
+    assert.equal(b.autoFailure(), want, type);
+    assert.equal(b.actor.getSnapshot().value, 'selecting', type);
+  }
+});
+
+test('FIX-demo-findings T5 ⑦ 실패 뒤 다시 고르면 앞 실패를 지우고 새 멱등 키로 보낸다(같은 조건이어도)', async () => {
+  let answer;
+  const { b, log } = harness((_op) => (log.length === 1 ? Promise.reject(apiError(409, 'manual-selection-required')) : new Promise((f) => (answer = f))));
+  await b.autoHold(wish());
+  assert.equal(b.autoFailure(), 'no-match');
+  const seen = watchFailure(b);
+
+  const again = b.autoHold(wish());
+  // 응답을 기다리는 동안: 화면은 '좌석을 배정하는 중'이어야 한다
+  assert.equal(b.actor.getSnapshot().value, 'holding');
+  assert.equal(b.autoFailure(), null);
+  assert.equal(seen.at(-1), null, '화면이 알림을 받고 앞 실패가 지워진 것을 읽는다');
+  answer(hold());
+  await again;
+
+  assert.equal(log.length, 2);
+  const keys = log.map((x) => x.o.idempotencyKey);
+  for (const k of keys) assert.match(k, /^[0-9a-f-]{36}$/);
+  assert.notEqual(keys[0], keys[1]);
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.equal(b.autoFailure(), null);
+});
+
+test('FIX-demo-findings T5 ⑧ 다시 고른 요청이 다른 까닭으로 실패하면 앞 실패가 아니라 이번 까닭을 준다', async () => {
+  const { PurchaseKeyError } = await import('@peaket/api-client/purchase');
+  for (const [second, want] of [
+    [apiError(422, 'invalid-auto-condition'), 'wish-error'],
+    [new Error('network'), 'unavailable'],
+    // 서명 키를 잠시 읽지 못했다: 서버의 답이 없으므로 앞의 no-match가 남으면 안 된다
+    [new PurchaseKeyError('storage'), 'unavailable'],
+  ]) {
+    const h = harness(async () => {
+      throw h.log.length === 1 ? apiError(409, 'manual-selection-required') : second;
+    });
+    await h.b.autoHold(wish());
+    assert.equal(h.b.autoFailure(), 'no-match');
+    await h.b.autoHold(wish());
+    assert.equal(h.b.autoFailure(), want, String(second));
+    assert.equal(h.b.actor.getSnapshot().value, 'selecting');
+  }
+});
+
+test('FIX-demo-findings T5 ⑨ 홀드 요청이 가는 중에 자동 배정을 다시 불러도 요청은 하나고 상태가 바뀌지 않는다([배정 요청]을 두 번 누름)', async () => {
+  const answers = [];
+  const { b, log } = harness(() => new Promise((f) => answers.push(f)));
+  const calls = [b.autoHold(wish())];
+  for (const again of [wish(), wish({ firstTierId: 'S' }), null]) {
+    calls.push(b.autoHold(again));
+    await new Promise((f) => setImmediate(f));
+    assert.equal(log.length, 1, JSON.stringify(again));
+    assert.equal(b.actor.getSnapshot().value, 'holding');
+    assert.equal(b.autoFailure(), null);
+  }
+  for (const f of answers) f(hold());
+  await Promise.all(calls);
+  assert.equal(log.length, 1);
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.equal(b.held().holdId, 'h1');
+  assert.equal(b.autoFailure(), null);
+});
+
+test('FIX-demo-findings T5 ⑩ 이미 잡은 뒤에는(배정·새로고침 복원) 자동 배정을 불러도 요청이 늘지 않고 그 홀드 그대로다', async () => {
+  for (const [how, take] of [
+    ['배정', (b) => b.autoHold(wish())],
+    ['복원', (b) => b.restore()],
+  ]) {
+    const { b, log, saved } = harness(async () => hold({ holdId: `h${log.length}` }));
+    await take(b);
+    assert.equal(b.actor.getSnapshot().value, 'held', how);
+    for (const again of [wish(), null]) {
+      await b.autoHold(again);
+      assert.equal(log.length, 1, `${how}: ${JSON.stringify(again)}`);
+      assert.equal(b.actor.getSnapshot().value, 'held', how);
+      assert.equal(b.held().holdId, 'h1', how);
+      assert.equal(saved.saved.holdId, 'h1', how);
+      assert.equal(b.autoFailure(), null, how);
+    }
+  }
+});
+
+test('FIX-demo-findings T5 ⑪ 판매 일시정지·종료와 세션 끝에서는 자동 배정을 불러도 요청을 보내지 않고 상태를 바꾸지 않는다(고르는 중에만 보낸다)', async () => {
+  for (const [status, type, state] of [
+    [423, 'sale-paused', 'paused'],
+    [410, 'sale-ended', 'saleEnded'],
+    [401, 'purchase-session-ended', 'ended'],
+  ]) {
+    const { b, log, saved } = harness(async () => {
+      if (log.length === 1) throw apiError(status, type);
+      return hold();
+    });
+    await b.autoHold(wish());
+    assert.equal(b.actor.getSnapshot().value, state);
+    const failure = b.autoFailure();
+    for (const again of [wish(), null]) {
+      await b.autoHold(again);
+      assert.equal(log.length, 1, `${state}: ${JSON.stringify(again)}`);
+      assert.equal(b.actor.getSnapshot().value, state);
+      assert.equal(b.autoFailure(), failure, state);
+      assert.equal(b.held(), null, state);
+      assert.equal(saved.saved, undefined, state);
+    }
+  }
+});

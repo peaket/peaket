@@ -83,8 +83,45 @@
 - T6에는 검색 자동완성 → 상세 → 본인확인과, 상세 → 홈 → 새로고침 → 뒤로 가기도 넣는다(RV-07).
 - 이웃: 웹·파트너·config 시험 전체, 타입 검사, 뿌리 lint, 문서 점검, 첫 JS 예산.
 
+## 실패 확인
+
+2026-12-14, 기준 `f30ca04da`에 시험만 더한 트리. 폴더마다 `node --test <파일>`로 돌렸다.
+
+| 시험 | 폴더와 파일 | 새 시험 | 결과와 까닭 |
+| --- | --- | --- | --- |
+| T1 ①~⑩ | `apps/web` `src/shared/lib/document-navigation.test.mjs` | 10 | 파일째 실패: `document-navigation.ts`가 없다 |
+| T2 ①② | `apps/web` `src/_app/security/page-headers.test.mjs` | 2 | 2 실패: `navigationRules is not a function`, `document-navigation.ts`가 없다. 기존 17 통과 |
+| T3 ①~⑤ | `packages/config` `headers/headers.test.mjs` | 5 | 4 실패: `staticAssetCsp is not a function`, 정본 §5.14.1에 값이 없다. ⑤는 지금도 통과한다(`renderCsp`가 로컬 `ws://`를 계속 거절하는지 지키는 시험, RV-05). 기존 11 통과 |
+| T4 ①~④ | `apps/web` `server/static-asset-headers.test.mjs` | 4 | 4 실패: 설정에 `headers()`가 없다 |
+| T4 ⑤⑥ | `apps/partner` `next-config.test.mjs` | 2 | 2 실패: 위와 같다 |
+| T5 ①~④ | `apps/web` `src/_pages/seats/model/auto-wish.test.mjs` | 4 | 파일째 실패: `auto-wish.ts`가 없다 |
+| T5 ⑤~⑪ | `apps/web` `src/_pages/seats/model/hold-lifecycle.test.mjs` | 7 | 6 실패: ⑤ `choose` 대신 `wish-error`, ⑦ 다시 보내는 동안 앞의 `no-match`가 남는다, ⑧ 서명 키를 못 읽은 때 앞의 `no-match`가 남는다, ⑨ 요청이 가는 중에 다시 부르면 요청이 2번이다, ⑩ 잡은 뒤에 불러도 요청이 2번이다, ⑪ 일시정지(423)·판매 종료(410)·세션 끝에서 불러도 요청이 2번이다(RV-04). ⑥은 지금도 통과한다(400·422·409 구분은 이미 있는 동작을 지키는 시험). 기존 19 통과 |
+| T7 ①~⑥·⑫⑬ | `apps/web` `src/shared/lib/document-navigator.test.mjs` | 8 | 8 실패: `document-navigator.ts`가 없다. 시험마다 모듈을 새로 받아 기억한 문서가 섞이지 않는다 |
+| T7 ⑦~⑪·⑭ | `apps/web` `src/_app/layouts/document-navigation-wiring.test.mjs` | 6 | 6 실패: 두 레이아웃에 `<DocumentNavigation>`이 없다, `DocumentNavigation.tsx`가 없다, `AppShell.tsx`·`NotificationsLive.tsx`에 `openHref` 호출이 없다, `NotificationRows.tsx`에 `data-self-navigate`가 없다(⑭, RV-08) |
+| N-T34 ②(고침) | `apps/web` `src/_pages/notifications/model/inbox.test.mjs` | 0 | 1 실패: 원본에 `router.push(item.href)`가 있기를 보던 단언이 T7과 어긋나 `openHref(item.href, …)`로 고쳤다. 나머지 6 통과 |
+
+- 새 시험 48개 가운데 46개가 실패하고 2개(T3 ⑤, T5 ⑥)는 통과한다. 고친 기존 시험 하나(N-T34 ②)도 실패한다. 저장소 밖 임시 폴더에 만든 간단한 구현으로는 새 시험이 모두 통과했다(시험이 서로 모순되지 않는지 본 것이고, 그 구현은 지웠다).
+- 2절 '시험 담당이 물은 빈칸의 결정'에 맞춰 T3 ④(`ws://`는 localhost·127.0.0.1만), T5 ⑨⑩(겹쳐 부르기)을 더하고 T4 ③을 고쳤다(로컬 http 출처면 `ws`까지 값 전체를 본다).
+- **T3 ③이 정본에서 찾는 규칙**: `docs/frontend.md` §5.14.1 안에서 한 줄에 든 역따옴표 글 가운데 `default-src 'none'; script-src 'self'; connect-src`로 시작하는 것을 모은다. 운영 이름(`https://api.peaket.example wss://api.peaket.example`)으로 적은 웹 값이 꼭 있어야 하고, 파트너 값(`connect-src 'self'`)은 함께 적어도 된다. 다른 값이 있으면 실패한다.
+- 이 worktree는 의존 패키지의 `dist`를 만들지 않아 웹·파트너 시험 전체에는 이 묶음과 상관없는 `ERR_MODULE_NOT_FOUND` 실패가 있다(시험을 더하기 전에도 같다). 전체를 볼 때는 먼저 build한다.
+
+### T6에서 찾은 나머지의 실패 확인(D1-b·D4)
+
+앞 결함의 구현이 들어 있는 같은 트리에서 `apps/web` 폴더의 시험을 `node --test <파일>`로 돌렸다.
+
+| 시험 | 파일 | 새 시험 | 결과와 까닭 |
+| --- | --- | --- | --- |
+| T7 ⑮~⑰ | `src/shared/lib/document-navigator.test.mjs` | 3 | 3 실패: `lacksNeeds is not a function`. 앞 시험 8 통과 |
+| T7 ⑱⑲ | `src/_app/layouts/document-navigation-wiring.test.mjs` | 2 | 2 실패: `DocumentNavigation.tsx`가 `lacksNeeds`를 가져오지 않고 `popstate`를 듣지 않는다. 앞 시험 6 통과 |
+| D4 ①~③ | `src/_app/workers/worker-headers.test.mjs`(새) | 3 | 3 실패: 월렛·킬 스위치·푸시 워커 응답에 `Content-Security-Policy`가 없다(`null`). 본문과 기존 머리 단언은 그 앞에서 통과한다 |
+
+- 더한 8개는 모두 실패한다(새 시험은 합쳐 56개). 앞에서 고정한 시험의 단언은 바꾸지 않았다.
+- 저장소 밖 임시 구현으로는 8개가 모두 통과했다. 틀린 배선 다섯(직후 확인 없음 둘, 기억하기 전에 확인, 판정과 상관없이 다시 읽기, 판정을 뒤집음)은 T7 ⑱이나 ⑲가 잡았다.
+- D4는 기존 경로 시험(`pwa-config.test.mjs`, 원본을 읽음)과 달리 처리기 `GET`을 실제로 불러 응답 머리를 본다. Next.js의 `connection`·`cacheLife`만 빈 함수로 둔다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | 계획 | demo-findings-plan | claude-opus-5-5 | 2026-12-14T13:50:00+09:00 | 2026-12-14T14:06:00+09:00 |
+| 시험 | demo-findings-test | claude-opus-5-5 | 2026-12-14T14:06:32+09:00 | 2026-12-14T15:22:31+09:00 |

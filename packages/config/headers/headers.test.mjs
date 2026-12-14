@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CLOUDFRONT_CSP_MAX, CSP, CSP_ADDITIONS, CSP_VARIANTS, PAGE_HEADERS, renderCsp, staticAppHeaders, trustedTypesReportOnly } from './security-headers.mjs';
+import * as headersModule from './security-headers.mjs';
 
 const md = readFileSync(new URL('../../../docs/frontend.md', import.meta.url), 'utf8');
 const lines = md.split(/\r?\n/);
@@ -175,4 +176,49 @@ test('[ASVS v5.0.0-3.4.3] 관제 콘솔 CSP(C 묶음)가 /bot-review에도 적�
   assert.match(csp, /object-src 'none'; base-uri 'none'; frame-ancestors 'none';/);
   assert.equal(/unsafe-inline|unsafe-eval/.test(csp), false);
   assert.equal(staticAppHeaders('console', { origins: IDENTITY })['Reporting-Endpoints'], 'csp="/_t/csp"');
+});
+
+// 정적 자산(/_next/static/*)의 CSP(계획 docs/review/plans/FIX-demo-findings-2026-12-14.md §2 D2·§4 T3). Web Worker는 화면이 아니라 자기 스크립트 응답의 CSP를 따른다
+const WEB_CONNECT = ['https://api.peaket.example', 'wss://api.peaket.example'];
+const WEB_STATIC = "default-src 'none'; script-src 'self'; connect-src 'self' https://api.peaket.example wss://api.peaket.example; frame-ancestors 'none'";
+const PARTNER_STATIC = "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'";
+
+test('[ASVS v5.0.0-3.4.3] [ASVS v5.0.0-3.4.6] FIX-demo-findings T3 ① 정적 자산 CSP는 같은 출처 스크립트와 넘긴 연결 출처만 열고 unsafe-*가 없다', () => {
+  assert.equal(headersModule.staticAssetCsp(WEB_CONNECT), WEB_STATIC);
+  assert.equal(headersModule.staticAssetCsp([]), PARTNER_STATIC, '바깥 출처가 없으면 같은 출처만');
+  assert.equal(headersModule.staticAssetCsp(['http://127.0.0.1:4010']), "default-src 'none'; script-src 'self'; connect-src 'self' http://127.0.0.1:4010; frame-ancestors 'none'", '로컬 출처는 renderCsp처럼 받는다');
+  assert.doesNotMatch(headersModule.staticAssetCsp(WEB_CONNECT), /unsafe-/);
+});
+
+test('[ASVS v5.0.0-3.4.3] FIX-demo-findings T3 ② 꼴이 틀린 출처가 하나라도 있으면 만들지 않는다(renderCsp와 같은 꼴 검사)', () => {
+  // 함수가 없어서 나는 TypeError를 거절로 잘못 세지 않게 먼저 맞는 값으로 만들어 본다
+  assert.equal(headersModule.staticAssetCsp(WEB_CONNECT), WEB_STATIC);
+  for (const bad of ["https://x.example; script-src 'unsafe-inline'", 'http://evil.example', 'https://api.peaket.example/v1', 'https://*.peaket.example', 'https:', '*', "'unsafe-inline'", 'api.peaket.example', '']) {
+    assert.throws(() => headersModule.staticAssetCsp(['https://api.peaket.example', bad]), /출처/, JSON.stringify(bad));
+  }
+});
+
+test('[ASVS v5.0.0-3.4.3] FIX-demo-findings T3 ③ 정적 자산 CSP가 정본 §5.14.1의 글과 글자까지 같다', () => {
+  // 찾는 규칙: §5.14.1 안에서 한 줄에 든 역따옴표 글 가운데 "default-src 'none'; script-src 'self'; connect-src"로 시작하는 것을 모두 모은다.
+  // 정본은 출처를 운영 이름으로 적고, 소비자 웹 값이 꼭 있어야 한다. 파트너 값(바깥 출처 없음)은 함께 적어도 된다. 그 밖의 값이 있으면 실패한다.
+  // 글 상자(```text)의 묶음 G는 style-src가 있어 걸리지 않는다
+  const written = section.flatMap((l) => [...l.matchAll(/`([^`]+)`/g)].map((m) => m[1])).filter((v) => v.startsWith("default-src 'none'; script-src 'self'; connect-src"));
+  assert.ok(written.includes(WEB_STATIC), `정본 §5.14.1에 정적 자산 CSP가 없다: ${JSON.stringify(written)}`);
+  assert.deepEqual(written.filter((v) => v !== WEB_STATIC && v !== PARTNER_STATIC), [], '정본에 다른 값이 있다');
+  assert.equal(headersModule.staticAssetCsp(WEB_CONNECT), WEB_STATIC);
+});
+
+test('[ASVS v5.0.0-3.4.3] FIX-demo-findings T3 ④ 암호화하지 않은 WebSocket(ws://)은 localhost·127.0.0.1만 받고 다른 호스트는 던진다', () => {
+  for (const ok of ['ws://localhost:18930', 'ws://127.0.0.1:4010', 'ws://localhost', 'ws://127.0.0.1']) {
+    assert.equal(headersModule.staticAssetCsp([ok]), `default-src 'none'; script-src 'self'; connect-src 'self' ${ok}; frame-ancestors 'none'`);
+  }
+  for (const bad of ['ws://api.peaket.example', 'ws://localhost.evil.example', 'ws://127.0.0.1.evil.example:4010', 'ws://127.0.0.2:4010', 'ws://localhost:18930/seats', 'ws://localhost:18930; script-src *', 'ws://']) {
+    assert.throws(() => headersModule.staticAssetCsp([bad]), /출처/, bad);
+  }
+});
+
+test('[ASVS v5.0.0-3.4.3] FIX-demo-findings T3 ⑤ 화면 CSP(renderCsp)는 로컬 ws:// 출처를 계속 거절한다(staticAssetCsp에서만 받는다)', () => {
+  const nonce = 'a'.repeat(22);
+  assert.ok(renderCsp('F', { nonce, origins: { apiWs: 'wss://api.peaket.example:18441' } }).includes(' wss://api.peaket.example:18441;'));
+  for (const apiWs of ['ws://localhost:18930', 'ws://127.0.0.1:4010', 'ws://localhost']) assert.throws(() => renderCsp('F', { nonce, origins: { apiWs } }), /출처/, apiWs);
 });

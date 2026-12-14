@@ -150,7 +150,8 @@ test('N-T34 ② 읽음은 낙관적으로 바꾸고, 실패를 되돌릴 수 있
 
   const live = read('../ui/NotificationsLive.tsx');
   assert.match(live, /createNotificationRead\(item\.id\)/, '항목을 열 때 POST /v1/notifications/{id}/read를 보낸다');
-  assert.match(live, /router\.push\(item\.href\)/, '읽음이 끝나면 서버가 허용한 url로 이동한다');
+  // 이동은 openHref를 거친다(권한이 더 필요한 화면이면 문서를 새로 연다, 계획 FIX-demo-findings-2026-12-14 T7)
+  assert.match(live, /openHref\(\s*item\.href\s*,/, '읽음이 끝나면 서버가 허용한 url로 이동한다');
   assert.ok(live.includes('setItems(before.items)'), '실패하면 누르기 전 목록으로 되돌린다');
   const rows = read('../ui/NotificationRows.tsx');
   assert.ok(rows.includes('읽지 않음'), '안 읽음은 색만이 아니라 글자로도 알린다');
