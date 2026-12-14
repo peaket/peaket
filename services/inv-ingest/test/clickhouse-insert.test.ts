@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { ClickHouseHttp, type ClickHouseOptions } from '../src/clickhouse.js';
+import { loadInvConfig } from '../src/main.js';
 
 const TOKEN = 'trade.orders:0:7:7';
 
@@ -56,6 +57,19 @@ function workerClientArgs(): string {
   return new RegExp(`const ${client} = (new ClickHouseHttp\\(\\{[^}]*\\}\\))`).exec(main)?.[1] ?? '작업자 클라이언트를 만드는 자리를 찾지 못했다';
 }
 
-test('OPS-200 FIX-ch T2 시작 파일이 작업자의 클라이언트에 설정의 topology를 넘긴다(빠지면 운영이 바로 쓰기로 바뀐다)', () => {
-  expect(workerClientArgs()).toMatch(/^new ClickHouseHttp\(\{.*\btopology: c\.topology\b.*\}\)$/s);
+test('OPS-200 FIX-ch T2 ① 시작 파일이 작업자의 클라이언트에 설정의 topology를 넘긴다(빠지면 운영이 바로 쓰기로 바뀐다)', () => {
+  // 값 바로 뒤가 쉼표나 닫는 괄호여야 한다. 조건식 같은 바뀐 값은 받지 않는다(RV-02)
+  expect(workerClientArgs()).toMatch(/^new ClickHouseHttp\(\{.*\btopology: c\.topology\s*[,}].*\)$/s);
+});
+
+// 운영 배포 값에는 이 환경 변수가 없어 기본값이 쓰기 방식을 정한다(RV-01)
+test('OPS-200 FIX-ch T2 ② 환경 변수 PEAKET_INV_CLICKHOUSE_TOPOLOGY가 없으면 설정의 topology는 cluster다', () => {
+  const config = loadInvConfig({
+    PEAKET_ENV: 'prod',
+    PEAKET_KAFKA_BROKERS: 'telemetry.test:9092',
+    PEAKET_SCHEMA_REGISTRY_URL: 'http://registry.test',
+    PEAKET_INV_CLICKHOUSE_URL: 'http://clickhouse.test:8123',
+    PEAKET_INV_EVENT_DATES: '{}',
+  });
+  expect(config.topology).toBe('cluster');
 });
