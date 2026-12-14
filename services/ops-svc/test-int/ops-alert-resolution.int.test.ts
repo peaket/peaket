@@ -1,9 +1,11 @@
 // ops-svc ops_alert 해제·재개 실제 PostgreSQL 18 통합 시험(BAT-450 O-T20, R-586, 마이그레이션 0007).
+import { randomUUID } from 'node:crypto';
 import { createDatabase, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { DrizzleOpsAlertStore } from '../src/modules/alerts/adapters/db/drizzle-ops-alert-store.js';
 import { RecordOpsAlert } from '../src/modules/alerts/application/record-alert.js';
+import { OpsAlertEscalations } from '../src/modules/approvals/index.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 
 const NOW = Date.parse('2026-11-15T00:00:00.000Z');
@@ -50,5 +52,36 @@ describe('ops_alert 해제·재개 PostgreSQL [BAT-450]', () => {
     const row = (await database.pool.query('select count(*)::int as n from ops_alert where event_key = $1 and kind = $2', [EVENT, KIND])).rows[0] as { n: number };
     expect(row.n).toBe(1);
     expect(await record.resolve({ eventKey: '0190f3a1-7c2e-7a00-8000-000000000099', kind: 'nope', reason: 'r' })).toBeUndefined();
+  });
+});
+
+describe('F-06-3 NOTICE 실제 ops_alert에서 경보 맞추기', () => {
+  test('F-06-3 NOTICE J-T47 ④ O-21 openKeys는 그 종류의 열린 열쇠만 주고, sync가 실제 표에서 열고 풀고 같은 행을 다시 연다', async () => {
+    const BATCH = 'settlement_batch_unapproved' as const;
+    const store = new DrizzleOpsAlertStore(database);
+    const alerts = new OpsAlertEscalations(store);
+    const [a, b, approvalId] = [randomUUID(), randomUUID(), randomUUID()];
+    const key = (batchId: string) => `payout-batch-unapproved:${batchId}`;
+    const batch = (batchId: string) => ({ kind: BATCH, dedupeKey: key(batchId), batchId, pg: 'TOSS' as const, payoutDate: '2026-12-01', postponedPayoutDate: '2026-12-02', recipient: { kind: 'ROLE' as const, role: 'commander' as const } });
+    const rows = async () => (await database.pool.query<{ event_key: string; kind: string; severity: string; open: boolean; detail: Record<string, unknown> }>("select event_key, kind, severity, resolved_at is null as open, detail from ops_alert where source = 'ops-svc' order by event_key")).rows;
+
+    await alerts.open(batch(a));
+    await alerts.open(batch(b));
+    await alerts.open({ kind: 'APPROVAL_ESCALATED', approvalId, dedupeKey: `approval-escalated:${approvalId}`, recipient: { kind: 'ROLE', role: 'commander' } });
+    expect([...(await store.openKeys(BATCH))].sort()).toEqual([key(a), key(b)].sort());
+
+    await alerts.sync!(BATCH, [batch(b)]);
+    expect([...(await store.openKeys(BATCH))]).toEqual([key(b)]);
+    // 다른 종류와, 이 시험 밖에서 열린 다른 서비스의 경보는 그대로다
+    expect([...(await store.openKeys('APPROVAL_ESCALATED'))]).toEqual([`approval-escalated:${approvalId}`]);
+    expect([...(await store.openKeys(KIND))]).toEqual([EVENT]);
+
+    await alerts.sync!(BATCH, [batch(a), batch(b)]);
+    const after = await rows();
+    expect(after).toHaveLength(3);
+    expect(after.every((r) => r.open)).toBe(true);
+    expect(after.find((r) => r.event_key === key(a))).toMatchObject({ kind: BATCH, severity: 'SEV3', detail: { batchId: a, postponedPayoutDate: '2026-12-02' } });
+    await alerts.sync!(BATCH, []);
+    expect([...(await store.openKeys(BATCH))]).toEqual([]);
   });
 });

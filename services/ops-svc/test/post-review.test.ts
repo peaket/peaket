@@ -35,6 +35,9 @@ class CountingAlerts implements OpsAlertStore {
   resolve(input: Parameters<OpsAlertStore['resolve']>[0]): Promise<OpsAlert | undefined> {
     return this.inner.resolve(input);
   }
+  openKeys(kind: string): Promise<readonly string[]> {
+    return this.inner.openKeys(kind);
+  }
 }
 
 interface Harness {

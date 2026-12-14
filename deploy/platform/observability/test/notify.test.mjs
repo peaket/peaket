@@ -284,3 +284,29 @@ test('N-T32 ⑮ 대기열 경보는 severity·kind만 달고 지표 이름이 �
   // 파드마다 따로 세므로 5분 증가분을 더한다
   assert.match(String(dead[0].expr), /\bsum\(increase\(notify_cs_case_job_dead_total\[5m\]\)\)/, `${dead[0].alert}: sum(increase(…[5m]))`);
 });
+
+// ── F-06-3-notice: 파트너 알림(지급 연기 메일) 경보(정본 notify §11 '파트너 알림 메일이 간다', 계획 docs/review/plans/F-06-3-notice.md §2.4·§4.3) ──
+
+test('F-06-3 NOTICE N-T38 ⑤ ① 가장 오래된 파트너 알림이 3,600초를 넘은 채 5분이면 SEV3이고 풀린다', () => {
+  runGroups('N-T38 ⑤ ①');
+});
+
+test('F-06-3 NOTICE N-T38 ⑤ ② 끝내 보내지 못한 알림이 1건 이상인 채 1분이면 SEV3이고 풀린다', () => {
+  runGroups('N-T38 ⑤ ②');
+});
+
+test('F-06-3 NOTICE N-T38 ⑤ 파트너 알림 경보 둘은 SEV3이고 이름표로 묶지 않으며 런북 RB-19가 그 경보를 다룬다', () => {
+  const rules = ruleGroups().flatMap((g) => (Array.isArray(g.rules) ? g.rules : []));
+  const partner = rules.filter((r) => /notify_partner_/.test(String(r.expr ?? '')));
+  assert.deepEqual(partner.map((r) => r.alert).sort(), ['notify_partner_stuck', 'notify_partner_undelivered']);
+  const emitted = codeMetrics();
+  assert.deepEqual(['notify_partner_oldest_open_seconds', 'notify_partner_undelivered'].filter((n) => !emitted.has(n)), [], `${CORE_SRC}가 내지 않는 지표`);
+  const runbook = read(REPO, 'docs/runbooks/RB-19.md');
+  for (const r of partner) {
+    assert.deepEqual(Object.keys(r.labels ?? {}).sort(), ['kind', 'severity'], `${r.alert}: 라벨`);
+    assert.equal(r.labels.severity, 'sev3');
+    assert.doesNotMatch(String(r.expr), /\b(by|without|sum)\s*\(/, `${r.alert}: 파드마다 같은 값이라 라벨 없는 max로 읽는다`);
+    assert.match(String(r.annotations?.runbook_url ?? ''), /\/docs\/runbooks\/RB-19\.md/, `${r.alert}: runbook_url`);
+    assert.ok(runbook.includes(r.alert), `RB-19에 ${r.alert}이(가) 없다`);
+  }
+});

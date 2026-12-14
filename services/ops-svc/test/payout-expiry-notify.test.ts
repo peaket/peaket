@@ -435,7 +435,7 @@ describe('F-06-3 S1c R-T29 ④-3 PREPARED 동시 만료', () => {
     // settlement §5.1: 판매자마다 PAYOUT_POSTPONED 한 번, 운영 경보 settlement_batch_unapproved 한 번
     expect(promoterIdsOf(notifications)).toEqual(['promoter-a', 'promoter-b']);
     expect(dedupeKeysOf(notifications)).toEqual([keyOf(b.batchId, 'promoter-a'), keyOf(b.batchId, 'promoter-b')]);
-    expect(alerts).toEqual([{ approvalId: undefined, kind: 'settlement_batch_unapproved', pg: 'TOSS', payoutDate: '2026-12-01', recipient: { kind: 'ROLE', role: 'commander' } }]);
+    expect(alerts).toEqual([{ approvalId: undefined, kind: 'settlement_batch_unapproved', dedupeKey: `payout-batch-unapproved:${b.batchId}`, batchId: b.batchId, pg: 'TOSS', payoutDate: '2026-12-01', postponedPayoutDate: '2026-12-02', recipient: { kind: 'ROLE', role: 'commander' } }]);
   });
 });
 
@@ -452,7 +452,7 @@ describe('F-06-3 S1c IR-01 firstExpiry 칸이 없는 옛 payment 응답', () => 
     expect(out).toEqual({ expired: 1, failed: 0 });
     // 판매자 목록이 없으니 알림은 0(fail-closed), '처음 여부 모름'은 경보를 막지 않는다(settlement §11 settlement_batch_unapproved '1건 이상이면 알린다')
     expect(notifications).toEqual([]);
-    expect(alerts).toEqual([{ approvalId: undefined, kind: 'settlement_batch_unapproved', pg: 'TOSS', payoutDate: '2026-12-01', recipient: { kind: 'ROLE', role: 'commander' } }]);
+    expect(alerts).toEqual([{ approvalId: undefined, kind: 'settlement_batch_unapproved', dedupeKey: `payout-batch-unapproved:${b.batchId}`, batchId: b.batchId, pg: 'TOSS', payoutDate: '2026-12-01', postponedPayoutDate: '2026-12-02', recipient: { kind: 'ROLE', role: 'commander' } }]);
   });
 
   test('F-06-3 S1c IR-01 PREPARED 만료 응답에 판매자 목록만 있고 firstExpiry 칸이 없으면 판매자 알림과 운영 경보를 한 번씩 낸다', async () => {

@@ -2,12 +2,13 @@
 // main.ts를 실제로 읽어 띄우고 바깥 연결만 가짜로 바꾼다(cs-calendar-main-wiring.test.ts와 같은 방법).
 // 모듈 가짜(vi.mock)는 파일 전체에 걸리므로 지표 값 시험(payout-expiry-signals.test.ts)과 파일을 나눴다.
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { HttpPartnerNoticeNotifier, OpsAlertEscalations } from '../src/modules/approvals/index.js';
 
 interface Metric {
   readonly name: string;
   get(): Promise<unknown>;
 }
-const seen = vi.hoisted(() => ({ metrics: [] as unknown[], warnings: [] as unknown[][] }));
+const seen = vi.hoisted(() => ({ metrics: [] as unknown[], warnings: [] as unknown[][], configured: [] as Record<string, unknown>[] }));
 
 vi.mock('@peaket/platform', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@peaket/platform')>();
@@ -17,7 +18,7 @@ vi.mock('@peaket/platform', async (importOriginal) => {
     createDatabase: () => ({ db: {}, pool: {}, transaction: async () => undefined, close: async () => undefined }),
     createService: async () => ({
       metrics: { registry: { registerMetric: (m: unknown) => seen.metrics.push(m) } },
-      app: { get: () => ({ configure: () => undefined }) },
+      app: { get: () => ({ configure: (ports: Record<string, unknown>) => seen.configured.push(ports) }) },
       logger: { warn: (...a: unknown[]) => seen.warnings.push(a), error: () => undefined, info: () => undefined },
       listen: async () => undefined,
       close: async () => undefined,
@@ -56,5 +57,23 @@ describe('F-06-3 IR-02 main.ts의 만료 밀림 지표', () => {
     const before = seen.warnings.length;
     await Promise.all(metrics.map((m) => m.get()));
     expect(seen.warnings.length).toBeGreaterThan(before);
+  });
+});
+
+describe('F-06-3 NOTICE main.ts의 지급 연기 알림·경보 부품', () => {
+  test('F-06-3 NOTICE J-T47 ⑤ O-12 승인 수명주기에 실제 발송기와 관제 경보를 꽂고, 게이지 셋을 등록한다', () => {
+    // 꽂는 곳은 하나다. 나중에 다시 부르는 configure가 대역으로 되돌리지도 않는다
+    const notifiers = seen.configured.filter((p) => 'notifier' in p).map((p) => p['notifier']);
+    const alerts = seen.configured.filter((p) => 'alerts' in p).map((p) => p['alerts']);
+    expect(notifiers).toEqual([expect.any(HttpPartnerNoticeNotifier)]);
+    expect(alerts).toEqual([expect.any(OpsAlertEscalations)]);
+    const names = (seen.metrics as Metric[]).map((m) => m.name);
+    for (const name of ['ops_payout_expiry_open', 'ops_payout_expiry_open_oldest_seconds', 'settlement_batch_unapproved']) expect(names.filter((n) => n === name), name).toHaveLength(1);
+  });
+
+  test('F-06-3 NOTICE J-T47 ② O-12 core 주소 없이 뜬 main.ts의 발송기는 지급 연기를 조용히 삼키지 않고 던진다 [ASVS v5.0.0-16.5.3]', async () => {
+    const notifier = seen.configured.find((p) => 'notifier' in p)!['notifier'] as HttpPartnerNoticeNotifier;
+    const promoterId = '00000000-0000-4000-8000-0000000000aa';
+    await expect(notifier.send({ approvalId: 'b', event: 'PAYOUT_POSTPONED', recipient: { kind: 'PARTNER', promoterId }, payoutDate: '2026-12-02', dedupeKey: `payout-postponed:00000000-0000-4000-8000-0000000000bb:${promoterId}` })).rejects.toThrow();
   });
 });

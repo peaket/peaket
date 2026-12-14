@@ -68,6 +68,8 @@ export interface PlannedLedger {
   recordDeliveryFailure(batchId: string, failure: 'NOTIFY_FAILED' | 'ALERT_FAILED'): Promise<void>;
   finishDelivery(batchId: string, nowMs: number): Promise<boolean>;
   backlog(): Promise<PlannedBacklog>;
+  /** 알림을 맡은 확인 행 가운데 미룬 지급일이 오늘(KST, YYYY-MM-DD)과 같거나 뒤인 것. 다 보낸 행도 든다(F-06-3-notice 계획 §3.3) */
+  listUnapproved(todayKst: string): Promise<readonly PlannedAttempt[]>;
 }
 
 /** 계획 §2.1·§2.3이 저장소에 더하는 공개 칸 셋 */
@@ -288,12 +290,15 @@ export const noticesOf = (batchId: string, promoterIds: readonly string[], o: { 
     dedupeKey: `payout-postponed:${batchId}:${promoterId}`,
   }));
 
-/** 운영 경보 한 건. 승인 행이 없으면 approvalId를 비운다(지금 동작). toEqual은 값이 undefined인 칸과 없는 칸을 같게 본다 */
-export const alertOf = (o: { pg?: 'TOSS' | 'PORTONE'; approvalId?: string } = {}): Alert => ({
+/** 운영 경보 한 건. 중복 열쇠와 묶음 ID가 있어야 같은 지급일·결제사의 다른 묶음과 합쳐지지 않는다(F-06-3-notice, ADR-0468). 승인 행이 없으면 approvalId를 비운다(지금 동작). toEqual은 값이 undefined인 칸과 없는 칸을 같게 본다 */
+export const alertOf = (batchId: string, o: { pg?: 'TOSS' | 'PORTONE'; approvalId?: string; postponedPayoutDate?: string } = {}): Alert => ({
   ...(o.approvalId === undefined ? {} : { approvalId: o.approvalId }),
   kind: 'settlement_batch_unapproved',
+  dedupeKey: `payout-batch-unapproved:${batchId}`,
+  batchId,
   pg: o.pg ?? 'TOSS',
   payoutDate: PAYOUT_DATE,
+  postponedPayoutDate: o.postponedPayoutDate ?? POSTPONED,
   recipient: { kind: 'ROLE', role: 'commander' },
 });
 

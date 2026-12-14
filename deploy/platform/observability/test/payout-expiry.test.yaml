@@ -60,3 +60,47 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="payout_expiry_attempt_stuck",alertstate="firing",kind="cause",severity="sev3",state="undelivered"}'
             value: 1
+
+  # F-06-3-notice J-T47 ⑤(계획 docs/review/plans/F-06-3-notice.md §3.4·§4.3): settlement_batch_unapproved{pg}가 1건 이상인 채 1분이면 SEV3(settlement §11).
+  # 파드 둘이 같은 원장을 읽어 같은 값을 낸다. 0~9분 45초 0건, 10분~19분 45초 토스 2건, 20분부터 다시 0건이다. 포트원은 늘 0이다.
+  - name: 'J-T47 ⑤ ① 미룬 묶음이 1건 이상인 채 1분이면 그 결제사만 SEV3 하나로 울리고, 0이 되면 풀린다'
+    interval: 15s
+    input_series:
+      - series: 'settlement_batch_unapproved{pg="TOSS",namespace="ops",pod="ops-svc-a"}'
+        values: '0x39 2x39 0x40'
+      - series: 'settlement_batch_unapproved{pg="TOSS",namespace="ops",pod="ops-svc-b"}'
+        values: '0x39 2x39 0x40'
+      - series: 'settlement_batch_unapproved{pg="PORTONE",namespace="ops",pod="ops-svc-a"}'
+        values: '0x120'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="settlement_batch_unapproved"}'
+        eval_time: 9m30s
+        exp_samples: []
+      # 생긴 지 30초: 아직 발생(firing)이 아니다
+      - expr: 'ALERTS{alertname="settlement_batch_unapproved",alertstate="firing"}'
+        eval_time: 10m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="settlement_batch_unapproved",alertstate="firing"}'
+        eval_time: 12m
+        exp_samples:
+          - labels: 'ALERTS{alertname="settlement_batch_unapproved",alertstate="firing",kind="cause",severity="sev3",pg="TOSS"}'
+            value: 1
+      - expr: 'ALERTS{alertname="settlement_batch_unapproved"}'
+        eval_time: 21m
+        exp_samples: []
+
+  - name: 'J-T47 ⑤ ② 두 결제사가 모두 밀리면 따로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'settlement_batch_unapproved{pg="TOSS",pod="ops-svc-a"}'
+        values: '1x40'
+      - series: 'settlement_batch_unapproved{pg="PORTONE",pod="ops-svc-a"}'
+        values: '3x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="settlement_batch_unapproved",alertstate="firing"}'
+        eval_time: 3m
+        exp_samples:
+          - labels: 'ALERTS{alertname="settlement_batch_unapproved",alertstate="firing",kind="cause",severity="sev3",pg="TOSS"}'
+            value: 1
+          - labels: 'ALERTS{alertname="settlement_batch_unapproved",alertstate="firing",kind="cause",severity="sev3",pg="PORTONE"}'
+            value: 1

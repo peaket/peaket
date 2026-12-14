@@ -52,12 +52,18 @@ function alertFile() {
   return rule;
 }
 
-test('F-06-3 IR-02 J-T44 ⑦ U-22 경보 파일: 30초마다 보는 규칙 하나가 settlement §11의 900초를 넘으면 1분 뒤 SEV3이고 RB-19·관제 대시보드를 단다', () => {
+/** 이름으로 고른 규칙 하나. 묶음은 모두 30초마다 본다 */
+function ruleOf(name) {
   const groups = alertFile().spec?.groups ?? [];
-  assert.deepEqual(groups.map((g) => String(g.interval)), ['30s']);
-  const rules = groups[0].rules ?? [];
-  assert.deepEqual(rules.map((r) => r.alert), ['payout_expiry_attempt_stuck']);
-  const [rule] = rules;
+  assert.deepEqual([...new Set(groups.map((g) => String(g.interval)))], ['30s']);
+  const rules = groups.flatMap((g) => g.rules ?? []);
+  // 이 파일의 경보는 둘뿐이다(F-06-3-notice가 settlement_batch_unapproved를 더했다)
+  assert.deepEqual(rules.map((r) => r.alert).sort(), ['payout_expiry_attempt_stuck', 'settlement_batch_unapproved']);
+  return rules.find((r) => r.alert === name);
+}
+
+test('F-06-3 IR-02 J-T44 ⑦ U-22 경보 파일: 30초마다 보는 규칙이 settlement §11의 900초를 넘으면 1분 뒤 SEV3이고 RB-19·관제 대시보드를 단다', () => {
+  const rule = ruleOf('payout_expiry_attempt_stuck');
   assert.equal(String(rule.expr).replace(/\s+/g, ' ').trim(), 'max by (state) (ops_payout_expiry_open_oldest_seconds) > 900');
   assert.equal(String(rule.for), '1m');
   assert.deepEqual(rule.labels, { severity: 'sev3', kind: 'cause' });
@@ -84,4 +90,25 @@ test('F-06-3 IR-02 J-T44 ⑦ U-22 ② 901초면 1분 지속 뒤 그 state만 SEV
 
 test('F-06-3 IR-02 J-T44 ⑦ U-22 ③ state마다 따로 울리고 닫힌 쪽만 풀린다', () => {
   runGroups('J-T44 ⑦ U-22 ③');
+});
+
+test('F-06-3 NOTICE J-T47 ⑤ 경보 파일: settlement_batch_unapproved가 1건 이상인 채 1분이면 SEV3 cause이고, 이름표는 pg뿐이며 RB-19를 단다', () => {
+  const rule = ruleOf('settlement_batch_unapproved');
+  // 묶음 ID·파드 이름표를 흘리지 않게 pg로만 묶는다(ADR-0468 결정 4)
+  assert.equal(String(rule.expr).replace(/\s+/g, ' ').trim(), 'max by (pg) (settlement_batch_unapproved) > 0');
+  assert.equal(String(rule.for), '1m');
+  assert.deepEqual(rule.labels, { severity: 'sev3', kind: 'cause' });
+  assert.match(String(rule.annotations?.runbook_url ?? ''), /\/docs\/runbooks\/RB-19\.md$/);
+  assert.ok(String(rule.annotations?.summary ?? '').length > 0, 'summary');
+  assert.ok(String(rule.annotations?.description ?? '').length > 0, 'description');
+  const runbook = readFileSync(join(REPO, 'docs/runbooks/RB-19.md'), 'utf8');
+  assert.ok(runbook.includes('settlement_batch_unapproved'), 'RB-19에 경보 이름이 없다');
+});
+
+test('F-06-3 NOTICE J-T47 ⑤ ① 1건 이상이 1분이면 그 결제사만 울리고 0이 되면 풀린다', () => {
+  runGroups('J-T47 ⑤ ①');
+});
+
+test('F-06-3 NOTICE J-T47 ⑤ ② 두 결제사가 모두 밀리면 따로 울린다', () => {
+  runGroups('J-T47 ⑤ ②');
 });

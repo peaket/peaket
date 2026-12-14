@@ -261,6 +261,36 @@ export const ledgerCases: readonly LedgerCase[] = [
     },
   },
   {
+    name: 'listUnapproved는 알림을 맡은 확인 행 가운데 미룬 지급일이 오늘과 같거나 뒤인 것만, 다 보낸 뒤에도 준다(F-06-3 NOTICE J-T47 ④)',
+    async run(store) {
+      const l = ledgerOf(store);
+      const TODAY = '2026-12-02';
+      expect(await l.listUnapproved(TODAY)).toEqual([]);
+      const want: string[] = [];
+      for (const notifyRequired of [true, false]) {
+        for (const postponedPayoutDate of ['2026-12-01', TODAY, '2026-12-03', '2027-01-04']) {
+          const batchId = await confirmed(l, { notifyRequired, postponedPayoutDate });
+          if (notifyRequired && postponedPayoutDate >= TODAY) want.push(batchId);
+        }
+      }
+      // 확인하지 않은 행은 들지 않는다: 답 모름, 거절
+      await l.open(target(), T);
+      const refused = target();
+      await l.open(refused, T);
+      await l.refuse(refused.batchId, T);
+      // 다 보낸 행도 지급일이 지나기 전까지는 '지금 미뤄진 묶음'이다
+      const finished = await confirmed(l, { promoterIds: [] });
+      await l.recordAlerted(finished, T);
+      expect(await l.finishDelivery(finished, T)).toBe(true);
+      want.push(finished);
+
+      const rows = await l.listUnapproved(TODAY);
+      expect(rows.map((r) => r.batchId).sort()).toEqual([...want].sort());
+      expect(rows.find((r) => r.batchId === finished)).toMatchObject({ status: 'CONFIRMED', pg: 'TOSS', payoutDate: PAYOUT_DATE, postponedPayoutDate: POSTPONED });
+      expect((await l.listUnapproved('2027-01-05')).map((r) => r.batchId)).toEqual([]);
+    },
+  },
+  {
     name: 'wasReleased는 그 묶음의 REJECTED 승인이 있을 때만 참이다',
     async run(store) {
       const planned = plannedStore(store);

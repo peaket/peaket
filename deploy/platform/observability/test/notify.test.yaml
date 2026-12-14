@@ -321,3 +321,53 @@ tests:
       - expr: 'ALERTS{alertname=~"notify_cs_case_.+"}'
         eval_time: 16m30s
         exp_samples: []
+
+  # F-06-3-notice N-T38 ⑤(계획 docs/review/plans/F-06-3-notice.md §2.4·§4.3, notify §11 '파트너 알림 메일이 간다').
+  # 파드 둘이 같은 원장을 읽어 같은 값을 낸다: sum이면 30분(1,800초) 둘도 3,600초가 된다.
+  # 나이: 0~9분 45초 3,600초 정각, 10분~19분 45초 3,601초, 20분부터 0. 수: 0~9분 45초 0건, 10분~19분 45초 1건, 20분부터 0건.
+  # kind 값은 정본이 정하지 않아 빼고 본다.
+  - name: 'N-T38 ⑤ ① 가장 오래된 파트너 알림이 3,600초를 넘은 채 5분이면 SEV3이고 정각은 울리지 않으며 보내면 풀린다'
+    interval: 15s
+    input_series:
+      - series: 'notify_partner_oldest_open_seconds{namespace="core",pod="core-svc-a"}'
+        values: '3600x39 3601x39 0x40'
+      - series: 'notify_partner_oldest_open_seconds{namespace="core",pod="core-svc-b"}'
+        values: '3600x39 3601x39 0x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"notify_partner_.+"}'
+        eval_time: 9m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"notify_partner_.+",alertstate="firing"}'
+        eval_time: 14m30s
+        exp_samples: []
+      - expr: 'count without (kind) (ALERTS{alertname=~"notify_partner_.+",alertstate="firing"})'
+        eval_time: 15m30s
+        exp_samples:
+          - labels: '{alertname="notify_partner_stuck",alertstate="firing",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"notify_partner_.+"}'
+        eval_time: 21m
+        exp_samples: []
+
+  - name: 'N-T38 ⑤ ② 끝내 보내지 못한 파트너 알림이 1건 이상인 채 1분이면 SEV3이고 0건이 되면 풀린다'
+    interval: 15s
+    input_series:
+      - series: 'notify_partner_undelivered{namespace="core",pod="core-svc-a"}'
+        values: '0x39 1x39 0x40'
+      - series: 'notify_partner_undelivered{namespace="core",pod="core-svc-b"}'
+        values: '0x39 1x39 0x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"notify_partner_.+"}'
+        eval_time: 9m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"notify_partner_.+",alertstate="firing"}'
+        eval_time: 10m30s
+        exp_samples: []
+      - expr: 'count without (kind) (ALERTS{alertname=~"notify_partner_.+",alertstate="firing"})'
+        eval_time: 12m
+        exp_samples:
+          - labels: '{alertname="notify_partner_undelivered",alertstate="firing",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"notify_partner_.+"}'
+        eval_time: 21m
+        exp_samples: []

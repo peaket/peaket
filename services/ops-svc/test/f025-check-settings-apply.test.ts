@@ -54,6 +54,9 @@ class CountingAlertStore implements OpsAlertStore {
   async resolve(input: Parameters<OpsAlertStore['resolve']>[0]): Promise<OpsAlert | undefined> {
     return this.inner.resolve(input);
   }
+  openKeys(kind: string): Promise<readonly string[]> {
+    return this.inner.openKeys(kind);
+  }
 }
 
 /** Prometheus 짝 가짜: 지금 답(answer)을 돌려주고 물은 것을 적는다 */

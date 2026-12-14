@@ -88,7 +88,7 @@ describe('F-06-3 IR-02 실제 HTTP에서 잘린 만료 응답', () => {
     wall = DUE + TICK;
     expect(await app.expireDue(wall, out.ports())).toEqual({ expired: 1, failed: 0 });
     expect(out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { payoutDate: '2026-12-03' }));
-    expect(out.opened).toEqual([alertOf()]);
+    expect(out.opened).toEqual([alertOf(batch.batchId, { postponedPayoutDate: '2026-12-03' })]);
 
     wall = DUE + 2 * TICK;
     expect(await app.expireDue(wall, out.ports())).toEqual({ expired: 0, failed: 0 });

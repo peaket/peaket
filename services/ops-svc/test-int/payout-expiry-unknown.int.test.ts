@@ -110,7 +110,7 @@ describe('F-06-3 IR-02 실제 PostgreSQL 만료 시도 원장', () => {
     // 새 연결·새 저장소·새 PayoutApprovals(프로세스를 다시 띄운 것과 같다)
     expect(await tick(DUE + TICK)).toEqual({ expired: 1, failed: 0 });
     expect(out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { payoutDate: '2026-12-03' }));
-    expect(out.opened).toEqual([alertOf({ pg: 'PORTONE' })]);
+    expect(out.opened).toEqual([alertOf(batch.batchId, { postponedPayoutDate: '2026-12-03', pg: 'PORTONE' })]);
     expect(await attemptRow(batch.batchId)).toEqual({
       status: 'CONFIRMED',
       attempts: 2,
@@ -168,7 +168,7 @@ describe('F-06-3 IR-02 실제 PostgreSQL 만료 시도 원장', () => {
       );
       expect(payment.calls).toHaveLength(3);
       expect(out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b']));
-      expect(out.opened).toEqual([alertOf()]);
+      expect(out.opened).toEqual([alertOf(batch.batchId)]);
       expect(await attemptRow(batch.batchId)).toMatchObject({ status: 'CONFIRMED', notified_at: new Date(DUE + TICK) });
     } finally {
       await other.close().catch(() => undefined);
@@ -203,7 +203,7 @@ describe('F-06-3 IR-02 실제 PostgreSQL 만료 시도 원장', () => {
     expect(await tick(DUE + TICK)).toEqual({ expired: 0, failed: 0 });
     expect(payment.calls).toHaveLength(1);
     expect(out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
-    expect(out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(out.opened).toEqual([alertOf(batch.batchId, { approvalId: row.approvalId })]);
     expect(await tables()).toEqual(expired);
     expect(await attemptRow(batch.batchId)).toMatchObject({ notified_at: new Date(DUE + TICK) });
   });
@@ -259,7 +259,7 @@ describe('F-06-3 IR-02 payment만 승인 대기로 남은 묶음과 실제 승�
     expect(await tick(DUE)).toEqual({ expired: 1, failed: 0 });
     expect(payment.calls.map((c) => c.input.approvalId)).toEqual([row.approvalId]);
     expect(out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
-    expect(out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(out.opened).toEqual([alertOf(batch.batchId, { approvalId: row.approvalId })]);
     expect(await approvalTables(row.approvalId)).toEqual(before);
 
     expect(await tick(DUE + TICK)).toEqual({ expired: 0, failed: 0 });
@@ -357,7 +357,7 @@ describe('F-06-3 IR-02 서비스 조립', () => {
     expect(await attemptRow(batch.batchId)).toMatchObject({ status: 'REQUESTED', attempts: 1 });
     expect(await tickOnce(DUE + TICK)).toMatchObject({ expired: 1, failed: 0 });
     expect(out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b']));
-    expect(out.opened).toEqual([alertOf()]);
+    expect(out.opened).toEqual([alertOf(batch.batchId)]);
     expect(await attemptRow(batch.batchId)).toMatchObject({ status: 'CONFIRMED', notified_at: new Date(DUE + TICK) });
   });
 });

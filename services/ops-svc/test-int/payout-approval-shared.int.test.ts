@@ -415,7 +415,7 @@ describe('S2B-I 지급 승인 공용 표 경로(실제 PostgreSQL)', () => {
 
   test('S2B-I06 15시 만료가 공용 표·detail·감사를 함께 쓰고, 두 번째 tick은 아무것도 바꾸지 않는다', async () => {
     const op = headers('operator');
-    const { approvalId } = batchOf(await create(op));
+    const { approvalId, batchId } = batchOf(await create(op));
     clock.advance(DUE.getTime() - clock.now());
 
     expect(await tick()).toMatchObject({ expired: 1, failed: 0 });
@@ -428,7 +428,7 @@ describe('S2B-I 지급 승인 공용 표 경로(실제 PostgreSQL)', () => {
         payoutDate: '2026-11-23',
       }),
     ]);
-    expect(alerts).toEqual([expect.objectContaining({ approvalId, kind: 'settlement_batch_unapproved', pg: 'TOSS', payoutDate: PAYOUT_DATE })]);
+    expect(alerts).toEqual([expect.objectContaining({ approvalId, kind: 'settlement_batch_unapproved', dedupeKey: `payout-batch-unapproved:${batchId}`, batchId, pg: 'TOSS', payoutDate: PAYOUT_DATE, postponedPayoutDate: '2026-11-23' })]);
 
     expect(await one('select status, close_reason, version from approval_request where id = $1', [approvalId])).toMatchObject({
       status: 'EXPIRED',

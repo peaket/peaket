@@ -213,7 +213,7 @@ describe('F-06-3 IR-02 실제 payment-svc와 잃어버린 만료 응답', () => 
     // payment는 처음 날짜·목록을 그대로 주고 firstExpiry만 거짓이다. 그래도 ops가 알림을 맡는다
     expect(proxy.passed).toEqual([{ batchId: s.batchId, status: 'EXPIRED', postponedPayoutDate: POSTPONED, promoterIds: s.promoters, firstExpiry: false }]);
     expect(out.sent).toEqual(noticesOf(s.batchId, s.promoters));
-    expect(out.opened).toEqual([alertOf()]);
+    expect(out.opened).toEqual([alertOf(s.batchId)]);
 
     expect(await tick(DUE + 2 * TICK)).toEqual({ expired: 0, failed: 0 });
     expect({ sent: out.sent.length, opened: out.opened.length }).toEqual({ sent: 2, opened: 1 });
@@ -240,7 +240,7 @@ describe('F-06-3 IR-02 실제 payment-svc와 잃어버린 만료 응답', () => 
 
       expect(await tick(DUE + TICK)).toEqual({ expired: 1, failed: 0 });
       expect(out.sent).toEqual(noticesOf(s.batchId, s.promoters));
-      expect(out.opened).toEqual([alertOf()]);
+      expect(out.opened).toEqual([alertOf(s.batchId)]);
     } finally {
       release();
     }
@@ -328,7 +328,7 @@ describe('F-06-3 IR-02 실제 payment-svc의 목록 조건과 어긋난 묶음',
     const byKey = (rows: readonly { dedupeKey?: string }[]) => [...rows].sort((a, b) => a.dedupeKey!.localeCompare(b.dedupeKey!));
     expect(byKey(out.sent)).toEqual(byKey([...noticesOf(orphan, promoters.slice(0, 2)), ...noticesOf(failed, promoters.slice(2), { approvalId: row.approvalId })]));
     expect(out.opened).toHaveLength(2);
-    expect(out.opened).toEqual(expect.arrayContaining([alertOf(), alertOf({ approvalId: row.approvalId })]));
+    expect(out.opened).toEqual(expect.arrayContaining([alertOf(orphan), alertOf(failed, { approvalId: row.approvalId })]));
     const facts = async () => ({
       batches: (await payDb.pool.query('select id, status, postponed_payout_date::text as postponed from payout_batch order by id')).rows,
       statements: (await payDb.pool.query('select status, payout_batch_id, payout_date::text as payout_date from settlement_statement')).rows,

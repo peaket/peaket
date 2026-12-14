@@ -106,7 +106,7 @@ describe('F-06-3 IR-02 ① 답을 잃으면 다음 바퀴가 다시 묻는다', 
 
     expect(await s.tick(DUE + TICK)).toEqual(ONE_EXPIRED);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { payoutDate: '2026-12-03' }));
-    expect(s.out.opened).toEqual([alertOf({ pg: 'PORTONE' })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { postponedPayoutDate: '2026-12-03', pg: 'PORTONE' })]);
     // 다시 부를 때도 요청은 지금과 같다(승인 행이 없으면 system:{묶음})
     const input = { approvalId: `system:${batch.batchId}`, postponedPayoutDate: POSTPONED };
     expect(s.payment.calls).toEqual([
@@ -155,7 +155,7 @@ describe('F-06-3 IR-02 ① 답을 잃으면 다음 바퀴가 다시 묻는다', 
     // 남은 시도와 PREPARED 목록 양쪽에 있어도 한 바퀴에 한 번만 부른다
     expect(s.payment.calls).toHaveLength(2);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b']));
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId)]);
   });
 
   test('F-06-3 IR-02 J-T44 ① U-02 계속 닿지 않아도 한 바퀴에 한 번만 부르고 한 번만 실패로 센다', async () => {
@@ -181,7 +181,7 @@ describe('F-06-3 IR-02 ① 답을 잃으면 다음 바퀴가 다시 묻는다', 
     // 목록 읽기가 실제로 실패했다
     expect(s.payment.listFailures).toEqual([]);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b']));
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId)]);
   });
 
   test('F-06-3 IR-02 J-T44 ① U-04 남은 시도도 기한 1ms 전에는 부르지 않고 15:00 정각에는 부른다', async () => {
@@ -212,7 +212,7 @@ describe('F-06-3 IR-02 ① 답을 잃으면 다음 바퀴가 다시 묻는다', 
 
     expect(await s.tick(DUE + TICK)).toEqual(ONE_EXPIRED);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { payoutDate: '2026-12-03' }));
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { postponedPayoutDate: '2026-12-03' })]);
   });
 });
 
@@ -295,7 +295,7 @@ describe('F-06-3 IR-02 ② 확인·거절·모름을 가른다', () => {
     expect(s.payment.calls.map((c) => c.input.approvalId)).toEqual([row.approvalId, row.approvalId]);
     expect(await s.store.find(row.approvalId)).toMatchObject({ status: 'EXPIRED', version: 2 });
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
-    expect(s.out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: row.approvalId })]);
   });
 
   test('F-06-3 IR-02 J-T44 ② U-05b 답을 모르는 동안 반려한 묶음은 404를 받으면 거절로 닫힌다', async () => {
@@ -376,7 +376,7 @@ describe('F-06-3 IR-02 ② 확인·거절·모름을 가른다', () => {
 
     expect(await s.tick(DUE + TICK)).toEqual(ONE_EXPIRED);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b']));
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId)]);
 
     const again = s.payment.add();
     s.payment.badReplies.set(again.batchId, [reply(again.batchId)]);
@@ -441,7 +441,7 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     // 발송 실패는 만료 실패로 세지 않는다
     expect(await s.tick(DUE)).toEqual(ONE_EXPIRED);
     expect(s.out.sent).toEqual(noticesOf(batchId, ['promoter-a', 'promoter-c'], idOf(approvalId)));
-    expect(s.out.opened).toEqual([alertOf(idOf(approvalId))]);
+    expect(s.out.opened).toEqual([alertOf(batchId, idOf(approvalId))]);
 
     s.out.clear();
     expect(await s.tick(DUE + TICK)).toEqual(NOTHING);
@@ -482,7 +482,7 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     s.out.clear();
     expect(await s.tick(DUE + TICK)).toEqual(NOTHING);
     expect(s.out.sent).toEqual([]);
-    expect(s.out.opened).toEqual([alertOf(idOf(approvalId))]);
+    expect(s.out.opened).toEqual([alertOf(batchId, idOf(approvalId))]);
     expect(s.payment.calls).toHaveLength(1);
     expect(await approvalNow()).toEqual(closed);
 
@@ -508,7 +508,7 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     );
     expect(s.payment.calls).toHaveLength(3);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b']));
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId)]);
   });
 
   test('F-06-3 IR-02 J-T44 ③ U-10 처음 만료를 두 파드가 함께 해도 판매자마다 한 번·경보 한 번이다 [ASVS v5.0.0-2.3.4]', async () => {
@@ -523,7 +523,7 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     expect(s.payment.calls).toHaveLength(2);
     expect(s.payment.transitions).toBe(1);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b']));
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId)]);
   });
 
   test('F-06-3 IR-02 J-T44 ③ U-10 덜 보낸 묶음을 두 파드가 함께 이어 보내도 남은 것만 한 번 나간다 [ASVS v5.0.0-2.3.4]', async () => {
@@ -539,7 +539,7 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
       (hold) => s.tick(DUE + TICK, s.out.ports(hold), podB),
     );
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-b']));
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId)]);
     expect(s.payment.calls).toHaveLength(1);
   });
 
@@ -558,7 +558,7 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     expect(outOf(s.out)).toEqual(SILENT);
     expect(await s.tick(DUE + CLAIM)).toEqual(NOTHING);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b']));
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId)]);
     expect(s.payment.calls).toEqual([]);
   });
 
@@ -596,7 +596,7 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     const [a, b] = noticesOf(batch.batchId, ['promoter-a', 'promoter-b']);
     expect(s.out.sent.filter((n) => n.dedupeKey === a!.dedupeKey)).toEqual([a, a]);
     expect(s.out.sent.filter((n) => n.dedupeKey === b!.dedupeKey)).toEqual([b]);
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId)]);
     expect(await s.openRows()).toEqual([]);
   });
 
@@ -608,12 +608,12 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     });
 
     expect(await s.tick(DUE)).toEqual(ONE_EXPIRED);
-    expect(outOf(s.out)).toEqual({ sent: noticesOf(batch.batchId, ['promoter-a', 'promoter-b']), opened: [alertOf()] });
+    expect(outOf(s.out)).toEqual({ sent: noticesOf(batch.batchId, ['promoter-a', 'promoter-b']), opened: [alertOf(batch.batchId)] });
     expect(await s.openRows()).toEqual([expect.objectContaining({ status: 'CONFIRMED', alertedAtMs: null, notifiedAtMs: null })]);
 
     s.out.clear();
     expect(await s.tick(DUE + TICK)).toEqual(NOTHING);
-    expect(outOf(s.out)).toEqual({ sent: [], opened: [alertOf()] });
+    expect(outOf(s.out)).toEqual({ sent: [], opened: [alertOf(batch.batchId)] });
     expect(await s.openRows()).toEqual([]);
   });
 
@@ -627,7 +627,7 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     expect(await s.tick(DUE)).toEqual({ expired: 2, failed: 0 });
     expect(batches.map((b) => s.payment.statusOf(b.batchId))).toEqual(['EXPIRED', 'EXPIRED']);
     expect(s.out.sent.map((n) => n.dedupeKey).sort()).toEqual([`payout-postponed:${batches[0]!.batchId}:promoter-a`, `payout-postponed:${batches[1]!.batchId}:promoter-b`].sort());
-    expect(s.out.opened).toEqual([alertOf(), alertOf()]);
+    expect(s.out.opened).toEqual(batches.map((b) => alertOf(b.batchId)));
     expect(await s.openRows()).toEqual([expect.objectContaining({ status: 'CONFIRMED', notifiedAtMs: null })]);
     s.out.clear();
     expect(await s.tick(DUE + TICK)).toEqual(NOTHING);
@@ -645,12 +645,12 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     const notices = noticesOf(batch.batchId, ['promoter-a', 'promoter-b']);
 
     expect(await s.tick(DUE, first(s.out))).toEqual(ONE_EXPIRED);
-    expect(outOf(s.out)).toEqual({ sent: sentFirst ? notices : [], opened: openedFirst ? [alertOf()] : [] });
+    expect(outOf(s.out)).toEqual({ sent: sentFirst ? notices : [], opened: openedFirst ? [alertOf(batch.batchId)] : [] });
 
     expect(await s.tick(DUE + TICK)).toEqual(NOTHING);
-    expect(outOf(s.out)).toEqual({ sent: notices, opened: [alertOf()] });
+    expect(outOf(s.out)).toEqual({ sent: notices, opened: [alertOf(batch.batchId)] });
     expect(await s.tick(DUE + 2 * TICK)).toEqual(NOTHING);
-    expect(outOf(s.out)).toEqual({ sent: notices, opened: [alertOf()] });
+    expect(outOf(s.out)).toEqual({ sent: notices, opened: [alertOf(batch.batchId)] });
   });
 });
 
@@ -669,7 +669,7 @@ describe('F-06-3 IR-02 ④ 승인 행이 있는 묶음', () => {
     expect(await s.tick(DUE + TICK)).toEqual(ONE_EXPIRED);
     expect(await s.store.find(row.approvalId)).toMatchObject({ status: 'EXPIRED', version: 2 });
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
-    expect(s.out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: row.approvalId })]);
     expect(await s.tick(DUE + 2 * TICK)).toEqual(NOTHING);
     expect(s.out.sent).toHaveLength(2);
     expect(s.out.opened).toHaveLength(1);
@@ -690,7 +690,7 @@ describe('F-06-3 IR-02 ④ 승인 행이 있는 묶음', () => {
     expect(await s.tick(DUE + TICK)).toEqual(NOTHING);
     expect(s.payment.calls).toHaveLength(1);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
-    expect(s.out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: row.approvalId })]);
     expect(s.expiredAudits()).toBe(1);
     expect(await s.store.find(row.approvalId)).toMatchObject({ status: 'EXPIRED', version: 2 });
   });
@@ -714,7 +714,7 @@ describe('F-06-3 IR-02 ④ 승인 행이 있는 묶음', () => {
 
     expect(await s.tick(DUE + TICK)).toEqual(NOTHING);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
-    expect(s.out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: row.approvalId })]);
     expect(s.payment.calls).toHaveLength(1);
     expect(await s.store.find(row.approvalId)).toEqual(failed);
     expect(s.expiredAudits()).toBe(0);
@@ -757,7 +757,7 @@ describe('F-06-3 IR-02 ④ 승인 행이 있는 묶음', () => {
 
     s.store.brokenSaveOf = undefined;
     expect(await s.tick(DUE + 3 * TICK)).toEqual(ONE_EXPIRED);
-    const want = { sent: noticesOf(blocked.batch.batchId, ['promoter-blocked'], { approvalId: blocked.row.approvalId }), opened: [alertOf({ approvalId: blocked.row.approvalId })] };
+    const want = { sent: noticesOf(blocked.batch.batchId, ['promoter-blocked'], { approvalId: blocked.row.approvalId }), opened: [alertOf(blocked.batch.batchId, { approvalId: blocked.row.approvalId })] };
     expect(outOf(s.out)).toEqual(want);
     expect(await s.store.find(blocked.row.approvalId)).toMatchObject({ status: 'EXPIRED', version: 2 });
     expect(await s.tick(DUE + 4 * TICK)).toEqual(NOTHING);
@@ -778,7 +778,7 @@ describe('F-06-3 IR-02 ④ 승인 행이 있는 묶음', () => {
     expect(s.payment.calls.map((c) => c.input.approvalId)).toEqual([`system:${batch.batchId}`, row.approvalId]);
     expect(await s.store.find(row.approvalId)).toMatchObject({ status: 'EXPIRED' });
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
-    expect(s.out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: row.approvalId })]);
 
     s.out.clear();
     expect(await s.tick(DUE + 2 * TICK)).toEqual(NOTHING);
@@ -806,7 +806,7 @@ describe('F-06-3 IR-02 ④ 승인 행이 있는 묶음', () => {
     s.payment.onExpire = raced;
     expect(await s.tick(DUE + 2 * TICK)).toEqual(ONE_EXPIRED);
     expect(s.out.sent).toEqual(noticesOf(mine.batchId, ['promoter-a', 'promoter-b']));
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(mine.batchId)]);
   });
 });
 
@@ -833,7 +833,7 @@ describe('F-06-3 IR-02 ⑤ 적지 못하면 부르지 않는다', () => {
     s.out.clear();
     expect(await s.tick(DUE + TICK)).toEqual(ONE_EXPIRED);
     expect(s.out.sent).toEqual(noticesOf(blocked.batchId, ['promoter-a'], idOf(blocked.approvalId)));
-    expect(s.out.opened).toEqual([alertOf(idOf(blocked.approvalId))]);
+    expect(s.out.opened).toEqual([alertOf(blocked.batchId, idOf(blocked.approvalId))]);
   });
 
   test('F-06-3 IR-02 J-T44 ⑤ U-16 만료 포트가 없으면 원장에 쓰지 않고 실패로만 센다', async () => {
@@ -877,12 +877,12 @@ describe('F-06-3 IR-02 열린 시도나 반려 여부를 읽지 못한 바퀴', 
     expect(of(x.batchId)).toEqual([]);
     expect(of(y.batchId)).toEqual(noticesOf(y.batchId, ['promoter-y']));
     expect(of(z.batchId)).toEqual(noticesOf(z.batchId, ['promoter-z']));
-    expect(s.out.opened).toEqual([alertOf(), alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(y.batchId), alertOf(z.batchId)]);
 
     s.out.clear();
     expect(await s.tick(DUE + 2 * TICK)).toEqual(ONE_EXPIRED);
     expect(s.out.sent).toEqual(noticesOf(x.batchId, ['promoter-x'], { payoutDate: '2026-12-03' }));
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(x.batchId, { postponedPayoutDate: '2026-12-03' })]);
 
     s.out.clear();
     s.payment.calls.length = 0;
@@ -907,7 +907,7 @@ describe('F-06-3 IR-02 열린 시도나 반려 여부를 읽지 못한 바퀴', 
     expect(await s.tick(DUE + TICK)).toEqual({ expired: 2, failed: 0 });
     expect(s.payment.calls).toHaveLength(2);
     expect(s.out.sent).toEqual([...noticesOf(batches[0]!.batchId, ['promoter-a']), ...noticesOf(batches[1]!.batchId, ['promoter-b'])]);
-    expect(s.out.opened).toEqual([alertOf(), alertOf()]);
+    expect(s.out.opened).toEqual(batches.map((b) => alertOf(b.batchId)));
   });
 
   test('F-06-3 IR-02 J-T44 ④ U-25 만료에 진 반려는 승인을 대기로 두고, 다음 바퀴가 그 승인 ID로 한 번 알린다 [ASVS v5.0.0-2.3.3]', async () => {
@@ -922,7 +922,7 @@ describe('F-06-3 IR-02 열린 시도나 반려 여부를 읽지 못한 바퀴', 
     expect(await s.tick(DUE + TICK)).toEqual(ONE_EXPIRED);
     expect(await s.store.find(row.approvalId)).toMatchObject({ status: 'EXPIRED', version: 2 });
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
-    expect(s.out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: row.approvalId })]);
     expect(s.audit.entries.map((e) => e.recordType)).toEqual(['PAYOUT_APPROVAL_EXPIRED']);
   });
 
@@ -964,7 +964,7 @@ describe('F-06-3 IR-02 ⑨ payment만 승인 대기로 남은 묶음을 승인 �
     expect(s.payment.statusOf(batch.batchId)).toBe('EXPIRED');
     // 승인 행이 없으면 알림의 approvalId는 묶음 ID이고 경보에는 없다
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b']));
-    expect(s.out.opened).toEqual([alertOf()]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId)]);
     expect(s.audit.entries).toEqual([]);
 
     expect(await s.tick(DUE + TICK)).toEqual(NOTHING);
@@ -988,7 +988,7 @@ describe('F-06-3 IR-02 ⑨ payment만 승인 대기로 남은 묶음을 승인 �
     const call = { batchId: batch.batchId, input: { approvalId: row.approvalId, postponedPayoutDate: POSTPONED } };
     expect(s.payment.calls).toEqual(lost ? [call, call] : [call]);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
-    expect(s.out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: row.approvalId })]);
     expect(await s.store.find(row.approvalId)).toEqual(row);
     expect(s.audit.entries).toEqual([]);
 
@@ -1025,7 +1025,7 @@ describe('F-06-3 IR-02 ⑨ payment만 승인 대기로 남은 묶음을 승인 �
     expect(s.payment.calls.map((c) => c.input.approvalId)).toEqual([row.approvalId]);
     expect(await s.store.find(row.approvalId)).toMatchObject({ status: 'EXPIRED', version: 2 });
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
-    expect(s.out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: row.approvalId })]);
   });
 
   test('F-06-3 IR-02 J-T44 ⑨ U-32 EXECUTING은 바뀐 지 15분에서 1ms 모자라면 만료하지 않고 정각이면 만료하며 승인은 그대로 둔다', async () => {
@@ -1040,7 +1040,7 @@ describe('F-06-3 IR-02 ⑨ payment만 승인 대기로 남은 묶음을 승인 �
     expect(await s.tick(DUE + 1)).toEqual(ONE_EXPIRED);
     expect(s.payment.calls.map((c) => c.input.approvalId)).toEqual([row.approvalId]);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
-    expect(s.out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: row.approvalId })]);
     expect(await s.store.find(row.approvalId)).toEqual(row);
     expect(s.audit.entries).toEqual([]);
   });
@@ -1107,7 +1107,7 @@ describe('F-06-3 IR-02 ⑨ payment만 승인 대기로 남은 묶음을 승인 �
       expect(await s.tick(DUE)).toEqual(ONE_EXPIRED);
       expect(s.payment.calls).toEqual([{ batchId: batch.batchId, input: { approvalId: want.approvalId, postponedPayoutDate: POSTPONED } }]);
       expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: want.approvalId }));
-      expect(s.out.opened).toEqual([alertOf({ approvalId: want.approvalId })]);
+      expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: want.approvalId })]);
       for (const row of [want, rest]) expect(await s.store.find(row.approvalId)).toEqual(row);
       expect(s.audit.entries).toEqual([]);
 
@@ -1131,7 +1131,7 @@ describe('F-06-3 IR-02 ⑨ payment만 승인 대기로 남은 묶음을 승인 �
     expect(await s.tick(DUE + TICK)).toEqual(ONE_EXPIRED);
     expect(s.payment.calls.map((x) => x.input.approvalId)).toEqual([want.approvalId, want.approvalId]);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: want.approvalId }));
-    expect(s.out.opened).toEqual([alertOf({ approvalId: want.approvalId })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: want.approvalId })]);
   });
 
   test('F-06-3 IR-02 J-T44 ⑨ U-39 FAILED와 대기 승인이 함께 있으면 승인 갈래가 대기 승인의 ID로 한 번만 처리한다', async () => {
@@ -1144,7 +1144,7 @@ describe('F-06-3 IR-02 ⑨ payment만 승인 대기로 남은 묶음을 승인 �
     expect(await s.tick(DUE)).toEqual(ONE_EXPIRED);
     expect(s.payment.calls.map((x) => x.input.approvalId)).toEqual([pending.approvalId]);
     expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: pending.approvalId }));
-    expect(s.out.opened).toEqual([alertOf({ approvalId: pending.approvalId })]);
+    expect(s.out.opened).toEqual([alertOf(batch.batchId, { approvalId: pending.approvalId })]);
     expect(await s.store.find(pending.approvalId)).toMatchObject({ status: 'EXPIRED', version: 2 });
     expect(s.expiredAudits()).toBe(1);
     expect(await s.store.find(failed.approvalId)).toEqual(failed);
@@ -1191,7 +1191,7 @@ describe('F-06-3 IR-02 ⑨ payment만 승인 대기로 남은 묶음을 승인 �
     const s = stage();
     const batch = s.payment.add({ status: 'PENDING_APPROVAL' });
     expect(await s.tick(DUE)).toEqual(ONE_EXPIRED);
-    const first = { sent: noticesOf(batch.batchId, ['promoter-a', 'promoter-b']), opened: [alertOf()] };
+    const first = { sent: noticesOf(batch.batchId, ['promoter-a', 'promoter-b']), opened: [alertOf(batch.batchId)] };
     expect(outOf(s.out)).toEqual(first);
 
     const row = approvalRow({ batchId: batch.batchId, createdAt: new Date(DUE + 1), updatedAt: new Date(DUE + 1) });

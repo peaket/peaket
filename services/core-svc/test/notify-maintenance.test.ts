@@ -32,6 +32,12 @@ describe('N-T22 알림 표 정비', () => {
     }
   });
 
+  test('F-06-3 NOTICE N-T38 ⑦ C-24 파트너 알림 지우기가 매일 도는 정비 일 목록에 있다', () => {
+    expect(CORE_MAINTENANCE_TASK_NAMES).toContain('partner-notification-purge');
+    const task = coreMaintenanceTasks(partitionsAheadDb(), CLOCK(), {}).tasks.find((t) => t.name === 'partner-notification-purge');
+    expect(task?.when).toBe('daily');
+  });
+
   test('OPS-140-S2-5 파티션 ensure가 DB 오류로 끝나면 partitions_ahead=0을 먼저 적고 원래 오류를 그대로 던진다', async () => {
     const boom = Object.assign(new Error('permission denied for table notification_delivery'), { name: 'DbError', code: '42501' });
     const database = {

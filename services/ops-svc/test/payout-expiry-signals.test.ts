@@ -5,13 +5,13 @@
 import { PlatformMetrics, validateMetricRegistry } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { MemoryPayoutApprovalStore, PromPayoutExpirySignals } from '../src/modules/payouts/index.js';
-import { DUE, ledgerOf, PAYOUT_DATE, type PlannedBacklog, type PlannedLedger, POSTPONED } from './payout-expiry-unknown-support.js';
+import { DUE, KST, ledgerOf, PAYOUT_DATE, type PlannedLedger, POSTPONED } from './payout-expiry-unknown-support.js';
 
 const MIN = 60_000;
 const id = (n: number): string => `00000000-0000-4000-8000-00000000000${n}`;
 const attempt = (n: number) => ({ batchId: id(n), approvalId: null, pg: 'TOSS' as const, payoutDate: PAYOUT_DATE });
 
-const stage = (source: { backlog(): Promise<PlannedBacklog> }) => {
+const stage = (source: Pick<PlannedLedger, 'backlog' | 'listUnapproved'>) => {
   expect(PromPayoutExpirySignals, 'payouts/index.ts가 PromPayoutExpirySignals를 내보내지 않는다').toBeTypeOf('function');
   let wall = DUE;
   const errors: unknown[] = [];
@@ -25,6 +25,8 @@ const stage = (source: { backlog(): Promise<PlannedBacklog> }) => {
     },
     /** 이 묶음의 지표 줄만(이름표 포함 전체 글자) */
     scrape: async (): Promise<string[]> => (await registry.metrics()).split('\n').filter((l) => l.startsWith('ops_payout_expiry_')).sort(),
+    /** settlement_batch_unapproved 줄만(F-06-3-notice) */
+    unapproved: async (): Promise<string[]> => (await registry.metrics()).split('\n').filter((l) => l.startsWith('settlement_batch_unapproved')).sort(),
   };
 };
 const lines = (unconfirmed: [count: number, seconds: number], undelivered: [count: number, seconds: number]): string[] =>
@@ -83,6 +85,7 @@ describe('F-06-3 IR-02 만료 밀림 지표', () => {
         if (failing) throw new Error('원장을 읽지 못했다(시험 주입)');
         return l.backlog();
       },
+      listUnapproved: (today) => l.listUnapproved(today),
     });
     await l.open(attempt(1), DUE);
     s.at(DUE + MIN);
@@ -99,5 +102,62 @@ describe('F-06-3 IR-02 만료 밀림 지표', () => {
     s.at(DUE + 3 * MIN);
     expect(await s.scrape()).toEqual(lines([1, 180], [0, 0]));
     expect(s.errors).toHaveLength(1);
+  });
+});
+
+describe('F-06-3 NOTICE 승인되지 않아 미뤄진 묶음 수', () => {
+  const postponed = async (l: PlannedLedger, n: number, o: { pg?: 'TOSS' | 'PORTONE'; date?: string; notifyRequired?: boolean } = {}) => {
+    await l.open({ ...attempt(n), pg: o.pg ?? 'TOSS' }, DUE);
+    await l.confirm(id(n), { postponedPayoutDate: o.date ?? POSTPONED, promoterIds: ['promoter-a'], notifyRequired: o.notifyRequired ?? true }, DUE);
+  };
+  const counts = (toss: number, portone: number) => [`settlement_batch_unapproved{pg="PORTONE"} ${portone}`, `settlement_batch_unapproved{pg="TOSS"} ${toss}`];
+
+  test('F-06-3 NOTICE J-T47 ⑤ O-11 두 결제사를 늘 내고(없으면 0) 이름표는 pg뿐이다', async () => {
+    const l = ledgerOf(new MemoryPayoutApprovalStore());
+    const empty = stage(l);
+    expect(await empty.unapproved()).toEqual(counts(0, 0));
+    expect(validateMetricRegistry(empty.registry)).toEqual([]);
+
+    await postponed(l, 1);
+    await postponed(l, 2);
+    await postponed(l, 3, { notifyRequired: false });
+    const s = stage(l);
+    expect(await s.unapproved()).toEqual(counts(2, 0));
+    await postponed(l, 4, { pg: 'PORTONE' });
+    expect(await stage(l).unapproved()).toEqual(counts(2, 1));
+    expect(s.errors).toEqual([]);
+  });
+
+  test('F-06-3 NOTICE J-T47 ⑤ O-11 미룬 지급일의 KST 끝까지 세고 다음 날 0시부터 세지 않는다', async () => {
+    const l = ledgerOf(new MemoryPayoutApprovalStore());
+    await postponed(l, 1);
+    await postponed(l, 2, { pg: 'PORTONE', date: '2026-12-03' });
+    const at = async (local: string) => {
+      const s = stage(l);
+      s.at(KST(local));
+      return s.unapproved();
+    };
+    expect(await at('2026-12-02T00:00:00')).toEqual(counts(1, 1));
+    expect(await at('2026-12-02T23:59:59.999')).toEqual(counts(1, 1));
+    expect(await at('2026-12-03T00:00:00')).toEqual(counts(0, 1));
+    expect(await at('2026-12-04T00:00:00')).toEqual(counts(0, 0));
+  });
+
+  test('F-06-3 NOTICE J-T47 ⑤ O-11 목록을 읽지 못하면 0으로 떨어뜨리지 않고 직전 값을 두며 onError를 부른다', async () => {
+    const l = ledgerOf(new MemoryPayoutApprovalStore());
+    await postponed(l, 1);
+    let failing = false;
+    const s = stage({
+      backlog: () => l.backlog(),
+      listUnapproved: async (today) => {
+        if (failing) throw new Error('원장을 읽지 못했다(시험 주입)');
+        return l.listUnapproved(today);
+      },
+    });
+    expect(await s.unapproved()).toEqual(counts(1, 0));
+    failing = true;
+    s.at(DUE + MIN);
+    expect(await s.unapproved()).toEqual(counts(1, 0));
+    expect(s.errors.length).toBeGreaterThan(0);
   });
 });

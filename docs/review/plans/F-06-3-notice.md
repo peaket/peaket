@@ -235,10 +235,20 @@ core-svc·ops-svc 타입 검사·단위·통합 시험(ops-svc 통합 시험이 
 
 ## 실패 확인
 
-시험 담당이 채운다.
+**미완**(2026-12-14, 소유자 결정으로 2026-12-21 0시 KST 뒤로 미룸). 시험은 모두 썼고 확인이 남았다.
+
+- **기준 트리**(`bc61ee9ab`, 단위 시험만): ops 고른 15파일에서 107개, core 고른 5파일에서 34개 실패. 새 부품이 없거나 경보에 `dedupeKey`·`batchId`·`postponedPayoutDate`가 없어서다.
+- **올바른 임시 구현**(지웠다): ops 고른 16파일 267/267, core 고른 6파일 42/42. 그 뒤 O-05의 로그 대역을 진짜처럼 삼키게 고쳤고, 고친 뒤에는 다시 돌리지 않았다.
+- **틀린 구현**: M-01~M-13을 단위 시험이 잡았다. M-01은 O-02만 잡았고, O-05도 잡게 고친 것은 확인 전이다. M-04는 메모리 원장으로만 봤다.
+- **남은 것**: ① 고친 O-05와 M-01, M-14와 더한 틀린 구현 다시 보기 ② Docker가 필요한 시험은 한 번도 돌리지 않았다: C-14(PostgreSQL)·C-20~C-24, O-20·O-21, 고친 ops 통합 시험 넷, 경보 규칙 합성 시험 둘, M-04(`SKIP LOCKED`)·M-15 ③ 린트·문서 점검·역할 검사.
+
+**시험이 정한 이름**(계획에 없던 것): core `PartnerNoticeStore`(`insert`·`promoterEmail`·`leaseDue`·`record`·`find`·`backlog`), `MemoryPartnerNoticeStore`(`rows`·`emails`), `DrizzlePartnerNoticeStore`, `PromPartnerNoticeSignals`, 조립 칸 `fanNotify.partnerNotices`, 워커의 `processRound(now)`. `record`는 임대를 잃은 워커의 늦은 결과를 버린다(asvs notify 2.3.3 '조건부 쓰기').
+
+**계획에 없던 고침·확인할 것**: `OpsAlertStore`에 `openKeys`가 생겨 `f025-check-settings-apply.test.ts`·`post-review.test.ts`의 짝 가짜도 고쳤다. O-20이 core-svc 원본을 읽으므로 `ci-node.yml` 무리 c의 build에 `--filter=@peaket/core-svc^...`가 필요하다(구현 몫). `notify_partner_*` 경보의 `kind`는 정본에 없어 시험이 보지 않는다.
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-payout-notice-plan | claude-opus-5-5 | 2026-12-14T21:40+09:00 | 2026-12-14T21:53+09:00 |
+| test | claude-payout-notice-test | claude-opus-5-5 | 2026-12-14T21:59+09:00 | 2026-12-14T22:40+09:00 |

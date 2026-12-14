@@ -6,7 +6,7 @@ import { ledgerCases } from './payout-expiry-ledger-contract.js';
 
 describe('F-06-3 IR-02 만료 시도 원장(메모리)', () => {
   test('F-06-3 IR-02 J-T44 ③ U-19 공용 계약 사례가 비어 있지 않다', () => {
-    expect(ledgerCases).toHaveLength(15);
+    expect(ledgerCases).toHaveLength(16);
   });
 
   test.each(ledgerCases)('F-06-3 IR-02 J-T44 ③ U-19 $name', async ({ run }) => {

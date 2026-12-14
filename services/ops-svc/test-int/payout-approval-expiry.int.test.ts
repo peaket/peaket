@@ -240,8 +240,8 @@ const postponedNoticesFor = (batchId: string, promoterIds: readonly string[], pa
   promoterIds.map((promoterId) => ({ event: 'PAYOUT_POSTPONED', recipient: { kind: 'PARTNER', promoterId }, payoutDate, dedupeKey: keyOf(batchId, promoterId) }));
 const noticeShape = (n: Sent) => ({ event: n['event'], recipient: n['recipient'], payoutDate: n['payoutDate'], dedupeKey: n['dedupeKey'] });
 /** settlement §5.1·§11: 운영 경보 settlement_batch_unapproved{pg}를 commander 역할에 한 번 */
-const unapprovedAlert = { kind: 'settlement_batch_unapproved', pg: 'TOSS', payoutDate: PAYOUT_DATE, recipient: { kind: 'ROLE', role: 'commander' } };
-const alertShape = (a: Sent) => ({ kind: a['kind'], pg: a['pg'], payoutDate: a['payoutDate'], recipient: a['recipient'] });
+const unapprovedAlert = (batchId: string) => ({ kind: 'settlement_batch_unapproved', dedupeKey: `payout-batch-unapproved:${batchId}`, batchId, pg: 'TOSS', payoutDate: PAYOUT_DATE, postponedPayoutDate: POSTPONED, recipient: { kind: 'ROLE', role: 'commander' } });
+const alertShape = (a: Sent) => ({ kind: a['kind'], dedupeKey: a['dedupeKey'], batchId: a['batchId'], pg: a['pg'], payoutDate: a['payoutDate'], postponedPayoutDate: a['postponedPayoutDate'], recipient: a['recipient'] });
 const expiredTables = {
   request: { status: 'EXPIRED', close_reason: 'DEADLINE_PASSED', version: 2 },
   legacy: { status: 'EXPIRED', failure: 'DEADLINE_PASSED', version: 2 },
@@ -274,7 +274,7 @@ describe('F-06-3 S1a 실제 PostgreSQL 15시 만료', () => {
     // S1c O-01 ②: 판매자마다 알림 한 번(정렬·중복 없음, 승인 ID·dedupeKey), 경보 한 번
     expect(notified.map(noticeShape)).toEqual(postponedNoticesFor(row.batchId, ['promoter-a', 'promoter-b']));
     expect(notified.map((n) => n['approvalId'])).toEqual([row.approvalId, row.approvalId]);
-    expect(alerts.map(alertShape)).toEqual([unapprovedAlert]);
+    expect(alerts.map(alertShape)).toEqual([unapprovedAlert(row.batchId)]);
     expect(alerts.map((a) => a['approvalId'])).toEqual([row.approvalId]);
 
     const auditsAfter = audits.length;
@@ -399,7 +399,7 @@ describe('F-06-3 S1c 실제 PostgreSQL 동시 만료·09시 묶음·tick', () =>
       expect(await tablesOf(row.approvalId)).toEqual(expiredTables);
       expect(await expiredAuditCount(row.approvalId)).toBe(1);
       expect(notified.map(noticeShape)).toEqual(postponedNoticesFor(row.batchId, ['promoter-a', 'promoter-b']));
-      expect(alerts.map(alertShape)).toEqual([unapprovedAlert]);
+      expect(alerts.map(alertShape)).toEqual([unapprovedAlert(row.batchId)]);
     } finally {
       await dbA.close().catch(() => undefined);
       await dbB.close().catch(() => undefined);
@@ -419,7 +419,7 @@ describe('F-06-3 S1c 실제 PostgreSQL 동시 만료·09시 묶음·tick', () =>
     expect(await app.expireDue(DUE, ports())).toEqual({ expired: 1, failed: 0 });
     expect(payments.expireCalls).toEqual([{ batchId: batch.batchId, input: { approvalId: `system:${batch.batchId}`, postponedPayoutDate: POSTPONED } }]);
     expect(notified.map(noticeShape)).toEqual(postponedNoticesFor(batch.batchId, ['promoter-a', 'promoter-b']));
-    expect(alerts.map(alertShape)).toEqual([unapprovedAlert]);
+    expect(alerts.map(alertShape)).toEqual([unapprovedAlert(batch.batchId)]);
     expect(await countOf('select count(*)::int as n from approval_request')).toBe(0);
     expect(await countOf('select count(*)::int as n from payout_approval')).toBe(0);
     expect(await countOf('select count(*)::int as n from payout_batch_approval')).toBe(0);
