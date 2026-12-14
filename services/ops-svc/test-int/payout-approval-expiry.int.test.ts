@@ -80,11 +80,17 @@ class FakePayments implements PayoutPaymentClient {
   }
   async approveBatch(batchId: string): Promise<PayoutBatchView> {
     this.calls.push('approve');
-    return { ...this.batches.find((b) => b.batchId === batchId)!, status: 'APPROVED' };
+    // 실제 payment처럼 자기 묶음에 상태를 저장한다(F-06-3 IR-02 계획 §4.6 예외)
+    const batch = this.batches.find((b) => b.batchId === batchId)!;
+    batch.status = 'APPROVED';
+    return { ...batch };
   }
   async executeBatch(batchId: string): Promise<PayoutBatchView> {
     this.calls.push('execute');
-    return { ...this.batches.find((b) => b.batchId === batchId)!, status: 'SUBMITTED' };
+    // 실제 payment처럼 자기 묶음에 상태를 저장한다(F-06-3 IR-02 계획 §4.6 예외)
+    const batch = this.batches.find((b) => b.batchId === batchId)!;
+    batch.status = 'SUBMITTED';
+    return { ...batch };
   }
   async expireBatch(batchId: string, input: { approvalId: string; postponedPayoutDate: string }) {
     this.calls.push('expire');
