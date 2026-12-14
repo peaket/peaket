@@ -189,6 +189,16 @@ export class CancelRaceStage {
     expect(this.portone.transfers.has(w.statementId)).toBe(arrived);
     return this.sentAt(w);
   }
+  /** 토스가 지급을 만들었는데 답만 잃은 실행. 지급 건은 지급 ID가 빈 채 남고 묶음은 다시 보내기를 기다린다 */
+  async loseTossAnswer(w: World): Promise<{ payoutId: string; createdAt: Date; key: unknown }> {
+    this.toss.inject({ method: 'POST', path: /^\/v2\/payouts$/ }, 'LOST_ANSWER');
+    expect(await this.execute(this.a, w).outcome).toEqual({ ok: true, value: expect.objectContaining({ status: 'APPROVED', lastSubmitError: 'NO_RESPONSE' }) });
+    expect([...this.toss.payouts.values()].map((p) => p.status)).toEqual(['REQUESTED']);
+    const rows = await this.q<{ id: string; created_at: Date; pg_payout_id: string | null }>('select id, created_at, pg_payout_id from payout where statement_id = $1', [w.statementId]);
+    expect(rows).toEqual([{ id: expect.any(String), created_at: expect.any(Date), pg_payout_id: null }]);
+    return { payoutId: rows[0]!.id, createdAt: rows[0]!.created_at, key: this.toss.calls('POST', /^\/v2\/payouts$/)[0]!.headers['idempotency-key'] };
+  }
+
   /** 보낸 흔적(결제사 지급 ID가 빈 지급 건)의 마지막으로 보낸 시각(ADR-0466 결정 2) */
   async sentAt(w: World): Promise<Date> {
     const rows = await this.q<{ updated_at: Date; pg_payout_id: string | null }>('select updated_at, pg_payout_id from payout where statement_id = $1', [w.statementId]);
@@ -303,17 +313,23 @@ export class CancelRaceStage {
     if (latest.status !== 'NOTIFIED') return;
     this.advance(latest.dispute_due_at!.getTime() - this.clock.now());
     await this.a.settlements.confirmDueStatements();
+    await this.payNewBatch(w.pg, latest.payout_date, this.a);
+  }
+
+  /** 그 지급일의 확정 정산서로 새 묶음을 만들어 승인하고 실행한다 */
+  async payNewBatch(pgName: Pg, payoutDate: string, pod: Pod): Promise<string> {
     // 포트원 묶음은 이체 원장 잔액을 본다
     this.portone.accountTransfers.push({ id: randomUUID(), type: 'DEPOSIT', withdrawalType: null, payoutId: null, amount: 1, bank: null, accountNumber: null, holderName: null, balance: 1_000_000_000, tradedAt: new Date(this.clock.now()).toISOString() });
-    const b = await this.a.settlements.createPayoutBatch({
-      pg: w.pg,
+    const b = await pod.settlements.createPayoutBatch({
+      pg: pgName,
       pgStore: 'STANDARD',
-      payoutDate: latest.payout_date,
+      payoutDate,
       actor: randomUUID(),
-      ...(w.pg === 'PORTONE' ? { portoneBalance: { amount: 1_000_000_000, observedAt: new Date(this.clock.now()).toISOString() } } : {}),
+      ...(pgName === 'PORTONE' ? { portoneBalance: { amount: 1_000_000_000, observedAt: new Date(this.clock.now()).toISOString() } } : {}),
     });
-    await this.a.settlements.approveBatch(b.batchId, this.approvals.approve(b, new Date(this.clock.now())));
-    await this.a.settlements.executeBatch(b.batchId);
+    await pod.settlements.approveBatch(b.batchId, this.approvals.approve(b, new Date(this.clock.now())));
+    await pod.settlements.executeBatch(b.batchId);
+    return b.batchId;
   }
 
   /**

@@ -77,6 +77,8 @@ export interface FakeSeller {
 
 export type Fault =
   | 'NO_RESPONSE'
+  /** 쓰기를 처리한 뒤 답하지 않고 끊는다(결제사에는 지급이 생겼고 우리는 모른다, J-T46) */
+  | 'LOST_ANSWER'
   | 'SERVER_ERROR'
   | 'PROCESSING'
   | 'BAD_JWE'
@@ -262,6 +264,11 @@ export async function startTossPayoutFake(keys: Record<FakeStore, FakeStoreKeys>
     if (fault !== undefined) {
       rec.fault = typeof fault === 'string' ? fault : fault.code;
       if (fault === 'NO_RESPONSE') {
+        req.socket.destroy();
+        return;
+      }
+      if (fault === 'LOST_ANSWER') {
+        normalWrite(method, path, rec, store);
         req.socket.destroy();
         return;
       }
