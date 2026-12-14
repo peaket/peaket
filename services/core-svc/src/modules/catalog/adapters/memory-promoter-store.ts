@@ -233,16 +233,19 @@ export class MemoryPromoterStore implements PromoterStore {
       current: before,
       decision: q.decision,
       reason: q.reason,
+      reasonCategory: q.reasonCategory ?? null,
       reviewer: { accountId: q.reviewer.accountId, role: q.reviewer.role },
       now: q.now,
       decidedAt: change.decidedAt,
       decidedReason: change.decisionReason ?? null,
+      decidedReasonCategory: change.decisionReasonCategory ?? null,
     });
     if (result.kind === 'decided') {
       change.status = result.status;
       change.decidedAt = result.decidedAt;
       change.decidedBy = q.reviewer.accountId;
       change.decisionReason = result.reason;
+      change.decisionReasonCategory = result.reasonCategory;
       if (result.status === 'APPLIED') {
         const next = { ...p, ...result.patch };
         this.repo.promoters.set(q.promoterId, next);
@@ -256,6 +259,7 @@ export class MemoryPromoterStore implements PromoterStore {
       status: result.status,
       decidedAt: result.decidedAt,
       reason: result.reason,
+      reasonCategory: result.reasonCategory,
       fields: result.fields,
       before,
       seller: result.seller,

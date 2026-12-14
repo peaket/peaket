@@ -19,7 +19,7 @@ import {
 import { CATALOG_REPOSITORY, type CatalogRepository } from '../domain/ports.js';
 import { derivativeUrls, imageBaseUrl } from '../domain/production-image.js';
 import type { EventSaleState, Genre, SaleReview } from '../domain/production.js';
-import { sellerChangeState, sellerChangeSummary, type SellerChangeState, type SellerChangeSummaryState, SellerProfileProblem, validateSellerChange, type SellerChangeRequestInput } from '../domain/seller-profile.js';
+import { sellerChangeOutcome, sellerChangeState, sellerChangeSummary, type SellerChangeOutcome, type SellerChangeState, type SellerChangeSummaryState, SellerProfileProblem, validateSellerChange, type SellerChangeRequestInput } from '../domain/seller-profile.js';
 import { notFound } from './problems.js';
 
 export interface PartnerProductionPage {
@@ -107,6 +107,8 @@ export interface PartnerSellerProfile {
   pendingChange: SellerChangeState | null;
   /** 검토 중 요청의 바꿀 값·근거 서류 참조(F-07-9). 없으면 null */
   pendingSellerChange: SellerChangeSummaryState | null;
+  /** 가장 최근 요청의 결과. 검토 중이거나 결정된 요청이 없으면 null(ADR-0460) */
+  lastDecision: SellerChangeOutcome | null;
 }
 
 @Injectable()
@@ -226,6 +228,7 @@ export class PartnerHomeRead {
       verifiedAt: s.verifiedAt?.toISOString() ?? null,
       pendingChange: s.pendingChange ? sellerChangeState(s.pendingChange.id, s.pendingChange.changes, s.pendingChange.status, s.pendingChange.requestedAt) : null,
       pendingSellerChange: s.pendingChange ? sellerChangeSummary(s.pendingChange.id, s.pendingChange.changes, s.pendingChange.status, s.pendingChange.requestedAt) : null,
+      lastDecision: s.lastChange ? sellerChangeOutcome(s.lastChange) : null,
     };
   }
 

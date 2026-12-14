@@ -15,7 +15,7 @@ import {
   type PromoterDetail,
   type PromoterPage,
 } from '../domain/promoter-contract.js';
-import { sellerChangeSummary, SellerProfileProblem, type SellerChangeDecision } from '../domain/seller-profile.js';
+import { sellerChangeSummary, SellerProfileProblem, type SellerChangeDecision, type SellerRejectionCategory } from '../domain/seller-profile.js';
 import { PAYOUT_REGISTRATION, type PayoutRegistrationPort } from '../domain/payout-registration-port.js';
 import { payoutRegistrationOf } from './payout-registration-view.js';
 import { SellerChangeAudits } from './seller-change-audits.js';
@@ -34,6 +34,7 @@ export interface PromoterChangeBody extends ContractTermsChange {}
 export interface SellerChangeDecisionBody {
   decision: SellerChangeDecision;
   reason: string;
+  reasonCategory?: SellerRejectionCategory | undefined;
 }
 
 export interface ContractApprovalApplyInput {
@@ -221,6 +222,7 @@ export class Promoters {
         requestId,
         decision: body.decision,
         reason: body.reason,
+        ...(body.reasonCategory !== undefined ? { reasonCategory: body.reasonCategory } : {}),
         reviewer: actor,
         now: new Date(this.clock.now()),
       });
@@ -236,6 +238,7 @@ export class Promoters {
             reviewerAccountId: actor.accountId,
             reviewerRole: actor.role,
             reason: result.reason,
+            reasonCategory: result.reasonCategory,
             decidedAt: result.decidedAt.toISOString(),
             changes: result.fields.map((field) => ({ field, from: result.before[field], to: result.seller[field] })),
           },
@@ -250,6 +253,7 @@ export class Promoters {
         status: result.status,
         decidedAt: result.decidedAt.toISOString(),
         reason: result.reason,
+        reasonCategory: result.reasonCategory,
         fields: result.fields,
         seller: sellerView(result.seller),
       };

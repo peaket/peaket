@@ -59,6 +59,21 @@ export const IDENTITY_REVIEW_FIELDS: readonly SellerProfileField[] = ['legalName
 /** 검토 결정(openapi SellerChangeRequestState.status의 APPLIED·REJECTED). */
 export type SellerChangeDecision = 'APPLIED' | 'REJECTED';
 
+/** 반려할 때 고르는 사유 범주. 파트너에게 보이는 글은 settlement §6 표가 정본이다(ADR-0460 결정 1). */
+export const SELLER_REJECTION_CATEGORIES = ['EVIDENCE_MISSING', 'EVIDENCE_MISMATCH', 'REGISTRY_MISMATCH', 'DIFFERENT_BUSINESS', 'OTHER'] as const;
+export type SellerRejectionCategory = (typeof SELLER_REJECTION_CATEGORIES)[number];
+
+/** openapi SellerChangeOutcome. 파트너에게 보일 결정 하나의 여섯 칸이다(ADR-0460 결정 2). */
+export interface SellerChangeOutcome {
+  requestId: string;
+  status: SellerChangeDecision;
+  fields: string[];
+  requestedAt: string;
+  decidedAt: string;
+  /** 승인과 범주를 두기 전의 옛 반려는 null */
+  reasonCategory: SellerRejectionCategory | null;
+}
+
 /** 반려·승인 사유의 최대 길이. 계약 조건 변경의 2,000자와 달리 판매자 정보는 500자로 둔다. */
 export const SELLER_DECISION_REASON_MAX = 500;
 
@@ -81,12 +96,16 @@ export interface SellerChangeDecisionInput {
   current: SellerRow;
   decision: SellerChangeDecision;
   reason: string;
+  /** 반려면 하나가 있어야 하고 승인이면 없어야 한다. */
+  reasonCategory?: SellerRejectionCategory | null;
   reviewer: SellerChangeReviewer;
   now: Date;
   /** 이미 결정된 요청을 같은 결정으로 다시 부를 때의 결정 시각(없으면 now). */
   decidedAt?: Date | null;
   /** 이미 결정된 요청을 같은 결정으로 다시 부를 때 저장된 결정 사유(없으면 이번 사유). 응답을 처음과 같게 만든다. */
   decidedReason?: string | null;
+  /** 이미 결정된 요청에 저장된 사유 범주. 같은 결정을 다시 받으면 이번 범주가 아니라 이 값을 답한다. */
+  decidedReasonCategory?: SellerRejectionCategory | null;
 }
 
 export interface SellerChangeDecisionResult {
@@ -97,6 +116,8 @@ export interface SellerChangeDecisionResult {
   decidedAt: Date;
   reviewer: SellerChangeReviewer;
   reason: string;
+  /** 저장된(또는 이번에 저장할) 반려 사유 범주. 승인과 범주가 없는 옛 반려는 null */
+  reasonCategory: SellerRejectionCategory | null;
   /** APPLIED면 실제로 덮은 칸, REJECTED면 빈 배열. */
   fields: SellerProfileField[];
   /** APPLIED면 바꿀 칸. 저장소가 promoter에 덮는다. */
@@ -120,6 +141,14 @@ export function validateSellerDecisionReason(reason: string): string {
   return text;
 }
 
+/** 반려에는 사유 범주가 하나 있고 승인에는 없다(settlement §6, ADR-0460 결정 1). */
+function validateRejectionCategory(decision: SellerChangeDecision, category: SellerRejectionCategory | null): SellerRejectionCategory | null {
+  if ((decision === 'REJECTED') !== (category !== null)) {
+    throw new SellerProfileProblem('seller-change-category-invalid', 422, '반려에는 사유 범주를 하나 고르고, 승인에는 고르지 않습니다');
+  }
+  return category;
+}
+
 /** 저장된 변경 항목을 promoter에 덮을 칸으로 바꾼다. 저장 때 검사를 마쳤어도 옛 행을 믿지 않고 모양을 다시 본다. */
 export function appliedSellerPatch(items: readonly SellerChangeItem[]): Partial<Pick<SellerRow, SellerProfileField>> {
   const patch: Partial<Pick<SellerRow, SellerProfileField>> = {};
@@ -136,6 +165,7 @@ export function appliedSellerPatch(items: readonly SellerChangeItem[]): Partial<
 /**
  * 검토 결정을 판정한다. 상태 전이는 IN_REVIEW → APPLIED|REJECTED 한 번뿐이고,
  * 같은 결정을 다시 받으면 처음 결정 시각으로 같은 결과를 답한다(멱등). 다른 결정은 409다.
+ * 범주는 이미 결정된 요청을 가른 뒤에 본다: 범주를 모르는 이전 판 콘솔이 다시 보낸 같은 반려도 처음 결과를 받는다.
  * 저장소는 이 결과의 `patch`를 promoter에, `status`·`decidedAt`을 seller_profile_change에 쓴다.
  */
 export function planSellerChangeDecision(input: SellerChangeDecisionInput): SellerChangeDecisionResult {
@@ -154,6 +184,7 @@ export function planSellerChangeDecision(input: SellerChangeDecisionInput): Sell
         decidedAt: input.decidedAt ?? input.now,
         reviewer: input.reviewer,
         reason: input.decidedReason ?? reason,
+        reasonCategory: input.decidedReasonCategory ?? null,
         fields: Object.keys(patch) as SellerProfileField[],
         patch,
         seller: input.current,
@@ -162,6 +193,7 @@ export function planSellerChangeDecision(input: SellerChangeDecisionInput): Sell
     throw new SellerProfileProblem('seller-change-decided', 409, '이미 결정된 판매자 정보 변경 요청입니다');
   }
 
+  const reasonCategory = validateRejectionCategory(input.decision, input.reasonCategory ?? null);
   if (input.decision === 'REJECTED') {
     return {
       kind: 'decided',
@@ -170,6 +202,7 @@ export function planSellerChangeDecision(input: SellerChangeDecisionInput): Sell
       decidedAt: input.now,
       reviewer: input.reviewer,
       reason,
+      reasonCategory,
       fields: [],
       patch: {},
       seller: input.current,
@@ -184,6 +217,7 @@ export function planSellerChangeDecision(input: SellerChangeDecisionInput): Sell
     decidedAt: input.now,
     reviewer: input.reviewer,
     reason,
+    reasonCategory,
     fields: Object.keys(patch) as SellerProfileField[],
     patch,
     seller: { ...input.current, ...patch },
@@ -203,6 +237,9 @@ export class SellerProfileProblem extends Error {
 }
 
 export const sellerChangeInvalid = (detail: string) => new SellerProfileProblem('seller-change-invalid', 422, '판매자 정보 변경 요청을 확인해 주세요', detail);
+
+/** 저장소의 범주 칸(text)을 정해 둔 범주로 좁힌다. 비었거나 모르는 값은 null */
+export const rejectionCategoryOf = (value: string | null): SellerRejectionCategory | null => SELLER_REJECTION_CATEGORIES.find((c) => c === value) ?? null;
 
 const isSellerField = (value: string): value is SellerProfileField => (SELLER_PROFILE_FIELDS as readonly string[]).includes(value);
 
@@ -271,6 +308,29 @@ export function sellerChangeSummary(id: string, changes: unknown, status: string
     ...sellerChangeState(id, changes, status, requestedAt),
     changes: storedItems(changes),
     ...(evidenceRef ? { evidenceRef } : {}),
+  };
+}
+
+/**
+ * 저장된 결정 하나 → 파트너에게 보일 여섯 칸(ADR-0460 결정 2). 검토 중이거나 결정 시각이 없으면 null이다.
+ * 운영자가 쓴 글·결정한 사람·감사 칸이 나가지 않게 저장소 행을 펼치지 않고 칸마다 새로 만든다.
+ */
+export function sellerChangeOutcome(row: {
+  id: string;
+  changes: unknown;
+  status: string;
+  requestedAt: Date;
+  decidedAt: Date | null;
+  reasonCategory: string | null;
+}): SellerChangeOutcome | null {
+  if ((row.status !== 'APPLIED' && row.status !== 'REJECTED') || row.decidedAt === null) return null;
+  return {
+    requestId: row.id,
+    status: row.status,
+    fields: storedItems(row.changes).map((item) => item.field),
+    requestedAt: row.requestedAt.toISOString(),
+    decidedAt: row.decidedAt.toISOString(),
+    reasonCategory: rejectionCategoryOf(row.reasonCategory),
   };
 }
 

@@ -2,7 +2,7 @@
 // 관제 경로는 core_ops 풀로, 상품 게시의 수수료율 읽기는 core_partner 풀로 접속한다(ADR-0320 결정 8).
 import type { ContractTerms, ContractTermsChange, PromoterContractPage, PromoterDetail, PromoterPage, PromoterSummary, PromoterContractPeriod } from './promoter-contract.js';
 import type { SellerRow } from './event-detail.js';
-import type { SellerChangeDecision, SellerProfileField } from './seller-profile.js';
+import type { SellerChangeDecision, SellerProfileField, SellerRejectionCategory } from './seller-profile.js';
 import type { DecidedSellerChange, SellerChangeAuditRecord } from './seller-change-audit.js';
 
 /** 멱등 요청 값(플랫폼 IdempotencyRequest와 모양이 같다). 도메인 층이 바깥 의존을 모르게 구조로 받는다 */
@@ -47,6 +47,8 @@ export interface SellerChangeDecisionWrite {
   decision: SellerChangeDecision;
   /** 도메인이 trim·1~500자를 다시 본다. */
   reason: string;
+  /** 반려 사유 범주. 반려에 없거나 승인에 있으면 도메인이 422로 막는다(ADR-0460). */
+  reasonCategory?: SellerRejectionCategory;
   reviewer: OpsPromoterActor;
   now: Date;
 }
@@ -59,6 +61,8 @@ export interface SellerChangeDecisionDone {
   status: SellerChangeDecision;
   decidedAt: Date;
   reason: string;
+  /** 저장된 반려 사유 범주. 승인과 옛 반려는 null */
+  reasonCategory: SellerRejectionCategory | null;
   fields: SellerProfileField[];
   before: SellerRow;
   seller: SellerRow;

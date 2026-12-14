@@ -669,11 +669,12 @@ export class DrizzleCatalogRepository implements CatalogRepository {
   /**
    * F-07-12 판매자 정보: 파트너 연결은 자기 행의 판매자 8칸만 읽는다(0040). verifiedAt은 그 권한 밖이라
    * core_app 연결로 테넌트 조건을 걸어 읽는다(계약 칸을 채우기 위해서다).
+   * 판매자 값과 변경 요청은 한 트랜잭션(한 시점)에서 읽는다. 따로 읽으면 옛 상호와 승인 결과가 한 응답에 섞일 수 있다(ADR-0460).
    */
   async partnerSeller(tenantId: string): Promise<PartnerSellerSource | undefined> {
-    const [p] = await this.partnerDb.transaction(
-      async (tx) =>
-        tx
+    const read = await this.partnerDb.transaction(
+      async (tx) => {
+        const [seller] = await tx
           .select({
             legalName: promoter.legalName,
             representative: promoter.representative,
@@ -686,24 +687,36 @@ export class DrizzleCatalogRepository implements CatalogRepository {
           })
           .from(promoter)
           .where(eq(promoter.id, tenantId))
-          .limit(1),
-      { tenantId, isolationLevel: 'repeatable read', accessMode: 'read only' },
-    );
-    if (!p) return undefined;
-    const [pending] = await this.partnerDb.transaction(
-      async (tx) =>
-        tx
-          .select({ id: sellerProfileChange.id, changes: sellerProfileChange.changes, status: sellerProfileChange.status, requestedAt: sellerProfileChange.requestedAt })
+          .limit(1);
+        if (!seller) return undefined;
+        // 가장 최근 요청 하나. 검토 중이 결정된 것보다 먼저다(settlement §6 '어느 결과를 보이나').
+        // core_partner는 여기 적은 칸과 promoter_id만 읽을 수 있다(0081). 칸을 더 고르면 조회 전체가 42501로 실패한다
+        const [change] = await tx
+          .select({
+            id: sellerProfileChange.id,
+            changes: sellerProfileChange.changes,
+            status: sellerProfileChange.status,
+            requestedAt: sellerProfileChange.requestedAt,
+            decidedAt: sellerProfileChange.decidedAt,
+            reasonCategory: sellerProfileChange.decisionReasonCategory,
+          })
           .from(sellerProfileChange)
-          .where(and(eq(sellerProfileChange.promoterId, tenantId), eq(sellerProfileChange.status, 'IN_REVIEW')))
-          .limit(1),
+          .where(eq(sellerProfileChange.promoterId, tenantId))
+          .orderBy(sql`(${sellerProfileChange.status} = 'IN_REVIEW') desc`, desc(sellerProfileChange.requestedAt), desc(sellerProfileChange.id))
+          .limit(1);
+        return { seller, change };
+      },
       { tenantId, isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
+    if (!read) return undefined;
+    const { seller, change } = read;
     const [v] = await this.db.db.select({ verifiedAt: promoter.verifiedAt }).from(promoter).where(eq(promoter.id, tenantId)).limit(1);
+    const inReview = change?.status === 'IN_REVIEW';
     return {
-      seller: p,
+      seller,
       verifiedAt: v?.verifiedAt ?? null,
-      pendingChange: pending ?? null,
+      pendingChange: change && inReview ? { id: change.id, changes: change.changes, status: change.status, requestedAt: change.requestedAt } : null,
+      lastChange: change && !inReview ? change : null,
     };
   }
 

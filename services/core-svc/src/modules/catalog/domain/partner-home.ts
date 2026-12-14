@@ -67,11 +67,15 @@ export interface PartnerProductionSource {
   pendingRevisionFields: string[];
 }
 
-/** 판매자 정보 읽기(SCR-063 고지 미리보기). 검토 중 변경 요청이 있으면 pendingChange에 싣는다(F-07-3). */
+/**
+ * 판매자 정보 읽기(SCR-063 고지 미리보기, SCR-020). 가장 최근 변경 요청 하나를 검토 중이면 pendingChange(F-07-3)에,
+ * 결정됐으면 lastChange(ADR-0460)에 싣는다. 둘이 함께 차지 않는다.
+ */
 export interface PartnerSellerSource {
   seller: SellerRow;
   verifiedAt: Date | null;
   pendingChange: { id: string; changes: unknown; status: string; requestedAt: Date } | null;
+  lastChange: { id: string; changes: unknown; status: string; requestedAt: Date; decidedAt: Date | null; reasonCategory: string | null } | null;
 }
 
 /** 목록 쿼리(계약 파라미터). platform이 쉼표 여러 값을 배열로 바꾸고 반복 파라미터는 400으로 막는다. */

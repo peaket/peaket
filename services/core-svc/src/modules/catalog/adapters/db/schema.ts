@@ -89,6 +89,8 @@ export const sellerProfileChange = pgTable(
     decidedBy: uuid('decided_by'),
     /** 승인·반려 사유(1~500자, F-07-9) */
     decisionReason: text('decision_reason'),
+    /** 파트너에게 보이는 반려 사유 범주(settlement §6의 다섯, ADR-0460, 0081). 승인·검토 중과 옛 반려는 NULL */
+    decisionReasonCategory: text('decision_reason_category'),
     /** ops 감사 받기(SELLER_PROFILE_CHANGE_DECIDED)가 받은 시각. 결정된 행에서 비면 core relay가 다시 보낸다(F-07-9-audit, 0079) */
     auditSentAt: at('audit_sent_at'),
     /** ops 감사 받기가 거절한 수(202 accepted:false·400·422) */
@@ -99,6 +101,10 @@ export const sellerProfileChange = pgTable(
   (t) => [
     check('seller_profile_change_status_check', sql`${t.status} in ('IN_REVIEW', 'APPLIED', 'REJECTED')`),
     check('seller_profile_change_audit_refused_count_check', sql`${t.auditRefusedCount} >= 0`),
+    check(
+      'seller_profile_change_reason_category_check',
+      sql`${t.decisionReasonCategory} is null or (${t.status} = 'REJECTED' and ${t.decisionReasonCategory} in ('EVIDENCE_MISSING', 'EVIDENCE_MISMATCH', 'REGISTRY_MISMATCH', 'DIFFERENT_BUSINESS', 'OTHER'))`,
+    ),
     index('seller_profile_change_promoter_idx').on(t.promoterId),
     // 재전송 고리가 읽는 미전송 결정(0080, CONCURRENTLY)
     index('seller_profile_change_audit_unsent_idx')
