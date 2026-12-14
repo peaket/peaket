@@ -36,6 +36,8 @@ DB의 CPU만 0.06개까지 줄였을 때는 실패하지 않았다. CI 러너에
 1. `services/payment-svc/test-int/support.ts`에 풀을 데우는 도우미를 둔다. 연결 몇 개를 **함께** 얻어 선택·정지 표(`event_pg_config`·`pg_switch`·`payment_entry_pause`)를 한 번씩 읽고 모두 돌려준다. 하나씩 얻고 돌려주면 연결이 하나만 생기므로 함께 얻어야 한다.
 2. 캐시를 거쳐 결제창을 준비하는 시험 파일 다섯의 준비 단계에서 부른다: `payment-checkout`, `payment-new-pause`, `payment-sub-provider`, `purchase-path-e2e`, `merch-path-e2e`.
 
+3. (시험 담당이 찾아 더함) `purchase-path-e2e`의 'V4 ① 정지 옮기기 도중 Redis가 끊겨도…'는 도중에 결제 DB를 약 12초 쓰지 않아 데운 연결이 닫힌다. 그 쉼 바로 뒤, 다음 결제 시도를 만들기 전에 같은 도우미를 한 번 더 부른다.
+
 **지켜야 할 단언**: 모두 그대로다.
 
 **하지 않는 것**: 실패하면 다시 부르기(진짜 시간 초과를 가린다), 시험 호출의 제한 시간 늘리기(원인이 아니다), 제품의 150ms·50ms·연결 대기 바꾸기.
@@ -68,5 +70,5 @@ DB의 CPU만 0.06개까지 줄였을 때는 실패하지 않았다. CI 러너에
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
-| plan | checkout-cold-pool-plan | claude-opus-5-5 | 2026-12-15T07:55+09:00 | 2026-12-15T08:30+09:00 |
+| plan | checkout-cold-pool-plan | claude-opus-5-5 | 2026-12-15T07:55+09:00 | 2026-12-15T08:25+09:00 |
 | test | checkout-cold-pool-test | claude-opus-5-5 | 2026-12-15T08:25+09:00 | 2026-12-15T08:35+09:00 |
