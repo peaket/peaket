@@ -1,7 +1,14 @@
 // 결과 파일을 객체 저장소 포트에 쓰는 어댑터(BUILD_ORDER HOT-050, ADR-0232 결정 1·12, ADR-0058 결정 5): 키는 요청 경로와 같고, 머리는 파일 캐시 규칙을 따른다
-import { describe, expect, test } from 'vitest';
-import { MemoryResultObjects } from '../src/modules/batch/adapters/memory-batch-store.js';
+import { createHash } from 'node:crypto';
+import { fakeClock } from '@peaket/platform';
+import { drandRoundAfter } from '@peaket/shuffle';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { FakeS3 } from '../../../packages/platform/test/fake-s3.js';
+import { MemoryBatchStore, MemoryResultObjects, MemoryShuffleRecords } from '../src/modules/batch/adapters/memory-batch-store.js';
 import { MAX_CONCURRENT_PUTS, ObjectStoreResultFiles, RESULT_CACHE_CONTROL } from '../src/modules/batch/adapters/object-store-result-files.js';
+import { TestRandomness } from '../src/modules/batch/adapters/test-randomness.js';
+import { PublishBatchResults } from '../src/modules/batch/application/publish-batch-results.js';
+import * as batch from '../src/modules/batch/index.js';
 
 const file = (n: number): Record<string, number> => ({ ['a'.repeat(64)]: n });
 const three = (i: number) => i.toString(16).padStart(3, '0');
@@ -59,4 +66,79 @@ describe('객체 저장소 결과 파일', () => {
     await expect(files.write('e1', 'lobby', new Map([['ABCD', file(1)]]))).rejects.toThrow();
     expect(objects.size()).toBe(0);
   });
+});
+
+describe('실제 어댑터로 게시한다(HOT-012, ADR-0456 결정 9)', () => {
+  let s3: FakeS3;
+  beforeEach(async () => {
+    vi.stubEnv('AWS_ACCESS_KEY_ID', 'test');
+    vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'test');
+    s3 = await FakeS3.start();
+  });
+  afterEach(async () => {
+    await s3.close();
+    vi.unstubAllEnvs();
+  });
+
+  function publisher() {
+    const make = (batch as unknown as { resultFilesFromEnv?: (env: Record<string, string | undefined>) => batch.ResultFiles }).resultFilesFromEnv;
+    if (!make) throw new Error('구현 없음: src/modules/batch/index.ts가 resultFilesFromEnv를 내놓지 않는다');
+    const files = make({ PEAKET_ENV: 'ci', PEAKET_QUEUE_FILES_BUCKET: 'peaket-queue-files', PEAKET_QUEUE_FILES_S3_ENDPOINT: s3.url });
+    const clock = fakeClock({ now: Date.parse('2026-11-03T03:00:05Z') });
+    const opensAtMs = clock.now() - 3_000;
+    const store = new MemoryBatchStore(clock);
+    const members = ['a', 'b', 'c', 'd', 'e'].map((s) => createHash('sha256').update(s).digest('hex'));
+    store.setForTest('evt-hot012', { startsAtMs: Date.parse('2026-11-10T11:00:00Z'), opensAtMs, members, closed: { first: 11, size: 5, gen: 1 } });
+    const records = new MemoryShuffleRecords();
+    records.setForTest('evt-hot012', 1, { commit: '00'.repeat(32), round: drandRoundAfter(opensAtMs + 2_000), sealed: 'x', atMs: 0 });
+    const randomness = new TestRandomness(Buffer.alloc(32, 9));
+    return { store, members, publish: new PublishBatchResults(store, records, randomness, randomness, files, clock) };
+  }
+
+  test('[ASVS v5.0.0-16.5.2] Q-T72 ④ 파일 하나가 끝내 실패하면 게시 표시를 쓰지 않고, 풀린 뒤 다시 부르면 4,096개를 모두 쓰고 게시한다', async () => {
+    const { store, members, publish } = publisher();
+    const key = 'queue/fallback/v1/queues/evt-hot012/batch-results/7ff.json';
+    s3.answer = (p) => (p.key === key ? { status: 503, code: 'SlowDown' } : undefined);
+    await expect(publish.run({ eventId: 'evt-hot012' })).rejects.toThrow();
+    expect(store.publishedForTest('evt-hot012')).toBeNull();
+    // 결과 파일은 3번 [가정]까지 시도한다
+    expect(s3.puts.filter((p) => p.key === key)).toHaveLength(3);
+    s3.answer = () => undefined;
+    expect(await publish.run({ eventId: 'evt-hot012' })).toMatchObject({ status: 'PUBLISHED', count: 5 });
+    expect(store.publishedForTest('evt-hot012')).not.toBeNull();
+    expect(s3.objects.size).toBe(4_096);
+    const all = Object.assign({}, ...[...s3.objects.values()].map((o) => JSON.parse(o.body) as Record<string, number>)) as Record<string, number>;
+    expect(Object.keys(all).sort()).toEqual([...members].sort());
+    for (const h of members) expect(String(all[h])).toBe(store.resultOf(h)!.value.split(':')[0]);
+    // 머리와 키는 파일마다 같다
+    for (const o of s3.objects.values()) expect(o.headers['cache-control']).toBe('public, max-age=60');
+  }, 60_000);
+
+  // real-time: 소켓이 답하지 않는 마감은 실제 시계로만 잴 수 있다 HOT-012
+  test('[ASVS v5.0.0-16.5.2] Q-T72 ②④ PUT 하나가 답하지 않으면 5초 [가정]에 실패로 끝나 게시가 매달리지 않고, 게시 표시도 없다', async () => {
+    const { store, publish } = publisher();
+    const key = 'queue/fallback/v1/queues/evt-hot012/batch-results/001.json';
+    let sentAt = 0;
+    s3.answer = (p) => {
+      if (p.key !== key) return undefined;
+      sentAt = performance.now();
+      return 'hang';
+    };
+    await expect(publish.run({ eventId: 'evt-hot012' })).rejects.toThrow();
+    const ms = performance.now() - sentAt;
+    // 사본의 2초 마감을 잘못 쓰거나 시도마다 마감을 새로 세면 여기서 갈린다(나머지 파일이 다 나가는 시간이 있어 위쪽은 넉넉하다)
+    expect(ms).toBeGreaterThan(4_500);
+    expect(ms).toBeLessThan(9_500);
+    expect(s3.puts.filter((p) => p.key === key)).toHaveLength(1);
+    expect(store.publishedForTest('evt-hot012')).toBeNull();
+  }, 60_000);
+
+  test('Q-T72 ② 동시 쓰기 64개 [가정]가 소켓을 기다리지 않는다: 답을 잡아 두면 PUT 64개가 함께 나와 있다', async () => {
+    const { publish } = publisher();
+    s3.answer = () => 'hang';
+    const run = expect(publish.run({ eventId: 'evt-hot012' })).rejects.toThrow();
+    await vi.waitFor(() => expect(s3.puts).toHaveLength(64), { timeout: 4_000, interval: 20 });
+    await run;
+    expect(s3.puts).toHaveLength(64);
+  }, 30_000);
 });
