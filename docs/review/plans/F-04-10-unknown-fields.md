@@ -3,7 +3,7 @@
 - **묶음**: F-04-10-unknown-fields(B등급, F-04-10 행의 남은 것, LCH-240). 소유자 결정 2026-12-14: Kafka `investigation.requests`에 정해 두지 않은 칸이 오면 값은 저장하지 않고 수만 지표로 센다. 경보는 만들지 않고, `__proto__`·`constructor` 거절은 그대로 둔다.
 - **차례**: 계획 → 시험 → 시험 리뷰 → 구현 → 기록. B등급이라 구현 리뷰는 없다(ADR-0372). 새 ADR도 없다(저장 방식과 계약은 그대로이고 정본에 한 줄을 더할 뿐이다).
 - **바탕**: 가지 `feature/F-04-10-unknown-fields`, 기준 `origin/develop` `f30ca04da`.
-- 검토 기록이고 규범이 아니다. 정본은 `docs/streaming.md` §6.4 '정해 두지 않은 칸'이다.
+- 검토 기록이고 규범이 아니다. 정본은 `docs/streaming.md` §6.4 '정해 두지 않은 칸'과 '객체가 아닌 본문'이다.
 
 ## 1. 지금 동작
 
@@ -11,11 +11,11 @@
 - 보내는 쪽 수집기(`deploy/platform/observability/collector/access-log.yaml`의 `keep_keys`)와 계약(asyncapi `InvestigationRequest`)의 칸은 같은 13개다. 그래서 평소 값은 0이고, 0이 아니면 둘 가운데 하나가 바뀐 것이다.
 - 문서는 '거절한다'고 적어 실제와 달랐다(`F-04-10.md` §4·§5 10, §14.4 2).
 
-## 2. 이 커밋에서 고친 문서
+## 2. 계획 커밋에서 고친 문서
 
 | 문서 | 고친 것 |
 | --- | --- |
-| `docs/streaming.md` §6.4 | '정해 두지 않은 칸' 줄(정본) |
+| `docs/streaming.md` §6.4 | '정해 두지 않은 칸' 줄(정본), '객체가 아닌 본문' 줄(정본, 감독 결정 2026-12-14) |
 | `docs/observability.md` §5 조사 수집 신호 | 지표 이름, 라벨과 경보가 없는 까닭 |
 | `docs/features/forensic-replay.md` 운영 확인 표 | 지표 한 줄 |
 | `docs/security/asvs/forensic-replay.md` 1.5.2 | `inv-ingest`의 실제 동작 |
@@ -29,17 +29,18 @@
 | `services/inv-ingest/src/sink.ts` | `InvSignals`에 `unknownRequestFields(n: number): void`. `write`가 묶음의 합을 모아, 진행 표까지 다 쓴 뒤 합이 0보다 크면 한 번 부른다 |
 | `services/inv-ingest/src/signals.ts`(새 파일) | `export function createInvSignals(registry: Registry): InvSignals`. `main.ts`에 있던 `inv_event_date_missing_total`을 이름·설명 그대로 옮기고 `inv_request_unknown_fields_total`(Counter, 라벨 없음)을 더한다. 나머지 신호는 지금처럼 아무 일도 하지 않는다 |
 | `services/inv-ingest/src/main.ts` | `signals: createInvSignals(registry)` |
+| `services/inv-ingest/src/worker.ts` | `investigation.requests`의 `decode`가 읽은 값이 JSON 객체가 아니면 `{ kind: 'rejected', schemaId: null, reason: 'DESERIALIZE' }`를 돌려준다. 빈 객체 `{}`는 지금처럼 읽는다 |
 
 정할 것은 모두 정했다(추천 적용 2026-12-14).
 
 - **무엇을 세나**: 사건 수가 아니라 칸 수다. 맨 바깥 칸만 센다. 계약에 속 칸이 있는 값이 없어서다.
 - **견주는 법**: `Object.keys`와 `Set`만 쓴다. `in`이나 객체 찾기는 `toString`처럼 객체가 원래 가진 이름을 아는 칸으로 잘못 본다.
-- **객체가 아닌 본문**(배열·글자): 0으로 센다. 지금처럼 `MISSING_FIELD`로 거절된다.
+- **객체가 아닌 본문을 `mapEvent`에 바로 넘기면**(배열·글자): 0으로 세고 `MISSING_FIELD`로 거절한다. 실제 길에서는 아래 줄대로 읽기에서 먼저 거절된다.
 - **거절된 사건의 칸도 센다**: 계약의 칸 이름이 바뀌면 그 사건은 `MISSING_FIELD`로 거절되는데, 그때가 이 수가 가장 필요한 때다.
 - **다 쓴 뒤에 센다**: ClickHouse가 실패하면 실행기가 같은 묶음을 되풀이하므로 먼저 세면 수가 부푼다. 다 쓴 뒤 Kafka 위치를 남기기 전에 죽으면 한 번 더 셀 수 있지만, 정확한 수가 아니라 늘었는지 보는 값이라 받아들인다.
 - **남기지 않는 것**: 칸 이름과 값은 라벨·로그·오류 글 어디에도 넣지 않는다.
 
-- **객체가 아닌 본문은 읽기에서 거절한다(범위 추가, 감독 결정 2026-12-14)**: `worker.ts`의 `decode`가 JSON `null`·배열·숫자·문자열·참거짓 본문을 깨진 JSON과 같은 `{ kind: 'rejected', schemaId: null, reason: 'DESERIALIZE' }`로 돌려준다(정본 `docs/streaming.md` §2.4 '읽지 못한 레코드', §2.7 `reason`). 그 건만 위치로 남고 묶음은 앞으로 나아간다. 그래서 실제 길에서는 이런 본문이 `mapRequest`에 닿지 않고, 위 '객체가 아닌 본문' 줄은 매핑 함수만 부를 때의 방어로 남는다.
+- **객체가 아닌 본문은 읽기에서 거절한다(범위 추가, 감독 결정 2026-12-14)**: `worker.ts`의 `decode`가 JSON `null`·배열·숫자·문자열·참거짓 본문을 깨진 JSON과 같은 `{ kind: 'rejected', schemaId: null, reason: 'DESERIALIZE' }`로 돌려준다(정본 `docs/streaming.md` §6.4 '객체가 아닌 본문', §2.4, §2.7). 그 건만 위치로 남고 묶음은 앞으로 나아간다. 그래서 실제 길에서는 이런 본문이 `mapRequest`에 닿지 않고, 위 `mapEvent` 줄은 매핑 함수만 부를 때의 방어로 남는다.
 
 비목표: 경보, 대시보드 패널, 계약(asyncapi) 바꾸기, Avro 토픽, 다른 거절 사유의 지표.
 
@@ -67,7 +68,8 @@
 | --- | --- |
 | 계약에 칸이 늘었는데 작업자가 모른다 | 적재는 이어지고 수가 는다. 계약이 바뀐 커밋에서는 ⑬-1이 먼저 실패한다 |
 | 한 요청에 모르는 칸이 매우 많다 | 수만 커진다. 시계열은 하나 그대로다 |
-| 배포를 되돌린다 | 지표만 사라진다. 표·마이그레이션·계약이 그대로라 커밋을 되돌리면 끝이다 |
+| 객체가 아닌 본문이 온다 | 그 건만 `stream_rejected_total{reason="DESERIALIZE"}`에 세고 위치를 남긴다. 나머지는 싣고 다음 묶음으로 나아간다. 이미 있는 '적재 거절 1건 이상' SEV3(observability §5)가 울릴 수 있다. 새 경보는 만들지 않는다 |
+| 배포를 되돌린다 | 지표가 사라지고, 본문이 `null`이면 파티션이 멈추는 옛 결함이 돌아온다. 표·마이그레이션·계약이 그대로라 커밋을 되돌리면 끝이다 |
 
 ## 6. 게이트
 
@@ -76,7 +78,7 @@
 ## 7. 남은 위험과 넘기는 것
 
 - `main.ts`가 `createInvSignals`를 잇는 한 줄은 단위 시험이 보지 못한다. 배포 뒤 확인(운영 확인 표)이 본다.
-- **객체가 아닌 본문(감독 결정 2026-12-14로 이 묶음에서 고친다)**: 본문이 JSON `null`이면 `accountIdsOf`가 `null`의 칸을 읽다 오류를 던져 묶음 전체가 실패하고, 실행기(`runBatchWorker`의 `writeOne`)가 횟수 상한 없이 같은 묶음을 되풀이해 그 파티션이 멈춘다. 기준 트리에서 확인했다(아래 '실패 확인'). 고치는 자리는 §3의 '객체가 아닌 본문은 읽기에서 거절한다' 줄이다.
+- **객체가 아닌 본문(감독 결정 2026-12-14로 이 묶음에서 고친다)**: 본문이 JSON `null`이면 `accountIdsOf`가 `null`의 칸을 읽다 오류를 던져 묶음 전체가 실패하고, 실행기(`runBatchWorker`의 `writeOne`)가 횟수 상한 없이 같은 묶음을 되풀이해 그 파티션이 멈춘다. 기준 트리에서 확인했다(아래 '실패 확인'). 고치는 자리는 §3의 `worker.ts` 줄이다.
 
 ## 실패 확인
 
@@ -117,4 +119,5 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | unknown-fields-plan | claude-opus-5-5 | 2026-12-14T10:42+09:00 | 2026-12-14T10:50+09:00 |
+| plan | unknown-fields-plan | claude-opus-5-5 | 2026-12-14T14:10+09:00 | 2026-12-14T14:14+09:00 |
 | test | unknown-fields-test | claude-opus-5-5 | 2026-12-14T11:07+09:00 | 2026-12-14T11:33+09:00 |
