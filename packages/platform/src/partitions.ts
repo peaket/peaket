@@ -2,12 +2,13 @@
 // - 회차 ID(UUIDv7) 범위(scan_event·seat_hold·scanner_change)와 발송 시각 범위(notification_delivery)로 한국 시각 한 달씩 나눈다
 // - 이번 달부터 3개월 [가정] 앞까지 없는 파티션을 만든다(첫 파티션 포함). 하나라도 만들면 부모 표를 ANALYZE한다
 // - 지우기는 정비 시간에만, 표마다 넘긴 조건이 '지워도 됨'이라 답한 파티션만(Outbox의 dropExpiredOutboxPartitions와 같은 길)
-// 정비는 PgBouncer를 거치지 않는 직접 연결로 한다(DETACH … CONCURRENTLY는 트랜잭션 밖이다)
+// 정비는 PgBouncer를 거치지 않는 직접 연결로 한다(DETACH … CONCURRENTLY는 트랜잭션 밖이다). 표 주인이 아닌 연결은 주인의 함수를 부른다(partition-functions.ts, ADR-0458)
 import { sql } from 'drizzle-orm';
 import type { Clock } from './clock.js';
 import type { Database } from './database.js';
 import type { MigrationClient } from './migrations.js';
-import { inMaintenanceWindow, type DropResult } from './outbox.js';
+import { inMaintenanceWindow } from './outbox.js';
+import { attachPartition, dropPartitionInto, kstDate, needsPartitionFunctions, recordDropFailure, type DropResult } from './partition-functions.js';
 import { uuidLowerBound } from './uuid.js';
 
 export const MONTHLY_PARTITION_DEFAULTS = { monthsAhead: 3, minAheadMonths: 2 } as const;
@@ -120,9 +121,15 @@ export async function ensureMonthlyPartitions(database: Database, clock: Clock, 
   const thisMonth = kstMonthStart(clock.now());
   const existing = new Set((await partitionTables(database, spec.table)).filter((p) => p.attached).map((p) => p.name));
   const created: string[] = [];
+  let viaFunction: boolean | undefined;
   for (let i = 0; i <= ahead; i += 1) {
     const p = monthlyPartitionOf(spec, addKstMonths(thisMonth, i));
     if (existing.has(p.name)) continue;
+    viaFunction ??= await needsPartitionFunctions(database, spec.table);
+    if (viaFunction) {
+      if ((await attachPartition(database, spec.table, kstDate(p.month))) === 'created') created.push(p.name);
+      continue;
+    }
     const name = sql.identifier(p.name);
     // 경계 값은 DDL이라 매개변수로 넘길 수 없다. 위 함수가 만든 UUID·시각 문자열만 넣는다
     const range = sql.raw(`FROM ('${p.from}') TO ('${p.to}')`);
@@ -195,11 +202,17 @@ export async function dropMonthlyPartitions(
   const result: DropResult = { dropped: [], blocked: [], failed: [] };
   if (!o.ignoreWindow && !inMaintenanceWindow(now)) return { ...result, skipped: 'outside-window' };
   const thisMonth = kstMonthStart(now);
+  let viaFunction: boolean | undefined;
   for (const t of await partitionTables(database, spec.table)) {
     if (t.month >= thisMonth) continue;
     const p = monthlyPartitionOf(spec, t.month);
     if (!(await canDrop(p))) {
       result.blocked.push(p.name);
+      continue;
+    }
+    viaFunction ??= await needsPartitionFunctions(database, spec.table);
+    if (viaFunction) {
+      await dropPartitionInto(result, database, spec.table, p.name, kstDate(p.month));
       continue;
     }
     const client = await database.pool.connect();
@@ -208,8 +221,8 @@ export async function dropMonthlyPartitions(
       if (t.attached) await client.query(`alter table "${spec.table}" detach partition "${p.name}" ${t.detachPending ? 'finalize' : 'concurrently'}`);
       await client.query(`drop table "${p.name}"`);
       result.dropped.push(p.name);
-    } catch {
-      result.failed.push(p.name);
+    } catch (error) {
+      recordDropFailure(result, p.name, error);
     } finally {
       await client.query('reset lock_timeout').catch(() => {});
       client.release();

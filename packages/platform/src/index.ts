@@ -117,10 +117,10 @@ export {
   outboxHealth,
   outboxPartitionOf,
   writeOutbox,
-  type DropResult,
   type OutboxHealth,
   type OutboxMessage,
 } from './outbox.js';
+export { describeDropFailures, type DropResult } from './partition-functions.js';
 export { OUTBOX_RELAY_DEFAULTS, OutboxRelay, OutboxRelayMetrics, type LeaderState, type OutboxPublisher, type OutboxRecord, type OutboxRelayOptions } from './outbox-relay.js';
 export { LEASE_DEFAULTS, LeaseElector, inClusterLeaseApi, kubernetesLeaseApi, memoryLeaseApi, type KubernetesLeaseApiOptions, type LeaseApi, type LeaseElectorOptions, type LeaseRecord, type LeaseSpec } from './lease.js';
 export {

@@ -2,11 +2,13 @@
 // - Outbox 행은 업무와 같은 트랜잭션의 마지막 문장으로 넣는다(seq 순서 규칙, ADR-0116 결정 3). 이 규칙은 부르는 쪽이 지킨다
 // - ID는 주입한 시계의 UUIDv7이고, 표는 ID 범위로 한국 시각 하루씩 나눈다. 기본 파티션은 두지 않는다
 // - 정비(미리 만들기·지우기)는 PgBouncer를 거치지 않고 직접 붙는다(세션 SET lock_timeout, DETACH … CONCURRENTLY는 트랜잭션 밖)
+// - 표 주인이 아닌 정비 연결은 DDL 대신 주인의 함수를 부른다(partition-functions.ts, ADR-0458)
 import { context, propagation } from '@opentelemetry/api';
 import { sql } from 'drizzle-orm';
 import type { Clock } from './clock.js';
 import type { Database, DbTransaction } from './database.js';
 import type { MigrationClient } from './migrations.js';
+import { attachPartition, dropPartitionInto, kstDate, needsPartitionFunctions, recordDropFailure, type DropResult } from './partition-functions.js';
 import { uuidLowerBound, uuidv7, uuidv7Time } from './uuid.js';
 
 export const OUTBOX_TABLE = 'outbox';
@@ -69,7 +71,7 @@ export function inMaintenanceWindow(ms: number): boolean {
   return hour >= MAINTENANCE_WINDOW_KST.startHour && hour < MAINTENANCE_WINDOW_KST.endHour;
 }
 
-const ymd = (dayStart: number): string => new Date(dayStart + KST_OFFSET_MS).toISOString().slice(0, 10).replace(/-/g, '');
+const ymd = (dayStart: number): string => kstDate(dayStart).replace(/-/g, '');
 const PARTITION_NAME = /^outbox_p(\d{4})(\d{2})(\d{2})$/;
 const dayOfName = (name: string): number | undefined => {
   const m = PARTITION_NAME.exec(name);
@@ -121,9 +123,16 @@ export async function ensureOutboxPartitions(database: Database, clock: Clock, o
   // 떨어진 같은 이름의 표가 있으면 만들기는 건너뛰고 붙이기만 한다
   const existing = new Set((await partitionTables(database)).filter((p) => p.attached).map((p) => p.name));
   const created: string[] = [];
+  let viaFunction: boolean | undefined;
   for (let i = 0; i <= daysAhead; i += 1) {
-    const p = outboxPartitionOf(today + i * DAY);
+    const day = today + i * DAY;
+    const p = outboxPartitionOf(day);
     if (existing.has(p.name)) continue;
+    viaFunction ??= await needsPartitionFunctions(database, OUTBOX_TABLE);
+    if (viaFunction) {
+      if ((await attachPartition(database, OUTBOX_TABLE, kstDate(day))) === 'created') created.push(p.name);
+      continue;
+    }
     const name = sql.identifier(p.name);
     // 경계 값은 DDL이라 매개변수로 넘길 수 없다. uuidLowerBound가 만든 16진수·하이픈 문자열만 넣는다
     const range = sql.raw(`FROM ('${p.from}') TO ('${p.to}')`);
@@ -193,26 +202,24 @@ export async function ensureOutboxPartitionsOnClient(
   return { created };
 }
 
-export interface DropResult {
-  dropped: string[];
-  /** 보내지 않은 행이 남아 지우지 않은 파티션(SEV2) */
-  blocked: string[];
-  /** 떼어 내기·지우기가 오류로 끝난 파티션(다음 정비 때 다시 한다) */
-  failed: string[];
-  skipped?: 'outside-window';
-}
-
 /**
  * 끝이 오늘 0시(KST)보다 keepDays일 이상 앞인 파티션을 떼어 내 지운다. 정비 시간 밖에서는 하지 않는다.
- * 보내지 않은 행이 남은 파티션은 지우지 않는다(ADR-0116 결정 4). 떼어 내기는 CONCURRENTLY(부모의 쓰기를 막지 않는다)
+ * 보내지 않은 행이 남은 파티션은 지우지 않는다(ADR-0116 결정 4). 떼어 내기는 CONCURRENTLY(부모의 쓰기를 막지 않는다).
+ * 표 주인이 아니면 함수가 보존 기간(DB 시계)과 보내지 않은 행을 스스로 보므로 여기서 파티션을 읽지 않는다
  */
 export async function dropExpiredOutboxPartitions(database: Database, clock: Clock, o: { keepDays?: number; ignoreWindow?: boolean } = {}): Promise<DropResult> {
   const now = clock.now();
   const result: DropResult = { dropped: [], blocked: [], failed: [] };
   if (!o.ignoreWindow && !inMaintenanceWindow(now)) return { ...result, skipped: 'outside-window' };
   const limit = kstDayStart(now) - (o.keepDays ?? OUTBOX_PARTITION_DEFAULTS.keepDays) * DAY;
+  let viaFunction: boolean | undefined;
   for (const p of await partitionTables(database)) {
     if (p.day + DAY > limit) continue;
+    viaFunction ??= await needsPartitionFunctions(database, OUTBOX_TABLE);
+    if (viaFunction) {
+      await dropPartitionInto(result, database, OUTBOX_TABLE, p.name, kstDate(p.day));
+      continue;
+    }
     const ident = sql.identifier(p.name);
     const unsent = await database.db.execute(sql`select 1 from ${ident} where sent_at is null limit 1`);
     if (unsent.rows.length > 0) {
@@ -227,8 +234,8 @@ export async function dropExpiredOutboxPartitions(database: Database, clock: Clo
       if (p.attached) await client.query(`alter table "${OUTBOX_TABLE}" detach partition ${quoted} ${p.detachPending ? 'finalize' : 'concurrently'}`);
       await client.query(`drop table ${quoted}`);
       result.dropped.push(p.name);
-    } catch {
-      result.failed.push(p.name);
+    } catch (error) {
+      recordDropFailure(result, p.name, error);
     } finally {
       await client.query('reset lock_timeout').catch(() => {});
       client.release();
