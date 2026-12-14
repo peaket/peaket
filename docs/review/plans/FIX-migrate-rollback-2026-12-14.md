@@ -56,7 +56,7 @@
 ### 검사기(`tools/ci/migration-check.mjs`)
 
 - `check`(모든 파일): 하한 표시의 값과 자리를 실행기와 같은 규칙으로 본다.
-- `n1`(바뀐 파일): `--` 주석과 `$$…$$` 본문을 뺀 글에 `DROP TABLE`·`DROP VIEW`·`DROP MATERIALIZED VIEW`·`DROP FUNCTION`·`RENAME TO`가 있으면 하한 표시를 요구한다. 기존 네 규칙(`DROP COLUMN` 등)은 표시가 있어도 지금처럼 막는다.
+- `n1`(바뀐 파일): `--` 주석과 함수 정의의 본문(`CREATE FUNCTION`·`CREATE PROCEDURE`의 `AS $태그$ … $태그$`)만 뺀 글에 `DROP TABLE`·`DROP VIEW`·`DROP MATERIALIZED VIEW`·`DROP FUNCTION`·`RENAME TO`가 있으면 하한 표시를 요구한다. 기존 네 규칙(`DROP COLUMN` 등)은 표시가 있어도 지금처럼 막는다. `DO` 블록 안은 빼지 않고 본다. 함수 본문은 나중에 부를 때 돌지만 `DO`는 마이그레이션 때 바로 돌기 때문이다(시험 리뷰 RV-01).
 - 이 바탕의 실제 파일로 미리 세어 보니 걸리는 것은 이미 나간 core 0023(`DROP VIEW`), ops 0030(`DROP FUNCTION`), payment 0028(`RENAME TO`) 셋뿐이고, 새 파티션 함수 파일 여섯은 본문 안의 `DROP TABLE`이라 걸리지 않는다. `n1`은 바뀐 파일만 보므로 이미 나간 셋은 고치지 않는다(고치면 `CHECKSUM_DRIFT`).
 
 ### 이미 낸 v1.0.0
@@ -95,7 +95,7 @@
 | `D-T55 ③ 축소 파일의 하한이 기록에 남아 앞선 판을 막는다` | platform 통합 | 0002가 `DROP TABLE b`와 하한 0001. 적용 뒤 `rollback_floor` 칸이 그 값이고 다른 행은 널. 0000까지의 판은 `ROLLBACK_BLOCKED`, 0001까지의 판은 성공. 0002가 실패하면(없는 표 지우기) 행도 하한도 남지 않음 |
 | `D-T55 ⑤ 칸이 없던 적용 기록 표에서도 읽고, 되돌린 뒤 다시 올라간다` | platform 통합 | 시험이 칸 없는 옛 꼴 표와 행 둘을 만든다. ㉠ 파일이 하나인 판은 앞선 DB로 성공하고 칸이 생기지 않음 ㉡ 파일이 셋인 판은 셋째를 적용하고 칸이 생김 ㉢ 둘인 판으로 되돌렸다가 셋인 판을 다시 돌리면 대기 0, `ahead` 0 ㉣ v1.0.0과 같은 문장(`SELECT name, checksum …`, `INSERT … (name, checksum)`)이 칸이 생긴 표에서 그대로 됨 |
 | `D-T55 ① 실제 purchase 마이그레이션에서 마지막 파일이 없는 판으로 되돌려도 정비 권한이 남는다` | purchase 통합 | `migratePurchase`로 모두 적용한 뒤, 폴더 사본에서 마지막 SQL과 저널의 마지막 항목을 빼고 `runMigrations`를 부른다. 역할 파일은 v1.0.0 꼴(파티션 함수 권한 없음)에 `purchase_maintenance`의 함수 실행 권한 거두기를 더한 사본. 성공, `ahead`가 뺀 파일 하나, `has_function_privilege`로 본 실행 권한과 적용 기록이 그대로. 이어서 `migratePurchase`를 다시 부르면 적용 0개로 성공 |
-| `D-T55 ④ 하한 없는 지우기는 막고 함수 본문의 DROP TABLE은 막지 않는다` | `tools/ci/migration-check.test.mjs` | 임시 폴더로 다섯 문장 저마다 실패(끝 코드 1, 파일 이름), 맞는 하한이 있으면 통과, 주석과 `$$`·`$fn$` 본문 안은 통과. `DROP COLUMN`은 하한이 있어도 실패. 실제 새 파티션 함수 파일 여섯을 `--files`로 주면 통과 |
+| `D-T55 ④ 하한 없는 지우기는 막고 함수 본문의 DROP TABLE은 막지 않는다` | `tools/ci/migration-check.test.mjs` | 임시 폴더로 다섯 문장 저마다 실패(끝 코드 1, 파일 이름), 맞는 하한이 있으면 통과, 주석과 함수 정의의 `$$`·`$fn$` 본문 안의 `DROP TABLE`은 통과. **RV-01로 더할 사례**: `DO $$ BEGIN DROP TABLE a; END $$;`와 `DO LANGUAGE plpgsql $x$ BEGIN ALTER TABLE a RENAME TO b; END $x$;`(이름 붙인 달러 인용)는 하한이 없으면 실패하고 있으면 통과, 함수 정의와 지우는 `DO`가 한 파일에 있으면 실패, 지우기가 없는 `DO`는 통과. `DROP COLUMN`은 하한이 있어도 실패. 실제 새 파티션 함수 파일 여섯을 `--files`로 주면 통과 |
 | `D-T55 ④ 하한 표시의 값과 자리가 틀리면 check가 막는다` | 같은 파일 | 실행기 시험과 같은 틀린 꼴 여섯이 모두 실패, 맞는 꼴은 통과 |
 
 먼저 실패해야 하는 것: 위 열셋 모두(지금은 앞선 DB가 늘 `OUT_OF_ORDER`이고 하한이 없다). `D-T55 ②` 안에서 지금도 맞는 꼴(빈 이미지 등)은 지킴 단언이다. 있는 시험 `DB에만 있는 적용 기록은 멈춘다`와 `planMigrations는 적용 기록이 파일 순서의 앞부분일 때만 통과한다`는 고치지 않고 그대로 통과해야 한다.
@@ -128,7 +128,8 @@ ArgoCD가 든 실제 클러스터에서 Git 되돌리기를 해 보는 일은 �
 
 ## 남은 위험
 
-- 하한 값이 실제 앱 호환과 맞는지는 기계가 모른다. 축소 PR의 리뷰가 본다. 권한을 거두는 `db/roles.sql` 변경은 검사기가 잡지 않는다(정본 §7.1 4만 있다).
+- 하한 값이 실제 앱 호환과 맞는지는 기계가 모른다. 축소 PR의 리뷰가 본다. 권한을 거두는 `db/roles.sql` 변경과 마이그레이션 파일 안의 `REVOKE`는 검사기가 잡지 않는다(정본 §7.1 4만 있다, 시험 리뷰 RV-03).
+- 새 마이그레이션 없이 역할 SQL만 바뀐 출시를 되돌리면 `ahead`가 비어 옛 역할 SQL이 다시 적용된다. 옛 파일에 거두는 문장이 있으면 아직 도는 새 파드의 권한이 줄 수 있다. 지금도 있는 동작이라 이 묶음은 바꾸지 않는다. 권한을 바꾸는 출시에 마이그레이션을 하나 함께 내면 막힌다(시험 리뷰 RV-02).
 - 적용 기록의 차례는 `applied_at`으로 읽는다. DB 장애 조치로 시계가 뒤로 가면 차례가 바뀌어 정상 DB도 실패할 수 있다. 지금도 같은 위험이고 이 묶음은 바꾸지 않는다.
 - 동결 창 안에서 v1.0.0으로 되돌리는 길(워크로드만 골라 동기화)은 ArgoCD 문서로만 확인했다.
 
@@ -216,3 +217,4 @@ ArgoCD가 든 실제 클러스터에서 Git 되돌리기를 해 보는 일은 �
 | plan | migrate-rollback-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T19:57+09:00 | 2026-12-14T20:09+09:00 |
 | test | migrate-rollback-2026-12-14-test | claude-opus-5-5 | 2026-12-14T20:13+09:00 | 2026-12-14T22:42+09:00 |
 | review | migrate-rollback-2026-12-14-review | claude-opus-5-5 | 2026-12-14T22:45+09:00 | 2026-12-14T22:48+09:00 |
+| plan | migrate-rollback-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T22:51+09:00 | 2026-12-14T22:51+09:00 |
