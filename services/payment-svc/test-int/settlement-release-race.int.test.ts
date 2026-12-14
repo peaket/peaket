@@ -1,4 +1,4 @@
-// F-06-3 IR-02 J-T44 ⑧⑨: 지급 묶음 풀기(반려)가 만료·지급 건 넣기·승인·다른 반려와 겹칠 때의 실제 PostgreSQL 시험(시험 담당, 2026-12-14). 계획 §4.4b L-01~L-09.
+// F-06-3 IR-02 J-T44 ⑧⑨⑩: 지급 묶음 풀기(반려)가 만료·지급 건 넣기·승인·다른 반려·포트원 실행 기록과 겹칠 때의 실제 PostgreSQL 시험(시험 담당, 2026-12-14). 계획 §4.4b L-01~L-09, §4.4c L-10~L-12.
 // 정본: docs/features/settlement.md §5.1 '반려와 겹칠 때'·§13 J-T44 ⑧⑨, docs/data.md §5(묶음 행을 먼저 잠그고 상태·지급 건을 다시 본다), ADR-0452 '고침'.
 // Docker 엔진이 필요하다(실제 PostgreSQL 18 컨테이너). 진짜는 Settlements·DrizzleSettlementStore·DB이고, 결제사 어댑터는 진짜 수기 어댑터를 감싸 호출만 센다.
 // 차례를 만드는 법: 문지기 연결이 묶인 정산서 한 행을 FOR NO KEY UPDATE로 잡으면(지급 건의 외래 키 확인은 막지 않는다) 먼저 시작한 쪽이 묶음을 잡은 채 정산서에서 멈춘다.
@@ -66,7 +66,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await gatekeeper.query('rollback');
-  await watcher.query('truncate table payout_batch_audit, payout, payout_batch, settlement_statement, outbox cascade');
+  await watcher.query('truncate table payout_batch_audit, payout, payout_batch, settlement_statement, outbox, settlement_case_request, settlement_alert_request cascade');
   gateway = new CountingPortone();
 });
 
@@ -275,6 +275,83 @@ describe('F-06-3 IR-02 만료와 승인·실행의 겹침', () => {
     await expect(podOn(dbB).settlements.executeBatch(batch.batchId)).rejects.toMatchObject({ status: 409, type: expect.stringMatching(/\/payout-batch-not-approved$/) });
     expect(gateway.submits).toBe(0);
     expect(await facts(batch.batchId)).toMatchObject({ batch: [{ status: 'EXPIRED', approval_id: null }], audits: ['EXPIRED'], payouts: 0, held: 2 });
+  });
+});
+
+describe('F-06-3 IR-02 포트원 실행 기록의 겹침', () => {
+  const BULK = 'bulk-ir02';
+  /** 적힌 일괄 지급 ID와 거절이 남긴 흔적 */
+  const recorded = async (batchId: string) => ({
+    bulk: (await watcher.query('select status, portone_bulk_payout_id as id from payout_batch where id = $1', [batchId])).rows,
+    cases: (await watcher.query('select event_key, kind, source_id, detail from settlement_case_request order by event_key')).rows,
+    alerts: (await watcher.query('select event_key, kind, severity, source_id from settlement_alert_request order by event_key')).rows,
+  });
+  const traceOf = (batchId: string, bulkPayoutId: string, because: string) => {
+    const key = `portone-execution-refused:${batchId}:${bulkPayoutId}`;
+    return {
+      cases: [{ event_key: key, kind: 'PORTONE_LEDGER_MISMATCH', source_id: batchId, detail: expect.stringContaining(because) }],
+      alerts: [{ event_key: key, kind: 'settlement_portone_withdrawal_unmatched', severity: 'SEV2', source_id: batchId }],
+    };
+  };
+
+  test('F-06-3 IR-02 J-T44 ⑩ L-10 반려가 묶음을 먼저 잡으면 실행 기록은 성공이 아니라 409이고 CS 건과 SEV2가 하나씩 남는다 [ASVS v5.0.0-2.3.4, v5.0.0-16.5.3]', async () => {
+    const { batch, statements } = await boundBatch(podOn(dbA).store, { status: 'APPROVED', approvalId: randomUUID() });
+    const { batchId } = batch;
+    const [first, second] = await race(statements[0].statementId, () => podOn(dbA).settlements.releasePayoutBatch(batchId), () => podOn(dbB).settlements.recordPortoneExecution(batchId, BULK));
+
+    expect(first).toEqual({ ok: true, value: { released: true } });
+    expect(second).toEqual(refused('payout-batch-not-approved'));
+    expect(await facts(batchId)).toEqual(released);
+    expect(await recorded(batchId)).toEqual({ bulk: [], ...traceOf(batchId, BULK, '묶음 없음') });
+    // 되풀이해도 하나다
+    await expect(podOn(dbA).settlements.recordPortoneExecution(batchId, BULK)).rejects.toMatchObject({ status: 409 });
+    expect(await recorded(batchId)).toEqual({ bulk: [], ...traceOf(batchId, BULK, '묶음 없음') });
+  });
+
+  test.each(['PREPARED', 'PENDING_APPROVAL', 'EXPIRED', 'COMPLETED', 'PARTIAL_FAILED'] as const)('F-06-3 IR-02 J-T44 ⑩ L-10 실제 PostgreSQL: %s 묶음에는 적지 못하고 흔적이 남는다', async (status) => {
+    const { batch } = await boundBatch(podOn(dbA).store, { status });
+    const { batchId } = batch;
+    await expect(podOn(dbA).settlements.recordPortoneExecution(batchId, BULK)).rejects.toMatchObject({ status: 409, slug: 'payout-batch-not-approved' });
+    expect(await recorded(batchId)).toEqual({ bulk: [{ status, id: null }], ...traceOf(batchId, BULK, status) });
+  });
+
+  test('F-06-3 IR-02 J-T44 ⑩ L-11 실행 기록이 먼저면 반려는 기다렸다가 409이고 적힌 ID와 정산서 결속이 남는다 [ASVS v5.0.0-2.3.4]', async () => {
+    const approvalId = randomUUID();
+    const { batch } = await boundBatch(podOn(dbA).store, { status: 'APPROVED', approvalId });
+    const { batchId } = batch;
+    await gatekeeper.query('begin');
+    expect((await gatekeeper.query("update payout_batch set status = 'SUBMITTED', portone_bulk_payout_id = $2 where id = $1 and status = 'APPROVED' and portone_bulk_payout_id is null", [batchId, BULK])).rowCount).toBe(1);
+    const release = settle(podOn(dbB).settlements.releasePayoutBatch(batchId));
+    expect(await untilWaiting(APP_B, release.ended)).toBe('waiting');
+    await gatekeeper.query('commit');
+
+    expect(await release.outcome).toEqual(refused('payout-batch-not-releasable'));
+    expect(await facts(batchId)).toEqual({
+      batch: [{ status: 'SUBMITTED', approval_id: approvalId, postponed: null, promoters: null }],
+      statements: twice({ status: 'CONFIRMED', payout_batch_id: batchId, payout_date: PAYOUT_DATE }),
+      audits: [],
+      payouts: 0,
+      held: 0,
+    });
+    expect(await recorded(batchId)).toEqual({ bulk: [{ status: 'SUBMITTED', id: BULK }], cases: [], alerts: [] });
+  });
+
+  test('F-06-3 IR-02 J-T44 ⑩ L-12 서로 다른 일괄 지급 ID의 기록 둘이 겹치면 하나만 적히고 진 쪽은 409와 흔적을 남긴다 [ASVS v5.0.0-2.3.4]', async () => {
+    const { batch } = await boundBatch(podOn(dbA).store, { status: 'APPROVED', approvalId: randomUUID() });
+    const { batchId } = batch;
+    await gatekeeper.query('begin');
+    expect((await gatekeeper.query('select id from payout_batch where id = $1 for update', [batchId])).rowCount).toBe(1);
+    const ids = ['bulk-a', 'bulk-b'] as const;
+    const both = [settle(podOn(dbA).settlements.recordPortoneExecution(batchId, ids[0])), settle(podOn(dbB).settlements.recordPortoneExecution(batchId, ids[1]))] as const;
+    expect([await untilWaiting(APP_A, both[0].ended), await untilWaiting(APP_B, both[1].ended)]).toEqual(['waiting', 'waiting']);
+    await gatekeeper.query('commit');
+    const outcomes = [await both[0].outcome, await both[1].outcome];
+
+    const won = outcomes.findIndex((o) => o.ok);
+    const [winner, loser] = won === 0 ? ids : [ids[1], ids[0]];
+    expect(outcomes[won]).toEqual({ ok: true, value: expect.objectContaining({ batchId, status: 'SUBMITTED', portoneBulkPayoutId: winner }) });
+    expect(outcomes[won === 0 ? 1 : 0]).toEqual(refused('settlement-state-conflict'));
+    expect(await recorded(batchId)).toEqual({ bulk: [{ status: 'SUBMITTED', id: winner }], ...traceOf(batchId, loser, winner) });
   });
 });
 
