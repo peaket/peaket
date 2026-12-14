@@ -526,7 +526,10 @@ export interface SettlementStore {
   createPayoutBatchWithStatements(record: PayoutBatchRecord, statementIds: readonly string[]): Promise<void>;
   /** 상계·보류·배치·정산서 결속을 한 트랜잭션으로 쓴다(M1-F1). 하나라도 실패하면 전부 롤백한다. */
   createPayoutBatchAtomically(input: PayoutBatchAtomicInput): Promise<void>;
-  /** 반려·취소한 배치를 풀어 정산서를 CONFIRMED로 되돌리고 같은 지급일의 새 배치를 가능하게 한다(CONS-V02). */
+  /**
+   * 반려·취소한 배치를 풀어 정산서를 CONFIRMED로 되돌리고 같은 지급일의 새 배치를 가능하게 한다(CONS-V02).
+   * 묶음 행을 먼저 잠그고 상태와 지급 건을 다시 본다. 승인 대기·승인이고 지급 건이 없을 때만 풀고, 아니면 아무것도 바꾸지 않고 false다(ADR-0452 결정 7).
+   */
   releasePayoutBatch(batchId: string): Promise<boolean>;
   /** 승인 상태 저장과 감사 행을 한 트랜잭션에 쓴다. 다른 요청이 먼저 승인했으면 false(버전 조건부). */
   approvePayoutBatchAtomically(batch: PayoutBatchRecord, audit: PayoutBatchAuditRecord): Promise<boolean>;
