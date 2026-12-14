@@ -70,7 +70,7 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 
 - `shared/api/partner-live.ts`: `SellerChangeOutcome`과 `PartnerSellerProfile.lastDecision?: SellerChangeOutcome | null`. 이전 판 서버는 칸을 주지 않으므로 선택 칸이다.
 - `_pages/partner-settings/model/seller-live.ts`: `sellerRejectionText(category: string | null): string`과 `lastDecisionView(profile): { kind: 'rejected' | 'applied'; badgeText: string | null; decidedAtText: string; fieldsText: string; reasonText: string | null } | null`. 검토 중이거나 결과가 없으면 null이다. 시각은 `shared/lib/kst.ts`의 `kstStamp`, 배지는 `kstMonthDay`를 쓴다.
-- `ui/seller-live-view.ts`: d5 §6.1의 '변경 요청 반려'·'변경 반영됨'을 그린다. 배지는 `badge badge-danger badge-lg`, 배너는 `banner banner-danger`·`role="status"`다. 관리자의 다시 요청 안내는 글 둘을 함께 그리고 `max-md:hidden`·`md:hidden`으로 하나만 보인다([변경 요청] 버튼을 숨기는 것과 같은 경계). 배너 안에 버튼을 두지 않는다(감독 결정 2026-12-14).
+- `ui/seller-live-view.ts`: d5 §6.1의 '변경 요청 반려'·'변경 반영됨'을 그린다. 배지는 `badge badge-danger badge-lg`, 배너는 `banner banner-danger`·`role="status"`다. 관리자의 다시 요청 안내는 글 둘을 함께 그리고 `max-md:hidden`·`md:hidden`으로 하나만 보인다([변경 요청] 버튼을 숨기는 것과 같은 경계). 배너 안에 버튼을 두지 않는다(감독 결정 2026-12-14). 안내는 모델의 새 함수 `sellerRejectionRetryable(category: string | null): boolean`이 참일 때만 관리자·실무자에게 그린다: 고치면 풀리는 범주 셋과 `null`은 참, `DIFFERENT_BUSINESS`·`OTHER`·모르는 값은 거짓. `lastDecisionView`의 모양은 바꾸지 않는다.
 - `ui/live/SellerLive.tsx`: 202 뒤 `pendingChange`를 넣을 때 `lastDecision`을 null로 바꾼다.
 - `?state=` 미리보기 보드에는 상태를 더하지 않는다. 실제 판의 시험이 같은 그림을 본다.
 
@@ -104,6 +104,17 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 | `seller-live-view.test.mjs` 'J-T45 ⑦ LCH-170 반려는 배지와 danger 배너로 …' | 관리자: 지금 글에 더해 "내용을 고쳐 태블릿이나 데스크톱에서 다시 요청할 수 있습니다."가 있고, 앞 글은 `max-md:hidden`, 뒤 글은 `md:hidden` 요소 안에 있다. 반려 배너 안에 `<button`이 없고 이름이 '변경 요청'인 버튼은 화면에 하나다. 실무자: 두 글 모두 없다 |
 | `partner-mobile.spec.mjs` 'J-T45 ⑦ … 360에서 반려 배너의 …' | 배너에서 "내용을 고쳐 태블릿이나 데스크톱에서 다시 요청할 수 있습니다."가 보이고 "내용을 고쳐 다시 요청할 수 있습니다."는 숨는다. [변경 요청]도 숨는다 |
 | `partner-mobile.spec.mjs` 'J-T45 ⑦ … 768에서 반려 뒤 다시 요청하면 …' | "내용을 고쳐 다시 요청할 수 있습니다."가 보이고 태블릿·데스크톱 글은 숨는다. `.page-head`로 좁히지 않고 이름이 '변경 요청'인 버튼이 하나인지 본 뒤 누른다. "배너 안에도 같은 이름의 단추를 둘 수 있다"는 주석은 지운다 |
+
+**r5에서 시험 담당이 더할 단언(감독 결정 2026-12-14, settlement §6 '다시 요청 안내')**
+
+| 시험 | 단언 |
+| --- | --- |
+| `seller-live.test.mjs`에 새로 'J-T45 ⑦ LCH-170 다시 요청 안내는 고치면 풀리는 범주와 옛 반려에만 붙는다' | `sellerRejectionRetryable`이 `EVIDENCE_MISSING`·`EVIDENCE_MISMATCH`·`REGISTRY_MISMATCH`·`null`에서 참, `DIFFERENT_BUSINESS`·`OTHER`·`NEW_CATEGORY`·`''`·`toString`·`__proto__`에서 거짓 |
+| `seller-live-view.test.mjs`에 새로 'J-T45 ⑦ LCH-170 고쳐도 풀리지 않는 반려는 파트너 지원 문의만 안내하고 [변경 요청]은 막지 않는다' | `DIFFERENT_BUSINESS`·`OTHER`·`NEW_CATEGORY` 각각, 관리자: 넓은·좁은 화면 안내 글 둘이 모두 없고 범주의 글과 "지금 정보는 바뀌지 않았습니다."가 있으며, 이름이 '변경 요청'이고 `aria-disabled`가 없는 버튼이 하나다. 실무자: "다시 요청은 파트너 관리자가 할 수 있습니다."가 없고 범주의 글이 있다 |
+| 같은 파일 '… 범주가 없는 옛 반려와 모르는 범주도 …' | 옛 반려(`null`)에는 관리자 안내 둘과 실무자 안내가 그대로 있다. 모르는 범주에는 없다 |
+| `partner-mobile.spec.mjs` | 고칠 것이 없다. 두 시험의 범주는 `REGISTRY_MISMATCH`라 안내가 그대로 보인다 |
+
+틀린 구현(모두 실패해야 한다): 관리자에게만 기준을 적용함, 모르는 범주에 안내를 붙임, 옛 반려에서 안내를 뺌, 안내와 함께 [변경 요청]까지 막음.
 
 **고쳐야 하는 지금 시험**(반려에 범주가 생겨 뜻이 바뀐다. 모두 시험 담당 몫): `seller-change-decision.test.ts` T2-05, `seller-review.http.test.ts` T1-03, `seller-change-audit.http.test.ts`의 검토 중 반려 셋(242·281·404줄), 통합 `f079-seller-change-audit`의 반려(140줄)·`f079-seller-profile-review` 193줄, `partner-home.http.test.ts`의 `ALLOWED_PROFILE`, 계약 시험의 본문 칸 목록, 콘솔 초안 비교(`seller-review-switch.test.mjs` 50줄). J-T43 ②의 감사 본문 여섯 칸 단언은 **바꾸지 않는다**.
 
@@ -228,6 +239,7 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 | --- | --- | --- | --- | --- |
 | plan | partner-result-plan | claude-opus-5-5 | 2026-12-14T10:50+09:00 | 2026-12-14T11:04+09:00 |
 | plan | partner-result-plan | claude-opus-5-5 | 2026-12-14T14:14+09:00 | 2026-12-14T14:16+09:00 |
+| plan | partner-result-plan | claude-opus-5-5 | 2026-12-14T15:52+09:00 | 2026-12-14T15:52+09:00 |
 | test | partner-result-test | claude-opus-5-5 | 2026-12-14T11:33+09:00 | 2026-12-14T14:12+09:00 |
 | test | partner-result-test | claude-opus-5-5 | 2026-12-14T14:16+09:00 | 2026-12-14T14:26+09:00 |
 | review | partner-result-review | claude-opus-5-5 | 2026-12-14T15:32+09:00 | 2026-12-14T15:37+09:00 |
