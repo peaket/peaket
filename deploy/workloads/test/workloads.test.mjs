@@ -253,6 +253,20 @@ test('ID-02 identity Outbox 릴레이: 켜져 있고 같은 이미지의 dist/re
   assert.doesNotMatch(repoText('deploy', 'workloads', 'identity-svc', 'values.yaml'), /postgres(ql)?:\/\/[^\s]*:[^\s]*@/, '릴레이 DB 주소 값이 파일에 있다');
 });
 
+test('BAS-060 FMT ② identity 릴레이 Secret 안내: 릴레이가 시작에 요구하는 주소 넷이 값 파일의 안내에 모두 적혀 있다(하나라도 빠지면 운영 Secret에서도 빠져 릴레이가 뜨지 않는다)', () => {
+  // 운영 Secret의 내용은 저장소에 없다. 값 파일의 안내가 그 Secret에 넣을 키의 하나뿐인 목록이다
+  const text = repoText('deploy', 'workloads', 'identity-svc', 'values.yaml');
+  const secret = load('identity-svc').outboxRelay.secretEnvFrom;
+  const comment = text
+    .slice(0, text.indexOf('\noutboxRelay:'))
+    .split('\n')
+    .reverse();
+  const block = comment.slice(0, comment.findIndex((l) => !l.startsWith('#'))).join('\n');
+  assert.ok(block.includes(secret), `outboxRelay 바로 위 안내에 Secret 이름 ${secret}가 없다`);
+  const keys = [...new Set(block.match(/PEAKET_[A-Z_]+/g) ?? [])].sort();
+  assert.deepEqual(keys, ['PEAKET_DATABASE_URL', 'PEAKET_KAFKA_BROKERS', 'PEAKET_MAINTENANCE_DATABASE_URL', 'PEAKET_OUTBOX_DATABASE_URL']);
+});
+
 test('ID-03 identity 토큰 키 세벌과 교체 값: _KEY·_NEXT·_PREVIOUS·_PREVIOUS_UNTIL이 ExternalSecret 경로만 가리키고 교체 차례가 주석에 있다 [ASVS v5.0.0-13.1.4] [ASVS v5.0.0-13.3.4]', () => {
   const v = load('identity-svc');
   const es = v.externalSecret;

@@ -91,7 +91,40 @@ describe('결정16 정비 반복', () => {
     expect(runs).toBe(2);
     const text = await h.metrics();
     expect(text).not.toContain('maintenance_task_last_success_timestamp_seconds{service="purchase-svc",task="recon"}');
-    expect(text).not.toContain('maintenance_task_failures_total{service="purchase-svc",task="recon"}');
+    // 실패 수는 만들 때 0으로 시작한다(BAS-060 FMT ⑦). 미룬 것은 세지 않으니 그대로 0이다
+    expect(text).toContain('maintenance_task_failures_total{service="purchase-svc",task="recon"} 0');
+  });
+
+  test('BAS-060 FMT ⑦ 만든 직후(리더가 아니고 아직 깨어나지 않았다) 일마다 실패 수 0이 있고 마지막 성공 시각은 없으며, 첫 실패가 1이 되고 성공해도 0으로 돌아가지 않는다', async () => {
+    let leader = false;
+    let broken = true;
+    const tasks: MaintenanceTask[] = [
+      {
+        name: 'purge',
+        when: 'daily',
+        run: async () => {
+          if (broken) throw new Error('권한 없음');
+        },
+      },
+      { name: 'drop', when: 'window', run: async () => undefined },
+    ];
+    const failures = (text: string) => text.split('\n').filter((l) => l.startsWith('maintenance_task_failures_total{')).sort();
+    const of = (purge: number) => [`maintenance_task_failures_total{service="purchase-svc",task="drop"} 0`, `maintenance_task_failures_total{service="purchase-svc",task="purge"} ${purge}`];
+    const h = harness(tasks, { leader: () => leader });
+    const before = await h.metrics();
+    expect(failures(before)).toEqual(of(0));
+    // 성공 시각을 0으로 내면 시작하자마자 26시간 경보가 울린다(docs/observability.md 정비 잡 행)
+    expect(before).not.toContain('maintenance_task_last_success_timestamp_seconds{');
+    leader = true;
+    expect(await h.runner.tick()).toEqual({ ran: [], failed: ['purge'] });
+    expect(failures(await h.metrics())).toEqual(of(1));
+    broken = false;
+    expect(await h.runner.tick()).toEqual({ ran: ['purge'], failed: [] });
+    expect(failures(await h.metrics())).toEqual(of(1));
+    // 릴레이 프로세스처럼 지표를 먼저 만들어 넘겨도 같다
+    const registry = new Registry();
+    new MaintenanceRunner({ service: 'purchase-svc', clock: h.clock, leader: { isLeader: () => false }, tasks, metrics: maintenanceMetrics(registry, 'purchase-svc') });
+    expect(failures(await registry.metrics())).toEqual(of(0));
   });
 
   test('리더가 아니면 아무 일도 하지 않는다', async () => {

@@ -170,3 +170,10 @@ describe('F011C ① 지연초와 릴레이 조립', () => {
     expect(code).toMatch(/export function opsMaintenanceTasks\([^)]*metrics/);
   });
 });
+
+describe('릴레이 정비 일 목록(F-09-2, 계획 docs/review/plans/FIX-maintenance-tasks-2026-12-14.md §3.4)', () => {
+  test('BAS-060 FMT ⑨ opsMaintenanceTasks는 표가 있는 공용 일 넷(Outbox 파티션 둘, 멱등 기록, 보류 행)과 경보 기록·소명 계정 지우기이고 통계 스냅샷은 없다(ops DB에 그 표가 없다)', () => {
+    const names = opsMaintenanceTasks(fakeDatabase(), fakeClock({ now: NOW })).map((t) => t.name);
+    expect([...names].sort()).toEqual(['appeal-account-purge', 'held-events-delete', 'idempotency-records-delete', 'ops_alert_record-retention', 'outbox-partitions-drop', 'outbox-partitions-ensure']);
+  });
+});
