@@ -235,6 +235,7 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
   | queue-svc `test-int/start-edge-writer.int.test.ts` | 4/4 | 함수 모듈이 없음, 지표가 없음, 사본 PUT이 30초 안에 오지 않음(둘) |
 
   임시 구현을 넣고 돌리면 넷과 경보 규칙 시험이 모두 통과한다. 이때 moto 버킷 만들기가 400이던 시험 결함 하나를 고쳤다. 고른 저장소를 버리는 `start.ts`(RV-06)는 `start-result-files`가 파일 0개로 잡았다. `start-result-files`는 처음에 준비 단계에서 던져 '건너뜀'으로 세어졌기에 시험 안에서 실패하게 옮겼고, 옮긴 뒤에는 타입 검사만 했다(Docker 자리 대기).
+- **구현 전 마지막 확인(구현 담당, 2026-12-14, 제품 코드를 바꾸기 전 트리 `23259c61b`)**: `services/admission-ctrl`에서 `vitest run --config vitest.integration.config.mjs test-int/start-result-files.int.test.ts` → **실패 1/1**(건너뜀 아님). 까닭은 시작 함수가 던진 `PEAKET_BATCH_RESULT_DIR가 없다(…)`다. 시험 리뷰 '고정 조건'이 적은 모양과 같아 구현을 시작했다.
 - **작업 공간 뼈대는 일부만 있다**: `services/edge-flag-writer`에 `tsconfig*.json`·`vitest.config.mjs`·`test/`만 두었다. `tsconfig.json`은 설치 전에도 queue-svc 시험이 읽을 수 있게 공용 설정을 상대 경로로 잇는다. `package.json`, 잠금 파일의 그 칸, queue-svc `devDependencies`의 `@peaket/edge-flag-writer`는 구현 담당이 첫 구현 커밋에서 넣는다. 빠뜨리면 `tools/ci/edge-flag-writer.test.mjs`가 빨강이다(RV-07). 그 전에는 pnpm·turbo·CI가 이 시험을 돌리지 않는다. 위 결과는 `services/freeze-calendar`의 `node_modules`를 로컬에서 이어 돌린 것이다. 구현 담당이 `"type": "module"`인 `package.json`을 먼저 넣는다.
 - **계획에 없어 시험이 정한 모양**(시험 리뷰가 본다):
   - `resultFilesFromEnv(env, warn: (message: string) => void): ResultFiles`. `warn`은 꼭 받는다(RV-06). 그림자면 환경 값과 상관없이 S3를 쓰지 않는 것을 돌려주고 던지지 않는다.
@@ -360,3 +361,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T12:30+09:00 | 2026-12-14T12:41+09:00 |
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T12:43+09:00 | 2026-12-14T13:43+09:00 |
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T13:47+09:00 | 2026-12-14T13:48+09:00 |
+| impl | hot012-edge-adapters-impl | claude-opus-5-5 | 2026-12-14T13:50+09:00 | 진행 중 |
