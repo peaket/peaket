@@ -78,7 +78,8 @@ class FakeKafka {
           return { partition, offset: high, high, low: this.unknown(topic, partition, 'low') ? '-1' : '0' };
         });
       },
-      // 진짜처럼 그 시각 뒤 사건이 없으면 '나중에 잰 끝'으로 바꿔 준다. 그 끝도 모르면 -1이다
+      // 진짜처럼 그 시각 뒤 사건이 없으면 '나중에 잰 끝'으로 바꿔 준다. byTime은 시각으로 찾기와 그 안의 끝 재기가 함께 실패한 때다
+      // (찾기만 실패하면 진짜는 -1이 아니라 끝을 준다. 이 관리 조회로는 '사건 없음'과 가르지 못한다, 계획 '남는 위험')
       fetchTopicOffsetsByTimestamp: async (topic: string, at: number) => {
         const found = each.map((p) => (this.unknown(topic, p, 'byTime') ? -1 : this.logs.get(topic)![p]!.findIndex((r) => r.timestamp >= at)));
         this.duringByTime(topic);
@@ -186,7 +187,7 @@ describe('I-T48 ③ 브로커가 위치를 모를 때(-1)', () => {
     await expectCaughtUp();
   });
 
-  test('[ASVS v5.0.0-16.5.2] [ASVS v5.0.0-7.4.1] I-T48 ③-5 시각으로 찾은 위치만 모르면 종료 세션을 다 읽은 것으로 치지 않고 다시 잰다', async () => {
+  test('[ASVS v5.0.0-16.5.2] [ASVS v5.0.0-7.4.1] I-T48 ③-5 시각으로 찾은 위치(와 그 안에서 잰 끝)만 모르면 종료 세션을 다 읽은 것으로 치지 않고 다시 잰다', async () => {
     seed();
     kafka.unknown = (_t, _p, part) => part === 'byTime';
     await start();
@@ -194,6 +195,20 @@ describe('I-T48 ③ 브로커가 위치를 모를 때(-1)', () => {
     expect((await ready()).pending).toContain('sessions');
     kafka.unknown = () => false;
     await expectCaughtUp();
+  });
+
+  test('[ASVS v5.0.0-16.5.2] [ASVS v5.0.0-7.4.1] I-T48 ③-5 끝을 한 번 잰 바로 뒤 시작 위치를 재는 때에만 끝을 몰라도 지난 종료 사건을 건너뛰지 않는다', async () => {
+    seed();
+    const topic = CONTROL_TOPICS.sessionsTerminated;
+    let hit = false;
+    kafka.unknown = (t, _p, part) => {
+      const now = t === topic && part === 'high' && kafka.asked.get(topic) === 2;
+      hit ||= now;
+      return now;
+    };
+    await start();
+    await expectCaughtUp();
+    expect(hit).toBe(true);
   });
 
   test('[ASVS v5.0.0-16.5.2] I-T48 ③-6 계속 모르면 준비 한도 뒤에 정한 대로 준비되지만 두 control_sync_lagging이 1로 남고 다시 재기를 멈추지 않으며, 알게 되면 막고 0이 된다', async () => {
