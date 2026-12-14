@@ -20,7 +20,7 @@ import {
 import { EdgeFlagSync, type EdgeFlagSyncOptions } from './edge-flag-sync.js';
 
 export interface ApplySaleChangeOptions {
-  /** 엣지 매진 표시 저장소(없으면 엣지를 맞추지 않는다. 실제 어댑터는 HOT-012) */
+  /** 엣지 매진 표시 저장소(없으면 엣지를 맞추지 않는다) */
   edge?: EdgeSaleFlags;
   logger?: { warn(obj: object, msg?: string): void };
   signals?: EdgeFlagSignals;

@@ -7,7 +7,7 @@ import { type ArrivalCookies, type ArrivalSignals, type DegradedLimits, EntryMod
 import { FanReadModule } from './modules/fan-read/index.js';
 import { MemorySaleSuspensionCopies, RedisSaleSuspensionCopies, SaleSuspensionModule, type SaleSuspensionCopies } from './modules/sale/index.js';
 import { ReassessModule, type WaitingIsolationStore } from './modules/reassess/index.js';
-import { type ShuffleProofSource, StateModule, type StateSnapshots } from './modules/state/index.js';
+import { type ShuffleProofSource, type StateMirrorSignals, type StateMirrorStore, StateModule, type StateSnapshots } from './modules/state/index.js';
 import { VerificationModule, type VerificationModuleOptions, type VerificationStore } from './modules/verification/index.js';
 
 @Module({})
@@ -17,8 +17,8 @@ export class AppModule {
     o: ({ redis: HotRedis; waitRedis?: HotRedis } | { memory: true; schedules?: EventSchedules; snapshots?: StateSnapshots }) & {
       tokens: QueueTokens;
       risk: RiskPort;
-      /** 대기 상태 파일: 교차 출처 허용과 매초 다시 만들기(시험은 끈다) */
-      state?: { webOrigin?: string; autoTick?: boolean; proofSource?: ShuffleProofSource; resultDir?: string };
+      /** 대기 상태 파일: 교차 출처 허용과 매초 다시 만들기(시험은 끈다), S3 대체 원본 사본을 쓸 곳(없으면 쓰지 않는다)과 그 실패 신호 */
+      state?: { webOrigin?: string; autoTick?: boolean; proofSource?: ShuffleProofSource; resultDir?: string; mirrorStore?: StateMirrorStore; mirrorSignals?: StateMirrorSignals };
       /** 진입 Degraded의 도착 시각 쿠키 읽기와 그 지표(ADR-0223) */
       arrivals?: ArrivalCookies;
       arrivalSignals?: ArrivalSignals;
@@ -54,8 +54,12 @@ export class AppModule {
     const entryRecord = o.entryRecord ? { entryRecord: o.entryRecord } : {};
     const entry = 'redis' in o ? EntryModule.register({ storage: 'redis', redis: o.redis, ...(o.waitRedis ? { waitRedis: o.waitRedis } : {}), tokens: o.tokens, risk: o.risk, ...(o.sealer ? { sealer: o.sealer } : {}), ...(o.lobbySignals ? { lobbySignals: o.lobbySignals } : {}), ...(o.leaveSignals ? { leaveSignals: o.leaveSignals } : {}), ...(o.eligibilitySignals ? { eligibilitySignals: o.eligibilitySignals } : {}), ...(o.arrivals ? { arrivals: o.arrivals } : {}), ...(o.arrivalSignals ? { arrivalSignals: o.arrivalSignals } : {}), ...(o.firstVisit ? { firstVisit: o.firstVisit } : {}), ...(o.firstVisitSignals ? { firstVisitSignals: o.firstVisitSignals } : {}), ...(o.degradedLimits ? { degradedLimits: o.degradedLimits } : {}), ...(o.hotPath ? { hotPath: o.hotPath } : {}), ...(o.opsAudit ? { opsAudit: o.opsAudit } : {}), ...(o.queueCounts ? { counts: o.queueCounts } : {}), ...entryRecord }) : EntryModule.register({ storage: 'memory', schedules: o.schedules, tokens: o.tokens, risk: o.risk, ...(o.sealer ? { sealer: o.sealer } : {}), ...(o.lobbySignals ? { lobbySignals: o.lobbySignals } : {}), ...(o.leaveSignals ? { leaveSignals: o.leaveSignals } : {}), ...(o.eligibilitySignals ? { eligibilitySignals: o.eligibilitySignals } : {}), ...(o.arrivals ? { arrivals: o.arrivals } : {}), ...(o.arrivalSignals ? { arrivalSignals: o.arrivalSignals } : {}), ...(o.firstVisit ? { firstVisit: o.firstVisit } : {}), ...(o.firstVisitSignals ? { firstVisitSignals: o.firstVisitSignals } : {}), ...(o.degradedLimits ? { degradedLimits: o.degradedLimits } : {}), ...(o.hotPath ? { hotPath: o.hotPath } : {}), ...(o.opsAudit ? { opsAudit: o.opsAudit } : {}), ...(o.queueCounts ? { counts: o.queueCounts } : {}), ...entryRecord });
     const options = { ...(o.state?.webOrigin ? { webOrigin: o.state.webOrigin } : {}), ...(o.state?.autoTick !== undefined ? { autoTick: o.state.autoTick } : {}) };
-    const resultDir = o.state?.resultDir ? { resultDir: o.state.resultDir } : {};
-    const state = 'redis' in o ? StateModule.register({ storage: 'redis', redis: o.redis, options, ...resultDir }) : StateModule.register({ storage: 'memory', schedules: o.schedules, snapshots: o.snapshots, ...(o.state?.proofSource ? { proofSource: o.state.proofSource } : {}), options, ...resultDir });
+    const files = {
+      ...(o.state?.resultDir ? { resultDir: o.state.resultDir } : {}),
+      ...(o.state?.mirrorStore ? { mirrorStore: o.state.mirrorStore } : {}),
+      ...(o.state?.mirrorSignals ? { mirrorSignals: o.state.mirrorSignals } : {}),
+    };
+    const state = 'redis' in o ? StateModule.register({ storage: 'redis', redis: o.redis, options, ...files }) : StateModule.register({ storage: 'memory', schedules: o.schedules, snapshots: o.snapshots, ...(o.state?.proofSource ? { proofSource: o.state.proofSource } : {}), options, ...files });
     const a = o.admission ?? {};
     const admission =
       'redis' in o

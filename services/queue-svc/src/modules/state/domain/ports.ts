@@ -12,7 +12,7 @@ export interface StateSnapshots {
 export const STATE_MIRROR_STORE = Symbol('state.MirrorStore');
 export const STATE_MIRROR_LEASE = Symbol('state.MirrorLease');
 export const STATE_MIRROR_SIGNALS = Symbol('state.MirrorSignals');
-/** S3 대체 원본 사본 쓰기(실제 어댑터는 BUILD_ORDER HOT-012). 실패하면 던진다 */
+/** S3 대체 원본 사본 쓰기(운영은 @peaket/platform의 공용 S3 쓰기). 실패하면 던진다 */
 export interface StateMirrorStore {
   put(i: { key: string; body: string; contentType: string; cacheControl: string; expiresAtMs?: number }): Promise<void>;
 }
