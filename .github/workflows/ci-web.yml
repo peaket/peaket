@@ -421,6 +421,9 @@ jobs:
         working-directory: tools/web-checks
         env:
           PEAKET_BUILDS: prod
+      # 오류 SDK를 늦게 싣는 흐름(F0112L ⑦)을 볼 스캐너 빌드. 가짜 공개 DSN을 넣고 운영 빌드와 다른 폴더(dist-error-sdk)에 낸다
+      - run: node budgets/build-error-sdk.mjs
+        working-directory: tools/web-checks
       # 운영 빌드만 쓰는 웹 컨테이너 시험(*.build.test.mjs: standalone 점 파일·소스 관리 폴더·redis 묶음 밖, 시작 파일의 빌드 설정 확인, Docker 없음).
       # Valkey가 필요한 *.int.test.mjs는 ci-node, 둘 다 필요한 *.heavy.test.mjs는 로컬 무거운 게이트가 돈다(docs/devops.md §3.1, BAT-170 W7L2-W1·§17 G-6).
       # JUnit 보고서를 남긴다(W7L2-W5)

@@ -14,6 +14,17 @@ export const QUEUE_ROOM = {
   command: 'node lib/serve.mjs --root ../../apps/web/queue-room/dist --port 4106 --preset queue-room',
 };
 
+/**
+ * 공개 DSN을 넣은 스캐너 빌드(budgets/build-error-sdk.mjs)를 띄우는 정적 서버. error-sdk 프로젝트(F0112L ⑦)만 쓴다.
+ * 포트는 스캐너 운영 빌드(4104) + 20이다(error-sdk.spec.mjs가 같은 번호를 본다)
+ */
+export const ERROR_SDK = {
+  port: 4124,
+  path: '/login',
+  dist: 'dist-error-sdk',
+  command: 'node lib/serve.mjs --root ../../apps/scanner/dist-error-sdk --port 4124 --spa index.html',
+};
+
 const app = (name) => {
   const a = APPS.find((x) => x.name === name);
   if (!a) throw new Error(`앱 ${name}이 seed-css/apps.mjs에 없다`);
