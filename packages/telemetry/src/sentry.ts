@@ -3,8 +3,10 @@
 // - 이 파일 하나가 브라우저 SDK 초기화·수집 잠금·가림·터널을 잠근다. 앱은 공개 DSN만 넘기고 설정을 바꾸지 못한다.
 // - 오류는 같은 출처 터널 `/_t/err`로만 보낸다(CSP connect-src에 Sentry 출처를 넣지 않는다).
 // - 사용자 정보·쿠키·머리·본문·쿼리를 모으지 않고, beforeSend가 허용 칸만 남긴 뒤 서버와 같은 꼴로 이메일·전화번호·카드번호를 가린다.
+// - SDK가 오기 전에 난 오류는 시작 조각(./sentry-lazy)이 모아 두고, init 다음에 captureException으로 넘겨 같은 가림·표본을 거친다(FIX-sentry-lazy-2026-12-14).
 // - 환경 변수를 직접 읽지 않는다. DSN은 앱이 공개 값으로만 넘긴다(서버 키가 브라우저 묶음으로 새지 않게).
 import {
+  captureException as captureSdkException,
   close as closeSdk,
   dedupeIntegration,
   functionToStringIntegration,
@@ -15,6 +17,7 @@ import {
 } from '@sentry/browser';
 import { isSentryDsn } from '@peaket/platform/sentry-dsn';
 import { maskPiiText } from './pii-text';
+import type { QueuedErrorEvent, TakeQueuedErrors } from './sentry-lazy';
 
 export type BrowserApp = 'web' | 'partner' | 'console' | 'scanner';
 
@@ -24,9 +27,15 @@ export const SENTRY_TUNNEL = '/_t/err';
 /** 앱별 기본 오류 표본. 값은 빌드 환경 변수로만 바꾸고 기본값은 코드에 고정한다(계획 §3.1, 웹 0.1은 무료 등급 보호) */
 export const DEFAULT_ERROR_SAMPLE_RATES: Readonly<Record<BrowserApp, number>> = Object.freeze({ web: 0.1, partner: 1, console: 1, scanner: 1 });
 
-/** 시험용 바깥 경계. SDK를 띄우지 않고 init·fetch·href를 바꿔 끼운다 */
+/** 전역 듣기가 잡은 오류라고 SDK에 알리는 표시(우리 코드가 처리한 오류가 아니다) */
+export interface CaptureHint {
+  mechanism: { handled: false; type: string };
+}
+
+/** 시험용 바깥 경계. SDK를 띄우지 않고 init·capture·fetch·href를 바꿔 끼운다 */
 export interface BrowserErrorDeps {
   init(o: unknown): void;
+  capture?(error: unknown, hint: CaptureHint): void;
   fetch: typeof fetch;
   href: string;
 }
@@ -42,6 +51,8 @@ export interface BrowserErrorOptions {
   routes: readonly string[];
   /** 오류 사건 표본. 0보다 크고 1 이하만 받는다. 기본값은 앱별 상수 */
   sampleRate?: number;
+  /** 시작 조각이 모아 둔 오류를 꺼내는 함수. 켜지 못하면 꺼내서 버린다 */
+  queued?: TakeQueuedErrors;
   /** 시험용. 기본은 window.location·document·fetch */
   deps?: BrowserErrorDeps;
 }
@@ -263,11 +274,27 @@ function isSampleRate(value: number): boolean {
   return Number.isFinite(value) && value > 0 && value <= 1;
 }
 
+/** 모아 둔 사건에서 오류 값과 종류를 꺼낸다. 종류 이름은 SDK의 전역 듣기가 쓰는 것과 같다 */
+function captureQueuedError(event: QueuedErrorEvent, capture: NonNullable<BrowserErrorDeps['capture']>): void {
+  if ('reason' in event) capture(event.reason, { mechanism: { handled: false, type: 'auto.browser.global_handlers.onunhandledrejection' } });
+  else capture(event.error ?? event.message, { mechanism: { handled: false, type: 'auto.browser.global_handlers.onerror' } });
+}
+
 /**
- * 오류 수집을 켠다. DSN이 없거나 꼴이 틀리거나 표본이 범위 밖이면 SDK를 만들지 않고 네트워크 호출도 없다.
+ * 오류 수집을 켜고, 그 전에 모아 둔 오류를 넘긴다. DSN이 없거나 꼴이 틀리거나 표본이 범위 밖이면 SDK를 만들지 않고 네트워크 호출도 없다.
  * Sentry는 켜기/끄기 로그를 스스로 남기므로 이 모듈은 DSN 값을 출력하지 않는다
  */
 export function startBrowserErrorReporting(o: BrowserErrorOptions): BrowserErrorStart {
+  const started = startSdk(o);
+  // SDK가 자기 듣기를 건 뒤에 꺼내야 비는 틈이 없다. 켜지 못했어도 꺼내서 시작 조각의 듣기를 멈춘다
+  const queued = o.queued?.() ?? [];
+  if (!started.enabled) return started;
+  const capture = o.deps ? o.deps.capture : captureSdkException;
+  if (capture) for (const event of queued) captureQueuedError(event, capture);
+  return started;
+}
+
+function startSdk(o: BrowserErrorOptions): BrowserErrorStart {
   const dsn = o.dsn?.trim();
   if (!dsn) return disabled('no-dsn');
   if (!isSentryDsn(dsn, o.environment)) return disabled('invalid-dsn');
