@@ -360,3 +360,66 @@ describe('J-T45 ③ 같은 반려를 다시 보내거나 두 반려가 겹친다
     expect(json(a).decidedAt).toBe(json(b).decidedAt);
   });
 });
+
+// ---- 구현 리뷰 IR-02·IR-03(계획 §3.6, settlement §13 J-T45 ③, ADR-0460 결정 5) ----
+
+describe('J-T45 ③ 이미 결정된 요청의 409(HTTP)', () => {
+  const FIELDS = ['decidedStatus', 'decidedReasonCategory'];
+
+  test('J-T45 ③ 다른 상태로 이미 결정된 409에는 저장된 상태와 범주만 실린다 [ASVS v5.0.0-8.2.3]', async () => {
+    const cases = [
+      { first: { decision: 'APPLIED', reason: '처음 내부 글' }, second: { decision: 'REJECTED', reason: '나중 글', reasonCategory: 'OTHER' }, stored: { decidedStatus: 'APPLIED', decidedReasonCategory: null } },
+      { first: { decision: 'REJECTED', reason: '처음 내부 글', reasonCategory: 'EVIDENCE_MISMATCH' }, second: { decision: 'APPLIED', reason: '나중 글' }, stored: { decidedStatus: 'REJECTED', decidedReasonCategory: 'EVIDENCE_MISMATCH' } },
+    ];
+    for (const { first, second, stored } of cases) {
+      const promoterId = await createPromoter();
+      const { requestId } = await requestChange(promoterId);
+      const decider = identity.ops('operator');
+      expect((await decide(promoterId, requestId, first, 'operator', decider)).statusCode).toBe(200);
+
+      const conflict = await decide(promoterId, requestId, second, 'commander');
+      expect(conflict.statusCode).toBe(409);
+      expect(json(conflict)).toMatchObject({ status: 409, type: 'https://peaket.example/problems/seller-change-decided', ...stored });
+      expect(conflict.payload).not.toContain('처음 내부 글');
+      expect(conflict.payload).not.toContain(decider['x-user-id']);
+      // 공용 칸과 위의 둘 말고는 싣지 않는다
+      const common = ['type', 'title', 'status', 'detail', 'instance', 'traceId'];
+      expect(Object.keys(json(conflict)).filter((k) => !common.includes(k)).sort()).toEqual([...FIELDS].sort());
+    }
+  });
+
+  test('J-T45 ③ 권한 403·없는 요청 404·범주 422에는 저장된 결정 칸이 없다', async () => {
+    const promoterId = await createPromoter();
+    const { requestId } = await requestChange(promoterId);
+    const invalid = await decide(promoterId, requestId, { decision: 'REJECTED', reason: '반려' });
+    expect((await decide(promoterId, requestId, { decision: 'REJECTED', reason: '반려', reasonCategory: 'OTHER' })).statusCode).toBe(200);
+    const role = await decide(promoterId, requestId, { decision: 'APPLIED', reason: '승인' }, 'cs_lead');
+    const missing = await decide(promoterId, randomUUID(), { decision: 'APPLIED', reason: '승인' });
+    expect([invalid.statusCode, role.statusCode, missing.statusCode]).toEqual([422, 403, 404]);
+    for (const r of [invalid, role, missing]) for (const field of FIELDS) expect(json(r)).not.toHaveProperty(field);
+  });
+});
+
+describe('J-T45 ②③ 서버가 모르는 저장 범주(HTTP)', () => {
+  test('J-T45 ②③ 서버가 모르는 저장 범주로도 조회와 되풀이가 200이다', async () => {
+    const promoterId = await createPromoter();
+    const { requestId } = await requestChange(promoterId);
+    // 요청으로 받는 값은 여전히 정해 둔 다섯뿐이다 [ASVS v5.0.0-2.2.1]
+    expect((await decide(promoterId, requestId, { decision: 'REJECTED', reason: '반려', reasonCategory: 'NEW_CATEGORY' })).statusCode).toBe(400);
+    expect((await decide(promoterId, requestId, { decision: 'REJECTED', reason: '반려', reasonCategory: 'OTHER' })).statusCode).toBe(200);
+    // 범주를 늘린 새 판이 저장한 행을 흉내 낸다
+    const stored = repo.sellerChanges.get(promoterId)?.find((c) => c.id === requestId);
+    if (!stored) throw new Error('결정한 요청이 메모리에 없다');
+    stored.decisionReasonCategory = 'NEW_CATEGORY';
+
+    const profile = await partnerProfile(promoterId);
+    expect(profile.statusCode).toBe(200);
+    expect(json(profile).lastDecision).toMatchObject({ requestId, status: 'REJECTED', reasonCategory: 'NEW_CATEGORY' });
+    const again = await decide(promoterId, requestId, { decision: 'REJECTED', reason: '반려', reasonCategory: 'OTHER' });
+    expect(again.statusCode).toBe(200);
+    expect(json(again)).toMatchObject({ requestId, status: 'REJECTED', reasonCategory: 'NEW_CATEGORY' });
+    const conflict = await decide(promoterId, requestId, { decision: 'APPLIED', reason: '승인' });
+    expect(conflict.statusCode).toBe(409);
+    expect(json(conflict)).toMatchObject({ decidedStatus: 'REJECTED', decidedReasonCategory: 'NEW_CATEGORY' });
+  });
+});

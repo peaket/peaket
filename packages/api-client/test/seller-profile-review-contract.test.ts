@@ -160,6 +160,15 @@ describe('J-T45 판매자 정보 변경 결과 계약', () => {
     expect(spec.components.schemas.SellerProfile!.properties!.lastDecision).toMatchObject({ oneOf: [{ $ref: '#/components/schemas/SellerChangeOutcome' }, { type: 'null' }] });
   });
 
+  test('J-T45 ③ 409 seller-change-decided에만 싣는 저장된 상태와 범주가 공용 Problem에 있다', () => {
+    const problem = spec.components.schemas.Problem!.properties!;
+    expect(problem.decidedStatus).toMatchObject({ type: 'string', enum: ['APPLIED', 'REJECTED'] });
+    expect(problem.decidedReasonCategory).toMatchObject({ type: ['string', 'null'], 'x-extensible-enum': CATEGORIES });
+    for (const key of ['decidedStatus', 'decidedReasonCategory']) {
+      expect((problem[key] as { description?: string }).description, key).toContain('관제 판매자 정보 변경 결정의 409 seller-change-decided에만');
+    }
+  });
+
   test('J-T45 ②⑦ 생성된 응답 스키마는 lastDecision의 여섯 칸·null·이전 판 응답과 나중에 늘 범주를 받는다', () => {
     for (const reasonCategory of [...CATEGORIES, null, 'NEW_CATEGORY']) {
       const parsed = GetPartnerSellerProfileResponse.safeParse(profile({ ...outcome, reasonCategory }));
