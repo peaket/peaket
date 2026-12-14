@@ -322,3 +322,40 @@ describe('V-T39 ① 서버 오류 수집 잠금', () => {
     for (const [what, value] of Object.entries(SECRETS)) expect(text, what).not.toContain(value);
   });
 });
+
+describe('F0112U ⑦ lockEvent는 긴 글을 가리기 전에 자른다', () => {
+  // 정본 §7 '오류 수집 가림 꼴': 오류 사건의 글은 정규식을 걸기 전에 4,096자 [가정]로 자른다(FIX-sentry-frame-url-2026-12-14, 시험 리뷰 RV-02)
+  const LONG = 'a'.repeat(60_000);
+  const event = (text: string): ErrorEvent => ({ type: undefined, message: text, exception: { values: [{ type: 'Error', value: text }] }, fingerprint: ['checkout', text] });
+  const pick = {
+    'message': (o: ErrorEvent) => o.message,
+    '오류 글': (o: ErrorEvent) => o.exception?.values?.[0]?.value,
+    '지문': (o: ErrorEvent) => o.fingerprint?.[1],
+  };
+
+  // real-time: 자르지 않으면 정규식이 길이의 제곱으로 느려질 수 있는 자리다. 5초는 정상과 두 자릿수 넘게 떨어진 상한이다 FIX-sentry-frame-url-2026-12-14
+  test.each(Object.keys(pick) as Array<keyof typeof pick>)('F0112U ⑦ %s에 60,000자가 와도 5초 안에 끝나고 4,096자 이하다', (what) => {
+    const input = event('짧은 글');
+    if (what === 'message') input.message = LONG;
+    else if (what === '오류 글') input.exception!.values![0]!.value = LONG;
+    else input.fingerprint = ['checkout', LONG];
+    const started = performance.now();
+    const out = platform.lockEvent(input);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    const text = pick[what](out);
+    expect(text?.length).toBeGreaterThan(3_000);
+    expect(text?.length).toBeLessThanOrEqual(4_096);
+  }, 120_000);
+
+  test('F0112U ⑦ 객체 꼴 message의 세 칸도 자른다', () => {
+    const out = platform.lockEvent({ ...event('짧은 글'), message: { message: LONG, formatted: LONG, params: [LONG] } } as unknown as ErrorEvent);
+    const message = out.message as unknown as { message: string; formatted: string; params: string[] };
+    for (const text of [message.message, message.formatted, message.params[0]!]) expect(text.length).toBeLessThanOrEqual(4_096);
+  }, 300_000);
+
+  test('F0112U ⑦ 잘리지 않는 글은 지금처럼 가리기만 한다', () => {
+    const text = `주문 실패 ${SECRETS.email} ${SECRETS.phone} 카드 4111 1111 1111 1111 끝`;
+    const out = platform.lockEvent(event(text));
+    for (const read of Object.values(pick)) expect(read(out)).toBe('주문 실패 [REDACTED] [REDACTED] 카드 [REDACTED] 끝');
+  });
+});

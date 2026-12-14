@@ -75,6 +75,10 @@ describe('F0112U ① 주소', () => {
     ['app:///(unknown)', 'app:///(unknown)', 'app:///(unknown)'],
     ['app:///(other)', 'app:///(other)', 'app:///(other)'],
     [`app:///events/${SECRET.pathId}`, 'app:///(unknown)', 'app:///(unknown)'],
+    // 스킴 없는 주소는 https: 주소로 본다(감독 결정 2026-12-14, 정본 §11). 호스트 꼴이 아니면 주소로 치지 않는다
+    [`//www.peaket.example/events/${SECRET.pathId}?token=${SECRET.token}`, 'app:///events/[id]', `${ORIGIN}/(path)`],
+    ['//u:p@host.example/x', 'https://host.example/(path)', 'https://host.example/(path)'],
+    [`//${SECRET.pathId}/x`, 'app:///(other)', 'app:///(other)'],
     // 그 밖
     [`blob:${ORIGIN}/${SECRET.uuid}`, 'app:///(other)', 'app:///(other)'],
     [`data:text/javascript,${SECRET.token}`, 'app:///(other)', 'app:///(other)'],
@@ -139,6 +143,15 @@ describe('F0112U ② 글', () => {
     ['/x/AbCdEfGhIjKlMnOpQrStUvWx', '/x/[id]', '/x/[id]'],
     [`'/events/${SECRET.pathId}'.`, "'/events/[id]'.", "'/events/[id]'."],
     [`요청 실패 (url=/events/${SECRET.pathId}, next:/my/tickets/${SECRET.uuid})`, '요청 실패 (url=/events/[id], next:/my/tickets/[id])', '요청 실패 (url=/events/[id], next:/my/tickets/[id])'],
+    // 따옴표·괄호 바로 뒤의 상대 주소와 쿼리 붙은 상대 정적 파일
+    [`{"url":"/events/${SECRET.pathId}"}`, '{"url":"/events/[id]"}', '{"url":"/events/[id]"}'],
+    [`(/events/${SECRET.pathId})`, '(/events/[id])', '(/events/[id])'],
+    [`/assets/a.js?token=${SECRET.token}`, '/assets/a.js', '/assets/a.js'],
+    // 스킴 없는 주소: 상대 주소 규칙이 빗금 둘을 건너뛰면 토큰과 ID가 글자 그대로 나간다(시험 리뷰 RV-01)
+    [`이동 실패 //www.peaket.example/events/${SECRET.pathId}?token=${SECRET.token}`, '이동 실패 app:///events/[id]', `이동 실패 ${ORIGIN}/(path)`],
+    [`실패://www.peaket.example/events/${SECRET.pathId}`, '실패:app:///events/[id]', `실패:${ORIGIN}/(path)`],
+    [`//www.peaket.example/assets/a.js?token=${SECRET.token}`, `${ORIGIN}/assets/a.js`, `${ORIGIN}/assets/a.js`],
+    [`//${SECRET.pathId}/x`, 'app:///(other)', 'app:///(other)'],
     // 우리 정적 파일과 고정 낱말·판은 남는다. 주소가 아닌 빗금도 그대로다
     ...['/assets/page-Ab1.js', '/remotes/queue/0a1b2c3d4e5f/remoteEntry.js', '/v1/seller-profile-change-decisions', '/_t/err', '1/2 실패', '초당 3/4건', '</div>'].map((s): [string, string, string] => [s, s, s]),
     // UUID·ULID와 서명 토큰 꼴
@@ -182,14 +195,58 @@ describe('F0112U ② 글', () => {
   });
 
   it('F0112U ② 4,096자에서 자르고, 자른 자리에 걸친 주소의 값도 남기지 않는다', () => {
-    // 4,096은 계획 '글 규칙'의 [가정]이다
-    expect(cleanEventText('가'.repeat(4_096))).toHaveLength(4_096);
-    expect(cleanEventText('가'.repeat(4_097))).toHaveLength(4_096);
+    // 4,096자 [가정]과 끝 토막 256자는 정본 §7 '오류 수집 가림 꼴'이다. 잘리지 않은 글은 손대지 않는다
+    expect(cleanEventText('가'.repeat(4_096))).toBe('가'.repeat(4_096));
+    expect(cleanEventText('가'.repeat(4_097))).toBe('가'.repeat(4_096 - 256));
+    expect(cleanEventText(`${'가'.repeat(4_000)} ${'나'.repeat(200)}`)).toBe('가'.repeat(4_000));
     for (const room of [20, 45, 70, 90]) {
       const out = cleanEventText(`${'가'.repeat(4_096 - room)} ${PAGE}`, BROWSER);
       for (const part of ['evt-lumen', 'query-secret', 'token=']) expect(out.includes(part), `${room}자 남음: ${out.slice(-120)}`).toBe(false);
     }
   });
+});
+
+describe('F0112U ② 긴 글', () => {
+  // 잘린 이메일·전화번호·카드 번호는 꼴에 맞지 않아 가려지지 않는다. 그래서 잘린 끝 토막을 버린다(정본 §7, 시험 리뷰 RV-04)
+  const VALUES = [SECRET.email, SECRET.phone, SECRET.phoneE164, '4111 1111 1111 1111'];
+
+  it('F0112U ② 이메일·전화·카드 번호가 자른 자리 어디에 걸려도 앞부분이 남지 않는다', () => {
+    for (const value of VALUES) {
+      for (let inside = 1; inside <= value.length + 1; inside += 1) {
+        const out = cleanEventText(`${'가'.repeat(4_096 - 1 - inside)} ${value} 뒤의 글 ${'나'.repeat(300)}`);
+        expect(out.includes(value.slice(0, 4)), `${value} ${inside}자까지: …${out.slice(-40)}`).toBe(false);
+        // 네 글자가 안 되는 앞부분도 끝에 걸려 있지 않다
+        expect(out.endsWith(value.slice(0, Math.min(inside, 3))), `${value} ${inside}자까지: …${out.slice(-40)}`).toBe(false);
+        expect(out.startsWith('가'.repeat(3_700)), '앞의 글까지 버렸다').toBe(true);
+      }
+    }
+  });
+
+  it('F0112U ② 빈칸 없는 긴 글에서 끝 토막을 버리는 자리에 걸린 이메일도 남지 않는다(가린 뒤에 버린다)', () => {
+    for (let inside = 1; inside < SECRET.email.length; inside += 1) {
+      const out = cleanEventText(`${'가'.repeat(4_096 - 256 - inside)}${SECRET.email}${'나'.repeat(400)}`);
+      expect(out.includes(SECRET.email.slice(0, Math.max(3, Math.min(inside, 4)))), `${inside}자: …${out.slice(-40)}`).toBe(false);
+    }
+  });
+
+  it('F0112U ② 바꾸기 전의 글에서 자른다: 4,096자 뒤의 글은 앞의 값이 짧게 바뀌어도 나가지 않는다', () => {
+    // 다 바꾼 뒤에 자르면 긴 주소가 줄어든 만큼 뒤의 글이 딸려 온다. 시간을 재지 않고도 차례가 갈린다
+    const out = cleanEventText(`앞의 글 ${ORIGIN}/search?q=${'a'.repeat(5_000)} 뒤의글 끝 끝 끝`, BROWSER);
+    expect(out).toContain('앞의 글');
+    expect(out).not.toContain('뒤의글');
+  });
+
+  // real-time: 되돌아가며 맞추는 정규식이 길이의 제곱으로 느려지면 수십 초 멈춘다. 5초는 정상(수십 ms)과 두 자릿수 넘게 떨어진 상한이다 FIX-sentry-frame-url-2026-12-14
+  it.each([
+    ['a 되풀이', 'a'], ['x@ 뒤의 a', 'a', 'x@'], ['x@ 뒤의 1.', '1.', 'x@'], ['빗금', '/'], ['빗금 둘', '//'], ['/a', '/a'],
+    ['https://', 'https://'], ['eyJ', 'eyJ'], ['16진', '0123456789abcdef'],
+  ])('F0112U ② 60,000자를 넣어도 5초 안에 끝난다(정규식보다 먼저 자른다): %s', (_what, unit, head = '') => {
+    const text = `${head}${unit.repeat(Math.ceil(60_000 / unit.length))}`.slice(0, 60_000);
+    const started = performance.now();
+    const out = cleanEventText(text, BROWSER);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(out.length).toBeLessThanOrEqual(4_096);
+  }, 120_000);
 });
 
 describe('F0112U ③ 칸', () => {
@@ -322,6 +379,25 @@ describe('F0112U ③ 칸', () => {
       // 값 하나가 칸을 통째로 차지해도 남지 않는다
       for (const [name, value] of Object.entries({ PAGE, email: SECRET.email, phone: SECRET.phone, phoneE164: SECRET.phoneE164, uuid: SECRET.uuid, ulid: SECRET.ulid, jwt: SECRET.jwt, relative: `/events/${SECRET.pathId}?token=${SECRET.token}`, relativeOnly: `/events/${SECRET.pathId}` })) {
         expectNoSecrets(rebuildBrowserEvent(everyText(plain(full()), value), rules), `${who} ${name}`);
+      }
+    }
+  });
+
+  it('F0112U ③ 글 칸에 객체·배열이, 수·참거짓 칸에 글이 들어와도 던지지 않고 값을 흘리지 않는다', () => {
+    const everyLeaf = (v: Json, value: Json): Json => {
+      if (Array.isArray(v)) return v.map((x) => everyLeaf(x, value));
+      if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, everyLeaf(x, value)]));
+      return value;
+    };
+    const withObjectMessage = { ...full(), message: { message: 'a', formatted: 'b', params: ['c', 4, true] } };
+    for (const [what, value] of [['글', PAGE], ['배열', [PAGE]], ['객체', { a: PAGE }]] as const) {
+      for (const event of [full(), withObjectMessage]) {
+        for (const rules of [BROWSER, undefined]) {
+          const out = rebuildBrowserEvent(everyLeaf(plain(event), value as Json), rules);
+          expectNoSecrets(out, `모든 잎이 ${what}`);
+          // 안쪽에 객체째 남은 것도 없다
+          expect(JSON.stringify(out), `모든 잎이 ${what}`).not.toContain('"a":');
+        }
       }
     }
   });
