@@ -316,6 +316,13 @@
       "when": 1795698000000,
       "tag": "0044_authority_subject_lookup",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1795701600000,
+      "tag": "0045_partition_maintenance_functions",
+      "breakpoints": true
     }
   ]
 }
