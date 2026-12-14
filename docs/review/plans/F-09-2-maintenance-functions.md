@@ -409,6 +409,11 @@ node tools/ci/roles-check.mjs
    - 실패하는 시험: `PRF182_PRF183_기록은 0000~0027 차례이고 …`(기록 37개를 기대하는데 38개), `PRF180_migrations 폴더의 SQL과 스냅샷은 기록에 있는 것뿐이다`.
    - 고칠 곳: `TAG_0043 = '0043_partition_maintenance_functions'`를 더하고 기록·SQL 파일 목록, 마지막 태그 단언(`known.at(-1)`), 스냅샷 목록(`0043_snapshot.json`)에 하나씩 더한다. 예외 번호(`RESERVED_ELSEWHERE`)에 43을 넣는 길은 검사가 빠지므로 쓰지 않는다.
    - 구현 담당은 시험을 고치지 않고 이 항목을 멈췄다. 고치기 전에는 payment 단위 시험이 빨강이라 합칠 수 없다.
+   - **답(시험 담당, 2026-12-14): 타당하다.** 0043은 함수 둘과 `PUBLIC` 거두기뿐이고, 0042와 0043 스냅샷은 `id`·`prevId`만 다르다. 시험이 지키는 성질은 '적용한 마이그레이션의 번호·이름이 바뀌거나 빠지지 않고, SQL·스냅샷 파일이 기록과 하나씩 맞는다'이다. 그대로 두고 0043을 더했다.
+   - 같은 목록을 세 번 적던 것을 `KNOWN_MIGRATIONS` 하나로 모았다. 다음부터는 태그와 그 목록의 한 줄만 더한다. 파일이나 기록에서 목록을 만들어 내지는 않는다(이름이 바뀌어도 드러나지 않게 된다).
+   - 0043 스냅샷의 표가 0042와 같은지 보는 시험을 하나 더했다.
+   - 일부러 어긋나게 해 보았다: 스냅샷을 뺌, 기록에 없는 SQL을 둠, 이미 적용한 0041의 이름을 파일과 기록에서 함께 바꿈. 셋 다 실패한다.
+   - payment 단위 시험 전체(`--maxWorkers=8`)는 3,753개 모두 통과했다. 다른 서비스의 마이그레이션 목록 시험도 통과했다(core 62와 `node --test` 24, ops 35, purchase 144, ticket 4, identity의 계약 시험 하나, platform 30).
 
 ## 시험 결과
 
@@ -458,3 +463,4 @@ node tools/ci/roles-check.mjs
 | test | f092-maintenance-functions-test | claude-opus-5-5 | 2026-12-14T15:28:00+09:00 | 2026-12-14T16:42:57+09:00 |
 | review | f092-maintenance-functions-review | claude-opus-5-5 | 2026-12-14T16:46:29+09:00 | 2026-12-14T16:49:05+09:00 |
 | impl | f092-maintenance-functions-impl | claude-opus-5-5 | 2026-12-14T16:52:00+09:00 | 2026-12-14T19:29:04+09:00 |
+| test | f092-maintenance-functions-test | claude-opus-5-5 | 2026-12-14T19:31:00+09:00 | 2026-12-14T19:40:12+09:00 |
