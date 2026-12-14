@@ -241,6 +241,14 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 
 판정: 중간 1건(RV-01)으로 **고침 필요**. 시험은 아직 고정하지 않는다. 시험 담당이 고치면 고친 곳만 다시 본다.
 
+**다시 본 결과(2026-12-14, 시험 커밋 `aa5f8ed75`, 고친 곳만 읽음)**
+
+- **RV-01 닫힘.** ⑦의 첫 시험이 이 PC의 바깥쪽 IPv4 주소를 모두 불러 하나라도 200인지 본다. `listen({ port })`나 `127.0.0.1`에만 붙은 구현은 어느 바깥쪽 주소로도 답하지 못해 실패한다. 주소가 없으면 건너뛰지 않고 실패한다. `127.0.0.1`로 부르는 확인도 그대로라, 바깥쪽 주소 하나에만 붙은 구현도 실패한다.
+- 하나만 닿아도 되게 한 것은 받아들인다. 모두 닿기를 요구하면 가상 어댑터에 흔들리고, 놓치는 틀린 구현은 없다. 고정 대기는 없고 호출마다 시한이 5초다.
+- RV-02(낮음)는 구현 담당 몫으로 둔다.
+
+판정: 높음·중간이 없다. **시험을 고정한다.**
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -251,3 +259,4 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 | test | f11-2-bot-sample-metrics-test | claude-opus-5-5 | 2026-12-14T16:25+09:00 | 2026-12-14T17:47+09:00 |
 | review | f11-2-bot-sample-metrics-review | claude-opus-5-5 | 2026-12-14T17:54+09:00 | 2026-12-14T17:57+09:00 |
 | test | f11-2-bot-sample-metrics-testfix | claude-opus-5-5 | 2026-12-14T18:01+09:00 | 2026-12-14T18:30+09:00 |
+| review | f11-2-bot-sample-metrics-review | claude-opus-5-5 | 2026-12-14T18:38+09:00 | 2026-12-14T18:38+09:00 |
