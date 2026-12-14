@@ -18,6 +18,8 @@ export const POSTPONED = '2026-12-02';
 export const CREATED = KST('2026-11-26T10:00:00');
 /** 만료 작업 간격 5분 [가정](settlement §5.1) */
 export const TICK = 5 * 60_000;
+/** 실행 중인 승인을 멈춘 것으로 보는 시간 15분 [가정](settlement §5.1 '승인 행과 묶음이 어긋난 때') */
+export const STALLED = 15 * 60_000;
 /** 알림 보내기를 잡은 시간 2분 [가정](docs/data.md §5) */
 export const CLAIM = 2 * 60_000;
 
@@ -68,15 +70,28 @@ export interface PlannedLedger {
   backlog(): Promise<PlannedBacklog>;
 }
 
-/** 저장소의 원장 칸(계획 §2.1 `readonly expiry`). 구현 전 트리에는 없어 이 단언이 '바탕 없음'을 드러낸다. 타입은 이 한 줄이 짝을 맞춘다 */
+/** 계획 §2.1·§2.3이 저장소에 더하는 공개 칸 셋 */
+export interface PlannedStore extends PayoutApprovalStore {
+  readonly expiry: PlannedLedger;
+  /** 그 묶음의 REJECTED 승인이 ops에 있는가 */
+  wasReleased(batchId: string): Promise<boolean>;
+  /** 그 묶음의 모든 지급 승인. 없으면 빈 배열 */
+  listByBatch(batchId: string): Promise<PayoutApprovalRecord[]>;
+}
+
+/** 저장소를 계획의 모양으로 본다. 타입은 이 한 줄이 짝을 맞추고, 구현 전 트리에서는 아래 단언이 '바탕 없음'을 드러낸다 */
+export const plannedStore = (store: PayoutApprovalStore): PlannedStore => {
+  const planned: PlannedStore = store;
+  for (const name of ['wasReleased', 'listByBatch'] as const) expect(planned[name], `저장소에 ${name}이(가) 없다`).toBeTypeOf('function');
+  return planned;
+};
+
+/** 저장소의 원장 칸(계획 §2.1 `readonly expiry`) */
 export const ledgerOf = (store: PayoutApprovalStore): PlannedLedger => {
-  const ledger: PlannedLedger = store.expiry;
+  const ledger = (store as PlannedStore).expiry;
   expect(ledger, '저장소에 만료 시도 원장(expiry)이 없다').toBeDefined();
   return ledger;
 };
-
-/** 그 묶음의 REJECTED 승인이 ops에 있는가(계획 §2.1) */
-export const wasReleased = async (store: PayoutApprovalStore, batchId: string): Promise<boolean> => store.wasReleased(batchId);
 
 // ---- payment 경계 ----
 
@@ -108,12 +123,16 @@ export class FakePayment implements PayoutPaymentClient {
   /** 전이는 실제로 하고 이 값을 답으로 준다(모양이 틀린 200) */
   readonly badReplies = new Map<string, unknown[]>();
   readonly listFailures: unknown[] = [];
+  /** 조건과 상관없이 목록에 섞여 오는 행(묵은 읽기나 필터가 듣지 않는 payment) */
+  readonly leaked: PayoutBatchView[] = [];
+  /** 목록을 읽는 순간의 갈고리(승인 갈래가 끝난 뒤, 답을 주기 전) */
+  onList: (() => Promise<void>) | undefined;
   /** 호출 안에서 부르는 갈고리(호출 순간의 원장을 보거나 두 파드를 만나게 한다) */
   onExpire: ((batchId: string) => Promise<void>) | undefined;
   transitions = 0;
 
-  add(o: { status?: 'PREPARED' | 'PENDING_APPROVAL'; pg?: 'TOSS' | 'PORTONE'; promoterIds?: readonly string[]; firstDate?: string } = {}): PayoutBatchView {
-    const view: PayoutBatchView = { batchId: randomUUID(), pg: o.pg ?? 'TOSS', pgStore: 'STANDARD', payoutDate: PAYOUT_DATE, totalAmount: 2_500_000_000, statementCount: 3, status: o.status ?? 'PREPARED' };
+  add(o: { status?: 'PREPARED' | 'PENDING_APPROVAL'; pg?: 'TOSS' | 'PORTONE'; payoutDate?: string; promoterIds?: readonly string[]; firstDate?: string } = {}): PayoutBatchView {
+    const view: PayoutBatchView = { batchId: randomUUID(), pg: o.pg ?? 'TOSS', pgStore: 'STANDARD', payoutDate: o.payoutDate ?? PAYOUT_DATE, totalAmount: 2_500_000_000, statementCount: 3, status: o.status ?? 'PREPARED' };
     this.batches.set(view.batchId, { view, promoterIds: o.promoterIds ?? ['promoter-a', 'promoter-b'], firstDate: o.firstDate, stored: undefined });
     return view;
   }
@@ -151,10 +170,13 @@ export class FakePayment implements PayoutPaymentClient {
     return { batchId, status: 'EXPIRED', ...batch.stored!, firstExpiry };
   }
 
-  async listBatches(filter: { status?: readonly string[] | undefined } = {}): Promise<PayoutBatchView[]> {
+  /** 실제 payment: 상태로 거르고 지급일이 늦은 것부터, 요청한 수와 100 가운데 작은 만큼 준다(internal-settlement.controller.ts listBatches) */
+  async listBatches(filter: { status?: readonly string[] | undefined; limit?: number | undefined } = {}): Promise<PayoutBatchView[]> {
+    await this.onList?.();
     const failure = this.listFailures.shift();
     if (failure !== undefined) throw failure;
-    return [...this.batches.values()].map((b) => ({ ...b.view })).filter((b) => !filter.status || filter.status.includes(b.status));
+    const rows = [...this.batches.values()].map((b) => ({ ...b.view })).filter((b) => !filter.status || filter.status.includes(b.status));
+    return [...this.leaked, ...rows.sort((a, b) => b.payoutDate.localeCompare(a.payoutDate)).slice(0, Math.min(filter.limit ?? 100, 100))];
   }
 
   /** 실제 payment: PENDING_APPROVAL·APPROVED만 행을 지우고 나머지는 409다 */

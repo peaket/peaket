@@ -1,5 +1,5 @@
-// F-06-3 IR-02: 만료 시도 원장의 실제 PostgreSQL 통합 시험(시험 담당, 2026-12-14). 계획 §4.3 I-01~I-06.
-// 정본: docs/features/settlement.md §5.1 '만료 응답 유실'·§13 J-T44 ①③④, docs/data.md payout_expiry_attempt·§5(잡은 시간 2분, 조건부 갱신), ADR-0452 '고침'.
+// F-06-3 IR-02: 만료 시도 원장의 실제 PostgreSQL 통합 시험(시험 담당, 2026-12-14). 계획 §4.3 I-01~I-07.
+// 정본: docs/features/settlement.md §5.1 '만료 응답 유실'·§13 J-T44 ①③④⑨, docs/data.md payout_expiry_attempt·§5(잡은 시간 2분, 조건부 갱신), ADR-0452 '고침'.
 // Docker 엔진이 필요하다(실제 PostgreSQL 18 컨테이너). 진짜는 PayoutApprovals·Drizzle 저장소·DB·AppModule이고, 가짜는 payment 경계와 발송기·시계뿐이다.
 // payment까지 진짜인 시험은 payout-expiry-lost-response.int.test.ts(E-01·E-02)다.
 import 'reflect-metadata';
@@ -25,6 +25,7 @@ import {
   Outbound,
   overlap,
   PAYOUT_DATE,
+  plannedStore,
   POSTPONED,
   TICK,
   timedOut,
@@ -219,6 +220,50 @@ describe('F-06-3 IR-02 실제 PostgreSQL 만료 시도 원장', () => {
     expect(out.sent).toEqual([]);
     expect(await tick(DUE + CLAIM)).toEqual({ expired: 0, failed: 0 });
     expect(out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a']));
+  });
+});
+
+describe('F-06-3 IR-02 payment만 승인 대기로 남은 묶음과 실제 승인 표', () => {
+  const approvalTables = async (approvalId: string) => ({
+    request: (await admin.query('select status, close_reason, version, updated_at from approval_request where id = $1', [approvalId])).rows,
+    legacy: (await admin.query('select status, failure, version, updated_at from payout_approval where id = $1', [approvalId])).rows,
+    audits: await expiredAudits(approvalId),
+  });
+
+  test('F-06-3 IR-02 J-T44 ⑨ I-07 listByBatch는 실제 공용 승인 표에서 그 묶음의 지급 승인만 상태·바뀐 시각까지 준다', async () => {
+    const store = plannedStore(new DrizzlePayoutApprovalStore(db));
+    const batchId = randomUUID();
+    // 같은 target_ref를 쓰는 다른 종류의 승인은 지급 승인이 아니다
+    await admin.query(
+      `insert into approval_request (id, kind, target_ref, amount, reason_text, requested_by, requester_role, status, due_at, created_at, updated_at)
+       values ($1, 'SETTLEMENT_ADJUSTMENT', $2, 1000, '다른 종류의 승인', $3, 'cs_lead', 'DONE', $4, $4, $4)`,
+      [randomUUID(), batchId, randomUUID(), new Date(DUE)],
+    );
+    expect(await store.listByBatch(batchId)).toEqual([]);
+
+    const failed = approvalRow({ batchId, status: 'FAILED', failure: '지급을 시작하지 못했다', version: 3, updatedAt: new Date(DUE - 60_000) });
+    const executing = approvalRow({ batchId, status: 'EXECUTING', version: 2, updatedAt: new Date(DUE - 1) });
+    for (const row of [failed, executing]) await store.insert(row);
+    const rows = await store.listByBatch(batchId);
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(expect.arrayContaining([failed, executing]));
+  });
+
+  test('F-06-3 IR-02 J-T44 ⑨ I-07 승인이 FAILED인 승인 대기 묶음을 만료해 한 번 알려도 옛 표·공용 표의 상태와 판은 그대로다', async () => {
+    const batch = payment.add({ status: 'PENDING_APPROVAL' });
+    const row = approvalRow({ batchId: batch.batchId, status: 'FAILED', failure: '지급을 시작하지 못했다', version: 3 });
+    await new DrizzlePayoutApprovalStore(db).insert(row);
+    const before = await approvalTables(row.approvalId);
+    expect(before).toMatchObject({ request: [{ status: 'FAILED', version: 3 }], legacy: [{ status: 'FAILED', version: 3 }], audits: 0 });
+
+    expect(await tick(DUE)).toEqual({ expired: 1, failed: 0 });
+    expect(payment.calls.map((c) => c.input.approvalId)).toEqual([row.approvalId]);
+    expect(out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
+    expect(out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(await approvalTables(row.approvalId)).toEqual(before);
+
+    expect(await tick(DUE + TICK)).toEqual({ expired: 0, failed: 0 });
+    expect(payment.calls).toHaveLength(1);
   });
 });
 

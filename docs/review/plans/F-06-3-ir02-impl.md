@@ -555,11 +555,11 @@ python tools/doc-check/check_all.py && node tools/ci/roles-check.mjs
 | 목록의 상태 필터를 쿼리에 싣지 않는다(지금 코드) | 3 | U-18 |
 | 경보 기준 `>=`, `by (state)` 빠짐, sev2, `for` 5분 | 1씩 | U-22 경보 파일 |
 
-'원장을 메모리로 조립한다'는 I-01·I-06이 잡는 자리라 아직 보지 못했다.
+'원장을 메모리로 조립한다'는 아래 '계획 고침 뒤에 더한 시험'에서 I-01·I-03·I-04·I-06이 잡는 것을 봤다.
 
 **회귀**: 새 파일을 넣기 전 ops-svc 2,177개·payment-svc 3,752개가 모두 통과했다. 넣은 뒤 ops-svc 전체에서 실패는 새 시험 90개뿐이다(다른 검사와 겹쳐 준비 시간 10초를 넘긴 두 파일 42개는 따로 돌려 통과). 뿌리 린트와 문서 점검은 통과했다.
 
-**미실행(Docker 꺼짐)**: I-01~I-06(28개), E-01·E-02, U-22의 promtool 셋. 통합 시험은 타입 검사만 했다. E-01·E-02는 같은 글을 메모리 저장소로 바꾼 임시 사본으로 실제 payment HTTP 모듈·대리 서버·10초 초과까지 돌려 통과를 봤고, 재시도 알림을 빼면 E-01이, 어댑터를 고치지 않으면 둘 다 실패했다. 실제 PostgreSQL에서는 실행한 적이 없다.
+**통합 시험과 promtool**: 첫 시험 커밋 때는 Docker가 꺼져 돌리지 못했다. 아래에서 모두 돌렸다.
 
 **시험이 정한 이름**(계획에 없어 시험이 먼저 정했다. 자리는 `services/ops-svc/test/payout-expiry-unknown-support.ts` `PlannedLedger`·`PlannedAttempt`): 시각 칸은 `…AtMs`(`notifyClaimedUntilMs` 포함) 숫자, 없는 값은 `null`, `backlog()`는 `{ unconfirmed, undelivered }`마다 `{ count, oldestAtMs }`, 지표 클래스는 `payouts/index.ts`의 `PromPayoutExpirySignals(source, { now, onError })`와 `register(registry)`.
 
@@ -568,6 +568,68 @@ python tools/doc-check/check_all.py && node tools/ci/roles-check.mjs
 1. **구현 파일이 하나 빠졌다**: `HttpPayoutPaymentClient.listBatches`(`payment-http.ts` 40~41줄)가 필터를 `query`가 아니라 `params`(경로 값)로 넘겨 URL에 실리지 않는다. 실제 payment는 모든 상태의 최근 100묶음을 주므로, 지난 묶음이 바퀴마다 다시 만료 요청을 받고 J-T44 ① '세 번째 바퀴는 아무것도 하지 않는다'가 깨진다. 새 원장에서는 이미 알린 옛 묶음이 응답을 한 번만 잃어도 다시 알림 대상이 되고, 끝난 묶음마다 행이 생긴다. §2.1에 이 파일을 더해야 하고 U-18·E-01·E-02가 잡는다. 같은 잘못이 `listStatements`(116~117줄)에도 있다.
 2. **D-07의 증거에 틈이 있다**: payment `releasePayoutBatch`(`drizzle-settlement-store.ts` 969~981줄)는 상태를 잠그지 않고 읽은 뒤 ID만으로 지운다. 만료와 반려가 겹치면 `EXPIRED`가 된 묶음이 감사와 함께 지워지고(`ON DELETE CASCADE`), ops는 404와 `REJECTED`를 보고 거절로 닫아 알림이 빠진다. 좁은 경합이고 payment를 고쳐야 닫히므로 이 묶음의 시험에는 넣지 않았다.
 3. 단계 2의 `listOpen`이 실패했을 때 단계 3을 계속하는지 적혀 있지 않다. 시험하지 않았다.
+
+### 계획 고침 뒤에 더한 시험(2026-12-14)
+
+시험 담당. 기준 트리는 계획 커밋 `525736d05`이고 제품 코드는 바꾸지 않았다. 위의 수는 첫 시험 커밋 때의 것이고 아래가 지금 수다. 통합 시험은 Docker 자리를 잡고 파일 하나씩 돌렸다.
+
+| 기준 트리에서 돌린 것 | 결과 |
+| --- | --- |
+| ops-svc 단위(`test/payout-expiry-`·`test/migration-0065`·`test/payout-payment`) | 새 시험 122개 가운데 111개 실패, 11개 통과. 이미 있는 시험 23개는 통과 |
+| payment-svc 단위 `test/settlement-release.test.ts` | L-07 10개 통과(이미 있는 뜻을 굳히는 시험) |
+| payment-svc 통합 `settlement-release-race` | 18개 가운데 **L-01~L-06 여섯 개 실패**, L-07 아홉 개·L-08 둘·L-09 통과 |
+| ops-svc 통합 `payout-expiry-unknown`·`payout-expiry-lost-response` | 31개·5개 모두 실패. 새 표가 없어 준비에서 멈춘다 |
+| 위 둘을 0065(§2.2의 SQL 그대로)만 임시로 넣고 | 31개 가운데 23개 실패(I-05 여덟 개는 표만 있으면 통과), 5개 모두 동작 차이로 실패 |
+| `payout-expiry.test.mjs`(promtool 포함) | 5개 모두 실패(경보 파일·런북 단계 없음) |
+| typecheck | payment-svc 오류 0. ops-svc 오류 둘, 모두 구현이 없어서다: `PayoutApprovalStore`에 `expiry`·`wasReleased`·`listByBatch` 없음, `PromPayoutExpirySignals` 없음 |
+
+| 더한 시험 | 기준 트리의 실패 까닭 |
+| --- | --- |
+| L-01 / L-02 / L-03 / L-04 / L-05 / L-06 | 만료된 묶음이 지워진다 / 교착(40P01) / 지급 건이 묶음과 함께 지워진다 / 결제사 어댑터가 불린다 / 승인이 true를 준 뒤 묶음이 지워진다 / 둘 다 풀었다고 답한다. §4.4b '지금 코드' 칸과 같다 |
+| E-01·E-02 / E-03 둘 / E-04 | 다시 물어도 알리지 않거나 세 번째 바퀴에 만료를 또 센다 / 필터가 듣지 않아 모든 행이 온다 / 우연히 만료되지만 `FAILED` 승인의 ID가 아니라 묶음 ID로 알린다 |
+| U-27·U-28, U-18의 쿼리 | 쿼리가 비어 있다 |
+| U-29, U-30 둘, U-32 기한 전, U-35, I-07 둘째 | 승인 대기로 남은 묶음을 만료하지 않는다 |
+| U-33 어긋난 짝 넷·`FAILED`와 `DONE` 둘, U-36 99건 / U-33 섞여 온 상태 | 실패로 드러내지 않는다 / 다섯 묶음을 모두 부른다 |
+| U-23·U-24·U-26·U-32 15분 경계·U-34, U-19 `listByBatch` | 바탕 없음(원장·`wasReleased`·`listByBatch`가 없다는 전용 단언) |
+| U-25, U-31 둘, U-33 막 시작한 `EXECUTING` 셋, U-36 98건, L-07~L-09 | 통과. 아래 틀린 구현으로 실패를 봤다 |
+
+**올바른 임시 구현**(§2.2·§2.4·§2.8·§2.9, 실제 DB 원장과 `FOR UPDATE` 포함)에서 새 단위·통합 시험이 모두 통과했고, ops-svc 단위 시험 전체 2,299개와 통합 `payout-approval-shared` 12개·payment `settlement-expiry` 13개도 고치지 않고 통과했다. `payout-approval-expiry`는 8개 가운데 하나가 실패한다(아래 '계획과 어긋난 것' 1). 임시 구현은 지웠다(커밋에 없다).
+
+| 틀린 구현(단위) | 실패 수 | 잡은 시험 |
+| --- | --- | --- |
+| 열린 시도를 못 읽으면 멈춘다 / 세지 않는다 | 2 / 2 | U-23 U-24 |
+| 알림 책임을 `listOpen` 목록으로 가린다 | 1 | U-23 |
+| 필터를 묶음 목록만 / 정산서 목록만 `params`로 | 2 / 1 | U-18 U-27 / U-28 |
+| 반려 여부를 못 읽으면 반려로 본다 / 만료에 진 반려도 저장한다 | 1 / 1 | U-26 / U-25 |
+| 목록에서 `PENDING_APPROVAL`을 뺀다 / 행 없음을 건너뛴다 | 14 / 3 | U-18 U-29 U-30 U-32~U-35 / U-29 U-34 U-35 |
+| 승인 상태를 안 보고 만료 / 갈래 A의 묶음을 다시 부른다 | 11 / 11 | U-31~U-33 / U-02 U-05b U-16 U-31 U-33 |
+| `FAILED`를 뺀다 / `FAILED`를 `EXPIRED`로 바꾼다 | 2 / 1 | U-30 |
+| `EXECUTING`을 늘 만료 / 늘 건너뜀 / `createdAt`으로 / 경계 `<=` | 4 / 2 / 4 / 1 | U-32(늘 만료·`createdAt`은 U-33도) |
+| 여럿 가운데 `FAILED`만 본다 / 어긋난 짝을 지나친다 / 다른 상태도 부른다 | 4 / 6 / 1 | U-33 |
+| 승인을 못 읽으면 행 없음으로 / 뒤늦은 승인에 다시 알린다 | 1 / 1 | U-34 / U-35 |
+| 꽉 찬 목록을 안 드러낸다 / 99건부터 꽉 찼다고 본다 | 1 / 1 | U-36 |
+| 메모리 풀기가 상태를 / 지급 건을 안 본다, `APPROVED`를 안 푼다, 결속을 안 푼다 | 5 / 1 / 1 / 2 | L-07 |
+
+| 틀린 구현(실제 PostgreSQL) | 실패 수 | 잡은 시험 |
+| --- | --- | --- |
+| `FOR UPDATE` 없음(지금 코드) / `FOR NO KEY UPDATE` | 6 / 2 | L-01~L-06 / L-03 L-04 |
+| 잠그기 전에 읽은 상태 / 상태를 안 봄 | 2 / 6 | L-01 L-06 / L-01 L-07 |
+| 지급 건 확인을 잠금 앞에 / 정산서를 먼저 풂 | 1 / 10 | L-03 / L-02~L-05 L-07 |
+| 만료의 조건: 상태만 뺌 / `approval_id`만 뺌 / 둘 다 뺌 | 2 / 1 / 1 | 이미 있는 S1c 동시 만료 / L-08 / L-08 |
+| 승인의 조건: 상태만 뺌 / `approval_id`만 뺌 | 1 / 1 | L-09 / L-08 |
+| 원장을 메모리로 조립 | 6 | I-01 I-03 I-04 I-06 |
+| 잡기를 조건 없이 / 잡은 시간을 DB 시계로 | 6 / 6 | I-02~I-04 |
+| 재시도에서 `firstExpiry: false`면 알리지 않음 / 필터를 `params`로 | 1 / 2 | E-01 / E-03 |
+| 경보 기준 `>=` / 1,000초 / `by (state)` 빠짐 / `for` 5분 | 2 / 3 / 3 / 3 | U-22 |
+
+L-08에 시험을 하나 더했다. 승인은 상태와 `approval_id`를 함께 바꾸므로 처음 쓴 L-08·L-09는 두 조건이 서로를 가려, 하나만 뺀 구현 셋을 놓쳤다(§8.6 '겹친 가드'). 승인 ID만 적힌 묶음으로 그 조건을 따로 본다.
+
+**미실행**: 없다. CI 실행은 아직이다.
+
+**계획과 어긋난 것**(계획 담당이 정한다)
+
+1. **이미 있는 시험 하나가 §2.9대로 만든 구현에서 깨진다**: `services/ops-svc/test-int/payout-approval-expiry.int.test.ts`의 '…14:59:59.999에는 만료하지 않고 승인을 저장한다'. 승인이 `DONE`이 된 뒤의 바퀴가 `{0,0}`이어야 하는데 `{0,1}`이다. 그 시험의 payment 가짜가 `approveBatch`·`executeBatch`의 새 상태를 답에만 싣고 자기 묶음에는 남기지 않아(82~89줄), 실행이 끝난 묶음이 `PENDING_APPROVAL`로 목록에 다시 나오고 §2.9의 '있을 수 없는 짝'이 된다. 실제 payment는 `SUBMITTED`라 목록에 나오지 않는다. 구현이 아니라 가짜가 틀렸으므로, 가짜가 상태를 저장하게 고치는 것을 추천한다. §4.6이 이 파일을 고치지 말라고 적어 시험 담당이 손대지 않았다. 정하지 않으면 구현 담당이 여기서 막힌다.
+2. 승인이 여럿이고 모두 만료 대상일 때(예: `FAILED` 둘) 어느 승인 ID로 부르고 알릴지 §2.9에 없다. 묶음 하나에 승인은 보통 하나라 시험하지 않았다.
 
 계획 담당이 코드로 확인한 실패: `payout-approvals.ts` `expireDue`의 PREPARED 갈래는 `expireBatch`가 던지면 `failed += 1; continue`이고, 다음 바퀴의 `listBatches({ status: ['PREPARED'] })`에는 `EXPIRED`가 된 묶음이 없다. U-01의 둘째 바퀴가 `{ expired: 0, failed: 0 }`·알림 0으로 실패해야 한다. 갈래 A의 발송 실패(U-08)와 저장 뒤 멈춤(U-13)도 지금은 다시 보내지 않는다.
 
@@ -578,3 +640,4 @@ python tools/doc-check/check_all.py && node tools/ci/roles-check.mjs
 | plan | claude-ir02-impl-plan | claude-opus-5-5 | 2026-12-14T10:12+09:00 | 2026-12-14T10:33+09:00 |
 | test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T10:38+09:00 | 2026-12-14T11:36+09:00 |
 | plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T11:44+09:00 | 2026-12-14T12:24+09:00 |
+| test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T12:27+09:00 | 2026-12-14T14:09+09:00 |

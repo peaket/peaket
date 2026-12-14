@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
 import type { PayoutApprovalRecord, PayoutApprovalStore } from '../src/modules/payouts/index.js';
-import { approvalRow, ledgerOf, PAYOUT_DATE, type PlannedAttempt, type PlannedLedger, POSTPONED, wasReleased } from './payout-expiry-unknown-support.js';
+import { approvalRow, ledgerOf, PAYOUT_DATE, type PlannedAttempt, type PlannedLedger, plannedStore, POSTPONED } from './payout-expiry-unknown-support.js';
 
 const T = Date.parse('2026-11-30T15:00:00+09:00');
 const MIN = 60_000;
@@ -263,15 +263,29 @@ export const ledgerCases: readonly LedgerCase[] = [
   {
     name: 'wasReleased는 그 묶음의 REJECTED 승인이 있을 때만 참이다',
     async run(store) {
+      const planned = plannedStore(store);
       const rejected = approvalRow({ status: 'REJECTED' });
       await store.insert(rejected);
-      expect(await wasReleased(store, rejected.batchId)).toBe(true);
-      expect(await wasReleased(store, randomUUID())).toBe(false);
+      expect(await planned.wasReleased(rejected.batchId)).toBe(true);
+      expect(await planned.wasReleased(randomUUID())).toBe(false);
       for (const status of REJECTION_SIBLINGS) {
         const row = approvalRow({ status });
         await store.insert(row);
-        expect({ status, released: await wasReleased(store, row.batchId) }).toEqual({ status, released: false });
+        expect({ status, released: await planned.wasReleased(row.batchId) }).toEqual({ status, released: false });
       }
+    },
+  },
+  {
+    name: 'listByBatch는 그 묶음의 모든 승인을 상태·바뀐 시각까지 그대로 주고, 없으면 빈 배열이다',
+    async run(store) {
+      const planned = plannedStore(store);
+      const batchId = randomUUID();
+      expect(await planned.listByBatch(batchId)).toEqual([]);
+      const failed = approvalRow({ batchId, status: 'FAILED', failure: '지급을 시작하지 못했다', version: 3, updatedAt: new Date(T - MIN) });
+      const executing = approvalRow({ batchId, status: 'EXECUTING', version: 2, updatedAt: new Date(T) });
+      for (const row of [failed, executing, approvalRow({ status: 'DONE' })]) await store.insert(row);
+      const byId = (rows: readonly PayoutApprovalRecord[]) => [...rows].sort((a, b) => a.approvalId.localeCompare(b.approvalId));
+      expect(byId(await planned.listByBatch(batchId))).toEqual(byId([failed, executing]));
     },
   },
 ];

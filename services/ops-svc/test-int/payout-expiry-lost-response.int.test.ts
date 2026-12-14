@@ -1,5 +1,5 @@
-// F-06-3 IR-02: 실제 payment-svc 앞에서 만료 응답만 끊는 두 서비스 시험(시험 담당, 2026-12-14). 계획 §4.4 E-01·E-02.
-// 정본: docs/features/settlement.md §5.1 '15시 만료의 구현'·'만료 응답 유실'·§13 J-T44 ⑥, docs/api/guidelines.md §8.1(시간 한도 10초 [가정]), ADR-0452 '고침'.
+// F-06-3 IR-02: 실제 payment-svc 앞에서 만료 응답만 끊는 두 서비스 시험(시험 담당, 2026-12-14). 계획 §4.4 E-01~E-04.
+// 정본: docs/features/settlement.md §5.1 '15시 만료의 구현'·'만료 응답 유실'·§13 J-T44 ①⑥⑨, docs/api/guidelines.md §8.1(시간 한도 10초 [가정]), ADR-0452 '고침'.
 // 진짜: ops PayoutApprovals·Drizzle 원장·HttpPayoutPaymentClient, payment SettlementModule(컨트롤러·토큰 가드·Settlements·DrizzleSettlementStore), PostgreSQL 18 둘.
 // 가짜: 둘 사이의 대리 서버(payment의 200을 받은 뒤 소켓만 끊는다), 발송기, 시계.
 // payment-svc 원본을 상대 경로로 읽는다(authority-extraction.int.test.ts와 같은 방식, 의존 선언을 더하지 않는다). 실행 전에 payment-svc 의존 패키지 dist가 있어야 한다.
@@ -22,7 +22,7 @@ import {
 import { migrateOps } from '../scripts/migrate.mjs';
 import { DrizzlePayoutApprovalStore } from '../src/modules/payouts/adapters/db/drizzle-store.js';
 import { HttpPayoutPaymentClient, PayoutApprovals } from '../src/modules/payouts/index.js';
-import { alertOf, COMMANDER, DUE, noticesOf, Outbound, PAYOUT_DATE, POSTPONED, TICK } from '../test/payout-expiry-unknown-support.js';
+import { alertOf, approvalRow, COMMANDER, DUE, noticesOf, Outbound, PAYOUT_DATE, POSTPONED, TICK } from '../test/payout-expiry-unknown-support.js';
 import { FakeIdentity, quiet } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
@@ -53,11 +53,14 @@ class CuttingProxy {
   /** 끊은 응답의 실제 상태와 본문(payment가 정말 커밋하고 답했는지) */
   readonly cut: { status: number; body: unknown }[] = [];
   readonly passed: unknown[] = [];
+  /** 받은 만료 요청의 묶음 ID(끊은 것까지) */
+  readonly expiries: string[] = [];
   #server: Server | undefined;
 
   async listen(target: string): Promise<string> {
     this.#server = createServer((req, res) => {
       void (async () => {
+        if ((req.url ?? '').endsWith('/expiry')) this.expiries.push(req.url!.split('/').at(-2)!);
         const chunks: Buffer[] = [];
         for await (const chunk of req) chunks.push(chunk as Buffer);
         const headers = { 'content-type': 'application/json', 'x-peaket-internal-token': String(req.headers['x-peaket-internal-token'] ?? '') };
@@ -94,6 +97,7 @@ let paymentUrl: string;
 let proxy: CuttingProxy;
 let out: Outbound;
 let app: PayoutApprovals;
+let client: HttpPayoutPaymentClient;
 
 beforeAll(async () => {
   [opsPg, payPg] = await Promise.all([startPostgres(), startPostgres()]);
@@ -139,9 +143,10 @@ beforeEach(async () => {
   wall = DUE;
   out = new Outbound();
   proxy = new CuttingProxy();
+  client = new HttpPayoutPaymentClient(await proxy.listen(paymentUrl), TOKEN);
   app = new PayoutApprovals({
     store: new DrizzlePayoutApprovalStore(opsDb),
-    payments: new HttpPayoutPaymentClient(await proxy.listen(paymentUrl), TOKEN),
+    payments: client,
     reauth: { verify: async () => ({ accountId: COMMANDER.accountId, factors: ['passkey'] }) },
     clock,
   });
@@ -246,5 +251,100 @@ describe('F-06-3 IR-02 실제 payment-svc와 잃어버린 만료 응답', () => 
     expect(await tick(DUE + 2 * TICK)).toEqual({ expired: 0, failed: 0 });
     expect({ sent: out.sent.length, opened: out.opened.length }).toEqual({ sent: 2, opened: 1 });
     expect(await paymentFacts(s.batchId)).toEqual(expiredOnce(s));
+  });
+});
+
+describe('F-06-3 IR-02 실제 payment-svc의 목록 조건과 어긋난 묶음', () => {
+  const at = new Date(DUE - 6 * 3_600_000);
+  const insertBatch = async (o: { pg?: string; pgStore?: string; payoutDate?: string; status: string; total?: number; count?: number }): Promise<string> => {
+    const id = randomUUID();
+    await payDb.pool.query(
+      `insert into payout_batch (id, pg, pg_store, payout_date, total_amount, statement_count, approval_id, status, created_at, updated_at)
+       values ($1, $2, $3, $4, $5, $6, null, $7, $8, $8)`,
+      [id, o.pg ?? 'TOSS', o.pgStore ?? 'STANDARD', o.payoutDate ?? PAYOUT_DATE, o.total ?? 0, o.count ?? 0, o.status, at],
+    );
+    return id;
+  };
+  const insertStatement = async (o: { kind?: 'EVENT' | 'PRODUCT'; status?: string; pg?: string; pgStore?: string; payoutDate?: string; promoterId?: string; batchId?: string; amount?: number }): Promise<string> => {
+    const id = randomUUID();
+    const kind = o.kind ?? 'EVENT';
+    await payDb.pool.query(
+      `insert into settlement_statement (id, promoter_id, kind, event_id, period_start, period_end, pg, pg_store, gross_amount, refund_amount, commission_amount, commission_vat, payout_amount, status, payout_date, payout_batch_id, created_at, updated_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, 0, 0, $9, $10, $11, $12, $13, $13)`,
+      [id, o.promoterId ?? randomUUID(), kind, kind === 'EVENT' ? randomUUID() : null, kind === 'EVENT' ? null : '2026-11-16', kind === 'EVENT' ? null : '2026-11-22', o.pg ?? 'TOSS', o.pgStore ?? 'STANDARD', o.amount ?? 1_000_000, o.status ?? 'CONFIRMED', o.payoutDate ?? PAYOUT_DATE, o.batchId ?? null, at],
+    );
+    return id;
+  };
+
+  test('F-06-3 IR-02 J-T44 ① E-03 실제 payment가 ops의 지급 묶음 조건으로 거르고, 조건을 하나씩 빼면 그만큼 늘어난다', async () => {
+    const other = '2026-12-08';
+    const prepared = await insertBatch({ status: 'PREPARED' });
+    const expired = await insertBatch({ status: 'EXPIRED', pg: 'TOSS', pgStore: 'STANDARD', payoutDate: '2026-12-03' });
+    const pendingOtherDate = await insertBatch({ status: 'PENDING_APPROVAL', payoutDate: other });
+    const escrow = await insertBatch({ status: 'PENDING_APPROVAL', pgStore: 'ESCROW' });
+    const portone = await insertBatch({ status: 'PREPARED', pg: 'PORTONE' });
+    const ids = async (filter: Parameters<HttpPayoutPaymentClient['listBatches']>[0]) => (await client.listBatches(filter)).map((b) => b.batchId).sort();
+    const status = ['PREPARED', 'PENDING_APPROVAL'];
+    const all = { status, payoutDate: PAYOUT_DATE, pg: 'TOSS', pgStore: 'STANDARD', limit: 100 };
+
+    expect(await ids(all)).toEqual([prepared]);
+    expect(await ids({ ...all, payoutDate: undefined })).toEqual([prepared, pendingOtherDate].sort());
+    expect(await ids({ ...all, pgStore: undefined })).toEqual([prepared, escrow].sort());
+    expect(await ids({ ...all, pg: undefined })).toEqual([prepared, portone].sort());
+    expect(await ids({ status: undefined, pg: 'TOSS', pgStore: 'STANDARD', limit: 100 })).toEqual([prepared, expired, pendingOtherDate].sort());
+    expect(await ids({ status, limit: 100 })).toEqual([prepared, pendingOtherDate, escrow, portone].sort());
+    // 상한도 실린다. 지급일이 늦은 것부터다
+    expect(await ids({ status, limit: 1 })).toEqual([pendingOtherDate]);
+  });
+
+  test('F-06-3 IR-02 J-T44 ① E-03 실제 payment가 ops의 정산서 조건으로 거르고, 조건을 하나씩 빼면 그만큼 늘어난다', async () => {
+    const want = await insertStatement({});
+    const product = await insertStatement({ kind: 'PRODUCT' });
+    const held = await insertStatement({ status: 'HELD' });
+    const otherDate = await insertStatement({ payoutDate: '2026-12-08' });
+    const escrow = await insertStatement({ pgStore: 'ESCROW' });
+    const portone = await insertStatement({ pg: 'PORTONE' });
+    const ids = async (filter: Parameters<HttpPayoutPaymentClient['listStatements']>[0]) => ((await client.listStatements(filter)) as { statementId: string }[]).map((s) => s.statementId).sort();
+    const all = { kind: 'EVENT', status: 'CONFIRMED', pg: 'TOSS', pgStore: 'STANDARD', payoutDate: PAYOUT_DATE, limit: 100 };
+
+    expect(await ids(all)).toEqual([want]);
+    expect(await ids({ ...all, kind: undefined })).toEqual([want, product].sort());
+    expect(await ids({ ...all, status: undefined })).toEqual([want, held].sort());
+    expect(await ids({ ...all, payoutDate: undefined })).toEqual([want, otherDate].sort());
+    expect(await ids({ ...all, pgStore: undefined })).toEqual([want, escrow].sort());
+    expect(await ids({ ...all, pg: undefined })).toEqual([want, portone].sort());
+    expect(await ids({ limit: 2 })).toHaveLength(2);
+  });
+
+  test('F-06-3 IR-02 J-T44 ⑨ E-04 승인 행이 없거나 FAILED인 실제 승인 대기 묶음 둘이 한 바퀴에 풀리고 판매자마다 한 번 알린다 [ASVS v5.0.0-2.3.3]', async () => {
+    const promoters = Array.from({ length: 4 }, () => randomUUID());
+    const orphan = await insertBatch({ status: 'PENDING_APPROVAL', total: 3_000_000, count: 2 });
+    const failed = await insertBatch({ status: 'PENDING_APPROVAL', pgStore: 'ESCROW', total: 7_000_000, count: 2 });
+    for (const [i, batchId, pgStore] of [[0, orphan, 'STANDARD'], [1, orphan, 'STANDARD'], [2, failed, 'ESCROW'], [3, failed, 'ESCROW']] as const) await insertStatement({ batchId, pgStore, promoterId: promoters[i]!, amount: (i + 1) * 1_000_000 });
+    const row = approvalRow({ batchId: failed, pgStore: 'ESCROW', status: 'FAILED', failure: '지급을 시작하지 못했다', version: 3 });
+    await new DrizzlePayoutApprovalStore(opsDb).insert(row);
+
+    expect(await tick(DUE)).toEqual({ expired: 2, failed: 0 });
+    const byKey = (rows: readonly { dedupeKey?: string }[]) => [...rows].sort((a, b) => a.dedupeKey!.localeCompare(b.dedupeKey!));
+    expect(byKey(out.sent)).toEqual(byKey([...noticesOf(orphan, promoters.slice(0, 2)), ...noticesOf(failed, promoters.slice(2), { approvalId: row.approvalId })]));
+    expect(out.opened).toHaveLength(2);
+    expect(out.opened).toEqual(expect.arrayContaining([alertOf(), alertOf({ approvalId: row.approvalId })]));
+    const facts = async () => ({
+      batches: (await payDb.pool.query('select id, status, postponed_payout_date::text as postponed from payout_batch order by id')).rows,
+      statements: (await payDb.pool.query('select status, payout_batch_id, payout_date::text as payout_date from settlement_statement')).rows,
+      audits: (await payDb.pool.query("select batch_id, count(*)::int as n from payout_batch_audit where event = 'EXPIRED' group by batch_id order by batch_id")).rows,
+    });
+    const want = {
+      batches: [orphan, failed].sort().map((id) => ({ id, status: 'EXPIRED', postponed: POSTPONED })),
+      statements: Array.from({ length: 4 }, () => ({ status: 'CONFIRMED', payout_batch_id: null, payout_date: POSTPONED })),
+      audits: [orphan, failed].sort().map((id) => ({ batch_id: id, n: 1 })),
+    };
+    expect(await facts()).toEqual(want);
+    expect([...proxy.expiries].sort()).toEqual([orphan, failed].sort());
+
+    expect(await tick(DUE + TICK)).toEqual({ expired: 0, failed: 0 });
+    expect(proxy.expiries).toHaveLength(2);
+    expect(out.sent).toHaveLength(4);
+    expect(await facts()).toEqual(want);
   });
 });
