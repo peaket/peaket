@@ -20,7 +20,7 @@ export interface PublicObjectPut {
 export type PublicObjectFailure = 'timeout' | 'denied' | 'throttled' | 'error';
 
 export class PublicObjectStoreError extends Error {
-  /** @param detail HTTP 상태나 소켓 오류 코드(AWS 오류 글이 아니다) */
+  /** @param detail HTTP 상태, 소켓 오류 코드, 오류의 종류 이름 가운데 하나(AWS 오류 글이 아니다) */
   constructor(
     readonly reason: PublicObjectFailure,
     key: string,
@@ -109,9 +109,14 @@ interface Failure {
 }
 
 function failureOf(err: unknown): Failure {
-  const { code, $metadata } = (err ?? {}) as { code?: unknown; $metadata?: { httpStatusCode?: number } };
+  const { code, name, $metadata } = (err ?? {}) as { code?: unknown; name?: unknown; $metadata?: { httpStatusCode?: number } };
   const status = $metadata?.httpStatusCode;
-  if (status === undefined) return { reason: 'error', ...(typeof code === 'string' && SOCKET_CODE.test(code) ? { detail: code } : {}) };
+  if (status === undefined) {
+    // 답을 받지 못했거나 요청을 보내지 못했다. 글 대신 꼴이 맞는 이름만 남긴다
+    if (typeof code === 'string' && SOCKET_CODE.test(code)) return { reason: 'error', detail: code };
+    if (typeof name === 'string' && name !== 'Error' && ERROR_KIND.test(name)) return { reason: 'error', detail: name };
+    return { reason: 'error' };
+  }
   const detail = `HTTP ${status}`;
   if (status === 403) return { reason: 'denied', detail };
   if (status === 429 || status === 503) return { reason: 'throttled', detail };
@@ -119,18 +124,24 @@ function failureOf(err: unknown): Failure {
 }
 /** ECONNRESET·ENOTFOUND 같은 Node 소켓 오류 코드 */
 const SOCKET_CODE = /^E[A-Z0-9_]{2,40}$/;
+/** CredentialsProviderError 같은 오류의 종류 이름 */
+const ERROR_KIND = /^[A-Z][A-Za-z]{2,60}$/;
 
 const BUCKET_ENV = 'PEAKET_QUEUE_FILES_BUCKET';
 const ENDPOINT_ENV = 'PEAKET_QUEUE_FILES_S3_ENDPOINT';
 const LOCAL_ENVS = ['local', 'ci'];
+/** 버킷 이름. 점은 받지 않는다: 이름이 호스트가 되는 주소에서 TLS 인증서와 맞지 않는다(ADR-0456 결정 9) */
+const BUCKET_NAME = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 
 /**
  * 대기열 공개 파일 버킷의 시작 조립. 버킷 환경 값이 없으면 undefined.
- * @throws PlatformConfigError 흉내 주소가 local·ci 밖에 있다(환경 이름이 없으면 운영으로 본다)
+ * @throws PlatformConfigError 버킷 값이 이름 꼴이 아니거나(주소·ARN), 흉내 주소가 local·ci 밖에 있다(환경 이름이 없으면 운영으로 본다)
  */
 export function queueFilesStoreFromEnv(env: Record<string, string | undefined>, limits: PublicObjectStoreLimits): PublicObjectStore | undefined {
   const bucket = env[BUCKET_ENV]?.trim();
   if (!bucket) return undefined;
+  // 값은 글에 싣지 않는다
+  if (!BUCKET_NAME.test(bucket)) throw new PlatformConfigError(`${BUCKET_ENV}는 S3 버킷의 이름이어야 한다(소문자·숫자·-, 3~63자. 주소나 ARN은 받지 않는다)`);
   const endpoint = env[ENDPOINT_ENV]?.trim();
   if (endpoint && !LOCAL_ENVS.includes(env.PEAKET_ENV ?? '')) throw new PlatformConfigError(`${ENDPOINT_ENV}(흉내 주소)는 ${LOCAL_ENVS.join('·')}에서만 쓴다`);
   return s3PublicObjectStore({ ...limits, bucket, ...(env.AWS_REGION ? { region: env.AWS_REGION } : {}), ...(endpoint ? { endpoint } : {}) });
