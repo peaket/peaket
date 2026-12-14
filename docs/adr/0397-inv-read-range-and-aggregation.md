@@ -1,6 +1,6 @@
 # ADR-0397: 조사 저장소 읽기 — 판 범위·`inv_link` 관측 시각·회차별 적재 진행·취소 중복 제거
 
-- **상태**: 채택(추천 적용 2026-12-03)
+- **상태**: 채택(추천 적용 2026-12-03). 결정 3의 진행 계산(토픽마다 `max(ingested_at)`)은 [ADR-0464](0464-inv-ingest-progress-keeps-latest-row.md)가 바꿨다. 회차 행을 두는 것은 그대로다.
 - **맥락**: F-04-10·F-04-11 동결 로컬 트랙의 독립 리뷰(2026-12-02)가 남긴 네 가지를 닫는다.
   1. `inv_link`의 정렬 키 `(event_id, kind, value, account_id, pid, journey_id)`가 `ReplacingMergeTree(ingest_rank)`라 같은 키의 행이 가장 이른 적재 행 하나만 남는다. 그래서 늦게 적재된 더 이른 사건이 `first_seen_at`을 당기지 못하고, 더 늦은 사건이 `last_seen_at`을 늘리지 못한다. R3 기기 속도·입장 링크 신호가 이 값을 쓴다(F-04-10 계획 §14.4 3).
   2. `loadClusterInput`이 회차의 `FINAL` 행 전체를 읽어 `snapshotVersion`을 이름표로만 썼다. 판 1을 고정한 뒤 늦은 행이 들어오면 같은 판으로 다시 계산한 결과가 달라진다(F-04-11 계획 §15.4 1).
