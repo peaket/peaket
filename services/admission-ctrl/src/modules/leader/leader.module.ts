@@ -2,7 +2,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { HotRedis } from '@peaket/platform';
 import { ADMISSION_REDIS, BatchModule, type BatchModuleOptions, PublishBatchResults, RevealShuffleSeeds, WAIT_REDIS } from '../batch/index.js';
-import { RedisLeaderStore } from './adapters/redis-leader-store.js';
+import { LEADER_STORE_OPTIONS, type LeaderStoreOptions, RedisLeaderStore } from './adapters/redis-leader-store.js';
 import { AdmissionLeader } from './application/admission-leader.js';
 import { LEADER_METRICS, type LeaderMetrics } from './application/leader-metrics.js';
 import { CONTROL_INPUTS, LEADER_CYCLE_SNAPSHOTS, type ControlInputsReader, ELECTOR, type Elector, LEADER_STORE, PUBLISHER, SEED_REVEALER } from './domain/ports.js';
@@ -18,6 +18,8 @@ export interface LeaderModuleOptions {
   controlInputs?: ControlInputsReader;
   /** 리더 주기 값(사전 모의, F-02-5). 없으면 새로 만든다 */
   snapshots?: LeaderCycleSnapshots;
+  /** 순수 선착순 시험 값(local·ci만, ADR-0459 결정 6) */
+  plainFifo?: boolean;
 }
 
 @Module({})
@@ -33,6 +35,7 @@ export class LeaderModule {
         // RB-05 복제 확인도 묶음 게시 확인과 같은 WAIT 전용 연결을 쓴다(ADR-0186)
         ...(o.batch.waitRedis ? [{ provide: WAIT_REDIS, useValue: o.batch.waitRedis }] : []),
         { provide: LEADER_STORE, useClass: RedisLeaderStore },
+        { provide: LEADER_STORE_OPTIONS, useValue: { plainFifo: o.plainFifo } satisfies LeaderStoreOptions },
         { provide: ELECTOR, useValue: o.elector },
         { provide: PUBLISHER, useExisting: PublishBatchResults },
         { provide: SEED_REVEALER, useExisting: RevealShuffleSeeds },

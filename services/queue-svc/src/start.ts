@@ -7,6 +7,7 @@ import 'reflect-metadata';
 import type { Writable } from 'node:stream';
 import { CircuitBreaker, Counter, createExternalHttpClient, createHotRedis, createService, errorSummary, FunnelStageSignals, Gauge, HotPathMetrics, loadPlatformConfig, queueFilesStoreFromEnv, ReloadingAsnTable, runbookGateConfigFromProcess, systemClock } from '@peaket/platform';
 import { startServiceControlSync } from '@peaket/platform/stream-worker';
+import { plainFifoFromEnv } from '@peaket/shuffle';
 import { AppModule } from './app.module.js';
 import { kafkaConsumersFromEnv } from './consumers/index.js';
 import { queueAggregateWiring } from './queue-aggregate-wiring.js';
@@ -47,6 +48,8 @@ const MIRROR_PUT_DEADLINE_MS = 2_000;
 
 export async function start(o: StartOptions): Promise<StartedService> {
   const { env } = o;
+  // 순수 선착순 시험 값(ADR-0459 결정 7): local·ci가 아니면 이름이 있기만 해도 여기서 던진다. 일정을 읽는 모든 자리에 같은 값을 넘긴다(하나라도 빠지면 진입은 되는데 상태 파일은 404다)
+  const plainFifo = plainFifoFromEnv(env);
   // 대기열 Redis: 로컬·CI는 단일 노드 주소, 운영은 클러스터 시작 노드 주소들(쉼표)
   const clusterUrls = (env.PEAKET_QUEUE_REDIS_CLUSTER_URLS ?? '')
     .split(',')
@@ -158,6 +161,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     ...(o.logDestination ? { logDestination: o.logDestination } : {}),
     module: AppModule.register({
       redis,
+      plainFifo,
       ...(waitRedis ? { waitRedis } : {}),
       tokens,
       risk: trustRisk ?? unavailableRisk,
@@ -193,7 +197,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     ledger: entryLedger,
     recorder: entryRecorder,
     events: new RedisWithdrawnKeys(redis),
-    schedules: new RedisEventSchedules(redis, systemClock),
+    schedules: new RedisEventSchedules(redis, systemClock, { plainFifo }),
     sales: new RedisSaleStates(redis),
     clock: systemClock,
     logger: service.logger,
@@ -213,6 +217,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   for (const w of caseWarnings) service.logger.warn({ dep: 'kafka' }, w);
   kafkaCases?.warm();
   if (!trustRisk) service.logger.warn({ dep: 'trust-svc' }, 'PEAKET_TRUST_GRPC_URL이 없어 위험 판정이 늘 축소 운영이다(local·ci·demo)');
+  if (plainFifo) service.logger.warn({}, '순수 선착순 시험 값이 켜져 있다(운영 구성이 아니다, ADR-0459)');
   if (!asnFile) service.logger.warn({ dep: 'asn-table' }, 'PEAKET_ASN_TABLE_FILE이 없어 축소 운영의 IP 한도를 걸지 않는다');
   if (!opsAudit) service.logger.warn({ dep: 'ops-svc' }, 'PEAKET_OPS_HTTP_URL이 없어 셔플 커밋 공시를 ops 감사 체인에 보내지 않고 정규 로그 줄만 남긴다');
   asnLog.warn = (reason) => service.logger.warn({ dep: 'asn-table', reason }, 'ASN 분류표를 읽지 못해 마지막 판을 쓴다');
@@ -341,7 +346,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   if (control) service.logger.info({ port: control.port }, '제어 gRPC 포트를 열었다');
 
   // 셔플 커밋 공시 일꾼(ADR-0231 결정 6): 봉인이 있으면 파드마다 돈다. 먼저 쓴 값 하나로 남는다
-  const commitWorker = sealer ? new ShuffleCommitWorker(service.app.get(ShuffleCommits), new RedisEventSchedules(redis, systemClock), (now) => new RedisWithdrawnKeys(redis).activeEvents(now), systemClock, service.logger) : undefined;
+  const commitWorker = sealer ? new ShuffleCommitWorker(service.app.get(ShuffleCommits), new RedisEventSchedules(redis, systemClock, { plainFifo }), (now) => new RedisWithdrawnKeys(redis).activeEvents(now), systemClock, service.logger) : undefined;
   commitWorker?.start();
   if (!sealer) service.logger.warn({ dep: 'seed-sealer' }, '시드 봉인이 없어 로비 참가와 커밋 공시를 하지 않는다(로컬·CI)');
 
@@ -360,7 +365,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const edgeUnsynced = new Gauge({ name: 'queue_edge_flag_unsynced_events', help: '마지막 쓰기가 실패해 notice와 맞추지 못한 회차 수(want: 바라는 값 on·off)', labelNames: ['want'] as const, registers });
     const edgeAhead = new Gauge({ name: 'queue_edge_flag_ahead_events', help: 'notice보다 큰 판의 엣지 매진 표시가 있어 바꾸지 못한 회차 수(꾸민 값이거나 notice를 잃었다)', registers });
     const edgeSignals = { failed: () => edgeFailed.inc(), unsynced: (want: 'on' | 'off', n: number) => edgeUnsynced.set({ want }, n), ahead: (n: number) => edgeAhead.set(n) };
-    const applySale = new ApplySaleChange(new RedisSaleStates(redis), new RedisEventSchedules(redis, systemClock), systemClock, {
+    const applySale = new ApplySaleChange(new RedisSaleStates(redis), new RedisEventSchedules(redis, systemClock, { plainFifo }), systemClock, {
       ...(edge ? { edge } : {}),
       logger: service.logger,
       signals: edgeSignals,

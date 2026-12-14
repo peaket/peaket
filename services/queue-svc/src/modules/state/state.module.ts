@@ -12,7 +12,8 @@ import { LocalResultFileReader, MemoryShuffleProofSource, noResultFiles, RedisSh
 import { ShuffleProofController } from './inbound/shuffle-proof.controller.js';
 import { StateFilesController } from './inbound/state-files.controller.js';
 
-export type StateModuleOptions = ({ storage: 'redis'; redis: HotRedis } | { storage: 'memory'; schedules?: EventSchedules; snapshots?: StateSnapshots; proofSource?: ShuffleProofSource }) & {
+/** plainFifo: 순수 선착순 시험 값(local·ci만, ADR-0459 결정 6) */
+export type StateModuleOptions = ({ storage: 'redis'; redis: HotRedis; plainFifo?: boolean } | { storage: 'memory'; schedules?: EventSchedules; snapshots?: StateSnapshots; proofSource?: ShuffleProofSource }) & {
   options?: Partial<StateOptions>;
   /** S3 대체 원본 사본 쓰기(운영은 @peaket/platform의 공용 S3 쓰기). 없으면 사본을 쓰지 않는다 */
   mirrorStore?: StateMirrorStore;
@@ -29,7 +30,7 @@ export class StateModule {
         ? [
             { provide: QUEUE_REDIS, useValue: o.redis },
             { provide: STATE_SNAPSHOTS, useClass: RedisStateSnapshots },
-            { provide: STATE_SCHEDULES, useFactory: (clock: Clock) => new RedisEventSchedules(o.redis, clock), inject: [CLOCK] },
+            { provide: STATE_SCHEDULES, useFactory: (clock: Clock) => new RedisEventSchedules(o.redis, clock, { plainFifo: o.plainFifo }), inject: [CLOCK] },
             { provide: SHUFFLE_PROOF_SOURCE, useClass: RedisShuffleProofSource },
           ]
         : [

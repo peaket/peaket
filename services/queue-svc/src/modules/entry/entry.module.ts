@@ -18,8 +18,8 @@ import { ARRIVAL_COOKIES, ARRIVAL_SIGNALS, type ArrivalCookies, type ArrivalSign
 import { EligibilityLog } from './application/eligibility-log.js';
 import { QueueController } from './inbound/queue.controller.js';
 
-/** waitRedis: RB-05 복제 확인(WAIT) 전용 연결(ADR-0186). 없으면 공유 연결 */
-export type EntryModuleOptions = ({ storage: 'redis'; redis: HotRedis; waitRedis?: HotRedis } | { storage: 'memory'; schedules?: EventSchedules }) & {
+/** waitRedis: RB-05 복제 확인(WAIT) 전용 연결(ADR-0186). 없으면 공유 연결. plainFifo: 순수 선착순 시험 값(local·ci만, ADR-0459 결정 6) */
+export type EntryModuleOptions = ({ storage: 'redis'; redis: HotRedis; waitRedis?: HotRedis; plainFifo?: boolean } | { storage: 'memory'; schedules?: EventSchedules }) & {
   tokens: QueueTokens;
   risk: RiskPort;
   options?: Partial<EntryOptions>;
@@ -55,7 +55,7 @@ export class EntryModule {
             { provide: QUEUE_REDIS, useValue: o.redis },
             ...(o.waitRedis ? [{ provide: QUEUE_WAIT_REDIS, useValue: o.waitRedis }] : []),
             { provide: ENTRY_STORE, useClass: RedisEntryStore },
-            { provide: EVENT_SCHEDULES, useClass: RedisEventSchedules },
+            { provide: EVENT_SCHEDULES, useFactory: (clock: Clock) => new RedisEventSchedules(o.redis, clock, { plainFifo: o.plainFifo }), inject: [CLOCK] },
             { provide: WITHDRAWN_KEYS, useClass: RedisWithdrawnKeys },
             { provide: SHUFFLE_COMMIT_STORE, useClass: RedisShuffleCommits },
           ]
