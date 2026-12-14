@@ -9,7 +9,7 @@
 
 ## 감독에게
 
-1. **[소유자 확인 필요] 세 번째 패키지 `@aws-sdk/signature-v4a` 3.1138.0.** 저장소 호출의 서명 구현이 허락받은 두 패키지에 들어 있지 않다(ADR-0456 맥락·결정 8). ADR-0234 결정 4도 '서명 모듈'을 함께 적었지만, 2026-12-14 허락에 이름이 없어 따로 확인을 받는다. 답이 없으면 구현은 이 패키지를 설치하지 않고 멈춘다. 시험 담당은 그 전에도 일할 수 있다.
+1. **[소유자 확인 필요] 세 번째 패키지 `@aws-sdk/signature-v4a` 3.1138.0.** 저장소 호출의 서명 구현이 허락받은 두 패키지에 들어 있지 않다(ADR-0456 맥락·결정 8). ADR-0234 결정 4도 '서명 모듈'을 함께 적었지만, 2026-12-14 허락에 이름이 없어 따로 확인을 받는다. 답이 없으면 구현은 이 패키지를 설치하지 않고 멈춘다. 시험 담당은 그 전에도 일할 수 있다. **답(2026-12-14): 소유자가 AWS SDK 패키지 셋을 모두 승인했다.**
 2. **[알림] 계획 파일 이름.** `tools/ci/roles-check.mjs`는 `docs/review/plans/<Batch 값>.md`를 읽는다. 꼬리말이 `Batch: HOT-012-edge-adapters`라 파일 이름도 그에 맞췄다.
 3. **[알림] 구현 리뷰가 하나 더 있다.** 시험·시험 리뷰·구현을 맡지 않은 새 세션이 `Review-Of: impl`로 한다.
 4. **[추천 적용] 함수를 접두사마다 나눠 배포한다**(ADR-0456 결정 1). ADR-0234 결정 2의 '함수 하나가 두 접두사'를 좁힌 것이다. 되돌리려면 결정 1과 §2.1의 `scope`만 고친다.
@@ -134,7 +134,8 @@ export function queueFilesStoreFromEnv(env: Record<string, string | undefined>, 
 | Q-T71 ⑧ | `tools/ci/edge-flag-writer.test.mjs` | 계획 JSON과 HCL: 함수 역할의 저장소 동작이 정확히 넷이고 자원이 저장소 ARN 변수 하나, queue-svc는 `lambda:InvokeFunction` 하나이고 자원이 `…-sale:live`로 끝난다, 어느 정책에도 `*` 동작·`ListKeys`·`UpdateKeys`가 없다, 파일 버킷은 `s3:PutObject`만이고 접두사가 정본과 같다, 예약 동시성·제한 시간이 정본 값이다. 칸 하나씩 망가뜨린 사본에서 `checkEdgeWriter`가 오류를 낸다. `[ASVS v5.0.0-13.3.2]` |
 | Q-T71 ⑨ | writer `test/write-edge-flag.test.ts`, queue `test/edge-writer.test.ts` | 흉내 서버의 오류 글에 표식을 넣고 `arr:key:k9`를 보내, 함수 로그·queue-svc 경고·오류 글 어디에도 표식과 그 키 글이 없다. `[ASVS v5.0.0-13.3.2]` |
 | Q-T71 ⑩ | queue `test/edge-sale-flags-cases.ts`(공용 사례), `test/edge-writer.test.ts` | 지금 `edge-sale-flags.test.ts`의 Q-T63 ①~⑤ 사례를 저장소를 받는 함수로 빼고 대역과 실제 어댑터(흉내 Lambda·KVS) 둘로 돈다. 대역만 가진 손잡이(`gate`·`failWith`)는 흉내 서버 손잡이로 바꿔 준다. 옛 시험 이름은 그대로 둔다 |
-| Q-T71 ⑪ | `deploy/platform/observability/test/edge-flag.test.yaml`·`.test.mjs` | 세 규칙마다 59초 이어지다 풀리면 울리지 않고 1분을 넘기면 정한 등급으로 울린다. 값 0은 울리지 않는다. 규칙이 쓰는 지표 이름이 queue-svc 원본에 있다 |
+| Q-T71 ⑪ | `deploy/platform/observability/test/edge-flag.test.yaml`·`.test.mjs` | 세 규칙마다 55초 이어지다 풀리면 울리지 않고 1분을 넘기면 정한 등급으로 울린다. 값 0은 울리지 않는다. 미맞춤 둘은 `kind` cause·`dependency` edge-kvs, 앞선 회차는 `kind` cause이고 `dependency`가 없다. 입력 간격은 긁기 간격 5초다(`alert-check` 간격 규칙 ③). 규칙이 쓰는 지표 이름이 queue-svc 원본에 있다 |
+| Q-T71 ⑪ | `tools/ci/alert-check.test.mjs` F0410P ③ | 이름·설명·단언의 수를 규칙 파일 21·묶음 41·경보 143·규칙 시험 파일 15로 고친다. 다른 가지가 먼저 합쳐지면 합칠 때 `node tools/ci/alert-check.mjs`가 찍는 수로 다시 맞춘다 |
 | Q-T63 ⑦ | queue `test/edge-sale-flags.test.ts` | 장부가 'ID만'이다. 엇갈리는 차례·회차 밀림·일정 바뀜을 보는 기존 시험 넷(271·294·314·327줄)의 이름에 `Q-T63⑦` 표시를 더한다. 단언은 바꾸지 않는다 |
 | Q-T72 ① | platform `test-int/public-object-store.int.test.ts` | moto에 올린 객체의 본문·`Content-Type`·`Cache-Control`이 그대로이고, `expiresAtMs`를 준 것만 `Expires`가 그 초다 |
 | Q-T72 ①④ | admission `test-int/result-objects.int.test.ts` | `ObjectStoreResultFiles`로 4,096개를 moto에 올려 수와 표본 바이트를 본다. 하나를 끝내 실패시키면 던지고, 다시 쓰면 4,096개가 모두 있고 바이트가 같다 |
@@ -273,6 +274,19 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 - 2·3은 규칙 파일과 상관없이 시험 커밋만으로 이미 빨강이다. 기준 커밋 `23259c61b`에서 `alert-check`가 8건을 막는다.
 - **추천**: 경보 둘을 `kind: cause`와 `dependency: edge-kvs`로 하고 §5 '엣지 매진 표시 신호'의 두 낱말을 고친다. 규칙 시험은 입력 5초(59초 대신 55초)로 바꾸고 F0410P ③의 수를 고친다. 시험·정본을 고치는 일이라 구현 담당이 하지 않는다.
 - 고정한 시험 그대로 맞춘 규칙 파일 초안은 로컬 가지 `feature/HOT-012-edge-adapters-r5-alerts`에 커밋 하나로 두었다. 그 초안으로 `edge-flag.test.mjs` 3/3(promtool 포함)이 통과하고, `alert-check`는 1·2의 9건을 막는다.
+
+**감독 결정(2026-12-14): 셋 모두 추천대로 받아들인다.** 계획 담당이 정본을 고쳤고, 아래는 시험 담당이 그대로 옮긴다.
+
+| # | 정한 것 | 시험에서 고칠 곳 |
+| --- | --- | --- |
+| 1 | `docs/observability.md` §5: 미맞춤 둘은 `kind` cause, `dependency` edge-kvs. 앞선 회차는 그대로 `kind` cause | `edge-flag.test.mjs`의 `ALERTS` 둘을 `cause`로, `labels.dependency` 단언(둘은 `edge-kvs`, `edge_flag_ahead`는 없음)을 더한다. `edge-flag.test.yaml`의 기대 라벨 `kind="dependency"` 둘을 고친다(묶는 라벨에 `dependency`를 더해도 된다) |
+| 2 | 입력 5초, 짧은 쪽은 55초 | `interval: 5s`. 짧은 쪽 값 `0x23 1x11 0x84`(2분 0초~2분 55초에 걸림), 긴 쪽 `0x23 3x35 0x60`(2분~4분 55초), 모두 0은 `0x120`. 평가 30초와 `eval_time`은 그대로다. 시험 이름과 머리 주석의 59초·1초도 고친다 |
+| 3 | 수 21·41·143·15 | 위 §4의 F0410P ③ 줄 |
+
+- 계획 담당이 로컬 초안의 규칙 파일과 시험 자료에 위 값을 넣은 사본으로 `alert-check`를 돌렸다: '규칙 파일 21개(묶음 41개, 경보 143개)·규칙 시험 파일 15개 통과'. promtool 합성 시계열 시험(`prom-rules test`)도 15개 파일이 모두 통과했다.
+- 같은 문서의 본인확인 재확인 대체 판정 줄(§3 표)도 `kind` dependency라고 적혀 있어 함께 고쳤다(규칙 파일은 아직 없다).
+- 시험을 고치면 시험 리뷰가 다시 보고 고정한 뒤, 구현 담당이 규칙 파일을 넣는다. 로컬 초안에서 바꿀 것은 두 경보의 `kind`뿐이다.
+- 시험 리뷰 RV-11(런북의 '저장소·함수 없음' 안내, ADR-0456 결정 4의 지우기가 먼저)과 '시험 결과'의 구현이 고른 [가정] 값도 이 커밋이 정본에 적었다(ADR-0456 결정 4·5·7, 런북 6절).
 
 ## 시험 결과
 
@@ -421,3 +435,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T12:43+09:00 | 2026-12-14T13:43+09:00 |
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T13:47+09:00 | 2026-12-14T13:48+09:00 |
 | impl | hot012-edge-adapters-impl | claude-opus-5-5 | 2026-12-14T13:50+09:00 | 2026-12-14T15:47+09:00 |
+| plan | hot012-edge-adapters-plan2 | claude-opus-5-5 | 2026-12-14T15:52+09:00 | 2026-12-14T15:59+09:00 |
