@@ -1,17 +1,15 @@
-// 봇 표본 적재 지연 경보(deploy/platform/observability/alerts/bot-review.yaml)의 정적 시험(묶음 BOT-080-t1, BOT080-T1 ①).
-// 정본: docs/observability.md §5 '스트림 작업자 신호'(소비 밀림이 10분 이어지면 SEV3·kind hygiene, RB-34),
-// docs/features/bot-defense.md §13, ADR-0406, 계획 docs/review/plans/BOT-080-t1-2026-12-07.md §1.1.
-// - 묶음 bot-review 하나·평가 30초·경보 bot_sample_ingest_lag_high 하나
-// - 식은 플랫폼의 stream_consumer_lag_records{worker="ops-svc-bot-sample"}가 0보다 큰 상태를 max로 본다
-// - for 10m, severity sev3, kind hygiene, runbook RB-34, 대시보드 /d/peaket-observability-pipeline
-// - 다른 규칙 파일과 경보 이름이 겹치지 않고, 파일에 자격 증명 글자가 없다
+// 봇 표본 적재 작업자의 경보 둘(deploy/platform/observability/alerts/bot-review.yaml)의 정적 시험(BOT-080, FR-049).
+// 묶음 BOT-080-t1의 BOT080-T1 ①을 F-11-2-bot-sample-metrics(F112M ④, INT-02)가 정본의 '계속 늘어남'·'지표 없음' 판정으로 고쳤다.
+// 정본: docs/observability.md §5 '스트림 작업자 신호'(파티션마다 3분 기울기가 10분 동안 0보다 큼, Deployment가 있는데 밀림 지표가 10분 없음,
+// 둘 다 SEV3·kind hygiene, RB-34)·§8 허용 라벨(topic·partition, ADR-0450), docs/features/bot-defense.md §15, ADR-0406.
+// 울리는 때와 울리지 않는 때는 합성 시계열 시험(deploy/platform/observability/test/bot-review.test.mjs, F112M ⑤·⑥)이 본다.
 // 실행(저장소 뿌리): node --test tools/ci/bot-review-alert.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseAllDocuments } from 'yaml';
+import { parse, parseAllDocuments } from 'yaml';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FILE = join(REPO, 'deploy', 'platform', 'observability', 'alerts', 'bot-review.yaml');
@@ -54,28 +52,49 @@ function elsewhere() {
   return names;
 }
 
-test('BOT080-T1 ① 적재 지연 경보는 ops-svc-bot-sample 작업자의 소비 밀림이 10분 이어지면 SEV3이고 런북·대시보드를 가리킨다', () => {
+const oneLine = (expr) => String(expr).replace(/\s+/g, ' ').trim();
+
+test('BOT080-T1 ① F112M ④ 경보는 파티션마다 10분 계속 늘어남과 10분 지표 없음 둘이고, 모두 SEV3 hygiene이며 런북·대시보드를 가리킨다', () => {
   const { text, rules } = ruleFile();
   assert.deepEqual(
-    rules.map((r) => r.alert),
-    ['bot_sample_ingest_lag_high'],
-    '경보는 bot_sample_ingest_lag_high 하나다',
+    rules.map((r) => [r.alert, oneLine(r.expr), String(r.for)]),
+    [
+      ['bot_sample_ingest_lag_high', 'deriv(max by (topic, partition) (stream_consumer_lag_records{worker="ops-svc-bot-sample"})[3m:30s]) > 0', '10m'],
+      [
+        'bot_sample_ingest_metrics_missing',
+        'max(kube_deployment_spec_replicas{deployment="ops-svc-bot-sample"}) > 0 unless on() count(stream_consumer_lag_records{worker="ops-svc-bot-sample"})',
+        '10m',
+      ],
+    ],
   );
-  const alert = rules[0];
-  assert.equal(alert.expr, 'max(stream_consumer_lag_records{worker="ops-svc-bot-sample"}) > 0', '적재 지연 식');
-  assert.equal(String(alert.for), '10m', '10분 이어지면 울린다');
-  assert.equal(alert.labels?.severity, 'sev3', 'SEV3');
-  assert.equal(alert.labels?.kind, 'hygiene', 'kind hygiene');
-  for (const key of ['summary', 'runbook_url', 'dashboard_url']) {
-    assert.ok(typeof alert.annotations?.[key] === 'string' && alert.annotations[key].trim() !== '', `주석 ${key}`);
+  for (const alert of rules) {
+    assert.deepEqual(alert.labels, { severity: 'sev3', kind: 'hygiene' }, alert.alert);
+    for (const key of ['summary', 'description', 'runbook_url', 'dashboard_url']) {
+      assert.ok(typeof alert.annotations?.[key] === 'string' && alert.annotations[key].trim() !== '', `${alert.alert} 주석 ${key}`);
+    }
+    assert.equal(alert.annotations.runbook_url, 'https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-34.md', '런북은 RB-34(스트림 작업자 복구)다');
+    assert.equal(alert.annotations.dashboard_url, '/d/peaket-observability-pipeline', '대시보드는 관측 파이프라인이다');
+    // worker는 §8 허용 라벨이 아니다: 식의 거르개로만 쓰고 묶기·주석에는 쓰지 않는다. absent()만 쓰면 배포 전에 늘 울린다
+    const all = `${alert.expr}\n${Object.values(alert.annotations).join('\n')}`;
+    assert.doesNotMatch(all, /\b(?:by|on|without|ignoring)\s*\([^)]*\bworker\b/, `${alert.alert}: worker로 묶는다`);
+    assert.doesNotMatch(all, /\$labels\.worker/, `${alert.alert}: 주석이 worker 라벨을 읽는다`);
+    assert.doesNotMatch(all, /\babsent(?:_over_time)?\s*\(/, `${alert.alert}: absent()를 쓴다`);
   }
-  assert.match(alert.annotations.runbook_url, /RB-34/, '런북은 RB-34(스트림 작업자 복구)다');
-  assert.match(alert.annotations.runbook_url, /^https:\/\/github\.com\/peaket\/peaket\/blob\/develop\/docs\//, 'runbook_url은 정본 문서를 가리킨다');
-  assert.equal(alert.annotations.dashboard_url, '/d/peaket-observability-pipeline', '대시보드는 관측 파이프라인이다');
 
   // 다른 규칙 파일과 경보 이름이 겹치지 않는다
   const other = elsewhere();
   for (const name of rules.map((r) => r.alert)) assert.ok(!other.has(name), `${name}이 다른 규칙 파일에도 있다`);
   // 경보 파일에 자격 증명·토큰 값을 두지 않는다
   assert.doesNotMatch(text, /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
+});
+
+test('F112M ④ 규칙이 읽는 작업자 이름·Deployment 이름·지표 이름이 코드와 배포 값의 것과 같다', () => {
+  // 글자가 하나라도 다르면 계열이 하나도 맞지 않아 경보가 조용히 죽는다
+  const exprs = ruleFile().rules.map((r) => String(r.expr)).join('\n');
+  const valuesOf = (label) => [...new Set([...exprs.matchAll(new RegExp(`\\b${label}="([^"]+)"`, 'g'))].map((m) => m[1]))];
+  const worker = /export const BOT_SAMPLE_WORKER\s*=\s*'([^']+)'/.exec(readFileSync(join(REPO, 'services/ops-svc/src/bot-sample-worker.ts'), 'utf8'))?.[1];
+  assert.deepEqual(valuesOf('worker'), [worker]);
+  const deployment = parse(readFileSync(join(REPO, 'deploy/workloads/ops-svc-bot-sample/values.yaml'), 'utf8')).name;
+  assert.deepEqual(valuesOf('deployment'), [deployment]);
+  assert.ok(readFileSync(join(REPO, 'packages/platform/src/batch-consumer.ts'), 'utf8').includes("name: 'stream_consumer_lag_records'"), '플랫폼이 이 이름의 지표를 내지 않는다');
 });

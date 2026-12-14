@@ -1,0 +1,252 @@
+# 봇 표본 적재 작업자의 소비 밀림·지표 없음 경보(F-11-2-bot-sample-metrics, BOT-080, FR-049, INT-02)의 합성 시계열 시험. 시험 F112M ⑤·⑥.
+# 정본: docs/observability.md §5 '스트림 작업자 신호'의 '계속 늘어남'(파티션마다 최근 3분 기울기가 0보다 큰 상태가 10분)과
+#       '지표 없음'(원하는 복제 수가 0보다 큰데 밀림 지표가 없는 상태가 10분), §4(평가 30초·'그 밖의 긁기 작업' 15초), §8(허용 라벨 topic·partition).
+#       계획: docs/review/plans/F-11-2-bot-sample-metrics.md '시험'.
+# 입력 간격 15초, 평가 30초. '울리지 않는다'는 끝 시각에 처음부터의 ALERTS 기록(count_over_time)이 비었는지로 본다(한 시각만 보면 잠깐 울린 것을 놓친다).
+# rule_files는 저장소 뿌리 기준이다. 실행: node --test deploy/platform/observability/test/bot-review.test.mjs
+rule_files:
+  - deploy/platform/observability/alerts/bot-review.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'F112M ⑤ 5분부터 쉬지 않고 늘면 10분 이어진 뒤 그 파티션으로 울린다'
+    interval: 15s
+    input_series:
+      # 5분(20번째 표본)까지 0, 그 뒤 15초에 한 건씩 는다
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x20 1+1x100'
+    promql_expr_test:
+      # 10분이 되기 앞: 대기
+      - expr: 'ALERTS{alertname="bot_sample_ingest_lag_high"}'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_lag_high", alertstate="pending", kind="hygiene", severity="sev3", partition="0", topic="telemetry.queue"}'
+            value: 1
+      # 10분 이어졌다: 발생. 경보에 worker·pod는 없고 topic·partition만 있다(§8 허용 라벨)
+      - expr: 'ALERTS{alertname="bot_sample_ingest_lag_high"}'
+        eval_time: 15m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_lag_high", alertstate="firing", kind="hygiene", severity="sev3", partition="0", topic="telemetry.queue"}'
+            value: 1
+  - name: 'F112M ⑤ 6분 늘고 그 값에 머물면 울리지 않는다'
+    interval: 15s
+    input_series:
+      # 5분부터 11분까지 늘고 24건에서 멈춘다
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x20 1+1x23 24x120'
+    promql_expr_test:
+      # 늘어나는 동안은 대기에 든다(시계열이 식에 닿는다는 짝 확인)
+      - expr: 'ALERTS{alertname="bot_sample_ingest_lag_high"}'
+        eval_time: 9m
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_lag_high", alertstate="pending", kind="hygiene", severity="sev3", partition="0", topic="telemetry.queue"}'
+            value: 1
+      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_lag_high",alertstate="firing"}[40m])'
+        eval_time: 40m
+        exp_samples: []
+  - name: 'F112M ⑤ 처음부터 500건에 머물면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '500x160'
+    promql_expr_test:
+      # 대기에도 들지 않는다. 0보다 큰 채 10분을 보던 옛 식은 여기서 울린다
+      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_lag_high"}[40m])'
+        eval_time: 40m
+        exp_samples: []
+  - name: 'F112M ⑤ 밀림이 커도 줄고 있으면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '5000-10x160'
+    promql_expr_test:
+      # 따라잡는 중이다
+      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_lag_high"}[40m])'
+        eval_time: 40m
+        exp_samples: []
+  - name: 'F112M ⑤ 4분 늘고 4분 줄기를 되풀이하거나 1분마다 오르내리면 울리지 않는다'
+    interval: 15s
+    input_series:
+      # 파티션 0은 8분 주기, 파티션 1은 1분 톱니
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0+10x15 160-10x15 0+10x15 160-10x15 0+10x15 160-10x15 0+10x15 160-10x15 0+10x15 160-10x15'
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="1",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3 0+10x3'
+    promql_expr_test:
+      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_lag_high",alertstate="firing"}[40m])'
+        eval_time: 40m
+        exp_samples: []
+  - name: 'F112M ⑤ 파티션마다 번갈아 6분 늘고 4분에 비워지면 울리지 않는다'
+    interval: 15s
+    input_series:
+      # 파티션 1은 파티션 0보다 5분 늦다
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0+2x23 48-3x15 0+2x23 48-3x15 0+2x23 48-3x15 0+2x23 48-3x15 0+2x23 48-3x15'
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="1",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x19 0+2x23 48-3x15 0+2x23 48-3x15 0+2x23 48-3x15 0+2x23 48-3x15 0+2x19'
+    promql_expr_test:
+      # 파티션 0만 대기
+      - expr: 'count(ALERTS{alertname="bot_sample_ingest_lag_high"})'
+        eval_time: 4m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      # 파티션 1만 대기
+      - expr: 'count(ALERTS{alertname="bot_sample_ingest_lag_high"})'
+        eval_time: 8m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      # 파티션별 기울기를 하나로 합치면 어느 순간이나 하나는 늘고 있어 울린다
+      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_lag_high",alertstate="firing"}[50m])'
+        eval_time: 50m
+        exp_samples: []
+  - name: 'F112M ⑤ 늘어나는 파티션만 울리고 같은 때 줄어드는 파티션은 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0+1x80'
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="1",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '9000-10x80'
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.trust-verdicts",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '300x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="bot_sample_ingest_lag_high"}'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_lag_high", alertstate="firing", kind="hygiene", severity="sev3", partition="0", topic="telemetry.queue"}'
+            value: 1
+  - name: 'F112M ⑤ 파티션을 맡은 파드가 바뀌어도 이어진 것으로 본다'
+    interval: 15s
+    input_series:
+      # 5분부터 늘다가 10분에 파드 a가 내놓고 b가 이어받는다
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x20 1+1x19 stale'
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-b"}'
+        values: '_x40 21+1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="bot_sample_ingest_lag_high"}'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_lag_high", alertstate="pending", kind="hygiene", severity="sev3", partition="0", topic="telemetry.queue"}'
+            value: 1
+      # 파드마다 따로 보면 10분에 처음부터 다시 세어 아직 울리지 않는다
+      - expr: 'ALERTS{alertname="bot_sample_ingest_lag_high"}'
+        eval_time: 15m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_lag_high", alertstate="firing", kind="hygiene", severity="sev3", partition="0", topic="telemetry.queue"}'
+            value: 1
+  - name: 'F112M ⑤ 2분에 한 건씩만 늘어도 울린다'
+    interval: 15s
+    input_series:
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x20 1x7 2x7 3x7 4x7 5x7 6x7 7x7 8x7 9x7 10x7 11x7 12x7 13x7 14x7 15x7'
+    promql_expr_test:
+      # 정본이 놓칠 수 있다고 적은 것은 이보다 드문 때다
+      - expr: 'ALERTS{alertname="bot_sample_ingest_lag_high"}'
+        eval_time: 15m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_lag_high", alertstate="firing", kind="hygiene", severity="sev3", partition="0", topic="telemetry.queue"}'
+            value: 1
+  - name: 'F112M ⑤ 오르내리면서 늘어나도 울린다'
+    interval: 15s
+    input_series:
+      # 30초마다 8건 늘고 4건 줄기를 번갈아, 1분에 4건씩 는다
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x20 8x1 4x1 12x1 8x1 16x1 12x1 20x1 16x1 24x1 20x1 28x1 24x1 32x1 28x1 36x1 32x1 40x1 36x1 44x1 40x1 48x1 44x1 52x1 48x1 56x1 52x1 60x1 56x1 64x1 60x1 68x1 64x1 72x1 68x1 76x1 72x1 80x1 76x1 84x1'
+    promql_expr_test:
+      # 이웃한 두 평가만 견주면 줄어드는 때가 섞여 놓친다
+      - expr: 'ALERTS{alertname="bot_sample_ingest_lag_high"}'
+        eval_time: 20m
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_lag_high", alertstate="firing", kind="hygiene", severity="sev3", partition="0", topic="telemetry.queue"}'
+            value: 1
+  - name: 'F112M ⑤ 다른 작업자만 늘면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'stream_consumer_lag_records{worker="ops-rt",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0+10x80'
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x80'
+    promql_expr_test:
+      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_lag_high"}[20m])'
+        eval_time: 20m
+        exp_samples: []
+  - name: 'F112M ⑥ Deployment는 있는데 밀림 지표가 없으면 10분 뒤 울린다'
+    interval: 15s
+    input_series:
+      - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x80'
+      - series: 'stream_consumer_lag_records{worker="ops-rt",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
+        eval_time: 9m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="pending", kind="hygiene", severity="sev3"}'
+            value: 1
+      # 다른 작업자의 지표가 있어도 이 작업자 것이 아니면 없는 것이다
+      - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="firing", kind="hygiene", severity="sev3"}'
+            value: 1
+  - name: 'F112M ⑥ 배포 전이면 울리지 않는다'
+    interval: 15s
+    input_series:
+      # 이 작업자의 Deployment가 아직 없다
+      - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc"}'
+        values: '2x80'
+    promql_expr_test:
+      # absent()만 쓰면 여기서 늘 울린다
+      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_metrics_missing"}[20m])'
+        eval_time: 20m
+        exp_samples: []
+  - name: 'F112M ⑥ 복제를 0으로 내린 동안은 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '0x80'
+    promql_expr_test:
+      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_metrics_missing"}[20m])'
+        eval_time: 20m
+        exp_samples: []
+  - name: 'F112M ⑥ 밀림이 0이어도 지표가 있으면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x80'
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x80'
+    promql_expr_test:
+      # 값이 아니라 계열이 있는지를 본다
+      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_metrics_missing"}[20m])'
+        eval_time: 20m
+        exp_samples: []
+  - name: 'F112M ⑥ 있던 지표가 사라지면 그때부터 10분 뒤 울리고, 다시 나오면 꺼진다'
+    interval: 15s
+    input_series:
+      # 10분(40번째 표본)에 모든 파드의 지표가 사라지고 25분에 다시 나온다
+      - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x140'
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x39 stale _x59 0x40'
+      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="1",namespace="ops",pod="ops-svc-bot-sample-b"}'
+        values: '0x39 stale'
+    promql_expr_test:
+      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_metrics_missing"}[9m30s])'
+        eval_time: 9m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
+        eval_time: 19m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="pending", kind="hygiene", severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
+        eval_time: 20m
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="firing", kind="hygiene", severity="sev3"}'
+            value: 1
+      # 25분에 파티션 하나의 지표가 다시 나왔다
+      - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
+        eval_time: 25m30s
+        exp_samples: []
