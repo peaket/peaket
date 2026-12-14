@@ -1,5 +1,5 @@
 // queue-svc의 엣지 쓰기 어댑터(LambdaEdgeSaleFlags)를 흉내 Lambda → 실제 쓰기 함수 코드 → 흉내 저장소에 이어 본다
-// (docs/features/queue-admission.md Q-T71 ①②⑥⑨⑩, ADR-0456 결정 2·4·5, 계획 docs/review/plans/HOT-012-edge-adapters.md §2.2·§4).
+// (docs/features/queue-admission.md Q-T71 ①②⑥⑨⑩⑫, ADR-0456 결정 2·4·5, 계획 docs/review/plans/HOT-012-edge-adapters.md §2.2·§4·§10).
 // 마감 1.9초·맞추기의 쓰기 마감 2초 [가정]는 정본의 글자다. 저장소 쪽 규칙은 services/edge-flag-writer/test가 본다.
 import { readFileSync } from 'node:fs';
 import { inspect } from 'node:util';
@@ -9,7 +9,7 @@ import { CREDENTIALS, LEAKS, loadHandler } from '../../edge-flag-writer/test/con
 import { FakeKvs } from '../../edge-flag-writer/test/fake-kvs.js';
 import * as sale from '../src/modules/sale/index.js';
 import { type EdgeFlagEntry, EdgeFlagsUnavailable, edgeFlagEntry } from '../src/modules/sale/index.js';
-import { edgeSaleFlagsCases, edgeWorld, NOW } from './edge-sale-flags-cases.js';
+import { edgeFlagRejectedClass, edgeSaleFlagsCases, edgeWorld, NOW } from './edge-sale-flags-cases.js';
 import { FakeLambda, FUNCTION_ARN, HttpEdgeStore } from './fake-lambda.js';
 import { saleEvent } from './sale-state-cases.js';
 
@@ -186,11 +186,6 @@ describe('함수가 쓰지 못한 까닭(Q-T71 ⑥)', () => {
     ['null 본문', (l) => void (l.reply = { body: 'null' }), 'bad_response'],
     ['모르는 result', answer({ result: 'OK' }), 'bad_response'],
     ['모르는 schema', (l) => void (l.reply = { body: '{"schema":2,"result":"WRITTEN"}' }), 'bad_response'],
-    ['REJECTED request', answer({ result: 'REJECTED', reason: 'request' }), 'rejected'],
-    ['REJECTED key', answer({ result: 'REJECTED', reason: 'key' }), 'rejected'],
-    ['REJECTED value', answer({ result: 'REJECTED', reason: 'value' }), 'rejected'],
-    ['REJECTED expiry', answer({ result: 'REJECTED', reason: 'expiry' }), 'rejected'],
-    ['REJECTED version_jump', answer({ result: 'REJECTED', reason: 'version_jump' }), 'rejected'],
     ['UNAVAILABLE conflict', answer({ result: 'UNAVAILABLE', reason: 'conflict' }), 'conflict'],
     ['UNAVAILABLE timeout', answer({ result: 'UNAVAILABLE', reason: 'timeout' }), 'timeout'],
     ['UNAVAILABLE denied', answer({ result: 'UNAVAILABLE', reason: 'denied' }), 'denied'],
@@ -198,6 +193,36 @@ describe('함수가 쓰지 못한 까닭(Q-T71 ⑥)', () => {
     ['UNAVAILABLE quota', answer({ result: 'UNAVAILABLE', reason: 'quota' }), 'throttled'],
     ['UNAVAILABLE error', answer({ result: 'UNAVAILABLE', reason: 'error' }), 'error'],
   ];
+
+  const MARK = 'SECRET-MARK-7f3a arr:key:k9';
+  /** 이름, 함수의 답, 오류에 실릴 까닭 */
+  const rejected: [string, Break, string][] = [
+    ['REJECTED request', answer({ result: 'REJECTED', reason: 'request' }), 'request'],
+    ['REJECTED key', answer({ result: 'REJECTED', reason: 'key' }), 'key'],
+    ['REJECTED value', answer({ result: 'REJECTED', reason: 'value' }), 'value'],
+    ['REJECTED expiry', answer({ result: 'REJECTED', reason: 'expiry' }), 'expiry'],
+    ['REJECTED version_jump', answer({ result: 'REJECTED', reason: 'version_jump' }), 'version_jump'],
+    ['REJECTED 모르는 까닭', answer({ result: 'REJECTED', reason: MARK }), 'unknown'],
+    ['REJECTED 객체에 본래 있는 이름', answer({ result: 'REJECTED', reason: 'constructor' }), 'unknown'],
+    ['REJECTED 까닭이 글자가 아님', answer({ result: 'REJECTED', reason: [MARK] }), 'unknown'],
+    ['REJECTED 까닭 없음', answer({ result: 'REJECTED' }), 'unknown'],
+  ];
+
+  test.each(rejected)('[ASVS v5.0.0-16.5.2] Q-T71 ⑥ 입력 거절은 저장소 장애와 다른 EdgeFlagRejected로 끝나고 까닭을 싣는다. 모르는 까닭은 unknown이고 받은 글을 싣지 않는다: %s', async (_name, broke, reason) => {
+    const s = await stage({ warm: true });
+    broke(s.lambda);
+    const err = await s.adapter.put(entry(1)).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(edgeFlagRejectedClass());
+    expect(err).not.toBeInstanceOf(EdgeFlagsUnavailable);
+    expect(err).toMatchObject({ name: 'EdgeFlagRejected', reason });
+    expect(inspect(err, { depth: 12 })).not.toContain('SECRET-MARK');
+    expect(s.results).toEqual(['rejected']);
+    expect(s.lambda.invocations).toHaveLength(1);
+    expect(s.kvs.requests).toEqual([]);
+  });
 
   test.each(cases)('[ASVS v5.0.0-16.5.2] Q-T71 ⑥ 바로 EdgeFlagsUnavailable로 끝나고 다시 부르지 않으며 까닭 하나로 센다: %s', async (_name, broke, result) => {
     const s = await stage({ warm: true });
@@ -242,7 +267,7 @@ describe('함수가 쓰지 못한 까닭(Q-T71 ⑥)', () => {
     expect(s.results).toEqual(['error']);
   });
 
-  test.each(cases.filter(([n]) => ['HTTP 403', 'HTTP 429', '함수 오류 머리', 'JSON이 아닌 본문', 'REJECTED version_jump', 'UNAVAILABLE conflict'].includes(n)))(
+  test.each([...cases, ...rejected].filter(([n]) => ['HTTP 403', 'HTTP 429', '함수 오류 머리', 'JSON이 아닌 본문', 'REJECTED version_jump', 'UNAVAILABLE conflict'].includes(n)))(
     '[ASVS v5.0.0-16.5.2] Q-T71 ⑥ 매진 사건이면 엣지 쓰기가 실패해도 판매 상태(notice)는 쓰고 맞추지 못한 회차로 센다: %s',
     async (_name, broke) => {
       const s = await stage();
@@ -293,10 +318,36 @@ describe('실패 때의 로그와 오류 글(Q-T71 ⑨)', () => {
   });
 });
 
+describe('먼 회차를 하루에 한 번만 쓴다(Q-T71 ⑫)', () => {
+  test('Q-T71 ⑫ 판매 종료가 500일 뒤인 회차는 같은 날 60초마다 다시 맞춰도 저장소의 PUT이 늘지 않고, 다음 날 한 번 쓴다', async () => {
+    const clock = { now: () => NOW };
+    const s = await stage({ warm: true, now: () => clock.now() });
+    const w = await edgeWorld(s.store);
+    clock.now = () => w.clock.now();
+    const far = await w.addEvent(NOW + 500 * DAY);
+    const again = () => w.apply.run(saleEvent(far, { status: 'SOLD_OUT', version: 1 }));
+    await again();
+    expect(s.kvs.count('put')).toBe(1);
+    for (let i = 0; i < 3; i++) {
+      w.clock.advance(61_000);
+      await again();
+    }
+    // 함수는 불렀고(다른 파드가 덮은 값을 바로잡는 확인), 값이 같아 쓰지 않았다
+    expect(s.lambda.invocations).toHaveLength(4);
+    expect(s.kvs.count('put')).toBe(1);
+    w.clock.advance(DAY);
+    await again();
+    expect(s.kvs.count('put')).toBe(2);
+    w.clock.advance(61_000);
+    await again();
+    expect(s.kvs.count('put')).toBe(2);
+  });
+});
+
 // 시험 대역과 같은 사례를 실제 어댑터로 다시 돈다(대역과 실제가 짝인지, Q-T63 ①~⑤·⑦)
 describe('Q-T71 ⑩ 엣지 매진 표시 맞추기를 실제 어댑터로 다시 돈다', () => {
   edgeSaleFlagsCases('흉내 Lambda·저장소', 'Q-T71 ⑩ ', {
-    make: async () => (await stage({ warm: true })).store,
+    make: async (o) => (await stage({ warm: true, ...o })).store,
     shortDeadlineMs: 400,
   });
 });

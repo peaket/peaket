@@ -70,7 +70,7 @@ const sorted = (list) => [...(list ?? [])].sort();
 /** 글 안의 IAM 동작 이름(접두사:동작). 리소스 ARN의 조각은 동작 꼴이 아니다 */
 const actionsIn = (text) => [...new Set([...text.matchAll(/"((?:cloudfront-keyvaluestore|cloudfront|lambda|s3|logs|iam|kms|sts):[A-Za-z*]+)"/g)].map((m) => m[1]))].sort();
 
-test('Q-T71 ⑧ 함수는 sale·mode 둘로 나눠 배포하고, 별칭 live·제한 시간 3초·sale의 예약 동시성 5다', () => {
+test('Q-T71 ⑧ 함수는 sale·mode 둘로 나눠 배포하고, 별칭 live·제한 시간 3초·예약 동시성 sale 5, mode 1이다', () => {
   const { functions } = plan();
   assert.deepEqual(sorted(functions.map((f) => `${f.name}=${f.scope}`)), [`${MODE}=mode`, `${SALE}=sale`]);
   for (const f of functions) {
@@ -82,6 +82,7 @@ test('Q-T71 ⑧ 함수는 sale·mode 둘로 나눠 배포하고, 별칭 live·�
     assert.ok(Number.isInteger(f.reservedConcurrency) && f.reservedConcurrency >= 1, `${f.name} 예약 동시성`);
   }
   assert.equal(functions.find((f) => f.name === SALE).reservedConcurrency, 5);
+  assert.equal(functions.find((f) => f.name === MODE).reservedConcurrency, 1);
 });
 
 test('Q-T71 ⑧ [ASVS v5.0.0-13.3.2] 함수 역할의 저장소 동작은 정확히 넷이고 키 목록·묶음 바꾸기가 없다', () => {
@@ -277,6 +278,7 @@ const BROKEN = [
   ['별칭이 $LATEST', editPlan((p) => (fn(p, SALE).alias = '$LATEST'))],
   ['예약 동시성 0(늘 멈춤)', editPlan((p) => (fn(p, SALE).reservedConcurrency = 0))],
   ['예약 동시성 50', editPlan((p) => (fn(p, SALE).reservedConcurrency = 50))],
+  ['mode 함수의 예약 동시성 5', editPlan((p) => (fn(p, MODE).reservedConcurrency = 5))],
   ['제한 시간이 저장소 작업 마감보다 짧음(1초)', editPlan((p) => (fn(p, SALE).timeoutSeconds = 1))],
   ['HCL이 저장소 자원을 별표로 씀', editText(`${MODULE}/main.tf`, (t) => t.replace(/(Action\s*=\s*local\.plan\.iam\.writer\s*\n\s*Resource\s*=\s*).+/, '$1"*"'))],
   ['부르는 자원이 별표', editResource('invoke', '"*"')],

@@ -1,10 +1,12 @@
 // 엣지 매진 표시 맞추기 사례(docs/features/queue-admission.md §4 '엣지 매진 표시와 좌석 수 칸의 첫 구현', docs/infra.md §4.1 '엣지 매진 응답', ADR-0219, Q-T63 ①~⑤·⑦).
+// 한 회차의 거절과 먼 판매 종료가 다른 회차를 막지 않는 것(Q-T71 ⑫, ADR-0456 결정 10)도 여기서 본다.
 // 저장소만 바꿔 같은 사례를 두 번 돌린다(Q-T71 ⑩, ADR-0456): 시험 대역(test/edge-sale-flags.test.ts)과
 // 실제 어댑터(test/edge-writer.test.ts, 흉내 Lambda → 실제 쓰기 함수 → 흉내 저장소). 대역이 실제와 다르게 움직이면 여기서 갈린다.
-import { fakeClock } from '@peaket/platform';
+import { fakeClock, PlatformMetrics } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { MemoryEventSchedules } from '../src/modules/entry/adapters/memory-entry-store.js';
 import { saleEndOf } from '../src/modules/entry/domain/queue.js';
+import * as sale from '../src/modules/sale/index.js';
 import {
   ApplySaleChange,
   EDGE_FLAG_RESYNC_BATCH,
@@ -23,6 +25,23 @@ import { newEvent, openSchedule } from './support.js';
 
 /** 사례가 쓰는 지금. 실제 쓰기 함수도 이 시각으로 만료를 본다 */
 export const NOW = Date.UTC(2026, 10, 6, 1, 0, 0);
+const DAY = 86_400_000;
+/** NOW에 쓰는 만료의 한도: 지금 + 399일이 든 날의 0시(UTC)(ADR-0456 결정 10) */
+export const EXPIRY_CAP_AT_NOW = Date.UTC(2027, 11, 10);
+
+export type RejectReason = 'request' | 'key' | 'value' | 'expiry' | 'version_jump' | 'unknown';
+type RejectedError = Error & { readonly reason: RejectReason };
+type RejectedClass = new (reason: RejectReason) => RejectedError;
+// type-escape: 구현 전에는 이 이름이 없어 시험 파일이 타입 검사를 지나지 못한다 HOT-012
+const added = sale as unknown as { EdgeFlagRejected?: RejectedClass };
+
+/** 거절 오류의 클래스(계획 §10.1). 없으면 까닭을 적어 던진다 */
+export function edgeFlagRejectedClass(): RejectedClass {
+  if (!added.EdgeFlagRejected) throw new Error('구현 없음: src/modules/sale/index.ts가 EdgeFlagRejected를 내놓지 않는다');
+  return added.EdgeFlagRejected;
+}
+/** 대역이 거절할 때 던질 오류. 구현 전에는 지금 어댑터가 던지는 것을 던져, 결함을 그대로 재현한다 */
+export const rejection = (reason: RejectReason): Error => (added.EdgeFlagRejected ? new added.EdgeFlagRejected(reason) : new EdgeFlagsUnavailable(new Error('쓰기 함수 호출 결과: rejected')));
 
 /** 저장소 하나와 사례가 쓰는 손잡이. MemoryEdgeSaleFlags가 이 모양이고, 흉내 서버 쪽은 같은 뜻의 손잡이를 흉내 서버에 건다 */
 export interface EdgeStore extends EdgeSaleFlags {
@@ -36,6 +55,8 @@ export interface EdgeStore extends EdgeSaleFlags {
   onPut: ((e: EdgeFlagEntry) => void) | undefined;
   /** 다음 쓰기 하나를 release까지 잡아 둔다. 판 비교는 놓인 뒤에 한다 */
   gate(): { entered: Promise<void>; release(): void };
+  /** 이 회차의 쓰기만 까닭과 함께 거절한다(저장하지 않는다). null이면 푼다 */
+  rejectFor(eventId: string, reason: RejectReason | null): void;
   flagOf(eventId: string): EdgeSaleFlag | null;
   deleteForTest(eventId: string): void;
   overwriteForTest(eventId: string, f: EdgeSaleFlag): void;
@@ -53,21 +74,43 @@ export async function edgeWorld<E extends EdgeStore>(edge: E, o: { withSchedule?
   const failed: number[] = [];
   const unsynced: Record<'on' | 'off', number> = { on: 0, off: 0 };
   const ahead = { n: 0 };
+  // 지표 저장소는 차단기를 보는 사례에만 둔다
+  const registry = o.breaker === 'default' ? new PlatformMetrics('queue-svc').registry : undefined;
   const apply = new ApplySaleChange(states, schedules, clock, {
     edge,
     logger: { warn: (obj, msg) => void warnings.push({ obj, ...(msg ? { msg } : {}) }) },
     signals: { failed: () => void failed.push(1), unsynced: (want, n) => void (unsynced[want] = n), ahead: (n) => void (ahead.n = n) },
     paused: () => switches.paused,
+    ...(registry ? { registry } : {}),
     // 차단기는 그것을 보는 사례에서만 운영 값으로 둔다(다른 사례의 실패 셈이 차단기를 열지 않게)
     ...(o.breaker === 'default' ? {} : { breaker: { minCalls: 1_000 } }),
     ...(o.edgeDeadlineMs !== undefined ? { edgeDeadlineMs: o.edgeDeadlineMs } : {}),
   });
-  return { clock, states, schedules, edge, eventId, schedule, apply, warnings, failed, unsynced, ahead, switches };
+  /** 엣지 차단기 상태 지표(0 닫힘, 1 반 열림, 2 열림) */
+  const breakerState = async (): Promise<number> => {
+    const line = /^circuit_breaker_state\{([^}]*dependency="edge-kvs"[^}]*)\} (\d+)$/m.exec((await registry?.metrics()) ?? '');
+    if (!line) throw new Error('엣지 차단기의 상태 지표가 없다(breaker: default일 때만 있다)');
+    return Number(line[2]);
+  };
+  /** 판매 종료가 untilMs인 회차를 하나 더 둔다 */
+  const addEvent = async (untilMs: number): Promise<string> => {
+    const id = newEvent();
+    // 판매 종료는 공연 하루 전이다
+    await schedules.set(id, openSchedule(NOW, { startsAtMs: untilMs + DAY }));
+    return id;
+  };
+  /** 지금부터 저장소가 받은 그 회차의 쓰기 수(거절·실패도 센다) */
+  const countPuts = (id: string): { readonly n: number } => {
+    const seen = { n: 0 };
+    edge.onPut = (e) => void (e.key === `sale:${id}` && seen.n++);
+    return seen;
+  };
+  return { clock, states, schedules, edge, eventId, schedule, apply, warnings, failed, unsynced, ahead, switches, breakerState, addEvent, countPuts };
 }
 
 export interface EdgeStage {
-  /** 사례마다 새 저장소 */
-  make(): Promise<EdgeStore>;
+  /** 사례마다 새 저장소. now는 저장소 쪽(쓰기 함수)이 보는 시계다(기본은 NOW에 멈춘 시계) */
+  make(o?: { now?: () => number }): Promise<EdgeStore>;
   /** 무응답을 흉내 내는 사례의 짧은 마감(흉내 서버는 HTTP 왕복이 있어 대역보다 길다) */
   shortDeadlineMs: number;
 }
@@ -353,6 +396,197 @@ export function edgeSaleFlagsCases(label: string, tag: string, stage: EdgeStage)
       await o.apply.edgeSync!.tick();
       expect(o.edge.flagOf(o.eventId)).toBeNull();
       expect(o.unsynced).toEqual({ on: 0, off: 0 });
+    });
+
+    // ── 한 회차의 실패가 다른 회차의 끔을 늦추지 않는다(ADR-0456 결정 10, 구현 리뷰 IR-01) ──
+
+    test(`${tag}[ASVS v5.0.0-16.5.2] Q-T71⑫_한회차가거절돼도_다른회차의끔은그사건에서써진다`, async () => {
+      const w = await edgeWorld(await stage.make(), { breaker: 'default' });
+      const a = await w.addEvent(NOW + DAY);
+      await w.apply.run(saleEvent(w.eventId, { status: 'SOLD_OUT', version: 1 }));
+      expect(w.edge.flagOf(w.eventId)).toMatchObject({ soldOut: true, version: 1 });
+      const calls = w.countPuts(a);
+      for (const [i, reason] of (['request', 'key', 'value', 'expiry', 'version_jump'] as const).entries()) {
+        w.edge.rejectFor(a, reason);
+        await w.apply.run(saleEvent(a, { status: 'ON_SALE', version: i + 1 }));
+      }
+      expect(calls.n).toBe(5);
+      // 매진이 풀린 사건 하나로 바로 꺼진다(다시 맞추기를 기다리지 않는다)
+      await w.apply.run(saleEvent(w.eventId, { status: 'ON_SALE', previousStatus: 'SOLD_OUT', version: 2 }));
+      expect(w.edge.flagOf(w.eventId)).toMatchObject({ soldOut: false, version: 2 });
+      expect(await w.breakerState()).toBe(0);
+      // 거절된 회차만 남는다
+      expect(w.unsynced).toEqual({ on: 0, off: 1 });
+      w.apply.edgeSync!.stop();
+    });
+
+    test(`${tag}[ASVS v5.0.0-16.5.2] Q-T71⑫_거절된같은값은60초에한번만보내고_새판은바로보낸다`, async () => {
+      const w = await edgeWorld(await stage.make());
+      const sync = w.apply.edgeSync!;
+      const calls = w.countPuts(w.eventId);
+      const again = async (version: number) => {
+        await w.apply.run(saleEvent(w.eventId, { status: 'SOLD_OUT', version }));
+        await sync.tick();
+      };
+      w.edge.rejectFor(w.eventId, 'version_jump');
+      // 매진 사건 하나는 notice 앞뒤로 두 번 맞춘다. 거절된 값은 그 안에서도 한 번만 보낸다
+      await w.apply.run(saleEvent(w.eventId, { status: 'SOLD_OUT', version: 1 }));
+      expect(calls.n).toBe(1);
+      for (let s = 5; s <= 55; s += 5) {
+        w.clock.advance(5_000);
+        await again(1);
+        expect(calls.n, `${s}초`).toBe(1);
+      }
+      w.clock.advance(4_000);
+      await again(1);
+      expect(calls.n, '59초').toBe(1);
+      w.clock.advance(1_000);
+      await again(1);
+      expect(calls.n, '60초').toBe(2);
+      // 다시 거절됐으니 그때부터 다시 60초다
+      w.clock.advance(59_000);
+      await again(1);
+      expect(calls.n, '119초').toBe(2);
+      // 새 판, 그다음 같은 판에서 켬·끔만 바뀐 값은 바로 한 번씩 보낸다
+      await again(2);
+      expect(calls.n, '새 판').toBe(3);
+      await sync.current(w.eventId, { soldOut: false, version: 2, expireAtMs: saleEndOf(w.schedule) });
+      expect(calls.n, '켬·끔이 바뀜').toBe(4);
+      await again(3);
+      expect(calls.n, '또 새 판').toBe(5);
+      // 멈춤 스위치가 켜졌다 풀리면 기억을 버리고 바로 보낸다
+      w.switches.paused = true;
+      await sync.tick();
+      w.switches.paused = false;
+      await again(3);
+      expect(calls.n, '멈춤을 푼 뒤').toBe(6);
+      // 거절이 풀리면 사건이 더 오지 않아도 60초 안에 써진다
+      w.edge.rejectFor(w.eventId, null);
+      for (let s = 5; s <= 60; s += 5) {
+        w.clock.advance(5_000);
+        await sync.tick();
+      }
+      expect(calls.n, '풀린 뒤').toBe(7);
+      expect(w.edge.flagOf(w.eventId)).toEqual({ soldOut: true, version: 3, expireAtMs: saleEndOf(w.schedule) });
+      expect(w.unsynced).toEqual({ on: 0, off: 0 });
+    });
+
+    test(`${tag}[ASVS v5.0.0-16.5.2] Q-T71⑫_거절은까닭과함께드러난다(기다리는동안에도미맞춤으로남고_보낸때만센다)`, async () => {
+      const w = await edgeWorld(await stage.make());
+      await w.apply.run(saleEvent(w.eventId, { status: 'SOLD_OUT', version: 1 }));
+      w.edge.rejectFor(w.eventId, 'value');
+      const calls = w.countPuts(w.eventId);
+      const warning = { dep: 'edge-kvs', eventId: w.eventId, want: 'off', version: 2, reason: 'value' };
+      const off = { status: 'ON_SALE', previousStatus: 'SOLD_OUT', version: 2 } as const;
+      await w.apply.run(saleEvent(w.eventId, off));
+      for (let s = 0; s <= 55; s += 5) {
+        expect(w.unsynced, `${s}초`).toEqual({ on: 0, off: 1 });
+        expect(w.warnings.map((x) => x.obj), `${s}초`).toEqual([warning]);
+        expect([calls.n, w.failed.length], `${s}초`).toEqual([1, 1]);
+        w.clock.advance(5_000);
+        if (s === 55) break;
+        await w.apply.run(saleEvent(w.eventId, off));
+        await w.apply.edgeSync!.tick();
+      }
+      // 60초 뒤 다시 보내 또 거절되면 한 줄과 한 번이 더 남는다
+      await w.apply.edgeSync!.tick();
+      expect(w.warnings.map((x) => x.obj)).toEqual([warning, warning]);
+      expect([calls.n, w.failed.length]).toEqual([2, 2]);
+      expect(w.unsynced).toEqual({ on: 0, off: 1 });
+      // 엣지에는 앞서 쓴 켬이 남아 있다(그래서 셈에서 빼지 않는다)
+      expect(w.edge.flagOf(w.eventId)).toMatchObject({ soldOut: true, version: 1 });
+    });
+
+    test.each([0, 1])(`${tag}[ASVS v5.0.0-16.5.2] Q-T71⑫_저장소장애는거절이섞여도차단기를연다: 앞선 거절 %i번`, async (rejections) => {
+      const w = await edgeWorld(await stage.make(), { breaker: 'default' });
+      const a = await w.addEvent(NOW + DAY);
+      w.edge.rejectFor(a, 'expiry');
+      for (let v = 1; v <= rejections; v++) await w.apply.run(saleEvent(a, { status: 'ON_SALE', version: v }));
+      expect(await w.breakerState()).toBe(0);
+      w.edge.failWith = new EdgeFlagsUnavailable(new Error('저장소가 답하지 않는다'));
+      for (let v = 1; v <= 3; v++) await w.apply.run(saleEvent(w.eventId, { status: 'ON_SALE', version: v }));
+      expect(await w.breakerState()).toBe(2);
+      // 열린 동안은 부르지 않는다
+      const calls = w.countPuts(w.eventId);
+      await w.apply.run(saleEvent(w.eventId, { status: 'ON_SALE', version: 4 }));
+      expect(calls.n).toBe(0);
+      w.apply.edgeSync!.stop();
+    });
+
+    test.each([
+      ['400일', 400 * DAY],
+      ['500일', 500 * DAY],
+      ['100년', 36_525 * DAY],
+    ])(`${tag}Q-T71⑫_판매종료가400일보다먼회차도써지고_미맞춤이0이다: %s 뒤`, async (_name, farMs) => {
+      const clock: { now?: () => number } = {};
+      // 쓰기 함수의 시계는 10초 늦다
+      const w = await edgeWorld(await stage.make({ now: () => (clock.now?.() ?? NOW) - 10_000 }));
+      clock.now = () => w.clock.now();
+      const far = await w.addEvent(NOW + farMs);
+      const on = { status: 'SOLD_OUT', version: 1 } as const;
+      await w.apply.run(saleEvent(far, on));
+      expect(w.edge.flagOf(far)).toEqual({ soldOut: true, version: 1, expireAtMs: EXPIRY_CAP_AT_NOW });
+      // 같은 날에는 다시 써도 만료가 같다. NOW는 01시라 그날의 끝은 23시간 뒤다
+      for (const ms of [61_000, 61_000, 23 * 3_600_000 - 122_001]) {
+        w.clock.advance(ms);
+        await w.apply.run(saleEvent(far, on));
+        expect(w.edge.flagOf(far)).toEqual({ soldOut: true, version: 1, expireAtMs: EXPIRY_CAP_AT_NOW });
+      }
+      // 다음 날 0시부터는 하루 늘어난다
+      w.clock.advance(60_001);
+      await w.apply.run(saleEvent(far, on));
+      expect(w.edge.flagOf(far)).toEqual({ soldOut: true, version: 1, expireAtMs: EXPIRY_CAP_AT_NOW + DAY });
+      await w.apply.run(saleEvent(far, { status: 'ON_SALE', previousStatus: 'SOLD_OUT', version: 2 }));
+      expect(w.edge.flagOf(far)).toEqual({ soldOut: false, version: 2, expireAtMs: EXPIRY_CAP_AT_NOW + DAY });
+      expect([w.failed.length, w.warnings.length, w.ahead.n]).toEqual([0, 0, 0]);
+      expect(w.unsynced).toEqual({ on: 0, off: 0 });
+    });
+
+    test(`${tag}Q-T71⑫_먼회차를다시맞출때도만료를줄여쓰고_맞추지못한기록은줄이지않은판매종료까지남는다`, async () => {
+      const clock: { now?: () => number } = {};
+      const w = await edgeWorld(await stage.make({ now: () => (clock.now?.() ?? NOW) }));
+      clock.now = () => w.clock.now();
+      const far = await w.addEvent(NOW + 500 * DAY);
+      w.edge.failWith = new EdgeFlagsUnavailable(new Error('잠시 안 됨'));
+      await w.apply.run(saleEvent(far, { status: 'ON_SALE', version: 1 }));
+      // 줄인 만료(약 399일)는 지났고 판매 종료(500일)는 남았다
+      w.clock.advance(450 * DAY);
+      await w.apply.run(saleEvent(newEvent(), { status: 'SOLD_OUT', version: 1 }));
+      expect(w.unsynced).toEqual({ on: 1, off: 1 });
+      w.edge.failWith = null;
+      await w.apply.edgeSync!.tick();
+      expect(w.edge.flagOf(far)).toEqual({ soldOut: false, version: 1, expireAtMs: NOW + 500 * DAY });
+      expect(w.unsynced).toEqual({ on: 0, off: 0 });
+      // 판매 종료가 아직 먼 회차는 다시 맞추기도 줄여 쓴다
+      const farther = await w.addEvent(NOW + 1_000 * DAY);
+      w.edge.failWith = new EdgeFlagsUnavailable(new Error('잠시 안 됨'));
+      await w.apply.run(saleEvent(farther, { status: 'ON_SALE', version: 1 }));
+      w.edge.failWith = null;
+      await w.apply.edgeSync!.tick();
+      expect(w.edge.flagOf(farther)).toEqual({ soldOut: false, version: 1, expireAtMs: EXPIRY_CAP_AT_NOW + 450 * DAY });
+    });
+
+    test(`${tag}[ASVS v5.0.0-16.5.2] Q-T71⑫_다시맞추기는한회차의예상못한오류에서멈추지않는다`, async () => {
+      const w = await edgeWorld(await stage.make());
+      const b = await w.addEvent(NOW + DAY);
+      w.edge.failWith = new EdgeFlagsUnavailable(new Error('잠시 안 됨'));
+      for (const id of [w.eventId, b]) await w.apply.run(saleEvent(id, { status: 'ON_SALE', version: 1 }));
+      w.edge.failWith = null;
+      const current = w.states.current.bind(w.states);
+      w.states.current = async (id) => {
+        if (id === w.eventId) throw new TypeError('읽은 값이 정한 꼴이 아니다');
+        return current(id);
+      };
+      w.warnings.length = 0;
+      await w.apply.edgeSync!.tick();
+      expect(w.edge.flagOf(b)).toMatchObject({ soldOut: false, version: 1 });
+      expect(w.warnings).toHaveLength(1);
+      expect(w.unsynced).toEqual({ on: 0, off: 1 });
+      // 오류가 풀리면 남은 회차도 맞춘다
+      w.states.current = current;
+      await w.apply.edgeSync!.tick();
+      expect(w.edge.flagOf(w.eventId)).toMatchObject({ soldOut: false, version: 1 });
+      expect(w.unsynced).toEqual({ on: 0, off: 0 });
     });
   });
 }
