@@ -1,6 +1,6 @@
 # ADR-0234: 엣지 저장소의 매진 표시·진입 모드는 쓰기 전용 작은 함수가 쓴다
 
-- **상태**: 채택(2026-11-09, 소유자 결정 "추천대로". PROGRESS '미해결' OPEN[24]·OPEN[25]의 추천안이다). ADR-0053 결정 2에 예외 하나를 둔다. ADR-0219 결정 4를 정한다.
+- **상태**: 채택(2026-11-09, 소유자 결정 "추천대로". PROGRESS '미해결' OPEN[24]·OPEN[25]의 추천안이다). ADR-0053 결정 2에 예외 하나를 둔다. ADR-0219 결정 4를 정한다. 2026-12-14: 소유자가 결정 4의 SDK 받기를 허락해 흉내 서버로 만든다. 호출의 모양·한도 값·권한 목록과 '함수 하나가 두 접두사' 대신 접두사마다 나눈 배포는 ADR-0456이 정한다.
 - **관련**: ADR-0053, ADR-0122, ADR-0219, ADR-0223, [docs/security/secrets-and-keys.md](../security/secrets-and-keys.md), [docs/security/threat-model.md](../security/threat-model.md), [docs/features/queue-admission.md](../features/queue-admission.md) §4, [docs/infra.md](../infra.md) §4.1
 - **관련 ID**: POL-002, BUILD_ORDER HOT-011·HOT-012·HOT-020, ASVS v5.0.0-13.3.2
 
