@@ -5,6 +5,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from '@ne
 import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, type IdempotencyRequest as IdempotencyRequestValue, type Principal, Roles } from '@peaket/platform';
 import { z } from 'zod';
 import { Promoters } from '../application/promoters.js';
+import { SELLER_REJECTION_CATEGORIES } from '../domain/seller-profile.js';
 
 const GuaranteeKind = z.enum(['DEPOSIT', 'PERFORMANCE_BOND']);
 const PromoterParams = z.object({ promoterId: z.string().min(1).max(64) });
@@ -29,6 +30,8 @@ export const SellerChangeDecisionBodySchema = z
   .object({
     decision: z.enum(['APPLIED', 'REJECTED']),
     reason: z.string().min(1).max(500),
+    // 반려에 없거나 승인에 있으면 도메인이 422로 막는다. 목록 밖 값은 여기서 400이다(ADR-0460 결정 5)
+    reasonCategory: z.enum(SELLER_REJECTION_CATEGORIES).optional(),
   })
   .strict();
 
@@ -75,6 +78,7 @@ const SellerChangeDecisionView = z
     status: z.enum(['APPLIED', 'REJECTED']),
     decidedAt: z.string(),
     reason: z.string(),
+    reasonCategory: z.enum(SELLER_REJECTION_CATEGORIES).nullable(),
     fields: z.array(z.string()),
     seller: z.record(z.string(), z.unknown()).nullable(),
   })

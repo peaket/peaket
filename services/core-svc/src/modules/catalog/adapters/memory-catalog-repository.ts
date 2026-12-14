@@ -12,6 +12,7 @@ import type { EventDraft, PendingEvent } from '../domain/registration.js';
 import { destroyTime, lockTime } from '../domain/sale-eligibility.js';
 import type { EventEditable, StoredList } from '../domain/sale-ports.js';
 import type { PromoterContractPeriod } from '../domain/promoter-contract.js';
+import type { SellerRejectionCategory } from '../domain/seller-profile.js';
 import type { LayoutDoc } from '../domain/seatmap-layout.js';
 import type { OpsArtistView, OpsPlaceView } from '../domain/ops-catalog.js';
 import type { OpsWriteResult } from '../domain/ops-catalog-ports.js';
@@ -93,6 +94,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
       decidedAt: Date | null;
       decidedBy?: string;
       decisionReason?: string;
+      decisionReasonCategory?: SellerRejectionCategory | null;
       auditSentAt?: Date | null;
       auditRefusedCount?: number;
       auditFailedAt?: Date | null;
@@ -615,7 +617,12 @@ export class MemoryCatalogRepository implements CatalogRepository {
   async partnerSeller(tenantId: string): Promise<PartnerSellerSource | undefined> {
     const p = this.promoters.get(tenantId);
     if (!p) return undefined;
-    const pending = (this.sellerChanges.get(tenantId) ?? []).find((c) => c.status === 'IN_REVIEW');
+    const changes = this.sellerChanges.get(tenantId) ?? [];
+    const pending = changes.find((c) => c.status === 'IN_REVIEW');
+    // 요청 시각이 같으면 ID가 큰 쪽(Drizzle 저장소의 정렬과 같다)
+    const last = pending
+      ? undefined
+      : [...changes].sort((a, b) => b.requestedAt.getTime() - a.requestedAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))[0];
     return {
       seller: {
         legalName: p.legalName,
@@ -629,6 +636,9 @@ export class MemoryCatalogRepository implements CatalogRepository {
       },
       verifiedAt: p.verifiedAt,
       pendingChange: pending ? { id: pending.id, changes: pending.changes, status: pending.status, requestedAt: pending.requestedAt } : null,
+      lastChange: last
+        ? { id: last.id, changes: last.changes, status: last.status, requestedAt: last.requestedAt, decidedAt: last.decidedAt, reasonCategory: last.decisionReasonCategory ?? null }
+        : null,
     };
   }
 

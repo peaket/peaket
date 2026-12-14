@@ -16,7 +16,7 @@ import {
   type PromoterPage,
   type PromoterSummary,
 } from '../../domain/promoter-contract.js';
-import { planSellerChangeDecision } from '../../domain/seller-profile.js';
+import { planSellerChangeDecision, rejectionCategoryOf } from '../../domain/seller-profile.js';
 import { nextSellerChangeAuditRefusal, type DecidedSellerChange } from '../../domain/seller-change-audit.js';
 import type { SellerRow } from '../../domain/event-detail.js';
 import type {
@@ -380,11 +380,11 @@ export class DrizzlePromoterStore implements PromoterStore {
       const p = (locked.rows as Parameters<typeof sellerRowOf>[0][])[0];
       if (!p) return 'not-found';
       const changes = await tx.execute(sql`
-        select id, changes, status, requested_at, decided_at, decision_reason
+        select id, changes, status, requested_at, decided_at, decision_reason, decision_reason_category
         from seller_profile_change
         where id = ${q.requestId}::uuid and promoter_id = ${q.promoterId}::uuid
         for update`);
-      const c = (changes.rows as { id: string; changes: unknown; status: string; requested_at: Date | string; decided_at: Date | string | null; decision_reason: string | null }[])[0];
+      const c = (changes.rows as { id: string; changes: unknown; status: string; requested_at: Date | string; decided_at: Date | string | null; decision_reason: string | null; decision_reason_category: string | null }[])[0];
       if (!c) return 'not-found';
       const before = sellerRowOf(p);
       const result = planSellerChangeDecision({
@@ -394,15 +394,17 @@ export class DrizzlePromoterStore implements PromoterStore {
         current: before,
         decision: q.decision,
         reason: q.reason,
+        reasonCategory: q.reasonCategory ?? null,
         reviewer: { accountId: q.reviewer.accountId, role: q.reviewer.role },
         now: q.now,
         decidedAt: c.decided_at === null ? null : toDate(c.decided_at),
         decidedReason: c.decision_reason,
+        decidedReasonCategory: rejectionCategoryOf(c.decision_reason_category),
       });
       if (result.kind === 'decided') {
         await tx
           .update(sellerProfileChange)
-          .set({ status: result.status, decidedAt: result.decidedAt, decidedBy: q.reviewer.accountId, decisionReason: result.reason })
+          .set({ status: result.status, decidedAt: result.decidedAt, decidedBy: q.reviewer.accountId, decisionReason: result.reason, decisionReasonCategory: result.reasonCategory })
           .where(eq(sellerProfileChange.id, q.requestId));
         if (result.status === 'APPLIED') {
           await tx.update(promoter).set(result.patch).where(eq(promoter.id, q.promoterId));
@@ -415,6 +417,7 @@ export class DrizzlePromoterStore implements PromoterStore {
         status: result.status,
         decidedAt: result.decidedAt,
         reason: result.reason,
+        reasonCategory: result.reasonCategory,
         fields: result.fields,
         before,
         seller: result.seller,
