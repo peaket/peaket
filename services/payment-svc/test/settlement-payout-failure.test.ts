@@ -230,3 +230,24 @@ describe('J-T15 ③ 한도·KYC와 사람의 재요청', () => {
     }
   });
 });
+
+describe('FIX-payout-cancel-race J-T46 ⑤ 보류된 정산서와 셀러 승인', () => {
+  // 저장소가 주는 차례와 상관없이, 보류된 쪽이 먼저 걸리는 경우를 꼭 지나도록 둘 다 본다
+  test.each([0, 1])('FIX-payout-cancel-race J-T46 ⑤ S-05 셀러가 승인돼도 보류된 정산서(%i번째)의 실패 건은 건너뛰고 다른 정산서의 실패 건은 다시 보낸다 [ASVS v5.0.0-2.3.4]', async (heldAt) => {
+    const { x, ss, sellers, batchId, fact } = await executed([4_000_000, 3_000_000]);
+    const ids = ss.map((s) => s.statementId);
+    for (const id of ids) await fact(x.payoutsOf(id)[0]!, 'FAILED', 'KYC_REQUIRED');
+    expect(ids.map((id) => x.store.statements.get(id)?.status)).toEqual(['FAILED', 'FAILED']);
+    const heldId = ids[heldAt]!;
+    const failedId = ids[1 - heldAt]!;
+    // 실행한 뒤의 보류는 묶음을 떼지 않는다. 막는 것은 상태뿐이다
+    await x.store.saveStatement({ ...x.store.statements.get(heldId)!, status: 'HELD', holdReason: 'RECALCULATION' });
+
+    x.clock.advance(60_000);
+    await x.settlements.applyTossSellerFact({ pgStore: 'STANDARD', tossSellerId: sellers.STANDARD!, status: 'APPROVED', checkedAt: new Date(x.clock.now()) });
+    expect(x.payoutsOf(heldId).map((p) => [p.seq, p.status])).toEqual([[1, 'FAILED']]);
+    expect(x.payoutsOf(failedId).map((p) => [p.seq, p.status])).toEqual([[1, 'FAILED'], [2, 'REQUESTED']]);
+    expect(x.store.retryAudits.map((r) => r.payoutId)).toEqual([x.payoutsOf(failedId)[0]!.payoutId]);
+    expect(x.store.batches.get(batchId)?.nextSubmitAt).toEqual(new Date(x.clock.now()));
+  });
+});

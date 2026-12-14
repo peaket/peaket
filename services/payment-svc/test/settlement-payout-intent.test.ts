@@ -6,6 +6,7 @@ import { intentCases } from './settlement-payout-intent-contract.js';
 
 describe('FIX-payout-cancel-race J-T46 지급 건을 적고 닫는 저장소 계약(메모리)', () => {
   test.each(intentCases.map((c) => [c.name, c.run] as const))('FIX-payout-cancel-race J-T46 %s', async (_name, run) => {
-    await run(new MemorySettlementStore());
+    const store = new MemorySettlementStore();
+    await run(store, async (payoutId) => store.retryAudits.filter((r) => r.payoutId === payoutId).length);
   });
 });
