@@ -27,7 +27,7 @@
 
 - `services/edge-flag-writer/test/lambda.test.ts`: 진입점을 읽는 동안 서명이 한 번 끝나고 저장소 요청과 이름 풀기가 0이며, 실제 요청은 환경의 자격 증명으로 서명한다(Q-T71 ⑦).
 - `tools/ci/scan-tools.test.mjs`: 차트 `fail` 조건 표와 수.
-- `tools/web-checks/seed-css/apps.test.mjs`: Playwright 설정이 `next start`에 앱 폴더를 넘기지 않는다.
+- `tools/web-checks/seed-css/apps.test.mjs`: Playwright 설정을 읽어 `next start`의 작업 폴더가 그 앱 폴더인지, 포트 말고 다른 인자가 없는지 본다.
 - `tools/ci/ci-split.test.mjs` CIS ① ⓓ는 있는 시험이 이미 빨갛다. gitleaks 설정은 `tools/ci/scan-tools.mjs`로 전체 이력을 돌려 본다.
 
 ## 실패 확인
@@ -44,6 +44,8 @@
 
 새 프로세스에서 잰 함수의 첫 호출은 100ms 안팎이고 둘째부터 10ms 안팎이다(이 PC, 흉내 저장소). CPU 기록에서 첫 호출의 대부분은 곡선 표 만들기(`getPrecomputes`)다.
 차트 수를 세는 시험은 조건 표에 새 조건을 더해, 운영·스테이징·데모에서는 값이 `0`이어도 걸리고 `ci`에서는 걸리지 않는 것까지 본다.
+
+RV-01을 고친 뒤의 `apps.test.mjs`는 구현 전 설정, reflow의 `cwd`만 뺀 것, partner-account-security의 `cwd`만 뺀 것, 앱 폴더를 포트 뒤에 적은 것에서 모두 실패하고, 고친 설정에서 통과한다. 줄 수 하한(RV-02)은 설정 두 파일의 이름을 찾는 것으로 바꿨다.
 
 ## 리뷰
 
@@ -87,6 +89,6 @@
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
-| plan | integrate-2026-12-15-ci-plan | claude-opus-5-5 | 2026-12-15T01:33+09:00 | 2026-12-15T01:46+09:00 |
-| test | integrate-2026-12-15-ci-test | claude-opus-5-5 | 2026-12-15T01:41+09:00 | 2026-12-15T01:48+09:00 |
+| plan | integrate-2026-12-15-ci-plan | claude-opus-5-5 | 2026-12-15T01:33+09:00 | 2026-12-15T01:45+09:00 |
+| test | integrate-2026-12-15-ci-test | claude-opus-5-5 | 2026-12-15T01:41+09:00 | 2026-12-15T01:45+09:00 |
 | review | integrate-2026-12-15-ci-review | claude-opus-5-5 | 2026-12-15T01:45+09:00 | 2026-12-15T01:49+09:00 |
