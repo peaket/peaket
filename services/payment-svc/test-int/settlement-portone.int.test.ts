@@ -264,7 +264,7 @@ describe('J-T40 계좌 변경의 경합과 한 트랜잭션', () => {
 });
 
 describe('J-T41 ① 포트원 실행의 한 트랜잭션', () => {
-  test('J-T41 ① 지급 건·SCHEDULED·PAYOUT_SCHEDULED가 한 트랜잭션이고(Outbox 실패면 셋 다 없음), 다시 실행하면 수기 정산건은 조회로만 확인한다', async () => {
+  test('J-T41 ① 지급 ID·SCHEDULED·PAYOUT_SCHEDULED가 한 트랜잭션이고(Outbox 실패면 셋 다 없고 지급 건은 보내는 중으로 남음), 다시 실행하면 수기 정산건은 조회로만 확인한다', async () => {
     const { P } = await partner();
     const at = new Date(FRIDAY_10_KST - 86_400_000);
     const bt = batch({ pg: 'PORTONE', payoutDate: '2026-12-02', totalAmount: 6_543_210, statementCount: 1, status: 'APPROVED', at });
@@ -273,7 +273,7 @@ describe('J-T41 ① 포트원 실행의 한 트랜잭션', () => {
     await a.store.saveStatement(s);
     await db1.pool.query('insert into test_hooks.fail_key values ($1)', [`outbox:${P}`]);
     await a.settlements.executeBatch(bt.batchId).catch(() => undefined);
-    expect(await q('select id from payout where statement_id = $1', [s.statementId])).toEqual([]);
+    expect(await q('select status, pg_payout_id from payout where statement_id = $1', [s.statementId])).toEqual([{ status: 'REQUESTED', pg_payout_id: null }]);
     expect(await q('select status from settlement_statement where id = $1', [s.statementId])).toEqual([{ status: 'CONFIRMED' }]);
     expect(await outboxOf(s.statementId)).toEqual([]);
     expect(fake.transfers.size).toBe(1);

@@ -87,4 +87,50 @@ describe('F-06-3 S1a IR-02 승인 수명주기 5분 작업', () => {
     expect(expireDue).toHaveBeenCalledTimes(1);
     expect(expireDue).toHaveBeenCalledWith(NOW, {});
   });
+
+  test('FIX-payout-cancel-race IR-03 지급 만료가 던지면 실패 1로 세고, 같은 바퀴의 다른 승인은 만료한다 [ASVS v5.0.0-16.5.3]', async () => {
+    const store = new MemoryApprovalLifecycleStore();
+    const approvalId = '01937b2e-5d0a-7c11-8a2b-3c4d5e6f7a90';
+    const at = new Date(NOW - 3_600_000);
+    await store.insert({
+      approvalId,
+      kind: 'DISCRETIONARY_WAIVER',
+      targetRef: 'order-ir03',
+      relatedOrderIds: [],
+      amount: 10_000,
+      reasonCode: 'OTHER',
+      reasonText: '기한이 지난 승인',
+      evidenceChecked: null,
+      targetAccountId: null,
+      expectedHolderAccountId: null,
+      approverId: null,
+      requesterId: '01937b2e-5d0a-7c11-8a2b-3c4d5e6f7a91',
+      requesterRole: 'cs_agent',
+      approverRoles: ['cs_lead'],
+      approvals: [],
+      requiredApprovals: 1,
+      status: 'PENDING_APPROVAL',
+      closeReason: null,
+      dueAt: new Date(NOW - 1),
+      appealNotBefore: null,
+      entryStartsAt: null,
+      escalatedAt: null,
+      createdAt: at,
+      updatedAt: at,
+      version: 1,
+    });
+    const lifecycle = new ApprovalLifecycle({
+      store,
+      reauth: { verify: async () => ({ accountId: 'system', factors: [] }) },
+      clock: fakeClock({ now: NOW }),
+      payoutExpiry: {
+        expireDue: async () => {
+          throw new Error('원장을 읽지 못했다(시험 주입)');
+        },
+      },
+    });
+
+    expect(await lifecycle.tick()).toEqual({ escalated: 0, expired: 1, failed: 1 });
+    expect((await store.find(approvalId))?.status).toBe('EXPIRED');
+  });
 });
