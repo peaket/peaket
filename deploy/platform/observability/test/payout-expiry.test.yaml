@@ -1,0 +1,62 @@
+# 지급 만료 밀림 경보의 합성 시계열 시험(J-T44 ⑦, F-06-3 IR-02, 계획 docs/review/plans/F-06-3-ir02-impl.md §2.6·§4.2 U-22).
+# 정본: docs/features/settlement.md §11(가장 오래된 것이 900초 [가정]를 넘으면 SEV3 payout_expiry_attempt_stuck), docs/observability.md §4(평가 30초).
+# 경보: payout_expiry_attempt_stuck = max by (state) (ops_payout_expiry_open_oldest_seconds) > 900, 1분 지속, sev3·cause
+# 입력 간격 15초, 평가 30초. 파드 둘이 같은 값을 내도 state마다 경보 하나다.
+# rule_files는 저장소 뿌리 기준이다. 실행: node --test deploy/platform/observability/test/payout-expiry.test.mjs
+rule_files:
+  - deploy/platform/observability/alerts/payout-expiry.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'J-T44 ⑦ U-22 ① 기준 값 900초 정각은 두 state 모두 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'ops_payout_expiry_open_oldest_seconds{state="unconfirmed",instance="ops-svc-a"}'
+        values: '900x40'
+      - series: 'ops_payout_expiry_open_oldest_seconds{state="undelivered",instance="ops-svc-a"}'
+        values: '900x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="payout_expiry_attempt_stuck"}'
+        eval_time: 9m
+        exp_samples: []
+
+  - name: 'J-T44 ⑦ U-22 ② 901초면 1분 지속 뒤 그 state만 SEV3 하나로 울린다'
+    interval: 15s
+    input_series:
+      - series: 'ops_payout_expiry_open_oldest_seconds{state="unconfirmed",instance="ops-svc-a"}'
+        values: '901x40'
+      - series: 'ops_payout_expiry_open_oldest_seconds{state="unconfirmed",instance="ops-svc-b"}'
+        values: '901x40'
+      - series: 'ops_payout_expiry_open_oldest_seconds{state="undelivered",instance="ops-svc-a"}'
+        values: '0x40'
+    promql_expr_test:
+      # 30초: 넘은 지 1분이 안 돼 아직 pending이다
+      - expr: 'ALERTS{alertname="payout_expiry_attempt_stuck",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="payout_expiry_attempt_stuck",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="payout_expiry_attempt_stuck",alertstate="firing",kind="cause",severity="sev3",state="unconfirmed"}'
+            value: 1
+
+  - name: 'J-T44 ⑦ U-22 ③ 두 state가 모두 넘으면 따로 울리고, 닫힌 쪽만 풀린다'
+    interval: 15s
+    input_series:
+      # 901초로 3분(열두 간격) 머문 뒤 0으로 닫힌다
+      - series: 'ops_payout_expiry_open_oldest_seconds{state="unconfirmed",instance="ops-svc-a"}'
+        values: '901x12 0x28'
+      - series: 'ops_payout_expiry_open_oldest_seconds{state="undelivered",instance="ops-svc-a"}'
+        values: '901x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="payout_expiry_attempt_stuck",alertstate="firing"}'
+        eval_time: 2m
+        exp_samples:
+          - labels: 'ALERTS{alertname="payout_expiry_attempt_stuck",alertstate="firing",kind="cause",severity="sev3",state="unconfirmed"}'
+            value: 1
+          - labels: 'ALERTS{alertname="payout_expiry_attempt_stuck",alertstate="firing",kind="cause",severity="sev3",state="undelivered"}'
+            value: 1
+      - expr: 'ALERTS{alertname="payout_expiry_attempt_stuck"}'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'ALERTS{alertname="payout_expiry_attempt_stuck",alertstate="firing",kind="cause",severity="sev3",state="undelivered"}'
+            value: 1
