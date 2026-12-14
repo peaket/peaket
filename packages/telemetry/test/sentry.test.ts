@@ -300,7 +300,8 @@ describe('F0112S ① [V-T39 ②] beforeSend 가림', () => {
     expect(exception?.value).toBe('주문 실패 [REDACTED] [REDACTED] 카드 [REDACTED]');
     expect(out.message).toBe('알림 [REDACTED]');
     expect(out.fingerprint).toEqual(['checkout', '[REDACTED]']);
-    expect(out.transaction).toBe('결제 [REDACTED]');
+    // 이름은 보통 주소 경로라 버린다. 같은 뜻이 tags.route에 있다(FIX-sentry-frame-url-2026-12-14)
+    expect(out.transaction).toBeUndefined();
   });
 
   it('F0112S ① [V-T39 ②] 경로는 사건의 요청 주소나 location.href에서 경로 템플릿으로 바꿔 route 태그에 싣고, 모르는 틀은 (unknown)이다', () => {
@@ -485,5 +486,35 @@ describe('F0112L ③ SDK가 늦게 켜질 때 모아 둔 오류를 같은 잠금
       { handled: false, type: 'auto.browser.global_handlers.onerror' },
       { handled: false, type: 'auto.browser.global_handlers.onunhandledrejection' },
     ]);
+  });
+});
+
+describe('F0112U ④ 스택 줄의 화면 주소는 경로 틀로 바뀌어 나간다', () => {
+  const PAGE = 'https://www.peaket.example/events/evt-lumen-1025?token=query-secret&q=아이유#frag-secret';
+  const LEAKS = ['evt-lumen-1025', 'query-secret', 'token=', 'frag-secret', '아이유', encodeURIComponent('아이유'), 'fan.secret@example.com', '010-5555-0199'];
+
+  it('F0112U ④ beforeSend는 프레임과 글의 화면 주소를 바꾸고 모르는 안쪽 칸을 버린다', () => {
+    const event = eventWithSecrets({
+      exception: {
+        values: [{ type: 'Error', value: `이동 실패 ${PAGE}`, mechanism: { type: 'generic', handled: false, data: { url: PAGE } }, stacktrace: { frames: [{ filename: PAGE, function: '?', lineno: 3, colno: 4, in_app: true, abs_path: PAGE, vars: { PAGE } }] } }],
+      },
+      contexts: { trace: { trace_id: 'c'.repeat(32), span_id: 'd'.repeat(16), data: { 'url.full': PAGE } } },
+      tags: { browserTraceId: 'b'.repeat(32), path: PAGE },
+    });
+    const out = browserBeforeSend(event, { routes: ROUTES, href: PAGE });
+    if (out === null) throw new Error('일반 오류 사건이 버려졌다');
+    const text = JSON.stringify(out);
+    for (const leak of LEAKS) expect(text.includes(leak), `${leak}이 남았다: ${text.slice(0, 800)}`).toBe(false);
+    expect(out.exception?.values).toEqual([
+      { type: 'Error', value: '이동 실패 app:///events/[id]', mechanism: { type: 'generic', handled: false }, stacktrace: { frames: [{ filename: 'app:///events/[id]', function: '?', lineno: 3, colno: 4, in_app: true }] } },
+    ]);
+    expect(out.contexts).toEqual({ trace: { trace_id: 'c'.repeat(32), span_id: 'd'.repeat(16) } });
+    expect(out.tags).toEqual({ browserTraceId: 'b'.repeat(32), route: '/events/[id]' });
+  });
+
+  it('F0112U ④ 사파리 웹 확장 프로그램의 오류는 보내지 않는다', () => {
+    const from = (filename: string) => browserBeforeSend(eventWithSecrets({ exception: { values: [{ type: 'Error', value: 'x', stacktrace: { frames: [{ filename }] } }] } }), { routes: ROUTES, href: PAGE });
+    expect(from('safari-web-extension://1234-5678/content.js')).toBeNull();
+    expect(from('https://www.peaket.example/assets/a.js')).not.toBeNull();
   });
 });
