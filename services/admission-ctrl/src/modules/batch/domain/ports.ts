@@ -88,6 +88,8 @@ export interface RootCount {
   /** 나눠 센 작업 스레드 수. 0이면 주 스레드가 셌다 */
   threads: number;
   fallback?: RootFallback;
+  /** 물러난 까닭의 글(처음 난 오류). 로그에서 사람이 읽는다 */
+  fallbackReason?: string;
 }
 /** 정렬한 목록(32바이트씩 이어 붙임)의 머클 루트. 어떤 길로 세도 값은 같다(ADR-0459 결정 3) */
 export interface RootCalculator {
@@ -113,6 +115,7 @@ export interface RootDisclosure {
   rootMs: number;
   threads: number;
   fallback?: RootFallback;
+  fallbackReason?: string;
 }
 export interface RootSignals {
   disclosed(d: RootDisclosure): void;
