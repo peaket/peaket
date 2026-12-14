@@ -4,7 +4,7 @@ import type { HotRedis } from '@peaket/platform';
 import { ADMISSION_REDIS, MIN_REPLICAS, RedisBatchStore, RedisShuffleRecords, WAIT_REDIS } from './adapters/redis-batch-store.js';
 import { PublishBatchResults } from './application/publish-batch-results.js';
 import { RevealShuffleSeeds } from './application/reveal-shuffle-seeds.js';
-import { BATCH_STORE, BEACON, type Beacon, denyRunbookAuth, RESULT_FILES, type ResultFiles, RUNBOOK_AUTH, type RunbookAuth, SEED_SOURCE, type SeedSource, SHUFFLE_RECORDS, type ShuffleRecords } from './domain/ports.js';
+import { BATCH_STORE, BEACON, type Beacon, denyRunbookAuth, RESULT_FILES, type ResultFiles, ROOT_CALCULATOR, ROOT_SIGNALS, type RootCalculator, type RootSignals, RUNBOOK_AUTH, type RunbookAuth, SEED_SOURCE, type SeedSource, SHUFFLE_RECORDS, type ShuffleRecords } from './domain/ports.js';
 
 export interface BatchModuleOptions {
   redis: HotRedis;
@@ -19,6 +19,9 @@ export interface BatchModuleOptions {
   waitRedis?: HotRedis;
   /** RB-35 표시의 서명 확인(없으면 표시가 있는 구간을 멈춘다, ADR-0239 결정 15) */
   runbookAuth?: RunbookAuth;
+  /** 머클 루트 계산기(없으면 주 스레드가 센다)와 공시 시간 기록(ADR-0459 결정 3·5) */
+  roots?: RootCalculator;
+  rootSignals?: RootSignals;
 }
 
 @Module({})
@@ -38,6 +41,8 @@ export class BatchModule {
         { provide: BEACON, useValue: o.beacon },
         { provide: RUNBOOK_AUTH, useValue: o.runbookAuth ?? denyRunbookAuth },
         { provide: RESULT_FILES, useValue: o.files },
+        ...(o.roots ? [{ provide: ROOT_CALCULATOR, useValue: o.roots }] : []),
+        ...(o.rootSignals ? [{ provide: ROOT_SIGNALS, useValue: o.rootSignals }] : []),
       ],
       exports: [PublishBatchResults, RevealShuffleSeeds],
     };

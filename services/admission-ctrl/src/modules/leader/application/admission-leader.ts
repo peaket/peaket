@@ -3,7 +3,7 @@
 // FENCED를 받으면 그 세대로는 더 쓰지 않는다(Lease가 새 세대를 줄 때까지). 저장소의 Lua가 쓰기를 세대로 막으므로 이 파일은 순서만 맡는다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
-import { BatchMembersChanged } from '../../batch/index.js';
+import { BatchMembersChanged, fixAtOf, RootNotDisclosedError } from '../../batch/index.js';
 import { boundsOf, changedFields, decideAimd, demandOf, memoryFromFields, memoryToFields, openGapViolationsOf, pgRateCapOf, pgTargetCapOf, shareRate, shareTargets, storedTarget, type Pg, type ShareRow } from '../domain/aimd.js';
 import {
   AGGREGATE_TARGET_CAP,
@@ -23,6 +23,8 @@ import {
   RATIO_FLOOR,
   RB05_CHECK_MS,
   RB05_SKIP_BASE,
+  ROOT_RETRY_MS,
+  ROOT_RETRY_WINDOW_MS,
   saleEndOf,
   SEED_REVEAL_CHECK_MS,
   SHUFFLE_PUBLISH_MS,
@@ -379,11 +381,18 @@ export class AdmissionLeader {
       this.metrics?.event(eventId, r);
       this.metrics?.control(eventId, { ...p.control, target: share.target });
       // 오픈이 지났는데 로비 표시가 없거나, 구간 끝이 지났는데 묶음 표시가 없으면 닫는다
-      if ((plan.lobbyShuffle && r.lobbyMarked === 0) || (plan.openBatch && r.batchMarked === 0 && now >= closeAtMs)) {
+      const closeLobby = plan.lobbyShuffle && r.lobbyMarked === 0;
+      const closeBatch = plan.openBatch && r.batchMarked === 0 && now >= closeAtMs;
+      if (closeLobby || closeBatch) {
         const c = await this.store.close({ eventId, gen, keepUntilMs, opensAtMs: plan.opensAtMs, closeAtMs, lobbyShuffle: plan.lobbyShuffle, openBatch: plan.openBatch });
         if (c === 'FENCED') return this.#fence(gen, eventId);
         // 장애 전환 뒤 RB-05 전이다: 진입 파드가 오지 않아도 리더가 RB-05를 돌고 다음 주기에 닫는다(ADR-0182 결정 6)
         if (c === 'RB05') await this.#rb05(eventId, plan, keepUntilMs, closeAtMs, now);
+        // 루트를 라운드 전에 공시해야 하므로 다음 주기를 기다리지 않고 이번에 닫은 구간의 게시를 부른다(ADR-0459 결정 4). NONE은 표시가 이미 있던 것이다
+        if (c === 'OK' || c === 'NONE') {
+          if (closeLobby) this.#startPublish(eventId, 'lobby', gen, plan);
+          if (closeBatch) this.#startPublish(eventId, 1, gen, plan);
+        }
       }
       // 장애 전환 뒤 새 진입이 오지 않으면(조용한 회차) RB-05가 돌지 않아, 잃은 번호를 든 대기자는 카운터가 그 번호에 닿지 못해 차례가 오지 않는다.
       // 그래서 리더가 회차마다 1초에 한 번 RB-05를 부른다(세대 키가 같으면 Lua가 바로 끝난다, 명세 rb05의 공정성, ADR-0184)
@@ -394,9 +403,9 @@ export class AdmissionLeader {
       if (arrival.kind === 'OK') this.metrics?.arrival(arrival.slots, arrival.returned);
       // 묶음이 닫혔고 게시 전이거나 다시 쓰기 표시가 있으면 게시를 부른다(비콘이 아직이면 다음 주기에 다시). 큰 묶음의 게시는 몇 초 걸리므로
       // 뒤에서 돌려 다른 회차의 전진을 막지 않는다. 게시는 세대를 확인하지 않으므로 지금도 같은 세대의 리더일 때만 시작한다
-      if (plan.openBatch && r.batchMarked === 1 && (r.batchPublished === 0 || r.repair === 1)) this.#startPublish(eventId, 1, gen);
+      if (plan.openBatch && r.batchMarked === 1 && (r.batchPublished === 0 || r.repair === 1)) this.#startPublish(eventId, 1, gen, plan);
       // 로비 결과도 같은 조건으로 게시한다(HOT-040, ADR-0231 결정 9). 구간마다 따로 돌아 로비 셔플이 묶음 게시를 막지 않는다
-      if (plan.lobbyShuffle && r.lobbyMarked === 1 && (r.lobbyPublished === 0 || r.lobbyRepair === 1)) this.#startPublish(eventId, 'lobby', gen);
+      if (plan.lobbyShuffle && r.lobbyMarked === 1 && (r.lobbyPublished === 0 || r.lobbyRepair === 1)) this.#startPublish(eventId, 'lobby', gen, plan);
       // 오픈 60분이 지나면 게시한 구간의 시드를 공개한다(POL-005, ADR-0232 결정 7). 게시 여부는 공개하는 쪽이 본다
       if (now >= plan.opensAtMs + SEED_REVEAL_AFTER_MS) this.#startReveal(eventId, plan, gen, keepUntilMs, now);
     } catch (err) {
@@ -494,13 +503,13 @@ export class AdmissionLeader {
     }
   }
 
-  #startPublish(eventId: string, group: 'lobby' | number, gen: number): void {
+  #startPublish(eventId: string, group: 'lobby' | number, gen: number, plan: EventPlan): void {
     const key = `${eventId}:${group}`;
     if (this.#stopped.has(key) || this.#publishing.has(key)) return;
     if (this.elector.generation() !== gen || this.#fencedGen === gen) return;
     // 오류 뒤에는 잠깐 쉰다(객체 저장소가 멈췄을 때 사람별 결과를 200ms마다 다시 쓰지 않게, ADR-0232 결정 12)
     if ((this.#publishRetryAt.get(key) ?? Number.NEGATIVE_INFINITY) > this.clock.now()) return;
-    this.#publishing.set(key, this.#publish(eventId, group).finally(() => this.#publishing.delete(key)));
+    this.#publishing.set(key, this.#publish(eventId, group, fixAtOf(plan, group)).finally(() => this.#publishing.delete(key)));
   }
 
   /** 시드 공개는 큰 값을 다루지 않지만 KMS를 부를 수 있어 뒤에서 돌린다. 공개가 실패해도 다음 때 다시 한다 */
@@ -524,7 +533,8 @@ export class AdmissionLeader {
     }
   }
 
-  async #publish(eventId: string, group: 'lobby' | number): Promise<void> {
+  /** fixAtMs: 이 구간의 목록을 고정한 시각(로비는 오픈, 묶음은 구간 끝) */
+  async #publish(eventId: string, group: 'lobby' | number, fixAtMs: number): Promise<void> {
     try {
       const r = await this.publish.run({ eventId, group });
       // 멈춘 구간은 매 주기 다시 부르지 않는다(RB-35로 풀리는 것만 드물게 본다)
@@ -546,8 +556,12 @@ export class AdmissionLeader {
         return;
       }
       this.metrics?.publish('ERROR');
-      this.#publishRetryAt.set(`${eventId}:${group}`, this.clock.now() + PUBLISH_RETRY_MS);
-      this.#logError(`${eventId}:publish`, this.clock.now(), err, 'admission-ctrl 리더: 묶음 게시 실패(2초 뒤에 다시)');
+      const now = this.clock.now();
+      const undisclosed = err instanceof RootNotDisclosedError;
+      const retryMs = undisclosed && now < fixAtMs + ROOT_RETRY_WINDOW_MS ? ROOT_RETRY_MS : PUBLISH_RETRY_MS;
+      this.#publishRetryAt.set(`${eventId}:${group}`, now + retryMs);
+      // 감싼 오류는 원래 까닭을 남긴다(로그는 cause를 적지 않는다)
+      this.#logError(`${eventId}:publish`, now, undisclosed ? err.cause : err, `admission-ctrl 리더: 묶음 게시 실패(${undisclosed ? '루트 공시 전, ' : ''}${retryMs / 1000}초 뒤에 다시)`);
     }
   }
 

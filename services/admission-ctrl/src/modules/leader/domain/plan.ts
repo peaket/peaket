@@ -84,6 +84,10 @@ export const RB05_CONFIRM_WAIT_MS = 500;
 
 /** 게시가 오류로 끝난 뒤 다시 부르는 간격 2초 [가정](ADR-0232 결정 12) */
 export const PUBLISH_RETRY_MS = 2_000;
+/** 루트가 공시됐다고 확인하기 전의 실패를 다시 부르는 간격 0.2초 [가정](ADR-0459 결정 4). 라운드까지 3초뿐이라 2초를 쉬면 공시가 늦는다 */
+export const ROOT_RETRY_MS = 200;
+/** 위 간격을 쓰는 동안: 목록 고정 뒤 6초. 공시 라운드는 늦어도 6초 안에 나오므로(여유 3초 + 주기 3초) 그 뒤에는 서두를 까닭이 없다 */
+export const ROOT_RETRY_WINDOW_MS = 6_000;
 /** 멈춘 구간을 다시 보는 간격 5초 [가정]. RB-35로 풀리면 그때 이어서 게시한다 */
 export const STOPPED_RECHECK_MS = 5_000;
 /** 시드 공개를 보는 간격 5초 [가정](ADR-0232 결정 7) */

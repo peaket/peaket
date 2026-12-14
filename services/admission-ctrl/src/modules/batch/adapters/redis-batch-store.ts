@@ -4,8 +4,8 @@
 // 회차 ID는 부르는 쪽(리더)이 [A-Za-z0-9_-] 1~64자만 넘긴다(해시 태그를 깨지 않게).
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { type HotRedis, isRedisUnavailable, redisScript } from '@peaket/platform';
-import type { BatchEntry, BatchSchedule, BatchStore, BeaconStopReason, ClosedBatch, EarlyRoot, EmergencyMark, PublishedBatch, RecommitMark, ShuffleGroup, ShuffleRecord, ShuffleRecords } from '../domain/ports.js';
+import { type HotRedis, isRedisUnavailable, type RedisScript, redisScript } from '@peaket/platform';
+import { type BatchEntry, type BatchSchedule, type BatchStore, type BeaconStopReason, type ClosedBatch, type EarlyRoot, type EmergencyMark, HASH_BYTES, type MemberBytes, type PublishedBatch, type RecommitMark, type ShuffleGroup, type ShuffleRecord, type ShuffleRecords } from '../domain/ports.js';
 import { removedAtPublish } from '../domain/verify-state.js';
 
 export const ADMISSION_REDIS = Symbol('admission.QueueRedis');
@@ -43,10 +43,24 @@ const resultKey = (g: ShuffleGroup, h: string): string => (g === 'lobby' ? keys.
 const CHUNK = 1_000;
 /** 참가자 읽기 한 번의 SSCAN COUNT. SMEMBERS 한 번에 100만 개를 받으면 회차 샤드가 그동안 다른 명령을 못 받는다 */
 const SCAN_COUNT = 1_000;
+/** 루트 공시까지의 호출(참가자 이어 읽기·루트 공시) 한 번의 마감과, 실패한 그 호출만 다시 부르는 횟수 [가정](ADR-0459 결정 2). 라운드까지 3초뿐이라 쉬지 않고 다시 부른다 */
+const ROOT_CALL_DEADLINE_MS = 500;
+const ROOT_CALL_ATTEMPTS = 3;
+/** 16진 해시 하나의 글자 수 */
+const HASH_HEX = HASH_BYTES * 2;
 /** 결과 쓰기 덩어리가 잠시 안 될 때 다시 보내는 횟수와 간격 [가정] */
 const WRITE_ATTEMPTS = 3;
 const WRITE_RETRY_MS = 200;
 
+// 참가자 이어 읽기: SSCAN 한 번의 해시를 글 하나로 이어 준다. 원소마다 답을 나누지 않아 10만 명도 왕복 100번에 끝난다.
+// 길이가 다른 원소는 이어 붙이면 이웃과 섞이므로 여기서 거절한다. 집합 크기는 같은 노드·같은 때의 값이라 덜 읽었는지 견줄 수 있다(ADR-0459 결정 2)
+const READ_MEMBERS = redisScript(`
+local page = redis.call('SSCAN', KEYS[1], ARGV[1], 'COUNT', ARGV[2])
+for _, h in ipairs(page[2]) do
+  if #h ~= ${HASH_HEX} then return redis.error_reply('MEMBERHASH') end
+end
+return {page[1], #page[2], table.concat(page[2]), redis.call('SCARD', KEYS[1])}
+`);
 // 게시 전 복제 확인: 묶음 표시가 읽은 값과 같을 때만 확인 시각을 쓴다(장애 전환 중 표시가 없는 다른 노드를 '복제됨'으로 보지 않게)
 const MARK_WAIT = redisScript(`
 if redis.call('HGET', KEYS[1], ARGV[2]) ~= ARGV[1] then return 0 end
@@ -93,6 +107,23 @@ if redis.call('HGET', KEYS[1], ARGV[1]) == ARGV[2] then redis.call('HDEL', KEYS[
 return 0
 `);
 const str = (v: unknown): string | null => (v === null || v === undefined ? null : Buffer.isBuffer(v) ? v.toString('utf8') : String(v));
+
+/** 이어 읽기 한 쪽의 답 */
+interface MemberPage {
+  next: string;
+  hashes: Buffer;
+  size: number;
+}
+function memberPageOf(raw: unknown): MemberPage {
+  const [next, count, hex, size] = (raw as unknown[]).map(str);
+  if (!next || !/^\d{1,20}$/.test(next)) throw new Error(`참가자 이어 읽기의 커서가 숫자가 아니다: ${next}`);
+  // 크기를 모르면 덜 읽었는지 알 수 없다
+  if (!size || !/^\d{1,16}$/.test(size)) throw new Error(`참가자 이어 읽기의 집합 크기가 숫자가 아니다: ${size}`);
+  // 풀었다 다시 쓴 글이 같아야 한다: 16진이 아닌 글자는 거기서 잘리고 대문자는 소문자로 바뀐다
+  const hashes = Buffer.from(hex ?? '', 'hex');
+  if (hashes.length !== Number(count) * HASH_BYTES || hashes.toString('hex') !== hex) throw new Error(`모양이 틀린 참가자 해시가 있다(원소 ${count}개, 글자 ${hex?.length ?? 0}개)`);
+  return { next, hashes, size: Number(size) };
+}
 
 @Injectable()
 export class RedisBatchStore implements BatchStore {
@@ -147,6 +178,30 @@ export class RedisBatchStore implements BatchStore {
     return [...seen];
   }
 
+  async memberBytes(eventId: string, batchNo: ShuffleGroup): Promise<MemberBytes> {
+    const pages: Buffer[] = [];
+    let page: MemberPage;
+    let cursor = '0';
+    do {
+      page = memberPageOf(await this.#rootCall(READ_MEMBERS, [membersKey(eventId, batchNo)], [cursor, String(SCAN_COUNT)]));
+      pages.push(page.hashes);
+      cursor = page.next;
+    } while (cursor !== '0');
+    // 크기는 마지막 쪽의 값이다: 읽는 사이 노드가 바뀌었으면 다 읽은 때의 노드와 견주어야 한다
+    return { packed: new Uint8Array(Buffer.concat(pages)), size: page.size };
+  }
+
+  /** 루트 공시까지의 Lua 호출. 실패하면 같은 인자로 쉬지 않고 다시 부르므로 두 번 실행돼도 같은 스크립트만 쓴다 */
+  async #rootCall(script: RedisScript, k: string[], args: string[]): Promise<unknown> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.redis.evalScript(script, k, args, { deadlineMs: ROOT_CALL_DEADLINE_MS });
+      } catch (err) {
+        if (!isRedisUnavailable(err) || attempt >= ROOT_CALL_ATTEMPTS) throw err;
+      }
+    }
+  }
+
   async published(eventId: string, batchNo: ShuffleGroup): Promise<PublishedBatch | null> {
     const k = keys.batchDone(eventId);
     const [at, root, repair] = ((await this.redis.command(['HMGET', k, `pub:${batchNo}`, `root:${batchNo}`, `repair:${batchNo}`], { key: k })) as unknown[]).map(str);
@@ -188,7 +243,8 @@ export class RedisBatchStore implements BatchStore {
   }
 
   async markRoot(eventId: string, batchNo: ShuffleGroup, root: string, expireAtMs: number): Promise<EarlyRoot> {
-    const r = (await this.redis.evalScript(MARK_ROOT, [keys.batchDone(eventId)], [`root:${batchNo}`, root, `rootAt:${batchNo}`, String(expireAtMs)])) as unknown[];
+    // 답만 잃은 호출도 다시 부른다: 비어 있을 때만 쓰므로 먼저 쓴 값과 시각이 돌아온다
+    const r = (await this.#rootCall(MARK_ROOT, [keys.batchDone(eventId)], [`root:${batchNo}`, root, `rootAt:${batchNo}`, String(expireAtMs)])) as unknown[];
     return { root: str(r[0])!, atMs: Number(str(r[1])) };
   }
 
