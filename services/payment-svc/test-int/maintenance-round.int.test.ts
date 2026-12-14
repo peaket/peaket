@@ -3,7 +3,7 @@
 // 릴레이 프로세스 띄우기만 대역으로 바꿔 넘긴 정비 일을 받는다. 정비 일과 DB는 진짜다.
 import { createDatabase, type Database, fakeClock, MaintenanceRunner, maintenanceMetrics, type MaintenanceMetrics, type MaintenanceTask, type OutboxRelayProcess, PlatformMetrics, startOutboxRelayProcess } from '@peaket/platform';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { recorded } from '../../../packages/platform/test-int/maintenance-round.js';
+import { recorded, tablePrivileges } from '../../../packages/platform/test-int/maintenance-round.js';
 import { serviceStage, type ServiceStage } from '../../../packages/platform/test-int/partition-service-stage.js';
 import { expectedLogins, kst, loginFacts, sqlstate } from '../../../packages/platform/test-int/partition-stage.js';
 import { migratePayment } from '../scripts/migrate.mjs';
@@ -52,3 +52,7 @@ test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ④ payment: 릴레이가 넘긴 정비 �
   expect((await s.owner.query<{ k: string }>('select dedup_key as k from webhook_receipt')).rows).toEqual([{ k: 'fmt-kept' }]);
   expect(await sqlstate(s.maintenance, 'select payment_id from webhook_receipt')).toBe('42501');
 }, 60_000);
+
+test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ④ payment: 정비 로그인이 webhook_receipt에 가진 권한은 정비 일이 쓰는 칸뿐이다(모든 칸의 읽기·넣기·고치기와 지우기를 견준다)', async () => {
+  expect(await tablePrivileges(s.admin, s.logins.maintenance.user, 'webhook_receipt')).toEqual({ select: ['dedup_key', 'pg', 'received_at'], insert: [], update: [], delete: true, truncate: false });
+});

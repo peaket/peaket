@@ -216,6 +216,15 @@ identity 줄은 `identityRelayMaintenanceTasks`가 없어 ②가 '구현 없음'
 
 임시 고침·임시 마이그레이션·틀린 구현은 모두 지웠다.
 
+**시험 리뷰 RV-01·RV-02 반영**(2026-12-15, 시험 담당. 둘 다 받아들였다)
+
+| 지적 | 고친 것 | 넣어 본 틀린 구현(모두 그 시험만 실패) |
+| --- | --- | --- |
+| RV-01 | `maintenance-round.ts`의 `tablePrivileges`가 정비 로그인의 권한을 DB에서 읽은 모든 칸의 `SELECT`·`INSERT`·`UPDATE`와 표의 `DELETE`·`TRUNCATE`로 돌려준다. 표마다 시험 하나가 §3.1과 이미 있던 권한을 더한 값과 정확히 견준다(①③④ 하나씩, ⑤ 셋) | ops 경보 기록 `UPDATE` 표 전체, `order_event` `SELECT` 전체, `purchase_order` 금액 읽기와 상태 `UPDATE`, `webhook_receipt` `UPDATE`, `stat_snapshot` `SELECT` 전체(purchase)·`UPDATE`(core) |
+| RV-02 | ②에 만 14세 미만으로 정리를 시작하고 사흘 지난 계정과 본인확인 행을 하나 뒀다. 계정이 `DELETED`이고 개인정보 칸이 비며, 본인확인 행은 없어지고 처리 기록만 보존 표에 남는다 | `withdrawal-finish`가 본인확인 지우기를 부르지 않음 |
+
+`test-int/maintenance-round.int.test.ts`를 다시 센 결과: 지금은 core 3/3, identity 1/2, ops 2/2, payment 2/2, purchase 4/4가 실패하고(ticket은 바꾸지 않아 1/1 그대로), 임시 고침에서는 모두 통과한다. 앞에서 확인한 다른 틀린 구현은 되풀이하지 않았다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -272,3 +281,4 @@ identity 줄은 `identityRelayMaintenanceTasks`가 없어 ②가 '구현 없음'
 | plan | fix-maintenance-tasks-plan | claude-opus-5-5 | 2026-12-14T19:38:40+09:00 | 2026-12-14T20:14:20+09:00 |
 | test | fix-maintenance-tasks-test | claude-opus-5-5 | 2026-12-14T20:17:00+09:00 | 2026-12-14T23:58:10+09:00 |
 | review | fix-maintenance-tasks-review | claude-opus-5-5 | 2026-12-14T23:59:00+09:00 | 2026-12-15T00:01:04+09:00 |
+| test | fix-maintenance-tasks-test | claude-opus-5-5 | 2026-12-15T00:02:31+09:00 | 2026-12-15T00:15:36+09:00 |
