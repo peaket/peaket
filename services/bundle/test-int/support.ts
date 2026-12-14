@@ -78,7 +78,18 @@ export async function startPostgres(): Promise<Postgres> {
   };
 }
 
+const given = new Set<number>();
+/** 빈 포트 하나. 닫은 번호를 운영체제가 다시 줄 수 있어(11개를 고르면 100번에 한 번꼴로 겹쳤다) 이 프로세스에서 준 번호는 다시 주지 않는다 */
 export async function freePort(): Promise<number> {
+  for (;;) {
+    const port = await pickPort();
+    if (given.has(port)) continue;
+    given.add(port);
+    return port;
+  }
+}
+
+async function pickPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const s = createServer();
     s.once('error', reject);
