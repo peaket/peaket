@@ -321,7 +321,67 @@ python tools/doc-check/check_all.py && node tools/ci/roles-check.mjs
 
 ## 실패 확인
 
-시험 담당이 채운다. 지금 코드에서 §4의 새 시험이 어떤 단언으로 실패하는지 시험 번호마다 적는다(가져오기 실패가 아니라 동작 차이로 실패하는 시험과, 새 파일이 없어 실패하는 시험을 나눈다).
+시험 담당(2026-12-14). 기준 트리는 계획 커밋 `9a372ab79`이고 제품 코드는 바꾸지 않았다.
+
+**전제 확인**: payment는 첫 만료의 날짜·판매자 목록을 묶음 행에 남기고 다시 부르면 그 값을 준다. `Settlements.expireBatch`(`settlements.ts` 1747~1748·1776·1779~1782줄)와 `expirePayoutBatchAtomically`(`drizzle-settlement-store.ts` 1031~1065줄)로 확인했고, 두 칸을 쓰는 다른 문장은 없다. 그래서 첫 답을 주는 데에는 payment를 바꿀 것이 없다. 아래 '계획에 없던 것' 1·2는 따로 본다.
+
+**기준 트리에서 돌린 것**
+
+| 명령 | 결과 |
+| --- | --- |
+| `pnpm --filter @peaket/ops-svc exec vitest run test/payout-expiry- test/migration-0065` | 새 시험 94개 가운데 90개 실패, 4개 통과. 함께 돈 이미 있는 시험 23개는 통과 |
+| `node --test --test-name-pattern="경보 파일\|런북" deploy/platform/observability/test/payout-expiry.test.mjs` | 2개 모두 실패(경보 파일 없음, RB-19에 단계 없음) |
+| `pnpm --filter @peaket/ops-svc typecheck` | 오류 셋. 모두 구현이 없어서다: `PayoutApprovalStore.expiry`, `.wasReleased`, `PromPayoutExpirySignals` |
+
+| 시험 | 실패 까닭 |
+| --- | --- |
+| U-01 첫째·U-03·U-05 답이 모름 14개·U-15·U-18 둘 | 동작: 다음 바퀴가 다시 묻지 않거나, 다시 물어도 첫 만료가 아니라며 알리지 않는다 |
+| U-05b 승인 상태 여섯 | 동작: 다시 묻지 않아 실패 0 |
+| U-06 14개 | 동작: 날짜·목록이 틀린 200을 만료로 센다. 본문이 null이거나 목록이 글자면 승인 갈래가 바퀴 전체를 멈춘다 |
+| U-07 | 동작: 다른 ops가 만료한 뒤의 답을 실패로 센다(갈고리 안의 원장 읽기도 없음) |
+| U-08 둘·U-09 둘·U-10 덜 보낸 묶음·U-17 셋 | 동작: 실패한 알림·경보를 다시 보내지 않는다 |
+| U-18 목록 쿼리 | 동작: 실제 어댑터가 상태를 쿼리에 싣지 않는다(아래 1) |
+| U-20 main.ts, U-21 셋 | 파일·등록 없음 |
+| U-01 둘째·U-02 둘·U-04·U-05 거절·U-05 승인 행·U-05b 둘·U-08 실패 이름·U-10 모르던 묶음·U-11~U-14·U-16 셋·F5·F8·F10, U-19 14개, U-20 셋 | 바탕 없음: 저장소에 원장 칸이 없다는 전용 단언으로 실패한다. 동작 실패로 세지 않고 아래 틀린 구현으로 실패를 봤다 |
+
+기준 트리에서 통과하는 넷: U-06 승인 갈래의 `status` 둘(S1a 때 생긴 동작, `out.status` 검사를 빼면 실패한다), U-10 처음 만료(잡기를 조건 없이 하면 실패한다), U-19 사례 수 확인(0개 실행 막기).
+
+**틀린 구현**: 계획대로 만든 임시 구현에서 새 단위 시험과 이미 있는 만료·승인 시험이 모두 통과하는 것을 본 뒤, 한 번에 하나씩 틀리게 바꿔 돌렸다. 임시 구현은 지웠다(커밋에 없다).
+
+| 틀린 구현 | 실패 수 | 잡은 시험 |
+| --- | --- | --- |
+| 부른 뒤에 시도를 적는다 | 4 | U-01 U-07 U-16 |
+| 재시도에서도 `firstExpiry: false`면 알리지 않는다 | 30 | U-01 U-03~U-06 U-10 U-15 U-18 F5 |
+| `firstExpiry: false`를 늘 무시한다 | 4 | U-07 U-15, S1c IR-01 |
+| 던지면 만료로 센다 / 4xx를 모두 거절로 본다 | 33 / 15 | U-01 U-02 U-05 U-05b U-14 U-18 / U-05 U-05b |
+| 404를 늘 모름 / 늘 거절 / 다른 묶음의 반려도 증거로 | 2 / 7 / 7 | U-05b / U-05 U-05b / U-05b U-19 |
+| 알림·경보 전에 적는다 / 잡기 전에 끝을 적는다 | 5·3 / 14 | U-08~U-10 F8 / U-08~U-11 U-13 U-17 |
+| 실패 뒤 모두에게 다시 / 경보도 다시 | 9 / 5 | U-08~U-10 U-17 F8 F10 |
+| 잡기를 조건 없이 / 2분 경계를 `>=`로 | 7 / 2 | U-10 U-11 U-19 / U-11 U-19 |
+| 승인 저장이 실패해도 알린다 | 2 | U-12, S1b |
+| 남은 시도를 목록 뒤 같은 `try`에서 본다 | 42 | U-03 외 |
+| 다시 계산한 날짜를 쓴다 | 5 | U-01 U-18 F5, S1b |
+| 다시 부를 때 `requested_at`을 새로 쓴다 | 5 | U-01 U-02 U-19 U-20 |
+| 남은 시도의 기한을 안 본다 / 정각을 뺀다 | 1 / 91 | U-04 / U-04 외 |
+| 모양을 `status`만 본다 / 포트가 없어도 적는다 | 9 / 2 | U-06 / U-17 |
+| 나중에 생긴 승인 ID를 채우지 않는다 / 거절 뒤 시도를 잇는다 | 2 / 2 | U-14 U-19 / U-07 U-19 |
+| 끝을 수로만 센다 / 덜 보냄 나이를 `requested_at`으로 / 읽기 실패 때 0 | 1 / 2 / 1 | U-19 / U-19 U-20 / U-20 |
+| 목록의 상태 필터를 쿼리에 싣지 않는다(지금 코드) | 3 | U-18 |
+| 경보 기준 `>=`, `by (state)` 빠짐, sev2, `for` 5분 | 1씩 | U-22 경보 파일 |
+
+'원장을 메모리로 조립한다'는 I-01·I-06이 잡는 자리라 아직 보지 못했다.
+
+**회귀**: 새 파일을 넣기 전 ops-svc 2,177개·payment-svc 3,752개가 모두 통과했다. 넣은 뒤 ops-svc 전체에서 실패는 새 시험 90개뿐이다(다른 검사와 겹쳐 준비 시간 10초를 넘긴 두 파일 42개는 따로 돌려 통과). 뿌리 린트와 문서 점검은 통과했다.
+
+**미실행(Docker 꺼짐)**: I-01~I-06(28개), E-01·E-02, U-22의 promtool 셋. 통합 시험은 타입 검사만 했다. E-01·E-02는 같은 글을 메모리 저장소로 바꾼 임시 사본으로 실제 payment HTTP 모듈·대리 서버·10초 초과까지 돌려 통과를 봤고, 재시도 알림을 빼면 E-01이, 어댑터를 고치지 않으면 둘 다 실패했다. 실제 PostgreSQL에서는 실행한 적이 없다.
+
+**시험이 정한 이름**(계획에 없어 시험이 먼저 정했다. 자리는 `services/ops-svc/test/payout-expiry-unknown-support.ts` `PlannedLedger`·`PlannedAttempt`): 시각 칸은 `…AtMs`(`notifyClaimedUntilMs` 포함) 숫자, 없는 값은 `null`, `backlog()`는 `{ unconfirmed, undelivered }`마다 `{ count, oldestAtMs }`, 지표 클래스는 `payouts/index.ts`의 `PromPayoutExpirySignals(source, { now, onError })`와 `register(registry)`.
+
+**계획에 없던 것**(계획 담당이 정한다)
+
+1. **구현 파일이 하나 빠졌다**: `HttpPayoutPaymentClient.listBatches`(`payment-http.ts` 40~41줄)가 필터를 `query`가 아니라 `params`(경로 값)로 넘겨 URL에 실리지 않는다. 실제 payment는 모든 상태의 최근 100묶음을 주므로, 지난 묶음이 바퀴마다 다시 만료 요청을 받고 J-T44 ① '세 번째 바퀴는 아무것도 하지 않는다'가 깨진다. 새 원장에서는 이미 알린 옛 묶음이 응답을 한 번만 잃어도 다시 알림 대상이 되고, 끝난 묶음마다 행이 생긴다. §2.1에 이 파일을 더해야 하고 U-18·E-01·E-02가 잡는다. 같은 잘못이 `listStatements`(116~117줄)에도 있다.
+2. **D-07의 증거에 틈이 있다**: payment `releasePayoutBatch`(`drizzle-settlement-store.ts` 969~981줄)는 상태를 잠그지 않고 읽은 뒤 ID만으로 지운다. 만료와 반려가 겹치면 `EXPIRED`가 된 묶음이 감사와 함께 지워지고(`ON DELETE CASCADE`), ops는 404와 `REJECTED`를 보고 거절로 닫아 알림이 빠진다. 좁은 경합이고 payment를 고쳐야 닫히므로 이 묶음의 시험에는 넣지 않았다.
+3. 단계 2의 `listOpen`이 실패했을 때 단계 3을 계속하는지 적혀 있지 않다. 시험하지 않았다.
 
 계획 담당이 코드로 확인한 실패: `payout-approvals.ts` `expireDue`의 PREPARED 갈래는 `expireBatch`가 던지면 `failed += 1; continue`이고, 다음 바퀴의 `listBatches({ status: ['PREPARED'] })`에는 `EXPIRED`가 된 묶음이 없다. U-01의 둘째 바퀴가 `{ expired: 0, failed: 0 }`·알림 0으로 실패해야 한다. 갈래 A의 발송 실패(U-08)와 저장 뒤 멈춤(U-13)도 지금은 다시 보내지 않는다.
 
@@ -330,3 +390,4 @@ python tools/doc-check/check_all.py && node tools/ci/roles-check.mjs
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-ir02-impl-plan | claude-opus-5-5 | 2026-12-14T10:12+09:00 | 2026-12-14T10:33+09:00 |
+| test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T10:38+09:00 | 2026-12-14T11:36+09:00 |
