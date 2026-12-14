@@ -109,6 +109,11 @@ export interface StatementTransition {
     offsetAmount?: number;
     unbatched?: boolean;
     payoutBatchId?: string;
+    /**
+     * 그 정산서에 살아 있는 지급 건(FAILED·CANCELED가 아님)이 어느 묶음에도 없다. 있으면 쓰기 전체를 되돌린다(ADR-0466 결정 4).
+     * 같은 쓰기의 payoutUpdates가 먼저 닫은 것은 세지 않는다
+     */
+    noLivePayout?: true;
   };
   /**
    * 조건이 맞지 않아도 함께 쓰는 다른 행을 되돌리지 않고 이 전이만 건너뛴다(감사·사건도 쓰지 않는다). 결제사가 이미 접수한 지급 ID처럼
@@ -221,12 +226,37 @@ export interface PayoutRetrySpec {
   at: Date;
 }
 
+/** 지급 건을 적는 길(ADR-0466 결정 1). 결제사를 부르기 전에 한 트랜잭션에 적는다 */
+export interface StartPayoutsInput {
+  batchId: string;
+  /** 실행이 읽은 묶음 합계 */
+  expectTotal: number;
+  /** 토스: 이 실행이 죽으면 전송 일꾼이 같은 키로 이어 보낼 시각 */
+  nextSubmitAt?: Date;
+  /** 정산서마다 1부터 센 새 지급 건 */
+  payouts: readonly PayoutRecord[];
+  /** 실행이 읽은 정산서와 지급액 */
+  statements: readonly { statementId: string; payoutAmount: number }[];
+}
+
+/** payouts는 그 묶음의 지급 건 전부다. BATCH: 묶음이 승인 상태가 아니거나 합계가 다름, STATEMENT: 정산서가 빠졌거나 달라짐. 실패면 아무것도 쓰지 않았다 */
+export type StartPayoutsResult = { ok: true; payouts: readonly PayoutRecord[] } | { ok: false; reason: 'BATCH' | 'STATEMENT' };
+
+/** 빠지거나 다른 묶음에 있는 정산서의 살아 있는 지급 건(ADR-0466 결정 6) */
+export interface PayoutOverlap {
+  payout: PayoutRecord;
+  pg: Pg;
+  pgStore: PgStore;
+}
+
 /** 지급 건·정산서·묶음·CS 건 요청을 한 트랜잭션에 쓰는 묶음(ADR-0369 결정 6·7·8·10). 하나라도 조건이 맞지 않으면 아무것도 쓰지 않는다 */
 export interface PayoutWrite {
   /** 지급 건 조건부 갱신. from이 있으면 지금 상태가 그 안일 때만이고 0행이면 쓰기 전체가 실패한다 */
   payoutUpdates?: readonly {
     payoutId: string;
     from?: readonly PayoutStatus[];
+    /** unsent: 보내는 중(REQUESTED이고 결제사 지급 ID가 빔)일 때만. updatedAt: 읽은 시각 그대로일 때만(ADR-0466 결정 2) */
+    expect?: { unsent?: true; updatedAt?: Date };
     set: {
       pgPayoutId?: string | null;
       status?: PayoutStatus;
@@ -529,8 +559,9 @@ export interface SettlementStore {
   /**
    * 반려·취소한 배치를 풀어 정산서를 CONFIRMED로 되돌리고 같은 지급일의 새 배치를 가능하게 한다(CONS-V02).
    * 묶음 행을 먼저 잠그고 상태와 지급 건을 다시 본다. 승인 대기·승인이고 지급 건이 없을 때만 풀고, 아니면 아무것도 바꾸지 않고 false다(ADR-0452 결정 7).
+   * closed를 주면 지급 건이 모두 그 안에 있고 아직 보내는 중이며 읽은 시각 그대로일 때만 지급 건까지 지운다(포트원에 없다고 확인한 것, ADR-0466 결정 3).
    */
-  releasePayoutBatch(batchId: string): Promise<boolean>;
+  releasePayoutBatch(batchId: string, closed?: readonly { payoutId: string; updatedAt: Date }[]): Promise<boolean>;
   /** 승인 상태 저장과 감사 행을 한 트랜잭션에 쓴다. 다른 요청이 먼저 승인했으면 false(버전 조건부). */
   approvePayoutBatchAtomically(batch: PayoutBatchRecord, audit: PayoutBatchAuditRecord): Promise<boolean>;
   /** 15시 만료: 묶음을 EXPIRED로, 묶인 정산서 결속을 풀고, 감사·OUTBOX 사건을 한 트랜잭션에 쓴다(F-06-3). */
@@ -549,8 +580,23 @@ export interface SettlementStore {
   listStatementsByBatch(batchId: string): Promise<StatementRecord[]>;
   /** 이의 기간이 끝난 NOTIFIED 정산서(자동 확정 대상, M1-F3). */
   listDueConfirmation(now: Date, limit: number): Promise<StatementRecord[]>;
+  /** 조건 없이 넣는다. 시험 자료를 맞출 때만 쓴다. 실행은 startPayouts로만 적는다 */
   insertPayouts(records: readonly PayoutRecord[]): Promise<void>;
+  /**
+   * 실행이 지급 건을 적는다: 묶음을 잠그고(승인됨·합계 그대로) → 지급 건이 없는 정산서를 ID 차례로 잠그고(CONFIRMED·그 묶음·지급액 그대로) → 넣는다.
+   * 이미 지급 건이 있는 정산서의 새 지급 건은 버린다(다시 실행·겹친 실행). 잠금 차례는 docs/data.md §5, ADR-0466 결정 1
+   */
+  startPayouts(input: StartPayoutsInput): Promise<StartPayoutsResult>;
   listPayouts(batchId: string): Promise<PayoutRecord[]>;
+  /** 그 정산서의 지급 건(모든 묶음, 순번 차례) */
+  listStatementPayouts(statementId: string): Promise<PayoutRecord[]>;
+  /**
+   * since 뒤에 만든 살아 있는 지급 건 가운데 정산서가 HELD·SUPERSEDED·CARRIED_OVER이거나 다른 묶음에 있는 것(오래된 차례).
+   * 이미 알린 것은 다시 취소해 볼 REQUESTED만 돌려준다
+   */
+  listPayoutOverlaps(since: Date, limit: number): Promise<PayoutOverlap[]>;
+  /** createdBefore까지 만든, 답을 모르는(REQUESTED·결제사 지급 ID 빔) 포트원 지급 건(오래된 차례) */
+  listUnansweredPortonePayouts(createdBefore: Date, limit: number): Promise<PayoutRecord[]>;
   findPayout(payoutId: string): Promise<PayoutRecord | undefined>;
   savePayout(record: PayoutRecord): Promise<void>;
   findKyc(promoterId: string): Promise<KycRecord | undefined>;
