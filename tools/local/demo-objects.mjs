@@ -486,8 +486,8 @@ export function demoSecrets(o) {
       // 연계정보·pid HMAC 키(local 전용 설정값 키, 운영은 KMS)
       PEAKET_PID_HMAC_KEY: k.pidHmacKey,
       PEAKET_CI_HMAC_KEY: k.ciHmacKey,
-      // Outbox 릴레이(identity-svc-outbox-relay, 데모 값 outboxRelay)가 받는 Outbox·정비 주소. 데모는 표 소유자인 identity_app 하나로 둘 다 쓴다
-      // (합본의 purchase-relay와 같은 꼴). 운영은 릴레이·정비 역할을 따로 받는다(docs/data.md §4의 7번). 브로커 주소는 값 파일의 outboxRelay.env다
+      // Outbox 릴레이(identity-svc-outbox-relay, 데모 값 outboxRelay)가 받는 Outbox·정비 주소. 데모는 표 소유자인 identity_app 하나로 둘 다 쓰고, 릴레이의 정비 일이
+      // 쓰는 서비스 역할 주소는 위의 PEAKET_DATABASE_URL이다(합본의 purchase-relay와 같은 꼴). 운영은 릴레이·정비 역할을 따로 받는다(docs/data.md §4의 7번). 브로커 주소는 값 파일의 outboxRelay.env다
       PEAKET_OUTBOX_DATABASE_URL: urls.identity,
       PEAKET_MAINTENANCE_DATABASE_URL: urls.identity,
     }),

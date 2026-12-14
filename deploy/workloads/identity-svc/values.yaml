@@ -44,8 +44,9 @@ service:
     limits: { memory: 512Mi }
 
 # 세션 종료·기기 한도 사건을 내보내는 Outbox 릴레이. 이 파드가 돌지 않으면 마이그레이션 때 만든 Outbox 일 파티션이 끝난다.
-# DB 역할은 `<서비스>_outbox_relay`(Outbox 읽기·sent_at 고치기)와 정비 역할이다. 주소는 Secret 이름으로만 받는다:
-# PEAKET_OUTBOX_DATABASE_URL·PEAKET_MAINTENANCE_DATABASE_URL·PEAKET_KAFKA_BROKERS는 identity-svc-relay-secrets에서 온다(env에 값을 두지 않는다)
+# DB 역할은 `<서비스>_outbox_relay`(Outbox 읽기·sent_at 고치기), 정비 역할, 서비스 역할(identity의 정비 일: 탈퇴 뒤 정리 등)이다. 주소는 Secret 이름으로만 받는다:
+# PEAKET_OUTBOX_DATABASE_URL·PEAKET_MAINTENANCE_DATABASE_URL·PEAKET_DATABASE_URL·PEAKET_KAFKA_BROKERS는 identity-svc-relay-secrets에서 온다
+# (env에 값을 두지 않는다). 하나라도 없으면 릴레이가 시작하지 않는다
 outboxRelay:
   enabled: true
   replicas: 2
