@@ -28,8 +28,9 @@
 | `contexts.trace` | `trace_id`·`span_id`·`parent_span_id`, `data`(주소가 들 수 있다) | `data`는 예 | 16진 ID 셋만 |
 | `contexts.browser`·`os`·`device` | 이 SDK 설정에서는 채우지 않는다 | 공개 입력이면 예 | `name`·`version`·`family`·`model`·`brand`만, 글 규칙과 100자 |
 | `sdk` | `name`·`version`·`settings`, `packages`·`integrations` | 아니오 | 앞의 셋만. `settings`는 `infer_ip: never` 고정 |
-| `event_id`·`timestamp`·`platform`·`level`·`release`·`environment` | SDK와 우리 설정 | 공개 입력이면 예 | 꼴이 맞을 때만(16진 32자, 수, `javascript`, 정한 단계 이름, `[\w.@+-]` 100자) |
-| `user.id` | 우리 코드의 `accountRef` | 가명 | 그대로(글자 128자, 빈칸·`@`·`/` 없음) |
+| `event_id`·`timestamp`·`platform`·`level` | SDK | 공개 입력이면 예 | 꼴이 맞을 때만(16진 32자, 수, `javascript`, 정한 단계 이름) |
+| `release`·`environment` | 우리 설정 | 공개 입력이면 예 | 정본 §11 '설정값 칸'의 꼴과 목록만(2026-12-14 좁힘) |
+| `user.id` | 우리 코드의 `accountRef` | 공개 입력이면 예 | `[A-Za-z0-9_-]` 22자만(`LogPseudonymizer`가 내는 꼴, 2026-12-14 좁힘) |
 | `debug_meta`(`code_file`에 파일 주소)·`logentry`·`dist`·`modules` | `prepareEvent.js`, `eventbuilder.js` | 예 | 지금처럼 버린다 |
 | 봉투 머리 `event_id`·`sent_at` | SDK. 수집기가 그대로 옮긴다 | 공개 입력이면 예 | 꼴이 맞을 때만. 아니면 `event_id`는 빼고 `sent_at`은 수집기 시각 |
 
@@ -58,10 +59,10 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 | 그 밖의 `http(s)`(바깥 주소, 수집기가 본 화면 주소) | `<출처>/(path)`. 로그인 정보는 출처에 넣지 않는다 |
 | `blob:`·`data:`·확장 프로그램·그 밖·해석 실패 | `app:///(other)` |
 
-- **글 규칙**(`cleanEventText`): 4,096자 [가정]로 자른 뒤 ① 글 속 `스킴://…`을 위 주소 규칙으로(끝의 괄호·마침표는 글로 돌린다) ② `/`로 시작하고 `?`나 `#`이 붙은 상대 주소는 그 뒤를 떼고, 경로에서 `v1` 같은 판 말고 숫자가 든 조각은 `[id]`로 ③ UUID는 `[ID]`, `eyJ…`로 시작하는 세 토막 토큰은 `[REDACTED]` ④ 마지막에 `maskPiiText`. `pii-patterns.json`은 로그 수집기 설정의 원천이라 고치지 않는다.
+- **글 규칙**(`cleanEventText`): 4,096자 [가정]로 자른 뒤 ① 글 속 `스킴://…`을 위 주소 규칙으로(끝의 괄호·마침표는 글로 돌린다) ② 글 첫머리나 빈칸·따옴표·괄호·`=`·`,`·`:` 뒤에 `/`로 시작하는 상대 주소는 쿼리·조각을 떼고, 정적 파일 규칙에 맞지 않으면 경로를 조각마다 본다. 빈 조각, 이미 바꾼 `[이름]`, `v1` 같은 판, 밑줄로 시작하는 짧은 낱말(`_t`), 영문자를 `-`·`_`로 이은 낱말(이은 낱말마다 20자 미만)만 남기고 나머지(숫자, 한글·퍼센트 부호, 긴 글)는 `[id]`로 바꾼다. 끝의 마침표·쌍점·물음표는 글로 돌린다 ③ UUID와 ULID는 `[ID]`, `eyJ…`로 시작하는 세 토막 토큰은 `[REDACTED]` ④ 마지막에 `maskPiiText`. `pii-patterns.json`은 로그 수집기 설정의 원천이라 고치지 않는다.
 - **같은 값**: 두 번 걸어도 결과가 같아야 한다. 브라우저가 만든 것을 수집기가 다시 만들어도 프레임·경로 틀이 바뀌지 않는다.
 - **자리**: 브라우저는 `browserBeforeSend`가 버릴 사건을 가른 뒤 부른다. `safari-web-extension:`도 버리는 출처에 더한다(SDK가 내는 꼴인데 지금 목록에 없다). 수집기는 지울 칸의 값 모으기 → `lockEvent` → `rebuildBrowserEvent` → 모은 값 지우기 차례다. `lockEvent`는 서버 사건도 쓰므로 고치지 않는다(서버 프레임은 우리 파일 경로다).
-- **상한**: 예외 6개·프레임 50개(SDK의 상한과 같다). 공개 입력이 큰 사건을 만들지 못하게 한다.
+- **상한**: 예외 6개·프레임 50개(SDK의 상한과 같다). 넘으면 둘 다 뒤쪽을 남긴다. SDK는 처음 난 원인을 앞에, 잡힌 오류와 오류가 난 줄을 맨 뒤에 둔다. 공개 입력이 큰 사건을 만들지 못하게 한다.
 
 ### 영향
 
@@ -140,6 +141,34 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 5. **계획 확인 필요(낮음)**: 쿼리나 조각이 없는 상대 주소(글 속 `/events/evt-1025`)의 ID는 글 규칙에 없어 남는다(UUID는 `[ID]`가 된다). 정본 §11의 '글 속 주소도 같은 규칙'과 견주어 넣을지 정한다. 시험은 고정하지 않았다.
 6. 진짜 SDK는 처음 쓴 `fetch`를 기억해 `sentry.test.ts`의 `F0112L ③`과 한 파일에 둘 수 없다. ④의 진짜 SDK 시험만 새 파일로 나눴다.
 
+## 계획 확인 필요에 대한 답(2026-12-14, 계획 담당)
+
+위 '계획의 빈칸과 시험이 정한 것'의 번호 그대로다. 4·5는 감독 결정에 따른다.
+
+| 번호 | 답 |
+| --- | --- |
+| 1 `app:///(other)`를 그대로 둠 | 받아들인다. 두 번 걸어도 같아야 한다는 규칙이 이긴다 |
+| 2 이름 칸의 값이 글 규칙에 걸리면 버림 | 받아들인다. 꼴만 보면 전화번호가 나간다 |
+| 3 프레임은 마지막 50개 | 받아들인다. 예외도 뒤쪽 6개로 정했다(위 '상한') |
+| 6 진짜 SDK 시험을 새 파일로 나눔 | 받아들인다. `F0112U ④`의 자리는 `sentry.test.ts`와 `sentry-frame-url.test.ts` 둘이다 |
+| 4 `release`·`environment`·`user.id` | 넣는다. 세 칸 모두 정한 꼴이 이미 있어 정규식과 목록이면 된다. `LogPseudonymizer`는 늘 22자를 낸다(`packages/platform/src/pseudonym.ts`). 시험 자료의 `acct_ref_22`는 실제 꼴이 아니므로 바꾼다 |
+| 5 쿼리 없는 상대 주소의 ID | 넣는다. 조각에서 ID를 찾아 지우는 대신 고정 낱말만 남긴다. 처음 보는 ID 꼴도 막기 위해서다 |
+
+받아들이는 손해: 글 속 정규식(`/ab+c/`)이 `/[id]/`로 바뀐다. 영문 낱말로만 된 ID(`/events/lumen-special`)는 남는다(정본 §11 '남는 한계').
+
+**시험 담당이 더하거나 고칠 것**(아래 값은 규칙 시제품으로 돌려 확인했다)
+
+| 자리 | 단언 |
+| --- | --- |
+| `F0112U ②` 글 표(브라우저·수집기 같은 값) | `이동 실패 /events/evt-lumen-1025` → `이동 실패 /events/[id]` · `/my/tickets/01JF8Z7Q9X3K5M2N4P6R8T0V1W/reissue` → `/my/tickets/[id]/reissue` · `/orders/1` → `/orders/[id]` · `/search/아이유`와 그 퍼센트 부호 꼴 → `/search/[id]` · `/x/AbCdEfGhIjKlMnOpQrStUvWx` → `/x/[id]` · `'/events/evt-lumen-1025'.`(따옴표와 마침표) → `'/events/[id]'.` · `주문 01JF8Z7Q9X3K5M2N4P6R8T0V1W 없음` → `주문 [ID] 없음` |
+| 같은 표, 남아야 하는 것 | `/assets/page-Ab1.js`, `/remotes/queue/0a1b2c3d4e5f/remoteEntry.js`, `/v1/seller-profile-change-decisions`, `/_t/err`, `1/2 실패`, `초당 3/4건`, `</div>`는 그대로 |
+| `F0112U ③` '모든 글 칸이 …' | 건너뛰던 `release`·`environment`·`user.id`를 빼지 않고 함께 채운다. 값 목록에 쿼리 없는 `/events/evt-lumen-1025`를 더한다 |
+| `F0112U ③` '꼴이 틀린 값은 …' | `release`: 40자 16진과 `dpl-9`는 남고, 39자·41자·`dpl-`·이메일·전화번호는 버린다. `environment`: 플랫폼의 `PEAKET_ENVS` 전부와 `production`은 남고 `qa`·`Prod`·이메일은 버린다. `user.id`: 22자는 남고 21자·23자·전화번호·UUID는 버린다 |
+| `F0112U ③` 상한 | 예외 7개면 뒤쪽 6개가 남는다(맨 앞 하나가 빠진다) |
+| 시험 자료 | `acct_ref_22`를 22자 가명(예 `AcctRef22_AcctRef22-Ab`)으로: `browser-event.test.ts`, `sentry.test.ts`, `sentry-forward.test.ts`, `ingest-app.test.ts` |
+
+더할 틀린 구현: 쿼리가 붙은 상대 주소만 본다, 숫자가 든 조각만 바꾼다(`/search/아이유`가 남는다), 정적 파일 이름의 숫자까지 바꾼다.
+
 ## 시험 이의
 
 (구현 담당이 적는다. 없으면 비운다.)
@@ -154,3 +183,4 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 | --- | --- | --- | --- | --- |
 | plan | sentry-frame-url-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T16:26+09:00 | 2026-12-14T16:32+09:00 |
 | test | sentry-frame-url-2026-12-14-test | claude-opus-5-5 | 2026-12-14T16:34+09:00 | 2026-12-14T17:04+09:00 |
+| plan | sentry-frame-url-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T17:54+09:00 | 2026-12-14T17:56+09:00 |
