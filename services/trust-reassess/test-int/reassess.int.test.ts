@@ -331,6 +331,8 @@ describe('F-04-21-trust 실제 Kafka·Valkey·ClickHouse', () => {
 
     // 그 표 단위 INSERT grant를 실제로 행 하나를 넣어 확인한다.
     const eventId = randomUUID();
+    // 1분 전(ClickHouse 글자 꼴). 날짜를 못박으면 표의 TTL(30일)이 지난 날부터 넣은 행이 지워진다
+    const at = new Date(Date.now() - 60_000).toISOString().replace('T', ' ').replace('Z', '');
     const row = {
       event_id: eventId,
       event_key: randomUUID(),
@@ -341,8 +343,8 @@ describe('F-04-21-trust 실제 Kafka·Valkey·ClickHouse', () => {
       net_class: 'HOSTING',
       asn: 64500,
       features_json: '{}',
-      ts: '2026-11-23 01:00:00.000',
-      received_at: '2026-11-23 01:00:00.000',
+      ts: at,
+      received_at: at,
       kafka_partition: 0,
       kafka_offset: '0',
     };

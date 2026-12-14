@@ -20,7 +20,8 @@ const WRITER_PASSWORD = 'bot-sample-writer-test';
 const READER_PASSWORD = 'ops-reader-test';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const T0 = Date.parse('2026-12-01T10:00:00.000Z');
+/** 어제 10:00 UTC. 날짜를 못박으면 표의 TTL(30일)이 지난 날부터 시험 행이 지워지므로 실제 시계에서 만든다 */
+const T0 = Math.floor(Date.now() / DAY) * DAY - DAY + 10 * HOUR;
 const EVENT = '0194b080-0000-7000-8000-0000000000e1';
 const FRESH_EVENT = '0194b080-0000-7000-8000-0000000000e2';
 const OLD_EVENT = '0194b080-0000-7000-8000-0000000000e3';

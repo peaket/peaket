@@ -420,11 +420,17 @@ test('FX-T14 ⑩ 실제 ClickHouse에서 적재 진행을 회차·토픽 단위�
     ingested_at: new Date(at).toISOString(),
   });
   const other = '22222222-2222-7222-8222-222222222222';
-  await insertProgress(progress('trade.orders', EVENT_ID, FROZEN2));
-  await insertProgress(progress('trade.tickets', EVENT_ID, FROZEN1));
-  await insertProgress(progress('trade.orders', other, FROZEN2 + 3_600_000));
+  // 어제 10:00 UTC부터 한 시간 간격. 날짜를 못박으면 표의 TTL(30일)이 지난 날부터 진행 행이 지워지므로 실제 시계에서 만든다
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+  const behind = Math.floor(Date.now() / DAY) * DAY - DAY + 10 * HOUR;
+  const ahead = behind + HOUR;
+  const otherAt = ahead + HOUR;
+  await insertProgress(progress('trade.orders', EVENT_ID, ahead));
+  await insertProgress(progress('trade.tickets', EVENT_ID, behind));
+  await insertProgress(progress('trade.orders', other, otherAt));
   // 다른 회차가 앞서 있어도 이 회차의 뒤진 토픽을 따른다
-  expect(await ingestProgressAt(reader, { eventId: EVENT_ID })).toBe(FROZEN1);
-  expect(await ingestProgressAt(reader, { eventId: other })).toBe(FROZEN2 + 3_600_000);
+  expect(await ingestProgressAt(reader, { eventId: EVENT_ID })).toBe(behind);
+  expect(await ingestProgressAt(reader, { eventId: other })).toBe(otherAt);
   expect(await ingestProgressAt(reader, { eventId: 'no-such-event' })).toBe(0);
 });
