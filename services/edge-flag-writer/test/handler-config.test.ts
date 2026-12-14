@@ -5,7 +5,7 @@ import type { LookupFunction } from 'node:net';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ACCOUNT, type CreateHandler, KVS_ARN, loadHandler } from './contract.js';
 import { FakeKvs } from './fake-kvs.js';
-import { flag, NOW } from './harness.js';
+import { flag, NOW, stubCredentials } from './harness.js';
 
 const ENDPOINT = 'http://kvs.localhost:45699';
 const base = (o: Record<string, string | undefined> = {}) => ({ PEAKET_ENV: 'prod', PEAKET_EDGE_WRITER_SCOPE: 'sale', PEAKET_EDGE_WRITER_KVS_ARN: KVS_ARN, AWS_REGION: 'ap-northeast-2', ...o });
@@ -14,8 +14,7 @@ let createHandler: CreateHandler;
 // 파일이 아니라 시험마다 실패하게 beforeEach에서 가져온다
 beforeEach(async () => {
   vi.unstubAllEnvs();
-  vi.stubEnv('AWS_ACCESS_KEY_ID', 'test');
-  vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'test');
+  stubCredentials();
   createHandler = await loadHandler();
 });
 afterAll(() => void vi.unstubAllEnvs());

@@ -1,8 +1,8 @@
 // 쓰기 함수의 차례·판 비교·충돌·지우기·마감·로그(docs/features/queue-admission.md Q-T71 ②③⑤⑥⑨, ADR-0456 결정 2·4·5).
 // 함수 진입점(createHandler)과 흉내 저장소(node:http)로 바깥에서 본다. 다시 쓰기 3번·저장소 작업 1.5초 [가정]는 정본의 글자다.
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { loadHandler } from './contract.js';
-import { DAY, flag, NOW, type World, world } from './harness.js';
+import { LEAKS, loadHandler } from './contract.js';
+import { DAY, flag, NOW, stubCredentials, type World, world } from './harness.js';
 
 const KEY = 'sale:evt_1-a';
 const OTHER = 'sale:evt_2-b';
@@ -11,8 +11,7 @@ const NEWER = { schema: 1, result: 'NEWER_STORED' };
 const unavailable = (reason: string) => ({ schema: 1, result: 'UNAVAILABLE', reason });
 
 beforeAll(() => {
-  vi.stubEnv('AWS_ACCESS_KEY_ID', 'test');
-  vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'test');
+  stubCredentials();
   return () => void vi.unstubAllEnvs();
 });
 
@@ -200,20 +199,28 @@ describe('저장소 실패와 마감(Q-T71 ⑥)', () => {
   // real-time: 소켓이 답하지 않는 마감은 실제 시계로만 잴 수 있다 HOT-012
   const live = (version: number) => ({ soldOut: true, version, expireAtMs: Date.now() + DAY });
   const real = { deps: { clock: { now: () => Date.now() } } };
-  const timed = async <T>(p: Promise<T>): Promise<{ out: T; ms: number }> => {
+  /**
+   * 부르기 바로 전에 건 limitMs 타이머와 경주시킨다. 기계가 느려져도 두 타이머가 함께 밀리고 이른 것이 먼저 도므로,
+   * 벽시계 위쪽 여유 없이도 '부르는 쪽의 1.9초보다 먼저'를 가른다
+   */
+  const race = async <T>(limitMs: number, call: () => Promise<T>): Promise<{ out: T | 'late'; ms: number }> => {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<'late'>((r) => (timer = setTimeout(() => r('late'), limitMs)));
     const from = performance.now();
-    const out = await p;
-    return { out, ms: performance.now() - from };
+    try {
+      return { out: await Promise.race([call(), late]), ms: performance.now() - from };
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
   test.each(['describe', 'get', 'put'] as const)('[ASVS v5.0.0-16.5.2] Q-T71 ⑥ 저장소의 %s가 답하지 않으면 1.5초 [가정]에 timeout으로 끝나고 다시 부르지 않는다', async (op) => {
     const w = await make(real);
     w.kvs.hang(op);
-    const { out, ms } = await timed(w.put(KEY, live(1)));
+    // 부르는 쪽의 1.9초 [가정]보다 먼저 끝나야 까닭이 전해진다
+    const { out, ms } = await race(1_900, () => w.put(KEY, live(1)));
     expect(out).toEqual(unavailable('timeout'));
     expect(ms).toBeGreaterThan(1_400);
-    // 부르는 쪽의 1.9초보다 먼저 끝나야 까닭이 전해진다
-    expect(ms).toBeLessThan(1_850);
     expect(w.kvs.count(op)).toBe(1);
   });
 
@@ -223,19 +230,37 @@ describe('저장소 실패와 마감(Q-T71 ⑥)', () => {
     w.kvs.before('describe', late);
     w.kvs.before('get', late);
     w.kvs.hang('put');
-    const { out, ms } = await timed(w.put(KEY, live(1)));
+    const { out, ms } = await race(1_900, () => w.put(KEY, live(1)));
     expect(out).toEqual(unavailable('timeout'));
     expect(w.kvs.count('put')).toBe(1);
     expect(ms).toBeGreaterThan(1_400);
-    expect(ms).toBeLessThan(1_850);
+  });
+
+  test('[ASVS v5.0.0-16.5.2] Q-T71 ⑥ 부딪쳐 다시 쓰는 동안에도 마감을 새로 세지 않는다(0.6초씩 늦은 두 바퀴째의 PUT)', async () => {
+    const w = await make(real);
+    let rounds = 0;
+    w.kvs.before(
+      'describe',
+      async () => {
+        await new Promise<void>((r) => setTimeout(r, 600));
+        // 둘째 바퀴의 PUT은 답하지 않는다. 시도마다 1.5초를 새로 세면 2.1초에야 끝난다
+        if (++rounds === 2) w.kvs.hang('put');
+      },
+      2,
+    );
+    w.kvs.before('put', () => w.kvs.set(OTHER, flag(1)));
+    const { out, ms } = await race(1_900, () => w.put(KEY, live(1)));
+    expect(out).toEqual(unavailable('timeout'));
+    expect(ms).toBeGreaterThan(1_400);
+    expect(w.kvs.count('describe')).toBe(2);
+    expect(w.kvs.count('put')).toBe(2);
   });
 
   test('[ASVS v5.0.0-16.5.2] Q-T71 ⑥ 남은 실행 시간이 더 짧으면 그보다 먼저 timeout으로 답한다', async () => {
     const w = await make(real);
     w.kvs.hang('describe');
-    const { out, ms } = await timed(w.handler({ schema: 1, key: KEY, value: JSON.stringify(live(1)) }, { getRemainingTimeInMillis: () => 800 }));
+    const { out } = await race(800, () => w.handler({ schema: 1, key: KEY, value: JSON.stringify(live(1)) }, { getRemainingTimeInMillis: () => 800 }));
     expect(out).toEqual(unavailable('timeout'));
-    expect(ms).toBeLessThan(800);
   });
 
   test.each([
@@ -278,7 +303,7 @@ describe('로그(Q-T71 ⑨)', () => {
     expect(JSON.parse(w.logs[1]!)).toMatchObject({ key: KEY, result: 'UNAVAILABLE', reason: 'conflict', attempts: 4 });
   });
 
-  test('[ASVS v5.0.0-13.3.2] Q-T71 ⑨ 저장소의 오류 글은 로그와 답 어디에도 없다', async () => {
+  test('[ASVS v5.0.0-13.3.2] Q-T71 ⑨ 저장소의 오류 글·자격 증명·서명 머리는 로그와 답 어디에도 없다', async () => {
     const w = await stored(flag(5));
     for (const [status, type] of [
       [403, 'AccessDeniedException'],
@@ -286,10 +311,12 @@ describe('로그(Q-T71 ⑨)', () => {
       [400, MARK],
     ] as const) {
       w.kvs.fail('put', { status, type, message: `${MARK} arn:aws:iam::123456789012:role/x arr:key:k9` });
-      expect(JSON.stringify(await w.put(KEY, flag(6)))).not.toContain(MARK);
+      const answer = JSON.stringify(await w.put(KEY, flag(6)));
+      for (const leak of [MARK, ...LEAKS]) expect(answer).not.toContain(leak);
     }
     expect(w.logs).toHaveLength(3);
     for (const l of w.logs) {
+      for (const leak of LEAKS) expect(l).not.toContain(leak);
       expect(l).not.toContain(MARK);
       expect(l).not.toContain('arr:key');
       expect(l).not.toContain('arn:aws:iam');

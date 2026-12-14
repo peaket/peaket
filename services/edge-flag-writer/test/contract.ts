@@ -32,3 +32,8 @@ export async function loadHandler(): Promise<CreateHandler> {
 
 export const ACCOUNT = '123456789012';
 export const KVS_ARN = `arn:aws:cloudfront::${ACCOUNT}:key-value-store/8f3b1c1e-0000-4000-8000-00000000e012`;
+
+/** 알아볼 수 있는 시험 자격 증명(진짜 열쇠 꼴이 아니다). 로그·오류에 새면 이 글로 찾는다 */
+export const CREDENTIALS = { AWS_ACCESS_KEY_ID: 'hot012-mark-key-id', AWS_SECRET_ACCESS_KEY: 'hot012-mark-secret', AWS_SESSION_TOKEN: 'hot012-mark-session' } as const;
+/** 로그와 오류 글에 있으면 안 되는 글: 자격 증명과 서명 머리 */
+export const LEAKS = [...Object.values(CREDENTIALS), 'hot012-mark', 'Signature=', 'AWS4-'] as const;

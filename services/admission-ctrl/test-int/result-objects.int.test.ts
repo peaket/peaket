@@ -46,7 +46,7 @@ beforeAll(async () => {
     if (Date.now() > end) throw new Error('moto가 뜨지 않았다');
     await new Promise((r) => setTimeout(r, 100));
   }
-  expect((await fetch(`${moto}/${BUCKET}`, { method: 'PUT', headers: { authorization: AUTH } })).status).toBe(200);
+  expect((await fetch(`${moto}/${BUCKET}`, { method: 'PUT' })).status).toBe(200);
   await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r));
   front = `http://127.0.0.1:${(proxy.address() as { port: number }).port}`;
 }, 180_000);
@@ -73,9 +73,9 @@ const three = (i: number) => i.toString(16).padStart(3, '0');
 const FILES = new Map(Array.from({ length: 4_096 }, (_, i) => [three(i), i % 2 === 0 ? { [`${three(i)}${'a'.repeat(61)}`]: i + 1 } : {}] as [string, Record<string, number>]));
 
 test('[ASVS v5.0.0-16.5.2] Q-T72 ①④ 결과 파일 4,096개를 쓰다 하나가 끝내 실패하면 던지고, 같은 입력으로 다시 쓰면 모두 있고 바이트가 같다', async () => {
-  const make = (batch as unknown as { resultFilesFromEnv?: (env: Record<string, string | undefined>) => ObjectStoreResultFiles }).resultFilesFromEnv;
+  const make = (batch as unknown as { resultFilesFromEnv?: (env: Record<string, string | undefined>, warn: (message: string) => void) => ObjectStoreResultFiles }).resultFilesFromEnv;
   if (!make) throw new Error('구현 없음: src/modules/batch/index.ts가 resultFilesFromEnv를 내놓지 않는다');
-  const files = make({ PEAKET_ENV: 'ci', PEAKET_QUEUE_FILES_BUCKET: BUCKET, PEAKET_QUEUE_FILES_S3_ENDPOINT: front });
+  const files = make({ PEAKET_ENV: 'ci', PEAKET_QUEUE_FILES_BUCKET: BUCKET, PEAKET_QUEUE_FILES_S3_ENDPOINT: front }, () => undefined);
   expect(files).toBeInstanceOf(ObjectStoreResultFiles);
   const prefix = 'queue/fallback/v1/queues/evt-int-1/shuffle-results/';
   blocked = `${prefix}7ff.json`;

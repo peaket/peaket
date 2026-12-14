@@ -1,6 +1,6 @@
 // 결과 파일을 어디에 쓸지 고르는 시작 조립(docs/features/queue-admission.md Q-T72 ⑤, ADR-0456 결정 9, 계획 docs/review/plans/HOT-012-edge-adapters.md §2.3·§4).
-// resultFilesFromEnv(env, warn): 환경 값으로 ResultFiles 하나를 고르고, 경고는 부르는 쪽이 준 함수로 낸다(로거는 서비스가 뜬 뒤에 생긴다).
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+// resultFilesFromEnv(env, warn): 환경 값으로 ResultFiles 하나를 고르고, 경고는 부르는 쪽이 꼭 주는 함수로 낸다(로거는 서비스가 뜬 뒤에 생긴다. 선택 인자면 시작 파일이 빠뜨려도 모른다).
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PlatformConfigError } from '@peaket/platform';
@@ -16,7 +16,7 @@ const ENDPOINT = { PEAKET_QUEUE_FILES_S3_ENDPOINT: 'http://127.0.0.1:45696' };
 const FILES = new Map([['abc', { ['a'.repeat(64)]: 7 }]]);
 
 function pick(env: Env): { files: ResultFiles; warnings: string[] } {
-  const f = (batch as unknown as { resultFilesFromEnv?: (env: Env, warn?: (message: string) => void) => ResultFiles }).resultFilesFromEnv;
+  const f = (batch as unknown as { resultFilesFromEnv?: (env: Env, warn: (message: string) => void) => ResultFiles }).resultFilesFromEnv;
   // 던지는 시험이 이 오류를 환경 값 오류로 잘못 읽지 않게 이름을 싣지 않는다
   if (!f) throw new Error('구현 없음: src/modules/batch/index.ts에 결과 파일 저장소를 고르는 함수가 없다');
   const warnings: string[] = [];
@@ -103,6 +103,20 @@ describe('결과 파일 저장소 고르기(Q-T72 ⑤)', () => {
 });
 
 describe('시작 함수가 그 고르기를 쓴다(Q-T72 ⑤)', () => {
+  // 실제로 흉내 S3에 파일이 생기는 것은 test-int/start-result-files.int.test.ts가 본다. 여기는 Docker 없이 도는 소스 경계다(test/control-sync-wiring.test.ts와 같은 꼴)
+  test('Q-T72 ⑤ 시작 함수는 경고 함수를 넘겨 한 번 고르고, 환경 값의 폴더로 저장소를 따로 만들지 않는다', () => {
+    const code = readFileSync(new URL('../src/start.ts', import.meta.url), 'utf8')
+      .split('\n')
+      .filter((l) => !l.trimStart().startsWith('//'))
+      .join('\n');
+    const calls = [...code.matchAll(/\bresultFilesFromEnv\(env,\s*\S/g)];
+    expect(calls).toHaveLength(1);
+    expect(code.match(/\bresultFilesFromEnv\(/g)).toHaveLength(1);
+    // 고른 것을 버리고 지금처럼 폴더에 쓰는 조립. 빈 폴더 이름(그림자의 자리 채우기)만 남아도 된다
+    expect([...code.matchAll(/new LocalResultFiles\(([^)]*)\)/g)].map((m) => m[1]).filter((a) => a !== "''")).toEqual([]);
+    expect(code).not.toContain('PEAKET_BATCH_RESULT_DIR');
+  });
+
   // 환경 값 확인은 대기열 Redis에 잇기 전이라 닿지 않는 주소로도 던진다
   const env = (o: Env): Env => ({ PEAKET_QUEUE_REDIS_URL: 'redis://127.0.0.1:1', PEAKET_TEST_BATCH_RANDOMNESS: Buffer.alloc(32, 9).toString('base64'), ...o });
 
