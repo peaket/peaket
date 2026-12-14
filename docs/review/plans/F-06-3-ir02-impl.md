@@ -5,7 +5,7 @@
 - **작업 자리**: 가지 `feature/F-06-3-ir02-impl-r3`(시험 커밋 `f4184fc8d`에서 이어 계획을 고친 것), 기준 `origin/develop` `f30ca04da` 위에 설계 커밋 넷을 다시 쌓은 것.
 - **계획 고침(2026-12-14, 시험 담당이 찾은 빈틈 네 가지)**: 목록 필터가 실리지 않는 어댑터 둘과 payment의 묶음 풀기 잠금을 이 묶음에 넣고, 열린 시도를 읽지 못한 바퀴의 규칙과 원장의 공개 이름을 정했다(§1.3).
 - **정본(값은 옮기지 않고 자리만)**: `docs/features/settlement.md` §5.1 '15시 만료의 구현'·'만료 응답 유실', §11 경보 표, §13 J-T44, §15. `docs/data.md` `payout_expiry_attempt`·'지급 만료 시도 원장'·§5·§5.1. `docs/api/guidelines.md` §8.1 'payment-svc 지급 묶음 만료'. `docs/security/asvs/settlement.md` v5.0.0-2.3.3·2.3.4·16.5.3. `docs/devops.md` §7.
-- **말 풀이**: **바퀴(tick)**는 만료 작업이 정해진 간격으로 한 번 도는 일이다. **원장**은 묶음마다 만료 시도와 결과를 한 행으로 남기는 새 표다. **갈래 P**는 승인 행이 없는 묶음(`PREPARED` 목록에서 찾음), **갈래 A**는 승인 행이 `PENDING_APPROVAL`인 묶음이다. **CAS**는 '아직 이 상태일 때만 바꾼다'는 조건부 갱신이다.
+- **말 풀이**: **바퀴(tick)**는 만료 작업이 정해진 간격으로 한 번 도는 일이다. **원장**은 묶음마다 만료 시도와 결과를 한 행으로 남기는 새 표다. **갈래 P**는 승인 갈래가 맡지 않는 묶음(payment의 `PREPARED`·`PENDING_APPROVAL` 목록에서 찾아 §2.9로 가름), **갈래 A**는 승인 행이 `PENDING_APPROVAL`인 묶음이다. **CAS**는 '아직 이 상태일 때만 바꾼다'는 조건부 갱신이다.
 - **하지 않을 것**: payment-svc의 계약·표·마이그레이션 변경(제품 코드는 `releasePayoutBatch` 한 곳만 고친다, §2.8), 실제 알림·경보 발송기 연결, 승인 표 합치기 2단계(S2b-2), 은행 공휴일 달력, 화면·공개 API 변경, 배포 전에 이미 빠진 알림의 자동 복구.
 
 ## 1. 설계를 코드와 맞춰 본 결과
@@ -25,6 +25,7 @@
 | D-07 | (없음) | 반려는 payment가 묶음 행을 지운 뒤 승인을 `REJECTED`로 저장한다(`releasePayoutBatch`). 답을 모르는 동안 반려하면 그 뒤 404가 끝없이 이어진다 | 404면 그 묶음의 승인이 `REJECTED`인지 보고, 맞으면 `REFUSED`로 닫는다 |
 | D-08 | 목록은 상태로 걸러 온다고 봄 | ops `HttpPayoutPaymentClient.listBatches`·`listStatements`가 필터를 `query`가 아니라 `params`(경로의 빈자리 채움)로 넘겨 요청에 실리지 않는다. payment는 모든 상태의 최근 100건을 준다 | 둘 다 `query`로 싣는다(§2.1) |
 | D-09 | 반려로 지운 묶음은 만료된 적이 없다고 봄(D-07) | payment `releasePayoutBatch`는 상태를 잠그지 않고 읽은 뒤 ID만으로 지운다. 만료와 겹치면 `EXPIRED` 묶음이, 지급 건 넣기와 겹치면 지급 건까지(`ON DELETE CASCADE`) 지워진다 | 묶음 행을 먼저 잠그고 상태를 다시 본다(§2.8). 그래야 D-07의 증거가 맞다 |
+| D-10 | 승인 행이 없는 묶음은 `PREPARED`뿐이라고 봄 | payment가 묶음을 `PENDING_APPROVAL`로 바꾼 뒤 ops가 승인 행을 쓰지 못하거나, 승인이 `FAILED`로 끝나거나, `EXECUTING`에서 ops가 죽으면 payment 묶음만 승인 대기로 남는다 | 목록을 넓히고 승인 상태로 가른다(§2.9) |
 
 ### 1.2 같이 드러난 사실
 
@@ -33,8 +34,8 @@
 - 작업 전체를 감싸는 `withTickLease`는 트랜잭션 하나에 묶인 advisory 잠금이다. 바퀴가 길어 그 연결이 끊기면 다른 파드가 함께 돌 수 있다. 그래서 원장과 보내기는 잠금 없이도 맞아야 한다.
 - 공용 HTTP 클라이언트(`packages/platform/src/http-client.ts`)는 저절로 다시 보내지 않는다. 다시 부르는 것은 다음 바퀴뿐이다.
 - 기한이 지난 승인은 `approve`가 409로 막고, 이미 만료된 묶음의 `reject`는 payment가 409로 막는다. payment에서 아직 만료되지 않은 묶음만 반려할 수 있고, 그때는 D-07이 닫는다.
-- 목록 필터가 빠진 탓에 지금 코드는 승인 행이 없는 `PENDING_APPROVAL` 묶음(예: payment가 묶음을 만든 뒤 ops가 승인 행을 쓰지 못함)과 승인이 `FAILED`인 묶음도 우연히 만료시킨다. 정본은 이 경우를 정하지 않았고, D-08을 고치면 이 우연한 동작은 사라진다(§7·§8 ③).
-- 같은 잘못(목록 조건을 `params`로 넘김)이 ops-svc의 다른 HTTP 어댑터에 하나 더 있다. 고치지 않고 적기만 한다: `services/ops-svc/src/modules/notification-deliveries/adapters/http-core-notification-deliveries.ts` 131줄 `list`(`status`·`limit`·`cursor`). core-svc는 쿼리만 읽으므로 상태 거르기와 다음 쪽 읽기가 듣지 않는다. `test/http-core-notification-deliveries.test.ts` 82줄이 `params`를 그대로 단언해 잘못을 굳혔다. 나머지 어댑터의 `params`는 모두 경로 틀에 같은 이름의 자리가 있다(`ExternalHttpClient`를 쓰는 파일 전부를 훑음).
+- 목록 필터가 빠진 탓에 지금 코드는 승인 행이 없는 `PENDING_APPROVAL` 묶음(예: payment가 묶음을 만든 뒤 ops가 승인 행을 쓰지 못함)과 승인이 `FAILED`인 묶음도 우연히 만료시킨다. 필터만 고치면 이런 묶음의 정산서가 묶인 채 남는다. 그래서 목록을 넓히고 승인 상태로 가르는 규칙을 이 묶음에 넣는다(D-10, §2.9, 감독 결정 2026-12-14).
+- 같은 잘못(목록 조건을 `params`로 넘김)이 ops-svc의 다른 HTTP 어댑터에 하나 더 있다. 이 묶음에서는 고치지 않고 후속 목록(§7.1)에 둔다: `services/ops-svc/src/modules/notification-deliveries/adapters/http-core-notification-deliveries.ts` 131줄 `list`(`status`·`limit`·`cursor`). core-svc는 쿼리만 읽으므로 상태 거르기와 다음 쪽 읽기가 듣지 않는다. `test/http-core-notification-deliveries.test.ts` 82줄이 `params`를 그대로 단언해 잘못을 굳혔다. 나머지 어댑터의 `params`는 모두 경로 틀에 같은 이름의 자리가 있다(`ExternalHttpClient`를 쓰는 파일 전부를 훑음).
 
 ### 1.3 시험 뒤에 정한 것(2026-12-14 계획 고침)
 
@@ -43,6 +44,7 @@
 | 목록 필터 | `listBatches`·`listStatements` 둘 다 이 묶음에서 고친다 | 고치지 않으면 지난 묶음이 바퀴마다 다시 만료 요청을 받는다. 그 응답을 한 번만 잃어도 이미 알린 옛 묶음이 다시 알림 대상이 된다 |
 | 반려와 만료의 겹침 | payment `releasePayoutBatch`에 행 잠금을 넣는다 | D-09. payment 변경은 이것 하나다 |
 | 열린 시도를 읽지 못한 바퀴 | 단계 3까지 계속한다. 읽기 실패는 `failed`에 1을 더한다 | 앞선 시도가 있었는지는 목록이 아니라 묶음마다 `open`이 돌려주는 행이 알려 준다. 그래서 단계 3은 모르는 채 나아가지 않는다(§2.4). 멈추면 처음 만료할 묶음까지 까닭 없이 5분 늦는다 |
+| 필터를 고치면 사라지는 만료 | 목록은 `PREPARED`와 `PENDING_APPROVAL`을 함께 묻고, 승인 대기 묶음은 ops 승인 상태로 가른다(§2.9) | 승인 행이 없거나 `FAILED`인 묶음이 묶인 채 남는 회귀를 막는다(감독 결정) |
 | 시험이 먼저 정한 이름 | 그대로 공개 인터페이스로 받는다(§2.3) | 없는 값은 `null`, 시각은 밀리초 숫자라 메모리·DB 원장이 같은 모양을 준다. 지표 클래스는 이미 있는 `PromDataRequestSignals`와 같은 모양이다 |
 
 ## 2. 구현 명세
@@ -52,8 +54,8 @@
 | 파일 | 바꿀 것 |
 | --- | --- |
 | `services/ops-svc/migrations/0065_payout_expiry_attempt.sql`(새) | §2.2. 번호 0065는 모든 로컬·원격 가지에서 비어 있다(2026-12-14 확인). 합치기 직전에 다시 본다 |
-| `services/ops-svc/src/modules/payouts/domain/payout-expiry.ts`(새) | 순수 함수: 답 판정(`expiryAnswerOf`), 던짐 판정(`expiryFailureOf`), 알림 책임(`ownsNotice`) |
-| `services/ops-svc/src/modules/payouts/domain/ports.ts` | `PayoutExpiryAttempt`·`PayoutExpiryLedger`를 더하고 `PayoutApprovalStore`에 `readonly expiry: PayoutExpiryLedger`와 `wasReleased(batchId): Promise<boolean>`(그 묶음의 `REJECTED` 승인이 있는가). `expireBatch` 서명은 그대로 |
+| `services/ops-svc/src/modules/payouts/domain/payout-expiry.ts`(새) | 순수 함수: 답 판정(`expiryAnswerOf`), 던짐 판정(`expiryFailureOf`), 알림 책임(`ownsNotice`), 승인 대기 묶음의 갈래(`pendingBatchLane`, §2.9) |
+| `services/ops-svc/src/modules/payouts/domain/ports.ts` | `PayoutExpiryAttempt`·`PayoutExpiryLedger`를 더하고 `PayoutApprovalStore`에 `readonly expiry: PayoutExpiryLedger`와 `wasReleased(batchId): Promise<boolean>`(그 묶음의 `REJECTED` 승인이 있는가), `listByBatch(batchId): Promise<PayoutApprovalRecord[]>`(그 묶음의 모든 승인). `expireBatch` 서명은 그대로 |
 | `services/ops-svc/src/modules/payouts/application/payout-expiry.ts`(새) | 만료 한 바퀴(§2.4). `PayoutApprovals.expireDue`는 여기에 넘기기만 하고 서명·반환 모양은 그대로 |
 | `services/ops-svc/src/modules/payouts/application/payout-approvals.ts` | `expireDue` 본문과 `#notifyPayoutPostponed`를 위 파일로 옮긴다 |
 | `services/ops-svc/src/modules/payouts/adapters/db/schema.ts`·`adapters/db/drizzle-expiry-ledger.ts`(새)·`adapters/db/drizzle-store.ts` | 표 선언, 원장 구현, `expiry` 칸 |
@@ -66,7 +68,7 @@
 
 원장을 저장소의 칸으로 두는 까닭: 조립이 원장을 빠뜨릴 수 없고, 이미 있는 시험의 생성자 호출이 그대로 통과한다.
 
-필터가 실리면 관제 화면의 두 목록(`GET /v1/ops/payout-batches`·`/v1/ops/settlements`)도 계약에 적힌 대로 걸러진다. `limit`도 실리므로 값을 주지 않은 호출은 지금의 100건 대신 ops 기본값 50건을 받는다(콘솔은 두 목록 모두 100을 준다). 만료 작업이 주는 `limit: 10_000`은 payment가 100으로 자르는데, `PREPARED` 묶음은 결제사·상점·지급일마다 하나라 넘지 않는다.
+필터가 실리면 관제 화면의 두 목록(`GET /v1/ops/payout-batches`·`/v1/ops/settlements`)도 계약에 적힌 대로 걸러진다. `limit`도 실리므로 값을 주지 않은 호출은 지금의 100건 대신 ops 기본값 50건을 받는다(콘솔은 두 목록 모두 100을 준다). 만료 작업은 payment의 상한과 같은 `limit: 100`을 준다(§2.9 '목록 상한').
 
 ### 2.2 표(ops 0065)
 
@@ -118,7 +120,7 @@ REVOKE ALL ON payout_expiry_attempt FROM ops_partner;
 - 행: §2.2의 칸을 낙타 표기로 쓴다. 시각 칸은 `…AtMs`와 `notifyClaimedUntilMs`(밀리초 숫자)다. 값이 없으면 `undefined`가 아니라 `null`이다. `deliveredPromoterIds`는 빈 배열로 시작한다.
 - 밀림: `backlog()`는 `{ unconfirmed, undelivered }`이고 각각 `{ count, oldestAtMs }`다. 없으면 `0`과 `null`이다.
 - 지표: `payouts/index.ts`가 `PromPayoutExpirySignals`를 내보낸다. `new PromPayoutExpirySignals({ backlog }, { now, onError }).register(registry)`.
-- 저장소: `store.expiry`(원장)와 `store.wasReleased(batchId)`.
+- 저장소: `store.expiry`(원장)와 `store.wasReleased(batchId)`·`store.listByBatch(batchId)`. `listByBatch`는 지급 승인만 보고, 없으면 빈 배열이다.
 - 고칠 점은 없다. 시험 쪽 `Planned…` 타입은 구현 뒤에도 남겨, 구현의 모양이 바뀌면 타입 검사가 잡게 한다.
 
 시각은 부르는 쪽이 앱 시계 값으로 준다. 메서드마다 짧은 문장 하나(트랜잭션 하나)이고, payment 호출이나 발송 동안 트랜잭션을 열어 두지 않는다.
@@ -149,8 +151,11 @@ REVOKE ALL ON payout_expiry_attempt FROM ops_partner;
 2  남은 시도: listOpen(1000)을 읽지 못하면 failed += 1 하고 단계 3으로 간다. 읽었으면 그 가운데 handled에 없는 것마다 (handled에 넣는다)
      REQUESTED이고 기한이 지났으면: 부르기(행의 approvalId) → 확인이면 expired += 1, 보내기 / 아니면 failed += 1
      CONFIRMED면: payment를 부르지 않고 보내기만
-3  갈래 P: listBatches(PREPARED) 가운데 handled에 없고 기한이 지난 것마다
-     부르기 → 확인이면 expired += 1, 보내기 / 아니면 failed += 1
+3  갈래 P: listBatches({ status: [PREPARED, PENDING_APPROVAL], limit: 100 })
+     100건이 꽉 찼으면 failed += 1(뒤가 잘렸을 수 있다). 받은 것은 처리한다
+     handled에 없고 기한이 지난 것마다
+       status가 PREPARED면 만료 대상, PENDING_APPROVAL이면 §2.9 표로 가름, 그 밖이면 건너뜀
+       만료 대상: 부르기 → 확인이면 expired += 1, 보내기 / 아니면 failed += 1
 
 부르기(묶음):
   a  row = open(...)                          실패하면 payment를 부르지 않고 '모름'
@@ -245,6 +250,35 @@ ops: 바퀴 전체의 advisory 잠금 → 문장마다 원장 한 행. 갈래 A�
 - ops `reject`는 payment 4xx를 던지고 승인을 저장하지 않는다. 그래서 만료에 진 반려는 승인을 `PENDING_APPROVAL`로 두고, 다음 바퀴의 갈래 A가 처음 답으로 승인을 닫고 알린다(U-25). 겹친 반려의 늦은 쪽은 지금도 승인 저장에서 409로 진다.
 - 묶음 행을 지우는 코드는 이 함수뿐이다. 그래서 고친 뒤에는 사라진 묶음이 만료된 적이 있을 수 없다.
 
+### 2.9 승인 대기 묶음을 승인 상태로 가른다
+
+payment 목록의 `PENDING_APPROVAL` 묶음마다 `listByBatch`로 ops 승인을 읽는다. 목록을 먼저 읽고 승인을 나중에 읽는다. 기한(지급일 전 영업일 15:00)이 지난 묶음만 본다.
+
+지급 승인의 상태와 전이를 코드로 확인한 것(`payout-approvals.ts`, `payout_approval_status_check`): 상태는 일곱이다. 철회(`WITHDRAWN`)와 상위 알림(`ESCALATED`)은 지급 승인에 없다(수명주기 작업은 `LIFECYCLE_KINDS` 네 종류만 다룬다). `APPROVED`는 타입과 제약에는 있지만 쓰는 코드가 없다. 묶음 하나에 승인은 보통 하나다(다시 요청하면 payment가 409이거나 새 묶음 ID를 준다).
+
+| ops 승인 상태 | 어떻게 되나(전이) | payment가 아직 `PENDING_APPROVAL`이면 | 하는 일 |
+| --- | --- | --- | --- |
+| 행 없음 | ops `request`가 payment 응답을 잃었거나 저장에 실패함 | 승인할 길이 없고 다시 요청해도 409다 | **만료**. `approvalId`는 승인 행이 없는 묶음과 같다 |
+| `PENDING_APPROVAL` | 요청 직후. 승인·반려·만료로 나감 | 정상 | **건너뜀**. 갈래 A만 처리한다. A가 목록을 읽은 뒤 생겼으면 다음 바퀴가 본다 |
+| `EXECUTING`, 바뀐 지 15분 [가정] 안 | 승인 저장 뒤 payment 승인·실행을 부르는 중(호출마다 10초 한도) | 승인이 가는 중일 수 있다 | **건너뜀** |
+| `EXECUTING`, 15분 이상 | ops가 죽었거나 결과 저장에 실패함. 코드에는 여기서 나가는 길이 없다(`approve`·`reject`가 모두 409) | 승인이 payment에 닿지 않았다 | **만료**. 승인 행은 바꾸지 않는다 |
+| `FAILED` | payment 승인이나 실행이 실패함. 기한 전에만 다시 승인할 수 있다(docs/planning/03 §2.10 T16) | 승인이 payment에 반영되지 않았고 기한이 지나 다시 승인할 수 없다 | **만료**. 승인은 `FAILED`로 둔다(T16 뒤의 끝. `FAILED`에서 `EXPIRED`로 가는 전이는 정본에 없다) |
+| `APPROVED`·`DONE` | `DONE`은 payment 승인·실행이 모두 성공한 뒤에만 저장된다 | 있을 수 없는 짝 | **만료하지 않음**, `failed` + 1 |
+| `REJECTED`·`EXPIRED` | payment가 묶음을 지웠거나 만료한 뒤에만 저장된다 | 목록이 묵었거나 있을 수 없는 짝 | **만료하지 않음**, `failed` + 1 |
+| 읽기 실패 | | 모름 | 원장에 쓰지도 부르지도 않음, `failed` + 1 |
+
+승인이 여럿이면 만료하지 않는 쪽이 이긴다(`PENDING_APPROVAL` → 15분 안의 `EXECUTING` → 있을 수 없는 짝 → 만료 대상 차례로 본다).
+
+**감독 원칙에서 바꾼 것 하나**: `EXECUTING`을 늘 빼면 ops가 죽어 멈춘 승인의 정산서가 묶인 채 남는다. 지금 코드는 필터가 빠진 덕에 이것도 우연히 만료시키므로 같은 회귀가 된다. 15분이 지난 것만 만료해도 돈에는 안전하다. payment가 승인을 이미 받았으면 만료가 409로 지고, 만료가 이기면 늦은 승인이 409로 지기 때문이다(아래). 가장 나쁜 결과는 지급이 하루 늦는 것이다. 시간은 승인의 `updated_at`과 앱 시계로 잰다.
+
+**확인한 겹침**
+
+- **묶음을 만든 직후, 승인 행을 쓰기 전**: 기한 전에는 보지 않으므로 15시 뒤에만 생긴다. 그때 '행 없음'으로 만료해도 결과는 같다. 15시부터는 `approve`가 409 `approval-expired`라 그 승인은 어차피 만료될 것이었다. 뒤늦게 생긴 대기 승인은 다음 바퀴의 갈래 A가 처음 답으로 `EXPIRED`로 닫고, 원장이 이미 끝난 행이라 다시 알리지 않는다(U-35). 그래서 기다리는 시간을 따로 두지 않는다. `expired`는 두 바퀴에 한 번씩 세어진다.
+- **승인 상태를 읽은 뒤 실행이 시작됨**: payment가 막는다. 만료는 `status IN (PENDING_APPROVAL, PREPARED) AND approval_id IS NULL`, 승인은 `status = PENDING_APPROVAL AND approval_id IS NULL`일 때만 바꾸는 조건부 갱신이라 한 행에서 하나만 이긴다. 실행은 `APPROVED`만 받으므로 만료가 이긴 묶음은 지급 건을 만들지 못한다. 승인이 이기면 만료는 409 `payout-batch-not-expellable`이고 원장은 거절로 닫힌다. L-08·L-09가 두 차례를 굳힌다.
+- **목록 상한**: payment는 지급일이 늦은 것부터 100건을 준다(`Math.min(limit, 100)`, `ORDER BY payout_date DESC, created_at DESC`). 잘리면 가장 오래된 묶음이 빠진다. 끝나지 않은 묶음은 결제사·상점·지급일마다 하나라(`payout_batch_key`) 지급일 하나에 많아야 넷이고, 100건이 되려면 지급일 25개가 밀려야 한다. 아직 기한 전인 지급일은 정산서가 확정된 며칠치뿐이라 앞자리를 채우지 못한다. 지급일 필터는 하루만 고를 수 있어 쓰지 않는다. 그래도 100건이 오면 `failed`에 1을 더해 드러낸다. 만료된 묶음은 목록에서 빠지므로 다음 바퀴에 뒤가 올라온다.
+
+**알림 책임과 발송**: 여기서 만료한 묶음은 갈래 A가 아니다. 첫 만료라는 응답이거나 앞에 모르는 시도가 있을 때만 알린다. 저장할 승인 전이가 없으므로 확인되면 바로 보낸다. 요청·알림·경보의 `approvalId`는 승인 행이 있으면 그 ID다.
+
 ## 3. 실패 목록과 멈춘 자리
 
 | 번호 | 멈추거나 실패한 자리 | 남는 것 | 다음 바퀴 | 시험 |
@@ -261,9 +295,12 @@ ops: 바퀴 전체의 advisory 잠금 → 문장마다 원장 한 행. 갈래 A�
 | F10 | 다 보낸 뒤 `finishDelivery` 전 | 보냄 기록은 있고 `notified_at`만 빔 | 보낼 것 없이 닫는다 | ③ |
 | F11 | 답을 모르는 동안 운영자가 반려함 | `REQUESTED`, payment 묶음은 없음 | 404를 받고 승인이 `REJECTED`라 닫는다 | ② |
 | F12 | 두 파드가 함께 돎 | 같은 행 | 잡은 쪽만 보낸다 | ③ |
-| F13 | 단계 2의 열린 시도 읽기 실패 | 행은 그대로 | 이 바퀴는 `PREPARED` 묶음만 처리하고, 남은 시도는 다음 바퀴가 묻는다 | ① |
+| F13 | 단계 2의 열린 시도 읽기 실패 | 행은 그대로 | 이 바퀴는 단계 1·3만 하고, 남은 시도는 다음 바퀴가 묻는다 | ① |
 | F14 | payment에서 만료와 반려가 겹침 | 먼저 묶음을 잡은 쪽의 결과만 | 만료가 이겼으면 다시 물어 알리고, 반려가 이겼으면 거절로 닫는다 | ⑧ |
 | F15 | 반려로 묶음은 지웠는데 ops가 승인을 저장하지 못함 | 승인은 대기, 묶음은 없음 | 404이고 승인이 `REJECTED`가 아니라 모름으로 남아 경보가 드러낸다(§7) | ② |
+| F16 | payment가 묶음을 승인 대기로 바꿨는데 ops가 승인 행을 쓰지 못함(응답 유실 포함) | payment 묶음만 `PENDING_APPROVAL` | 기한이 지나면 '행 없음'으로 만료하고 알린다 | ⑨ |
+| F17 | 승인을 `EXECUTING`으로 저장한 뒤 ops가 죽음 | 승인은 `EXECUTING`, payment 묶음은 승인 대기 | 15분이 지났고 기한도 지났으면 만료하고 알린다 | ⑨ |
+| F18 | 승인 행을 쓰기 직전에 만료가 끼어듦 | payment `EXPIRED`, 뒤늦게 생긴 대기 승인 | 갈래 A가 처음 답으로 승인을 닫고 다시 알리지 않는다 | ⑨ |
 
 ## 4. 시험
 
@@ -297,6 +334,14 @@ ops: 바퀴 전체의 advisory 잠금 → 문장마다 원장 한 행. 갈래 A�
 | U-24 | ⑤ 원장을 통째로 읽고 쓰지 못하면 payment를 한 번도 부르지 않는다 | `listOpen`과 `open`이 모두 던지고 `PREPARED` 묶음 둘 → 만료 호출 0, `{ expired: 0, failed: 3 }`(읽기 1 + 묶음 2), 알림·경보 0, 두 묶음 모두 `PREPARED`. 원장이 살아나면 다음 바퀴가 한 번씩 알린다 |
 | U-25 | ④ 만료에 진 반려는 승인을 대기로 두고 다음 바퀴가 그 승인 ID로 한 번 알린다 | 갈래 A에서 커밋 뒤 던짐 → `reject`가 409 `payout-batch-not-releasable`로 거절되고 승인은 `PENDING_APPROVAL`. 다음 바퀴에 알림·경보 한 번, 감사 `PAYOUT_APPROVAL_EXPIRED` 1·`PAYOUT_APPROVAL_REJECTED` 0. 부르는 쪽의 뜻을 굳히는 시험이라 기준 트리에서 통과해도 된다 |
 | U-26 | ② 반려 여부를 읽지 못하면 404는 모름으로 남는다 | 승인은 `REJECTED`인데 `wasReleased`가 한 번 던짐 → 행은 `REQUESTED`, `{0,1}`. 다음 바퀴에 읽히면 `REFUSED` |
+| U-29 | ⑨ 승인 행이 없는 승인 대기 묶음은 15시에 한 번 만료하고 알린다 | 기한 1ms 전 호출 0. 정각에 `{1,0}`, 요청의 `approvalId`는 `system:{묶음}`, 알림의 `approvalId`는 묶음 ID, 경보에는 없음, ops 감사 0. 다음 바퀴 `{0,0}`·추가 호출 0 |
+| U-30 | ⑨ 승인이 FAILED인 승인 대기 묶음은 만료하고 승인은 FAILED로 둔다 | `{1,0}`, 요청·알림·경보의 `approvalId`가 그 승인 ID. 승인의 상태·판·실패 사유 그대로, 감사 `PAYOUT_APPROVAL_EXPIRED` 0. 커밋 뒤 응답을 잃은 경우도 다음 바퀴에 한 번만 알린다 |
+| U-31 | ⑨ 살아 있는 대기 승인은 승인 갈래만 한 번 처리한다 | ⓐ 커밋 전 던짐: 그 바퀴의 호출이 정확히 1, `{0,1}`(갈래 P가 다시 부르지 않음) ⓑ 갈래 A가 승인 목록을 읽은 뒤에 대기 승인이 생김: 그 바퀴 호출 0·`{0,0}`, 다음 바퀴에 승인 ID로 한 번 |
+| U-32 | ⑨ EXECUTING은 15분에서 1ms 모자라면 만료하지 않고 정각이면 만료한다 | 승인 `updatedAt` 기준. 모자라면 호출 0·`{0,0}`·payment 그대로. 정각이면 `{1,0}`·알림 한 번, 승인은 `EXECUTING` 그대로. 15분이 지났어도 지급 기한 전이면 호출 0 |
+| U-33 | ⑨ 맞지 않는 짝은 만료하지 않고 실패로 드러낸다(표 시험) | payment는 `PENDING_APPROVAL`인데 승인이 `APPROVED`·`DONE`·`REJECTED`·`EXPIRED`: 호출 0, `{0,1}`, payment 상태·승인 그대로. `FAILED` 승인과 `EXECUTING`(1분 전) 승인이 함께 있으면 호출 0. 목록에 `SUBMITTED`·`EXPIRED` 행이 섞여 오면 호출 0·`{0,0}` |
+| U-34 | ⑨ 승인 상태를 읽지 못하면 그 묶음의 payment를 부르지 않는다 | `listByBatch`가 한 묶음에만 던짐 → 그 묶음 호출 0·원장 행 없음, `{1,1}`, 다른 묶음은 알린다. 다음 바퀴에 읽히면 한 번 만료한다 |
+| U-35 | ⑨ 승인 행을 쓰기 전에 만료된 묶음도 알림은 한 번이다 | 행 없이 정각에 만료·알림 → 그 뒤 `PENDING_APPROVAL` 승인 삽입 → 다음 바퀴 `{1,0}`, 승인 `EXPIRED`·감사 1, 알림·경보 추가 0 → 그다음 `{0,0}` |
+| U-36 | ⑨ 목록이 100건으로 꽉 차면 실패 1로 드러내고 받은 것은 처리한다 | 기한 전 99건과 지난 1건 → `{1,1}`. 기한 전 98건과 지난 1건 → `{1,0}` |
 
 ### 4.2 단위(그 밖)
 
@@ -319,6 +364,7 @@ ops: 바퀴 전체의 advisory 잠금 → 문장마다 원장 한 행. 갈래 A�
 | I-04 | ④ 갈래 A에서 승인 저장은 됐고 보내기 전에 멈춘 행을 단계 2가 닫는다. 공용 승인 표·옛 표·감사는 한 번만 바뀐다 |
 | I-05 | `ops_app` 역할로 넣기·고치기는 되고 `DELETE`는 거절된다. CHECK 위반 다섯(모르는 상태·실패 이름, 확인인데 날짜 없음, 알림을 맡지 않았는데 끝남, 배열 아닌 목록)이 거절된다 |
 | I-06 | `AppModule` 조립의 내부 tick(`/internal/v1/approval-requests/tick`)도 같은 원장을 쓴다 |
+| I-07 | ⑨ 실제 승인 표에서 `listByBatch`가 행 없음에 빈 배열을, `FAILED`·`EXECUTING`에 그 상태와 `updatedAt`을 준다. 같은 `target_ref`의 다른 승인 종류는 섞이지 않는다. U-30을 실제 표로 돌리면 `payout_approval`·`approval_request`의 상태와 판이 그대로다 |
 
 ### 4.4 두 서비스를 함께 `services/ops-svc/test-int/payout-expiry-lost-response.int.test.ts`
 
@@ -329,6 +375,7 @@ ops: 바퀴 전체의 advisory 잠금 → 문장마다 원장 한 행. 갈래 A�
 | E-01 | ⑥ 대리 서버가 payment의 200을 받은 뒤 소켓을 끊는다. 첫 바퀴 알림 0, payment 묶음은 `EXPIRED`. 둘째 바퀴 판매자마다 알림 1·경보 1. 정산서 지급일은 한 번 미뤄지고 `payout_batch_audit` `EXPIRED` 1행, `PAYOUT_HELD`는 정산서 수만큼 |
 | E-02 | ⑥ 첫 요청을 payment 커밋 앞에서 붙잡아 둔 채 ops가 시간 초과로 포기하고, 둘째 바퀴가 다시 부른 뒤 첫 요청을 풀어 준다. 만료·감사는 한 번, 알림도 한 번 |
 | E-03 | ① 실제 payment가 ops의 목록 필터로 거른다. 상태·지급일·상점이 다른 묶음 넷과 종류·상태·지급일이 다른 정산서 넷을 넣고, `listBatches({ status: ['PREPARED', 'PENDING_APPROVAL'], payoutDate, pg, pgStore, limit })`와 `listStatements({ kind, status, payoutDate, pg, pgStore, limit })`가 맞는 ID만 준다. 필터를 하나씩 빼면 그 조건으로 걸리던 ID가 늘어난다 |
+| E-04 | ⑨ 정산서 둘이 묶인 실제 `PENDING_APPROVAL` 묶음 둘(하나는 ops 승인 행 없음, 하나는 승인 `FAILED`)이 한 바퀴에 `EXPIRED`가 된다. 정산서 넷의 묶음이 비고 지급일이 미뤄지며 `payout_batch_audit` `EXPIRED`는 묶음마다 1, 알림은 판매자마다 1. 다음 바퀴는 만료 호출 0 |
 
 이 파일 때문에 ops-svc 통합 시험이 payment-svc 원본을 하나 더 읽는다. CLAUDE.md는 이미 그 관계를 적고 있어 고치지 않는다.
 
@@ -346,6 +393,8 @@ ops: 바퀴 전체의 advisory 잠금 → 문장마다 원장 한 행. 갈래 A�
 | L-04 | 반려가 묶음을 잡은 뒤 실행 `executeBatch`(포트원 수기 어댑터를 감싸 호출을 센다) | 반려는 `{ released: true }`, 실행은 실패, 결제사 어댑터 호출 0, 지급 건 0행, 정산서는 `CONFIRMED`·묶음 없음 | 어댑터가 불린 뒤 지급 건이 지워진다 |
 | L-05 | 반려가 묶음을 잡은 뒤 승인 `approvePayoutBatchAtomically` | 반려는 true, 승인은 false, 묶음 0행, 승인 감사 0 | 승인이 true를 준 뒤 묶음이 지워진다 |
 | L-06 | 반려 둘이 겹침 | 하나만 `{ released: true }`, 하나는 409 `payout-batch-not-releasable`. 정산서는 한 번만 풀림 | 둘 다 200 |
+| L-08 | 승인(묶음을 `APPROVED`로 바꾼 커밋 전 트랜잭션)이 먼저, 만료가 뒤 | 만료가 기다리는 것을 본 뒤 커밋. 만료는 409 `payout-batch-not-expellable`, 묶음 `APPROVED`·승인 ID 그대로, 정산서 결속·지급일 그대로, 감사 `EXPIRED` 0, `PAYOUT_HELD` 0 | 통과(조건부 갱신을 굳힘) |
+| L-09 | 만료가 묶음을 잡은 뒤 승인 `approvePayoutBatchAtomically`, 이어서 실행 `executeBatch` | 만료는 `firstExpiry: true`, 승인은 false, 실행은 409 `payout-batch-not-approved`, 지급 건 0행, 결제사 어댑터 호출 0, 승인 감사 0 | 통과(조건부 갱신을 굳힘) |
 
 L-05의 반대 차례(승인이 먼저)는 `APPROVED`도 풀 수 있다는 지금 규칙 그대로라 새 시험을 두지 않는다.
 
@@ -374,6 +423,17 @@ L-05의 반대 차례(승인이 먼저)는 `APPROVED`도 풀 수 있다는 지�
 | 알림 책임을 `open`이 준 행이 아니라 `listOpen` 목록으로 가린다 | U-23 |
 | 목록 필터를 `params`로 넘긴다(지금 코드), 한쪽만 고친다 | U-18, U-27, U-28, E-03 |
 | 반려 여부를 읽지 못했을 때 반려된 것으로 본다 | U-26 |
+| 목록에서 `PENDING_APPROVAL`을 뺀다, 또는 행 없음을 건너뛴다 | U-29, E-04 |
+| 승인 상태를 보지 않고 승인 대기 묶음을 모두 만료한다 | U-31 ⓑ, U-32, U-33 |
+| 승인 갈래가 맡은 묶음을 갈래 P가 다시 부른다 | U-31 ⓐ |
+| `FAILED`를 만료 대상에서 뺀다, 또는 승인을 `EXPIRED`로 바꾼다 | U-30, I-07 |
+| `EXECUTING`을 늘 만료한다 / 늘 건너뛴다 / `createdAt`으로 잰다 | U-32 |
+| 여러 승인 가운데 `FAILED` 하나만 보고 만료한다 | U-33 |
+| 맞지 않는 짝을 조용히 지나친다 | U-33 |
+| 승인 상태를 읽지 못하면 '행 없음'으로 본다 | U-34 |
+| 행 없이 만료한 묶음의 승인이 나중에 생기면 다시 알린다 | U-35 |
+| 꽉 찬 목록을 드러내지 않는다 | U-36 |
+| payment의 만료·승인 갱신에서 상태 조건이나 빈 `approval_id` 조건을 뺀다 | L-08, L-09 |
 | 묶음 풀기에서 `FOR UPDATE`를 뺀다(지금 코드) | L-01~L-06 |
 | `FOR UPDATE` 대신 `FOR NO KEY UPDATE`로 잠근다 | L-03, L-04 |
 | 잠그기 전에 읽은 상태로 정한다 | L-01 |
@@ -382,6 +442,8 @@ L-05의 반대 차례(승인이 먼저)는 `APPROVED`도 풀 수 있다는 지�
 | 정산서를 먼저 풀고 묶음을 잠근다 | L-02 |
 
 ### 4.6 이미 있는 시험
+
+고칠 새 시험 하나: U-18 '목록은 상태를 쿼리로 실어…'의 쿼리 단언을 `status=PREPARED,PENDING_APPROVAL`과 `limit=100`으로 바꾼다(목록 조건이 넓어졌다). 시험 이름의 'PREPARED 목록은'도 '만료 목록은'으로 고친다.
 
 고치지 않고 통과해야 하는 파일: `services/ops-svc/test/`의 `payout-expiry-notify`·`payout-expiry-false-success`·`payout-expiry-port`·`approval-expiry-payout`·`approval-tick`·`payout-approval-contract`, `services/ops-svc/test-int/`의 `payout-approval-expiry`·`payout-approval-shared`, `services/payment-svc`의 만료 시험 전부와 `test/settlement.test.ts`의 CONS-V02(반려 뒤 새 묶음). 하나라도 고쳐야 통과한다면 구현을 멈추고 이 계획을 먼저 고친다.
 
@@ -423,15 +485,25 @@ python tools/doc-check/check_all.py && node tools/ci/roles-check.mjs
 | `settlement_batch_unapproved{pg}` 지표·경보 규칙이 없다 | 중간. commander 경보도 로그 줄뿐이다 | 후속 묶음으로 넘긴다(기록 담당이 BUILD_ORDER F-06-3 비고에 적는다) |
 | 보낸 직후 죽으면 같은 알림이 한 번 더 간다 | 작다 | 중복 열쇠 |
 | ops가 여러 날 멈춘 뒤 다시 부르면 미룬 지급일이 이미 지난 날일 수 있다 | 작다. 지금 코드도 같다 | 이 묶음에서 바꾸지 않는다. 경보가 먼저 울린다 |
-| 승인 행이 없는 `PENDING_APPROVAL` 묶음과 승인이 `FAILED`인 묶음을 15시에 만료하는 길이 없다. 지금은 필터가 빠진 덕에 우연히 만료된다(§1.2) | 중간. 그 묶음의 정산서가 다음 묶음에 들지 못해 지급이 멈춘다. `FAILED`는 CS 처리함 건이 있지만 승인 행이 없는 묶음은 드러나지 않는다 | 이 묶음에서 만들지 않는다. 관제 목록을 `status=PENDING_APPROVAL`로 걸러 사람이 보고, 규칙은 후속에서 정한다(§8 ③) |
+| 멈춘 `EXECUTING` 승인은 묶음을 만료한 뒤에도 `EXECUTING`으로 남는다. 다시 승인하거나 반려할 수 없다 | 작다. 지금도 같다. 묶음과 정산서는 풀려 지급은 다음 묶음으로 간다 | 멈춘 실행을 닫는 후속 |
+| 승인이 `FAILED`이고 payment 묶음은 `APPROVED`인 경우(승인은 됐는데 ops가 답을 잃었거나 실행이 실패함)는 만료하지 않는다(§2.9) | 중간. 지금도 같다. 정산서가 묶인 채 남지만 CS 처리함 건이 열려 있다. 지급 건이 없으면 반려로 풀 수 있고, 있으면 지급 쪽 다시 보내기가 잇는다 | 이미 승인된 돈이라 저절로 풀지 않는다 |
 | 반려로 묶음은 지웠는데 ops가 승인을 저장하지 못하면 승인이 대기로 남는다(F15). 다시 반려해도 payment 404라 닫지 못한다 | 작다. 지금도 같다. 새 경보가 드러낸다 | ops `reject`가 404를 '이미 풀림'으로 읽는 후속 |
 | 포트원 플랫폼 실행이 수기 정산건을 만든 직후 반려가 이기면 그 정산건이 결제사에 남는다(§2.8) | 작다. 지금도 같다. 정산건 ID가 정산서 ID라 다음 실행이 금액·정산일이 같으면 이어 쓰고, 다르면 502로 멈춘다 | 이 묶음에서 바꾸지 않는다 |
 | 회차 취소의 묶음 빼기와 반려·만료가 교착할 수 있다(§2.8) | 작다. 한쪽이 통째로 되돌려지고 다시 시도한다 | 잠금 차례를 맞추는 후속 |
 | 은행 공휴일을 모르는 [가정] 달력 | 지금과 같다 | S1b 소유자 결정 그대로 |
 
+### 7.1 후속 목록(이 묶음에서 고치지 않음)
+
+- `services/ops-svc/src/modules/notification-deliveries/adapters/http-core-notification-deliveries.ts` `list`의 조건이 실리지 않는 것과, 그것을 굳힌 `services/ops-svc/test/http-core-notification-deliveries.test.ts` 82줄(§1.2).
+- 실제 알림·경보 발송기와 중복 열쇠 처리.
+- `settlement_batch_unapproved{pg}` 지표와 경보 규칙.
+- ops `reject`가 payment 404를 '이미 풀림'으로 읽기(F15).
+- 멈춘 `EXECUTING` 승인을 닫는 길.
+- 회차 취소의 묶음 빼기와 반려·만료의 잠금 차례 맞추기(§2.8).
+
 ## 8. 열린 질문
 
-이 묶음을 막는 질문은 없다. ①②는 구현 뒤 리뷰가 다시 보고 ③은 감독이 후속 묶음으로 넘길지 정한다: ① 잡은 시간 안에 실제 발송기가 많은 판매자에게 다 보낼 수 있는가(발송기를 이을 때) ② 경보의 기준 시간이 만료 작업 간격과 맞는가 ③ 승인 행이 없거나 `FAILED`인 승인 대기 묶음을 15시에 어떻게 풀 것인가(§7). `EXECUTING`인 승인은 만료하면 안 되므로 목록 조건에 `PENDING_APPROVAL`만 더하는 것으로는 안 된다.
+이 묶음을 막는 질문은 없다. 구현 뒤 리뷰가 다시 볼 것: ① 잡은 시간 안에 실제 발송기가 많은 판매자에게 다 보낼 수 있는가(발송기를 이을 때) ② 경보의 기준 시간이 만료 작업 간격과 맞는가 ③ 멈춘 `EXECUTING`을 가르는 15분 [가정]이 실행에 걸리는 시간보다 넉넉한가. 처음 열어 둔 '승인 행이 없거나 `FAILED`인 묶음'은 감독 결정(2026-12-14)으로 §2.9에 넣어 닫았다.
 
 ## 실패 확인
 
@@ -505,4 +577,4 @@ python tools/doc-check/check_all.py && node tools/ci/roles-check.mjs
 | --- | --- | --- | --- | --- |
 | plan | claude-ir02-impl-plan | claude-opus-5-5 | 2026-12-14T10:12+09:00 | 2026-12-14T10:33+09:00 |
 | test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T10:38+09:00 | 2026-12-14T11:36+09:00 |
-| plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T11:44+09:00 | 2026-12-14T12:11+09:00 |
+| plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T11:44+09:00 | 2026-12-14T12:24+09:00 |
