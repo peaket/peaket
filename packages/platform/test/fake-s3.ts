@@ -63,9 +63,9 @@ export class FakeS3 {
     const [, bucket = '', ...rest] = new URL(req.url ?? '/', 'http://s3').pathname.split('/').map(decodeURIComponent);
     const p: S3Put = { bucket, key: rest.join('/'), headers: req.headers, body: Buffer.concat(chunks).toString('utf8') };
     if (req.method !== 'PUT') return this.#error(res, { status: 405, code: 'MethodNotAllowed' });
-    this.puts.push(p);
+    const n = this.puts.push(p);
     await this.#held?.ready;
-    const a = this.answer(p, this.puts.length);
+    const a = this.answer(p, n);
     if (a === 'hang') return;
     if (a) return this.#error(res, a);
     this.objects.set(p.key, p);

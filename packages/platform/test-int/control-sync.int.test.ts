@@ -43,7 +43,7 @@ beforeAll(async () => {
 
 /**
  * 사건을 넣는 시험 생산자를 새로 잇는다. connect()는 브로커가 답해야 끝나므로, 끝나면 닿은 것이다.
- * 브로커를 되살린 뒤에는 이것부터 부른다: 끊기기 전의 생산자로 보내면 바쁜 러너에서 전달 상한 10초를 넘겨, 보려는 소비 쪽이 아니라 시험의 보내기가 실패했다
+ * 브로커를 되살린 뒤에는 이것부터 부른다: 끊기기 전의 생산자로 보내다 CI에서 두 번 전달 상한 10초를 넘겼다(까닭은 재현하지 못했다). 이 시험이 보려는 것은 소비 쪽이다
  */
 async function connectProducer(): Promise<void> {
   const before = producer as KafkaProducer | undefined;
