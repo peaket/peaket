@@ -38,7 +38,7 @@
 | --- | --- |
 | `data/clickhouse/inv/0004_inv_ingest_progress_latest.sql`(새 파일) | 한 문장: `ALTER TABLE inv.inv_ingest_progress ON CLUSTER '{cluster}' ADD COLUMN IF NOT EXISTS read_to DateTime64(3) DEFAULT toDateTime64(0, 3) AFTER ingested_at, MODIFY COLUMN ingest_rank DEFAULT bitNot(toUInt64(3471292800000 - toUnixTimestamp64Milli(ingested_at)))` |
 | `data/clickhouse/inv/0001_inv_tables.sql` | 새 클러스터용 진행 표를 같은 모양으로 맞추고, 네 표와 반대인 까닭을 주석에 적는다(0003 때와 같은 방식). 네 표는 그대로 |
-| `services/inv-ingest/src/sink.ts` | 진행 행마다 `read_to`: `records`의 `timestamp`와 `rejected`의 `kafkaTs` 가운데 가장 큰 값(ISO). 0보다 큰 수가 하나도 없으면 칸을 뺀다 |
+| `services/inv-ingest/src/sink.ts` | 진행 행마다 `read_to`: `records`(건너뛰거나 싣지 못한 것도 모두)의 `timestamp`와 `rejected`의 `kafkaTs`를 수로 바꿔 `0 < 시각 ≤ ingestedAt`인 것만 남기고, 그 최댓값을 ISO로 쓴다. 하나도 없으면 칸을 뺀다. `ingestedAt`은 `write`가 이미 읽어 둔 값 하나를 쓴다(시계를 다시 읽지 않는다). 거른 **뒤에** 날짜로 바꾼다: 범위 밖 값을 먼저 바꾸면 `toISOString()`이 던져 파티션이 멈춘다. 잘라 쓰기(`Math.min`)와 허용 폭은 없다(ADR-0464 결정 3, RV-01) |
 | `services/inv-ingest/src/lag.ts`·`main.ts` | 지연 질의를 `lag.ts`의 `INGEST_LAG_SQL`로 옮긴다(글자 그대로). 시험이 실제 질의를 돌릴 수 있게 하려는 것이다 |
 | `services/inv-forensics/src/clickhouse.ts` | `ingestProgressAt`의 질의를 아래로 바꾼다. 인자와 돌려주는 값의 모양은 그대로다 |
 
@@ -61,12 +61,26 @@ HAVING countIf(event_id = {eventId:String}) > 0
 | 이름 | 파일 | 단언 |
 | --- | --- | --- |
 | `ST-T21 ⑭-1 진행 표의 판 칸은 늦을수록 크고 조사 기록 네 표와 반대다` | `services/inv-ingest/test/schema.test.ts` | 0001의 진행 표와 0004의 기본값 식이 같다. 네 표의 DDL에는 기본값 식이 없다. 0004에 `DROP`·`RENAME`·`DELETE`·`TRUNCATE`가 없다 |
-| `ST-T21 ⑭-2 진행 행에 묶음에서 읽은 가장 늦은 Kafka 시각을 쓴다` | `test/sink.test.ts` | 시각이 뒤섞인 레코드 셋이면 최댓값. 거절한 레코드가 가장 늦으면 그 시각. 전부 거절한 묶음도 쓴다. 시각이 `0`·빈 글자뿐이면 칸이 없다. 모든 진행 행(회차 행과 빈 행)이 같은 값. `ingested_at`은 그대로 작업자 시계 |
+| `ST-T21 ⑭-2 진행 행에 묶음에서 읽은 가장 늦은 Kafka 시각을 쓴다` | `test/sink.test.ts` | 시각이 뒤섞인 레코드 셋이면 최댓값. 거절한 레코드가 가장 늦으면 그 시각. 전부 거절한 묶음도 쓴다. 시각이 `0`·빈 글자뿐이면 칸이 없다. 모든 진행 행(회차 행과 빈 행)이 같은 값. `ingested_at`은 그대로 작업자 시계. 믿을 수 없는 시각은 아래 'RV-01로 더할 시험' |
 | `ST-T21 ⑭-3 옛 표를 이전한 뒤 병합해도 가장 늦은 행이 남고 두 번 돌려도 같다` | `test-int/inv-ingest.int.test.ts` | 옛 DDL로 만든 표에 행 셋 → 0004를 두 번 → 같은 날 행 둘 → `OPTIMIZE … FINAL`. 남은 최신이 마지막 행이고 `FINAL`도 같다. 옛 행의 `read_to`는 0. 새로 만든 표(0001)와 칸·기본값이 같다 |
 | `ST-T21 ⑭-4 적재 지연은 병합 전과 뒤가 같다` | 같은 파일 | 같은 키에 시각이 다른 행 셋을 넣고 `INGEST_LAG_SQL`을 병합 전후로 돌린다. 둘 다 마지막 행의 시각이다 |
 | `FX-T14 ⑩`(고침) | `services/inv-forensics/test/clickhouse.test.ts`, `test-int/inv-forensics.int.test.ts` | 이름은 '적재 진행은 회차의 파티션마다 읽은 데까지로 재고 가장 뒤진 것을 따른다'. 한 토픽의 두 파티션 가운데 뒤진 값. 다른 회차만 있는 파티션은 세지 않음. 모르는 토픽·빈 회차 거절과 없는 회차 0은 그대로. `at`이 숫자가 아니면 0 |
 | `FX-T14 ⑪ 밀린 작업자가 옛 기록을 지금 실어도 고정하지 않는다` | `test-int/inv-forensics.int.test.ts` | `ingested_at`은 T+66분, `read_to`는 T+10분인 행이면 `freezeDecision`이 기다린다. `read_to`가 T+65분이면 '늦음' 없이 고정, 1밀리초 모자라면 기다린다. T+95분에는 늦음으로 고정 |
 | `FX-T14 ⑫ 병합 전과 뒤, 이전 전 행이 섞여도 진행이 같다` | 같은 파일 | 같은 키의 행 여럿을 병합 전후로 읽어 같다. `read_to`가 없는 옛 행만 있는 파티션은 0(기다림) |
+
+**RV-01로 더할 시험**(시험 담당. `services/inv-ingest/test/sink.test.ts`, 이름 'ST-T21 ⑭-2 작업자 시계보다 늦은 시각은 모르는 시각으로 보고 잘라 쓰지 않는다'). T는 작업자 시계, early는 두 시간 전이다.
+
+| 경우 | 단언 |
+| --- | --- |
+| 경계 | T와 같은 시각 하나면 T. T + 1밀리초 하나면 칸이 없다. early와 T + 1밀리초면 early |
+| 하루 앞선 레코드가 섞임 | early와 T + 하루면 early(T가 아니다) |
+| 전부 미래 | 모든 진행 행에 칸이 없고 `ingested_at`·`offset`은 그대로다 |
+| 담을 수 없는 값 | early의 마이크로초·나노초 값(1,000배·1,000,000배), `-1`, 큰 음수, `Infinity`, 숫자가 아닌 글자를 하나씩 early와 섞으면 던지지 않고 early. 그 값만 있으면 던지지 않고 칸이 없다 |
+| 거절한 레코드 | 위 네 경우를 `rejected`의 `kafkaTs`로도 본다. 거절한 것이 미래이고 레코드가 early면 early |
+| 건너뛴 레코드 | 싣지 않는 레코드(`PipelinePulse`)의 시각이 미래면 세지 않고, 바른 시각이면 센다 |
+| 다음 묶음이 채움 | 모르는 묶음 뒤에 바른 시각의 묶음을 쓰면 그 묶음의 행에는 바른 시각이 있다 |
+
+더할 틀린 구현(모두 실패해야 한다): 거르지 않고 최댓값을 씀, 작업자 시계로 자름, 허용 폭을 둠(T + 1밀리초를 받음), 같은 시각을 버림, 날짜로 바꾼 뒤 거름(던짐), 레코드만 거르고 거절한 것은 그대로 둠, 모르는 시각이 하나라도 있으면 칸을 뺌.
 
 시험 행의 시각은 실제 시계에서 만든다(30일 TTL, FIX-test-clock-2026-12-14와 같은 법).
 
@@ -82,9 +96,11 @@ HAVING countIf(event_id = {eventId:String}) > 0
 | 이전보다 새 읽기가 먼저 나간다 | 칸이 없어 질의가 실패하고 고정하지 않는다. 그래서 이전을 먼저 한다 |
 | 작업자가 멈췄다 살아난다 | `read_to`가 옛 시각이라 다 읽을 때까지 기다린다 |
 | 이미 실은 묶음을 다시 받는다 | `read_to`가 잠깐 뒤로 갈 수 있다. 늦은 쪽이라 안전하고 다음 묶음에 돌아온다 |
+| 보낸 쪽 시계가 수십 밀리초 앞선다 | 묶음이 1초를 기다렸다 닫히므로 걸리지 않는다. 10,000건이 먼저 차면 끝쪽 몇 건만 빼고 앞선 레코드의 시각을 쓴다 |
+| 묶음의 시각이 모두 모르는 값이다 | `read_to`가 없는 행이 남아 그 파티션은 잠시 0으로 읽힌다. 다음 묶음이 채운다. 고정은 기다린다 |
 | 온세일 뒤 기록이 끊긴 파티션 | 30분을 기다려 늦음으로 고정한다(ADR-0464 '남는 한계') |
 
-- **차례**: 이전(0004) → `inv-ingest` → `inv-forensics`. 진행 중인 온세일이 없을 때 한다.
+- **차례**: 이전(0004) → `inv-ingest` → `inv-forensics`. **진행 중인 온세일도, 기록 고정을 기다리는 회차도 없을 때** 한다. 이전 뒤 새 `inv-forensics`가 뜨기 전까지는 옛 읽기가 쓴 시각으로 판단해 이른 고정이 될 수 있다.
 - **경보**: 규칙은 그대로다. 병합 뒤 울리던 거짓 적재 지연 경보가 없어진다. '늦은 적재' SEV3는 줄지만 위 마지막 줄의 경우에는 남는다.
 - **되돌리기**: 두 서비스를 되돌려도 표는 그대로 둔다(옛 코드는 새 칸을 모르고도 쓴다). 다만 옛 `inv-forensics`와 새 표가 만나면 쓴 시각으로 판단해 **이른 고정**이 될 수 있다. 그래서 `inv-forensics`를 되돌리는 동안에는 기록 고정을 멈춘다. 손으로 꼭 고정해야 하면 `freeze` 명령에 `--progress 1970-01-01T00:00:00.000Z`를 주어 늦은 쪽으로 판단하게 한다(ops-svc가 부르는 길에는 이 인자가 없다).
 
@@ -178,5 +194,6 @@ HAVING countIf(event_id = {eventId:String}) > 0
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | inv-progress-plan | claude-opus-5-5 | 2026-12-14T15:41+09:00 | 2026-12-14T15:50+09:00 |
+| plan | inv-progress-plan | claude-opus-5-5 | 2026-12-14T17:27+09:00 | 2026-12-14T17:30+09:00 |
 | test | inv-progress-test | claude-opus-5-5 | 2026-12-14T15:52+09:00 | 2026-12-14T17:20+09:00 |
 | review | inv-progress-review | claude-opus-5-5 | 2026-12-14T17:21+09:00 | 2026-12-14T17:24+09:00 |
