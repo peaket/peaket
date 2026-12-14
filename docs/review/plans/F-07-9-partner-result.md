@@ -123,7 +123,7 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 **계획에 없어 시험이 고른 이름**(다르게 만들려면 '시험 이의'에 적는다):
 
 - `SELLER_REJECTION_OPTIONS`의 칸은 `{ code, label }`이고 차례는 settlement §6 표와 같다.
-- 관제 화면의 범주 칸은 `reviewDecision === 'REJECTED' ?` 안의 `<select>`이고 첫 줄이 `<option value="">`이다. 호출은 `validateSellerDecision(reviewDecision, reviewReason, …)`, `sellerDecisionBody(reviewDecision, reviewReason, …)` 꼴이다.
+- 관제 화면의 범주 칸은 이름이 이어진 선택 칸이고 처음 값이 빈 글자다. 소스의 모양(조건식·호출의 인자)은 묶지 않는다. 화면을 실제로 누르는 새 파일 `tools/web-checks/reflow/console-seller-review.spec.mjs`가 보기 때문이다(RV-01). 이 파일은 ci-web의 reflow 잡이 세 엔진에서 함께 돈다.
 - 범주를 고르지 않았을 때와 422 `seller-change-category-invalid`의 안내 글에는 '사유 범주'라는 말이 들어간다. 나머지 글은 정하지 않았다.
 - 마이그레이션 글 시험은 새 파일 `services/core-svc/test/seller-decision-category-migration.test.ts`에 두고, 번호가 아니라 `_seller_profile_decision_reason_category.sql`로 끝나는 이름으로 찾는다.
 
@@ -182,6 +182,9 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 - **통합의 틀린 구현**: 결함 일곱을 한 번에 넣자 시험 일곱이 저마다 맡은 결함으로 실패했다. 옛 반려 행을 채움(⑥ 행 판이 바뀜), CHECK가 상태를 보지 않음(⑥), 같은 시각에 작은 ID(④), 이번에 보낸 범주로 답함(③), 행 보안을 끔(⑤), 표 전체 읽기를 거두지 않음(⑤ 글이 읽힘), 한 트랜잭션이지만 문장마다 새 시점으로 읽음(한 시점 읽기).
 - **단위·화면의 틀린 구현 스물여덟이 모두 실패했다**: 판정(범주를 결정 여부보다 먼저 봄, 다시 보낸 범주로 답함, 승인의 범주를 막지 않음, 반려 항목을 빈 배열로 냄, 저장 행을 펼쳐 냄), 마이그레이션(옛 행을 `OTHER`로 채움, 표 전체 읽기를 거두지 않음, 글 칸도 읽게 함), 조회·결정(운영자 글이 샘, 검토 중에도 앞 결과를 줌, 가장 이른 결과, 같은 시각에 작은 ID, 로그에 범주 없음, 저장하지 않음, 감사 본문에 범주, 아무 글자 범주나 받음), 파트너 화면 일곱, 관제 화면 다섯.
 - **r3에서 고친 단언 셋(d5 §6.1의 좁은 화면 안내, 14:17~14:21)**: 구현 전 트리에서 렌더 시험은 반려 배지가 없어, 브라우저 시험 둘은 배너와 배지가 없어 실패한다. 안내 글 둘을 경계마다 하나씩 보이는 임시 구현에서는 화면 시험 26개와 브라우저 SCR-020 아홉 개가 모두 통과했다. 틀린 구현 다섯(넓은 화면 글을 늘 보임, 경계가 뒤바뀜, 좁은 화면 글이 없음, 배너 안에 버튼, 실무자에게도 관리자 안내)은 렌더 시험이 모두 잡았고, 경계가 뒤바뀐 것은 브라우저 시험 둘도 잡았다. 임시 구현은 지웠다.
+- **시험 리뷰 RV-01·RV-02를 고친 뒤(2026-12-14)**
+  - RV-01: 관제 운영 빌드에서 관제 API만 대역으로 둔 브라우저 시험 2개를 더했다. 구현 전 빌드에서는 범주 칸과 내부 사유 칸이 없어 둘 다 실패하고(Chromium), 올바른 임시 구현에서는 세 엔진(Chromium·WebKit·Firefox) 모두 통과한다. 리뷰가 적은 틀린 구현 넷(본문에 늘 `OTHER`, 골라도 값이 바뀌지 않음, 승인 때도 칸을 그림, 이름이 칸에 이어지지 않음)과 '고르지 않아도 보냄'이 모두 실패했다. `wiring.test.mjs`에서는 이 시험이 대신 보는 글 모양 단언(조건식·인자 꼴)을 뺐다.
+  - RV-02: 실무자의 반려 배너 안에 폭에 따라 숨는 요소와 버튼이 없고 안내가 한 번만 나오는지 본다. 틀린 구현 셋(넓은 화면 클래스를 그대로 씀, 숨는 요소로 감쌈, 안내를 두 번 그림)이 모두 실패했다.
 - **구현이 없어 나는 형 오류**: core-svc 시험의 `SELLER_REJECTION_CATEGORIES`·`sellerChangeOutcome`·`reasonCategory`·`decidedReasonCategory`뿐이다. 임시 구현에서는 단위와 통합 시험 모두 형 오류가 없었다.
 
 ## 시험 이의
@@ -243,3 +246,4 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 | test | partner-result-test | claude-opus-5-5 | 2026-12-14T11:33+09:00 | 2026-12-14T14:12+09:00 |
 | test | partner-result-test | claude-opus-5-5 | 2026-12-14T14:16+09:00 | 2026-12-14T14:26+09:00 |
 | review | partner-result-review | claude-opus-5-5 | 2026-12-14T15:32+09:00 | 2026-12-14T15:37+09:00 |
+| test | partner-result-test | claude-opus-5-5 | 2026-12-14T15:56+09:00 | 2026-12-14T16:22+09:00 |

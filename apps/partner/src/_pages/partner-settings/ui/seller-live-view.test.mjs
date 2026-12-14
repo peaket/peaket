@@ -147,6 +147,13 @@ const innerOf = (html, tag) => {
 };
 const WIDE_GUIDE = '내용을 고쳐 다시 요청할 수 있습니다.';
 const NARROW_GUIDE = '내용을 고쳐 태블릿이나 데스크톱에서 다시 요청할 수 있습니다.';
+const MEMBER_GUIDE = '다시 요청은 파트너 관리자가 할 수 있습니다.';
+/** 화면에 하나뿐인 반려 배너의 안쪽 HTML */
+const bannerOf = (html) => {
+  const tags = tagsWith(html, 'banner', 'banner-danger');
+  assert.equal(tags.length, 1, '반려 배너');
+  return innerOf(html, tags[0]);
+};
 
 test('J-T45 ⑦ LCH-170 반려는 배지와 danger 배너로 결정 시각·항목·범주의 글을 보이고, 관리자에게만 다시 요청을 안내한다', async () => {
   const html = await render({ mode: 'ready', isMember: false, profile: profile({ lastDecision: rejected() }) });
@@ -171,14 +178,19 @@ test('J-T45 ⑦ LCH-170 반려는 배지와 danger 배너로 결정 시각·항�
   // 배너 안에는 버튼이 없고 화면 머리의 [변경 요청] 하나를 쓴다
   assert.doesNotMatch(inner, /<button/);
   assert.equal((html.match(/<button[^>]*>변경 요청<\/button>/g) ?? []).length, 1, '[변경 요청] 버튼은 하나다');
-  assert.ok(!html.includes('다시 요청은 파트너 관리자가 할 수 있습니다.'));
+  assert.ok(!html.includes(MEMBER_GUIDE));
   assert.match(html, /<button(?![^>]*aria-disabled)[^>]*>변경 요청<\/button>/);
   // 검토 중 표시와 코드 이름은 없다
   assert.doesNotMatch(html, /검토 중|EVIDENCE_|REJECTED/);
 
   const member = await render({ mode: 'ready', isMember: true, profile: profile({ lastDecision: rejected() }) });
-  for (const text of ['변경 요청이 반려되었습니다 · 10/16(금) 14:20 KST', '바꿀 값이 근거 서류와 다릅니다. 값을 확인해 다시 요청해 주세요', '다시 요청은 파트너 관리자가 할 수 있습니다.']) assert.ok(member.includes(text), text);
+  for (const text of ['변경 요청이 반려되었습니다 · 10/16(금) 14:20 KST', '바꿀 값이 근거 서류와 다릅니다. 값을 확인해 다시 요청해 주세요']) assert.ok(member.includes(text), text);
   for (const text of [WIDE_GUIDE, NARROW_GUIDE]) assert.ok(!member.includes(text), text);
+  // 실무자 안내는 폭과 상관없이 보인다(d5 §6.1). 배너 안에 폭에 따라 숨는 요소도 버튼도 없다
+  const memberInner = bannerOf(member);
+  assert.equal(memberInner.split(MEMBER_GUIDE).length - 1, 1, '실무자 안내는 한 번이다');
+  assert.doesNotMatch(memberInner, /class="[^"]*\bhidden\b/);
+  assert.doesNotMatch(memberInner, /<button/);
 });
 
 test('J-T45 ⑦ LCH-170 범주가 없는 옛 반려와 모르는 범주도 글로 보이고 코드 이름은 보이지 않는다', async () => {
