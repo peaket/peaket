@@ -18,10 +18,18 @@
 
 소비자 웹은 운영처럼 `server/start.mjs`가 standalone 서버를 띄워 설정 파일을 다시 읽지 않으므로 이 실패가 없다. `pnpm --dir`로 띄우는 나머지 검사도 작업 폴더가 앱 폴더다.
 
+### 더한 고침: 월렛 첫 JS(2026-12-15)
+
+통합 담당이 이 묶음에 함께 올리며 적었다. 구현은 가지 `integrate/2026-12-15-wallet`(`f604d9ba5`)에서 먼저 했다.
+
+- **무엇**: 실제 월렛 화면 둘(`/my/tickets`, 티켓 펼침)이 서버 셸 `WalletLiveShell`을 새 공개 입구 `apps/web/src/widgets/ticket-wallet/server/index.ts`에서 가져온다. 동작과 예산 값은 바꾸지 않는다.
+- **왜**: 위젯의 `index.ts`가 미리보기 본문도 함께 내서, 미리보기 부품과 기기 키 등록 코드가 실제 화면의 첫 JS에 실렸다. CI에서 165.6kB라 시작 조각 몫 0.5kB를 더하면 한도 166kB(정본 `docs/frontend.md` §5.8)를 넘는다.
+- **확인**: 새 시험은 쓰지 않는다. 이미 고정된 예산 시험 `F0112L ⑥ web /my/tickets`(`tools/web-checks/budgets/js.spec.mjs`, FIX-sentry-lazy-2026-12-14)가 이 결함을 잡았다. PR #128 CI(실행 49333998001, web / budgets)에서 실패했고, 고친 뒤 로컬에서 164.0kB로 통과한다.
+
 ## 비목표
 
 - 저장소 마감 1.5초, 부르는 쪽 1.9초, 함수 메모리 512MB를 바꾸지 않는다. 실제 첫 기동 시간은 T4에서 잰다.
-- 화면 예산(web / budgets)은 다른 담당이 고친다.
+- 화면 예산(web / budgets)은 다른 담당이 고쳤다('더한 고침: 월렛 첫 JS').
 
 ## 시험 계획
 
@@ -127,3 +135,5 @@ RV-01을 고친 뒤의 `apps.test.mjs`는 구현 전 설정, reflow의 `cwd`만 
 | review | integrate-2026-12-15-ci-review | claude-opus-5-5 | 2026-12-15T01:45+09:00 | 2026-12-15T01:49+09:00 |
 | review | integrate-2026-12-15-ci-review | claude-opus-5-5 | 2026-12-15T01:52+09:00 | 2026-12-15T01:53+09:00 |
 | impl | integrate-2026-12-15-ci-impl | claude-opus-5-5 | 2026-12-15T01:43+09:00 | 2026-12-15T01:59+09:00 |
+| impl | integrate-2026-12-15-wallet-impl | claude-opus-5-5 | 2026-12-15T01:39+09:00 | 2026-12-15T01:55+09:00 |
+| plan | integrate-2026-12-15-r3-plan | claude-opus-5-5 | 2026-12-15T02:05+09:00 | 2026-12-15T02:05+09:00 |
