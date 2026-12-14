@@ -44,11 +44,29 @@ test('F-07-9_T1-08_판매자_정보_변경_검토는_목록·현재값_대비·�
   assert.match(src, /createOpsPromoterSellerProfileChangeDecision/);
   assert.match(src, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.match(src, /decisionLabel\(reviewDecision\)/);
-  assert.match(src, /validateSellerDecision\(reviewReason\)/);
+  assert.match(src, /validateSellerDecision\(reviewDecision, reviewReason, /);
   assert.match(src, /sellerReviewProblemMessage\(e\)/);
   assert.match(src, /maxLength=\{500\}/);
   // 계좌 전체 번호는 이 화면이 읽지도 쓰지도 않는다(ASVS 14.2.6).
   assert.doesNotMatch(src, /accountNumber|account_number/);
+});
+
+test('J-T45 ⑧ 반려일 때만 사유 범주를 사유 글 위에서 고르고, 범주를 검사한 뒤 본문에 실으며, 글은 파트너에게 보이지 않는다고 적는다', () => {
+  const src = read('./ConnectedPage.tsx');
+  // 칸 이름은 d5 §7.13
+  const categoryAt = src.indexOf('사유 범주(파트너에게 보입니다)');
+  const reasonAt = src.indexOf('내부 사유(파트너에게 보이지 않습니다)');
+  assert.ok(categoryAt > 0, '사유 범주 칸 이름이 없다');
+  assert.ok(reasonAt > categoryAt, '사유 범주가 내부 사유 위에 있지 않다');
+  const before = src.slice(0, categoryAt);
+  const guardAt = before.lastIndexOf("reviewDecision === 'REJECTED' ?");
+  assert.ok(guardAt > 0, '반려일 때만 그리는 조건이 없다');
+  const field = src.slice(guardAt, reasonAt);
+  assert.match(field, /<select\b/);
+  assert.match(field, /SELLER_REJECTION_OPTIONS\.map\(/);
+  // 처음에는 아무것도 고르지 않은 채다
+  assert.match(field, /<option value="">/);
+  assert.match(src, /sellerDecisionBody\(reviewDecision, reviewReason, /);
 });
 
 test('F-07-9_T1-08_검토_버튼은_operator·commander만_활성이고_CS·viewer는_비활성_이유가_보인다', () => {

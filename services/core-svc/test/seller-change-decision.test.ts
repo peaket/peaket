@@ -2,7 +2,7 @@
 // 공개 계약(openapi)에 검토 경로가 아직 없어 받는 층·저장소는 붙이지 않았고, 전이 규칙만 순수 함수로 본다.
 // 권한(operator·commander), 사유 필수, 한 번만 결정, 같은 결정 재요청의 멱등, APPLIED의 7항목 덮기를 확인한다.
 import { describe, expect, test } from 'vitest';
-import { planSellerChangeDecision, sellerChangeSummary, type SellerChangeDecisionInput } from '../src/modules/catalog/domain/seller-profile.js';
+import { SELLER_REJECTION_CATEGORIES, planSellerChangeDecision, sellerChangeOutcome, sellerChangeSummary, type SellerChangeDecisionInput } from '../src/modules/catalog/domain/seller-profile.js';
 import type { SellerRow } from '../src/modules/catalog/domain/event-detail.js';
 
 const NOW = new Date('2026-12-02T03:00:00.000Z');
@@ -107,10 +107,10 @@ describe('F-07-9 T2-03 검토 권한과 사유', () => {
   });
 
   test('F-07-9 T2-05_반려도_사유가_필수이고_7항목을_바꾸지_않는다', () => {
-    const out = planSellerChangeDecision(input({ decision: 'REJECTED', reason: '사업자등록증이 확인되지 않았습니다' }));
-    expect(out).toMatchObject({ kind: 'decided', status: 'REJECTED', fields: [], patch: {} });
+    const out = planSellerChangeDecision(input({ decision: 'REJECTED', reason: '사업자등록증이 확인되지 않았습니다', reasonCategory: 'EVIDENCE_MISSING' }));
+    expect(out).toMatchObject({ kind: 'decided', status: 'REJECTED', fields: [], patch: {}, reason: '사업자등록증이 확인되지 않았습니다', reasonCategory: 'EVIDENCE_MISSING' });
     expect(out.seller).toEqual(current);
-    expect(problemOf(() => planSellerChangeDecision(input({ decision: 'REJECTED', reason: ' ' })))).toMatchObject({ type: 'seller-change-reason-required', status: 422 });
+    expect(problemOf(() => planSellerChangeDecision(input({ decision: 'REJECTED', reason: ' ', reasonCategory: 'EVIDENCE_MISSING' })))).toMatchObject({ type: 'seller-change-reason-required', status: 422 });
   });
 });
 
@@ -180,5 +180,87 @@ describe('F-07-9 T2-08 검토 화면용 요약', () => {
       identityReviewRequired: false,
     });
     expect(sellerChangeSummary('req-1', null, 'UNKNOWN', new Date(0)).status).toBe('IN_REVIEW');
+  });
+});
+
+// ---- 반려 사유 범주와 파트너에게 보일 결과(F-07-9-partner-result, settlement §6·§13 J-T45, ADR-0460) ----
+
+/** settlement §6 표의 다섯 코드(표의 차례) */
+const CATEGORIES = ['EVIDENCE_MISSING', 'EVIDENCE_MISMATCH', 'REGISTRY_MISMATCH', 'DIFFERENT_BUSINESS', 'OTHER'] as const;
+const CATEGORY_INVALID = { type: 'seller-change-category-invalid', status: 422 };
+
+describe('J-T45 ① 반려에는 사유 범주 하나가 있고 승인에는 없다', () => {
+  test.each(CATEGORIES)('J-T45 ① 범주 %s로 반려하면 그 범주가 결과에 남고 값은 바꾸지 않는다 [ASVS v5.0.0-2.2.1]', (reasonCategory) => {
+    expect([...SELLER_REJECTION_CATEGORIES]).toEqual([...CATEGORIES]);
+    const out = planSellerChangeDecision(input({ decision: 'REJECTED', reasonCategory }));
+    expect(out).toMatchObject({ kind: 'decided', status: 'REJECTED', decidedAt: NOW, reasonCategory, fields: [], patch: {} });
+    expect(out.seller).toEqual(current);
+  });
+
+  test('J-T45 ① 범주가 없는 반려와 범주가 있는 승인은 422 seller-change-category-invalid다 [ASVS v5.0.0-2.2.1]', () => {
+    expect(problemOf(() => planSellerChangeDecision(input({ decision: 'REJECTED' })))).toMatchObject(CATEGORY_INVALID);
+    expect(problemOf(() => planSellerChangeDecision(input({ decision: 'REJECTED', reasonCategory: null })))).toMatchObject(CATEGORY_INVALID);
+    for (const reasonCategory of CATEGORIES) {
+      expect(problemOf(() => planSellerChangeDecision(input({ decision: 'APPLIED', reasonCategory }))), reasonCategory).toMatchObject(CATEGORY_INVALID);
+    }
+    // 범주가 없는 승인은 지금처럼 되고 범주는 null이다
+    expect(planSellerChangeDecision(input({ decision: 'APPLIED' }))).toMatchObject({ kind: 'decided', status: 'APPLIED', reasonCategory: null });
+    expect(planSellerChangeDecision(input({ decision: 'APPLIED', reasonCategory: null }))).toMatchObject({ kind: 'decided', status: 'APPLIED', reasonCategory: null });
+  });
+
+  test('J-T45 ① 검사 차례는 역할 403 → 글 422 → 항목 422 → 이미 다른 결정 409 → 범주 422다', () => {
+    const bad = { decision: 'REJECTED' } as const;
+    const viewer = { accountId: 'admin-1', role: 'viewer' };
+    expect(problemOf(() => planSellerChangeDecision(input({ ...bad, reviewer: viewer, reason: ' ', changes: null, status: 'APPLIED' })))).toMatchObject({ type: 'seller-review-role-required', status: 403 });
+    expect(problemOf(() => planSellerChangeDecision(input({ ...bad, reason: ' ', changes: null, status: 'APPLIED' })))).toMatchObject({ type: 'seller-change-reason-required', status: 422 });
+    expect(problemOf(() => planSellerChangeDecision(input({ ...bad, changes: null, status: 'APPLIED' })))).toMatchObject({ type: 'seller-change-invalid', status: 422 });
+    expect(problemOf(() => planSellerChangeDecision(input({ ...bad, status: 'APPLIED' })))).toMatchObject({ type: 'seller-change-decided', status: 409 });
+    expect(problemOf(() => planSellerChangeDecision(input({ decision: 'APPLIED', reasonCategory: 'OTHER', status: 'REJECTED' })))).toMatchObject({ type: 'seller-change-decided', status: 409 });
+    expect(problemOf(() => planSellerChangeDecision(input(bad)))).toMatchObject(CATEGORY_INVALID);
+  });
+});
+
+describe('J-T45 ③ 같은 결정을 다시 보내면 처음 저장한 범주와 시각이다', () => {
+  const decided = { decision: 'REJECTED', status: 'REJECTED', decidedAt: DECIDED_AT, decidedReason: '처음 글' } as const;
+
+  test('J-T45 ③ 다른 범주를 싣거나 범주 없이 다시 반려해도 처음 범주·시각·글을 답한다', () => {
+    const first = { kind: 'already', status: 'REJECTED', decidedAt: DECIDED_AT, reason: '처음 글', reasonCategory: 'EVIDENCE_MISMATCH', fields: [], patch: {} };
+    expect(planSellerChangeDecision(input({ ...decided, decidedReasonCategory: 'EVIDENCE_MISMATCH', reasonCategory: 'OTHER' }))).toMatchObject(first);
+    // 이전 판 콘솔이 범주 없이 다시 보낸 같은 반려도 지금처럼 된다
+    expect(planSellerChangeDecision(input({ ...decided, decidedReasonCategory: 'EVIDENCE_MISMATCH' }))).toMatchObject(first);
+  });
+
+  test('J-T45 ③⑥ 범주가 비어 있던 옛 반려를 범주와 함께 다시 보내도 범주는 null 그대로다', () => {
+    expect(planSellerChangeDecision(input({ ...decided, decidedReasonCategory: null, reasonCategory: 'OTHER' }))).toMatchObject({ kind: 'already', decidedAt: DECIDED_AT, reasonCategory: null });
+  });
+
+  test('J-T45 ③ 이미 승인된 요청을 범주와 함께 다시 승인해도 처음 시각의 같은 결과이고 범주는 null이다', () => {
+    expect(planSellerChangeDecision(input({ status: 'APPLIED', decidedAt: DECIDED_AT, reasonCategory: 'OTHER' }))).toMatchObject({ kind: 'already', status: 'APPLIED', decidedAt: DECIDED_AT, reasonCategory: null });
+  });
+});
+
+describe('J-T45 ② 저장된 결정에서 파트너에게 보일 여섯 칸만 만든다', () => {
+  const REQUESTED_AT = new Date('2026-12-01T01:00:00.000Z');
+  const row = { id: 'req-9', changes, status: 'REJECTED', requestedAt: REQUESTED_AT, decidedAt: DECIDED_AT, reasonCategory: 'REGISTRY_MISMATCH' };
+
+  test('J-T45 ② 반려는 요청 ID·상태·요청한 항목 이름·두 시각·범주 여섯 칸이고 바꿀 값과 근거 서류는 없다 [ASVS v5.0.0-8.2.3]', () => {
+    // 저장소 행에 다른 칸이 딸려 와도 옮기지 않는다
+    const wide = { ...row, decisionReason: '내부 글', decidedBy: 'admin-1', auditSentAt: DECIDED_AT };
+    expect(sellerChangeOutcome(wide)).toStrictEqual({
+      requestId: 'req-9',
+      status: 'REJECTED',
+      fields: ['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo'],
+      requestedAt: '2026-12-01T01:00:00.000Z',
+      decidedAt: '2026-12-01T09:30:00.000Z',
+      reasonCategory: 'REGISTRY_MISMATCH',
+    });
+  });
+
+  test('J-T45 ②⑥ 승인과 범주가 없는 옛 반려는 범주가 null이고, 검토 중이거나 결정 시각이 없으면 결과가 없다', () => {
+    expect(sellerChangeOutcome({ ...row, status: 'APPLIED', reasonCategory: null })).toMatchObject({ status: 'APPLIED', decidedAt: '2026-12-01T09:30:00.000Z', reasonCategory: null });
+    expect(sellerChangeOutcome({ ...row, reasonCategory: null })).toMatchObject({ status: 'REJECTED', reasonCategory: null });
+    expect(sellerChangeOutcome({ ...row, status: 'IN_REVIEW', decidedAt: null, reasonCategory: null })).toBeNull();
+    expect(sellerChangeOutcome({ ...row, status: 'IN_REVIEW' })).toBeNull();
+    expect(sellerChangeOutcome({ ...row, decidedAt: null })).toBeNull();
   });
 });

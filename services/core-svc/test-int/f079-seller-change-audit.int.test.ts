@@ -79,7 +79,7 @@ const ops2Store = () => new DrizzlePromoterStore(ops2, fakeClock({ now: NOW }));
 
 /** core_ops 연결로 결정한다(감사 보내기는 응용 층 몫이라 저장소는 보내지 않는다) */
 async function decide(row: { promoterId: string; requestId: string }, at: number, decision: 'APPLIED' | 'REJECTED' = 'APPLIED', reviewer = randomUUID()) {
-  const out = await opsStore().decideSellerChange({ promoterId: row.promoterId, requestId: row.requestId, decision, reason: '서류와 대조했습니다', reviewer: { accountId: reviewer, role: 'operator' }, now: new Date(at) });
+  const out = await opsStore().decideSellerChange({ promoterId: row.promoterId, requestId: row.requestId, decision, reason: '서류와 대조했습니다', ...(decision === 'REJECTED' ? { reasonCategory: 'OTHER' as const } : {}), reviewer: { accountId: reviewer, role: 'operator' }, now: new Date(at) });
   expect(out).toMatchObject({ kind: 'decided', status: decision });
   return reviewer;
 }
