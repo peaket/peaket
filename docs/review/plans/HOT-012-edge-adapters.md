@@ -558,6 +558,13 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 6. 오류의 종류 이름은 §10.1의 꼴 검사를 지난 것만 싣는다. 꼴이 이상한 이름을 거르는지는 시험이 없다.
 7. admission-ctrl의 S3 닫기는 리더와 서비스를 멈춘 **뒤**다. 먼저 닫으면 쓰던 결과 파일이 끊긴다. 시험은 연결이 남지 않는 것만 보고 차례는 보지 않는다.
 
+**RV-13·RV-14를 다시 본 판정(2026-12-14): 시험을 고정한다.** 커밋 `a30050862`가 바꾼 시험 파일 하나(`services/queue-svc/test/edge-sale-flags-cases.ts`)만 봤다. 남은 지적은 없다.
+
+- **RV-13 닫힘**: '100회차' 사례 하나에만 한도 30초와 '판정 값이 아니다'는 주석이 붙었다. 회차 수 100과 단언은 그대로다. 이번에 돌렸을 때는 2.2초였다.
+- **RV-14 닫힘**: 일정 읽기와 판매 상태 읽기에서 따로 던진다. 다른 회차가 써지는 것, 경고 한 번, 미맞춤 1, 오류가 풀린 뒤의 맞춤까지 두 줄 모두 본다.
+- **다시 돌린 것**: queue-svc의 두 파일이 36/118 실패로 시험 담당의 기록과 같다. 두 줄로 나눈 사례는 대역과 실제 어댑터 모두에서 던진 `TypeError`가 밖으로 나와 실패한다(재현이 맞다).
+- 위 '구현 담당에게 알릴 것' 일곱은 그대로다. 2번은 이제 시험이 잡는다.
+
 ### 구현 리뷰
 
 (계획의 답은 §10이다.)
@@ -631,3 +638,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T18:27+09:00 | 2026-12-14T19:26+09:00 |
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T19:30+09:00 | 2026-12-14T19:35+09:00 |
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T19:39+09:00 | 2026-12-14T19:43+09:00 |
+| review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T19:46+09:00 | 2026-12-14T19:47+09:00 |
