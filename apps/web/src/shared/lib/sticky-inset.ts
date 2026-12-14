@@ -18,24 +18,30 @@ function publish(edge: Edge): void {
   else root.setProperty(name, `${Math.max(0, ...bars[edge].values())}px`);
 }
 
+/**
+ * 띠의 그려진 높이를 변수에 잇고, 떼는 함수를 준다. 붙이는 순간에는 크기를 읽지 않는다: 첫 그리기 도중 읽으면 배치를 강제로 다시 계산해
+ * 그 작업이 길어진다(§5.8 '첫 화면을 붙이는 작업을 짧게 둔다' ②). ResizeObserver는 같은 프레임의 배치 뒤, 그리기 전에 처음 한 번 알려 준다.
+ * 숨은 띠(높이 0)는 알림이 오지 않으므로 0으로 시작한다. ResizeObserver가 없으면 붙일 때 바로 잰다
+ */
+export function watchInset(edge: Edge, el: Element): () => void {
+  const measure = () => {
+    bars[edge].set(el, Math.ceil(el.getBoundingClientRect().height));
+    publish(edge);
+  };
+  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+  if (ro) {
+    bars[edge].set(el, 0);
+    publish(edge);
+    ro.observe(el, { box: 'border-box' });
+  } else measure();
+  return () => {
+    ro?.disconnect();
+    bars[edge].delete(el);
+    publish(edge);
+  };
+}
+
 /** 그 쪽(edge)에 붙는 고정 띠 요소에 다는 ref. 그려진 높이를 문서 스크롤 여백으로 넘긴다 */
 export function useStickyInset(edge: Edge): (el: HTMLElement | null) => (() => void) | undefined {
-  return useCallback(
-    (el: HTMLElement | null) => {
-      if (!el) return undefined;
-      const measure = () => {
-        bars[edge].set(el, Math.ceil(el.getBoundingClientRect().height));
-        publish(edge);
-      };
-      measure();
-      const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-      ro?.observe(el, { box: 'border-box' });
-      return () => {
-        ro?.disconnect();
-        bars[edge].delete(el);
-        publish(edge);
-      };
-    },
-    [edge],
-  );
+  return useCallback((el: HTMLElement | null) => (el ? watchInset(edge, el) : undefined), [edge]);
 }

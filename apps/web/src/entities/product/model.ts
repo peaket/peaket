@@ -5,6 +5,7 @@
 // 금액은 원 단위 정수. 다른 entities를 가져오지 않으므로 공연·회차·판매자는 id와 표시 글만 들고 있다(합치기는 페이지에서).
 import type { ShopProduct, ShopProductPage, ShopProductSummary } from '@peaket/api-client/model';
 import { dateTimeText, parseTime } from '../../shared/lib/kst.ts';
+import { formatWon as won } from '../../shared/lib/won.ts';
 
 /** goods: 공식 굿즈 · addon: 티켓 연동 부가 상품(현장·월렛 이용권, 택배 없음) */
 export type ProductKind = 'goods' | 'addon';
@@ -295,10 +296,8 @@ export function productBrokerNotice(sellerName: string): string {
   return `판매자: ${sellerName}. PEAKET은 통신판매중개자로서 이 상품 거래의 당사자가 아닙니다. 상품의 제공(배송·이용)과 품질에 따른 책임은 판매자에게 있고, 주문 취소·반품과 환불은 PEAKET이 처리합니다`;
 }
 
-/** '₩35,000'(entities/production의 formatWon과 같은 모양) */
-export function won(value: number): string {
-  return `₩${new Intl.NumberFormat('ko-KR').format(value)}`;
-}
+/** 원화 표기 '₩35,000'(공연·장바구니와 같은 함수) */
+export { won };
 
 /**
  * 목록 카드의 표시 가격 ⑬(전자상거래법 §21의2①1호, POL-016, ADR-0063): 가격이 처음 보이는 곳이라 필수 비용을 포함한 총금액.

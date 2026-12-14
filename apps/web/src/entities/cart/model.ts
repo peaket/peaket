@@ -105,7 +105,5 @@ export function lineMeta(l: CartLine, withQuantity: boolean): string {
   return [l.optionText, withQuantity ? `${l.quantity}개` : undefined, l.pickupText].filter(Boolean).join(' · ');
 }
 
-/** '₩48,000'(entities/product의 won과 같은 모양. entities끼리 가져오지 않아 따로 둔다) */
-export function won(value: number): string {
-  return `₩${new Intl.NumberFormat('ko-KR').format(value)}`;
-}
+/** 원화 표기 '₩48,000'(공연·상품과 같은 함수) */
+export { formatWon as won } from '../../shared/lib/won.ts';
