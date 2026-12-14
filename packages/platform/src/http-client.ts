@@ -28,11 +28,19 @@ export interface ExternalHttpClientOptions {
   fetch?: typeof fetch;
 }
 
-export interface ExternalRequest {
+/** 경로 틀의 자리 이름. '/a/{x}/{y}' → 'x' | 'y' */
+type PathSlot<P extends string> = P extends `${string}{${infer Name}}${infer Rest}` ? Name | PathSlot<Rest> : never;
+
+/** 경로 틀의 자리를 채우는 값. 글자로 적은 경로면 이름이 자리와 꼭 맞아야 하고, 자리가 없으면 빈 객체만 된다. 넓은 string이면 부를 때 본다 */
+type PathParams<P extends string> = string extends P
+  ? { params?: Readonly<Record<string, string | number>> }
+  : [PathSlot<P>] extends [never]
+    ? { params?: Readonly<Record<string, never>> }
+    : { params: Readonly<Record<PathSlot<P>, string | number>> };
+
+interface ExternalRequestBase {
   method: Method;
-  /** 경로 틀(/v1/payments/{paymentKey}). 값은 params로 따로 준다 */
-  path: string;
-  params?: Readonly<Record<string, string | number>>;
+  /** 조회 조건(거르기·limit·cursor). 값이 undefined인 칸은 싣지 않는다 */
   query?: Readonly<Record<string, string | number | boolean | undefined>>;
   headers?: Readonly<Record<string, string>>;
   body?: string | Uint8Array;
@@ -40,8 +48,14 @@ export interface ExternalRequest {
   timeoutCapMs?: number;
 }
 
+/**
+ * 요청 하나. path는 경로 틀(/v1/payments/{paymentKey})이고 자리의 값은 params로 따로 준다(docs/api/guidelines.md §5).
+ * P는 path에서만 정한다(NoInfer). params에서도 추론하면 값이 string일 때 P가 넓어져 틀린 이름을 놓친다
+ */
+export type ExternalRequest<P extends string = string> = ExternalRequestBase & { path: P } & PathParams<NoInfer<P>>;
+
 export interface ExternalHttpClient {
-  request(r: ExternalRequest): Promise<Response>;
+  request<const P extends string>(r: ExternalRequest<P>): Promise<Response>;
 }
 
 const traceContextPropagator = new W3CTraceContextPropagator();
@@ -65,7 +79,7 @@ export function createExternalHttpClient(o: ExternalHttpClientOptions): External
   const tracer = trace.getTracer('@peaket/platform');
 
   return {
-    async request(r) {
+    async request(r: ExternalRequest) {
       if (!r.path.startsWith('/')) throw new TypeError(`경로 틀은 /로 시작해야 한다: ${r.path}`);
       const path = r.path.replace(PARAM, (_m, name: string) => {
         const v = r.params?.[name];
@@ -74,6 +88,10 @@ export function createExternalHttpClient(o: ExternalHttpClientOptions): External
         if (v === '.' || v === '..') throw new TypeError(`경로 값이 . 또는 ..이다: ${name}`);
         return encodeURIComponent(String(v));
       });
+      // 조용히 버리면 상대가 기본 조건으로 답해 성공처럼 보인다. 값과 경로에는 고객 값이 들 수 있어 이름만 적는다(guidelines §5)
+      const slots = new Set(Array.from(r.path.matchAll(PARAM), (m) => m[1]));
+      const unused = Object.keys(r.params ?? {}).filter((name) => !slots.has(name));
+      if (unused.length > 0) throw new TypeError(`경로에 자리가 없는 params다(조회 조건은 query로 준다): ${unused.join(', ')}`);
       if (/[{}?#]/.test(path)) throw new TypeError(`경로 틀이 틀렸다(쿼리는 query로 준다): ${r.path}`);
       const url = new URL(`${base.origin}${prefix}${path}`);
       // 틀 자체의 ./.. 같은 것으로 경로가 바뀌었으면 보내지 않는다
