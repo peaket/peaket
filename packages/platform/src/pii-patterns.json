@@ -3,8 +3,8 @@
   "patterns": [
     {
       "name": "email",
-      "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:[.][A-Za-z0-9-]+)*[.][A-Za-z]{2,}",
-      "replacement": "[REDACTED]"
+      "pattern": "(^|[^A-Za-z0-9._%+-])(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:[.][A-Za-z0-9-]+)*[.][A-Za-z]{2,})+",
+      "replacement": "$1[REDACTED]"
     },
     {
       "name": "card",
