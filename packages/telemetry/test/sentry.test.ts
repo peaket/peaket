@@ -97,7 +97,7 @@ function eventWithSecrets(overrides: Record<string, unknown> = {}): BrowserError
     fingerprint: ['checkout', '+821055550199'],
     transaction: '결제 4111-1111-1111-1111',
     tags: { browserTraceId: 'b'.repeat(32) },
-    user: { id: 'acct_ref_22', email: 'fan.secret@example.com', ip_address: '203.0.113.77', username: 'fan' },
+    user: { id: 'AcctRef22_AcctRef22-Ab', email: 'fan.secret@example.com', ip_address: '203.0.113.77', username: 'fan' },
     request: {
       url: 'https://www.peaket.example/events/evt-lumen-1025?token=query-secret#frag',
       query_string: 'token=query-secret',
@@ -262,7 +262,7 @@ describe('F0112S ① [V-T39 ②] beforeSend 가림', () => {
     expect(out.breadcrumbs).toBeUndefined();
     expect(out.extra).toBeUndefined();
     expect(out.server_name).toBeUndefined();
-    expect(out.user).toEqual({ id: 'acct_ref_22' });
+    expect(out.user).toEqual({ id: 'AcctRef22_AcctRef22-Ab' });
     expect(Object.keys(out.contexts ?? {}).sort()).toEqual(['browser', 'device', 'os', 'trace']);
     expect(out.sdk).toEqual({ name: 'sentry.javascript.browser', version: '11.15.0', settings: { infer_ip: 'never' } });
     // 허용 칸은 남긴다(묶기·찾기에 쓴다)

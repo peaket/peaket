@@ -3,6 +3,7 @@
 // 브라우저(beforeSend)와 수집기가 같은 함수를 부른다. 브라우저는 자기 출처와 경로 틀을 넘기고, 수집기는 둘 다 모른 채 부른다.
 // 단언 값은 정본 §11과 계획의 표에서 가져왔다. 바깥 경계가 없는 순수 함수라 가짜가 없다.
 import { describe, expect, it } from 'vitest';
+import { PEAKET_ENVS } from '../src/config.js';
 import { cleanEventText, cleanEventUrl, rebuildBrowserEvent, routeTemplate, type BrowserEventRules } from '../src/browser-event.js';
 
 const ORIGIN = 'https://www.peaket.example';
@@ -19,6 +20,7 @@ const SECRET = {
   phone: '010-5555-0199',
   phoneE164: '+821055550199',
   uuid: '0194b080-0000-7000-8000-0000000000e1',
+  ulid: '01JF8Z7Q9X3K5M2N4P6R8T0V1W',
   jwt: 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJhY2N0In0.c2lnbmF0dXJl',
 } as const;
 const PAGE = `${ORIGIN}/events/${SECRET.pathId}?token=${SECRET.token}&q=${SECRET.search}#${SECRET.hash}`;
@@ -128,7 +130,19 @@ describe('F0112U ② 글', () => {
     // 상대 주소: 쿼리·조각을 떼고 판(v1) 말고 숫자가 든 조각은 [id]
     [`GET /v1/orders/${SECRET.uuid}?q=${SECRET.search} 실패`, 'GET /v1/orders/[id] 실패', 'GET /v1/orders/[id] 실패'],
     [`이동 실패 /events/${SECRET.pathId}/holds#${SECRET.hash}`, '이동 실패 /events/[id]/holds', '이동 실패 /events/[id]/holds'],
-    // UUID와 서명 토큰 꼴
+    // 쿼리가 없는 상대 주소도 고정 낱말만 남긴다(감독 결정 2026-12-14, 정본 §11). ID의 꼴을 찾지 않으므로 처음 보는 꼴도 막힌다
+    [`이동 실패 /events/${SECRET.pathId}`, '이동 실패 /events/[id]', '이동 실패 /events/[id]'],
+    [`/my/tickets/${SECRET.ulid}/reissue`, '/my/tickets/[id]/reissue', '/my/tickets/[id]/reissue'],
+    ['/orders/1', '/orders/[id]', '/orders/[id]'],
+    [`/search/${SECRET.search}`, '/search/[id]', '/search/[id]'],
+    [`/search/${SECRET.searchEncoded}`, '/search/[id]', '/search/[id]'],
+    ['/x/AbCdEfGhIjKlMnOpQrStUvWx', '/x/[id]', '/x/[id]'],
+    [`'/events/${SECRET.pathId}'.`, "'/events/[id]'.", "'/events/[id]'."],
+    [`요청 실패 (url=/events/${SECRET.pathId}, next:/my/tickets/${SECRET.uuid})`, '요청 실패 (url=/events/[id], next:/my/tickets/[id])', '요청 실패 (url=/events/[id], next:/my/tickets/[id])'],
+    // 우리 정적 파일과 고정 낱말·판은 남는다. 주소가 아닌 빗금도 그대로다
+    ...['/assets/page-Ab1.js', '/remotes/queue/0a1b2c3d4e5f/remoteEntry.js', '/v1/seller-profile-change-decisions', '/_t/err', '1/2 실패', '초당 3/4건', '</div>'].map((s): [string, string, string] => [s, s, s]),
+    // UUID·ULID와 서명 토큰 꼴
+    [`주문 ${SECRET.ulid} 없음`, '주문 [ID] 없음', '주문 [ID] 없음'],
     [`주문 ${SECRET.uuid} 없음`, '주문 [ID] 없음', '주문 [ID] 없음'],
     [`주문 ${SECRET.uuid.toUpperCase()} 없음`, '주문 [ID] 없음', '주문 [ID] 없음'],
     [`Bearer ${SECRET.jwt} 만료`, 'Bearer [REDACTED] 만료', 'Bearer [REDACTED] 만료'],
@@ -219,7 +233,7 @@ describe('F0112U ③ 칸', () => {
     fingerprint: ['checkout', PAGE, SECRET.phone],
     transaction: `/events/${SECRET.pathId}`,
     tags: { route: '/events/[id]', browserTraceId: 'b'.repeat(32), path: PAGE, email: SECRET.email },
-    user: { id: 'acct_ref_22', email: SECRET.email, ip_address: '203.0.113.77', username: SECRET.pathId },
+    user: { id: 'AcctRef22_AcctRef22-Ab', email: SECRET.email, ip_address: '203.0.113.77', username: SECRET.pathId },
     contexts: {
       browser: { name: 'Chrome', version: '141.0', type: PAGE },
       os: { name: 'Windows', version: '11', kernel_version: PAGE },
@@ -266,7 +280,7 @@ describe('F0112U ③ 칸', () => {
     message: '알림 app:///events/[id]',
     fingerprint: ['checkout', 'app:///events/[id]', '[REDACTED]'],
     tags: { route: '/events/[id]', browserTraceId: 'b'.repeat(32) },
-    user: { id: 'acct_ref_22' },
+    user: { id: 'AcctRef22_AcctRef22-Ab' },
     contexts: {
       browser: { name: 'Chrome', version: '141.0' },
       os: { name: 'Windows', version: '11' },
@@ -283,11 +297,11 @@ describe('F0112U ③ 칸', () => {
     if (v === null || typeof v !== 'object') return v;
     return { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withUnknownKeys(x)])), zz_next: PAGE, zz_next_object: { deep: [PAGE, { token: SECRET.token }] } };
   };
-  /** 글 칸을 모두(안쪽까지) value로 바꾼다. skip에 든 경로의 칸은 둔다 */
-  const everyText = (v: Json, value: string, skip: readonly string[], at = ''): Json => {
-    if (Array.isArray(v)) return v.map((x) => everyText(x, value, skip, at));
-    if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, everyText(x, value, skip, at ? `${at}.${k}` : k)]));
-    return typeof v === 'string' && !skip.includes(at) ? value : v;
+  /** 글 칸을 모두(안쪽까지) value로 바꾼다 */
+  const everyText = (v: Json, value: string): Json => {
+    if (Array.isArray(v)) return v.map((x) => everyText(x, value));
+    if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, everyText(x, value)]));
+    return typeof v === 'string' ? value : v;
   };
 
   it('F0112U ③ 허용 칸만 남고 화면 주소는 경로 틀이 되며, 정적 파일·줄·칸·함수 이름은 남는다', () => {
@@ -304,20 +318,26 @@ describe('F0112U ③ 칸', () => {
     const mixed = `실패 ${PAGE} /events/${SECRET.pathId}?q=${SECRET.search} ${SECRET.email} ${SECRET.phone} ${SECRET.phoneE164} ${SECRET.uuid} ${SECRET.jwt}`;
     for (const rules of [BROWSER, undefined]) {
       const who = rules ? '브라우저' : '수집기';
-      expectNoSecrets(rebuildBrowserEvent(everyText(plain(full()), mixed, []), rules), `${who} 섞은 글`);
-      // 값 하나가 칸을 통째로 차지해도 남지 않는다. release·environment·user.id는 우리 설정과 가명이 채우는 칸이라 꼴만 본다(계획의 표)
-      for (const [name, value] of Object.entries({ PAGE, email: SECRET.email, phone: SECRET.phone, phoneE164: SECRET.phoneE164, uuid: SECRET.uuid, jwt: SECRET.jwt, relative: `/events/${SECRET.pathId}?token=${SECRET.token}` })) {
-        expectNoSecrets(rebuildBrowserEvent(everyText(plain(full()), value, ['release', 'environment', 'user.id']), rules), `${who} ${name}`);
+      expectNoSecrets(rebuildBrowserEvent(everyText(plain(full()), mixed), rules), `${who} 섞은 글`);
+      // 값 하나가 칸을 통째로 차지해도 남지 않는다
+      for (const [name, value] of Object.entries({ PAGE, email: SECRET.email, phone: SECRET.phone, phoneE164: SECRET.phoneE164, uuid: SECRET.uuid, ulid: SECRET.ulid, jwt: SECRET.jwt, relative: `/events/${SECRET.pathId}?token=${SECRET.token}`, relativeOnly: `/events/${SECRET.pathId}` })) {
+        expectNoSecrets(rebuildBrowserEvent(everyText(plain(full()), value), rules), `${who} ${name}`);
       }
     }
   });
 
   it('F0112U ③ 꼴이 틀린 값은 버리거나 정한 값으로 바꾼다', () => {
     const one = (patch: Record<string, unknown>) => plain(rebuildBrowserEvent({ ...full(), ...patch }, BROWSER)) as Record<string, Json>;
-    for (const [key, bad] of [['event_id', PAGE], ['event_id', 'A'.repeat(31)], ['timestamp', PAGE], ['platform', 'node'], ['level', PAGE], ['release', PAGE], ['release', 'x'.repeat(101)], ['environment', PAGE]] as const) {
+    for (const [key, bad] of [['event_id', PAGE], ['event_id', 'A'.repeat(31)], ['timestamp', PAGE], ['platform', 'node'], ['level', PAGE], ['release', PAGE], ['release', SECRET.email], ['release', SECRET.phone], ['release', 'a'.repeat(39)], ['release', 'a'.repeat(41)], ['release', 'dpl-'], ['release', `dpl-${'a'.repeat(41)}`], ['environment', PAGE], ['environment', 'qa'], ['environment', 'Prod'], ['environment', SECRET.email]] as const) {
       expect(one({ [key]: bad })[key], `${key}=${bad.slice(0, 20)}`).toBeUndefined();
     }
-    for (const id of [PAGE, SECRET.email, 'a b', 'x'.repeat(129), 7, '']) expect(one({ user: { id } }).user, String(id).slice(0, 20)).toBeUndefined();
+    // 설정값 칸의 꼴과 목록은 정본 §11 '설정값 칸'이다
+    for (const release of ['0123456789abcdef0123456789abcdef01234567', 'dpl-9', `dpl-${'a'.repeat(40)}`]) expect(one({ release }).release).toBe(release);
+    const environments = ['local', 'ci', 'demo', 'staging', 'prod'];
+    expect([...PEAKET_ENVS].sort(), '플랫폼의 환경 목록이 정본 §11과 다르다').toEqual([...environments].sort());
+    for (const environment of [...environments, 'production']) expect(one({ environment }).environment).toBe(environment);
+    expect(one({ user: { id: 'AcctRef22_AcctRef22-Ab' } }).user).toEqual({ id: 'AcctRef22_AcctRef22-Ab' });
+    for (const id of [PAGE, SECRET.email, SECRET.phone, SECRET.uuid, 'x'.repeat(21), 'x'.repeat(23), `${'x'.repeat(21)}/`, 7, '']) expect(one({ user: { id } }).user, String(id).slice(0, 20)).toBeUndefined();
     expect(one({ tags: { route: `/events/${SECRET.pathId}`, browserTraceId: 'zz' } }).tags).toEqual({ route: '(unknown)' });
     expect(one({ contexts: { trace: { trace_id: PAGE, span_id: 'd'.repeat(16) } } }).contexts).toEqual({ trace: { span_id: 'd'.repeat(16) } });
     const typed = (type: unknown) => (one({ exception: { values: [{ type, value: 'x' }] } }).exception as { values: Array<{ type?: Json }> }).values[0]!.type;
@@ -327,16 +347,17 @@ describe('F0112U ③ 칸', () => {
     expect(one({ message: { message: `a ${PAGE}`, formatted: PAGE, params: [PAGE], other: PAGE } }).message).toEqual({ message: 'a app:///events/[id]', formatted: 'app:///events/[id]', params: ['app:///events/[id]'] });
   });
 
-  it('F0112U ③ 예외는 6개, 프레임은 50개까지이고 오류가 난 마지막 줄은 남는다', () => {
+  it('F0112U ③ 예외는 6개, 프레임은 50개까지이고, 넘으면 둘 다 뒤쪽이 남는다', () => {
     const frame = (n: number) => ({ filename: `${ORIGIN}/assets/a.js`, function: 'f', lineno: n, colno: 1, in_app: true });
     const build = (exceptions: number, frames: number) => {
-      const values = Array.from({ length: exceptions }, () => ({ type: 'Error', value: 'x', stacktrace: { frames: Array.from({ length: frames }, (_, i) => frame(i + 1)) } }));
-      return (rebuildBrowserEvent({ ...full(), exception: { values } }, BROWSER).exception as { values: Array<{ stacktrace: { frames: Array<{ lineno: number }> } }> }).values;
+      const values = Array.from({ length: exceptions }, (_, n) => ({ type: 'Error', value: `예외 ${n + 1}`, stacktrace: { frames: Array.from({ length: frames }, (_, i) => frame(i + 1)) } }));
+      return (rebuildBrowserEvent({ ...full(), exception: { values } }, BROWSER).exception as { values: Array<{ value: string; stacktrace: { frames: Array<{ lineno: number }> } }> }).values;
     };
     expect(build(6, 50).map((v) => v.stacktrace.frames.length)).toEqual([50, 50, 50, 50, 50, 50]);
     const over = build(7, 51);
     expect(over.map((v) => v.stacktrace.frames.length)).toEqual([50, 50, 50, 50, 50, 50]);
-    // Sentry 사건의 프레임은 오래된 호출부터라 마지막이 오류가 난 줄이다
+    // SDK는 처음 난 원인을 앞에, 잡힌 오류를 맨 뒤에 둔다. 프레임도 오래된 호출부터라 마지막이 오류가 난 줄이다
+    expect(over.map((v) => v.value)).toEqual(['예외 2', '예외 3', '예외 4', '예외 5', '예외 6', '예외 7']);
     for (const v of over) expect(v.stacktrace.frames.at(-1)!.lineno).toBe(51);
   });
 

@@ -18,7 +18,7 @@ const PII = {
   header: 'header-secret-9917',
   body: 'body-secret-4410',
   ip: '203.0.113.77',
-  accountRef: 'acct_ref_22',
+  accountRef: 'AcctRef22_AcctRef22-Ab',
   breadcrumb: 'crumb-secret-5510',
   extra: 'extra-secret-6104',
   serverName: 'server-secret-7201',
