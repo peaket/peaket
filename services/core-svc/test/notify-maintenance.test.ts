@@ -2,6 +2,7 @@
 // F-01-11-s2 OPS-140: 기존 notification-delivery-partitions 일이 ensure 뒤에 partitions_ahead를 낸다(성공·실패 경로).
 import { fakeClock, maintenanceMetrics, PlatformMetrics, systemClock, type Database } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
+import { scriptedDatabase, sqlError, type Script } from '../../../packages/platform/test/scripted-postgres.js';
 import { CORE_MAINTENANCE_TASK_NAMES, coreMaintenanceTasks } from '../src/maintenance-tasks.js';
 
 const KST = (iso: string) => Date.parse(`${iso}+09:00`);
@@ -63,5 +64,35 @@ describe('N-T22 알림 표 정비', () => {
     const task = tasks.find((t) => t.name === 'notification-delivery-partitions')!;
     await expect(task.run()).resolves.toEqual({ created: [] });
     expect(await registry.metrics()).toContain('partitions_ahead{service="core-svc",table="notification_delivery"} 3');
+  });
+
+  // 발송 기록 보존 90일(docs/data.md §2 '정비 역할의 파티션 함수' 허용 표). 시계 2026-11-10 04:30 KST의 90일 앞은 8월 12일이라 7월 파티션은 지울 때가 됐고 8월 파티션은 아니다
+  test('BAS-060 F092F ⑤ 발송 기록 지우기가 실패하면 notification-delivery-purge가 파티션 이름과 SQLSTATE를 담아 실패하고(정비 역할·표 주인 모두), 아직 지울 때가 아니거나 다 지웠으면 성공한다', async () => {
+    const lockTimeout = (): never => {
+      throw sqlError('55P03', 'canceling statement due to lock timeout');
+    };
+    const purge = async (script: Script) => {
+      const database = scriptedDatabase({ partitions: [{ name: 'notification_delivery_p202607' }, { name: 'notification_delivery_p202608' }], ...script });
+      try {
+        const task = coreMaintenanceTasks(database, CLOCK(), {}).tasks.find((t) => t.name === 'notification-delivery-purge')!;
+        const outcome = await task.run().then(
+          () => '성공',
+          (error: unknown) => (error as Error).message,
+        );
+        return { outcome, calls: database.functionCalls() };
+      } finally {
+        await database.close();
+      }
+    };
+    const failed = await purge({ owns: false, drop: lockTimeout });
+    expect(failed.calls).toEqual([['drop', 'notification_delivery', '2026-07-01']]);
+    expect(failed.outcome).toContain('notification_delivery_p202607(55P03)');
+    expect(failed.outcome).not.toContain('notification_delivery_p202608');
+    expect(failed.outcome).not.toContain('canceling statement');
+    const ownerFailed = await purge({ owns: true, other: (text) => void (/\bdetach partition\b/i.test(text) && lockTimeout()) });
+    expect(ownerFailed).toEqual({ outcome: expect.stringContaining('notification_delivery_p202607(55P03)'), calls: [] });
+
+    expect(await purge({ owns: false })).toEqual({ outcome: '성공', calls: [['drop', 'notification_delivery', '2026-07-01']] });
+    expect(await purge({ owns: false, partitions: [{ name: 'notification_delivery_p202608' }] })).toEqual({ outcome: '성공', calls: [] });
   });
 });

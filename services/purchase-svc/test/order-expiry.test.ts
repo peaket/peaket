@@ -809,7 +809,7 @@ describe('운영 조립(main.ts·relay-app.ts): 고리와 반복은 선택 인�
 
   test('PT41_ADR0107_리뷰 고침 M3: 릴레이 프로세스의 maintenanceTasks에 하루 넘은 주문 정비 일(orderExpiryStaleTask)을 붙인다. 판정은 서비스 역할 저장소·판정기로 위임한다(정비 일은 leaderLoops 전에 만들어 넘긴다) [ASVS v5.0.0-16.5.2]', () => {
     const relay = source('../src/relay-app.ts');
-    const tasks = /maintenanceTasks: \[([\s\S]*?)\n {4}\],/.exec(relay)?.[1];
+    const tasks = /maintenanceTasks: (?:\(metrics\) => )?\[([\s\S]*?)\n {4}\],/.exec(relay)?.[1];
     expect(tasks, 'relay-app.ts에 maintenanceTasks 배열이 있다').toBeDefined();
     expect(tasks).toMatch(/\borderExpiryStaleTask\(\{/);
     expect(tasks).toMatch(/\bstaleOrderBatch: \(\w+\) => bound\(\)\.orderExpiryStore\.staleOrderBatch\(/);
