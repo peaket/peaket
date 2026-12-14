@@ -1,4 +1,4 @@
-// F-06-3 IR-02 J-T44 ⑩: 포트원 일괄 지급 ID는 적을 수 있을 때만 적고, 못 적으면 흔적을 남긴다(시험 담당, 2026-12-14). 계획 §2.10·§4.4c U-40~U-44.
+// F-06-3 IR-02 J-T44 ⑩: 포트원 일괄 지급 ID는 적을 수 있을 때만 적고, 못 적으면 흔적을 남긴다(시험 담당, 2026-12-14). 계획 §2.10·§4.4c U-40~U-44·U-46.
 // 정본: docs/features/settlement.md §5.3 '실행 기록을 적지 못할 때'·§13 J-T44 ⑩, docs/data.md §5, ADR-0452 결정 11.
 // 이 요청은 '콘솔에서 이미 돈이 나갔다'는 말이다. 그래서 성공으로 답했는데 적히지 않는 것과 조용한 거절을 모두 잡는다.
 // 진짜는 Settlements와 메모리 저장소이고, 포트원 플랫폼만 대역 서버다(U-43 ⓑ). 실제 PostgreSQL에서의 겹침은 settlement-release-race.int.test.ts L-10~L-12가 본다.
@@ -88,6 +88,18 @@ describe('F-06-3 IR-02 ⑩ 적을 수 없으면 거절하고 흔적을 남긴다
 
   test('F-06-3 IR-02 J-T44 ⑩ U-42 이미 적힌 일괄 지급 ID를 다른 ID로 덮지 않고 두 ID를 적은 건과 SEV2를 남긴다 [ASVS v5.0.0-2.3.4]', async () => {
     const { batchId } = await stored({ status: 'SUBMITTED', portoneBulkPayoutId: 'bulk-first' });
+    const before = await reread(batchId);
+    h.clock.advance(60_000);
+
+    for (let i = 0; i < 2; i += 1) {
+      await expect(record(batchId, 'bulk-second')).rejects.toEqual(refusal('settlement-state-conflict'));
+      expect(await reread(batchId)).toEqual(before);
+      expect(traces()).toEqual({ cases: [caseOf(batchId, 'bulk-second', ['bulk-first'])], alerts: [alertOf(batchId, 'bulk-second')] });
+    }
+  });
+
+  test.each(['COMPLETED', 'PARTIAL_FAILED'] as const)('F-06-3 IR-02 J-T44 ⑩ U-46 다른 일괄 지급 ID가 적힌 채 %s 상태로 끝난 묶음은 상태가 아니라 다른 ID로 답한다 [ASVS v5.0.0-2.3.4]', async (status) => {
+    const { batchId } = await stored({ status, portoneBulkPayoutId: 'bulk-first' });
     const before = await reread(batchId);
     h.clock.advance(60_000);
 

@@ -792,6 +792,8 @@ RV-06의 근거는 §2.2 '시각은 부르는 쪽이 앱 시계 값으로 준다
 
 **미실행**: 없다. CI 실행은 아직이다.
 
+**U-46을 더했다**(2026-12-14, 계획 커밋 `a4397b269`): `COMPLETED`·`PARTIAL_FAILED` 두 줄이다. 기준 트리에서 둘 다 실패한다(지금 코드는 상태를 먼저 보고 흔적 없이 `payout-batch-not-approved`로 답한다, 동작). 올바른 임시 구현은 파일의 21개를 모두 통과했고, 적힌 ID보다 상태를 먼저 보는 구현은 U-46 둘만 실패했다. 파일 전체는 기준 트리에서 21개 가운데 20개 실패, 1개 통과다. 임시 구현은 지웠다.
+
 계획 담당이 코드로 확인한 실패: `payout-approvals.ts` `expireDue`의 PREPARED 갈래는 `expireBatch`가 던지면 `failed += 1; continue`이고, 다음 바퀴의 `listBatches({ status: ['PREPARED'] })`에는 `EXPIRED`가 된 묶음이 없다. U-01의 둘째 바퀴가 `{ expired: 0, failed: 0 }`·알림 0으로 실패해야 한다. 갈래 A의 발송 실패(U-08)와 저장 뒤 멈춤(U-13)도 지금은 다시 보내지 않는다.
 
 ## 리뷰
@@ -846,3 +848,4 @@ RV-06의 근거는 §2.2 '시각은 부르는 쪽이 앱 시계 값으로 준다
 | plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T15:12+09:00 | 2026-12-14T15:17+09:00 |
 | test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T15:22+09:00 | 2026-12-14T16:40+09:00 |
 | plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T16:44+09:00 | 2026-12-14T16:47+09:00 |
+| test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T16:49+09:00 | 2026-12-14T16:49+09:00 |
