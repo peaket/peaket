@@ -348,9 +348,11 @@ describe('inv 적재 매핑', () => {
       { record: 'PaymentEvent', key: null, schemaId: 1, value: payment({ eventId: null }) },
       { record: 'InvestigationRequest', key: null, schemaId: null, value: request({ eventId: undefined }) },
     ];
-    await sink.write({ topic: 'telemetry.purchase', partition: 3, firstOffset: '10', lastOffset: '13', dedupToken: 'telemetry.purchase:3:10:13', records: records.map((value, i) => ({ topic: 'telemetry.purchase', partition: 3, offset: String(10 + i), timestamp: String(ms(INGESTED)), value })), rejected: [] });
+    // 건너뛰어도 읽은 것이라 그 시각까지 읽었다고 적는다(ADR-0464 결정 3)
+    const readAt = ms(INGESTED) - 30_000;
+    await sink.write({ topic: 'telemetry.purchase', partition: 3, firstOffset: '10', lastOffset: '13', dedupToken: 'telemetry.purchase:3:10:13', records: records.map((value, i) => ({ topic: 'telemetry.purchase', partition: 3, offset: String(10 + i), timestamp: String(readAt + i), value })), rejected: [] });
     const progress = inserts.find((i) => i.table === 'inv.inv_ingest_progress')!;
-    expect(progress.rows).toEqual([{ topic: 'telemetry.purchase', partition: 3, event_id: '', offset: '14', ingested_at: INGESTED }]);
+    expect(progress.rows).toEqual([{ topic: 'telemetry.purchase', partition: 3, event_id: '', offset: '14', ingested_at: INGESTED, read_to: new Date(readAt + 3).toISOString() }]);
     expect(inserts.some((i) => i.table.startsWith('inv.inv_step'))).toBe(false);
   });
 

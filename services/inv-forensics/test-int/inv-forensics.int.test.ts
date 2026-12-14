@@ -7,7 +7,7 @@ import { buildInvSeed, writeInvSeed } from '../../../apps/forensics/scripts/seed
 import { forTopology, migrateInv, statementsOf } from '../../inv-ingest/src/migrate.js';
 import { ClickHouseReader, ingestProgressAt, loadClusterInput, loadSnapshotTables } from '../src/clickhouse.js';
 import { computeClusters } from '../src/cluster.js';
-import { buildSnapshot, verifySnapshot } from '../src/snapshot.js';
+import { buildSnapshot, freezeDecision, verifySnapshot } from '../src/snapshot.js';
 import { CH_PASSWORD, CH_USER, startClickHouse, type ClickHouseContainer } from './clickhouse.js';
 
 const EVENT_ID = '11111111-1111-7111-8111-111111111111';
@@ -411,26 +411,90 @@ test('FX-T11 ⑯ 기존 inv_ingest_progress에 event_id와 정렬 키를 더한�
   }
 });
 
-test('FX-T14 ⑩ 실제 ClickHouse에서 적재 진행을 회차·토픽 단위로 읽는다', async () => {
-  const progress = (topic: string, eventId: string, at: number) => ({
-    topic,
-    partition: 0,
-    event_id: eventId,
-    offset: '1',
-    ingested_at: new Date(at).toISOString(),
-  });
-  const other = '22222222-2222-7222-8222-222222222222';
-  // 어제 10:00 UTC부터 한 시간 간격. 날짜를 못박으면 표의 TTL(30일)이 지난 날부터 진행 행이 지워지므로 실제 시계에서 만든다
-  const HOUR = 3_600_000;
-  const DAY = 24 * HOUR;
-  const behind = Math.floor(Date.now() / DAY) * DAY - DAY + 10 * HOUR;
-  const ahead = behind + HOUR;
-  const otherAt = ahead + HOUR;
-  await insertProgress(progress('trade.orders', EVENT_ID, ahead));
-  await insertProgress(progress('trade.tickets', EVENT_ID, behind));
-  await insertProgress(progress('trade.orders', other, otherAt));
-  // 다른 회차가 앞서 있어도 이 회차의 뒤진 토픽을 따른다
-  expect(await ingestProgressAt(reader, { eventId: EVENT_ID })).toBe(behind);
-  expect(await ingestProgressAt(reader, { eventId: other })).toBe(otherAt);
+// 적재 진행(docs/features/forensic-replay.md §6.7.2 '기다리기', ADR-0464 결정 3·4·5).
+// 시각은 실제 시계에서 만든다. 진행 표의 TTL(ingested_at + 30일)이 시험 행을 지우지 않고, 어제의 정해진 시각이라 날짜 파티션도 갈리지 않는다.
+// 파티션 전체 행은 회차끼리 나눠 쓰므로 시험마다 파티션 번호를 다르게 쓴다.
+const MIN = 60_000;
+const OPEN_AT = Math.floor(Date.now() / 86_400_000) * 86_400_000 - 86_400_000 + 10 * 3_600_000;
+const progressRow = (topic: string, partition: number, eventId: string, ingestedAt: number, readTo: number, offset = 1) => ({
+  topic,
+  partition,
+  event_id: eventId,
+  offset: String(offset),
+  ingested_at: new Date(ingestedAt).toISOString(),
+  read_to: new Date(readTo).toISOString(),
+});
+
+test('FX-T14 ⑩ 적재 진행은 회차의 파티션마다 읽은 데까지로 재고 가장 뒤진 것을 따른다', async () => {
+  const mine = 'a0000000-0000-7000-8000-000000000010';
+  const other = 'b0000000-0000-7000-8000-000000000010';
+  const behind = OPEN_AT + 20 * MIN;
+  const ahead = OPEN_AT + 70 * MIN;
+  const wrote = OPEN_AT + 80 * MIN;
+  // 같은 토픽의 두 파티션 가운데 11이 뒤졌다. 두 파티션 모두 그 회차의 마지막 기록보다 더 읽었다(회차 행 < 파티션 전체 행)
+  await insertProgress(progressRow('trade.orders', 10, mine, wrote, OPEN_AT + 5 * MIN));
+  await insertProgress(progressRow('trade.orders', 10, '', wrote, ahead));
+  await insertProgress(progressRow('trade.orders', 11, mine, wrote, OPEN_AT + 6 * MIN));
+  await insertProgress(progressRow('trade.orders', 11, '', wrote, behind));
+  await insertProgress(progressRow('trade.tickets', 10, mine, wrote, OPEN_AT + 7 * MIN));
+  await insertProgress(progressRow('trade.tickets', 10, '', wrote, ahead + MIN));
+  // 다른 회차만 있는 파티션은 훨씬 뒤졌어도 세지 않는다
+  await insertProgress(progressRow('trade.tickets', 11, other, wrote, OPEN_AT + MIN));
+  await insertProgress(progressRow('trade.tickets', 11, '', wrote, OPEN_AT + 2 * MIN));
+
+  expect(await ingestProgressAt(reader, { eventId: mine })).toBe(behind);
+  expect(await ingestProgressAt(reader, { eventId: mine, topics: ['trade.tickets'] })).toBe(ahead + MIN);
+  expect(await ingestProgressAt(reader, { eventId: other })).toBe(OPEN_AT + 2 * MIN);
   expect(await ingestProgressAt(reader, { eventId: 'no-such-event' })).toBe(0);
+});
+
+test('FX-T14 ⑪ 밀린 작업자가 옛 기록을 지금 실어도 고정하지 않는다', async () => {
+  // 온세일 구간은 T+60분까지, 고정 기준은 T+65분, 더 기다리는 끝은 T+95분이다
+  const windowEndsAt = OPEN_AT + 60 * MIN;
+  const wrote = OPEN_AT + 66 * MIN;
+  const cases = { lagging: OPEN_AT + 10 * MIN, reached: OPEN_AT + 65 * MIN, short: OPEN_AT + 65 * MIN - 1 };
+  const decide: Record<string, (now: number) => ReturnType<typeof freezeDecision>> = {};
+  for (const [i, [name, readTo]] of Object.entries(cases).entries()) {
+    const eventId = `c0000000-0000-7000-8000-00000000002${i}`;
+    await insertProgress(progressRow('trade.orders', 20 + i, eventId, wrote, readTo));
+    await insertProgress(progressRow('trade.orders', 20 + i, '', wrote, readTo));
+    const at = await ingestProgressAt(reader, { eventId });
+    decide[name] = (now) => freezeDecision({ windowEndsAt, now, ingestProgressAt: at });
+  }
+  expect(decide.lagging!(wrote)).toEqual({ action: 'wait', late: false });
+  expect(decide.reached!(wrote)).toEqual({ action: 'freeze', late: false });
+  expect(decide.short!(wrote)).toEqual({ action: 'wait', late: false });
+  // 30분을 더 기다려도 모자라면 늦음으로 고정한다
+  expect(decide.lagging!(OPEN_AT + 95 * MIN - 1)).toEqual({ action: 'wait', late: false });
+  expect(decide.lagging!(OPEN_AT + 95 * MIN)).toEqual({ action: 'freeze', late: true });
+});
+
+test('FX-T14 ⑫ 병합 전과 뒤, 이전 전 행이 섞여도 진행이 같다', async () => {
+  const mixed = 'd0000000-0000-7000-8000-000000000030';
+  const oldOnly = 'd0000000-0000-7000-8000-000000000031';
+  const both = 'd0000000-0000-7000-8000-000000000032';
+  /** 이전 전 행: 판 값은 옛 식(2^64 - 1 - 적재 시각)으로 이미 적혀 있고 read_to를 모른다 */
+  const oldRow = (partition: number, eventId: string, at: number) => ({ topic: 'trade.orders', partition, event_id: eventId, offset: '1', ingested_at: new Date(at).toISOString(), ingest_rank: rank(at) });
+  const stored = async () =>
+    Number((await ch.rows<{ c: string }>(`SELECT count() c FROM inv.inv_ingest_progress WHERE topic = 'trade.orders' AND partition IN (30, 31)`))[0]!.c);
+  const readAll = async () => [await ingestProgressAt(reader, { eventId: mixed }), await ingestProgressAt(reader, { eventId: oldOnly }), await ingestProgressAt(reader, { eventId: both })];
+  const latest = OPEN_AT + 50 * MIN;
+  await ch.query('SYSTEM STOP MERGES inv.inv_ingest_progress');
+  try {
+    // 30번: 옛 행 하나와 새 행 둘(회차 행과 파티션 전체 행 모두). 31번: 옛 행만
+    for (const eventId of ['', mixed, both]) {
+      await insertProgress(oldRow(30, eventId, OPEN_AT + 10 * MIN));
+      await insertProgress(progressRow('trade.orders', 30, eventId, OPEN_AT + 30 * MIN, OPEN_AT + 25 * MIN, 2));
+      await insertProgress(progressRow('trade.orders', 30, eventId, OPEN_AT + 55 * MIN, latest, 3));
+    }
+    for (const eventId of ['', oldOnly, both]) await insertProgress(oldRow(31, eventId, OPEN_AT + 60 * MIN));
+    expect(await stored()).toBe(12);
+    // 옛 행만 있는 파티션은 어디까지 읽었는지 몰라 0이고, 그 파티션이 낀 회차도 기다린다
+    expect(await readAll()).toEqual([latest, 0, 0]);
+  } finally {
+    await ch.query('SYSTEM START MERGES inv.inv_ingest_progress');
+  }
+  await ch.query('OPTIMIZE TABLE inv.inv_ingest_progress FINAL');
+  expect(await stored()).toBe(6);
+  expect(await readAll()).toEqual([latest, 0, 0]);
 });

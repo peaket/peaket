@@ -146,3 +146,73 @@ describe('정해 두지 않은 칸의 수', () => {
     expect(h.unknown).toEqual([3]);
   });
 });
+
+// docs/data.md '적재 진행 표', ADR-0464 결정 3. 시각은 Kafka 레코드 시각이고 작업자 시계(T)와 다르게 고른다.
+describe('진행 행의 읽은 시각', () => {
+  const TOPIC = 'trade.orders';
+  /** 작업자 시계보다 앞선 Kafka 시각. 밀린 작업자가 옛 기록을 싣는 때다 */
+  const early = T - 3_600_000;
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  const orderAt = (eventId: string, timestamp: string, n: number, over: Record<string, unknown> = {}) => {
+    const base = order(eventId, `acct-${n}`, `aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaa${n}`);
+    return { topic: TOPIC, partition: 3, offset: String(n), timestamp, value: { ...base, value: { ...base.value, ...over } } };
+  };
+  const rejectedAt = (kafkaTs: string, n: number) => ({ topic: TOPIC, partition: 3, offset: String(n), kafkaTs, schemaId: null, reason: 'DESERIALIZE' as const });
+
+  const progressOf = async (records: ReturnType<typeof orderAt>[], rejected: ReturnType<typeof rejectedAt>[]) => {
+    const progress: Record<string, unknown>[] = [];
+    const sink = new InvSink({
+      clickhouse: {
+        async insert(table, rows) {
+          if (table === 'inv.inv_ingest_progress') progress.push(...rows.map((r) => ({ ...r })));
+        },
+      },
+      clock: () => T,
+      eventDates: new Map([
+        [EVENT, '2030-01-01'],
+        [EVENT2, '2030-01-01'],
+      ]),
+      asnTable: { version: 0, hosting: [], proxy: [] },
+    });
+    const total = records.length + rejected.length;
+    await sink.write({ topic: TOPIC, partition: 3, firstOffset: '0', lastOffset: String(total - 1), dedupToken: 'tok', records, rejected });
+    return progress;
+  };
+
+  test('ST-T21 ⑭-2 진행 행에 묶음에서 읽은 가장 늦은 Kafka 시각을 쓴다', async () => {
+    // 시각이 뒤섞여도 최댓값이고, 회차 행과 파티션 전체 행이 같은 값을 쓴다. 쓴 시각은 작업자 시계 그대로다
+    const mixed = await progressOf([orderAt(EVENT, String(early + 5), 0), orderAt(EVENT2, String(early + 90), 1), orderAt(EVENT, String(early + 40), 2)], []);
+    expect(mixed.map((r) => [r.event_id, r.read_to, r.ingested_at])).toEqual([
+      [EVENT, iso(early + 90), iso(T)],
+      [EVENT2, iso(early + 90), iso(T)],
+      ['', iso(early + 90), iso(T)],
+    ]);
+
+    // 읽지 못한 레코드도 지나간 자리다. 그것이 가장 늦으면 그 시각이고, 아니면 바꾸지 않는다
+    const rejectedLast = await progressOf([orderAt(EVENT, String(early + 10), 0)], [rejectedAt(String(early + 20), 1)]);
+    expect(rejectedLast.map((r) => r.read_to)).toEqual([iso(early + 20), iso(early + 20)]);
+    const rejectedFirst = await progressOf([orderAt(EVENT, String(early + 20), 1)], [rejectedAt(String(early + 10), 0)]);
+    expect(rejectedFirst.map((r) => r.read_to)).toEqual([iso(early + 20), iso(early + 20)]);
+
+    // 표에 실리지 않는 레코드(공연일을 모르는 회차라 거절)도 읽은 것이다
+    const unmapped = await progressOf([orderAt(EVENT, String(early + 10), 0), orderAt('44444444-4444-7444-8444-444444444444', String(early + 30), 1)], []);
+    expect(unmapped.map((r) => r.read_to)).toEqual([iso(early + 30), iso(early + 30), iso(early + 30)]);
+
+    // 전부 읽지 못한 묶음도 파티션 전체 행에 쓴다
+    const allRejected = await progressOf([], [rejectedAt(String(early + 7), 0), rejectedAt(String(early + 3), 1)]);
+    expect(allRejected.map((r) => [r.event_id, r.read_to])).toEqual([['', iso(early + 7)]]);
+  });
+
+  test('ST-T21 ⑭-2 Kafka 시각을 모르면 칸을 빼고 아는 시각이 하나라도 있으면 그것을 쓴다', async () => {
+    // '0'은 실행기가 빈 시각을 바꾼 값이고 '-1'은 Kafka가 시각 없음을 뜻하는 값이다
+    const unknown = await progressOf([orderAt(EVENT, '0', 0), orderAt(EVENT, '', 1), orderAt(EVENT, '-1', 2)], [rejectedAt('0', 3), rejectedAt('', 4)]);
+    expect(unknown).toHaveLength(2);
+    for (const row of unknown) {
+      expect(Object.keys(row)).not.toContain('read_to');
+      expect(row.ingested_at).toBe(iso(T));
+    }
+    const some = await progressOf([orderAt(EVENT, '', 0), orderAt(EVENT, String(early), 1)], [rejectedAt('0', 2)]);
+    expect(some.map((r) => r.read_to)).toEqual([iso(early), iso(early)]);
+  });
+});

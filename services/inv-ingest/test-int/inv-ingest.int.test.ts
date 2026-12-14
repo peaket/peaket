@@ -9,7 +9,8 @@ import { encodeConfluent } from '../../../packages/platform/src/avro.js';
 import { createKafkaProducer, type KafkaProducer } from '../../../packages/platform/src/stream-worker.js';
 import { startKafka, type KafkaContainer } from '../../../packages/platform/test-int/containers.js';
 import { ClickHouseHttp } from '../src/clickhouse.js';
-import { migrateInv } from '../src/migrate.js';
+import { INGEST_LAG_SQL, type LagRow } from '../src/lag.js';
+import { migrateInv, migrationStatements } from '../src/migrate.js';
 import { purgeExpired } from '../src/purge.js';
 import { invGroupId, localSchemaSource, startInvIngest } from '../src/worker.js';
 import { CH_PASSWORD, CH_USER, startClickHouse, type ClickHouseContainer } from './clickhouse.js';
@@ -249,4 +250,98 @@ test('[ASVS v5.0.0-1.5.2] ST-T21 ⑬-9 객체가 아닌 조사 요청이 섞여�
   await waitFor(committedAll, '다음 조사 요청의 커밋 위치');
   const rows = await ch.rows<{ request_id: string }>(`SELECT request_id FROM inv.inv_request FINAL WHERE startsWith(request_id, 'req-body-') ORDER BY request_id`);
   expect(rows.map((r) => r.request_id)).toEqual(['req-body-1', 'req-body-2', 'req-body-3']);
+}, 120_000);
+
+// 적재 진행 표(docs/data.md '적재 진행 표', ADR-0464). 시각은 실제 시계에서 만들어 TTL(30일)이 시험 행을 지우지 않게 하고,
+// 어제의 정해진 시각을 써서 날짜 파티션이 시험 도중 갈리지 않게 한다.
+const DAY = 86_400_000;
+const YESTERDAY_10 = Math.floor(Date.now() / DAY) * DAY - DAY + 10 * 3_600_000;
+const insertProgress = (table: string, row: Record<string, unknown>) =>
+  ch.query(`INSERT INTO ${table} SETTINGS date_time_input_format = 'best_effort' FORMAT JSONEachRow\n${JSON.stringify(row)}\n`);
+
+test('ST-T21 ⑭-3 옛 표를 이전한 뒤 병합해도 가장 늦은 행이 남고 두 번 돌려도 같다', async () => {
+  // 돌고 있는 작업자의 표를 건드리지 않게 데이터베이스 이름만 바꾼 사본에서 본다
+  const stmts = migrationStatements(fileURLToPath(new URL('../../../data/clickhouse/inv', import.meta.url)), 'single').filter((s) => s.includes('inv.inv_ingest_progress'));
+  const into = (db: string, s: string) => s.replaceAll('inv.inv_ingest_progress', `${db}.inv_ingest_progress`);
+  await ch.query('CREATE DATABASE inv_old');
+  await ch.query('CREATE DATABASE inv_new');
+  // 2026-12-14 전의 0001이 만들던 표다. 병합 뒤 가장 이른 행이 남는다
+  await ch.query(
+    `CREATE TABLE inv_old.inv_ingest_progress (topic LowCardinality(String), partition UInt32, event_id String, offset UInt64, ingested_at DateTime64(3),
+       ingest_rank UInt64 DEFAULT bitNot(toUInt64(toUnixTimestamp64Milli(ingested_at))))
+     ENGINE = ReplacingMergeTree(ingest_rank) PARTITION BY toYYYYMMDD(ingested_at) ORDER BY (topic, partition, event_id)
+     TTL toDateTime(ingested_at) + INTERVAL 30 DAY SETTINGS non_replicated_deduplication_window = 1000`,
+  );
+  const row = (offset: number, at: number, over: Record<string, unknown> = {}) => ({ topic: 'trade.orders', partition: 0, event_id: '', offset: String(offset), ingested_at: new Date(at).toISOString(), ...over });
+  const read = async (final = '') =>
+    (await ch.rows<{ o: string; at: string; r: string }>(
+      `SELECT toString(offset) o, toString(toUnixTimestamp64Milli(ingested_at)) at, toString(toUnixTimestamp64Milli(read_to)) r FROM inv_old.inv_ingest_progress ${final} ORDER BY offset`,
+    )).map((x) => [Number(x.o), Number(x.at), Number(x.r)]);
+  // 옛 행 셋: 하나는 하루 앞 파티션, 둘은 새 행과 같은 날이다. 병합이 끼어들어도 결과가 같다
+  await insertProgress('inv_old.inv_ingest_progress', row(1, YESTERDAY_10 - DAY));
+  await insertProgress('inv_old.inv_ingest_progress', row(2, YESTERDAY_10));
+  await insertProgress('inv_old.inv_ingest_progress', row(3, YESTERDAY_10 + 60_000));
+
+  // 이전 실행기는 모든 파일을 매번 다시 돌린다
+  for (const s of [...stmts, ...stmts]) await ch.query(into('inv_old', s));
+  const old = await read();
+  expect(old.map((r) => r[0])).toContain(1);
+  expect(old.map((r) => r[2])).toEqual(old.map(() => 0));
+
+  const last = YESTERDAY_10 + 180_000;
+  await insertProgress('inv_old.inv_ingest_progress', row(4, YESTERDAY_10 + 120_000, { read_to: new Date(YESTERDAY_10 + 1_000).toISOString() }));
+  await insertProgress('inv_old.inv_ingest_progress', row(5, last, { read_to: new Date(YESTERDAY_10 + 2_000).toISOString() }));
+  await ch.query('OPTIMIZE TABLE inv_old.inv_ingest_progress FINAL');
+  expect(await read()).toEqual([
+    [1, YESTERDAY_10 - DAY, 0],
+    [5, last, YESTERDAY_10 + 2_000],
+  ]);
+  expect(await read('FINAL')).toEqual([[5, last, YESTERDAY_10 + 2_000]]);
+
+  // 이미 있던 표와 0001이 새로 만든 표의 모양이 같다
+  await ch.query(into('inv_new', stmts.find((s) => s.startsWith('CREATE TABLE'))!));
+  const shape = async (db: string) => ({
+    columns: await ch.rows(`SELECT name, type, default_kind, default_expression FROM system.columns WHERE database = '${db}' AND table = 'inv_ingest_progress' ORDER BY position`),
+    table: await ch.rows(`SELECT engine_full FROM system.tables WHERE database = '${db}' AND name = 'inv_ingest_progress'`),
+  });
+  const fresh = await shape('inv_new');
+  expect(fresh.columns.map((c) => c.name)).toEqual(['topic', 'partition', 'event_id', 'offset', 'ingested_at', 'read_to', 'ingest_rank']);
+  expect(await shape('inv_old')).toEqual(fresh);
+}, 120_000);
+
+test('ST-T21 ⑭-4 적재 지연은 병합 전과 뒤가 같다', async () => {
+  // 작업자는 파티션 0만 쓴다. 다른 번호를 써서 섞이지 않게 한다
+  const at = [YESTERDAY_10, YESTERDAY_10 + 60_000, YESTERDAY_10 + 120_000];
+  const stored = () => n(`SELECT count() c FROM inv.inv_ingest_progress WHERE topic = 'trade.orders' AND partition = 7`);
+  const lag = async () => (await ch.rows<LagRow>(INGEST_LAG_SQL)).filter((r) => r.topic === 'trade.orders' && r.partition === '7').map((r) => Number(r.at_ms));
+  await ch.query('SYSTEM STOP MERGES inv.inv_ingest_progress');
+  try {
+    for (const [i, ms] of at.entries()) {
+      await insertProgress('inv.inv_ingest_progress', { topic: 'trade.orders', partition: 7, event_id: '', offset: String(i + 1), ingested_at: new Date(ms).toISOString() });
+    }
+    expect(await stored()).toBe(3);
+    expect(await lag()).toEqual([at[2]]);
+  } finally {
+    await ch.query('SYSTEM START MERGES inv.inv_ingest_progress');
+  }
+  await ch.query('OPTIMIZE TABLE inv.inv_ingest_progress FINAL');
+  expect(await stored()).toBe(1);
+  expect(await lag()).toEqual([at[2]]);
+}, 120_000);
+
+test('ST-T21 ⑭-2 실제 Kafka 레코드의 시각이 진행 행의 read_to에 남는다', async () => {
+  // 넣을 때 모르는 칸은 조용히 버린다(input_format_skip_unknown_fields). 표와 작업자의 칸 이름·꼴이 어긋나면 여기서만 드러난다
+  const readAt = Math.floor(Date.now() / 1000) * 1000 - 7_200_000 + 123;
+  const topic = 'telemetry.behavior';
+  const value = encode(topic, 'peaket.telemetry.BehaviorSignal', { pid: 'pid-read-to', deviceRef: 'k1.device-read-to', eventId: EVENT_ID, journeyId: JOURNEY, screen: 'SEAT', netClass: 'OTHER', asn: 64500, features: { v: 1, windowMs: 1000, pointerMoves: 3, pointerEntropy: 0.5 }, ts: readAt, eventKey: '33333333-3333-7333-8333-333333333340' });
+  await producer.send({ topic, messages: [{ key: null, value, timestamp: String(readAt) }] });
+  sent.set(topic, (sent.get(topic) ?? 0) + 1);
+  await waitFor(async () => (await kafka.groupOffsets(invGroupId('ci'), topic)).get(0) === sent.get(topic), '행동 신호의 커밋 위치');
+  const rows = await ch.rows<{ event_id: string; r: string }>(
+    `SELECT event_id, toString(toUnixTimestamp64Milli(read_to)) r FROM inv.inv_ingest_progress FINAL WHERE topic = '${topic}' AND partition = 0 AND event_id IN ('', '${EVENT_ID}') ORDER BY event_id`,
+  );
+  expect(rows.map((r) => [r.event_id, Number(r.r)])).toEqual([
+    ['', readAt],
+    [EVENT_ID, readAt],
+  ]);
 }, 120_000);
