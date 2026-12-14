@@ -186,6 +186,24 @@ GRANT USAGE ON SEQUENCE "outbox_seq" TO "ticket_app";
 
 시험이 고른 꼴(계획에 없던 것): 표 수는 `<서비스>-svc: 표 N개`, 위반은 `<서비스>-svc`·표·동사·소스 자리(`src/…`)를 한 줄에 적는다. 앱이 쓰지 않는 표는 `-- 앱이 쓰지 않는 표: 이름(까닭), 이름(까닭)` 한 줄이다.
 
+### ③~⑥ 실제 PostgreSQL 시험 — 썼으나 아직 한 번도 돌리지 않았다
+
+Docker 자리를 다른 작업에 양보해(감독 지시, 2026-12-14) 구현 전 실패도, 올바른 임시 구현의 통과도, 틀린 구현의 실패도 **보지 못했다**. 본 것은 형 검사뿐이다(platform과 네 서비스의 `tsc --noEmit`, 오류 0). 실패를 보기 전에는 시험 리뷰·고정으로 넘기지 않는다.
+
+- ③~⑤: 네 서비스의 `test-int/app-role-grants.int.test.ts`와 공용 자 `packages/platform/test-int/app-role-stage.ts`
+- ⑥: `packages/platform/test-int/app-role.setup.int.test.ts`. 보는 것은 `app-role-connection.ts`(연결 가로채기)·`app-role.setup.ts`·`app-role-pending.ts`다. 마지막 시험은 ⑦의 `setupFiles` 연결이 있어야 통과한다.
+- 명령(파일 하나씩): 그 폴더에서 `npx vitest run --config vitest.integration.config.mjs --maxWorkers 1 test-int/<파일>`
+
+### ⑦ 기존 통합 시험 — 미완
+
+네 서비스 `vitest.integration.config.mjs`의 `setupFiles` 연결만 따로 커밋했다. 기존 시험은 하나도 앱 역할로 돌리지 않았고 `PENDING`도 비어 있다. 이 연결만 합치면 기존 통합 시험이 깨질 수 있으니 ⑦을 마칠 때까지 합치지 않는다.
+
+### 정하지 못한 것
+
+1. 소스에 있지만 정비 연결만 부르는 문장(payment `webhook_receipt` 지우기)을 검사 스크립트가 예외로 아는 표기가 §3.3에 없다. 임시 구현은 `-- 앱이 하지 않는 일: 표 동사(까닭)` 주석을 썼고, ①②에는 이 표기의 시험이 없다.
+2. §3.4의 '`PENDING`에 있는데 앱 역할로 통과하면 실패'는 그 파일을 앱 역할로 한 번 더 돌려야 알 수 있다. 시험에 넣지 않았다.
+3. 덧붙이기만 하는 표는 `order_event`만 시험한다. 감사 표의 이름 목록이 계획에 없다.
+
 ## 리뷰
 
 시험 리뷰 담당이 적는다.
@@ -199,3 +217,4 @@ GRANT USAGE ON SEQUENCE "outbox_seq" TO "ticket_app";
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | fix-app-role-grants-plan | claude-opus-5-5 | 2026-12-14T20:17:47+09:00 | 2026-12-14T21:00:36+09:00 |
+| test(①~⑥ 씀, ③~⑥ 실행 전·⑦ 미완) | fix-app-role-grants-test | claude-opus-5-5 | 2026-12-14T21:04:00+09:00 | 2026-12-14T22:42:49+09:00 |
