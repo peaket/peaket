@@ -133,6 +133,21 @@ const tagsWith = (html, ...classes) => (html.match(/<[a-z]+[^>]*>/g) ?? []).filt
   return classes.every((c) => names.includes(c));
 });
 
+/** 여는 태그가 조건에 맞는 첫 요소의 안쪽 HTML(같은 이름의 태그가 겹쳐도 짝을 맞춘다) */
+const innerOf = (html, tag) => {
+  const start = html.indexOf(tag);
+  assert.ok(start >= 0, `${tag}가 없다`);
+  const name = /^<([a-z]+)/.exec(tag)[1];
+  let depth = 0;
+  for (const m of html.slice(start).matchAll(new RegExp(`</?${name}\\b[^>]*>`, 'g'))) {
+    depth += m[0].startsWith('</') ? -1 : 1;
+    if (depth === 0) return html.slice(start + tag.length, start + m.index);
+  }
+  throw new Error(`${tag}가 닫히지 않았다`);
+};
+const WIDE_GUIDE = '내용을 고쳐 다시 요청할 수 있습니다.';
+const NARROW_GUIDE = '내용을 고쳐 태블릿이나 데스크톱에서 다시 요청할 수 있습니다.';
+
 test('J-T45 ⑦ LCH-170 반려는 배지와 danger 배너로 결정 시각·항목·범주의 글을 보이고, 관리자에게만 다시 요청을 안내한다', async () => {
   const html = await render({ mode: 'ready', isMember: false, profile: profile({ lastDecision: rejected() }) });
   assert.equal(tagsWith(html, 'badge', 'badge-danger', 'badge-lg').length, 1, '반려 배지');
@@ -145,8 +160,17 @@ test('J-T45 ⑦ LCH-170 반려는 배지와 danger 배너로 결정 시각·항�
     '바꾸려던 항목: 상호 · 대표자',
     '바꿀 값이 근거 서류와 다릅니다. 값을 확인해 다시 요청해 주세요',
     '지금 정보는 바뀌지 않았습니다.',
-    '내용을 고쳐 다시 요청할 수 있습니다.',
+    WIDE_GUIDE,
+    NARROW_GUIDE,
   ]) assert.ok(html.includes(text), text);
+  // 안내 글 둘은 [변경 요청] 버튼을 숨기는 것과 같은 경계에서 하나씩만 보인다(d5 §6.1, 감독 결정 2026-12-14)
+  const inner = innerOf(html, banner[0]);
+  const guides = (hidden) => tagsWith(inner, hidden).map((tag) => innerOf(inner, tag).replace(/<[^>]*>/g, '').trim());
+  assert.deepEqual(guides('max-md:hidden'), [WIDE_GUIDE]);
+  assert.deepEqual(guides('md:hidden'), [NARROW_GUIDE]);
+  // 배너 안에는 버튼이 없고 화면 머리의 [변경 요청] 하나를 쓴다
+  assert.doesNotMatch(inner, /<button/);
+  assert.equal((html.match(/<button[^>]*>변경 요청<\/button>/g) ?? []).length, 1, '[변경 요청] 버튼은 하나다');
   assert.ok(!html.includes('다시 요청은 파트너 관리자가 할 수 있습니다.'));
   assert.match(html, /<button(?![^>]*aria-disabled)[^>]*>변경 요청<\/button>/);
   // 검토 중 표시와 코드 이름은 없다
@@ -154,7 +178,7 @@ test('J-T45 ⑦ LCH-170 반려는 배지와 danger 배너로 결정 시각·항�
 
   const member = await render({ mode: 'ready', isMember: true, profile: profile({ lastDecision: rejected() }) });
   for (const text of ['변경 요청이 반려되었습니다 · 10/16(금) 14:20 KST', '바꿀 값이 근거 서류와 다릅니다. 값을 확인해 다시 요청해 주세요', '다시 요청은 파트너 관리자가 할 수 있습니다.']) assert.ok(member.includes(text), text);
-  assert.ok(!member.includes('내용을 고쳐 다시 요청할 수 있습니다.'));
+  for (const text of [WIDE_GUIDE, NARROW_GUIDE]) assert.ok(!member.includes(text), text);
 });
 
 test('J-T45 ⑦ LCH-170 범주가 없는 옛 반려와 모르는 범주도 글로 보이고 코드 이름은 보이지 않는다', async () => {
