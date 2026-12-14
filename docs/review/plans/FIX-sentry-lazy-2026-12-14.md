@@ -1,0 +1,138 @@
+# 작업 계획: FIX-sentry-lazy-2026-12-14 — 오류 SDK를 첫 화면 묶음에서 떼어 첫 그리기 뒤에 싣는다
+
+- **묶음**: FIX-sentry-lazy-2026-12-14(OPS-070, INF-010, INT-01). B등급 코드 묶음이고 시험 먼저다(계획 → 시험 → 시험 리뷰 → 구현 → 기록, ADR-0372). `Batch-Grade`는 달지 않는다.
+- **바탕**: 통합 가지 `integrate/2026-12-14-r2`의 `beef6711f`, 작업 가지 `fix/sentry-lazy-2026-12-14`. 통합 가지가 `develop`에 들기 전에 이 고침이 들어가야 한다.
+- **정본**: `docs/frontend.md` §5.8(첫 JS 예산, '관측 라이브러리의 몫')·§5.14.1(CSP)·§5.14.2(SRI)·§5.16('오류 도구'), `docs/observability.md` §11, ADR-0457. 이 계획 커밋이 §5.8·§5.16·observability §11의 빈칸(언제 싣나, 그 사이 오류, 놓치는 구간)을 먼저 채웠다. ADR-0457의 결정(한 모듈이 잠금, 같은 출처 터널, 앱 넷)은 바뀌지 않아 새 ADR은 쓰지 않는다.
+- **말 풀이**: 'DSN'은 오류를 받을 곳의 공개 주소, '첫 JS'는 첫 화면 HTML이 바로 싣는 자바스크립트의 gzip 합, '시작 조각'은 첫 묶음에 남는 작은 코드, '대기열'은 SDK가 오기 전에 난 오류를 잠깐 모으는 메모리 목록이다.
+
+## 목표와 비목표
+
+1. 공개 DSN이 없는 빌드는 SDK를 내려받지 않고, 첫 JS도 오류 수집이 없던 때와 같거나 작다.
+2. DSN이 있으면 첫 그리기(문서 `load` 사건) 뒤에 SDK를 싣고, 그 사이 오류를 20건 [가정]까지 모았다가 같은 잠금·가림·표본으로 보낸다. SDK를 못 실어도 화면은 그대로다.
+3. 모든 경로가 지금 예산 안이다. **예산과 기준선은 올리지 않는다.** DSN이 있는 빌드도 같다.
+
+비목표: 터널·수집기·CSP·게이트웨이 변경, 가림 규칙 변경, 실제 DSN 넣기(소유자 몫), SDK 축소판 만들기, 실패한 SDK를 다시 받기.
+
+## 지금 모습(2026-12-14 확인)
+
+| 화면 앱 | Sentry를 부르나 | 첫 화면에 실리는 자리 | 잰 값(SDK 있음 → import를 뺀 빌드) |
+| --- | --- | --- | --- |
+| 소비자 웹 | 예 | `_app/layouts/RootDocument.tsx` → `telemetry/browser-error-reporting.tsx`(모든 경로) | 월렛 197.4 → 165.7kB(한도 166), 홈 207.0 → 175.3(175.8), 결제 203.3 → 171.6(180), 좌석 214.4 → 182.7(200), 추가 검증 201.6 → 169.9(200) |
+| 파트너 콘솔 | 예 | `_app/layouts/RootLayout.tsx` | `/events` 202.7kB(한도 250, 이미 SDK 포함) |
+| 관제 콘솔 | 예 | `bootstrap.tsx` 첫 import | 대시보드 262.3kB(한도 250) |
+| 스캐너 | 예 | `main.tsx` 첫 import | 147.9kB(한도 150, 이미 SDK 포함) |
+| 대기실·포렌식 | 아니오 | — | 바꾸지 않는다 |
+
+- 월렛은 SDK가 없어도 한도까지 약 0.3kB뿐이다(통합 기록의 다른 잰 값은 165.9kB). 시작 조각 시제품은 gzip 262B, Turbopack 덩어리 꼴로 감싸면 약 460B라 그대로 더하면 월렛이 넘는다.
+- 같은 빌드에서 군더더기를 찾았다. `app/(cached)/error.tsx`와 `app/(request)/error.tsx`가 `@/_pages/system-notice` 전체 공개 파일을 가져와, 미리보기용 상태 목록(`shared/config/screens.discovery.ts`의 후기 모달 상태 글자들)이 모든 소비자 경로의 첫 JS에 실린다. 그 덩어리가 600B이고, 오류 화면만 가져오면 약 200B다. 이것을 걷어 시작 조각의 자리를 만든다.
+- Next.js(Turbopack)는 값이 없는 `NEXT_PUBLIC_*`를 상수로 접지 않는다(빌드 산출물에서 `env.NEXT_PUBLIC_…` 참조가 남는 것을 확인). 그래서 조건문만으로는 코드가 남고, 이미 있는 방식(`peaket-pg-simulator-window` 빌드 별칭, FE-T21)을 쓴다. webpack의 `DefinePlugin` 빈 글자와 Vite의 없는 `import.meta.env.*`는 상수로 접힌다.
+
+## 설계
+
+```
+첫 묶음: 시작 조각(듣기 + 대기열) ──load 뒤──▶ import(앱의 시작 모듈 + sentry.ts + SDK)
+                                                └ init → 듣기 멈춤·대기열 꺼내기 → 하나씩 capture
+```
+
+- **경계**: `packages/telemetry/src/sentry-lazy.ts`(새 하위 경로 `./sentry-lazy`)는 첫 묶음에 들어도 되는 유일한 오류 코드다. `./sentry`·`@sentry/*`·`@peaket/platform`을 값으로 가져오지 않는다(타입만). 앱의 경로 틀·환경 값도 늦은 덩어리에 둔다.
+- **크기**: 시작 조각은 Turbopack 덩어리 껍데기까지 0.5kB [가정], 껍데기 없이 묶은 크기는 400B [가정] 이하다.
+- **DSN 없음**: Next.js 앱 둘은 빌드 별칭 `peaket-browser-errors`가 빈 서버 조각(`browser-error-reporting-absent.tsx`, `'use client'` 없음, `null` 반환)을 고른다. 첫 JS에 0바이트다. 관제는 `__CONSOLE_SENTRY_DSN__`, 스캐너는 `import.meta.env.VITE_PEAKET_SENTRY_DSN`이 비면 `import()`째 사라진다.
+- **언제**: `document.readyState`가 `complete`면 다음 작업(`setTimeout 0`), 아니면 `load` 사건 뒤 다음 작업이다. 한 번만 부르고 다시 하지 않는다.
+- **넘기기**: SDK `init`(자기 듣기를 건다) → 시작 조각의 듣기를 떼고 대기열을 꺼냄 → `captureException`. 한 작업 안에서 끝나 겹치거나 비는 틈이 없다. 사건은 SDK의 `beforeSend`와 표본을 그대로 거친다.
+- **실패**: `import()` 거절·시작 예외·틀린 DSN·틀린 표본이면 듣기를 떼고 대기열을 버린다. 콘솔에 쓰지 않고, 처리되지 않은 거절을 남기지 않는다.
+- **CSP·SRI**: 늦은 덩어리는 각 번들러가 만드는 같은 출처 파일이다. 묶음 A·C·D의 `script-src 'self'`, 묶음 B·E·F의 `'strict-dynamic'`(믿는 스크립트가 넣은 스크립트)로 실행된다. `/_next/static/` 덩어리의 SRI는 §5.14.2의 표·바이트 대조가 그대로 덮는다. 관제는 webpack의 `peaket-webpack-host` Trusted Types 정책을 거친다. 인라인 스크립트는 만들지 않는다.
+- **스캐너 오프라인**: 서비스 워커의 미리 저장 목록(`sw-precache.json`)은 빌드의 모든 파일이다. DSN이 있는 빌드의 SDK 덩어리는 목록에 두어 오프라인으로 켠 기기도 나중 오류를 모은다. 서비스 워커의 배경 내려받기라 첫 그리기를 막지 않는다.
+
+놓치는 구간은 정본 §5.16 '놓치는 오류'에 적었다. 지금 구현도 시작 모듈이 실행되기 전의 오류는 놓치므로 ①은 새로 생기는 구멍이 아니고, ②~④가 새로 생긴다.
+
+### 공개 인터페이스
+
+```ts
+// packages/telemetry/src/sentry-lazy.ts
+export const ERROR_QUEUE_LIMIT = 20;
+export type QueuedErrorEvent = ErrorEvent | PromiseRejectionEvent;
+/** 듣기를 떼고 모은 것을 난 차례로 준다. 두 번째부터는 빈 목록 */
+export type TakeQueuedErrors = () => readonly QueuedErrorEvent[];
+export interface ErrorCollectorModule { start(take: TakeQueuedErrors): void }
+export function queueErrorsUntilLoaded(load: () => Promise<ErrorCollectorModule>, host?: Window): void; // host 기본 window
+
+// packages/telemetry/src/sentry.ts (더하는 칸만)
+interface BrowserErrorOptions { queued?: TakeQueuedErrors }
+interface BrowserErrorDeps { capture?(error: unknown, hint: { mechanism: { handled: false; type: string } }): void }
+```
+
+- `capture`에 넘기는 값: `ErrorEvent`는 `error ?? message`, 거절은 `reason`. `type`은 `auto.browser.global_handlers.onerror` 또는 `…onunhandledrejection`(SDK가 쓰는 이름 그대로).
+- 앱마다 시작 모듈은 `start(take)` 하나를 내보낸다.
+
+## 손댈 파일(구현)
+
+| 파일 | 무엇 |
+| --- | --- |
+| `packages/telemetry/src/sentry-lazy.ts`(새), `src/sentry.ts`, `package.json` | 위 인터페이스, `exports`에 `./sentry-lazy` |
+| `apps/web/src/_app/telemetry/browser-error-reporting.tsx` | `'use client'`. `window`가 있으면 `queueErrorsUntilLoaded(() => import('./browser-error-start'))`만 부른다 |
+| `apps/web/src/_app/telemetry/browser-error-start.ts`(새), `browser-error-reporting-absent.tsx`(새), `build-alias.mjs`(새) | 설정을 읽어 `startBrowserErrorReporting({ …, queued: take })`, 빈 조각, `browserErrorsModule(env)`(DSN이 공백뿐이면 빈 조각) |
+| `apps/web/next.config.ts`, `tsconfig.json`, `_app/layouts/RootDocument.tsx` | 별칭 `peaket-browser-errors`, 타입 경로, 가져오는 이름 |
+| `apps/web/src/_pages/system-notice/browser.ts`(새), `app/(cached)/error.tsx`, `app/(request)/error.tsx` | 오류 화면만 내는 브라우저 공개 파일로 바꾼다(ADR-0329가 허락하는 `browser.ts`) |
+| `apps/partner/…`의 같은 파일 넷과 `next.config.ts`·`tsconfig.json`·`RootLayout.tsx` | 웹과 같은 꼴 |
+| `apps/console-host/src/shared/lib/telemetry/sentry.ts`, `sentry-start.ts`(새) | `if (__CONSOLE_SENTRY_DSN__) queueErrorsUntilLoaded(() => import(/* webpackChunkName: "error-sdk" */ './sentry-start'))`. `bootstrap.tsx`의 첫 import 자리는 그대로 |
+| `apps/scanner/src/telemetry/sentry.ts`, `sentry-start.ts`(새) | 같은 꼴(`import.meta.env.VITE_PEAKET_SENTRY_DSN`) |
+| `tools/web-checks/budgets/limits.mjs` | `ERROR_STARTER_KB = 0.5` |
+| `tools/web-checks/budgets/build-error-sdk.mjs`(새), `playwright.budgets.config.mjs`, `seed-css/serve-all.mjs`, `.github/workflows/ci-web.yml` `budgets` 잡 | 가짜 DSN을 넣은 스캐너 빌드(`dist-error-sdk`, 환경 `ci`)와 그 정적 서버, 프로젝트 `error-sdk` |
+| `docs/security/asvs/frontend.md` 14.2.3 | 시험 칸에 `F0112L`을 더한다 |
+
+## 시험
+
+시험 이름은 `F0112L`로 시작한다. `F0112S ④`~는 F-01-12-sentry 계획이 이미 잡아 둔 번호라 쓰지 않는다.
+
+| 시험 | 파일 | 단언 |
+| --- | --- | --- |
+| `F0112L ①` 대기열과 때 | `packages/telemetry/test/sentry-lazy.test.ts`(새) | 부르자마자 `error`·`unhandledrejection`을 듣는다. `load` 전에는 `load()`를 0번, 뒤에는 정확히 한 번 부른다. 이미 `complete`면 같은 작업 안에서는 0번, 다음 작업에서 한 번. 오류 21건이면 먼저 난 20건만 난 차례로 준다(19·20·21 경계). `take()` 뒤에는 듣지 않고 두 번째 `take()`는 빈 목록 |
+| `F0112L ②` 못 실었을 때 | 같은 파일 | `load()` 거절과 `start` 예외 각각: 듣기가 떼이고, 대기열이 비고, `load()`를 다시 부르지 않고, 처리되지 않은 거절과 콘솔 출력이 0이다 |
+| `F0112L ③` 넘기기 | `packages/telemetry/test/sentry.test.ts` | 차례가 `init` → `queued()` → `capture`다. `Error`·글자뿐인 거절·`error`가 없는 `ErrorEvent`의 값과 `handled: false`·`type`이 위 표대로다. DSN 없음·틀린 꼴·틀린 표본·`init` 예외면 `queued()`로 비우고 `capture`는 0번. 기존 `F0112S ①`은 그대로 통과 |
+| `F0112L ④` 첫 묶음 경계와 크기 | `apps/web/src/_app/telemetry/error-starter-size.test.mjs`(새, 앱의 `esbuild`) | 시작 조각을 묶은 입력 목록에 `@sentry/`·`packages/platform`·`telemetry/src/sentry.ts`·앱 `config.ts`가 없고, 최소화한 gzip이 400B 이하다. 짝 확인: 늦은 모듈을 묶으면 SDK 표지가 있다 |
+| `F0112L ⑤` 앱 잇기 | 앱 넷의 기존 `F0112S ②` 시험 파일 | 첫 묶음 파일은 `./sentry-lazy`만 값으로 가져오고 시작 모듈은 `import()`로만 부른다. 시작 모듈이 `app`·`dsn`·`environment`·`release`·`routes`·`queued`를 넘긴다. `browserErrorsModule`은 DSN 없음·빈 글자·공백이면 빈 조각, 있으면 진짜 조각이고, 빈 조각 파일에 `'use client'`가 없다. `F0112S ②`에서 옛 배치를 고정한 단언만 옮기고 잠금 단언(SDK 직접 import 금지, 서버 DSN 금지, `useEffect` 금지, 첫 import 자리, 대기실 제외)은 지우지 않는다 |
+| `F0112L ⑥` 예산 | `tools/web-checks/budgets/js.spec.mjs` | DSN 없는 운영 빌드의 산출 폴더(웹·파트너 `.next/static`, 관제·스캐너 `dist`) 어디에도 SDK 표지 `auto.browser.global_handlers`가 없다. 오류를 모으는 앱 넷의 모든 경로에서 잰 값 + 0.5kB가 한도 이하다. 월렛·로그인 첫 JS에 후기 상태 글자 `신고기관 바로가기`가 없다 |
+| `F0112L ⑦` 진짜 SDK 흐름 | `tools/web-checks/budgets/error-sdk.spec.mjs`(새, DSN을 넣은 스캐너 빌드) | 첫 HTML 스크립트에 SDK 표지가 없고 `load` 뒤에 받은 덩어리에 있다. `DOMContentLoaded`에서 던진 이메일 든 오류가 같은 출처 `/_t/err`로 한 번 가고 본문에 이메일이 없고 `[REDACTED]`가 있다. SDK 덩어리를 막으면 화면은 그려지고 `/_t/err` 요청과 새 화면 오류가 0이다. 다른 출처 요청이 0이다. DSN 없는 스캐너 빌드는 같은 오류에 요청 0 |
+
+- `F0112L ⑦`의 짝 확인은 한 방향으로 끝내지 않는다. 오류를 던지지 않으면 `/_t/err`가 0인 것도 함께 본다.
+- 기준 트리에서 실패해야 할 것: ①~⑤·⑦은 모듈이나 배치가 없어 실패, ⑥은 크기와 표지로 실패.
+
+### 틀린 구현(시험이 잡아야 하는 것)
+
+1. `sentry-lazy.ts`가 `sentry.ts`를 값으로 가져온다(④·⑥). 2. `load`를 기다리지 않고 바로 `import()`한다(①·⑦). 3. 상한이 없거나 마지막 20건을 남긴다(①). 4. 듣기를 `init` 앞에서 뗀다(③). 5. 떼지 않아 SDK와 두 번 보낸다(①·⑦). 6. `import()` 거절을 잡지 않는다(②·⑦). 7. 대기열을 SDK를 거치지 않고 `fetch`로 보낸다(③·⑦의 가림). 8. DSN이 없어도 덩어리를 빌드에 남긴다(⑥).
+
+## 구현 뒤 확인(숫자를 계획 파일에 남긴다)
+
+1. DSN 없이 `PEAKET_BUILDS=prod node seed-css/build.mjs` 뒤 `playwright test -c playwright.budgets.config.mjs --project=js --project=chunks --project=error-sdk`.
+2. 소비자 웹을 가짜 DSN(`NEXT_PUBLIC_PEAKET_SENTRY_DSN`, `NEXT_PUBLIC_PEAKET_ENV=ci`)으로 한 번 더 빌드해 월렛 166kB·홈 175.8kB 이하를 잰다. CI는 이 빌드를 만들지 않고 ⑥의 0.5kB 몫으로 막는다.
+3. 월렛이 한 번이라도 넘으면 예산을 올리지 말고 멈춰 보고한다.
+4. `pnpm --filter @peaket/telemetry test`, 앱 넷의 `test`, 타입 검사, `pnpm lint`, CSP 시험(`playwright.csp.config.mjs`), 문서 점검.
+
+## 되돌리기
+
+- 값으로 끄기: 공개 DSN을 빼고 다시 빌드하면 시작 조각과 SDK가 모두 빠진다.
+- 코드로 되돌리기: 이 묶음의 구현 커밋을 되돌리면 SDK가 첫 묶음으로 돌아가 예산 검사가 막는다. 그때는 `F-01-12-sentry`의 화면 잇기까지 함께 되돌린다. 저장 자료와 계약은 바뀌지 않는다.
+
+## 남은 위험
+
+- 소비자 웹·파트너 이미지의 `Dockerfile`에는 DSN 빌드 인자가 없어, 지금 올리는 이미지는 늘 꺼져 있다. 실제 DSN을 넣을 때 인자를 더하고 위 확인 2를 다시 한다.
+- `browserSentryOptions`는 시작할 때의 주소를 한 번만 읽는다(앞 묶음의 동작). 앱 안에서 화면을 옮긴 뒤의 오류에도 처음 화면의 경로 틀이 붙는다. 이 묶음은 고치지 않고 정리 목록에 남긴다.
+- Turbopack이 덩어리를 나누는 방식은 화면 코드에 따라 바뀐다. 월렛 여유가 0.5kB 안팎이라 다른 묶음이 월렛에 코드를 더하면 다시 넘을 수 있다.
+
+## 실패 확인
+
+(시험 담당이 적는다.)
+
+## 시험 이의
+
+(구현 담당이 적는다. 없으면 비운다.)
+
+## 리뷰
+
+(시험 리뷰 담당이 적는다.)
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | sentry-lazy-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T14:02+09:00 | 2026-12-14T14:33+09:00 |
