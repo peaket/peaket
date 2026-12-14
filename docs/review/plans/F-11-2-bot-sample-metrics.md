@@ -182,6 +182,12 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 - 그래서 두 한계는 모두 '`rt-pulse`가 돈다'에 기댄다. observability §5의 '지표 없음이 함께 본다'보다 이 조건을 적는 편이 정확하다(정본 고침은 계획 담당 몫).
 - 쓰기가 막혔는데 새 레코드가 없으면 밀림은 0이다(밀림은 '다음에 읽을 오프셋'까지라 받아 놓고 쓰지 못한 묶음을 세지 않는다). 이것은 삽입 재시도 5분 신호의 몫이고, 그 규칙은 아직 이 작업자에 없다('남은 위험' 그대로).
 
+**시험 리뷰 RV-01 반영(2026-12-14)**: `F112M ⑦`의 첫 시험이 이 PC의 바깥쪽 IPv4 주소로도 `/livez`를 부른다. 시험 이름 끝에 '관리 포트는 바깥쪽 주소로도 닿는다'를 더했다.
+
+- **주소를 고르는 법**: 어댑터 하나를 고르지 않고, `os.networkInterfaces()`에서 안쪽(`internal`)과 스스로 붙인 주소(169.254)를 뺀 IPv4 **전부**를 불러 **하나라도** 200이면 된다. VPN·WSL 가상 어댑터는 켜지고 꺼지며 이름도 PC마다 달라서, 하나를 고르면 흔들린다. 하나만 닿아도 되는 까닭은 `localhost`에만 붙은 서버는 어느 바깥 주소로도 답하지 않기 때문이다. 주소가 하나도 없으면 건너뛰지 않고 실패한다.
+- **결과**(실제 Kafka·ClickHouse·PostgreSQL, 이더넷과 WSL 주소 둘): 계획대로의 임시 구현에서 ⑦ 둘 다 통과했다. 틀린 구현 `listen({ port })`와 `listen({ host: '127.0.0.1', port })`는 첫 시험이 실패했다. 기준 트리도 실패한다(관리 포트에 아무도 듣지 않는다). 임시 구현은 지웠다.
+- **RV-02는 구현 담당 몫으로 둔다.** 종료 차례는 Kafka 네이티브 모듈을 싣는 `bot-sample-ingest.ts`의 `main` 안에 있고 계획에 따로 뗀 함수가 없어, 단위 시험으로 값싸게 볼 수 없다. 구현 담당이 준비 끄기 → `run.stop()` → HTTP 닫기 차례를 지킨다.
+
 ## 계획 확인 필요에 대한 답(2026-12-14, 계획 담당)
 
 1. 틀린 구현 9는 설명이 틀렸다. 위 '틀린 구현'에서 고쳤다.
@@ -244,3 +250,4 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 | plan | f11-2-bot-sample-metrics-plan | claude-opus-5-5 | 2026-12-14T16:14+09:00 | 2026-12-14T16:24+09:00 |
 | test | f11-2-bot-sample-metrics-test | claude-opus-5-5 | 2026-12-14T16:25+09:00 | 2026-12-14T17:47+09:00 |
 | review | f11-2-bot-sample-metrics-review | claude-opus-5-5 | 2026-12-14T17:54+09:00 | 2026-12-14T17:57+09:00 |
+| test | f11-2-bot-sample-metrics-testfix | claude-opus-5-5 | 2026-12-14T18:01+09:00 | 2026-12-14T18:30+09:00 |
