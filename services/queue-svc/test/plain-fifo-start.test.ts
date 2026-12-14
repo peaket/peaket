@@ -82,8 +82,11 @@ test('MSR-040 ⑭ 일정을 읽는 모든 자리가 시험 값을 받는다', as
 
 test('MSR-040 ⑭ 시작 파일에서 일정을 읽는 자리에도 시험 값 없이 만든 것이 없다', () => {
   // 시작 파일 안의 셋(진입 기록 정리·커밋 일꾼·판매 상태)은 모듈 밖이라 실제로 도는 것은 통합 시험(admission-ctrl test-int/plain-fifo.int.test.ts)이 본다.
-  // 여기서는 시험 값 자리를 비운 생성이 남지 않았는지만 글로 본다
+  // 일꾼 둘은 일정이 null이면 조용히 넘어가 통합 시험도 놓칠 수 있다. 그래서 세 자리를 모두 찾아 저마다 시험 값을 받는지 글로 본다
   const src = readFileSync(new URL('../src/start.ts', import.meta.url), 'utf8');
-  expect(src).toMatch(/new RedisEventSchedules\(/);
-  expect(src).not.toMatch(/new RedisEventSchedules\(\s*redis\s*,\s*systemClock\s*,?\s*\)/);
+  const args = [...src.matchAll(/new RedisEventSchedules\(([^()]*)\)/g)].map((m) => m[1]!);
+  expect(args).toHaveLength(3);
+  // 괄호가 든 인자는 위에서 잡히지 않는다. 그런 자리가 생기면 개수가 어긋난다
+  expect(src.split('new RedisEventSchedules(')).toHaveLength(args.length + 1);
+  for (const a of args) expect(a).toMatch(/^\s*redis\s*,\s*systemClock\s*,\s*\{\s*plainFifo\s*(?::\s*plainFifo\s*)?,?\s*\}\s*,?\s*$/);
 });

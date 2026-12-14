@@ -2,12 +2,13 @@
 // 바뀌지 않아야 하는 것: 공시 차례, 라운드 공식(목록 고정 + 3초 뒤의 첫 라운드), 라운드보다 늦으면 late_root로 멈춤, 공시 시각은 저장소 시계.
 // 새로 본 것: 작업 스레드로 센 루트, 세는 동안 리더를 잃은 경우, 공시 전 실패의 구분, 걸린 시간과 남은 시간 알림.
 import { createHash } from 'node:crypto';
-import { type FakeClock, fakeClock } from '@peaket/platform';
+import { type FakeClock, fakeClock, type HotRedis, RedisDeadlineError } from '@peaket/platform';
 import { combinedKey, merkleRoot, shuffle, sortHashes, unpackHashes } from '@peaket/shuffle';
 import { expect, test } from 'vitest';
 import { MemoryBatchStore, MemoryResultFiles, MemoryShuffleRecords } from '../src/modules/batch/adapters/memory-batch-store.js';
+import { RedisBatchStore } from '../src/modules/batch/adapters/redis-batch-store.js';
 import { TestRandomness } from '../src/modules/batch/adapters/test-randomness.js';
-import { denyRunbookAuth, type ResultFiles, type RootCalculator, type RootDisclosure, type SeedSource, type ShuffleGroup } from '../src/modules/batch/domain/ports.js';
+import { type BeaconStopReason, type ClosedBatch, denyRunbookAuth, type ResultFiles, type RootCalculator, type RootDisclosure, type SeedSource, type ShuffleGroup, type ShuffleRecord } from '../src/modules/batch/domain/ports.js';
 import { PublishBatchResults, RootNotDisclosedError, ThreadRootCalculator } from '../src/modules/batch/index.js';
 
 const E = 'evt-root';
@@ -35,25 +36,46 @@ class GatedRoots implements RootCalculator {
   }
 }
 /** 정해 둔 자리에서 한 번씩 실패하는 저장소. 그 밖은 진짜 메모리 저장소다 */
-type FailAt = 'confirmReplicated' | 'memberBytes' | 'markRoot' | 'writeResults';
+type FailAt = 'published' | 'closed' | 'scheduleOf' | 'earlyRootOf' | 'confirmReplicated' | 'memberBytes' | 'markRoot' | 'writeResults';
+type MemberBytes = Awaited<ReturnType<MemoryBatchStore['memberBytes']>>;
 class FailingStore extends MemoryBatchStore {
   readonly fail = new Map<FailAt, Error>();
   onRead: () => void = () => undefined;
-  /** 정렬 전 바이트를 이 값으로 준다(겹쳐 온 참가자) */
-  raw: Uint8Array | null = null;
+  /** 참가자를 다른 곳에서 읽는다(겹쳐 온 값, 흉내 Redis 위의 진짜 어댑터) */
+  reader: ((eventId: string, group: ShuffleGroup) => Promise<MemberBytes>) | null = null;
+  /** 닫힘 표시를 잃거나 다시 닫은 새 노드: 복제 확인은 이 값을 본다(진짜 어댑터는 표시가 읽은 값과 같을 때만 참이다, test/redis-batch-store.test.ts) */
+  markerNow: ClosedBatch | 'lost' | null = null;
   #maybe(at: FailAt): void {
     const err = this.fail.get(at);
     if (err) throw err;
   }
-  override async confirmReplicated(): Promise<boolean> {
+  override async published(...a: Parameters<MemoryBatchStore['published']>): ReturnType<MemoryBatchStore['published']> {
+    this.#maybe('published');
+    return super.published(...a);
+  }
+  override async closed(...a: Parameters<MemoryBatchStore['closed']>): ReturnType<MemoryBatchStore['closed']> {
+    this.#maybe('closed');
+    return super.closed(...a);
+  }
+  override async scheduleOf(...a: Parameters<MemoryBatchStore['scheduleOf']>): ReturnType<MemoryBatchStore['scheduleOf']> {
+    this.#maybe('scheduleOf');
+    return super.scheduleOf(...a);
+  }
+  override async earlyRootOf(...a: Parameters<MemoryBatchStore['earlyRootOf']>): ReturnType<MemoryBatchStore['earlyRootOf']> {
+    this.#maybe('earlyRootOf');
+    return super.earlyRootOf(...a);
+  }
+  override async confirmReplicated(...[, , marker]: [eventId?: string, group?: ShuffleGroup, marker?: string]): Promise<boolean> {
     this.#maybe('confirmReplicated');
+    if (this.markerNow === 'lost') return false;
+    if (this.markerNow && marker !== `${this.markerNow.first}:${this.markerNow.size}:${this.markerNow.gen}`) return false;
     return super.confirmReplicated();
   }
-  override async memberBytes(eventId: string, group: ShuffleGroup): Promise<Uint8Array> {
+  override async memberBytes(eventId: string, group: ShuffleGroup): Promise<MemberBytes> {
     this.#maybe('memberBytes');
     this.onRead();
     const read = await super.memberBytes(eventId, group);
-    return this.raw ?? read;
+    return this.reader ? this.reader(eventId, group) : read;
   }
   override async markRoot(...a: Parameters<MemoryBatchStore['markRoot']>): ReturnType<MemoryBatchStore['markRoot']> {
     this.#maybe('markRoot');
@@ -62,6 +84,21 @@ class FailingStore extends MemoryBatchStore {
   override async writeResults(...a: Parameters<MemoryBatchStore['writeResults']>): Promise<void> {
     this.#maybe('writeResults');
     return super.writeResults(...a);
+  }
+}
+
+/** 공시 기록 읽기나 멈춤 쓰기가 실패하는 저장소 */
+class FailingRecords extends MemoryShuffleRecords {
+  readonly fail = new Map<'read' | 'stop', Error>();
+  override async read(eventId: string, group: ShuffleGroup): Promise<ShuffleRecord | null> {
+    const err = this.fail.get('read');
+    if (err) throw err;
+    return super.read(eventId, group);
+  }
+  override async stop(eventId: string, group: ShuffleGroup, atMs: number, reason: BeaconStopReason): Promise<boolean> {
+    const err = this.fail.get('stop');
+    if (err) throw err;
+    return super.stop(eventId, group, atMs, reason);
   }
 }
 
@@ -78,6 +115,8 @@ interface Options {
   seeds?: SeedSource;
   files?: ResultFiles;
   beaconReady?: boolean;
+  /** 비콘을 받는 순간(공시와 결과 쓰기 사이)에 부른다 */
+  onBeacon?: () => void;
 }
 function world(o: Options = {}) {
   const group = o.group ?? 'lobby';
@@ -88,11 +127,11 @@ function world(o: Options = {}) {
   const members = o.members ?? ['a', 'b', 'c'].map(hash);
   const closed = { first: 11, size: o.size ?? members.length, gen: 4 };
   store.setForTest(E, { startsAtMs: START, opensAtMs, members, closed, group });
-  const records = new MemoryShuffleRecords();
+  const records = new FailingRecords();
   records.setForTest(E, group, { commit: '00'.repeat(32), round: o.round ?? ROUND, sealed: 'x', atMs: FIX - 600_000 });
   const randomness = new TestRandomness(Buffer.alloc(32, 9));
   const state = { beaconReady: o.beaconReady ?? true };
-  const beacons = { round: async (e: string, g: ShuffleGroup) => (state.beaconReady ? randomness.round(e, g) : null), verifyStored: () => true };
+  const beacons = { round: async (e: string, g: ShuffleGroup) => (o.onBeacon?.(), state.beaconReady ? randomness.round(e, g) : null), verifyStored: () => true };
   const files = new MemoryResultFiles();
   const disclosed: RootDisclosure[] = [];
   /** 같은 저장소를 보는 리더 하나(새로 부르면 새 리더다) */
@@ -169,6 +208,9 @@ test('Q-T6 루트를 세는 동안 라운드를 넘기면 늦은 공시 시각 �
   expect(await slow.run({ eventId: E, group: 'lobby' })).toMatchObject({ status: 'BEACON_STOPPED', reason: 'late_root' });
   expect((await w.store.earlyRootOf(E, 'lobby'))?.atMs).toBe(FIX + 5_000);
   await w.expectNothingPublished();
+  // 늦은 공시도 알린다: 어디서 늦었는지 남는 것이 이 기록뿐이다(결정 5 '공시할 때마다')
+  expect(w.disclosed).toHaveLength(1);
+  expect(w.disclosed[0]).toMatchObject({ members: 3, sinceFixMs: 5_000, leadMs: -2_000 });
 });
 
 test('Q-T6 루트를 세는 동안 리더를 잃으면 공시하지 않는다', async () => {
@@ -192,19 +234,33 @@ test('Q-T6 루트를 세는 동안 리더를 잃으면 공시하지 않는다', 
 });
 
 test('Q-T6 공시 전 실패만 RootNotDisclosedError다', async () => {
-  // 공시 전: 복제 확인 → 읽기 → 계산 → 공시의 실패를 모두 감싸고 원래 오류를 cause로 준다
-  for (const at of ['confirmReplicated', 'memberBytes', 'markRoot'] as const) {
+  // 공시됐다고 확인하기 전: 맨 앞의 읽기 넷 → 복제 확인 → 참가자 읽기 → 계산 → 공시의 실패를 모두 감싸고 원래 오류를 cause로 준다
+  for (const at of ['published', 'closed', 'scheduleOf', 'earlyRootOf', 'confirmReplicated', 'memberBytes', 'markRoot'] as const) {
     const w = world();
     const cause = new Error(`${at} 실패`);
     w.store.fail.set(at, cause);
     const err = await failureOf(w.publish.run({ eventId: E, group: 'lobby' }));
     expect(err, at).toBeInstanceOf(RootNotDisclosedError);
     expect((err as Error).cause, at).toBe(cause);
-    expect(await w.store.earlyRootOf(E, 'lobby'), at).toBeNull();
     // 풀리면 같은 리더가 이어서 게시한다
     w.store.fail.clear();
+    expect(await w.store.earlyRootOf(E, 'lobby'), at).toBeNull();
     expect(await w.publish.run({ eventId: E, group: 'lobby' }), at).toMatchObject({ status: 'PUBLISHED' });
   }
+  // 공시 기록 읽기와, 공시 전에 멈추려고 쓰다 난 실패도 같다
+  const unread = world();
+  const readErr = new Error('공시 기록 읽기 실패');
+  unread.records.fail.set('read', readErr);
+  const unreadErr = await failureOf(unread.publish.run({ eventId: E, group: 'lobby' }));
+  expect(unreadErr).toBeInstanceOf(RootNotDisclosedError);
+  expect((unreadErr as Error).cause).toBe(readErr);
+  const unstopped = world({ round: ROUND + 1 });
+  const stopErr = new Error('멈춤 쓰기 실패');
+  unstopped.records.fail.set('stop', stopErr);
+  const unstoppedErr = await failureOf(unstopped.publish.run({ eventId: E, group: 'lobby' }));
+  expect(unstoppedErr).toBeInstanceOf(RootNotDisclosedError);
+  expect((unstoppedErr as Error).cause).toBe(stopErr);
+
   const broken = world();
   const cause = new Error('계산 실패');
   const err = await failureOf(broken.leader({ roots: new GatedRoots(() => Promise.reject(cause)) }).run({ eventId: E, group: 'lobby' }));
@@ -231,13 +287,18 @@ test('Q-T6 공시 전 실패만 RootNotDisclosedError다', async () => {
   const reread = new Error('다시 읽기 실패');
   again.store.fail.set('memberBytes', reread);
   expect(await failureOf(again.leader().run({ eventId: E, group: 'lobby' }))).toBe(reread);
+
+  // 참가자 0명은 공시할 루트가 없다. 빈 게시의 실패는 원래 오류다
+  const empty = world({ members: [], files: { write: async () => Promise.reject(s3) } });
+  expect(await failureOf(empty.publish.run({ eventId: E, group: 'lobby' }))).toBe(s3);
 });
 
 test('Q-T6 다시 쓰기의 실패는 원래 오류다', async () => {
   const w = world();
   await w.publish.run({ eventId: E, group: 'lobby' });
   w.store.repairForTest(E, 'lobby', 123);
-  for (const at of ['confirmReplicated', 'memberBytes'] as const) {
+  // 게시 표시를 본 뒤의 모든 실패(바로 다음 읽기인 closed부터)가 공시 뒤의 실패다
+  for (const at of ['closed', 'scheduleOf', 'confirmReplicated', 'memberBytes'] as const) {
     const cause = new Error(`${at} 실패`);
     w.store.fail.set(at, cause);
     expect(await failureOf(w.leader().run({ eventId: E, group: 'lobby' })), at).toBe(cause);
@@ -250,7 +311,7 @@ test('Q-T6 다시 쓰기의 실패는 원래 오류다', async () => {
 test('Q-T6 겹쳐 온 참가자는 한 번만 세고 닫힌 크기보다 많으면 던진다', async () => {
   const [a, b, c] = ['a', 'b', 'c'].map(hash) as [string, string, string];
   const dup = world({ members: [a, b], size: 2 });
-  dup.store.raw = pack([b, a, b]);
+  dup.store.reader = async () => ({ packed: pack([b, a, b]), size: 2 });
   expect(await dup.publish.run({ eventId: E, group: 'lobby' })).toMatchObject({ status: 'PUBLISHED', count: 2, merkleRoot: rootHexOf([a, b]) });
   expect(dup.store.removedOf(E)).toEqual([]);
   expect(dup.disclosed[0]!.members).toBe(2);
@@ -289,4 +350,131 @@ test('Q-T6 계산기가 주 스레드로 돌아간 까닭을 함께 알린다', 
   await w.publish.run({ eventId: E, group: 'lobby' });
   expect(w.disclosed).toHaveLength(1);
   expect(w.disclosed[0]).toMatchObject({ threads: 0, fallback: 'timeout' });
+});
+
+test('Q-T6 세는 동안 다른 리더가 다른 루트를 먼저 공시했으면 members_changed로 멈춘다', async () => {
+  // 공시한 지문과 다른 명단으로 섞으면 안 된다. markRoot는 먼저 쓴 값을 돌려준다
+  const other = rootHexOf(['x', 'y', 'z'].map(hash));
+  const w = world();
+  const p = w.leader({ roots: new GatedRoots(async () => void (await w.store.markRoot(E, 'lobby', other))) });
+  expect(await p.run({ eventId: E, group: 'lobby' })).toEqual({ status: 'BEACON_STOPPED', reason: 'members_changed', first: true });
+  expect((await w.store.earlyRootOf(E, 'lobby'))?.root).toBe(other);
+  await w.expectNothingPublished();
+});
+
+test('Q-T6 두 리더가 함께 세면 늦은 쪽도 먼저 쓴 공시 시각으로 판정하고 결과는 하나다', async () => {
+  const w = world();
+  const gate = () => {
+    let open!: () => void;
+    let arrived!: () => void;
+    const opened = new Promise<void>((r) => (open = r));
+    const reached = new Promise<void>((r) => (arrived = r));
+    return { open, reached, roots: new GatedRoots(() => (arrived(), opened)) };
+  };
+  const [first, second] = [gate(), gate()];
+  const runs = [first, second].map((g) => w.leader({ roots: g.roots }).run({ eventId: E, group: 'lobby' }));
+  // 둘 다 공시된 루트가 없는 것을 보고 세고 있다(세지 않고 끝나면 여기서 실패한다)
+  await Promise.race([Promise.all([first.reached, second.reached]), Promise.race(runs).then((r) => expect.fail(`세지 않고 ${JSON.stringify(r)}로 끝났다`))]);
+
+  first.open();
+  expect(await runs[0]).toMatchObject({ status: 'PUBLISHED', merkleRoot: rootHexOf(w.members) });
+  const results = w.members.map((h) => w.store.resultOf(h, 'lobby'));
+  const publishedAt = w.store.publishedForTest(E, 'lobby');
+  const written = w.files.written(E, 'lobby');
+
+  // 라운드를 500ms 넘긴 뒤에 둘째가 공시를 부른다. 저장소는 첫 리더의 시각(라운드 전)을 돌려준다
+  w.storeClock.advance(2_500);
+  w.pod.advance(2_500);
+  second.open();
+  expect(await runs[1]).toMatchObject({ status: 'PUBLISHED', merkleRoot: rootHexOf(w.members) });
+  expect(await w.store.earlyRootOf(E, 'lobby')).toEqual({ root: rootHexOf(w.members), atMs: FIX + 1_000 });
+  expect((await w.records.read(E, 'lobby'))?.stopped).toBeUndefined();
+  expect(w.members.map((h) => w.store.resultOf(h, 'lobby'))).toEqual(results);
+  expect(w.store.publishedForTest(E, 'lobby')).toBe(publishedAt);
+  expect(w.files.written(E, 'lobby')).toEqual(written);
+});
+
+/** 장애 전환 앞뒤의 두 노드를 흉내 낸 Redis: 이어 읽기 Lua의 답을 정해진 차례로 준다. 부른 커서를 적는다 */
+function nodes(answers: readonly (unknown[] | Error)[]): { store: RedisBatchStore; cursors: string[] } {
+  const left = [...answers];
+  const cursors: string[] = [];
+  const redis: HotRedis = {
+    evalScript: async (_script, _keys, args) => {
+      cursors.push(args[0]!);
+      const next = left.shift();
+      if (next === undefined) throw new Error(`정하지 않은 읽기: 커서 ${args[0]}`);
+      if (next instanceof Error) throw next;
+      return next;
+    },
+    command: async () => null,
+    sendCommand: async () => null,
+    close: async () => {},
+  };
+  return { store: new RedisBatchStore(redis), cursors };
+}
+const page = (next: string, hashes: string[], size: number): unknown[] => [next, hashes.length, hashes.join(''), size];
+const FIVE = ['a', 'b', 'c', 'd', 'e'].map(hash) as [string, string, string, string, string];
+/** 커서 17에서 노드가 바뀌어 같은 커서가 다른 표의 자리를 가리킨다: c·d가 빠진다 */
+const shortRead = (): (unknown[] | Error)[] => [page('17', [FIVE[0], FIVE[1]], 5), new RedisDeadlineError(500), page('0', [FIVE[4]], 5)];
+const fullRead = (): unknown[][] => [page('17', [FIVE[0], FIVE[1], FIVE[2]], 5), page('0', [FIVE[3], FIVE[4], FIVE[2]], 5)];
+
+test('Q-T6 장애 전환으로 덜 읽은 목록은 공시하지 않고 처음부터 다시 읽는다', async () => {
+  const w = world({ members: [...FIVE] });
+  // 둘째 읽기는 c가 두 번 와 여섯 개지만 서로 다른 수가 크기(5)와 같다
+  const n = nodes([...shortRead(), ...fullRead()]);
+  w.store.reader = (e, g) => n.store.memberBytes(e, g);
+  const err = await failureOf(w.publish.run({ eventId: E, group: 'lobby' }));
+  expect(err).toBeInstanceOf(RootNotDisclosedError);
+  // 운영자가 얼마나 빠졌는지 보게 읽은 수와 집합 크기를 적는다
+  expect(String((err as Error).cause)).toMatch(/3[\s\S]*5|5[\s\S]*3/);
+  expect(n.cursors).toEqual(['0', '17', '17']);
+  expect(await w.store.earlyRootOf(E, 'lobby')).toBeNull();
+  expect(w.disclosed).toEqual([]);
+  expect((await w.records.read(E, 'lobby'))?.stopped).toBeUndefined();
+  await w.expectNothingPublished();
+
+  expect(await w.publish.run({ eventId: E, group: 'lobby' })).toMatchObject({ status: 'PUBLISHED', count: 5, merkleRoot: rootHexOf(FIVE) });
+  expect(n.cursors.slice(3)).toEqual(['0', '17']);
+  expect(w.store.removedOf(E)).toEqual([]);
+});
+
+test('Q-T6 새 리더와 다시 쓰기도 덜 읽은 목록을 쓰지 않는다', async () => {
+  for (const at of ['새 리더', '다시 쓰기'] as const) {
+    const w = world({ members: [...FIVE], beaconReady: at === '다시 쓰기' });
+    await w.publish.run({ eventId: E, group: 'lobby' });
+    w.state.beaconReady = true;
+    if (at === '다시 쓰기') w.store.repairForTest(E, 'lobby', 123);
+    const before = FIVE.map((h) => w.store.resultOf(h, 'lobby'));
+    const n = nodes([...shortRead(), ...fullRead()]);
+    w.store.reader = (e, g) => n.store.memberBytes(e, g);
+    const next = w.leader();
+    // 루트를 견주기 전에 던진다. 견준 뒤면 members_changed로 영영 멈추거나(새 리더) BatchMembersChanged로 그 구간을 포기한다(다시 쓰기)
+    const err = await failureOf(next.run({ eventId: E, group: 'lobby' }));
+    expect(err, at).not.toBeInstanceOf(RootNotDisclosedError);
+    expect((err as Error).name, at).not.toBe('BatchMembersChanged');
+    expect(String(err), at).toMatch(/3[\s\S]*5|5[\s\S]*3/);
+    expect((await w.records.read(E, 'lobby'))?.stopped, at).toBeUndefined();
+    expect(FIVE.map((h) => w.store.resultOf(h, 'lobby')), at).toEqual(before);
+    // 다음 온전한 읽기로 이어 간다
+    const done = await next.run({ eventId: E, group: 'lobby' });
+    expect(done, at).toMatchObject(at === '새 리더' ? { status: 'PUBLISHED', count: 5, merkleRoot: rootHexOf(FIVE) } : { status: 'REPAIRED', count: 5 });
+    expect(w.store.removedOf(E), at).toEqual([]);
+  }
+});
+
+test('Q-T6 크기까지 줄어든 장애 전환은 복제 확인이 게시를 막는다', async () => {
+  const three = FIVE.slice(0, 3);
+  // 새 노드가 목록의 끝과 닫힘 표시를 받지 못했다. 읽은 수와 크기가 똑같이 3이라 맞춰 보기로는 모른다
+  for (const [name, markerNow] of [['표시를 잃음', 'lost'], ['다시 닫음', { first: 11, size: 5, gen: 5 }]] as const) {
+    const w = world({ members: three, size: 5, onBeacon: () => void (w.store.markerNow = markerNow) });
+    expect(await w.publish.run({ eventId: E, group: 'lobby' }), name).toEqual({ status: 'WAITING_REPLICA' });
+    for (const h of three) expect(w.store.resultOf(h, 'lobby'), name).toBeNull();
+    expect(w.files.writesOf(E), name).toBe(0);
+    expect(w.store.publishedForTest(E, 'lobby'), name).toBeNull();
+    expect(w.store.removedOf(E), name).toEqual([]);
+  }
+  // 표시가 그대로면 SADD 하나를 잃은 회차다: 닫힌 크기 4, 집합 3. 지금처럼 게시하고 남는 번호를 빠진 번호로 돌린다
+  const lostOne = world({ members: three, size: 4 });
+  expect(await lostOne.publish.run({ eventId: E, group: 'lobby' })).toMatchObject({ status: 'PUBLISHED', count: 3, merkleRoot: rootHexOf(three) });
+  expect(lostOne.store.removedOf(E)).toEqual([14]);
 });
