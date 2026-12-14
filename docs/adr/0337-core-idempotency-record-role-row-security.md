@@ -46,6 +46,7 @@
    - 팬·관제 역할의 정책은 테넌트를 보지 않는다. 그 기록은 테넌트가 아니라 계정이 범위다(guidelines §4 '범위'). 관제 계약 변경 요청은 계정 대신 작업 범위 `ops-contract-change`를 쓴다(docs/data.md).
    - `FORCE ROW LEVEL SECURITY`는 걸지 않는다. 마이그레이션·백필과 정비 연결은 표 소유자로 돌고, 앱 역할은 표 소유자가 아니다(ADR-0241 결정 1·6과 '다른 선택지').
    - `core_maintenance`·`core_search`는 이 표의 권한이 없어 정책을 두지 않는다. 권한을 줄 일이 생기면 그 마이그레이션이 정책도 더한다.
+   - **보충(추천 적용 2026-12-14, FIX-maintenance-tasks-2026-12-14)**: F-09-2가 정비 연결을 표 소유자가 아닌 `core_maintenance`로 나눠, '정비 연결은 표 소유자로 돈다'가 더는 사실이 아니다. 그대로 두면 24시간 [가정] 지난 기록 지우기가 날마다 42501로 실패한다. 그래서 `core_maintenance`에 `account_ref`·`operation`·`idempotency_key`·`created_at` 읽기와 지우기를 주고, 0083이 정책 둘(`idempotency_record_maintenance_read`·`idempotency_record_maintenance_delete`)을 더한다. 식은 둘 다 `created_at < now() - interval '24 hours'`라 아직 재생에 쓰는 기록은 보이지도 지워지지도 않는다. 정책은 모두 열둘이 된다. `core_search`는 그대로 권한이 없다.
 
 4. **칸 권한.** 세 역할의 표 단위 넣기·고치기를 거두고 칸 단위로 다시 준다.
    - 넣기: `account_ref`·`operation`·`idempotency_key`·`request_hash`·`result_ref`·`created_at` 여섯 칸(플랫폼 `IdempotencyStore`가 적는 칸). `tenant_id`는 넣지 못한다(기본값만 든다).
