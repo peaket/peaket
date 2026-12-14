@@ -23,13 +23,17 @@ import {
   kst,
   type Login,
   loginFacts,
+  lowerBound,
   type Logins,
   ownerAttachDay,
+  type Pending,
+  pending,
   rowCount,
   sqlstate,
   tableState,
   until,
   urlOf,
+  waitingForTable,
   withClient,
 } from './partition-stage.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
@@ -68,6 +72,13 @@ function database(as: Login): Database {
 }
 
 const state = (name: string) => tableState(admin, name);
+
+/** 호출이 끝나기 전에 그 조건(잠금 기다림)이 보였는가. 먼저 끝났거나 2초 안에 보이지 않으면 false */
+async function waitsFor(call: Pending<string>, waiting: () => Promise<boolean>): Promise<boolean> {
+  let seen = false;
+  await until(async () => call.ended || (seen = await waiting()), 2_000);
+  return seen;
+}
 
 /** 붙은 지난 파티션 하나: 보낸 행만 하나 든다 */
 async function sentDay(day: string): Promise<string> {
@@ -216,12 +227,11 @@ describe('F092F ⑨ 보내지 않은 행', () => {
       const name = await sentDay(day);
       await writer.query('begin');
       await insertOutbox(writer, day, false);
-      const seen = { settled: false, waited: false };
-      const drop = callFunction(maintenance, 'drop', 'outbox', day).finally(() => (seen.settled = true));
-      await until(async () => seen.settled || (seen.waited = await allWaitingForLock(admin, [pid])), 2_000);
+      const drop = pending(callFunction(maintenance, 'drop', 'outbox', day));
+      const waited = await waitsFor(drop, () => allWaitingForLock(admin, [pid]));
       await writer.query('commit');
-      const result = await drop;
-      outcomes.push(seen.waited ? result : `기다리는 것을 보지 못함: ${result}`);
+      const result = await drop.result;
+      outcomes.push(waited ? result : `기다리는 것을 보지 못함: ${result}`);
       // 어떤 답이든 사건은 남아야 한다
       expect(await state(name), outcomes.join()).toEqual(attached(name, 'outbox', logins.owner));
       expect(await rowCount(admin, `public.${name} where sent_at is null`)).toBe(1);
@@ -229,19 +239,27 @@ describe('F092F ⑨ 보내지 않은 행', () => {
     expect(outcomes.at(-1), outcomes.join()).toBe('blocked');
   });
 
-  // ADR-0458 결정 3: 정비 로그인이 새도 보내지 않은 사건은 이 함수로 지울 수 없다. 격리 수준은 부르는 쪽이 고른다(계획 '계획 확인 필요' 2)
-  test('[ASVS v5.0.0-13.2.2] BAS-060 F092F ⑨ 부르는 쪽이 REPEATABLE READ·SERIALIZABLE로 옛 스냅샷을 쥐고 있어도 그 뒤에 커밋된 보내지 않은 행이 든 파티션을 지우지 않는다', async () => {
+  // ADR-0458 결정 3: 정비 로그인이 새도 보내지 않은 사건은 이 함수로 지울 수 없다. 격리 수준은 부르는 쪽이 고르므로 함수가 거절한다(docs/data.md §2, 25000)
+  test('[ASVS v5.0.0-13.2.2] BAS-060 F092F ⑨ 부르는 쪽이 REPEATABLE READ·SERIALIZABLE이면 두 함수 모두 25000이고, 옛 스냅샷 뒤에 커밋된 보내지 않은 행이 든 파티션이 남는다', async () => {
     const days = { 'repeatable read': addDays(today, -10), serializable: addDays(today, -11) };
     for (const [level, day] of Object.entries(days)) {
       const name = await sentDay(day);
       await maintenance.query(`begin isolation level ${level}`);
       await maintenance.query('select count(*) from pg_class');
       await insertOutbox(owner, day, false);
-      expect(await callFunction(maintenance, 'drop', 'outbox', day), level).not.toBe('dropped');
-      await maintenance.query('commit');
+      expect(await callFunction(maintenance, 'drop', 'outbox', day), level).toBe('25000');
+      await maintenance.query('rollback');
       expect(await state(name), level).toEqual(attached(name, 'outbox', logins.owner));
       expect(await rowCount(admin, `public.${name} where sent_at is null`), level).toBe(1);
+
+      await maintenance.query(`begin isolation level ${level}`);
+      expect(await callFunction(maintenance, 'attach', 'outbox', addDays(today, 8)), level).toBe('25000');
+      await maintenance.query('rollback');
+      expect(await state(dayPartition(addDays(today, 8)))).toBeUndefined();
     }
+    // 세션 기본값으로 올려도 같다(트랜잭션을 열지 않은 한 문장)
+    await maintenance.query(`set default_transaction_isolation = 'repeatable read'`);
+    expect(await callFunction(maintenance, 'drop', 'outbox', addDays(today, -10))).toBe('25000');
   });
 });
 
@@ -276,15 +294,24 @@ describe('F092F ⑩ 날짜 범위', () => {
     for (const n of names) expect(await state(n)).toEqual(attached(n, 'outbox', logins.owner));
   });
 
-  // ADR-0458 결정 3: 정비 로그인이 새도 오늘 파티션은 이 함수로 지울 수 없다. to_char의 YYYY는 기원전 해도 부호 없이 적어 이름이 같아진다(계획 '계획 확인 필요' 3)
-  test('[ASVS v5.0.0-13.2.2] BAS-060 F092F ⑩ 기원전 날짜와 무한대로 오늘·내일 파티션을 가리켜도 지우지 않는다', async () => {
-    for (const day of [today, addDays(today, 1)]) {
-      expect(await callFunction(maintenance, 'drop', 'outbox', `${day} BC`), `${day} BC`).not.toBe('dropped');
-      expect(await state(dayPartition(day))).toEqual(attached(dayPartition(day), 'outbox', logins.owner));
+  // ADR-0458 결정 3: 정비 로그인이 새도 오늘 파티션은 이 함수로 지울 수 없다. to_char의 YYYY는 기원전 해도 부호 없이 적어 이름이 같아지므로
+  // 이름을 만들기 전에 한계(2000-01-01부터 오늘)로 거른다(docs/data.md §2). 셈이 넘치는 날짜도 22008이 아니라 22023이다
+  test('[ASVS v5.0.0-13.2.2] BAS-060 F092F ⑩ 기원전·무한대·먼 미래·2000년 앞 날짜는 두 함수 모두 22023이고 같은 이름이 되는 파티션이 남으며, 지우기의 아래 끝 2000-01-01은 missing이다', async () => {
+    const past = addDays(today, -10);
+    await sentDay(past);
+    const same = [today, addDays(today, 1), past];
+    const outside = [...same.map((d) => `${d} BC`), '-infinity', 'infinity', '5874897-12-31', `1${past}`, '1999-12-31'];
+    const accepted: string[] = [];
+    for (const fn of ['attach', 'drop'] as const) {
+      for (const day of outside) {
+        const result = await callFunction(maintenance, fn, 'outbox', day);
+        if (result !== '22023') accepted.push(`${fn}(${day}) → ${result}`);
+      }
     }
-    expect(await callFunction(maintenance, 'drop', 'outbox', 'infinity')).toBe('22023');
-    expect(await callFunction(maintenance, 'attach', 'outbox', 'infinity')).toBe('22023');
-    expect(await callFunction(maintenance, 'attach', 'outbox', '-infinity')).toBe('22023');
+    expect(accepted).toEqual([]);
+    for (const day of same) expect(await state(dayPartition(day))).toEqual(attached(dayPartition(day), 'outbox', logins.owner));
+    expect(await callFunction(maintenance, 'drop', 'outbox', '2000-01-01')).toBe('missing');
+    expect(await callFunction(maintenance, 'attach', 'outbox', '2000-01-01')).toBe('22023');
   });
 });
 
@@ -341,15 +368,99 @@ describe('F092F ⑫ 동시 실행', () => {
     expect(await state(dayPartition(day))).toEqual(attached(dayPartition(day), 'outbox', logins.owner));
   });
 
-  test('BAS-060 F092F ⑫ 두 정비 연결이 같은 날을 함께 지우면 dropped 하나와 missing 하나이고 오류가 없다(날짜 다섯)', async () => {
+  test('BAS-060 F092F ⑫ 두 정비 연결이 같은 날을 함께 지우면 dropped 하나와 missing 하나다(둘 다 기다리는 것을 본 겹침 다섯 번)', async () => {
     const other = await openMaintenance();
-    const seen: string[][] = [];
-    for (let i = 0; i < 5; i += 1) {
+    const writer = await open(logins.owner);
+    const pids = [await backendPid(maintenance), await backendPid(other)];
+    const rounds: string[] = [];
+    const good = () => rounds.filter((r) => r === 'dropped,missing').length;
+    // 쓰는 트랜잭션이 부모를 잡고 있는 동안 둘을 불러, 둘 다 잠금을 기다리는 것을 본 뒤 놓는다.
+    // 놓는 것이 늦거나 이긴 쪽이 0.3초 넘게 걸리면 진 쪽은 한도대로 55P03이라 다른 날짜로 다시 한다(PC가 바쁠 때 실제로 나온다).
+    // 서로를 막는 구현은 이긴 쪽이 진 쪽의 시간 초과를 기다리므로 몇 번을 해도 이 답이 나오지 않는다
+    for (let i = 0; i < 20 && good() < 5; i += 1) {
       const day = addDays(today, -(10 + i));
       await sentDay(day);
-      seen.push((await Promise.all([callFunction(maintenance, 'drop', 'outbox', day), callFunction(other, 'drop', 'outbox', day)])).sort());
+      await writer.query('begin');
+      await insertOutbox(writer, today, true);
+      const calls = pending(Promise.all([callFunction(maintenance, 'drop', 'outbox', day), callFunction(other, 'drop', 'outbox', day)]).then((r) => r.sort().join()));
+      const waited = await waitsFor(calls, () => allWaitingForLock(admin, pids));
+      await writer.query('rollback');
+      const result = await calls.result;
+      rounds.push(waited ? result : `둘 다 기다리는 것을 보지 못함: ${result}`);
     }
-    expect(seen).toEqual(Array.from({ length: 5 }, () => ['dropped', 'missing']));
+    expect(good(), rounds.join(' / ')).toBe(5);
+    expect(rounds.filter((r) => !/(?:dropped|missing|55P03),(?:dropped|missing|55P03)$/.test(r) || r.endsWith('dropped,dropped'))).toEqual([]);
+  });
+
+  // 아래 셋은 지우기가 기다리는 동안 부모 표에 아무 잠금도 쥐지 않는지 본다(계획 §2.1). 부모를 약하게 잡고 올리는 구현은 상대를 40P01로 끝낸다
+  test('BAS-060 F092F ⑫ 지우기가 부모를 기다리는 동안 파티션 표를 만든 마이그레이션 훅의 붙이기가 교착 없이 된다', async () => {
+    const hook = await open(logins.owner);
+    const pid = await backendPid(maintenance);
+    const rounds: { attach: string; drop: string; overlapped: boolean }[] = [];
+    for (let i = 0; i < 10 && rounds.every((r) => !r.overlapped && r.attach === 'ok'); i += 1) {
+      const past = addDays(today, -(10 + i));
+      const future = addDays(today, 8 + i);
+      await sentDay(past);
+      await hook.query('begin');
+      await hook.query(`set local lock_timeout = '2s'`);
+      await hook.query(`create table public.${dayPartition(future)} (like public.outbox including defaults including constraints)`);
+      const drop = pending(callFunction(maintenance, 'drop', 'outbox', past));
+      const waited = await waitsFor(drop, () => waitingForTable(admin, pid, 'public.outbox', 'AccessExclusiveLock'));
+      const attach = await sqlstate(hook, `alter table public.outbox attach partition public.${dayPartition(future)} for values from ('${lowerBound(kst(future))}') to ('${lowerBound(kst(addDays(future, 1)))}')`);
+      // 붙이기가 끝난 때에도 지우기가 아직 기다리고 있어야 정말 겹친 것이다
+      const overlapped = waited && !drop.ended;
+      await hook.query(attach === 'ok' ? 'commit' : 'rollback');
+      rounds.push({ attach, drop: await drop.result, overlapped });
+      if (attach === 'ok') expect(await state(dayPartition(future))).toEqual(attached(dayPartition(future), 'outbox', logins.owner));
+    }
+    expect(rounds.filter((r) => r.attach !== 'ok' || !['dropped', '55P03'].includes(r.drop))).toEqual([]);
+    expect(rounds.at(-1)?.overlapped, JSON.stringify(rounds)).toBe(true);
+  });
+
+  test('[ASVS v5.0.0-15.2.2] BAS-060 F092F ⑫ 지우기가 기다리는 동안 Outbox에 쓴 트랜잭션의 DDL이 교착 없이 되고 지우기가 물러난다', async () => {
+    const migration = await open(logins.owner);
+    const past = addDays(today, -10);
+    const name = await sentDay(past);
+    const pids = { drop: await backendPid(maintenance), ddl: await backendPid(migration) };
+    const rounds: { ddl: string; drop: string; overlapped: boolean }[] = [];
+    // 겹친 것을 보았거나 DDL이 실패했으면 멈춘다
+    for (let i = 0; i < 10 && rounds.every((r) => !r.overlapped && r.ddl === 'ok'); i += 1) {
+      await migration.query('begin');
+      await migration.query(`set local lock_timeout = '3s'`);
+      await insertOutbox(migration, today, true);
+      const drop = pending(callFunction(maintenance, 'drop', 'outbox', past));
+      const waited = await waitsFor(drop, () => waitingForTable(admin, pids.drop, 'public.outbox', 'AccessExclusiveLock'));
+      // DDL은 부모를 앞질러 잡은 뒤, 지우기가 읽으며 잡은 지난 파티션에서 지우기가 물러나기를 기다린다
+      const ddl = pending(sqlstate(migration, 'alter table public.outbox add column f092f_note text'));
+      const ddlWaited = await waitsFor(ddl, () => waitingForTable(admin, pids.ddl, `public.${name}`, 'AccessExclusiveLock'));
+      rounds.push({ ddl: await ddl.result, drop: await drop.result, overlapped: waited && ddlWaited });
+      await migration.query('rollback');
+    }
+    expect(rounds.filter((r) => r.ddl !== 'ok' || r.drop !== '55P03')).toEqual([]);
+    expect(rounds.at(-1)?.overlapped, JSON.stringify(rounds)).toBe(true);
+    expect(await state(name)).toEqual(attached(name, 'outbox', logins.owner));
+  });
+
+  test('BAS-060 F092F ⑫ 줄을 서는 동안 주인이 지운 표는 missing이다', async () => {
+    const remover = await open(logins.owner);
+    const pid = await backendPid(maintenance);
+    const rounds: string[] = [];
+    for (let i = 0; i < 10 && rounds.at(-1) !== 'missing'; i += 1) {
+      const past = addDays(today, -(10 + i));
+      const name = await sentDay(past);
+      await owner.query(`alter table public.outbox detach partition public.${name}`);
+      await remover.query('begin');
+      await remover.query(`drop table public.${name}`);
+      const drop = pending(callFunction(maintenance, 'drop', 'outbox', past));
+      const waited = await waitsFor(drop, () => allWaitingForLock(admin, [pid]));
+      await remover.query('commit');
+      const result = await drop.result;
+      // 커밋이 지우기의 한도 0.3초보다 늦으면 55P03이라 다른 날짜로 다시 한다
+      rounds.push(waited ? result : `기다리는 것을 보지 못함: ${result}`);
+      expect(['missing', '55P03'], rounds.join(' / ')).toContain(result);
+      expect(await state(name)).toBeUndefined();
+    }
+    expect(rounds.at(-1), rounds.join(' / ')).toBe('missing');
   });
 });
 

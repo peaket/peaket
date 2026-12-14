@@ -236,3 +236,19 @@ export const backendPid = async (c: pg.Client): Promise<number> => (await c.quer
 /** 그 연결들이 모두 잠금을 기다리는가(admin은 다른 사용자의 활동을 볼 수 있는 연결) */
 export const allWaitingForLock = async (admin: pg.Client, pids: number[]): Promise<boolean> =>
   (await admin.query<{ n: number }>(`select count(*)::int as n from pg_stat_activity where pid = any($1) and state = 'active' and wait_event_type = 'Lock'`, [pids])).rows[0]!.n === pids.length;
+
+/** 그 연결이 지금 얻지 못하고 기다리는 표 잠금이 이것인가(mode는 pg_locks의 이름) */
+export const waitingForTable = async (admin: pg.Client, pid: number, table: string, mode: string): Promise<boolean> =>
+  (await admin.query(`select 1 from pg_locks where pid = $1 and not granted and locktype = 'relation' and relation = to_regclass($2) and mode = $3`, [pid, table, mode])).rows.length === 1;
+
+/** 아직 끝나지 않은 호출과 그 호출이 끝났는지 */
+export interface Pending<T> {
+  readonly ended: boolean;
+  readonly result: Promise<T>;
+}
+
+/** 호출이 이미 끝났는지 볼 수 있게 감싼다(겹침을 잠 시간이 아니라 상태로 확인하려고) */
+export function pending<T>(call: Promise<T>): Pending<T> {
+  const p = { ended: false, result: call.finally(() => (p.ended = true)) };
+  return p;
+}

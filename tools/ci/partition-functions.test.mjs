@@ -110,7 +110,7 @@ test('BAS-060 F092F ① 두 함수의 허용 표는 docs/data.md의 서비스별
   }
 });
 
-test('[ASVS v5.0.0-13.2.2] [ASVS v5.0.0-15.2.2] BAS-060 F092F ① 두 함수는 주인 권한으로 돌고 search_path와 잠금 기다림(붙이기 2초·지우기 0.3초)을 고정하며, 같은 트랜잭션 파일에서 PUBLIC의 실행 권한을 거둔다', () => {
+test('[ASVS v5.0.0-13.2.2] [ASVS v5.0.0-15.2.2] BAS-060 F092F ① 두 함수는 주인 권한으로 돌고 search_path와 잠금 기다림(붙이기 2초·지우기 0.3초)을 고정하고 날 단위 interval을 쓰지 않으며, 같은 트랜잭션 파일에서 PUBLIC의 실행 권한을 거둔다', () => {
   for (const file of Object.values(FILES)) {
     const sql = read(file);
     assert.ok(!/^\s*-- peaket:no-transaction/m.test(sql), `${file}: 트랜잭션 파일이어야 한다(만들기와 PUBLIC 거두기가 한 번에 보이게)`);
@@ -124,6 +124,8 @@ test('[ASVS v5.0.0-13.2.2] [ASVS v5.0.0-15.2.2] BAS-060 F092F ① 두 함수는 
       assert.equal(lockTimeoutMs(text), lockMs, `${where} lock_timeout(ms)`);
       // STRICT면 빈 값이 22023이 아니라 조용히 NULL이 된다. CASCADE는 딸린 것을 함께 지우고, CONCURRENTLY는 함수 안에서 돌 수 없다
       assert.deepEqual(text.match(/\b(?:STRICT|CASCADE|CONCURRENTLY|RETURNS\s+NULL\s+ON\s+NULL\s+INPUT)\b/gi), null, `${where} 금지 낱말`);
+      // timestamptz에서 '90 days'를 빼면 부른 세션의 시간대(서머타임)로 센다. 시간 단위(2,160시간)나 날짜끼리의 셈만 쓴다(계획 §3.1 지우기 2)
+      assert.deepEqual(text.match(/\binterval\s*'[^']*\bdays?\b[^']*'|'[^']*\bdays?\b[^']*'\s*::\s*interval\b|\bmake_interval\s*\([^)]*\bdays\b/gi), null, `${where} 날 단위 interval`);
     }
     const revoked = [...code.matchAll(/\bREVOKE\s+ALL(?:\s+PRIVILEGES)?\s+ON\s+FUNCTION\s+([^;]*?)\s+FROM\s+PUBLIC\s*;/gi)].map((m) => m[1]).join(',');
     for (const fn of Object.keys(FUNCTIONS)) assert.match(revoked, new RegExp(String.raw`\bpublic\.${fn}\s*\(\s*text\s*,\s*date\s*\)`, 'i'), `${file}: ${fn}을 PUBLIC에서 거두지 않는다`);
