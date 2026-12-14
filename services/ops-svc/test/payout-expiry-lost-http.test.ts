@@ -32,7 +32,7 @@ class CuttingPayment {
       const url = new URL(req.url ?? '/', 'http://payment');
       const json = (body: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
       if (req.method === 'GET') this.listQueries.push([...url.searchParams].map(([k, v]) => `${k}=${v}`).sort());
-      if (req.method === 'GET') return json({ items: await this.payment.listBatches({ status: url.searchParams.get('status')?.split(',') }) });
+      if (req.method === 'GET') return json({ items: await this.payment.listBatches({ status: url.searchParams.get('status')?.split(','), limit: Number(url.searchParams.get('limit') ?? 100) }) });
       const body = JSON.parse(await bodyOf(req)) as { approvalId: string; postponedPayoutDate: string };
       this.seen.push({ method: req.method ?? '', path: url.pathname, token: req.headers['x-peaket-internal-token'] as string | undefined, body });
       const batchId = url.pathname.split('/').at(-2)!;
@@ -100,7 +100,7 @@ describe('F-06-3 IR-02 실제 HTTP에서 잘린 만료 응답', () => {
     expect(server.seen).toStrictEqual([request, request]);
   });
 
-  test('F-06-3 IR-02 J-T44 ① U-18 PREPARED 목록은 상태를 쿼리로 실어 이미 만료한 묶음을 돌려받지 않고, 두 번째 바퀴는 payment 만료를 다시 부르지 않는다', async () => {
+  test('F-06-3 IR-02 J-T44 ① U-18 만료 목록은 상태를 쿼리로 실어 이미 만료한 묶음을 돌려받지 않고, 두 번째 바퀴는 payment 만료를 다시 부르지 않는다', async () => {
     server = new CuttingPayment();
     const { payment } = server;
     const batch = payment.add();
@@ -113,7 +113,8 @@ describe('F-06-3 IR-02 실제 HTTP에서 잘린 만료 응답', () => {
       clock: { now: () => wall, monotonicMs: () => wall },
     });
     expect(await app.expireDue(wall, out.ports())).toEqual({ expired: 1, failed: 0 });
-    expect(server.listQueries).toEqual([expect.arrayContaining(['status=PREPARED'])]);
+    // 승인 대기 묶음도 함께 묻고(settlement §5.1 '승인 행과 묶음이 어긋난 때') 상한은 payment의 상한 100이다
+    expect(server.listQueries).toEqual([['limit=100', 'status=PREPARED,PENDING_APPROVAL']]);
     expect(out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b']));
 
     wall = DUE + TICK;
