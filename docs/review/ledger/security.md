@@ -80,7 +80,7 @@
 | AZ-T17 | ⑤ | 공용 멱등 기록 표의 역할 나누기(2026-11-22 감독 결정… | ⑤ 처음 결과, 같은 결과, 422 `idempotency-key-reused`가 지금과 같고, 파트너 기록의 테넌트 칸이 요청 테넌트이며 팬·관제 기록은 비어… | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-rls.int.test.ts |
 | AZ-T17 | ⑥ | 공용 멱등 기록 표의 역할 나누기(2026-11-22 감독 결정… | ⑥ 모두 404 `not-found`이고 바꾼 값이 응답에 없으며, 결제사 호출과 DB 쓰기가 0건이고 오류 로그… | 자동 시험 | B | 시험: services/core-svc/test-int/shop-replay.int.test.ts, services/core-svc/test/shop-replay-in-tx.test.ts |
 | AZ-T17 | ⑦ | 공용 멱등 기록 표의 역할 나누기(2026-11-22 감독 결정… | ⑦ 파트너 기록의 테넌트 칸이 그 공연·회차의 판매자로 채워져 그 테넌트의 파트너 트랜잭션에서만 보이고, 팬·관제 기록의 테넌트 칸은 비어 있다 | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-migration.int.test.ts |
-| AZ-T17 | ⑧ | 공용 멱등 기록 표의 역할 나누기(2026-11-22 감독 결정… | ⑧ 행 보안이 켜져 있고 FORCE가 없으며, 소유자가 앱 역할이 아니고, 정책은 ADR-0337 결정 3의 열 개이며, 세 역할의 작업 목록을 합치면 작업… | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-rls.int.test.ts |
+| AZ-T17 | ⑧ | 공용 멱등 기록 표의 역할 나누기(2026-11-22 감독 결정… | ⑧ 행 보안이 켜져 있고 FORCE가 없으며, 소유자가 앱 역할이 아니고, 정책은 ADR-0337 결정 3의 열 개와 보충의 정비 역할 둘이며, 정비 역할은… | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-rls.int.test.ts |
 | AZ-T18 | ① | 테넌트를 넘는 역할과 파트너 역할의 쓰기 칸(2026-11-22 감독… | ① 칸마다 거절(42501)이고 모든 끝점이 그대로다 | 자동 시험 | B | 시험: services/core-svc/test-int/webhook-merch-grants.int.test.ts |
 | AZ-T18 | ② | 테넌트를 넘는 역할과 파트너 역할의 쓰기 칸(2026-11-22 감독… | ② 다시 켜기는 0행이고 오류가 없으며 끝점이 그대로다. 나머지는 거절(42501)이다 | 자동 시험 | B | 시험: services/core-svc/test-int/webhook-merch-grants.int.test.ts |
 | AZ-T18 | ③ | 테넌트를 넘는 역할과 파트너 역할의 쓰기 칸(2026-11-22 감독… | ③ 발송기는 그 끝점의 주소로 지금 비밀·옛 비밀의 서명을 붙여 보내고, DEAD가 기준을 넘으면 그 끝점이 사유 `FAILING`·판 + 1로 꺼진다. 이미… | 자동 시험 | B | 시험: services/core-svc/test-int/webhook-merch-grants.int.test.ts |
