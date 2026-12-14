@@ -11,6 +11,7 @@ import { type ChildProcess, execSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
@@ -262,9 +263,19 @@ async function freePort(): Promise<number> {
   await new Promise((resolve) => server.close(resolve));
   return port;
 }
+/**
+ * 이 PC의 바깥쪽 IPv4 주소 전부(파드 IP 자리. kubelet과 Prometheus는 이런 주소로 부른다).
+ * 어댑터 이름으로 하나를 고르지 않는다. VPN·WSL 어댑터는 켜지고 꺼지며 이름도 PC마다 다르다. 부르는 쪽이 하나라도 닿는지를 본다.
+ * DHCP를 받지 못한 어댑터가 스스로 붙인 주소(169.254.0.0/16)는 뺀다.
+ */
+const outerIpv4 = () =>
+  Object.values(networkInterfaces())
+    .flatMap((list) => list ?? [])
+    .filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.'))
+    .map((a) => a.address);
 interface Ingest extends Proc {
-  /** 관리 HTTP 한 번. 닿지 않으면 던진다 */
-  admin(path: string, method?: string): Promise<{ status: number; body: string }>;
+  /** 관리 HTTP 한 번(주소를 주지 않으면 127.0.0.1). 닿지 않으면 던진다 */
+  admin(path: string, method?: string, host?: string): Promise<{ status: number; body: string }>;
 }
 async function launchIngest(pod: string, password: string, brokers: string): Promise<Ingest> {
   const port = await freePort();
@@ -279,8 +290,8 @@ async function launchIngest(pod: string, password: string, brokers: string): Pro
   });
   return {
     ...p,
-    async admin(path, method = 'GET') {
-      const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, signal: AbortSignal.timeout(5_000) });
+    async admin(path, method = 'GET', host = '127.0.0.1') {
+      const res = await fetch(`http://${host}:${port}${path}`, { method, signal: AbortSignal.timeout(5_000) });
       return { status: res.status, body: await res.text() };
     },
   };
@@ -696,11 +707,17 @@ describe('FR-049 BOT-080 표본 후보 원장 끝에서 끝(실제 Kafka·ClickH
   const sendPulse = (topic: string, partition: number) =>
     send(topic, partition, undefined, encoder.encode(topic, 'peaket.telemetry.PipelinePulse', { kind: 'PULSE', topic, partition, producedAt: Date.now() }));
 
-  test('F112M ⑦ Kafka에 붙기 전의 작업자는 /livez 200·/ready 503이다(구독을 마쳐야 준비된다)', async () => {
+  test('F112M ⑦ Kafka에 붙기 전의 작업자는 /livez 200·/ready 503이고(구독을 마쳐야 준비된다) 관리 포트는 바깥쪽 주소로도 닿는다', async () => {
     // 아무도 듣지 않는 브로커 주소라 구독이 끝나지 않는다
     const p = await launchIngest('w4', WRITER_PASSWORD, `127.0.0.1:${await freePort()}`);
     const states = await until('관리 HTTP', async () => [(await p.admin('/livez')).status, (await p.admin('/ready')).status], () => true, 20_000);
     expect(states, p.stderr().slice(-2000)).toEqual([200, 503]);
+    // localhost에만 붙으면 프로브와 긁기가 파드 IP로 닿지 못한다. 모든 주소에 붙은 서버는 켜져 있는 어느 어댑터로든 답하고,
+    // localhost에만 붙은 서버는 어느 쪽으로도 답하지 않는다. 그래서 하나라도 200이면 된다(꺼져 가는 가상 어댑터 하나에 흔들리지 않는다)
+    const hosts = outerIpv4();
+    expect(hosts, '이 PC에 바깥쪽 IPv4 주소가 없어 확인할 수 없다(건너뛰지 않는다)').not.toEqual([]);
+    const reached = await Promise.all(hosts.map((host) => p.admin('/livez', 'GET', host).then((r) => r.status, (err: Error) => String((err.cause as { code?: string } | undefined)?.code ?? err.name))));
+    expect(reached, `바깥쪽 주소 ${hosts.length}개의 답: ${reached.join(', ')}`).toContain(200);
     expect(kinds(p, 'bot-sample-ingest-started')).toHaveLength(0);
     await kill(p);
   }, 60_000);
