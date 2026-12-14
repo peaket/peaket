@@ -22,6 +22,11 @@ export interface SellerChangeDecisionResult {
   decidedAt?: string;
   /** 저장한 결정 사유 */
   reason?: string;
+  /**
+     * 저장한 반려 사유 범주. 같은 결정을 다시 보내면 이번에 보낸 범주가 아니라 처음 저장한 값이다. 승인과 범주가 없는 옛 반려는 null(ADR-0460)
+     * @nullable
+     */
+  reasonCategory?: string | null;
   /** APPLIED면 실제로 덮은 칸, REJECTED면 빈 배열 */
   fields?: string[];
   seller?: SellerInfo;

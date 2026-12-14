@@ -4416,7 +4416,7 @@ export const getGetPartnerSellerProfileUrl = () => {
 
 /**
  * FR-052, FR-053, POL-037, 추천 적용 2026-10-19, ADR-0066. 공연 상세·결제 직전·예매 확인서에 판매자 정보로 보이는 값이고 PEAKET 판매 승인에 쓰인 값이다(전자상거래법 §20②). 소속 파트너만, 파트너 관리자·실무자 모두 읽는다
- * @summary 판매자 정보(판매자 신원정보 7항목, 마지막 확인, 검토 중인 변경 요청)
+ * @summary 판매자 정보(판매자 신원정보 7항목, 마지막 확인, 검토 중인 변경 요청이나 가장 최근 요청의 결과)
  */
 export const getPartnerSellerProfile = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerSellerProfileResponseSuccess> => {
 
@@ -4487,7 +4487,7 @@ export function useGetPartnerSellerProfile<TData = Awaited<ReturnType<typeof get
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary 판매자 정보(판매자 신원정보 7항목, 마지막 확인, 검토 중인 변경 요청)
+ * @summary 판매자 정보(판매자 신원정보 7항목, 마지막 확인, 검토 중인 변경 요청이나 가장 최근 요청의 결과)
  */
 
 export function useGetPartnerSellerProfile<TData = Awaited<ReturnType<typeof getPartnerSellerProfile>>, TError = ErrorType<unknown>>(

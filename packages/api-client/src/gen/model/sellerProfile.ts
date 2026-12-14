@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { SellerChangeOutcome } from './sellerChangeOutcome';
 import type { SellerChangeRequestState } from './sellerChangeRequestState';
 import type { SellerChangeSummary } from './sellerChangeSummary';
 import type { SellerInfo } from './sellerInfo';
@@ -24,4 +25,6 @@ export interface SellerProfile {
   pendingChange?: SellerChangeRequestState | null;
   /** 검토 중인 변경 요청의 바꿀 값·근거 서류 참조. 없으면 null(F-07-9) */
   pendingSellerChange?: SellerChangeSummary | null;
+  /** 가장 최근 요청의 결과. 검토 중인 요청이 있거나 결정된 요청이 없으면 null(ADR-0460) */
+  lastDecision?: SellerChangeOutcome | null;
 }

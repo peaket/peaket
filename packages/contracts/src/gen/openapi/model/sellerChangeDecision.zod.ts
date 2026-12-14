@@ -16,7 +16,8 @@ export const sellerChangeDecisionReasonMax = 500;
 
 export const SellerChangeDecision = zod.object({
   "decision": zod.enum(['APPLIED', 'REJECTED']).describe('APPLIED 승인(저장된 새 값 7항목 반영), REJECTED 반려(값을 바꾸지 않음)'),
-  "reason": zod.string().min(1).max(sellerChangeDecisionReasonMax).describe('승인·반려 사유(1~500자). 승인과 반려 모두 필요하다')
+  "reason": zod.string().min(1).max(sellerChangeDecisionReasonMax).describe('승인·반려 사유(1~500자). 승인과 반려 모두 필요하다. 내부 기록이고 파트너에게 보이지 않는다(ADR-0460)'),
+  "reasonCategory": zod.enum(['EVIDENCE_MISSING', 'EVIDENCE_MISMATCH', 'REGISTRY_MISMATCH', 'DIFFERENT_BUSINESS', 'OTHER']).optional().describe('파트너에게 보이는 반려 사유 범주. REJECTED면 있어야 하고 APPLIED면 없어야 한다(어기면 422 seller-change-category-invalid)')
 }).strict().describe('판매자 정보 변경 요청 결정(F-07-9, SCR-065 판매자 정보 탭). 사유는 필수이고 앞뒤 공백은 지운다.')
 
 export type SellerChangeDecision = zod.input<typeof SellerChangeDecision>;
