@@ -107,9 +107,9 @@ export class CancelRaceStage {
     [this.a, this.b] = this.#dbs.map((d) => this.#pod(d)) as [Pod, Pod];
   }
 
-  #pod(database: Database): Pod {
+  #pod(database: Database, platform = true): Pod {
     const store = new DrizzleSettlementStore(database, this.clock);
-    const { deps } = buildSettlements(store, new DrizzleSettlementPaymentSource(database), { now: NOW, clock: this.clock, portone: this.portone, ops: this.ops, approvals: this.approvals });
+    const { deps } = buildSettlements(store, new DrizzleSettlementPaymentSource(database), { now: NOW, clock: this.clock, ...(platform ? { portone: this.portone } : {}), ops: this.ops, approvals: this.approvals });
     const settlements = new Settlements({
       ...deps,
       eventCommission: { rateBp: async () => 850 },
@@ -117,6 +117,11 @@ export class CancelRaceStage {
       gateways: [deps.gateways.find((g) => g.pg === 'PORTONE')!, new TossPayoutGateway(this.#tossTransport)],
     });
     return { store, settlements };
+  }
+
+  /** 포트원 플랫폼이 꺼진 조립(사람이 콘솔에서 지급)의 파드 둘. 같은 DB를 본다 */
+  consolePods(): [Pod, Pod] {
+    return this.#dbs.map((d) => this.#pod(d, false)) as [Pod, Pod];
   }
 
   async q<T extends Record<string, unknown>>(text: string, values: unknown[] = []): Promise<T[]> {
