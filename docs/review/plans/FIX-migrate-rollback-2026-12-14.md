@@ -170,7 +170,7 @@ ArgoCD가 든 실제 클러스터에서 Git 되돌리기를 해 보는 일은 �
 
 ## 시험 이의
 
-(구현 담당이 적는다. 없으면 비운다.)
+없음.
 
 ## 리뷰
 
@@ -219,6 +219,30 @@ ArgoCD가 든 실제 클러스터에서 Git 되돌리기를 해 보는 일은 �
 
 판정: 새 지적 0. **시험을 고정한다**(시험 커밋 `6f0349c64`). '구현 담당에게'는 그대로다.
 
+## 시험 결과
+
+2026-12-14~15, 구현 담당. 바탕은 시험을 고정한 `09278adff`이고 시험 파일은 고치지 않았다. 통합 시험은 서비스마다 Docker 자리(`migrb-1214`)를 따로 잡아 PostgreSQL 18에서 돌렸다.
+
+| 본 것 | 결과 |
+| --- | --- |
+| platform 단위 전체(D-T55 여섯 포함) | 930 통과, 건너뜀 1 |
+| platform 통합 `migrations.int`(D-T55 넷 포함) | 13/13 |
+| purchase 통합 `migrate-rollback`(D-T55 하나)·`migrate-hooks` | 8/8 |
+| payment 통합 `migrate-hooks`·`settlement`·`settlement-flow`·`settlement-portone`(기대값을 고친 넷) | 60/60 |
+| 나머지 넷의 `migrate-hooks` | core 7/7, identity 7/7, ops 7/7, ticket 8/8 |
+| `node --test tools/ci/migration-check.test.mjs`(D-T55 둘 포함)와 런북·파티션 함수 시험 | 65/65(migration-check 39) |
+| `migration-check.mjs check`, `n1 --base f30ca04da` | 통과. 모든 파일에 `n1`을 돌리면 하한이 없는 것은 계획이 센 core 0023, ops 0030, payment 0028 셋뿐이다 |
+| `typecheck --filter=...@peaket/platform`, 서비스 여섯 빌드, `pnpm lint` | 48/48, 13/13, 통과 |
+| `check_all.py`, `roles-check` | 오류 0, 통과 |
+
+**v1.0.0으로 되돌리기(구현 뒤 확인 3)**: v1.0.0 태그의 마이그레이션 폴더를 이미지로, 지금 폴더를 적용 기록으로 새 `planMigrations`에 넣었다. 여섯 모두 대기 0, `ahead` 하나(새 파티션 함수 파일)로 통과한다. v1.0.0 이미지 자신의 실행기는 그대로라 여전히 막힌다(RB-23).
+
+**구현에서 정한 것**
+
+- 꼴이 조금 틀린 하한 표시(`--peaket:rollback-floor …`, 값 뒤의 덧글, SQL 줄 끝의 표시)도 못 본 척하지 않고 `ROLLBACK_FLOOR_INVALID`로 멈춘다. 못 본 척하면 하한 없는 축소가 적용된다.
+- 겹치는 앞부분은 지금처럼 한 줄씩 이름, SHA-256 차례로 본다. 뒤 기록은 이름 꼴, 번호, 하한 차례로 전부를 훑는다.
+- 검사기의 지우기 검사는 묶음 주석(`/* … */`)도 뺀다. 작은따옴표 글은 남겨, `DO` 안의 `EXECUTE 'DROP TABLE …'`도 하한을 요구한다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -229,3 +253,4 @@ ArgoCD가 든 실제 클러스터에서 Git 되돌리기를 해 보는 일은 �
 | plan | migrate-rollback-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T22:51+09:00 | 2026-12-14T22:51+09:00 |
 | test | migrate-rollback-2026-12-14-test | claude-opus-5-5 | 2026-12-14T22:53+09:00 | 2026-12-14T22:54+09:00 |
 | review | migrate-rollback-2026-12-14-review | claude-opus-5-5 | 2026-12-14T22:55+09:00 | 2026-12-14T22:55+09:00 |
+| impl | migrate-rollback-2026-12-14-impl | claude-opus-5-5 | 2026-12-14T22:57+09:00 | 2026-12-15T00:22+09:00 |
