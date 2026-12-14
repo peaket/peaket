@@ -69,7 +69,8 @@
 경보 `edge_flag_ahead`·`edge_flag_off_unsynced`·`edge_flag_on_unsynced`가 여기로 온다. 엣지 저장소의 `sale:{회차 ID}`가 켜진 채 남으면 판매 중인 회차의 새 진입을 엣지가 막는다. **실제 AWS 실행은 미실행(T4)**이고, 아래 명령의 이름·권한은 배포할 때 확인한다.
 
 1. **까닭을 가른다.** `queue_edge_writer_calls_total{result}`에서 무엇이 느는지 본다.
-   - `denied`·`rejected`·`bad_response`: 권한이나 코드가 틀렸다. 기다려도 풀리지 않는다. 최근 배포를 되돌린다(아래 '되돌리기').
+   - `rejected`: queue-svc 경고 줄의 `reason`을 본다. `version_jump`면 저장된 판보다 1만 넘게 앞선 것이다(오래 멈춘 뒤에 생길 수 있다). 저장된 값이 켜져 있으면 판매 중인데 막고 있는 것이므로 2~5번으로 그 회차의 값을 지우고 다시 켠다. 1분 안에 새로 써진다. 다른 까닭이면 queue-svc와 함수의 판이 맞지 않는 것이라 최근 배포를 되돌리고, 켜진 채 남은 값은 4번으로 지운다.
+   - `denied`·`bad_response`: 권한이나 코드가 틀렸다. 기다려도 풀리지 않는다. 최근 배포를 되돌린다(아래 '되돌리기').
    - `throttled`: 누가 예약 동시성을 0으로 두었거나 한도에 닿았다. `aws lambda get-function-concurrency --function-name peaket-edge-flag-writer-sale`로 본다.
    - `timeout`·`conflict`: 잠시일 수 있다. 5초마다 다시 맞추므로 1~2분 본다.
    - `error`: 먼저 함수 로그 `edge_flag_write`의 `reason`을 본다. `not_found`면 저장소가 없거나 함수의 저장소 ARN이 틀렸다. 로그가 아예 없으면 함수나 별칭 `live`가 없어 호출이 닿지 않았을 수 있다(`aws lambda get-alias --function-name peaket-edge-flag-writer-sale --name live`). 둘 다 기다려도 풀리지 않으니 배포를 확인하고 되돌린다. 그 밖의 `error`는 1~2분 본다.

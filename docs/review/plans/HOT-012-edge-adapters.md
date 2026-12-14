@@ -77,7 +77,7 @@ export function edgeSaleFlagsFromEnv(env: Record<string, string | undefined>, o?
 ```
 
 - 환경 값: `PEAKET_EDGE_WRITER_FUNCTION`(별칭까지 붙은 함수 ARN. 별칭이 없거나 `$LATEST`면 시작 실패), `PEAKET_LAMBDA_ENDPOINT`(흉내 주소, `local`·`ci`만). 리전은 ARN에서 읽는다.
-- 접두사가 `sale:`이 아니면 부르기 전에 `RangeError`(포트의 약속). `REJECTED`·`UNAVAILABLE`·`FunctionError`·HTTP 오류·마감·읽을 수 없는 답은 모두 `EdgeFlagsUnavailable`이다. `throttled`는 HTTP 429(`TooManyRequestsException`)와 함수의 `quota`, `denied`는 HTTP 403과 함수의 `denied`, `bad_response`는 답의 모양이 다른 것과 `FunctionError`다.
+- 접두사가 `sale:`이 아니면 부르기 전에 `RangeError`(포트의 약속). `REJECTED`는 `EdgeFlagRejected`(§10), `UNAVAILABLE`·`FunctionError`·HTTP 오류·마감·읽을 수 없는 답은 모두 `EdgeFlagsUnavailable`이다. `throttled`는 HTTP 429(`TooManyRequestsException`)와 함수의 `quota`, `denied`는 HTTP 403과 함수의 `denied`, `bad_response`는 답의 모양이 다른 것과 `FunctionError`다.
 - `start.ts`: 환경 값 확인은 **Redis에 잇기 전**에 한다(듣기 시작한 뒤 던지지 않게). 있으면 `ApplySaleChange`에 `edge`로 넘기고 지금의 '저장소가 없다' 경고를 내지 않는다. 멈춤 스위치·지표·`edgeSync.start()`는 지금 코드 그대로다. 결과는 `queue_edge_writer_calls_total{result}`로 세고, 아홉 값을 0으로 먼저 만든다. 종료 때 `close()`를 부른다.
 - `AppModule.register`의 `state`에 `mirrorStore`·`mirrorSignals`를 더해 `StateModule`에 넘긴다. 실패 지표 `queue_state_mirror_failures_total`은 버킷이 없어도 만들어 둔다.
 
@@ -157,7 +157,10 @@ export function queueFilesStoreFromEnv(env: Record<string, string | undefined>, 
 | 부른 쪽은 포기했는데 함수는 썼다 | 다음 맞추기가 같은 판·같은 값이라 `WRITTEN` | Q-T71 ② |
 | 옛 호출이 새 판 뒤에 도착한다 | 함수가 판을 보고 쓰지 않는다 | Q-T71 ② |
 | 함수가 오래 쉬다 떠 늦다 | 마감으로 실패, 다음 맞추기는 떠 있는 함수가 받는다 | Q-T71 ⑥ |
-| 권한 거절·입력 거절 | 저절로 풀리지 않는다. 차단기가 열리고 미맞춤 경보가 울린다. `result`로 가른다 | Q-T71 ⑥⑪ |
+| 권한 거절 | 저절로 풀리지 않는다. 모든 회차의 일이라 차단기가 열리고 미맞춤 경보가 울린다. `result`로 가른다 | Q-T71 ⑥⑪ |
+| 입력 거절 | 그 회차만의 일이다. 차단기의 실패로 세지 않아 다른 회차는 그대로 써진다. 같은 값은 60초 [가정]에 한 번만 다시 보내고, 미맞춤 경보와 경고의 `reason`으로 드러난다 | Q-T71 ⑥⑫ |
+| 판매 종료가 400일보다 멀다 | 만료를 한도 안으로 줄여 써서 거절되지 않는다 | Q-T71 ⑫ |
+| 한 회차의 다시 맞추기가 예상 못 한 오류를 낸다 | 경고를 남기고 같은 주기에 다음 회차로 간다 | Q-T71 ⑫ |
 | 운영자가 예약 동시성을 0으로 두었다 | 429 → `throttled`. 손으로 바꾼 값이 남는다 | Q-T71 ⑥ |
 | 결과 파일 일부만 올라갔다 | 게시 표시를 쓰지 않아 순번이 나가지 않고, 같은 입력으로 전부 다시 쓴다 | Q-T72 ④ |
 | 사본의 옛 PUT이 새 PUT 뒤에 이긴다 | 다음 주기가 덮는다. 그 사이는 평소 경로가 아닐 때만 보인다 | 시험 없음(S3의 성질, 다시 시도를 끈 것만 Q-T72 ③으로 본다) |
@@ -204,6 +207,42 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 ## 9. 기록 때 할 일
 
 - `docs/BUILD_ORDER.md` HOT-012 줄과 F-09-9 행, Q-T56의 장부 메모, `node tools/ci/ledger.mjs`로 장부 다시 쓰기, `docs/PROGRESS.md`·R 번호(커밋 직전에 정한다). 미실행 T4 목록은 §1 '빼는 것'과 ADR-0456 '결과'다.
+
+## 10. 구현 리뷰 지적의 답(2026-12-14, 계획)
+
+감독 결정: IR-01은 이 묶음에서 고치고, IR-02·05·06은 값싸서 함께 고친다. IR-03·04·07은 `docs/lanes/lane3-cleanup.md`에 적었다. 정한 것의 정본은 ADR-0456 결정 10(IR-01)과 결정 9(IR-02)다. 차례는 시험 → 시험 리뷰 → 구현 → 구현 리뷰 다시 보기다.
+
+### 10.1 인터페이스
+
+- `sale/domain/edge.ts`(`index.ts`로 낸다):
+  - `class EdgeFlagRejected extends Error { readonly reason: 'request' | 'key' | 'value' | 'expiry' | 'version_jump' | 'unknown' }`. `EdgeFlagsUnavailable`을 물려받지 않는다. 함수가 준 모르는 까닭의 글은 싣지 않고 `unknown`이다.
+  - `edgeExpiryOf(untilMs: number, nowMs: number): number`. 판매 종료와 '지금 + 399일이 든 날의 0시(UTC)' 가운데 이른 쪽.
+- `EdgeFlagSync`: 쓰기 직전에만 `edgeExpiryOf`를 쓴다. 기록(`Pending`)의 만료는 줄이지 않은 판매 종료다. 차단기에 `isFailure: (e) => !(e instanceof EdgeFlagRejected)`를 준다. 거절된 값은 켬·끔과 판 번호로 기억하고, `pre`·`current`·다시 맞추기 모두 60초(`EDGE_FLAG_RESYNC_MS`) 안에는 보내지 않는다. 보내지 않은 때는 실패로 세지도 경고하지도 않는다. 멈춤 스위치가 켜지면 이 기억도 버린다.
+- 거절 경고 줄: `{ dep: 'edge-kvs', eventId, want, version, reason }`.
+- `queueFilesStoreFromEnv`: 버킷 값이 `^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`가 아니면 `PlatformConfigError`. 오류 글에는 환경 값의 이름만 적는다. `PublicObjectStoreError`의 상세는 HTTP 상태 → 소켓 오류 코드 → 오류의 종류 이름(`^[A-Z][A-Za-z]{2,60}$`이고 `Error`가 아닐 때) 차례로 하나다.
+- `resultFilesFromEnv`는 `ResultFiles & { close(): void }`를 낸다(폴더·그림자의 `close`는 아무것도 하지 않는다). admission-ctrl `start.ts`의 종료 끝, Redis를 닫는 자리에서 부른다.
+- `platform-security.mjs`: `mode` 함수의 예약 동시성 1을 견주고 낡은 주석을 지운다.
+
+### 10.2 시험 담당이 쓸 시험
+
+공용 사례(`test/edge-sale-flags-cases.ts`)는 대역과 실제 어댑터 둘로 돈다. 회차를 골라 거절하는 손잡이(예 `rejectFor(eventId, reason)`)를 두 무대에 더한다. 차단기를 보는 사례는 `breaker: 'default'`로 운영 값을 쓴다.
+
+| 이름 | 단언 | 걸려야 하는 틀린 구현 |
+| --- | --- | --- |
+| `Q-T71⑫_한회차가거절돼도_다른회차의끔은그사건에서써진다` | 회차 B가 켜져 있다. 회차 A에 판 1~5를 차례로 내 다섯 번 모두 거절시킨다. 이어 B의 매진이 풀린 사건 하나를 처리하면 `tick` 없이 B의 값이 끔이다. 차단기 상태 지표는 0이다 | 거절을 실패로 세기(차단기가 열려 B를 부르지 않는다) |
+| `Q-T71⑫_거절된같은값은60초에한번만보내고_새판은바로보낸다` | A가 거절된 뒤 같은 판의 사건과 `tick`을 5초마다 되풀이하면 59초까지 저장소를 부른 수가 1, 60초 뒤 2다. 그 사이 새 판이나 켬·끔이 바뀐 사건은 바로 1번 부른다. 거절을 풀면 60초 안에 써지고 미맞춤이 0이다 | 5초마다 보내기, `pre`와 `current`가 따로 보내기, 다시 보내지 않기, 새 판까지 막기 |
+| `Q-T71⑫_거절은까닭과함께드러난다` | 거절된 끔은 미맞춤 `off`가 1이고 60초를 기다리는 동안에도 1이다. 경고에 `reason`이 있다. 실패 수와 경고 수는 실제로 부른 수와 같다 | 거절을 셈에서 빼기, 보내지 않은 때도 세기 |
+| `Q-T71⑫_저장소장애는거절이섞여도차단기를연다` | B의 쓰기가 3번 실패하면 열린다. 그 앞에 거절 하나가 있어도 같다 | `isFailure`가 모든 오류를 빼기 |
+| `Q-T71⑫_판매종료가400일보다먼회차도써지고_미맞춤이0이다` | 400일·500일·100년 뒤인 회차의 켬과 끔이 써지고 만료가 §10.1의 값이다. 함수 시계가 10초 늦어도 써진다. 같은 날 60초 넘게 지나 다시 쓰면 흉내 저장소의 PUT이 늘지 않고(실제 어댑터 쪽만 본다), 다음 날은 하루 늘어난 만료로 1번 쓴다. 한도 값과 같은 판매 종료는 그대로, 1ms 넘으면 줄어든다 | 400일로 자르기(늦은 시계에서 거절), 날로 자르지 않기(60초마다 PUT), 함수의 한도를 넓히기(`rules.test.ts`의 400일 + 1ms가 잡는다) |
+| `Q-T71⑫_다시맞추기는한회차의예상못한오류에서멈추지않는다` | 판매 상태 읽기가 A에서만 `TypeError`를 던지면, 같은 `tick`에서 B가 써지고 경고가 1번이다 | 오류를 그대로 던져 그 주기를 끝내기 |
+| `Q-T71 ⑥`(`edge-writer.test.ts`, 고침) | `REJECTED` 다섯 줄의 기대 오류를 `EdgeFlagRejected`와 그 `reason`으로 바꾸고, 모르는 까닭은 `unknown`이며 받은 글이 오류에 없는 줄을 더한다. `result`는 그대로 `rejected`다 | 옛 오류로 올리기, 받은 글을 싣기 |
+| `Q-T72 ⑤ 버킷 값이 이름 꼴이 아니면 시작하지 않는다`(platform `public-object-store.test.ts`) | `s3://b1x`, ARN, `b1x/c`, 대문자, 2자, 64자, 점, 앞뒤 `-`가 `PlatformConfigError`이고 글에 환경 값 이름은 있고 값은 없다. `peaket-queue-files`는 된다 | 검사 없음, 값을 오류에 싣기 |
+| `Q-T72 ② 자격 증명이 없으면 그 종류 이름이 남는다`(같은 파일) | 자격 증명 환경 값을 비우고 인스턴스 메타데이터를 끈 채 쓰면 요청 0, `reason`은 `error`, 글에 `CredentialsProviderError`가 있고 SDK의 글은 없다 | 종류를 버리기, `err.message`를 싣기 |
+| `Q-T71 ⑧`(`tools/ci/edge-flag-writer.test.mjs`) | 계획의 `mode` 예약 동시성이 1이고, 5로 바꾼 사본을 검사기가 막는다 | `sale`만 견주기 |
+| `Q-T72 ⑤ 종료하면 S3 연결이 남지 않는다`(admission `test-int/start-result-files.int.test.ts`) | 결과 파일을 쓴 뒤 `close()`가 끝나면 2초 안에 흉내 S3에 열린 연결이 0이다. 종료 앞에 1개 이상인 것을 먼저 본다 | 닫지 않기 |
+
+- `Q-T71 ⑫`는 정본 시험 표(`docs/features/queue-admission.md` §11)에 더했다. 시험이 생길 때까지 장부에는 'ID만'으로 남는다.
+- 남는 위험: 한 회차의 값에서만 함수가 던지는 결함(`bad_response`)은 저장소 장애와 가르지 못해 그대로 차단기의 실패다.
 
 ## 실패 확인
 
@@ -448,6 +487,8 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 
 ### 구현 리뷰
 
+(계획의 답은 §10이다.)
+
 **판정(2026-12-14): 고침 필요.** 높음 0건, 중간 1건(IR-01), 낮음 6건이다. 중간이 닫히면 합쳐도 된다. 시험 고정 커밋 뒤 `Role: impl` 커밋 열(둘은 문서만)이 바꾼 코드를 정본(ADR-0456·0234·0219·0232, `docs/infra.md` §4.1, `docs/observability.md` §5, `docs/security/secrets-and-keys.md`)과 대조했다. 코드·시험·정본은 고치지 않았다. Docker와 실제 AWS는 쓰지 않았다. 이 묶음의 구현 커밋은 시험 파일을 바꾸지 않았다.
 
 | 번호 | 심각도·종류 | 자리 | 내용 | 정본 근거 |
@@ -513,3 +554,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T16:14+09:00 | 2026-12-14T16:16+09:00 |
 | impl | hot012-edge-adapters-impl | claude-opus-5-5 | 2026-12-14T16:20+09:00 | 2026-12-14T17:45+09:00 |
 | review | hot012-edge-adapters-impl-review | claude-opus-5-5 | 2026-12-14T17:47+09:00 | 2026-12-14T18:13+09:00 |
+| plan | hot012-edge-adapters-plan2 | claude-opus-5-5 | 2026-12-14T18:15+09:00 | 2026-12-14T18:21+09:00 |
