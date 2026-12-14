@@ -233,6 +233,22 @@ describe('FR-049 표본 검토(PostgreSQL)', () => {
     expect((await post(humanSamples[1]!.sampleId, { verdict: 'BOT', evidenceKinds: ['VERIFICATION_FAILED'] })).statusCode).toBe(200);
   });
 
+  test('FR-049 PASSED_SAMPLE의 BOT도 근거 종류가 없으면 422이고 판정 행·라벨 호출·선점을 남기지 않는다', async () => {
+    const target = passedSamples[1]!.sampleId;
+    const calls = labels.calls.length;
+    const bad = await post(target, { verdict: 'BOT' });
+    expect(bad.statusCode, bad.payload).toBe(422);
+    expect(String(json(bad).type)).toMatch(/bot-review-evidence-required$/);
+    expect(labels.calls).toHaveLength(calls);
+    const { rows } = (await adminDb.query('select count(*)::int as n from bot_review_judgement where sample_id = $1', [target])) as { rows: { n: number }[] };
+    expect(rows).toEqual([{ n: 0 }]);
+    // 표본은 처음 그대로 열려 있다. 뒤의 진행 시험이 같은 표본을 근거와 함께 BOT으로 판정한다
+    const sample = (await adminDb.query('select status, judgement_claim, judgement_claim_expires_at from bot_review_sample where id = $1', [target])) as {
+      rows: { status: string; judgement_claim: string | null; judgement_claim_expires_at: Date | null }[];
+    };
+    expect(sample.rows).toEqual([{ status: 'PENDING', judgement_claim: null, judgement_claim_expires_at: null }]);
+  });
+
   test('FR-049 기한이 지난 배치는 진행·목록·판정이 410이고 열린 배치는 200이다', async () => {
     expect((await get(`/v1/ops/events/${EVENT}/bot-review`)).statusCode).toBe(200);
     for (const path of [`/v1/ops/events/${EXPIRED_EVENT}/bot-review`, `/v1/ops/events/${EXPIRED_EVENT}/bot-review-samples`]) {
@@ -261,7 +277,8 @@ describe('FR-049 표본 검토(PostgreSQL)', () => {
     const first = post(raceSample.sampleId, { verdict: 'HUMAN' });
     await startedAt;
     // 첫 요청이 라벨을 부르는 동안 두 번째 검토자(다른 계정·다른 본문·다른 키)가 들어온다
-    const second = await post(raceSample.sampleId, { verdict: 'BOT' }, randomUUID());
+    // BOT은 근거가 있어야 근거 검사(422)를 지나 선점 경합까지 간다
+    const second = await post(raceSample.sampleId, { verdict: 'BOT', evidenceKinds: ['CONFIRMED_SIGNAL'] }, randomUUID());
     release();
     const firstDone = await first;
     expect(second.statusCode, second.payload).toBe(409);
@@ -282,7 +299,7 @@ describe('FR-049 표본 검토(PostgreSQL)', () => {
 
   test('FR-049 진행은 실제 판정 행을 세고 UNDECIDED를 분모에서 뺀 잠정 중간 결과를 준다', async () => {
     // 지금까지: HUMAN_BASELINE BOT 2(HUMAN_BASELINE), PASSED HUMAN 1
-    expect((await post(passedSamples[1]!.sampleId, { verdict: 'BOT' })).statusCode).toBe(200);
+    expect((await post(passedSamples[1]!.sampleId, { verdict: 'BOT', evidenceKinds: ['CONFIRMED_SIGNAL'] })).statusCode).toBe(200);
     expect((await post(passedSamples[2]!.sampleId, { verdict: 'UNDECIDED' })).statusCode).toBe(200);
     const view = json(await get(`/v1/ops/events/${EVENT}/bot-review`));
     expect(view).toMatchObject({ reviewKind: 'PASSED_SAMPLE', reviewedCount: 3, targetCount: 200 });

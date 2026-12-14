@@ -65,6 +65,16 @@ Docker 자리를 얻어 `services/ops-svc/test-int/bot-review.int.test.ts`를 �
 
 Sentry 단언은 패키지마다 하나씩 둘로 나눴다. 도구가 이름 차례로 찍어서 앞자리는 고정하지 않고, 같은 줄 안에 그 이름 바로 뒤로 `@숫자`가 오는지 본다. 그래서 `browser-utils`가 `browser`를 대신하지 못한다.
 
+### 더한 범위(표본 검토 통합 시험)
+
+**고치기 전**(통합 담당이 Docker 자리에서 본 것): `services/ops-svc/test-int/bot-review.int.test.ts` 8개 가운데 2 실패. 동시 판정 시험(267줄)은 409 기대에 422, 진행 집계 시험(285줄)은 200 기대에 422다.
+
+**고친 것**: 두 요청에 `evidenceKinds: ['CONFIRMED_SIGNAL']`을 넣었다. 기대 값은 그대로다. 시험 하나를 더했다: 근거 없는 `PASSED_SAMPLE` `BOT`은 422 `bot-review-evidence-required`이고 판정 행 0개, 라벨 호출 없음, 표본 상태 `PENDING`, 선점 칸은 빈 채다. 같은 표본을 뒤의 진행 시험이 근거와 함께 `BOT`으로 판정해 200을 받고, 집계(판정 3개·놓친 봇 비율 0.5)도 전과 같다.
+
+**고친 뒤**: `corepack pnpm --filter @peaket/ops-svc test:integration test-int/bot-review.int.test.ts` 9 통과·0 실패·건너뜀 0(PostgreSQL 18 컨테이너). ops-svc `typecheck` 통과.
+
+**단언이 살아 있는지**: 저장소 밖의 Vitest 설정으로 `record-judgement.ts`의 조건을 메모리에서만 옛 규칙(`HUMAN_BASELINE`만 근거를 요구)으로 바꿔 돌렸다. 9개 가운데 2 실패다. 더한 시험이 422 기대에 200을 받았고, 그 요청이 표본을 이미 판정해 버려 진행 시험도 200 기대에 409를 받았다. 저장소 파일은 바꾸지 않았고 남은 시험 컨테이너는 없다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -106,3 +116,4 @@ Sentry 단언은 패키지마다 하나씩 둘로 나눴다. 도구가 이름 �
 | plan | integrate-2026-12-14-r2-plan | claude-opus-5-5 | 2026-12-14T10:44+09:00 | 2026-12-14T10:48+09:00 |
 | test | integrate-2026-12-14-r2-test | claude-opus-5-5 | 2026-12-14T10:47+09:00 | 2026-12-14T10:56+09:00 |
 | review | integrate-2026-12-14-r2-review | claude-opus-5-5 | 2026-12-14T11:01+09:00 | 2026-12-14T11:11+09:00 |
+| test | integrate-2026-12-14-r2-test | claude-opus-5-5 | 2026-12-14T13:16+09:00 | 2026-12-14T14:10+09:00 |
