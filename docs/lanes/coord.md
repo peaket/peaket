@@ -208,7 +208,8 @@
 
 - FIX-integrate-2026-12-14와 통합 기록(R-1033)은 이미 적혀 있다.
 - 이 가지는 develop `394344222`(FIX-demo-findings-2026-12-14, R-1034, ADR-0455) 위에 다시 올렸다.
-- R 번호: R-1028은 F-06-3-ir02 설계가, R-1033은 통합 기록이, R-1034는 develop이 쓴다. 다음은 R-1035부터이고, 커밋 직전에 `node tools/ci/records.mjs --next-r`로 다시 본다.
+- R 번호: 위 묶음은 R-1035~R-1049, 통합 기록은 R-1050이다(가지 `integrate/2026-12-15`). FIX-payout-cancel-race-2026-12-14는 기다리지 않고 나중에 따로 올린다.
+- 뒤로 미룬 일과 켜기 전 조건: 지급은 `lane5-cleanup.md`, 측정 도구는 `lane4-cleanup.md`, 앱 역할 권한과 `rt-pulse`는 `lane6-cleanup.md`에 있다.
 
 **번호와 수**(준비된 묶음은 모두 올렸다)
 
