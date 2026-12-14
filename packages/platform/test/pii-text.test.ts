@@ -132,19 +132,4 @@ describe('F0112U ⑦ 긴 글에서도 길이에 비례하는 시간에 끝나고
     maskPiiText(text);
     expect(performance.now() - started).toBeLessThan(5_000);
   }, 120_000);
-
-  // real-time: 같은 까닭. 세 번 가운데 가장 짧은 값과 50ms 여유로 PC가 몰릴 때의 흔들림을 흡수한다 FIX-sentry-frame-url-2026-12-14
-  test('F0112U ⑦ 길이를 두 배로 늘려도 시간이 네 배로 늘지 않는다', () => {
-    const fastest = (text: string) =>
-      Math.min(...[1, 2, 3].map(() => {
-        const started = performance.now();
-        maskPiiText(text);
-        return performance.now() - started;
-      }));
-    for (const [what, head, unit] of WORST) {
-      const short = fastest(worst(head, unit, 8_192));
-      const long = fastest(worst(head, unit, 16_384));
-      expect(long, `${what}: 8,192자 ${short.toFixed(1)}ms, 16,384자 ${long.toFixed(1)}ms`).toBeLessThanOrEqual(short * 3 + 50);
-    }
-  }, 120_000);
 });

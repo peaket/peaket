@@ -166,7 +166,7 @@ export function maskLongPiiText<T>(value: T): T;
 - **올바른 임시 구현**(지웠다): platform 세 파일 74/74, telemetry 41/41, telemetry-ingest 42/42, 세 패키지 타입 오류 0, `tools/ci/collector-config.test.mjs` 40/40. 실제 늦게 싣기 구현 위에서 `error-sdk` 6/6(`F0112U ⑥` 포함)과 `F0112L ④` 3/3.
 - **수집기 통합**(Docker, 실제 RE2): `collector-masking.int.test.ts` 9/9. 생성물만 옛 꼴로 되돌리면 ③-8(T5)·③-9·③-10이 실패한다.
 - **틀린 구현**: 더한 일곱을 모두 잡았다. RV-03의 다섯(`params`·`handled`·`exception_id`·`sdk.name`·문맥 이름을 그대로 옮김)과 지운 표시를 다시 찾음, 지울 값 상한 없음, 옛 이메일 꼴, 끝 토막을 안 버림 등도 잡았다. 앞의 ①~③ 38개는 고친 줄과 닿는 다섯만, ④⑤ 12개는 다시 돌리지 않았다.
-- **두 배 비교의 힘**: 옛 꼴에서 760ms와 2,378ms(한도 2,332ms)로 겨우 걸렸다. 제곱 꼴을 확실히 잡는 것은 60,000자의 5초 상한이다. 올바른 구현을 떨어뜨린 적은 없다.
+- **두 배 비교의 힘**: 옛 꼴에서 760ms와 2,378ms(한도 2,332ms)로 겨우 걸렸다. 제곱 꼴을 확실히 잡는 것은 60,000자의 5초 상한이다. 올바른 구현을 떨어뜨린 적은 없다. 이 시험은 RV-05로 지웠다(2026-12-14).
 
 ### 합칠 때 확인할 것
 
@@ -229,12 +229,12 @@ export function maskLongPiiText<T>(value: T): T;
 | `F0112U ②` 시간 | `cleanEventText`에 60,000자를 넣어 5초 안에 끝난다. 입력은 `a` 되풀이, `x@`+`a`, `x@`+`1.`, `/` 되풀이, `//` 되풀이, `/a` 되풀이, `https://` 되풀이, `eyJ` 되풀이, 16진 되풀이 |
 | `F0112U ③` | RV-03 그대로: 잎 칸(수·참거짓 포함)을 모두 `PAGE`·`[PAGE]`·`{ a: PAGE }`로 바꾼 셋과, 객체 꼴 `message`에서 던지지 않고 `expectNoSecrets`를 지난다 |
 | `F0112U ⑤` | 봉투 상한에 가까운 사건 둘이 5초 안에 `forwarded`다: `message`에 `a` 60,000자 / 예외 글에 같은 글. 지우는 칸(`extra`)의 서로 다른 값이 200개면 `forwarded`, 201개면 `invalid`이고 네트워크 호출 0이다. `extra`에 `[REDACTED]`의 4글자 이상 조각 28개와 `abcd`, `message`에 `abcd` 되풀이 4,000자를 넣으면 나간 `message`가 12,000자 이하이고 `abcd`가 없다. 요청이 멈추지 않는지 `ingest-app.test.ts`에서 같은 본문을 넣어 204도 본다 |
-| `F0112U ⑦`(새) `packages/platform/test/pii-text.test.ts` | ⓐ 앞부분 100자·300자 이메일에서 남는 글자가 없다 ⓑ `a@b.kr_c@d.kr_e@f.kr`, `a@b.kr%2Cc@d.kr%2Ce@f.kr`에 원문이 없다 ⓒ 꼴 다섯 각각의 최악 입력 60,000자가 5초 안에 끝난다(이메일: `a` 되풀이, `x@`+`a`, `x@`+`1.`, `a@b.`, `a@b.kr_` / 나머지: `1234-`, `1`, `+1`, `010-`, `/bank-accounts/` 되풀이와 그 뒤의 긴 글) ⓓ 길이를 두 배로 늘려도 네 배가 되지 않는다 |
+| `F0112U ⑦`(새) `packages/platform/test/pii-text.test.ts` | ⓐ 앞부분 100자·300자 이메일에서 남는 글자가 없다 ⓑ `a@b.kr_c@d.kr_e@f.kr`, `a@b.kr%2Cc@d.kr%2Ce@f.kr`에 원문이 없다 ⓒ 꼴 다섯 각각의 최악 입력 60,000자가 5초 안에 끝난다(이메일: `a` 되풀이, `x@`+`a`, `x@`+`1.`, `a@b.`, `a@b.kr_` / 나머지: `1234-`, `1`, `+1`, `010-`, `/bank-accounts/` 되풀이와 그 뒤의 긴 글) (ⓓ 두 배 비교는 RV-05로 뺐다) |
 | `packages/platform/test/error-reporting.test.ts` | `F0112U ⑦` `lockEvent`에 60,000자 글(오류 글·`message`·지문)을 넣어 5초 안에 끝나고 4,096자 이하다. 짧은 글은 지금 결과와 같다 |
 | 수집기 통합 `packages/platform/test-int/collector-masking.int.test.ts`(Docker) | `V-T49 ③-9`·`③-10`의 입력에 긴 앞부분 이메일과 붙은 이메일 셋을 더해, 실제 수집기(RE2)와 `maskPiiText`의 결과가 같은지 본다 |
 | 생성물 | `node tools/ci/collector-config.mjs`와 `tools/ci/collector-config.test.mjs`가 그대로 통과한다(고칠 시험 없음) |
 
-**ⓓ를 흔들리지 않게 보는 법**: 길이 8,192와 16,384로 세 번씩 재어 가장 짧은 값을 쓰고, `긴 쪽 ≤ 짧은 쪽 × 3 + 50ms`를 본다. 선형이면 둘 다 몇 ms라 50ms 여유 안이고, 옛 꼴은 약 0.6초와 2.3초라 3배를 넘는다. 절대 시간은 5초 하나만 쓴다. 시간을 재는 시험은 한 파일 안에서 차례로 돌린다.
+**시간을 보는 법**: 절대 시간 5초 하나만 쓴다. 길이를 두 배로 늘려 견주는 ⓓ는 옛 꼴을 겨우 잡고, 잡는 것은 5초 상한이 모두 잡으므로 뺐다(RV-05, 2026-12-14). 시간을 재는 시험은 한 파일 안에서 차례로 돌린다.
 
 더할 틀린 구현: 다 바꾼 뒤 자름, 수집기 차례 되돌림, `lockEvent`가 자르지 않음, 이메일 `{1,64}` 한도, 묶음 되풀이(`+`)를 뺌, 끝 토막을 가리기 전에 버림, 상대 주소 정규식의 `\/(?!\/)`.
 
@@ -302,3 +302,4 @@ export function maskLongPiiText<T>(value: T): T;
 | plan | sentry-frame-url-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T18:30+09:00 | 2026-12-14T18:33+09:00 |
 | test | sentry-frame-url-2026-12-14-test | claude-opus-5-5 | 2026-12-14T18:41+09:00 | 2026-12-14T19:30+09:00 |
 | review | sentry-frame-url-2026-12-14-review | claude-opus-5-5 | 2026-12-14T19:31+09:00 | 2026-12-14T19:34+09:00 |
+| test | sentry-frame-url-2026-12-14-test | claude-opus-5-5 | 2026-12-14T19:39+09:00 | 2026-12-14T19:39+09:00 |
