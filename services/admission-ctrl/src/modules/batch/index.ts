@@ -1,6 +1,7 @@
 // 묶음 게시 컨텍스트의 공개 면(다른 모듈·시작 파일은 이 파일로만 들어온다).
 export { LocalResultFiles } from './adapters/local-result-files.js';
 export { ObjectStoreResultFiles, resultObjectKey } from './adapters/object-store-result-files.js';
+export { resultFilesFromEnv } from './adapters/result-store-from-env.js';
 export { RevealShuffleSeeds, type RevealResult } from './application/reveal-shuffle-seeds.js';
 export { ADMISSION_REDIS, minReplicasOf, RedisBatchStore, RedisShuffleRecords, WAIT_REDIS } from './adapters/redis-batch-store.js';
 export { CommittedSeedSource } from './adapters/committed-seed-source.js';

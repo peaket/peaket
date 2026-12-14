@@ -1,4 +1,4 @@
-// 결과 파일을 객체 저장소에 쓴다(BUILD_ORDER HOT-050, ADR-0232 결정 1, ADR-0058 결정 5). 실제 저장(S3 PUT)은 ResultObjectStore 포트이고 어댑터는 HOT-012다.
+// 결과 파일을 객체 저장소에 쓴다(BUILD_ORDER HOT-050, ADR-0232 결정 1, ADR-0058 결정 5). 실제 저장(S3 PUT)은 ResultObjectStore 포트이고 어댑터는 @peaket/platform의 공용 S3 쓰기다(result-store-from-env.ts, ADR-0456 결정 9).
 // 키는 CloudFront S3 원본의 원본 경로 + 요청 경로와 같다: queue/fallback/v1/queues/{회차 ID}/{shuffle-results|batch-results}/{앞 세 자리}.json. 회차 ID가 접두사라 회차마다 S3 파티션이 갈린다.
 import type { ResultFiles, ResultObjectStore, ShuffleGroup } from '../domain/ports.js';
 
@@ -12,6 +12,8 @@ const EVENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const PREFIX = /^[0-9a-f]{3}$/;
 
 export const resultObjectKey = (eventId: string, group: ShuffleGroup, prefix: string): string => `queue/fallback/v1/queues/${eventId}/${group === 'lobby' ? 'shuffle-results' : 'batch-results'}/${prefix}.json`;
+/** resultObjectKey가 만드는 키만. 공용 S3 쓰기가 이 꼴 밖의 키를 보내지 않는다 */
+export const RESULT_OBJECT_KEY = /^queue\/fallback\/v1\/queues\/[A-Za-z0-9_-]{1,64}\/(?:shuffle-results|batch-results)\/[0-9a-f]{3}\.json$/;
 
 export class ObjectStoreResultFiles implements ResultFiles {
   constructor(private readonly objects: ResultObjectStore) {}

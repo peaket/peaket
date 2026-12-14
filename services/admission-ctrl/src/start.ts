@@ -5,7 +5,7 @@ import 'reflect-metadata';
 import type { Writable } from 'node:stream';
 import { createHotRedis, createService, inClusterLeaseApi, LeaseElector, type LeaseApi, memoryLeaseApi, runbookGateConfigFromProcess, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
-import { CommittedSeedSource, kmsSeedClient, LocalResultFiles, minReplicasOf, RedisBatchStore, RedisShuffleRecords, shuffleRuntimeFromEnv } from './modules/batch/index.js';
+import { CommittedSeedSource, kmsSeedClient, minReplicasOf, RedisBatchStore, RedisShuffleRecords, resultFilesFromEnv, shuffleRuntimeFromEnv } from './modules/batch/index.js';
 import { AdmissionLeader, ApplyLeaderControl, LEADER_STORE, LeaderCycleSnapshots, LeaderMetrics, LeaderPodMark, PreviewLeader, type LeaderStore, PrometheusControlInputs } from './modules/leader/index.js';
 import { startAdmissionControlServer } from './control/control-server.js';
 import { ApplyRb35, commanderKeysFromProcess, RedisRb35Store, Rb35Worker, SignedMarkAuth } from './modules/rb35/index.js';
@@ -58,8 +58,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const shuffleRuntime = plan.batch ? shuffleRuntimeFromEnv(env, { kms: (endpoint, region) => kmsSeedClient({ region, ...(endpoint ? { endpoint } : {}) }), clock: systemClock }) : undefined;
   // RB-35 commander 공개키(ADR-0239 결정 7): 운영은 없으면 시작하지 않는다. local·ci·demo는 없으면 RB-35 일꾼을 켜지 않는다
   const commanderKeys = commanderKeysFromProcess(env);
-  const resultDir = env.PEAKET_BATCH_RESULT_DIR;
-  if (plan.batch && !resultDir) throw new Error('PEAKET_BATCH_RESULT_DIR가 없다(묶음 결과 파일을 쓸 곳. 운영의 회차별 S3 어댑터는 BUILD_ORDER HOT-012, ADR-0232)');
+  // 묶음 결과 파일을 쓸 곳(ADR-0456 결정 9): 운영은 대기열 공개 파일 버킷, local·ci·demo는 폴더다. 환경 값이 틀리면 Redis에 잇기 전에 던진다.
+  // 로거가 아직 없어 경고는 모아 두었다가 서비스가 생긴 뒤 남긴다
+  const resultFileWarnings: string[] = [];
+  const resultFiles = resultFilesFromEnv(env, (message) => void resultFileWarnings.push(message));
 
   // 자동 제어 입력(클러스터 안 Prometheus, ADR-0226 결정 13). 운영에서 빠지면 조용히 자동 제어가 꺼지지 않게 시작을 실패시키고, 로컬·CI는 꺼진 채 돈다. 주소가 http(s)가 아니거나 사용자 정보가 있으면 여기서 던져 시작이 실패한다
   const promUrl = env.PEAKET_PROMETHEUS_URL;
@@ -101,7 +103,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     ? {
         seeds: new CommittedSeedSource(shuffleRecords, shuffleRuntime!.opener),
         beacon: shuffleRuntime!.beacon(shuffleRecords),
-        files: new LocalResultFiles(resultDir!),
+        files: resultFiles,
         ...(commanderKeys ? { runbookAuth: new SignedMarkAuth(commanderKeys) } : {}),
         minReplicas,
         ...(waitRedis ? { waitRedis } : {}),
@@ -116,7 +118,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         beacon: (() => {
           throw new Error('그림자는 셔플 비콘을 쓰지 않는다');
         }) as never,
-        files: new LocalResultFiles(''),
+        files: resultFiles,
         minReplicas: 0,
       };
 
@@ -129,6 +131,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     module: AppModule.register({ redis, elector, metrics, snapshots, ...(controlInputs ? { controlInputs } : {}), batch }),
   });
   metrics.register(service.metrics.registry);
+  for (const message of resultFileWarnings) service.logger.warn({ dep: 'queue-files' }, message);
   if (!controlInputs) service.logger.warn({}, '자동 제어 입력이 없어(PEAKET_PROMETHEUS_URL) AIMD를 끈 채 돈다(로컬·CI)');
   // 제어 설정 토픽(로그 레벨·온세일 로그 표본, ADR-0334 결정 2): 듣기 전에 control.settings를 읽기 시작한다(다 읽어야 /ready 200).
   // 신원 처리기가 없어 종료 세션 토픽은 읽지 않는다(ADR-0333 결정 1, docs/features/identity.md §3 '서비스에 잇기'). 브로커가 없으면 local·ci만 경고로 끄고
