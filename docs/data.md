@@ -1490,7 +1490,7 @@ erDiagram
     settlement_case_request {
         text event_key PK "CS 처리함 건 요청(payment 0029, ADR-0369 결정 10). 원인이 된 쓰기와 같은 트랜잭션에 넣는다"
         text kind "PAYOUT_ERROR|PAYOUT_FAILED|PAYOUT_DELAYED|SELLER_KYC_REQUIRED|PG_BALANCE_MISMATCH|PORTONE_PAYOUT_EXECUTION(payment 0030이 더함, ADR-0370 결정 7)|PORTONE_LEDGER_MISMATCH(payment 0032가 더함, ADR-0370 결정 8)"
-        text source_id "대상(묶음 ID·지급 건 ID·토스 셀러 ID·TOSS:{상점})"
+        text source_id "대상(묶음 ID·지급 건 ID·토스 셀러 ID·TOSS:{상점}, 포트원 실행 기록 거절은 {묶음 ID}:{일괄 지급 ID})"
         text detail "건 본문 글(선택, 1~2,000자, payment 0030, ADR-0370 결정 7·8). 뺀 정산서·사유·'commander 확인 필요'·'실행 멈춤'만 싣고 계좌번호·예금주명·결제사 원문 오류는 싣지 않는다. 다시 보낼 때 같은 글을 싣는다"
         timestamptz created_at
         timestamptz requested_at "ops-svc가 받은 시각. 비면 정산 일꾼이 30분 [가정]마다 다시 보낸다"
@@ -1588,7 +1588,7 @@ erDiagram
         text event_key PK "운영 경보 요청(payment 0032, ADR-0370 결정 8). 원인이 된 쓰기와 같은 트랜잭션에 넣는다"
         text kind "경보 종류(settlement_portone_withdrawal_unmatched·_partner_account_mismatch·_ledger_sync_stale·_execution_pending [가정 이름])"
         text severity "SEV2|SEV3"
-        text source_id "대상(이체 ID·파트너 ID·묶음 ID·동기화 이름)"
+        text source_id "대상(이체 ID·파트너 ID·묶음 ID·동기화 이름, 포트원 실행 기록 거절은 {묶음 ID}:{일괄 지급 ID})"
         timestamptz created_at
         timestamptz requested_at "ops-svc 운영 경보 받기가 받은 시각. 비면 정산 일꾼이 30분 [가정]마다 다시 보낸다"
         int refused_count "ops 받기가 거절한 횟수(202 accepted false·400·422, payment 0032, F-07-7 계획 §5.1 (파) 마). 일시 실패는 세지 않는다"
@@ -3798,7 +3798,7 @@ erDiagram
 | 두 파드의 15시 만료 작업이 같은 묶음을 함께 만료하거나 같은 지연 알림을 함께 보냄, 응답을 잃은 만료를 다시 부르는 동안 처음 요청이 늦게 커밋됨(2026-12-14, F-06-3 IR-02, ADR-0452) | 작업 전체는 advisory 잠금 하나로 한 파드만 돌지만, 그 잠금은 DB 연결이 끊기면 풀리므로 기대지 않는다. 만료는 payment 묶음 행의 조건부 갱신이 한 번만 이긴다. ops는 `payout_expiry_attempt` 한 행(묶음이 기본 키)을 함께 쓰고, 알림은 `notify_claimed_until`이 비었거나 지난 행만 잡는 조건부 갱신이 이긴 쪽이 보낸다(잡은 시간 2분 [가정], 만료 작업 간격보다 짧게). 보낸 판매자는 한 명씩 적는다. payment를 부르거나 알림을 보내는 동안 행 잠금을 쥐지 않는다. 보낸 직후 죽으면 한 번 더 갈 수 있어 받는 쪽이 중복 열쇠로 거른다(settlement §5.1) | J-T44 ③④⑥ |
 | 15시 만료가 승인 상태를 읽은 뒤 같은 지급 묶음의 승인·실행이 시작됨, 또는 묶음을 만든 뒤 승인 행을 쓰기 전에 만료가 끼어듦(2026-12-14, F-06-3 IR-02, ADR-0452) | 만료는 `payout_batch`가 `PREPARED`·`PENDING_APPROVAL`이고 `approval_id`가 비었을 때만, 승인은 `PENDING_APPROVAL`이고 `approval_id`가 비었을 때만 바꾸는 조건부 갱신이라 하나만 이긴다. 실행은 `APPROVED`만 받는다. 만료 뒤에 생긴 대기 승인은 다음 바퀴가 처음 답으로 닫고, 끝난 시도 행이 있어 다시 알리지 않는다 | J-T44 ⑨ |
 | 지급 묶음의 반려(풀기)가 같은 묶음의 만료·승인·지급 건 넣기·다른 반려와 겹침(2026-12-14, F-06-3 IR-02, ADR-0452) | 풀기는 `payout_batch` 행을 `FOR UPDATE`로 먼저 잠그고, 잠근 뒤 상태(`PENDING_APPROVAL`·`APPROVED`)와 지급 건 없음을 다시 본 다음 정산서의 `payout_batch_id`를 비우고 묶음을 지운다. 만료·승인도 묶음 행의 조건부 갱신이 첫 문장이라 차례가 같다(묶음 → 정산서). 지급 건 넣기는 외래 키가 묶음 행에 거는 `FOR KEY SHARE`로 줄을 선다. 늦은 쪽은 409이거나(넣기는 외래 키 오류) 아무것도 바꾸지 않는다 | J-T44 ⑧ |
-| 포트원 실행 기록이 같은 묶음의 반려·다른 실행 기록·실행의 끝 쓰기와 겹침(2026-12-14, F-06-3 IR-02, ADR-0452) | 기록은 `payout_batch`가 `APPROVED`·`SUBMITTED`이고 `portone_bulk_payout_id`가 비었을 때만 바꾸는 한 문장이다. 0행이면 성공으로 답하지 않고 CS 건 요청과 경보 요청을 사건 키로 한 번만 넣는다. 실행의 끝 쓰기는 상태와 시각만 바꿔 적힌 ID를 지우지 않는다 | J-T44 ⑩ |
+| 포트원 실행 기록이 같은 묶음의 반려·다른 실행 기록·실행의 끝 쓰기와 겹침(2026-12-14, F-06-3 IR-02, ADR-0452) | 기록은 `payout_batch`가 `APPROVED`·`SUBMITTED`이고 `portone_bulk_payout_id`가 비었을 때만 바꾸는 한 문장이다. 0행이면 성공으로 답하지 않고 CS 건 요청과 경보 요청을 사건 키로 한 번만 넣는다. 둘의 대상은 `{묶음 ID}:{일괄 지급 ID}`라 `cs_case (kind, target_ref)` 열린 건 유일에 걸려 같은 묶음의 다른 건에 묻히지 않는다. 실행의 끝 쓰기는 상태와 시각만 바꿔 적힌 ID를 지우지 않는다 | J-T44 ⑩ |
 | 같은 달·같은 상점의 결제사 잔액 대사가 두 번 돎(추천 적용 2026-11-23, ADR-0369 결정 11) | `pg_balance_reconciliation`의 `(pg, pg_store, period_month)`(MONTHLY)·`(batch_id)`(BATCH) 유일 인덱스. 둘째는 넣지 못해 CS 건을 만들지 않는다 | J-T25 |
 | 같은 파트너의 정산 계좌 변경 두 번이 겹침, 같은 재인증 토큰을 두 번 씀(추천 적용 2026-11-23, ADR-0370 결정 5) | `payout_account`는 If-Match 판을 조건으로 한 갱신(`WHERE version = $판`)이라 둘째는 0행·412이고, 결제사 수정을 부르기 전에 판을 한 번 더 본다. 재인증 jti는 한 번 쓰기 저장소와 `payout_account_change.reauth_jti` 유일 인덱스가 두 겹으로 막는다 | J-T40 ① |
 | 토스 예약지급 취소(계좌 변경·KYC 필요)와 웹훅 뒤 단건 조회의 결과 반영이 같은 지급 건에 겹침(추천 적용 2026-11-23, ADR-0370 결정 6) | 취소 반영은 지급 건이 `REQUESTED`일 때만 `CANCELED`로 바꾸는 조건부 갱신이고, 정산서는 출발 `SCHEDULED`를 건 조건부 전이(T10)다. 먼저 끝난 쪽만 이기고 둘째는 0행이라 사건을 쓰지 않는다 | J-T40 ⑤⑥ |
