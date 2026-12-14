@@ -3,7 +3,7 @@
 // 없으면 "티켓을 찾을 수 없습니다"다(남의 표와 없는 표를 가르지 않는다). 개발 서버에서 ?state=를 주면 퍼블리싱 그림(목업)을 본다(ADR-0224 결정 2).
 import type { PageProps } from '@/shared/lib/page-props';
 import { AppShell } from '@/widgets/app-shell';
-import { WalletLiveShell } from '@/widgets/ticket-wallet';
+import { WalletLiveShell } from '@/widgets/ticket-wallet/server';
 
 export async function TicketDetailPage({ params, searchParams }: PageProps<{ ticketId: string }>) {
   if (process.env.NODE_ENV === 'development' && (await searchParams).state !== undefined) {
