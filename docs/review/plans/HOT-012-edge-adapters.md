@@ -315,21 +315,22 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | `pnpm lint` | 통과 |
 | `node --test tools/ci/edge-flag-writer.test.mjs tools/ci/platform-security.test.mjs` | 92/92 |
 | `node tools/ci/platform-security.mjs all`, `check-codeowners.mjs`, `terraform fmt -check -recursive infra` | 통과 |
-| `node --test`로 `tools/ci/*.test.mjs` 나머지 | 1,409 통과·2 건너뜀·**9 실패**. 아홉은 모두 `alert-check` 시험이고 원인은 '시험 이의' 2다(기준 커밋에도 있다). `prom-rules` 5/5는 Docker 자리에서 따로 봤다. `roles-check.test.mjs`는 바쁜 PC에서 25분 안에 끝나지 않아 멈췄다(**미확인**, 이 묶음은 그 도구를 고치지 않는다) |
+| `node --test`로 `tools/ci/*.test.mjs` 나머지 | 첫 실행 1,409 통과·2 건너뜀·9 실패. 아홉은 모두 `alert-check`를 부르는 시험이었고, 시험 이의를 고치고 규칙 파일을 넣은 뒤 그 시험이 든 파일(`alert-check`·`kyverno-scrape`)과 `edge-flag-writer`·`platform-security`를 함께 다시 돌려 108/108이다. `prom-rules` 5/5. `roles-check.test.mjs`는 바쁜 PC에서 25분 안에 끝나지 않아 멈췄다(**미확인**, 이 묶음은 그 도구를 고치지 않는다) |
 | `python tools/doc-check/check_all.py` | 오류 0 |
-| `node --test deploy/platform/observability/test/edge-flag.test.mjs` | 이 가지에서는 빨강(규칙 파일 없음, '시험 이의') |
+| `node --test deploy/platform/observability/test/edge-flag.test.mjs`(promtool 포함), 같은 폴더 `local-alerts.test.mjs` | 3/3, 4/4 |
+| `node tools/ci/alert-check.mjs` | 규칙 파일 21개(묶음 41개, 경보 143개)·규칙 시험 파일 15개 통과 |
 
 통합 시험(파일 하나씩, `--maxWorkers=1`):
 
 | 파일 | 결과 |
 | --- | --- |
 | platform `public-object-store` | 1/1 |
-| admission-ctrl `result-objects` | 1/1(18번 가운데 17번 통과, 아래) |
+| admission-ctrl `result-objects` | 1/1(38번 가운데 37번 통과, 아래) |
 | admission-ctrl `start-result-files` | 1/1 |
 | queue-svc `start-edge-writer` | 4/4 |
 | 시작 파일을 쓰는 있던 것: queue-svc `consumers` 4, `f021-queue-notice-control` 25, `f025-preview-waiting` 8, `start-control-sync` 2, admission-ctrl `f021-leader-control` 26, `f022-pg-switch-control` 17, `f025-preview-leader` 4 | 모두 통과 |
 
-- **`result-objects`가 한 번 실패했다.** 첫 실행에서 다시 쓰기 도중 파일 하나가 까닭 `error`(시간 초과·403·503이 아님)로 끝났다. 그때 오류에는 상태가 없어 원인을 확인하지 못했다. 오류를 적는 줄만 더한 코드로 17번 더 돌려(둘을 겹쳐 돌린 여섯 번 포함) 다시 나지 않았다. 다음에 나면 알 수 있게 오류 글에 HTTP 상태나 소켓 오류 코드를 더했다.
+- **`result-objects`가 한 번 실패했다.** 첫 실행에서 다시 쓰기 도중 파일 하나가 까닭 `error`(시간 초과·403·503이 아님)로 끝났다. 그때 오류에는 상태가 없어 원인을 확인하지 못했다. 오류를 적는 줄만 더한 코드로 17번 더 돌려(둘을 겹쳐 돌린 여섯 번 포함) 다시 나지 않았다. 다음에 나면 알 수 있게 오류 글에 HTTP 상태나 소켓 오류 코드를 더했다. 시험을 다시 고정한 뒤 이 파일만 하나씩 20번 되풀이해 20번 모두 통과했다. **원인은 여전히 모른다**: 실패한 실행에는 상세가 없고 그 뒤로 나지 않았다.
 - **실제 SDK로 확인한 것**: 저장소 요청 셋의 여러 리전용 서명 머리(`AWS4-ECDSA-P256-SHA256`), 호스트 앞의 계정 번호, SDK 재시도 끔, `AWS_ENDPOINT_URL`을 따르지 않음(저장소·Lambda·S3), 함수 별칭 ARN의 경로, 오류 이름 옮기기. 시험 리뷰 RV-12가 걱정한 여유 0.3초에서도 흔들리지 않았다.
 - **확인하지 못한 것(T4)**: 서명을 실제 AWS가 받는지, 판 표시가 어긋날 때의 실제 오류 이름, 첫 기동 시간, 실제 IAM 평가.
 - **패키지**: 셋 모두 게시 뒤 3일이 지났고(2026-10-28·10-28·09-22), Apache-2.0이며 설치 스크립트가 없다. 새 전이는 `@smithy/signature-v4a` 3.6.2(2026-08-15) 하나다. 잠금 파일 차이는 79줄 더하기뿐이고 지운 줄이 없다. `pnpm why @smithy/signature-v4 --filter @peaket/edge-flag-writer`는 5.7.5 한 판이다.
@@ -462,3 +463,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | plan | hot012-edge-adapters-plan2 | claude-opus-5-5 | 2026-12-14T15:52+09:00 | 2026-12-14T15:59+09:00 |
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T16:02+09:00 | 2026-12-14T16:11+09:00 |
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T16:14+09:00 | 2026-12-14T16:16+09:00 |
+| impl | hot012-edge-adapters-impl | claude-opus-5-5 | 2026-12-14T16:20+09:00 | 2026-12-14T17:45+09:00 |
