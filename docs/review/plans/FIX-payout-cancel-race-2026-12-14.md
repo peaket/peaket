@@ -4,7 +4,7 @@
 - **등급·차례**: A등급(`Batch-Grade: A`, 돈이 나가는 경로). 계획 → 시험 → 시험 리뷰 → 시험 고정 → 구현 → 게이트 → 구현 리뷰 → 기록(`docs/architecture.md` §8.6, ADR-0372·0381).
 - **바탕**: 가지 `fix/payout-cancel-race-2026-12-14`, 기준 `a351254d3`(ir02-impl의 구현 리뷰). ir02-impl 뒤에 합친다.
 - **출처**: `docs/review/plans/F-06-3-ir02-impl.md` '구현 리뷰' IR-03·IR-06·IR-07.
-- **정본(자리만)**: [ADR-0466](../../adr/0466-record-payout-intent-before-calling-pg.md), `docs/features/settlement.md` §5.2·§5.3 '보내는 중인 정산건'·§11·§12·§13 J-T41 ①·J-T45, `docs/data.md` §5, [RB-19](../../runbooks/RB-19.md), `docs/security/asvs/settlement.md` v5.0.0-2.3.3·2.3.4·16.5.3.
+- **정본(자리만)**: [ADR-0466](../../adr/0466-record-payout-intent-before-calling-pg.md), `docs/features/settlement.md` §5.2·§5.3 '보내는 중인 정산건'·§11·§12·§13 J-T41 ①·J-T46, `docs/data.md` §5, [RB-19](../../runbooks/RB-19.md), `docs/security/asvs/settlement.md` v5.0.0-2.3.3·2.3.4·16.5.3.
 - **말 풀이**: **정산건**은 포트원에 '이 파트너에게 이만큼 지급할 것'이라고 올려 두는 건이다. 돈은 사람이 콘솔에서 일괄 지급할 때 나간다. **지급 건**은 우리 DB의 `payout` 한 행이다. **살아 있는 지급 건**은 `FAILED`·`CANCELED`가 아닌 것이다. **보내는 중**은 `REQUESTED`이고 결제사 지급 ID(`pg_payout_id`)가 빈 지급 건이다. **새 판**은 다시 계산해 새 ID로 만든 정산서다. **다시 하기**는 다시 계산 요청에 남겨 30분마다 이어 하는 목록이다.
 - **하지 않을 것**: 마이그레이션, 공개·내부 API 모양, ops·화면 변경(IR-03 한 줄 빼고), 정산건 ID 규칙, 등록이 끝난 포트원 묶음의 반려, IR-01·02·04·05(`docs/lanes/lane5-cleanup.md`에 적음).
 
@@ -155,7 +155,7 @@ F2와 F3의 토스 묶음은 지금처럼 전송 일꾼이 이어 보낸다. `ne
 
 ## 5. 시험
 
-시험 이름은 `FIX-payout-cancel-race J-T45 …`로 시작한다. 같은 일을 하는 것은 메모리 저장소와 실제 저장소에 같은 계약 시험을 돌린다.
+시험 이름은 `FIX-payout-cancel-race J-T46 …`로 시작한다. 같은 일을 하는 것은 메모리 저장소와 실제 저장소에 같은 계약 시험을 돌린다.
 
 ### 5.1 차례를 고정하는 법
 
@@ -269,3 +269,4 @@ P-01과 T-01의 둘째 경우, T-02는 **구현 전에 실제 PostgreSQL에서 �
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | claude-payout-cancel-race-plan | claude-opus-5-5 | 2026-12-14T19:41+09:00 | 2026-12-14T19:54+09:00 |
+| plan | claude-payout-cancel-race-plan | claude-opus-5-5 | 2026-12-14T19:58+09:00 | 2026-12-14T19:58+09:00 |
