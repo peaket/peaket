@@ -1,5 +1,5 @@
 // 묶음 게시 컨텍스트의 포트: 대기열 Redis의 묶음 기록, 시드·비콘, 결과 파일(docs/features/queue-admission.md §3 '묶음의 첫 구현'). 구간은 동시 도착 묶음(1)과 로비(lobby)다(HOT-040, ADR-0231).
-import type { ShuffleGroup } from '@peaket/shuffle';
+import { merkleRoot, type ShuffleGroup } from '@peaket/shuffle';
 
 export type { ShuffleGroup };
 
@@ -28,6 +28,12 @@ export interface EarlyRoot {
   atMs: number;
 }
 
+/** 이어 붙여 읽은 참가자 */
+export interface MemberBytes {
+  packed: Uint8Array;
+  size: number;
+}
+
 export const BATCH_STORE = Symbol('admission.BatchStore');
 export interface BatchStore {
   /** 회차 일정 사본(q:{event:E}:cfg). 없으면 null */
@@ -35,6 +41,8 @@ export interface BatchStore {
   closed(eventId: string, group: ShuffleGroup): Promise<ClosedBatch | null>;
   /** 묶음 참가자(사전 검증 토큰 해시, 겹침 없이). 큰 묶음도 회차 샤드를 오래 막지 않게 나눠 읽는다 */
   members(eventId: string, group: ShuffleGroup): Promise<string[]>;
+  /** 묶음 참가자를 32바이트씩 이어 붙인 값(차례 없음, 겹칠 수 있음)과 다 읽은 때의 집합 크기. 겹침을 뺀 수가 size와 다르면 덜 읽은 것이니 쓰지 않는다(ADR-0459 결정 2) */
+  memberBytes(eventId: string, group: ShuffleGroup): Promise<MemberBytes>;
   /** 게시 표시. 게시 전이면 null */
   published(eventId: string, group: ShuffleGroup): Promise<PublishedBatch | null>;
   /** 사람별 결과 q:batch:{토큰 해시} = {번호}:{세대}(수명 판매 종료). 같은 값을 다시 써도 되므로 잠시 안 되면 그 덩어리를 다시 보낸다 */
@@ -69,6 +77,46 @@ export interface BatchSchedule {
 const BATCH_WINDOW_DEFAULT_MS = 2_000;
 /** 목록을 고정하는 시각: 로비는 오픈, 묶음은 구간 끝(ADR-0231 결정 7) */
 export const fixAtOf = (schedule: BatchSchedule, group: ShuffleGroup): number => (group === 'lobby' ? schedule.opensAtMs : schedule.opensAtMs + (schedule.batchWindowMs ?? BATCH_WINDOW_DEFAULT_MS));
+
+/** 토큰 해시 하나의 바이트 수 */
+export const HASH_BYTES = 32;
+export const ROOT_CALCULATOR = Symbol('admission.RootCalculator');
+/** 작업 스레드로 세지 못한 까닭: 스레드가 죽음, 한도를 넘김, 답의 모양이 틀림 */
+export type RootFallback = 'exit' | 'timeout' | 'reply';
+export interface RootCount {
+  root: Buffer;
+  /** 나눠 센 작업 스레드 수. 0이면 주 스레드가 셌다 */
+  threads: number;
+  fallback?: RootFallback;
+}
+/** 정렬한 목록(32바이트씩 이어 붙임)의 머클 루트. 어떤 길로 세도 값은 같다(ADR-0459 결정 3) */
+export interface RootCalculator {
+  root(sorted: Uint8Array): Promise<RootCount>;
+}
+/** 주 스레드에서 한 번에 센다 */
+export const inlineRoots: RootCalculator = {
+  root: async (sorted) => ({ root: merkleRoot(Array.from({ length: sorted.byteLength / HASH_BYTES }, (_, i) => sorted.subarray(i * HASH_BYTES, (i + 1) * HASH_BYTES))), threads: 0 }),
+};
+
+export const ROOT_SIGNALS = Symbol('admission.RootSignals');
+/** 루트를 공시한 때의 시간 기록(ADR-0459 결정 5). sinceFixMs·leadMs는 저장소 시각, 단계별 시간은 단조 시계로 잰다 */
+export interface RootDisclosure {
+  eventId: string;
+  group: ShuffleGroup;
+  members: number;
+  /** 목록 고정부터 공시까지 */
+  sinceFixMs: number;
+  /** 공시부터 라운드까지 남은 시간. 음수면 늦었다(late_root) */
+  leadMs: number;
+  readMs: number;
+  sortMs: number;
+  rootMs: number;
+  threads: number;
+  fallback?: RootFallback;
+}
+export interface RootSignals {
+  disclosed(d: RootDisclosure): void;
+}
 
 /** 공시 기록(q:{event:E}:shuffle, ADR-0231 결정 6). 멈춤 표시는 이유와 시각을 함께 둔다(RB-35 CLI만 지운다) */
 export type BeaconStopReason = 'beacon' | 'stale_round' | 'late_commit' | 'no_commit' | 'late_root' | 'members_changed' | 'unauthorized' | 'seed_unavailable' | 'unknown';

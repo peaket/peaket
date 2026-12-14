@@ -5,8 +5,8 @@
 // 리더(Lease, BUILD_ORDER PRF-090)가 구간이 닫히고 비콘 라운드가 나온 뒤, 그리고 다시 쓰기 표시를 보면 부른다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
-import { BEACON_MIN_DELAY_MS, combinedKey, commitment, drandRoundAfter, drandRoundTimeMs, EMERGENCY_BEACON, merkleRoot, shuffle, sortHashes } from '@peaket/shuffle';
-import { BATCH_STORE, type BatchSchedule, type BatchStore, BEACON, type Beacon, type BeaconRound, type BeaconStopReason, type ClosedBatch, denyRunbookAuth, fixAtOf, RESULT_FILES, type ResultFiles, RUNBOOK_AUTH, type RunbookAuth, SEED_SOURCE, type SeedSource, SHUFFLE_RECORDS, type ShuffleGroup, type ShuffleRecord, type ShuffleRecords } from '../domain/ports.js';
+import { BEACON_MIN_DELAY_MS, combinedKey, commitment, drandRoundAfter, drandRoundTimeMs, EMERGENCY_BEACON, merkleRoot, shuffle, sortPacked, unpackHashes } from '@peaket/shuffle';
+import { BATCH_STORE, type BatchSchedule, type BatchStore, BEACON, type Beacon, type BeaconRound, type BeaconStopReason, type ClosedBatch, denyRunbookAuth, fixAtOf, HASH_BYTES, inlineRoots, RESULT_FILES, type ResultFiles, ROOT_CALCULATOR, ROOT_SIGNALS, type RootCalculator, type RootSignals, RUNBOOK_AUTH, type RunbookAuth, SEED_SOURCE, type SeedSource, SHUFFLE_RECORDS, type ShuffleGroup, type ShuffleRecord, type ShuffleRecords } from '../domain/ports.js';
 
 /** 결과 파일을 고르는 토큰 해시 앞자리 수(queue-svc의 202 resultPath와 같다) */
 export const RESULT_PREFIX_LEN = 3;
@@ -37,6 +37,19 @@ export class BatchMembersChanged extends Error {
   }
 }
 
+/** 루트가 공시됐다고 확인하기 전에 실패했다(원래 오류는 cause). 라운드 전에 공시해야 하므로 리더가 서둘러 다시 부른다(ADR-0459 결정 4) */
+export class RootNotDisclosedError extends Error {
+  constructor(eventId: string, group: ShuffleGroup, cause: unknown) {
+    super(`머클 루트를 공시하기 전에 실패했다(${eventId} 구간 ${group})`, { cause });
+    this.name = 'RootNotDisclosedError';
+  }
+}
+
+/** 한 번 부르기가 어디까지 왔나. rootSettled: 루트가 공시됐다고 확인했거나(게시 표시·먼저 쓴 루트·공시의 답) 참가자 0명이라 공시할 루트가 없다 */
+interface RunProgress {
+  rootSettled: boolean;
+}
+
 interface PendingFiles {
   /** 이 결과를 만든 닫힌 구간 표시와 공시 라운드. 다르면 쓰지 않는다 */
   marker: string;
@@ -65,12 +78,25 @@ export class PublishBatchResults {
     @Inject(RESULT_FILES) private readonly files: ResultFiles,
     @Inject(CLOCK) private readonly clock: Clock,
     @Optional() @Inject(RUNBOOK_AUTH) private readonly runbookAuth: RunbookAuth = denyRunbookAuth,
+    @Optional() @Inject(ROOT_CALCULATOR) private readonly roots: RootCalculator = inlineRoots,
+    @Optional() @Inject(ROOT_SIGNALS) private readonly rootSignals?: RootSignals,
   ) {}
 
   /** group: 동시 도착 묶음(1, 기본)이나 로비('lobby'). 구간마다 시드·라운드·결과 키가 따로다(ADR-0231 결정 9) */
   async run(i: { eventId: string; group?: ShuffleGroup }): Promise<PublishResult> {
     const n = i.group ?? 1;
+    const progress: RunProgress = { rootSettled: false };
+    try {
+      return await this.#run({ eventId: i.eventId, group: n }, progress);
+    } catch (err) {
+      throw progress.rootSettled ? err : new RootNotDisclosedError(i.eventId, n, err);
+    }
+  }
+
+  async #run(i: { eventId: string; group: ShuffleGroup }, progress: RunProgress): Promise<PublishResult> {
+    const n = i.group;
     const pub = await this.store.published(i.eventId, n);
+    if (pub !== null) progress.rootSettled = true;
     const repairAt = pub?.repairAtMs ?? null;
     if (pub !== null && repairAt === null) return { status: 'ALREADY' };
     const key = `${i.eventId}|${n}`;
@@ -81,7 +107,10 @@ export class PublishBatchResults {
     if (schedule === null) return { status: 'NO_SCHEDULE' };
     const startsAt = schedule.startsAtMs;
     // 참가자가 0명이면 공개할 결과가 없어 공시 기록·비콘과 상관없이 빈 게시를 한다(늦은 커밋이어도 회차 전체를 멈추지 않는다, ADR-0231 결정 12)
-    if (closed.size === 0 && pub === null) return this.#publishEmpty(i.eventId, n, closed);
+    if (closed.size === 0 && pub === null) {
+      progress.rootSettled = true;
+      return this.#publishEmpty(i.eventId, n, closed);
+    }
     const rec = await this.records.read(i.eventId, n);
     if (rec === null) return this.#stop(i.eventId, n, 'no_commit', startsAt);
     // RB-35 표시는 서명을 다시 확인한다. Redis에 쓸 수 있어도 commander 두 명의 서명 없이는 비상 셔플도 라운드 변경도 일어나지 않는다(ADR-0239 결정 15). 다시 쓰기도 같다
@@ -103,18 +132,33 @@ export class PublishBatchResults {
     }
     const marker = `${closed.first}:${closed.size}:${closed.gen}`;
     const pending = pub === null ? this.#pending.get(key) : undefined;
-    if (pending?.marker === marker && pending.round === rec.round) return this.#finish(i.eventId, n, key, pending);
+    if (pending?.marker === marker && pending.round === rec.round) {
+      // 사람별 결과까지 썼으니 루트는 이미 공시했다. 여기서 실패하면 객체 저장소를 서둘러 두드리지 않는다
+      progress.rootSettled = true;
+      return this.#finish(i.eventId, n, key, pending);
+    }
     // 닫힌 구간 표시나 공시 라운드가 바뀌었으면(장애 전환, RB-35 다시 공시) 들고 있던 결과는 옛 입력의 것이다. 처음부터 다시 만든다
     if (pending) this.#pending.delete(key);
     // 머클 루트를 비콘보다 먼저 공시한다(POL-005, ADR-0232 결정 5). 복제 확인 뒤라 장애 전환으로 잃을 값이 섞이지 않는다
     let early = pub === null ? await this.store.earlyRootOf(i.eventId, n) : null;
+    if (early !== null) progress.rootSettled = true;
     if (pub === null && early === null) {
       if (!(await this.store.confirmReplicated(i.eventId, n, marker))) return { status: 'WAITING_REPLICA' };
-      const members = sortHashes(await this.store.members(i.eventId, n));
-      if (members.length > closed.size) throw new Error(`묶음 참가자(${members.length})가 닫힌 크기(${closed.size})보다 많다(닫힘 뒤 SADD는 없어야 한다)`);
-      const root = merkleRoot(members.map((h) => Buffer.from(h, 'hex')));
-      early = await this.store.markRoot(i.eventId, n, root.toString('hex'), startsAt);
-      if (epoch === this.#epoch) this.#fixed.set(key, { members, root, marker });
+      const { sorted, readMs, sortMs } = await this.#sortedMembers(i.eventId, n, closed);
+      const countFrom = this.clock.monotonicMs();
+      const { root, threads, fallback } = await this.roots.root(sorted);
+      const rootMs = this.clock.monotonicMs() - countFrom;
+      // 세는 동안 리더를 잃었으면 공시하지 않는다. 새 리더가 자기가 확인한 목록으로 공시한다
+      if (epoch !== this.#epoch) return { status: 'ABANDONED' };
+      const rootHex = root.toString('hex');
+      early = await this.store.markRoot(i.eventId, n, rootHex, startsAt);
+      progress.rootSettled = true;
+      // 다른 리더가 다른 루트를 먼저 공시했으면 이 리더의 공시가 아니다(아래에서 members_changed로 멈춘다)
+      if (early.root === rootHex) {
+        this.rootSignals?.disclosed({ eventId: i.eventId, group: n, members: sorted.byteLength / HASH_BYTES, sinceFixMs: early.atMs - fixAtOf(schedule, n), leadMs: drandRoundTimeMs(rec.round) - early.atMs, readMs, sortMs, rootMs, threads, ...(fallback ? { fallback } : {}) });
+      }
+      // 16진으로 푸는 일은 공시를 늦추지 않게 여기서 한다
+      if (epoch === this.#epoch) this.#fixed.set(key, { members: unpackHashes(sorted), root, marker });
     }
     // 비콘이 나온 뒤에 쓴 루트는 '목록을 비콘 전에 고정했다'는 증거가 되지 못한다(리더가 죽었다가 라운드 뒤에 처음 돈 경우). 저장소 시각으로 견주어 멈춘다
     if (pub === null && !emergency && early !== null && early.atMs > drandRoundTimeMs(rec.round)) return this.#stop(i.eventId, n, 'late_root', startsAt);
@@ -142,8 +186,8 @@ export class PublishBatchResults {
 
     const held = this.#fixed.get(key);
     const fixed = held?.marker === marker ? held : undefined;
-    const members = fixed?.members ?? sortHashes(await this.store.members(i.eventId, n));
-    if (members.length > closed.size) throw new Error(`묶음 참가자(${members.length})가 닫힌 크기(${closed.size})보다 많다(닫힘 뒤 SADD는 없어야 한다)`);
+    // 새 리더와 다시 쓰기는 다시 읽는다. 덜 읽은 목록은 루트를 견주기 전에 여기서 던진다(견준 뒤면 members_changed로 영영 멈춘다)
+    const list = fixed ?? (await this.#sortedMembers(i.eventId, n, closed));
     let seed: Buffer;
     try {
       seed = await this.seeds.seed(i.eventId, n);
@@ -152,9 +196,9 @@ export class PublishBatchResults {
       if (pub === null && this.clock.now() >= this.#limitMs(rec)) return this.#stop(i.eventId, n, 'seed_unavailable', startsAt);
       throw err;
     }
+    const { members, root } = 'root' in list ? list : { members: unpackHashes(list.sorted), root: (await this.roots.root(list.sorted)).root };
     // 리더를 잃었으면 여기서 그만둔다. 사람별 결과(같은 입력이면 같은 값)도 게시 표시도 다음 리더가 쓴다
     if (epoch !== this.#epoch) return { status: 'ABANDONED' };
-    const root = fixed?.root ?? merkleRoot(members.map((h) => Buffer.from(h, 'hex')));
     const rootHex = root.toString('hex');
     if (pub !== null && pub.root !== rootHex) throw new BatchMembersChanged(i.eventId, n);
     // 공시한 루트와 다르면 약속한 목록이 아니다. 이 구간만 멈춘다(SEV1, RB-35, ADR-0232 결정 5)
@@ -196,6 +240,19 @@ export class PublishBatchResults {
     this.#epoch += 1;
     this.#fixed.clear();
     this.#pending.clear();
+  }
+
+  /** 참가자를 읽어 겹침을 빼고 정렬한다. 읽은 수가 집합 크기와 다르면(읽는 사이 노드가 바뀌어 커서가 어긋남) 사람이 빠진 목록이라 던진다. 다음 부르기가 처음부터 다시 읽는다(ADR-0459 결정 2) */
+  async #sortedMembers(eventId: string, n: ShuffleGroup, closed: ClosedBatch): Promise<{ sorted: Uint8Array; readMs: number; sortMs: number }> {
+    const from = this.clock.monotonicMs();
+    const { packed, size } = await this.store.memberBytes(eventId, n);
+    const readAt = this.clock.monotonicMs();
+    const sorted = sortPacked(packed);
+    const sortedAt = this.clock.monotonicMs();
+    const count = sorted.byteLength / HASH_BYTES;
+    if (count !== size) throw new Error(`묶음 참가자를 덜 읽었다: 읽은 사람 ${count}명, 집합 크기 ${size}명`);
+    if (count > closed.size) throw new Error(`묶음 참가자(${count})가 닫힌 크기(${closed.size})보다 많다(닫힘 뒤 SADD는 없어야 한다)`);
+    return { sorted, readMs: readAt - from, sortMs: sortedAt - readAt };
   }
 
   /** 사람별 결과를 쓴 뒤의 마무리: 결과 파일 → 게시 표시. 실패하면 #pending이 남아 다시 부를 때 여기부터 한다 */

@@ -28,6 +28,8 @@ export class LeaderMetrics {
   readonly #seedReveal = new Counter({ name: 'queue_shuffle_seed_reveal_total', help: '시드 공개 호출 결과(POL-005, status: REVEALED·ALREADY·NOT_YET·NOT_PUBLISHED·STOPPED·NO_RECORD·ERROR)', labelNames: ['status'] as const, registers: [] });
   readonly #publish = new Counter({ name: 'admission_batch_publish_total', help: '묶음 게시 호출 결과(PUBLISHED·REPAIRED·ALREADY·NOT_CLOSED·WAITING_BEACON·WAITING_REPLICA·NO_SCHEDULE)', labelNames: ['status'] as const, registers: [] });
 
+  /** 공시 라운드까지 가장 짧은 시간이 3초라 그 둘레를 촘촘히 센다(ADR-0459) */
+  readonly #rootDisclose = new Histogram({ name: 'queue_shuffle_root_disclose_seconds', help: '목록 고정부터 머클 루트 공시까지 걸린 시간(저장소 시각)', buckets: [0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 6, 10], registers: [] });
   readonly #arrivalSlots = new Counter({ name: 'admission_arrival_slots_closed_total', help: '진입 Degraded의 도착 시각 칸을 닫은 수', registers: [] });
   readonly #arrivalNumbers = new Counter({ name: 'admission_arrival_numbers_returned_total', help: '닫은 도착 시각 칸에서 빠진 번호로 돌린 번호 수', registers: [] });
 
@@ -42,7 +44,7 @@ export class LeaderMetrics {
   readonly #shadowTarget = new Gauge({ name: 'admission_shadow_target', help: '그림자가 같은 입력으로 계산한 AIMD 목표', labelNames: ['event_id'] as const, registers: [] });
 
   register(registry: Registry): this {
-    for (const m of [this.#inFlight, this.#ratio, this.#soon, this.#dropped, this.#loop, this.#leader, this.#fenced, this.#leaseFailures, this.#publish, this.#seedReveal, this.#beaconStopped, this.#rb35, this.#arrivalSlots, this.#arrivalNumbers, this.#slots, this.#target, this.#stale, this.#decrease, this.#suppressed, this.#ignored, this.#openGaps, this.#shadowDiff, this.#shadowTarget]) registry.registerMetric(m);
+    for (const m of [this.#inFlight, this.#ratio, this.#soon, this.#dropped, this.#loop, this.#leader, this.#fenced, this.#leaseFailures, this.#publish, this.#seedReveal, this.#beaconStopped, this.#rootDisclose, this.#rb35, this.#arrivalSlots, this.#arrivalNumbers, this.#slots, this.#target, this.#stale, this.#decrease, this.#suppressed, this.#ignored, this.#openGaps, this.#shadowDiff, this.#shadowTarget]) registry.registerMetric(m);
     return this;
   }
 
@@ -59,6 +61,11 @@ export class LeaderMetrics {
   /** 시드 공개 결과(REVEALED·ALREADY·NOT_YET·NOT_PUBLISHED·STOPPED·NO_RECORD·ERROR, ADR-0232 결정 7). ERROR가 이어지면 공개 약속을 지키지 못한다 */
   seedReveal(status: string): void {
     this.#seedReveal.inc({ status });
+  }
+
+  /** 머클 루트를 공시했다(ADR-0459 결정 5) */
+  rootDisclosed(sinceFixMs: number): void {
+    this.#rootDisclose.observe(sinceFixMs / 1000);
   }
 
   /** 비콘 대기 상한을 넘겨 셔플을 멈춘 수(reason은 beacon·stale_round·late_commit·no_commit·unknown, ADR-0231 결정 12). 1건이면 SEV1(RB-35) */

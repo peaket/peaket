@@ -1,5 +1,5 @@
 // 시험용 묶음 기록과 결과 파일(Valkey 어댑터 redis-batch-store.ts와 같은 규칙). 구간(묶음 1·로비)마다 기록을 따로 둔다.
-import type { BatchEntry, BatchSchedule, BatchStore, BeaconStopReason, ClosedBatch, EarlyRoot, PublishedBatch, ResultFiles, ResultObjectStore, ShuffleGroup, ShuffleRecord, ShuffleRecords } from '../domain/ports.js';
+import type { BatchEntry, BatchSchedule, BatchStore, BeaconStopReason, ClosedBatch, EarlyRoot, MemberBytes, PublishedBatch, ResultFiles, ResultObjectStore, ShuffleGroup, ShuffleRecord, ShuffleRecords } from '../domain/ports.js';
 import { removedAtPublish } from '../domain/verify-state.js';
 
 interface GroupState {
@@ -42,6 +42,11 @@ export class MemoryBatchStore implements BatchStore {
   async members(eventId: string, group: ShuffleGroup): Promise<string[]> {
     this.#memberCalls += 1;
     return [...new Set(this.#of(eventId, group)?.members ?? [])];
+  }
+  async memberBytes(eventId: string, group: ShuffleGroup): Promise<MemberBytes> {
+    this.#memberCalls += 1;
+    const members = this.#of(eventId, group)?.members ?? [];
+    return { packed: new Uint8Array(Buffer.from(members.join(''), 'hex')), size: new Set(members).size };
   }
   async published(eventId: string, group: ShuffleGroup): Promise<PublishedBatch | null> {
     const e = this.#of(eventId, group);
