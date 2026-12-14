@@ -337,6 +337,7 @@ FROM sale WHERE source = 'PAYMENT'
 | 서버 설정 | `async_insert=1`, `wait_for_async_insert=1`, `deduplicate_insert='enable'`, `insert_deduplication_token` | 같다 | 디스크에 쓴 뒤 응답하고, 같은 묶음을 다시 보내면 거른다 |
 
 - 숫자는 [가정, 4.3.9에서 확정]이다. 묶음이 너무 작거나 너무 자주 보내면 ClickHouse의 병합이 밀려 삽입이 느려진다. 그래서 `stream_insert_seconds`와 묶음당 건수를 보고 맞춘다(ClickHouse 문서).
+- **한 대짜리는 `async_insert=0`이다**(추천 적용 2026-12-15, FIX-ch-dedup-loss): local·ci처럼 복제 없는 표(`topology`가 `single`)에 모아 쓰면, 다시 보낸 묶음과 같은 때 온 다른 파티션의 새 묶음을 ClickHouse가 한 덩어리로 합쳐 통째로 버린다. 응답은 성공이라 작업자가 커밋하고 빈 곳이 남는다(24.12.6에서 120번 가운데 43번). 요청마다 바로 쓰면 잃지 않는다. 복제 표(운영)의 모아 쓰기는 같은 실험에서 0번이라 위 표 그대로다. 판을 올릴 때 다시 잰다. 클라이언트에 `topology`를 주지 않으면 바로 쓴다.
 - `wait_for_async_insert=0`은 쓰지 않는다(디스크에 쓰기 전에 응답하므로 데이터를 잃을 수 있다).
 - 대상 판 26.8 LTS의 기본값과 같은 설정(`async_insert=1`, `wait_for_async_insert=1`, 모든 삽입의 중복 판정)도 표에 그대로 적어 둔다. 판을 올릴 때 기본값이 바뀌어도 동작이 그대로이게 하려는 것이다. 26.8은 25GiB 이하 표에 INSERT 때 열 통계를 만든다. 실시간 표처럼 삽입이 잦은 표의 비용을 4.3.9 측정에 넣고, 비용이 크면 그 표만 끈다(추천 적용 2026-10-22, ADR-0086).
 
