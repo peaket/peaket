@@ -16,11 +16,14 @@ export {
   EDGE_FLAG_RESYNC_EVERY_MS,
   EDGE_FLAG_RESYNC_MS,
   type EdgeFlagEntry,
+  EdgeFlagRejected,
+  type EdgeFlagRejectReason,
   type EdgeFlagSignals,
   EdgeFlagsUnavailable,
   type EdgePutResult,
   type EdgeSaleFlag,
   type EdgeSaleFlags,
+  edgeExpiryOf,
   edgeFlagEntry,
 } from './domain/edge.js';
 export {

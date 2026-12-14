@@ -4,6 +4,8 @@
 //   (던지면 그 파티션이 멈춰 다른 회차의 매진 반영과 원본 410이 늦는다). 차단기가 열린 동안은 부르지 않아 처리 줄을 늦추지 않는다.
 // - 맞추지 못한 회차와 notice보다 큰 판이 저장된 회차는 따로 두고, 파드 안 반복(5초 [가정])이 notice의 지금 판을 다시 읽어 다시 쓴다.
 //   그래서 파티션이 다른 파드로 넘어간 회차도 저장소가 답하는 대로 셈에서 빠지고, 내는 쪽의 다시 내기(PRF-144) 없이도 다시 맞춘다.
+// - 함수가 값을 거절한 회차는 저장소 장애와 가른다(ADR-0456 결정 10): 차단기의 실패로 세지 않고, 같은 값은 60초 [가정]에 한 번만 다시 보낸다.
+//   차단기는 모든 회차가 나눠 쓰므로, 한 회차의 거절로 열리면 매진이 풀린 다른 회차의 끔이 늦는다.
 // - 멈춤 스위치(paused)가 켜지면 아무것도 쓰지 않는다(운영자가 손으로 바꾼 엣지 값을 되돌리지 않게).
 import { type CircuitBreaker, type Clock, createCircuitBreaker, errorSummary, PlatformConfigError, ProblemError, type Registry } from '@peaket/platform';
 import { QueueStoreUnavailable } from '../../entry/index.js';
@@ -18,6 +20,8 @@ import {
   type EdgePutResult,
   type EdgeSaleFlag,
   type EdgeSaleFlags,
+  EdgeFlagRejected,
+  edgeExpiryOf,
   edgeFlagEntry,
 } from '../domain/edge.js';
 import type { SaleStates } from '../domain/sale.js';
@@ -39,6 +43,7 @@ export interface EdgeFlagSyncOptions {
 
 /**
  * 다시 맞출 회차. unsynced: 쓰기가 실패했다. ahead: notice보다 큰 판이 저장돼 있다. recheck: notice를 다시 읽지 못해 앞섬을 아직 모른다(셈에 넣지 않는다).
+ * expireAtMs는 줄이지 않은 판매 종료다(엣지에 쓰는 만료는 쓰기 직전에 줄인다).
  * version은 그때 바라던 판이다. 그 판 이상을 쓴 때만 지운다(옛 판 쓰기가 늦게 끝나 새 판의 기록을 지우지 않게)
  */
 type Pending = { kind: 'unsynced' | 'ahead' | 'recheck'; want: 'on' | 'off'; version: number; expireAtMs: number };
@@ -64,6 +69,8 @@ export class EdgeFlagSync {
   readonly #synced = new Map<string, { soldOut: boolean; version: number; atMs: number }>();
   /** 맞추지 못한 회차(unsynced)와 notice보다 큰 판이 저장된 회차(ahead). 다시 맞추기가 본다 */
   readonly #pending = new Map<string, Pending>();
+  /** 거절된 값과 보낸 때의 단조 시각. 같은 값은 EDGE_FLAG_RESYNC_MS 안에 다시 보내지 않는다 */
+  readonly #rejected = new Map<string, { soldOut: boolean; version: number; atMs: number }>();
   readonly #breaker: CircuitBreaker;
   #timer: NodeJS.Timeout | undefined;
   #ticking = false;
@@ -74,7 +81,7 @@ export class EdgeFlagSync {
     private readonly clock: Clock,
     private readonly o: EdgeFlagSyncOptions = {},
   ) {
-    this.#breaker = createCircuitBreaker({ service: 'queue-svc', dependency: 'edge-kvs', clock, ...EDGE_FLAG_BREAKER, ...o.breaker, ...(o.registry ? { registry: o.registry } : {}) });
+    this.#breaker = createCircuitBreaker({ service: 'queue-svc', dependency: 'edge-kvs', clock, isFailure: (err) => !(err instanceof EdgeFlagRejected), ...EDGE_FLAG_BREAKER, ...o.breaker, ...(o.registry ? { registry: o.registry } : {}) });
   }
 
   /** 매진 판을 notice보다 먼저 켠다. 저장된 판이 더 크면(그 판이 notice보다 옛 판) 그대로 두고 뒤의 current가 정한다 */
@@ -101,6 +108,9 @@ export class EdgeFlagSync {
       for (const eventId of [...this.#pending.keys()].slice(0, EDGE_FLAG_RESYNC_BATCH)) {
         try {
           await this.#resync(eventId, now);
+        } catch (err) {
+          // 한 회차의 예상 못 한 오류(깨진 일정 등)로 같은 주기의 뒤 회차를 멈추지 않는다. 이 회차는 다음 주기에 다시 본다
+          this.o.logger?.warn({ dep: 'edge-kvs', eventId, err: errorSummary(err) }, '엣지 매진 표시를 다시 맞추다 예상 못 한 오류가 났다(다음 회차로 간다)');
         } finally {
           // 본 회차는 뒤로 보낸다(안 풀리는 회차가 앞에 쌓여도 뒤 회차가 굶지 않게)
           const p = this.#pending.get(eventId);
@@ -159,6 +169,7 @@ export class EdgeFlagSync {
       this.#report();
     }
     this.#synced.clear();
+    this.#rejected.clear();
     return true;
   }
 
@@ -168,26 +179,37 @@ export class EdgeFlagSync {
     const last = this.#synced.get(eventId);
     if (!force && last && last.soldOut === f.soldOut && last.version === f.version && mono - last.atMs < EDGE_FLAG_RESYNC_MS) return;
     const want = f.soldOut ? 'on' : 'off';
+    const refused = this.#rejected.get(eventId);
+    if (refused && refused.soldOut === f.soldOut && refused.version === f.version && mono - refused.atMs < EDGE_FLAG_RESYNC_MS) {
+      // 보내지 않았으므로 실패로 세지도 경고하지도 않는다. 맞추지 못한 것은 그대로다
+      this.#mark(eventId, { kind: 'unsynced', want, version: f.version, expireAtMs: f.expireAtMs });
+      return;
+    }
+    const entry = edgeFlagEntry(eventId, { ...f, expireAtMs: edgeExpiryOf(f.expireAtMs, this.clock.now()) });
     let result: EdgePutResult;
     try {
-      result = await this.#breaker.run(() => withDeadline(this.edge.put(edgeFlagEntry(eventId, f)), this.o.deadlineMs ?? EDGE_FLAG_PUT_DEADLINE_MS));
+      result = await this.#breaker.run(() => withDeadline(this.edge.put(entry), this.o.deadlineMs ?? EDGE_FLAG_PUT_DEADLINE_MS));
     } catch (err) {
       this.#synced.delete(eventId);
       this.#mark(eventId, { kind: 'unsynced', want, version: f.version, expireAtMs: f.expireAtMs });
       // 차단기가 열려 부르지 않은 것은 실패로 세지 않는다(부르지 않았다). 값(사건 본문)은 싣지 않는다. 회차 ID는 공개 값이다
       if (err instanceof ProblemError && err.status === 503) return;
-      this.o.logger?.warn({ dep: 'edge-kvs', eventId, want, version: f.version, err: errorSummary(err) }, '엣지 매진 표시를 맞추지 못했다(다시 맞추기가 다시 한다)');
       this.o.signals?.failed();
+      if (err instanceof EdgeFlagRejected) {
+        remember(this.#rejected, eventId, { soldOut: f.soldOut, version: f.version, atMs: mono });
+        this.o.logger?.warn({ dep: 'edge-kvs', eventId, want, version: f.version, reason: err.reason }, '쓰기 함수가 엣지 매진 표시를 거절했다(같은 값은 1분에 한 번만 다시 보낸다)');
+        return;
+      }
+      this.o.logger?.warn({ dep: 'edge-kvs', eventId, want, version: f.version, err: errorSummary(err) }, '엣지 매진 표시를 맞추지 못했다(다시 맞추기가 다시 한다)');
       return;
     }
+    this.#rejected.delete(eventId);
     if (result === 'NEWER_STORED') {
       // 매진 판의 '엣지 먼저'(그 판이 notice보다 옛 판)는 뒤의 current가 정한다. 파드가 맞춘 값은 그대로 둔다
       if (isCurrent) await this.#newerStored(eventId, f, want);
       return;
     }
-    this.#synced.delete(eventId);
-    this.#synced.set(eventId, { soldOut: f.soldOut, version: f.version, atMs: mono });
-    while (this.#synced.size > EDGE_FLAG_CACHE_MAX) this.#synced.delete(this.#synced.keys().next().value!);
+    remember(this.#synced, eventId, { soldOut: f.soldOut, version: f.version, atMs: mono });
     // 그 판 이상을 바라던 기록만 지운다(옛 판 쓰기가 늦게 끝나 새 판의 기록을 지우지 않게)
     const prev = this.#pending.get(eventId);
     if (prev && prev.version <= f.version) this.#pending.delete(eventId);
@@ -237,6 +259,13 @@ export class EdgeFlagSync {
     this.o.signals?.unsynced('off', off);
     this.o.signals?.ahead(ahead);
   }
+}
+
+/** 맨 뒤에 넣고, 상한을 넘으면 오래된 회차부터 버린다(끝난 회차가 쌓이지 않게) */
+function remember<T>(map: Map<string, T>, eventId: string, value: T): void {
+  map.delete(eventId);
+  map.set(eventId, value);
+  while (map.size > EDGE_FLAG_CACHE_MAX) map.delete(map.keys().next().value!);
 }
 
 /** 마감 안에 끝나지 않으면 실패로 본다(어댑터도 같은 마감을 건다. 이쪽은 어댑터가 멈춰도 처리 줄을 붙잡지 않게 하는 두 번째 끈) */
