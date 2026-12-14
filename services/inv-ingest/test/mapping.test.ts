@@ -1,8 +1,9 @@
 // inv-ingest 매핑 시험(docs/streaming.md §6.4·§10 ST-T21, docs/data.md '부정 예매 사후 조사의 표', F-04-10).
 // [ASVS v5.0.0-1.4.2] 정수·범위, [ASVS v5.0.0-1.5.2] JSON 허용 목록, [ASVS v5.0.0-2.2.1] 입력 허용 목록.
+import { InvestigationRequest } from '@peaket/contracts/asyncapi';
 import { describe, expect, test } from 'vitest';
 import { InvSink, type DecodedInvEvent } from '../src/sink.js';
-import { invRowKey, mapEvent, type InvContext } from '../src/records.js';
+import { REQUEST_FIELDS, invRowKey, mapEvent, type InvContext } from '../src/records.js';
 import type { InvestigationRefs } from '../src/refs.js';
 
 const ms = (iso: string) => Date.parse(iso);
@@ -412,5 +413,64 @@ describe('inv 적재 매핑', () => {
     expect(map('InvestigationRequest', request({ routeKind: 'UNKNOWN' }))).toMatchObject({ outcome: 'REJECTED', reason: 'BAD_ROUTE' });
     const { ip: _ip, ...missingIp } = request();
     expect(map('InvestigationRequest', missingIp)).toMatchObject({ outcome: 'REJECTED', reason: 'MISSING_FIELD' });
+  });
+
+  // ---- ⑬ 정해 두지 않은 칸(F-04-10-unknown-fields, docs/streaming.md §6.4 '정해 두지 않은 칸'). 이름과 값은 남기지 않고 수만 센다 ----
+
+  /** 칸을 JSON 글로 더해 보낸 요청. `__proto__`도 JSON.parse는 보통 칸으로 만든다 */
+  const sent = (base: Record<string, unknown>, extraJson = ''): Record<string, unknown> => JSON.parse(`${JSON.stringify(base).slice(0, -1)}${extraJson ? `,${extraJson}` : ''}}`) as Record<string, unknown>;
+
+  test('[ASVS v5.0.0-1.5.2] ST-T21 ⑬-1 정한 칸 목록이 계약과 같다', () => {
+    expect([...REQUEST_FIELDS].sort()).toEqual(Object.keys(InvestigationRequest.shape).sort());
+    // 계약의 13칸이 다 든 요청은 모르는 칸이 0이다
+    const full = request({ journeyId: JOURNEY });
+    expect(Object.keys(full)).toHaveLength(13);
+    expect(InvestigationRequest.safeParse(full).success).toBe(true);
+    expect(map('InvestigationRequest', full)).toMatchObject({ outcome: 'LOADED', unknownFields: 0 });
+  });
+
+  test('[ASVS v5.0.0-1.5.2] ST-T21 ⑬-2 정해 두지 않은 칸은 저장하지 않고 수만 센다', () => {
+    const plain = map('InvestigationRequest', sent(request()));
+    const two = map('InvestigationRequest', sent(request(), '"extra":"x","cookie":"c"'));
+    expect(two).toMatchObject({ outcome: 'LOADED', unknownFields: 2 });
+    expect(two.rows).toEqual(plain.rows);
+    // 값이 객체여도 맨 바깥 칸 하나로 센다
+    expect(map('InvestigationRequest', sent(request(), '"extra":{"a":1,"b":2,"c":3}'))).toMatchObject({ outcome: 'LOADED', unknownFields: 1 });
+    // 대소문자가 다르면 정한 칸이 아니다
+    expect(map('InvestigationRequest', sent(request(), '"PID":"pid-x"'))).toMatchObject({ outcome: 'LOADED', unknownFields: 1 });
+  });
+
+  test('[ASVS v5.0.0-1.5.2] ST-T21 ⑬-3 객체가 원래 가진 이름도 정해 두지 않은 칸으로 센다', () => {
+    expect(map('InvestigationRequest', sent(request(), '"toString":"x","hasOwnProperty":"y"'))).toMatchObject({ outcome: 'LOADED', unknownFields: 2 });
+  });
+
+  test('[ASVS v5.0.0-1.5.2] ST-T21 ⑬-4 __proto__·constructor는 거절하고 세지 않는다', () => {
+    for (const extra of ['"__proto__":{"polluted":true}', '"constructor":{"x":1}']) {
+      for (const body of [extra, `"extra":"x",${extra}`]) {
+        const out = map('InvestigationRequest', sent(request(), body));
+        expect(out, body).toMatchObject({ outcome: 'REJECTED', reason: 'BAD_JSON', rows: [] });
+        expect(out.unknownFields ?? 0, body).toBe(0);
+      }
+    }
+  });
+
+  test('[ASVS v5.0.0-1.5.2] ST-T21 ⑬-5 거절하거나 건너뛴 요청의 칸도 센다', () => {
+    const { ip: _ip, ...noIp } = request();
+    const { eventId: _eventId, ...noEvent } = request();
+    expect(map('InvestigationRequest', sent(noIp, '"clientIp":"203.0.113.7"'))).toMatchObject({ outcome: 'REJECTED', reason: 'MISSING_FIELD', unknownFields: 1 });
+    expect(map('InvestigationRequest', sent(noEvent, '"extra":"x"'))).toMatchObject({ outcome: 'SKIPPED', reason: 'NO_EVENT', unknownFields: 1 });
+    // 뒤쪽 검사에서 거절돼도 센다(앞 검사에만 붙인 구현을 가른다)
+    expect(map('InvestigationRequest', sent(request({ status: 99 }), '"extra":"x"'))).toMatchObject({ outcome: 'REJECTED', reason: 'BAD_STATUS', unknownFields: 1 });
+    expect(map('InvestigationRequest', sent(request({ eventId: '44444444-4444-7444-8444-444444444444' }), '"extra":"x"'))).toMatchObject({ outcome: 'REJECTED', reason: 'EVENT_DATE_MISSING', unknownFields: 1 });
+    // 객체가 아닌 본문은 0이다(배열·글자의 자리 번호를 칸으로 세지 않는다)
+    for (const body of ['["a","b","c"]', '"abc"']) {
+      const out = map('InvestigationRequest', JSON.parse(body));
+      expect(out, body).toMatchObject({ outcome: 'REJECTED', reason: 'MISSING_FIELD' });
+      expect(out.unknownFields ?? 0, body).toBe(0);
+    }
+    // Avro 토픽의 레코드는 세지 않는다
+    const avro = map('OrderEvent', order({ extra: 'x' }));
+    expect(avro.outcome).toBe('LOADED');
+    expect(avro.unknownFields ?? 0).toBe(0);
   });
 });

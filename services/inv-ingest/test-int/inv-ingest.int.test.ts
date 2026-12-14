@@ -228,3 +228,20 @@ test('ST-T24 ⑧ 실제 ClickHouse에서 사용자 권한이 최소 권한이다
   await admin.exec('CREATE TABLE IF NOT EXISTS it_other.t (x UInt8) ENGINE = Memory');
   await expect(purger.exec('SELECT count() FROM it_other.t')).rejects.toThrow(/Not enough privileges|ACCESS_DENIED/);
 }, 120_000);
+
+test('[ASVS v5.0.0-1.5.2] ST-T21 ⑬-9 객체가 아닌 조사 요청이 섞여도 실제 Kafka에서 나머지가 실리고 파티션이 멈추지 않는다', async () => {
+  const body = (requestId: string, over: Record<string, unknown> = {}) =>
+    Buffer.from(JSON.stringify({ ts: iso(0), requestId, gateway: 'GW_QUEUE', routeKind: 'QUEUE_ENTRY', status: 200, ip: '203.0.113.7', eventId: EVENT_ID, pid: 'pid-body', ...over }));
+  const progress = async () =>
+    Number((await ch.rows<{ o: string }>(`SELECT toString(max(toUInt64(offset))) o FROM inv.inv_ingest_progress WHERE topic = 'investigation.requests' AND event_id = ''`))[0]!.o);
+  const before = await progress();
+  // 한 묶음에 섞이게 한 번에 보낸다. 모르는 칸이 든 요청도 실린다(⑬-2)
+  const values = [body('req-body-1'), Buffer.from('null'), Buffer.from('[]'), Buffer.from('7'), Buffer.from('"abc"'), body('req-body-2', { extra: 'leak-value' })];
+  await send('investigation.requests', values);
+  await waitFor(async () => (await progress()) >= before + values.length, '조사 요청의 적재 진행');
+  // 다음 묶음도 이어서 실린다(파티션이 멈추지 않았다)
+  await send('investigation.requests', [body('req-body-3')]);
+  await waitFor(async () => (await progress()) >= before + values.length + 1, '다음 조사 요청의 적재 진행');
+  const rows = await ch.rows<{ request_id: string }>(`SELECT request_id FROM inv.inv_request FINAL WHERE startsWith(request_id, 'req-body-') ORDER BY request_id`);
+  expect(rows.map((r) => r.request_id)).toEqual(['req-body-1', 'req-body-2', 'req-body-3']);
+}, 120_000);
