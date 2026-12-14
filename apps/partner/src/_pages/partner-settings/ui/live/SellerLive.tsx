@@ -1,6 +1,6 @@
 'use client';
 // F-07-9 T1 SCR-020 판매자 정보 실제 판(LCH-170, openapi getPartnerSellerProfile·createPartnerSellerProfileChangeRequest, d5 §6.1 ⑧).
-// 판매자 정보 7항목·마지막 확인·검토 중 변경 요청을 읽고, 파트너 관리자만 [변경 요청] → 바꿀 항목·새 값·근거 서류 → POST(202)한다.
+// 판매자 정보 7항목·마지막 확인·검토 중 변경 요청이나 가장 최근 요청의 결과를 읽고, 파트너 관리자만 [변경 요청] → 바꿀 항목·새 값·근거 서류 → POST(202)한다.
 // 실무자는 읽기만 하고 이유 글을 본다(서버도 partner_admin만 받는다, 403). 계좌 전체 번호는 읽지도 쓰지도 않는다.
 // 대화상자는 태블릿·데스크톱에서만 연다(d5 §3.9: 판매자 정보 변경 요청은 휴대폰 범위 밖, 안내 카드는 SellerLiveView).
 import { useState } from 'react';
@@ -91,7 +91,8 @@ export function SellerLive({ isMember }: { isMember: boolean }) {
     setFormError(null);
     try {
       const state: SellerChangeState = await createSellerProfileChangeRequest(sellerChangeBody(draft));
-      loaded.setData({ ...loaded.data, profile: { ...loaded.data.profile, pendingChange: state } });
+      // 새 요청이 가장 최근 요청이 되므로 앞 요청의 결과는 지운다(settlement §6 '어느 결과를 보이나')
+      loaded.setData({ ...loaded.data, profile: { ...loaded.data.profile, pendingChange: state, lastDecision: null } });
       setStep('closed');
       setMessage({ kind: 'success', text: sellerChangeSuccessText(state) });
     } catch (e) {

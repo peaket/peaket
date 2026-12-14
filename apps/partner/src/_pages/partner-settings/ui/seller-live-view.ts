@@ -7,10 +7,12 @@ import type { PartnerPayoutAccount, PartnerSellerProfile } from '@/shared/api/pa
 import { problemMessage } from '@/shared/api/problem';
 import { performanceSellerNotice, settlementDisclosure } from '@/shared/lib/seller-notice';
 import {
+  lastDecisionView,
   payoutAccountText,
   pendingChangeView,
   sellerNameOf,
   sellerProfileRows,
+  sellerRejectionRetryable,
   verifiedAtText,
 } from '../model/seller-live';
 
@@ -55,6 +57,37 @@ function PendingBanner({ profile }: { profile: PartnerSellerProfile }): ReactNod
   );
 }
 
+/** 다시 요청 안내. 관리자에게는 [변경 요청] 버튼이 보이는 폭과 숨는 폭의 글을 하나씩만 보인다(d5 §6.1, §3.9) */
+function RetryGuide({ isMember }: { isMember: boolean }): ReactNode {
+  if (isMember) return ' 다시 요청은 파트너 관리자가 할 수 있습니다.';
+  return h(
+    Fragment,
+    null,
+    h('span', { className: 'max-md:hidden' }, ' 내용을 고쳐 다시 요청할 수 있습니다.'),
+    h('span', { className: 'md:hidden' }, ' 내용을 고쳐 태블릿이나 데스크톱에서 다시 요청할 수 있습니다.'),
+  );
+}
+
+/** 가장 최근 요청이 반려됐을 때의 배너. 버튼은 두지 않고 화면 머리의 [변경 요청] 하나를 쓴다(d5 §6.1) */
+function RejectedBanner({ profile, isMember }: { profile: PartnerSellerProfile; isMember: boolean }): ReactNode {
+  const decided = lastDecisionView(profile);
+  if (decided?.kind !== 'rejected') return null;
+  const retryable = sellerRejectionRetryable(profile.lastDecision?.reasonCategory ?? null);
+  return h(
+    'div',
+    { className: 'banner banner-danger', role: 'status' },
+    icon('ic-alert-circle'),
+    h(
+      'div',
+      { className: 'banner-body' },
+      h('span', { className: 'banner-title' }, `변경 요청이 반려되었습니다 · ${decided.decidedAtText}`),
+      h('p', null, `바꾸려던 항목: ${decided.fieldsText}`),
+      h('p', null, decided.reasonText),
+      h('p', null, '지금 정보는 바뀌지 않았습니다.', retryable ? h(RetryGuide, { isMember }) : null),
+    ),
+  );
+}
+
 function MessageBanner({ message }: { message: SellerLiveMessage }): ReactNode {
   const success = message.kind === 'success';
   return h(
@@ -75,6 +108,7 @@ function FieldRows({ rows }: { rows: readonly { label: string; value: string }[]
 
 function InfoCard({ profile }: { profile: PartnerSellerProfile }): ReactNode {
   const rows = sellerProfileRows(profile.seller);
+  const decided = lastDecisionView(profile);
   return h(
     'section',
     { className: 'card pad-lg col gap-4 max-md:gap-3 max-md:p-4', 'aria-labelledby': 'h-seller' },
@@ -96,6 +130,7 @@ function InfoCard({ profile }: { profile: PartnerSellerProfile }): ReactNode {
       'div',
       { className: 'col', style: { gap: 4 } },
       h('p', { className: 't-xs muted' }, `마지막 확인 ${verifiedAtText(profile.verifiedAt)} · PEAKET 판매 승인에 쓰인 값`),
+      decided?.kind === 'applied' ? h('p', { className: 't-xs muted' }, `최근 변경 요청 ${decided.decidedAtText} 반영: ${decided.fieldsText}`) : null,
       h('p', { className: 't-xs muted' }, '통신판매업 신고번호가 없으면 면제 근거를 적습니다.'),
     ),
   );
@@ -126,6 +161,7 @@ function DisclosureCard({ profile, payout, bankNames }: { profile: PartnerSeller
 
 function Head({ isMember, profile, onChangeRequest }: { isMember: boolean; profile?: PartnerSellerProfile | null; onChangeRequest?: () => void }): ReactNode {
   const pending = profile?.pendingChange;
+  const decidedBadge = profile ? (lastDecisionView(profile)?.badgeText ?? null) : null;
   return h(
     'div',
     { className: 'page-head' },
@@ -143,6 +179,7 @@ function Head({ isMember, profile, onChangeRequest }: { isMember: boolean; profi
       'div',
       { className: 'row', style: { gap: 8 } },
       pending ? h('span', { className: 'badge badge-warning badge-lg' }, icon('ic-clock'), `검토 중 · ${pendingChangeView(pending).requestedAtText} 요청`) : null,
+      decidedBadge ? h('span', { className: 'badge badge-danger badge-lg' }, icon('ic-alert-circle'), decidedBadge) : null,
       isMember
         ? h('button', { className: 'btn btn-outline max-md:hidden', type: 'button', 'aria-disabled': 'true', 'aria-describedby': 'sl-role-h' }, '변경 요청')
         : h(
@@ -248,6 +285,7 @@ export function SellerLiveView({
           Fragment,
           null,
           profile.pendingChange ? h(PendingBanner, { profile }) : null,
+          h(RejectedBanner, { profile, isMember }),
           h('div', { className: 'grid gap-4 md:grid-cols-2 md:gap-5 max-md:gap-3', style: { alignItems: 'start' } }, h(InfoCard, { profile }), h(DisclosureCard, { profile, payout, bankNames })),
         )
       : null,

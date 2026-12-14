@@ -894,6 +894,17 @@ export interface SellerChangeState {
   identityReviewRequired: boolean;
 }
 
+/** openapi SellerChangeOutcome. 가장 최근 변경 요청의 결과다. 운영자가 쓴 글은 계약에 없다(ADR-0460) */
+export interface SellerChangeOutcome {
+  requestId: string;
+  status: 'APPLIED' | 'REJECTED';
+  fields: SellerProfileField[];
+  requestedAt: string;
+  decidedAt: string;
+  /** 반려 사유 범주. 나중에 늘 수 있다(x-extensible-enum). 승인과 범주가 없는 옛 반려는 null */
+  reasonCategory: string | null;
+}
+
 export interface SellerProfileInfo {
   legalName: string;
   representative: string | null;
@@ -913,6 +924,8 @@ export interface PartnerSellerProfile {
   verifiedAt: string | null;
   /** 검토 중인 변경 요청. 없으면 null */
   pendingChange: SellerChangeState | null;
+  /** 가장 최근 요청의 결과. 검토 중이거나 결정된 요청이 없으면 null, 이전 판 서버는 칸을 주지 않는다 */
+  lastDecision?: SellerChangeOutcome | null;
 }
 
 /** POST /v1/partner/seller-profile/change-requests 본문(openapi SellerChangeRequest). 근거 서류는 참조값만 보낸다 */

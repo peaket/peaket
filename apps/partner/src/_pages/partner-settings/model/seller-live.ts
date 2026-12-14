@@ -11,6 +11,7 @@ import type {
   SellerProfileField,
   SellerProfileInfo,
 } from '../../../shared/api/partner-live.ts';
+import { kstStamp } from '../../../shared/lib/kst.ts';
 import { kstMonthDay } from './payout-live.ts';
 
 export interface SellerFieldDef {
@@ -75,13 +76,67 @@ export interface PendingChangeView {
   identityReviewRequired: boolean;
 }
 
+/** 항목 이름 줄('상호 · 대표자'). 비었으면 '—' */
+function changedFieldsText(fields: unknown): string {
+  return Array.isArray(fields) && fields.length > 0 ? fields.map((field) => sellerFieldLabel(String(field))).join(' · ') : '—';
+}
+
 /** 검토 중 배지·배너의 값. fields는 계약 SellerChangeRequestState.fields */
 export function pendingChangeView(state: SellerChangeState): PendingChangeView {
-  const fields = Array.isArray(state.fields) ? state.fields : [];
   return {
     requestedAtText: kstMonthDay(state.requestedAt) ?? '—',
-    fieldsText: fields.length > 0 ? fields.map(sellerFieldLabel).join(' · ') : '—',
+    fieldsText: changedFieldsText(state.fields),
     identityReviewRequired: state.identityReviewRequired === true,
+  };
+}
+
+/** 반려 사유 범주의 글과 '내용을 고치면 풀리는가'. 정본은 settlement §6 표와 '다시 요청 안내'다 */
+const REJECTION = {
+  EVIDENCE_MISSING: { text: '근거 서류를 확인하지 못했습니다. 근거 서류 참조를 적어 다시 요청해 주세요', retryable: true },
+  EVIDENCE_MISMATCH: { text: '바꿀 값이 근거 서류와 다릅니다. 값을 확인해 다시 요청해 주세요', retryable: true },
+  REGISTRY_MISMATCH: { text: '바꿀 값이 사업자등록이나 통신판매업 신고 내용과 다릅니다. 등록된 내용을 확인해 다시 요청해 주세요', retryable: true },
+  DIFFERENT_BUSINESS: { text: '사업자가 바뀌는 변경은 이 요청으로 할 수 없습니다. 파트너 지원에 문의해 주세요', retryable: false },
+  OTHER: { text: '요청한 내용으로 바꿀 수 없습니다. 파트너 지원에 문의해 주세요', retryable: false },
+} as const;
+
+/** 범주는 나중에 늘 수 있다. 화면이 모르는 값은 OTHER로 본다(ADR-0460 결정 5) */
+function rejectionOf(category: string): { text: string; retryable: boolean } {
+  return Object.prototype.hasOwnProperty.call(REJECTION, category) ? REJECTION[category as keyof typeof REJECTION] : REJECTION.OTHER;
+}
+
+/** 반려 사유 범주 → 파트너에게 보이는 글. null은 범주를 두기 전의 옛 반려다 */
+export function sellerRejectionText(category: string | null): string {
+  return category === null ? '사유 범주가 남아 있지 않습니다. 파트너 지원에 문의해 주세요' : rejectionOf(category).text;
+}
+
+/** 다시 요청하라는 안내를 붙이는가. 옛 반려(null)는 풀 수 있는 까닭이었는지 몰라 붙인다(settlement §6) */
+export function sellerRejectionRetryable(category: string | null): boolean {
+  return category === null || rejectionOf(category).retryable;
+}
+
+export interface LastDecisionView {
+  kind: 'rejected' | 'applied';
+  /** 화면 머리의 배지. 승인에는 배지가 없다 */
+  badgeText: string | null;
+  /** '10/16(금) 14:20 KST' */
+  decidedAtText: string;
+  /** '상호 · 대표자' */
+  fieldsText: string;
+  /** 반려 사유 범주의 글. 승인이면 null */
+  reasonText: string | null;
+}
+
+/** 가장 최근 변경 요청의 결과. 검토 중인 요청이 있거나 결과가 없으면 null이다(d5 §6.1 '변경 요청 반려'·'변경 반영됨') */
+export function lastDecisionView(profile: PartnerSellerProfile): LastDecisionView | null {
+  const decision = profile.lastDecision;
+  if (profile.pendingChange || !decision) return null;
+  const decided = { decidedAtText: kstStamp(decision.decidedAt), fieldsText: changedFieldsText(decision.fields) };
+  if (decision.status === 'APPLIED') return { kind: 'applied', badgeText: null, ...decided, reasonText: null };
+  return {
+    kind: 'rejected',
+    badgeText: `반려 · ${kstMonthDay(decision.decidedAt) ?? '—'} 결정`,
+    ...decided,
+    reasonText: sellerRejectionText(decision.reasonCategory),
   };
 }
 
