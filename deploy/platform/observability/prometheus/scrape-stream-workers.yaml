@@ -1,0 +1,30 @@
+# 스트림 작업자 긁기 원천 stream-workers(F-11-2-bot-sample-metrics, BOT-080, FR-049, 시험 F112M ③).
+# 정본: docs/observability.md §4 '그 밖의 긁기 작업'(15초), docs/streaming.md §2.3(작업자는 관리 포트 하나만 열고 관측 네임스페이스만 닿는다)·§2.7(지표).
+# 읽는 쪽: alerts/bot-review.yaml. 작업자 파드는 공용 차트의 작업자 모드(worker.enabled)로 떠서 관리 포트 이름이 management다.
+# - 이름표 app.kubernetes.io/name을 app으로 옮긴다. '지표 없음' 경보의 up{app="…"}이 이 값에 기댄다.
+# - honorLabels는 켜지 않는다. 작업자는 app 라벨을 내지 않아 대상 이름표를 덮을 까닭이 없다.
+# - 다른 스트림 작업자는 배포 단위를 만들 때 아래 목록에 이름을 더한다.
+# 적용(Prometheus Operator가 PodMonitor를 읽는다)은 INF-020이다.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: stream-workers
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 작업자는 저마다 다른 네임스페이스에 있어 이름표로만 고른다
+  namespaceSelector:
+    any: true
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [ops-svc-bot-sample]
+  podMetricsEndpoints:
+    - port: management
+      path: /metrics
+      interval: 15s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          targetLabel: app

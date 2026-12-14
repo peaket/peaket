@@ -1,8 +1,10 @@
-# 봇 표본 적재 지연 경보(묶음 BOT-080-t1, BOT-080, FR-049, ADR-0406).
-# 정본: docs/observability.md §5 '스트림 작업자 신호'(소비 밀림이 10분 동안 이어지면 SEV3·kind hygiene, RB-34),
-# docs/features/bot-defense.md §13, docs/streaming.md §14.
-# 표본 적재 작업자(bot-sample-ingest)의 소비 밀림은 플랫폼의 stream_consumer_lag_records{worker, topic, partition}로 본다.
-# 지금은 규칙만 둔다. 작업자의 Registry·/metrics 노출과 PodMonitor는 T2, 규칙 평가기·Alertmanager 전달은 T4 몫이다.
+# 봇 표본 적재 작업자 경보 둘: 계속 밀림, 지표 없음(묶음 BOT-080-t1·F-11-2-bot-sample-metrics, BOT-080, FR-049, ADR-0406).
+# 정본: docs/observability.md §5 '스트림 작업자 신호'(둘 다 SEV3·kind hygiene, RB-34), docs/features/bot-defense.md §15, docs/streaming.md §14.
+# - 계속 밀림: 작업자(bot-sample-ingest)가 내는 stream_consumer_lag_records{worker, topic, partition}를 파티션마다 본다.
+#   worker는 §8 허용 라벨이 아니라 거르개로만 쓴다. 심장 박동 rt-pulse가 돈다는 조건에 기댄다.
+# - 지표 없음: 밀림 계열은 첫 레코드 뒤에야 생기므로 보지 않는다. 사건이 없어도 늘 있는 up과 준비된 파드 수를 원하는 복제 수와 견준다.
+# 긁기는 ../prometheus/scrape-stream-workers.yaml, 배포 값은 deploy/workloads/ops-svc-bot-sample/values.yaml이다.
+# 작업자를 배포하기 전에는 둘 다 울리지 않는다. 실제 배포와 Alertmanager 전달은 T4 몫이다.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -17,14 +19,33 @@ spec:
       interval: 30s
       rules:
         - alert: bot_sample_ingest_lag_high
-          # 작업자가 맡은 파티션 가운데 하나라도 밀림이 0보다 큰 상태가 10분 이어지면 SEV3(§5 '스트림 작업자 신호')
-          expr: max(stream_consumer_lag_records{worker="ops-svc-bot-sample"}) > 0
+          # 파티션마다 최근 3분 [가정]의 기울기가 0보다 큰 상태가 10분 이어지면 울린다. 머물거나 줄면 울리지 않는다.
+          # 기울기를 max로 하나로 합치지 않는다: 서로 다른 파티션이 번갈아 늘어난 것을 한 파티션의 10분으로 잘못 읽는다
+          expr: deriv(max by (topic, partition) (stream_consumer_lag_records{worker="ops-svc-bot-sample"})[3m:30s]) > 0
           for: 10m
           labels:
             severity: sev3
             kind: hygiene
           annotations:
-            summary: 봇 표본 적재의 소비 밀림이 10분 넘게 남아 있다
+            summary: 봇 표본 적재의 소비 밀림이 10분 동안 계속 늘었다
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-34.md
             dashboard_url: /d/peaket-observability-pipeline
-            description: '봇 표본 적재 작업자(bot-sample-ingest)의 소비 밀림이 10분 동안 0보다 크다(ADR-0406). 파티션 배정·Kafka 연결·삽입 재시도를 RB-34로 본다. 이 계열은 작업자가 /metrics를 열고 PodMonitor가 긁은 뒤에 생긴다(T2·T4).'
+            description: '봇 표본 적재 작업자(bot-sample-ingest)가 {{ $labels.topic }} 파티션 {{ $labels.partition }}을 따라가지 못해 밀림이 10분 동안 계속 늘었다(ADR-0406). 파드 상태·삽입 재시도·거절 수로 멈춤과 의존성 장애를 가르고 RB-34대로 한다.'
+        - alert: bot_sample_ingest_metrics_missing
+          # 긁기에 성공한 파드(up)나 준비된 파드가 원하는 복제 수보다 적은 상태가 10분 이어지면 울린다.
+          # 앞쪽은 긁히지 않음을, 뒤쪽은 Kafka 구독을 마치지 못함(/ready 503)을 잡는다. or vector(0)은 계열이 하나도 없을 때를 0으로 본다
+          expr: |
+            max(kube_deployment_spec_replicas{deployment="ops-svc-bot-sample"})
+              > (sum(up{app="ops-svc-bot-sample"}) or vector(0))
+            or
+            max(kube_deployment_spec_replicas{deployment="ops-svc-bot-sample"})
+              > (max(kube_deployment_status_replicas_available{deployment="ops-svc-bot-sample"}) or vector(0))
+          for: 10m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 봇 표본 적재 작업자의 파드 일부나 전부가 10분 동안 긁히지 않거나 준비되지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-34.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '원하는 복제 수가 {{ $value }}인데 긁기에 성공한 파드나 준비된 파드가 그보다 적다. 빠진 파드가 맡은 파티션의 밀림은 보이지 않는다. 파드 상태와 /ready(Kafka 구독), PodMonitor stream-workers의 긁기 대상을 차례로 보고 RB-34대로 한다.'
