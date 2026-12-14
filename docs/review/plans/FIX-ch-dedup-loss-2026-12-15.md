@@ -112,3 +112,20 @@
 T1의 단언은 그대로이고 새 지적은 없다.
 
 마지막 판정: **시험 고정**
+
+## 시험 결과
+
+2026-12-15 03:37~03:59(KST), `c9901dc47`에 구현을 더한 트리(커밋 전). 구현 담당이 돌렸다. 시험 파일은 고치지 않았다.
+
+**고친 것**: 네 서비스의 `src/clickhouse.ts`(`topology` 선택 칸, `cluster`일 때만 `async_insert=1`, RV-03의 머리 주석)와 `src/main.ts`(작업자 클라이언트에 `c.topology`를 넘기는 한 줄씩). RV-04는 `loadtest/analytics/README.md` '알려진 한계'에 한 줄 적었다.
+
+| 확인 | `analytics-ingest` | `inv-ingest` | `ops-rt` | `trust-reassess` |
+| --- | --- | --- | --- | --- |
+| 단위 시험 전체 | 17개 통과 | 29개 통과 | 15개 통과 | 22개 통과 |
+| 타입 검사(`typecheck`) | 통과 | 통과 | 통과 | 통과 |
+| 통합 시험 전체 | 5개 통과(140초) | 6개 통과(32초) | 5개 통과(245초) | 4개 통과(43초) |
+
+- **되풀이**: `analytics-ingest` 통합 시험 전체를 이어서 5번 더 돌려 모두 5개 통과(134~143초). T3도 이 안에 있어 모두 여섯 번 통과했다. 실패가 없어 고치기 전 코드와 견줄 일은 없었다. 이 PC에서는 고치기 전에도 '쓰기 뒤 커밋' 시험이 늘 실패하지는 않았으므로, 이 되풀이가 CI 실패의 원인을 확정하지는 않는다.
+- **린트·문서**: 고친 소스 파일 8개의 뿌리 ESLint 오류 0. 문서 점검(`check_all.py`) 오류 0.
+- **이웃**: 고친 클라이언트를 상대 경로로 읽는 곳은 `trust-svc`의 `test-int/reassess-chain.int.test.ts` 하나다(`topology`를 주지 않으므로 이제 바로 쓴다). `ops-svc`의 `realtime-table.int.test.ts`와 `inv-forensics`의 통합 시험은 이번에 고치지 않은 `migrate.ts`만 읽는다. `loadtest/analytics/run.mjs`는 빌드한 작업자를 띄운다. 세 서비스의 타입 검사와 `loadtest/test/analytics.test.mjs` 7개가 통과했다. 이 이웃들의 통합 시험과 부하 측정은 돌리지 않았다.
+- **범위 밖에서 본 것**: 네 서비스의 `test-int/`는 `typecheck` 범위 밖이라 임시 설정으로 따로 봤다. 셋은 통과하고, `trust-reassess/test-int/reassess.int.test.ts` 175줄은 `publisher` 형이 맞지 않는다는 오류 하나가 있다. 이번에 고친 칸과 관계없고 시험 파일이라 두었다.

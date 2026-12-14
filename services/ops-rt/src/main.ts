@@ -59,7 +59,7 @@ export function loadOpsRtConfig(env: Env): OpsRtConfig {
 async function main(argv: string[], env: Env): Promise<void> {
   const c = loadOpsRtConfig(env);
   const logger = createPlatformLogger({ service: OPS_RT_WORKER, env: c.env, version: env.PEAKET_VERSION ?? '0.0.0', pod: c.pod, clock: systemClock, level: 'info' });
-  const ch = new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword });
+  const ch = new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword, topology: c.topology });
   if (argv[0] === 'migrate') {
     const n = await migrateRt((sql) => ch.exec(sql), c.migrationsDir, c.topology);
     logger.info({ kind: 'rt-migrate', statements: n }, 'rt 표·뷰 이전 끝');

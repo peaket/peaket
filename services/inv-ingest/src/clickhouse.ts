@@ -1,9 +1,12 @@
 // 조사 저장소 ClickHouse HTTP(docs/streaming.md §6.4, F-04-10). 사용자는 inv_ingest(넣기만)·inv_reader(읽기만)·inv_purger(파티션 지우기만)다.
 // services/analytics-ingest/src/clickhouse.ts와 같은 꼴이다(서비스끼리 가져오지 않아 따로 둔다).
 // - 묶음 하나를 표마다 INSERT 한 번으로 쓴다. 중복 거르기 표시는 묶음 표시이고, 8MB를 넘는 표는 조각으로 나눈다
-// - 디스크에 쓴 뒤 답한다(async_insert=1, wait_for_async_insert=1)
+// - 디스크에 쓴 뒤 답한다(wait_for_async_insert=1)
+// - 복제 표(topology가 cluster)만 모아 쓴다(async_insert=1). 한 대짜리(single)거나 주지 않으면 바로 쓴다(async_insert=0). 한 대짜리에 모아 쓰면
+//   다시 보낸 묶음과 합쳐진 새 묶음이 성공 응답과 함께 버려진다(docs/streaming.md §4.4, FIX-ch-dedup-loss-2026-12-15)
 // - 실패(연결·시간 초과·2xx 밖)는 던진다. 실행기가 같은 묶음을 다시 보낸다
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
+import type { Topology } from './migrate.js';
 
 /** 쓰기 사용자(docs/data.md DB 사용자) */
 export const CLICKHOUSE_WRITER = 'inv_ingest';
@@ -14,6 +17,8 @@ export interface ClickHouseOptions {
   readonly baseUrl: string;
   readonly user: string;
   readonly password?: string;
+  /** 표의 구성. cluster일 때만 모아 쓴다(머리 주석) */
+  readonly topology?: Topology;
   readonly timeoutCapMs?: number;
   readonly fetch?: typeof fetch;
 }
@@ -21,6 +26,7 @@ export interface ClickHouseOptions {
 export class ClickHouseHttp {
   readonly #client: ExternalHttpClient;
   readonly #auth: Record<string, string>;
+  readonly #asyncInsert: 0 | 1;
 
   constructor(o: ClickHouseOptions) {
     this.#client = createExternalHttpClient({
@@ -30,6 +36,7 @@ export class ClickHouseHttp {
       ...(o.fetch ? { fetch: o.fetch } : {}),
     });
     this.#auth = { 'x-clickhouse-user': o.user, 'x-clickhouse-key': o.password ?? '' };
+    this.#asyncInsert = o.topology === 'cluster' ? 1 : 0;
   }
 
   async exec(sql: string, settings: Readonly<Record<string, string | number>> = {}, body?: string): Promise<string> {
@@ -70,7 +77,7 @@ export class ClickHouseHttp {
     if (cur.length > 0) chunks.push(cur);
     for (const [i, c] of chunks.entries()) {
       await this.exec(`INSERT INTO ${table} FORMAT JSONEachRow`, {
-        async_insert: 1,
+        async_insert: this.#asyncInsert,
         wait_for_async_insert: 1,
         insert_deduplicate: 1,
         async_insert_deduplicate: 1,

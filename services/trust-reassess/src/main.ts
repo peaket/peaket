@@ -88,7 +88,7 @@ export function localSchemaSource(ids: Readonly<Record<string, number>> = readSc
 async function main(argv: string[], env: Env): Promise<void> {
   const c = loadTrustReassessConfig(env);
   const logger = createPlatformLogger({ service: TRUST_REASSESS_WORKER, env: c.env, version: env.PEAKET_VERSION ?? '0.0.0', pod: c.pod, clock: systemClock, level: 'info' });
-  const ch = new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword });
+  const ch = new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword, topology: c.topology });
   if (argv[0] === 'migrate') {
     const n = await migrateTrust((sql) => ch.exec(sql), c.migrationsDir, c.topology);
     logger.info({ kind: 'trust-migrate', statements: n }, 'trust 원시 표 이전 끝');

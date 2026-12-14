@@ -83,6 +83,7 @@ node loadtest/analytics/drill.mjs --reps 10 --out .cache/f048/segv-drill-<YYYYMM
 ## 알려진 한계
 
 - Kafka·ClickHouse 한 대, 작업자 호스트 프로세스, PC 한 대다. 운영 MSK·관리형 ClickHouse의 복제·네트워크 지연은 빠진다.
+- ClickHouse 구성이 `single`이라 2026-12-15(FIX-ch-dedup-loss)부터 작업자가 모아 쓰지 않고 요청마다 바로 쓴다([docs/streaming.md](../../docs/streaming.md) §4.4). 그 앞의 측정값은 모아 쓰기로 잰 것이고 운영도 모아 쓰므로, 견줄 때 쓰기 방식이 다르다고 적는다.
 - `ops-rt`는 가짜 Schema Registry(같은 계약의 고정 ID)로 띄운다. 실제 레지스트리의 인증·네트워크 지연은 빠진다.
 - 5,000건/초 스모크에서 신선도 p95가 4,717ms(통과)와 8,724ms(실패)로 갈렸고 ClickHouse CPU p95는 70.2%였다. 30,000건/초는 이 PC에서 포화될 수 있고, 그 값 자체가 V-T19의 한계다.
 - 조사 사본(`investigation.requests`)·`inv-ingest`는 아직 저장소에 없어 입력에 넣지 않는다(ADR-0171 확장은 그 기능이 생긴 뒤).

@@ -86,7 +86,7 @@ async function main(argv: string[], env: Env): Promise<void> {
     brokers: c.brokers,
     ...(auth ? { auth } : {}),
     schemas: c.registryUrl ? schemaRegistrySource({ url: c.registryUrl, env: c.env }) : localSchemaSource(),
-    clickhouse: new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword }),
+    clickhouse: new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword, topology: c.topology }),
     eventDates: c.eventDates,
     asnTable: c.asnTablePath ? JSON.parse(readFileSync(c.asnTablePath, 'utf8')) : { version: 0, hosting: [], proxy: [] },
     signals: createInvSignals(registry),

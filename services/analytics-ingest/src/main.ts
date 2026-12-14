@@ -43,7 +43,7 @@ export function loadIngestConfig(env: Env) {
 async function main(argv: string[], env: Env): Promise<void> {
   const c = loadIngestConfig(env);
   const logger = createPlatformLogger({ service: ANALYTICS_INGEST_WORKER, env: c.env, version: env.PEAKET_VERSION ?? '0.0.0', pod: c.pod, clock: systemClock, level: 'info' });
-  const ch = new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword });
+  const ch = new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword, topology: c.topology });
   if (argv[0] === 'migrate') {
     const n = await migrateRt((sql) => ch.exec(sql), c.migrationsDir, c.topology);
     logger.info({ kind: 'bronze-migrate', statements: n }, '브론즈 표 이전 끝');

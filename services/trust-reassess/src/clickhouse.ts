@@ -2,9 +2,12 @@
 // 사용자는 trust_raw_writer(trust.behavior_raw에 INSERT만, data/clickhouse/trust/0002_trust_raw_grants.sql, ADR-0444)다.
 // - 묶음 하나를 표마다 INSERT 한 번으로 쓴다. 중복 거르기 표시는 실행기의 묶음 표시(`<토픽>:<파티션>:<첫>:<끝>`)다
 // - 16MB를 넘는 묶음은 조각으로 나눠 `<표시>:<조각 번호>`를 쓴다(analytics-ingest와 같은 상한)
-// - 디스크에 쓴 뒤 답한다(async_insert=1, wait_for_async_insert=1). wait_for_async_insert=0은 쓰지 않는다(§4.4)
+// - 디스크에 쓴 뒤 답한다(wait_for_async_insert=1). wait_for_async_insert=0은 쓰지 않는다(§4.4)
+// - 복제 표(topology가 cluster)만 모아 쓴다(async_insert=1). 한 대짜리(single)거나 주지 않으면 바로 쓴다(async_insert=0). 한 대짜리에 모아 쓰면
+//   다시 보낸 묶음과 합쳐진 새 묶음이 성공 응답과 함께 버려진다(§4.4, FIX-ch-dedup-loss-2026-12-15)
 // - 실패(연결·시간 초과·2xx 밖)는 던진다. 실행기가 같은 묶음을 다시 보낸다(§2.4)
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
+import type { Topology } from './migrate.js';
 
 /** 쓰기 사용자(docs/security/secrets-and-keys.md) */
 export const CLICKHOUSE_WRITER = 'trust_raw_writer';
@@ -17,6 +20,8 @@ export interface ClickHouseOptions {
   readonly baseUrl: string;
   readonly user: string;
   readonly password?: string;
+  /** 표의 구성. cluster일 때만 모아 쓴다(머리 주석) */
+  readonly topology?: Topology;
   readonly timeoutCapMs?: number;
   readonly fetch?: typeof fetch;
 }
@@ -24,6 +29,7 @@ export interface ClickHouseOptions {
 export class ClickHouseHttp {
   readonly #client: ExternalHttpClient;
   readonly #auth: Record<string, string>;
+  readonly #asyncInsert: 0 | 1;
 
   constructor(o: ClickHouseOptions) {
     this.#client = createExternalHttpClient({
@@ -33,6 +39,7 @@ export class ClickHouseHttp {
       ...(o.fetch ? { fetch: o.fetch } : {}),
     });
     this.#auth = { 'x-clickhouse-user': o.user, 'x-clickhouse-key': o.password ?? '' };
+    this.#asyncInsert = o.topology === 'cluster' ? 1 : 0;
   }
 
   /** 문장 하나를 보낸다. 2xx가 아니면 첫 줄만 담아 던진다(본문에 행 값이 없다) */
@@ -77,7 +84,7 @@ export class ClickHouseHttp {
       await this.exec(
         `INSERT INTO ${table} FORMAT JSONEachRow`,
         {
-          async_insert: 1,
+          async_insert: this.#asyncInsert,
           wait_for_async_insert: 1,
           insert_deduplicate: 1,
           async_insert_deduplicate: 1,
