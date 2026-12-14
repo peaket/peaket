@@ -8,7 +8,8 @@ import { EMPTY_SELLER_REVIEW, beginSellerReview, reviewTargets, switchSellerRevi
 const written = () => ({
   ...beginSellerReview('promoter-a', 'request-a', 'APPLIED'),
   reason: '사업자등록증과 대조했습니다.',
-  error: '사유를 적어 주세요.',
+  error: '잠시 뒤 다시 시도해 주세요.',
+  fieldErrors: { reason: '사유를 적어 주세요.' },
 });
 
 /** 같은 상태에 반려 사유 범주까지 고른 초안 */
@@ -24,6 +25,7 @@ test('F-07-9 T2-12_A에서_B로_파트너를_바꾸면_검토_결정·사유·�
   assert.equal(after.decision, null);
   assert.equal(after.reason, '');
   assert.equal(after.error, null);
+  assert.deepEqual(after.fieldErrors, {});
   assert.equal(after.busy, false);
 });
 
@@ -50,7 +52,7 @@ test('F-07-9 T2-12_이전_파트너의_요청_ID로는_새_파트너_결정을_�
 test('F-07-9 T2-12_승인·반려를_다시_누르면_이전_사유·오류를_지우고_지금_요청에_묶는다', () => {
   const before = written();
   const next = beginSellerReview('promoter-b', 'request-b', 'REJECTED');
-  assert.deepEqual(next, { promoterId: 'promoter-b', requestId: 'request-b', decision: 'REJECTED', category: null, reason: '', error: null, busy: false });
+  assert.deepEqual(next, { promoterId: 'promoter-b', requestId: 'request-b', decision: 'REJECTED', category: null, reason: '', error: null, fieldErrors: {}, busy: false });
   assert.notEqual(next.promoterId, before.promoterId);
   assert.notEqual(next.requestId, before.requestId);
   assert.equal(next.reason, '');

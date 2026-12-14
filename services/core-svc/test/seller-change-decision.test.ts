@@ -264,3 +264,15 @@ describe('J-T45 ② 저장된 결정에서 파트너에게 보일 여섯 칸만 
     expect(sellerChangeOutcome({ ...row, decidedAt: null })).toBeNull();
   });
 });
+
+describe('J-T45 ②③ 저장된 범주를 좁히지 않는다(ADR-0460 결정 5)', () => {
+  test('J-T45 ②③ 저장된 범주는 모르는 값이어도 그대로 싣는다', () => {
+    const row = { id: 'req-9', changes, status: 'REJECTED', requestedAt: DECIDED_AT, decidedAt: DECIDED_AT };
+    const replay = { decision: 'REJECTED', status: 'REJECTED', decidedAt: DECIDED_AT, reasonCategory: 'OTHER' } as const;
+    // 새 판이 늘린 범주를 이전 판이 읽을 때다. null이면 '범주를 두기 전의 옛 반려'라는 다른 뜻이 된다
+    expect(sellerChangeOutcome({ ...row, reasonCategory: 'NEW_CATEGORY' })).toHaveProperty('reasonCategory', 'NEW_CATEGORY');
+    expect(planSellerChangeDecision(input({ ...replay, decidedReasonCategory: 'NEW_CATEGORY' }))).toMatchObject({ kind: 'already', reasonCategory: 'NEW_CATEGORY' });
+    expect(sellerChangeOutcome({ ...row, reasonCategory: null })).toHaveProperty('reasonCategory', null);
+    expect(planSellerChangeDecision(input({ ...replay, decidedReasonCategory: null }))).toMatchObject({ kind: 'already', reasonCategory: null });
+  });
+});

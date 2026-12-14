@@ -162,6 +162,8 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 
 - `SELLER_REJECTION_OPTIONS`의 칸은 `{ code, label }`이고 차례는 settlement §6 표와 같다.
 - 관제 화면의 범주 칸은 이름이 이어진 선택 칸이고 처음 값이 빈 글자다. 소스의 모양(조건식·호출의 인자)은 묶지 않는다. 화면을 실제로 누르는 새 파일 `tools/web-checks/reflow/console-seller-review.spec.mjs`가 보기 때문이다(RV-01). 이 파일은 ci-web의 reflow 잡이 세 엔진에서 함께 돈다.
+- `storedDecisionNotice(sent, stored)`의 `sent`는 `sellerDecisionBody`가 만든 보낸 본문(`{ decision, reason, reasonCategory? }`)이고, `storedDecisionOf(err, sent)`의 `sent`도 같다. 확장 칸은 화면이 받는 오류(`ApiError`)의 `extensions`에서 읽는다(§3.6).
+- 공용 `TextArea`에는 `is-error` 이름이 없고 테두리만 위험 색이 된다. 그래서 §4 r9 표의 `is-error`는 두 칸 모두 '테두리가 위험 색인가'로 본다.
 - 범주를 고르지 않았을 때와 422 `seller-change-category-invalid`의 안내 글에는 '사유 범주'라는 말이 들어간다. 나머지 글은 정하지 않았다.
 - 마이그레이션 글 시험은 새 파일 `services/core-svc/test/seller-decision-category-migration.test.ts`에 두고, 번호가 아니라 `_seller_profile_decision_reason_category.sql`로 끝나는 이름으로 찾는다.
 
@@ -224,6 +226,12 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
   - RV-01: 관제 운영 빌드에서 관제 API만 대역으로 둔 브라우저 시험 2개를 더했다. 구현 전 빌드에서는 범주 칸과 내부 사유 칸이 없어 둘 다 실패하고(Chromium), 올바른 임시 구현에서는 세 엔진(Chromium·WebKit·Firefox) 모두 통과한다. 리뷰가 적은 틀린 구현 넷(본문에 늘 `OTHER`, 골라도 값이 바뀌지 않음, 승인 때도 칸을 그림, 이름이 칸에 이어지지 않음)과 '고르지 않아도 보냄'이 모두 실패했다. `wiring.test.mjs`에서는 이 시험이 대신 보는 글 모양 단언(조건식·인자 꼴)을 뺐다.
   - RV-02: 실무자의 반려 배너 안에 폭에 따라 숨는 요소와 버튼이 없고 안내가 한 번만 나오는지 본다. 틀린 구현 셋(넓은 화면 클래스를 그대로 씀, 숨는 요소로 감쌈, 안내를 두 번 그림)이 모두 실패했다.
 - **r5에서 더한 단언(다시 요청 안내의 기준, 2026-12-14)**: 구현 전 트리에서 새 시험 둘은 `sellerRejectionRetryable`이 없거나 반려 배너가 없어 실패하고, 옛 반려의 안내를 더한 시험도 실패한다. §3.4의 올바른 임시 구현에서는 파트너·관제 화면 시험 53개가 모두 통과했다. 틀린 구현 여덟이 모두 실패했다: 관리자에게만 기준을 적용함, 실무자에게만 적용함, 모르는 범주에 안내를 붙임, 옛 반려에서 안내를 뺌(모델·화면 각각), 화면이 늘 안내를 붙임, 빈 글자를 참으로 봄, 안내와 함께 [변경 요청]까지 막음. 임시 구현은 지웠다.
+- **r9에서 더한 시험(구현 리뷰 IR-01~03, 2026-12-14)**
+  - 지금 구현에서의 실패: 관제 모델 28개 중 7개(돌려주는 모양·`fieldErrors`를 고친 넷과 새 셋), core-svc 53개 중 새 셋(409에 저장된 결정 칸이 없음, 모르는 범주가 null), 계약 8개 중 새 하나. 브라우저 시험 9개 중 7개(Chromium)가 실패한다. 오류가 칸에 이어지지 않고, 저장된 결정을 알리지 않는다.
+  - 지금도 **통과**하는 새 시험 둘은 지금 동작을 지키는 것이다: 403·404·422에 저장된 결정 칸이 없음, 같은 값의 200은 평소의 성공 글(㉤). 앞의 '승인에는 사유 범주 칸이 없고 …'도 통과한다.
+  - §3.6의 올바른 임시 고침에서는 모두 통과했다: 관제 모델·배선 28개, core-svc 네 파일 98개, 계약 8개, 브라우저 9개(Chromium·WebKit·Firefox). core-svc와 관제의 형 오류도 없었다. 지금 구현에서는 `NEW_CATEGORY`를 넣는 두 줄이 좁은 형 때문에 형 오류다(IR-03을 고치면 없어진다).
+  - 틀린 구현이 모두 실패했다. 관제 모델 열둘, core-svc 여섯, 브라우저 열하나: 잇지 않고 글만 아래에 둠, 늘 사유 칸으로 초점, 첫 오류만 표시, 서버 422를 잇지 않음, 한 칸을 고치면 모두 지움, 200의 저장 값을 읽지 않음, 같은 값에도 경고, 409에서 검토 칸을 남김, 옛 '지금 값'을 남김, 다시 읽은 뒤에야 알림, 이전 판 409에서 보낸 상태로 알림. 관제 빌드는 한 번만 했다. 지금 화면과 틀린 구현을 한 빌드에 함께 넣고 표시 하나로 골랐다. 임시 고침은 모두 지웠다.
+  - 통합 시험은 더하지 않았다. DB의 CHECK가 모르는 범주를 막아 실제 PostgreSQL에서는 그런 행을 만들 수 없다. 저장소 어댑터(`drizzle-promoter-store.ts`)가 값을 좁히지 않는지는 시험이 보지 못하므로 구현 리뷰가 읽는다.
 - **구현이 없어 나는 형 오류**: core-svc 시험의 `SELLER_REJECTION_CATEGORIES`·`sellerChangeOutcome`·`reasonCategory`·`decidedReasonCategory`뿐이다. 임시 구현에서는 단위와 통합 시험 모두 형 오류가 없었다.
 
 ## 시험 이의
@@ -356,6 +364,7 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 | test | partner-result-test | claude-opus-5-5 | 2026-12-14T14:16+09:00 | 2026-12-14T14:26+09:00 |
 | review | partner-result-review | claude-opus-5-5 | 2026-12-14T15:32+09:00 | 2026-12-14T15:37+09:00 |
 | test | partner-result-test | claude-opus-5-5 | 2026-12-14T15:56+09:00 | 2026-12-14T16:22+09:00 |
+| test | partner-result-test | claude-opus-5-5 | 2026-12-14T18:46+09:00 | 2026-12-14T19:21+09:00 |
 | review | partner-result-review | claude-opus-5-5 | 2026-12-14T16:33+09:00 | 2026-12-14T16:37+09:00 |
 | impl | partner-result-impl | claude-opus-5-5 | 2026-12-14T16:39+09:00 | 2026-12-14T18:18+09:00 |
 | review | partner-result-impl-review | claude-opus-5-5 | 2026-12-14T18:23+09:00 | 2026-12-14T18:32+09:00 |
