@@ -10,6 +10,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@peaket\/platform\/pii-text$/, replacement: src('../../packages/platform/src/pii-text.ts') },
+      { find: /^@peaket\/platform\/browser-event$/, replacement: src('../../packages/platform/src/browser-event.ts') },
       { find: /^@peaket\/platform\/sentry-dsn$/, replacement: src('../../packages/platform/src/sentry-dsn.ts') },
     ],
   },

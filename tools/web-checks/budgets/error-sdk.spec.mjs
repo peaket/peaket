@@ -167,3 +167,30 @@ test('F0112L ⑦ 공개 DSN이 없는 스캐너 빌드는 같은 오류에도 SD
   expect(seen.reports).toEqual([]);
   expect(seen.foreign).toEqual([]);
 });
+
+test('F0112U ⑥ 토큰이 든 화면 주소에서 스크립트 주소 없는 오류를 내도 봉투에 토큰·경로 속 ID가 없고 프레임은 경로 틀이다', async ({ page }) => {
+  const seen = await observe(page, ORIGIN);
+  // 우리 정적 파일처럼 실은 스크립트 하나(이 파일에서 난 오류는 파일과 줄 번호가 남아야 한다)
+  await page.route(`${ORIGIN}/assets/f0112u-own-file.js*`, (route) => route.fulfill({ contentType: 'text/javascript', body: "'use strict';\nsetTimeout(function ownFile() {\n  throw new Error('자기 파일 오류');\n}, 0);\n" }));
+  await page.goto(`${ORIGIN}/scan/evt-1025?token=query-secret&q=${encodeURIComponent('아이유')}#frag-secret`);
+  await screen(page);
+  // SDK가 켜진 뒤에 낸다(그 앞의 오류는 대기열이 글만 넘겨 프레임이 없다)
+  await throwLate(page, '차례 표지');
+  await expect.poll(() => seen.reports.some((r) => r.body.includes('차례 표지'))).toBe(true);
+  expect(page.url(), '화면이 주소를 바꿔 이 시험이 보려는 값이 없다').toContain('/scan/evt-1025?token=query-secret');
+  await page.evaluate(() => void window.dispatchEvent(new ErrorEvent('error', { message: `주소 없는 오류 ${location.href}` })));
+  await expect.poll(() => seen.reports.some((r) => r.body.includes('주소 없는 오류'))).toBe(true);
+  await page.addScriptTag({ url: `${ORIGIN}/assets/f0112u-own-file.js?dpl=d1` });
+  await expect.poll(() => seen.reports.some((r) => r.body.includes('자기 파일 오류'))).toBe(true);
+
+  for (const r of seen.reports) {
+    for (const leak of ['evt-1025', 'query-secret', 'token=', 'frag-secret', '아이유', encodeURIComponent('아이유')]) expect(r.body.includes(leak), `'${leak}'가 봉투에 있다: ${r.body.slice(0, 900)}`).toBe(false);
+  }
+  const framesOf = (text) => {
+    const line = seen.reports.find((r) => r.body.includes(text)).body.split('\n').find((l) => l.includes('"exception"'));
+    return JSON.parse(line).exception.values[0].stacktrace.frames;
+  };
+  expect(framesOf('주소 없는 오류').map((f) => f.filename)).toEqual(['app:///scan/[eventId]']);
+  expect(framesOf('자기 파일 오류').at(-1)).toMatchObject({ filename: `${ORIGIN}/assets/f0112u-own-file.js`, function: 'ownFile', lineno: 3 });
+  expect(seen.foreign).toEqual([]);
+});

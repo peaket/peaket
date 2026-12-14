@@ -109,7 +109,36 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 
 ## 실패 확인
 
-(시험 담당이 적는다.)
+**시험**(`F0112U`): ①~③ 14개 `packages/platform/test/browser-event.test.ts`(새), ④ 2개 `sentry.test.ts`와 1개 `packages/telemetry/test/sentry-frame-url.test.ts`(새), ⑤ 3개 `sentry-forward.test.ts`, ⑥ 1개 `error-sdk.spec.mjs`. 기존 단언 둘(`transaction`)은 `undefined`로 바꿨고, telemetry의 Vitest·tsconfig에 `@peaket/platform/browser-event` 원본 별칭을 더했다. 표지 값(토큰·조각·검색어·이메일·전화·경로 속 ID·UUID·서명 토큰)은 사건이나 봉투 **전체를 글로 바꿔** 없는지 본다. ③은 허용 칸까지 모든 글 칸을 그 값으로 채워 보고, 모든 깊이의 객체에 모르는 칸을 넣어 결과가 같은지도 본다.
+
+**기준 트리**(`c2cc7515e`, 시험만 더함)
+
+| 명령 | 결과 | 까닭 |
+| --- | --- | --- |
+| `packages/platform` `browser-event.test.ts` | 읽지 못함 | 새 파일이 없다. 실행되지 않으므로 실패로 세지 않고 아래 틀린 구현에서 시험마다 실패를 봤다 |
+| `pnpm --filter @peaket/telemetry test` | `F0112U ④` 3개와 고친 `F0112S ①` 1개 실패 | 화면 주소가 오류 글과 프레임에 그대로 있고, 사파리 웹 확장 사건을 보낸다. 함께 실패한 `F0112L ①~③`은 늦게 싣기 구현이 이 트리에 없어서다 |
+| `pnpm --filter @peaket/telemetry-ingest test` | 36개 가운데 2 실패 | `F0112U ⑤` 옛 판 사건에 토큰·ID가 남고, 고친 `F0112S ③`의 `transaction`이 남는다. ⑤의 새 판·지운 칸 시험 둘은 지금도 지켜지는 동작이라 통과하고, 아래 틀린 구현에서 실패를 봤다 |
+| ⑥ | 이 트리에서는 돌지 못함 | DSN 빌드 도구가 늦게 싣기 구현의 것이다. 그 임시 구현만 얹은 빌드에서 봉투에 `evt-1025`가 남아 실패했다 |
+
+**올바른 임시 구현**(늦게 싣기 임시 구현 위, 지웠다): platform 14/14, telemetry 41/41, telemetry-ingest 36/36, 스캐너 DSN 빌드의 `error-sdk` 6/6(`F0112L ⑦` 다섯 포함), `F0112L ④` 3/3, 세 패키지 타입 오류 0. platform 전체 시험과 앱 넷의 타입 검사, 늦은 덩어리 크기는 돌리지 않았다('구현 뒤 확인' 몫).
+
+**틀린 구현**: 계획의 아홉 가지를 모두 잡았고, 더한 것까지 42개(①~③ 29개, ④⑤·`F0112L ④` 12개, ⑥ 1개)다. 7('가림을 먼저')은 처음 시험이 놓쳤다. 가린 표시 `[REDACTED]`에 빈칸이 없어 주소 전체가 한 덩이로 바뀌기 때문이다. 로그인 정보가 든 주소(`https://u:p@host…`)는 이메일 꼴로 먼저 지워져 주소로 읽히지 않으므로 그 줄을 더해 잡는다.
+
+**타입 검사**: 기준 트리의 오류는 새 모듈과 늦게 싣기 구현이 없어서 난 것뿐이다(platform 1, telemetry 12, telemetry-ingest 0). **린트**: `services/telemetry-ingest` 통과(`packages/*/test`는 린트 범위 밖이다).
+
+### 합칠 때 확인할 것
+
+- `F0112U ⑥`과 틀린 구현 9(`F0112L ④`)는 FIX-sentry-lazy 구현 위에서만 돈다. 그 위로 올린 뒤 `--project=error-sdk`와 `error-starter-size.test.mjs`를 다시 돌린다.
+- 화면 앱은 `@peaket/platform`의 빌드 산출물을 읽는다. 새 하위 경로가 든 platform을 먼저 빌드해야 앱 묶음이 된다.
+
+### 계획의 빈칸과 시험이 정한 것
+
+1. `app:///(other)`: 주소 표의 '이미 바꾼 `app:///…`' 줄을 글자대로 읽으면 `(unknown)`이 되어 '두 번 걸어도 같다'와 어긋난다. 같은 값 쪽을 따라 그대로 두는 것으로 정했다. 글 속 `<출처>/(path)`도 두 번째에 끝 괄호를 잃지 않아야 한다.
+2. 함수 이름·오류 이름·`mechanism.type`·`sdk.name`은 꼴이 맞아도 글 규칙에 걸리는 값(예: 함수 자리의 `010-5555-0199`)이면 남기지 않는다. 여러 줄 오류 글의 둘째 줄이 프레임의 함수로 읽힐 수 있다고 표에 있어, 꼴만 보면 전화번호가 나간다.
+3. 프레임이 50개를 넘으면 오류가 난 줄(마지막)이 남는 쪽을 남긴다. 예외 6개는 수만 본다.
+4. **계획 확인 필요(낮음)**: `release`·`environment`는 꼴(`[\w.@+-]`)에 이메일이, `user.id`는 전화번호가 맞는다. 우리 설정과 가명이 채우는 칸이라 시험은 계획대로 꼴만 본다. 공개 입력까지 막으려면 같은 글 규칙을 걸면 된다.
+5. **계획 확인 필요(낮음)**: 쿼리나 조각이 없는 상대 주소(글 속 `/events/evt-1025`)의 ID는 글 규칙에 없어 남는다(UUID는 `[ID]`가 된다). 정본 §11의 '글 속 주소도 같은 규칙'과 견주어 넣을지 정한다. 시험은 고정하지 않았다.
+6. 진짜 SDK는 처음 쓴 `fetch`를 기억해 `sentry.test.ts`의 `F0112L ③`과 한 파일에 둘 수 없다. ④의 진짜 SDK 시험만 새 파일로 나눴다.
 
 ## 시험 이의
 
@@ -124,3 +153,4 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | sentry-frame-url-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T16:26+09:00 | 2026-12-14T16:32+09:00 |
+| test | sentry-frame-url-2026-12-14-test | claude-opus-5-5 | 2026-12-14T16:34+09:00 | 2026-12-14T17:04+09:00 |

@@ -232,7 +232,8 @@ describe('F0112S ③ 가림', () => {
     expect(values[0]!.value).toBe(maskPiiText(`주문 실패 ${PII.email} ${PII.phone} 카드 ${PII.card}`));
     expect(event.message).toBe(maskPiiText(`알림 ${PII.email}`));
     expect(event.fingerprint).toEqual(['checkout', maskPiiText(PII.phone)]);
-    expect(event.transaction).toBe(maskPiiText(`결제 ${PII.card}`));
+    // 이름은 보통 주소 경로라 버린다(FIX-sentry-frame-url-2026-12-14, docs/observability.md §11)
+    expect(event.transaction).toBeUndefined();
     await forwarder.close();
   });
 });
@@ -306,5 +307,109 @@ describe('F0112S ③ 실패·큐·한도', () => {
     expect(results.filter((r) => r.result === 'rate_limited')).toHaveLength(1);
     expect(fetch.calls).toHaveLength(50);
     await forwarder.close();
+  });
+});
+
+describe('F0112U ⑤ 수집기가 브라우저 사건을 허용 칸만으로 다시 만든다', () => {
+  const ID = 'evt-lumen-1025';
+  const PAGE = `https://www.peaket.example/events/${ID}?token=query-secret&q=아이유#frag-secret`;
+  const LEAKS = [ID, 'query-secret', 'token=', 'frag-secret', '아이유', encodeURIComponent('아이유'), PII.email, PII.phone];
+  interface Sent {
+    header: Record<string, unknown>;
+    event: Record<string, unknown> & { exception: { values: Array<Record<string, unknown> & { stacktrace: { frames: Array<Record<string, unknown>> } }> } };
+    raw: string;
+  }
+
+  async function forwardOne(body: string): Promise<Sent> {
+    const fetch = recordingFetch();
+    const forwarder = createSentryForwarder({ dsn: DSN, env: 'ci', fetch: fetch.fn });
+    expect((await forwarder.forward(body)).result).toBe('forwarded');
+    await forwarder.close();
+    const raw = String(fetch.calls[0]!.init.body);
+    const sent = parseEnvelope(raw);
+    return { header: sent.header, event: sent.items[0]!.body as Sent['event'], raw };
+  }
+
+  test('F0112U ⑤ 옛 판 브라우저가 보낸 사건의 화면 주소를 봉투 전체에서 지우고, 정적 파일·줄·칸은 남긴다', async () => {
+    const { header, event, raw } = await forwardOne(
+      envelope(
+        [
+          {
+            type: 'event',
+            body: eventBody({
+              message: `알림 ${PAGE}`,
+              exception: {
+                values: [
+                  {
+                    type: 'Error',
+                    value: `이동 실패 ${PAGE}`,
+                    mechanism: { type: 'auto.browser.global_handlers.onerror', handled: false, data: { url: PAGE }, description: PAGE },
+                    stacktrace: {
+                      frames: [
+                        { filename: PAGE, function: '?', lineno: 1, colno: 2, in_app: true, abs_path: PAGE, context_line: PAGE, vars: { url: PAGE } },
+                        { filename: 'https://www.peaket.example/_next/static/chunks/a.js?dpl=d1', function: 'checkout', lineno: 10, colno: 5, in_app: true },
+                      ],
+                    },
+                  },
+                ],
+              },
+              fingerprint: ['checkout', PAGE],
+              transaction: `/events/${ID}`,
+              tags: { browserTraceId: 'b'.repeat(32), path: PAGE, route: `/events/${ID}` },
+              contexts: { browser: { name: 'Chrome', version: '141', url: PAGE }, trace: { trace_id: 'c'.repeat(32), span_id: 'd'.repeat(16), data: { 'url.full': PAGE } } },
+              sdk: { name: 'sentry.javascript.browser', version: '11.15.0', packages: [{ name: PAGE }], integrations: [PAGE] },
+              debug_meta: { images: [{ code_file: PAGE }] },
+              next_version_field: { deep: [PAGE] },
+            }),
+          },
+        ],
+        { event_id: PAGE, sent_at: PAGE, trace: { transaction: PAGE }, sdk: { name: PAGE } },
+      ),
+    );
+
+    for (const leak of LEAKS) expect(raw.includes(leak), `${leak}이 넘긴 봉투에 있다: ${raw.slice(0, 1_200)}`).toBe(false);
+    const [value] = event.exception.values;
+    expect(event.exception.values).toHaveLength(1);
+    expect(value).toEqual({
+      type: 'Error',
+      value: '이동 실패 https://www.peaket.example/(path)',
+      mechanism: { type: 'auto.browser.global_handlers.onerror', handled: false },
+      stacktrace: {
+        frames: [
+          { filename: 'https://www.peaket.example/(path)', function: '?', lineno: 1, colno: 2, in_app: true },
+          { filename: 'https://www.peaket.example/_next/static/chunks/a.js', function: 'checkout', lineno: 10, colno: 5, in_app: true },
+        ],
+      },
+    });
+    expect(event.tags).toEqual({ browserTraceId: 'b'.repeat(32), route: '(unknown)' });
+    expect(event.contexts).toEqual({ browser: { name: 'Chrome', version: '141' }, trace: { trace_id: 'c'.repeat(32), span_id: 'd'.repeat(16) } });
+    expect(event.sdk).toEqual({ name: 'sentry.javascript.browser', version: '11.15.0', settings: { infer_ip: 'never' } });
+    expect(Object.keys(event).sort()).toEqual(['contexts', 'environment', 'event_id', 'exception', 'fingerprint', 'level', 'message', 'platform', 'release', 'sdk', 'tags', 'timestamp', 'user']);
+    // 봉투 머리도 꼴이 틀리면 옮기지 않는다: event_id는 빼고 sent_at은 수집기 시각이다
+    expect(Object.keys(header).sort()).toEqual(['dsn', 'sent_at']);
+    expect(header.sent_at).toBe(new Date(String(header.sent_at)).toISOString());
+  });
+
+  test('F0112U ⑤ 새 판 브라우저가 이미 바꾼 사건은 프레임·경로 틀·글·봉투 머리가 그대로다', async () => {
+    const exception = {
+      values: [
+        {
+          type: 'Error',
+          value: '이동 실패 app:///events/[id]',
+          mechanism: { type: 'auto.browser.global_handlers.onerror', handled: false },
+          stacktrace: { frames: [{ filename: 'app:///events/[id]', function: '?', lineno: 1, colno: 2, in_app: true }, { filename: 'app:///(unknown)', function: '?' }, { filename: 'app:///(other)', function: '?' }] },
+        },
+      ],
+    };
+    const { header, event } = await forwardOne(envelope([{ type: 'event', body: eventBody({ message: '알림 app:///events/[id]', exception, tags: { route: '/events/[id]', browserTraceId: 'b'.repeat(32) } }) }]));
+    expect(event.exception).toEqual(exception);
+    expect(event.message).toBe('알림 app:///events/[id]');
+    expect(event.tags).toEqual({ route: '/events/[id]', browserTraceId: 'b'.repeat(32) });
+    expect(header).toEqual({ event_id: 'a'.repeat(32), sent_at: '2026-12-11T00:00:00.000Z', dsn: DSN });
+  });
+
+  test('F0112U ⑤ 지운 칸의 값은 다시 만든 사건의 글에도 남지 않는다(값 모으기가 다시 만들기보다 먼저다)', async () => {
+    const { raw } = await forwardOne(envelope([{ type: 'event', body: eventBody({ message: `알림 ${PII.body} ${PII.cookie}`, fingerprint: [PII.extra] }) }]));
+    for (const value of [PII.body, PII.cookie, PII.extra]) expect(raw.includes(value), value).toBe(false);
   });
 });

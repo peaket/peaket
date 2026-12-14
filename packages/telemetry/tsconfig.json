@@ -9,6 +9,9 @@
       "@peaket/platform/pii-text": [
         "../../packages/platform/src/pii-text.ts"
       ],
+      "@peaket/platform/browser-event": [
+        "../../packages/platform/src/browser-event.ts"
+      ],
       "@peaket/platform/sentry-dsn": [
         "../../packages/platform/src/sentry-dsn.ts"
       ]
