@@ -256,6 +256,22 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 - **화면을 눌러 본 결과**(운영 빌드, API만 대역, Chromium 360·768·1440): 파트너는 반려(관리자·실무자)·`OTHER`·옛 반려·승인을 열었고 안내가 폭마다 하나씩만 보였다. 768·1440에서 다시 요청하면 반려가 사라지고 '검토 중'이 보였다. 관제는 범주 없이 보내면 안내만 나오고, 서버가 422로 거절하면 범주 안내 글이 나오며, 고른 범주가 본문에 실렸다. 가로 넘침과 화면 오류는 없었다.
 - **계획과 다른 점**: 없다. 관제의 글자 수 안내('1~500자')는 칸 이름이 바뀌어 칸 아래 도움말로 옮겼다.
 
+### 구현 리뷰 IR-01~03을 고친 뒤(2026-12-14)
+
+커밋 `d628733d6`(계약)·`16c2e6177`(core)·`624f45540`(관제)의 트리. 시험 파일은 고치지 않았다.
+
+| 명령 | 결과 |
+| --- | --- |
+| core-svc 단위 전체와 마이그레이션 시험 | 239파일 1,645개, 24개 모두 통과 |
+| 관제·파트너 단위 전체 | 795개, 426개 모두 통과 |
+| core-svc 통합 `f079-partner-result`·`f079-seller-profile-review`·`f079-seller-change-audit`·`partner-home` | 9·3·4·7개 모두 통과 |
+| 브라우저(운영 빌드, 세 엔진) `console-seller-review`, `partner-mobile`의 SCR-020 | 27개, 27개 모두 통과. 파트너 화면 코드는 그대로라 나머지 화면은 다시 돌리지 않았다 |
+| contracts `gen:check`·`test`, api-client `test`, `gateway-routes.mjs --check`, 계약 깨짐 검사 | 생성물 같음, 69개·128개 통과, 깨짐 0 |
+| `turbo run typecheck build`(앞과 같은 여섯), `pnpm lint`, 문서 점검 | 28개 작업 통과, 오류 0 |
+| 첫 JS(gzip) | 파트너사 화면 덩어리 10.8kB(예산 80, 고치기 전 9kB), 관제 첫 화면 7.5kB(예산 250) |
+
+관제 화면을 1440에서 눌러 봤다: 두 칸을 비우면 저마다 칸 아래에 오류가 나오고 범주 칸으로 초점이 간다. 내부 사유 칸에는 도움말·오류·남은 글자 수가 함께 이어져 있다. 겹친 결정(200·409)은 저장된 결정을 알리고 검토 칸이 닫힌다. `drizzle-promoter-store.ts`는 저장된 범주를 그대로 넘긴다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -381,3 +397,4 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 | impl | partner-result-impl | claude-opus-5-5 | 2026-12-14T16:39+09:00 | 2026-12-14T18:18+09:00 |
 | review | partner-result-impl-review | claude-opus-5-5 | 2026-12-14T18:23+09:00 | 2026-12-14T18:32+09:00 |
 | review | partner-result-review | claude-opus-5-5 | 2026-12-14T19:25+09:00 | 2026-12-14T19:26+09:00 |
+| impl | partner-result-impl | claude-opus-5-5 | 2026-12-14T19:28+09:00 | 2026-12-14T20:08+09:00 |
