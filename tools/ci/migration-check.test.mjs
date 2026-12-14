@@ -151,6 +151,11 @@ test('D-T55 ④ 하한 없는 지우기는 막고 함수 본문의 DROP TABLE은
     // 본문을 빼다가 본문과 본문 사이의 문장까지 빼면 안 된다
     `${body('$$', 'PERFORM 1;')}\nDROP TABLE a;\n${body('$$', 'PERFORM 2;')}`,
     `${body('$fn$', 'PERFORM 1;')}\nALTER TABLE a RENAME TO b;\n${body('$fn$', 'PERFORM 2;')}`,
+    // 함수 본문은 나중에 부를 때 돌지만 DO 블록은 마이그레이션 때 바로 돈다
+    'DO $$ BEGIN DROP TABLE a; END $$;',
+    'DO LANGUAGE plpgsql $x$ BEGIN ALTER TABLE a RENAME TO b; END $x$;',
+    `${body('$$', "EXECUTE format('DROP TABLE %I', 'a');")}\nDO $$ BEGIN DROP VIEW v; END $$;`,
+    `DO $fn$ BEGIN DROP TABLE a; END $fn$;\n${body('$fn$', 'PERFORM 1;')}`,
   ]) {
     const blocked = n1(sql);
     assert.equal(blocked.status, 1, `하한이 없는데 막지 않았다: ${sql}`);
@@ -166,6 +171,7 @@ test('D-T55 ④ 하한 없는 지우기는 막고 함수 본문의 DROP TABLE은
     '-- DROP TABLE a; 는 다음 출시에서 한다\nALTER TABLE a ADD COLUMN n int; -- RENAME TO b 하지 않음',
     body('$$', "EXECUTE format('DROP TABLE %I', 'a');"),
     body('$fn$', 'DROP TABLE a;'),
+    'DO $$ BEGIN CREATE TABLE b (id int); END $$;',
     'CREATE TABLE b (id int);',
   ]) {
     const result = n1(sql);
