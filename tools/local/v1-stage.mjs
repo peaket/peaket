@@ -115,6 +115,7 @@ export function v1SharedSecret(serverPrivateJwk, clientPublicKey) {
  *   seatmapDir: string, batchResultDir: string,
  *   pgSimUrl?: string, kafkaBrokers?: string, prometheusUrl?: string,
  *   paymentPodCount?: number, ports?: V1Ports, logLevel?: string,
+ *   plainFifo?: boolean,
  * }} o
  * @returns {Record<'payment-svc'|'purchase-svc'|'admission-ctrl'|'queue-svc', Record<string, string>>}
  */
@@ -128,6 +129,9 @@ export function v1EnvFiles(o) {
   // 관제 1초 대기 집계(F-04-20, FIX-queue-agg-values): 로컬은 Kafka 하나가 텔레메트리 클러스터 자리도 맡는다. 스키마 ID 고정 파일은 합본이 넘긴다(ADR-0357 결정 4)
   /** @type {Record<string, string>} */
   const telemetry = o.kafkaBrokers ? { PEAKET_TELEMETRY_KAFKA_BROKERS: o.kafkaBrokers } : {};
+  // 순수 선착순 기준선(MSR-040의 none 셀, ADR-0459 결정 6). 진입과 리더가 같은 회차를 읽게 두 서비스에 함께 넣는다
+  /** @type {Record<string, string>} */
+  const plainFifo = o.plainFifo ? { PEAKET_TEST_PLAIN_FIFO: '1' } : {};
   const payment = {
     ...common('payment-svc'),
     // 업무 gRPC는 같은 파드의 purchase-svc만 부른다(파드 밖에 열지 않는다, 코드 리뷰)
@@ -161,6 +165,7 @@ export function v1EnvFiles(o) {
     PEAKET_QUEUE_REDIS_URL: o.queueRedisUrl,
     PEAKET_BATCH_RESULT_DIR: o.batchResultDir,
     PEAKET_TEST_BATCH_RANDOMNESS: k.batchRandomness,
+    ...plainFifo,
   };
   const queue = {
     ...common('queue-svc'),
@@ -174,6 +179,7 @@ export function v1EnvFiles(o) {
     PEAKET_PURCHASE_ECDH_PUBLIC_JWK: JSON.stringify(k.ecdh.publicJwk),
     PEAKET_BATCH_RESULT_DIR: o.batchResultDir,
     PEAKET_TEST_BATCH_RANDOMNESS: k.batchRandomness,
+    ...plainFifo,
     ...kafka,
     ...telemetry,
   };

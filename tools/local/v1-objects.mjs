@@ -264,7 +264,7 @@ export function v1PostgresObjects(env = process.env) {
  * - v1-postgres: 전용 PostgreSQL의 비밀번호(무대마다 새로)
  * - v1-redis-tls: Valkey TLS 시험 인증 기관과 서버 인증서(TLS를 끈 무대에도 만든다. 합본·릴레이가 인증 기관 파일을 붙인다)
  * - pg-simulator: 결제 시뮬레이터 시험 키
- * @param {{ keys: ReturnType<typeof import('./v1-stage.mjs').v1Keys>, layout: ReturnType<typeof v1Layout>, tls: { ca: string, cert: string, key: string }, replicas: number }} o
+ * @param {{ keys: ReturnType<typeof import('./v1-stage.mjs').v1Keys>, layout: ReturnType<typeof v1Layout>, tls: { ca: string, cert: string, key: string }, replicas: number, plainFifo?: boolean }} o plainFifo: 순수 선착순 시험 값(ADR-0459)
  */
 export function v1Secrets(o) {
   const L = o.layout;
@@ -282,6 +282,7 @@ export function v1Secrets(o) {
     kafkaBrokers: L.kafkaBrokers,
     prometheusUrl: L.prometheusUrl,
     paymentPodCount: o.replicas,
+    plainFifo: o.plainFifo,
   });
   /** @param {string} name @param {Record<string, string>} stringData */
   const secret = (name, stringData) => ({ apiVersion: 'v1', kind: 'Secret', metadata: { name, namespace: V1_NAMESPACE }, type: 'Opaque', stringData });
@@ -301,8 +302,9 @@ export function v1Secrets(o) {
 
 /**
  * 무대 공개 값(ConfigMap v1-stage-public, 코드 리뷰): 실행 도구가 개인 성분이 든 환경 파일을 읽지 않고 쓰는 값. 구매 세션 서버 ECDH 공개키(JWK), 주문 동의 판,
- * Redis TLS, 합본 복제 수, 실은 nginx 이미지(ID·플랫폼·매니페스트), PostgreSQL 연결 한도
- * @param {{ keys: ReturnType<typeof import('./v1-stage.mjs').v1Keys>, redisTls: boolean, replicas: number, nginx: { imageId: string, platform: string, manifest: string } }} o
+ * Redis TLS, 합본 복제 수, 실은 nginx 이미지(ID·플랫폼·매니페스트), PostgreSQL 연결 한도,
+ * 순수 선착순 시험 값을 켠 무대인가(켰을 때만 칸이 있다, ADR-0459)
+ * @param {{ keys: ReturnType<typeof import('./v1-stage.mjs').v1Keys>, redisTls: boolean, replicas: number, nginx: { imageId: string, platform: string, manifest: string }, plainFifo?: boolean }} o
  */
 export function v1PublicConfigMap(o) {
   const { kty, crv, x, y, kid } = /** @type {Record<string, string>} */ (o.keys.ecdh.publicJwk);
@@ -319,6 +321,7 @@ export function v1PublicConfigMap(o) {
       nginxPlatform: o.nginx.platform,
       nginxManifest: o.nginx.manifest,
       pgMaxConnections: String(V1_PG_MAX_CONNECTIONS),
+      ...(o.plainFifo ? { plainFifo: 'true' } : {}),
     },
   };
 }
@@ -614,9 +617,10 @@ export function v1HelmArgs(values, repo, o = {}) {
 /**
  * v1 명령의 인자: [--redis-tls on|off](기본 on, 운영과 같다) [--replicas N](기본 값 파일의 3)
  * [--cpus N](합본 CPU 요청·한도, 1~16 정수 또는 0.25·0.5) [--memory-mi N](합본 메모리 요청·한도, 256~32768)
- * [--services <쉼표 목록>](합본에 켤 서비스, V1_SERVICES 안. 주지 않으면 값 파일의 넷이고 돌려주는 꼴에 services 칸이 없다). 모르는 인자는 Error
+ * [--services <쉼표 목록>](합본에 켤 서비스, V1_SERVICES 안. 주지 않으면 값 파일의 넷이고 돌려주는 꼴에 services 칸이 없다)
+ * [--plain-fifo](순수 선착순 기준선 무대, 값을 받지 않는다. 주지 않으면 plainFifo 칸이 없다, ADR-0459). 모르는 인자는 Error
  * @param {string[]} argv
- * @returns {{ redisTls: boolean, replicas: number | undefined, cpus: number | undefined, memoryMi: number | undefined, services?: string[] }}
+ * @returns {{ redisTls: boolean, replicas: number | undefined, cpus: number | undefined, memoryMi: number | undefined, services?: string[], plainFifo?: true }}
  */
 export function v1Plan(argv) {
   let redisTls = true;
@@ -628,9 +632,11 @@ export function v1Plan(argv) {
   let memoryMi;
   /** @type {string[] | undefined} */
   let services;
+  let plainFifo = false;
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
-    if (a === '--redis-tls') {
+    if (a === '--plain-fifo') plainFifo = true;
+    else if (a === '--redis-tls') {
       const v = argv[++i];
       if (v !== 'on' && v !== 'off') throw new Error('--redis-tls는 on·off다');
       redisTls = v === 'on';
@@ -654,7 +660,7 @@ export function v1Plan(argv) {
       } catch (e) {
         throw new Error(`--services: ${e instanceof Error ? e.message : String(e)}`);
       }
-    } else throw new Error(`v1의 모르는 인자: ${a}(쓰는 법: v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>])`);
+    } else throw new Error(`v1의 모르는 인자: ${a}(쓰는 법: v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>] [--plain-fifo])`);
   }
-  return { redisTls, replicas, cpus, memoryMi, ...(services ? { services } : {}) };
+  return { redisTls, replicas, cpus, memoryMi, ...(services ? { services } : {}), ...(plainFifo ? { plainFifo } : {}) };
 }

@@ -42,7 +42,7 @@ import { pollStages } from './lib/model.mjs';
 import { seatCount } from './lib/seats.mjs';
 import { accountRef, pidOf, sidOf } from './lib/users.mjs';
 import { DEFAULTS, SCENARIOS, UsageError, V1_ENTRY_SCENARIO, V1_SCENARIOS, parseArgs } from './runner/args.mjs';
-import { alignOrderingOpen, mergeTokenRows, spearman, tokenPassPlan } from './runner/ordering.mjs';
+import { alignOrderingOpen, fillOrderingTokens, orderingStageProblem, spearman, tightOrderingOpen, tokenAgeProblem } from './runner/ordering.mjs';
 import { assertLocalConfig, compareExperiment, experimentFor, manifestNotes, renderComparison } from './runner/split-compare.mjs';
 import { F0812_PRIOR_MEASUREMENTS, F0812_SCENARIOS, F0812_STOP_RULES, F0812_WINDOWS, judgeLocalScenario } from './runner/gameday-local.mjs';
 import { F0813_PRIOR_MEASUREMENTS, F0813_RESTORE_DRILLS, F0813_SCENARIOS, F0813_STOP_RULES, F0813_WINDOWS, judgeG18Steps, judgeRecoveryScenario } from './runner/gameday-recovery.mjs';
@@ -1426,7 +1426,7 @@ async function runV1(a, runTag) {
     // F-08-4(MSR-040) 정렬 셀: 회차 일정 사본의 두 값을 실행 전에 바꾼다(seed-cli는 K1 모양으로 연다).
     // queue-svc·admission-ctrl의 일정 캐시(1초)가 지나야 새 값으로 진입·입장한다
     if (a.orderingCell !== undefined) {
-      await setEventOrdering(eventId, a.orderingCell);
+      await setEventOrdering(eventId, a.orderingCell, pub);
       await sleep(1600);
     }
     const readyAt = opensAtMs + V1_BATCH_WINDOW_MS + V1_DISPERSAL_WAIT_MS;
@@ -2935,19 +2935,16 @@ const ORDERING_BATCH_WINDOW_MS = 2000;
 const ORDERING_DRAND = Object.freeze({ genesisMs: 1_692_803_367_000, periodMs: 3_000, minDelayMs: 3_000 });
 /** 100k 루트 공시 실측 3.9초 + 1.1초 여유 [가정, F-08-4-t1 계획]. 제품의 비콘 최소 지연은 바꾸지 않는다 */
 const ORDERING_ROOT_BUDGET_MS = 5_000;
-/** 토큰 생성 회차 상한과 2회차부터의 속도 상한(F-08-4-t1). 500/s는 측정에서 99,994/100,000까지 왔다 */
-const ORDERING_TOKEN_ATTEMPTS = 4;
-const ORDERING_TOKEN_RETRY_RATE = 500;
 
 /**
  * 회차 일정 사본(q:{event:E}:cfg)의 lobbyShuffle·openBatch를 바꾼다(seed-cli는 K1 모양으로 연다).
- * queue-svc·admission-ctrl이 1초 캐시를 쓰므로 부르는 쪽이 1.6초 기다린다. `none`(둘 다 끔)은 제품이 거부한다
- * (ADR-0118 결정 2, redis-event-schedules·redis-leader-store가 0/0을 null로 읽는다). 그 사실을 측정에 적는다.
+ * queue-svc·admission-ctrl이 1초 캐시를 쓰므로 부르는 쪽이 1.6초 기다린다. `none`(둘 다 끔)은 순수 선착순 시험 값을 켠 무대(`pub`)에서만 쓴다(ADR-0459).
  */
-async function setEventOrdering(eventId, cell) {
+async function setEventOrdering(eventId, cell, pub) {
   const c = ORDERING_CELL_FLAGS[cell];
   if (!c) throw new Error(`모르는 정렬 셀이다: ${cell}`);
-  if (cell === 'none') throw new Error('none(둘 다 끔)은 운영 구성이 아니고 제품이 거부한다(ADR-0118 결정 2). 측정하지 않는다');
+  const stageProblem = orderingStageProblem(cell, pub);
+  if (stageProblem) throw new Error(stageProblem);
   const script = `import { createHotRedis } from '@peaket/platform'; import { readFileSync } from 'node:fs';
 const env = Object.fromEntries(readFileSync(process.env.PEAKET_BUNDLE_ENV_DIR + '/queue-svc.env', 'utf8').split('\\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 const redis = await createHotRedis({ url: env.PEAKET_QUEUE_REDIS_URL, startupTimeoutMs: 30000 });
@@ -3019,15 +3016,11 @@ try {
 
 /**
  * 사전 검증 토큰을 측정 전에 한 번 만든다(v1-entry-tokens.js). k6는 준비 시나리오와 본 시나리오의 VU 상태를 잇지 못하므로
- * 토큰을 파일로 떼어 낸다(2026-11-24 리허설 고침). 만든 수가 필요한 수보다 적으면 시작하지 않는다.
+ * 토큰을 파일로 떼어 낸다(2026-11-24 리허설 고침). 모자란 수는 다음 회차가 채우고 끝까지 모자라면 시작하지 않는다(fillOrderingTokens).
  */
 async function prepareOrderingTokens({ pod, hostDir, eventId, need, start, rate, runTag, outDir }) {
   onNode(['rm', '-f', `${hostDir}/out/prep.ndjson`]);
-  let rows = new Map();
-  const attempts = [];
-  for (let attempt = 0; attempt < ORDERING_TOKEN_ATTEMPTS; attempt++) {
-    const plan = tokenPassPlan({ need, made: rows.size, start, rate, attempt, retryRate: ORDERING_TOKEN_RETRY_RATE });
-    if (plan === null) break;
+  const runPass = async (plan, attempt) => {
     const file = `out/prep-${attempt}.ndjson`;
     const log = `out/prep-k6-${attempt}.log`;
     const env = { EVENT_ID: eventId, TOKENS_TOTAL: plan.total, TOKENS_START: plan.start, TOKENS_RATE: plan.rate, RUN_TAG: runTag };
@@ -3037,21 +3030,15 @@ async function prepareOrderingTokens({ pod, hostDir, eventId, need, start, rate,
       ['-n', NS, 'exec', pod, '--', 'sh', '-c', `cd /work && set -a && . ./token.env && set +a && rm -f ${file} ${log} && k6 run --quiet --no-usage-report --log-format=raw --console-output=${file} loadtest/scenarios/v1-entry-tokens.js > ${log} 2>&1`],
       { timeout },
     );
-    const text = onNode(['sh', '-c', `cat ${hostDir}/${file} 2>/dev/null || true`], { stdio: ['ignore', 'pipe', 'ignore'] });
-    rows = mergeTokenRows(rows, text);
-    attempts.push({ attempt, ...plan, made: rows.size });
-    if (rows.size >= need) break;
-  }
-  if (rows.size < need) {
-    const detail = attempts.map((a) => `#${a.attempt + 1} ${a.made}/${need} (${a.rate}/s)`).join(', ');
-    throw new Error(`사전 검증 토큰이 모자란다: ${rows.size} < ${need} (${detail}; token.env·out/prep-k6-*.log를 본다)`);
-  }
+    return onNode(['sh', '-c', `cat ${hostDir}/${file} 2>/dev/null || true`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  };
+  const { rows, attempts, firstAtMs } = await fillOrderingTokens({ need, start, rate, runPass, nowMs: () => Date.now() });
   const lines = [...rows.entries()]
     .sort(([a], [b]) => a - b)
     .map(([i, token]) => JSON.stringify({ i, token }))
     .join('\n');
   putNodeFile(hostDir, 'out/prep.ndjson', `${lines}\n`);
-  const prep = { need, made: rows.size, rate, attempts, path: '/work/out/prep.ndjson' };
+  const prep = { need, made: rows.size, rate, attempts, firstAtMs, path: '/work/out/prep.ndjson' };
   writeFileSync(join(outDir, 'prep.json'), JSON.stringify(prep, null, 2));
   return prep;
 }
@@ -3158,7 +3145,8 @@ async function runOrdering(a, runTag) {
     const redisTls = pub.redisTls;
     const cell = ORDERING_CELL_FLAGS[a.cell];
     if (!cell) throw new Error(`모르는 셀이다: ${a.cell}`);
-    if (a.cell === 'none') throw new Error('none(둘 다 끔)은 제품이 거부한다(ADR-0118 결정 2). Q-T23 기준선은 미측정으로 적는다');
+    const stageProblem = orderingStageProblem(a.cell, pub);
+    if (stageProblem) throw new Error(stageProblem);
     step('실행 잠금과 남은 것 쓸어 내기');
     await acquireLock(runTag, Date.now() + 6 * 3600_000);
     locked = true;
@@ -3175,7 +3163,7 @@ async function runOrdering(a, runTag) {
     const prelimOpen = Date.now() + 3600_000;
     seeded = true;
     const opened = await bundleSeed(['open', JSON.stringify({ eventId, opensAtMs: prelimOpen, startsAtMs: prelimOpen + 25 * 3600_000, seatCount: 1000, batchWindowMs: ORDERING_BATCH_WINDOW_MS, layoutVersion: 1 })]);
-    await setEventOrdering(eventId, a.cell);
+    await setEventOrdering(eventId, a.cell, pub);
     await sleep(1600);
     log(`회차 ${opened.created ? '새로' : '이미'} 열기(세대 ${opened.seatEpoch}), 임시 오픈 ${new Date(prelimOpen).toISOString()}`);
 
@@ -3192,14 +3180,14 @@ async function runOrdering(a, runTag) {
     const prep = await prepareOrderingTokens({ pod: pods[0], hostDir, eventId, need: needTokens, start: tokenStart, rate: a.tokenRate, runTag, outDir });
 
     // 토큰을 만든 뒤에 최종 오픈 시각을 정한다(로비 참가는 오픈 전이어야 하고, 토큰은 15분 안에 쓴다).
-    // 10만 루트 공시(3.9초)가 drand 라운드보다 늦어 late_root로 멈추지 않게, 라운드 여유가 5초 이상인 가장 이른 시각을 고른다
-    const opensAtMs = alignOrderingOpen({
-      earliestMs: Date.now() + 40_000 + prepS * 1000 + a.warmS * 1000,
-      ...ORDERING_DRAND,
-      minGapMs: ORDERING_ROOT_BUDGET_MS,
-    });
+    // safe: 루트 공시가 drand 라운드보다 늦어 late_root로 멈추지 않게, 라운드 여유가 5초 이상인 가장 이른 시각을 고른다.
+    // min: 제품의 가장 짧은 여유(3초)를 골라 공시가 그 안에 끝나는지 본다(ADR-0459)
+    const earliestMs = Date.now() + 40_000 + prepS * 1000 + a.warmS * 1000;
+    const opensAtMs = a.roundGap === 'min' ? tightOrderingOpen({ earliestMs, ...ORDERING_DRAND }) : alignOrderingOpen({ earliestMs, ...ORDERING_DRAND, minGapMs: ORDERING_ROOT_BUDGET_MS });
+    const ageProblem = tokenAgeProblem({ firstAtMs: prep.firstAtMs, endAtMs: opensAtMs + (2 + mainS) * 1000 });
+    if (ageProblem) throw new Error(ageProblem);
     const started = await bundleSeed(['open', JSON.stringify({ eventId, opensAtMs, startsAtMs: opensAtMs + 25 * 3600_000, seatCount: 1000, batchWindowMs: ORDERING_BATCH_WINDOW_MS, layoutVersion: 1 })]);
-    await setEventOrdering(eventId, a.cell);
+    await setEventOrdering(eventId, a.cell, pub);
     await sleep(1600);
     a.opensAtMs = opensAtMs;
     log(`최종 오픈 ${new Date(opensAtMs).toISOString()}(세대 ${started.seatEpoch}), 로비 준비 ${prepS}초, 본구간 ${2 + mainS}초`);
@@ -3301,16 +3289,19 @@ async function runOrdering(a, runTag) {
     writeFileSync(join(outDir, 'ordering.json'), JSON.stringify({ ...analysis, records: undefined, generator: { valid: generator.judge.valid, reasons: generator.judge.reasons, dropped: generator.dropped, cpuMeanPctMax: generator.cpuMeanPctMax, memMaxPctMax: generator.memMaxPctMax, vusMax: generator.vusMax } }, null, 2));
     writeFileSync(join(outDir, 'records.ndjson'), analysis.records.length ? `${analysis.records.map((r) => JSON.stringify(r)).join('\n')}\n` : '');
     log(`표본 ${analysis.sample.n}/${a.users}(표본률 ${analysis.sample.sampleRate?.toFixed(4)}), 스피어만 ${analysis.sample.rho}, 묶음 ${analysis.batch.n}건·rho ${analysis.batch.rho}, 게시 ${analysis.batch.publishMs}ms, 요청 ${records.length}건`);
+    const cellLabel = cell.operating ? a.cell : `${a.cell}, 기준선(운영 아님)`;
+    const roundGapText = a.roundGap === 'min' ? '가장 짧음(min, 제품의 최소 3초)' : `안전(safe, ${ORDERING_ROOT_BUDGET_MS / 1000}초 이상)`;
     const notes = [
-      `F-08-4 정렬 표본: 셀 ${a.cell}(로비 셔플 ${cell.lobbyShuffle ? '켬' : '끔'}·오픈 직후 묶음 ${cell.openBatch ? '켬' : '끔'}), 사용자 ${a.users}, 묶음 표본 ${a.batchUsers}건 ${a.batchRate}/s, 진입 ${cell.lobbyShuffle ? '없음(로비)' : `${a.entryRate}/s`}`,
+      `F-08-4 정렬 표본: 셀 ${cellLabel}(로비 셔플 ${cell.lobbyShuffle ? '켬' : '끔'}·오픈 직후 묶음 ${cell.openBatch ? '켬' : '끔'}), 사용자 ${a.users}, 묶음 표본 ${a.batchUsers}건 ${a.batchRate}/s, 진입 ${cell.lobbyShuffle ? '없음(로비)' : `${a.entryRate}/s`}`,
       `표본 ${analysis.sample.n}건(표본률 ${analysis.sample.sampleRate?.toFixed(4)}), 스피어만 ${analysis.sample.rho}, 묶음 스피어만 ${analysis.batch.rho}, p90 도착 ${analysis.batch.p90ArrivalMs}ms, 게시 ${analysis.batch.publishMs}ms`,
       '검증 재계산은 시드 공개(오픈+60분) 전이라 하지 않았다(proofMatches 미측정). 합성 봇은 넣지 않았다(봇 성공률 미측정)',
       `로비 판정은 trust-svc 없는 무대라 hd로 이어 간다. 발생기 ${nGen}대(CPU ${a.cpus}·메모리 ${a.memoryMi}Mi)`,
+      `라운드 여유 ${roundGapText}`,
     ].join('; ');
     writeFileSync(join(outDir, 'notes.txt'), `${notes}\n`);
     writeFileSync(join(outDir, 'infra.txt'), `${infraText({ cpus: a.cpus, memoryMi: a.memoryMi, generators: nGen, args: a })}\n${[
-      `정렬 셀: ${a.cell}(로비 셔플 ${cell.lobbyShuffle ? '켬' : '끔'}, 오픈 직후 묶음 ${cell.openBatch ? '켬' : '끔'})`,
-      `Redis TLS ${redisTls ? '켬' : '끔'}, 오픈 ${new Date(opensAtMs).toISOString()}, 로비 준비 ${prepS}초, 본구간 ${2 + mainS}초`,
+      `정렬 셀: ${cellLabel}(로비 셔플 ${cell.lobbyShuffle ? '켬' : '끔'}, 오픈 직후 묶음 ${cell.openBatch ? '켬' : '끔'})`,
+      `Redis TLS ${redisTls ? '켬' : '끔'}, 오픈 ${new Date(opensAtMs).toISOString()}, 로비 준비 ${prepS}초, 본구간 ${2 + mainS}초, 라운드 여유 ${roundGapText}`,
       `결과 파일 ${outcome.resultDir}/{회차}/shuffle-results·batch-results, 로비 ${outcome.lobby.files}개 파일·묶음 ${outcome.batch.files}개 파일`,
     ].join('\n')}\n`);
     if (a.record) {

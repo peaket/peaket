@@ -183,7 +183,7 @@ function parseRates(raw) {
 /** v1 ordering(F-08-4 MSR-040)의 셀과 인자. V1_SCENARIOS에 넣지 않고 여기서 직접 검사한다 */
 export function parseOrderingCellArgs(argv) {
   const cells = ['hybrid', 'fifo', 'prequeue', 'none'];
-  const valueFlags = new Set(['--cell', '--users', '--batch-users', '--batch-rate', '--lobby-rate', '--entry-rate', '--token-rate', '--warm', '--cpus', '--memory-mi', '--generators', '--run-id', '--profile', '--out']);
+  const valueFlags = new Set(['--cell', '--users', '--batch-users', '--batch-rate', '--lobby-rate', '--entry-rate', '--token-rate', '--warm', '--cpus', '--memory-mi', '--generators', '--run-id', '--profile', '--out', '--round-gap']);
   const flags = new Set(['--baseline', '--record']);
   const seen = new Map();
   for (let i = 0; i < argv.length; i++) {
@@ -215,6 +215,9 @@ export function parseOrderingCellArgs(argv) {
   if (batchUsers > users) fail(`--batch-users(${batchUsers})는 --users(${users}) 이하다`);
   const out = seen.get('--out');
   if (out === undefined || out.length === 0) fail('--out이 필요하다');
+  // 라운드까지의 여유: safe는 루트 공시가 늦지 않을 만큼 둔다. min은 제품의 가장 짧은 여유를 골라 공시가 제때인지 본다(ADR-0459)
+  const roundGap = seen.get('--round-gap') ?? 'safe';
+  if (!['safe', 'min'].includes(roundGap)) fail(`--round-gap은 safe·min 가운데 하나다: ${roundGap}`);
   const record = seen.has('--record');
   if (record && !seen.has('--run-id')) fail('--record에는 --run-id가 꼭 있어야 한다');
   if (!record && (seen.has('--run-id') || seen.has('--profile'))) fail('--run-id·--profile은 --record와 함께만 준다');
@@ -233,6 +236,7 @@ export function parseOrderingCellArgs(argv) {
     lobbyRate: intOf('--lobby-rate', 1, 100000, 200),
     entryRate: intOf('--entry-rate', 1, 100000, 2000),
     tokenRate: intOf('--token-rate', 1, 100000, 2000),
+    roundGap,
     warmS: intOf('--warm', 0, 3600, 10),
     cpus: intOf('--cpus', 1, 16, DEFAULTS.cpus),
     memoryMi: intOf('--memory-mi', 256, 32768, DEFAULTS.memoryMi),
@@ -406,7 +410,7 @@ export function parseArgs(argv) {
     const scenario = rest0[0];
     if (scenario === 'entry-steps') return parseEntryStepsArgs(rest0.slice(1));
     // F-08-4(MSR-040) 정렬 설정 비교: V1_SCENARIOS(사용자가 고르는 K1·K2·K7 시나리오)에 넣지 않는다.
-    //   node loadtest/run.mjs v1 ordering --cell hybrid --users 100000 --out <폴더> [--baseline]
+    //   node loadtest/run.mjs v1 ordering --cell hybrid --users 100000 --out <폴더> [--baseline] [--round-gap safe|min]
     if (scenario === 'ordering') return parseOrderingCellArgs(rest0.slice(1));
     if (scenario === 'soak') return parseSoakCommandArgs(rest0.slice(1));
     // F-08-9: 릴레이 장애 주입·검색·P-T1 추가 장애는 v1의 별도 하위 명령이다(계획 7.1~7.2)

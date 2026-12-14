@@ -71,6 +71,29 @@ export function alignOrderingOpen({ earliestMs, genesisMs, periodMs, minDelayMs,
 }
 
 /**
+ * 제품의 가장 나쁜 때를 잰다: 목록 고정부터 공시 라운드까지가 제품의 최소 지연 바로 위(`minDelayMs` 이상 `minDelayMs + slackMs` 미만)인 가장 이른 T=0(ADR-0459, `--round-gap min`).
+ * drand 값은 alignOrderingOpen처럼 부르는 쪽이 넘긴다.
+ */
+export function tightOrderingOpen({ earliestMs, genesisMs, periodMs, minDelayMs, slackMs = 50 }) {
+  for (const [name, value] of Object.entries({ earliestMs, genesisMs, periodMs, minDelayMs, slackMs })) {
+    if (!Number.isSafeInteger(value)) throw new Error(`${name}은(는) 안전한 정수여야 한다: ${value}`);
+  }
+  if (periodMs <= 0 || minDelayMs < 0 || slackMs <= 0) throw new Error('drand 주기·여유 폭은 0보다 크고 지연은 0 이상이어야 한다');
+  // 최소 지연을 채운 뒤 다음 라운드까지 더 남는 시간. 이 값이 여유 폭 안으로 들어올 때까지만 미룬다
+  const extraMs = (((genesisMs - minDelayMs - earliestMs) % periodMs) + periodMs) % periodMs;
+  return extraMs < slackMs ? earliestMs : earliestMs + extraMs - slackMs + 1;
+}
+
+/**
+ * 이 무대에서 그 셀을 재도 되는가. 안 되면 까닭과 다시 올리는 명령, 되면 null(ADR-0459 결정 6).
+ * `pub`은 무대의 공개 ConfigMap(v1-stage-public)이다. 시험 값 없이 올린 무대는 둘 다 끈 회차를 없는 회차로 읽어 진입이 모두 404다.
+ */
+export function orderingStageProblem(cell, pub) {
+  if (cell !== 'none' || pub.plainFifo === 'true') return null;
+  return 'none(둘 다 끔)은 비교 기준선이고 운영 구성이 아니라, 순수 선착순 시험 값을 켠 무대에서만 잰다(ADR-0459). 무대를 다시 올린다: node tools/local/cluster.mjs v1 --plain-fifo (다른 v1 인자는 그대로)';
+}
+
+/**
  * 사전 검증 토큰 생성 회차 하나의 계획(F-08-4-t1). 1회차는 요청 속도, 2회차부터는 낮은 속도 상한을 쓴다.
  * 회차마다 `need`만큼 시작 번호를 띄워 같은 사람 번호를 다시 만들지 않는다. 이미 채웠으면 null.
  */
@@ -107,6 +130,41 @@ export function mergeTokenRows(previous, text) {
   const out = new Map(previous instanceof Map ? previous : []);
   for (const [i, token] of tokenRows(text)) if (!out.has(i)) out.set(i, token);
   return out;
+}
+
+/**
+ * 사전 검증 토큰을 필요한 수만큼 채운다. 모자라면 남은 수만 다음 회차에 낮은 속도로 만들고, 한 회차가 실패해도 다음 회차로 간다.
+ * `runPass(plan, attempt)`는 회차를 돌리고 결과 파일의 글을 준다. 끝까지 모자라면 던진다(모자란 채 재기 시작하지 않는다).
+ * `firstAtMs`는 쓸 토큰을 처음 만든 회차를 시작한 때다(가장 오래된 토큰의 나이, tokenAgeProblem).
+ */
+export async function fillOrderingTokens({ need, start, rate, maxAttempts = 4, retryRate = 500, runPass, nowMs }) {
+  let rows = new Map();
+  let firstAtMs = null;
+  const attempts = [];
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const plan = tokenPassPlan({ need, made: rows.size, start, rate, attempt, retryRate });
+    if (plan === null) break;
+    const startedAtMs = nowMs();
+    try {
+      rows = mergeTokenRows(rows, await runPass(plan, attempt));
+      if (rows.size > 0) firstAtMs ??= startedAtMs;
+      attempts.push({ attempt, ...plan, made: rows.size });
+    } catch (e) {
+      attempts.push({ attempt, ...plan, made: rows.size, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  if (rows.size < need) {
+    const detail = attempts.map((a) => `#${a.attempt + 1} ${a.made}/${need} (${a.rate}/s${a.error ? `, 실패: ${a.error}` : ''})`).join(', ');
+    throw new Error(`사전 검증 토큰이 모자란다: ${rows.size} < ${need} (${detail})`);
+  }
+  return { rows, attempts, firstAtMs };
+}
+
+/** 가장 먼저 만든 토큰이 본구간이 끝나기 전에(여유 30초 포함) 만료되면 까닭, 아니면 null. 토큰 수명은 15분이다(docs/features/queue-admission.md §3 '사전 검증') */
+export function tokenAgeProblem({ firstAtMs, endAtMs, ttlMs = 900_000, marginMs = 30_000 }) {
+  const shortMs = endAtMs + marginMs - (firstAtMs + ttlMs);
+  if (shortMs <= 0) return null;
+  return `먼저 만든 사전 검증 토큰이 측정 중에 만료된다: 만료가 본구간 끝 + ${marginMs / 1000}초보다 ${shortMs}ms 이르다. 토큰 속도(--token-rate)를 올리거나 인원을 줄인다`;
 }
 
 /**

@@ -11,7 +11,8 @@
 //   node tools/local/cluster.mjs prometheus  Prometheus를 127.0.0.1:9090으로 연다(collect.py --prom-url)
 //   node tools/local/cluster.mjs v0      v0 배포(이미지 둘·Valkey·metrics-server·Secret·마이그레이션·앱(CPU HPA)·입구, docs/infra.md §3 'v0 배포')
 //   node tools/local/cluster.mjs v0-forward  v0 입구를 127.0.0.1:8443으로 연다(포트 전달)
-//   node tools/local/cluster.mjs v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N]  v1 측정 무대(한 프로세스 합본·릴레이·Valkey 둘·전용 PostgreSQL·DB 마이그레이션·Kafka 토픽·nginx 캐시, docs/verification.md §3.8 '합본의 v1 무대')
+//   node tools/local/cluster.mjs v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--plain-fifo]  v1 측정 무대(한 프로세스 합본·릴레이·Valkey 둘·전용 PostgreSQL·DB 마이그레이션·Kafka 토픽·nginx 캐시, docs/verification.md §3.8 '합본의 v1 무대').
+//                                         --plain-fifo는 순수 선착순 기준선(MSR-040의 none 셀)을 재는 무대다(운영 구성이 아니다, ADR-0459)
 //   node tools/local/cluster.mjs v1-down   v1 측정 무대를 내린다(네임스페이스 v1과 kind 노드 폴더. 클러스터는 그대로)
 //   node tools/local/cluster.mjs f028      F-02-8(OPS-300) 리더 교체 무대: 전용 클러스터 lane-obs-f028에 admission-ctrl 3복제·Valkey·합성 회차를 올린다
 //   node tools/local/cluster.mjs f028-down f028 네임스페이스만 지운다(클러스터는 그대로)
@@ -1010,14 +1011,14 @@ export async function v1(argv = []) {
   step(`시험 키와 Secret·무대 공개 값(Redis TLS ${plan.redisTls ? '켬' : '끔'}, 합본 복제 ${replicas})`);
   // 시험 키는 무대를 올릴 때마다 새로 만든다. 개인 성분은 Secret에만 넣는다(이 PC에 파일로 두지 않는다)
   const keys = v1Keys();
-  const secrets = v1Secrets({ keys, layout, tls: redisTlsCertificate(), replicas });
+  const secrets = v1Secrets({ keys, layout, tls: redisTlsCertificate(), replicas, plainFifo: plan.plainFifo });
   for (const secret of secrets) {
     await kubectl(['-n', V1_NAMESPACE, 'delete', 'secret', secret.metadata.name, '--ignore-not-found']);
     // create는 last-applied 주석을 남기지 않는다(apply는 비밀 값을 주석에 평문으로 남긴다)
     await kubectl(['create', '-f', '-'], { input: JSON.stringify(secret) });
   }
   // 실행 도구가 읽는 공개 값(개인 성분 없음). 실행 도구는 환경 파일 Secret을 읽지 않는다
-  await kubectl(['apply', '-f', '-'], { input: JSON.stringify(v1PublicConfigMap({ keys, redisTls: plan.redisTls, replicas, nginx })) });
+  await kubectl(['apply', '-f', '-'], { input: JSON.stringify(v1PublicConfigMap({ keys, redisTls: plan.redisTls, replicas, nginx, plainFifo: plan.plainFifo })) });
   // 생산자 스키마 ID 고정 파일(레지스트리가 없다, ADR-0357 결정 4). purchase-svc 릴레이 파드가 붙인다(v1-purchase-relay schemaIds.enabled)
   await kubectl(['apply', '-f', '-'], { input: JSON.stringify(v1SchemaIdsConfigMap()) });
   step(`전용 PostgreSQL과 DB ${V1_DATABASES.purchase}·${V1_DATABASES.payment}(새로 만든다)`);
@@ -1062,7 +1063,7 @@ export async function v1(argv = []) {
   await kubectl(['-n', V1_NAMESPACE, 'rollout', 'restart', 'deploy/queue-state-cache']);
   await kubectl(['-n', V1_NAMESPACE, 'rollout', 'status', 'deploy/queue-state-cache', '--timeout=300s']);
   step('준비됨');
-  console.log(`v1 무대: 합본 ${layout.queueUrl}·${layout.purchaseUrl}, 대기 상태 캐시 ${layout.stateUrl}, Redis TLS ${plan.redisTls ? '켬' : '끔'}, 합본 복제 ${replicas}${plan.cpus !== undefined ? `·CPU ${plan.cpus}` : ''}${plan.services ? `, 켠 서비스 ${plan.services.join('·')}` : ''}`);
+  console.log(`v1 무대: 합본 ${layout.queueUrl}·${layout.purchaseUrl}, 대기 상태 캐시 ${layout.stateUrl}, Redis TLS ${plan.redisTls ? '켬' : '끔'}, 합본 복제 ${replicas}${plan.cpus !== undefined ? `·CPU ${plan.cpus}` : ''}${plan.services ? `, 켠 서비스 ${plan.services.join('·')}` : ''}${plan.plainFifo ? ', 순수 선착순 시험 값 켬(운영 구성이 아니다)' : ''}`);
   console.log("측정: node loadtest/run.mjs v1 queue|seat-hold|payment …(docs/verification.md §3.9 'v1 경로')");
 }
 
@@ -1813,7 +1814,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const cmd = process.argv[2];
   const cmds = { up, image, observability, 'telemetry-ingest': telemetryIngest, grafana, prometheus, v0, 'v0-forward': v0Forward, v1, 'v1-down': v1Down, f028, 'f028-down': f028Down, gateways, 'gateways-admission': gatewaysAdmission, 'mesh-netpol': meshNetpol, kyverno, 'realtime-gw': realtimeGw, demo, 'demo-seed': demoSeed, 'demo-status': demoStatus, 'demo-down': demoDown, down, status: async () => console.log(await kubectl(['get', 'pods', '-A', '-o', 'wide'])) };
   const usage = () => {
-    console.error('쓰는 법: node tools/local/cluster.mjs up [--v0-only]|image|observability|telemetry-ingest|grafana|prometheus|v0|v0-forward|v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>]|v1-down|f028|f028-down|gateways|gateways-admission restore|empty|remove|mesh-netpol|kyverno [--env demo|staging|prod]|realtime-gw [--image <이름:태그>]|demo [--skip-build] [--only <목록>]|demo-seed [--check|--apply]|demo-status|demo-down|status|down');
+    console.error('쓰는 법: node tools/local/cluster.mjs up [--v0-only]|image|observability|telemetry-ingest|grafana|prometheus|v0|v0-forward|v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>] [--plain-fifo]|v1-down|f028|f028-down|gateways|gateways-admission restore|empty|remove|mesh-netpol|kyverno [--env demo|staging|prod]|realtime-gw [--image <이름:태그>]|demo [--skip-build] [--only <목록>]|demo-seed [--check|--apply]|demo-status|demo-down|status|down');
     process.exit(2);
   };
   if (!cmds[cmd]) usage();
