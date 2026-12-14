@@ -999,6 +999,8 @@ function chartFailChecks(values) {
     'diagnose.heapPercent 10~90': values.diagnose.heapPercent >= 10 && values.diagnose.heapPercent <= 90,
     'diagnose.s3Endpoint는 local·ci만': !values.diagnose.s3Endpoint || ['local', 'ci'].includes(values.env.PEAKET_ENV),
     'AWS_ENDPOINT_URL*·AWS_CONFIG_FILE은 local·ci만': ['local', 'ci'].includes(values.env.PEAKET_ENV) || [values.env, s.env, values.outboxRelay.env].every((e) => Object.keys(e ?? {}).every((x) => !x.startsWith('AWS_ENDPOINT_URL') && x !== 'AWS_CONFIG_FILE')),
+    // 순수 선착순 시험 값(F-08-4, ADR-0459 결정 8): local·ci 밖에서는 값과 상관없이 이름이 없어야 한다
+    'PEAKET_TEST_PLAIN_FIFO는 local·ci만': ['local', 'ci'].includes(values.env.PEAKET_ENV) || [values.env, s.env, values.outboxRelay.env].every((e) => !Object.hasOwn(e ?? {}, 'PEAKET_TEST_PLAIN_FIFO')),
     'NODE_OPTIONS에 안전 옵션을 끄는 값이 없다': [values.env, s.env, values.outboxRelay.env].every((e) => !/(^|\s)--(no-disable-sigusr1|no-report-exclude-env|no-report-exclude-network|no-report-on-fatalerror|inspect)(=|-|\s|$)/.test(String(e?.NODE_OPTIONS ?? '').replaceAll('_', '-'))),
     // peaket.workerChecks(BAT-220, docs/streaming.md §2.2·§2.3): 작업자 모드면 추가 포트·앱 포트 라벨·Lease가 없고 자동 확장·KEDA·카나리가 꺼져 있다
     '작업자 모드는 끔이거나, 앱 포트에 기대는 값·Lease·자동 확장·카나리가 없다': !values.worker?.enabled || (
@@ -1071,15 +1073,18 @@ test('공용 차트의 CI 값 파일은 템플릿의 required 값을 모두 채�
   }
   // 새 fail이 생기면 chartFailChecks 표도 고친다(센 수가 다르면 실패). 지금 차트의 fail 수: 값 꼴·태그 환경·HPA 넷·이그레스 칸, 갈래 1 PRF-215가 더한
   // Lease 이름·볼륨·추가 포트 검사, BAT-075 진단 수집 다섯, BAT-220 작업자 모드 넷(여기까지 39), F-01-8 법정 seq 셋, F-04-14 증거 저장소 둘,
-  // F-09-11 롤링 업데이트 둘·PDB 넷·카나리 여덟, OPS-430 KEDA 열하나(30 더해 69), F-02-8 제어 포트·리더 파드 표시 아홉(78)
+  // F-09-11 롤링 업데이트 둘·PDB 넷·카나리 여덟, OPS-430 KEDA 열하나(30 더해 69), F-02-8 제어 포트·리더 파드 표시 아홉(78), F-08-4 순수 선착순 시험 값 하나(79)
   const failCount = files.reduce((n, [, t]) => n + (t.match(/\bfail\s+(?:"|\(printf)/g) ?? []).length, 0);
-  assert.equal(failCount, 78, `fail ${failCount}개`);
+  assert.equal(failCount, 79, `fail ${failCount}개`);
   // 표가 정말 값을 본다: 잘못된 조합은 걸린다
   const [, base] = sets[0];
   const broken = (patch) => Object.entries(chartFailChecks(chartMerge(base, patch))).filter(([, ok]) => !ok).map(([w]) => w);
   assert.deepEqual(broken({ service: { keda: { enabled: true, minReplicaCount: 1, maxReplicaCount: 2, triggers: [{ type: 'cpu', metadata: {} }] } } }), ['KEDA와 HPA를 함께 켜지 않음', 'KEDA trigger type은 cron·prometheus·kafka·redis']);
   assert.deepEqual(broken({ service: { rollout: { steps: [{ weight: 50, pauseSeconds: 60 }, { weight: 25 }] } } }), ['rollout weight는 단계마다 커진다', 'rollout 마지막 weight는 100']);
   assert.deepEqual(broken({ service: { legalAccessSeq: { enabled: true } } }), ['legalAccessSeq는 autoscaling과 함께 켜지 않음', 'legalAccessSeq는 rollout과 함께 켜지 않음']);
+  // F-08-4: local·ci 밖이면 끈 값('0')이라도 이름만으로 걸리고, ci에서는 걸리지 않는다
+  for (const env of ['staging', 'prod', 'demo']) assert.ok(broken({ env: { PEAKET_ENV: env }, service: { env: { PEAKET_TEST_PLAIN_FIFO: '0' } } }).includes('PEAKET_TEST_PLAIN_FIFO는 local·ci만'), env);
+  assert.deepEqual(broken({ env: { PEAKET_ENV: 'ci' }, service: { env: { PEAKET_TEST_PLAIN_FIFO: '1' } } }), []);
   // F-02-8: 잘못된 제어 조합은 실제로 걸린다(worker+control, control 포트가 앱 포트와 같음, leaderOnly인데 leaderPodMark 없음)
   assert.deepEqual(
     broken({
