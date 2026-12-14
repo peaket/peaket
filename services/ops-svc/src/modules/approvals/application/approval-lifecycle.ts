@@ -328,7 +328,8 @@ export class ApprovalLifecycle {
         expired += out.expired;
         failed += out.failed;
       } catch {
-        // 지급 만료 작업 실패는 승인 수명주기 tick을 멈추지 않는다
+        // 지급 만료 작업 실패는 승인 수명주기 tick을 멈추지 않는다. 실패 수로 세어 approval-tick-failed 로그에 남긴다
+        failed += 1;
       }
     }
     return { escalated, expired, failed };
