@@ -3,7 +3,7 @@
 // QR 뼈대는 WalletLiveShell이 첫 HTML data URI로 그린다. 미리 받을 그림 요청이 없다(BAT-177).
 import type { PageProps } from '@/shared/lib/page-props';
 import { AppShell } from '@/widgets/app-shell';
-import { WalletLiveShell } from '@/widgets/ticket-wallet';
+import { WalletLiveShell } from '@/widgets/ticket-wallet/server';
 
 export async function MyTicketsPage({ searchParams }: PageProps) {
   if (process.env.NODE_ENV === 'development' && (await searchParams).state !== undefined) {
