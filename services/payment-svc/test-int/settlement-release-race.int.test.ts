@@ -287,10 +287,11 @@ describe('F-06-3 IR-02 포트원 실행 기록의 겹침', () => {
     alerts: (await watcher.query('select event_key, kind, severity, source_id from settlement_alert_request order by event_key')).rows,
   });
   const traceOf = (batchId: string, bulkPayoutId: string, because: string) => {
-    const key = `portone-execution-refused:${batchId}:${bulkPayoutId}`;
+    const target = `${batchId}:${bulkPayoutId}`;
+    const key = `portone-execution-refused:${target}`;
     return {
-      cases: [{ event_key: key, kind: 'PORTONE_LEDGER_MISMATCH', source_id: batchId, detail: expect.stringContaining(because) }],
-      alerts: [{ event_key: key, kind: 'settlement_portone_withdrawal_unmatched', severity: 'SEV2', source_id: batchId }],
+      cases: [{ event_key: key, kind: 'PORTONE_LEDGER_MISMATCH', source_id: target, detail: expect.stringContaining(because) }],
+      alerts: [{ event_key: key, kind: 'settlement_portone_withdrawal_unmatched', severity: 'SEV2', source_id: target }],
     };
   };
 
