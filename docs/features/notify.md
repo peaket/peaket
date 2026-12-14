@@ -743,6 +743,17 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 - **시험**: N-T19 ⑳~㉙. 실제 PostgreSQL(core·ticket DB)·gRPC 왕복과 재시도(㉕~㉘)는 core-svc 통합 시험 `test-int/notify-wallet-reminder.int.test.ts`가 본다. 알림함 행 시점은 F061D ①~③(`services/core-svc/test/notify-intake-inbox.test.ts`)이다.
 - **남는 것**: 실제 SES·Solapi 발송과 키는 F-06-6·F-06-9, 알림톡·웹 푸시는 뒤 슬라이스다.
 
+### 4.16 파트너 알림: 지급 연기(추천 적용 2026-12-14, F-06-3-notice, GAT-290, ADR-0468)
+
+파트너(판매자)에게 이메일로 가는 첫 알림이다. 팬 알림과 받는 사람이 달라 원장을 따로 둔다. 종류는 지금 지급 연기(`PAYOUT_POSTPONED`) 하나다.
+
+- **입구**: ops-svc만 부르는 core-svc 내부 `POST /internal/v1/notify/partner-events`(내부 토큰). 본문은 `{noticeId, type, promoterId, payoutDate}`이고 정의 밖 칸은 받지 않는다. 성공은 202 `{created, duplicate}`, 모양이 틀리거나 없는 판매자면 422 `invalid-notify-event`다.
+- **중복 열쇠**: `noticeId`는 `payout-postponed:{묶음 ID}:{판매자 ID}`다. 원장 `partner_notification`의 기본 키라 같은 알림은 한 행이고, 다시 와도 처음 값이 남는다.
+- **받는 사람**: 보내는 순간의 판매자 정보 이메일(`promoter.email`) 하나다. 원장·로그에는 주소를 남기지 않는다. 비어 있으면 실패로 세고 다시 본다.
+- **보내기**: 팬 메일과 같은 전송기·초당 한도·임대·다시 보내는 간격·최대 시도를 쓴다. 쓸모 기한은 미룬 지급일의 KST 자정 끝이고, 지나면 보내지 않고 `EXPIRED`다. 결과를 모르는 실패도 다시 보낸다(돈에 관한 통지, §10). 밤 규칙은 이메일이라 걸리지 않는다.
+- **문안**: 코드에 고정한다. 정본은 docs/design/d5 §6.10 '지급 연기 알림'이다.
+- **남는 것**: 파트너 콘솔 알림함, 파트너용 발신 이름, 반송 사건을 이 원장에 잇기, 다른 파트너 알림 종류.
+
 ## 5. 대기실 오픈 안내 대량 발송(추천 적용 2026-10-30)
 
 ### 5.1 무엇이 문제인가
@@ -953,6 +964,7 @@ docs/architecture.md §8.4의 운영 확인 계측 표다. SLI는 실제로 재�
 | 밤·광고 규칙이 지켜진다 | `notify_suppressed_total{reason}`(night·quiet_ad·unsubscribed·expired), `notify_ad_sent_quiet_hours_total` | 없다 | 알림 규칙 | `notify_ad_sent_quiet_hours_total`가 0보다 크면 SEV2(`kind` legal) | N-T3·N-T4 |
 | 이메일 평판이 나빠지지 않는다 | Amazon SES configuration set 이벤트(SNS)의 반송·스팸 신고 수 | 없다 | 알림 채널 | 하루 스팸 신고율 0.1% [가정] 초과 SEV3(`kind` hygiene). Google 안내의 '0.1% 아래 유지, 0.3% 피하기'를 따른다 | N-T13 |
 | 파트너 웹훅이 간다 | `webhook_delivery` 상태별 수, `webhook_endpoint_failing`(계속 실패하는 엔드포인트 수) | 없다 | 발송 원장 | DEAD 1건이면 SEV3(ADR-0078), 서명 비밀을 읽지 못하면 SEV3 | V-T24·V-T34 |
+| 파트너 알림 메일이 간다(2026-12-14, F-06-3-notice, §4.16) | 게이지 `notify_partner_oldest_open_seconds`(처리 중인 가장 오래된 `partner_notification` 행의 나이, 없으면 0)·`notify_partner_undelivered`(최근 24시간 [가정]에 `DEAD`·`EXPIRED`로 끝난 행 수) | 끝내 보내지 못한 알림 0건 | 발송 원장 | 나이 3,600초 [가정] 초과가 5분이면 SEV3 `notify_partner_stuck`, 1건 이상이 1분이면 SEV3 `notify_partner_undelivered`, 런북 RB-19 | 파일 대역 무대에서 입구에 한 건을 넣고 `SENT`와 메일 한 줄을 본다 |
 | SES 결과 구독이 확인됐다(ADR-0420) | 운영 로그 `notify-sns-subscription-pending`(`topicArn`·`token`), `notify_provider_webhook_rejected_total{provider="ses", reason="SUBSCRIPTION_CONFIRMATION"}` | 없다 | 알림 채널 | 경보 없음. 켜기 런북의 확인 단계에서 본다 | SNS 구독 상태가 '확인됨'이고 시험 발송의 `Delivery` 사건이 원장에 붙는다 |
 | 운영 밖 실발송이 허용 목록 안에서만 나간다(ADR-0420) | 시작 거부 오류(`PEAKET_NOTIFY_TEST_ALLOWLIST`), 목록 밖 수신자의 `DEAD`(`test-recipient-not-allowed`) | 없다 | 발송 원장 | 경보 없음(데모·로컬 전용) | 데모를 켠 뒤 목록 밖 주소로 낸 시험 작업 하나가 대행사를 부르지 않고 `DEAD`다 |
 
@@ -973,6 +985,7 @@ docs/architecture.md §8.4의 운영 확인 계측 표다. SLI는 실제로 재�
 | 템플릿 판·심사 기록 | 종류·언어·판·상태·본문 해시·git SHA·제출 본문 스냅숏·제공자 ID·사유 코드·행위자·시각. 실제 개인정보·판매자 정보는 없다 | 판은 쓰는 작업이 끝나고 1년 [가정], 사건 기록은 3년 [가정] | ADR-0391 |
 | 대량 발송·조각 | 회차, 단계, 판, 창, 신청 ID 범위, 합계(사람 식별값 없음) | 끝난 뒤 30일 [가정] 정비 묶음으로 지운다(추천 적용 2026-10-30) | docs/data.md §6 |
 | 파트너 웹훅 원장 | thin 본문, 상태, 응답 코드 | 끝난 뒤 30일 [가정] | ADR-0109 |
+| 파트너 알림 원장(`partner_notification`) | 중복 열쇠, 종류, 판매자 ID, 미룬 지급일, 상태, 오류 이름, 대행 메시지 ID. 주소·상호·금액·본문은 없다 | 끝난 뒤 90일 [가정] | ADR-0468 |
 
 - **알림 문구 변수 규칙**(추천 적용 2026-10-30): `notification_job.vars`에는 그 알림 종류의 허용 목록 스키마에 있는 값만 넣는다. 넣을 수 있는 것은 대상 ID와 화면에 보일 공개 값(공연명, 회차 일시, 좌석 등급, 금액, 예매번호 끝 4자리, 기한)이다. 판매자 정보 7항목은 변수에 넣지 않고 이메일을 보낼 때 catalog에서 읽는다(§4.9.2). 이름·이메일·전화번호·주소·계좌번호·연계정보·pid·예매번호 전체·좌석 번호·문의 본문은 넣지 않는다. 작업을 만들 때 스키마 검사(Zod)가 모르는 키를 거부하고, 값 안의 이메일·전화번호 꼴(docs/features/search.md §11과 같은 패턴)을 찾으면 그 작업을 만들지 않고 오류로 센다. 받는 주소·전화번호는 보낼 때 identity에서 읽는다. 변수는 1KB [가정]까지다. 대량 발송은 변수를 조각에 두지 않고 보낼 때 카탈로그에서 읽는다.
 - **웹 푸시와 국외 이전**: 구독 주소·암호화한 본문·TTL·긴급도·Topic 머리·보낸 시각과 길이가 이용자 브라우저 회사의 푸시 서비스(주로 미국)로 간다(data-classification 국외 이전 목록 국-09). 국외 이전인지는 법률 확인 필요이고, 그 전까지 처리방침에 보수적으로 공개한다(ADR-0139 결정 6). Topic은 HMAC 값, 본문은 RFC 8291 암호화, VAPID `sub`는 팀 메일이다.
@@ -1034,6 +1047,7 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 | N-T35 | 템플릿 판·내부 검토·활성(추천 적용 2026-11-26, ADR-0391): `BOOKING_CONFIRMED` ko 판 1·2를 등록하고, 같은 판을 다시 등록한다. 코드에 없는 판, 검토 뒤 파일을 바꾼 해시, 검토 항목이 빠진 승인, 반려 사유 없음, 등록자와 같은 사람의 검토, `cs_lead`가 아닌 사람의 검토, `commander`가 아닌 사람의 활성, 제출자와 같은 사람의 활성, `APPROVED` 전 활성, 활성 판이 둘인 동시 요청, 옛 판 폐기 뒤 24시간 안과 밖의 작업을 넣는다 | 등록은 `DRAFT`, 같은 판은 409 `notification-template-version-exists`, 코드에 없으면 422다. 해시가 다르면 409 `notification-template-hash-mismatch`이고 검토·제출·활성 모두 막힌다. 승인은 항목 10개가 모두 있어야 하고 빠지면 409 `notification-template-review-required`, 반려는 사유가 필요하며 `DRAFT`로 돌아간다. 검토는 `cs_lead`만, 활성은 `commander`만 하고 제출자와 같으면 403 `notification-template-activation-forbidden`이다. `(kind, locale)`의 `ACTIVE`는 하나이고 동시 활성은 하나만 성공한다. 옛 판 작업은 24시간 [가정] 안에는 옛 `templateId`로, 밖에는 새 판이나 대체로 간다. 모든 사건이 `notification_template_event`에 행위자·사유·해시와 함께 남고 본문 원문은 남지 않는다. 연결: FR-053 | API·통합 시험(PostgreSQL·시계 고정) |
 | N-T36 | 제공자 제출·반려·정합(추천 적용 2026-11-26, ADR-0391): Solapi v2 흉내가 등록 201 `PENDING`, 검수 요청 200 `INSPECTING`, 같은 `name`·본문 중복, 500, 10초 시간 초과, `APPROVED`, `REJECTED`와 자유 글 `comments`, 승인 뒤 정지·삭제를 돌려준다. 등록은 됐고 검수 요청만 실패하는 경우, 활성 판이 없는 종류와 문자 대체를 함께 본다 | 제출은 `channelId`·`name`(`PEAKET_{KIND}_{LOCALE}_V{n}`)·`content`·`categoryCode`·`buttons`·`messageType=BA`·`emphasizeType=NONE`을 보내고, 등록 뒤 검수 요청을 한 번 보낸다. 검수 요청만 실패하면 등록을 다시 하지 않고 검수 요청만 다시 한다. 시간 초과는 `SUBMITTED`로 두고 같은 `name`·본문 해시로 목록을 조회해 입양한다. `PENDING`·`INSPECTING`은 `SUBMITTED`, `APPROVED`는 `APPROVED`와 `provider_template_id`, `REJECTED`는 `REJECTED`와 옮긴 사유 코드다. `ACTIVE`가 정지·삭제되면 `SUSPENDED`·SEV2이고 알림톡을 멈추며 문자 대체·이메일·웹 푸시가 간다. 활성 판이 없으면 `notify_template_fallback_total{reason="no_active"}`·SEV3이고 알림톡만 건너뛴다. 장부와 제공자가 다르면 `notify_template_reconcile_mismatch_total`이 오른다. 제출·상태 확인 로그에 본문 원문·개인정보가 없다. 연결: FR-053 | 통합 시험(제공자 흉내·시계 고정) |
 | N-T37 | 템플릿 관리 화면·권한·접근성(추천 적용 2026-11-26, ADR-0391): 종류·언어 목록과 상세, 상태·제공자 배지, 본문 미리보기, 검토 항목, 이전 판 비교, 역할별 버튼, 로딩·빈 화면·에러·401·403·409, 키보드·스크린리더를 본다 | 목록은 최근 판과 `ACTIVE`를 구분해 보여 준다. 상세의 변수는 강조되고 실제 개인정보는 없다. `operator`는 등록·제출, `cs_lead`는 검토, `commander`는 활성·폐기 버튼을 쓰고 나머지는 `aria-disabled`와 이유가 보인다. 409는 상태·해시·2인 규칙에 따라 다른 문구이고, 제공자에 닿지 못하면 결과 모름을 알린다. 모든 조작을 키보드로 하고 초점이 사라지지 않는다. 휴대폰은 읽기만 된다. 연결: FR-053 | 화면 시험(Playwright·axe·키보드) |
+| N-T38 | 파트너 알림: 지급 연기(2026-12-14, F-06-3-notice, §4.16, ADR-0468): 판매자 둘과 이메일이 빈 판매자를 두고, 내부 입구에 맞는·틀린·되풀이한 요청을 보내고, 메일 대행을 성공·실패·한도 초과로 바꾼다 | ① 맞는 요청은 202이고 같은 열쇠는 한 행이며 처음 날짜가 남는다. 토큰이 틀리면 401, 모르는 종류·정의 밖 칸·없는 날짜·열쇠와 다른 판매자·없는 판매자는 422이고 행이 없다 ② 판매자마다 메일 한 통이 보내는 순간의 이메일로 가고 제목·본문에 미룬 날짜가 있다 ③ 실패는 정한 간격으로 다시 보내고, 영구 거절과 최대 시도는 `DEAD`, 기한이 지나면 `EXPIRED`다. 우리 초당 한도는 시도로 세지 않는다 ④ 원장·로그에 주소·본문·대행 오류 원문이 없다 ⑤ 게이지 둘과 SEV3 둘이 기준에서 울리고 풀린다 ⑥ 실제 PostgreSQL에서 두 워커가 겹쳐도 한 통이고, `core_notify`는 판매자 표의 `id`·`email`만 읽으며 다른 역할은 원장을 쓰지 못한다 ⑦ 끝난 지 90일 넘은 행만 지워진다. | FR-062, settlement J-T47, ADR-0468 |
 
 ## 15. 검토한 다른 안
 

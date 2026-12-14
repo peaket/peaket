@@ -2287,6 +2287,21 @@ erDiagram
         timestamptz updated_at
         timestamptz completed_at "DONE·DEAD가 된 시각. 30일 [가정] 뒤 지운다"
     }
+    partner_notification {
+        text dedup_key PK "중복 열쇠 payout-postponed:{묶음 ID}:{판매자 ID}, 1~200자(추천 적용 2026-12-14, F-06-3-notice, ADR-0468)"
+        text kind "PAYOUT_POSTPONED"
+        uuid promoter_id FK "promoter.id. 받는 주소는 보낼 때 promoter.email에서 읽는다"
+        jsonb vars "문구 변수. payoutDate 하나(YYYY-MM-DD)"
+        text status "PENDING|RETRYING|SENT|DEAD|EXPIRED"
+        int attempts "대행을 부르거나 이메일이 없어 실패한 횟수, 0 이상"
+        timestamptz next_attempt_at
+        timestamptz lease_until "지나야 다른 워커가 집는다"
+        timestamptz expires_at "쓸모 기한. 미룬 지급일의 KST 자정 끝"
+        text last_error "분류한 이름만, 64자 이하. 주소·오류 원문 없음"
+        text provider_message_id
+        timestamptz created_at
+        timestamptz finished_at "SENT·DEAD·EXPIRED가 된 시각. 처리 중이면 null(CHECK)"
+    }
     notification_inbox {
         uuid id PK "UUIDv7. 알림함 항목 ID(추천 적용 2026-11-26, ADR-0390)"
         uuid account_id "받는 계정. 인덱스 (account_id, created_at DESC, id), 안 읽은 항목 부분 인덱스 (account_id) WHERE read_at IS NULL"
@@ -2600,9 +2615,9 @@ erDiagram
     ops_alert {
         uuid id PK "BAT-425 GAT-130(2026-11-15, R-583). purchase-svc 회차 취소 환불 자동 정지·신청 창 닫힘 경보"
         text event_key "멱등 키. kind와 함께 유니크(같은 경보는 한 건으로 모은다)"
-        text kind "AUTO_FAILURE_RATE|AUTO_FAILED_AMOUNT|AUTO_CONSECUTIVE_FAILURES|AUTO_CIRCUIT_OPEN|AUTO_REJECT_RATE|REFUND_WINDOW_CLOSED|scanner-freshness:{deviceId}"
+        text kind "AUTO_FAILURE_RATE|AUTO_FAILED_AMOUNT|AUTO_CONSECUTIVE_FAILURES|AUTO_CIRCUIT_OPEN|AUTO_REJECT_RATE|REFUND_WINDOW_CLOSED|scanner-freshness:{deviceId}|settlement_batch_unapproved|APPROVAL_ESCALATED(뒤의 둘은 event_key가 payout-batch-unapproved:{묶음 ID}·approval-escalated:{승인 ID}, 2026-12-14, ADR-0468) 등"
         text severity "SEV1|SEV2|SEV3"
-        text source "purchase-svc|ticket-svc"
+        text source "purchase-svc|ticket-svc|payment-svc|ops-svc 등"
         text reason
         jsonb detail "회차·결제사·1분 창 값 또는 스캐너 last_changes_at·ageMs"
         timestamptz created_at
@@ -3819,6 +3834,7 @@ erDiagram
 | 두 파드의 전송 일꾼이 같은 토스 지급 묶음을 함께 다시 보냄(추천 적용 2026-11-23, ADR-0369 결정 7) | 리더 파드만 보내고, 묶음 행의 `next_submit_at`을 읽은 값과 같을 때만 다음 시각으로 바꾸는 조건부 갱신으로 잡은 쪽만 보낸다. 겹쳐도 같은 멱등키라 결제사가 한 번만 받는다 | J-T5 |
 | 09시 `PREPARED` 토스 묶음을 일꾼이 두 번 만들거나, operator 확인 요청 둘이 같은 `PREPARED` 묶음을 함께 승인 대기로 바꿈(추천 적용 2026-11-23, ADR-0369 결정 13) | 만들기는 같은 결제사·상점·지급일의 `PREPARED`·`PENDING_APPROVAL`·`APPROVED`·`SUBMITTED` 묶음이 있으면 하지 않고, 마지막 가드로 `(pg, pg_store, payout_date)` 부분 유일 인덱스(그 네 상태, payment 0029)를 둔다. 요청 때 바꾸기는 묶음 행 `status = 'PREPARED'` 조건부 갱신과 정산서 묶기·상계를 한 트랜잭션에 쓰고, 0행이면 되돌린 뒤 409 `payout-batch-exists`다 | J-T38 ⑨ |
 | 두 파드의 15시 만료 작업이 같은 묶음을 함께 만료하거나 같은 지연 알림을 함께 보냄, 응답을 잃은 만료를 다시 부르는 동안 처음 요청이 늦게 커밋됨(2026-12-14, F-06-3 IR-02, ADR-0452) | 작업 전체는 advisory 잠금 하나로 한 파드만 돌지만, 그 잠금은 DB 연결이 끊기면 풀리므로 기대지 않는다. 만료는 payment 묶음 행의 조건부 갱신이 한 번만 이긴다. ops는 `payout_expiry_attempt` 한 행(묶음이 기본 키)을 함께 쓰고, 알림은 `notify_claimed_until`이 비었거나 지난 행만 잡는 조건부 갱신이 이긴 쪽이 보낸다(잡은 시간 2분 [가정], 만료 작업 간격보다 짧게). 보낸 판매자는 한 명씩 적는다. payment를 부르거나 알림을 보내는 동안 행 잠금을 쥐지 않는다. 보낸 직후 죽으면 한 번 더 갈 수 있어 받는 쪽이 중복 열쇠로 거른다(settlement §5.1) | J-T44 ③④⑥ |
+| 두 ops 파드가 같은 지급 연기 알림을 core-svc에 함께 넘기거나, 두 core 파드의 워커가 같은 파트너 메일을 함께 보냄(2026-12-14, F-06-3-notice, ADR-0468) | 넘기기는 `partner_notification`의 기본 키(`INSERT … ON CONFLICT DO NOTHING`)가 한 행만 만든다. 보내기는 `FOR UPDATE SKIP LOCKED`와 임대로 한 워커만 집는다. 대행이 받은 직후 워커가 죽으면 한 번 더 갈 수 있다 | J-T47 ⑥, N-T38 ①⑥ |
 | 15시 만료가 승인 상태를 읽은 뒤 같은 지급 묶음의 승인·실행이 시작됨, 또는 묶음을 만든 뒤 승인 행을 쓰기 전에 만료가 끼어듦(2026-12-14, F-06-3 IR-02, ADR-0452) | 만료는 `payout_batch`가 `PREPARED`·`PENDING_APPROVAL`이고 `approval_id`가 비었을 때만, 승인은 `PENDING_APPROVAL`이고 `approval_id`가 비었을 때만 바꾸는 조건부 갱신이라 하나만 이긴다. 실행은 `APPROVED`만 받는다. 만료 뒤에 생긴 대기 승인은 다음 바퀴가 처음 답으로 닫고, 끝난 시도 행이 있어 다시 알리지 않는다 | J-T44 ⑨ |
 | 지급 묶음의 반려(풀기)가 같은 묶음의 만료·승인·지급 건 넣기·다른 반려와 겹침(2026-12-14, F-06-3 IR-02, ADR-0452) | 풀기는 `payout_batch` 행을 `FOR UPDATE`로 먼저 잠그고, 잠근 뒤 상태(`PENDING_APPROVAL`·`APPROVED`)와 지급 건 없음을 다시 본 다음 정산서의 `payout_batch_id`를 비우고 묶음을 지운다. 만료·승인도 묶음 행의 조건부 갱신이 첫 문장이라 차례가 같다(묶음 → 정산서). 지급 건 넣기는 외래 키가 묶음 행에 거는 `FOR KEY SHARE`로 줄을 선다. 늦은 쪽은 409이거나(넣기는 외래 키 오류) 아무것도 바꾸지 않는다 | J-T44 ⑧ |
 | 지급 건을 적는 실행이 같은 정산서의 회차 취소(묶음에서 빼기·보류·새 판)와 겹침(2026-12-14, ADR-0466) | 지급 건을 더하는 쓰기는 묶음 행을 `FOR UPDATE`로 잡고 `APPROVED`를 확인한 다음, 지급 건이 없는 정산서를 ID 차례로 `FOR UPDATE`로 잡아 `CONFIRMED`이고 그 묶음에 붙어 있을 때만 넣는다. 묶음에서 빼는 쓰기도 묶음 행을 먼저 잡고 그 정산서에 `FAILED`·`CANCELED`가 아닌 지급 건이 없을 때만 정산서를 바꾼다. 묶음을 바꾸지 않는 보류와 새 판 만들기는 정산서를 잡은 뒤 같은 것을 본다. 결제사 호출은 모두 커밋 뒤다. 이미 지급 건이 있는 정산서는 실행이 잠그지 않아 결과 반영(지급 건 → 정산서 → 묶음)과 고리가 생기지 않는다. 실패한 지급 건을 다시 보내는 쓰기는 정산서를 잡은 뒤 `SCHEDULED`나 `FAILED`이고 같은 묶음일 때만 넣는다 | J-T46 ④⑤ |
@@ -4006,6 +4022,7 @@ erDiagram
 | 알림 발송 기록 (`notification_delivery`) | 스토리지 레벨 암호화(P2). 중복 키·종류·대상 ID·계정 ID·채널·요청 채널·상태·시각·발송 대행 메시지 ID·제공자 상태·결과 코드·제공자 사건 ID·문안 판만 둔다. 받는 주소·전화번호·본문은 넣지 않는다 | 90일 [가정] 뒤 파기한다. 법정 통지를 보낸 사실은 그 건의 처리 기록에 따로 남는다(추천 적용 2026-10-14, ADR-0062). 발송 시각으로 달마다 나눠 파티션째 지우고, 중복 막기는 7일 [가정] 보존하는 `notification_dedup`이 맡는다(추천 적용 2026-10-22, ADR-0086) |
 | 알림 제공자 이벤트 (`notification_provider_event`) | 스토리지 레벨 암호화(P2). 제공자·사건 ID·메시지 ID·사건 종류·결과 코드·시각만 둔다. 본문·이메일·전화번호·본문 해시는 넣지 않는다 | 90일 [가정] 뒤 지운다. 같은 사건의 재전송을 멱등하게 막고 CS가 제공자 결과를 확인하는 데 쓴다(추천 적용 2026-11-26, ADR-0388) |
 | 알림 실패 CS 건 열기 대기열 (`notification_cs_case_job`) | 스토리지 레벨 암호화(P2). 원래 배송 ID·까닭·제공자 결과 코드·시각·상태·시도·임대·오류 분류만 둔다. 주소·전화번호·본문·주문 ID는 넣지 않는다 | 끝난(`DONE`·`DEAD`) 행은 완료 시각 + 30일 [가정] 뒤 정비 일 `notification-cs-case-purge`가 지운다. 처리 중(`PENDING`·`RETRYING`) 행은 남긴다(2026-12-06, F-06-9 GAT-252-cs). 관제의 [CS 건 다시 열기]가 `DEAD` 행을 `PENDING`으로 되돌리면 완료 시각을 비워 다시 처리 중 행이 된다(추천 적용 2026-12-08, F-06-9-queue, notify §4.10.1) |
+| 파트너 알림 원장 (`partner_notification`) | 스토리지 레벨 암호화(P2). 중복 열쇠·종류·판매자 ID·미룬 지급일·상태·시각·오류 이름·대행 메시지 ID만 둔다. 이메일 주소·상호·금액·본문은 넣지 않는다 | 끝난(`SENT`·`DEAD`·`EXPIRED`) 시각 + 90일 [가정] 뒤 정비 일 `partner-notification-purge`가 지운다. 처리 중인 행은 남긴다(추천 적용 2026-12-14, ADR-0468) |
 | 알림함 (`notification_inbox`) | 스토리지 레벨 암호화(P2). 계정 ID·논리 키·종류·분류·대상·문구 변수·문안 판·읽은 시각만 둔다. 주소·전화번호·본문·판매자 정보는 넣지 않는다 | 1년 [가정] 뒤 `created_at` 기준 묶음 삭제. 탈퇴하면 바로 지우고, 계정 병합 때 대표 계정으로 옮기며 `logical_key`가 겹치면 하나만 남긴다(추천 적용 2026-11-26, ADR-0390) |
 | 알림 템플릿 판·심사 기록 (`notification_template`, `notification_template_event`) | 개인정보가 없다. 종류·언어·판·상태·본문 해시·git SHA·제출 본문 스냅숏·제공자 ID·사유 코드·행위자(관리 계정 ID)·시각만 둔다. 실제 수신자 주소·전화번호·이름은 넣지 않는다 | 판은 그 판을 쓰는 작업이 끝나고 1년 [가정], 사건 기록은 3년 [가정] 뒤 지운다. 관리 계정이 지워져도 행위자 ID는 남긴다(추천 적용 2026-11-26, ADR-0391) |
 | 알림 발송 작업 (`notification_job`)과 파트너 웹훅 발송 원장 (`webhook_delivery`) | 스토리지 레벨 암호화. 알림 작업에는 문구 변수와 문안 판만 두고 받는 주소·전화번호·본문·판매자 정보는 넣지 않는다(보낼 때 읽는다). 웹훅 원장의 본문은 thin 본문(개인정보·계정 ID·좌석 번호 없음, ADR-0062)이다 | 알림 작업은 보내거나 기한이 지나면 같은 트랜잭션에서 지우고 결과는 `notification_delivery`에 남긴다. 웹훅 원장은 성공·최종 실패 뒤 30일 [가정]에 정비 시간의 묶음 삭제로 지운다(추천 적용 2026-10-28, ADR-0109) |
