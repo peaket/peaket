@@ -16,7 +16,7 @@ import {
   type PromoterPage,
   type PromoterSummary,
 } from '../../domain/promoter-contract.js';
-import { planSellerChangeDecision, rejectionCategoryOf } from '../../domain/seller-profile.js';
+import { planSellerChangeDecision } from '../../domain/seller-profile.js';
 import { nextSellerChangeAuditRefusal, type DecidedSellerChange } from '../../domain/seller-change-audit.js';
 import type { SellerRow } from '../../domain/event-detail.js';
 import type {
@@ -399,7 +399,7 @@ export class DrizzlePromoterStore implements PromoterStore {
         now: q.now,
         decidedAt: c.decided_at === null ? null : toDate(c.decided_at),
         decidedReason: c.decision_reason,
-        decidedReasonCategory: rejectionCategoryOf(c.decision_reason_category),
+        decidedReasonCategory: c.decision_reason_category,
       });
       if (result.kind === 'decided') {
         await tx

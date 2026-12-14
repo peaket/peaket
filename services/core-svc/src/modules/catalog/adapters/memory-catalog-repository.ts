@@ -12,7 +12,6 @@ import type { EventDraft, PendingEvent } from '../domain/registration.js';
 import { destroyTime, lockTime } from '../domain/sale-eligibility.js';
 import type { EventEditable, StoredList } from '../domain/sale-ports.js';
 import type { PromoterContractPeriod } from '../domain/promoter-contract.js';
-import type { SellerRejectionCategory } from '../domain/seller-profile.js';
 import type { LayoutDoc } from '../domain/seatmap-layout.js';
 import type { OpsArtistView, OpsPlaceView } from '../domain/ops-catalog.js';
 import type { OpsWriteResult } from '../domain/ops-catalog-ports.js';
@@ -94,7 +93,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
       decidedAt: Date | null;
       decidedBy?: string;
       decisionReason?: string;
-      decisionReasonCategory?: SellerRejectionCategory | null;
+      decisionReasonCategory?: string | null;
       auditSentAt?: Date | null;
       auditRefusedCount?: number;
       auditFailedAt?: Date | null;

@@ -70,8 +70,8 @@ export interface SellerChangeOutcome {
   fields: string[];
   requestedAt: string;
   decidedAt: string;
-  /** 승인과 범주를 두기 전의 옛 반려는 null */
-  reasonCategory: SellerRejectionCategory | null;
+  /** 저장된 범주 그대로다(이 판이 모르는 값도 좁히지 않는다, ADR-0460 결정 5). 승인과 범주를 두기 전의 옛 반려는 null */
+  reasonCategory: string | null;
 }
 
 /** 반려·승인 사유의 최대 길이. 계약 조건 변경의 2,000자와 달리 판매자 정보는 500자로 둔다. */
@@ -104,8 +104,8 @@ export interface SellerChangeDecisionInput {
   decidedAt?: Date | null;
   /** 이미 결정된 요청을 같은 결정으로 다시 부를 때 저장된 결정 사유(없으면 이번 사유). 응답을 처음과 같게 만든다. */
   decidedReason?: string | null;
-  /** 이미 결정된 요청에 저장된 사유 범주. 같은 결정을 다시 받으면 이번 범주가 아니라 이 값을 답한다. */
-  decidedReasonCategory?: SellerRejectionCategory | null;
+  /** 이미 결정된 요청에 저장된 사유 범주. 같은 결정을 다시 받으면 이번 범주가 아니라 이 값을 그대로 답한다. */
+  decidedReasonCategory?: string | null;
 }
 
 export interface SellerChangeDecisionResult {
@@ -117,7 +117,7 @@ export interface SellerChangeDecisionResult {
   reviewer: SellerChangeReviewer;
   reason: string;
   /** 저장된(또는 이번에 저장할) 반려 사유 범주. 승인과 범주가 없는 옛 반려는 null */
-  reasonCategory: SellerRejectionCategory | null;
+  reasonCategory: string | null;
   /** APPLIED면 실제로 덮은 칸, REJECTED면 빈 배열. */
   fields: SellerProfileField[];
   /** APPLIED면 바꿀 칸. 저장소가 promoter에 덮는다. */
@@ -164,7 +164,7 @@ export function appliedSellerPatch(items: readonly SellerChangeItem[]): Partial<
 
 /**
  * 검토 결정을 판정한다. 상태 전이는 IN_REVIEW → APPLIED|REJECTED 한 번뿐이고,
- * 같은 결정을 다시 받으면 처음 결정 시각으로 같은 결과를 답한다(멱등). 다른 결정은 409다.
+ * 같은 결정을 다시 받으면 처음 결정 시각으로 같은 결과를 답한다(멱등). 다른 결정은 저장된 상태와 범주를 실은 409다.
  * 범주는 이미 결정된 요청을 가른 뒤에 본다: 범주를 모르는 이전 판 콘솔이 다시 보낸 같은 반려도 처음 결과를 받는다.
  * 저장소는 이 결과의 `patch`를 promoter에, `status`·`decidedAt`을 seller_profile_change에 쓴다.
  */
@@ -190,7 +190,11 @@ export function planSellerChangeDecision(input: SellerChangeDecisionInput): Sell
         seller: input.current,
       };
     }
-    throw new SellerProfileProblem('seller-change-decided', 409, '이미 결정된 판매자 정보 변경 요청입니다');
+    // 관제 화면이 먼저 저장된 결정을 알리는 데 쓴다. 저장된 내부 사유와 결정한 사람은 싣지 않는다(계획 §3.6 IR-02)
+    throw new SellerProfileProblem('seller-change-decided', 409, '이미 결정된 판매자 정보 변경 요청입니다', undefined, {
+      decidedStatus: input.status,
+      decidedReasonCategory: input.decidedReasonCategory ?? null,
+    });
   }
 
   const reasonCategory = validateRejectionCategory(input.decision, input.reasonCategory ?? null);
@@ -230,6 +234,8 @@ export class SellerProfileProblem extends Error {
     readonly status: number,
     readonly title: string,
     readonly detail?: string,
+    /** 그 응답에만 싣는 확장 칸(openapi Problem) */
+    readonly extensions?: Readonly<Record<string, unknown>>,
   ) {
     super(title);
     this.name = 'SellerProfileProblem';
@@ -237,9 +243,6 @@ export class SellerProfileProblem extends Error {
 }
 
 export const sellerChangeInvalid = (detail: string) => new SellerProfileProblem('seller-change-invalid', 422, '판매자 정보 변경 요청을 확인해 주세요', detail);
-
-/** 저장소의 범주 칸(text)을 정해 둔 범주로 좁힌다. 비었거나 모르는 값은 null */
-export const rejectionCategoryOf = (value: string | null): SellerRejectionCategory | null => SELLER_REJECTION_CATEGORIES.find((c) => c === value) ?? null;
 
 const isSellerField = (value: string): value is SellerProfileField => (SELLER_PROFILE_FIELDS as readonly string[]).includes(value);
 
@@ -330,7 +333,7 @@ export function sellerChangeOutcome(row: {
     fields: storedItems(row.changes).map((item) => item.field),
     requestedAt: row.requestedAt.toISOString(),
     decidedAt: row.decidedAt.toISOString(),
-    reasonCategory: rejectionCategoryOf(row.reasonCategory),
+    reasonCategory: row.reasonCategory,
   };
 }
 

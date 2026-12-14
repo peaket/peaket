@@ -78,7 +78,8 @@ const SellerChangeDecisionView = z
     status: z.enum(['APPLIED', 'REJECTED']),
     decidedAt: z.string(),
     reason: z.string(),
-    reasonCategory: z.enum(SELLER_REJECTION_CATEGORIES).nullable(),
+    // 저장된 값 그대로라 이 판이 모르는 범주도 지난다(ADR-0460 결정 5)
+    reasonCategory: z.string().nullable(),
     fields: z.array(z.string()),
     seller: z.record(z.string(), z.unknown()).nullable(),
   })
