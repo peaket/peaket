@@ -341,6 +341,15 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
   - 임시 고침에서 전체: queue-svc 단위 888/888, admission-ctrl 단위 477/477, `platform-security.test.mjs`까지 93/93, 세 작업 공간의 타입 검사 통과.
   - 임시 고침과 틀린 구현은 모두 지웠다.
 
+- **시험 리뷰 RV-13·RV-14 반영(2026-12-14, 시험 담당)**: 둘 다 받아들였다. 바꾼 시험 파일은 `services/queue-svc/test/edge-sale-flags-cases.ts` 하나다.
+
+  | 지적 | 고친 것 | 본 것 |
+  | --- | --- | --- |
+  | RV-13 | '100회차' 사례에만 한도 30초와 '판정 값이 아니다'는 주석 | 회차 수 100과 단언은 그대로다 |
+  | RV-14 | '예상 못 한 오류에서 멈추지 않는다'를 일정 읽기·판매 상태 읽기 두 줄로 나눔 | 판매 상태 읽기만 감싸고 일정 읽기의 오류를 던지는 구현 → 일정 줄만 실패(대역·실제 어댑터 하나씩, 2/118) |
+
+  지금 구현에서 queue-svc의 두 파일은 **36/118 실패**다(앞의 34/116에 일정 줄 둘이 늘었다). 임시 고침에서는 118/118이고, 임시 고침은 지웠다. 나머지 세 파일은 바꾸지 않아 다시 돌리지 않았다(13·1·1). 모두 더하면 51개다.
+
 ## 시험 이의
 
 **Q-T71 ⑪(경보 셋)을 멈췄다.** 고정한 시험을 통과하는 규칙 파일은 저장소의 경보 검사(`tools/ci/alert-check.mjs`, CI `tools-check`)를 통과할 수 없다. 규칙 파일 `deploy/platform/observability/alerts/edge-flag.yaml`은 이 가지에 넣지 않았다.
@@ -621,3 +630,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | plan | hot012-edge-adapters-plan2 | claude-opus-5-5 | 2026-12-14T18:15+09:00 | 2026-12-14T18:21+09:00 |
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T18:27+09:00 | 2026-12-14T19:26+09:00 |
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T19:30+09:00 | 2026-12-14T19:35+09:00 |
+| test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T19:39+09:00 | 2026-12-14T19:43+09:00 |
