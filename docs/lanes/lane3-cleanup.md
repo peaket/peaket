@@ -26,6 +26,7 @@
 - HOT-012 구현 리뷰 IR-03(낮음): `mode:entry` 값에는 판이 없어, 부른 쪽이 포기한 켬이 늦게 돌면 뒤의 끔을 덮어 진입 Degraded가 만료(길면 24시간)까지 켜진다. 지금은 부르는 코드가 없다. 명령 6의 실제 어댑터(F-02-6의 T4)를 만들 때 쓴 값을 다시 확인하거나 판을 둔다(`services/edge-flag-writer/src/domain/rules.ts`).
 - HOT-012 구현 리뷰 IR-04(낮음, T4 전에): `infra/modules/edge-flag-writer`의 `function_bucket` 기본값이 빈 글이라 변수를 빠뜨린 `terraform apply` 한 번이 함수·별칭·부르는 정책을 지운다. 버킷이 있으면 키도 있어야 한다는 확인과 함수·별칭의 지우기 막기를 더한다.
 - HOT-012 구현 리뷰 IR-07(낮음): 층 의존 규칙(`eslint.config.mjs`)이 `services/*/src/modules`만 봐서 `services/edge-flag-writer/src`의 `domain`·`application`·`adapters`에는 걸리지 않는다. 지금 어긴 곳은 없다.
+- HOT-012 구현 리뷰 IR-08(낮음): 저장소가 거절한 답도 차단기 창의 '끝난 호출'에 들어 실패율을 낮춘다(`services/queue-svc/src/modules/sale/application/edge-flag-sync.ts:84`). 같은 30초에 거절이 10번 있은 뒤 저장소가 멈추면 차단기가 실패 3번이 아니라 10번에 열리고, 그만큼 판매 상태 처리가 최대 1.9초씩 더 늦는다. 판매 상태는 그대로 쓰이고 차단기도 결국 열린다. 고친다면 거절을 창에 넣지 않게 공용 차단기를 바꾼다(`docs/review/plans/HOT-012-edge-adapters.md`).
 - HOT-011: queue-svc 통합 전체 실행 때만 시간에 기댄 묶음 시험 Q-T52③(test/batch-cases.ts)이 한 번 흔들렸다(따로 돌리면 통과). 부하가 겹쳐 시간이 밀린 것으로 보이나 원인은 확인하지 않았다.
 - BOT-044 뒤처리: 본인확인 복귀·탈퇴·로그인 수단 흐름의 손으로 쓴 fetch도 `fetchOnce`(시간 한도, 쓰지 않는 본문 버리기)로 바꾼다(docs/frontend.md §4.1 'api-client 밖의 호출'의 남는 한계, apps/web features/identity-verify·account-withdraw·login-methods).
 - BOT-047 브라우저 확인: 만 14세 미만 가입 취소 화면의 [홈으로]가 d5 §5.5의 보조 버튼이 아니라 글자 링크다(HOT-323부터, apps/web signup-consent)
