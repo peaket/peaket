@@ -288,7 +288,7 @@ function validEdgePlan() {
       { name: 'static', headers: [] },
     ],
     queueFiles: {
-      fallbackOrigin: { path: '/queue/fallback', s3ListBucketPrefixes: ['queue/shuffle-results/', 'queue/batch-results/'] },
+      fallbackOrigin: { path: '/queue/fallback', s3ListBucketPrefixes: ['queue/fallback/v1/queues/'] },
       resultPathPrefixes: ['/v1/queues/*/shuffle-results/*', '/v1/queues/*/batch-results/*'],
       errorCachingMinTtl: 1,
       resultHeaders: { 'Access-Control-Allow-Origin': 'https://www.peaket.example' },
@@ -636,7 +636,7 @@ test('F-09-4 대기열 파일 배포의 S3 대체 원본·CORS·shuffle-proof �
   const plan = realPlan('cloudfront-waf', 'edge-plan.json');
   const queueFiles = plan.queueFiles;
   assert.equal(queueFiles?.fallbackOrigin?.path, '/queue/fallback');
-  assert.deepEqual(queueFiles?.fallbackOrigin?.s3ListBucketPrefixes, ['queue/shuffle-results/', 'queue/batch-results/']);
+  assert.deepEqual(queueFiles?.fallbackOrigin?.s3ListBucketPrefixes, ['queue/fallback/v1/queues/']);
   assert.equal(queueFiles?.errorCachingMinTtl, 1);
   assert.equal(queueFiles?.resultHeaders?.['Access-Control-Allow-Origin'], 'https://www.peaket.example');
   assert.equal(queueFiles?.shuffleProof?.cacheControl, 'public, max-age=5');

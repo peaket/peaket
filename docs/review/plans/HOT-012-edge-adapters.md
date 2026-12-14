@@ -207,7 +207,33 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 ## 실패 확인
 
 - 계획 때 기준 트리에서 확인한 것: `services/edge-flag-writer`와 `lambda-edge-sale-flags`·`public-object-store`가 없고, queue-svc `start.ts`는 `ApplySaleChange`에 `edge`를 넘기지 않으며, `queue_state_mirror_failures_total`을 만드는 코드와 `edge_flag_` 경보 규칙이 0건이다. `node tools/ci/ledger.mjs --batch F-09-9`는 Q-T71 ①~⑪·Q-T72 ①~⑦이 빈칸이다.
-- 시험 담당이 돌린 명령·실패 수·까닭을 여기에 더한다.
+- **시험 담당이 돌린 것(2026-12-14, 기준 트리, 구현 없음)**. 새 시험은 모두 빨강이고, 파일을 못 읽어서가 아니라 시험마다 실패한다.
+
+  | 명령(작업 공간 폴더에서 `vitest run …`, 뿌리에서 `node --test …`) | 실패/전체 | 까닭 |
+  | --- | --- | --- |
+  | edge-flag-writer 전체 | 139/139 | `src/handler.ts`가 없다(Q-T71 ②③④⑤⑥⑦⑨) |
+  | queue-svc `test/edge-writer.test.ts` | 61/61 | `sale/index.ts`가 `edgeSaleFlagsFromEnv`를 내놓지 않는다(①②⑥⑨⑩) |
+  | queue-svc `test/edge-writer-config.test.ts` | 24/24 | 21개는 같은 까닭. 시작 함수 셋은 환경 값을 보지 않고 Redis에 잇다가 2초 안에 던지지 않는다(⑦, Q-T72 ⑤) |
+  | queue-svc `test/state-mirror-wiring.test.ts` | 2/2 | 공용 패키지가 `queueFilesStoreFromEnv`를 내놓지 않는다(Q-T72 ①⑤⑦) |
+  | admission-ctrl `test/result-files.test.ts`·`test/result-store-wiring.test.ts` | 3/8·20/20 | `batch/index.ts`가 `resultFilesFromEnv`를 내놓지 않는다(Q-T72 ②④⑤). 앞의 다섯은 있던 시험이다 |
+  | platform `test/public-object-store.test.ts` | 28/28 | `src/index.ts`가 공개 파일 쓰기를 내놓지 않는다(Q-T72 ①②③⑤⑥) |
+  | `tools/ci/edge-flag-writer.test.mjs` | 29/29 | `writer-plan.json`·HCL이 없고 iac-check에 모듈이 없다(Q-T71 ⑧) |
+  | `tools/ci/platform-security.test.mjs` | 1/56 | `edge-plan.json`의 결과 접두사가 옛 키다('감독에게' 5) |
+  | `deploy/platform/observability/test/edge-flag.test.mjs` | 3/3 | `alerts/edge-flag.yaml`이 없다(Q-T71 ⑪) |
+
+- **있던 시험**: queue-svc 767/768, admission-ctrl 453/453, `tools/ci/f09-4-t3.test.mjs`까지 통과한다. 개발 PC의 메모리가 모자라 시간 초과가 났다: queue-svc `test/reassess-cap.test.ts` 1개(다시 돌려 11/11), platform은 있던 시험 가운데 19~23개(오류 글은 모두 시간 초과와 그 여파다). platform은 원본을 바꾸지 않고 시험 파일만 더했으나, 조용한 기계나 CI에서 전체를 한 번 더 본다.
+- **시험이 통과할 수 있는지**: 임시 구현을 넣어 위 시험이 모두 통과하는 것을 보고 지웠다(커밋에 없다). 이어서 틀린 구현도 넣어 빨강을 봤다. 함수 11개(키 먼저 읽기, 다시 쓰기 2번·4번, 증가 폭 +1, 마감 1.9초, 판을 글자로 견주기, 저장 값이 만료가 꼭 지금인 경우 등), 어댑터 6개(마감 4초·1.5초, 함수 오류 머리 무시, 결과를 기다리지 않는 호출, 리전, 키 글을 오류에 싣기), S3 쓰기 4개, 결과 파일 3개(소켓 50, 마감 2초, 시도 1), 경보 4개다.
+- **임시 구현이 흉내 낸 것**: 허락을 기다리는 세 AWS 패키지가 없어 함수와 queue-svc 어댑터의 임시 구현은 `node:http`로 썼다. 그래서 Q-T71 ①의 서명 머리(`AWS4-ECDSA-P256-SHA256`), SDK가 호스트 앞에 붙이는 계정 번호, SDK 재시도 끄기, `AWS_ENDPOINT_URL` 무시는 실제 SDK로 확인하지 못했다. S3 쪽은 이미 있는 `@aws-sdk/client-s3`로 확인했다.
+- **Q-T63 ⑦**: 이미 있는 동작이라 기준 트리에서 통과한다. 시험 넷의 이름에 `Q-T63⑦`을 더했고 단언 79개와 시험 22개는 그대로다. 사례 18개는 `test/edge-sale-flags-cases.ts`로 옮겼다.
+- **미실행**: Docker가 드는 통합 시험 셋(`queue-svc test-int/start-edge-writer.int.test.ts` 4개, `admission-ctrl test-int/result-objects.int.test.ts` 1개, `platform test-int/public-object-store.int.test.ts` 1개). 감독 지시로 돌리지 않았고 타입 검사만 했다. 실패 확인도 아직이라 구현 전에 한 번 돌려야 한다.
+- **작업 공간 뼈대는 일부만 있다**: `services/edge-flag-writer`에 `tsconfig*.json`·`vitest.config.mjs`·`test/`만 두었다. `tsconfig.json`은 설치 전에도 queue-svc 시험이 읽을 수 있게 공용 설정을 상대 경로로 잇는다. `package.json`, 잠금 파일의 그 칸, queue-svc `devDependencies`의 `@peaket/edge-flag-writer`는 잠금 파일·`package.json` 변경이 막혀 넣지 못했다. 그 전에는 pnpm·turbo·CI가 이 시험을 돌리지 않는다. 위 결과는 `services/freeze-calendar`의 `node_modules`를 로컬에서 이어 돌린 것이다. 구현 담당이 `"type": "module"`인 `package.json`을 먼저 넣는다.
+- **계획에 없어 시험이 정한 모양**(시험 리뷰가 본다):
+  - `resultFilesFromEnv(env, warn?: (message: string) => void): ResultFiles`. 그림자면 환경 값과 상관없이 S3를 쓰지 않는 것을 돌려주고 던지지 않는다.
+  - 함수의 `not_found`와 HTTP 404는 `error`로 센다(아홉 결과에 자리가 없다).
+  - 저장 값과 같은 만료된 값을 다시 받으면 '같으면 쓰지 않는다'보다 '둘 다 만료면 지운다'가 먼저다(`docs/infra.md` §4.1 '만료된 값을 다시 받을 때 지운다'). 만료는 `expireAtMs <= 지금`이다(엣지 함수·맞추기와 같다).
+  - 저장소 문장은 HCL에 `Action = local.plan.iam.writer` 다음 줄 `Resource = var.<이름>`으로 쓴다.
+  - 사본의 마감 2초·시도 1은 시작 파일에만 있어 단위 시험으로 볼 수 없다. `start-edge-writer.int.test.ts`가 본다.
+  - `checkEdgeWriter`는 계획 파일이 없을 때 던지지 않고 '막음'으로 남겨야 한다. 던지면 끝 코드가 2가 되어 있던 시험 'HCL에 계획 리소스가 빠지면 막는다'가 깨진다.
 
 ## 리뷰
 
@@ -224,3 +250,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | hot012-edge-adapters-plan | claude-opus-5-5 | 2026-12-14T10:11+09:00 | 2026-12-14T10:29+09:00 |
+| test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T10:38+09:00 | 2026-12-14T12:20+09:00 |
