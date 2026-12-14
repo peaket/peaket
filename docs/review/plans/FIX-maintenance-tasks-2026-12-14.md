@@ -270,6 +270,23 @@ identity 줄은 `identityRelayMaintenanceTasks`가 없어 ②가 '구현 없음'
 
 판정: 높음 0, 중간 1(RV-01), 낮음 1. **고침 필요**, 시험을 고정하지 않는다. 시험 담당이 RV-01을 고치면 그곳만 다시 본다.
 
+**RV-01·RV-02의 고침을 봤다**(2026-12-15, 시험 커밋 `71c6ada0b`). 시험은 다시 돌리지 않았다.
+
+- **RV-01 닫힘.** 다섯 표의 모든 칸 × 읽기·넣기·고치기와 표의 지우기·비우기를 정확히 견준다. 칸 목록은 DB에서 읽고, 물려받은 권한과 `PUBLIC`에 열린 권한까지 든다. 기대값을 §3.1에 지금 `db/roles.sql`이 이미 준 권한을 더한 것과 글자로 대조했고 모두 같다. 다섯 표의 권한을 정비 역할에 주는 마이그레이션은 없다.
+
+  | 표 | 이미 있는 권한(`roles.sql`) | §3.1이 더하는 것 | 시험의 기대값 |
+  | --- | --- | --- | --- |
+  | core·purchase `stat_snapshot` | 없음 | 읽기 `taken_at`, 넣기, 지우기 | 읽기 `taken_at`, 넣기 모든 칸, 지우기 |
+  | ops `ops_alert_record` | 읽기 `id`·`alert_id`·`received_at`, 지우기 | 고치기 `id` | 읽기 그 셋, 고치기 `id`, 지우기 |
+  | payment `webhook_receipt` | 지우기 | 읽기 `pg`·`dedup_key`·`received_at` | 읽기 그 셋, 지우기 |
+  | purchase `order_event` | 지우기 | 읽기 `order_id`·`occurred_at`·`seq`·`to_status` | 읽기 그 넷, 지우기 |
+  | purchase `purchase_order` | 지우기 | 읽기 `id`·`status`·`event_seq` | 읽기 그 셋, 지우기 |
+
+  통계 모으기(`MAINTAIN`)는 견주지 않는다. 이 묶음이 바꾸지 않고, 표의 내용을 읽거나 고치는 권한이 아니다.
+- **RV-02 닫힘.** 유예가 지난 탈퇴 계정이 `DELETED`가 되고 이름·전화번호·이메일 칸이 비며, 본인확인 행은 없어지고 처리 기록만 남는지 본다. 본인확인 지우기가 정비 연결을 쓰면 42501로 일이 실패해 걸린다.
+
+판정: 새 지적 0. **시험을 고정한다**(시험 커밋 `71c6ada0b`). '구현 담당에게'는 그대로다.
+
 ## 시험 결과
 
 구현 담당이 적는다.
@@ -282,3 +299,4 @@ identity 줄은 `identityRelayMaintenanceTasks`가 없어 ②가 '구현 없음'
 | test | fix-maintenance-tasks-test | claude-opus-5-5 | 2026-12-14T20:17:00+09:00 | 2026-12-14T23:58:10+09:00 |
 | review | fix-maintenance-tasks-review | claude-opus-5-5 | 2026-12-14T23:59:00+09:00 | 2026-12-15T00:01:04+09:00 |
 | test | fix-maintenance-tasks-test | claude-opus-5-5 | 2026-12-15T00:02:31+09:00 | 2026-12-15T00:15:36+09:00 |
+| review | fix-maintenance-tasks-review | claude-opus-5-5 | 2026-12-15T00:17:04+09:00 | 2026-12-15T00:17:23+09:00 |
