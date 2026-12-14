@@ -37,8 +37,9 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
   }
 
   async listBatches(filter: { payoutDate?: string | undefined; pg?: string | undefined; pgStore?: string | undefined; status?: readonly string[] | undefined; limit: number }) {
-    const params = Object.fromEntries(Object.entries({ payoutDate: filter.payoutDate, pg: filter.pg, pgStore: filter.pgStore, status: filter.status?.join(','), limit: String(filter.limit) }).filter(([, v]) => v !== undefined)) as Record<string, string>;
-    const res = await this.#client.request({ method: 'GET', path: '/internal/v1/settlements/payout-batches', params, headers: headers(this.token), timeoutCapMs: 10_000 });
+    // 조건은 쿼리다. params(경로 값)로 넘기면 경로에 자리가 없어 조용히 버려지고 모든 상태가 온다. 값이 없는 칸은 공용 클라이언트가 뺀다
+    const query = { payoutDate: filter.payoutDate, pg: filter.pg, pgStore: filter.pgStore, status: filter.status?.join(','), limit: filter.limit };
+    const res = await this.#client.request({ method: 'GET', path: '/internal/v1/settlements/payout-batches', query, headers: headers(this.token), timeoutCapMs: 10_000 });
     return (await this.#json<{ items: PayoutBatchView[] }>(res, '지급 묶음 목록을 읽지 못했습니다')).items;
   }
 
@@ -113,8 +114,8 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
   }
 
   async listStatements(filter: { kind?: string | undefined; status?: string | undefined; pg?: string | undefined; pgStore?: string | undefined; payoutDate?: string | undefined; limit: number }) {
-    const params = Object.fromEntries(Object.entries({ ...filter, limit: String(filter.limit) }).filter(([, v]) => v !== undefined)) as Record<string, string>;
-    const res = await this.#client.request({ method: 'GET', path: '/internal/v1/settlements/statements', params, headers: headers(this.token), timeoutCapMs: 10_000 });
+    const query = { kind: filter.kind, status: filter.status, pg: filter.pg, pgStore: filter.pgStore, payoutDate: filter.payoutDate, limit: filter.limit };
+    const res = await this.#client.request({ method: 'GET', path: '/internal/v1/settlements/statements', query, headers: headers(this.token), timeoutCapMs: 10_000 });
     return (await this.#json<{ items: unknown[] }>(res, '정산서 목록을 읽지 못했습니다')).items;
   }
 
