@@ -587,6 +587,63 @@ P-01과 T-01의 둘째 경우, T-02는 **구현 전에 실제 PostgreSQL에서 �
 - N-01은 `REQUESTED`면 늦은 쪽의 성공과 409를 모두 받고, `IN_PROGRESS`로 넘어갔으면 409만 받는다. 뒤의 것이 답 쓰기가 실제로 지는 경우다.
 - N-03의 자료는 DB에 바로 심는다. 지급 건의 참조 번호(`payout_ref_key`)가 유일해서, 취소된 행이 남은 정산서를 새 묶음이 순번 1로 보내는 길은 서비스로는 만들 수 없다(§8의 '취소한 정산건의 정산서를 다시 확정').
 
+## 시험 결과
+
+2026-12-15, 구현 담당. 바탕은 시험을 고정한 `72dccefd7`이고 시험 파일·건너뛰기 표시·시험 설정은 고치지 않았다. 통합 시험은 Docker 자리(`payrace-1214`)를 잡아 PostgreSQL 18에서 돌렸고, 모두 첫 실행에 통과했다. §5.5의 변형은 넣어 보지 않았다(구현 리뷰 몫).
+
+| 본 것 | 명령 | 결과 |
+| --- | --- | --- |
+| J-T46 통합 | `vitest run --config vitest.integration.config.mjs test-int/settlement-cancel-race` | 134/134 |
+| 정산·지급·대사 통합 전부 | 같은 설정 `test-int/settlement test-int/receivable test-int/compensation-transfer` | 파일 14, 270/270(J-T46 134개 포함) |
+| payment-svc 단위 전체 | `vitest run --maxWorkers=8` | 파일 107, 3,852/3,852 |
+| ops-svc 단위(승인·지급·정산) | `vitest run --maxWorkers=8 test/approval test/payout test/settlement` | 329/329(IR-03 포함) |
+| payment 원본을 띄우는 ops-svc 통합 | `test-int/payout-expiry test-int/authority-extraction` | 44/44 |
+| 형 검사·빌드 | `turbo run typecheck build`(payment·ops·purchase와 의존) | 18/18 |
+| 린트·런북 시험·경보 검사 | `pnpm lint`, `node --test tools/ci/f0811-runbooks.test.mjs`, `node tools/ci/alert-check.mjs` | 통과, 10/10, 통과 |
+| 문서 | `python tools/doc-check/check_all.py` | 오류 0 |
+
+**시험 이의**: 없음.
+
+**'구현 담당에게 알릴 것' 12가지**(자리는 `services/payment-svc/src/modules/settlement/`)
+
+| 번호 | 지킨 법 | 자리 | 확인 |
+| --- | --- | --- | --- |
+| 1 | 포트원 조회로 닫는 길은 `pg = PORTONE`일 때만 들어간다. 토스는 시간이나 오류 응답으로 닫지 않는다 | `event-recalculation.ts` `#holdConfirmed`, `settlements.ts` `#closeUnansweredPortone` | T-05a·b, R-03 |
+| 2 | 묶이지 않은 `CONFIRMED`와 `CANCELED`만 남은 것도 조회한다. 완료 때도 포트원 `CONFIRMED`는 먼저 보류 길을 지난다 | `#holdConfirmed`, `#finishRecord` | N-02, '지급 건이 없는 CONFIRMED' |
+| 3 | 늦은 답 표의 차례대로 나누고, 취소하기 전에 모든 묶음의 지급 건을 본다. 토스는 져도 409뿐이다 | `settlements.ts` `#settleLateTransfer`, `#submitToss` | P-07~P-10, N-01, N-03 |
+| 4 | 묶음 → 지급 건 읽기 → 정산서. 같은 쓰기에서 지급 건을 닫을 때도 묶음을 먼저 잡는다 | `drizzle-settlement-store.ts` `#lockUnbatched`·`#assertNoLivePayout` | T-05, T-06 |
+| 5 | `payoutRetryable` 하나를 두 저장소의 `retries`, 사람의 재요청, 결과 반영이 함께 쓴다 | `domain/payout-failure.ts` | C-R1, S-03~S-05 |
+| 6 | 막이에 진 뒤 취소한 건은 `REQUESTED`일 때만, 한 건씩 적는다. 한 건을 웹훅이 먼저 옮겨도 나머지 기록을 잃지 않는다 | `event-recalculation.ts` `#recordCancelled`, `settlements.ts` `cancelScheduledTossPayouts` | H-01. 웹훅과 겹친 때는 시험 없음 |
+| 7 | 잡는 시각은 정산건마다 시계를 새로 읽고, 읽은 값보다 늘 크다 | `settlements.ts` `#sendPortoneTransfer` | 큰 값은 P-08. 새로 읽기는 시험 없음 |
+| 8 | 메모리 저장소도 `nextSubmitAt`을 적는다. 마감 칸이 비면 일꾼이 지급일로 센 마감을 본다 | 두 저장소 `startPayouts`, `settlements.ts` `submitDueBatches` | T-05c. 빈 마감은 시험 없음 |
+| 9 | 다른 묶음에 묶인 정산서는 지급 건의 실패만 적고 상태는 두었다 | `settlements.ts` `#afterPayoutFact` | S-04 |
+| 10 | 다시 보낸 조각 때문에 막힌 `SCHEDULED` 정산서에도 1시간 알림을 남긴다 | `event-recalculation.ts` `#cancelToss` → `#alertUnanswered` | `CONFIRMED`만 T-05b. `SCHEDULED`는 시험 없음 |
+| 11 | 만든 지 90일 안(정각 포함)의 지급 건만 본다. 이미 알린 진행 중·완료 건은 빼서 목록이 막히지 않게 한다 | `payout-overlap-check.ts`, 두 저장소 `listPayoutOverlaps` | 경계는 시험 없음 |
+| 12 | 상태만 보는 칸의 코드 자리는 아래 표 | | |
+
+**§2.8에서 시험 없는 칸의 코드 자리**
+
+| 칸 | 자리 |
+| --- | --- |
+| 회차 취소에서 나간 건(`IN_PROGRESS`·`COMPLETED`)은 건너뜀, `CONFIRMED`면 다시 하기 | `domain/recalculation.ts` `recalculationActionOf`(그대로), `#holdConfirmed`의 첫 조건 |
+| 반려의 409 | `#closeUnansweredPortone`이 보내는 중이 아닌 건이 하나라도 있으면 거짓, 저장소 `releasePayoutBatch`가 잠근 뒤 다시 봄 |
+| 다시 실행에서 보내지 않음 | 토스 `#submitToss`의 `pending` 조건(그대로), 포트원 `#submitPortonePlatform`의 `isUnansweredPayout` |
+| 실패 건이 아니면 다시 보내기 409 | `retryPayout`의 상태 확인(그대로), 저장소 `retries` |
+| `FAILED`의 늦은 답 | `#settleLateTransfer`의 `closed` 조건 |
+| 계좌·KYC 보류의 기다림과 손대지 않음 | `cancelScheduledTossPayouts`(그대로), `portone-payouts.ts` `#pullOut` |
+
+**계획과 다르거나 계획이 정하지 않은 것**
+
+- 결과 반영에서 정산서가 아직 같은 묶음의 `CONFIRMED`일 때(토스 조각 일부만 접수된 뒤 그 조각이 실패) §2.2.1의 글자대로면 아무에게도 알리지 않는다. 그 정산서는 새 판이 맡지 않아 조용히 멈추므로 CS `PAYOUT_FAILED`만 남긴다. 새 순번은 만들지 않는다. 시험은 없다.
+- 겹친 포트원 지급 건의 정산건을 다른 살아 있는 지급 건이 함께 쓰면 취소하지 않고 '취소하지 못함'으로 알린다(정산건 ID가 정산서마다 하나라 정상 지급까지 죽는다). 시험은 없다.
+- 저장소에 읽기 `listStatementPayouts`·`listUnansweredPortonePayouts`를 더했고, `listPayoutOverlaps`는 시작 시각을 함께 받는다. 묶음별 결과가 없는 실행 기록 어댑터의 끝 쓰기는 `next_submit_at`을 비운다(비우지 않으면 일꾼이 5분 뒤 다시 잡는다).
+- 09시에 정산 내역을 읽지 못한 날은 내역을 읽을 때까지 30분마다 다시 한다. 이미 만든 실행 건의 뺀 목록은 고치지 않는다('commander 확인 필요'가 남는다).
+
+**남는 위험**(§8에 더함)
+
+- 지급 건을 닫으며 묶음에서 빼는 쓰기(묶음 → 지급 건)와 결과 반영(지급 건 → 정산서 → 묶음)은 같은 지급 건에서 만나면 차례가 엇갈린다. 앞의 것은 결제사 지급 ID가 빈 건만, 뒤의 것은 ID가 적힌 건만 다루므로, 조회 뒤 쓰기 전에 ID가 적히고 그 결과까지 온 때만 생긴다. 그때는 DB가 한쪽을 끊고 둘 다 다음 tick에 다시 한다.
+- `payout`에 `statement_id` 인덱스가 없다(마이그레이션을 하지 않기로 함). 실행 계획과 더할 때는 `docs/data.md` §5.1에 있다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -688,3 +745,4 @@ P-01과 T-01의 둘째 경우, T-02는 **구현 전에 실제 PostgreSQL에서 �
 | plan | claude-payout-cancel-race-plan | claude-opus-5-5 | 2026-12-15T00:53+09:00 | 2026-12-15T00:54+09:00 |
 | test | claude-payout-cancel-race-test | claude-opus-5-5 | 2026-12-15T00:56+09:00 | 2026-12-15T01:03+09:00 |
 | review | claude-payout-cancel-race-test-review | claude-opus-5-5 | 2026-12-15T01:04+09:00 | 2026-12-15T01:06+09:00 |
+| impl | claude-payout-cancel-race-impl | claude-opus-5-5 | 2026-12-15T01:08+09:00 | 2026-12-15T01:25+09:00 |
