@@ -3,12 +3,14 @@
 // → 빌드한 dist/bot-review-assign.js --due(자식 프로세스, CronJob deploy/jobs/bot-review-assign.yaml과 같은 명령·환경 이름)
 // → 원장 trust.bot_sample_review → 실제 PostgreSQL 18의 bot_review_batch·bot_review_sample.
 // 앞 시험 bot-sample-ledger.int.test.ts(①~⑨)가 싱크를 바로 불러 빠뜨린 Kafka·Avro 풀기·실행 파일 조립·실제 배치 저장소를 본다.
-// 시험은 적힌 차례(⑩ → ⑭ → ⑬ → ⑪ → ⑫)로 돌고 앞 시험이 만든 상태를 뒤 시험이 쓴다(계획 §6).
+// 시험은 적힌 차례(⑩ → ⑭ → ⑬ → ⑪ → ⑫ → F112M ⑦)로 돌고 앞 시험이 만든 상태를 뒤 시험이 쓴다(계획 §6).
+// F112M ⑦(F-11-2-bot-sample-metrics, INT-02)은 같은 실행 파일의 관리 HTTP(/ready·/livez·/metrics)와 소비 밀림 지표를 실제 포트에서 본다.
 // 단언 값은 정본(ADR-0406 결정 1~5, docs/features/bot-defense.md §13·§14)에서 손셈했다. 코드 상수를 가져오지 않는다.
 // Docker가 필요하다. 잠금은 바깥에서 잡고, 컨테이너는 끝나면 rm -f -v로 지운다(도우미의 stop()).
 import { type ChildProcess, execSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
@@ -63,6 +65,7 @@ const encoder = createAvroEncoder({
   schemas: avroSchemas,
   produces: [
     { topic: VERDICTS, record: 'peaket.telemetry.TrustVerdict' },
+    { topic: VERDICTS, record: 'peaket.telemetry.PipelinePulse' },
     { topic: QUEUE, record: 'peaket.telemetry.QueueEntryRecord' },
     { topic: QUEUE, record: 'peaket.telemetry.PipelinePulse' },
     { topic: QUEUE, record: 'peaket.telemetry.QueueAggregate' },
@@ -251,16 +254,40 @@ async function exited(p: Proc, ms: number): Promise<number | null> {
   });
 }
 
-/** 사본 적재 작업자(dist/bot-sample-ingest.js). 비밀번호를 바꿔 쓰기 실패를 만든다 */
-async function startIngest(pod: string, password: string, ms = 30_000): Promise<Proc> {
+/** 비어 있는 포트 하나(관리 포트의 기본값 9464를 이 PC의 다른 프로세스가 쓰고 있어도 시험이 흔들리지 않게) */
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+interface Ingest extends Proc {
+  /** 관리 HTTP 한 번. 닿지 않으면 던진다 */
+  admin(path: string, method?: string): Promise<{ status: number; body: string }>;
+}
+async function launchIngest(pod: string, password: string, brokers: string): Promise<Ingest> {
+  const port = await freePort();
   const p = launch(['dist/bot-sample-ingest.js'], {
     ...baseEnv(),
     PEAKET_ENV: 'ci',
     PEAKET_POD: pod,
-    PEAKET_KAFKA_BROKERS: kafka.brokers.join(','),
+    PEAKET_KAFKA_BROKERS: brokers,
     PEAKET_ANALYTICS_CLICKHOUSE_URL: ch.url,
     PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD: password,
+    PEAKET_ADMIN_PORT: String(port),
   });
+  return {
+    ...p,
+    async admin(path, method = 'GET') {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, signal: AbortSignal.timeout(5_000) });
+      return { status: res.status, body: await res.text() };
+    },
+  };
+}
+/** 사본 적재 작업자(dist/bot-sample-ingest.js). 비밀번호를 바꿔 쓰기 실패를 만든다 */
+async function startIngest(pod: string, password: string, ms = 30_000): Promise<Ingest> {
+  const p = await launchIngest(pod, password, kafka.brokers.join(','));
   await until(`${pod} 시작 로그`, async () => kinds(p, 'bot-sample-ingest-started').length, (n) => n === 1 || p.child.exitCode !== null, ms);
   expect(p.child.exitCode, p.stderr()).toBeNull();
   return p;
@@ -652,4 +679,59 @@ describe('FR-049 BOT-080 표본 후보 원장 끝에서 끝(실제 Kafka·ClickH
     expect(await samples()).toEqual(firstRun.samples);
     expect(await countOf(`SELECT count() AS n FROM trust.bot_sample_review WHERE verdict_event_key = '${late.eventKey}'`)).toBe(0);
   }, 120_000);
+
+  /** /metrics의 소비 밀림: `<토픽>#<파티션>` → 값. 이 작업자 이름이 아닌 줄이 있으면 실패한다 */
+  const lagOf = async (p: Ingest): Promise<Record<string, number>> => {
+    const res = await p.admin('/metrics');
+    expect(res.status).toBe(200);
+    const out: Record<string, number> = {};
+    for (const [, labels, value] of res.body.matchAll(/^stream_consumer_lag_records\{([^}]*)\} (\S+)$/gm)) {
+      const l = Object.fromEntries([...labels!.matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]));
+      expect(l.worker).toBe(WORKER);
+      out[`${l.topic}#${l.partition}`] = Number(value);
+    }
+    return out;
+  };
+  /** 심장 박동 하나(사본에 싣지 않는 레코드, 운영에서는 rt-pulse가 파티션마다 1초에 하나 넣는다, docs/streaming.md §3) */
+  const sendPulse = (topic: string, partition: number) =>
+    send(topic, partition, undefined, encoder.encode(topic, 'peaket.telemetry.PipelinePulse', { kind: 'PULSE', topic, partition, producedAt: Date.now() }));
+
+  test('F112M ⑦ Kafka에 붙기 전의 작업자는 /livez 200·/ready 503이다(구독을 마쳐야 준비된다)', async () => {
+    // 아무도 듣지 않는 브로커 주소라 구독이 끝나지 않는다
+    const p = await launchIngest('w4', WRITER_PASSWORD, `127.0.0.1:${await freePort()}`);
+    const states = await until('관리 HTTP', async () => [(await p.admin('/livez')).status, (await p.admin('/ready')).status], () => true, 20_000);
+    expect(states, p.stderr().slice(-2000)).toEqual([200, 503]);
+    expect(kinds(p, 'bot-sample-ingest-started')).toHaveLength(0);
+    await kill(p);
+  }, 60_000);
+
+  // 강제로 끝낸 W5의 세션 만료(45초)를 W6이 한 번 기다린다
+  test('F112M ⑦ 작업자가 /metrics에 두 토픽 네 파티션의 밀림을 내고, 다 읽으면 0이며, 쓰지 못하는 동안 쌓인 만큼 그 파티션만 커진다', async () => {
+    const all = [0, 1].flatMap((partition) => [VERDICTS, QUEUE].map((topic) => ({ topic, partition })));
+    const zero = Object.fromEntries(all.map((a) => [`${a.topic}#${a.partition}`, 0]));
+    const same = (want: Record<string, number>) => (got: Record<string, number>) => JSON.stringify(Object.entries(got).sort()) === JSON.stringify(Object.entries(want).sort());
+    const w5 = await startIngest('w5', WRITER_PASSWORD);
+    expect((await w5.admin('/ready')).status).toBe(200);
+    expect((await w5.admin('/livez')).status).toBe(200);
+    expect((await w5.admin('/metrics', 'POST')).status).toBe(404);
+    for (const a of all) await sendPulse(a.topic, a.partition);
+    await until('네 파티션 밀림 0', () => lagOf(w5), same(zero), 60_000);
+    await until('커밋 위치', committedAll, (c) => JSON.stringify(c) === JSON.stringify(sentAll()), 30_000);
+    await kill(w5);
+
+    const w6 = await startIngest('w6', WRONG_PASSWORD);
+    const stuck = VERDICT_PARTITION[EVENT_A]!;
+    await sendVerdict(applied(EVENT_A, 'a9', 0xa90, OPEN_A + 40 * MIN));
+    await until('stream-insert 경고 줄', async () => kinds(w6, 'stream-insert').length, (n) => n > 0, 100_000);
+    // 쓰기가 막힌 파티션에 셋, 이어서 넷을 더 보낸다. 다른 파티션은 계속 읽는다
+    const at = `${VERDICTS}#${stuck}`;
+    for (let i = 0; i < 3; i += 1) await sendPulse(VERDICTS, stuck);
+    for (const a of all.filter((x) => `${x.topic}#${x.partition}` !== at)) await sendPulse(a.topic, a.partition);
+    await until('막힌 파티션 밀림 3', () => lagOf(w6), same({ ...zero, [at]: 3 }), 30_000);
+    for (let i = 0; i < 4; i += 1) await sendPulse(VERDICTS, stuck);
+    await until('막힌 파티션 밀림 7', () => lagOf(w6), same({ ...zero, [at]: 7 }), 30_000);
+    // 쓰기 실패는 준비 상태를 바꾸지 않는다(작업자는 살아서 다시 시도한다)
+    expect((await w6.admin('/ready')).status).toBe(200);
+    await kill(w6);
+  }, 300_000);
 });

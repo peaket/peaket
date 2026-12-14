@@ -127,7 +127,35 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 
 ## 실패 확인
 
-(시험 담당이 적는다.)
+**시험**(`F112M`): ① 2개·② 3개 `bot-sample-worker.test.ts`, ③ 3개 `scrape-stream-workers.test.mjs`, ④ 2개 `bot-review-alert.test.mjs`, ⑤ 묶음 11개·⑥ 묶음 5개 `bot-review.test.yaml`, ⑦ 2개 `bot-sample-e2e.int.test.ts`, `F0410P ③`의 수 둘(경보 142·시험 파일 15). ⑤에는 계획의 표에 '오르내리면서 늘어남' 한 줄을, ⑦에는 Kafka에 붙지 못한 작업자의 `/ready` 503을 더했다.
+
+**기준 트리**(`d91362bd5`, 시험만 더함)
+
+| 명령 | 결과 | 까닭 |
+| --- | --- | --- |
+| `node --test tools/ci/bot-review-alert.test.mjs tools/ci/alert-check.test.mjs` | 15개 가운데 3 실패 | 옛 식·경보 하나, 작업자 파일과 배포 값이 없음, 수가 141·14 |
+| `… scrape-stream-workers.test.mjs` | 3개 모두 실패 | PodMonitor와 배포 값이 없다 |
+| `… bot-review.test.mjs`(promtool, 고정 이미지) | ⑤ 11묶음 가운데 9, ⑥ 실패 | 옛 식은 머묾·줄어듦·번갈아 늘어남에서 울리고 파티션 라벨이 없다. ⑥은 경보가 없다 |
+| `test/bot-sample-worker.test.ts` | 읽지 못함 | `@prometheus-io/client` 의존성과 새 파일이 없다. 실행되지 않으므로 실패로 세지 않고 아래 틀린 구현에서 실패를 봤다 |
+| `test-int/bot-sample-e2e.int.test.ts`(실제 Kafka·ClickHouse·PostgreSQL) | 7개 가운데 ⑦ 둘 실패, 앞의 다섯 통과 | 관리 포트에 아무도 듣지 않는다(`ECONNREFUSED`) |
+
+**올바른 임시 구현**(지웠다): 위 시험이 모두 통과했다. 통합 시험 전체 7/7(약 5분), ops-svc 단위 시험 2,186개 통과, ops-svc 자기 파일의 타입 오류 0, 린트 통과, `alert-check`·`release-scope --check`·`deploy/workloads/test` 65개 통과. 잠금 파일은 ops-svc 줄 셋만 늘었다.
+
+**타입 검사**: 기준 트리에서 ops-svc 자기 파일의 오류는 새 단위 시험의 둘뿐이고 모두 구현(의존성·새 파일)이 없어서다. 통합 시험이 가져오는 다른 서비스 원본의 오류는 그 서비스들의 의존성을 이 작업 폴더에 깔지 않아서 난 것이라 세지 않았다.
+
+**경계 값 확인**: 계획의 표는 promtool로 모두 맞았다(15분 00초 대기·15분 30초 발생, 9분 30초 대기·10분 발생, 나머지 발생 여부). 시험을 맞추려고 바꾼 값은 없다.
+
+**틀린 구현**: 규칙 15개(promtool) 가운데 14개, 배포·긁기·규칙 글자 16개, 작업자 조립 12개, 통합 2개(구독 전에 준비를 켬, `registry`를 안 넘김)를 잡았다.
+
+- **계획 확인 필요 1**: 틀린 구현 9('`on()`을 빠뜨리면 늘 울린다')는 사실이 아니다. `max(…)`와 `count(…)`는 둘 다 라벨이 없어 `on()`이 있으나 없으나 결과가 같고 ⑥ 전체가 통과한다. ④가 식의 글자로만 잡는다. 식은 그대로 두어도 된다.
+- **계획 확인 필요 2(건강한 작업자에게 거짓으로 울릴 수 있음)**: 플랫폼의 밀림 지표는 그 파티션에서 **첫 레코드를 받은 뒤에야** 생긴다(`packages/platform/src/stream-worker.ts`의 `slotOf`·`setLag`). 실제로 띄워 보니 `/ready` 200 뒤 20초가 지나도 계열이 0개였다. 그래서 다시 시작한 작업자에 10분 동안 새 사건이 없으면 `bot_sample_ingest_metrics_missing`이 울린다. 정본(docs/streaming.md §3의 2)대로 `rt-pulse`가 파티션마다 1초에 하나씩 심장 박동을 넣으면 곧 생기지만, `rt-pulse`의 배포 단위는 아직 저장소에 없다(`deploy/workloads/`). 작업자보다 `rt-pulse`를 먼저 배포한다는 조건을 T4 목록에 적거나, 배정받을 때 0을 내도록 플랫폼을 고치는 일을 따로 정해야 한다. ⑥은 정본대로 '계열이 없으면 울림'을 고정했다.
+
+**한계에 대한 의견**: 정본의 뜻('10분 동안 계속 늘어남')과 맞다.
+
+- 밀린 채 머묾: 들어오는 만큼만 처리하는 상태라 늦을 뿐 잃지 않고, 정본이 늘어남만 SEV3로 정했다. 멈춘 작업자는 `rt-pulse`가 도는 한 이 모양이 되지 않는다. 이 작업자가 읽는 두 토픽(`telemetry.trust-verdicts`·`telemetry.queue`)의 모든 파티션에 1초에 하나씩 들어와 밀림이 분당 60건씩 늘기 때문이다.
+- 사건이 2분에 한 건보다 드문 때: 같은 까닭으로 운영에서는 생기지 않는다. `rt-pulse`가 함께 멈추면 신선도 경보가 본다(docs/streaming.md §1).
+- 그래서 두 한계는 모두 '`rt-pulse`가 돈다'에 기댄다. observability §5의 '지표 없음이 함께 본다'보다 이 조건을 적는 편이 정확하다(정본 고침은 계획 담당 몫).
+- 쓰기가 막혔는데 새 레코드가 없으면 밀림은 0이다(밀림은 '다음에 읽을 오프셋'까지라 받아 놓고 쓰지 못한 묶음을 세지 않는다). 이것은 삽입 재시도 5분 신호의 몫이고, 그 규칙은 아직 이 작업자에 없다('남은 위험' 그대로).
 
 ## 시험 이의
 
@@ -142,3 +170,4 @@ export function createBotSampleAdminApp(o: { registry: Registry; isReady(): bool
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | f11-2-bot-sample-metrics-plan | claude-opus-5-5 | 2026-12-14T14:33+09:00 | 2026-12-14T14:42+09:00 |
+| test | f11-2-bot-sample-metrics-test | claude-opus-5-5 | 2026-12-14T15:20+09:00 | 2026-12-14T16:12+09:00 |
