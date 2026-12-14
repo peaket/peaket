@@ -499,3 +499,68 @@ test('MSR-040 ⑯ 무대를 올리는 명령이 인자를 Secret과 공개 Confi
     assert.match(call, /plainFifo/, `cluster.mjs가 ${name}에 plainFifo를 넘기지 않는다`);
   }
 });
+
+// ─────────────── F-08-9-tools-2026-12-14(HOT-480): P-T1의 Toxiproxy와 V-T28의 Kafka 정지를 견디는 로컬 무대(계획 §2 T5) ───────────────
+
+const SIM = 'http://pg-simulator.v1.svc.cluster.local:8790';
+const TOXI = 'http://f089-toxiproxy.v1.svc.cluster.local:18080';
+/** toxiproxy.mjs는 명령이기도 하다. 가져오기만 했는데 명령이 돌면 이 시험 프로세스가 끝나므로 따로 띄워 본다 */
+function toxiproxyOf() {
+  const url = new URL('./toxiproxy.mjs', import.meta.url).href;
+  const code = `const m = await import(${JSON.stringify(url)}); console.log(JSON.stringify({ t: m.TOXIPROXY, objects: m.toxiproxyObjects({ authToken: 'local-token-0123456789' }) }));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60_000 });
+  assert.equal(r.status, 0, `toxiproxy.mjs를 가져오기만 했는데 명령이 돌았다: ${r.stderr}`);
+  return JSON.parse(r.stdout);
+}
+
+test('F089T-7 ① P-T1 Toxiproxy의 위쪽은 시뮬레이터가 실제로 듣는 포트다', () => {
+  const { t } = toxiproxyOf();
+  const sim = parse(readFileSync(join(REPO, 'deploy', 'local', 'pg-simulator.yaml'), 'utf8').split(/^---$/m).find((d) => /kind: Service/.test(d)));
+  assert.equal(sim.spec.ports[0].port, 8790);
+  // 8080이면 모든 결제가 연결 거절로 끝난다. 장애를 건 것처럼 보이지만 무대가 틀린 것이다
+  assert.equal(t.upstream, 'pg-simulator.v1.svc.cluster.local:8790');
+  assert.equal(v1Layout({ redisTls: true }).pgSimUrl, SIM);
+});
+
+test('F089T-7 ② Toxiproxy의 모든 객체에 내릴 때 고르는 꼬리표가 있고 제어 API는 파드의 루프백에만 열린다', () => {
+  const { t, objects } = toxiproxyOf();
+  assert.deepEqual(objects.map((o) => o.kind).sort(), ['Deployment', 'Secret', 'Service']);
+  // down이 이 꼬리표로 지운다. 없으면 토큰이 든 Secret이 남는다
+  for (const o of objects) assert.equal(o.metadata.labels?.['app.kubernetes.io/name'], t.name, `${o.kind}에 꼬리표가 없다`);
+  const c = objects.find((o) => o.kind === 'Deployment').spec.template.spec.containers[0];
+  assert.equal(c.args[c.args.indexOf('-host') + 1], '127.0.0.1', '제어 API를 모든 주소에 연다');
+  // 루프백에만 여는 포트로 준비 검사를 하면 파드가 준비되지 않는다
+  const probed = c.readinessProbe.tcpSocket?.port ?? c.readinessProbe.httpGet?.port;
+  const port = c.ports.find((x) => x.name === probed || x.containerPort === probed)?.containerPort;
+  assert.equal(port, t.proxyPort, '준비 검사는 데이터 포트로 한다');
+  assert.ok(!objects.find((o) => o.kind === 'Service').spec.ports.some((x) => x.port === t.controlPort));
+});
+
+test('F089T-7 ③ --pg-sim-proxy는 결제 서비스와 결제 릴레이의 시뮬레이터 주소만 중계기로 바꾼다', () => {
+  assert.equal(v1Plan(['--pg-sim-proxy', '--replicas', '2']).pgSimProxy, true);
+  assert.equal(v1Plan(['--pg-sim-proxy', '--replicas', '2']).replicas, 2, '값을 받지 않는 인자다');
+  assert.ok(!v1Plan([]).pgSimProxy);
+  const keys = v1Keys();
+  const layout = v1Layout({ redisTls: true });
+  const make = (pgSimProxy) => v1Secrets({ keys, layout, tls: TLS, replicas: 2, ...(pgSimProxy === undefined ? {} : { pgSimProxy }) });
+  const urls = (secrets) => Object.fromEntries(secrets.flatMap((s) => Object.entries(s.stringData ?? {}).flatMap(([k, v]) => [...v.matchAll(/^(?:PEAKET_PG_SIM_URL=)?(http:\/\/(?:pg-simulator|f089-toxiproxy)\S*)$/gm)].map((m) => [`${s.metadata.name}/${k}`, m[1]]))));
+  const off = urls(make(undefined));
+  assert.ok(Object.keys(off).length >= 2, JSON.stringify(off));
+  for (const [where, url] of Object.entries(off)) assert.equal(url, SIM, where);
+  assert.deepEqual(urls(make(false)), off);
+  const on = urls(make(true));
+  assert.deepEqual(Object.keys(on).sort(), Object.keys(off).sort());
+  for (const [where, url] of Object.entries(on)) assert.equal(url, /payment/.test(where) ? TOXI : SIM, where);
+  assert.ok(Object.values(on).includes(TOXI));
+  // k6의 시험 인증과 원장 조회는 이 주소를 쓴다. 장애가 측정 도구에 걸리지 않는다
+  assert.equal(layout.pgSimUrl, SIM);
+  const src = readFileSync(join(REPO, 'tools', 'local', 'cluster.mjs'), 'utf8');
+  assert.match(/v1Secrets\(\{([^}]*)\}\)/.exec(src)?.[1] ?? '', /pgSimProxy/, 'cluster.mjs가 인자를 Secret에 넘기지 않는다');
+});
+
+test('F089T-7 ④ V-T28 로컬 Kafka의 생존 검사는 30초 정지를 재시작으로 바꾸지 않는다', () => {
+  const kafka = parseAllDocuments(readFileSync(join(REPO, 'deploy', 'local', 'kafka.yaml'), 'utf8')).map((d) => d.toJS()).find((d) => d?.kind === 'Kafka');
+  const probe = kafka.spec.kafka.livenessProbe;
+  assert.ok(probe, '생존 검사를 정하지 않았다(Strimzi 기본은 3번이다)');
+  assert.ok(probe.failureThreshold * (probe.periodSeconds ?? 10) >= 60, `${JSON.stringify(probe)}는 60초를 견디지 못한다`);
+});

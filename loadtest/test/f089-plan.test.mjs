@@ -83,6 +83,7 @@ test('F089-9 ② 명령은 2GiB 무대·docker 한 자리·12600/s·20/20/60·P-
   const v1 = stageArgvs.find((a) => a[0] === 'node' && a[1] === 'tools/local/cluster.mjs' && a[2] === 'v1');
   assert.ok(v1, 'w2-stage에 cluster.mjs v1 명령이 없다');
   assert.ok(hasPair(v1, '--memory-mi', '2048'), `v1 무대 2GiB: ${v1.join(' ')}`);
+  assert.ok(v1.includes('--pg-sim-proxy'), 'P-T1의 Toxiproxy가 결제 길에 없으면 걸어도 아무 일이 없다');
   assert.ok(stageArgvs.some((a) => a.join(' ').includes('core-host') || a.join(' ').includes('core-svc')), '호스트 core-svc 무대 명령');
   assert.ok(stageArgvs.some((a) => a.join(' ').includes('fill-search')), '검색 채우기 명령');
   const lock = stageArgvs.find((a) => a.some((x) => x.endsWith('lock.sh')));
@@ -94,7 +95,8 @@ test('F089-9 ② 명령은 2GiB 무대·docker 한 자리·12600/s·20/20/60·P-
   assert.ok(relay.includes('v1') && relay.includes('relay-fault'), relay.join(' '));
   assert.ok(hasPair(relay, '--main', '1800'), 'V-T27 30분');
   assert.ok(hasPair(relay, '--rate', '12600'), 'V-T27 2배 [가정] 12600/s');
-  assert.ok(hasPair(relay, '--payment-rate', '300') && hasPair(relay, '--payment-mode', 'load'), '같은 실행 P-T5 부하');
+  // 사용자 5만·좌석 10만 상한이라 300/s는 166초면 끝난다. 30분은 20/s [가정]로 잰다(F-08-9-tools §2 T4)
+  assert.ok(hasPair(relay, '--payment-rate', '20') && hasPair(relay, '--payment-mode', 'load'), '같은 실행 P-T5 부하');
   assert.ok(relay.includes('--record') && relay.includes('--out') && relay.includes('--prom-url'), '기록·산출물·Prometheus');
 
   const baseline = argvsOf(runOf(plan, 'w2-relay-baseline'));
@@ -102,6 +104,7 @@ test('F089-9 ② 명령은 2GiB 무대·docker 한 자리·12600/s·20/20/60·P-
   assert.ok(hasPair(baseline, '--relay', 'off'), '릴레이 끈 기준 실행');
   assert.ok(hasPair(baseline, '--main', '600'), '기준 실행 10분');
   assert.ok(hasPair(baseline, '--rate', '12600'), '같은 도착률');
+  assert.ok(hasPair(baseline, '--payment-rate', '20'), '기준 실행의 결제 부하도 같다');
 
   const search10 = argvsOf(runOf(plan, 'w2-search-10k'));
   assert.ok(search10.includes('v1') && search10.includes('search'), search10.join(' '));

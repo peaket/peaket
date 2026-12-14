@@ -4,6 +4,7 @@
 // Docker·kind·k6를 쓰지 않는다. 실행: node --test loadtest/test/f089-relay-fault.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { provenRecords, provenToxics } from './fixtures/f089/world.mjs';
 
 /** 새 모듈을 읽고 공개 이름이 있는지 먼저 본다. 기준 트리에서는 모듈이 없어 여기서 실패한다(계획 9절). */
 async function relay() {
@@ -52,7 +53,7 @@ function goodFaults(plan) {
 
 /** 깨끗한 V-T27+V-T28 실행 하나(측정 경로는 DB 집계 건수만 넘긴다) */
 function cleanRun(faultPlan) {
-  const plan = faultPlan({ mainSeconds: MAIN_SECONDS });
+  assert.deepEqual(faultPlan({ mainSeconds: MAIN_SECONDS }).map((f) => f.kind), provenRecords().map((r) => r.kind));
   return {
     runId: 'run-1',
     mainSeconds: MAIN_SECONDS,
@@ -64,10 +65,19 @@ function cleanRun(faultPlan) {
     eventKeyMismatches: 0,
     oldLeaderSends: 0,
     maxKeyRepeats: 100,
-    payment: { runId: 'run-1', mode: 'load', rate: 300, p99Ms: 2_500, p99BrokerRestartMs: 2_800, pullCount: 7 },
+    payment: { runId: 'run-1', mode: 'load', rate: 300, p99Ms: 2_500, p99BrokerRestartMs: 2_800, pullCount: 7, brokerSamples: 1_000, generatorValid: true },
     lagSeconds: [0.01, 0.02, 0.03],
     batchSeconds: [0.001, 0.002, 0.003],
-    faults: goodFaults(plan),
+    // F-08-9-tools: 손으로 적은 applied만으로는 통과하지 않는다. 걸린 증거(proof)와 그 묶음이 더한 유효 조건을 함께 준다(f089-tools.test.mjs)
+    faults: provenRecords(),
+    outboxRows: 22_680_000,
+    remainingRows: 0,
+    duplicates: 3,
+    duplicatesAfter: 0,
+    keyPartitions: 0,
+    batches: { ok: true, total: 18_000, late: 0 },
+    unplannedRestarts: [],
+    baseline: { runId: 'base-1', rate: RATE },
     leaderChangeMs: 5_000,
     relayCpuPctPoints: 1,
   };
@@ -92,10 +102,12 @@ test('F089-1 ① 릴레이 규칙·부하/소비자 계획·인자는 30분, 126
   assert.equal(load.sentTable, 'f089_sent');
   assert.equal(load.receivedTable, 'f089_received');
   assert.ok(load.hotKeyEvery > 0, '같은 좌석 키를 섞는 주기');
-  assert.ok(load.batchRows > 0 && load.batchRows < load.rows);
+  // 10초 몫을 한꺼번에 넣으면 릴레이가 따라가도 마지막 행은 10초 가까이 기다린다. 0.1초 몫씩 고르게 넣는다
+  assert.equal(load.batchRows, RATE / 10);
+  assert.equal(load.batches, MAIN_SECONDS * 10);
   const consumer = relayConsumerPlan({ topic: 'trade.events', table: 'f089_received' });
   assert.equal(consumer.table, 'f089_received');
-  assert.deepEqual(consumer.columns, ['id', 'key', 'seq', 'event_key', 'publisher', 'received_at']);
+  assert.deepEqual(consumer.columns, ['partition', 'kafka_offset', 'id', 'key', 'seq', 'event_key', 'kafka_ms', 'received_at']);
   assert.deepEqual(load.receivedColumns, consumer.columns, '부하 계획과 소비자 계약의 받은 행 칼럼');
   assert.ok(consumer.maxBatch > 0 && consumer.group);
 
@@ -300,35 +312,32 @@ test('F089-4 ③ 표본 헬퍼·DB 증거 SQL·P-T1 인자/판정이 빠짐·옛
     { id: 'c', publisher: 'new', atMs: 1_500 },
   ], 'old', 1_000), 1);
 
-  for (const key of ['missing', 'order', 'eventKey', 'oldLeader', 'hotKeys', 'payment']) {
+  // 세는 값이 맞는지는 글자가 아니라 실제 PostgreSQL에 심은 자료로 본다(tools/local/e2e/relay-takeover.e2e.mjs F089T-5 ①)
+  for (const key of ['missing', 'order', 'eventKey', 'duplicates', 'duplicatesAfter', 'keyPartitions', 'hotKeys', 'payment']) {
     assert.equal(typeof RELAY_EVIDENCE_SQL[key], 'string', `${key} SQL`);
   }
-  assert.match(RELAY_EVIDENCE_SQL.missing, /left join|not exists/i);
-  assert.match(RELAY_EVIDENCE_SQL.order, /lag\s*\(/i);
-  assert.match(RELAY_EVIDENCE_SQL.eventKey, /count\s*\(\s*distinct/i);
-  assert.match(RELAY_EVIDENCE_SQL.oldLeader, /publisher/i);
-  assert.match(RELAY_EVIDENCE_SQL.hotKeys, /group by/i);
-  assert.match(RELAY_EVIDENCE_SQL.payment, /percentile|p99/i);
+  // 메시지에 보낸 릴레이의 이름이 없다. 옛 리더가 보낸 수는 그 파드의 지표로 센다
+  assert.equal(Object.hasOwn(RELAY_EVIDENCE_SQL, 'oldLeader'), false);
 
   const clean = judgePaymentFaultRun({
     generator: { valid: true, dropped: 0 },
     simNdjson: sim([{ payment_ref: 'p1', status: 'DONE' }]),
     payment: [{ payment_ref: 'p1' }],
     webhook: { sent: 2, processed: 1 },
-    invariants: { P1: 'PASS', P6: 'PASS', S3: 'SKIPPED' },
+    invariants: { P1: 'PASS', P6: 'PASS', S3: 'SKIPPED' }, toxics: provenToxics(),
   });
   assert.equal(clean.verdict, 'pass');
   assert.equal(clean.summary.duplicateIssue, '미측정');
   assert.equal(judgePaymentFaultRun({
     generator: { valid: false, dropped: 2 }, simNdjson: sim([{ payment_ref: 'p1', status: 'DONE' }]),
-    payment: [{ payment_ref: 'p1' }], webhook: { sent: 2, processed: 1 }, invariants: { P1: 'PASS', P6: 'PASS', S3: 'SKIPPED' },
+    payment: [{ payment_ref: 'p1' }], webhook: { sent: 2, processed: 1 }, invariants: { P1: 'PASS', P6: 'PASS', S3: 'SKIPPED' }, toxics: provenToxics(),
   }).verdict, 'invalid');
   assert.equal(judgePaymentFaultRun({
     generator: { valid: true, dropped: 0 }, simNdjson: sim([{ payment_ref: 'p1', status: 'DONE' }]),
-    payment: [], webhook: { sent: 2, processed: 1 }, invariants: { P1: 'PASS', P6: 'PASS', S3: 'SKIPPED' },
+    payment: [], webhook: { sent: 2, processed: 1 }, invariants: { P1: 'PASS', P6: 'PASS', S3: 'SKIPPED' }, toxics: provenToxics(),
   }).verdict, 'fail');
   assert.equal(judgePaymentFaultRun({
     generator: { valid: true, dropped: 0 }, simNdjson: sim([{ payment_ref: 'p1', status: 'DONE' }]),
-    payment: [{ payment_ref: 'p1' }], webhook: { sent: 2, processed: 2 }, invariants: { P1: 'PASS', P6: 'PASS', S3: 'SKIPPED' },
+    payment: [{ payment_ref: 'p1' }], webhook: { sent: 2, processed: 2 }, invariants: { P1: 'PASS', P6: 'PASS', S3: 'SKIPPED' }, toxics: provenToxics(),
   }).verdict, 'fail');
 });
