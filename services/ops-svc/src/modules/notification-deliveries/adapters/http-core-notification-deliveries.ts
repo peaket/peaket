@@ -128,11 +128,7 @@ export class HttpNotificationDeliveryCore implements NotificationDeliveryCore {
       res = await this.client.request({
         method: 'GET',
         path: '/internal/v1/notify/deliveries',
-        params: {
-          ...(input.status !== undefined ? { status: input.status } : {}),
-          limit: String(input.limit),
-          ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
-        },
+        query: { status: input.status, limit: input.limit, cursor: input.cursor },
         headers: this.#headers(false),
         timeoutCapMs: NOTIFICATION_CORE_TIMEOUT_MS,
       });
