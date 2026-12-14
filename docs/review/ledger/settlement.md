@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 170 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 171 |
+| A | 177 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 178 |
 | B | 80 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
-| 합계 | 250 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 324 |
+| 합계 | 257 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 331 |
 
 ## docs/features/settlement.md
 
@@ -151,7 +151,7 @@
 | J-T40 | ⑤ | 정산 계좌 변경 서버 경계와 예약지급 취소(2026-11-23… | ⑤ 보류 기간 안에 지급일이 오는 토스 예약지급이 REQUESTED면 취소 요청이 나가고 지급 건 `CANCELED`·정산서… | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-portone.int.test.ts, services/payment-svc/test/settlement-scheduled-cancel… |
 | J-T40 | ⑥ | 정산 계좌 변경 서버 경계와 예약지급 취소(2026-11-23… | ⑥ 셀러 단건 조회가 `KYC_REQUIRED`면 그 셀러·상점의 REQUESTED 예약지급이 같은 방식으로 취소되고 사유는 `KYC`이며, 다른 상점·포트원… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-scheduled-cancel.test.ts |
 | J-T40 | ⑦ | 정산 계좌 변경 서버 경계와 예약지급 취소(2026-11-23… | ⑦ 성공·거부·실패마다 `payout_account_change` 행이 같은 트랜잭션에 남고, ops-svc 감사 받기가 503이어도 다음 30분 점검이 보낸… | 자동 시험 | A | 시험: services/ops-svc/test/audit-intake-payout-account.test.ts, services/payment-svc/test-int/settlement-portone.int.test… |
-| J-T41 | ① | 포트원 결제분 지급 실행(2026-11-23, F-07-7… | ① 승인된 포트원 묶음을 실행하면 정산서마다 수기 정산건 요청 하나(아이디 = 정산서 ID, 금액 = 지급액, 정산일 = 지급일)와 지급 건 한 행·정산서… | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-portone.int.test.ts, services/payment-svc/test/settlement-portone-execute.t… |
+| J-T41 | ① | 포트원 결제분 지급 실행(2026-11-23, F-07-7… | ① 승인된 포트원 묶음을 실행하면 정산서마다 수기 정산건 요청 하나(아이디 = 정산서 ID, 금액 = 지급액, 정산일 = 지급일)와 지급 건 한 행이 남고… | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-portone.int.test.ts, services/payment-svc/test/settlement-portone-execute.t… |
 | J-T41 | ② | 포트원 결제분 지급 실행(2026-11-23, F-07-7… | ② 지급일 08:59:59.999 KST에는 실행 건이 없고 09:00 KST에 `PORTONE_PAYOUT_EXECUTION` 한 건(대상 = 묶음 ID)이… | 자동 시험 | A | 시험: services/ops-svc/test/cases.test.ts, services/ops-svc/test/cs-case-detail.test.ts 외 4곳 |
 | J-T41 | ③ | 포트원 결제분 지급 실행(2026-11-23, F-07-7… | ③ 일괄 지급 ID를 적은 뒤 30분 동기화가 지급 내역 `SUCCEEDED`를 읽으면 지급 건 `COMPLETED`·정산서… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-portone-execute.test.ts, services/payment-svc/test/settlement-portone-transport… |
 | J-T41 | ④ | 포트원 결제분 지급 실행(2026-11-23, F-07-7… | ④ 포트원 플랫폼이 꺼진 조립에서는 실행이 지금처럼 일괄 지급 기록만 받고 수기 정산건 호출이 0번이다. 연결: FR-062, settlement §5.3… | 자동 시험 | A | 시험: services/payment-svc/test/settlement-portone-execute.test.ts |
@@ -183,6 +183,13 @@
 | J-T45 | ⑥ | 판매자 정보 변경 요청의 결과를 파트너에게 보이기(소유자 결정… | ⑥ 범주가 없는 옛 반려는 사유 범주 null로 보이고 마이그레이션이 그 행을 고치지 않는다. 목록 밖 범주나 반려가 아닌 행의 범주는 DB가 막는다 | 자동 시험 | A | 시험: services/core-svc/test-int/f079-partner-result.int.test.ts, services/core-svc/test/partner-home.http.test.ts 외 2곳 |
 | J-T45 | ⑦ | 판매자 정보 변경 요청의 결과를 파트너에게 보이기(소유자 결정… | ⑦ SCR-020은 반려면 배지·결정 시각·항목·범주의 글을, 고치면 풀리는 범주와 옛 반려에는 다시 요청… | 자동 시험 | A | 시험: apps/partner/src/_pages/partner-settings/model/seller-live.test.mjs, apps/partner/src/_pages/partner-settings/ui/sel… |
 | J-T45 | ⑧ | 판매자 정보 변경 요청의 결과를 파트너에게 보이기(소유자 결정… | ⑧ SCR-065는 반려할 때만 범주를 고르게 하고, 고르지 않으면 보내지 않으며, 글이 파트너에게 보이지 않는다고 적는다. 파트너를 바꾸면 고른 범주를… | 자동 시험 | A | 시험: apps/console-host/src/pages/partners/model/seller-review-switch.test.mjs… |
+| J-T46 | ① | 지급 실행과 회차 취소의 겹침(2026-12-14… | ① 포트원 정산건 요청이 나가 있는 동안 회차가 취소되면 정산서를 빼지 않고 다시 하기에 남긴다. 답이 온 뒤 정산건을 취소하고 나서야 보류와 새 판을 만든다 | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-cancel-race.int.test.ts |
+| J-T46 | ② | 지급 실행과 회차 취소의 겹침(2026-12-14… | ② 답을 잃은 정산건은 마지막으로 보낸 뒤 9분 59.999초까지 빼지 않고 10분부터 조회한다. 있으면 취소한 뒤, 없으면 바로 닫고 뺀다. 조회·취소가… | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-cancel-race.int.test.ts, services/payment-svc/test/settlement-portone-recon… |
+| J-T46 | ③ | 지급 실행과 회차 취소의 겹침(2026-12-14… | ③ 닫는 쪽과 다시 보내는 쪽이 겹치면 하나만 이기고, 닫거나 반려로 지운 뒤 늦게 만들어진 정산건은 취소한다. 다른 실행이나 새 묶음이 쓰고 있는 정산건은… | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-cancel-race.int.test.ts |
+| J-T46 | ④ | 지급 실행과 회차 취소의 겹침(2026-12-14… | ④ 토스 지급 건 넣기와 묶음 빼기를 양쪽 차례로 겹쳐도 하나만 이긴다. 넣기가 먼저면 빼지 않고, 빼기가 먼저면 토스를 부르지 않는다. 교착이 없다 | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-cancel-race.int.test.ts |
+| J-T46 | ⑤ | 지급 실행과 회차 취소의 겹침(2026-12-14… | ⑤ 살아 있는 지급 건이 있는 정산서는 새 판으로 바뀌지 않고 다시 하기에 남는다. 보류되거나 옛 판이 된 정산서의 실패한 지급 건은 사람도 자동도 다시 보내지… | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-cancel-race.int.test.ts, services/payment-svc/test/settlement-payout-failur… |
+| J-T46 | ⑥ | 지급 실행과 회차 취소의 겹침(2026-12-14… | ⑥ 반려는 답을 모르는 정산건을 같은 규칙으로 닫은 뒤에만 묶음을 푼다 | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-cancel-race.int.test.ts |
+| J-T46 | ⑦ | 지급 실행과 회차 취소의 겹침(2026-12-14… | ⑦이미 겹친 지급 건과 포트원에만 있는 정산건을 대조가 찾아 취소하고 한 번 알린다. 어느 경우에도 한 회차·파트너·결제사의 살아 있는 지급은 최신 판 하나의… | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-cancel-race.int.test.ts, services/payment-svc/test/settlement-portone-recon… |
 
 ## docs/security/asvs/settlement.md
 
@@ -224,7 +231,7 @@
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/core-svc/test/shop-order.http.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 6곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-call-guard.int.test.ts, services/payment-svc/test-int/payment-entry-pause-judg… |
 | v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 55곳 |
-| v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 46곳 |
+| v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 49곳 |
 | v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test/review-images.http.test.ts 외 20곳 |
 | v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/core-svc/test-int/image-store-s3.int.test.ts, services/ops-svc/test/bot-review-http.test.ts 외 2곳 |
 | v5.0.0-3.2.2 | — | L1 | HTML이 아니라 글로 보일 내용은 `textContent` 같은 안전한 렌더링 함수로 다룬다. | 자동 시험 | B | 시험: apps/console-host/src/pages/bot-review/ui/wiring.test.mjs, apps/console-host/src/pages/cancellation/model/live.test… |
@@ -335,7 +342,7 @@
 | v5.0.0-16.4.3 | — | L2 | 로그를 분석·탐지·경보용으로 논리적으로 분리된 시스템에 안전하게 보낸다. | 자동 시험 | B | 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test/audit-admin-access.test.ts |
 | v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/limits-errors.test.mjs, packages/platform/test/problem.test.ts 외 2곳 (영역:… |
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: services/core-svc/test/home-cache.test.ts, services/core-svc/test/home.http.test.ts 외 34곳 |
-| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/image-job.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외 52곳 |
+| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/image-job.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외 55곳 |
 | v5.0.0-2.3.5 | — | L3 | 고가치 업무 흐름에는 여러 사람의 승인을 요구한다. | 자동 시험 | B | 시험: services/ops-svc/test/command-lifecycle-http.test.ts |
 | v5.0.0-11.2.4 | — | L3 | 모든 암호 연산을 상수 시간으로 하고 비교·계산·반환에서 조기 종료하지 않아 정보가 새지 않게 한다. | 자동 시험 | B | 시험: services/core-svc/test/internal-sale-config-token-boot.test.ts |
 | v5.0.0-13.1.4 | — | L3 | 보안에 핵심인 비밀과 그 교체 일정을 위협 모델에 따라 문서로 정한다. | ID만 | B | 다른 곳 시험: deploy/workloads/test/workloads.test.mjs, tools/ci/alert-rules.test.mjs 외 2곳 (영역: services/core-svc… |

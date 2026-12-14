@@ -60,6 +60,7 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-11-15 R-593: **BAT-465 잔여 2차 — Q-T59 예매 제한 쓰기 경로·외부 앵커 경계**. 가지 `wave/lane3-BAT-465-remainder-2`(기준 `origin/develop` `ce9ee2c0`, R-591 merge 뒤). queue-svc `q:rst:{account}`·purchase-svc `s:rst:{account}`에 `st`·`until`·`rid`·`ver`를 Lua 한 번으로 쓰고 판 번호가 클 때만 반영하는 `BookingRestrictions.apply`와 `BookingRestrictionService.SetBookingRestriction` gRPC 수신을 넣었다. ops-svc audit에 S3 Object Lock·OpenTimestamps 앵커 포트·가짜 어댑터·503 `anchor-unavailable`·로컬 앵커 유지를 넣었다. cheap gate: ops 93·core 346·payment 2936·purchase 3858·queue 687·console-host 57·platform 542·contracts 41·api-client 113, typecheck·lint·doc-check·records·trace GAT-300 11·GAT-310 10·contracts `gen:check`·console-host build 통과. ledger BAT-465는 자동 시험 7·ID만 112·빈칸 96(배치 전체). heavy gate: queue test-int 4·purchase test-int 35·ops test-int 3 통과(실제 Valkey 8.1·gRPC, 판 번호 가드·옛 판 무시·`q:rst`/`s:rst`·`until` 제거·503 `anchor-unavailable`·가짜 저장소), 변이 6/6, 4관점 리뷰 높음 0·중간 1 고침(purchase Memory read의 rid·ver 불일치)·중간 4 문서화·후속, 브라우저 SCR-030(명령 3건·SSE·SALE_STOP 승인·감사 검증)과 SCR-048 디자인 보드 판매 중지 3상태 확인(실제 API 연결 없음). 컨테이너 정리. 남은 것: core `RecordSaleReviewResult`·SCR-048 실제 연결·payment `SALE_SUSPENDED`·전 파드 ack 집계·Q-T59 ops 승인 업무/재전송 워커·실제 S3/OTS.
 ## 진행 로그
 
+- 2026-12-15 R-1051: **FIX-payout-cancel-race-2026-12-14 — 지급 실행과 회차 취소가 겹쳐도 두 번 지급하지 않는다**(A, F-07-6·F-07-7·F-07-8). 남은 것: 토스·포트원을 켜기 전 조건(토스 넷, 포트원 둘)과 낮음 셋은 `docs/lanes/lane5-cleanup.md`, 배포 동안 지급 승인 멈춤, 실제 결제사(T4).
 - 2026-12-15 R-1050: **통합 가지 integrate/2026-12-15 — 끝난 묶음 열다섯을 develop 위에 모으고 기록한다**(감독 지시, INF-010). 남은 것: FIX-payout-cancel-race와 뒤로 미룬 묶음 넷, 푸시 뒤 첫 CI.
 - 2026-12-15 R-1049: **FIX-maintenance-tasks-2026-12-14 — 정비 일이 실제 정비 역할로 실패 없이 돈다**(B, BAS-060). 남은 것: 운영 Secret `identity-svc-relay-secrets`에 DB 주소 키 넣기(배포, T4).
 - 2026-12-15 R-1048: **FIX-migrate-rollback-2026-12-14 — 앱만 되돌려도 옛 이미지의 마이그레이션 잡이 성공한다**(B, BAS-060). 남은 것: v1.0.0까지의 이미지는 여전히 실패한다(RB-23), 실제 배포(T4).
@@ -78,6 +79,4 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-12-15 R-1035: **FIX-test-clock-2026-12-14 — 날짜가 지나면 깨질 통합 시험을 실제 시각 기준으로 바꾼다**(시험만, INF-010). 남은 것: 없다.
 - 2026-12-14 R-1034: **FIX-demo-findings — 로컬 무대 검토에서 찾은 예매 화면 결함을 고친다**(B, 웹, SCR-002·SCR-010·SCR-072, ADR-0455). 본인확인 창, 좌석맵, 자동 배정, 오프라인 마이 티켓. R-1033은 통합 가지가 쓴다. 자세히는 progress-archive.
 - 2026-12-14 R-1033: **통합 가지 integrate/2026-12-14-r2 — 끝났지만 develop에 없던 가지 넷을 모은다**(감독 지시, INF-010). BOT-080-t1·F-01-12-sentry·F-07-15 SCR-049 확인·F-08 측정 창. 첫 JS 예산 초과는 R-1038이 고쳤다. 닿는 ops-svc 통합 시험 여섯 파일과 promtool은 통과, kind 미실행. 자세히는 progress-archive.
-- 2026-12-12 R-1032: **FIX-ci-unit-import — 일곱 서비스의 단위 시험은 위험한 파일만 격리하고 런북 개수를 바로잡는다**(B, CI, INF-010, ADR-0454). 구매·결제는 전부 격리. 자세히는 progress-archive.
-- 2026-12-12 R-1031: **FIX-ci-split — 통합 시험·kind·reflow 잡을 나누고 푸시를 하루 한두 번으로 묶는다**(B, CI, INF-010). ADR-0453. 통합 시험 네 무리·kind 네 잡·reflow 세 브라우저. 첫 CI에서 시간을 잰다.
 
