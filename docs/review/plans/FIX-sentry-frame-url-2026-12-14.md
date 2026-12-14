@@ -159,6 +159,15 @@ export function maskLongPiiText<T>(value: T): T;
 - **올바른 임시 구현**(지웠다): platform 14/14, telemetry 41/41, telemetry-ingest 36/36, 실제 브라우저 `error-sdk` 6/6, platform·telemetry 타입 오류 0.
 - **틀린 구현**: 더한 셋(쿼리 붙은 상대 주소만 봄, 숫자 든 조각만 바꿈, 정적 파일 이름의 숫자까지 바꿈)을 잡았다. 옛 `release`·`environment`·`user.id` 꼴, `production` 빠짐, ULID 안 가림, 낱말 길이 안 봄, 예외 앞쪽 6개도 잡았다. ①~③은 모두 38개를 다시 돌려 전부 잡았고, ④⑤·`F0112L ④` 12개는 시험이 그대로라 다시 돌리지 않았다.
 
+### 시험 리뷰 지적의 시험(2026-12-14, 늦게 싣기 구현 `0fac84c79` 위, 계획 `fda2b3c35`)
+
+- **더한 것**: '시험 담당이 더하거나 고칠 것' 표 전부. 표에 없는 줄은 둘이다. ⓐ `F0112U ②` 4,096자 뒤의 글은 앞의 긴 주소가 짧게 바뀌어도 나가지 않는다. ⓑ `F0112U ⑤` 로그인 정보가 든 주소가 수집기에서 출처만 남는다. 이메일 꼴이 선형이 되면 '다 바꾼 뒤 자름'과 '수집기 차례 되돌림'이 빨라져 시간 시험을 지나므로, 차례를 값으로 가르려고 넣었다.
+- **기준 트리**(시험만 더함): platform은 `browser-event.test.ts`를 읽지 못하고(새 파일 없음) 13개 실패(`F0112U ⑦`: 60,000자에 16~40초, `lockEvent`가 자르지 않음, 두 배 비교). telemetry-ingest는 7개 실패(긴 글 셋 44~71초, 지울 값 201개, 부푼 글 88,000자, 앞의 `F0112S ③`·옛 판 사건). 앞부분 100·300자와 붙은 이메일은 옛 꼴도 지키므로 통과하고, 아래 틀린 구현에서 실패를 봤다.
+- **올바른 임시 구현**(지웠다): platform 세 파일 74/74, telemetry 41/41, telemetry-ingest 42/42, 세 패키지 타입 오류 0, `tools/ci/collector-config.test.mjs` 40/40. 실제 늦게 싣기 구현 위에서 `error-sdk` 6/6(`F0112U ⑥` 포함)과 `F0112L ④` 3/3.
+- **수집기 통합**(Docker, 실제 RE2): `collector-masking.int.test.ts` 9/9. 생성물만 옛 꼴로 되돌리면 ③-8(T5)·③-9·③-10이 실패한다.
+- **틀린 구현**: 더한 일곱을 모두 잡았다. RV-03의 다섯(`params`·`handled`·`exception_id`·`sdk.name`·문맥 이름을 그대로 옮김)과 지운 표시를 다시 찾음, 지울 값 상한 없음, 옛 이메일 꼴, 끝 토막을 안 버림 등도 잡았다. 앞의 ①~③ 38개는 고친 줄과 닿는 다섯만, ④⑤ 12개는 다시 돌리지 않았다.
+- **두 배 비교의 힘**: 옛 꼴에서 760ms와 2,378ms(한도 2,332ms)로 겨우 걸렸다. 제곱 꼴을 확실히 잡는 것은 60,000자의 5초 상한이다. 올바른 구현을 떨어뜨린 적은 없다.
+
 ### 합칠 때 확인할 것
 
 - `F0112U ⑥`과 틀린 구현 9(`F0112L ④`)는 FIX-sentry-lazy 구현 위에서만 돈다. 그 위로 올린 뒤 `--project=error-sdk`와 `error-starter-size.test.mjs`를 다시 돌린다.
@@ -267,3 +276,4 @@ export function maskLongPiiText<T>(value: T): T;
 | test | sentry-frame-url-2026-12-14-test | claude-opus-5-5 | 2026-12-14T18:00+09:00 | 2026-12-14T18:12+09:00 |
 | review | sentry-frame-url-2026-12-14-review | claude-opus-5-5 | 2026-12-14T18:17+09:00 | 2026-12-14T18:25+09:00 |
 | plan | sentry-frame-url-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T18:30+09:00 | 2026-12-14T18:33+09:00 |
+| test | sentry-frame-url-2026-12-14-test | claude-opus-5-5 | 2026-12-14T18:41+09:00 | 2026-12-14T19:30+09:00 |

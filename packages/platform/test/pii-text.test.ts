@@ -99,3 +99,52 @@ describe('V-T49 ③ maskPiiText(원천을 읽은 가림)', () => {
     expect(maskPiiText(undefined)).toBeUndefined();
   });
 });
+
+describe('F0112U ⑦ 긴 글에서도 길이에 비례하는 시간에 끝나고 남는 글자가 없다', () => {
+  // 정본 §7 '2차 마스킹 정규식 원천': 꼴은 걸리지 않는 긴 글에서도 길이에 비례하는 시간에 끝나야 한다(FIX-sentry-frame-url-2026-12-14, 시험 리뷰 RV-02).
+  // 누구나 부르는 오류 입구(/_t/err)의 글이 이 꼴을 지나므로, 제곱으로 느려지면 요청 하나로 이벤트 루프가 멈춘다
+
+  test.each([100, 300])('F0112U ⑦ 앞부분이 %d자인 이메일도 남는 글자 없이 가린다', (length) => {
+    const local = 'fan.one_two%three+four-5'.repeat(20).slice(0, length - 1).concat('z');
+    expect(local).toHaveLength(length);
+    expect(maskPiiText(`연락 ${local}@example.co.kr 끝`)).toBe('연락 [REDACTED] 끝');
+    expect(maskPiiText(`${local}@example.co.kr`)).toBe('[REDACTED]');
+  });
+
+  test('F0112U ⑦ 이메일 글자(_·%2C)로 붙은 주소 셋에 원문이 남지 않는다', () => {
+    for (const text of ['a@b.kr_c@d.kr_e@f.kr', 'a@b.kr%2Cc@d.kr%2Ce@f.kr', '앞 a@b.kr_c@d.kr_e@f.kr 뒤']) {
+      expect(maskPiiText(text).replaceAll('[REDACTED]', ''), text).not.toMatch(/@|\.kr|[acebdf]/);
+    }
+  });
+
+  /** 꼴마다 되돌아가며 맞추기 쉬운 입력: [이름, 앞, 되풀이] */
+  const WORST: Array<[string, string, string]> = [
+    ['이메일 a', '', 'a'], ['이메일 x@a', 'x@', 'a'], ['이메일 x@1.', 'x@', '1.'], ['이메일 a@b.', '', 'a@b.'], ['이메일 a@b.kr_', '', 'a@b.kr_'],
+    ['카드', '', '1234-'], ['숫자', '', '1'], ['국제 전화', '', '+1'], ['국내 전화', '', '010-'],
+    ['계좌 경로', '', '/bank-accounts/'], ['계좌 경로 뒤 긴 글', '/bank-accounts/', 'a'],
+  ];
+  const worst = (head: string, unit: string, length: number) => `${head}${unit.repeat(Math.ceil(length / unit.length))}`.slice(0, length);
+
+  // real-time: 시간의 자람을 보는 시험이라 실제 시계가 필요하다. 절대 시간은 정상과 두 자릿수 넘게 떨어진 5초 하나만 쓴다 FIX-sentry-frame-url-2026-12-14
+  test.each(WORST)('F0112U ⑦ %s 꼴의 최악 입력 60,000자가 5초 안에 끝난다', (_what, head, unit) => {
+    const text = worst(head, unit, 60_000);
+    const started = performance.now();
+    maskPiiText(text);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  }, 120_000);
+
+  // real-time: 같은 까닭. 세 번 가운데 가장 짧은 값과 50ms 여유로 PC가 몰릴 때의 흔들림을 흡수한다 FIX-sentry-frame-url-2026-12-14
+  test('F0112U ⑦ 길이를 두 배로 늘려도 시간이 네 배로 늘지 않는다', () => {
+    const fastest = (text: string) =>
+      Math.min(...[1, 2, 3].map(() => {
+        const started = performance.now();
+        maskPiiText(text);
+        return performance.now() - started;
+      }));
+    for (const [what, head, unit] of WORST) {
+      const short = fastest(worst(head, unit, 8_192));
+      const long = fastest(worst(head, unit, 16_384));
+      expect(long, `${what}: 8,192자 ${short.toFixed(1)}ms, 16,384자 ${long.toFixed(1)}ms`).toBeLessThanOrEqual(short * 3 + 50);
+    }
+  }, 120_000);
+});

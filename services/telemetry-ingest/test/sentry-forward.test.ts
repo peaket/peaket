@@ -413,3 +413,66 @@ describe('F0112U ⑤ 수집기가 브라우저 사건을 허용 칸만으로 다
     for (const value of [PII.body, PII.cookie, PII.extra]) expect(raw.includes(value), value).toBe(false);
   });
 });
+
+describe('F0112U ⑤ 공개 입력이 전달을 멈추거나 글을 부풀리지 못한다', () => {
+  /** 지우는 칸(extra)에만 값을 넣은 사건. 다른 지우는 칸은 비운다 */
+  const bare = (patch: Record<string, unknown>) =>
+    eventBody({ message: '짧은 글', exception: { values: [{ type: 'Error', value: 'x' }] }, fingerprint: ['checkout'], user: undefined, request: undefined, breadcrumbs: undefined, extra: undefined, server_name: undefined, contexts: {}, ...patch });
+
+  async function run(body: string) {
+    const fetch = recordingFetch();
+    const forwarder = createSentryForwarder({ dsn: DSN, env: 'ci', fetch: fetch.fn });
+    const started = performance.now();
+    const { result } = await forwarder.forward(envelope([{ type: 'event', body }]));
+    const ms = performance.now() - started;
+    await forwarder.close();
+    const sent = fetch.calls[0] ? (parseEnvelope(String(fetch.calls[0].init.body)).items[0]!.body as { message?: string; exception: { values: Array<{ value: string }> } }) : undefined;
+    return { result, ms, calls: fetch.calls.length, sent };
+  }
+
+  // real-time: 자르기 전에 정규식을 걸면 수십 초 멈춘다(시험 리뷰 RV-02). 5초는 정상과 두 자릿수 넘게 떨어진 상한이다 FIX-sentry-frame-url-2026-12-14
+  test.each([
+    ['message', bare({ message: 'a'.repeat(60_000) })],
+    ['예외 글', bare({ exception: { values: [{ type: 'Error', value: 'a'.repeat(60_000) }] } })],
+  ])('F0112U ⑤ 봉투 상한(65,536바이트)에 가까운 %s도 5초 안에 잘라서 넘긴다', async (_what, body) => {
+    const { result, ms, sent } = await run(body);
+    expect(ms).toBeLessThan(5_000);
+    expect(result).toBe('forwarded');
+    expect(sent!.message!.length).toBeLessThanOrEqual(4_096);
+    expect(sent!.exception.values[0]!.value.length).toBeLessThanOrEqual(4_096);
+  }, 120_000);
+
+  test('F0112U ⑤ 허용 칸으로 다시 만든 뒤에 lockEvent를 건다(로그인 정보가 든 주소도 출처만 남는다)', async () => {
+    // 차례가 거꾸로면 이메일 꼴이 주소의 로그인 자리를 먼저 지워, 주소로 읽히지 않는다(정본 §11)
+    const { result, sent } = await run(bare({ message: '이동 실패 https://u:p@www.peaket.example/events/evt-lumen-1025?token=query-secret' }));
+    expect(result).toBe('forwarded');
+    expect(sent!.message).toBe('이동 실패 https://www.peaket.example/(path)');
+  });
+
+  test('F0112U ⑤ 지울 값이 200개면 넘기고 201개면 넘기지 않고 invalid로 센다', async () => {
+    // 200은 계획 '이메일 꼴' 절의 [가정]이다. 지울 값의 수 × 글 길이만큼 일이 든다
+    const extra = (count: number) => ({ values: Array.from({ length: count }, (_, i) => `note-${String(i).padStart(4, '0')}`) });
+    expect(await run(bare({ extra: extra(200) }))).toMatchObject({ result: 'forwarded', calls: 1 });
+    expect(await run(bare({ extra: extra(201) }))).toMatchObject({ result: 'invalid', calls: 0 });
+    // 같은 값은 하나로 센다
+    expect(await run(bare({ extra: { values: Array.from({ length: 500 }, () => 'note-same') } }))).toMatchObject({ result: 'forwarded', calls: 1 });
+  });
+
+  test('F0112U ⑤ 지운 자리의 표시를 다음 값이 다시 찾지 않아 글이 부풀지 않는다', async () => {
+    const mark = '[REDACTED]';
+    const pieces: string[] = [];
+    for (let length = 4; length <= mark.length; length += 1) for (let at = 0; at + length <= mark.length; at += 1) pieces.push(mark.slice(at, at + length));
+    expect(pieces).toHaveLength(28);
+    // 길이가 같은 값은 넣은 차례로 지울 수 있어 두 차례를 모두 본다
+    for (const values of [['abcd', ...pieces], [...pieces, 'abcd']]) {
+      const { result, sent } = await run(bare({ message: 'abcd'.repeat(1_000), extra: { values } }));
+      expect(result).toBe('forwarded');
+      expect(sent!.message!.length).toBeLessThanOrEqual(12_000);
+      expect(sent!.message).not.toContain('abcd');
+      expect(sent!.message).toContain(mark);
+    }
+    // 지운 자리를 잠깐 적어 두는 글자가 원문에 있어도 표시로 바뀌지 않는다
+    const { sent } = await run(bare({ message: '앞\u0000뒤', extra: { values: ['abcd'] } }));
+    expect(sent!.message).toBe('앞뒤');
+  });
+});

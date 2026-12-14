@@ -30,6 +30,11 @@ const RAW = {
   ipv4Raw2: '192.0.2.201',
   ipv6Raw: '2001:db8:abcd:12::1',
   host: 'fan-laptop.home.example',
+  // 앞부분이 64자를 넘는 이메일과, 이메일 글자(_·%2C)로 붙은 이메일(F0112U ⑦, FIX-sentry-frame-url-2026-12-14)
+  longEmail: `${'long.local-part_'.repeat(8)}fan@example.co.kr`,
+  gluedA: 'glue.a@one.example.kr',
+  gluedB: 'glue.b@two.example.kr',
+  gluedC: 'glue.c@three.example.kr',
 } as const;
 
 /** 글 값(본문·속성). 사람이 쓴 로그처럼 원문 값을 섞는다 */
@@ -37,6 +42,7 @@ const TEXTS = {
   emails: `case=T1 가입 실패 ${RAW.email} user="${RAW.quotedEmail}" pair=${RAW.emailPairA},${RAW.emailPairB}`,
   phones: `case=T2 문자 실패 ${RAW.phoneHyphen} ${RAW.phoneCompact} 둘 ${RAW.phonePairA}/${RAW.phonePairB} 국제 ${RAW.e164}`,
   cards: `case=T3 승인 거절 ${RAW.cardHyphen} / ${RAW.cardSpace} / ${RAW.cardCompact}`,
+  longEmails: `case=T5 긴 주소 ${RAW.longEmail} 붙은 주소 ${RAW.gluedA}_${RAW.gluedB}_${RAW.gluedC} 부호 ${RAW.gluedA}%2C${RAW.gluedB}%2C${RAW.gluedC} 끝`,
   account: `case=T4 POST /platform/bank-accounts/KOOKMIN/${RAW.account}/holder 502`,
 };
 /** 앞부분 꼴(그대로 남아야 하는 값) */
@@ -63,7 +69,7 @@ beforeAll(async () => {
     resourceLogs: [
       {
         resource: { attributes: [str('service.name', 'demo-svc'), str('peaket.it.resource_note', TEXTS.emails)] },
-        scopeLogs: [{ logRecords: [{ timeUnixNano: '1795400000000000000', body: { stringValue: 'case=A1 속성 시험' }, attributes: [str('peaket.it.phones', TEXTS.phones), str('peaket.it.cards', TEXTS.cards), str('peaket.it.account', TEXTS.account)] }] }],
+        scopeLogs: [{ logRecords: [{ timeUnixNano: '1795400000000000000', body: { stringValue: 'case=A1 속성 시험' }, attributes: [str('peaket.it.phones', TEXTS.phones), str('peaket.it.cards', TEXTS.cards), str('peaket.it.account', TEXTS.account), str('peaket.it.long_emails', TEXTS.longEmails)] }] }],
       },
     ],
   });
@@ -86,6 +92,7 @@ beforeAll(async () => {
                   bool('peaket.sample.keep', true),
                   str('peaket.it.emails', TEXTS.emails),
                   str('peaket.it.phones', TEXTS.phones),
+                  str('peaket.it.long_emails', TEXTS.longEmails),
                   str('url.full', `https://api.portone.io/platform/bank-accounts/KOOKMIN/${RAW.account}/holder`),
                   str('client.address', RAW.ipv4Raw),
                   str('network.peer.address', PREFIX.v4),
@@ -108,7 +115,7 @@ beforeAll(async () => {
       },
     ],
   });
-  // 결과가 다 나올 때까지: 로그 본문 넷(case=T1~T4), 속성 로그 하나(case=A1), span 둘. 꼬리 표본의 판정 대기만큼 걸린다
+  // 결과가 다 나올 때까지: 로그 본문 다섯(case=T1~T5), 속성 로그 하나(case=A1), span 둘. 꼬리 표본의 판정 대기만큼 걸린다
   outputs = await pollUntil(
     '수집기 결과',
     () => {
@@ -116,7 +123,7 @@ beforeAll(async () => {
       const logs = outs.flatMap((o) => o.logs);
       const spans = outs.flatMap((o) => o.spans).filter((s) => s.span.traceId === TRACE);
       const bodies = logs.map((l) => l.record.body?.stringValue ?? '');
-      const allBodies = ['case=T1', 'case=T2', 'case=T3', 'case=T4', 'case=A1'].every((c) => bodies.some((b) => b.includes(c)));
+      const allBodies = ['case=T1', 'case=T2', 'case=T3', 'case=T4', 'case=T5', 'case=A1'].every((c) => bodies.some((b) => b.includes(c)));
       return allBodies && spans.length === 2 ? outs : undefined;
     },
     { timeoutMs: 90_000, intervalMs: 500 },
@@ -140,7 +147,7 @@ describe('V-T49 ③ 실제 수집기 두 단의 2차 마스킹', () => {
   test('V-T49 ③-7 [ASVS v5.0.0-16.2.5] 실제 수집기 두 단을 지난 결과 파일 원문 바이트에 넣은 원문 값이 없다(값마다)', () => {
     const bytes = outputs.map((o) => `${o.tracesRaw}\n${o.logsRaw}`).join('\n');
     // 빈 결과가 통과로 새지 않게: 로그와 span이 하나 이상 있다
-    expect(allLogs().length).toBeGreaterThanOrEqual(5);
+    expect(allLogs().length).toBeGreaterThanOrEqual(6);
     expect(allSpans()).toHaveLength(2);
     for (const [what, value] of Object.entries(RAW)) expect(bytes, what).not.toContain(value);
   });
@@ -150,6 +157,7 @@ describe('V-T49 ③ 실제 수집기 두 단의 2차 마스킹', () => {
     ['T2', TEXTS.phones],
     ['T3', TEXTS.cards],
     ['T4', TEXTS.account],
+    ['T5', TEXTS.longEmails],
   ])('V-T49 ③-8 [ASVS v5.0.0-16.2.5] filelog로 읽은 로그 본문(case=%s)은 maskPiiText와 같은 결과다', (marker, text) => {
     const rec = bodyWith(`case=${marker}`);
     expect(rec?.record.body?.stringValue).toBe(maskPiiText(text));
@@ -163,6 +171,7 @@ describe('V-T49 ③ 실제 수집기 두 단의 2차 마스킹', () => {
     expect(attr(rec!.record.attributes, 'peaket.it.phones')?.stringValue).toBe(maskPiiText(TEXTS.phones));
     expect(attr(rec!.record.attributes, 'peaket.it.cards')?.stringValue).toBe(maskPiiText(TEXTS.cards));
     expect(attr(rec!.record.attributes, 'peaket.it.account')?.stringValue).toBe(maskPiiText(TEXTS.account));
+    expect(attr(rec!.record.attributes, 'peaket.it.long_emails')?.stringValue).toBe(maskPiiText(TEXTS.longEmails));
     expect(attr(rec!.resource, 'peaket.it.resource_note')?.stringValue).toBe(maskPiiText(TEXTS.emails));
   });
 
@@ -172,6 +181,7 @@ describe('V-T49 ③ 실제 수집기 두 단의 2차 마스킹', () => {
     const a = root!.span.attributes;
     expect(attr(a, 'peaket.it.emails')?.stringValue).toBe(maskPiiText(TEXTS.emails));
     expect(attr(a, 'peaket.it.phones')?.stringValue).toBe(maskPiiText(TEXTS.phones));
+    expect(attr(a, 'peaket.it.long_emails')?.stringValue).toBe(maskPiiText(TEXTS.longEmails));
     expect(attr(a, 'url.full')?.stringValue).toBe(`https://api.portone.io/platform/bank-accounts/KOOKMIN/[REDACTED]/holder`);
     expect(attr(root!.resource, 'peaket.it.resource_note')?.stringValue).toBe(maskPiiText(TEXTS.cards));
     // 글이 아닌 값은 그대로다

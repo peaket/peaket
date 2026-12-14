@@ -135,3 +135,18 @@ describe('F0112S ③ 수집기 전달', () => {
     expect(metric(text, 'telemetry_ingest_requests_total', { path: 'err', result: 'accepted' })).toBe(1);
   });
 });
+
+describe('F0112U ⑤ 긴 글이 든 봉투', () => {
+  // real-time: 요청 하나가 이벤트 루프를 멈추지 않는지 본다. 5초는 정상과 두 자릿수 넘게 떨어진 상한이다 FIX-sentry-frame-url-2026-12-14
+  test('F0112U ⑤ 본문 상한에 가까운 봉투도 5초 안에 204로 답하고 전달한다', async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+    const { app } = await harness({ env: { PEAKET_SENTRY_DSN: DSN }, sentryFetch: fetchFn });
+    const payload = sentryEnvelope(JSON.stringify({ event_id: 'a'.repeat(32), platform: 'javascript', level: 'error', message: 'a'.repeat(60_000) }));
+    expect(Buffer.byteLength(payload)).toBeLessThan(65_536);
+    const started = performance.now();
+    const res = await app.service.http.inject({ method: 'POST', url: '/_t/err', headers: ENVELOPE, payload });
+    expect(res.statusCode).toBe(204);
+    await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+    expect(performance.now() - started).toBeLessThan(5_000);
+  }, 120_000);
+});
