@@ -124,6 +124,41 @@ describe('FIX-payout-cancel-race J-T46 ① 포트원 정산건 요청이 나가 
   });
 });
 
+describe('FIX-payout-cancel-race J-T46 ① 포트원 플랫폼이 꺼진 조립', () => {
+  test('FIX-payout-cancel-race J-T46 ① N-05 지급 건만 적고 죽은 정산서는 시간이 지나도 빼지 않고, 다시 실행해 예약된 뒤에 보류와 새 판을 만든다 [ASVS v5.0.0-2.3.4]', async () => {
+    const w = await g.world({ pg: 'PORTONE' });
+    const [a, b] = g.consolePods();
+    const startedAt = new Date(g.clock.now());
+    aroundNext(planned(a.store), 'startPayouts', async (call) => {
+      await call();
+      throw new Error('지급 건을 적은 뒤 프로세스가 죽었다(시험 주입)');
+    });
+    expect((await g.execute(a, w).outcome).ok).toBe(false);
+    const stuck = async () => {
+      expect(await g.statementOf(w.statementId)).toEqual({ status: 'CONFIRMED', hold_reason: null, payout_batch_id: w.batchId });
+      expect((await g.payoutsOf(w.statementId)).map((p) => [p.status, p.pg_payout_id])).toEqual([['REQUESTED', null]]);
+    };
+    expect(await g.openHold(b, w).outcome).toEqual(retrying(w));
+    await stuck();
+    g.at(startedAt, 60 * 60_000);
+    expect(await g.retry(b)).toEqual({ retried: 0, pending: 1 });
+    expect(await g.complete(w, b)).toMatchObject({ state: 'PENDING', retrying: [w.statementId] });
+    await stuck();
+    expect(await g.versions(w)).toHaveLength(1);
+
+    expect((await g.execute(a, w).outcome).ok).toBe(true);
+    expect(await g.statementOf(w.statementId)).toMatchObject({ status: 'SCHEDULED' });
+    // 보류를 쓴 바퀴와 새 판을 만드는 바퀴가 나뉘어도 된다
+    for (let i = 0; i < 2; i += 1) {
+      g.advance(TICK);
+      await g.retry(b);
+    }
+    expect((await g.versions(w)).map((v) => [v.revision, v.status])).toEqual([[1, 'SUPERSEDED'], [2, 'NOTIFIED']]);
+    expect((await g.payoutsOf(w.statementId)).map((p) => p.status)).toEqual(['CANCELED']);
+    expect(g.portone.requests).toEqual([]);
+  });
+});
+
 describe('FIX-payout-cancel-race J-T46 ④ 토스 지급 건 넣기와 묶음 빼기', () => {
   test('FIX-payout-cancel-race J-T46 ④ T-01 지급 건을 넣고 토스로 보내는 중이면, 지급 건이 없던 때를 읽은 다시 계산은 빼지 못하고 다시 하기에 남는다 [ASVS v5.0.0-2.3.4]', async () => {
     const w = await g.world({ pg: 'TOSS' });
@@ -220,6 +255,30 @@ describe('FIX-payout-cancel-race J-T46 ④ 토스 실행이 겹칠 때', () => {
   });
 });
 
+describe('FIX-payout-cancel-race J-T46 ④ 토스의 늦은 답', () => {
+  test.each(['REQUESTED', 'IN_PROGRESS'] as const)('FIX-payout-cancel-race J-T46 ④ N-01 겹친 실행이 먼저 끝나고 그 지급이 %s일 때 늦게 답을 받은 실행은 예약을 취소하지 않는다 [ASVS v5.0.0-2.3.4]', async (status) => {
+    const w = await g.world({ pg: 'TOSS' });
+    const answer = g.toss.gate('POST', PAYOUTS, 'after');
+    const late = g.execute(g.a, w);
+    await answer.reached(late.outcome);
+    expect(await g.execute(g.b, w).outcome).toEqual({ ok: true, value: expect.objectContaining({ status: 'SUBMITTED' }) });
+    const [sent] = [...g.toss.payouts.values()];
+    if (status === 'IN_PROGRESS') {
+      g.toss.setPayout(sent!.id, status);
+      expect(await g.b.settlements.applyPayoutFact({ pgPayoutId: sent!.id, status, observedAt: new Date(g.clock.now()) })).toEqual({ applied: true });
+    }
+    answer.open();
+    const out = await late.outcome;
+    // 같은 키의 같은 답이라 다시 적어도 된다. 그 사이 지급이 넘어갔으면 답 쓰기는 진다
+    if (!out.ok || status === 'IN_PROGRESS') expect(out).toEqual(conflict);
+
+    expect(g.toss.calls('POST', /\/cancel$/)).toEqual([]);
+    expect([...g.toss.payouts.values()].map((p) => [p.id, p.status])).toEqual([[sent!.id, status]]);
+    expect(await g.payoutsOf(w.statementId)).toEqual([{ status, pg_payout_id: sent!.id, amount: PAYOUT }]);
+    expect(await g.statementOf(w.statementId)).toMatchObject({ status: 'SCHEDULED', payout_batch_id: w.batchId });
+  });
+});
+
 describe('FIX-payout-cancel-race J-T46 ② 답을 모르는 정산건', () => {
   test('FIX-payout-cancel-race J-T46 ② P-02 만들어졌는데 답을 잃은 정산건은 10분에서 1ms 모자라면 묻지 않고, 정각에 조회해 취소한 뒤 뺀다 [ASVS v5.0.0-2.3.4]', async () => {
     const w = await g.world({ pg: 'PORTONE' });
@@ -299,6 +358,19 @@ describe('FIX-payout-cancel-race J-T46 ② 답을 모르는 정산건', () => {
     await g.retry();
     expect(g.portone.transfers.get(w.statementId)?.status).toBe('CANCELLED');
     expect(await g.statementOf(w.statementId)).toMatchObject({ status: 'HELD' });
+  });
+});
+
+describe('FIX-payout-cancel-race J-T46 ② 포트원에서 이미 취소된 정산건', () => {
+  test.each(['지급 건 없음', '취소된 지급 건만 남음'] as const)('FIX-payout-cancel-race J-T46 ② N-02 %s: 포트원이 취소됨이라고 답하면 취소를 부르지 않고 보류하고 새 판을 하나 만든다 [ASVS v5.0.0-2.3.4]', async (left) => {
+    const w = await g.world({ pg: 'PORTONE' });
+    if (left === '취소된 지급 건만 남음') await g.seedPayout({ pg: 'PORTONE', batchId: w.batchId, statementId: w.statementId, status: 'CANCELED' });
+    g.portone.transfers.set(w.statementId, { id: w.statementId, partnerId: 'peaket-old', settlementAmount: PAYOUT, settlementDate: PAYOUT_DATE, status: 'CANCELLED' });
+    expect(await g.openHold(g.b, w).outcome).toEqual({ ok: true, value: expect.objectContaining({ held: [w.statementId], retrying: [] }) });
+    expect(g.portoneCalls()).toEqual({ create: 0, lookup: 1, cancel: 0 });
+    expect(await g.statementOf(w.statementId)).toEqual({ status: 'HELD', hold_reason: 'RECALCULATION', payout_batch_id: null });
+    expect(await g.complete(w)).toMatchObject({ state: 'DONE' });
+    expect((await g.versions(w)).map((v) => [v.revision, v.status])).toEqual([[1, 'SUPERSEDED'], [2, 'NOTIFIED']]);
   });
 });
 
@@ -570,6 +642,24 @@ describe('FIX-payout-cancel-race J-T46 ③ 닫는 쪽과 다시 보내는 쪽', 
     expect(await exec.outcome).toEqual(conflict);
     await oneTransfer({ ...w, batchId });
   });
+
+  test('FIX-payout-cancel-race J-T46 ③ N-03 지급 건이 취소된 채 남아 있어도 새 묶음이 쓰는 정산건이면 늦은 쪽은 409이고 취소하지 않는다 [ASVS v5.0.0-2.3.4]', async () => {
+    const w = await g.world({ pg: 'PORTONE' });
+    const door = g.portone.gate(CREATE, 'before');
+    const exec = g.execute(g.a, w);
+    await door.reached(exec.outcome);
+    // 닫힌 행을 남긴 채 같은 정산서가 새 묶음으로 지급됐다. 지급 건의 참조 번호가 유일해 서비스로는 만들 수 없어 바로 심는다
+    g.advance(UNKNOWN_FOR + 1_000);
+    const next = await g.world({ pg: 'PORTONE', payoutDate: '2026-12-01' });
+    await g.q("update payout set status = 'CANCELED' where statement_id = $1", [w.statementId]);
+    await g.q("update settlement_statement set status = 'SCHEDULED', payout_batch_id = $2 where id = $1", [w.statementId, next.batchId]);
+    await g.seedPayout({ pg: 'PORTONE', batchId: next.batchId, statementId: w.statementId, status: 'REQUESTED', seq: 2 });
+    door.open();
+    expect(await exec.outcome).toEqual(conflict);
+    expect(g.portoneCalls().cancel).toBe(0);
+    expect(g.portone.transfers.get(w.statementId)?.status).toBe('SCHEDULED');
+    expect((await g.payoutsOf(w.statementId)).map((p) => p.status).sort()).toEqual(['CANCELED', 'REQUESTED']);
+  });
 });
 
 describe('FIX-payout-cancel-race J-T46 ④ 묶음을 바꾸는 쓰기들의 잠금 차례', () => {
@@ -669,6 +759,18 @@ describe('FIX-payout-cancel-race J-T46 ⑤ 살아 있는 지급 건과 새 판',
     expect(resend).toEqual({ ok: true, value: expect.objectContaining({ status: 'REQUESTED', retryOfPayoutId: payoutId }) });
     expect(hold).toEqual(retrying(w));
     expect(await g.statementOf(w.statementId)).toMatchObject({ status: 'SCHEDULED', payout_batch_id: w.batchId });
+  });
+
+  test('FIX-payout-cancel-race J-T46 ⑤ N-04 포트원의 실패한 지급 건을 다시 보내면 행만 생기고, 전송 일꾼도 다시 실행도 포트원에 정산건을 만들지 않는다 [ASVS v5.0.0-2.3.4]', async () => {
+    const w = await g.world({ pg: 'PORTONE' });
+    const payoutId = await g.seedFailed(w);
+    const resent = await g.a.settlements.retryPayout(payoutId, { actorId: 'operator-1' });
+    expect(resent).toMatchObject({ status: 'REQUESTED', pgPayoutId: null, retryOfPayoutId: payoutId });
+    g.advance(TICK);
+    await g.b.settlements.submitDueBatches();
+    await g.execute(g.a, w).outcome;
+    expect(g.portoneCalls().create).toBe(0);
+    expect((await g.payoutsOf(w.statementId)).map((p) => [p.status, p.pg_payout_id])).toEqual([['FAILED', w.statementId], ['REQUESTED', null]]);
   });
 
   test('FIX-payout-cancel-race J-T46 ⑤ S-03 보류가 먼저 끝난 정산서의 실패한 지급 건은 기다리던 재요청도, 새 판이 생긴 뒤의 재요청도 다시 보내지 못한다 [ASVS v5.0.0-2.3.4]', async () => {
