@@ -125,6 +125,17 @@ function memberPageOf(raw: unknown): MemberPage {
   return { next, hashes, size: Number(size) };
 }
 
+/** 루트 공시까지의 Lua 호출. 실패하면 같은 인자로 쉬지 않고 다시 부르므로 두 번 실행돼도 같은 스크립트만 쓴다 */
+async function rootCall(redis: HotRedis, script: RedisScript, k: string[], args: string[]): Promise<unknown> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await redis.evalScript(script, k, args, { deadlineMs: ROOT_CALL_DEADLINE_MS });
+    } catch (err) {
+      if (!isRedisUnavailable(err) || attempt >= ROOT_CALL_ATTEMPTS) throw err;
+    }
+  }
+}
+
 @Injectable()
 export class RedisBatchStore implements BatchStore {
   constructor(
@@ -183,23 +194,12 @@ export class RedisBatchStore implements BatchStore {
     let page: MemberPage;
     let cursor = '0';
     do {
-      page = memberPageOf(await this.#rootCall(READ_MEMBERS, [membersKey(eventId, batchNo)], [cursor, String(SCAN_COUNT)]));
+      page = memberPageOf(await rootCall(this.redis, READ_MEMBERS, [membersKey(eventId, batchNo)], [cursor, String(SCAN_COUNT)]));
       pages.push(page.hashes);
       cursor = page.next;
     } while (cursor !== '0');
     // 크기는 마지막 쪽의 값이다: 읽는 사이 노드가 바뀌었으면 다 읽은 때의 노드와 견주어야 한다
     return { packed: new Uint8Array(Buffer.concat(pages)), size: page.size };
-  }
-
-  /** 루트 공시까지의 Lua 호출. 실패하면 같은 인자로 쉬지 않고 다시 부르므로 두 번 실행돼도 같은 스크립트만 쓴다 */
-  async #rootCall(script: RedisScript, k: string[], args: string[]): Promise<unknown> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await this.redis.evalScript(script, k, args, { deadlineMs: ROOT_CALL_DEADLINE_MS });
-      } catch (err) {
-        if (!isRedisUnavailable(err) || attempt >= ROOT_CALL_ATTEMPTS) throw err;
-      }
-    }
   }
 
   async published(eventId: string, batchNo: ShuffleGroup): Promise<PublishedBatch | null> {
@@ -244,7 +244,7 @@ export class RedisBatchStore implements BatchStore {
 
   async markRoot(eventId: string, batchNo: ShuffleGroup, root: string, expireAtMs: number): Promise<EarlyRoot> {
     // 답만 잃은 호출도 다시 부른다: 비어 있을 때만 쓰므로 먼저 쓴 값과 시각이 돌아온다
-    const r = (await this.#rootCall(MARK_ROOT, [keys.batchDone(eventId)], [`root:${batchNo}`, root, `rootAt:${batchNo}`, String(expireAtMs)])) as unknown[];
+    const r = (await rootCall(this.redis, MARK_ROOT, [keys.batchDone(eventId)], [`root:${batchNo}`, root, `rootAt:${batchNo}`, String(expireAtMs)])) as unknown[];
     return { root: str(r[0])!, atMs: Number(str(r[1])) };
   }
 
