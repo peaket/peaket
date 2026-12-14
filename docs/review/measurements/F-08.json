@@ -200,9 +200,9 @@
       "blockedBy": null,
       "command": "cd tools/web-checks && PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab",
       "reps": "모드마다 20회 × 2(공식은 2차)",
-      "verdict": "pass",
+      "verdict": "reference",
       "evidence": "docs/perf-ledger/runs/2026-12-11-f081-lab-net-r1/, tools/web-checks/reports/seats-lab/, docs/review/measurements/F-08-1.md §7",
-      "notes": "2026-12-11 07:18:54~07:21:18 공식 2차 실행. Worker 20/20 유효·0 무효, FE-T10 통과: 첫 그림 p50/p75/p95 817.3/822.6/839.9ms, INP 16ms, LCP p50/p95 192/216ms, CLS 0, 긴 작업 0, 메시지 p95 최대 0.5ms. 캐시 20/20 적중·미스 0·재수신 0, 좌석맵 전송 0, 정적 자원 최대 br 37,710B. 호스트 CPU p95 7.2%. Canvas는 비교용(20/20 유효, 메시지 p95 최대 5.6ms로 실패). 1차 확인 실행(06:37~06:39)은 호스트 CPU 표본이 없어 공식에 쓰지 않았다."
+      "notes": "가지 쪽 랩으로 잰 참고값, develop 랩으로 다시 재야 함(2026-12-14 통합, 감독 결정): 이 값은 가지 랩 seats/warm.mjs로 쟀고 develop 랩은 seats/preload.mjs(F-08-1-preload, R-1023)라 FE-T10 통과로 쓰지 않는다. 아래는 가지에서 적은 기록이다. 2026-12-11 07:18:54~07:21:18 공식 2차 실행. Worker 20/20 유효·0 무효, FE-T10 통과: 첫 그림 p50/p75/p95 817.3/822.6/839.9ms, INP 16ms, LCP p50/p95 192/216ms, CLS 0, 긴 작업 0, 메시지 p95 최대 0.5ms. 캐시 20/20 적중·미스 0·재수신 0, 좌석맵 전송 0, 정적 자원 최대 br 37,710B. 호스트 CPU p95 7.2%. Canvas는 비교용(20/20 유효, 메시지 p95 최대 5.6ms로 실패). 1차 확인 실행(06:37~06:39)은 호스트 CPU 표본이 없어 공식에 쓰지 않았다."
     },
     {
       "id": "F-05-9-T2",
@@ -474,7 +474,8 @@
         }
       },
       "valid": true,
-      "verdict": "pass",
+      "verdict": "reference",
+      "verdictNote": "가지 쪽 랩으로 잰 참고값, develop 랩으로 다시 재야 함(F-08-1-T2 notes)",
       "evidence": "docs/perf-ledger/runs/2026-12-11-f081-lab-net-r1/"
     },
     {
