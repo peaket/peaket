@@ -14,7 +14,7 @@ import { OpsIntakeFake } from '../test/support/ops-intake-fake.js';
 import { PortonePlatformFake } from '../test/support/portone-platform-fake.js';
 import { ApprovalRows, batch, buildSettlements, kyc, payout, PORTONE_SECRET, portonePartnerRecord, statement, tossSellerRecord } from '../test/support/settlement-portone-harness.js';
 import { startTossPayoutFake, type TossPayoutFake } from '../test/support/toss-payout-fake.js';
-import { settle, untilWaiting } from './lock-race.js';
+import { raceBehind, settle, untilWaiting } from './lock-race.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
 /** 2026-11-27(금) 10:00 KST */
@@ -217,6 +217,28 @@ export class CancelRaceStage {
       cases: await this.q<{ event_key: string; kind: string; detail: string | null }>('select event_key, kind, detail from settlement_case_request where source_id = $1', [sourceId]),
       alerts: await this.q<{ event_key: string; kind: string; severity: string }>('select event_key, kind, severity from settlement_alert_request where source_id = $1', [sourceId]),
     };
+  }
+
+  /** 실행까지 마친 묶음의 정산서에 실패한 지급 건 하나만 남은 상태(사람이 다시 보낼 수 있다) */
+  async seedFailed(w: World): Promise<string> {
+    await this.q("update settlement_statement set status = 'SCHEDULED' where id = $1", [w.statementId]);
+    await this.q("update payout_batch set status = 'SUBMITTED' where id = $1", [w.batchId]);
+    return (await this.seedPayout({ pg: w.pg, batchId: w.batchId, statementId: w.statementId, status: 'FAILED' })).payoutId;
+  }
+  /** 문지기 뒤에 보류(B)가 먼저, 사람의 재요청(A)이 다음으로 줄을 선다. 재요청은 보류가 끝나기 전의 정산서를 읽은 채 기다린다 */
+  async holdThenRetry(w: World, payoutId: string) {
+    await this.holdStatement(w.statementId);
+    return raceBehind(
+      { gatekeeper: this.gatekeeper, watcher: this.watcher, appA: APP_B, appB: APP_A },
+      () => this.b.settlements.openEventRecalculation({ requestId: w.requestId, eventId: w.eventId, kind: 'CANCEL', confirmedAt: new Date(this.clock.now()) }),
+      () => this.a.settlements.retryPayout(payoutId, { actorId: 'operator-1' }),
+    );
+  }
+  async retryAuditsOf(payoutId: string): Promise<number> {
+    return (await this.q<{ n: number }>('select count(*)::int as n from payout_retry_audit where payout_id = $1', [payoutId]))[0]!.n;
+  }
+  async nextSubmitAt(w: World): Promise<Date | null> {
+    return (await this.q<{ next_submit_at: Date | null }>('select next_submit_at from payout_batch where id = $1', [w.batchId]))[0]!.next_submit_at;
   }
 
   execute(pod: Pod, w: World) {

@@ -65,6 +65,16 @@ describe('FIX-payout-cancel-race J-T46 끝까지: 취소된 회차의 돈은 최
         return [await exec.outcome, await hold.outcome];
       },
     },
+    {
+      name: 'S-03 보류가 끝나는 동안 사람이 실패한 지급 건을 다시 보냄',
+      pg: 'TOSS',
+      run: async (w) => {
+        const payoutId = await g.seedFailed(w);
+        const outcomes = await g.holdThenRetry(w, payoutId);
+        await g.a.settlements.submitDueBatches();
+        return outcomes;
+      },
+    },
   ];
 
   test.each(overlaps.map((o) => [o.name, o] as const))('FIX-payout-cancel-race J-T46 %s: 환불이 끝나고 새 판을 지급까지 마쳐도 옛 판의 지급이 살아 있지 않다 [ASVS v5.0.0-2.3.4]', async (_name, { pg, run }) => {
@@ -374,7 +384,8 @@ describe('FIX-payout-cancel-race J-T46 ③ 닫는 쪽과 다시 보내는 쪽', 
     expect(await lateTransfer(w, () => g.portone.fault(CANCEL, '5xx', 1))).toEqual(conflict);
     expect(g.portone.transfers.get(w.statementId)?.status).toBe('SCHEDULED');
     const payoutId = (await g.q<{ id: string }>('select id from payout where statement_id = $1', [w.statementId]))[0]!.id;
-    const want = { cases: [expect.objectContaining({ kind: 'PORTONE_LEDGER_MISMATCH' })], alerts: [expect.objectContaining({ kind: 'settlement_payout_overlap', severity: 'SEV2' })] };
+    const eventKey = `payout-overlap:${payoutId}`;
+    const want = { cases: [expect.objectContaining({ event_key: eventKey, kind: 'PORTONE_LEDGER_MISMATCH' })], alerts: [{ event_key: eventKey, kind: 'settlement_payout_overlap', severity: 'SEV2' }] };
     expect(await g.tracesOf(payoutId)).toEqual(want);
     await g.execute(g.a, w).outcome;
     g.advance(TICK);
@@ -447,9 +458,7 @@ describe('FIX-payout-cancel-race J-T46 ⑤ 살아 있는 지급 건과 새 판',
 
   test('FIX-payout-cancel-race J-T46 ⑤ S-02 실패한 지급 건을 다시 보내는 쓰기가 정산서를 잡고 있으면, 지급 건이 없다고 읽은 보류는 진다 [ASVS v5.0.0-2.3.4]', async () => {
     const w = await g.world({ pg: 'TOSS' });
-    await g.q("update settlement_statement set status = 'SCHEDULED' where id = $1", [w.statementId]);
-    await g.q("update payout_batch set status = 'SUBMITTED' where id = $1", [w.batchId]);
-    const { payoutId } = await g.seedPayout({ pg: 'TOSS', batchId: w.batchId, statementId: w.statementId, status: 'FAILED' });
+    const payoutId = await g.seedFailed(w);
     await g.holdStatement(w.statementId);
     const [resend, hold] = await raceBehind(
       { gatekeeper: g.gatekeeper, watcher: g.watcher, appA: APP_A, appB: APP_B },
@@ -459,6 +468,47 @@ describe('FIX-payout-cancel-race J-T46 ⑤ 살아 있는 지급 건과 새 판',
     expect(resend).toEqual({ ok: true, value: expect.objectContaining({ status: 'REQUESTED', retryOfPayoutId: payoutId }) });
     expect(hold).toEqual(retrying(w));
     expect(await g.statementOf(w.statementId)).toMatchObject({ status: 'SCHEDULED', payout_batch_id: w.batchId });
+  });
+
+  test('FIX-payout-cancel-race J-T46 ⑤ S-03 보류가 먼저 끝난 정산서의 실패한 지급 건은 기다리던 재요청도, 새 판이 생긴 뒤의 재요청도 다시 보내지 못한다 [ASVS v5.0.0-2.3.4]', async () => {
+    const w = await g.world({ pg: 'TOSS' });
+    const payoutId = await g.seedFailed(w);
+    const notRetryable = { ok: false, error: expect.objectContaining({ status: 409, slug: 'payout-not-retryable' }) };
+    const untouched = async () => {
+      expect((await g.payoutsOf(w.statementId)).map((p) => p.status)).toEqual(['FAILED']);
+      expect(await g.retryAuditsOf(payoutId)).toBe(0);
+      expect(await g.nextSubmitAt(w)).toBeNull();
+    };
+
+    const [hold, resend] = await g.holdThenRetry(w, payoutId);
+    expect(hold).toEqual({ ok: true, value: expect.objectContaining({ held: [w.statementId] }) });
+    expect(resend).toEqual(notRetryable);
+    expect(await g.statementOf(w.statementId)).toMatchObject({ status: 'HELD' });
+    await untouched();
+
+    expect(await g.complete(w)).toMatchObject({ state: 'DONE' });
+    expect((await g.versions(w)).map((v) => [v.revision, v.status])).toEqual([[1, 'SUPERSEDED'], [2, 'NOTIFIED']]);
+    expect(await settle(g.a.settlements.retryPayout(payoutId, { actorId: 'operator-1' })).outcome).toEqual(notRetryable);
+    await untouched();
+    await g.a.settlements.submitDueBatches();
+    expect(g.toss.calls('POST', PAYOUTS)).toEqual([]);
+    await g.oneLiveVersion(w);
+  });
+
+  test.each(['HELD', 'SUPERSEDED', 'SCHEDULED'] as const)('FIX-payout-cancel-race J-T46 ⑤ S-04 %s 정산서의 지급이 일시 오류로 실패했다는 결과를 반영하고, SCHEDULED일 때만 새 순번을 만든다 [ASVS v5.0.0-2.3.4]', async (status) => {
+    const w = await g.world({ pg: 'TOSS' });
+    const { payoutId, pgPayoutId } = await g.seedPayout({ pg: 'TOSS', batchId: w.batchId, statementId: w.statementId, status: 'REQUESTED' });
+    await g.q("update payout_batch set status = 'SUBMITTED' where id = $1", [w.batchId]);
+    const retryable = status === 'SCHEDULED';
+    // 실행한 뒤의 보류와 새 판은 묶음을 떼지 않는다. 막는 것은 상태뿐이다
+    await g.q('update settlement_statement set status = $2 where id = $1', [w.statementId, status]);
+
+    expect(await settle(g.a.settlements.applyPayoutFact({ pgPayoutId: pgPayoutId!, status: 'FAILED', errorCode: 'TEMPORARY_ERROR', observedAt: new Date(g.clock.now()) })).outcome).toEqual({ ok: true, value: { applied: true } });
+    expect((await g.payoutsOf(w.statementId)).map((p) => p.status)).toEqual(retryable ? ['FAILED', 'REQUESTED'] : ['FAILED']);
+    expect(await g.retryAuditsOf(payoutId)).toBe(retryable ? 1 : 0);
+    expect(await g.nextSubmitAt(w)).toEqual(retryable ? new Date(g.clock.now()) : null);
+    expect((await g.tracesOf(payoutId)).cases).toEqual([]);
+    expect(await g.statementOf(w.statementId)).toMatchObject({ status: retryable ? 'FAILED' : status });
   });
 });
 
@@ -621,6 +671,6 @@ describe('FIX-payout-cancel-race J-T46 ⑦ 이미 겹친 지급 건', () => {
 
 describe('FIX-payout-cancel-race J-T46 지급 건을 적고 닫는 저장소 계약(실제 PostgreSQL)', () => {
   test.each(intentCases.map((c) => [c.name, c.run] as const))('FIX-payout-cancel-race J-T46 실제 PostgreSQL: %s', async (_name, run) => {
-    await run(g.a.store);
+    await run(g.a.store, (payoutId) => g.retryAuditsOf(payoutId));
   });
 });

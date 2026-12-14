@@ -30,7 +30,8 @@ export const planned = <S extends SettlementStore>(store: S): S & PlannedPayoutS
 
 export interface IntentCase {
   readonly name: string;
-  run(store: SettlementStore): Promise<void>;
+  /** auditsOf = 그 지급 건의 재요청 감사 수. 포트에 읽는 길이 없어 저장소마다 시험이 준다 */
+  run(store: SettlementStore, auditsOf: (payoutId: string) => Promise<number>): Promise<void>;
 }
 
 const LIVE: readonly PayoutStatus[] = ['REQUESTED', 'IN_PROGRESS', 'COMPLETED'];
@@ -176,6 +177,44 @@ export const intentCases: readonly IntentCase[] = [
       expect(out.ok).toBe(ok);
       expect((await store.listPayouts(batch.batchId))[0]?.updatedAt).toEqual(ok ? LATER : stored.updatedAt);
       expect((await store.findStatementById(statements[1].statementId))?.status).toBe(ok ? 'HELD' : 'CONFIRMED');
+    },
+  })),
+  ...(
+    [
+      ['SCHEDULED', 'same', true],
+      ['FAILED', 'same', true],
+      ['CONFIRMED', 'same', false],
+      ['HELD', 'same', false],
+      ['SUPERSEDED', 'same', false],
+      ['CARRIED_OVER', 'same', false],
+      ['PAID', 'same', false],
+      ['SCHEDULED', 'other', false],
+      ['FAILED', 'other', false],
+      ['SCHEDULED', 'none', false],
+      ['FAILED', 'none', false],
+    ] as const
+  ).map(([status, bound, ok]) => ({
+    name: `C-R1 ${status} 정산서(${{ same: '같은 묶음', other: '다른 묶음', none: '묶음 없음' }[bound]})의 실패한 지급 건 다시 보내기는 ${ok ? '새 순번 하나를 넣는다' : '아무것도 쓰지 않는다'}`,
+    run: async (store: SettlementStore, auditsOf: (payoutId: string) => Promise<number>) => {
+      const { batch, statements } = await boundBatch(store, { status: 'SUBMITTED', pg: 'TOSS', approvalId: randomUUID() });
+      const elsewhere = { ...releaseBatchRecord({ status: 'SUBMITTED', pg: 'TOSS', approvalId: randomUUID() }), pgStore: 'ESCROW' as const };
+      await store.insertPayoutBatch(elsewhere);
+      const old: PayoutRecord = { ...releasePayout(batch, statements[0]), status: 'FAILED', failureClass: 'ACCOUNT', pgPayoutId: 'pg-old' };
+      await store.insertPayouts([old]);
+      await store.saveStatement({ ...statements[0], status, holdReason: status === 'HELD' ? 'RECALCULATION' : null, payoutBatchId: { same: batch.batchId, other: elsewhere.batchId, none: null }[bound] });
+      const before = { batch: await store.findPayoutBatch(batch.batchId), payouts: await store.listPayouts(batch.batchId) };
+      const newPayoutId = randomUUID();
+      const out = await store.writePayoutChanges({
+        retries: [{ oldPayoutId: old.payoutId, newPayoutId, auditId: randomUUID(), payoutDate: '2026-12-02', autoRetryCount: 0, actor: 'operator-1', reason: 'ACCOUNT', at: LATER }],
+        batch: { batchId: batch.batchId, set: { nextSubmitAt: LATER, updatedAt: LATER } },
+      });
+      expect([out.ok, out.retried.map((p) => p.payoutId)]).toEqual(ok ? [true, [newPayoutId]] : [false, []]);
+      const after = { batch: await store.findPayoutBatch(batch.batchId), payouts: await store.listPayouts(batch.batchId) };
+      if (ok) {
+        expect(after.batch?.nextSubmitAt).toEqual(LATER);
+        expect(after.payouts.map((p) => [p.payoutId, p.seq, p.status, p.retryOfPayoutId])).toEqual([[old.payoutId, 1, 'FAILED', null], [newPayoutId, 2, 'REQUESTED', old.payoutId]]);
+      } else expect(after).toEqual(before);
+      expect(await auditsOf(old.payoutId)).toBe(ok ? 1 : 0);
     },
   })),
   ...(
