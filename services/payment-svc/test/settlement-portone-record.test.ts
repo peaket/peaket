@@ -1,4 +1,4 @@
-// F-06-3 IR-02 J-T44 ⑩: 포트원 일괄 지급 ID는 적을 수 있을 때만 적고, 못 적으면 흔적을 남긴다(시험 담당, 2026-12-14). 계획 §2.10·§4.4c U-40~U-44·U-46.
+// F-06-3 IR-02 J-T44 ⑩: 포트원 일괄 지급 ID는 적을 수 있을 때만 적고, 못 적으면 흔적을 남긴다(시험 담당, 2026-12-14). 계획 §2.10·§4.4c U-40~U-44·U-46·U-48.
 // 정본: docs/features/settlement.md §5.3 '실행 기록을 적지 못할 때'·§13 J-T44 ⑩, docs/data.md §5, ADR-0452 결정 11.
 // 이 요청은 '콘솔에서 이미 돈이 나갔다'는 말이다. 그래서 성공으로 답했는데 적히지 않는 것과 조용한 거절을 모두 잡는다.
 // 진짜는 Settlements와 메모리 저장소이고, 포트원 플랫폼만 대역 서버다(U-43 ⓑ). 실제 PostgreSQL에서의 겹침은 settlement-release-race.int.test.ts L-10~L-12가 본다.
@@ -32,11 +32,13 @@ const record = (batchId: string, bulkPayoutId: string) => h.settlements.recordPo
 /** settlement §5.3: 안내 글은 다시 지급하지 말라는 것과 볼 곳을 함께 말한다 */
 const refusal = (slug: string) =>
   expect.objectContaining({ status: 409, slug, title: expect.stringMatching(/^(?=.*다시 지급하지)(?=.*CS 처리함).*$/) });
+/** 대상은 두 ID를 이은 값이다. 묶음 ID만이면 ops에서 이미 열린 잔액 차이 건에 묻힌다(ops-svc test/cs-case-portone-refused.test.ts U-47) */
+const targetOf = (batchId: string, bulkPayoutId: string) => `${batchId}:${bulkPayoutId}`;
 const caseOf = (batchId: string, bulkPayoutId: string, mentions: readonly string[]) =>
   expect.objectContaining({
     eventKey: `portone-execution-refused:${batchId}:${bulkPayoutId}`,
     kind: 'PORTONE_LEDGER_MISMATCH',
-    sourceId: batchId,
+    sourceId: targetOf(batchId, bulkPayoutId),
     requestedAt: null,
     detail: expect.stringMatching(new RegExp(`^${[batchId, bulkPayoutId, ...mentions].map((m) => `(?=.*${m})`).join('')}`)),
   });
@@ -45,7 +47,7 @@ const alertOf = (batchId: string, bulkPayoutId: string) =>
     eventKey: `portone-execution-refused:${batchId}:${bulkPayoutId}`,
     kind: 'settlement_portone_withdrawal_unmatched',
     severity: 'SEV2',
-    sourceId: batchId,
+    sourceId: targetOf(batchId, bulkPayoutId),
     requestedAt: null,
   });
 
@@ -111,6 +113,22 @@ describe('F-06-3 IR-02 ⑩ 적을 수 없으면 거절하고 흔적을 남긴다
   });
 });
 
+describe('F-06-3 IR-02 ⑩ 거절 건은 ops가 받는 길이다', () => {
+  test('F-06-3 IR-02 J-T44 ⑩ U-48 가장 긴 일괄 지급 ID로 거절해도 ops의 상한을 넘지 않고 ID를 자르지 않는다', async () => {
+    const batchId = randomUUID();
+    // 끝 글자만 다른 100자 ID 둘. 키에서 자르면 하나로 겹친다
+    const ids = ['a', 'b'].map((last) => `${'x'.repeat(99)}${last}`);
+    for (const id of ids) await expect(record(batchId, id)).rejects.toEqual(refusal('payout-batch-not-approved'));
+
+    const { cases, alerts } = traces();
+    expect(cases).toEqual(ids.map((id) => caseOf(batchId, id, ['묶음 없음'])));
+    expect(alerts).toEqual(ids.map((id) => alertOf(batchId, id)));
+    // ops는 사건 키 200자, 본문 글 2,000자까지 받는다(services/ops-svc cs-case.ts EVENT_KEY_MAX·CASE_DETAIL_MAX). 넘으면 건이 영영 열리지 않는다
+    for (const c of [...cases, ...alerts]) expect(c.eventKey.length).toBe(163);
+    for (const c of cases) expect([...(c.detail ?? '')].length).toBeLessThanOrEqual(2_000);
+  });
+});
+
 describe('F-06-3 IR-02 ⑩ 적을 수 있으면 한 번만 적는다', () => {
   test.each(['APPROVED', 'SUBMITTED'] as const)('F-06-3 IR-02 J-T44 ⑩ U-41 %s 묶음에 처음 적으면 SUBMITTED가 되고, 되풀이는 처음 답이며 건과 경보가 없다', async (status) => {
     const { batchId } = await stored({ status });
@@ -147,15 +165,15 @@ describe('F-06-3 IR-02 ⑩ 적을 수 있으면 한 번만 적는다', () => {
     expect(traces()).toEqual(NO_TRACE);
   });
 
-  test('F-06-3 IR-02 J-T44 ⑩ U-44 일괄 지급 ID가 비었거나 200자를 넘으면 422이고 건을 남기지 않는다', async () => {
+  test('F-06-3 IR-02 J-T44 ⑩ U-44 일괄 지급 ID가 비었거나 100자를 넘으면 422이고 건을 남기지 않는다', async () => {
     const { batchId } = await stored({ status: 'APPROVED' });
     const before = await reread(batchId);
-    for (const [id, bulk] of [[batchId, ''], [batchId, ' \t '], [batchId, 'x'.repeat(201)], [randomUUID(), ' ']] as const) {
+    for (const [id, bulk] of [[batchId, ''], [batchId, ' \t '], [batchId, 'x'.repeat(101)], [randomUUID(), ' ']] as const) {
       await expect(record(id, bulk)).rejects.toMatchObject({ status: 422, slug: 'invalid-query' });
     }
     expect(await reread(batchId)).toEqual(before);
     // 앞뒤 빈칸을 뗀 길이로 잰다
-    expect(await record(batchId, ` ${'x'.repeat(200)} `)).toMatchObject({ status: 'SUBMITTED', portoneBulkPayoutId: 'x'.repeat(200) });
+    expect(await record(batchId, ` ${'x'.repeat(100)} `)).toMatchObject({ status: 'SUBMITTED', portoneBulkPayoutId: 'x'.repeat(100) });
     expect(traces()).toEqual(NO_TRACE);
   });
 
