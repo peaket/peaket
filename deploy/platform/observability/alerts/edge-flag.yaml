@@ -1,0 +1,51 @@
+# 엣지 매진 표시 경보(HOT-012, 시험 Q-T71 ⑪).
+# 정본: docs/observability.md §5 '엣지 매진 표시 신호'(이름·등급·kind·1분 [가정]), ADR-0219 결정 2·3, ADR-0456 결정 7.
+# 지표는 queue-svc 파드마다 자기가 맡은 회차를 세므로 want마다 파드를 합친다. 회차 ID는 라벨에 없다(파드 로그에 있다).
+# 쓰기 함수를 잇지 않은 환경에서는 세 지표가 늘 0이라 울리지 않는다.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: edge-flag
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: edge-flag
+      interval: 30s
+      rules:
+        - alert: edge_flag_off_unsynced
+          expr: sum(queue_edge_flag_unsynced_events{want="off"}) > 0
+          for: 1m
+          labels:
+            severity: sev2
+            kind: cause
+            dependency: edge-kvs
+          annotations:
+            summary: 매진이 풀린 회차의 엣지 매진 표시를 끄지 못했다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/F-09-4-rotation-and-edge.md#6-엣지-매진-표시를-손으로-바꾸기hot-012-adr-0456-결정-7
+            dashboard_url: /d/peaket-svc-queue-svc
+            description: '끔을 맞추지 못한 회차가 1분 [가정] 넘게 있다. 판매 중인 회차의 새 진입을 엣지가 410으로 막고 있을 수 있다. queue_edge_writer_calls_total의 result로 까닭을 가르고 런북 6절을 따른다.'
+        - alert: edge_flag_on_unsynced
+          expr: sum(queue_edge_flag_unsynced_events{want="on"}) > 0
+          for: 1m
+          labels:
+            severity: sev3
+            kind: cause
+            dependency: edge-kvs
+          annotations:
+            summary: 매진된 회차의 엣지 매진 표시를 켜지 못했다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/F-09-4-rotation-and-edge.md#6-엣지-매진-표시를-손으로-바꾸기hot-012-adr-0456-결정-7
+            dashboard_url: /d/peaket-svc-queue-svc
+            description: '켬을 맞추지 못한 회차가 1분 [가정] 넘게 있다. 원본 410이 막고 있어 팬에게 보이는 답은 같고 원본 부하만 는다. queue_edge_writer_calls_total의 result로 까닭을 가르고 런북 6절을 따른다.'
+        - alert: edge_flag_ahead
+          expr: sum(queue_edge_flag_ahead_events) > 0
+          for: 1m
+          labels:
+            severity: sev2
+            kind: cause
+          annotations:
+            summary: 원본보다 큰 판의 엣지 매진 표시가 있어 바꾸지 못한다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/F-09-4-rotation-and-edge.md#6-엣지-매진-표시를-손으로-바꾸기hot-012-adr-0456-결정-7
+            dashboard_url: /d/peaket-svc-queue-svc
+            description: '대기열 Redis의 판보다 큰 판이 엣지 저장소에 1분 [가정] 넘게 있다. 꾸민 값이거나 대기열 Redis가 판을 잃었다. 저절로 풀리지 않는다. 런북 6절대로 함수를 멈춘 뒤 그 회차의 값을 손으로 지운다.'
