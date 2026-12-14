@@ -133,6 +133,7 @@ describe('실제 어댑터로 게시한다(HOT-012, ADR-0456 결정 9)', () => {
     // 사본의 2초 마감을 잘못 쓰거나 시도마다 마감을 새로 세면 여기서 갈린다(나머지 파일이 다 나가는 시간이 있어 위쪽은 넉넉하다).
     // 마감은 보내기 전부터 세므로 아래쪽은 게시를 부른 때부터 잰다. 서버가 받은 때부터 재면 바쁜 러너에서 그만큼 짧게 나온다
     expect(endedAt - startedAt).toBeGreaterThan(4_500);
+    expect(sentAt).toBeGreaterThan(0);
     expect(endedAt - sentAt).toBeLessThan(9_500);
     expect(s3.puts.filter((p) => p.key === key)).toHaveLength(1);
     expect(store.publishedForTest('evt-hot012')).toBeNull();
