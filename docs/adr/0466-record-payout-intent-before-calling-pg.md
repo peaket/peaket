@@ -1,8 +1,8 @@
 # ADR-0466: 결제사를 부르기 전에 지급 건을 적고, 결과를 확인하기 전에는 정산서를 묶음에서 빼지 않는다
 
 - **상태**: 채택(추천 적용 2026-12-14, FIX-payout-cancel-race-2026-12-14 계획). ADR-0370 결정 7의 쓰기 차례와 ADR-0380 결정 4의 묶음 빼기 조건을 고친다.
-- **관련**: [ADR-0370](0370-portone-payout-agency-account-change-registration.md), [ADR-0380](0380-event-cancellation-settlement-recalculation.md), [ADR-0452](0452-payout-expiry-unknown-response.md) 결정 7(묶음 → 정산서 잠금 차례), [docs/features/settlement.md](../features/settlement.md) §5.3 '보내는 중인 정산건'·§13 J-T45, [docs/data.md](../data.md) §5, [계획](../review/plans/FIX-payout-cancel-race-2026-12-14.md).
-- **관련 ID**: FR-062, F-07-6, F-07-7, F-07-8, J-T45.
+- **관련**: [ADR-0370](0370-portone-payout-agency-account-change-registration.md), [ADR-0380](0380-event-cancellation-settlement-recalculation.md), [ADR-0452](0452-payout-expiry-unknown-response.md) 결정 7(묶음 → 정산서 잠금 차례), [docs/features/settlement.md](../features/settlement.md) §5.3 '보내는 중인 정산건'·§13 J-T46, [docs/data.md](../data.md) §5, [계획](../review/plans/FIX-payout-cancel-race-2026-12-14.md).
+- **관련 ID**: FR-062, F-07-6, F-07-7, F-07-8, J-T46.
 
 ## 맥락
 
@@ -45,4 +45,4 @@
 
 ## 확인
 
-- J-T45 ①~⑦. 실제 PostgreSQL에서 두 겹침을 양쪽 차례로 재현한다.
+- J-T46 ①~⑦. 실제 PostgreSQL에서 두 겹침을 양쪽 차례로 재현한다.
