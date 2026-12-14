@@ -52,7 +52,8 @@ const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
     return await fn();
   } catch (e) {
     if (e instanceof ContractTermsProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title });
-    if (e instanceof SellerProfileProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
+    if (e instanceof SellerProfileProblem)
+      throw new ProblemError({ type: e.type, status: e.status, title: e.title, ...(e.detail !== undefined ? { detail: e.detail } : {}), ...(e.extensions ? { extensions: e.extensions } : {}) });
     throw e;
   }
 };

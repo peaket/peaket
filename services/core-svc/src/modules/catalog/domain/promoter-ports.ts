@@ -61,8 +61,8 @@ export interface SellerChangeDecisionDone {
   status: SellerChangeDecision;
   decidedAt: Date;
   reason: string;
-  /** 저장된 반려 사유 범주. 승인과 옛 반려는 null */
-  reasonCategory: SellerRejectionCategory | null;
+  /** 저장된 반려 사유 범주 그대로. 승인과 옛 반려는 null */
+  reasonCategory: string | null;
   fields: SellerProfileField[];
   before: SellerRow;
   seller: SellerRow;
