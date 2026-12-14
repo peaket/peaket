@@ -2853,6 +2853,25 @@ erDiagram
         timestamptz approved_at "옛 payout_approval.approved_at 보존. 공용 approval_vote.approved_at과 별도"
         timestamptz executed_at "지급대행 실행 시각"
     }
+    payout_expiry_attempt {
+        uuid batch_id PK "payment payout_batch.id. 만료를 시도한 묶음마다 한 행(ops 0065, F-06-3 IR-02, ADR-0452)"
+        uuid approval_id "승인 업무가 있으면 그 ID. 외래키 없음. 나중에 생기면 채운다"
+        text pg "TOSS|PORTONE. 목록에서 사라진 묶음의 경보에 쓴다"
+        date payout_date "처음 지급일. 기한과 미룬 지급일을 다시 계산하는 원천"
+        text status "REQUESTED(답을 모름)|CONFIRMED(payment가 만료를 확인)|REFUSED(payment가 만료하지 않았다고 확인)"
+        int attempts "답을 모르는 채 이어진 시도 수, 1 이상. REFUSED에서 다시 열면 1"
+        timestamptz requested_at "답을 모르기 시작한 시각"
+        timestamptz last_attempt_at
+        text last_error "마지막 실패 이름(NO_RESPONSE|UNAVAILABLE|REJECTED|BAD_REPLY|NOTIFY_FAILED|ALERT_FAILED). 원문은 넣지 않는다"
+        timestamptz confirmed_at
+        date postponed_payout_date "payment가 답한 처음 미룬 지급일"
+        jsonb promoter_ids "알릴 판매자 ID(정렬·중복 없음). 답에 없으면 빈 배열"
+        bool notify_required "이 ops가 알림·경보를 맡는가(settlement §5.1)"
+        timestamptz notify_claimed_until "보내기를 잡은 시간. 지나면 다른 파드가 이어 보낸다"
+        jsonb delivered_promoter_ids "포트가 받은 판매자 ID"
+        timestamptz alerted_at "경보 포트가 받은 시각"
+        timestamptz notified_at "알림·경보를 모두 보낸 시각. 채워지면 끝난 행"
+    }
     promoter_contract_change {
         uuid approval_id PK "승인 업무(approval_request.id). CONTRACT_TERMS_CHANGE만"
         uuid promoter_id
@@ -3021,6 +3040,8 @@ erDiagram
 ```
 
 **지급 승인 공용 경로(2026-12-06, F-06-3-s2b 1단계)**: 지급 묶음 승인은 공용 승인 표 `approval_request`(kind `PAYOUT_BATCH`)와 승인자별 자식 표 `approval_vote`, 지급 고유 값 표 `payout_batch_approval`이 정본이다. `approval_request.target_ref`가 묶음 ID이고 `required_approvals`는 2(요청자 operator + 요청자가 아닌 commander 1표)다. 계약 조건 변경의 `promoter_contract_change`와 같은 꼴로, 지급에만 있는 값(묶음·결제사·지급 상점·지급일·정산서 건수·지급 대상 지문·실패 사유·승인·실행 시각)만 자식 표에 둔다. 이 단계에서는 N-1 코드와 감사 체크포인트가 계속 읽는 옛 `payout_approval`을 같은 트랜잭션에 그림자로 쓴다(미러 트리거가 옛 표 쓰기를 공용 표로 따라잡는다). 옛 표를 뷰로 바꾸거나 지우는 2단계는 S2b-2다.
+
+**지급 만료 시도 원장(2026-12-14, F-06-3 IR-02, ADR-0452)**: `payout_expiry_attempt`는 ops-svc가 15시 만료를 payment-svc에 부르기 전에 쓰는 기록이다. 시각은 모두 앱 시계 값이다. `CONFIRMED`면 확인 시각·미룬 지급일·판매자 목록이 모두 있고, `notified_at`은 `CONFIRMED`이며 알림을 맡은(`notify_required`) 행에만 있다(CHECK). 처음 확인한 날짜와 목록은 다시 확인해도 바꾸지 않는다. 앱 역할은 읽기·넣기·고치기만 하고 지우지 못한다. 만료된 묶음에만 생겨 하루에 결제사·상점 수가 상한이므로 지우는 작업을 두지 않는다. 판매자 ID는 사업자 식별자이고 사람 이름·연락처·계좌는 넣지 않는다.
 
 **⑦-2 CS·부정 예매 조사·증거**
 
@@ -3774,6 +3795,7 @@ erDiagram
 | 같은 토스 지급 건의 결과를 실행 응답·웹훅 뒤 단건 조회·재요청 일꾼이 겹쳐 반영함(추천 적용 2026-11-23, ADR-0369 결정 6·8) | 지급 건은 끝나지 않은 상태(`REQUESTED`·`IN_PROGRESS`)일 때만 바꾸는 조건부 갱신이고, 정산서는 출발 상태를 건 조건부 전이(ADR-0368 결정 2)라 겹친 반영의 둘째는 0행이며 사건을 쓰지 않는다. 새 순번은 정산서 행을 잠근 트랜잭션에서 그 정산서의 가장 큰 순번 + 1로 정하고, `payout`의 `(batch_id, statement_id, seq)` 유일과 `ref_payout_id` 유일이 마지막 가드다 | J-T15 ②, J-T38 ② |
 | 두 파드의 전송 일꾼이 같은 토스 지급 묶음을 함께 다시 보냄(추천 적용 2026-11-23, ADR-0369 결정 7) | 리더 파드만 보내고, 묶음 행의 `next_submit_at`을 읽은 값과 같을 때만 다음 시각으로 바꾸는 조건부 갱신으로 잡은 쪽만 보낸다. 겹쳐도 같은 멱등키라 결제사가 한 번만 받는다 | J-T5 |
 | 09시 `PREPARED` 토스 묶음을 일꾼이 두 번 만들거나, operator 확인 요청 둘이 같은 `PREPARED` 묶음을 함께 승인 대기로 바꿈(추천 적용 2026-11-23, ADR-0369 결정 13) | 만들기는 같은 결제사·상점·지급일의 `PREPARED`·`PENDING_APPROVAL`·`APPROVED`·`SUBMITTED` 묶음이 있으면 하지 않고, 마지막 가드로 `(pg, pg_store, payout_date)` 부분 유일 인덱스(그 네 상태, payment 0029)를 둔다. 요청 때 바꾸기는 묶음 행 `status = 'PREPARED'` 조건부 갱신과 정산서 묶기·상계를 한 트랜잭션에 쓰고, 0행이면 되돌린 뒤 409 `payout-batch-exists`다 | J-T38 ⑨ |
+| 두 파드의 15시 만료 작업이 같은 묶음을 함께 만료하거나 같은 지연 알림을 함께 보냄, 응답을 잃은 만료를 다시 부르는 동안 처음 요청이 늦게 커밋됨(2026-12-14, F-06-3 IR-02, ADR-0452) | 작업 전체는 advisory 잠금 하나로 한 파드만 돌지만, 그 잠금은 DB 연결이 끊기면 풀리므로 기대지 않는다. 만료는 payment 묶음 행의 조건부 갱신이 한 번만 이긴다. ops는 `payout_expiry_attempt` 한 행(묶음이 기본 키)을 함께 쓰고, 알림은 `notify_claimed_until`이 비었거나 지난 행만 잡는 조건부 갱신이 이긴 쪽이 보낸다(잡은 시간 2분 [가정], 만료 작업 간격보다 짧게). 보낸 판매자는 한 명씩 적는다. payment를 부르거나 알림을 보내는 동안 행 잠금을 쥐지 않는다. 보낸 직후 죽으면 한 번 더 갈 수 있어 받는 쪽이 중복 열쇠로 거른다(settlement §5.1) | J-T44 ③④⑥ |
 | 같은 달·같은 상점의 결제사 잔액 대사가 두 번 돎(추천 적용 2026-11-23, ADR-0369 결정 11) | `pg_balance_reconciliation`의 `(pg, pg_store, period_month)`(MONTHLY)·`(batch_id)`(BATCH) 유일 인덱스. 둘째는 넣지 못해 CS 건을 만들지 않는다 | J-T25 |
 | 같은 파트너의 정산 계좌 변경 두 번이 겹침, 같은 재인증 토큰을 두 번 씀(추천 적용 2026-11-23, ADR-0370 결정 5) | `payout_account`는 If-Match 판을 조건으로 한 갱신(`WHERE version = $판`)이라 둘째는 0행·412이고, 결제사 수정을 부르기 전에 판을 한 번 더 본다. 재인증 jti는 한 번 쓰기 저장소와 `payout_account_change.reauth_jti` 유일 인덱스가 두 겹으로 막는다 | J-T40 ① |
 | 토스 예약지급 취소(계좌 변경·KYC 필요)와 웹훅 뒤 단건 조회의 결과 반영이 같은 지급 건에 겹침(추천 적용 2026-11-23, ADR-0370 결정 6) | 취소 반영은 지급 건이 `REQUESTED`일 때만 `CANCELED`로 바꾸는 조건부 갱신이고, 정산서는 출발 `SCHEDULED`를 건 조건부 전이(T10)다. 먼저 끝난 쪽만 이기고 둘째는 0행이라 사건을 쓰지 않는다 | J-T40 ⑤⑥ |
@@ -3870,6 +3892,7 @@ erDiagram
 | CS 처리함(ops) | `WHERE status <> 'RESOLVED' AND next_due_at < … AND (next_due_at, id) > ($1, $2) ORDER BY next_due_at, id LIMIT 50`(종류 필터는 문장을 따로 만든다). `next_due_at`은 `NOT NULL DEFAULT 'infinity'`라 기한이 없는 건도 목록 끝에 든다(소유자 결정 2026-11-11, open-items 93번) | 새로 `cs_case (next_due_at, id) WHERE status <> 'RESOLVED'`, 다형 참조 유일(§2) | `Limit → Index Scan`, 종류는 Filter | `Rows Removed by Filter`가 결과의 10배를 넘으면 `(kind, next_due_at, id)`를 더한다 |
 | CS 처리함 보낼 호출(ops, 추천 적용 2026-11-23, 기능 F-06-7) | `WHERE state <> 'APPLIED' AND next_attempt_at <= $now AND (claimed_until IS NULL OR claimed_until < $now) ORDER BY next_attempt_at, case_id LIMIT 50 FOR UPDATE SKIP LOCKED` 뒤 `claimed_until = $now + 30초` 갱신. `$now`는 앱 시계 값(매개변수)이고 DB `now()`를 쓰지 않는다(시험 리뷰 1 뒤 정함, 추천 적용 2026-11-23). 잡은 행은 건마다 호출 차례(docs/features/bot-defense.md §12 '기다림과 이어 보내기')로 보낸다. 다시 보내지 않는 실패(FAILED, `next_attempt_at` NULL)는 빠진다 | 새로 `cs_case_dispatch (next_attempt_at) WHERE state <> 'APPLIED'` | `Limit → LockRows → Index Scan` | 남은 행이 1만 [가정]을 넘으면 경보 원인(받는 서비스 장애)을 먼저 본다 |
 | 예매 제한 보낼 사본(ops, 추천 적용 2026-12-03, 기능 F-06-4, ADR-0415) | `WHERE state <> 'APPLIED' AND next_attempt_at IS NOT NULL AND next_attempt_at <= $now AND (claimed_until IS NULL OR claimed_until < $now) ORDER BY next_attempt_at, account_id LIMIT 50 FOR UPDATE SKIP LOCKED` 뒤 `claimed_until = $now + 30초` 갱신(`$now`는 앱 시계). 승인 직후 보내기는 같은 조건에 `account_id = $1`(다음 시각과 상관없이). 10분 다시 세우기는 `booking_restriction`에서 `status = 'ACTIVE' AND ends_at > $now`를 계정마다 효력 제한 하나로 골라(`DISTINCT ON (account_id) … ORDER BY account_id, ends_at DESC, (reason_code = 'FRAUD') DESC, version DESC`, ADR-0422 결정 7) 그 계정의 가장 큰 판(`max(version)`)으로 넣는다 | 새로 `booking_restriction_dispatch (next_attempt_at) WHERE state <> 'APPLIED'`. 다시 세우기는 기존 `booking_restriction (account_id, status)` | `Limit → LockRows → Index Scan` | 남은 행(`ops_booking_restriction_dispatch_backlog`)이 늘면 받는 서비스(queue·purchase) 장애를 먼저 본다 |
+| 지급 만료의 열린 시도(ops, 2026-12-14, F-06-3 IR-02, ADR-0452) | `WHERE status = 'REQUESTED' OR (status = 'CONFIRMED' AND notify_required AND notified_at IS NULL) ORDER BY requested_at, batch_id LIMIT 1000`(만료 작업 한 바퀴에 한 번), 지표는 같은 조건의 수와 가장 이른 시각 | 없음(기본 키만). 한 해 천 행을 넘지 않는 표라 [가정] 인덱스가 필요 없다 | Seq Scan | 행이 1만을 넘으면 열린 행만 담는 부분 인덱스를 더한다 |
 | 후기 목록·요약(core) | 회차의 후기 커서 목록, 평균 별점·후기 수 | 새로 `review (event_id, created_at, id) WHERE status <> 'DELETED'`, `review (event_id) INCLUDE (rating) WHERE status = 'VISIBLE'` | 목록은 `Limit → Index Scan Backward`, 요약은 `Aggregate → Index Only Scan`. 별점 순은 정렬을 받아들인다 | Heap Fetches, CDN 캐시 적중률 |
 | 탈퇴 파기(core, 추천 적용 2026-11-16, W7-audit 리뷰 K2. 익명화에서 파기로 바꿈: 소유자 결정 2026-11-16 OPEN[42]·[44], ADR-0278) | 탈퇴 사건마다 한 번, 그리고 다시 정리 예약마다 한 번 `UPDATE review SET <§2 '후기 파기'의 칸> WHERE account_id = $1 RETURNING id`. 다시 정리 반복은 `SELECT account_id FROM review_withdrawal_recheck WHERE due_at <= $1 ORDER BY due_at LIMIT 100 FOR UPDATE SKIP LOCKED` | `review (account_id)`(0022. 운영 전이라 트랜잭션 안에서 만든다. 운영 뒤라면 `CONCURRENTLY` 파일로 따로 만든다), 새로 `review_withdrawal_recheck (due_at)` | `Update → Index Scan using review_account_idx`(계정당 후기 몇 건). 예약은 `Limit → LockRows → Index Scan`. 색인이 없으면 사건마다 후기 표 전체를 읽는다 | 실행 시간, core 소비자 처리 지연, 밀린 예약 시간 |
 | 내 문의(core) | `WHERE account_id = $1 ORDER BY created_at DESC LIMIT 20 OFFSET $2` | 새로 `inquiry (account_id, created_at)` | `Limit → Index Scan Backward`(계정당 행이 적어 OFFSET 비용이 작다) | 실행 시간 |
