@@ -7,6 +7,7 @@ import type { Database } from './database.js';
 import { deleteReprocessedHeldEvents } from './held-events.js';
 import { deleteExpiredIdempotencyRecords } from './idempotency.js';
 import { dropExpiredOutboxPartitions, ensureOutboxPartitions, inMaintenanceWindow, kstDayStart, OUTBOX_TABLE } from './outbox.js';
+import { describeDropFailures } from './partition-functions.js';
 import type { LeaderState } from './outbox-relay.js';
 import { realSleep } from './outbox-relay.js';
 import { analyzeTable, dropMonthlyPartitions, ensureMonthlyPartitions, monthlyPartitionsAhead, type MonthlyPartition, type MonthlyPartitionSpec } from './partitions.js';
@@ -187,7 +188,7 @@ export function platformMaintenanceTasks(database: Database, clock: Clock, o: { 
       when: 'window',
       run: async () => {
         const r = await dropExpiredOutboxPartitions(database, clock);
-        if (r.failed.length > 0) throw new Error(`Outbox 파티션을 지우지 못했다: ${r.failed.join(', ')}`);
+        if (r.failed.length > 0) throw new Error(`Outbox 파티션을 지우지 못했다: ${describeDropFailures(r)}`);
         return r;
       },
     },
@@ -219,7 +220,7 @@ export function monthlyPartitionTasks(database: Database, clock: Clock, spec: Mo
       when: 'window',
       run: async () => {
         const r = await dropMonthlyPartitions(database, clock, spec, canDrop);
-        if (r.failed.length > 0) throw new Error(`${spec.table} 파티션을 떼어 내지 못했다(가리키는 행이 남았을 수 있다): ${r.failed.join(', ')}`);
+        if (r.failed.length > 0) throw new Error(`${spec.table} 파티션을 떼어 내지 못했다(가리키는 행이 남았을 수 있다): ${describeDropFailures(r)}`);
         return r;
       },
     },
