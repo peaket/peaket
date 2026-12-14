@@ -2,6 +2,7 @@ export { PayoutApprovals, type OpsActor } from './application/payout-approvals.j
 export { PayoutsModule, type PayoutsModuleDeps } from './payouts.module.js';
 export { MemoryPayoutApprovalStore } from './adapters/memory-store.js';
 export { DrizzleExpiryLedger } from './adapters/db/drizzle-expiry-ledger.js';
+export { PromPayoutExpirySignals } from './adapters/prom-payout-expiry-signals.js';
 export { HttpPayoutPaymentClient, UnavailablePayoutPaymentClient } from './adapters/payment-http.js';
 export { JwksApprovalVerifier, UnavailableApprovalVerifier } from './adapters/jwks-approval-verifier.js';
 export { approvalDueAt, payoutApprovalFacts, payoutApprovalView, type PayoutApprovalFacts, type PayoutApprovalRecord, type PayoutApprovalStatus, type PayoutApprovalView, type PayoutBatchView } from './domain/payout-approval.js';

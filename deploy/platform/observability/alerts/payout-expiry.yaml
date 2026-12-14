@@ -1,0 +1,28 @@
+# 지급 만료 밀림 경보(F-06-3 IR-02, ADR-0452).
+# 정본: docs/features/settlement.md §11(15시 만료 가운데 가장 오래 밀린 것이 900초(15분, 만료 작업 세 바퀴) [가정]를 넘으면 SEV3), §5.1 '만료 응답 유실', 런북 RB-19.
+# 지표는 상시 ops-svc 파드가 긁힐 때 DB(payout_expiry_attempt)를 읽어 낸다. 파드 여럿이 같은 값을 내므로 max로 묶고, state마다 따로 울린다.
+# 답 모름(unconfirmed)은 모르기 시작한 시각부터, 덜 보냄(undelivered)은 만료를 확인한 시각부터 잰다. 밀린 묶음이 없으면 0이다.
+# 평가 간격 30초(docs/observability.md §4 '그 밖의 규칙 평가 간격'). 규칙 시험: deploy/platform/observability/test/payout-expiry.test.yaml(+ .test.mjs).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: payout-expiry
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: payout-expiry
+      interval: 30s
+      rules:
+        - alert: payout_expiry_attempt_stuck
+          expr: max by (state) (ops_payout_expiry_open_oldest_seconds) > 900
+          for: 1m
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 15시 지급 만료의 확인이나 지연 알림이 15분 넘게 끝나지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'state가 unconfirmed면 payment-svc가 만료했는지 답을 모르는 묶음이, undelivered면 판매자 알림·운영 경보를 다 보내지 못한 묶음이 남았다(settlement §5.1). ops-svc가 5분마다 다시 하므로 막고 있는 원인을 찾는다. payout_expiry_attempt의 열린 행과 last_error를 보고, 행을 손으로 고쳐 닫지 않는다(RB-19 지급 연기 확인·알림 밀림).'
