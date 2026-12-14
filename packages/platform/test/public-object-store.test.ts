@@ -1,6 +1,8 @@
 // 대기열 공개 파일의 S3 쓰기(docs/features/queue-admission.md Q-T72 ②③⑤⑥, ADR-0456 결정 9, docs/architecture.md §5 'S3 대기열 공개 파일 쓰기').
 // 흉내 S3(test/fake-s3.ts)의 무응답·503·403으로 마감과 시도 수를 본다. 실제 AWS에는 닿지 않는다.
 import dns from 'node:dns';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as platform from '../src/index.js';
@@ -177,6 +179,20 @@ describe('대기열 공개 파일 쓰기', () => {
     }
   });
 
+  test('[ASVS v5.0.0-13.3.2] Q-T72 ② 자격 증명이 없으면 요청을 보내지 않고, 오류에 그 종류 이름만 남는다(SDK의 글은 없다)', async () => {
+    const { s3, store } = await stage({ maxAttempts: 1 });
+    // 자격 증명이 나올 곳을 모두 막는다: 환경 값, 설정 파일, 역할 토큰, 컨테이너·인스턴스 메타데이터
+    for (const name of ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_PROFILE', 'AWS_WEB_IDENTITY_TOKEN_FILE', 'AWS_ROLE_ARN', 'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI', 'AWS_CONTAINER_CREDENTIALS_FULL_URI']) vi.stubEnv(name, undefined);
+    vi.stubEnv('AWS_EC2_METADATA_DISABLED', 'true');
+    for (const name of ['AWS_SHARED_CREDENTIALS_FILE', 'AWS_CONFIG_FILE']) vi.stubEnv(name, join(tmpdir(), 'hot012-no-such-aws-file'));
+    const e = await failure(store.put(file()));
+    expect(e).toBeInstanceOf(api().PublicObjectStoreError);
+    expect(e.reason).toBe('error');
+    expect(e.message).toContain('CredentialsProviderError');
+    expect(inspect(e, { depth: 12 })).not.toMatch(/could not load credentials/i);
+    expect(s3.puts).toEqual([]);
+  });
+
   test.each([
     'queue/fallback/v1/queues/e1/segment-states/../../x.json',
     'queue/fallback/v1/queues/../segment-states/0.json',
@@ -196,6 +212,34 @@ describe('대기열 공개 파일 저장소의 환경 값(Q-T72 ⑤)', () => {
 
   test.each([undefined, '', '  '])('Q-T72 ⑤ 버킷이 없거나 빈칸이면 저장소가 없다: %j', (bucket) => {
     expect(api().queueFilesStoreFromEnv({ PEAKET_ENV: 'prod', PEAKET_QUEUE_FILES_BUCKET: bucket }, o)).toBeUndefined();
+  });
+
+  const fromBucket = (bucket: string) => api().queueFilesStoreFromEnv({ PEAKET_ENV: 'prod', PEAKET_QUEUE_FILES_BUCKET: bucket, AWS_REGION: 'ap-northeast-2' }, o);
+
+  test.each([
+    ['주소', 's3://b1x'],
+    ['ARN', 'arn:aws:s3:::b1x'],
+    ['폴더가 붙음', 'b1x/c'],
+    ['대문자', 'B1x'],
+    ['2자', 'q7'],
+    ['64자', 'q7'.repeat(32)],
+    ['점', 'b1.x'],
+    ['밑줄', 'b1_x'],
+    ['가운데 빈칸', 'b1 x'],
+    ['줄 바꿈', 'b1x\nb2x'],
+    ['앞이 -', '-b1x'],
+    ['뒤가 -', 'b1x-'],
+  ])('[ASVS v5.0.0-13.3.2] Q-T72 ⑤ 버킷 값이 이름 꼴이 아니면 시작하지 않고, 오류 글에는 환경 값의 이름만 있다: %s', (_name, bucket) => {
+    const call = () => fromBucket(bucket);
+    expect(call).toThrow(PlatformConfigError);
+    expect(call).toThrow(/PEAKET_QUEUE_FILES_BUCKET/);
+    expect(call).not.toThrow(bucket);
+  });
+
+  test.each(['peaket-queue-files', 'q7x', '7-7', 'q7'.repeat(31) + 'q'])('Q-T72 ⑤ 버킷 이름이면 저장소를 만든다: %s', (bucket) => {
+    const store = fromBucket(bucket)!;
+    open.push(() => store.close());
+    expect(store.put).toBeTypeOf('function');
   });
 
   test.each(['local', 'ci'])('Q-T72 ⑤ 흉내 주소는 %s에서 받고, 그 버킷에 쓴다', async (env) => {

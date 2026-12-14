@@ -1,12 +1,12 @@
 // 흉내 Lambda(함수 호출 REST, HOT-012, ADR-0456 결정 2, 계획 §3). POST /2015-03-31/functions/{함수}/invocations를 받아 실제 쓰기 함수 코드(services/edge-flag-writer)를 부른다.
 // 함수 뒤의 저장소도 흉내(services/edge-flag-writer/test/fake-kvs.ts)라 queue-svc 어댑터 → 함수 → 저장소가 HTTP로 이어지고, 실제 AWS에는 닿지 않는다.
-// 손잡이: 잡아 두기(gate)·무응답(hang)·HTTP 오류(fail)·함수 오류 머리와 깨진 본문(reply). 오류 이름은 AWS Lambda Invoke API의 것이다.
+// 손잡이: 잡아 두기(gate)·무응답(hang)·HTTP 오류(fail)·키마다 거절(rejects)·함수 오류 머리와 깨진 본문(reply). 오류 이름은 AWS Lambda Invoke API의 것이다.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { EdgeWriteResponse, Handler } from '../../edge-flag-writer/test/contract.js';
 import { FakeKvs } from '../../edge-flag-writer/test/fake-kvs.js';
 import type { EdgeFlagEntry, EdgeSaleFlag } from '../src/modules/sale/index.js';
 import { edgeFlagEntry } from '../src/modules/sale/index.js';
-import type { EdgeStore } from './edge-sale-flags-cases.js';
+import type { EdgeStore, RejectReason } from './edge-sale-flags-cases.js';
 
 export const FUNCTION_ARN = 'arn:aws:lambda:ap-northeast-2:123456789012:function:peaket-edge-flag-writer-sale:live';
 
@@ -25,6 +25,8 @@ export class FakeLambda {
   fail: { status: number; type: string; message?: string } | undefined;
   /** 함수를 부르지 않고 이 본문을 낸다. functionError가 있으면 X-Amz-Function-Error 머리를 단다 */
   reply: { body: string; functionError?: string } | undefined;
+  /** 키 → 거절 까닭. 함수를 부르지 않고 실제 함수의 거절과 같은 꼴(ADR-0456 결정 2)로 답한다 */
+  readonly rejects = new Map<string, RejectReason>();
   onInvoke: ((i: Invocation) => void) | undefined;
   #gate: { enter: () => void; wait: Promise<void> } | undefined;
   #running = new Set<Promise<void>>();
@@ -82,6 +84,8 @@ export class FakeLambda {
     // 결과를 기다리지 않는 호출은 AWS도 본문 없이 202만 낸다
     if (i.type !== 'RequestResponse') return this.#send(res, 202, '');
     if (this.reply) return this.#send(res, 200, this.reply.body, this.reply.functionError ? { 'x-amz-function-error': this.reply.functionError } : {});
+    const rejected = this.rejects.get((i.payload as { key?: string } | null)?.key ?? '');
+    if (rejected) return this.#send(res, 200, JSON.stringify({ schema: 1, result: 'REJECTED', reason: rejected }));
     const g = this.#gate;
     if (g) {
       this.#gate = undefined;
@@ -140,6 +144,10 @@ export class HttpEdgeStore implements EdgeStore {
   }
   gate(): { entered: Promise<void>; release(): void } {
     return this.lambda.gate();
+  }
+  rejectFor(eventId: string, reason: RejectReason | null): void {
+    if (reason) this.lambda.rejects.set(`sale:${eventId}`, reason);
+    else this.lambda.rejects.delete(`sale:${eventId}`);
   }
   flagOf(eventId: string): EdgeSaleFlag | null {
     return this.kvs.json(`sale:${eventId}`) as EdgeSaleFlag | null;

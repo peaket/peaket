@@ -23,6 +23,8 @@ export class FakeS3 {
 
   static async start(): Promise<FakeS3> {
     const s = new FakeS3();
+    // 쉬는 연결을 서버가 먼저 끊으면(기본 5초) 쓰는 쪽이 닫았는지 가를 수 없다
+    s.#server.keepAliveTimeout = 120_000;
     await new Promise<void>((r) => s.#server.listen(0, '127.0.0.1', r));
     const a = s.#server.address();
     s.#port = typeof a === 'object' && a ? a.port : 0;
@@ -30,6 +32,10 @@ export class FakeS3 {
   }
   get url(): string {
     return `http://127.0.0.1:${this.#port}`;
+  }
+  /** 지금 열려 있는 연결 수(쉬는 것 포함) */
+  connections(): Promise<number> {
+    return new Promise((ok, no) => this.#server.getConnections((err, n) => (err ? no(err) : ok(n))));
   }
   async close(): Promise<void> {
     this.#server.closeAllConnections();

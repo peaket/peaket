@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { createHotRedis, type HotRedis } from '@peaket/platform';
 import { commitment, drandRoundAfter, TestSeedSealer } from '@peaket/shuffle';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { FakeS3 } from '../../../packages/platform/test/fake-s3.js';
 import { keys } from '../src/modules/batch/adapters/redis-batch-store.js';
 import { start, type StartedService } from '../src/start.js';
@@ -18,16 +18,30 @@ let valkey: ValkeyContainer;
 let redis: HotRedis;
 let s3: FakeS3;
 let svc: StartedService | undefined;
-/** 시작 함수가 던지면 시험 안에서 다시 던진다(준비 단계의 실패로 시험이 건너뛰어지지 않게) */
-let startFailure: unknown;
 
 beforeAll(async () => {
   vi.stubEnv('AWS_ACCESS_KEY_ID', 'test');
   vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'test');
-  s3 = await FakeS3.start();
   valkey = await startValkey();
   redis = await createHotRedis({ url: valkey.url });
-  const run = start({
+}, 180_000);
+beforeEach(async () => {
+  s3 = await FakeS3.start();
+});
+afterEach(async () => {
+  await svc?.close();
+  svc = undefined;
+  await s3?.close();
+});
+afterAll(async () => {
+  await redis?.close();
+  valkey?.stop();
+  vi.unstubAllEnvs();
+});
+
+/** 시작은 시험 안에서 한다(준비 단계에서 던지면 시험이 실패가 아니라 건너뜀으로 세어진다) */
+const startWithBucket = (): Promise<StartedService> =>
+  start({
     env: {
       PEAKET_ENV: 'ci',
       HOSTNAME: 'admission-hot012',
@@ -42,23 +56,11 @@ beforeAll(async () => {
     },
     logDestination: new Writable({ write: (_c, _e, cb) => cb() }),
   });
-  svc = await run.catch((e: unknown) => {
-    startFailure = e;
-    return undefined;
-  });
-}, 180_000);
-afterAll(async () => {
-  await svc?.close();
-  await redis?.close();
-  valkey?.stop();
-  await s3?.close();
-  vi.unstubAllEnvs();
-});
+const cmd = (key: string, args: string[]) => redis.command(args, { key });
 
-test('Q-T72 ①⑤ 버킷만 있는 시작 함수의 리더가 닫힌 로비를 게시하면 결과 파일 4,096개가 그 버킷에 생기고 대기열 Redis의 번호와 같다', async () => {
-  if (startFailure) throw startFailure;
+/** 닫힌 로비가 있는 회차를 두고 리더가 게시할 때까지 기다린다 */
+async function publishLobby(): Promise<{ eventId: string; members: string[] }> {
   const eventId = randomUUID();
-  const cmd = (key: string, args: string[]) => redis.command(args, { key });
   const members = ['s1', 's2', 's3', 's4'].map((m) => createHash('sha256').update(m).digest('hex'));
   const seed = createHash('sha256').update(eventId).digest();
   const sealed = await TestSeedSealer.fromEnv({ PEAKET_ENV: 'ci', PEAKET_TEST_BATCH_RANDOMNESS: RANDOMNESS }).seal(eventId, 'lobby', seed);
@@ -73,6 +75,12 @@ test('Q-T72 ①⑤ 버킷만 있는 시작 함수의 리더가 닫힌 로비를 
 
   // 게시 표시는 파일을 모두 쓴 뒤에만 생긴다
   await expect.poll(async () => (await cmd(keys.batchDone(eventId), ['HGET', keys.batchDone(eventId), 'pub:lobby'])) ?? null, { timeout: 60_000, interval: 200 }).not.toBeNull();
+  return { eventId, members };
+}
+
+test('Q-T72 ①⑤ 버킷만 있는 시작 함수의 리더가 닫힌 로비를 게시하면 결과 파일 4,096개가 그 버킷에 생기고 대기열 Redis의 번호와 같다', async () => {
+  svc = await startWithBucket();
+  const { eventId, members } = await publishLobby();
   const prefix = `queue/fallback/v1/queues/${eventId}/shuffle-results/`;
   const mine = [...s3.objects.values()].filter((o) => o.key.startsWith(prefix));
   expect(mine).toHaveLength(4_096);
@@ -80,4 +88,13 @@ test('Q-T72 ①⑤ 버킷만 있는 시작 함수의 리더가 닫힌 로비를 
   const all = Object.assign({}, ...mine.map((o) => JSON.parse(o.body) as Record<string, number>)) as Record<string, number>;
   expect(Object.keys(all).sort()).toEqual([...members].sort());
   for (const m of members) expect(String(await cmd(keys.lobbyResult(m), ['GET', keys.lobbyResult(m)]))).toBe(`${all[m]}:1`);
+}, 120_000);
+
+test('Q-T72 ⑤ 종료하면 S3 연결이 남지 않는다', async () => {
+  svc = await startWithBucket();
+  await publishLobby();
+  // 쉬는 연결이 실제로 남아 있어야 닫는 것을 볼 수 있다
+  expect(await s3.connections()).toBeGreaterThanOrEqual(1);
+  await svc.close();
+  await expect.poll(() => s3.connections(), { timeout: 2_000, interval: 50 }).toBe(0);
 }, 120_000);
