@@ -3,7 +3,7 @@
 // AWS 오류 글·함수의 본문은 로그와 오류에 싣지 않는다(서명 키 이름·ARN이 있을 수 있다, ASVS v5.0.0-13.3.2).
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { PlatformConfigError } from '@peaket/platform';
-import { EDGE_FLAG_KEY_PREFIX, type EdgeFlagEntry, EdgeFlagsUnavailable, type EdgePutResult, type EdgeSaleFlags } from '../domain/edge.js';
+import { EDGE_FLAG_KEY_PREFIX, EDGE_FLAG_REJECT_REASONS, type EdgeFlagEntry, EdgeFlagRejected, type EdgeFlagRejectReason, EdgeFlagsUnavailable, type EdgePutResult, type EdgeSaleFlags } from '../domain/edge.js';
 
 /** 함수를 부른 결과(docs/observability.md §5 '엣지 매진 표시 신호'). 함수의 not_found와 HTTP 404는 error다 */
 export const EDGE_WRITER_RESULTS = ['written', 'newer_stored', 'rejected', 'conflict', 'timeout', 'denied', 'throttled', 'bad_response', 'error'] as const;
@@ -42,8 +42,9 @@ export class LambdaEdgeSaleFlags implements EdgeSaleFlags {
 
   async put(entry: EdgeFlagEntry): Promise<EdgePutResult> {
     if (!entry.key.startsWith(EDGE_FLAG_KEY_PREFIX)) throw new RangeError(`엣지 매진 표시의 키는 ${EDGE_FLAG_KEY_PREFIX}로 시작해야 한다`);
-    const result = await this.#invoke(JSON.stringify({ schema: 1, key: entry.key, value: entry.value }));
+    const { result, rejectReason } = await this.#invoke(JSON.stringify({ schema: 1, key: entry.key, value: entry.value }));
     this.o.onResult?.(result);
+    if (rejectReason) throw new EdgeFlagRejected(rejectReason);
     if (result === 'written') return 'WRITTEN';
     if (result === 'newer_stored') return 'NEWER_STORED';
     throw new EdgeFlagsUnavailable(`쓰기 함수 호출 결과: ${result}`);
@@ -53,19 +54,19 @@ export class LambdaEdgeSaleFlags implements EdgeSaleFlags {
     this.#client.destroy();
   }
 
-  async #invoke(payload: string): Promise<EdgeWriterResult> {
+  async #invoke(payload: string): Promise<Outcome> {
     const abort = new AbortController();
     let timer: NodeJS.Timeout | undefined;
-    const expired = new Promise<EdgeWriterResult>((resolve) => {
+    const expired = new Promise<Outcome>((resolve) => {
       timer = setTimeout(() => {
         // 결과를 먼저 정한 뒤 끊는다. 함수가 늦게 써도 판 비교를 함수가 하므로 새 판을 덮지 못한다
-        resolve('timeout');
+        resolve({ result: 'timeout' });
         abort.abort();
       }, CALL_DEADLINE_MS);
     });
     const answered = this.#client
       .send(new InvokeCommand({ FunctionName: this.o.functionArn, InvocationType: 'RequestResponse', Payload: payload }), { abortSignal: abort.signal })
-      .then((r) => (r.FunctionError ? 'bad_response' : resultOf(r.Payload?.transformToString() ?? '')), resultOfError);
+      .then((r): Outcome => (r.FunctionError ? BAD_RESPONSE : outcomeOf(r.Payload?.transformToString() ?? '')), (err: unknown): Outcome => ({ result: resultOfError(err) }));
     try {
       return await Promise.race([answered, expired]);
     } finally {
@@ -74,30 +75,40 @@ export class LambdaEdgeSaleFlags implements EdgeSaleFlags {
   }
 }
 
+/** 한 번 부른 결과. rejectReason은 거절일 때만 있다 */
+interface Outcome {
+  result: EdgeWriterResult;
+  rejectReason?: EdgeFlagRejectReason;
+}
+const BAD_RESPONSE: Outcome = { result: 'bad_response' };
+
 const UNAVAILABLE_RESULTS: Readonly<Record<string, EdgeWriterResult>> = { conflict: 'conflict', timeout: 'timeout', denied: 'denied', quota: 'throttled', not_found: 'error', error: 'error' };
 
 /** 함수의 답(ADR-0456 결정 2)을 읽는다. 정한 모양이 아니면 bad_response다 */
-function resultOf(body: string): EdgeWriterResult {
+function outcomeOf(body: string): Outcome {
   let answer: { schema?: unknown; result?: unknown; reason?: unknown } | null;
   try {
     answer = JSON.parse(body) as typeof answer;
   } catch {
-    return 'bad_response';
+    return BAD_RESPONSE;
   }
-  if (answer?.schema !== 1) return 'bad_response';
+  if (answer?.schema !== 1) return BAD_RESPONSE;
   switch (answer.result) {
     case 'WRITTEN':
-      return 'written';
+      return { result: 'written' };
     case 'NEWER_STORED':
-      return 'newer_stored';
+      return { result: 'newer_stored' };
     case 'REJECTED':
-      return 'rejected';
+      return { result: 'rejected', rejectReason: rejectReasonOf(answer.reason) };
     case 'UNAVAILABLE':
-      return (typeof answer.reason === 'string' && Object.hasOwn(UNAVAILABLE_RESULTS, answer.reason) && UNAVAILABLE_RESULTS[answer.reason]) || 'bad_response';
+      return typeof answer.reason === 'string' && Object.hasOwn(UNAVAILABLE_RESULTS, answer.reason) ? { result: UNAVAILABLE_RESULTS[answer.reason]! } : BAD_RESPONSE;
     default:
-      return 'bad_response';
+      return BAD_RESPONSE;
   }
 }
+
+/** 모르는 까닭의 글은 옮기지 않는다 */
+const rejectReasonOf = (reason: unknown): EdgeFlagRejectReason => EDGE_FLAG_REJECT_REASONS.find((known) => known === reason) ?? 'unknown';
 
 function resultOfError(err: unknown): EdgeWriterResult {
   const { name, $metadata } = (err ?? {}) as { name?: string; $metadata?: { httpStatusCode?: number } };
