@@ -127,6 +127,13 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 
 **타입 검사**: 기준 트리의 오류는 새 모듈과 늦게 싣기 구현이 없어서 난 것뿐이다(platform 1, telemetry 12, telemetry-ingest 0). **린트**: `services/telemetry-ingest` 통과(`packages/*/test`는 린트 범위 밖이다).
 
+### 좁힌 규칙의 시험(2026-12-14, 계획 커밋 `0420ecdf7`)
+
+- **더한 것**: 아래 '시험 담당이 더하거나 고칠 것' 표를 모두 넣었다. 쿼리 없는 상대 주소 8줄과 그대로 남아야 하는 글 7줄, ULID, 세 설정값 칸의 꼴과 목록, 예외 뒤쪽 6개, 22자 가명 자료다. '모든 글 칸이 …'은 이제 빼는 칸 없이 채우고, 환경 목록은 플랫폼의 `PEAKET_ENVS`가 정본 §11과 같은지도 본다. 표에 없던 줄은 하나다: `=`와 `:` 뒤의 상대 주소(`(url=/events/…, next:/my/tickets/…)`).
+- **기준 트리**: 앞과 같다(telemetry의 `F0112U ④` 3개·`F0112S ①`, telemetry-ingest 2개 실패, platform은 새 파일이 없어 읽지 못함). 가명 자료만 바꾼 `ingest-app.test.ts`는 앞뒤 모두 통과한다.
+- **올바른 임시 구현**(지웠다): platform 14/14, telemetry 41/41, telemetry-ingest 36/36, 실제 브라우저 `error-sdk` 6/6, platform·telemetry 타입 오류 0.
+- **틀린 구현**: 더한 셋(쿼리 붙은 상대 주소만 봄, 숫자 든 조각만 바꿈, 정적 파일 이름의 숫자까지 바꿈)을 잡았다. 옛 `release`·`environment`·`user.id` 꼴, `production` 빠짐, ULID 안 가림, 낱말 길이 안 봄, 예외 앞쪽 6개도 잡았다. ①~③은 모두 38개를 다시 돌려 전부 잡았고, ④⑤·`F0112L ④` 12개는 시험이 그대로라 다시 돌리지 않았다.
+
 ### 합칠 때 확인할 것
 
 - `F0112U ⑥`과 틀린 구현 9(`F0112L ④`)는 FIX-sentry-lazy 구현 위에서만 돈다. 그 위로 올린 뒤 `--project=error-sdk`와 `error-starter-size.test.mjs`를 다시 돌린다.
@@ -184,3 +191,4 @@ export function routeTemplate(url: string, routes: readonly string[]): string; /
 | plan | sentry-frame-url-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T16:26+09:00 | 2026-12-14T16:32+09:00 |
 | test | sentry-frame-url-2026-12-14-test | claude-opus-5-5 | 2026-12-14T16:34+09:00 | 2026-12-14T17:04+09:00 |
 | plan | sentry-frame-url-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T17:54+09:00 | 2026-12-14T17:56+09:00 |
+| test | sentry-frame-url-2026-12-14-test | claude-opus-5-5 | 2026-12-14T18:00+09:00 | 2026-12-14T18:12+09:00 |

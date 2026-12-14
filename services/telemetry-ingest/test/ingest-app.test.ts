@@ -29,7 +29,7 @@ function eventBody(): string {
     platform: 'javascript',
     message: `실패 ${PII}`,
     exception: { values: [{ type: 'Error', value: `주문 실패 ${PII}` }] },
-    user: { id: 'acct_ref_22', email: PII, ip_address: '203.0.113.77' },
+    user: { id: 'AcctRef22_AcctRef22-Ab', email: PII, ip_address: '203.0.113.77' },
     request: { url: URL_WITH_QUERY, cookies: { sid: PII }, headers: { 'x-note': PII }, data: { note: PII } },
     contexts: { browser: { name: 'Chrome' }, device: { family: 'Desktop' } },
     sdk: { name: 'sentry.javascript.browser', version: '11.15.0' },
@@ -103,14 +103,14 @@ describe('F0112S ③ 수집기 전달', () => {
     for (const leaked of [PII, 'peaket.example/search', '203.0.113.77']) expect(text, leaked).not.toContain(leaked);
     expect(sent.request).toBeUndefined();
     // 사용자 식별값은 서버 lockEvent와 같이 가명 accountRef 하나뿐이다(이메일·IP는 없다)
-    expect(sent.user).toEqual({ id: 'acct_ref_22' });
+    expect(sent.user).toEqual({ id: 'AcctRef22_AcctRef22-Ab' });
     expect(sent.contexts).toEqual({ browser: { name: 'Chrome' }, device: { family: 'Desktop' } });
     expect(JSON.stringify(sent.exception)).toContain('[REDACTED]');
 
     const metrics = await metricsText(app);
-    for (const leaked of [PII, 'peaket.example/search', '203.0.113.77', 'acct_ref_22']) expect(metrics, leaked).not.toContain(leaked);
+    for (const leaked of [PII, 'peaket.example/search', '203.0.113.77', 'AcctRef22_AcctRef22-Ab']) expect(metrics, leaked).not.toContain(leaked);
     const logged = logs.text();
-    for (const leaked of [PII, 'peaket.example/search', '203.0.113.77', 'acct_ref_22']) expect(logged, leaked).not.toContain(leaked);
+    for (const leaked of [PII, 'peaket.example/search', '203.0.113.77', 'AcctRef22_AcctRef22-Ab']) expect(logged, leaked).not.toContain(leaked);
   });
 
   test('F0112S ③ 전달이 5xx로 실패하면 failed를 세고 재시도하지 않는다', async () => {
