@@ -17,7 +17,7 @@
 | Q-T3 | — | 도메인 서비스 분리 효과 | (다)는 진입 폭주 100% 중에도 결제 접수 트랜잭션(결제를 받아 처리하는 작업 한 건)의 p99 지연 시간과 가용성 SLO(NFR-005)를 지킨다… | 빈칸 | A | — |
 | Q-T4 | — | 1인 1순번 보장 | 정상 순번은 단 1개만 발급되고, 뒤이은 요청은 409 Conflict를 돌려받고 번호를 받지 않는다(선점이 순번 발급보다 먼저다, §3. 장애 전환으로 생긴… | 자동 시험 | A | 시험: services/queue-svc/test/entry-cases.ts, services/v0-monolith/test-int/queue.int.test.ts |
 | Q-T5 | — | 단일 키 `INCR` 20만/s 한계 | 단일 샤드 직접 호출로 p99 ≤ 200ms를 충족하면 배치 로직을 빼고, 초과하면 배치 모드를 채택한다. Redis TLS를 켠 상태(운영과 같음)와 끈… | 측정 | A | PRF-220 · `numberbatch` TLS 켬 3·끔 1(2026-11-11-numberbatch-tls-r1~r3·notls-r1). 켬 p99 4.308·4.308·4.265ms, 끔 4.181ms… |
-| Q-T6 | — | 100만 건 셔플 연산 검증 | 공시한 drand 라운드를 받은 뒤 5초 이내에 파일 게시를 마친다 [가정, PoC 0.5.3에서 확정]. 라운드는 T=0에서 3초 이상 지나서 나오므로 기준은… | 자동 시험 | A | 시험: packages/shuffle/test/shuffle.test.ts, services/admission-ctrl/test-int/batch-store.int.test.ts 외 4곳 |
+| Q-T6 | — | 100만 건 셔플 연산 검증 | 공시한 drand 라운드를 받은 뒤 5초 이내에 파일 게시를 마친다 [가정, PoC 0.5.3에서 확정]. 라운드는 T=0에서 3초 이상 지나서 나오므로 기준은… | 자동 시험 | A | 시험: packages/shuffle/test/packed.test.ts, packages/shuffle/test/shuffle.test.ts 외 10곳 |
 | Q-T7 | — | 앞 인원 계산 정밀도 | 파일 생성 시점 기준으로 앞 인원 오차가 정확히 0건임을 검증한다. | 자동 시험 | A | 시험: services/queue-svc/test/state-files.test.ts |
 | Q-T8 | — | 입장 비율 보정 로직 | serving 번호가 정확히 100개 증가함을 확인한다. 도착 전의 다음 주기에는 오는 중 80명을 빼서 더 올리지 않는다(ADR-0104). 불린 지 10초… | 자동 시험 | A | 시험: services/admission-ctrl/test-int/leader-store.int.test.ts |
 | Q-T9 | — | '곧 입장' 번호 순 배정 | 동시 입장 목표 초과가 0건이다. 200 SOON과 본문 `retryAfterSeconds`(openapi `AdmissionResult`)를 돌려준다… | 자동 시험 | A | 시험: services/queue-svc/test/admission-cases.ts |
