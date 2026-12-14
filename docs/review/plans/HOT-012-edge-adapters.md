@@ -261,6 +261,18 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
   | RV-09 | `writer-plan.json`을 지운 음성 사본 | 파일이 없으면 건너뜀 → 1 |
   | RV-10 | 알아볼 수 있는 시험 자격 증명과 `Signature=`·`AWS4-` 찾기 | 함수 로그·어댑터 오류·S3 오류에 싣기 → 1·4·1 |
 
+- **시험 이의 반영(2026-12-14, 시험 담당)**: 아래 '시험 이의'의 감독 결정 표대로 셋을 고쳤다. TO-1은 `kind`·`dependency`, TO-2는 입력 간격과 55초, TO-3은 F0410P ③의 수다. promtool 시험은 묶는 라벨에 `dependency`를 더해 `edge_flag_ahead`에 그 라벨이 붙어도 잡는다.
+
+  | 규칙 파일 | 결과 |
+  | --- | --- |
+  | 없음(이 커밋) | `edge-flag.test.mjs` 0/3, `alert-check.test.mjs` 5 통과·8 실패. 여덟은 모두 저장소 전체를 검사하는 시험이고, 규칙 파일이 없어 `alert-check`가 막는다. 규칙 파일이 들어오면 풀린다 |
+  | 로컬 초안에서 두 경보의 `kind`만 바꾼 임시 파일 | `edge-flag.test.mjs` 3/3(promtool 포함), `alert-check.test.mjs` 13/13, `alert-check`는 '규칙 파일 21개(묶음 41개, 경보 143개)·규칙 시험 파일 15개 통과' |
+  | `for` 30초 / 2분 | 모양 시험과 시계열 시험이 실패. 시계열 묶음 일곱 가운데 6 / 3 실패 |
+  | 미맞춤 둘에 `dependency` 없음 / `kind`가 옛 값 / `edge_flag_ahead`에 `dependency` 있음 / 켬 미맞춤이 SEV2 | 모양 시험과 시계열 시험이 실패. 시계열 묶음 2 / 2 / 1 / 1 실패 |
+  | 항상 울림(`>= 0`) / 문턱이 높아 안 울림(`> 5`) / `want` 끔·켬이 뒤바뀜 | 시계열 시험이 실패. 묶음 7 / 3 / 2 실패 |
+
+  임시 규칙 파일은 지웠다.
+
 ## 시험 이의
 
 **Q-T71 ⑪(경보 셋)을 멈췄다.** 고정한 시험을 통과하는 규칙 파일은 저장소의 경보 검사(`tools/ci/alert-check.mjs`, CI `tools-check`)를 통과할 수 없다. 규칙 파일 `deploy/platform/observability/alerts/edge-flag.yaml`은 이 가지에 넣지 않았다.
@@ -436,3 +448,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T13:47+09:00 | 2026-12-14T13:48+09:00 |
 | impl | hot012-edge-adapters-impl | claude-opus-5-5 | 2026-12-14T13:50+09:00 | 2026-12-14T15:47+09:00 |
 | plan | hot012-edge-adapters-plan2 | claude-opus-5-5 | 2026-12-14T15:52+09:00 | 2026-12-14T15:59+09:00 |
+| test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T16:02+09:00 | 2026-12-14T16:11+09:00 |
