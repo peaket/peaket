@@ -3,11 +3,16 @@
 // 끝 코드: 0 통과, 1 위반, 2 인자·파일·도구 오류. Squawk가 없거나 결과를 읽지 못하면 통과로 보지 않는다.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const MARKER = '-- peaket:no-transaction';
 const NAME = /^\d{4}_[a-z0-9_]+\.sql$/;
+// 되돌리기 하한(docs/devops.md §7.2, ADR-0467). 실행기 packages/platform/src/migrations.ts의 rollbackFloorOf와 같은 규칙이다
+const FLOOR_MARKER = /--[ \t]*peaket:rollback-floor(?![\w-])/;
+const FLOOR_LINE = /^-- peaket:rollback-floor (\S+)$/;
+/** 옛 앱이 쓰던 것을 없애는 문장. 되돌리기 하한이 있어야 한다(§7.3) */
+const REMOVALS = { 'DROP TABLE': /\bDROP\s+TABLE\b/i, 'DROP VIEW': /\bDROP\s+VIEW\b/i, 'DROP MATERIALIZED VIEW': /\bDROP\s+MATERIALIZED\s+VIEW\b/i, 'DROP FUNCTION': /\bDROP\s+FUNCTION\b/i, 'RENAME TO': /\bRENAME\s+TO\b/i };
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -26,6 +31,55 @@ const errors = [];
 const line = (path, message) => errors.push(`막음: ${path}: ${message}`);
 const rel = (path) => relative(ROOT, path).split('\\').join('/');
 const read = (path) => readFileSync(path, 'utf8');
+
+/** 파일의 되돌리기 하한: 표시가 없으면 {}, 맞으면 { floor }, 자리나 값이 틀리면 { error } */
+function rollbackFloor(sql, name, names) {
+  const lines = sql.split('\n').map((row) => row.trim());
+  const marked = lines.flatMap((row, index) => (FLOOR_MARKER.test(row) ? [index] : []));
+  if (marked.length === 0) return {};
+  if (lines[0] === MARKER) return { error: '트랜잭션 밖 파일에는 되돌리기 하한을 쓸 수 없다' };
+  if (marked.length > 1) return { error: '되돌리기 하한은 한 줄만 쓴다' };
+  const at = marked[0];
+  if (lines.slice(0, at + 1).some((row) => row !== '' && !row.startsWith('--'))) return { error: '되돌리기 하한은 맨 위 주석 묶음에만 쓴다' };
+  const floor = FLOOR_LINE.exec(lines[at])?.[1];
+  if (floor === undefined) return { error: '되돌리기 하한이 `-- peaket:rollback-floor NNNN_이름.sql` 꼴이 아니다' };
+  if (!names.includes(floor)) return { error: `되돌리기 하한이 같은 폴더에 없는 이름이다: ${floor}` };
+  if (names.indexOf(floor) > names.indexOf(name)) return { error: `되돌리기 하한이 자기보다 뒤의 파일이다: ${floor}` };
+  return { floor };
+}
+
+const FUNCTION_BODY_NEXT = /\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b[^;]*\bAS\s*$/i;
+
+/**
+ * 마이그레이션 때 바로 도는 글만 남긴다: 주석과 함수 정의의 본문(CREATE FUNCTION … AS $태그$ … $태그$)을 뺀다.
+ * DO 블록 같은 다른 달러 인용과 따옴표 글은 남긴다. 따옴표 안의 `--`나 `$$`를 주석·인용으로 잘못 보지 않게 앞에서부터 읽는다
+ */
+function immediateSql(sql) {
+  const token = /--[^\n]*|\/\*|[eE]'(?:[^'\\]|\\[\s\S]|'')*'|'(?:[^']|'')*'|"(?:[^"]|"")*"|(?<![\w$])\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/g;
+  let out = '';
+  let at = 0;
+  for (let m = token.exec(sql); m; m = token.exec(sql)) {
+    out += sql.slice(at, m.index);
+    at = token.lastIndex;
+    if (m[0].startsWith('--')) out += ' ';
+    else if (m[0] === '/*') {
+      // 묶음 주석은 겹칠 수 있다
+      for (let depth = 1; depth > 0 && at < sql.length; ) {
+        const pair = sql.slice(at, at + 2);
+        depth += pair === '/*' ? 1 : pair === '*/' ? -1 : 0;
+        at += pair === '/*' || pair === '*/' ? 2 : 1;
+      }
+      out += ' ';
+    } else if (m[0].startsWith('$')) {
+      const close = sql.indexOf(m[0], at);
+      const end = close < 0 ? sql.length : close;
+      out += FUNCTION_BODY_NEXT.test(out.slice(out.lastIndexOf(';') + 1)) ? " '' " : ` ${immediateSql(sql.slice(at, end))} `;
+      at = close < 0 ? end : close + m[0].length;
+    } else out += m[0];
+    token.lastIndex = at;
+  }
+  return out + sql.slice(at);
+}
 
 function migrationDirs(root) {
   const services = join(root, 'services');
@@ -82,6 +136,8 @@ function check() {
       if (markerFirst && (/\bBEGIN\s*;/i.test(sql) || /\bCOMMIT\s*;/i.test(sql))) {
         line(rel(path), 'no-transaction 파일에 BEGIN·COMMIT을 쓸 수 없다');
       }
+      const { error } = rollbackFloor(sql, name, names);
+      if (error) line(rel(path), error);
     }
   }
 }
@@ -117,6 +173,13 @@ function n1() {
       continue;
     }
     const sql = read(path);
+    const immediate = immediateSql(sql);
+    const removals = Object.entries(REMOVALS).filter(([, pattern]) => pattern.test(immediate)).map(([name]) => name);
+    if (removals.length > 0) {
+      const names = readdirSync(dirname(path)).filter((name) => name.endsWith('.sql')).sort();
+      const { floor, error } = rollbackFloor(sql, basename(path), names);
+      if (floor === undefined) line(rel(path), error ?? `옛 것을 없애는 문장(${removals.join('·')})에는 되돌리기 하한(-- peaket:rollback-floor)을 적어야 한다`);
+    }
     if (/\bDROP\s+COLUMN\b/i.test(sql)) line(rel(path), 'DROP COLUMN은 N-1 비호환 축소다');
     if (/\bRENAME\s+COLUMN\b/i.test(sql)) line(rel(path), 'RENAME COLUMN은 N-1 비호환 축소다');
     if (/\bSET\s+NOT\s+NULL\b/i.test(sql)) line(rel(path), 'SET NOT NULL은 N-1 비호환 축소다');
