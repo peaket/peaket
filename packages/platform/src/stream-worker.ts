@@ -930,6 +930,16 @@ export interface KafkaBroadcastOptions {
   auth?: KafkaAuth;
 }
 
+/**
+ * 관리 클라이언트는 파티션 하나의 오류(막 뜬 브로커의 리더 없음 등)를 던지지 않고 -1로 돌려준다. 소비자에게 -1은 '끝부터'라서,
+ * 그대로 쓰면 다 읽은 것으로 치고 지난 사건을 건너뛴다(끝난 세션이 통한다). 던져서 부르는 쪽이 다시 재게 한다
+ */
+function knownOffset(topic: string, partition: number, offset: string): bigint {
+  const at = BigInt(offset);
+  if (at < 0n) throw new Error(`${topic} 파티션 ${partition}의 위치를 아직 모른다`);
+  return at;
+}
+
 export function kafkaBroadcastSource(o: KafkaBroadcastOptions): BroadcastSource & { close(): Promise<void> } {
   const clientId = `${o.service}-${o.env ?? 'local'}-${o.pod}`;
   const timeout = o.adminTimeoutMs ?? 5_000;
@@ -970,13 +980,19 @@ export function kafkaBroadcastSource(o: KafkaBroadcastOptions): BroadcastSource 
   return {
     async watermarks(topic) {
       const rows = await call((a) => a.fetchTopicOffsets(topic, { timeout } as never));
-      return new Map(rows.map((r) => [r.partition, { low: BigInt(r.low), high: BigInt(r.high) }]));
+      return new Map(rows.map((r) => [r.partition, { low: knownOffset(topic, r.partition, r.low), high: knownOffset(topic, r.partition, r.high) }]));
     },
     async offsetsAt(topic, timestampMs) {
-      const [at, marks] = await call(async (a) => [await a.fetchTopicOffsetsByTimestamp(topic, timestampMs, { timeout } as never), await a.fetchTopicOffsets(topic, { timeout } as never)] as const);
-      const high = new Map(marks.map((r) => [r.partition, BigInt(r.high)]));
-      // 그 시각 뒤 레코드가 없으면 -1이 온다: 끝부터 읽는다
-      return new Map(at.map((r) => [r.partition, BigInt(r.offset) < 0n ? (high.get(r.partition) ?? 0n) : BigInt(r.offset)]));
+      const [marks, at] = await call(async (a) => [await a.fetchTopicOffsets(topic, { timeout } as never), await a.fetchTopicOffsetsByTimestamp(topic, timestampMs, { timeout } as never)] as const);
+      const high = new Map(marks.map((r) => [r.partition, knownOffset(topic, r.partition, r.high)]));
+      // 그 시각 뒤 레코드가 없으면 클라이언트가 나중에 잰 끝을 준다. 재는 사이에 온 사건을 건너뛰지 않게 먼저 잰 끝보다 뒤에서 시작하지 않는다
+      return new Map(
+        at.map((r) => {
+          const found = knownOffset(topic, r.partition, r.offset);
+          const end = high.get(r.partition) ?? 0n;
+          return [r.partition, found > end ? end : found];
+        }),
+      );
     },
     async read(topic, from, onRecord, signal) {
       if (signal.aborted) return;
