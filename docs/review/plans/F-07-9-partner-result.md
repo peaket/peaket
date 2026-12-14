@@ -70,7 +70,7 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 
 - `shared/api/partner-live.ts`: `SellerChangeOutcome`과 `PartnerSellerProfile.lastDecision?: SellerChangeOutcome | null`. 이전 판 서버는 칸을 주지 않으므로 선택 칸이다.
 - `_pages/partner-settings/model/seller-live.ts`: `sellerRejectionText(category: string | null): string`과 `lastDecisionView(profile): { kind: 'rejected' | 'applied'; badgeText: string | null; decidedAtText: string; fieldsText: string; reasonText: string | null } | null`. 검토 중이거나 결과가 없으면 null이다. 시각은 `shared/lib/kst.ts`의 `kstStamp`, 배지는 `kstMonthDay`를 쓴다.
-- `ui/seller-live-view.ts`: d5 §6.1의 '변경 요청 반려'·'변경 반영됨'을 그린다. 배지는 `badge badge-danger badge-lg`, 배너는 `banner banner-danger`·`role="status"`다.
+- `ui/seller-live-view.ts`: d5 §6.1의 '변경 요청 반려'·'변경 반영됨'을 그린다. 배지는 `badge badge-danger badge-lg`, 배너는 `banner banner-danger`·`role="status"`다. 관리자의 다시 요청 안내는 글 둘을 함께 그리고 `max-md:hidden`·`md:hidden`으로 하나만 보인다([변경 요청] 버튼을 숨기는 것과 같은 경계). 배너 안에 버튼을 두지 않는다(감독 결정 2026-12-14).
 - `ui/live/SellerLive.tsx`: 202 뒤 `pendingChange`를 넣을 때 `lastDecision`을 null로 바꾼다.
 - `?state=` 미리보기 보드에는 상태를 더하지 않는다. 실제 판의 시험이 같은 그림을 본다.
 
@@ -96,6 +96,14 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 | ⑦ 파트너 화면 | `apps/partner/src/_pages/partner-settings/model/seller-live.test.mjs`, 순수 렌더를 읽는 같은 폴더 시험, `tools/web-checks/reflow/partner-mobile.spec.mjs` | 다섯 범주·null·모르는 코드의 글이 settlement §6과 같다(코드 이름은 화면에 안 나옴). 검토 중과 결과가 함께 와도 검토 중만. 칸이 없는 옛 응답에서 깨지지 않음. 관리자·실무자의 안내가 다름. 360에서 반려 배너가 보이고 가로 넘침 없음. 768에서 반려 뒤 다시 요청하면 반려가 사라지고 검토 중이 보임 |
 | ⑧ 관제 화면 | `apps/console-host/src/pages/partners/model/seller-review.test.mjs`·`seller-review-switch.test.mjs`·`ui/wiring.test.mjs` | 반려에 범주가 없으면 안내 글이 나오고 보내지 않음. 승인 본문에는 칸이 없음. 파트너 바꿈·다시 누름에서 범주가 비워짐. 글이 파트너에게 안 보인다는 칸 이름 |
 | 계약 | `packages/api-client/test/seller-profile-review-contract.test.ts` | §3.1의 칸과 `required`, `SellerChangeOutcome`에 글·결정자·바꿀 값 칸이 없음 |
+
+**r3에서 시험 담당이 고칠 단언(감독 결정 2026-12-14, d5 §6.1 '변경 요청 반려')**
+
+| 시험 | 고칠 단언 |
+| --- | --- |
+| `seller-live-view.test.mjs` 'J-T45 ⑦ LCH-170 반려는 배지와 danger 배너로 …' | 관리자: 지금 글에 더해 "내용을 고쳐 태블릿이나 데스크톱에서 다시 요청할 수 있습니다."가 있고, 앞 글은 `max-md:hidden`, 뒤 글은 `md:hidden` 요소 안에 있다. 반려 배너 안에 `<button`이 없고 이름이 '변경 요청'인 버튼은 화면에 하나다. 실무자: 두 글 모두 없다 |
+| `partner-mobile.spec.mjs` 'J-T45 ⑦ … 360에서 반려 배너의 …' | 배너에서 "내용을 고쳐 태블릿이나 데스크톱에서 다시 요청할 수 있습니다."가 보이고 "내용을 고쳐 다시 요청할 수 있습니다."는 숨는다. [변경 요청]도 숨는다 |
+| `partner-mobile.spec.mjs` 'J-T45 ⑦ … 768에서 반려 뒤 다시 요청하면 …' | "내용을 고쳐 다시 요청할 수 있습니다."가 보이고 태블릿·데스크톱 글은 숨는다. `.page-head`로 좁히지 않고 이름이 '변경 요청'인 버튼이 하나인지 본 뒤 누른다. "배너 안에도 같은 이름의 단추를 둘 수 있다"는 주석은 지운다 |
 
 **고쳐야 하는 지금 시험**(반려에 범주가 생겨 뜻이 바뀐다. 모두 시험 담당 몫): `seller-change-decision.test.ts` T2-05, `seller-review.http.test.ts` T1-03, `seller-change-audit.http.test.ts`의 검토 중 반려 셋(242·281·404줄), 통합 `f079-seller-change-audit`의 반려(140줄)·`f079-seller-profile-review` 193줄, `partner-home.http.test.ts`의 `ALLOWED_PROFILE`, 계약 시험의 본문 칸 목록, 콘솔 초안 비교(`seller-review-switch.test.mjs` 50줄). J-T43 ②의 감사 본문 여섯 칸 단언은 **바꾸지 않는다**.
 
@@ -187,4 +195,5 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | partner-result-plan | claude-opus-5-5 | 2026-12-14T10:50+09:00 | 2026-12-14T11:04+09:00 |
+| plan | partner-result-plan | claude-opus-5-5 | 2026-12-14T14:14+09:00 | 2026-12-14T14:16+09:00 |
 | test | partner-result-test | claude-opus-5-5 | 2026-12-14T11:33+09:00 | 2026-12-14T14:12+09:00 |
