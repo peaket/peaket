@@ -642,8 +642,7 @@ export function checkT3(root = ROOT) {
 const EDGE_WRITER = 'infra/modules/edge-flag-writer';
 const EDGE_WRITER_FUNCTIONS = {
   'peaket-edge-flag-writer-sale': { scope: 'sale', reservedConcurrency: 5 },
-  // mode 함수의 예약 동시성은 정본이 정하지 않는다(부르는 쪽이 아직 없다)
-  'peaket-edge-flag-writer-mode': { scope: 'mode' },
+  'peaket-edge-flag-writer-mode': { scope: 'mode', reservedConcurrency: 1 },
 };
 const EDGE_WRITER_STORE_ACTIONS = ['DeleteKey', 'DescribeKeyValueStore', 'GetKey', 'PutKey'].map((name) => `cloudfront-keyvaluestore:${name}`);
 const EDGE_WRITER_LITERAL_ACTIONS = ['logs:CreateLogStream', 'logs:PutLogEvents', 'sts:AssumeRole'];
@@ -687,7 +686,7 @@ export function checkEdgeWriter() {
     if (f.timeoutSeconds !== 3) fail(planPath, '결정 5', `${f.name}의 제한 시간이 3초가 아니다`);
     const concurrency = f.reservedConcurrency;
     if (!Number.isInteger(concurrency) || concurrency < 1) fail(planPath, '결정 7', `${f.name}의 평소 예약 동시성이 1보다 작다(0은 손으로 멈출 때만이다)`);
-    else if (want?.reservedConcurrency && concurrency !== want.reservedConcurrency) fail(planPath, '결정 7', `${f.name}의 예약 동시성이 ${want.reservedConcurrency}가 아니다`);
+    else if (want && concurrency !== want.reservedConcurrency) fail(planPath, '결정 7', `${f.name}의 예약 동시성이 ${want.reservedConcurrency}가 아니다`);
   }
   if (!same(sorted(plan.iam?.writer), EDGE_WRITER_STORE_ACTIONS)) fail(planPath, '결정 6', '함수 역할의 저장소 동작이 정한 넷이 아니다');
   if (!same(plan.iam?.callers, EDGE_WRITER_CALLERS)) fail(planPath, '결정 6', '부르는 권한이 queue-svc의 sale 함수 부르기 하나가 아니다');
