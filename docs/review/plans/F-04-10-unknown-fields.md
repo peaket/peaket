@@ -112,7 +112,22 @@
 
 ## 시험 결과
 
-구현 담당이 적는다.
+2026-12-14 15:41~16:05, 시험 고정 커밋 `786094dbd` 위에서 구현했다. 시험·시험 설정은 바꾸지 않았고 시험 이의는 없다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `pnpm --filter @peaket/inv-ingest test` | 파일 8개, 42개 모두 통과 |
+| `pnpm --filter @peaket/inv-ingest test:integration`(실제 Kafka·ClickHouse 24.12) | 파일 2개(`inv-ingest`, `st-t22-cross-access`), 7개 모두 통과. 끝난 뒤 컨테이너와 볼륨 목록이 돌리기 전과 같다 |
+| `pnpm exec turbo run typecheck --filter=@peaket/inv-ingest --filter=@peaket/inv-forensics` | 통과. `inv-forensics`는 통합 시험이 `inv-ingest`의 `migrate.ts`를 가져온다. 원본을 가져오는 다른 서비스는 없다 |
+| `pnpm exec turbo run build --filter=@peaket/inv-ingest` | 통과 |
+| `pnpm lint` | 통과 |
+| `node --test tools/ci/alert-rules.test.mjs tools/ci/alert-check.test.mjs` | 34개 모두 통과(경보 수 그대로) |
+| `python tools/doc-check/check_all.py` | 오류 0, 경고 23(이 묶음이 바꾼 파일에는 없다) |
+| `node tools/ci/ledger.mjs --batch F-04-10 --require` | 통과. 자동 시험 3, 빈칸 0 |
+
+- **RV-03 확인**: 빌드한 `dist/main.js`를 `PEAKET_ENV=local`로 띄워 `/metrics`를 읽었다. `inv_request_unknown_fields_total 0`과 `inv_event_date_missing_total 0`이 한 줄씩 나온다. Kafka와 ClickHouse 주소는 일부러 닿지 않는 곳으로 주어 `/ready`는 503이었다. 이 확인은 지표 등록과 `main.ts`의 연결만 본 것이고, 실제 적재는 위 통합 시험이 본다.
+- `main.ts`의 옛 카운터와 `Counter` 가져오기는 지웠다. 거절·건너뜀·모르는 칸에 로그를 더하지 않았다.
+- 계획에 없던 작은 점 하나: 읽기와 세기가 같은 '객체인가' 판정을 쓰도록 `records.ts`의 `isObj`를 내보냈다.
 
 ## 리뷰
 
@@ -173,3 +188,4 @@
 | review | unknown-fields-review | claude-opus-5-5 | 2026-12-14T14:16+09:00 | 2026-12-14T14:20+09:00 |
 | test | unknown-fields-test | claude-opus-5-5 | 2026-12-14T14:26+09:00 | 2026-12-14T15:32+09:00 |
 | review | unknown-fields-review | claude-opus-5-5 | 2026-12-14T15:30+09:00 | 2026-12-14T15:31+09:00 |
+| impl | unknown-fields-impl | claude-opus-5-5 | 2026-12-14T15:38+09:00 | 2026-12-14T16:06+09:00 |

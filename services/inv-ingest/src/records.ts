@@ -26,6 +26,23 @@ export const RECORD_TARGET: Readonly<Record<string, InvTable | 'progress'>> = {
 /** 싣지 않는 레코드(§6.4: 심장 박동·1초 집계) */
 export const SKIPPED_RECORDS = new Set(['PipelinePulse', 'QueueAggregate']);
 
+/** 조사 요청 JSON의 정한 칸(asyncapi InvestigationRequest와 같은 목록). 이 밖의 칸은 싣지 않고 수만 센다 */
+export const REQUEST_FIELDS: ReadonlySet<string> = new Set([
+  'ts',
+  'requestId',
+  'gateway',
+  'routeKind',
+  'status',
+  'ip',
+  'eventId',
+  'journeyId',
+  'accountId',
+  'pid',
+  'asn',
+  'ja4',
+  'edgeBotLabels',
+]);
+
 export const GATEWAYS = ['GW_QUEUE', 'GW_FAN'] as const;
 export const ROUTE_KINDS = [
   'LOBBY_ENTRY',
@@ -75,6 +92,8 @@ export interface MappedEvent {
   rows: InvRow[];
   outcome: Outcome;
   reason?: string;
+  /** 조사 요청에 온 정해 두지 않은 칸의 수. 다른 레코드와 BAD_JSON 거절에는 없다 */
+  unknownFields?: number;
 }
 
 const U64_MAX = 18_446_744_073_709_551_615n;
@@ -121,7 +140,7 @@ export function ipv6Of(ip: unknown): string | null {
   return null;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date);
+export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date);
 const msOf = (v: unknown): number | undefined => {
   const n = v instanceof Date ? v.getTime() : typeof v === 'number' ? v : typeof v === 'bigint' ? Number(v) : Number.NaN;
   return Number.isFinite(n) && Math.abs(n) <= MAX_DATE_MS ? n : undefined;
@@ -486,8 +505,19 @@ export function mapEvent(record: string, rawValue: Readonly<Record<string, unkno
   return skip(`UNLOADED_RECORD:${record}`);
 }
 
+/**
+ * 맨 바깥의 정해 두지 않은 칸 수. 이름과 값은 돌려주지 않는다.
+ * `in`으로 견주면 toString처럼 객체가 원래 가진 이름을 아는 칸으로 보므로 Set으로만 견준다.
+ */
+const unknownFieldsOf = (v: unknown): number => (isObj(v) ? Object.keys(v).filter((k) => !REQUEST_FIELDS.has(k)).length : 0);
+
 function mapRequest(v: Record<string, unknown>, ctx: InvContext): MappedEvent {
   if (Object.prototype.hasOwnProperty.call(v, '__proto__') || Object.prototype.hasOwnProperty.call(v, 'constructor')) return reject('BAD_JSON');
+  // 거절하거나 건너뛴 요청의 칸도 센다. 계약의 칸 이름이 바뀌면 그 요청이 MISSING_FIELD로 거절되기 때문이다.
+  return { ...mapRequestFields(v, ctx), unknownFields: unknownFieldsOf(v) };
+}
+
+function mapRequestFields(v: Record<string, unknown>, ctx: InvContext): MappedEvent {
   const required = ['ts', 'requestId', 'gateway', 'routeKind', 'status', 'ip'];
   for (const k of required) if (v[k] === undefined || v[k] === null || v[k] === '') return reject('MISSING_FIELD');
   const requestId = str(v.requestId, 128);
