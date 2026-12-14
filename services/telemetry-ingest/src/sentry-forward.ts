@@ -1,11 +1,12 @@
 // /_t/err 봉투를 검사·가림해 Sentry로 전달한다(F-01-12-sentry, OPS-070, ADR-0439 결정 7의 후속).
 // - 봉투 머리의 dsn은 절대 목적지로 쓰지 않는다. 설정한 PEAKET_SENTRY_DSN 하나로만 보낸다(위조 DSN SSRF를 막는다).
 // - event 항목만 넘기고 attachment·session·replay_event·client_report·check_in·profile·log는 버린다.
-// - 이벤트 본문은 플랫폼의 lockEvent(서버 가림)로 다시 가린 뒤 server_name·runtime 문맥을 지운다(브라우저 사건의 허용 문맥만 남긴다).
+// - 이벤트 본문은 브라우저와 같은 함수(rebuildBrowserEvent)로 허용 칸만 새로 만들고(긴 글은 여기서 먼저 잘린다) 플랫폼의 lockEvent(서버 가림)로
+//   한 번 더 가린다. 옛 판 브라우저나 공개 입력이 보낸 화면 주소·모르는 칸을 여기서 막는다(FIX-sentry-frame-url-2026-12-14).
 // - 응답은 부르는 쪽(ingest-app)이 먼저 204로 돌려주고, 전달은 큐에 넣어 비동기로 한다. 실패·시간 초과·3xx는 재시도 없이 버린다.
 // - 큐 256건·동시 4건·초당 50건 [가정]·시한 5초 [가정]. 본문·주소·사용자 식별값은 로그·라벨에 남기지 않는다.
 import { Buffer } from 'node:buffer';
-import { isSentryDsn, lockEvent } from '@peaket/platform';
+import { isSentryDsn, lockEvent, rebuildBrowserEvent } from '@peaket/platform';
 
 export type SentryForwardResultName = 'forwarded' | 'failed' | 'disabled' | 'invalid' | 'overflow' | 'rate_limited';
 
@@ -107,6 +108,14 @@ function envelopeUrl(dsn: string): string {
 const KEPT_CONTEXTS = new Set(['browser', 'os', 'device', 'trace']);
 /** 이보다 짧은 값은 글에서 지우지 않는다(흔한 짧은 글자까지 지우면 오류 글이 못 읽게 된다) */
 const MIN_SECRET_LENGTH = 4;
+/** 지울 값의 상한 [가정]. 지울 값 수 × 글 길이만큼 일이 들어, 넘는 사건은 넘기지 않는다. 우리 SDK는 지우는 칸을 보내지 않아 0개다 */
+const MAX_SECRETS = 200;
+const MASK = '[REDACTED]';
+/** 지운 자리를 잠깐 적어 두는 글자. 표시를 바로 넣으면 다음 값이 표시 속 글자를 다시 찾아 글이 부푼다 */
+const ERASED = '\u0000';
+
+const EVENT_ID = /^[0-9a-f]{32}$/;
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 
 /**
  * 지우는 칸(사용자 정보·요청·이동 기록·추가 칸·서버 이름·요청 문맥)의 글 값을 모은다.
@@ -117,7 +126,8 @@ function collectSecretStrings(event: Record<string, unknown>): string[] {
   const walk = (value: unknown, depth: number): void => {
     if (depth > 8) return;
     if (typeof value === 'string') {
-      if (value.length >= MIN_SECRET_LENGTH) found.add(value);
+      const text = value.replaceAll(ERASED, '');
+      if (text.length >= MIN_SECRET_LENGTH) found.add(text);
       return;
     }
     if (Array.isArray(value)) {
@@ -142,9 +152,9 @@ function collectSecretStrings(event: Record<string, unknown>): string[] {
 /** 글 값에서 지우는 칸의 값(비밀 후보)을 `[REDACTED]`로 바꾼다. 칸 거름 뒤 남은 글에만 건다 */
 function scrubSecrets(value: unknown, secrets: readonly string[]): unknown {
   if (typeof value === 'string') {
-    let out = value;
-    for (const secret of secrets) out = out.split(secret).join('[REDACTED]');
-    return out;
+    let out = value.replaceAll(ERASED, '');
+    for (const secret of secrets) out = out.replaceAll(secret, ERASED);
+    return out.replaceAll(ERASED, MASK);
   }
   if (Array.isArray(value)) return value.map((item) => scrubSecrets(item, secrets));
   if (value && typeof value === 'object') {
@@ -153,12 +163,13 @@ function scrubSecrets(value: unknown, secrets: readonly string[]): unknown {
   return value;
 }
 
-/** 봉투 머리의 dsn은 버리고 설정 DSN으로 덮어쓴다. event 항목만, 서버 가림 뒤 브라우저 문맥만 남긴다 */
+/** 봉투 머리의 dsn은 버리고 설정 DSN으로 덮어쓴다. event 항목만 허용 칸으로 새로 만들어 넘긴다. 사건이 틀렸거나 지울 값이 너무 많으면 undefined */
 function rebuildEnvelope(parsed: ParsedEnvelope, dsn: string): { body: string; events: number } | undefined {
   const lines: string[] = [];
+  const { event_id: eventId, sent_at: sentAt } = parsed.header;
   const header = {
-    event_id: parsed.header.event_id,
-    sent_at: parsed.header.sent_at ?? new Date().toISOString(),
+    ...(typeof eventId === 'string' && EVENT_ID.test(eventId) ? { event_id: eventId } : {}),
+    sent_at: typeof sentAt === 'string' && ISO_INSTANT.test(sentAt) ? sentAt : new Date().toISOString(),
     dsn,
   };
   lines.push(JSON.stringify(header));
@@ -169,16 +180,11 @@ function rebuildEnvelope(parsed: ParsedEnvelope, dsn: string): { body: string; e
     const event = jsonObject(item.body);
     if (!event) return undefined;
     const secrets = collectSecretStrings(event);
-    const locked = lockEvent(event as unknown as Parameters<typeof lockEvent>[0]) as unknown as Record<string, unknown>;
-    // 브라우저 사건에는 서버 실행 환경이 없다. 서버 문맥(server_name·runtime)을 지워 beforeSend와 같은 칸만 남긴다
-    delete locked.server_name;
-    const contexts = locked.contexts as Record<string, unknown> | undefined;
-    if (contexts) {
-      delete contexts.runtime;
-      locked.contexts = contexts;
-    }
+    if (secrets.length > MAX_SECRETS) return undefined;
+    // 다시 만들기가 lockEvent보다 먼저다. 가림을 먼저 걸면 주소 속 로그인 정보가 지워지며 주소로 읽히지 않는다
+    const locked = lockEvent(rebuildBrowserEvent(event) as unknown as Parameters<typeof lockEvent>[0]) as unknown as Record<string, unknown>;
     // 남은 글에 지운 칸의 값이 다시 나타나면(예: message에 사용자 이메일) 가린다
-    for (const key of ['exception', 'message', 'fingerprint', 'transaction', 'tags']) {
+    for (const key of ['exception', 'message', 'fingerprint', 'tags']) {
       if (key in locked) locked[key] = scrubSecrets(locked[key], secrets);
     }
     const body = JSON.stringify(locked);
