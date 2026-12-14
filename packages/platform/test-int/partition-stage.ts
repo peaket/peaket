@@ -116,10 +116,23 @@ export async function sqlstate(c: pg.Client, text: string, values: unknown[] = [
 
 export type PartitionFunction = 'attach' | 'drop';
 
-/** 함수를 부른 결과: 돌려준 글(NULL이면 'NULL') 또는 SQLSTATE */
-export async function callFunction(c: pg.Client, fn: PartitionFunction, parent: string | null, start: string | null): Promise<string> {
-  return c.query<{ result: string | null }>(`select public.peaket_partition_${fn}($1, $2::date) as result`, [parent, start]).then((r) => r.rows[0]!.result ?? 'NULL', codeOf);
+export interface FunctionAnswer {
+  /** 돌려준 글(NULL이면 'NULL') 또는 SQLSTATE */
+  answer: string;
+  /** 오류가 난 자리(PostgreSQL 오류의 where: 함수의 몇째 줄, 어느 문장). 오류가 아니면 빈 글 */
+  where: string;
 }
+
+/** 함수를 부른 결과와 오류가 난 자리 */
+export async function callWhere(c: pg.Client, fn: PartitionFunction, parent: string | null, start: string | null): Promise<FunctionAnswer> {
+  return c.query<{ result: string | null }>(`select public.peaket_partition_${fn}($1, $2::date) as result`, [parent, start]).then(
+    (r) => ({ answer: r.rows[0]!.result ?? 'NULL', where: '' }),
+    (error: unknown) => ({ answer: codeOf(error), where: (error as { where?: string }).where ?? '' }),
+  );
+}
+
+/** 함수를 부른 결과만 */
+export const callFunction = async (c: pg.Client, fn: PartitionFunction, parent: string | null, start: string | null): Promise<string> => (await callWhere(c, fn, parent, start)).answer;
 
 // ---- 날짜(한국 시각). DB 시계에서 오늘을 읽고 나머지는 달력으로 센다 ----
 
@@ -240,6 +253,25 @@ export const allWaitingForLock = async (admin: pg.Client, pids: number[]): Promi
 /** 그 연결이 지금 얻지 못하고 기다리는 표 잠금이 이것인가(mode는 pg_locks의 이름) */
 export const waitingForTable = async (admin: pg.Client, pid: number, table: string, mode: string): Promise<boolean> =>
   (await admin.query(`select 1 from pg_locks where pid = $1 and not granted and locktype = 'relation' and relation = to_regclass($2) and mode = $3`, [pid, table, mode])).rows.length === 1;
+
+export interface LockState {
+  /** 얻지 못하고 기다리는 잠금의 종류(advisory·relation 등) */
+  waiting: string[];
+  blockers: number[];
+  /** 물어본 표에 이미 얻은 잠금 */
+  held: string[];
+}
+
+/** 그 연결이 무엇을 기다리고, 누가 막고, 물어본 public 표에 무엇을 쥐고 있는가 */
+export const lockState = async (admin: pg.Client, pid: number, tables: string[]): Promise<LockState> =>
+  (
+    await admin.query<LockState>(
+      `select array(select locktype from pg_locks where pid = $1 and not granted) as waiting, pg_blocking_pids($1) as blockers,
+              array(select c.relname || ' ' || l.mode from pg_locks l join pg_class c on c.oid = l.relation
+                    where l.pid = $1 and l.granted and l.locktype = 'relation' and c.relnamespace = 'public'::regnamespace and c.relname = any($2) order by 1) as held`,
+      [pid, tables],
+    )
+  ).rows[0]!;
 
 /** 아직 끝나지 않은 호출과 그 호출이 끝났는지 */
 export interface Pending<T> {

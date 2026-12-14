@@ -127,6 +127,8 @@ test('[ASVS v5.0.0-13.2.2] [ASVS v5.0.0-15.2.2] BAS-060 F092F ① 두 함수는 
       // timestamptz에서 '90 days'를 빼면 부른 세션의 시간대(서머타임)로 센다. 시간 단위(2,160시간)나 날짜끼리의 셈만 쓴다(계획 §3.1 지우기 2)
       assert.deepEqual(text.match(/\binterval\s*'[^']*\bdays?\b[^']*'|'[^']*\bdays?\b[^']*'\s*::\s*interval\b|\bmake_interval\s*\([^)]*\bdays\b/gi), null, `${where} 날 단위 interval`);
     }
+    // 발송 기록 보존 90일은 시간 단위 2,160시간이다(docs/data.md §2 허용 표). 통합 시험은 달 하나의 폭으로만 본다
+    assert.match(withoutComments(functionText(sql, 'peaket_partition_drop') ?? ''), /\binterval\s*'2160 hours'/i, `${file}: 지우기의 발송 기록 보존 기간`);
     const revoked = [...code.matchAll(/\bREVOKE\s+ALL(?:\s+PRIVILEGES)?\s+ON\s+FUNCTION\s+([^;]*?)\s+FROM\s+PUBLIC\s*;/gi)].map((m) => m[1]).join(',');
     for (const fn of Object.keys(FUNCTIONS)) assert.match(revoked, new RegExp(String.raw`\bpublic\.${fn}\s*\(\s*text\s*,\s*date\s*\)`, 'i'), `${file}: ${fn}을 PUBLIC에서 거두지 않는다`);
     // 정비 역할은 db/roles.sql이 만든다. 여기서 주면 네 서비스의 새 DB에서 역할이 없어 마이그레이션이 멈춘다(계획 §3.1)
