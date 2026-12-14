@@ -60,7 +60,7 @@ afterAll(async () => {
   container?.stop();
 });
 
-test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ② identity: 릴레이의 정비 일 한 바퀴가 실패 없이 기한 지난 본인확인 처리 기록과 리프레시 토큰 해시를 지우고 기한 안의 것은 남긴다', async () => {
+test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ② identity: 릴레이의 정비 일 한 바퀴가 실패 없이 기한 지난 본인확인 처리 기록과 리프레시 토큰 해시를 지우고 기한 안의 것은 남기며, 유예가 지난 탈퇴 계정의 개인정보와 본인확인 행을 정리한다', async () => {
   const [account, session] = [randomUUID(), randomUUID()];
   await s.owner.query(`insert into account (id, status, created_at) values ($1, 'ACTIVE', now() - interval '2 days')`, [account]);
   await s.owner.query(
@@ -82,11 +82,25 @@ test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ② identity: 릴레이의 정비 일 한
   await record('-3 days');
   const keptRecord = await record('3 days');
 
+  // 만 14세 미만으로 정리를 시작하고 유예(10분 [가정])가 지난 계정. withdrawal-finish가 계정을 비운 뒤 본인확인 쪽 저장소까지 간다
+  const closing = randomUUID();
+  await s.owner.query(
+    `insert into account (id, status, nickname, email, phone, saved_booker_name, saved_booker_phone, created_at, closure_reason, closure_started_at)
+     values ($1, 'WITHDRAWAL_PENDING', 'fmt', 'fmt@peaket.test', '01000000000', 'fmt', '01000000000', now() - interval '200 days', 'UNDER_14', now() - interval '3 days')`,
+    [closing],
+  );
+  await s.owner.query(`insert into identity_verification (account_id, ci_hmac, ci_hmac_key_version, pid, pid_key_version, verified_at, source_record) values ($1, $2, 1, $3, 1, now() - interval '200 days', 'fmt')`, [closing, randomBytes(32), randomBytes(32)]);
+
   const clock = fakeClock({ now: kst(s.today, '04:30:00') });
   const round = recorded(relayTasks()({ maintenanceDatabase, serviceDatabase, clock }));
   const { ran, failed } = await new MaintenanceRunner({ service: 'identity-svc', clock, leader: { isLeader: () => true }, tasks: round.tasks }).tick();
   expect({ ran: ran.sort(), failed, failures: round.failures }).toEqual({ ran: [...OUTBOX_TASKS, ...IDENTITY_TASKS].sort(), failed: [], failures: {} });
-  expect((await s.owner.query<{ id: string }>('select account_id::text as id from retention.verification_record')).rows).toEqual([{ id: keptRecord }]);
+  // 탈퇴한 계정은 확인한 날부터 1년 동안 처리 기록만 보존 표에 남는다(docs/data.md retention.verification_record)
+  expect((await s.owner.query<{ id: string }>('select account_id::text as id from retention.verification_record')).rows.map((r) => r.id).sort()).toEqual([keptRecord, closing].sort());
+  expect((await s.owner.query('select account_id from identity_verification')).rows).toEqual([]);
+  expect((await s.owner.query('select status, nickname, email, phone, saved_booker_name, saved_booker_phone from account where id = $1', [closing])).rows).toEqual([
+    { status: 'DELETED', nickname: null, email: null, phone: null, saved_booker_name: null, saved_booker_phone: null },
+  ]);
   expect((await s.owner.query<{ h: string }>(`select encode(hash, 'hex') as h from refresh_token_hash`)).rows).toEqual([{ h: keptHash }]);
 }, 60_000);
 

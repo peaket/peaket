@@ -3,7 +3,7 @@
 import { createDatabase, type Database, fakeClock, MaintenanceRunner } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { heldIds, idempotencyKeys, insertHeld, insertIdempotency, recorded } from '../../../packages/platform/test-int/maintenance-round.js';
+import { heldIds, idempotencyKeys, insertHeld, insertIdempotency, recorded, tablePrivileges } from '../../../packages/platform/test-int/maintenance-round.js';
 import { serviceStage, type ServiceStage } from '../../../packages/platform/test-int/partition-service-stage.js';
 import { expectedLogins, kst, loginFacts } from '../../../packages/platform/test-int/partition-stage.js';
 import { migrateOps } from '../scripts/migrate.mjs';
@@ -52,3 +52,7 @@ test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ③ ops: 정비 로그인으로 도는 �
   expect(await heldIds(s.owner)).toEqual(keptHeld.sort());
   expect((await s.owner.query<{ id: string }>('select id::text as id from ops_alert_record')).rows).toEqual([{ id: keptAlert }]);
 }, 60_000);
+
+test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ③ ops: 정비 로그인이 ops_alert_record에 가진 권한은 정비 일이 쓰는 칸뿐이다(모든 칸의 읽기·넣기·고치기와 지우기를 견준다)', async () => {
+  expect(await tablePrivileges(s.admin, s.logins.maintenance.user, 'ops_alert_record')).toEqual({ select: ['alert_id', 'id', 'received_at'], insert: [], update: ['id'], delete: true, truncate: false });
+});

@@ -75,3 +75,30 @@ export async function snapshotFacts(c: pg.Client, seeds: string[], takenAtMs: nu
   const taken = (await c.query<{ k: string }>('select distinct kind as k from public.stat_snapshot where taken_at = $1 order by 1', [new Date(takenAtMs)])).rows.map((x) => x.k);
   return { left, taken };
 }
+
+// ---- 정비 로그인이 표에 가진 권한 전부(계획 §3.1, docs/data.md §2 '정비 역할이 도는 일과 권한') ----
+
+export interface TablePrivileges {
+  /** 할 수 있는 칸의 이름(차례대로). 모든 칸이면 '모든 칸' */
+  select: string[] | '모든 칸';
+  insert: string[] | '모든 칸';
+  update: string[] | '모든 칸';
+  delete: boolean;
+  truncate: boolean;
+}
+
+/** 칸 목록은 DB에서 읽는다. 로그인이 물려받은 것과 PUBLIC에 열린 것까지 든다. c는 주인이나 관리 연결이다 */
+export async function tablePrivileges(c: pg.Client, login: string, table: string): Promise<TablePrivileges> {
+  const { rows } = await c.query<{ col: string; s: boolean; i: boolean; u: boolean }>(
+    `select a.attname::text as col, has_column_privilege($1, a.attrelid, a.attnum, 'SELECT') as s, has_column_privilege($1, a.attrelid, a.attnum, 'INSERT') as i, has_column_privilege($1, a.attrelid, a.attnum, 'UPDATE') as u
+     from pg_attribute a where a.attrelid = to_regclass($2) and a.attnum > 0 and not a.attisdropped`,
+    [login, `public.${table}`],
+  );
+  if (rows.length === 0) throw new Error(`표가 없다: ${table}`);
+  const columns = (verb: 's' | 'i' | 'u') => (rows.every((r) => r[verb]) ? '모든 칸' : rows.filter((r) => r[verb]).map((r) => r.col).sort());
+  const t = (await c.query<{ d: boolean; t: boolean }>(`select has_table_privilege($1, to_regclass($2), 'DELETE') as d, has_table_privilege($1, to_regclass($2), 'TRUNCATE') as t`, [login, `public.${table}`])).rows[0]!;
+  return { select: columns('s'), insert: columns('i'), update: columns('u'), delete: t.d, truncate: t.t };
+}
+
+/** 통계 스냅샷 표의 기대값(core·purchase) */
+export const SNAPSHOT_PRIVILEGES: TablePrivileges = { select: ['taken_at'], insert: '모든 칸', update: [], delete: true, truncate: false };

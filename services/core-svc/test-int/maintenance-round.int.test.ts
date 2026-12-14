@@ -4,7 +4,7 @@
 import { createDatabase, type Database, fakeClock, MaintenanceRunner, platformMaintenanceTasks } from '@peaket/platform';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { idempotencyKeys, insertIdempotency, insertSnapshot, recorded, snapshotFacts } from '../../../packages/platform/test-int/maintenance-round.js';
+import { idempotencyKeys, insertIdempotency, insertSnapshot, recorded, SNAPSHOT_PRIVILEGES, snapshotFacts, tablePrivileges } from '../../../packages/platform/test-int/maintenance-round.js';
 import { serviceStage, type ServiceStage } from '../../../packages/platform/test-int/partition-service-stage.js';
 import { expectedLogins, kst, loginFacts, sqlstate } from '../../../packages/platform/test-int/partition-stage.js';
 import { migrateCore } from '../scripts/migrate.mjs';
@@ -79,4 +79,8 @@ test('[ASVS v5.0.0-13.2.2] [ASVS v5.0.0-8.4.1] BAS-060 FMT ① core: 정비 로�
   expect(await idempotencyKeys(s.maintenance, TABLE)).toEqual([old]);
   expect((await s.maintenance.query(`delete from ${TABLE}`)).rowCount).toBe(1);
   expect(await idempotencyKeys(s.owner, TABLE)).toEqual([fresh]);
+});
+
+test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ① core: 정비 로그인이 stat_snapshot에 가진 권한은 정비 일이 쓰는 칸뿐이다(모든 칸의 읽기·넣기·고치기와 지우기를 견준다)', async () => {
+  expect(await tablePrivileges(s.admin, s.logins.maintenance.user, 'stat_snapshot')).toEqual(SNAPSHOT_PRIVILEGES);
 });

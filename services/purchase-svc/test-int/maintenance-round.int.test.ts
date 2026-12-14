@@ -4,7 +4,7 @@
 import { createDatabase, type Database, fakeClock, MaintenanceRunner, maintenanceMetrics, type MaintenanceMetrics, type MaintenanceTask, type OutboxRelayProcess, PlatformMetrics, startOutboxRelayProcess } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { idempotencyKeys, insertIdempotency, insertSnapshot, recorded, snapshotFacts } from '../../../packages/platform/test-int/maintenance-round.js';
+import { idempotencyKeys, insertIdempotency, insertSnapshot, recorded, SNAPSHOT_PRIVILEGES, snapshotFacts, tablePrivileges } from '../../../packages/platform/test-int/maintenance-round.js';
 import { serviceStage, type ServiceStage } from '../../../packages/platform/test-int/partition-service-stage.js';
 import { addDays, expectedLogins, kst, loginFacts, sqlstate } from '../../../packages/platform/test-int/partition-stage.js';
 import { migratePurchase } from '../scripts/migrate.mjs';
@@ -104,3 +104,11 @@ test('[ASVS v5.0.0-13.2.2] BAS-060 FMT ⑤ purchase: 릴레이가 넘긴 정비 
     await relay.stop();
   }
 }, 60_000);
+
+test.each([
+  ['order_event', { select: ['occurred_at', 'order_id', 'seq', 'to_status'], insert: [], update: [], delete: true, truncate: false }],
+  ['purchase_order', { select: ['event_seq', 'id', 'status'], insert: [], update: [], delete: true, truncate: false }],
+  ['stat_snapshot', SNAPSHOT_PRIVILEGES],
+])('[ASVS v5.0.0-13.2.2] BAS-060 FMT ⑤ purchase: 정비 로그인이 %s에 가진 권한은 정비 일이 쓰는 칸뿐이다(모든 칸의 읽기·넣기·고치기와 지우기를 견준다)', async (table, want) => {
+  expect(await tablePrivileges(s.admin, s.logins.maintenance.user, table)).toEqual(want);
+});
