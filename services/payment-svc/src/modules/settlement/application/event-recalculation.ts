@@ -1,6 +1,6 @@
 // 회차 취소·연기 환급의 정산 보류와 다시 계산(F-07-8 계획 I-03, ADR-0380 결정 1·4·5·6·8, settlement §4.1 '다시 계산'·§4.4·§7·§12, 03 §2.12 T10·T14~T17·T19).
 // - 보류 열기(확정 직후, purchase-svc가 부름): 요청 한 행(PENDING)을 쓰고 그 회차의 살아 있는 정산서를 상태별로 다룬다(recalculationActionOf).
-//   묶이지 않은 CONFIRMED는 HELD(RECALCULATION), 묶음에 묶인 접수 전 CONFIRMED는 묶음에서 빼고 상계를 되돌린 뒤 HELD, 토스 REQUESTED 예약지급은 취소 뒤 T10,
+//   묶이지 않은 CONFIRMED는 HELD(RECALCULATION), 묶음에 묶인 접수 전 CONFIRMED는 묶음에서 빼고 상계를 되돌린 뒤 HELD(포트원이면 정산건이 남지 않은 것을 먼저 확인한다, ADR-0466), 토스 REQUESTED 예약지급은 취소 뒤 T10,
 //   포트원은 수기 정산건 취소 뒤 T10, 지급 건이 진행 중·끝난 정산서는 다시 계산하지 않는다(skipped). 결제사 취소가 실패하면 그 정산서만 다시 하기(retrying)다.
 // - 완료(일괄 환불 끝): 대상 정산서마다 한 트랜잭션에 새 판(판 + 1, 옛 판의 고정 수수료율·적용된 조정 합, 바로 NOTIFIED·2영업일)과 옛 판 SUPERSEDED,
 //   남은 상계 되돌림, 옛 판 음수 미수금 닫기(남은 금액만큼, 돌려받은 금액은 새 판 조정 합에)를 쓴다. 다시 하기가 남으면 요청은 PENDING에 남는다.
@@ -9,6 +9,7 @@
 // 결과(recalculated)는 저장소의 새 판에서 다시 세므로, 겹친 두 완료가 같은 답을 준다. 외부 결제사 호출은 트랜잭션 밖이다.
 import { uuidv7, type Clock } from '@peaket/platform';
 import type { EventCommissionRateSource, PayoutWrite, PortonePlatformTransport, ReverseOffset, SettlementApprovalLog, SettlementPaymentSource, SettlementStore, StatementTransition, TossPayoutTransport } from '../domain/ports.js';
+import { isLivePayout, isUnansweredPayout, UNANSWERED_ALERT_MS } from '../domain/payout-liveness.js';
 import { recalculationActionOf, type RecalculationAction } from '../domain/recalculation.js';
 import {
   calculateEventStatement,
@@ -31,6 +32,8 @@ import {
   type StatementStatus,
 } from '../domain/settlement.js';
 import { addBusinessDays as addKstBusinessDays } from '../domain/business-calendar.js';
+import { alertRequest } from './payout-overlap-check.js';
+import { closedPayoutUpdates, closePortoneTransfer } from './portone-transfer-closing.js';
 import type { RefundsAfterCalculation } from './refunds-after-calculation.js';
 
 export interface EventRecalculationDeps {
@@ -50,12 +53,17 @@ export interface EventRecalculationDeps {
 
 /** 다시 하기 tick의 한 번 상한 [가정] */
 export const RECALCULATION_RETRY_LIMIT = 50;
+/** 회차 취소로 막힌 토스 지급 건의 접수 여부를 1시간 [가정] 넘게 모름(SEV3, settlement §11, RB-19) */
+export const TOSS_UNCONFIRMED_ALERT = 'settlement_toss_payout_unconfirmed';
 /** 완료 때 다시 계산할 수 있는 출발 상태(옛 판 감사 T14~T17·T19) */
 const RECALCULABLE: readonly StatementStatus[] = ['NOTIFIED', 'DISPUTED', 'CONFIRMED', 'HELD', 'CARRIED_OVER'];
 
 const uniq = (xs: readonly string[]): string[] => [...new Set(xs)];
 const without = (xs: readonly string[], id: string): string[] => xs.filter((x) => x !== id);
 const errorKind = (e: unknown): string => (e instanceof Error ? (e.name === 'Error' ? 'error' : e.name).slice(0, 60) : 'unknown');
+
+const cancelledPayoutUpdates = (payouts: readonly PayoutRecord[], at: Date): NonNullable<PayoutWrite['payoutUpdates']> =>
+  payouts.map((p) => ({ payoutId: p.payoutId, from: ['REQUESTED'], set: { status: 'CANCELED', updatedAt: at } }));
 
 type HoldOutcome = 'HELD' | 'KEPT' | 'SKIPPED' | 'RETRY';
 
@@ -173,10 +181,8 @@ export class EventRecalculations {
       case 'SKIP':
         return 'SKIPPED';
       case 'HOLD':
-        return (await this.#writeHold(rec, s, [])) ? 'HELD' : 'RETRY';
       case 'UNBATCH_HOLD':
-        // 결제사에 보낸 지급 건이 있으면 묶음에서 뺄 수 없다(다음 tick이 다시 본다)
-        if (payouts.some((p) => p.status !== 'CANCELED' && p.status !== 'FAILED')) return 'RETRY';
+        if (s.status === 'CONFIRMED') return this.#holdConfirmed(rec, s);
         return (await this.#writeHold(rec, s, [])) ? 'HELD' : 'RETRY';
       case 'CANCEL_TOSS':
         return this.#cancelToss(rec, s, payouts);
@@ -185,8 +191,54 @@ export class EventRecalculations {
     }
   }
 
-  /** T7·T10 보류 한 쓰기: 출발 상태 그대로일 때만 HELD(RECALCULATION)·감사·PAYOUT_HELD, 묶음 빼기·상계 되돌림·취소한 지급 건을 한 트랜잭션에 */
-  async #writeHold(rec: SettlementRecalculationRecord, s: StatementRecord, cancelled: readonly PayoutRecord[]): Promise<boolean> {
+  /**
+   * 접수 전(CONFIRMED) 정산서의 보류(ADR-0466 결정 3). 답을 모르는 지급은 보낸 결제사에만 묻고, 모르면 아무것도 쓰지 않고 다시 하기에 남긴다.
+   * 포트원은 묶였든 아니든, 지급 건이 없거나 취소된 것만 남았든 정산건이 살아 있지 않은 것을 확인한 뒤 뺀다(옛 서버가 흔적 없이 남긴 정산건을 여기서 잡는다).
+   * 토스는 접수 여부를 조회할 길이 없어 시간이나 오류 응답으로 닫지 않고, 전송 일꾼이 같은 멱등키로 받은 답을 기다린다
+   */
+  async #holdConfirmed(rec: SettlementRecalculationRecord, s: StatementRecord): Promise<HoldOutcome> {
+    const live = (await this.d.store.listStatementPayouts(s.statementId)).filter(isLivePayout);
+    const portone = this.d.portone;
+    if (s.pg === 'PORTONE' && portone) {
+      // 결제사 지급 ID가 적힌 지급 건이 있으면 이미 접수됐다(다음 tick이 SCHEDULED로 본다)
+      if (!live.every(isUnansweredPayout)) return 'RETRY';
+      const onFailed = (e: unknown) => this.d.onCancelFailed?.({ statementId: s.statementId, pg: s.pg, reason: errorKind(e) });
+      if ((await closePortoneTransfer({ portone, onFailed }, { statementId: s.statementId, intents: live }, this.d.clock.now())) === 'UNKNOWN') return 'RETRY';
+      return (await this.#writeHold(rec, s, closedPayoutUpdates(live, this.#now()))) ? 'HELD' : 'RETRY';
+    }
+    if (live.length > 0) {
+      if (s.pg === 'TOSS') await this.#alertUnanswered(s, live);
+      return 'RETRY';
+    }
+    return (await this.#writeHold(rec, s, [])) ? 'HELD' : 'RETRY';
+  }
+
+  /** 다시 계산을 막고 있는 토스 지급 건의 답을 만든 지 1시간 [가정] 넘게 모르면 지급 건마다 한 번 사람에게 알린다(RB-19). 정산서는 그대로다 */
+  async #alertUnanswered(s: StatementRecord, payouts: readonly PayoutRecord[]): Promise<void> {
+    const now = this.#now();
+    const overdue = payouts.filter((p) => isUnansweredPayout(p) && now.getTime() - p.createdAt.getTime() >= UNANSWERED_ALERT_MS);
+    if (overdue.length === 0) return;
+    const keyOf = (p: PayoutRecord) => `toss-unconfirmed:${p.payoutId}`;
+    await this.d.store.writePayoutChanges({
+      caseRequests: overdue.map((p) => ({
+        eventKey: keyOf(p),
+        kind: 'PAYOUT_DELAYED',
+        sourceId: p.payoutId,
+        createdAt: now,
+        requestedAt: null,
+        detail: `회차 취소로 다시 계산할 정산서 ${s.statementId} · 참조 번호 ${p.refPayoutId}. 토스가 지급 요청을 받았는지 모른다. 상점관리자에서 이 참조 번호를 찾아 RB-19의 순서대로 처리한다.`,
+      })),
+      alertRequests: overdue.map((p) => alertRequest(TOSS_UNCONFIRMED_ALERT, 'SEV3', p.payoutId, keyOf(p), now)),
+    });
+  }
+
+  /** 취소한 예약지급을 한 건씩 적는다. 그 사이 웹훅이 옮긴 건(REQUESTED 아님)은 덮지 않고, 그 한 건 때문에 나머지를 잃지도 않는다 */
+  async #recordCancelled(payouts: readonly PayoutRecord[]): Promise<void> {
+    for (const update of cancelledPayoutUpdates(payouts, this.#now())) await this.d.store.writePayoutChanges({ payoutUpdates: [update] });
+  }
+
+  /** T7·T10 보류 한 쓰기: 출발 상태 그대로이고 살아 있는 지급 건이 남지 않을 때만 HELD(RECALCULATION)·감사·PAYOUT_HELD, 묶음 빼기·상계 되돌림·닫는 지급 건을 한 트랜잭션에 */
+  async #writeHold(rec: SettlementRecalculationRecord, s: StatementRecord, payoutUpdates: NonNullable<PayoutWrite['payoutUpdates']>): Promise<boolean> {
     const now = this.#now();
     const reverseOffsets = s.status === 'CONFIRMED' && s.payoutBatchId === null ? [] : await this.#reversals(s, now);
     const reversed = reverseOffsets.reduce((n, r) => n + r.amount, 0);
@@ -200,28 +252,30 @@ export class EventRecalculations {
       from: [s.status],
       to: 'HELD',
       set: { holdReason: 'RECALCULATION', offsetAmount, payoutAmount },
-      expect: { offsetAmount: s.offsetAmount, ...(s.status === 'CONFIRMED' && s.payoutBatchId === null ? { unbatched: true } : {}), ...(s.payoutBatchId !== null ? { payoutBatchId: s.payoutBatchId } : {}) },
+      expect: { offsetAmount: s.offsetAmount, noLivePayout: true, ...(s.status === 'CONFIRMED' && s.payoutBatchId === null ? { unbatched: true } : {}), ...(s.payoutBatchId !== null ? { payoutBatchId: s.payoutBatchId } : {}) },
       ...(unbatch ? { unbatch } : {}),
       ...(reverseOffsets.length > 0 ? { reverseOffsets } : {}),
       updatedAt: now,
       audits: [audit],
       events: [payoutEvent(held, 'PAYOUT_HELD', payoutAmount, now, audit.auditId)],
     };
-    const write: PayoutWrite = {
-      ...(cancelled.length > 0 ? { payoutUpdates: cancelled.map((p) => ({ payoutId: p.payoutId, from: ['REQUESTED' as const], set: { status: 'CANCELED' as const, updatedAt: now } })) } : {}),
-      transitions: [transition],
-    };
-    return (await this.d.store.writePayoutChanges(write)).ok;
+    return (await this.d.store.writePayoutChanges({ payoutUpdates, transitions: [transition] })).ok;
   }
 
   async #reversals(s: StatementRecord, at: Date): Promise<ReverseOffset[]> {
     return (await this.d.store.listOffsetMovements(s.statementId)).map((m) => ({ reversalId: uuidv7(this.d.clock), moveId: m.moveId!, receivableId: m.receivableId, amount: m.amount, at }));
   }
 
-  /** 남은 지급 건(REQUESTED)의 토스 예약지급 취소(F-07-7 cancelPayout). 모두 되면 T10, 하나라도 실패하면 취소된 것만 쓰고 다시 하기 */
+  /**
+   * 남은 지급 건(REQUESTED)의 토스 예약지급 취소(F-07-7 cancelPayout). 모두 되면 T10, 하나라도 실패하면 취소된 것만 쓰고 다시 하기.
+   * 접수 여부를 모르는 조각이 있으면 아무것도 취소하지 않고 기다린다. 취소하는 사이 실패한 조각이 다시 보내졌으면 보류하지 않고 취소한 것만 적는다
+   */
   async #cancelToss(rec: SettlementRecalculationRecord, s: StatementRecord, payouts: readonly PayoutRecord[]): Promise<HoldOutcome> {
     const live = payouts.filter((p) => p.status === 'REQUESTED');
-    if (!this.d.tossTransport || live.some((p) => p.pgPayoutId === null)) return 'RETRY';
+    if (!this.d.tossTransport || live.some(isUnansweredPayout)) {
+      await this.#alertUnanswered(s, live);
+      return 'RETRY';
+    }
     const done: PayoutRecord[] = [];
     let failed = false;
     for (const p of live) {
@@ -233,14 +287,9 @@ export class EventRecalculations {
         this.d.onCancelFailed?.({ statementId: s.statementId, pg: s.pg, reason: errorKind(e) });
       }
     }
-    if (failed) {
-      if (done.length > 0) {
-        const now = this.#now();
-        await this.d.store.writePayoutChanges({ payoutUpdates: done.map((p) => ({ payoutId: p.payoutId, from: ['REQUESTED'], set: { status: 'CANCELED', updatedAt: now } })) });
-      }
-      return 'RETRY';
-    }
-    return (await this.#writeHold(rec, s, done)) ? 'HELD' : 'RETRY';
+    if (!failed && (await this.#writeHold(rec, s, cancelledPayoutUpdates(done, this.#now())))) return 'HELD';
+    await this.#recordCancelled(done);
+    return 'RETRY';
   }
 
   /** 포트원 수기 정산건 취소(정산서 ID = 수기 정산건 ID). 포트원 지급대행이 꺼진 조립은 취소할 결제사 건이 없어 바로 T10 */
@@ -253,13 +302,8 @@ export class EventRecalculations {
         return 'RETRY';
       }
     }
-    return (await this.#writeHold(
-      rec,
-      s,
-      payouts.filter((p) => p.status === 'REQUESTED'),
-    ))
-      ? 'HELD'
-      : 'RETRY';
+    const requested = payouts.filter((p) => p.status === 'REQUESTED');
+    return (await this.#writeHold(rec, s, cancelledPayoutUpdates(requested, this.#now()))) ? 'HELD' : 'RETRY';
   }
 
   async #finish(rec: SettlementRecalculationRecord): Promise<EventRecalculationView> {
@@ -277,8 +321,10 @@ export class EventRecalculations {
     for (const s0 of await this.d.store.listLiveEventStatements(rec.eventId)) {
       if (isRecalculatedBy(rec, s0) || skipped.includes(s0.statementId)) continue;
       let s = s0;
-      // 결제사에 넘어간(SCHEDULED)·묶음에 묶인 CONFIRMED·지급이 끝난 정산서는 먼저 보류 처리를 한다
-      if (s.status === 'SCHEDULED' || s.status === 'PAID' || s.status === 'FAILED' || (s.status === 'CONFIRMED' && s.payoutBatchId !== null)) {
+      // 결제사에 넘어간(SCHEDULED)·묶음에 묶인 CONFIRMED·지급이 끝난 정산서는 먼저 보류 처리를 한다.
+      // 포트원 CONFIRMED는 묶이지 않아도 정산건이 남았는지 먼저 묻는다(ADR-0466)
+      const askPortone = s.pg === 'PORTONE' && this.d.portone !== undefined;
+      if (s.status === 'SCHEDULED' || s.status === 'PAID' || s.status === 'FAILED' || (s.status === 'CONFIRMED' && (s.payoutBatchId !== null || askPortone))) {
         const outcome = await this.#hold(rec, s);
         if (outcome === 'SKIPPED') {
           skipped = uniq([...skipped, s.statementId]);
@@ -296,8 +342,9 @@ export class EventRecalculations {
         s = reread;
       }
       if (!RECALCULABLE.includes(s.status) || (s.status === 'CONFIRMED' && s.payoutBatchId !== null)) continue;
-      await this.#recalculate(rec, s, completedAt);
-      retry = without(retry, s.statementId);
+      // 새 판을 만들지 못했고 다른 완료가 먼저 만든 것도 아니면(살아 있는 지급 건이 남음 등) 다시 하기에 남긴다. 조용히 DONE으로 끝내지 않는다
+      const replaced = (await this.#recalculate(rec, s, completedAt)) || (await this.d.store.findStatementById(s.statementId))?.status === 'SUPERSEDED';
+      retry = replaced ? without(retry, s.statementId) : uniq([...retry, s.statementId]);
     }
     const next: SettlementRecalculationRecord = { ...rec, heldStatementIds: held, skippedStatementIds: skipped, retryStatementIds: retry, updatedAt: this.#now() };
     if (retry.length > 0) return this.#save(next);
@@ -306,9 +353,10 @@ export class EventRecalculations {
     return this.#save({ ...done, result });
   }
 
-  /** 정산서 하나를 다시 계산한다(한 트랜잭션). 다른 완료가 먼저 썼으면 아무것도 하지 않는다 */
-  async #recalculate(rec: SettlementRecalculationRecord, old: StatementRecord, now: Date): Promise<void> {
-    if (old.eventId === null) return;
+  /** 정산서 하나를 다시 계산한다(한 트랜잭션). 다른 완료가 먼저 썼거나 살아 있는 지급 건이 있으면 아무것도 쓰지 않고 false */
+  async #recalculate(rec: SettlementRecalculationRecord, old: StatementRecord, now: Date): Promise<boolean> {
+    // 회차 정산서만 온다(listLiveEventStatements)
+    if (old.eventId === null) return true;
     const [payments, account] = await Promise.all([this.d.payments.listEventPayments(old.eventId, old.pg, old.pgStore), this.d.store.findPayoutAccount(old.promoterId)]);
     const reverseOffsets = await this.#reversals(old, now);
     const supersedeAudit = this.#audit(old.statementId, old.status, 'SUPERSEDED', `recalculated:${rec.requestId}`, now);
@@ -320,12 +368,12 @@ export class EventRecalculations {
     const commissionRateBp = old.commissionRateBp ?? (this.d.eventCommission ? await this.d.eventCommission.rateBp(old.eventId) : undefined) ?? this.d.commissionRateBp;
     if (commissionRateBp === undefined) throw new SettlementProblem('event-commission-rate-unavailable', 503, '회차 수수료율을 확인할 수 없습니다');
     const statementId = uuidv7(this.d.clock);
-    const ok = await this.d.store.supersedeStatement({
+    return this.d.store.supersedeStatement({
       old: {
         statementId: old.statementId,
         from: [old.status],
         to: 'SUPERSEDED',
-        expect: { offsetAmount: old.offsetAmount, adjustmentAmount: old.adjustmentAmount ?? 0, ...(old.status === 'CONFIRMED' ? { unbatched: true } : {}) },
+        expect: { offsetAmount: old.offsetAmount, adjustmentAmount: old.adjustmentAmount ?? 0, noLivePayout: true, ...(old.status === 'CONFIRMED' ? { unbatched: true } : {}) },
         ...(reverseOffsets.length > 0 ? { reverseOffsets } : {}),
         updatedAt: now,
         audits: [supersedeAudit],
@@ -364,7 +412,6 @@ export class EventRecalculations {
         };
       },
     });
-    void ok;
   }
 
   /** 그 요청이 만든 새 판(저장소에서 다시 센다. 겹친 두 완료가 같은 답을 준다) */
