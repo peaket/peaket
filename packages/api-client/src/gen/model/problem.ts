@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { ProblemDecidedStatus } from './problemDecidedStatus';
 import type { ProblemEnded } from './problemEnded';
 import type { ProblemFraudHold } from './problemFraudHold';
 import type { ProblemLock } from './problemLock';
@@ -59,4 +60,11 @@ export interface Problem {
      * @minimum 1
      */
   retryAfterSeconds?: number;
+  /** 관제 판매자 정보 변경 결정의 409 seller-change-decided에만. 먼저 저장된 결정(ADR-0460) */
+  decidedStatus?: ProblemDecidedStatus;
+  /**
+     * 관제 판매자 정보 변경 결정의 409 seller-change-decided에만. 먼저 저장된 결정의 반려 사유 범주. 승인과 범주가 없는 옛 반려는 null. 저장된 내부 사유와 결정한 사람은 싣지 않는다(ADR-0460)
+     * @nullable
+     */
+  decidedReasonCategory?: string | null;
 }
