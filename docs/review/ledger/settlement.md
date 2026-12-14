@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 152 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 153 |
+| A | 162 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 163 |
 | B | 80 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
-| 합계 | 232 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 306 |
+| 합계 | 242 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 11 | 316 |
 
 ## docs/features/settlement.md
 
@@ -165,6 +165,16 @@
 | J-T43 | ⑤ | 판매자 정보 변경 결정의 감사 기록(추천 적용 2026-12-08… | ⑤ ops-svc는 `SELLER_PROFILE_CHANGE_DECIDED`를 202로 받아 행위자 SYSTEM 감사 기록 하나를 덧붙이고, 같은 사건 키의 두… | 자동 시험 | A | 시험: services/ops-svc/test/audit-intake-seller-change.test.ts |
 | J-T43 | ⑥ | 판매자 정보 변경 결정의 감사 기록(추천 적용 2026-12-08… | ⑥ 바로 보내기와 재전송 고리가 같은 결정을 함께 보내도 ops 감사 기록은 하나이고, 보낸 시각은 처음 채운 값 그대로이며 두 본문은 같다 | 자동 시험 | A | 시험: services/core-svc/test-int/f079-seller-change-audit.int.test.ts, services/core-svc/test/seller-change-audit.http.tes… |
 | J-T43 | ⑦ | 판매자 정보 변경 결정의 감사 기록(추천 적용 2026-12-08… | ⑦ 실제 PostgreSQL에서 마이그레이션 뒤 `core_ops` 연결로 미전송 결정을 읽고 보낸 시각·거절 수·영구 실패 시각을 고칠 수 있다. 미전송… | 자동 시험 | A | 시험: services/core-svc/test-int/f079-seller-change-audit.int.test.ts |
+| J-T44 | ① | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ① payment가 만료를 저장한 뒤 응답을 잃으면(시간 초과·연결 끊김·잘린 본문) 그 바퀴는 실패로 세고 알림·경보가 0이며, 다음 바퀴가 다시 물어… | 자동 시험 | A | 시험: services/ops-svc/test-int/payout-expiry-lost-response.int.test.ts, services/ops-svc/test-int/payout-expiry-unknown.i… |
+| J-T44 | ② | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ② 모양이 맞는 `EXPIRED`만 확인이고, 409 `payout-batch-not-expellable`과 반려로 사라진 묶음의 404만 거절이다. 5xx·그… | 자동 시험 | A | 시험: services/ops-svc/test/payout-expiry-lost-http.test.ts, services/ops-svc/test/payout-expiry-unknown.test.ts |
+| J-T44 | ③ | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ③ 두 파드가 함께 돌아도 판매자마다 한 번·경보 한 번이다. 한 판매자나 경보가 실패하면 다음 바퀴는 실패한 것만 다시 보낸다 | 자동 시험 | A | 시험: services/ops-svc/test-int/payout-expiry-unknown.int.test.ts, services/ops-svc/test/migration-0065.test.ts 외 2곳 |
+| J-T44 | ④ | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ④ 승인 행이 있는 묶음은 승인이 `EXPIRED`로 저장되기 전에는 알리지 않고, 저장 뒤 알림 전에 멈춰도 다음 바퀴가 알린다. 승인 행이 나중에 생긴… | 자동 시험 | A | 시험: services/ops-svc/test-int/payout-expiry-unknown.int.test.ts, services/ops-svc/test/payout-expiry-unknown.test.ts |
+| J-T44 | ⑤ | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ⑤ 시도를 적지 못하면 payment를 부르지 않는다 | 자동 시험 | A | 시험: services/ops-svc/test/payout-expiry-unknown.test.ts |
+| J-T44 | ⑥ | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ⑥ 실제 PostgreSQL과 실제 payment 만료 경로에서 커밋 뒤 응답만 끊어도 | 자동 시험 | A | 시험: services/ops-svc/test-int/payout-expiry-lost-response.int.test.ts |
+| J-T44 | ⑦ | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ⑦ 답을 모르거나 다 보내지 못한 묶음이 §11의 기준을 넘으면 SEV3가 열리고, 닫히면 풀린다 | 자동 시험 | A | 시험: deploy/platform/observability/test/payout-expiry.test.mjs, services/ops-svc/test/payout-expiry-main-wiring.test.ts… |
+| J-T44 | ⑧ | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ⑧ 실제 PostgreSQL에서 반려(묶음 풀기)가 만료·지급 건 넣기·승인·다른 반려와 겹쳐도 먼저 묶음을 잡은 쪽의 결과만 남는다. 만료된 묶음·감사와 지급… | 자동 시험 | A | 시험: services/payment-svc/test-int/settlement-release-race.int.test.ts, services/payment-svc/test/settlement-release.test… |
+| J-T44 | ⑨ | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ⑨ payment만 승인 대기로 남은 묶음은 승인 행이 없거나 `FAILED`이거나 15분 넘게 `EXECUTING`이면 한 번 만료하고 알린다. 대기 승인은… | 자동 시험 | A | 시험: services/ops-svc/test-int/payout-expiry-lost-response.int.test.ts, services/ops-svc/test-int/payout-expiry-unknown.i… |
+| J-T44 | ⑩ | 15시 만료의 응답 유실(2026-12-14, F-06-3 IR-02… | ⑩ 포트원 실행 기록은 승인됐거나 실행된 묶음에 ID가 비어 있을 때만 적히고, 반려된 묶음이나 다른 ID면 409와 함께 CS 처리함 건과 SEV2가 하나씩… | 자동 시험 | A | 시험: services/ops-svc/test/cs-case-portone-refused.test.ts, services/ops-svc/test/payout-portone-record-refused.test.ts… |
 
 ## docs/security/asvs/settlement.md
 
@@ -205,8 +215,8 @@
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/core-svc/test-int/catalog.int.test.ts, services/core-svc/test-int/production-image.int.test.ts 외 38곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/core-svc/test/shop-order.http.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 6곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-call-guard.int.test.ts, services/payment-svc/test-int/payment-entry-pause-judg… |
-| v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 51곳 |
-| v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 39곳 |
+| v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 54곳 |
+| v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 45곳 |
 | v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test/review-images.http.test.ts 외 20곳 |
 | v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/core-svc/test-int/image-store-s3.int.test.ts, services/ops-svc/test/bot-review-http.test.ts 외 2곳 |
 | v5.0.0-3.2.2 | — | L1 | HTML이 아니라 글로 보일 내용은 `textContent` 같은 안전한 렌더링 함수로 다룬다. | 자동 시험 | B | 시험: apps/console-host/src/pages/bot-review/ui/wiring.test.mjs, apps/console-host/src/pages/cancellation/model/live.test… |
@@ -216,7 +226,7 @@
 | v5.0.0-3.3.4 | — | L2 | 스크립트가 읽을 필요 없는 쿠키(세션 토큰 등)는 `HttpOnly`이고 그 값은 `Set-Cookie`로만 보낸다. | 자동 시험 | B | 시험: services/payment-svc/test/settlement-payout-account.http.test.ts |
 | v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 5곳 (영역:… |
 | v5.0.0-3.4.2 | — | L1 | CORS `Access-Control-Allow-Origin`은 고정 값으로 두거나 요청의 `Origin`을 신뢰 출처 허용 목록과 대조해 정하고, `*`을… | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/queue-svc/test/state-http.test.ts 외 1곳 (영역:… |
-| v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | 자동 시험 | B | 시험: apps/console-host/test/console-csp.test.mjs, apps/partner/src/_pages/seatmap-editor/security.test.mjs |
+| v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | 자동 시험 | B | 시험: apps/console-host/test/console-csp.test.mjs, apps/partner/next-config.test.mjs 외 1곳 |
 | v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test-int/seat.int.test.ts 외 5곳 (영역:… |
 | v5.0.0-3.4.5 | — | L2 | 리퍼러 정책을 둬 URL 경로·쿼리 같은 기술적 민감 데이터가 `Referer` 헤더로 제3자 서비스에 새지 않게 한다. | ID만 | B | 다른 곳 시험: apps/web/src/shared/lib/staff-fragment.test.mjs, apps/web/src/widgets/app-shell/model/search-quality.test.mjs… |
 | v5.0.0-3.4.6 | — | L2 | 모든 HTTP 응답에 CSP `frame-ancestors`를 둬 기본적으로 끼워 넣을 수 없게 하고, 필요한 자원만 끼워 넣기를… | ID만 | B | 다른 곳 시험: apps/web/src/_app/security/page-headers.test.mjs, deploy/gateways/test/gateways.test.mjs 외 6곳 (영역:… |
@@ -317,7 +327,7 @@
 | v5.0.0-16.4.3 | — | L2 | 로그를 분석·탐지·경보용으로 논리적으로 분리된 시스템에 안전하게 보낸다. | 자동 시험 | B | 시험: services/ops-svc/test-int/access-log-retention.int.test.ts, services/ops-svc/test/audit-admin-access.test.ts |
 | v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/limits-errors.test.mjs, packages/platform/test/problem.test.ts 외 2곳 (영역:… |
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: services/core-svc/test/home-cache.test.ts, services/core-svc/test/home.http.test.ts 외 34곳 |
-| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/image-job.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외 48곳 |
+| v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/image-job.int.test.ts, services/core-svc/test-int/image-worker.int.test.ts 외 52곳 |
 | v5.0.0-2.3.5 | — | L3 | 고가치 업무 흐름에는 여러 사람의 승인을 요구한다. | 자동 시험 | B | 시험: services/ops-svc/test/command-lifecycle-http.test.ts |
 | v5.0.0-11.2.4 | — | L3 | 모든 암호 연산을 상수 시간으로 하고 비교·계산·반환에서 조기 종료하지 않아 정보가 새지 않게 한다. | 자동 시험 | B | 시험: services/core-svc/test/internal-sale-config-token-boot.test.ts |
 | v5.0.0-13.1.4 | — | L3 | 보안에 핵심인 비밀과 그 교체 일정을 위협 모델에 따라 문서로 정한다. | ID만 | B | 다른 곳 시험: deploy/workloads/test/workloads.test.mjs, tools/ci/alert-rules.test.mjs 외 2곳 (영역: services/core-svc… |
