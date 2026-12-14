@@ -239,7 +239,62 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 
 ### 시험 리뷰
 
-- 아직 하지 않았다.
+**판정(2026-12-14): 고침 필요.** 높음 0건, 중간 7건, 낮음 4건이다. 중간이 닫히면 시험을 고정한다. 계획 커밋 `5b59cccfb`와 시험 커밋 `03bd715f3`의 차이를 정본과 대조했다. 이 작업 폴더에는 설치한 패키지가 없고 Docker도 쓰지 않으므로, 시험을 다시 돌리지 않고 코드를 읽어 판정했다. 아래 '틀린 구현'은 지금 시험을 모두 통과하는 구현이다.
+
+**고쳐야 하는 것(중간)**
+
+- **RV-01 (중간) 진입 Degraded를 끄는 실제 값을 시험하지 않는다.** `services/edge-flag-writer/test/rules.test.ts:143-151`·`165-173`.
+  - 까닭: ops-svc는 되돌릴 때 `{"on": false, "expireAtMs": 지금}`을 보낸다(`services/ops-svc/src/modules/commands/application/edge-command-executor.ts:76`). 함수에 닿을 때는 이미 지난 시각이다. 시험의 끔은 만료가 1시간 뒤인 값뿐이다. 정본은 만료 제한을 '켤 때'에만 건다(ADR-0456 결정 3).
+  - 틀린 구현: 켬·끔을 가리지 않고 `expireAtMs <= 지금`이면 `expiry`로 거절한다. 운영자가 진입 Degraded를 끄지 못하고 만료(길면 24시간)까지 간다.
+  - 고치는 법: 저장 값이 살아 있는 켬일 때 만료가 지금인 끔과 지금 − 1ms인 끔이 모두 `WRITTEN`이고 저장 값이 그 끔으로 바뀌는 사례를 더한다.
+- **RV-02 (중간) 배포 진입점 `src/lambda.ts`를 보는 시험이 없다.** `services/edge-flag-writer/test/handler-config.test.ts` 전체. 시험은 `src/handler.ts`만 가져온다.
+  - 까닭: 계획 §2.1은 `lambda.handler`가 읽히는 순간 환경 값을 확인한다고 정했다. 시작 파일의 조립은 따로 띄워 본다(`docs/architecture.md` §8.6 '자주 놓친 결함', BAT-195).
+  - 틀린 구현: `lambda.ts`가 없거나, 다른 이름을 내놓거나, `createHandler({})`로 환경 값을 넘기지 않는다. 배포한 함수가 뜨지 않는다.
+  - 고치는 법: `vi.resetModules()`와 `vi.stubEnv`로 환경 값이 맞을 때 `handler`가 함수이고 흉내 저장소에 실제로 쓰는 것(주소는 `127.0.0.1`로 풀리는 이름을 쓰거나, 저장소를 부르지 않는 거절 답으로 본다), 범위가 없으면 가져오기가 `PEAKET_EDGE_WRITER_SCOPE`로 거부되는 것을 본다.
+- **RV-03 (중간) 부르는 쪽과 파일 버킷 정책의 자원을 보지 않는다.** `tools/ci/edge-flag-writer.test.mjs:58-63`·`76-91`·`152-174`.
+  - 까닭: 62줄은 계획 JSON의 이름과 별칭을 시험이 스스로 이어 붙인 글을 본다. 정책이 실제로 그 자원을 쓰는지는 아니다. 별표 검사(90줄)는 `main.tf`만 보는데 정책 문서는 `outputs.tf`로 나간다(계획 §2.4). 정본은 별칭 `live` 하나와 정한 접두사만 준다(ADR-0456 결정 6).
+  - 틀린 구현: queue-svc 정책의 `Resource`가 `"*"`(`outputs.tf`)이거나 별칭 없는 함수 ARN이고, 버킷 정책이 `keyPatterns` 대신 `${버킷}/*`다. 검사기가 이것을 막지 않아도 초록이다.
+  - 고치는 법: `lambda:InvokeFunction`과 `s3:PutObject` 문장의 자원이 별칭 리소스의 ARN(또는 함수 ARN에 계획의 `alias`를 붙인 글)과 `keyPatterns`에서 오는지 보고, 별표 검사를 `outputs.tf`까지 넓힌다. 음성 사본 셋(부르는 자원 별표, 별칭 없음, 버킷 전체)을 더한다.
+- **RV-04 (중간) 1.5초 마감이 다시 쓰기를 모두 덮는지 보지 않는다.** `services/edge-flag-writer/test/write-edge-flag.test.ts:220-231`.
+  - 까닭: 마감은 저장소 작업 전체에 건다(ADR-0456 결정 5). 지금 시험은 충돌 없는 한 바퀴만 잰다.
+  - 틀린 구현: 다시 쓸 때마다 1.5초를 새로 센다. 저장소가 느린 채 부딪치면 부르는 쪽 1.9초를 넘고, 까닭이 `conflict`나 저장소 `timeout` 대신 부르는 쪽 `timeout`으로만 남는다.
+  - 고치는 법: 판 표시 읽기를 두 번 다 0.6초 늦추고 첫 PUT은 충돌시킨 뒤 여섯째 요청(둘째 PUT)을 답하지 않게 한다. 전체가 1.5초에 `timeout`으로 끝나야 한다. 시도마다 세면 2.1초다.
+- **RV-05 (중간) 마감 시험의 위쪽 여유가 좁아 바쁜 기계에서 흔들린다.** `services/queue-svc/test/edge-writer.test.ts:228-230`(1.9초 마감에 여유 0.1초), `services/edge-flag-writer/test/write-edge-flag.test.ts:214-216`·`229-230`(0.35초), `packages/platform/test/public-object-store.test.ts:107`(200ms 마감에 0.2초).
+  - 까닭: 계획 §4는 위쪽을 넉넉히 두기로 했고, 시험 담당도 같은 PC에서 시간 초과를 겪었다. 맞는 구현이 빨강이 되는 문제라 놓치는 틀린 구현은 없다. 다만 여유를 그냥 늘리면 마감을 2초로 잘못 쓴 구현을 놓친다.
+  - 고치는 법: 부르기 직전에 건 2.0초(함수 쪽은 1.9초) 타이머와 경주시켜 어댑터가 먼저 끝나는지 본다. 기계가 느려져도 두 타이머가 함께 밀리고, 이른 타이머가 먼저 돈다. 아래쪽 단언은 그대로 둔다. 공용 S3 쪽은 요청 수 1이 '시도마다 새로 세기'를 이미 잡으므로 위쪽을 2초쯤으로 늘려도 된다.
+- **RV-06 (중간) admission-ctrl 시작 파일이 고른 저장소를 실제로 쓰는지 보지 않는다.** `services/admission-ctrl/test/result-store-wiring.test.ts:105-117`, `services/admission-ctrl/test-int/result-objects.int.test.ts:76`.
+  - 까닭: 시작 함수로 보는 것은 던지는 경우 둘뿐이고, 통합 시험도 `resultFilesFromEnv`를 바로 부른다. queue-svc에는 실제 `start()`를 띄우는 시험이 있는데 이쪽에는 없다.
+  - 틀린 구현: `start.ts`가 `resultFilesFromEnv(env)`를 확인용으로만 부르고 지금처럼 `new LocalResultFiles(resultDir!)`를 넘긴다(`src/start.ts:104`). 버킷만 있는 운영에서 결과 파일을 쓰지 못해 순번이 나가지 않는다. 또 `warn`을 넘기지 않아 '폴더만 있음' 경고가 나오지 않는다.
+  - 고치는 법: 있는 `start()` 통합 시험(`test-int/f025-preview-leader.int.test.ts`)의 꼴로, 버킷과 흉내 S3만 준 `start()`가 닫힌 묶음을 게시할 때 흉내 S3에 파일이 생기는지 본다. 경고는 `resultFilesFromEnv`의 `warn` 인자를 꼭 받게(선택이 아니게) 정하면 타입 검사가 빠뜨림을 잡는다.
+- **RV-07 (중간) 새 작업 공간의 시험이 CI에서 한 번도 돌지 않아도 초록이다.** `tools/ci/edge-flag-writer.test.mjs`(없는 단언), '실패 확인'의 '작업 공간 뼈대' 줄.
+  - 까닭: `package.json`을 구현 담당이 넣기로 하면서, 시험 커밋이 실행 명령을 정하지 않는다. turbo는 `test` 명령이 없는 작업 공간을 조용히 건너뛴다.
+  - 틀린 구현: `package.json`에 `test`나 `typecheck`가 없다(함수 시험 139개 미실행). queue-svc의 `devDependencies`에 `@peaket/edge-flag-writer`가 없어 함수만 고친 커밋에서 queue-svc 시험이 빠진다.
+  - 고치는 법: 정적 시험 하나로 그 `package.json`의 이름·`"type": "module"`·`scripts`의 `build`·`typecheck`·`test`(`vitest run`), queue-svc의 `workspace:*` 의존, AWS 패키지 셋의 정확한 판과 놓인 자리(ADR-0456 결정 8, `docs/devops.md` §4.4)를 본다.
+
+**고정을 막지 않는 것(낮음)**
+
+- **RV-08 (낮음) 저장 값이 JSON으로는 읽히지만 객체가 아닌 경우가 없다.** `services/edge-flag-writer/test/rules.test.ts:126-131`. 틀린 구현: `JSON.parse` 뒤 바로 `.version`을 읽어 저장 값 `null`에서 던진다. 손으로 `null`을 넣은 회차는 쓰기가 늘 `bad_response`다. `null`·`[]`과 판이 안전한 정수가 아닌 값(`1.5`, `1e300`)을 줄로 더한다.
+- **RV-09 (낮음) 검사기가 계획 파일이 없는 저장소를 막는지 보지 않는다.** `tools/ci/edge-flag-writer.test.mjs:152-174`. 틀린 구현: 파일이 없으면 조용히 건너뛴다. 모듈을 통째로 지워도 검사기는 통과한다. `writer-plan.json`을 지운 음성 사본을 더하고 끝 코드 1과 `막음: …edge-flag-writer`를 본다.
+- **RV-10 (낮음) 자격 증명과 서명 머리가 새는 것을 시험이 알아보지 못한다.** `services/queue-svc/test/edge-writer.test.ts:256-281`, `services/edge-flag-writer/test/write-edge-flag.test.ts:281-297`, `packages/platform/test/public-object-store.test.ts:161-174`. 서버가 준 오류 글의 표식만 찾고, 열쇠 값은 흔한 낱말 `test`다. 틀린 구현: 실패 때 요청 머리를 로그에 함께 적는다. 열쇠 ID와 세션 토큰에 알아볼 수 있는 시험 값을 넣고, 그 값과 `Signature=`·`AWS4-`가 로그·오류에 없는지 본다.
+- **RV-11 (낮음, 문서, 계획 담당 몫) 런북이 '저장소·함수 없음'을 기다리면 풀릴 일로 안내한다.** `docs/runbooks/F-09-4-rotation-and-edge.md` 6절 1. `not_found`와 HTTP 404를 `error`로 세면(아래 판단 2) 런북은 1~2분 기다리라고 한다. 실제로는 저장소나 별칭이 없는 것이라 풀리지 않는다. `error`가 이어지면 함수 로그의 `reason`이 `not_found`인지 보라는 한 줄을 더한다.
+
+**시험 담당이 적은 빈틈 다섯의 판단**
+
+1. `resultFilesFromEnv(env, warn?)`: 모양은 받아들인다. 로거가 서비스가 뜬 뒤에 생기므로 함수로 받는 것이 맞다. `warn`은 꼭 받게 바꾼다(RV-06).
+2. `not_found`와 HTTP 404를 `error`로 세기: 받아들인다. 결과 이름 아홉은 정본(`docs/observability.md` §5)이고 함수 로그에 `not_found`가 따로 남는다. 안내만 고친다(RV-11).
+3. 만료된 같은 값은 지우기가 먼저: 받아들인다. `docs/infra.md` §4.1과 같고, 만료된 값은 엣지가 무시하므로 지워도 동작이 같다. 지운 뒤 늦은 옛 호출이 되살리는 일은 함수 제한 시간 3초가 좁힌다. ADR-0456 결정 4의 '판과 값이 모두 같으면 쓰지 않고'와는 글로 부딪치므로, 지우기가 먼저라는 말을 계획 담당이 결정 4에 더한다.
+4. 사본의 마감 2초·시도 1을 통합 시험으로만 보기: 받아들인다. 시작 파일의 값이라 실제 `start()`로 보는 것이 맞고, `start-edge-writer.int.test.ts`가 둘 다 갈라 본다. 다만 아래 '남은 조건'이 끝나야 근거가 된다.
+5. `checkEdgeWriter`가 던지지 않고 '막음'으로 남기기: 받아들인다. 끝 코드 2는 검사기를 쓰지 못했다는 뜻이라 다른 검사 결과까지 가린다. 그 동작을 시험으로 남긴다(RV-09).
+
+**확인하고 받아들인 것**
+
+- 패키지를 구현 담당이 넣는 차례로도 시험은 성립한다. 시험과 흉내 서버는 Node 기본 모듈과 Vitest만 가져오고, 함수 코드는 실행 때 가져온다. SDK는 함수 폴더에서 찾으므로 queue-svc에 저장소용 SDK를 둘 일이 없다. 서명·계정 번호가 붙은 호스트·재시도 끄기·`AWS_ENDPOINT_URL` 무시는 실제 SDK로 처음 확인되는 것이라, 그때 빨강이면 시험을 고치지 말고 이의로 올린다.
+- 흉내 저장소의 경로·`If-Match`·ETag 자리·오류 코드(402·403·404·409·500)는 AWS API 문서의 PutKey·GetKey와 맞는다(2026-12-14 확인). 문서로는 GetKey도 409를 낼 수 있는데 시험이 없다. 계획 §2.1대로 충돌로 다루면 되고 실패해도 다시 맞추므로 지적하지 않는다. 판 표시가 어긋날 때 실제 서비스가 409 대신 400 `ValidationException`을 낼 가능성은 AWS 문서로 가르지 못했다(추측). 시험 `put 400 → error`는 계획 §8의 정한 동작과 같아 두고, 실제 배포(T4)에서 다르면 시험부터 고친다.
+- 동시 쓰기: 키를 먼저 읽는 구현, 다시 쓰기 2번·4번, 지우기 직전에 끼어든 쓰기, 포기한 뒤 늦게 도착한 호출을 시험이 가른다.
+- 있던 시험을 약하게 한 곳은 없다. Q-T63 사례는 옮기고 이름만 바꿨으며, 차단기 사례의 한도는 대역에서 예전과 같은 25ms다. `platform-security.test.mjs`의 접두사 두 줄은 `docs/infra.md` §9와 같다.
+- 환경 값을 바꾸는 새 시험은 모두 `vi.stubEnv`를 써서 선택 격리(ADR-0454)가 따로 떼어 돌린다.
+
+**남은 조건**: Docker가 드는 통합 시험 셋과 경보 규칙 시험은 이번에도 돌리지 않았다. '모든 시험은 한 번은 실패를 본다'(`docs/architecture.md` §8.6)에 따라, Docker를 쓸 수 있을 때 구현 전에 한 번 돌려 '실패 확인'에 적는다.
 
 ### 구현 리뷰
 
@@ -251,3 +306,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | --- | --- | --- | --- | --- |
 | plan | hot012-edge-adapters-plan | claude-opus-5-5 | 2026-12-14T10:11+09:00 | 2026-12-14T10:29+09:00 |
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T10:38+09:00 | 2026-12-14T12:20+09:00 |
+| review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T12:30+09:00 | 2026-12-14T12:41+09:00 |
