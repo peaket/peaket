@@ -4,6 +4,7 @@
 // - `peaket_migration`에 SHA-256 체크섬을 남기고, 이미 적용한 파일은 다시 적용하지 않는다.
 // - advisory 잠금으로 같은 DB의 두 실행을 막고, 문장마다 lock_timeout·statement_timeout을 건다.
 // - 기존 `ops_migration`·`ticket_migration`·`drizzle.__drizzle_migrations` 기록을 한 번 이관한다.
+// - DB가 이미지보다 앞서 있으면(앱만 되돌리기, ADR-0467) 이미지의 파일이 모두 같은지만 확인하고 아무것도 바꾸지 않은 채 성공한다.
 // - 서비스 역할·권한 SQL(`rolesFile`, 서비스 `db/roles.sql`)은 드라이런이 아니면 매 실행 끝에 같은 DDL 연결로 다시 적용한다.
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
@@ -13,6 +14,13 @@ export const MIGRATION_LOCK_CLASS = 0x5045414b;
 export const MIGRATION_LOCK_OBJECT = 0x4554;
 export const NO_TRANSACTION_MARKER = '-- peaket:no-transaction';
 export const MIGRATION_LEDGER = 'peaket_migration';
+
+const MIGRATION_NAME = /^\d{4}_[a-z0-9_]+\.sql$/;
+/** 되돌리기 하한 표시. 꼴이 조금 틀린 표시도 찾아 거절한다(못 본 척하면 하한 없이 적용된다). 검사기 tools/ci/migration-check.mjs가 같은 규칙을 쓴다 */
+const FLOOR_MARKER = /--[ \t]*peaket:rollback-floor(?![\w-])/;
+const FLOOR_LINE = /^-- peaket:rollback-floor (\S+)$/;
+/** 되돌리기 로그에 이름으로 적는 앞선 파일 수. 나머지는 개수로 적는다 */
+const AHEAD_NAMES_IN_LOG = 10;
 
 const LOCK_MESSAGE = '다른 마이그레이션 실행이 잠금을 쥐고 있다';
 const DEFAULT_RETRY_DELAYS = [100, 200, 400, 800, 1600] as const;
@@ -34,11 +42,14 @@ export interface MigrationFile {
   noTransaction: boolean;
   statements: string[];
   when?: number;
+  /** 되돌리기 하한: 이 파일이 적용된 뒤에는 이 이름의 마이그레이션을 가진 이미지로만 되돌릴 수 있다(docs/devops.md §7.2) */
+  rollbackFloor?: string;
 }
 
 export interface AppliedMigration {
   name: string;
   checksum: string;
+  rollbackFloor?: string;
 }
 
 export type MigrationErrorCode =
@@ -49,6 +60,8 @@ export type MigrationErrorCode =
   | 'CHECKSUM_DRIFT'
   | 'UNKNOWN_APPLIED'
   | 'OUT_OF_ORDER'
+  | 'ROLLBACK_BLOCKED'
+  | 'ROLLBACK_FLOOR_INVALID'
   | 'ADOPTION_MISMATCH'
   | 'LOCK_BUSY'
   | 'LOCK_TIMEOUT'
@@ -95,6 +108,8 @@ export interface RunMigrationsResult {
   applied: string[];
   adopted: string[];
   pending: string[];
+  /** 이 이미지가 모르는 뒤쪽 적용 기록. 비어 있지 않으면 앱만 되돌린 것이고 아무것도 적용하지 않았다 */
+  ahead: string[];
   dryRun: boolean;
 }
 
@@ -127,6 +142,26 @@ const statementsOf = (sql: string, noTransaction: boolean): string[] => {
     .filter(Boolean);
 };
 
+/**
+ * 맨 위 주석 묶음의 되돌리기 하한을 읽는다. 표시가 없으면 undefined다.
+ * @throws MigrationError ROLLBACK_FLOOR_INVALID — 자리나 값이 틀렸다. 적용 전에 멈춰야 하한 없는 축소가 DB에 남지 않는다
+ */
+const rollbackFloorOf = (sql: string, name: string, names: readonly string[], noTransaction: boolean): string | undefined => {
+  const lines = sql.split('\n').map((line) => line.trim());
+  const marked = lines.flatMap((line, index) => (FLOOR_MARKER.test(line) ? [index] : []));
+  const at = marked[0];
+  if (at === undefined) return undefined;
+  const invalid = (reason: string) => new MigrationError('ROLLBACK_FLOOR_INVALID', `되돌리기 하한 표시가 틀렸다(${reason}): ${name}`, { file: name });
+  if (noTransaction) throw invalid('트랜잭션 밖 파일에는 쓸 수 없다');
+  if (marked.length > 1) throw invalid('한 줄만 쓴다');
+  if (lines.slice(0, at + 1).some((line) => line !== '' && !line.startsWith('--'))) throw invalid('맨 위 주석 묶음에만 쓴다');
+  const floor = FLOOR_LINE.exec(lines[at] ?? '')?.[1];
+  if (floor === undefined) throw invalid('`-- peaket:rollback-floor NNNN_이름.sql` 꼴이 아니다');
+  if (!names.includes(floor)) throw invalid(`같은 폴더에 없는 이름이다: ${floor}`);
+  if (names.indexOf(floor) > names.indexOf(name)) throw invalid(`자기보다 뒤의 파일이다: ${floor}`);
+  return floor;
+};
+
 const journalOf = async (dir: string): Promise<Array<{ tag: string; when?: number }> | undefined> => {
   const path = join(dir, 'meta', '_journal.json');
   try {
@@ -155,7 +190,7 @@ export async function readMigrationFiles(dir: string): Promise<MigrationFile[]> 
   }
   const seen = new Set<number>();
   for (const name of names) {
-    if (!/^\d{4}_[a-z0-9_]+\.sql$/.test(name)) {
+    if (!MIGRATION_NAME.test(name)) {
       throw new MigrationError('BAD_FILE_NAME', `마이그레이션 파일 이름이 NNNN_이름.sql 꼴이 아니다: ${name}`, { file: name });
     }
     const number = Number(name.slice(0, 4));
@@ -186,21 +221,52 @@ export async function readMigrationFiles(dir: string): Promise<MigrationFile[]> 
       noTransaction,
       statements: statementsOf(sql, noTransaction),
       when: journal?.[index]?.when,
+      rollbackFloor: rollbackFloorOf(sql, name, names, noTransaction),
     });
   }
   return files;
 }
 
+const migrationNumber = (name: string): number => Number(name.slice(0, 4));
+
+/**
+ * 이미지의 파일보다 뒤에 있는 적용 기록이 '앱만 되돌리기'로 볼 수 있는 꼴인지 본다(docs/devops.md §7.2 '앱만 되돌릴 때의 마이그레이션 잡').
+ * @throws MigrationError UNKNOWN_APPLIED · OUT_OF_ORDER · ROLLBACK_BLOCKED
+ */
+const assertRollbackAllowed = (files: readonly MigrationFile[], ahead: readonly AppliedMigration[]): void => {
+  const odd = ahead.find((row) => !MIGRATION_NAME.test(row.name));
+  if (odd) throw new MigrationError('UNKNOWN_APPLIED', `DB에만 있는 마이그레이션 기록의 이름이 NNNN_이름.sql 꼴이 아니다: ${odd.name}`, { file: odd.name });
+
+  let last = files.at(-1)!.name;
+  for (const { name } of ahead) {
+    if (migrationNumber(name) <= migrationNumber(last)) {
+      throw new MigrationError('OUT_OF_ORDER', `DB에만 있는 기록의 번호가 앞 파일(${last})보다 크지 않다: ${name}`, { file: name });
+    }
+    last = name;
+  }
+
+  // 번호가 아니라 이름으로 견준다: 갈라진 가지의 같은 번호는 하한이 가리키는 출시가 아니다
+  const blocked = ahead.filter((row) => row.rollbackFloor !== undefined && !files.some((file) => file.name === row.rollbackFloor));
+  if (blocked.length > 0) {
+    const reasons = blocked.map((row) => `${row.name}(하한 ${row.rollbackFloor})`).join(', ');
+    throw new MigrationError('ROLLBACK_BLOCKED', `축소 마이그레이션이 적용돼 이 이미지로는 되돌릴 수 없다. 하한의 파일을 가진 이미지를 쓴다: ${reasons}`, { file: blocked[0]!.name });
+  }
+};
+
+/**
+ * 적용 기록과 이미지의 파일을 견준다. `ahead`는 이미지가 모르는 뒤쪽 기록이고, 비어 있지 않으면 적용할 것은 없다.
+ * @throws MigrationError 앞부분이 이름·차례·체크섬까지 같지 않거나, 뒤쪽 기록이 되돌리기 조건에 맞지 않다
+ */
 export function planMigrations(
   files: MigrationFile[],
   applied: AppliedMigration[],
-): { pending: MigrationFile[]; alreadyApplied: AppliedMigration[] } {
-  if (applied.length > files.length) {
-    throw new MigrationError('OUT_OF_ORDER', '적용 기록이 마이그레이션 파일 수보다 많다');
+): { pending: MigrationFile[]; alreadyApplied: AppliedMigration[]; ahead: AppliedMigration[] } {
+  if (files.length === 0 && applied.length > 0) {
+    throw new MigrationError('OUT_OF_ORDER', '적용 기록은 있는데 이미지에 마이그레이션 파일이 없다');
   }
-  for (const [index, row] of applied.entries()) {
-    const file = files[index];
-    if (!file || row.name !== file.name) {
+  for (const [index, file] of files.slice(0, applied.length).entries()) {
+    const row = applied[index]!;
+    if (row.name !== file.name) {
       if (!files.some((candidate) => candidate.name === row.name)) {
         throw new MigrationError('UNKNOWN_APPLIED', `DB에만 있는 마이그레이션 기록: ${row.name}`, { file: row.name });
       }
@@ -210,7 +276,9 @@ export function planMigrations(
       throw new MigrationError('CHECKSUM_DRIFT', `적용한 파일의 체크섬이 다르다: ${row.name}`, { file: row.name });
     }
   }
-  return { pending: files.slice(applied.length), alreadyApplied: applied };
+  const ahead = applied.slice(files.length);
+  if (ahead.length > 0) assertRollbackAllowed(files, ahead);
+  return { pending: files.slice(applied.length), alreadyApplied: applied.slice(0, files.length), ahead };
 }
 
 export function assertDirectDatabaseUrl(url: string, options: { requireTls?: boolean } = {}): void {
@@ -262,12 +330,24 @@ export function roleStatements(service: string, spec: RoleSpec): string[] {
 }
 
 const readApplied = async (client: MigrationClient): Promise<AppliedMigration[]> => {
-  const result = await client.query(`SELECT name, checksum FROM ${MIGRATION_LEDGER} ORDER BY applied_at, name`);
-  return result.rows.map((row) => ({ name: String(row.name), checksum: String(row.checksum) }));
+  // rollback_floor 칸은 되돌리기 하한이 생긴 뒤의 실행기가 더한다. 칸이 없는 표도 읽으려고 칸 이름을 적지 않는다
+  const result = await client.query(`SELECT * FROM ${MIGRATION_LEDGER} ORDER BY applied_at, name`);
+  return result.rows.map((row) => ({
+    name: String(row.name),
+    checksum: String(row.checksum),
+    ...(typeof row.rollback_floor === 'string' ? { rollbackFloor: row.rollback_floor } : {}),
+  }));
 };
 
 const insertApplied = async (client: MigrationClient, file: MigrationFile): Promise<void> => {
-  await client.query(`INSERT INTO ${MIGRATION_LEDGER} (name, checksum) VALUES ($1, $2)`, [file.name, file.checksum]);
+  await client.query(`INSERT INTO ${MIGRATION_LEDGER} (name, checksum, rollback_floor) VALUES ($1, $2, $3)`, [file.name, file.checksum, file.rollbackFloor ?? null]);
+};
+
+/** 되돌리기로 끝낸 실행이 남기는 한 줄 */
+const rollbackLine = (ahead: readonly string[], fileCount: number): string => {
+  const rest = ahead.length - AHEAD_NAMES_IN_LOG;
+  const names = ahead.slice(0, AHEAD_NAMES_IN_LOG).join(', ') + (rest > 0 ? ` 외 ${rest}개` : '');
+  return `[rollback] DB가 이 이미지보다 ${ahead.length}개 앞서 있다(${names}). 이미지의 ${fileCount}개는 모두 같아 앱만 되돌린다. 마이그레이션·역할 SQL·훅을 건너뛴다`;
 };
 
 const acquireLock = async (client: MigrationClient, options: Required<Pick<RunMigrationsOptions, 'lockTimeoutMs' | 'maxLockRetries' | 'retryDelayMs' | 'sleep'>>): Promise<void> => {
@@ -326,6 +406,7 @@ const adoptLegacy = async (
     }
     adopted.push({ name: file.name, checksum: file.checksum });
   }
+  // 칸을 더하기 전에 돈다. 옛 기록에는 하한도 없으므로 두 칸만 넣는다
   for (const row of adopted) {
     await client.query(`INSERT INTO ${MIGRATION_LEDGER} (name, checksum) VALUES ($1, $2)`, [row.name, row.checksum]);
   }
@@ -402,13 +483,16 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<RunM
     if (!options.client) {
       log('[dry-run] 빈 DB 가정: 적용 기록을 읽지 않는다');
       for (const file of files) logFile(file);
-      return { applied: [], adopted: [], pending: files.map((file) => file.name), dryRun: true };
+      return { applied: [], adopted: [], pending: files.map((file) => file.name), ahead: [], dryRun: true };
     }
     let pendingFiles: MigrationFile[];
+    let ahead: string[] = [];
     try {
       // 드라이런은 기록 표를 읽기만 한다. BEGIN·INSERT·잠금·역할 SQL·훅은 하지 않는다(계획 F-09-2 §3.5).
       const appliedRows = await readApplied(options.client);
-      pendingFiles = planMigrations(files, appliedRows).pending;
+      const plan = planMigrations(files, appliedRows);
+      pendingFiles = plan.pending;
+      ahead = plan.ahead.map((row) => row.name);
       log(`[dry-run] 적용 기록을 읽었다: 적용 ${appliedRows.length}개, 대기 ${pendingFiles.length}개`);
     } catch (error) {
       // 기록 표가 없으면(42P01) 빈 DB로 본다. 그 밖의 오류(체크섬 불일치 등)는 숨기지 않는다.
@@ -416,8 +500,9 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<RunM
       log('[dry-run] 빈 DB 가정: 적용 기록 표가 없어 모든 파일을 대기로 본다');
       pendingFiles = files;
     }
+    if (ahead.length > 0) log(`[dry-run] ${rollbackLine(ahead, files.length)}`);
     for (const file of pendingFiles) logFile(file);
-    return { applied: [], adopted: [], pending: pendingFiles.map((file) => file.name), dryRun: true };
+    return { applied: [], adopted: [], pending: pendingFiles.map((file) => file.name), ahead, dryRun: true };
   }
   if (!options.client) throw new MigrationError('CLIENT_REQUIRED', '마이그레이션 연결이 필요하다');
   const client = options.client;
@@ -444,7 +529,14 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<RunM
       rows = adoptedRows;
     }
     const plan = planMigrations(files, rows);
+    if (plan.ahead.length > 0) {
+      // 새 판의 파드가 아직 돌 수 있어 옛 역할 SQL도 훅도 돌리지 않는다(ADR-0467 결정 2)
+      const ahead = plan.ahead.map((row) => row.name);
+      log(rollbackLine(ahead, files.length));
+      return { applied, adopted, pending: [], ahead, dryRun: false };
+    }
     const pending = [...plan.pending];
+    if (pending.length > 0) await client.query(`ALTER TABLE ${MIGRATION_LEDGER} ADD COLUMN IF NOT EXISTS rollback_floor text`);
     for (const file of pending) {
       if (file.noTransaction) {
         await client.query(`SET lock_timeout = '${lockTimeoutMs}ms'`);
@@ -485,7 +577,7 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<RunM
     if (applied.length > 0 && options.afterMigrate) await options.afterMigrate(client);
     if (roles) await applyInTransaction(client, roles.name, roles.sql, undefined, timing);
     const pendingNames = files.filter((file) => !rows.some((row) => row.name === file.name) && !applied.includes(file.name)).map((file) => file.name);
-    return { applied, adopted, pending: pendingNames, dryRun: false };
+    return { applied, adopted, pending: pendingNames, ahead: [], dryRun: false };
   } catch (error) {
     if (error instanceof MigrationError) {
       log(error.message);
