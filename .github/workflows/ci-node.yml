@@ -187,7 +187,8 @@ jobs:
       # 관제 실시간 표 보드(0.5초 조회·신선도·파트너 1분 조회, F-04-1)는 실제 ClickHouse 24.12로 본다
       # (GAT-110·GAT-280 등). test:integration이 있는 작업 공간은 모두 이 잡에서 돈다(F-06-2 리뷰 RV-05). 범위를 고른 실행(--affected)에서는 의존 패키지 dist가 없을 수 있어 먼저 빌드한다
       # F-02-2 OPS-310: 명령 6 결제 갈래 실제 받는 쪽 시험은 payment-svc·admission-ctrl 원본을 상대 경로로 읽고(그 의존 dist가 든다) pg-simulator를 패키지로 띄운다
-      - run: pnpm exec turbo run build --filter=@peaket/ops-svc^... --filter=@peaket/payment-svc^... --filter=@peaket/admission-ctrl^... --filter=@peaket/pg-simulator
+      # 시험이 상대 경로로 읽는 core-svc 원본이 search-normalize의 dist를 쓴다(의존 선언 밖)
+      - run: pnpm exec turbo run build --filter=@peaket/ops-svc^... --filter=@peaket/payment-svc^... --filter=@peaket/admission-ctrl^... --filter=@peaket/pg-simulator --filter=@peaket/search-normalize
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.group == 'c' }}
       - run: pnpm --filter @peaket/ops-svc test:integration
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.group == 'c' }}
