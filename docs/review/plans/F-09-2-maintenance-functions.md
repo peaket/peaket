@@ -42,7 +42,7 @@ PostgreSQL 18 문서와 소스(`REL_18_STABLE`)를 2026-12-14에 확인했다. �
 | 물음 | 확인한 것 | 정한 것 |
 | --- | --- | --- |
 | 함수 안의 `CONCURRENTLY` | 트랜잭션 블록과 함수 안에서 막는다(`utility.c` `T_AlterTableStmt`, ALTER TABLE 문서) | 함수 길은 보통 `DETACH` |
-| 보통 `DETACH`의 잠금 | 부모와 그 파티션에 `ACCESS EXCLUSIVE`(`tablecmds.c` `AlterTableGetLockLevel`, `ATExecDetachPartition`). 기다리는 동안 뒤에 온 부모 읽기·쓰기도 줄을 선다 | 함수의 `lock_timeout` 0.3초 [가정]. 부모와 파티션을 따로 기다리므로 가장 길어도 약 0.6초와 검사 시간이다(둘 다 기다리게 만들어 잰 쓰기 멈춤은 약 0.51초). 핫패스 역할 문장 한도 1초(`deploy/data/peaket-data.yaml`)보다 짧다 |
+| 보통 `DETACH`의 잠금 | 부모와 그 파티션에 `ACCESS EXCLUSIVE`(`tablecmds.c` `AlterTableGetLockLevel`, `ATExecDetachPartition`). 기다리는 동안 뒤에 온 부모 읽기·쓰기도 줄을 선다 | 함수의 `lock_timeout` 0.3초 [가정]. 부모와 파티션을 따로 기다리므로 **잠금을 얻을 때까지는** 길어도 약 0.6초와 검사 시간이다(둘 다 기다리게 만들어 잰 쓰기 멈춤은 약 0.51초). 여기에 지우기가 이긴 때의 커밋 시간이 더해진다: 부모의 `ACCESS EXCLUSIVE`는 커밋 기록을 디스크에 쓴 뒤에야 풀린다(`xact.c` `CommitTransaction`). 이 시간은 `lock_timeout`도 `statement_timeout`(커밋 앞에서 꺼진다, `postgres.c` `finish_xact_command`)도 묶지 못해 **상한을 보장하지 못한다**. 디스크가 바쁘면 핫패스 역할 문장 한도 1초(`deploy/data/peaket-data.yaml`)를 넘을 수 있다 |
 | `lock_timeout`으로 충분한가 | 잠금마다 따로 잰다. 함수에 단 `SET`은 그 함수가 도는 동안 부른 세션의 값을 덮는다. `statement_timeout`은 함수 안에서 바꿔도 이미 시작한 문장에 듣지 않으므로 역할 기본값 60초에 맡긴다 [가정] | 못 얻으면 55P03으로 전체가 되돌려진다. 정비 실행기가 10분 [가정]마다, 정비 시간 안에 열두 번쯤 다시 한다 |
 | 릴레이와 겹침 | 릴레이는 `FOR UPDATE`로 Outbox를 잡은 채 Kafka 확인을 기다린다(`outbox-relay.ts`) | Kafka가 느리면 지우기가 55P03으로 실패하고 다음에 된다. 만들기는 `SHARE UPDATE EXCLUSIVE`라 부딪치지 않는다 |
 | 떼기 → 지우기 | 큰 파일을 실제로 지우는 일은 커밋에서 잠금을 푼 뒤에 한다(`xact.c` `smgrDoPendingDeletes`가 잠금 풀기 뒤) | 한 트랜잭션에서 둘 다 한다. 중간에 실패하면 붙어 있는 처음 상태다 |
@@ -224,7 +224,7 @@ node tools/ci/roles-check.mjs
 
 - **합치는 차례**: core 0082는 0081(F-07-9-partner-result)이, ops 0068은 0065~0067이 먼저 들어간 뒤에 합친다. 거꾸로면 이미 0082가 적용된 DB에서 실행기가 `OUT_OF_ORDER`로 멈춘다. core는 저널의 `when`도 0081보다 커야 한다. 0081 없이 이 가지를 시험하면 core 저널과 ①은 0081이 들어온 뒤 한 번 더 돌린다.
 - 고친 SQL은 임시 파일로 ⑦~⑭ 19개 중 18개를 두 번 통과했다. 남은 하나(⑩의 앞선 시계)는 `packages/platform`의 함수 길이 아직 없어서다. ⑮~⑲는 고친 판으로 돌리지 않았다.
-- 지우는 순간 그 서비스의 Outbox 쓰기가 최대 약 0.6초 멈출 수 있다 [가정]. 파티션이 여럿 밀렸으면 파티션마다 되풀이된다. 겹침을 만들어 잰 값은 약 0.51초이고(§2.1), 부하를 걸어 잰 값은 없다.
+- 지우는 순간 그 서비스의 Outbox 쓰기가 멈춘다. 잠금 기다림으로 약 0.6초까지와 검사 시간에, 지우기가 이기면 커밋의 디스크 쓰기 시간이 더해진다. 이 마지막 시간에는 상한이 없다(§2). WAL(커밋 기록을 쓰는 파일)을 많이 쓰는 부하를 붙인 시험에서는 이긴 지우기가 디스크를 기다리다 전체 440~565ms에 끝났다(쓰기가 멈춘 시간을 잰 것은 아니다, '실패 확인'). 멈춤이 핫패스 문장 한도 1초를 넘으면 그때의 주문·결제 트랜잭션이 시간 초과로 되돌려진다. 사건만 잃는 일은 없다(업무 변경과 Outbox 행이 한 트랜잭션이다). 파티션이 여럿 밀렸으면 파티션마다 되풀이된다. 잠금 기다림만 겹치게 만들어 잰 멈춤은 약 0.51초이고(§2.1), 실제 판매 부하에서 잰 값은 없다.
 - 정비 로그인이 트랜잭션을 열고 함수를 부른 뒤 커밋하지 않으면 부모 잠금이 남는다. 부모 표의 `MAINTAIN` 권한이면 `LOCK TABLE`로 이미 할 수 있는 일이라(LOCK 문서) 새 위험은 아니고, 앱은 트랜잭션으로 감싸지 않는다(§3.3).
 - Aurora에서는 확인하지 않았다(소유자 자원 없음).
 - 함수 주인과 부모 표 주인이 다른 DB(옛 마이그레이션을 다른 로그인으로 돌린 DB)에서는 함수가 42501로 실패한다. ⑮는 시험 DB만 본다.
@@ -474,3 +474,4 @@ node tools/ci/roles-check.mjs
 | impl | f092-maintenance-functions-impl | claude-opus-5-5 | 2026-12-14T16:52:00+09:00 | 2026-12-14T19:29:04+09:00 |
 | test | f092-maintenance-functions-test | claude-opus-5-5 | 2026-12-14T19:31:00+09:00 | 2026-12-14T19:40:12+09:00 |
 | review | f092-maintenance-functions-review | claude-opus-5-5 | 2026-12-14T19:45:37+09:00 | 2026-12-14T19:46:23+09:00 |
+| plan | f092-maintenance-functions-plan | claude-opus-5-5 | 2026-12-14T16:52:48+09:00 | 2026-12-14T16:53:16+09:00 |
