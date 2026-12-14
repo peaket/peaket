@@ -79,6 +79,28 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 - `model/seller-review.ts`: `SellerReviewDraft.category: SellerRejectionCategory | null`(비움·새로 시작·파트너 바꿈에서 null), `SELLER_REJECTION_OPTIONS`(코드와 고르는 이름: 근거 서류 없음 · 근거 서류와 다름 · 등록 정보와 다름 · 다른 사업자 · 그 밖의 이유), `validateSellerDecision(decision, reason, category)`, `sellerDecisionBody(decision, reason, category)`(승인이면 칸을 빼고 보낸다). 오류 글은 `seller-change-category-invalid`를 따로 가른다.
 - `ui/ConnectedPage.tsx`: 반려일 때만 선택 칸(`<select>`, 처음 값 없음)을 사유 위에 둔다. 칸 이름은 d5 §7.13대로다.
 
+### 3.6 구현 리뷰 지적의 고침(감독 결정 2026-12-14)
+
+**IR-01 오류를 칸에 잇는다(관제)**
+
+- `model/seller-review.ts`: `validateSellerDecision`이 `SellerDecisionErrors = { category?: string; reason?: string }`를 돌려준다(빈 객체면 통과). 비운 칸이 둘이면 둘 다 담는다. 글은 지금 것을 그대로 쓴다. 초안에 `fieldErrors: SellerDecisionErrors`를 더하고(비움·새로 시작·파트너 바꿈에서 `{}`), `error`는 칸에 매이지 않는 서버 오류만 담는다.
+- 새 함수 `sellerFieldErrorsOf(err): SellerDecisionErrors`: 422 `seller-change-category-invalid`는 `category`, 422 `seller-change-reason-required`는 `reason`, 그 밖은 `{}`. 글은 `sellerReviewProblemMessage`의 것이다.
+- `ui/ConnectedPage.tsx`: 두 칸을 공용 부품 `Select`·`TextArea`(`@peaket/ds`, 속에서 `Field`를 쓴다)로 그린다(id `seller-review-category`·`seller-review-reason`). 오류 글은 칸 바로 아래 `error-msg`, 칸에는 `aria-invalid`·`aria-describedby`·`is-error`. 내부 사유의 도움말도 함께 이어 둔다. 보내기를 막았거나 서버가 칸 오류를 주면 오류를 그린 뒤 첫 오류 칸(범주 → 사유)으로 초점을 옮긴다. 한 칸을 고치면 그 칸의 오류만 지운다. 칸 오류에는 `role="alert"`를 두지 않는다(초점이 옮겨 가며 읽힌다). 칸에 매이지 않는 오류는 지금처럼 `role="alert"`로 두되 `error-msg`로 그린다.
+
+**IR-02 먼저 저장된 결정을 알린다**
+
+- **지금 보이는 것**: 같은 상태면 200을 받고 "반려했습니다"만 보인다(IR-02). 상태가 다르면(가가 승인, 나가 반려) 409를 받고 "이미 다른 사람이 결정했습니다. 목록을 새로 고친 뒤 확인해 주세요."가 나온다. 무엇으로 결정됐는지 알 수 없고, 검토 칸과 옛 '지금 값'이 그대로 남는다.
+- **서버**: 409에는 저장된 결정이 없어 화면이 알릴 길이 없다. 공용 `Problem`의 확장 칸 둘을 더한다. `decidedStatus: { type: string, enum: [APPLIED, REJECTED] }`, `decidedReasonCategory: { type: [string, 'null'], x-extensible-enum: [같은 다섯] }`, 설명은 둘 다 "관제 판매자 정보 변경 결정의 409 seller-change-decided에만". 운영자가 쓴 글과 결정한 사람은 싣지 않는다. `SellerProfileProblem`이 확장 칸을 받고 `promoters.ts`의 `guard`가 옮긴다. 이 경로는 operator·commander만 부르므로 파트너에게 새지 않는다. 생성물 둘을 다시 만든다.
+- **화면**: `storedDecisionNotice(sent, stored): string | null`이 d5 §7.13의 글을 만든다. `stored`는 `{ status, reasonCategory?, reason? }`이고 있는 칸만 견준다. 200이면 응답에서, 409면 `storedDecisionOf(err, sent)`가 확장 칸에서 만든다. 이전 판 서버의 409에는 칸이 없으므로 보낸 결정의 반대를 상태로 쓰고 범주는 비운다(상태는 둘뿐이다). 글이 있으면 `tone: 'bad'`로 알리고 초안을 비운 뒤 상세를 다시 읽는다. 다시 읽기가 실패해도 알림은 남는다.
+
+**IR-03 저장된 범주를 그대로 싣는다(core-svc)**
+
+- 계약과 어긋나지 않는다. 응답의 형은 문자열이나 null이고 다섯은 늘 수 있는 목록(`x-extensible-enum`)일 뿐이다. 요청의 `enum`(다섯만, 밖은 400)과 DB의 CHECK는 그대로다.
+- `rejectionCategoryOf`를 없앤다. `SellerChangeOutcome`, 결정 결과(`already`)와 로그의 `reasonCategory`, `decidedReasonCategory`의 형은 `string | null`이고 새로 받는 값만 `SellerRejectionCategory`다.
+- **관제 응답의 검사도 함께 연다**: `ops-promoter.controller.ts`의 `SellerChangeDecisionView.reasonCategory`가 지금 닫힌 `z.enum`이라, 그대로 두면 모르는 값에서 응답이 실패할 수 있다. `z.string().nullable()`로 바꾼다.
+
+**배포**: 서버와 관제 어느 쪽이 먼저여도 된다. 마이그레이션은 없다.
+
 ## 4. 시험(시험 담당)
 
 이름은 `J-T45 ①`처럼 달고, 보안을 보는 것에는 `[ASVS v5.0.0-8.2.3]`·`[ASVS v5.0.0-8.4.1]`·`[ASVS v5.0.0-2.2.1]`을 더한다.
@@ -115,6 +137,22 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 | `partner-mobile.spec.mjs` | 고칠 것이 없다. 두 시험의 범주는 `REGISTRY_MISMATCH`라 안내가 그대로 보인다 |
 
 틀린 구현(모두 실패해야 한다): 관리자에게만 기준을 적용함, 모르는 범주에 안내를 붙임, 옛 반려에서 안내를 뺌, 안내와 함께 [변경 요청]까지 막음.
+
+**r9에서 시험 담당이 할 일(구현 리뷰 IR-01~03, §3.6)**
+
+| 지적 | 시험 | 단언 |
+| --- | --- | --- |
+| IR-01 | `seller-review.test.mjs` 'J-T45 ⑧ 비운 칸마다 오류가 있고 서버의 422도 그 칸의 오류다'(새로) | 반려에서 둘 다 비우면 두 칸의 오류, 하나만 비우면 그 칸만, 승인에는 범주 오류가 없음. 422 두 종류가 저마다 맞는 칸이고 403·409·500은 `{}` |
+| IR-01 | `console-seller-review.spec.mjs` 'J-T45 ⑧ … 틀린 칸에 오류가 이어지고 첫 오류 칸으로 초점이 간다'(새로) | 둘 다 비우고 [반려하기]: 범주 칸에 초점, 두 칸 모두 `aria-invalid="true"`와 `is-error`, 접근 설명(`toHaveAccessibleDescription`)에 저마다의 오류 글, POST 0건. 범주를 고르면 범주의 오류만 사라지고 다시 보내면 사유 칸에 초점. 승인에서 사유를 비우면 사유 칸에 초점. 서버가 422 `seller-change-category-invalid`를 주면 범주 칸에 오류와 초점. 503이면 칸 오류 없이 `alert` 하나 |
+| IR-02 | `seller-review.test.mjs` 'J-T45 ⑧ 저장된 결정이 보낸 것과 다르면 저장된 결정을 알린다'(새로) | d5 §7.13의 글 그대로: 저장 승인, 저장 반려(다섯 이름·null·모르는 코드·범주 칸 없음). 세 값이 모두 같으면(사유는 앞뒤 공백을 뺀 뒤) null. 범주만 다름, 사유만 다름, 상태가 다름은 모두 글이 있음. 글에 코드 이름과 저장된 내부 사유가 없음 |
+| IR-02 | `console-seller-review.spec.mjs` 'J-T45 ⑧ … 다른 사람이 먼저 결정했으면 저장된 결정을 알리고 상세를 다시 읽는다'(새로) | ㉠ `OTHER`로 보냈는데 200의 범주가 `EVIDENCE_MISMATCH`: "근거 서류와 다름"이 든 알림, "반려했습니다" 없음 ㉡ 반려를 보냈는데 409(저장 승인): 승인 글, 검토 칸이 닫히고 새 '지금 값'이 보임 ㉢ 승인을 보냈는데 409(저장 반려와 범주) ㉣ 확장 칸이 없는 409: 반대 상태의 글, 범주 문장 없음 ㉤ 같은 값의 200: 평소의 성공 글 |
+| IR-02 | `seller-review.http.test.ts` 'J-T45 ③ 다른 상태로 이미 결정된 409에는 저장된 상태와 범주만 실린다'(새로) | 승인 뒤 반려: `decidedStatus: 'APPLIED'`, `decidedReasonCategory: null`. 반려 뒤 승인: `'REJECTED'`와 처음 범주. 본문 글에 처음 내부 사유와 결정자 ID가 없음. 404·403·422에는 두 칸이 없음 |
+| IR-02 | 계약 시험 | `Problem`의 두 칸과 설명 |
+| IR-03 | `seller-change-decision.test.ts` 'J-T45 ②③ 저장된 범주는 모르는 값이어도 그대로 싣는다'(새로) | 저장 값 `NEW_CATEGORY`: `sellerChangeOutcome`과 같은 반려의 되풀이가 그 글자. null은 null |
+| IR-03 | `seller-review.http.test.ts` 'J-T45 ②③ 서버가 모르는 저장 범주로도 조회와 되풀이가 200이다'(새로) | 메모리 저장소에 `NEW_CATEGORY` 반려를 넣고 파트너 조회 200·관제 되풀이 200·승인 시도 409가 모두 그 글자. 요청 본문의 `NEW_CATEGORY`는 여전히 400 |
+
+- **고쳐야 하는 지금 시험**: `seller-review.test.mjs`의 'F-07-9 T1-07 사유는 …'과 'J-T45 ⑧ 반려에 범주를 고르지 않으면 …'(돌려주는 모양), `seller-review-switch.test.mjs`의 초안 비교(`fieldErrors`), `console-seller-review.spec.mjs` 첫 시험의 `alert` 단언(칸의 설명으로 바꾼다).
+- **틀린 구현(모두 실패해야 한다)**: 오류 글만 칸 아래로 옮기고 잇지 않음, 늘 사유 칸으로 초점, 첫 오류만 표시, 서버 422를 칸에 잇지 않음, 한 칸을 고치면 오류를 모두 지움 / 응답을 읽지 않음, 범주만 견줌, 409에서 검토 칸이나 옛 값을 남김, 모르는 코드를 글에 그대로 보임, 이전 판 409에서 보낸 상태를 저장된 상태로 알림, 같은 값의 되풀이에도 경고함, 409에 내부 사유나 결정자를 실음 / 모르는 값을 null이나 `OTHER`로 바꿈, 조회만 고치고 관제 응답 검사는 닫아 둠, 요청까지 아무 글자나 받음.
 
 **고쳐야 하는 지금 시험**(반려에 범주가 생겨 뜻이 바뀐다. 모두 시험 담당 몫): `seller-change-decision.test.ts` T2-05, `seller-review.http.test.ts` T1-03, `seller-change-audit.http.test.ts`의 검토 중 반려 셋(242·281·404줄), 통합 `f079-seller-change-audit`의 반려(140줄)·`f079-seller-profile-review` 193줄, `partner-home.http.test.ts`의 `ALLOWED_PROFILE`, 계약 시험의 본문 칸 목록, 콘솔 초안 비교(`seller-review-switch.test.mjs` 50줄). J-T43 ②의 감사 본문 여섯 칸 단언은 **바꾸지 않는다**.
 
@@ -313,6 +351,7 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 | plan | partner-result-plan | claude-opus-5-5 | 2026-12-14T10:50+09:00 | 2026-12-14T11:04+09:00 |
 | plan | partner-result-plan | claude-opus-5-5 | 2026-12-14T14:14+09:00 | 2026-12-14T14:16+09:00 |
 | plan | partner-result-plan | claude-opus-5-5 | 2026-12-14T15:52+09:00 | 2026-12-14T15:52+09:00 |
+| plan | partner-result-plan | claude-opus-5-5 | 2026-12-14T18:40+09:00 | 2026-12-14T18:43+09:00 |
 | test | partner-result-test | claude-opus-5-5 | 2026-12-14T11:33+09:00 | 2026-12-14T14:12+09:00 |
 | test | partner-result-test | claude-opus-5-5 | 2026-12-14T14:16+09:00 | 2026-12-14T14:26+09:00 |
 | review | partner-result-review | claude-opus-5-5 | 2026-12-14T15:32+09:00 | 2026-12-14T15:37+09:00 |
