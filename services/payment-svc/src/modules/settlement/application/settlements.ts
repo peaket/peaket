@@ -42,7 +42,7 @@ import { PayoutAgencies, type PayoutAgencySyncInput, type PayoutAgencySyncResult
 import { EventRecalculations } from './event-recalculation.js';
 import { ExcludedPaymentResolution } from './excluded-payment-resolution.js';
 import { RefundsAfterCalculation } from './refunds-after-calculation.js';
-import { portoneLedgerBalance, PortonePayouts } from './portone-payouts.js';
+import { PORTONE_ALERT, portoneLedgerBalance, PortonePayouts } from './portone-payouts.js';
 import type { PortonePayoutConfig } from '../domain/payout-adapters.js';
 import { classifyTossFailure, DEFAULT_TOSS_PAYOUT_TERMS, ledgerBalance, splitTossPayoutAmount, TOSS_PAYOUT_DATE_ERRORS, type TossPayoutTerms } from '../domain/payout-adapters.js';
 import { nextBankBusinessDay, payoutFailureAction, retryPayoutDate, submitBackoffMs, submitDeadlineFor } from '../domain/payout-failure.js';
@@ -202,6 +202,9 @@ const approvalFactsOf = (a: VerifiedPayoutApproval, b: PayoutBatchRecord): void 
 const stateConflict = () => new SettlementProblem('settlement-state-conflict', 409, '정산서 상태가 다른 처리와 겹쳤습니다');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DISMISSAL_REASON_MAX = 2_000;
+/** 포트원 일괄 지급 ID 상한 [가정]. 거절 사건 키가 ops의 상한 200자(EVENT_KEY_MAX) 안에 들게 정했다. 실제 길이는 계약 때 확인한다(settlement §5.3) */
+const BULK_PAYOUT_ID_MAX = 100;
+const PORTONE_EXECUTION_REFUSED_TITLE = '실행을 기록하지 못했습니다. 콘솔에서 이미 지급했다면 다시 지급하지 말고 CS 처리함의 포트원 원장 불일치 건을 확인해 주세요';
 /** CS 건 다시 보내기·오래된 조정 닫기의 한 번 상한(50건·100건 [가정]) */
 const CASE_RETRY_LIMIT = 50;
 const STALE_ADJUSTMENT_LIMIT = 100;
@@ -765,17 +768,49 @@ export class Settlements {
     });
   }
 
+  /**
+   * 포트원 콘솔에서 실행한 일괄 지급 ID를 적는다(settlement §5.3 '실행 기록을 적지 못할 때', ADR-0452 결정 11).
+   * 이 요청은 돈이 이미 나갔다는 말이다. 적지 못했는데 성공으로 답하지 않고, 거절할 때는 사람이 볼 흔적을 먼저 남긴다.
+   */
   async recordPortoneExecution(batchId: string, bulkPayoutId: string): Promise<ReturnType<typeof payoutBatchView>> {
     return guard(async () => {
+      const id = bulkPayoutId.trim();
+      if (id === '' || id.length > BULK_PAYOUT_ID_MAX) throw new SettlementProblem('invalid-query', 422, `일괄 지급 ID는 1~${BULK_PAYOUT_ID_MAX}자입니다`);
       const b = await this.d.store.findPayoutBatch(batchId);
-      if (!b) throw notFound();
+      if (!b) return this.#refusePortoneExecution(batchId, id, undefined);
       if (b.pg !== 'PORTONE') throw new SettlementProblem('payout-batch-not-portone', 409, '포트원 지급 묶음이 아닙니다');
-      if (b.status !== 'APPROVED' && b.status !== 'SUBMITTED') throw new SettlementProblem('payout-batch-not-approved', 409, '승인된 지급 묶음이 아닙니다');
-      if (bulkPayoutId.trim() === '') throw new SettlementProblem('invalid-query', 422, '일괄 지급 ID가 필요합니다');
-      const next = { ...b, portoneBulkPayoutId: bulkPayoutId.trim(), status: 'SUBMITTED' as const, updatedAt: new Date(this.d.clock.now()) };
-      await this.d.store.savePayoutBatch(next);
-      return payoutBatchView(next);
+      // 같은 ID의 되풀이는 묶음 상태와 상관없이 지금 묶음을 그대로 준다
+      if (b.portoneBulkPayoutId === id) return payoutBatchView(b);
+      const now = this.#now();
+      if (await this.d.store.recordPortoneExecution(batchId, id, now)) return payoutBatchView({ ...b, portoneBulkPayoutId: id, status: 'SUBMITTED', updatedAt: now });
+      // 읽은 뒤에 반려·만료·다른 기록이 먼저 썼을 수 있다. 다시 읽어 같은 ID의 겹친 요청이면 처음 답을 준다
+      const current = await this.d.store.findPayoutBatch(batchId);
+      if (current?.portoneBulkPayoutId === id) return payoutBatchView(current);
+      return this.#refusePortoneExecution(batchId, id, current);
     });
+  }
+
+  /**
+   * 실행 기록 거절: CS '포트원 원장 불일치' 건과 SEV2를 한 트랜잭션에 쓴 뒤 409를 던진다. 쓰지 못하면 그 오류가 그대로 나가(5xx) 다시 부르게 한다.
+   * 대상은 두 ID를 이은 값이다. 묶음 ID만이면 이미 열린 잔액 차이 건(portone-balance)에 묻혀 본문의 할 일이 사라진다.
+   */
+  async #refusePortoneExecution(batchId: string, bulkPayoutId: string, current: PayoutBatchRecord | undefined): Promise<never> {
+    const recorded = current?.portoneBulkPayoutId ?? null;
+    const because = !current ? '묶음 없음' : recorded !== null ? `이미 적힌 ID ${recorded}` : current.status;
+    const target = `${batchId}:${bulkPayoutId}`;
+    const eventKey = `portone-execution-refused:${target}`;
+    const now = this.#now();
+    const out = await this.d.store.writePayoutChanges({
+      caseRequests: [
+        {
+          ...caseOf('PORTONE_LEDGER_MISMATCH', target, eventKey, now),
+          detail: `실행 기록 거절: 묶음 ${batchId}, 일괄 지급 ID ${bulkPayoutId}, 까닭 ${because}. 콘솔 출금을 확인할 때까지 다음 포트원 묶음을 승인하지 않는다`,
+        },
+      ],
+      alertRequests: [{ eventKey, kind: PORTONE_ALERT.withdrawalUnmatched, severity: 'SEV2', sourceId: target, createdAt: now, requestedAt: null, refusedCount: 0, failedAt: null, lastRefusal: null }],
+    });
+    if (!out.ok) throw new Error('포트원 실행 기록 거절의 흔적을 쓰지 못했다');
+    throw new SettlementProblem(recorded !== null ? 'settlement-state-conflict' : 'payout-batch-not-approved', 409, PORTONE_EXECUTION_REFUSED_TITLE);
   }
 
   async confirmDue(statementId: string): Promise<StatementView> {
@@ -1967,16 +2002,24 @@ export class Settlements {
       });
       if (!out.ok) throw stateConflict();
     }
-    const next: PayoutBatchRecord = { ...b, status: 'SUBMITTED', updatedAt: now };
-    await this.d.store.savePayoutBatch(next);
-    return next;
+    return this.#finishSubmit(b.batchId, 'SUBMITTED', now);
+  }
+
+  /**
+   * 실행의 끝 쓰기. 실행을 시작할 때 읽은 묶음을 통째로 저장하면 그 사이에 적힌 일괄 지급 ID가 지워져 콘솔에서 한 번 더 지급할 수 있다.
+   * 그래서 상태와 시각만 조건부로 바꾸고 다시 읽은 묶음을 준다. 그 사이에 끝난(COMPLETED) 묶음은 되돌리지 않는다(ADR-0452 결정 11).
+   */
+  async #finishSubmit(batchId: string, status: 'SUBMITTED' | 'COMPLETED', now: Date): Promise<PayoutBatchRecord> {
+    const out = await this.d.store.writePayoutChanges({ batch: { batchId, expectStatus: ['APPROVED', 'SUBMITTED', 'PARTIAL_FAILED'], set: { status, updatedAt: now } } });
+    const current = await this.d.store.findPayoutBatch(batchId);
+    if (!current || (!out.ok && current.status !== 'COMPLETED')) throw stateConflict();
+    return current;
   }
 
   /** 포트원(콘솔 수기 실행): 실행 기록만 남기고 묶인 정산서를 SCHEDULED로 옮긴다(LCH-120 몫의 결과 반영은 F-07-7) */
   async #submitManual(b: PayoutBatchRecord, result: { status: 'SUBMITTED' | 'COMPLETED' | 'PENDING' }, boundStatements: readonly StatementRecord[], now: Date): Promise<PayoutBatchRecord> {
     const nextStatus = result.status === 'COMPLETED' ? 'COMPLETED' : 'SUBMITTED';
-    const next: PayoutBatchRecord = { ...b, status: nextStatus, updatedAt: now };
-    await this.d.store.savePayoutBatch(next);
+    const next = await this.#finishSubmit(b.batchId, nextStatus, now);
     const target: StatementStatus = nextStatus === 'COMPLETED' ? 'PAID' : 'SCHEDULED';
     for (const s of boundStatements) {
       if (s.status === target) continue;

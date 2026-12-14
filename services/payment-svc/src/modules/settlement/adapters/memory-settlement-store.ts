@@ -551,6 +551,13 @@ export class MemorySettlementStore implements SettlementStore {
       .sort((a, b) => b.payoutDate.localeCompare(a.payoutDate) || b.createdAt.getTime() - a.createdAt.getTime())
       .slice(0, filter.limit);
   }
+  async recordPortoneExecution(batchId: string, bulkPayoutId: string, at: Date): Promise<boolean> {
+    const b = this.batches.get(batchId);
+    if (!b || b.pg !== 'PORTONE' || (b.status !== 'APPROVED' && b.status !== 'SUBMITTED') || b.portoneBulkPayoutId !== null) return false;
+    this.batches.set(batchId, { ...b, portoneBulkPayoutId: bulkPayoutId, status: 'SUBMITTED', updatedAt: at });
+    return true;
+  }
+  /** 시험이 묶음을 원하는 모양으로 맞출 때만 쓴다. 조건 없는 덮어쓰기라 포트에는 없다 */
   async savePayoutBatch(record: PayoutBatchRecord) {
     this.batches.set(record.batchId, record);
   }

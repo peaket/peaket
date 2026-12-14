@@ -1084,28 +1084,13 @@ export class DrizzleSettlementStore implements SettlementStore {
     return rows.map(batchRecord);
   }
 
-  async savePayoutBatch(record: PayoutBatchRecord): Promise<void> {
-    await this.db.db
+  async recordPortoneExecution(batchId: string, bulkPayoutId: string, at: Date): Promise<boolean> {
+    const rows = await this.db.db
       .update(payoutBatch)
-      .set({
-        status: record.status,
-        approvalId: record.approvalId,
-        portoneBulkPayoutId: record.portoneBulkPayoutId,
-        pgBalanceKrw: record.pgBalanceKrw,
-        pgBalanceSource: record.pgBalanceSource,
-        pgBalanceObservedAt: record.pgBalanceObservedAt,
-        pgBalanceObservedBy: record.pgBalanceObservedBy,
-        pgBalanceLedgerKrw: record.pgBalanceLedgerKrw,
-        payoutDate: record.payoutDate,
-        payeeDigest: record.payeeDigest ?? null,
-        submitAttempts: record.submitAttempts,
-        nextSubmitAt: record.nextSubmitAt,
-        submitDeadlineAt: record.submitDeadlineAt,
-        lastSubmitError: record.lastSubmitError,
-        dateRetryUsed: record.dateRetryUsed,
-        updatedAt: record.updatedAt,
-      })
-      .where(eq(payoutBatch.id, record.batchId));
+      .set({ portoneBulkPayoutId: bulkPayoutId, status: 'SUBMITTED', updatedAt: at })
+      .where(and(eq(payoutBatch.id, batchId), eq(payoutBatch.pg, 'PORTONE'), inArray(payoutBatch.status, ['APPROVED', 'SUBMITTED']), isNull(payoutBatch.portoneBulkPayoutId)))
+      .returning({ id: payoutBatch.id });
+    return rows.length === 1;
   }
 
   async listConfirmed(pg: Pg, pgStore: PgStore, payoutDate: string): Promise<StatementRecord[]> {
