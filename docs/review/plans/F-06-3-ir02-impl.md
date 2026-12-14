@@ -822,6 +822,43 @@ RV-06의 근거는 §2.2 '시각은 부르는 쪽이 앱 시계 값으로 준다
 
 계획 담당이 코드로 확인한 실패: `payout-approvals.ts` `expireDue`의 PREPARED 갈래는 `expireBatch`가 던지면 `failed += 1; continue`이고, 다음 바퀴의 `listBatches({ status: ['PREPARED'] })`에는 `EXPIRED`가 된 묶음이 없다. U-01의 둘째 바퀴가 `{ expired: 0, failed: 0 }`·알림 0으로 실패해야 한다. 갈래 A의 발송 실패(U-08)와 저장 뒤 멈춤(U-13)도 지금은 다시 보내지 않는다.
 
+## 시험 이의
+
+구현 담당(2026-12-14). 시험 파일은 고치지 않았다. 아래 하나만 멈춰 둔다.
+
+- **경보 수를 세는 시험이 이 계획의 새 경보와 맞지 않는다**: `tools/ci/alert-check.test.mjs` 551~554줄 `F0410P ③ 전역 alert-check는 20파일·40묶음·140경보를 막지 않고 통과한다`. §2.6이 정한 `payout-expiry.yaml`(파일·묶음·경보 하나씩)과 이미 고정된 규칙 시험 `payout-expiry.test.yaml`이 더해져 실제 값은 21파일·41묶음·141경보·규칙 시험 15개다. 경보를 빼지 않고는 맞출 수 없다. 시험 담당이 제목·머리 주석·정규식의 수 넷을 바꾸면 된다(앞선 같은 일: `f27ccae15`). 그 전까지 이 시험 하나가 빨강이고 `tools-check`가 막힌다.
+
+## 시험 결과
+
+구현 담당(2026-12-14). 시험 고정 커밋 `fa8a01a54` 위의 구현이다. 통합 시험은 Docker 자리를 잡고 파일 하나씩 돌렸다(Windows, 실제 PostgreSQL 18).
+
+| 명령 | 결과 |
+| --- | --- |
+| `pnpm --filter @peaket/ops-svc exec vitest run --maxWorkers=8` | 276파일 2,324개 모두 통과(이 묶음의 새 단위 시험 147개 포함) |
+| `pnpm --filter @peaket/payment-svc exec vitest run --maxWorkers=8` | 106파일 3,784개 모두 통과. 기본 병렬(`pnpm test`)로는 세 번 모두 HTTP 앱을 처음 띄우는 시험 10~11개가 5초를 넘겼다. 정산 시험이고 단언 실패는 없다. 그 가운데 둘은 따로 돌리면 구현 앞뒤 모두 통과한다 |
+| 묶음의 통합 시험 | `settlement-release-race` 26, `payout-expiry-unknown` 31, `payout-expiry-lost-response` 5 모두 통과 |
+| payment-svc 통합(정산·지급) | `settlement-expiry` 13·`settlement` 27·`settlement-toss-payout` 10·`settlement-portone` 11·`settlement-flow` 15·`settlement-a1v` 3·`settlement-recalculation` 11·`settlement-toss-start` 2·`compensation-transfer` 11 모두 통과 |
+| ops-svc 통합(지급 승인·감사) | `payout-approval-expiry` 8·`payout-approval-shared` 12·`payout-approval` 4·`payout-approval-migration` 3·`approval-request` 11·`settlement-adjustment-approval` 7·`demo-two-person-approval` 2·`fraud-approval-roundtrip` 13·`audit-chain-mac` 11·`audit-public-anchor` 7·`audit-signing-authority` 4·`immutable-anchor` 3·`ops-command-audit` 15·`migrate-hooks` 7 모두 통과 |
+| `node --test deploy/platform/observability/test/payout-expiry.test.mjs`(promtool) | 5개 통과 |
+| 두 서비스 `typecheck`·`build`, `pnpm lint` | 오류 0 |
+| `contracts gen:check` / `api-client` 시험 / `gateway-routes.mjs --check` | 같음 / 123개 통과 / 같음 |
+| `migration-check.mjs check`와 그 시험 | 통과, 37개 통과 |
+| `alert-check.mjs`와 `alert-check.test.mjs`·`f0811-runbooks.test.mjs` | 검사 통과(21파일·41묶음·141경보). 시험은 23개 가운데 22개 통과, 1개 실패(위 '시험 이의') |
+| 그 밖의 저장소 검사 시험 열하나(`gateway-routes`·`service-openapi`·`observability-signals`·`f09-2-t3` 등)와 `tools/local/observability.test.mjs` | 194개 통과·1개 건너뜀, 13개 통과 |
+| `ledger.mjs --scope "J-T44, settlement:v5.0.0-2.3.3, settlement:v5.0.0-2.3.4, settlement:v5.0.0-16.5.3" --require` | 13항목 모두 자동 시험. 장부 파일 다시 쓰기는 다른 묶음의 것까지 섞여 기록 담당에게 남긴다 |
+| `check_all.py` | 오류 0 |
+
+**미실행**: CI. 새 조회의 실행 계획(EXPLAIN)은 재지 않았다. 원장은 만료된 묶음만 한 행이라 작고, `listByBatch`·`wasReleased`는 이미 있는 인덱스(`payout_batch_approval_batch_idx`)의 칸으로 찾는다.
+
+**계획과 다른 점**
+
+1. 정본 `docs/observability.md` §5 '경보 규칙 검사'의 허용 라벨에 `state`를 더했다(추천 적용). 없으면 `alert-check`가 §2.6의 `by (state)`를 막는다.
+2. openapi `CsCase.targetRef` 설명에 거절 건의 대상 꼴을 더했다(RV-10). 응답 모양은 그대로다.
+3. 실행 도중 묶음이 `COMPLETED`가 됐으면 그 묶음을 그대로 주되, 수기 갈래의 정산서 전이는 지금처럼 이어서 시도한다. 이미 `PAID`인 정산서는 전이 조건이 막는다.
+4. 원장의 `last_attempt_at`은 확인된 행을 다시 열 때도 바꾸고, 거절된 행을 다시 열면 `last_error`를 비운다(§2.3이 정하지 않은 곳).
+
+**남겨 둔 것(지금도 있는 구조)**: 포트원 플랫폼 실행은 지급 건을 적기 전에 결제사를 부른다(§2.8·§7). 트랜잭션이나 행 잠금 안의 호출은 아니다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -928,3 +965,4 @@ RV-06의 근거는 §2.2 '시각은 부르는 쪽이 앱 시계 값으로 준다
 | plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T16:56+09:00 | 2026-12-14T17:01+09:00 |
 | test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T17:04+09:00 | 2026-12-14T17:56+09:00 |
 | review | claude-ir02-impl-test-review | claude-opus-5-5 | 2026-12-14T18:02+09:00 | 2026-12-14T18:11+09:00 |
+| impl | claude-ir02-impl-impl | claude-opus-5-5 | 2026-12-14T18:13+09:00 | 2026-12-14T19:19+09:00 |
