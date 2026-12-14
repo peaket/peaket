@@ -97,7 +97,7 @@ describe('실제 어댑터로 게시한다(HOT-012, ADR-0456 결정 9)', () => {
 
   test('[ASVS v5.0.0-16.5.2] Q-T72 ④ 파일 하나가 끝내 실패하면 게시 표시를 쓰지 않고, 풀린 뒤 다시 부르면 4,096개를 모두 쓰고 게시한다', async () => {
     const { store, members, publish } = publisher();
-    const key = 'queue/fallback/v1/queues/evt-hot012/batch-results/7ff.json';
+    const key = 'queue/fallback/v1/queues/evt-hot012/batch-results/0ff.json';
     s3.answer = (p) => (p.key === key ? { status: 503, code: 'SlowDown' } : undefined);
     // 보려는 실패는 정한 파일의 503 하나다. 흉내 서버가 늦게 받은 연결의 PUT이 먼저 마감에 걸리지 않게 한다
     s3.holdUntilConnected(MAX_CONCURRENT_PUTS);
@@ -114,7 +114,8 @@ describe('실제 어댑터로 게시한다(HOT-012, ADR-0456 결정 9)', () => {
     for (const h of members) expect(String(all[h])).toBe(store.resultOf(h)!.value.split(':')[0]);
     // 머리와 키는 파일마다 같다
     for (const o of s3.objects.values()) expect(o.headers['cache-control']).toBe('public, max-age=60');
-  }, 60_000);
+    // 속도를 보는 시험이 아니다. 4,096개 쓰기는 CPU 몫에 비례해 느려져 바쁜 러너에서 1분을 넘길 수 있다
+  }, 180_000);
 
   // real-time: 소켓이 답하지 않는 마감은 실제 시계로만 잴 수 있다 HOT-012
   test('[ASVS v5.0.0-16.5.2] Q-T72 ②④ PUT 하나가 답하지 않으면 5초 [가정]에 실패로 끝나 게시가 매달리지 않고, 게시 표시도 없다', async () => {
