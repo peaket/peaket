@@ -1129,6 +1129,7 @@ export * from './portoneCheckoutCustomData';
 export * from './portoneCheckoutCustomer';
 export * from './preverifyResult';
 export * from './problem';
+export * from './problemDecidedStatus';
 export * from './problemEnded';
 export * from './problemFraudHold';
 export * from './problemFraudHoldState';
