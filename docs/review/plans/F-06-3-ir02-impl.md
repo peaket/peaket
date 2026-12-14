@@ -314,10 +314,12 @@ UPDATE payout_batch SET portone_bulk_payout_id = $ID, status = 'SUBMITTED', upda
 
 **거절(5)과 먼저 읽을 때 없던 묶음은 같은 길이다.** 묶음이 사라진 때가 요청 직전이든 겹친 순간이든 운영자의 처지가 같다. 그래서 지금 404인 '없는 묶음'도 409로 바꾼다.
 
-| 까닭 | 답 |
-| --- | --- |
-| 묶음이 없음, 또는 `APPROVED`·`SUBMITTED`가 아님 | 409 `payout-batch-not-approved` |
-| 다른 일괄 지급 ID가 이미 적혀 있음 | 409 `settlement-state-conflict` |
+거절의 종류는 위에서부터 처음 맞는 줄로 정한다. 다른 ID가 적혀 있으면 묶음이 `COMPLETED`·`PARTIAL_FAILED`여도 첫 줄이다. 이미 다른 번호로 지급됐다는 사실이 운영자에게 더 중요하다(감독 결정 2026-12-14). 남기는 건과 경보는 어느 줄이든 같다.
+
+| 차례 | 까닭 | 답 |
+| --- | --- | --- |
+| 1 | 묶음이 있고 다른 일괄 지급 ID가 이미 적혀 있음(상태와 상관없이) | 409 `settlement-state-conflict` |
+| 2 | 묶음이 없음, 또는 적힌 ID가 없고 상태가 `APPROVED`·`SUBMITTED`가 아님 | 409 `payout-batch-not-approved` |
 
 - **안내 글(오류 제목)**: '실행을 기록하지 못했습니다. 콘솔에서 이미 지급했다면 다시 지급하지 말고 CS 처리함의 포트원 원장 불일치 건을 확인해 주세요'. ops는 payment 4xx의 글을 그대로 전한다.
 - **남기는 것**: `settlement_case_request` `PORTONE_LEDGER_MISMATCH`(대상 = 묶음 ID)와 `settlement_alert_request` SEV2 `settlement_portone_withdrawal_unmatched`(대상 = 묶음 ID)를 한 트랜잭션에 넣는다(`writePayoutChanges`의 `caseRequests`·`alertRequests`). 사건 키는 둘 다 `portone-execution-refused:{묶음 ID}:{일괄 지급 ID}`라 되풀이해도 하나다. 쓰지 못하면 409가 아니라 5xx로 답해 다시 부르게 한다. 종류가 모두 지금 있는 것이라 마이그레이션과 ops 변경이 없고, 정산 일꾼이 30분마다 ops로 보낸다.
@@ -456,13 +458,14 @@ L-05의 반대 차례(승인이 먼저)는 `APPROVED`도 풀 수 있다는 지�
 
 ### 4.4c 포트원 실행 기록(§2.10)
 
-이름은 `F-06-3 IR-02 J-T44 ⑩ …` 꼴이다. U-40~U-44는 `services/payment-svc/test/settlement-portone-record.test.ts`(새, 실제 `Settlements`와 메모리 저장소), U-45는 `services/ops-svc/test/payout-portone-record-refused.test.ts`(새, 실제 `HttpPayoutPaymentClient`와 로컬 HTTP 서버), L-10~L-12는 `settlement-release-race.int.test.ts`에 더한다.
+이름은 `F-06-3 IR-02 J-T44 ⑩ …` 꼴이다. U-40~U-44와 U-46은 `services/payment-svc/test/settlement-portone-record.test.ts`(새, 실제 `Settlements`와 메모리 저장소), U-45는 `services/ops-svc/test/payout-portone-record-refused.test.ts`(새, 실제 `HttpPayoutPaymentClient`와 로컬 HTTP 서버), L-10~L-12는 `settlement-release-race.int.test.ts`에 더한다.
 
 | 번호 | 시험 | 단언 |
 | --- | --- | --- |
 | U-40 | 기록할 수 없는 묶음은 409이고 건과 경보를 하나씩 남긴다(표 시험) | 묶음 없음, `PREPARED`, `PENDING_APPROVAL`, `EXPIRED`, `COMPLETED`, `PARTIAL_FAILED`: 409 `payout-batch-not-approved`, 안내 글에 'CS 처리함'과 '다시 지급하지'가 있음, 묶음 그대로. CS 건 1(`PORTONE_LEDGER_MISMATCH`, 대상 = 묶음 ID, 사건 키, 본문 글에 묶음 ID·일괄 지급 ID·까닭), 경보 1(SEV2, 같은 사건 키). 같은 요청을 되풀이해도 409이고 각각 1, 다른 일괄 지급 ID면 각각 2 |
 | U-41 | 같은 일괄 지급 ID를 되풀이하면 처음 답을 준다 | `SUBMITTED`·`COMPLETED`·`PARTIAL_FAILED` 모두 200, 묶음이 한 칸도 바뀌지 않음(`updatedAt`·상태 포함), 건·경보 0. 앞뒤 빈칸만 다른 ID도 같다 |
 | U-42 | 다른 일괄 지급 ID로 덮지 않는다 | 409 `settlement-state-conflict`, 저장된 ID 그대로, 건 1·경보 1이고 본문 글에 두 ID가 있음 |
+| U-46 | 다른 일괄 지급 ID가 적힌 채 끝난 묶음도 다른 ID로 답한다(표 시험) | `COMPLETED`·`PARTIAL_FAILED`에 `bulk-first`가 적혀 있을 때 `bulk-second`를 적으면 409 `settlement-state-conflict`(`payout-batch-not-approved`가 아님). 묶음 그대로(상태·ID·`updatedAt`), 건 1·경보 1이고 본문 글에 두 ID가 있음. 되풀이해도 각각 1 |
 | U-43 | 실행하는 도중에 적힌 일괄 지급 ID가 지워지지 않는다(표 시험) | ⓐ 포트원 수기 어댑터의 `submit` 안에서 ⓑ 플랫폼 전송의 `createManualTransfer` 안에서 `recordPortoneExecution`을 부른다. `executeBatch`가 끝난 뒤 묶음은 `SUBMITTED`이고 ID가 남으며 답에도 그 ID가 있다 ⓒ `submit` 안에서 묶음이 `COMPLETED`가 되면 `COMPLETED` 그대로 |
 | U-44 | 입력 오류와 포트원이 아닌 묶음은 건을 남기지 않는다 | 빈칸과 201자는 422 `invalid-query`, 200자는 받음. 토스 묶음은 409 `payout-batch-not-portone`. 모두 건·경보 0 |
 | U-45 | payment가 거절하면 ops는 실행 감사를 남기지 않고 안내 글을 그대로 전한다 | 409의 종류와 글이 그대로, 감사 `PAYOUT_PORTONE_EXECUTION` 0. 기준 트리에서 통과해도 된다 |
@@ -518,6 +521,7 @@ L-05의 반대 차례(승인이 먼저)는 `APPROVED`도 풀 수 있다는 지�
 | 실행 기록을 조건 없이 저장한다(지금 코드) | U-41, U-42, L-10~L-12 |
 | 409만 주고 건이나 경보를 남기지 않는다, 먼저 읽을 때 없던 묶음은 404로 끝낸다 | U-40, L-10 |
 | 갱신이 0행인데 성공으로 답한다 | L-10, L-12 |
+| 적힌 ID보다 상태를 먼저 본다 | U-46 |
 | 되풀이마다 건·경보를 새로 연다, 성공이나 입력 오류에도 연다 | U-40 / U-41, U-44 |
 | 같은 ID의 되풀이가 `COMPLETED`를 `SUBMITTED`로 되돌린다 | U-41 |
 | 실행 끝의 묶음 쓰기가 먼저 읽은 행을 통째로 저장한다(지금 코드) | U-43 |
@@ -784,7 +788,7 @@ RV-06의 근거는 §2.2 '시각은 부르는 쪽이 앱 시계 값으로 준다
 | 0행인데 성공 / 흔적 없는 409 | 7 / 7 | L-10 L-12 |
 
 
-**정하지 않은 곳**: 다른 일괄 지급 ID가 적힌 채 `COMPLETED`·`PARTIAL_FAILED`인 묶음의 409 종류는 §2.10의 표 두 줄에 모두 맞는다. 어느 쪽이든 덮지 않고 흔적이 남으므로 시험하지 않았다.
+**정하지 않은 곳**: 다른 일괄 지급 ID가 적힌 채 `COMPLETED`·`PARTIAL_FAILED`인 묶음의 409 종류는 §2.10의 표 두 줄에 모두 맞는다. 어느 쪽이든 덮지 않고 흔적이 남으므로 시험하지 않았다. → 계획 담당 답: '다른 ID'가 먼저다(§2.10 표의 차례, U-46).
 
 **미실행**: 없다. CI 실행은 아직이다.
 
@@ -841,3 +845,4 @@ RV-06의 근거는 §2.2 '시각은 부르는 쪽이 앱 시계 값으로 준다
 | review | claude-ir02-impl-test-review | claude-opus-5-5 | 2026-12-14T14:53+09:00 | 2026-12-14T15:03+09:00 |
 | plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T15:12+09:00 | 2026-12-14T15:17+09:00 |
 | test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T15:22+09:00 | 2026-12-14T16:40+09:00 |
+| plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T16:44+09:00 | 2026-12-14T16:47+09:00 |
