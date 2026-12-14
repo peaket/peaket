@@ -3,7 +3,10 @@
 // viewer는 메뉴에서 숨기고(들어와도 안내), CS는 읽기만 한다. 승인은 SCR-046(다음 묶음)에서 한다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
-import type { SellerChangeSummary, SellerRejectionCategory } from '@peaket/api-client/model';
+import { FieldError } from '@peaket/ds/Field';
+import { Select } from '@peaket/ds/Select';
+import { TextArea } from '@peaket/ds/TextArea';
+import type { SellerChangeDecisionResult, SellerChangeSummary, SellerRejectionCategory } from '@peaket/api-client/model';
 import { useChosenRole } from '@/features/preview-host';
 import { NoAccess } from '@/features/screen-access';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
@@ -15,14 +18,24 @@ import {
   beginSellerReview,
   canDecideSellerChange,
   decisionLabel,
+  editSellerReview,
   reviewTargets,
   sellerChangeRows,
   sellerDecisionBody,
+  sellerFieldErrorsOf,
   sellerReviewProblemMessage,
+  storedDecisionNotice,
+  storedDecisionOf,
   switchSellerReview,
   validateSellerDecision,
+  type SellerDecisionErrors,
   type SellerReviewDraft,
 } from '../model/seller-review';
+
+interface Notice {
+  tone: 'ok' | 'bad';
+  text: string;
+}
 
 interface PromoterSummary {
   promoterId: string;
@@ -82,7 +95,7 @@ export function ConnectedPage() {
   const [tab, setTab] = useState<Tab>('contract');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState('');
   const [createRate, setCreateRate] = useState('10');
@@ -99,6 +112,17 @@ export function ConnectedPage() {
   const reviewReason = review.reason;
   const reviewBusy = review.busy;
   const reviewError = review.error;
+  const reviewFieldErrors = review.fieldErrors;
+  const reviewCategoryRef = useRef<HTMLSelectElement>(null);
+  const reviewReasonRef = useRef<HTMLTextAreaElement>(null);
+  // 오류를 그린 뒤 첫 오류 칸으로 초점을 옮긴다(d2 §3.1). 칸을 고쳐 오류가 줄 때는 옮기지 않는다.
+  const focusReviewError = useRef(false);
+  useEffect(() => {
+    if (!focusReviewError.current) return;
+    focusReviewError.current = false;
+    if (reviewFieldErrors.category) reviewCategoryRef.current?.focus();
+    else if (reviewFieldErrors.reason) reviewReasonRef.current?.focus();
+  }, [reviewFieldErrors]);
   // 비동기 응답이 돌아왔을 때 아직 같은 파트너를 보고 있는지 센다(다른 파트너 상세를 덮지 않는다).
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
@@ -218,6 +242,26 @@ export function ConnectedPage() {
     }
   };
 
+  const showReviewErrors = (fieldErrors: SellerDecisionErrors) => {
+    focusReviewError.current = true;
+    setReview((prev) => (prev.promoterId === selectedId ? { ...prev, error: null, fieldErrors } : prev));
+  };
+
+  /** 결정이 저장된 뒤: 먼저 알리고 검토 칸을 닫은 다음 상세를 다시 읽는다. */
+  const closeSellerReview = async (result: Notice) => {
+    setNotice(result);
+    setReview(EMPTY_SELLER_REVIEW);
+    if (!selectedId) return;
+    try {
+      const { getOpsPromoter } = await import('@peaket/api-client/endpoints/ops');
+      const fresh = await getOpsPromoter(selectedId);
+      if (selectedRef.current !== selectedId) return;
+      setDetailState(fresh.data as unknown as PromoterDetail);
+    } catch {
+      // 결정은 이미 저장됐다. 다시 읽기의 실패로 위의 알림을 덮지 않고 앞 상세를 남긴다.
+    }
+  };
+
   const decideSellerRequest = async () => {
     const requestId = detail?.pendingSellerChange?.requestId ?? null;
     if (!selectedId || !requestId || !reviewDecision) return;
@@ -227,24 +271,28 @@ export function ConnectedPage() {
       return;
     }
     const invalid = validateSellerDecision(reviewDecision, reviewReason, reviewCategory);
-    if (invalid) {
-      setReview((prev) => ({ ...prev, error: invalid }));
+    if (Object.keys(invalid).length > 0) {
+      showReviewErrors(invalid);
       return;
     }
-    setReview((prev) => ({ ...prev, busy: true, error: null }));
+    const sent = sellerDecisionBody(reviewDecision, reviewReason, reviewCategory);
+    setReview((prev) => ({ ...prev, busy: true, error: null, fieldErrors: {} }));
     try {
-      const [{ createOpsPromoterSellerProfileChangeDecision, getOpsPromoter }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      await createOpsPromoterSellerProfileChangeDecision(selectedId, requestId, sellerDecisionBody(reviewDecision, reviewReason, reviewCategory));
+      const { createOpsPromoterSellerProfileChangeDecision } = await import('@peaket/api-client/endpoints/ops');
+      const saved = (await createOpsPromoterSellerProfileChangeDecision(selectedId, requestId, sent)).data as SellerChangeDecisionResult;
       // 응답을 기다리는 사이 다른 파트너를 골랐으면 그 화면의 상세·검토를 덮지 않는다.
       if (selectedRef.current !== selectedId) return;
-      setNotice({ tone: 'ok', text: `판매자 정보 변경 요청을 ${decisionLabel(reviewDecision)}했습니다.` });
-      setReview(EMPTY_SELLER_REVIEW);
-      const fresh = await getOpsPromoter(selectedId);
-      if (selectedRef.current !== selectedId) return;
-      setDetailState(fresh.data as unknown as PromoterDetail);
+      // 다른 사람이 먼저 같은 상태로 결정했으면 서버는 200과 처음 저장한 값을 준다(J-T45 ③).
+      const earlier = storedDecisionNotice(sent, { status: saved.status ?? sent.decision, reasonCategory: saved.reasonCategory, reason: saved.reason });
+      await closeSellerReview(earlier ? { tone: 'bad', text: earlier } : { tone: 'ok', text: `판매자 정보 변경 요청을 ${decisionLabel(reviewDecision)}했습니다.` });
     } catch (e) {
       if (selectedRef.current !== selectedId) return;
-      setReview((prev) => (prev.promoterId === selectedId ? { ...prev, error: sellerReviewProblemMessage(e) } : prev));
+      const stored = storedDecisionOf(e, sent);
+      const earlier = stored ? storedDecisionNotice(sent, stored) : null;
+      const fieldErrors = sellerFieldErrorsOf(e);
+      if (earlier) await closeSellerReview({ tone: 'bad', text: earlier });
+      else if (Object.keys(fieldErrors).length > 0) showReviewErrors(fieldErrors);
+      else setReview((prev) => (prev.promoterId === selectedId ? { ...prev, error: sellerReviewProblemMessage(e) } : prev));
     } finally {
       if (selectedRef.current === selectedId) setReview((prev) => (prev.busy ? { ...prev, busy: false } : prev));
     }
@@ -539,34 +587,35 @@ export function ConnectedPage() {
                             <section className="card-flat col" style={{ gap: 10, padding: 14 }} aria-labelledby="h-seller-review-reason">
                               <h4 className="t-sm fw-b" id="h-seller-review-reason">{decisionLabel(reviewDecision)} 사유</h4>
                               {reviewDecision === 'REJECTED' ? (
-                                <label className="field">
-                                  <span className="label">사유 범주(파트너에게 보입니다)</span>
-                                  <select
-                                    className="input"
-                                    value={reviewCategory ?? ''}
-                                    onChange={(e) => {
-                                      const category = (e.target.value || null) as SellerRejectionCategory | null;
-                                      setReview((prev) => ({ ...prev, category, error: null }));
-                                    }}
-                                  >
-                                    <option value="">사유 범주를 고르세요</option>
-                                    {SELLER_REJECTION_OPTIONS.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
-                                  </select>
-                                </label>
-                              ) : null}
-                              <label className="field">
-                                <span className="label">내부 사유(파트너에게 보이지 않습니다)</span>
-                                <textarea
-                                  className="input"
-                                  rows={3}
-                                  maxLength={500}
-                                  aria-describedby="seller-review-reason-hint"
-                                  value={reviewReason}
-                                  onChange={(e) => setReview((prev) => ({ ...prev, reason: e.target.value, error: null }))}
+                                <Select
+                                  id="seller-review-category"
+                                  ref={reviewCategoryRef}
+                                  label="사유 범주(파트너에게 보입니다)"
+                                  placeholder="사유 범주를 고르세요"
+                                  options={SELLER_REJECTION_OPTIONS.map((o) => ({ value: o.code, label: o.label }))}
+                                  value={reviewCategory ?? ''}
+                                  error={reviewFieldErrors.category}
+                                  onChange={(e) => {
+                                    const category = e.target.value as SellerRejectionCategory;
+                                    setReview((prev) => editSellerReview(prev, { category }));
+                                  }}
                                 />
-                              </label>
-                              <p className="hint" id="seller-review-reason-hint">1~500자로 적습니다. 승인과 반려 모두 필요합니다.</p>
-                              {reviewError ? <p className="t-sm" role="alert">{reviewError}</p> : null}
+                              ) : null}
+                              <TextArea
+                                id="seller-review-reason"
+                                ref={reviewReasonRef}
+                                label="내부 사유(파트너에게 보이지 않습니다)"
+                                hint="1~500자로 적습니다. 승인과 반려 모두 필요합니다."
+                                rows={3}
+                                maxLength={500}
+                                value={reviewReason}
+                                error={reviewFieldErrors.reason}
+                                onChange={(e) => {
+                                  const reason = e.target.value;
+                                  setReview((prev) => editSellerReview(prev, { reason }));
+                                }}
+                              />
+                              {reviewError ? <div role="alert"><FieldError>{reviewError}</FieldError></div> : null}
                               <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
                                 <button className="btn btn-outline" type="button" disabled={reviewBusy} onClick={() => setReview(EMPTY_SELLER_REVIEW)}>
                                   취소
