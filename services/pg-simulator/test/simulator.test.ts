@@ -1,5 +1,5 @@
 // PG 시뮬레이터 시험(docs/features/payment.md §2.1 'PG사별 기술 명세 대조'·'기본 승인 지연', ADR-0029 결정 6, openspec 변경 add-invariant-checker-and-pg-simulator).
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIRM_LATENCY, buildSimulatorApp, latencySampler, loadSimulatorConfig, seededRandom, type SimulatorApp } from '../src/index.js';
 
 const KEY = 'sim_sk_test_0123456789abcdef';
@@ -23,6 +23,8 @@ function gatedSleep() {
       calls.push(ms);
       return new Promise<void>((r) => waiting.push(r));
     },
+    /** n번째 기다림이 시작될 때까지. 실제 시간으로 짐작하면 바쁜 러너에서 차례가 뒤집힌다 */
+    reached: (n: number) => vi.waitFor(() => expect(calls).toHaveLength(n), 5_000),
     releaseAll: () => waiting.splice(0).forEach((r) => r()),
   };
 }
@@ -186,7 +188,7 @@ describe('승인 규칙(payment §2.1)', () => {
     const key = await s.authenticate();
     await s.call('PUT', '/sim/latency', { kind: 'fixed', ms: 250 });
     const first = s.confirm(key);
-    await new Promise((r) => setTimeout(r, 20));
+    await g.reached(1);
     const same = await s.confirm(key);
     expect(same.status).toBe(409);
     expect(same.body).toMatchObject({ code: 'IDEMPOTENT_REQUEST_PROCESSING' });
@@ -200,11 +202,16 @@ describe('승인 규칙(payment §2.1)', () => {
   });
 
   it('같은 주문의 두 결제를 동시에 승인해도 승인은 하나이고 다른 하나는 DUPLICATED_ORDER_ID다(새 맥락 리뷰 1)', async () => {
-    const s = make({ sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
+    const g = gatedSleep();
+    const s = make({ sleep: g.sleep });
     const a = await s.authenticate();
     const b = await s.authenticate();
     await s.call('PUT', '/sim/latency', { kind: 'fixed', ms: 30 });
-    const rs = await Promise.all([s.confirm(a, ORDER, 10_000, 'confirm-a'), s.confirm(b, ORDER, 10_000, 'confirm-b')]);
+    const both = Promise.all([s.confirm(a, ORDER, 10_000, 'confirm-a'), s.confirm(b, ORDER, 10_000, 'confirm-b')]);
+    // 둘 다 승인 전 확인을 지나 기다리는 때에 함께 푼다
+    await g.reached(2);
+    g.releaseAll();
+    const rs = await both;
     expect(rs.map((r) => r.status).sort()).toEqual([200, 400]);
     expect(rs.find((r) => r.status === 400)!.body).toMatchObject({ code: 'DUPLICATED_ORDER_ID' });
     expect((await s.ledger()).length).toBe(1);
@@ -266,13 +273,16 @@ describe('취소(payment §2.1 결제 취소 API)', () => {
   });
 
   it('금액을 생략한 전액 취소는 기다린 뒤의 남은 금액을 취소한다(새 맥락 리뷰 4)', async () => {
-    const s = make({ sleep: (ms) => new Promise((r) => setTimeout(r, ms)) });
+    const g = gatedSleep();
+    // 지연을 넣은 전액 취소만 문에서 기다린다(승인과 부분 취소의 기다림은 0이다)
+    const s = make({ sleep: (ms) => (ms > 0 ? g.sleep(ms) : Promise.resolve()) });
     const key = await s.authenticate();
     await s.confirm(key);
     await s.fault({ op: 'cancel', kind: 'delay', ms: 40, times: 1 });
     const full = s.cancel(key, { cancelReason: '회차 취소' }, 'cancel-full');
-    await new Promise((r) => setTimeout(r, 10));
+    await g.reached(1);
     expect((await s.cancel(key, { cancelReason: '고객 요청', cancelAmount: 3_000 }, 'cancel-part')).body).toMatchObject({ status: 'PARTIAL_CANCELED', balanceAmount: 7_000 });
+    g.releaseAll();
     const r = await full;
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ status: 'CANCELED', balanceAmount: 0 });
