@@ -111,10 +111,11 @@ test('ST-T22 교차 거절 — inv_ingest는 분석 표에 쓰지 못한다', as
   }).toEqual(before);
   expect(await admin.rows(`SELECT name FROM system.tables WHERE database = 'bronze' AND name = 'st_t22_x'`)).toEqual([]);
 
-  // 짝 통과: 같은 계정은 자기 몫(inv)에 넣을 수 있고, 분석 쪽 쓰기 계정은 자기 표에 넣을 수 있다
+  // 짝 통과: 같은 계정은 자기 몫(inv)에 넣을 수 있고, 분석 쪽 쓰기 계정은 자기 표에 넣을 수 있다.
+  // 적재 시각은 실제 시각이다. 고정 날짜면 30일 TTL이 지난 뒤 병합이 방금 넣은 행을 지운다
   await ingest.exec(
     `INSERT INTO inv.inv_ingest_progress (topic, partition, offset, ingested_at) SETTINGS date_time_input_format = 'best_effort' FORMAT JSONEachRow\n` +
-      `${JSON.stringify({ topic: 'st-t22', partition: 0, offset: '1', ingested_at: '2026-12-01T09:00:00.000Z' })}\n`,
+      `${JSON.stringify({ topic: 'st-t22', partition: 0, offset: '1', ingested_at: new Date().toISOString() })}\n`,
   );
   expect(await count(admin, `inv.inv_ingest_progress WHERE topic = 'st-t22'`)).toBe(1);
   await as('bronze_writer').exec(`INSERT INTO bronze.brz_order_event (event_id) VALUES ('ok')`);
