@@ -1,5 +1,6 @@
 // F-07-9 T1(남은 T2): 판매자 정보 변경 요청의 운영자 검토 HTTP 경로.
 // SCR-065 판매자 정보 탭이 읽는 OpsPromoterDetail.pendingSellerChange와 결정 경로를 메모리 저장소로 본다.
+// J-T45 ①③(F-07-9-partner-result, ADR-0460): 반려 사유 범주의 422·400과 처음 저장한 범주, 감사 본문 여섯 칸.
 // 경계: 7항목 반영·반려 무변경·같은 결정 멱등·다른 결정 409·역할 403·없는 요청/다른 파트너 404·사유 422·감사 로그·계좌 미노출.
 import 'reflect-metadata';
 import { createService, fakeClock, ProblemError } from '@peaket/platform';
@@ -8,6 +9,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
 import type { OpsApprovalClient } from '../src/modules/catalog/index.js';
+import type { SellerChangeAuditSink } from '../src/modules/catalog/domain/promoter-ports.js';
+import type { SellerChangeAuditRecord } from '../src/modules/catalog/domain/seller-change-audit.js';
 import { FakeIdentity, logSinkUnit, NOW_MS } from './support.js';
 import { RecordingPayoutRegistration } from './payout-registration-double.js';
 
@@ -17,7 +20,17 @@ class NoApprovals implements OpsApprovalClient {
   }
 }
 
+/** ops 감사 받기의 짝 대역: 늘 받고(202 accepted:true) 본문만 남긴다. 거절·무응답은 seller-change-audit.http.test.ts가 본다 */
+class RecordingAuditSink implements SellerChangeAuditSink {
+  readonly records: SellerChangeAuditRecord[] = [];
+  async send(record: SellerChangeAuditRecord): Promise<void> {
+    this.records.push(structuredClone(record));
+  }
+}
+
 const identity = new FakeIdentity();
+const audit = new RecordingAuditSink();
+const clock = fakeClock({ now: NOW_MS });
 const repo = new MemoryCatalogRepository();
 const logs = logSinkUnit();
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -25,9 +38,9 @@ let svc: Awaited<ReturnType<typeof createService>>;
 beforeAll(async () => {
   svc = await createService({
     name: 'core-svc-seller-review',
-    module: AppModule.register({ memory: true, catalog: repo, opsApprovals: new NoApprovals(), payoutRegistration: new RecordingPayoutRegistration() }),
+    module: AppModule.register({ memory: true, catalog: repo, opsApprovals: new NoApprovals(), payoutRegistration: new RecordingPayoutRegistration(), sellerChangeAuditSink: audit }),
     env: { PEAKET_ENV: 'ci' },
-    clock: fakeClock({ now: NOW_MS }),
+    clock,
     logDestination: logs.stream,
     adminAuthz: identity,
   });
@@ -40,6 +53,7 @@ beforeEach(() => {
   repo.promoterContracts.clear();
   repo.sellerChanges.clear();
   repo.sellerNames.clear();
+  audit.records.length = 0;
 });
 
 const json = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, unknown>;
@@ -161,9 +175,9 @@ describe('F-07-9 T1-02 승인은 7항목을 반영하고 반려는 바꾸지 않
   test('F-07-9 T1-03_REJECTED는_값을_바꾸지_않고_사유를_남긴다', async () => {
     const promoterId = await createPromoter();
     const requested = await requestChange(promoterId, changeBody({ changes: [{ field: 'phone', newValue: '02-9999-0000' }] }));
-    const r = await decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '사업자등록증이 확인되지 않았습니다' });
+    const r = await decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '사업자등록증이 확인되지 않았습니다', reasonCategory: 'EVIDENCE_MISSING' });
     expect(r.statusCode).toBe(200);
-    expect(json(r)).toMatchObject({ status: 'REJECTED', fields: [], reason: '사업자등록증이 확인되지 않았습니다' });
+    expect(json(r)).toMatchObject({ status: 'REJECTED', fields: [], reason: '사업자등록증이 확인되지 않았습니다', reasonCategory: 'EVIDENCE_MISSING' });
     const after = await detail(promoterId);
     expect(json(after).seller).toMatchObject({ phone: '02-0000-0001' });
     expect(json(after).pendingSellerChange).toBeNull();
@@ -254,5 +268,95 @@ describe('F-07-9 T1-06 감사 로그와 민감정보', () => {
     expect(JSON.stringify(line)).not.toMatch(/accountNumber|account_number|계좌번호/);
     expect(JSON.stringify(json(r))).not.toMatch(/accountNumber|account_number|계좌번호/);
     expect(JSON.stringify(await detail(promoterId).then(json))).not.toMatch(/accountNumber|account_number|계좌번호/);
+  });
+});
+
+// ---- 반려 사유 범주(F-07-9-partner-result, settlement §13 J-T45 ①③, ADR-0460) ----
+
+/** settlement §6 표의 다섯 코드 */
+const CATEGORIES = ['EVIDENCE_MISSING', 'EVIDENCE_MISMATCH', 'REGISTRY_MISMATCH', 'DIFFERENT_BUSINESS', 'OTHER'];
+
+describe('J-T45 ① 반려의 사유 범주(HTTP)', () => {
+  test.each([
+    ['범주 없는 반려', { decision: 'REJECTED', reason: '반려' }, 422],
+    ['범주를 붙인 승인', { decision: 'APPLIED', reason: '승인', reasonCategory: 'OTHER' }, 422],
+    ['목록 밖 범주', { decision: 'REJECTED', reason: '반려', reasonCategory: 'FRAUD' }, 400],
+    ['소문자 범주', { decision: 'REJECTED', reason: '반려', reasonCategory: 'other' }, 400],
+    ['빈 글자 범주', { decision: 'REJECTED', reason: '반려', reasonCategory: '' }, 400],
+    ['범주 여러 개', { decision: 'REJECTED', reason: '반려', reasonCategory: ['OTHER'] }, 400],
+  ])('J-T45 ① 잘못된 결정(%s)은 거절되고 요청은 검토 중 그대로이며 감사 기록과 결정 로그가 없다 [ASVS v5.0.0-2.2.1]', async (_name, bodyOf, status) => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId);
+    const logged = auditLines().length;
+
+    const r = await decide(promoterId, requested.requestId, bodyOf);
+    expect(r.statusCode).toBe(status);
+    if (status === 422) expect(json(r)).toMatchObject({ status: 422, type: 'https://peaket.example/problems/seller-change-category-invalid' });
+
+    const after = json(await detail(promoterId));
+    expect(after.pendingSellerChange).toMatchObject({ requestId: requested.requestId, status: 'IN_REVIEW' });
+    expect(after.seller).toMatchObject({ legalName: '(주)피켓공연', representative: '김대표' });
+    expect(audit.records).toEqual([]);
+    expect(auditLines()).toHaveLength(logged);
+    // 거절된 뒤에도 바른 범주로 결정할 수 있다
+    expect((await decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '반려', reasonCategory: 'OTHER' })).statusCode).toBe(200);
+  });
+
+  test.each(CATEGORIES)('J-T45 ① 범주 %s로 반려하면 응답·결정 로그·파트너 조회에 그 범주가 남고 감사 본문은 여섯 칸 그대로다', async (reasonCategory) => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId);
+    const r = await decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '확인이 되지 않습니다', reasonCategory });
+    expect(r.statusCode).toBe(200);
+    expect(json(r)).toMatchObject({ requestId: requested.requestId, status: 'REJECTED', reason: '확인이 되지 않습니다', reasonCategory, fields: [] });
+    expect(auditLines().at(-1)).toMatchObject({ requestId: requested.requestId, decision: 'REJECTED', reasonCategory });
+    expect(json(await partnerProfile(promoterId)).lastDecision).toMatchObject({ requestId: requested.requestId, status: 'REJECTED', reasonCategory });
+
+    // ops 감사 본문의 칸은 그대로다(ADR-0460 결정 6, J-T43 ②). 범주는 싣지 않는다
+    expect(audit.records).toHaveLength(1);
+    expect(Object.keys(audit.records[0]!.payload).sort()).toEqual(['actorAccountId', 'decision', 'fields', 'identityReviewRequired', 'promoterId', 'reasonSha256']);
+    expect(JSON.stringify(audit.records[0])).not.toContain(reasonCategory);
+  });
+
+  test('J-T45 ① 승인 응답과 결정 로그의 범주는 null이다', async () => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId);
+    const r = await decide(promoterId, requested.requestId, { decision: 'APPLIED', reason: '서류와 대조했습니다' });
+    expect(r.statusCode).toBe(200);
+    expect(json(r)).toHaveProperty('reasonCategory', null);
+    expect(auditLines().at(-1)).toMatchObject({ requestId: requested.requestId, decision: 'APPLIED', reasonCategory: null });
+  });
+});
+
+describe('J-T45 ③ 같은 반려를 다시 보내거나 두 반려가 겹친다(HTTP)', () => {
+  test('J-T45 ③ 다른 범주로 다시 반려해도 처음 저장한 범주·시각·글을 답하고 파트너가 보는 값도 그대로다', async () => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId);
+    const first = await decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '처음 글', reasonCategory: 'EVIDENCE_MISMATCH' });
+    expect(first.statusCode).toBe(200);
+    clock.advance(60_000);
+
+    const again = await decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '다른 글', reasonCategory: 'OTHER' }, 'commander');
+    expect(again.statusCode).toBe(200);
+    expect(json(again)).toMatchObject({ status: 'REJECTED', decidedAt: json(first).decidedAt, reason: '처음 글', reasonCategory: 'EVIDENCE_MISMATCH' });
+    // 이전 판 콘솔이 범주 없이 다시 보낸 같은 반려도 200이다
+    const old = await decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '다른 글' });
+    expect(old.statusCode).toBe(200);
+    expect(json(old)).toMatchObject({ decidedAt: json(first).decidedAt, reasonCategory: 'EVIDENCE_MISMATCH' });
+    expect(json(await partnerProfile(promoterId)).lastDecision).toMatchObject({ requestId: requested.requestId, decidedAt: json(first).decidedAt, reasonCategory: 'EVIDENCE_MISMATCH' });
+    expect(audit.records).toHaveLength(1);
+  });
+
+  test('J-T45 ③ 서로 다른 범주의 반려 둘을 함께 보내면 범주는 하나만 남고 두 응답이 같다', async () => {
+    const promoterId = await createPromoter();
+    const requested = await requestChange(promoterId);
+    const [a, b] = await Promise.all([
+      decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '글 하나', reasonCategory: 'EVIDENCE_MISSING' }),
+      decide(promoterId, requested.requestId, { decision: 'REJECTED', reason: '글 둘', reasonCategory: 'REGISTRY_MISMATCH' }),
+    ]);
+    expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+    const kept = (json(await partnerProfile(promoterId)).lastDecision as { reasonCategory: string }).reasonCategory;
+    expect(['EVIDENCE_MISSING', 'REGISTRY_MISMATCH']).toContain(kept);
+    expect([json(a).reasonCategory, json(b).reasonCategory]).toEqual([kept, kept]);
+    expect(json(a).decidedAt).toBe(json(b).decidedAt);
   });
 });

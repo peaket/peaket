@@ -11,6 +11,9 @@ const written = () => ({
   error: '사유를 적어 주세요.',
 });
 
+/** 같은 상태에 반려 사유 범주까지 고른 초안 */
+const chosen = () => ({ ...beginSellerReview('promoter-a', 'request-a', 'REJECTED'), category: 'OTHER', reason: '서류가 다릅니다.' });
+
 test('F-07-9 T2-12_A에서_B로_파트너를_바꾸면_검토_결정·사유·오류·요청_ID를_버린다', () => {
   const before = written();
   const after = switchSellerReview(before, 'promoter-b');
@@ -47,9 +50,19 @@ test('F-07-9 T2-12_이전_파트너의_요청_ID로는_새_파트너_결정을_�
 test('F-07-9 T2-12_승인·반려를_다시_누르면_이전_사유·오류를_지우고_지금_요청에_묶는다', () => {
   const before = written();
   const next = beginSellerReview('promoter-b', 'request-b', 'REJECTED');
-  assert.deepEqual(next, { promoterId: 'promoter-b', requestId: 'request-b', decision: 'REJECTED', reason: '', error: null, busy: false });
+  assert.deepEqual(next, { promoterId: 'promoter-b', requestId: 'request-b', decision: 'REJECTED', category: null, reason: '', error: null, busy: false });
   assert.notEqual(next.promoterId, before.promoterId);
   assert.notEqual(next.requestId, before.requestId);
   assert.equal(next.reason, '');
   assert.equal(next.error, null);
+});
+
+test('J-T45 ⑧ 빈 초안의 범주는 null이고, 파트너를 바꾸거나 다시 누르면 고른 범주를 버리며 같은 파트너면 지킨다', () => {
+  assert.equal(EMPTY_SELLER_REVIEW.category, null);
+  const before = chosen();
+  assert.equal(switchSellerReview(before, 'promoter-b').category, null);
+  assert.equal(switchSellerReview(before, null).category, null);
+  assert.equal(switchSellerReview(before, 'promoter-a').category, 'OTHER');
+  assert.equal(beginSellerReview('promoter-a', 'request-a', 'REJECTED').category, null);
+  assert.equal(beginSellerReview('promoter-a', 'request-a', 'APPLIED').category, null);
 });

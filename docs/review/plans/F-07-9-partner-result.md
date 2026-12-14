@@ -99,6 +99,15 @@ export function sellerChangeOutcome(row: { id: string; changes: unknown; status:
 
 **고쳐야 하는 지금 시험**(반려에 범주가 생겨 뜻이 바뀐다. 모두 시험 담당 몫): `seller-change-decision.test.ts` T2-05, `seller-review.http.test.ts` T1-03, `seller-change-audit.http.test.ts`의 검토 중 반려 셋(242·281·404줄), 통합 `f079-seller-change-audit`의 반려(140줄)·`f079-seller-profile-review` 193줄, `partner-home.http.test.ts`의 `ALLOWED_PROFILE`, 계약 시험의 본문 칸 목록, 콘솔 초안 비교(`seller-review-switch.test.mjs` 50줄). J-T43 ②의 감사 본문 여섯 칸 단언은 **바꾸지 않는다**.
 
+**시험 담당이 더 찾아 고친 지금 시험(2026-12-14)**: 통합 `partner-home.int.test.ts` S-T42 ④(응답 전체를 견줘 `lastDecision: null`이 있어야 한다), 관제 콘솔 `seller-review.test.mjs` T1-07 '사유'(`validateSellerDecision`·`sellerDecisionBody`의 인자가 바뀐다)와 `ui/wiring.test.mjs` T1-08(같은 호출의 글).
+
+**계획에 없어 시험이 고른 이름**(다르게 만들려면 '시험 이의'에 적는다):
+
+- `SELLER_REJECTION_OPTIONS`의 칸은 `{ code, label }`이고 차례는 settlement §6 표와 같다.
+- 관제 화면의 범주 칸은 `reviewDecision === 'REJECTED' ?` 안의 `<select>`이고 첫 줄이 `<option value="">`이다. 호출은 `validateSellerDecision(reviewDecision, reviewReason, …)`, `sellerDecisionBody(reviewDecision, reviewReason, …)` 꼴이다.
+- 범주를 고르지 않았을 때와 422 `seller-change-category-invalid`의 안내 글에는 '사유 범주'라는 말이 들어간다. 나머지 글은 정하지 않았다.
+- 마이그레이션 글 시험은 새 파일 `services/core-svc/test/seller-decision-category-migration.test.ts`에 두고, 번호가 아니라 `_seller_profile_decision_reason_category.sql`로 끝나는 이름으로 찾는다.
+
 Docker가 꺼진 자리에서는 통합 시험을 쓰기만 하고 돌리지 않는다. 돌리지 못한 것은 '실패 확인'·'시험 결과'에 그대로 적고 초안 PR CI에서 확인한다.
 
 ## 5. 실패 상황
@@ -134,7 +143,25 @@ Docker가 꺼진 자리에서는 통합 시험을 쓰기만 하고 돌리지 않
 
 ## 실패 확인
 
-시험 담당이 적는다.
+2026-12-14, 기준 커밋 9c9824138(계획)의 트리. 이 PC의 메모리가 모자라 core-svc HTTP 시험은 준비 단계 10초를 넘겼다. 그래서 준비·시험 시간 한도만 240초로 늘린 일회용 설정으로 돌렸고 설정은 지웠다.
+
+| 시험(돌린 파일) | 구현 전 결과와 까닭 |
+| --- | --- |
+| ①②③⑥ 판정 함수(`seller-change-decision.test.ts`, 25개) | 13개 실패: `sellerChangeOutcome`·`SELLER_REJECTION_CATEGORIES`가 없고, 범주 없는 반려가 그대로 되며, 결과에 `reasonCategory`가 없다. 고친 T2-05도 실패한다 |
+| ①③ 관제 결정(`seller-review.http.test.ts`, 24개) | 15개 실패: 범주 없는 반려가 200, 범주를 실으면 닫힌 본문이라 400이다. 목록 밖 값 네 개는 400까지는 맞고, 그 뒤 바른 범주로 결정하는 단언에서 실패한다. 고친 T1-03도 실패한다 |
+| ②④⑤⑥ 파트너 조회(`partner-home.http.test.ts`) | 새 5개 모두 실패: 응답에 `lastDecision`이 없거나 범주를 실은 결정이 400이다. 전부터 있던 시험은 모두 통과한다 |
+| 고친 J-T43 ①②⑥(`seller-change-audit.http.test.ts`) | 3개 실패: 범주를 실은 반려가 400이다. 나머지는 통과한다 |
+| ⑤⑥ 마이그레이션 글(`seller-decision-category-migration.test.ts`) | 2개 모두 실패: 그 이름의 파일이 없다 |
+| 계약(`packages/api-client/test/seller-profile-review-contract.test.ts`, 7개) | 5개 실패: 새 스키마·칸·오류 종류가 없다 |
+| ⑦ 파트너 모델·렌더(`seller-live.test.mjs`, `seller-live-view.test.mjs`, 26개) | 7개 실패: 함수 둘이 없고 화면에 결과가 없다. 새 시험 가운데 '검토 중만 보인다'와 '이전 판 응답에서 깨지지 않는다' 둘은 **통과**한다(지금 화면을 지키는 시험. 앞의 것은 틀린 구현 P1에서 실패하는 것을 봤다) |
+| ⑦ 브라우저(`partner-mobile.spec.mjs`, 파트너 운영 빌드, Chromium) | 2개 모두 실패: 반려 배너와 배지가 없다 |
+| ⑧ 관제 화면(`seller-review*.test.mjs`, `wiring.test.mjs`, 25개) | 9개 실패: 범주 칸·선택 목록이 없고 함수 인자가 옛 꼴이다 |
+| ③④⑤⑥, 한 시점 읽기(통합 `f079-partner-result.int.test.ts` 9개, 실제 PostgreSQL 18) | 첫 실행(2026-12-14 13:02)에서 9개 모두 실패. 다섯은 구현이 없어서다(⑥ `lastDecision`과 새 칸이 없음, ②④ 둘, ③ 범주를 실은 결정이 400이라 잠금 앞에 오지 않음). 뒤의 넷은 ③이 실패하며 열린 트랜잭션을 풀에 돌려준 시험 탓의 연쇄 404라 시험을 고쳤고, Docker 자리를 다시 잡으면 다시 돌려 적는다 |
+| 고친 통합 셋(`f079-seller-change-audit`·`f079-seller-profile-review`·`partner-home`) | **미실행**: Docker 자리를 기다린다. 형 검사는 통과했다 |
+
+- **올바른 임시 구현**(§3 그대로, 계약 생성물 포함)에서 위 단위·HTTP·계약·화면 시험이 모두 통과했고, 브라우저 시험은 SCR-020 아홉 개가 모두 통과했다(Chromium 360·768). 처음에 계약 시험 하나가 올바른 구현에서도 실패했는데, 시험의 응답 예가 계약의 필수 칸을 빠뜨린 탓이라 고쳤다. 확인한 뒤 임시 구현은 모두 지웠다.
+- **틀린 구현 스물여덟이 모두 실패했다**: 판정(범주를 결정 여부보다 먼저 봄, 다시 보낸 범주로 답함, 승인의 범주를 막지 않음, 반려 항목을 빈 배열로 냄, 저장 행을 펼쳐 냄), 마이그레이션(옛 행을 `OTHER`로 채움, 표 전체 읽기를 거두지 않음, 글 칸도 읽게 함), 조회·결정(운영자 글이 샘, 검토 중에도 앞 결과를 줌, 가장 이른 결과, 같은 시각에 작은 ID, 로그에 범주 없음, 저장하지 않음, 감사 본문에 범주, 아무 글자 범주나 받음), 파트너 화면 일곱, 관제 화면 다섯.
+- **구현이 없어 나는 형 오류**: core-svc 시험의 `SELLER_REJECTION_CATEGORIES`·`sellerChangeOutcome`·`reasonCategory`·`decidedReasonCategory`뿐이다. 임시 구현에서는 단위와 통합 시험 모두 형 오류가 없었다.
 
 ## 시험 이의
 
@@ -159,3 +186,4 @@ Docker가 꺼진 자리에서는 통합 시험을 쓰기만 하고 돌리지 않
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | partner-result-plan | claude-opus-5-5 | 2026-12-14T10:50+09:00 | 2026-12-14T11:04+09:00 |
+| test | partner-result-test | claude-opus-5-5 | 2026-12-14T11:33+09:00 | 2026-12-14T13:00+09:00 |

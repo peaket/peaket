@@ -3,6 +3,7 @@
 // settlement §3·§6(정산 주체), ASVS settlement 14.2.6(계좌는 은행·끝 4자리만).
 // 값은 정본 문장·화면 규칙으로 적고 구현 상수를 가져오지 않는다.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   SELLER_PROFILE_FIELDS,
@@ -111,4 +112,70 @@ test('F-07-9 T1-07 LCH-170 판매자 상호는 앞뒤 공백을 지우고, 없�
   assert.equal(sellerNameOf(null), '');
   assert.equal(sellerFieldLabel('legalName'), '상호');
   assert.equal(sellerFieldLabel('unknown'), '알 수 없는 항목');
+});
+
+// ---- 변경 요청의 결과(F-07-9-partner-result, settlement §6·§13 J-T45 ⑦, d5 §6.1, ADR-0460) ----
+
+// 새 함수는 이름공간으로 꺼낸다(없으면 파일이 아니라 시험마다 실패한다)
+const model = await import('./seller-live.ts');
+
+/** settlement §6 범주 표의 코드 → 파트너에게 보이는 글. 화면 글이 정본과 어긋나면 여기서 드러난다 */
+const CANON = (() => {
+  const doc = readFileSync(new URL('../../../../../../docs/features/settlement.md', import.meta.url), 'utf8');
+  const at = doc.indexOf('| 코드 | 운영자가 고르는 때 | 파트너에게 보이는 글 |');
+  assert.ok(at > 0, 'settlement §6의 사유 범주 표가 없다');
+  const rows = [...doc.slice(at, doc.indexOf('어느 결과를 보이나', at)).matchAll(/^\s*\| `([A-Z_]+)` \| [^|]+ \| ([^|]+) \|$/gm)];
+  return new Map(rows.map((m) => [m[1], m[2].trim()]));
+})();
+const CODES = ['EVIDENCE_MISSING', 'EVIDENCE_MISMATCH', 'REGISTRY_MISMATCH', 'DIFFERENT_BUSINESS', 'OTHER'];
+const NO_CATEGORY = '사유 범주가 남아 있지 않습니다. 파트너 지원에 문의해 주세요';
+
+const outcome = (over = {}) => ({
+  requestId: 'req-1',
+  status: 'REJECTED',
+  fields: ['legalName', 'representative'],
+  requestedAt: '2026-10-15T01:00:00.000Z',
+  decidedAt: '2026-10-16T05:20:00.000Z',
+  reasonCategory: 'EVIDENCE_MISMATCH',
+  ...over,
+});
+const withDecision = (lastDecision, pendingChange = null) => ({ seller, verifiedAt: null, pendingChange, lastDecision });
+
+test('J-T45 ⑦ LCH-170 다섯 범주의 글은 settlement §6 표와 같다', () => {
+  assert.deepEqual([...CANON.keys()], CODES);
+  for (const code of CODES) assert.equal(model.sellerRejectionText(code), CANON.get(code), code);
+});
+
+test('J-T45 ⑦ LCH-170 모르는 범주는 OTHER의 글이고 범주가 없으면 §6의 글이며 코드 이름을 보이지 않는다', () => {
+  for (const unknown of ['NEW_CATEGORY', 'evidence_missing', '', 'toString', '__proto__']) assert.equal(model.sellerRejectionText(unknown), CANON.get('OTHER'), unknown);
+  assert.equal(model.sellerRejectionText(null), NO_CATEGORY);
+  for (const value of [...CODES, null, 'NEW_CATEGORY']) assert.doesNotMatch(model.sellerRejectionText(value), /[A-Z]{3,}_|NEW_|OTHER/);
+});
+
+test('J-T45 ⑦ LCH-170 반려는 배지·결정 시각·항목·범주의 글이고 승인은 반영 시각과 항목이다(KST)', () => {
+  assert.deepEqual(model.lastDecisionView(withDecision(outcome())), {
+    kind: 'rejected',
+    badgeText: '반려 · 10/16 결정',
+    decidedAtText: '10/16(금) 14:20 KST',
+    fieldsText: '상호 · 대표자',
+    reasonText: CANON.get('EVIDENCE_MISMATCH'),
+  });
+  assert.deepEqual(model.lastDecisionView(withDecision(outcome({ status: 'APPLIED', reasonCategory: null, fields: ['phone'] }))), {
+    kind: 'applied',
+    badgeText: null,
+    decidedAtText: '10/16(금) 14:20 KST',
+    fieldsText: '전화',
+    reasonText: null,
+  });
+  // UTC로는 전날인 시각도 KST 날짜로 적는다. 범주가 없는 옛 반려는 §6의 글이다
+  const midnight = model.lastDecisionView(withDecision(outcome({ decidedAt: '2026-10-15T15:00:00.000Z', reasonCategory: null })));
+  assert.equal(midnight.badgeText, '반려 · 10/16 결정');
+  assert.equal(midnight.decidedAtText, '10/16(금) 00:00 KST');
+  assert.equal(midnight.reasonText, NO_CATEGORY);
+});
+
+test('J-T45 ⑦ LCH-170 검토 중 요청이 함께 오거나 결과가 없거나 이전 판 응답이면 결과를 보이지 않는다', () => {
+  assert.equal(model.lastDecisionView(withDecision(outcome(), state())), null);
+  assert.equal(model.lastDecisionView(withDecision(null)), null);
+  assert.equal(model.lastDecisionView({ seller, verifiedAt: null, pendingChange: null }), null);
 });

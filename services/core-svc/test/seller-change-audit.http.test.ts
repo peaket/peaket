@@ -136,7 +136,7 @@ async function harness() {
     expect(r.statusCode).toBe(202);
     return json(r).requestId as string;
   };
-  const decide = (promoterId: string, requestId: string, body: { decision: string; reason: string }, reviewer: Record<string, string> = identity.ops('operator')) =>
+  const decide = (promoterId: string, requestId: string, body: { decision: string; reason: string; reasonCategory?: string }, reviewer: Record<string, string> = identity.ops('operator')) =>
     svc.http.inject({
       method: 'POST',
       url: `/v1/ops/promoters/${promoterId}/seller-profile-change-decisions/${requestId}`,
@@ -239,7 +239,7 @@ describe('J-T43 ① 결정은 감사 보낼 거리를 하나 남기고, 결정�
     const firstPromoter = await h.createPromoter('(주)먼저결정');
     const first: Row = { promoterId: firstPromoter, requestId: await h.requestChange(firstPromoter, [{ field: 'email', newValue: 'first@example.test' }]) };
 
-    await h.decide(first.promoterId, first.requestId, { decision: 'REJECTED', reason: '먼저 반려' });
+    await h.decide(first.promoterId, first.requestId, { decision: 'REJECTED', reason: '먼저 반려', reasonCategory: 'OTHER' });
     h.clock.advance(60_000);
     // 같은 시각에 결정한 둘: 요청 ID가 작은 쪽(뒤에 만든 행)이 먼저다
     await h.decide(pair.early.promoterId, pair.early.requestId, { decision: 'APPLIED', reason: '같은 시각 승인' });
@@ -278,7 +278,7 @@ describe('J-T43 ② 커밋 뒤 ops 감사 받기에 한 건을 보낸다', () =>
     });
     expect(h.auditState(a, reqA)).toEqual({ sentAt: new Date(NOW_MS), refusedCount: 0, failedAt: null });
 
-    const rejected = await h.decide(b, reqB, { decision: 'REJECTED', reason: '대표자 확인 서류가 없습니다' }, reviewer);
+    const rejected = await h.decide(b, reqB, { decision: 'REJECTED', reason: '대표자 확인 서류가 없습니다', reasonCategory: 'EVIDENCE_MISSING' }, reviewer);
     expect(rejected.statusCode).toBe(200);
     expect(h.sink.bodies).toHaveLength(2);
     expect(JSON.parse(h.sink.bodies[1]!)).toMatchObject({
@@ -401,7 +401,7 @@ describe('J-T43 ⑥ 바로 보내기와 재전송 고리가 겹쳐도 보낸 시
     const a = await h.createPromoter();
     const requestId = await h.requestChange(a);
     h.sink.mode = 'down';
-    expect((await h.decide(a, requestId, { decision: 'REJECTED', reason: '사업자등록증 사본이 흐립니다' })).statusCode).toBe(200);
+    expect((await h.decide(a, requestId, { decision: 'REJECTED', reason: '사업자등록증 사본이 흐립니다', reasonCategory: 'EVIDENCE_MISSING' })).statusCode).toBe(200);
     expect(await h.unsentIds()).toEqual([requestId]);
 
     h.sink.mode = 'gate';

@@ -114,3 +114,82 @@ test('F-07-9 T1-13 LCH-170 접수·오류 배너는 역할에 맞는 aria 역할
   const bad = await render({ mode: 'ready', isMember: false, profile: profile(), message: { kind: 'error', text: '이미 검토 중인 변경 요청이 있습니다' } });
   assert.match(bad, /role="alert"[^>]*>[\s\S]*?이미 검토 중인 변경 요청이 있습니다/);
 });
+
+// ---- 변경 요청의 결과(F-07-9-partner-result, d5 §6.1 '변경 요청 반려'·'변경 반영됨', settlement §13 J-T45 ⑦) ----
+
+const rejected = (over = {}) => ({
+  requestId: 'req-1',
+  status: 'REJECTED',
+  fields: ['legalName', 'representative'],
+  requestedAt: '2026-10-15T01:00:00.000Z',
+  decidedAt: '2026-10-16T05:20:00.000Z',
+  reasonCategory: 'EVIDENCE_MISMATCH',
+  ...over,
+});
+const inReview = { requestId: 'req-2', status: 'IN_REVIEW', fields: ['phone'], requestedAt: '2026-10-17T01:00:00.000Z', identityReviewRequired: false };
+/** 그 클래스를 모두 가진 여는 태그들 */
+const tagsWith = (html, ...classes) => (html.match(/<[a-z]+[^>]*>/g) ?? []).filter((tag) => {
+  const names = (/class="([^"]*)"/.exec(tag)?.[1] ?? '').split(/\s+/);
+  return classes.every((c) => names.includes(c));
+});
+
+test('J-T45 ⑦ LCH-170 반려는 배지와 danger 배너로 결정 시각·항목·범주의 글을 보이고, 관리자에게만 다시 요청을 안내한다', async () => {
+  const html = await render({ mode: 'ready', isMember: false, profile: profile({ lastDecision: rejected() }) });
+  assert.equal(tagsWith(html, 'badge', 'badge-danger', 'badge-lg').length, 1, '반려 배지');
+  assert.match(html, /반려 · 10\/16 결정/);
+  const banner = tagsWith(html, 'banner', 'banner-danger');
+  assert.equal(banner.length, 1, '반려 배너');
+  assert.match(banner[0], /role="status"/);
+  for (const text of [
+    '변경 요청이 반려되었습니다 · 10/16(금) 14:20 KST',
+    '바꾸려던 항목: 상호 · 대표자',
+    '바꿀 값이 근거 서류와 다릅니다. 값을 확인해 다시 요청해 주세요',
+    '지금 정보는 바뀌지 않았습니다.',
+    '내용을 고쳐 다시 요청할 수 있습니다.',
+  ]) assert.ok(html.includes(text), text);
+  assert.ok(!html.includes('다시 요청은 파트너 관리자가 할 수 있습니다.'));
+  assert.match(html, /<button(?![^>]*aria-disabled)[^>]*>변경 요청<\/button>/);
+  // 검토 중 표시와 코드 이름은 없다
+  assert.doesNotMatch(html, /검토 중|EVIDENCE_|REJECTED/);
+
+  const member = await render({ mode: 'ready', isMember: true, profile: profile({ lastDecision: rejected() }) });
+  for (const text of ['변경 요청이 반려되었습니다 · 10/16(금) 14:20 KST', '바꿀 값이 근거 서류와 다릅니다. 값을 확인해 다시 요청해 주세요', '다시 요청은 파트너 관리자가 할 수 있습니다.']) assert.ok(member.includes(text), text);
+  assert.ok(!member.includes('내용을 고쳐 다시 요청할 수 있습니다.'));
+});
+
+test('J-T45 ⑦ LCH-170 범주가 없는 옛 반려와 모르는 범주도 글로 보이고 코드 이름은 보이지 않는다', async () => {
+  const old = await render({ mode: 'ready', isMember: false, profile: profile({ lastDecision: rejected({ reasonCategory: null }) }) });
+  assert.ok(old.includes('사유 범주가 남아 있지 않습니다. 파트너 지원에 문의해 주세요'));
+  const unknown = await render({ mode: 'ready', isMember: false, profile: profile({ lastDecision: rejected({ reasonCategory: 'NEW_CATEGORY' }) }) });
+  assert.ok(unknown.includes('요청한 내용으로 바꿀 수 없습니다. 파트너 지원에 문의해 주세요'));
+  assert.doesNotMatch(unknown, /NEW_CATEGORY/);
+});
+
+test('J-T45 ⑦ LCH-170 승인은 배지 없이 마지막 확인 아래 반영 시각 한 줄이고 관리자와 실무자가 같다', async () => {
+  const applied = rejected({ status: 'APPLIED', reasonCategory: null });
+  const line = '최근 변경 요청 10/16(금) 14:20 KST 반영: 상호 · 대표자';
+  for (const isMember of [false, true]) {
+    const html = await render({ mode: 'ready', isMember, profile: profile({ lastDecision: applied }) });
+    assert.ok(html.indexOf(line) > html.indexOf('마지막 확인 10/1'), '마지막 확인 아래에 있다');
+    assert.ok(html.indexOf(line) < html.indexOf('aria-labelledby="h-disclosure"'), '판매자 정보 카드 안에 있다');
+    assert.equal(tagsWith(html, 'badge', 'badge-lg').length, 0, '배지가 없다');
+    assert.equal(tagsWith(html, 'banner', 'banner-danger').length, 0, '반려 배너가 없다');
+    assert.doesNotMatch(html, /반려|APPLIED/);
+  }
+});
+
+test('J-T45 ⑦ LCH-170 검토 중이면 앞 결과가 함께 와도 검토 중만 보인다', async () => {
+  for (const status of ['REJECTED', 'APPLIED']) {
+    const html = await render({ mode: 'ready', isMember: false, profile: profile({ pendingChange: inReview, lastDecision: rejected({ status, reasonCategory: status === 'REJECTED' ? 'OTHER' : null }) }) });
+    assert.match(html, /검토 중 · 10\/17 요청/);
+    assert.doesNotMatch(html, /반려|최근 변경 요청/);
+  }
+});
+
+test('J-T45 ⑦ LCH-170 lastDecision 칸이 없는 이전 판 응답에서도 화면이 깨지지 않고 결과를 보이지 않는다', async () => {
+  for (const over of [{}, { lastDecision: null }]) {
+    const html = await render({ mode: 'ready', isMember: false, profile: profile(over) });
+    assert.match(html, /마지막 확인 10\/1/);
+    assert.doesNotMatch(html, /반려|최근 변경 요청/);
+  }
+});

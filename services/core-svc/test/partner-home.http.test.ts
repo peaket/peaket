@@ -7,7 +7,7 @@
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository, type Production } from '../src/modules/catalog/index.js';
 import { FakeIdentity, fan, quiet } from './support.js';
@@ -480,7 +480,8 @@ const ALLOWED_EVENT = new Set([
 ]);
 const ALLOWED_IMAGE = new Set(['imageId', 'kind', 'alt', 'order', 'width', 'height', 'version', 'url', 'derivatives']);
 const ALLOWED_SELLER = new Set(['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo', 'exemptionBasis']);
-const ALLOWED_PROFILE = new Set(['seller', 'verifiedAt', 'pendingChange', 'pendingSellerChange']);
+// lastDecision: 가장 최근 요청의 결과(소유자 결정 2026-12-14, ADR-0460)
+const ALLOWED_PROFILE = new Set(['seller', 'verifiedAt', 'pendingChange', 'pendingSellerChange', 'lastDecision']);
 const extraKeys = (o: Record<string, unknown>, allowed: Set<string>) => Object.keys(o).filter((k) => !allowed.has(k));
 
 describe('F-07-12 SCR-062 공연 목록 읽기', () => {
@@ -931,5 +932,198 @@ describe('F-07-12 SCR-063 공연 개요 읽기', () => {
     const r = await changeSeller(emptyHeaders(), { changes: [{ field: 'address', newValue: '서울 새 주소 9' }] });
     expect(r.statusCode).toBe(404);
     expect(repo.sellerChanges.size).toBe(before);
+  });
+});
+
+// ---- 판매자 정보 변경 요청의 결과(F-07-9-partner-result, settlement §6·§13 J-T45 ②④⑤⑥, ADR-0460) ----
+describe('J-T45 파트너가 보는 판매자 정보 변경 요청의 결과', () => {
+  const opened: Awaited<ReturnType<typeof createService>>[] = [];
+  afterEach(async () => {
+    for (const s of opened.splice(0)) await s.close();
+  });
+
+  const HOUR = 3_600_000;
+  const INTERNAL = '내부메모-7f3a 명의 도용이 의심됩니다';
+  type Category = 'EVIDENCE_MISSING' | 'EVIDENCE_MISMATCH' | 'REGISTRY_MISMATCH' | 'DIFFERENT_BUSINESS' | 'OTHER';
+  interface Profile {
+    seller: Record<string, unknown>;
+    pendingChange: { requestId: string } | null;
+    pendingSellerChange: unknown;
+    lastDecision: Record<string, unknown> | null;
+  }
+
+  /** 시험마다 새 저장소·시계·서비스(앞 describe의 테넌트와 섞이지 않는다) */
+  async function harness() {
+    const store = new MemoryCatalogRepository();
+    const clock = fakeClock({ now: NOW_MS });
+    const people = new FakeIdentity();
+    const service = await createService({
+      name: 'core-svc-partner-result',
+      module: AppModule.register({ memory: true, catalog: store }),
+      env: { PEAKET_ENV: 'ci' },
+      clock,
+      logDestination: quiet(),
+      adminAuthz: people,
+    });
+    opened.push(service);
+    const addPromoter = (legalName = '(주)결과공연'): string => {
+      const id = randomUUID();
+      store.promoters.set(id, sellerRow(id, legalName));
+      store.sellerNames.set(id, legalName);
+      return id;
+    };
+    const request = async (tenant: string, changes: { field: string; newValue: string }[]): Promise<string> => {
+      const r = await service.http.inject({
+        method: 'POST',
+        url: '/v1/partner/seller-profile/change-requests',
+        headers: { ...people.partner(tenant), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
+        payload: JSON.stringify({ changes, evidenceRef: '근거서류-5c1d' }),
+      });
+      expect(r.statusCode).toBe(202);
+      return (JSON.parse(r.payload) as { requestId: string }).requestId;
+    };
+    const decide = async (tenant: string, requestId: string, decision: 'APPLIED' | 'REJECTED', reasonCategory?: Category): Promise<string> => {
+      const reviewer = people.ops('operator');
+      const r = await service.http.inject({
+        method: 'POST',
+        url: `/v1/ops/promoters/${tenant}/seller-profile-change-decisions/${requestId}`,
+        headers: { ...reviewer, 'content-type': 'application/json' },
+        payload: JSON.stringify({ decision, reason: INTERNAL, ...(reasonCategory ? { reasonCategory } : {}) }),
+      });
+      expect(r.statusCode).toBe(200);
+      return reviewer['x-user-id']!;
+    };
+    const profile = async (tenant: string, role: 'partner_admin' | 'partner_member' = 'partner_admin'): Promise<{ text: string; body: Profile }> => {
+      const r = await service.http.inject({ method: 'GET', url: '/v1/partner/seller-profile', headers: people.partner(tenant, role) });
+      expect(r.statusCode).toBe(200);
+      return { text: r.payload, body: JSON.parse(r.payload) as Profile };
+    };
+    return { store, clock, addPromoter, request, decide, profile };
+  }
+
+  const NEW_VALUES = [
+    { field: 'legalName', newValue: '(주)새상호' },
+    { field: 'representative', newValue: '새대표' },
+    { field: 'phone', newValue: '02-7777-1234' },
+  ];
+
+  test('J-T45 ② 반려 뒤 lastDecision은 여섯 칸뿐이고 운영자가 쓴 글·결정한 사람·감사 칸은 응답 어디에도 없으며 관리자와 실무자가 같은 값을 받는다 [ASVS v5.0.0-8.2.3]', async () => {
+    const h = await harness();
+    const tenant = h.addPromoter();
+    const requestId = await h.request(tenant, NEW_VALUES);
+    h.clock.advance(HOUR);
+    const reviewer = await h.decide(tenant, requestId, 'REJECTED', 'EVIDENCE_MISMATCH');
+
+    const admin = await h.profile(tenant);
+    expect(admin.body.lastDecision).toStrictEqual({
+      requestId,
+      status: 'REJECTED',
+      fields: ['legalName', 'representative', 'phone'],
+      requestedAt: new Date(NOW_MS).toISOString(),
+      decidedAt: new Date(NOW_MS + HOUR).toISOString(),
+      reasonCategory: 'EVIDENCE_MISMATCH',
+    });
+    expect(admin.body).toMatchObject({ pendingChange: null, pendingSellerChange: null, seller: { legalName: '(주)결과공연', representative: '대표자', phone: '02-0000-0000' } });
+    expect([INTERNAL, '내부메모', reviewer, '근거서류-5c1d', '(주)새상호', '새대표', '02-7777-1234'].filter((v) => admin.text.includes(v))).toEqual([]);
+    expect(admin.text).not.toMatch(/audit|decidedBy|decisionReason/i);
+    expect((await h.profile(tenant, 'partner_member')).body).toEqual(admin.body);
+  });
+
+  test('J-T45 ② 승인이면 사유 범주가 null이고 판매자 값은 새 값이며, 결정된 적이 없으면 lastDecision이 null이다 [ASVS v5.0.0-8.2.3]', async () => {
+    const h = await harness();
+    const tenant = h.addPromoter();
+    expect((await h.profile(tenant)).body).toHaveProperty('lastDecision', null);
+
+    const requestId = await h.request(tenant, NEW_VALUES);
+    expect((await h.profile(tenant)).body).toMatchObject({ pendingChange: { requestId }, lastDecision: null });
+    h.clock.advance(HOUR);
+    const reviewer = await h.decide(tenant, requestId, 'APPLIED');
+    const after = await h.profile(tenant);
+    expect(after.body.lastDecision).toStrictEqual({
+      requestId,
+      status: 'APPLIED',
+      fields: ['legalName', 'representative', 'phone'],
+      requestedAt: new Date(NOW_MS).toISOString(),
+      decidedAt: new Date(NOW_MS + HOUR).toISOString(),
+      reasonCategory: null,
+    });
+    expect(after.body.seller).toMatchObject({ legalName: '(주)새상호', representative: '새대표', phone: '02-7777-1234' });
+    expect([INTERNAL, reviewer].filter((v) => after.text.includes(v))).toEqual([]);
+  });
+
+  test('J-T45 ④ 반려 뒤 다시 요청하면 검토 중인 새 요청만 보이고, 새 요청이 결정되면 그 결과만 보인다', async () => {
+    const h = await harness();
+    const tenant = h.addPromoter();
+    const first = await h.request(tenant, [{ field: 'phone', newValue: '02-1111-0001' }]);
+    h.clock.advance(HOUR);
+    await h.decide(tenant, first, 'REJECTED', 'EVIDENCE_MISSING');
+    expect((await h.profile(tenant)).body.lastDecision).toMatchObject({ requestId: first, status: 'REJECTED' });
+
+    h.clock.advance(HOUR);
+    const second = await h.request(tenant, [{ field: 'email', newValue: 'second@example.test' }]);
+    expect((await h.profile(tenant)).body).toMatchObject({ pendingChange: { requestId: second }, lastDecision: null });
+    h.clock.advance(HOUR);
+    await h.decide(tenant, second, 'APPLIED');
+    expect((await h.profile(tenant)).body).toMatchObject({ pendingChange: null, lastDecision: { requestId: second, status: 'APPLIED', fields: ['email'], reasonCategory: null } });
+
+    // 승인 뒤의 반려도 가장 최근 것만 보인다
+    h.clock.advance(HOUR);
+    const third = await h.request(tenant, [{ field: 'address', newValue: '서울 새 주소 3' }]);
+    await h.decide(tenant, third, 'REJECTED', 'OTHER');
+    expect((await h.profile(tenant)).body.lastDecision).toMatchObject({ requestId: third, status: 'REJECTED', fields: ['address'], reasonCategory: 'OTHER' });
+  });
+
+  const LOW = '0190f3a1-0000-7000-8000-00000000000a';
+  const HIGH = '0190f3a1-0000-7000-8000-00000000000b';
+  const decidedRow = (promoterId: string, id: string, requestedAt: number) => ({
+    id,
+    promoterId,
+    changes: { items: [{ field: 'phone', newValue: '02-1' }] },
+    status: 'REJECTED' as const,
+    requestedAt: new Date(requestedAt),
+    decidedAt: new Date(NOW_MS + HOUR),
+    decidedBy: randomUUID(),
+    decisionReason: INTERNAL,
+  });
+
+  test('J-T45 ④ 요청 시각이 같은 두 결과는 ID가 큰 쪽이고, 검토 중 요청은 요청 시각이 더 이르러도 결과보다 먼저다', async () => {
+    const h = await harness();
+    for (const order of [[LOW, HIGH], [HIGH, LOW]]) {
+      const tenant = h.addPromoter();
+      h.store.sellerChanges.set(tenant, order.map((id) => decidedRow(tenant, id, NOW_MS)));
+      expect((await h.profile(tenant)).body.lastDecision, order.join()).toMatchObject({ requestId: HIGH });
+    }
+    const late = h.addPromoter();
+    // 저장된 차례가 아니라 요청 시각으로 고른다
+    h.store.sellerChanges.set(late, [decidedRow(late, LOW, NOW_MS + HOUR), decidedRow(late, HIGH, NOW_MS)]);
+    expect((await h.profile(late)).body.lastDecision).toMatchObject({ requestId: LOW });
+
+    const open = h.addPromoter();
+    const openId = randomUUID();
+    h.store.sellerChanges.set(open, [
+      { id: openId, promoterId: open, changes: { items: [{ field: 'email', newValue: 'open@example.test' }] }, status: 'IN_REVIEW', requestedAt: new Date(NOW_MS - HOUR), decidedAt: null },
+      decidedRow(open, HIGH, NOW_MS),
+    ]);
+    expect((await h.profile(open)).body).toMatchObject({ pendingChange: { requestId: openId }, lastDecision: null });
+  });
+
+  test('J-T45 ⑤⑥ 다른 파트너의 결과는 보이지 않고, 범주가 없는 옛 반려는 사유 범주 null로 보인다 [ASVS v5.0.0-8.4.1]', async () => {
+    const h = await harness();
+    const mine = h.addPromoter('(주)반려공연');
+    const other = h.addPromoter('(주)조용한공연');
+    h.store.sellerChanges.set(mine, [decidedRow(mine, LOW, NOW_MS)]);
+    const seen = await h.profile(mine);
+    expect(seen.body.lastDecision).toStrictEqual({
+      requestId: LOW,
+      status: 'REJECTED',
+      fields: ['phone'],
+      requestedAt: new Date(NOW_MS).toISOString(),
+      decidedAt: new Date(NOW_MS + HOUR).toISOString(),
+      reasonCategory: null,
+    });
+    expect(seen.text).not.toContain('내부메모');
+    const quietOne = await h.profile(other);
+    expect(quietOne.body).toHaveProperty('lastDecision', null);
+    expect(quietOne.text).not.toContain(LOW);
   });
 });

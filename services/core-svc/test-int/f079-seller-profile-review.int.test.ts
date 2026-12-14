@@ -88,12 +88,12 @@ afterAll(async () => {
   pg?.stop();
 });
 
-const decide = (requestId: string, decision: 'APPLIED' | 'REJECTED', reason = '사업자등록증과 대조했습니다', role: 'operator' | 'commander' | 'cs_agent' = 'operator') =>
+const decide = (requestId: string, decision: 'APPLIED' | 'REJECTED', reason = '사업자등록증과 대조했습니다', role: 'operator' | 'commander' | 'cs_agent' = 'operator', reasonCategory?: string) =>
   svc.http.inject({
     method: 'POST',
     url: `/v1/ops/promoters/${A}/seller-profile-change-decisions/${requestId}`,
     headers: { ...identity.ops(role), 'content-type': 'application/json' },
-    payload: JSON.stringify({ decision, reason }),
+    payload: JSON.stringify({ decision, reason, ...(reasonCategory ? { reasonCategory } : {}) }),
   });
 
 describe('F-07-9 T2 실제 PostgreSQL(0068)', () => {
@@ -190,9 +190,9 @@ describe('F-07-9 T2 실제 PostgreSQL(0068)', () => {
     expect(body(csDetail).pendingSellerChange).toMatchObject({ requestId });
 
     // 반려하면 값을 바꾸지 않고 대기 요청이 사라진다.
-    const rejected = await decide(requestId, 'REJECTED', '신고증이 확인되지 않았습니다');
+    const rejected = await decide(requestId, 'REJECTED', '신고증이 확인되지 않았습니다', 'operator', 'EVIDENCE_MISSING');
     expect(rejected.statusCode).toBe(200);
-    expect(body(rejected)).toMatchObject({ status: 'REJECTED', fields: [] });
+    expect(body(rejected)).toMatchObject({ status: 'REJECTED', fields: [], reasonCategory: 'EVIDENCE_MISSING' });
     const after = await svc.http.inject({ method: 'GET', url: `/v1/ops/promoters/${A}`, headers: identity.ops('operator') });
     expect(body(after).pendingSellerChange).toBeNull();
     expect((body(after).seller as Record<string, unknown>).phone).toBe('02-1111-2222');

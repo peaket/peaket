@@ -95,6 +95,17 @@ const sellerChangeState = (over = {}) => ({
   ...over,
 });
 
+/** F-07-9-partner-result: 가장 최근 요청의 결과(openapi SellerChangeOutcome, d5 §6.1 '변경 요청 반려') */
+const rejectedDecision = {
+  requestId: '0190f3a1-7c2e-7a00-8000-000000000900',
+  status: 'REJECTED',
+  // 일곱 항목 모두: 360에서 가장 긴 항목 줄
+  fields: ['legalName', 'representative', 'address', 'phone', 'email', 'businessRegNo', 'mailOrderReportNo'],
+  requestedAt: '2026-10-14T01:00:00.000Z',
+  decidedAt: '2026-10-16T05:20:00.000Z',
+  reasonCategory: 'REGISTRY_MISMATCH',
+};
+
 /** 변경 요청 POST만 따로 받는다(나중에 건 route가 먼저 걸린다). 보낸 요청을 돌려주는 함수를 준다 */
 async function stubSellerChange(page, fulfill) {
   let seen = null;
@@ -382,6 +393,18 @@ test.describe('FE-T31 파트너 320: 휴대폰에서 큰 화면 전용 일은 �
     await expect(page.getByRole('button', { name: '변경 요청' })).toBeHidden();
   });
 
+  test('J-T45 ⑦ SCR-020 판매자 정보: 360에서 반려 배너의 시각·항목·범주의 글이 보이고 가로로 넘치지 않는다', async ({ page }) => {
+    await stubPartnerApi(page, sellerRoutes({ ...LIVE_SELLER, lastDecision: rejectedDecision }));
+    await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
+    const banner = page.getByRole('status').filter({ hasText: '변경 요청이 반려되었습니다 · 10/16(금) 14:20 KST' });
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText('바꾸려던 항목: 상호 · 대표자 · 주소 · 전화 · 전자우편 · 사업자등록번호 · 통신판매업 신고번호');
+    await expect(banner).toContainText('바꿀 값이 사업자등록이나 통신판매업 신고 내용과 다릅니다. 등록된 내용을 확인해 다시 요청해 주세요');
+    await expect(page.getByText('반려 · 10/16 결정')).toBeVisible();
+    const m = await overflow(page);
+    expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth + 1);
+  });
+
   test('SCR-020 판매자 정보: 360에서는 정보 카드와 정산 주체 카드가 1열로 쌓인다', async ({ page }) => {
     await stubPartnerApi(page, sellerRoutes());
     await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
@@ -439,6 +462,23 @@ test.describe('FE-T31 파트너 640: 태블릿 768 경계', () => {
     expect(req.method).toBe('POST');
     expect(req.headers['idempotency-key']).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
     expect(req.body).toEqual({ changes: [{ field: 'representative', newValue: '새 대표자' }], evidenceRef: '등기부 123' });
+  });
+
+  test('J-T45 ⑦ SCR-020 판매자 정보: 768에서 반려 뒤 다시 요청하면 반려가 사라지고 검토 중이 보인다', async ({ page }) => {
+    await stubPartnerApi(page, sellerRoutes({ ...LIVE_SELLER, lastDecision: rejectedDecision }));
+    await stubSellerChange(page, (route, req) =>
+      route.fulfill({ status: 202, headers: { ...cors(req), 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(sellerChangeState()) }),
+    );
+    await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
+    await expect(page.getByText('반려 · 10/16 결정')).toBeVisible();
+    await expect(page.getByText(/내용을 고쳐 다시 요청할 수 있습니다\./)).toBeVisible();
+    // 화면 머리의 [변경 요청]. 반려 배너 안에도 같은 이름의 단추를 둘 수 있다(d5 §6.1)
+    await page.locator('.page-head').getByRole('button', { name: '변경 요청' }).click();
+    await page.getByRole('checkbox', { name: '대표자' }).check();
+    await page.getByLabel('대표자 새 값 (필수)').fill('새 대표자');
+    await page.getByRole('button', { name: '변경을 요청합니다' }).click();
+    await expect(page.getByText('검토 중 · 10/15 요청').first()).toBeVisible();
+    await expect(page.getByText(/반려/)).toHaveCount(0);
   });
 
   test('SCR-020 판매자 정보: 409 검토 중·422 형식 오류는 각자의 안내 글을 보이고 모달을 닫는다', async ({ page }) => {
