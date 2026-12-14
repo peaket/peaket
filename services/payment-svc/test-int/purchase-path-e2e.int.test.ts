@@ -825,6 +825,8 @@ describe('장애 주입(BUILD_ORDER HOT-358 리뷰 V4): 좌석 이중 판매 0, 
       await sweeper.tick();
       return (await redis.command(['ZSCORE', pausedKey, '0'], { key: pausedKey })) === null;
     }, '되돌리기', 10_000, 100);
+    // 여기까지 결제 DB를 10초 넘게 쓰지 않아 풀이 연결을 닫았다. Redis 끊김·정지와 상관없는 첫 연결의 느림을 빼려고 다시 데운다
+    await warmHotPool(payHot);
     await acceptedOrder(f, orderId);
     expect(await runConfirm(orderId)).toBe('APPROVED');
     await verdict(w, orderId, 'SOLD', 0);
