@@ -151,7 +151,24 @@ HAVING countIf(event_id = {eventId:String}) > 0
 
 ## 시험 결과
 
-구현 담당이 적는다.
+2026-12-14 17:46~18:14. 바탕은 F-04-10-unknown-fields의 구현(`7e08cefa6`) 위에 이 묶음의 계획·시험·리뷰 커밋을 옮겨 쌓은 가지 `fix/inv-progress-2026-12-14-r6`다. 충돌은 없었고 시험 파일은 고정한 것과 같다. 시험 이의는 없다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `pnpm --filter @peaket/inv-ingest test` | 46개 모두 통과(⑬ 포함) |
+| `pnpm --filter @peaket/inv-forensics test` | 38개 모두 통과 |
+| `pnpm --filter @peaket/inv-ingest test:integration` | 10개 모두 통과(⑬-9 포함. 실제 Kafka·ClickHouse 24.12) |
+| `pnpm --filter @peaket/inv-forensics test:integration` | 11개 모두 통과 |
+| `pnpm exec turbo run typecheck build --filter=@peaket/inv-ingest --filter=@peaket/inv-forensics` | 통과 |
+| `pnpm lint` | 통과 |
+| `node --test tools/ci/alert-rules.test.mjs tools/ci/alert-check.test.mjs` | 34개 모두 통과(경보 수 그대로) |
+| `node --test tools/ci/data-platform.test.mjs tools/ci/analytics-access.test.mjs` | 43개 모두 통과 |
+| `node tools/ci/ledger.mjs --batch F-04-10 --require`, `--batch F-04-11 --require` | 둘 다 통과, 빈칸 0 |
+| `python tools/doc-check/check_all.py` | 오류 0, 경고 23(이 묶음의 파일에는 없다) |
+
+- **`main.ts`**: 옛 지연 질의의 글자를 지우고 `INGEST_LAG_SQL`만 쓴다. `main.ts`에 `inv_ingest_progress`라는 글자가 남지 않은 것을 확인했다.
+- **돌리지 않은 것**: ops-svc의 형 검사(§6). ops-svc는 두 서비스의 원본을 가져오지 않고 명령 줄로만 부르며, 그 명령의 인자와 출력은 그대로다. CI의 전체 형 검사가 본다.
+- 표의 새 칸과 기본값은 ClickHouse 24.12 한 대에서만 봤다. 복제본 둘 이상과 운영 판 26.8은 첫 배포 때 본다(시험 리뷰의 빈틈 2·3).
 
 ## 리뷰
 
@@ -215,3 +232,4 @@ HAVING countIf(event_id = {eventId:String}) > 0
 | review | inv-progress-review | claude-opus-5-5 | 2026-12-14T17:21+09:00 | 2026-12-14T17:24+09:00 |
 | test | inv-progress-test | claude-opus-5-5 | 2026-12-14T17:31+09:00 | 2026-12-14T17:37+09:00 |
 | review | inv-progress-review | claude-opus-5-5 | 2026-12-14T17:44+09:00 | 2026-12-14T17:44+09:00 |
+| impl | unknown-fields-impl | claude-opus-5-5 | 2026-12-14T17:46+09:00 | 2026-12-14T18:14+09:00 |

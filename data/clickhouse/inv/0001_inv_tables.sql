@@ -118,6 +118,8 @@ TTL toDate(retain_until) + INTERVAL 30 DAY DELETE;
 -- 적재 진행 표시(inv_ingest_lag_seconds의 원천). 표 넷 밖의 운영 표다(추천 적용 2026-11-24, F-04-10 계획 §1.2).
 -- 회차·토픽 단위 진행을 읽으려고 event_id를 둔다(추천 적용 2026-12-03, ADR-0397).
 -- 한 묶음은 (topic, partition, event_id별 행 + event_id 빈 행 하나)를 쓴다. event_id가 빈 행은 그 토픽·파티션 전체의 진행이다.
+-- 위 네 표와 반대로 가장 늦은 행이 남는다(ADR-0464). 네 표는 먼저 들어온 기록을 지켜야 하고(판 해시), 이 표는 지금 위치를 알려야 한다.
+-- ingest_rank의 3471292800000은 2080-01-01의 밀리초다. read_to는 그 묶음에서 읽은 가장 늦은 Kafka 시각이고, 모르면 1970년이다.
 CREATE TABLE IF NOT EXISTS inv.inv_ingest_progress ON CLUSTER '{cluster}'
 (
     topic        LowCardinality(String),
@@ -125,7 +127,8 @@ CREATE TABLE IF NOT EXISTS inv.inv_ingest_progress ON CLUSTER '{cluster}'
     event_id     String,
     offset       UInt64,
     ingested_at  DateTime64(3),
-    ingest_rank  UInt64 DEFAULT bitNot(toUInt64(toUnixTimestamp64Milli(ingested_at)))
+    read_to      DateTime64(3) DEFAULT toDateTime64(0, 3),
+    ingest_rank  UInt64 DEFAULT bitNot(toUInt64(3471292800000 - toUnixTimestamp64Milli(ingested_at)))
 )
 ENGINE = ReplicatedReplacingMergeTree(ingest_rank)
 PARTITION BY toYYYYMMDD(ingested_at)

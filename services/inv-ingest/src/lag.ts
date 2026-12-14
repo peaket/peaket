@@ -2,6 +2,15 @@
 // 정본: docs/observability.md §8 허용 라벨, docs/features/forensic-replay.md 운영 확인 표, docs/verification.md V-T52 ⑬, ADR-0450.
 // inv.inv_ingest_progress에는 (topic, partition)마다 가장 늦은 ingested_at이 있다. 게이지는 그 쌍마다 표본 하나를 내야
 // 파티션 하나가 밀린 것을 같은 토픽의 다른 파티션 최댓값이 가리지 않는다.
+
+/**
+ * (topic, partition)마다 가장 늦게 쓴 시각을 읽는다.
+ * DateTime64를 문자열로 받아 Date.parse하면 프로세스 시간대만큼 지연이 틀어진다. 밀리초 정수로 받는다.
+ * partition은 Kafka 파티션 번호라 십진 문자열로 받아 경보 라벨로 그대로 쓴다(ADR-0450).
+ */
+export const INGEST_LAG_SQL = `SELECT topic, toString(partition) AS partition, toUnixTimestamp64Milli(max(ingested_at)) AS at_ms
+           FROM inv.inv_ingest_progress GROUP BY topic, partition`;
+
 export interface LagRow {
   topic: string;
   /** Kafka 파티션 번호. ClickHouse에서 `toString(partition)`으로 받은 십진 문자열이다 */

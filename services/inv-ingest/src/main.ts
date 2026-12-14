@@ -8,7 +8,7 @@ import { createPlatformLogger, kafkaAuthFromEnv, onSigterm, systemClock } from '
 import { schemaRegistrySource } from '@peaket/platform/stream-worker';
 import { CLICKHOUSE_WRITER, ClickHouseHttp } from './clickhouse.js';
 import { eventDatesFromEnv } from './events.js';
-import { lagSamples, type LagRow } from './lag.js';
+import { INGEST_LAG_SQL, lagSamples, type LagRow } from './lag.js';
 import { migrateInv, type Topology } from './migrate.js';
 import { purgeExpired } from './purge.js';
 import { BatchRefResolver } from './refs.js';
@@ -104,12 +104,7 @@ async function main(argv: string[], env: Env): Promise<void> {
     const reader = new ClickHouseHttp({ baseUrl: c.readerUrl, user: c.readerUser, password: c.readerPassword });
     const timer = setInterval(() => {
       void (async () => {
-        // DateTime64를 문자열로 받아 Date.parse하면 프로세스 시간대만큼 지연이 틀어진다. 밀리초 정수로 받는다.
-        // partition은 Kafka 파티션 번호라 십진 문자열로 받아 경보 라벨로 그대로 쓴다(ADR-0450).
-        const rows = await reader.rows<LagRow>(
-          `SELECT topic, toString(partition) AS partition, toUnixTimestamp64Milli(max(ingested_at)) AS at_ms
-           FROM inv.inv_ingest_progress GROUP BY topic, partition`,
-        );
+        const rows = await reader.rows<LagRow>(INGEST_LAG_SQL);
         for (const sample of lagSamples(rows, Date.now())) {
           lag.set({ topic: sample.topic, partition: sample.partition }, sample.seconds);
         }
