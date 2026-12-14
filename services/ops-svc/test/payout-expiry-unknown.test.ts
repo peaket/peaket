@@ -30,14 +30,17 @@ import {
   timedOut,
 } from './payout-expiry-unknown-support.js';
 
-/** 승인 저장이 다른 파드에 지는 일을 넣는 저장소. 나머지는 진짜 메모리 저장소다 */
+/** 승인 저장이 다른 파드에 지거나(false) 던지는 일을 넣는 저장소. 나머지는 진짜 메모리 저장소다 */
 class LosingStore extends MemoryPayoutApprovalStore {
   loseNextSave = false;
+  /** 이 승인의 저장은 늘 던진다(감사 쓰기 실패·잠금 시간 초과). 실제 저장소도 이때 던지고 아무것도 쓰지 않는다 */
+  brokenSaveOf: string | undefined;
   override async save(record: PayoutApprovalRecord, audit?: Parameters<MemoryPayoutApprovalStore['save']>[1]): Promise<boolean> {
     if (this.loseNextSave) {
       this.loseNextSave = false;
       return false;
     }
+    if (record.approvalId === this.brokenSaveOf) throw new Error('승인을 저장하지 못했다(시험 주입)');
     return super.save(record, audit);
   }
 }
@@ -52,7 +55,8 @@ const stage = () => {
   const store = new LosingStore(audit);
   const payment = new FakePayment();
   const out = new Outbound();
-  const pod = () => new PayoutApprovals({ store, payments: payment, reauth, clock });
+  /** 같은 DB와 payment를 쓰는 다른 파드. 시각을 주면 그 시각에 멈춘 시계를 쓴다(시계가 어긋난 파드) */
+  const pod = (skewedAtMs?: number) => new PayoutApprovals({ store, payments: payment, reauth, clock: skewedAtMs === undefined ? clock : { now: () => skewedAtMs, monotonicMs: () => skewedAtMs } });
   const app = pod();
   const tick = async (atMs: number, ports: Parameters<PayoutApprovals['expireDue']>[1] = out.ports(), by: PayoutApprovals = app) => {
     wall = atMs;
@@ -66,6 +70,10 @@ const stage = () => {
     out,
     pod,
     tick,
+    /** 바퀴가 도는 도중에 앱 시계만 흘린다 */
+    elapse: (ms: number) => {
+      wall += ms;
+    },
     openRows: async (): Promise<readonly PlannedAttempt[]> => ledgerOf(store).listOpen(1_000),
     expiredAudits: () => audit.entries.filter((e) => e.recordType === 'PAYOUT_APPROVAL_EXPIRED').length,
     /** 승인 행이 있는 묶음(갈래 A) */
@@ -342,6 +350,22 @@ describe('F-06-3 IR-02 ② 확인·거절·모름을 가른다', () => {
     expect(s.payment.calls).toHaveLength(3);
   });
 
+  test('F-06-3 IR-02 J-T44 ② U-05b 승인이 대기 중인데 묶음이 사라져 404면(F15) 거절로 닫거나 승인을 만료로 바꾸지 않고 처음 시각부터 계속 묻는다 [ASVS v5.0.0-16.5.3]', async () => {
+    const s = stage();
+    const { batch, row } = await s.withApproval();
+    // 반려가 payment의 묶음은 지웠는데 승인 저장 전에 멈췄다
+    s.payment.batches.delete(batch.batchId);
+
+    for (const [n, atMs] of [DUE, DUE + TICK].entries()) {
+      expect(await s.tick(atMs)).toEqual(ONE_FAILED);
+      expect(s.payment.calls).toHaveLength(n + 1);
+    }
+    expect(await s.openRows()).toEqual([expect.objectContaining({ batchId: batch.batchId, approvalId: row.approvalId, status: 'REQUESTED', attempts: 2, requestedAtMs: DUE, lastError: 'REJECTED' })]);
+    expect(await s.store.find(row.approvalId)).toEqual(row);
+    expect(s.audit.entries).toEqual([]);
+    expect(outOf(s.out)).toEqual(SILENT);
+  });
+
   test.each(badShapes)('F-06-3 IR-02 J-T44 ② U-06 모양이 틀린 200($name)은 만료로 세지 않고 다음 바퀴가 다시 묻는다 [ASVS v5.0.0-16.5.3]', async ({ reply }) => {
     const s = stage();
     const batch = s.payment.add();
@@ -391,22 +415,27 @@ describe('F-06-3 IR-02 ② 확인·거절·모름을 가른다', () => {
   });
 });
 
-/** 두 갈래에 같은 보내기를 본다(계획 D-04). 단언은 같고 승인 ID만 다르다 */
-const branches = [
-  { branch: '승인 행이 없는 묶음', approval: false },
-  { branch: '승인 행이 있는 묶음', approval: true },
-] as const;
-const prepare = async (s: ReturnType<typeof stage>, approval: boolean, promoterIds: readonly string[]) => {
-  if (!approval) return { batchId: s.payment.add({ promoterIds }).batchId, approvalId: undefined };
-  const { batch, row } = await s.withApproval({ promoterIds });
-  return { batchId: batch.batchId, approvalId: row.approvalId };
+/** 승인이 없거나 어느 상태든 같은 보내기를 본다(계획 D-04, §2.4 단계 2는 승인 상태를 보지 않는다). 단언은 같고 승인 ID와 승인 행의 끝만 다르다 */
+const branches: readonly { branch: string; approval: Partial<PayoutApprovalRecord> | undefined }[] = [
+  { branch: '승인 행이 없는 묶음', approval: undefined },
+  { branch: '승인이 대기 중인 묶음', approval: { status: 'PENDING_APPROVAL' } },
+  { branch: '승인이 FAILED인 묶음', approval: { status: 'FAILED', failure: '지급을 시작하지 못했다', version: 3, approverId: COMMANDER.accountId } },
+  { branch: '승인이 멈춘 EXECUTING인 묶음', approval: { status: 'EXECUTING', version: 2, approverId: COMMANDER.accountId, updatedAt: new Date(DUE - STALLED) } },
+];
+const prepare = async (s: ReturnType<typeof stage>, approval: (typeof branches)[number]['approval'], promoterIds: readonly string[]) => {
+  const { batchId } = s.payment.add({ promoterIds, status: approval ? 'PENDING_APPROVAL' : 'PREPARED' });
+  const row = approval && approvalRow({ batchId, ...approval });
+  if (row) await s.store.insert(row);
+  /** 대기 승인만 EXPIRED가 되고, FAILED·EXECUTING 승인 행은 한 칸도 바뀌지 않는다 */
+  const closed = row?.status === 'PENDING_APPROVAL' ? expect.objectContaining({ status: 'EXPIRED', version: row.version + 1 }) : row;
+  return { batchId, approvalId: row?.approvalId, approvalNow: async () => (row ? s.store.find(row.approvalId) : undefined), closed };
 };
 const idOf = (approvalId: string | undefined) => (approvalId === undefined ? {} : { approvalId });
 
 describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', () => {
   test.each(branches)('F-06-3 IR-02 J-T44 ③ U-08 $branch: 한 판매자가 실패하면 다음 바퀴는 그 판매자에게만 보낸다', async ({ approval }) => {
     const s = stage();
-    const { batchId, approvalId } = await prepare(s, approval, ['promoter-a', 'promoter-b', 'promoter-c']);
+    const { batchId, approvalId, approvalNow, closed } = await prepare(s, approval, ['promoter-a', 'promoter-b', 'promoter-c']);
     s.out.failSend.set('promoter-b', 1);
 
     // 발송 실패는 만료 실패로 세지 않는다
@@ -419,6 +448,7 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     expect(s.out.sent).toEqual(noticesOf(batchId, ['promoter-b'], idOf(approvalId)));
     expect(s.out.opened).toEqual([]);
     expect(s.payment.calls).toHaveLength(1);
+    expect(await approvalNow()).toEqual(closed);
 
     s.out.clear();
     expect(await s.tick(DUE + 2 * TICK)).toEqual(NOTHING);
@@ -442,7 +472,7 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
 
   test.each(branches)('F-06-3 IR-02 J-T44 ③ U-09 $branch: 경보가 실패하면 다음 바퀴는 경보만 다시 연다', async ({ approval }) => {
     const s = stage();
-    const { batchId, approvalId } = await prepare(s, approval, ['promoter-a', 'promoter-b']);
+    const { batchId, approvalId, approvalNow, closed } = await prepare(s, approval, ['promoter-a', 'promoter-b']);
     s.out.failOpen = 1;
 
     expect(await s.tick(DUE)).toEqual(ONE_EXPIRED);
@@ -454,6 +484,7 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     expect(s.out.sent).toEqual([]);
     expect(s.out.opened).toEqual([alertOf(idOf(approvalId))]);
     expect(s.payment.calls).toHaveLength(1);
+    expect(await approvalNow()).toEqual(closed);
 
     s.out.clear();
     expect(await s.tick(DUE + 2 * TICK)).toEqual(NOTHING);
@@ -531,6 +562,19 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     expect(s.payment.calls).toEqual([]);
   });
 
+  test('F-06-3 IR-02 J-T44 ③ U-11 잡은 시간은 바퀴를 시작한 때가 아니라 잡는 순간부터 2분이다', async () => {
+    const s = stage();
+    s.payment.add({ promoterIds: ['promoter-a'] });
+    // 만료 호출이 시간 초과를 거듭해 바퀴가 2분을 넘긴 모습
+    s.payment.onExpire = async () => s.elapse(CLAIM);
+    const during: (number | null)[] = [];
+    await s.tick(DUE, s.out.ports(async () => {
+      during.push(...(await s.openRows()).map((r) => r.notifyClaimedUntilMs));
+    }));
+    // 알림 하나와 경보 하나를 보내는 동안
+    expect(during).toEqual([DUE + CLAIM + CLAIM, DUE + CLAIM + CLAIM]);
+  });
+
   test('F-06-3 IR-02 J-T44 ③ F8 보낸 뒤 기록하지 못하면 그 판매자에게만 같은 중복 열쇠로 한 번 더 간다', async () => {
     const s = stage();
     const batch = s.payment.add();
@@ -556,13 +600,34 @@ describe('F-06-3 IR-02 ③ 실패한 것만, 한 파드만 다시 보낸다', ()
     expect(await s.openRows()).toEqual([]);
   });
 
-  test('F-06-3 IR-02 J-T44 ③ F10 다 보낸 뒤 끝을 적지 못하면 다음 바퀴는 보낼 것 없이 닫는다', async () => {
+  test('F-06-3 IR-02 J-T44 ③ F8 경보를 연 뒤 기록하지 못하면 다음 바퀴에 경보만 한 번 더 열리고 닫힌다', async () => {
     const s = stage();
-    s.payment.add();
+    const batch = s.payment.add();
+    vi.spyOn(ledgerOf(s.store), 'recordAlerted').mockImplementationOnce(async () => {
+      throw new Error('원장에 쓰지 못했다(시험 주입)');
+    });
+
+    expect(await s.tick(DUE)).toEqual(ONE_EXPIRED);
+    expect(outOf(s.out)).toEqual({ sent: noticesOf(batch.batchId, ['promoter-a', 'promoter-b']), opened: [alertOf()] });
+    expect(await s.openRows()).toEqual([expect.objectContaining({ status: 'CONFIRMED', alertedAtMs: null, notifiedAtMs: null })]);
+
+    s.out.clear();
+    expect(await s.tick(DUE + TICK)).toEqual(NOTHING);
+    expect(outOf(s.out)).toEqual({ sent: [], opened: [alertOf()] });
+    expect(await s.openRows()).toEqual([]);
+  });
+
+  test('F-06-3 IR-02 J-T44 ③ F10 다 보낸 뒤 끝을 적지 못해도 같은 바퀴의 다음 묶음을 만료·알림하고, 다음 바퀴는 보낼 것 없이 닫는다', async () => {
+    const s = stage();
+    const batches = [s.payment.add({ promoterIds: ['promoter-a'] }), s.payment.add({ promoterIds: ['promoter-b'] })];
+    // 먼저 처리되는 묶음의 끝 쓰기만 실패한다
     vi.spyOn(ledgerOf(s.store), 'finishDelivery').mockImplementationOnce(async () => {
       throw new Error('원장에 쓰지 못했다(시험 주입)');
     });
-    expect(await s.tick(DUE)).toEqual(ONE_EXPIRED);
+    expect(await s.tick(DUE)).toEqual({ expired: 2, failed: 0 });
+    expect(batches.map((b) => s.payment.statusOf(b.batchId))).toEqual(['EXPIRED', 'EXPIRED']);
+    expect(s.out.sent.map((n) => n.dedupeKey).sort()).toEqual([`payout-postponed:${batches[0]!.batchId}:promoter-a`, `payout-postponed:${batches[1]!.batchId}:promoter-b`].sort());
+    expect(s.out.opened).toEqual([alertOf(), alertOf()]);
     expect(await s.openRows()).toEqual([expect.objectContaining({ status: 'CONFIRMED', notifiedAtMs: null })]);
     s.out.clear();
     expect(await s.tick(DUE + TICK)).toEqual(NOTHING);
@@ -630,6 +695,75 @@ describe('F-06-3 IR-02 ④ 승인 행이 있는 묶음', () => {
     expect(await s.store.find(row.approvalId)).toMatchObject({ status: 'EXPIRED', version: 2 });
   });
 
+  test('F-06-3 IR-02 J-T44 ④ U-12 만료를 확인한 뒤 답이 오기 전에 시계가 늦은 파드의 승인이 들어와 져도, 다음 바퀴가 한 번 알린다 [ASVS v5.0.0-2.3.4]', async () => {
+    const s = stage();
+    const { batch, row } = await s.withApproval();
+    let late: unknown;
+    s.payment.onCommitted = async () => {
+      s.payment.onCommitted = undefined;
+      late = await s.pod(DUE - 1).approve(row.approvalId, COMMANDER, 'reauth-token').catch((e: unknown) => e);
+    };
+
+    expect(await s.tick(DUE)).toEqual(ONE_FAILED);
+    expect(late).toMatchObject({ slug: 'payout-batch-not-approved', status: 409 });
+    expect(s.payment.executed).toEqual([]);
+    expect(s.payment.statusOf(batch.batchId)).toBe('EXPIRED');
+    const failed = await s.store.find(row.approvalId);
+    expect(failed).toMatchObject({ status: 'FAILED', approverId: COMMANDER.accountId, version: 3 });
+    expect(outOf(s.out)).toEqual(SILENT);
+
+    expect(await s.tick(DUE + TICK)).toEqual(NOTHING);
+    expect(s.out.sent).toEqual(noticesOf(batch.batchId, ['promoter-a', 'promoter-b'], { approvalId: row.approvalId }));
+    expect(s.out.opened).toEqual([alertOf({ approvalId: row.approvalId })]);
+    expect(s.payment.calls).toHaveLength(1);
+    expect(await s.store.find(row.approvalId)).toEqual(failed);
+    expect(s.expiredAudits()).toBe(0);
+
+    s.out.clear();
+    expect(await s.tick(DUE + 2 * TICK)).toEqual(NOTHING);
+    expect(outOf(s.out)).toEqual(SILENT);
+  });
+
+  test('F-06-3 IR-02 J-T44 ④ U-12 한 승인의 저장이 계속 던져도 나머지 묶음을 모두 처리하고, 저장이 살아난 바퀴에 한 번 알린다 [ASVS v5.0.0-16.5.3]', async () => {
+    const s = stage();
+    const unknown = s.payment.add({ promoterIds: ['promoter-unknown'] });
+    s.payment.failAfter.set(unknown.batchId, [timedOut()]);
+    expect(await s.tick(DUE)).toEqual(ONE_FAILED);
+
+    const pendingOf = async (promoterId: string, createdAt: Date) => {
+      const batch = s.payment.add({ status: 'PENDING_APPROVAL', promoterIds: [promoterId] });
+      const row = approvalRow({ batchId: batch.batchId, createdAt });
+      await s.store.insert(row);
+      return { batch, row };
+    };
+    const other = await pendingOf('promoter-other', new Date(DUE - 7_200_000));
+    // 저장소는 나중에 만든 승인부터 준다. 막힌 승인이 먼저 처리되어야 뒤의 셋이 멈추는지 드러난다
+    const blocked = await pendingOf('promoter-blocked', new Date(DUE - 3_600_000));
+    const prepared = s.payment.add({ promoterIds: ['promoter-prepared'] });
+    s.store.brokenSaveOf = blocked.row.approvalId;
+
+    expect(await s.tick(DUE + TICK)).toEqual({ expired: 3, failed: 1 });
+    const keyOf = (batchId: string, promoterId: string) => `payout-postponed:${batchId}:${promoterId}`;
+    expect(s.out.sent.map((n) => n.dedupeKey).sort()).toEqual([keyOf(unknown.batchId, 'promoter-unknown'), keyOf(other.batch.batchId, 'promoter-other'), keyOf(prepared.batchId, 'promoter-prepared')].sort());
+    expect(s.out.opened).toHaveLength(3);
+    expect(await s.store.find(other.row.approvalId)).toMatchObject({ status: 'EXPIRED', version: 2 });
+    expect(await s.store.find(blocked.row.approvalId)).toEqual(blocked.row);
+    const held = { batchId: blocked.batch.batchId, status: 'CONFIRMED', notifyRequired: true, deliveredPromoterIds: [], alertedAtMs: null, notifiedAtMs: null };
+    expect(await s.openRows()).toEqual([expect.objectContaining(held)]);
+
+    s.out.clear();
+    expect(await s.tick(DUE + 2 * TICK)).toEqual(ONE_FAILED);
+    expect(outOf(s.out)).toEqual(SILENT);
+
+    s.store.brokenSaveOf = undefined;
+    expect(await s.tick(DUE + 3 * TICK)).toEqual(ONE_EXPIRED);
+    const want = { sent: noticesOf(blocked.batch.batchId, ['promoter-blocked'], { approvalId: blocked.row.approvalId }), opened: [alertOf({ approvalId: blocked.row.approvalId })] };
+    expect(outOf(s.out)).toEqual(want);
+    expect(await s.store.find(blocked.row.approvalId)).toMatchObject({ status: 'EXPIRED', version: 2 });
+    expect(await s.tick(DUE + 4 * TICK)).toEqual(NOTHING);
+    expect(outOf(s.out)).toEqual(want);
+  });
+
   test('F-06-3 IR-02 J-T44 ④ U-14 답을 모르는 동안 승인 행이 생긴 묶음도 그 승인 ID로 한 번만 알린다', async () => {
     const s = stage();
     const batch = s.payment.add();
@@ -691,7 +825,7 @@ describe('F-06-3 IR-02 ⑤ 적지 못하면 부르지 않는다', () => {
     expect(await s.tick(DUE)).toEqual({ expired: 1, failed: 1 });
     expect(s.payment.callsOf(blocked.batchId)).toEqual([]);
     expect(s.payment.statusOf(blocked.batchId)).toBe(approval ? 'PENDING_APPROVAL' : 'PREPARED');
-    expect(s.expiredAudits()).toBe(approval ? 1 : 0);
+    expect(s.expiredAudits()).toBe(approval?.status === 'PENDING_APPROVAL' ? 1 : 0);
     expect(s.out.sent).toEqual(noticesOf(other.batchId, ['promoter-b'], idOf(other.approvalId)));
 
     // F1: 원장이 살아나면 목록에서 다시 찾아 만료하고 알린다
@@ -930,12 +1064,14 @@ describe('F-06-3 IR-02 ⑨ payment만 승인 대기로 남은 묶음을 승인 �
   });
 
   const running = { status: 'EXECUTING', updatedAt: new Date(DUE - 60_000) } as const;
+  // 만료해도 되는 쪽(FAILED)을, 없으면 실패로 세는 쪽(DONE)을 더 최근에 만든 것으로 둔다. 가장 최근 하나만 보고 가르면 줄마다 틀린다
+  const latest = { createdAt: new Date(DUE - 3_600_000) } as const;
   test.each([
-    { name: 'FAILED와 막 시작한 EXECUTING', rows: [{ status: 'FAILED' }, running], out: NOTHING },
-    { name: '막 시작한 EXECUTING과 FAILED', rows: [running, { status: 'FAILED' }], out: NOTHING },
-    { name: 'FAILED와 DONE', rows: [{ status: 'FAILED' }, { status: 'DONE' }], out: ONE_FAILED },
-    { name: 'DONE과 FAILED', rows: [{ status: 'DONE' }, { status: 'FAILED' }], out: ONE_FAILED },
-    { name: 'DONE과 막 시작한 EXECUTING', rows: [{ status: 'DONE' }, running], out: NOTHING },
+    { name: 'FAILED와 막 시작한 EXECUTING', rows: [{ status: 'FAILED', ...latest }, running], out: NOTHING },
+    { name: '막 시작한 EXECUTING과 FAILED', rows: [running, { status: 'FAILED', ...latest }], out: NOTHING },
+    { name: 'FAILED와 DONE', rows: [{ status: 'FAILED', ...latest }, { status: 'DONE' }], out: ONE_FAILED },
+    { name: 'DONE과 FAILED', rows: [{ status: 'DONE' }, { status: 'FAILED', ...latest }], out: ONE_FAILED },
+    { name: 'DONE과 막 시작한 EXECUTING', rows: [{ status: 'DONE', ...latest }, running], out: NOTHING },
   ] as const)('F-06-3 IR-02 J-T44 ⑨ U-33 승인이 여럿이면 만료하지 않는 쪽이 이긴다($name)', async ({ rows, out }) => {
     const s = stage();
     const batch = s.payment.add({ status: 'PENDING_APPROVAL' });

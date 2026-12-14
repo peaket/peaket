@@ -129,7 +129,11 @@ export class FakePayment implements PayoutPaymentClient {
   onList: (() => Promise<void>) | undefined;
   /** 호출 안에서 부르는 갈고리(호출 순간의 원장을 보거나 두 파드를 만나게 한다) */
   onExpire: ((batchId: string) => Promise<void>) | undefined;
+  /** 만료를 저장한 뒤, 답을 주기 전의 갈고리(그 사이에 늦은 승인이 들어온다). onExpire는 저장하기 전이다 */
+  onCommitted: ((batchId: string) => Promise<void>) | undefined;
   transitions = 0;
+  /** executeBatch가 불린 묶음(돈이 나가는 호출) */
+  readonly executed: string[] = [];
 
   add(o: { status?: 'PREPARED' | 'PENDING_APPROVAL'; pg?: 'TOSS' | 'PORTONE'; payoutDate?: string; promoterIds?: readonly string[]; firstDate?: string } = {}): PayoutBatchView {
     const view: PayoutBatchView = { batchId: randomUUID(), pg: o.pg ?? 'TOSS', pgStore: 'STANDARD', payoutDate: o.payoutDate ?? PAYOUT_DATE, totalAmount: 2_500_000_000, statementCount: 3, status: o.status ?? 'PREPARED' };
@@ -160,6 +164,7 @@ export class FakePayment implements PayoutPaymentClient {
       this.transitions += 1;
       firstExpiry = true;
     }
+    await this.onCommitted?.(batchId);
     const after = this.failAfter.get(batchId)?.shift();
     if (after !== undefined) throw after;
     const replies = this.badReplies.get(batchId);
@@ -193,11 +198,21 @@ export class FakePayment implements PayoutPaymentClient {
   async createBatch(): Promise<PayoutBatchView> {
     throw new Error('이 시험은 묶음을 만들지 않는다');
   }
-  async approveBatch(): Promise<PayoutBatchView> {
-    throw new Error('이 시험은 승인하지 않는다');
+  /** 실제 payment: 승인 대기만 승인하고 나머지(EXPIRED 포함)는 409다(settlements.ts approveBatch) */
+  async approveBatch(batchId: string): Promise<PayoutBatchView> {
+    return this.#advance(batchId, 'PENDING_APPROVAL', 'APPROVED');
   }
-  async executeBatch(): Promise<PayoutBatchView> {
-    throw new Error('이 시험은 실행하지 않는다');
+  /** 실제 payment: 승인된 묶음만 실행하고 나머지는 409다(settlements.ts executeBatch) */
+  async executeBatch(batchId: string): Promise<PayoutBatchView> {
+    this.executed.push(batchId);
+    return this.#advance(batchId, 'APPROVED', 'SUBMITTED');
+  }
+  #advance(batchId: string, from: string, to: string): PayoutBatchView {
+    const batch = this.batches.get(batchId);
+    if (!batch) throw notFound();
+    if (batch.view.status !== from) throw new ProblemError({ type: 'payout-batch-not-approved', status: 409, title: '지급 묶음의 상태가 맞지 않습니다' });
+    batch.view.status = to;
+    return { ...batch.view };
   }
   async recordPortoneExecution(): Promise<PayoutBatchView> {
     throw new Error('이 시험은 수기 실행을 쓰지 않는다');
