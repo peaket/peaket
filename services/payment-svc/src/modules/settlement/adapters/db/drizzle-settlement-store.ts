@@ -968,7 +968,9 @@ export class DrizzleSettlementStore implements SettlementStore {
 
   async releasePayoutBatch(batchId: string): Promise<boolean> {
     return this.db.transaction(async (tx) => {
-      const rows = await tx.select({ status: payoutBatch.status }).from(payoutBatch).where(eq(payoutBatch.id, batchId)).limit(1);
+      // 만료·승인과 같은 차례(묶음 → 정산서)로 묶음 행을 먼저 잡는다. 지급 건을 넣을 때 외래 키가 거는 FOR KEY SHARE와도 줄을 서야 하므로
+      // FOR NO KEY UPDATE가 아니라 FOR UPDATE다. 아래 상태와 지급 건은 잠근 뒤의 값이다(data.md §5, ADR-0452 결정 7)
+      const rows = await tx.select({ status: payoutBatch.status }).from(payoutBatch).where(eq(payoutBatch.id, batchId)).for('update');
       const status = rows[0]?.status;
       if (status !== 'PENDING_APPROVAL' && status !== 'APPROVED') return false;
       const payouts = await tx.select({ id: payout.id }).from(payout).where(eq(payout.batchId, batchId)).limit(1);
