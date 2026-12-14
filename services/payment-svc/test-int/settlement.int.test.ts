@@ -126,7 +126,7 @@ describe('정산·지급·KYC PostgreSQL [R-574]', () => {
     const tables = await db.pool.query("select table_name from information_schema.tables where table_schema = 'public' and table_name in ('settlement_statement','statement_source','statement_dispute','payout_batch','payout','seller_kyc','payout_account') order by table_name");
     expect(tables.rows.map((r) => r.table_name)).toEqual(['payout', 'payout_account', 'payout_batch', 'seller_kyc', 'settlement_statement', 'statement_dispute', 'statement_source']);
     // 재적용은 실행기 결과(F-09-2, docs/devops.md §7.2 실행기 계약)로 새로 적용·채택한 파일과 남은 파일이 없음을 본다
-    await expect(migratePayment(pgc.url)).resolves.toEqual({ applied: [], adopted: [], pending: [], dryRun: false });
+    await expect(migratePayment(pgc.url)).resolves.toEqual({ applied: [], adopted: [], pending: [], ahead: [], dryRun: false });
   });
 
   // F-07-5 리뷰 RV-01(시험 담당 2026-11-23): 승인 뒤 전액 취소(5,000,000원)도 판매 대금에 원금을 넣는다(정본 §4.1 '전액 취소된 결제').
@@ -213,7 +213,7 @@ describe('정산·지급·KYC PostgreSQL [R-574]', () => {
       { table_name: 'receivable_movement', table_type: 'BASE TABLE' },
     ]);
     // 재적용은 실행기 결과(F-09-2, docs/devops.md §7.2 실행기 계약)로 새로 적용·채택한 파일과 남은 파일이 없음을 본다
-    await expect(migratePayment(pgc.url)).resolves.toEqual({ applied: [], adopted: [], pending: [], dryRun: false });
+    await expect(migratePayment(pgc.url)).resolves.toEqual({ applied: [], adopted: [], pending: [], ahead: [], dryRun: false });
   });
 
   test('상품 정산서는 주문 항목 원천으로 계산되고 상품 목록에 나온다', async () => {
