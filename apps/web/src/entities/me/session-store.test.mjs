@@ -140,3 +140,31 @@ test('NFR-012 FIX-tbt T3 ② 다음 작업을 기다리는 사이 refresh()를 �
   assert.equal(store.get().status, 'member');
   assert.equal(store.get().me.name, '지민');
 });
+
+test('NFR-012 FIX-tbt T3 ③ 첫 구독을 같은 작업에서 떼고 다시 구독해도(StrictMode의 차례) 요청은 한 번 나가고, 답하면 member다', async () => {
+  const { store, requests } = heldStore();
+  const off = store.subscribe(() => {});
+  off();
+  const seen = [];
+  store.subscribe(() => seen.push(store.get().status));
+  await tick();
+  assert.equal(requests.length, 1, '첫 구독을 떼면서 미뤄 둔 받기가 사라졌거나 두 번 나갔다');
+  requests[0].resolve(member('지민'));
+  await tick();
+  assert.deepEqual(seen, ['member']);
+  assert.equal(store.get().me.name, '지민');
+});
+
+test('NFR-012 FIX-tbt T3 ④ 다음 작업을 기다리는 사이 refreshIfStarted()를 불러도 요청은 한 번이고, 답하면 member다', async () => {
+  const { store, requests } = heldStore();
+  store.subscribe(() => {});
+  // 여기서 바로 받을지 미뤄 둔 받기에 맡길지는 정하지 않는다
+  const refreshed = store.refreshIfStarted();
+  await tick();
+  assert.equal(requests.length, 1);
+  requests[0].resolve(member('지민'));
+  await refreshed;
+  await tick();
+  assert.equal(store.get().status, 'member');
+  assert.equal(store.get().me.name, '지민');
+});
