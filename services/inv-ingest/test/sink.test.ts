@@ -160,7 +160,10 @@ describe('진행 행의 읽은 시각', () => {
   };
   const rejectedAt = (kafkaTs: string, n: number) => ({ topic: TOPIC, partition: 3, offset: String(n), kafkaTs, schemaId: null, reason: 'DESERIALIZE' as const });
 
-  const progressOf = async (records: ReturnType<typeof orderAt>[], rejected: ReturnType<typeof rejectedAt>[]) => {
+  type Read = ReturnType<typeof orderAt>;
+  type Unread = ReturnType<typeof rejectedAt>;
+  const batchOf = (records: Read[], rejected: Unread[]) => ({ topic: TOPIC, partition: 3, firstOffset: '0', lastOffset: String(records.length + rejected.length - 1), dedupToken: 'tok', records, rejected });
+  const harness = (clock: () => number = () => T) => {
     const progress: Record<string, unknown>[] = [];
     const sink = new InvSink({
       clickhouse: {
@@ -168,16 +171,19 @@ describe('진행 행의 읽은 시각', () => {
           if (table === 'inv.inv_ingest_progress') progress.push(...rows.map((r) => ({ ...r })));
         },
       },
-      clock: () => T,
+      clock,
       eventDates: new Map([
         [EVENT, '2030-01-01'],
         [EVENT2, '2030-01-01'],
       ]),
       asnTable: { version: 0, hosting: [], proxy: [] },
     });
-    const total = records.length + rejected.length;
-    await sink.write({ topic: TOPIC, partition: 3, firstOffset: '0', lastOffset: String(total - 1), dedupToken: 'tok', records, rejected });
-    return progress;
+    return { sink, progress };
+  };
+  const progressOf = async (records: Read[], rejected: Unread[]) => {
+    const h = harness();
+    await h.sink.write(batchOf(records, rejected));
+    return h.progress;
   };
 
   test('ST-T21 ⑭-2 진행 행에 묶음에서 읽은 가장 늦은 Kafka 시각을 쓴다', async () => {
@@ -214,5 +220,64 @@ describe('진행 행의 읽은 시각', () => {
     }
     const some = await progressOf([orderAt(EVENT, '', 0), orderAt(EVENT, String(early), 1)], [rejectedAt('0', 2)]);
     expect(some.map((r) => r.read_to)).toEqual([iso(early), iso(early)]);
+  });
+
+  // docs/streaming.md §6.4 '적재 진행의 시각'. Kafka 시각은 보낸 쪽 시계의 값이라 작업자 시계보다 늦은 것은 믿지 않는다.
+  test('ST-T21 ⑭-2 작업자 시계보다 늦은 시각은 모르는 시각으로 보고 잘라 쓰지 않는다', async () => {
+    const DAY = 86_400_000;
+    const past = T - 2 * 3_600_000;
+    /** 시각마다 레코드를 하나씩 만들어, 읽은 레코드로도 읽지 못한 레코드로도 같은 묶음을 쓴다. 칸이 없으면 '없음'이다 */
+    const bothWays = async (times: string[]) => {
+      const seen = (rows: Record<string, unknown>[]) => rows.map((row) => ('read_to' in row ? row.read_to : '없음'));
+      return {
+        read: seen(await progressOf(times.map((t, n) => orderAt(EVENT, t, n)), [])),
+        unread: seen(await progressOf([], times.map((t, n) => rejectedAt(t, n)))),
+      };
+    };
+    /** 읽은 레코드는 회차 행과 전체 행 둘, 읽지 못한 레코드만이면 전체 행 하나다 */
+    const all = (value: string) => ({ read: [value, value], unread: [value] });
+
+    // 경계: 작업자 시계와 같은 시각까지 쓴다
+    expect(await bothWays([String(T)])).toEqual(all(iso(T)));
+    expect(await bothWays([String(T + 1)])).toEqual(all('없음'));
+    expect(await bothWays([String(past), String(T + 1)])).toEqual(all(iso(past)));
+    // 하루 앞선 레코드가 섞여도 작업자 시계로 자르지 않고 남은 시각을 쓴다
+    expect(await bothWays([String(T + DAY), String(past)])).toEqual(all(iso(past)));
+
+    // 전부 미래면 칸만 빠지고 나머지 진행은 그대로 쓴다
+    const future = await progressOf([orderAt(EVENT, String(T + DAY), 0), orderAt(EVENT2, String(T + 5), 1)], [rejectedAt(String(T + 1), 2)]);
+    expect(future).toEqual([EVENT, EVENT2, ''].map((event_id) => ({ topic: TOPIC, partition: 3, event_id, offset: '3', ingested_at: iso(T) })));
+
+    // 단위를 잘못 적었거나 수가 아닌 값에도 던지지 않는다. 던지면 실행기가 같은 묶음을 되풀이해 파티션이 멈춘다
+    for (const odd of [`${past}000`, `${past}000000`, '-1', `-${past}000000`, 'Infinity', 'not-a-time']) {
+      expect(await bothWays([odd, String(past)]), odd).toEqual(all(iso(past)));
+      expect(await bothWays([odd]), odd).toEqual(all('없음'));
+    }
+
+    // 한쪽은 읽고 한쪽은 읽지 못한 묶음
+    const mixed = await progressOf([orderAt(EVENT, String(past), 0)], [rejectedAt(String(T + DAY), 1)]);
+    expect(mixed.map((r) => r.read_to)).toEqual([iso(past), iso(past)]);
+
+    // 싣지 않고 건너뛰는 레코드도 같은 규칙으로 센다
+    const pulse = (timestamp: string, n: number) => ({ ...orderAt(EVENT, timestamp, n), value: { record: 'PipelinePulse', key: null, schemaId: 1, value: {} } });
+    const skippedFuture = await progressOf([orderAt(EVENT, String(past), 0), pulse(String(T + 1), 1)], []);
+    expect(skippedFuture.map((r) => r.read_to)).toEqual([iso(past), iso(past)]);
+    const skippedPast = await progressOf([orderAt(EVENT, String(past), 0), pulse(String(past + 60_000), 1)], []);
+    expect(skippedPast.map((r) => r.read_to)).toEqual([iso(past + 60_000), iso(past + 60_000)]);
+
+    // 모르는 묶음 다음에 바른 시각의 묶음이 오면 그 묶음의 행이 채운다
+    const h = harness();
+    await h.sink.write(batchOf([], [rejectedAt(String(T + DAY), 0)]));
+    await h.sink.write(batchOf([], [rejectedAt(String(past), 0)]));
+    expect(h.progress.map((r) => ['read_to' in r, r.read_to])).toEqual([
+      [false, undefined],
+      [true, iso(past)],
+    ]);
+
+    // 견주는 시각은 그 묶음의 ingested_at 하나다. 시계를 다시 읽으면 그사이 지난 시각이 들어온다
+    let reads = 0;
+    const moving = harness(() => T + reads++ * 1_000);
+    await moving.sink.write(batchOf([], [rejectedAt(String(past), 0), rejectedAt(String(T + 500), 1)]));
+    expect(moving.progress.map((r) => [r.ingested_at, r.read_to])).toEqual([[iso(T), iso(past)]]);
   });
 });
