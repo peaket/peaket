@@ -1,6 +1,6 @@
 # 봇 표본 적재 작업자의 소비 밀림·지표 없음 경보(F-11-2-bot-sample-metrics, BOT-080, FR-049, INT-02)의 합성 시계열 시험. 시험 F112M ⑤·⑥.
 # 정본: docs/observability.md §5 '스트림 작업자 신호'의 '계속 늘어남'(파티션마다 최근 3분 기울기가 0보다 큰 상태가 10분)과
-#       '지표 없음'(원하는 복제 수가 0보다 큰데 밀림 지표가 없는 상태가 10분), §4(평가 30초·'그 밖의 긁기 작업' 15초), §8(허용 라벨 topic·partition).
+#       '지표 없음'(원하는 복제 수보다 긁힌 파드나 준비된 파드가 적은 상태가 10분. 밀림 지표가 있고 없음으로는 판단하지 않는다), §4(평가 30초·'그 밖의 긁기 작업' 15초), §8(허용 라벨 topic·partition).
 #       계획: docs/review/plans/F-11-2-bot-sample-metrics.md '시험'.
 # 입력 간격 15초, 평가 30초. '울리지 않는다'는 끝 시각에 처음부터의 ALERTS 기록(count_over_time)이 비었는지로 본다(한 시각만 보면 잠깐 울린 것을 놓친다).
 # rule_files는 저장소 뿌리 기준이다. 실행: node --test deploy/platform/observability/test/bot-review.test.mjs
@@ -171,12 +171,39 @@ tests:
       - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_lag_high"}[20m])'
         eval_time: 20m
         exp_samples: []
-  - name: 'F112M ⑥ Deployment는 있는데 밀림 지표가 없으면 10분 뒤 울린다'
+  - name: 'F112M ⑥ 긁는 대상이 하나도 없으면 10분 뒤 울린다'
+    interval: 15s
+    input_series:
+      # ops-svc는 긁히지만 이 작업자의 up 계열은 없다(PodMonitor가 고르지 못한 때)
+      - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x80'
+      - series: 'kube_deployment_status_replicas_available{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x80'
+      - series: 'up{app="ops-svc",namespace="ops",pod="ops-svc-a"}'
+        values: '1x80'
+      - series: 'up{app="ops-svc",namespace="ops",pod="ops-svc-b"}'
+        values: '1x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
+        eval_time: 9m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="pending", kind="hygiene", severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="firing", kind="hygiene", severity="sev3"}'
+            value: 1
+  - name: 'F112M ⑥ 두 파드 모두 긁기에 실패하면 10분 뒤 울린다'
     interval: 15s
     input_series:
       - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
         values: '2x80'
-      - series: 'stream_consumer_lag_records{worker="ops-rt",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+      - series: 'kube_deployment_status_replicas_available{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x80'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x80'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-b"}'
         values: '0x80'
     promql_expr_test:
       - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
@@ -184,18 +211,89 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="pending", kind="hygiene", severity="sev3"}'
             value: 1
-      # 다른 작업자의 지표가 있어도 이 작업자 것이 아니면 없는 것이다
       - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
         eval_time: 10m
         exp_samples:
           - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="firing", kind="hygiene", severity="sev3"}'
             value: 1
+  - name: 'F112M ⑥ 한 파드만 긁기에 실패해도 10분 뒤 울린다'
+    interval: 15s
+    input_series:
+      # 파드마다 맡은 파티션이 달라 하나만 빠져도 그 파티션의 밀림을 잃는다
+      - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x80'
+      - series: 'kube_deployment_status_replicas_available{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x80'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '1x80'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-b"}'
+        values: '0x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
+        eval_time: 9m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="pending", kind="hygiene", severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="firing", kind="hygiene", severity="sev3"}'
+            value: 1
+  - name: 'F112M ⑥ 긁히지만 준비된 파드가 없으면 10분 뒤 울린다'
+    interval: 15s
+    input_series:
+      # Kafka 구독을 마치지 못한 작업자: /metrics는 열리고 /ready는 503이다
+      - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x80'
+      - series: 'kube_deployment_status_replicas_available{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '0x80'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '1x80'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-b"}'
+        values: '1x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
+        eval_time: 9m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="pending", kind="hygiene", severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="firing", kind="hygiene", severity="sev3"}'
+            value: 1
+  - name: 'F112M ⑥ 첫 레코드 전의 건강한 작업자는 밀림 지표가 없어도 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x80'
+      - series: 'kube_deployment_status_replicas_available{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x80'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '1x80'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-b"}'
+        values: '1x80'
+    promql_expr_test:
+      # 밀림 계열이 하나도 없다(파티션의 첫 레코드 뒤에야 생긴다)
+      - expr: 'count(stream_consumer_lag_records)'
+        eval_time: 20m
+        exp_samples: []
+      # 대기에도 들지 않는다
+      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_metrics_missing"}[20m])'
+        eval_time: 20m
+        exp_samples: []
   - name: 'F112M ⑥ 배포 전이면 울리지 않는다'
     interval: 15s
     input_series:
-      # 이 작업자의 Deployment가 아직 없다
+      # 이 작업자의 Deployment가 아직 없고 ops-svc만 있다
       - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc"}'
         values: '2x80'
+      - series: 'kube_deployment_status_replicas_available{namespace="ops",deployment="ops-svc"}'
+        values: '2x80'
+      - series: 'up{app="ops-svc",namespace="ops",pod="ops-svc-a"}'
+        values: '1x80'
+      - series: 'up{app="ops-svc",namespace="ops",pod="ops-svc-b"}'
+        values: '1x80'
     promql_expr_test:
       # absent()만 쓰면 여기서 늘 울린다
       - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_metrics_missing"}[20m])'
@@ -206,32 +304,28 @@ tests:
     input_series:
       - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
         values: '0x80'
-    promql_expr_test:
-      - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_metrics_missing"}[20m])'
-        eval_time: 20m
-        exp_samples: []
-  - name: 'F112M ⑥ 밀림이 0이어도 지표가 있으면 울리지 않는다'
-    interval: 15s
-    input_series:
-      - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
-        values: '2x80'
-      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
+      - series: 'kube_deployment_status_replicas_available{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '0x80'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '0x80'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-b"}'
         values: '0x80'
     promql_expr_test:
-      # 값이 아니라 계열이 있는지를 본다
       - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_metrics_missing"}[20m])'
         eval_time: 20m
         exp_samples: []
-  - name: 'F112M ⑥ 있던 지표가 사라지면 그때부터 10분 뒤 울리고, 다시 나오면 꺼진다'
+  - name: 'F112M ⑥ 긁히던 파드가 사라지면 그때부터 10분 뒤 울리고, 다시 긁히면 꺼진다'
     interval: 15s
     input_series:
-      # 10분(40번째 표본)에 모든 파드의 지표가 사라지고 25분에 다시 나온다
+      # 10분(40번째 표본)에 두 파드의 up이 사라지고 25분에 다시 1이다
       - series: 'kube_deployment_spec_replicas{namespace="ops",deployment="ops-svc-bot-sample"}'
         values: '2x140'
-      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="0",namespace="ops",pod="ops-svc-bot-sample-a"}'
-        values: '0x39 stale _x59 0x40'
-      - series: 'stream_consumer_lag_records{worker="ops-svc-bot-sample",topic="telemetry.queue",partition="1",namespace="ops",pod="ops-svc-bot-sample-b"}'
-        values: '0x39 stale'
+      - series: 'kube_deployment_status_replicas_available{namespace="ops",deployment="ops-svc-bot-sample"}'
+        values: '2x140'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-a"}'
+        values: '1x39 stale _x59 1x40'
+      - series: 'up{app="ops-svc-bot-sample",namespace="ops",pod="ops-svc-bot-sample-b"}'
+        values: '1x39 stale _x59 1x40'
     promql_expr_test:
       - expr: 'count_over_time(ALERTS{alertname="bot_sample_ingest_metrics_missing"}[9m30s])'
         eval_time: 9m30s
@@ -246,7 +340,7 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="bot_sample_ingest_metrics_missing", alertstate="firing", kind="hygiene", severity="sev3"}'
             value: 1
-      # 25분에 파티션 하나의 지표가 다시 나왔다
+      # 25분에 다시 긁혔다
       - expr: 'ALERTS{alertname="bot_sample_ingest_metrics_missing"}'
         eval_time: 25m30s
         exp_samples: []
