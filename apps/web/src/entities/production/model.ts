@@ -361,9 +361,7 @@ export const SORT_MODE_LABEL: Record<SortMode, string> = { HYBRID: '하이브리
 export const SEAT_MODE_LABEL: Record<SeatMode, string> = { PICK: '좌석 직접 선택', AUTO: '자동 배정' };
 
 /** 원화 표기 '₩110,000'(d2 §4) */
-export function formatWon(value: number): string {
-  return `₩${new Intl.NumberFormat('ko-KR').format(value)}`;
-}
+export { formatWon } from '../../shared/lib/won.ts';
 
 /** 공연 첫 회차의 상세 주소(공연 상세는 회차 주소, d5 §5.2) */
 export function productionHref(p: Production): string {

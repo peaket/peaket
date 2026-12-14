@@ -9,6 +9,7 @@ import type { ReviewSummary } from '@peaket/api-client/model';
 import { cx } from '@/shared/lib/cx';
 import { ReviewModalsFromUrl } from '@/widgets/reviews';
 import { kstParts, parseTime } from '@/shared/lib/kst';
+import { formatCount } from '@/shared/lib/won';
 import { useDetailPersonal } from './DetailPersonal';
 import { DetailModalTrigger } from './DetailModals';
 
@@ -74,7 +75,7 @@ export function HeroRating() {
     <a className="row t-sm self-start lg:order-4" href="#sec-review" style={{ gap: 4, color: 'inherit', minHeight: 32 }}>
       <i className="ic ic-star-fill ic-16" aria-hidden="true" style={{ color: 'var(--primary)' }} />
       <span className="fw-b num">{s.summary.averageRating.toFixed(1)}</span>
-      <span className="muted">· 후기 {s.summary.count.toLocaleString('ko-KR')}개</span>
+      <span className="muted">· 후기 {formatCount(s.summary.count)}개</span>
       <span className="sr-only">후기로 이동</span>
       <i className="ic ic-chevron-right ic-16 muted" aria-hidden="true" />
     </a>
@@ -125,7 +126,7 @@ export function ReviewSection({ path, sectionClass }: { path: string; sectionCla
         <div className="row" style={{ gap: 8 }}>
           <Stars n={Math.round(avg)} />
           <strong className="t-lg num">{avg.toFixed(1)}</strong>
-          <span className="t-sm muted">후기 {count.toLocaleString('ko-KR')}개</span>
+          <span className="t-sm muted">후기 {formatCount(count)}개</span>
           <span className="sr-only">평균 별점 5점 만점에 {avg.toFixed(1)}점</span>
         </div>
         {recent.length > 0 ? (
@@ -194,7 +195,7 @@ export function ReviewSection({ path, sectionClass }: { path: string; sectionCla
           scroll={false}
           aria-haspopup="dialog"
         >
-          후기 {count.toLocaleString('ko-KR')}개 전체보기
+          후기 {formatCount(count)}개 전체보기
         </Link>
       </>
     );

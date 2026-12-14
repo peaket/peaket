@@ -1,5 +1,7 @@
 // 팬 세션 가게(ADR-0202 결정 2). 받는 방법은 밖에서 넣는다(session.ts가 api-client를 늦게 가져와 넣고, 시험은 대역을 넣는다).
 // - 처음 듣기 시작할 때 한 번 받는다(문서마다 한 번. 개발 모드 StrictMode의 두 번 구독도 한 번이다)
+// - 그 첫 받기는 다음 작업으로 미룬다(docs/frontend.md §5.8 '첫 화면을 붙이는 작업을 짧게 둔다' ③). 그 사이 다시 받기가 시작했으면 보내지 않는다.
+//   첫 구독을 떼도, 듣는 이가 없어도 취소하지 않는다: started는 켜진 채라 취소하면 그 뒤에 구독한 부품이 loading에 머문다
 // - 401(갱신 뒤에도)이면 비로그인, 그 밖의 실패는 모름. API 출처가 없으면 비로그인
 // - 다시 받기(본인확인 뒤·페이지 보관에서 돌아옴)는 받는 동안 지금 값을 그대로 두고, 늦게 온 앞선 답은 버린다(세대 번호)
 import { toMember, type FanAccountSummaryLike, type FanSession } from './session-model.ts';
@@ -49,7 +51,9 @@ export function createFanSessionStore(deps: FanSessionDeps) {
       const off = listen(l);
       if (!started) {
         started = true;
-        void load();
+        setTimeout(() => {
+          if (generation === 0) void load();
+        });
       }
       return off;
     },
