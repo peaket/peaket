@@ -31,6 +31,7 @@ node lib/docker.mjs reflow                  # FE-T31·FE-T18 자동 몫·SCR-058
   - ② 설치한 정식 Firefox: `PEAKET_FIREFOX=system`을 주면 Firefox 프로젝트가 정식 Firefox를 WebDriver BiDi(표준 원격 조종)로 띄운다(`lib/firefox.mjs`, 2026-11-05). Playwright 1.64.1의 BiDi는 다크 모드 흉내(`colorScheme`)와 보낸 요청의 본문(`postData`)을 주지 않아, 그 단언만 건너뛰고 시험에 까닭을 남긴다.
   - 결과를 적을 때는 어느 길로 쟀는지 적는다. Docker 디스크가 차서 컨테이너를 못 띄울 때도 ②로 본다.
 - 리눅스 Docker Engine에서는 `host.docker.internal`이 다리 주소라 127.0.0.1에 붙은 정적 서버에 닿지 않는다. `node seed-css/serve-all.mjs --host 0.0.0.0`(또는 `PEAKET_SERVE_HOST=0.0.0.0`)으로 띄운다(Docker Desktop은 기본값으로 닿는다). 서버를 끌 때(Ctrl+C) 셸 아래 서버까지 끈다(Windows `taskkill /T /F`, 그 밖은 프로세스 묶음).
+- 성능 예산(`pnpm run budgets`)은 `PEAKET_BUILDS=prod node seed-css/build.mjs`, 대기실 셸 빌드, `node budgets/build-error-sdk.mjs`(공개 DSN을 넣은 스캐너 빌드, `apps/scanner/dist-error-sdk`)를 모두 만든 뒤 돌린다.
 - 성능 예산 기록의 표: `node budgets/report.mjs [--reports <폴더>]`(첫 JS·Lighthouse, Markdown을 표준 출력으로).
 - 시각 회귀 설정은 리눅스가 아니면 멈춘다(그리기가 달라 늘 실패한다). 연습으로만 돌릴 때는 `PEAKET_VISUAL_ANY_OS=1`.
 - 기준 이미지를 바꾸면 PR에서 그림 차이를 보고 승인한다(FE-T40). 토큰이나 `@peaket/ds`를 바꾼 PR은 CI 화면 잡의 `visual`이 반드시 돈다(docs/devops.md §3.1 `ci-web.yml`).

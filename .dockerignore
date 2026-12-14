@@ -50,6 +50,7 @@ services
 **/node_modules
 **/coverage
 **/dist
+**/dist-error-sdk
 **/.next
 **/*.tsbuildinfo
 **/.env

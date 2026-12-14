@@ -29,6 +29,7 @@ crash.log
 dist/
 dist-poc/
 dist-check/
+dist-error-sdk/
 storybook-static/
 .turbo/
 *.tsbuildinfo

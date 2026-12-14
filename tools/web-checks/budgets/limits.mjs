@@ -3,6 +3,9 @@
 /** 예산을 넘은 경로가 기준선보다 더 커져도 되는 여유(kB) [가정]. wbs 7.5.2에서 예산을 다시 정할 때까지만 쓴다 */
 export const JS_OVER_BUDGET_MARGIN = 1;
 
+/** 공개 DSN이 있는 빌드에만 첫 JS에 남는 오류 시작 조각의 몫(kB, gzip) [가정]. 예산 검사는 DSN 없는 빌드를 재므로 잰 값에 더해 본다(§5.8 '관측 라이브러리의 몫') */
+export const ERROR_STARTER_KB = 0.5;
+
 /** 첫 JS 한도: 예산 안이면 예산, 기준선(예산을 넘은 경로의 잰 값)이 있으면 그 값 + 여유 */
 export function jsLimit(budget, baseline) {
   if (typeof budget !== 'number') throw new TypeError('예산이 없다');
