@@ -111,7 +111,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
         rootSignals: {
           disclosed: (d: RootDisclosure) => {
             metrics.rootDisclosed(d.sinceFixMs);
-            service.logger.info({ event: 'shuffle_root_disclosed', ...d }, '머클 루트를 공시했다');
+            // 주 스레드로 물러나면 그동안 이벤트 루프가 멈춰 다른 회차의 호출도 늦는다. 까닭(fallbackReason)과 함께 경고로 남긴다
+            const line = { event: 'shuffle_root_disclosed', ...d };
+            if (d.fallback) service.logger.warn(line, '머클 루트를 공시했다(작업 스레드가 실패해 주 스레드가 셌다)');
+            else service.logger.info(line, '머클 루트를 공시했다');
           },
         },
         ...(commanderKeys ? { runbookAuth: new SignedMarkAuth(commanderKeys) } : {}),

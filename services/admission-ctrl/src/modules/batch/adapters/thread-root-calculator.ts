@@ -23,7 +23,9 @@ export interface ThreadRootOptions {
   timeoutMs?: number;
 }
 
-type Pieces = { kind: 'done'; roots: Uint8Array[] } | { kind: 'failed'; fallback: RootFallback };
+type Pieces = { kind: 'done'; roots: Uint8Array[] } | { kind: 'failed'; fallback: RootFallback; reason: string };
+
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export class ThreadRootCalculator implements RootCalculator {
   readonly #threadUrl: URL;
@@ -44,7 +46,7 @@ export class ThreadRootCalculator implements RootCalculator {
     const threads = Math.min(this.#maxThreads, Math.max(1, availableParallelism() - 1), pieces.length);
     const counted = await this.#countPieces(pieces, threads);
     if (counted.kind === 'done') return { root: foldRoots(counted.roots), threads };
-    return { ...(await inlineRoots.root(sorted)), fallback: counted.fallback };
+    return { ...(await inlineRoots.root(sorted)), fallback: counted.fallback, fallbackReason: counted.reason };
   }
 
   /** 스레드마다 조각을 하나씩 주고 답이 오면 다음 조각을 준다. 모두 세거나 하나라도 실패하면 스레드를 모두 끝내고 답한다 */
@@ -63,8 +65,8 @@ export class ThreadRootCalculator implements RootCalculator {
         for (const w of workers) void w.terminate();
         resolve(result);
       };
-      const fail = (fallback: RootFallback): void => settle({ kind: 'failed', fallback });
-      const timer = setTimeout(() => fail('timeout'), this.#timeoutMs);
+      const fail = (fallback: RootFallback, reason: string): void => settle({ kind: 'failed', fallback, reason });
+      const timer = setTimeout(() => fail('timeout', `스레드가 ${this.#timeoutMs}ms 안에 다 세지 못했다`), this.#timeoutMs);
 
       const run = (worker: Worker): void => {
         let at = -1;
@@ -75,14 +77,15 @@ export class ThreadRootCalculator implements RootCalculator {
         };
         worker.on('message', (reply: Partial<PieceRoot> | undefined) => {
           if (settled) return;
-          if (reply?.from !== pieces[at]!.from || !(reply.root instanceof Uint8Array) || reply.root.byteLength !== HASH_BYTES) return fail('reply');
+          if (reply?.from !== pieces[at]!.from || !(reply.root instanceof Uint8Array) || reply.root.byteLength !== HASH_BYTES) return fail('reply', `조각 ${at}의 답의 모양이 틀렸다`);
           roots[at] = reply.root;
           left -= 1;
           if (left === 0) return settle({ kind: 'done', roots });
           giveNext();
         });
-        worker.on('error', () => fail('exit'));
-        worker.on('exit', () => fail('exit'));
+        // 던진 스레드는 error 뒤에 exit도 낸다. 먼저 온 error의 글이 까닭으로 남는다
+        worker.on('error', (err: unknown) => fail('exit', errorText(err)));
+        worker.on('exit', (code) => fail('exit', `스레드가 오류 없이 끝났다(끝 코드 ${code})`));
         giveNext();
       };
       try {
@@ -92,8 +95,8 @@ export class ThreadRootCalculator implements RootCalculator {
           workers.push(worker);
           run(worker);
         }
-      } catch {
-        fail('exit');
+      } catch (err) {
+        fail('exit', errorText(err));
       }
     });
   }

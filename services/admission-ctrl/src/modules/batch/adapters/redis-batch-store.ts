@@ -4,7 +4,7 @@
 // 회차 ID는 부르는 쪽(리더)이 [A-Za-z0-9_-] 1~64자만 넘긴다(해시 태그를 깨지 않게).
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { type HotRedis, isRedisUnavailable, type RedisScript, redisScript } from '@peaket/platform';
+import { type HotRedis, isRedisTimeout, isRedisUnavailable, type RedisScript, redisScript } from '@peaket/platform';
 import { type BatchEntry, type BatchSchedule, type BatchStore, type BeaconStopReason, type ClosedBatch, type EarlyRoot, type EmergencyMark, HASH_BYTES, type MemberBytes, type PublishedBatch, type RecommitMark, type ShuffleGroup, type ShuffleRecord, type ShuffleRecords } from '../domain/ports.js';
 import { removedAtPublish } from '../domain/verify-state.js';
 
@@ -125,13 +125,16 @@ function memberPageOf(raw: unknown): MemberPage {
   return { next, hashes, size: Number(size) };
 }
 
-/** 루트 공시까지의 Lua 호출. 실패하면 같은 인자로 쉬지 않고 다시 부르므로 두 번 실행돼도 같은 스크립트만 쓴다 */
+/**
+ * 루트 공시까지의 Lua 호출. 실패하면 같은 인자로 쉬지 않고 다시 부르므로 두 번 실행돼도 같은 스크립트만 쓴다.
+ * node-redis가 명령을 보내기 전에 시간을 넘긴 오류도 다시 부른다. 이것은 isRedisUnavailable(핫패스의 503 판정)에 들지 않아 여기서만 더한다
+ */
 async function rootCall(redis: HotRedis, script: RedisScript, k: string[], args: string[]): Promise<unknown> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await redis.evalScript(script, k, args, { deadlineMs: ROOT_CALL_DEADLINE_MS });
     } catch (err) {
-      if (!isRedisUnavailable(err) || attempt >= ROOT_CALL_ATTEMPTS) throw err;
+      if (!(isRedisUnavailable(err) || isRedisTimeout(err)) || attempt >= ROOT_CALL_ATTEMPTS) throw err;
     }
   }
 }

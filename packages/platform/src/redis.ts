@@ -114,7 +114,7 @@ const sleepFor = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const BINARY = { typeMapping: { [RESP_TYPES.BLOB_STRING]: Buffer } };
 
 /** 시간 초과로 센 호출인가: 호출 쪽 마감 초과와 node-redis 명령 시간 초과(commandOptions.timeout) */
-const isRedisTimeout = (err: unknown): boolean => err instanceof RedisDeadlineError || err instanceof TimeoutError;
+export const isRedisTimeout = (err: unknown): boolean => err instanceof RedisDeadlineError || err instanceof TimeoutError;
 
 /**
  * 호출 규칙(다시 보내기·마감·스크립트)을 RawRedis 위에 얹는다. 시험은 RawRedis를 바꿔 끼운다.

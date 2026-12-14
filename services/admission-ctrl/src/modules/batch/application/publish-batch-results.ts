@@ -6,7 +6,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import { BEACON_MIN_DELAY_MS, combinedKey, commitment, drandRoundAfter, drandRoundTimeMs, EMERGENCY_BEACON, merkleRoot, shuffle, sortPacked, unpackHashes } from '@peaket/shuffle';
-import { BATCH_STORE, type BatchSchedule, type BatchStore, BEACON, type Beacon, type BeaconRound, type BeaconStopReason, type ClosedBatch, denyRunbookAuth, fixAtOf, HASH_BYTES, inlineRoots, RESULT_FILES, type ResultFiles, ROOT_CALCULATOR, ROOT_SIGNALS, type RootCalculator, type RootSignals, RUNBOOK_AUTH, type RunbookAuth, SEED_SOURCE, type SeedSource, SHUFFLE_RECORDS, type ShuffleGroup, type ShuffleRecord, type ShuffleRecords } from '../domain/ports.js';
+import { BATCH_STORE, type BatchSchedule, type BatchStore, BEACON, type Beacon, type BeaconRound, type BeaconStopReason, type ClosedBatch, denyRunbookAuth, type EarlyRoot, fixAtOf, HASH_BYTES, inlineRoots, RESULT_FILES, type ResultFiles, ROOT_CALCULATOR, ROOT_SIGNALS, type RootCalculator, type RootDisclosure, type RootSignals, RUNBOOK_AUTH, type RunbookAuth, SEED_SOURCE, type SeedSource, SHUFFLE_RECORDS, type ShuffleGroup, type ShuffleRecord, type ShuffleRecords } from '../domain/ports.js';
 
 /** 결과 파일을 고르는 토큰 해시 앞자리 수(queue-svc의 202 resultPath와 같다) */
 export const RESULT_PREFIX_LEN = 3;
@@ -50,6 +50,12 @@ interface RunProgress {
   rootSettled: boolean;
 }
 
+/** 공시하려고 센 루트와 그때의 단계별 시간. 걸린 시간과 남은 시간은 공시된 시각을 알아야 정해진다 */
+interface CountedRoot {
+  rootHex: string;
+  counted: Omit<RootDisclosure, 'sinceFixMs' | 'leadMs'>;
+}
+
 interface PendingFiles {
   /** 이 결과를 만든 닫힌 구간 표시와 공시 라운드. 다르면 쓰지 않는다 */
   marker: string;
@@ -69,6 +75,9 @@ export class PublishBatchResults {
   readonly #fixed = new Map<string, { members: string[]; root: Buffer; marker: string }>();
   /** 사람별 결과까지 쓰고 결과 파일을 아직 못 쓴 게시. 객체 저장소가 멈췄을 때 다시 부르면 파일만 다시 쓴다(ADR-0232 결정 12) */
   readonly #pending = new Map<string, PendingFiles>();
+
+  /** 공시를 불렀지만 답을 받지 못한 루트(구간마다 하나). 다음 부르기가 공시를 확인하면 그때 알린다. 빠지면 가장 느린 공시가 기록에서 사라진다(ADR-0459 결정 5) */
+  readonly #unanswered = new Map<string, CountedRoot>();
 
   constructor(
     @Inject(BATCH_STORE) private readonly store: BatchStore,
@@ -141,22 +150,26 @@ export class PublishBatchResults {
     if (pending) this.#pending.delete(key);
     // 머클 루트를 비콘보다 먼저 공시한다(POL-005, ADR-0232 결정 5). 복제 확인 뒤라 장애 전환으로 잃을 값이 섞이지 않는다
     let early = pub === null ? await this.store.earlyRootOf(i.eventId, n) : null;
-    if (early !== null) progress.rootSettled = true;
+    if (early !== null) {
+      progress.rootSettled = true;
+      const unanswered = this.#unanswered.get(key);
+      this.#unanswered.delete(key);
+      if (unanswered) this.#signalDisclosed(unanswered, early, schedule, rec);
+    }
     if (pub === null && early === null) {
       if (!(await this.store.confirmReplicated(i.eventId, n, marker))) return { status: 'WAITING_REPLICA' };
       const { sorted, readMs, sortMs } = await this.#sortedMembers(i.eventId, n, closed);
       const countFrom = this.clock.monotonicMs();
-      const { root, threads, fallback } = await this.roots.root(sorted);
+      const { root, ...how } = await this.roots.root(sorted);
       const rootMs = this.clock.monotonicMs() - countFrom;
       // 세는 동안 리더를 잃었으면 공시하지 않는다. 새 리더가 자기가 확인한 목록으로 공시한다
       if (epoch !== this.#epoch) return { status: 'ABANDONED' };
-      const rootHex = root.toString('hex');
-      early = await this.store.markRoot(i.eventId, n, rootHex, startsAt);
+      const own: CountedRoot = { rootHex: root.toString('hex'), counted: { eventId: i.eventId, group: n, members: sorted.byteLength / HASH_BYTES, readMs, sortMs, rootMs, ...how } };
+      this.#unanswered.set(key, own);
+      early = await this.store.markRoot(i.eventId, n, own.rootHex, startsAt);
+      this.#unanswered.delete(key);
       progress.rootSettled = true;
-      // 다른 리더가 다른 루트를 먼저 공시했으면 이 리더의 공시가 아니다(아래에서 members_changed로 멈춘다)
-      if (early.root === rootHex) {
-        this.rootSignals?.disclosed({ eventId: i.eventId, group: n, members: sorted.byteLength / HASH_BYTES, sinceFixMs: early.atMs - fixAtOf(schedule, n), leadMs: drandRoundTimeMs(rec.round) - early.atMs, readMs, sortMs, rootMs, threads, ...(fallback ? { fallback } : {}) });
-      }
+      this.#signalDisclosed(own, early, schedule, rec);
       // 16진으로 푸는 일은 공시를 늦추지 않게 여기서 한다
       if (epoch === this.#epoch) this.#fixed.set(key, { members: unpackHashes(sorted), root, marker });
     }
@@ -240,6 +253,14 @@ export class PublishBatchResults {
     this.#epoch += 1;
     this.#fixed.clear();
     this.#pending.clear();
+    // 리더를 잃은 사이 다른 리더가 같은 루트를 공시해 알렸을 수 있다. 남겨 두면 돌아왔을 때 또 알린다
+    this.#unanswered.clear();
+  }
+
+  /** 공시된 루트가 이 리더가 센 것일 때만 알린다. 다르면 다른 리더의 공시다(members_changed로 멈춘다). 시각은 저장된 공시의 것이다 */
+  #signalDisclosed(own: CountedRoot, early: EarlyRoot, schedule: BatchSchedule, rec: ShuffleRecord): void {
+    if (early.root !== own.rootHex) return;
+    this.rootSignals?.disclosed({ ...own.counted, sinceFixMs: early.atMs - fixAtOf(schedule, own.counted.group), leadMs: drandRoundTimeMs(rec.round) - early.atMs });
   }
 
   /** 참가자를 읽어 겹침을 빼고 정렬한다. 읽은 수가 집합 크기와 다르면(읽는 사이 노드가 바뀌어 커서가 어긋남) 사람이 빠진 목록이라 던진다. 다음 부르기가 처음부터 다시 읽는다(ADR-0459 결정 2) */
