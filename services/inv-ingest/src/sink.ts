@@ -32,6 +32,20 @@ export interface InvSinkOptions {
   readonly signals?: InvSignals;
 }
 
+/**
+ * 묶음에서 읽은 가장 늦은 Kafka 시각(§6.4 '적재 진행의 시각', ADR-0464 결정 3). 싣지 못하거나 읽지 못한 레코드도 읽은 것이다.
+ * 보낸 쪽 시계의 값이라 작업자 시계(ingestedAt)보다 늦거나 0 이하인 값은 모르는 시각으로 본다. 하나도 없으면 undefined다.
+ * ingestedAt으로 잘라 쓰지 않는다. 밀린 작업자가 '지금까지 읽었다'고 적어 기록을 일찍 고정하게 된다.
+ */
+function readToOf(batch: ClosedBatch<DecodedInvEvent>, ingestedAt: number): number | undefined {
+  let latest: number | undefined;
+  for (const text of [...batch.records.map((r) => r.timestamp), ...batch.rejected.map((r) => r.kafkaTs)]) {
+    const at = Number(text);
+    if (at > 0 && at <= ingestedAt && (latest === undefined || at > latest)) latest = at;
+  }
+  return latest;
+}
+
 export class InvSink implements BatchSink<DecodedInvEvent> {
   readonly table = 'inv';
 
@@ -83,11 +97,16 @@ export class InvSink implements BatchSink<DecodedInvEvent> {
     }
     const offset = String(BigInt(batch.lastOffset) + 1n);
     const ingestedIso = new Date(ingestedAt).toISOString();
+    const readTo = readToOf(batch, ingestedAt);
     // event_id 빈 행은 그 토픽·파티션 전체의 진행, 회차 행은 그 회차의 토픽별 진행이다.
-    const progress = [
-      ...[...eventIds].sort().map((eventId) => ({ topic: batch.topic, partition: batch.partition, event_id: eventId, offset, ingested_at: ingestedIso })),
-      { topic: batch.topic, partition: batch.partition, event_id: '', offset, ingested_at: ingestedIso },
-    ];
+    const progress = [...[...eventIds].sort(), ''].map((eventId) => ({
+      topic: batch.topic,
+      partition: batch.partition,
+      event_id: eventId,
+      offset,
+      ingested_at: ingestedIso,
+      ...(readTo === undefined ? {} : { read_to: new Date(readTo).toISOString() }),
+    }));
     await this.o.clickhouse.insert('inv.inv_ingest_progress', progress, `${batch.dedupToken}:progress`);
     // 쓰기가 실패하면 실행기가 같은 묶음을 다시 보낸다. 다 쓴 뒤에 알려야 다시 쓴 만큼 부풀지 않는다.
     if (unknownFields > 0) this.o.signals?.unknownRequestFields(unknownFields);

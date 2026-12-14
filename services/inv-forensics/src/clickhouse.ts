@@ -226,9 +226,10 @@ export async function loadClusterInput(
 }
 
 /**
- * 그 회차의 적재 진행 시각(밀리초)을 토픽 단위로 읽고 가장 뒤진 토픽의 값을 돌려준다.
- * 정본은 "회차의 토픽들을 모두 읽었을 때" 고정한다고 하므로, 한 토픽이 앞서도 다른 토픽이 뒤지면 뒤진 값이다.
- * 다른 회차의 적재는 세지 않는다. 그 회차 사건이 없는 토픽은 진행으로 세지 않는다(0이 아니다).
+ * 그 회차의 적재 진행(밀리초)을 (토픽, 파티션)마다 읽고 가장 뒤진 파티션의 값을 돌려준다(§6.7.2 '기다리기', ADR-0464 결정 4·5).
+ * 쓴 시각(ingested_at)이 아니라 읽은 레코드의 시각(read_to)으로 잰다. 밀린 작업자가 옛 기록을 지금 실어도 따라온 것으로 보지 않는다.
+ * 파티션은 차례대로 읽히므로 파티션 전체 행(event_id 빈 행)의 값을 쓰되, 그 회차의 행이 있는 파티션만 센다.
+ * 값을 모르는 파티션은 빼지 않고 0(아직 못 읽음)으로 본다. 빼면 이른 고정이 된다.
  */
 export async function ingestProgressAt(
   reader: ClickHouseRows,
@@ -240,13 +241,17 @@ export async function ingestProgressAt(
   for (const topic of topics) if (!allowed.has(topic)) throw new Error(`적재 진행: 모르는 토픽 ${topic}`);
   if (!topics.length) return 0;
   const list = topics.map((topic) => `'${topic}'`).join(', ');
-  const rows = await reader.rows<{ topic: string; at: number | string | null }>(
-    `SELECT topic, toUnixTimestamp64Milli(max(ingested_at)) AS at
-       FROM inv.inv_ingest_progress FINAL
-      WHERE event_id = {eventId:String} AND topic IN (${list})
-      GROUP BY topic`,
+  const rows = await reader.rows<{ topic: string; partition: number; at: number | string | null }>(
+    `SELECT topic, partition, toUnixTimestamp64Milli(maxIf(read_to, event_id = '')) AS at
+       FROM inv.inv_ingest_progress
+      WHERE topic IN (${list}) AND event_id IN ('', {eventId:String})
+      GROUP BY topic, partition
+     HAVING countIf(event_id = {eventId:String}) > 0`,
     { eventId: o.eventId },
   );
-  const ats = rows.map((r) => (r.at === null || r.at === undefined ? 0 : Number(r.at))).filter((n) => Number.isFinite(n));
+  const ats = rows.map((r) => {
+    const at = Number(r.at);
+    return Number.isFinite(at) ? at : 0;
+  });
   return ats.length ? Math.min(...ats) : 0;
 }
