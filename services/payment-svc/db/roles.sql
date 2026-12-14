@@ -27,6 +27,8 @@ GRANT SELECT ("payment_id"), DELETE ON "payment_confirm_job" TO "payment_mainten
 GRANT SELECT ("payment_id"), DELETE ON "payment_cancel" TO "payment_maintenance";
 GRANT MAINTAIN ON "webhook_receipt" TO "payment_maintenance";
 GRANT DELETE ON "webhook_receipt" TO "payment_maintenance";
+-- 웹훅 기록 지우기의 조건이 읽는 칸만 연다(본문은 읽지 못한다).
+GRANT SELECT ("pg", "dedup_key", "received_at") ON "webhook_receipt" TO "payment_maintenance";
 GRANT MAINTAIN ON "reconciliation_diff" TO "payment_maintenance";
 GRANT DELETE ON "reconciliation_diff" TO "payment_maintenance";
 

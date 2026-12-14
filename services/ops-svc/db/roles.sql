@@ -29,6 +29,8 @@ GRANT SELECT ("reprocessed_at"), DELETE ON "held_event" TO "ops_maintenance";
 -- 0015의 ALTER DEFAULT PRIVILEGES가 새 표에 앱 DELETE를 주므로 앱 역할(ops_app)에서는 이 표의 DELETE·TRUNCATE를 거둔다(앱은 넣기·고치기·풀기만 한다).
 GRANT MAINTAIN ON "ops_alert_record" TO "ops_maintenance";
 GRANT SELECT ("id", "alert_id", "received_at"), DELETE ON "ops_alert_record" TO "ops_maintenance";
+-- 지울 행을 `select id ... for update`로 고르므로 칸 하나의 UPDATE 권한이 있어야 한다. 다른 칸은 고치지 못한다.
+GRANT UPDATE ("id") ON "ops_alert_record" TO "ops_maintenance";
 REVOKE DELETE, TRUNCATE ON "ops_alert_record" FROM "ops_app";
 -- 정비 시간에 보관 기간이 지난 멱등 기록을 지운다(docs/data.md §2 '서비스마다 둔 멱등 기록 표', 플랫폼 deleteExpiredIdempotencyRecords가 읽는 칸만 읽기).
 GRANT SELECT ("account_ref", "operation", "idempotency_key", "created_at"), DELETE ON "idempotency_record" TO "ops_maintenance";

@@ -20,12 +20,17 @@ GRANT MAINTAIN ON "purchase_order" TO "purchase_maintenance";
 GRANT DELETE ON "purchase_order" TO "purchase_maintenance";
 GRANT MAINTAIN ON "order_event" TO "purchase_maintenance";
 GRANT DELETE ON "order_event" TO "purchase_maintenance";
+-- 매일 이력 검사(order-history-check)가 읽는 칸만 연다. 예매자 이름·전화번호·계정 칸은 열지 않는다.
+GRANT SELECT ("order_id", "occurred_at", "seq", "to_status") ON "order_event" TO "purchase_maintenance";
+GRANT SELECT ("id", "status", "event_seq") ON "purchase_order" TO "purchase_maintenance";
 GRANT MAINTAIN ON "seat_hold" TO "purchase_maintenance";
 GRANT DELETE ON "seat_hold" TO "purchase_maintenance";
 GRANT MAINTAIN ON "held_event" TO "purchase_maintenance";
 GRANT SELECT ("reprocessed_at"), DELETE ON "held_event" TO "purchase_maintenance";
 -- 정비 시간에 보관 기간이 지난 멱등 기록을 지운다(docs/data.md §2 '서비스마다 둔 멱등 기록 표', 플랫폼 deleteExpiredIdempotencyRecords가 읽는 칸만 읽기).
 GRANT SELECT ("account_ref", "operation", "idempotency_key", "created_at"), DELETE ON "order_idempotency" TO "purchase_maintenance";
+-- 통계 스냅샷은 하루 한 번 넣고 90일 지난 행을 지운다(docs/data.md §2 '정비 역할이 도는 일과 권한'). 읽는 칸은 찍은 시각뿐이다.
+GRANT SELECT ("taken_at"), INSERT, DELETE ON "stat_snapshot" TO "purchase_maintenance";
 
 -- 부푼 인덱스 확인용 pgstattuple은 슈퍼유저만 설치할 수 있고 함수의 실행 권한도 슈퍼유저만 줄 수 있다.
 -- 권한이 없으면(42501) 이 둘만 건너뛰고 알림을 남긴다. 다른 오류는 잡지 않는다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
