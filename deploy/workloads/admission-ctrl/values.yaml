@@ -36,7 +36,8 @@ service:
   env:
     # 자동 제어 입력(클러스터 안 Prometheus, ADR-0226 결정 13)
     PEAKET_PROMETHEUS_URL: http://prometheus.observability.svc:9090
-    # 묶음 결과 파일을 쓸 곳(운영의 회차별 S3 어댑터는 HOT-012). 이 기능은 경로만 둔다
+    # 묶음 결과 파일을 쓸 곳. 운영은 대기열 공개 파일 버킷 PEAKET_QUEUE_FILES_BUCKET을 함께 넣고(둘 다 있으면 버킷에 쓴다, ADR-0456 결정 9),
+    # 그 값은 배포할 때 정해진다(T4). 버킷 없이 이 폴더만 있으면 운영에서는 팬이 결과를 받을 수 없어 시작할 때 경고한다
     PEAKET_BATCH_RESULT_DIR: /tmp/peaket-batch
     # 제어 gRPC 포트(F-02-1·F-02-8, ADR-0365 결정 5). ops-svc·비상 런북이 이 Service로 명령을 보낸다
     PEAKET_ADMISSION_CONTROL_GRPC_PORT: "50061"
