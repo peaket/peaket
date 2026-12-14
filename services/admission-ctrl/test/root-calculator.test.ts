@@ -2,6 +2,7 @@
 // 스레드는 진짜로 띄운다. 감싼 Worker는 몇 개를 어떤 값으로 띄웠고 끝났는지만 본다(계산은 그대로다).
 // 4,096명 이상이면 16,384명씩 잘라 최대 4개 스레드가 세고, 스레드가 실패하거나 5초를 넘기면 주 스레드가 처음부터 센다.
 import { createHash } from 'node:crypto';
+import { inspect } from 'node:util';
 import { BroadcastChannel, type Worker, type WorkerOptions } from 'node:worker_threads';
 import { merkleRoot } from '@peaket/shuffle';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -161,6 +162,27 @@ test('Q-T6 스레드가 죽거나 답하지 않거나 틀린 길이로 답하면
     expect(got.fallback, c.name).toBe(c.fallback);
     // 실제로 스레드를 띄워 본 사례다(띄우지 않고 주 스레드가 센 것이 아니다)
     expect(spawned.length, c.name).toBeGreaterThan(0);
+    await allEnded();
+  }
+});
+
+test('Q-T6 스레드가 실패하면 처음 난 오류의 글을 결과에 싣는다', SLOW, async () => {
+  const { packed } = sortedMembers(40_000);
+  const want = REFERENCE_ROOTS[40_000];
+  const code = (js: string): URL => new URL(`data:text/javascript,${js}`);
+  // 칸의 이름과 꼴은 정하지 않는다. 운영자가 로그에서 까닭을 읽을 수 있으면 된다
+  const cases = [
+    { name: '스레드가 던짐', threadUrl: code('throw new Error("heap-limit-like")'), why: /heap-limit-like/ },
+    { name: '스레드 파일이 없음', threadUrl: fixture('no-such-thread.mjs'), why: /no-such-thread\.mjs/ },
+    { name: '오류 없이 끝남', threadUrl: code('process.exit(43)'), why: /\b43\b/ },
+    // Worker를 만드는 자리에서 바로 던진다
+    { name: '띄우지 못함', threadUrl: new URL('https://example.invalid/thread.mjs'), why: /scheme/i },
+  ];
+  for (const c of cases) {
+    const { root, ...rest } = await new ThreadRootCalculator({ threadUrl: c.threadUrl, maxThreads: 2, timeoutMs: PATIENT_MS }).root(packed);
+    expect(root.toString('hex'), c.name).toBe(want);
+    expect(rest, c.name).toMatchObject({ threads: 0, fallback: 'exit' });
+    expect(inspect(rest), c.name).toMatch(c.why);
     await allEnded();
   }
 });

@@ -2,7 +2,8 @@
 // Lua 한 번이 SSCAN 한 번(COUNT 1,000)의 해시를 {커서, 개수, 이어 붙인 글, 집합 크기(SCARD)}로 준다. 한 번의 마감은 0.5초이고 실패하면 같은 커서만 세 번까지 읽는다.
 // Lua 자체는 test-int/root-disclosure.int.test.ts가 실제 Valkey로 본다.
 import { createHash } from 'node:crypto';
-import { type HotRedis, RedisDeadlineError } from '@peaket/platform';
+import { createRequire } from 'node:module';
+import { type HotRedis, isRedisUnavailable, RedisDeadlineError } from '@peaket/platform';
 import { sortHashes, sortPacked, unpackHashes } from '@peaket/shuffle';
 import { afterEach, expect, test, vi } from 'vitest';
 import { MemoryBatchStore } from '../src/modules/batch/adapters/memory-batch-store.js';
@@ -19,6 +20,12 @@ afterEach(() => {
   vi.useRealTimers();
   slept.length = 0;
 });
+
+/**
+ * node-redis가 명령을 소켓에 쓰기 전에 0.1초를 넘기면 던지는 진짜 오류 클래스(글이 비어 있고 name은 'Error'다). 플랫폼이 쓰는 것과 같은 것을 가져온다.
+ * 이 서비스는 redis 꾸러미에 바로 기대지 않으므로 플랫폼 자리에서 찾는다
+ */
+const { TimeoutError: RedisClientTimeout } = createRequire(new URL('../../../packages/platform/src/redis.ts', import.meta.url))('redis') as { TimeoutError: new () => Error };
 
 const E = 'evt-bytes';
 const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -149,15 +156,63 @@ test('Q-T6 모양이 틀린 해시가 있으면 루트를 만들지 않는다', 
   await expect(over(async () => Promise.reject(new Error('MEMBERHASH'))).memberBytes(E, 'lobby')).rejects.toThrow('MEMBERHASH');
 });
 
+test('Q-T6 node-redis가 명령을 보내기 전에 시간을 넘긴 것도 그 쪽만 다시 읽는다', async () => {
+  const cursors: string[] = [];
+  let failures = 2;
+  const store = over(async (_s, _k, args) => {
+    cursors.push(args[0]!);
+    if (args[0] === '17' && failures-- > 0) throw new RedisClientTimeout();
+    return args[0] === '0' ? page('17', [hash('a')], 2) : page('0', [hash('b')], 2);
+  });
+  expect(hashesOf((await store.memberBytes(E, 'lobby')).packed)).toEqual(sortHashes([hash('a'), hash('b')]));
+  // 커서 0부터 다시 읽지 않는다
+  expect(cursors).toEqual(['0', '17', '17', '17']);
+
+  // 같은 한도(세 번)를 지키고 마지막 오류를 그대로 던진다
+  const err = new RedisClientTimeout();
+  let calls = 0;
+  const dead = over(async () => ((calls += 1), Promise.reject(err)));
+  await expect(dead.memberBytes(E, 'lobby')).rejects.toBe(err);
+  expect(calls).toBe(3);
+
+  // 공시도 같은 길이다
+  const cell = rootCell((n) => n <= 2, true, () => new RedisClientTimeout());
+  expect(await cell.store.markRoot(E, 'lobby', 'ab'.repeat(32), 1)).toEqual({ root: 'ab'.repeat(32), atMs: 1_794_000_001_000 });
+  expect(cell.state.calls).toBe(3);
+});
+
+test('Q-T6 기다려도 낫지 않는 오류는 다시 부르지 않고, 다른 서비스의 503 판정은 넓히지 않는다', async () => {
+  const lasting: Record<string, Error> = {
+    '모양이 틀린 원소': new Error('MEMBERHASH'),
+    '키의 종류가 다름': new Error('WRONGTYPE Operation against a key holding the wrong kind of value'),
+    '서버 메모리 부족': new Error("OOM command not allowed when used memory > 'maxmemory'."),
+    '스크립트 오류': new Error('ERR user_script:1: attempt to index a nil value'),
+    // 이름도 글도 node-redis의 시간 초과와 같지만 그 클래스가 아니다
+    '글이 빈 다른 오류': new Error(''),
+    '다른 부품의 시간 초과': Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }),
+    '코드의 잘못': new TypeError("Cannot read properties of undefined (reading 'map')"),
+  };
+  for (const [name, err] of Object.entries(lasting)) {
+    let calls = 0;
+    const store = over(async () => ((calls += 1), Promise.reject(err)));
+    await expect(store.memberBytes(E, 'lobby'), name).rejects.toBe(err);
+    expect(calls, `${name}: 읽기`).toBe(1);
+    await expect(store.markRoot(E, 'lobby', 'ab'.repeat(32), 1), name).rejects.toBe(err);
+    expect(calls, `${name}: 공시`).toBe(2);
+  }
+  // 이 오류를 다시 부르는 것은 루트 공시까지의 읽기와 쓰기뿐이다. 플랫폼 판정을 넓히면 모든 서비스가 503으로 답하는 조건이 바뀐다
+  expect(isRedisUnavailable(new RedisClientTimeout())).toBe(false);
+});
+
 /** 루트 공시 Lua의 흉내: 비어 있을 때만 쓰고 남은 값을 돌려준다. 부를 때마다 저장소 시각이 1초 흐른다 */
-function rootCell(lost: (call: number) => boolean, writes = true) {
+function rootCell(lost: (call: number) => boolean, writes = true, error: () => Error = () => new RedisDeadlineError(500)) {
   const state = { root: null as string | null, at: 0, calls: 0, deadlines: [] as (number | undefined)[] };
   const store = over(async (_s, k, args, o) => {
     expect(k).toEqual([keys.batchDone(E)]);
     state.calls += 1;
     state.deadlines.push(o?.deadlineMs);
     if (writes && state.root === null) Object.assign(state, { root: args[1]!, at: 1_794_000_000_000 + state.calls * 1_000 });
-    if (lost(state.calls)) throw new RedisDeadlineError(500);
+    if (lost(state.calls)) throw error();
     return [state.root, String(state.at)];
   });
   return { state, store };
