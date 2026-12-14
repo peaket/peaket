@@ -289,7 +289,33 @@ identity 줄은 `identityRelayMaintenanceTasks`가 없어 ②가 '구현 없음'
 
 ## 시험 결과
 
-구현 담당이 적는다.
+2026-12-15, 구현 담당. 바탕은 시험을 고정한 `310f373cf`이고 시험 파일·건너뛰기 표시·시험 설정은 고치지 않았다. 통합 시험은 Docker 자리(`mtask-1214`)를 잡아 PostgreSQL 18에서 돌렸고 모두 첫 실행에 통과했다.
+
+| 본 것 | 명령 | 결과 |
+| --- | --- | --- |
+| FMT ①~⑥과 관련 통합 시험 | `vitest run --config vitest.integration.config.mjs test-int/maintenance-round test-int/migrate-hooks …`(서비스마다) | 아래 표, 모두 통과 |
+| FMT ⑦⑧⑨와 단위 시험 전체 | `vitest run --maxWorkers=8`(서비스 여섯과 platform) | platform 925(건너뜀 1), identity 860, ops 2,178, ticket 613, core 1,609, payment 3,753, purchase 4,813 통과 |
+| core 마이그레이션 시험 | `node --test "test/migration-*.test.ts"` | 24/24 |
+| 도구 시험 | `node --test tools/ci/{migration-check,partition-functions,alert-rules,f09-2-t3}.test.mjs deploy/workloads/test/workloads.test.mjs tools/local/demo-objects.test.mjs` | 118/118 |
+| 마이그레이션 검사 | `node tools/ci/migration-check.mjs check`·`roles`·`n1 --base 310f373cf` | 셋 다 끝 코드 0. `squawk`는 이 PC에 실행 파일이 없어 돌리지 않았다(CI 몫) |
+| 경보 검사 | `node tools/ci/alert-check.mjs` | 통과(경보 140개) |
+| 형 검사·빌드·린트 | `pnpm exec turbo run typecheck build`(서비스 여섯과 platform), `pnpm lint` | 26/26, 통과 |
+| 문서 | `python tools/doc-check/check_all.py` | 오류 0 |
+
+| 서비스 | `maintenance-round`·`migrate-hooks`와 함께 돌린 파일 | 합 |
+| --- | --- | --- |
+| core | `idempotency-rls`·`idempotency-migration`·`notify-maintenance`·`rls` | 50/50 |
+| identity | 없음 | 9/9 |
+| ops | `appeal-account-purge` | 11/11 |
+| payment | 없음 | 9/9 |
+| purchase | `relay-app` | 19/19 |
+| ticket | `f0511-relay` | 11/11 |
+
+- ops 단위는 첫 실행에서 화면 원본을 읽는 파일 둘(10개)이 실패했다. 콘솔의 의존 패키지를 설치하지 않은 탓(`@peaket/validation`을 찾지 못함)이고, 설치한 뒤 그 둘만 다시 돌려 39/39다.
+- **시험 이의**: 없음.
+- **계획에 없던 것 하나**: `MaintenanceRunner`의 실패 로그가 쿼리 오류의 매개변수 값(계정 ID 등)을 그대로 남기고 있었다. identity의 정비 일이 이제 실제로 돌므로, 요청 로그와 같은 규칙(`queryErrorInfo`, ASVS v5.0.0-16.2.5)으로 쿼리 틀과 DB 오류 코드만 남긴다. 이 동작을 보는 시험은 없고, 임시 스크립트로 값이 빠지는 것만 봤다.
+- **시험이 보지 않는 것**: 릴레이가 끝날 때 서비스 연결도 닫는 것은 코드로만 확인했다.
+- **배포 전에 할 일**: 운영 Secret `identity-svc-relay-secrets`에 `PEAKET_DATABASE_URL`이 없으면 identity 릴레이가 시작하지 않는다.
 
 ## 담당 표
 
@@ -300,3 +326,4 @@ identity 줄은 `identityRelayMaintenanceTasks`가 없어 ②가 '구현 없음'
 | review | fix-maintenance-tasks-review | claude-opus-5-5 | 2026-12-14T23:59:00+09:00 | 2026-12-15T00:01:04+09:00 |
 | test | fix-maintenance-tasks-test | claude-opus-5-5 | 2026-12-15T00:02:31+09:00 | 2026-12-15T00:15:36+09:00 |
 | review | fix-maintenance-tasks-review | claude-opus-5-5 | 2026-12-15T00:17:04+09:00 | 2026-12-15T00:17:23+09:00 |
+| impl | fix-maintenance-tasks-impl | claude-opus-5-5 | 2026-12-15T00:18:30+09:00 | 2026-12-15T00:48:30+09:00 |
