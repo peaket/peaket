@@ -290,6 +290,8 @@ export function maskLongPiiText<T>(value: T): T;
 
 판정: 높음·중간이 없다. **시험을 고정한다**(RV-05의 시험 하나는 빼는 것까지 허용한다).
 
+**RV-05 닫힘**(2026-12-14, 시험 커밋 `81f14ee02`). 두 배 비교 시험 하나만 지웠고 다른 시험은 그대로다. **시험을 고정한다.**
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -303,3 +305,4 @@ export function maskLongPiiText<T>(value: T): T;
 | test | sentry-frame-url-2026-12-14-test | claude-opus-5-5 | 2026-12-14T18:41+09:00 | 2026-12-14T19:30+09:00 |
 | review | sentry-frame-url-2026-12-14-review | claude-opus-5-5 | 2026-12-14T19:31+09:00 | 2026-12-14T19:34+09:00 |
 | test | sentry-frame-url-2026-12-14-test | claude-opus-5-5 | 2026-12-14T19:39+09:00 | 2026-12-14T19:39+09:00 |
+| review | sentry-frame-url-2026-12-14-review | claude-opus-5-5 | 2026-12-14T19:42+09:00 | 2026-12-14T19:42+09:00 |
