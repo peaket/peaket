@@ -1,27 +1,9 @@
-// 관제 콘솔 오류 수집 초기화(F-01-12-sentry, OPS-070, docs/frontend.md §5.16, docs/observability.md §11).
-// webpack DefinePlugin이 빌드 때 넣는 공개 값만 읽는다(환경 변수는 빌드 때만 읽는다).
-// 서버 DSN(A)과 브라우저 공개 DSN(B)을 섞지 않고, 앱은 공용 잠금 모듈 하나만 든다.
-import { startBrowserErrorReporting } from '@peaket/telemetry/sentry';
+// 관제 콘솔 오류 수집의 첫 묶음 조각(F-01-12-sentry, FIX-sentry-lazy-2026-12-14, OPS-070, docs/frontend.md §5.8·§5.16, docs/observability.md §11).
+// 오류를 바로 듣기 시작하고, SDK가 든 시작 모듈은 문서 load 뒤에 받는다.
+import { queueErrorsUntilLoaded } from '@peaket/telemetry/sentry-lazy';
 
 // webpack.config.mjs의 DefinePlugin 정의와 짝이다(빌드 값이 없으면 빈 글자)
 declare const __CONSOLE_SENTRY_DSN__: string;
-declare const __CONSOLE_ENV__: string;
-declare const __CONSOLE_DPL__: string;
 
-/** 경로 템플릿. 실제 주소·쿼리·조각은 싣지 않는다 */
-const CONSOLE_ROUTES: readonly string[] = [
-  '/',
-  '/queue/[eventId]',
-  '/events/[id]',
-  '/purchase/[orderId]',
-  '/incidents/[incidentId]',
-  '/login',
-];
-
-export const consoleErrorReporting = startBrowserErrorReporting({
-  app: 'console',
-  dsn: __CONSOLE_SENTRY_DSN__ || undefined,
-  environment: __CONSOLE_ENV__ || 'local',
-  release: __CONSOLE_DPL__ || undefined,
-  routes: CONSOLE_ROUTES,
-});
+// DSN이 빈 글자면 webpack이 이 문장을 import()째 지워 SDK 덩어리도 만들지 않는다
+if (__CONSOLE_SENTRY_DSN__) queueErrorsUntilLoaded(() => import(/* webpackChunkName: "error-sdk" */ './sentry-start'));
