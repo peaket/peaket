@@ -143,7 +143,23 @@
 
 ## 시험 이의
 
-(구현 담당이 적는다. 없으면 비운다.)
+없다.
+
+## 시험 결과
+
+2026-12-14, 구현 커밋 `57127e4aa`(목록)·`3b0339a36`(공용 클라이언트)의 트리. 시험 파일과 시험 설정은 고치지 않았다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `http-client-params`·`telemetry`·`http-client-deadline`(platform) | 26개 모두 통과. `FHUP ③`은 platform 타입 검사가 판정했고 오류가 없다 |
+| ops-svc `http-core-notification-deliveries`, 왕복 `notification-deliveries-core.int` | 4개, 2개 모두 통과 |
+| ops-svc·purchase-svc 단위 전체(`--maxWorkers=8`) | 2,325개, 4,811개 모두 통과 |
+| payment-svc 단위 전체(`--maxWorkers=8`) | 기본 한도에서는 두 번 모두 5초 시간 초과가 났다(처음 넷, 다음 다른 하나). `--testTimeout=60000`을 명령에만 주면 3,784개 모두 통과 |
+| platform 단위 전체(`--maxWorkers=8`) | **전체가 한 번에 초록인 실행은 없다.** 기본 한도에서는 두 번 모두 같은 셋(`grpc-server` 하나, `metric-rules` 둘)이 5초를, 한도 60초에서는 제 한도가 30초인 `problem-types` 하나가 시간을 넘겼다. 나머지 916·918개는 통과, 건너뜀 1. 넷 모두 서비스 원본을 통째로 읽는 시험이고, 세 파일만 작업자 하나로 기본 한도에서 돌리면 19개 모두 통과한다 |
+| `turbo run build typecheck`(서비스 전부와 platform, 의존 패키지 빌드 포함) | 64개 작업 통과(타입 검사 33곳) |
+| `pnpm lint`, 문서 점검 | 오류 0 |
+
+- `apps/*`와 다른 공용 패키지에는 공용 클라이언트를 부르는 곳이 없다.
 
 ## 리뷰
 
@@ -180,3 +196,4 @@
 | plan | http-unused-params-2026-12-14-plan | claude-opus-5-5 | 2026-12-14T19:19+09:00 | 2026-12-14T19:38+09:00 |
 | test | http-unused-params-2026-12-14-test | claude-opus-5-5 | 2026-12-14T19:41+09:00 | 2026-12-14T20:16+09:00 |
 | review | http-unused-params-2026-12-14-review | claude-opus-5-5 | 2026-12-14T20:23+09:00 | 2026-12-14T20:25+09:00 |
+| impl | http-unused-params-2026-12-14-impl | claude-opus-5-5 | 2026-12-14T20:30+09:00 | 2026-12-14T21:37+09:00 |
