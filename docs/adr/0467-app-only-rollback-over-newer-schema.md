@@ -1,6 +1,6 @@
 # ADR-0467: 앱만 되돌릴 때 옛 이미지의 마이그레이션 잡은 앞선 DB를 확인하고 성공으로 끝낸다
 
-- **상태**: 채택(2026-12-14, 추천 적용. 아직 구현 전이다)
+- **상태**: 채택(2026-12-14, 추천 적용. 같은 날 공용 실행기와 `migration-check`에 구현했다)
 - **관련**: [계획](../review/plans/FIX-migrate-rollback-2026-12-14.md), [docs/devops.md](../devops.md) §6.7·§7.1·§7.2, [RB-23](../runbooks/RB-23.md), [RB-24](../runbooks/RB-24.md), ADR-0037, ADR-0054, ADR-0083, ADR-0458
 - **관련 ID**: F-09-2, BAS-060, D-T55
 
