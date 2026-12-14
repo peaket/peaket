@@ -2,7 +2,7 @@
 // docs/frontend.md §5.16, docs/security/asvs/frontend.md 14.2.3, 시험 F0112S ①②·[V-T39 ②]).
 // - 이 파일 하나가 브라우저 SDK 초기화·수집 잠금·가림·터널을 잠근다. 앱은 공개 DSN만 넘기고 설정을 바꾸지 못한다.
 // - 오류는 같은 출처 터널 `/_t/err`로만 보낸다(CSP connect-src에 Sentry 출처를 넣지 않는다).
-// - 사용자 정보·쿠키·머리·본문·쿼리를 모으지 않고, beforeSend가 허용 칸만 남긴 뒤 서버와 같은 꼴로 이메일·전화번호·카드번호를 가린다.
+// - 사용자 정보·쿠키·머리·본문·쿼리를 모으지 않고, beforeSend가 수집기와 같은 함수(@peaket/platform/browser-event)로 사건을 허용 칸만으로 새로 만든다.
 // - SDK가 오기 전에 난 오류는 시작 조각(./sentry-lazy)이 모아 두고, init 다음에 captureException으로 넘겨 같은 가림·표본을 거친다(FIX-sentry-lazy-2026-12-14).
 // - 환경 변수를 직접 읽지 않는다. DSN은 앱이 공개 값으로만 넘긴다(서버 키가 브라우저 묶음으로 새지 않게).
 import {
@@ -15,9 +15,11 @@ import {
   linkedErrorsIntegration,
   type BrowserOptions,
 } from '@sentry/browser';
+import { rebuildBrowserEvent, routeTemplate } from '@peaket/platform/browser-event';
 import { isSentryDsn } from '@peaket/platform/sentry-dsn';
-import { maskPiiText } from './pii-text';
 import type { QueuedErrorEvent, TakeQueuedErrors } from './sentry-lazy';
+
+export { routeTemplate };
 
 export type BrowserApp = 'web' | 'partner' | 'console' | 'scanner';
 
@@ -128,61 +130,12 @@ function allowedIntegrations() {
   return [globalHandlersIntegration(), dedupeIntegration(), functionToStringIntegration(), linkedErrorsIntegration()];
 }
 
-/** 사건에 남기는 칸. request·breadcrumbs·extra·server_name·user의 다른 칸은 지운다 */
-const KEPT_EVENT_KEYS: readonly string[] = [
-  'event_id', 'timestamp', 'platform', 'level', 'release', 'environment',
-  'exception', 'tags', 'contexts', 'sdk', 'fingerprint', 'transaction', 'message',
-];
-
-/** 남기는 문맥. 브라우저 사건에는 실행 환경(runtime)이 없고, 서버 사건에는 browser·device가 없다 */
-const KEPT_CONTEXTS = new Set(['browser', 'os', 'device', 'trace']);
-
 /** 버리는 확장 프로그램 출처. 우리 코드가 아닌 오류가 쿼터를 태우지 않게 한다 */
-const EXTENSION_ORIGIN = /^(?:chrome-extension|moz-extension|safari-extension):/;
+const EXTENSION_ORIGIN = /^(?:chrome-extension|moz-extension|safari-extension|safari-web-extension):/;
 
 function currentHref(deps?: BrowserErrorDeps): string {
   if (deps) return deps.href;
   return typeof window !== 'undefined' ? window.location.href : '';
-}
-
-function segmentsOf(pathname: string): string[] {
-  return pathname.split('/').filter((s) => s.length > 0);
-}
-
-/**
- * 실제 주소를 경로 템플릿으로 바꾼다. 틀이 여럿 맞으면 고정 조각이 많은 틀을 고른다(예: /events/new가 /events/[id]보다 먼저).
- * 모르는 틀은 `(unknown)`이다. 쿼리·조각은 쓰지 않는다
- */
-export function routeTemplate(url: string, routes: readonly string[]): string {
-  let pathname: string;
-  try {
-    pathname = new URL(url, 'https://peaket.invalid/').pathname;
-  } catch {
-    return '(unknown)';
-  }
-  const actual = segmentsOf(pathname);
-  let best: string | undefined;
-  let bestFixed = -1;
-  for (const route of routes) {
-    const want = segmentsOf(route);
-    if (want.length !== actual.length) continue;
-    let fixed = 0;
-    let matches = true;
-    for (let i = 0; i < want.length; i += 1) {
-      const segment = want[i]!;
-      if (/^\[.+\]$/.test(segment)) continue;
-      if (segment !== actual[i]) {
-        matches = false;
-        break;
-      }
-      fixed += 1;
-    }
-    if (matches && fixed > bestFixed) {
-      best = route;
-      bestFixed = fixed;
-    }
-  }
-  return best ?? '(unknown)';
 }
 
 /** API 4xx·5xx 실패는 RUM apiFail이 세므로 중복 집계하지 않는다. 브라우저가 낸 런타임 오류만 보낸다 */
@@ -197,47 +150,25 @@ function shouldDrop(event: BrowserErrorEvent): boolean {
   return false;
 }
 
-function maskEventText(event: Record<string, unknown>): void {
-  const exception = event.exception as { values?: Array<{ value?: unknown }> } | undefined;
-  for (const value of exception?.values ?? []) if (value && typeof value === 'object') value.value = maskPiiText(value.value);
-  const message = event.message;
-  if (typeof message === 'string') event.message = maskPiiText(message);
-  else if (message && typeof message === 'object') {
-    const m = message as Record<string, unknown>;
-    for (const key of ['message', 'formatted']) m[key] = maskPiiText(m[key]);
-    if (Array.isArray(m.params)) m.params = m.params.map((p) => maskPiiText(p));
+/** 화면의 출처. 주소를 모르면 undefined이고, 그때 화면 주소는 출처만 남는다 */
+function originOf(href: string): string | undefined {
+  try {
+    return new URL(href).origin;
+  } catch {
+    return undefined;
   }
-  if (Array.isArray(event.fingerprint)) event.fingerprint = event.fingerprint.map((f) => maskPiiText(f));
-  event.transaction = maskPiiText(event.transaction);
-  if (event.transaction === undefined) delete event.transaction;
 }
 
 /**
- * beforeSend: 허용 칸만 남기고 → 사용자는 id(가명 accountRef)만 → 경로는 템플릿 태그 하나로 → 이메일·전화번호·카드번호 꼴 가림.
- * 버릴 사건은 null이다
+ * beforeSend: 버릴 사건을 가른 뒤 허용 칸만으로 새로 만들고(스택 줄과 글 속 화면 주소는 경로 틀로), 경로를 템플릿 태그로 단다.
+ * 버릴 사건은 null이다. 남는 칸과 바꾸는 규칙의 정본은 docs/observability.md §11이다
  */
 export function browserBeforeSend(event: BrowserErrorEvent, o: { routes: readonly string[]; href: string }): BrowserErrorEvent | null {
   if (shouldDrop(event)) return null;
-
-  const kept: Record<string, unknown> = {};
-  for (const key of KEPT_EVENT_KEYS) if (key in event) kept[key] = event[key];
-
-  const id = event.user?.id;
-  if (typeof id === 'string' && id.length > 0) kept.user = { id };
-  else delete kept.user;
-
-  const contexts = (event.contexts ?? {}) as Record<string, unknown>;
-  kept.contexts = Object.fromEntries(Object.entries(contexts).filter(([key]) => KEPT_CONTEXTS.has(key)));
-
-  const sdk = (event.sdk ?? {}) as Record<string, unknown>;
-  kept.sdk = { ...sdk, settings: { infer_ip: 'never' } };
-
+  const origin = originOf(o.href);
+  const rebuilt: BrowserErrorEvent = rebuildBrowserEvent(event, { routes: o.routes, ...(origin === undefined ? {} : { origin }) });
   const sourceUrl = typeof event.request?.url === 'string' ? event.request.url : o.href;
-  const tags = { ...(event.tags ?? {}), route: routeTemplate(sourceUrl, o.routes) };
-  kept.tags = tags;
-
-  maskEventText(kept);
-  return kept as BrowserErrorEvent;
+  return { ...rebuilt, tags: { ...rebuilt.tags, route: routeTemplate(sourceUrl, o.routes) } };
 }
 
 /**

@@ -37,6 +37,10 @@
       "types": "./dist/pii-text.d.ts",
       "default": "./dist/pii-text.js"
     },
+    "./browser-event": {
+      "types": "./dist/browser-event.d.ts",
+      "default": "./dist/browser-event.js"
+    },
     "./sentry-dsn": {
       "types": "./dist/sentry-dsn.d.ts",
       "default": "./dist/sentry-dsn.js"

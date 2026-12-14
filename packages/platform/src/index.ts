@@ -53,7 +53,8 @@ export { DATABASE, POOL_DEFAULTS, createDatabase, databaseModule, type Database,
 export { ProblemFilter } from './problem-filter.js';
 export { ERROR_REPORTING_FLUSH_MS, SENTRY_DSN_ENV, flushErrorReporting, lockEvent, startErrorReporting, type ErrorReportContext, type ErrorReporting } from './error-reporting.js';
 export { isSentryDsn } from './sentry-dsn.js';
-export { PII_TEXT_PASSES, PII_TEXT_PATTERNS, maskPiiText, type PiiTextPattern } from './pii-text.js';
+export { PII_TEXT_LIMIT, PII_TEXT_PASSES, PII_TEXT_PATTERNS, maskLongPiiText, maskPiiText, type PiiTextPattern } from './pii-text.js';
+export { rebuildBrowserEvent, type BrowserEventRules } from './browser-event.js';
 export { createService, type CreateServiceOptions, type DiagnoseOptions, type PlatformService } from './service.js';
 export {
   TENANT_RATE_LIMIT_PER_MINUTE,
