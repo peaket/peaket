@@ -338,7 +338,9 @@
   | F-08-1 T2 | `2026-12-11-f081-lab-net-r1` | 07:18:54~07:21:18 | `PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab`(`tools/web-checks`) | 3 시험 통과, Worker·Canvas 각 20/20 유효 | Worker **통과** | `docs/perf-ledger/runs/2026-12-11-f081-lab-net-r1/` |
   | F-05-9 T2 | `2026-12-11-f059-k10-r4` | 06:40:19~07:17:01 | `K10_MEASURE=1 K10_RUN_ID=2026-12-11-f08-t2-ot40 K10_RUN_TOKEN=<32hex> pnpm exec playwright test -c playwright.scanner-k10.config.mjs --grep "O-T40"`(`tools/web-checks`) | 6 통과·1 실패(요약), O-T40 (a) 3회 유효 | **미달(받아들임)** | `docs/perf-ledger/runs/2026-12-11-f059-k10-r4/` |
 
-### 13.1 F-08-1 T2 — Worker 통과(캐시 조건)
+### 13.1 F-08-1 T2 — 참고값(캐시 조건, FE-T10 판정 아님)
+
+> **가지 쪽 랩으로 잰 참고값, develop 랩으로 다시 재야 함**(2026-12-14 통합, 감독 결정). 가지 랩(`seats/warm.mjs`)은 develop에 들이지 않았고 develop 랩은 F-08-1-preload(`seats/preload.mjs`, R-1023)다. 이 문서의 상태 줄·§13 표·§13.1·리뷰 절이 F-08-1 T2를 '통과'로 적은 곳은 가지에서 적은 기록이며 공식 통과가 아니다. F-08-1 T2는 develop 랩으로 다시 잰다.
 
 - **1차 확인 실행(공식 아님)**: 06:37:32~06:39:57, Worker 20/20 유효·통과(첫 그림 p50 828.6·p75 834.9·p95 843.6ms), Canvas 20/20 유효(메시지 p95 최대 2.6ms). 호스트 CPU 표본이 없어 공식 판정에 쓰지 않았다.
 - **2차 공식 실행**: 07:18:54~07:21:18, 호스트 CPU 5초 표본 27개 중앙값 4.3%·p95 7.2%·최대 8.1%.
