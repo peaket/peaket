@@ -12,6 +12,8 @@
 3. **[추천 적용] core의 발송 기록 지우기 실패를 드러낸다.** `notification-delivery-purge`는 지우기가 실패해도 결과를 버려 성공으로 남는다. 권한 오류가 나도 경보가 울리지 않는다(§3.4).
 4. **[넘김, 이 묶음 밖] 정비 역할로 돌면 실패할 다른 일이 더 있다.** §8의 '넘기는 것'을 본다. 운영 역할 나누기를 끝냈다고 말하려면 이것도 닫아야 한다.
 
+**감독 결정(2026-12-14)**: core 번호는 0081이 아니라 0082다(0081은 F-07-9-partner-result가 쓴다. 1과 같은 까닭으로 core는 0081이 먼저 들어간 뒤에 합친다). 2와 3은 승인, 4와 §8의 '넘기는 것'은 이 묶음에 넣지 않는다.
+
 ## 1. 지금 길(코드로 확인)
 
 파티션 표는 여덟이다. `scan_event`·`scanner_change`는 정본 목록에 있지만 ticket-svc 마이그레이션이 아직 파티션 표로 만들지 않았다.
@@ -54,7 +56,7 @@ PostgreSQL 18 문서와 소스(`REL_18_STABLE`)를 2026-12-14에 확인했다. �
 
 | 서비스 | 파일 | 저널 |
 | --- | --- | --- |
-| core | `0081_partition_maintenance_functions.sql` | `_journal.json`에 줄 하나(`when`은 앞 줄보다 크게) |
+| core | `0082_partition_maintenance_functions.sql` | `_journal.json`에 줄 하나(`when`은 앞 줄보다 크게) |
 | identity | `0045_partition_maintenance_functions.sql` | 있음 |
 | payment | `0043_partition_maintenance_functions.sql` | 있음 |
 | purchase | `0050_partition_maintenance_functions.sql` | 있음 |
@@ -122,7 +124,7 @@ PostgreSQL 18 문서와 소스(`REL_18_STABLE`)를 2026-12-14에 확인했다. �
 
 이름 앞에 `BAS-060 F092F ①` 꼴을 달고, 권한을 보는 시험에는 `[ASVS v5.0.0-13.2.2]`, 잠금 한도를 보는 시험에는 `[ASVS v5.0.0-15.2.2]`를 함께 단다. 장부 ID는 새로 만들지 않는다(항목 10개 그대로).
 
-**공통 준비(통합)**: 마이그레이션은 **슈퍼유저가 아닌** `CREATEROLE` 로그인이 주인인 새 DB에 돌린다(서비스 `migrate-hooks.int.test.ts` ④와 같은 꼴). 정비 로그인은 `NOSUPERUSER`이고 `<db>_maintenance` 하나에만 든다. 슈퍼유저로 돌리면 모든 시험이 거짓으로 통과하므로 준비 끝에 두 로그인의 `rolsuper = false`와 `pg_has_role(정비, 주인, 'USAGE') = false`를 먼저 단언한다. 날짜는 DB의 `now()`에서 셈하고, 지난 파티션은 주인 연결의 `ensureOutboxPartitions(…, 지난 시각의 fakeClock)`으로 만든다.
+**공통 준비(통합)**: 마이그레이션은 **슈퍼유저가 아닌** `CREATEROLE` 로그인이 주인인 새 DB에 돌린다(서비스 `migrate-hooks.int.test.ts` ④와 같은 꼴). 정비 로그인은 `NOSUPERUSER`이고 `<db>_maintenance` 하나에만 든다. 슈퍼유저로 돌리면 모든 시험이 거짓으로 통과하므로 준비 끝에 두 로그인의 `rolsuper = false`와 `pg_has_role(정비, 주인, 'USAGE') = false`를 먼저 단언한다. 날짜는 DB의 `now()`에서 셈하고, 지난 파티션은 주인 연결이 직접 붙인다. 무대는 `packages/platform/test-int/partition-stage.ts`와 `partition-service-stage.ts`이고 서비스 여섯이 함께 쓴다. 단위 시험의 가짜 연결은 `packages/platform/test/scripted-postgres.ts`다(진짜 풀·Drizzle에 질의만 적는다).
 
 ### 5.1 Docker 없이 도는 시험
 
@@ -141,8 +143,8 @@ PostgreSQL 18 문서와 소스(`REL_18_STABLE`)를 2026-12-14에 확인했다. �
 | --- | --- |
 | ⑦ 만들기 | 정비 로그인이 부르면 `created`, 다시 부르면 `exists`다. 주인은 DDL 로그인이고, 경계 글은 `outboxPartitionOf`와 같으며, 기본 키와 보내지 않은 행 부분 인덱스가 있다. 그 날의 ID로 `writeOutbox`가 들어간다. 세션을 `TimeZone='America/Los_Angeles'`, `DateStyle='SQL, DMY'`로 바꿔도 같다. 주인이 만들어 둔 떨어진 같은 이름의 표는 붙인다 |
 | ⑧ 지우기와 이어받기 | 다 보낸 지난 파티션은 `dropped`이고 표가 없다. 이미 떨어진 표, 끊긴 `DETACH … CONCURRENTLY`로 떼는 중인 파티션(다른 세션의 열린 읽기 트랜잭션으로 만들고, `inhdetachpending = true`를 먼저 단언)도 `dropped`다. 떼는 중에 옛 읽기 트랜잭션이 아직 열려 있으면 5초 안에 실패하고 상태가 그대로다. 없는 표는 `missing` |
-| ⑨ 보내지 않은 행 | 한 행이라도 남으면 `blocked`이고 파티션이 붙은 채이며 행이 그대로다. 떨어진 표에 남아도 `blocked`다. 다른 세션이 보내지 않은 행을 넣고 커밋하지 않은 채로 지우기를 부르고, 지우기가 잠금을 기다리는 것을 `pg_stat_activity`로 본 뒤 커밋하면 `blocked`이고 행이 남는다(잠근 뒤 검사가 없는 구현은 `dropped`가 되어 사건을 잃는다). 커밋이 0.3초를 넘겨 55P03이 나오면 다른 날짜 파티션으로 다시 하고, 열 번 안에 한 번은 `blocked`를 봐야 한다 |
-| ⑩ 보존 경계 | 끝이 오늘 0시 − 3일인 파티션은 지워지고, 하루 뒤 파티션·오늘·내일은 22023이며 표가 남는다. 만들기는 어제와 14일 뒤가 되고 그제와 15일 뒤가 22023이다. 부르는 쪽의 시계를 바꿔도 판정이 같다(DB 시계만 본다) |
+| ⑨ 보내지 않은 행 | 한 행이라도 남으면 `blocked`이고 파티션이 붙은 채이며 행이 그대로다. 떨어진 표에 남아도 `blocked`다. 다른 세션이 보내지 않은 행을 넣고 커밋하지 않은 채로 지우기를 부르고, 지우기가 잠금을 기다리는 것을 `pg_stat_activity`로 본 뒤 커밋하면 `blocked`이고 행이 남는다(잠근 뒤 검사가 없는 구현은 `dropped`가 되어 사건을 잃는다). 커밋이 0.3초를 넘겨 55P03이 나오면 다른 날짜 파티션으로 다시 하고, 열 번 안에 한 번은 `blocked`를 봐야 한다. 부르는 쪽이 옛 스냅샷을 쥔 격리 수준이어도 지워지지 않는다('계획 확인 필요' 2) |
+| ⑩ 보존 경계 | 끝이 오늘 0시 − 3일인 파티션은 지워지고, 하루 뒤 파티션·오늘·내일은 22023이며 표가 남는다. 기원전 날짜·무한대로 오늘 파티션을 가리켜도 지워지지 않는다('계획 확인 필요' 3). 만들기는 어제와 14일 뒤가 되고 그제와 15일 뒤가 22023이다. 부르는 쪽의 시계를 바꿔도 판정이 같다(DB 시계만 본다) |
 | ⑪ 잠금 한도 [15.2.2] | 다른 세션이 Outbox에 넣고 커밋하지 않은 동안 지우기를 부르면 1초 안에 55P03이고, 파티션이 붙어 있고 남은 잠금이 없다. 부르는 세션이 `lock_timeout = 0`을 걸어도 같다. 시험 연결에 `statement_timeout` 5초를 걸어 한도가 없는 구현이 57014로 드러나게 한다. 커밋 뒤 다시 부르면 `dropped`다. 만들기는 같은 상황에서 기다리지 않고 `created`다 |
 | ⑫ 동시 실행 | 두 정비 연결이 같은 날을 함께 만들면 결과가 `created` 하나와 `exists` 하나, 함께 지우면 `dropped` 하나와 `missing` 하나다. 오류가 없다. 만들기는 제3 세션이 부모에 `SHARE UPDATE EXCLUSIVE`를 잡아 둘 다 기다리는 것을 `pg_stat_activity`로 본 뒤 풀어 겹침을 확실히 한다. 지우기는 한도가 짧아 잡아 두지 않고 다섯 날짜를 되풀이한다 |
 | ⑬ 이름·주입 거절 | `OUTBOX`, `public.outbox`, `outbox `(빈칸), `outbox_p20261210`, `held_event`, `pg_class`, `outbox"; DROP TABLE held_event; --`, `outbox' OR '1'='1`, 빈 글, NULL 표, NULL 날짜가 두 함수에서 모두 22023이고, 앞뒤 `pg_class` 이름 목록이 같다 |
@@ -198,9 +200,41 @@ node tools/ci/roles-check.mjs
 - 정비 로그인은 보낸 지 3일이 지난 파티션을 정비 시간 밖에서도 지울 수 있다. 시간은 앱이 지킨다.
 - **넘기는 것(정비 역할로 돌면 실패할 다른 일, 코드만 읽고 찾음)**: ① `stat_snapshot`의 권한을 정비 역할에 주는 곳이 없다(core·purchase). ② identity·ticket DB에는 `stat_snapshot`·`held_event`·`idempotency_record` 표를 만드는 마이그레이션이 없는데 `platformMaintenanceTasks` 전체를 돌린다. ③ purchase는 멱등 표 이름이 `order_idempotency`인데 기본 이름으로 부른다. ④ core `idempotency_record`는 '정비 연결은 표 소유자로 지운다'(ADR-0337 결정 3)라 정비 역할과 어긋난다. ⑤ 부푼 인덱스 다시 만들기(`reindexTask`)를 부르는 서비스가 없다. 새 묶음으로 확인하고 고친다.
 
+## 계획 확인 필요(시험 담당, 2026-12-14)
+
+시험 이의가 아니다. §3.1의 단계를 글자 그대로 옮긴 SQL을 시험용 PostgreSQL 18(`postgres:18-alpine`)에 임시로 넣어 보았다(커밋하지 않고 지웠다). 1~3은 그대로 만들면 괄호 안의 시험이 실패한다. **구현 전에 §3.1(과 정본 docs/data.md §2)을 고쳐야 한다.** '고칠 길'대로 바꾼 SQL은 ⑦~⑭ 19개를 두 번 모두 통과했다.
+
+1. **[높음, 재현됨] 함께 지우면 둘 다 55P03이 된다(⑫)**. 다섯 날짜 가운데 첫 날짜부터 `55P03`·`55P03`이었다. 지우기 4단계가 파티션을 읽으며 잡은 `ACCESS SHARE`는 트랜잭션 끝까지 남는다(문서 §13.3.1). 이긴 쪽은 진 쪽의 파티션 읽기 잠금을, 진 쪽은 이긴 쪽의 부모 잠금을 기다리다 둘 다 0.3초 한도에 걸린다. '차례는 늘 부모 먼저'(5단계)와도 어긋난다. 고칠 길: 부모를 `SHARE UPDATE EXCLUSIVE`로 먼저 잠가 정비끼리 줄을 세우고, 표를 다시 찾은 뒤 훑고, 붙어 있으면 `ACCESS EXCLUSIVE`로 올린다.
+2. **[높음, 재현됨] 부르는 쪽이 `REPEATABLE READ`면 보내지 않은 행이 든 파티션이 지워진다(⑨의 셋째)**. `VOLATILE` 함수가 질의마다 새 스냅샷을 얻는 것은 `READ COMMITTED`에서만이라 잠근 뒤의 검사가 옛 스냅샷을 본다. 사건을 잃고 ADR-0458 결정 3과 어긋난다. 고칠 길: 격리 수준이 `read committed`가 아니면 거절한다(임시 SQL은 25001을 썼다. SQLSTATE를 정본에 더한다). 시험은 'dropped가 아니고 행이 남는다'만 본다.
+3. **[높음, 재현됨] 기원전 날짜로 오늘 파티션이 지워진다(⑩의 넷째)**. `to_char(…, 'YYYY')`는 기원전 해를 부호 없이 적는다. `'2026-12-14 BC'`는 보존 검사를 지나고 이름은 `outbox_p20261214`가 된다. 고칠 길: 아래 한계를 둔다(임시 SQL은 2000-01-01 앞을 22023으로 거절했다). 지우기의 `-infinity`도 같이 걸러진다(정본에 답이 없어 시험하지 않았다).
+4. **[낮음, 읽고 찾음] 90일을 세션 시간대로 셀 수 있다**. `now() - interval '90 days'`는 세션의 `TimeZone`에서 날짜를 세어, 서머타임이 있는 시간대면 한 시간 어긋난다. 서울 시각이나 시간 단위(2,160시간)로 센다. 한 달 경계에 걸리는 날에만 보여 시험은 두지 않았다.
+5. **[낮음, 읽고 찾음] 4단계의 읽기도 `42P01`이 날 수 있다**. 3단계와 4단계 사이에 표가 없어진 때다. 6단계는 '잠그는 중'만 `missing`이라 적었다. 1의 고칠 길이면 생기지 않는다.
+
+§2의 [가정] 가운데 '옛 스냅샷 기다림에도 `lock_timeout`이 듣는다'는 ⑧에서, 함수 안의 `FINALIZE` → `DROP`은 ⑧에서, '함수의 한도가 세션 값 0을 덮는다'는 ⑪에서 성립하는 것을 보았다.
+
 ## 실패 확인
 
-시험 담당이 적는다.
+기준 트리는 계획 커밋 `86f05f42e`에 시험만 더한 것이다(2026-12-14). 더한 시험은 모두 구현이 없어서 실패한다. Docker는 소유자 승인 뒤 `lock.sh` 자리(`maint-1214`, 13:43~14:01)를 잡고 썼다.
+
+| 번호 | 명령 | 기준 트리 | 실패 까닭 |
+| --- | --- | --- | --- |
+| ①② | `node --test tools/ci/partition-functions.test.mjs` | 5개 중 4개 실패 | 마이그레이션 일곱 파일이 없다(①), `db/roles.sql` 여섯에 두 함수의 권한이 없다(②). 통과한 하나는 판정 함수 자체를 맞는 글 하나와 넓힌 글 여덟으로 보는 시험이다 |
+| ③④ | `pnpm --filter @peaket/platform test test/partition-functions.test.ts` | 10개 모두 실패 | 주인이 아닌 연결도 DDL을 보내고 함수를 부르지 않는다. `errors` 칸이 없다 |
+| ⑤ | `pnpm --filter @peaket/core-svc exec vitest run test/notify-maintenance.test.ts` | 더한 1개 실패 | 함수를 부르지 않고, 실패를 버려 성공으로 끝난다 |
+| ⑥ | `pnpm --filter @peaket/purchase-svc test test/seat-hold-partitions-wiring.test.ts` | 2개 모두 실패 | `seat_hold-partitions-ensure` 일이 없다 |
+| ⑦~⑭ | `pnpm --filter @peaket/platform test:integration test-int/partition-functions.int.test.ts` | 19개 모두 실패 | 준비의 `0004_partition_maintenance_functions.sql` 단언(파일이 없다). 단언마다의 실패는 아래 잘못된 SQL로 보았다 |
+| ⑮~⑲ | `pnpm --filter @peaket/<서비스>-svc test:integration test-int/partition-functions.int.test.ts` | 28개 모두 실패(core·purchase 6개씩, 나머지 넷은 4개씩) | 함수가 없다(42883). 정비 일은 지금의 권한 오류로 `failed`에 든다 |
+
+임시 구현(커밋하지 않고 지웠다)으로 시험을 쟀다.
+
+- **맞는 구현**: ①~⑥ 모두 통과. 계획 그대로의 SQL은 ⑦~⑭ 19개 중 16개(위 '계획 확인 필요' 1~3의 셋이 실패)와 ⑮~⑲ 28개 모두 통과. 고칠 길대로 바꾼 SQL은 ⑦~⑭ 19개(두 번)와 core·purchase 12개 모두 통과.
+- **잘못된 구현 40개가 모두 걸렸다**:
+  - ①② 8개: 부른 사람 권한, 한 파일만 다른 몸, 지우기 잠금 2초, 앱 역할에도 준 실행 권한, 거두지 않은 `PUBLIC`, 넓힌 허용 표, `search_path`의 `public`, 정비 역할의 Outbox 읽기.
+  - ③④ 16개: 주인 확인을 빼먹고 늘 직접 길, 늘 함수 길, 모르면(null·빈 결과) 함수 길, UTC 날짜, 실패를 성공(`dropped`)으로 기록, 실패를 삼킴, `exists`·`missing`을 한 것으로 셈, 모르는 글을 받아들임(만들기·지우기), 42883에 직접 길로 물러남, 싸인 오류의 SQLSTATE를 못 읽음, 오류 글에 SQLSTATE 없음, 만들 것이 없어도 소유 확인, 첫 실패에서 멈춤, 월 지우기의 조건을 건너뜀.
+  - ⑤ 3개: 실패를 버림, SQLSTATE를 뺌, 아직 지울 때가 아닌 달도 실패로 봄. ⑥ 3개: 지우기 일도 넣음, 지표를 넘기지 않음, 릴레이 DB로 만듦.
+  - ⑦~⑰ SQL 10개: 부른 사람 권한(⑦ 등 13개 실패), 잠근 뒤 검사 없음(⑨), 잠금 한도 없음(⑧⑪), 세션 시간대 경계(⑦⑩), 떨어진 표를 빠뜨림(⑦⑧⑨⑭), 주인 확인 없음(⑭), 보존 하루 짧음(⑩), `FINALIZE` 없음(⑧), `search_path`를 고정하지 않고 `public.`도 뺌(⑭), `PUBLIC`을 거두지 않음(⑮⑰).
+- **기존 시험**: platform 단위 925개 가운데 새 10개 말고 실패한 6개와 파일 하나(`slo-exceeded`)는 PC가 바쁠 때의 5초·60초 시간 초과이고 따로 돌리면 통과한다(`metric-rules` C-T76 ①은 한도를 60초로 늘려야 통과했다. 이 묶음이 고친 파일이 아니다). purchase 4,813개·core 1,609개는 새 시험 3개만 실패한다. `tools/ci`는 `roles-check.test.mjs`가 20분 넘게 걸려 멈췄고 나머지는 새 시험 4개만 실패한다.
+- **형 검사·린트·문서 점검**: platform과 core·ops·payment·purchase·ticket은 오류 0이다(구현이 없어 나는 오류도 없다. 시험이 새 이름을 가져오지 않는다). identity의 `scripts/seed-demo.mjs` 오류 넷은 자기 `dist`를 빌드하지 않아 나는 기존 오류다. `pnpm lint` 통과, `check_all.py` 오류 0.
 
 ## 리뷰
 
@@ -215,3 +249,4 @@ node tools/ci/roles-check.mjs
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | f092-maintenance-functions-plan | claude-opus-5-5 | 2026-12-14T10:41:45+09:00 | 2026-12-14T11:01:50+09:00 |
+| test | f092-maintenance-functions-test | claude-opus-5-5 | 2026-12-14T11:12:00+09:00 | 2026-12-14T14:02:23+09:00 |
