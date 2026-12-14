@@ -6,7 +6,7 @@
 - **계획 고침(2026-12-14, 시험 담당이 찾은 빈틈 네 가지)**: 목록 필터가 실리지 않는 어댑터 둘과 payment의 묶음 풀기 잠금을 이 묶음에 넣고, 열린 시도를 읽지 못한 바퀴의 규칙과 원장의 공개 이름을 정했다(§1.3).
 - **정본(값은 옮기지 않고 자리만)**: `docs/features/settlement.md` §5.1 '15시 만료의 구현'·'만료 응답 유실', §11 경보 표, §13 J-T44, §15. `docs/data.md` `payout_expiry_attempt`·'지급 만료 시도 원장'·§5·§5.1. `docs/api/guidelines.md` §8.1 'payment-svc 지급 묶음 만료'. `docs/security/asvs/settlement.md` v5.0.0-2.3.3·2.3.4·16.5.3. `docs/devops.md` §7.
 - **말 풀이**: **바퀴(tick)**는 만료 작업이 정해진 간격으로 한 번 도는 일이다. **원장**은 묶음마다 만료 시도와 결과를 한 행으로 남기는 새 표다. **갈래 P**는 승인 갈래가 맡지 않는 묶음(payment의 `PREPARED`·`PENDING_APPROVAL` 목록에서 찾아 §2.9로 가름), **갈래 A**는 승인 행이 `PENDING_APPROVAL`인 묶음이다. **CAS**는 '아직 이 상태일 때만 바꾼다'는 조건부 갱신이다.
-- **하지 않을 것**: payment-svc의 계약·표·마이그레이션 변경(제품 코드는 `releasePayoutBatch` 한 곳만 고친다, §2.8), 실제 알림·경보 발송기 연결, 승인 표 합치기 2단계(S2b-2), 은행 공휴일 달력, 화면·공개 API 변경, 배포 전에 이미 빠진 알림의 자동 복구.
+- **하지 않을 것**: payment-svc의 표·마이그레이션과 만료 계약 변경(제품 코드는 묶음 풀기(§2.8)와 포트원 실행 기록(§2.10)만 고친다), 실제 알림·경보 발송기 연결, 승인 표 합치기 2단계(S2b-2), 은행 공휴일 달력, 화면·공개 API 모양 변경(오류 설명 한 줄만 고친다, §2.10), 배포 전에 이미 빠진 알림의 자동 복구.
 
 ## 1. 설계를 코드와 맞춰 본 결과
 
@@ -42,7 +42,10 @@
 | 빈틈 | 정한 것 | 까닭 |
 | --- | --- | --- |
 | 목록 필터 | `listBatches`·`listStatements` 둘 다 이 묶음에서 고친다 | 고치지 않으면 지난 묶음이 바퀴마다 다시 만료 요청을 받는다. 그 응답을 한 번만 잃어도 이미 알린 옛 묶음이 다시 알림 대상이 된다 |
-| 반려와 만료의 겹침 | payment `releasePayoutBatch`에 행 잠금을 넣는다 | D-09. payment 변경은 이것 하나다 |
+| 반려와 만료의 겹침 | payment `releasePayoutBatch`에 행 잠금을 넣는다 | D-09 |
+| 반려된 묶음의 포트원 실행 기록(시험 리뷰 DS-01) | 조건부 갱신으로 바꾸고, 거절하면 CS 처리함 건과 SEV2를 남긴다(§2.10) | 이미 나간 지급의 정산서가 다음 묶음에 다시 들어가 두 번 지급될 수 있다(감독 결정) |
+| 만료가 이긴 뒤 승인이 `FAILED`·`EXECUTING`인 묶음(DS-02) | 확정된 시도는 승인 상태와 상관없이 이어 보낸다(§2.4) | 승인이 `EXPIRED`가 될 길이 없어, 기다리면 알림이 영영 빠진다 |
+| 원장에 행이 없는 실패의 드러냄(DS-03) | 새 지표·경보를 만들지 않고 한계로 적는다(§2.6·§7) | 지금 있는 지표·경보에 실을 자리가 없다 |
 | 열린 시도를 읽지 못한 바퀴 | 단계 3까지 계속한다. 읽기 실패는 `failed`에 1을 더한다 | 앞선 시도가 있었는지는 목록이 아니라 묶음마다 `open`이 돌려주는 행이 알려 준다. 그래서 단계 3은 모르는 채 나아가지 않는다(§2.4). 멈추면 처음 만료할 묶음까지 까닭 없이 5분 늦는다 |
 | 필터를 고치면 사라지는 만료 | 목록은 `PREPARED`와 `PENDING_APPROVAL`을 함께 묻고, 승인 대기 묶음은 ops 승인 상태로 가른다(§2.9) | 승인 행이 없거나 `FAILED`인 묶음이 묶인 채 남는 회귀를 막는다(감독 결정) |
 | 시험이 먼저 정한 이름 | 그대로 공개 인터페이스로 받는다(§2.3) | 없는 값은 `null`, 시각은 밀리초 숫자라 메모리·DB 원장이 같은 모양을 준다. 지표 클래스는 이미 있는 `PromDataRequestSignals`와 같은 모양이다 |
@@ -62,7 +65,10 @@
 | `services/ops-svc/src/modules/payouts/adapters/memory-expiry-ledger.ts`(새)·`adapters/memory-store.ts` | 메모리 원장(같은 계약), `expiry` 칸 |
 | `services/ops-svc/src/modules/payouts/adapters/prom-payout-expiry-signals.ts`(새)·`index.ts`·`services/ops-svc/src/main.ts` | 지표 둘과 등록. 본보기는 `modules/compliance/adapters/prom-data-request-signals.ts` |
 | `services/ops-svc/src/modules/payouts/adapters/payment-http.ts` | `listBatches`·`listStatements`의 `params`를 `query`로 바꾼다. 경로·머리글·시간 한도·칸 이름·상태를 쉼표로 잇는 법은 그대로이고, 값이 없는 칸은 싣지 않는다 |
-| `services/payment-svc/src/modules/settlement/adapters/db/drizzle-settlement-store.ts` | `releasePayoutBatch`만(§2.8). 메모리 저장소·`Settlements`·컨트롤러·계약은 그대로 |
+| `services/payment-svc/src/modules/settlement/adapters/db/drizzle-settlement-store.ts` | `releasePayoutBatch`(§2.8)와 `recordPortoneExecution`(§2.10). `savePayoutBatch`는 지운다 |
+| `services/payment-svc/src/modules/settlement/domain/ports.ts`·`adapters/memory-settlement-store.ts` | 포트에 `recordPortoneExecution`을 더하고 `savePayoutBatch`를 뺀다. 메모리 저장소는 같은 뜻으로 구현하고, 이미 있는 시험이 상태를 되돌릴 때 쓰는 `savePayoutBatch`는 시험 도움 메서드로만 남긴다 |
+| `services/payment-svc/src/modules/settlement/application/settlements.ts` | `recordPortoneExecution`·`#submitManual`·`#submitPortonePlatform`의 묶음 쓰기(§2.10) |
+| `docs/api/openapi.yaml`과 생성물(`packages/contracts`·`packages/api-client`의 `gen`) | `createOpsPayoutBatchPortoneExecution` 409 설명을 §2.10의 글로 바꾼다. 응답 모양·오류 종류 목록은 그대로 |
 | `deploy/platform/observability/alerts/payout-expiry.yaml`(새) | §2.6 |
 | `docs/runbooks/RB-19.md` | §2.6. 새 번호를 만들지 않는다(런북 수를 세는 시험이 있다) |
 
@@ -181,6 +187,7 @@ REVOKE ALL ON payout_expiry_attempt FROM ops_partner;
   - `open`도 실패하면(DB 전체 장애) 그 묶음의 payment를 부르지 않는다.
   - 보내기는 목록이 아니라 `claimDelivery`와 보낸 기록이 막는다.
   - `failed`에 1을 더해 `approval-tick-failed` 로그에 남긴다. 조용히 빈 목록으로 보지 않는다. `listBatches` 실패를 세지 않는 지금 동작은 그대로 둔다(U-03).
+- **단계 2의 `CONFIRMED`는 승인 상태와 상관없이 이어 보낸다.** payment가 만료를 확정했으면 지급은 미뤄진 것이 맞고, 원장의 `notify_required`가 알림 책임을 이미 정했다. 승인이 `EXPIRED`가 되기를 기다리는 것은 단계 1에서 대기 승인을 처리하는 그 바퀴뿐이다. 만료가 이긴 뒤 늦은 승인이 409로 져서 `FAILED`가 됐거나, `FAILED`·멈춘 `EXECUTING`인 채로 만료한 묶음(§2.9)은 승인이 `EXPIRED`로 바뀌지 않는다. 그래도 덜 보낸 알림과 경보를 끝까지 보내고, 승인 행은 바꾸지 않는다.
 - 모양이 맞는 답: `status`가 `EXPIRED`, `postponedPayoutDate`가 날짜 꼴, `promoterIds`가 없거나 글자 배열. `promoterIds`가 없으면 빈 목록이다(S1c IR-01의 지금 동작). `firstExpiry`가 없으면 처음으로 본다.
 - 알림·경보의 모양(받는 사람, 날짜, `dedupeKey`, 승인 행이 없을 때 알림의 `approvalId`는 묶음 ID이고 경보는 비움)은 지금과 같다. 날짜와 목록은 원장에 적힌 처음 답을 쓴다.
 - 알림 포트나 경보 포트가 꽂히지 않았으면 보낸 것으로 적지 않는다.
@@ -198,7 +205,7 @@ payment `POST /internal/v1/settlements/payout-batches/{batchId}/expiry`의 요�
 | 새 것 | 옛 것 | 지금의 빈 곳 그대로 | 닫힌다. 늦은 반려는 409이고 승인은 대기로 남아, 옛 ops의 다음 바퀴도 승인을 `EXPIRED`로 바꾸며 알린다 |
 | 새 것 | 새 것 | 닫힌다 | 닫힌다 |
 
-계약이 같으므로 네 조합 모두 서로 부를 수 있다. payment를 먼저 올리면 둘째 줄(옛 payment·새 ops)을 거치지 않는다(§6). payment 안에서 옛 파드와 새 파드가 섞인 동안에는 반려가 옛 파드에 닿으면 지금의 빈 곳이 남는다.
+만료·반려·목록의 계약은 같고, 포트원 실행 기록만 없는 묶음의 404가 409로 바뀐다(ops는 4xx를 그대로 전하므로 옛 ops도 맞다). 그래서 네 조합 모두 서로 부를 수 있다. payment를 먼저 올리면 둘째 줄(옛 payment·새 ops)을 거치지 않는다(§6). payment 안에서 옛 파드와 새 파드가 섞인 동안에는 반려가 옛 파드에 닿으면 지금의 빈 곳이 남는다.
 
 옛 ops 파드와 새 ops 파드가 섞인 동안: 옛 파드가 만료하고 알린 묶음을 새 파드가 처음 부르면 `firstExpiry: false`라 알리지 않는다. 새 파드의 요청이 payment에 닿지 못한 뒤 옛 파드가 만료했다면 새 파드가 같은 중복 열쇠로 한 번 더 알린다.
 
@@ -207,6 +214,7 @@ payment `POST /internal/v1/settlements/payout-batches/{batchId}/expiry`의 요�
 - 지표: settlement §11의 게이지 둘. 이름표는 `state`(`unconfirmed`·`undelivered`)뿐이고 묶음·판매자 ID는 싣지 않는다. 열린 행이 없으면 둘 다 0이다. 긁을 때 DB를 한 번 읽고, 읽지 못하면 직전 값을 둔 채 경고 로그를 남긴다.
 - 경보 `payout_expiry_attempt_stuck`: `max by (state) (ops_payout_expiry_open_oldest_seconds)`가 §11의 기준을 넘으면 `for: 1m`, `severity: sev3`, `kind: cause`, 런북 RB-19, 대시보드 `/d/peaket-svc-ops-svc`, 평가 간격 30초.
 - 런북 RB-19에 '지급 연기 확인·알림 밀림' 단계를 더한다: ① 경보의 `state`를 본다 ② 열린 행을 읽는 SQL(묶음·상태·시도 수·실패 이름·시각) ③ `unconfirmed`면 payment-svc 상태와 묶음 상세의 `status`를 본다(404가 이어지면 배포·주소·토큰을 먼저 의심한다. 반려로 풀린 묶음은 저절로 닫힌다. 묶음은 없는데 승인이 대기로 남아 있으면 반려가 중간에 멈춘 것이므로 인시던트로 넘긴다, F15) ④ `undelivered`면 로그에서 `dedupeKey`로 이미 나간 판매자를 확인한다 ⑤ 행을 손으로 고쳐 닫지 않는다. 고칠 일이 생기면 두 사람이 확인하고 인시던트 기록에 남긴다.
+- **원장에 행이 없는 실패는 로그뿐이다**: 있을 수 없는 짝(§2.9), 승인 읽기 실패, 열린 시도 읽기 실패, 꽉 찬 목록은 `failed`로 세어 `approval-tick-failed` 로그에 남는다. 위 게이지와 경보는 원장의 열린 행만 세므로 이것들로는 울리지 않는다. 원장에 시도로 적으면 단계 2가 승인 상태를 보지 않고 만료를 부르게 되어 싣지 않는다. 이 로그를 읽는 경보 규칙도 없다. 새 경보는 만들지 않고 한계로 둔다(§7).
 - 대시보드: 새 패널을 만들지 않는다(서비스 대시보드는 생성기가 모두 같은 모양으로 만든다).
 - 감사: ops 감사 체인에 새 기록 종류를 더하지 않는다. 만료 자체의 감사는 payment `payout_batch_audit`(모든 묶음)과 ops `PAYOUT_APPROVAL_EXPIRED`(승인 행이 있는 묶음)가 지금처럼 남긴다. 감사 체크포인트는 원장을 읽지 않는다.
 
@@ -235,6 +243,7 @@ ops: 바퀴 전체의 advisory 잠금 → 문장마다 원장 한 행. 갈래 A�
 | 만료 `expirePayoutBatchAtomically` | 묶음(조건부 UPDATE) → 지급 건 읽기 → 정산서 → 감사 → Outbox | 반려는 기다린 뒤 `EXPIRED`를 보고 false(409). 묶음·감사가 남는다 | 만료의 UPDATE는 기다린 뒤 0행, 다시 읽어도 묶음이 없어 409 `payout-batch-not-expellable`. 만료된 적이 없다 |
 | 승인 `approvePayoutBatchAtomically` | 묶음(조건부 UPDATE) → 감사 | 반려는 기다린 뒤 `APPROVED`를 보고, 지급 건이 없으면 푼다(지금 규칙 그대로) | 승인은 0행이라 false(409 `payout-approval-conflict`). 지금은 승인이 성공한 뒤 묶음이 지워질 수 있다 |
 | 지급 건 넣기 `insertPayouts`·`writePayoutChanges` | 묶음 `FOR KEY SHARE`(외래 키) → 정산서 → 묶음 | 반려는 기다린 뒤 지급 건을 보고 false(409) | 넣기는 기다린 뒤 외래 키 오류(23503)로 실패한다. 토스와 포트원 콘솔 실행은 지급 건을 넣은 뒤에 어댑터를 부르므로 결제사에 닿지 않는다. 포트원 플랫폼 갈래(`#submitPortonePlatform`)는 수기 정산건을 먼저 만들어 그 건이 결제사에 남는데, 지금도 같다(§7) |
+| 포트원 실행 기록 `recordPortoneExecution`(§2.10) | 묶음(조건부 UPDATE) 한 문장 | 반려는 기다린 뒤 `SUBMITTED`를 보고 false(409) | 기록은 기다린 뒤 0행이라 409이고 건과 경보를 남긴다 |
 | 다른 반려 | 위 1~5 | 기다린 뒤 행이 없어 false(409) | 왼쪽과 같다 |
 | 09시 묶음을 승인 대기로 `createPayoutBatchAtomically` | 묶음(조건부 UPDATE) → 묶이지 않은 정산서 → 미수금 | 기다린 뒤 `PENDING_APPROVAL`이면 푼다 | `PREPARED`는 풀지 않으므로 곧 놓는다 |
 | 지급 결과 반영 `applyPayoutFact`·미루기 `#postpone` | 지급 건 → 정산서 → 묶음 | 지급 건이 있는 묶음이라 반려는 3에서 멈추고 정산서를 잠그지 않는다 | 왼쪽과 같다 |
@@ -284,6 +293,42 @@ payment 목록의 `PENDING_APPROVAL` 묶음마다 `listByBatch`로 ops 승인을
 
 **알림 책임과 발송**: 여기서 만료한 묶음은 갈래 A가 아니다. 첫 만료라는 응답이거나 앞에 모르는 시도가 있을 때만 알린다. 저장할 승인 전이가 없으므로 확인되면 바로 보낸다. 요청·알림·경보의 `approvalId`는 승인 행이 있으면 그 ID다.
 
+### 2.10 payment: 포트원 실행 기록을 조건부로 쓰고, 거절하면 흔적을 남긴다
+
+포트원은 사람이 콘솔에서 지급한 뒤 일괄 지급 ID를 적는다(settlement §5.3). 그래서 이 요청은 '돈이 이미 나갔다'는 말이다. 지금 코드는 묶음을 읽고 검사한 뒤 `savePayoutBatch`로 ID만 맞춰 저장하고 바뀐 행 수를 보지 않는다. 반려가 먼저 묶음을 지웠으면 200 `SUBMITTED`를 주고, 풀린 정산서는 다음 묶음에 다시 들어갈 수 있다.
+
+**저장**: 포트에 `recordPortoneExecution(batchId, bulkPayoutId, at): Promise<boolean>`을 둔다. 한 문장이다.
+
+```text
+UPDATE payout_batch SET portone_bulk_payout_id = $ID, status = 'SUBMITTED', updated_at = $at
+ WHERE id = $묶음 AND pg = 'PORTONE' AND status IN ('APPROVED', 'SUBMITTED') AND portone_bulk_payout_id IS NULL
+```
+
+**`Settlements.recordPortoneExecution`의 차례**
+
+1. ID의 앞뒤 빈칸을 떼고, 비었거나 200자 [가정]를 넘으면 422 `invalid-query`.
+2. 묶음이 있고 포트원이 아니면 409 `payout-batch-not-portone`(지금과 같다).
+3. 저장된 ID가 같으면 상태와 상관없이 지금 묶음을 그대로 200으로 준다(되풀이는 멱등).
+4. 위 문장이 한 행을 바꾸면 200.
+5. 0행이면 다시 읽어 3을 한 번 더 본다(같은 ID의 겹친 요청). 아니면 거절한다.
+
+**거절(5)과 먼저 읽을 때 없던 묶음은 같은 길이다.** 묶음이 사라진 때가 요청 직전이든 겹친 순간이든 운영자의 처지가 같다. 그래서 지금 404인 '없는 묶음'도 409로 바꾼다.
+
+| 까닭 | 답 |
+| --- | --- |
+| 묶음이 없음, 또는 `APPROVED`·`SUBMITTED`가 아님 | 409 `payout-batch-not-approved` |
+| 다른 일괄 지급 ID가 이미 적혀 있음 | 409 `settlement-state-conflict` |
+
+- **안내 글(오류 제목)**: '실행을 기록하지 못했습니다. 콘솔에서 이미 지급했다면 다시 지급하지 말고 CS 처리함의 포트원 원장 불일치 건을 확인해 주세요'. ops는 payment 4xx의 글을 그대로 전한다.
+- **남기는 것**: `settlement_case_request` `PORTONE_LEDGER_MISMATCH`(대상 = 묶음 ID)와 `settlement_alert_request` SEV2 `settlement_portone_withdrawal_unmatched`(대상 = 묶음 ID)를 한 트랜잭션에 넣는다(`writePayoutChanges`의 `caseRequests`·`alertRequests`). 사건 키는 둘 다 `portone-execution-refused:{묶음 ID}:{일괄 지급 ID}`라 되풀이해도 하나다. 쓰지 못하면 409가 아니라 5xx로 답해 다시 부르게 한다. 종류가 모두 지금 있는 것이라 마이그레이션과 ops 변경이 없고, 정산 일꾼이 30분마다 ops로 보낸다.
+- **건 본문 글**: '실행 기록 거절: 묶음 {ID}, 일괄 지급 ID {ID}, 까닭 {묶음 없음 / 상태 이름 / 이미 적힌 ID}. 콘솔 출금을 확인할 때까지 다음 포트원 묶음을 승인하지 않는다'.
+- **왜 저절로 막지 않나**: 반려가 묶음을 지우면 어느 정산서였는지 payment에 남지 않는다. 확인되지 않은 ID 하나로 포트원 지급 전체를 멈추는 것도 지나치다. 사람이 두 명 승인하는 다음 묶음 앞에서 알리는 것으로 한다(§7, 후속 §7.1).
+- **왜 다른 ID로 덮지 않나**: 정본은 묶음마다 ID 하나를 적는다고 하고, 이 API를 부르는 화면은 아직 없다. 두 ID가 '잘못 적음'인지 '두 번 실행'인지 시스템이 가릴 수 없다. 덮으면 첫 실행의 결과 동기화가 끊기고 두 번 지급한 흔적이 사라진다. 거절하면 묶음이 `SUBMITTED`로 남아 정산서가 다시 지급될 수 없다.
+- **ops**: 코드를 바꾸지 않는다. payment가 4xx면 던지므로 실행 감사를 남기지 않는다. 거절된 시도의 행위자는 ops 접속 기록에서 본다.
+- **openapi 409 설명**: '승인 전이거나 반려·만료로 사라진 묶음, 포트원 묶음이 아님, 다른 일괄 지급 ID가 이미 적힘. 기록하지 못하면 CS 처리함에 포트원 원장 불일치 건이 생긴다'.
+
+**`savePayoutBatch`의 다른 자리**: 제품 코드에 셋뿐이고 모두 돈에 닿아 함께 고친다. 나머지 둘은 실행의 끝(`#submitPortonePlatform`·`#submitManual`)이다. 이미 지급 건을 넣은 뒤라 묶음이 지워질 수는 없다. 그러나 실행을 시작할 때 읽은 행을 통째로 저장하므로, 그 사이에 적힌 일괄 지급 ID를 빈 값으로 되돌린다. 그러면 15시 경보가 '실행하지 않음'으로 울려 operator가 콘솔에서 한 번 더 지급할 수 있다. 둘 다 상태와 시각만 바꾸는 `writePayoutChanges({ batch: { batchId, expectStatus: ['APPROVED', 'SUBMITTED', 'PARTIAL_FAILED'], set: { status, updatedAt } } })`로 바꾸고, 답은 다시 읽은 묶음으로 준다. 0행이면 다시 읽어 `COMPLETED`면 그대로 주고, 아니면 409 `settlement-state-conflict`다. 그 밖의 묶음 쓰기는 바꿀 칸만 쓰고 0행이면 되돌리는 `writePayoutChanges`라 이 위험이 없다. 쓰는 곳이 없어진 `savePayoutBatch`는 포트와 Drizzle 저장소에서 지운다.
+
 ## 3. 실패 목록과 멈춘 자리
 
 | 번호 | 멈추거나 실패한 자리 | 남는 것 | 다음 바퀴 | 시험 |
@@ -306,6 +351,7 @@ payment 목록의 `PENDING_APPROVAL` 묶음마다 `listByBatch`로 ops 승인을
 | F16 | payment가 묶음을 승인 대기로 바꿨는데 ops가 승인 행을 쓰지 못함(응답 유실 포함) | payment 묶음만 `PENDING_APPROVAL` | 기한이 지나면 '행 없음'으로 만료하고 알린다 | ⑨ |
 | F17 | 승인을 `EXECUTING`으로 저장한 뒤 ops가 죽음 | 승인은 `EXECUTING`, payment 묶음은 승인 대기 | 15분이 지났고 기한도 지났으면 만료하고 알린다 | ⑨ |
 | F18 | 승인 행을 쓰기 직전에 만료가 끼어듦 | payment `EXPIRED`, 뒤늦게 생긴 대기 승인 | 갈래 A가 처음 답으로 승인을 닫고 다시 알리지 않는다 | ⑨ |
+| F19 | 콘솔에서 지급한 뒤 실행 기록을 적으려는데 묶음이 반려로 사라졌거나 승인된 상태가 아님 | 기록은 거절, CS 처리함 건과 SEV2 | 사람이 콘솔 출금을 확인한다. 저절로 막지는 못한다(§7) | ⑩ |
 
 ## 4. 시험
 
@@ -408,6 +454,22 @@ L-05의 반대 차례(승인이 먼저)는 `APPROVED`도 풀 수 있다는 지�
 
 **공용 사례 L-07**: `services/payment-svc/test/settlement-release-contract.ts`(사례)를 `services/payment-svc/test/settlement-release.test.ts`(메모리)와 위 통합 시험(Drizzle)이 함께 돈다. `PENDING_APPROVAL`·`APPROVED`는 true이고 묶음이 사라지며 정산서 결속만 풀린다. `PREPARED`·`SUBMITTED`·`COMPLETED`·`PARTIAL_FAILED`·`EXPIRED`, 지급 건이 있는 `APPROVED`, 없는 ID는 false이고 묶음·정산서·지급 건이 그대로다. 두 저장소의 뜻이 같은지 굳히는 시험이라 기준 트리에서 통과한다.
 
+### 4.4c 포트원 실행 기록(§2.10)
+
+이름은 `F-06-3 IR-02 J-T44 ⑩ …` 꼴이다. U-40~U-44는 `services/payment-svc/test/settlement-portone-record.test.ts`(새, 실제 `Settlements`와 메모리 저장소), U-45는 `services/ops-svc/test/payout-portone-record-refused.test.ts`(새, 실제 `HttpPayoutPaymentClient`와 로컬 HTTP 서버), L-10~L-12는 `settlement-release-race.int.test.ts`에 더한다.
+
+| 번호 | 시험 | 단언 |
+| --- | --- | --- |
+| U-40 | 기록할 수 없는 묶음은 409이고 건과 경보를 하나씩 남긴다(표 시험) | 묶음 없음, `PREPARED`, `PENDING_APPROVAL`, `EXPIRED`, `COMPLETED`, `PARTIAL_FAILED`: 409 `payout-batch-not-approved`, 안내 글에 'CS 처리함'과 '다시 지급하지'가 있음, 묶음 그대로. CS 건 1(`PORTONE_LEDGER_MISMATCH`, 대상 = 묶음 ID, 사건 키, 본문 글에 묶음 ID·일괄 지급 ID·까닭), 경보 1(SEV2, 같은 사건 키). 같은 요청을 되풀이해도 409이고 각각 1, 다른 일괄 지급 ID면 각각 2 |
+| U-41 | 같은 일괄 지급 ID를 되풀이하면 처음 답을 준다 | `SUBMITTED`·`COMPLETED`·`PARTIAL_FAILED` 모두 200, 묶음이 한 칸도 바뀌지 않음(`updatedAt`·상태 포함), 건·경보 0. 앞뒤 빈칸만 다른 ID도 같다 |
+| U-42 | 다른 일괄 지급 ID로 덮지 않는다 | 409 `settlement-state-conflict`, 저장된 ID 그대로, 건 1·경보 1이고 본문 글에 두 ID가 있음 |
+| U-43 | 실행하는 도중에 적힌 일괄 지급 ID가 지워지지 않는다(표 시험) | ⓐ 포트원 수기 어댑터의 `submit` 안에서 ⓑ 플랫폼 전송의 `createManualTransfer` 안에서 `recordPortoneExecution`을 부른다. `executeBatch`가 끝난 뒤 묶음은 `SUBMITTED`이고 ID가 남으며 답에도 그 ID가 있다 ⓒ `submit` 안에서 묶음이 `COMPLETED`가 되면 `COMPLETED` 그대로 |
+| U-44 | 입력 오류와 포트원이 아닌 묶음은 건을 남기지 않는다 | 빈칸과 201자는 422 `invalid-query`, 200자는 받음. 토스 묶음은 409 `payout-batch-not-portone`. 모두 건·경보 0 |
+| U-45 | payment가 거절하면 ops는 실행 감사를 남기지 않고 안내 글을 그대로 전한다 | 409의 종류와 글이 그대로, 감사 `PAYOUT_PORTONE_EXECUTION` 0. 기준 트리에서 통과해도 된다 |
+| L-10 | 반려가 묶음을 잡은 뒤 실행 기록 | 반려는 `{ released: true }`, 기록은 409 `payout-batch-not-approved`, 묶음 0행, 정산서는 묶음 없음, `settlement_case_request` 1행·`settlement_alert_request` 1행. 지금 코드는 200 `SUBMITTED`를 준다 |
+| L-11 | 실행 기록의 커밋 전 트랜잭션(묶음을 `SUBMITTED`와 일괄 지급 ID로 바꿈)이 먼저, 반려가 뒤 | 반려가 기다리는 것을 본 뒤 커밋. 반려는 409 `payout-batch-not-releasable`, 묶음 `SUBMITTED`·ID 그대로, 정산서 결속 그대로. 지금 코드는 묶음을 지운다 |
+| L-12 | 서로 다른 일괄 지급 ID의 기록 둘이 겹침(문지기가 묶음 행을 잡아 둘 다 기다리게 함) | 하나는 200, 하나는 409 `settlement-state-conflict`. 저장된 ID는 200을 받은 쪽, 건 1·경보 1. 지금 코드는 둘 다 200이고 나중 것이 덮는다 |
+
 ### 4.5 틀린 구현이 잡히는 자리
 
 시험 리뷰와 구현 리뷰는 아래 틀린 구현을 넣었을 때 적힌 시험이 빨강이 되는지 본다(넣어 본 뒤 되돌린다).
@@ -453,13 +515,20 @@ L-05의 반대 차례(승인이 먼저)는 `APPROVED`도 풀 수 있다는 지�
 | 지급 건 확인을 잠금 앞에 둔다 | L-03 |
 | 정산서를 먼저 풀고 묶음을 잠근다 | L-02 |
 
+| 실행 기록을 조건 없이 저장한다(지금 코드) | U-41, U-42, L-10~L-12 |
+| 409만 주고 건이나 경보를 남기지 않는다, 먼저 읽을 때 없던 묶음은 404로 끝낸다 | U-40, L-10 |
+| 갱신이 0행인데 성공으로 답한다 | L-10, L-12 |
+| 되풀이마다 건·경보를 새로 연다, 성공이나 입력 오류에도 연다 | U-40 / U-41, U-44 |
+| 같은 ID의 되풀이가 `COMPLETED`를 `SUBMITTED`로 되돌린다 | U-41 |
+| 실행 끝의 묶음 쓰기가 먼저 읽은 행을 통째로 저장한다(지금 코드) | U-43 |
+
 ### 4.6 이미 있는 시험
 
 고칠 새 시험 하나: U-18 '목록은 상태를 쿼리로 실어…'의 쿼리 단언을 `status=PREPARED,PENDING_APPROVAL`과 `limit=100`으로 바꾼다(목록 조건이 넓어졌다). 시험 이름의 'PREPARED 목록은'도 '만료 목록은'으로 고친다.
 
 **예외로 고칠 수 있는 이미 있는 시험(감독 결정 2026-12-14)**: `services/ops-svc/test-int/payout-approval-expiry.int.test.ts`의 payment 가짜 `FakePayments`에서 `approveBatch`와 `executeBatch` 두 메서드만 고친다. 실제 payment처럼 자기 묶음의 상태를 `APPROVED`·`SUBMITTED`로 저장한 뒤 그 묶음을 돌려준다. 지금 가짜는 새 상태를 답에만 실어, 실행이 끝난 묶음이 목록에 `PENDING_APPROVAL`로 다시 나온다. 단언·시험 이름·다른 가짜 메서드는 바꾸지 않는다. '14:59:59.999에는…' 시험의 `{ expired: 0, failed: 0 }`도 그대로 둔다. 고친 파일은 기준 트리에서 지금처럼 8개가 모두 통과해야 하고, §2.9대로 만든 구현에서도 모두 통과해야 한다.
 
-위 예외 말고 고치지 않고 통과해야 하는 파일: `services/ops-svc/test/`의 `payout-expiry-notify`·`payout-expiry-false-success`·`payout-expiry-port`·`approval-expiry-payout`·`approval-tick`·`payout-approval-contract`, `services/ops-svc/test-int/`의 `payout-approval-expiry`·`payout-approval-shared`, `services/payment-svc`의 만료 시험 전부와 `test/settlement.test.ts`의 CONS-V02(반려 뒤 새 묶음). 하나라도 고쳐야 통과한다면 구현을 멈추고 이 계획을 먼저 고친다.
+위 예외 말고 고치지 않고 통과해야 하는 파일: `services/ops-svc/test/`의 `payout-expiry-notify`·`payout-expiry-false-success`·`payout-expiry-port`·`approval-expiry-payout`·`approval-tick`·`payout-approval-contract`, `services/ops-svc/test-int/`의 `payout-approval-expiry`·`payout-approval-shared`, `services/payment-svc`의 만료 시험 전부와 `test/settlement.test.ts`의 CONS-V02(반려 뒤 새 묶음), `test/settlement.test.ts`의 실행 시험(268줄이 메모리 저장소의 `savePayoutBatch`로 상태를 되돌린다), `test/settlement-portone-execute.test.ts`·`settlement-portone-recon.test.ts`. 하나라도 고쳐야 통과한다면 구현을 멈추고 이 계획을 먼저 고친다.
 
 ## 5. 게이트
 
@@ -473,7 +542,8 @@ node tools/ci/migration-check.mjs check && node --test tools/ci/migration-check.
 node tools/ci/alert-check.mjs && node --test tools/ci/alert-check.test.mjs tools/ci/f0811-runbooks.test.mjs
 # 아래는 Docker가 있는 자리(잠금을 잡은 로컬이나 CI)에서
 pnpm --filter @peaket/ops-svc test:integration
-pnpm --filter @peaket/payment-svc test:integration test-int/settlement-release-race.int.test.ts test-int/settlement-expiry.int.test.ts test-int/settlement.int.test.ts test-int/settlement-toss-payout.int.test.ts
+pnpm --filter @peaket/payment-svc test:integration test-int/settlement-release-race.int.test.ts test-int/settlement-expiry.int.test.ts test-int/settlement.int.test.ts test-int/settlement-toss-payout.int.test.ts test-int/settlement-portone.int.test.ts
+pnpm --filter @peaket/contracts gen:check && pnpm --filter @peaket/api-client test
 node --test deploy/platform/observability/test/payout-expiry.test.mjs
 python tools/doc-check/check_all.py && node tools/ci/roles-check.mjs
 ```
@@ -484,7 +554,7 @@ python tools/doc-check/check_all.py && node tools/ci/roles-check.mjs
 
 1. 영업일 15시 앞뒤 한 시간 [가정]과 온세일 동결 창을 피한다.
 2. ops 마이그레이션 0065가 PreSync 잡으로 먼저 끝난다. 새 표만 더하므로 옛 ops는 모르고 지나간다(`docs/devops.md` §7.1 2·§7.2). 실패하면 롤아웃이 시작되지 않는다.
-3. payment-svc를 먼저 배포하고 롤아웃이 끝난 것을 본다. 마이그레이션과 계약 변경이 없어 옛 ops와 그대로 맞는다. 먼저 올리는 까닭은 새 ops가 '반려로 사라진 묶음은 만료된 적이 없다'를 증거로 쓰기 때문이다(§2.5 둘째 줄을 거치지 않는다).
+3. payment-svc를 먼저 배포하고 롤아웃이 끝난 것을 본다. 마이그레이션이 없고 응답 모양도 그대로라 옛 ops와 맞는다. 먼저 올리는 까닭은 새 ops가 '반려로 사라진 묶음은 만료된 적이 없다'를 증거로 쓰기 때문이다(§2.5 둘째 줄을 거치지 않는다).
 4. ops-svc를 배포한다. 차례가 바뀌어도 호출은 깨지지 않고, 만료와 반려가 겹친 묶음의 빈 곳만 payment를 올릴 때까지 남는다. 경보 규칙은 지표가 생긴 뒤에 켜져도 된다.
 5. **한 번 대조**: 배포 전 30일 [가정] 동안 `EXPIRED`가 된 묶음(payment `payout_batch`)의 판매자와 로그의 `dedupeKey`를 사람이 견줘, 빠진 알림이 있으면 CS가 알린다. 운영 배포가 없는 지금은 데모에서 할 일이 없다.
 6. 다음 영업일 15시 10분에 열린 행이 0인지 본다(settlement §15).
@@ -503,6 +573,9 @@ python tools/doc-check/check_all.py && node tools/ci/roles-check.mjs
 | 승인이 `FAILED`이고 payment 묶음은 `APPROVED`인 경우(승인은 됐는데 ops가 답을 잃었거나 실행이 실패함)는 만료하지 않는다(§2.9) | 중간. 지금도 같다. 정산서가 묶인 채 남지만 CS 처리함 건이 열려 있다. 지급 건이 없으면 반려로 풀 수 있고, 있으면 지급 쪽 다시 보내기가 잇는다 | 이미 승인된 돈이라 저절로 풀지 않는다 |
 | 반려로 묶음은 지웠는데 ops가 승인을 저장하지 못하면 승인이 대기로 남는다(F15). 다시 반려해도 payment 404라 닫지 못한다 | 작다. 지금도 같다. 새 경보가 드러낸다 | ops `reject`가 404를 '이미 풀림'으로 읽는 후속 |
 | 포트원 플랫폼 실행이 수기 정산건을 만든 직후 반려가 이기면 그 정산건이 결제사에 남는다(§2.8) | 작다. 지금도 같다. 정산건 ID가 정산서 ID라 다음 실행이 금액·정산일이 같으면 이어 쓰고, 다르면 502로 멈춘다 | 이 묶음에서 바꾸지 않는다 |
+| 콘솔에서 지급했는데 기록 전에 반려로 묶음이 풀리면, 그 정산서는 다음 묶음에 다시 들어갈 수 있다. payment는 묶음이 지워져 어느 정산서였는지 모르므로 저절로 막지 못하고 CS 처리함 건과 SEV2로 사람에게 알린다(§2.10) | 중간(돈). 묶음이 `APPROVED`에 멈춘 채 사람이 절차(지급일 09시 실행 건)를 앞질러 콘솔에서 지급한 때에만 생긴다 | 건을 확인할 때까지 다음 포트원 묶음을 승인하지 않는다(안내 글). 포트원 플랫폼이 켜져 있으면 출금 대사가 30분 안에 이어지지 않는 출금으로 따로 잡는다 |
+| 있을 수 없는 짝, 승인 읽기 실패, 꽉 찬 목록은 로그에만 남는다(§2.6). 정산서가 묶인 채 여러 날 남아도 새 SEV3가 울리지 않는다 | 작다. 코드로는 생기지 않는 짝이거나 다음 바퀴에 풀리는 실패다 | 관제 목록을 `status=PENDING_APPROVAL`로 걸러 사람이 본다. 지표는 후속 |
+| 잘못 적은 일괄 지급 ID를 고치는 길이 없다(§2.10) | 작다. 묶음이 `SUBMITTED`라 두 번 지급되지는 않지만 지급 결과가 맞춰지지 않는다 | commander가 CS 처리함 건으로 확인한다. 고치는 길은 후속 |
 | 회차 취소의 묶음 빼기와 반려·만료가 교착할 수 있다(§2.8) | 작다. 한쪽이 통째로 되돌려지고 다시 시도한다 | 잠금 차례를 맞추는 후속 |
 | 은행 공휴일을 모르는 [가정] 달력 | 지금과 같다 | S1b 소유자 결정 그대로 |
 
@@ -510,7 +583,9 @@ python tools/doc-check/check_all.py && node tools/ci/roles-check.mjs
 
 - `services/ops-svc/src/modules/notification-deliveries/adapters/http-core-notification-deliveries.ts` `list`의 조건이 실리지 않는 것과, 그것을 굳힌 `services/ops-svc/test/http-core-notification-deliveries.test.ts` 82줄(§1.2).
 - 실제 알림·경보 발송기와 중복 열쇠 처리.
-- `settlement_batch_unapproved{pg}` 지표와 경보 규칙.
+- `settlement_batch_unapproved{pg}` 지표와 경보 규칙. 있을 수 없는 짝·승인 읽기 실패·꽉 찬 목록의 수도 함께 싣는다(시험 리뷰 DS-03).
+- 잘못 적은 일괄 지급 ID를 두 사람이 고치는 길, 실패한 포트원 지급을 콘솔로 다시 지급한 뒤 새 일괄 지급 ID를 적는 길(`PARTIAL_FAILED`는 지금도 409다).
+- 풀린 묶음의 정산서를 기록에 남겨, 실행 기록이 거절되면 그 정산서를 저절로 보류하기(§2.10).
 - ops `reject`가 payment 404를 '이미 풀림'으로 읽기(F15).
 - 멈춘 `EXECUTING` 승인을 닫는 길.
 - 회차 취소의 묶음 빼기와 반려·만료의 잠금 차례 맞추기(§2.8).
@@ -681,7 +756,7 @@ L-08에 시험을 하나 더했다. 승인은 상태와 `approval_id`를 함께 
 | RV-05 | 낮음 | 같은 파일 932~946(U-33 여럿) | 두 승인의 `createdAt`이 같고 ID가 무작위라, '가장 최근 승인 하나만 보고 판정한다'는 틀린 구현이 실행마다 다르게 걸린다(한 줄에 절반, 다섯 줄 모두 통과할 확률 1/32). 올바른 구현은 흔들리지 않는다 | 가장 최근 하나를 골라 그 상태로만 가른다 | 만료 대상(`FAILED`)의 `createdAt`을 더 늦게 못 박는다 |
 | RV-06 | 낮음 | 같은 파일 48~60(`stage`의 `tick`), `test-int/payout-expiry-unknown.int.test.ts` 73~76 | 바퀴가 도는 동안 시계가 흐르지 않아, 잡은 시간의 기준이 바퀴를 시작한 시각인지 잡는 순간의 앱 시계인지 가리지 못한다. 만료 호출이 10초씩 시간 초과되면 바퀴가 2분을 넘을 수 있다. 잡자마자 이미 지난 시각이 되고, 작업 잠금이 끊긴 때(§1.2)에는 다른 파드가 겹쳐 보낸다. 같은 중복 열쇠라 돈에는 영향이 없다 | `claimDelivery(batchId, nowMs)`에 바퀴 시작 시각을 넘긴다 | `onExpire`에서 시계를 2분 흘린 뒤 원장의 `notifyClaimedUntilMs`가 흐른 시각 + 2분인지 본다 |
 
-**설계 지적(시험과 따로, 이 묶음을 막지 않음)**
+**설계 지적(시험과 따로, 이 묶음을 막지 않음)** — 계획 담당 답(2026-12-14): DS-01은 이 묶음에 넣었다(§2.10, U-40~U-45, L-10~L-12). DS-02는 §2.4에 적었고 시험은 RV-01이 맡는다. DS-03은 한계로 적었다(§2.6·§7).
 
 | 번호 | 크기 | 내용 | 제안 |
 | --- | --- | --- | --- |
@@ -715,3 +790,4 @@ L-08에 시험을 하나 더했다. 승인은 상태와 `approval_id`를 함께 
 | plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T14:16+09:00 | 2026-12-14T14:19+09:00 |
 | test | claude-ir02-impl-test | claude-opus-5-5 | 2026-12-14T14:22+09:00 | 2026-12-14T14:49+09:00 |
 | review | claude-ir02-impl-test-review | claude-opus-5-5 | 2026-12-14T14:53+09:00 | 2026-12-14T15:03+09:00 |
+| plan | claude-ir02-impl-plan-r3 | claude-opus-5-5 | 2026-12-14T15:12+09:00 | 2026-12-14T15:17+09:00 |
