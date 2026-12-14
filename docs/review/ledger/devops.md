@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 120 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 8 | 132 |
-| 합계 | 120 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 8 | 132 |
+| B | 125 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 8 | 137 |
+| 합계 | 125 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 8 | 137 |
 
 ## docs/devops.md
 
@@ -143,3 +143,8 @@
 | D-T53 | ④ | 배포 기록과 DORA 5종(추천 적용 2026-11-23, F-01-6… | ④ 알림이 GitHub 배포 상태만 쓰고(Grafana 주석 없음) 환경 이름이 `<환경>/<서비스>`다. 데모·운영 ApplicationSet의 앱이 그… | 자동 시험 | B | 시험: tools/ci/dora.test.mjs |
 | D-T54 | ① | 평문 Kafka 명시 값 입장 거부(추천 적용 2026-12-05… | ① 세 환경 모두 `PEAKET_KAFKA_AUTH`를 보는 검사가 하나이고 식이 같다. 그 검사는 모든 컨테이너(초기·임시 포함)를 보고, env 칸 없는… | 자동 시험 | B | 시험: deploy/policies/test/kyverno-policies.test.mjs |
 | D-T54 | ② | 평문 Kafka 명시 값 입장 거부(추천 적용 2026-12-05… | ② 데모 정책은 평문 명시 데모 파드를 막지 않는다. 사본은 본·초기 컨테이너의 평문 명시를 거부하고(까닭에 `PEAKET_KAFKA_AUTH`), 나머지 셋은… | 자동 시험 | B | 시험: tools/local/e2e/kyverno.e2e.mjs |
+| D-T55 | ① | 앱만 되돌릴 때의 마이그레이션 잡(추천 적용 2026-12-14… | ① 성공으로 끝나고 스키마·권한·적용 기록이 그대로이며 로그에 앞선 파일 이름이 남는다 | 자동 시험 | B | 시험: packages/platform/test-int/migrations.int.test.ts, packages/platform/test/migrations.test.ts 외 1곳 |
+| D-T55 | ② | 앱만 되돌릴 때의 마이그레이션 잡(추천 적용 2026-12-14… | ② 저마다 `CHECKSUM_DRIFT`·`OUT_OF_ORDER`·`UNKNOWN_APPLIED`로 실패한다 | 자동 시험 | B | 시험: packages/platform/test-int/migrations.int.test.ts, packages/platform/test/migrations.test.ts |
+| D-T55 | ③ | 앱만 되돌릴 때의 마이그레이션 잡(추천 적용 2026-12-14… | ③ 앞선 판은 `ROLLBACK_BLOCKED`, 하한을 가진 판은 성공이다 | 자동 시험 | B | 시험: packages/platform/test-int/migrations.int.test.ts, packages/platform/test/migrations.test.ts |
+| D-T55 | ④ | 앱만 되돌릴 때의 마이그레이션 잡(추천 적용 2026-12-14… | ④ 둘 다 막고 아무것도 적용하지 않는다 | 자동 시험 | B | 시험: packages/platform/test/migrations.test.ts, tools/ci/migration-check.test.mjs |
+| D-T55 | ⑤ | 앱만 되돌릴 때의 마이그레이션 잡(추천 적용 2026-12-14… | ⑤ 다시 올라가고 대기 파일이 없다 | 자동 시험 | B | 시험: packages/platform/test-int/migrations.int.test.ts |
