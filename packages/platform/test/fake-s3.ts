@@ -20,11 +20,16 @@ export class FakeS3 {
   answer: (p: S3Put, n: number) => S3Answer = () => undefined;
   readonly #server = createServer((req, res) => void this.#handle(req, res).catch(() => void res.destroy()));
   #port = 0;
+  #accepted = 0;
+  #held: { connections: number; ready: Promise<void>; release: () => void } | undefined;
 
   static async start(): Promise<FakeS3> {
     const s = new FakeS3();
     // 쉬는 연결을 서버가 먼저 끊으면(기본 5초) 쓰는 쪽이 닫았는지 가를 수 없다
     s.#server.keepAliveTimeout = 120_000;
+    s.#server.on('connection', () => {
+      if (++s.#accepted === s.#held?.connections) s.#held.release();
+    });
     await new Promise<void>((r) => s.#server.listen(0, '127.0.0.1', r));
     const a = s.#server.address();
     s.#port = typeof a === 'object' && a ? a.port : 0;
@@ -32,6 +37,15 @@ export class FakeS3 {
   }
   get url(): string {
     return `http://127.0.0.1:${this.#port}`;
+  }
+  /**
+   * 새 연결을 n개 받을 때까지 답을 잡아 둔다(첫 요청 전에 부른다). 서버가 시험과 한 이벤트 루프를 쓰고 Linux의 Node는 한 바퀴에 새 연결을 하나만 받는다.
+   * 먼저 붙은 연결에 바로 답하면 그 일이 바퀴를 채워, 바쁜 러너에서는 늦게 붙은 연결의 첫 PUT이 마감까지 답을 받지 못한다(실제 S3에는 없는 일)
+   */
+  holdUntilConnected(n: number): void {
+    let release = (): void => undefined;
+    const ready = new Promise<void>((r) => (release = r));
+    this.#held = { connections: n, ready, release };
   }
   /** 지금 열려 있는 연결 수(쉬는 것 포함) */
   connections(): Promise<number> {
@@ -50,6 +64,7 @@ export class FakeS3 {
     const p: S3Put = { bucket, key: rest.join('/'), headers: req.headers, body: Buffer.concat(chunks).toString('utf8') };
     if (req.method !== 'PUT') return this.#error(res, { status: 405, code: 'MethodNotAllowed' });
     this.puts.push(p);
+    await this.#held?.ready;
     const a = this.answer(p, this.puts.length);
     if (a === 'hang') return;
     if (a) return this.#error(res, a);

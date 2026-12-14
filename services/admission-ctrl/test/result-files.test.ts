@@ -99,6 +99,8 @@ describe('실제 어댑터로 게시한다(HOT-012, ADR-0456 결정 9)', () => {
     const { store, members, publish } = publisher();
     const key = 'queue/fallback/v1/queues/evt-hot012/batch-results/7ff.json';
     s3.answer = (p) => (p.key === key ? { status: 503, code: 'SlowDown' } : undefined);
+    // 보려는 실패는 정한 파일의 503 하나다. 흉내 서버가 늦게 받은 연결의 PUT이 먼저 마감에 걸리지 않게 한다
+    s3.holdUntilConnected(MAX_CONCURRENT_PUTS);
     await expect(publish.run({ eventId: 'evt-hot012' })).rejects.toThrow();
     expect(store.publishedForTest('evt-hot012')).toBeNull();
     // 결과 파일은 3번 [가정]까지 시도한다
@@ -124,11 +126,14 @@ describe('실제 어댑터로 게시한다(HOT-012, ADR-0456 결정 9)', () => {
       sentAt = performance.now();
       return 'hang';
     };
+    s3.holdUntilConnected(MAX_CONCURRENT_PUTS);
+    const startedAt = performance.now();
     await expect(publish.run({ eventId: 'evt-hot012' })).rejects.toThrow();
-    const ms = performance.now() - sentAt;
-    // 사본의 2초 마감을 잘못 쓰거나 시도마다 마감을 새로 세면 여기서 갈린다(나머지 파일이 다 나가는 시간이 있어 위쪽은 넉넉하다)
-    expect(ms).toBeGreaterThan(4_500);
-    expect(ms).toBeLessThan(9_500);
+    const endedAt = performance.now();
+    // 사본의 2초 마감을 잘못 쓰거나 시도마다 마감을 새로 세면 여기서 갈린다(나머지 파일이 다 나가는 시간이 있어 위쪽은 넉넉하다).
+    // 마감은 보내기 전부터 세므로 아래쪽은 게시를 부른 때부터 잰다. 서버가 받은 때부터 재면 바쁜 러너에서 그만큼 짧게 나온다
+    expect(endedAt - startedAt).toBeGreaterThan(4_500);
+    expect(endedAt - sentAt).toBeLessThan(9_500);
     expect(s3.puts.filter((p) => p.key === key)).toHaveLength(1);
     expect(store.publishedForTest('evt-hot012')).toBeNull();
   }, 60_000);
