@@ -306,6 +306,12 @@ node tools/ci/roles-check.mjs
 
 **감독 결정(2026-12-14)**: 실패 수 지표를 0으로 미리 내지 않아 새 파드의 첫 실패에 경보가 울리지 않을 수 있는 문제(리뷰 '운영에서…')는 이 묶음에서 고치지 않는다. §8의 남은 정비 권한 문제와 함께 후속 묶음으로 낸다. 시험에도 넣지 않았다.
 
+### 통합 가지에서 깨진 ticket 시험(INT-R5-1, 2026-12-14)
+
+- **실패**: 0026이 더해진 뒤 `services/ticket-svc/test-int/account-merge-reads.int.test.ts`의 `F-05-11-merge IR-01 ②`가 9개 중 1개 실패했다. 0025를 마지막 파일로 보고 적용 기록에서 그 줄만 지워, 실행기가 `OUT_OF_ORDER`(0026의 적용 순서가 파일 순서와 다르다)로 멈췄다. 제품은 옳다.
+- **고친 뒤**: 같은 컨테이너의 새 DB에 0025 앞 파일만 적용하고 INVALID 인덱스를 남긴 다음, 실제 실행기(`migrateTicket`)가 0025부터 이어 적용하게 했다. 0025는 이름으로 가리켜 뒤에 파일이 더해져도 깨지지 않는다. 9개 모두 통과(PostgreSQL 18). 0025에서 `DROP INDEX`를 뺀 사본을 끼우면 인덱스가 INVALID로 남아 이 시험만 실패한다.
+- **같은 꼴**: `services/*/test-int`에서 적용 기록을 지우는 곳은 여기뿐이다. 앞부분만 적용하는 다른 시험은 번호나 이름으로 자르고 있어 고칠 것이 없다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -475,3 +481,4 @@ node tools/ci/roles-check.mjs
 | test | f092-maintenance-functions-test | claude-opus-5-5 | 2026-12-14T19:31:00+09:00 | 2026-12-14T19:40:12+09:00 |
 | review | f092-maintenance-functions-review | claude-opus-5-5 | 2026-12-14T19:45:37+09:00 | 2026-12-14T19:46:23+09:00 |
 | plan | f092-maintenance-functions-plan | claude-opus-5-5 | 2026-12-14T16:52:48+09:00 | 2026-12-14T16:53:16+09:00 |
+| test | integrate-2026-12-14-r2-test | claude-opus-5-5 | 2026-12-14T21:17:56+09:00 | 2026-12-14T22:22:21+09:00 |
