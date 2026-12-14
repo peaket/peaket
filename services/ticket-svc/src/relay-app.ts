@@ -7,6 +7,7 @@ import {
   loadOutboxRelayProcessConfig,
   type OutboxPublisher,
   type OutboxRelayProcess,
+  platformMaintenanceTasks,
   startOutboxRelayProcess,
   systemClock,
   type Database,
@@ -32,6 +33,7 @@ export interface TicketRelayOptions {
 
 /** 아웃박스 릴레이 프로세스를 시작한다(리더 하나가 행을 Kafka로 낸다). 종료는 반환된 stop()이 한다 */
 export function startTicketRelay(o: TicketRelayOptions): Promise<OutboxRelayProcess> {
+  const clock = o.clock ?? systemClock;
   return startOutboxRelayProcess({
     service: SERVICE,
     ...(o.env === undefined ? {} : { env: o.env }),
@@ -39,7 +41,9 @@ export function startTicketRelay(o: TicketRelayOptions): Promise<OutboxRelayProc
     maintenanceDatabase: o.maintenanceDatabase,
     publisher: o.publisher,
     leaseApi: o.leaseApi,
-    clock: o.clock ?? systemClock,
+    clock,
+    // ticket DB에는 공용 멱등 기록·보류 사건·통계 스냅샷 표가 없어 Outbox 일 파티션 일 둘만 돈다
+    maintenanceTasks: platformMaintenanceTasks(o.maintenanceDatabase, clock).filter((task) => task.name.startsWith('outbox-partitions-')),
     ...(o.stopTimeoutMs === undefined ? {} : { stopTimeoutMs: o.stopTimeoutMs }),
     ...(o.logDestination === undefined ? {} : { logDestination: o.logDestination }),
   });
