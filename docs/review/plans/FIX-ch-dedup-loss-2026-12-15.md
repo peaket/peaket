@@ -129,3 +129,15 @@ T1의 단언은 그대로이고 새 지적은 없다.
 - **린트·문서**: 고친 소스 파일 8개의 뿌리 ESLint 오류 0. 문서 점검(`check_all.py`) 오류 0.
 - **이웃**: 고친 클라이언트를 상대 경로로 읽는 곳은 `trust-svc`의 `test-int/reassess-chain.int.test.ts` 하나다(`topology`를 주지 않으므로 이제 바로 쓴다). `ops-svc`의 `realtime-table.int.test.ts`와 `inv-forensics`의 통합 시험은 이번에 고치지 않은 `migrate.ts`만 읽는다. `loadtest/analytics/run.mjs`는 빌드한 작업자를 띄운다. 세 서비스의 타입 검사와 `loadtest/test/analytics.test.mjs` 7개가 통과했다. 이 이웃들의 통합 시험과 부하 측정은 돌리지 않았다.
 - **범위 밖에서 본 것**: 네 서비스의 `test-int/`는 `typecheck` 범위 밖이라 임시 설정으로 따로 봤다. 셋은 통과하고, `trust-reassess/test-int/reassess.int.test.ts` 175줄은 `publisher` 형이 맞지 않는다는 오류 하나가 있다. 이번에 고친 칸과 관계없고 시험 파일이라 두었다.
+
+### 이웃 통합 시험(감독이 이어서 돌림)
+2026-12-15 04:00, 같은 트리. `trust-svc`의 `reassess-chain.int.test.ts` 1개와 `ops-svc`의 `realtime-table.int.test.ts` 3개가 통과했다.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | ch-dedup-plan | claude-opus-5-5 | 2026-12-15T02:40:00+09:00 | 2026-12-15T02:59:00+09:00 |
+| test | ch-dedup-test | claude-opus-5-5 | 2026-12-15T03:00:00+09:00 | 2026-12-15T03:34:00+09:00 |
+| review | ch-dedup-review | claude-opus-5-5 | 2026-12-15T03:15:00+09:00 | 2026-12-15T03:37:00+09:00 |
+| impl | ch-dedup-impl | claude-opus-5-5 | 2026-12-15T03:37:00+09:00 | 2026-12-15T03:59:00+09:00 |
