@@ -38,9 +38,19 @@ beforeAll(async () => {
   // 운영처럼 파티션을 여럿 둔다(파드마다 모든 파티션을 읽어야 한다)
   await kafka.createTopic(CONTROL_TOPICS.settings, 2);
   await kafka.createTopic(CONTROL_TOPICS.sessionsTerminated, 3);
+  await connectProducer();
+}, 180_000);
+
+/**
+ * 사건을 넣는 시험 생산자를 새로 잇는다. connect()는 브로커가 답해야 끝나므로, 끝나면 닿은 것이다.
+ * 브로커를 되살린 뒤에는 이것부터 부른다: 끊기기 전의 생산자로 보내면 바쁜 러너에서 전달 상한 10초를 넘겨, 보려는 소비 쪽이 아니라 시험의 보내기가 실패했다
+ */
+async function connectProducer(): Promise<void> {
+  const before = producer as KafkaProducer | undefined;
   producer = createKafkaProducer({ brokers: kafka.brokers, clientId: 'it3-producer', kind: 'outbox-relay' });
   await producer.connect();
-}, 180_000);
+  await before?.disconnect().catch(() => {});
+}
 
 afterAll(async () => {
   await producer?.disconnect().catch(() => {});
@@ -195,6 +205,7 @@ describe('I-T48 새 파드의 종료 세션(ADR-0103 결정 2)', () => {
       await until(async () => (await blocked.status('s-it48-3')) === 401, '되살린 뒤 15분 창 다시 읽기', 60_000, 200);
       await until(async () => sample(await blocked.metrics(), 'control_sync_lagging', { service: SERVICE, kind: 'sessions' }) === 0, '따라잡은 뒤 게이지 0', 30_000, 200);
       // 따라잡은 뒤에 온 사건도 받는다
+      await connectProducer();
       await terminate('s-it48-4');
       await until(async () => (await blocked.status('s-it48-4')) === 401, '따라잡은 뒤 새 사건', PROPAGATION_MS * 2);
       expect(await blocked.status('s-it48-live')).toBe(200);
@@ -216,6 +227,7 @@ describe('I-T48 새 파드의 종료 세션(ADR-0103 결정 2)', () => {
       expect((await p.ready()).statusCode).toBe(200);
       await kafka.resume();
       resumed = true;
+      await connectProducer();
       await terminate('s-it48-6');
       await until(async () => (await p.status('s-it48-6')) === 401, '돌아온 뒤 새 사건', 60_000, 200);
       expect(await p.status('s-it48-5')).toBe(401);
