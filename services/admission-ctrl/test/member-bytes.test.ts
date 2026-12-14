@@ -1,0 +1,160 @@
+// 참가자 해시를 이어 붙여 읽고 루트를 공시하는 Valkey 어댑터(ADR-0459 결정 2, docs/data.md §3 '로비·묶음 참가자').
+// Lua 한 번이 SSCAN 한 번(COUNT 1,000)의 해시를 {커서, 개수, 이어 붙인 글}로 준다. 한 번의 마감은 0.5초이고 실패하면 같은 커서만 세 번까지 읽는다.
+// Lua 자체는 test-int/root-disclosure.int.test.ts가 실제 Valkey로 본다.
+import { createHash } from 'node:crypto';
+import { type HotRedis, RedisDeadlineError } from '@peaket/platform';
+import { sortHashes, sortPacked, unpackHashes } from '@peaket/shuffle';
+import { expect, test } from 'vitest';
+import { MemoryBatchStore } from '../src/modules/batch/adapters/memory-batch-store.js';
+import { keys, RedisBatchStore } from '../src/modules/batch/adapters/redis-batch-store.js';
+
+const E = 'evt-bytes';
+const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
+type EvalScript = HotRedis['evalScript'];
+/** 계산한 루트가 아니라 읽은 해시를 본다 */
+const hashesOf = (packed: Uint8Array): string[] => unpackHashes(sortPacked(packed));
+
+function over(evalScript: EvalScript): RedisBatchStore {
+  return new RedisBatchStore({
+    evalScript,
+    command: async () => {
+      throw new Error('이어 읽기와 루트 공시는 Lua로만 한다');
+    },
+    sendCommand: async () => null,
+    close: async () => {},
+  });
+}
+const page = (next: string, hashes: string[]): unknown[] => [next, hashes.length, hashes.join('')];
+
+test('Q-T6 참가자 읽기 한 쪽이 마감을 넘기면 그 쪽만 다시 읽는다', async () => {
+  const [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map(hash) as [string, string, string, string, string];
+  const pages: Record<string, unknown[]> = { '0': page('17', [a, b]), '17': page('9', [c, b]), '9': page('0', [d, e]) };
+  const calls: { key: string[]; cursor: string; args: string[]; source: string; deadlineMs: number | undefined }[] = [];
+  let failures = 2;
+  const store = over(async (script, k, args, o) => {
+    const cursor = args[0]!;
+    calls.push({ key: k, cursor, args, source: script.source, deadlineMs: o?.deadlineMs });
+    if (cursor === '17' && failures > 0) {
+      failures -= 1;
+      throw new RedisDeadlineError(500);
+    }
+    return pages[cursor];
+  });
+  const packed = await store.memberBytes(E, 'lobby');
+  expect(calls.map((x) => x.cursor)).toEqual(['0', '17', '17', '17', '9']);
+  // 겹친 값(b)은 정렬이 하나로 줄인다. 여기서는 읽은 것이 빠짐없는지 본다
+  expect(hashesOf(packed)).toEqual(sortHashes([a, b, c, d, e]));
+  for (const x of calls) {
+    expect(x.key).toEqual([keys.lobbyMembers(E)]);
+    expect(x.deadlineMs).toBe(500);
+    // COUNT 1,000은 인자로 주거나 글에 적는다
+    expect(x.args.includes('1000') || /'COUNT'\s*,\s*'?1000'?/i.test(x.source), `COUNT 1,000: ${x.args.join(' ')}`).toBe(true);
+    expect(x.source).toMatch(/SSCAN/);
+    expect(x.source).toContain('MEMBERHASH');
+  }
+});
+
+test('Q-T6 같은 쪽이 세 번 모두 실패하면 네 번째를 부르지 않고 던진다', async () => {
+  const cursors: string[] = [];
+  const err = new RedisDeadlineError(500);
+  const store = over(async (_s, _k, args) => {
+    cursors.push(args[0]!);
+    if (args[0] === '17') throw err;
+    return page('17', [hash('a')]);
+  });
+  await expect(store.memberBytes(E, 1)).rejects.toBe(err);
+  expect(cursors).toEqual(['0', '17', '17', '17']);
+});
+
+test('Q-T6 실패 횟수는 쪽마다 따로 센다', async () => {
+  // 쪽마다 두 번씩 늦어도 모두 읽는다(전체를 합쳐 세 번이 아니다)
+  const left: Record<string, number> = { '0': 2, '5': 2 };
+  const store = over(async (_s, k, args) => {
+    expect(k).toEqual([keys.batchMembers(E, 1)]);
+    const cursor = args[0]!;
+    if (left[cursor]! > 0) {
+      left[cursor]! -= 1;
+      throw new RedisDeadlineError(500);
+    }
+    return cursor === '0' ? page('5', [hash('a')]) : page('0', [hash('b')]);
+  });
+  expect(hashesOf(await store.memberBytes(E, 1))).toEqual(sortHashes([hash('a'), hash('b')]));
+});
+
+test('Q-T6 글자로 오든 바이트로 오든 답을 모두 읽고 빈 쪽은 건너뛴다', async () => {
+  // SSCAN은 원소 없이 커서만 줄 수 있다. 커서 0과 글자 '0'은 같은 끝이다
+  const answers: unknown[] = [
+    [Buffer.from('3'), 0, Buffer.from('')],
+    [Buffer.from('4'), 1, Buffer.from(hash('a'))],
+    ['0', 1, hash('b')],
+  ];
+  const store = over(async () => answers.shift());
+  expect(hashesOf(await store.memberBytes(E, 'lobby'))).toEqual(sortHashes([hash('a'), hash('b')]));
+  expect(answers).toHaveLength(0);
+  const none = await over(async () => ['0', 0, '']).memberBytes(E, 'lobby');
+  expect(none.byteLength).toBe(0);
+});
+
+test('Q-T6 모양이 틀린 해시가 있으면 루트를 만들지 않는다', async () => {
+  const good = hash('a');
+  const bad: Record<string, unknown> = {
+    '개수가 길이보다 많음': ['0', 2, good],
+    '개수가 길이보다 적음': ['0', 1, good + hash('b')],
+    '한 글자 모자람': ['0', 1, good.slice(1)],
+    '한 글자 많음': ['0', 1, `${good}0`],
+    대문자: ['0', 1, good.toUpperCase()],
+    '16진이 아닌 글자': ['0', 1, `${good.slice(0, 63)}g`],
+    '가운데에 16진이 아닌 글자': ['0', 2, `${good.slice(0, 30)}zz${good.slice(32)}${good}`],
+    '둘의 길이가 어긋나지만 합은 맞음': ['0', 2, `${good} ${good.slice(1)}`],
+  };
+  for (const [name, answer] of Object.entries(bad)) {
+    await expect(over(async () => answer).memberBytes(E, 'lobby'), name).rejects.toThrow();
+    // 앞 쪽이 멀쩡해도 뒤쪽 하나가 틀리면 전체를 버린다
+    await expect(over(async (_s, _k, args) => (args[0] === '0' ? page('8', [hash('b')]) : answer)).memberBytes(E, 'lobby'), `${name}(둘째 쪽)`).rejects.toThrow();
+  }
+  // Lua가 길이가 다른 원소를 본 때의 오류도 루트로 넘어가지 않는다
+  await expect(over(async () => Promise.reject(new Error('MEMBERHASH'))).memberBytes(E, 'lobby')).rejects.toThrow('MEMBERHASH');
+});
+
+/** 루트 공시 Lua의 흉내: 비어 있을 때만 쓰고 남은 값을 돌려준다. 부를 때마다 저장소 시각이 1초 흐른다 */
+function rootCell(lost: (call: number) => boolean, writes = true) {
+  const state = { root: null as string | null, at: 0, calls: 0, deadlines: [] as (number | undefined)[] };
+  const store = over(async (_s, k, args, o) => {
+    expect(k).toEqual([keys.batchDone(E)]);
+    state.calls += 1;
+    state.deadlines.push(o?.deadlineMs);
+    if (writes && state.root === null) Object.assign(state, { root: args[1]!, at: 1_794_000_000_000 + state.calls * 1_000 });
+    if (lost(state.calls)) throw new RedisDeadlineError(500);
+    return [state.root, String(state.at)];
+  });
+  return { state, store };
+}
+
+test('Q-T6 루트 공시의 답을 잃어도 먼저 쓴 값과 시각을 돌려받는다', async () => {
+  const root = 'ab'.repeat(32);
+  const { state, store } = rootCell((n) => n === 1);
+  // 시각은 첫 호출이 쓴 것이다. 다시 부른 때의 시각으로 바뀌면 공시가 늦은 것으로 잘못 멈춘다
+  expect(await store.markRoot(E, 'lobby', root, 1)).toEqual({ root, atMs: 1_794_000_001_000 });
+  expect(state.calls).toBe(2);
+  expect(state.deadlines).toEqual([500, 500]);
+});
+
+test('Q-T6 루트 공시는 세 번까지만 부르고 그래도 안 되면 던진다', async () => {
+  const twice = rootCell((n) => n <= 2);
+  expect(await twice.store.markRoot(E, 1, 'cd'.repeat(32), 1)).toEqual({ root: 'cd'.repeat(32), atMs: 1_794_000_001_000 });
+  expect(twice.state.calls).toBe(3);
+  const dead = rootCell(() => true, false);
+  await expect(dead.store.markRoot(E, 1, 'cd'.repeat(32), 1)).rejects.toBeInstanceOf(RedisDeadlineError);
+  expect(dead.state.calls).toBe(3);
+});
+
+test('Q-T6 메모리 저장소도 같은 모양으로 주고 참가자 읽기 횟수에 함께 센다', async () => {
+  const store = new MemoryBatchStore({ now: () => 0 });
+  const members = ['a', 'b', 'c'].map(hash);
+  store.setForTest(E, { startsAtMs: 1, members, closed: { first: 1, size: 3, gen: 1 }, group: 'lobby' });
+  expect(hashesOf(await store.memberBytes(E, 'lobby'))).toEqual(sortHashes(members));
+  expect((await store.memberBytes('evt-none', 'lobby')).byteLength).toBe(0);
+  expect(store.membersCallsForTest()).toBe(2);
+  await store.members(E, 'lobby');
+  expect(store.membersCallsForTest()).toBe(3);
+});

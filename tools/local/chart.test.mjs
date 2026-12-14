@@ -932,6 +932,30 @@ test('D-T18 ①_local·ci밖에서는_S3주소를바꾸는AWS_ENDPOINT_URL*·AWS
   assert.equal(render([...BASE, 'service.env.AWS_ENDPOINT_URL_S3=http://aws.peaket-local.svc.cluster.local:5000']).error, undefined);
 });
 
+test('MSR-040 ⑮ local·ci 밖에서는 순수 선착순 시험 값의 이름이 있기만 해도 렌더하지 않는다', () => {
+  // ADR-0459 결정 8, docs/devops.md §4.3: 서비스의 시작 거절 앞에서 배포가 먼저 막는다. 값이 0이거나 비어 있어도 막는다
+  const name = 'PEAKET_TEST_PLAIN_FIFO';
+  const places = (value) => [
+    ['env', [`env.${name}=${value}`]],
+    ['service.env', [`service.env.${name}=${value}`]],
+    ['outboxRelay.env', ['outboxRelay.enabled=true', `outboxRelay.env.${name}=${value}`]],
+  ];
+  for (const env of ['demo', 'staging', 'prod']) {
+    const base = [...STAGING, `env.PEAKET_ENV=${env}`, 'diagnose.bucket=peaket-diag'];
+    assert.equal(render(base).error, undefined, `${env} 기본`);
+    for (const value of ['1', '0', '']) {
+      for (const [where, sets] of places(value)) {
+        const { error } = render([...base, ...sets]);
+        assert.notEqual(error, undefined, `${env} ${where}.${name}='${value}'가 렌더됐다`);
+        assert.match(error, new RegExp(name), `${env} ${where} '${value}': 렌더 오류에 이름이 없다`);
+      }
+    }
+  }
+  for (const env of ['local', 'ci']) {
+    for (const [where, sets] of places('1')) assert.equal(render([...BASE, `env.PEAKET_ENV=${env}`, ...sets]).error, undefined, `${env} ${where}`);
+  }
+});
+
 // --- BAS-140 공용 차트 확장: Rollout·PDB·KEDA·ExternalSecret·우선순위(묶음 BAT-080 G3, ADR-0311) ---
 // 정본: docs/devops.md §5.2·§6.2, docs/infra.md §4, docs/observability.md §5 G-21, 계획 BAT-080 B8·B9·12.
 // 값은 정본에서 적는다(롤아웃 10%·50%·100%, 일시 정지 60·120초 [가정], revisionHistoryLimit 5, rollbackWindow.revisions 3,

@@ -322,7 +322,8 @@ describe('닫기와 게시', () => {
 
   test('Q-T6 로비 표시가 섰고 게시 전이거나 다시쓰기 표시가 있으면 구간 lobby를 게시하고, 게시 뒤에는 부르지 않는다', async () => {
     const groups = async (tick: Record<string, unknown>) => {
-      const w = world({ plan: { lobbyShuffle: true }, tick: { lobbyMarked: 1, batchMarked: 0, ...tick } });
+      // 묶음은 이미 닫고 게시했다(표시가 없으면 그 주기에 닫고 바로 묶음을 부른다, ADR-0459 결정 4. test/leader-root.test.ts)
+      const w = world({ plan: { lobbyShuffle: true }, tick: { lobbyMarked: 1, batchMarked: 1, batchPublished: 1, ...tick } });
       w.state.gen = 1;
       const seen: unknown[] = [];
       w.publish.run = async (i) => (seen.push((i as { group?: unknown }).group), { status: 'PUBLISHED' });

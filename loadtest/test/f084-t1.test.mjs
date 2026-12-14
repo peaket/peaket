@@ -117,8 +117,9 @@ test('MSR-040 ⑩ fifo 사전 검증 토큰 부족분을 낮은 속도로 다시
   assert.equal(merged.get(2), 'b', '이미 있는 사람 번호는 나중 값이 이기지 않는다');
 
   const run = readFileSync(P('loadtest', 'run.mjs'), 'utf8');
-  assert.match(run, /tokenPassPlan\s*\(/, 'run.mjs가 tokenPassPlan을 부르지 않는다');
-  assert.match(run, /mergeTokenRows\s*\(/, 'run.mjs가 회차별 토큰을 합치지 않는다');
+  // 회차를 나누고(tokenPassPlan) 합치는(mergeTokenRows) 반복문은 fillOrderingTokens가 맡는다. 실제로 채우는지는 f084-t1-fill.test.mjs가 본다(F-08-4-t1-2026-12-14)
+  assert.match(run, /fillOrderingTokens\s*\(/, 'run.mjs가 fillOrderingTokens를 부르지 않는다');
+  assert.match(run, /fillOrderingTokens\s*\([\s\S]*?runPass/, 'run.mjs가 회차를 돌리는 함수를 넘기지 않는다');
   assert.match(run, /TOKENS_TOTAL:\s*plan\.total/, 'run.mjs가 남은 수를 TOKENS_TOTAL로 넘기지 않는다');
   assert.match(run, /TOKENS_START:\s*plan\.start/, 'run.mjs가 겹치지 않는 시작 번호를 넘기지 않는다');
   assert.match(run, /TOKENS_RATE:\s*plan\.rate/, 'run.mjs가 회차 속도를 넘기지 않는다');

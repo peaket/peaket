@@ -1,0 +1,292 @@
+// 로비·묶음 게시의 루트 공시(ADR-0459, POL-005, ADR-0232 결정 5·12, docs/features/queue-admission.md §2 '머클 루트 먼저 공시'·'루트를 공시할 시간').
+// 바뀌지 않아야 하는 것: 공시 차례, 라운드 공식(목록 고정 + 3초 뒤의 첫 라운드), 라운드보다 늦으면 late_root로 멈춤, 공시 시각은 저장소 시계.
+// 새로 본 것: 작업 스레드로 센 루트, 세는 동안 리더를 잃은 경우, 공시 전 실패의 구분, 걸린 시간과 남은 시간 알림.
+import { createHash } from 'node:crypto';
+import { type FakeClock, fakeClock } from '@peaket/platform';
+import { combinedKey, merkleRoot, shuffle, sortHashes, unpackHashes } from '@peaket/shuffle';
+import { expect, test } from 'vitest';
+import { MemoryBatchStore, MemoryResultFiles, MemoryShuffleRecords } from '../src/modules/batch/adapters/memory-batch-store.js';
+import { TestRandomness } from '../src/modules/batch/adapters/test-randomness.js';
+import { denyRunbookAuth, type ResultFiles, type RootCalculator, type RootDisclosure, type SeedSource, type ShuffleGroup } from '../src/modules/batch/domain/ports.js';
+import { PublishBatchResults, RootNotDisclosedError, ThreadRootCalculator } from '../src/modules/batch/index.js';
+
+const E = 'evt-root';
+const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
+/**
+ * drand 라운드 시각(packages/shuffle/test/vectors.json의 drand.cases, 참조 구현): 1794000000000에 고정하면 라운드 33732213(+3,000ms),
+ * 1ms 늦게 고정하면 라운드 33732214(+5,999ms)다. 라운드 공식이 바뀌면 stale_round로 멈춰 아래 시험이 깨진다
+ */
+const FIX = 1_794_000_000_000;
+const ROUND = 33_732_213;
+const ROUND_AT = 1_794_000_003_000;
+const START = FIX + 8 * 24 * 3600_000;
+const BATCH_WINDOW_MS = 2_000;
+
+/** 참가자 해시를 이어 붙인다(겹친 값도 그대로) */
+const pack = (hexes: readonly string[]): Uint8Array => new Uint8Array(Buffer.concat(hexes.map((h) => Buffer.from(h, 'hex'))));
+/** 한 번에 세는 계산기. 부를 때마다 gate를 지난 뒤 센다 */
+class GatedRoots implements RootCalculator {
+  calls = 0;
+  constructor(private readonly gate: (call: number) => Promise<void> | void = () => undefined) {}
+  async root(sorted: Uint8Array): ReturnType<RootCalculator['root']> {
+    this.calls += 1;
+    await this.gate(this.calls);
+    return { root: merkleRoot(unpackHashes(sorted).map((h) => Buffer.from(h, 'hex'))), threads: 0 };
+  }
+}
+/** 정해 둔 자리에서 한 번씩 실패하는 저장소. 그 밖은 진짜 메모리 저장소다 */
+type FailAt = 'confirmReplicated' | 'memberBytes' | 'markRoot' | 'writeResults';
+class FailingStore extends MemoryBatchStore {
+  readonly fail = new Map<FailAt, Error>();
+  onRead: () => void = () => undefined;
+  /** 정렬 전 바이트를 이 값으로 준다(겹쳐 온 참가자) */
+  raw: Uint8Array | null = null;
+  #maybe(at: FailAt): void {
+    const err = this.fail.get(at);
+    if (err) throw err;
+  }
+  override async confirmReplicated(): Promise<boolean> {
+    this.#maybe('confirmReplicated');
+    return super.confirmReplicated();
+  }
+  override async memberBytes(eventId: string, group: ShuffleGroup): Promise<Uint8Array> {
+    this.#maybe('memberBytes');
+    this.onRead();
+    const read = await super.memberBytes(eventId, group);
+    return this.raw ?? read;
+  }
+  override async markRoot(...a: Parameters<MemoryBatchStore['markRoot']>): ReturnType<MemoryBatchStore['markRoot']> {
+    this.#maybe('markRoot');
+    return super.markRoot(...a);
+  }
+  override async writeResults(...a: Parameters<MemoryBatchStore['writeResults']>): Promise<void> {
+    this.#maybe('writeResults');
+    return super.writeResults(...a);
+  }
+}
+
+interface Options {
+  group?: ShuffleGroup;
+  members?: string[];
+  size?: number;
+  opensAtMs?: number;
+  round?: number;
+  /** 저장소 시계(Redis TIME)와 파드 시계. 기본은 목록을 고정하고 1초 뒤로 같다 */
+  storeNow?: number;
+  podNow?: number;
+  roots?: RootCalculator;
+  seeds?: SeedSource;
+  files?: ResultFiles;
+  beaconReady?: boolean;
+}
+function world(o: Options = {}) {
+  const group = o.group ?? 'lobby';
+  const opensAtMs = o.opensAtMs ?? (group === 'lobby' ? FIX : FIX - BATCH_WINDOW_MS);
+  const storeClock = fakeClock({ now: o.storeNow ?? FIX + 1_000 });
+  const pod: FakeClock = fakeClock({ now: o.podNow ?? o.storeNow ?? FIX + 1_000 });
+  const store = new FailingStore(storeClock);
+  const members = o.members ?? ['a', 'b', 'c'].map(hash);
+  const closed = { first: 11, size: o.size ?? members.length, gen: 4 };
+  store.setForTest(E, { startsAtMs: START, opensAtMs, members, closed, group });
+  const records = new MemoryShuffleRecords();
+  records.setForTest(E, group, { commit: '00'.repeat(32), round: o.round ?? ROUND, sealed: 'x', atMs: FIX - 600_000 });
+  const randomness = new TestRandomness(Buffer.alloc(32, 9));
+  const state = { beaconReady: o.beaconReady ?? true };
+  const beacons = { round: async (e: string, g: ShuffleGroup) => (state.beaconReady ? randomness.round(e, g) : null), verifyStored: () => true };
+  const files = new MemoryResultFiles();
+  const disclosed: RootDisclosure[] = [];
+  /** 같은 저장소를 보는 리더 하나(새로 부르면 새 리더다) */
+  const leader = (p: { roots?: RootCalculator; seeds?: SeedSource; files?: ResultFiles } = {}) =>
+    new PublishBatchResults(store, records, p.seeds ?? o.seeds ?? randomness, beacons, p.files ?? o.files ?? files, pod, denyRunbookAuth, p.roots ?? o.roots ?? new GatedRoots(), { disclosed: (d) => void disclosed.push(d) });
+  /** 게시가 남긴 것이 하나도 없다 */
+  const expectNothingPublished = async () => {
+    for (const h of members) expect(store.resultOf(h, group)).toBeNull();
+    expect(files.writesOf(E)).toBe(0);
+    expect(store.publishedForTest(E, group)).toBeNull();
+    expect((await records.read(E, group))?.beacon).toBeUndefined();
+    expect(store.removedOf(E)).toEqual([]);
+  };
+  return { group, store, storeClock, pod, records, randomness, files, members, disclosed, state, leader, publish: leader(), expectNothingPublished };
+}
+const rootHexOf = (members: readonly string[]): string => merkleRoot(sortHashes([...new Set(members)]).map((h) => Buffer.from(h, 'hex'))).toString('hex');
+/** 거절한 까닭을 값으로 받는다(받지 못하면 시험이 실패한다) */
+const failureOf = async (p: Promise<unknown>): Promise<unknown> =>
+  p.then(
+    (v) => expect.fail(`던져야 하는데 ${JSON.stringify(v)}로 끝났다`),
+    (err: unknown) => err,
+  );
+
+test('Q-T6 5천 명 게시의 루트와 순서는 참조 계산과 같다', { timeout: 120_000 }, async () => {
+  const members = Array.from({ length: 5_000 }, (_, i) => hash(`member-${i}`));
+  const w = world({ members, roots: new ThreadRootCalculator({ timeoutMs: 100_000 }) });
+  const r = await w.publish.run({ eventId: E, group: 'lobby' });
+  // reference/shuffle.py의 mth()로 센 값(packages/shuffle/test/packed.test.ts와 같은 식의 목록)
+  const root = 'c1f23fba5678333c9612112a8890000274a5d3b1075df1ac636bb08e39609b1f';
+  expect(r).toMatchObject({ status: 'PUBLISHED', count: 5_000, merkleRoot: root });
+  expect(rootHexOf(members)).toBe(root);
+  expect(await w.store.earlyRootOf(E, 'lobby')).toEqual({ root, atMs: FIX + 1_000 });
+  const key = combinedKey(await w.randomness.seed(E, 'lobby'), (await w.randomness.value(E, 'lobby'))!, Buffer.from(root, 'hex'), E);
+  const order = shuffle(sortHashes(members), key);
+  expect(order.map((h) => w.store.resultOf(h, 'lobby')?.value)).toEqual(order.map((_, rank) => `${11 + rank}:4`));
+  const written = Object.assign({}, ...w.files.written(E, 'lobby').values()) as Record<string, number>;
+  expect(written).toEqual(Object.fromEntries(order.map((h, rank) => [h, 11 + rank])));
+  // 실제로 스레드로 셌다(주 스레드로 조용히 돌아가지 않았다)
+  expect(w.disclosed).toHaveLength(1);
+  expect(w.disclosed[0]!.threads).toBeGreaterThan(0);
+  expect(w.disclosed[0]!.fallback).toBeUndefined();
+});
+
+test('POL-005 라운드 시각에 쓴 루트는 받고 1밀리초라도 늦으면 late_root로 멈춘다', async () => {
+  // 고정 시각에 따라 라운드까지 3,000ms(가장 짧음)와 5,999ms(가장 김)다
+  for (const [opensAtMs, round, roundAt] of [
+    [FIX, ROUND, ROUND_AT],
+    [FIX + 1, 33_732_214, 1_794_000_006_000],
+  ] as const) {
+    const onTime = world({ opensAtMs, round, storeNow: roundAt });
+    expect(await onTime.publish.run({ eventId: E, group: 'lobby' }), `라운드 ${round} 정각`).toMatchObject({ status: 'PUBLISHED', count: 3 });
+    expect(await onTime.store.earlyRootOf(E, 'lobby')).toEqual({ root: rootHexOf(onTime.members), atMs: roundAt });
+
+    // 파드 시계는 라운드 전을 가리켜도 저장소 시계로 판정한다
+    const late = world({ opensAtMs, round, storeNow: roundAt + 1, podNow: roundAt - 2_000 });
+    expect(await late.publish.run({ eventId: E, group: 'lobby' }), `라운드 ${round} + 1ms`).toEqual({ status: 'BEACON_STOPPED', reason: 'late_root', first: true });
+    await late.expectNothingPublished();
+    // 다시 불러도 멈춘 채다
+    expect(await late.publish.run({ eventId: E, group: 'lobby' })).toEqual({ status: 'BEACON_STOPPED', reason: 'late_root', first: false });
+    await late.expectNothingPublished();
+  }
+  // 공시한 라운드가 공식과 다르면 루트를 세기 전에 멈춘다(공식은 그대로다)
+  for (const round of [ROUND - 1, ROUND + 1]) {
+    const w = world({ round });
+    expect(await w.publish.run({ eventId: E, group: 'lobby' })).toEqual({ status: 'BEACON_STOPPED', reason: 'stale_round', first: true });
+    expect(await w.store.earlyRootOf(E, 'lobby')).toBeNull();
+  }
+});
+
+test('Q-T6 루트를 세는 동안 라운드를 넘기면 늦은 공시 시각 그대로 late_root로 멈춘다', async () => {
+  const w = world();
+  // 계산에 4초가 걸렸다(2026-11-27의 3.9초와 같은 모양)
+  const slow = w.leader({ roots: new GatedRoots(() => w.storeClock.advance(4_000)) });
+  expect(await slow.run({ eventId: E, group: 'lobby' })).toMatchObject({ status: 'BEACON_STOPPED', reason: 'late_root' });
+  expect((await w.store.earlyRootOf(E, 'lobby'))?.atMs).toBe(FIX + 5_000);
+  await w.expectNothingPublished();
+});
+
+test('Q-T6 루트를 세는 동안 리더를 잃으면 공시하지 않는다', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  let reached!: () => void;
+  const counting = new Promise<void>((r) => (reached = r));
+  const w = world();
+  const old = w.leader({ roots: new GatedRoots(() => (reached(), held)) });
+  const running = old.run({ eventId: E, group: 'lobby' });
+  // 계산을 부르지 않고 끝나면 여기서 바로 실패한다(시간 초과로 두지 않는다)
+  await Promise.race([counting, running.then((r) => expect.fail(`계산기를 부르지 않고 ${JSON.stringify(r)}로 끝났다`))]);
+  old.forget();
+  release();
+  expect(await running).toEqual({ status: 'ABANDONED' });
+  expect(await w.store.earlyRootOf(E, 'lobby')).toBeNull();
+  expect(w.disclosed).toEqual([]);
+  await w.expectNothingPublished();
+  // 새 리더가 같은 목록으로 같은 루트를 내고 게시한다
+  expect(await w.leader().run({ eventId: E, group: 'lobby' })).toMatchObject({ status: 'PUBLISHED', count: 3, merkleRoot: rootHexOf(w.members) });
+});
+
+test('Q-T6 공시 전 실패만 RootNotDisclosedError다', async () => {
+  // 공시 전: 복제 확인 → 읽기 → 계산 → 공시의 실패를 모두 감싸고 원래 오류를 cause로 준다
+  for (const at of ['confirmReplicated', 'memberBytes', 'markRoot'] as const) {
+    const w = world();
+    const cause = new Error(`${at} 실패`);
+    w.store.fail.set(at, cause);
+    const err = await failureOf(w.publish.run({ eventId: E, group: 'lobby' }));
+    expect(err, at).toBeInstanceOf(RootNotDisclosedError);
+    expect((err as Error).cause, at).toBe(cause);
+    expect(await w.store.earlyRootOf(E, 'lobby'), at).toBeNull();
+    // 풀리면 같은 리더가 이어서 게시한다
+    w.store.fail.clear();
+    expect(await w.publish.run({ eventId: E, group: 'lobby' }), at).toMatchObject({ status: 'PUBLISHED' });
+  }
+  const broken = world();
+  const cause = new Error('계산 실패');
+  const err = await failureOf(broken.leader({ roots: new GatedRoots(() => Promise.reject(cause)) }).run({ eventId: E, group: 'lobby' }));
+  expect(err).toBeInstanceOf(RootNotDisclosedError);
+  expect((err as Error).cause).toBe(cause);
+
+  // 공시 뒤: 시드·사람별 결과·결과 파일의 실패는 원래 오류 그대로다(0.2초마다 객체 저장소를 두드리지 않게)
+  const kms = new Error('KMS 실패');
+  const noSeed = world({ seeds: { seed: async () => Promise.reject(kms) } });
+  expect(await failureOf(noSeed.publish.run({ eventId: E, group: 'lobby' }))).toBe(kms);
+  expect(await noSeed.store.earlyRootOf(E, 'lobby')).not.toBeNull();
+  const s3 = new Error('S3 503');
+  const noFile = world({ files: { write: async () => Promise.reject(s3) } });
+  expect(await failureOf(noFile.publish.run({ eventId: E, group: 'lobby' }))).toBe(s3);
+  const results = world();
+  const down = new Error('결과 쓰기 실패');
+  results.store.fail.set('writeResults', down);
+  expect(await failureOf(results.publish.run({ eventId: E, group: 'lobby' }))).toBe(down);
+
+  // 이미 공시한 루트를 새 리더가 다시 읽다 실패한 것도 공시 뒤의 실패다
+  const again = world({ beaconReady: false });
+  expect(await again.publish.run({ eventId: E, group: 'lobby' })).toEqual({ status: 'WAITING_BEACON' });
+  again.state.beaconReady = true;
+  const reread = new Error('다시 읽기 실패');
+  again.store.fail.set('memberBytes', reread);
+  expect(await failureOf(again.leader().run({ eventId: E, group: 'lobby' }))).toBe(reread);
+});
+
+test('Q-T6 다시 쓰기의 실패는 원래 오류다', async () => {
+  const w = world();
+  await w.publish.run({ eventId: E, group: 'lobby' });
+  w.store.repairForTest(E, 'lobby', 123);
+  for (const at of ['confirmReplicated', 'memberBytes'] as const) {
+    const cause = new Error(`${at} 실패`);
+    w.store.fail.set(at, cause);
+    expect(await failureOf(w.leader().run({ eventId: E, group: 'lobby' })), at).toBe(cause);
+    w.store.fail.clear();
+  }
+  // 다시 쓰기도 같은 루트를 센다(다르면 BatchMembersChanged로 던진다)
+  expect(await w.leader().run({ eventId: E, group: 'lobby' })).toEqual({ status: 'REPAIRED', count: 3 });
+});
+
+test('Q-T6 겹쳐 온 참가자는 한 번만 세고 닫힌 크기보다 많으면 던진다', async () => {
+  const [a, b, c] = ['a', 'b', 'c'].map(hash) as [string, string, string];
+  const dup = world({ members: [a, b], size: 2 });
+  dup.store.raw = pack([b, a, b]);
+  expect(await dup.publish.run({ eventId: E, group: 'lobby' })).toMatchObject({ status: 'PUBLISHED', count: 2, merkleRoot: rootHexOf([a, b]) });
+  expect(dup.store.removedOf(E)).toEqual([]);
+  expect(dup.disclosed[0]!.members).toBe(2);
+
+  const many = world({ members: [a, b, c], size: 2 });
+  const err = await failureOf(many.publish.run({ eventId: E, group: 'lobby' }));
+  expect(err).toBeInstanceOf(RootNotDisclosedError);
+  expect(String((err as Error).cause)).toContain('닫힌 크기(2)');
+  expect(await many.store.earlyRootOf(E, 'lobby')).toBeNull();
+  await many.expectNothingPublished();
+});
+
+test('Q-T6 공시하면 저장소 시각으로 걸린 시간과 남은 시간을 알린다', async () => {
+  // 파드 시계가 저장소 시계보다 700ms 빠르다. 시간은 저장소 시각으로, 단계별 시간은 단조 시계로 잰다
+  for (const group of ['lobby', 1] as const) {
+    const w = world({ group, storeNow: FIX + 1_200, podNow: FIX + 1_900, beaconReady: false });
+    w.store.onRead = () => w.pod.advance(30);
+    const p = w.leader({ roots: new GatedRoots(() => w.pod.advance(50)) });
+    expect(await p.run({ eventId: E, group })).toEqual({ status: 'WAITING_BEACON' });
+    // 로비는 오픈, 묶음은 구간 끝이 목록 고정이다. 어느 쪽이든 고정은 FIX이고 라운드는 FIX + 3,000이다
+    const want = { eventId: E, group, members: 3, sinceFixMs: 1_200, leadMs: 1_800, readMs: 30, sortMs: 0, rootMs: 50, threads: 0 };
+    expect(w.disclosed, String(group)).toEqual([want]);
+    // 비콘을 기다리며 다시 불러도, 게시가 끝나도, 새 리더가 이어받아도 한 번뿐이다
+    await p.run({ eventId: E, group });
+    w.state.beaconReady = true;
+    expect(await w.leader().run({ eventId: E, group })).toMatchObject({ status: 'PUBLISHED' });
+    expect(w.disclosed, String(group)).toHaveLength(1);
+  }
+});
+
+test('Q-T6 계산기가 주 스레드로 돌아간 까닭을 함께 알린다', async () => {
+  const back: RootCalculator = {
+    root: async (sorted) => ({ ...(await new GatedRoots().root(sorted)), threads: 0, fallback: 'timeout' }),
+  };
+  const w = world({ roots: back });
+  await w.publish.run({ eventId: E, group: 'lobby' });
+  expect(w.disclosed).toHaveLength(1);
+  expect(w.disclosed[0]).toMatchObject({ threads: 0, fallback: 'timeout' });
+});
