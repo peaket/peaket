@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { SettlementDueWorker } from '../src/modules/settlement/index.js';
 import type { PgLedgerSource } from '../src/modules/settlement/domain/ports.js';
 import type { Pg, PgStore, StatementRecord } from '../src/modules/settlement/domain/settlement.js';
+import { pauseBefore } from './support/gate.js';
 import { OpsIntakeFake } from './support/ops-intake-fake.js';
 import { PortonePlatformFake, type FakeAccountTransfer } from './support/portone-platform-fake.js';
 import { batch, dumpStore, harness, kyc, leaks, payout, PORTONE_SECRET, portonePartner, statement, tossSeller, type Harness } from './support/settlement-portone-harness.js';
@@ -748,5 +749,28 @@ describe('FIX-payout-cancel-race J-T46 ⑦ 포트원에만 있거나 오래 모�
     await expect(h.settlements.checkPortonePartnerAccounts()).resolves.toMatchObject({ excludedStatements: [x.statementId] });
     expect(state()).toEqual({ statement: 'HELD', payout: 'CANCELED', transfer: 'CANCELLED' });
     expect(h.store.statements.get(x.statementId)?.holdReason).toBe('ACCOUNT_MISMATCH');
+  });
+
+  test('FIX-payout-cancel-race J-T46 ② O-05 계좌 대조가 지급 건이 없는 것을 본 뒤 실행이 지급 건을 적고 보내는 중이면 정산서를 빼지 않는다 [ASVS v5.0.0-2.3.4]', async () => {
+    stage(SENT);
+    const { P, partnerId } = partner();
+    const b = batch({ pg: 'PORTONE', payoutDate: PAYOUT_DATE, totalAmount: 1_000_000, statementCount: 1, status: 'APPROVED', at: new Date(SENT) });
+    await h.store.insertPayoutBatch(b);
+    const s = statement({ promoterId: P, pg: 'PORTONE', payoutDate: PAYOUT_DATE, payoutAmount: 1_000_000, payoutBatchId: b.batchId, at: new Date(SENT) });
+    await h.store.saveStatement(s);
+    fake.partners.get(partnerId)!.account = { bank: 'WOORI', number: '10012121212121', holder: LEGAL };
+
+    const beforePull = pauseBefore(h.store, 'writePayoutChanges');
+    const check = h.settlements.checkPortonePartnerAccounts();
+    await beforePull.reached(check);
+    const door = fake.gate('POST /platform/transfers/manual', 'before');
+    const exec = h.settlements.executeBatch(b.batchId);
+    await door.reached(exec);
+    beforePull.open();
+    await expect(check).resolves.toMatchObject({ mismatched: 1, excludedStatements: [] });
+    expect(h.store.statements.get(s.statementId)).toMatchObject({ status: 'CONFIRMED', payoutBatchId: b.batchId });
+    door.open();
+    await exec;
+    expect(h.store.statements.get(s.statementId)?.status).toBe('SCHEDULED');
   });
 });

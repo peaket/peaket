@@ -15,6 +15,8 @@ export interface PlannedPayoutStore {
   startPayouts(input: {
     batchId: string;
     expectTotal: number;
+    /** 토스: 실행이 죽으면 전송 일꾼이 이어 보낼 시각(계획 §2.8의 2) */
+    nextSubmitAt?: Date;
     payouts: readonly PayoutRecord[];
     statements: readonly { statementId: string; payoutAmount: number }[];
   }): Promise<{ ok: true; payouts: readonly PayoutRecord[] } | { ok: false; reason: 'BATCH' | 'STATEMENT' }>;
