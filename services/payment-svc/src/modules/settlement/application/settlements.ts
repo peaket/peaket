@@ -42,10 +42,13 @@ import { PayoutAgencies, type PayoutAgencySyncInput, type PayoutAgencySyncResult
 import { EventRecalculations } from './event-recalculation.js';
 import { ExcludedPaymentResolution } from './excluded-payment-resolution.js';
 import { RefundsAfterCalculation } from './refunds-after-calculation.js';
+import { checkPayoutOverlaps, payoutOverlapNotice } from './payout-overlap-check.js';
 import { PORTONE_ALERT, portoneLedgerBalance, PortonePayouts } from './portone-payouts.js';
+import { closePortoneTransfer, mayStillArrive } from './portone-transfer-closing.js';
 import type { PortonePayoutConfig } from '../domain/payout-adapters.js';
 import { classifyTossFailure, DEFAULT_TOSS_PAYOUT_TERMS, ledgerBalance, splitTossPayoutAmount, TOSS_PAYOUT_DATE_ERRORS, type TossPayoutTerms } from '../domain/payout-adapters.js';
-import { nextBankBusinessDay, payoutFailureAction, retryPayoutDate, submitBackoffMs, submitDeadlineFor } from '../domain/payout-failure.js';
+import { nextBankBusinessDay, payoutFailureAction, payoutRetryable, retryPayoutDate, submitBackoffMs, submitDeadlineFor } from '../domain/payout-failure.js';
+import { isLivePayout, isUnansweredPayout } from '../domain/payout-liveness.js';
 import { kstMonthOf, payoutUsageFee, pgBalanceSeverity } from '../domain/pg-balance-reconciliation.js';
 import { isBatchableTossSeller, parseTossSellerRegistration, TOSS_SELLER_STORES, tossRefSellerId, type TossSellerRegistrationInput } from '../domain/toss-seller.js';
 import { addBusinessDays as addKstBusinessDays, isFirstBusinessDayOfKstWeek, previousKstWeek } from '../domain/business-calendar.js';
@@ -1687,9 +1690,28 @@ export class Settlements {
       const b = await this.d.store.findPayoutBatch(batchId);
       if (!b) throw notFound();
       if (b.status !== 'PENDING_APPROVAL' && b.status !== 'APPROVED') throw new SettlementProblem('payout-batch-not-releasable', 409, '승인 대기·승인된 지급 묶음만 풀 수 있습니다');
-      if (!(await this.d.store.releasePayoutBatch(batchId))) throw new SettlementProblem('payout-batch-not-releasable', 409, '지급 건이 있는 묶음은 풀 수 없습니다');
+      const payouts = await this.d.store.listPayouts(batchId);
+      const closed = payouts.length === 0 || (await this.#closeUnansweredPortone(b, payouts));
+      if (!closed || !(await this.d.store.releasePayoutBatch(batchId, payouts))) throw new SettlementProblem('payout-batch-not-releasable', 409, '지급 건이 있는 묶음은 풀 수 없습니다');
       return { released: true as const };
     });
+  }
+
+  /**
+   * 포트원 묶음의 보내는 중인 지급 건이 모두 정산건을 남기지 않은 것을 확인한다(ADR-0466 결정 3). 하나라도 접수됐거나 아직 닿을 수 있거나 답을 모르면 false다.
+   * 토스는 조회로 '없음'을 알 수 없어 시간이 지나도 풀지 않는다
+   */
+  async #closeUnansweredPortone(b: PayoutBatchRecord, payouts: readonly PayoutRecord[]): Promise<boolean> {
+    const portone = this.d.portone;
+    if (b.pg !== 'PORTONE' || !portone || !payouts.every(isUnansweredPayout)) return false;
+    const now = this.#now();
+    // 한 건이라도 아직 이르면 다른 정산건을 먼저 취소하지 않는다
+    if (payouts.some((p) => mayStillArrive(p, now.getTime()))) return false;
+    const onFailed = (e: unknown) => this.d.log?.payoutJobFailed?.({ job: 'portone-transfer-close', batchId: b.batchId, reason: errorReason(e), at: now });
+    for (const p of payouts) {
+      if ((await closePortoneTransfer({ portone, onFailed }, { statementId: p.statementId, intents: [p] }, now.getTime())) === 'UNKNOWN') return false;
+    }
+    return true;
   }
 
   async approveBatch(batchId: string, approvalId: string, expectedPayeeDigest?: string): Promise<ReturnType<typeof payoutBatchView>> {
@@ -1883,7 +1905,8 @@ export class Settlements {
       if (!(await this.d.store.claimBatchSubmit(b.batchId, b.nextSubmitAt, claim))) continue;
       const claimed: PayoutBatchRecord = { ...b, nextSubmitAt: claim };
       try {
-        if (b.status === 'APPROVED' && b.submitDeadlineAt !== null && now.getTime() >= b.submitDeadlineAt.getTime()) {
+        // 처음 실행이 지급 건만 적고 죽은 묶음은 마감 칸이 비어 있다. 지급일로 센 마감을 똑같이 지킨다(ADR-0466)
+        if (b.status === 'APPROVED' && now.getTime() >= (b.submitDeadlineAt ?? submitDeadlineFor(b.payoutDate)).getTime()) {
           await this.#postpone(claimed, now);
           postponed += 1;
           continue;
@@ -1916,40 +1939,7 @@ export class Settlements {
     if (options.checkPayeeDigest) await this.#assertPayeeDigest(b);
     // 포트원 플랫폼이 켜진 갈래(PortonePlatformPayoutGateway는 전송을 들고 있다, F-07-7 I-07)
     if (b.pg === 'PORTONE' && this.d.portone && 'transport' in gateway) return this.#submitPortonePlatform(b, this.d.portone, boundStatements, now);
-    let payouts = await this.d.store.listPayouts(b.batchId);
-    if (payouts.length === 0) {
-      const next: PayoutRecord[] = [];
-      for (const s of boundStatements) {
-        // 토스는 한 지급 건이 10억 원 미만이어야 한다(settlement §5.2, J-T4). 정산서 지급액을 조각내고
-        // 순번은 정산서마다 1부터 센다. 포트원은 콘솔 수기 실행이라 한 건을 그대로 쓴다.
-        const amounts = b.pg === 'TOSS' ? splitTossPayoutAmount(s.payoutAmount) : [s.payoutAmount];
-        amounts.forEach((amount, i) => {
-          const seq = i + 1;
-          next.push({
-            payoutId: uuidv7(this.d.clock),
-            batchId: b.batchId,
-            statementId: s.statementId,
-            seq,
-            amount,
-            refPayoutId: `${s.statementId}-${seq}`,
-            pgPayoutId: null,
-            status: 'REQUESTED',
-            errorCode: null,
-            pgTransferId: null,
-            transferCheck: null,
-            transferCheckedAt: null,
-            payoutDate: b.payoutDate,
-            failureClass: null,
-            retryOfPayoutId: null,
-            autoRetryCount: 0,
-            createdAt: now,
-            updatedAt: now,
-          });
-        });
-      }
-      payouts = next;
-      await this.d.store.insertPayouts(payouts);
-    }
+    const payouts = await this.#startPayouts(b, boundStatements, now);
     const live = livePayouts(payouts);
     if (sum(live) !== b.totalAmount) throw new SettlementProblem('payout-batch-amount-mismatch', 409, '승인한 지급 금액과 정산서 합계가 다릅니다');
     if (b.pg !== 'TOSS') return this.#submitManual(b, await gateway.submit({ batch: b, payouts }), boundStatements, now);
@@ -1957,52 +1947,117 @@ export class Settlements {
   }
 
   /**
-   * 포트원 플랫폼이 켜진 실행(F-07-7 I-07, ADR-0370 결정 7): 정산서마다 수기 정산건(아이디 = 정산서 ID)을 만들고, 지급 건 한 행({정산서 ID}-1, 결제사 지급 ID = 수기 정산건 ID)·
-   * T9(CONFIRMED → SCHEDULED)·PAYOUT_SCHEDULED를 한 쓰기에 둔다. 같은 아이디가 이미 있고 금액·정산일이 같으면 만들지 않고 이어 쓰며, 다르면 502로 멈춘다(그 정산서는 아무것도 쓰지 않음).
-   * 이미 지급 건이 있는 정산서는 건너뛴다(앞선 시도가 쓴 것). 모두 쓰면 묶음을 SUBMITTED로 둔다
+   * 결제사를 부르기 전에 지급 건을 적는다(ADR-0466 결정 1). 그 묶음의 지급 건 전부를 돌려준다.
+   * 지급 건이 한 행도 없는 CONFIRMED 정산서가 있을 때만 적는다: 다시 보내기를 이어 보내는 묶음은 이미 SUBMITTED이고 모두 지급 건이 있다
+   */
+  async #startPayouts(b: PayoutBatchRecord, boundStatements: readonly StatementRecord[], now: Date): Promise<readonly PayoutRecord[]> {
+    const existing = await this.d.store.listPayouts(b.batchId);
+    const paid = new Set(existing.map((p) => p.statementId));
+    const missing = boundStatements.filter((s) => s.status === 'CONFIRMED' && !paid.has(s.statementId));
+    if (missing.length === 0) return existing;
+    const out = await this.d.store.startPayouts({
+      batchId: b.batchId,
+      expectTotal: b.totalAmount,
+      // 이 실행이 죽어도 전송 일꾼이 같은 멱등키로 이어 보낸다. 실행이 끝나면 덮는다
+      ...(b.pg === 'TOSS' ? { nextSubmitAt: new Date(now.getTime() + SUBMIT_CLAIM_MS) } : {}),
+      payouts: missing.flatMap((s) => this.#firstPayouts(b, s, now)),
+      statements: missing.map((s) => ({ statementId: s.statementId, payoutAmount: s.payoutAmount })),
+    });
+    if (!out.ok) throw stateConflict();
+    return out.payouts;
+  }
+
+  /**
+   * 정산서 하나의 첫 지급 건. 토스는 한 지급 건이 10억 원 미만이어야 해(settlement §5.2, J-T4) 지급액을 조각내고 순번은 정산서마다 1부터 센다.
+   * 포트원은 수기 정산건 하나라 한 건을 그대로 쓴다
+   */
+  #firstPayouts(b: PayoutBatchRecord, s: StatementRecord, now: Date): PayoutRecord[] {
+    const amounts = b.pg === 'TOSS' ? splitTossPayoutAmount(s.payoutAmount) : [s.payoutAmount];
+    return amounts.map((amount, i) => ({
+      payoutId: uuidv7(this.d.clock),
+      batchId: b.batchId,
+      statementId: s.statementId,
+      seq: i + 1,
+      amount,
+      refPayoutId: `${s.statementId}-${i + 1}`,
+      pgPayoutId: null,
+      status: 'REQUESTED',
+      errorCode: null,
+      pgTransferId: null,
+      transferCheck: null,
+      transferCheckedAt: null,
+      payoutDate: b.payoutDate,
+      failureClass: null,
+      retryOfPayoutId: null,
+      autoRetryCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    }));
+  }
+
+  /**
+   * 포트원 플랫폼이 켜진 실행(F-07-7 I-07, ADR-0370 결정 7, ADR-0466): 지급 건을 먼저 적고, 정산서마다 수기 정산건(아이디 = 정산서 ID)을 만든 답이 오면
+   * 결제사 지급 ID(= 수기 정산건 ID)·T9(CONFIRMED → SCHEDULED)·PAYOUT_SCHEDULED를 한 쓰기에 둔다. 같은 아이디가 이미 있고 금액·정산일이 같으면 만들지 않고 이어 쓰며,
+   * 다르면 502로 멈춘다(지급 건은 보내는 중으로 남는다). 이미 접수된 정산서는 건너뛴다(앞선 시도가 쓴 것). 모두 쓰면 묶음을 SUBMITTED로 둔다
    */
   async #submitPortonePlatform(b: PayoutBatchRecord, transport: PortonePlatformTransport, boundStatements: readonly StatementRecord[], now: Date): Promise<PayoutBatchRecord> {
-    const existing = new Set((await this.d.store.listPayouts(b.batchId)).map((p) => p.statementId));
-    for (const s of boundStatements) {
-      if (existing.has(s.statementId) || s.status !== 'CONFIRMED') continue;
-      const partner = await this.d.store.findPortonePartner(s.promoterId);
+    const confirmed = boundStatements.filter((s) => s.status === 'CONFIRMED');
+    // 등록이 하나라도 빠졌으면 아무것도 적기 전에 멈춘다
+    const partnerIds = new Map<string, string>();
+    for (const { promoterId } of confirmed) {
+      if (partnerIds.has(promoterId)) continue;
+      const partner = await this.d.store.findPortonePartner(promoterId);
       if (!partner) throw new SettlementProblem('payout-gateway-unavailable', 503, '포트원 파트너 등록이 없는 정산서가 있어 실행할 수 없습니다');
-      try {
-        await transport.createManualTransfer({ transferId: s.statementId, partnerId: partner.portonePartnerId, amount: s.payoutAmount, settlementDate: b.payoutDate });
-      } catch (e) {
-        const kind = typeof e === 'object' && e !== null && 'kind' in e ? (e as { kind: unknown }).kind : undefined;
-        if (kind === 'REJECTED') throw new SettlementProblem('portone-transfer-conflict', 502, '포트원 수기 정산건이 정산서와 맞지 않습니다');
-        throw new SettlementProblem('payout-gateway-unavailable', 503, '포트원 수기 정산건을 만들지 못했습니다');
-      }
-      const payout: PayoutRecord = {
-        payoutId: uuidv7(this.d.clock),
-        batchId: b.batchId,
-        statementId: s.statementId,
-        seq: 1,
-        amount: s.payoutAmount,
-        refPayoutId: `${s.statementId}-1`,
-        pgPayoutId: s.statementId,
-        status: 'REQUESTED',
-        errorCode: null,
-        pgTransferId: null,
-        transferCheck: null,
-        transferCheckedAt: null,
-        payoutDate: b.payoutDate,
-        failureClass: null,
-        retryOfPayoutId: null,
-        autoRetryCount: 0,
-        createdAt: now,
-        updatedAt: now,
-      };
-      const audit = this.#audit(s.statementId, s.status, 'SCHEDULED', 'portone-transfer-created', 'system', now);
-      const scheduled: StatementRecord = { ...s, status: 'SCHEDULED', updatedAt: now };
-      const out = await this.d.store.writePayoutChanges({
-        insertPayouts: [payout],
-        transitions: [{ statementId: s.statementId, from: ['CONFIRMED'], to: 'SCHEDULED', expect: { payoutBatchId: b.batchId }, updatedAt: now, audits: [audit], events: [payoutEvent(scheduled, 'PAYOUT_SCHEDULED', s.payoutAmount, now, audit.auditId)] }],
-      });
-      if (!out.ok) throw stateConflict();
+      partnerIds.set(promoterId, partner.portonePartnerId);
+    }
+    const payouts = await this.#startPayouts(b, confirmed, now);
+    for (const s of confirmed) {
+      const payout = payouts.find((p) => p.statementId === s.statementId && isUnansweredPayout(p));
+      if (payout) await this.#sendPortoneTransfer(b, transport, s, partnerIds.get(s.promoterId)!, payout);
     }
     return this.#finishSubmit(b.batchId, 'SUBMITTED', now);
+  }
+
+  /** 보내는 중인 지급 건 하나를 잡고(다른 실행·닫는 쪽과 하나만 이긴다) 트랜잭션 밖에서 정산건을 만든 뒤 답을 적는다 */
+  async #sendPortoneTransfer(b: PayoutBatchRecord, transport: PortonePlatformTransport, s: StatementRecord, partnerId: string, payout: PayoutRecord): Promise<void> {
+    // 잡은 시각이 마지막으로 보낸 시각이고 10분 [가정]을 여기서부터 센다. 정산건마다 시계를 새로 읽고, 읽은 값보다 늘 크게 한다
+    const claimedAt = new Date(Math.max(this.d.clock.now(), payout.updatedAt.getTime() + 1));
+    const claimed = await this.d.store.writePayoutChanges({ payoutUpdates: [{ payoutId: payout.payoutId, expect: { unsent: true, updatedAt: payout.updatedAt }, set: { updatedAt: claimedAt } }] });
+    if (!claimed.ok) throw stateConflict();
+    try {
+      await transport.createManualTransfer({ transferId: s.statementId, partnerId, amount: s.payoutAmount, settlementDate: b.payoutDate });
+    } catch (e) {
+      const kind = typeof e === 'object' && e !== null && 'kind' in e ? (e as { kind: unknown }).kind : undefined;
+      if (kind === 'REJECTED') throw new SettlementProblem('portone-transfer-conflict', 502, '포트원 수기 정산건이 정산서와 맞지 않습니다');
+      throw new SettlementProblem('payout-gateway-unavailable', 503, '포트원 수기 정산건을 만들지 못했습니다');
+    }
+    const now = this.#now();
+    const audit = this.#audit(s.statementId, s.status, 'SCHEDULED', 'portone-transfer-created', 'system', now);
+    const scheduled: StatementRecord = { ...s, status: 'SCHEDULED', updatedAt: now };
+    const answered = await this.d.store.writePayoutChanges({
+      payoutUpdates: [{ payoutId: payout.payoutId, expect: { unsent: true, updatedAt: claimedAt }, set: { pgPayoutId: s.statementId, updatedAt: now } }],
+      transitions: [{ statementId: s.statementId, from: ['CONFIRMED'], to: 'SCHEDULED', expect: { payoutBatchId: b.batchId }, updatedAt: now, audits: [audit], events: [payoutEvent(scheduled, 'PAYOUT_SCHEDULED', s.payoutAmount, now, audit.auditId)] }],
+    });
+    if (!answered.ok) await this.#settleLateTransfer(transport, s.statementId, payout);
+  }
+
+  /**
+   * 정산건을 만든 답이 왔는데 답 쓰기에 졌다(ADR-0466 결정 5). 다른 실행이 같은 정산건을 적었으면 성공이고, 나머지는 409다.
+   * 지급 건이 닫혔거나 반려가 지웠고 그 정산서의 살아 있는 지급 건이 어느 묶음에도 없을 때만 방금 만든 정산건을 취소한다. 취소하지 못하면 사람에게 알린다
+   */
+  async #settleLateTransfer(transport: PortonePlatformTransport, statementId: string, payout: PayoutRecord): Promise<void> {
+    const current = await this.d.store.findPayout(payout.payoutId);
+    if (current?.pgPayoutId === statementId) return;
+    const closed = current === undefined || current.status === 'CANCELED';
+    if (!closed || (await this.d.store.listStatementPayouts(statementId)).some(isLivePayout)) throw stateConflict();
+    try {
+      await transport.cancelManualTransfer(statementId);
+    } catch (e) {
+      const at = this.#now();
+      this.d.log?.payoutJobFailed?.({ job: 'portone-late-transfer-cancel', batchId: payout.batchId, reason: errorReason(e), at });
+      await this.d.store.writePayoutChanges(payoutOverlapNotice({ payoutId: payout.payoutId, payoutStatus: 'CANCELED', pg: 'PORTONE', statementId, cancelled: false, at }));
+    }
+    throw stateConflict();
   }
 
   /**
@@ -2010,7 +2065,7 @@ export class Settlements {
    * 그래서 상태와 시각만 조건부로 바꾸고 다시 읽은 묶음을 준다. 그 사이에 끝난(COMPLETED) 묶음은 되돌리지 않는다(ADR-0452 결정 11).
    */
   async #finishSubmit(batchId: string, status: 'SUBMITTED' | 'COMPLETED', now: Date): Promise<PayoutBatchRecord> {
-    const out = await this.d.store.writePayoutChanges({ batch: { batchId, expectStatus: ['APPROVED', 'SUBMITTED', 'PARTIAL_FAILED'], set: { status, updatedAt: now } } });
+    const out = await this.d.store.writePayoutChanges({ batch: { batchId, expectStatus: ['APPROVED', 'SUBMITTED', 'PARTIAL_FAILED'], set: { status, nextSubmitAt: null, updatedAt: now } } });
     const current = await this.d.store.findPayoutBatch(batchId);
     if (!current || (!out.ok && current.status !== 'COMPLETED')) throw stateConflict();
     return current;
@@ -2027,6 +2082,8 @@ export class Settlements {
         statementId: s.statementId,
         from: ['SCHEDULED', 'CONFIRMED'],
         to: target,
+        // 그 사이 이 묶음에서 빠진 정산서는 건드리지 않는다
+        expect: { payoutBatchId: b.batchId },
         updatedAt: now,
         audits: [this.#audit(s.statementId, s.status, target, `payout-${nextStatus.toLowerCase()}`, 'system', now)],
         events: [],
@@ -2228,6 +2285,10 @@ export class Settlements {
         const paid: StatementRecord = { ...statement, status: 'PAID', updatedAt: now };
         transitions.push({ statementId: statement.statementId, from: ['SCHEDULED'], to: 'PAID', optional: true, updatedAt: now, audits: [audit], events: [payoutEvent(paid, 'PAYOUT_COMPLETED', statement.payoutAmount, now, payout.payoutId)] });
       }
+    } else if (payout.status === 'FAILED' && payout.failureClass && !payoutRetryable(statement, payout.batchId)) {
+      // 보류·옛 판이 됐거나 다른 묶음으로 간 정산서는 실패만 적는다(ADR-0466 결정 4). 새 순번을 만들면 저장소가 전체를 되돌려 실패 기록까지 잃는다.
+      // 아직 그 묶음의 CONFIRMED면(조각 일부만 접수됨) 새 판이 맡지 않으므로 사람에게 알린다
+      if (statement.status === 'CONFIRMED' && statement.payoutBatchId === payout.batchId) caseRequests.push(caseOf('PAYOUT_FAILED', payout.payoutId, `payout-failed:${payout.payoutId}`, now));
     } else if (payout.status === 'FAILED' && payout.failureClass) {
       const audit = this.#audit(statement.statementId, statement.status, 'FAILED', `payout-failed-${payout.failureClass.toLowerCase()}`, 'system', now);
       const failed: StatementRecord = { ...statement, status: 'FAILED', updatedAt: now };
@@ -2276,6 +2337,8 @@ export class Settlements {
       const account = await this.d.store.findPayoutAccount(s.promoterId);
       if (account && account.holdUntil.getTime() > now.getTime()) throw new SettlementProblem('payout-account-change-hold', 409, '정산 계좌 변경 보류 중이라 지급할 수 없습니다');
       if (account && !account.holderVerified) throw new SettlementProblem('payout-account-mismatch', 409, '예금주가 확인되지 않은 정산 계좌라 지급할 수 없습니다');
+      // 쓰는 순간의 상태는 저장소가 정산서를 잠근 뒤 같은 조건으로 다시 본다
+      if (!payoutRetryable(s, p.batchId)) throw new SettlementProblem('payout-not-retryable', 409, '보류되거나 새 정산서로 바뀐 지급 건은 다시 보낼 수 없습니다');
       const batch = await this.d.store.findPayoutBatch(p.batchId);
       const toss = batch?.pg === 'TOSS';
       const payoutDate = toss ? retryPayoutDate(now) : p.payoutDate;
@@ -2430,8 +2493,24 @@ export class Settlements {
   }
 
   /** 지급일 09:00 KST 실행 건(계획 I-07). 묶음마다 CS PORTONE_PAYOUT_EXECUTION 한 건, 보류 셋·계좌 대조 불일치는 수기 정산건 취소 뒤 HELD */
-  async preparePortoneExecution(payoutDate: string): Promise<{ cases: number; held: number; halted: boolean }> {
+  async preparePortoneExecution(payoutDate: string): Promise<{ cases: number; held: number; halted: boolean; unread?: true }> {
     return guard(() => this.#portonePayouts().preparePortoneExecution(payoutDate));
+  }
+
+  /** 보류·옛 판·다른 묶음의 정산서에 남은 살아 있는 지급 건을 취소하고 한 번 알린다(정산 일꾼 30분마다, ADR-0466 결정 6) */
+  async checkPayoutOverlaps(): Promise<{ found: number; cancelled: number }> {
+    return checkPayoutOverlaps({
+      store: this.d.store,
+      clock: this.d.clock,
+      tossTransport: this.d.tossTransport,
+      portone: this.d.portone,
+      onCancelFailed: ({ pg, error }) => this.d.log?.payoutJobFailed?.({ job: 'payout-overlap-cancel', reason: `${pg}:${errorReason(error)}`, at: this.#now() }),
+    });
+  }
+
+  /** 만들었는지 1시간 [가정] 넘게 모르는 포트원 정산건을 한 번 알린다(정산 일꾼 30분마다, ADR-0466) */
+  async checkPortoneUnconfirmed(): Promise<{ unconfirmed: number }> {
+    return this.#portonePayouts().checkPortoneUnconfirmed();
   }
 
   /** 30분 지급 내역 동기화(계획 I-07). 일괄 지급 ID가 적힌 포트원 묶음의 지급 내역을 지급 건에 반영한 수 */
@@ -2696,9 +2775,15 @@ export class Settlements {
       const held: StatementRecord = { ...s, status: 'HELD', holdReason: input.reason, updatedAt: now };
       const res = await this.d.store.writePayoutChanges({
         payoutUpdates,
-        transitions: [{ statementId: s.statementId, from: ['SCHEDULED'], to: 'HELD', set: { holdReason: input.reason }, updatedAt: now, audits: [audit], events: [payoutEvent(held, 'PAYOUT_HELD', s.payoutAmount, now, audit.auditId)] }],
+        transitions: [{ statementId: s.statementId, from: ['SCHEDULED'], to: 'HELD', set: { holdReason: input.reason }, expect: { noLivePayout: true }, updatedAt: now, audits: [audit], events: [payoutEvent(held, 'PAYOUT_HELD', s.payoutAmount, now, audit.auditId)] }],
       });
-      if (res.ok) cancelled += 1;
+      if (res.ok) {
+        cancelled += 1;
+        continue;
+      }
+      // 취소하는 사이 실패한 조각이 다시 보내졌다(ADR-0466): 정산서는 두고 취소한 것만 한 건씩 적는다. 적지 않으면 다음 바퀴가 같은 예약을 또 취소하려다 실패한다
+      for (const update of payoutUpdates) await this.d.store.writePayoutChanges({ payoutUpdates: [update] });
+      waiting += 1;
     }
     return { cancelled, waiting };
   }

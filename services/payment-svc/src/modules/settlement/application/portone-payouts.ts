@@ -9,6 +9,7 @@ import type { PayoutWrite, PortoneAccountTransfer, PortonePlatformTransport, Sta
 import { buildCaseDetail, type CaseDetailFlag } from '../domain/case-detail.js';
 import { holderMatches } from '../domain/holder-name.js';
 import { ledgerBalance } from '../domain/payout-adapters.js';
+import { isLivePayout, isUnansweredPayout, UNANSWERED_ALERT_MS } from '../domain/payout-liveness.js';
 import { pgBalanceSeverity } from '../domain/pg-balance-reconciliation.js';
 import {
   payoutEvent,
@@ -24,6 +25,8 @@ import {
   type StatementRecord,
   type StatementStatus,
 } from '../domain/settlement.js';
+import { alertRequest, overlapNotice } from './payout-overlap-check.js';
+import { closedPayoutUpdates, closePortoneTransfer } from './portone-transfer-closing.js';
 import type { SettlementDeps } from './settlements.js';
 
 type HoldReason = NonNullable<StatementRecord['holdReason']>;
@@ -49,7 +52,14 @@ export const PORTONE_ALERT = {
   partnerAccountMismatch: 'settlement_portone_partner_account_mismatch',
   ledgerSyncStale: 'settlement_portone_ledger_sync_stale',
   executionPending: 'settlement_portone_execution_pending',
+  transferUnconfirmed: 'settlement_portone_transfer_unconfirmed',
 } as const;
+
+/** 그날 포트원 정산 내역 한 줄 */
+type PartnerSettlementItem = Awaited<ReturnType<PortonePlatformTransport['listPartnerSettlements']>>[number];
+/** 수기 정산건이 살아 있어도 되는 정산서 상태 */
+const PAYABLE: ReadonlySet<StatementStatus> = new Set(['SCHEDULED', 'PAID', 'FAILED']);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** 그 시각의 KST 날짜('YYYY-MM-DD') */
 export const kstDateOf = (at: Date | number): string => new Date((typeof at === 'number' ? at : at.getTime()) + KST_OFFSET_MS).toISOString().slice(0, 10);
@@ -109,19 +119,19 @@ export class PortonePayouts {
   }
 
   #alert(kind: string, severity: 'SEV2' | 'SEV3', sourceId: string, eventKey: string, at: Date): SettlementAlertRequestRecord {
-    return { eventKey, kind, severity, sourceId, createdAt: at, requestedAt: null, refusedCount: 0, failedAt: null, lastRefusal: null };
+    return alertRequest(kind, severity, sourceId, eventKey, at);
   }
 
-  /** HELD로 빼는 전이(출발 CONFIRMED·SCHEDULED, 감사와 PAYOUT_HELD 금액 = 지급액) */
+  /** HELD로 빼는 전이(출발 CONFIRMED·SCHEDULED, 살아 있는 지급 건이 없을 때만, 감사와 PAYOUT_HELD 금액 = 지급액) */
   #holdTransition(s: StatementRecord, reason: HoldReason, now: Date): StatementTransition {
     const audit = this.#audit(s, 'HELD', `hold-${reason.toLowerCase()}`, now);
     const held: StatementRecord = { ...s, status: 'HELD', holdReason: reason, updatedAt: now };
-    return { statementId: s.statementId, from: [s.status], to: 'HELD', set: { holdReason: reason }, updatedAt: now, audits: [audit], events: [payoutEvent(held, 'PAYOUT_HELD', s.payoutAmount, now, audit.auditId)] };
+    return { statementId: s.statementId, from: [s.status], to: 'HELD', set: { holdReason: reason }, expect: { noLivePayout: true }, updatedAt: now, audits: [audit], events: [payoutEvent(held, 'PAYOUT_HELD', s.payoutAmount, now, audit.auditId)] };
   }
 
   /**
    * SCHEDULED 포트원 정산서를 빼낸다: 수기 정산건을 취소한 뒤 살아 있는 REQUESTED 지급 건 CANCELED·T10 HELD·PAYOUT_HELD를 한 쓰기에(계획 I-07).
-   * CONFIRMED면 결제사 호출 없이 HELD만. 취소가 실패하면 아무것도 쓰지 않고 false
+   * CONFIRMED면 보내는 중인 지급 건이 있을 때만 정산건을 확인해 닫고 HELD로 둔다(ADR-0466). 취소가 실패하거나 답을 모르면 아무것도 쓰지 않고 false
    */
   async #pullOut(s: StatementRecord, reason: HoldReason, now: Date, extra: Pick<PayoutWrite, 'caseRequests' | 'alertRequests'> = {}): Promise<boolean> {
     const transport = this.d.portone;
@@ -142,28 +152,40 @@ export class PortonePayouts {
       return out.ok;
     }
     if (s.status !== 'CONFIRMED') return false;
-    const out = await this.d.store.writePayoutChanges({ transitions: [this.#holdTransition(s, reason, now)], ...extra });
+    const live = (await this.d.store.listStatementPayouts(s.statementId)).filter(isLivePayout);
+    if (live.length > 0) {
+      if (!transport || !live.every(isUnansweredPayout)) return false;
+      const onFailed = (e: unknown) => this.d.log?.payoutJobFailed?.({ job: 'portone-transfer-cancel', reason: errorKind(e), at: now });
+      if ((await closePortoneTransfer({ portone: transport, onFailed }, { statementId: s.statementId, intents: live }, now.getTime())) === 'UNKNOWN') return false;
+    }
+    const out = await this.d.store.writePayoutChanges({ payoutUpdates: closedPayoutUpdates(live, now), transitions: [this.#holdTransition(s, reason, now)], ...extra });
     return out.ok;
   }
 
   // ---- I-07 실행 건(지급일 09:00 KST) ----
 
-  async preparePortoneExecution(payoutDate: string): Promise<{ cases: number; held: number; halted: boolean }> {
-    if (!this.d.portone) return { cases: 0, held: 0, halted: false };
+  /** unread는 그날 정산 내역을 읽지 못했다는 뜻이다. 부르는 쪽이 다음 tick에 다시 부른다(이미 만든 실행 건은 늘지 않는다) */
+  async preparePortoneExecution(payoutDate: string): Promise<{ cases: number; held: number; halted: boolean; unread?: true }> {
+    const transport = this.d.portone;
+    if (!transport) return { cases: 0, held: 0, halted: false };
     const now = this.#now();
+    // 내역은 한 번만 읽어 고아 찾기와 계좌 대조가 나눠 쓴다. 실행 건이 없거나 멈춘 날에도 고아는 찾는다
+    const items = await this.#readSettlements(transport, payoutDate, now);
+    const unread = items === undefined ? { unread: true as const } : {};
+    const notPayable = items === undefined ? [] : await this.#checkOrphanTransfers(transport, items, now);
     const withdrawal = await this.d.store.findLedgerSync('WITHDRAWAL');
-    if (withdrawal?.haltedOn === payoutDate) return { cases: 0, held: 0, halted: true };
+    if (withdrawal?.haltedOn === payoutDate) return { cases: 0, held: 0, halted: true, ...unread };
     const batches = await this.d.store.listPayoutBatches({ pg: 'PORTONE', payoutDate, status: ['SUBMITTED'], limit: LIST_LIMIT });
-    const flags = await this.#commanderFlags(payoutDate, now);
+    const flags: CaseDetailFlag[] = items === undefined ? ['commander 확인 필요'] : await this.#commanderFlags(payoutDate, now);
     let cases = 0;
     let held = 0;
     for (const b of batches) {
       const eventKey = `portone-execution:${b.batchId}`;
       if (await this.d.store.findCaseRequest(eventKey)) continue;
       const bound = (await this.d.store.listStatementsByBatch(b.batchId)).filter((s) => s.status === 'SCHEDULED' || s.status === 'CONFIRMED');
-      const excluded: { statementId: string; reason: string }[] = [];
+      const excluded: { statementId: string; reason: string }[] = notPayable.map((statementId) => ({ statementId, reason: 'NOT_PAYABLE' }));
       // 그 묶음 파트너의 계좌·정산 내역을 다시 대조한다(계획 I-14). 계좌가 다른 파트너의 정산서는 여기서 HELD ACCOUNT_MISMATCH가 된다
-      const check = await this.checkPortonePartnerAccounts({ promoterIds: [...new Set(bound.map((s) => s.promoterId))], settlementDate: payoutDate });
+      const check = await this.checkPortonePartnerAccounts({ promoterIds: [...new Set(bound.map((s) => s.promoterId))], settlementDate: payoutDate, settlements: items ?? null });
       const boundIds = new Set(bound.map((s) => s.statementId));
       const excludedByCheck = new Set(check.excludedStatements.filter((id) => boundIds.has(id)));
       held += check.heldStatements.filter((id) => boundIds.has(id)).length;
@@ -190,7 +212,51 @@ export class PortonePayouts {
       const inserted = await this.d.store.insertCaseRequests([this.#case('PORTONE_PAYOUT_EXECUTION', b.batchId, eventKey, now, detail || undefined)]);
       cases += inserted;
     }
-    return { cases, held, halted: false };
+    return { cases, held, halted: false, ...unread };
+  }
+
+  async #readSettlements(transport: PortonePlatformTransport, date: string, now: Date): Promise<readonly PartnerSettlementItem[] | undefined> {
+    try {
+      return await transport.listPartnerSettlements(date);
+    } catch (e) {
+      this.d.log?.portoneReconciliationFailed?.({ name: 'PARTNER_ACCOUNT', kind: errorKind(e), at: now });
+      return undefined;
+    }
+  }
+
+  /**
+   * 포트원 정산 내역에는 있는데 지급하면 안 되는 정산건을 찾아 취소하고 한 번 알린다(ADR-0466 결정 6, settlement §11). 취소하지 못한 정산건 ID를 돌려준다.
+   * 정산서가 없거나 CONFIRMED면 취소하지 않는다: 우리가 만든 건인지 모르거나, 실행이 만들고 답을 기다리는 중일 수 있다
+   */
+  async #checkOrphanTransfers(transport: PortonePlatformTransport, items: readonly PartnerSettlementItem[], now: Date): Promise<string[]> {
+    const left: string[] = [];
+    for (const { transferId } of items) {
+      const s = UUID.test(transferId) ? await this.d.store.findStatementById(transferId) : undefined;
+      if (s && PAYABLE.has(s.status)) continue;
+      let cancelled = false;
+      try {
+        if ((await transport.getManualTransfer(transferId))?.status === 'CANCELLED') continue;
+        if (s && s.status !== 'CONFIRMED') {
+          await transport.cancelManualTransfer(transferId);
+          cancelled = true;
+        }
+      } catch (e) {
+        this.d.log?.payoutJobFailed?.({ job: 'portone-orphan-transfer', reason: errorKind(e), at: now });
+      }
+      if (!cancelled) left.push(transferId);
+      const state = s ? `정산서 상태 ${s.status}, 지급할 수 없는 포트원 정산건` : 'PEAKET에 없는 포트원 정산건';
+      await this.d.store.writePayoutChanges(overlapNotice({ eventKey: `portone-orphan:${transferId}`, sourceId: transferId, pg: 'PORTONE', statementId: transferId, state, cancelled, at: now }));
+    }
+    return left;
+  }
+
+  /** 정산건을 만들었는지 1시간 [가정] 넘게 모르는 지급 건마다 SEV3 한 번(settlement §11) */
+  async checkPortoneUnconfirmed(): Promise<{ unconfirmed: number }> {
+    if (!this.d.portone) return { unconfirmed: 0 };
+    const now = this.#now();
+    const rows = await this.d.store.listUnansweredPortonePayouts(new Date(now.getTime() - UNANSWERED_ALERT_MS), LIST_LIMIT);
+    await this.d.store.insertAlertRequests(rows.map((p) => this.#alert(PORTONE_ALERT.transferUnconfirmed, 'SEV3', p.payoutId, `portone-unconfirmed:${p.payoutId}`, now)));
+    return { unconfirmed: rows.length };
   }
 
   /** 멈춤 동안이거나 그날 08:00 계좌 대조가 성공하지 못했으면 'commander 확인 필요'(계획 §5.1 (파) (다)). 진행 행이 없으면(처음) 멈춤으로 보지 않는다 */
@@ -335,9 +401,10 @@ export class PortonePayouts {
   /**
    * 포트원 파트너의 정산 계좌(예약된 변경 포함)를 PEAKET 기록과 맞춘다. 다른 파트너의 포트원 결제분 CONFIRMED·SCHEDULED 정산서를 HELD ACCOUNT_MISMATCH로 빼고
    * CS(대상 = 파트너)·SEV2를 남긴다. settlementDate가 있으면 그 정산일 정산 내역 금액도 맞추고 다른 정산서는 그날 실행에서만 뺀다(상태 그대로).
+   * settlements는 이미 읽은 그 정산일 내역이다(읽지 못했으면 null, 주지 않으면 여기서 읽는다).
    * 파트너를 고르지 않은 전체 대조가 끝까지 성공하면 PARTNER_ACCOUNT 성공 시각을 옮긴다
    */
-  async checkPortonePartnerAccounts(input: { promoterIds?: readonly string[]; settlementDate?: string } = {}): Promise<{ checked: number; mismatched: number; excludedStatements: readonly string[]; heldStatements: readonly string[] }> {
+  async checkPortonePartnerAccounts(input: { promoterIds?: readonly string[]; settlementDate?: string; settlements?: readonly PartnerSettlementItem[] | null } = {}): Promise<{ checked: number; mismatched: number; excludedStatements: readonly string[]; heldStatements: readonly string[] }> {
     const transport = this.d.portone;
     const result = { checked: 0, mismatched: 0, excludedStatements: [] as string[], heldStatements: [] as string[] };
     if (!transport) return result;
@@ -394,14 +461,9 @@ export class PortonePayouts {
       }
     }
     if (input.settlementDate && matchedPromoters.size > 0) {
-      let items: readonly { partnerId: string; transferId: string; amount: number }[] | undefined;
-      try {
-        items = await transport.listPartnerSettlements(input.settlementDate);
-      } catch (e) {
-        failed = true;
-        this.d.log?.portoneReconciliationFailed?.({ name: 'PARTNER_ACCOUNT', kind: errorKind(e), at: now });
-      }
-      if (items) {
+      const items = input.settlements === undefined ? await this.#readSettlements(transport, input.settlementDate, now) : input.settlements;
+      if (!items) failed = true;
+      else {
         const byTransfer = new Map(items.map((i) => [i.transferId, i]));
         for (const promoterId of matchedPromoters) {
           const partner = partners.find((p) => p.promoterId === promoterId)!;

@@ -8,6 +8,7 @@
 //   매월 마지막 은행 영업일 22:00 KST 뒤 첫 tick에 두 상점 월 잔액 대사. 토스 지급대행 전송이 조립되지 않았으면 하지 않는다.
 // - 포트원 지급·사후 대사(F-07-7 ADR-0370 결정 7·8): 08:00 KST 뒤 하루 한 번 파트너 계좌 대조, 09:00 KST 뒤 첫 tick에 그날 실행 건,
 //   15:00 KST 뒤 첫 tick에 실행 기록 없음 점검, 30분마다 지급 내역 동기화·출금 대사·대사 멈춤 점검, 월말 22:00 뒤 포트원 월 잔액 대사.
+//   09시에 그날 정산 내역을 읽지 못했으면 다음 tick에 다시 한다. 30분마다 만들었는지 모르는 정산건을 알린다(ADR-0466).
 //   감사·경보·CS 건 다시 보내기는 원인을 만든 일 뒤에 같은 tick에서 돈다. 포트원 플랫폼이 조립되지 않았으면 포트원 몫은 하지 않는다.
 // - 회차 취소 정산(F-07-8 ADR-0380): 30분마다 다시 계산 다시 하기·계산 뒤 환급 미수금·대사 미완 결제 풀림의 조정 제안.
 import { type Clock } from '@peaket/platform';
@@ -120,6 +121,8 @@ export class SettlementDueWorker {
       await this.#portone(today, hour, weekday);
       // 토스 지급 쪽 30분 일(ADR-0369 결정 10·11·12)과 ops로 보낼 행 다시 보내기(F-07-7). 하나의 실패가 나머지를 멈추지 않는다
       for (const job of [
+        // 보류·옛 판 정산서에 남은 살아 있는 지급 건(ADR-0466 결정 6). 경보를 보내는 일보다 먼저 돌아 같은 tick에 나간다
+        () => this.deps.settlements.checkPayoutOverlaps(),
         () => this.deps.settlements.retryPayoutCases(),
         () => this.deps.settlements.retrySettlementAlerts(),
         () => this.deps.settlements.retryPayoutAccountAudits(),
@@ -219,12 +222,18 @@ export class SettlementDueWorker {
     };
     // 08:00 KST 뒤 하루 한 번(그날 이미 성공했으면 스스로 건너뛴다)
     await run(() => s.runDailyPortonePartnerCheck());
-    if (hour >= 9 && this.#portoneExecutedDay !== today && (await run(() => s.preparePortoneExecution(today)))) this.#portoneExecutedDay = today;
+    if (hour >= 9 && this.#portoneExecutedDay !== today) {
+      await run(async () => {
+        const out = await s.preparePortoneExecution(today);
+        if (!out.unread) this.#portoneExecutedDay = today;
+      });
+    }
     if (hour >= 15 && this.#portonePendingDay !== today && (await run(() => s.checkPortoneExecutionPending(today)))) this.#portonePendingDay = today;
     const month = today.slice(0, 7);
     if (weekday && hour >= 22 && this.#portoneReconciledMonth !== month && nextBankBusinessDay(today).slice(0, 7) !== month) {
       if (await run(() => s.reconcilePortoneBalance({ kind: 'MONTHLY', periodMonth: `${month}-01` }))) this.#portoneReconciledMonth = month;
     }
+    await run(() => s.checkPortoneUnconfirmed());
     await run(() => s.syncPortonePayouts());
     await run(() => s.reconcilePortoneTransfers());
     await run(() => s.checkPortoneLedgerStale());
