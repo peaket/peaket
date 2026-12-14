@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { NextConfig } from 'next';
 import { withSerwist } from '@serwist/turbopack';
+import { PROD_ORIGINS, staticAssetCsp } from '@peaket/config/headers/security-headers.mjs';
 import { seedLayeredAlias } from '@peaket/ds/seed-layered-alias';
 import { cacheConfig } from './server/cache-env.mjs';
 import { deploymentIdOf } from './server/deployment-id.mjs';
@@ -83,6 +84,13 @@ const config: NextConfig = {
   agentRules: false,
   // 이미지는 image-worker가 만든 파생본을 CDN에서 바로 받는다. /_next/image는 쓰지 않고, 폭 목록은 파생본 단계와 같다(ADR-0199 결정 4)
   images: { loader: 'custom', loaderFile: './src/shared/lib/image-loader.ts', deviceSizes: [320, 640, 960, 1280], imageSizes: [] },
+  // 정적 자산의 CSP(docs/frontend.md §5.14.1): 좌석맵 Worker는 화면이 아니라 자기 스크립트 응답의 CSP를 따른다. 스냅샷·실시간 좌석을 팬 API에서 받는다
+  async headers() {
+    if (process.env.NODE_ENV !== 'production') return [];
+    const api = process.env.NEXT_PUBLIC_API_ORIGIN || PROD_ORIGINS.api;
+    // https면 wss, 로컬 http면 ws
+    return [{ source: '/_next/static/:path*', headers: [{ key: 'Content-Security-Policy', value: staticAssetCsp([api, api.replace(/^http/, 'ws')]) }] }];
+  },
   // 개발 서버에서만:
   // - 같은 출처 정적 파일(랭킹 파일)을 계약 모양 가짜 API(scripts/mock-api.mjs)로 넘긴다(ADR-0199 결정 2)
   // - 대기실 경로(`/queue/{id}`·`/shop/{id}/queue`)와 대기실 자산(`/_q/*`)을 대기실 개발 서버로 넘긴다. 운영의 CloudFront 경로 나눔처럼

@@ -55,16 +55,20 @@ export function GradeChips({ grades }: { grades: readonly string[] }) {
   );
 }
 
-export function QtyStepper({ initial, max, labelledBy, describedBy }: { initial: number; max: number; labelledBy: string; describedBy: string }) {
+export function QtyStepper({ initial, max, labelledBy, describedBy, onChange }: { initial: number; max: number; labelledBy: string; describedBy: string; onChange?: (n: number) => void }) {
   const [n, setN] = useState(initial);
+  const change = (v: number) => {
+    setN(v);
+    onChange?.(v);
+  };
   const atMax = n >= max;
   return (
     <div className="stepper-num" role="group" aria-labelledby={labelledBy} aria-describedby={describedBy}>
-      <button type="button" aria-label="매수 줄이기" disabled={n <= 1} className={n <= 1 ? 'tx-disabled' : undefined} onClick={() => setN((v) => Math.max(1, v - 1))}>
+      <button type="button" aria-label="매수 줄이기" disabled={n <= 1} className={n <= 1 ? 'tx-disabled' : undefined} onClick={() => change(Math.max(1, n - 1))}>
         <i className="ic ic-minus ic-16" aria-hidden="true" />
       </button>
       <output aria-live="polite">{n}</output>
-      <button type="button" aria-label="매수 늘리기" disabled={atMax} className={atMax ? 'tx-disabled' : undefined} onClick={() => setN((v) => Math.min(max, v + 1))}>
+      <button type="button" aria-label="매수 늘리기" disabled={atMax} className={atMax ? 'tx-disabled' : undefined} onClick={() => change(Math.min(max, n + 1))}>
         <i className="ic ic-plus ic-16" aria-hidden="true" />
       </button>
     </div>

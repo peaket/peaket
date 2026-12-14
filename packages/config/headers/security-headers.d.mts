@@ -28,6 +28,7 @@ export function renderCsp(
   bundle: CspBundle,
   o?: { nonce?: string; hashes?: string[]; origins?: Partial<ProdOrigins> & { identity?: string }; variants?: CspVariant[]; raw?: boolean },
 ): string;
+export function staticAssetCsp(connect: readonly string[]): string;
 export function staticAppHeaders(
   app: 'queue-room' | 'console' | 'scanner' | 'forensics',
   o?: { hashes?: string[]; origins?: Partial<ProdOrigins> & { identity?: string }; remotes?: string[] },

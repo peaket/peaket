@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cacheLife } from 'next/cache';
 import { connection } from 'next/server';
+import { staticAssetCsp } from '@peaket/config/headers/security-headers.mjs';
 import { SW_DIR, walletWorkerFile } from '../../../scripts/service-worker.mjs';
 
 async function readWorkerFile(file: string): Promise<string> {
@@ -25,6 +26,8 @@ export async function GET() {
       'Content-Type': 'application/javascript; charset=utf-8',
       'Service-Worker-Allowed': '/my/tickets',
       'Cache-Control': 'no-cache',
+      // 워커는 자기 스크립트 응답의 CSP를 따른다. 주지 않으면 게이트웨이 기본값이 워커 안의 요청을 모두 막는다(docs/frontend.md §5.14.1)
+      'Content-Security-Policy': staticAssetCsp([]),
     },
   });
 }

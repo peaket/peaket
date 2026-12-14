@@ -358,6 +358,10 @@ RADIO가 말하는 뷰 층·저장소 층·데이터 접근 층을 앱마다 이
 
 - **셸**: 화면마다 CMP-065의 변형 하나를 쓴다(docs/design/d5 §3). 소비자 웹은 일반·집중·스태프 셸을 쓰고, 대기실 경량 페이지는 집중 셸과 같은 모양을 React 없이 직접 그린다.
 - **전체 이동과 클라이언트 이동**: 대기실 경량 페이지 → 좌석 → 결제 → 결과는 전체 이동이다. 그 밖의 소비자 웹 화면 사이는 Next.js 클라이언트 이동이다. 파트너·관제·스캐너는 SPA 이동이다.
+  - **권한이 더 필요한 화면은 전체 이동(2026-12-14, ADR-0455)**: 브라우저는 문서를 처음 연 주소의 CSP(어디서 스크립트를 싣고 어디로 양식을 보낼 수 있는지 적은 응답 머리)를 그 문서가 끝날 때까지 쓴다. 그래서 가려는 화면의 변형(§5.14.1 글 상자의 '+' 줄: 사람 확인·본인확인·소셜 로그인)에 처음 연 화면에 없던 것이 하나라도 있으면 문서를 새로 연다(예: 홈 → 공연 상세). 이미 다 있으면 클라이언트 이동 그대로다(예: 공연 상세 → 홈, 공연 상세 → 다른 공연 상세).
+  - 판정은 경로 표(`apps/web/src/_app/security/page-headers.ts`)의 변형 목록에서 만든다. 두 루트 레이아웃의 `DocumentNavigation`이 링크 클릭을 먼저 보고 가르고, 링크가 아닌 이동(검색 자동완성, 알림함)은 `openHref`(`apps/web/src/shared/lib/document-navigator.ts`)를 거친다. 변형 있는 화면으로 가는 `router.push`·`replace`를 새로 쓸 때도 `openHref`를 쓴다. 누를 때 다른 일을 먼저 하고 스스로 옮기는 링크는 `data-self-navigate` 속성을 달고 `openHref`로 옮긴다(알림함의 읽음 처리).
+  - 판정 코드는 첫 JS 예산(§5.8) 때문에 화면이 붙은 뒤 늦게 싣는다. 받기 전에 누른 링크는 브라우저에 맡겨 문서를 새로 연다(권한이 늘 맞다).
+  - 뒤로·앞으로 가기는 막을 수 없으므로, 옮겨 온 화면에 권한이 모자라면 그 주소로 문서를 한 번 다시 읽는다.
 - **경로가 바뀔 때**: 새 화면의 h1로 초점을 옮기고 제목을 알린다. 스크롤은 맨 위로 올리고, 뒤로 가기 때의 위치는 브라우저 복원에 맡긴다(§5.11).
 - **주소에 담는 상태**: 후기 모달(`?reviews=all` 등), 검색 쿼리와 페이지, 관제 대시보드의 회차·탭(`?event=&tab=`), 법정 조치 탭이다. 뒤로 가기로 모달이 닫힌다(docs/design/d5 §4).
 - **세션이 끝났을 때**: 401과 세션 종료 사유(`SessionTerminated` 문구, docs/design/d5 §3.5)를 보인다. 다시 로그인하면 원래 주소로 돌아온다. 돌아갈 주소는 같은 출처 상대 경로만 받는다(§5.14 `safeNext()`).
@@ -1407,7 +1411,13 @@ sequenceDiagram
 
 #### 5.14.1 화면 묶음별 헤더 값
 
-Worker 안의 요청에는 페이지의 `connect-src`가 걸리지 않는다. Worker는 자기 스크립트 응답의 CSP를 따르고, 지금 정적 자산 응답에는 CSP 머리가 없다. 그래서 셔플 검증의 Worker는 네트워크를 직접 쓰지 않고, 화면 쪽이 파일을 받아 넘긴다(ADR-0232 결정 9).
+Worker 안의 요청에는 페이지의 `connect-src`가 걸리지 않는다. Worker는 자기 스크립트 응답의 CSP를 따른다. 그래서 소비자 웹과 파트너 콘솔은 정적 자산(`/_next/static/*`) 응답에도 CSP를 준다(2026-12-14). 주지 않으면 게이트웨이가 API 기본값 `default-src 'none'; frame-ancestors 'none'`을 붙여(docs/infra.md §4.1 '응답 머리'), 좌석맵 Worker가 나머지 스크립트 조각을 가져오지 못하고 좌석맵이 뜨지 않는다.
+
+- **소비자 웹**: `default-src 'none'; script-src 'self'; connect-src 'self' https://api.peaket.example wss://api.peaket.example; frame-ancestors 'none'`. 팬 API 출처는 빌드 값 `NEXT_PUBLIC_API_ORIGIN`을 따르고, WebSocket 출처는 그 출처의 `wss`(로컬 `http://localhost`·`127.0.0.1`이면 `ws`)다.
+- **파트너 콘솔**: `default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'`. 좌석맵 편집기 Worker는 바깥을 부르지 않는다.
+- 값은 `packages/config/headers/security-headers.mjs`의 `staticAssetCsp`가 만들고, 두 앱의 `next.config.ts` `headers()`가 운영 빌드에서만 붙인다.
+- **서비스 워커 스크립트**(`/my/tickets/sw.js`와 그 킬 스위치, `/push/sw.js`): 파트너 콘솔과 같은 값이다. 경로 처리기가 붙인다(`apps/web/src/_app/workers/`). 주지 않으면 같은 까닭으로 워커 안의 요청이 모두 막혀 월렛 워커가 설치되지 않는다.
+- 셔플 검증의 Worker는 네트워크를 직접 쓰지 않고, 화면 쪽이 파일을 받아 넘긴다(ADR-0232 결정 9).
 
 모든 묶음에 공통으로 `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`, `report-to csp`(보고를 받을 주소인 엔드포인트: `Reporting-Endpoints: csp="/_t/csp"`)를 둔다. HSTS와 `nosniff`는 배포·게이트웨이 정책이 붙인다(ADR-0065 결정 3). `{n}`은 요청마다 만드는 nonce, `{h}`는 인라인 스크립트 해시다. 소비자 웹 캐시 화면(A)은 응답 때 낸다: 앞 서버(`apps/web/server/csp-hash-server.mjs`)가 HTML을 다 받은 뒤 실행되는 인라인 스크립트마다 SHA-256을 내어 채운다(소유자 결정 2026-11-04, ADR-0193. Next.js 해시 방식(SRI)은 외부 스크립트에 `integrity`만 달고 App Router 인라인 스크립트는 덮지 못했다). 해시는 압축 전 본문으로 내므로 HTML이 될 수 있는 요청은 안쪽 서버에 압축하지 말라고 보내고(압축은 CDN), `/_next/static/` 정적 덩어리만 손님의 압축 요청을 넘긴다(ADR-0359). 관제 콘솔(C)은 빌드 때 정한 해시다. 외부 스크립트 SRI는 CSP nonce·인라인 해시와 별개이고, 같은 출처 스크립트의 `integrity`는 §5.14.2 규칙을 따른다(ADR-0326). 모든 묶음의 `connect-src`에 `'self'`가 있는 것은 같은 출처 `/_t/*` 전송 때문이다(ADR-0079 결정 14).
 

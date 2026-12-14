@@ -4,6 +4,7 @@
 // - 요청마다 그리는 화면(B·E·F)은 요청마다 만든 nonce로 CSP를 만든다. 캐시 화면(A)은 응답 때 해시를 채울 정책 틀을 싣는다(cachedCsp, ADR-0193).
 // - 값은 packages/config/headers/security-headers.mjs 한 곳에서 가져온다(정본 글 상자·헤더 표와 글자까지 같다).
 import { PAGE_HEADERS, REPORTING_ENDPOINTS, renderCsp, type CspBundle, type CspVariant, type ProdOrigins } from '@peaket/config/headers/security-headers.mjs';
+import type { NavigationRule } from '@/shared/lib/document-navigation';
 import { CSP_TEMPLATE_HEADER, HASH_SENTINEL } from '../../../server/csp-template.mjs';
 
 /** proxy.ts가 nonce를 실어 레이아웃에 넘기는 요청 헤더 */
@@ -232,6 +233,11 @@ const compiled = ROUTES.map((r) => ({
 export function matchRoute(pathname: string): RouteRule | undefined {
   const p = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   return compiled.find((c) => c.re.test(p))?.rule;
+}
+
+/** 전체 이동 판정의 규칙: 그 묶음에서 변형이 있는 화면과 변형 이름(docs/frontend.md §2.7, ADR-0455). 루트 레이아웃이 브라우저에 넘긴다 */
+export function navigationRules(group: RouteRule['group']): NavigationRule[] {
+  return ROUTES.flatMap((r) => (r.group === group && r.kind === 'page' && r.variants?.length ? [{ pattern: r.pattern, needs: r.variants }] : []));
 }
 
 /** 요청마다 새로 만드는 nonce: 128비트 난수의 base64(CSP3 권고) */

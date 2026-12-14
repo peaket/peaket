@@ -146,7 +146,7 @@ export async function verifyToken(api: ProofDto, rawHash: string, d: VerifyDeps)
 }
 
 /**
- * Worker 쪽 파일 받기. Worker가 직접 fetch하면 페이지 CSP의 connect-src가 걸리지 않으므로(Worker는 자기 스크립트 응답의 CSP를 따르고, 정적 자산에는 CSP 머리가 없다),
+ * Worker 쪽 파일 받기. Worker가 직접 fetch하면 페이지 CSP의 connect-src가 걸리지 않으므로(Worker는 자기 스크립트 응답의 CSP를 따른다, docs/frontend.md §5.14.1),
  * 요청을 화면 쪽에 맡긴다. 받은 글은 transfer로 넘겨 JSON 풀기는 여기(Worker)에서 한다
  */
 /** 200이어도 JSON이 아니면 받지 못한 파일로 친다(Worker 밖 경로의 readTable과 같게) */

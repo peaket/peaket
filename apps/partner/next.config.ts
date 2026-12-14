@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { NextConfig } from 'next';
+import { staticAssetCsp } from '@peaket/config/headers/security-headers.mjs';
 import { seedLayeredAlias } from '@peaket/ds/seed-layered-alias';
 
 // SEED CSS 층 PoC 빌드(FE-T36, tools/web-checks/seed-css/). 이때만 page.poc.tsx가 경로가 된다(운영 빌드에는 탐침 화면이 없다)
@@ -22,6 +23,11 @@ const config: NextConfig = {
   pageExtensions: [...(seedCssPoc ? ['poc.tsx'] : []), 'tsx', 'ts', 'jsx', 'js'],
   // next dev가 앱 폴더에 AGENTS.md를 만들지 않게 한다(저장소 규칙은 뿌리 CLAUDE.md·docs가 정한다)
   agentRules: false,
+  // 정적 자산의 CSP(docs/frontend.md §5.14.1): 좌석맵 편집기 Worker는 화면이 아니라 자기 스크립트 응답의 CSP를 따른다. 바깥을 부르지 않는다
+  async headers() {
+    if (process.env.NODE_ENV !== 'production') return [];
+    return [{ source: '/_next/static/:path*', headers: [{ key: 'Content-Security-Policy', value: staticAssetCsp([]) }] }];
+  },
   // '/'는 공연 관리(SCR-062), '/settings'는 설정 메뉴 첫 항목 내 계정(d5 §6.1)으로 보낸다
   async redirects() {
     return [

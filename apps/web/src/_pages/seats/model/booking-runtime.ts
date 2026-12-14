@@ -32,7 +32,8 @@ export interface HeldState extends HoldResult {
   frozenLeftMs?: number;
 }
 
-export type AutoFailure = 'unavailable' | 'no-match' | 'wish-error';
+/** choose: 희망 조건이 없어 보내지 않았다. wish-error: 서버가 조건을 거절했다(400·422) */
+export type AutoFailure = 'choose' | 'unavailable' | 'no-match' | 'wish-error';
 
 export interface Wish {
   firstTierId: string;
@@ -389,13 +390,12 @@ export function createBooking(d: BookingDeps) {
       firstBehavior = b.first;
       await request({ seatIds, ...(b.behavior ? { behavior: b.behavior } : {}) }, idem.key);
     },
-    /** 자동 배정 공연: 희망 조건으로 첫 홀드를 보낸다 */
+    /** 자동 배정 공연: 희망 조건으로 홀드를 보낸다. 실패한 뒤 다시 고른 조건으로 또 부를 수 있다. 고르는 중이 아니면(보내는 중·잡음·정지·끝) 아무것도 하지 않는다 */
     async autoHold(wish: Wish | null) {
+      if (actor.getSnapshot().value !== 'selecting') return;
+      autoFailure = wish ? null : 'choose';
+      if (!wish) return notify();
       actor.send({ type: 'AUTO' });
-      if (!wish) {
-        autoFailure = 'wish-error';
-        return send({ type: 'HOLD_FAILED' });
-      }
       await request({ auto: wish, clientEphemeralPublicKey: d.session.clientPublicKey }, crypto.randomUUID());
       // 응답을 받지 못하거나 키를 쓰지 못해 실패한 때도 '배정하는 중'에 머물지 않는다
       if (actor.getSnapshot().value !== 'held' && !autoFailure) {

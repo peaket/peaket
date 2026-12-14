@@ -13,6 +13,7 @@ import { ErrorState } from '@peaket/ds/ErrorState';
 import { Skeleton, SkeletonGroup } from '@peaket/ds/Skeleton';
 import { Tabs } from '@peaket/ds/Tabs';
 import { ORIGINS } from '@/shared/config/origins';
+import { openHref } from '@/shared/lib/document-navigator';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { useToast } from '@/shared/ui/toast';
 import {
@@ -185,7 +186,7 @@ export function NotificationsLive() {
     async (item: NotificationItem): Promise<void> => {
       if (allBusyRef.current || readingRef.current !== null) return;
       if (!item.unread) {
-        router.push(item.href);
+        openHref(item.href, (to) => router.push(to));
         return;
       }
       const before = { items: itemsRef.current, unread: unreadRef.current };
@@ -198,7 +199,7 @@ export function NotificationsLive() {
       try {
         const api = await loadApi();
         await api.withFanRefresh(() => api.createNotificationRead(item.id));
-        router.push(item.href);
+        openHref(item.href, (to) => router.push(to));
       } catch (e) {
         if (!mounted.current) return;
         setItems(before.items);

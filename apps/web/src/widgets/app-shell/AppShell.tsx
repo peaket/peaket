@@ -147,7 +147,11 @@ export function AppShell({
         onNavigate={(href) => {
           // 자동완성 항목을 골랐으면 선택 사건을 센다(검색 품질, docs/features/search.md §11)
           suggestSource.selected(href);
-          router.push(href);
+          // 권한이 더 필요한 화면이면 문서를 새로 연다(ADR-0455). 판정은 늦게 싣고(첫 JS 예산), 받지 못하면 새로 여는 쪽이 늘 맞다
+          void import('@/shared/lib/document-navigator').then(
+            ({ openHref }) => openHref(href, (to) => router.push(to)),
+            () => window.location.assign(href),
+          );
         }}
         onLogout={logout}
         renderLink={(p) => <Link {...p} />}

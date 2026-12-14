@@ -115,6 +115,11 @@ export const PAGE_HEADERS = {
   },
 };
 
+/** CSP에 넣는 출처의 꼴: https·wss, 개발은 http의 localhost·127.0.0.1 */
+const ORIGIN_RE = /^(?:https|wss):\/\/[A-Za-z0-9.-]+(?::\d+)?$|^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/;
+/** 로컬 http API의 WebSocket 출처. 정적 자산 CSP(staticAssetCsp)에서만 받는다 */
+const LOCAL_WS_RE = /^ws:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/;
+
 /** 정책 문자열의 한 지시문에 출처를 더하거나(replace면 바꾼다) 없으면 지시문을 object-src 앞에 더한다 */
 function addSources(policy, directive, sources, replace = false) {
   const parts = policy.split('; ');
@@ -144,7 +149,7 @@ export function renderCsp(bundle, o = {}) {
   if (o.raw) return policy;
   const origins = { ...PROD_ORIGINS, ...o.origins };
   for (const [k, v] of Object.entries(origins)) {
-    if (!/^(?:https|wss):\/\/[A-Za-z0-9.-]+(?::\d+)?$|^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(String(v))) throw new TypeError(`출처 ${k}의 꼴이 틀렸다: ${v}`);
+    if (!ORIGIN_RE.test(String(v))) throw new TypeError(`출처 ${k}의 꼴이 틀렸다: ${v}`);
   }
   if (policy.includes('{n}')) {
     // CSP3 권고: nonce는 128비트 이상(base64 22자 이상)
@@ -159,6 +164,16 @@ export function renderCsp(bundle, o = {}) {
   for (const [k, v] of Object.entries(origins)) policy = policy.replaceAll(`{${k}}`, v);
   if (/\{[^}]*\}/.test(policy)) throw new TypeError(`채우지 않은 자리 표시가 남았다(본인확인기관 출처 등은 쓰는 곳이 넘긴다): ${policy}`);
   return policy;
+}
+
+/**
+ * Next.js 앱 정적 자산(`/_next/static/*`)의 CSP(정본 §5.14.1 첫머리). Web Worker는 화면이 아니라 자기 스크립트 응답의 CSP를 따른다.
+ * 앱이 주지 않으면 게이트웨이가 API 기본값을 붙여 Worker가 나머지 조각을 가져오지 못한다
+ * @param {readonly string[]} connect Worker가 부르는 바깥 출처(없으면 같은 출처만)
+ */
+export function staticAssetCsp(connect) {
+  for (const o of connect) if (!ORIGIN_RE.test(o) && !LOCAL_WS_RE.test(o)) throw new TypeError(`정적 자산 CSP 출처의 꼴이 틀렸다: ${o}`);
+  return `default-src 'none'; script-src 'self'; connect-src ${["'self'", ...connect].join(' ')}; frame-ancestors 'none'`;
 }
 
 /**

@@ -6,11 +6,19 @@
 // 사람 확인 위젯)는 이 값을 넘겨받는다.
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
-import { NONCE_HEADER } from '../security/page-headers';
+import { NONCE_HEADER, navigationRules } from '../security/page-headers';
+import { LazyDocumentNavigation as DocumentNavigation } from './LazyDocumentNavigation';
 import { RootDocument } from './RootDocument';
+
+const RULES = navigationRules('request');
 
 export async function RequestRootLayout({ children }: { children: ReactNode }) {
   const nonce = (await headers()).get(NONCE_HEADER);
   if (!nonce) throw new Error('요청 화면에 nonce가 없다: proxy.ts의 matcher가 이 경로를 거치는지 본다(docs/frontend.md §5.14.1)');
-  return <RootDocument nonce={nonce}>{children}</RootDocument>;
+  return (
+    <RootDocument nonce={nonce}>
+      <DocumentNavigation rules={RULES} />
+      {children}
+    </RootDocument>
+  );
 }

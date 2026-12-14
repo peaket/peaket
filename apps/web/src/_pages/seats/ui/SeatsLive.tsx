@@ -17,10 +17,12 @@ import { holdClock } from '@/shared/lib/hold-clock';
 import { useStickyInset } from '@/shared/lib/sticky-inset';
 import { AppShell } from '@/widgets/app-shell';
 import { admissionExpiryMs, canPick, clearAdmission, connectionBanner, createGesture, createHoverTracker, errorPhase, readAdmission, seatmapLayoutUrl, snapshotUrl, streamUrl, tierNames, tierRank, wheelFactor, type GestureCommand, type SeatsPhase } from '../model/live';
-import type { Booking, HoldResult } from '../model/booking-runtime';
+import { defaultWish, validWish } from '../model/auto-wish';
+import type { AutoFailure, Booking, HoldResult, Wish } from '../model/booking-runtime';
 import type { BookingNotice, SeatPick } from '../model/booking-machine';
 import { connectionEvent, connectionMachine } from '../model/connection-machine';
 import type { ListSection, OpenSection } from '../model/seat-list';
+import type { AutoWishFormProps } from './AutoWishForm';
 import { GoneState } from './GoneState';
 import { LiveSummary } from './LiveSummary';
 import { ZoneLegend } from './ZoneLegend';
@@ -101,8 +103,8 @@ async function loadHead(eventId: string, signal: AbortSignal): Promise<Head | nu
 
 const themeNow = (): 'light' | 'dark' => (document.documentElement.dataset.seedUserColorScheme === 'dark' ? 'dark' : 'light');
 
-/** 자동 배정 공연의 진행·실패(d5 §5.10 ⑦) */
-function AutoState({ kind, eventId, seats }: { kind: 'assigning' | 'done' | 'expired' | 'unavailable' | 'no-match' | 'wish-error'; eventId: string; seats: string[] }) {
+/** 자동 배정 공연의 진행·결과와 다시 고를 수 없는 실패(d5 §5.10 ⑦) */
+function AutoState({ kind, eventId, seats }: { kind: 'assigning' | 'done' | 'expired' | 'unavailable'; eventId: string; seats: string[] }) {
   const text =
     kind === 'assigning'
       ? '좌석을 배정하는 중'
@@ -110,11 +112,7 @@ function AutoState({ kind, eventId, seats }: { kind: 'assigning' | 'done' | 'exp
         ? '배정 결과'
         : kind === 'expired'
           ? '홀드 시간이 끝나 좌석이 풀렸습니다. 요금은 청구되지 않습니다'
-          : kind === 'no-match'
-            ? '희망 조건에 맞는 좌석이 없습니다'
-            : kind === 'wish-error'
-              ? '희망 조건을 다시 골라 주세요'
-              : '자동 좌석 배정을 지금 쓸 수 없습니다';
+          : '자동 좌석 배정을 지금 쓸 수 없습니다';
   return (
     <section className="state" role={kind === 'assigning' || kind === 'done' ? 'status' : 'alert'} style={{ padding: '96px 24px 24px' }}>
       <h1 className="sr-only">좌석 선택</h1>
@@ -125,6 +123,43 @@ function AutoState({ kind, eventId, seats }: { kind: 'assigning' | 'done' | 'exp
         <Link className="btn btn-primary" href={`/events/${encodeURIComponent(eventId)}`}>
           공연 정보로 돌아가기
         </Link>
+      )}
+    </section>
+  );
+}
+
+type AutoWishProps = AutoWishFormProps;
+/** 희망 조건을 (다시) 골라 이어 갈 수 있는 실패인가 */
+const canChooseAgain = (v: string | null): v is AutoWishFormProps['reason'] => v === 'choose' || v === 'no-match' || v === 'wish-error';
+
+/** 희망 조건을 고르는 카드(d5 §5.10 ⑦ '수동 선택'). 필요한 사람만 받는다(첫 JS 예산, §5.8). 받지 못하면 그 자리에서 다시 시도한다 */
+function AutoWish(props: AutoWishProps) {
+  const [Form, setForm] = useState<typeof import('./AutoWishForm').AutoWishForm | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    setFailed(false);
+    import('./AutoWishForm').then(
+      (m) => setForm(() => m.AutoWishForm),
+      () => setFailed(true),
+    );
+  }, []);
+  useEffect(load, [load]);
+  if (Form) return <Form {...props} />;
+  return (
+    <section className="state" role={failed ? 'alert' : 'status'} style={{ padding: '96px 24px 24px' }}>
+      <h1 className="sr-only">좌석 선택</h1>
+      {failed ? (
+        <>
+          <h2 className="t-lg">희망 조건을 불러오지 못했습니다</h2>
+          <button className="btn btn-primary" type="button" onClick={load}>
+            다시 시도
+          </button>
+        </>
+      ) : (
+        <>
+          <span className="spinner muted" aria-hidden="true" />
+          <span className="sr-only">희망 조건을 불러오는 중</span>
+        </>
       )}
     </section>
   );
@@ -150,7 +185,11 @@ export function SeatsLive({ eventId }: { eventId: string }) {
   const sessionRef = useRef<PurchaseSigner | null>(null);
   const bookingRef = useRef<Booking | null>(null);
   const [booking, setBooking] = useState<{ value: string; picks: SeatPick[]; notice: BookingNotice | null; limit: number; extended: boolean } | null>(null);
-  const [auto, setAuto] = useState<'assigning' | 'done' | 'unavailable' | 'no-match' | 'wish-error' | null>(null);
+  const [auto, setAuto] = useState<'assigning' | 'done' | AutoFailure | null>(null);
+  /** 희망 조건으로 배정을 요청한다(자동 배정 공연에서만 있다). 처음과 다시 고른 때가 같은 길이다 */
+  const assignRef = useRef<((wish: Wish | null) => Promise<void>) | null>(null);
+  /** 마지막으로 보낸 희망 조건(실패 뒤 카드의 처음 값) */
+  const lastWishRef = useRef<Wish | null>(null);
   const [heldLeft, setHeldLeft] = useState<number | null>(null);
   /** 좌석 연결 상태 기계의 지금 상태(배너) */
   const [connection, setConnection] = useState<{ state: string; degraded: boolean }>({ state: 'connecting', degraded: false });
@@ -249,6 +288,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
         off();
         b.dispose();
         bookingRef.current = null;
+        assignRef.current = null;
       });
       void headLoad.then((h) => live && h && b.setLimit(h.limit));
 
@@ -265,11 +305,21 @@ export function SeatsLive({ eventId }: { eventId: string }) {
           setAuto('done');
           return;
         }
-        await b.autoHold(readWish(eventId, localStorage));
-        if (live && b.actor.getSnapshot().value === 'held') {
-          setAuto('done');
-          localStorage.removeItem(`peaket.autoassign.${eventId}`);
-        }
+        const assign = async (wish: Wish | null) => {
+          // 보내는 중에 또 눌렀으면 앞 요청에 맡긴다
+          if (b.actor.getSnapshot().value !== 'selecting') return;
+          lastWishRef.current = wish;
+          if (wish) setAuto('assigning');
+          await b.autoHold(wish);
+          if (live && b.actor.getSnapshot().value === 'held') {
+            setAuto('done');
+            localStorage.removeItem(`peaket.autoassign.${eventId}`);
+          }
+        };
+        assignRef.current = assign;
+        // 이 회차의 등급·한도에 맞지 않는 저장값은 없는 것으로 본다
+        const saved = readWish(eventId, localStorage);
+        await assign(saved && validWish(saved, h.tiers, h.limit) ? saved : null);
         return;
       }
       const { createSeatMap } = await import('@peaket/seatmap');
@@ -548,6 +598,8 @@ export function SeatsLive({ eventId }: { eventId: string }) {
 
   // 자동 배정: 배정된 동안만 요약을 보이고, 홀드가 끝나면 고를 지도가 없으니 안내로 바꾼다
   const autoView = auto === 'done' && !isHeld ? 'expired' : auto;
+  // 다시 고를 수 있는 실패면 희망 조건 카드를 보인다. 고를 등급이 없으면 배정할 수 없다
+  const wishInit = head && canChooseAgain(autoView) ? (lastWishRef.current ?? defaultWish(head.tiers)) : null;
   const showSummary = phase === 'ready' && booking && (auto === null || autoView === 'done');
   const bottomBar =
     showSummary && booking ? (
@@ -575,8 +627,20 @@ export function SeatsLive({ eventId }: { eventId: string }) {
       <main ref={mainRef} className="page-main" id="main" tabIndex={-1}>
         {gone ? (
           <GoneState kind={phase} />
+        ) : head && wishInit && canChooseAgain(autoView) ? (
+          <AutoWish
+            reason={autoView}
+            tiers={head.tiers}
+            limit={head.limit}
+            initial={wishInit}
+            onSubmit={(wish) => {
+              // 카드가 사라지므로 초점을 본문으로 옮긴다
+              mainRef.current?.focus();
+              void assignRef.current?.(wish);
+            }}
+          />
         ) : autoView ? (
-          <AutoState kind={autoView} eventId={eventId} seats={heldNow?.seats?.map((x) => x.label) ?? []} />
+          <AutoState kind={canChooseAgain(autoView) ? 'unavailable' : autoView} eventId={eventId} seats={heldNow?.seats?.map((x) => x.label) ?? []} />
         ) : phase === 'failed' ? (
           <section className="state" role="alert" style={{ padding: '96px 24px 24px' }}>
             <h1 className="sr-only">좌석 선택</h1>

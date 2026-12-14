@@ -34,6 +34,8 @@ export function NotificationRows({ items, busyId = null, onOpen }: NotificationR
                 item.unread ? 'opacity-100' : 'opacity-75',
               )}
               href={item.href}
+              // 읽음 처리 뒤 화면이 스스로 옮긴다: DocumentNavigation이 먼저 가로채지 않게 한다
+              data-self-navigate={onOpen ? '' : undefined}
               aria-busy={busy || undefined}
               aria-label={`${item.categoryLabel}, ${item.title}, ${item.timeText}${item.unread ? ', 읽지 않음' : ''}`}
               style={{ color: 'inherit', textDecoration: 'none' }}

@@ -4,8 +4,17 @@
 // 루트에 Suspense를 두면 문서 뼈대가 먼저 나가 화면의 notFound()가 404 대신 200(소프트 404)으로 굳어서 두지 않는다
 // (HOT-290 새 맥락 리뷰). 데이터를 잇는 단계는 이 묶음의 화면이 요청 값을 읽지 않게 하고, 없는 주소의 판정은 정적 부분에서 한다.
 import type { ReactNode } from 'react';
+import { navigationRules } from '../security/page-headers';
+import { LazyDocumentNavigation as DocumentNavigation } from './LazyDocumentNavigation';
 import { RootDocument } from './RootDocument';
 
+const RULES = navigationRules('cached');
+
 export function CachedRootLayout({ children }: { children: ReactNode }) {
-  return <RootDocument>{children}</RootDocument>;
+  return (
+    <RootDocument>
+      <DocumentNavigation rules={RULES} />
+      {children}
+    </RootDocument>
+  );
 }
