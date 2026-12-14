@@ -113,10 +113,11 @@ test('V-T39 ③ 최소 판 줄이나 잠금 파일을 읽지 못하면 2이고 �
   // 모르는 인자·값 없는 --root
   assert.equal(cli('--strict').status, 2);
   assert.equal(cli('--root').status, 2);
-  // 실제 저장소는 통과한다
+  // 실제 저장소는 통과하고, Sentry 줄에 공용 core와 브라우저 SDK가 함께 있다(이름 차례라 앞자리는 고정하지 않는다)
   const real = cli();
   assert.equal(real.status, 0, real.out);
-  assert.match(real.out, /Sentry JavaScript SDK 10\.57\.0 이상: @sentry\/core@/);
+  assert.match(real.out, /Sentry JavaScript SDK 10\.57\.0 이상: (?:.*, )?@sentry\/core@\d/);
+  assert.match(real.out, /Sentry JavaScript SDK 10\.57\.0 이상: (?:.*, )?@sentry\/browser@\d/);
 });
 
 test('V-T39 ③ 판은 숫자 마디로 견주고 CI tools-check가 이 검사를 돌린다', () => {
