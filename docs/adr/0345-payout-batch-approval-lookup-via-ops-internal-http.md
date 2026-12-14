@@ -1,6 +1,6 @@
 # ADR-0345: 지급 묶음 승인 ID는 ops-svc 내부 HTTP로 대조한다(2026-11-22)
 
-- **상태**: 채택(2026-11-22, 추천 적용, BUILD_ORDER BAT-625 계획). W12-mesh 리뷰 RV-01(보안 높음)을 닫는다.
+- **상태**: 채택(2026-11-22, 추천 적용, BUILD_ORDER BAT-625 계획). W12-mesh 리뷰 RV-01(보안 높음)을 닫는다. **2026-12-14 고침(ADR-0465)**: 결정 1의 응답이 읽는 표는 `payout_approval`이 아니라 공용 승인 표와 `payout_batch_approval`이다. 응답의 칸과 값은 그대로다.
 - **관련**: [ADR-0285](0285-mesh-port-allow-source-generated-policies.md) 결정 9(REST 포트의 내부 HTTP 부르는 쪽), [ADR-0047](0047-settlement-payout-via-pg-agency.md), [ADR-0123](0123-sale-review-suspended-takedown-resume-or-cancel.md), [ADR-0320](0320-promoter-contract-terms-approval-and-freeze.md), POL-038, docs/features/settlement.md §5.1·§6·§13, docs/security/asvs/settlement.md V2·V8·V16
 - **관련 ID**: FR-062, J-T31, R-T23 ②
 
@@ -49,7 +49,7 @@
 ## 되돌릴 조건
 
 - ops-svc와 payment-svc 사이 호출이 늘어 지연·가용성 문제가 되면, 승인 기록 대조를 gRPC로 옮기거나 ops-svc가 승인 결과를 밀어 주는 새 ADR을 본다.
-- `payout_approval`을 공통 승인 표로 합치면(GAT-290) 이 내부 경로의 응답 모양을 `approval_request`·`approval_vote` 기준으로 바꾸고 이 ADR을 고친다.
+- `payout_approval`을 공통 승인 표로 합치면(GAT-290) 이 내부 경로의 응답 모양을 `approval_request`·`approval_vote` 기준으로 바꾸고 이 ADR을 고친다. (2026-12-14: 합쳤지만 응답 모양은 바꾸지 않았다. 처음부터 `kind`·`targetRef`·`approvals`로 공용 표의 뜻을 따랐고, 바꾸면 payment-svc와 함께 배포해야 한다, ADR-0465 결정 7.)
 - 메시 L7 경로 정책(ADR-0285 대안 2)을 넣으면 이 내부 경로를 경로 허용 목록에 함께 적는다.
 
 ## 확인
