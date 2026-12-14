@@ -10,6 +10,7 @@ import type { Database } from '@peaket/platform';
 import { appendAuditIn, type AuditRecord } from '../../../audit/audit.js';
 import type { PayoutApprovalStore } from '../../domain/ports.js';
 import type { PayoutApprovalRecord } from '../../domain/payout-approval.js';
+import { DrizzleExpiryLedger } from './drizzle-expiry-ledger.js';
 
 /** 공용 승인 표와 지급 고유 값 표를 approval_id로 이은 한 행(pg의 snake_case) */
 interface Row {
@@ -70,7 +71,11 @@ const SELECT = sql`
     join payout_batch_approval d on d.approval_id = r.id`;
 
 export class DrizzlePayoutApprovalStore implements PayoutApprovalStore {
-  constructor(private readonly db: Database) {}
+  readonly expiry: DrizzleExpiryLedger;
+
+  constructor(private readonly db: Database) {
+    this.expiry = new DrizzleExpiryLedger(db);
+  }
 
   async insert(r: PayoutApprovalRecord, audit?: AuditRecord) {
     await this.db.transaction(async (tx) => {
@@ -185,5 +190,22 @@ export class DrizzlePayoutApprovalStore implements PayoutApprovalStore {
     return rows
       .map(toRecord)
       .filter((r) => !filter.awaitingApprover || ((r.status === 'PENDING_APPROVAL' || r.status === 'FAILED') && r.requesterId !== filter.awaitingApprover));
+  }
+
+  async listByBatch(batchId: string) {
+    // 자식 표의 batch_id로 찾는다(payout_batch_approval_batch_idx). target_ref가 같은 다른 종류의 승인은 자식 행이 없어 빠진다
+    const rows = (
+      await this.db.db.execute(sql`${SELECT} where r.kind = 'PAYOUT_BATCH' and d.batch_id = ${batchId}::uuid order by r.created_at desc, r.id desc`)
+    ).rows as unknown as Row[];
+    return rows.map(toRecord);
+  }
+
+  async wasReleased(batchId: string) {
+    const rows = (
+      await this.db.db.execute(sql`
+        select 1 from payout_batch_approval d join approval_request r on r.id = d.approval_id
+         where d.batch_id = ${batchId}::uuid and r.kind = 'PAYOUT_BATCH' and r.status = 'REJECTED' limit 1`)
+    ).rows;
+    return rows.length > 0;
   }
 }

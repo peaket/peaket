@@ -4,7 +4,7 @@
 // N-1 호환·되돌리기용 그림자라 새 코드의 Drizzle 표로 두지 않는다(쓰기는 drizzle-store의 raw SQL).
 // 정본: docs/data.md payout_batch_approval, docs/features/settlement.md §5.1·§10, ops 마이그레이션 0061.
 import { sql } from 'drizzle-orm';
-import { check, date, index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -32,5 +32,41 @@ export const payoutBatchApproval = pgTable(
     check('payout_batch_approval_statement_count_check', sql`${t.statementCount} >= 0`),
     check('payout_batch_approval_payee_digest_check', sql`${t.payeeDigest} is null or ${t.payeeDigest} ~ '^[0-9a-f]{64}$'`),
     index('payout_batch_approval_batch_idx').on(t.batchId),
+  ],
+);
+
+/** 지급 만료 시도 원장(0065, docs/data.md payout_expiry_attempt, ADR-0452). 묶음마다 한 행이고 시각은 모두 앱 시계 값이다 */
+export const payoutExpiryAttempt = pgTable(
+  'payout_expiry_attempt',
+  {
+    /** payment payout_batch.id */
+    batchId: uuid('batch_id').primaryKey(),
+    /** 승인 업무가 있으면 그 ID. 나중에 생기면 채운다(외래키 없음) */
+    approvalId: uuid('approval_id'),
+    pg: text('pg', { enum: ['TOSS', 'PORTONE'] }).notNull(),
+    payoutDate: date('payout_date', { mode: 'string' }).notNull(),
+    status: text('status', { enum: ['REQUESTED', 'CONFIRMED', 'REFUSED'] }).notNull(),
+    attempts: integer('attempts').notNull(),
+    requestedAt: at('requested_at').notNull(),
+    lastAttemptAt: at('last_attempt_at').notNull(),
+    /** 실패 이름만 둔다. 오류 원문은 넣지 않는다 */
+    lastError: text('last_error', { enum: ['NO_RESPONSE', 'UNAVAILABLE', 'REJECTED', 'BAD_REPLY', 'NOTIFY_FAILED', 'ALERT_FAILED'] }),
+    confirmedAt: at('confirmed_at'),
+    postponedPayoutDate: date('postponed_payout_date', { mode: 'string' }),
+    promoterIds: jsonb('promoter_ids').$type<string[]>(),
+    notifyRequired: boolean('notify_required').notNull().default(false),
+    notifyClaimedUntil: at('notify_claimed_until'),
+    deliveredPromoterIds: jsonb('delivered_promoter_ids').$type<string[]>().notNull().default([]),
+    alertedAt: at('alerted_at'),
+    notifiedAt: at('notified_at'),
+  },
+  (t) => [
+    check('payout_expiry_attempt_pg_check', sql`${t.pg} in ('TOSS', 'PORTONE')`),
+    check('payout_expiry_attempt_status_check', sql`${t.status} in ('REQUESTED', 'CONFIRMED', 'REFUSED')`),
+    check('payout_expiry_attempt_attempts_check', sql`${t.attempts} >= 1`),
+    check('payout_expiry_attempt_last_error_check', sql`${t.lastError} is null or ${t.lastError} in ('NO_RESPONSE', 'UNAVAILABLE', 'REJECTED', 'BAD_REPLY', 'NOTIFY_FAILED', 'ALERT_FAILED')`),
+    check('payout_expiry_attempt_confirmed_check', sql`${t.status} <> 'CONFIRMED' or (${t.confirmedAt} is not null and ${t.postponedPayoutDate} is not null and ${t.promoterIds} is not null)`),
+    check('payout_expiry_attempt_lists_check', sql`jsonb_typeof(${t.deliveredPromoterIds}) = 'array' and (${t.promoterIds} is null or jsonb_typeof(${t.promoterIds}) = 'array')`),
+    check('payout_expiry_attempt_notified_check', sql`${t.notifiedAt} is null or (${t.status} = 'CONFIRMED' and ${t.notifyRequired} and ${t.alertedAt} is not null)`),
   ],
 );

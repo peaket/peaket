@@ -2,9 +2,11 @@
 import type { AuditChain, AuditRecord } from '../../audit/audit.js';
 import type { PayoutApprovalStore } from '../domain/ports.js';
 import { PayoutApprovalProblem, type PayoutApprovalRecord } from '../domain/payout-approval.js';
+import { MemoryExpiryLedger } from './memory-expiry-ledger.js';
 
 export class MemoryPayoutApprovalStore implements PayoutApprovalStore {
   readonly rows = new Map<string, PayoutApprovalRecord>();
+  readonly expiry = new MemoryExpiryLedger();
 
   constructor(private readonly audit?: AuditChain) {}
 
@@ -32,5 +34,11 @@ export class MemoryPayoutApprovalStore implements PayoutApprovalStore {
       .filter((r) => !filter.awaitingApprover || ((r.status === 'PENDING_APPROVAL' || r.status === 'FAILED') && r.requesterId !== filter.awaitingApprover))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .slice(0, filter.limit);
+  }
+  async listByBatch(batchId: string) {
+    return [...this.rows.values()].filter((r) => r.batchId === batchId);
+  }
+  async wasReleased(batchId: string) {
+    return [...this.rows.values()].some((r) => r.batchId === batchId && r.status === 'REJECTED');
   }
 }
