@@ -1,0 +1,42 @@
+# HELP cadvisor_version_info A metric with a constant '1' value labeled by kernel version, OS version, docker version, cadvisor version & cadvisor revision.
+# TYPE cadvisor_version_info gauge
+cadvisor_version_info{cadvisorRevision="",cadvisorVersion="",dockerVersion="",kernelVersion="6.6.87.2-microsoft-standard-WSL2",osVersion="Debian GNU/Linux 12 (bookworm)"} 1
+# HELP container_cpu_cfs_periods_total Number of elapsed enforcement period intervals.
+# TYPE container_cpu_cfs_periods_total counter
+container_cpu_cfs_periods_total{container="bundle",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-aaaaa/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-aaaaa-bundle",namespace="v1",pod="bundle-6d9c7b5f4-aaaaa"} 4000 1797000000000
+container_cpu_cfs_periods_total{container="",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-aaaaa/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-aaaaa"} 4000 1797000000000
+container_cpu_cfs_periods_total{container="bundle",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-bbbbb/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-bbbbb-bundle",namespace="v1",pod="bundle-6d9c7b5f4-bbbbb"} 4000 1797000000000
+container_cpu_cfs_periods_total{container="",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-bbbbb/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-bbbbb"} 4000 1797000000000
+container_cpu_cfs_periods_total{container="bundle",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-ccccc/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-ccccc-bundle",namespace="v1",pod="bundle-6d9c7b5f4-ccccc"} 9000 1797000000000
+container_cpu_cfs_periods_total{container="",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-ccccc/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-ccccc"} 9000 1797000000000
+# HELP container_cpu_cfs_throttled_periods_total Number of throttled period intervals.
+# TYPE container_cpu_cfs_throttled_periods_total counter
+container_cpu_cfs_throttled_periods_total{container="bundle",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-aaaaa/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-aaaaa-bundle",namespace="v1",pod="bundle-6d9c7b5f4-aaaaa"} 100 1797000000000
+container_cpu_cfs_throttled_periods_total{container="",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-aaaaa/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-aaaaa"} 100 1797000000000
+container_cpu_cfs_throttled_periods_total{container="bundle",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-bbbbb/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-bbbbb-bundle",namespace="v1",pod="bundle-6d9c7b5f4-bbbbb"} 50 1797000000000
+container_cpu_cfs_throttled_periods_total{container="",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-bbbbb/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-bbbbb"} 50 1797000000000
+container_cpu_cfs_throttled_periods_total{container="bundle",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-ccccc/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-ccccc-bundle",namespace="v1",pod="bundle-6d9c7b5f4-ccccc"} 900 1797000000000
+container_cpu_cfs_throttled_periods_total{container="",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-ccccc/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-ccccc"} 900 1797000000000
+# HELP container_cpu_cfs_throttled_seconds_total Total time duration the container has been throttled.
+# TYPE container_cpu_cfs_throttled_seconds_total counter
+container_cpu_cfs_throttled_seconds_total{container="bundle",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-aaaaa/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-aaaaa-bundle",namespace="v1",pod="bundle-6d9c7b5f4-aaaaa"} 3.25 1797000000000
+container_cpu_cfs_throttled_seconds_total{container="",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-aaaaa/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-aaaaa"} 3.25 1797000000000
+container_cpu_cfs_throttled_seconds_total{container="bundle",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-bbbbb/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-bbbbb-bundle",namespace="v1",pod="bundle-6d9c7b5f4-bbbbb"} 1.5 1797000000000
+container_cpu_cfs_throttled_seconds_total{container="",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-bbbbb/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-bbbbb"} 1.5 1797000000000
+container_cpu_cfs_throttled_seconds_total{container="bundle",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-ccccc/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-ccccc-bundle",namespace="v1",pod="bundle-6d9c7b5f4-ccccc"} 80 1797000000000
+container_cpu_cfs_throttled_seconds_total{container="",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-ccccc/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-ccccc"} 80 1797000000000
+# HELP container_cpu_usage_seconds_total Cumulative cpu time consumed in seconds.
+# TYPE container_cpu_usage_seconds_total counter
+container_cpu_usage_seconds_total{container="",cpu="total",id="/",image="",name="",namespace="",pod=""} 99123.4 1797000000000
+container_cpu_usage_seconds_total{container="bundle",cpu="total",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-aaaaa/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-aaaaa-bundle",namespace="v1",pod="bundle-6d9c7b5f4-aaaaa"} 120.5 1797000000000
+container_cpu_usage_seconds_total{container="proxy",cpu="total",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-aaaaa/proxy",image="docker.io/peaket/proxy:local",name="bundle-6d9c7b5f4-aaaaa-proxy",namespace="v1",pod="bundle-6d9c7b5f4-aaaaa"} 10.25 1797000000000
+container_cpu_usage_seconds_total{container="",cpu="total",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-aaaaa/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-aaaaa"} 130.8 1797000000000
+container_cpu_usage_seconds_total{container="bundle",cpu="total",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-bbbbb/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-bbbbb-bundle",namespace="v1",pod="bundle-6d9c7b5f4-bbbbb"} 1.2005e+02 1797000000000
+container_cpu_usage_seconds_total{container="",cpu="total",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-bbbbb/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-bbbbb"} 120.05 1797000000000
+container_cpu_usage_seconds_total{container="bundle",cpu="total",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-ccccc/bundle",image="docker.io/peaket/bundle:local",name="bundle-6d9c7b5f4-ccccc-bundle",namespace="v1",pod="bundle-6d9c7b5f4-ccccc"} 300 1797000000000
+container_cpu_usage_seconds_total{container="",cpu="total",id="/kubelet.slice/kubelet-kubepods.slice/bundle-6d9c7b5f4-ccccc/",image="",name="",namespace="v1",pod="bundle-6d9c7b5f4-ccccc"} 300 1797000000000
+container_cpu_usage_seconds_total{container="postgres",cpu="total",id="/kubelet.slice/kubelet-kubepods.slice/postgres-0/postgres",image="docker.io/peaket/postgres:local",name="postgres-0-postgres",namespace="v1",pod="postgres-0"} 500.5 1797000000000
+container_cpu_usage_seconds_total{container="",cpu="total",id="/kubelet.slice/kubelet-kubepods.slice/postgres-0/",image="",name="",namespace="v1",pod="postgres-0"} 500.5 1797000000000
+# HELP container_memory_usage_bytes Current memory usage in bytes, including all memory regardless of when it was accessed
+# TYPE container_memory_usage_bytes gauge
+container_memory_usage_bytes{container="bundle",id="/x",image="docker.io/peaket/bundle:local",name="m",namespace="v1",pod="bundle-6d9c7b5f4-aaaaa"} 7.34003200e+08 1797000000000
