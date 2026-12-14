@@ -424,6 +424,12 @@ export function policiesFor(values, env) {
           expression: "variables.allContainers.all(c, !has(c.env) || !c.env.exists(e, e.name == 'PEAKET_KAFKA_AUTH' && has(e.value) && e.value == 'plaintext'))",
           message: '평문 Kafka 값 PEAKET_KAFKA_AUTH=plaintext는 local·ci·demo에서만 쓴다(ADR-0425). 스테이징·운영은 msk-iam으로 붙는다',
         },
+        // 순수 선착순 시험 값은 이름이 있기만 해도 막는다(ADR-0459 결정 8). 값을 보지 않으므로 valueFrom도 걸린다.
+        // envFrom으로 넣은 값은 정책이 보지 못한다. 그 길은 서비스의 시작 거절이 막는다
+        {
+          expression: "variables.allContainers.all(c, !has(c.env) || !c.env.exists(e, e.name == 'PEAKET_TEST_PLAIN_FIFO'))",
+          message: '순수 선착순 시험 값 PEAKET_TEST_PLAIN_FIFO는 local·ci의 비교 측정에서만 쓴다(ADR-0459). 빈 글자나 0이어도 지운다',
+        },
         {
           expression: 'variables.nodeContainers.size() == variables.nodeContainersWithFlag.size()',
           message: 'Node 컨테이너는 command/args 또는 NODE_OPTIONS에 --disable-sigusr1이 있어야 한다(D-T18 ②)',

@@ -203,6 +203,7 @@ spec:
     Node는 옵션 이름의 '_'를 '-'로 읽으므로 밑줄 꼴(--inspect_brk·--no_report_exclude_env 등)도 같이 막는다(보안 다시 보기 SR-01).
     local·ci 밖(staging·prod·demo)은 증거 버킷 diagnose.bucket이 있어야 하고, 흉내 S3 주소 diagnose.s3Endpoint는 local·ci에서만 받는다(리뷰 SEC-06·SEC-01).
     local·ci 밖에서는 SDK가 읽는 주소 바꾸기 값(AWS_ENDPOINT_URL·AWS_ENDPOINT_URL_<서비스>)과 공유 설정 파일(AWS_CONFIG_FILE)을 env·컨테이너 env에 두지 못한다(SR-02).
+    순수 선착순 시험 값(PEAKET_TEST_PLAIN_FIFO)도 값과 상관없이 두지 못한다(ADR-0459 결정 8. 서비스도 시작을 거절한다).
     주석은 Downward API 파일로, 메모리 한도는 resourceFieldRef로 받는다.
     인자: dict "root" 차트 "resources" 컨테이너 자원 "extra" 덧붙일 NODE_OPTIONS "containerEnv" 컨테이너 env "where" 값 이름 */}}
 {{- define "peaket.diagnoseEnv" -}}
@@ -220,6 +221,9 @@ spec:
 {{- range $k, $v := $vars -}}
 {{- if or (hasPrefix "AWS_ENDPOINT_URL" $k) (eq $k "AWS_CONFIG_FILE") -}}
 {{- fail (printf "%s.%s는 PEAKET_ENV local·ci에서만 쓴다(%s, AWS 요청 주소를 바꾼다. 증거·키 요청은 정한 주소로만 보낸다)" $source $k $env) -}}
+{{- end -}}
+{{- if eq $k "PEAKET_TEST_PLAIN_FIFO" -}}
+{{- fail (printf "%s.%s는 PEAKET_ENV local·ci에서만 쓴다(%s, 비교 측정의 순수 선착순 기준선이고 운영 구성이 아니다, ADR-0459)" $source $k $env) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
