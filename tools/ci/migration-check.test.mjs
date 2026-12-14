@@ -159,6 +159,84 @@ test('D-T8 NOT NULL DEFAULT 추가와 NOT VALID 제약은 통과한다', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
+// 되돌리기 하한(docs/devops.md §7.1 5·§7.2 '되돌리기 하한'·§7.3, ADR-0467 결정 3·4). 실행기 쪽 규칙은 packages/platform/test/migrations.test.ts의 D-T55 ④다.
+const FLOOR = '-- peaket:rollback-floor';
+
+test('D-T55 ④ 하한 없는 지우기는 막고 함수 본문의 DROP TABLE은 막지 않는다', () => {
+  const file = 'services/core-svc/migrations/0001_change.sql';
+  const n1 = (sql) => run(['n1', '--root', migrationRoot({ '0000_base.sql': 'CREATE TABLE a (id int);', '0001_change.sql': sql }), '--files', file]);
+  const body = (tag, sql) => `CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS ${tag}\nBEGIN\n  ${sql}\nEND\n${tag};`;
+  for (const sql of [
+    'DROP TABLE a;',
+    'DROP VIEW IF EXISTS v;',
+    'drop materialized\n  view mv;',
+    'DROP FUNCTION f(int);',
+    'ALTER TABLE a RENAME TO a_old;',
+    // 본문을 빼다가 본문과 본문 사이의 문장까지 빼면 안 된다
+    `${body('$$', 'PERFORM 1;')}\nDROP TABLE a;\n${body('$$', 'PERFORM 2;')}`,
+    `${body('$fn$', 'PERFORM 1;')}\nALTER TABLE a RENAME TO b;\n${body('$fn$', 'PERFORM 2;')}`,
+  ]) {
+    const blocked = n1(sql);
+    assert.equal(blocked.status, 1, `하한이 없는데 막지 않았다: ${sql}`);
+    assert.ok(blocked.stderr.includes(file), `어느 파일인지 적지 않았다: ${blocked.stderr}`);
+    for (const floor of ['0000_base.sql', '0001_change.sql']) {
+      const allowed = n1(`-- 옛 것을 지운다\n${FLOOR} ${floor}\n${sql}`);
+      assert.equal(allowed.status, 0, `하한 ${floor}을 적었는데 막았다: ${sql}\n${allowed.stderr}`);
+    }
+    // 주석에 이름만 적은 것은 하한이 아니다
+    assert.equal(n1(`-- 하한은 0000_base.sql이다\n${sql}`).status, 1, sql);
+  }
+  for (const sql of [
+    '-- DROP TABLE a; 는 다음 출시에서 한다\nALTER TABLE a ADD COLUMN n int; -- RENAME TO b 하지 않음',
+    body('$$', "EXECUTE format('DROP TABLE %I', 'a');"),
+    body('$fn$', 'DROP TABLE a;'),
+    'CREATE TABLE b (id int);',
+  ]) {
+    const result = n1(sql);
+    assert.equal(result.status, 0, `${sql}\n${result.stderr}`);
+  }
+  // 기존 네 규칙은 하한이 있어도 그대로 막는다
+  const column = n1(`${FLOOR} 0000_base.sql\nALTER TABLE a DROP COLUMN id;`);
+  assert.equal(column.status, 1);
+  assert.match(column.stderr, /DROP COLUMN/);
+
+  // 실제 파티션 함수 파일 여섯은 본문 안에서만 표를 지운다
+  const real = ['core-svc/migrations/0082', 'identity-svc/migrations/0045', 'ops-svc/migrations/0068', 'payment-svc/migrations/0043', 'purchase-svc/migrations/0050', 'ticket-svc/migrations/0026'].map(
+    (path) => `services/${path}_partition_maintenance_functions.sql`,
+  );
+  for (const path of real) assert.match(readFileSync(join(REPO, path), 'utf8'), /DROP TABLE/, `${path}: 이 시험이 볼 본문이 있다`);
+  const ok = run(['n1', '--files', real.join(',')]);
+  assert.equal(ok.status, 0, ok.stderr);
+});
+
+test('D-T55 ④ 하한 표시의 값과 자리가 틀리면 check가 막는다', () => {
+  const check = (sql) =>
+    run(['check', '--root', migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);', '0001_b.sql': 'CREATE TABLE b (id int);', '0002_drop.sql': sql, '0003_c.sql': 'CREATE TABLE c (id int);' })]);
+  const drop = 'DROP TABLE a;';
+  for (const [what, sql] of [
+    ['값이 없음', `${FLOOR}\n${drop}`],
+    ['폴더에 없는 이름', `${FLOOR} 0001_other.sql\n${drop}`],
+    ['자기보다 뒤 이름', `${FLOOR} 0003_c.sql\n${drop}`],
+    ['두 줄', `${FLOOR} 0000_a.sql\n${FLOOR} 0001_b.sql\n${drop}`],
+    ['SQL 아래의 표시', `${drop}\n${FLOOR} 0001_b.sql\n`],
+    ['트랜잭션 밖 파일의 표시', `-- peaket:no-transaction\n${FLOOR} 0001_b.sql\nDROP INDEX CONCURRENTLY a_idx;`],
+  ]) {
+    const result = check(sql);
+    assert.equal(result.status, 1, `${what}: 막지 않았다`);
+    assert.ok(result.stderr.includes('services/core-svc/migrations/0002_drop.sql'), `${what}: ${result.stderr}`);
+  }
+  for (const [what, sql] of [
+    ['첫 줄', `${FLOOR} 0001_b.sql\n${drop}`],
+    ['둘째 줄', `-- 옛 표를 지운다\n${FLOOR} 0001_b.sql\n${drop}`],
+    ['빈 줄 뒤', `-- 옛 표를 지운다\n\n${FLOOR} 0000_a.sql\n${drop}`],
+    ['자기 이름', `${FLOOR} 0002_drop.sql\n${drop}`],
+    ['표시 없음', 'CREATE TABLE d (id int);'],
+  ]) {
+    const result = check(sql);
+    assert.equal(result.status, 0, `${what}: ${result.stderr}`);
+  }
+});
+
 test('Squawk는 --files로 받은 파일만 부르고 위반이면 막는다', () => {
   const root = migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);' });
   const log = join(root, 'squawk-args.txt');
