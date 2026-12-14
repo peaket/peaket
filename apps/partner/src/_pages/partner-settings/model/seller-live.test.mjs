@@ -152,6 +152,11 @@ test('J-T45 ⑦ LCH-170 모르는 범주는 OTHER의 글이고 범주가 없으�
   for (const value of [...CODES, null, 'NEW_CATEGORY']) assert.doesNotMatch(model.sellerRejectionText(value), /[A-Z]{3,}_|NEW_|OTHER/);
 });
 
+test('J-T45 ⑦ LCH-170 다시 요청 안내는 고치면 풀리는 범주와 옛 반려에만 붙는다', () => {
+  for (const category of ['EVIDENCE_MISSING', 'EVIDENCE_MISMATCH', 'REGISTRY_MISMATCH', null]) assert.equal(model.sellerRejectionRetryable(category), true, String(category));
+  for (const category of ['DIFFERENT_BUSINESS', 'OTHER', 'NEW_CATEGORY', '', 'toString', '__proto__']) assert.equal(model.sellerRejectionRetryable(category), false, category);
+});
+
 test('J-T45 ⑦ LCH-170 반려는 배지·결정 시각·항목·범주의 글이고 승인은 반영 시각과 항목이다(KST)', () => {
   assert.deepEqual(model.lastDecisionView(withDecision(outcome())), {
     kind: 'rejected',

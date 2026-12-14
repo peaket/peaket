@@ -196,9 +196,35 @@ test('J-T45 ⑦ LCH-170 반려는 배지와 danger 배너로 결정 시각·항�
 test('J-T45 ⑦ LCH-170 범주가 없는 옛 반려와 모르는 범주도 글로 보이고 코드 이름은 보이지 않는다', async () => {
   const old = await render({ mode: 'ready', isMember: false, profile: profile({ lastDecision: rejected({ reasonCategory: null }) }) });
   assert.ok(old.includes('사유 범주가 남아 있지 않습니다. 파트너 지원에 문의해 주세요'));
+  // 옛 반려는 풀 수 있는 까닭이었는지 모르므로 다시 요청 안내를 지금처럼 붙인다(settlement §6)
+  for (const text of [WIDE_GUIDE, NARROW_GUIDE]) assert.ok(bannerOf(old).includes(text), text);
+  const oldMember = await render({ mode: 'ready', isMember: true, profile: profile({ lastDecision: rejected({ reasonCategory: null }) }) });
+  assert.ok(bannerOf(oldMember).includes(MEMBER_GUIDE));
   const unknown = await render({ mode: 'ready', isMember: false, profile: profile({ lastDecision: rejected({ reasonCategory: 'NEW_CATEGORY' }) }) });
   assert.ok(unknown.includes('요청한 내용으로 바꿀 수 없습니다. 파트너 지원에 문의해 주세요'));
   assert.doesNotMatch(unknown, /NEW_CATEGORY/);
+});
+
+test('J-T45 ⑦ LCH-170 고쳐도 풀리지 않는 반려는 파트너 지원 문의만 안내하고 [변경 요청]은 막지 않는다', async () => {
+  const noRetry = {
+    DIFFERENT_BUSINESS: '사업자가 바뀌는 변경은 이 요청으로 할 수 없습니다. 파트너 지원에 문의해 주세요',
+    OTHER: '요청한 내용으로 바꿀 수 없습니다. 파트너 지원에 문의해 주세요',
+    NEW_CATEGORY: '요청한 내용으로 바꿀 수 없습니다. 파트너 지원에 문의해 주세요',
+  };
+  for (const [reasonCategory, text] of Object.entries(noRetry)) {
+    for (const isMember of [false, true]) {
+      const who = `${reasonCategory} ${isMember ? '실무자' : '관리자'}`;
+      const html = await render({ mode: 'ready', isMember, profile: profile({ lastDecision: rejected({ reasonCategory }) }) });
+      const inner = bannerOf(html);
+      assert.ok(inner.includes(text), who);
+      assert.ok(inner.includes('지금 정보는 바뀌지 않았습니다.'), who);
+      for (const guide of [WIDE_GUIDE, NARROW_GUIDE, MEMBER_GUIDE]) assert.ok(!html.includes(guide), `${who}: ${guide}`);
+      if (isMember) continue;
+      const buttons = html.match(/<button[^>]*>변경 요청<\/button>/g) ?? [];
+      assert.equal(buttons.length, 1, who);
+      assert.doesNotMatch(buttons[0], /aria-disabled|\sdisabled/, who);
+    }
+  }
 });
 
 test('J-T45 ⑦ LCH-170 승인은 배지 없이 마지막 확인 아래 반영 시각 한 줄이고 관리자와 실무자가 같다', async () => {
