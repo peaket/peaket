@@ -31,7 +31,7 @@ beforeAll(async () => {
     if (Date.now() > end) throw new Error('moto가 뜨지 않았다');
     await new Promise((r) => setTimeout(r, 100));
   }
-  expect((await fetch(`${endpoint}/${BUCKET}`, { method: 'PUT', headers: { authorization: AUTH } })).status).toBe(200);
+  expect((await fetch(`${endpoint}/${BUCKET}`, { method: 'PUT' })).status).toBe(200);
 }, 180_000);
 afterAll(() => {
   store?.close();

@@ -46,8 +46,10 @@ const file = (o: Partial<PublicObjectPut> = {}): PublicObjectPut => ({ key: KEY,
 
 const open: (() => void | Promise<void>)[] = [];
 beforeEach(() => {
-  vi.stubEnv('AWS_ACCESS_KEY_ID', 'test');
-  vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'test');
+  // 알아볼 수 있는 시험 자격 증명(진짜 열쇠 꼴이 아니다). 오류에 새면 이 글로 찾는다
+  vi.stubEnv('AWS_ACCESS_KEY_ID', 'hot012-mark-key-id');
+  vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'hot012-mark-secret');
+  vi.stubEnv('AWS_SESSION_TOKEN', 'hot012-mark-session');
 });
 afterEach(async () => {
   while (open.length) await open.pop()!();
@@ -103,8 +105,8 @@ describe('대기열 공개 파일 쓰기', () => {
     expect(e).toBeInstanceOf(api().PublicObjectStoreError);
     expect(e.reason).toBe('timeout');
     expect(ms).toBeGreaterThan(deadlineMs - 20);
-    // 시도마다 마감을 새로 세면 두 배가 넘는다
-    expect(ms).toBeLessThan(deadlineMs * 2);
+    // 위쪽은 바쁜 기계를 위해 넉넉하다. 시도마다 마감을 새로 세는 것은 요청 수가 잡는다
+    expect(ms).toBeLessThan(deadlineMs + 2_000);
     expect(s3.puts).toHaveLength(1);
   });
 
@@ -114,7 +116,9 @@ describe('대기열 공개 파일 쓰기', () => {
     const from = performance.now();
     const e = await failure(store.put(file()));
     expect(e.reason).toBe('timeout');
-    expect(performance.now() - from).toBeLessThan(800);
+    expect(performance.now() - from).toBeLessThan(2_400);
+    // 시도마다 마감을 새로 세면 셋째 시도까지 나간다
+    expect(s3.puts.length).toBeLessThanOrEqual(2);
   });
 
   test('[ASVS v5.0.0-16.5.2] Q-T72 ② 소켓이 모자라 줄을 선 PUT도 마감에 끝나고 보내지 않는다', async () => {
@@ -123,7 +127,8 @@ describe('대기열 공개 파일 쓰기', () => {
     const from = performance.now();
     const [a, b] = await Promise.all([failure(store.put(file())), failure(store.put(file()))]);
     expect([a.reason, b.reason]).toEqual(['timeout', 'timeout']);
-    expect(performance.now() - from).toBeLessThan(800);
+    expect(performance.now() - from).toBeLessThan(2_400);
+    // 소켓을 잡은 때부터 세면 앞 PUT이 끝난 뒤 둘째가 나간다
     expect(s3.puts).toHaveLength(1);
   });
 
@@ -158,7 +163,7 @@ describe('대기열 공개 파일 쓰기', () => {
     expect(s3.puts).toHaveLength(1);
   });
 
-  test('[ASVS v5.0.0-16.5.2] Q-T72 ② 던진 오류(원인까지)에 AWS 오류 글이 없다', async () => {
+  test('[ASVS v5.0.0-16.5.2] Q-T72 ② 던진 오류(원인까지)에 AWS 오류 글·자격 증명·서명 머리가 없다', async () => {
     const { s3, store } = await stage({ maxAttempts: 1 });
     const MARK = 'SECRET-MARK-7f3a';
     for (const [status, code] of [
@@ -168,8 +173,7 @@ describe('대기열 공개 파일 쓰기', () => {
     ] as const) {
       s3.answer = () => ({ status, code, message: `${MARK} arn:aws:iam::123456789012:role/x` });
       const text = inspect(await failure(store.put(file())), { depth: 12 });
-      expect(text).not.toContain(MARK);
-      expect(text).not.toContain('arn:aws:iam');
+      for (const leak of [MARK, 'arn:aws:iam', 'hot012-mark', 'Signature=', 'AWS4-']) expect(text).not.toContain(leak);
     }
   });
 

@@ -1,7 +1,7 @@
 // 함수가 강제하는 입력 규칙과 한도(docs/features/queue-admission.md Q-T71 ④, ADR-0456 결정 2·3).
 // 한도는 정본의 글자다 [가정]: 만료 400일, 판 증가 폭 10,000, 첫 판 1,000,000, 명령 6의 진입 Degraded 상한 24시간.
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { DAY, flag, HOUR, NOW, type World, world } from './harness.js';
+import { DAY, flag, HOUR, NOW, stubCredentials, type World, world } from './harness.js';
 
 const KEY = 'sale:evt_1-a';
 const MODE = 'mode:entry';
@@ -9,8 +9,7 @@ const WRITTEN = { schema: 1, result: 'WRITTEN' };
 const rejected = (reason: string) => ({ schema: 1, result: 'REJECTED', reason });
 
 beforeAll(() => {
-  vi.stubEnv('AWS_ACCESS_KEY_ID', 'test');
-  vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'test');
+  stubCredentials();
   return () => void vi.unstubAllEnvs();
 });
 
@@ -128,6 +127,11 @@ describe('만료와 판 증가 폭(Q-T71 ④)', () => {
     ['JSON 아님', 'not json'],
     ['칸이 모자람', '{"soldOut":true}'],
     ['판이 글자', '{"soldOut":true,"version":"9","expireAtMs":1}'],
+    ['null', 'null'],
+    ['배열', '[]'],
+    ['숫자', '7'],
+    ['판이 소수', '{"soldOut":true,"version":1.5,"expireAtMs":1}'],
+    ['판이 안전한 정수 밖', '{"soldOut":true,"version":1e300,"expireAtMs":1}'],
   ])('[ASVS v5.0.0-13.3.2] Q-T71 ④ 저장된 값이 없거나 읽을 수 없으면 1,000,000까지 받고 1,000,001은 거절한다: %s', async (_name, cur) => {
     const w = await make();
     if (cur !== null) w.kvs.set(KEY, cur);
@@ -148,6 +152,20 @@ describe('mode 함수의 값(Q-T71 ④)', () => {
     const off = { on: false, expireAtMs: NOW + HOUR };
     expect(await w.put(MODE, off)).toEqual(WRITTEN);
     expect(w.kvs.json(MODE)).toEqual(off);
+  });
+
+  // ops-svc는 되돌릴 때 만료를 지금으로 보낸다(control-tower 명령 6). 함수에 닿을 때는 이미 지난 시각이다. 만료 제한은 켤 때만이다(ADR-0456 결정 3)
+  test.each([
+    ['지금', 0],
+    ['지금 − 1ms', -1],
+    ['1분 전', -60_000],
+  ])('Q-T71 ④ 끔은 만료가 지났어도 받아, 살아 있는 켬을 끈다: 만료 %s', async (_name, at) => {
+    const w = await make('mode');
+    w.kvs.set(MODE, { on: true, expireAtMs: NOW + HOUR });
+    const off = { on: false, expireAtMs: NOW + at };
+    expect(await w.put(MODE, off)).toEqual(WRITTEN);
+    expect(w.kvs.json(MODE)).toEqual(off);
+    expect(w.kvs.count('put')).toBe(1);
   });
 
   test.each<[string, unknown]>([

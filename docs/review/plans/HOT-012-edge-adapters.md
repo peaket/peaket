@@ -211,29 +211,53 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 
   | 명령(작업 공간 폴더에서 `vitest run …`, 뿌리에서 `node --test …`) | 실패/전체 | 까닭 |
   | --- | --- | --- |
-  | edge-flag-writer 전체 | 139/139 | `src/handler.ts`가 없다(Q-T71 ②③④⑤⑥⑦⑨) |
+  | edge-flag-writer 전체 | 153/153 | `src/handler.ts`·`src/lambda.ts`가 없다(Q-T71 ②③④⑤⑥⑦⑨) |
   | queue-svc `test/edge-writer.test.ts` | 61/61 | `sale/index.ts`가 `edgeSaleFlagsFromEnv`를 내놓지 않는다(①②⑥⑨⑩) |
   | queue-svc `test/edge-writer-config.test.ts` | 24/24 | 21개는 같은 까닭. 시작 함수 셋은 환경 값을 보지 않고 Redis에 잇다가 2초 안에 던지지 않는다(⑦, Q-T72 ⑤) |
   | queue-svc `test/state-mirror-wiring.test.ts` | 2/2 | 공용 패키지가 `queueFilesStoreFromEnv`를 내놓지 않는다(Q-T72 ①⑤⑦) |
-  | admission-ctrl `test/result-files.test.ts`·`test/result-store-wiring.test.ts` | 3/8·20/20 | `batch/index.ts`가 `resultFilesFromEnv`를 내놓지 않는다(Q-T72 ②④⑤). 앞의 다섯은 있던 시험이다 |
+  | admission-ctrl `test/result-files.test.ts`·`test/result-store-wiring.test.ts` | 3/8·21/21 | `batch/index.ts`가 `resultFilesFromEnv`를 내놓지 않는다(Q-T72 ②④⑤). 앞의 다섯은 있던 시험이다 |
   | platform `test/public-object-store.test.ts` | 28/28 | `src/index.ts`가 공개 파일 쓰기를 내놓지 않는다(Q-T72 ①②③⑤⑥) |
-  | `tools/ci/edge-flag-writer.test.mjs` | 29/29 | `writer-plan.json`·HCL이 없고 iac-check에 모듈이 없다(Q-T71 ⑧) |
+  | `tools/ci/edge-flag-writer.test.mjs` | 36/36 | `writer-plan.json`·HCL·작업 공간의 `package.json`·AWS 패키지가 없고 iac-check에 모듈이 없다(Q-T71 ⑧) |
   | `tools/ci/platform-security.test.mjs` | 1/56 | `edge-plan.json`의 결과 접두사가 옛 키다('감독에게' 5) |
   | `deploy/platform/observability/test/edge-flag.test.mjs` | 3/3 | `alerts/edge-flag.yaml`이 없다(Q-T71 ⑪) |
 
 - **있던 시험**: queue-svc 767/768, admission-ctrl 453/453, `tools/ci/f09-4-t3.test.mjs`까지 통과한다. 개발 PC의 메모리가 모자라 시간 초과가 났다: queue-svc `test/reassess-cap.test.ts` 1개(다시 돌려 11/11), platform은 있던 시험 가운데 19~23개(오류 글은 모두 시간 초과와 그 여파다). platform은 원본을 바꾸지 않고 시험 파일만 더했으나, 조용한 기계나 CI에서 전체를 한 번 더 본다.
 - **시험이 통과할 수 있는지**: 임시 구현을 넣어 위 시험이 모두 통과하는 것을 보고 지웠다(커밋에 없다). 이어서 틀린 구현도 넣어 빨강을 봤다. 함수 11개(키 먼저 읽기, 다시 쓰기 2번·4번, 증가 폭 +1, 마감 1.9초, 판을 글자로 견주기, 저장 값이 만료가 꼭 지금인 경우 등), 어댑터 6개(마감 4초·1.5초, 함수 오류 머리 무시, 결과를 기다리지 않는 호출, 리전, 키 글을 오류에 싣기), S3 쓰기 4개, 결과 파일 3개(소켓 50, 마감 2초, 시도 1), 경보 4개다.
-- **임시 구현이 흉내 낸 것**: 허락을 기다리는 세 AWS 패키지가 없어 함수와 queue-svc 어댑터의 임시 구현은 `node:http`로 썼다. 그래서 Q-T71 ①의 서명 머리(`AWS4-ECDSA-P256-SHA256`), SDK가 호스트 앞에 붙이는 계정 번호, SDK 재시도 끄기, `AWS_ENDPOINT_URL` 무시는 실제 SDK로 확인하지 못했다. S3 쪽은 이미 있는 `@aws-sdk/client-s3`로 확인했다.
+- **임시 구현이 흉내 낸 것**: 세 AWS 패키지(소유자 승인 2026-12-14, 구현 담당이 넣는다)가 아직 없어 함수와 queue-svc 어댑터의 임시 구현은 `node:http`로 썼다. 그래서 Q-T71 ①의 서명 머리(`AWS4-ECDSA-P256-SHA256`), SDK가 호스트 앞에 붙이는 계정 번호, SDK 재시도 끄기, `AWS_ENDPOINT_URL` 무시는 실제 SDK로 확인하지 못했다. S3 쪽은 이미 있는 `@aws-sdk/client-s3`로 확인했다.
 - **Q-T63 ⑦**: 이미 있는 동작이라 기준 트리에서 통과한다. 시험 넷의 이름에 `Q-T63⑦`을 더했고 단언 79개와 시험 22개는 그대로다. 사례 18개는 `test/edge-sale-flags-cases.ts`로 옮겼다.
-- **미실행**: Docker가 드는 통합 시험 셋(`queue-svc test-int/start-edge-writer.int.test.ts` 4개, `admission-ctrl test-int/result-objects.int.test.ts` 1개, `platform test-int/public-object-store.int.test.ts` 1개). 감독 지시로 돌리지 않았고 타입 검사만 했다. 실패 확인도 아직이라 구현 전에 한 번 돌려야 한다.
-- **작업 공간 뼈대는 일부만 있다**: `services/edge-flag-writer`에 `tsconfig*.json`·`vitest.config.mjs`·`test/`만 두었다. `tsconfig.json`은 설치 전에도 queue-svc 시험이 읽을 수 있게 공용 설정을 상대 경로로 잇는다. `package.json`, 잠금 파일의 그 칸, queue-svc `devDependencies`의 `@peaket/edge-flag-writer`는 잠금 파일·`package.json` 변경이 막혀 넣지 못했다. 그 전에는 pnpm·turbo·CI가 이 시험을 돌리지 않는다. 위 결과는 `services/freeze-calendar`의 `node_modules`를 로컬에서 이어 돌린 것이다. 구현 담당이 `"type": "module"`인 `package.json`을 먼저 넣는다.
+- **Docker가 드는 시험(2026-12-14, 기준 트리, 파일 하나씩)**: 모두 빨강이다.
+
+  | 파일 | 실패/전체 | 까닭 |
+  | --- | --- | --- |
+  | platform `test-int/public-object-store.int.test.ts` | 1/1 | `s3PublicObjectStore`가 없다 |
+  | admission-ctrl `test-int/result-objects.int.test.ts` | 1/1 | `resultFilesFromEnv`가 없다 |
+  | admission-ctrl `test-int/start-result-files.int.test.ts` | 1/1 | 버킷만 준 `start()`가 `PEAKET_BATCH_RESULT_DIR`가 없다고 던진다 |
+  | queue-svc `test-int/start-edge-writer.int.test.ts` | 4/4 | 함수 모듈이 없음, 지표가 없음, 사본 PUT이 30초 안에 오지 않음(둘) |
+
+  임시 구현을 넣고 돌리면 넷과 경보 규칙 시험이 모두 통과한다. 이때 moto 버킷 만들기가 400이던 시험 결함 하나를 고쳤다. 고른 저장소를 버리는 `start.ts`(RV-06)는 `start-result-files`가 파일 0개로 잡았다. `start-result-files`는 처음에 준비 단계에서 던져 '건너뜀'으로 세어졌기에 시험 안에서 실패하게 옮겼고, 옮긴 뒤에는 타입 검사만 했다(Docker 자리 대기).
+- **작업 공간 뼈대는 일부만 있다**: `services/edge-flag-writer`에 `tsconfig*.json`·`vitest.config.mjs`·`test/`만 두었다. `tsconfig.json`은 설치 전에도 queue-svc 시험이 읽을 수 있게 공용 설정을 상대 경로로 잇는다. `package.json`, 잠금 파일의 그 칸, queue-svc `devDependencies`의 `@peaket/edge-flag-writer`는 구현 담당이 첫 구현 커밋에서 넣는다. 빠뜨리면 `tools/ci/edge-flag-writer.test.mjs`가 빨강이다(RV-07). 그 전에는 pnpm·turbo·CI가 이 시험을 돌리지 않는다. 위 결과는 `services/freeze-calendar`의 `node_modules`를 로컬에서 이어 돌린 것이다. 구현 담당이 `"type": "module"`인 `package.json`을 먼저 넣는다.
 - **계획에 없어 시험이 정한 모양**(시험 리뷰가 본다):
-  - `resultFilesFromEnv(env, warn?: (message: string) => void): ResultFiles`. 그림자면 환경 값과 상관없이 S3를 쓰지 않는 것을 돌려주고 던지지 않는다.
+  - `resultFilesFromEnv(env, warn: (message: string) => void): ResultFiles`. `warn`은 꼭 받는다(RV-06). 그림자면 환경 값과 상관없이 S3를 쓰지 않는 것을 돌려주고 던지지 않는다.
   - 함수의 `not_found`와 HTTP 404는 `error`로 센다(아홉 결과에 자리가 없다).
   - 저장 값과 같은 만료된 값을 다시 받으면 '같으면 쓰지 않는다'보다 '둘 다 만료면 지운다'가 먼저다(`docs/infra.md` §4.1 '만료된 값을 다시 받을 때 지운다'). 만료는 `expireAtMs <= 지금`이다(엣지 함수·맞추기와 같다).
-  - 저장소 문장은 HCL에 `Action = local.plan.iam.writer` 다음 줄 `Resource = var.<이름>`으로 쓴다.
+  - 정책 문장은 HCL에 `Action = …` 바로 다음 줄에 `Resource = …`를 쓰고, 자원 식을 지역 값으로 빼지 않는다. 저장소는 `local.plan.iam.writer`와 `var.<이름>`, 부르기는 `<c>.actions`와 `aws_lambda_alias.<이름>[<c>.function].arn`(또는 `…:function:${<c>.function}:${….alias}`), 파일 버킷은 `<r>.actions`와 `[for p in <r>.keyPatterns : "${var.<버킷 ARN>}/${p}"]`다.
   - 사본의 마감 2초·시도 1은 시작 파일에만 있어 단위 시험으로 볼 수 없다. `start-edge-writer.int.test.ts`가 본다.
   - `checkEdgeWriter`는 계획 파일이 없을 때 던지지 않고 '막음'으로 남겨야 한다. 던지면 끝 코드가 2가 되어 있던 시험 'HCL에 계획 리소스가 빠지면 막는다'가 깨진다.
+
+- **시험 리뷰 반영(2026-12-14)**: RV-01~RV-10을 모두 고쳤고 동의하지 않는 지적은 없다. 리뷰가 적은 틀린 구현을 임시 구현에 넣어 모두 빨강이 되는 것을 봤다.
+
+  | 지적 | 고친 곳 | 넣어 본 틀린 구현 → 실패 수 |
+  | --- | --- | --- |
+  | RV-01 | `rules.test.ts` 끔 사례 셋(지금, − 1ms, 1분 전) | 켬·끔을 가리지 않고 만료 거절 → 3 |
+  | RV-02 | 새 `lambda.test.ts` 5개 | 파일 없음 → 5, 환경 값 안 넘김 → 3, 다른 이름 → 1 |
+  | RV-03 | `tools/ci/edge-flag-writer.test.mjs` 자원 시험 하나와 음성 사본 셋, 별표 검사를 모든 `.tf`로 | 부르는 자원 별표·별칭 없음·버킷 전체, 검사기가 자원을 보지 않음 → 모두 빨강 |
+  | RV-04 | `write-edge-flag.test.ts` 둘째 바퀴 PUT 무응답 | 시도마다 1.5초를 새로 셈 → 1 |
+  | RV-05 | 부르기 전에 건 2.0초(함수는 1.9초) 타이머와 경주. S3는 위쪽을 2초 늘리고 요청 수로 가름 | 어댑터 마감 2.0초 → 1, 함수 마감 1.9초 → 5 |
+  | RV-06 | `result-store-wiring.test.ts` 소스 경계 하나, 새 `test-int/start-result-files.int.test.ts` | 고른 것을 버림 → 1, `warn` 안 넘김 → 1 |
+  | RV-07 | `tools/ci/edge-flag-writer.test.mjs` 둘(명령·의존·잠금 파일, AWS 패키지 판과 자리) | 사본에서 `test`·`typecheck`·`devDependencies`·잠금 칸 빠짐, 범위 판, 다른 자리 → 모두 빨강. 바른 사본은 통과 |
+  | RV-08 | `rules.test.ts` 저장 값 다섯 줄 | `JSON.parse` 뒤 바로 `.version` → 3 |
+  | RV-09 | `writer-plan.json`을 지운 음성 사본 | 파일이 없으면 건너뜀 → 1 |
+  | RV-10 | 알아볼 수 있는 시험 자격 증명과 `Signature=`·`AWS4-` 찾기 | 함수 로그·어댑터 오류·S3 오류에 싣기 → 1·4·1 |
 
 ## 리뷰
 
@@ -307,3 +331,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | plan | hot012-edge-adapters-plan | claude-opus-5-5 | 2026-12-14T10:11+09:00 | 2026-12-14T10:29+09:00 |
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T10:38+09:00 | 2026-12-14T12:20+09:00 |
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T12:30+09:00 | 2026-12-14T12:41+09:00 |
+| test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T12:43+09:00 | 2026-12-14T13:43+09:00 |

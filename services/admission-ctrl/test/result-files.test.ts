@@ -81,9 +81,9 @@ describe('실제 어댑터로 게시한다(HOT-012, ADR-0456 결정 9)', () => {
   });
 
   function publisher() {
-    const make = (batch as unknown as { resultFilesFromEnv?: (env: Record<string, string | undefined>) => batch.ResultFiles }).resultFilesFromEnv;
+    const make = (batch as unknown as { resultFilesFromEnv?: (env: Record<string, string | undefined>, warn: (message: string) => void) => batch.ResultFiles }).resultFilesFromEnv;
     if (!make) throw new Error('구현 없음: src/modules/batch/index.ts가 resultFilesFromEnv를 내놓지 않는다');
-    const files = make({ PEAKET_ENV: 'ci', PEAKET_QUEUE_FILES_BUCKET: 'peaket-queue-files', PEAKET_QUEUE_FILES_S3_ENDPOINT: s3.url });
+    const files = make({ PEAKET_ENV: 'ci', PEAKET_QUEUE_FILES_BUCKET: 'peaket-queue-files', PEAKET_QUEUE_FILES_S3_ENDPOINT: s3.url }, () => undefined);
     const clock = fakeClock({ now: Date.parse('2026-11-03T03:00:05Z') });
     const opensAtMs = clock.now() - 3_000;
     const store = new MemoryBatchStore(clock);

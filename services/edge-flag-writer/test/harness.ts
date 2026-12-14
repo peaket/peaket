@@ -1,11 +1,16 @@
 // 함수 하나와 흉내 저장소를 묶은 시험 무대. 한도 값은 여기 두지 않고 시험이 정본(ADR-0456 결정 3·5)의 글자로 적는다.
-import { type CreateHandler, type EdgeWriteResponse, type Handler, loadHandler, type WriterDeps } from './contract.js';
+import { vi } from 'vitest';
+import { type CreateHandler, CREDENTIALS, type EdgeWriteResponse, type Handler, loadHandler, type WriterDeps } from './contract.js';
 import { FakeKvs } from './fake-kvs.js';
 
 /** 2026-12-14 10:00 KST. 만료 규칙을 보는 시험의 지금 */
 export const NOW = Date.UTC(2026, 11, 14, 1, 0, 0);
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
+
+export function stubCredentials(): void {
+  for (const [k, v] of Object.entries(CREDENTIALS)) vi.stubEnv(k, v);
+}
 
 export interface Flag {
   soldOut: boolean;

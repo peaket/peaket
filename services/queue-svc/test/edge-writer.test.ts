@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { inspect } from 'node:util';
 import vm from 'node:vm';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { loadHandler } from '../../edge-flag-writer/test/contract.js';
+import { CREDENTIALS, LEAKS, loadHandler } from '../../edge-flag-writer/test/contract.js';
 import { FakeKvs } from '../../edge-flag-writer/test/fake-kvs.js';
 import * as sale from '../src/modules/sale/index.js';
 import { type EdgeFlagEntry, EdgeFlagsUnavailable, edgeFlagEntry } from '../src/modules/sale/index.js';
@@ -25,8 +25,7 @@ const entry = (version: number, o: { soldOut?: boolean; eventId?: string } = {})
 
 const open: (() => void | Promise<void>)[] = [];
 beforeAll(() => {
-  vi.stubEnv('AWS_ACCESS_KEY_ID', 'test');
-  vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'test');
+  for (const [k, v] of Object.entries(CREDENTIALS)) vi.stubEnv(k, v);
 });
 afterAll(() => void vi.unstubAllEnvs());
 afterEach(async () => {
@@ -223,11 +222,15 @@ describe('함수가 쓰지 못한 까닭(Q-T71 ⑥)', () => {
   test('[ASVS v5.0.0-16.5.2] Q-T71 ⑥ 함수가 답하지 않으면 맞추기의 마감(2초 [가정])보다 먼저 1.9초 [가정]에 timeout으로 끝나고 다시 부르지 않는다', async () => {
     const s = await stage({ warm: true });
     s.lambda.hang = true;
+    // 맞추기가 하듯 부르기 바로 전에 2초 타이머를 건다. 기계가 느려져도 둘이 함께 밀리고 이른 것이 먼저 돈다
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<'late'>((r) => (timer = setTimeout(() => r('late'), 2_000)));
     const from = performance.now();
-    await expect(s.adapter.put(entry(1))).rejects.toBeInstanceOf(EdgeFlagsUnavailable);
+    const out = await Promise.race([s.adapter.put(entry(1)).catch((e: unknown) => e), late]);
     const ms = performance.now() - from;
+    clearTimeout(timer);
+    expect(out).toBeInstanceOf(EdgeFlagsUnavailable);
     expect(ms).toBeGreaterThan(1_800);
-    expect(ms).toBeLessThan(2_000);
     expect(s.results).toEqual(['timeout']);
     expect(s.lambda.invocations).toHaveLength(1);
   });
@@ -263,7 +266,7 @@ describe('실패 때의 로그와 오류 글(Q-T71 ⑨)', () => {
     ['함수가 던짐', (s) => void (s.lambda.reply = { body: JSON.stringify({ errorType: 'Error', errorMessage: `${MARK} arr:key:k9` }), functionError: 'Unhandled' })],
     ['깨진 답', (s) => void (s.lambda.reply = { body: `${MARK} arr:key:k9` })],
     ['저장소가 거절함', (s) => s.kvs.fail('describe', { status: 403, type: 'AccessDeniedException', message: `${MARK} arr:key:k9` })],
-  ])('[ASVS v5.0.0-13.3.2] Q-T71 ⑨ 함수 로그·queue-svc 경고·오류 글 어디에도 AWS 오류 글과 서명 키 이름이 없다: %s', async (_name, broke) => {
+  ])('[ASVS v5.0.0-13.3.2] Q-T71 ⑨ 함수 로그·queue-svc 경고·오류 글 어디에도 AWS 오류 글·서명 키 이름·자격 증명·서명 머리가 없다: %s', async (_name, broke) => {
     const s = await stage();
     broke(s);
     const err = await s.adapter.put(entry(1)).then(
@@ -275,8 +278,7 @@ describe('실패 때의 로그와 오류 글(Q-T71 ⑨)', () => {
     await w.apply.run(saleEvent(w.eventId, { status: 'SOLD_OUT', version: 1 }));
     expect(w.warnings.length).toBeGreaterThan(0);
     for (const text of [deep(err), deep(w.warnings), s.logs.join('\n')]) {
-      expect(text).not.toContain(MARK);
-      expect(text).not.toContain('arr:key');
+      for (const leak of [MARK, 'arr:key', ...LEAKS]) expect(text).not.toContain(leak);
     }
   });
 
