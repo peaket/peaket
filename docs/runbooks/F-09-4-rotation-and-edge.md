@@ -71,14 +71,15 @@
 1. **까닭을 가른다.** `queue_edge_writer_calls_total{result}`에서 무엇이 느는지 본다.
    - `denied`·`rejected`·`bad_response`: 권한이나 코드가 틀렸다. 기다려도 풀리지 않는다. 최근 배포를 되돌린다(아래 '되돌리기').
    - `throttled`: 누가 예약 동시성을 0으로 두었거나 한도에 닿았다. `aws lambda get-function-concurrency --function-name peaket-edge-flag-writer-sale`로 본다.
-   - `timeout`·`error`·`conflict`: 잠시일 수 있다. 5초마다 다시 맞추므로 1~2분 본다.
+   - `timeout`·`conflict`: 잠시일 수 있다. 5초마다 다시 맞추므로 1~2분 본다.
+   - `error`: 먼저 함수 로그 `edge_flag_write`의 `reason`을 본다. `not_found`면 저장소가 없거나 함수의 저장소 ARN이 틀렸다. 로그가 아예 없으면 함수나 별칭 `live`가 없어 호출이 닿지 않았을 수 있다(`aws lambda get-alias --function-name peaket-edge-flag-writer-sale --name live`). 둘 다 기다려도 풀리지 않으니 배포를 확인하고 되돌린다. 그 밖의 `error`는 1~2분 본다.
 2. **원본 상태를 확인한다.** 대기열 Redis의 `q:{event:E}:notice`에서 `saleState`·`saleVersion`을 읽는다. 정본은 이 값이고 엣지 값은 사본이다.
 3. **손으로 바꿔야 하면 먼저 멈춘다.** 멈추지 않으면 queue-svc가 1분 안에 되돌린다.
    `aws lambda put-function-concurrency --function-name peaket-edge-flag-writer-sale --reserved-concurrent-executions 0`
-   이때 미맞춤 경보가 함께 울리는 것은 정상이다.
+   이때 미맞춤 경보가 함께 울리는 것은 정상이다. **예약 동시성 0은 `terraform apply`가 계획 값으로 되돌린다.** 5번을 마칠 때까지 `edge-flag-writer` 모듈의 적용을 막고, 그 사실을 인시던트 기록에 남긴다.
 4. **지운다.** 배포 역할로 판 표시를 읽고 그 판 표시로 `sale:{회차 ID}` 하나만 지운다(`aws cloudfront-keyvaluestore describe-key-value-store`의 ETag를 `delete-key --if-match`에 넣는다). `arr:` 키는 절대 건드리지 않는다. 서명 키가 없어지면 진입 Degraded의 쿠키가 서명 없이 나간다.
 5. **다시 켠다.** 예약 동시성을 원래 값(`infra/modules/edge-flag-writer`의 계획 값)으로 되돌린다. 5초 [가정] 안에 queue-svc가 지금 판으로 다시 쓴다.
 6. **확인.** 세 지표가 0으로 돌아오고, 시험 요청이 판매 중 회차에서 엣지 410을 받지 않는지 본다.
 
-- **되돌리기**: 함수는 별칭 `live`를 앞 판으로 옮긴다. queue-svc 쪽은 `PEAKET_EDGE_WRITER_FUNCTION`을 비우고 굴려 바꾼다. 비우면 엣지 표시 없이 원본 410만으로 돈다. 비우기 전에 켜진 `sale:` 값을 4번으로 지운다. 남겨 두면 매진이 풀려도 판매 종료까지 엣지가 막는다.
+- **되돌리기**: 함수는 별칭 `live`를 앞 판으로 옮긴다(이것도 다음 `terraform apply`가 새 판으로 되돌리므로, 함수 묶음 변수도 앞 판으로 고친다). queue-svc 쪽은 `PEAKET_EDGE_WRITER_FUNCTION`을 비우고 굴려 바꾼다. 비우면 엣지 표시 없이 원본 410만으로 돈다. 비우기 전에 켜진 `sale:` 값을 4번으로 지운다. 남겨 두면 매진이 풀려도 판매 종료까지 엣지가 막는다.
 - **누가**: 온콜이 1·2번을, 플랫폼 담당이 3~5번을 한다. 명령과 결과를 인시던트 기록에 남긴다.
