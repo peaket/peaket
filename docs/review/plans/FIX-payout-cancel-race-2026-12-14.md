@@ -48,6 +48,8 @@ startPayouts(input: {
 
 `ok: false`는 409 `settlement-state-conflict`이고 결제사를 부르지 않는다. 이미 지급 건이 있는 정산서는 잠그지 않는다. 포트원 묶음에서 이미 `CONFIRMED`가 아닌 정산서(앞선 실행이 끝냈거나 보류됨)는 지금처럼 부르는 쪽이 새 지급 건을 만들지 않는다. 결과 반영(지급 건 → 정산서 → 묶음)과 고리를 만들지 않기 위해서다.
 
+**부르는 때(2026-12-14 고침, 애매한 점 1)**: 부르는 쪽이 묶음의 지급 건을 먼저 읽고, 지급 건이 한 행도 없는 `CONFIRMED` 정산서가 있을 때만 부른다. 다시 보내기로 생긴 지급 건을 전송 일꾼이 보낼 때는 묶음이 이미 `SUBMITTED`이고 모든 정산서에 지급 건이 있으므로 부르지 않는다. 읽은 뒤 다른 실행이 먼저 넣은 것은 차례 2가 거른다.
+
 ### 2.2 살아 있는 지급 건이 있으면 빼지 않는다: `expect.noLivePayout`
 
 `StatementTransition.expect`에 `noLivePayout?: true`를 더한다. 그 정산서에 살아 있는 지급 건이 **어느 묶음에든** 있으면 쓰기 전체를 되돌린다. 같은 쓰기의 `payoutUpdates`가 먼저 닫은 것은 세지 않는다.
@@ -57,6 +59,20 @@ startPayouts(input: {
 - 거는 곳: `#writeHold`, `#pullOut`의 두 갈래, `supersedeStatement`의 옛 판 전이.
 - `#recalculate`는 새 판을 만들지 못하면 정산서를 다시 읽는다. `SUPERSEDED`가 아니면 다시 하기에 남기고 요청을 `DONE`으로 바꾸지 않는다.
 
+### 2.2.1 실패한 지급 건을 다시 보낼 때 정산서를 본다(`retries`, 2026-12-14 고침, 애매한 점 2)
+
+**구멍**: 조각 하나가 실패하고 다른 조각이 예약된 정산서는 `SCHEDULED`로 돌아갈 수 있다. 회차가 취소되면 예약을 취소하고 `HELD`로 둔다. 그 뒤 사람이 실패한 조각을 다시 보내면 `HELD`(또는 `SUPERSEDED`)인 옛 판에 새 지급 건이 생겨 전송 일꾼이 보낸다. 지금 `retries`는 정산서를 잠그기만 하고 상태를 보지 않는다.
+
+**조건**: `retries`는 정산서를 `FOR UPDATE`로 잡은 뒤, 상태가 `SCHEDULED`나 `FAILED`이고 `payout_batch_id`가 옛 지급 건의 묶음과 같을 때만 넣는다. 아니면 쓰기 전체를 되돌린다(지급 건·감사·묶음의 다음 전송 시각 모두 그대로). 두 저장소에 같이 넣는다. 잠금 차례(지급 건 → 정산서 → 묶음)는 그대로다.
+
+| 부르는 곳 | 조건에 걸리면 |
+| --- | --- |
+| 사람의 `retryPayout` | 409 `payout-not-retryable`(있는 오류). 결제사를 부르지 않는다 |
+| 셀러 승인 뒤 `#retryKycFailures` | 그 지급 건만 건너뛰고 나머지를 이어 간다 |
+| 결과 반영의 자동 재요청(`#afterPayoutFact`) | 저장소까지 가지 않는다. 잠근 채 읽은 정산서로 같은 조건을 먼저 보고, 맞지 않으면 실패만 적는다. 새 지급 건·다음 전송 시각·CS `PAYOUT_FAILED`는 만들지 않는다(그 판은 다시 보낼 수 없다). 저장소에서 되돌리면 실패 기록까지 사라져 지급 건이 영영 살아 있는 것으로 남기 때문이다 |
+
+`FAILED` 정산서는 다시 계산이 건너뛰므로(`recalculationActionOf`의 `SKIP`) 새 판이 없고, 다시 보내도 된다. 조건은 순수 함수 하나(`payoutRetryable(statement, batchId)`, `domain/payout-failure.ts`)에 두고 세 곳이 함께 쓴다.
+
 ### 2.3 포트원 실행의 새 차례(`#submitPortonePlatform`)
 
 1. 빠진 파트너 등록이 있으면 아무것도 쓰기 전에 503.
@@ -65,7 +81,7 @@ startPayouts(input: {
    - **잡기**: `payoutUpdates`에 `updated_at`만 새 시각으로 쓴다. 조건은 `REQUESTED`·`pg_payout_id` 빔·`updated_at`이 읽은 값(`expect: { unsent: true; updatedAt }`을 더한다). 새 시각은 그 순간의 앱 시계이고 읽은 값보다 늘 크다(같으면 +1ms). 0행이면 409이고 보내지 않는다.
    - **보내기**: 트랜잭션 밖에서 `createManualTransfer`. 거절이면 502, 모름이면 503이고 지급 건은 그대로 둔다(다시 실행하면 같은 ID로 잇는다).
    - **답 쓰기**: 지급 ID·`SCHEDULED`·감사·`PAYOUT_SCHEDULED`를 한 트랜잭션에. 조건은 잡은 `updated_at`.
-   - **늦은 답**: 답 쓰기가 졌으면 다시 읽는다. 다른 실행이 같은 지급 ID를 적었으면 성공으로 본다. 지급 건이 닫혔으면 방금 만든 정산건을 취소하고 409다. 취소가 실패하면 CS `PORTONE_LEDGER_MISMATCH`(대상 = 지급 건 ID)와 SEV2 `settlement_payout_overlap`을 남긴다.
+   - **늦은 답**: 답 쓰기가 졌으면 다시 읽는다. 다른 실행이 같은 지급 ID를 적었으면 성공으로 본다. 지급 건이 닫혔으면 방금 만든 정산건을 취소하고 409다. 취소가 실패하면 CS `PORTONE_LEDGER_MISMATCH`와 SEV2 `settlement_payout_overlap`을 남긴다. 대상은 지급 건 ID, 사건 키는 둘 다 §2.6과 같은 `payout-overlap:{지급 건 ID}`다(2026-12-14 정함, 애매한 점 5). 취소의 성공과 실패는 답을 바꾸지 않는다. 둘 다 409 `settlement-state-conflict`다: 부른 사람이 알아야 할 것은 이 정산서가 이 실행으로 지급되지 않는다는 것이고, 취소하지 못한 건은 CS 건이 맡는다.
 4. 모두 끝나면 지금처럼 `#finishSubmit`.
 
 꺼진 조립(콘솔 수기)은 `startPayouts`를 거치는 것만 다르다. `#submitManual`의 정산서 전이에 `expect: { payoutBatchId }`를 더한다(구현 리뷰의 덧붙임).
@@ -76,7 +92,7 @@ startPayouts(input: {
 closePortoneTransfer(d, { statementId, intent?: PayoutRecord }, nowMs): Promise<'GONE' | 'UNKNOWN'>
 ```
 
-1. `intent`가 있고 `nowMs - intent.updatedAt < 600_000` [가정]이면 `UNKNOWN`.
+1. `intent`가 있고 `nowMs - intent.updatedAt < 600_000` [가정]이면 `UNKNOWN`. 기준은 실행을 시작한 때가 아니라 DB에 적힌 지급 건의 `updated_at`(마지막으로 보내기를 잡은 시각)이다.
 2. 조회: 없음·`CANCELLED`면 `GONE`. 던지면 `UNKNOWN`.
 3. 있으면 취소: 성공이면 `GONE`, 던지면 `UNKNOWN`.
 
@@ -100,9 +116,9 @@ closePortoneTransfer(d, { statementId, intent?: PayoutRecord }, nowMs): Promise<
 | 지급 건 적기(새) | 묶음 → 지급 건이 없는 정산서(ID 차례) → 지급 건 넣기 |
 | 묶음에서 빼기(바꿈) | 묶음 → 지급 건 읽기 → 정산서 → 미수금 |
 | 보류·새 판(묶음 안 바꿈) | 정산서 → 지급 건 읽기 → 미수금 |
-| 결과 반영·토스 답 쓰기·마감 미루기(그대로) | 지급 건 → 정산서 → 묶음 |
+| 결과 반영·토스 답 쓰기·마감 미루기·다시 보내기(그대로) | 지급 건 → 정산서 → 묶음 |
 
-마지막 줄은 지급 건이 이미 있는 정산서만 잡고, 새 두 줄은 지급 건이 없는 정산서만 잡으므로 서로 기다리는 고리가 없다. 결제사 호출은 어느 줄에서도 트랜잭션 밖이다.
+마지막 줄에서 묶음까지 잡는 것은 지급 건이 이미 있는 정산서뿐이고(다시 보내기는 `CONFIRMED`면 묶음을 잡기 전에 되돌린다), 새 두 줄은 지급 건이 없는 정산서만 잡으므로 서로 기다리는 고리가 없다. 결제사 호출은 어느 줄에서도 트랜잭션 밖이다.
 
 ### 2.6 대조와 경보
 
@@ -111,7 +127,7 @@ closePortoneTransfer(d, { statementId, intent?: PayoutRecord }, nowMs): Promise<
 - `REQUESTED`이고 지급 ID가 있으면 결제사에 취소를 부르고, 되면 지급 건을 `CANCELED`로 닫는다.
 - 취소했든 못 했든 지급 건마다 한 번 CS 건과 SEV2 `settlement_payout_overlap`(대상 = 지급 건 ID, 사건 키 `payout-overlap:{지급 건 ID}`)을 남긴다. 건 종류는 토스 `PAYOUT_ERROR`, 포트원 `PORTONE_LEDGER_MISMATCH`다. 본문에 정산서 ID·지급 건 상태·'취소함' 또는 '취소하지 못함'·할 일을 적는다.
 
-**포트원에만 있는 정산건**(`checkPortoneOrphanTransfers(payoutDate)`, 지급일 09:00 실행 건을 만들기 전): 그날 정산 내역의 건마다 정산서를 찾아 `SCHEDULED`·`PAID`·`FAILED`가 아니면 지급할 수 없는 건이다. 포트원 조회가 `CANCELLED`면 넘긴다.
+**포트원에만 있는 정산건**(`checkPortoneOrphanTransfers(payoutDate)`, 지급일 09:00 실행 건을 만들기 전): 정산 내역은 한 번만 읽어 계좌 대조와 나눠 쓴다(J-T21이 요청 한 번을 단언한다). 그날 정산 내역의 건마다 정산서를 찾아 `SCHEDULED`·`PAID`·`FAILED`가 아니면 지급할 수 없는 건이다. 포트원 조회가 `CANCELLED`면 넘긴다.
 
 - 정산서가 없거나 `CONFIRMED`면 취소하지 않는다. 그 밖(`HELD`·`SUPERSEDED`·`CARRIED_OVER`·`NOTIFIED`·`DISPUTED`)이면 취소한다.
 - 위와 같은 종류의 건과 SEV2(대상 = 정산건 ID, 키 `portone-orphan:{정산건 ID}`)를 남기고, 취소하지 못한 것은 그날 실행 건의 '뺀 정산서' 목록에 `NOT_PAYABLE`로 싣는다. 실행 건이 없는 날에도 본다.
@@ -181,10 +197,12 @@ F2와 F3의 토스 묶음은 지금처럼 전송 일꾼이 이어 보낸다. `ne
 | T-01 ④ 토스: 지급 건 넣기가 먼저 | B 다시 계산이 지급 건 0개를 읽은 뒤 쓰기(`writePayoutChanges`) 바로 앞에서 멈춤(저장소를 감쌈) → A 실행이 끝까지 감 → B를 풂 | B는 다시 하기, A의 토스 요청 하나, S1 `SCHEDULED`. 다음 tick이 예약을 취소하고 `HELD`, 새 판 하나. A를 토스 '닿기 전'에 세운 채 B를 푸는 경우도 본다(S1은 아직 `CONFIRMED`) | **지금 코드(둘째 경우가 빨강이어야 한다: `CONFIRMED`라 빠진다)**, 뺄 때 다시 보지 않음 |
 | T-02 ④ 토스: 빼기가 먼저 | 문지기가 S1을 잡음 → B 빼기가 묶음을 잡고 S1을 기다림 → A 실행이 묶음을 기다림 → 풂 | B 성공(`HELD`, 묶음 합계·건수 줄음), A는 409, 토스 요청 0, 지급 건 0 | **지금 코드(빨강이어야 한다: 지급 건이 들어가고 토스로 나간다)**, 넣을 때 결속을 안 봄 |
 | T-03 ④ 지문을 확인한 뒤 넣기 전에 취소가 끝남 | 저장소를 감싸 `startPayouts` 바로 앞에서 멈추고 보류 열기를 끝낸 뒤 풂 | 409, 토스 요청 0. 정산서가 둘인 묶음에서 남은 하나도 보내지 않음 | 남은 것만 보내 승인 합계와 달라짐 |
-| T-04 ④ 같은 묶음의 실행 둘 | 문지기가 묶음을 잡고 둘을 세움 | 지급 건 한 벌, 둘 다 같은 멱등키 | 두 벌 넣기, 둘째가 500 |
+| T-04 ④ 같은 묶음의 실행 둘 | 문지기가 묶음을 잡고 둘을 세움 | 지급 건 한 벌, 둘 다 같은 멱등키. 적어도 하나는 성공하고, 진 쪽은 409 `settlement-state-conflict`만 된다 | 두 벌 넣기, 둘째가 500 |
 | T-05 ④ 반려·만료·승인과 빼기의 교착 없음 | 같은 문지기로 세 짝을 양쪽 차례로(여섯) | 둘 다 끝나고 `40P01` 없음 | 정산서부터 잠금 |
 | S-01 ⑤ 살아 있는 지급 건이 있으면 새 판을 만들지 않는다 | `HELD` 정산서에 `REQUESTED`·`IN_PROGRESS`·`COMPLETED` 지급 건을 심고 완료를 부름 | 새 판 0, 요청 `PENDING`·다시 하기에 남음. 지급 건을 `CANCELED`·`FAILED`로 바꾸면 새 판 하나 | 막이 없음, 조용히 `DONE` |
 | S-02 ⑤ 실패한 조각을 다시 보낸 지급 건과 보류가 겹침 | `retries`가 정산서를 잡고 있을 때 보류 | 하나만 이김 | 정산서를 잡기 전에 지급 건을 읽음 |
+| S-03 ⑤ 보류가 먼저 끝난 정산서의 실패한 지급 건은 다시 보내지 않는다 **(더 쓸 시험)** | S-02와 같은 자료(`SCHEDULED`·`FAILED` 지급 건). 문지기가 정산서를 잡음 → B 보류가 기다림 → A `retryPayout`이 기다림 → 풂. 이어 완료를 불러 새 판을 만든 뒤 한 번 더 `retryPayout` | B 성공(`HELD`). A는 두 번 다 409 `payout-not-retryable`. 지급 건은 `FAILED` 한 행, `payout_retry_audit` 0행, 묶음의 `next_submit_at` 그대로, 전송 일꾼을 돌려도 토스 요청 0. `oneLiveVersion` 통과, `40P01` 없음 | **지금 코드(빨강이어야 한다: `HELD` 정산서에 지급 건이 생긴다)**, 정산서를 잠그기 전에 읽은 상태로 판정 |
+| S-04 ⑤ 빠진 정산서의 실패 결과가 늦게 와도 자동으로 다시 보내지 않는다 **(더 쓸 시험)** | `HELD`·`SUPERSEDED` 정산서에 지급 ID가 있는 `REQUESTED` 지급 건을 심고, 일시 오류 `FAILED`를 반영 | 반영됨(`applied: true`), 그 지급 건 `FAILED`. 새 지급 건·재요청 감사·CS `PAYOUT_FAILED` 0, `next_submit_at` 그대로. 정산서가 `SCHEDULED`면 지금처럼 새 순번 하나 | 지금 코드(빨강이어야 한다), 저장소에서 되돌려 실패 기록까지 잃음 |
 | R-01 ⑥ 반려: 보내는 중인 건 | 10분 전 / 10분 뒤 없음 / 있음 / 조회 실패 / 지급 ID가 적힌 건 섞임 | 409 / 풀림 / 취소 뒤 풀림 / 409 / 409. 풀리면 묶음·지급 건 0, 정산서 `CONFIRMED`·결속 없음 | 조회 없이 풂, 등록된 건까지 지움 |
 | R-02 ⑥ 반려가 닫는 사이 다시 실행이 잡음 | 조회 뒤 멈춤 → 실행 → 풂 | 반려 409, 지급 건 남음 | `closed`의 시각을 안 봄 |
 | O-01 ⑦ 이미 겹친 지급 건을 찾는다 | `HELD`·`SUPERSEDED`·묶음이 다른 것 × 토스·포트원 × `REQUESTED`(지급 ID 있음)·`IN_PROGRESS`·`COMPLETED` | 취소는 첫 상태만, 건·SEV2 하나씩, 두 번 돌아도 하나. 정상 자료(`SCHEDULED`·`PAID`·일부 실패·다시 보낸 건)는 0건 | 정상 자료를 잡음, 취소하고 알리지 않음 |
@@ -202,6 +220,14 @@ F2와 F3의 토스 묶음은 지금처럼 전송 일꾼이 이어 보낸다. `ne
 | `test/settlement-portone-execute.test.ts` | E-01 파트너 등록이 하나라도 없으면 아무것도 적지 않는다 | 503, 지급 건 0, 포트원 요청 0 |
 | `services/ops-svc/test/approval-tick.test.ts` | IR-03 지급 만료가 던지면 `failed`가 1이고 다른 만료는 이어진다 | `failed` 1, 같은 바퀴의 다른 승인은 만료됨 |
 
+**더 쓸 시험(2026-12-14 고침)**
+
+| 자리 | 이름 | 단언 |
+| --- | --- | --- |
+| `test/settlement-payout-intent-contract.ts`(메모리·PostgreSQL) | C-R1 `retries`는 정산서 상태와 묶음이 맞을 때만 넣는다 | `SCHEDULED`·`FAILED` + 같은 묶음이면 새 순번 하나. `CONFIRMED`·`HELD`·`SUPERSEDED`·`CARRIED_OVER`·`PAID`, 같은 상태라도 묶음이 다르거나 비었으면 `ok: false`이고 지급 건·감사·묶음 전후가 같음 |
+| `test/settlement-payout-failure.test.ts` | S-05 셀러가 승인돼도 보류된 정산서의 실패 건은 건너뛴다 | 같은 셀러의 `HELD`와 `FAILED` 정산서에 한도/KYC 실패 지급 건이 하나씩. 새 지급 건은 `FAILED` 쪽에만, `HELD` 쪽이 먼저 걸려도 이어 감 |
+| P-07(있는 시험에 더함) | 취소 실패의 사건 키 | CS 건과 SEV2의 `event_key`가 모두 `payout-overlap:{지급 건 ID}` |
+
 ### 5.4 고칠 기존 시험
 
 - `test-int/settlement-portone.int.test.ts` J-T41 ①(266줄): Outbox 실패 뒤 지급 건이 0행이 아니라 '보내는 중' 한 행이다. 정산서 `CONFIRMED`·사건 0은 그대로. 제목의 '셋 다 없음'도 고친다.
@@ -210,7 +236,7 @@ F2와 F3의 토스 묶음은 지금처럼 전송 일꾼이 이어 보낸다. `ne
 
 ### 5.5 구현 리뷰가 넣을 변형
 
-① 정산건을 만든 뒤 지급 건 적기 ② 빼기에서 `noLivePayout` 빼기 ③ 넣기에서 결속 조건 빼기 ④ 잡기의 `updated_at` 조건 빼기 ⑤ 10분 빼기 ⑥ 조회 실패를 없음으로 읽기 ⑦ 새 판 막이 빼기 ⑧ 늦은 답의 취소 빼기. 하나마다 §5.2의 적어도 한 시험이 빨강이어야 한다.
+① 정산건을 만든 뒤 지급 건 적기 ② 빼기에서 `noLivePayout` 빼기 ③ 넣기에서 결속 조건 빼기 ④ 잡기의 `updated_at` 조건 빼기 ⑤ 10분 빼기 ⑥ 조회 실패를 없음으로 읽기 ⑦ 새 판 막이 빼기 ⑧ 늦은 답의 취소 빼기 ⑨ `retries`에서 상태 조건 빼기(S-03·S-05·C-R1) ⑨-1 묶음 조건만 빼기(C-R1) ⑨-2 `retryPayout`이 앞에서 읽은 상태로만 판정(S-03) ⑩ 자동 재요청의 앞선 판정 빼기(S-04) ⑪ 늦은 답의 사건 키를 시각이나 시도마다 다르게(P-07). 하나마다 §5.2의 적어도 한 시험이 빨강이어야 한다.
 
 ## 6. 손댈 파일
 
@@ -219,6 +245,7 @@ F2와 F3의 토스 묶음은 지금처럼 전송 일꾼이 이어 보낸다. `ne
 | `domain/ports.ts` | `startPayouts`·`listPayoutOverlaps`, `expect.noLivePayout`, `payoutUpdates`의 `expect`, `releasePayoutBatch`의 둘째 인자 |
 | `adapters/db/drizzle-settlement-store.ts`, `adapters/memory-settlement-store.ts` | 위의 구현. 묶음 빼기의 잠금 차례 |
 | `application/settlements.ts` | `#submitBatch`·`#submitPortonePlatform`·`#submitManual`·`releasePayoutBatch` |
+| `domain/payout-failure.ts` | `payoutRetryable`(§2.2.1) |
 | `application/portone-transfer-closing.ts`(새) | §2.4 |
 | `application/payout-overlap-check.ts`(새) | §2.6의 겹친 지급 건 |
 | `application/event-recalculation.ts`, `application/portone-payouts.ts` | 보류·새 판·09시 대조·오래 모름 |
@@ -356,6 +383,8 @@ P-01과 T-01의 둘째 경우, T-02는 **구현 전에 실제 PostgreSQL에서 �
 4. 10분은 지급 건의 `updated_at`부터 센다. 실행 시작 시각과 1ms 다를 수 있어 시험은 DB 값에서 잰다.
 5. 늦은 답을 취소하지 못했을 때의 사건 키는 계획에 없어, 대상(지급 건 ID)마다 건과 SEV2가 하나인 것만 단언한다.
 
+**계획의 답(2026-12-14)**: 1 → §2.1 '부르는 때'. 2 → §2.2.1과 S-03~S-05·C-R1(더 쓸 시험). 3 → §2.6, 시험대로. 4 → §2.4의 1, 시험대로. 5 → §2.3의 '늦은 답': 사건 키 `payout-overlap:{지급 건 ID}`, 답은 취소 성공 여부와 상관없이 409. 겹친 실행 둘(T-04)의 진 쪽도 409만 허락한다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -363,3 +392,4 @@ P-01과 T-01의 둘째 경우, T-02는 **구현 전에 실제 PostgreSQL에서 �
 | plan | claude-payout-cancel-race-plan | claude-opus-5-5 | 2026-12-14T19:41+09:00 | 2026-12-14T19:54+09:00 |
 | plan | claude-payout-cancel-race-plan | claude-opus-5-5 | 2026-12-14T19:58+09:00 | 2026-12-14T19:58+09:00 |
 | test | claude-payout-cancel-race-test | claude-opus-5-5 | 2026-12-14T20:02+09:00 | 2026-12-14T23:19+09:00 |
+| plan | claude-payout-cancel-race-plan | claude-opus-5-5 | 2026-12-14T23:20+09:00 | 2026-12-14T23:22+09:00 |
