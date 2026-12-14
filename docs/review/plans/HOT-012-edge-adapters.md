@@ -320,6 +320,33 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 
 **남은 조건**: Docker가 드는 통합 시험 셋과 경보 규칙 시험은 이번에도 돌리지 않았다. '모든 시험은 한 번은 실패를 본다'(`docs/architecture.md` §8.6)에 따라, Docker를 쓸 수 있을 때 구현 전에 한 번 돌려 '실패 확인'에 적는다.
 
+**다시 본 판정(2026-12-14): 시험을 고정한다.** 시험 고침 커밋이 바꾼 부분만 읽었다. 시험은 돌리지 않았다. RV-01~RV-10이 닫혔고 높음·중간은 남지 않았다.
+
+| 지적 | 판정 | 본 것 |
+| --- | --- | --- |
+| RV-01 | 닫힘 | 살아 있는 켬 위에 만료가 지금·− 1ms·1분 전인 끔을 쓰고 저장 값까지 본다 |
+| RV-02 | 닫힘 | `src/lambda.ts`를 다시 읽어 실제로 쓰고, 범위·ARN이 틀리면 읽는 순간 실패한다 |
+| RV-03 | 닫힘 | 부르기·버킷 문장의 자원을 모든 `.tf`에서 보고, 음성 사본 셋을 검사기가 막는다 |
+| RV-04 | 닫힘 | 둘째 바퀴의 PUT을 멈춰 세운다. 시도마다 새로 세면 2.1초라 1.9초 타이머에 진다 |
+| RV-05 | 닫힘 | 부르기 전에 건 타이머와 경주한다. 마감을 2.0초(함수는 1.9초)로 쓴 구현은 진다 |
+| RV-06 | 닫힘 | 실제 `start()`가 흉내 S3에 4,096개를 쓰는지 보고, `warn`을 꼭 받게 했다 |
+| RV-07 | 닫힘 | 명령 셋·의존·잠금 파일 칸·AWS 패키지의 판과 자리를 본다 |
+| RV-08 | 닫힘 | `null`·`[]`·숫자·소수·안전한 정수 밖 |
+| RV-09 | 닫힘 | 계획 파일을 지운 사본이 끝 코드 1과 `막음`이다 |
+| RV-10 | 닫힘 | 알아볼 수 있는 열쇠·세션 토큰과 `Signature=`·`AWS4-`를 로그·오류에서 찾는다 |
+| RV-11 | 남음(낮음, 문서) | 런북 한 줄과 ADR-0456 결정 4의 '지우기가 먼저' 한 줄은 계획 담당 몫이다. 고정을 막지 않는다 |
+
+- **정적 시험이 묶는 모양**: `package.json` 시험은 `services/freeze-calendar`와 정본의 판을 그대로 적은 것이라 지나치지 않다. HCL 시험은 글자 모양에 기댄다. 아래는 뜻이 맞는데도 빨강이 되는 구현이다.
+  - 별칭을 `${one([for f in local.plan.functions : f.alias if f.name == c.function])}`로 찾기, `"${aws_lambda_function.writer[c.function].arn}:${…alias}"`로 잇기, 함수마다 따로 둔 `aws_lambda_alias.sale.arn`.
+  - 버킷 자원을 `formatlist("%s/%s", var.…, r.keyPatterns)`로 만들기, 자원 식을 `local`로 빼기.
+  - `data "aws_iam_policy_document"`(`actions`·`resources`)로 쓰기, `Action`과 `Resource` 사이에 다른 줄 두기.
+  - admission-ctrl `start.ts`에서 `resultFilesFromEnv(` 뒤 줄을 바꾸거나 `o.env`를 넘기기, `//` 줄이 아닌 주석에 `PEAKET_BATCH_RESULT_DIR`를 적기.
+- **그래도 받아들이는 까닭**: 받는 꼴은 '실패 확인'의 '계획에 없어 시험이 정한 모양'에 적혀 있고, 있는 모듈(`infra/modules/db-secrets`)과 같은 쓰기라 구현이 막히지 않는다. 함수 묶음 버킷이 비면 별칭 리소스가 없으므로, 별칭 ARN을 쓰는 구현은 정책 출력도 그 조건 안에 두어야 한다(`terraform validate`로는 드러나지 않는다). 글로 이은 ARN을 쓰면 이 문제가 없다. 다른 꼴이 꼭 필요하면 구현 담당이 시험을 고치지 말고 이의로 올린다.
+- **RV-12 (낮음) 늦춘 읽기 둘 뒤에 남는 시간이 0.3초다.** `services/edge-flag-writer/test/write-edge-flag.test.ts`의 '마감은 요청마다가 아니라'와 '부딪쳐 다시 쓰는 동안에도'. 실제 SDK의 서명 시간은 아직 재지 못했다. 서명이 느리거나 기계가 바쁘면 맞는 구현도 마지막 PUT까지 가지 못해 요청 수 단언에서 빨강이 된다(추측). 놓치는 틀린 구현은 없다. 그렇게 되면 이의로 올려 늦춤을 0.5초로 줄인다. 시도마다 새로 세는 구현은 그때도 2.0초라 1.9초 타이머에 진다.
+- **구현 리뷰가 볼 것**: `start.ts`가 넘긴 `warn`이 실제 로그로 나가는지. 아무것도 하지 않는 함수를 넘겨도 시험은 통과한다.
+
+**고정 조건**: `services/admission-ctrl/test-int/start-result-files.int.test.ts`는 옮긴 뒤 돌리지 않은 채 고정해도 된다. 옮기기 전 모양으로 기준 트리의 실패, 임시 구현의 통과, 고른 저장소를 버리는 구현의 실패를 이미 봤고, 바뀐 것은 시작 오류를 시험 안에서 다시 던지는 자리뿐이다. 대신 구현 담당은 제품 코드를 바꾸기 전에 이 파일 하나를 돌려, '건너뜀'이 아니라 **실패 1/1**이고 까닭이 `PEAKET_BATCH_RESULT_DIR`가 없다는 오류인 것을 '실패 확인'에 적는다. 다르게 나오면 구현을 시작하지 않고 시험 담당에게 돌린다.
+
 ### 구현 리뷰
 
 - 아직 하지 않았다.
@@ -332,3 +359,4 @@ node tools/ci/roles-check.mjs --base origin/develop --head feature/HOT-012-edge-
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T10:38+09:00 | 2026-12-14T12:20+09:00 |
 | review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T12:30+09:00 | 2026-12-14T12:41+09:00 |
 | test | hot012-edge-adapters-test | claude-opus-5-5 | 2026-12-14T12:43+09:00 | 2026-12-14T13:43+09:00 |
+| review | hot012-edge-adapters-review | claude-opus-5-5 | 2026-12-14T13:47+09:00 | 2026-12-14T13:48+09:00 |
