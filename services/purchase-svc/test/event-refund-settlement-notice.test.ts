@@ -5,6 +5,7 @@
 // 정산 포트는 대역(SettlementRecalculationPort를 implements, 실패 주입)이고, HTTP 어댑터는 내부 HTTP 클라이언트 대역으로 경로·머리·본문·오류를 본다.
 // 단언 값은 정본·계획 값(1분·5분·15분, 3영업일, 3초)을 적고 경계 직전(−1ms)과 경계를 둘 다 잰다.
 // 기준 트리: settlement 의존·HttpSettlementRecalculation이 없어 실패한다(계획 §7).
+import type { ExternalRequest } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { MemoryEventRefundStore } from '../src/modules/refund/adapters/memory-event-refund-store.js';
 import { HttpSettlementRecalculation } from '../src/modules/refund/adapters/http-settlement-recalculation.js';
@@ -212,7 +213,7 @@ describe('J-T23 ① 정산 알리기 HTTP 어댑터(HttpSettlementRecalculation)
     return {
       calls,
       client: {
-        request: async (r: { method: string; path: string; params?: Readonly<Record<string, string | number>>; headers?: Readonly<Record<string, string>>; body?: string | Uint8Array; timeoutCapMs?: number }) => {
+        request: async (r: ExternalRequest) => {
           calls.push({ method: r.method, path: r.path, ...(r.params ? { params: r.params } : {}), ...(r.headers ? { headers: r.headers } : {}), ...(typeof r.body === 'string' ? { body: r.body } : {}), ...(r.timeoutCapMs === undefined ? {} : { timeoutCapMs: r.timeoutCapMs }) });
           if (status === 'throw') throw Object.assign(new Error('connect ETIMEDOUT 10.0.0.1:8080'), { code: 'ETIMEDOUT' });
           return new Response(JSON.stringify({ requestId: REQUEST }), { status, headers: { 'content-type': 'application/json' } });
