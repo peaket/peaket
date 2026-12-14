@@ -1,14 +1,6 @@
-// 현장 스캐너 오류 수집 초기화(F-01-12-sentry, OPS-070, docs/frontend.md §5.16, docs/observability.md §11).
-// Vite는 VITE_*만 브라우저에 넣는다. 앱은 공용 잠금 모듈 하나만 들고, 서버 DSN과 섞지 않는다.
-import { startBrowserErrorReporting } from '@peaket/telemetry/sentry';
+// 현장 스캐너 오류 수집의 첫 묶음 조각(F-01-12-sentry, FIX-sentry-lazy-2026-12-14, OPS-070, docs/frontend.md §5.8·§5.16, docs/observability.md §11).
+// 오류를 바로 듣기 시작하고, SDK가 든 시작 모듈은 문서 load 뒤에 받는다. Vite는 VITE_*만 브라우저에 넣는다(서버 DSN과 섞지 않는다).
+import { queueErrorsUntilLoaded } from '@peaket/telemetry/sentry-lazy';
 
-/** 경로 템플릿. 실제 주소·쿼리·조각은 싣지 않는다 */
-const SCANNER_ROUTES: readonly string[] = ['/scan', '/scan/[eventId]', '/', '/login'];
-
-export const scannerErrorReporting = startBrowserErrorReporting({
-  app: 'scanner',
-  dsn: import.meta.env.VITE_PEAKET_SENTRY_DSN,
-  environment: import.meta.env.VITE_PEAKET_ENV || 'local',
-  release: import.meta.env.VITE_PEAKET_DPL,
-  routes: SCANNER_ROUTES,
-});
+// DSN이 없으면 Vite가 이 문장을 import()째 지워 SDK 덩어리도 만들지 않는다
+if (import.meta.env.VITE_PEAKET_SENTRY_DSN) queueErrorsUntilLoaded(() => import('./sentry-start'));
