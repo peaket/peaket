@@ -2,6 +2,62 @@
 import type { AuditChain } from '../../audit/index.js';
 import type { AuditRecord } from '../../audit/audit.js';
 import type { PayoutApprovalRecord, PayoutBatchDetailView, PayoutBatchView } from './payout-approval.js';
+import type { ExpiryAttemptStatus, ExpiryBacklogSide, ExpiryDeliveryFailure, ExpiryUnknownReason } from './payout-expiry.js';
+
+/** 지급 만료 시도 한 행(docs/data.md payout_expiry_attempt, ADR-0452). 시각은 앱 시계의 밀리초이고, 값이 없으면 null이다 */
+export interface PayoutExpiryAttempt {
+  readonly batchId: string;
+  readonly approvalId: string | null;
+  readonly pg: 'TOSS' | 'PORTONE';
+  readonly payoutDate: string;
+  readonly status: ExpiryAttemptStatus;
+  /** 답을 모르는 채 이어진 시도 수 */
+  readonly attempts: number;
+  /** 답을 모르기 시작한 시각. 다시 불러도 그대로다 */
+  readonly requestedAtMs: number;
+  readonly lastAttemptAtMs: number;
+  readonly lastError: ExpiryUnknownReason | ExpiryDeliveryFailure | null;
+  readonly confirmedAtMs: number | null;
+  readonly postponedPayoutDate: string | null;
+  readonly promoterIds: readonly string[] | null;
+  readonly notifyRequired: boolean;
+  readonly notifyClaimedUntilMs: number | null;
+  readonly deliveredPromoterIds: readonly string[];
+  readonly alertedAtMs: number | null;
+  readonly notifiedAtMs: number | null;
+}
+
+/** 밀린 묶음: 답을 모르는 것(모르기 시작한 시각부터)과 덜 보낸 것(확인한 시각부터) */
+export interface PayoutExpiryBacklog {
+  readonly unconfirmed: ExpiryBacklogSide;
+  readonly undelivered: ExpiryBacklogSide;
+}
+
+/**
+ * 지급 만료 시도 원장. 묶음마다 한 행이고, 메서드마다 짧은 문장 하나다. 열린 행은 답을 모르거나(REQUESTED) 알림을 맡고 덜 보낸(CONFIRMED) 행이다.
+ * nowMs는 앱 시계 값이다.
+ */
+export interface PayoutExpiryLedger {
+  /** payment를 부르기 전에 시도를 적고 바뀐 행을 준다. REQUESTED면 시도 수만 늘고, REFUSED면 새 시도로 다시 열며, CONFIRMED는 상태를 바꾸지 않는다 */
+  open(i: { batchId: string; approvalId: string | null; pg: 'TOSS' | 'PORTONE'; payoutDate: string }, nowMs: number): Promise<PayoutExpiryAttempt>;
+  /** REQUESTED일 때만 실패 이름을 적는다 */
+  unknown(batchId: string, failure: ExpiryUnknownReason, nowMs: number): Promise<void>;
+  /** REQUESTED일 때만 REFUSED로 닫는다 */
+  refuse(batchId: string, nowMs: number): Promise<void>;
+  /** 만료를 확인했다. 날짜·목록·시각은 처음 값만 남고, 알림 책임은 참으로만 커진다. 행이 없으면 던진다 */
+  confirm(batchId: string, i: { postponedPayoutDate: string; promoterIds: readonly string[]; notifyRequired: boolean }, nowMs: number): Promise<void>;
+  /** 열린 행. 모르기 시작한 시각·묶음 ID 차례 */
+  listOpen(limit: number): Promise<readonly PayoutExpiryAttempt[]>;
+  /** 덜 보낸 행의 보내기를 잡는다. 다른 파드가 잡은 시간 안이거나 보낼 행이 아니면 undefined */
+  claimDelivery(batchId: string, nowMs: number): Promise<PayoutExpiryAttempt | undefined>;
+  recordDelivered(batchId: string, promoterId: string): Promise<void>;
+  recordAlerted(batchId: string, nowMs: number): Promise<void>;
+  /** 실패 이름만 적는다. 잡은 시간은 놓지 않는다(같은 바퀴의 다른 파드가 곧바로 다시 보내지 않게) */
+  recordDeliveryFailure(batchId: string, failure: ExpiryDeliveryFailure): Promise<void>;
+  /** 경보와 모든 판매자를 다시 세어 다 보냈을 때만 끝낸다. 끝냈으면 true */
+  finishDelivery(batchId: string, nowMs: number): Promise<boolean>;
+  backlog(): Promise<PayoutExpiryBacklog>;
+}
 
 export interface PayoutApprovalStore {
   /** 상태 행과 감사 기록을 같은 트랜잭션에 쓴다(감사 기록이 있으면) */
@@ -11,6 +67,12 @@ export interface PayoutApprovalStore {
   /** version 조건부 갱신과 감사 기록을 같은 트랜잭션에 쓴다. 다른 승인이 먼저 갱신했으면 false */
   save(record: PayoutApprovalRecord, audit?: AuditRecord): Promise<boolean>;
   list(filter: { status?: readonly string[] | undefined; requesterId?: string | undefined; awaitingApprover?: string | undefined; limit: number }): Promise<PayoutApprovalRecord[]>;
+  /** 그 묶음의 모든 지급 승인(상태와 상관없이). 없으면 빈 배열 */
+  listByBatch(batchId: string): Promise<PayoutApprovalRecord[]>;
+  /** 그 묶음의 REJECTED 승인이 있는가. 반려는 payment가 묶음을 지운 뒤에만 저장되므로 '만료된 적이 없다'는 증거다(ADR-0452 결정 5) */
+  wasReleased(batchId: string): Promise<boolean>;
+  /** 15시 만료의 시도 원장. 저장소의 칸이라 조립이 빠뜨릴 수 없다 */
+  readonly expiry: PayoutExpiryLedger;
 }
 
 export interface PayoutPaymentClient {
