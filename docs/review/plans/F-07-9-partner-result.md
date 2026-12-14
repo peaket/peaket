@@ -1,0 +1,161 @@
+# 작업 계획: F-07-9-partner-result — 판매자 정보 변경 요청의 결과를 파트너 화면에 보인다
+
+- **묶음**: F-07-9-partner-result(LCH-170). 소유자 결정 2026-12-14(`F-07-9-audit.md` Q-1): SCR-020에 '반려' 상태·결정 시각·정해 둔 사유 범주를 보인다. 운영자가 쓴 글은 보이지 않는다. 알림함·이메일은 만들지 않는다.
+- **등급·차례**: A(기능 표의 F-07-9가 A). 계획 → 시험 → 시험 리뷰 → 시험 고정 → 구현 → 구현 리뷰(새 세션) → 지적 반영 → 고친 곳 다시 보기 → 기록(ADR-0381).
+- **바탕**: 가지 `feature/F-07-9-partner-result`, 기준 `origin/develop` `f30ca04da`.
+- 검토 기록이고 규범이 아니다. 정본은 settlement §6·§13 J-T45, d5 §6.1·§7.13, [ADR-0460](../../adr/0460-seller-change-result-on-partner-screen.md)이다. 범주의 이름과 글은 여기 옮겨 적지 않는다.
+
+## 1. 지금 있는 것(코드로 확인)
+
+| 물음 | 답 |
+| --- | --- |
+| 운영자의 결정이 범주를 받나 | 아니다. 본문은 `decision`과 글 `reason`(1~500자)뿐이다(`inbound/ops-promoter.controller.ts` `SellerChangeDecisionBodySchema`, openapi `SellerChangeDecision`) |
+| 저장 | `seller_profile_change`에 `status`·`decided_at`·`decided_by`·`decision_reason`이 있다. 범주 칸은 없다 |
+| 파트너 조회 | `GET /v1/partner/seller-profile`이 검토 중(`IN_REVIEW`)만 찾아 준다. 결정된 요청은 응답에 없다. 판매자 값과 요청을 트랜잭션 둘로 따로 읽는다 |
+| 다시 요청 | 검토 중이 없으면 새 행을 만든다. 파트너마다 검토 중은 하나다(`seller_profile_change_open_uq`). 상태는 검토 중 → 승인이나 반려로 한 번만 바뀐다 |
+| 다른 테넌트 | 행 보안(0066)과 `promoter_id` 조건으로 자기 행만 읽는다. 다만 `core_partner`에 표 전체 읽기를 줘서 자기 행의 `decision_reason`은 DB에서 읽힌다. 지금은 조회 코드가 고르지 않을 뿐이다 |
+| 옛 결정 | 글만 있다. 범주는 비운다(ADR-0460 결정 4) |
+
+## 2. 이 커밋에서 고친 문서
+
+settlement §6(범주 표·보이는 규칙)·§9·§13 J-T45·§14(한계)·§15(운영 확인), d5 §6.1(상태 둘)·§7.13, planning/04 SCR-020·SCR-065, data.md `seller_profile_change`, authz-matrix §5.3, ASVS settlement 2.2.1·8.2.3·8.4.1, `F-07-9-audit.md` Q-1, ADR-0460. J-T44는 같은 날 다른 갈래(F-06-3)가 쓰고 있어 J-T45를 썼다.
+
+openapi와 생성물은 구현 담당이 한 커밋에 넣는다. 생성물 없이 계약만 먼저 바꾸면 `gen:check`가 깨진다.
+
+## 3. 공개 인터페이스
+
+### 3.1 계약(`docs/api/openapi.yaml`)
+
+| 자리 | 바꾸는 것 |
+| --- | --- |
+| 새 스키마 `SellerRejectionCategory` | `type: string`, `enum: [EVIDENCE_MISSING, EVIDENCE_MISMATCH, REGISTRY_MISMATCH, DIFFERENT_BUSINESS, OTHER]`. 요청에만 쓴다 |
+| `SellerChangeDecision` | `reasonCategory: { $ref: SellerRejectionCategory }`를 더한다. `required`는 `[decision, reason]` 그대로. 설명에 "REJECTED면 있어야 하고 APPLIED면 없어야 한다(어기면 422)"와 "`reason`은 파트너에게 보이지 않는다" |
+| `SellerChangeDecisionResult` | `reasonCategory: { type: [string, 'null'], x-extensible-enum: [같은 다섯] }` |
+| 새 스키마 `SellerChangeOutcome` | `required: [requestId, status, fields, requestedAt, decidedAt, reasonCategory]`. `status`는 `enum: [APPLIED, REJECTED]`, 시각 둘은 `date-time`, `fields`는 문자열 배열, `reasonCategory`는 위와 같다 |
+| `SellerProfile` | `lastDecision: { oneOf: [SellerChangeOutcome, { type: 'null' }] }`. 설명 "가장 최근 요청의 결과. 검토 중인 요청이 있거나 결정된 요청이 없으면 null" |
+| 오류 목록(`seller-change-*`가 있는 자리) | `seller-change-category-invalid: { status: 422, title: "반려에는 사유 범주를 하나 고르고, 승인에는 고르지 않습니다" }`. 결정 경로의 422 설명에도 더한다 |
+
+그다음 `pnpm --filter @peaket/contracts gen`, `pnpm --filter @peaket/api-client gen`. `x-extensible-enum`은 이 계약에서 처음 쓰므로 생성된 형이 문자열인지 본다.
+
+### 3.2 마이그레이션 `0081_seller_profile_decision_reason_category.sql`
+
+번호는 합치기 직전 develop의 다음 번호로 다시 본다. 차례는 다음과 같고, 지금 있는 행을 고치는 문장은 없다.
+
+1. `ADD COLUMN "decision_reason_category" text`(비울 수 있다).
+2. CHECK `seller_profile_change_reason_category_check`: 비었거나, `status = 'REJECTED'`이면서 다섯 가운데 하나. `NOT VALID`로 더하고 같은 파일에서 검증한다(0079와 같은 꼴).
+3. `REVOKE SELECT ON "seller_profile_change" FROM core_partner` 뒤 `GRANT SELECT ("id", "promoter_id", "changes", "status", "requested_at", "decided_at", "decision_reason_category")`. INSERT와 정책은 그대로 둔다. 이전 판 코드가 파트너 역할로 읽는 칸은 모두 이 안에 있어 배포 중에도 돈다.
+
+### 3.3 core-svc(`services/core-svc/src/modules/catalog/`)
+
+```ts
+// domain/seller-profile.ts
+export const SELLER_REJECTION_CATEGORIES = ['EVIDENCE_MISSING', 'EVIDENCE_MISMATCH', 'REGISTRY_MISMATCH', 'DIFFERENT_BUSINESS', 'OTHER'] as const;
+export type SellerRejectionCategory = (typeof SELLER_REJECTION_CATEGORIES)[number];
+export interface SellerChangeOutcome {
+  requestId: string; status: SellerChangeDecision; fields: string[];
+  requestedAt: string; decidedAt: string; reasonCategory: SellerRejectionCategory | null;
+}
+/** 저장된 결정 하나 → 파트너에게 보일 여섯 칸. 결정 시각이 없거나 검토 중이면 null */
+export function sellerChangeOutcome(row: { id: string; changes: unknown; status: string; requestedAt: Date; decidedAt: Date | null; reasonCategory: string | null }): SellerChangeOutcome | null;
+```
+
+- `SellerChangeDecisionInput`에 `reasonCategory?: SellerRejectionCategory | null`, `decidedReasonCategory?: SellerRejectionCategory | null`. `SellerChangeDecisionResult`·`SellerChangeDecisionDone`에 `reasonCategory: SellerRejectionCategory | null`. `SellerChangeDecisionWrite`·`SellerChangeDecisionBody`에 `reasonCategory?`.
+- `planSellerChangeDecision`의 검사 차례: 역할 → 글 → 항목 → **이미 결정됐는지**(같은 결정이면 저장된 범주, 다른 결정이면 409) → **범주**. 범주를 마지막에 보므로 이전 판 콘솔이 범주 없이 다시 보낸 같은 반려는 지금처럼 200이다.
+- `PartnerSellerSource`에 `lastChange: { id; changes; status; requestedAt; decidedAt; reasonCategory } | null`. `PartnerSellerProfile`에 `lastDecision: SellerChangeOutcome | null`.
+- `drizzle-catalog-repository.ts` `partnerSeller`: 판매자 값과 요청을 **같은 트랜잭션**(repeatable read)에서 읽는다. 따로 읽으면 승인 결과와 옛 상호가 한 응답에 섞일 수 있다. 요청은 한 질의로 하나만 읽는다: `order by (status = 'IN_REVIEW') desc, requested_at desc, id desc limit 1`. 검토 중이면 `pendingChange`, 아니면 `lastChange`다. 고르는 칸은 §3.2의 3에 있는 것뿐이다.
+- 바꿀 다른 파일: `schema.ts`(칸·CHECK), `drizzle-promoter-store.ts`·`memory-promoter-store.ts`(쓰기·되읽기), `memory-catalog-repository.ts`(같은 규칙), `promoters.ts`(로그와 응답에 `reasonCategory`), `partner-home.ts`, `ops-promoter.controller.ts`(본문에 `z.enum(…).optional()`, 응답에 nullable), `domain/{partner-home,promoter-ports}.ts`.
+- 감사 본문 `sellerChangeAuditRecord`와 ops-svc는 바꾸지 않는다.
+
+### 3.4 파트너 콘솔(`apps/partner/src/`)
+
+- `shared/api/partner-live.ts`: `SellerChangeOutcome`과 `PartnerSellerProfile.lastDecision?: SellerChangeOutcome | null`. 이전 판 서버는 칸을 주지 않으므로 선택 칸이다.
+- `_pages/partner-settings/model/seller-live.ts`: `sellerRejectionText(category: string | null): string`과 `lastDecisionView(profile): { kind: 'rejected' | 'applied'; badgeText: string | null; decidedAtText: string; fieldsText: string; reasonText: string | null } | null`. 검토 중이거나 결과가 없으면 null이다. 시각은 `shared/lib/kst.ts`의 `kstStamp`, 배지는 `kstMonthDay`를 쓴다.
+- `ui/seller-live-view.ts`: d5 §6.1의 '변경 요청 반려'·'변경 반영됨'을 그린다. 배지는 `badge badge-danger badge-lg`, 배너는 `banner banner-danger`·`role="status"`다.
+- `ui/live/SellerLive.tsx`: 202 뒤 `pendingChange`를 넣을 때 `lastDecision`을 null로 바꾼다.
+- `?state=` 미리보기 보드에는 상태를 더하지 않는다. 실제 판의 시험이 같은 그림을 본다.
+
+### 3.5 관제 콘솔(`apps/console-host/src/pages/partners/`)
+
+- `model/seller-review.ts`: `SellerReviewDraft.category: SellerRejectionCategory | null`(비움·새로 시작·파트너 바꿈에서 null), `SELLER_REJECTION_OPTIONS`(코드와 고르는 이름: 근거 서류 없음 · 근거 서류와 다름 · 등록 정보와 다름 · 다른 사업자 · 그 밖의 이유), `validateSellerDecision(decision, reason, category)`, `sellerDecisionBody(decision, reason, category)`(승인이면 칸을 빼고 보낸다). 오류 글은 `seller-change-category-invalid`를 따로 가른다.
+- `ui/ConnectedPage.tsx`: 반려일 때만 선택 칸(`<select>`, 처음 값 없음)을 사유 위에 둔다. 칸 이름은 d5 §7.13대로다.
+
+## 4. 시험(시험 담당)
+
+이름은 `J-T45 ①`처럼 달고, 보안을 보는 것에는 `[ASVS v5.0.0-8.2.3]`·`[ASVS v5.0.0-8.4.1]`·`[ASVS v5.0.0-2.2.1]`을 더한다.
+
+| 세부 | 파일 | 단언 |
+| --- | --- | --- |
+| ① 범주 규칙 | `services/core-svc/test/seller-change-decision.test.ts` | 다섯 범주 각각 반려됨. 반려에 없음·승인에 있음 → `seller-change-category-invalid` 422. 검사 차례: 역할 403과 글 422가 먼저, 이미 다른 결정이면 범주가 없어도 409 |
+| ① HTTP | `test/seller-review.http.test.ts` | 422 둘과 목록 밖 400(`reasonCategory: 'FRAUD'`, 소문자, 빈 글자). 그 뒤 상세의 `pendingSellerChange`가 그대로이고 감사 보내기 0건. 성공하면 응답과 로그에 `reasonCategory` |
+| ② 여섯 칸 | `test/partner-home.http.test.ts` | 반려 뒤 `lastDecision`의 칸 이름이 정확히 여섯. 글에 넣은 표시 문자열과 결정자 ID가 **응답 전체 글**에 없다. 승인은 `reasonCategory` null이고 `seller`는 새 값. 관리자·실무자 응답이 같다. 결정된 적 없으면 null |
+| ③ 되풀이·겹침 | `seller-change-decision.test.ts`, 통합 | 다른 범주로 다시 보내도 처음 범주·시각. 실제 PostgreSQL에서 서로 다른 범주의 반려 둘을 함께 보내면 저장된 범주가 하나이고 두 응답이 그 값으로 같다 |
+| ④ 다시 요청 | `partner-home.http.test.ts`, 통합 | 반려 → 새 요청: `pendingChange`는 새 ID, `lastDecision` null. 새 요청 승인: `lastDecision`은 새 ID·`APPLIED`. 요청 시각이 같은 두 행은 ID가 큰 쪽 |
+| ⑤ 테넌트·칸 권한 | 통합(새 파일 `test-int/f079-partner-result.int.test.ts`) | 파트너 B 응답의 `lastDecision` null. `core_partner`로 A의 행 조회: B 테넌트면 0행. `decision_reason`·`decided_by`·`audit_sent_at`을 고르면 42501, 파트너 칸은 읽힌다. 파트너 요청 넣기는 그대로 된다 |
+| ⑥ 옛 반려·CHECK | 통합과 `test/`의 마이그레이션 글 시험 | 범주가 빈 반려 행은 `reasonCategory` null로 나온다. 목록 밖 값, 승인·검토 중 행의 범주는 23514. 0081에 행을 고치는 `UPDATE` 문이 없다 |
+| ②④ 한 시점 읽기 | 통합 | 판매자 값을 읽은 뒤 요청을 읽기 전에 승인을 커밋시켜도 한 응답에 옛 상호와 `APPLIED`가 함께 나오지 않는다(잠금이나 두 연결로 차례를 정한다. 고정 대기 금지) |
+| ⑦ 파트너 화면 | `apps/partner/src/_pages/partner-settings/model/seller-live.test.mjs`, 순수 렌더를 읽는 같은 폴더 시험, `tools/web-checks/reflow/partner-mobile.spec.mjs` | 다섯 범주·null·모르는 코드의 글이 settlement §6과 같다(코드 이름은 화면에 안 나옴). 검토 중과 결과가 함께 와도 검토 중만. 칸이 없는 옛 응답에서 깨지지 않음. 관리자·실무자의 안내가 다름. 360에서 반려 배너가 보이고 가로 넘침 없음. 768에서 반려 뒤 다시 요청하면 반려가 사라지고 검토 중이 보임 |
+| ⑧ 관제 화면 | `apps/console-host/src/pages/partners/model/seller-review.test.mjs`·`seller-review-switch.test.mjs`·`ui/wiring.test.mjs` | 반려에 범주가 없으면 안내 글이 나오고 보내지 않음. 승인 본문에는 칸이 없음. 파트너 바꿈·다시 누름에서 범주가 비워짐. 글이 파트너에게 안 보인다는 칸 이름 |
+| 계약 | `packages/api-client/test/seller-profile-review-contract.test.ts` | §3.1의 칸과 `required`, `SellerChangeOutcome`에 글·결정자·바꿀 값 칸이 없음 |
+
+**고쳐야 하는 지금 시험**(반려에 범주가 생겨 뜻이 바뀐다. 모두 시험 담당 몫): `seller-change-decision.test.ts` T2-05, `seller-review.http.test.ts` T1-03, `seller-change-audit.http.test.ts`의 검토 중 반려 셋(242·281·404줄), 통합 `f079-seller-change-audit`의 반려(140줄)·`f079-seller-profile-review` 193줄, `partner-home.http.test.ts`의 `ALLOWED_PROFILE`, 계약 시험의 본문 칸 목록, 콘솔 초안 비교(`seller-review-switch.test.mjs` 50줄). J-T43 ②의 감사 본문 여섯 칸 단언은 **바꾸지 않는다**.
+
+Docker가 꺼진 자리에서는 통합 시험을 쓰기만 하고 돌리지 않는다. 돌리지 못한 것은 '실패 확인'·'시험 결과'에 그대로 적고 초안 PR CI에서 확인한다.
+
+## 5. 실패 상황
+
+| 상황 | 결과 |
+| --- | --- |
+| 이전 판 콘솔이 범주 없이 반려한다(배포 중) | 422. 요청은 검토 중으로 남고 새로 고치면 새 화면이다 |
+| 새 콘솔이 이전 판 core-svc에 범주를 보낸다 | 닫힌 본문이라 400. 그래서 core-svc를 먼저 배포한다 |
+| 이전 판 core-svc가 반려를 저장한다(배포 중) | 범주가 빈 반려가 남고 옛 반려와 같은 글로 보인다 |
+| 두 운영자가 함께 반려한다 | 먼저 커밋한 범주만 남는다. 뒤의 사람도 200이고 응답의 범주가 저장된 값이다 |
+| 결정 커밋 뒤 ops 감사가 실패한다 | 지금과 같다(J-T43 ③). 파트너에게는 결과가 바로 보인다 |
+| 운영자가 글에 개인정보나 내부 판단을 적는다 | 파트너 응답·DB 칸 권한 두 겹이 막는다. 범주 글은 정해 둔 것뿐이다 |
+
+**배포 차례**: 마이그레이션 → core-svc → 두 콘솔. **되돌리기**: 콘솔과 core-svc를 이전 판으로 되돌리면 된다. 새 칸은 비울 수 있고 이전 판이 읽는 칸의 권한이 남아 있어 마이그레이션은 되돌리지 않는다.
+
+## 6. 비목표
+
+알림함·이메일, 지난 요청 목록, 화면의 자동 새로 고침, 운영자 글을 파트너에게 보이는 길, ops 감사 본문 바꾸기, 결정한 뒤 범주 고치기, `seller_profile_change_decided` 로그의 전후 값(F-07-9-audit Q-3).
+
+## 7. 게이트(구현 단계)
+
+- `pnpm --filter @peaket/contracts gen:check`, `pnpm --filter @peaket/api-client test`, 계약 차이 검사(깨짐 0)
+- `pnpm exec turbo run typecheck test --filter=@peaket/core-svc --filter=@peaket/partner --filter=@peaket/console-host`(이름은 각 `package.json`에서 확인), `pnpm lint`
+- core-svc 통합 시험 전체와 ops-svc 통합 시험(초안 PR CI. ops-svc가 core-svc 원본을 가져온다)
+- `node tools/ci/migration-check.mjs check`, Squawk, 파트너 콘솔 첫 JS 예산, `tools/web-checks`의 reflow
+- `python tools/doc-check/check_all.py`, `node tools/ci/roles-check.mjs`, 장부 `--require`. J-T45를 F-07-9 장부 범위에 넣는 것은 기록 담당이 한다.
+
+## 8. 남은 위험
+
+- 범주 다섯의 이름과 글은 추천안이다. 소유자가 바꾸면 settlement §6 표와 화면 글만 고치면 되고, 코드를 더하거나 빼면 계약과 CHECK도 고친다.
+- 반려 글을 파트너 화면과 settlement가 따로 갖는다. ⑦ 시험이 둘을 견준다.
+- 마이그레이션 번호와 J-T·ADR 번호는 다른 갈래와 겹칠 수 있다. 합치기 직전에 다시 본다.
+
+## 실패 확인
+
+시험 담당이 적는다.
+
+## 시험 이의
+
+아직 없다.
+
+## 시험 결과
+
+구현 담당이 적는다.
+
+## 리뷰
+
+### 시험 리뷰
+
+시험 리뷰 담당이 적는다.
+
+### 구현 리뷰
+
+구현 리뷰 담당이 적는다.
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | partner-result-plan | claude-opus-5-5 | 2026-12-14T10:50+09:00 | 2026-12-14T11:04+09:00 |
