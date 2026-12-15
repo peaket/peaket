@@ -35,7 +35,12 @@ CI 실행 `49605891063`의 로그에서 위 실패를 확인했다. Docker Deskt
 
 ## 리뷰
 
-시험 리뷰 전 자리다.
+- **판정: 시험 변경 고정.** 시험 커밋 `2bf4c81bc`의 기대값을 `db/roles.sql`·새 마이그레이션 정본과 대조했다.
+  - core `maintenance-round`·`sale-eligibility`의 `partner-notification-purge`, `rls`의 `promoter_notify_read`, `notify-partner`·ops `payout-notice-flow`의 `PEAKET_NOTIFY_MAIL_PROVIDER=file`은 F-06-3-notice 구현과 맞다.
+  - purchase `order_event` 덧붙이기 전용, payment `payment_app` 권한 19줄, `receivable_action`의 `payment_app` INSERT·SELECT는 `db/roles.sql`과 같다.
+  - `app-role.pending`의 48개는 모두 시험만 쓰는 표·시퀀스·트리거·`test_hooks` 스키마를 만지거나 검증용으로 Outbox·감사 표를 직접 읽는 경우다. 서비스 문장 권한 누락은 `tools/ci/app-role-grants.mjs check` 통과로 확인했다.
+  - `app-role-connection`의 슈퍼유저 확인은 정비 로그인 연결을 앱 역할로 바꾸지 않고, `app-role.setup`의 연결 수 2는 권한 오류 뒤 pg 풀이 연결을 버리는 실제 동작을 반영한다.
+- **남은 확인**: Docker Desktop을 띄울 수 없어 PostgreSQL 통합 시험·kind·promtool의 실제 통과는 다음 CI에서 본다. `web / budgets`의 209ms 실패는 코드 변경이 없어 재실행에서 다시 본다.
 
 ## 담당 표
 
