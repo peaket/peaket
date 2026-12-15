@@ -72,7 +72,13 @@
 
 ## 실패 확인
 
-아직 시험 담당이 시험 커밋에서 실제 실패 결과를 적는다.
+시험 담당(2026-12-16, 가지 `feature/lane12-INT-03-2026-12-16`)이 구현 전 트리에서 `node --test tools/ci/web-checks-ci.test.mjs`를 돌렸다. 시험 3개 가운데 **1개 통과·2개 실패**다.
+
+- `INT-03 ①` 실패: `tools/web-checks/package.json`의 `test` 스크립트에 `scanner-k10/*.test.mjs`가 없다. 현재 스크립트는 `node --test "seed-css/*.test.mjs" "lib/*.test.mjs" "seatmap/*.test.mjs" "seats/*.test.mjs" "budgets/*.test.mjs" "static/*.test.mjs" "reflow/*.test.mjs" "console-baseline/*.test.mjs"`이다.
+- `INT-03 ②` 실패: `ci-web.yml`에 `tools/web-checks`에서 `pnpm run scanner-t1`을 도는 잡이 없다(`pnpm test`를 도는 `visual` 잡은 있다).
+- `INT-03 ③` 통과: `scanner-t1` 스크립트와 `playwright.scanner-t1.config.mjs`의 `testMatch`·`webServer` 없음은 이미 갖춰져 있다(배선 전 지킴 시험).
+
+배선과 별개로 시험 자체는 건강하다: `tools/web-checks`에서 `node --test "scanner-k10/*.test.mjs"`가 **51개 모두 통과**(169ms, 브라우저·Docker 없음), `corepack pnpm run scanner-t1`이 **3개 모두 통과**(2.0s, 로컬 Chromium).
 
 ## 리뷰
 
@@ -83,3 +89,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | int03-scanner-k10-20261216-plan | deepseek-v4.1-flash | 2026-12-16T04:27:42+09:00 | 2026-12-16T04:31:00+09:00 |
+| test | int03-scanner-k10-20261216-test | deepseek-v4.1-flash | 2026-12-16T04:31:00+09:00 | 2026-12-16T04:31:52+09:00 |
