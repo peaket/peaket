@@ -46,7 +46,7 @@ import {
   StaticPaymentGateways,
 } from '../src/modules/payment/server.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
-import { type GrpcStack, newId, startGrpcStack, tossConfirm, unary } from './support.js';
+import { type GrpcStack, newId, startGrpcStack, tossConfirm, unary, warmHotPool } from './support.js';
 
 const SIM_NOW_MS = Date.parse('2026-11-09T01:00:00.000Z');
 const SHORT: Partial<EntryPauseJudgeConfig> = { probeWindowMs: 3_000, probeIntervalMs: 1_000, trialSampleSize: 3, trialFailureLimit: 2, trialMaxMs: 10_000, channelOpenHoldMs: 5_000, channelStartWaitSeconds: 0.001, channelOpenWaitSeconds: 0.001 };
@@ -76,6 +76,7 @@ beforeAll(async () => {
   simKey = `sim_sk_${randomBytes(16).toString('hex')}`;
   app = buildSimulatorApp({ secretKey: simKey, clock: { now: () => SIM_NOW_MS }, confirmLatency: { kind: 'none' } });
   simUrl = await app.listen({ host: '127.0.0.1', port: 0 });
+  await warmHotPool(hot);
 }, 180_000);
 
 afterAll(async () => {
