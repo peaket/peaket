@@ -32,7 +32,15 @@ export type LocaleChoice =
   /** location으로 옮긴다. remember가 있으면 쿠키에 적는다 */
   | { kind: 'move'; location: string; remember?: Locale };
 
+/**
+ * 이동 주소로 써도 되는 같은 출처 경로인가(docs/frontend.md §5.14.3 `safeNext()`와 같은 꼴). Next 서버는 미들웨어 전에 `//`를 정리하지만
+ * 같은 규칙을 쓰는 엣지 함수에는 그 정리가 없어, `//evil.example/x?lang=ko`가 다른 출처로 가는 열린 이동이 된다(리뷰 WEB-polish-2026-12-14 RV-01)
+ */
+const sameOriginPath = (p: string): boolean =>
+  p.startsWith('/') && !p.startsWith('//') && !p.startsWith('/\\') && !/[\\\u0000-\u001f\u007f]/.test(p) && !/%(2f%2f|5c)/i.test(p);
+
 export function chooseLocale(i: ChoiceInput): LocaleChoice {
+  if (!sameOriginPath(i.pathname)) return { kind: 'stay' };
   if (splitLocale(i.pathname).locale !== 'ko') return { kind: 'stay' };
   const params = new URLSearchParams(i.search);
   if (params.get(KO_PARAM) === 'ko') {
