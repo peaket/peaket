@@ -110,5 +110,21 @@ develop 실행 49466801342에서 여섯 갈래가 빨개졌다.
 | --- | --- | --- | --- | --- |
 | plan | web-ci-plan | deepseek-v4.1-flash | 2026-12-15T16:15+09:00 | 2026-12-15T16:25+09:00 |
 | test | web-ci-test | deepseek-v4.1-flash | 2026-12-15T16:25+09:00 | 2026-12-15T16:25+09:00 |
-| review | web-ci-review | deepseek-v4.1-flash | 2026-12-15T16:35+09:00 | 2026-12-15T16:55+09:00 |
+| review | web-ci-review | deepseek-v4.1-flash | 2026-12-15T16:26+09:00 | 2026-12-15T16:31+09:00 |
 | impl | web-ci-impl | deepseek-v4.1-flash | 2026-12-15T16:55+09:00 | 2026-12-15T17:20+09:00 |
+
+## 리뷰
+
+### 시험 리뷰
+
+시험 커밋 `06544c8ed`와 계획 파일을 정본(`docs/frontend.md` §5.8·§5.14.2) 및 CI 실패 로그(실행 49466801342, `codeql-gate.json`)와 대조했다.
+
+**판정: 시험 고정.** 아래 RV 두 건은 낮음(비차단)이다.
+
+- **단언·범위 유지**: `packages/shuffle/test/packed.test.ts` 첫 시험은 마지막 시험과 같은 꼴로 세 번째 인자 `60_000`만 더했다. 입력·반복·단언은 그대로다(로컬 6/6 통과, 첫 시험 225ms). `tools/web-checks/lib/canon.test.mjs`는 합성 표 단언이 그대로이고, 정본 §5.14.2의 네 호스트(Turnstile·토스페이먼츠·포트원·카카오 `t1.kakaocdn.net`)에 기대 배열과 주석만 맞췄다(로컬 5/5 통과).
+- **ds 대기 조건**: `stories.mjs`의 `openStory`는 `#storybook-root`에 자식이 있거나, `body`/`.pk` 바로 아래의 자식을 가진 `.scrim`·`.pk-modal-scrim` 포탈이 있을 때만 그려진 것으로 본다. 내용 없는 이야기는 계속 기다리다 실패하고 `body.pk`·다크 값·`document.fonts.ready` 대기는 유지된다. `ModalLayer`가 Storybook의 `body(.pk)`로 포탈하므로 CI에서 실패한 15건(대화상자 a11y 12, DangerConfirm behavior 3)과 맞다.
+- **seed-css 기준선**: CI 로그 실측값과 14경로가 모두 일치한다(web 9경로 51.2, partner 2경로 32.7, console 32.6, scanner·forensics 30.4). `seed-css/apps.mjs`의 14개 경로 키가 빠짐없이 있고 `web /en`이 더해졌다. 사용자 승인 기준선 갱신이며 정본 §5.8 예산과 `+0.5kB` 규칙은 바꾸지 않았다.
+- **실패 확인·담당 표**: CI 잡 ID·실패 수·측정값은 로그와 맞다. 로컬 확인 기록과 담당 표 시각도 시험 커밋 시각과 맞다.
+- **RV-01(낮음, 기록 정확성)**: `실패 확인`의 node 줄 "파일 6개 중 1개 실패"는 로그(`test/packed.test.ts (6 tests | 1 failed)`, 시험 파일 4개 중 1 failed·3 passed)와 달리 시험 6개를 파일 6개로 적었다. "시험 6개 중 1개 실패"로 고치는 것이 정확하다. 시험 코드·판정에는 영향이 없다.
+- **RV-02(낮음, 남은 위험)**: 포탈된 대화상자 12개 a11y 시험은 `AxeBuilder.include('#storybook-root')` 범위라 빈 루트만 훑고 위반 0으로 통과한다(계획 §5에 명시). 대화상자 본체의 axe 검사 범위 확대는 후속으로 남긴다.
+- **아직 시험이 덮지 않는 제품 고침**: CodeQL 두 경보(`ShuffleDemo.tsx` 거절 표본 추출, `demo-search.mjs` 명시 분기)와 reflow(`WebFooter.tsx` `whitespace-nowrap`)는 구현 커밋 몫이고 새 시험은 없다. 각각 기존 CI 게이트(`security-scan / codeql` 차단 경보 0, `web / reflow` 320 시험)가 확인한다.
