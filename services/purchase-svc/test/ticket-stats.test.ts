@@ -74,8 +74,9 @@ describe('R-T16 ⑮ 표 수 조회의 purchase 쪽', () => {
   );
 
   test('R-T16 ⑮ gRPC 처리기는 틀린 날짜를 INVALID_ARGUMENT로 답한다', async () => {
+    let calls = 0;
     const handlers = ticketStatsHandlers(
-      { getDaily: { execute: async () => { throw new RangeError('bad date'); } } },
+      { getDaily: { execute: async () => { calls += 1; throw new RangeError('bad date'); } } },
       () => undefined,
     );
     const handler = handlers.GetDailyTicketCounts as unknown as (
@@ -86,5 +87,6 @@ describe('R-T16 ⑮ 표 수 조회의 purchase 쪽', () => {
       handler({ request: { report_date: '2026-2-01' } }, (e) => resolve(e)),
     );
     expect(error?.code).toBe(grpc.status.INVALID_ARGUMENT);
+    expect(calls).toBe(1);
   });
 });

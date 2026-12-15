@@ -40,7 +40,7 @@ const caseOf = (batchId: string, bulkPayoutId: string, mentions: readonly string
     kind: 'PORTONE_LEDGER_MISMATCH',
     sourceId: targetOf(batchId, bulkPayoutId),
     requestedAt: null,
-    detail: expect.stringMatching(new RegExp(`^${[batchId, bulkPayoutId, ...mentions].map((m) => `(?=.*${m})`).join('')}`)),
+    detail: expect.stringMatching(new RegExp(`^${[batchId, bulkPayoutId, ...mentions, '다음 포트원 묶음을 승인하지 않는다'].map((m) => `(?=.*${m})`).join('')}`)),
   });
 const alertOf = (batchId: string, bulkPayoutId: string) =>
   expect.objectContaining({
@@ -252,5 +252,21 @@ describe('F-06-3 IR-02 ⑩ 실행하는 도중에 적힌 일괄 지급 ID가 지
     const done = { status: 'COMPLETED', portoneBulkPayoutId: 'bulk-mid' };
     expect(await h.settlements.executeBatch(batchId)).toMatchObject({ batchId, ...done });
     expect(await reread(batchId)).toMatchObject(done);
+  });
+
+  test('F-06-3-ir02-impl IR-01 플랫폼 실행 도중 끝난(PARTIAL_FAILED) 묶음을 SUBMITTED로 되돌리지 않는다 [ASVS v5.0.0-2.3.4]', async () => {
+    h = harness({ now: NOW, portone: fake });
+    const { batchId } = await approved(h);
+    const transport = h.deps.portone!;
+    const create = transport.createManualTransfer.bind(transport);
+    vi.spyOn(transport, 'createManualTransfer').mockImplementation(async (i) => {
+      const out = await create(i);
+      expect(await h.store.writePayoutChanges({ batch: { batchId, expectStatus: ['APPROVED', 'SUBMITTED'], set: { status: 'PARTIAL_FAILED', updatedAt: new Date(NOW) } } })).toMatchObject({ ok: true });
+      return out;
+    });
+
+    const partial = { status: 'PARTIAL_FAILED' };
+    expect(await h.settlements.executeBatch(batchId)).toMatchObject({ batchId, ...partial });
+    expect(await reread(batchId)).toMatchObject(partial);
   });
 });

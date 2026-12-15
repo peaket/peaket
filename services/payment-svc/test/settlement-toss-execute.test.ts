@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { PayoutSubmitWorker } from '../src/modules/settlement/application/payout-submit-worker.js';
 import { HttpSettlementCaseNotice, SettlementDueWorker, SettlementProblem, tossIdempotencyKey, type SaleSuspensionSource, type StatementRecord } from '../src/modules/settlement/index.js';
 import { seedTossSeller } from './settlement-support.js';
+import { seedBatch } from './support/recalc-harness.js';
 import { kst, tossHarness, type TossHarness, type TossHarnessOptions } from './support/toss-harness.js';
 import { refsOf } from './support/toss-payout-fake.js';
 
@@ -765,6 +766,31 @@ describe('J-T5 응답 없음·처리 중·마감·두 파드', () => {
     expect((last.body as { payoutDate: string }[]).map((i) => i.payoutDate)).toEqual([TUE, TUE]);
     expect(last.headers['idempotency-key']).not.toBe(oldKey);
     expect(x.cases('PAYOUT_DELAYED')).toHaveLength(1);
+  });
+
+  test('FIX-payout-cancel-race J-T46 마감 칸이 빈 승인 묶음은 지급일로 센 22:00 마감을 지켜 미룬다', async () => {
+    const x = await open({ now: FRI_10 });
+    const promoterId = randomUUID();
+    await x.partner(promoterId);
+    const s = await x.confirmed({ promoterId, amount: 1_000_000, payoutDate: MON });
+    const batch = seedBatch(x.store, {
+      pg: 'TOSS',
+      payoutDate: MON,
+      totalAmount: 1_000_000,
+      statementCount: 1,
+      status: 'APPROVED',
+      approvalId: randomUUID(),
+      nextSubmitAt: new Date(FRI_10),
+      submitDeadlineAt: null,
+      at: new Date(FRI_10),
+    });
+    await x.store.saveStatement({ ...s, payoutBatchId: batch.batchId });
+
+    x.at(DEADLINE);
+    await x.settlements.submitDueBatches();
+    expect(posts(x)).toHaveLength(0);
+    expect(x.store.batches.get(batch.batchId)).toMatchObject({ status: 'APPROVED', payoutDate: TUE, nextSubmitAt: null });
+    expect(x.cases('PAYOUT_DELAYED')).toEqual([expect.objectContaining({ kind: 'PAYOUT_DELAYED', sourceId: batch.batchId })]);
   });
 
   for (const cause of ['BALANCE_SHORT', 'PROCESSING'] as const) {

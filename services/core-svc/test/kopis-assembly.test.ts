@@ -33,7 +33,11 @@ describe('R-T16 ⑨ 원장 연결이 없으면 전송 일을 등록하지 않는
     const { tasks } = coreMaintenanceTasks(fakeDb, fakeClock({ now: kst('2026-12-02T10:00') }), { PEAKET_ENV: 'local' });
     expect(tasks.map((t) => t.name)).not.toContain('kopis-report');
     expect(unwiredLines()).toHaveLength(1);
-    expect(unwiredLines()[0]).toMatchObject({ level: 'warn' });
+    expect(unwiredLines()[0]).toMatchObject({
+      level: 'warn',
+      kind: 'kopis-report-unwired',
+      missing: ['PEAKET_KOPIS_URL', 'PEAKET_PAYMENT_GRPC_ADDR', 'PEAKET_PURCHASE_GRPC_ADDR'],
+    });
   });
 
   test('R-T16 ⑨ kopis 연결을 주면 kopis-report(매일) 일이 하나 들고 경고가 없으며, 나머지 정비 일 목록은 같다', () => {

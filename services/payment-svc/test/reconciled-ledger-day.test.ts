@@ -93,7 +93,7 @@ describe('R-T16 ⑬ 대사 완료 원장의 payment 쪽', () => {
     },
   );
 
-  test('R-T16 ⑬ gRPC 처리기는 틀린 날짜를 INVALID_ARGUMENT로 답하고 읽기를 부르지 않는다', async () => {
+  test('R-T16 ⑬ gRPC 처리기는 틀린 날짜를 유스케이스 한 번에 넘겨 INVALID_ARGUMENT를 답한다', async () => {
     let read = 0;
     const handlers = paymentServiceHandlers(
       {

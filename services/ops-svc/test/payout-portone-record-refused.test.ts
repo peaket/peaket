@@ -55,11 +55,12 @@ describe('F-06-3 IR-02 ⑩ ops의 포트원 실행 기록', () => {
     expect(audit.entries).toEqual([]);
   });
 
-  test('F-06-3 IR-02 J-T44 ⑩ U-45 payment가 받은 기록은 실행 감사 하나를 남긴다', async () => {
-    const batch = { batchId: randomUUID(), pg: 'PORTONE', pgStore: 'STANDARD', payoutDate: '2026-12-02', totalAmount: 12_193_000, statementCount: 1, status: 'SUBMITTED' };
+  test('F-06-3 IR-02 J-T44 ⑩ U-45·IR-04 payment가 받은 기록은 빈칸을 뗀 일괄 지급 ID로 실행 감사 하나를 남긴다', async () => {
+    const batch = { batchId: randomUUID(), pg: 'PORTONE', pgStore: 'STANDARD', payoutDate: '2026-12-02', totalAmount: 12_193_000, statementCount: 1, status: 'SUBMITTED', portoneBulkPayoutId: 'bulk-1' };
     answer = { status: 200, type: 'application/json', body: batch };
 
-    expect(await app.recordPortoneExecution(batch.batchId, 'bulk-1', OPERATOR)).toEqual(batch);
+    expect(await app.recordPortoneExecution(batch.batchId, '  bulk-1 ', OPERATOR)).toEqual(batch);
+    expect(seen).toEqual([{ path: `/internal/v1/settlements/payout-batches/${batch.batchId}/portone-execution`, body: JSON.stringify({ bulkPayoutId: '  bulk-1 ' }) }]);
     expect(audit.entries).toEqual([
       expect.objectContaining({ recordType: 'PAYOUT_PORTONE_EXECUTION', recordId: batch.batchId, payload: expect.objectContaining({ bulkPayoutId: 'bulk-1', amount: 12_193_000, actorRef: OPERATOR }) }),
     ]);

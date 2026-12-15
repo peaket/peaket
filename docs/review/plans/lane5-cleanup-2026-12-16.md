@@ -72,7 +72,17 @@
 
 ## 실패 확인
 
-- 시험 담당이 구현 전 트리에서 새 시험을 돌려 결과로 채운다.
+시험 담당(2026-12-16), 구현 전 트리에서 시험 변경만 넣고 돌렸다. Docker·PostgreSQL·kind·실제 결제사는 쓰지 않았다.
+
+| 명령 | 결과 | 까닭 |
+| --- | --- | --- |
+| `corepack pnpm --filter @peaket/core-svc exec vitest run test/kopis-assembly.test.ts test/kopis-grpc-ledger.test.ts test/kopis-grpc-ledger-numbers.test.ts` | 3파일 18건 중 1 실패 | `kopis-assembly.test.ts` 새 단언이 `level`·`kind`만 있고 `missing`이 없는 경고를 잡는다. 나머지 17건(새 `kopis-grpc-ledger-numbers.test.ts` 포함)은 통과 |
+| `corepack pnpm --filter @peaket/ops-svc exec vitest run test/payout-portone-record-refused.test.ts` | 3건 중 1 실패 | IR-04: `'  bulk-1 '` 입력이 감사 payload에 빈칸 그대로 들어간다(기대 `'bulk-1'`) |
+| `corepack pnpm --filter @peaket/purchase-svc exec vitest run test/ticket-stats.test.ts test/ticket-stats-numbers.test.ts` | 2파일 14건 통과 | TR-13 purchase 어댑터 시험은 이미 맞는 검사의 회귀 가드 |
+| `corepack pnpm --filter @peaket/payment-svc exec vitest run test/settlement-portone-record.test.ts test/settlement-receivable-actions.test.ts test/reconciled-ledger-day.test.ts test/reconciled-ledger-numbers.test.ts test/settlement-portone-execute.test.ts test/settlement-toss-execute.test.ts test/settlement-recalculation.test.ts test/settlement-payout-failure.test.ts test/settlement-payout-overlap.test.ts` | 9파일 154건 중 2 실패(404 단언 오류를 `slug`로 고친 뒤) | IR-01: 실행 끝 쓰기가 `PARTIAL_FAILED`를 `SUBMITTED`로 되돌린다. IR-05: 알림한 `REQUESTED` 200건이 새 겹침을 밀어내 `rows[0]`이 새 겹침이 아니다. 나머지 152건(TR-13 payment·core 숫자 시험, IR-05 거절 본문 할 일, RV0715-17 1원·404, 254행 시험 다섯)은 통과 |
+
+- 첫 payment 실행에서 404 단언을 `type: 'not-found'`로 쓴 시험 자체 오류 1건이 나와 `ProblemError`의 `slug: 'not-found'`로 고쳤고, `settlement-receivable-actions.test.ts` 10/10 통과를 다시 확인했다.
+- 이미 맞는 동작의 회귀 가드(TR-13, IR-05 본문 문장, RV0715-17, 254행 시험 다섯)는 구현 전 트리에서 통과한다.
 
 ## 리뷰
 

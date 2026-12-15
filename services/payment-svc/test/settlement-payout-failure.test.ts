@@ -9,6 +9,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { DenyAllAdminAuthz, ManualPortonePayoutGateway, MemoryReauthVerifier, SettlementModule, TossPayoutGateway, tossIdempotencyKey, type PayoutRecord } from '../src/modules/settlement/index.js';
 import { quiet } from './settlement-flow-support.js';
 import { noSaleSuspensions } from './settlement-support.js';
+import { seedPayout } from './support/recalc-harness.js';
 import { kst, tossHarness, type TossHarness } from './support/toss-harness.js';
 import { refsOf } from './support/toss-payout-fake.js';
 
@@ -249,5 +250,22 @@ describe('FIX-payout-cancel-race J-T46 ⑤ 보류된 정산서와 셀러 승인'
     expect(x.payoutsOf(failedId).map((p) => [p.seq, p.status])).toEqual([[1, 'FAILED'], [2, 'REQUESTED']]);
     expect(x.store.retryAudits.map((r) => r.payoutId)).toEqual([x.payoutsOf(failedId)[0]!.payoutId]);
     expect(x.store.batches.get(batchId)?.nextSubmitAt).toEqual(new Date(x.clock.now()));
+  });
+
+  test('FIX-payout-cancel-race J-T46 CONFIRMED 정산서의 조각이 재요청 불가 실패로 끝나면 CS PAYOUT_FAILED(대상 = 지급 건)를 만든다 [ASVS v5.0.0-2.3.4]', async () => {
+    const x = (h = await tossHarness({ now: THU }));
+    const promoterId = randomUUID();
+    await x.partner(promoterId);
+    const s = await x.confirmed({ promoterId, amount: 1_000_000, payoutDate: FRI });
+    const batchId = await x.approvedBatch({ payoutDate: FRI });
+    const p = seedPayout(x.store, { batchId, statementId: s.statementId, amount: 1_000_000, payoutDate: FRI, status: 'REQUESTED', pgPayoutId: 'tp-item3', at: new Date(THU) });
+    expect(x.store.statements.get(s.statementId)).toMatchObject({ status: 'CONFIRMED', payoutBatchId: batchId });
+
+    await x.settlements.applyPayoutFact({ pgPayoutId: 'tp-item3', status: 'FAILED', errorCode: 'ACCOUNT_CLOSED', observedAt: new Date(FAIL_AT) });
+    expect(x.store.statements.get(s.statementId)?.status).toBe('CONFIRMED');
+    expect(x.store.payouts.get(p.payoutId)).toMatchObject({ status: 'FAILED', failureClass: 'ACCOUNT' });
+    expect(x.store.batches.get(batchId)?.status).toBe('PARTIAL_FAILED');
+    expect(x.cases('PAYOUT_FAILED')).toEqual([expect.objectContaining({ kind: 'PAYOUT_FAILED', sourceId: p.payoutId, eventKey: `payout-failed:${p.payoutId}` })]);
+    expect(x.events('PAYOUT_FAILED')).toEqual([]);
   });
 });

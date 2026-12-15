@@ -2,7 +2,7 @@
 // 수기 정산건(아이디 = 정산서 ID) → 지급일 09:00 KST 실행 건(보류 셋은 뺌) → 일괄 지급 ID 기록 → 30분 지급 내역 동기화(PAID·FAILED).
 // 포트원 플랫폼은 대역 서버(공개 명세 모양 [가정]), ops CS 건 받기는 대역 서버다. 시간 경계는 가짜 시계로 −1ms와 경계를 함께 잰다.
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { SettlementDueWorker } from '../src/modules/settlement/index.js';
 import type { StatementRecord } from '../src/modules/settlement/domain/settlement.js';
 import { OpsIntakeFake } from './support/ops-intake-fake.js';
@@ -104,6 +104,26 @@ describe('J-T41 ① 수기 정산건과 SCHEDULED', () => {
       expect(h.store.statements.get(s.statementId)?.status).toBe('SCHEDULED');
       expect(events('PAYOUT_SCHEDULED', s.statementId).map((e) => e.value.amount)).toEqual([s.payoutAmount]);
     }
+  });
+
+  test('FIX-payout-cancel-race J-T46 정산건마다 지급 건을 잡는 시계를 새로 읽는다', async () => {
+    const a = partner();
+    const b = partner();
+    const { batchId } = await approvedBatch([
+      { P: a.P, amount: 12_193_000 },
+      { P: b.P, amount: 3_456_789 },
+    ]);
+    const transport = h.deps.portone!;
+    const create = transport.createManualTransfer.bind(transport);
+    vi.spyOn(transport, 'createManualTransfer').mockImplementation(async (i) => {
+      const out = await create(i);
+      h.clock.advance(3 * 60_000);
+      return out;
+    });
+
+    await h.settlements.executeBatch(batchId);
+    const rows = await h.store.listPayouts(batchId);
+    expect(rows.map((p) => p.updatedAt.getTime()).sort((x, y) => x - y)).toEqual([EXECUTED_AT + 3 * 60_000, EXECUTED_AT + 6 * 60_000]);
   });
 
   test('J-T41 ① 같은 아이디의 수기 정산건이 이미 있으면(앞선 시도가 만든 뒤 끊김) 조회로 확인만 하고, 다시 실행해도 요청·행·사건이 늘지 않는다', async () => {

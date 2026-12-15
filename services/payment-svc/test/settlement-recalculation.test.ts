@@ -612,6 +612,33 @@ describe('J-T23 ② 지급을 요청한 뒤의 회차 취소', () => {
     expect([...h.store.receivables.values()].filter((r) => r.cause === 'REFUND_AFTER_PAYOUT')).toEqual([expect.objectContaining({ statementId: x.s.statementId, amount: 9_065_000 })]);
   });
 
+  test('FIX-payout-cancel-race J-T46 SCHEDULED 토스의 답을 모르는 조각은 1시간 −1ms에는 알리지 않고 정각에 한 번 알린다', async () => {
+    const h = recalcHarness({ now: CONFIRMED_AT, toss: true });
+    const promoterId = randomUUID();
+    const eventId = randomUUID();
+    h.payments.set(eventId, 'TOSS', [fact({ amount: 10_000_000 })]);
+    const x = scheduledToss(h, { promoterId, eventId, pieces: ['REQUESTED'] });
+    const pid = x.pieces[0]!.payoutId;
+    const unanswered = { ...h.store.payouts.get(pid)!, pgPayoutId: null, createdAt: new Date(CONFIRMED_AT - 60 * 60_000 + 1), updatedAt: new Date(CONFIRMED_AT - 60 * 60_000 + 1) };
+    h.store.payouts.set(pid, unanswered);
+    const requestId = randomUUID();
+    const opened = await open(h, { requestId, eventId });
+    expect(opened.retrying).toEqual([x.s.statementId]);
+    expect(h.store.caseRequests.has(`toss-unconfirmed:${pid}`)).toBe(false);
+    expect(h.store.alertRequests.has(`toss-unconfirmed:${pid}`)).toBe(false);
+    expect(h.store.statements.get(x.s.statementId)).toMatchObject({ status: 'SCHEDULED', holdReason: null });
+
+    h.store.payouts.set(pid, { ...unanswered, createdAt: new Date(CONFIRMED_AT - 60 * 60_000), updatedAt: new Date(CONFIRMED_AT - 60 * 60_000) });
+    await open(h, { requestId, eventId });
+    expect(h.store.caseRequests.get(`toss-unconfirmed:${pid}`)).toMatchObject({ kind: 'PAYOUT_DELAYED' });
+    expect(h.store.alertRequests.get(`toss-unconfirmed:${pid}`)).toMatchObject({ kind: 'settlement_toss_payout_unconfirmed', severity: 'SEV3' });
+    const before = [h.store.caseRequests.size, h.store.alertRequests.size];
+    await open(h, { requestId, eventId });
+    await h.settlements.retryEventRecalculations();
+    expect([h.store.caseRequests.size, h.store.alertRequests.size]).toEqual(before);
+    expect(h.toss!.cancels).toEqual([]);
+  });
+
   test('J-T23 ② 포트원 SCHEDULED(실행 건 전)는 수기 정산건 취소 1번(정산서 ID) 뒤 HELD(RECALCULATION)이다', async () => {
     const h = recalcHarness({ now: CONFIRMED_AT, portone: true });
     const promoterId = randomUUID();

@@ -174,6 +174,11 @@ describe('J-T11 ⑤ 청구·회수·손실', () => {
     seed(early, statement());
     await expect(api.billReceivable(early.receivableId, input())).rejects.toMatchObject({ type: 'receivable-billing-not-due', status: 409 });
     expectNoWrites(early.receivableId, 'OPEN', 445_000);
+    for (const call of [
+      () => api.billReceivable(randomUUID(), input()),
+      () => api.collectReceivable(randomUUID(), { ...input(), amount: 1 }),
+      () => api.writeOffReceivable(randomUUID(), input()),
+    ]) await expect(call()).rejects.toMatchObject({ slug: 'not-found', status: 404 });
 
     // 보증으로 일부를 메운 뒤처럼 amount와 remaining이 다르다(RV0715-03). 청구는 remaining을 쓴다
     const due = receivable({ amount: 500_000, remaining: 445_000, createdAt: new Date(NOW.getTime() - 30 * DAY), updatedAt: new Date(NOW.getTime() - 30 * DAY) });
@@ -223,6 +228,13 @@ describe('J-T11 ⑤ 청구·회수·손실', () => {
     expect(rest.receivable.remaining).toBe(0);
     expect(rest.receivable.status).toBe('CLOSED');
     await expect(api.collectReceivable(r.receivableId, { ...input(), amount: 1 })).rejects.toMatchObject({ type: 'receivable-not-billed', status: 409 });
+
+    const one = receivable({ amount: 1, remaining: 1 });
+    seed(one, statement());
+    await api.billReceivable(one.receivableId, input());
+    const last = await api.collectReceivable(one.receivableId, { ...input(), amount: 1 });
+    expect(last.action).toMatchObject({ kind: 'COLLECTED', amount: 1, remainingAfter: 0 });
+    expect(last.receivable).toMatchObject({ remaining: 0, status: 'CLOSED' });
   });
 
   test('J-T11 ⑤ 회수 금액 경계 밖은 422이고 아무것도 쓰지 않는다', async () => {
