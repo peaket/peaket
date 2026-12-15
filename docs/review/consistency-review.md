@@ -1106,6 +1106,7 @@
 | R-1064 | WEB-polish를 되돌린 뒤 develop CI에서 셔플 시험 시간 초과, CodeQL 경보 둘, ds 포탈 대기 초과, visual 호스트 누락, reflow 링크 줄바꿈, seed-css 기준선 초과가 났다 | apps/web/src/_pages/shuffle-proof/ui/ShuffleDemo.tsx, apps/web/scripts/mock-api/demo-search.mjs, packages/ds/src/components/WebShell/WebFooter.tsx, packages/shuffle/test/packed.test.ts, tools/web-checks/ds/stories.mjs, tools/web-checks/lib/canon.test.mjs, tools/web-checks/seed-css/css-baseline.json, docs/review/plans/FIX-web-polish-ci-2026-12-15.md, docs/PROGRESS.md, docs/progress-archive.md, docs/review/consistency-review.md, docs/00-summary.md | 계획 파일의 실패 여섯 갈래대로 시험·도구·기준선과 제품 코드를 고쳤다(기준선 갱신은 사용자 승인, §5.8 예산 불변). shuffle 30·web 1571·ds 75·canon 5 통과 | 통과 |
 | R-1065 | 첫 고침 실행 49491664136에 CodeQL biased-random 경보가 ShuffleDemo의 나눗셈·Math.floor로 남았고, 대화상자 화면 스타일 변경으로 시각 기준선 24장이 어긋났다 | apps/web/src/_pages/shuffle-proof/ui/ShuffleDemo.tsx, tools/web-checks/visual/__screenshots__/chromium/ds-cmp-019-dialog--*.png·webkit/ds-cmp-019-dialog--*.png(24장), docs/review/plans/FIX-web-polish-ci-2026-12-15b.md, docs/PROGRESS.md, docs/progress-archive.md, docs/review/consistency-review.md, docs/00-summary.md | 난수 값을 LIMIT 미만 비교로 거른 뒤 % RANGE로 고르고, 고정 컨테이너에서 대화상자 기준 그림 24장을 다시 찍었다(새 그림은 CI 실제 그림과 픽셀 차이 0, 다른 기준선 불변). web typecheck·ESLint, 시각 356 통과·16 건너뜀 | 통과 |
 | R-1066 | 결제 300 TPS 무효의 원인을 보이게 하는 여정 기록·일꾼 수 확인·CPU 표본·겹치는 실행기 | F-08-10-tools-2026-12-14 | HOT-500·V-T18 | 통과 |
+| R-1067 | 장애 주입이 걸렸다고 적었지만 결과 증거가 없어 V-T27·V-T28·P-T1 측정이 무효였다 | F-08-9-tools-2026-12-14 | HOT-480·V-T27·V-T28·P-T1 | 통과 |
 
 ## 4. 숫자 일치표
 
