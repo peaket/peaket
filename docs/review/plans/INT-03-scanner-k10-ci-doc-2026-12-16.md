@@ -11,7 +11,7 @@
 
 ## 리뷰
 
-아직 리뷰 담당이 리뷰 커밋에서 적는다.
+- **판정: 문서 고침 고정.** `docs/lanes/lane6-cleanup.md:188`의 INT-03 원 줄은 그대로 두고 끝에 닫힘 표시만 덧붙였다. 닫힘 내용은 코드 묶음 `INT-03-scanner-k10-ci-2026-12-16`의 구현(`95568bfda`)과 검증 결과(`INT-03 ①~③` 3/3, tools/web-checks `pnpm test` 251/251, `scanner-t1` 3/3, `check-workflows` 27개, `tools/ci` 관련 115/116·1 건너뜀)와 맞다. 기록 문서 넷(`docs/PROGRESS.md`·`docs/progress-archive.md`·`docs/review/consistency-review.md`·`docs/00-summary.md`)은 바뀌지 않았고 `python -X utf8 tools/doc-check/check_all.py`가 오류 0·경고 23으로 통과했다. 코드·시험·CI 파일은 바뀌지 않았다.
 
 ## 담당 표
 
@@ -19,3 +19,4 @@
 | --- | --- | --- | --- | --- |
 | plan | int03-scanner-k10-doc-20261216-plan | deepseek-v4.1-flash | 2026-12-16T04:37:00+09:00 | 2026-12-16T04:38:00+09:00 |
 | doc | int03-scanner-k10-doc-20261216-doc | deepseek-v4.1-flash | 2026-12-16T04:38:00+09:00 | 2026-12-16T04:39:00+09:00 |
+| review | int03-scanner-k10-doc-20261216-review | deepseek-v4.1-flash | 2026-12-16T04:39:00+09:00 | 2026-12-16T04:40:00+09:00 |
