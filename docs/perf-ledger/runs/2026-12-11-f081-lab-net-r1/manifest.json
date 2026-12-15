@@ -46,8 +46,8 @@
       "report.md"
     ]
   },
-  "valid": true,
-  "invalid_reason": null,
+  "valid": false,
+  "invalid_reason": "가지 쪽 랩 참고값, develop 랩 재측정 필요",
   "checks": null,
   "latency_crosscheck": null,
   "evidence": "측정함",

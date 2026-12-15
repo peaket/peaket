@@ -1,0 +1,74 @@
+{
+  "run_id": "2026-12-11-f059-k10-r4",
+  "kpi": "O-T40",
+  "version": "v1",
+  "profile": "local-chromium",
+  "scale": {
+    "users": null,
+    "arrival_rps": null,
+    "duration_s": 660,
+    "warmup_s": 10
+  },
+  "scenario": {
+    "path": "tools/web-checks/scanner-k10/k10-measure.spec.mjs",
+    "args": "K10_MEASURE=1 K10_RUN_ID=2026-12-11-f08-t2-ot40 K10_RUN_TOKEN=<32hex> pnpm exec playwright test -c playwright.scanner-k10.config.mjs --grep \"O-T40\"",
+    "open_model": false
+  },
+  "commit": {
+    "code": "ba38c0299e5ab3ae94e681e65d945365db2d47ce",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": null,
+  "host": {
+    "cpu": "Intel Core i9-14900HX",
+    "logical_cpus": 32,
+    "memory_gib": 31.7,
+    "docker": "29.8.1",
+    "tags": [
+      "host-i9-14900hx",
+      "chromium-1.64.1",
+      "docker-unused",
+      "kind-none"
+    ]
+  },
+  "generator": {
+    "description": "Playwright Chromium 1회, 페이지 시계 고정 2초 일정, 330칸+예열 10칸, 대역 스캐너 API",
+    "dropped_iterations": null
+  },
+  "started_at": "2026-12-10T21:40:19Z",
+  "ended_at": "2026-12-10T22:17:01Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": null,
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "extra": [
+      "o-t40-a-r1.json",
+      "o-t40-a-r2.json",
+      "o-t40-a-r3.json",
+      "o-t40-summary.json",
+      "o-t40-upload.json",
+      "o-t40-changes.json",
+      "o-t40-t1-smoke.json",
+      "run-meta.json",
+      "scanner-k10.junit.xml",
+      "stdout.log"
+    ]
+  },
+  "valid": true,
+  "invalid_reason": null,
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "fail",
+  "notes": "F-05-9 T2 O-T40 첫 측정(2026-12-11 06:40~07:17 KST, 바탕 ba38c0299). O-T40 (a) 3회 모두 valid:true·invalidReasons:[]·unknownPaths:0, 결과 없음 28·30·29건, 평소 p95 9,865.8·9,827.6·9,867.1ms(150ms 목표 미달·받아들임), 전환 최대 9,979.6·9,984.9·9,991.9ms, 멈춘 시간 합계 1,877,380·1,878,908·1,879,436ms, 다시 연결 전 큐 140, 올린 기록 315/340. (b) 업로드 응답 유실·(c) 변경분 중단 통과. queueReports 기록 없음(T1 수용 기준 미충족; 당시 k10-measure.spec.mjs가 api.queueReports를 실행 JSON에 싣지 않았다). ADR-0446 결정 7대로 유효한 미달을 통과로 쓰지 않는다.",
+  "collected_at": "2026-12-10T22:30:00Z",
+  "tool": "manual (docs role) — Playwright 산출물을 옮겨 적음"
+}

@@ -517,8 +517,6 @@ Git에 두는 것과 S3 원본 버킷에 두는 것은 나눈다(추천 적용 2
 | 2026-11-19 | 2026-11-19-bat058-mc-d500-sweep-01-p66-q9-c66-r1 | NFR-001 | v1 | local-gw | 1,500 RPS | 906 | 90.2% | pass | 측정함 | - | perf-ledger/runs/2026-11-19-bat058-mc-d500-sweep-01-p66-q9-c66-r1/ |
 | 2026-11-19 | 2026-11-19-bat058-mw-sweep-01-p66-q9-c66-r1 | NFR-001 | v1 | local-gw | 1,500 RPS | 100 | 0.0% | fail | 측정함 | - | perf-ledger/runs/2026-11-19-bat058-mw-sweep-01-p66-q9-c66-r1/ |
 | 2026-11-19 | 2026-11-19-bat058-ops-sweep-01-p3120-q390-c3120-r1 | NFR-001 | v1 | local-gw | 1,500 RPS | 100 | 0.0% | pass | 측정함 | - | perf-ledger/runs/2026-11-19-bat058-ops-sweep-01-p3120-q390-c3120-r1/ |
-| 2026-11-25 | 2026-11-25-fe-t29-console-mf | FE-T29 | v1 | local-lab | - | - | 0.0% | baseline | 측정함 | - | perf-ledger/runs/2026-11-25-fe-t29-console-mf/ |
-| 2026-11-25 | 2026-11-25-fe-t29-console-single | FE-T29 | v1 | local-lab | - | - | 0.0% | baseline | 측정함 | - | perf-ledger/runs/2026-11-25-fe-t29-console-single/ |
 | 2026-11-24 | 2026-11-24-k1-v1-local-100k-r1-f088 | K1 | v1 | local-100k | 100,000명 | 15 | 0.0% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-11-24-k1-v1-local-100k-r1-f088/ |
 | 2026-11-24 | 2026-11-24-k1-v1-local-100k-r2-f088 | K1 | v1 | local-100k | 100,000명 | 19 | 0.0% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-11-24-k1-v1-local-100k-r2-f088/ |
 | 2026-11-24 | 2026-11-24-k1-v1-local-10k-2k-r1-f088 | K1 | v1 | local-10k | 2,000명 | 3.01 | 0.0% | baseline | 측정함 | - | perf-ledger/runs/2026-11-24-k1-v1-local-10k-2k-r1-f088/ |
@@ -610,20 +608,28 @@ Git에 두는 것과 S3 원본 버킷에 두는 것은 나눈다(추천 적용 2
 | 2026-11-24 | 2026-11-24-msr020-n8-c05-r3-f082-s1 | NFR-001 | v1 | local-100k | 51,202명, 1,280 RPS | 174 | 0.3% | baseline | 측정함 | - | perf-ledger/runs/2026-11-24-msr020-n8-c05-r3-f082-s1/ |
 | 2026-11-24 | 2026-11-24-msr020-n8-c05-r3-f082-s1-b1 | NFR-001 | v1 | local-100k | 25,602명, 640 RPS | 91 | 0.0% | baseline | 측정함 | - | perf-ledger/runs/2026-11-24-msr020-n8-c05-r3-f082-s1-b1/ |
 | 2026-11-24 | 2026-11-24-msr020-n8-c05-r3-f082-s2-b1 | NFR-001 | v1 | local-100k | 61,442명, 1,536 RPS | 188 | 0.3% | baseline | 측정함 | - | perf-ledger/runs/2026-11-24-msr020-n8-c05-r3-f082-s2-b1/ |
+| 2026-11-25 | 2026-11-25-fe-t29-console-mf | FE-T29 | v1 | local-lab | - | - | 0.0% | baseline | 측정함 | - | perf-ledger/runs/2026-11-25-fe-t29-console-mf/ |
+| 2026-11-25 | 2026-11-25-fe-t29-console-single | FE-T29 | v1 | local-lab | - | - | 0.0% | baseline | 측정함 | - | perf-ledger/runs/2026-11-25-fe-t29-console-single/ |
+| 2026-11-27 | 2026-11-27-f084-hybrid-ordering-r1 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 842 | 2.0% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-11-27-f084-hybrid-ordering-r1/ |
 | 2026-11-27 | 2026-11-27-f085-purchase-4a | NFR-027 | v1 | local-10k | 5,000명, 1,000 RPS | - | - | 무효(발생기 4GiB OOMKilled(31분 45초), k) | 측정함 | - | perf-ledger/runs/2026-11-27-f085-purchase-4a/ |
 | 2026-11-27 | 2026-11-27-f085-queue-4a | NFR-027 | v1 | local-10k | 5,000명, 500 RPS | 0.00 | 0.0% | 무효(dropped_iterations 2014) | 측정함 | - | perf-ledger/runs/2026-11-27-f085-queue-4a/ |
 | 2026-11-27 | 2026-11-27-pt1-f089 | K7 | v1 | local-100k | 10,102명, 100 RPS | 8,720 | 18.0% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-11-27-pt1-f089/ |
 | 2026-11-27 | 2026-11-27-search-10k-f089 | NFR-028 | v1 | local-100k | 100명, 78 RPS | 292 | 0.5% | fail | 측정함 | - | perf-ledger/runs/2026-11-27-search-10k-f089/ |
 | 2026-11-27 | 2026-11-27-search-20k-f089 | NFR-028 | v1 | local-100k | 100명, 78 RPS | 229 | 0.0% | pass | 측정함 | - | perf-ledger/runs/2026-11-27-search-20k-f089/ |
-| 2026-11-27 | 2026-11-27-f059-k10-ot40-r2 | K10 | v1 | local-k10-browser | 330건×3, 2초 목표(실제 2.167~2.168초), 오프라인 151건 | - | 0/330 | 미달(150ms) + 무효(2초 간격). p95 162.3~163.8, 전환 최대 180.8 | 측정함 | 0 | perf-ledger/runs/2026-11-27-f059-k10-r2/ |
-| 2026-11-27 | 2026-11-27-f059-k10-ot41-r2 | K10 | v1 | local-k10-browser | 10분×3+3, 온라인/오프라인, 276~277건 | - | 0/276~277 | 통과(상대 100.02% ≥90%; 절대 27.6/분). p95 166.4~175.6 | 측정함 | 0 | perf-ledger/runs/2026-11-27-f059-k10-r2/ |
 | 2026-11-28 | 2026-11-28-pt1-f089 | P-T1 | v1 | local-100k | 10,102명, 100 RPS | - | - | 무효(발생기 dropped 841(2차)·1,214(1차)로) | 측정함(부분) | - | perf-ledger/runs/2026-11-28-pt1-f089/ |
 | 2026-11-28 | 2026-11-28-relay-fault-f089 | V-T27 | v1 | local-100k | 12,600 RPS | - | - | 무효(V-T28 ①②③ 주입이 적용되지 않았다(릴레이 파드에) | 측정함(부분) | - | perf-ledger/runs/2026-11-28-relay-fault-f089/ |
-| 2026-12-08 | 2026-12-08-f081-lab-net-r1 | FE-T10 | v1 | local-lab | 20회×Worker, 망 흉내 켬 | - | - | 무효(측정 무대: 랩 서버가 압축 없이 보냄, 좌석맵 원본 1,828,609B) | 측정함 | 0 | perf-ledger/runs/2026-12-08-f081-lab-net-r1/ |
-| 2026-12-08 | 2026-12-08-f081-lab-net-r2 | FE-T10 | v1 | local-lab | 20회×2모드, 망 흉내 켬(br 전송) | - | - | 미달(Worker 첫 그림 p75 1,525ms > 1,000; INP 16·긴 작업 0·메시지 0.60ms 통과). Canvas 무효(호스트 부하) | 측정함 | 0 | perf-ledger/runs/2026-12-08-f081-lab-net-r2/ |
-| 2026-12-08 | 2026-12-08-f048-hot-r2 | ST-T17 | v1 | local-poc | 9,450건/초(핫 4,500+배경), 30분 | - | 25.9% 누락 | 무효(하네스 결함: 배경 회차 좌석·주문도 파티션 0·핫 회차로 보냄, 핫 좌석 6,300/s). 원본 `.cache/f048/2026-12-08-hot-r2`(커밋 안 함), `docs/review/measurements/F-04-8.md` §10 | 측정함 | 0 | - |
-| 2026-12-08 | 2026-12-08-f048-hot-r4 | ST-T17 | v1 | local-poc | 9,450건/초 목표, 14분에 멈춤 | - | 0.04% | 무효(호스트 CPU p95 99.95%, 발생기 실패 1,000건·조건 불일치). 참고 핫 밀림 p95 260.9s. `docs/review/measurements/F-04-8.md` §11 | 측정함 | 0 | - |
-| 2026-12-08 | 2026-12-08-f059-k10-ot40-r3 | K10 | v1 | local-k10-browser | 330건×3, 2초 고정 일정(중앙값 1,999~2,000ms), 오프라인 151건 | - | 9~36/330 결과 없음 | 무효(하네스: 대역 API가 queue-reports 경로 모름, 예상 밖 56~61건). 참고 평소 p95 4,467~9,844ms | 측정함 | 0 | perf-ledger/runs/2026-12-08-f059-k10-r3/ |
+| 2026-12-02 | 2026-12-02-split-bundle-none-r1-f0810 | V-T18 | v1 | local-10k | 45,002명, 300 RPS | 3,469 | 31.8% | 무효(발생기가 반복을 시작하지 못함(dropped_itera) | 측정함 | - | perf-ledger/runs/2026-12-02-split-bundle-none-r1-f0810/ |
+| 2026-12-02 | 2026-12-02-split-by-role-none-r1-f0810 | V-T18 | v1 | local-10k | 45,002명, 300 RPS | 32,097 | 13.1% | 무효(발생기가 반복을 시작하지 못함(dropped_itera) | 측정함 | - | perf-ledger/runs/2026-12-02-split-by-role-none-r1-f0810/ |
+| 2026-12-03 | 2026-12-03-f0810-bundle-none-r1-f0810 | K7 | v1 | local-10k | 9,302명, 300 RPS | 7,218 | 30.3% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-03-f0810-bundle-none-r1-f0810/ |
+| 2026-12-03 | 2026-12-03-f0810-bundle-none-r2-f0810 | K7 | v1 | local-10k | 9,302명, 300 RPS | 4,091 | 39.1% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-03-f0810-bundle-none-r2-f0810/ |
+| 2026-12-08 | 2026-12-08-f081-lab-net-r1 | FE-T10 | v1 | local-lab | - | - | - | 무효(측정 무대: 랩 서버가 압축 없이 보냄(좌석맵 1,82) | 측정함 | - | perf-ledger/runs/2026-12-08-f081-lab-net-r1/ |
+| 2026-12-08 | 2026-12-08-f081-lab-net-r2 | FE-T10 | v1 | local-lab | - | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-08-f081-lab-net-r2/ |
+| 2026-12-11 | 2026-12-11-f048-s4-r1 | ST-T17 | v1 | local-hot | 9,450 RPS | 3,685 | 0.0% | 무효(인기 회차 조건 불일치(토픽·파티션 오프셋이 계획보다 ) | 측정함 | - | perf-ledger/runs/2026-12-11-f048-s4-r1/ |
+| 2026-12-11 | 2026-12-11-f048-s4-r2 | ST-T17 | v1 | local-hot | 9,450 RPS | 5,434 | 0.0% | 무효(관제 소비자 밀림 290,420건이 남아 따라잡기 실패) | 측정함 | - | perf-ledger/runs/2026-12-11-f048-s4-r2/ |
+| 2026-12-11 | 2026-12-11-f059-k10-r4 | O-T40 | v1 | local-chromium | - | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-11-f059-k10-r4/ |
+| 2026-12-11 | 2026-12-11-f059-k10-r5 | O-T40 | v1 | local-chromium | - | - | - | 무효(r1 하네스 무효(읽은 QR 316건 > 제품 판정 요) | 측정함 | - | perf-ledger/runs/2026-12-11-f059-k10-r5/ |
+| 2026-12-11 | 2026-12-11-f059-k10-r6 | O-T40 | v1 | local-chromium | - | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-11-f059-k10-r6/ |
+| 2026-12-11 | 2026-12-11-f081-lab-net-r1 | FE-T10 | v1 | local-lab | - | - | - | 무효(가지 쪽 랩 참고값, develop 랩 재측정 필요) | 측정함 | - | perf-ledger/runs/2026-12-11-f081-lab-net-r1/ |
 <!-- ledger:end -->
 
 표준 서식 예시 (참고용 Mock 데이터):
