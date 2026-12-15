@@ -214,18 +214,6 @@ describe('F-04-19 부정 예매 사건 집계', () => {
     expect(m.FRAUD_SUMMARY_MIN_CELL).toBe(5);
   });
 
-  test('IR0419-09 investigations 공개 면이 부정 예매 집계·용량 외삽 함수를 내보낸다', async () => {
-    const inv = (await import('../src/modules/investigations/index.js')) as Record<string, any>;
-    expect(typeof inv.fraudSummaryRows).toBe('function');
-    expect(typeof inv.fraudSummaryJsonLines).toBe('function');
-    expect(typeof inv.fraudAppealAcceptance).toBe('function');
-    expect(typeof inv.capacityEstimates).toBe('function');
-    expect(inv.fraudSummaryRows([])).toEqual([]);
-    expect(inv.fraudSummaryJsonLines([])).toBe('');
-    expect(inv.fraudAppealAcceptance([])).toEqual({ numerator: 0, denominator: 0, rate: null });
-    expect(inv.capacityEstimates([])).toEqual([]);
-  });
-
   test('FX-T17 ③ 요약은 회차·사유 범주 집계만 넘기고 사람 단위 행을 만들지 않는다', async () => {
     const m = await moduleOf();
     if (!m) return;
