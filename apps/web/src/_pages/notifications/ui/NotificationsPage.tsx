@@ -1,5 +1,5 @@
 // SCR-072 알림함(/my/notifications, d5 §5.36, d3 SCR-072, FR-053, ADR-0390).
-// ① 제목·안 읽은 수·[모두 읽음] ② 탭 [전체]·[읽지 않음] ③ 분류 칩 ④ 목록(분류·제목·본문 2줄·시각·안 읽음) ⑤ [더 보기].
+// ① 제목·안 읽은 수·[모두 읽음] ② 탭 [새로운 알림]·[전체] ③ 분류 칩 ④ 목록(분류·제목·본문 2줄·시각·안 읽음) ⑤ [더 보기].
 // 실제 경로(no ?state=)는 로그인한 팬의 서버 목록(NotificationsLive)을 그리고, ?state=는 퍼블리싱 보드(NotificationsPreview)를 그린다.
 // sm 1열, lg는 가운데 720px [가정]. 셸의 계정 메뉴에서 들어온다.
 import { resolvePreviewState, resolvePreviewTheme } from '@peaket/ds/Preview';

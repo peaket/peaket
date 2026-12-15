@@ -70,7 +70,7 @@ export async function LoginPage({ searchParams, locale }: PageProps & { locale?:
             </nav>
             <nav className="row wrap center t-sm" aria-label="언어 선택" style={{ gap: '4px 14px' }}>
               <i className="ic ic-globe ic-16 muted" aria-hidden="true" />
-              <a className={current === 'ko' ? 'fw-b' : undefined} href="/login" aria-current={current === 'ko' ? 'true' : undefined} style={{ color: 'inherit' }}>
+              <a className={current === 'ko' ? 'fw-b' : undefined} href="/login?lang=ko" hrefLang="ko" aria-current={current === 'ko' ? 'true' : undefined} style={{ color: 'inherit' }}>
                 한국어
               </a>
               {LOCALES.map((l) => (

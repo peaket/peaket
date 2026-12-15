@@ -10,9 +10,10 @@ import type { PageProps } from '@/shared/lib/page-props';
 import { AppShell } from '@/widgets/app-shell';
 import { loadShopProducts } from '../api/load-shop';
 import { previewStateOf } from '../model/catalog';
-import { ShopCatalog, ShopLoadError } from './ShopCatalog';
+import { ShopLoadError } from './ShopCatalog';
+import { ShopCatalogLive } from './ShopCatalogLive';
 
-/** 티켓을 가진 것으로 보는 상태(취소 접수·공연 취소·지난 공연은 뺀다) */
+/** 미리보기 보드에서 티켓을 가진 것으로 보는 상태(취소 접수·공연 취소·지난 공연은 뺀다) */
 const GONE = new Set(['취소 접수', '공연 취소됨', '지난 공연']);
 const OWNED = TICKETS.filter((t) => !GONE.has(t.status)).map((t) => t.performanceId);
 
@@ -48,7 +49,7 @@ export async function ShopPage({ searchParams }: PageProps) {
               <ShopLoadError traceId={loaded.traceId} />
             </>
           ) : (
-            <ShopCatalog initial={loaded.page} filters={SHOP_TYPE_FILTERS} ownedPerformanceIds={OWNED} live />
+            <ShopCatalogLive initial={loaded.page} filters={SHOP_TYPE_FILTERS} />
           )}
         </div>
       </main>

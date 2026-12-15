@@ -1,5 +1,6 @@
 // SCR-054 카드 목록을 목업에서 만든다. 찜은 me 목업의 likedProductionIds(공연 단위, ADR-0093) + 판매 목록에서 내려간 지난 공연,
 // 알림 신청은 like 목업이다. 공연 이름·포스터·기간·회차 시각은 production·performance·venue 목업에서 읽는다.
+import { dateTimeText } from '@/shared/lib/kst';
 import {
   ALERT_SUBSCRIPTIONS,
   ENDED_ALERT_SUBSCRIPTIONS,
@@ -70,7 +71,7 @@ export function serverLikeCards(items: readonly ServerWishCard[], pendingIds: re
     if (!id) return [];
     const badge = SALE_BADGE[c.saleStatus ?? 'ON_SALE'];
     const period = c.periodStart && c.periodEnd ? `${dotDate(c.periodStart)}~${dotDate(c.periodEnd)}` : undefined;
-    const sub = c.saleStatus === 'UPCOMING' && c.nextOpenAt ? `${new Date(c.nextOpenAt).toLocaleString('ko-KR')} 오픈` : [period, c.placeName].filter(Boolean).join(' · ');
+    const sub = c.saleStatus === 'UPCOMING' && c.nextOpenAt ? `${dateTimeText(Date.parse(c.nextOpenAt))} 오픈` : [period, c.placeName].filter(Boolean).join(' · ');
     return [
       {
         id,

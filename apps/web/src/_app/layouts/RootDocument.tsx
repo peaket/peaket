@@ -9,8 +9,12 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { BrowserErrorReporting } from 'peaket-browser-errors';
+import type { Locale } from '@/shared/i18n/catalog';
 import { SEED_COLOR_MODE_SRI } from '../theme/seed-color-mode-sri';
 import '../styles/globals.css';
+
+/** <html lang>에 쓰는 이름표. 중국어는 간체다(NFR-024) */
+const LANG_TAG: Record<Locale, string> = { ko: 'ko', en: 'en', ja: 'ja', zh: 'zh-Hans' };
 
 export const rootMetadata: Metadata = {
   title: { default: 'PEAKET', template: '%s · PEAKET' },
@@ -29,9 +33,9 @@ export const rootViewport: Viewport = {
   themeColor: '#4338CA',
 };
 
-export function RootDocument({ children, nonce }: { children: ReactNode; nonce?: string }) {
+export function RootDocument({ children, nonce, locale = 'ko' }: { children: ReactNode; nonce?: string; locale?: Locale }) {
   return (
-    <html lang="ko" data-seed-color-mode="system" suppressHydrationWarning>
+    <html lang={LANG_TAG[locale]} data-seed-color-mode="system" suppressHydrationWarning>
       <head>
         <script src="/seed-color-mode.js" nonce={nonce} integrity={SEED_COLOR_MODE_SRI} />
       </head>

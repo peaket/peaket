@@ -13,6 +13,8 @@
 export type HomeFeedPlacesItem = {
   placeId?: string;
   name?: string;
-  /** 원형 이니셜 글자(로고 이미지 없음) */
+  /** 원형 이니셜 글자(사진이 없을 때 보인다) */
   initial?: string;
+  /** 공연장 사진 파생본 묶음의 기준 주소(파생본 이름은 posterUrl과 같은 규칙, ADR-0199 결정 4). 없으면 화면이 이니셜을 보인다(소유자 결정 2026-12-14, ADR-0461) */
+  imageUrl?: string;
 };

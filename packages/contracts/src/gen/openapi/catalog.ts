@@ -86,7 +86,8 @@ export const GetHomeResponse = zod.object({
   "places": zod.array(zod.object({
   "placeId": zod.string().optional(),
   "name": zod.string().optional(),
-  "initial": zod.string().optional().describe('원형 이니셜 글자(로고 이미지 없음)')
+  "initial": zod.string().optional().describe('원형 이니셜 글자(사진이 없을 때 보인다)'),
+  "imageUrl": zod.url().optional().describe('공연장 사진 파생본 묶음의 기준 주소(파생본 이름은 posterUrl과 같은 규칙, ADR-0199 결정 4). 없으면 화면이 이니셜을 보인다(소유자 결정 2026-12-14, ADR-0461)')
 })).optional().describe('공연장 줄(오픈 예정·판매 중 공연이 있는 공연장, 추천 적용 2026-10-14, ADR-0063. 실제 공연장 place, ADR-0093). 누르면 /v1/search?placeId='),
   "rankingsPath": zod.string().optional().describe('장르별 랭킹 파일 경로(/v1/home/rankings.json)'),
   "generatedAt": zod.iso.datetime({"offset":true}).optional()
@@ -309,6 +310,12 @@ export const getEventResponseDetailImagesMax = 10;
 
 export const getEventResponseArtistsMax = 20;
 
+export const getEventResponsePlaceLocationLatitudeMin = -90;
+export const getEventResponsePlaceLocationLatitudeMax = 90;
+
+export const getEventResponsePlaceLocationLongitudeMin = -180;
+export const getEventResponsePlaceLocationLongitudeMax = 180;
+
 export const getEventResponseRoundsMax = 60;
 
 export const getEventResponsePriceTiersMax = 20;
@@ -376,6 +383,11 @@ export const GetEventResponse = zod.object({
   "placeId": zod.string().optional(),
   "placeName": zod.string().optional(),
   "placeAddress": zod.string().optional().describe('도로명 주소(장소 섹션의 [주소 복사])'),
+  "placeImageUrl": zod.url().optional().describe('공연장 사진 파생본 묶음의 기준 주소(posterUrl과 같은 규칙). 없으면 사진을 보이지 않는다(소유자 결정 2026-12-14, ADR-0461)'),
+  "placeLocation": zod.object({
+  "latitude": zod.number().min(getEventResponsePlaceLocationLatitudeMin).max(getEventResponsePlaceLocationLatitudeMax),
+  "longitude": zod.number().min(getEventResponsePlaceLocationLongitudeMin).max(getEventResponsePlaceLocationLongitudeMax)
+}).optional().describe('공연장 좌표(WGS 84). 장소 섹션의 지도가 쓴다. 없으면 지도 대신 주소로 여는 지도 링크만 보인다(소유자 결정 2026-12-14, ADR-0461)'),
   "openAt": zod.iso.datetime({"offset":true}).optional().describe('티켓 오픈(T=0)'),
   "lobbyOpensAt": zod.iso.datetime({"offset":true}).nullish().describe('로비 개방(오픈 − 로비 분). 로비 셔플을 끈 회차(FIFO)는 null'),
   "entryOpensAt": zod.iso.datetime({"offset":true}).nullish().describe('입장 시작'),

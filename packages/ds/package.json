@@ -17,6 +17,9 @@
     "./seed-layered-alias": "./scripts/seed-layered-alias.mjs",
     "./color-mode-script": "./scripts/color-mode-script.mjs",
     "./sticky-inset": "./src/lib/sticky-inset.ts",
+    "./exit-ghost": "./src/lib/exit-ghost.ts",
+    "./modal-layer": "./src/lib/modal-layer.tsx",
+    "./scroll-lock": "./src/lib/scroll-lock.ts",
     "./*": "./src/components/*/index.ts"
   },
   "scripts": {

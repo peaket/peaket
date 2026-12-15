@@ -17,11 +17,14 @@ export function SectionTabs({ items, initial, stuck = false }: { items: readonly
   const [active, setActive] = useState(initial);
   // 위에 붙는 띠의 실제 높이를 위 스크롤 여백으로(docs/frontend.md §5.11 '초점이 가려지지 않게', BAT-171)
   const navRef = useStickyInset('top');
+  // 탭을 눌러 미끄러져 가는 동안에는 지나치는 섹션을 켜지 않는다(밑줄이 깜빡이지 않게)
+  const jumping = useRef(false);
   useEffect(() => {
     const els = items.map((it) => document.getElementById(it.id)).filter((el): el is HTMLElement => el !== null);
     if (els.length === 0 || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver(
       (entries) => {
+        if (jumping.current) return;
         const top = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
         if (top) setActive(top.target.id);
       },
@@ -42,14 +45,41 @@ export function SectionTabs({ items, initial, stuck = false }: { items: readonly
           key={it.id}
           className={cx('tab', active === it.id && 'is-active')}
           href={`#${it.id}`}
-          aria-current={active === it.id ? 'true' : undefined}
-          onClick={() => setActive(it.id)}
+          aria-current={active === it.id ? 'location' : undefined}
+          onClick={(e) => {
+            const target = document.getElementById(it.id);
+            if (!target || e.metaKey || e.ctrlKey || e.shiftKey) return;
+            e.preventDefault();
+            setActive(it.id);
+            slideTo(target, jumping);
+            history.replaceState(history.state, '', `#${it.id}`);
+          }}
         >
           {it.label}
         </a>
       ))}
     </nav>
   );
+}
+
+/** 섹션으로 부드럽게 굴러간다(움직임 줄이기 설정이면 바로 간다). 초점도 제목으로 옮겨 다음 Tab이 그 섹션에서 이어지게 한다 */
+function slideTo(target: HTMLElement, jumping: { current: boolean }) {
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  jumping.current = !still;
+  const done = () => {
+    jumping.current = false;
+    clearTimeout(timer);
+    window.removeEventListener('scrollend', done);
+  };
+  // scrollend가 없는 브라우저나 이미 그 자리인 때를 위한 끝
+  const timer = setTimeout(done, 1200);
+  window.addEventListener('scrollend', done);
+  const heading = target.querySelector<HTMLElement>('h2');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+  target.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
 }
 
 /** 접힌 상세정보의 높이 상한 [가정](d5 §5.2 ⑭) */

@@ -12,6 +12,7 @@
 import type { EventPublicSummaryArtistsItem } from './eventPublicSummaryArtistsItem';
 import type { EventPublicSummaryBadgesItem } from './eventPublicSummaryBadgesItem';
 import type { EventPublicSummaryDetailImagesItem } from './eventPublicSummaryDetailImagesItem';
+import type { EventPublicSummaryPlaceLocation } from './eventPublicSummaryPlaceLocation';
 import type { EventPublicSummaryPriceTiersItem } from './eventPublicSummaryPriceTiersItem';
 import type { EventPublicSummaryQueueOrder } from './eventPublicSummaryQueueOrder';
 import type { EventPublicSummaryRoundsItem } from './eventPublicSummaryRoundsItem';
@@ -60,6 +61,10 @@ export interface EventPublicSummary {
   placeName?: string;
   /** 도로명 주소(장소 섹션의 [주소 복사]) */
   placeAddress?: string;
+  /** 공연장 사진 파생본 묶음의 기준 주소(posterUrl과 같은 규칙). 없으면 사진을 보이지 않는다(소유자 결정 2026-12-14, ADR-0461) */
+  placeImageUrl?: string;
+  /** 공연장 좌표(WGS 84). 장소 섹션의 지도가 쓴다. 없으면 지도 대신 주소로 여는 지도 링크만 보인다(소유자 결정 2026-12-14, ADR-0461) */
+  placeLocation?: EventPublicSummaryPlaceLocation;
   /** 티켓 오픈(T=0) */
   openAt?: string;
   /**

@@ -33,6 +33,12 @@ export const eventPublicSummaryDetailImagesMax = 10;
 
 export const eventPublicSummaryArtistsMax = 20;
 
+export const eventPublicSummaryPlaceLocationLatitudeMin = -90;
+export const eventPublicSummaryPlaceLocationLatitudeMax = 90;
+
+export const eventPublicSummaryPlaceLocationLongitudeMin = -180;
+export const eventPublicSummaryPlaceLocationLongitudeMax = 180;
+
 export const eventPublicSummaryRoundsMax = 60;
 
 export const eventPublicSummaryPriceTiersMax = 20;
@@ -99,6 +105,11 @@ export const EventPublicSummary = zod.object({
   "placeId": zod.string().optional(),
   "placeName": zod.string().optional(),
   "placeAddress": zod.string().optional().describe('도로명 주소(장소 섹션의 [주소 복사])'),
+  "placeImageUrl": zod.url().optional().describe('공연장 사진 파생본 묶음의 기준 주소(posterUrl과 같은 규칙). 없으면 사진을 보이지 않는다(소유자 결정 2026-12-14, ADR-0461)'),
+  "placeLocation": zod.object({
+  "latitude": zod.number().min(eventPublicSummaryPlaceLocationLatitudeMin).max(eventPublicSummaryPlaceLocationLatitudeMax),
+  "longitude": zod.number().min(eventPublicSummaryPlaceLocationLongitudeMin).max(eventPublicSummaryPlaceLocationLongitudeMax)
+}).optional().describe('공연장 좌표(WGS 84). 장소 섹션의 지도가 쓴다. 없으면 지도 대신 주소로 여는 지도 링크만 보인다(소유자 결정 2026-12-14, ADR-0461)'),
   "openAt": zod.iso.datetime({"offset":true}).optional().describe('티켓 오픈(T=0)'),
   "lobbyOpensAt": zod.iso.datetime({"offset":true}).nullish().describe('로비 개방(오픈 − 로비 분). 로비 셔플을 끈 회차(FIFO)는 null'),
   "entryOpensAt": zod.iso.datetime({"offset":true}).nullish().describe('입장 시작'),
