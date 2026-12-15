@@ -63,7 +63,11 @@
 
 ## 실패 확인
 
-아직 시험을 쓰기 전이다(시험 커밋에서 실제 실패 결과로 바꾼다).
+시험 담당이 구현 전(2026-12-16, 가지 `feature/lane10-FIX-sentry-routes-2026-12-16`)에 `apps/web`에서 `node --test src/_app/telemetry/web-routes.test.mjs`를 돌렸다. 시험 3개 가운데 2개 실패·1개 통과다.
+
+- `F0112U ⑧` 실패: 실제 화면 경로 86개 가운데 80개가 `WEB_ROUTES`에 없다(예 `/my/tickets`·`/booking/[eventId]/checkout`·`/[locale]/events/[id]`).
+- `F0112U ⑨` 실패: 실제 화면 경로 파일에 없는 4개(`/productions/[id]`·`/booking/[eventId]/payment`·`/my/wallet`·`/queue/[eventId]`)가 `WEB_ROUTES`에 있다.
+- `F0112U ⑩` 통과: 실제 라우트 원천 유도·꼴·중복·설정 연결을 보는 짝 확인이다. 지금 목록의 꼴과 `browserErrorConfig` 연결은 맞아서 통과하고, 빠진 경로·없는 경로는 ⑧⑨가 잡는다.
 
 ## 리뷰
 
@@ -74,3 +78,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | f0612-routes-20261216-plan | deepseek-v4.1-flash | 2026-12-16T02:15:44+09:00 | 2026-12-16T02:19:00+09:00 |
+| test | f0612-routes-20261216-test | deepseek-v4.1-flash | 2026-12-16T02:19:32+09:00 | 2026-12-16T02:20:30+09:00 |
