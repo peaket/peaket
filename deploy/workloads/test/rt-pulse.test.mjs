@@ -154,7 +154,8 @@ test('RTDEP ② 운영 꼴 렌더: Deployment·ServiceAccount·NetworkPolicy만 
   assert.deepEqual(env.PEAKET_POD?.valueFrom, { fieldRef: { fieldPath: 'metadata.name' } });
   assert.equal(env.PEAKET_ENV?.value, 'prod');
   assert.equal(env.PORT, undefined, '작업자 모드에 PORT가 있다');
-  for (const k of ENV_OVERLAY_ONLY) assert.equal(env[k], undefined, `${k}를 env로 렌더했다`);
+  // PEAKET_ENV는 이 렌더가 환경 값으로 준 값이다. 나머지 환경 값은 값 파일이 만들지 않는다
+  for (const k of ENV_OVERLAY_ONLY.filter((name) => name !== 'PEAKET_ENV')) assert.equal(env[k], undefined, `${k}를 env로 렌더했다`);
   for (const k of Object.keys(env)) assert.doesNotMatch(k, SECRET_LIKE, `비밀 같은 이름 ${k}를 env로 렌더했다`);
 
   const np = one(objs, 'NetworkPolicy');

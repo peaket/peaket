@@ -121,5 +121,6 @@ service:
 | --- | --- | --- | --- | --- |
 | plan | rtpulse-deploy-20261216-plan | deepseek-v4.1-flash | 2026-12-16T04:33+09:00 | 2026-12-16T04:38+09:00 |
 | test | rtpulse-deploy-20261216-test | deepseek-v4.1-flash | 2026-12-16T04:39+09:00 | 2026-12-16T04:46+09:00 |
-| review | rtpulse-deploy-20261216-review | deepseek-v4.1-flash | 2026-12-16T04:47+09:00 | 2026-12-16T04:50+09:00 |
+| test | rtpulse-deploy-20261216-testfix | deepseek-v4.1-flash | 2026-12-16T04:51+09:00 | 2026-12-16T04:53+09:00 |
+| review | rtpulse-deploy-20261216-review | deepseek-v4.1-flash | 2026-12-16T04:47+09:00 | 2026-12-16T04:54+09:00 |
 | impl | rtpulse-deploy-20261216-impl | deepseek-v4.1-flash | 2026-12-16T04:51+09:00 | 2026-12-16T04:58+09:00 |
