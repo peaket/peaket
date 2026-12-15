@@ -7,7 +7,7 @@ import type { Clock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { MemoryAuditChain } from '../src/modules/audit/index.js';
 import { type Command, type CommandType, ControlDispatcher, ControlFanout, type ControlTargets, type ControlTransport, MemoryCommandStore } from '../src/modules/commands/index.js';
-import { baseViewOf, viewOf } from '../src/modules/commands/inbound/command-view.js';
+import { baseViewOf, CommandBaseView, CommandView, viewOf } from '../src/modules/commands/inbound/command-view.js';
 
 const T = Date.parse('2026-11-28T00:00:00.000Z');
 const EVENT = '0193a000-0000-7000-9000-0000000000e1';
@@ -78,6 +78,32 @@ describe('F-02-7 C-T7 런북 한 줄', () => {
     expect(view.approvalExpiresAt).toBeUndefined();
     expect(view.attempts).toBe(1);
     expect(view.state).toBe('FAILED');
+  });
+
+  test('IR027-11 목록 스키마에는 runbookCommand가 없고, 상세 viewOf는 런북 한 줄을 한 번만 계산한다', async () => {
+    const h = harness();
+    const failed = await h.run(await h.dispatched('KILL_SWITCH', { scope: 'PLATFORM' }));
+
+    // 목록 스키마(CommandBaseView)에서 runbookCommand를 빼고, 상세 스키마(CommandView)에는 둔다
+    expect(Object.keys(CommandBaseView.shape)).not.toContain('runbookCommand');
+    expect(Object.keys(CommandView.shape)).toContain('runbookCommand');
+    const base = baseViewOf(failed);
+    expect(Object.keys(base)).not.toContain('runbookCommand');
+    expect(CommandBaseView.parse(base)).toEqual(base);
+
+    // viewOf는 런북 한 줄을 만들 때 params.scope를 한 번만 읽는다(두 번 계산하면 2가 된다)
+    let scopeReads = 0;
+    const params: Record<string, unknown> = {};
+    Object.defineProperty(params, 'scope', {
+      enumerable: true,
+      get: () => {
+        scopeReads += 1;
+        return 'PLATFORM';
+      },
+    });
+    const view = viewOf({ ...failed, params });
+    expect(view.runbookCommand).toContain('draft sale-pause --scope platform');
+    expect(scopeReads).toBe(1);
   });
 
   test('C-T7 ③ FAILED 상세에만 런북 한 줄이 있고, 목록에는 없으며, 따옴표·$·백틱·역슬래시를 인용한다', async () => {

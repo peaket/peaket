@@ -34,13 +34,23 @@ const controlRuleOf = (p) => {
   assert.ok(rule, `${p.metadata.name}에 ${CONTROL_PORT} 규칙이 없다`);
   return rule;
 };
-const principalsOf = (rule) => [...new Set((rule.from ?? []).flatMap((f) => f.source?.principals ?? []))].sort();
+const normalizedFromOf = (rule) =>
+  (rule.from ?? []).map((f) => {
+    const source = f.source ?? {};
+    const principals = Array.isArray(source.principals) ? [...source.principals].sort() : source.principals;
+    return source.principals === undefined ? f : { ...f, source: { ...source, principals } };
+  });
 
 test('C-T28 ⑦ 제어 포트는 ops-svc와 ops-breakglass 신원만 받는다(네 받는 쪽 모두)', () => {
   const policies = docs('policies.yaml');
   for (const w of WORKLOADS) {
     const rule = controlRuleOf(policyOf(policies, w));
-    assert.deepEqual(principalsOf(rule), [OPS_SVC, BREAKGLASS].sort(), `${w}: 제어 포트 신원이 다르다`);
+    // R23: rule.from 전체가 두 신원의 principals뿐이어야 한다(클러스터 밖 ipBlock·모든 네임스페이스 선택자·다른 출처 칸 없음)
+    assert.deepEqual(
+      normalizedFromOf(rule),
+      [{ source: { principals: [OPS_SVC, BREAKGLASS].sort() } }],
+      `${w}: 제어 포트 from이 ops-svc·ops-breakglass principals만 있어야 한다(ipBlock·namespaceSelector 없음)`,
+    );
   }
 });
 
