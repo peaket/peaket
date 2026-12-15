@@ -63,7 +63,18 @@ TR-01~TR-03을 시험 파일 두 개만 고쳐 처리한다. 경보 규칙의 �
 
 ## 리뷰
 
-시험 리뷰 담당이 채운다.
+### 시험 리뷰
+
+- **일시**: 2026-12-16 (세션 `lane18-alert-review-20261216`, 모델 `deepseek-v4.1-flash`).
+- **본 것**: 계획 커밋 `d1f21c78f`와 시험 커밋 `88457256e`의 변경(`deploy/platform/observability/test/outbox.test.yaml`, `tools/ci/alert-rules.test.mjs`, 이 계획 파일), `deploy/platform/observability/alerts/outbox.yaml`, `docs/lanes/lane1-cleanup.md` 419~421행, `docs/review/plans/F-01-11-outbox.md` §4·리뷰, `docs/observability.md` §5 'Outbox 릴레이·정리 신호'를 대조했다. 시험 커밋은 시험 파일 둘과 이 계획 파일의 `## 실패 확인`만 바꿨고 규칙 파일·도구·기록 문서는 바꾸지 않았다.
+- **확인**:
+  - TR-01: 리더 없음 시험 둘(서비스별 합 0·지표 없음) 모두 `eval_time: 30s`의 `ALERTS{... alertstate="firing"}` 빈 기대를 더했다. `for: 1m` 전 30초에 발생하지 않음을 보고 2분 기대는 그대로다. `for: 0m` 사본에서 두 시험 묶음이 실패함을 확인했다.
+  - TR-02: 파티션 경보 둘(`outbox_partitions_ahead_low`·`outbox_partitions_overdue`)에 `eval_time: 0s` 발생 기대를 더했다. `for: 0m`은 첫 평가부터 발생하고 `for: 30s` 사본에서는 0초 기대가 실패함을 확인했다. 30초 기대와 경계(2일/3일, 0개/1개)는 그대로다.
+  - TR-03: 기존 시험과 별도로 `OPS-140 Outbox 경보 넷의 description은 정본 조건 문구와 RB-39 안내를 적는다` 시험을 더했다. description에서 `5초`·`1분`·`RB-39`(릴레이 지연), `0인 채`·`1분`·`RB-39`(리더 없음), `3 [가정]보다 적다`(파티션 미리 만들기), `0보다 크다`·`RB-39`(지난 파티션)를 보고, summary에서 `3일`·`개` 단위를 본다. 원 지적의 `3일`·`0개` 문구가 description에 아니라 summary에 있는 현재 구현을 그대로 반영하되, 조건 숫자·단위·RB-39가 바뀌면 실패하도록 했다(사본 변형 여섯 모두 실패). 모든 경보의 `runbook_url`이 RB-39를 가리키는 기존 단언은 그대로다.
+  - 실패 확인이 사본 변형으로 갭과 고침 후 실패를 모두 보였고, 저장소에 사본이 남지 않았다(작업 트리에 임시 폴더 없음).
+- **실행**: `node tools/ci/prom-rules.mjs test --root <outbox만 복사한 임시 저장소>` → 시험 묶음 4개 통과(promtool 3.14.0). `node --test tools/ci/alert-rules.test.mjs` → 22/22 통과. `node tools/ci/alert-check.mjs` → 규칙 파일 23개(묶음 44개, 경보 150개)·규칙 시험 파일 18개 통과. `node tools/ci/prom-rules.mjs check` → 규칙 파일 23개 통과. `python -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 23 통과.
+- **지적**: 없다.
+- **판정**: 통과. 시험만 묶음의 단언이 TR-01~TR-03을 각각 겨누고, 규칙 파일과 기록 문서를 건드리지 않았다. 이 리뷰 커밋은 이 계획 파일의 이 절만 바꾼다.
 
 ## 담당 표
 
