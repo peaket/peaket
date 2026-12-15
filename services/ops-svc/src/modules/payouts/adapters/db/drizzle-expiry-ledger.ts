@@ -141,4 +141,19 @@ export class DrizzleExpiryLedger implements PayoutExpiryLedger {
       undelivered: { count: r.undelivered, oldestAtMs: r.undeliveredOldest?.getTime() ?? null },
     };
   }
+
+  async listUnapproved(todayKst: string): Promise<readonly PayoutExpiryAttempt[]> {
+    const rows = await this.db.db
+      .select()
+      .from(t)
+      .where(
+        and(
+          eq(t.status, 'CONFIRMED'),
+          eq(t.notifyRequired, true),
+          sql`${t.postponedPayoutDate} is not null and ${t.postponedPayoutDate} >= ${todayKst}::date`,
+        ),
+      )
+      .orderBy(asc(t.batchId));
+    return rows.map(toAttempt);
+  }
 }

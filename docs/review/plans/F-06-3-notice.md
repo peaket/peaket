@@ -244,6 +244,16 @@ core-svc·ops-svc 타입 검사·단위·통합 시험(ops-svc 통합 시험이 
 - **찾은 것**: ① `tools/ci/alert-check.test.mjs`의 전역 단언이 규칙 파일 23·묶음 43·경보 146개를 박아 두었다. 이 묶음이 `notify.yaml`에 경보 둘을 더하면 148개가 되어 그 시험이 깨진다. 시험 파일은 이 역할(과 구현 커밋)에서 고치지 않으므로 구현 리뷰와 최종 보고에 남긴다. ② 계획 §4.4가 적은 기존 ops 시험의 `alertOf`·`alertShape` 변경은 시험 커밋에 반영돼 있고, `approval-lifecycle-http.test.ts`의 '두 번 열지 않는다' 단언은 그대로다.
 - **판정**: 시험은 구현 전 실패를 확인했고 계획의 구현 명세와 맞는다. 구현을 시작한다.
 
+## 시험 결과
+
+- **실행 시각**: 2026-12-16 (KST). 구현 커밋 뒤 이 작업 트리에서 잰 값이다.
+- **core-svc**: 고른 5파일 39/39 통과(구현 전 34개 실패), 전체 단위 243파일 1681개 통과. `typecheck`·`build` 통과. `migration-*.test.ts` 24/24 통과, `node tools/ci/migration-check.mjs check` 통과.
+- **ops-svc**: 고른 15파일 282/282 통과(구현 전 107개 실패), 전체 단위 283파일 2382개 통과. `typecheck`·`build` 통과.
+- **정적 검사**: `pnpm lint` 통과, `python tools/doc-check/check_all.py` 오류 0(전부터 있던 경고 23), `node tools/ci/alert-check.mjs` 통과(규칙 파일 23개·묶음 44개·경보 149개·규칙 시험 파일 17개), `node --test tools/ci/f0811-runbooks.test.mjs` 10/10 통과, `ci-node-int-steps.test.mjs`·`migration-check.test.mjs` 통과.
+- **경보 규칙 정적 단언**: `deploy/platform/observability/test/payout-expiry.test.mjs`·`notify.test.mjs`의 규칙 파일·런북 정적 단언 넷이 통과했다.
+- **Docker 미실행**: 이 세션에서 Docker Desktop이 시작하지 않았다(`Docker Desktop is unable to start`). 그래서 실제 PostgreSQL 통합 시험(core `test-int/notify-partner.int.test.ts`·`notify-maintenance.int.test.ts`, ops `test-int/payout-notice-flow.int.test.ts`·`ops-alert-resolution.int.test.ts`와 고친 ops 통합 시험들), `promtool` 합성 경보 시험, 계획 §4의 C-14·C-20~C-24·O-20·O-21 실제 DB 단언과 `SKIP LOCKED` 동시성은 돌리지 못했다. 계획 §8 게이트의 통합 시험 몫은 Docker가 있는 환경에서 다시 돌려야 한다.
+- **시험 기준 어긋남**: `node --test tools/ci/alert-check.test.mjs`는 12개 통과·1개 실패다. `F0410P ③`이 규칙 파일 23·묶음 43·경보 146개를 박아 두었는데 새 경보 셋과 새 묶음 하나로 44묶음·149경보가 됐기 때문이다. 시험 파일은 시험 리뷰·구현 역할에서 고치지 않았으므로 별도 시험 고침이 필요하다(시험 리뷰의 '찾은 것' ①).
+
 ## 실패 확인
 
 **확인함**(2026-12-16, 시험 커밋의 2026-12-21 연기를 현재 요청으로 해제하고 다시 쟀다). 구현 전 기준 트리에서 core 고른 다섯 파일 34개 실패(39개 가운데 5개 통과), ops 고른 열다섯 파일 107개 실패(282개 가운데 175개 통과·3개 skip)였다. Docker 엔진이 없어 통합 시험·promtool 합성 시험·경보 규칙 합성 단언은 돌리지 못했다.
@@ -263,4 +273,5 @@ core-svc·ops-svc 타입 검사·단위·통합 시험(ops-svc 통합 시험이 
 | --- | --- | --- | --- | --- |
 | plan | claude-payout-notice-plan | claude-opus-5-5 | 2026-12-14T21:40+09:00 | 2026-12-14T21:53+09:00 |
 | test | claude-payout-notice-test | claude-opus-5-5 | 2026-12-14T21:59+09:00 | 2026-12-14T22:40+09:00 |
-| review | f063-notice-20261216-testreview | deepseek-v4.1-flash | 2026-12-16T00:43+09:00 | 2026-12-16T00:56+09:00 |
+| review | f063-notice-20261216-testreview | deepseek-v4.1-flash | 2026-12-16T00:43+09:00 | 2026-12-16T00:47+09:00 |
+| impl | f063-notice-20261216-impl | deepseek-v4.1-flash | 2026-12-16T00:47+09:00 | 2026-12-16T01:09+09:00 |

@@ -1,0 +1,46 @@
+// F-06-3-notice 내부 입구의 파트너 알림 접수. ops-svc가 넘긴 지급 연기를 한 행으로 적는다.
+// 받는 주소는 여기서 읽지 않는다. 보내는 순간에 워커가 promoter.email에서 읽는다(ADR-0468).
+import type { Clock } from '@peaket/platform';
+import {
+  partnerNoticeExpiresAt,
+  type PartnerNoticeKind,
+  type PartnerNoticeStore,
+} from '../domain/partner-notice.js';
+
+export class PartnerNoticeProblem extends Error {
+  constructor(readonly code: 'INVALID') {
+    super('파트너 알림 사건이 올바르지 않습니다');
+    this.name = 'PartnerNoticeProblem';
+  }
+}
+
+export interface PartnerNoticeEvent {
+  readonly noticeId: string;
+  readonly type: string;
+  readonly promoterId: string;
+  readonly payoutDate: string;
+}
+
+export class PartnerNotices {
+  constructor(
+    private readonly store: PartnerNoticeStore,
+    private readonly clock: Clock,
+  ) {}
+
+  async receive(i: PartnerNoticeEvent): Promise<{ created: number; duplicate: number }> {
+    if (i.type !== 'PAYOUT_POSTPONED') throw new PartnerNoticeProblem('INVALID');
+    const seller = await this.store.promoterEmail(i.promoterId);
+    if (!seller) throw new PartnerNoticeProblem('INVALID');
+    const created = await this.store.insert(
+      {
+        dedupKey: i.noticeId,
+        kind: i.type as PartnerNoticeKind,
+        promoterId: i.promoterId,
+        vars: { payoutDate: i.payoutDate },
+        expiresAt: partnerNoticeExpiresAt(i.payoutDate),
+      },
+      new Date(this.clock.now()),
+    );
+    return created ? { created: 1, duplicate: 0 } : { created: 0, duplicate: 1 };
+  }
+}

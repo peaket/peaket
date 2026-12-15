@@ -46,6 +46,12 @@ import { NotificationDeliveries } from './application/notification-deliveries.js
 import { NotificationTemplateSubmissions } from './application/template-submissions.js';
 import { WalletOpenReminderProducer } from './application/wallet-open-reminder.js';
 import { WalletReminderGuard } from './application/wallet-reminder-guard.js';
+import { PartnerNotices } from './application/partner-notices.js';
+import { PartnerNotificationWorker } from './application/partner-notification-worker.js';
+import { MemoryPartnerNoticeStore } from './adapters/memory-partner-notice-store.js';
+import { DrizzlePartnerNoticeStore } from './adapters/db/drizzle-partner-notice-store.js';
+import { InternalNotifyPartnerController } from './inbound/internal-notify-partner.controller.js';
+import type { PartnerNoticeStore } from './domain/partner-notice.js';
 import { GrpcWalletReminderSource, emptyWalletReminderSource } from './adapters/grpc-wallet-reminder-source.js';
 import type { SolapiTemplateTransport } from './domain/template-submission.js';
 import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
@@ -68,6 +74,7 @@ export const FAN_NOTIFY_LOOKUP = Symbol.for('peaket.notify.lookup');
 export const NOTIFICATION_INBOX_STORE = Symbol.for('peaket.notify.inbox-store');
 export const NOTIFICATION_INTAKE_WRITER = Symbol.for('peaket.notify.intake-writer');
 export const WALLET_REMINDER_SOURCE = Symbol.for('peaket.notify.wallet-reminder-source');
+export const PARTNER_NOTICE_STORE = Symbol.for('peaket.notify.partner-notice-store');
 
 export interface FanNotifyWiring {
   store?: FanNotifyStore;
@@ -103,6 +110,8 @@ export interface FanNotifyWiring {
   templateTransport?: SolapiTemplateTransport;
   /** F-06-1-wallet ticket-svc 후보 원천(시험 대역). 없으면 설정·저장 방식으로 만든다 */
   walletReminderSource?: WalletReminderSource;
+  /** F-06-3-notice 파트너 알림 원장(시험 대역). 없으면 storage에 맞는 구현을 만든다 */
+  partnerNotices?: PartnerNoticeStore;
 }
 
 export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?: FanNotifyWiring; env: Record<string, string | undefined>; appDatabase?: Database; senderDatabase?: Database; catalog?: MemoryCatalogRepository }): { providers: Provider[]; store: FanNotifyStore } {
@@ -117,6 +126,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   assertTestAllowlistForRealProviders(env);
   const store = o.storage === 'memory' ? (o.wiring?.store ?? new MemoryFanNotifyStore()) : new DrizzleFanNotifyStore(o.appDatabase!);
   const senderStore = o.storage === 'memory' ? store : new DrizzleFanNotifyStore(o.senderDatabase!);
+  const partnerStore: PartnerNoticeStore = o.storage === 'memory' ? (o.wiring?.partnerNotices ?? new MemoryPartnerNoticeStore()) : new DrizzlePartnerNoticeStore(o.senderDatabase!);
   // 알림함 읽기·읽음은 팬 경로(core_app)다. 알림함 쓰기는 발송기(core_notify)가 중복 키·작업과 같은 트랜잭션에 한다.
   // 그래서 intake에는 appDatabase가 아니라 senderDatabase로 만든 writer를 넣는다(정본 docs/data.md §2 ⑥, ADR-0390).
   const inboxStore: NotificationInboxStore = o.storage === 'memory' ? (o.wiring?.inboxStore ?? new MemoryNotificationInboxStore()) : new DrizzleNotificationInboxStore(o.appDatabase!);
@@ -162,6 +172,18 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   const providers: Provider[] = [
     { provide: FAN_NOTIFY_STORE, useValue: store },
     { provide: FAN_NOTIFY_SENDER_STORE, useValue: senderStore },
+    { provide: PARTNER_NOTICE_STORE, useValue: partnerStore },
+    {
+      provide: PartnerNotices,
+      useFactory: (s: PartnerNoticeStore, c: Clock) => new PartnerNotices(s, c),
+      inject: [PARTNER_NOTICE_STORE, CLOCK],
+    },
+    {
+      provide: PartnerNotificationWorker,
+      useFactory: (s: PartnerNoticeStore, m: MailTransport, c: Clock) =>
+        new PartnerNotificationWorker({ store: s, mail: m, clock: c, log: (line) => console.log(JSON.stringify(line)) }),
+      inject: [PARTNER_NOTICE_STORE, FAN_NOTIFY_MAIL, CLOCK],
+    },
     { provide: NOTIFICATION_INBOX_STORE, useValue: inboxStore },
     { provide: NOTIFICATION_INTAKE_WRITER, useValue: intakeWriter },
     {
@@ -345,7 +367,7 @@ export class NotifyModule {
       },
       ...fan.providers,
     ];
-    const controllers = [PartnerWebhookController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController, InternalNotifyDeliveriesController];
+    const controllers = [PartnerWebhookController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, InternalNotifyPartnerController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController, InternalNotifyDeliveriesController];
     if (o.storage === 'database') {
       return {
         module: NotifyModule,

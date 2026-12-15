@@ -36,7 +36,7 @@ import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
 import { complianceExtractionFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals } from './modules/compliance/index.js';
 import { DataRequestExtractRetryJob } from './jobs/data-request-extract-retry.js';
 import { DrizzleExpiryLedger, HttpPayoutPaymentClient, JwksApprovalVerifier, PromPayoutExpirySignals } from './modules/payouts/index.js';
-import { ApprovalLifecycle, HttpApprovalLifecyclePorts, LogApprovalAlerts, LogApprovalNotifier, TicketReclaimClient } from './modules/approvals/index.js';
+import { ApprovalLifecycle, HttpApprovalLifecyclePorts, HttpPartnerNoticeNotifier, LogApprovalNotifier, OpsAlertEscalations, TicketReclaimClient } from './modules/approvals/index.js';
 import { ApprovalTickJob } from './jobs/approval-tick.js';
 import { AccessReviewSweepJob } from './jobs/access-review.js';
 import { DrizzleAccessReviewStore, IdentityAccessReviewers, PromAccessReviewSignals, accessReviewPolicyFromEnv, accessReviewRunnerFromEnv } from './modules/access-review/index.js';
@@ -606,8 +606,17 @@ const fraudClusterSweep = fraudClusterScheduler
 
 // 명령 요청·결과 사건 소비자(ops.command-events, BAT-465 R-584). HTTP 수신기와 같은 처리기를 쓴다.
 // 승인 수명주기 실제 포트와 5분 tick(IR-01·IR-02): 시작 조립이 끝난 뒤 로거·알림을 꽂는다.
+// F-06-3-notice: 판매자 지급 연기는 core-svc 내부 입구로 넘기고, 관제 경보는 ops_alert에 연다.
 const approvalLifecycle = service.app.get(ApprovalLifecycle);
-approvalLifecycle.configure({ notifier: new LogApprovalNotifier(service.logger), alerts: new LogApprovalAlerts(service.logger) });
+approvalLifecycle.configure({
+  notifier: new HttpPartnerNoticeNotifier(
+    coreUrl ? createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 3_000 }) : undefined,
+    process.env.PEAKET_INTERNAL_TOKEN,
+    new LogApprovalNotifier(service.logger),
+    service.logger,
+  ),
+  alerts: new OpsAlertEscalations(new DrizzleOpsAlertStore(database)),
+});
 const approvalTick = new ApprovalTickJob(approvalLifecycle, service.logger);
 approvalTick.start();
 // 접속기록 하루 탐지(FR-064, OPS-275, ADR-0405 결정 5): 배포는 CronJob(deploy/jobs/access-review.yaml)이 돌리고

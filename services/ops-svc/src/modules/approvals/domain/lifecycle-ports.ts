@@ -64,10 +64,28 @@ export interface ApprovalEscalationAlerts {
   open(i: {
     approvalId?: string;
     kind: 'APPROVAL_ESCALATED' | 'settlement_batch_unapproved';
+    /** 중복 열쇠. 같은 경보의 되풀이와 다른 대상을 가른다(F-06-3-notice, ADR-0468) */
+    dedupeKey: string;
+    batchId?: string;
+    postponedPayoutDate?: string;
     recipient: { kind: 'ACCOUNT'; accountId: string } | { kind: 'ROLE'; role: 'cs_lead' | 'commander' };
     pg?: 'TOSS' | 'PORTONE';
     payoutDate?: string;
   }): Promise<void>;
+  /** 지금 열려 있어야 할 경보 전체 목록과 맞춘다. 목록에 없는 그 kind의 열린 경보만 푼다 */
+  sync?(
+    kind: 'APPROVAL_ESCALATED' | 'settlement_batch_unapproved',
+    wanted: readonly {
+      approvalId?: string;
+      kind: 'APPROVAL_ESCALATED' | 'settlement_batch_unapproved';
+      dedupeKey: string;
+      batchId?: string;
+      postponedPayoutDate?: string;
+      recipient: { kind: 'ACCOUNT'; accountId: string } | { kind: 'ROLE'; role: 'cs_lead' | 'commander' };
+      pg?: 'TOSS' | 'PORTONE';
+      payoutDate?: string;
+    }[],
+  ): Promise<void>;
 }
 
 export interface ApprovalLifecycleFailureCases {

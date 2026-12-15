@@ -45,7 +45,7 @@ export interface KopisWiring {
   pause?: KopisPause;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-cs-case-purge'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-cs-case-purge', 'partner-notification-purge'] as const;
 
 export function coreMaintenanceTasks(
   database: Database,
@@ -121,6 +121,12 @@ export function coreMaintenanceTasks(
     name: 'notification-cs-case-purge',
     when: 'daily',
     run: async () => void (await database.db.execute(sql`delete from "notification_cs_case_job" where status in ('DONE', 'DEAD') and completed_at < now() - interval '30 days'`)),
+  });
+  // F-06-3-notice: 파트너 알림 원장에서 끝난(SENT·DEAD·EXPIRED) 행만 끝난 지 90일 [가정] 뒤 지운다. 처리 중인 행은 남긴다
+  tasks.push({
+    name: 'partner-notification-purge',
+    when: 'daily',
+    run: async () => void (await database.db.execute(sql`delete from partner_notification where status in ('SENT', 'DEAD', 'EXPIRED') and finished_at < now() - interval '90 days'`)),
   });
   if (o.shop) {
     const store = new DrizzleShopOrderStore(o.shop.database, clock);

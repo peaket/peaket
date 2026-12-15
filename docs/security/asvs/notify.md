@@ -20,7 +20,7 @@
 
 **구현 상태(2026-12-08, F-06-9-load)**: [계획](../../review/plans/F-06-9-load.md) §4대로 발송 워커가 운영 바퀴(`processRound`, 50개씩 이어 집기·동시 보내기·바퀴 시간)로 돌고, 우리 쪽 대행사 초당 한도에 막힌 작업은 대행사를 부르지 않았으므로 시도로 세지 않고 잠깐 미룬다(값은 [notify.md](../../features/notify.md) §4.1 '부하를 받는 워커 바퀴'). 저장 칸·로그 항목은 새로 생기지 않았다. 지표 라벨과 글 전체에 이메일·전화번호·주문 ID·계정 ID가 없고 로그에 이메일·전화번호가 없다는 것(16.2.5)은 예매 확정 부하 흐름 통합 시험 `test-int/notify-nt32-flow.int.test.ts`(N-T32 ⑳, 실제 PostgreSQL)가 본다.
 
-**설계 상태(2026-12-14, F-06-3-notice, 구현 전)**: 파트너에게 가는 첫 이메일(지급 연기, notify §4.16, [ADR-0468](../../adr/0468-deliver-payout-postponed-notice-by-partner-email.md))의 항목이다. 시험은 모두 N-T38이고 미실행이다.
+**구현 상태(2026-12-16, F-06-3-notice)**: 파트너에게 가는 첫 이메일(지급 연기, notify §4.16, [ADR-0468](../../adr/0468-deliver-payout-postponed-notice-by-partner-email.md))의 항목이다. 원장(마이그레이션 0084)·내부 입구·발송 워커·지표 둘·관제 경보를 넣었다. 시험은 모두 N-T38이고, 단위 시험은 통과했으며 실제 PostgreSQL 통합 시험과 promtool 경보 합성 시험은 Docker 엔진이 없어 미실행이다.
 
 - v5.0.0-8.2.1: 내부 입구 `POST /internal/v1/notify/partner-events`는 내부 토큰이 맞아야 받고 게이트웨이에 열지 않는다(①).
 - v5.0.0-8.4.1: 원장에 행 보안을 켜고 파트너 DB 역할에는 권한을 주지 않는다. 발송기 역할은 판매자 표의 두 칸만 읽는다(⑥).

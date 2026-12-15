@@ -74,4 +74,15 @@ export class DrizzleOpsAlertStore implements OpsAlertStore, OpsAlertList {
     ).rows as unknown as Row[];
     return rows.map(toAlert);
   }
+
+  /** 그 종류의 열린 경보 event_key만 준다(F-06-3-notice 경보 맞추기) */
+  async openKeys(kind: string): Promise<readonly string[]> {
+    const rows = (
+      await this.database.db.execute(sql`
+        select event_key from ops_alert
+        where kind = ${kind} and resolved_at is null
+        order by event_key`)
+    ).rows as unknown as { event_key: string }[];
+    return rows.map((r) => r.event_key);
+  }
 }

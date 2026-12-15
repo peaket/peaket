@@ -57,6 +57,11 @@ export interface PayoutExpiryLedger {
   /** 경보와 모든 판매자를 다시 세어 다 보냈을 때만 끝낸다. 끝냈으면 true */
   finishDelivery(batchId: string, nowMs: number): Promise<boolean>;
   backlog(): Promise<PayoutExpiryBacklog>;
+  /**
+   * 알림을 맡은 확인 행 가운데 미룬 지급일이 오늘(KST, YYYY-MM-DD)과 같거나 뒤인 것.
+   * 다 보낸 뒤에도 지급일이 지나기 전까지는 지금 미뤄진 묶음이라 든다(F-06-3-notice 계획 §3.3)
+   */
+  listUnapproved(todayKst: string): Promise<readonly PayoutExpiryAttempt[]>;
 }
 
 export interface PayoutApprovalStore {

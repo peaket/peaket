@@ -315,7 +315,12 @@ export class ApprovalLifecycle {
         if (await this.#save(next, 'APPROVAL_ESCALATED', { kind: r.kind, targetRef: r.targetRef, status: next.status }, nowMs)) {
           escalated += 1;
           try {
-            await this.d.alerts?.open({ approvalId: r.approvalId, kind: 'APPROVAL_ESCALATED', recipient: { kind: 'ROLE', role: 'commander' } });
+            await this.d.alerts?.open({
+              approvalId: r.approvalId,
+              kind: 'APPROVAL_ESCALATED',
+              dedupeKey: `approval-escalated:${r.approvalId}`,
+              recipient: { kind: 'ROLE', role: 'commander' },
+            });
           } catch {
             // 경보 실패는 승인 상태를 되돌리지 않는다
           }
@@ -332,7 +337,27 @@ export class ApprovalLifecycle {
         failed += 1;
       }
     }
+    await this.#syncEscalationAlerts();
     return { escalated, expired, failed };
+  }
+
+  /** 바퀴 끝에 상위 알림 시각이 있고 아직 승인을 기다리는 업무의 목록으로 경보를 맞춘다. 읽지 못하면 부르지 않는다 */
+  async #syncEscalationAlerts(): Promise<void> {
+    if (!this.d.alerts?.sync) return;
+    try {
+      const waiting = await this.d.store.list({ status: ['PENDING_APPROVAL', 'ESCALATED'], limit: 10_000 });
+      const wanted = waiting
+        .filter((r) => r.escalatedAt !== null)
+        .map((r) => ({
+          approvalId: r.approvalId,
+          kind: 'APPROVAL_ESCALATED' as const,
+          dedupeKey: `approval-escalated:${r.approvalId}`,
+          recipient: { kind: 'ROLE' as const, role: 'commander' as const },
+        }));
+      await this.d.alerts.sync('APPROVAL_ESCALATED', wanted);
+    } catch {
+      // 경보를 맞추지 못하면 다음 바퀴가 다시 한다(상태·감사는 이미 저장됐다)
+    }
   }
 
   /** 실행 상태(EXECUTING)를 이미 저장한 레코드를 실제로 실행한다. 실패·SKIPPED는 FAILED로 남긴다. */

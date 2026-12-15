@@ -540,6 +540,13 @@
       "when": 1796000000029,
       "tag": "0083_idempotency_record_maintenance",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796000000030,
+      "tag": "0084_partner_notification",
+      "breakpoints": true
     }
   ]
 }

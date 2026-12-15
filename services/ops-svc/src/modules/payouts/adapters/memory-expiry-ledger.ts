@@ -105,6 +105,13 @@ export class MemoryExpiryLedger implements PayoutExpiryLedger {
     };
   }
 
+  async listUnapproved(todayKst: string): Promise<readonly PayoutExpiryAttempt[]> {
+    return [...this.#rows.values()]
+      .filter((r) => r.status === 'CONFIRMED' && r.notifyRequired && r.postponedPayoutDate !== null && r.postponedPayoutDate >= todayKst)
+      .sort((a, b) => (a.batchId < b.batchId ? -1 : a.batchId > b.batchId ? 1 : 0))
+      .map((r) => ({ ...r }));
+  }
+
   /** 조건이 맞으면(바뀐 행을 주면) 바꾸고 바뀐 행을, 아니면 undefined를 준다(조건부 UPDATE … RETURNING과 같은 답) */
   #change(batchId: string, next: (row: PayoutExpiryAttempt) => PayoutExpiryAttempt | undefined): PayoutExpiryAttempt | undefined {
     const row = this.#rows.get(batchId);

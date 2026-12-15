@@ -51,4 +51,8 @@ export class MemoryOpsAlertStore implements OpsAlertStore, OpsAlertList {
       .sort(compareAlertsForList)
       .slice(0, Math.max(0, q.limit));
   }
+
+  async openKeys(kind: string): Promise<readonly string[]> {
+    return this.alerts.filter((a) => a.kind === kind && a.resolvedAtMs === undefined).map((a) => a.eventKey);
+  }
 }

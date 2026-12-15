@@ -77,6 +77,7 @@ import {
   DrizzleFanNotifyStore,
   DrizzleNotifyHeldEvents,
   DrizzleNotifyUsageLedger,
+  DrizzlePartnerNoticeStore,
   DrizzleWebhookStore,
   FanNotificationWorker,
   HttpBookingNoticeReader,
@@ -88,7 +89,9 @@ import {
   NotifyBudgetGuard,
   NotifyEventHandler,
   NotifyUsagePoller,
+  PartnerNotificationWorker,
   PromNotifySignals,
+  PromPartnerNoticeSignals,
   notifyCsCaseSinkFromEnv,
   ProviderEventsMetrics,
   WALLET_REMINDER_EVERY_MS,
@@ -449,6 +452,8 @@ saleConfigMetrics.register(service.metrics.registry);
 service.app.get(HomeFeedMetrics).register(service.metrics.registry);
 // notify_suppressed_total은 PromNotifySignals가 한 번만 등록한다(중복 등록은 prom-client가 던진다)
 notifySignals.register(service.metrics.registry);
+// F-06-3-notice 파트너 알림 게이지 둘(워커 스위치와 상관없이 등록한다)
+new PromPartnerNoticeSignals(new DrizzlePartnerNoticeStore(notifyDatabase), { onError: (err) => service.logger.warn({ err }, '파트너 알림 지표를 읽지 못했다') }).register(service.metrics.registry);
 supportInquirySignals.register(service.metrics.registry);
 service.app.get(ProviderEventsMetrics).register(service.metrics.registry);
 if (eligibilityCopy instanceof UnwiredSaleEligibilityCopy) eligibilityCopy.register(service.metrics.registry);
@@ -585,12 +590,15 @@ webhookWorker?.start();
 
 // BAT-455 팬 알림 발송기(GAT-250). PEAKET_NOTIFY_WORKER=off면 켜지 않는다. 원장 저장소는 core_notify 연결이다
 const fanNotifyWorker = process.env.PEAKET_NOTIFY_WORKER === 'off' ? undefined : service.app.get(FanNotificationWorker);
+// F-06-3-notice 파트너 알림 발송기. 팬 워커와 같은 스위치를 쓴다
+const partnerNotificationWorker = process.env.PEAKET_NOTIFY_WORKER === 'off' ? undefined : service.app.get(PartnerNotificationWorker);
 // F-06-9 GAT-252 T1: 원장 기준 예산을 시작 때 한 번 읽고(실패는 fail-closed) 30초마다 갱신한다.
 // 제공자 지표 폴러도 30초마다 원장을 읽고, 시작 때 바로 한 번 읽는다
 await notifyBudgetGuard.refresh();
 notifyBudgetGuard.start();
 notifyUsagePoller.start();
 fanNotifyWorker?.start();
+partnerNotificationWorker?.start();
 
 // F-06-1-wallet 월렛 열기 안내 예약 생산자(ADR-0438). 끄기 값이나 ticket gRPC 주소가 없으면 켜지 않고 한 줄만 남긴다.
 // 주기는 PEAKET_WALLET_REMINDER_EVERY_MS(기본 5분 [가정])다
@@ -660,6 +668,7 @@ function shutdown(): Promise<void> {
   closing ??= (async () => {
     webhookWorker?.stop();
     fanNotifyWorker?.stop();
+    partnerNotificationWorker?.stop();
     walletReminderProducer?.stop();
     notifyBudgetGuard.stop();
     notifyUsagePoller.stop();

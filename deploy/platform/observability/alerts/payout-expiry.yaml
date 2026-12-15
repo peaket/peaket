@@ -26,3 +26,15 @@ spec:
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
             dashboard_url: /d/peaket-svc-ops-svc
             description: 'state가 unconfirmed면 payment-svc가 만료했는지 답을 모르는 묶음이, undelivered면 판매자 알림·운영 경보를 다 보내지 못한 묶음이 남았다(settlement §5.1). ops-svc가 5분마다 다시 하므로 막고 있는 원인을 찾는다. payout_expiry_attempt의 열린 행과 last_error를 보고, 행을 손으로 고쳐 닫지 않는다(RB-19 지급 연기 확인·알림 밀림).'
+        # F-06-3-notice: 15시까지 승인되지 않아 지급일을 미룬 묶음 수(결제사별). 파드 여럿이 같은 원장을 읽은 값이라 max로 묶는다
+        - alert: settlement_batch_unapproved
+          expr: max by (pg) (settlement_batch_unapproved) > 0
+          for: 1m
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 지급이 미뤄진 미승인 지급 묶음이 남아 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '15시까지 승인되지 않아 지급일을 미룬 묶음이 1건 이상 1분 이어졌다(settlement §11, ADR-0468). commander는 관제 경보 목록의 제목에서 묶음 ID를 보고 승인되지 않은 까닭을 확인한 뒤, 다음 영업일 09시 묶음을 15시 전에 승인한다. 미룬 지급일이 지나면 경보가 저절로 풀린다(RB-19).'

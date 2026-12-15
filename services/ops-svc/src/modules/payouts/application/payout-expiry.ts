@@ -3,7 +3,7 @@
 // 받는 쪽이 중복 열쇠로 한 번만 처리한다. payment 호출과 발송 동안에는 트랜잭션을 열어 두지 않는다.
 import { ProblemError, type Clock } from '@peaket/platform';
 import { approvalDueAt, nextBusinessDayOf, type PayoutApprovalRecord } from '../domain/payout-approval.js';
-import { expiryAnswerOf, expiryFailureOf, ownsNotice, pendingBatchLane, type ConfirmedExpiry } from '../domain/payout-expiry.js';
+import { expiryAnswerOf, expiryFailureOf, kstDateOf, ownsNotice, pendingBatchLane, type ConfirmedExpiry } from '../domain/payout-expiry.js';
 import type { PayoutApprovalStore, PayoutExpiryAttempt, PayoutPaymentClient } from '../domain/ports.js';
 import { auditRecord, payoutBase } from './payout-audit.js';
 
@@ -14,9 +14,21 @@ export interface PayoutExpiryNotifier {
   send(i: { approvalId: string; event: 'EXPIRED' | 'ESCALATED' | 'WITHDRAWN' | 'PAYOUT_POSTPONED'; recipient: Recipient; payoutDate?: string; dedupeKey?: string }): Promise<void>;
 }
 
+export type PayoutExpiryAlertInput = {
+  approvalId?: string;
+  kind: 'APPROVAL_ESCALATED' | 'settlement_batch_unapproved';
+  dedupeKey: string;
+  batchId?: string;
+  postponedPayoutDate?: string;
+  recipient: Recipient;
+  pg?: 'TOSS' | 'PORTONE';
+  payoutDate?: string;
+};
+
 /** 15시 만료가 쓰는 운영 경보 포트 */
 export interface PayoutExpiryAlerts {
-  open(i: { approvalId?: string; kind: 'APPROVAL_ESCALATED' | 'settlement_batch_unapproved'; recipient: Recipient; pg?: 'TOSS' | 'PORTONE'; payoutDate?: string }): Promise<void>;
+  open(i: PayoutExpiryAlertInput): Promise<void>;
+  sync?(kind: PayoutExpiryAlertInput['kind'], wanted: readonly PayoutExpiryAlertInput[]): Promise<void>;
 }
 
 export interface PayoutExpiryPorts {
@@ -112,7 +124,29 @@ export class PayoutExpiry {
       if (lane.kind === 'EXPIRE') await settle({ batchId: b.batchId, approvalId: lane.approvalId, pg: b.pg, payoutDate: b.payoutDate });
       else if (lane.kind === 'IMPOSSIBLE') tally.failed += 1;
     }
+    // 이 바퀴 끝에 '지금 열려 있어야 할' 결제사별 미승인 경보를 원장과 맞춘다. 읽거나 맞추지 못해도 실패로 세지 않는다
+    await this.#syncUnapprovedAlerts(nowMs, ports.alerts);
     return tally;
+  }
+
+  async #syncUnapprovedAlerts(nowMs: number, alerts: PayoutExpiryAlerts | undefined): Promise<void> {
+    if (!alerts?.sync) return;
+    try {
+      const rows = await this.d.store.expiry.listUnapproved(kstDateOf(nowMs));
+      const wanted: PayoutExpiryAlertInput[] = rows.map((r) => ({
+        ...(r.approvalId === null ? {} : { approvalId: r.approvalId }),
+        kind: 'settlement_batch_unapproved',
+        dedupeKey: `payout-batch-unapproved:${r.batchId}`,
+        batchId: r.batchId,
+        pg: r.pg,
+        payoutDate: r.payoutDate,
+        ...(r.postponedPayoutDate === null ? {} : { postponedPayoutDate: r.postponedPayoutDate }),
+        recipient: { kind: 'ROLE', role: 'commander' },
+      }));
+      await alerts.sync('settlement_batch_unapproved', wanted);
+    } catch {
+      // 목록을 읽거나 맞추지 못하면 아무것도 풀지 않는다. 다음 바퀴가 다시 맞춘다
+    }
   }
 
   async #openAttempts(tally: { failed: number }): Promise<readonly PayoutExpiryAttempt[]> {
@@ -231,7 +265,16 @@ export class PayoutExpiry {
     }
     if (alerts && row.alertedAtMs === null) {
       const opened = await attempted(() =>
-        alerts.open({ ...(row.approvalId === null ? {} : { approvalId: row.approvalId }), kind: 'settlement_batch_unapproved', pg: row.pg, payoutDate: row.payoutDate, recipient: { kind: 'ROLE', role: 'commander' } }),
+        alerts.open({
+          ...(row.approvalId === null ? {} : { approvalId: row.approvalId }),
+          kind: 'settlement_batch_unapproved',
+          dedupeKey: `payout-batch-unapproved:${batchId}`,
+          batchId,
+          pg: row.pg,
+          payoutDate: row.payoutDate,
+          ...(row.postponedPayoutDate === null ? {} : { postponedPayoutDate: row.postponedPayoutDate }),
+          recipient: { kind: 'ROLE', role: 'commander' },
+        }),
       );
       await attempted(() => (opened ? expiry.recordAlerted(batchId, clock.now()) : expiry.recordDeliveryFailure(batchId, 'ALERT_FAILED')));
     }

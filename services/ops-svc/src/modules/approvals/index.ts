@@ -10,4 +10,6 @@ export { MemoryCoreContract, UnavailableCoreContract } from '../../adapters/http
 export type { ContractApprovalRecord, SettlementAdjustmentApprovalFacts, SettlementAdjustmentApprovalRecord, SettlementAdjustmentApprovalView } from './domain/approval.js';
 export type { ContractApprovalStore, CoreContractClient, SettlementAdjustmentApprovalStore } from './domain/ports.js';
 export { ApprovalLifecycle, type ApprovalLifecycleDeps } from './application/approval-lifecycle.js';
-export { HttpApprovalLifecyclePorts, TicketReclaimClient, LogApprovalNotifier, LogApprovalAlerts } from './adapters/service-ports.js';
+export { HttpApprovalLifecyclePorts, TicketReclaimClient, LogApprovalNotifier } from './adapters/service-ports.js';
+export { HttpPartnerNoticeNotifier, PARTNER_NOTICE_TIMEOUT_MS } from './adapters/partner-notice-http.js';
+export { OpsAlertEscalations } from './adapters/ops-alert-escalations.js';

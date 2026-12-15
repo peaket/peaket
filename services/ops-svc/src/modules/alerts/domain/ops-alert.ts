@@ -22,6 +22,8 @@ export interface OpsAlertStore {
   open(input: { alertId: string; eventKey: string; kind: string; severity: OpsAlertSeverity; source: string; reason: string; detail: Record<string, unknown>; nowMs: number }): Promise<OpsAlert>;
   /** 열린 경보를 푼다. 없으면 undefined. 이미 풀렸으면 그대로 둔다 */
   resolve(input: { eventKey: string; kind: string; reason: string; nowMs: number }): Promise<OpsAlert | undefined>;
+  /** 그 kind의 열린 경보 event_key 목록. 다른 kind는 돌려주지 않는다 */
+  openKeys(kind: string): Promise<readonly string[]>;
 }
 
 /**

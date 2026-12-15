@@ -5,7 +5,7 @@ export { FakeNotificationTransport, NotificationSender, NotificationSenderProble
 export { MemoryWebhookStore } from './adapters/memory-webhook-store.js';
 export { DrizzleWebhookStore } from './adapters/db/drizzle-webhook-store.js';
 export { HttpsWebhookTransport } from './adapters/https-transport.js';
-export { NotifyModule, NOTIFICATION_INBOX_STORE, NOTIFICATION_INTAKE_WRITER, WALLET_REMINDER_SOURCE, type FanNotifyWiring } from './notify.module.js';
+export { NotifyModule, NOTIFICATION_INBOX_STORE, NOTIFICATION_INTAKE_WRITER, PARTNER_NOTICE_STORE, WALLET_REMINDER_SOURCE, type FanNotifyWiring } from './notify.module.js';
 export {
   checkWebhookUrl,
   endpointView,
@@ -262,3 +262,26 @@ export { NotifyBudgetGuard, NOTIFY_BUDGET_REFRESH_MS, NOTIFY_BUDGET_SEND_REFRESH
 export { NotifyUsagePoller, NOTIFY_SOLAPI_BALANCE_FRESH_MS, NOTIFY_USAGE_POLL_MS, type NotifyUsagePollerDeps } from './application/notify-usage-poller.js';
 export { DrizzleNotifyUsageLedger } from './adapters/db/drizzle-notify-usage.js';
 export { PromNotifySignals, type PromNotifySignalsOptions } from './adapters/prom-notify-signals.js';
+
+// F-06-3-notice 파트너 알림: 지급 연기(notify §4.16, ADR-0468)
+export {
+  PARTNER_NOTICE_KEY_PREFIX,
+  isPartnerNoticeIdFor,
+  isPartnerPayoutDate,
+  partnerNoticeExpiresAt,
+  partnerNoticeKeyOf,
+  partnerPostponedMessage,
+  type PartnerNotice,
+  type PartnerNoticeBacklog,
+  type PartnerNoticeInput,
+  type PartnerNoticeKind,
+  type PartnerNoticeResult,
+  type PartnerNoticeStatus,
+  type PartnerNoticeStore,
+} from './domain/partner-notice.js';
+export { PartnerNotices, PartnerNoticeProblem, type PartnerNoticeEvent } from './application/partner-notices.js';
+export { PartnerNotificationWorker, type PartnerNotificationWorkerDeps } from './application/partner-notification-worker.js';
+export { MemoryPartnerNoticeStore } from './adapters/memory-partner-notice-store.js';
+export { DrizzlePartnerNoticeStore } from './adapters/db/drizzle-partner-notice-store.js';
+export { PromPartnerNoticeSignals } from './adapters/prom-partner-notice-signals.js';
+export { InternalNotifyPartnerController, PartnerNoticeEventBody, PartnerNoticeEventResponse } from './inbound/internal-notify-partner.controller.js';

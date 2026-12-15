@@ -261,3 +261,36 @@ export const notificationCsCaseJob = pgTable(
     index('notification_cs_case_job_delivery_idx').on(t.deliveryId),
   ],
 );
+
+// F-06-3-notice 파트너 알림 원장(0084, docs/data.md partner_notification, ADR-0468).
+// 받는 주소·상호·금액·본문은 두지 않는다. 주소는 보내는 순간 promoter.email에서 읽는다.
+export const partnerNotification = pgTable(
+  'partner_notification',
+  {
+    dedupKey: text('dedup_key').primaryKey(),
+    kind: text('kind').notNull(),
+    promoterId: uuid('promoter_id').notNull(),
+    vars: jsonb('vars').$type<{ payoutDate: string }>().notNull().default({ payoutDate: '' }),
+    status: text('status').notNull().default('PENDING'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: at('next_attempt_at').notNull(),
+    leaseUntil: at('lease_until'),
+    expiresAt: at('expires_at').notNull(),
+    lastError: text('last_error'),
+    providerMessageId: text('provider_message_id'),
+    createdAt: at('created_at').notNull(),
+    finishedAt: at('finished_at'),
+  },
+  (t) => [
+    check('partner_notification_status_check', sql`${t.status} in ('PENDING', 'RETRYING', 'SENT', 'DEAD', 'EXPIRED')`),
+    check('partner_notification_kind_check', sql`${t.kind} in ('PAYOUT_POSTPONED')`),
+    check('partner_notification_attempts_check', sql`${t.attempts} >= 0`),
+    check('partner_notification_dedup_key_check', sql`char_length(${t.dedupKey}) between 1 and 200`),
+    check('partner_notification_error_check', sql`${t.lastError} is null or char_length(${t.lastError}) <= 64`),
+    check(
+      'partner_notification_finished_check',
+      sql`(${t.status} in ('PENDING', 'RETRYING') and ${t.finishedAt} is null) or (${t.status} in ('SENT', 'DEAD', 'EXPIRED') and ${t.finishedAt} is not null)`,
+    ),
+    index('partner_notification_due_idx').on(t.nextAttemptAt).where(sql`${t.status} in ('PENDING', 'RETRYING')`),
+  ],
+);

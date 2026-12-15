@@ -4,7 +4,7 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { ticketV1Ticket } from '@peaket/contracts/proto';
 import { createExternalHttpClient, createGrpcClient, ProblemError, type PlatformLogger } from '@peaket/platform';
-import type { ApprovalLifecycleTargets, ApprovalLifecycleExecutors, ApprovalNotifier, ApprovalEscalationAlerts } from '../domain/lifecycle-ports.js';
+import type { ApprovalLifecycleTargets, ApprovalLifecycleExecutors, ApprovalNotifier } from '../domain/lifecycle-ports.js';
 import type { LifecycleKind } from '../domain/approval-lifecycle.js';
 
 const OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
@@ -179,12 +179,5 @@ export class LogApprovalNotifier implements ApprovalNotifier {
   constructor(private readonly logger: PlatformLogger) {}
   async send(i: Parameters<ApprovalNotifier['send']>[0]): Promise<void> {
     this.logger.info({ approvalId: i.approvalId, event: i.event, recipient: i.recipient, ...(i.payoutDate ? { payoutDate: i.payoutDate } : {}), ...(i.dedupeKey ? { dedupeKey: i.dedupeKey } : {}) }, '승인 업무 알림');
-  }
-}
-
-export class LogApprovalAlerts implements ApprovalEscalationAlerts {
-  constructor(private readonly logger: PlatformLogger) {}
-  async open(i: Parameters<ApprovalEscalationAlerts['open']>[0]): Promise<void> {
-    this.logger.warn({ alert: i.kind, approvalId: i.approvalId, recipient: i.recipient, pg: i.pg, payoutDate: i.payoutDate }, '승인 업무 경보');
   }
 }

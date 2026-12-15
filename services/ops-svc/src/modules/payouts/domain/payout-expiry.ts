@@ -21,6 +21,9 @@ export type ExpiryAttemptStatus = 'REQUESTED' | 'CONFIRMED' | 'REFUSED';
 /** 알림 보내기를 잡은 시간 [가정](docs/data.md §5). 만료 작업 간격(5분)보다 짧아야 멈춘 파드의 몫을 다음 바퀴가 이어 보낸다 */
 export const EXPIRY_DELIVERY_CLAIM_MS = 2 * 60_000;
 
+/** 앱 시계 밀리초를 KST 날짜(YYYY-MM-DD)로 바꾼다. 미룬 지급일과 견주는 기준이다 */
+export const kstDateOf = (nowMs: number): string => new Date(nowMs + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 /** 만료를 확인했고 이 ops가 알림을 맡았는데 아직 다 보내지 못했는가 */
 export const isUndelivered = (r: { readonly status: ExpiryAttemptStatus; readonly notifyRequired: boolean; readonly notifiedAtMs: number | null }): boolean =>
   r.status === 'CONFIRMED' && r.notifyRequired && r.notifiedAtMs === null;
