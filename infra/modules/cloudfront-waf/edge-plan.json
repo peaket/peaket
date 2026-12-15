@@ -12,7 +12,7 @@
       "webAcl": "screen-partner-console",
       "defaultBehavior": { "path": "default", "cachePolicy": "screen-html", "responseHeadersPolicy": "screen-app-csp", "originRequestPolicy": "www-app", "viewerProtocolPolicy": "redirect-to-https" },
       "behaviors": [
-        { "path": "/_t/*", "cachePolicy": "no-store", "responseHeadersPolicy": "screen", "originRequestPolicy": "www-app", "viewerProtocolPolicy": "redirect-to-https" },
+        { "path": "/_t/*", "cachePolicy": "no-store", "responseHeadersPolicy": "screen", "originRequestPolicy": "www-app", "viewerProtocolPolicy": "redirect-to-https", "methods": "all", "origin": "www-origin", "xPeaketApp": "web" },
         { "path": "/serwist/*", "cachePolicy": "static", "responseHeadersPolicy": "screen", "originRequestPolicy": "static", "viewerProtocolPolicy": "redirect-to-https" }
       ]
     },
@@ -47,6 +47,7 @@
       "webAcl": "screen-partner-console",
       "defaultBehavior": { "path": "default", "cachePolicy": "screen-html", "responseHeadersPolicy": "screen-app-csp", "originRequestPolicy": "www-app", "viewerProtocolPolicy": "redirect-to-https" },
       "behaviors": [
+        { "path": "/_t/*", "cachePolicy": "no-store", "responseHeadersPolicy": "screen", "originRequestPolicy": "telemetry", "viewerProtocolPolicy": "redirect-to-https", "methods": "all", "origin": "partner-origin", "xPeaketApp": "partner" },
         { "path": "/v1/*", "cachePolicy": "no-store", "responseHeadersPolicy": "api", "originRequestPolicy": "api", "viewerProtocolPolicy": "https-only" }
       ]
     },
@@ -56,6 +57,7 @@
       "webAcl": "screen-partner-console",
       "defaultBehavior": { "path": "default", "cachePolicy": "screen-html", "responseHeadersPolicy": "console-app-csp", "originRequestPolicy": "www-app", "viewerProtocolPolicy": "redirect-to-https" },
       "behaviors": [
+        { "path": "/_t/*", "cachePolicy": "no-store", "responseHeadersPolicy": "screen", "originRequestPolicy": "telemetry", "viewerProtocolPolicy": "redirect-to-https", "methods": "all", "origin": "telemetry-origin", "xPeaketApp": "console" },
         { "path": "/remotes/*", "cachePolicy": "static", "responseHeadersPolicy": "screen", "originRequestPolicy": "static", "viewerProtocolPolicy": "redirect-to-https" },
         { "path": "/v1/*", "cachePolicy": "no-store", "responseHeadersPolicy": "api", "originRequestPolicy": "api", "viewerProtocolPolicy": "https-only" }
       ]
@@ -65,7 +67,9 @@
       "hosts": ["scanner.peaket.example"],
       "webAcl": "screen-partner-console",
       "defaultBehavior": { "path": "default", "cachePolicy": "static", "responseHeadersPolicy": "scanner-app-csp", "originRequestPolicy": "static", "viewerProtocolPolicy": "redirect-to-https" },
-      "behaviors": []
+      "behaviors": [
+        { "path": "/_t/*", "cachePolicy": "no-store", "responseHeadersPolicy": "screen", "originRequestPolicy": "telemetry", "viewerProtocolPolicy": "redirect-to-https", "methods": "all", "origin": "telemetry-origin", "xPeaketApp": "scanner" }
+      ]
     },
     {
       "name": "developers",
@@ -160,6 +164,7 @@
         { "id": "console-allowlist", "action": "block", "allowlist": ["203.0.113.0/24"], "scopeDown": { "hosts": ["console.peaket.example", "ops-api.peaket.example"] } },
         { "id": "ip-reputation", "action": "count" },
         { "id": "common", "action": "count" },
+        { "id": "telemetry-rate", "action": "count", "windowSec": 300, "limit": 60, "aggregateKeyType": "IP", "scopeDown": { "hosts": ["www.peaket.example", "partner.peaket.example", "console.peaket.example", "scanner.peaket.example"], "paths": ["/_t/"] } },
         { "id": "rate", "action": "count", "windowSec": 300 },
         { "id": "bot-control", "action": "count", "level": "common", "scopeDown": { "hosts": ["www.peaket.example"], "paths": ["/login/*"] } }
       ]
@@ -185,7 +190,8 @@
     "paths": [{ "distribution": "api", "path": "/v1/search*" }]
   },
   "originRequestPolicies": [
-    { "name": "www-app", "headers": ["CloudFront-Viewer-ASN"] },
+    { "name": "www-app", "headers": ["CloudFront-Viewer-ASN", "content-type"], "cookies": "all", "queryStrings": "all" },
+    { "name": "telemetry", "headers": ["content-type"], "cookies": "none", "queryStrings": "none" },
     { "name": "queue-api", "headers": ["CloudFront-Viewer-ASN", "CloudFront-Viewer-JA4-Fingerprint"] },
     { "name": "api", "headers": ["CloudFront-Viewer-ASN", "CloudFront-Viewer-JA4-Fingerprint"] },
     { "name": "static", "headers": [] }

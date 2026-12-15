@@ -24,9 +24,18 @@ locals {
   }
   origin_request_ids = {
     www-app   = aws_cloudfront_origin_request_policy.www_app.id
+    telemetry = aws_cloudfront_origin_request_policy.telemetry.id
     queue-api = aws_cloudfront_origin_request_policy.queue_api.id
     api       = aws_cloudfront_origin_request_policy.api.id
     static    = aws_cloudfront_origin_request_policy.static.id
+  }
+  behavior_methods = {
+    read = ["GET", "HEAD", "OPTIONS"]
+    all  = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+  }
+  telemetry_app = {
+    for name, distribution in local.distribution :
+    name => try([for behavior in distribution.behaviors : behavior.xPeaketApp if behavior.path == "/_t/*"][0], null)
   }
   web_acl_ids = {
     queue-api              = aws_wafv2_web_acl.queue_api.arn
@@ -112,9 +121,20 @@ resource "aws_cloudfront_origin_request_policy" "www_app" {
   cookies_config { cookie_behavior = "all" }
   headers_config {
     header_behavior = "whitelist"
-    headers { items = ["CloudFront-Viewer-ASN"] }
+    headers { items = ["CloudFront-Viewer-ASN", "content-type"] }
   }
   query_strings_config { query_string_behavior = "all" }
+}
+
+# /_t/* 텔레메트리 입구(파트너·관제·스캐너 배포): 본문 형식을 넘기고 쿠키·쿼리 문자열은 넘기지 않는다.
+resource "aws_cloudfront_origin_request_policy" "telemetry" {
+  name = "telemetry"
+  cookies_config { cookie_behavior = "none" }
+  headers_config {
+    header_behavior = "whitelist"
+    headers { items = ["content-type"] }
+  }
+  query_strings_config { query_string_behavior = "none" }
 }
 
 resource "aws_cloudfront_origin_request_policy" "queue_api" {
@@ -294,7 +314,7 @@ resource "aws_wafv2_ip_set" "console_allowlist" {
   addresses          = ["203.0.113.0/24"]
 }
 
-# 규칙 순서(정본): 관제 허용 IP → IP 평판 → 기본 규칙 → IP 속도 제한 → Bot Control.
+# 규칙 순서(정본): 관제 허용 IP → IP 평판 → 기본 규칙 → 텔레메트리 /_t/* IP 속도 제한 → IP 속도 제한 → Bot Control.
 # 규칙 순서는 정적 시험(platform-security.mjs edge)과 tools/ci/f09-4-t3.test.mjs가 함께 본다.
 resource "aws_wafv2_web_acl" "queue_api" {
   name  = "queue-api"
@@ -462,9 +482,103 @@ resource "aws_wafv2_web_acl" "screen_partner_console" {
       sampled_requests_enabled   = true
     }
   }
+  # /_t/* 텔레메트리 속도 제한: 네 화면 호스트의 /_t/ 경로만 IP당 300초·60회 [가정]로 센다(처음 count).
+  # 한도·block 전환은 출시 뒤 실제 트래픽과 오탐을 본 뒤 소유자·감독이 정한다.
+  rule {
+    name     = "telemetry-rate"
+    priority = 4
+    action {
+      count {}
+    }
+    statement {
+      rate_based_statement {
+        limit                 = 60
+        evaluation_window_sec = 300
+        aggregate_key_type    = "IP"
+        scope_down_statement {
+          and_statement {
+            statement {
+              or_statement {
+                statement {
+                  byte_match_statement {
+                    search_string         = "www.peaket.example"
+                    positional_constraint = "EXACTLY"
+                    field_to_match {
+                      single_header { name = "host" }
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "LOWERCASE"
+                    }
+                  }
+                }
+                statement {
+                  byte_match_statement {
+                    search_string         = "partner.peaket.example"
+                    positional_constraint = "EXACTLY"
+                    field_to_match {
+                      single_header { name = "host" }
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "LOWERCASE"
+                    }
+                  }
+                }
+                statement {
+                  byte_match_statement {
+                    search_string         = "console.peaket.example"
+                    positional_constraint = "EXACTLY"
+                    field_to_match {
+                      single_header { name = "host" }
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "LOWERCASE"
+                    }
+                  }
+                }
+                statement {
+                  byte_match_statement {
+                    search_string         = "scanner.peaket.example"
+                    positional_constraint = "EXACTLY"
+                    field_to_match {
+                      single_header { name = "host" }
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "LOWERCASE"
+                    }
+                  }
+                }
+              }
+            }
+            statement {
+              byte_match_statement {
+                search_string         = "/_t/"
+                positional_constraint = "STARTS_WITH"
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "LOWERCASE"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "screen-partner-console-telemetry-rate"
+      sampled_requests_enabled   = true
+    }
+  }
   rule {
     name     = "rate"
-    priority = 4
+    priority = 5
     action {
       count {}
     }
@@ -484,7 +598,7 @@ resource "aws_wafv2_web_acl" "screen_partner_console" {
   # Bot Control은 화면 ACL 하나에만, 소비자 로그인 시작·소셜 콜백 경로로 범위를 좁혀 세기 모드로 건다.
   rule {
     name     = "bot-control"
-    priority = 5
+    priority = 6
     action {
       count {}
     }
@@ -690,9 +804,17 @@ resource "aws_cloudfront_distribution" "www" {
       origin_protocol_policy = local.edge.tls.originProtocolPolicy
       origin_ssl_protocols   = local.edge.tls.originSslProtocols
     }
+    custom_header {
+      name  = "x-peaket-origin-verify"
+      value = var.origin_verify_value
+    }
+    custom_header {
+      name  = "X-Peaket-App"
+      value = local.telemetry_app["www"]
+    }
   }
   default_cache_behavior {
-    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    allowed_methods            = local.behavior_methods[try(local.distribution["www"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
     target_origin_id           = "www-origin"
     viewer_protocol_policy     = local.distribution["www"].defaultBehavior.viewerProtocolPolicy
@@ -704,9 +826,9 @@ resource "aws_cloudfront_distribution" "www" {
     for_each = local.distribution["www"].behaviors
     content {
       path_pattern               = ordered_cache_behavior.value.path
-      allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+      allowed_methods            = local.behavior_methods[try(ordered_cache_behavior.value.methods, "read")]
       cached_methods             = ["GET", "HEAD"]
-      target_origin_id           = "www-origin"
+      target_origin_id           = try(ordered_cache_behavior.value.origin, "www-origin")
       viewer_protocol_policy     = ordered_cache_behavior.value.viewerProtocolPolicy
       cache_policy_id            = local.cache_policy_ids[ordered_cache_behavior.value.cachePolicy]
       response_headers_policy_id = local.response_headers_ids[ordered_cache_behavior.value.responseHeadersPolicy]
@@ -749,7 +871,7 @@ resource "aws_cloudfront_distribution" "queue" {
     }
   }
   default_cache_behavior {
-    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    allowed_methods            = local.behavior_methods[try(local.distribution["queue"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
     target_origin_id           = "queue-origin"
     viewer_protocol_policy     = local.distribution["queue"].defaultBehavior.viewerProtocolPolicy
@@ -761,9 +883,9 @@ resource "aws_cloudfront_distribution" "queue" {
     for_each = local.distribution["queue"].behaviors
     content {
       path_pattern               = ordered_cache_behavior.value.path
-      allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+      allowed_methods            = local.behavior_methods[try(ordered_cache_behavior.value.methods, "read")]
       cached_methods             = ["GET", "HEAD"]
-      target_origin_id           = "queue-origin"
+      target_origin_id           = try(ordered_cache_behavior.value.origin, "queue-origin")
       viewer_protocol_policy     = ordered_cache_behavior.value.viewerProtocolPolicy
       cache_policy_id            = local.cache_policy_ids[ordered_cache_behavior.value.cachePolicy]
       response_headers_policy_id = local.response_headers_ids[ordered_cache_behavior.value.responseHeadersPolicy]
@@ -806,7 +928,7 @@ resource "aws_cloudfront_distribution" "queue_files" {
     }
   }
   default_cache_behavior {
-    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    allowed_methods            = local.behavior_methods[try(local.distribution["queue-files"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
     target_origin_id           = "queue-files-origin"
     viewer_protocol_policy     = local.distribution["queue-files"].defaultBehavior.viewerProtocolPolicy
@@ -818,9 +940,9 @@ resource "aws_cloudfront_distribution" "queue_files" {
     for_each = local.distribution["queue-files"].behaviors
     content {
       path_pattern               = ordered_cache_behavior.value.path
-      allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+      allowed_methods            = local.behavior_methods[try(ordered_cache_behavior.value.methods, "read")]
       cached_methods             = ["GET", "HEAD"]
-      target_origin_id           = "queue-files-origin"
+      target_origin_id           = try(ordered_cache_behavior.value.origin, "queue-files-origin")
       viewer_protocol_policy     = ordered_cache_behavior.value.viewerProtocolPolicy
       cache_policy_id            = local.cache_policy_ids[ordered_cache_behavior.value.cachePolicy]
       response_headers_policy_id = local.response_headers_ids[ordered_cache_behavior.value.responseHeadersPolicy]
@@ -862,7 +984,7 @@ resource "aws_cloudfront_distribution" "api" {
     }
   }
   default_cache_behavior {
-    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    allowed_methods            = local.behavior_methods[try(local.distribution["api"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
     target_origin_id           = "api-origin"
     viewer_protocol_policy     = local.distribution["api"].defaultBehavior.viewerProtocolPolicy
@@ -874,9 +996,9 @@ resource "aws_cloudfront_distribution" "api" {
     for_each = local.distribution["api"].behaviors
     content {
       path_pattern               = ordered_cache_behavior.value.path
-      allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+      allowed_methods            = local.behavior_methods[try(ordered_cache_behavior.value.methods, "read")]
       cached_methods             = ["GET", "HEAD"]
-      target_origin_id           = "api-origin"
+      target_origin_id           = try(ordered_cache_behavior.value.origin, "api-origin")
       viewer_protocol_policy     = ordered_cache_behavior.value.viewerProtocolPolicy
       cache_policy_id            = local.cache_policy_ids[ordered_cache_behavior.value.cachePolicy]
       response_headers_policy_id = local.response_headers_ids[ordered_cache_behavior.value.responseHeadersPolicy]
@@ -917,9 +1039,17 @@ resource "aws_cloudfront_distribution" "partner" {
       origin_protocol_policy = local.edge.tls.originProtocolPolicy
       origin_ssl_protocols   = local.edge.tls.originSslProtocols
     }
+    custom_header {
+      name  = "x-peaket-origin-verify"
+      value = var.origin_verify_value
+    }
+    custom_header {
+      name  = "X-Peaket-App"
+      value = local.telemetry_app["partner"]
+    }
   }
   default_cache_behavior {
-    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    allowed_methods            = local.behavior_methods[try(local.distribution["partner"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
     target_origin_id           = "partner-origin"
     viewer_protocol_policy     = local.distribution["partner"].defaultBehavior.viewerProtocolPolicy
@@ -931,9 +1061,9 @@ resource "aws_cloudfront_distribution" "partner" {
     for_each = local.distribution["partner"].behaviors
     content {
       path_pattern               = ordered_cache_behavior.value.path
-      allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+      allowed_methods            = local.behavior_methods[try(ordered_cache_behavior.value.methods, "read")]
       cached_methods             = ["GET", "HEAD"]
-      target_origin_id           = "partner-origin"
+      target_origin_id           = try(ordered_cache_behavior.value.origin, "partner-origin")
       viewer_protocol_policy     = ordered_cache_behavior.value.viewerProtocolPolicy
       cache_policy_id            = local.cache_policy_ids[ordered_cache_behavior.value.cachePolicy]
       response_headers_policy_id = local.response_headers_ids[ordered_cache_behavior.value.responseHeadersPolicy]
@@ -975,8 +1105,26 @@ resource "aws_cloudfront_distribution" "console" {
       origin_ssl_protocols   = local.edge.tls.originSslProtocols
     }
   }
+  origin {
+    domain_name = var.telemetry_origin_domain_name
+    origin_id   = "telemetry-origin"
+    custom_origin_config {
+      http_port              = 80
+      https_port             = 443
+      origin_protocol_policy = local.edge.tls.originProtocolPolicy
+      origin_ssl_protocols   = local.edge.tls.originSslProtocols
+    }
+    custom_header {
+      name  = "x-peaket-origin-verify"
+      value = var.origin_verify_value
+    }
+    custom_header {
+      name  = "X-Peaket-App"
+      value = local.telemetry_app["console"]
+    }
+  }
   default_cache_behavior {
-    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    allowed_methods            = local.behavior_methods[try(local.distribution["console"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
     target_origin_id           = "console-origin"
     viewer_protocol_policy     = local.distribution["console"].defaultBehavior.viewerProtocolPolicy
@@ -988,9 +1136,9 @@ resource "aws_cloudfront_distribution" "console" {
     for_each = local.distribution["console"].behaviors
     content {
       path_pattern               = ordered_cache_behavior.value.path
-      allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+      allowed_methods            = local.behavior_methods[try(ordered_cache_behavior.value.methods, "read")]
       cached_methods             = ["GET", "HEAD"]
-      target_origin_id           = "console-origin"
+      target_origin_id           = try(ordered_cache_behavior.value.origin, "console-origin")
       viewer_protocol_policy     = ordered_cache_behavior.value.viewerProtocolPolicy
       cache_policy_id            = local.cache_policy_ids[ordered_cache_behavior.value.cachePolicy]
       response_headers_policy_id = local.response_headers_ids[ordered_cache_behavior.value.responseHeadersPolicy]
@@ -1032,14 +1180,45 @@ resource "aws_cloudfront_distribution" "scanner" {
       origin_ssl_protocols   = local.edge.tls.originSslProtocols
     }
   }
+  origin {
+    domain_name = var.telemetry_origin_domain_name
+    origin_id   = "telemetry-origin"
+    custom_origin_config {
+      http_port              = 80
+      https_port             = 443
+      origin_protocol_policy = local.edge.tls.originProtocolPolicy
+      origin_ssl_protocols   = local.edge.tls.originSslProtocols
+    }
+    custom_header {
+      name  = "x-peaket-origin-verify"
+      value = var.origin_verify_value
+    }
+    custom_header {
+      name  = "X-Peaket-App"
+      value = local.telemetry_app["scanner"]
+    }
+  }
   default_cache_behavior {
-    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    allowed_methods            = local.behavior_methods[try(local.distribution["scanner"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
     target_origin_id           = "scanner-origin"
     viewer_protocol_policy     = local.distribution["scanner"].defaultBehavior.viewerProtocolPolicy
     cache_policy_id            = local.cache_policy_ids[local.distribution["scanner"].defaultBehavior.cachePolicy]
     response_headers_policy_id = local.response_headers_ids[local.distribution["scanner"].defaultBehavior.responseHeadersPolicy]
     origin_request_policy_id   = local.origin_request_ids[local.distribution["scanner"].defaultBehavior.originRequestPolicy]
+  }
+  dynamic "ordered_cache_behavior" {
+    for_each = local.distribution["scanner"].behaviors
+    content {
+      path_pattern               = ordered_cache_behavior.value.path
+      allowed_methods            = local.behavior_methods[try(ordered_cache_behavior.value.methods, "read")]
+      cached_methods             = ["GET", "HEAD"]
+      target_origin_id           = try(ordered_cache_behavior.value.origin, "scanner-origin")
+      viewer_protocol_policy     = ordered_cache_behavior.value.viewerProtocolPolicy
+      cache_policy_id            = local.cache_policy_ids[ordered_cache_behavior.value.cachePolicy]
+      response_headers_policy_id = local.response_headers_ids[ordered_cache_behavior.value.responseHeadersPolicy]
+      origin_request_policy_id   = local.origin_request_ids[ordered_cache_behavior.value.originRequestPolicy]
+    }
   }
   web_acl_id = local.web_acl_ids[local.distribution["scanner"].webAcl]
   dynamic "logging_config" {
@@ -1077,7 +1256,7 @@ resource "aws_cloudfront_distribution" "developers" {
     }
   }
   default_cache_behavior {
-    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    allowed_methods            = local.behavior_methods[try(local.distribution["developers"].defaultBehavior.methods, "read")]
     cached_methods             = ["GET", "HEAD"]
     target_origin_id           = "developers-origin"
     viewer_protocol_policy     = local.distribution["developers"].defaultBehavior.viewerProtocolPolicy
