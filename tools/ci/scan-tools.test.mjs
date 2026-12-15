@@ -454,6 +454,71 @@ test('CIFIXF5 ③ ㉲ 그 블록의 값 꼴은 그 값 그대로다(한 글자 �
   }
 });
 
+// ---------- F0810GL ① F-08-10 소형 k6 시험의 가짜 공유 비밀 hex 오탐 허용(docs/review/plans/FIX-gitleaks-f0810-2026-12-16.md §4) ----------
+// 정본: docs/devops.md §4.4 '시험·데모 값의 꼴과 도구 판' ①(이미 이력에 들어간 값은 오탐으로 보고 gitleaks.toml 허용 목록에
+// 까닭·그 값의 꼴·그 값이 있는 경로(AND)로 둔다). 걸린 곳: 커밋 bca01bf9d816의 loadtest/test/f0810-k6-small.test.mjs(SHARED_SECRET_HEX 64자).
+// 값은 글자 그대로 두지 않고 8자 조각 여덟을 이어 그 자리에서 만든다(위 GL_HEX40과 같은 까닭, 계획 §4).
+const F0810_GL_HEX64 = ['8f1c4a2b', 'e05d9731', '6ac4e2b7', 'd0938f5a', '1e6b2c7d', '40f9a385', '1be7c62d', '04a9f315'].join('');
+/** 새로 걸린 시험 파일과 같은 값을 이미 쓰는 시험 파일 */
+const F0810_GL_FILE = 'loadtest/test/f0810-k6-small.test.mjs';
+const F0810_GL_FILES = ['loadtest/test/v1.test.mjs', F0810_GL_FILE];
+/** 같은 값이 나와도 그 블록이 풀면 안 되는 경로: 다른 실행·도우미 파일, 다른 시험 파일, 끝에 글자가 붙은 경로, 앱·서비스·배포 값 */
+const F0810_GL_NOT_FILES = [
+  'loadtest/run.mjs',
+  'loadtest/lib/journey.mjs',
+  'loadtest/test/other.test.mjs',
+  'loadtest/test/f0810-k6-small.test.mjs.bak',
+  'apps/web/src/a.ts',
+  'services/x/src/y.ts',
+  'deploy/envs/prod/x.yaml',
+];
+const f0810GlBlocks = () =>
+  readGitleaksConfig(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')).allowlists.filter(
+    (a) => (a.regexes ?? []).some((r) => goRegex(r).test(F0810_GL_HEX64)) && (a.paths ?? []).some((p) => goRegex(p).test(F0810_GL_FILE)),
+  );
+const F0810_GL_NO_BLOCK = 'loadtest/test/f0810-k6-small.test.mjs의 가짜 공유 비밀 hex(64자)를 푸는 허용 블록이 없다(값 꼴과 시험 경로를 함께 둔다)';
+
+test('F0810GL ① ㉮㉯㉰ 설정 전체 규칙이 깨지지 않고, 새 시험 파일의 가짜 공유 비밀 hex를 푸는 블록이 있으며 블록마다 generic-api-key를 겨누고 AND·경로를 갖는다', () => {
+  assert.equal(F0810_GL_HEX64.length, 64, '조각을 이은 값이 64자가 아니다');
+  assert.match(F0810_GL_HEX64, /^[0-9a-f]{64}$/);
+  // ㉮
+  assert.deepEqual(gitleaksConfigProblems(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')), [], 'gitleaks 설정 전체의 규칙');
+  // ㉯ 빈 결과로 통과하지 않는다
+  const blocks = f0810GlBlocks();
+  assert.ok(blocks.length >= 1, F0810_GL_NO_BLOCK);
+  // ㉰ 기존 시험 값 블록은 값 꼴이 64자 hex라 shuffle 벡터 블록도 같은 꼴을 갖지만 경로가 달라 위 ㉯에서 빠진다
+  for (const a of blocks) {
+    const at = `허용 블록 '${String(a.description).slice(0, 40)}…'`;
+    assert.ok(Array.isArray(a.targetRules) && a.targetRules.includes('generic-api-key'), `${at}의 targetRules에 generic-api-key가 없다: ${JSON.stringify(a.targetRules)}`);
+    assert.equal(a.condition, 'AND', `${at}의 condition(경로와 값이 함께 맞아야 푼다)`);
+    assert.ok(Array.isArray(a.paths) && a.paths.length > 0, `${at}에 경로가 없다(경로 없이 값만으로 풀면 다른 파일의 같은 값도 지나간다)`);
+  }
+});
+
+test('F0810GL ① ㉱ 그 블록의 경로 꼴은 두 시험 파일에만 맞고 다른 실행·시험 파일과 시험이 아닌 경로·끝에 글자가 붙은 경로에는 맞지 않는다', () => {
+  const blocks = f0810GlBlocks();
+  assert.ok(blocks.length >= 1, F0810_GL_NO_BLOCK);
+  for (const a of blocks) {
+    const at = `허용 블록 '${String(a.description).slice(0, 40)}…'`;
+    const hit = (f) => (a.paths ?? []).some((p) => goRegex(p).test(f));
+    for (const f of F0810_GL_FILES) assert.equal(hit(f), true, `${at}의 경로가 ${f}에 맞지 않는다`);
+    for (const f of F0810_GL_NOT_FILES) assert.equal(hit(f), false, `${at}의 경로가 ${f}에도 맞는다(두 시험 파일에만)`);
+  }
+});
+
+test('F0810GL ① ㉲ 그 블록의 값 꼴은 64자 소문자 hex에만 맞는다(길이가 다르거나 hex가 아닌 글자가 든 값은 풀지 않는다)', () => {
+  const blocks = f0810GlBlocks();
+  assert.ok(blocks.length >= 1, F0810_GL_NO_BLOCK);
+  const others = [F0810_GL_HEX64.slice(0, 63), `${F0810_GL_HEX64}0`, F0810_GL_HEX64.toUpperCase(), `g${F0810_GL_HEX64.slice(1)}`];
+  for (const a of blocks) {
+    for (const v of others) {
+      const why = v.length !== 64 ? `길이 ${v.length}자 hex` : v === v.toUpperCase() ? '64자 대문자 hex' : '64자 hex가 아닌 글자(g)가 든 값';
+      const wide = (a.regexes ?? []).filter((r) => goRegex(r).test(v));
+      assert.deepEqual(wide, [], `허용 블록의 값 꼴이 64자 소문자 hex가 아닌 값(${why})도 푼다: ${JSON.stringify(wide)}`);
+    }
+  }
+});
+
 test('[ASVS v5.0.0-13.3.1] 지문 무시 목록의 줄마다 이슈 번호와 교체한 날을 단 주석이 앞에 있다', () => {
   assert.deepEqual(gitleaksIgnoreProblems(readFileSync(join(HERE, 'gitleaks-ignore'), 'utf8')), []);
   const fp = `${'0123456789abcdef'.repeat(2)}01234567:services/a/src/x.ts:generic-api-key:12`;
