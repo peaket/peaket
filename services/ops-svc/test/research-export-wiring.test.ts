@@ -41,8 +41,12 @@ const isDynamicModule = (m: unknown): m is DynamicModule =>
   typeof m === 'object' && m !== null && 'module' in m;
 const researchModuleOf = (mod: DynamicModule) =>
   (mod.imports ?? []).filter(isDynamicModule).find((m) => m.module === ResearchExportsModule);
-const isResearchProvider = (p: unknown): p is { provide: unknown; useValue: unknown } =>
-  typeof p === 'object' && p !== null && 'provide' in p && 'useValue' in p && p.provide === ResearchExports;
+const researchProviderUseValueOf = (providers: readonly unknown[] | undefined): unknown => {
+  for (const p of providers ?? []) {
+    if (typeof p === 'object' && p !== null && 'provide' in p && 'useValue' in p && p.provide === ResearchExports) return p.useValue;
+  }
+  return undefined;
+};
 
 describe('F-04-19 연구 내보내기 조립', () => {
   test('RV0419-15 환경 값이 없어 research를 넘기지 않으면 AppModule 메모리 조립에서 연구 경로가 404다', async () => {
@@ -123,8 +127,7 @@ describe('F-04-19 연구 내보내기 조립', () => {
       });
       const dm = researchModuleOf(withResearch);
       expect(dm).toBeDefined();
-      const provider = (dm?.providers ?? []).find(isResearchProvider);
-      expect(provider?.useValue).toBeInstanceOf(ResearchExports);
+      expect(researchProviderUseValueOf(dm?.providers)).toBeInstanceOf(ResearchExports);
       expect(dm?.controllers?.length ?? 0).toBeGreaterThan(0);
 
       const withoutResearch = AppModule.register({
