@@ -1018,11 +1018,14 @@ function readZap(file) {
 /**
  * ZAP 기준선 점검. 미끼(첫 화면에 수동 규칙이 High를 내는 값을 싣는 서버)를 먼저 돌려 도구가 실제로 보는지 확인하고,
  * 못 찾으면 대상을 보지 않고 DecoyError로 끝낸다. 대상 결과는 <out>/zap.json이다.
+ * 같은 결과 폴더를 다시 써도 지난 보고서가 통과로 새지 않게 각 docker 호출 전에 그 보고서 파일을 지운다(IR-01).
  * @param {{ target: string, out: string, docker?: typeof dockerAsync, pins?: typeof PINS, decoy?: boolean }} o
  */
 export async function runDast({ target, out, docker = dockerAsync, pins = PINS, decoy = true, host }) {
   prepareZapOut(out);
   if (decoy) {
+    const decoyReport = join(out, 'zap-decoy.json');
+    rmSync(decoyReport, { force: true });
     const server = decoyServer();
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     try {
@@ -1031,7 +1034,7 @@ export async function runDast({ target, out, docker = dockerAsync, pins = PINS, 
       if (r.code !== 0 && r.code !== 1 && r.code !== 2) throw new DecoyError(withStderr(`ZAP 미끼 점검이 ${r.code}로 끝났다`, r.stderr));
       let found;
       try {
-        found = readZap(join(out, 'zap-decoy.json'));
+        found = readZap(decoyReport);
       } catch (e) {
         throw new DecoyError(withStderr(`ZAP 미끼 결과를 읽지 못했다: ${e instanceof Error ? e.message : String(e)}`, r.stderr));
       }
@@ -1044,14 +1047,16 @@ export async function runDast({ target, out, docker = dockerAsync, pins = PINS, 
       await new Promise((r) => server.close(r));
     }
   }
+  const report = join(out, 'zap.json');
+  rmSync(report, { force: true });
   const r = await docker(dastArgs({ target, out, report: 'zap.json', pins, ...(host ? { host } : {}) }));
   if (r.code !== 0 && r.code !== 1 && r.code !== 2) throw new Error(withStderr(`ZAP 기준선 점검이 ${r.code}로 끝났다`, r.stderr));
   try {
-    readZap(join(out, 'zap.json'));
+    readZap(report);
   } catch (e) {
     throw new Error(withStderr(e instanceof Error ? e.message : String(e), r.stderr));
   }
-  return join(out, 'zap.json');
+  return report;
 }
 
 // ---------- 명령줄 ----------
