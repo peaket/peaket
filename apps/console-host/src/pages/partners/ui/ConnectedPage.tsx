@@ -126,6 +126,8 @@ export function ConnectedPage() {
   // 비동기 응답이 돌아왔을 때 아직 같은 파트너를 보고 있는지 센다(다른 파트너 상세를 덮지 않는다).
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
+  // 파트너사 등록 성공 알림은 새 파트너를 고르며 나오므로 그 선택 전환 동안만 남긴다.
+  const keepNoticeFor = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!ensureConsoleApi() || !opsApiAvailable()) {
@@ -153,6 +155,12 @@ export function ConnectedPage() {
     setDetailState(null);
     setTerms([]);
     setReview((prev) => switchSellerReview(prev, selectedId));
+    // 다른 파트너로 바꾸면 앞 파트너의 알림도 비운다(등록 성공 뒤 새 파트너로 옮기는 중이면 남긴다).
+    if (keepNoticeFor.current !== null) {
+      if (selectedId === keepNoticeFor.current) keepNoticeFor.current = null;
+    } else {
+      setNotice(null);
+    }
     if (!selectedId) return;
     let live = true;
     void (async () => {
@@ -193,9 +201,11 @@ export function ConnectedPage() {
       );
       setCreateOpen(false);
       setCreateName('');
+      const createdId = (created.data as unknown as PromoterDetail).promoterId;
       setNotice({ tone: 'ok', text: '파트너사와 첫 계약을 등록했습니다.' });
+      keepNoticeFor.current = createdId;
       await refresh();
-      setSelectedId((created.data as unknown as PromoterDetail).promoterId);
+      setSelectedId(createdId);
     } catch (e) {
       setNotice({ tone: 'bad', text: contractProblemMessage(e) });
     } finally {
@@ -248,7 +258,7 @@ export function ConnectedPage() {
   };
 
   /** 결정이 저장된 뒤: 먼저 알리고 검토 칸을 닫은 다음 상세를 다시 읽는다. */
-  const closeSellerReview = async (result: Notice) => {
+  const closeSellerReview = async (result: Notice, requestId: string) => {
     setNotice(result);
     setReview(EMPTY_SELLER_REVIEW);
     if (!selectedId) return;
@@ -258,7 +268,14 @@ export function ConnectedPage() {
       if (selectedRef.current !== selectedId) return;
       setDetailState(fresh.data as unknown as PromoterDetail);
     } catch {
-      // 결정은 이미 저장됐다. 다시 읽기의 실패로 위의 알림을 덮지 않고 앞 상세를 남긴다.
+      if (selectedRef.current !== selectedId) return;
+      // 결정은 이미 저장됐다. 그 요청만 비우고 다시 읽기 실패를 알림에 붙인다.
+      setDetailState((prev) =>
+        prev && prev.promoterId === selectedId && prev.pendingSellerChange?.requestId === requestId
+          ? { ...prev, pendingSellerChange: null }
+          : prev,
+      );
+      setNotice({ tone: result.tone, text: `${result.text} 바뀐 정보를 다시 읽지 못했습니다. 목록을 새로 고쳐 확인해 주세요.` });
     }
   };
 
@@ -284,13 +301,13 @@ export function ConnectedPage() {
       if (selectedRef.current !== selectedId) return;
       // 다른 사람이 먼저 같은 상태로 결정했으면 서버는 200과 처음 저장한 값을 준다(J-T45 ③).
       const earlier = storedDecisionNotice(sent, { status: saved.status ?? sent.decision, reasonCategory: saved.reasonCategory, reason: saved.reason });
-      await closeSellerReview(earlier ? { tone: 'bad', text: earlier } : { tone: 'ok', text: `판매자 정보 변경 요청을 ${decisionLabel(reviewDecision)}했습니다.` });
+      await closeSellerReview(earlier ? { tone: 'bad', text: earlier } : { tone: 'ok', text: `판매자 정보 변경 요청을 ${decisionLabel(reviewDecision)}했습니다.` }, requestId);
     } catch (e) {
       if (selectedRef.current !== selectedId) return;
       const stored = storedDecisionOf(e, sent);
       const earlier = stored ? storedDecisionNotice(sent, stored) : null;
       const fieldErrors = sellerFieldErrorsOf(e);
-      if (earlier) await closeSellerReview({ tone: 'bad', text: earlier });
+      if (earlier) await closeSellerReview({ tone: 'bad', text: earlier }, requestId);
       else if (Object.keys(fieldErrors).length > 0) showReviewErrors(fieldErrors);
       else setReview((prev) => (prev.promoterId === selectedId ? { ...prev, error: sellerReviewProblemMessage(e) } : prev));
     } finally {

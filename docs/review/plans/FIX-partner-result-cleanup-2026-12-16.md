@@ -73,7 +73,15 @@
 
 ## 시험 결과
 
-구현 담당이 구현 뒤 시험 결과를 적는다.
+2026-12-16, 구현 담당(세션 `f079-partner-20261216-impl`)이 `apps/console-host/src/pages/partners/ui/ConnectedPage.tsx`만 고친 뒤 시험 파일은 고치지 않고 돌렸다.
+
+- `corepack pnpm --filter @peaket/console-host exec node --test src/pages/partners/ui/connected-notice.test.mjs src/pages/partners/model/seller-review.test.mjs src/pages/partners/model/seller-review-switch.test.mjs src/pages/partners/ui/wiring.test.mjs` → 시험 32개 통과·0개 실패(새 재현 시험 4개 + 기존 파트너 시험 28개).
+  - IR-04 200 승인 뒤 상세 재조회 503: `판매자 정보 변경 요청을 승인했습니다.` 글 유지 + `바뀐 정보를 다시 읽지 못했습니다.` 글 추가, `pendingSellerChange`만 비워 '검토 중인 변경 요청' 카드·[승인]·[반려] 제거, 같은 파트너 상세 유지.
+  - IR-04 409 저장 결정 알림 뒤 상세 재조회 503: 저장 결정 알림 유지 + 다시 읽기 실패 글 추가, 옛 `pendingSellerChange` 제거.
+  - IR-05 다른 파트너 선택 시 앞 파트너 알림 제거, 등록 성공 뒤 새 파트너 선택 시 등록 성공 알림 유지.
+- `corepack pnpm exec turbo run build --filter=@peaket/console-host^...` 뒤 `corepack pnpm --filter @peaket/console-host typecheck` → 의존 패키지 build 4개 성공, typecheck 오류 0.
+- `python -X utf8 tools/doc-check/check_all.py` → 통과(오류 0).
+- `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → 구현 커밋 뒤 검증 단계에서 확인한다.
 
 ## 리뷰
 
@@ -95,3 +103,4 @@
 | plan | f079-partner-20261216-plan | deepseek-v4.1-flash | 2026-12-16T02:12+09:00 | 2026-12-16T02:22+09:00 |
 | test | f079-partner-20261216-test | deepseek-v4.1-flash | 2026-12-16T02:20+09:00 | 2026-12-16T02:24+09:00 |
 | review | f079-partner-20261216-review | deepseek-v4.1-flash | 2026-12-16T02:24+09:00 | 2026-12-16T02:28+09:00 |
+| impl | f079-partner-20261216-impl | deepseek-v4.1-flash | 2026-12-16T02:28+09:00 | 2026-12-16T02:36+09:00 |
