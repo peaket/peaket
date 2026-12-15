@@ -89,7 +89,14 @@ beforeAll(async () => {
   coreAdmin = createDatabase({ url: corePg.url, applicationName: 'core-notice-flow-admin', max: 2 });
   for (const role of ['core_app', 'core_notify', 'core_partner'] as const) coreDbs.push(await loginFor(coreAdmin, corePg, `${role}_flow`, role, 2));
   mailDir = mkdtempSync(join(tmpdir(), 'notice-flow-mail-'));
-  const env = { PEAKET_ENV: 'ci', PORT: '0', PEAKET_MANAGEMENT_PORT: '0', PEAKET_INTERNAL_TOKEN: TOKEN, PEAKET_NOTIFY_MAIL_DIR: mailDir };
+  const env = {
+    PEAKET_ENV: 'ci',
+    PORT: '0',
+    PEAKET_MANAGEMENT_PORT: '0',
+    PEAKET_INTERNAL_TOKEN: TOKEN,
+    PEAKET_NOTIFY_MAIL_PROVIDER: 'file',
+    PEAKET_NOTIFY_MAIL_DIR: mailDir,
+  };
   core = await createService({
     name: 'core-svc',
     module: CoreModule.register({ database: coreDbs[0]!, notifyDatabase: coreDbs[1]!, partnerDatabase: coreDbs[2]!, media: testMedia(), notify: { env, fanNotify: { optOutKey: OPTOUT_KEY } } }),

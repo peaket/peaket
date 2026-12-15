@@ -751,6 +751,8 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
         ['notification-dedup-purge', 'daily'],
         // GAT-252-cs: 끝난 지 30일 [가정] 지난 CS 건 대기열 행 파기
         ['notification-cs-case-purge', 'daily'],
+        // F-06-3-notice: 끝난 파트너 알림 원장 행을 끝난 지 90일 [가정] 뒤 파기
+        ['partner-notification-purge', 'daily'],
       ],
       purge: { purged: 0, dropFailed: 0 },
     });

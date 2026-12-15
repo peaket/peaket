@@ -65,7 +65,8 @@ describe('통합 시험의 앱 역할 준비(FIX-app-role-grants-2026-12-14)', (
     expect(await codeOf(db.transaction((tx) => tx.execute('update ticket_issue_guard set id = 2')))).not.toBe('ok');
     expect(await who(service('fag_basic', 'ticket-it-admin').pool)).toBe('postgres');
     await seed('fag_basic', async (c) => expect(await who(c)).toBe('postgres'));
-    expect(hook.report()).toEqual({ app: { ticket_app: 1 }, untouched: 0, testOnly: 0 });
+    // 권한 없는 secret 조회 뒤 pg 풀이 그 연결을 버리므로 트랜잭션이 새 연결을 열어 앱 역할 연결은 둘이다
+    expect(hook.report()).toEqual({ app: { ticket_app: 2 }, untouched: 0, testOnly: 0 });
   });
 
   test('[ASVS v5.0.0-13.2.2] BAS-060 FAG ⑥ 마이그레이션 전 DB의 서비스 연결은 그대로이고, 마이그레이션이 끝나면 먼저 연 연결도 다음 문장부터 앱 역할이다', async () => {

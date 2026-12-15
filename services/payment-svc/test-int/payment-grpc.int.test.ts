@@ -275,7 +275,7 @@ describe('마이그레이션과 표 모양', () => {
 
   // 역할은 마이그레이션 SQL 파일이 아니라 공용 실행기가 매 실행 끝에 넣는 db/roles.sql이 만든다(docs/devops.md §7.2 '도구 판정과 실행기 계약', FIX-f092-roles-2026-12-08 계획 T2).
   // 권한 값의 출처: 릴레이는 Outbox 읽기와 sent_at 고치기만(docs/data.md §4의 7 '배치'), 정비는 파티션 부모 표 ANALYZE(MAINTAIN)와 보존 기한이 지난 행 지우기(docs/data.md §2 '파티션 표 규칙'),
-  // 앱 역할은 이 네 표에 권한이 없다. MAINTAIN은 information_schema.role_table_grants에 실리지 않을 수 있어 pg_class.relacl을 aclexplode로 풀어 본다
+  // 앱 역할은 업무 표에 읽기·넣기·고치기(지우기는 업무 표 둘만)를 갖고 Outbox에는 넣기만 한다(FIX-app-role-grants, docs/data.md §2). MAINTAIN은 information_schema.role_table_grants에 실리지 않을 수 있어 pg_class.relacl을 aclexplode로 풀어 본다
   test('PRF180_권한 관례: 마이그레이션 SQL 파일은 역할을 만들지 않고 공용 실행기의 역할 SQL이 역할 셋과 정본 권한만 주며(docs/devops.md §7.2), 표 주인은 마이그레이션을 돈 사용자다', async () => {
     expect((await q<{ rolname: string }>(`select rolname from pg_roles where rolname !~ '^pg_' order by rolname`)).map((r) => r.rolname)).toEqual(['payment_app', 'payment_maintenance', 'payment_outbox_relay', 'postgres']);
     // 마이그레이션 파일 0개를 읽고 통과하지 않게 파일 하나를 먼저 확인한다
@@ -294,11 +294,23 @@ describe('마이그레이션과 표 모양', () => {
       [TABLES],
     );
     expect(tableGrants).toEqual([
+      { relname: 'outbox', grantee: 'payment_app', privilege_type: 'INSERT' },
       { relname: 'outbox', grantee: 'payment_maintenance', privilege_type: 'MAINTAIN' },
       { relname: 'outbox', grantee: 'payment_outbox_relay', privilege_type: 'SELECT' },
+      { relname: 'payment', grantee: 'payment_app', privilege_type: 'INSERT' },
+      { relname: 'payment', grantee: 'payment_app', privilege_type: 'SELECT' },
+      { relname: 'payment', grantee: 'payment_app', privilege_type: 'UPDATE' },
       { relname: 'payment', grantee: 'payment_maintenance', privilege_type: 'DELETE' },
       { relname: 'payment', grantee: 'payment_maintenance', privilege_type: 'MAINTAIN' },
+      { relname: 'payment_confirm_job', grantee: 'payment_app', privilege_type: 'DELETE' },
+      { relname: 'payment_confirm_job', grantee: 'payment_app', privilege_type: 'INSERT' },
+      { relname: 'payment_confirm_job', grantee: 'payment_app', privilege_type: 'SELECT' },
+      { relname: 'payment_confirm_job', grantee: 'payment_app', privilege_type: 'UPDATE' },
       { relname: 'payment_confirm_job', grantee: 'payment_maintenance', privilege_type: 'DELETE' },
+      { relname: 'payment_event', grantee: 'payment_app', privilege_type: 'DELETE' },
+      { relname: 'payment_event', grantee: 'payment_app', privilege_type: 'INSERT' },
+      { relname: 'payment_event', grantee: 'payment_app', privilege_type: 'SELECT' },
+      { relname: 'payment_event', grantee: 'payment_app', privilege_type: 'UPDATE' },
       { relname: 'payment_event', grantee: 'payment_maintenance', privilege_type: 'DELETE' },
       { relname: 'payment_event', grantee: 'payment_maintenance', privilege_type: 'MAINTAIN' },
     ]);

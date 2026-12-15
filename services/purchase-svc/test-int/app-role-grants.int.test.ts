@@ -87,6 +87,7 @@ describe('purchase-svc 앱 역할의 표 권한(FIX-app-role-grants-2026-12-14)'
 
   test('[ASVS v5.0.0-13.2.2] BAS-060 FAG ④ purchase: 앱 역할이 DB와 표의 주인인 로컬 데모 꼴에서는 마이그레이션을 되풀이해도 주인의 권한을 거두지 않는다', async () => {
     const tables = (await tableNames(s.admin)).length;
-    expect(await ownedByApp({ adminUrl: container!.url, db: DB, migrate: migratePurchase })).toEqual({ full: tables, lacking: [], outbox: 'ok' });
+    // order_event는 덧붙이기만 하는 표라 roles.sql이 고치기·지우기를 거둔다(ADR-0113 결정 2, 계획 §3.1)
+    expect(await ownedByApp({ adminUrl: container!.url, db: DB, migrate: migratePurchase })).toEqual({ full: tables - 1, lacking: ['order_event'], outbox: 'ok' });
   }, 180_000);
 });

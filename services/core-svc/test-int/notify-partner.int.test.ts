@@ -66,7 +66,11 @@ const run = (db: Database, text: string, params: unknown[] = []): Promise<number
 const DENIED = '42501';
 
 async function service(o: { mail?: FakeMailTransport; mailDir?: string }) {
-  const env = { PEAKET_ENV: 'ci', PEAKET_INTERNAL_TOKEN: INTERNAL_TOKEN, ...(o.mailDir ? { PEAKET_NOTIFY_MAIL_DIR: o.mailDir } : {}) };
+  const env = {
+    PEAKET_ENV: 'ci',
+    PEAKET_INTERNAL_TOKEN: INTERNAL_TOKEN,
+    ...(o.mailDir ? { PEAKET_NOTIFY_MAIL_PROVIDER: 'file', PEAKET_NOTIFY_MAIL_DIR: o.mailDir } : {}),
+  };
   const fanNotify: FanNotifyWiring = { optOutKey: OPTOUT_KEY, ...(o.mail ? { mail: o.mail } : {}) };
   const svc = await createService({
     name: 'core-svc',

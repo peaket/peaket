@@ -79,29 +79,38 @@ export function installAppRole(o: { pending?: boolean } = {}): AppRoleHook {
   const report: AppRoleReport = { app: {}, untouched: 0, testOnly: 0 };
   /** DB 주소 → 앱 역할. 마이그레이션이 끝난 DB만 적는다 */
   const migrated = new Map<string, string>();
+  /** 접속 로그인이 슈퍼유저인지(서버·사용자마다 한 번만 묻는다). 슈퍼유저가 아닌 로그인은 앱 역할로 바꾸지 않는다 */
+  const superUsers = new Map<string, boolean>();
   const roles = new WeakMap<pg.Client, string>();
   const waiting = new WeakSet<pg.Client>();
   const keyOf = (p: Parameters) => `${p.host}:${p.port}/${p.database}`;
+  const userKeyOf = (p: Parameters) => `${p.host}:${p.port}/${p.user}`;
 
   /** 슈퍼유저로 따로 붙어 그 DB가 어느 서비스의 것이고 마이그레이션(끝의 db/roles.sql까지)이 끝났는지 본다 */
-  async function lookUp(p: Parameters): Promise<string | undefined> {
-    const known = migrated.get(keyOf(p));
-    if (known) return known;
+  async function lookUp(p: Parameters): Promise<{ role?: string; super: boolean }> {
+    const knownSuper = superUsers.get(userKeyOf(p));
+    if (knownSuper === false) return { super: false };
+    const knownRole = migrated.get(keyOf(p));
+    if (knownSuper === true && knownRole) return { role: knownRole, super: true };
     const c = new pg.Client({ host: p.host, port: p.port, user: p.user, password: p.password ?? undefined, database: p.database });
     await (originals.connect.call(c) as Promise<unknown>);
     try {
+      const who = (await originals.query.call(c, 'select rolsuper as super from pg_roles where rolname = current_user')) as { rows: { super: boolean }[] };
+      const isSuper = who.rows[0]?.super === true;
+      superUsers.set(userKeyOf(p), isSuper);
+      if (!isSuper) return { super: false };
       const sides = Object.entries(SIGNATURES).map(([service, table]) => `('${service}', to_regclass('public.${table}'))`);
-      const { rows } = await (originals.query.call(
+      const { rows } = (await originals.query.call(
         c,
-        `select s.name || '_app' as role, (select rolsuper from pg_roles where rolname = current_user) as super,
+        `select s.name || '_app' as role,
                 case when to_regrole(s.name || '_outbox_relay') is null then false else has_table_privilege(s.name || '_outbox_relay', 'public.outbox', 'SELECT') end as done
          from (values ${sides.join(', ')}) as s(name, found) where s.found is not null and to_regclass('public.outbox') is not null`,
-      ) as Promise<{ rows: { role: string; super: boolean; done: boolean }[] }>);
+      )) as { rows: { role: string; done: boolean }[] };
       if (rows.length > 1) throw new Error(`한 DB에 두 서비스의 표가 있다: ${rows.map((r) => r.role).join(', ')}`);
       const found = rows[0];
-      if (!found?.super || !found.done) return undefined;
+      if (!found?.done) return { super: true };
       migrated.set(keyOf(p), found.role);
-      return found.role;
+      return { role: found.role, super: true };
     } finally {
       await (originals.end.call(c) as Promise<unknown>);
     }
@@ -116,14 +125,16 @@ export function installAppRole(o: { pending?: boolean } = {}): AppRoleHook {
   async function prepare(c: pg.Client): Promise<void> {
     const p = parametersOf(c);
     if (o.pending || kindOf(p.application_name) !== 'service') return;
-    const role = await lookUp(p);
-    if (!role) {
+    const found = await lookUp(p);
+    if (!found.role) {
       report.untouched += 1;
-      waiting.add(c);
+      // 슈퍼유저로 붙는 서비스 연결이 아직 마이그레이션되지 않은 DB면 마이그레이션이 끝난 뒤의 첫 문장부터 앱 역할이다.
+      // 슈퍼유저가 아닌 로그인(정비 로그인 등)은 그대로 두고 나중에도 바꾸지 않는다
+      if (found.super) waiting.add(c);
       return;
     }
-    p.options = [p.options, `-c role=${role}`].filter(Boolean).join(' ');
-    useRole(c, role);
+    p.options = [p.options, `-c role=${found.role}`].filter(Boolean).join(' ');
+    useRole(c, found.role);
   }
 
   const connect = function (this: pg.Client, callback?: (error: Error | null, client?: pg.Client) => void): unknown {

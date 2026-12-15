@@ -435,6 +435,8 @@ describe('AZ-T5 판매자 표(promoter, ADR-0327 결정 13)', () => {
       table: [{ rls: true, forced: false }],
       policies: [
         { policyname: 'promoter_app_read', cmd: 'SELECT', roles: ['core_app'], qual: 'true', with_check: null },
+        // F-06-3-notice: 발송기(core_notify)가 보내는 순간 판매자 이메일만 읽는다(0084). 칸 권한은 id·email 두 개뿐이다
+        { policyname: 'promoter_notify_read', cmd: 'SELECT', roles: ['core_notify'], qual: 'true', with_check: null },
         { policyname: 'promoter_ops', cmd: 'ALL', roles: ['core_ops'], qual: 'true', with_check: 'true' },
         { policyname: 'promoter_partner_self_read', cmd: 'SELECT', roles: ['core_partner'], qual: self, with_check: null },
         { policyname: 'promoter_partner_self_update', cmd: 'UPDATE', roles: ['core_partner'], qual: self, with_check: self },

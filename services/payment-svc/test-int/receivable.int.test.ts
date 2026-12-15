@@ -78,11 +78,16 @@ describe('J-T11 ⑤ 미수금 수동 전이 [실제 PostgreSQL]', () => {
     const indexes = (await q<{ indexname: string }>("select indexname from pg_indexes where schemaname = 'public' and tablename = 'receivable_action' order by indexname")).map((r) => r.indexname);
     expect(indexes).toEqual(['receivable_action_key_uidx', 'receivable_action_pkey', 'receivable_action_receivable_idx']);
 
-    // 별도 앱 롤을 만들지 않는다. 표 ACL은 소유자 기본값(null)이고 postgres 밖의 부여가 없다
+    // FIX-app-role-grants: 앱 역할 payment_app에는 읽기·넣기만 주고, 소유자(postgres) 밖의 다른 부여는 없다(docs/data.md §2 '앱 역할의 표 권한')
     const acl = await q<{ acl: string | null }>("select relacl::text as acl from pg_class where oid = 'receivable_action'::regclass");
-    expect(acl[0]?.acl).toBeNull();
-    const grants = await q<{ grantee: string }>("select distinct grantee from information_schema.role_table_grants where table_schema = 'public' and table_name = 'receivable_action' and grantee <> 'postgres'");
-    expect(grants).toEqual([]);
+    expect(acl[0]?.acl).toContain('payment_app=ar/');
+    const grants = await q<{ grantee: string; privilege_type: string }>(
+      "select distinct grantee, privilege_type from information_schema.role_table_grants where table_schema = 'public' and table_name = 'receivable_action' and grantee <> 'postgres' order by grantee, privilege_type",
+    );
+    expect(grants).toEqual([
+      { grantee: 'payment_app', privilege_type: 'INSERT' },
+      { grantee: 'payment_app', privilege_type: 'SELECT' },
+    ]);
   });
 
   test('J-T11 ⑤ 청구·회수는 action과 movement를 한 트랜잭션에 쓰고 조건부 갱신이 지난 행은 건너뛴다', async () => {
