@@ -139,4 +139,28 @@ describe('F-10-2 image-worker 배포·코드 모양', () => {
     expect(openapi).toMatch(/원본 폭 이하|원본보다 넓은 폭은 만들지 않는다/);
     expect(openapi).not.toMatch(/320·640·960·1,?280 \[가정\]의 여덟 개/);
   });
+
+  test('LCH150-CORE ① 로컬 데모 image-worker 오버레이는 core-svc 이미지를 재사용하고 Secret·금지 환경 값 없이 core-svc에서만 50051로 들어오게 켠다', () => {
+    const overlay = read('deploy/envs/local/demo/image-worker.yaml');
+    expect(overlay, 'deploy/envs/local/demo/image-worker.yaml이 없다').not.toBe('');
+    expect(overlay).toMatch(/^\s*name:\s*image-worker\s*$/m);
+    expect(overlay).toMatch(/^\s*repository:\s*peaket\/core-svc\s*$/m);
+    expect(overlay).toMatch(/^\s*tag:\s*demo\s*$/m);
+    expect(overlay).toMatch(/^\s*pullPolicy:\s*Never\s*$/m);
+    expect(overlay).toMatch(/^\s*PEAKET_ENV:\s*local\s*$/m);
+    expect(overlay).not.toMatch(/secretEnvFrom/);
+    expect(overlay).not.toMatch(/DATABASE_URL|KAFKA|REDIS/i);
+    expect(overlay).toMatch(/^\s*enabled:\s*true\s*$/m);
+    expect(overlay).toMatch(/^\s*replicas:\s*1\s*$/m);
+    expect(overlay).toMatch(/^\s*PEAKET_IMAGE_SCAN_WAIT_MS:\s*["']?5000["']?\s*$/m);
+    expect(overlay).toMatch(/appFromPodLabels:/);
+    expect(overlay).toMatch(/app\.kubernetes\.io\/name:\s*core-svc/);
+    // core-svc 오버레이가 image-worker gRPC와 로컬 moto S3를 본다
+    const core = read('deploy/envs/local/demo/core-svc.yaml');
+    expect(core).toContain('PEAKET_IMAGE_GRPC_URL: image-worker.core.svc.cluster.local:50051');
+    expect(core).toContain('PEAKET_IMAGE_BUCKET: peaket-image');
+    expect(core).toContain('PEAKET_IMAGE_S3_ENDPOINT: http://aws.peaket-local.svc.cluster.local:5000');
+    expect(core).toContain('PEAKET_IMAGE_S3_REGION: ap-northeast-2');
+    expect(core).not.toContain('127.0.0.1:59999');
+  });
 });

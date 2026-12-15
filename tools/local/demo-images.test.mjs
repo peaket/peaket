@@ -2,7 +2,7 @@
 // 정본: docs/review/plans/BAT-087.md §5 '이미지·워크로드', §6 DS-01·DS-12, §9 M1.
 // - 새 이미지 열: peaket/<워크로드>:demo, base는 @sha256 다이제스트 고정, latest 없음, 실행 단계 비루트(node·101)
 // - .dockerignore가 앱·서비스·nginx 경로를 다시 연다
-// - 로컬 오버레이 13개는 image.tag demo·pullPolicy Never·PEAKET_ENV local이고, 포트 붙은 출처를 쓴다
+// - 로컬 오버레이 14개는 image.tag demo·pullPolicy Never·PEAKET_ENV local이고, 포트 붙은 출처를 쓴다(image-worker는 core-svc 이미지 재사용)
 // - W12S-02: 이미지(ENV·ARG·빌드 인자)에 키·비밀 이름을 굽지 않는다(docs/review/plans/W12-ci-sec.md §3)
 // 실행(저장소 뿌리): node --test "tools/local/*.test.mjs"
 import { test } from 'node:test';
@@ -31,6 +31,7 @@ test('DS-01 이미지 계획은 새 이미지 열 개이고 모두 peaket/<워�
   // 오브젝트 쪽 이미지 표도 같은 이름을 쓴다(빌드 계획과 설치 값이 갈라지지 않게)
   for (const name of NEW_WORKLOADS) assert.equal(DEMO_WORKLOAD_IMAGES[name], `peaket/${name}:demo`, `demo-objects의 ${name} 이미지`);
   for (const name of REUSED) assert.equal(DEMO_WORKLOAD_IMAGES[name], `peaket/${name}:demo`, `재사용 이미지 ${name}`);
+  assert.equal(DEMO_WORKLOAD_IMAGES['image-worker'], 'peaket/core-svc:demo', 'image-worker는 core-svc 데모 이미지를 재사용한다');
   assert.equal(DEMO_WORKLOAD_IMAGES['v0-monolith'], undefined, '데모에 v0 모놀리스가 들어 있다');
 });
 
@@ -76,19 +77,22 @@ test('DS-01 .dockerignore가 앱·서비스·nginx 경로를 다시 열고, 앱 
   for (const p of ['!apps/web', '!apps/partner', '!apps/console-host', '!apps/scanner', '!apps/widgets']) assert.ok(lines.has(p), `앱 경로 ${p} 예외가 없다`);
 });
 
-test('DS-01 로컬 오버레이 13개가 demo 태그·Never·PEAKET_ENV local이고 image.repository가 워크로드와 같다', () => {
+test('DS-01 로컬 오버레이 14개가 demo 태그·Never·PEAKET_ENV local이고 image.repository가 워크로드와 같다', () => {
+  // image-worker는 새로 굽지 않고 core-svc 데모 이미지를 재사용한다(빌드 이미지 10개 고정은 DS-01 첫 시험이 지킨다)
+  const REUSED_REPO = { 'image-worker': 'peaket/core-svc' };
   for (const w of DEMO_WORKLOADS) {
     const file = join(OVERLAY, `${w.name}.yaml`);
     assert.ok(existsSync(file), `${DEMO_OVERLAY_DIR}/${w.name}.yaml이 없다`);
     const values = parseYaml(readFileSync(file, 'utf8'));
     assert.equal(values.name, w.name, `${w.name}.yaml의 name`);
-    assert.equal(values.image?.repository, `peaket/${w.name}`, `${w.name}.yaml의 image.repository`);
+    assert.equal(values.image?.repository, REUSED_REPO[w.name] ?? `peaket/${w.name}`, `${w.name}.yaml의 image.repository`);
     assert.equal(values.image?.tag, 'demo', `${w.name}.yaml의 image.tag`);
     assert.equal(values.image?.pullPolicy, 'Never', `${w.name}.yaml의 image.pullPolicy`);
     assert.equal(values.env?.PEAKET_ENV, 'local', `${w.name}.yaml의 PEAKET_ENV(로컬 데모는 local이다)`);
     assert.doesNotMatch(readFileSync(file, 'utf8'), /:latest\b/, `${w.name}.yaml에 latest 태그가 있다`);
   }
-  // 오버레이 폴더에는 워크로드 13개와 README만 있다(클라우드 값과 섞지 않는다)
+  assert.equal(DEMO_WORKLOADS.length, 14, `오버레이 워크로드 수 ${DEMO_WORKLOADS.length}`);
+  // 오버레이 폴더에는 워크로드 14개와 README만 있다(클라우드 값과 섞지 않는다)
   assert.deepEqual(
     readdirSync(OVERLAY).sort(),
     [...DEMO_WORKLOADS.map((w) => `${w.name}.yaml`), 'README.md'].sort(),

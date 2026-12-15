@@ -1,7 +1,7 @@
 // BAT-087 데모 무대 명령의 닫힌 실패(DS-11)와 정리 범위(DS-10)를 가짜 kubectl로 본다.
 // 정본: docs/review/plans/BAT-087.md §6 DS-10·DS-11, §9 M9·M10.
-// - demo-status는 기대 15개를 모두 읽고, 파드 0개·목록 빈 것을 통과로 세지 않는다(exit 1)
-// - demo-down은 데모 네임스페이스 여섯만 지우고 kind 클러스터·다른 갈래는 건드리지 않는다
+// - demo-status는 기대 17개를 모두 읽고, 파드 0개·목록 빈 것을 통과로 세지 않는다(exit 1)
+// - demo-down은 데모 네임스페이스 여섯 + peaket-local만 지우고 kind 클러스터·다른 갈래는 건드리지 않는다
 // 실행(저장소 뿌리): node --test "tools/local/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import * as demoObjects from './demo-objects.mjs';
 import { DEMO_NAMESPACES, demoExpectedWorkloads } from './demo-objects.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -120,9 +121,9 @@ function runStage(dir, cmd, env = {}) {
   return { ...r, calls: recorded };
 }
 
-test('DS-11 demo-status가 견줄 기대는 15개이고 빈 목록은 통과가 아니다', () => {
+test('DS-11 demo-status가 견줄 기대는 17개이고 빈 목록은 통과가 아니다', () => {
   const expected = demoExpectedWorkloads();
-  assert.equal(expected.length, 15, `기대 워크로드 수 ${expected.length}`);
+  assert.equal(expected.length, 17, `기대 워크로드 수 ${expected.length}`);
   const dir = fakeDir();
   const r = runStage(dir, 'status', { PEAKET_FAKE_EMPTY_WORKLOADS: '1' });
   assert.equal(r.status, 1, `빈 목록인데 exit ${r.status}다(0건을 통과로 셌다)`);
@@ -130,13 +131,13 @@ test('DS-11 demo-status가 견줄 기대는 15개이고 빈 목록은 통과가 
   assert.equal(r.calls.length, 0, '빈 목록인데 kubectl을 불렀다');
 });
 
-test('DS-11 모든 워크로드가 준비되면 demo-status가 exit 0이고 15개를 찍는다', () => {
+test('DS-11 모든 워크로드가 준비되면 demo-status가 exit 0이고 17개를 찍는다', () => {
   const dir = fakeDir();
   const r = runStage(dir, 'status', { PEAKET_FAKE_MODE: 'ready' });
   assert.equal(r.status, 0, `demo-status 실패: ${r.stderr}`);
   const out = JSON.parse(r.stdout);
   assert.equal(out.ok, true);
-  assert.equal(out.workloads.length, 15, `읽은 워크로드 수 ${out.workloads.length}`);
+  assert.equal(out.workloads.length, 17, `읽은 워크로드 수 ${out.workloads.length}`);
   for (const w of out.workloads) assert.equal(w.ready, w.expected, `${w.namespace}/${w.name} ready ${w.ready}/${w.expected}`);
   assert.deepEqual(out.problems, []);
   // deployment 하나를 실제로 읽는다(이름·네임스페이스)
@@ -151,7 +152,7 @@ test('DS-11 파드가 0개(readyReplicas 0)면 demo-status가 exit 1이고 pods-
   assert.match(r.stderr + r.stdout, /identity-svc/, '준비 안 된 워크로드 이름이 없다');
   const out = JSON.parse(r.stdout);
   assert.equal(out.ok, false);
-  assert.equal(out.workloads.length, 15);
+  assert.equal(out.workloads.length, 17);
 });
 
 test('DS-11 하나만 미준비여도 exit 1이고 그 이름을 찍는다', () => {
@@ -171,17 +172,19 @@ test('DS-11 Deployment가 없어도 exit 1이고 missing을 찍는다', () => {
   assert.match(r.stderr + r.stdout, /missing core\/identity-svc/, `missing이 없다: ${r.stderr}${r.stdout}`);
 });
 
-test('DS-10 demo-down은 데모 네임스페이스 여섯만 지우고 kind 클러스터를 건드리지 않는다', () => {
+test('DS-10 demo-down은 데모 네임스페이스 여섯과 peaket-local만 지우고 kind 클러스터를 건드리지 않는다', () => {
   const dir = fakeDir();
   const r = runStage(dir, 'down');
   assert.equal(r.status, 0, `demo-down 두 번이 실패했다: ${r.stderr}`);
-  assert.deepEqual([...DEMO_NAMESPACES].sort(), ['core', 'purchase', 'queue', 'ticket', 'trust', 'web'].sort(), '데모 네임스페이스 목록');
+  assert.deepEqual([...DEMO_NAMESPACES].sort(), ['core', 'purchase', 'queue', 'ticket', 'trust', 'web'].sort(), '데모 앱 네임스페이스 목록');
+  const cleanup = demoObjects.DEMO_CLEANUP_NAMESPACES ?? [...DEMO_NAMESPACES];
+  assert.deepEqual([...cleanup].sort(), [...DEMO_NAMESPACES, 'peaket-local'].sort(), '데모 정리 네임스페이스 목록(LCH150)');
   assert.equal(r.calls.filter((c) => c.exe === 'kind').length, 0, `demo-down이 kind를 불렀다: ${JSON.stringify(r.calls.filter((c) => c.exe === 'kind'))}`);
   const deletes = r.calls.filter((c) => c.exe === 'kubectl' && c.args.includes('delete') && c.args.includes('namespace'));
-  assert.equal(deletes.length, DEMO_NAMESPACES.length * 2, `demo-down 두 번의 네임스페이스 삭제 수 ${deletes.length}`);
+  assert.equal(deletes.length, cleanup.length * 2, `demo-down 두 번의 네임스페이스 삭제 수 ${deletes.length}`);
   for (const c of deletes) {
     const ns = c.args[c.args.indexOf('namespace') + 1];
-    assert.ok(DEMO_NAMESPACES.includes(ns), `데모 밖 네임스페이스 ${ns}를 지웠다`);
+    assert.ok(cleanup.includes(ns), `데모 밖 네임스페이스 ${ns}를 지웠다`);
     assert.ok(c.args.includes('--ignore-not-found'), `${ns} 삭제에 --ignore-not-found가 없다(두 번 불러도 exit 0이어야 한다)`);
   }
   assert.match(r.stdout, /클러스터 .*는 그대로/, `클러스터를 남긴다는 안내가 없다: ${r.stdout}`);
@@ -229,4 +232,17 @@ test('DS-12 demo-status·demo-down 콘솔 출력에 비밀·개인정보가 없�
     const text = r.stdout + r.stderr;
     assert.doesNotMatch(text, /password|totp|Bearer|PRIVATE KEY|postgres:\/\//i, `데모 명령 출력에 비밀 낱말·값이 있다: ${text}`);
   }
+});
+
+test('LCH150 ⑦ cluster.mjs demo가 moto aws.yaml·버킷·모의 스캐너를 올리고 demo-down이 peaket-local을 함께 지운다', () => {
+  const source = readFileSync(CLUSTER_MJS, 'utf8');
+  assert.match(source, /demoLocalNamespace\s*\(/, 'demo()가 peaket-local Namespace를 만든다');
+  assert.match(source, /deploy['"],\s*['"]local['"],\s*['"]aws\.yaml['"]/, 'demo()가 deploy/local/aws.yaml을 적용한다');
+  assert.match(source, /rollout['"],\s*['"]status['"],\s*['"]deploy\/aws['"]/, 'moto Deployment rollout을 기다린다');
+  assert.match(source, /demoS3BucketEnsureArgs\s*\(/, '버킷을 멱등 생성한다');
+  assert.match(source, /demoMockScannerObjects\s*\(/, '모의 스캐너 ConfigMap·Deployment를 적용한다');
+  assert.match(source, /mock-malware-scanner/, '스캐너 rollout/준비 대기가 있다');
+  const down = source.slice(source.indexOf('export async function demoDown'));
+  assert.match(down.slice(0, down.indexOf('\n}\n') + 1), /DEMO_CLEANUP_NAMESPACES/, 'demo-down이 DEMO_CLEANUP_NAMESPACES를 지운다');
+  assert.doesNotMatch(down.slice(0, down.indexOf('\n}\n') + 1), /await down\(\)|kind\(\[/, 'demo-down이 클러스터 삭제를 부른다');
 });

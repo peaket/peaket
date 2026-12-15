@@ -2,10 +2,10 @@
 // 준비: bash D:/ticketpass-locks/lock.sh take docker lane4-BAT-087
 // 실행: node --test --test-timeout=3600000 tools/local/e2e/demo-stage.e2e.mjs
 // - DS-02: 이미지 10개가 실제로 빌드되고(서비스·Next 앱은 node --version, nginx 앱은 nginx -t) 실행 이미지에 원본·시험·.git이 없다
-// - DS-07: demo가 모든 워크로드(기대 15)를 준비하고 마이그레이션 잡이 끝났다. 하나를 0으로 줄이면 demo-status가 exit 1
+// - DS-07: demo가 모든 워크로드(기대 17)를 준비하고 마이그레이션 잡이 끝났다. 하나를 0으로 줄이면 demo-status가 exit 1
 // - DS-08: 게이트웨이 다섯이 실제 서비스로 답한다(www·api 200, 인증 없는 API 4xx, 502·503 아님, 대역 응답 아님)
 // - DS-09: 시드를 두 번 적용해도 공연·회차·좌석·스태프·기기 수가 같고(시드 total·DB), 공개 조회가 판매 승인 뒤 값이다. 시나리오 상태는 0
-// - DS-10: demo-down 두 번 exit 0, 데모 네임스페이스만 지우고 클러스터·다른 갈래는 남긴다
+// - DS-10: demo-down 두 번 exit 0, 데모 네임스페이스와 peaket-local만 지우고 클러스터·다른 갈래는 남긴다
 // 이미지가 이미 있으면 demo에 --skip-build를 준다(PEAKET_DEMO_E2E_BUILD=1이면 다시 빌드한다).
 // 결과는 docs/review/measurements/BAT-087-demo-stage.md에 적는다(시험은 파일을 쓰지 않는다).
 import { after, before, test } from 'node:test';
@@ -16,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEMO_CONTRACT_FILE, httpsJson } from '../demo-auth.mjs';
 import { DEMO_IMAGES } from '../demo-images.mjs';
-import { DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, demoOrigins } from '../demo-objects.mjs';
+import { DEMO_CLEANUP_NAMESPACES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, demoOrigins } from '../demo-objects.mjs';
 import { DEFAULT_ROOT, ensureTool } from '../tools.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -25,8 +25,8 @@ const KUBECONFIG = process.env.PEAKET_KUBECONFIG || join(DEFAULT_ROOT, `kubeconf
 const CLUSTER_CLI = join(REPO, 'tools', 'local', 'cluster.mjs');
 const SEED_CLI = join(REPO, 'tools', 'local', 'demo-seed.mjs');
 const AUTH_CLI = join(REPO, 'tools', 'local', 'demo-auth.mjs');
-/** demo-status가 견줄 기대(차트 13 + 차트 밖 둘) */
-const EXPECTED_WORKLOADS = 15;
+/** demo-status가 견줄 기대(차트 14 + 차트 밖 셋) */
+const EXPECTED_WORKLOADS = 17;
 /** 마이그레이션 잡 여섯(계획 §5는 다섯이라 적었지만 실제 구현은 identity·ticket·core·ops·purchase·payment 여섯이다) */
 const MIGRATION_JOBS = ['demo-migrate-identity', 'demo-migrate-ticket', 'demo-migrate-core', 'demo-migrate-ops', 'demo-migrate-purchase', 'demo-migrate-payment'];
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -194,9 +194,9 @@ before(async () => {
 }, { timeout: BUILD_TIMEOUT });
 
 after(async () => {
-  // 실패해도 데모 네임스페이스만 정리한다(클러스터는 남긴다). DS-10이 이미 내렸으면 아무것도 하지 않는다
+  // 실패해도 데모 네임스페이스와 peaket-local만 정리한다(클러스터는 남긴다). DS-10이 이미 내렸으면 아무것도 하지 않는다
   try {
-    const left = (await namespaces()).filter((n) => DEMO_NAMESPACES.includes(n));
+    const left = (await namespaces()).filter((n) => DEMO_CLEANUP_NAMESPACES.includes(n));
     if (left.length === 0) return;
     const r = cli(['demo-down'], { timeout: 900_000 });
     console.log(`정리: 데모 네임스페이스 ${left.join(', ')} 삭제(exit ${r.status})`);
@@ -419,8 +419,8 @@ test('DS-10 demo-down 두 번이 exit 0이고 데모 네임스페이스만 지�
     assert.equal(r.status, 0, `demo-down ${i}번째 실패: ${tail(r.stderr)}`);
   }
   const afterNamespaces = await namespaces();
-  for (const ns of DEMO_NAMESPACES) assert.ok(!afterNamespaces.includes(ns), `데모 네임스페이스 ${ns}가 남아 있다`);
-  for (const ns of beforeNamespaces.filter((n) => !DEMO_NAMESPACES.includes(n))) {
+  for (const ns of DEMO_CLEANUP_NAMESPACES) assert.ok(!afterNamespaces.includes(ns), `데모 네임스페이스 ${ns}가 남아 있다`);
+  for (const ns of beforeNamespaces.filter((n) => !DEMO_CLEANUP_NAMESPACES.includes(n))) {
     assert.ok(afterNamespaces.includes(ns), `데모 밖 네임스페이스 ${ns}가 사라졌다`);
   }
   const afterClusters = await kindClusters();

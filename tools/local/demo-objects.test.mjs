@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { gatewayCertArgs, listenerCertificates, readGatewayObjects } from './gateway-objects.mjs';
+import * as demoObjects from './demo-objects.mjs';
 import {
   DEMO_CLUSTER,
   DEMO_GATEWAY_BASE_PORT,
@@ -34,7 +35,7 @@ import {
   demoTopics,
   demoValkeyObjects,
 } from './demo-objects.mjs';
-import { V1_KAFKA_TOPICS, kafkaTopicArgs } from './v1-objects.mjs';
+import { V1_KAFKA_TOPICS, V1_PRELOAD_IMAGES, kafkaTopicArgs } from './v1-objects.mjs';
 import { renderCsp } from '../../packages/config/headers/security-headers.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -537,16 +538,17 @@ test('DS-12 데모 객체·시드에 개인 키·Bearer 토큰·비밀 값이 �
   for (const s of secrets) assert.equal(s.kind, 'Secret', `${s.metadata?.name}이 Secret이 아니다`);
   // 시드·객체 목록(Secret 제외)에는 값이 아니라 환경 값 이름만 있다
   const workloadNames = new Set(DEMO_WORKLOADS.map((w) => w.name));
-  assert.equal(workloadNames.size, 13, `데모 워크로드 수 ${workloadNames.size}`);
+  assert.equal(workloadNames.size, 14, `데모 워크로드 수 ${workloadNames.size}`);
 });
 
-test('DS-12 demo-status가 견줄 기대 워크로드는 15개이고 차트 밖 둘을 포함한다', () => {
+test('DS-12 demo-status가 견줄 기대 워크로드는 17개이고 차트 밖 셋을 포함한다', () => {
   const expected = demoExpectedWorkloads();
-  assert.equal(expected.length, 15, `기대 워크로드 수 ${expected.length}`);
-  assert.deepEqual(expected.slice(0, 13).map((w) => w.name), DEMO_WORKLOADS.map((w) => w.name), '차트 워크로드 순서');
-  assert.deepEqual(expected.slice(13), [
+  assert.equal(expected.length, 17, `기대 워크로드 수 ${expected.length}`);
+  assert.deepEqual(expected.slice(0, 14).map((w) => w.name), DEMO_WORKLOADS.map((w) => w.name), '차트 워크로드 순서');
+  assert.deepEqual(expected.slice(14), [
     { name: 'mock-idv', namespace: 'core', expected: 1 },
     { name: 'core-seatmap-worker', namespace: 'core', expected: 1 },
+    { name: 'mock-malware-scanner', namespace: 'core', expected: 1 },
   ]);
   for (const w of expected) {
     assert.ok(w.name && w.namespace, '워크로드 이름·네임스페이스가 비었다');
@@ -725,4 +727,149 @@ test('W4CI5 ④ CIFIXQL ② 데모 무대는 비밀 파일의 SHA1(secret) hex�
   // ㉰ 키가 없거나 빈 글자면 칸을 만들지 않는다(core가 fail-closed로 멈춘다, TRW5-03)
   assert.equal('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET' in demoNotifyEnv({ sms: { apiKey: 'k' } }), false);
   assert.equal('PEAKET_NOTIFY_SMS_WEBHOOK_SECRET' in demoNotifyEnv(sms('')), false);
+});
+
+// ---------- LCH-150 T1: kind 데모에 image-worker·로컬 S3 대역 붙이기 ----------
+// 정본: docs/BUILD_ORDER.md LCH-150 줄 남은 T1, 계획 docs/review/plans/F-10-2.md E5·E6, docs/infra.md §3 로컬 데모 무대,
+// docs/data.md §1 S3 이미지, docs/security/asvs/catalog-review.md 5.4.3·16.5.3.
+// 구현 전에는 데모 오버레이·스캐너 객체·순수 함수가 없어 실패한다.
+
+test('LCH150 ① image-worker 데모 오버레이가 core-svc 이미지를 재사용하고 core-svc에서만 50051로 들어오게 병합된다', () => {
+  const file = join(REPO, DEMO_OVERLAY_DIR, 'image-worker.yaml');
+  assert.ok(existsSync(file), `${DEMO_OVERLAY_DIR}/image-worker.yaml이 없다`);
+  const raw = parseYaml(readFileSync(file, 'utf8'));
+  assert.equal(raw.name, 'image-worker', '오버레이 name');
+  assert.equal(raw.image?.repository, 'peaket/core-svc', '이미지는 peaket/core-svc:demo를 재사용한다(새 빌드 이미지 아님)');
+  assert.equal(raw.image?.tag, 'demo', '이미지 태그');
+  assert.equal(raw.image?.pullPolicy, 'Never', 'pullPolicy');
+  assert.equal(raw.env?.PEAKET_ENV, 'local', 'top-level PEAKET_ENV(차트 image helper가 요구)');
+  assert.equal(raw.secretEnvFrom, undefined, 'DB·Kafka·Redis Secret을 받지 않는다');
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /DATABASE_URL|KAFKA|REDIS/i, '오버레이에 금지 자격 증명 이름이 있다');
+  const values = demoChartValues('image-worker');
+  assert.equal(values.name, 'image-worker');
+  assert.equal(values.image?.repository, 'peaket/core-svc', '병합 이미지 저장소');
+  assert.equal(values.image?.tag, 'demo');
+  assert.equal(values.image?.pullPolicy, 'Never');
+  assert.equal(values.env?.PEAKET_ENV, 'local');
+  assert.equal(values.service?.enabled, true, 'image-worker를 올린다');
+  assert.equal(values.service?.replicas, 1, '복제 수');
+  assert.equal(values.service?.port, 50051, '업무 gRPC 포트 50051을 그대로 쓴다(mesh-policies MG-11)');
+  assert.deepEqual(values.service?.command, ['node', 'dist/image-worker/main.js'], '다른 진입점');
+  assert.equal(values.service?.env?.PEAKET_GRPC_PORT, '50051', 'gRPC 포트');
+  assert.equal(values.service?.env?.PEAKET_IMAGE_BUCKET, 'peaket-image', '버킷');
+  assert.equal(values.service?.env?.PEAKET_IMAGE_S3_ENDPOINT, 'http://aws.peaket-local.svc.cluster.local:5000', 'moto S3 endpoint');
+  assert.equal(values.service?.env?.PEAKET_IMAGE_S3_REGION, 'ap-northeast-2', '리전');
+  assert.equal(values.service?.env?.PEAKET_IMAGE_CONCURRENCY, '1', '동시 처리 1');
+  assert.equal(String(values.service?.env?.PEAKET_IMAGE_SCAN_WAIT_MS), '5000', '로컬 스캔 태그 대기 시한');
+  assert.equal(values.secretEnvFrom ?? '', '', '병합 값에도 Secret envFrom이 없다');
+  for (const key of Object.keys({ ...(values.env ?? {}), ...(values.service?.env ?? {}) })) {
+    assert.doesNotMatch(key, /DATABASE_URL|KAFKA|REDIS/i, `image-worker 환경 값 ${key}가 금지 이름이다`);
+  }
+  assert.equal(values.service?.networkPolicy?.enabled, true, '들어오는 곳을 좁히는 NetworkPolicy');
+  assert.deepEqual(values.service?.networkPolicy?.appFromPodLabels, { 'app.kubernetes.io/name': 'core-svc' }, 'core-svc 파드만 50051로 들어온다');
+  const egress = values.service?.networkPolicy?.egress ?? {};
+  assert.equal(egress.publicHttps, false, '공인 HTTPS는 열지 않는다');
+  assert.ok(
+    (egress.internal ?? []).some((r) => (r.namespaces ?? []).includes('peaket-local') && r.podLabels?.app === 'aws' && (r.ports ?? []).includes(5000)),
+    'peaket-local/aws:5000 egress가 있다',
+  );
+  assert.ok((egress.internal ?? []).some((r) => (r.cidrs ?? []).includes('10.20.0.0/16') && (r.ports ?? []).includes(443)), 'S3 VPC 443 egress가 있다');
+});
+
+test('LCH150 ② core-svc 데모 오버레이가 image-worker gRPC와 로컬 moto S3·버킷을 가리킨다', () => {
+  const file = join(REPO, DEMO_OVERLAY_DIR, 'core-svc.yaml');
+  const text = readFileSync(file, 'utf8');
+  const raw = parseYaml(text);
+  const env = raw.env ?? {};
+  assert.equal(env.PEAKET_IMAGE_GRPC_URL, 'image-worker.core.svc.cluster.local:50051', 'core-svc가 image-worker gRPC를 본다');
+  assert.equal(env.PEAKET_IMAGE_BUCKET, 'peaket-image', '이미지 버킷');
+  assert.equal(env.PEAKET_IMAGE_S3_ENDPOINT, 'http://aws.peaket-local.svc.cluster.local:5000', '로컬 S3(moto) endpoint');
+  assert.equal(env.PEAKET_IMAGE_S3_REGION, 'ap-northeast-2', 'S3 리전');
+  assert.equal(env.PEAKET_IMAGE_STORE_DIR, undefined, 'S3를 쓰므로 개발용 폴더를 가리키지 않는다');
+  assert.doesNotMatch(text, /127\.0\.0\.1:59999/, 'image-worker가 없는 59999 자리 표시자가 남아 있다');
+  assert.equal(raw.secretEnvFrom, 'demo-core', 'core-svc Secret은 demo-core 하나다');
+});
+
+test('LCH150 ③ 데모 moto·버킷·정리 목록이 deploy/local/aws.yaml과 순수 함수로 고정된다', () => {
+  assert.equal(demoObjects.DEMO_LOCAL_NAMESPACE, 'peaket-local', 'moto 네임스페이스');
+  assert.equal(demoObjects.DEMO_IMAGE_BUCKET, 'peaket-image', '이미지 버킷 이름');
+  assert.equal(demoObjects.DEMO_IMAGE_S3_ENDPOINT, 'http://aws.peaket-local.svc.cluster.local:5000', 'moto Service 주소');
+  assert.equal(demoObjects.DEMO_IMAGE_S3_REGION, 'ap-northeast-2', '리전');
+  assert.deepEqual(demoObjects.DEMO_CLEANUP_NAMESPACES, [...DEMO_NAMESPACES, 'peaket-local'], '데모 정리 네임스페이스는 여섯 + peaket-local');
+  assert.equal(demoObjects.demoLocalNamespace?.()?.metadata?.name, 'peaket-local', 'peaket-local Namespace 객체');
+  assert.equal(demoObjects.demoLocalNamespace?.()?.kind, 'Namespace');
+  // moto 배포 원본: demo가 적용하는 deploy/local/aws.yaml의 Service·Deployment가 상수와 같다
+  const awsDocs = readFileSync(join(REPO, 'deploy/local/aws.yaml'), 'utf8').split(/\r?\n---\r?\n/);
+  const aws = parseYaml(awsDocs[0]);
+  const dep = parseYaml(awsDocs[1] ?? '');
+  assert.equal(aws.kind, 'Service');
+  assert.equal(aws.metadata?.name, demoObjects.DEMO_MOTO?.service, 'Service 이름');
+  assert.equal(aws.metadata?.namespace, demoObjects.DEMO_LOCAL_NAMESPACE, 'Service 네임스페이스');
+  assert.equal(aws.spec?.ports?.[0]?.port, demoObjects.DEMO_MOTO?.port, 'Service 포트');
+  assert.deepEqual(aws.spec?.selector, { app: 'aws' }, 'moto Service 셀렉터');
+  assert.equal(dep.kind, 'Deployment');
+  assert.equal(dep.metadata?.name, demoObjects.DEMO_MOTO?.deployment, 'Deployment 이름');
+  assert.equal(dep.metadata?.namespace, demoObjects.DEMO_LOCAL_NAMESPACE, 'Deployment 네임스페이스');
+  assert.equal(dep.spec?.template?.metadata?.labels?.app, 'aws', 'moto 파드 라벨(image-worker egress가 겨눈다)');
+  const image = dep.spec?.template?.spec?.containers?.[0]?.image;
+  assert.equal(image, demoObjects.DEMO_MOTO?.image, 'moto 이미지');
+  assert.ok(V1_PRELOAD_IMAGES.includes(image), `${image}가 V1_PRELOAD_IMAGES에 없다`);
+  assert.equal(demoObjects.DEMO_MOTO?.manifest, 'deploy/local/aws.yaml', 'moto 적용 원본');
+  // 버킷 만들기 명령은 moto 파드 안에서 PUT하고 이미 있음(409)을 성공으로 본다
+  const args = demoObjects.demoS3BucketEnsureArgs?.();
+  assert.ok(Array.isArray(args), 'demoS3BucketEnsureArgs가 없다');
+  assert.deepEqual(args.slice(0, 7), ['-n', 'peaket-local', 'exec', 'deploy/aws', '--', 'python', '-c'], 'kubectl exec 인자');
+  assert.match(args.at(-1), /127\.0\.0\.1:5000\/peaket-image/, 'moto 로컬 주소와 버킷');
+  assert.match(args.at(-1), /PUT/i, '버킷 PUT');
+  assert.match(args.at(-1), /409/, '이미 있음(409)을 성공으로 본다');
+  assert.throws(() => demoObjects.demoS3BucketEnsureArgs('Bad_Bucket'), /버킷|bucket/i, '잘못된 버킷 이름을 받지 않는다');
+  assert.equal(demoObjects.demoS3BucketEnsureArgs('other-bucket').at(-1).includes('other-bucket'), true, '버킷 이름 인자');
+});
+
+test('LCH150 ④ 데모 모의 스캐너 ConfigMap·Deployment는 DB·Kafka·Redis 비밀 없이 100ms 주기로 뜬다', () => {
+  const script = readFileSync(join(REPO, 'tools', 'local', 'mock-malware-scanner.mjs'), 'utf8');
+  const list = demoObjects.demoMockScannerObjects?.(script);
+  assert.ok(Array.isArray(list), 'demoMockScannerObjects가 없다');
+  const cm = list.find((o) => o.kind === 'ConfigMap');
+  const dep = list.find((o) => o.kind === 'Deployment');
+  assert.ok(cm && dep, 'ConfigMap과 Deployment가 있다');
+  assert.equal(cm.metadata.name, demoObjects.DEMO_MOCK_SCANNER?.configMap, 'ConfigMap 이름');
+  assert.equal(cm.metadata.namespace, 'core', 'ConfigMap 네임스페이스');
+  assert.equal(Object.keys(cm.data ?? {}).sort().join(','), 'mock-malware-scanner.mjs', 'ConfigMap 키 하나에 스크립트를 싣는다');
+  assert.equal(cm.data['mock-malware-scanner.mjs'], script, 'ConfigMap에 저장소 스크립트 원문을 싣는다');
+  assert.equal(dep.metadata.name, demoObjects.DEMO_MOCK_SCANNER?.name, 'Deployment 이름');
+  assert.equal(dep.metadata.namespace, 'core', 'Deployment 네임스페이스(데모 네임스페이스 정리에 함께 든다)');
+  assert.deepEqual(dep.spec?.selector?.matchLabels, dep.spec?.template?.metadata?.labels, '셀렉터와 파드 라벨');
+  assert.equal(dep.spec?.replicas, 1, '복제 수 1');
+  const pod = dep.spec?.template?.spec;
+  assert.equal(pod?.automountServiceAccountToken, false, '서비스 계정 토큰을 붙이지 않는다');
+  assert.equal(pod?.volumes?.some((v) => v.configMap?.name === cm.metadata.name), true, 'ConfigMap 볼륨');
+  const c = pod?.containers?.[0];
+  assert.ok(c, '컨테이너');
+  assert.equal(c.image, 'peaket/core-svc:demo', 'core-svc 이미지의 node를 재사용한다');
+  assert.equal(c.imagePullPolicy, 'Never', 'pullPolicy Never');
+  assert.equal(c.command?.[0], 'node', 'node로 실행');
+  assert.equal(c.command?.[1], '/scripts/mock-malware-scanner.mjs', 'ConfigMap 마운트 경로의 스크립트');
+  for (const part of ['--endpoint', demoObjects.DEMO_IMAGE_S3_ENDPOINT, '--bucket', 'peaket-image', '--watch', '--interval-ms', String(demoObjects.DEMO_MOCK_SCANNER?.intervalMs)]) {
+    assert.ok(c.command?.includes(part), `스캐너 명령에 ${part}가 없다: ${JSON.stringify(c.command)}`);
+  }
+  assert.ok(Number(demoObjects.DEMO_MOCK_SCANNER?.intervalMs) >= 1 && Number(demoObjects.DEMO_MOCK_SCANNER?.intervalMs) < 1000, 'watch 간격이 기본 1초보다 짧다');
+  assert.ok((c.args ?? []).length === 0, 'args가 아니라 command에 인자를 싣는다');
+  const mount = (c.volumeMounts ?? []).find((m) => m.mountPath === '/scripts');
+  assert.ok(mount, '/scripts 마운트');
+  assert.equal(mount.readOnly, true, '스크립트 마운트는 읽기 전용');
+  assert.equal(c.securityContext?.readOnlyRootFilesystem, true, '읽기 전용 루트');
+  assert.equal(c.securityContext?.allowPrivilegeEscalation, false, '권한 상승 금지');
+  assert.equal(pod?.securityContext?.runAsNonRoot, true, '비루트');
+  assert.equal(c.envFrom, undefined, 'Secret envFrom이 없다');
+  assert.doesNotMatch(JSON.stringify(dep), /DATABASE_URL|KAFKA_|REDIS_/i, 'DB·Kafka·Redis 이름이 없다');
+  assert.doesNotMatch(JSON.stringify(list), /BEGIN (?:RSA |EC )?PRIVATE KEY|Bearer\s+/, '개인 키·Bearer 토큰이 없다');
+  // 워크로드 표와 이미지 매핑: image-worker는 core-svc 이미지를 재사용한다
+  const iw = DEMO_WORKLOADS.find((w) => w.name === 'image-worker');
+  assert.ok(iw, 'DEMO_WORKLOADS에 image-worker가 없다');
+  assert.equal(iw.namespace, 'core', 'image-worker 네임스페이스');
+  assert.equal(iw.port, 50051, 'image-worker 포트');
+  assert.equal(iw.replicas, 1, 'image-worker 복제 수');
+  assert.equal(demoObjects.DEMO_IMAGES['image-worker'], 'peaket/core-svc:demo', 'image-worker 이미지는 core-svc와 같다');
+  assert.equal(demoObjects.DEMO_IMAGES['image-worker'], demoObjects.DEMO_IMAGES['core-svc'], 'core-svc 이미지 재사용');
 });

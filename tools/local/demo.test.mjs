@@ -1131,3 +1131,15 @@ test('BAT-086 all 옵션을 읽고 모르는 인자·명령은 exit 2로 닫는�
   assert.equal(usage.status, 2, `명령이 없는데 exit ${usage.status}`);
   assert.match(usage.stdout, /쓰는 법: node tools\/local\/demo\.mjs/);
 });
+
+test('LCH150 ⑧ demo.mjs 준비 개수는 기대 워크로드 목록 길이로 세고 doctor는 image-worker 오버레이 누락을 잡는다', () => {
+  const source = readFileSync(DEMO_MJS, 'utf8');
+  assert.match(source, /demoExpectedWorkloads\(\)\.length/, 'demo.mjs가 준비 개수를 기대 워크로드 목록 길이로 센다');
+  assert.doesNotMatch(source, /DEMO_WORKLOADS\.length \+ 2/, '준비 개수에 +2 하드코딩이 남아 있다');
+  const f = fakeRoot(new Set(['overlay:image-worker']));
+  const r = doctorChecks(f.root, f.env);
+  assert.equal(r.ok, false, 'image-worker 오버레이가 없는데 doctor가 통과했다');
+  const problem = r.problems.find((p) => p.what === '데모 오버레이의 image-worker');
+  assert.ok(problem, `image-worker 오버레이 문제가 없다: ${JSON.stringify(r.problems)}`);
+  assert.ok(String(problem.path).includes(join('deploy', 'envs', 'local', 'demo', 'image-worker.yaml')), `경로: ${problem.path}`);
+});
