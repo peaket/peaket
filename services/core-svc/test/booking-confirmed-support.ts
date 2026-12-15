@@ -246,12 +246,14 @@ export interface SetupOptions {
   businessChanges?: BusinessChanges;
   /** true면 intake에 noticeReader를 넘기지 않는다(IR068-06) */
   withoutNoticeReader?: boolean;
+  /** 시험이 실패를 주입한 저장소를 쓸 때 */
+  store?: MemoryFanNotifyStore;
 }
 
 /** 같은 계정·회차·판매자로 시험 무대 하나를 만든다. 실제 주소는 example.test만 쓴다 */
 export function setupBooking(o: SetupOptions = {}): Setup {
   const clock = fakeClock({ now: NOW });
-  const store = new MemoryFanNotifyStore();
+  const store = o.store ?? new MemoryFanNotifyStore();
   const mail = new FakeMailTransport();
   const push = new FakePushTransport();
   const sms = new FakeSmsTransport();

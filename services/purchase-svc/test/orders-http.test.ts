@@ -134,9 +134,21 @@ describe('201 Order', () => {
     expect(r.headers['content-type']).toMatch(/^application\/json/);
     expect(r.headers['cache-control']).toBe('no-store');
     const o = fx.lastOrder();
-    expect(json(r)).toEqual({ orderId: o.id, amount: AMOUNT, status: 'CREATED', items: priced(o.items) });
+    expect(json(r)).toEqual({ orderId: o.id, amount: AMOUNT, status: 'CREATED', bookingNumber: '2026110500001', items: priced(o.items) });
     // 예매자 번호·성명·멱등 키 같은 저장 칸은 응답에 싣지 않는다
     expect(r.payload).not.toMatch(/buyer|phone|idempotency|holdId|contactRef|journey/i);
+  });
+
+  test('IR068-12 201 HTTP 응답은 생성한 예매번호를 OrderResponseBody로 직렬화해 싣고 openapi Order 스키마에도 칸이 있다', async () => {
+    const r = await post(okBody());
+    expect(r.statusCode).toBe(201);
+    const o = fx.lastOrder();
+    expect(json(r)).toEqual({ orderId: o.id, amount: AMOUNT, status: 'CREATED', bookingNumber: '2026110500001', items: priced(o.items) });
+    const openapi = readFileSync(fileURLToPath(new URL('../../../docs/api/openapi.yaml', import.meta.url)), 'utf8');
+    const start = openapi.indexOf('\n    Order: {');
+    const end = openapi.indexOf('\n    PaymentStatus:', start);
+    expect(start, 'openapi Order 스키마').toBeGreaterThanOrEqual(0);
+    expect(openapi.slice(start, end), 'openapi Order.bookingNumber').toContain('bookingNumber:');
   });
 
   test('FR011_받는 층이 쓰임새에 넘기는 값: 신원의 계정·로그인 세션, 구매 세션 참조(jti), 멱등 요청(계정 × CREATE_ORDER × 소문자 키, 지문 32바이트), 본문', async () => {

@@ -13,6 +13,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { CORE_ALL_TOPICS, CORE_GROUP, CORE_TOPICS, CoreEventsHandler, kafkaConsumersFromEnv, pidFreeHeldEventStore } from '../src/consumers/index.js';
 import { startCoreConsumers } from '../src/consumers/start.js';
 import { ReviewAccountWithdrawnHandler } from '../src/modules/review/index.js';
+import { EVENT, NOW, setupBooking } from './booking-confirmed-support.js';
 
 // 네이티브 Kafka 모듈 없이 startCoreConsumers가 runKeyedConsumer에 넘기는 값만 본다(웨이브 끝 리뷰 K2). 이 파일에만 둔다
 vi.mock('@peaket/platform/stream-worker', () => ({
@@ -319,6 +320,162 @@ describe('COV2-06 시작 파일 조립', () => {
     expect(main).toMatch(new RegExp(String.raw`assertDatabaseRole\(\s*${db}\s*,\s*'core_app'\s*\)`));
     const shutdown = main.slice(main.indexOf("process.once('SIGTERM'"));
     expect(shutdown).toMatch(new RegExp(String.raw`\b${db}\.close\(`));
+  });
+
+  test('IR068-10 trade.orders 소비자 intake는 소비자 전용 풀(consumerDatabase)의 저장소·보류 표와 발송기 풀의 writer를 쓰고, API intake와 따로 둔다', () => {
+    const main = mainText();
+    const { args, db } = consumerArgs(main);
+    expect(db, 'startCoreConsumers 인자의 database 칸').toBe('consumerDatabase');
+    const intakeName = /[{,]\s*booking\s*:\s*\{[\s\S]*?\bintake\s*:\s*([A-Za-z_$][\w$]*)\s*[,}]/.exec(args)?.[1];
+    expect(intakeName, 'booking.intake 이름').toBeDefined();
+    expect(intakeName).not.toBe('NotificationIntake');
+    const declAt = main.search(new RegExp(String.raw`(?:const|let)\s+${intakeName}\s*=\s*new\s+NotificationIntake\(\s*\{`));
+    expect(declAt, `${intakeName} = new NotificationIntake({ … })`).toBeGreaterThanOrEqual(0);
+    const open = main.indexOf('{', declAt);
+    const deps = main.slice(open, matchingClose(main, open) + 1);
+    expect(deps).toMatch(/store:\s*new\s+DrizzleFanNotifyStore\(\s*consumerDatabase\s*\)/);
+    expect(deps).toMatch(/jobWriter:\s*new\s+DrizzleNotificationIntakeWriter\(\s*notifyDatabase\s*\)/);
+    expect(deps).toMatch(/heldEvents:\s*new\s+DrizzleNotifyHeldEvents\(\s*consumerDatabase\s*\)/);
+    expect(deps).toMatch(/catalog:\s*new\s+CatalogBookingNoticeView\(\s*new\s+DrizzleCatalogRepository\(\s*consumerDatabase\s*,/s);
+    expect(deps).toMatch(/optOutKey:\s*service\.app\.get\(\s*FAN_NOTIFY_OPTOUT_KEY\s*\)/);
+    expect(deps).not.toMatch(/DrizzleFanNotifyStore\(\s*database\s*\)/);
+    expect(deps).not.toMatch(/DrizzleNotifyHeldEvents\(\s*database\s*\)/);
+    // core 그룹의 NotifyEventHandler도 같은 소비자 intake를 쓴다
+    expect(args).toMatch(new RegExp(String.raw`new\s+NotifyEventHandler\(\s*\{[\s\S]*?\bintake\s*:\s*${intakeName}\b`));
+    // API 경로 intake에 API 풀 held store를 붙이지 않는다
+    expect(main).not.toMatch(/new\s+DrizzleNotifyHeldEvents\(\s*database\s*\)/);
+    expect(main).not.toMatch(/heldEvents\s*:\s*bookingHeldEvents/);
+  });
+
+  test('IR068-11 booking을 넘기면 알림 그룹 소비자를 더 켜고 처리기·시작·정지·오프셋 커밋 설정을 맡긴다', async () => {
+    const t = setupBooking({ subscriptions: 0 });
+    const confirmed = vi.spyOn(t.intake, 'bookingConfirmed');
+    const core = { decode: async () => ({}), keyOf: () => 'k', handle: async () => undefined };
+    const recheck = { runWithdrawalRechecks: async () => ({ accounts: 0, purged: 0 }), oldestOverdueRecheckMs: async () => 0 };
+    const executed: unknown[] = [];
+    const pool = {
+      db: {
+        execute: async (q: unknown) => {
+          executed.push(q);
+          return { rows: [] };
+        },
+      },
+      transaction: async () => {
+        throw new Error('이 시험에서는 부르지 않는다');
+      },
+    } as unknown as Database;
+    const reader = { read: async (value: Buffer) => JSON.parse(value.toString('utf8')) as Record<string, unknown> };
+    const registry = new PlatformMetrics('core-svc').registry;
+    const stops: string[] = [];
+    let releaseStarted!: () => void;
+    const bookingStarted = new Promise<void>((resolve) => {
+      releaseStarted = resolve;
+    });
+    let bookingStopEntered!: () => void;
+    const stopEntered = new Promise<void>((resolve) => {
+      bookingStopEntered = resolve;
+    });
+    let releaseStop!: () => void;
+    const bookingStopGate = new Promise<void>((resolve) => {
+      releaseStop = resolve;
+    });
+    vi.mocked(runKeyedConsumer).mockClear();
+    vi.mocked(runKeyedConsumer)
+      .mockImplementationOnce(() => ({
+        started: Promise.resolve(),
+        stop: async () => {
+          stops.push('core-stop');
+        },
+      }))
+      .mockImplementationOnce(() => ({
+        started: bookingStarted,
+        stop: async () => {
+          stops.push('booking-stop-start');
+          bookingStopEntered();
+          await bookingStopGate;
+          stops.push('booking-stop-end');
+        },
+      }));
+    const run = startCoreConsumers({
+      env: 'ci',
+      brokers: ['127.0.0.1:9092'],
+      clientId: 'core-svc-ci-ir068-11',
+      database: pool,
+      handler: core,
+      booking: { intake: t.intake, reader },
+      registry,
+      recheck,
+      commitEveryMs: 123,
+      measureHeldEveryMs: 456,
+    });
+    const calls = vi.mocked(runKeyedConsumer).mock.calls.map(([o]) => o);
+    expect(calls).toHaveLength(2);
+    const coreRun = calls.find((o) => o.groupId === 'peaket.core-svc.ci');
+    const bookingRun = calls.find((o) => o.groupId === 'peaket.core-svc-notify.ci');
+    expect(coreRun, 'core 그룹 소비자').toBeDefined();
+    expect(bookingRun, '알림 그룹 소비자').toBeDefined();
+    expect(coreRun!.topics).toEqual([...CORE_TOPICS]);
+    expect(bookingRun!).toMatchObject({
+      service: 'core-svc',
+      groupId: 'peaket.core-svc-notify.ci',
+      topics: ['trade.orders'],
+      clientId: 'core-svc-ci-ir068-11-notify',
+      maxKeys: 2,
+      partitionsConcurrently: 1,
+      commitEveryMs: 123,
+      measureHeldEveryMs: 456,
+    });
+    expect(bookingRun!.registry).toBe(registry);
+    expect(bookingRun!.handler).not.toBe(core);
+    const m: ConsumedMessage = {
+      topic: 'trade.orders',
+      partition: 2,
+      offset: 41n,
+      key: t.orderId,
+      value: Buffer.from(
+        JSON.stringify({
+          type: 'CONFIRMED',
+          orderId: t.orderId,
+          eventId: EVENT,
+          accountId: t.accountId,
+          eventKey: t.eventKey,
+          occurredAtMs: NOW,
+          amount: 308_000,
+          items: [{ tierId: 'R' }],
+        }),
+        'utf8',
+      ),
+      headers: {},
+      timestamp: 0,
+    };
+    const e = await bookingRun!.handler.decode(m);
+    expect(bookingRun!.handler.keyOf(e, m)).toBe(t.orderId);
+    expect(bookingRun!.handler.eventKeyOf?.(e)).toBe(t.eventKey);
+    await bookingRun!.handler.handle(e, m);
+    expect(confirmed).toHaveBeenCalledTimes(1);
+    expect(confirmed.mock.calls[0]![0]).toMatchObject({ type: 'CONFIRMED', orderId: t.orderId, partition: 2, kafkaOffset: 41 });
+    await bookingRun!.held.isHeld('trade.orders', 'k');
+    expect(executed).toHaveLength(1);
+    let started = false;
+    void run.started.then(() => {
+      started = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(started).toBe(false);
+    releaseStarted();
+    await run.started;
+    expect(started).toBe(true);
+    let stopped = false;
+    const stopping = run.stop().then(() => {
+      stopped = true;
+    });
+    await stopEntered;
+    expect(stops).toEqual(['booking-stop-start']);
+    expect(stopped).toBe(false);
+    releaseStop();
+    await stopping;
+    expect(stops).toEqual(['booking-stop-start', 'booking-stop-end', 'core-stop']);
   });
 
   test('COV2-06 ⑰ main.ts의 소비자 시작은 조건 없이 돈다', () => {

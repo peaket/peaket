@@ -5,6 +5,7 @@ import 'reflect-metadata';
 import { Writable } from 'node:stream';
 import { fakeClock, createService } from '@peaket/platform';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { scriptedDatabase } from '../../../packages/platform/test/scripted-postgres.js';
 import { AppModule } from '../src/app.module.js';
 import * as booking from '../src/modules/booking/index.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
@@ -82,7 +83,7 @@ const get = (orderId: string, token: string | null = TOKEN) =>
 const json = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, unknown>;
 
 describe('F-06-8 notice-view', () => {
-  test('N-T27 ② notice-view는 내부 토큰이 없거나 틀리면 401, 없으면 404, 있으면 예매번호·상태·허용·번호·회차·등급 ID만 준다', async () => {
+  test('N-T27 ② [ASVS v5.0.0-8.2.1] [ASVS v5.0.0-14.2.1] notice-view는 내부 토큰이 없거나 틀리면 401, 없으면 404, 있으면 예매번호·상태·허용·번호·회차·등급 ID만 준다', async () => {
     expect((await get(ORDER, null)).statusCode).toBe(401);
     expect((await get(ORDER, 'wrong-token')).statusCode).toBe(401);
     expect((await get(UNKNOWN)).statusCode).toBe(404);
@@ -105,6 +106,22 @@ describe('F-06-8 notice-view', () => {
     expect(noticeAllowedOf!({ status: 'PARTIALLY_REFUNDED', orderCancellationActive: false, eventCancellationApprovalPending: false })).toBe(false);
     expect(noticeAllowedOf!({ status: 'CONFIRMED', orderCancellationActive: true, eventCancellationApprovalPending: false })).toBe(false);
     expect(noticeAllowedOf!({ status: 'CONFIRMED', orderCancellationActive: false, eventCancellationApprovalPending: true })).toBe(false);
+  });
+
+  test('IR068-14 주문 취소 진행 판정은 REQUESTED·REFUND_PENDING만 활성으로 본다', async () => {
+    const db = scriptedDatabase({ owns: null });
+    try {
+      const reader = new booking.DrizzleBookingNoticeReader(db);
+      expect(await reader.get(ORDER)).toBeUndefined();
+      expect(db.sent).toHaveLength(1);
+      const query = db.sent[0]!.text;
+      expect(query).toContain("c.status in ('REQUESTED', 'REFUND_PENDING')");
+      expect(query).not.toContain("'CANCELLED'");
+      expect(query).not.toContain("'REFUNDED'");
+      expect(query).not.toContain("'VOIDED'");
+    } finally {
+      await db.close();
+    }
   });
 
   test('IR068-02 내부 토큰이 없으면 운영에서 시작을 막는다(fail-closed)', () => {

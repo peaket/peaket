@@ -47,7 +47,7 @@ function assertEmail(m: MailWithHtml, orderId: string) {
 }
 
 describe('F-06-8 예매 확정 이메일', () => {
-  test('N-T28 ko/en/ja/zh 이메일 HTML·text에 판매자 7항목·법정 고지가 있고 외부 이미지·추적 픽셀·JavaScript가 없다', async () => {
+  test('N-T28 [ASVS v5.0.0-1.2.1] [ASVS v5.0.0-1.3.7] ko/en/ja/zh 이메일 HTML·text에 판매자 7항목·법정 고지가 있고 외부 이미지·추적 픽셀·JavaScript가 없다', async () => {
     for (const locale of ['ko', 'en', 'ja', 'zh'] as const) {
       const t = setupBooking({ locale, subscriptions: 0 });
       bookingJob(t, { channel: 'EMAIL', templateVersion: 'v1' });

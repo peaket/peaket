@@ -78,9 +78,11 @@ describe('F-06-8 예매번호', () => {
     expect(t.numbers.calls).toEqual([BOOKING_NOW, BOOKING_NOW]);
     expect(t.fx.created).toHaveLength(2);
 
-    // 201 응답에도 같은 값이 실린다(openapi Order.bookingNumber)
-    const response = orderResponseOf({ orderId: first.id, amount: first.amount, status: 'CONFIRMED', items: ITEMS, bookingNumber: first.bookingNo } as never) as { bookingNumber?: string };
+    // 201 응답과 계약 스키마에도 같은 값이 실린다(openapi Order.bookingNumber, IR068-12)
+    const response = orderResponseOf({ orderId: '0190f3a1-7c2e-7f00-8000-0000000000f1', amount: first.amount, status: 'CONFIRMED', items: ITEMS, bookingNumber: first.bookingNo } as never) as { bookingNumber?: string };
     expect(response.bookingNumber).toBe('2026101400001');
+    const parsed = booking.OrderResponseBody.parse(response) as { bookingNumber?: string };
+    expect(parsed.bookingNumber).toBe('2026101400001');
   });
 
   test('N-T27 ① KST 자정 경계에서 날짜가 바뀐다', async () => {

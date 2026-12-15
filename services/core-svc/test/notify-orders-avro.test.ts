@@ -171,6 +171,24 @@ describe('F-06-8 trade.orders Avro 읽기(N-T25 ③~⑦)', () => {
     expect(email[0]!.vars).toMatchObject({ seatSummary: 'R석 2매, S석 1매', amount: 308_000, orderId: t.orderId });
   });
 
+  test('IR068-17 [ASVS v5.0.0-16.5.2] CONFIRMED 사건의 items가 배열이 아니거나 tierId가 문자열이 아니면 던져 재시도·보류로 가고 intake를 부르지 않는다', async () => {
+    const t = setupBooking({ subscriptions: 0 });
+    const confirmed = vi.spyOn(t.intake, 'bookingConfirmed');
+    const handler = new BookingConfirmedHandler(t.intake);
+    const base = { type: 'CONFIRMED', orderId: t.orderId, eventId: EVENT, accountId: t.accountId, eventKey: t.eventKey, occurredAtMs: NOW, amount: 308_000 };
+    const bad: unknown[] = [
+      { ...base, items: [{ tierId: 7 }] },
+      { ...base, items: [{ tierId: 'R' }, { tierId: null }] },
+      { ...base, items: 'not-array' },
+      { ...base },
+    ];
+    for (const message of bad) {
+      const e = await handler.decode(consumed(Buffer.from(JSON.stringify(message), 'utf8')));
+      await expect(handler.handle(e), JSON.stringify(message)).rejects.toThrow('trade.orders CONFIRMED 사건 모양이 다르다');
+    }
+    expect(confirmed).not.toHaveBeenCalled();
+  });
+
   test('N-T25 ④ NotifyEventHandler도 trade.orders Avro를 풀어 회차 취소·연기·환급·환급 실패만 인테이크로 넘기고 CONFIRMED는 넘기지 않는다', async () => {
     const mod = await readerModule();
     const t = setupBooking({ subscriptions: 1 });

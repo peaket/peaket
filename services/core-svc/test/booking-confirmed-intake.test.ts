@@ -2,9 +2,18 @@
 // 흉내 SES·흉내 푸시·고정 시계·메모리 원장. 실제 수신자 주소·전화번호를 쓰지 않는다.
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { MailTransportError, messageOf, type NotificationJob } from '../src/modules/notify/index.js';
+import {
+  MailTransportError,
+  MemoryFanNotifyStore,
+  MemoryNotificationInboxStore,
+  MemoryNotificationIntakeWriter,
+  messageOf,
+  NotificationIntake,
+  type NotificationJob,
+} from '../src/modules/notify/index.js';
 import { assertVars } from '../src/modules/notify/domain/fan-notify.js';
 import { bookingJob, eventOf, noticeOf, setupBooking, NOW } from './booking-confirmed-support.js';
+import { OPTOUT_KEY } from './fan-notify-support.js';
 
 type JobWithVersion = NotificationJob & { templateVersion?: string };
 type MailWithHtml = { to: string; subject: string; body: string; html?: string; headers: Record<string, string> };
@@ -141,7 +150,7 @@ describe('F-06-8 예매 확정 알림', () => {
     expect(late.counts.latencyOverTarget).toEqual([{ kind: 'BOOKING_CONFIRMED', channel: 'EMAIL', seconds: lateLatency!.seconds }]);
   });
 
-  test('N-T27 ③ R석 2매·S석 1매 주문의 vars는 일곱 키뿐이고 seatSummary가 R석 2매, S석 1매다', async () => {
+  test('N-T27 ③ [ASVS v5.0.0-16.2.5] R석 2매·S석 1매 주문의 vars는 일곱 키뿐이고 seatSummary가 R석 2매, S석 1매다', async () => {
     const t = setupBooking({ subscriptions: 0 });
     expect(await t.intake.bookingConfirmed(eventOf(t))).toEqual({ created: 2, duplicate: 0 });
     const email = [...t.store.jobs.values()].find((j) => j.channel === 'EMAIL')!;
@@ -220,6 +229,35 @@ describe('F-06-8 예매 확정 알림', () => {
     expect(await t.intake.bookingConfirmed(eventOf(t))).toMatchObject({ created: 0, duplicate: 0, held: true });
     expect(calls).toBe(3);
     expect(t.held.rows).toHaveLength(1);
+  });
+
+  test('IR068-16 [ASVS v5.0.0-2.3.3] 예매 확정 사건의 이메일·알림톡·웹 푸시 작업은 한 묶음으로 쓰고 중간에 실패하면 아무것도 남지 않는다', async () => {
+    class FailSecondStore extends MemoryFanNotifyStore {
+      attempts = 0;
+      override async enqueue(record: NotificationJob, now: Date) {
+        this.attempts += 1;
+        if (this.attempts === 2) throw new Error('두 번째 작업 쓰기 실패');
+        return super.enqueue(record, now);
+      }
+    }
+    const store = new FailSecondStore();
+    const t = setupBooking({ subscriptions: 2, store });
+    const inbox = new MemoryNotificationInboxStore();
+    const intake = new NotificationIntake({
+      store: t.store,
+      jobWriter: new MemoryNotificationIntakeWriter(t.store, inbox),
+      clock: t.clock,
+      optOutKey: OPTOUT_KEY,
+      noticeReader: t.noticeReader,
+      catalog: t.catalog,
+      heldEvents: t.held,
+      signals: t.signals,
+    });
+    await expect(intake.bookingConfirmed(eventOf(t))).rejects.toThrow('두 번째 작업 쓰기 실패');
+    expect(store.attempts).toBe(2);
+    expect(t.store.jobs.size).toBe(0);
+    expect(t.store.dedup.size).toBe(0);
+    expect(inbox.rows.size).toBe(0);
   });
 
   test('N-T28 vars의 seller·name·phone은 거부되고 예매번호 끝 4자리만 넣는다', () => {
