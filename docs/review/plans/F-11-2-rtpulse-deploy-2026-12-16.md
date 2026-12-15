@@ -105,7 +105,11 @@ service:
 
 ## 리뷰
 
-- 시험 리뷰 담당이 계획·시험 변경·정본을 대조한 결과를 적는다.
+- **일시**: 2026-12-16 04:37 (세션 `rtpulse-deploy-20261216-review`, 모델 `deepseek-v4.1-flash`).
+- **본 것**: 계획 커밋 `e7b422fa1`와 시험 커밋 `92e0c07a0`의 변경(`deploy/workloads/test/rt-pulse.test.mjs`와 이 계획 파일)을 정본(`docs/streaming.md` §1·§3 2, `docs/observability.md` §5, `docs/devops.md` §5.2, `docs/api/avro/README.md` §3, ADR-0071), `services/rt-pulse/src/main.ts`·`package.json`·`src/pulse.ts`, 공용 차트 `deploy/charts/peaket-service/values.yaml`·`_helpers.tpl`·`deployment.yaml`·`networkpolicy.yaml`, `deploy/data/peaket-data.yaml`의 rt-pulse MSK IAM 항목, `deploy/platform/observability/prometheus/*.yaml`과 대조했다.
+- **확인**: `RTDEP ①`은 값 파일의 이름·작업자 모드·복제 1·프로브 끔·관리 포트 9464·시작 명령(`node dist/main.js`, 패키지 `start`와 같음)·이미지/비밀 없음·차트 기본 자원·코드의 필수 환경 값 셋(`PEAKET_ENV`·`PEAKET_TELEMETRY_KAFKA_BROKERS`·`PEAKET_SCHEMA_IDS`)·Kafka IAM/스키마 자리 안내·`schemaIds` 미사용·HTTP 서버 없음을 본다. `RTDEP ②`는 운영 꼴 Helm 렌더에서 Deployment·ServiceAccount·NetworkPolicy만 있고 Service·권한·프로브·HTTP 포트가 없으며 제한 파드 보안과 닫힌 들어옴 규칙을 본다. `RTDEP ③`은 코드의 `PULSE_TOPICS`와 `peaket-data.yaml`의 `rt-pulse` 쓰기 토픽·세션 이름·역할 이름이 같고 어떤 PodMonitor/ServiceMonitor도 rt-pulse를 고르지 않음을 본다. 기준 트리 `e7b422fa1`에서 3/3이 값 파일 부재로 실패한 기록이 계획의 '실패 확인'과 같다. 시험은 파일을 읽지 못해 멈추지 않고 단언으로 실패하며, `skip`·`only`·고정 대기나 업무 로직 모킹은 없다.
+- **지적**: 없다. 값 파일이 들어오면 `PEAKET_AVRO_DIR` 안내와 `peaket-rt-pulse`·`peaket-msk-rt-pulse` 이름이 `peaket-data.yaml`의 항목과 같은지 `RTDEP ①`·`③`이 함께 고정한다. 실패가 예상 밖의 자리(차트 렌더·정규식)에서 나면 구현 담당이 값을 고치지 말고 계획에 적어 감독에게 알린다.
+- **판정**: 통과. **시험을 고정한다.**
 
 ## 시험 결과
 
