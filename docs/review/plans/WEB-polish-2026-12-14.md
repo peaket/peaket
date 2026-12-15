@@ -157,6 +157,40 @@ ADR-0461을 따른다. 고를 것이 남은 자리만 적는다.
 | plan | web-polish-plan | claude-opus-5-5 | 2026-12-15T11:31+09:00 | 2026-12-15T11:39+09:00 |
 | impl | fan-web-polish | claude-opus-5-5 | 2026-12-14T00:00+09:00 | 2026-12-15T11:29+09:00 |
 | test | web-polish-test | claude-opus-5-5 | 2026-12-15T11:31:58+09:00 | 2026-12-15T11:36:51+09:00 |
-| review | web-polish-review | claude-opus-5-5 | 2026-12-15T11:37+09:00 | 2026-12-15T11:37+09:00 |
+| review | web-polish-review | claude-opus-5-5 | 2026-12-15T11:39+09:00 | 2026-12-15T11:46+09:00 |
 
 시험 초안은 impl(`fan-web-polish`)이 썼고, test(`web-polish-test`)가 하나씩 읽고 고쳐 맡는다. impl 시작은 날짜(2026-12-14)만 알아 그날 0시로 적었다. review의 시각은 계획을 넘긴 때로 적어 두었고, 리뷰 담당이 맡을 때 자기 줄을 고친다.
+
+## 리뷰
+
+### 시험·보안 리뷰
+
+시험 커밋 `accb97b93`과 구현 커밋 `a8763a1a9`의 보안 관련 파일(`packages/config/headers/security-headers.mjs`, `apps/web/src/_app/security/page-headers.ts`, `apps/web/proxy.ts`, `shared/i18n/locale-choice.ts`·`locale-cookie.ts`·`locale-routes.ts`·`jsx/provider.tsx`, `features/copy-share/kakao.ts`·`CopyShare.tsx`·`share.ts`, `_pages/event-detail/model/venue-map.ts`·`ui/VenueSection.tsx`, `tools/web-checks/budgets/routes.mjs`, `docs/security/asvs/frontend.md` 3.3.1·3.6.1)를 계획·ADR-0461과 견줘 읽었다(2026-12-15). 이 PC에서 보안 관련 시험 여섯 파일(`locale-choice`·`locale-cookie`·`kakao`·`share`·`venue-map`·`page-headers`)을 돌려 45개 통과를 보았다. 웹 단위 전체(1,566)와 브라우저 검사는 다시 돌리지 않았다.
+
+**잘 본 것**
+
+- **언어 쿠키**: `L10N-COOKIE ①`은 실제 `NextRequest`로 `proxy`를 불러 `Set-Cookie`를 읽고, 이름·`Secure`·`Path=/`·`SameSite=Lax`·180일·`Domain` 없음과 307의 `private, no-store`를 정본(ADR-0461 결정 2) 값으로 단언한다. 코드 상수를 가져다 쓰지 않고 이름·기간을 시험에 따로 적었다. `②`는 나라·쿠키로 옮길 때와 옮기지 않을 때 쿠키를 싣지 않음을 본다. 쿠키 값은 읽을 때 `asLocale`로 넷 가운데 하나만 받고(`L10N ③`의 `<script>`), 화면이 적는 값도 경로 매개변수에서 온 로케일뿐이다. `docs/security/asvs/frontend.md` 3.3.1의 새 문장(두 곳이 적고, 속성이 같고, `HttpOnly`가 없는 까닭, 린트가 아니라 리뷰로 본다)은 코드와 맞는다. 옛 문장의 '`document.cookie` 쓰기를 금지하는 린트'는 실제로 없던 것이라 고친 쪽이 맞다.
+- **307이 캐시되지 않는다**: 이동 응답에 `private, no-store`가 붙고 `①`이 단언한다. 옮기지 않는 응답에는 쿠키가 실리지 않는다(`②`).
+- **CSP 변형**: `MAP-CSP ①`이 실제로 나가는 정책 글을 화면마다 만들어, 세 출처가 공연 상세 두 주소에만, 그리고 `frame-src`·`script-src`·`form-action`에만 들고 `connect-src`·`img-src`·`default-src`에는 없음을 본다. 셔플 검증 화면에 `map`을 붙인 틀린 구현에서 실패를 봤다는 기록도 있다. 공연 상세는 묶음 A(`'strict-dynamic'` 없이 출처 목록을 쓰는 틀)라 `script-src https://t1.kakaocdn.net`이 실제로 듣는다.
+- **카카오 SDK**: 판을 고정한 주소, `integrity`, `crossorigin="anonymous"`, 누를 때 한 번, 실패하면 떼고 다시 받기를 `SHARE-KAKAO ①~③`이 가짜 문서로 본다. 가짜는 `document.createElement`·`head.append`·`Kakao` 셋뿐이고 업무 로직이 아니어서 mock-policy에 걸리지 않는다. 환경값은 `afterEach`에서 되돌린다.
+- **지도 주소**: `mapEmbedUrl`은 숫자만 `toFixed`로 넣고 `URLSearchParams`로 감싼다. 지도 앱 링크는 `encodeURIComponent`로 주소를 감싸 `VENUE-MAP ②`가 `/`·`?`·`#`·`&`가 경로·쿼리를 바꾸지 못함을 본다. 좌표가 지구 밖이면 지도를 그리지 않는다(`③`). 프레임은 다른 출처라 `sandbox="allow-scripts allow-same-origin allow-popups"`가 우리 출처 권한을 넘기지 않는다.
+- **시연 자료 시험**: 시각을 주입하고(`now`), 시험마다 서버를 새로 띄워 닫으며, 계약 Zod로 모르는 칸까지 본다(`conforms`). 실제 포트(127.0.0.1:0)를 여는 것은 같은 폴더 `mock-api.test.mjs`와 같은 방식이라 지적하지 않는다. 고정 대기·벽시계 단언·skip은 없다.
+- 시험 이름에 ID와 번호가 모두 있다.
+
+**확인하지 못한 것**
+
+- 카카오 SDK 2.8.1 실제 파일의 sha384가 `SDK_SRI`와 같은지(파일을 받지 않았다). 다르면 키를 넣은 첫 공유에서 브라우저가 스크립트를 막고 주소 복사로 넘어간다.
+- 카카오 `Share.sendDefault`가 `sharer.kakao.com` 양식 말고 다른 출처(`connect-src` 등)를 더 부르는지. 키를 넣고 공연 상세 CSP 아래에서 눌러 본 적이 없다.
+- 운영 빌드의 첫 JS 값(감독이 잰 값을 그대로 믿었다)과 CSP 브라우저 검사(세 엔진).
+
+**지적**
+
+- **RV-01(보통, 자리 `apps/web/src/shared/i18n/locale-choice.ts` `chooseLocale`의 `?lang=ko` 갈래, 고칠 쪽 impl과 test)**: 열린 이동(open redirect)을 막는 장치가 규칙 함수에 없다. `?lang=ko` 갈래는 `hasLocalePage`도 거치지 않고 `i.pathname`을 그대로 이동 주소로 쓰고, `proxy.ts`는 그것을 `new URL(choice.location, req.nextUrl)`로 푼다. 경로가 `//evil.example/x`이면 프로토콜 상대 주소가 되어 다른 호스트로 간다. 이 worktree에서 실제 `NextRequest`로 `proxy`를 불러 확인했다: `https://www.peaket.example//evil.example/x?lang=ko` → 307 `Location: https://evil.example/x`(일회용 스크립트, 지웠다). Next.js 16 standalone 서버는 미들웨어 전에 `//`·`\`를 308로 정리하므로(`resolve-routes.js`) 지금 운영에서 바로 열리지는 않지만, ADR-0461 '남는 한계'가 CDN 엣지 함수에 '같은 규칙'을 쓰라고 하고 그 자리에는 이 정리가 없다. 정본 §5.14.3 `safeNext()`와 같은 꼴 검사(`/`로 시작하고 `//`·`/\`로 시작하지 않으며 백슬래시가 없다)를 `chooseLocale` 첫머리에 두어 어긋나면 `stay`를 돌려주고, `NFR-024 L10N ⑪`(새 번호)로 `//evil.example`·`/\evil.example`에 `?lang=ko`를 붙여도 옮기지 않음을 단언한다. `?lang=ko` 갈래가 처리기·로케일 화면 없는 경로(`/staff?lang=ko` 등)에도 쿠키를 적는 것은 해가 없지만, 같이 고친다면 `hasLocalePage(path) || path === '/'`처럼 화면에만 좁히는 편이 규칙 설명(ADR-0461 결정 1 '접두 없는 주소로 온 화면 요청에서만')과 맞다.
+- **RV-02(보통, 자리 `tools/web-checks/seed-css/apps.mjs` 웹 `pages`와 `tools/web-checks/budgets/js-baseline.json`, 고칠 쪽 test)**: 언어 주소의 첫 JS를 CI가 재지 않는다. 언어 화면은 한국어 화면과 다른 코드(`LocaleProvider`, 로케일 레이아웃)를 첫 JS에 더 싣고, 감독 값으로 `/en/my/tickets` 164.6kB는 한도 166kB까지 1.4kB만 남는다. 이 묶음 뒤에 언어 쪽 코드만 커져도 한국어 주소만 재는 `js.spec.mjs`는 알 수 없다. 언어 주소는 이제 모든 팬 화면에 열린 공개 주소이고 나라에 따라 첫 방문이 그리로 가므로 남은 위험보다 지적으로 둔다. `/en`·`/en/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01`·`/en/my/tickets`(언어 하나면 문구집만 다르다)를 웹 `pages`에 같은 행으로 더한다. 예산을 넘는 주소(`/en`·`/en/my/tickets`는 한국어 주소처럼 §5.8 예산을 넘을 것이다)는 새 열쇠의 기준선을 잰 값으로 적어야 하는데, 이것이 목표 5 '기준선을 올리지 않는다'에 걸린다고 감독이 보면 소유자에게 묻고, 그 사이에는 '남은 위험'의 해당 줄을 '측정 경로에 넣지 않았다 — 소유자 결정 대기'로 고친다. 이때 `js.spec.mjs`는 `maxRedirects: 0`으로 200을 기대하므로, 측정 요청에 나라 머리가 없어 옮기지 않는다는 전제도 주석으로 남긴다.
+- **RV-03(낮음, 자리 `tools/web-checks/budgets/routes.mjs` `parseRouteSource`, 고칠 쪽 test)**: 경로 원천을 `cached('…')`·`req('…')` 글자 줄로만 읽는데, 언어 주소는 이제 `ROUTES`가 펼침으로 만들어 읽히지 않는다. 그래서 '한 경로도 빠뜨리지 않는다' 표에서 로케일 화면 39개가 말없이 빠졌다(48 → 47은 그 결과다). 지금은 한국어 주소와 같은 행이라 값이 틀리지 않지만, 새 화면을 `LOCALE_PATTERNS`에만 더하는 실수는 이 검사가 못 본다. `LOCALE_PATTERNS`를 읽어 `/[locale]…` 행을 같은 행으로 매기거나, 표 주석에 '로케일 주소는 이 검사 밖'을 적고 `page-headers.test.mjs`의 폴더 대조가 대신 지킨다고 가리킨다.
+- **RV-04(낮음, 자리 `docs/frontend.md` §5.14.2와 `docs/security/asvs/frontend.md` 3.6.1, 고칠 쪽 impl)**: 3.6.1 문장이 '외부 스크립트는 … 둘이고' 뒤에 카카오를 넣어 셋째 외부 스크립트가 생겼는데, '그래서 §5.14 외부 스크립트 결정 표에 적는다'가 가리키는 §5.14.2 표에는 카카오 줄이 없다. 카카오는 SRI를 걸 수 있어 '못 거는 이유' 표의 대상이 아니라면 3.6.1 문장을 '외부 스크립트는 셋이고, 카카오는 SRI를 건다. SRI를 못 거는 둘은 §5.14.2 표에'처럼 고치고, §5.14.2에 '누를 때만 싣는 카카오 SDK는 SRI를 걸어 이 표 밖'이라고 한 줄 둔다. `tools/web-checks/csp/web.spec.mjs`의 출처 대조도 누르기 전 문서만 보므로 카카오는 그 검사 밖이라는 점을 함께 적는다.
+- **RV-05(낮음, 자리 `locale-cookie.test.mjs` `L10N-COOKIE ③`, `kakao.test.mjs` `SHARE-KAKAO ④`, 고칠 쪽 test, 합치기를 막지 않음)**: 두 시험은 원문 글자를 정규식으로 찾아 차례를 본다(구조 단언). 이름을 바꾸거나 줄을 나누면 실패하고, 반대로 `catch` 안에서 아무것도 하지 않는 등 의미가 틀려도 글자 차례만 맞으면 통과한다. 계획 '남은 위험'에 이미 적혀 있으니 지금은 받아들이고, 다음에 이 파일을 고칠 때 `toKakao`의 고르기를 `share.ts`의 순수 함수(키 여부·공유 함수·복사 함수를 받는)로 빼고, 쿠키 글자를 만드는 함수를 `locale-cookie.ts`에 두어 `provider.tsx`가 부르게 하면 둘 다 행동 시험이 된다.
+- **RV-06(낮음, 자리 이 계획 '시험' 절 끝 '자동 시험이 없는 요청', 고칠 쪽 test)**: 시험 담당이 16(메뉴 강조)·24(404 셸 없음)·8(문구)의 단위 시험을 더할지 정하라고 했는데 결정이 기록에 없다. 셋 다 더하지 않았다. 16은 화면 부품 안의 한 줄(`useSearchParams().get('status')`)이라 브라우저 확인으로 남겨도 되고, 8은 소유자 문구라 `SORT_NOTICE.HYBRID.steps`의 두 줄을 단언하는 시험이 싸다. 무엇을 더하고 무엇을 브라우저 확인에 남겼는지 한 줄로 적는다.
+- **RV-07(낮음, 자리 이 계획 '남은 위험' 마지막 줄, 고칠 쪽 계획 기록)**: `NotificationsLive.tsx` 머리 주석은 이미 '[새로운 알림](처음 여는 탭)·[전체]'로 고쳐져 있다. 낡은 위험 줄이므로 지운다.
+
+판정: **고친 뒤 다시 본다**. RV-01(impl·test)과 RV-02(test, 또는 감독·소유자가 남은 위험으로 둔다는 결정)를 닫으면 나머지는 시험을 고정하는 데 막지 않는다. 다시 볼 때는 `L10N ⑪`을 `?lang=ko` 갈래의 꼴 검사를 지운 구현에서 실패하는지 본다.
