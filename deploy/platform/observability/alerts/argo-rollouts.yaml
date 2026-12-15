@@ -1,8 +1,9 @@
-# F-09-11 카나리 분석·그림자 불일치 경보(docs/devops.md §6.2·§6.3, G-18, docs/observability.md §5).
+# F-09-11 카나리 분석·중단·그림자 불일치 경보(docs/devops.md §6.2·§6.3, G-18, docs/observability.md §5).
 # - 분석 실패: Argo Rollouts가 롤아웃을 자동 중단한다. SEV2·RB-23.
+# - 롤아웃 중단: 컨트롤러 카운터 rollout_events_total{reason=~"RolloutAborted.*"}의 5분 증가분. 수동 중단 포함. SEV2·RB-23.
 # - 판정 불가: 카나리가 표본 부족 등으로 멈춰 사람이 resume/abort를 정한다. SEV3.
 # - 그림자 불일치: 승격 전 판단 자료다. SEV3.
-# 실제 클러스터·Argo 분석은 이 동결 트랙에서 실행하지 않는다(미실행).
+# 실제 클러스터·Argo 분석은 이 동결 트랙에서 실행하지 않는다(미실행). 정확한 reason 값(중단 변형)은 T4에서 확인한다.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -50,3 +51,15 @@ spec:
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-23.md#그림자-목표-불일치admission_shadow_diverged
             dashboard_url: https://github.com/peaket/peaket/blob/develop/docs/devops.md#63-admission-ctrl활성-리더-1
             description: '그림자(비리더)가 같은 제어 입력으로 계산한 AIMD 목표가 리더의 aimdTarget과 10분 넘게 다르다. 승격 전에 알고리즘·입력 차이를 확인한다.'
+        - alert: peaket_canary_rollout_aborted
+          expr: increase(rollout_events_total{reason=~"RolloutAborted.*"}[5m]) > 0
+          for: 0m
+          labels:
+            severity: sev2
+            kind: cause
+          annotations:
+            summary: 카나리 롤아웃이 중단됐다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-23.md#rb-23-배포-되돌리기와-동결-중-긴급-변경
+            dashboard_url: https://github.com/peaket/peaket/blob/develop/docs/devops.md#62-카나리-분석
+            game_day: G-18
+            description: 'Argo Rollouts 카운터 rollout_events_total의 RolloutAborted* 사유가 5분 안에 늘었다. 분석 실패인지 수동 중단인지 롤아웃 상태와 이벤트를 확인하고, 자동 중단이면 RB-23대로 안정판으로 되돌린다.'
