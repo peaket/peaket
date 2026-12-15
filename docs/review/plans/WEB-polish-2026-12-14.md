@@ -95,6 +95,9 @@ ADR-0461을 따른다. 고를 것이 남은 자리만 적는다.
 | CSP 변형 | `apps/web/src/_app/security/page-headers.test.mjs`, `packages/config/headers/headers.test.mjs` | 공연 상세 변형 `map`·`kakaoShare`, 정본 글 상자와 값이 같다 |
 | 화면 시험 고침 | `_pages/notifications/model/inbox.test.mjs`, `_pages/shop/ui/live-wiring.test.mjs`, `shared/i18n/integration.test.mjs`, `packages/config/eslint/web-boundaries.test.mjs`, `tools/web-checks/budgets/routes.test.mjs` | 탭 이름('새로운 알림')·'새 알림'과 '읽은 알림' 글자, 굿즈 잇기, 생성 경로의 로케일 화면, 새 층 경계, 경로 원천의 화면 수(48 → 47: 옛 로케일 둘을 빼고 `/help/shuffle`을 더함) |
 | 홈 배너 대비 | `tools/web-checks/csp/theme.spec.mjs`(FE-T35) | 배너 막을 그라데이션으로 바꿔 고르는 자리만 고친다. 흰 글자 단언은 그대로 |
+| `[ASVS v5.0.0-3.7.2] NFR-024 L10N ⑪` | `apps/web/src/shared/i18n/locale-choice.test.mjs`(리뷰 RV-01) | `//host`·`/\host`·제어 문자·`%5c` 경로에 `?lang=ko`·쿠키·나라 갈래를 주어도 다른 출처로 옮기지 않는다 |
+| `FR-003 SORT-HYBRID ①②` | `apps/web/src/_pages/event-detail/model/sort-notice.test.mjs`(새, 리뷰 RV-06) | 공연 상세 하이브리드 문구가 소유자 원문과 같고 옛 문구가 없다 |
+| `NFR-024 L10N-STATIC ①②` | `apps/web/src/shared/i18n/locale-static.test.mjs`(새, 검증에서 찾은 결함) | proxy를 지나는 `public/` 파일은 로케일 404로 고쳐 쓰지 않고, 모르는 언어 꼴(`/fr/shop`)은 계속 404다 |
 
 **자동 시험이 없는 요청**: 3(부드러운 스크롤), 8(하이브리드 문구), 9(모달 정렬), 10(입력칸 초점·누르는 자리), 12(찜 움직임), 14(딤 층), 16(메뉴 강조), 18의 조작(5초·끌기), 19(움직임), 21(툴팁), 22(카드 크기), 24(404 셸 없음), 26(그림 배치). 시험 담당은 이 가운데 단위 시험으로 볼 만한 것(16의 강조 규칙, 24의 셸 없음, 8의 문구)을 더할지 정하고, 나머지는 브라우저 확인에 남긴다.
 
@@ -103,6 +106,8 @@ ADR-0461을 따른다. 고를 것이 남은 자리만 적는다.
 1. `pnpm exec turbo run typecheck` (web·ds·config·partner), `pnpm lint`, `pnpm --filter @peaket/web test`, `pnpm --filter @peaket/ds test`, `pnpm --filter @peaket/config test`, `contracts`·`api-client` `gen:check`·`test`, `node tools/ci/gateway-routes.mjs`, `node apps/web/scripts/l10n-phrases.mjs --check`, `node --test "tools/ci/*.test.mjs"`, 문서 점검(`python tools/doc-check/check_all.py`).
 2. 운영 빌드로 `playwright.budgets.config.mjs --project=js --project=isr --project=seo`(웹 화면), `playwright.csp.config.mjs`, `playwright.reflow.config.mjs`(세 엔진).
 3. 첫 JS가 어느 경로든 한도를 넘으면 예산을 올리지 말고 멈춘다.
+
+**결과(2026-12-15, 감독, `develop` 7ae5f5638 위)**: 타입 검사 14개 작업 통과, `pnpm lint` 통과, 웹 단위 1,571·ds 75·config 223·CI 도구 1,587 통과, `contracts` `gen:check` 같음, 문서 점검 오류 0. 운영 빌드 첫 JS(gzip, kB): `/` 165.2(한도 175.8)·`/en` 165.6·`/events/<id>` 187.9(203.3)·`/en/events/<id>` 188.3·좌석 182.9(200)·결제 171.4(180)·`/my/tickets` 164.2(166)·`/en/my/tickets` 164.6·`/search` 168.8(200)·`/login` 159.8(200). 예산과 기준선은 올리지 않았다. `isr`·`seo` 3개, CSP 세 엔진 106개 통과(처음 배너 대비 3개 실패 → 고르는 자리 고침 뒤 통과). reflow 세 엔진 929 통과·6 실패: 월렛 워커·웹 푸시 6개가 `public/sale-paused.html`의 로케일 404 때문에 워커 설치에 실패했다 → `L10N-STATIC` 재현 뒤 고침, 다시 돌려 그 두 파일 10개 통과(8개는 엔진 한정이라 건너뜀).
 
 ## 되돌리기
 
