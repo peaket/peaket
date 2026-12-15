@@ -213,7 +213,7 @@
       "reps": "O-T40 (a) 3회(공식 r4) + queueReports 계측 뒤 3회 재측정(r6, r5는 하네스 무효로 1회 더)",
       "verdict": "fail",
       "evidence": "docs/perf-ledger/runs/2026-12-11-f059-k10-r4/, docs/perf-ledger/runs/2026-12-11-f059-k10-r6/, docs/perf-ledger/runs/2026-12-11-f059-k10-r5/, .cache/k10/2026-12-11-f08-t2-ot40/, .cache/k10/2026-12-11-f08-t2-ot40-rerun2/, docs/review/measurements/F-05-9-k10.md 2026-12-11 두 절",
-      "notes": "공식 r4(06:40:19~07:17:01): O-T40 (a) 3회 모두 valid:true·invalidReasons:[]·unknownPaths:0, 평소 p95 9,865.8·9,827.6·9,867.1ms, 전환 최대 9,979.6·9,984.9·9,991.9ms, 복구 전 큐 140, 올린 기록 315/340. queueReports 계측 뒤 재측정 r6(10:59:09~11:35:50): (a) 3회 모두 valid:true·invalidReasons:[]·unknownPaths:0, queueReportsCount 61·61·61, pendingUploads 모두 0, 평소 p95 9,830.5·9,882.8·9,847.1ms, 전환 최대 9,988.0·9,991.0·9,989.9ms, 복구 전 큐 140, 올린 기록 316/340. 앞선 재측정 r5(10:19:59~10:56:43)는 r1이 읽은 QR 316건 중 2건을 판정 요청에 세우지 못해 하네스 무효(2/3 유효)였고, 계획 §4.3 4에 따라 r6로 한 번 더 쟀다. 150ms 목표는 세 회 모두 미달이며 ADR-0446 결정 7대로 미달(받아들임)이고 통과로 쓰지 않는다. T1 queueReports 계측 차단은 닫혔다. (b)·(c) 통과. O-T41은 2026-11-27 통과(상대 100.02%)를 문서 인용으로 둔다."
+      "notes": "공식 r4(06:40:19~07:17:01): O-T40 (a) 3회 모두 valid:true·invalidReasons:[]·unknownPaths:0, 평소 p95 9,865.8·9,827.6·9,867.1ms, 전환 최대 9,979.6·9,984.9·9,991.9ms, 복구 전 큐 140, 올린 기록 315/340. queueReports 계측 뒤 재측정 r6(10:59:09~11:35:50): (a) 3회 모두 valid:true·invalidReasons:[]·unknownPaths:0, queueReportsCount 61·61·61, pendingUploads 모두 0, 평소 p95 9,830.5·9,882.8·9,847.1ms, 전환 최대 9,988.0·9,991.0·9,989.9ms, 복구 전 큐 140, 올린 기록 316/340. 앞선 재측정 r5(10:19:59~10:56:43)는 r1이 읽은 QR 316건 중 2건을 판정 요청에 세우지 못해 하네스 무효(2/3 유효)였고, 계획 §4.3 4에 따라 r6로 한 번 더 쟀다. 150ms 목표는 세 회 모두 미달이며 ADR-0446 결정 7대로 미달(받아들임)이고 통과로 쓰지 않는다. T1 queueReports 계측 차단은 닫혔다. (b)·(c) 통과. O-T41은 이 창에서 재지 않았다. 2026-12-16 재대조: 2026-11-27 값은 F-05-10·T1 앞 트리 c07a0e182의 값이라 '제품·도구가 바뀌지 않았으면' 인용 조건을 현재 트리에서 만족하지 않는다. 현재 트리 O-T41 3+3회는 미측정이며(GAT-350-2026-12-16 재대조), 통과로 쓰지 않는다."
     },
     {
       "id": "F-04-8-S4",
@@ -917,7 +917,7 @@
       "item": "F-05-9-T2",
       "kind": "missing-instrumentation",
       "status": "closed",
-      "reason": "R-1013 계측 뒤 O-T40 3회 재측정(r6)에서 회차 JSON에 queueReports·queueReportsCount가 남았고(61·61·61, pendingUploads 모두 0), 요약에 회차별 count가 남았다. 150ms 미달(받아들임) 판정과 unknownPaths 0 규칙은 그대로다. 앞선 r5는 r1 하네스 무효로 r6를 한 번 더 쟀고, r5도 증거로 남긴다.",
+      "reason": "R-1013 계측 뒤 O-T40 3회 재측정(r6)에서 회차 JSON에 queueReports·queueReportsCount가 남았고(61·61·61, pendingUploads 모두 0), 요약에 회차별 count가 남았다. 150ms 미달(받아들임) 판정과 unknownPaths 0 규칙은 그대로다. 앞선 r5는 r1 하네스 무효로 r6를 한 번 더 쟀고, r5도 증거로 남긴다. 이 닫힘은 queueReports 계측에 한정한다. 2026-12-16 재대조: O-T41은 현재 트리에서 3+3회 미측정이고 2026-11-27 값은 F-05-10·T1 앞 트리 값이라 인용 조건을 만족하지 않는다(GAT-350-2026-12-16).",
       "evidence": "docs/perf-ledger/runs/2026-12-11-f059-k10-r6/, docs/perf-ledger/runs/2026-12-11-f059-k10-r5/, tools/web-checks/scanner-k10/k10-measure.spec.mjs, tools/web-checks/scanner-k10/k10-lib.mjs"
     },
     {
