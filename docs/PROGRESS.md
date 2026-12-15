@@ -60,6 +60,7 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-11-15 R-593: **BAT-465 잔여 2차 — Q-T59 예매 제한 쓰기 경로·외부 앵커 경계**. 가지 `wave/lane3-BAT-465-remainder-2`(기준 `origin/develop` `ce9ee2c0`, R-591 merge 뒤). queue-svc `q:rst:{account}`·purchase-svc `s:rst:{account}`에 `st`·`until`·`rid`·`ver`를 Lua 한 번으로 쓰고 판 번호가 클 때만 반영하는 `BookingRestrictions.apply`와 `BookingRestrictionService.SetBookingRestriction` gRPC 수신을 넣었다. ops-svc audit에 S3 Object Lock·OpenTimestamps 앵커 포트·가짜 어댑터·503 `anchor-unavailable`·로컬 앵커 유지를 넣었다. cheap gate: ops 93·core 346·payment 2936·purchase 3858·queue 687·console-host 57·platform 542·contracts 41·api-client 113, typecheck·lint·doc-check·records·trace GAT-300 11·GAT-310 10·contracts `gen:check`·console-host build 통과. ledger BAT-465는 자동 시험 7·ID만 112·빈칸 96(배치 전체). heavy gate: queue test-int 4·purchase test-int 35·ops test-int 3 통과(실제 Valkey 8.1·gRPC, 판 번호 가드·옛 판 무시·`q:rst`/`s:rst`·`until` 제거·503 `anchor-unavailable`·가짜 저장소), 변이 6/6, 4관점 리뷰 높음 0·중간 1 고침(purchase Memory read의 rid·ver 불일치)·중간 4 문서화·후속, 브라우저 SCR-030(명령 3건·SSE·SALE_STOP 승인·감사 검증)과 SCR-048 디자인 보드 판매 중지 3상태 확인(실제 API 연결 없음). 컨테이너 정리. 남은 것: core `RecordSaleReviewResult`·SCR-048 실제 연결·payment `SALE_SUSPENDED`·전 파드 ack 집계·Q-T59 ops 승인 업무/재전송 워커·실제 S3/OTS.
 ## 진행 로그
 
+- 2026-12-15 R-1065: **FIX-web-polish-ci-2026-12-15b — 첫 고침 뒤 남은 CodeQL 경보와 대화상자 시각 기준선을 고친다**(B, CI·웹, NFR-024·FE-T19·INF-010). 자세히는 progress-archive.
 - 2026-12-15 R-1064: **FIX-web-polish-ci-2026-12-15 — 되돌린 팬 웹이 드러낸 CI 실패 여섯 갈래를 고친다**(B, CI·웹, NFR-024·FE-T19·INF-010). 자세히는 progress-archive.
 - 2026-12-15 R-1063: **WEB-polish-2026-12-14 — 소비자 웹 세 언어·지도·공유·움직임·시연 자료**(B, 정방향, NFR-024·FE-T19, ADR-0461). 남은 것은 progress-archive.
 - 2026-12-15 R-1061: **FIX-ch-dedup-loss — 한 대짜리 ClickHouse에서 새 묶음이 조용히 사라지던 것을 고친다**(B, 분석 적재, OPS-200·A-T22). 서비스 넷. 운영의 복제 표는 실험에서 잃지 않았다. 자세히는 progress-archive.
@@ -83,6 +84,4 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-12-15 R-1039: **F-11-2-bot-sample-metrics — 봇 표본 적재 작업자가 지표를 내고 경보가 계속 늘어남을 본다**(B, BOT-080). 남은 것: 실제 배포·MSK 권한·비밀(T4), 출시 뒤 실제 표본 판정, rt-pulse 배포 단위.
 - 2026-12-15 R-1038: **FIX-sentry-lazy-2026-12-14 — 오류 SDK를 첫 화면 묶음에서 떼어 늦게 싣는다**(B, OPS-070). 남은 것: CloudFront·WAF의 `/_t/*`, 실제 Sentry 수신(T4), Lighthouse 미실행.
 - 2026-12-15 R-1037: **FIX-inv-progress-2026-12-14 — 조사 적재 진행이 첫 적재에 머무는 결함을 고친다**(B, LCH-240·LCH-250). 남은 것: 실제 MSK·S3·IAM(T4).
-- 2026-12-15 R-1036: **F-04-10-unknown-fields — 조사 요청의 정해 두지 않은 칸을 세기만 한다**(B, LCH-240). 남은 것: 실제 MSK·S3·IAM과 1,000만 행 측정(T4).
-- 2026-12-15 R-1035: **FIX-test-clock-2026-12-14 — 날짜가 지나면 깨질 통합 시험을 실제 시각 기준으로 바꾼다**(시험만, INF-010). 남은 것: 없다.
 
