@@ -60,6 +60,7 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-11-15 R-593: **BAT-465 잔여 2차 — Q-T59 예매 제한 쓰기 경로·외부 앵커 경계**. 가지 `wave/lane3-BAT-465-remainder-2`(기준 `origin/develop` `ce9ee2c0`, R-591 merge 뒤). queue-svc `q:rst:{account}`·purchase-svc `s:rst:{account}`에 `st`·`until`·`rid`·`ver`를 Lua 한 번으로 쓰고 판 번호가 클 때만 반영하는 `BookingRestrictions.apply`와 `BookingRestrictionService.SetBookingRestriction` gRPC 수신을 넣었다. ops-svc audit에 S3 Object Lock·OpenTimestamps 앵커 포트·가짜 어댑터·503 `anchor-unavailable`·로컬 앵커 유지를 넣었다. cheap gate: ops 93·core 346·payment 2936·purchase 3858·queue 687·console-host 57·platform 542·contracts 41·api-client 113, typecheck·lint·doc-check·records·trace GAT-300 11·GAT-310 10·contracts `gen:check`·console-host build 통과. ledger BAT-465는 자동 시험 7·ID만 112·빈칸 96(배치 전체). heavy gate: queue test-int 4·purchase test-int 35·ops test-int 3 통과(실제 Valkey 8.1·gRPC, 판 번호 가드·옛 판 무시·`q:rst`/`s:rst`·`until` 제거·503 `anchor-unavailable`·가짜 저장소), 변이 6/6, 4관점 리뷰 높음 0·중간 1 고침(purchase Memory read의 rid·ver 불일치)·중간 4 문서화·후속, 브라우저 SCR-030(명령 3건·SSE·SALE_STOP 승인·감사 검증)과 SCR-048 디자인 보드 판매 중지 3상태 확인(실제 API 연결 없음). 컨테이너 정리. 남은 것: core `RecordSaleReviewResult`·SCR-048 실제 연결·payment `SALE_SUSPENDED`·전 파드 ack 집계·Q-T59 ops 승인 업무/재전송 워커·실제 S3/OTS.
 ## 진행 로그
 
+- 2026-12-16 R-1077: **INTEGRATE-2026-12-16-ci — develop CI 실패(색인·앱 역할 통합 시험·kind 신호·메일 대역)를 고친다**(B, CI·시험, INF-010·F-09-2·GAT-290). core 단위 1681·migration-check 39/39·f089-tools 23/23 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1076: **F-09-11-canary-abort-2026-12-16 — 카나리 롤아웃 중단 경보와 정본 지표 이름을 맞춘다**(B, F-09-11·OPS-440·D-T6·D-T7). argo-rollouts 시험 5/5·alert-check 13/13 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1075: **FIX-partner-result-cleanup-2026-12-16 — 판매자 검토 뒤 다시 읽기 실패와 파트너 전환 알림을 고친다**(B, F-07-9·LCH-170·FE-T31). console-host 806개 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1074: **FIX-sentry-route-list-2026-12-16 — 오류 수집 경로 틀 목록을 실제 화면 경로에 맞춘다**(B, F-01-12·OPS-070). web telemetry 시험 15개 통과. 자세한 것은 progress-archive.
@@ -83,5 +84,4 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-12-15 R-1051: **FIX-payout-cancel-race-2026-12-14 — 지급 실행과 회차 취소가 겹쳐도 두 번 지급하지 않는다**(A, F-07-6·F-07-7·F-07-8). 남은 것: 토스·포트원을 켜기 전 조건(토스 넷, 포트원 둘)과 낮음 셋은 `docs/lanes/lane5-cleanup.md`, 배포 동안 지급 승인 멈춤, 실제 결제사(T4).
 - 2026-12-15 R-1050: **통합 가지 integrate/2026-12-15 — 끝난 묶음 열다섯을 develop 위에 모으고 기록한다**(감독 지시, INF-010). 남은 것: FIX-payout-cancel-race와 뒤로 미룬 묶음 넷, 푸시 뒤 첫 CI.
 - 2026-12-15 R-1049: **FIX-maintenance-tasks-2026-12-14 — 정비 일이 실제 정비 역할로 실패 없이 돈다**(B, BAS-060). 남은 것: 운영 Secret `identity-svc-relay-secrets`에 DB 주소 키 넣기(배포, T4).
-- 2026-12-15 R-1048: **FIX-migrate-rollback-2026-12-14 — 앱만 되돌려도 옛 이미지의 마이그레이션 잡이 성공한다**(B, BAS-060). 남은 것: v1.0.0까지의 이미지는 여전히 실패한다(RB-23), 실제 배포(T4).
 

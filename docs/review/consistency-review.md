@@ -1116,6 +1116,7 @@
 | R-1074 | 오류 수집 경로 틀 목록이 실제 화면 경로와 달라 일부 화면 오류가 (unknown)으로 모였다 | FIX-sentry-route-list-2026-12-16 | F-01-12·OPS-070 | 통과 |
 | R-1075 | 판매자 검토 뒤 다시 읽기 실패 시 검토 중 요청이 남고 파트너 전환 뒤 앞 파트너 알림이 남았다 | FIX-partner-result-cleanup-2026-12-16 | F-07-9·LCH-170·FE-T31 | 통과 |
 | R-1076 | 정본 카나리 중단 경보가 Argo Rollouts 컨트롤러가 내지 않는 rollout_aborted_total을 보고 있었다 | F-09-11-canary-abort-2026-12-16 | F-09-11·OPS-440·D-T6·D-T7 | 통과 |
+| R-1077 | develop CI 49605891063에서 0084 색인 Squawk·앱 역할 통합 시험(기대·hook·PENDING)·kind 신호·메일 파일 대역 환경이 실패했다 | INTEGRATE-2026-12-16-ci | INF-010·F-09-2·GAT-290 | 통과 |
 
 ## 4. 숫자 일치표
 
