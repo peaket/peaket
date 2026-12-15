@@ -111,7 +111,16 @@
 
 ## 리뷰
 
-- 시험 리뷰 커밋에서 시험을 다시 돌려 본 결과를 이 절에 적는다.
+### 시험 리뷰
+
+- **리뷰 담당**: review 세션 `f08soak-20261216-review`(deepseek-v4.1-flash), 2026-12-16 02:19~02:21 KST. 대상: 계획 `d707c4cff`·시험 `825cb6590`. 정본은 `docs/verification.md` §3.6·V-T10, `docs/architecture.md` §7 NFR-027, 계획 `docs/review/plans/F-08-t1-2026-12-11.md` §3.1 ④ 동작 3·6, `docs/lanes/lane6-cleanup.md`의 F-08-t1 IR-03·IR-04다.
+- **변경 범위**: 시험 커밋 `825cb6590`은 새 시험 파일 `loadtest/test/f085-soak-summary.test.mjs`(+388)와 이 계획 파일(+9/−2)만 바꿨다. 다른 시험 파일·`loadtest/runner/soak.mjs`·`args.mjs`·`v1-soak.js`·제품 코드는 바뀌지 않았다.
+- **다시 돌린 결과(2026-12-16 02:18~02:19 KST, 뿌리)**:
+  - `node --test --test-reporter=tap loadtest/test/f085-soak-summary.test.mjs` → **5개 중 0 통과, 5 실패**. `F08SS ①`은 `soakSummaryOf` 없음, `F08SS ②`는 원문 `summary`에서 `dropped`·`setupFailed`를 못 읽어 통과해야 할 입력이 `ok:false`로 막힘(IR-03 재현), `F08SS ③`은 `run.summary`를 읽지 않아 0건 까닭이 나오지 않음, `F08SS ④`는 명령 입구가 없어 표준 출력이 비어 `JSON.parse` 실패, `F08SS ⑤`는 `parseSoakCommandArgs` 바로 위 JSDoc 없음(IR-04 재현)이다. 까닭이 "기능 없음"에 맞고 기존 시험 오류가 아니다.
+  - `node --test --test-reporter=tap loadtest/test/f085-soak.test.mjs loadtest/test/f085-soak-t1.test.mjs` → **19/19 통과**. 새 시험이 기존 계약을 깨지 않는다.
+- **계획 대조**: `F08SS ①`~`⑤`가 계획 §5의 다섯 ID와 맞고, 각 시험이 IR-03의 두 위험(원문 넣으면 늘 막힘, `mainRequests` 빠뜨리면 0건 규칙이 옛 산출물로 통과)과 IR-04를 직접 겨눈다. `F08SS ①`은 metrics 우선·맨 위 칸 대체·없는 값 `null`·0 보존을, `F08SS ②`는 맨 위 `mainRequests` 있음/없음·metrics 0건·stale 맨 위 값·`dropped`·`setup_failed`·WS 연결을, `F08SS ③`은 `run.summary`의 `dropped`·`limit_hit`·`mainRequests`·옛 산출물 예외·WS 예외·맨 위 유한수 우선을, `F08SS ④`는 실제 자식 프로세스로 `preflight`·`judge`·끝 코드·`UsageError` 2를 본다. `F08SS ⑤`는 `args.mjs` 원문에서 함수·상수 주석 위치를 본다.
+- **안티패턴 없음**: `skip`·`only`·`todo`·재시도·고정 대기(`setTimeout`·`waitForTimeout`)가 없다. 명령 시험은 `spawnSync`로 끝까지 기다리고 임시 폴더를 `finally`에서 지운다. 브라우저·Docker·kind·k6·외부 망을 쓰지 않는다. 시험 값(6시간·예열 30분·예산 100·표본 11·331)은 코드 상수에서 가져오지 않고 시험 파일에 적었다.
+- **판정**: **시험 고정 가능(차단 지적 없음)**. 구현 담당은 `loadtest/test/f085-soak-summary.test.mjs`를 고치지 않고, 계획 §3·§4대로 `soak.mjs`의 `soakSummaryOf`·`preflightOf`·`judgeNFR027`·`main`과 `args.mjs`의 JSDoc 위치를 구현해 다섯 시험을 초록불로 만든다.
 
 ## 시험 결과
 
@@ -122,4 +131,5 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | f08soak-20261216-plan | deepseek-v4.1-flash | 2026-12-16T02:15+09:00 | 2026-12-16T02:18+09:00 |
-| test | f08soak-20261216-test | deepseek-v4.1-flash | 2026-12-16T02:18+09:00 | 2026-12-16T02:24+09:00 |
+| test | f08soak-20261216-test | deepseek-v4.1-flash | 2026-12-16T02:18+09:00 | 2026-12-16T02:19+09:00 |
+| review | f08soak-20261216-review | deepseek-v4.1-flash | 2026-12-16T02:19+09:00 | 2026-12-16T02:21+09:00 |
