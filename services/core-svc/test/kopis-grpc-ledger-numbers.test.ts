@@ -6,11 +6,11 @@ const E1 = '0193a5f0-0000-7000-8000-0000000000e1';
 const paymentRow = (over: Record<string, unknown> = {}) => ({ event_id: E1, approved_count: '1', approved_amount: '100', refunded_count: '0', refunded_amount: '0', ...over });
 const ticketRow = (over: Record<string, unknown> = {}) => ({ event_id: E1, sold_count: '1', refunded_count: '0', ...over });
 
-const clientsOf = (paymentEvents: unknown[], ticketEvents: unknown[]): ReconciledLedgerClients => ({
-  payment: { getReconciledLedgerDay: async () => ({ reconciled: true, events: paymentEvents }), close: () => undefined },
-  purchase: { getDailyTicketCounts: async () => ({ events: ticketEvents }), close: () => undefined },
+const clientsOf = (paymentEvents: readonly unknown[], ticketEvents: readonly unknown[]): ReconciledLedgerClients => ({
+  payment: { getReconciledLedgerDay: async () => ({ reconciled: true, events: [...paymentEvents] }), close: () => undefined },
+  purchase: { getDailyTicketCounts: async () => ({ events: [...ticketEvents] }), close: () => undefined },
 });
-const dayOf = async (paymentEvents: unknown[], ticketEvents: unknown[]) => {
+const dayOf = async (paymentEvents: readonly unknown[], ticketEvents: readonly unknown[]) => {
   const warns: object[] = [];
   const ledger = new GrpcReconciledLedger({
     paymentAddress: 'payment-svc:50051',
