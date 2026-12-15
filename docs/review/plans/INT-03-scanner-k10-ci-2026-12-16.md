@@ -82,7 +82,16 @@
 
 ## 리뷰
 
-아직 시험 리뷰 담당이 리뷰 커밋에서 적는다.
+### 시험 리뷰
+
+- **판정: 시험 고정.** 시험 커밋 `4b26b3cfd`의 `tools/ci/web-checks-ci.test.mjs`와 계획 파일을 `tools/web-checks/package.json`, `.github/workflows/ci-web.yml`, `playwright.scanner-t1.config.mjs`, `docs/devops.md` §3.1 ci-web.yml 행, `tools/ci/brief.test.mjs`·`tools/ci/web-test-split.test.mjs`와 대조했다. 시험 파일은 고치지 않는다.
+- **단언 확인**:
+  - `INT-03 ①`은 `test` 스크립트가 `node --test`로 시작하는지와 인자 토큰에 `scanner-k10/*.test.mjs`가 있는지 본다. 따옴표 유무를 가리지 않고, `scanner-k10`에 `*.test.mjs` 파일이 하나 이상 있는지 확인해 빈 디렉터리 거짓 통과를 막는다.
+  - `INT-03 ②`는 `ci-web.yml`을 YAML로 해석해 `tools/web-checks`에서 `pnpm test`와 `pnpm run scanner-t1`을 함께 도는 잡을 찾는다. 판을 고정한 Playwright 컨테이너인지, `pnpm install --frozen-lockfile`이 두 단계보다 앞인지, 두 단계에 `if:`·`continue-on-error`가 없는지, `scanner-t1` 단계에 `HOME: /root`가 있는지, 그 잡이 `scanner-t1` 전에 `seed-css/build.mjs scanner`나 `--filter @peaket/scanner` 빌드를 하지 않는지 본다. 계획의 '새 잡 없이 `visual` 잡의 기존 경로 재사용, 제품 빌드 없음'과 맞다.
+  - `INT-03 ③`은 설정을 `@playwright/test` 대역으로 불러 `testMatch`가 `scanner-k10/queue-reports.spec.mjs`만 고르고 `webServer`가 없음을 본다. `scanner-t1` 스크립트가 그 설정을 가리키고 시험 파일이 있는지도 확인한다. 이미 있던 동작이라 구현 전에도 통과하며, 앞으로 제품 서버·측정 실행이 섞이는 것을 막는 지킴 시험이다.
+  - 구현 전 실행 결과는 `## 실패 확인`에 적힌 대로 ①·② 실패, ③ 통과다. 0개 통과로 지나가는 시험이 없고, 노드 시험 수·파일 위치를 실제 저장소에서 읽는다.
+- **안티패턴 없음**: 건너뛰기·`only`·고정 대기·업무 로직 모킹이 없다. 브라우저·Docker 없이 돌고, ③의 설정 로딩은 설정 객체만 읽는 대역이며 제품 동작을 바꾸지 않는다.
+- **남은 위험**: `visual` 잡 안에서 `pnpm test` 다음, `pnpm run visual` 앞에 `scanner-t1`을 두는 순서가 구현에서 지켜져야 한다. 시각 회귀보다 뒤에 두면 시각 회귀 실패가 scanner-t1 결과를 가린다. 구현 커밋에서 단계 차례를 확인한다. `brief.test.mjs`는 ci-web.yml 잡 이름 목록을 보므로 새 잡을 만들지 않는 구현이어야 통과한다.
 
 ## 담당 표
 
@@ -90,3 +99,4 @@
 | --- | --- | --- | --- | --- |
 | plan | int03-scanner-k10-20261216-plan | deepseek-v4.1-flash | 2026-12-16T04:27:42+09:00 | 2026-12-16T04:31:00+09:00 |
 | test | int03-scanner-k10-20261216-test | deepseek-v4.1-flash | 2026-12-16T04:31:00+09:00 | 2026-12-16T04:31:52+09:00 |
+| review | int03-scanner-k10-20261216-review | deepseek-v4.1-flash | 2026-12-16T04:32:00+09:00 | 2026-12-16T04:34:00+09:00 |
