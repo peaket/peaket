@@ -2062,12 +2062,12 @@ export class Settlements {
 
   /**
    * 실행의 끝 쓰기. 실행을 시작할 때 읽은 묶음을 통째로 저장하면 그 사이에 적힌 일괄 지급 ID가 지워져 콘솔에서 한 번 더 지급할 수 있다.
-   * 그래서 상태와 시각만 조건부로 바꾸고 다시 읽은 묶음을 준다. 그 사이에 끝난(COMPLETED) 묶음은 되돌리지 않는다(ADR-0452 결정 11).
+   * 그래서 상태와 시각만 조건부로 바꾸고 다시 읽은 묶음을 준다. 그 사이에 끝난(COMPLETED·PARTIAL_FAILED) 묶음은 되돌리지 않는다(ADR-0452 결정 11).
    */
   async #finishSubmit(batchId: string, status: 'SUBMITTED' | 'COMPLETED', now: Date): Promise<PayoutBatchRecord> {
-    const out = await this.d.store.writePayoutChanges({ batch: { batchId, expectStatus: ['APPROVED', 'SUBMITTED', 'PARTIAL_FAILED'], set: { status, nextSubmitAt: null, updatedAt: now } } });
+    const out = await this.d.store.writePayoutChanges({ batch: { batchId, expectStatus: ['APPROVED', 'SUBMITTED'], set: { status, nextSubmitAt: null, updatedAt: now } } });
     const current = await this.d.store.findPayoutBatch(batchId);
-    if (!current || (!out.ok && current.status !== 'COMPLETED')) throw stateConflict();
+    if (!current || (!out.ok && current.status !== 'COMPLETED' && current.status !== 'PARTIAL_FAILED')) throw stateConflict();
     return current;
   }
 

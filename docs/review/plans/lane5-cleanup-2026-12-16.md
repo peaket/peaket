@@ -94,6 +94,34 @@
 - **다시 보기(2026-12-16)**: 시험 커밋 뒤 `@peaket/core-svc` typecheck가 `kopis-grpc-ledger-numbers.test.ts`의 `as const` 읽기 전용 튜플을 `unknown[]`에 넘기는 TS4104를 찾았다. 시험 커밋 `107cc311c`가 인자를 `readonly unknown[]`로 받고 펼쳐 넘기게 고쳤고, core typecheck가 통과한다. 고친 곳은 그 함수 시그니처뿐이며 단언 내용은 그대로다.
 - **판정**: **시험 고정.** 고칠 지적이 없다. 구현 담당은 시험 파일을 건드리지 않고 계획의 고칠 방향대로 구현한다.
 
+## 구현
+
+- **TR-12**: `services/core-svc/src/maintenance-tasks.ts`의 `kopis-report-unwired` 경고에 `missing` 칸을 더해 `PEAKET_KOPIS_URL`·`PEAKET_PAYMENT_GRPC_ADDR`·`PEAKET_PURCHASE_GRPC_ADDR` 가운데 빠진 이름 목록을 싣는다.
+- **IR-01(payment)**: `services/payment-svc/src/modules/settlement/application/settlements.ts` `#finishSubmit`의 기대 상태에서 `PARTIAL_FAILED`를 빼고, 0행일 때 다시 읽은 묶음이 `COMPLETED` 또는 `PARTIAL_FAILED`면 그대로 돌려준다.
+- **IR-02**: `services/ops-svc/src/modules/payouts/adapters/db/schema.ts` 두 줄 머리말을 `F-06-3-s2b2 판 A` 기준으로 고쳤다.
+- **IR-03**: `docs/runbooks/RB-24.md` 지급 승인 옛 표 삭제 절에 0069 `approval_request_payout_batch_check` 검증 `23514` 때 찾을 `PAYOUT_BATCH` 행과 두 사람 확인·재실행 한 줄을 더했다.
+- **IR-04(ops)**: `services/ops-svc/src/modules/payouts/application/payout-approvals.ts` `recordPortoneExecution` 감사 payload의 `bulkPayoutId`에 `(batch.portoneBulkPayoutId ?? bulkPayoutId).trim()`을 쓴다.
+- **IR-05(http-ops-alerts)**: `services/payment-svc/src/modules/settlement/adapters/http-ops-alerts.ts` 머리말 `source` 설명에 `{묶음 ID}:{일괄 지급 ID}`를 더했다.
+- **IR-05(255행)**: `services/payment-svc/src/modules/settlement/adapters/memory-settlement-store.ts`와 `adapters/db/drizzle-settlement-store.ts`의 `listPayoutOverlaps`가 알리지 않은 겹침을 먼저 정렬한다. 메모리 저장소는 단위 시험으로 확인했고 Drizzle 질의는 실제 PostgreSQL에서 돌리지 않았다.
+- **RV0715-15·16·17, TR-13·14·15**은 계획 커밋(정본·계획 문서 수정)과 시험 커밋(보강 시험)만으로 처리했고 제품 코드는 바꾸지 않았다.
+- **건너뜀**: 253행 IR-03(포트원 '보내는 중' 닫기와 다시 실행의 경합)은 포트원을 켜기 전 조건(DS-05)과 잠금 순서 설계·실제 DB 통합 확인이 필요해 하지 않았다. 241~249행의 DS-04·DS-05 조건도 로컬 고침이 아니라 켜기 전 조건이라 건드리지 않았다.
+
+## 검증
+
+구현 담당(2026-12-16), 작업 트리에서 실행했다. Docker·kind·실제 결제사·실제 PostgreSQL은 쓰지 않았다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `corepack pnpm --filter @peaket/core-svc exec vitest run test/kopis-assembly.test.ts test/kopis-grpc-ledger.test.ts test/kopis-grpc-ledger-numbers.test.ts` | 3파일 18건 통과 |
+| `corepack pnpm --filter @peaket/ops-svc exec vitest run test/payout-portone-record-refused.test.ts` | 3건 통과 |
+| `corepack pnpm --filter @peaket/payment-svc exec vitest run test/settlement-portone-record.test.ts test/settlement-receivable-actions.test.ts test/reconciled-ledger-day.test.ts test/reconciled-ledger-numbers.test.ts test/settlement-portone-execute.test.ts test/settlement-toss-execute.test.ts test/settlement-recalculation.test.ts test/settlement-payout-failure.test.ts test/settlement-payout-overlap.test.ts` | 9파일 154건 통과 |
+| `corepack pnpm --filter @peaket/purchase-svc exec vitest run test/ticket-stats.test.ts test/ticket-stats-numbers.test.ts` | 2파일 14건 통과 |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/core-svc --filter=@peaket/ops-svc --filter=@peaket/payment-svc --filter=@peaket/purchase-svc` | 18작업 통과 |
+| `corepack pnpm lint` | 종료 코드 0 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 23(기존) |
+
+- Drizzle `listPayoutOverlaps`의 `orderBy` SQL은 정적으로만 검토했고 실제 PostgreSQL에서 확인하지 않았다. 253행 IR-03 경합은 포트원 켜기 전 조건과 함께 남긴다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |

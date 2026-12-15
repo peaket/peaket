@@ -151,7 +151,8 @@ export function coreMaintenanceTasks(
       }),
     );
   } else {
-    logger.warn({ kind: 'kopis-report-unwired' }, '대사가 끝난 원장 읽기 연결이 없어 공연예술통합전산망 1일 전송 일(kopis-report)을 등록하지 않는다');
+    const missing = ['PEAKET_KOPIS_URL', 'PEAKET_PAYMENT_GRPC_ADDR', 'PEAKET_PURCHASE_GRPC_ADDR'].filter((k) => !env[k]);
+    logger.warn({ kind: 'kopis-report-unwired', missing }, '대사가 끝난 원장 읽기 연결이 없어 공연예술통합전산망 1일 전송 일(kopis-report)을 등록하지 않는다');
   }
   return { tasks, copy, metrics };
 }

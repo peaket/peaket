@@ -613,15 +613,16 @@ export class MemorySettlementStore implements SettlementStore {
     return [...this.payouts.values()].filter((p) => p.statementId === statementId).sort((a, b) => a.seq - b.seq);
   }
   async listPayoutOverlaps(since: Date, limit: number): Promise<PayoutOverlap[]> {
+    const notified = (payoutId: string) => this.caseRequests.has(`payout-overlap:${payoutId}`);
     return [...this.payouts.values()]
       .filter((p) => isLivePayout(p) && p.createdAt.getTime() >= since.getTime())
-      .filter((p) => p.status === 'REQUESTED' || !this.caseRequests.has(`payout-overlap:${p.payoutId}`))
+      .filter((p) => p.status === 'REQUESTED' || !notified(p.payoutId))
       .flatMap((p) => {
         const s = this.statements.get(p.statementId);
         const pulled = s !== undefined && ((PULLED_STATEMENT_STATUSES as readonly string[]).includes(s.status) || s.payoutBatchId !== p.batchId);
         return pulled ? [{ payout: p, pg: s.pg, pgStore: s.pgStore }] : [];
       })
-      .sort((a, b) => a.payout.createdAt.getTime() - b.payout.createdAt.getTime() || a.payout.payoutId.localeCompare(b.payout.payoutId))
+      .sort((a, b) => Number(notified(a.payout.payoutId)) - Number(notified(b.payout.payoutId)) || a.payout.createdAt.getTime() - b.payout.createdAt.getTime() || a.payout.payoutId.localeCompare(b.payout.payoutId))
       .slice(0, limit);
   }
   async listUnansweredPortonePayouts(createdBefore: Date, limit: number) {

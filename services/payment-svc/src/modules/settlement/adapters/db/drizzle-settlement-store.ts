@@ -1212,7 +1212,8 @@ export class DrizzleSettlementStore implements SettlementStore {
           or(eq(payout.status, 'REQUESTED'), sql`not exists (select 1 from settlement_case_request c where c.event_key = 'payout-overlap:' || ${payout.id}::text)`),
         ),
       )
-      .orderBy(payout.createdAt, payout.id)
+      // 알리지 않은 겹침을 먼저 준다(REQUESTED라 다시 나오는 이미 알린 행이 새 겹침을 밀어내지 않게)
+      .orderBy(sql`exists (select 1 from settlement_case_request c where c.event_key = 'payout-overlap:' || ${payout.id}::text)`, payout.createdAt, payout.id)
       .limit(limit);
     return rows.map((r) => ({ payout: payoutRecord(r.p), pg: r.pg as Pg, pgStore: r.pgStore as PgStore }));
   }

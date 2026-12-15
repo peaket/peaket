@@ -216,9 +216,10 @@ export class PayoutApprovals {
   async recordPortoneExecution(batchId: string, bulkPayoutId: string, actor: string): Promise<PayoutBatchView> {
     const batch = await this.d.payments.recordPortoneExecution(batchId, bulkPayoutId);
     // 수기 포트원 일괄 지급 실행은 돈이 나간 기록이다. 실행 배치·금액·행위자·근거를 감사에 남긴다(settlement §5.4)
+    const id = (batch.portoneBulkPayoutId ?? bulkPayoutId).trim();
     await this.#audit('PAYOUT_PORTONE_EXECUTION', batch.batchId, actor, {
       batchId: batch.batchId,
-      bulkPayoutId,
+      bulkPayoutId: id,
       pg: 'PORTONE',
       status: batch.status,
       amount: batch.totalAmount,
