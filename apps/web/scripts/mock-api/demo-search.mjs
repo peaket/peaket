@@ -190,7 +190,8 @@ export function createDemoSearch(model) {
     const filtered = (list) => list.filter((x) => inScope(x.p, f, now));
     const hit = normalized === '' ? { converted: null, found: filtered(everything) } : firstHit(stagesOf(f.q, f.noConvert), (query) => filtered(matchAll(query)));
     const sort = f.sort ?? (normalized === '' ? 'OPEN_SOON' : 'RELEVANCE');
-    const sorted = [...hit.found].sort(ORDER[sort](now));
+    const compare = sort === 'POPULAR' ? ORDER.POPULAR(now) : sort === 'OPEN_SOON' ? ORDER.OPEN_SOON(now) : ORDER.RELEVANCE(now);
+    const sorted = [...hit.found].sort(compare);
     const page = Math.max(1, Number(f.page) || 1);
     const none = sorted.length === 0;
     const filtersOn = Boolean(f.genre || f.status || f.placeId || f.artistId || f.dateFrom || f.dateTo);

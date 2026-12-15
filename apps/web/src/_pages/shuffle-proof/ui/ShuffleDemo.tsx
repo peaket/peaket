@@ -20,7 +20,16 @@ async function draw(round: number): Promise<string[]> {
   return order.map((h) => tokens.find((t) => t.hash === h)!.name);
 }
 
-const newRound = () => 10_000_000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 90_000_000);
+// 고른 분포를 위해 거절 표본 추출을 쓴다. 2**32를 90_000_000으로 나눈 몫(BLOCK=47)만큼
+// 각 값이 같은 횟수로 나오도록 묶고, 범위를 넘는 끝부분(RANGE * BLOCK 이상)은 버리고 다시 뽑는다.
+const newRound = () => {
+  const RANGE = 90_000_000;
+  const BLOCK = Math.floor(2 ** 32 / RANGE);
+  for (;;) {
+    const v = crypto.getRandomValues(new Uint32Array(1))[0]!;
+    if (v < RANGE * BLOCK) return 10_000_000 + Math.floor(v / BLOCK);
+  }
+};
 
 export function ShuffleDemo() {
   const [round, setRound] = useState(31_415_926);

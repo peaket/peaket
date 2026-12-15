@@ -52,7 +52,7 @@ export function LocaleLinks({ hrefs, locale }: { hrefs: WebFooterHrefs["locales"
 }
 
 export function WebFooter({ hrefs, businessInfo, locale = "ko", renderLink }: WebFooterProps) {
-  const link = (href: string, children: ReactNode) => renderLinkOrAnchor(renderLink, { href, children });
+  const link = (href: string, children: ReactNode, className?: string) => renderLinkOrAnchor(renderLink, { href, children, className });
   return (
     <footer className="wf md:px-6 md:pt-8 lg:px-0 lg:pt-10 lg:pb-12">
       <div className="mx-auto grid w-full max-w-[1280px] gap-3.5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-10 lg:px-8">
@@ -69,7 +69,7 @@ export function WebFooter({ hrefs, businessInfo, locale = "ko", renderLink }: We
               "PEAKET(피켓) · 대표 [대표자] · 사업자등록번호 [000-00-00000] · 통신판매업 신고 [제0000-서울○○-0000호] · 주소 [사업장 주소] · 고객센터 [0000-0000]"}
           </p>
           <p>
-            구매안전서비스: 굿즈 택배 주문은 토스페이먼츠 결제대금예치를 이용할 수 있습니다 {link(hrefs.escrowCheck, "서비스 가입 사실 확인 ›")}
+            구매안전서비스: 굿즈 택배 주문은 토스페이먼츠 결제대금예치를 이용할 수 있습니다 {link(hrefs.escrowCheck, "서비스 가입 사실 확인 ›", "whitespace-nowrap")}
           </p>
         </div>
         <div className="col gap-3.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 lg:flex-col lg:items-start lg:justify-start lg:gap-4">
