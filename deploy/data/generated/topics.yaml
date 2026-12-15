@@ -34,3 +34,17 @@ topics:
     retentionMs: 604800000
     segmentMs: 86400000
     cleanupPolicy: compact
+  - name: control.settings
+    cluster: trade-control
+    partitions: 3
+    replicationFactor: 3
+    retentionMs: 604800000
+    segmentMs: 86400000
+    cleanupPolicy: compact
+  - name: control.sessions-terminated
+    cluster: trade-control
+    partitions: 3
+    replicationFactor: 3
+    retentionMs: 604800000
+    segmentMs: 86400000
+    cleanupPolicy: delete

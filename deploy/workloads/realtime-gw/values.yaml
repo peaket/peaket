@@ -26,6 +26,12 @@ service:
     PEAKET_WEB_ORIGIN: https://www.peaket.example
     PEAKET_ADMISSION_ISSUER: https://queue.peaket.example
     PEAKET_SEATMAP_DIR: /etc/peaket/seatmaps
+    # 제어 설정 토픽(control.settings) 소비 환경 값(INF-020-kafka-2026-12-16).
+    # 부트스트랩 주소는 환경 값(deploy/envs/<환경>/realtime-gw.yaml)이 거래·제어 MSK 주소로 덮는다. 자리 표시자 그대로면 시작 검사에서 멈춘다.
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-realtime-gw"
+    AWS_REGION: ap-northeast-2
   volumes:
     - name: seatmaps
       configMap:

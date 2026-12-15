@@ -19,6 +19,10 @@ env:
 
 service:
   replicas: 1
+  env:
+    # 로컬 데모는 평문 로컬 Kafka로 control.settings를 읽는다(INF-020-kafka-2026-12-16). 워크로드 기본 값의 자리 표시자를 덮는다
+    PEAKET_KAFKA_BROKERS: peaket-kafka-bootstrap.kafka.svc.cluster.local:9092
+    PEAKET_KAFKA_AUTH: plaintext
   volumes:
     - { name: trust-rules, configMap: { name: demo-trust-rules } }
   volumeMounts:

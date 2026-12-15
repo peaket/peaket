@@ -197,7 +197,7 @@ resource "aws_iam_role" "trust_svc_pod_identity" {
 }
 
 resource "aws_iam_role" "trust_svc_msk" {
-  name = "peaket-trust-svc-msk"
+  name = "peaket-msk-trust-svc"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -209,19 +209,35 @@ resource "aws_iam_role" "trust_svc_msk" {
 }
 
 resource "aws_iam_policy" "trust_svc_msk" {
-  name = "peaket-trust-svc-msk-policy"
+  name = "peaket-msk-trust-svc-policy"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
         Effect   = "Allow"
-        Action   = ["kafka-cluster:WriteData", "kafka-cluster:DescribeTopic", "kafka-cluster:Connect"]
-        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.verdicts"]
+        Action   = ["kafka-cluster:ReadData", "kafka-cluster:DescribeTopic", "kafka-cluster:Connect", "kafka-cluster:DescribeGroup"]
+        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings"]
       },
       {
         Effect   = "Allow"
-        Action   = ["kafka-cluster:ReadData", "kafka-cluster:DescribeGroup", "kafka-cluster:Connect", "kafka-cluster:AlterGroup"]
-        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/trust-svc"]
+        Action   = ["kafka-cluster:ReadData", "kafka-cluster:DescribeGroup", "kafka-cluster:Connect"]
+        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/trust-svc-<pod>.control.settings"]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently", "kafka-cluster:DescribeTopic", "kafka-cluster:Connect"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.behavior",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.trust-verdicts",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:ReadData", "kafka-cluster:DescribeTopic", "kafka-cluster:Connect", "kafka-cluster:DescribeGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.trust-candidates",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.trust-svc.reassess.<env>",
+        ]
       },
     ]
   })
@@ -240,7 +256,7 @@ resource "aws_iam_role" "payment_svc_pod_identity" {
 }
 
 resource "aws_iam_role" "payment_svc_msk" {
-  name = "peaket-payment-svc-msk"
+  name = "peaket-msk-payment-svc"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -252,19 +268,25 @@ resource "aws_iam_role" "payment_svc_msk" {
 }
 
 resource "aws_iam_policy" "payment_svc_msk" {
-  name = "peaket-payment-svc-msk-policy"
+  name = "peaket-msk-payment-svc-policy"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
-        Effect   = "Allow"
-        Action   = ["kafka-cluster:ReadData", "kafka-cluster:DescribeTopic", "kafka-cluster:Connect"]
-        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.orders"]
+        Effect = "Allow"
+        Action = ["kafka-cluster:ReadData", "kafka-cluster:DescribeTopic", "kafka-cluster:Connect", "kafka-cluster:DescribeGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.sessions-terminated",
+        ]
       },
       {
-        Effect   = "Allow"
-        Action   = ["kafka-cluster:ReadData", "kafka-cluster:DescribeGroup", "kafka-cluster:Connect", "kafka-cluster:AlterGroup"]
-        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/payment-svc"]
+        Effect = "Allow"
+        Action = ["kafka-cluster:ReadData", "kafka-cluster:DescribeGroup", "kafka-cluster:Connect"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/payment-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/payment-svc-<pod>.control.sessions-terminated",
+        ]
       },
     ]
   })
@@ -283,7 +305,7 @@ resource "aws_iam_role" "realtime_gw_pod_identity" {
 }
 
 resource "aws_iam_role" "realtime_gw_msk" {
-  name = "peaket-realtime-gw-msk"
+  name = "peaket-msk-realtime-gw"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -295,24 +317,165 @@ resource "aws_iam_role" "realtime_gw_msk" {
 }
 
 resource "aws_iam_policy" "realtime_gw_msk" {
-  name = "peaket-realtime-gw-msk-policy"
+  name = "peaket-msk-realtime-gw-policy"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
         Effect   = "Allow"
-        Action   = ["kafka-cluster:ReadData", "kafka-cluster:DescribeTopic", "kafka-cluster:Connect"]
-        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.seats"]
+        Action   = ["kafka-cluster:ReadData", "kafka-cluster:DescribeTopic", "kafka-cluster:Connect", "kafka-cluster:DescribeGroup"]
+        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings"]
       },
       {
         Effect   = "Allow"
-        Action   = ["kafka-cluster:ReadData", "kafka-cluster:DescribeGroup", "kafka-cluster:Connect", "kafka-cluster:AlterGroup"]
-        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/realtime-gw"]
+        Action   = ["kafka-cluster:ReadData", "kafka-cluster:DescribeGroup", "kafka-cluster:Connect"]
+        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/realtime-gw-<pod>.control.settings"]
       },
     ]
   })
 }
 
+
+resource "aws_iam_role" "identity_svc_pod_identity" {
+  name = "peaket-identity-svc"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "pods.eks.amazonaws.com" }
+      Action    = ["sts:AssumeRole", "sts:TagSession"]
+    }]
+  })
+}
+
+resource "aws_iam_role" "identity_svc_msk" {
+  name = "peaket-msk-identity-svc"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { AWS = "arn:aws:iam::${var.account_id}:role/peaket-identity-svc" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_policy" "identity_svc_msk" {
+  name = "peaket-msk-identity-svc-policy"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:ReadData", "kafka-cluster:DescribeTopic", "kafka-cluster:Connect", "kafka-cluster:DescribeGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.sessions-terminated",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:ReadData", "kafka-cluster:DescribeGroup", "kafka-cluster:Connect"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/identity-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/identity-svc-<pod>.control.sessions-terminated",
+        ]
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role" "ticket_svc_pod_identity" {
+  name = "peaket-ticket-svc"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "pods.eks.amazonaws.com" }
+      Action    = ["sts:AssumeRole", "sts:TagSession"]
+    }]
+  })
+}
+
+resource "aws_iam_role" "ticket_svc_msk" {
+  name = "peaket-msk-ticket-svc"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { AWS = "arn:aws:iam::${var.account_id}:role/peaket-ticket-svc" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_policy" "ticket_svc_msk" {
+  name = "peaket-msk-ticket-svc-policy"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:ReadData", "kafka-cluster:DescribeTopic", "kafka-cluster:Connect", "kafka-cluster:DescribeGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.sessions-terminated",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:ReadData", "kafka-cluster:DescribeGroup", "kafka-cluster:Connect"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/ticket-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/ticket-svc-<pod>.control.sessions-terminated",
+        ]
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role" "admission_ctrl_pod_identity" {
+  name = "peaket-admission-ctrl"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "pods.eks.amazonaws.com" }
+      Action    = ["sts:AssumeRole", "sts:TagSession"]
+    }]
+  })
+}
+
+resource "aws_iam_role" "admission_ctrl_msk" {
+  name = "peaket-msk-admission-ctrl"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { AWS = "arn:aws:iam::${var.account_id}:role/peaket-admission-ctrl" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_policy" "admission_ctrl_msk" {
+  name = "peaket-msk-admission-ctrl-policy"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["kafka-cluster:ReadData", "kafka-cluster:DescribeTopic", "kafka-cluster:Connect", "kafka-cluster:DescribeGroup"]
+        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings"]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["kafka-cluster:ReadData", "kafka-cluster:DescribeGroup", "kafka-cluster:Connect"]
+        Resource = ["arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/admission-ctrl-<pod>.control.settings"]
+      },
+    ]
+  })
+}
 
 # MSK 전용 역할에만 토픽·소비자 그룹 정책을 붙인다. Pod Identity 역할에는 붙이지 않는다(D-T30 ①).
 resource "aws_iam_role_policy_attachment" "purchase_svc_msk" {
@@ -348,4 +511,19 @@ resource "aws_iam_role_policy_attachment" "payment_svc_msk" {
 resource "aws_iam_role_policy_attachment" "realtime_gw_msk" {
   role       = aws_iam_role.realtime_gw_msk.name
   policy_arn = aws_iam_policy.realtime_gw_msk.arn
+}
+
+resource "aws_iam_role_policy_attachment" "identity_svc_msk" {
+  role       = aws_iam_role.identity_svc_msk.name
+  policy_arn = aws_iam_policy.identity_svc_msk.arn
+}
+
+resource "aws_iam_role_policy_attachment" "ticket_svc_msk" {
+  role       = aws_iam_role.ticket_svc_msk.name
+  policy_arn = aws_iam_policy.ticket_svc_msk.arn
+}
+
+resource "aws_iam_role_policy_attachment" "admission_ctrl_msk" {
+  role       = aws_iam_role.admission_ctrl_msk.name
+  policy_arn = aws_iam_policy.admission_ctrl_msk.arn
 }

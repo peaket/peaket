@@ -26,16 +26,17 @@ export const V1_HOST_DIRS = Object.freeze({ seatmaps: '/var/local/peaket-v1/seat
  * 무대의 Kafka 토픽(소비·생산 모두. 로컬 Kafka는 auto.create.topics.enable이 꺼져 있다, deploy/local/kafka.yaml).
  * trade.settlements는 payment-svc Outbox가 정산서 통지·이의·확정 사건을 쓴다(F-07-5, ADR-0368). 릴레이는 Outbox를 차례대로 보내므로
  * 토픽이 없으면 뒤의 trade.payments까지 멈춘다. 그래서 미리 만든다(파티션 3, trade.payments와 같다 [가정]).
- * telemetry.queue는 queue-svc의 관제 1초 대기 집계(F-04-20, FIX-queue-agg-values)를 받는다
+ * telemetry.queue는 queue-svc의 관제 1초 대기 집계(F-04-20, FIX-queue-agg-values)를 받는다.
+ * control.settings·control.sessions-terminated는 제어 토픽 둘이다(ADR-0103, ADR-0143). 모든 서비스 파드가 방송형으로 읽으므로
+ * 로컬 v1 무대에도 함께 만든다(INF-020-kafka-2026-12-16).
  */
-export const V1_KAFKA_TOPICS = Object.freeze(['trade.seats', 'trade.payments', 'trade.settlements', 'trade.orders', 'trade.purchase-sessions', 'identity.accounts-withdrawn', 'telemetry.behavior', 'telemetry.queue', 'control.settings']);
+export const V1_KAFKA_TOPICS = Object.freeze(['trade.seats', 'trade.payments', 'trade.settlements', 'trade.orders', 'trade.purchase-sessions', 'identity.accounts-withdrawn', 'telemetry.behavior', 'telemetry.queue', 'control.settings', 'control.sessions-terminated']);
 /**
  * v1 무대 목록 밖에서 로컬 데모 무대(BAT-087)만 더 만드는 토픽(F-06-1 알림 kind 한 줄기, ADR-0421 결정 4). identity Outbox 릴레이가 보내고
  * core 알림 소비자가 읽는다(docs/streaming.md §2.6 'core-svc 소비자'). v1 무대 목록(V1_KAFKA_TOPICS)에는 넣지 않는다.
- * control.sessions-terminated는 같은 릴레이가 보내는 세션 종료 사건이다(identity §2.1, ADR-0143 결정 3). 릴레이는 Outbox를 차례대로 보내므로
- * 이 토픽이 없으면 기기 한도 등으로 적힌 한 줄에서 묶음이 멈춰 뒤의 알림 사건까지 막힌다(2026-12-04 kind 1차 창)
+ * control.sessions-terminated는 2026-12-16부터 v1 무대 공통 토픽으로 옮겼다(모든 서비스의 제어 토픽 소비).
  */
-export const DEMO_EXTRA_KAFKA_TOPICS = Object.freeze(['identity.login-methods-changed', 'identity.accounts-merged', 'control.sessions-terminated']);
+export const DEMO_EXTRA_KAFKA_TOPICS = Object.freeze(['identity.login-methods-changed', 'identity.accounts-merged']);
 
 /**
  * 토픽별 만드는 설정(F-02-5, ADR-0365 결정 20): control.settings는 키마다 마지막 글만 남기는 압축 토픽이고

@@ -22,6 +22,9 @@ service:
     PEAKET_WEB_ORIGIN: https://www.peaket.example:18441
     PEAKET_ADMISSION_ISSUER: https://queue.peaket.example:18442
     PEAKET_SEATMAP_DIR: /etc/peaket/seatmaps
+    # 로컬 데모는 평문 로컬 Kafka로 control.settings를 읽는다(INF-020-kafka-2026-12-16). 워크로드 기본 값의 자리 표시자를 덮는다
+    PEAKET_KAFKA_BROKERS: peaket-kafka-bootstrap.kafka.svc.cluster.local:9092
+    PEAKET_KAFKA_AUTH: plaintext
   # 단일 노드 kind에는 karpenter 온디맨드 노드 라벨이 없다. null로 차트 기본값을 지운다
   nodeSelector: null
   tolerations: []

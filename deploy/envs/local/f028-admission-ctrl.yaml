@@ -28,5 +28,8 @@ service:
   env:
     # 자동 제어 입력을 끈다(local). start.ts가 경고 한 줄을 남기고 AIMD 없이 돈다
     PEAKET_PROMETHEUS_URL: ""
+    # 이 무대는 Kafka 없이 제어 포트·리더 선출만 본다. 워크로드 기본 값의 Kafka 자리 표시자를 비워 local 경고 경로로 둔다
+    PEAKET_KAFKA_BROKERS: ""
+    PEAKET_KAFKA_AUTH: plaintext
     # local 셔플 시험 봉인 키(32바이트 base64). 운영은 KMS 봉인을 쓴다(ADR-0239). 무대 전용 값이다
     PEAKET_TEST_BATCH_RANDOMNESS: BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=

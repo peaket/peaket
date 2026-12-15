@@ -26,13 +26,15 @@ node tools/ci/data-platform.mjs render  # 화면에만 출력
 
 - **F-09-1(Terraform·스테이징 스택)**: 이 원천·생성 파일을 읽어 실제 Aurora·ElastiCache·MSK·Schema Registry를 프로비저닝한다. 이 기능은 AWS provider·스택을 만들지 않는다.
 - **F-09-4(TLS·KMS·MSK 역할·비밀 교체)**: `msk-iam.yaml`의 역할 짝과 `pgbouncer.ini`의 TLS 설정을 실제 IAM·Secrets Manager·교체 함수로 옮긴다. 교체 함수 3종·KMS 키 정책·실제 MSK 재인증은 F-09-4 몫이다.
+- **INF-020-kafka-2026-12-16**: 거래·제어 MSK 클러스터의 제어 토픽 둘(`control.settings` 압축, `control.sessions-terminated` 삭제)을 `topicOverrides`에 두고 생성 `topics.yaml`에 담는다. 제어 토픽을 읽는 여섯 워크로드(`identity-svc`·`payment-svc`·`ticket-svc`·`trust-svc`·`realtime-gw`·`admission-ctrl`)의 MSK 전용 역할·Pod Identity 역할 짝·토픽·파드별 소비자 그룹(`<서비스>-<pod>.<토픽>`)을 `mskIam.workloads`와 생성 `msk-iam.yaml`에 선언한다. `infra/modules/msk-iam/iam-plan.json`·`main.tf`·`outputs.tf`도 같은 이름·토픽·그룹을 따라간다.
 - **F-09-2(마이그레이션·역할)**: `role-defaults.sql`은 F-09-2가 서비스 역할을 만들고 GRANT한 **뒤에** 적용한다. 역할 생성·GRANT는 이 파일에 없다.
 - **F-09-10(오토스케일)**: `aurora.pools.*.clientBudget.source`는 `F-09-10`이다. 이 기능은 DB 연결 예산 식(PgBouncer 복제 3 × `default_pool_size` + 예비)과 80% 상한만 검사하고, 파드 최대 복제 수(`maxPods`)를 고정하지 않는다.
 
 ## 값의 성격과 한계
 
 - 정본 값은 `docs/BUILD_ORDER.md:140`·`:575`, `docs/devops.md:689~693`·`:764`·`:769`·`:938`·`:941`, `docs/architecture.md:833`, `docs/data.md:18~25`·`:3091~3108`·`:3163~3177`, `docs/infra.md:13`·`:176`·`:325~327`·`:478~483`·`:550~551`, `docs/security/secrets-and-keys.md:10`·`:78~80`, `docs/security/asvs/delivery.md:75`·`:147`, `docs/api/avro/README.md:64~74`, `docs/streaming.md:116~154`다. 이 파일은 그 값을 실행 가능한 형태로 담은 사본이고, 정본과 다르면 정본이 이긴다.
-- `[가정]` 값: DDL 역할 기본값 30/60초, Redis 노드 형식·샤드 수, PgBouncer 풀 크기, `serverReserve`·`maxConnections80Percent`, MSK `investigation.requests` 파티션 12, Schema Registry 복제 2.
+- `[가정]` 값: DDL 역할 기본값 30/60초, Redis 노드 형식·샤드 수, PgBouncer 풀 크기, `serverReserve`·`maxConnections80Percent`, MSK `investigation.requests` 파티션 12, 제어 토픽 둘의 파티션 3, Schema Registry 복제 2.
 - 실제 AWS·Aurora·MSK·Redis·PgBouncer 연결과 D-T34 교체 실행은 **미실행**이다. Docker·kind·AWS 없이 정적·계약 시험만 한다.
 - 비밀 값·실제 SCRAM verifier·AWS 계정 ID는 생성 파일에 넣지 않는다. `pgbouncer-userlist.template`은 자리 표시자만 둔다.
+- MSK IAM의 소비자 그룹과 세션 이름에 쓰는 `<env>`·`<pod>`, 배포 단위 값의 `<ACCOUNT_ID>`·`<trade-control-msk-bootstrap-brokers>`는 자리 표시자다. 실제 환경 값은 `deploy/envs/<환경>/`이 채운다.
 - 30k/s·100만·K1/K2/K7 같은 처리량 수치를 이 파일에서 새로 주장하지 않는다.

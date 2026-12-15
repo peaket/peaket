@@ -31,6 +31,12 @@ service:
     PEAKET_COOKIE_DOMAIN: peaket.example
     # 법정 접속기록 일련번호 파일. 파드가 다시 떠도 이어 쓰도록 영속 볼륨에 둔다(IR-13, docs/features/identity.md §9)
     PEAKET_LEGAL_ACCESS_SEQ_FILE: /var/lib/identity/legal-access-seq
+    # 제어 토픽(control.settings·control.sessions-terminated) 소비 환경 값(INF-020-kafka-2026-12-16).
+    # 부트스트랩 주소는 환경 값(deploy/envs/<환경>/identity-svc.yaml)이 거래·제어 MSK 주소로 덮는다. 자리 표시자 그대로면 시작 검사에서 멈춘다.
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-identity-svc"
+    AWS_REGION: ap-northeast-2
   volumeMounts:
     - { name: legal-seq, mountPath: /var/lib/identity }
   volumes:

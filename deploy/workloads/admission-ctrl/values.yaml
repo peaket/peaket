@@ -41,6 +41,12 @@ service:
     PEAKET_BATCH_RESULT_DIR: /tmp/peaket-batch
     # 제어 gRPC 포트(F-02-1·F-02-8, ADR-0365 결정 5). ops-svc·비상 런북이 이 Service로 명령을 보낸다
     PEAKET_ADMISSION_CONTROL_GRPC_PORT: "50061"
+    # 제어 설정 토픽(control.settings) 소비 환경 값(INF-020-kafka-2026-12-16).
+    # 부트스트랩 주소는 환경 값(deploy/envs/<환경>/admission-ctrl.yaml)이 거래·제어 MSK 주소로 덮는다. 자리 표시자 그대로면 시작 검사에서 멈춘다.
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-admission-ctrl"
+    AWS_REGION: ap-northeast-2
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }

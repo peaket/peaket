@@ -17,6 +17,12 @@ service:
     port: 50061
   env:
     PEAKET_PAYMENT_CONTROL_GRPC_PORT: "50061"
+    # 제어 토픽(control.settings·control.sessions-terminated) 소비 환경 값(INF-020-kafka-2026-12-16).
+    # 부트스트랩 주소는 환경 값(deploy/envs/<환경>/payment-svc.yaml)이 거래·제어 MSK 주소로 덮는다. 자리 표시자 그대로면 시작 검사에서 멈춘다.
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-payment-svc"
+    AWS_REGION: ap-northeast-2
   # 종료 유예 105초 [가정](docs/devops.md §6.4 '일반 서비스', docs/features/payment.md §2 '승인 실행기의 첫 구현' '잡기', W9-fix2 PRF-181).
   # 승인 실행기는 멈출 때 돌던 결제사 호출과 그 뒤 쓰기를 기다린다: preStop 5초 + 실행기가 돌던 호출을 끝내는 최악 87.5초(호출 한도 72초 + 결과 쓰기 3번 × 5초 + 다시 하기 쉬기 0.5초) + 서비스·풀 닫기 여유 약 12.5초.
   # 차트 기본 30초면 배포·축소 때마다 돌던 승인 호출이 끊겨 결과 모름(UNKNOWN)이 되고 조회로 늦게 확정된다. 릴레이 파드(outboxRelay)는 승인 호출을 하지 않아 기본 30초 그대로다

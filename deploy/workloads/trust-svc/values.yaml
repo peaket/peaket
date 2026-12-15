@@ -10,7 +10,13 @@ service:
   extraPorts:
     - { name: grpc, port: 50051 }
   command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
-  env: {}
+  env:
+    # 제어 설정 토픽(control.settings) 소비 환경 값(INF-020-kafka-2026-12-16).
+    # 부트스트랩 주소는 환경 값(deploy/envs/<환경>/trust-svc.yaml)이 거래·제어 MSK 주소로 덮는다. 자리 표시자 그대로면 시작 검사에서 멈춘다.
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-trust-svc"
+    AWS_REGION: ap-northeast-2
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }

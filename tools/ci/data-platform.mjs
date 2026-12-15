@@ -56,6 +56,11 @@ const REQUIRED_WORKLOADS = [
   'core-svc',
   'ops-svc',
   'trust-svc',
+  'identity-svc',
+  'payment-svc',
+  'ticket-svc',
+  'realtime-gw',
+  'admission-ctrl',
   'schema-registry',
   'ops-rt',
   'analytics-ingest',
@@ -63,6 +68,18 @@ const REQUIRED_WORKLOADS = [
   'trust-reassess',
   'rt-pulse',
 ];
+const CONTROL_SYNC_WORKLOADS = {
+  'identity-svc': { readTopics: ['control.settings', 'control.sessions-terminated'], consumerGroups: ['identity-svc-<pod>.control.settings', 'identity-svc-<pod>.control.sessions-terminated'] },
+  'payment-svc': { readTopics: ['control.settings', 'control.sessions-terminated'], consumerGroups: ['payment-svc-<pod>.control.settings', 'payment-svc-<pod>.control.sessions-terminated'] },
+  'ticket-svc': { readTopics: ['control.settings', 'control.sessions-terminated'], consumerGroups: ['ticket-svc-<pod>.control.settings', 'ticket-svc-<pod>.control.sessions-terminated'] },
+  'trust-svc': { readTopics: ['control.settings', 'telemetry.trust-candidates'], consumerGroups: ['trust-svc-<pod>.control.settings', 'peaket.trust-svc.reassess.<env>'] },
+  'realtime-gw': { readTopics: ['control.settings'], consumerGroups: ['realtime-gw-<pod>.control.settings'] },
+  'admission-ctrl': { readTopics: ['control.settings'], consumerGroups: ['admission-ctrl-<pod>.control.settings'] },
+};
+const CONTROL_TOPICS = {
+  'control.settings': { cluster: 'trade-control', partitions: 3, retentionMs: 604800000, segmentMs: 86400000, cleanupPolicy: 'compact' },
+  'control.sessions-terminated': { cluster: 'trade-control', partitions: 3, retentionMs: 604800000, segmentMs: 86400000, cleanupPolicy: 'delete' },
+};
 
 function header(prefix) {
   return `${prefix} ${HEADER}\n`;
@@ -189,6 +206,17 @@ function validateMsk(spec, errors) {
   add(errors, schemas?.partitions === 3, '_schemas 파티션은 3개여야 한다');
   add(errors, schemas?.replicationFactor === 3, '_schemas RF는 3이어야 한다');
   add(errors, schemas?.cleanupPolicy === 'compact', '_schemas cleanupPolicy는 compact여야 한다');
+  for (const [name, want] of Object.entries(CONTROL_TOPICS)) {
+    const topic = topics.get(name);
+    add(errors, Boolean(topic), `${name} 제어 토픽이 topicOverrides에 없다`);
+    if (!topic) continue;
+    add(errors, topic.cluster === want.cluster, `${name}은 거래·제어 클러스터여야 한다`);
+    add(errors, topic.partitions === want.partitions, `${name} 파티션은 ${want.partitions}개여야 한다`);
+    add(errors, topic.replicationFactor === 3, `${name} RF는 3이어야 한다`);
+    add(errors, topic.retentionMs === want.retentionMs, `${name} 보존은 7일이어야 한다`);
+    add(errors, topic.segmentMs === want.segmentMs, `${name} 조각은 1일이어야 한다`);
+    add(errors, topic.cleanupPolicy === want.cleanupPolicy, `${name} cleanupPolicy는 ${want.cleanupPolicy}여야 한다`);
+  }
 }
 
 function validateSchemaRegistry(spec, errors) {
@@ -302,7 +330,7 @@ function validateMskIam(spec, errors) {
     }
   }
   const byName = new Map(workloads.map((w) => [w.name, w]));
-  for (const name of ['purchase-svc', 'core-svc', 'ops-svc']) {
+  for (const name of ['purchase-svc', 'core-svc', 'ops-svc', 'identity-svc', 'payment-svc', 'ticket-svc', 'realtime-gw', 'admission-ctrl']) {
     add(errors, Array.isArray(byName.get(name)?.writeTopics) && byName.get(name).writeTopics.length === 0, `${name} API 파드에 쓰기 권한이 있다`);
   }
   const queueWrites = byName.get('queue-svc')?.writeTopics ?? [];
@@ -314,6 +342,26 @@ function validateMskIam(spec, errors) {
   add(errors, trustWrites.length > 0, 'trust-svc API 파드의 텔레메트리 쓰기가 없다');
   for (const topic of trustWrites) {
     add(errors, topic.startsWith('telemetry.'), `trust-svc API가 텔레메트리 밖 토픽에 쓴다: ${topic}`);
+  }
+  for (const [name, want] of Object.entries(CONTROL_SYNC_WORKLOADS)) {
+    const workload = byName.get(name);
+    add(errors, Boolean(workload), `mskIam.workloads에 ${name}이 없다`);
+    if (!workload) continue;
+    for (const topic of want.readTopics) add(errors, workload.readTopics?.includes(topic), `${name}이 제어 토픽 ${topic}을 읽지 않는다`);
+    for (const group of want.consumerGroups) add(errors, workload.consumerGroups?.includes(group), `${name}의 소비자 그룹 ${group}이 없다`);
+  }
+  // 권한 자원(topic:·group:)과 readTopics·writeTopics·consumerGroups가 서로 맞는지 본다.
+  for (const workload of workloads) {
+    const resources = (workload.mskRole?.permissions ?? []).flatMap((permission) => permission.resources ?? []);
+    const resourceTopics = new Set(resources.filter((r) => r.startsWith('topic:')).map((r) => r.slice('topic:'.length)));
+    const resourceGroups = new Set(resources.filter((r) => r.startsWith('group:')).map((r) => r.slice('group:'.length)));
+    const reads = workload.readTopics ?? [];
+    const writes = workload.writeTopics ?? [];
+    const groups = workload.consumerGroups ?? [];
+    for (const topic of [...reads, ...writes]) add(errors, resourceTopics.has(topic), `${workload.name}의 권한 자원에 topic:${topic}이 없다`);
+    for (const group of groups) add(errors, resourceGroups.has(group), `${workload.name}의 권한 자원에 group:${group}이 없다`);
+    for (const topic of resourceTopics) add(errors, reads.includes(topic) || writes.includes(topic), `${workload.name}의 권한에 선언 밖 토픽이 있다: ${topic}`);
+    for (const group of resourceGroups) add(errors, groups.includes(group), `${workload.name}의 권한에 선언 밖 소비자 그룹이 있다: ${group}`);
   }
   const registry = byName.get('schema-registry');
   add(errors, registry?.sessionName === 'schema-registry-<env>', 'schema-registry 세션 이름이 틀리다');
