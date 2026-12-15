@@ -174,6 +174,29 @@ describe('열림 판정(ADR-0009 결정 2)', () => {
     expect(b.state).toBe('closed');
   });
 
+  test('IR-08_업무거절은_판정창의_호출수에_넣지않는다(비동기·동기던지기)', async () => {
+    const rejected = () => Promise.reject(new ProblemError({ type: 'edge-flag-rejected', status: 404, title: '거절' }));
+    const b = breaker({ minCalls: 3 });
+    await calls(b, 10, 10, rejected);
+    expect(b.state).toBe('closed');
+    // 거절 10번이 분모에 들어가면 호출 13·실패 3(23%)이라 열리지 않는다
+    await calls(b, 3, 3);
+    expect(b.state).toBe('open');
+
+    const c = breaker({ dependency: 'sync-reject-svc', minCalls: 3 });
+    for (let i = 0; i < 10; i += 1) {
+      const err = new ProblemError({ type: 'not-mine', status: 409, title: '거절' });
+      await expect(
+        c.run(() => {
+          throw err;
+        }),
+      ).rejects.toBe(err);
+    }
+    expect(c.state).toBe('closed');
+    await calls(c, 3, 3);
+    expect(c.state).toBe('open');
+  });
+
   test('FND100_10초가지난_실패는_세지않는다(주입한시계)', async () => {
     const b = breaker();
     await calls(b, 15, 15);

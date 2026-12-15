@@ -168,6 +168,45 @@ test('Q-T71 ⑧ iac-check가 새 모듈을 validate한다', () => {
   assert.ok(read(IAC_CHECK).includes(MODULE), `iac-check.yml에 ${MODULE}이 없다`);
 });
 
+/** HCL 머리(예: resource "…" "…") 다음 { … }의 안쪽. 없으면 null */
+function hclBlockBody(text, head) {
+  const m = head.exec(text);
+  if (!m) return null;
+  const open = text.indexOf('{', m.index + m[0].length);
+  if (open < 0) return null;
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '"') {
+      for (i += 1; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i += 1;
+      continue;
+    }
+    if (text[i] === '{') depth += 1;
+    else if (text[i] === '}' && --depth === 0) return text.slice(open + 1, i);
+  }
+  return null;
+}
+
+test('IR-04 함수 묶음 버킷과 키는 한 짝으로만 받고, 함수와 별칭은 지우지 못하게 막는다', () => {
+  const vars = hcl('variables.tf');
+  const bucket = hclBlockBody(vars, /variable\s+"function_bucket"\s*/);
+  assert.ok(bucket, 'function_bucket 변수 블록이 없다');
+  const validation = /validation\s*\{([\s\S]*?)\}/.exec(bucket);
+  assert.ok(validation, 'function_bucket에 validation이 없다');
+  assert.match(validation[1], /condition\s*=\s*\(var\.function_bucket == ""\) == \(var\.function_key == ""\)/, '버킷과 키를 한 짝으로만 받지 않는다');
+  assert.match(validation[1], /error_message\s*=\s*"[^"]+"/, '검증 오류 메시지가 없다');
+  const main = hcl('main.tf');
+  for (const [kind, name] of [
+    ['aws_lambda_function', 'writer'],
+    ['aws_lambda_alias', 'writer'],
+  ]) {
+    const block = hclBlockBody(main, new RegExp(`resource\\s+"${kind}"\\s+"${name}"\\s*`));
+    assert.ok(block, `${kind}.${name} 자원 블록이 없다`);
+    const lifecycle = /lifecycle\s*\{([\s\S]*?)\}/.exec(block);
+    assert.ok(lifecycle, `${kind}.${name}에 lifecycle이 없다`);
+    assert.match(lifecycle[1], /prevent_destroy\s*=\s*true\b/, `${kind}.${name} 삭제를 막지 않는다`);
+  }
+});
+
 // ── 작업 공간: 시험이 CI에서 실제로 도는가(RV-07) ───────────────────────────
 
 const WRITER = 'services/edge-flag-writer';
@@ -287,6 +326,24 @@ const BROKEN = [
   ['계획 파일이 없음', (root) => rmSync(join(root, PLAN))],
   ['HCL이 계획 JSON을 읽지 않음', editText(`${MODULE}/main.tf`, (t) => t.replaceAll('writer-plan.json', 'other.json'))],
   ['iac-check에서 모듈을 뺌', editText(IAC_CHECK, (t) => t.replaceAll(MODULE, 'infra/modules/kms'))],
+  [
+    '함수 묶음 버킷·키 짝 확인이 없음',
+    editText(`${MODULE}/variables.tf`, (t) =>
+      t.replace(/condition\s*=\s*\(var\.function_bucket == ""\) == \(var\.function_key == ""\)/, 'condition = true'),
+    ),
+  ],
+  [
+    '함수 삭제 방지가 없음',
+    editText(`${MODULE}/main.tf`, (t) =>
+      t.replace(/(resource "aws_lambda_function" "writer"[\s\S]*?)\n\s*lifecycle\s*\{[\s\S]*?\n\s*\}/, '$1'),
+    ),
+  ],
+  [
+    '별칭 삭제 방지가 없음',
+    editText(`${MODULE}/main.tf`, (t) =>
+      t.replace(/(resource "aws_lambda_alias" "writer"[\s\S]*?)\n\s*lifecycle\s*\{[\s\S]*?\n\s*\}/, '$1'),
+    ),
+  ],
 ];
 for (const [name, change] of BROKEN) {
   test(`Q-T71 ⑧ [ASVS v5.0.0-13.3.2] 음성: ${name} 사본을 검사기가 막는다`, () => {

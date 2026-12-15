@@ -498,7 +498,7 @@ export function edgeSaleFlagsCases(label: string, tag: string, stage: EdgeStage)
       expect(w.edge.flagOf(w.eventId)).toMatchObject({ soldOut: true, version: 1 });
     });
 
-    test.each([0, 1])(`${tag}[ASVS v5.0.0-16.5.2] Q-T71⑫_저장소장애는거절이섞여도차단기를연다: 앞선 거절 %i번`, async (rejections) => {
+    test.each([0, 1, 10])(`${tag}[ASVS v5.0.0-16.5.2] Q-T71⑫_저장소장애는거절이섞여도차단기를연다: 앞선 거절 %i번`, async (rejections) => {
       const w = await edgeWorld(await stage.make(), { breaker: 'default' });
       const a = await w.addEvent(NOW + DAY);
       w.edge.rejectFor(a, 'expiry');

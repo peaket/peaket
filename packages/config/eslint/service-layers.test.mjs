@@ -74,6 +74,45 @@ test('낮음008_서비스템플릿의뼈대는_층규칙오류가없다', async 
   const lint = new ESLint({ cwd: ROOT, overrideConfigFile: true, overrideConfig: serviceLayerConfigs(['packages/platform/template/src/modules']) });
   const results = await lint.lintFiles(['packages/platform/template/src']);
   assert.ok(results.length >= 8, `린트한 파일 수: ${results.length}`);
-  const errors = results.flatMap((r) => r.messages.map((m) => `${r.filePath}:${m.line} ${m.message}`));
+  const errors = results.flatMap((r) => r.messages.map((m) => `${r.filePath}:${r.line} ${m.message}`));
   assert.deepEqual(errors, []);
+});
+
+// IR-07: 모듈 폴더 없이 src 바로 아래에 층 폴더가 있는 작업 공간(services/edge-flag-writer/src)도 같은 층 규칙을 받는다
+const E = 'services/edge-flag-writer/src';
+const directEslint = new ESLint({
+  cwd: ROOT,
+  overrideConfigFile: true,
+  overrideConfig: serviceLayerConfigs(['services/*/src/modules'], ['services/edge-flag-writer/src']),
+});
+
+async function errorsAt(lint, base, file, specifier) {
+  const [r] = await lint.lintText(`import { x } from '${specifier}';\nexport const y = x;\n`, { filePath: `${ROOT}${base}/${file}` });
+  return r.messages.filter((m) => m.severity === 2).map((m) => m.ruleId);
+}
+
+const DIRECT_CASES = [
+  ['domain/rules.ts', './contract.js', false],
+  ['domain/rules.ts', '../application/write-edge-flag.js', true],
+  ['domain/rules.ts', '../adapters/cloudfront-kvs.js', true],
+  ['application/write-edge-flag.ts', '../domain/rules.js', false],
+  ['application/write-edge-flag.ts', '../adapters/cloudfront-kvs.js', true],
+  ['adapters/cloudfront-kvs.ts', '../domain/ports.js', false],
+  ['adapters/cloudfront-kvs.ts', '../application/write-edge-flag.js', true],
+];
+
+for (const [file, specifier, blocked] of DIRECT_CASES) {
+  test(`IR-07_직접층_${file}에서_${specifier}를가져오면_${blocked ? '막힌다' : '통과한다'}`, async () => {
+    const errors = await errorsAt(directEslint, E, file, specifier);
+    assert.deepEqual(errors.length > 0, blocked, `${file} → ${specifier}: ${errors.join(',')}`);
+    if (blocked) assert.ok(errors.every((id) => id === 'no-restricted-imports'));
+  });
+}
+
+test('IR-07_뿌리_eslint.config.mjs가_edge-flag-writer의_직접층_규칙을_건다', async () => {
+  const rootLint = new ESLint({ cwd: ROOT });
+  for (const [file, specifier, blocked] of DIRECT_CASES) {
+    const errors = await errorsAt(rootLint, E, file, specifier);
+    assert.deepEqual(errors.includes('no-restricted-imports'), blocked, `${file} → ${specifier}: ${errors.join(',')}`);
+  }
 });
