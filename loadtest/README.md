@@ -189,11 +189,19 @@ node loadtest/run.mjs gw limits --from <a/sweep.json>,<b/sweep.json> --saturatio
 | `scenarios/v1-*.js`·`v1-common.js`, `lib/v1.mjs`·`lib/purchase-auth.mjs`, `queries/v1.txt` | v1 경로의 시나리오와 계산(신원·좌석 UUID·시각 기반 일련번호·VU별 사용자 나누기, k6·Node 공용 구매 요청 인증), 합본 서버 지표 질의(BUILD_ORDER PRF-215) |
 | `lib/journey.mjs` | F-08-10-tools 여정 기록(`pay_step`) 한 줄 검증·콘솔에서 떼기·단계별 요약·무효 조건(`journeyProblems`) |
 | `runner/vu-plan.mjs`·`runner/stage-cpu.mjs`·`runner/compare-run.mjs` | F-08-10-tools: 결제 일꾼 수 상한 확인(`paymentVuPlan`), cAdvisor 파싱·파드별 CPU 코어·스로틀 비율(`parseCadvisor`·`stageCpuBetween`), 결제·진입을 겹치는 실행기(`comparePlan`·`runCompare`·`judgeOverlap`) |
+| `runner/fault-injector.mjs`·`runner/relay-evidence.mjs`·`runner/relay-run.mjs`·`runner/relay-consumer.mjs` | F-08-9-tools: 결과로 확인하는 장애 주입기(`injectFault`·`scheduleFaults`·`judgeInjection`·`faultPreflight`·`toxicPlan`·`toxicDeps`·`kindFaultDeps`), 받은 도착을 모두 남기는 증거 표·세는 SQL·보낸 행 식(`relayRow`·`loadPace`·`RELAY_EVIDENCE_DDL`·`RELAY_EVIDENCE_SQL`), 릴레이 장애 실행기(`relayRunPlan`·`runRelayFault`), 합본 이미지 소비자 파드 스크립트 |
 | `scenarios/v1-home.js` | 홈 피드 읽기(`GET /v1/home`)의 전체 스택 p95(F-10-1 남은 T3): 예열(phase:warm)·본구간(phase:main) 두 구간, 200/503만 허용, `v1-home-summary.json`에 본구간 p50·p95·p99·RPS·오류율. 실행 절차는 `docs/review/plans/F-10-1.md`의 `T3 전체 스택 p95 실행 절차`(2026-12-03 작성, 미실행) |
 | `e2e/v1-rehearsal.e2e.mjs` | v1 합본 리허설(K1·K2·K7 ② 작은 규모 한 번씩, 장부에 남기지 않음, `node --test loadtest/e2e/v1-rehearsal.e2e.mjs`) |
 | `e2e/v0-rehearsal.e2e.mjs` | 실제 kind에서 시나리오마다 작은 규모로 끝까지 돌려 보는 리허설(docs/perf-ledger.md §3 1번, `node --test loadtest/e2e/v0-rehearsal.e2e.mjs`) |
 | `plan/bat025-plan.json`·`plan/bat025-plan.mjs` | BAT-025(PRF-220) 측정 창 1의 실행 목록(A/A·Q-T5·K2·K1·K7 ②·규칙 검사)과 상태 파일로 이어 돌기(`.cache/peaket-bat025/state.json`, 쓰는 법은 [plan/README.md](plan/README.md)) |
 | `analytics/` | F-04-8 측정 하네스. Kafka Avro 발생기·집계·검증·실행기로 초당 3만 건 신선도·누락률·강제 종료 정확성을 잰다([analytics/README.md](analytics/README.md), docs/review/plans/F-04-8.md) |
+
+## F-08-9 릴레이 장애 주입·증거(F-08-9-tools)
+
+- 정본: docs/verification.md §2.5·V-T27·V-T28, docs/features/payment.md P-T1. 계획: docs/review/plans/F-08-9-tools-2026-12-14.md.
+- `v1 relay-fault --rehearse`는 본구간 240초·주입 60/120/200초로 고정하고 판정은 늘 무효(`리허설`)이며 장부에 남기지 않는다(`--record`·`--main`과 함께 거절). 같은 실행 결제는 (10 + main)초 × `--payment-rate` + 2명이고 사용자 5만 명을 넘으면 시작 전에 되는 `--payment-rate`를 말하고 거절한다.
+- `PEAKET_F089_EXECUTE=1`일 때만 실제로 돈다. `v1 relay-fault`는 확인 → 증거 DB(peaket-local PostgreSQL의 `f089_evidence`) 표·보낸 목록 → 소비자 파드 → 같은 실행 결제 → Outbox 쓰기 → 주입 셋 → 남은 행 0(최대 300초) → 판정 → `relay-run.json`·`faults.ndjson`·`timeline.csv` 순서다. `--relay off`는 릴레이를 0개로 줄이고 쓰기와 CPU만 잰다(기준 실행).
+- `v1 payment-fault`는 Toxiproxy 셋(20·45·70초)·웹훅 중복 두 번·원장 대조·불변식을 이어 `judgePaymentFaultRun`으로 판정한다. Toxiproxy 제어 API는 파드 루프백에만 있고 `node tools/local/cluster.mjs v1 --pg-sim-proxy`가 결제 서비스·결제 릴레이 주소만 중계기(8790)로 바꾼다(k6·원장 조회는 시뮬레이터 직행).
 
 ## 알아 둘 것
 

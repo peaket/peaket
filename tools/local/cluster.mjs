@@ -1011,7 +1011,7 @@ export async function v1(argv = []) {
   step(`시험 키와 Secret·무대 공개 값(Redis TLS ${plan.redisTls ? '켬' : '끔'}, 합본 복제 ${replicas})`);
   // 시험 키는 무대를 올릴 때마다 새로 만든다. 개인 성분은 Secret에만 넣는다(이 PC에 파일로 두지 않는다)
   const keys = v1Keys();
-  const secrets = v1Secrets({ keys, layout, tls: redisTlsCertificate(), replicas, plainFifo: plan.plainFifo });
+  const secrets = v1Secrets({ keys, layout, tls: redisTlsCertificate(), replicas, plainFifo: plan.plainFifo, pgSimProxy: plan.pgSimProxy });
   for (const secret of secrets) {
     await kubectl(['-n', V1_NAMESPACE, 'delete', 'secret', secret.metadata.name, '--ignore-not-found']);
     // create는 last-applied 주석을 남기지 않는다(apply는 비밀 값을 주석에 평문으로 남긴다)

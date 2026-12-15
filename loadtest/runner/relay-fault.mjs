@@ -1,7 +1,12 @@
-// F-08-9 릴레이 장애 주입·판정 도구(계획 docs/review/plans/F-08-9.md 6.1~6.6·7.1~7.2).
+// F-08-9 릴레이 장애 주입·판정 도구(계획 docs/review/plans/F-08-9.md 6.1~6.6·7.1~7.2, F-08-9-tools-2026-12-14 §2·§4).
 // 정본: docs/verification.md V-T27(657행)·V-T28(658행)·§2.5(83행), docs/features/payment.md P-T1(897행).
 // 이 파일은 계산·계약만 둔다. 클러스터·DB·k6 실행은 run.mjs가 측정 창에서 맡는다.
 // 수치를 새로 주장하지 않는다. 여기 값은 정본의 [가정] 값을 그대로 옮긴 측정 조건이다.
+// F-08-9-tools: 장애 기록의 proof 검사는 fault-injector의 judgeInjection, 받은 표·세는 SQL은 relay-evidence가 정한다.
+import { judgeInjection, toxicPlan } from './fault-injector.mjs';
+import { RELAY_EVIDENCE_SQL } from './relay-evidence.mjs';
+
+export { RELAY_EVIDENCE_SQL };
 
 export class UsageError extends Error {
   name = 'UsageError';
@@ -29,7 +34,8 @@ const DEFAULT_PAYMENT_RATE = 300;
 const RUN_ID = /^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]{0,80}$/;
 const PROM_URL = /^http:\/\/(127\.0\.0\.1|localhost):(\d{1,5})$/;
 const TX_COLUMNS = ['id', 'key', 'seq', 'event_key', 'created_at'];
-const RECEIVED_COLUMNS = ['id', 'key', 'seq', 'event_key', 'publisher', 'received_at'];
+// 다시 온 도착도 행으로 남긴다. 받은 표의 기본 키는 (partition, kafka_offset)이고 publisher 칸은 없다(F-08-9-tools T2)
+const RECEIVED_COLUMNS = ['partition', 'kafka_offset', 'id', 'key', 'seq', 'event_key', 'kafka_ms', 'received_at'];
 
 const intArg = (name, raw, lo, hi) => {
   if (!/^\d+$/.test(String(raw))) fail(`${name}은 ${lo}~${hi} 정수다: ${raw}`);
@@ -43,7 +49,7 @@ export function parseRelayFaultArgs(argv) {
   if (!Array.isArray(argv)) fail('인자 목록이 없다');
   const seen = new Map();
   const valueFlags = new Set(['--main', '--rate', '--relay', '--payment-rate', '--payment-mode', '--out', '--run-id', '--prom-url']);
-  const boolFlags = new Set(['--record']);
+  const boolFlags = new Set(['--record', '--rehearse']);
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (!valueFlags.has(flag) && !boolFlags.has(flag)) fail(`모르는 인자: ${flag}`);
@@ -61,19 +67,25 @@ export function parseRelayFaultArgs(argv) {
   if (relay !== 'on' && relay !== 'off') fail(`--relay는 on·off 가운데 하나다: ${relay}`);
   const paymentMode = seen.get('--payment-mode') ?? 'load';
   if (paymentMode !== 'load') fail(`--payment-mode는 load만 받는다: ${paymentMode}`);
+  const rehearse = seen.get('--rehearse') === true;
   const record = seen.get('--record') === true;
   const runId = seen.get('--run-id');
+  if (rehearse) {
+    if (record || runId !== undefined) fail('--rehearse는 --record·--run-id와 함께 쓸 수 없다(리허설은 장부에 남기지 않는다)');
+    if (seen.has('--main')) fail('--rehearse는 --main과 함께 쓸 수 없다(본구간 240초로 고정한다)');
+  }
   if (record && runId === undefined) fail('--record에는 --run-id가 꼭 있어야 한다');
   if (!record && runId !== undefined) fail('--run-id는 --record와 함께만 준다');
   if (runId !== undefined && !RUN_ID.test(runId)) fail(`--run-id 꼴이 틀렸다(YYYY-MM-DD-영소문자·숫자·-): ${runId}`);
   const promUrl = seen.get('--prom-url');
   if (promUrl !== undefined && !PROM_URL.test(promUrl)) fail(`--prom-url은 http://127.0.0.1:<포트>나 http://localhost:<포트>다: ${promUrl}`);
   return {
-    mainSeconds: intArg('--main', seen.get('--main') ?? RELAY_RULES.mainSeconds, 60, 3600),
+    mainSeconds: rehearse ? 240 : intArg('--main', seen.get('--main') ?? RELAY_RULES.mainSeconds, 60, 3600),
     rate: intArg('--rate', seen.get('--rate') ?? DEFAULT_RATE, 1, 1_000_000),
     relay,
     paymentRate: intArg('--payment-rate', seen.get('--payment-rate') ?? DEFAULT_PAYMENT_RATE, 1, 100_000),
     paymentMode,
+    rehearse,
     ...(seen.get('--out') !== undefined ? { out: seen.get('--out') } : {}),
     record,
     ...(runId !== undefined ? { runId } : {}),
@@ -89,7 +101,8 @@ export function relayLoadPlan({ mainSeconds = RELAY_RULES.mainSeconds, rate = DE
   if (!Number.isInteger(mainSeconds) || mainSeconds < 60 || mainSeconds > 3600) throw new RangeError(`mainSeconds: ${mainSeconds}`);
   if (!Number.isInteger(rate) || rate <= 0) throw new RangeError(`rate: ${rate}`);
   const rows = rate * mainSeconds;
-  const batchRows = 5_000;
+  // 0.1초 몫씩 고르게 넣는다(12,600/s면 1,260행). 10초 몫을 한꺼번에 넣으면 릴레이가 따라가도 지연이 부푼다
+  const batchRows = rate % 10 === 0 ? rate / 10 : Math.max(1, Math.round(rate / 10));
   const hotKeyEvery = 10;
   return {
     rows,
@@ -188,36 +201,15 @@ export function summarizeSamples(samples) {
   return { count: a.length, p50: at(0.5), p99: at(0.99), max: a[a.length - 1] };
 }
 
-/** 측정 경로의 DB 증거 SQL. 안티조인·스트리밍 집계만 쓴다(행 배열 금지) */
-export const RELAY_EVIDENCE_SQL = Object.freeze({
-  missing: `select count(*)::bigint as n
-    from f089_sent s left join f089_received r on r.id = s.id
-    where r.id is null`,
-  order: `select count(*)::bigint as n from (
-      select seq, lag(seq) over (partition by key order by received_at, id) as prev
-      from f089_received
-    ) t where prev is not null and seq < prev`,
-  eventKey: `select count(*)::bigint as n from (
-      select id from f089_received group by id having count(distinct event_key) > 1
-    ) t`,
-  oldLeader: `select count(*)::bigint as n
-    from f089_received
-    where publisher = $1 and received_at > $2`,
-  hotKeys: `select max(c)::bigint as n from (
-      select key, count(*) as c from f089_sent group by key
-    ) t`,
-  payment: `select percentile_cont(0.99) within group (order by p99_ms) as p99
-    from f089_payment_p99 where window in ('main', 'broker-restart')`,
-});
-
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
 const finiteNonNeg = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
-/** V-T27·V-T28 판정. 입력은 DB 집계 건수다(행 배열을 받지 않는다) */
+/** V-T27·V-T28 판정. 입력은 DB 집계 건수다(행 배열을 받지 않는다). 유실·뒤집힘·이름 다름·옛 리더 보냄은 1건이라도 실패다 */
 export function judgeRelayRun(o) {
-  const problems = [];
-  const invalid = (m) => problems.push(m);
+  const invalidProblems = [];
+  const invalid = (m) => invalidProblems.push(m);
   if (!o || typeof o !== 'object') return { verdict: 'invalid', problems: ['입력이 없다'], triggers: [], summary: {} };
+  if (o.rehearse) invalid('리허설 실행은 판정하지 않는다(장부에 남길 수 없다)');
   if (o.mainSeconds !== RELAY_RULES.mainSeconds) invalid(`본구간이 ${RELAY_RULES.mainSeconds}초가 아니다: ${o.mainSeconds}`);
   if (o.rate !== DEFAULT_RATE) invalid(`도착률이 ${DEFAULT_RATE}/s가 아니다: ${o.rate}`);
   if (!Number.isInteger(o.sentRows) || o.sentRows <= 0) invalid('보낸 행 수가 없다');
@@ -226,6 +218,18 @@ export function judgeRelayRun(o) {
     if (!nonNegInt(value)) invalid(`${key}가 0 이상 정수가 아니다: ${value}`);
   }
   if (!Number.isInteger(o.maxKeyRepeats) || o.maxKeyRepeats <= 1) invalid(`maxKeyRepeats가 2 이상이 아니다: ${o.maxKeyRepeats}`);
+  if (!Number.isInteger(o.outboxRows) || o.outboxRows !== o.rate * o.mainSeconds) invalid(`Outbox 행 수가 계획과 다르다: ${o.outboxRows}(계획 ${o.rate * o.mainSeconds})`);
+  if (o.remainingRows !== 0) invalid(`남은 행이 0이 아니다: ${String(o.remainingRows)}`);
+  if (o.keyPartitions !== 0) invalid(`한 키가 두 파티션에 있다: ${String(o.keyPartitions)}`);
+  if (o.batches === undefined || o.batches === null) invalid('묶음 기록이 없다');
+  else if (typeof o.batches !== 'object' || o.batches.ok !== true || !Number.isInteger(o.batches.total) || o.batches.total <= 0 || !Number.isInteger(o.batches.late) || o.batches.late < 0 || o.batches.late / o.batches.total > 0.01) {
+    invalid('묶음 기록이 고르지 않거나 없다');
+  }
+  if (!Array.isArray(o.unplannedRestarts)) invalid('계획 밖 재시작을 확인하지 못했다');
+  else if (o.unplannedRestarts.length > 0) invalid(`계획 밖으로 재시작한 파드가 있다: ${o.unplannedRestarts.join(', ')}`);
+  if (!o.baseline || typeof o.baseline !== 'object' || typeof o.baseline.runId !== 'string' || o.baseline.runId === '' || o.baseline.rate !== o.rate) {
+    invalid('릴레이를 끈 기준 실행이 없거나 같은 부하가 아니다');
+  }
   const p = o.payment;
   if (!p || typeof p !== 'object') invalid('P-T5 payment가 없다');
   else {
@@ -235,12 +239,14 @@ export function judgeRelayRun(o) {
     if (!nonNegInt(p.pullCount)) invalid(`P-T5 pullCount가 0 이상 정수가 아니다: ${p.pullCount}`);
     if (!finiteNonNeg(p.p99Ms)) invalid(`P-T5 p99가 없다: ${p.p99Ms}`);
     if (!finiteNonNeg(p.p99BrokerRestartMs)) invalid(`P-T5 브로커 구간 p99가 없다: ${p.p99BrokerRestartMs}`);
+    if (p.generatorValid !== true) invalid('같은 실행의 결제 발생기가 유효하지 않다');
+    if (!Number.isInteger(p.brokerSamples) || p.brokerSamples < 100) invalid(`결제 브로커 구간 표본이 100건 미만이다: ${String(p.brokerSamples)}`);
   }
   if (!Array.isArray(o.lagSeconds) || o.lagSeconds.length === 0 || !o.lagSeconds.every(finiteNonNeg)) invalid('릴레이 지연 표본이 없다');
   if (!Array.isArray(o.batchSeconds) || o.batchSeconds.length === 0 || !o.batchSeconds.every(finiteNonNeg)) invalid('묶음 표본이 없다');
   if (!Number.isFinite(o.leaderChangeMs) || o.leaderChangeMs <= 0) invalid('리더 변경 시간이 없다');
   if (!finiteNonNeg(o.relayCpuPctPoints)) invalid('DB CPU 증가분이 없다');
-  const faults = validateFaultRecords(o.faults, planOf(o.mainSeconds));
+  const faults = judgeInjection(o.faults, planOf(o.mainSeconds));
   if (!faults.ok) invalid(`장애 기록: ${faults.problems.join('; ')}`);
 
   const lag = summarizeSamples(o.lagSeconds);
@@ -250,7 +256,7 @@ export function judgeRelayRun(o) {
     receivedRows: o.receivedRows,
     missing: o.missingRows,
     order: o.orderViolations,
-    eventKey: o.eventKeyMismatches,
+    eventKey: Number.isFinite(o.duplicates) && o.duplicates > 0 ? o.eventKeyMismatches : '미측정',
     oldLeaderSends: o.oldLeaderSends,
     maxKeyRepeats: o.maxKeyRepeats,
     p50: lag.p50,
@@ -261,24 +267,25 @@ export function judgeRelayRun(o) {
     paymentPulls: p?.pullCount,
     leaderChangeMs: o.leaderChangeMs,
   };
-  if (problems.length > 0) return { verdict: 'invalid', problems, triggers: [], summary };
 
   const triggers = [];
   if (lag.p99 !== null && lag.p99 > RELAY_RULES.lagP99Seconds) triggers.push('relay-lag');
   if (batch.p99 !== null && batch.p99 > RELAY_RULES.batchP99Seconds) triggers.push('batch');
-  if (o.relayCpuPctPoints > RELAY_RULES.dbCpuIncreasePctPoints) triggers.push('db-cpu');
-  if (p.p99Ms > RELAY_RULES.paymentP99Ms) triggers.push('payment-p99');
-  if (p.p99BrokerRestartMs > RELAY_RULES.paymentP99Ms) triggers.push('payment-p99-broker');
+  if (finiteNonNeg(o.relayCpuPctPoints) && o.relayCpuPctPoints > RELAY_RULES.dbCpuIncreasePctPoints) triggers.push('db-cpu');
+  if (p && finiteNonNeg(p.p99Ms) && p.p99Ms > RELAY_RULES.paymentP99Ms) triggers.push('payment-p99');
+  if (p && finiteNonNeg(p.p99BrokerRestartMs) && p.p99BrokerRestartMs > RELAY_RULES.paymentP99Ms) triggers.push('payment-p99-broker');
 
-  const lost = o.missingRows > 0 || o.orderViolations > 0 || o.eventKeyMismatches > 0 || o.oldLeaderSends > 0;
-  if (lost) {
-    if (o.missingRows > 0) problems.push(`빠진 행 ${o.missingRows}건`);
-    if (o.orderViolations > 0) problems.push(`순서 뒤집힘 ${o.orderViolations}건`);
-    if (o.eventKeyMismatches > 0) problems.push(`eventKey 불일치 ${o.eventKeyMismatches}건`);
-    if (o.oldLeaderSends > 0) problems.push(`옛 리더가 재개 뒤 보낸 행 ${o.oldLeaderSends}건`);
-    return { verdict: 'fail', problems, triggers, summary };
+  const lostProblems = [];
+  if (nonNegInt(o.missingRows) && o.missingRows > 0) lostProblems.push(`빠진 행 ${o.missingRows}건`);
+  if (nonNegInt(o.orderViolations) && o.orderViolations > 0) lostProblems.push(`순서 뒤집힘 ${o.orderViolations}건`);
+  if (nonNegInt(o.eventKeyMismatches) && o.eventKeyMismatches > 0) lostProblems.push(`eventKey 불일치 ${o.eventKeyMismatches}건`);
+  if (nonNegInt(o.oldLeaderSends) && o.oldLeaderSends > 0) lostProblems.push(`옛 리더가 재개 뒤 보낸 행 ${o.oldLeaderSends}건`);
+  if (lostProblems.length > 0) {
+    // 유실·뒤집힘·이름 다름·옛 리더 보냄은 주입 실패와 겹쳐도 숨기지 않고 실패로 적는다
+    return { verdict: 'fail', problems: [...lostProblems, ...invalidProblems], triggers, summary };
   }
-  return { verdict: 'pass', problems, triggers, summary };
+  if (invalidProblems.length > 0) return { verdict: 'invalid', problems: invalidProblems, triggers: [], summary };
+  return { verdict: 'pass', problems: [], triggers, summary };
 }
 
 const planOf = (mainSeconds) => {
@@ -363,31 +370,32 @@ export function judgeWebhookDuplicates({ sent, processed } = {}) {
   return { verdict: 'fail' };
 }
 
-/** P-T1 추가 몫: 발생기 유효·시뮬레이터 원장·웹훅 중복·불변식 */
+/** P-T1 추가 몫: 발생기 유효·시뮬레이터 원장·웹훅 중복·불변식·Toxiproxy 셋 */
 export function judgePaymentFaultRun(o = {}) {
-  const problems = [];
+  const invalidProblems = [];
+  const failProblems = [];
   const g = o.generator;
   if (!g || g.valid !== true || !Number.isInteger(g.dropped) || g.dropped !== 0) {
-    return { verdict: 'invalid', problems: ['발생기가 유효하지 않다(dropped > 0 또는 valid=false)'], summary: {} };
+    invalidProblems.push('발생기가 유효하지 않다(dropped > 0 또는 valid=false)');
   }
   const sim = reconcileSimLedger({ simNdjson: o.simNdjson, payment: o.payment });
-  if (sim.verdict === 'invalid') return { verdict: 'invalid', problems: ['시뮬레이터 원장이 비었다'], summary: { ...sim } };
-  if (sim.verdict === 'fail') problems.push(`원장 대조: missing ${sim.missing.length}, duplicatePayments ${sim.duplicatePayments}`);
+  if (sim.verdict === 'invalid') invalidProblems.push('시뮬레이터 원장이 비었다');
+  else if (sim.verdict === 'fail') failProblems.push(`원장 대조: missing ${sim.missing.length}, duplicatePayments ${sim.duplicatePayments}`);
   const wh = judgeWebhookDuplicates(o.webhook ?? {});
-  if (wh.verdict === 'invalid') return { verdict: 'invalid', problems: ['웹훅 중복 발송이 2회 미만이다'], summary: { ...sim, webhook: wh.verdict } };
-  if (wh.verdict === 'fail') problems.push('웹훅이 두 번 처리됐다');
+  if (wh.verdict === 'invalid') invalidProblems.push('웹훅 중복 발송이 2회 미만이다');
+  else if (wh.verdict === 'fail') failProblems.push('웹훅이 두 번 처리됐다');
   const inv = o.invariants ?? {};
-  if (inv.P6 === 'FAIL' || inv.P1 === 'FAIL') problems.push('불변식 P1·P6 위반');
-  const verdict = problems.length > 0 ? 'fail' : 'pass';
-  return {
-    verdict,
-    problems,
-    summary: {
-      ...sim,
-      webhook: wh.verdict,
-      duplicateIssue: inv.S3 === 'SKIPPED' || inv.S3 === undefined ? '미측정' : '판정',
-    },
+  if (inv.P6 === 'FAIL' || inv.P1 === 'FAIL') failProblems.push('불변식 P1·P6 위반');
+  const toxics = judgeInjection(o.toxics, toxicPlan());
+  if (!toxics.ok) invalidProblems.push(`Toxiproxy 장애 기록: ${toxics.problems.join('; ')}`);
+  const summary = {
+    ...sim,
+    webhook: wh.verdict,
+    duplicateIssue: inv.S3 === 'SKIPPED' || inv.S3 === undefined ? '미측정' : '판정',
   };
+  if (failProblems.length > 0) return { verdict: 'fail', problems: [...failProblems, ...invalidProblems], summary };
+  if (invalidProblems.length > 0) return { verdict: 'invalid', problems: invalidProblems, summary };
+  return { verdict: 'pass', problems: [], summary };
 }
 
 export { parsePaymentFaultArgs } from './payment-fault.mjs';

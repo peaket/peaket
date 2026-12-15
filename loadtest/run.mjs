@@ -2420,26 +2420,655 @@ async function runCalibrate(a, runTag) {
 
 // ───────────── F-08-9 동결 로컬 트랙(v1 relay-fault·search·payment-fault) ─────────────
 
+/** kubectl port-forward 하나를 127.0.0.1의 빈 포트로 띄우고 그 포트를 돌려준다(끝낼 때 stop). */
+async function startF089PortForward(args) {
+  const k = await ensureTool('kubectl');
+  const child = spawn(k, ['--kubeconfig', KUBECONFIG, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const port = await new Promise((ok, no) => {
+      let buf = '';
+      const t = setTimeout(() => no(new Error(`포트 전달이 30초 안에 서지 않았다: ${buf.trim()}`)), 30_000);
+      const onData = (d) => {
+        buf += String(d);
+        const m = /Forwarding from 127[.]0[.]0[.]1:([0-9]+)/.exec(buf);
+        if (m) {
+          clearTimeout(t);
+          ok(Number(m[1]));
+        }
+      };
+      child.stdout.on('data', onData);
+      child.stderr.on('data', onData);
+      child.on('exit', (code) => {
+        clearTimeout(t);
+        no(new Error(`포트 전달이 끝났다(코드 ${code}): ${buf.trim()}`));
+      });
+    });
+    return {
+      port,
+      stop: async () => {
+        try {
+          child.kill();
+        } catch {
+          // 이미 끝났다
+        }
+      },
+    };
+  } catch (e) {
+    try {
+      child.kill();
+    } catch {
+      // 이미 끝났다
+    }
+    throw e;
+  }
+}
+
+/**
+ * v1 relay-fault 실행의 실제 deps. 증거 DB(peaket-local PostgreSQL의 f089_evidence)에 표와 보낸 목록을 만들고,
+ * 합본 이미지의 소비자 파드를 띄우며, 같은 실행의 결제(v1 payment 자식 프로세스)와 Outbox 쓰기(DB procedure)를
+ * 씨고, 확인(preflight) 뒤 fault-injector의 kind deps로 주입한다. 측정 창에서만 불린다.
+ */
+async function createRealRelayDeps({ a, runTag, plan, outDir }) {
+  const { kindFaultDeps } = await import('./runner/fault-injector.mjs');
+  const { RELAY_EVIDENCE_DDL, sentRowsSql } = await import('./runner/relay-evidence.mjs');
+  const { RELAY_EVIDENCE_SQL } = await import('./runner/relay-fault.mjs');
+  await preflightV1();
+  await ensureNamespace();
+  const pub = await stagePublic();
+  const redisTls = pub.redisTls;
+  const L = v1Layout({ redisTls });
+  const tag = String(runTag).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'run';
+  const evDb = 'f089_evidence';
+  const topic = 'f089.relay.v1';
+  const consumerPod = `f089-consumer-${tag}`;
+  const consumerCm = `f089-consumer-${tag}`;
+  const paymentOutDir = join(outDir, 'payment');
+  const paymentRunId = a.runId ?? `f089-relay-${tag}`;
+  const evidenceUrl = `postgres://postgres:peaket-local@postgres.peaket-local.svc.cluster.local:5432/${evDb}`;
+  let consumerStarted = false;
+  let paymentChild = null;
+  let writerStartMs = null;
+  let baselineRestarts = null;
+  let relayReplicasBefore = null;
+  let cleaned = false;
+
+  const kcPsql = (ns, db, sqlText, timeout = 120_000) =>
+    kc(['-n', ns, 'exec', 'deploy/postgres', '--', 'psql', '-U', 'postgres', '-d', db, '-v', 'ON_ERROR_STOP=1', '-qtA', '-c', sqlText], { timeout });
+  const kcQuery = async (ns, db, sqlText, timeout = 120_000) => {
+    const out = await kcPsql(ns, db, sqlText, timeout);
+    return Number(String(out ?? '').trim().split(/\s+/)[0]);
+  };
+  const kafkaTopicCmd = (args) => [
+    '-n', 'kafka', 'exec', 'peaket-dual-0', '-c', 'kafka', '--', 'env', 'KAFKA_HEAP_OPTS=-Xms32m -Xmx96m',
+    'bin/kafka-topics.sh', '--bootstrap-server', 'localhost:9092', ...args,
+  ];
+  const promCall = async (path) => {
+    try {
+      const r = await inBundlePod(
+        `const r = await fetch(${JSON.stringify(V1_PROMETHEUS + path)}, { signal: AbortSignal.timeout(20000) }); ` +
+          `const b = await r.json(); process.stdout.write('@@RESULT ' + JSON.stringify({ status: r.status, data: b?.data ?? null }) + '\\n');`,
+        60_000,
+      );
+      return r;
+    } catch {
+      return null;
+    }
+  };
+  const promInstantValues = async (query) => {
+    const r = await promCall(`/api/v1/query?query=${encodeURIComponent(query)}`);
+    if (!r || r.status !== 200) return [];
+    return (r.data?.result ?? []).map((x) => Number(x.value?.[1])).filter(Number.isFinite);
+  };
+  const promInstantSum = async (query) => {
+    const v = await promInstantValues(query);
+    return v.length ? v.reduce((s, x) => s + x, 0) : null;
+  };
+  const promRangeValues = async (query, startS, endS, stepS) => {
+    const r = await promCall(`/api/v1/query_range?query=${encodeURIComponent(query)}&start=${startS}&end=${endS}&step=${stepS}`);
+    if (!r || r.status !== 200) return [];
+    return (r.data?.result ?? []).flatMap((series) => (series.values ?? []).map((v) => Number(v[1]))).filter(Number.isFinite);
+  };
+  const restartSnapshot = async () => {
+    const podsJson = JSON.parse(await kc(['-n', V1_NAMESPACE, 'get', 'pods', '-l', 'app.kubernetes.io/name in (bundle,purchase-svc,payment-svc)', '-o', 'json']));
+    const map = {};
+    for (const p of podsJson.items ?? []) {
+      if (!p.metadata?.name || p.metadata.deletionTimestamp) continue;
+      const c = (p.status?.containerStatuses ?? [])[0];
+      map[p.metadata.name] = Number(c?.restartCount ?? 0);
+    }
+    try {
+      const kp = JSON.parse(await kc(['-n', 'kafka', 'get', 'pod', 'peaket-dual-0', '-o', 'json']));
+      map['peaket-dual-0'] = Number((kp.status?.containerStatuses ?? []).find((x) => x.name === 'kafka')?.restartCount ?? 0);
+    } catch {
+      // kafka 파드가 없다
+    }
+    try {
+      const cp = JSON.parse(await kc(['-n', NS, 'get', 'pod', consumerPod, '-o', 'json']));
+      map[consumerPod] = Number(cp.status?.containerStatuses?.[0]?.restartCount ?? 0);
+    } catch {
+      // 소비자 파드가 없다
+    }
+    return map;
+  };
+  const metricsScript = "fetch('http://127.0.0.1:9464/metrics').then(r=>r.text()).then(t=>process.stdout.write(t))";
+  const relayDeployName = 'purchase-svc-outbox-relay';
+
+  const deps = {
+    now: () => Date.now(),
+    sleep: (ms) => sleep(ms),
+    async relayPods() {
+      const out = await kc(['-n', V1_NAMESPACE, 'get', 'pods', '-l', 'app.kubernetes.io/name=purchase-svc,app.kubernetes.io/component=outbox-relay', '-o', 'json']);
+      return JSON.parse(out).items
+        .filter((p) => !p.metadata?.deletionTimestamp)
+        .map((p) => p.metadata.name)
+        .sort();
+    },
+    async leaderMetric(pod) {
+      try {
+        const text = await kc(['-n', V1_NAMESPACE, 'exec', pod, '--', 'node', '-e', metricsScript]);
+        const m = /^outbox_relay_is_leader\{[^}]*service="purchase-svc"[^}]*\} (\d)$/m.exec(text);
+        return m ? Number(m[1]) : null;
+      } catch {
+        return null;
+      }
+    },
+    async nodeReady() {
+      execFileSync('docker', ['exec', KIND_NODE, 'crictl', 'ps'], { stdio: ['ignore', 'ignore', 'ignore'], timeout: 30_000 });
+      return true;
+    },
+    async kafkaToleranceSeconds() {
+      const kafka = JSON.parse(await kc(['-n', 'kafka', 'get', 'kafka', 'peaket', '-o', 'json']));
+      const probe = kafka.spec?.kafka?.livenessProbe ?? {};
+      const failureThreshold = Number(probe.failureThreshold ?? 3);
+      const periodSeconds = Number(probe.periodSeconds ?? 15);
+      return failureThreshold * periodSeconds;
+    },
+    async prepare() {
+      await kcPsql('peaket-local', 'peaket', `drop database if exists ${evDb} with (force)`, 120_000).catch(() => {});
+      await kcPsql('peaket-local', 'peaket', `create database ${evDb}`, 120_000);
+      await kcPsql('peaket-local', evDb, RELAY_EVIDENCE_DDL, 120_000);
+      await kcPsql('peaket-local', evDb, sentRowsSql(plan.load.rows), 30 * 60_000);
+      const topics = await kc(kafkaTopicCmd(['--list'])).catch(() => '');
+      if (!String(topics).split(/\r?\n/).map((s) => s.trim()).includes(topic)) {
+        await kc(kafkaTopicCmd(['--create', '--if-not-exists', '--topic', topic, '--partitions', '6', '--replication-factor', '1']));
+      }
+      const partitionSql = `do $$ begin
+  if to_regclass('public.outbox_f089') is null then
+    create table public.outbox_f089 (like public.outbox including defaults including constraints);
+    alter table public.outbox attach partition public.outbox_f089 for values from ('00000000-0000-0000-0000-000000000000') to ('00000000-0000-7000-8001-000000000000');
+  end if;
+end $$`;
+      await kcPsql(V1_NAMESPACE, V1_DATABASES.purchase, partitionSql, 120_000);
+      const procSql = `create or replace procedure public.f089_load_copy(p_start_ms bigint, p_rows bigint, p_batch_rows integer) language plpgsql as $$
+declare
+  b integer := 0;
+  n bigint := 1;
+  planned bigint;
+  committed bigint;
+  first_n bigint;
+  last_n bigint;
+  target timestamptz;
+begin
+  create table if not exists public.f089_load_batches (batch integer primary key, planned_ms bigint not null, committed_ms bigint not null);
+  truncate public.f089_load_batches;
+  while n <= p_rows loop
+    planned := p_start_ms + b::bigint * 100;
+    target := to_timestamp(planned / 1000.0);
+    while clock_timestamp() < target loop
+      perform pg_sleep(greatest(0, extract(epoch from (target - clock_timestamp()))));
+    end loop;
+    first_n := n;
+    last_n := least(n + p_batch_rows - 1, p_rows);
+    insert into public.outbox (id, topic, msg_key, payload)
+    select ('00000000-0000-7000-8000-' || lpad(g::text, 12, '0'))::uuid,
+           ${`'${topic}'`},
+           'k-' || ((g - 1) % 10),
+           convert_to('{"id":"00000000-0000-7000-8000-' || lpad(g::text, 12, '0') || '","key":"k-' || ((g - 1) % 10) || '","seq":' || (((g - 1) / 10) + 1) || ',"eventKey":"evt-' || g || '"}', 'UTF8')
+    from generate_series(first_n, last_n) as g;
+    committed := (extract(epoch from clock_timestamp()) * 1000)::bigint;
+    insert into public.f089_load_batches (batch, planned_ms, committed_ms) values (b, planned, committed);
+    commit;
+    b := b + 1;
+    n := last_n + 1;
+  end loop;
+end $$`;
+      await kcPsql(V1_NAMESPACE, V1_DATABASES.purchase, procSql, 120_000);
+      if (plan.relay === 'off') {
+        try {
+          const dep = JSON.parse(await kc(['-n', V1_NAMESPACE, 'get', 'deploy', relayDeployName, '-o', 'json']));
+          relayReplicasBefore = dep.spec?.replicas ?? 2;
+          await kc(['-n', V1_NAMESPACE, 'scale', `deploy/${relayDeployName}`, '--replicas=0']);
+        } catch {
+          // 릴레이 배포가 없다
+        }
+      }
+    },
+    async startConsumer() {
+      const script = readFileSync(join(REPO, 'loadtest', 'runner', 'relay-consumer.mjs'), 'utf8');
+      await applyObject({ apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: consumerCm, namespace: NS }, data: { 'relay-consumer.mjs': script } });
+      await kc(['-n', NS, 'delete', 'pod', consumerPod, '--ignore-not-found', '--wait=true']).catch(() => {});
+      await createObject({
+        apiVersion: 'v1',
+        kind: 'Pod',
+        metadata: { name: consumerPod, namespace: NS, labels: { 'app.kubernetes.io/name': 'f089-consumer', 'app.kubernetes.io/part-of': 'peaket-loadtest' } },
+        spec: {
+          restartPolicy: 'Never',
+          automountServiceAccountToken: false,
+          securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
+          containers: [
+            {
+              name: 'consumer',
+              image: 'peaket/bundle:local',
+              imagePullPolicy: 'Never',
+              workingDir: '/app',
+              command: ['node', '/scripts/relay-consumer.mjs'],
+              env: [
+                { name: 'PEAKET_KAFKA_BROKERS', value: L.kafkaBrokers },
+                { name: 'F089_TOPIC', value: topic },
+                { name: 'F089_GROUP', value: 'peaket-f089-relay-consumer' },
+                { name: 'F089_EVIDENCE_DATABASE_URL', value: evidenceUrl },
+              ],
+              resources: { requests: { cpu: '100m', memory: '128Mi' }, limits: { cpu: '500m', memory: '256Mi' } },
+              securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: ['ALL'] } },
+              volumeMounts: [
+                { name: 'script', mountPath: '/scripts', readOnly: true },
+                { name: 'tmp', mountPath: '/tmp' },
+              ],
+            },
+          ],
+          volumes: [
+            { name: 'script', configMap: { name: consumerCm } },
+            { name: 'tmp', emptyDir: { sizeLimit: '64Mi' } },
+          ],
+        },
+      });
+      consumerStarted = true;
+      await waitPodReady(consumerPod);
+    },
+    async startPayment(paymentPlan) {
+      mkdirSync(paymentOutDir, { recursive: true });
+      const args = [
+        'loadtest/run.mjs', 'v1', 'payment',
+        '--users', String(paymentPlan.users),
+        '--rate', String(paymentPlan.rate),
+        '--warm', String(paymentPlan.warmSeconds),
+        '--main', String(paymentPlan.mainSeconds),
+        '--generators', '1',
+        '--seats-per-order', String(paymentPlan.seatsPerOrder),
+        '--out', paymentOutDir,
+        ...(a.invariants ? ['--invariants'] : []),
+      ];
+      const child = spawn(process.execPath, args, { cwd: REPO, env: process.env, stdio: ['ignore', 'inherit', 'inherit'] });
+      paymentChild = child;
+      let spawnError = null;
+      child.on('error', (e) => {
+        spawnError = e;
+      });
+      const done = new Promise((resolve, reject) => {
+        child.on('exit', (code, signal) => {
+          paymentChild = null;
+          if (spawnError) return reject(spawnError);
+          let steps = [];
+          try {
+            const consolePath = join(paymentOutDir, 'console.ndjson');
+            if (existsSync(consolePath)) steps = splitPaySteps(readFileSync(consolePath, 'utf8')).steps;
+          } catch {
+            steps = [];
+          }
+          let generatorValid = false;
+          try {
+            const g = JSON.parse(readFileSync(join(paymentOutDir, 'generator.json'), 'utf8'));
+            generatorValid = code === 0 && g?.judge?.valid === true;
+          } catch {
+            generatorValid = false;
+          }
+          resolve({ runId: paymentRunId, steps, generatorValid, pullCount: null, exitCode: code, signal });
+        });
+      });
+      return { done };
+    },
+    async startWriter(load) {
+      writerStartMs = Date.now();
+      baselineRestarts = await restartSnapshot().catch(() => null);
+      const k = await ensureTool('kubectl');
+      const child = spawn(
+        k,
+        [
+          '--kubeconfig', KUBECONFIG, '-n', V1_NAMESPACE, 'exec', 'deploy/postgres', '--',
+          'psql', '-U', 'postgres', '-d', V1_DATABASES.purchase, '-v', 'ON_ERROR_STOP=1', '-qtA', '-c',
+          `call public.f089_load_copy(${writerStartMs}, ${load.rows}, ${load.batchRows})`,
+        ],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      let stderr = '';
+      child.stderr.on('data', (d) => {
+        stderr += String(d);
+      });
+      const done = new Promise((resolve, reject) => {
+        child.on('exit', async (code) => {
+          if (code !== 0) return reject(new Error(`Outbox 쓰기 실패(종료 코드 ${code}): ${stderr.slice(-500)}`));
+          try {
+            const out = await kcPsql(V1_NAMESPACE, V1_DATABASES.purchase, 'select planned_ms, committed_ms from public.f089_load_batches order by batch', 120_000);
+            const batches = String(out ?? '').trim() === ''
+              ? []
+              : String(out).trim().split(/\r?\n/).map((l) => {
+                  const [p, c] = l.split('|');
+                  return { plannedMs: Number(p), committedMs: Number(c) };
+                });
+            resolve({ rows: load.rows, batches });
+          } catch (e) {
+            reject(e);
+          }
+        });
+      });
+      return { startMs: writerStartMs, done };
+    },
+    async remaining() {
+      return kcQuery(V1_NAMESPACE, V1_DATABASES.purchase, 'select count(*) from outbox where sent_at is null');
+    },
+    async count(name) {
+      if (name === 'received') return kcQuery('peaket-local', evDb, 'select count(*) from f089_received');
+      const sqlText = RELAY_EVIDENCE_SQL[name];
+      if (typeof sqlText !== 'string') throw new Error(`모르는 증거 집계: ${name}`);
+      if (name === 'duplicatesAfter') {
+        const after = new Date(writerStartMs ?? Date.now()).toISOString();
+        return kcQuery('peaket-local', evDb, sqlText.replaceAll('$1', `'${after}'::timestamptz`));
+      }
+      return kcQuery('peaket-local', evDb, sqlText);
+    },
+    async samples() {
+      const startS = Math.floor((writerStartMs ?? Date.now()) / 1000);
+      const endS = Math.floor(Date.now() / 1000);
+      const stepS = Math.max(1, Math.ceil((endS - startS) / 120));
+      let lagSeconds = [];
+      let batchSeconds = [];
+      if (endS > startS) {
+        lagSeconds = await promRangeValues('outbox_relay_lag_seconds{service="purchase-svc"}', startS, endS, stepS);
+        batchSeconds = await promRangeValues('histogram_quantile(0.99, sum(rate(outbox_relay_batch_seconds_bucket{service="purchase-svc"}[30s])) by (le))', startS, endS, stepS);
+      }
+      if (lagSeconds.length === 0) lagSeconds = await promInstantValues('outbox_relay_lag_seconds{service="purchase-svc"}');
+      if (batchSeconds.length === 0) batchSeconds = await promInstantValues('histogram_quantile(0.99, sum(rate(outbox_relay_batch_seconds_bucket{service="purchase-svc"}[30s])) by (le))');
+      const cpuPct = await promInstantSum('sum(rate(container_cpu_usage_seconds_total{namespace="v1",pod=~"postgres-.*",container="postgres"}[1m])) * 100');
+      let baseline = null;
+      let relayCpuPctPoints = null;
+      const baselinePath = process.env.PEAKET_F089_BASELINE ? resolve(process.env.PEAKET_F089_BASELINE) : resolve(outDir, '..', 'baseline', 'relay-run.json');
+      if (existsSync(baselinePath)) {
+        try {
+          const b = JSON.parse(readFileSync(baselinePath, 'utf8'));
+          if (typeof b?.runId === 'string' && typeof b?.plan?.rate === 'number') baseline = { runId: b.runId, rate: b.plan.rate };
+          if (Number.isFinite(cpuPct) && Number.isFinite(b?.cpuPct)) relayCpuPctPoints = Math.max(0, cpuPct - b.cpuPct);
+        } catch {
+          baseline = null;
+        }
+      }
+      return {
+        lagSeconds,
+        batchSeconds,
+        relayCpuPctPoints,
+        baseline: baseline ?? { runId: null, rate: null },
+        cpuPct: Number.isFinite(cpuPct) ? cpuPct : null,
+      };
+    },
+    async unplannedRestarts() {
+      if (!baselineRestarts) return null;
+      try {
+        const nowMap = await restartSnapshot();
+        const changed = [];
+        for (const [pod, count] of Object.entries(nowMap)) {
+          if (!Object.hasOwn(baselineRestarts, pod)) changed.push(pod);
+          else if (count > baselineRestarts[pod]) changed.push(pod);
+        }
+        for (const pod of Object.keys(baselineRestarts)) if (!Object.hasOwn(nowMap, pod)) changed.push(`${pod}(사라짐)`);
+        return changed;
+      } catch {
+        return null;
+      }
+    },
+    async restore() {
+      if (cleaned) return;
+      cleaned = true;
+      try {
+        if (paymentChild) paymentChild.kill();
+      } catch {
+        // 이미 끝났다
+      }
+      if (consumerStarted) {
+        await kc(['-n', NS, 'delete', 'pod', consumerPod, '--ignore-not-found', '--wait=true']).catch(() => {});
+        await kc(['-n', NS, 'delete', 'configmap', consumerCm, '--ignore-not-found']).catch(() => {});
+      }
+      if (relayReplicasBefore !== null) {
+        await kc(['-n', V1_NAMESPACE, 'scale', `deploy/${relayDeployName}`, `--replicas=${relayReplicasBefore}`]).catch(() => {});
+      }
+    },
+  };
+  // kindFaultDeps의 target/pidOf/pidsOf/signal/states/restarts/leaseHolder/published/kafka*/db-cut를 같은 무대에 잇는다
+  const kind = await kindFaultDeps({
+    relay: { namespace: V1_NAMESPACE, lease: 'purchase-svc-outbox-relay', selector: 'app.kubernetes.io/name=purchase-svc,app.kubernetes.io/component=outbox-relay', service: 'purchase-svc', container: 'relay' },
+    kafka: { namespace: 'kafka', pod: 'peaket-dual-0', container: 'kafka', topic },
+    db: {
+      role: 'postgres',
+      query: async (sqlText) => kc(['-n', V1_NAMESPACE, 'exec', 'deploy/postgres', '--', 'psql', '-U', 'postgres', '-d', V1_DATABASES.purchase, '-qtA', '-c', sqlText]),
+    },
+  });
+  return Object.assign(deps, kind);
+}
+
+/**
+ * v1 payment-fault 실행: 결제 실행에 Toxiproxy 셋(20·45·70초)과 웹훅 중복 보내기, 원장 대조를 잇고
+ * judgePaymentFaultRun으로 판정한다. Toxiproxy 셋 가운데 하나라도 안 걸리면 무효다.
+ */
+async function runPaymentFaultExecute(a, runTag, outDir, base) {
+  const { toxicDeps, toxicPlan, scheduleFaults } = await import('./runner/fault-injector.mjs');
+  const { judgePaymentFaultRun, judgeWebhookDuplicates, webhookDuplicatePlan } = await import('./runner/relay-fault.mjs');
+  const warmSeconds = 10;
+  const mainSeconds = Math.ceil(a.payments / a.rate);
+  if (!Number.isInteger(mainSeconds) || mainSeconds < 60 || mainSeconds > 7200) {
+    throw new UsageError(`v1 payment-fault의 본구간(${mainSeconds}초 = payments ÷ rate)이 60~7,200초 밖이다`);
+  }
+  const users = a.rate * (warmSeconds + mainSeconds) + 2;
+  if (users * 2 > 100_000) throw new UsageError(`v1 payment-fault의 좌석(사용자 ${users} × 2석)이 10만 석을 넘는다`);
+  const plan = { warmSeconds, mainSeconds, users, rate: a.rate, generators: a.generators, webhookDuplicates: a.webhookDuplicates, toxics: toxicPlan() };
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, 'command.json'), JSON.stringify({ ...base, plan, webhook: webhookDuplicatePlan({ webhookId: `f089-${runTag}`, duplicates: a.webhookDuplicates }) }, null, 2));
+  await preflightV1();
+  await ensureNamespace();
+  let token = process.env.TOXIPROXY_AUTH_TOKEN;
+  if (!token) {
+    const raw = (await kc(['-n', V1_NAMESPACE, 'get', 'secret', 'f089-toxiproxy-auth', '-o', 'jsonpath={.data.TOXIPROXY_AUTH_TOKEN}']).catch(() => '')).trim();
+    token = Buffer.from(raw, 'base64').toString('utf8');
+  }
+  if (!token) throw new Error('Toxiproxy 토큰을 읽지 못했다. 먼저 TOXIPROXY_AUTH_TOKEN을 정해 node tools/local/toxiproxy.mjs up으로 올린다');
+  const controlPf = await startF089PortForward(['-n', V1_NAMESPACE, 'port-forward', '--address', '127.0.0.1', 'deploy/f089-toxiproxy', ':8474']);
+  const dataPf = await startF089PortForward(['-n', V1_NAMESPACE, 'port-forward', '--address', '127.0.0.1', 'deploy/f089-toxiproxy', ':18080']);
+  const createdWebhookService = { value: false };
+  let simKey = '';
+  try {
+    const control = `http://127.0.0.1:${controlPf.port}`;
+    const auth = { authorization: `Bearer ${token}` };
+    let ready = false;
+    const end = Date.now() + 30_000;
+    for (;;) {
+      const ok = await fetch(`${control}/version`, { headers: auth }).then((r) => r.ok, () => false);
+      if (ok) {
+        ready = true;
+        break;
+      }
+      if (Date.now() > end) break;
+      await sleep(500);
+    }
+    if (!ready) throw new Error('Toxiproxy 제어 API가 30초 안에 답하지 않았다');
+    const populated = await fetch(`${control}/populate`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify([{ name: 'pg-simulator', listen: '0.0.0.0:18080', upstream: 'pg-simulator.v1.svc.cluster.local:8790', enabled: true }]),
+    });
+    if (!populated.ok) throw new Error(`Toxiproxy 프록시를 만들지 못했다: HTTP ${populated.status}`);
+    const simRaw = (await kc(['-n', V1_NAMESPACE, 'get', 'secret', 'pg-simulator', '-o', 'jsonpath={.data.PG_SIMULATOR_SECRET_KEY}'])).trim();
+    simKey = Buffer.from(simRaw, 'base64').toString('utf8');
+    const probeHeaders = { authorization: `Basic ${Buffer.from(`${simKey}:`).toString('base64')}` };
+    const paymentOutDir = join(outDir, 'payment');
+    mkdirSync(paymentOutDir, { recursive: true });
+    const loadStartMs = Date.now();
+    const tDeps = {
+      now: () => Date.now(),
+      sleep: (ms) => sleep(ms),
+      ...toxicDeps({ control, token, proxy: 'pg-simulator', probeUrl: `http://127.0.0.1:${dataPf.port}/sim/ledger`, probeHeaders }),
+    };
+    const faultPromise = scheduleFaults(toxicPlan(), loadStartMs, tDeps);
+    const child = spawn(
+      process.execPath,
+      [
+        'loadtest/run.mjs', 'v1', 'payment',
+        '--users', String(users), '--rate', String(a.rate), '--warm', String(warmSeconds), '--main', String(mainSeconds),
+        '--generators', String(a.generators), '--seats-per-order', '2', '--out', paymentOutDir,
+        ...(a.invariants ? ['--invariants'] : []),
+      ],
+      { cwd: REPO, env: process.env, stdio: ['ignore', 'inherit', 'inherit'] },
+    );
+    const exitCode = await new Promise((resolve, reject) => {
+      child.on('error', reject);
+      child.on('exit', (code) => resolve(code));
+    });
+    const toxics = await faultPromise;
+    writeFileSync(join(outDir, 'faults.ndjson'), `${toxics.map((r) => JSON.stringify(r)).join('\n')}\n`);
+    let generator = { valid: false, dropped: 0 };
+    try {
+      const g = JSON.parse(readFileSync(join(paymentOutDir, 'generator.json'), 'utf8'));
+      generator = { valid: g?.judge?.valid === true, dropped: Number(g?.dropped ?? 0) };
+    } catch {
+      generator = { valid: false, dropped: 0 };
+    }
+    const ledgerScript = V1_LEDGER_SCRIPT().replaceAll('env.PEAKET_PG_SIM_URL', JSON.stringify(v1Layout({ redisTls: (await stagePublic()).redisTls }).pgSimUrl));
+    const ledger = await inBundlePod(ledgerScript, 300_000).catch(() => ({ status: 0, body: '' }));
+    const simNdjson = ledger.status === 200 ? ledger.body : '';
+    const payRowsOut = await kc(['-n', V1_NAMESPACE, 'exec', 'deploy/postgres', '--', 'psql', '-U', 'postgres', '-d', V1_DATABASES.payment, '-qtA', '-c', 'select pg_payment_ref from payment']).catch(() => '');
+    const paymentRows = String(payRowsOut)
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((ref) => ({ payment_ref: ref }));
+    // 웹훅 중복: 시뮬레이터가 같은 webhook-id로 duplicates번 payment-svc에 보낸다
+    let webhook = { sent: 0, processed: 0 };
+    try {
+      const svcExists = await kc(['-n', V1_NAMESPACE, 'get', 'service', 'payment-svc', '-o', 'name']).catch(() => '');
+      if (!svcExists.trim()) {
+        await applyObject({
+          apiVersion: 'v1',
+          kind: 'Service',
+          metadata: { name: 'payment-svc', namespace: V1_NAMESPACE, labels: { 'app.kubernetes.io/part-of': 'peaket-f089' } },
+          spec: {
+            selector: { 'app.kubernetes.io/name': 'bundle', 'app.kubernetes.io/component': 'service' },
+            ports: [{ name: 'payment', port: 8084, targetPort: 8084 }],
+          },
+        });
+        createdWebhookService.value = true;
+      }
+      const firstRef = paymentRows[0]?.payment_ref ?? '';
+      const deliver = await inBundlePod(
+        `import { readFileSync } from 'node:fs';
+const env = Object.fromEntries(readFileSync(process.env.PEAKET_BUNDLE_ENV_DIR + '/payment-svc.env', 'utf8').split('\\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+const authorization = 'Basic ' + Buffer.from(env.PEAKET_PG_SIM_SECRET_KEY + ':').toString('base64');
+const r = await fetch(${JSON.stringify(v1Layout({ redisTls: (await stagePublic()).redisTls }).pgSimUrl)} + '/sim/webhooks/deliver', { method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify({ targetUrl: 'http://payment-svc.v1.svc.cluster.local:8084/v1/webhooks/toss', duplicates: ${a.webhookDuplicates}, ${payRowsOut ? `paymentKey: ${JSON.stringify('')},` : ''} }) });
+const body = await r.text();
+process.stdout.write('@@RESULT ' + JSON.stringify({ status: r.status, body }) + '\\n');`,
+        60_000,
+      );
+      let sent = 0;
+      if (deliver.status === 200) {
+        try {
+          sent = Number(JSON.parse(deliver.body).sent ?? 0);
+        } catch {
+          sent = 0;
+        }
+      }
+      let processed = 0;
+      try {
+        const received = await kc([
+          '-n', V1_NAMESPACE, 'exec', 'deploy/postgres', '--', 'psql', '-U', 'postgres', '-d', V1_DATABASES.payment, '-qtA', '-c',
+          "select count(*) from webhook_receipt where received_at > now() - interval '5 minutes'",
+        ]);
+        processed = Number(String(received ?? '').trim()) || 0;
+      } catch {
+        processed = 0;
+      }
+      webhook = { sent, processed };
+      void firstRef;
+    } catch {
+      webhook = { sent: 0, processed: 0 };
+    }
+    let invariants = { P1: 'SKIPPED', P6: 'SKIPPED', S3: 'SKIPPED' };
+    try {
+      const csv = readFileSync(join(paymentOutDir, 'invariants.csv'), 'utf8');
+      const map = Object.fromEntries(csv.trim().split('\n').slice(1).map((l) => l.split(',')).map((c) => [c[0], c[c.length - 2]]));
+      invariants = { P1: map.P1 ?? 'SKIPPED', P6: map.P6 ?? 'SKIPPED', S3: map.S3 ?? 'SKIPPED' };
+    } catch {
+      // 불변식 파일이 없다
+    }
+    const judged = judgePaymentFaultRun({ generator, simNdjson, payment: paymentRows, webhook, invariants, toxics });
+    const run = { ...judged, runId: a.runId ?? `f089-pt1-${String(runTag).slice(0, 10)}`, plan, generator, webhook, invariants, toxics, paymentExitCode: exitCode, ...(judgeWebhookDuplicates(webhook).verdict ? { webhookVerdict: judgeWebhookDuplicates(webhook).verdict } : {}) };
+    writeFileSync(join(outDir, 'payment-fault-run.json'), JSON.stringify(run, null, 2));
+    log(`F-08-9 payment-fault: 판정 ${judged.verdict}${judged.problems?.length ? ` (${judged.problems.join('; ')})` : ''}`);
+    return { outDir, exitCode: judged.verdict === 'pass' ? 0 : 1 };
+  } finally {
+    if (createdWebhookService.value) await kc(['-n', V1_NAMESPACE, 'delete', 'service', 'payment-svc', '--ignore-not-found']).catch(() => {});
+    await controlPf.stop();
+    await dataPf.stop();
+  }
+}
+
 /**
  * F-08-9 명령은 측정 창 전에는 계획만 쓴다(측정·Docker·kind·k6를 시작하지 않는다).
  * 측정 창에서 PEAKET_F089_EXECUTE=1을 주면 같은 계획을 남기고 실행 절차로 넘긴다.
+ * v1 relay-fault 실행은 확인 → 세기 → 같은 실행 결제 → 판정을 relay-run이, v1 payment-fault 실행은
+ * Toxiproxy 셋·웹훅 중복·원장 대조를 이어 judgePaymentFaultRun으로 판정한다.
  */
 async function runF089Command(a, runTag, kind) {
   const outDir = resolve(a.out ?? join('.cache', 'peaket-f09', kind, a.runId ?? runTag));
-  mkdirSync(outDir, { recursive: true });
-  const base = { tool: kind, args: a, recordedAt: new Date().toISOString(), execute: process.env.PEAKET_F089_EXECUTE === '1' };
+  const execute = process.env.PEAKET_F089_EXECUTE === '1';
+  const base = { tool: kind, args: a, recordedAt: new Date().toISOString(), execute };
+  if (!execute) {
+    mkdirSync(outDir, { recursive: true });
+    if (kind === 'relay-fault') {
+      const { relayRunPlan, runRelayFault } = await import('./runner/relay-run.mjs');
+      void runRelayFault;
+      const plan = relayRunPlan(a, { checkPaymentLimit: false });
+      const m = await import('./runner/relay-fault.mjs');
+      writeFileSync(join(outDir, 'command.json'), JSON.stringify({ ...base, plan, load: plan.load, faults: plan.faults, evidenceSql: m.RELAY_EVIDENCE_SQL }, null, 2));
+    } else if (kind === 'search') {
+      const m = await import('./runner/search-measure.mjs');
+      writeFileSync(join(outDir, 'command.json'), JSON.stringify({ ...base, rules: m.SEARCH_RULES }, null, 2));
+    } else {
+      const p = await import('./runner/relay-fault.mjs');
+      writeFileSync(join(outDir, 'command.json'), JSON.stringify({ ...base, webhook: p.webhookDuplicatePlan({ webhookId: `f089-${runTag}`, duplicates: a.webhookDuplicates }), rules: { payments: a.payments, rate: a.rate, generators: a.generators } }, null, 2));
+    }
+    log(`F-08-9 ${kind}: 계획을 ${outDir}에 남겼다 (측정 전 — Docker·kind·k6를 시작하지 않는다)`);
+    return { outDir, exitCode: 0 };
+  }
   if (kind === 'relay-fault') {
-    const m = await import('./runner/relay-fault.mjs');
-    const plan = m.relayLoadPlan({ mainSeconds: a.mainSeconds, rate: a.rate });
-    writeFileSync(join(outDir, 'command.json'), JSON.stringify({ ...base, load: plan, faults: m.faultPlan({ mainSeconds: a.mainSeconds }), evidenceSql: m.RELAY_EVIDENCE_SQL }, null, 2));
-  } else if (kind === 'search') {
+    const { relayRunPlan, runRelayFault } = await import('./runner/relay-run.mjs');
+    // 사용자 5만 상한을 넘는 결제는 무대를 찾기 전에 거절하고 되는 --payment-rate를 말한다
+    const plan = relayRunPlan(a);
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(join(outDir, 'command.json'), JSON.stringify({ ...base, plan, load: plan.load, faults: plan.faults }, null, 2));
+    const deps = await createRealRelayDeps({ a, runTag, plan, outDir });
+    const r = await runRelayFault(a, deps);
+    log(`F-08-9 relay-fault: 판정 ${r.run.verdict}${r.run.problems?.length ? ` (${r.run.problems.join('; ')})` : ''}`);
+    return { outDir, exitCode: r.exitCode };
+  }
+  if (kind === 'payment-fault') {
+    const r = await runPaymentFaultExecute(a, runTag, outDir, base);
+    return r;
+  }
+  // search는 아직 실행 경로를 잇지 않는다(계획만 남긴다)
+  mkdirSync(outDir, { recursive: true });
+  if (kind === 'search') {
     const m = await import('./runner/search-measure.mjs');
     writeFileSync(join(outDir, 'command.json'), JSON.stringify({ ...base, rules: m.SEARCH_RULES }, null, 2));
   } else {
     const p = await import('./runner/relay-fault.mjs');
     writeFileSync(join(outDir, 'command.json'), JSON.stringify({ ...base, webhook: p.webhookDuplicatePlan({ webhookId: `f089-${runTag}`, duplicates: a.webhookDuplicates }), rules: { payments: a.payments, rate: a.rate, generators: a.generators } }, null, 2));
   }
-  log(`F-08-9 ${kind}: 계획을 ${outDir}에 남겼다${base.execute ? ' (측정 창 실행 표시)' : ' (측정 전 — Docker·kind·k6를 시작하지 않는다)'}`);
+  log(`F-08-9 ${kind}: 계획을 ${outDir}에 남겼다`);
   return { outDir, exitCode: 0 };
 }
 

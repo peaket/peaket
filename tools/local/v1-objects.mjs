@@ -264,12 +264,14 @@ export function v1PostgresObjects(env = process.env) {
  * - v1-postgres: 전용 PostgreSQL의 비밀번호(무대마다 새로)
  * - v1-redis-tls: Valkey TLS 시험 인증 기관과 서버 인증서(TLS를 끈 무대에도 만든다. 합본·릴레이가 인증 기관 파일을 붙인다)
  * - pg-simulator: 결제 시뮬레이터 시험 키
- * @param {{ keys: ReturnType<typeof import('./v1-stage.mjs').v1Keys>, layout: ReturnType<typeof v1Layout>, tls: { ca: string, cert: string, key: string }, replicas: number, plainFifo?: boolean }} o plainFifo: 순수 선착순 시험 값(ADR-0459)
+ * @param {{ keys: ReturnType<typeof import('./v1-stage.mjs').v1Keys>, layout: ReturnType<typeof v1Layout>, tls: { ca: string, cert: string, key: string }, replicas: number, plainFifo?: boolean, pgSimProxy?: boolean }} o plainFifo: 순수 선착순 시험 값(ADR-0459), pgSimProxy: 결제 서비스·결제 릴레이의 시뮬레이터 주소만 Toxiproxy로(F-08-9-tools T5)
  */
 export function v1Secrets(o) {
   const L = o.layout;
   if (!Number.isInteger(o.replicas) || o.replicas < 1) throw new RangeError('합본 복제 수는 1 이상 정수다');
   const db = v1DatabaseUrls(o.keys.dbPassword);
+  // --pg-sim-proxy는 결제 쪽 주소만 바꾼다. k6 시험 인증·원장 조회(layout.pgSimUrl)는 시뮬레이터로 바로 간다(장애가 측정 도구에 걸리지 않게)
+  const pgSimUrl = o.pgSimProxy ? `http://f089-toxiproxy.${V1_NAMESPACE}.svc.cluster.local:${18080}` : L.pgSimUrl;
   const files = v1EnvFiles({
     keys: o.keys,
     queueRedisUrl: L.queueRedisUrl,
@@ -278,7 +280,7 @@ export function v1Secrets(o) {
     paymentDatabaseUrl: db.payment,
     seatmapDir: V1_PATHS.seatmapDir,
     batchResultDir: V1_PATHS.batchResultDir,
-    pgSimUrl: L.pgSimUrl,
+    pgSimUrl,
     kafkaBrokers: L.kafkaBrokers,
     prometheusUrl: L.prometheusUrl,
     paymentPodCount: o.replicas,
@@ -293,7 +295,7 @@ export function v1Secrets(o) {
   return [
     secret('v1-bundle-env', Object.fromEntries(V1_SERVICES.map((s) => [`${s}.env`, envFileText(files[/** @type {keyof typeof files} */ (s)])]))),
     secret('v1-relay-purchase', { ...relayDb(db.purchase), PEAKET_SEAT_REDIS_URL: L.seatRedisUrl }),
-    secret('v1-relay-payment', { ...relayDb(db.payment), PEAKET_PG_SIM_URL: L.pgSimUrl, PEAKET_PG_SIM_SECRET_KEY: o.keys.pgSim.secretKey, PEAKET_PG_SIM_CLIENT_KEY: o.keys.pgSim.clientKey }),
+    secret('v1-relay-payment', { ...relayDb(db.payment), PEAKET_PG_SIM_URL: pgSimUrl, PEAKET_PG_SIM_SECRET_KEY: o.keys.pgSim.secretKey, PEAKET_PG_SIM_CLIENT_KEY: o.keys.pgSim.clientKey }),
     secret('v1-redis-tls', { 'ca.crt': o.tls.ca, 'tls.crt': o.tls.cert, 'tls.key': o.tls.key }),
     secret('pg-simulator', { PG_SIMULATOR_SECRET_KEY: o.keys.pgSim.secretKey }),
     secret('v1-postgres', { POSTGRES_PASSWORD: o.keys.dbPassword }),
@@ -618,9 +620,10 @@ export function v1HelmArgs(values, repo, o = {}) {
  * v1 명령의 인자: [--redis-tls on|off](기본 on, 운영과 같다) [--replicas N](기본 값 파일의 3)
  * [--cpus N](합본 CPU 요청·한도, 1~16 정수 또는 0.25·0.5) [--memory-mi N](합본 메모리 요청·한도, 256~32768)
  * [--services <쉼표 목록>](합본에 켤 서비스, V1_SERVICES 안. 주지 않으면 값 파일의 넷이고 돌려주는 꼴에 services 칸이 없다)
- * [--plain-fifo](순수 선착순 기준선 무대, 값을 받지 않는다. 주지 않으면 plainFifo 칸이 없다, ADR-0459). 모르는 인자는 Error
+ * [--plain-fifo](순수 선착순 기준선 무대, 값을 받지 않는다. 주지 않으면 plainFifo 칸이 없다, ADR-0459)
+ * [--pg-sim-proxy](결제 서비스와 결제 릴레이의 시뮬레이터 주소만 Toxiproxy로 바꾼다, 값을 받지 않는다, F-08-9-tools T5). 모르는 인자는 Error
  * @param {string[]} argv
- * @returns {{ redisTls: boolean, replicas: number | undefined, cpus: number | undefined, memoryMi: number | undefined, services?: string[], plainFifo?: true }}
+ * @returns {{ redisTls: boolean, replicas: number | undefined, cpus: number | undefined, memoryMi: number | undefined, services?: string[], plainFifo?: true, pgSimProxy?: true }}
  */
 export function v1Plan(argv) {
   let redisTls = true;
@@ -633,9 +636,11 @@ export function v1Plan(argv) {
   /** @type {string[] | undefined} */
   let services;
   let plainFifo = false;
+  let pgSimProxy = false;
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--plain-fifo') plainFifo = true;
+    else if (a === '--pg-sim-proxy') pgSimProxy = true;
     else if (a === '--redis-tls') {
       const v = argv[++i];
       if (v !== 'on' && v !== 'off') throw new Error('--redis-tls는 on·off다');
@@ -660,7 +665,7 @@ export function v1Plan(argv) {
       } catch (e) {
         throw new Error(`--services: ${e instanceof Error ? e.message : String(e)}`);
       }
-    } else throw new Error(`v1의 모르는 인자: ${a}(쓰는 법: v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>] [--plain-fifo])`);
+    } else throw new Error(`v1의 모르는 인자: ${a}(쓰는 법: v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>] [--plain-fifo] [--pg-sim-proxy])`);
   }
-  return { redisTls, replicas, cpus, memoryMi, ...(services ? { services } : {}), ...(plainFifo ? { plainFifo } : {}) };
+  return { redisTls, replicas, cpus, memoryMi, ...(services ? { services } : {}), ...(plainFifo ? { plainFifo } : {}), ...(pgSimProxy ? { pgSimProxy } : {}) };
 }
