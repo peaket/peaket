@@ -96,8 +96,12 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
   const rule = matchRoute(pathname);
   if (rule?.kind === 'route') return NextResponse.next({ request: { headers: stripSpoofed(new Headers(req.headers)) } });
 
-  /** 로케일 자리에 모르는 글자가 온 주소(`/fr/shop`, `/foo`). 화면 묶음과 관계없이 404 화면이다 */
-  const foreign = rule?.pattern.startsWith('/[locale]') === true && splitLocale(pathname).locale === 'ko';
+  /**
+   * 로케일 자리에 모르는 글자가 온 주소(`/fr/shop`, `/foo`). 화면 묶음과 관계없이 404 화면이다.
+   * 마지막 조각에 확장자가 있는 주소(`/sale-paused.html` 같은 public 파일)는 화면이 아니라 정적 파일이라 고쳐 쓰지 않는다.
+   * 고쳐 쓰면 월렛 워커의 미리 저장 목록에 든 파일이 404가 되어 워커 설치가 실패한다(WEB-polish-2026-12-14 검증)
+   */
+  const foreign = rule?.pattern.startsWith('/[locale]') === true && splitLocale(pathname).locale === 'ko' && !/\.[A-Za-z0-9]+$/.test(pathname);
   // 경로 표에 없는 주소(없는 화면의 404 등)는 캐시 화면처럼 헤더와 CSP 틀을 단다(page-headers.ts FALLBACK)
   if (!rule || rule.group === 'cached' || foreign) {
     const requestHeaders = stripSpoofed(new Headers(req.headers));
