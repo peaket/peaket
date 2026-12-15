@@ -121,4 +121,23 @@ describe('회차 판매 설정 사본(LCH-080)', () => {
     expect(saved?.eligGates[0]?.lists).toEqual(['lumen-fanclub-2026']);
     expect(store.admission.get('ev-1')).toBe(START.getTime());
   });
+
+  test('IR-16 메모리 판매 설정 사본은 회차 규모를 보존해 listOnsaleOpens가 LARGE·MEDIUM과 규모 없음(null)을 그대로 준다', async () => {
+    const store = new MemorySaleConfigStore();
+    const events = [
+      eventRow({ eventId: 'ev-large', scale: 'LARGE' }),
+      eventRow({ eventId: 'ev-medium', scale: 'MEDIUM' }),
+      eventRow({ eventId: 'ev-none' }),
+    ];
+    const sales = { read: async () => state({ events }) } as unknown as SaleStore;
+    const publish = new PublishSaleConfigs(sales, store, new NoopSaleConfigFacts(), fakeClock({ now: OPEN.getTime() - 60_000 }));
+    await publish.run({ productionId: 'prod-1', tenantId: 'prom-1' });
+    const opens = await store.listOnsaleOpens(new Date(OPEN.getTime() - 1), new Date(OPEN.getTime() + 1), 10);
+    expect(opens.map((o) => [o.eventId, o.scale])).toEqual([
+      ['ev-large', 'LARGE'],
+      ['ev-medium', 'MEDIUM'],
+      ['ev-none', null],
+    ]);
+    expect(await store.get('ev-large')).toMatchObject({ scale: 'LARGE' });
+  });
 });

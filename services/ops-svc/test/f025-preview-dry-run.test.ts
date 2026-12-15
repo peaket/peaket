@@ -388,6 +388,26 @@ describe('F025-PREVIEW 받은 값 검사·범위·키 수(B21~B23)', () => {
     expect(transport.calls).toEqual([]);
   });
 
+  test('IR-14 명령 3에서 purchase/queue 어느 쪽에도 속하지 않는 키는 받는 쪽에 보내지 않고 unknown-key로 남긴다', async () => {
+    const { transport, source } = wire();
+    transport.answer('purchase-svc', E1, { purchaseSessions: 10, paymentSessions: 1, holdsPerSecond5m: 1, paymentAcceptsPerSecond5m: 1 }, { measuredAtMs: NOW, podName: 'p' });
+    transport.answer('queue-svc', E1, { waiting: 5 }, { measuredAtMs: NOW, podName: 'q' });
+    const r = await source.count(killEvents([E1]), [...PURCHASE_KEYS, ...QUEUE_KEYS, 'bogus', 'currentTarget'], NOW);
+    expect(valuesOf(r.counted)).toEqual({ purchaseSessions: 10, paymentSessions: 1, holdsPerSecond5m: 1, paymentAcceptsPerSecond5m: 1, waiting: 5 });
+    expect(reasons(r.unavailable)).toEqual({ bogus: 'unknown-key', currentTarget: 'unknown-key' });
+    const sentKeys = transport.calls.flatMap((c) => [...c.req.keys]);
+    expect(sentKeys).not.toContain('bogus');
+    expect(sentKeys).not.toContain('currentTarget');
+  });
+
+  test('IR-14 명령 3의 범위가 소문자 UUID가 아니면 받는 쪽을 부르지 않고 계획 8.1의 사유 no-source로 답한다', async () => {
+    const { transport, source } = wire();
+    const r = await source.count({ type: 'KILL_SWITCH', params: { scope: 'EVENT', eventIds: ['../../admin'] } }, ['waiting', 'purchaseSessions'], NOW);
+    expect(r.counted).toEqual([]);
+    expect(reasons(r.unavailable)).toEqual({ waiting: 'no-source', purchaseSessions: 'no-source' });
+    expect(transport.calls).toEqual([]);
+  });
+
   test('F025-PREVIEW ⑨ 시작 파일(main.ts)은 명령 1·3의 dryRunSources에 ControlPreviewDryRunSource를 F-02-1의 대상 찾기·전송으로 넘긴다', () => {
     const code = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
       .split('\n')
@@ -427,5 +447,6 @@ describe('[ASVS v5.0.0-1.3.6] PreviewControl 대상은 ControlTargets에서만 �
     expect(transport.calls).toEqual([]);
     expect(r.counted).toEqual([]);
     expect(r.unavailable.map((u) => u.key).sort()).toEqual([...ADMISSION_KEYS].sort());
+    expect(reasons(r.unavailable)).toEqual(Object.fromEntries(ADMISSION_KEYS.map((key) => [key, 'no-source'])));
   });
 });

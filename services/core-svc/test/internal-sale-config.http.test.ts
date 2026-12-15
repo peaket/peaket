@@ -13,6 +13,7 @@ const config: EventSaleConfig = {
   eventId: EVENT,
   productionId: '0190f3a1-7c2e-7a00-8000-000000000201',
   promoterId: '0190f3a1-7c2e-7a00-8000-000000000301',
+  scale: 'LARGE',
   rev: 7,
   opensAtMs: Date.parse('2026-11-20T11:00:00.000Z'),
   startsAtMs: Date.parse('2026-12-24T10:00:00.000Z'),

@@ -43,6 +43,8 @@ import {
   type ApplyCheckRow,
   type CommandExecutionActor,
 } from '../src/modules/commands/index.js';
+import * as commandParams from '../src/modules/commands/domain/command-params.js';
+import * as settingCommands from '../src/modules/commands/domain/setting-commands.js';
 import { FakeIdentity, quiet } from './support.js';
 
 const NOW = Date.parse('2026-11-23T05:00:00.000Z');
@@ -161,6 +163,12 @@ describe('F025-SET 매개변수 허용 목록(ADR-0365 결정 13, B2·B5)', () =
       expect(() => featureOffParamsOf(p), label).toThrow(CommandInputRejected);
       expect(() => checkCommandParams('FEATURE_OFF', p, NOW), label).toThrow(CommandInputRejected);
     }
+  });
+
+  test('IR-11 설정 목록 셋은 command-params 한 곳에서 정의하고 setting-commands가 같은 것을 재내보낸다', () => {
+    expect(settingCommands.LOG_LEVEL_SERVICES).toBe(commandParams.LOG_LEVEL_SERVICES);
+    expect(settingCommands.LOG_LEVEL_RAISED).toBe(commandParams.LOG_LEVEL_RAISED);
+    expect(settingCommands.FEATURE_FLAGS).toBe(commandParams.FEATURE_FLAGS);
   });
 
   test('F025-AUTH ① viewer·cs_agent·cs_lead는 명령 8·9를 요청할 수 없고 명령·감사·설정 사건이 0건이다', async () => {
