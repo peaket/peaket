@@ -168,17 +168,17 @@
 - RV0715-12(중간): SCR-043·060 배선 시험은 소스 문자열만 본다. 503·422 문구, 재인증 왕복 뒤 계좌 재입력 차례, 제출 뒤 화면 상태에서 계좌 삭제, `no-store`를 보지 않는다. 브라우저 확인은 미실행이라 AC-08·AC-09의 실행 증거가 아직 없다.
 - RV0715-13(중간): 취소 상세의 남의 취소·없는 취소가 같은 `type`·제목인지, `no-store`인지 보지 않는다. '읽기는 아무것도 쓰지 않는다' 시험은 `findCancellation` 호출 횟수를 세는 것이라 쓰기 0을 증명하지 않는다.
 - RV0715-14(중간): SCR-047 '사유가 비면' 시험이 기존 판정 사유 검사에 걸려 구현 전에도 통과한다. '재개 뒤에도 자동 정지 기준은 그대로' 모델 시험은 그 문구·기준을 단언하지 않는다. d5의 `<충족 전>` 배지와 '최근 5분 실패율 n%' 표시도 시험이 없다.
-- RV0715-15(낮음): 재개 조건 시험 이름은 '499bp'인데 실제 값은 497bp(내림)다. 499bp 경계와 `failureRateBp` 내림 규칙을 정본·시험에 맞춘다.
-- RV0715-16(낮음): 계획 §5의 시험 수(ops 7·purchase 9·console 10)와 §6의 실행 수(ops 6·purchase 12·console TAP 6)가 맞지 않는다. 시험을 고친 뒤 실제 수로 다시 적는다.
-- RV0715-17(낮음): `CONTENT_CHANGE`의 '공연 내용이 변경되었습니다'는 d5에 없는 새 문구다. `Object.keys(v).some((k) => /account/i.test(k))`는 `refundAccountRequired` 같은 정당한 칸까지 막는다. 회수 1원 경계와 없는 미수금 404를 보지 않는다.
+- ~~RV0715-15(낮음): 재개 조건 시험 이름은 '499bp'인데 실제 값은 497bp(내림)다. 499bp 경계와 `failureRateBp` 내림 규칙을 정본·시험에 맞춘다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: 이미 GAT-130-t1(`e266dbbac`, R-929)이 `Math.round((failures * 10_000) / calls)`로 고치고 `transfer-refund.md:270`의 반올림·10,000분의 1 규칙과 `event-cancellation-resume-conditions.test.ts`의 499bp·4,990bp·498bp·500bp 경계를 맞췄다. 이번 묶음은 코드·시험을 바꾸지 않고 확인만 했다
+- ~~RV0715-16(낮음): 계획 §5의 시험 수(ops 7·purchase 9·console 10)와 §6의 실행 수(ops 6·purchase 12·console TAP 6)가 맞지 않는다. 시험을 고친 뒤 실제 수로 다시 적는다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: `F-07-15.md` §5를 ops 재개 8(합계 13=5+8)로 고치고, §6에 2026-11-27 기준 트리 수와 GAT-130-t1 뒤 13건을 함께 적었다(계획 `108be2b1f`)
+- ~~RV0715-17(낮음): `CONTENT_CHANGE`의 '공연 내용이 변경되었습니다'는 d5에 없는 새 문구다. `Object.keys(v).some((k) => /account/i.test(k))`는 `refundAccountRequired` 같은 정당한 칸까지 막는다. 회수 1원 경계와 없는 미수금 404를 보지 않는다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: d5 §5.25에 `CONTENT_CHANGE` 배상 사유 문구를 더했고(계획 `108be2b1f`), 기존 payment 시험에 회수 1원 경계와 없는 미수금 `slug: 'not-found'` 404를 더했다(시험 `71dccd0e5`). `/account/i` 검사는 `45c86323c`에서 이미 `accountNumber`·`holderName` 정확 비교로 고쳐졌다
 - RV0715-02 후속(중간): 재개 조건 시험은 `recent` 대역을 쓰므로 실제 `MemoryEventRefundAttemptStore`·Drizzle `recent`의 `attempted_at > 지금 − 5분` 경계를 저장소 어댑터가 아직 보지 않는다. 구현 때 메모리·통합 시험으로 고정한다.
 
 ## F-07-16-g1(2026-12-05, 시험 리뷰)
 
-- TR-12(낮음): core 조립 시험이 `kopis-report-unwired` 경고 로그의 `kind`·`missing` 칸을 단언하지 않는다. 지금은 `assembleKopisWiring`의 `undefined`와 일 등록만 본다.
-- TR-13(낮음): payment/purchase DB 어댑터의 음수·안전 정수 범위 검사(‘숫자가 범위를 벗어났다’)를 직접 주입한 시험이 없다. 잘못된 bigint가 들어왔을 때 `PENDING`/`UNAVAILABLE`로 닫히는지 통합 시험에 더한다.
-- TR-14(낮음): gRPC 처리기 시험 이름에 `R-T16 ⑬/⑮` 번호가 붙어 있지 않아 장부 대조에서 찾기 어렵다. `R-T16 ⑬ gRPC …`, `R-T16 ⑮ gRPC …`로 바꾼다.
-- TR-15(낮음): 계획 §6 ‘실패 확인’의 시험 건수(기준 트리 0건·10건)와 최종 시험 건수(10·8·11)가 서로 다른 시점 값이라 문서만 읽으면 헷갈린다. 구현 뒤 ‘시험 결과’와 같은 시점으로 한 번 맞춘다.
+- ~~TR-12(낮음): core 조립 시험이 `kopis-report-unwired` 경고 로그의 `kind`·`missing` 칸을 단언하지 않는다. 지금은 `assembleKopisWiring`의 `undefined`와 일 등록만 본다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: `coreMaintenanceTasks`의 경고에 빠진 환경 이름 목록 `missing`을 싣고(구현 `67d3e5981`), `kopis-assembly.test.ts`가 `kind`·`missing` 셋을 단언한다(시험 `71dccd0e5`)
+- ~~TR-13(낮음): payment/purchase DB 어댑터의 음수·안전 정수 범위 검사(‘숫자가 범위를 벗어났다’)를 직접 주입한 시험이 없다. 잘못된 bigint가 들어왔을 때 `PENDING`/`UNAVAILABLE`로 닫히는지 통합 시험에 더한다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: 가짜 `Database.pool.query`로 payment·purchase 어댑터의 음수·안전 정수 밖 값을 `RangeError`로 확인하고(새 `reconciled-ledger-numbers.test.ts`·`ticket-stats-numbers.test.ts`), core `GrpcReconciledLedger`가 잘못된 숫자 응답을 `PENDING`·`kopis-ledger-unavailable` 경고로 닫는 단위 시험을 더했다(시험 `71dccd0e5`). 실제 PostgreSQL 통합은 돌리지 않았다
+- ~~TR-14(낮음): gRPC 처리기 시험 이름에 `R-T16 ⑬/⑮` 번호가 붙어 있지 않아 장부 대조에서 찾기 어렵다. `R-T16 ⑬ gRPC …`, `R-T16 ⑮ gRPC …`로 바꾼다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: 두 시험은 이미 `R-T16 ⑬ gRPC …`·`R-T16 ⑮ gRPC …` 번호가 있다. payment 시험의 어긋난 "읽기를 부르지 않는다" 문구를 바로잡고 purchase 처리기에 유스케이스 호출 1회 단언을 더했다(시험 `71dccd0e5`)
+- ~~TR-15(낮음): 계획 §6 ‘실패 확인’의 시험 건수(기준 트리 0건·10건)와 최종 시험 건수(10·8·11)가 서로 다른 시점 값이라 문서만 읽으면 헷갈린다. 구현 뒤 ‘시험 결과’와 같은 시점으로 한 번 맞춘다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: `F-07-16-g1.md` §6에 구현 전 기준 트리 값(0·0·10)과 최종 시험 수(payment 10·purchase 8·core 11=6+4+1)를 함께 적었다(계획 `108be2b1f`)
 - TR-16(낮음): 실제 gRPC 클라이언트 생성(`createClients`) 경로는 주입한 `clients`로만 시험해, `hostPort`·`createGrpcClient`·proto 로딩이 실제 주소로 도는지 보지 않는다. 로컬 kind나 초안 PR CI에서 두 서비스를 띄워 한 번 확인한다.
 
 ## F-07-15-scr049(2026-12-09, R-984)
@@ -206,8 +206,8 @@
 자세한 내용은 `docs/review/plans/F-06-3-s2b2.md` '시험 리뷰'·'구현 리뷰' 절에 있다.
 
 - IR-01(낮음): `services/ops-svc/test-int/payout-approval-cutover.int.test.ts` I02·I05·I09가 RV-01·RV-02의 빈 곳을 보지 않는다(구현은 맞다). 같은 ID의 지급 승인을 다시 넣으면 23505로 실패하고 그 행이 그대로인지, 실패 뒤 다른 commander가 다시 승인하면 투표가 두 표인지 한 줄씩 더한다.
-- IR-02(낮음): `services/ops-svc/src/modules/payouts/adapters/db/schema.ts` 2줄의 머리말이 아직 '1단계'다. 판 B에서 머리말을 고칠 때 함께 고친다.
-- IR-03(낮음): `docs/runbooks/RB-24.md` '지급 승인 옛 표 삭제'에 0069의 새 제약 검증이 멈출 때(23514) 할 일이 없다. 금액이 비었거나 음수이거나 상태가 일곱 밖인 `PAYOUT_BATCH` 행을 찾아 감사 기록과 견주고 두 사람이 고친 뒤 다시 돌린다는 한 줄을 더한다.
+- ~~IR-02(낮음): `services/ops-svc/src/modules/payouts/adapters/db/schema.ts` 2줄의 머리말이 아직 '1단계'다. 판 B에서 머리말을 고칠 때 함께 고친다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: 머리말을 `F-06-3-s2b2 판 A` 기준으로 고쳤다(구현 `67d3e5981`)
+- ~~IR-03(낮음): `docs/runbooks/RB-24.md` '지급 승인 옛 표 삭제'에 0069의 새 제약 검증이 멈출 때(23514) 할 일이 없다. 금액이 비었거나 음수이거나 상태가 일곱 밖인 `PAYOUT_BATCH` 행을 찾아 감사 기록과 견주고 두 사람이 고친 뒤 다시 돌린다는 한 줄을 더한다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: RB-24에 0069 `approval_request_payout_batch_check` 검증 `23514` 때 찾을 `PAYOUT_BATCH` 행과 `audit_chain` 대조·두 사람 확인·재실행 한 줄을 더했다(구현 `67d3e5981`)
 - 계획 글 고침(낮음, 계획 담당): 시험 리뷰 '애매한 점의 판단' 1~5대로 계획의 §3.5 셋째 줄과 §5.2 I06(진 쪽은 409, 엇갈린 차례만 40P01), §1.2 셋째 줄과 §5.6 변형 ③(`::text`), §5.6 변형 ②(트리거 조건), §3.4(대조 갈래의 차례), §1.2 둘째 줄(한 묶음에 승인이 둘인 예외)을 고친다.
 - 계획 표 고침(낮음, 판 B 전에): §5.2 표에 시험이 더한 I02 ②③·I06 ②·I10 ②·I11 줄이 없다. '실패 확인'의 글을 옮긴다. I11은 옛 표와 함께 지운다.
 
@@ -233,10 +233,10 @@
 
 원문은 `docs/review/plans/F-06-3-ir02-impl.md` '구현 리뷰'다. IR-03·IR-06·IR-07은 FIX-payout-cancel-race가 닫았다(R-1051).
 
-- IR-01(낮음): 실행의 끝 쓰기가 `PARTIAL_FAILED`를 `SUBMITTED`로 되돌린다. 기대 상태에서 빼고 0행이면 다시 읽은 묶음을 준다(payment `settlements.ts` `#finishSubmit`).
+- ~~IR-01(낮음): 실행의 끝 쓰기가 `PARTIAL_FAILED`를 `SUBMITTED`로 되돌린다. 기대 상태에서 빼고 0행이면 다시 읽은 묶음을 준다(payment `settlements.ts` `#finishSubmit`).~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: `#finishSubmit`의 기대 상태에서 `PARTIAL_FAILED`를 빼고 0행이면 `COMPLETED`·`PARTIAL_FAILED`인 다시 읽은 묶음을 준다(구현 `67d3e5981`). 포트원 플랫폼 실행 중 `PARTIAL_FAILED`가 된 묶음이 `SUBMITTED`로 돌아가지 않는 시험을 더했다(시험 `71dccd0e5`)
 - IR-02(낮음, **닫힘**, 2026-12-16 R-1068 F-06-3-notice): 만료 경보에 중복 열쇠와 묶음 ID를 넣었다(ops `payout-expiry.ts`).
-- IR-04(낮음): 포트원 실행 기록의 ops 감사가 앞뒤 빈칸이 붙은 ID를 그대로 남긴다(ops `payout-approvals.ts` `recordPortoneExecution`).
-- IR-05(낮음): 거절 건 본문의 할 일을 단언하는 시험이 없고, `http-ops-alerts.ts` 머리말의 `source` 설명에 `{묶음 ID}:{일괄 지급 ID}`가 없다.
+- ~~IR-04(낮음): 포트원 실행 기록의 ops 감사가 앞뒤 빈칸이 붙은 ID를 그대로 남긴다(ops `payout-approvals.ts` `recordPortoneExecution`).~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: 감사 `bulkPayoutId`를 payment 답의 `portoneBulkPayoutId`(없으면 입력 trim)으로 남기고 `'  bulk-1 '` 입력 시험을 더했다(구현 `67d3e5981`, 시험 `71dccd0e5`)
+- ~~IR-05(낮음): 거절 건 본문의 할 일을 단언하는 시험이 없고, `http-ops-alerts.ts` 머리말의 `source` 설명에 `{묶음 ID}:{일괄 지급 ID}`가 없다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: `settlement-portone-record.test.ts` `caseOf`가 "다음 포트원 묶음을 승인하지 않는다"를 요구하고, `http-ops-alerts.ts` 머리말에 `{묶음 ID}:{일괄 지급 ID}`를 적었다(구현 `67d3e5981`, 시험 `71dccd0e5`)
 
 ## FIX-payout-cancel-race-2026-12-14 계획에서 나온 것
 
@@ -251,5 +251,5 @@
 구현 리뷰의 지적(2026-12-15). 중간 IR-01·IR-02는 감독 결정으로 위 '지급을 켜기 전 조건'의 토스 항목 3·4에 적었다.
 
 - IR-03(낮음): 10분 넘은 '보내는 중'을 닫는 조회와 취소 사이에 같은 묶음을 다시 실행하면, 이어 쓴 정산건이 취소돼 그 지급이 늦어진다(`application/portone-transfer-closing.ts`). 두 번 나가지 않고 09시 대조가 드러낸다. 닫기 전에 지급 건의 시각을 먼저 잡아 줄을 세운다. 포트원을 켜기 전 조건과 함께 본다.
-- IR-04(낮음): 정산건마다 새로 읽는 시계, 빈 마감, `SCHEDULED`의 1시간 알림, 90일 경계, 겹친 포트원 정산건을 취소하지 않는 것, 토스 항목 3의 CS 건에 시험이 없다(앞의 네 가지는 읽어서 맞음을 확인함). 한 줄씩 더한다.
-- IR-05(낮음): 취소하지 못한 `REQUESTED`가 바퀴마다 다시 나와, 200건이 쌓이면 새 겹침이 목록에 들지 못한다(`application/payout-overlap-check.ts`, `listPayoutOverlaps`). 알리지 않은 것을 먼저 준다.
+- ~~IR-04(낮음): 정산건마다 새로 읽는 시계, 빈 마감, `SCHEDULED`의 1시간 알림, 90일 경계, 겹친 포트원 정산건을 취소하지 않는 것, 토스 항목 3의 CS 건에 시험이 없다(앞의 네 가지는 읽어서 맞음을 확인함). 한 줄씩 더한다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: 정산건마다 새로 읽는 시계·빈 마감·`SCHEDULED` 1시간 −1ms/정각 알림·90일 경계·공유 포트원 정산건 취소 금지·토스 CONFIRMED 실패 CS `PAYOUT_FAILED` 단위 시험을 더했다(시험 `71dccd0e5`, 새 `settlement-payout-overlap.test.ts` 포함)
+- ~~IR-05(낮음): 취소하지 못한 `REQUESTED`가 바퀴마다 다시 나와, 200건이 쌓이면 새 겹침이 목록에 들지 못한다(`application/payout-overlap-check.ts`, `listPayoutOverlaps`). 알리지 않은 것을 먼저 준다.~~ — **닫힘(2026-12-16, lane5-cleanup-2026-12-16)**: 메모리·Drizzle `listPayoutOverlaps`가 알리지 않은 겹침을 먼저 정렬하고, 알림한 `REQUESTED` 200건 뒤 새 겹침이 먼저 오는 메모리 단위 시험을 더했다(구현 `67d3e5981`, 시험 `71dccd0e5`). Drizzle 질의는 실제 PostgreSQL에서 돌리지 않았다
