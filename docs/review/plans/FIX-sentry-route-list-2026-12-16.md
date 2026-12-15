@@ -82,6 +82,16 @@
 - **안티패턴 없음**: 건너뛰기·고정 대기·업무 로직 모킹이 없고, 파일 읽기와 설정 함수 호출만 한다.
 - **남은 위험**: 실제 화면에 없는 한 마디 주소(예 `/foo`)는 `/[locale]` 틀에 맞을 수 있으나, 이는 `[이름]` 틀 규칙의 성질이고 경로 속 ID를 싣지 않는다. 이 묶음에서는 `routeTemplate`을 바꾸지 않는다.
 
+## 시험 결과
+
+구현 담당이 2026-12-16에 이 작업 트리에서 돌렸다. 구현 커밋은 `apps/web/src/_app/telemetry/config.ts`의 `WEB_ROUTES`만 바꿨고 시험 파일은 고치지 않았다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `apps/web`에서 `node --test src/_app/telemetry/web-routes.test.mjs src/_app/telemetry/browser-error-reporting.test.mjs` | 12개 모두 통과(`F0112U ⑧~⑩` 3개와 기존 `F0112S ②`·`F0112L ⑤` 9개) |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/web` | 13개 작업 모두 통과(의존 패키지 build로 새 작업 트리에 `dist`를 만든 뒤 `@peaket/web` 타입 검사 통과). `pnpm --filter @peaket/web typecheck` 단독 실행은 의존 패키지 `dist`가 없어 모듈을 찾지 못하므로 turbo로 먼저 build한다 |
+| `python -X utf8 tools/doc-check/check_all.py` | 통과(오류 0, 경고 23 — 기존 경로·API·mermaid 경고) |
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -89,3 +99,4 @@
 | plan | f0612-routes-20261216-plan | deepseek-v4.1-flash | 2026-12-16T02:15:44+09:00 | 2026-12-16T02:19:00+09:00 |
 | test | f0612-routes-20261216-test | deepseek-v4.1-flash | 2026-12-16T02:19:32+09:00 | 2026-12-16T02:20:30+09:00 |
 | review | f0612-routes-20261216-review | deepseek-v4.1-flash | 2026-12-16T02:20:35+09:00 | 2026-12-16T02:21:30+09:00 |
+| impl | f0612-routes-20261216-impl | deepseek-v4.1-flash | 2026-12-16T02:21:34+09:00 | 2026-12-16T02:24:00+09:00 |
