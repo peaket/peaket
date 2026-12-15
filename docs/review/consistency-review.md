@@ -1110,6 +1110,7 @@
 | R-1068 | 지급 연기를 로그로만 남기고 만료 경보에 중복 열쇠·묶음 ID가 없어 재발송과 추적이 안 됐다 | F-06-3-notice | GAT-290·J-T47·N-T38 | 통과 |
 | R-1069 | F-06-3-notice가 더한 경보 셋으로 F0410P ③ 전역 경보 수 기대가 낡아 실패했다 | FIX-alert-count-f063-2026-12-16 | GAT-290·J-T47·N-T38 | 통과 |
 | R-1070 | 주인이 아닌 앱 역할로 띄우면 identity·payment·purchase·ticket의 표 읽기가 42501로 막혔다 | FIX-app-role-grants-2026-12-14 | F-09-2·BAS-060 | 통과 |
+| R-1071 | F-08-10 소형 k6 시험이 쓴 가짜 공유 비밀 hex가 기존 허용 블록 경로 밖이어서 security-scan gitleaks가 막았다 | FIX-gitleaks-f0810-2026-12-16 | HOT-500·V-T18 | 통과 |
 
 ## 4. 숫자 일치표
 

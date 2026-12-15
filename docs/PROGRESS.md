@@ -60,6 +60,7 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-11-15 R-593: **BAT-465 잔여 2차 — Q-T59 예매 제한 쓰기 경로·외부 앵커 경계**. 가지 `wave/lane3-BAT-465-remainder-2`(기준 `origin/develop` `ce9ee2c0`, R-591 merge 뒤). queue-svc `q:rst:{account}`·purchase-svc `s:rst:{account}`에 `st`·`until`·`rid`·`ver`를 Lua 한 번으로 쓰고 판 번호가 클 때만 반영하는 `BookingRestrictions.apply`와 `BookingRestrictionService.SetBookingRestriction` gRPC 수신을 넣었다. ops-svc audit에 S3 Object Lock·OpenTimestamps 앵커 포트·가짜 어댑터·503 `anchor-unavailable`·로컬 앵커 유지를 넣었다. cheap gate: ops 93·core 346·payment 2936·purchase 3858·queue 687·console-host 57·platform 542·contracts 41·api-client 113, typecheck·lint·doc-check·records·trace GAT-300 11·GAT-310 10·contracts `gen:check`·console-host build 통과. ledger BAT-465는 자동 시험 7·ID만 112·빈칸 96(배치 전체). heavy gate: queue test-int 4·purchase test-int 35·ops test-int 3 통과(실제 Valkey 8.1·gRPC, 판 번호 가드·옛 판 무시·`q:rst`/`s:rst`·`until` 제거·503 `anchor-unavailable`·가짜 저장소), 변이 6/6, 4관점 리뷰 높음 0·중간 1 고침(purchase Memory read의 rid·ver 불일치)·중간 4 문서화·후속, 브라우저 SCR-030(명령 3건·SSE·SALE_STOP 승인·감사 검증)과 SCR-048 디자인 보드 판매 중지 3상태 확인(실제 API 연결 없음). 컨테이너 정리. 남은 것: core `RecordSaleReviewResult`·SCR-048 실제 연결·payment `SALE_SUSPENDED`·전 파드 ack 집계·Q-T59 ops 승인 업무/재전송 워커·실제 S3/OTS.
 ## 진행 로그
 
+- 2026-12-16 R-1071: **FIX-gitleaks-f0810-2026-12-16 — F-08-10 소형 k6 시험의 가짜 공유 비밀 hex 오탐 경로를 좁혀 허용한다**(B, CI·보안, HOT-500·V-T18). scan-tools 49개 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1070: **FIX-app-role-grants-2026-12-14 — 네 서비스 앱 역할에 표마다 쓰는 권한을 주고 검사로 막는다**(B, F-09-2·BAS-060). app-role-grants 검사·roles.sql·통합 시험 연결, Docker 통합 미실행. 자세한 것은 progress-archive.
 - 2026-12-16 R-1069: **FIX-alert-count-f063-2026-12-16 — 지급 연기 경보 셋 뒤 전역 경보 수 시험 기대를 23·44·149·17로 맞춘다**(시험만, GAT-290·J-T47·N-T38). alert-check 13/13 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1068: **F-06-3-notice — 지급 연기를 판매자 메일과 관제 경보로 실제로 보내고 경보를 스스로 맞춘다**(A, GAT-290·J-T47·N-T38). core 1681·ops 2382 단위 통과. Docker 통합 시험은 미실행. 자세한 것은 progress-archive.
@@ -83,9 +84,4 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-12-15 R-1045: **FIX-http-unused-params-2026-12-14 — 알림 미도달 목록의 조건을 실제로 보낸다**(B, GAT-252). 남은 것: F-06-9의 N-T32 15분 실측, SCR-045 브라우저 확인(T2), 실제 SES·Solapi(T4).
 - 2026-12-15 R-1044: **HOT-012-edge-adapters — 엣지 매진 표시를 쓰는 함수와 대기열 공개 파일의 S3 쓰기를 만든다**(A, HOT-012). 남은 것: 실제 엣지 KVS·S3·IAM·비용(T4), 낮음 IR-03·04·07·08.
 - 2026-12-15 R-1043: **FIX-sentry-frame-url-2026-12-14 — 브라우저 오류 사건에 화면 주소가 남지 않게 한다**(B, OPS-070). 남은 것: 실제 DSN·사건 수신(T4), 경로 틀 목록 고침(lane6).
-- 2026-12-15 R-1042: **F-09-2-maintenance-functions — 정비 역할이 함수로 파티션을 붙이고 지운다**(B, BAS-060). 남은 것: 데모 재실행(F-09-2-demo-roles), 앱 역할 권한(FIX-app-role-grants), 실제 배포(T4).
-- 2026-12-15 R-1041: **F-07-9-partner-result — 판매자 정보 변경 요청의 결과를 파트너 화면에 보인다**(A, LCH-170). 남은 것: 판매자 정보·중개자 고지 화면의 브라우저 확인(T2), 낮음 IR-04·IR-05.
-- 2026-12-15 R-1040: **F-06-3-ir02-impl — 지급 만료의 답을 잃어도 다시 묻고 알림을 잇는다**(A, GAT-290). 남은 것: IR-06·IR-07은 FIX-payout-cancel-race가 고친다, 판매자 알림은 F-06-3-notice, 판 B, SCR-046 조정 카드 브라우저 확인.
-- 2026-12-15 R-1039: **F-11-2-bot-sample-metrics — 봇 표본 적재 작업자가 지표를 내고 경보가 계속 늘어남을 본다**(B, BOT-080). 남은 것: 실제 배포·MSK 권한·비밀(T4), 출시 뒤 실제 표본 판정, rt-pulse 배포 단위.
-- 2026-12-15 R-1038: **FIX-sentry-lazy-2026-12-14 — 오류 SDK를 첫 화면 묶음에서 떼어 늦게 싣는다**(B, OPS-070). 남은 것: CloudFront·WAF의 `/_t/*`, 실제 Sentry 수신(T4), Lighthouse 미실행.
 
