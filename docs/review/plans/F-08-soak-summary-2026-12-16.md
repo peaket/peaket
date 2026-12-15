@@ -124,7 +124,16 @@
 
 ## 시험 결과
 
-- 구현 커밋에서 새 시험·관련 시험·문법·문서·역할 검사 결과를 이 절에 적는다.
+- **구현 담당**: impl 세션 `f08soak-20261216-impl`(deepseek-v4.1-flash), 2026-12-16 02:21~02:31 KST. 바꾼 파일은 `loadtest/runner/soak.mjs`·`loadtest/runner/args.mjs`와 이 계획 파일이다. `loadtest/test/f085-soak-summary.test.mjs`는 고치지 않았다.
+- **구현 내용**:
+  - `loadtest/runner/soak.mjs`: `soakSummaryOf(summary)`를 더해 k6 `summary.json`의 `metrics` 카운터(`dropped_iterations`·`setup_failed`·`limit_hit`·`http_reqs{phase:main}`·`ws_connections`)를 먼저 읽고 없으면 옛 맨 위 칸을 읽는다. 없는 값은 `null`이고 0은 0으로 남긴다. `preflightOf`는 `summary`를 이 변환으로 읽고, `judgeNFR027`은 `run.summary`가 있으면 `dropped`·`limitHits`·`mainRequests`를 변환해 쓰며 맨 위 유한수가 있으면 그 값을 먼저 쓴다. `limit_hit` 예산 초과로 `판정 못 함`을 낼 때도 이미 만든 `validity`를 함께 돌려준다(문턱·까닭 문구는 그대로). 아래 `main(argv)`는 `preflight`/`judge` 모드로 `--input` JSON과 `--summary` k6 요약 파일을 읽어 두 함수를 실제로 부르고 결과를 JSON으로 찍는다(`preflight`는 `ok:false`면 끝 코드 1, 인자 오류는 2).
+  - `loadtest/runner/args.mjs`: `parseSoakCommandArgs`의 JSDoc을 함수 바로 위로 옮기고 `SOAK_MIN_MEMORY_MI` 위에는 상수 설명만 남겼다(IR-04).
+- **새 시험(2026-12-16 02:21 KST, 뿌리)**: `node --test --test-reporter=tap loadtest/test/f085-soak-summary.test.mjs` → **5개 중 5 통과**. `F08SS ①`~`⑤` 모두 초록불이다.
+- **관련 시험**: `node --test --test-reporter=tap loadtest/test/f085-soak.test.mjs loadtest/test/f085-soak-t1.test.mjs loadtest/test/f085-soak-summary.test.mjs` → **24/24 통과**(`f085-soak` 8/8, `f085-soak-t1` 11/11, `f085-soak-summary` 5/5). `node --test --test-reporter=tap loadtest/test/args090.test.mjs loadtest/test/f048-hot.test.mjs` → **40/40 통과**.
+- **문법**: `node --check loadtest/runner/soak.mjs`, `node --check loadtest/runner/args.mjs`, `node --check loadtest/test/f085-soak-summary.test.mjs` 모두 통과.
+- **문서**: `python -X utf8 tools/doc-check/check_all.py` → **오류 0, 경고 23**(기존 것) 통과.
+- **역할**: 구현 커밋 뒤 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → 통과(이 묶음의 plan·test·review·impl 줄이 차례대로 선다).
+- **미실행**: Docker·kind·k6로 10분 사전 점검·6시간 soak를 다시 돌리지 않았다. 공식 측정값·판정값은 새로 만들지 않았다.
 
 ## 담당 표
 
@@ -133,3 +142,4 @@
 | plan | f08soak-20261216-plan | deepseek-v4.1-flash | 2026-12-16T02:15+09:00 | 2026-12-16T02:18+09:00 |
 | test | f08soak-20261216-test | deepseek-v4.1-flash | 2026-12-16T02:18+09:00 | 2026-12-16T02:19+09:00 |
 | review | f08soak-20261216-review | deepseek-v4.1-flash | 2026-12-16T02:19+09:00 | 2026-12-16T02:21+09:00 |
+| impl | f08soak-20261216-impl | deepseek-v4.1-flash | 2026-12-16T02:21+09:00 | 2026-12-16T02:31+09:00 |

@@ -2,8 +2,11 @@
 //
 // 정본: docs/verification.md §3.6(장시간 시험)·V-T10(636행), docs/architecture.md §7 NFR-027,
 //       docs/perf-ledger.md §7(표시·이항 상한). 계획: docs/review/plans/F-08-5.md §6·§8.
-// 이 파일은 순수 함수만 둔다. Docker·kind·k6 없이 시험한다.
+// 이 파일은 순수 함수를 두고, 아래 main은 파일 경로만 받아 그 함수를 부른다. Docker·kind·k6 없이 시험한다.
 // 숫자를 만들지 않는다. 6시간 측정 전에는 모든 판정이 미측정이다.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export class UsageError extends Error {
   constructor(message) {
@@ -105,6 +108,28 @@ const WS_LOAD = 'ws';
 export function mainRequestsOf(summary) {
   const v = summary?.metrics?.['http_reqs{phase:main}']?.values?.count;
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+const finiteOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const metricCountOf = (summary, name) => finiteOrNull(summary?.metrics?.[name]?.values?.count);
+const topCountOf = (summary, key) => finiteOrNull(summary?.[key]);
+const firstFinite = (...values) => values.find((v) => v !== null) ?? null;
+
+/**
+ * k6 `summary.json`(metrics 아래 카운터)과 옛 맨 위 칸에서 사전 점검·판정에 쓰는 수를 꺼낸다.
+ * metrics를 먼저 보고, 없으면 옛 top-level 칸을 본다. 읽지 못한 값은 0으로 채우지 않고 null이다.
+ * @param {object | null} summary
+ * @returns {{ dropped: number | null, setupFailed: number | null, limitHits: number | null, mainRequests: number | null, wsConnections: number | null }}
+ */
+export function soakSummaryOf(summary) {
+  const s = summary && typeof summary === 'object' ? summary : {};
+  return {
+    dropped: firstFinite(metricCountOf(s, 'dropped_iterations'), topCountOf(s, 'dropped')),
+    setupFailed: firstFinite(metricCountOf(s, 'setup_failed'), topCountOf(s, 'setupFailed')),
+    limitHits: firstFinite(metricCountOf(s, 'limit_hit'), topCountOf(s, 'limitHits')),
+    mainRequests: firstFinite(mainRequestsOf(s), topCountOf(s, 'mainRequests')),
+    wsConnections: firstFinite(metricCountOf(s, 'ws_connections'), topCountOf(s, 'wsConnections')),
+  };
 }
 
 function takeValue(argv, i, flag) {
@@ -241,7 +266,8 @@ export function preflightOf({ target, durationMin = 10, summary, samples, genera
   const reasons = [];
   const t = targetOf(target);
   if (!t) reasons.push(`모르는 대상: ${target}`);
-  const s = summary && typeof summary === 'object' ? summary : {};
+  // summary는 v1-soak의 k6 summary.json 원문(metrics 아래 카운터)일 수도, 옛 맨 위 칸 꼴일 수도 있다
+  const s = soakSummaryOf(summary);
 
   if (!Number.isFinite(s.dropped) || s.dropped < 0) reasons.push('dropped_iterations를 읽지 못했다');
   else if (s.dropped > 0) reasons.push(`dropped_iterations ${s.dropped}건 > 0`);
@@ -292,18 +318,26 @@ export function judgeNFR027(run = {}) {
   if (run.rehearsal) return { verdict: '미측정', reasons: ['연습 실행은 판정하지 않는다'], metrics: null, validity: null, judged: false };
   if (!target) return cannotJudge([`모르는 대상: ${run.target}`]);
 
+  // k6 summary.json 원문(run.summary)이 있으면 metrics에서 dropped·limit_hit·mainRequests를 꺼낸다.
+  // run의 맨 위에 같은 이름의 유한수가 있으면 그 값을 먼저 쓴다
+  const fromSummary = run.summary && typeof run.summary === 'object' ? soakSummaryOf(run.summary) : null;
+  const pick = (key, fallback) => (Number.isFinite(run[key]) ? run[key] : fallback);
+  const dropped = fromSummary ? pick('dropped', fromSummary.dropped) : run.dropped;
+  const mainRequests = fromSummary ? pick('mainRequests', fromSummary.mainRequests) : run.mainRequests;
+  const limitHits = fromSummary ? pick('limitHits', fromSummary.limitHits) : run.limitHits;
+
   const validity = {
     durationMin: run.durationMin,
     warmupMin: run.warmupMin,
     sampleCount: null,
     maxGapMin: null,
-    dropped: run.dropped,
+    dropped,
     generator: run.generator,
     host: run.host,
     dependencyRestarts: run.dependencyRestarts,
-    limitHits: Number.isFinite(run.limitHits) ? run.limitHits : 0,
+    limitHits: Number.isFinite(limitHits) ? limitHits : 0,
     limitHitBudget: Number.isFinite(run.limitHitBudget) ? run.limitHitBudget : null,
-    mainRequests: Number.isFinite(run.mainRequests) ? run.mainRequests : null,
+    mainRequests: Number.isFinite(mainRequests) ? mainRequests : null,
   };
   if (!Number.isFinite(run.durationMin) || run.durationMin < SOAK_DEFAULTS.durationMin) {
     return invalid([`실행 길이 ${run.durationMin}분 < 360분`], validity);
@@ -313,8 +347,8 @@ export function judgeNFR027(run = {}) {
   }
   // F-08-4 큐 창의 회귀(F-08-5 측정 보고 §2): 본구간 http_reqs{phase:main}가 0이면 6시간을 채워도 유효 부하가 없었다.
   // HTTP 대상에만 적용하고, 값이 없는 옛 산출물과 WebSocket(realtime-gw)에는 적용하지 않는다
-  if (target.load === HTTP_LOAD && Number.isFinite(run.mainRequests) && run.mainRequests <= 0) {
-    return invalid([`본구간 main 요청이 ${run.mainRequests}건이다(http_reqs{phase:main} > 0이어야 한다)`], validity);
+  if (target.load === HTTP_LOAD && Number.isFinite(mainRequests) && mainRequests <= 0) {
+    return invalid([`본구간 main 요청이 ${mainRequests}건이다(http_reqs{phase:main} > 0이어야 한다)`], validity);
   }
 
   const raw = (Array.isArray(run.samples) ? run.samples : [])
@@ -329,8 +363,8 @@ export function judgeNFR027(run = {}) {
   validity.maxGapMin = maxGap;
   if (maxGap > 2) return invalid([`표본 간격 ${maxGap}분 > 2분`], validity);
 
-  if (!Number.isFinite(run.dropped) || run.dropped < 0) return invalid(['dropped_iterations를 읽지 못했다'], validity);
-  if (run.dropped > 0) return invalid([`dropped_iterations ${run.dropped}건`], validity);
+  if (!Number.isFinite(dropped) || dropped < 0) return invalid(['dropped_iterations를 읽지 못했다'], validity);
+  if (dropped > 0) return invalid([`dropped_iterations ${dropped}건`], validity);
   if (!run.generator || !Number.isFinite(run.generator.cpuPct) || !Number.isFinite(run.generator.memoryPct)) {
     return invalid(['발생기 지표를 읽지 못했다'], validity);
   }
@@ -348,10 +382,10 @@ export function judgeNFR027(run = {}) {
   // 기대 409(limit_hit)는 계획 예산 안이면 판정을 막지 않는다(F-08-5 계획 §6.2). 예산이 없거나 넘으면 판정 못 함이다
   if (validity.limitHitBudget === null) {
     if (validity.limitHits > 0) {
-      return cannotJudge([`limit_hit ${validity.limitHits}건: 좌석·주문 상한에 닿아 유효 부하가 줄었다`], null);
+      return { ...cannotJudge([`limit_hit ${validity.limitHits}건: 좌석·주문 상한에 닿아 유효 부하가 줄었다`], null), validity };
     }
   } else if (validity.limitHits > validity.limitHitBudget) {
-    return cannotJudge([`limit_hit ${validity.limitHits}건 > 계획 예산 ${validity.limitHitBudget}건: 유효 부하가 계획보다 줄었다`], null);
+    return { ...cannotJudge([`limit_hit ${validity.limitHits}건 > 계획 예산 ${validity.limitHitBudget}건: 유효 부하가 계획보다 줄었다`], null), validity };
   }
 
   const metrics = {};
@@ -624,4 +658,78 @@ export function validateSoakReport(markdown, { runExists } = {}) {
 
   const pass = targetRows.filter((r) => r.verdict === '통과').length;
   return { targets: targetRows.length, pass, vt10: vtVerdict ?? '미측정' };
+}
+
+// ───────────── 사전 점검·판정 명령(측정 뒤 파일로 부른다) ─────────────
+
+const USAGE = [
+  '쓰는 법:',
+  '  node loadtest/runner/soak.mjs preflight --input <입력.json> [--summary <summary.json>]',
+  '  node loadtest/runner/soak.mjs judge --input <입력.json> [--summary <summary.json>]',
+  '    입력 JSON에 target·durationMin·samples·generator·host(judge는 판정 입력)를 둔다.',
+  '    --summary는 k6 summary.json 파일 경로이고 입력의 summary 자리에 들어간다.',
+].join('\n');
+
+function cliFlagValue(argv, flag) {
+  const positions = argv.map((a, i) => (a === flag ? i : -1)).filter((i) => i >= 0);
+  if (positions.length > 1) throw new UsageError(`${flag}를 두 번 줬다`);
+  if (positions.length === 0) return undefined;
+  const value = argv[positions[0] + 1];
+  if (value === undefined || value === '' || value.startsWith('--')) throw new UsageError(`${flag}에 값이 없다`);
+  return value;
+}
+
+function readJsonFile(path, what) {
+  let text;
+  try {
+    text = readFileSync(resolve(path), 'utf8');
+  } catch (e) {
+    throw new Error(`${what}를 읽지 못했다(${path}): ${e.message}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new Error(`${what} JSON을 읽지 못했다(${path}): ${e.message}`);
+  }
+}
+
+/**
+ * `summary.json` 파일로 사전 점검·판정을 실제로 부른다(IR-03).
+ * `preflight`는 `ok`면 0, `ok:false`면 1로 끝난다. `judge`는 판정을 마치면 0이다.
+ * 틀린 인자는 `UsageError`이고 파일 읽기·JSON 해석 실패는 그 밖의 오류다.
+ * @param {string[]} argv `preflight|judge`와 `--input`·`--summary`
+ * @returns {number} 종료 코드(0·1)
+ */
+export function main(argv = []) {
+  if (!Array.isArray(argv)) throw new UsageError('인자 목록이 없다');
+  const [mode, ...rest] = argv;
+  if (mode !== 'preflight' && mode !== 'judge') throw new UsageError(`명령은 preflight·judge 가운데 하나다: ${mode ?? '(없음)'}`);
+  for (let i = 0; i < rest.length; i += 1) {
+    if (rest[i] === '--input' || rest[i] === '--summary') {
+      const value = rest[i + 1];
+      if (value === undefined || value === '' || value.startsWith('--')) throw new UsageError(`${rest[i]}에 값이 없다`);
+      i += 1;
+    } else {
+      throw new UsageError(`모르는 인자: ${rest[i]}`);
+    }
+  }
+  const inputPath = cliFlagValue(rest, '--input');
+  if (inputPath === undefined) throw new UsageError('--input이 필요하다(입력 JSON 파일)');
+  const summaryPath = cliFlagValue(rest, '--summary');
+  const input = readJsonFile(inputPath, '입력');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new UsageError('입력 JSON은 객체다');
+  const withSummary = summaryPath === undefined ? input : { ...input, summary: readJsonFile(summaryPath, 'k6 요약') };
+  const result = mode === 'preflight' ? preflightOf(withSummary) : judgeNFR027(withSummary);
+  console.log(JSON.stringify(result, null, 2));
+  return mode === 'preflight' && result.ok === false ? 1 : 0;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (e) {
+    console.error(`loadtest/runner/soak.mjs: ${e.message}`);
+    if (e instanceof UsageError) console.error(USAGE);
+    process.exitCode = e instanceof UsageError ? 2 : 1;
+  }
 }

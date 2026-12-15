@@ -254,14 +254,14 @@ export function parseOrderingCellArgs(argv) {
   };
 }
 
+/** 6시간 soak 발생기 메모리 하한(MiB). 4GiB OOM + 1GiB(F-08-5 계획 §6.2) */
+const SOAK_MIN_MEMORY_MI = 5120;
+
 /**
  * `v1 soak` 전용 인자(F-08-5). runV1의 3시간 토큰·인자 상한을 쓰지 않고 6시간 실행을 받는다.
  * `parseSoakArgs`의 판정 규칙을 그대로 쓰고, 실행 도구 몫인 `--phase`·`--prom-url`만 더 읽는다.
  * @param {string[]} argv `v1 soak` 뒤의 인자
  */
-/** 6시간 soak 발생기 메모리 하한(MiB). 4GiB OOM + 1GiB(F-08-5 계획 §6.2) */
-const SOAK_MIN_MEMORY_MI = 5120;
-
 function parseSoakCommandArgs(argv) {
   const rest = [];
   let phase = '4a';
