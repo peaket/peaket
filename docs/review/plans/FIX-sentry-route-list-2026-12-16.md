@@ -71,7 +71,16 @@
 
 ## 리뷰
 
-시험 리뷰 전이다(리뷰 커밋에서 판정으로 바꾼다).
+### 시험 리뷰
+
+- **판정: 시험 고정.** 시험 커밋 `286413446`의 새 파일 `apps/web/src/_app/telemetry/web-routes.test.mjs`를 계획·정본·실제 경로 파일과 대조했다. 시험 파일은 고치지 않는다.
+- **확인한 것**:
+  - 기대 목록을 손으로 베끼지 않는다. `actualPageRoutes`가 `apps/web/app`을 걸어 화면 경로 파일(`page.tsx`·`page.ts`·`page.jsx`·`page.js`)만 모으고, 경로 묶음 `(...)`를 빼며 `[이름]`을 남긴다. PoC 파일 `page.poc.tsx`와 처리기 `route.ts`(예 `/logout`)는 들어오지 않는다.
+  - ⑧이 빠진 경로를, ⑨가 실제 라우트에 없는 경로를 각각 찾는다. 구현 전 실행에서 ⑧은 80개 누락(`/my/tickets`·`/booking/[eventId]/checkout`·`/[locale]/events/[id]` 등), ⑨는 4개 초과(`/productions/[id]`·`/booking/[eventId]/payment`·`/my/wallet`·`/queue/[eventId]`)로 실패했다. 둘 다 빈 배열이어야 한다고 단언하면서 실패 목록을 모아 보여 준다.
+  - ⑩이 빈 유도·처리기 혼입·묶음 이름 잔존·중복·꼴 틀림·`browserErrorConfig` 연결 끊김을 막는다. 실제 유도 결과에 한국어·로케일 화면 표본이 있고 `/logout`·`(cached)`가 없음을 본다.
+  - `docs/frontend.md` §5.16의 `route`는 경로 템플릿이고, `docs/observability.md` §11의 화면 주소 변환은 `WEB_ROUTES`를 쓴다. 로케일 경로 파일은 `apps/web/scripts/locale-routes.mjs`가 만든 실제 화면 파일이므로 `/[locale]/...` 템플릿을 넣는 것이 실제 화면과 맞다.
+- **안티패턴 없음**: 건너뛰기·고정 대기·업무 로직 모킹이 없고, 파일 읽기와 설정 함수 호출만 한다.
+- **남은 위험**: 실제 화면에 없는 한 마디 주소(예 `/foo`)는 `/[locale]` 틀에 맞을 수 있으나, 이는 `[이름]` 틀 규칙의 성질이고 경로 속 ID를 싣지 않는다. 이 묶음에서는 `routeTemplate`을 바꾸지 않는다.
 
 ## 담당 표
 
@@ -79,3 +88,4 @@
 | --- | --- | --- | --- | --- |
 | plan | f0612-routes-20261216-plan | deepseek-v4.1-flash | 2026-12-16T02:15:44+09:00 | 2026-12-16T02:19:00+09:00 |
 | test | f0612-routes-20261216-test | deepseek-v4.1-flash | 2026-12-16T02:19:32+09:00 | 2026-12-16T02:20:30+09:00 |
+| review | f0612-routes-20261216-review | deepseek-v4.1-flash | 2026-12-16T02:20:35+09:00 | 2026-12-16T02:21:30+09:00 |
