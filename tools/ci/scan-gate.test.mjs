@@ -355,6 +355,18 @@ test('[ASVS v5.0.0-16.5.3] 만든 날부터 한도를 넘는 만료일·까닭�
   assert.ok(Array.isArray(parseScanExceptions(real, { now: new Date() })));
 });
 
+test('INTEGRATE-2026-12-16-wave2-ci ① 데모 D 공개 egress AWS-0104를 ADR-0469 근거로 받아들인다', () => {
+  const file = JSON.parse(readFileSync(join(HERE, 'scan-exceptions.json'), 'utf8'));
+  const lines = file.exceptions.filter(
+    (x) => x.tool === 'trivy-config' && x.rule === 'AWS-0104' && x.path === 'infra/stacks/demo/network.tf',
+  );
+  assert.equal(lines.length, 1, '데모 D 공개 egress 받아들인 결과 줄이 하나여야 한다');
+  assert.equal(lines[0].adr, 'ADR-0469');
+  assert.equal(lines[0].count, 1);
+  const adr = readFileSync(join(HERE, '../../docs/adr/0469-demo-public-egress-accepted.md'), 'utf8');
+  assert.match(adr, /AWS-0104/, '근거 ADR 본문에 규칙 ID가 있어야 한다');
+});
+
 test('CodeQL 결과 경로는 저장소 기준 상대 경로로 읽고 결과가 가리키는 규칙을 ruleIndex로도 찾는다', () => {
   const rules = codeqlRules();
   const idx = rules.findIndex((r) => r.id === 'js/xss');
