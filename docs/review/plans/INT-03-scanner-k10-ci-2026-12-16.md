@@ -93,6 +93,19 @@
 - **안티패턴 없음**: 건너뛰기·`only`·고정 대기·업무 로직 모킹이 없다. 브라우저·Docker 없이 돌고, ③의 설정 로딩은 설정 객체만 읽는 대역이며 제품 동작을 바꾸지 않는다.
 - **남은 위험**: `visual` 잡 안에서 `pnpm test` 다음, `pnpm run visual` 앞에 `scanner-t1`을 두는 순서가 구현에서 지켜져야 한다. 시각 회귀보다 뒤에 두면 시각 회귀 실패가 scanner-t1 결과를 가린다. 구현 커밋에서 단계 차례를 확인한다. `brief.test.mjs`는 ci-web.yml 잡 이름 목록을 보므로 새 잡을 만들지 않는 구현이어야 통과한다.
 
+## 시험 결과
+
+구현 담당(2026-12-16, 가지 `feature/lane12-INT-03-2026-12-16`)이 고정된 시험을 통과시키고 확인한 결과다. 시험 파일은 고치지 않았다.
+
+- 바꾼 구현: `tools/web-checks/package.json`의 `test` 스크립트에 `"scanner-k10/*.test.mjs"`를 더했고, `.github/workflows/ci-web.yml`의 `visual` 잡에서 `pnpm test` 바로 뒤·`pnpm run visual` 앞에 `pnpm run scanner-t1`(working-directory `tools/web-checks`, `HOME: /root`) 단계와 주석을 더했다. 새 CI 잡·제품 스캐너 빌드·웹서버는 없다.
+- `node --test tools/ci/web-checks-ci.test.mjs`: 3/3 통과(INT-03 ①~③).
+- `corepack pnpm test`(tools/web-checks): 251/251 통과(기존 200 + `scanner-k10` 51, 3.3s).
+- `corepack pnpm run scanner-t1`(tools/web-checks): Playwright Chromium 시험 3/3 통과(3.0s, 로컬 브라우저, Docker 없음).
+- `node tools/ci/check-workflows.mjs`: 워크플로 27개 통과.
+- `node --test tools/ci/check-workflows.test.mjs tools/ci/web-test-split.test.mjs tools/ci/brief.test.mjs tools/ci/ci-split.test.mjs`: 116개 가운데 115 통과·1 건너뜀(CI 전용 확인), 실패 0.
+- `python -X utf8 tools/doc-check/check_all.py`: 오류 0, 경고 23(기존 경로·API·mermaid 경고), 통과.
+- Docker가 필요한 검증은 하지 않았다(이 배선 시험은 Docker·브라우저 없이 돈다. `scanner-t1`은 로컬 설치 Chromium으로 실행).
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -100,3 +113,4 @@
 | plan | int03-scanner-k10-20261216-plan | deepseek-v4.1-flash | 2026-12-16T04:27:42+09:00 | 2026-12-16T04:31:00+09:00 |
 | test | int03-scanner-k10-20261216-test | deepseek-v4.1-flash | 2026-12-16T04:31:00+09:00 | 2026-12-16T04:31:52+09:00 |
 | review | int03-scanner-k10-20261216-review | deepseek-v4.1-flash | 2026-12-16T04:32:00+09:00 | 2026-12-16T04:34:00+09:00 |
+| impl | int03-scanner-k10-20261216-impl | deepseek-v4.1-flash | 2026-12-16T04:34:00+09:00 | 2026-12-16T04:39:00+09:00 |
