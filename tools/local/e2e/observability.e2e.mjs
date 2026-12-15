@@ -7,10 +7,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { kubectl } from '../cluster.mjs';
 import { serviceDashboard } from '../dashboards.mjs';
+import { checkPromRules, expectedLocalRules } from '../observability.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -31,6 +33,23 @@ async function until(what, cond, ms) {
 
 test('NFR-011 kind: Prometheus가 example-svc 관리 포트를 긁고 템플릿 대시보드의 조회 식이 모두 돌며 Grafana가 익명으로 내준다', { timeout: 600_000 }, async () => {
   execFileSync(process.execPath, [join(REPO, 'tools', 'local', 'cluster.mjs'), 'observability'], { stdio: 'inherit' });
+  // F-01-5(INF-040): rule_files(/etc/prometheus/rules.yaml)의 두 묶음이 규칙으로 실제 올라왔는지 본다
+  const expectedRules = expectedLocalRules(readFileSync(join(REPO, 'deploy', 'local', 'observability.yaml'), 'utf8'));
+  let ruleProblems = [];
+  const rules = await until('Prometheus 규칙 로드', async () => {
+    const res = await raw('/api/v1/namespaces/observability/services/prometheus:9090/proxy/api/v1/rules');
+    ruleProblems = checkPromRules(res, expectedRules, { nowMs: Date.now(), maxAgeMs: 120_000 });
+    return ruleProblems.length === 0 ? res : undefined;
+  }, 120_000).catch((e) => {
+    throw new Error(`${e.message}: ${ruleProblems.join('; ')}`);
+  });
+  assert.deepEqual(checkPromRules(rules, expectedRules, { nowMs: Date.now(), maxAgeMs: 120_000 }), []);
+  const ruleGroups = new Map(rules.data.groups.map((g) => [g.name, g]));
+  const sloGroup = ruleGroups.get('peaket-local-slo');
+  const alertsGroup = ruleGroups.get('peaket-local-alerts');
+  assert.ok(sloGroup && alertsGroup, 'rules.yaml의 peaket-local-slo·peaket-local-alerts 묶음이 /api/v1/rules에 없다');
+  assert.equal(sloGroup.rules.filter((r) => r.type === 'recording').length, expectedRules.counts.recording);
+  assert.equal(alertsGroup.rules.filter((r) => r.type === 'alerting').length, expectedRules.counts.alerting);
   // 수집 대상: 서비스 파드(component=service)가 떠 있다
   await until('수집 대상 up', async () => value(await prom('max(up{app="example-svc", component="service"})')) === 1, 120_000);
   // 요청을 흘려 서비스 템플릿 지표를 만든다(앱 포트, 맞는 경로가 없으면 route=unmatched)

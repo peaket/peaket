@@ -333,3 +333,19 @@ test('V-T56 ⑤ S4 CI kind가 수집기 단계를 게이트웨이 뒤·메시 �
   const check = spawnSync(process.execPath, ['--test', '--test-name-pattern=INF-010 ①', join(REPO, 'tools', 'local', 'kind-recovery.test.mjs')], { encoding: 'utf8', cwd: REPO });
   assert.equal(check.status, 0, `kind-recovery INF-010 ①: ${check.stdout}${check.stderr}`);
 });
+
+// ---------------------------------------------------------------------------
+// F-01-5(INF-040): 로컬 Prometheus rule_files를 kind에서 실제로 확인하는 e2e
+// 정본: docs/review/measurements/F-09-8-kind-recheck.md 'F-01-5 로컬 Prometheus rule_files', deploy/local/observability.yaml rules.yaml.
+// ---------------------------------------------------------------------------
+
+test('F-01-5 로컬 Prometheus 규칙 e2e는 /api/v1/rules를 조회해 rules.yaml의 두 묶음을 대조한다', () => {
+  const src = readFileSync(join(REPO, 'tools', 'local', 'e2e', 'observability.e2e.mjs'), 'utf8');
+  assert.ok(src.includes('/proxy/api/v1/rules'), 'observability.e2e.mjs가 Prometheus /api/v1/rules를 조회하지 않는다');
+  for (const name of ['expectedLocalRules', 'checkPromRules']) assert.ok(src.includes(name), `observability.e2e.mjs가 ${name}을 쓰지 않는다`);
+  // 기대값의 원천은 손으로 적지 않고 deploy/local/observability.yaml의 rules.yaml에서 읽는다
+  const groups = parseAllDocuments(of('ConfigMap', 'prometheus-config').data['rules.yaml'])[0].toJS().groups;
+  assert.deepEqual(groups.map((g) => g.name), ['peaket-local-slo', 'peaket-local-alerts']);
+  assert.equal(groups[0].rules.filter((r) => r.record).length, 7, 'peaket-local-slo 기록 규칙 수');
+  assert.equal(groups[1].rules.filter((r) => r.alert).length, 10, 'peaket-local-alerts 경보 수');
+});

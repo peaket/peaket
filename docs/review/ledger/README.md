@@ -4,20 +4,20 @@
 
 ## 완성 판정
 
-- 항목 4449개: 시험 시나리오(세부 단위) 2408, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
-- 빈칸 329, ID만 960: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 항목 4462개: 시험 시나리오(세부 단위) 2421, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
+- 빈칸 327, ID만 958: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
 - 미검증 16(모두 사유가 있다): 완료로 세지 않고 따로 센다
-- 다시 볼 notes 20: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
+- 다시 볼 notes 19: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
 
 ## 등급별 상태
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 838 | 81 | 23 | 2 | 12 | 18 | 1 | 0 | 26 | 1001 |
-| B | 1919 | 879 | 30 | 3 | 4 | 63 | 1 | 245 | 302 | 3446 |
+| A | 844 | 81 | 23 | 2 | 12 | 18 | 1 | 0 | 26 | 1007 |
+| B | 1931 | 877 | 30 | 3 | 4 | 62 | 1 | 245 | 300 | 3453 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2757 | 960 | 53 | 6 | 16 | 81 | 2 | 245 | 329 | 4449 |
+| 합계 | 2775 | 958 | 53 | 6 | 16 | 80 | 2 | 245 | 327 | 4462 |
 
 ## 분야별 상태
 
@@ -28,41 +28,40 @@
 | catalog-review | B | 79 | 18 | 0 | 0 | 0 | 0 | 0 | 16 | 3 | 116 |
 | control-tower | B | 175 | 110 | 0 | 0 | 0 | 7 | 0 | 24 | 29 | 345 |
 | delivery | B | 58 | 13 | 0 | 0 | 0 | 2 | 0 | 3 | 1 | 77 |
-| devops | B | 125 | 0 | 2 | 0 | 1 | 1 | 0 | 0 | 8 | 137 |
+| devops | B | 126 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 8 | 137 |
 | forensic-replay | B | 68 | 89 | 2 | 0 | 0 | 3 | 0 | 19 | 10 | 191 |
-| frontend | B | 121 | 43 | 9 | 2 | 0 | 2 | 0 | 22 | 16 | 215 |
+| frontend | B | 122 | 43 | 9 | 2 | 0 | 2 | 0 | 22 | 15 | 215 |
 | identity | A | 10 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 10 |
 | identity | B | 333 | 43 | 0 | 0 | 0 | 6 | 0 | 7 | 54 | 443 |
-| notify | B | 38 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 33 | 216 |
+| notify | B | 45 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 33 | 223 |
 | offline-gate | B | 150 | 96 | 2 | 0 | 0 | 2 | 0 | 19 | 33 | 302 |
 | payment | A | 174 | 24 | 5 | 0 | 3 | 8 | 0 | 0 | 0 | 214 |
 | payment | B | 60 | 0 | 0 | 0 | 0 | 29 | 0 | 0 | 0 | 89 |
 | queue-admission | A | 145 | 42 | 7 | 0 | 5 | 1 | 0 | 0 | 15 | 215 |
 | queue-admission | B | 37 | 15 | 0 | 0 | 0 | 3 | 0 | 2 | 2 | 59 |
 | requirements | A | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| requirements | B | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 8 | 11 |
+| requirements | B | 3 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 7 | 11 |
 | requirements | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
 | search | B | 20 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 23 |
 | seat-hold | A | 139 | 13 | 10 | 2 | 4 | 6 | 1 | 0 | 0 | 175 |
 | seat-hold | B | 111 | 22 | 0 | 0 | 0 | 3 | 0 | 15 | 5 | 156 |
 | security | B | 48 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 26 | 81 |
-| settlement | A | 177 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 178 |
-| settlement | B | 80 | 40 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
+| settlement | A | 183 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 184 |
+| settlement | B | 81 | 39 | 0 | 0 | 0 | 0 | 0 | 23 | 10 | 153 |
 | streaming | B | 20 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 7 | 28 |
 | support | B | 0 | 76 | 0 | 0 | 0 | 0 | 0 | 22 | 3 | 101 |
 | transfer-refund | A | 189 | 2 | 1 | 0 | 0 | 3 | 0 | 0 | 10 | 205 |
-| transfer-refund | B | 83 | 24 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
+| transfer-refund | B | 84 | 23 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
 | v0-baseline | B | 28 | 2 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 31 |
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 120 | 4 | 12 | 1 | 2 | 0 | 0 | 0 | 30 | 169 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2757 | 960 | 53 | 6 | 16 | 81 | 2 | 245 | 329 | 4449 |
+| 합계 |  | 2775 | 958 | 53 | 6 | 16 | 80 | 2 | 245 | 327 | 4462 |
 
 ## 다시 볼 notes
 
 | 항목 | notes 상태 | 이름을 단 시험 |
 | --- | --- | --- |
-| D-T18 ② | 다른 단계 | tools/local/e2e/kyverno.e2e.mjs |
 | C-T43 | 다른 단계 | services/close-runner/test/close-runner.test.ts, services/core-svc/test-int/ops-event.int.test.ts… |
 | I-T43 ② | 다른 단계 | services/identity-svc/test/recipient-f0511.test.ts, services/ticket-svc/test/transfer-f0511.test.ts |
 | O-T43 | 다른 단계 | apps/scanner/test/fraud-lock.test.ts, services/ticket-svc/test-int/scanner-fraud-lock.int.test.ts |
@@ -131,10 +130,10 @@
 - R-T16 ⑪: services/core-svc/test-int/kopis-report.int.test.ts
 - R-T16 ⑫: services/core-svc/test-int/kopis-report.int.test.ts
 - R-T16 ⑬: services/payment-svc/test/reconciled-ledger-day.test.ts
-- R-T16 ⑭: services/payment-svc/test-int/reconciled-ledger-day.int.test.ts
+- R-T16 ⑭: services/payment-svc/test-int/reconciled-ledger-day.int.test.ts, services/payment-svc/test/reconciled-ledger-numbers.test.ts
 - R-T16 ⑮: services/purchase-svc/test/ticket-stats.test.ts
-- R-T16 ⑯: services/purchase-svc/test-int/ticket-stats.int.test.ts
-- R-T16 ⑰: services/core-svc/test/kopis-grpc-ledger.test.ts
+- R-T16 ⑯: services/purchase-svc/test-int/ticket-stats.int.test.ts, services/purchase-svc/test/ticket-stats-numbers.test.ts
+- R-T16 ⑰: services/core-svc/test/kopis-grpc-ledger-numbers.test.ts, services/core-svc/test/kopis-grpc-ledger.test.ts
 - R-T16 ⑱: services/core-svc/test/kopis-grpc-ledger.test.ts
 - R-T16 ②: services/core-svc/test/f0716-g3b-kopis-pause-alert.test.ts, services/core-svc/test/kopis-report-build.test.ts
 - R-T16 ③: services/core-svc/test/f0716-g3b-kopis-pause-alert.test.ts, services/core-svc/test/kopis-daily-reporter.test.ts, services/core-svc/test/kopis-ledger-contract.ts
@@ -193,18 +192,18 @@
 - docs/features/payment.md:959: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/queue-admission.md:730: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/seat-hold.md:599: S-T30 시나리오 칸의 ①②③④이 판정 칸에 없어 세부로 세지 않는다
-- docs/frontend.md:1688: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
-- docs/frontend.md:1693: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
-- docs/security/authz-matrix.md:369: AZ-T15 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
-- docs/security/authz-matrix.md:373: AZ-T18 ①가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:373: AZ-T18 ②가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:373: AZ-T18 ③가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:373: AZ-T18 ④가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:373: AZ-T18 ⑤가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:373: AZ-T18 ⑥가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:373: AZ-T18 ⑦가 docs/security/authz-matrix.md:372에도 있어 뒤의 것은 뺀다
-- docs/verification.md:673: V-T32 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
-- docs/verification.md:680: V-T48 시나리오 칸의 ③이 판정 칸에 없어 세부로 세지 않는다
+- docs/frontend.md:1692: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
+- docs/frontend.md:1697: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
+- docs/security/authz-matrix.md:370: AZ-T15 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
+- docs/security/authz-matrix.md:374: AZ-T18 ①가 docs/security/authz-matrix.md:373에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:374: AZ-T18 ②가 docs/security/authz-matrix.md:373에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:374: AZ-T18 ③가 docs/security/authz-matrix.md:373에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:374: AZ-T18 ④가 docs/security/authz-matrix.md:373에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:374: AZ-T18 ⑤가 docs/security/authz-matrix.md:373에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:374: AZ-T18 ⑥가 docs/security/authz-matrix.md:373에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:374: AZ-T18 ⑦가 docs/security/authz-matrix.md:373에도 있어 뒤의 것은 뺀다
+- docs/verification.md:675: V-T32 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
+- docs/verification.md:682: V-T48 시나리오 칸의 ③이 판정 칸에 없어 세부로 세지 않는다
 
 ## 이 도구의 한계
 

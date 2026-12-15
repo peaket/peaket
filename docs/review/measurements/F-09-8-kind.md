@@ -110,3 +110,18 @@
 2. **야간 성능**: 이 PC의 1,000 VU 발생기가 반복 시작을 못 해 두 번 무효였다. 측정 창 전용 러너에서 다시 잰다.
 3. **저장소 변수·CI**: `PEAKET_KIND_IN_CI`는 소유자 몫이고, develop CI kind 초록은 병합 뒤에 본다.
 4. **F-01-5 rule_files**: 로컬 Prometheus에 규칙이 실리지 않는다(F-01-5 후속). Grafana 주석 링크도 아직 확인하지 못했다.
+
+## 2026-12-16 CI 재확인
+
+2026-11-26 로컬 기록은 그대로 두고, 2026-12-16 develop CI에서 kind 잡 넷과 기존 재확인 항목이 유지되는 것을 다시 확인했다. 이 절의 근거는 `gh run view <실행 번호> --repo peaket/peaket --json headSha,conclusion,jobs`의 응답이다.
+
+| 실행 | 언제 | HEAD | 결론 | kind 잡 |
+| --- | --- | --- | --- | --- |
+| `49666748647` | develop 푸시 CI | `aadae3ddb` | 성공 | `kind / kind`·`kind / kind-v0-policy`·`kind / kind-gateways`·`kind / kind-gateways-auth` 모두 성공 |
+| `49635345180` | develop 푸시 CI | `858db705a` | 성공 | `kind / kind`·`kind / kind-v0-policy`·`kind / kind-gateways`·`kind / kind-gateways-auth` 모두 성공 |
+| `48955300113` | ci-kind 예약 실행(2026-12-12, `a0922426`) | `a0922426` | 성공 | `kind / kind`·`kind / kind-v0-policy`·`kind / kind-gateways`·`kind / kind-gateways-auth` 모두 성공 |
+
+- `49666748647`의 `kind / kind` 잡에서 `observability.e2e.mjs`·`probes.e2e.mjs`·`diagnose.e2e.mjs`·`relay-takeover.e2e.mjs`가 성공했고, `kind / kind-gateways-auth` 잡에서 게이트웨이·입장·메시 시험이 성공했으며, `kind / kind-v0-policy` 잡에서 v0·Kyverno·f028 시험이 성공했다. 기존 통과 항목(Q-T69 ②·S-T28 ①·D-T50·D-T43·D-T36·D-T33 ①②·D-T18 ①·D-T18 ②·D-T19 ③④·V-T43·I-T36·V-T28 ① kind 부분)이 CI에서 유지된다.
+- **F-01-5 로컬 Prometheus `rule_files`**: 2026-11-26 실패(`/api/v1/rules` groups 0) 뒤 2026-12-02 T3(`adcb1bfbc`)가 `rule_files`와 `rules.yaml`을 넣었다. 2026-12-16 `tools/local/e2e/observability.e2e.mjs`가 Prometheus `/api/v1/rules`를 조회해 `deploy/local/observability.yaml` `rules.yaml`의 두 묶음(`peaket-local-slo`·`peaket-local-alerts`)·기록 규칙 7·경보 10·`health: ok`·최근 평가 시각을 단언하도록 더했다. 로컬에는 kind 클러스터·Docker가 없어 이 e2e를 실행하지 않았고, 정적 시험 `tools/local/observability.test.mjs`와 단위 시험 `tools/local/observability-rules.test.mjs`만 통과했다. 다음 develop CI `kind / kind` 잡에서 실제 통과를 확인한 뒤 재확인 표의 상태를 `통과`로 바꾼다. 현재 상태는 `대기`다.
+- **F-01-5 Grafana 주석 링크**: 단위 시험 `OPS-140-S5-L1 ⑩`이 `dashboard_url`의 상대 경로에 `PEAKET_OPS_GRAFANA_URL`을 붙이는 것을 확인한다. `explore_url`은 현 구현이 Grafana 원점을 붙이지 않으며 정본도 부착 범위를 명시하지 않아 코드를 바꾸지 않았다. 이 작업에서는 kind 브라우저·실제 Alertmanager 주석 확인을 하지 않았다. 상태는 `대기`다.
+- 운영 확인 몫(V-T47 ⑥·V-T30 ③·C-T61 ⑦·F-01-4 운영 확인 ①~④·Tempo 마이크로서비스 모드)은 INF-020 동결 그대로다. INF-040 줄은 체크하지 않는다.
