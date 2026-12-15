@@ -142,7 +142,7 @@ test('INF-050-D2 정리 막힘·관리형 서비스·IMDS·루트 볼륨·보안
     'IMDSv2 강제 아님',
   );
   expectRule(
-    (dir) => replaceIn(dir, 'main.tf', 'encrypted           = true', 'encrypted           = false'),
+    (dir) => replaceIn(dir, 'main.tf', 'encrypted             = true', 'encrypted             = false'),
     'ROOT-VOLUME',
     '루트 볼륨 암호화 끔',
   );
