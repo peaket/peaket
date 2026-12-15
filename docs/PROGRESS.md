@@ -61,6 +61,7 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 ## 진행 로그
 
 - 2026-12-16 R-1100: **INF-040-2026-12-16 — kind 장부 재확인·로컬 Prometheus 규칙 e2e·D-T18 ② 장부 정리를 묶는다**(B, INF-040·F-09-8). 규칙 대조 시험 17/17·kind-recovery·f09-8-t3 16/16·ledger 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1099: **INF-020-kafka-2026-12-16 — 제어 토픽 둘·워크로드 Kafka 환경 값·MSK IAM 권한을 선언한다**(배포·시험, INF-020). 시험 81/81·147/147, terraform fmt·validate, doc-check 오류 0. 자세한 것은 progress-archive.
 - 2026-12-16 R-1096: **INTEGRATE-2026-12-16-wave2-ci — 게이트웨이 라우트 생성물을 다시 만들고 데모 공개 egress를 ADR-0469로 받아들인다**(CI 수리, INF-010·F-09-12·INF-050). gateway-routes --check·scan-gate·doc-check·records·roles-check 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1095: **F-04-19-cleanup-2026-12-16 — F-04-19 잔여 시험·문서를 보강하고 연구 내보내기 멱등 재생을 고친다**(문서·시험, F-04-19·FX-T10·FX-T17·FX-T21·FX-T22·A-T23·A-T24). ops 2394/2394·typecheck·lint 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1094: **INF-010-030-2026-12-16 — INF-010을 닫고 INF-030 야간 예약 실행 성공을 BUILD_ORDER에 적는다**(문서, INF-010·INF-030). ci-kind·dast-nightly·perf-nightly 예약 성공 확인. 자세한 것은 progress-archive.
