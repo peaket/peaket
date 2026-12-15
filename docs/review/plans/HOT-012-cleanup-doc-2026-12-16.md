@@ -14,10 +14,14 @@
 
 ## 리뷰
 
-(문서 리뷰가 채운다)
+- **세션**: `lane19-hot012-docreview`(모델 `deepseek-v4.1-flash`), 2026-12-16 06:16 KST. 문서 커밋 `aced5fe32`가 바꾼 `docs/lanes/lane3-cleanup.md` 26~29행과 코드 묶음 `HOT-012-cleanup-2026-12-16`의 계획(`530ae585f`)·시험(`0d8056db3`)·시험 리뷰(`a414150ed`)·구현(`28c844752`)을 대조했다. 코드·시험·다른 기록 문서는 바꾸지 않았다.
+- **확인**: 26행 IR-03은 지우지 않고 판단·남김만 덧붙여, 부르는 코드가 없고 ADR-0456 결정 3의 두 칸 계약을 유지하며 F-02-6 T4에서 다시 확인한다는 계획과 같다. 27행 IR-04는 `variables.tf` 검증·`main.tf` 함수·별칭 `prevent_destroy`·`platform-security.mjs` 확인과 정적 시험 41/41·임시 사본 `terraform validate`를, 28행 IR-07은 직접 뿌리 층 규칙과 `@peaket/config` 231/231을, 29행 IR-08은 공용 차단기 `ignored` 분류와 platform 41/41·queue-svc 120/120을 각각 정확히 가리킨다. 원래 문구는 27~29행 취소선 안에 보존했고, 범위 밖 줄(25·30행 이후)은 그대로다.
+- **판정**: **닫힘 문구 고정.** 고칠 지적이 없다. `docs/PROGRESS.md`·`docs/progress-archive.md`·`docs/review/consistency-review.md`·`docs/00-summary.md`는 건드리지 않았다.
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | lane19-hot012-docplan | deepseek-v4.1-flash | 2026-12-16T06:12+09:00 | 2026-12-16T06:14+09:00 |
+| doc | lane19-hot012-doc | deepseek-v4.1-flash | 2026-12-16T06:14+09:00 | 2026-12-16T06:16+09:00 |
+| review | lane19-hot012-docreview | deepseek-v4.1-flash | 2026-12-16T06:16+09:00 | 2026-12-16T06:18+09:00 |
