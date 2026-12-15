@@ -10,7 +10,11 @@
 
 ## 리뷰
 
-- 리뷰 담당이 계획·문서 변경을 정본과 대조해 결과를 적는다.
+- **일시**: 2026-12-16 05:03 (세션 `rtpulse-deploy-doc-20261216-review`, 모델 `deepseek-v4.1-flash`).
+- **본 것**: `docs/lanes/lane6-cleanup.md`의 바뀐 190행 하나와 이 계획 파일. `docs/streaming.md` §1·§3 2, `docs/observability.md` §5, `deploy/workloads/rt-pulse/values.yaml`, `deploy/workloads/test/rt-pulse.test.mjs`와 대조했다.
+- **확인**: 190행은 원래 `켜기 전 조건`과 배포 단위 부재를 적던 줄이고, 이제 `닫힘`으로 바뀌어 실제로 더한 `deploy/workloads/rt-pulse/values.yaml`(작업자 모드·복제 1·프로브 끔·들어오는 연결 닫힘, 시작 명령 `node dist/main.js`)과 남은 T4 몫(실제 배포·이미지·환경 값)을 가리킨다. 다른 줄과 기록 문서(`docs/PROGRESS.md`·`docs/progress-archive.md`·`docs/review/consistency-review.md`·`docs/00-summary.md`)는 바뀌지 않았다. 문서 점검은 오류 0, 경고 23(기존)으로 통과했다.
+- **지적**: 없다.
+- **판정**: 통과. 문서 커밋을 고정한다.
 
 ## 담당 표
 
