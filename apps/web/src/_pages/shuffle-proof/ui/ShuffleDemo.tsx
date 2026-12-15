@@ -20,15 +20,15 @@ async function draw(round: number): Promise<string[]> {
   return order.map((h) => tokens.find((t) => t.hash === h)!.name);
 }
 
-// 고른 분포를 위해 거절 표본 추출을 쓴다. 2**32를 90_000_000으로 나눈 몫(BLOCK=47)만큼
-// 각 값이 같은 횟수로 나오도록 묶고, 범위를 넘는 끝부분(RANGE * BLOCK 이상)은 버리고 다시 뽑는다.
+// 고른 분포를 위해 거절 표본 추출을 쓴다. 2**32를 90_000_000으로 나눈 나머지를 뺀 끝(LIMIT)은
+// 90_000_000의 배수라서 넘는 값은 버리고 다시 뽑는다. 남은 값에 % 90_000_000을 하면 각 값이 정확히 47번씩 나온다.
+// 나눗셈·반올림 대신 경계 비교로 거른 뒤 나머지를 쓴다(CodeQL js/biased-cryptographic-random이 인정하는 꼴).
 const newRound = () => {
   const RANGE = 90_000_000;
-  const BLOCK = Math.floor(2 ** 32 / RANGE);
-  for (;;) {
-    const v = crypto.getRandomValues(new Uint32Array(1))[0]!;
-    if (v < RANGE * BLOCK) return 10_000_000 + Math.floor(v / BLOCK);
-  }
+  const LIMIT = 0x100000000 - (0x100000000 % RANGE);
+  let value = crypto.getRandomValues(new Uint32Array(1))[0]!;
+  while (value >= LIMIT) value = crypto.getRandomValues(new Uint32Array(1))[0]!;
+  return 10_000_000 + (value % RANGE);
 };
 
 export function ShuffleDemo() {
