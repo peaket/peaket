@@ -206,7 +206,22 @@ Docker 자리를 다른 작업에 양보해(감독 지시, 2026-12-14) 구현 �
 
 ## 리뷰
 
-시험 리뷰 담당이 적는다.
+### 시험 리뷰
+
+- **판정: 시험 고정.** 계획과 시험 커밋 `5000fc8a0`·`5f187917a`·`4b7f19fbf`·`c5ca6ba52`을 대조했고, 시험 파일은 고치지 않는다. B등급 코드 묶음이므로 구현 리뷰 커밋은 두지 않는다.
+- **구현 전 기준선(2026-12-16, 이 작업 트리, Docker Desktop을 띄우지 못한 환경)**:
+  - `node --test tools/ci/app-role-grants.test.mjs`: 시험 28개 가운데 0 통과·28 실패. `tools/ci/app-role-grants.mjs`가 없어 가짜 저장소 시험이 모두 실패하고, CI `migration-check.yml`에 `app-role-grants.mjs check` 단계가 없어 CI 단계 시험도 실패한다. 0개를 보고 통과하는 거짓 통과가 아니며 구현 전 실패가 확인된다.
+  - `node --test tools/ci/partition-functions.test.mjs`: 5개 모두 통과. `db/roles.sql`에 앱 절을 더할 때도 정비 역할의 파티션 함수 실행 권한·Outbox MAINTAIN만 남기는지 이 시험이 지킨다.
+  - `node tools/ci/migration-check.mjs roles`: 통과. `node --test tools/local/demo-db-roles.test.mjs`: 2개 통과.
+  - 통합 시험(`packages/platform/test-int/app-role.setup.int.test.ts`, 네 서비스 `test-int/app-role-grants.int.test.ts`)은 Docker Desktop이 "unable to start"로 실패해 실행하지 못했다. 이 시험들의 형 검사(`tsc --noEmit`)는 `node_modules`가 없는 작업 트리라 아직 돌리지 못했고 구현 뒤 의존성을 갖춘 뒤 확인한다. FAG ③~⑦의 실제 실행 결과는 `## 시험 결과`에 정직히 남긴다.
+- **계획과 시험의 일치 확인**:
+  - ①의 표 수는 시험의 `remainingTables`가 마이그레이션 글에서 따로 세고 검사기는 실행기 기록 표 `peaket_migration`을 더해 센다. 두 수가 같아야 하므로 0개를 보고 통과하는 일을 막는다.
+  - ②의 가짜 저장소는 `GRANT ALL`·`ON ALL TABLES`·`ALTER DEFAULT PRIVILEGES`·`PUBLIC`·`WITH GRANT OPTION`·`TRUNCATE`·`REFERENCES`·`TRIGGER`·주인 확인 없는 `REVOKE`를 막고, 표·동사·소스 자리(`src/…`)를 위반 줄에 요구한다. 구현은 위반이 있어도 네 서비스의 `<서비스>-svc: 표 N개` 줄을 모두 찍고 끝 코드 1로 끝내야 한다(시험이 서비스 넷을 본 줄로 막힘을 세므로).
+  - ③~⑤의 기대값은 `grantsIn`이 `db/roles.sql`의 `GRANT` 글을 읽어 만든 `{tables, sequences, schemas}`이고, 실제값은 `has_table_privilege`·`has_sequence_privilege`·`has_schema_privilege`가 앱 로그인으로 답한다. 표마다 정확히 한 곳(`GRANT` 또는 `-- 앱이 쓰지 않는 표: 이름(까닭)`)에 있어야 하며 `outbox`는 `INSERT`만, `outbox_seq`는 `USAGE`만, 파티션 조각은 권한 없음, 정비·릴레이 로그인은 기존 권한 그대로를 단언한다. identity 보존 표의 `SELECT ("account_id", "delete_at")`와 `retention` 스키마 `USAGE`, payment `receivable_move` 보기, purchase `order_event` 덧붙이기 전용, ticket 트리거 권한까지 시험 단언과 계획 §3.1이 어긋나지 않는다.
+  - ⑥은 연결 가로채기·마이그레이션 전 연결·시험 전용 DDL 한 문장만 슈퍼유저·역할 전환 실패·`PENDING`·설정 `setupFiles`·서비스 소스의 `applicationName`이 씨앗(`admin`·`locker`)으로 보이지 않음을 본다. 계획 §"정하지 못한 것" 2대로 `PENDING`에 있는데 통과하는 파일을 거르는 단언은 시험에 없다(관찰, 차단 아님).
+  - 기존 통합 시험(⑦)은 설정 `setupFiles` 연결만 있고 `PENDING`은 비어 있다. Docker를 쓸 수 있게 되면 네 서비스 통합 시험을 실제로 돌려 앱 역할로 돌 수 없는 파일과 까닭을 확인해야 한다. 이 리뷰는 그 실제 실행을 대신하지 못한다.
+- **남은 위험**: 소스 읽기 정규식이 변수에 담긴 SQL 조각을 놓칠 수 있다는 계획 §5의 위험, 로그인 사용자를 만드는 길·그룹과 로그인 이름의 어긋남(계획 §6·감독에게 3), 데모의 앱 역할이 계속 표 주인이라는 점(비목표)은 그대로다. 제품 코드를 임의로 바꾸지 않는다.
+- **안티패턴 없음**: 새 시험에 `skip`·`only`·고정 대기·재시도·업무 로직 모킹이 없다. 실패는 파일·스크립트 부재에서 나오며 0개 통과를 막는 단언이 있다.
 
 ## 시험 결과
 
@@ -218,3 +233,4 @@ Docker 자리를 다른 작업에 양보해(감독 지시, 2026-12-14) 구현 �
 | --- | --- | --- | --- | --- |
 | plan | fix-app-role-grants-plan | claude-opus-5-5 | 2026-12-14T20:17:47+09:00 | 2026-12-14T21:00:36+09:00 |
 | test | fix-app-role-grants-test | claude-opus-5-5 | 2026-12-14T21:04:00+09:00 | 2026-12-14T22:42:49+09:00 |
+| review | fag-20261216-review | deepseek-v4.1-flash | 2026-12-16T00:35:00+09:00 | 2026-12-16T00:44:00+09:00 |
