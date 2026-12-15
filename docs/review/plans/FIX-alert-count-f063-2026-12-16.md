@@ -64,7 +64,12 @@
 
 ## 리뷰
 
-시험 리뷰 담당이 채운다.
+### 시험 리뷰
+
+- **일시**: 2026-12-16 (세션 `f063alertfix-20261216-review`, 모델 `deepseek-v4.1-flash`).
+- **본 것**: 계획 커밋 `0dfa57a6d`와 시험 커밋 `884656166`의 변경, `F-06-3-notice` 구현 커밋 `38b1820c2`의 `deploy/platform/observability/alerts/` 변경, `tools/ci/alert-check.test.mjs`의 `F0410P ③`을 대조했다. 시험 커밋은 `tools/ci/alert-check.test.mjs`의 `F0410P ③` 주석·시험 이름·기대 정규식만 바꾸고 다른 시험 12개는 건드리지 않았다. 기대 수는 `23·44·149·17`을 정확한 수와 정확한 정규식으로 유지했고 `\d+` 같은 느슨한 꼴로 바꾸지 않았다. 주석의 기여 내역은 실제 YAML 변경과 맞다: `payout-expiry.yaml`의 기존 묶음에 `settlement_batch_unapproved` 경보 1, `notify.yaml`에 새 묶음 `notify-partner`와 `notify_partner_stuck`·`notify_partner_undelivered` 경보 2(규칙 파일 수 변화 0·묶음 +1·경보 +3). 경보 규칙 YAML과 `tools/ci/alert-check.mjs`는 바뀌지 않았다. 계획 파일은 이 절만 바꿨다.
+- **실행**: 고친 시험에 `node --test tools/ci/alert-check.test.mjs` → 시험 13, 통과 13, 실패 0, 끝 코드 0. 고치기 전 시험(`884656166^` 사본을 임시 파일로 돌리고 지움) → 시험 13, 통과 12, 실패 1(`F0410P ③`, 기대 `23·43·146`과 실제 `23·44·149`가 어긋남), 끝 코드 1. `node tools/ci/alert-check.mjs` → 끝 코드 0, `alert-check: 규칙 파일 23개(묶음 44개, 경보 149개)·규칙 시험 파일 17개 통과`. `python -X utf8 tools/doc-check/check_all.py` → 오류 0(경고 23) 통과.
+- **판정**: 통과. 시험 기대가 F-06-3-notice 뒤 저장소 모습과 맞고, 고치기 전 실패와 고친 뒤 통과를 모두 확인했으며, 범위 밖 파일을 건드리지 않았다. 이 리뷰 커밋은 계획 파일의 이 절만 바꾼다.
 
 ## 담당 표
 
