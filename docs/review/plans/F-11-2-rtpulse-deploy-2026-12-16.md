@@ -100,7 +100,8 @@ service:
 
 ## 실패 확인
 
-- 시험 담당이 시험 커밋에서 구현 전 기준 트리로 시험을 돌려 결과를 적는다.
+- 2026-12-16 04:35, 기준 트리 `e7b422fa1`(계획 커밋, 값 파일 없음)에서 `PEAKET_TOOLS_DIR=D:/ticketpass/.cache/peaket-tools node --test deploy/workloads/test/rt-pulse.test.mjs`를 돌렸다. 시험 3개 가운데 3개 실패(끝 코드 1)다.
+- 실패 까닭: ①~③ 모두 `AssertionError: 배포 단위 값이 없다: deploy/workloads/rt-pulse/values.yaml`로 시작한다. 값 파일이 없어 Helm 렌더와 코드·MSK IAM·긁기 대조까지 닿지 못한 것이다. 기준 트리에는 `deploy/workloads/rt-pulse/`가 없음을 고정했다.
 
 ## 리뷰
 
