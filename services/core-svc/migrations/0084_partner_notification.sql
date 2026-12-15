@@ -1,3 +1,4 @@
+-- peaket:no-transaction
 -- F-06-3-notice: 파트너 알림 원장 partner_notification(notify §4.16, ADR-0468, docs/data.md partner_notification).
 -- 중복 열쇠가 기본 키라 같은 알림은 한 행이고 값은 처음 것만 남는다. 받는 주소·상호·금액·본문은 두지 않는다.
 -- 발송기(core_notify)는 읽기·넣기와 결과 칸 고치기만, 정비(core_maintenance)는 읽기·지우기만 한다.
@@ -25,7 +26,10 @@ CREATE TABLE "partner_notification" (
 	CONSTRAINT "partner_notification_promoter_id_fk" FOREIGN KEY ("promoter_id") REFERENCES "promoter"("id") ON DELETE no action ON UPDATE no action
 );
 --> statement-breakpoint
-CREATE INDEX "partner_notification_due_idx" ON "partner_notification" USING btree ("next_attempt_at") WHERE "partner_notification"."status" in ('PENDING', 'RETRYING');
+-- 동시 생성(CONCURRENTLY)은 트랜잭션 밖에서만 돈다(docs/devops.md §7.2). 끊겨 INVALID 인덱스가 남은 채 다시 돌면 IF NOT EXISTS가 그것을 건너뛰므로 먼저 지운다
+DROP INDEX CONCURRENTLY IF EXISTS "partner_notification_due_idx";
+--> statement-breakpoint
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "partner_notification_due_idx" ON "partner_notification" USING btree ("next_attempt_at") WHERE "partner_notification"."status" in ('PENDING', 'RETRYING');
 --> statement-breakpoint
 ALTER TABLE "partner_notification" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint

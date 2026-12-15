@@ -729,7 +729,9 @@ export async function kindFaultDeps(config = {}) {
 for d in /proc/[0-9]*; do
   q=\${d#/proc/}
   [ "$(readlink "$d"/ns/pid 2>/dev/null)" = "$ns" ] && printf '%s\\n' "$q"
-done`;
+done
+# 마지막 [ 조건이 거짓이면 for 문의 종료 코드가 1이 된다. 찾은 목록이 stdout에 있으므로 0으로 끝낸다
+exit 0`;
       const out = onNode(['sh', '-c', script, 'sh', p]);
       return out
         .split(/\r?\n/)
