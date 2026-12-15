@@ -45,18 +45,18 @@ T3와 D는 위아래가 아니라 나란한 두 갈래다. T3는 '설계 역량'
 
 ### 3.1 실서비스 설계 ↔ 데모 구성 대조표
 
-D 구성을 정할 때 이 표를 채운다. 칸은 '실서비스 설계(T3)·데모(D)·줄인 까닭'이다. 아래 'D' 칸은 출발점 [가정]이고, 확정은 D 작업(F-09-12)이 총 5만 원 안에서 한다. `deploy/demo/cloud-plan.yaml`의 처음 값(EKS·Aurora 최소 구성)과 아래 작은 대체물 가운데 켜 둘 시간에 맞는 쪽을 고른다.
+D 구성을 정할 때 이 표를 채운다. 칸은 '실서비스 설계(T3)·데모(D)·줄인 까닭'이다. 아래 'D' 칸의 출발점 [가정] 가운데 2026-12-16 F-09-12(`docs/review/plans/INF-050-2026-12-16.md`)가 총 5만 원 안에서 구성을 확정했다. 선택·비용 산술은 `deploy/demo/cloud-plan.yaml`의 `selection`·`components`, 데모 Terraform은 `infra/stacks/demo`, 실행·정리 런북은 `docs/runbooks/F-09-12-demo-deploy.md`가 정한다.
 
-| 영역 | 실서비스 설계(T3) | 데모(D) [가정] | 줄인 까닭 |
+| 영역 | 실서비스 설계(T3) | 데모(D) | 줄인 까닭 |
 | --- | --- | --- | --- |
-| 실행 무대 | EKS 다중 AZ·Karpenter | EKS 최소 노드 또는 단일 노드 Kubernetes(k3s 등) | 비용 |
-| 주 DB | Aurora PostgreSQL 다중 클러스터·PgBouncer | Aurora 최소 1대 또는 컨테이너 PostgreSQL 1개·PgBouncer | 비용, 접속 계약은 같음 |
+| 실행 무대 | EKS 다중 AZ·Karpenter | 단일 노드 Kubernetes k3s(EC2 `c7g.xlarge` 1대) | 비용 |
+| 주 DB | Aurora PostgreSQL 다중 클러스터·PgBouncer | 컨테이너 PostgreSQL 1개·PgBouncer | 비용, 접속 계약은 같음 |
 | 캐시·대기열 상태 | ElastiCache(Valkey) 3클러스터 | 컨테이너 Valkey 1개 | 비용 |
-| 메시징 | MSK 3브로커·Schema Registry | Kafka 호환 단일 노드·Schema Registry | 비용 |
-| 분석 | ClickHouse 클러스터·S3 | 컨테이너 ClickHouse 1개 또는 끔 | 데모 범위 |
-| 입구 | CloudFront 셋·WAF·Route 53 | CDN 무료 구간 또는 직결·TLS | 비용·심사 |
-| 관측 | Mimir·Loki·Tempo 복제 구성 | 단일 인스턴스 또는 무료 등급 | 비용 |
-| 결제·알림 | 실 PG·SES·Solapi | 결제사 시험 키·허용 목록 수신자 | 실결제·발송은 T4 |
+| 메시징 | MSK 3브로커·Schema Registry | Kafka 호환 단일 노드(Strimzi KRaft 1대)·Schema Registry | 비용 |
+| 분석 | ClickHouse 클러스터·S3 | ClickHouse 끔 | 데모 범위 |
+| 입구 | CloudFront 셋·WAF·Route 53 | 직결·TLS(탄력적 IPv4 1개, Let's Encrypt) | 비용·심사 |
+| 관측 | Mimir·Loki·Tempo 복제 구성 | 클러스터 안 단일 Prometheus·Grafana(추가 비용 0) | 비용 |
+| 결제·알림 | 실 PG·SES·Solapi | 결제사 시험 키(`pg-simulator`)·허용 목록 수신자(알림 기본 꺼짐) | 실결제·발송은 T4 |
 
 ## 4. 실행 파도
 
