@@ -96,7 +96,8 @@ for (const path of PAGES) {
         await stubFanApi(page);
         const read = () =>
           page.evaluate(() =>
-            [...document.querySelectorAll('[class*="bg-(--scrim)"] > span')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => getComputedStyle(e).color),
+            // 막은 아래에서 위로 옅어지는 --scrim 두 겹 그라데이션이다(ADR-0461 배너 넘기기). 글자는 그 막의 바로 아래 span이다
+            [...document.querySelectorAll('[class*="md:bg-[linear-gradient(to_top,var(--scrim)"] > span')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => getComputedStyle(e).color),
           );
         let colors = [];
         await expect
