@@ -27,6 +27,7 @@ const SaleConfigResponse = z
     productionId: z.string(),
     promoterId: z.string(),
     title: z.string().optional(),
+    scale: z.enum(['LARGE', 'MEDIUM', 'SMALL']).optional(),
     rev: z.number(),
     opensAtMs: z.number(),
     startsAtMs: z.number(),

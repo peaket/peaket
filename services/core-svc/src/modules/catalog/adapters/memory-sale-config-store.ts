@@ -42,6 +42,6 @@ export class MemorySaleConfigStore implements SaleConfigStore {
       .filter((c) => c.opensAtMs >= from.getTime() && c.opensAtMs < to.getTime())
       .sort((a, b) => a.opensAtMs - b.opensAtMs || a.eventId.localeCompare(b.eventId))
       .slice(0, limit)
-      .map((c) => ({ eventId: c.eventId, opensAtMs: c.opensAtMs, scale: null }));
+      .map((c) => ({ eventId: c.eventId, opensAtMs: c.opensAtMs, scale: c.scale ?? null }));
   }
 }

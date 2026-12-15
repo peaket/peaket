@@ -92,9 +92,9 @@ function botLevel(p: Record<string, unknown>): Record<string, unknown> {
   return p;
 }
 
-/** 명령 8이 로그 레벨을 올릴 수 있는 서비스(ADR-0365 결정 13, setting-commands의 목록과 같은 글) */
+/** 명령 8이 로그 레벨을 올릴 수 있는 서비스(ADR-0365 결정 13). setting-commands가 이 목록을 재내보낸다 */
 export const LOG_LEVEL_SERVICES = ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'queue-svc', 'ticket-svc'] as const;
-/** 명령 8의 수준은 올리는 둘뿐이다(내리는 것은 만료·되돌리기의 INFO) */
+/** 명령 8의 수준은 올리는 둘뿐이다(내리는 것은 만료·되돌리기의 INFO). setting-commands가 재내보낸다 */
 export const LOG_LEVEL_RAISED = ['DEBUG', 'TRACE'] as const;
 /**
  * 명령 9가 끌 수 있는 기능 플래그(서버 쪽에 실제 끄는 쪽이 있는 것만). reviews는 후기, kopis-report는 공연예술통합전산망 1일 전송

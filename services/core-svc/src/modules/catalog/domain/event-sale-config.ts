@@ -20,6 +20,8 @@ export interface EventSaleConfig {
   promoterId: string;
   /** 공연 제목(관제 회차 취소 상세가 회차 ID 대신 보인다, RV-01). 옛 사본에는 없다 */
   title?: string;
+  /** 공연 규모(회차 칸, ADR-0093, 판매 승인 때 정한 값). 없으면 규모 없음이다. 온세일 로그 표본 대상 판정이 읽는다(F-02-5) */
+  scale?: 'LARGE' | 'MEDIUM' | 'SMALL';
   /** 판매 승인·설정 고치기의 판. queue-svc는 이 값이 지금보다 클 때만 바꾼다 */
   rev: number;
   opensAtMs: number;
@@ -104,6 +106,7 @@ function configOf(productionId: string, promoterId: string, e: SaleEventRow, rul
     productionId,
     promoterId,
     ...(title ? { title } : {}),
+    ...(e.scale !== undefined ? { scale: e.scale } : {}),
     rev,
     opensAtMs: e.openAt.getTime(),
     startsAtMs: e.startsAt.getTime(),

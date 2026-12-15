@@ -59,7 +59,7 @@ export class ControlPreviewDryRunSource implements DryRunSource {
     }
     if (target.type === 'ADMISSION_TARGET') {
       const scope = String(target.eventId ?? target.params.eventId ?? '').toLowerCase();
-      if (!LOWER_UUID.test(scope)) return invalidScope(keys);
+      if (!LOWER_UUID.test(scope)) return noSourceScope(keys);
       return this.#one('admission-ctrl', 'CONTROL_KIND_ADMISSION_TARGET', scope, keys);
     }
     if (target.type === 'KILL_SWITCH') {
@@ -68,7 +68,7 @@ export class ControlPreviewDryRunSource implements DryRunSource {
       }
       const raw = Array.isArray(target.params.eventIds) ? (target.params.eventIds as unknown[]).map((x) => String(x).toLowerCase()) : [];
       const scopes = [...new Set(raw)];
-      if (scopes.length === 0 || scopes.some((s) => !LOWER_UUID.test(s))) return invalidScope(keys);
+      if (scopes.length === 0 || scopes.some((s) => !LOWER_UUID.test(s))) return noSourceScope(keys);
       return this.#many(scopes, keys);
     }
     return { counted: [], unavailable: keys.map((key) => ({ key, source: 'preview', reason: 'no-source' })) };
@@ -89,13 +89,14 @@ export class ControlPreviewDryRunSource implements DryRunSource {
   async #many(scopes: readonly string[], keys: readonly string[]): Promise<DryRunCountResult> {
     const purchase = keys.filter((k) => (PURCHASE_KEYS as readonly string[]).includes(k));
     const queue = keys.filter((k) => (QUEUE_KEYS as readonly string[]).includes(k));
+    const unknown = keys.filter((k) => !(PURCHASE_KEYS as readonly string[]).includes(k) && !(QUEUE_KEYS as readonly string[]).includes(k));
     const [p, q] = await Promise.all([
       this.#sumAcross('purchase-svc', 'CONTROL_KIND_SALE_PAUSE', scopes, purchase),
       this.#sumAcross('queue-svc', 'CONTROL_KIND_SALE_PAUSE', scopes, queue),
     ]);
     return {
       counted: [...p.counted, ...q.counted],
-      unavailable: [...p.unavailable, ...q.unavailable],
+      unavailable: [...p.unavailable, ...q.unavailable, ...unknown.map((key) => ({ key, source: 'preview', reason: 'unknown-key' }))],
     };
   }
 
@@ -173,9 +174,10 @@ export class ControlPreviewDryRunSource implements DryRunSource {
   }
 }
 
-const invalidScope = (keys: readonly string[]): DryRunCountResult => ({
+/** 범위가 소문자 UUID가 아니면 받는 쪽을 부르지 않는다. 정상 접수 검사가 먼저 막고, 직접 부를 때도 계획 8.1의 사유 글 안에서 답한다 */
+const noSourceScope = (keys: readonly string[]): DryRunCountResult => ({
   counted: [],
-  unavailable: keys.map((key) => ({ key, source: 'preview', reason: 'invalid-scope' })),
+  unavailable: keys.map((key) => ({ key, source: 'preview', reason: 'no-source' })),
 });
 
 export type { CommandType };

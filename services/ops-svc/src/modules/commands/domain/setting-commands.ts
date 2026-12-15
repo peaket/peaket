@@ -3,19 +3,13 @@
 // 거짓이 되므로 접수 검사(checkCommandParams)와 사건 꼴 만들기(settingDraftOf) 두 곳에서 닫는다.
 import { createHash } from 'node:crypto';
 import { SAFETY_LIMITS, type Command, type CommandType } from './command.js';
-import { checkCommandParams, type CommandInputRejected } from './command-params.js';
+import { checkCommandParams, FEATURE_FLAGS, LOG_LEVEL_RAISED, LOG_LEVEL_SERVICES, type CommandInputRejected } from './command-params.js';
 
 /** 설정형 명령(사건을 control.settings로 내는 명령) */
 export const SETTING_COMMAND_TYPES = ['BOT_LEVEL', 'LOG_LEVEL', 'FEATURE_OFF'] as const;
 
-/** 명령 8이 로그 레벨을 올릴 수 있는 서비스(설정 저장소의 키 PLATFORM:LOG_LEVEL:<서비스>를 읽는 쪽) */
-export const LOG_LEVEL_SERVICES = ['core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'queue-svc', 'ticket-svc'] as const;
-
-/** 명령 8이 올릴 수 있는 수준(내리는 것은 만료·되돌리기의 INFO가 맡는다) */
-export const LOG_LEVEL_RAISED = ['DEBUG', 'TRACE'] as const;
-
-/** 명령 9가 끌 수 있는 기능 플래그. 접수 검사와 사건 꼴이 갈라지지 않게 command-params의 목록 하나를 쓴다 */
-export { FEATURE_FLAGS } from './command-params.js';
+/** 명령 8·9의 허용 목록은 접수 검사(command-params)와 사건 꼴이 갈라지지 않게 command-params의 한 곳에서만 정의하고 여기서 재내보낸다 */
+export { FEATURE_FLAGS, LOG_LEVEL_RAISED, LOG_LEVEL_SERVICES };
 
 /** 명령 5의 기본값(control-tower §3 명령 5, ADR-0365 결정 13) */
 export const BOT_LEVEL_DEFAULT = Object.freeze({ level: 'STANDARD', reassessMode: 'SHADOW' });
