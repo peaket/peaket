@@ -62,3 +62,28 @@ test('NFR-024 L10N ⑧ 언어를 바꾸면 보던 화면과 쿼리가 그대로 
 test('NFR-024 L10N ⑩ 언어를 밝히지 않는 요청(검색 로봇)은 해외에서 와도 옮기지 않는다', () => {
   for (const acceptLanguage of [undefined, '']) assert.deepEqual(ask({ country: 'US', acceptLanguage }), { kind: 'stay' });
 });
+
+test('[ASVS v5.0.0-3.7.2] NFR-024 L10N ⑪ 다른 출처로 읽힐 수 있는 경로는 어느 갈래(?lang=ko·쿠키·나라)로도 다른 출처 이동 주소를 내지 않는다(RV-01)', () => {
+  // 엣지 함수는 Next 서버처럼 `//`를 미리 정리해 주지 않는다(ADR-0461 '남는 한계'). 같은 출처의 꼴은 safeNext(docs/frontend.md §5.14)와 같다:
+  // `/`로 시작하고 `//`·`/\`로 시작하지 않으며 제어 문자·백슬래시가 없고, 브라우저가 풀어도 같은 출처다
+  const ORIGIN = 'https://www.peaket.example';
+  const sameOrigin = (loc) =>
+    loc.startsWith('/') && !loc.startsWith('//') && !loc.startsWith('/\\') && !/[\u0000-\u001f\u007f\\]/.test(loc) && new URL(loc, ORIGIN).origin === ORIGIN;
+  const tricky = ['//evil.example/x', '/\\evil.example/x', '/\\\\evil.example', '/\t/evil.example/x', '/\n/evil.example', '/\r//evil.example', '///evil.example/x', '/%5cevil.example'];
+  const bad = [];
+  for (const pathname of tricky) {
+    for (const o of [
+      { search: '?lang=ko' },
+      { search: '?lang=ko&q=1', cookie: 'en' },
+      { search: '', cookie: 'ja' },
+      { search: '', country: 'JP' },
+    ]) {
+      const r = ask({ pathname, ...o });
+      if (r.kind === 'move' && !sameOrigin(r.location)) bad.push(`${JSON.stringify(pathname)} ${JSON.stringify(o)} → ${JSON.stringify(r.location)}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+  // 정상 주소의 한국어 되돌리기는 그대로다
+  assert.deepEqual(ask({ pathname: '/shop', search: '?lang=ko&q=1', cookie: 'en' }), { kind: 'move', location: '/shop?q=1', remember: 'ko' });
+  assert.deepEqual(ask({ pathname: '/', search: '?lang=ko' }), { kind: 'move', location: '/', remember: 'ko' });
+});
