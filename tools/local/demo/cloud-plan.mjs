@@ -18,10 +18,56 @@ export const REQUIRED_CLEANUP = ['cluster', 'load-balancer', 'dns', 'secrets', '
 export const NOTIFY_ALLOWLIST_ENV = 'PEAKET_NOTIFY_TEST_ALLOWLIST';
 /** 허용 목록 비밀의 환경 안쪽 경로(ExternalSecret이 peaket/<환경>/을 붙인다. 앞머리를 박지 않는다) */
 const NOTIFY_SECRET_REF = /^notify\/[a-z0-9-]+$/;
+/** 데모(D) 구성 선택이 덮어야 하는 05-portfolio-scope §3.1 대조표의 여덟 영역 */
+export const REQUIRED_COMPOSITION_AREAS = ['runtime', 'database', 'cache', 'messaging', 'analytics', 'ingress', 'observability', 'payment-notify'];
+/** 남은 예산의 50·80·100%에 거는 예산 경보 기준(ADR-0410 결정 5) */
+export const REQUIRED_ALERT_THRESHOLDS = [50, 80, 100];
 
 /** 시간당 달러 합계 */
 export function hourlyUsdOf(plan) {
   return (plan.components ?? []).reduce((n, c) => n + Number(c.hourlyUsd ?? 0), 0);
+}
+
+/** 남은 예산(원) = 총 예산 - 이미 쓴 돈. 수가 아니면 NaN이다 */
+export function remainingKrwOf(plan) {
+  const budget = Number(plan?.budgetKrw);
+  const spent = Number(plan?.spentKrw);
+  if (!Number.isFinite(budget) || !Number.isFinite(spent)) return Number.NaN;
+  return budget - spent;
+}
+
+/** 예산 경보 규칙(ADR-0410 결정 5, 소유자 결정 2026-12-06: 이메일·주소는 저장소 밖) */
+function budgetAlertProblems(alerts) {
+  if (!alerts || typeof alerts !== 'object' || Array.isArray(alerts)) return ['budgetAlerts 칸이 없다(예산 경보 50·80·100%)'];
+  const problems = [];
+  const thresholds = Array.isArray(alerts.thresholdsPct) ? alerts.thresholdsPct.map(Number) : [];
+  const good =
+    thresholds.length === REQUIRED_ALERT_THRESHOLDS.length &&
+    REQUIRED_ALERT_THRESHOLDS.every((v) => thresholds.includes(v)) &&
+    new Set(thresholds).size === thresholds.length;
+  if (!good) problems.push(`budgetAlerts.thresholdsPct는 50·80·100 셋이다: ${JSON.stringify(alerts.thresholdsPct)}`);
+  if (alerts.channel !== 'email') problems.push(`budgetAlerts.channel은 email이다(소유자 결정 2026-12-06): ${JSON.stringify(alerts.channel)}`);
+  if (alerts.addressInRepo !== false) problems.push('budgetAlerts.addressInRepo는 false다(실제 주소는 저장소에 적지 않는다)');
+  if (alerts.terraformResource !== 'aws_budgets_budget.demo') {
+    problems.push(`budgetAlerts.terraformResource는 aws_budgets_budget.demo다: ${JSON.stringify(alerts.terraformResource)}`);
+  }
+  return problems;
+}
+
+/** 구성 선택 규칙(05-portfolio-scope §3.1 대조표의 여덟 영역) */
+function selectionProblems(selection) {
+  if (!selection || typeof selection !== 'object' || Array.isArray(selection)) return ['selection 칸이 없다(05-portfolio-scope §3.1 대조표)'];
+  const problems = [];
+  for (const area of REQUIRED_COMPOSITION_AREAS) {
+    const entry = selection[area];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      problems.push(`selection.${area}가 없다(05-portfolio-scope §3.1 대조표)`);
+      continue;
+    }
+    if (typeof entry.choice !== 'string' || entry.choice.trim() === '') problems.push(`selection.${area}.choice가 없다`);
+    if (typeof entry.label !== 'string' || entry.label.trim() === '') problems.push(`selection.${area}.label이 없다`);
+  }
+  return problems;
 }
 
 const unitOf = (c, fx) => (c.unitKrw !== undefined ? Number(c.unitKrw) : Number(c.unitUsd) * fx);
@@ -72,19 +118,25 @@ function notifyProblems(notify) {
 
 /**
  * 값 검사. 문제 목록을 돌려준다(빈 배열이면 통과).
- * estimatedKrw = infraKrw(시간당 합 × 환율 × TTL의 올림) + notifyKrw(알림 상한 비용)이고 예산과 견준다.
+ * estimatedKrw = infraKrw(시간당 합 × 환율 × TTL의 올림) + notifyKrw(알림 상한 비용)이고
+ * 남은 예산(budgetKrw - spentKrw)과 견준다.
  * @param {any} plan
- * @returns {{ ok: boolean, problems: string[], hourlyUsd: number, hourlyKrw: number, infraKrw: number, notifyKrw: number, estimatedKrw: number, ttlHours: number, budgetKrw: number }}
+ * @returns {{ ok: boolean, problems: string[], hourlyUsd: number, hourlyKrw: number, infraKrw: number, notifyKrw: number, estimatedKrw: number, ttlHours: number, budgetKrw: number, spentKrw: number, remainingKrw: number }}
  */
 export function checkCloudPlan(plan) {
   const problems = [];
   const ttlHours = Number(plan?.ttlHours);
   const budgetKrw = Number(plan?.budgetKrw);
+  const spentKrw = Number(plan?.spentKrw);
   const fx = Number(plan?.fxKrwPerUsd);
   if (plan?.version !== 1) problems.push('version은 1이다');
   if (!(Number.isFinite(ttlHours) && ttlHours > 0)) problems.push(`ttlHours가 양수가 아니다: ${JSON.stringify(plan?.ttlHours)}`);
   if (ttlHours > MAX_TTL_HOURS) problems.push(`ttlHours(${ttlHours})가 상한 ${MAX_TTL_HOURS}시간을 넘었다`);
   if (!(Number.isFinite(budgetKrw) && budgetKrw > 0)) problems.push(`budgetKrw가 양수가 아니다: ${JSON.stringify(plan?.budgetKrw)}`);
+  if (!(Number.isFinite(spentKrw) && spentKrw >= 0)) problems.push(`spentKrw가 0 이상의 수가 아니다: ${JSON.stringify(plan?.spentKrw)}`);
+  else if (Number.isFinite(budgetKrw) && spentKrw > budgetKrw) {
+    problems.push(`spentKrw(${spentKrw})가 budgetKrw(${budgetKrw})보다 크다: 남은 예산이 없다`);
+  }
   if (!(Number.isFinite(fx) && fx > 0)) problems.push(`fxKrwPerUsd가 양수가 아니다: ${JSON.stringify(plan?.fxKrwPerUsd)}`);
   const components = Array.isArray(plan?.components) ? plan.components : [];
   if (components.length === 0) problems.push('components가 비었다');
@@ -95,10 +147,15 @@ export function checkCloudPlan(plan) {
   const hourlyKrw = hourlyUsd * fx;
   const infraKrw = Number.isFinite(hourlyKrw * ttlHours) ? Math.ceil(hourlyKrw * ttlHours) : Number.POSITIVE_INFINITY;
   problems.push(...notifyProblems(plan?.notify));
+  problems.push(...budgetAlertProblems(plan?.budgetAlerts));
+  problems.push(...selectionProblems(plan?.selection));
   const notifyKrw = notifyKrwOf(plan);
   const estimatedKrw = infraKrw + notifyKrw;
-  if (Number.isFinite(budgetKrw) && estimatedKrw > budgetKrw) {
-    problems.push(`시간당 추정 ${hourlyUsd.toFixed(4)}달러 × ${ttlHours}시간 × ${fx}원 = ${infraKrw}원 + 알림 상한 ${notifyKrw}원 = ${estimatedKrw}원이 예산 ${budgetKrw}원을 넘었다`);
+  const remainingKrw = remainingKrwOf(plan);
+  if (Number.isFinite(remainingKrw) && estimatedKrw > remainingKrw) {
+    problems.push(
+      `시간당 추정 ${hourlyUsd.toFixed(4)}달러 × ${ttlHours}시간 × ${fx}원 = ${infraKrw}원 + 알림 상한 ${notifyKrw}원 = ${estimatedKrw}원이 남은 예산 ${remainingKrw}원(총 예산 ${budgetKrw}원 - 쓴 돈 ${spentKrw}원)을 넘었다`,
+    );
   }
   const cleanup = (Array.isArray(plan?.cleanup) ? plan.cleanup : []).map((x) => (typeof x === 'string' ? x : x?.key)).filter(Boolean);
   for (const key of REQUIRED_CLEANUP) if (!cleanup.includes(key)) problems.push(`정리 차례에 ${key}가 없다`);
@@ -106,7 +163,7 @@ export function checkCloudPlan(plan) {
   if (plan?.image?.pullSecrets !== false) problems.push('공개 GHCR 패키지는 끌어오기 비밀이 없어야 한다(image.pullSecrets: false)');
   if (plan?.image?.tagPolicy !== 'digest-only') problems.push('이미지는 다이제스트만 쓴다(image.tagPolicy: digest-only)');
   if (plan?.execution !== 'not-run') problems.push(`이 묶음은 실행하지 않는다(execution: not-run): ${JSON.stringify(plan?.execution)}`);
-  return { ok: problems.length === 0, problems, hourlyUsd, hourlyKrw, infraKrw, notifyKrw, estimatedKrw, ttlHours, budgetKrw };
+  return { ok: problems.length === 0, problems, hourlyUsd, hourlyKrw, infraKrw, notifyKrw, estimatedKrw, ttlHours, budgetKrw, spentKrw, remainingKrw };
 }
 
 /** 파일을 읽어 검사한다 */
@@ -132,8 +189,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error(`클라우드 계획을 읽지 못했다: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
-  if (json) console.log(JSON.stringify({ ok: r.ok, problems: r.problems, hourlyUsd: r.hourlyUsd, hourlyKrw: r.hourlyKrw, infraKrw: r.infraKrw, notifyKrw: r.notifyKrw, estimatedKrw: r.estimatedKrw, ttlHours: r.ttlHours, budgetKrw: r.budgetKrw }, null, 2));
-  else if (r.ok) console.log(`클라우드 계획이 맞다: 시간당 ${r.hourlyUsd.toFixed(4)}달러 × ${r.ttlHours}시간 = ${r.infraKrw}원 + 알림 상한 ${r.notifyKrw}원 = ${r.estimatedKrw}원(예산 ${r.budgetKrw}원)`);
+  if (json) console.log(JSON.stringify({ ok: r.ok, problems: r.problems, hourlyUsd: r.hourlyUsd, hourlyKrw: r.hourlyKrw, infraKrw: r.infraKrw, notifyKrw: r.notifyKrw, estimatedKrw: r.estimatedKrw, ttlHours: r.ttlHours, budgetKrw: r.budgetKrw, spentKrw: r.spentKrw, remainingKrw: r.remainingKrw }, null, 2));
+  else if (r.ok) console.log(`클라우드 계획이 맞다: 시간당 ${r.hourlyUsd.toFixed(4)}달러 × ${r.ttlHours}시간 = ${r.infraKrw}원 + 알림 상한 ${r.notifyKrw}원 = ${r.estimatedKrw}원(남은 예산 ${r.remainingKrw}원 / 총 예산 ${r.budgetKrw}원)`);
   else console.error(r.problems.join('\n'));
   process.exit(r.ok ? 0 : 1);
 }

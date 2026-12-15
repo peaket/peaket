@@ -1,6 +1,7 @@
-# BAT-086 임시 클라우드 데모 절차 값(docs/review/plans/BAT-086.md §1 G6, docs/devops.md §5.1·§11·§14).
+# INF-050 임시 클라우드 데모 절차 값(docs/review/plans/BAT-086.md §1 G6, docs/devops.md §5.1·§11·§14).
 # 이 파일은 **절차**다. 실제 클라우드 자원을 만들지 않는다(execution: not-run). 값은 소유자 지출 상한
 # 5만 원 안에서 정한 [가정]이고, 시작 전에 `node tools/local/demo.mjs cloud-plan --check`로 산술을 본다.
+# 2026-12-16 F-09-12(INF-050)가 05-portfolio-scope.md §3.1 대조표의 여덟 영역을 골랐다(selection).
 #
 # 두 데모 경로(ADR-0325):
 # - 로컬(기본, 0원): `node tools/local/demo.mjs all` — BAT-087의 로컬 이미지·로컬 오버레이
@@ -11,20 +12,35 @@ execution: not-run # 이 묶음은 실행하지 않는다. 실제 실행은 소�
 ttlHours: 6 # [가정] TTL. 넘긴 스택은 정리 작업이 지운다(docs/devops.md §11)
 currency: KRW
 budgetKrw: 50000 # 소유자 지출 상한(docs/devops.md §11). 이 안에서만 켠다
+spentKrw: 0 # 아직 켜지 않았다(execution: not-run). 켠 뒤 실제 지출을 적어 남은 예산을 줄인다
 fxKrwPerUsd: 1450 # [가정] 2026-11 환율. 시작 전 가격표·환율을 다시 읽는다
+budgetAlerts:
+  # 남은 예산(총 예산 - 쓴 돈)의 50·80·100%에 건다(ADR-0410 결정 5, 소유자 결정 2026-12-06: 이메일).
+  # 실제 주소는 저장소에 적지 않고 AWS Budgets(infra/stacks/demo/budgets.tf)의 변수에 직접 넣는다.
+  thresholdsPct: [50, 80, 100]
+  channel: email
+  addressInRepo: false
+  terraformResource: aws_budgets_budget.demo
 image:
   source: ghcr-signed # 첫 출시 뒤 승격한 GHCR 서명 다이제스트만(deploy/envs/demo/*.yaml)
   pullSecrets: false # 공개 패키지라 kind·클라우드 모두 끌어오기 비밀이 없다(D-T33 ③)
   tagPolicy: digest-only # 태그 금지(docs/devops.md §5.2 승격 값)
+selection:
+  # 05-portfolio-scope.md §3.1 대조표의 데모(D) 선택(2026-12-16 F-09-12). 여덟 영역을 모두 고른다.
+  runtime: { choice: k3s-single-node, label: "단일 노드 Kubernetes k3s(EC2 c7g.xlarge 1대)" }
+  database: { choice: container-postgres, label: "컨테이너 PostgreSQL 1개·PgBouncer" }
+  cache: { choice: container-valkey, label: "컨테이너 Valkey 1개" }
+  messaging: { choice: single-node-kafka, label: "Kafka 호환 단일 노드(Strimzi KRaft 1대)·Schema Registry" }
+  analytics: { choice: off, label: "ClickHouse 끔(데모 범위 밖)" }
+  ingress: { choice: direct-tls, label: "직결·TLS(탄력적 IPv4 1개, Let's Encrypt)" }
+  observability: { choice: single-instance, label: "클러스터 안 단일 Prometheus·Grafana(추가 비용 0)" }
+  payment-notify: { choice: test-keys-allowlist, label: "결제사 시험 키(pg-simulator)·알림 허용 목록 수신자(기본 꺼짐)" }
 components:
-  # 시간당 추정(달러, 서울 리전 정가 [가정]). 시간당 합계 × TTL × 환율에 아래 알림 상한 비용을 더한 값이 예산 이하여야 한다
-  - { key: eks-control-plane, label: EKS 제어 평면, hourlyUsd: 0.1 }
-  - { key: nodes, label: 워커 노드 c7g.large 2대, hourlyUsd: 0.3264 }
-  - { key: nlb, label: NLB 1대, hourlyUsd: 0.0225 }
-  - { key: nat, label: NAT 게이트웨이 1대, hourlyUsd: 0.059 }
-  - { key: public-ipv4, label: 공인 IPv4 3개, hourlyUsd: 0.015 }
-  - { key: aurora, label: Aurora PostgreSQL 최소 1대, hourlyUsd: 0.29 }
-  - { key: storage, label: "볼륨·로그 저장 [가정]", hourlyUsd: 0.05 }
+  # 시간당 추정(달러, 서울 리전 정가 [가정]). 시간당 합계 × TTL × 환율에 아래 알림 상한 비용을 더한 값이 남은 예산 이하여야 한다.
+  # 단일 노드 k3s 한 대에 컨테이너 데이터 서비스(PostgreSQL·Valkey·Kafka·Prometheus·Grafana)를 함께 둔다.
+  - { key: ec2-k3s, label: "단일 노드 k3s용 EC2 c7g.xlarge 1대", hourlyUsd: 0.3264 }
+  - { key: storage, label: "EBS gp3 50GB·스냅숏·로그 저장 [가정]", hourlyUsd: 0.01 }
+  - { key: public-ipv4, label: "탄력적 IPv4 1개", hourlyUsd: 0.005 }
 notify:
   # 데모(D) 알림(ADR-0420 결정 1·8, ADR-0410 결정 4). 기본 꺼짐이고, 켜도 허용 목록 수신자에게만 보낸다.
   # 허용 목록은 개인정보라 저장소에 두지 않고 Secrets Manager peaket/demo/notify/test-allowlist에 둔다(ExternalSecret이 환경을 붙인다).
@@ -42,18 +58,18 @@ notify:
     - { key: alimtalk, provider: solapi, enabled: false, maxMessages: 0, unitKrw: 13 } # 템플릿 심사 전(T4)이라 켤 수 없다
 cleanup:
   # 정리 차례. 하나라도 빠지면 cloud-plan --check가 exit 1이다
-  - { key: cluster, label: EKS 클러스터(kubectl로 워크로드 먼저 지운다) }
-  - { key: load-balancer, label: NLB·대상 그룹 }
+  - { key: cluster, label: '단일 노드 k3s 워크로드·서비스(kubectl로 워크로드 먼저 지운다)' }
+  - { key: load-balancer, label: '탄력적 IPv4 연결 해제·부하 분산 자원(없으면 0 확인)' }
   - { key: dns, label: Route 53 레코드 }
   - { key: secrets, label: Secrets Manager 데모 네임스페이스 비밀 }
-  - { key: volumes, label: EBS·스냅숏·Aurora(삭제 보호 확인) }
+  - { key: volumes, label: 'EBS 볼륨·스냅숏(삭제 보호 확인)' }
   - { key: logs, label: CloudWatch 로그 그룹 }
   - { key: notify, label: 데모 발송 키 폐기와 허용 목록 비우기 }
 steps:
-  # 절차(사람이 따라 한다). 실제 실행은 이 묶음 밖이다
+  # 절차(사람이 따라 한다). 실제 실행은 이 묶음 밖이다(docs/runbooks/F-09-12-demo-deploy.md)
   - { id: precheck, label: 'cloud-plan --check와 가격표·환율 다시 읽기' }
   - { id: estimate, label: '시간당 추정 × TTL이 남은 예산 이하인지 확인' }
-  - { id: up, label: 'terraform apply(ttl 태그 필수)' }
+  - { id: up, label: 'infra/stacks/demo terraform apply(ttl 태그·Budgets 필수)' }
   - { id: seed, label: 'tools/local/demo-seed.mjs --apply(공개·관리 API로만)' }
   - { id: replay, label: 'tools/local/demo.mjs play(같은 S1~S9 재생)' }
   - { id: teardown, label: 'cleanup 차례대로 지우고 잔여 자원 0 확인' }

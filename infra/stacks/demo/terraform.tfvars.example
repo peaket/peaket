@@ -1,0 +1,10 @@
+# terraform.tfvars.example을 terraform.tfvars로 복사해 채운다. terraform.tfvars는 커밋하지 않는다.
+# 실제 도메인·예산 경보 주소는 저장소에 적지 않고 terraform.tfvars에만 둔다(docs/devops.md §11).
+
+region          = "ap-northeast-2"
+instance_type   = "c7g.xlarge"
+root_volume_gb  = 50
+ttl_hours       = 6
+budget_limit_usd = 34
+budget_alert_emails = ["owner@example.com"] # 예약 도메인 예시. 실제 주소는 terraform.tfvars에만 적는다
+demo_domain     = "demo.peaket.example" # 예시. 실제 도메인은 terraform.tfvars에만 적는다
