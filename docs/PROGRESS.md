@@ -60,6 +60,19 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-11-15 R-593: **BAT-465 잔여 2차 — Q-T59 예매 제한 쓰기 경로·외부 앵커 경계**. 가지 `wave/lane3-BAT-465-remainder-2`(기준 `origin/develop` `ce9ee2c0`, R-591 merge 뒤). queue-svc `q:rst:{account}`·purchase-svc `s:rst:{account}`에 `st`·`until`·`rid`·`ver`를 Lua 한 번으로 쓰고 판 번호가 클 때만 반영하는 `BookingRestrictions.apply`와 `BookingRestrictionService.SetBookingRestriction` gRPC 수신을 넣었다. ops-svc audit에 S3 Object Lock·OpenTimestamps 앵커 포트·가짜 어댑터·503 `anchor-unavailable`·로컬 앵커 유지를 넣었다. cheap gate: ops 93·core 346·payment 2936·purchase 3858·queue 687·console-host 57·platform 542·contracts 41·api-client 113, typecheck·lint·doc-check·records·trace GAT-300 11·GAT-310 10·contracts `gen:check`·console-host build 통과. ledger BAT-465는 자동 시험 7·ID만 112·빈칸 96(배치 전체). heavy gate: queue test-int 4·purchase test-int 35·ops test-int 3 통과(실제 Valkey 8.1·gRPC, 판 번호 가드·옛 판 무시·`q:rst`/`s:rst`·`until` 제거·503 `anchor-unavailable`·가짜 저장소), 변이 6/6, 4관점 리뷰 높음 0·중간 1 고침(purchase Memory read의 rid·ver 불일치)·중간 4 문서화·후속, 브라우저 SCR-030(명령 3건·SSE·SALE_STOP 승인·감사 검증)과 SCR-048 디자인 보드 판매 중지 3상태 확인(실제 API 연결 없음). 컨테이너 정리. 남은 것: core `RecordSaleReviewResult`·SCR-048 실제 연결·payment `SALE_SUSPENDED`·전 파드 ack 집계·Q-T59 ops 승인 업무/재전송 워커·실제 S3/OTS.
 ## 진행 로그
 
+- 2026-12-16 R-1095: **F-04-19-cleanup-2026-12-16 — F-04-19 잔여 시험·문서를 보강하고 연구 내보내기 멱등 재생을 고친다**(문서·시험, F-04-19·FX-T10·FX-T17·FX-T21·FX-T22·A-T23·A-T24). ops 2394/2394·typecheck·lint 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1094: **INF-010-030-2026-12-16 — INF-010을 닫고 INF-030 야간 예약 실행 성공을 BUILD_ORDER에 적는다**(문서, INF-010·INF-030). ci-kind·dast-nightly·perf-nightly 예약 성공 확인. 자세한 것은 progress-archive.
+- 2026-12-16 R-1093: **INF-050-demo-2026-12-16 — 데모 클라우드 계획의 구성·비용·Terraform·검사기·런북을 갖춘다**(B, INF-050·F-09-12). 데모 시험 46/46·cloud-plan --check 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1092: **lane5-cleanup-2026-12-16 — lane5 정리 목록의 로컬 낮음 지적을 고친다**(C, F-07-15·F-07-16·F-06-3). core 18·ops 3·payment 154·purchase 14 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1091: **F-06-8-cleanup-2026-12-16 — 알림 소비자 풀·예매번호 응답·취소 상태·묶음 enqueue·사건 모양을 고친다**(B, F-06-8·N-T25·N-T27·N-T28). core 1685·purchase 53 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1090: **F-02-5-cleanup-2026-12-16 — 대기 인원 원자 읽기·명령 계약·미리보기 사유·메모리 규모를 고친다**(C, F-02-5·OPS-300). 관련 시험 141·36·14·12 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1089: **GAT-350-2026-12-16 — O-T40 T2 완료와 O-T41 잔여를 재대조해 장부·보고서를 맞춘다**(문서, GAT-350·O-T40·O-T41). scanner-k10 51/51·scanner-t1 3/3 확인. 자세한 것은 progress-archive.
+- 2026-12-16 R-1088: **OPS-320-2026-12-16 — 로컬 파일 달력으로 동결 창·롤아웃 중단·승격 차단을 재현한다**(문서, F-02-3·OPS-320). freeze-calendar 26/26·freeze-gate 25/25 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1087: **MSR-010-2026-12-16 — 기존 실측으로 100만 외삽 보고서를 쓰고 V-T4를 판정하지 않음으로 둔다**(문서, MSR-010·V-T4). perf-ledger 113/113·f083 8/8 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1086: **OPS-500-530-2026-12-16 — K8·K9 입력 점검과 M4 초안의 근거 있는 수치를 채운다**(문서, OPS-500·OPS-530·F-08-14·F-08-15). f0814 24/24·f0815 20/20 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1085: **HOT-012-cleanup-2026-12-16 — HOT-012 잔여 낮음 지적(삭제 방지·층 린트·차단기)을 고친다**(C, HOT-012·Q-T71). config 231·circuit-breaker 41·queue 120 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1084: **ALERT-rules-test-2026-12-16 — Outbox 경보 for 경계와 description 문구 시험을 보강한다**(시험만, TR-01·TR-02·TR-03). alert-rules 22/22·alert-check 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1083: **F-09-6-cleanup-2026-12-16 — 옛 ZAP 보고서 삭제와 가짜 identity 중복 지정 409를 고친다**(C, F-09-6·BOT-161·BOT-152). ops 2383/2383·CI 시험 166/168 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1082: **F-02-7-cleanup-2026-12-16 — 런북 CLI·KMS 서명의 남은 낮음 지적을 고친다**(C, F-02-7·C-T28·OPS-310). ops 27/27·admission 33/33·platform 30/30·mesh 3/3 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1081: **F-11-2-rtpulse-deploy-2026-12-16 — 심장 박동 rt-pulse 배포 단위를 더한다**(B, F-11-2·BOT-080·FR-049). 작업 부하 시험 69/69·gitops prod 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1080: **F-11-2-stream-lag-2026-12-16 — 배정만 받고 레코드를 받지 못한 파티션도 소비 밀림 지표를 갱신한다**(B, F-11-2). platform 관련 시험 30/30·typecheck 통과. 자세한 것은 progress-archive.
@@ -67,20 +80,4 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-12-16 R-1078: **INT-03-scanner-k10-ci-2026-12-16 — scanner-k10 node 시험 51개와 scanner-t1 3개를 도구 시험·CI에 연결한다**(C, CI·시험, INT-03). tools/web-checks 251/251·scanner-t1 3/3·web-checks-ci 3/3 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1077: **INTEGRATE-2026-12-16-ci — develop CI 실패(색인·앱 역할 통합 시험·kind 신호·메일 대역)를 고친다**(B, CI·시험, INF-010·F-09-2·GAT-290). core 단위 1681·migration-check 39/39·f089-tools 23/23 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1076: **F-09-11-canary-abort-2026-12-16 — 카나리 롤아웃 중단 경보와 정본 지표 이름을 맞춘다**(B, F-09-11·OPS-440·D-T6·D-T7). argo-rollouts 시험 5/5·alert-check 13/13 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1075: **FIX-partner-result-cleanup-2026-12-16 — 판매자 검토 뒤 다시 읽기 실패와 파트너 전환 알림을 고친다**(B, F-07-9·LCH-170·FE-T31). console-host 806개 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1074: **FIX-sentry-route-list-2026-12-16 — 오류 수집 경로 틀 목록을 실제 화면 경로에 맞춘다**(B, F-01-12·OPS-070). web telemetry 시험 15개 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1073: **F-08-soak-summary-2026-12-16 — k6 요약에서 soak 사전 점검·판정 입력을 잇고 JSDoc 위치를 고친다**(B, F-08-5·NFR-027·OPS-170). 관련 시험 64/64 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1072: **F-11-2-livez-2026-12-16 — 스트림 작업자 넷의 관리 HTTP에 늘 200인 /livez를 더한다**(B, F-11-2·BOT-080·FR-049). 작업자 단위 113개 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1071: **FIX-gitleaks-f0810-2026-12-16 — F-08-10 소형 k6 시험의 가짜 공유 비밀 hex 오탐 경로를 좁혀 허용한다**(B, CI·보안, HOT-500·V-T18). scan-tools 49개 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1070: **FIX-app-role-grants-2026-12-14 — 네 서비스 앱 역할에 표마다 쓰는 권한을 주고 검사로 막는다**(B, F-09-2·BAS-060). app-role-grants 검사·roles.sql·통합 시험 연결, Docker 통합 미실행. 자세한 것은 progress-archive.
-- 2026-12-16 R-1069: **FIX-alert-count-f063-2026-12-16 — 지급 연기 경보 셋 뒤 전역 경보 수 시험 기대를 23·44·149·17로 맞춘다**(시험만, GAT-290·J-T47·N-T38). alert-check 13/13 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1068: **F-06-3-notice — 지급 연기를 판매자 메일과 관제 경보로 실제로 보내고 경보를 스스로 맞춘다**(A, GAT-290·J-T47·N-T38). core 1681·ops 2382 단위 통과. Docker 통합 시험은 미실행. 자세한 것은 progress-archive.
-- 2026-12-16 R-1067: **F-08-9-tools-2026-12-14 — 장애 주입을 결과 증거로 확인하고 유실·순서·중복·부하를 제대로 세는 도구를 넣는다**(B, HOT-480·V-T27·V-T28·P-T1). loadtest 805개 통과·v1-stage 37개 통과. 자세한 것은 progress-archive.
-- 2026-12-15 R-1066: **F-08-10-tools-2026-12-14 — 여정 기록·일꾼 수 확인·CPU 표본·겹치는 실행기를 넣는다**(B, HOT-500·V-T18). loadtest 808개 통과. 상세는 progress-archive.
-- 2026-12-15 R-1065: **FIX-web-polish-ci-2026-12-15b — 첫 고침 뒤 남은 CodeQL 경보와 대화상자 시각 기준선을 고친다**(B, CI·웹, NFR-024·FE-T19·INF-010). 자세히는 progress-archive.
-- 2026-12-15 R-1064: **FIX-web-polish-ci-2026-12-15 — 되돌린 팬 웹이 드러낸 CI 실패 여섯 갈래를 고친다**(B, CI·웹, NFR-024·FE-T19·INF-010). 자세히는 progress-archive.
-- 2026-12-15 R-1063: **WEB-polish-2026-12-14 — 소비자 웹 세 언어·지도·공유·움직임·시연 자료**(B, 정방향, NFR-024·FE-T19, ADR-0461). 남은 것은 progress-archive.
-- 2026-12-15 R-1061: **FIX-ch-dedup-loss — 한 대짜리 ClickHouse에서 새 묶음이 조용히 사라지던 것을 고친다**(B, 분석 적재, OPS-200·A-T22). 서비스 넷. 운영의 복제 표는 실험에서 잃지 않았다. 자세히는 progress-archive.
-- 2026-12-15 R-1062: **FIX-checkout-cold-pool-2026-12-15 — 첫 DB 연결이 느리면 실패하는 결제창 준비 시험을 고친다**(C, 시험만, INF-010). 남은 것은 progress-archive.
-- 2026-12-15 R-1060: **FIX-tbt — 첫 화면을 막는 작업을 줄인다**(B, 웹, NFR-012·FE-T18). 총 차단 시간이 한도를 가끔 넘는 주된 원인은 CI 기계 속도 차이다. R-1035~R-1059는 통합 가지 몫으로 비운다. 자세히는 progress-archive.
 
