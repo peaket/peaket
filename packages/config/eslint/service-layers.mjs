@@ -21,14 +21,18 @@ const rule = (patterns) => ['error', { patterns }];
 const otherContext = { regex: OTHER_CONTEXT_LAYER, message: '다른 바운디드 컨텍스트의 층 폴더를 직접 가져오지 않는다. 그 모듈의 공개 파일(index.ts)로 가져온다(architecture §3.1)' };
 
 /**
- * @param {string[]} moduleRoots 모듈 폴더들의 뿌리(예: 'services/*\/src/modules')
+ * @param {string[]} moduleRoots 모듈 폴더들의 뿌리(예: 'services/*\/src/modules'). 아래 `<컨텍스트>/<층>` 구조를 본다
+ * @param {string[]} [directRoots] 모듈 폴더 없이 `<뿌리>/<층>`으로 층이 바로 아래 있는 뿌리(예: 'services/edge-flag-writer/src'). HOT-012 IR-07
  * @returns {import('eslint').Linter.Config[]}
  */
-export function serviceLayerConfigs(moduleRoots) {
-  const under = (sub) => moduleRoots.map((r) => `${r}/*/${sub}/**/*.ts`);
+export function serviceLayerConfigs(moduleRoots, directRoots = []) {
+  const under = (sub) => [
+    ...moduleRoots.map((r) => `${r}/*/${sub}/**/*.ts`),
+    ...directRoots.map((r) => `${r}/${sub}/**/*.ts`),
+  ];
   const base = { languageOptions: { parser: tsParser, ecmaVersion: 'latest', sourceType: 'module' } };
   return [
-    { ...base, files: moduleRoots.map((r) => `${r}/**/*.ts`), rules: { 'no-restricted-imports': rule([otherContext]) } },
+    { ...base, files: [...moduleRoots, ...directRoots].map((r) => `${r}/**/*.ts`), rules: { 'no-restricted-imports': rule([otherContext]) } },
     {
       ...base,
       files: under('domain'),

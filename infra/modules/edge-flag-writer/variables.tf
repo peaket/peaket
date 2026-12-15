@@ -27,6 +27,12 @@ variable "queue_files_bucket_arn" {
 variable "function_bucket" {
   type    = string
   default = ""
+
+  # 버킷만 두고 키를 빠뜨린 적용이 함수·별칭을 지우지 않게 한 짝으로만 받는다(HOT-012 IR-04).
+  validation {
+    condition     = (var.function_bucket == "") == (var.function_key == "")
+    error_message = "함수 묶음 버킷과 키는 함께 주거나 함께 비워야 한다."
+  }
 }
 
 variable "function_key" {

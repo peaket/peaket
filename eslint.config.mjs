@@ -199,7 +199,7 @@ export const FORENSICS_GENERATOR_RULES = {
 
 export default [
   { ignores: ['**/node_modules/**', '**/dist/**', '**/dist-poc/**', '**/dist-error-sdk/**', '**/.next/**', '**/.next-*/**', '**/.turbo/**', 'packages/contracts/src/gen/**'] },
-  ...serviceLayerConfigs(['services/*/src/modules', 'packages/platform/template/src/modules']),
+  ...serviceLayerConfigs(['services/*/src/modules', 'packages/platform/template/src/modules'], ['services/edge-flag-writer/src']),
   ...serviceSecurityConfigs(SERVICE_SOURCES, { sharedRoots: SHARED_SERVER_SOURCES, root: import.meta.dirname }),
   ...webCompatConfigs(WEB_FILES),
   // 창 메시지 수신기 금지(처음의 NO_WINDOW_MESSAGE)는 화면 보안 규칙으로 옮겼고, 범위를 앱 코드에서 화면 코드 전체로 넓혔다

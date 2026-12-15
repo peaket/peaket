@@ -700,6 +700,24 @@ export function checkEdgeWriter() {
   return errors.length - before;
 }
 
+/** HCL 블록 머리 다음의 { … } 안쪽. 문자열 안의 중괄호는 건너뛴다 */
+function hclBlockBody(text, head) {
+  const m = head.exec(text);
+  if (!m) return null;
+  const open = text.indexOf('{', m.index + m[0].length);
+  if (open < 0) return null;
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '"') {
+      for (i += 1; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i += 1;
+      continue;
+    }
+    if (text[i] === '{') depth += 1;
+    else if (text[i] === '}' && --depth === 0) return text.slice(open + 1, i);
+  }
+  return null;
+}
+
 function checkEdgeWriterHcl() {
   const texts = new Map(
     ['main.tf', 'outputs.tf', 'variables.tf', 'versions.tf'].map((file) => {
@@ -718,6 +736,21 @@ function checkEdgeWriterHcl() {
   }
   for (const [argument, column] of Object.entries({ timeout: 'timeoutSeconds', reserved_concurrent_executions: 'reservedConcurrency', PEAKET_EDGE_WRITER_SCOPE: 'scope' })) {
     if (!new RegExp(`\\b${argument}\\s*=\\s*local\\.functions\\[each\\.key\\]\\.${column}\\b`).test(main)) fail(`${EDGE_WRITER}/main.tf`, 'HCL', `${argument}를 계획의 ${column}에서 읽지 않는다`);
+  }
+  // 버킷만 주고 키를 빠뜨린 적용과 함수·별칭 삭제를 막는다(HOT-012 IR-04)
+  const bucket = hclBlockBody(texts.get(`${EDGE_WRITER}/variables.tf`) ?? '', /variable\s+"function_bucket"\s*/);
+  const condition = bucket ? (/condition\s*=\s*([^\n]+)/.exec(bucket)?.[1] ?? '') : '';
+  if (!condition.includes('var.function_bucket') || !condition.includes('var.function_key')) {
+    fail(`${EDGE_WRITER}/variables.tf`, 'IR-04', 'function_bucket의 validation이 버킷과 키를 한 짝으로 확인하지 않는다');
+  }
+  for (const [kind, name] of [
+    ['aws_lambda_function', 'writer'],
+    ['aws_lambda_alias', 'writer'],
+  ]) {
+    const block = hclBlockBody(main, new RegExp(`resource\\s+"${kind}"\\s+"${name}"\\s*`));
+    if (!block || !/lifecycle\s*\{[\s\S]*?\bprevent_destroy\s*=\s*true\b/.test(block)) {
+      fail(`${EDGE_WRITER}/main.tf`, 'IR-04', `${kind}.${name}의 삭제를 막지 않는다(prevent_destroy)`);
+    }
   }
 
   const seen = new Set();

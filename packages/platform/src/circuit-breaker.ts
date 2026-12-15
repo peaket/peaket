@@ -127,6 +127,8 @@ interface WindowBucket {
   failures: number;
 }
 
+type CallOutcome = 'success' | 'failure' | 'ignored';
+
 export class CircuitBreaker {
   readonly dependency: string;
   readonly #impl: CircuitBreakerImpl<[() => Promise<unknown>], unknown>;
@@ -286,7 +288,7 @@ export class CircuitBreaker {
           real = Promise.resolve(action());
         } catch (e) {
           this.#inFlight -= 1;
-          this.#completed(this.#isFailure(e));
+          this.#completed(this.#outcomeOf(e));
           throw e;
         }
         const release = () => {
@@ -348,29 +350,35 @@ export class CircuitBreaker {
       real.then(
         (v) => {
           if (!settle()) return;
-          this.#completed(false);
+          this.#completed('success');
           resolve(v);
         },
         (e: unknown) => {
           if (!settle()) return;
-          this.#completed(this.#isFailure(e));
+          this.#completed(this.#outcomeOf(e));
           reject(e);
         },
       );
     });
   }
 
+  /** 끝난 호출의 분류. ignored는 의존성이 답한 업무 거절이라 판정 창의 분모·분자 어디에도 넣지 않는다(HOT-012 IR-08) */
+  #outcomeOf(err: unknown): CallOutcome {
+    return this.#isFailure(err) ? 'failure' : 'ignored';
+  }
+
   /**
    * 끝난 호출 하나를 끝난 시각의 칸에 넣고, 닫힌 상태에서 창 안의 끝난 호출이 문턱 이상이고 실패가 비율 이상이면 연다(성공으로 닿아도).
-   * 아직 끝나지 않은 호출은 분모에 넣지 않는다(네 번째 코드 리뷰 2026-11-01). 반 열림의 판정은 opossum의 시험 호출 하나가 한다
+   * 아직 끝나지 않은 호출은 분모에 넣지 않는다(네 번째 코드 리뷰 2026-11-01). 반 열림의 판정은 opossum의 시험 호출 하나가 한다.
+   * 업무 거절(ignored)은 호출 수에도 넣지 않는다(HOT-012 IR-08: 거절이 분모를 채워 저장소 장애 때 차단기가 늦게 열리지 않게)
    */
-  #completed(failed: boolean): void {
+  #completed(outcome: CallOutcome): void {
     this.#advanceWindow();
-    if (!this.#impl.closed) return;
+    if (!this.#impl.closed || outcome === 'ignored') return;
     const b = this.#window[this.#current]!;
     b.calls += 1;
     // 끝난 호출마다 본다(여섯 번째 코드 리뷰 2026-11-01: 실패 때만 보아 성공으로 문턱에 닿으면 열지 않았다)
-    if (failed) b.failures += 1;
+    if (outcome === 'failure') b.failures += 1;
     let calls = 0;
     let failures = 0;
     for (const x of this.#window) {

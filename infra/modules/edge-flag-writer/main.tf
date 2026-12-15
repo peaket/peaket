@@ -75,6 +75,11 @@ resource "aws_lambda_function" "writer" {
   }
 
   depends_on = [aws_iam_role_policy.writer]
+
+  # 변수를 빠뜨린 적용이 함수를 지우지 않게 막는다(HOT-012 IR-04).
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_lambda_alias" "writer" {
@@ -82,4 +87,9 @@ resource "aws_lambda_alias" "writer" {
   name             = local.functions[each.key].alias
   function_name    = aws_lambda_function.writer[each.key].function_name
   function_version = aws_lambda_function.writer[each.key].version
+
+  # 함수와 함께 별칭이 지워져 부르는 쪽이 닿지 않게 막는다(HOT-012 IR-04).
+  lifecycle {
+    prevent_destroy = true
+  }
 }
