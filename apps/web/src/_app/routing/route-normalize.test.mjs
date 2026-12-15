@@ -22,14 +22,6 @@ const UUID_ROUTES = [
   (id) => `/en/events/${id}`,
 ];
 
-test('NFR-024 ROUTE-NORM ① 로케일 접두 화면도 같은 표로 정규화하고 접두를 지킨다', () => {
-  const id = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
-  assert.deepEqual(normalizeRoute(`/en/shop/${id.toUpperCase()}`, '?a=1'), { kind: 'redirect', location: `/en/shop/${id}?a=1` });
-  assert.deepEqual(normalizeRoute(`/ja/events/${id}/shuffle-proof`), { kind: 'ok' });
-  assert.deepEqual(normalizeRoute('/zh/policy/none'), { kind: 'not-found' });
-  assert.deepEqual(normalizeRoute('/zh/shop'), { kind: 'ok' });
-});
-
 test('HOT-390 W7L2-S10 정규화 표: 칸마다 정본 꼴은 그대로, 대소문자만 다르면 308, 그 밖은 404다', () => {
   for (const route of UUID_ROUTES) {
     const canon = route(ID);

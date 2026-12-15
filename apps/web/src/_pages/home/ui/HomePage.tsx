@@ -21,7 +21,7 @@ import { RankingLazy } from './RankingLazy';
 const RAIL = 'relative row items-stretch gap-3 overflow-x-auto px-4 [scrollbar-width:none] md:px-6 lg:px-8';
 /** 섹션 머리·본문의 가로 여백(데스크톱은 1280 상자 안 32) */
 const GUTTER = 'px-4 md:px-6 lg:px-8';
-const SECTION = 'pk-reveal col mx-auto w-full max-w-[1280px]';
+const SECTION = 'col mx-auto w-full max-w-[1280px]';
 const H2 = 'lg:text-[22px] lg:leading-[30px]';
 /** 포스터 비율(세로형 3:4) */
 const POSTER = { width: 300, height: 400 } as const;
@@ -182,22 +182,25 @@ function OnSaleSection({ cards }: { cards: readonly HomeCard[] }) {
   );
 }
 
-/** ④ 공식 굿즈 스토어 띠 배너 → SCR-015. 배경은 화면이 가진 정적 그림(public/shop/band.webp)이고 글자는 HTML이다(그림 안 글자 없음, WCAG 1.4.5) */
+/** ④ 공식 굿즈 스토어 띠 배너 → SCR-015 */
 function GoodsBand() {
   return (
     <section className={cx(SECTION, GUTTER)} aria-label="공식 굿즈 스토어">
-      <Link
-        className="pk-lift col relative min-h-[150px] justify-center gap-1 overflow-hidden rounded-(--r-xl) p-5 md:min-h-[180px] md:px-8 lg:min-h-[220px] lg:gap-2 lg:rounded-[20px] lg:px-14"
-        href="/shop"
-        style={{ background: 'url(/shop/band.webp) right center / cover', color: 'var(--text-on-primary)' }}
-      >
-        {/* 좁은 화면에서 글자가 상품 그림 위에 놓여도 읽히게 하는 막 */}
-        <span className="absolute inset-0 bg-[linear-gradient(90deg,var(--scrim),var(--scrim)_45%,transparent)] lg:hidden" aria-hidden="true" />
-        <span className="relative t-lg md:text-[26px] md:leading-[34px] lg:text-[32px] lg:leading-[42px]">공식 굿즈 스토어</span>
-        <span className="relative t-sm max-w-[240px] md:max-w-[320px] lg:text-base lg:leading-[24px]">공연 MD와 티켓 보유자 전용 상품을 한곳에서 봅니다</span>
-        <span className="relative row mt-2 gap-1 t-sm fw-b">
+      <Link className="card-flat row gap-3.5 p-4 lg:gap-5 lg:px-7 lg:py-6" href="/shop" style={{ color: 'inherit' }}>
+        <span className="state-icon is-primary h-12 w-12 lg:h-14 lg:w-14">
+          <i className="ic ic-bag" aria-hidden="true" />
+        </span>
+        <span className="col grow gap-0.5 lg:gap-1">
+          <span className="t-md fw-b lg:text-xl lg:leading-[27px]">공식 굿즈 스토어</span>
+          <span className="t-sm muted">
+            <span className="lg:hidden">공연 MD와 티켓 보유자 전용 상품</span>
+            <span className="hidden lg:inline">공연 MD와 티켓 보유자 전용 상품을 한곳에서 봅니다. 현장 수령 상품은 수령 시간대를 함께 안내합니다.</span>
+          </span>
+        </span>
+        <i className="ic ic-chevron-right lg:hidden" aria-hidden="true" />
+        <span className="link-more hidden lg:inline-flex">
           스토어로 가기
-          <i className="ic ic-chevron-right ic-16" aria-hidden="true" />
+          <i className="ic ic-chevron-right" aria-hidden="true" />
         </span>
       </Link>
     </section>
@@ -252,30 +255,27 @@ function ThemesSection({ themes }: { themes: readonly HomeTheme[] }) {
   );
 }
 
-/** ⑪ 공연장(CMP-002 venue) → 공연장 필터를 연 검색. 사진이 없는 공연장은 이름 첫 글자 판을 보인다 */
+/** ⑪ 공연장(CMP-002 venue, 원형 이니셜) → 공연장 필터를 연 검색 */
 function VenuesSection({ places }: { places: readonly HomePlace[] }) {
   return (
     <section className={cx(SECTION, 'gap-3 md:gap-3.5 lg:gap-4')} aria-labelledby="h-venue">
       <SectionHead id="h-venue" title="공연장" />
-      <div className="relative">
-        <ul id="rail-venue" className={cx(RAIL, 'lg:gap-6')}>
-          {places.map((ven) => (
-            <li key={ven.id} className="w-[200px] flex-none md:w-[240px] lg:w-[calc((100%-72px)/4)]">
-              <Link className="col gap-2.5" href={ven.href} style={{ color: 'inherit' }}>
-                {ven.imageUrl ? (
-                  <PicturePoster src={ven.imageUrl} alt="" width={1200} height={800} sizes="(min-width: 1280px) 286px, 240px" className="rounded-(--r-lg)" />
-                ) : (
-                  <span className="center t-xl aspect-[3/2] rounded-(--r-lg)" aria-hidden="true" style={{ background: 'var(--primary-subtle)', color: 'var(--link)' }}>
-                    {ven.initial}
-                  </span>
-                )}
-                <span className="t-sm fw-b lg:text-base lg:leading-[22px]">{ven.name}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-        <RailNextButton targetId="rail-venue" label="다음 공연장 보기" />
-      </div>
+      <ul className={cx(RAIL, 'items-start gap-4 lg:gap-7')}>
+        {places.map((ven) => (
+          <li key={ven.id} className="flex-none">
+            <Link className="col w-[72px] items-center gap-2 lg:w-24 lg:gap-2.5" href={ven.href} style={{ color: 'inherit' }}>
+              <span
+                className="center t-lg h-16 w-16 rounded-full lg:h-20 lg:w-20"
+                aria-hidden="true"
+                style={{ background: 'var(--primary-subtle)', color: 'var(--link)' }}
+              >
+                {ven.initial}
+              </span>
+              <span className="t-xs fw-m text-center lg:text-sm lg:leading-[19px]">{ven.name}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

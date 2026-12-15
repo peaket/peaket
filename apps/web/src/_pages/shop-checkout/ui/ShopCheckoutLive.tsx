@@ -559,23 +559,21 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
                     <label className="label" htmlFor={`shop-slot-${domIndex}`}>
                       수령 시간대 <span className="opt">(필수)</span>
                     </label>
-                    <div className="input-group">
-                      <select
-                        id={`shop-slot-${domIndex}`}
-                        value={chosenSlot}
-                        onChange={(e) => setSlots((prev) => ({ ...prev, [g.id]: e.target.value }))}
-                        disabled={formDisabled || (choices.length === 0 && chosenSlot === '')}
-                      >
-                        <option value="">{choices.length === 0 ? '수령 시간대를 불러오는 중' : '수령 시간대를 고르세요'}</option>
-                        {choices.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.text}
-                            {c.ticketHoldersOnly ? ' (티켓 소지자 전용)' : ''}
-                          </option>
-                        ))}
-                      </select>
-                      <i className="ic ic-chevron-down" aria-hidden="true" />
-                    </div>
+                    <select
+                      className="input"
+                      id={`shop-slot-${domIndex}`}
+                      value={chosenSlot}
+                      onChange={(e) => setSlots((prev) => ({ ...prev, [g.id]: e.target.value }))}
+                      disabled={formDisabled || (choices.length === 0 && chosenSlot === '')}
+                    >
+                      <option value="">{choices.length === 0 ? '수령 시간대를 불러오는 중' : '수령 시간대를 고르세요'}</option>
+                      {choices.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.text}
+                          {c.ticketHoldersOnly ? ' (티켓 소지자 전용)' : ''}
+                        </option>
+                      ))}
+                    </select>
                     <span className="hint">
                       {g.lines[0]?.pickupSlotText ? `장바구니에서 고른 시간대 ${g.lines[0].pickupSlotText}` : '공연 당일 현장에서 받습니다'}
                     </span>

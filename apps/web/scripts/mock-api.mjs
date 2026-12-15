@@ -25,7 +25,6 @@
 // - 휴대폰 본인확인(/v1/identity/verifications*)의 기관 창은 정본의 모의 기관(services/identity-svc/scripts/mock-idv.mjs)이다.
 //   창 주소는 PEAKET_TEST_VERIFICATION_URL(기본 http://127.0.0.1:4020/verify), 모의 기관은 PEAKET_ENV=local
 //   PEAKET_TEST_VERIFICATION_RETURN_URL=http://localhost:3000/verify/return node services/identity-svc/scripts/mock-idv.mjs 4020으로 띄운다
-// - 시연 목록(소유자가 직접 눌러 보는 공연 34개): startMockApi({ catalog: 'demo' }) 또는 PEAKET_MOCK_CATALOG=demo(scripts/mock-api/demo.mjs). 기본은 고정 자료다
 // 실행: node scripts/mock-api.mjs [포트, 기본 4010]
 //   소비자 웹은 PEAKET_API_ORIGIN·NEXT_PUBLIC_API_ORIGIN=http://127.0.0.1:4010, PEAKET_DEV_STATIC_ORIGIN=http://127.0.0.1:4010,
 //   PEAKET_CSP_ORIGINS='{"api":"http://127.0.0.1:4010","img":"http://127.0.0.1:4010"}'로 띄운다(apps/README.md)
@@ -596,26 +595,7 @@ function readJson(req) {
   });
 }
 
-/**
- * state.fan을 로그인한 계정마다 따로 둔다. 새 계정은 가입 완료 화면 전(pending)에서 시작한다.
- * 화면이 보낸 요청(Origin 머리가 있다)만 계정을 바꾼다: 앱 서버와 그림 요청에는 쿠키가 없어 비로그인으로 읽히면 안 된다.
- */
-function followLoginCookie(state) {
-  const fans = new Map();
-  let account;
-  Object.defineProperty(state, 'fan', { enumerable: true, get: () => (account ? (fans.get(account) ?? 'pending') : 'guest'), set: (v) => void (account && fans.set(account, v)) });
-  return (req) => {
-    if (!req.headers.origin) return;
-    const token = /(?:^|; )__Secure-peaket_at=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
-    try {
-      account = token ? JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).sub : undefined;
-    } catch {
-      account = undefined;
-    }
-  };
-}
-
-export async function startMockApi({
+export function startMockApi({
   port = 4010,
   webOrigin = process.env.PEAKET_WEB_ORIGIN || 'http://localhost:3000',
   queueRoomOrigin = process.env.PEAKET_QUEUE_ROOM_ORIGIN || 'http://localhost:3004',
@@ -623,13 +603,9 @@ export async function startMockApi({
   idvUrl = process.env.PEAKET_TEST_VERIFICATION_URL || 'http://127.0.0.1:4020/verify',
   idvSecret = idvSecretFromEnv(),
   now = Date.now,
-  catalog = process.env.PEAKET_MOCK_CATALOG,
-  /** 'cookie'면 웹이 준 로그인 쿠키로 계정을 가른다(로그인부터 해 보는 시연, scripts/demo.mjs). 기본은 state.fan 하나다 */
-  login = 'state',
 } = {}) {
   const origin = `http://127.0.0.1:${port}`;
   const state = { pay: 'normal', ticketEvent: '', accept: 'normal', order: 'normal', hold: 'normal', holdAction: 'normal', payments: 'normal', seatSnapshot: 'normal', home: 'normal', ranking: 'normal', fan: 'member', detail: 'normal', detailSale: 'none', eligibility: 'eligible', verify: 'popup', restriction: 'none', subscribe: 'normal', deviceKey: 'normal', person: MEMBER_PERSON, ...QUEUE_DEFAULTS };
-  const follow = login === 'cookie' ? followLoginCookie(state) : () => undefined;
   /** detailSale=presale-now를 정한 순간 + 1시간(지금이 든 PRESALE 조각의 끝). 고정해 공연 상세와 판매 자격이 같은 조각을 준다 */
   let presaleNowEndsAt = 0;
   /** 공연 상세의 판매 단계(openapi SalePhase[]). 없음이면 undefined */
@@ -646,7 +622,7 @@ export async function startMockApi({
   /** 팬별 판매 자격(openapi FanSaleEligibility). 판매 단계가 없으면 판매 기간 전체 GENERAL 하나 */
   const fanEligibility = (d) => {
     const eligible = state.eligibility === 'eligible';
-    const phases = salePhasesOf(d) ?? d.salePhases ?? [{ kind: 'GENERAL', startsAt: d.openAt, endsAt: d.saleEndsAt, limitPerPerson: 4 }];
+    const phases = salePhasesOf(d) ?? [{ kind: 'GENERAL', startsAt: d.openAt, endsAt: d.saleEndsAt, limitPerPerson: 4 }];
     return {
       eventId: d.eventId,
       phases: phases.map((x) => ({ ...x, eligible: x.kind === 'GENERAL' || eligible })),
@@ -655,24 +631,12 @@ export async function startMockApi({
   };
   /** queueOpenIn을 정한 순간에 고정한 오픈 시각(밀리초). 없으면 고정 자료 일정 */
   let openAtOverride;
-  /** 회차의 공연 상세. 시연 목록이면 그 공연에서 찾는다 */
-  const detailOf = (eventId) => {
-    if (!ID.test(eventId)) return undefined;
-    return demo ? demo.eventDetail(eventId, openAtOverride) : eventDetail(origin, eventId, new Date(now()), openAtOverride);
-  };
   const scheduleOf = (eventId) => {
-    const d = detailOf(eventId);
+    const d = ID.test(eventId) ? eventDetail(origin, eventId, new Date(now()), openAtOverride) : undefined;
     return d ? { openAtMs: Date.parse(d.openAt), lobbyOpensAtMs: d.lobbyOpensAt ? Date.parse(d.lobbyOpensAt) : null } : null;
   };
-  const alerts = new Set();
-  /** 취소표 알림 신청(회차 ID) */
-  const cancels = new Set();
-  const wished = new Set(INITIAL_WISHES);
-  // 시연 목록은 켤 때만 불러온다(기본 모드가 시연 자료와 그 의존에 기대지 않게)
-  const demo = catalog === 'demo' ? (await import('./mock-api/demo.mjs')).createDemo({ now, state, seller: SELLER, webOrigin, readJson, wished, alerts, cancels, subscriptionState, purchased: () => purchase.acceptedOrders() }) : null;
   const queue = createQueueMock({ now, state, schedule: scheduleOf });
-  const demoQueueOf = demo?.queueFor(createQueueMock, scheduleOf);
-  const purchase = createPurchaseMock({ now, state, ...demo?.purchaseOptions });
+  const purchase = createPurchaseMock({ now, state });
   const tickets = createTicketsMock({ state });
   /** 본인확인 건(건 ID → 목적·돌아갈 주소·상태) */
   const attempts = new Map();
@@ -698,6 +662,10 @@ export async function startMockApi({
     state.person = r.person;
     return 'VERIFIED';
   };
+  const alerts = new Set();
+  /** 취소표 알림 신청(회차 ID) */
+  const cancels = new Set();
+  const wished = new Set(INITIAL_WISHES);
   const partner = createPartnerMock();
   /** 좌석 델타 WebSocket 대역(BAT-182). 같은 바이트·하위 프로토콜·닫힘 코드를 지킨다 */
   const seatStream = createSeatStreamMock({ now });
@@ -710,7 +678,6 @@ export async function startMockApi({
       return;
     }
     const url = new URL(req.url ?? '/', origin);
-    follow(req);
     // 검사 기록(ADR-0217): 브라우저 검사가 CORS 사전 요청(OPTIONS)·요청 간격·끊긴 시각을 서버에서 센다(Playwright는 가로챈 경로의 사전 요청에 스스로 답한다).
     // 시각은 벽시계(브라우저와 같은 시계)다. 검사 경로(/__mock/)는 남기지 않는다
     if (!url.pathname.startsWith('/__mock/')) {
@@ -771,14 +738,6 @@ export async function startMockApi({
       res.writeHead(status, head);
       res.end(payload);
     };
-    /** 시연 목록의 그림(파일·올린 후기 사진). 형식은 파일 앞부분으로 정한 셋뿐이다 */
-    const sendImage = ({ kind, bytes }) => {
-      const head = headOf({ 'cache-control': 'public, max-age=60' });
-      res.setHeader('content-type', kind === 'png' ? 'image/png' : kind === 'jpeg' ? 'image/jpeg' : 'image/webp');
-      res.setHeader('x-content-type-options', 'nosniff');
-      res.writeHead(200, head);
-      res.end(bytes);
-    };
     /** 하위 모듈(partner·queue·purchase·tickets)도 받는 답하기 함수. type은 JSON 두 상수만 받고 그 밖이면 코드 실수로 던진다 */
     const send = (status, body, type = JSON_TYPE, extra = {}) => {
       if (body === undefined) return sendEmpty(status, extra);
@@ -822,17 +781,15 @@ export async function startMockApi({
     if (p === '/__mock/seat-state' && req.method === 'GET') return send(200, seatStream.control(url.searchParams));
     if (p === '/__mock/seat-stream' && req.method === 'GET') return send(200, seatStream.log());
     if (partner.handle({ p, req, url, state, send, unauthorized, readJson })) return;
-    if (demo?.handle(req, p, url, { send, unauthorized })) return;
-    if (p === '/v1/home' && req.method === 'GET') return send(200, demo && state.home !== 'empty' ? demo.withMockOrigin(demo.homeFeed(), req) : homeFeed(origin, state.home));
+    if (p === '/v1/home' && req.method === 'GET') return send(200, homeFeed(origin, state.home));
     if (p === '/v1/home/rankings.json' && req.method === 'GET') {
       if (state.ranking === 'missing') return send(404, { type: 'about:blank', title: 'Not Found', status: 404 }, 'application/problem+json');
-      const file = rankingFile(origin, state.ranking);
-      return send(200, demo ? demo.withMockOrigin({ ...file, ...demo.rankings() }, req) : file);
+      return send(200, rankingFile(origin, state.ranking));
     }
     // 좌석맵 파일(www 출처의 S3 정적 파일, docs/frontend.md §2.5): 고정 자료 회차의 판 1만, 바뀌지 않는다
     const layout = /^\/v1\/events\/([^/]+)\/seatmap-layouts\/(\d+)\.json$/.exec(p);
     if (layout && req.method === 'GET') {
-      const known = detailOf(layout[1]) !== undefined;
+      const known = ID.test(layout[1]) && eventDetail(origin, layout[1], new Date(now()), openAtOverride) !== undefined;
       const v = Number(layout[2]);
       if (!known || (v !== 1 && !SEATMAP_VERSIONS.includes(v))) return send(404, { type: 'about:blank', title: 'Not Found', status: 404 }, 'application/problem+json');
       return send(200, v === 1 ? seatmapLayout() : seatmapLayoutV(v), 'application/json; charset=utf-8', { 'cache-control': 'public, max-age=31536000, immutable' });
@@ -853,8 +810,7 @@ export async function startMockApi({
     }
     const ev = /^\/v1\/events\/([^/]+)$/.exec(p);
     if (ev && req.method === 'GET') {
-      const found = detailOf(ev[1]);
-      const d = demo ? demo.withMockOrigin(found, req) : found;
+      const d = ID.test(ev[1]) ? eventDetail(origin, ev[1], new Date(now()), openAtOverride) : undefined;
       if (d && state.detail === 'suspended') return send(410, { type: 'https://peaket.example/problems/event-suspended', title: '판매가 중지된 공연입니다', status: 410 }, 'application/problem+json');
       if (d && state.detail === 'rich') d.description = RICH_DESCRIPTION;
       const phases = d ? salePhasesOf(d) : undefined;
@@ -866,7 +822,7 @@ export async function startMockApi({
     // 팬별 판매 자격(ADR-0261 결정 5·ADR-0272 결정 3): 없는 회차 404, 비로그인 401, down 503. 개인 값이라 저장하지 않는다
     const elig = /^\/v1\/events\/([^/]+)\/sale-eligibility$/.exec(p);
     if (elig && req.method === 'GET') {
-      const d = detailOf(elig[1]);
+      const d = ID.test(elig[1]) ? eventDetail(origin, elig[1], new Date(now()), openAtOverride) : undefined;
       if (!d) return send(404, { type: 'https://peaket.example/problems/not-found', title: '찾을 수 없습니다', status: 404 }, 'application/problem+json');
       if (state.fan === 'guest') return unauthorized();
       if (state.eligibility === 'down') return send(503, { type: 'https://peaket.example/problems/dependency-unavailable', title: '잠시 후 다시 시도해 주세요', status: 503 }, 'application/problem+json', { 'retry-after': '1' });
@@ -976,7 +932,7 @@ export async function startMockApi({
       return;
     }
     // 대기열(진입·묶음 결과·대기 상태 파일·입장 확정·대기 취소, scripts/mock-api/queue.mjs)
-    if ((demoQueueOf?.(p) ?? queue).handle(req, p, { send, problem, readJson, badRequest })) return;
+    if (queue.handle(req, p, { send, problem, readJson, badRequest })) return;
     if (purchase.handle(req, p, url, { send, problem })) return;
     if (tickets.handle(req, p, { send, problem, readJson, badRequest, unauthorized })) return;
     if (p === '/v1/wishes' && req.method === 'GET') {
@@ -990,7 +946,7 @@ export async function startMockApi({
       const q = normSuggest(raw);
       if (q.length > 50) return send(400, { type: 'https://peaket.example/problems/validation-failed', title: '요청 값이 맞지 않습니다', status: 400 }, 'application/problem+json');
       if (!suggestQueryOk(q)) return send(400, { type: 'https://peaket.example/problems/query-too-short', title: '검색어가 짧습니다', status: 400 }, 'application/problem+json');
-      return send(200, demo ? demo.withMockOrigin(demo.suggestions(raw), req) : suggestions(origin, raw), undefined, { 'cache-control': 'public, max-age=60' });
+      return send(200, suggestions(origin, raw), undefined, { 'cache-control': 'public, max-age=60' });
     }
     if (p === '/v1/search' && req.method === 'GET') {
       const sp = url.searchParams;
@@ -1001,7 +957,7 @@ export async function startMockApi({
       }
       const status = sp.get('status');
       const sort = sp.get('sort');
-      const filters = {
+      const body = searchResults(origin, {
         q: (sp.get('q') ?? '').slice(0, 50),
         genre: sp.get('genre') ?? undefined,
         status: ['UPCOMING', 'ON_SALE', 'SOLD_OUT', 'ENDED'].includes(status ?? '') ? status : undefined,
@@ -1013,8 +969,8 @@ export async function startMockApi({
         noConvert: sp.get('noConvert') === 'true',
         sort: ['RELEVANCE', 'OPEN_SOON', 'POPULAR'].includes(sort ?? '') ? sort : undefined,
         page: sp.get('page') ?? 1,
-      };
-      return send(200, demo ? demo.withMockOrigin(demo.searchResults(filters), req) : searchResults(origin, filters), undefined, { 'cache-control': 'public, max-age=30, stale-while-revalidate=30, stale-if-error=600' });
+      });
+      return send(200, body, undefined, { 'cache-control': 'public, max-age=30, stale-while-revalidate=30, stale-if-error=600' });
     }
     const rs = /^\/v1\/events\/([^/]+)\/review-summary$/.exec(p);
     if (rs && req.method === 'GET') {
@@ -1062,8 +1018,6 @@ export async function startMockApi({
       return send(204);
     }
     const img = /^\/img\/([a-z0-9-]{1,40})\/(\d{3,4})\.(avif|webp)$/.exec(p);
-    const picture = img && req.method === 'GET' ? demo?.imageOf(img[1]) : undefined;
-    if (picture) return sendImage(picture);
     if (img && req.method === 'GET') return sendSvg(200, placeholderSvg(Math.min(Number(img[2]), 1280)), { 'cache-control': 'public, max-age=60' });
     send(404, { type: 'about:blank', title: 'Not Found', status: 404 }, 'application/problem+json');
   });
@@ -1082,5 +1036,5 @@ export async function startMockApi({
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.argv[2] ?? 4010);
   await startMockApi({ port });
-  console.log(`가짜 API${process.env.PEAKET_MOCK_CATALOG === 'demo' ? '(시연 목록)' : ''}: http://127.0.0.1:${port} (상태 바꾸기 /__mock/state?home=empty&ranking=stale&fan=guest)`);
+  console.log(`가짜 API: http://127.0.0.1:${port} (상태 바꾸기 /__mock/state?home=empty&ranking=stale&fan=guest)`);
 }

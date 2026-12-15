@@ -154,7 +154,7 @@ test('N-T34 ② 읽음은 낙관적으로 바꾸고, 실패를 되돌릴 수 있
   assert.match(live, /openHref\(\s*item\.href\s*,/, '읽음이 끝나면 서버가 허용한 url로 이동한다');
   assert.ok(live.includes('setItems(before.items)'), '실패하면 누르기 전 목록으로 되돌린다');
   const rows = read('../ui/NotificationRows.tsx');
-  assert.ok(rows.includes('새 알림') && rows.includes('읽은 알림'), '안 읽음은 색만이 아니라 글자로도 알린다');
+  assert.ok(rows.includes('읽지 않음'), '안 읽음은 색만이 아니라 글자로도 알린다');
   assert.ok(rows.includes('aria-label'), '항목 링크 이름에 분류·제목·시각을 넣는다');
 });
 
@@ -204,7 +204,7 @@ test('N-T34 ⑤ 목록이 0건이면 빈 화면이고, 읽지 않음 탭은 다�
 
   const live = read('../ui/NotificationsLive.tsx');
   assert.ok(live.includes("'알림이 없습니다'"));
-  assert.ok(live.includes("'새로운 알림이 없습니다'"));
+  assert.ok(live.includes("'읽지 않은 알림이 없습니다'"));
   assert.ok(live.includes("href=\"/\""), '빈 화면에서 홈으로 갈 수 있다');
 });
 
@@ -227,6 +227,5 @@ test('N-T34 ⑦ 셸의 계정 메뉴와 휴대폰 메뉴에서 알림함으로 �
   const shell = read('../../../../../../packages/ds/src/components/WebShell/WebShell.tsx');
   assert.ok(shell.includes('notifications: "/my/notifications"'), '기본 주소가 /my/notifications다');
   assert.ok(shell.includes('label: "알림함", href: h.notifications'), '데스크톱 계정 메뉴에 알림함이 있다');
-  const menu = read('../../../../../../packages/ds/src/components/WebShell/MenuSheet.tsx');
-  assert.ok(menu.includes('row(hrefs.notifications, "알림함"'), '휴대폰 메뉴에 알림함이 있다');
+  assert.ok(shell.includes('row(hrefs.notifications, "알림함"'), '휴대폰 메뉴에 알림함이 있다');
 });

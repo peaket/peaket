@@ -21,7 +21,7 @@ export interface NotificationsPreviewProps {
 
 export function NotificationsPreview({ state, now }: NotificationsPreviewProps) {
   const toast = useToast();
-  const [tab, setTab] = useState<NotificationTab>('unread');
+  const [tab, setTab] = useState<NotificationTab>('all');
   const [category, setCategory] = useState<NotificationFilterKey | null>(null);
   const allRead = state === '읽지 않음 없음';
   // 오프라인은 목록을 브라우저에 남기지 않는다(d5 §5.36). 다시 연결되면 처음부터 읽는다
@@ -73,8 +73,8 @@ export function NotificationsPreview({ state, now }: NotificationsPreviewProps) 
         value={tab}
         onValueChange={(value) => setTab(value === 'unread' ? 'unread' : 'all')}
         items={[
-          { value: 'unread', label: '새로운 알림' },
           { value: 'all', label: '전체' },
+          { value: 'unread', label: '읽지 않음' },
         ]}
       >
         {() => (
@@ -88,7 +88,7 @@ export function NotificationsPreview({ state, now }: NotificationsPreviewProps) 
               <EmptyState
                 icon="inbox"
                 headingLevel={2}
-                title={tab === 'unread' ? '새로운 알림이 없습니다' : category ? '이 분류의 알림이 없습니다' : '알림이 없습니다'}
+                title={tab === 'unread' ? '읽지 않은 알림이 없습니다' : category ? '이 분류의 알림이 없습니다' : '알림이 없습니다'}
                 description={tab === 'unread' ? '새 알림이 오면 여기에 보입니다.' : '예매·취소·입장 소식이 오면 여기에 모아 보여 드립니다.'}
                 actions={
                   tab === 'unread' ? (

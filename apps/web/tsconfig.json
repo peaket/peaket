@@ -1,8 +1,7 @@
 {
   "extends": "@peaket/config/tsconfig/nextjs.json",
   "compilerOptions": {
-    "jsxImportSource": "peaket-l10n",
-    "paths": { "@/*": ["./src/*"], "peaket-l10n/*": ["./src/shared/i18n/jsx/*"], "peaket-content-phrases": ["./src/shared/i18n/content/absent.ts"], "peaket-pg-simulator-window": ["./src/entities/payment/windows/simulator-absent.ts"], "peaket-browser-errors": ["./src/_app/telemetry/browser-error-reporting-absent.tsx"] },
+    "paths": { "@/*": ["./src/*"], "peaket-pg-simulator-window": ["./src/entities/payment/windows/simulator-absent.ts"], "peaket-browser-errors": ["./src/_app/telemetry/browser-error-reporting-absent.tsx"] },
     "allowImportingTsExtensions": true
   },
   "include": ["next-env.d.ts", "app/**/*.ts", "app/**/*.tsx", "src/**/*.ts", "src/**/*.tsx", ".next/types/**/*.ts"],

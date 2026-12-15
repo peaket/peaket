@@ -8,8 +8,8 @@
 // 이동이나 2xx면 홈으로, 503·연결 실패면 대화상자 안에 다시 시도를 안내한다. 다른 탭의 logout을 받으면 저장물을 지우고 로그인 화면으로 간다.
 // 로그인한 셸이 그려지면 웹 푸시 구독을 지금 계정에 다시 묶는다(권한을 묻지 않는다, §4.2.4). 둘 다 늦게 싣는다(첫 JS에 넣지 않는다).
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import {
   WebShell,
   WebShellOfflineBanner,
@@ -23,8 +23,6 @@ import { shellUserOf, useFanSession, type MeSummary } from '@/entities/me';
 // 셸 묶음에는 작은 로더만 든다(월렛 등록이 있을 때만 토스트 모듈을 늦게 불러온다, HOT-390)
 import { WalletUpdateLoader } from '@/features/wallet-device-key/ui/WalletUpdateLoader';
 import { GENRES, searchHref } from '@/shared/config/genres';
-import { LOCALE_HOMES } from '@/shared/i18n/locale-cookie';
-import { useLocale } from '@/shared/i18n/jsx/host';
 import { ToastProvider } from '@/shared/ui/toast';
 import { useRecentSearches, useSuggestionSource } from './search-source';
 
@@ -96,13 +94,6 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const router = useRouter();
-  // 오픈 예정 목록(/search?status=UPCOMING)은 공연 검색과 같은 화면이라, 주소를 읽어 주 메뉴의 켜진 자리를 고른다
-  const [onUpcoming, setOnUpcoming] = useState(false);
-  const navCurrent = current === 'events' && onUpcoming ? 'upcoming' : current;
-  const locale = useLocale();
-  // 언어를 바꾸면 지금 보던 화면의 그 언어 주소로 간다. 캐시 화면은 서버가 주소를 읽지 않으므로 화면이 뜬 뒤 채운다
-  const [localeHrefs, setLocaleHrefs] = useState(LOCALE_HOMES);
-  useEffect(() => void import('@/shared/i18n/locale-choice').then((m) => setLocaleHrefs(m.localeHrefsOf(window.location)), () => undefined), []);
   const backOrHome = useCallback(() => (window.history.length > 1 ? router.back() : router.push('/')), [router]);
   const suggestSource = useSuggestionSource();
   const { recent, save } = useRecentSearches();
@@ -127,20 +118,12 @@ export function AppShell({
   }, [signedIn]);
   return (
     <ToastProvider>
-      {current === 'events' ? (
-        // 캐시 화면은 서버가 주소의 쿼리를 읽지 않으므로 브라우저에서만 읽는다
-        <Suspense fallback={null}>
-          <UpcomingFromUrl onChange={setOnUpcoming} />
-        </Suspense>
-      ) : null}
       <WebShell
         variant={variant}
         dark={dark}
         user={shellUser}
         userPending={!guest && !user && live === undefined}
-        current={navCurrent}
-        locale={locale}
-        hrefs={{ locales: localeHrefs }}
+        current={current}
         genres={SHELL_GENRES}
         loadSearchSuggestions={suggestSource.load}
         peekSearchSuggestions={suggestSource.peek}
@@ -179,10 +162,4 @@ export function AppShell({
       {updateAvailable ? null : <WalletUpdateLoader />}
     </ToastProvider>
   );
-}
-
-function UpcomingFromUrl({ onChange }: { onChange: (on: boolean) => void }) {
-  const on = useSearchParams().get('status')?.toUpperCase() === 'UPCOMING';
-  useEffect(() => onChange(on), [on, onChange]);
-  return null;
 }

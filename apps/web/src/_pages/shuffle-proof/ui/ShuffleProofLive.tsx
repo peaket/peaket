@@ -1,8 +1,10 @@
 'use client';
 // SCR-019의 실제 공시 기록(d5 §5.19, ADR-0232). 셔플 검증 정보 API를 읽어 본문을 그리고, ⑥ 다시 계산은 결과 파일을 모아 브라우저에서 한다(토큰 해시는 서버로 보내지 않는다).
 import { useCallback, useEffect, useState } from 'react';
+import { getQueueShuffleProof } from '@peaket/api-client/endpoints/queue';
 import { SORT_MODE_LABEL } from '@/entities/production';
 import type { ShuffleProof } from '@/entities/shuffle-proof';
+import { ensureBrowserApi } from '@/shared/api';
 import { ORIGINS } from '@/shared/config/origins';
 import { dateTimeText } from '@/shared/lib/kst';
 import { dateTimeSecText, timeSecText } from '../model/proof-time';
@@ -30,12 +32,8 @@ export function ShuffleProofLive({ eventId, title, perfLabel, backHref }: { even
   const [autofill, setAutofill] = useState<string | undefined>();
   const load = useCallback(() => {
     setState({ kind: 'loading' });
-    // API 코드는 첫 그림 뒤에 받는다(§5.8 첫 JS)
-    Promise.all([import('@peaket/api-client/endpoints/queue'), import('@/shared/api')])
-      .then(([{ getQueueShuffleProof }, { ensureBrowserApi }]) => {
-        ensureBrowserApi();
-        return getQueueShuffleProof(eventId);
-      })
+    ensureBrowserApi();
+    getQueueShuffleProof(eventId)
       .then((r) => {
         const api = r.data as unknown as ProofDto;
         const { proof, flags } = buildProofView(api, { nowMs: Date.now(), filesOrigin: ORIGINS.queueFiles, fmt: { dateTime: dateTimeText, dateTimeSec: dateTimeSecText, timeSec: timeSecText } });

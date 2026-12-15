@@ -25,10 +25,10 @@ test('LCH-190 로그인·공연 상세가 로케일별 구매 조건 알림을 �
 });
 
 test('LCH-190 로케일 접두 로그인·공연 상세 경로가 있다', () => {
-  assert.ok(existsSync(at('apps/web/app/(request-intl)/[locale]/login/page.tsx')));
-  assert.ok(existsSync(at('apps/web/app/(cached-intl)/[locale]/events/[id]/page.tsx')));
-  const login = text('apps/web/app/(request-intl)/[locale]/login/page.tsx');
-  const detail = text('apps/web/app/(cached-intl)/[locale]/events/[id]/page.tsx');
+  assert.ok(existsSync(at('apps/web/app/(request)/[locale]/login/page.tsx')));
+  assert.ok(existsSync(at('apps/web/app/(cached)/[locale]/events/[id]/page.tsx')));
+  const login = text('apps/web/app/(request)/[locale]/login/page.tsx');
+  const detail = text('apps/web/app/(cached)/[locale]/events/[id]/page.tsx');
   assert.match(login, /isLocale\(locale\)/);
   assert.match(login, /locale === 'ko'\) notFound\(\)/);
   assert.match(detail, /isLocale\(locale\)/);

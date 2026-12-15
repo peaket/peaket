@@ -1,7 +1,6 @@
 // 소비자 웹 문구 카탈로그의 첫 조각(docs/frontend.md §5.12, NFR-024, ADR-0079 결정 29).
-// 구매 조건 알림처럼 법적 뜻이 있어 번역 검토 표시가 필요한 문구는 messages/에, 나머지 화면 문구는 phrases/에 둔다(ADR-0461).
+// 이번 단계는 구매 조건 알림 한 키와 번역 검토 표시만 둔다. 전체 화면 문구의 i18next 연결은 다국어 단계에서 이 모양을 그대로 쓴다.
 import type ko from './messages/ko.json';
-import type { Phrases } from './phrase.ts';
 
 export const LOCALES = ['ko', 'en', 'ja', 'zh'] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -15,19 +14,6 @@ const loaders: Record<Locale, () => Promise<{ default: Messages }>> = {
   ja: () => import('./messages/ja.json', { with: { type: 'json' } }),
   zh: () => import('./messages/zh.json', { with: { type: 'json' } }),
 };
-
-const phraseLoaders: Record<Exclude<Locale, 'ko'>, () => Promise<{ default: Phrases }>> = {
-  en: () => import('./phrases/en.json', { with: { type: 'json' } }),
-  ja: () => import('./phrases/ja.json', { with: { type: 'json' } }),
-  zh: () => import('./phrases/zh.json', { with: { type: 'json' } }),
-};
-
-/** 화면 문구집(열쇠가 한국어 원문, ADR-0461). 그 언어 것 하나만 늦게 읽는다. 한국어는 바꿀 것이 없다 */
-export async function loadPhrases(locale: Locale): Promise<Phrases> {
-  if (locale === 'ko') return {};
-  const [ui, content] = await Promise.all([phraseLoaders[locale](), import('peaket-content-phrases').then((m) => m.loadContentPhrases(locale))]);
-  return { ...content, ...ui.default };
-}
 
 export function isLocale(value: string): value is Locale {
   return (LOCALES as readonly string[]).includes(value);

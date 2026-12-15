@@ -1,11 +1,9 @@
-'use client';
 // SCR-015 굿즈 상세의 실제 화면(/shop/[productId], openapi getShopProduct, d5 §5.15 '상세').
 // 휴대폰: 돌아가기 → 사진 → 이름·가격·판매자 → 옵션·수량 → 수령 방식 → 취소·반품 → 판매자 정보 → 아래 고정 [장바구니 담기][바로 구매].
 // 태블릿(md): 사진 280 + 오른쪽 고르기 칸, 판매자 정보 표는 네 칸 카드. 데스크톱(lg): 12열 — 사진 5 · 고르기 칸 7(버튼 한 줄),
 // 그 아래 취소·반품 6 | 판매자 정보 6. 판매자 정보와 상품용 중개자 고지(POL-037)·취소·반품 사전 고지(POL-016 §1.4)는 본문에 늘 보인다.
 // 값은 전부 서버 응답(ShopProductDetailView)이다. 판매 기간·수령 시간대·1인 한도·반품 배송비·이미지도 응답에서 그린다.
 // 한정 수량은 LiveStock이 브라우저에서 한 번 더 읽어 얹는다(계약 Cache-Control s-maxage=5). 목업 상수는 쓰지 않는다.
-import { useHeldEventIds } from '@/features/held-tickets';
 import Link from 'next/link';
 import { Fragment } from 'react';
 import { PicturePoster } from '@/shared/ui/PicturePoster';
@@ -21,11 +19,11 @@ const H2 = 't-md fw-b lg:text-xl lg:leading-[27px]';
 
 export interface ShopProductLiveProps {
   product: ShopProductDetailView;
+  /** 지금 사용자가 티켓을 가진 회차 id(티켓 보유자 전용 상품·수령 시간대 판단) */
+  ownedPerformanceIds: readonly string[];
 }
 
-export function ShopProductLive({ product: p }: ShopProductLiveProps) {
-  // 티켓 보유자 전용 상품과 수령 시간대 판단
-  const ownedPerformanceIds = useHeldEventIds();
+export function ShopProductLive({ product: p, ownedPerformanceIds }: ShopProductLiveProps) {
   const ownsEvent = Boolean(p.performanceId && ownedPerformanceIds.includes(p.performanceId));
   const blocked = p.ticketOnly === true && !ownsEvent;
   const soldOut = p.soldOut === true || p.saleStatus === 'SOLD_OUT';

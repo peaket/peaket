@@ -7,11 +7,8 @@
 //   Tab·Shift+Tab을 안에서 돌리고 Esc로 onEscape(없으면 onClose)를 부른다. 열린 동안 바탕 스크롤을 막는다.
 // - 같은 자리에서 창을 바꿔 여는 화면(후기 → 신고 → 확인)은 restoreFocus={false}로 두고 초점 되돌리기를 화면이 맡는다.
 // ds Dialog에 전체 화면 배치가 생기면 그것으로 바꾼다. 키트 클래스는 고치지 않고 반응형 유틸로 합쳤다.
-import { lockScroll } from '../../lib/scroll-lock';
 import { useEffect, useId, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { cx } from '../../lib/cx';
-import { useExitGhost } from '../../lib/exit-ghost';
-import { ModalLayer } from '../../lib/modal-layer';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -76,17 +73,16 @@ export function ModalFrame({
   const titleRef = useRef<HTMLHeadingElement>(null);
   const escRef = useRef(onEscape ?? onClose);
   escRef.current = onEscape ?? onClose;
-  const scrimRef = useRef<HTMLDivElement>(null);
-  useExitGhost(scrimRef, open);
 
   useEffect(() => {
     if (!open) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
     if (panel && !panel.contains(document.activeElement)) titleRef.current?.focus({ preventScroll: true });
-    const unlock = lockScroll();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     return () => {
-      unlock();
+      document.body.style.overflow = prevOverflow;
       if (restoreFocus && opener && document.contains(opener)) opener.focus({ preventScroll: true });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -128,67 +124,64 @@ export function ModalFrame({
   } as CSSProperties;
 
   return (
-    <ModalLayer>
+    <div
+      className={cx(
+        'fixed inset-0 z-[100] flex flex-col bg-(--surface) md:bg-(--scrim) md:p-4',
+        isForm ? 'md:items-center md:overflow-auto md:px-4 md:py-12' : 'md:items-center md:justify-center',
+      )}
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
-        ref={scrimRef}
+        ref={panelRef}
+        role={role}
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={describedBy}
+        onKeyDown={onKeyDown}
+        style={style}
         className={cx(
-          'pk-modal-scrim fixed inset-0 z-[100] flex flex-col bg-(--surface) md:bg-(--scrim) md:p-4',
-          isForm ? 'md:items-center md:overflow-auto md:px-4 md:py-12' : 'md:items-center md:justify-center',
+          'flex min-h-0 w-full flex-1 flex-col overflow-auto text-(--text)',
+          'md:max-w-(--pk-modal-max) lg:max-w-(--pk-modal-max-lg) md:flex-none md:rounded-(--r-xl) md:bg-(--surface-raised) md:shadow-(--shadow-lg)',
+          isList ? 'md:h-[min(var(--pk-modal-h),85dvh)] md:overflow-hidden lg:h-[min(var(--pk-modal-h-lg),85dvh)]' : 'md:gap-4 md:overflow-visible md:p-6',
         )}
-        onPointerDown={(e) => {
-          if (e.target === e.currentTarget) onClose();
-        }}
       >
-        <div
-          ref={panelRef}
-          role={role}
-          aria-modal="true"
-          aria-labelledby={titleId}
-          aria-describedby={describedBy}
-          onKeyDown={onKeyDown}
-          style={style}
-          className={cx(
-            'pk-modal flex min-h-0 w-full flex-1 flex-col overflow-auto text-(--text)',
-            'md:max-w-(--pk-modal-max) lg:max-w-(--pk-modal-max-lg) md:flex-none md:rounded-(--r-xl) md:bg-(--surface-raised) md:shadow-(--shadow-lg)',
-            isList ? 'md:h-[min(var(--pk-modal-h),85dvh)] md:overflow-hidden lg:h-[min(var(--pk-modal-h-lg),85dvh)]' : 'md:gap-4 md:overflow-visible md:p-6',
-          )}
-        >
-          <div className={cx('contents md:flex md:flex-none md:flex-col', isList ? 'md:gap-3 md:border-b md:border-(--border) md:px-6 md:pt-5 md:pb-4' : 'md:gap-0.5')}>
-            <div
-              className={cx(
-                'sticky top-0 z-[1] row h-14 flex-none gap-1 border-b border-(--border) bg-(--surface)',
-                hideClose ? 'px-4' : 'pr-2 pl-1',
-                'md:static md:h-auto md:items-start md:justify-between md:gap-2 md:border-0 md:bg-transparent md:p-0',
-              )}
-            >
-              {hideClose ? null : (
-                <button className="icon-btn md:order-2 md:-mt-2 md:-mr-2.5" type="button" aria-label={closeLabel} onClick={onClose}>
-                  <i className="ic ic-close" aria-hidden="true" />
-                </button>
-              )}
-              <h2
-                ref={titleRef}
-                className="t-md fw-b grow outline-none md:text-[20px] md:leading-[27px]"
-                id={titleId}
-                tabIndex={-1}
-              >
-                {title}
-              </h2>
-            </div>
-            {header ? <div className={cx('col gap-4 px-4 pt-4 md:p-0', isList ? 'md:gap-3' : 'md:gap-0.5')}>{header}</div> : null}
-          </div>
+        <div className={cx('contents md:flex md:flex-none md:flex-col', isList ? 'md:gap-3 md:border-b md:border-(--border) md:px-6 md:pt-5 md:pb-4' : 'md:gap-0.5')}>
           <div
             className={cx(
-              'col flex-none gap-4 px-4 pt-4 pb-8',
-              layout === 'confirm' && 'gap-5 pt-5',
-              isList ? 'md:min-h-0 md:flex-1 md:gap-3 md:overflow-auto md:px-6 md:pt-4 md:pb-6' : 'md:gap-4 md:p-0',
+              'sticky top-0 z-[1] row h-14 flex-none gap-1 border-b border-(--border) bg-(--surface)',
+              hideClose ? 'px-4' : 'pr-2 pl-1',
+              'md:static md:h-auto md:items-start md:justify-between md:gap-2 md:border-0 md:bg-transparent md:p-0',
             )}
-            aria-busy={busy || undefined}
           >
-            {children}
+            {hideClose ? null : (
+              <button className="icon-btn md:order-2 md:-mt-2 md:-mr-2.5" type="button" aria-label={closeLabel} onClick={onClose}>
+                <i className="ic ic-close" aria-hidden="true" />
+              </button>
+            )}
+            <h2
+              ref={titleRef}
+              className="t-md fw-b grow outline-none md:text-[20px] md:leading-[27px]"
+              id={titleId}
+              tabIndex={-1}
+            >
+              {title}
+            </h2>
           </div>
+          {header ? <div className={cx('col gap-4 px-4 pt-4 md:p-0', isList ? 'md:gap-3' : 'md:gap-0.5')}>{header}</div> : null}
+        </div>
+        <div
+          className={cx(
+            'col flex-none gap-4 px-4 pt-4 pb-8',
+            layout === 'confirm' && 'gap-5 pt-5',
+            isList ? 'md:min-h-0 md:flex-1 md:gap-3 md:overflow-auto md:px-6 md:pt-4 md:pb-6' : 'md:gap-4 md:p-0',
+          )}
+          aria-busy={busy || undefined}
+        >
+          {children}
         </div>
       </div>
-    </ModalLayer>
+    </div>
   );
 }

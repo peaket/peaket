@@ -5,7 +5,6 @@
 // - 값은 packages/config/headers/security-headers.mjs 한 곳에서 가져온다(정본 글 상자·헤더 표와 글자까지 같다).
 import { PAGE_HEADERS, REPORTING_ENDPOINTS, renderCsp, type CspBundle, type CspVariant, type ProdOrigins } from '@peaket/config/headers/security-headers.mjs';
 import type { NavigationRule } from '@/shared/lib/document-navigation';
-import { LOCALE_PATTERNS } from '../../shared/i18n/locale-routes.ts';
 import { CSP_TEMPLATE_HEADER, HASH_SENTINEL } from '../../../server/csp-template.mjs';
 
 /** proxy.ts가 nonce를 실어 레이아웃에 넘기는 요청 헤더 */
@@ -35,19 +34,19 @@ const req = (pattern: string, bundle: 'B' | 'E' | 'F' = 'B', page: PageKind = 'w
 const cached = (pattern: string, page: PageKind = 'web', variants?: CspVariant[]): RouteRule => ({ pattern, group: 'cached', kind: 'page', bundle: 'A', page, ...(variants ? { variants } : {}) });
 const handler = (pattern: string): RouteRule => ({ pattern, group: 'request', kind: 'route' });
 
-/** 접두 없는(한국어) 화면과 처리기 */
-const BASE_ROUTES: readonly RouteRule[] = [
+/** app/ 폴더의 화면·처리기 전부(page-headers.test.mjs가 폴더와 대조한다) */
+export const ROUTES: readonly RouteRule[] = [
   // (cached) 묶음 A: 홈·공연 상세·검색 셸·굿즈·정적 문서·복귀 화면·스태프 화면·셔플 검증·월렛 셸(§5.14.1)
   cached('/'),
   // 서비스 워커가 캐시 못 한 문서를 대체하는 정적 오프라인 화면(BAT-350)
   cached('/~offline'),
   cached('/booking/[eventId]/checkout/return', 'return'),
   // 공연 상세는 사람 확인 위젯을 싣고 본인확인기관 창을 연다(§5.14.1 A의 '+' 줄 둘, '변형은 실제 화면에 걸려야 한다')
-  // 장소 지도(오픈스트리트맵 프레임)와 카카오톡 공유도 공연 상세에만 둔다(ADR-0461)
-  cached('/events/[id]', 'web', ['humanCheck', 'identityForm', 'map', 'kakaoShare']),
+  cached('/events/[id]', 'web', ['humanCheck', 'identityForm']),
+  // 로케일 접두 공연 상세(NFR-024): 같은 ISR 화면·같은 CSP 변형
+  cached('/[locale]/events/[id]', 'web', ['humanCheck', 'identityForm']),
   cached('/events/[id]/shuffle-proof'),
   cached('/help'),
-  cached('/help/shuffle'),
   // 월렛은 입장 시작 전 재발급의 재인증(소셜 로그인)과 지난 부스 재발급 안내를 싣는다(§5.14.1 A의 '+' 줄).
   // 입장 시작 뒤 부스 재발급의 대조 본인확인은 별도 요청 화면(/my/tickets/[ticketId]/reissue)이 연다(CIFIX-WB ⑥, H-1)
   cached('/my/tickets', 'web', ['identityForm']),
@@ -73,6 +72,8 @@ const BASE_ROUTES: readonly RouteRule[] = [
   req('/help/inquiries/new'),
   // 로그인 시작(POST /login/{p})·로그인 수단 잇기 확인은 303으로 제공자로 간다: form-action에 제공자 인가 출처(ADR-0215)
   req('/login', 'B', 'web', ['socialLogin']),
+  // 로케일 접두 로그인(NFR-024): 같은 제공자 버튼·같은 CSP 변형
+  req('/[locale]/login', 'B', 'web', ['socialLogin']),
   req('/login/link', 'B', 'web', ['socialLogin']),
   req('/my/appeals/[id]'),
   req('/my/compensations/[id]'),
@@ -111,12 +112,6 @@ const BASE_ROUTES: readonly RouteRule[] = [
   handler('/demo/pg-simulator/authenticate'),
   handler('/v1/identity/link-proposals/[proposalId]'),
   handler('/v1/identity/link-proposals/[proposalId]/separate-account'),
-];
-
-/** app/ 폴더의 화면·처리기 전부(page-headers.test.mjs가 폴더와 대조한다). 로케일 접두 화면(NFR-024)은 한국어 화면과 같은 묶음·같은 CSP 변형이다 */
-export const ROUTES: readonly RouteRule[] = [
-  ...BASE_ROUTES,
-  ...BASE_ROUTES.filter((r) => LOCALE_PATTERNS.includes(r.pattern)).map((r) => ({ ...r, pattern: r.pattern === '/' ? '/[locale]' : `/[locale]${r.pattern}` })),
 ];
 
 /**

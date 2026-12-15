@@ -4,6 +4,7 @@
 //   404(없거나 게시 전)는 기존 not-found, 그 밖의 실패는 문의 번호와 [다시 시도]를 보인다.
 import { notFound } from 'next/navigation';
 import { resolvePreviewState, resolvePreviewTheme } from '@peaket/ds/Preview';
+import { TICKETS } from '@/entities/ticket';
 import { SCR015_PRODUCT_STATES } from '@/shared/config/screens.booking';
 import type { PageProps } from '@/shared/lib/page-props';
 import { loadShopProduct } from '../api/load-product';
@@ -12,6 +13,10 @@ import { ProductLoadError } from './ProductLoadError';
 import { ShopProductLive } from './ShopProductLive';
 
 type Props = PageProps<{ productId: string }>;
+
+/** 티켓을 가진 것으로 보는 상태(취소 접수·공연 취소·지난 공연은 뺀다) */
+const GONE = new Set(['취소 접수', '공연 취소됨', '지난 공연']);
+const HELD = TICKETS.filter((t) => !GONE.has(t.status));
 
 export async function ShopProductPage({ params, searchParams }: Props) {
   const { productId } = await params;
@@ -32,5 +37,5 @@ export async function ShopProductPage({ params, searchParams }: Props) {
   if (loaded.kind === 'missing') notFound();
   if (loaded.kind === 'error') return <ProductLoadError traceId={loaded.traceId} />;
 
-  return <ShopProductLive product={loaded.product} />;
+  return <ShopProductLive product={loaded.product} ownedPerformanceIds={HELD.map((t) => t.performanceId)} />;
 }

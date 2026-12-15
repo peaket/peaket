@@ -98,11 +98,6 @@ test("[ASVS v5.0.0-3.4.3] 정본 글 상자의 '+' 줄(사람 확인·본인확�
   assert.match(asWritten('A', ['humanCheck']), /script-src 'self' \{h\} https:\/\/challenges\.cloudflare\.com;.*frame-src 'none' https:\/\/challenges\.cloudflare\.com;/);
   assert.match(plus, /본인확인을 여는 화면.*form-action에 본인확인기관 출처/);
   assert.match(asWritten('B', ['identityForm']), /form-action 'self' \{본인확인기관 출처\(연동 계약 때 확정\)\};/);
-  // 장소 지도와 카카오톡 공유(공연 상세, ADR-0461)
-  assert.match(plus, /공연장 지도를 싣는 화면\(공연 상세\): frame-src에 https:\/\/www\.openstreetmap\.org/);
-  assert.match(asWritten('A', ['map']), /frame-src 'none' https:\/\/www\.openstreetmap\.org;/);
-  assert.match(plus, /카카오톡 공유를 여는 화면\(공연 상세\): script-src에 https:\/\/t1\.kakaocdn\.net, form-action에 https:\/\/sharer\.kakao\.com/);
-  assert.match(asWritten('A', ['kakaoShare']), /script-src 'self' \{h\} https:\/\/t1\.kakaocdn\.net;.*form-action 'self' https:\/\/sharer\.kakao\.com;/);
   assert.ok(plus.includes("파트너 콘솔: connect-src는 'self' https://partner-api.peaket.example"));
   assert.match(asWritten('B', ['partner']), /; connect-src 'self' https:\/\/partner-api\.peaket\.example; /);
   const tt = canon.C.plus.find((l) => l.startsWith('+ Content-Security-Policy-Report-Only:'));
@@ -110,7 +105,7 @@ test("[ASVS v5.0.0-3.4.3] 정본 글 상자의 '+' 줄(사람 확인·본인확�
   const ttCanon = tt.replace('+ Content-Security-Policy-Report-Only: ', '').replace(/\s{2,}\(.*\)\s*$/, '');
   assert.equal(trustedTypesReportOnly(['x']).replace('peaket-webpack-x', 'peaket-webpack-{원격 이름…}'), ttCanon);
   assert.equal(staticAppHeaders('console')['Content-Security-Policy-Report-Only'], trustedTypesReportOnly(['queue', 'purchase']));
-  assert.deepEqual(Object.keys(CSP_VARIANTS).sort(), ['humanCheck', 'identityForm', 'kakaoShare', 'map', 'partner', 'socialLogin']);
+  assert.deepEqual(Object.keys(CSP_VARIANTS).sort(), ['humanCheck', 'identityForm', 'partner', 'socialLogin']);
 });
 
 test("[ASVS v5.0.0-3.4.3] 로그인·재인증 화면의 form-action에 소셜 제공자 인가 출처가 든다(갈래 3 BOT-044 재현: 'self'만이면 POST /login/{p} 뒤 303이 막힌다, ADR-0215)", () => {

@@ -33,10 +33,6 @@ export const PROD_ORIGINS = {
 export const CSP_VARIANTS = {
   /** 사람 확인을 싣는 화면(공연 상세, 묶음 A) */
   humanCheck: { add: { 'script-src': ['https://challenges.cloudflare.com'], 'frame-src': ['https://challenges.cloudflare.com'] } },
-  /** 공연장 지도를 싣는 화면(공연 상세, 묶음 A): 오픈스트리트맵 삽입 지도 프레임(ADR-0461) */
-  map: { add: { 'frame-src': ['https://www.openstreetmap.org'] } },
-  /** 카카오톡 공유를 여는 화면(공연 상세, 묶음 A): 누를 때 싣는 공식 SDK와 공유 창으로 보내는 양식(ADR-0461) */
-  kakaoShare: { add: { 'script-src': ['https://t1.kakaocdn.net'], 'form-action': ['https://sharer.kakao.com'] } },
   /** 본인확인을 여는 화면(공연 상세·월렛·스태프 초대 수락, 묶음 A·B) */
   identityForm: { add: { 'form-action': ['{identity}'] } },
   /** 로그인·로그인 수단 잇기 확인·재인증·로그인 수단 추가 화면(묶음 B): POST /login·/reauth·/link/{제공자} 뒤 303으로 제공자로 간다(ADR-0215) */

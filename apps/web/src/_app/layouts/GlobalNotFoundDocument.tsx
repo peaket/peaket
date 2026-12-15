@@ -2,7 +2,6 @@
 // 화면 내용은 SCR-059 시스템 안내(discovery 담당)의 '없는 주소' 화면을 쓴다.
 import type { Metadata } from 'next';
 import { NotFoundScreen } from '@/_pages/system-notice';
-import { LocaleFromPath } from './LocaleFromPath';
 import { RootDocument } from './RootDocument';
 
 export const globalNotFoundMetadata: Metadata = { title: '페이지를 찾을 수 없습니다', robots: { index: false, follow: false } };
@@ -10,9 +9,7 @@ export const globalNotFoundMetadata: Metadata = { title: '페이지를 찾을 �
 export function GlobalNotFoundDocument() {
   return (
     <RootDocument>
-      <LocaleFromPath>
-        <NotFoundScreen />
-      </LocaleFromPath>
+      <NotFoundScreen />
     </RootDocument>
   );
 }

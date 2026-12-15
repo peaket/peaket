@@ -18,22 +18,6 @@
 | 대기실 경량 페이지 | `pnpm --filter @peaket/queue-room dev` | http://localhost:3004/preview |
 | 포렌식 데모 | `pnpm --filter @peaket/forensics dev` | http://localhost:3005/ |
 
-## 한 명령으로 시연하기(소비자 웹, ADR-0461)
-
-서버나 Docker 없이 소비자 웹을 눌러 보며 확인하는 환경이다. 운영·CI에서는 쓰지 않는다.
-
-```bash
-pnpm --filter @peaket/web demo      # http://localhost:3000
-```
-
-- **자료**: 공연 34개·공연장 8곳·굿즈 22개와 후기·알림이 들어 있다. 날짜는 모두 '오늘'에서 세므로 언제 띄워도 오픈 예정·판매 중·매진이 함께 보인다. 자료는 `apps/web/scripts/mock-api/demo-catalog.mjs`, 그림은 `tools/local/demo-assets/build.mjs`가 공개 도메인(CC0) 사진과 자료로 그린다. 저장은 메모리에만 하므로 다시 띄우면 처음으로 돌아간다.
-- **로그인**: 버튼을 누르면 모의 로그인 제공자를 거쳐 실제와 같은 길로 로그인된다. 새 계정은 가입 완료 화면부터 시작한다.
-- **휴대폰 본인확인**: 모의 본인확인기관 창이 뜬다. [본인확인 완료]·[취소]·[실패]·[기관 장애]를 골라 네 가지 결과를 볼 수 있다.
-- **결제**: 돈이 오가지 않는 모의 결제창이다. 티켓을 이미 가진 계정이라 '티켓 보유자 전용' 굿즈도 살 수 있다(레드존 백스테이지 목걸이).
-- **실제 소셜 로그인**: `apps/web/social.env.example`을 `apps/web/.env.social.local`로 복사해 카카오·네이버·구글 가운데 시험할 곳의 클라이언트 ID와 비밀 값을 적고 다시 띄운다(이 파일은 커밋되지 않는다). 적은 곳만 실제 주소로 간다. 제공자 개발자 콘솔에는 돌아올 주소 `http://localhost:3000/login/callback/{kakao|naver|google}`를 등록한다.
-- **언어**: 바닥글에서 바꾼다. 접속 위치에 따른 첫 언어는 `PEAKET_DEV_VIEWER_COUNTRY=JP`처럼 나라를 주고 띄운 뒤 시크릿 창으로 연다.
-- **안 되는 것**: 티켓 양도 보내고 받기, 굿즈 주문 취소·반품, 환불 계좌 입력은 가짜 API에 없어 오류가 난다.
-
 ## 계약 모양 가짜 API로 화면 띄워 보기(ADR-0199, BUILD_ORDER HOT-300)
 
 서버가 아직 없는 화면(홈 등)은 고정 자료를 내는 가짜 API로 띄운다. 운영·CI에서는 쓰지 않는다.

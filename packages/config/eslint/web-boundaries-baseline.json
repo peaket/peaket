@@ -253,7 +253,7 @@
     },
     {
       "rule": "route-reexport-only",
-      "key": "apps/web/app/(cached-intl)/[locale]/events/[id]/page.tsx",
+      "key": "apps/web/app/(cached)/[locale]/events/[id]/page.tsx",
       "reason": "로케일 확인·정적 경로 목록 같은 경로 코드를 경로 파일에 직접 두었다(규칙을 들이기 전). src/_pages 조각으로 옮기고 다시 내보내면 이 줄을 지운다"
     },
     {
@@ -263,7 +263,7 @@
     },
     {
       "rule": "route-reexport-only",
-      "key": "apps/web/app/(request-intl)/[locale]/login/page.tsx",
+      "key": "apps/web/app/(request)/[locale]/login/page.tsx",
       "reason": "로케일 확인·정적 경로 목록 같은 경로 코드를 경로 파일에 직접 두었다(규칙을 들이기 전). src/_pages 조각으로 옮기고 다시 내보내면 이 줄을 지운다"
     },
     {

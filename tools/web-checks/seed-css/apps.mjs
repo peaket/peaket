@@ -22,9 +22,6 @@ export const APPS = [
       { path: '/login', row: '그 밖 소비자 화면' },
       // 추가 검증(SCR-009, 요청마다 셸·nonce 화면). 서버는 값을 읽지 않고 실제 화면을 내며, 위젯·본인확인 흐름은 늦게 싣는다(BUILD_ORDER BOT-090, ADR-0259)
       { path: '/queue/evt-lumen-1025/verify', row: '그 밖 소비자 화면' },
-      // 언어 주소의 홈(NFR-024, ADR-0461). 언어 화면은 모두 같은 로케일 셸(LocaleProvider·문구 바꾸기)을 싣는다. 그 몫이 커지면 여기서 드러난다
-      // (리뷰 WEB-polish-2026-12-14 RV-02). 예산 안이라 기준선이 필요 없다(2026-12-15 잰 값 165.6kB, 한국어 홈 165.2kB)
-      { path: '/en', row: '홈·공연 상세·굿즈(ISR)' },
     ],
   },
   {

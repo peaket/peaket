@@ -22,16 +22,6 @@ export interface DetailRound {
   status: EventStatus;
 }
 
-export interface DetailPlace {
-  id?: string;
-  name: string;
-  address?: string;
-  /** 공연장 사진 파생본의 기준 주소 */
-  imageUrl?: string;
-  /** 지도에 쓰는 좌표(WGS 84). 범위를 벗어난 값은 버린다 */
-  location?: { latitude: number; longitude: number };
-}
-
 export interface DetailSeller {
   legalName: string;
   representative: string;
@@ -53,7 +43,7 @@ export interface EventDetail {
   infoLine: string;
   posterUrl?: string;
   posterAlt: string;
-  place: DetailPlace;
+  place: { id?: string; name: string; address?: string };
   startsAtMs: number;
   openAtMs: number;
   lobbyOpensAtMs?: number;
@@ -120,18 +110,6 @@ function seller(s: EventPublicSummary['seller']): DetailSeller | undefined {
   };
 }
 
-function toPlace(e: EventPublicSummary): DetailPlace {
-  const { latitude, longitude } = e.placeLocation ?? {};
-  const onEarth = typeof latitude === 'number' && typeof longitude === 'number' && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
-  return {
-    ...(e.placeId ? { id: e.placeId } : {}),
-    name: e.placeName ?? '',
-    ...(e.placeAddress ? { address: e.placeAddress } : {}),
-    ...(e.placeImageUrl ? { imageUrl: e.placeImageUrl } : {}),
-    ...(onEarth ? { location: { latitude, longitude } } : {}),
-  };
-}
-
 export function toEventDetail(e: EventPublicSummary): EventDetail | undefined {
   const startsAtMs = parseTime(e.startsAt);
   const openAtMs = parseTime(e.openAt);
@@ -171,7 +149,7 @@ export function toEventDetail(e: EventPublicSummary): EventDetail | undefined {
   }
   rounds.sort((a, b) => a.s - b.s);
 
-  const place = toPlace(e);
+  const place = { ...(e.placeId ? { id: e.placeId } : {}), name: e.placeName ?? '', ...(e.placeAddress ? { address: e.placeAddress } : {}) };
   const description = paragraphs(e.descriptionText);
   const descriptionBlocks = toDescriptionBlocks(e.description);
   const detailImages = (e.detailImages ?? []).filter((i) => i.url && i.alt).map((i) => ({ url: i.url, alt: i.alt }));

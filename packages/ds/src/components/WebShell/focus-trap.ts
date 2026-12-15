@@ -51,6 +51,18 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
   }, [active, ref]);
 }
 
+/** 겹침 창이 열린 동안 바탕 스크롤을 막는다 */
+export function useScrollLock(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [active]);
+}
+
 /** 열린 동안 이 요소 바깥을 누르면 onOutside를 부른다 */
 export function useOutsidePress(refs: ReadonlyArray<RefObject<HTMLElement | null>>, active: boolean, onOutside: () => void) {
   const cb = useRef(onOutside);

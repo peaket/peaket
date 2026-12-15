@@ -5,7 +5,6 @@
 // - 첫 HTML은 서버가 그린 '불러오는 중'(loading)과 QR 뼈대(qrFallback)다. 서버 셸은 티켓 ID로 아무것도 읽지 않는다: 펼침의 ID는 붙은 뒤 주소창에서 읽는다
 //   (빌드 때 그린 셸 하나를 모든 ID가 같이 쓰고, 요청 때 그리는 조각이 없어 캐시 화면의 인라인 스크립트 해시가 그대로 맞는다).
 // - 갱신 뒤에도 401이면 저장된 표를 그리지 않고 로그인 화면(SCR-004)으로 보낸다. QR 글자·쿠키는 console·주소창에 내지 않는다.
-import { dateTimeText } from '@/shared/lib/kst';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { EmptyState } from '@peaket/ds/EmptyState';
@@ -317,7 +316,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
                 <Link key={o.offerId} className="card-flat row between gap-3 px-4 py-3" href={o.href}>
                   <span className="col gap-0.5">
                     <span className="t-md fw-b">받은 양도 요청</span>
-                    <span className="t-xs muted">수락 기한 {dateTimeText(Date.parse(o.expiresAt))}</span>
+                    <span className="t-xs muted">수락 기한 {new Date(o.expiresAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</span>
                   </span>
                   <i className="ic ic-chevron-right" aria-hidden="true" />
                 </Link>

@@ -5,12 +5,10 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { NoticeBanner } from '@peaket/ds/NoticeBanner';
 import { resolvePreviewState, resolvePreviewTheme } from '@peaket/ds/Preview';
 import { getPolicyDoc, POLICY_DOCS, type PolicyBlock, type PolicyDoc } from '@/entities/policy-doc';
 import { SCR057_STATES, type Scr057State } from '@/shared/config/screens.discovery';
 import { cx } from '@/shared/lib/cx';
-import { KoreanOriginal } from '@/shared/i18n/jsx/provider';
 import { firstParam, type PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
@@ -121,15 +119,7 @@ function DocBody({ doc, old }: { doc: PolicyDoc; old: boolean }) {
       </div>
 
       {posted ? (
-        <KoreanOriginal
-          notice={
-            <div className="lg:col-span-9 lg:col-start-4">
-              <NoticeBanner tone="legal" role={null}>
-                본문은 한국어 원문입니다. 번역과 뜻이 다르면 한국어본이 효력을 가집니다.
-              </NoticeBanner>
-            </div>
-          }
-        >
+        <>
           <nav className="card-flat pad col lg:sticky lg:top-6 lg:col-span-3" style={{ gap: 10 }} aria-labelledby={toc}>
             <h2 className="t-md fw-b" id={toc}>
               목차
@@ -155,7 +145,7 @@ function DocBody({ doc, old }: { doc: PolicyDoc; old: boolean }) {
               </section>
             ))}
           </article>
-        </KoreanOriginal>
+        </>
       ) : (
         // 보안 사고 안내는 게시 중일 때만 내용이 있다(d5 §5.31). 게시 중인 안내가 없을 때의 글은 정본에 없어 정했다(추천안)
         <div className="state card-flat px-5 py-9 lg:col-span-9 lg:col-start-4">

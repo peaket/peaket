@@ -25,7 +25,6 @@ export interface LikeToggleProps {
 export function LikeToggle({ defaultPressed = false, pressed: outer, onToggle, disabled = false, guest = false, loginHref = '/login', variant = 'icon', className }: LikeToggleProps) {
   const [local, setLocal] = useState(defaultPressed);
   const [optimistic, setOptimistic] = useState<boolean | null>(null);
-  const [pop, setPop] = useState(false);
   const pressed = optimistic ?? outer ?? local;
   const toast = useToast();
   const router = useRouter();
@@ -36,7 +35,6 @@ export function LikeToggle({ defaultPressed = false, pressed: outer, onToggle, d
     }
     if (disabled || optimistic !== null) return;
     const next = !pressed;
-    setPop(true);
     const done = () => toast(next ? '찜했습니다' : '찜을 해제했습니다', next ? 'ic-heart-fill' : 'ic-heart');
     if (!onToggle) {
       setLocal(next);
@@ -56,9 +54,7 @@ export function LikeToggle({ defaultPressed = false, pressed: outer, onToggle, d
   }
   const blocked = disabled && !guest ? 'true' : undefined;
   const icon = (
-    <span className={pop ? 'like-heart is-pop' : 'like-heart'} onAnimationEnd={() => setPop(false)}>
-      <i className={`ic ${pressed ? 'ic-heart-fill' : 'ic-heart'}`} aria-hidden="true" style={pressed ? { color: 'var(--danger)' } : undefined} />
-    </span>
+    <i className={`ic ${pressed ? 'ic-heart-fill' : 'ic-heart'}`} aria-hidden="true" style={pressed ? { color: 'var(--danger)' } : undefined} />
   );
   if (variant === 'icon') {
     return (

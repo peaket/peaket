@@ -3,15 +3,13 @@
 import type { ReactNode } from "react";
 import { renderLinkOrAnchor, type RenderLink } from "../../lib/link";
 
-export type WebShellLocale = "ko" | "en" | "ja" | "zh";
-
 export interface WebFooterHrefs {
   dispute: string;
   terms: string;
   privacy: string;
   help: string;
   escrowCheck: string;
-  locales: Record<WebShellLocale, string>;
+  locales: { ko: string; en: string; ja: string; zh: string };
 }
 
 export interface WebFooterProps {
@@ -19,7 +17,7 @@ export interface WebFooterProps {
   /** 사업자 정보 줄. 없으면 보드의 자리 글을 쓴다 */
   businessInfo?: ReactNode;
   /** 지금 언어(aria-current) */
-  locale?: WebShellLocale;
+  locale?: "ko" | "en" | "ja" | "zh";
   renderLink?: RenderLink;
 }
 
@@ -27,32 +25,14 @@ export interface WebFooterProps {
 export const WEB_FOOTER_BROKER_NOTICE =
   "PEAKET은 통신판매중개자로서 공연과 상품 거래의 당사자가 아닙니다. 공연의 개최·변경·취소와 상품의 제공·품질에 따른 책임은 각 판매자에게 있고, 예매·주문 취소와 환불은 PEAKET이 처리합니다. 판매자 정보는 각 공연·상품 상세에 있습니다.";
 
-const LOCALE_LABELS = [
-  ["ko", "한국어"],
-  ["en", "English"],
-  ["ja", "日本語"],
-  ["zh", "中文"],
-] as const;
-
-/** 언어 고르기. 이름은 그 언어로 적고 번역하지 않는다. 문서의 언어가 바뀌므로 전체 이동(<a>)이다 */
-export function LocaleLinks({ hrefs, locale }: { hrefs: WebFooterHrefs["locales"]; locale: WebShellLocale }) {
-  return LOCALE_LABELS.map(([code, label]) => (
-    <a
-      key={code}
-      href={hrefs[code]}
-      lang={code}
-      hrefLang={code}
-      translate="no"
-      aria-current={locale === code ? "true" : undefined}
-      className={locale === code ? "fw-b text-(--text)" : undefined}
-    >
-      {label}
-    </a>
-  ));
-}
-
 export function WebFooter({ hrefs, businessInfo, locale = "ko", renderLink }: WebFooterProps) {
   const link = (href: string, children: ReactNode) => renderLinkOrAnchor(renderLink, { href, children });
+  const lang = (code: "ko" | "en" | "ja" | "zh", label: string) => (
+    // 다국어 주소(/en 등)는 HOT-290~380에서 연다. 언어 바꾸기는 전체 이동이라 그냥 <a>다.
+    <a href={hrefs.locales[code]} lang={code} aria-current={locale === code ? "true" : undefined}>
+      {label}
+    </a>
+  );
   return (
     <footer className="wf md:px-6 md:pt-8 lg:px-0 lg:pt-10 lg:pb-12">
       <div className="mx-auto grid w-full max-w-[1280px] gap-3.5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-10 lg:px-8">
@@ -82,7 +62,10 @@ export function WebFooter({ hrefs, businessInfo, locale = "ko", renderLink }: We
           <div className="row wrap" style={{ gap: "4px 12px" }}>
             <i className="ic ic-globe ic-16" aria-hidden="true" />
             <span className="sr-only">언어</span>
-            <LocaleLinks hrefs={hrefs.locales} locale={locale} />
+            {lang("ko", "한국어")}
+            {lang("en", "English")}
+            {lang("ja", "日本語")}
+            {lang("zh", "中文")}
           </div>
         </div>
       </div>

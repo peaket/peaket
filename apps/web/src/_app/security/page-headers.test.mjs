@@ -22,7 +22,7 @@ function fsRoutes() {
       else if (/^(page|route)\.(tsx|ts|jsx|js)$/.test(name)) {
         const rel = relative(appDir, dir).split('\\').join('/');
         const [groupDir, ...rest] = rel.split('/');
-        const group = /^\((request|cached)(?:-intl)?\)$/.exec(groupDir)?.[1];
+        const group = groupDir === '(request)' ? 'request' : groupDir === '(cached)' ? 'cached' : null;
         if (!group) continue;
         out.push({ group, kind: name.startsWith('page.') ? 'page' : 'route', pattern: `/${rest.join('/')}` });
       }
@@ -136,7 +136,7 @@ test('[ASVS v5.0.0-3.4.3] 캐시 화면(A)은 해시 자리를 넣은 막는 CSP
   assert.equal(home[CSP_TEMPLATE_HEADER], renderCsp('A', { hashes: [HASH_SENTINEL] }));
   assert.equal(home['Content-Security-Policy-Report-Only'], renderCsp('A', {}));
   assert.equal(home['Reporting-Endpoints'], REPORTING_ENDPOINTS);
-  assert.equal(cachedCsp('/events/e-1')[CSP_TEMPLATE_HEADER], renderCsp('A', { variants: ['humanCheck', 'identityForm', 'map', 'kakaoShare'], origins: { identity: headersModule.IDENTITY_AGENCY_PLACEHOLDER }, hashes: [HASH_SENTINEL] }));
+  assert.equal(cachedCsp('/events/e-1')[CSP_TEMPLATE_HEADER], renderCsp('A', { variants: ['humanCheck', 'identityForm'], origins: { identity: headersModule.IDENTITY_AGENCY_PLACEHOLDER }, hashes: [HASH_SENTINEL] }));
   assert.deepEqual(cachedCsp('/my/settings'), {}, '요청 화면에는 주지 않는다');
   assert.deepEqual(cachedCsp('/logout'), {});
 });
@@ -266,8 +266,7 @@ test('[ASVS v5.0.0-3.4.3] FIX-demo-findings T2 ① 전체 이동 규칙은 그 �
   }
   // 정본 글 상자의 '+' 줄이 가리키는 화면(docs/frontend.md §5.14.1)
   const needs = (group, pattern) => headersModule.navigationRules(group).find((r) => r.pattern === pattern)?.needs;
-  // 공연 상세는 공연장 지도와 카카오톡 공유도 싣는다(ADR-0461)
-  assert.deepEqual(needs('cached', '/events/[id]'), ['humanCheck', 'identityForm', 'map', 'kakaoShare']);
+  assert.deepEqual(needs('cached', '/events/[id]'), ['humanCheck', 'identityForm']);
   assert.deepEqual(needs('request', '/login'), ['socialLogin']);
   assert.equal(needs('cached', '/login'), undefined);
   assert.equal(needs('request', '/events/[id]'), undefined);
@@ -276,25 +275,4 @@ test('[ASVS v5.0.0-3.4.3] FIX-demo-findings T2 ① 전체 이동 규칙은 그 �
 test('[ASVS v5.0.0-3.4.3] FIX-demo-findings T2 ② 화면마다 그 묶음 규칙으로 고른 권한이 경로 표의 변형과 같다(변형 없는 화면이 동적 틀에 잘못 걸리지 않는다)', async () => {
   const { needsOf } = await import('../../shared/lib/document-navigation.ts');
   for (const r of ROUTES.filter((x) => x.kind === 'page')) assert.deepEqual([...needsOf(sample(r.pattern), headersModule.navigationRules(r.group))], r.variants ?? [], `${r.group} ${r.pattern}`);
-});
-
-test('[ASVS v5.0.0-3.4.3] NFR-024 MAP-CSP ① 지도(openstreetmap)·카카오 공유(kakaocdn·sharer.kakao) 출처는 공연 상세 두 주소(한국어·로케일)의 CSP에만 든다(ADR-0461 결정 6·7)', () => {
-  // 실제로 나가는 정책 글을 화면마다 만들어 본다: 캐시 화면은 막는 틀과 보고 모드, 요청 화면은 nonce를 넣은 정책
-  const THIRD = ['https://www.openstreetmap.org', 'https://t1.kakaocdn.net', 'https://sharer.kakao.com'];
-  const opened = [];
-  for (const r of ROUTES.filter((x) => x.kind === 'page')) {
-    const path = sample(r.pattern);
-    const policies = r.group === 'cached' ? Object.values(cachedCsp(path)) : [pageHeaders(path, { nonce: newNonce() })['Content-Security-Policy']];
-    assert.ok(policies.length > 0, `${r.group} ${r.pattern}에 정책이 없다`);
-    const hits = THIRD.filter((o) => policies.some((p) => p.includes(o)));
-    if (hits.length) opened.push(`${r.group} ${r.pattern} ${hits.join(' ')}`);
-  }
-  assert.deepEqual(opened.sort(), [`cached /[locale]/events/[id] ${THIRD.join(' ')}`, `cached /events/[id] ${THIRD.join(' ')}`]);
-  // 지도는 frame-src에, 공유 SDK는 script-src에, 공유 창은 form-action에만 연다
-  const csp = cachedCsp('/en/events/e-1')[CSP_TEMPLATE_HEADER];
-  const directive = (name) => csp.split(';').map((s) => s.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
-  assert.ok(directive('frame-src').includes('https://www.openstreetmap.org'), csp);
-  assert.ok(directive('script-src').includes('https://t1.kakaocdn.net'), csp);
-  assert.ok(directive('form-action').includes('https://sharer.kakao.com'), csp);
-  for (const d of ['connect-src', 'img-src', 'default-src']) assert.equal(THIRD.some((o) => directive(d).includes(o)), false, d);
 });

@@ -259,23 +259,7 @@ export function ShopCatalog({
     <>
       <div className="row between items-start gap-2 md:items-end md:gap-4">
         <div className="col" style={{ gap: 4 }}>
-          {/* 안내는 제목 옆 아이콘에 올리거나 초점을 두면 보인다(소유자 결정 2026-12-14). 말풍선은 제목 줄을 기준으로 놓아 좁은 화면에서도 잘리지 않는다 */}
-          <div className="relative row items-center gap-1">
-            <h1 className="t-xl md:text-[32px] md:leading-[42px] md:tracking-[-0.01em]">굿즈 스토어</h1>
-            <button className="peer icon-btn icon-btn-sm" type="button" aria-label="굿즈 구매 안내" aria-describedby="goods-info">
-              <i className="ic ic-info" aria-hidden="true" />
-            </button>
-            <div
-              id="goods-info"
-              role="tooltip"
-              className="pointer-events-none invisible absolute top-full left-0 z-20 w-[min(380px,calc(100vw-32px))] translate-y-1 rounded-(--r-lg) bg-(--inverse) p-4 text-(--on-inverse) opacity-0 shadow-(--shadow-lg) transition-all duration-200 ease-enter peer-hover:visible peer-hover:translate-y-2 peer-hover:opacity-100 peer-focus:visible peer-focus:translate-y-2 peer-focus:opacity-100"
-            >
-              <p className="t-sm fw-b">티켓이 없어도 구매할 수 있습니다</p>
-              <p className="t-sm mt-1">
-                티켓이 있으면 현장 수령 때 티켓 소지자 전용 수령 시간대를 고를 수 있습니다. 티켓 보유자 전용 상품은 티켓이 있어야 구매할 수 있습니다.
-              </p>
-            </div>
-          </div>
+          <h1 className="t-xl md:text-[32px] md:leading-[42px] md:tracking-[-0.01em]">굿즈 스토어</h1>
           <p className="t-sm muted lg:text-base lg:leading-[22px]">공식 굿즈와 티켓 연동 부가 상품</p>
         </div>
         <Link className="icon-btn icon-btn-outline md:hidden" href={CART_HREF} aria-label={cartLabel}>
@@ -317,6 +301,14 @@ export function ShopCatalog({
             {c.label}
           </button>
         ))}
+      </div>
+
+      <div className="banner banner-info">
+        <i className="ic ic-info" aria-hidden="true" />
+        <div className="banner-body">
+          <span className="banner-title">티켓이 없어도 구매할 수 있습니다</span>
+          티켓이 있으면 현장 수령 때 티켓 소지자 전용 수령 시간대를 고를 수 있습니다. 티켓 보유자 전용 상품은 티켓이 있어야 구매할 수 있습니다.
+        </div>
       </div>
 
       <section className="col gap-3.5 pt-1 md:gap-4 md:pt-2 lg:pt-0" aria-labelledby="h-goods" aria-busy={phase === 'loading' || phase === 'appending'}>

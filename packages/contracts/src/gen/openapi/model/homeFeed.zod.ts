@@ -80,8 +80,7 @@ export const HomeFeed = zod.object({
   "places": zod.array(zod.object({
   "placeId": zod.string().optional(),
   "name": zod.string().optional(),
-  "initial": zod.string().optional().describe('원형 이니셜 글자(사진이 없을 때 보인다)'),
-  "imageUrl": zod.url().optional().describe('공연장 사진 파생본 묶음의 기준 주소(파생본 이름은 posterUrl과 같은 규칙, ADR-0199 결정 4). 없으면 화면이 이니셜을 보인다(소유자 결정 2026-12-14, ADR-0461)')
+  "initial": zod.string().optional().describe('원형 이니셜 글자(로고 이미지 없음)')
 })).optional().describe('공연장 줄(오픈 예정·판매 중 공연이 있는 공연장, 추천 적용 2026-10-14, ADR-0063. 실제 공연장 place, ADR-0093). 누르면 /v1/search?placeId='),
   "rankingsPath": zod.string().optional().describe('장르별 랭킹 파일 경로(/v1/home/rankings.json)'),
   "generatedAt": zod.iso.datetime({"offset":true}).optional()

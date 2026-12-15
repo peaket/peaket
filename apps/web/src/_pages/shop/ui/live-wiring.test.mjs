@@ -20,7 +20,7 @@ test('WEB-SHOP ① 첫 쪽은 서버가 listShopProducts로 읽고, 카탈로그
   assert.match(loader, /ensureServerApi\(\)/);
   assert.match(loader, /cacheTag\('shop'\)/);
   assert.match(page, /loadShopProducts/);
-  assert.match(page, /<ShopCatalogLive initial=\{loaded\.page\}/);
+  assert.match(page, /<ShopCatalog initial=\{loaded\.page\}/);
   // 실제 경로의 카탈로그·호출 모듈에는 목업 상수가 없다
   for (const [name, source] of [
     ['ShopCatalog', catalog],

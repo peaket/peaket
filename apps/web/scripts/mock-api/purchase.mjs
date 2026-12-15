@@ -38,11 +38,8 @@ const readRaw = (req) =>
     req.on('error', no);
   });
 
-/**
- * 첫 사용 표시와 일련번호를 입장 토큰마다 둔다.
- * priceOf·orderNameOf·autoSeats는 시연 목록(demo.mjs)만 넘긴다. autoSeats가 있으면 자동 배정 공연의 첫 홀드를 받아 그 함수가 고른 좌석을 잡는다
- */
-export function createPurchaseMock({ now, state, priceOf = () => 110_000, orderNameOf = () => '데모 공연', autoSeats }) {
+/** 첫 사용 표시와 일련번호를 입장 토큰마다 둔다 */
+export function createPurchaseMock({ now, state }) {
   /** token → { clientKey, seq } */
   const sessions = new Map();
   /** holdId → 홀드 응답(주문·다시 읽기) */
@@ -90,19 +87,13 @@ export function createPurchaseMock({ now, state, priceOf = () => 110_000, orderN
     return undefined;
   }
 
-  const seatOf = (id, eventId) => {
+  const seatOf = (id) => {
     const [sec, row, n] = id.split('-');
-    const tierId = sec === 'B' ? 'tier-r' : sec === 'D' || sec === 'F' ? 'tier-a' : 'tier-s';
-    return { seatId: id, label: `${sec}구역 ${row}열 ${n}번`, tierId, price: priceOf(eventId, tierId) };
+    return { seatId: id, label: `${sec}구역 ${row}열 ${n}번`, tierId: sec === 'B' ? 'tier-r' : sec === 'D' || sec === 'F' ? 'tier-a' : 'tier-s', price: 110_000 };
   };
 
   return {
     open,
-    /** 접수한 주문들(시연 목록이 내 티켓·주문 내역에 이어 붙인다) */
-    acceptedOrders: () =>
-      [...orders.values()]
-        .filter(({ order }) => accepted.has(order.orderId))
-        .map(({ order }) => ({ orderId: order.orderId, eventId: holdEvents.get(orderHolds.get(order.orderId)), at: accepted.get(order.orderId).at, seats: order.items })),
     /** 처리했으면 true */
     handle(req, p, url, io) {
       const readHold = /^\/v1\/holds\/([^/]+)$/.exec(p);
@@ -167,7 +158,7 @@ export function createPurchaseMock({ now, state, priceOf = () => 110_000, orderN
           const eventId = holdEvents.get(orderHolds.get(orderId));
           const back = `${url.searchParams.get('webOrigin') ?? process.env.PEAKET_WEB_ORIGIN ?? 'http://localhost:3000'}/booking/${encodeURIComponent(eventId)}/checkout/return?order=${encodeURIComponent(orderId)}&pg=SIMULATOR`;
           const held = holds.get(orderHolds.get(orderId));
-          const response = { attemptId: randomUUID(), pg: 'SIMULATOR', switched: false, holdExpiresAt: held?.expiresAt, allowedPayMethods: ['CARD'], checkout: { clientKey: 'sim_ck_mock', customerKey: 'mock-customer', orderId, orderName: orderNameOf(eventId), amount: entry.order.amount, successUrl: back, failUrl: back } };
+          const response = { attemptId: randomUUID(), pg: 'SIMULATOR', switched: false, holdExpiresAt: held?.expiresAt, allowedPayMethods: ['CARD'], checkout: { clientKey: 'sim_ck_mock', customerKey: 'mock-customer', orderId, orderName: '데모 공연', amount: entry.order.amount, successUrl: back, failUrl: back } };
           rows.push(response.attemptId);
           attempts.set(orderId, rows);
           attemptKeys.set(idemKey, { fp: raw.toString('utf8'), response });
@@ -273,7 +264,7 @@ export function createPurchaseMock({ now, state, priceOf = () => 110_000, orderN
         if (bad) return problem(401, bad, '요청 서명을 확인하지 못했습니다');
         if (leave) return send(204, undefined);
         const mode = state.hold;
-        if (body?.auto && (mode === 'auto-unsupported' || (mode === 'normal' && !autoSeats))) return problem(400, 'auto-assign-not-supported', '자동 배정을 아직 쓸 수 없습니다');
+        if (body?.auto && (mode === 'auto-unsupported' || mode === 'normal')) return problem(400, 'auto-assign-not-supported', '자동 배정을 아직 쓸 수 없습니다');
         if (body?.auto && mode === 'no-match') return problem(409, 'manual-selection-required', '희망 조건에 맞는 좌석이 없습니다');
         if (AUTH_FAILURES[mode]) return problem(401, AUTH_FAILURES[mode], '구매 세션을 확인하지 못했습니다');
         if (mode === 'race') return problem(409, 'seat-already-held', '이미 선택된 좌석입니다', {}, { suggestedSeats: ['A-5-5', 'A-5-6'] });
@@ -282,10 +273,10 @@ export function createPurchaseMock({ now, state, priceOf = () => 110_000, orderN
         if (mode === 'paused') return problem(423, 'sale-paused', '판매가 잠시 멈췄습니다');
         if (mode === 'ended') return problem(410, 'sale-ended', '판매가 끝났습니다');
         if (mode === 'down') return problem(503, 'seat-store-unavailable', '잠시 후 다시 시도해 주세요', { 'retry-after': '1' });
-        const seatIds = body?.auto ? (autoSeats?.(body.auto) ?? ['B-1-3', 'B-1-4']) : (body?.seatIds ?? []);
+        const seatIds = body?.auto ? ['B-1-3', 'B-1-4'] : (body?.seatIds ?? []);
         const recent = seatIds.filter((s) => (released.get(s) ?? 0) > now());
         if (recent.length > 0) return problem(409, 'seat-recently-released', '방금 놓은 좌석입니다', {}, { recentlyReleasedSeats: recent, reholdAvailableAt: new Date(Math.max(...recent.map((s) => released.get(s)))).toISOString() });
-        const seats = seatIds.map((id) => seatOf(id, hold[1]));
+        const seats = seatIds.map(seatOf);
         const created = { holdId: randomUUID(), seatIds, expiresAt: new Date(now() + HOLD_MS).toISOString(), extendable: true, fencingToken: 1, seats, totalAmount: seats.reduce((n, s) => n + s.price, 0), ...(body?.auto ? { assignResult: 'FIRST' } : {}) };
         holds.set(created.holdId, created);
         holdEvents.set(created.holdId, hold[1]);

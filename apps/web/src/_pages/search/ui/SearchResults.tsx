@@ -200,7 +200,7 @@ function Results({ v, query, heading, onPage }: { v: ResultView; query: SearchQu
             ) : null}
           </div>
         </div>
-        {v.related ? <MoreCards id="h-pop" title={v.related.title} cards={v.related.cards} meta={v.related.kind === 'UPCOMING_POPULAR' ? 'open' : 'period'} /> : null}
+        {v.related ? <SmallCards id="h-pop" title={v.related.title} cards={v.related.cards} meta={v.related.kind === 'UPCOMING_POPULAR' ? 'open' : 'period'} /> : null}
       </>
     );
   }
@@ -228,7 +228,7 @@ function Results({ v, query, heading, onPage }: { v: ResultView; query: SearchQu
             </Link>
           </p>
         ) : null}
-        <ul className={CARD_GRID}>
+        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 lg:grid-cols-4 lg:gap-x-5 lg:gap-y-7">
           {v.cards.map((c, i) => (
             <li key={c.id}>
               <ResultItem c={c} position={i + 1} />
@@ -237,16 +237,13 @@ function Results({ v, query, heading, onPage }: { v: ResultView; query: SearchQu
         </ul>
         {v.pages > 1 ? <Pager v={v} query={query} onPage={onPage} /> : null}
       </div>
-      {v.related ? <MoreCards id="h-rel" title={v.related.title} cards={v.related.cards} meta="period" /> : null}
+      {v.related ? <SmallCards id="h-rel" title={v.related.title} cards={v.related.cards} meta="period" /> : null}
     </>
   );
 }
 
-/** 공연 카드 묶음: 검색 결과와 아래 추천 줄이 같은 칸을 쓴다 */
-const CARD_GRID = 'grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 lg:grid-cols-4 lg:gap-x-5 lg:gap-y-7';
-
-/** CMP-072 ProductionCard(result): 휴대폰·태블릿은 왼쪽 작은 포스터 + 글, 데스크톱은 위 포스터 + 아래 글. position은 검색 결과에서 몇 째인지(품질 측정) */
-function ResultItem({ c, position, openMeta }: { c: ResultCard; position?: number; openMeta?: string | undefined }) {
+/** CMP-072 ProductionCard(result): 휴대폰·태블릿은 왼쪽 작은 포스터 + 글, 데스크톱은 위 포스터 + 아래 글 */
+function ResultItem({ c, position }: { c: ResultCard; position: number }) {
   const badge = STATUS_BADGE[c.status];
   return (
     <article className="h-full">
@@ -254,7 +251,7 @@ function ResultItem({ c, position, openMeta }: { c: ResultCard; position?: numbe
         className="card flex h-full gap-3.5 p-3 md:gap-4 md:p-3.5 lg:flex-col lg:gap-0 lg:overflow-hidden lg:p-0"
         href={c.href}
         style={{ color: 'inherit' }}
-        onClick={position === undefined ? undefined : () => searchQuality().resultClick(position)}
+        onClick={() => searchQuality().resultClick(position)}
       >
         <PicturePoster
           src={c.posterUrl}
@@ -268,7 +265,6 @@ function ResultItem({ c, position, openMeta }: { c: ResultCard; position?: numbe
         />
         <div className="col grow gap-1 pt-0.5 lg:gap-1.5 lg:px-3.5 lg:pt-3.5 lg:pb-4">
           <h3 className="t-md fw-b">{c.title}</h3>
-          {openMeta ? <p className="t-sm fw-b">{openMeta}</p> : null}
           {c.period ? <p className="t-sm muted">{c.period}</p> : null}
           {c.venue ? <p className="t-sm muted">{c.venue}</p> : null}
           <div className="row mt-1">
@@ -280,19 +276,31 @@ function ResultItem({ c, position, openMeta }: { c: ResultCard; position?: numbe
   );
 }
 
-/** ⑧ 추천 줄(오픈 예정 인기 공연 · '{아티스트}의 다른 공연'): 검색 결과와 같은 크기와 모양의 카드(소유자 결정 2026-12-14) */
-function MoreCards({ id, title, cards, meta }: { id: string; title: string; cards: ResultCard[]; meta: 'open' | 'period' }) {
+/** ⑧ 작은 카드 줄(오픈 예정 인기 공연 · '{아티스트}의 다른 공연'): 휴대폰 가로 스크롤, 태블릿 이상 세 칸 */
+function SmallCards({ id, title, cards, meta }: { id: string; title: string; cards: ResultCard[]; meta: 'open' | 'period' }) {
   return (
-    <section className="col gap-3 pt-2 md:gap-4" aria-labelledby={id}>
+    <section className="col gap-3 pt-2" aria-labelledby={id}>
       <h2 className="t-md fw-b md:text-xl md:leading-[27px]" id={id}>
         {title}
       </h2>
-      <ul className={CARD_GRID}>
-        {cards.map((c) => (
-          <li key={c.id}>
-            <ResultItem c={c} openMeta={meta === 'open' ? c.openMeta : undefined} />
-          </li>
-        ))}
+      <ul className="relative -mx-4 row items-stretch gap-3 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-3 md:gap-4 md:overflow-visible md:px-0">
+        {cards.map((c) => {
+          const badge = STATUS_BADGE[c.status];
+          return (
+            <li key={c.id} className="w-64 flex-none md:w-auto">
+              <Link className="card row h-full" href={c.href} style={{ gap: 12, padding: 12, color: 'inherit' }}>
+                <PicturePoster src={c.posterUrl} alt={c.posterAlt} width={300} height={400} sizes="56px" fallbackLabel={c.title} style={{ width: 56, flex: 'none', borderRadius: 'var(--r-sm)' }} />
+                <div className="col grow" style={{ gap: 4, minWidth: 0 }}>
+                  <h3 className="t-sm fw-b ellipsis">{c.title}</h3>
+                  <p className="t-xs muted">{meta === 'open' ? c.openMeta : [c.period, c.venue].filter(Boolean).join(' · ')}</p>
+                  <div className="row">
+                    <span className={badge.cls}>{badge.text}</span>
+                  </div>
+                </div>
+              </Link>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

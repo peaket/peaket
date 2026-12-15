@@ -73,12 +73,9 @@ export function ReviewModerationActions({ reviewId, onDone }: { reviewId: string
       {action !== 'RELEASE' ? (
         <label className="col" style={{ gap: 4 }}>
           <span className="t-xs muted">위반 유형</span>
-          <div className="input-group">
-            <select value={violation} onChange={(e) => setViolation(e.currentTarget.value as ReportReason)}>
-              {REPORT_REASONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-            </select>
-            <i className="ic ic-chevron-down" aria-hidden="true" />
-          </div>
+          <select className="input" value={violation} onChange={(e) => setViolation(e.currentTarget.value as ReportReason)}>
+            {REPORT_REASONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+          </select>
         </label>
       ) : null}
       {action === 'TEMP_BLOCK' ? (

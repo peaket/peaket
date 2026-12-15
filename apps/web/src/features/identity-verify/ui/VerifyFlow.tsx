@@ -9,7 +9,6 @@
 //   버튼이 진짜 기관 창을 연다(../flow.ts). 부스 대조는 그 경로(BUILD_ORDER GAT-190 쪽)가 붙기 전까지 시험 창이다.
 import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ModalLayer } from '@peaket/ds/modal-layer';
 import { WebShellModal, webModalButtonClass } from '@peaket/ds/WebShell';
 import { refreshFanSession } from '@/entities/me';
 import { sleep } from '@/shared/lib/sleep';
@@ -305,75 +304,67 @@ export function VerifyPopupWindow({ demo }: { demo?: { purpose: VerifyPurpose; o
     if (demo) firstRef.current?.focus();
   }, [demo]);
   return (
-    <ModalLayer>
-      {/* 창 뒤의 바탕 막 */}
-      <div
-        className="scrim fixed inset-0"
-        aria-hidden="true"
-        onClick={demo ? () => demo.onPick('closed') : undefined}
-      />
-      <div
-        className="card-raised col fixed inset-x-3 top-[72px] h-[600px] z-[101] max-h-[calc(100dvh-88px)] overflow-hidden md:inset-x-auto md:left-1/2 md:top-24 md:h-[640px] md:w-[480px] md:-translate-x-1/2 lg:top-[150px] lg:h-[600px]"
-        style={{ boxShadow: 'var(--shadow-lg),0 0 0 1px var(--border)' }}
-        aria-hidden={demo ? undefined : true}
-        role={demo ? 'group' : undefined}
-        aria-labelledby={demo ? labelId : undefined}
-        onKeyDown={
-          demo
-            ? (e) => {
-                if (e.key === 'Escape') demo.onPick('closed');
-              }
-            : undefined
-        }
-      >
-        <div className="row" style={{ gap: 8, height: 40, padding: '0 12px', background: 'var(--fill-weak)', borderBottom: '1px solid var(--border)', flex: 'none' }}>
-          <i className="ic ic-lock ic-14 muted" aria-hidden="true" />
-          {/* 기관 주소 자리(합성 값). 실제 기관은 PoC에서 고른다 */}
-          <span className="t-xs muted ellipsis grow">mock-idv.example/verify</span>
-          {demo ? (
-            <button className="icon-btn" type="button" aria-label="본인확인 창 닫기" onClick={() => demo.onPick('closed')} style={{ width: 32, height: 32, marginRight: -8 }}>
-              <i className="ic ic-close ic-16 muted" aria-hidden="true" />
-            </button>
-          ) : (
+    <div
+      className="card-raised col fixed inset-x-3 top-[72px] z-50 h-[600px] max-h-[calc(100dvh-88px)] overflow-hidden md:inset-x-auto md:left-1/2 md:top-24 md:h-[640px] md:w-[480px] md:-translate-x-1/2 lg:top-[150px] lg:h-[600px]"
+      style={{ boxShadow: 'var(--shadow-lg),0 0 0 1px var(--border)' }}
+      aria-hidden={demo ? undefined : true}
+      role={demo ? 'group' : undefined}
+      aria-labelledby={demo ? labelId : undefined}
+      onKeyDown={
+        demo
+          ? (e) => {
+              if (e.key === 'Escape') demo.onPick('closed');
+            }
+          : undefined
+      }
+    >
+      <div className="row" style={{ gap: 8, height: 40, padding: '0 12px', background: 'var(--fill-weak)', borderBottom: '1px solid var(--border)', flex: 'none' }}>
+        <i className="ic ic-lock ic-14 muted" aria-hidden="true" />
+        {/* 기관 주소 자리(합성 값). 실제 기관은 PoC에서 고른다 */}
+        <span className="t-xs muted ellipsis grow">mock-idv.example/verify</span>
+        {demo ? (
+          <button className="icon-btn" type="button" aria-label="본인확인 창 닫기" onClick={() => demo.onPick('closed')} style={{ width: 32, height: 32, marginRight: -8 }}>
             <i className="ic ic-close ic-16 muted" aria-hidden="true" />
-          )}
-        </div>
-        <div className="row" style={{ height: 40, padding: '0 14px', borderBottom: '1px solid var(--border)', flex: 'none' }}>
-          <strong className="t-sm fw-b" id={labelId}>
-            휴대폰 본인확인
-          </strong>
-          <span className="t-xs muted" style={{ marginLeft: 'auto' }}>
-            새 창
-          </span>
-        </div>
-        <div
-          className="col center m-3.5 min-h-0 overflow-auto md:m-4"
-          style={{ flex: 1, justifyContent: 'safe center', gap: 10, padding: 16, border: '2px dashed var(--border)', borderRadius: 'var(--r-lg)', textAlign: 'center' }}
-        >
-          <i className="ic ic-phone ic-32 muted" aria-hidden="true" />
-          <p className="t-md fw-b muted">본인확인기관 화면(기관이 그림)</p>
-          <p className="t-xs muted">피켓은 이 창의 내용을 그리지 않습니다</p>
-          {demo ? (
-            <div className="col" style={{ gap: 8, marginTop: 8, width: '100%', maxWidth: 280 }}>
-              <p className="t-xs fw-b">시험용 결과 고르기</p>
-              <div className="row wrap center" style={{ gap: 6 }}>
-                {demoOutcomes(demo.purpose).map((o, i) => (
-                  <button
-                    key={o.value}
-                    ref={i === 0 ? firstRef : undefined}
-                    className={o.value === 'success' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-                    type="button"
-                    onClick={() => demo.onPick(o.value)}
-                  >
-                    {o.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </div>
+          </button>
+        ) : (
+          <i className="ic ic-close ic-16 muted" aria-hidden="true" />
+        )}
       </div>
-    </ModalLayer>
+      <div className="row" style={{ height: 40, padding: '0 14px', borderBottom: '1px solid var(--border)', flex: 'none' }}>
+        <strong className="t-sm fw-b" id={labelId}>
+          휴대폰 본인확인
+        </strong>
+        <span className="t-xs muted" style={{ marginLeft: 'auto' }}>
+          새 창
+        </span>
+      </div>
+      <div
+        className="col center m-3.5 min-h-0 overflow-auto md:m-4"
+        style={{ flex: 1, justifyContent: 'safe center', gap: 10, padding: 16, border: '2px dashed var(--border)', borderRadius: 'var(--r-lg)', textAlign: 'center' }}
+      >
+        <i className="ic ic-phone ic-32 muted" aria-hidden="true" />
+        <p className="t-md fw-b muted">본인확인기관 화면(기관이 그림)</p>
+        <p className="t-xs muted">피켓은 이 창의 내용을 그리지 않습니다</p>
+        {demo ? (
+          <div className="col" style={{ gap: 8, marginTop: 8, width: '100%', maxWidth: 280 }}>
+            <p className="t-xs fw-b">시험용 결과 고르기</p>
+            <div className="row wrap center" style={{ gap: 6 }}>
+              {demoOutcomes(demo.purpose).map((o, i) => (
+                <button
+                  key={o.value}
+                  ref={i === 0 ? firstRef : undefined}
+                  className={o.value === 'success' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                  type="button"
+                  onClick={() => demo.onPick(o.value)}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
   );
 }
 

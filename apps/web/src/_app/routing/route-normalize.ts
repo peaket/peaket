@@ -81,12 +81,6 @@ export function isCanonicalSegment(kind: SegmentKind, value: string): boolean {
 
 /** 경로(와 쿼리)를 정본 꼴과 견준다: 그대로면 ok, 대소문자·퍼센트 감싸기만 다르면 정본 주소로 308(쿼리 보존), 꼴 밖이면 404. 표 밖의 경로는 ok */
 export function normalizeRoute(pathname: string, search = ''): RouteDecision {
-  // 로케일 접두 화면(`/en/shop/{id}` 등)은 접두를 뗀 경로를 같은 표로 보고 접두를 되붙인다. 공연 상세는 위 표에 로케일 줄이 따로 있다
-  const prefixed = /^\/(en|ja|zh)(\/(?!events\/[^/]*$).+)$/.exec(pathname);
-  if (prefixed) {
-    const inner = normalizeRoute(prefixed[2]!, search);
-    return inner.kind === 'redirect' ? { kind: 'redirect', location: `/${prefixed[1]}${inner.location}` } : inner;
-  }
   for (const route of ROUTES) {
     const m = route.re.exec(pathname);
     if (!m) continue;

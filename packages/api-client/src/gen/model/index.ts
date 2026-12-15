@@ -462,7 +462,6 @@ export * from './eventPublicSummary';
 export * from './eventPublicSummaryArtistsItem';
 export * from './eventPublicSummaryBadgesItem';
 export * from './eventPublicSummaryDetailImagesItem';
-export * from './eventPublicSummaryPlaceLocation';
 export * from './eventPublicSummaryPriceTiersItem';
 export * from './eventPublicSummaryQueueOrder';
 export * from './eventPublicSummaryRoundsItem';

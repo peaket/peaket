@@ -1,6 +1,6 @@
 // security-headers.mjs의 타입(앱의 TypeScript 코드가 가져다 쓴다, BUILD_ORDER HOT-290)
 export type CspBundle = 'A' | 'A′' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
-export type CspVariant = 'humanCheck' | 'identityForm' | 'kakaoShare' | 'map' | 'partner' | 'socialLogin';
+export type CspVariant = 'humanCheck' | 'identityForm' | 'partner' | 'socialLogin';
 export interface ProdOrigins {
   api: string;
   queue: string;
