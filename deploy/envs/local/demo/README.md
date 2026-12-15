@@ -7,10 +7,10 @@ BAT-086 재현 스크립트(S1~S9)가 도는 **무대**의 값 파일이다. 규
 저장소 뿌리에서:
 
 ```bash
-node tools/local/cluster.mjs demo          # 이미지 13개 빌드·적재 → 인프라 → 마이그레이션 → 차트 → 게이트웨이
+node tools/local/cluster.mjs demo          # 이미지 빌드·적재 → 인프라(moto S3·버킷 포함) → 마이그레이션 → 차트 14개 → 모의 검사기 → 게이트웨이
 node tools/local/cluster.mjs demo-seed --apply
 node tools/local/cluster.mjs demo-status
-node tools/local/cluster.mjs demo-down     # 데모 네임스페이스만 지운다(클러스터는 남긴다)
+node tools/local/cluster.mjs demo-down     # 데모 네임스페이스 여섯과 peaket-local만 지운다(클러스터는 남긴다)
 ```
 
 Docker·kind를 쓰므로 다른 갈래와 차례를 나눈다.
@@ -38,6 +38,7 @@ bash D:/ticketpass-locks/lock.sh drop docker lane4-BAT-087
 | 첫 관리자·promoter | 초대·승인 | 부트스트랩 예외 | 공개 API가 없다. **감사 기록이 남지 않는다(한계)** |
 | 시드 | 운영 데이터 | `deploy/envs/demo/seed/base.yaml` | 가상 이름·`example.test` 이메일만 쓴다 |
 | identity Outbox 릴레이 | 복제 2, 릴레이·정비·서비스 역할 주소를 따로 받는 Secret | 복제 1, `demo-identity`의 `identity_app` 주소 하나로 Outbox·정비·서비스 역할을 함께 쓴다 | 로그인 수단 변경·병합·탈퇴 사건이 Kafka를 거쳐 core 알림에 닿아야 한다(F-06-1, ADR-0421 결정 4). 데모는 표 소유자가 앱 사용자다 |
+| 이미지 처리 | 실제 image-worker·S3·CDN·GuardDuty·IRSA | core-svc 이미지를 재사용한 `image-worker`(다른 진입점)·moto S3(`peaket-local/aws:5000`)·모의 악성 코드 검사기(100ms watch) | 로컬 데모 업로드가 201 `READY`까지 가게 한다(LCH-150 T1). 실제 S3·CDN·IRSA와 공개 `/review/*` 표시 경로는 T2/T4 몫이다 |
 
 ### 데모 전용 예외(BAT-087 고침, 2026-11-20)
 
@@ -87,5 +88,5 @@ bash D:/ticketpass-locks/lock.sh drop docker lane4-BAT-087
 - **로컬 전용 이미지**: GHCR 게시·서명·승격·익명 끌어오기가 없다. 임시 클라우드 데모는 첫 출시 뒤 승격 묶음이 처음 켠다.
 - **모의 기관·데모 인증**: 실제 OIDC·본인확인·패스키 검증 경로를 그대로 재현하지 않는다. 화면 로그인(SCR-004·005)은 OPS-290·뒤 묶음 몫이다.
 - **관측·추적**: 로컬 데모에는 OTel 수집기가 없다. 게이트웨이 추적은 꺼 두고, 서비스 지표는 각 파드의 관리 포트로만 본다.
-- **이미지 처리**: `image-worker`가 아직 없어 core-svc의 이미지 올리기 경로만 503이다. 나머지 core 경로는 뜬다.
+- **이미지 처리**: 로컬 moto S3와 모의 악성 코드 검사기, core-svc 이미지를 재사용한 `image-worker`로 후기 사진 업로드 API가 201 `READY`까지 돈다. `image-worker`는 로컬 경합을 줄이려고 검사 태그를 5초까지 기다리고(`PEAKET_IMAGE_SCAN_WAIT_MS=5000`), 실제 S3·CDN·GuardDuty·IRSA와 공개 `/review/*` 표시 경로 확인은 T2/T4 몫이다.
 - **수치 금지**: 이 무대의 콜드 스타트·시드 시간은 준비 시간이지 성능 수치가 아니다.

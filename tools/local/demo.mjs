@@ -10,7 +10,7 @@ import { cpus, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEMO_IMAGES } from './demo-images.mjs';
-import { DEMO_WORKLOADS } from './demo-objects.mjs';
+import { DEMO_WORKLOADS, demoExpectedWorkloads } from './demo-objects.mjs';
 import { DEFAULT_ROOT } from './tools.mjs';
 import { SCENARIOS, SCENARIO_ORDER, validateScenarios, publicPlan } from './demo/scenarios.mjs';
 import { measurementText, writeMeasurement } from './demo/measure.mjs';
@@ -562,7 +562,7 @@ async function main() {
         if (!o.json) console.error(r.problems.join('\n'));
         return 1;
       }
-      if (!o.json) console.log(`데모 워크로드가 준비됐다(${DEMO_WORKLOADS.length + 2}개)`);
+      if (!o.json) console.log(`데모 워크로드가 준비됐다(${demoExpectedWorkloads().length}개)`);
       return 0;
     }
     if (o.cmd === 'down') {

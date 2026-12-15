@@ -17,6 +17,31 @@ export const DEMO_OVERLAY_DIR = 'deploy/envs/local/demo';
 export const DEMO_SECRETS_DIR = '.cache/peaket-tools/demo-secrets';
 /** 데모 네임스페이스 여섯(deploy/gateways의 ReferenceGrant와 같은 이름) */
 export const DEMO_NAMESPACES = Object.freeze(['queue', 'purchase', 'ticket', 'trust', 'core', 'web']);
+/** 공용 AWS 흉내 서버(moto S3)가 사는 네임스페이스. 데모가 만들고 demo-down이 함께 지운다 */
+export const DEMO_LOCAL_NAMESPACE = 'peaket-local';
+export const DEMO_IMAGE_BUCKET = 'peaket-image';
+export const DEMO_IMAGE_S3_ENDPOINT = 'http://aws.peaket-local.svc.cluster.local:5000';
+export const DEMO_IMAGE_S3_REGION = 'ap-northeast-2';
+/** demo가 적용하는 moto S3 원본(deploy/local/aws.yaml)과 그 Service·Deployment */
+export const DEMO_MOTO = Object.freeze({
+  manifest: 'deploy/local/aws.yaml',
+  namespace: DEMO_LOCAL_NAMESPACE,
+  deployment: 'aws',
+  service: 'aws',
+  port: 5000,
+  image: 'motoserver/moto:5.2.5',
+});
+/** 로컬 모의 악성 코드 검사기(LCH-150 T1). core-svc 이미지의 node로 ConfigMap 스크립트를 돌린다 */
+export const DEMO_MOCK_SCANNER = Object.freeze({
+  name: 'mock-malware-scanner',
+  configMap: 'mock-malware-scanner-script',
+  namespace: 'core',
+  file: 'mock-malware-scanner.mjs',
+  mountPath: '/scripts',
+  intervalMs: 100,
+});
+/** demo-down이 지우는 네임스페이스: 데모 여섯 + moto의 peaket-local */
+export const DEMO_CLEANUP_NAMESPACES = Object.freeze([...DEMO_NAMESPACES, DEMO_LOCAL_NAMESPACE]);
 /** 이 PC 포트의 시작 값과 워크로드별 포트(deploy/gateways 리스너 이름 차례와 같다) */
 export const DEMO_GATEWAY_BASE_PORT = 18441;
 /** 다른 kind 클러스터가 기본 포트를 쓰고 있으면 PEAKET_DEMO_GATEWAY_BASE_PORT(또는 PEAKET_GATEWAY_BASE_PORT)로 옮긴다 */
@@ -112,6 +137,8 @@ export const DEMO_IMAGES = Object.freeze({
   'console-host': 'peaket/console-host:demo',
   scanner: 'peaket/scanner:demo',
   'queue-room': 'peaket/queue-room:demo',
+  // LCH-150 T1: image-worker는 core-svc 이미지의 다른 진입점이라 새로 굽지 않고 같은 이미지를 쓴다
+  'image-worker': 'peaket/core-svc:demo',
 });
 
 /**
@@ -122,6 +149,8 @@ export const DEMO_WORKLOADS = Object.freeze([
   { name: 'identity-svc', namespace: 'core', port: 8080, extraPorts: [{ name: 'grpc', port: 50051 }], replicas: 1 },
   // core gRPC는 identity가 병합 확인·흡수 계정 통지(MergeNoticeService)에 부른다(ADR-0421 결정 4). 차트 값(deploy/workloads/core-svc)이 같은 포트를 연다
   { name: 'core-svc', namespace: 'core', port: 8080, extraPorts: [{ name: 'grpc', port: 50051 }], replicas: 1 },
+  // LCH-150 T1: 이미지 처리기(core-svc 이미지의 다른 진입점). 업무 gRPC 50051 하나만 연다
+  { name: 'image-worker', namespace: 'core', port: 50051, replicas: 1, reused: true },
   { name: 'ops-svc', namespace: 'core', port: 8080, replicas: 1, reused: true },
   { name: 'ticket-svc', namespace: 'ticket', port: 8080, extraPorts: [{ name: 'grpc', port: 50051 }], replicas: 1 },
   { name: 'trust-svc', namespace: 'trust', port: 8080, extraPorts: [{ name: 'grpc', port: 50051 }], replicas: 1 },
@@ -152,6 +181,11 @@ export const DEMO_DB_USERS = Object.freeze({
 /** 데모 네임스페이스 객체 */
 export function demoNamespaces() {
   return DEMO_NAMESPACES.map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name, labels: { 'app.kubernetes.io/part-of': 'peaket-demo' } } }));
+}
+
+/** moto S3가 사는 peaket-local 네임스페이스 객체 */
+export function demoLocalNamespace() {
+  return { apiVersion: 'v1', kind: 'Namespace', metadata: { name: DEMO_LOCAL_NAMESPACE, labels: { 'app.kubernetes.io/part-of': 'peaket-demo' } } };
 }
 
 const labels = (name) => ({ 'app.kubernetes.io/name': name, 'app.kubernetes.io/part-of': 'peaket-demo' });
@@ -620,6 +654,84 @@ export function demoAppObjects() {
   ];
 }
 
+/**
+ * 로컬 모의 악성 코드 검사기(LCH-150 T1, F-10-2 E5). 스크립트는 ConfigMap으로 마운트하고 core-svc 데모 이미지의 node로 돌린다.
+ * DB·Kafka·Redis Secret과 서비스 계정 토큰을 받지 않는다. moto S3의 새 객체에 검사 태그를 붙인다.
+ * @param {string} script tools/local/mock-malware-scanner.mjs 원문
+ */
+export function demoMockScannerObjects(script) {
+  if (typeof script !== 'string' || script.trim() === '') throw new TypeError('모의 스캐너 스크립트가 비었다');
+  const name = DEMO_MOCK_SCANNER.name;
+  const l = labels(name);
+  const configMapName = DEMO_MOCK_SCANNER.configMap;
+  const scriptPath = `${DEMO_MOCK_SCANNER.mountPath}/${DEMO_MOCK_SCANNER.file}`;
+  return [
+    {
+      apiVersion: 'v1',
+      kind: 'ConfigMap',
+      metadata: { name: configMapName, namespace: DEMO_MOCK_SCANNER.namespace, labels: labels(configMapName) },
+      data: { [DEMO_MOCK_SCANNER.file]: script },
+    },
+    {
+      apiVersion: 'apps/v1',
+      kind: 'Deployment',
+      metadata: { name, namespace: DEMO_MOCK_SCANNER.namespace, labels: l },
+      spec: {
+        replicas: 1,
+        selector: { matchLabels: l },
+        template: {
+          metadata: { labels: l },
+          spec: {
+            automountServiceAccountToken: false,
+            securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
+            containers: [
+              {
+                name: 'scanner',
+                image: DEMO_IMAGES['core-svc'],
+                imagePullPolicy: 'Never',
+                command: [
+                  'node',
+                  scriptPath,
+                  '--endpoint',
+                  DEMO_IMAGE_S3_ENDPOINT,
+                  '--bucket',
+                  DEMO_IMAGE_BUCKET,
+                  '--watch',
+                  '--interval-ms',
+                  String(DEMO_MOCK_SCANNER.intervalMs),
+                ],
+                resources: { requests: { cpu: '20m', memory: '32Mi' }, limits: { memory: '128Mi' } },
+                securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: ['ALL'] }, seccompProfile: { type: 'RuntimeDefault' } },
+                volumeMounts: [{ name: 'scanner-script', mountPath: DEMO_MOCK_SCANNER.mountPath, readOnly: true }],
+              },
+            ],
+            volumes: [{ name: 'scanner-script', configMap: { name: configMapName } }],
+          },
+        },
+      },
+    },
+  ];
+}
+
+/**
+ * moto S3에 이미지 버킷을 멱등하게 만든다(NoSuchBucket이면 PUT, 이미 있음 409는 성공).
+ * 호스트에서 ClusterIP에 닿지 않으므로 moto 파드 안의 python으로 로컬 moto에 PUT한다.
+ * @param {string} bucket
+ */
+export function demoS3BucketEnsureArgs(bucket = DEMO_IMAGE_BUCKET) {
+  if (typeof bucket !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new RangeError(`버킷 이름이 틀렸다: ${bucket}`);
+  const script = [
+    'import urllib.request, urllib.error',
+    `req = urllib.request.Request("http://127.0.0.1:5000/${bucket}", method="PUT")`,
+    'try:',
+    '    urllib.request.urlopen(req, timeout=5).read()',
+    'except urllib.error.HTTPError as e:',
+    '    if e.code != 409:',
+    '        raise',
+  ].join('\n');
+  return ['-n', DEMO_LOCAL_NAMESPACE, 'exec', 'deploy/aws', '--', 'python', '-c', script];
+}
+
 /** identity gRPC를 이 PC 19051로 잇는 NodePort Service(파드 50051) */
 export function demoGrpcNodePortService() {
   return {
@@ -839,9 +951,10 @@ export function demoHosts() {
 export function demoExpectedWorkloads() {
   return [
     ...DEMO_WORKLOADS.map(({ name, namespace, replicas }) => ({ name, namespace, expected: replicas })),
-    // 차트 밖에서 raw 객체로 띄우는 둘(모의 기관·좌석맵 작업자)
+    // 차트 밖에서 raw 객체로 띄우는 셋(모의 기관·좌석맵 작업자·모의 악성 코드 검사기)
     { name: 'mock-idv', namespace: 'core', expected: 1 },
     { name: 'core-seatmap-worker', namespace: 'core', expected: 1 },
+    { name: DEMO_MOCK_SCANNER.name, namespace: DEMO_MOCK_SCANNER.namespace, expected: 1 },
   ];
 }
 

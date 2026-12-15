@@ -45,7 +45,7 @@ import { DEFAULT_ROOT, ensureTool, httpsDownload } from './tools.mjs';
 import { admissionJwks, admissionJwksConfigMap, admissionKeySet, ADMISSION_JWKS_CONFIGMAP, assertRatelimitBackend, echoObjects, GATEWAY_BASE_PORT, GATEWAY_CONTROLLER_IMAGE, GATEWAY_ECHO, GATEWAY_ECHO_IMAGE, GATEWAY_NAMES, GATEWAY_NAMESPACE, GATEWAY_NODE_PORTS, GATEWAY_PROXY_IMAGE, GATEWAY_RATELIMIT, gatewayCertArgs, gatewayContract, gatewayHostPorts, gatewayInstall, gatewayNodePortService, gatewayPortMappings, gatewaysAdmissionMode, gatewaySecrets, hostsOf, listenerCertificates, localGatewayObjects, RATELIMIT_REDIS, RATELIMIT_REDIS_IMAGE, ratelimitRedisObjects, ratelimitRedisSecret, ratelimitRedisTlsNames, readGatewayObjects } from './gateway-objects.mjs';
 import { MESH_NETPOL_POLICIES, MESH_NETPOL_SOURCE, meshNetpolContract, meshNetpolLayout, meshNetpolRolloutTargets, meshNetpolStandIns } from './mesh-netpol-objects.mjs';
 import { TELEMETRY, telemetryBuildArgs, telemetryHelmArgs, telemetryOverlay } from './telemetry-objects.mjs';
-import { DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPortEnvOverrides, demoPostgresObjects, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
+import { DEMO_CLEANUP_NAMESPACES, DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoLocalNamespace, demoMockScannerObjects, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPortEnvOverrides, demoPostgresObjects, demoS3BucketEnsureArgs, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
 import { DEMO_IMAGES as DEMO_NEW_IMAGES, DEMO_TOOL_IMAGES, buildImage as buildDemoImage } from './demo-images.mjs';
 import { DEMO_CONTRACT_FILE, prepareDemoSecrets } from './demo-auth.mjs';
 import { applySeed, checkSeed } from './demo-seed.mjs';
@@ -1676,14 +1676,21 @@ export async function demo(argv = []) {
   step('이미지 미리 싣기(kind 노드)');
   await preloadLocalImages([...DEMO_NEW_IMAGES.map((i) => i.image), ...DEMO_TOOL_IMAGES.map((i) => i.image), ...Object.values(DEMO_WORKLOAD_IMAGES), ...V1_PRELOAD_IMAGES]);
 
-  step('네임스페이스 여섯과 Secret');
-  await applyList(demoNamespaces());
+  step('네임스페이스 여섯과 peaket-local, Secret');
+  await applyList([...demoNamespaces(), demoLocalNamespace()]);
   const { secrets, bootstrap } = prepareDemoSecrets();
   for (const o of demoSecrets({ keys: secrets, bootstrap })) await createSecret(o);
 
-  step('PostgreSQL 하나(논리 DB 넷)·Valkey 하나·모의 기관·좌석맵 작업자');
-  await applyList([...demoPostgresObjects(), ...demoValkeyObjects(), ...demoAppObjects(), demoGrpcNodePortService()]);
-  for (const [ns, d] of [['purchase', 'demo-postgres'], ['purchase', 'demo-valkey'], ['core', 'mock-idv'], ['core', 'core-seatmap-worker']]) {
+  // LCH-150 T1: 로컬 S3 대역(moto)과 이미지 버킷. image-worker·core-svc가 같은 버킷을 본다
+  step('로컬 S3(moto)·peaket-image 버킷');
+  await kubectl(['apply', '-f', join(REPO, 'deploy', 'local', 'aws.yaml')]);
+  await kubectl(['-n', 'peaket-local', 'rollout', 'status', 'deploy/aws', '--timeout=300s']);
+  await kubectl(demoS3BucketEnsureArgs());
+
+  step('PostgreSQL 하나(논리 DB 넷)·Valkey 하나·모의 기관·좌석맵 작업자·모의 악성 코드 검사기');
+  const scannerScript = readFileSync(join(REPO, 'tools', 'local', 'mock-malware-scanner.mjs'), 'utf8');
+  await applyList([...demoPostgresObjects(), ...demoValkeyObjects(), ...demoAppObjects(), demoGrpcNodePortService(), ...demoMockScannerObjects(scannerScript)]);
+  for (const [ns, d] of [['purchase', 'demo-postgres'], ['purchase', 'demo-valkey'], ['core', 'mock-idv'], ['core', 'core-seatmap-worker'], ['core', 'mock-malware-scanner']]) {
     await kubectl(['-n', ns, 'rollout', 'restart', `deploy/${d}`]);
     await kubectl(['-n', ns, 'rollout', 'status', `deploy/${d}`, '--timeout=300s']);
   }
@@ -1803,11 +1810,11 @@ export async function demoStatus(argv = []) {
   process.exit(missing.length === 0 ? 0 : 1);
 }
 
-/** 데모 네임스페이스만 지운다(클러스터·다른 갈래는 그대로). 두 번 불러도 exit 0 */
+/** 데모 네임스페이스(데모 여섯 + moto의 peaket-local)만 지운다(클러스터·다른 갈래는 그대로). 두 번 불러도 exit 0 */
 export async function demoDown() {
-  step(`데모 네임스페이스 ${DEMO_NAMESPACES.length}개 삭제(클러스터 ${CLUSTER}는 남긴다)`);
-  for (const ns of DEMO_NAMESPACES) await kubectl(['delete', 'namespace', ns, '--ignore-not-found', '--wait=true', '--timeout=300s']);
-  console.log(`데모 무대를 내렸다(네임스페이스 ${DEMO_NAMESPACES.join(', ')}). 클러스터 ${CLUSTER}는 그대로다`);
+  step(`데모 네임스페이스 ${DEMO_CLEANUP_NAMESPACES.length}개 삭제(클러스터 ${CLUSTER}는 남긴다)`);
+  for (const ns of DEMO_CLEANUP_NAMESPACES) await kubectl(['delete', 'namespace', ns, '--ignore-not-found', '--wait=true', '--timeout=300s']);
+  console.log(`데모 무대를 내렸다(네임스페이스 ${DEMO_CLEANUP_NAMESPACES.join(', ')}). 클러스터 ${CLUSTER}는 그대로다`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -128,7 +128,8 @@ node --test "tools/local/*.test.mjs"
 | `e2e/aws-emulator.e2e.mjs` | AWS 흉내 서버가 우리가 쓰는 기능을 흉내 내는지 봅니다 |
 | `e2e/relay-takeover.e2e.mjs` | V-T28 ①의 kind 부분: 쓰기를 흘리며 Outbox 릴레이 리더를 SIGSTOP으로 멈추고 이어받기·빠짐·순서를 봅니다 |
 | `demo-images.mjs` | BAT-087 데모 이미지 10개의 계획·정적 점검(`--check`)·빌드(`--build`). 기존 `bundle`·`ops-svc`·`pg-simulator`는 재사용합니다 |
-| `demo-objects.mjs` | 데모 무대의 순수 객체·값: 워크로드 표, 네임스페이스, PostgreSQL·Valkey·Kafka 토픽, Secret, 모의 기관, 실제 백엔드를 보는 게이트웨이 객체(출처 포트·bundle 네임스페이스) |
+| `demo-objects.mjs` | 데모 무대의 순수 객체·값: 워크로드 표, 네임스페이스, PostgreSQL·Valkey·Kafka 토픽, Secret, 모의 기관, 로컬 S3(moto)·버킷·모의 악성 코드 검사기, 실제 백엔드를 보는 게이트웨이 객체(출처 포트·bundle 네임스페이스) |
+| `mock-malware-scanner.mjs` | F-10-2 모의 악성 코드 검사기(moto S3 객체에 `GuardDutyMalwareScanStatus` 태그). `--once`·`--watch --interval-ms <ms>`. 데모는 ConfigMap으로 core의 `mock-malware-scanner` 파드에 마운트한다 |
 | `demo-auth.mjs` | 데모 인증 도우미: 팬 gRPC `CreateSession`, 관리·파트너 공개 로그인(비밀번호+TOTP), 패스키 CDP 입력, 데모 비밀 생성(`prepare`) |
 | `fraud-approval-seed.mjs` | F-04-15-stage 합성 `FRAUD_ACTION` 승인 업무 시드(`--check`·`--apply`). ops DB에 묶음·사건·승인 업무를, identity DB에 대상 팬 계정의 `account`·`identity_verification` 행을 넣는다(아래 '합성 승인 업무 시드') |
 | `demo-seed.mjs` | `deploy/envs/demo/seed/base.yaml` 검사(`--check`)·적용(`--apply`). 부트스트랩 Job 뒤 공개·관리 API로 시드하고 개수를 다시 읽습니다. 로컬 데모 예외로 공연장·스태프 배정은 직접 SQL로 넣습니다(README '로컬 데모 전용 예외') |
@@ -147,9 +148,10 @@ node tools/local/cluster.mjs demo-status [--json]
 node tools/local/cluster.mjs demo-down
 ```
 
-BAT-086 재현 스크립트가 도는 **로컬 데모 무대**를 올립니다(계획 `docs/review/plans/BAT-087.md`, 정본 `docs/infra.md` §3 '로컬 데모 무대'). 클러스터는 `lane4-demo`, kubeconfig는 `.cache/peaket-tools/kubeconfig-lane4-demo`이고 다른 갈래의 `peaket`·`lane4-*` 클러스터는 건드리지 않습니다. `demo`가 ① 이미지 13개(새 이미지 10개 + `bundle`·`ops-svc`·`pg-simulator`) 빌드·kind 적재 ② 네임스페이스 여섯(`queue`·`purchase`·`ticket`·`trust`·`core`·`web`) ③ PostgreSQL 하나(논리 DB 여섯)·Valkey·Kafka 토픽·Secret ④ 마이그레이션 잡 ⑤ 공용 차트 ⑥ 실제 백엔드를 보는 게이트웨이 ⑦ 준비 대기까지 합니다. 중간에 하나라도 실패하면 그 자리에서 멈추고 exit 1이며 '준비됨'을 찍지 않습니다.
+BAT-086 재현 스크립트가 도는 **로컬 데모 무대**를 올립니다(계획 `docs/review/plans/BAT-087.md`, 정본 `docs/infra.md` §3 '로컬 데모 무대'). 클러스터는 `lane4-demo`, kubeconfig는 `.cache/peaket-tools/kubeconfig-lane4-demo`이고 다른 갈래의 `peaket`·`lane4-*` 클러스터는 건드리지 않습니다. `demo`가 ① 이미지 14개(새 이미지 10개·도구 1개 + `bundle`·`ops-svc`·`pg-simulator`) 빌드·kind 적재 ② 네임스페이스 여섯과 `peaket-local`(`queue`·`purchase`·`ticket`·`trust`·`core`·`web`·`peaket-local`) ③ 로컬 S3(moto, `deploy/local/aws.yaml`)와 `peaket-image` 버킷 ④ PostgreSQL 하나(논리 DB 여섯)·Valkey·Kafka 토픽·Secret·모의 악성 코드 검사기 ⑤ 마이그레이션 잡 ⑥ 공용 차트 14개(image-worker 포함) ⑦ 실제 백엔드를 보는 게이트웨이 ⑧ 준비 대기까지 합니다. 중간에 하나라도 실패하면 그 자리에서 멈추고 exit 1이며 '준비됨'을 찍지 않습니다.
 
-- **이미지**: `peaket/<워크로드>:demo`, `pullPolicy: Never`. 새 이미지는 `services/{identity-svc,ticket-svc,trust-svc,core-svc,realtime-gw}`와 `apps/{web,partner,console-host,scanner}`,`apps/web/queue-room`의 Dockerfile 10개입니다. `node tools/local/demo-images.mjs --check`가 폴더·기본 이미지 다이제스트·`latest` 없음·비루트 사용자·`.dockerignore` 예외를 정적으로 보고, `--build`는 Docker 잠금 안에서만 부릅니다. `bundle`(queue·admission·purchase·payment), `ops-svc`, `pg-simulator`는 기존 이미지를 그대로 씁니다.
+- **이미지**: `peaket/<워크로드>:demo`, `pullPolicy: Never`. 새 이미지는 `services/{identity-svc,ticket-svc,trust-svc,core-svc,realtime-gw}`와 `apps/{web,partner,console-host,scanner}`,`apps/web/queue-room`의 Dockerfile 10개입니다. `node tools/local/demo-images.mjs --check`가 폴더·기본 이미지 다이제스트·`latest` 없음·비루트 사용자·`.dockerignore` 예외를 정적으로 보고, `--build`는 Docker 잠금 안에서만 부릅니다. `bundle`(queue·admission·purchase·payment), `ops-svc`, `pg-simulator`는 기존 이미지를 그대로 씁니다. `image-worker`는 새로 굽지 않고 `core-svc`의 데모 이미지를 다른 진입점(`dist/image-worker/main.js`)으로 씁니다.
+- **이미지 처리(LCH-150 T1)**: core-svc는 `image-worker.core:50051`과 moto S3 `peaket-image` 버킷을 보고, image-worker는 core-svc에서만 50051로 들어오며 나가는 통신은 `peaket-local/aws:5000`과 S3 VPC 443만 엽니다. 모의 검사기는 `mock-malware-scanner.mjs`를 ConfigMap으로 마운트해 100ms마다 새 객체에 `GuardDutyMalwareScanStatus` 태그를 붙이고(비밀 없음), image-worker는 태그가 붙기 전 경합을 없애려고 `PEAKET_IMAGE_SCAN_WAIT_MS=5000`까지 다시 읽습니다(기본 0은 제품 동작 그대로).
 - **환경**: `PEAKET_ENV=local`입니다(`demo`가 아닙니다: 합본은 `local`·`ci`에서만 시작하고 identity KMS·웹 모의 OIDC 제공자도 local 전제입니다).
 - **호스트·포트**: 정본 이름에 이 PC 포트를 붙입니다(`https://www.peaket.example:18441`~`https://scanner.peaket.example:18445`). identity gRPC는 `127.0.0.1:19051`, 모의 본인확인기관은 `127.0.0.1:18920`입니다. 브라우저는 Playwright `--host-resolver-rules=MAP *.peaket.example 127.0.0.1`·`ignoreHTTPSErrors: true`, 사람은 hosts 파일을 씁니다(아래 표).
 - **인증**: `node tools/local/demo-auth.mjs fan <accountKey>`·`admin <accountKey>`가 표준 출력 한 줄 JSON `{ accountKey, kind, cookies, passkey? }`를 냅니다. 팬은 identity gRPC `CreateSession`, 관리·파트너는 공개 로그인 API(비밀번호→TOTP)입니다. 모의 OIDC 제공자는 올리지 않습니다. 값은 `.cache/peaket-tools/demo-secrets/`(0600)에만 있습니다.
@@ -157,8 +159,8 @@ BAT-086 재현 스크립트가 도는 **로컬 데모 무대**를 올립니다(�
 - **시드**: `demo-seed --check`가 참조·비밀 없음·개수 계약을 보고, `--apply`가 부트스트랩 Job 둘 뒤 공개·관리 API로 공연·회차·좌석맵·기기·판매 승인을 넣습니다. 승인 전에 purchase-svc가 읽는 좌석맵 판 파일(`/tmp/seatmaps/{eventId}.json`)을 `kubectl exec`로 bundle 파드에 채웁니다(로컬 데모 전용 예외). 두 번 적용해도 개수가 같고, 두 번째에는 좌석맵을 다시 PUT하지 않지만 판 파일은 다시 씁니다. `--json`은 `created`(`counts`, `purchaseSeatMaps` 포함)·`total`·`eventIds`를 냅니다. 첫 관리자·promoter만 부트스트랩 예외이고 **감사 기록이 남지 않습니다(한계)**.
 - **로컬 데모 전용 예외(직접 SQL)**: 파트너 공연 목록·상세·스태프 초대 API가 아직 core-svc에 없어(HOT-260·R-548), 로컬 데모 시드만 공연장(`place`)과 스태프 배정(`staff_assignment`)을 직접 SQL로 넣고 기존 공연·회차·스태프를 찾는 읽기도 SQL로 합니다. 공연·회차·좌석맵·기기는 공개·관리 API로만 만듭니다. 판매 심사 제출은 BAT-616의 `POST /v1/partner/productions/{productionId}/sale-review`를 씁니다. 좌석맵 판 파일은 core의 `/var/peaket/public`과 purchase의 `/tmp/seatmaps`가 달라 시드가 bundle 파드에 직접 씁니다(운영은 LCH-080이 정합니다). 이 예외는 운영·클라우드에 쓰지 않습니다.
 - **알림 한 줄기(F-06-1, ADR-0421 결정 4)**: identity Outbox 릴레이(`identity-svc-outbox-relay`, 복제 1)를 켜고 Kafka 토픽에 `identity.login-methods-changed`·`identity.accounts-merged`와 세션 종료 사건 `control.sessions-terminated`(`v1-objects.mjs`의 `DEMO_EXTRA_KAFKA_TOPICS`, v1 무대 목록에는 없음)를 더합니다. 릴레이는 Outbox를 차례대로 보내므로 토픽 하나가 없으면 뒤 사건이 모두 막힙니다. core-svc는 gRPC 50051에서 병합 확인과 병합 통지를 받습니다. 릴레이는 `demo-status`의 준비 목록에 넣지 않습니다. 알림 kind 시험의 덧씌우기는 `tools/local/e2e/notify-stage.mjs`입니다.
-- **정리**: `demo-down`은 데모 네임스페이스 여섯만 지우고 `lane4-demo` 클러스터는 남깁니다. 두 번 불러도 exit 0입니다.
-- **한계**: 합본 재사용(운영 모양과 다름), 로컬 전용 이미지(GHCR·서명 없음), 부트스트랩 감사 없음, OTel 수집기·`image-worker` 없음. 자세한 것은 `deploy/envs/local/demo/README.md`.
+- **정리**: `demo-down`은 데모 네임스페이스 여섯과 `peaket-local`(moto)을 지우고 `lane4-demo` 클러스터는 남깁니다. 두 번 불러도 exit 0입니다.
+- **한계**: 합본 재사용(운영 모양과 다름), 로컬 전용 이미지(GHCR·서명 없음), 부트스트랩 감사 없음, OTel 수집기 없음. 이미지 처리는 로컬 moto·모의 검사기이고 실제 S3·CDN·GuardDuty·IRSA와 공개 `/review/*` 표시 경로는 T2/T4 몫입니다. 자세한 것은 `deploy/envs/local/demo/README.md`.
 
 ```bash
 node tools/local/demo-images.mjs --check

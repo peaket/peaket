@@ -7,7 +7,7 @@ import { grpcServerOptions, type PlatformLogger } from '@peaket/platform';
 import { createImageQueue } from './queue.js';
 import { derivativeNamesFor, prefixOf, stagingKey, type ImageKindProto } from './derivatives.js';
 import { processImage } from './process.js';
-import { scanVerdict } from './scan.js';
+import { awaitScanVerdict } from './scan.js';
 import { ImageObjectTooLarge, type ImageWorkerStore } from './s3.js';
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -27,6 +27,8 @@ export interface ImageWorkerServerOptions {
   logger: Pick<PlatformLogger, 'info' | 'warn'>;
   timeoutMs?: number;
   maxPixels?: number;
+  /** 로컬 데모 한정: 검사 태그가 PENDING이면 이 시한(ms)까지 다시 읽는다. 기본 0(한 번만 읽음). */
+  scanWaitMs?: number;
 }
 
 interface Reply {
@@ -40,6 +42,7 @@ interface Reply {
 export async function startImageWorker(o: ImageWorkerServerOptions): Promise<{ port: number; close(): Promise<void> }> {
   const queue = createImageQueue({ concurrency: 1, timeoutMs: o.timeoutMs ?? 30_000 });
   const maxPixels = o.maxPixels ?? 40_000_000;
+  const scanWaitMs = o.scanWaitMs ?? 0;
   let active = 0;
   const server = new grpc.Server(grpcServerOptions('service'));
   server.addService(imageServiceDefinition(), {
@@ -61,8 +64,7 @@ export async function startImageWorker(o: ImageWorkerServerOptions): Promise<{ p
         .run(async () => {
           active++;
           try {
-            const tags = await o.store.scanTags(sourceKey);
-            const verdict = scanVerdict(tags);
+            const verdict = await awaitScanVerdict({ readTags: () => o.store.scanTags(sourceKey), waitMs: scanWaitMs });
             if (verdict === 'PENDING') return { status: 'IMAGE_STATUS_SCAN_PENDING' } satisfies Reply;
             if (verdict === 'THREATS_FOUND') return { status: 'IMAGE_STATUS_REJECTED', reject_reason: 'IMAGE_REJECT_REASON_MALWARE' } satisfies Reply;
             let bytes: Uint8Array;

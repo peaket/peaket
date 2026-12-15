@@ -27,6 +27,13 @@ function positive(name: string, fallback: number): number {
   if (!/^[1-9]\d{0,8}$/.test(raw)) fail(`${name}는 양의 정수여야 한다: ${raw}`);
   return Number(raw);
 }
+/** 0을 허용하는 음이 아닌 정수(숫자 글자). 없거나 빈 값이면 기본값 0이다. */
+function nonNegative(name: string): number {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return 0;
+  if (!/^\d{1,9}$/.test(raw)) fail(`${name}는 0 이상의 정수여야 한다: ${raw}`);
+  return Number(raw);
+}
 
 const rawPort = required('PEAKET_GRPC_PORT');
 if (!/^\d{1,5}$/.test(rawPort) || Number(rawPort) > 65535) fail(`PEAKET_GRPC_PORT가 틀렸다: ${rawPort}`);
@@ -48,8 +55,10 @@ const store = new S3WorkerStore({
 await store.ready();
 const timeoutMs = positive('PEAKET_IMAGE_TIMEOUT_MS', 30_000);
 const maxPixels = positive('PEAKET_IMAGE_MAX_PIXELS', 40_000_000);
-const server = await startImageWorker({ host: env.PEAKET_GRPC_HOST || '0.0.0.0', port: Number(rawPort), store, logger, timeoutMs, maxPixels });
-logger.info({ event: 'image_worker_started', port: server.port, timeoutMs, maxPixels, concurrency }, 'image-worker를 띄웠다');
+// 로컬 데모에서만 검사 태그가 붙기를 잠깐 기다린다. 기본 0이면 지금처럼 한 번만 읽고 바로 SCAN_PENDING이다.
+const scanWaitMs = nonNegative('PEAKET_IMAGE_SCAN_WAIT_MS');
+const server = await startImageWorker({ host: env.PEAKET_GRPC_HOST || '0.0.0.0', port: Number(rawPort), store, logger, timeoutMs, maxPixels, scanWaitMs });
+logger.info({ event: 'image_worker_started', port: server.port, timeoutMs, maxPixels, concurrency, scanWaitMs }, 'image-worker를 띄웠다');
 
 process.once('SIGTERM', () => {
   void server.close().finally(() => logger.info({ event: 'image_worker_stopped' }, 'image-worker를 닫았다'));

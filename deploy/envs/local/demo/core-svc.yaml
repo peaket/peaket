@@ -16,8 +16,8 @@ env:
   # SEC-07 가드 자체는 그대로 두고, 운영 배포에서는 이 값을 쓰지 않는다
   NODE_ENV: local
   PEAKET_IDENTITY_GRPC_URL: identity-svc.core.svc.cluster.local:50051
-  # image-worker(HOT-200)는 아직 없다. 이미지 경로만 503이고 나머지 core 경로는 뜬다
-  PEAKET_IMAGE_GRPC_URL: 127.0.0.1:59999
+  # 이미지 처리기(LCH-150 T1): 데모 image-worker(core-svc 이미지의 다른 진입점)와 로컬 moto S3 버킷을 본다
+  PEAKET_IMAGE_GRPC_URL: image-worker.core.svc.cluster.local:50051
   PEAKET_SEATMAP_GRPC_URL: core-seatmap-worker.core.svc.cluster.local:50051
   # 후기 자격(티켓 확인)과 신고 → CS 처리함 건(F-07-10·F-07-11). 없으면 후기 자격이 503, 신고 건은 로그만 남는다
   PEAKET_TICKET_GRPC_URL: ticket-svc.ticket.svc.cluster.local:50051
@@ -25,7 +25,10 @@ env:
   # 예매 제한·소명 화면 사본(F-04-15·F-06-4)과 support 캐시. 없으면 local 메모리라 ops가 쓴 사본을 팬 화면이 못 본다
   PEAKET_REDIS_URL: redis://demo-valkey.purchase.svc.cluster.local:6379
   PEAKET_IMAGE_BASE_URL: https://www.peaket.example:18441
-  PEAKET_IMAGE_STORE_DIR: /var/peaket/images
+  # S3 이미지 저장소(공용 moto, deploy/local/aws.yaml). 버킷은 demo가 멱등 생성한다
+  PEAKET_IMAGE_BUCKET: peaket-image
+  PEAKET_IMAGE_S3_ENDPOINT: http://aws.peaket-local.svc.cluster.local:5000
+  PEAKET_IMAGE_S3_REGION: ap-northeast-2
   PEAKET_PUBLIC_FILE_DIR: /var/peaket/public
   PEAKET_SEATMAP_TEMPLATE_DIR: /app/seed/seatmap-templates
   PEAKET_QUEUE_REDIS_URL: redis://demo-valkey.purchase.svc.cluster.local:6379
@@ -47,10 +50,8 @@ env:
 service:
   replicas: 1
   volumes:
-    - { name: images, emptyDir: {} }
     - { name: public, emptyDir: {} }
   volumeMounts:
-    - { name: images, mountPath: /var/peaket/images }
     - { name: public, mountPath: /var/peaket/public }
   resources:
     requests: { cpu: 250m, memory: 384Mi }
