@@ -668,6 +668,58 @@ test('F09-3-NEG-07 역할 기본값 누락을 막는다', async () => {
   assert.ok(errors.some((e) => /outboxRelay|릴레이/i.test(e)), errors.join('\n'));
 });
 
+test('D-T51 ⑥ [INF-020] 진단 증거 수집기 PostgreSQL pg_monitor 사용자와 Redis 세 명령 ACL 사용자가 원천·생성 파일에 있다', () => {
+  const spec = readSpec();
+  // PostgreSQL: evidence_ro는 pg_monitor만 받고 일반 서비스와 같은 5초·10초 기본값을 쓴다 [가정]
+  assert.deepEqual(spec.roles.evidence, {
+    role: 'evidence_ro',
+    memberOf: ['pg_monitor'],
+    statementTimeoutMs: 5000,
+    idleInTransactionSessionTimeoutMs: 10000,
+  });
+  // Redis: evidence 사용자는 키 패턴 없이 -@all과 INFO·SLOWLOG GET·CLIENT LIST 셋만 허용한다(세 클러스터 모두)
+  const evidence = spec.redis.aclUsers.find((u) => u.name === 'evidence');
+  assert.ok(evidence, 'redis ACL 사용자 evidence가 없다');
+  assert.deepEqual(evidence, {
+    name: 'evidence',
+    cluster: 'all',
+    keys: [],
+    commands: ['-@all', '+info', '+slowlog|get', '+client|list'],
+  });
+
+  const redisParams = readGenYaml('redis-parameter-group.yaml');
+  assert.deepEqual(redisParams.aclUsers.find((u) => u.name === 'evidence'), evidence, '생성 redis-parameter-group.yaml에 evidence ACL이 없다');
+  const sql = readGen('role-defaults.sql');
+  assert.match(sql, /^GRANT pg_monitor TO evidence_ro;$/m, '생성 role-defaults.sql에 pg_monitor 부여가 없다');
+  assert.match(sql, /^ALTER ROLE evidence_ro SET statement_timeout = '5s';$/m, 'evidence_ro statement_timeout');
+  assert.match(sql, /^ALTER ROLE evidence_ro SET idle_in_transaction_session_timeout = '10s';$/m, 'evidence_ro idle timeout');
+  assert.doesNotMatch(sql, /password/i, 'role-defaults.sql에 비밀번호가 있다');
+});
+
+test('D-T51 ⑥ [INF-020] 증거 수집기 사용자의 권한을 빼거나 넓히면 validateData가 막는다', async () => {
+  const { validateData } = await checker();
+
+  const noAcl = clone(readSpec());
+  noAcl.redis.aclUsers = noAcl.redis.aclUsers.filter((u) => u.name !== 'evidence');
+  assert.ok(validateData(noAcl).some((e) => /evidence/.test(e)), 'evidence Redis ACL 사용자 누락을 막지 않는다');
+
+  const wideAcl = clone(readSpec());
+  wideAcl.redis.aclUsers.find((u) => u.name === 'evidence').commands.push('+get');
+  assert.ok(validateData(wideAcl).some((e) => /evidence/.test(e)), 'evidence Redis ACL에 다른 명령을 더하는 것을 막지 않는다');
+
+  const noRole = clone(readSpec());
+  delete noRole.roles.evidence;
+  assert.ok(validateData(noRole).some((e) => /evidence|pg_monitor/.test(e)), '증거 수집기 PostgreSQL 역할 누락을 막지 않는다');
+
+  const wideRole = clone(readSpec());
+  wideRole.roles.evidence.memberOf = ['pg_monitor', 'pg_read_all_stats'];
+  assert.ok(validateData(wideRole).some((e) => /evidence|pg_monitor/.test(e)), 'evidence_ro에 다른 역할을 더하는 것을 막지 않는다');
+
+  const wrongRole = clone(readSpec());
+  wrongRole.roles.evidence.role = 'core_app';
+  assert.ok(validateData(wrongRole).some((e) => /evidence|pg_monitor/.test(e)), '증거 수집기 역할 이름이 바뀌는 것을 막지 않는다');
+});
+
 test('F09-3-GEN-01 생성 파일이 원천과 같다', async () => {
   const api = await checker();
   const spec = api.loadDataSpec(ROOT);

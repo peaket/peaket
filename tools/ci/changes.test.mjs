@@ -212,6 +212,9 @@ test('BSL050_이미지에드는곳·작업공간파일·이미지워크플로와
     // 조사 계산기 단독 이미지와 ops-svc 이미지에 구운 CLI(F-04-19 잔여, ADR-0403 결정 1)
     'services/inv-forensics/Dockerfile',
     'services/inv-forensics/src/main.ts',
+    // 증거 수집기 이미지(INF-020 ⑪, services/evidence-collector/Dockerfile)
+    'services/evidence-collector/Dockerfile',
+    'services/evidence-collector/src/main.ts',
     // 서비스 뼈대 이미지(packages/platform/template/Dockerfile)와 이미지가 담는 공용 패키지
     'packages/platform/template/Dockerfile',
     'packages/platform/src/service.ts',

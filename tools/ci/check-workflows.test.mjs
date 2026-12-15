@@ -641,12 +641,12 @@ test('BSL050_실제ci.yml_잡image는_범위image일때_이미지넷을build-ima
   // 릴리스·핫픽스 가지 푸시는 publish=false로 빌드만 한다. 빌드 잡은 자기 권한(contents: read)만 쓴다(BAS-020)
   assert.deepEqual(job.permissions, { contents: 'read', 'id-token': 'write', packages: 'write', attestations: 'write' });
   assert.equal(JSON.stringify(job.secrets ?? null).includes('inherit'), false, '비밀을 물려주지 않는다');
-  // 이미지 넷(한 프로세스 합본은 BUILD_ORDER PRF-215, docs/devops.md §3.1): 행렬 조합마다 build-image.yml의 Dockerfile 입력을 채워 본다
+  // 이미지 일곱(한 프로세스 합본은 BUILD_ORDER PRF-215, 증거 수집기는 INF-020, docs/devops.md §3.1): 행렬 조합마다 build-image.yml의 Dockerfile 입력을 채워 본다
   const combos = job.strategy?.matrix ? matrixCombos(job.strategy.matrix) : [{}];
   const dockerKey = Object.keys(job.with ?? {}).find((k) => /dockerfile/i.test(k));
   assert.ok(dockerKey, `with에 Dockerfile 입력이 없다: ${Object.keys(job.with ?? {})}`);
   const dockerfiles = combos.map((c) => fillMatrix(job.with[dockerKey], c)).sort();
-  assert.deepEqual(dockerfiles, ['packages/platform/template/Dockerfile', 'services/bundle/Dockerfile', 'services/inv-forensics/Dockerfile', 'services/ops-svc/Dockerfile', 'services/pg-simulator/Dockerfile', 'services/v0-monolith/Dockerfile']);
+  assert.deepEqual(dockerfiles, ['packages/platform/template/Dockerfile', 'services/bundle/Dockerfile', 'services/evidence-collector/Dockerfile', 'services/inv-forensics/Dockerfile', 'services/ops-svc/Dockerfile', 'services/pg-simulator/Dockerfile', 'services/v0-monolith/Dockerfile']);
   // 올리기는 develop/main 푸시에서만 켠다(릴리스·핫픽스 가지 푸시는 빌드만).
   const publish = String(job.with?.publish ?? '');
   assert.match(publish, /github\.event_name == 'push'/);
