@@ -91,6 +91,8 @@ const cases = [
   ['app/(shop)/[id]/page.tsx', "'use client';\nexport const instant = false;\nexport { default, metadata } from '@/_pages/home';", null, '경로설정_글자값과_지시문은_통과한다'],
   ['app/(shop)/[id]/page.tsx', "import Home from '@/_pages/home';\nexport default Home;", null, '가져와서_이름으로_내보내기는_통과한다'],
   ['app/(shop)/[id]/page.tsx', 'export default function Page() { return <main />; }', ['route-reexport-only', '다시 내보내기만'], '경로파일에_화면을_그리면_막힌다'],
+  ['app/(shop)/[id]/page.tsx', "import { metadata as base } from '../../(cached)/shop/page';\nimport { localizedMetadata } from '@/shared/i18n/metadata';\nexport const generateMetadata = localizedMetadata('/shop', base);", null, '로케일_제목_한줄은_통과한다(ADR-0461)'],
+  ['app/(shop)/[id]/page.tsx', "import { f } from '@/shared/i18n/metadata';\nexport const generateMetadata = f('/shop', {});", ['route-reexport-only', '다시 내보내기만'], '다른_함수로_만든_제목은_막힌다'],
   ['app/login/route.ts', 'export async function POST() { return new Response(null); }', ['route-reexport-only', '다시 내보내기만'], '경로처리기에_코드를_두면_막힌다'],
   ['app/(shop)/[id]/page.tsx', "export const metadata = { title: 'x' };", ['route-reexport-only', '다시 내보내기만'], '경로설정이_아닌_값은_막힌다'],
 ];
