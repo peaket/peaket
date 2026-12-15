@@ -214,6 +214,15 @@ describe('F-04-19 연구 내보내기 순수 모델', () => {
     const denied = m.pseudonymizationLogRow({ record: r, saleEndsAtMs, outcome: 'DENIED', problemType: 'pseudonym-handler-required', nowMs });
     expect(denied.usage.problemType).toBe('pseudonym-handler-required');
     expect(Object.keys(denied).sort()).toEqual(['destroyDueAtMs', 'eventId', 'items', 'keyVersion', 'processedFromMs', 'purpose', 'usage']);
+    expect(denied).not.toHaveProperty('id');
+    expect(denied).not.toHaveProperty('destroyedAt');
+
+    const failedRow = m.pseudonymizationLogRow({ record: r, saleEndsAtMs, outcome: 'FAILED', problemType: 'INVALID_COLUMNS', rowCount: 0, nowMs });
+    expect(failedRow.usage).toMatchObject({ exportId: r.exportId, outcome: 'FAILED', rowCount: 0, problemType: 'INVALID_COLUMNS' });
+    expect(Object.keys(failedRow).sort()).toEqual(['destroyDueAtMs', 'eventId', 'items', 'keyVersion', 'processedFromMs', 'purpose', 'usage']);
+    expect(Object.keys(failedRow.usage).sort()).toEqual(['columns', 'exportId', 'fromMs', 'outcome', 'problemType', 'rowCount', 'toMs']);
+    expect(failedRow).not.toHaveProperty('id');
+    expect(failedRow).not.toHaveProperty('destroyedAt');
 
     const created = m.researchAuditRecord({ record: r, outcome: 'REQUESTED', actorRole: 'commander', nowMs });
     expect(created.recordType).toBe('RESEARCH_EXPORT');
@@ -322,9 +331,12 @@ describe('F-04-19 연구 내보내기 순수 모델', () => {
       PEAKET_RESEARCH_APPROVED_REVIEW_VERSIONS: 'v1, v2',
       PEAKET_RESEARCH_PSEUDONYM_KEY_VERSION: 'analytics-v1',
     };
+    expect(Object.keys(base)).toHaveLength(5);
     expect(m.researchWiringFromEnv({})).toEqual({ enabled: false });
-    expect(m.researchWiringFromEnv({ ...base, PEAKET_RESEARCH_CLICKHOUSE_URL: '' })).toEqual({ enabled: false });
-    expect(m.researchWiringFromEnv({ ...base, PEAKET_RESEARCH_PSEUDONYM_KEY_VERSION: undefined })).toEqual({ enabled: false });
+    for (const key of Object.keys(base)) {
+      expect(m.researchWiringFromEnv({ ...base, [key]: '' }), `${key} 빈 값`).toEqual({ enabled: false });
+      expect(m.researchWiringFromEnv({ ...base, [key]: undefined }), `${key} 없음`).toEqual({ enabled: false });
+    }
     expect(m.researchWiringFromEnv(base)).toEqual({
       enabled: true,
       config: { allowlistVersion: 'v1', approvedReviewVersions: ['v1', 'v2'], keyVersion: 'analytics-v1' },

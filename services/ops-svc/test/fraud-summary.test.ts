@@ -127,14 +127,40 @@ describe('F-04-19 부정 예매 사건 집계', () => {
     ]);
     expect(perEvent.map((r: any) => `${r.eventId}/${r.reasonCategory}`)).toEqual([`${EVENT}/OTHER`, `${OTHER_EVENT}/OTHER`]);
 
-    // minCell 옵션: 4로 두면 4개 칸은 합치지 않는다.
+    // minCell 옵션: 4로 두면 4개 칸은 합치지 않고, 6으로 두면 5개 칸도 합친다.
     const min4 = m.fraudSummaryRows([caseOf({ members: four, reasonCategory: 'QUEUE_BYPASS' })], { minCell: 4 });
     expect(min4.map((r: any) => r.reasonCategory)).toEqual(['QUEUE_BYPASS']);
+    const min6 = m.fraudSummaryRows([caseOf({ members: five, reasonCategory: 'CAPTCHA_BYPASS' })], { minCell: 6 });
+    expect(min6.map((r: any) => r.reasonCategory)).toEqual(['OTHER']);
+    expect(min6[0].caseCount).toBe(1);
 
     // removedAtMs가 있는 계정은 그 사건에서 빼므로 5명 중 4명만 세어 OTHER로 합친다.
     const withRemoved = [member('r-0'), member('r-1'), member('r-2'), member('r-3'), member('r-4', { removedAtMs: 9 })];
     const removedRows = m.fraudSummaryRows([caseOf({ members: withRemoved, reasonCategory: 'ACCOUNT_LENDING' })]);
     expect(removedRows.map((r: any) => r.reasonCategory)).toEqual(['OTHER']);
+
+    // 경계: 활성 5명은 그대로 두고, removedAtMs가 있는 계정(0 포함)의 조치·소명·표는 세지 않는다.
+    const activeFive = [
+      ...Array.from({ length: 5 }, (_, n) => member(`keep-${n}`, n === 0 ? { actionNotifiedAtMs: 1, ticketCount: 2 } : {})),
+      member('gone', {
+        removedAtMs: 0,
+        actionNotifiedAtMs: 1,
+        ticketCount: 99,
+        appealRequestedAtMs: 1,
+        appealResult: 'ACCEPTED',
+        objectionResult: 'ACCEPTED',
+      }),
+    ];
+    const boundaryRows = m.fraudSummaryRows([caseOf({ members: activeFive, reasonCategory: 'LIMIT_EVASION' })]);
+    expect(boundaryRows.map((r: any) => r.reasonCategory)).toEqual(['LIMIT_EVASION']);
+    expect(boundaryRows[0]).toMatchObject({
+      caseCount: 1,
+      actionedAccounts: 1,
+      actionedTickets: 2,
+      appealRequestedAccounts: 0,
+      appealAcceptedAccounts: 0,
+      objectionAcceptedAccounts: 0,
+    });
 
     // 사유 범주의 정렬은 MACRO_BOT·QUEUE_BYPASS·CAPTCHA_BYPASS·ACCOUNT_LENDING·LIMIT_EVASION·OTHER 순서다.
     const sorted = m.fraudSummaryRows([
@@ -186,6 +212,18 @@ describe('F-04-19 부정 예매 사건 집계', () => {
     expect(m.fraudAppealAcceptance([{ ...rows[0], appealRequestedAccounts: 0, appealAcceptedAccounts: 0 }])).toEqual({ numerator: 0, denominator: 0, rate: null });
     expect(m.fraudAppealAcceptance([])).toEqual({ numerator: 0, denominator: 0, rate: null });
     expect(m.FRAUD_SUMMARY_MIN_CELL).toBe(5);
+  });
+
+  test('IR0419-09 investigations 공개 면이 부정 예매 집계·용량 외삽 함수를 내보낸다', async () => {
+    const inv = (await import('../src/modules/investigations/index.js')) as Record<string, any>;
+    expect(typeof inv.fraudSummaryRows).toBe('function');
+    expect(typeof inv.fraudSummaryJsonLines).toBe('function');
+    expect(typeof inv.fraudAppealAcceptance).toBe('function');
+    expect(typeof inv.capacityEstimates).toBe('function');
+    expect(inv.fraudSummaryRows([])).toEqual([]);
+    expect(inv.fraudSummaryJsonLines([])).toBe('');
+    expect(inv.fraudAppealAcceptance([])).toEqual({ numerator: 0, denominator: 0, rate: null });
+    expect(inv.capacityEstimates([])).toEqual([]);
   });
 
   test('FX-T17 ③ 요약은 회차·사유 범주 집계만 넘기고 사람 단위 행을 만들지 않는다', async () => {

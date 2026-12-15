@@ -307,11 +307,15 @@ describe('F-04-19 연구 내보내기 HTTP', () => {
     }
     const badBodies = [
       { eventId: EVENT, fromMs: 0, toMs: HALF_HOUR },
+      { ...body(), eventId: 123 },
+      { ...body(), fromMs: '0' },
+      { ...body(), toMs: 1.5 },
       { ...body(), reason: '' },
       { ...body(), reason: 'x'.repeat(501) },
       { ...body(), reason: 123 },
       { ...body(), columns: ['t_ms'] },
       { ...body(), fields: ['t_ms'] },
+      { ...body(), unknownField: true },
     ];
     for (const b of badBodies) {
       const r = await post(who, b);
@@ -471,23 +475,37 @@ describe('F-04-19 연구 내보내기 HTTP', () => {
     expect(store.map.get(id)?.status).toBe('READY');
   });
 
-  test('FX-T10 ⑨ [ASVS v5.0.0-8.2.2] 만든 세션만 받고 준비 중이면 409 Retry-After이며 없는·만료된 내보내기는 404다', async () => {
+  test('FX-T10 ⑨ [ASVS v5.0.0-8.2.2] 만든 세션만 받고 준비 중이면 남은 TTL 409 Retry-After이며 없는·만료된 내보내기는 404다', async () => {
     const who = commander();
     const created = await post(who, body());
     expect(created.statusCode, created.payload).toBe(202);
-    const id = String(json(created).exportId);
+    const firstId = String(json(created).exportId);
 
-    const early = await get(who, id);
+    const early = await get(who, firstId);
     expect(early.statusCode, early.payload).toBe(409);
     expect(problemType(early), early.payload).toBe('research-export-not-ready');
     expect(header(early, 'retry-after')).toBe('1800');
 
+    clock.advance(10 * 60_000);
+    const later = await get(who, firstId);
+    expect(later.statusCode, later.payload).toBe(409);
+    expect(header(later, 'retry-after')).toBe('1200');
+
+    clock.advance(HALF_HOUR - 10 * 60_000 - 1);
+    const almost = await get(who, firstId);
+    expect(almost.statusCode, almost.payload).toBe(409);
+    expect(header(almost, 'retry-after')).toBe('1');
+
+    clock.advance(1);
+    const expiredPending = await get(who, firstId);
+    expect(expiredPending.statusCode, expiredPending.payload).toBe(404);
+
     const otherSession = randomUUID();
     identity.answers.set(`${who['x-user-id']}/${otherSession}`, { valid: true, role: 'commander' });
-    const bySession = await get({ ...who, 'x-session-id': otherSession }, id);
+    const bySession = await get({ ...who, 'x-session-id': otherSession }, firstId);
     expect(bySession.statusCode, bySession.payload).toBe(403);
     const otherAccount = commander();
-    const byAccount = await get(otherAccount, id);
+    const byAccount = await get(otherAccount, firstId);
     expect(byAccount.statusCode, byAccount.payload).toBe(403);
     expect(deniedAudit()).toHaveLength(2);
     expect(deniedLog()).toHaveLength(2);
@@ -497,18 +515,25 @@ describe('F-04-19 연구 내보내기 HTTP', () => {
     const missing = await get(who, randomUUID());
     expect(missing.statusCode, missing.payload).toBe(404);
 
+    // READY 뒤 같은 세션은 30분 안에 두 번 받을 수 있고, 30분이 지나면 404다.
+    const second = await post(who, body());
+    expect(second.statusCode, second.payload).toBe(202);
+    const id = String(json(second).exportId);
+    expect((await get(who, id)).statusCode).toBe(409);
     const svcMod = await service();
     if (!svcMod) return;
     await svcMod.buildDue(clock.now());
-    for (let n = 0; n < 2; n += 1) {
-      const ok = await get(who, id);
-      expect(ok.statusCode, ok.payload).toBe(200);
-      expect(Buffer.from(ok.rawPayload ?? [])).toEqual(Buffer.from(ARROW));
-    }
+    const ok = await get(who, id);
+    expect(ok.statusCode, ok.payload).toBe(200);
+    expect(Buffer.from(ok.rawPayload ?? [])).toEqual(Buffer.from(ARROW));
+    clock.advance(29 * 60_000);
+    const okAgain = await get(who, id);
+    expect(okAgain.statusCode, okAgain.payload).toBe(200);
+    expect(Buffer.from(okAgain.rawPayload ?? [])).toEqual(Buffer.from(ARROW));
     expect(audit.rows.filter((r) => r.payload?.outcome === 'RECEIVED')).toHaveLength(2);
     expect(log.rows.filter((r) => r.usage?.outcome === 'RECEIVED')).toHaveLength(2);
 
-    clock.advance(HALF_HOUR + 1);
+    clock.advance(60_000 + 1);
     const expired = await get(who, id);
     expect(expired.statusCode, expired.payload).toBe(404);
     expect(audit.rows.filter((r) => r.payload?.outcome === 'RECEIVED')).toHaveLength(2);
@@ -532,6 +557,84 @@ describe('F-04-19 연구 내보내기 HTTP', () => {
     expect(problemType(diff)).toBe('idempotency-key-reused');
     expect(store.map.size).toBe(1);
     expect(requestedAudit()).toHaveLength(1);
+  });
+
+  test('IR0419-13 같은 Idempotency-Key 재생은 처음 202(PENDING)를 주고 지정·검토를 다시 본다', async () => {
+    const who = commander();
+    const key = randomUUID();
+    const first = await post(who, body(), key);
+    expect(first.statusCode, first.payload).toBe(202);
+    const exportId = String(json(first).exportId);
+    const createdAt = String(json(first).createdAt);
+    expect(json(first)).toEqual({ exportId, eventId: EVENT, status: 'PENDING', createdAt });
+
+    const svcMod = await service();
+    if (!svcMod) return;
+    await svcMod.buildDue(clock.now());
+    expect(store.map.get(exportId)?.status).toBe('READY');
+    const before = {
+      size: store.map.size,
+      audit: audit.rows.length,
+      log: log.rows.length,
+      requestedAudit: requestedAudit().length,
+      requestedLog: requestedLog().length,
+    };
+
+    const replay = await post(who, body(), key);
+    expect(replay.statusCode, replay.payload).toBe(202);
+    expect(json(replay)).toEqual({ exportId, eventId: EVENT, status: 'PENDING', createdAt });
+    expect(store.map.size).toBe(before.size);
+    expect(store.map.get(exportId)?.status).toBe('READY');
+    expect(audit.rows).toHaveLength(before.audit);
+    expect(log.rows).toHaveLength(before.log);
+    expect(requestedAudit()).toHaveLength(before.requestedAudit);
+    expect(requestedLog()).toHaveLength(before.requestedLog);
+
+    // 재생도 검토 결과서 승인을 다시 본다.
+    config.approvedReviewVersions = [];
+    const reviewDenied = await post(who, body(), key);
+    expect(reviewDenied.statusCode, reviewDenied.payload).toBe(403);
+    expect(problemType(reviewDenied)).toBe('pseudonymization-review-pending');
+    expect(deniedAudit()).toHaveLength(1);
+    expect(deniedLog()).toHaveLength(1);
+    expect(deniedAudit()[0].payload).toMatchObject({ action: 'DENY', problemType: 'pseudonymization-review-pending' });
+    expect(deniedLog()[0].usage).toMatchObject({ outcome: 'DENIED', problemType: 'pseudonymization-review-pending' });
+    config.approvedReviewVersions = ['v1'];
+
+    // 재생도 PSEUDONYM_HANDLER 지정을 다시 본다.
+    const account = admin.accounts.get(who['x-user-id']!);
+    expect(account).toBeTruthy();
+    const saved = [...(account?.designations ?? [])];
+    if (account) account.designations = [];
+    const designationDenied = await post(who, body(), key);
+    expect(designationDenied.statusCode, designationDenied.payload).toBe(403);
+    expect(problemType(designationDenied)).toBe('pseudonym-handler-required');
+    expect(deniedAudit()).toHaveLength(2);
+    expect(deniedLog()).toHaveLength(2);
+    expect(deniedAudit()[1].payload).toMatchObject({ action: 'DENY', problemType: 'pseudonym-handler-required' });
+    if (account) account.designations = saved;
+
+    const replayAgain = await post(who, body(), key);
+    expect(replayAgain.statusCode, replayAgain.payload).toBe(202);
+    expect(json(replayAgain)).toEqual({ exportId, eventId: EVENT, status: 'PENDING', createdAt });
+    expect(store.map.size).toBe(before.size);
+    expect(requestedAudit()).toHaveLength(before.requestedAudit);
+    expect(requestedLog()).toHaveLength(before.requestedLog);
+
+    // 실패한 레코드의 재생도 현재 FAILED가 아니라 처음 202 본문(PENDING)을 돌려준다.
+    const failWho = commander();
+    const failKey = randomUUID();
+    const failFirst = await post(failWho, body(), failKey);
+    expect(failFirst.statusCode, failFirst.payload).toBe(202);
+    const failId = String(json(failFirst).exportId);
+    const failCreatedAt = String(json(failFirst).createdAt);
+    silver.nextError = new Error('clickhouse down');
+    await svcMod.buildDue(clock.now());
+    expect(store.map.get(failId)?.status).toBe('FAILED');
+    const failReplay = await post(failWho, body(), failKey);
+    expect(failReplay.statusCode, failReplay.payload).toBe(202);
+    expect(json(failReplay)).toEqual({ exportId: failId, eventId: EVENT, status: 'PENDING', createdAt: failCreatedAt });
+    expect(store.map.get(failId)?.status).toBe('FAILED');
   });
 
   test('A-T23 ① [ASVS v5.0.0-8.2.1] [ASVS v5.0.0-8.2.2] 지정 commander가 만들고 받는 흐름이 202→409→200이고 이용 내역이 남는다', async () => {
@@ -607,7 +710,7 @@ describe('F-04-19 연구 내보내기 HTTP', () => {
     }
   });
 
-  test('FX-T21 ⑤ [ASVS v5.0.0-3.2.1] 받기 응답은 no-store·Arrow content-type·Content-Disposition 없음이고 주소창 열기는 403이다', async () => {
+  test('FX-T21 ⑤ [ASVS v5.0.0-3.2.1] 연구 내보내기 받기만: 받기 응답은 no-store·Arrow content-type·Content-Disposition 없음이고 주소창 열기는 403이다', async () => {
     const who = commander();
     const created = await post(who, body());
     expect(created.statusCode, created.payload).toBe(202);
@@ -626,7 +729,7 @@ describe('F-04-19 연구 내보내기 HTTP', () => {
     expect(deniedLog()).toHaveLength(1);
   });
 
-  test('FX-T21 ⑥ [ASVS v5.0.0-2.3.1] 준비 중이면 409 research-export-not-ready와 Retry-After다', async () => {
+  test('FX-T21 ⑥ [ASVS v5.0.0-2.3.1] 연구 내보내기 받기만: 준비 중이면 409 research-export-not-ready와 Retry-After다', async () => {
     const who = commander();
     const created = await post(who, body());
     expect(created.statusCode, created.payload).toBe(202);
