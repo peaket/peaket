@@ -8,14 +8,14 @@
 
 develop 실행 49466801342에서 여섯 갈래가 빨개졌다.
 
-1. **`node / node`**(잡 152277327745): `@peaket/shuffle` `test/packed.test.ts` 첫 시험 "Q-T6 이어 붙인 해시의 정렬은 16진 정렬과 같고 겹친 값은 하나다"가 `Test timed out in 5000ms`로 실패했다(실제 5,734ms, 파일 전체 18.8초). 같은 파일 마지막 시험은 이미 `60_000` 제한을 단다. 느린 러너의 시간 부족이지 정렬 결함이 아니다.
-2. **`security-scan / codeql`**(잡 152277328052): 막는 경보 둘(심각도 7.5). `apps/web/src/_pages/shuffle-proof/ui/ShuffleDemo.tsx:23` `js/biased-cryptographic-random`(`crypto.getRandomValues(new Uint32Array(1))[0]! % 90_000_000`), `apps/web/scripts/mock-api/demo-search.mjs:193` `js/unvalidated-dynamic-method-call`(`ORDER[sort](now)`).
-3. **`web / ds`**(잡 152277328499): 15개 실패(대화상자 a11y 12개 + DangerConfirm behavior 3개), 모두 `openStory`의 `page.waitForFunction` 30초 초과. Dialog·DangerConfirm이 `ModalLayer`로 body(`.pk`)에 포탈되어 `#storybook-root`가 빈다.
-4. **`web / visual`**(잡 152277328507): `tools/web-checks/lib/canon.test.mjs`가 외부 스크립트 호스트 3개를 기대하는데, 정본 `docs/frontend.md` §5.14.2 표에 카카오 JavaScript SDK `t1.kakaocdn.net`이 더해져 실제 4개다.
-5. **`web / reflow (chromium)`**(잡 152277328494): `/en/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01` 320 너비에서 닿지 않는 조작부 1개 `Check service sign-up ›`(`hit: false`). 바닥글 "서비스 가입 사실 확인 ›" 링크가 Linux 글꼴에서 두 줄로 접혀 인라인 상자의 가운데가 링크를 벗어난다. 나머지 317개는 통과했다.
-6. **`web / seed-css`**(잡 152277328496): 14개 실패. 첫 화면 CSS(gzip)가 예산/기준선+0.5kB를 넘었다. web 경로 모두 51.2kB(기준선 49.1kB, 한도 49.6kB), `web /en`은 기준선 항목이 없어 예산 25kB가 한도로 잡혀 51.2kB > 25kB, `partner /events`·`partner /events/0b8f.../seatmap` 32.7kB, `console /` 32.6kB, `scanner /` 30.4kB, `forensics /` 30.4kB. 늘어난 까닭은 이번 묶음이 일부러 더한 공용 CSS(`ds.css`+globals 160줄)와 새 화면의 Tailwind 유틸리티다(diffcss: seed-components +약 4.0kB, utilities +약 3.4kB 원문, 유틸 42개 추가).
+1. **`node / node`**(잡 152,277,327,745): `@peaket/shuffle` `test/packed.test.ts` 첫 시험 "Q-T6 이어 붙인 해시의 정렬은 16진 정렬과 같고 겹친 값은 하나다"가 `Test timed out in 5000ms`로 실패했다(실제 5,734ms, 파일 전체 18.8초). 같은 파일 마지막 시험은 이미 `60_000` 제한을 단다. 느린 러너의 시간 부족이지 정렬 결함이 아니다.
+2. **`security-scan / codeql`**(잡 152,277,328,052): 막는 경보 둘(심각도 7.5). `apps/web/src/_pages/shuffle-proof/ui/ShuffleDemo.tsx:23` `js/biased-cryptographic-random`(`crypto.getRandomValues(new Uint32Array(1))[0]! % 90_000_000`), `apps/web/scripts/mock-api/demo-search.mjs:193` `js/unvalidated-dynamic-method-call`(`ORDER[sort](now)`).
+3. **`web / ds`**(잡 152,277,328,499): 15개 실패(대화상자 a11y 12개 + DangerConfirm behavior 3개), 모두 `openStory`의 `page.waitForFunction` 30초 초과. Dialog·DangerConfirm이 `ModalLayer`로 body(`.pk`)에 포탈되어 `#storybook-root`가 빈다.
+4. **`web / visual`**(잡 152,277,328,507): `tools/web-checks/lib/canon.test.mjs`가 외부 스크립트 호스트 3개를 기대하는데, 정본 `docs/frontend.md` §5.14.2 표에 카카오 JavaScript SDK `t1.kakaocdn.net`이 더해져 실제 4개다.
+5. **`web / reflow (chromium)`**(잡 152,277,328,494): `/en/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01` 320 너비에서 닿지 않는 조작부 1개 `Check service sign-up ›`(`hit: false`). 바닥글 "서비스 가입 사실 확인 ›" 링크가 Linux 글꼴에서 두 줄로 접혀 인라인 상자의 가운데가 링크를 벗어난다. 나머지 317개는 통과했다.
+6. **`web / seed-css`**(잡 152,277,328,496): 14개 실패. 첫 화면 CSS(gzip)가 예산/기준선+0.5kB를 넘었다. web 경로 모두 51.2kB(기준선 49.1kB, 한도 49.6kB), `web /en`은 기준선 항목이 없어 예산 25kB가 한도로 잡혀 51.2kB > 25kB, `partner /events`·`partner /events/0b8f.../seatmap` 32.7kB, `console /` 32.6kB, `scanner /` 30.4kB, `forensics /` 30.4kB. 늘어난 까닭은 이번 묶음이 일부러 더한 공용 CSS(`ds.css`+globals 160줄)와 새 화면의 Tailwind 유틸리티다(diffcss: seed-components +약 4.0kB, utilities +약 3.4kB 원문, 유틸 42개 추가).
 
-`ci-summary`(잡 152285419336)의 실패는 위 여섯의 요약이라 따로 고치지 않는다.
+`ci-summary`(잡 152,285,419,336)의 실패는 위 여섯의 요약이라 따로 고치지 않는다.
 
 ## 2. 고치는 법
 
@@ -91,13 +91,13 @@ develop 실행 49466801342에서 여섯 갈래가 빨개졌다.
 ## 실패 확인
 
 - CI: develop 실행 49466801342(커밋 `4af9b7222`), 실패 잡:
-  - `node / node`(152277327745): `packages/shuffle` `test/packed.test.ts` Q-T6 첫 시험 `Test timed out in 5000ms`(5,734ms), 파일 6개 중 1개 실패, 전체 1 failed / 29 passed / 1 skipped.
-  - `security-scan / codeql`(152277328052): 막는 경보 둘 — `js/biased-cryptographic-random` `ShuffleDemo.tsx:23`, `js/unvalidated-dynamic-method-call` `demo-search.mjs:193`(둘 다 심각도 7.5).
-  - `web / ds`(152277328499): 15 failed / 210 passed — 대화상자 a11y 12개(light·dark × 6)와 DangerConfirm ops behavior 3개(3 브라우저), `page.waitForFunction: Test timeout of 30000ms exceeded`.
-  - `web / visual`(152277328507): 외부 스크립트 호스트 기대 3개 vs 실제 4개(`t1.kakaocdn.net` 추가).
-  - `web / reflow (chromium)`(152277328494): `/en/events/0b8f...` 320 `Check service sign-up ›` `hit: false`, 1 failed / 317 passed.
-  - `web / seed-css`(152277328496): 14 failed / 67 passed — 51.2kB(web 8경로+`/en`), 32.7kB(partner 2), 32.6kB(console), 30.4kB(scanner·forensics).
-  - `ci-summary`(152285419336)는 위 실패의 요약이다.
+  - `node / node`(152,277,327,745): `packages/shuffle` `test/packed.test.ts` Q-T6 첫 시험 `Test timed out in 5000ms`(5,734ms), 시험 6개 중 1개 실패, 전체 1 failed / 29 passed / 1 skipped.
+  - `security-scan / codeql`(152,277,328,052): 막는 경보 둘 — `js/biased-cryptographic-random` `ShuffleDemo.tsx:23`, `js/unvalidated-dynamic-method-call` `demo-search.mjs:193`(둘 다 심각도 7.5).
+  - `web / ds`(152,277,328,499): 15 failed / 210 passed — 대화상자 a11y 12개(light·dark × 6)와 DangerConfirm ops behavior 3개(3 브라우저), `page.waitForFunction: Test timeout of 30000ms exceeded`.
+  - `web / visual`(152,277,328,507): 외부 스크립트 호스트 기대 3개 vs 실제 4개(`t1.kakaocdn.net` 추가).
+  - `web / reflow (chromium)`(152,277,328,494): `/en/events/0b8f...` 320 `Check service sign-up ›` `hit: false`, 1 failed / 317 passed.
+  - `web / seed-css`(152,277,328,496): 14 failed / 67 passed — 51.2kB(web 8경로+`/en`), 32.7kB(partner 2), 32.6kB(console), 30.4kB(scanner·forensics).
+  - `ci-summary`(152,285,419,336)는 위 실패의 요약이다.
 - 로컬(시험 담당, 고친 뒤):
   - `corepack pnpm --filter @peaket/shuffle test test/packed.test.ts --reporter=verbose`(작업 트리 뿌리): 6 passed / 6, 첫 시험 231ms. 고치기 전 CI는 첫 시험이 5,734ms로 5000ms 제한을 넘어 실패했다.
   - `node --test lib/canon.test.mjs`(tools/web-checks): 5 passed / 0 failed. 고치기 전 CI는 희망 호스트 3개와 실제 4개가 달라 실패했다.
