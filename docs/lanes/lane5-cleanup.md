@@ -227,14 +227,14 @@
   3. IR-01(중간, R-1051이 만듦): 조각이 여럿인 정산서가 `CONFIRMED`인 채로 한 조각이 실패하면 그 조각을 보낼 길이 없다(자동·사람 재요청 모두 막힘). 조각의 답이 모두 왔고 실패가 남았으면 `CONFIRMED` → `FAILED`로 옮긴다(`#submitToss`의 답 쓰기와 `#afterPayoutFact` 두 자리). **고칠 때 주의**: `payoutRetryable`에 `CONFIRMED`를 그냥 더하면 안 된다. 묶음 빼기는 지급 건을 정산서보다 먼저 읽어, 겹친 재요청을 놓치고 두 번 나갈 수 있다. 새 전이이므로 정본(`docs/planning/03-policies-glossary.md` §2.12)을 먼저 고친다.
   4. IR-02(중간, 전부터 있던 결함): `SCHEDULED`에서 보류된 정산서가 있는 묶음은 다른 정산서의 재요청이 늘 409 `payout-batch-amount-mismatch`다(`#submitBatch`). 로그만 남아 조용히 나가지 않는다. 이미 승인·접수된 묶음의 재요청은 묶음 합계가 아니라 보낼 조각마다 옛 조각의 금액과 정산서 상태로 견주고, 1시간 막히면 사람에게 알린다.
 - **포트원 플랫폼 지급을 켜지 않는 조건**: FIX-payout-cancel-race는 들어왔다(R-1051). 남은 것은 정산건 ID에 순번 붙이기(DS-05, 아래 FIX-payout-cancel-race 절)와, 공개 명세만 읽은 [가정](조회·취소·ID 재사용 금지, 정산 내역의 모양)을 계약 때 확인하는 일이다. 이 고침을 배포하거나 되돌리는 동안에는 지급 묶음을 승인하지 않는다(그 계획 §4).
-- **F-06-3-notice(뒤로 미룸)**: 지급이 미뤄지면 판매자에게 이메일을, commander에게 관제 경보를 실제로 보낸다. 지금은 로그만 남는다. 가지 `feature/payout-notice-delivery-2026-12-14-r2`에 계획·새 ADR과 시험이 있고 시험 리뷰와 구현이 남았다. FIX-payout-cancel-race와 같은 파일을 고치므로 뒤에 합치는 쪽이 맞춘다.
+- **F-06-3-notice(2026-12-16 R-1068 마침)**: 지급이 미뤄지면 판매자에게 이메일을, commander에게 관제 경보를 실제로 보낸다(core 0084·발송 워커·내부 입구·ops 발송기·경보 맞추기, 단위 통과, Docker 통합 시험은 미실행). FIX-payout-cancel-race와 같은 파일을 고쳐 뒤에 맞췄다.
 
 ## F-06-3-ir02-impl 구현 리뷰(2026-12-14)
 
 원문은 `docs/review/plans/F-06-3-ir02-impl.md` '구현 리뷰'다. IR-03·IR-06·IR-07은 FIX-payout-cancel-race가 닫았다(R-1051).
 
 - IR-01(낮음): 실행의 끝 쓰기가 `PARTIAL_FAILED`를 `SUBMITTED`로 되돌린다. 기대 상태에서 빼고 0행이면 다시 읽은 묶음을 준다(payment `settlements.ts` `#finishSubmit`).
-- IR-02(낮음): 만료 경보에 중복 열쇠와 묶음 ID가 없다. 실제 발송기를 잇는 묶음의 완료 조건에 넣는다(ops `payout-expiry.ts`).
+- IR-02(낮음, **닫힘**, 2026-12-16 R-1068 F-06-3-notice): 만료 경보에 중복 열쇠와 묶음 ID를 넣었다(ops `payout-expiry.ts`).
 - IR-04(낮음): 포트원 실행 기록의 ops 감사가 앞뒤 빈칸이 붙은 ID를 그대로 남긴다(ops `payout-approvals.ts` `recordPortoneExecution`).
 - IR-05(낮음): 거절 건 본문의 할 일을 단언하는 시험이 없고, `http-ops-alerts.ts` 머리말의 `source` 설명에 `{묶음 ID}:{일괄 지급 ID}`가 없다.
 
