@@ -98,10 +98,10 @@ paths = ['''^deploy/envs/local/v1\-purchase\-relay\.yaml$''']
 regexes = ['''^v1\-relay\-purchase$''']
 
 [[allowlists]]
-description = '''v1 실행 도구 시험의 가짜 공유 비밀(구매 요청 인증 MAC 계산을 정해진 값으로 견주는 16진 64자). 어느 무대의 키도 아니다(BUILD_ORDER PRF-215)'''
+description = '''v1 실행 도구 시험의 가짜 공유 비밀(구매 요청 인증 MAC 계산을 정해진 값으로 견주는 16진 64자. F-08-10 소형 k6 시험도 같은 가짜 공유 비밀을 쓴다). 어느 무대의 키도 아니다(BUILD_ORDER PRF-215)'''
 condition = 'AND'
 targetRules = ['generic-api-key']
-paths = ['''^loadtest/test/v1\.test\.mjs$''']
+paths = ['''^loadtest/test/(?:v1|f0810-k6-small)\.test\.mjs$''']
 regexes = ['''^[0-9a-f]{64}$''']
 
 [[allowlists]]
