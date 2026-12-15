@@ -134,7 +134,7 @@ describe('BOT-152 ⑲ 멱등 키는 부른 계정 범위(IR096-11, F-09-6-t2 S2)
     ]);
   });
 
-  test('BOT-152 ⑲-3 다른 commander가 같은 키로 지정하면 따로 처리된다', async () => {
+  test('BOT-152 ⑲-3 다른 commander가 같은 키로 지정하면 앞 응답 없이 따로 처리되고, 같은 종류 지정이 이미 있으면 409 designation-exists다', async () => {
     const a = actorOf('commander');
     const b = actorOf('commander');
     const target = newId();
@@ -146,21 +146,28 @@ describe('BOT-152 ⑲ 멱등 키는 부른 계정 범위(IR096-11, F-09-6-t2 S2)
     expect(first.statusCode, first.payload).toBe(201);
     expect(json(first)).toMatchObject({ kind: 'ACCESS_REVIEWER', designatedBy: idOf(a) });
     const second = await send('POST', `/v1/ops/admin-accounts/${target}/designations`, b, body, { 'idempotency-key': key, 'x-reauth-token': token(b) });
-    expect(second.statusCode, second.payload).toBe(201);
-    // 앞 응답(지정한 사람 a)을 그대로 받지 않는다
-    expect(json(second)).toMatchObject({ kind: 'ACCESS_REVIEWER', designatedBy: idOf(b) });
+    // 실제 identity는 같은 종류의 지정이 살아 있으면 DESIGNATION_EXISTS를 주고 ops는 409 designation-exists로 바꾼다.
+    // b는 a의 앞 응답(201·designatedBy a)을 받지 않고 자기 요청으로 따로 처리되어 409를 받는다
+    expect(second.statusCode, second.payload).toBe(409);
+    expect(String(json(second).type ?? '')).toMatch(/designation-exists$/);
+    expect(json(second).designatedBy).toBeUndefined();
 
     const writes = admin.writesOf('designate', target);
     expect(writes.map((w) => w.actedBy)).toEqual([idOf(a), idOf(b)]);
     expect(new Set(writes.map((w) => w.requestId)).size).toBe(2);
-    expect(succeededOn('ADMIN_ACCOUNT_DESIGNATED', target).map((e) => e.record.payload.actorAdminAccountId)).toEqual([idOf(a), idOf(b)]);
+    expect(succeededOn('ADMIN_ACCOUNT_DESIGNATED', target).map((e) => e.record.payload.actorAdminAccountId)).toEqual([idOf(a)]);
+    expect(
+      audit.entries.filter(
+        (e) => e.recordType === 'ADMIN_ACCOUNT_DESIGNATED' && e.recordId === target && e.record.payload.status === 'FAILED' && e.record.payload.actorAdminAccountId === idOf(b),
+      ),
+    ).toHaveLength(1);
 
-    // RV-02: 먼저 부른 a의 재전송은 b의 기록이 더 최신이어도 a의 처음 응답(지정한 사람·시각)이고 다시 처리하지 않는다
+    // RV-02: 먼저 부른 a의 재전송은 b의 실패 기록이 더 최신이어도 a의 처음 응답(지정한 사람·시각)이고 다시 처리하지 않는다
     const again = await send('POST', `/v1/ops/admin-accounts/${target}/designations`, a, body, { 'idempotency-key': key, 'x-reauth-token': token(a) });
     expect(again.statusCode, again.payload).toBe(201);
     expect(json(again)).toEqual(json(first));
     expect(admin.writesOf('designate', target)).toHaveLength(2);
-    expect(succeededOn('ADMIN_ACCOUNT_DESIGNATED', target)).toHaveLength(2);
+    expect(succeededOn('ADMIN_ACCOUNT_DESIGNATED', target)).toHaveLength(1);
   });
 
   test('BOT-152 ⑲-4 같은 계정의 처음 If-Match 재전송은 같은 계정 뷰(identity 1회)다', async () => {

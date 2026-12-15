@@ -1757,3 +1757,58 @@ test('BOT-161 ⑧-3 docker가 시간 안에 끝나지 않으면 거절 글에 �
   assert.ok(e.message.includes(`${limit}ms`), `거절 글에 시간 한도가 없다: ${e.message}`);
   assert.ok(e.message.includes(mark), `거절 글에 그때까지의 표준 오류 끝 줄이 없다: ${e.message}`);
 });
+
+// ===================== F-09-6-cleanup-2026-12-16: 같은 --out 폴더의 옛 ZAP 보고서 =====================
+// F-09-6-t3 구현 리뷰 IR-01. 같은 결과 폴더로 다시 돌리면 지난 실행의 zap-decoy.json·zap.json을 읽어,
+// ZAP이 보고서를 못 쓴 실행에서도 미끼가 통과하거나 대상 점검이 통과할 수 있다(ADR-0323 결정 2·3의 불변식 구멍).
+// 그래서 docker를 부르기 전에 그 보고서 파일을 지운다.
+
+test('BOT-161 ⑨-1 같은 --out 폴더에 옛 High zap-decoy.json이 있어도 보고서를 쓰지 않는 실행은 DecoyError이고 대상을 부르지 않는다', async () => {
+  const { DecoyError, runDast } = await import('./scan-tools.mjs');
+  const out = tempDir('dast-stale-decoy-');
+  writeFileSync(join(out, 'zap-decoy.json'), JSON.stringify(zapReport([3])));
+  const calls = [];
+  let staleAtDecoy = null;
+  const docker = async (args) => {
+    calls.push(args);
+    staleAtDecoy = existsSync(join(out, 'zap-decoy.json'));
+    return { code: 0, stdout: '', stderr: 'ZAP report write failed' };
+  };
+  let caught;
+  await assert.rejects(runDast({ target: 'https://www.peaket.example/', out, docker }), (e) => {
+    caught = e;
+    return e instanceof DecoyError;
+  });
+  assert.match(caught.message, /zap-decoy\.json/);
+  assert.equal(calls.length, 1, '옛 High 미끼 보고서로 통과해 대상까지 점검했다');
+  assert.equal(staleAtDecoy, false, 'docker를 부르기 전에 옛 zap-decoy.json을 지우지 않았다');
+  assert.equal(existsSync(join(out, 'zap-decoy.json')), false);
+});
+
+test('BOT-161 ⑨-2 같은 --out 폴더에 옛 zap.json이 있어도 대상 보고서를 쓰지 않는 실행은 일반 오류다', async () => {
+  const { DecoyError, runDast } = await import('./scan-tools.mjs');
+  const out = tempDir('dast-stale-target-');
+  writeFileSync(join(out, 'zap.json'), JSON.stringify(zapReport([0])));
+  const calls = [];
+  let staleAtTarget = null;
+  const docker = async (args) => {
+    calls.push(args);
+    const v = args[args.indexOf('-v') + 1];
+    const report = args[args.indexOf('-J') + 1];
+    if (report === 'zap-decoy.json') {
+      writeFileSync(join(v.slice(0, v.indexOf(':/zap/wrk')), report), JSON.stringify(zapReport([3])));
+    } else {
+      staleAtTarget = existsSync(join(out, 'zap.json'));
+    }
+    return { code: 0, stdout: '', stderr: 'ZAP target report write failed' };
+  };
+  let caught;
+  await assert.rejects(runDast({ target: 'https://www.peaket.example/', out, docker }), (e) => {
+    caught = e;
+    return e instanceof Error;
+  });
+  assert.ok(!(caught instanceof DecoyError), '대상 보고서를 쓰지 않았는데 DecoyError(종료 3)로 끝났다');
+  assert.match(caught.message, /zap\.json/);
+  assert.equal(calls.length, 2);
+  assert.equal(staleAtTarget, false, 'docker를 부르기 전에 옛 zap.json을 지우지 않았다');
+});

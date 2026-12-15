@@ -220,7 +220,9 @@ export class FakeAdminIdentity implements AdminIdentity {
     if (!a) throw new AdminAccountProblem('not-found', 404, '관리 계정을 찾을 수 없습니다');
     const eligible = i.kind === 'FRAUD_INVESTIGATOR' ? a.role === 'commander' || a.role === 'cs_lead' : a.role === 'commander';
     if (!eligible) throw new AdminAccountProblem('designation-target-not-commander', 422, '지정 대상이 될 수 없습니다');
-    if (!a.designations.includes(i.kind)) a.designations.push(i.kind);
+    // 운영 identity(manage-admin-accounts.ts)는 살아 있는 같은 종류 지정이 있으면 DESIGNATION_EXISTS를 준다
+    if (a.designations.includes(i.kind)) throw new AdminAccountProblem('designation-exists', 409, '같은 종류의 지정이 이미 있습니다');
+    a.designations.push(i.kind);
     return { kind: i.kind, basis: i.basis, designatedBy: i.actedBy, designatedAt: '2026-11-20T00:00:00.000Z' };
   }
 
