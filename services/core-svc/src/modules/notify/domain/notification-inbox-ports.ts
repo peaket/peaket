@@ -34,6 +34,8 @@ export interface NotificationInboxStore extends NotificationInboxReader, Notific
  */
 export interface NotificationIntakeWriter {
   enqueueWithInbox(job: NotificationJob, inbox: NotificationInboxRecord, now: Date): Promise<EnqueueResult>;
+  /** 한 사건의 작업 여러 개와 알림함 행을 한 트랜잭션에 적는다. 중간에 실패하면 하나도 남기지 않는다 */
+  enqueueManyWithInbox(items: readonly { job: NotificationJob; inbox: NotificationInboxRecord }[], now: Date): Promise<EnqueueResult[]>;
 }
 
 export type { NotificationInboxCursor, NotificationInboxListQuery, NotificationInboxRecord };

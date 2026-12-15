@@ -75,10 +75,12 @@ import {
 import {
   CatalogBookingNoticeView,
   DrizzleFanNotifyStore,
+  DrizzleNotificationIntakeWriter,
   DrizzleNotifyHeldEvents,
   DrizzleNotifyUsageLedger,
   DrizzlePartnerNoticeStore,
   DrizzleWebhookStore,
+  FAN_NOTIFY_OPTOUT_KEY,
   FanNotificationWorker,
   HttpBookingNoticeReader,
   HttpsWebhookTransport,
@@ -344,7 +346,6 @@ const bookingNotice = purchaseHttpUrl
   : undefined;
 if (!bookingNotice) console.warn(JSON.stringify({ level: 'warn', kind: 'booking-notice-wiring', msg: 'PEAKET_PURCHASE_HTTP_URL이 없어 예매 확정 notice-view가 unwired다' }));
 const bookingCatalog = new CatalogBookingNoticeView(new DrizzleCatalogRepository(database, partnerDatabase, systemClock));
-const bookingHeldEvents = new DrizzleNotifyHeldEvents(database);
 // 소유자 주소를 넣거나 역할을 겸하면 행 보안이 조용히 꺼지므로 시작하지 않는다(ADR-0241)
 await assertDatabaseRole(database, 'core_app');
 await assertDatabaseRole(partnerDatabase, 'core_partner');
@@ -421,7 +422,6 @@ const service = await createService({
       fanNotify: {
         ...(bookingNotice ? { bookingNotice } : {}),
         bookingCatalog,
-        heldEvents: bookingHeldEvents,
         notifySignals,
         // 반송·스팸 신고·최종 실패의 CS 건은 ops-svc 내부 POST /internal/v1/cs-cases로 연다(notify §4.10.1).
         // PEAKET_OPS_HTTP_URL·PEAKET_INTERNAL_TOKEN이 없으면 예전처럼 경보 로그만 남긴다
@@ -632,6 +632,18 @@ else {
     cases: service.app.get(REVIEW_CASE_SINK),
     clock: systemClock,
   });
+  // F-06-8 trade.orders 소비자 전용 알림 intake(IR068-10): 확정 사건이 몰려도 API 요청 풀을 쓰지 않는다(docs/streaming.md §2.6).
+  // 저장소·보류 표·catalog 읽기는 소비자 풀(core_app, 최대 2), 작업·중복·알림함 쓰기는 발송기 풀(core_notify)이다.
+  const bookingConsumerIntake = new NotificationIntake({
+    store: new DrizzleFanNotifyStore(consumerDatabase),
+    jobWriter: new DrizzleNotificationIntakeWriter(notifyDatabase),
+    clock: systemClock,
+    optOutKey: service.app.get(FAN_NOTIFY_OPTOUT_KEY),
+    ...(bookingNotice ? { noticeReader: bookingNotice } : {}),
+    catalog: new CatalogBookingNoticeView(new DrizzleCatalogRepository(consumerDatabase, partnerDatabase, systemClock)),
+    heldEvents: new DrizzleNotifyHeldEvents(consumerDatabase),
+    signals: notifySignals,
+  });
   consumers = startCoreConsumers({
     env: kafka.env,
     brokers: kafka.brokers,
@@ -646,8 +658,8 @@ else {
       ),
       saleChanged: new CoreEventSaleChangedHandler(new DrizzleEventSaleStateStore(consumerDatabase), undefined, { logger: service.logger }),
     }),
-    notify: new NotifyEventHandler({ intake: service.app.get(NotificationIntake), logger: service.logger, orderReader }),
-    booking: { intake: service.app.get(NotificationIntake), reader: orderReader },
+    notify: new NotifyEventHandler({ intake: bookingConsumerIntake, logger: service.logger, orderReader }),
+    booking: { intake: bookingConsumerIntake, reader: orderReader },
     recheck: consumerReviews,
     registry: service.metrics.registry,
     logger: service.logger,

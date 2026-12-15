@@ -68,7 +68,7 @@ flowchart LR
 | E11 | 반송·스팸 신고·전달 결과 | SES configuration set 이벤트 목적지(SNS)로 `Bounce`·`Complaint`·`Delivery`·`Reject`를 받는다. SNS 서명을 검증하고 `notification_delivery`에 반영한다(§4.4, ADR-0387) |
 | E12 | 엔드포인트 조회·고치기, 비밀 재발급, 발송 이력, 다시 보내기 | 조회와 발송 이력은 파트너 사용자(관리자·실무자), 고치기·비밀 재발급·다시 보내기는 파트너 관리자만(§9 표, openapi `x-peaket-roles`, docs/design/d5 §6.8 '실무자 보기', ADR-0062) |
 | E13 | 부정 예매 소명 화면용 사본이 새 판으로 바뀜 | ops-svc의 `SetFraudAppealView`를 받으면 core 논리 DB의 `fraud_appeal_notice`(마지막으로 알린 상태)와 견주어 알림 작업을 적고, 그다음 Redis 사본을 쓴다. §4.5(추천 적용 2026-10-31, ADR-0171, FRN-070) |
-| E14 | 예매 확정 알림의 예매번호·상태·받는 번호 | purchase-svc 내부 HTTP `GET /internal/v1/orders/{orderId}/notice-view`(내부 토큰, `core-svc` notify와 `core-notify-sender` 배포의 서비스 계정만, 300ms [가정])가 `{bookingNo, status, noticeAllowed, phoneE164}`를 준다. intake는 예매번호·상태를, 워커는 번호·상태를 쓴다. 번호는 작업·기록·로그에 남기지 않는다. §4.9.1(추천 적용 2026-11-26, ADR-0388) |
+| E14 | 예매 확정 알림의 예매번호·상태·받는 번호·회차·등급 | purchase-svc 내부 HTTP `GET /internal/v1/orders/{orderId}/notice-view`(내부 토큰, `core-svc` notify와 `core-notify-sender` 배포의 서비스 계정만, 300ms [가정])가 `{bookingNo, status, noticeAllowed, phoneE164, eventId, tierIds}`를 준다. intake는 예매번호·상태·알림 허용 여부·회차 ID·등급 ID를, 워커는 번호·상태·알림 허용 여부를 쓴다. 이름·좌석 번호는 주지 않고, 번호는 작업·기록·로그에 남기지 않는다. §4.9.1(추천 적용 2026-11-26, ADR-0388) |
 | E15 | Solapi 발송 결과 | `SINGLE-REPORT` 웹훅을 `X-Solapi-Signature`로 검증해 `notification_delivery`에 반영한다. 5초 안에 200을 돌려주고, 실패하면 Solapi가 다시 보낸다. §4.4·§10(추천 적용 2026-11-26, ADR-0387) |
 | E16 | SES SNS·Solapi 결과 웹훅 수신 | `gw-partner`의 `/v1/notify-webhooks/ses`·`/v1/notify-webhooks/solapi`로 받아 core-svc notify가 서명을 검증하고 `notification_provider_event`·`notification_delivery`에 적는다. §4.9.3(추천 적용 2026-11-26, ADR-0388) |
 | E17 | 이메일 판매자 정보·등급 이름 | core-svc notify가 보낼 때 catalog 포트 `NoticeCatalogView`로 공연명·장소·회차 일시·등급 이름·판매자 7항목을 읽는다. 판매자 정보는 `vars`에 넣지 않는다. §4.9.2(추천 적용 2026-11-26, ADR-0388) |
@@ -408,12 +408,12 @@ docs/design/d5 §9.1의 '예매 확인서(발권)' 줄을 보내는 길이다. �
 
 - `purchase_order.booking_no`(UNIQUE)에 **한국 시각 날짜 8자리 + 5자리 일련번호**를 적는다(예 `2026101400123`). 화면의 예매번호, CS 문의의 `orderRef`, 알림의 끝 4자리가 모두 이 값이다. 개인정보가 아니고 비밀도 아니다.
 - 주문 생성 트랜잭션에서 `booking_no_sequence(day, next)`를 `INSERT … ON CONFLICT (day) DO UPDATE SET next = next + 1 RETURNING next`로 잡고 5자리로 채운다. 하루 99,999건을 넘으면 주문 생성을 닫고(503 `booking-number-exhausted`) SEV2로 알린다. 80,000건에서 경고한다. 목표 2.5만 건의 네 배라 여유가 있다.
-- `openapi Order.bookingNumber`의 `[가정]`과 "data.md에 칸이 없다" 문장을 지우고 이 값을 가리킨다. `docs/design/d2`의 "예매번호는 영문 대문자와 숫자"는 입력 검사 규칙이고, 숫자만인 이 형식도 그 안에 든다.
+- `openapi Order.bookingNumber`·`OrderSummary.bookingNumber`·`Ticket.bookingNumber`와 `docs/data.md` `purchase_order.booking_no`가 모두 이 값을 가리킨다. `docs/design/d2`의 "예매번호는 영문 대문자와 숫자"는 입력 검사 규칙이고, 숫자만인 이 형식도 그 안에 든다.
 
 **이벤트에 없는 값**
 
 - `OrderEvent`에는 `orderId`·`eventId`·`accountId`·`amount`·`items`(tierId·sectionId·price)·`seatAssignment`·`eventKey`가 있고, **예매번호·판매자 정보·등급 이름**은 없다. 그래서 두 조회로 채운다.
-- **purchase-svc 내부 HTTP** `GET /internal/v1/orders/{orderId}/notice-view`(내부 토큰, `core-svc` notify와 `core-notify-sender` 배포의 서비스 계정만, 300ms [가정])가 `{bookingNo, status, noticeAllowed, phoneE164}`를 준다. intake는 `bookingNo`·`noticeAllowed`를, 워커는 `phoneE164`·`noticeAllowed`를 쓴다. 이름은 주지 않고, 번호는 작업·기록·로그에 남기지 않는다.
+- **purchase-svc 내부 HTTP** `GET /internal/v1/orders/{orderId}/notice-view`(내부 토큰, `core-svc` notify와 `core-notify-sender` 배포의 서비스 계정만, 300ms [가정])가 `{bookingNo, status, noticeAllowed, phoneE164, eventId, tierIds}`를 준다. intake는 `bookingNo`·`noticeAllowed`·`eventId`·`tierIds`를, 워커는 `phoneE164`·`noticeAllowed`를 쓴다. 이름·좌석 번호는 주지 않고, 번호는 작업·기록·로그에 남기지 않는다.
 - **core catalog 포트** `NoticeCatalogView.getBookingNotice(eventId, tierIds)`(같은 core-svc 안, 모듈 경계의 포트)가 `{productionName, venueName, eventStartsAt, tierNames, seller}`를 준다. `seller`는 판매 승인 값 7항목과 두 고지 문장이고, **작업을 만들 때가 아니라 이메일을 보낼 때** 읽는다.
 - `noticeAllowed`는 주문이 `CONFIRMED`가 아니거나 그 회차의 취소·환급이 진행 중이면 거짓이다. 거짓이면 알림을 만들지 않고 `notify_suppressed_total{reason="not_allowed"}`로 센다.
 

@@ -66,7 +66,15 @@ export class BookingConfirmedHandler {
     if (typeof orderId !== 'string' || typeof eventId !== 'string' || typeof accountId !== 'string' || typeof eventKey !== 'string' || !Number.isFinite(occurredAtMs) || typeof amount !== 'number') {
       throw new Error('trade.orders CONFIRMED 사건 모양이 다르다');
     }
-    const items = (e.items ?? []).flatMap((i) => (typeof i.tierId === 'string' ? [{ tierId: i.tierId, ...(typeof i.seatLabel === 'string' ? { seatLabel: i.seatLabel } : {}) }] : []));
+    const rawItems: unknown = e.items;
+    if (!Array.isArray(rawItems)) throw new Error('trade.orders CONFIRMED 사건 모양이 다르다');
+    const items: { tierId: string; seatLabel?: string }[] = [];
+    for (const raw of rawItems) {
+      if (typeof raw !== 'object' || raw === null) throw new Error('trade.orders CONFIRMED 사건 모양이 다르다');
+      const item = raw as { tierId?: unknown; seatLabel?: unknown };
+      if (typeof item.tierId !== 'string') throw new Error('trade.orders CONFIRMED 사건 모양이 다르다');
+      items.push({ tierId: item.tierId, ...(typeof item.seatLabel === 'string' ? { seatLabel: item.seatLabel } : {}) });
+    }
     const kafkaOffset = m ? Number(m.offset) : undefined;
     await this.intake.bookingConfirmed({
       type: 'CONFIRMED',

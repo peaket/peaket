@@ -77,6 +77,7 @@ export const OrderResponseBody = z.object({
   orderId: z.string(),
   amount: z.int(),
   status: z.enum(ORDER_STATUSES),
+  bookingNumber: z.string().optional(),
   items: z.array(z.object({ seatId: z.string(), tierId: z.string(), sectionId: z.string(), price: z.int() })),
 });
 export type OrderResponse = z.output<typeof OrderResponseBody>;

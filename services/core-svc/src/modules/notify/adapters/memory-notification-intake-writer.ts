@@ -5,6 +5,7 @@ import type { NotificationJob } from '../domain/fan-notify-records.js';
 import type { NotificationInboxRecord } from '../domain/notification-inbox.js';
 import type { NotificationInboxWriter, NotificationIntakeWriter } from '../domain/notification-inbox-ports.js';
 import type { MemoryFanNotifyStore } from './memory-fan-notify-store.js';
+import { MemoryNotificationInboxStore } from './memory-notification-inbox-store.js';
 
 export class MemoryNotificationIntakeWriter implements NotificationIntakeWriter {
   constructor(
@@ -23,6 +24,27 @@ export class MemoryNotificationIntakeWriter implements NotificationIntakeWriter 
       if (!hadJob) {
         this.jobs.jobs.delete(job.dedupKey);
         this.jobs.dedup.delete(job.dedupKey);
+      }
+      throw e;
+    }
+  }
+
+  async enqueueManyWithInbox(items: readonly { job: NotificationJob; inbox: NotificationInboxRecord }[], now: Date): Promise<EnqueueResult[]> {
+    const beforeJobs = new Map(this.jobs.jobs);
+    const beforeDedup = new Map(this.jobs.dedup);
+    const inboxRows = this.inbox instanceof MemoryNotificationInboxStore ? new Map(this.inbox.rows) : undefined;
+    try {
+      const results: EnqueueResult[] = [];
+      for (const { job, inbox } of items) results.push(await this.enqueueWithInbox(job, inbox, now));
+      return results;
+    } catch (e) {
+      this.jobs.jobs.clear();
+      for (const [k, v] of beforeJobs) this.jobs.jobs.set(k, v);
+      this.jobs.dedup.clear();
+      for (const [k, v] of beforeDedup) this.jobs.dedup.set(k, v);
+      if (inboxRows && this.inbox instanceof MemoryNotificationInboxStore) {
+        this.inbox.rows.clear();
+        for (const [k, v] of inboxRows) this.inbox.rows.set(k, v);
       }
       throw e;
     }

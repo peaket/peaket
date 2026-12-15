@@ -20,4 +20,16 @@ export class DrizzleNotificationIntakeWriter implements NotificationIntakeWriter
       return made;
     });
   }
+
+  async enqueueManyWithInbox(items: readonly { job: NotificationJob; inbox: NotificationInboxRecord }[], now: Date): Promise<EnqueueResult[]> {
+    return this.db.transaction(async (tx) => {
+      const results: EnqueueResult[] = [];
+      for (const { job, inbox } of items) {
+        const made = await enqueueNotificationJob(tx, job, now);
+        results.push(made);
+        if (made.created) await tx.insert(notificationInbox).values({ ...inbox }).onConflictDoNothing();
+      }
+      return results;
+    });
+  }
 }

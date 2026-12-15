@@ -30,6 +30,8 @@
 - v5.0.0-14.2.4·16.2.5: 받는 주소는 보내는 순간에만 읽고 원장·로그·ops-svc에 남기지 않는다(④).
 - v5.0.0-16.5.3: 보냈는지 모르면 보냄으로 적지 않는다. 주소가 없거나 대행이 실패하면 다시 보내고, 끝내 못 보내면 SEV3다(③⑤).
 
+**구현 상태(2026-12-16, F-06-8)**: 예매 확정(발권) 알림의 `notice-view`·catalog 데이터 조립·코드 고정 이메일 템플릿(ko/en/ja/zh)·SES 서울 리전 발송기·예매번호·`trade.orders` 소비자를 넣었다([계획](../../review/plans/F-06-8.md), `docs/features/notify.md` §4.8·§4.9). 이 계획이 닿는 행은 1.2.1·1.3.7(HTML 문맥 이스케이프·코드 고정 템플릿), 2.3.3(한 사건 작업 묶음 트랜잭션), 8.2.1(notice-view 내부 토큰), 14.2.1(받는 번호는 내부 응답 본문에만), 16.2.5(작업 `vars`·기록에 개인정보 없음), 16.5.2(모양이 틀린 사건의 보류·알림 실패가 예매를 바꾸지 않음)이고, 시험은 `booking-confirmed-email.test.ts` N-T28, `booking-confirmed-intake.test.ts` N-T25·N-T27 ③·IR068-16, `notify-orders-avro.test.ts` IR068-17, `notice-view-http.test.ts` N-T27 ②다. 실제 SES 발송·발신 도메인·IAM Pod Identity와 실제 Kafka 경계는 미실행이다.
+
 **작성 및 판독 가이드**
 
 - **적용 여부**: 적용, 부분 적용, 미적용 중 하나로 적는다.

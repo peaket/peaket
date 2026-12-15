@@ -5,7 +5,7 @@ export { FakeNotificationTransport, NotificationSender, NotificationSenderProble
 export { MemoryWebhookStore } from './adapters/memory-webhook-store.js';
 export { DrizzleWebhookStore } from './adapters/db/drizzle-webhook-store.js';
 export { HttpsWebhookTransport } from './adapters/https-transport.js';
-export { NotifyModule, NOTIFICATION_INBOX_STORE, NOTIFICATION_INTAKE_WRITER, PARTNER_NOTICE_STORE, WALLET_REMINDER_SOURCE, type FanNotifyWiring } from './notify.module.js';
+export { NotifyModule, NOTIFICATION_INBOX_STORE, NOTIFICATION_INTAKE_WRITER, PARTNER_NOTICE_STORE, WALLET_REMINDER_SOURCE, FAN_NOTIFY_OPTOUT_KEY, type FanNotifyWiring } from './notify.module.js';
 export {
   checkWebhookUrl,
   endpointView,

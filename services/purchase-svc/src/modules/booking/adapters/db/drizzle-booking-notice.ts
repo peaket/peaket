@@ -25,7 +25,7 @@ export class DrizzleBookingNoticeReader implements BookingNoticeReader {
       select o.booking_no, o.status, o.event_id, o.buyer_phone,
         exists(
           select 1 from order_cancellation c
-          where c.order_id = o.id and c.status not in ('CANCELLED', 'VOIDED')
+          where c.order_id = o.id and c.status in ('REQUESTED', 'REFUND_PENDING')
         ) as order_cancellation_active,
         exists(
           select 1 from event_cancellation_request r

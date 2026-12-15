@@ -356,7 +356,7 @@ export class CreateOrder {
     // 새로 만든 주문에만 이번에 잡은 번호를 함께 둔다. REPLAYED면 먼저 커밋된 주문의 번호를 그대로 둔다(IR068-04).
     const view =
       outcome.status === 'CREATED' && bookingNo !== undefined
-        ? ({ ...outcome.order, bookingNo } as typeof outcome.order & { bookingNo: string })
+        ? ({ ...outcome.order, bookingNo, bookingNumber: bookingNo } as typeof outcome.order & { bookingNo: string; bookingNumber: string })
         : outcome.order;
     return { status: 201, order: view, replayed: outcome.status === 'REPLAYED' };
   }

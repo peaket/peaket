@@ -46,6 +46,7 @@ export const CreateOrderResponse = zod.object({
   "orderId": zod.string().optional(),
   "amount": zod.int().optional(),
   "status": zod.enum(['CREATED', 'AUTHENTICATED', 'ACCEPTED', 'RESERVED', 'AWAITING_DEPOSIT', 'APPROVED', 'UNKNOWN', 'CONFIRMED', 'FAILED', 'COMPENSATED', 'PARTIALLY_REFUNDED', 'REFUNDED', 'EXPIRED']).optional().describe('주문 상태(docs/planning/03 §2.4). 결제 시도 상태와 결제 원장 상태는 따로다(payment §3). EXPIRED는 결제를 접수하지 않고 끝난 주문이다(과금 없음, 추천 적용 2026-10-28, ADR-0107)'),
+  "bookingNumber": zod.string().optional().describe('예매번호. 한국 시각 날짜 8자리 + 5자리 일련번호(화면 예 2026101400123). purchase_order.booking_no(UNIQUE)이고 고객 문의의 orderRef와 같은 값이다(추천 적용 2026-11-26, ADR-0388). 옛 주문은 없을 수 있다'),
   "items": zod.array(zod.looseObject({
 
 })).optional()

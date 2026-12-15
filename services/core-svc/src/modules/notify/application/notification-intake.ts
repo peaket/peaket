@@ -211,23 +211,19 @@ export class NotificationIntake {
       templateVersion: BOOKING_CONFIRMED_TEMPLATE_VERSION,
       expiresAt: new Date(e.occurredAtMs + DAY_MS),
     };
-    const email = await this.enqueue({ ...base, channel: 'EMAIL', dedupKey: `BOOKING_CONFIRMED:${e.orderId}:CONFIRMED:${e.accountId}:EMAIL` });
-    out[email] += 1;
-    // 알림톡 하나(문자 대체). 템플릿 심사·계정 전에는 worker가 FAILED/DEAD로 남기고 문자 대체도 하지 않는다(§4.8)
-    const talk = await this.enqueue({
-      ...base,
-      channel: 'ALIMTALK',
-      dedupKey: bookingAlimtalkDedupKey({ orderId: e.orderId, accountId: e.accountId }),
-    });
-    out[talk] += 1;
-    for (const sub of await this.d.store.listPushSubscriptions(e.accountId)) {
-      const r = await this.enqueue({
+    // 이메일·알림톡·구독별 웹 푸시 작업은 한 사건의 묶음이다(IR068-16). 한 트랜잭션에 적어 중간 실패 때 일부만 남지 않게 한다.
+    const pushSubs = await this.d.store.listPushSubscriptions(e.accountId);
+    const results = await this.enqueueMany([
+      { ...base, channel: 'EMAIL', dedupKey: `BOOKING_CONFIRMED:${e.orderId}:CONFIRMED:${e.accountId}:EMAIL` },
+      // 알림톡 하나(문자 대체). 템플릿 심사·계정 전에는 worker가 FAILED/DEAD로 남기고 문자 대체도 하지 않는다(§4.8)
+      { ...base, channel: 'ALIMTALK', dedupKey: bookingAlimtalkDedupKey({ orderId: e.orderId, accountId: e.accountId }) },
+      ...pushSubs.map((sub) => ({
         ...base,
-        channel: 'WEB_PUSH',
+        channel: 'WEB_PUSH' as const,
         dedupKey: `BOOKING_CONFIRMED:${e.orderId}:CONFIRMED:${e.accountId}:WEB_PUSH:${sub.endpointHash}`,
-      });
-      out[r] += 1;
-    }
+      })),
+    ]);
+    for (const r of results) out[r] += 1;
     return out;
   }
 
@@ -515,8 +511,39 @@ export class NotificationIntake {
     return assertVars(e.type, raw);
   }
 
-  private async enqueue(o: { kind: FanNoticeKind; targetId: string; accountId: string; channel: NotificationChannel; vars: Vars; dedupKey: string; nextAttemptAt?: Date; expiresAt?: Date; templateVersion?: string }): Promise<'created' | 'duplicate'> {
+  private async enqueue(o: EnqueueRequest): Promise<'created' | 'duplicate'> {
     const now = new Date(this.d.clock.now());
+    const job = this.#jobOf(o, now);
+    const writer = this.d.jobWriter;
+    const inbox = writer && job.nextAttemptAt.getTime() <= now.getTime() ? notificationInboxRecordForJob(job, uuidv7(this.d.clock)) : null;
+    const r = writer && inbox ? await writer.enqueueWithInbox(job, inbox, now) : await this.d.store.enqueue(job, now);
+    return r.created ? 'created' : 'duplicate';
+  }
+
+  private async enqueueMany(requests: readonly EnqueueRequest[]): Promise<('created' | 'duplicate')[]> {
+    const now = new Date(this.d.clock.now());
+    const writer = this.d.jobWriter;
+    const prepared = requests.map((o) => {
+      const job = this.#jobOf(o, now);
+      const inbox = writer && job.nextAttemptAt.getTime() <= now.getTime() ? notificationInboxRecordForJob(job, uuidv7(this.d.clock)) : null;
+      return { job, inbox };
+    });
+    if (writer && prepared.length > 0 && prepared.every((x) => x.inbox !== null)) {
+      const results = await writer.enqueueManyWithInbox(
+        prepared.map((x) => ({ job: x.job, inbox: x.inbox! })),
+        now,
+      );
+      return results.map((r) => (r.created ? 'created' : 'duplicate'));
+    }
+    const out: ('created' | 'duplicate')[] = [];
+    for (const x of prepared) {
+      const r = writer && x.inbox ? await writer.enqueueWithInbox(x.job, x.inbox, now) : await this.d.store.enqueue(x.job, now);
+      out.push(r.created ? 'created' : 'duplicate');
+    }
+    return out;
+  }
+
+  #jobOf(o: EnqueueRequest, now: Date): NotificationJob {
     const vars = assertVars(o.kind, o.vars);
     const job: NotificationJob = {
       dedupKey: o.dedupKey,
@@ -537,14 +564,20 @@ export class NotificationIntake {
       // 신청 알림 문안은 부르는 쪽이 정한다. 비어 있으면 조용히 보내지 않는다
       throw new FanNotifyProblem('INVALID', '신청 알림에는 문안이 필요합니다');
     }
-    // 대표 작업과 알림함 한 행을 같은 트랜잭션에 쓴다. SMS 대체·흡수 계정 통지는 대표 작업이 아니므로 작업만 쓴다.
-    // 시각을 미리 잡은 안내는 워커가 첫 시도에 행을 만든다(notify §4.11·§4.15, F-06-1-D4). 즉시 알림은 같은 트랜잭션을 지킨다.
-    const writer = this.d.jobWriter;
-    const scheduled = job.nextAttemptAt.getTime() > now.getTime();
-    const inbox = writer && !scheduled ? notificationInboxRecordForJob(job, uuidv7(this.d.clock)) : null;
-    const r = writer && inbox ? await writer.enqueueWithInbox(job, inbox, now) : await this.d.store.enqueue(job, now);
-    return r.created ? 'created' : 'duplicate';
+    return job;
   }
+}
+
+interface EnqueueRequest {
+  kind: FanNoticeKind;
+  targetId: string;
+  accountId: string;
+  channel: NotificationChannel;
+  vars: Vars;
+  dedupKey: string;
+  nextAttemptAt?: Date;
+  expiresAt?: Date;
+  templateVersion?: string;
 }
 
 /** 웹 푸시만 쓰는 새 ID. 시험이 값 모양을 본다 */
