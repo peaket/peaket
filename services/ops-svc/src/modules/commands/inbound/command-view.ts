@@ -64,7 +64,7 @@ export const CommandView = z.object({
   /** ack 시간 초과 FAILED 명령의 런북 CLI 한 줄(C-T7 ③, 상세에만) */
   runbookCommand: z.string().optional(),
 });
-export const CommandBaseView = CommandView.omit({ params: true, dryRun: true, delivery: true });
+export const CommandBaseView = CommandView.omit({ params: true, dryRun: true, delivery: true, runbookCommand: true });
 export const CommandPageView = z.object({ items: z.array(CommandBaseView), nextCursor: z.string().nullable() });
 
 /** 부른 계정이 지금 승인·거부할 수 있는가(요청자·이미 결정한 사람 제외, 서버 판정) */
@@ -96,11 +96,13 @@ export const baseViewOf = (c: Command, me?: Principal): z.output<typeof CommandB
   canApprove: canApproveOf(c, me),
   ...(c.postReviewDueAtMs !== undefined ? { postReviewDueAt: new Date(c.postReviewDueAtMs).toISOString() } : {}),
 });
-export const viewOf = (c: Command, me?: Principal): z.output<typeof CommandView> => ({
-  ...baseViewOf(c, me),
-  params: c.params,
-  ...(c.dryRun !== undefined ? { dryRun: c.dryRun as z.output<typeof CommandDryRunView> } : {}),
-  ...(c.delivery !== undefined ? { delivery: { kind: c.delivery.kind, ackedCount: c.delivery.ackedCount, targetCount: c.delivery.targetCount, unackedTargets: [...c.delivery.unackedTargets] } } : {}),
-  ...(runbookCommandLine(c) !== undefined ? { runbookCommand: runbookCommandLine(c) } : {}),
-  ...(c.delivery !== undefined ? { delivery: { kind: c.delivery.kind, ackedCount: c.delivery.ackedCount, targetCount: c.delivery.targetCount, unackedTargets: [...c.delivery.unackedTargets], ...(c.delivery.applyStatus !== undefined ? { applyStatus: c.delivery.applyStatus } : {}) } } : {}),
-});
+export const viewOf = (c: Command, me?: Principal): z.output<typeof CommandView> => {
+  const runbookCommand = runbookCommandLine(c);
+  return {
+    ...baseViewOf(c, me),
+    params: c.params,
+    ...(c.dryRun !== undefined ? { dryRun: c.dryRun as z.output<typeof CommandDryRunView> } : {}),
+    ...(c.delivery !== undefined ? { delivery: { kind: c.delivery.kind, ackedCount: c.delivery.ackedCount, targetCount: c.delivery.targetCount, unackedTargets: [...c.delivery.unackedTargets], ...(c.delivery.applyStatus !== undefined ? { applyStatus: c.delivery.applyStatus } : {}) } } : {}),
+    ...(runbookCommand !== undefined ? { runbookCommand } : {}),
+  };
+};

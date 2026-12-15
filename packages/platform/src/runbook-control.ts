@@ -83,7 +83,8 @@ function signaturesOf(bundle: RunbookProtoBundle | undefined): { ok: true; signa
   if (!Array.isArray(raw)) return { ok: false };
   const out: RunbookSignature[] = [];
   for (const s of raw) {
-    if (typeof s?.key_id !== 'string' || s.key_id === '' || s.signature === undefined) return { ok: false };
+    // 서명은 바이트여야 한다. 문자열·숫자·객체·null을 Buffer.from에 넘기면 해석이 갈리거나 던진다
+    if (typeof s?.key_id !== 'string' || s.key_id === '' || !(s.signature instanceof Uint8Array)) return { ok: false };
     out.push({ keyId: s.key_id, signature: Buffer.from(s.signature) });
   }
   return { ok: true, signatures: out };
