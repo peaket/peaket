@@ -36,6 +36,11 @@ tests:
       - series: 'outbox_relay_is_leader{service="payment-svc"}'
         values: '0x9'
     promql_expr_test:
+      # 30초: 1분 지속 전이라 발생하지 않는다(for: 0m 구현이면 여기서 발생한다)
+      - expr: 'ALERTS{alertname="outbox_relay_no_leader",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      # 2분: payment-svc만 발생하고 purchase-svc는 발생하지 않는다
       - expr: 'ALERTS{alertname="outbox_relay_no_leader",alertstate="firing"}'
         eval_time: 2m
         exp_samples:
@@ -47,6 +52,11 @@ tests:
     interval: 15s
     input_series: []
     promql_expr_test:
+      # 30초: 1분 지속 전이라 발생하지 않는다(for: 0m 구현이면 여기서 발생한다)
+      - expr: 'ALERTS{alertname="outbox_relay_no_leader",alertstate="firing"}'
+        eval_time: 30s
+        exp_samples: []
+      # 2분: service=unknown으로 발생한다
       - expr: 'ALERTS{alertname="outbox_relay_no_leader",alertstate="firing"}'
         eval_time: 2m
         exp_samples:
@@ -66,6 +76,18 @@ tests:
       - series: 'outbox_partitions_overdue{service="payment-svc"}'
         values: '1x9'
     promql_expr_test:
+      # 0초: for: 0m이라 첫 평가부터 바로 발생한다(for: 30s 구현이면 여기서 비어 실패한다)
+      - expr: 'ALERTS{alertname="outbox_partitions_ahead_low",alertstate="firing"}'
+        eval_time: 0s
+        exp_samples:
+          - labels: 'ALERTS{alertname="outbox_partitions_ahead_low",alertstate="firing",kind="hygiene",service="purchase-svc",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="outbox_partitions_overdue",alertstate="firing"}'
+        eval_time: 0s
+        exp_samples:
+          - labels: 'ALERTS{alertname="outbox_partitions_overdue",alertstate="firing",kind="hygiene",service="payment-svc",severity="sev2"}'
+            value: 1
+      # 30초: 미리 만든 날 2일은 발생하고 3일은 발생하지 않는다. 지난 파티션은 1개만 발생하고 0개는 발생하지 않는다
       - expr: 'ALERTS{alertname="outbox_partitions_ahead_low",alertstate="firing"}'
         eval_time: 30s
         exp_samples:

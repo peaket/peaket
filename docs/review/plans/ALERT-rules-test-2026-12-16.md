@@ -56,7 +56,10 @@ TR-01~TR-03을 시험 파일 두 개만 고쳐 처리한다. 경보 규칙의 �
 
 ## 실패 확인
 
-시험 담당이 채운다.
+- 시험 담당(`lane18-alert-test-20261216`)이 2026-12-16에 확인했다. Docker Desktop은 시작할 수 없어 `promtool` 3.14.0 실행 파일(`C:/Users/ghwnd/AppData/Local/Temp/opencode/prometheus-3.14.0/prometheus-3.14.0.windows-amd64/promtool.exe`)을 `PEAKET_PROMTOOL`로 가리켜 썼다.
+- **고치기 전(갭 확인)**: 규칙 사본을 틀린 구현으로 바꿔 기존 시험을 돌렸다. `outbox_relay_no_leader`의 `for: 1m`을 `for: 0m`으로 바꾼 사본은 `outbox.test.yaml` 4묶음이 모두 통과했다(TR-01). 파티션 두 규칙의 `for: 0m`을 `for: 30s`로 바꾼 사본도 4묶음이 모두 통과했다(TR-02). description의 `5초`·`1분`·`3`·`0`·`RB-39`와 summary의 `3일`을 바꾼 사본 여섯은 `alert-rules.test.mjs`가 21/21 통과였다(TR-03). 모두 임시 사본으로만 돌렸고 저장소의 규칙 파일은 바꾸지 않았다.
+- **고친 뒤(현재 규칙)**: `node tools/ci/prom-rules.mjs test --root <outbox 규칙·시험만 복사한 임시 저장소>` → `outbox.test.yaml` 시험 묶음 4개 통과(promtool 3.14.0). `node --test tools/ci/alert-rules.test.mjs` → 22개 통과(새 description 시험 포함). `node tools/ci/alert-check.mjs` → 규칙 파일 23개(묶음 44개, 경보 150개)·규칙 시험 파일 18개 통과. `node tools/ci/prom-rules.mjs check` → 규칙 파일 23개 통과. `python -X utf8 tools/doc-check/check_all.py` → 오류 0·경고 23 통과.
+- **틀린 구현(고친 뒤)**: 같은 사본 변형에서 TR-01은 리더 시험 묶음 둘 다 실패(30초 빈 결과), TR-02는 파티션 시험 묶음 하나 실패(0초 기대), TR-03은 여섯 변형 모두 새 description 시험 하나만 실패(22개 중 21 통과·1 실패)했다. 변형은 임시 폴더에만 만들고 지워 저장소에 남기지 않았다.
 
 ## 리뷰
 

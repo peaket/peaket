@@ -675,6 +675,32 @@ test('OPS-140 Outbox 경보 넷은 정본의 임계·for·severity·kind·주석
   assert.doesNotMatch(readFileSync(OUTBOX_FILE, 'utf8'), /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{8,}/i);
 });
 
+test('OPS-140 Outbox 경보 넷의 description은 정본 조건 문구와 RB-39 안내를 적는다', () => {
+  const rules = outboxRules();
+  const by = (name) => {
+    const hits = rules.filter((r) => r.alert === name);
+    assert.equal(hits.length, 1, `${name}이 하나가 아니다(${hits.length})`);
+    return hits[0];
+  };
+  const descOf = (name) => String(by(name).annotations?.description ?? '');
+  const summaryOf = (name) => String(by(name).annotations?.summary ?? '');
+  // 정본 docs/observability.md §5 'Outbox 릴레이·정리 신호'의 조건을 description이 글로 적는다(TR-03)
+  const wantDesc = [
+    ['outbox_relay_lag_high', [/5초/, /1분/, /RB-39/]],
+    ['outbox_relay_no_leader', [/0인 채/, /1분/, /RB-39/]],
+    ['outbox_partitions_ahead_low', [/3\s*(?:\[가정\]\s*)?(?:일\s*)?보다\s*적다/]],
+    ['outbox_partitions_overdue', [/0\s*(?:개\s*)?보다\s*크다/, /RB-39/]],
+  ];
+  for (const [name, patterns] of wantDesc) {
+    const desc = descOf(name);
+    assert.ok(desc.trim() !== '', `${name}: description이 비었다`);
+    for (const p of patterns) assert.match(desc, p, `${name}: description에 ${p}가 없다: ${desc}`);
+  }
+  // 3일·개 단위는 summary에 있다(정본 조건을 주석만 보고 알 수 있게 한다)
+  assert.match(summaryOf('outbox_partitions_ahead_low'), /3일/, `outbox_partitions_ahead_low: summary에 3일이 없다: ${summaryOf('outbox_partitions_ahead_low')}`);
+  assert.match(summaryOf('outbox_partitions_overdue'), /\{\{\s*\$value\s*\}\}개/, `outbox_partitions_overdue: summary에 개 단위가 없다: ${summaryOf('outbox_partitions_overdue')}`);
+});
+
 // ---------------------------------------------------------------------------
 // OPS-140 처리량 급감·자원 누수 경보(F-01-11-s4)의 정적 시험(OPS-140-S4-A1).
 // 정본: docs/observability.md §5 '처리량 급감 신호'·'자원 누수 의심 신호'(480~486행), §5 'alert-check'(443~446행), ADR-0070.
