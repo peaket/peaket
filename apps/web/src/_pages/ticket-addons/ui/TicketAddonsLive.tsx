@@ -827,13 +827,16 @@ function OptionField({
       <label className="label" htmlFor={id}>
         {option.label} <span className="opt">(필수)</span>
       </label>
-      <select className="input" id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-        {option.values.map((v) => (
-          <option key={v} value={v}>
-            {v}
-          </option>
-        ))}
-      </select>
+      <div className="input-group">
+        <select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+          {option.values.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </select>
+        <i className="ic ic-chevron-down" aria-hidden="true" />
+      </div>
     </div>
   );
 }

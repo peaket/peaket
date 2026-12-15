@@ -15,7 +15,7 @@ export function NotificationsHead({ unread, busy = false, onReadAll }: Notificat
         알림
         {unread > 0 ? (
           <span className="badge badge-primary" style={{ marginLeft: 8, verticalAlign: 'middle' }}>
-            안 읽음 {unread}
+            새 알림 {unread}
           </span>
         ) : null}
       </h1>

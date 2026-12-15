@@ -3,9 +3,12 @@
 // (d5 §3.1 로그아웃 확인 "휴대폰은 아래 시트, 태블릿·데스크톱은 대화상자", §5.2 안내 모달 "sm은 바텀 시트").
 // 캔버스 키트 14절 .scrim·.sheet·.dialog 모양을 반응형 유틸 하나로 합쳤다(kit.css는 고치지 않는다).
 // ds의 Dialog 부품이 생기면 그것으로 바꾼다. 초점 가두기·Esc·바탕 누르기 닫기·바탕 스크롤 막기를 한다.
-import { useId, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { cx } from "../../lib/cx";
-import { useFocusTrap, useScrollLock } from "./focus-trap";
+import { useExitGhost } from "../../lib/exit-ghost";
+import { ModalLayer } from "../../lib/modal-layer";
+import { lockScroll } from "../../lib/scroll-lock";
+import { useFocusTrap } from "./focus-trap";
 
 export type WebShellModalKind = "responsive" | "sheet" | "dialog";
 
@@ -71,7 +74,9 @@ export function WebShellModal({
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = `${useId()}-title`;
   useFocusTrap(panelRef, open, onClose);
-  useScrollLock(open);
+  useEffect(() => (open ? lockScroll() : undefined), [open]);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  useExitGhost(scrimRef, open);
   if (!open) return null;
 
   const isSheetMobile = kind !== "dialog";
@@ -79,70 +84,73 @@ export function WebShellModal({
   const style = { "--pk-modal-max": `${maxWidth}px` } as CSSProperties;
 
   return (
-    <div
-      className={cx(
-        "scrim fixed",
-        isSheetMobile && "bottom",
-        kind === "responsive" && "md:items-center md:p-4",
-      )}
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <ModalLayer>
       <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={describedBy}
-        tabIndex={-1}
-        style={style}
+        ref={scrimRef}
         className={cx(
-          kind === "dialog" ? "dialog max-w-(--pk-modal-max)" : "sheet",
-          kind === "responsive" && "md:max-w-(--pk-modal-max) md:rounded-(--r-xl) md:p-6 md:gap-4",
-          scroll && "max-h-[90dvh] overflow-auto md:max-h-[85dvh]",
+          "scrim fixed",
+          isSheetMobile && "bottom",
+          kind === "responsive" && "md:items-center md:p-4",
         )}
+        onPointerDown={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
       >
-        {isSheetMobile && <span className={cx("sheet-handle", isDialogDesktop && "md:hidden")} aria-hidden="true" />}
-        {icon ? (
-          <span className={cx("state-icon", toneClass[iconTone])} style={{ width: 56, height: 56, alignSelf: "flex-start" }}>
-            {icon}
-          </span>
-        ) : null}
-        {eyebrow == null || eyebrow === false ? null : typeof eyebrow === "string" || typeof eyebrow === "number" ? (
-          <span className="eyebrow">{eyebrow}</span>
-        ) : (
-          eyebrow
-        )}
-        {closeLabel ? (
-          <div className="row between" style={{ alignItems: "flex-start" }}>
-            <h2 className="t-lg" id={titleId}>
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          aria-describedby={describedBy}
+          tabIndex={-1}
+          style={style}
+          className={cx(
+            kind === "dialog" ? "dialog max-w-(--pk-modal-max)" : "sheet",
+            kind === "responsive" && "md:max-w-(--pk-modal-max) md:rounded-(--r-xl) md:p-6 md:gap-4",
+            scroll && "max-h-[90dvh] overflow-auto md:max-h-[85dvh]",
+          )}
+        >
+          {isSheetMobile && <span className={cx("sheet-handle", isDialogDesktop && "md:hidden")} aria-hidden="true" />}
+          {icon ? (
+            <span className={cx("state-icon", toneClass[iconTone])} style={{ width: 56, height: 56, alignSelf: "flex-start" }}>
+              {icon}
+            </span>
+          ) : null}
+          {eyebrow == null || eyebrow === false ? null : typeof eyebrow === "string" || typeof eyebrow === "number" ? (
+            <span className="eyebrow">{eyebrow}</span>
+          ) : (
+            eyebrow
+          )}
+          {closeLabel ? (
+            <div className="row between" style={{ alignItems: "flex-start", gap: 12 }}>
+              <h2 className="dialog-title grow" id={titleId}>
+                {title}
+              </h2>
+              <button className="icon-btn" type="button" aria-label={closeLabel} onClick={onClose} style={{ marginTop: -8, marginRight: -10 }}>
+                <i className="ic ic-close" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <h2 className="dialog-title" id={titleId}>
               {title}
             </h2>
-            <button className="icon-btn" type="button" aria-label={closeLabel} onClick={onClose} style={{ marginTop: -8, marginRight: -10 }}>
-              <i className="ic ic-close" aria-hidden="true" />
-            </button>
-          </div>
-        ) : (
-          <h2 className="t-lg" id={titleId}>
-            {title}
-          </h2>
-        )}
-        {children}
-        {actions ? (
-          <div
-            className={cx(
-              kind === "dialog"
-                ? cx("dialog-actions", actionsSpread ? "justify-between! items-center" : "flex-row-reverse justify-start!")
-                : "col gap-2",
-              kind === "responsive" &&
-                cx("md:flex-row-reverse md:flex-wrap md:items-center", actionsSpread ? "md:justify-between" : "md:justify-start"),
-            )}
-          >
-            {actions}
-          </div>
-        ) : null}
+          )}
+          {children}
+          {actions ? (
+            <div
+              className={cx(
+                kind === "dialog"
+                  ? cx("dialog-actions", actionsSpread ? "justify-between! items-center" : "flex-row-reverse justify-start!")
+                  : "col gap-2",
+                kind === "responsive" &&
+                  cx("md:flex-row-reverse md:flex-wrap md:items-center", actionsSpread ? "md:justify-between" : "md:justify-start"),
+              )}
+            >
+              {actions}
+            </div>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </ModalLayer>
   );
 }

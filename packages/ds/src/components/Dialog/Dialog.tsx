@@ -14,6 +14,8 @@
 import { DialogContent, DialogDescription, DialogPositioner, DialogRoot, DialogTitle } from '@seed-design/react-dialog';
 import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { cx } from '../../lib/cx';
+import { useExitGhost } from '../../lib/exit-ghost';
+import { ModalLayer } from '../../lib/modal-layer';
 import { useMediaQuery } from '../../lib/hooks';
 import { Icon, type IconName } from '../../icons';
 
@@ -84,6 +86,8 @@ export function Dialog({
   const titleId = `${base}-title`;
   const descId = `${base}-desc`;
   const panelRef = useRef<HTMLDivElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  useExitGhost(scrimRef, open);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const wide = useMediaQuery('(min-width: 768px)', true);
@@ -119,7 +123,7 @@ export function Dialog({
     </span>
   ) : null;
   const titleEl = (
-    <DialogTitle className={sheet ? 't-lg' : 'dialog-title'} id={titleId}>
+    <DialogTitle className={'dialog-title'} id={titleId}>
       {title}
     </DialogTitle>
   );
@@ -149,27 +153,29 @@ export function Dialog({
       closeOnEscape={dismissible}
       closeOnInteractOutside={dismissible}
     >
-      <DialogPositioner className={cx('scrim', sheet && 'bottom')} style={{ position: 'fixed', ...(sheet ? null : { overflowY: 'auto' }) }}>
-        <DialogContent
-          ref={panelRef}
-          className={cx(sheet ? 'sheet' : 'dialog', className)}
-          aria-labelledby={titleId}
-          aria-describedby={[description ? descId : '', describedBy ?? ''].filter(Boolean).join(' ') || undefined}
-          tabIndex={-1}
-          style={{ ...(maxWidth && !sheet ? { maxWidth } : null), ...(sheet ? { maxHeight: '90dvh', overflowY: 'auto' } : null), ...style }}
-        >
-          {sheet ? <span className="sheet-handle" aria-hidden="true" /> : null}
-          {head}
-          {description ? (
-            <DialogDescription className="t-sm" id={descId}>
-              {description}
-            </DialogDescription>
-          ) : null}
-          {children}
-          {actions ? sheet ? actions : <div className="dialog-actions">{actions}</div> : null}
-          {footnote ? <p className="t-xs muted">{footnote}</p> : null}
-        </DialogContent>
-      </DialogPositioner>
+      <ModalLayer>
+      <DialogPositioner ref={scrimRef} className={cx('scrim', sheet && 'bottom')} style={{ position: 'fixed', ...(sheet ? null : { overflowY: 'auto' }) }}>
+          <DialogContent
+            ref={panelRef}
+            className={cx(sheet ? 'sheet' : 'dialog', className)}
+            aria-labelledby={titleId}
+            aria-describedby={[description ? descId : '', describedBy ?? ''].filter(Boolean).join(' ') || undefined}
+            tabIndex={-1}
+            style={{ ...(maxWidth && !sheet ? { maxWidth } : null), ...(sheet ? { maxHeight: '90dvh', overflowY: 'auto' } : null), ...style }}
+          >
+            {sheet ? <span className="sheet-handle" aria-hidden="true" /> : null}
+            {head}
+            {description ? (
+              <DialogDescription className="t-sm" id={descId}>
+                {description}
+              </DialogDescription>
+            ) : null}
+            {children}
+            {actions ? sheet ? actions : <div className="dialog-actions">{actions}</div> : null}
+            {footnote ? <p className="t-xs muted">{footnote}</p> : null}
+          </DialogContent>
+        </DialogPositioner>
+    </ModalLayer>
     </DialogRoot>
   );
 }

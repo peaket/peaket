@@ -47,7 +47,10 @@ export interface HomeTheme {
 export interface HomePlace {
   id: string;
   name: string;
+  /** 사진이 없을 때 보일 글자 */
   initial: string;
+  /** 공연장 사진 파생본의 기준 주소 */
+  imageUrl?: string;
   href: string;
 }
 
@@ -167,7 +170,7 @@ export function toHomeData(feed: HomeFeed, now: Date): HomeData {
     return t.name && list.length > 0 ? [{ id: t.themeId ?? t.name, name: t.name, cards: list }] : [];
   });
   const places = (feed.places ?? []).flatMap((p): HomePlace[] =>
-    p.placeId && p.name ? [{ id: p.placeId, name: p.name, initial: initialOf(p.name, p.initial), href: `/search?placeId=${encodeURIComponent(p.placeId)}` }] : [],
+    p.placeId && p.name ? [{ id: p.placeId, name: p.name, initial: initialOf(p.name, p.initial), ...(p.imageUrl ? { imageUrl: p.imageUrl } : {}), href: `/search?placeId=${encodeURIComponent(p.placeId)}` }] : [],
   );
   // 랭킹 파일 경로는 같은 출처의 정해진 경로만 받는다(피드 값이 다른 곳을 가리켜도 그곳에서 받지 않는다)
   return { banners, upcoming: cards(feed.upcoming, now), onSale: cards(feed.onSale, now), themes, places, rankingsPath: RANKINGS_PATH };

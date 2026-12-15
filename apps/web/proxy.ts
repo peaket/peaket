@@ -12,10 +12,15 @@
 // ④ 캐시 화면의 경로 조각을 정규 주소 하나로 모은다(docs/frontend.md §5.18 '정규 주소 하나로 모은다', BAT-170 W7L2-S10,
 //    src/_app/routing/route-normalize.ts): 경로 일곱의 조각이 대소문자·퍼센트 감싸기만 다르면 정본 주소로 308(쿼리 그대로), 꼴 밖이면 404.
 //    같은 자료를 가리키는 여러 글자가 저마다 공유 캐시 키를 만들지 않게 한다. 화면도 같은 규칙을 겹쳐 지킨다.
+// ⑤ 언어 고르기(docs/frontend.md §5.12, ADR-0461, src/shared/i18n/locale-choice.ts): 접두 없는 화면을 열 때 고른 언어(쿠키)나 접속한 나라의 언어 주소로 307.
+//    사람마다 다른 응답이라 저장하지 않게 한다. `/en`·`/ja`·`/zh`가 아닌 첫 조각이 로케일 화면 틀에 맞으면(`/fr/shop`) 404다.
 import { NextResponse, type NextRequest } from 'next/server';
 import { createEventGate, eventCacheTags, gatedEventIdFromPath } from './src/_app/routing/event-gate.ts';
 import { normalizeRoute } from './src/_app/routing/route-normalize.ts';
 import { NONCE_HEADER, cachedCsp, cspOriginsFromEnv, matchRoute, newNonce, pageHeaders } from './src/_app/security/page-headers.ts';
+import { chooseLocale, COUNTRY_HEADER } from './src/shared/i18n/locale-choice.ts';
+import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from './src/shared/i18n/locale-cookie.ts';
+import { splitLocale } from './src/shared/i18n/locale-routes.ts';
 import { verifyReturnProxy } from './src/features/identity-verify/server/return-post.ts';
 
 const dev = process.env.NODE_ENV === 'development';
@@ -51,8 +56,28 @@ function applyHeaders(res: NextResponse, headers: Record<string, string>): NextR
   return res;
 }
 
+/** 언어에 맞는 주소로 옮기는 응답. 옮길 것이 없으면 undefined */
+function localeRedirect(req: NextRequest): NextResponse | undefined {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return undefined;
+  const choice = chooseLocale({
+    pathname: req.nextUrl.pathname,
+    search: req.nextUrl.search,
+    cookie: req.cookies.get(LOCALE_COOKIE)?.value,
+    // 개발 서버에는 CDN이 없어 나라를 환경값으로 흉내 낸다
+    country: req.headers.get(COUNTRY_HEADER) ?? (dev ? process.env.PEAKET_DEV_VIEWER_COUNTRY : undefined),
+    acceptLanguage: req.headers.get('accept-language'),
+  });
+  if (choice.kind === 'stay') return undefined;
+  const res = NextResponse.redirect(new URL(choice.location, req.nextUrl), 307);
+  res.headers.set('cache-control', 'private, no-store');
+  if (choice.remember) res.cookies.set(LOCALE_COOKIE, choice.remember, { path: '/', maxAge: LOCALE_COOKIE_MAX_AGE, sameSite: 'lax', secure: true });
+  return res;
+}
+
 export async function proxy(req: NextRequest): Promise<NextResponse> {
   const { pathname } = req.nextUrl;
+  const moved = localeRedirect(req);
+  if (moved) return moved;
 
   if (pathname === '/verify/return') {
     const d = await verifyReturnProxy(req);
@@ -71,14 +96,17 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
   const rule = matchRoute(pathname);
   if (rule?.kind === 'route') return NextResponse.next({ request: { headers: stripSpoofed(new Headers(req.headers)) } });
 
+  /** 로케일 자리에 모르는 글자가 온 주소(`/fr/shop`, `/foo`). 화면 묶음과 관계없이 404 화면이다 */
+  const foreign = rule?.pattern.startsWith('/[locale]') === true && splitLocale(pathname).locale === 'ko';
   // 경로 표에 없는 주소(없는 화면의 404 등)는 캐시 화면처럼 헤더와 CSP 틀을 단다(page-headers.ts FALLBACK)
-  if (!rule || rule.group === 'cached') {
+  if (!rule || rule.group === 'cached' || foreign) {
     const requestHeaders = stripSpoofed(new Headers(req.headers));
     const headers: Record<string, string> = { ...pageHeaders(pathname, { origins })!, ...cachedCsp(pathname, { origins }) };
     const readOnly = req.method === 'GET' || req.method === 'HEAD';
     if (readOnly) {
       // 정규 주소 표(④): 변형은 정본 주소로 308, 꼴 밖은 404 화면으로 재작성(캐시 함수·원본을 부르지 않는다)
-      const decision = normalizeRoute(pathname, req.nextUrl.search);
+      const normalized = normalizeRoute(pathname, req.nextUrl.search);
+      const decision = normalized.kind === 'ok' && foreign ? ({ kind: 'not-found' } as const) : normalized;
       if (decision.kind === 'redirect') {
         const url = req.nextUrl.clone();
         const q = decision.location.indexOf('?');

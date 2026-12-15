@@ -1,7 +1,7 @@
 'use client';
 // SCR-072 알림함 실제 화면(openapi GET /v1/notifications, POST /v1/notifications/{id}/read, POST /v1/notification-read-all,
 // docs/features/notify.md §4.11, d5 §5.36, N-T34). 목록은 최근 순이고 커서로 [더 보기]를 잇는다.
-// - 탭 [전체]·[읽지 않음]과 분류 칩은 서버에 unreadOnly·category(쉼표)로 보낸다. 머리의 안 읽은 수는 응답의 unreadCount다.
+// - 탭 [새로운 알림](처음 여는 탭)·[전체], 분류 칩은 서버에 unreadOnly·category(쉼표)로 보낸다. 머리의 안 읽은 수는 응답의 unreadCount다.
 // - 항목을 누르면 읽음(204, 멱등)을 보내고 서버가 허용한 내부 경로(url)로 간다. 실패하면 화면을 되돌리고 다시 시도하게 한다.
 // - 401(갱신도 401)은 /login?next=/my/notifications, 그 밖의 실패는 문의 번호(traceId)와 [다시 시도], 연결 끊김은 오프라인 안내다.
 // - 개인 알림은 브라우저 저장소에 남기지 않는다(d5 §5.36 오프라인). api-client는 첫 화면 JS 예산을 줄이려고 늦게 싣는다.
@@ -85,7 +85,7 @@ export function NotificationsLive() {
   const [unread, setUnread] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
   const [more, setMore] = useState<More>('idle');
-  const [tab, setTab] = useState<NotificationTab>('all');
+  const [tab, setTab] = useState<NotificationTab>('unread');
   const [category, setCategory] = useState<NotificationFilterKey | null>(null);
   const [traceId, setTraceId] = useState<string | undefined>(undefined);
   const [busyAll, setBusyAll] = useState(false);
@@ -96,7 +96,7 @@ export function NotificationsLive() {
   const seenCursor = useRef(new Set<string>());
   const itemsRef = useRef<NotificationItem[]>([]);
   const unreadRef = useRef(0);
-  const tabRef = useRef<NotificationTab>('all');
+  const tabRef = useRef<NotificationTab>('unread');
   const readingRef = useRef<string | null>(null);
   const allBusyRef = useRef(false);
   itemsRef.current = items;
@@ -292,7 +292,7 @@ export function NotificationsLive() {
       <EmptyState
         icon="inbox"
         headingLevel={2}
-        title={unreadTab ? '읽지 않은 알림이 없습니다' : filtered ? '이 분류의 알림이 없습니다' : '알림이 없습니다'}
+        title={unreadTab ? '새로운 알림이 없습니다' : filtered ? '이 분류의 알림이 없습니다' : '알림이 없습니다'}
         description={unreadTab ? '새 알림이 오면 여기에 보입니다.' : '예매·취소·입장 소식이 오면 여기에 모아 보여 드립니다.'}
         actions={
           unreadTab ? (
@@ -319,8 +319,8 @@ export function NotificationsLive() {
         value={tab}
         onValueChange={(value) => setTab(value === 'unread' ? 'unread' : 'all')}
         items={[
+          { value: 'unread', label: '새로운 알림' },
           { value: 'all', label: '전체' },
-          { value: 'unread', label: '읽지 않음' },
         ]}
       >
         {() => (

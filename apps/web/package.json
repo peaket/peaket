@@ -13,7 +13,8 @@
     "test:build": "node --test \"test-int/*.build.test.mjs\"",
     "test:heavy": "node --test \"test-int/*.heavy.test.mjs\"",
     "color-mode": "node scripts/build-color-mode.mjs",
-    "mock-api": "node scripts/mock-api.mjs"
+    "mock-api": "node scripts/mock-api.mjs",
+    "demo": "node scripts/demo.mjs"
   },
   "dependencies": {
     "@grpc/grpc-js": "1.14.6",

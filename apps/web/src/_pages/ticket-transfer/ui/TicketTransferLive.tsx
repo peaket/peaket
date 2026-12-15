@@ -2,6 +2,7 @@
 // SCR-014 티켓 양도 실제 화면(F-05-2, d5 §5.14). 상세 → 회원 코드 확인 → 재인증(/reauth/{provider}) 왕복 →
 // 돌아와 /reauth/token으로 토큰을 메모리에 받음 → 법정 고지 확인 → 양도 요청. 진행 중 요청은 남은 시간과 [요청 철회]를 보인다.
 // 재인증 토큰은 메모리에만 두고 X-Reauth-Token 머리로만 보낸다(ASVS 3.3.4). 주소·본문·저장소에 싣지 않는다.
+import { dateTimeText } from '@/shared/lib/kst';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@peaket/ds/Badge';
@@ -287,7 +288,7 @@ export function TicketTransferLive({ ticketId }: { ticketId: string }) {
         ) : null}
         {v.fraudLocked ? (
           <NoticeBanner tone="warning" role="alert" title="이 티켓은 지금 양도할 수 없습니다">
-            {v.transferLockedError ? failure?.text : `부정 예매 조사가 끝날 때까지 이 티켓은 양도할 수 없습니다.${ticket?.transferLockExpiresAt ? ` 늦어도 ${new Date(ticket.transferLockExpiresAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}에 풀립니다.` : ''} 입장과 직접 취소는 그대로 할 수 있습니다`}
+            {v.transferLockedError ? failure?.text : `부정 예매 조사가 끝날 때까지 이 티켓은 양도할 수 없습니다.${ticket?.transferLockExpiresAt ? ` 늦어도 ${dateTimeText(Date.parse(ticket.transferLockExpiresAt))}에 풀립니다.` : ''} 입장과 직접 취소는 그대로 할 수 있습니다`}
           </NoticeBanner>
         ) : null}
 
@@ -383,7 +384,7 @@ export function TicketTransferLive({ ticketId }: { ticketId: string }) {
               status={{ label: '수락 대기', tone: 'warning' }}
               details={[
                 { label: '남은 시간', value: remainingText(pending.expiresAt, Date.now()), num: true },
-                { label: '수락 기한', value: new Date(pending.expiresAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) },
+                { label: '수락 기한', value: dateTimeText(Date.parse(pending.expiresAt)) },
               ]}
             >
               {v.sent ? (

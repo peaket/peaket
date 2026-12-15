@@ -30,7 +30,7 @@ export function productionImage(origin, row) {
 }
 
 /** 본문 바이트를 모은다. 상한을 넘으면 나머지를 버리며 끝까지 읽고 null(응답을 보낸 뒤 끊어 받는 쪽이 413을 읽게 한다) */
-function readBody(req, limit) {
+export function readBody(req, limit) {
   return new Promise((resolve) => {
     const chunks = [];
     let n = 0;
@@ -50,7 +50,7 @@ const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 const BY_TYPE = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp' };
 const BY_EXT = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp' };
 /** 파일 앞부분(JPEG FF D8 FF, PNG 시그니처, WebP RIFF????WEBP) */
-function sniff(b) {
+export function sniff(b) {
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
   if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
   if (b.length >= 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'webp';

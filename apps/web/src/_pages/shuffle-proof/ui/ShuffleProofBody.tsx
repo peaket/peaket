@@ -1,4 +1,5 @@
-// SCR-019 셔플 검증의 본문(d5 §5.19): 머리·①~⑤ 공개 기록 타임라인(CMP-049)·⑧ 동시 도착 묶음·⑥⑨ 내 순번 검증·⑦ 재현 규격.
+// SCR-019 셔플 검증의 본문(d5 §5.19): 머리·쉬운 말 네 걸음·⑥⑨ 내 순번 확인·⑦ 설명 문서 링크, 그리고 접어 둔 전문가용 기록(①~⑤ 타임라인 CMP-049·⑧ 동시 도착 묶음).
+// 대부분의 관객은 시드·비콘·머클 루트를 모른다. 그래서 앞에는 쉬운 말과 버튼 하나만 두고, 값은 접어 둔다(소유자 결정 2026-12-14, ADR-0461).
 // 미리보기(?state=)는 서버에서, 실제 공시 기록은 ShuffleProofLive가 브라우저에서 같은 본문을 그린다. 받은 값(해시·사유·한계)은 React 텍스트로만 넣는다.
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -6,6 +7,7 @@ import { ProofCard, ProofHash, ProofValue, ShuffleProofPanel, ShuffleVerifier, t
 import { SHUFFLE_SPEC_URL, type ShuffleProof } from '@/entities/shuffle-proof';
 import { disclosureBadgesOf, type DisclosureView, type ProofFlags, resultFileHref, resultStep, seedBadgesOf, seedNote, verifyDisabledReason } from '../model/proof-view';
 import { EMERGENCY_BEACON_HEX } from '../model/recompute';
+import { FairnessSteps } from './FairnessSteps';
 
 export function ProofHeading({ title, perfLabel, backHref, sortLabel, v, openText, seedAt }: { title?: string; perfLabel?: string; backHref: string; sortLabel: string; v: ProofFlags; openText: string; seedAt: string }) {
   return (
@@ -14,8 +16,8 @@ export function ProofHeading({ title, perfLabel, backHref, sortLabel, v, openTex
         <i className="ic ic-chevron-left ic-16" aria-hidden="true" />
         {title && perfLabel ? `${title} · ${perfLabel}` : '공연 상세로 돌아가기'}
       </Link>
-      <h1 className="t-xl md:text-[32px] md:leading-[42px] md:tracking-[-0.01em]">셔플 검증</h1>
-      <p className="t-md muted">누구나 공개된 시드·비콘·참가자 목록으로 전체 순서를 다시 계산할 수 있습니다</p>
+      <h1 className="t-xl md:text-[32px] md:leading-[42px] md:tracking-[-0.01em]">내 순번, 공정하게 정해졌나요?</h1>
+      <p className="t-md muted">순번은 피켓이 고르지 않습니다. 미리 봉인한 값과 외부 기관의 무작위 숫자로 정하고, 그 과정을 모두 공개합니다.</p>
       {v.preT0 ? (
         <div className="banner banner-info mt-1.5" role="status">
           <i className="ic ic-clock" aria-hidden="true" />
@@ -82,49 +84,66 @@ export interface ProofBodyProps {
 
 export function ShuffleProofBody({ proof, v, verifierKey, autofill, onVerify, defaultResult, sizeNotice }: ProofBodyProps) {
   const disabledReason = verifyDisabledReason(v, proof.seed.at);
+  const who = v.fifo ? '사전 검증' : '참가';
+  // 결과를 그대로 믿으면 안 되는 공시(비상 셔플·읽지 못한 공시·멈춤)가 있으면 기록을 접지 않고 처음부터 보인다
+  const alarming = [v.disclosure, v.batchDisclosure].some((d) => d.emergency || d.invalidNote || d.redisclosures.length > 0) || v.stoppedNote !== null || v.batchStoppedNote !== null;
   return (
     <div className="col gap-7 md:gap-9 lg:grid lg:grid-cols-12 lg:items-start lg:gap-x-6">
-      <div className="col gap-4 md:gap-9 lg:col-span-8 lg:gap-10">
-        {v.fifo ? null : (
-          <section className="col gap-3.5 md:gap-4" aria-labelledby="h-tl">
-            <h2 className="t-lg" id="h-tl">
-              공개 기록
-            </h2>
-            <ShuffleProofPanel steps={timeline(proof, v, autofill)} />
-          </section>
-        )}
-        <BatchSection proof={proof} v={v} autofill={autofill} />
-      </div>
+      <section className="col gap-3.5 md:gap-4 lg:col-span-8" aria-labelledby="h-how">
+        <h2 className="t-lg" id="h-how">
+          순번은 이렇게 정했습니다
+        </h2>
+        <FairnessSteps done={v.fifo ? [v.batchCommitOpen, v.batchRootOpen, v.batchPub, v.batchSeedOpen] : [v.commitOpen, v.rootOpen, v.pub, v.seedOpen]} />
+      </section>
 
-      <aside className="col gap-6 md:gap-9 lg:sticky lg:top-6 lg:col-span-4 lg:gap-4" aria-label="내 순번 검증과 재현 규격">
+      <aside className="col gap-6 md:gap-9 lg:sticky lg:top-6 lg:col-span-4 lg:row-span-2 lg:gap-4" aria-label="내 순번 확인과 자세한 설명">
         <section className="col gap-3.5 md:gap-4 lg:gap-3.5" aria-labelledby="h-verify">
           <h2 className="t-lg" id="h-verify">
-            내 순번 검증
+            내 순번 확인
           </h2>
           <ShuffleVerifier
             key={`${verifierKey}:${autofill ?? ''}`}
             className="p-4 md:p-5 lg:shadow-(--shadow-sm)"
             layout="responsive"
-            tokenLabel={v.fifo ? '사전 검증 토큰 해시' : '참가 토큰 해시'}
+            tokenLabel={`내 ${who} 확인값`}
+            actionLabel="내 순번 확인하기"
             {...(autofill ? { autofill } : {})}
             hint={
               autofill
-                ? v.fifo
-                  ? '이 브라우저에 있는 사전 검증 토큰 해시를 자동으로 채웠습니다.'
-                  : '이 브라우저에 있는 참가 토큰 해시를 자동으로 채웠습니다. 동시 도착 묶음 참가자는 사전 검증 토큰 해시를 넣습니다.'
-                : v.fifo
-                  ? '사전 검증 토큰의 SHA-256 해시를 넣습니다.'
-                  : '참가 토큰의 SHA-256 해시를 넣습니다. 동시 도착 묶음 참가자는 사전 검증 토큰 해시를 넣습니다.'
+                ? '대기실에 들어왔던 브라우저라 자동으로 채웠습니다. 아래 버튼만 누르면 됩니다.'
+                : `대기실에 들어왔던 브라우저에서 이 화면을 열면 자동으로 채워집니다. 직접 넣으려면 ${who} 토큰의 SHA-256 해시를 적어 주세요.`
             }
             {...(disabledReason ? { disabledReason } : {})}
             {...(defaultResult ? { result: defaultResult } : {})}
             defaultShowResult={v.matched}
-            {...(onVerify ? { onVerify, busyLabel: '결과 파일을 모아 다시 계산하는 중입니다' } : {})}
+            {...(onVerify ? { onVerify, busyLabel: '공개된 기록을 모아 순번을 다시 계산하는 중입니다' } : {})}
             {...(sizeNotice ? { sizeNotice } : {})}
           />
         </section>
         <SpecLink />
       </aside>
+
+      <details className="widget card lg:col-span-8" open={alarming || undefined}>
+        <summary className="row gap-3 p-4 md:p-5">
+          <i className="ic ic-doc ic-24" aria-hidden="true" style={{ color: 'var(--link)' }} />
+          <span className="col grow gap-0.5">
+            <span className="t-md fw-b">전문가용 공개 기록</span>
+            <span className="t-sm muted">직접 다시 계산할 때 쓰는 해시, 무작위 숫자, 명단 지문입니다</span>
+          </span>
+          <i className="ic ic-chevron-down fold-ic" aria-hidden="true" />
+        </summary>
+        <div className="col gap-7 border-t border-(--border) p-4 md:gap-9 md:p-5">
+          {v.fifo ? null : (
+            <section className="col gap-3.5 md:gap-4" aria-labelledby="h-tl">
+              <h2 className="t-lg" id="h-tl">
+                공개 기록
+              </h2>
+              <ShuffleProofPanel steps={timeline(proof, v, autofill)} />
+            </section>
+          )}
+          <BatchSection proof={proof} v={v} autofill={autofill} />
+        </div>
+      </details>
     </div>
   );
 }
@@ -377,20 +396,16 @@ function BatchSection({ proof: p, v, autofill }: { proof: ShuffleProof; v: Proof
   );
 }
 
-/** ⑦ 재현 규격·알고리즘 설명: 휴대폰은 줄 목록(.li), 태블릿 이상은 카드 */
+/** ⑦ 쉬운 설명과 재현 규격 문서(/help/shuffle) */
 function SpecLink() {
   return (
-    <>
-      <a className="li md:hidden" href={SHUFFLE_SPEC_URL} style={{ color: 'inherit', borderTop: '1px solid var(--border)' }}>
-        <i className="ic ic-doc ic-24" aria-hidden="true" style={{ color: 'var(--link)' }} />
-        <span className="li-title grow">재현 규격·알고리즘 설명</span>
-        <i className="ic ic-chevron-right" aria-hidden="true" />
-      </a>
-      <a className="card hidden items-center md:flex" href={SHUFFLE_SPEC_URL} style={{ gap: 14, padding: 18, color: 'inherit' }}>
-        <i className="ic ic-doc ic-24" aria-hidden="true" style={{ color: 'var(--link)' }} />
-        <span className="t-md fw-b grow">재현 규격·알고리즘 설명</span>
-        <i className="ic ic-chevron-right" aria-hidden="true" />
-      </a>
-    </>
+    <Link className="card row gap-3.5 p-4 text-(--text)" href={SHUFFLE_SPEC_URL}>
+      <i className="ic ic-info ic-24" aria-hidden="true" style={{ color: 'var(--link)' }} />
+      <span className="col grow gap-0.5">
+        <span className="t-md fw-b">순번 추첨 자세히 알아보기</span>
+        <span className="t-sm muted">직접 섞어 보는 체험과 재현 규격·알고리즘 설명</span>
+      </span>
+      <i className="ic ic-chevron-right" aria-hidden="true" />
+    </Link>
   );
 }

@@ -18,6 +18,11 @@
  * 순서는 tokens.json 그대로(애플 기기는 시스템 글꼴 먼저). kit.css는 고치지 않고, 같은 components 층의 뒤 규칙으로 --font만 둔다.
  */
 @layer components {
+  /* 띄어 쓰지 않는 일본어·중국어는 낱말 단위로 묶지 않는다(한국어 규칙 keep-all이면 줄이 일찍 끊긴다) */
+  .pk:is(:lang(ja), :lang(zh)) {
+    word-break: normal;
+    line-break: strict;
+  }
   .pk {
     --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard Variable", Pretendard,
       "Noto Sans KR", "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
@@ -44,5 +49,54 @@
       scroll-padding-top: 0;
       scroll-padding-bottom: 0;
     }
+  }
+}
+
+/*
+ * 움직임(소유자 결정 2026-12-14). 색·반경·그림자는 건드리지 않고, 길이와 가속은 디자인 토큰 motion(150·200·300ms, enter-expressive)을 쓴다.
+ * 움직임 줄이기 설정이면 모두 끈다. 글자를 투명하게 만들지 않고 자리만 옮긴다(움직이는 동안에도 읽히고 대비가 그대로다).
+ */
+@layer components {
+  @keyframes pk-like-pop {
+    0% { transform: scale(0.8); }
+    55% { transform: scale(1.25); }
+  }
+  @keyframes pk-section-rise {
+    from { transform: translateY(40px); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    /* 찜 하트: 누른 순간 한 번 튄다 */
+    .like-heart.is-pop {
+      animation: pk-like-pop 300ms cubic-bezier(0.03, 0.4, 0.1, 1);
+    }
+    /* 포스터: 카드에 올리면 그림이 틀 안에서 천천히 커진다 */
+    .pk-poster img {
+      transition: transform 300ms cubic-bezier(0.03, 0.4, 0.1, 1);
+    }
+    /* 큰 링크 판(굿즈 띠 등): 올리면 살짝 떠오른다 */
+    .pk-lift {
+      transition: transform 300ms cubic-bezier(0.03, 0.4, 0.1, 1), box-shadow 300ms cubic-bezier(0.35, 0, 0.35, 1);
+    }
+    @media (hover: hover) {
+      :is(a, article):hover > .pk-poster img {
+        transform: scale(1.05);
+      }
+      .pk-lift:hover,
+      a.card:hover {
+        transform: translateY(-3px);
+        box-shadow: var(--shadow-md);
+      }
+    }
+    /* 스크롤로 화면에 들어오는 구역: 아래에서 제자리로 올라온다. 지원하지 않는 브라우저는 제자리에 그대로 보인다 */
+    @supports (animation-timeline: view()) {
+      .pk-reveal {
+        animation: pk-section-rise linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 45%;
+      }
+    }
+  }
+  .like-heart {
+    display: inline-flex;
   }
 }

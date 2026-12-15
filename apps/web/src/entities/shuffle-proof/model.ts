@@ -58,8 +58,8 @@ const LUMEN: ShuffleProof = {
 /** 오픈 시각 '10/14(수) 20:00'(셔플 전 안내) */
 export const OPEN_TEXT = '10/14(수) 20:00';
 
-/** 재현 규격·알고리즘 설명(ADR-0050 결정 7, queue-admission §3). 공개 문서 주소는 [가정] — 배포 단계에서 정한다 */
-export const SHUFFLE_SPEC_URL = 'https://docs.peaket.example/queue/shuffle-spec';
+/** 쉬운 설명과 재현 규격·알고리즘 설명 화면(ADR-0050 결정 7, queue-admission §2 '재현 규격', ADR-0461) */
+export const SHUFFLE_SPEC_URL = '/help/shuffle';
 
 /** 회차의 셔플 검증 정보. 퍼블리싱에서는 모든 회차가 LUMEN 10/25 값을 빌려 쓰고, 정렬 방식만 공연 것을 따른다 */
 export function getShuffleProof(eventId: string, fifo: boolean): ShuffleProof {

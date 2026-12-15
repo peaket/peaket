@@ -78,4 +78,164 @@
     appearance: none;
     display: none;
   }
+
+  /* 입력칸 묶음(.input-group): 테두리가 있는 상자 전체가 한 칸이다. 안의 input·select를 상자 끝까지 늘려 어디를 눌러도 열리고 초점을 받게 하고,
+     초점 모양도 안쪽 요소가 아니라 상자 테두리에 그린다. 앞뒤 아이콘은 그림일 뿐이라 누르기를 안쪽 요소로 흘려보낸다.
+     값 14·12·8·20은 키트 .input-group의 여백·간격과 .ic 크기다 */
+  .input-group > .ic {
+    pointer-events: none;
+  }
+  .input-group > :is(input, select) {
+    align-self: stretch;
+    height: auto;
+    cursor: pointer;
+    border-radius: calc(var(--r-md) - 1px);
+  }
+  .input-group > input:not([type="date"], [type="time"], [type="datetime-local"]) {
+    cursor: text;
+  }
+  .input-group > :is(input, select):first-child {
+    margin-left: -14px;
+    padding-left: 14px;
+  }
+  .input-group > .ic:first-child + :is(input, select) {
+    margin-left: -42px;
+    padding-left: 42px;
+  }
+  .input-group > :is(input, select):last-child {
+    margin-right: -12px;
+    padding-right: 12px;
+  }
+  .input-group > :is(input, select):has(+ .ic:last-child) {
+    margin-right: -40px;
+    padding-right: 40px;
+  }
+  .pk .input-group :is(input, select):focus-visible {
+    outline: 0;
+  }
+  .input-group:has(> :is(input, select):focus-visible),
+  .input:focus-visible,
+  .textarea:focus-visible {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+  }
+  .pk :is(.input, .textarea):focus-visible {
+    outline: 0;
+  }
+  .input-group.is-error:has(> :is(input, select):focus-visible),
+  :is(.input, .textarea).is-error:focus-visible {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 2px var(--danger);
+  }
+  /* 강제 색 모드(고대비)는 그림자를 지우므로 테두리 밖 외곽선으로 되돌린다 */
+  @media (forced-colors: active) {
+    .input-group:has(> :is(input, select):focus-visible),
+    .pk :is(.input, .textarea):focus-visible {
+      outline: 2px solid;
+      outline-offset: 2px;
+    }
+  }
+  .input,
+  .textarea,
+  .input-group {
+    transition: border-color 150ms cubic-bezier(0.35, 0, 0.35, 1), box-shadow 150ms cubic-bezier(0.35, 0, 0.35, 1);
+  }
+
+  /* 겹침 창 정렬: 제목·설명·본문은 왼쪽 선을 맞추고, 버튼은 시트에서 같은 너비로, 대화상자에서 오른쪽 끝으로 모은다 */
+  .dialog,
+  .sheet {
+    align-items: stretch;
+    text-align: left;
+  }
+  .dialog > .state-icon,
+  .sheet > .state-icon {
+    align-self: flex-start;
+  }
+  .sheet > .btn {
+    width: 100%;
+  }
+  .dialog-actions {
+    margin-top: 8px;
+  }
+  .dialog-actions > .btn {
+    min-width: 88px;
+    min-height: 44px;
+  }
+  .dialog-title {
+    text-wrap: balance;
+  }
+
+  /* 움직임. 길이·가속은 디자인 토큰 motion(duration 150·200·300ms, easing enter·exit·enter-expressive)이다 */
+  @keyframes pk-fade {
+    from { opacity: 0; }
+  }
+  @keyframes pk-rise {
+    from { opacity: 0; transform: translateY(16px) scale(0.98); }
+  }
+  @keyframes pk-from-bottom {
+    from { transform: translateY(100%); }
+  }
+  @keyframes pk-from-right {
+    from { transform: translateX(100%); }
+  }
+  @keyframes pk-from-left {
+    from { transform: translateX(-100%); }
+  }
+  @keyframes pk-from-below {
+    from { transform: translateY(160px); }
+  }
+  @keyframes pk-to-below {
+    to { transform: translateY(160px); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .scrim,
+    .pk-modal-scrim {
+      animation: pk-fade 200ms cubic-bezier(0, 0, 0.15, 1);
+    }
+    .scrim > .dialog,
+    .scrim > .sheet,
+    .pk-modal-scrim > .pk-modal {
+      animation: pk-rise 300ms cubic-bezier(0.03, 0.4, 0.1, 1);
+    }
+    .scrim.right > .dialog {
+      animation-name: pk-from-right;
+    }
+    .scrim.left > .drawer {
+      animation: pk-from-left 300ms cubic-bezier(0.03, 0.4, 0.1, 1);
+    }
+    @media (max-width: 767.98px) {
+      .scrim.bottom > .sheet,
+      .pk-modal-scrim > .pk-modal {
+        animation-name: pk-from-bottom;
+      }
+    }
+    .is-leaving,
+    .is-leaving > :is(.dialog, .sheet, .pk-modal, .drawer) {
+      animation-direction: reverse !important;
+      animation-duration: 200ms !important;
+      animation-timing-function: cubic-bezier(0, 0, 0.65, 1) !important;
+      animation-fill-mode: both !important;
+    }
+
+    /* 화면 아래 바깥에서 올라오고 다시 바깥으로 내려가는 알림(토스트). 160px는 토스트 높이와 아래 여백(96)을 더한 것보다 크다 */
+    .pk-slide {
+      animation: pk-from-below 300ms cubic-bezier(0.03, 0.4, 0.1, 1);
+    }
+    .pk-slide.is-out {
+      animation: pk-to-below 200ms cubic-bezier(0.35, 0, 1, 1) forwards;
+    }
+
+    /* 누르는 요소: 올리면 색이 부드럽게 바뀌고, 누르면 살짝 눌린다 */
+    .btn,
+    .icon-btn,
+    .chip,
+    .tab,
+    .card {
+      transition: background-color 150ms cubic-bezier(0.35, 0, 0.35, 1), border-color 150ms cubic-bezier(0.35, 0, 0.35, 1),
+        box-shadow 200ms cubic-bezier(0.35, 0, 0.35, 1), transform 200ms cubic-bezier(0.03, 0.4, 0.1, 1), color 150ms;
+    }
+    :is(.btn, .icon-btn, .chip):active:not(:disabled, [aria-disabled="true"]) {
+      transform: scale(0.97);
+    }
+  }
 }

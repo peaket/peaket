@@ -10,15 +10,25 @@
 // 세 변형 모두 로그인한 화면이면 로그아웃에 닿고, 같은 확인 대화상자를 쓴다(ASVS 7.4.4).
 // 화면 본문은 그리지 않는다: children에 <main id="main" tabIndex={-1}>을 넣는다. 링크는 renderLink로 앱 라우터의 Link를 넣는다.
 // renderLink·onNavigate는 함수라서 서버 컴포넌트가 바로 넘길 수 없다 — 앱의 'use client' 감싸개에서 넘긴다(README).
-import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { cx } from "../../lib/cx";
 import { renderLinkOrAnchor, type RenderLink, type RenderLinkProps } from "../../lib/link";
 import { focusableIn, useFocusTrap, useOutsidePress } from "./focus-trap";
 import { SkipLink } from "../SkipLink";
-import { LogoutDialog } from "./LogoutDialog";
-import { WebFooter, type WebFooterHrefs } from "./WebFooter";
+import { LocaleLinks, WebFooter, type WebFooterHrefs, type WebShellLocale } from "./WebFooter";
 import { WebSearchBox, type WebSearchPopup, type WebSearchSuggestion } from "./WebSearchBox";
-import { WebShellModal } from "./WebShellModal";
+
+const loadMenuSheet = () => import("./MenuSheet");
+const loadLogoutDialog = () => import("./LogoutDialog");
+const MenuSheet = lazy(() => loadMenuSheet().then((m) => ({ default: m.MenuSheet })));
+const LogoutDialog = lazy(() => loadLogoutDialog().then((m) => ({ default: m.LogoutDialog })));
+
+/** 한 번이라도 열렸는가. 닫히는 움직임을 그리도록 연 뒤에는 계속 둔다 */
+function useOpenedOnce(open: boolean): boolean {
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
+  return opened || open;
+}
 
 export type WebShellVariant = "default" | "focus" | "staff" | "minimal";
 export type WebNavKey = "home" | "events" | "upcoming" | "shop";
@@ -144,6 +154,8 @@ export interface WebShellProps {
   /** 주 메뉴에서 지금 화면(aria-current) */
   current?: WebNavKey | null;
   hrefs?: Partial<WebShellHrefs>;
+  /** 지금 화면의 언어(언어 고르기에 표시) */
+  locale?: WebShellLocale;
   /** '전체 장르' 창의 장르 목록 */
   genres?: readonly WebShellGenre[];
   /** 통합 검색창 후보 */
@@ -198,6 +210,7 @@ export function WebShell({
   userPending = false,
   current = null,
   hrefs: hrefsProp,
+  locale = "ko",
   genres = [],
   searchSuggestions,
   getSearchSuggestions,
@@ -224,6 +237,14 @@ export function WebShell({
   const hrefs: WebShellHrefs = { ...WEB_SHELL_DEFAULT_HREFS, ...hrefsProp, locales: { ...WEB_SHELL_DEFAULT_HREFS.locales, ...hrefsProp?.locales } };
   const [menuOpen, setMenuOpen] = useState(defaultOpen === "menu");
   const [logoutOpen, setLogoutOpen] = useState(defaultOpen === "logout");
+  const menuOpened = useOpenedOnce(menuOpen);
+  const logoutOpened = useOpenedOnce(logoutOpen);
+  // 누르면 바로 열리게, 첫 화면이 자리 잡은 뒤(2초 [가정]) 미리 받아 둔다
+  useEffect(() => {
+    const warm = () => void Promise.all([loadMenuSheet(), loadLogoutDialog()]).catch(() => undefined);
+    const timer = setTimeout(warm, 2000);
+    return () => clearTimeout(timer);
+  }, []);
   /** 로그아웃을 보내는 중(true)·실패 글(문자열)·없음(null) */
   const [logoutState, setLogoutState] = useState<true | string | null>(null);
   // 휴대폰·태블릿 검색 모드 머리. 아이콘으로 열었으면 입력에 초점, [취소]로 닫으면 아이콘으로 초점을 돌려준다
@@ -369,16 +390,22 @@ export function WebShell({
             </div>
           </header>
 
-          <MenuSheet
-            open={menuOpen}
-            onClose={() => setMenuOpen(false)}
-            user={user}
-            userPending={userPending}
-            hrefs={hrefs}
-            current={current}
-            onLogout={askLogout}
-            renderLink={renderLink}
-          />
+          {menuOpened ? (
+            <Suspense fallback={null}>
+              <MenuSheet
+                open={menuOpen}
+                onClose={() => setMenuOpen(false)}
+                user={user}
+                userPending={userPending}
+                hrefs={hrefs}
+                nav={mainNav(hrefs)}
+                locale={locale}
+                current={current}
+                onLogout={askLogout}
+                renderLink={renderLink}
+              />
+            </Suspense>
+          ) : null}
         </>
       )}
 
@@ -470,7 +497,7 @@ export function WebShell({
 
       {children}
 
-      {showFooter && <WebFooter hrefs={hrefs} businessInfo={businessInfo} renderLink={renderLink} />}
+      {showFooter && <WebFooter hrefs={hrefs} businessInfo={businessInfo} locale={locale} renderLink={renderLink} />}
       {bottomBar}
 
       {updateAvailable && (
@@ -483,26 +510,30 @@ export function WebShell({
         </div>
       )}
 
-      <LogoutDialog
-        open={logoutOpen}
-        busy={logoutState === true}
-        error={logoutState === true ? null : logoutState}
-        onClose={() => {
-          if (logoutState === true) return;
-          setLogoutOpen(false);
-          setLogoutState(null);
-        }}
-        onConfirm={(opts) => {
-          setLogoutState(true);
-          void Promise.resolve(onLogout?.(opts)).then(
-            (out) => {
-              setLogoutState(out?.error ?? null);
-              if (!out?.error) setLogoutOpen(false);
-            },
-            () => setLogoutState("로그아웃하지 못했습니다. 다시 시도해 주세요"),
-          );
-        }}
-      />
+      {logoutOpened ? (
+        <Suspense fallback={null}>
+          <LogoutDialog
+            open={logoutOpen}
+            busy={logoutState === true}
+            error={logoutState === true ? null : logoutState}
+            onClose={() => {
+              if (logoutState === true) return;
+              setLogoutOpen(false);
+              setLogoutState(null);
+            }}
+            onConfirm={(opts) => {
+              setLogoutState(true);
+              void Promise.resolve(onLogout?.(opts)).then(
+                (out) => {
+                  setLogoutState(out?.error ?? null);
+                  if (!out?.error) setLogoutOpen(false);
+                },
+                () => setLogoutState("로그아웃하지 못했습니다. 다시 시도해 주세요"),
+              );
+            }}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
@@ -760,112 +791,5 @@ function GenrePopover({
         </div>
       )}
     </div>
-  );
-}
-
-/** 휴대폰·태블릿 메뉴 시트(d5 §3.1 'sm 360 · 메뉴 시트'): 계정 · 주 메뉴 · 내 메뉴 · 고객센터 · 언어 · 로그아웃 */
-function MenuSheet({
-  open,
-  onClose,
-  user,
-  userPending,
-  hrefs,
-  current,
-  onLogout,
-  renderLink,
-}: {
-  open: boolean;
-  onClose: () => void;
-  user: WebShellUser | null;
-  userPending: boolean;
-  hrefs: WebShellHrefs;
-  current: WebNavKey | null;
-  onLogout: () => void;
-  renderLink?: RenderLink;
-}) {
-  const row = (href: string, label: string, opts?: { icon?: string; current?: boolean }) =>
-    renderLinkOrAnchor(renderLink, {
-      href,
-      className: "li text-(--text)",
-      "aria-current": opts?.current ? "page" : undefined,
-      children: (
-        <>
-          {opts?.icon ? <i className={cx("ic", opts.icon)} aria-hidden="true" style={{ color: "var(--text-muted)" }} /> : null}
-          <span className={cx("li-title grow", opts?.current && "fw-b")}>{label}</span>
-          <i className="ic ic-chevron-right" aria-hidden="true" style={{ color: "var(--text-muted)" }} />
-        </>
-      ),
-    });
-  const avatar = user ? (user.avatarText ?? Array.from(user.name)[0] ?? "") : "";
-  return (
-    <WebShellModal open={open} onClose={onClose} title="메뉴" kind="sheet" closeLabel="메뉴 닫기" scroll>
-      <div
-        className="col"
-        style={{ gap: 16 }}
-        onClick={(e) => {
-          if ((e.target as HTMLElement).closest("a")) onClose();
-        }}
-      >
-        {user ? (
-          <div className="row" style={{ gap: 10 }}>
-            <span className="avatar">{avatar}</span>
-            <span className="t-md fw-b">{user.name}</span>
-            {user.verified ? (
-              <span className="badge badge-success">
-                <i className="ic ic-check" aria-hidden="true" />
-                본인확인 완료
-              </span>
-            ) : (
-              <span className="badge badge-warning">본인확인 전</span>
-            )}
-          </div>
-        ) : userPending ? (
-          <span className="skel h-[52px] rounded-[12px]" aria-hidden="true" />
-        ) : (
-          renderLinkOrAnchor(renderLink, { href: hrefs.login, className: "btn btn-primary btn-lg btn-block", children: "로그인" })
-        )}
-        <nav aria-label="주 메뉴">
-          <ul className="border-t border-(--border)">
-            {mainNav(hrefs).map((n) => (
-              <li key={n.key}>{row(n.href, n.label, { current: current === n.key })}</li>
-            ))}
-            <li>{row(hrefs.allGenres, "전체 장르", { icon: "ic-genre-all" })}</li>
-          </ul>
-        </nav>
-        <nav aria-label="내 메뉴">
-          <ul className="border-t border-(--border)">
-            <li>{row(hrefs.myTickets, "마이 티켓", { icon: "ic-ticket" })}</li>
-            <li>{row(hrefs.orders, "예매·주문 내역", { icon: "ic-receipt" })}</li>
-            <li>{row(hrefs.likes, "관심 공연·알림(찜)", { icon: "ic-heart" })}</li>
-            {user ? <li>{row(hrefs.notifications, "알림함", { icon: "ic-bell" })}</li> : null}
-            {user ? <li>{row(hrefs.settings, "계정 설정", { icon: "ic-settings" })}</li> : null}
-            {user?.hasStaffAssignment ? <li>{row(hrefs.staff, "현장 근무", { icon: "ic-scan" })}</li> : null}
-            <li>{row(hrefs.help, "고객센터", { icon: "ic-help" })}</li>
-          </ul>
-        </nav>
-        <div className="row wrap t-sm" style={{ gap: "4px 12px" }}>
-          <i className="ic ic-globe ic-16" aria-hidden="true" />
-          <span className="sr-only">언어</span>
-          <a href={hrefs.locales.ko} lang="ko" aria-current="true" className="fw-b text-(--text)">
-            한국어
-          </a>
-          <a href={hrefs.locales.en} lang="en">
-            English
-          </a>
-          <a href={hrefs.locales.ja} lang="ja">
-            日本語
-          </a>
-          <a href={hrefs.locales.zh} lang="zh">
-            中文
-          </a>
-        </div>
-        {user ? (
-          <button className="btn btn-outline btn-block" type="button" aria-haspopup="dialog" onClick={onLogout}>
-            <i className="ic ic-logout" aria-hidden="true" />
-            로그아웃
-          </button>
-        ) : null}
-      </div>
-    </WebShellModal>
   );
 }

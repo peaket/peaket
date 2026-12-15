@@ -281,6 +281,20 @@ const propsTypeNaming = {
 const SEGMENT_CONFIG = new Set(['dynamic', 'dynamicParams', 'revalidate', 'fetchCache', 'runtime', 'preferredRegion', 'maxDuration', 'instant', 'experimental_ppr']);
 const isPlainLiteral = (n) => n?.type === 'Literal' || (n?.type === 'UnaryExpression' && n.argument.type === 'Literal');
 
+/**
+ * `export const generateMetadata = localizedMetadata('/shop', base)`: 로케일 접두 화면이 한국어 화면의 제목을 그 언어로 바꿔 다시 내보내는 한 줄(ADR-0461).
+ * 생성기(apps/web/scripts/locale-routes.mjs)가 쓰고, 인수는 주소 틀 글과 가져온 이름뿐이다
+ */
+const isLocalizedMetadata = (d) =>
+  d.id.type === 'Identifier' &&
+  d.id.name === 'generateMetadata' &&
+  d.init?.type === 'CallExpression' &&
+  d.init.callee.type === 'Identifier' &&
+  d.init.callee.name === 'localizedMetadata' &&
+  d.init.arguments.length === 2 &&
+  d.init.arguments[0].type === 'Literal' &&
+  d.init.arguments[1].type === 'Identifier';
+
 const routeReexportOnly = {
   meta: {
     type: 'problem',
@@ -299,6 +313,7 @@ const routeReexportOnly = {
       if (s.type === 'ExportNamedDeclaration' && !s.declaration) return true; // export { a } from '…' / export { a }
       if (s.type === 'ExportDefaultDeclaration') return s.declaration.type === 'Identifier';
       if (s.type === 'ExportNamedDeclaration' && s.declaration.type === 'VariableDeclaration') {
+        if (s.declaration.declarations.every(isLocalizedMetadata)) return true;
         return s.declaration.declarations.every((d) => d.id.type === 'Identifier' && SEGMENT_CONFIG.has(d.id.name) && isPlainLiteral(d.init));
       }
       return false;

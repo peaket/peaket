@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { SEAT_MODE_LABEL, SORT_MODE_LABEL } from '@/entities/production';
-import { CopyTextButton, ShareButton } from '@/features/copy-share';
+import { ShareButton } from '@/features/copy-share';
 import { GENRES, searchHref } from '@/shared/config/genres';
 import { hiddenLinkHref } from '@/shared/config/hidden-link';
 import { SITE_ORIGIN } from '@/shared/config/origins';
@@ -21,7 +21,7 @@ import { derivativeUrl } from '@/shared/lib/image-loader';
 import { PicturePoster } from '@/shared/ui/PicturePoster';
 import { AppShell } from '@/widgets/app-shell';
 import { isEventId, loadEvent, popularEventIds } from '../api/load-event';
-import { AUTO_SEAT_NOTE, brokerNotice, LEGAL_RESALE_NOTICE, SORT_NOTICE } from '../model/content';
+import { AUTO_SEAT_NOTE, brokerNotice, LEGAL_RESALE_NOTICE, SORT_NOTICE, sortNoticeText } from '../model/content';
 import { jsonLdText, offerAvailability, type EventDetail } from '../model/detail';
 import { BookingBar, BookingFacts, BookingPanelCta, BookingPreverifyCard, BookingProvider, type BookingData } from './Booking';
 import { DescriptionDoc } from './DescriptionDoc';
@@ -31,6 +31,7 @@ import { DetailPersonalProvider } from './DetailPersonal';
 import { PreverifyProvider } from './Preverify';
 import { DetailReviewModals, HeroRating, ReviewSection, ReviewSummaryProvider } from './DetailReviews';
 import { VerifyStatusRow } from './DetailVerify';
+import { VenueSection } from './VenueSection';
 import { VerifyReturnResume } from './VerifyReturnResume';
 
 type Props = { params: Promise<{ id: string }> };
@@ -48,7 +49,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (r.kind === 'missing') return { title: '페이지를 찾을 수 없습니다', robots: { index: false, follow: false } };
   const d = r.detail;
   // 회차마다 자기 주소가 정규 주소다(ADR-0153). 제목에 회차 일시를 넣어 같은 공연의 회차끼리 비슷한 페이지로 묶이지 않게 한다
-  return { title: `${d.title} ${d.roundLabel}`, alternates: { canonical: `${SITE_ORIGIN}/events/${d.eventId}`, languages: languageAlternates(`/events/${d.eventId}`) } };
+  return { title: `${d.title} · ${d.roundLabel}`, alternates: { canonical: `${SITE_ORIGIN}/events/${d.eventId}`, languages: languageAlternates(`/events/${d.eventId}`) } };
 }
 
 /** 섹션 사이: 휴대폰·태블릿은 8px 바탕 띠, 데스크톱은 1px 선 */
@@ -109,7 +110,7 @@ export async function EventDetailPage({ params, locale }: Props & { locale?: Loc
           <AppShell variant="default">
             <EventJsonLd d={d} atMs={r.fetchedAtMs} />
             <VerifyReturnResume loginHref={loginHref} />
-            <DetailModalsProvider initial={null} sellerName={d.sellerName} seller={d.seller} sortText={sort.body} perPerson={d.perPersonLimit} loginHref={loginHref}>
+            <DetailModalsProvider initial={null} sellerName={d.sellerName} seller={d.seller} sortText={sortNoticeText(sort)} perPerson={d.perPersonLimit} loginHref={loginHref}>
               <main className="page-main pb-6 lg:pb-0" id="main" tabIndex={-1}>
                 <div className="mx-auto w-full max-w-[1280px] lg:grid lg:grid-cols-12 lg:items-start lg:gap-x-6 lg:px-8 lg:pt-8 lg:pb-16">
                   <div className="col min-w-0 lg:col-span-8">
@@ -133,8 +134,18 @@ export async function EventDetailPage({ params, locale }: Props & { locale?: Loc
                         <i className="ic ic-info" aria-hidden="true" />
                         <div className="banner-body">
                           <span className="banner-title">{sort.title}</span>
-                          {sort.body}
-                          {d.seatMode === 'AUTO' ? ` ${AUTO_SEAT_NOTE}.` : null}
+                          <p>{sort.body}</p>
+                          {sort.steps ? (
+                            <dl className="mt-2 grid grid-cols-[minmax(64px,max-content)_minmax(0,1fr)] gap-x-2 gap-y-2">
+                              {sort.steps.map((x) => (
+                                <div key={x.when} className="contents">
+                                  <dt className="fw-b">{x.when}</dt>
+                                  <dd>{x.text}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          ) : null}
+                          {d.seatMode === 'AUTO' ? <p className="mt-2">{AUTO_SEAT_NOTE}.</p> : null}
                         </div>
                       </div>
                     </section>
@@ -208,51 +219,15 @@ export async function EventDetailPage({ params, locale }: Props & { locale?: Loc
                       >
                         <i className="ic ic-shield ic-24" aria-hidden="true" style={{ color: 'var(--link)' }} />
                         <span className="col grow" style={{ gap: 2 }}>
-                          <span className="li-title md:font-bold">셔플 검증</span>
-                          <span className="li-sub md:text-sm md:leading-[19px]">누구나 공개된 시드·비콘·참가자 목록으로 전체 순서를 다시 계산할 수 있습니다</span>
+                          <span className="li-title md:font-bold">순번, 공정하게 정해졌나요?</span>
+                          <span className="li-sub md:text-sm md:leading-[19px]">순번을 피켓이 마음대로 정하지 않았는지 버튼 하나로 확인할 수 있습니다</span>
                         </span>
                         <i className="ic ic-chevron-right" aria-hidden="true" />
                       </Link>
                     </section>
                     {GAP}
 
-                    <section className={cx(SEC, 'gap-3 lg:gap-3.5')} id="sec-venue" aria-labelledby="h-venue">
-                      <h2 className="t-lg" id="h-venue">
-                        장소
-                      </h2>
-                      <div className="card col gap-3 p-4 md:flex-row md:items-center md:gap-4 md:px-5 md:py-[18px]">
-                        <i className="ic ic-pin ic-24 hidden md:inline-block" aria-hidden="true" />
-                        <div className="col grow gap-3 md:gap-0.5">
-                          <div className="row" style={{ gap: 8 }}>
-                            <i className="ic ic-pin md:hidden" aria-hidden="true" />
-                            <strong className="t-md fw-b">{d.place.name}</strong>
-                          </div>
-                          {d.place.address ? (
-                            <div className="row between gap-2">
-                              <span className="t-sm muted" id="venue-addr">
-                                {d.place.address}
-                              </span>
-                              <CopyTextButton text={d.place.address} label="주소 복사" describedBy="venue-addr" done="주소를 복사했습니다" className="md:hidden" />
-                            </div>
-                          ) : null}
-                          {d.place.id ? (
-                            <Link className="link-more md:hidden" href={searchHref.venue(d.place.id)}>
-                              이 공연장의 다른 공연
-                              <i className="ic ic-chevron-right" aria-hidden="true" />
-                            </Link>
-                          ) : null}
-                        </div>
-                        {d.place.address ? (
-                          <CopyTextButton text={d.place.address} label="주소 복사" describedBy="venue-addr" done="주소를 복사했습니다" className="hidden md:inline-flex" />
-                        ) : null}
-                      </div>
-                      {d.place.id ? (
-                        <Link className="link-more hidden self-start md:inline-flex" href={searchHref.venue(d.place.id)}>
-                          이 공연장의 다른 공연
-                          <i className="ic ic-chevron-right" aria-hidden="true" />
-                        </Link>
-                      ) : null}
-                    </section>
+                    <VenueSection place={d.place} productionId={d.productionId} sectionClass={cx(SEC, 'gap-4')} />
                     {GAP}
 
                     <ReviewSection path={path} sectionClass={SEC} />
@@ -341,7 +316,7 @@ function Hero({ d, booking, loginHref }: { d: EventDetail; booking: BookingData;
               {d.title}
             </h1>
             <WishButton variant="icon" loginHref={loginHref} className="lg:hidden" />
-            <ShareButton title={d.title} variant="icon" className="lg:hidden" />
+            <ShareButton title={d.title} imageUrl={d.posterUrl} variant="icon" className="lg:hidden" />
           </div>
           {d.infoLine ? <p className="t-sm muted md:text-base md:leading-[22px] lg:order-3">{d.infoLine}</p> : null}
           <div className="row wrap lg:order-1" style={{ gap: 6 }}>
@@ -352,7 +327,7 @@ function Hero({ d, booking, loginHref }: { d: EventDetail; booking: BookingData;
           <HeroRating />
           <div className="row hidden lg:order-5 lg:flex" style={{ gap: 8, marginTop: 4 }}>
             <WishButton variant="outline" loginHref={loginHref} />
-            <ShareButton title={d.title} variant="outline" />
+            <ShareButton title={d.title} imageUrl={d.posterUrl} variant="outline" />
           </div>
         </div>
         <div className="divider hidden md:block lg:hidden" />

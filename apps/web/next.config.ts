@@ -17,6 +17,11 @@ const seedCssPoc = process.env.PEAKET_POC === 'seed-css';
 // - Cache Components를 켠다: (cached) 묶음은 빌드 때 정적 셸, (request) 묶음은 루트 레이아웃이 요청 nonce를 읽어 정적 셸 없이 그린다(FE-T35).
 // - 해시 방식(SRI)을 켠다: 외부 스크립트에 integrity를 단다(배포 경로의 변조 확인). App Router 인라인 스크립트는 덮지 못한다(SRI PoC, csp/web.spec.mjs).
 // - 화면 묶음별 보안 헤더는 proxy.ts가 단다.
+// 계약 패키지는 개발 서버에서도 빌드한 dist를 읽는다: 원본(src/gen)의 './x.js' 가져오기를 Turbopack이 .ts로 풀지 못해 로그인 경로가 500이 된다
+const CONTRACTS_DIST = {
+  '@peaket/contracts/proto': '../../packages/contracts/dist/proto/index.js',
+  '@peaket/contracts/openapi/tickets': '../../packages/contracts/dist/openapi/tickets.js',
+};
 // 데모 SIMULATOR 결제창은 빌드 값이 있을 때만 묶음에 든다(FE-T21, ADR-0253). 그 밖은 대역을 싣는다
 const simulatorWindowModule = process.env.NEXT_PUBLIC_PEAKET_PG_SIMULATOR === '1' ? './src/entities/payment/windows/simulator.ts' : './src/entities/payment/windows/simulator-absent.ts';
 
@@ -60,12 +65,10 @@ const config: NextConfig = {
     '@opentelemetry/sdk-trace',
   ],
   transpilePackages: ['@peaket/ds', '@peaket/api-client', '@peaket/seatmap'],
+  // JSX 런타임을 우리 것으로 바꾼다(tsconfig.json jsxImportSource): 한국어가 든 요소를 로케일 화면에서 그 언어로 그린다(ADR-0461)
   // SEED recipe를 층 판(@layer seed-components)으로 돌린다. Turbopack은 내보내기 조건 seed-layered를 고르지 못해서다(d2 §1, FE-T36)
   // 오류 수집 조각은 공개 DSN이 있을 때만 묶음에 든다(docs/frontend.md §5.8 '관측 라이브러리의 몫')
-  turbopack: {
-    root: path.join(import.meta.dirname, '../..'),
-    resolveAlias: { ...seedLayeredAlias(import.meta.dirname), 'peaket-pg-simulator-window': simulatorWindowModule, 'peaket-browser-errors': browserErrorsModule(process.env) },
-  },
+  turbopack: { root: path.join(import.meta.dirname, '../..'), resolveAlias: { ...seedLayeredAlias(import.meta.dirname), ...CONTRACTS_DIST, 'peaket-l10n/jsx-runtime': './src/shared/i18n/jsx/jsx-runtime.ts', 'peaket-l10n/jsx-dev-runtime': './src/shared/i18n/jsx/jsx-dev-runtime.ts', 'peaket-content-phrases': process.env.PEAKET_DEMO_CONTENT === '1' ? './scripts/mock-api/demo-phrases/index.ts' : './src/shared/i18n/content/absent.ts', 'peaket-pg-simulator-window': simulatorWindowModule, 'peaket-browser-errors': browserErrorsModule(process.env) } },
   pageExtensions: seedCssPoc ? ['poc.tsx', 'tsx', 'ts', 'jsx', 'js'] : ['tsx', 'ts', 'jsx', 'js'],
   // 루트 레이아웃이 둘((cached)·(request))이라 맞는 경로가 없는 주소는 app/global-not-found.tsx가 받는다(Next.js 16 실험 기능)
   cacheComponents: true,

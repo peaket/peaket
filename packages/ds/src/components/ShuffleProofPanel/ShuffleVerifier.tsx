@@ -16,6 +16,8 @@ export interface ShuffleVerifierProps {
   /** 자동으로 채운 값(같은 브라우저의 토큰 해시). 없으면 빈 입력 */
   autofill?: string;
   hint: string;
+  /** 확인 버튼 글. 기본 '다시 계산해 확인' */
+  actionLabel?: string;
   /** 원본 시드 공개 전이면 그 이유 글. 있으면 버튼은 이유 있는 비활성 */
   disabledReason?: string;
   /** 누르면 보일 결과(목업, onVerify가 없을 때) */
@@ -36,6 +38,7 @@ export function ShuffleVerifier({
   tokenLabel,
   autofill,
   hint,
+  actionLabel = '다시 계산해 확인',
   disabledReason,
   result,
   defaultShowResult = false,
@@ -71,7 +74,7 @@ export function ShuffleVerifier({
         if (!disabledReason) verify();
       }}
     >
-      다시 계산해 확인
+      {actionLabel}
     </button>
   );
   return (

@@ -1,6 +1,7 @@
 'use client';
 // SCR-041 양도 수락 실제 화면(F-05-2). 첫 이동은 정적 셸이고, 요청 값은 화면 스크립트가 같은 사이트 요청으로 읽는다(R-T21 ③).
 // 고지 세 문장이 수락 버튼보다 먼저 읽힌다(d5 §5.23, POL-017·ADR-0173 결정 4). 두 번째 버튼은 F-05-11에서 붙였다.
+import { dateTimeText } from '@/shared/lib/kst';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { NoticeBanner } from '@peaket/ds/NoticeBanner';
@@ -152,7 +153,7 @@ export function TransferOfferLive({ offerId }: { offerId: string }) {
               }
               deadline={
                 v.deadline === 'active' && offer.expiresAt
-                  ? { label: '수락 기한', value: new Date(offer.expiresAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) }
+                  ? { label: '수락 기한', value: dateTimeText(Date.parse(offer.expiresAt)) }
                   : v.deadline === 'expired'
                     ? { label: '수락 기한', value: '지남', expired: true }
                     : undefined
