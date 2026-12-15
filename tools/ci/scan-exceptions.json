@@ -30,6 +30,16 @@
       "count": 1,
       "createdOn": "2026-12-04",
       "reviewOn": "2027-12-04"
+    },
+    {
+      "tool": "trivy-config",
+      "rule": "AWS-0104",
+      "path": "infra/stacks/demo/network.tf",
+      "reason": "임시 데모 D의 단일 노드 k3s EC2가 k3s 설치(get.k3s.io)·GHCR 이미지·AWS API(SSM)로 나가야 한다. 고정 예산으로 NAT 게이트웨이·VPC 끝점을 두지 않아 공개 인터넷 송신을 허용한다. 완화: 인바운드는 80·443만, SSH 없음(SSM), IMDSv2·암호화 gp3, 6시간 TTL 파괴, 예산 경보 50·80·100%, 비밀은 저장소 밖, 운영 미배포(ADR-0469)",
+      "adr": "ADR-0469",
+      "count": 1,
+      "createdOn": "2026-12-16",
+      "reviewOn": "2027-12-16"
     }
   ]
 }
