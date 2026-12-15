@@ -680,3 +680,147 @@ test('F09-3-GEN-01 생성 파일이 원천과 같다', async () => {
     assert.equal(text, render(spec), `${name}이 원천과 다르다`);
   }
 });
+
+// ── INF-020-kafka-2026-12-16: 제어 토픽 둘·워크로드 Kafka 환경 값·MSK IAM 권한 ─────────────
+
+const INF020_TOPICS = {
+  'control.settings': { cluster: 'trade-control', partitions: 3, replicationFactor: 3, retentionMs: 604800000, segmentMs: 86400000, cleanupPolicy: 'compact' },
+  'control.sessions-terminated': { cluster: 'trade-control', partitions: 3, replicationFactor: 3, retentionMs: 604800000, segmentMs: 86400000, cleanupPolicy: 'delete' },
+};
+const INF020_WORKLOADS = {
+  'identity-svc': {
+    readTopics: ['control.settings', 'control.sessions-terminated'],
+    writeTopics: [],
+    consumerGroups: ['identity-svc-<pod>.control.settings', 'identity-svc-<pod>.control.sessions-terminated'],
+    clusters: ['trade-control'],
+  },
+  'payment-svc': {
+    readTopics: ['control.settings', 'control.sessions-terminated'],
+    writeTopics: [],
+    consumerGroups: ['payment-svc-<pod>.control.settings', 'payment-svc-<pod>.control.sessions-terminated'],
+    clusters: ['trade-control'],
+  },
+  'ticket-svc': {
+    readTopics: ['control.settings', 'control.sessions-terminated'],
+    writeTopics: [],
+    consumerGroups: ['ticket-svc-<pod>.control.settings', 'ticket-svc-<pod>.control.sessions-terminated'],
+    clusters: ['trade-control'],
+  },
+  'trust-svc': {
+    readTopics: ['control.settings', 'telemetry.trust-candidates'],
+    writeTopics: ['telemetry.behavior', 'telemetry.trust-verdicts'],
+    consumerGroups: ['trust-svc-<pod>.control.settings', 'peaket.trust-svc.reassess.<env>'],
+    clusters: ['trade-control', 'telemetry'],
+  },
+  'realtime-gw': {
+    readTopics: ['control.settings'],
+    writeTopics: [],
+    consumerGroups: ['realtime-gw-<pod>.control.settings'],
+    clusters: ['trade-control'],
+  },
+  'admission-ctrl': {
+    readTopics: ['control.settings'],
+    writeTopics: [],
+    consumerGroups: ['admission-ctrl-<pod>.control.settings'],
+    clusters: ['trade-control'],
+  },
+};
+
+test('INF020-KAFKA ① 제어 토픽 둘이 거래·제어 클러스터에 선언되고 생성 topics.yaml이 원천과 같다', () => {
+  const spec = readSpec();
+  const byName = new Map(spec.msk.topicOverrides.map((t) => [t.name, t]));
+  for (const [name, want] of Object.entries(INF020_TOPICS)) {
+    assert.ok(byName.has(name), `${name}이 topicOverrides에 없다`);
+    assert.deepEqual(byName.get(name), { name, ...want }, `${name}의 토픽 설정이 정본과 다르다`);
+  }
+  const generated = readGenYaml('topics.yaml');
+  for (const [name, want] of Object.entries(INF020_TOPICS)) {
+    const out = generated.topics.find((t) => t.name === name);
+    assert.ok(out, `${name}이 생성 topics.yaml에 없다`);
+    assert.deepEqual(out, { name, ...want }, `${name}의 생성 토픽이 원천과 다르다`);
+  }
+  // 압축 토픽은 cleanupPolicy가 compact이고 세션 종료 토픽은 delete다.
+  assert.equal(generated.topics.find((t) => t.name === 'control.settings').cleanupPolicy, 'compact');
+  assert.equal(generated.topics.find((t) => t.name === 'control.sessions-terminated').cleanupPolicy, 'delete');
+});
+
+test('INF020-KAFKA ② 여섯 워크로드의 MSK IAM 역할·제어 토픽·파드별 소비자 그룹이 선언된다', async () => {
+  const spec = readSpec();
+  const workloads = new Map(spec.mskIam.workloads.map((w) => [w.name, w]));
+  for (const [name, want] of Object.entries(INF020_WORKLOADS)) {
+    const w = workloads.get(name);
+    assert.ok(w, `mskIam.workloads에 ${name}이 없다`);
+    assert.equal(w.kind, 'api', `${name} kind`);
+    assert.equal(w.podIdentityRole?.name, `peaket-${name}`, `${name} Pod Identity 역할`);
+    assert.equal(w.mskRole?.name, `peaket-msk-${name}`, `${name} MSK 역할`);
+    assert.equal(w.mskRole?.trust?.principal, `peaket-${name}`, `${name} MSK 역할 신뢰 주체`);
+    assert.equal(w.mskRole?.trust?.action, 'sts:AssumeRole', `${name} 신뢰 동작`);
+    assert.equal(w.sessionName, `${name}-<env>`, `${name} 세션 이름`);
+    assert.deepEqual([...w.readTopics].sort(), [...want.readTopics].sort(), `${name} 읽기 토픽`);
+    assert.deepEqual([...w.writeTopics].sort(), [...want.writeTopics].sort(), `${name} 쓰기 토픽`);
+    assert.deepEqual([...w.consumerGroups].sort(), [...want.consumerGroups].sort(), `${name} 소비자 그룹`);
+
+    const resources = (w.mskRole?.permissions ?? []).flatMap((p) => p.resources);
+    const actions = new Set((w.mskRole?.permissions ?? []).flatMap((p) => p.actions));
+    for (const cluster of want.clusters) assert.ok(resources.includes(`cluster:${cluster}`), `${name}: cluster:${cluster}`);
+    for (const topic of [...want.readTopics, ...want.writeTopics]) assert.ok(resources.includes(`topic:${topic}`), `${name}: topic:${topic}`);
+    for (const group of want.consumerGroups) assert.ok(resources.includes(`group:${group}`), `${name}: group:${group}`);
+    for (const action of ['kafka-cluster:Connect', 'kafka-cluster:DescribeTopic', 'kafka-cluster:ReadData', 'kafka-cluster:DescribeGroup']) {
+      assert.ok(actions.has(action), `${name}에 ${action} 권한이 없다`);
+    }
+    if (want.writeTopics.length > 0) {
+      for (const action of ['kafka-cluster:WriteData', 'kafka-cluster:WriteDataIdempotently']) assert.ok(actions.has(action), `${name}에 ${action} 권한이 없다`);
+    }
+    assert.equal(JSON.stringify(w.mskRole.permissions).includes('*'), false, `${name} MSK 권한에 와일드카드가 있다`);
+  }
+
+  const generated = readGenYaml('msk-iam.yaml');
+  const generatedByName = new Map(generated.workloads.map((w) => [w.name, w]));
+  for (const name of Object.keys(INF020_WORKLOADS)) assert.deepEqual(generatedByName.get(name), workloads.get(name), `생성 msk-iam.yaml의 ${name}이 원천과 다르다`);
+
+  // 검사기가 토픽·그룹 누락을 막는다.
+  const { validateData } = await checker();
+  const missingTopic = clone(readSpec());
+  missingTopic.msk.topicOverrides = missingTopic.msk.topicOverrides.filter((t) => t.name !== 'control.sessions-terminated');
+  const topicErrors = validateData(missingTopic);
+  assert.ok(topicErrors.some((e) => e.includes('control.sessions-terminated')), `control.sessions-terminated 토픽 누락을 막지 않는다: ${topicErrors.join(' / ')}`);
+  const missingGroup = clone(readSpec());
+  missingGroup.mskIam.workloads.find((w) => w.name === 'identity-svc').consumerGroups = [];
+  const groupErrors = validateData(missingGroup);
+  assert.ok(groupErrors.some((e) => e.includes('identity-svc') && /그룹|group/.test(e)), `identity-svc 소비자 그룹 누락을 막지 않는다: ${groupErrors.join(' / ')}`);
+});
+
+test('INF020-KAFKA ③ infra/modules/msk-iam 계획·HCL·출력이 여섯 워크로드와 같은 토픽·그룹·역할을 선언하고 자리 표시자만 쓴다', () => {
+  const plan = JSON.parse(readFileSync(join(ROOT, 'infra', 'modules', 'msk-iam', 'iam-plan.json'), 'utf8'));
+  const main = readFileSync(join(ROOT, 'infra', 'modules', 'msk-iam', 'main.tf'), 'utf8');
+  const outputs = readFileSync(join(ROOT, 'infra', 'modules', 'msk-iam', 'outputs.tf'), 'utf8');
+  const byName = new Map(plan.workloads.map((w) => [w.name, w]));
+  for (const [name, want] of Object.entries(INF020_WORKLOADS)) {
+    const w = byName.get(name);
+    assert.ok(w, `iam-plan.json에 ${name}이 없다`);
+    assert.equal(w.podIdentityRole, `peaket-${name}`, `${name} podIdentityRole`);
+    assert.equal(w.mskRole, `peaket-msk-${name}`, `${name} mskRole`);
+    assert.equal(w.trust?.principal, `pod-identity:peaket-${name}`, `${name} trust.principal`);
+    assert.deepEqual(w.trust?.actions, ['sts:AssumeRole'], `${name} trust.actions`);
+    assert.equal(w.sessionName, `${name}-{env}`, `${name} sessionName`);
+    const entries = Object.values(w.clusters ?? {}).flat();
+    const topics = new Set(entries.map((e) => e.topic));
+    const groups = new Set(entries.map((e) => e.group));
+    for (const topic of [...want.readTopics, ...want.writeTopics]) assert.ok(topics.has(topic), `${name}에 토픽 ${topic}이 없다`);
+    for (const group of want.consumerGroups) assert.ok(groups.has(group), `${name}에 그룹 ${group}이 없다`);
+    assert.equal(entries.some((e) => e.topic === '*' || e.group === '*' || (e.actions ?? []).includes('*')), false, `${name}에 와일드카드가 있다`);
+
+    const snake = name.replaceAll('-', '_');
+    assert.ok(main.includes(`resource "aws_iam_role" "${snake}_pod_identity"`), `main.tf에 ${name} Pod Identity 역할이 없다`);
+    assert.ok(main.includes(`resource "aws_iam_role" "${snake}_msk"`), `main.tf에 ${name} MSK 역할이 없다`);
+    assert.ok(main.includes(`resource "aws_iam_policy" "${snake}_msk"`), `main.tf에 ${name} MSK 정책이 없다`);
+    assert.ok(main.includes(`role       = aws_iam_role.${snake}_msk.name`), `main.tf가 ${name} MSK 정책을 역할에 붙이지 않는다`);
+    assert.ok(main.includes(`peaket-msk-${name}`), `main.tf에 ${name} MSK 역할 이름이 없다`);
+    assert.ok(outputs.includes(name), `outputs.tf에 ${name}이 없다`);
+  }
+  // 제어 토픽 두 이름이 HCL 정책에 있다.
+  for (const topic of Object.keys(INF020_TOPICS)) assert.ok(main.includes(topic), `main.tf에 ${topic} 토픽 권한이 없다`);
+  for (const [label, text] of [['iam-plan.json', JSON.stringify(plan)], ['main.tf', main], ['outputs.tf', outputs]]) {
+    assert.doesNotMatch(text, /arn:aws:iam::\d{12}:/, `${label}에 실제 12자리 AWS 계정 ID가 있다`);
+  }
+});

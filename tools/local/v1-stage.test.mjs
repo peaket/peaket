@@ -165,7 +165,7 @@ test('PRF215_Kafka토픽은_무대가쓰는것만_없을때만만든다', () => 
   // F-07-5(정본 settlement §4.2, ADR-0368 결정 1·3): payment-svc Outbox가 trade.settlements에 정산서 사건을 쓰므로 무대 토픽에 더한다
   // FIX-queue-agg-values(F-04-20): queue-svc가 관제 1초 대기 집계를 telemetry.queue에 내므로 더한다
   // control.settings는 F-02-5(ADR-0365 결정 20)가 더했다. 압축 설정은 아래 F025-TOPIC 시험이 본다
-  assert.deepEqual([...V1_KAFKA_TOPICS].sort(), ['control.settings', 'identity.accounts-withdrawn', 'telemetry.behavior', 'telemetry.queue', 'trade.orders', 'trade.payments', 'trade.purchase-sessions', 'trade.seats', 'trade.settlements']);
+  assert.deepEqual([...V1_KAFKA_TOPICS].sort(), ['control.sessions-terminated', 'control.settings', 'identity.accounts-withdrawn', 'telemetry.behavior', 'telemetry.queue', 'trade.orders', 'trade.payments', 'trade.purchase-sessions', 'trade.seats', 'trade.settlements']);
   assert.ok(kafkaTopicArgs('trade.settlements').includes('trade.settlements'));
   const a = kafkaTopicArgs('trade.payments');
   assert.ok(a.includes('--if-not-exists'));
@@ -563,4 +563,15 @@ test('F089T-7 ④ V-T28 로컬 Kafka의 생존 검사는 30초 정지를 재시�
   const probe = kafka.spec.kafka.livenessProbe;
   assert.ok(probe, '생존 검사를 정하지 않았다(Strimzi 기본은 3번이다)');
   assert.ok(probe.failureThreshold * (probe.periodSeconds ?? 10) >= 60, `${JSON.stringify(probe)}는 60초를 견디지 못한다`);
+});
+
+test('INF020-KAFKA ④ v1 무대 토픽 목록에 제어 토픽 둘이 있고 데모 전용 추가 목록에는 세션 종료가 없다', async () => {
+  const objects = await import('./v1-objects.mjs');
+  assert.ok(objects.V1_KAFKA_TOPICS.includes('control.settings'), 'v1 토픽에 control.settings가 없다');
+  assert.ok(objects.V1_KAFKA_TOPICS.includes('control.sessions-terminated'), 'v1 토픽에 control.sessions-terminated가 없다');
+  assert.equal(objects.DEMO_EXTRA_KAFKA_TOPICS.includes('control.sessions-terminated'), false, '데모 전용 목록에 control.sessions-terminated가 남았다');
+  assert.deepEqual([...objects.DEMO_EXTRA_KAFKA_TOPICS].sort(), ['identity.accounts-merged', 'identity.login-methods-changed'], '데모 전용 추가 토픽 목록');
+  const a = kafkaTopicArgs('control.sessions-terminated');
+  assert.equal(a[a.indexOf('--topic') + 1], 'control.sessions-terminated');
+  assert.ok(a.includes('--if-not-exists'));
 });
