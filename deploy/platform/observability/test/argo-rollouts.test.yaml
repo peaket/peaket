@@ -1,0 +1,66 @@
+# 카나리 롤아웃 중단 경보(F-09-11-canary-abort-2026-12-16, F0911C ⑦, RV0911-19)의 합성 시계열 시험.
+# 정본: docs/observability.md §5 '변경 신호'(카나리 자동 중단: Argo Rollouts 컨트롤러 카운터
+#       rollout_events_total{reason=~"RolloutAborted.*"}의 5분 증가, 경보 peaket_canary_rollout_aborted, SEV2, RB-23),
+#       docs/verification.md §2.7(경보 규칙 시험). 계획: docs/review/plans/F-09-11-canary-abort-2026-12-16.md.
+# 입력 간격 15초(그 밖의 긁기 작업), 평가 30초(argo-rollouts 묶음 평가 간격, docs/observability.md §4).
+# 경보는 원천 라벨(namespace·name·type·reason)을 그대로 실어 어느 롤아웃이 중단됐는지 보인다.
+# 5분 창이라 증가(4분 45초) 뒤 9분 30초까지 울리고 10분 30초에는 꺼진다.
+# rule_files는 저장소 뿌리 기준이다. 실행: node --test deploy/platform/observability/test/argo-rollouts.test.mjs
+rule_files:
+  - deploy/platform/observability/alerts/argo-rollouts.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'F0911C ⑦ ① RolloutAborted 증가가 5분 안에 있으면 바로 SEV2로 울리고 5분 창을 지나면 꺼진다'
+    interval: 15s
+    input_series:
+      # 0~4분 30초는 0, 4분 45초부터 1이다(한 번 증가)
+      - series: 'rollout_events_total{namespace="example",name="purchase-svc",type="Warning",reason="RolloutAborted"}'
+        values: '0x19 1x60'
+    promql_expr_test:
+      # 4분 30초: 아직 늘지 않았다
+      - expr: 'ALERTS{alertname="peaket_canary_rollout_aborted"}'
+        eval_time: 4m30s
+        exp_samples: []
+      # 5분 30초: 지속 0분이라 대기 없이 바로 발생한다. 원천 라벨 넷이 그대로 실린다
+      - expr: 'ALERTS{alertname="peaket_canary_rollout_aborted"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="peaket_canary_rollout_aborted",alertstate="firing",kind="cause",name="purchase-svc",namespace="example",reason="RolloutAborted",severity="sev2",type="Warning"}'
+            value: 1
+      # 9분 30초: 증가가 5분 창 안에 남아 아직 운다
+      - expr: 'ALERTS{alertname="peaket_canary_rollout_aborted"}'
+        eval_time: 9m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="peaket_canary_rollout_aborted",alertstate="firing",kind="cause",name="purchase-svc",namespace="example",reason="RolloutAborted",severity="sev2",type="Warning"}'
+            value: 1
+      # 10분 30초: 5분 창이 증가를 지나 꺼진다
+      - expr: 'ALERTS{alertname="peaket_canary_rollout_aborted"}'
+        eval_time: 10m30s
+        exp_samples: []
+
+  - name: 'F0911C ⑦ ② RolloutAborted로 시작하는 변형 reason은 울리고 다른 reason·늘지 않는 카운터는 울리지 않는다'
+    interval: 15s
+    input_series:
+      # 중단 변형(접미사): 4분 45초에 한 번 늘면 울어야 한다(reason=~"RolloutAborted.*")
+      - series: 'rollout_events_total{namespace="example",name="queue-svc",type="Warning",reason="RolloutAbortedManual"}'
+        values: '0x19 1x60'
+      # 중단이 아닌 사유: 늘어도 울지 않는다
+      - series: 'rollout_events_total{namespace="example",name="payment-svc",type="Normal",reason="RolloutProgressing"}'
+        values: '0x19 1x60'
+      # RolloutAborted지만 값이 늘지 않으면 울지 않는다
+      - series: 'rollout_events_total{namespace="example",name="ticket-svc",type="Warning",reason="RolloutAborted"}'
+        values: '5x79'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="peaket_canary_rollout_aborted"}'
+        eval_time: 4m30s
+        exp_samples: []
+      # 5분 30초: 변형 reason 하나만 운다(다른 reason과 평평한 카운터는 없다)
+      - expr: 'ALERTS{alertname="peaket_canary_rollout_aborted"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="peaket_canary_rollout_aborted",alertstate="firing",kind="cause",name="queue-svc",namespace="example",reason="RolloutAbortedManual",severity="sev2",type="Warning"}'
+            value: 1
+      # 10분 30초: 5분 창을 지나 꺼진다
+      - expr: 'ALERTS{alertname="peaket_canary_rollout_aborted"}'
+        eval_time: 10m30s
+        exp_samples: []
