@@ -19,7 +19,8 @@ CI 실행 `49662105335`(461282c03)가 두 갈래로 실패했다.
 
 ## 리뷰
 
-- (검토 전)
+- **일시**: 2026-12-16 07:08 KST, 세션 `integrate-20261216-wave2-ci-review`, 모델 `deepseek-v4.1-flash`.
+- **판정**: 통과. 시험 `tools/ci/scan-gate.test.mjs`의 새 시험이 구현 전 저장소 예외 파일에 `AWS-0104` 받아들인 결과가 없어 1건 실패하는 것을 확인했다. 받아들인 결과는 `scan-gate.mjs`의 정본 규칙(근거 ADR 본문에 규칙 ID 기재, `count`, `createdOn`·`reviewOn` 한도)에 맞고, ADR-0469에 영향·완화·다시 볼 조건을 적는 방향이 맞다. 게이트웨이 라우트는 `node tools/ci/gateway-routes.mjs --write`로만 다시 만들고, 데모 보안 그룹의 인바운드 80·443은 그대로 둔다.
 
 ## 담당 표
 
