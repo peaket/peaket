@@ -60,6 +60,7 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-11-15 R-593: **BAT-465 잔여 2차 — Q-T59 예매 제한 쓰기 경로·외부 앵커 경계**. 가지 `wave/lane3-BAT-465-remainder-2`(기준 `origin/develop` `ce9ee2c0`, R-591 merge 뒤). queue-svc `q:rst:{account}`·purchase-svc `s:rst:{account}`에 `st`·`until`·`rid`·`ver`를 Lua 한 번으로 쓰고 판 번호가 클 때만 반영하는 `BookingRestrictions.apply`와 `BookingRestrictionService.SetBookingRestriction` gRPC 수신을 넣었다. ops-svc audit에 S3 Object Lock·OpenTimestamps 앵커 포트·가짜 어댑터·503 `anchor-unavailable`·로컬 앵커 유지를 넣었다. cheap gate: ops 93·core 346·payment 2936·purchase 3858·queue 687·console-host 57·platform 542·contracts 41·api-client 113, typecheck·lint·doc-check·records·trace GAT-300 11·GAT-310 10·contracts `gen:check`·console-host build 통과. ledger BAT-465는 자동 시험 7·ID만 112·빈칸 96(배치 전체). heavy gate: queue test-int 4·purchase test-int 35·ops test-int 3 통과(실제 Valkey 8.1·gRPC, 판 번호 가드·옛 판 무시·`q:rst`/`s:rst`·`until` 제거·503 `anchor-unavailable`·가짜 저장소), 변이 6/6, 4관점 리뷰 높음 0·중간 1 고침(purchase Memory read의 rid·ver 불일치)·중간 4 문서화·후속, 브라우저 SCR-030(명령 3건·SSE·SALE_STOP 승인·감사 검증)과 SCR-048 디자인 보드 판매 중지 3상태 확인(실제 API 연결 없음). 컨테이너 정리. 남은 것: core `RecordSaleReviewResult`·SCR-048 실제 연결·payment `SALE_SUSPENDED`·전 파드 ack 집계·Q-T59 ops 승인 업무/재전송 워커·실제 S3/OTS.
 ## 진행 로그
 
+- 2026-12-16 R-1074: **FIX-sentry-route-list-2026-12-16 — 오류 수집 경로 틀 목록을 실제 화면 경로에 맞춘다**(B, F-01-12·OPS-070). web telemetry 시험 15개 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1073: **F-08-soak-summary-2026-12-16 — k6 요약에서 soak 사전 점검·판정 입력을 잇고 JSDoc 위치를 고친다**(B, F-08-5·NFR-027·OPS-170). 관련 시험 64/64 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1072: **F-11-2-livez-2026-12-16 — 스트림 작업자 넷의 관리 HTTP에 늘 200인 /livez를 더한다**(B, F-11-2·BOT-080·FR-049). 작업자 단위 113개 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1071: **FIX-gitleaks-f0810-2026-12-16 — F-08-10 소형 k6 시험의 가짜 공유 비밀 hex 오탐 경로를 좁혀 허용한다**(B, CI·보안, HOT-500·V-T18). scan-tools 49개 통과. 자세한 것은 progress-archive.
@@ -83,7 +84,4 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-12-15 R-1048: **FIX-migrate-rollback-2026-12-14 — 앱만 되돌려도 옛 이미지의 마이그레이션 잡이 성공한다**(B, BAS-060). 남은 것: v1.0.0까지의 이미지는 여전히 실패한다(RB-23), 실제 배포(T4).
 - 2026-12-15 R-1047: **F-06-3-s2b2 판 A — 지급 승인을 공용 승인 표에만 쓴다**(A, GAT-290). 남은 것: 판 B: 다음 출시에서 두 표를 대조한 뒤 옛 표 삭제(0070부터), 낮음 IR-01~03.
 - 2026-12-15 R-1046: **F-08-4-t1-2026-12-14 — 10만 명 로비의 루트를 라운드 전에 공시하고 순수 선착순 기준선을 둔다**(A, MSR-040). 남은 것: 10만 명 켬·끔·순수 선착순 측정(T2, 측정 창 4), bundle 통합은 CI.
-- 2026-12-15 R-1045: **FIX-http-unused-params-2026-12-14 — 알림 미도달 목록의 조건을 실제로 보낸다**(B, GAT-252). 남은 것: F-06-9의 N-T32 15분 실측, SCR-045 브라우저 확인(T2), 실제 SES·Solapi(T4).
-- 2026-12-15 R-1044: **HOT-012-edge-adapters — 엣지 매진 표시를 쓰는 함수와 대기열 공개 파일의 S3 쓰기를 만든다**(A, HOT-012). 남은 것: 실제 엣지 KVS·S3·IAM·비용(T4), 낮음 IR-03·04·07·08.
-- 2026-12-15 R-1043: **FIX-sentry-frame-url-2026-12-14 — 브라우저 오류 사건에 화면 주소가 남지 않게 한다**(B, OPS-070). 남은 것: 실제 DSN·사건 수신(T4), 경로 틀 목록 고침(lane6).
 
