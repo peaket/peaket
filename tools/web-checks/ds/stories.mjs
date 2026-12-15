@@ -27,13 +27,17 @@ export function storyPath(id, theme = 'light') {
   return `/iframe.html?${q.toString().replace('theme%3Adark', 'theme:dark')}`;
 }
 
-/** 이야기를 열고 그려질 때까지 기다린다: 루트에 내용이 있고, 키트 루트 클래스가 붙고, 글꼴을 다 읽었다 */
+/** 이야기를 열고 그려질 때까지 기다린다: 루트에 내용이 있거나(body로 포탈된 겹침 창 포함), 키트 루트 클래스가 붙고, 글꼴을 다 읽었다 */
 export async function openStory(page, id, theme = 'light') {
   await page.goto(storyPath(id, theme));
   await page.waitForFunction(
     (dark) => {
       const root = document.querySelector('#storybook-root');
-      return !!root && root.childElementCount > 0 && document.body.classList.contains('pk') && document.body.classList.contains('dark') === dark;
+      // Dialog·DangerConfirm은 ModalLayer가 body(.pk)로 포탈해 #storybook-root가 빈다. 그려진 겹침 창 포탈(.scrim·.pk-modal-scrim)도 내용으로 본다
+      const portal = [...document.querySelectorAll('.scrim, .pk-modal-scrim')].some(
+        (el) => el.childElementCount > 0 && (el.parentElement === document.body || el.parentElement?.classList.contains('pk')),
+      );
+      return !!root && (root.childElementCount > 0 || portal) && document.body.classList.contains('pk') && document.body.classList.contains('dark') === dark;
     },
     theme === 'dark',
   );

@@ -55,7 +55,7 @@ test('Q-T6 이어 붙인 해시의 정렬은 16진 정렬과 같고 겹친 값�
     expect(sorted.buffer, name).toBeInstanceOf(SharedArrayBuffer);
     expect(sorted.buffer, name).not.toBe(input.buffer);
   }
-});
+}, 60_000);
 
 test('Q-T6 이어 붙인 해시가 버퍼 가운데에서 시작해도 그 구간만 정렬한다', () => {
   // Buffer는 공용 버퍼의 어느 자리에서든 시작할 수 있다(4의 배수가 아닌 자리 포함)

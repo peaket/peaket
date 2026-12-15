@@ -98,13 +98,17 @@ develop 실행 49466801342에서 여섯 갈래가 빨개졌다.
   - `web / reflow (chromium)`(152277328494): `/en/events/0b8f...` 320 `Check service sign-up ›` `hit: false`, 1 failed / 317 passed.
   - `web / seed-css`(152277328496): 14 failed / 67 passed — 51.2kB(web 8경로+`/en`), 32.7kB(partner 2), 32.6kB(console), 30.4kB(scanner·forensics).
   - `ci-summary`(152285419336)는 위 실패의 요약이다.
-- 로컬: 시험 담당이 고치기 전/뒤 실행 결과를 이 절에 적는다(아직 없음).
+- 로컬(시험 담당, 고친 뒤):
+  - `corepack pnpm --filter @peaket/shuffle test test/packed.test.ts --reporter=verbose`(작업 트리 뿌리): 6 passed / 6, 첫 시험 231ms. 고치기 전 CI는 첫 시험이 5,734ms로 5000ms 제한을 넘어 실패했다.
+  - `node --test lib/canon.test.mjs`(tools/web-checks): 5 passed / 0 failed. 고치기 전 CI는 희망 호스트 3개와 실제 4개가 달라 실패했다.
+  - `node node_modules/@playwright/test/cli.js test -c playwright.ds.config.mjs --project=chromium ds/behavior.spec.mjs -g "Dialog|DangerConfirm"`(tools/web-checks): 7 passed(Dialog 6, DangerConfirm 1), 3.9s. `... ds/a11y.spec.mjs -g "cmp-019-dialog--open"`(chromium): 2 passed(light·dark), 3.1s. 고치기 전 CI는 `openStory`가 body로 포탈된 대화상자를 기다리다 30초 제한으로 15개가 실패했다.
+  - `tools/web-checks/seed-css/css-baseline.json`: JSON 파싱 성공, 키 14개가 `seed-css/apps.mjs`의 전체 화면 경로 14개와 같다(`web /en` 포함). 고치기 전 CI는 실측값이 기준선+0.5kB를 넘어 14 failed / 67 passed였다.
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | web-ci-plan | deepseek-v4.1-flash | 2026-12-15T16:15+09:00 | 2026-12-15T16:25+09:00 |
-| test | web-ci-test | deepseek-v4.1-flash | 2026-12-15T16:25+09:00 | 2026-12-15T16:50+09:00 |
+| test | web-ci-test | deepseek-v4.1-flash | 2026-12-15T16:25+09:00 | 2026-12-15T16:25+09:00 |
 | review | web-ci-review | deepseek-v4.1-flash | 2026-12-15T16:35+09:00 | 2026-12-15T16:55+09:00 |
 | impl | web-ci-impl | deepseek-v4.1-flash | 2026-12-15T16:55+09:00 | 2026-12-15T17:20+09:00 |
