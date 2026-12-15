@@ -545,14 +545,15 @@ test('V-T54 ② [ASVS v5.0.0-14.2.3] 경보 라벨·주석 틀·묶기 이름에
 
 // ---------------------------------------------------------------------------
 // F0410P ③ 전역 경보 수(F-04-10-partition, LCH-240): §8에 partition을 더하고 파티션 경보 하나를 더한 뒤
-// alert-check가 규칙 파일 23·묶음 43·경보 146·규칙 시험 파일 17을 막지 않고 끝 코드 0으로 끝나는지 본다. 그 뒤에 더한 것:
+// alert-check가 규칙 파일 23·묶음 44·경보 149·규칙 시험 파일 17을 막지 않고 끝 코드 0으로 끝나는지 본다. 그 뒤에 더한 것:
 // - BOT-080-t1: 봇 표본 적재 경보 파일 bot-review.yaml(파일 1·묶음 1·경보 1)
 // - F-11-2-bot-sample-metrics: 같은 파일에 경보 1, 규칙 시험 파일 1
 // - F-06-3-ir02-impl: 지급 만료 경보 파일 payout-expiry.yaml(파일 1·묶음 1·경보 1), 규칙 시험 파일 1
 // - HOT-012-edge-adapters: 엣지 매진 표시 경보 파일 edge-flag.yaml(파일 1·묶음 1·경보 3), 규칙 시험 파일 1
+// - F-06-3-notice: payout-expiry.yaml 기존 묶음에 경보 1(settlement_batch_unapproved), notify.yaml에 새 묶음 notify-partner와 경보 2(notify_partner_stuck·notify_partner_undelivered)를 더했다(파일 0·묶음 1·경보 3)
 // baseline(구현 전)은 137개라 이 시험이 실패해야 한다.
 // ---------------------------------------------------------------------------
-test('F0410P ③ 전역 alert-check는 23파일·43묶음·146경보를 막지 않고 통과한다', (t) => {
+test('F0410P ③ 전역 alert-check는 23파일·44묶음·149경보를 막지 않고 통과한다', (t) => {
   const r = assertPass(fixture(t), '전역 규칙 파일');
-  assert.match(r.out, /규칙 파일 23개\(묶음 43개, 경보 146개\)·규칙 시험 파일 17개 통과/, r.out);
+  assert.match(r.out, /규칙 파일 23개\(묶음 44개, 경보 149개\)·규칙 시험 파일 17개 통과/, r.out);
 });

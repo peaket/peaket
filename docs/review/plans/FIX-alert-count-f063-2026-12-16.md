@@ -60,6 +60,7 @@
 ## 실패 확인
 
 - 시험 담당(`f063alertfix-20261216-test`)이 `16d1ea046`에서 2026-12-16에 `node --test tools/ci/alert-check.test.mjs`를 돌렸다. 시험 13개 중 12개 통과·1개 실패(`F0410P ③ 전역 alert-check는 23파일·43묶음·146경보를 막지 않고 통과한다`), 실패 메시지의 실제 출력은 `alert-check: 규칙 파일 23개(묶음 44개, 경보 149개)·규칙 시험 파일 17개 통과`다. `node tools/ci/alert-check.mjs`는 끝 코드 0이다.
+- 같은 날 `F0410P ③`을 고친 뒤 `node --test tools/ci/alert-check.test.mjs` → 시험 13, 통과 13, 실패 0. `node tools/ci/alert-check.mjs` → 끝 코드 0, `alert-check: 규칙 파일 23개(묶음 44개, 경보 149개)·규칙 시험 파일 17개 통과`.
 
 ## 리뷰
 
