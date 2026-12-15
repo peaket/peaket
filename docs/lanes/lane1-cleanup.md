@@ -416,9 +416,9 @@
 
 ## F-01-11-outbox(2026-12-05, 시험 리뷰)
 
-- TR-01(낮음): `deploy/platform/observability/test/outbox.test.yaml`의 리더 시험은 2분만 봐서 `for: 0m` 구현도 동적 시험을 통과한다. `eval_time: 30s`의 빈 결과를 더한다.
-- TR-02(낮음): 같은 파일의 파티션 시험은 30초에만 확인해 `for: 30s` 구현도 통과한다. `eval_time: 0s` 또는 15초 firing 기대를 더한다.
-- TR-03(낮음): `tools/ci/alert-rules.test.mjs`가 `description`의 조건 문구(5초·1분·3일·0개·RB-39)를 직접 보지 않는다. 핵심 문구 assertion을 더한다.
+- ~~TR-01(낮음): `deploy/platform/observability/test/outbox.test.yaml`의 리더 시험은 2분만 봐서 `for: 0m` 구현도 동적 시험을 통과한다. `eval_time: 30s`의 빈 결과를 더한다.~~ — **닫힘(2026-12-16, ALERT-rules-test-2026-12-16)**: 시험 `88457256e`에서 리더 없음 시험 둘(서비스별 합 0·지표 없음)에 `eval_time: 30s`의 빈 `ALERTS{firing}` 기대를 더했다. `for: 0m` 틀린 구현 사본에서 두 시험 묶음이 실패하고 현재 규칙(promtool 3.14.0)에서 4묶음이 통과한다. 계획 `docs/review/plans/ALERT-rules-test-2026-12-16.md`.
+- ~~TR-02(낮음): 같은 파일의 파티션 시험은 30초에만 확인해 `for: 30s` 구현도 통과한다. `eval_time: 0s` 또는 15초 firing 기대를 더한다.~~ — **닫힘(2026-12-16, ALERT-rules-test-2026-12-16)**: 시험 `88457256e`에서 `outbox_partitions_ahead_low`·`outbox_partitions_overdue`에 `eval_time: 0s` 발생 기대를 더했다. `for: 30s` 틀린 구현 사본에서 파티션 시험이 실패하고 현재 규칙에서 0초 기대가 통과한다. 계획 `docs/review/plans/ALERT-rules-test-2026-12-16.md`.
+- ~~TR-03(낮음): `tools/ci/alert-rules.test.mjs`가 `description`의 조건 문구(5초·1분·3일·0개·RB-39)를 직접 보지 않는다. 핵심 문구 assertion을 더한다.~~ — **닫힘(2026-12-16, ALERT-rules-test-2026-12-16)**: 시험 `88457256e`에서 `tools/ci/alert-rules.test.mjs`에 `OPS-140 Outbox 경보 넷의 description은 정본 조건 문구와 RB-39 안내를 적는다` 시험을 더했다. description의 `5초`·`1분`·`3 [가정]`·`0`·`RB-39`와 summary의 `3일`·`개` 단위를 보며, 여섯 변형 사본 모두 이 시험 하나만 실패한다(22개 중 21 통과·1 실패). 계획 `docs/review/plans/ALERT-rules-test-2026-12-16.md`.
 
 ## F-01-11-kindfix(2026-12-11, 시험)
 
