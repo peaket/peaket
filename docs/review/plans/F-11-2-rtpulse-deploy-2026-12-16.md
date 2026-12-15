@@ -111,6 +111,11 @@ service:
 - **지적**: 없다. 값 파일이 들어오면 `PEAKET_AVRO_DIR` 안내와 `peaket-rt-pulse`·`peaket-msk-rt-pulse` 이름이 `peaket-data.yaml`의 항목과 같은지 `RTDEP ①`·`③`이 함께 고정한다. 실패가 예상 밖의 자리(차트 렌더·정규식)에서 나면 구현 담당이 값을 고치지 말고 계획에 적어 감독에게 알린다.
 - **판정**: 통과. **시험을 고정한다.**
 
+**다시 본 결과(2026-12-16 04:54, 시험 고침 커밋 `86e8973dd`, 고친 곳만 읽음)**
+
+- **RV-01 닫힘.** `RTDEP ②`가 운영 꼴 렌더에 환경 값으로 넣은 `PEAKET_ENV=prod`를 `ENV_OVERLAY_ONLY` loop에서까지 `undefined`로 막던 자기 모순을 고쳤다. `PEAKET_ENV`는 값 `'prod'` 단언 뒤 검사에서 빼고, 나머지 환경 값(`PEAKET_TELEMETRY_KAFKA_BROKERS`·`PEAKET_SCHEMA_IDS`·Kafka IAM 세 값·`PEAKET_AVRO_DIR`)만 값 파일이 만들지 않는다고 본다. 고친 뒤 `PEAKET_TOOLS_DIR=D:/ticketpass/.cache/peaket-tools node --test deploy/workloads/test/rt-pulse.test.mjs`가 3/3 통과했다. 새 단언은 렌더가 환경 값(`: prod`)을 받는 차트 계약 그대로이며, 다른 환경 값 누락을 느슨하게 하지 않는다.
+- **판정**: 통과. **시험을 고정한다.**
+
 ## 시험 결과
 
 - 구현 담당이 구현 뒤 게이트에서 돌린 시험·검사 결과를 적는다.
