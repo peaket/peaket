@@ -86,7 +86,12 @@
 
 ## 리뷰
 
-- 시험 리뷰 담당이 시험 커밋과 정본을 대조해 고정 결과를 채운다.
+- **세션**: `lane23-lane5-review`(모델 `deepseek-v4.1-flash`), 2026-12-16 06:50 KST. 시험 커밋 `71dccd0e5`의 시험 14파일과 계획 `## 실패 확인`을 `docs/lanes/lane5-cleanup.md`·`F-07-15.md`·`F-07-16-g1.md`·`F-06-3-ir02-impl.md`·`FIX-payout-cancel-race-2026-12-14.md`·d5 §5.25와 대조했다. 시험과 제품 코드는 고치지 않았다.
+- **RV0715-15·16·17**: 15는 GAT-130-t1(`e266dbbac`)이 이미 고친 것을 확인만 하고 시험을 바꾸지 않았다. 16은 계획 §5의 ops 재개 8·합계 13과 §6의 시점 주석이 실제 파일 수(ops 5+8)와 맞다. 17은 d5 §5.25에 `CONTENT_CHANGE` 문구를 더했고, 기존 `settlement-receivable-actions.test.ts` 안에 1원 전액 회수와 `slug: 'not-found'` 404를 더해 시험 수를 늘리지 않았다. `/account/i` 검사는 `45c86323c`에서 이미 정확한 키 비교로 고쳐졌다.
+- **TR-12~15**: TR-12는 경고의 `kind`와 빠진 환경 이름 셋(`missing`)을 정확히 단언하고, 구현 전 기준 트리에서 `missing`이 없어 실패한다. TR-13은 payment·purchase 어댑터의 가짜 `Database.pool.query` 주입으로 음수·안전 정수 밖 값을 `RangeError`로 확인하고 core `GrpcReconciledLedger`가 같은 응답을 `PENDING`·`kopis-ledger-unavailable` 경고로 닫는 것을 단위로 본다(Docker 없음). TR-14는 이미 있던 `R-T16 ⑬/⑮ gRPC …` 번호를 유지하고 payment 이름의 어긋난 문구와 purchase 호출 횟수 단언을 고쳤다. TR-15는 계획 §6에 기준 트리 값(0·0·10)과 최종 값(10·8·11, core 11=6+4+1)을 함께 적어 시점 차이를 없앴다.
+- **IR-01·02·03·04·05**: `settlement-portone-record.test.ts`의 PARTIAL_FAILED 시험은 기준 트리에서 `SUBMITTED`로 돌아가 실패하고, 고침 뒤 `PARTIAL_FAILED` 유지와 다시 읽은 묶음을 본다. `payout-portone-record-refused.test.ts`는 `'  bulk-1 '` 입력을 payment에는 그대로 보내고 감사에는 `'bulk-1'`을 요구해 기준 트리에서 실패한다. 거절 본문 `caseOf`는 "다음 포트원 묶음을 승인하지 않는다"를 필수로 본다. IR-02·03은 시험 없는 주석·런북 한 줄이라 계획에 자리를 적었다.
+- **254~255행**: 정산건마다 시계를 새로 읽는 시험은 두 지급 건의 `updatedAt`이 정산건마다 3분씩 진행한 값인지 보고, 빈 마감 시험은 지급일 22:00 마감으로 미루는지, `SCHEDULED` 1시간 알림은 −1ms에 없고 정각에 한 번이며 사건 키가 같은지 본다. 90일 경계는 정각 포함·1ms 전 제외, 겹친 포트원 정산건은 공유 지급 건이 있으면 취소 0·`취소하지 못함`, 토스 CONFIRMED 실패는 CS `PAYOUT_FAILED`를 본다. 미알림 우선 시험은 알림한 `REQUESTED` 200건 뒤 새 겹침이 `rows[0]`인지 요구해 기준 트리에서 실패한다. Docker·실제 PostgreSQL·실제 결제사가 필요한 IR-03(253행)과 켜기 전 조건(241~249행) 시험은 이번에 하지 않는다.
+- **판정**: **시험 고정.** 고칠 지적이 없다. 구현 담당은 시험 파일을 건드리지 않고 계획의 고칠 방향대로 구현한다.
 
 ## 담당 표
 
