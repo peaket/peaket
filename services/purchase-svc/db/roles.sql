@@ -5,6 +5,45 @@ DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'purchase_app'
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'purchase_outbox_relay') THEN CREATE ROLE "purchase_outbox_relay" NOLOGIN; END IF; END $$;
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'purchase_maintenance') THEN CREATE ROLE "purchase_maintenance" NOLOGIN; END IF; END $$;
 
+-- 앱 역할의 표 권한(docs/data.md §2 '앱 역할의 표 권한'). 새 표는 여기나 '앱이 쓰지 않는 표'에 적는다(tools/ci/app-role-grants.mjs가 본다).
+DO $$ BEGIN  -- 손으로 넓힌 권한과 이제 쓰지 않는 권한을 거둔다. 앱 역할이 표 주인인 데모에서는 거두지 않는다
+  IF NOT pg_has_role('purchase_app', (SELECT relowner FROM pg_class WHERE oid = 'public.outbox'::regclass), 'USAGE') THEN
+    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "purchase_app";
+  END IF;
+END $$;
+GRANT SELECT, INSERT, UPDATE ON "approval_refund" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "booking_no_sequence" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "charged_closed_order_case" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "compensation" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "event_cancellation_request" TO "purchase_app";
+GRANT SELECT, INSERT ON "event_refund_attempt" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "event_refund_hold" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "event_refund_item" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "event_sale" TO "purchase_app";
+GRANT SELECT, INSERT ON "fraud_cancellation_request" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "fraud_cancellation_ticket" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "held_event" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "merged_account" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "order_cancellation" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "order_compensation" TO "purchase_app";
+GRANT SELECT, INSERT ON "order_event" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "order_idempotency" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "order_item" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "order_saga_job" TO "purchase_app";
+GRANT INSERT ON "outbox" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "payment_attempt" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "priority_grant" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "purchase_order" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "purchase_quota" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "sale_control" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "seat_hold" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE ON "seat_rebuild" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "seat_sale" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "ticket_issue_job" TO "purchase_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "ticket_void_job" TO "purchase_app";
+GRANT USAGE ON SEQUENCE "outbox_seq" TO "purchase_app";
+-- 앱이 쓰지 않는 표: peaket_migration(마이그레이션 실행기), stat_snapshot(정비 역할만 통계 스냅샷을 넣고 지운다)
+
 GRANT SELECT ON outbox TO "purchase_outbox_relay";
 GRANT UPDATE (sent_at) ON outbox TO "purchase_outbox_relay";
 REVOKE UPDATE, DELETE ON order_event FROM "purchase_app";

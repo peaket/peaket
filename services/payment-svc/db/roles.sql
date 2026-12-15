@@ -5,6 +5,59 @@ DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'payment_app')
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'payment_outbox_relay') THEN CREATE ROLE "payment_outbox_relay" NOLOGIN; END IF; END $$;
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'payment_maintenance') THEN CREATE ROLE "payment_maintenance" NOLOGIN; END IF; END $$;
 
+-- 앱 역할의 표 권한(docs/data.md §2 '앱 역할의 표 권한'). 새 표는 여기나 '앱이 쓰지 않는 표'에 적는다(tools/ci/app-role-grants.mjs가 본다).
+DO $$ BEGIN  -- 손으로 넓힌 권한과 이제 쓰지 않는 권한을 거둔다. 앱 역할이 표 주인인 데모에서는 거두지 않는다
+  IF NOT pg_has_role('payment_app', (SELECT relowner FROM pg_class WHERE oid = 'public.outbox'::regclass), 'USAGE') THEN
+    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "payment_app";
+  END IF;
+END $$;
+GRANT SELECT, INSERT, UPDATE ON "compensation_transfer" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "event_pg_config" TO "payment_app";
+GRANT SELECT, INSERT ON "guarantee_collection" TO "payment_app";
+GRANT INSERT ON "outbox" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "partner_receivable" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "payment" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "payment_cancel" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "payment_channel_limit" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "payment_confirm_job" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "payment_entry_pause" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "payment_entry_trial" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "payment_event" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "payment_pg_channel_observed" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "payout" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "payout_account" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "payout_account_change" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "payout_batch" TO "payment_app";
+GRANT INSERT ON "payout_batch_audit" TO "payment_app";
+GRANT INSERT ON "payout_retry_audit" TO "payment_app";
+GRANT SELECT, INSERT ON "pg_balance_reconciliation" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "pg_switch" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "portone_ledger_sync" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "portone_partner" TO "payment_app";
+GRANT SELECT, INSERT ON "portone_transfer" TO "payment_app";
+GRANT SELECT, INSERT ON "receivable_action" TO "payment_app";
+GRANT SELECT, INSERT ON "receivable_move" TO "payment_app";
+GRANT SELECT, INSERT ON "receivable_movement" TO "payment_app"; -- 까닭: receivable_move 보기(security_invoker)의 바탕 표
+GRANT SELECT, INSERT, UPDATE ON "reconciliation_diff" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "reconciliation_run" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "reconciliation_seen" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "seller_kyc" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "settlement_alert_request" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "settlement_case_request" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "settlement_recalculation" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "settlement_refund_scan" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "settlement_statement" TO "payment_app";
+GRANT INSERT ON "settlement_statement_audit" TO "payment_app";
+GRANT SELECT, INSERT ON "settlement_webhook_receipt" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "statement_adjustment" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "statement_dispute" TO "payment_app";
+GRANT SELECT, INSERT ON "statement_source" TO "payment_app";
+GRANT SELECT, INSERT, UPDATE ON "toss_seller" TO "payment_app";
+GRANT SELECT, INSERT ON "webhook_receipt" TO "payment_app";
+GRANT USAGE ON SEQUENCE "outbox_seq" TO "payment_app";
+-- 앱이 쓰지 않는 표: peaket_migration(마이그레이션 실행기)
+-- 앱이 하지 않는 일: webhook_receipt DELETE(정비 역할이 오래된 수신 기록을 지운다)
+
 GRANT SELECT ON outbox TO "payment_outbox_relay";
 GRANT UPDATE (sent_at) ON outbox TO "payment_outbox_relay";
 

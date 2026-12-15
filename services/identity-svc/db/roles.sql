@@ -5,6 +5,49 @@ DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'identity_app'
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'identity_outbox_relay') THEN CREATE ROLE "identity_outbox_relay" NOLOGIN; END IF; END $$;
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'identity_maintenance') THEN CREATE ROLE "identity_maintenance" NOLOGIN; END IF; END $$;
 
+-- 앱 역할의 표 권한(docs/data.md §2 '앱 역할의 표 권한'). 새 표는 여기나 '앱이 쓰지 않는 표'에 적는다(tools/ci/app-role-grants.mjs가 본다).
+DO $$ BEGIN  -- 손으로 넓힌 권한과 이제 쓰지 않는 권한을 거둔다. 앱 역할이 표 주인인 데모에서는 거두지 않는다
+  IF NOT pg_has_role('identity_app', (SELECT relowner FROM pg_class WHERE oid = 'public.outbox'::regclass), 'USAGE') THEN
+    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "identity_app";
+  END IF;
+END $$;
+GRANT USAGE ON SCHEMA "retention" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE ON "account" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "account_contact_ref" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "account_hold" TO "identity_app";
+GRANT SELECT, INSERT, DELETE ON "account_merge" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "account_provider" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE ON "admin_account" TO "identity_app";
+GRANT SELECT, INSERT, DELETE ON "admin_account_request" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE ON "admin_designation" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "admin_known_source" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "admin_login_step" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "admin_passkey" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "admin_reauth" TO "identity_app";
+GRANT SELECT, INSERT, DELETE ON "admin_recovery_code" TO "identity_app";
+GRANT SELECT, INSERT, DELETE ON "admin_refresh_token_hash" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE ON "admin_security_notice" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE ON "admin_session" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "admin_unlock_link" TO "identity_app";
+GRANT SELECT, INSERT ON "booth_reverification" TO "identity_app";
+GRANT SELECT, INSERT, DELETE ON "consent" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "device" TO "identity_app";
+GRANT SELECT, INSERT, DELETE ON "identity_conflict_attempt" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "identity_verification" TO "identity_app";
+GRANT INSERT ON "outbox" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE ON "pid_key_rotation" TO "identity_app";
+GRANT SELECT, INSERT, DELETE ON "reauth_token_use" TO "identity_app";
+GRANT SELECT, INSERT, DELETE ON "refresh_token_hash" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "restricted_ci_hold" TO "identity_app";
+GRANT SELECT ("account_id", "delete_at"), INSERT, DELETE ON "retention"."verification_record" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE ON "scanner_session" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE ON "session" TO "identity_app";
+GRANT SELECT, INSERT, DELETE ON "session_create_key" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE ON "staff_assignment" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "verification_attempt" TO "identity_app";
+GRANT USAGE ON SEQUENCE "outbox_seq" TO "identity_app";
+-- 앱이 쓰지 않는 표: peaket_migration(마이그레이션 실행기)
+
 GRANT SELECT ON outbox TO "identity_outbox_relay";
 GRANT UPDATE (sent_at) ON outbox TO "identity_outbox_relay";
 

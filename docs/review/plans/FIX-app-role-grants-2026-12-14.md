@@ -225,7 +225,43 @@ Docker 자리를 다른 작업에 양보해(감독 지시, 2026-12-14) 구현 �
 
 ## 시험 결과
 
-구현 담당이 적는다.
+구현 담당(2026-12-16, 가지 `fix/lane6-app-role-grants-2026-12-16`)이 실제로 돌린 결과다. 구현 커밋은 시험 파일(`*.test.*`·`test/`·`test-int/`·`vitest.integration.config.mjs`)을 고치지 않았다.
+
+### 정적 검사와 빌드
+
+| 명령 | 결과 |
+| --- | --- |
+| `node tools/ci/app-role-grants.mjs check` | 끝 코드 0. `identity-svc: 표 34개`, `payment-svc: 표 44개`, `purchase-svc: 표 32개`, `ticket-svc: 표 31개` |
+| `node --test tools/ci/app-role-grants.test.mjs` | 28개 모두 통과 |
+| `node --test tools/ci/partition-functions.test.mjs` | 5개 모두 통과 |
+| `node --test tools/ci/migration-check.test.mjs` | 39개 모두 통과 |
+| `node --test tools/ci/check-workflows.test.mjs` | 72개 가운데 71 통과·0 실패(1 건너뜀) |
+| `node --test tools/ci/platform-security.test.mjs` | 56개 모두 통과 |
+| `node --test "tools/ci/*.test.mjs"` | 1621개 가운데 1611 통과·4 실패·6 건너뜀. 실패 4개는 이 변경과 무관한 환경 실패다: `prom-rules.test.mjs` 2개는 Docker Desktop을 띄우지 못해 `promtool` 부재(`PEAKET_PROMTOOL`)로, `unit-isolation.test.mjs` 2개는 Windows 셸의 `return: numeric argument required`로 실패했다. `app-role-grants`·`partition-functions`·`roles-check` 시험은 통과했다 |
+| `node tools/ci/migration-check.mjs check`·`roles` | 둘 다 끝 코드 0 |
+| `node --test tools/local/demo-db-roles.test.mjs` | 2개 모두 통과 |
+| `corepack pnpm exec turbo run build --filter=@peaket/identity-svc --filter=@peaket/payment-svc --filter=@peaket/purchase-svc --filter=@peaket/ticket-svc --filter=@peaket/platform` | 11 작업 모두 통과 |
+| `corepack pnpm exec turbo run typecheck --filter=@peaket/identity-svc --filter=@peaket/payment-svc --filter=@peaket/purchase-svc --filter=@peaket/ticket-svc --filter=@peaket/platform` | 18 작업 모두 통과(시험 파일 형 검사 포함) |
+| `corepack pnpm lint` | 끝 코드 0 |
+| `python tools/doc-check/check_all.py` | 오류 0, 경고 23(기존 경로·API 경고) |
+
+구현 내용은 네 서비스 `db/roles.sql`의 앱 절(표별 동사, `outbox_seq` `USAGE`, identity `retention` 스키마 `USAGE`와 보존 표 칸별 `SELECT`, 주인 확인 `REVOKE`), `tools/ci/app-role-grants.mjs` 검사기, `.github/workflows/migration-check.yml`의 `roles` 다음 단계 배선이다. 정비 연결만 쓰는 `webhook_receipt` `DELETE`는 `-- 앱이 하지 않는 일:`로 표시해 앱에 주지 않았고, `receivable_move` 보기 바탕 표와 ticket 트리거 `ticket_event_start` 권한은 같은 줄의 까닭과 함께 적었다.
+
+### 실제 PostgreSQL 통합 시험(FAG ③~⑦) — 실행하지 못했다
+
+`docker version`이 `Error response from daemon: Docker Desktop is unable to start`로 실패해 컨테이너를 띄우지 못했다. 그래서 아래 시험은 이 가지에서 **한 번도 실행하지 못했다**.
+
+- FAG ③~⑤: `services/{identity,payment,purchase,ticket}-svc/test-int/app-role-grants.int.test.ts`
+- FAG ⑥: `packages/platform/test-int/app-role.setup.int.test.ts`
+- FAG ⑦: 기존 네 서비스 통합 시험을 앱 역할로 돌리는 실행. `vitest.integration.config.mjs`의 `setupFiles` 연결은 시험 커밋에 있고 `PENDING`은 비어 있으나, 실제 통과 여부와 목록에 남길 파일은 Docker를 쓸 수 있을 때 확인해야 한다.
+
+명령(파일 하나씩): 그 폴더에서 `npx vitest run --config vitest.integration.config.mjs --maxWorkers 1 test-int/<파일>`
+
+### 남은 위험
+
+- Docker를 띄우지 못해 FAG ③~⑦의 실제 실행 결과가 없다. 소스 정규식이 변수에 담긴 SQL 조각을 놓치거나, 기존 통합 시험이 앱 역할로 만드는 직접 SQL·파티션 조작에서 걸리면 FAG ⑦에서 드러난다. `PENDING` 목록도 아직 비어 있다.
+- 계획 `감독에게` 3대로 로그인 사용자를 만드는 길과 그룹(`<서비스>_app`)·로그인 이름의 어긋남은 이 묶음 밖(소유자·AWS·F-09-12)이다. 이 묶음은 그룹 역할에 권한만 주므로 그대로 쓴다.
+- 로컬 데모의 앱 역할은 계속 DB와 표의 주인이라(비목표) 이 묶음만으로 데모가 앱 권한으로 돌지 않는다.
 
 ## 담당 표
 
@@ -234,3 +270,4 @@ Docker 자리를 다른 작업에 양보해(감독 지시, 2026-12-14) 구현 �
 | plan | fix-app-role-grants-plan | claude-opus-5-5 | 2026-12-14T20:17:47+09:00 | 2026-12-14T21:00:36+09:00 |
 | test | fix-app-role-grants-test | claude-opus-5-5 | 2026-12-14T21:04:00+09:00 | 2026-12-14T22:42:49+09:00 |
 | review | fag-20261216-review | deepseek-v4.1-flash | 2026-12-16T00:35:00+09:00 | 2026-12-16T00:44:00+09:00 |
+| impl | fag-20261216-impl | deepseek-v4.1-flash | 2026-12-16T00:45:00+09:00 | 2026-12-16T01:25:00+09:00 |

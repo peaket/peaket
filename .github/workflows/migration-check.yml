@@ -32,6 +32,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node tools/ci/migration-check.mjs check
       - run: node tools/ci/migration-check.mjs roles
+      - run: node tools/ci/app-role-grants.mjs check
       - name: N-1 호환 검사
         env:
           BASE: ${{ inputs.base }}

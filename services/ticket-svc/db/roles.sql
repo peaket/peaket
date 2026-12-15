@@ -5,6 +5,45 @@ DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ticket_app') 
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ticket_outbox_relay') THEN CREATE ROLE "ticket_outbox_relay" NOLOGIN; END IF; END $$;
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ticket_maintenance') THEN CREATE ROLE "ticket_maintenance" NOLOGIN; END IF; END $$;
 
+-- 앱 역할의 표 권한(docs/data.md §2 '앱 역할의 표 권한'). 새 표는 여기나 '앱이 쓰지 않는 표'에 적는다(tools/ci/app-role-grants.mjs가 본다).
+DO $$ BEGIN  -- 손으로 넓힌 권한과 이제 쓰지 않는 권한을 거둔다. 앱 역할이 표 주인인 데모에서는 거두지 않는다
+  IF NOT pg_has_role('ticket_app', (SELECT relowner FROM pg_class WHERE oid = 'public.outbox'::regclass), 'USAGE') THEN
+    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "ticket_app";
+  END IF;
+END $$;
+GRANT SELECT, INSERT, UPDATE ON "booth_authorization" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "device_key" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "device_key_notice" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "entry_close" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "fraud_transfer_lock" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "gate_flag" TO "ticket_app";
+GRANT SELECT, INSERT ON "gate_flag_scan" TO "ticket_app";
+GRANT INSERT ON "outbox" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "scan_event" TO "ticket_app";
+GRANT SELECT, INSERT ON "scanner_change" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "scanner_device" TO "ticket_app";
+GRANT SELECT, INSERT ON "scanner_device_command" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "scanner_event_policy" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "scanner_placement" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "scanner_queue_report" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "scanner_readiness" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "scanner_seq" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "scanner_unreported_case" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "ticket" TO "ticket_app";
+GRANT SELECT, INSERT ON "ticket_cancellation" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "ticket_event_start" TO "ticket_app"; -- 까닭: ticket 트리거 ticket_event_start_sync가 넣기·고치기·지우기
+GRANT SELECT, INSERT ON "ticket_issue" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "ticket_issue_guard" TO "ticket_app";
+GRANT SELECT, INSERT ON "ticket_operator_cancellation" TO "ticket_app";
+GRANT SELECT, INSERT ON "ticket_return" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "transfer_notice" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "transfer_offer" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "transfer_recipient_lookup" TO "ticket_app";
+GRANT SELECT, INSERT ON "transfer_reclaim" TO "ticket_app";
+GRANT SELECT, INSERT, DELETE ON "transfer_withdrawal_run" TO "ticket_app";
+GRANT USAGE ON SEQUENCE "outbox_seq" TO "ticket_app";
+-- 앱이 쓰지 않는 표: peaket_migration(마이그레이션 실행기)
+
 -- Outbox는 0023이 만들었다.
 GRANT SELECT ON outbox TO "ticket_outbox_relay";
 GRANT UPDATE (sent_at) ON outbox TO "ticket_outbox_relay";
