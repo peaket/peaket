@@ -1,0 +1,49 @@
+# rt-pulse 배포 단위 기본 값(F-11-2-rtpulse-deploy-2026-12-16, F-11-2, BOT-080, OPS-160, F-04-1, docs/streaming.md §1·§3 2, docs/devops.md §5.2).
+# 심장 박동 발행기: 1초마다 텔레메트리 토픽 셋(telemetry.queue·telemetry.purchase·telemetry.trust-verdicts)의 모든 파티션에 PipelinePulse를 넣는
+# 작은 Deployment다. 복제 1개 [가정](docs/streaming.md §1), data 네임스페이스·data AppProject다(docs/devops.md §5.2).
+# HTTP 서버·관리 API·지표 포트가 없다(services/rt-pulse/src/main.ts 'HTTP 없음'). 그래서 프로브를 끄고 긁는 대상도 없다
+#   (PodMonitor stream-workers에는 넣지 않는다). 차트 작업자 모드로 앱 포트·Service 없이 Deployment만 만든다.
+# 시작 명령은 services/rt-pulse/package.json의 start와 같다: node dist/main.js(플랫폼 telemetry register를 싣지 않는다).
+# 비밀 같은 값과 DB·Redis·ClickHouse 주소가 없어 secretEnvFrom을 두지 않는다.
+#
+# 코드가 시작 때 요구하는 환경 값(services/rt-pulse/src/main.ts의 missing 목록, 환경 값 파일이 더한다):
+#   PEAKET_ENV, PEAKET_TELEMETRY_KAFKA_BROKERS, PEAKET_SCHEMA_IDS
+#   - PEAKET_SCHEMA_IDS는 주제 셋의 `<토픽>-peaket.telemetry.PipelinePulse` 스키마 ID JSON 글이다.
+#     다른 생산자의 ConfigMap 파일(PEAKET_SCHEMA_IDS_FILE)을 읽는 코드가 아직 아니라 schemaIds.enabled를 켜지 않는다.
+#     실제 ID는 환경마다 다르므로 값 파일에 박지 않고 환경 값이 준다.
+#   - Kafka 인증: 운영·스테이징은 PEAKET_KAFKA_AUTH=msk-iam, PEAKET_KAFKA_MSK_ROLE_ARN(peaket-msk-rt-pulse), AWS_REGION이 필요하다
+#     (kafkaAuthFromEnv, deploy/data/peaket-data.yaml의 rt-pulse). 세션 이름은 rt-pulse-<환경>이다.
+#   - 스키마 파일: PEAKET_AVRO_DIR를 주지 않으면 dist/main.js 기준 ../../../docs/api/avro/peaket/telemetry/PipelinePulse.avsc를 읽는다.
+#     이미지가 그 자리를 담지 않으면 환경 값이 PEAKET_AVRO_DIR를 가리킨다(T4 이미지·배포 몫).
+#
+# 아직 어디에도 배포되지 않는다(환경 값 deploy/envs/<환경>/rt-pulse.yaml이 없다). 배포(T4) 때 할 것:
+#   1. 환경 값: PEAKET_ENV, PEAKET_TELEMETRY_KAFKA_BROKERS, PEAKET_SCHEMA_IDS, 위 Kafka IAM 세 값, diagnose.bucket, 이미지 다이제스트(승격 값)
+#   2. MSK IAM: 파드 신원 data/rt-pulse(서비스 계정 rt-pulse)에 Pod Identity peaket-rt-pulse와 MSK 전용 역할 peaket-msk-rt-pulse
+#      (텔레메트리 세 토픽 쓰기만, 읽기·소비자 그룹 없음, deploy/data/peaket-data.yaml)
+#   3. 이미지: rt-pulse 이미지는 아직 Dockerfile·게시 배선이 없다(docs/devops.md 작업 이미지 목록, T4 이미지 몫). 없으면 이 배포 단위를 켜지 않는다.
+#   4. 스트림 작업자(ops-svc-bot-sample)보다 먼저 띄운다. '계속 늘어남' 경보가 rt-pulse가 돈다는 조건에 기댄다(docs/observability.md §5 '스트림 작업자 신호').
+name: rt-pulse
+
+# 차트 기본값과 같다. HTTP가 없어 아무도 듣지 않지만 차트 작업자 모드가 컨테이너 포트 management로 선언한다
+managementPort: 9464
+
+# 앱 포트·Service가 없는 작업자 모드. 복제 수를 고정하고 NetworkPolicy를 늘 만든다
+worker:
+  enabled: true
+
+# HTTP가 없어 /ready·/livez 프로브를 끈다(켜면 파드가 되풀이해 재시작한다)
+probes:
+  enabled: false
+
+service:
+  # 들어오는 연결이 필요 없다. 차트 작업자 모드의 NetworkPolicy를 ingress: []로 닫는다
+  networkPolicy:
+    managementFromNamespaces: []
+  # 복제 1개 [가정](docs/streaming.md §1). 이 값은 다른 작업자 넷(복제 2)과 다르다
+  replicas: 1
+  command: ["node", "dist/main.js"]
+  env: {}
+  # 정본에 rt-pulse 전용 자원 값이 없어 차트 기본값을 그대로 쓴다
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }

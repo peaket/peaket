@@ -118,7 +118,19 @@ service:
 
 ## 시험 결과
 
-- 구현 담당이 구현 뒤 게이트에서 돌린 시험·검사 결과를 적는다.
+- 2026-12-16 04:56, 시험 고정 커밋 `b745fe678` 위에서 구현했다. 시험 파일은 고치지 않았다.
+- 구현: `deploy/workloads/rt-pulse/values.yaml`(새)만 더했다. `name: rt-pulse`, `worker.enabled: true`, `probes.enabled: false`, `managementPort: 9464`, `service.networkPolicy.managementFromNamespaces: []`, `service.replicas: 1`, `service.command: ["node", "dist/main.js"]`, 차트 기본 자원(요청 cpu 100m·memory 256Mi, 한도 memory 512Mi). `env`·`secretEnvFrom`·`image`·`schemaIds`는 두지 않았고, 머리 주석에 코드가 요구하는 환경 값 셋과 T4 환경 값·IAM 역할·이미지/스키마 자리·배포 순서를 적었다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `PEAKET_TOOLS_DIR=D:/ticketpass/.cache/peaket-tools node --test deploy/workloads/test/rt-pulse.test.mjs` | 시험 3개, 통과 3개(RTDEP ①~③), 실패 0 |
+| `PEAKET_TOOLS_DIR=D:/ticketpass/.cache/peaket-tools node --test "deploy/workloads/test/*.test.mjs"` | 시험 69개, 통과 69개, 실패 0 |
+| `node tools/ci/mesh-policies.mjs --check` | 끝 코드 0(생성 파일 2개가 원천·라우트·proto와 같다) |
+| `PATH=<helm v3.22.1>; node tools/ci/gitops-check.mjs --check --env prod` | 통과 2, 건너뜀 4(승격 값 없음), 실패 0 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 23(기존) 통과 |
+
+- Docker·kind·실제 클러스터 배포·이미지 빌드는 이 환경에서 하지 않았다(T4).
+- 게이트 마지막 `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`는 구현 커밋 뒤에 확인한다.
 
 ## 담당 표
 
