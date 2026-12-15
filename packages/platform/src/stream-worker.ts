@@ -501,7 +501,17 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     committed: string | undefined;
     idle: (() => void)[];
   }
+  interface AssignedPartition {
+    topic: string;
+    partition: number;
+    /** 배정받을 때 알려진 다음에 읽을 오프셋(커밋 위치). 없으면 auto.offset.reset을 따른다 */
+    committed?: bigint;
+    /** startAt latest이고 커밋 위치가 없을 때 첫 조회에서 잡은 기준(높은 물표) */
+    latestBaseline?: bigint;
+  }
   const slots = new Map<string, Slot>();
+  /** 맡은 파티션. 첫 레코드를 받기 전에도 밀림을 재려면 배정 때부터 알아야 한다(docs/streaming.md §2.7) */
+  const assignedPartitions = new Map<string, AssignedPartition>();
   const ready: Slot[] = [];
   let inflight = 0;
   let globalHeld = false;
@@ -751,20 +761,31 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     slots.delete(id(slot.topic, slot.partition));
   };
 
-  const setLag = (slot: Slot, highWatermark: string) => {
-    if (!metrics || slot.nextOffset === undefined || !/^\d+$/.test(highWatermark)) return;
-    const lag = BigInt(highWatermark) - slot.nextOffset;
-    metrics.consumerLag.set({ worker: o.worker, topic: slot.topic, partition: String(slot.partition) }, Number(lag > 0n ? lag : 0n));
+  const parseOffset = (value: string): bigint | undefined => (/^\d+$/.test(value) ? BigInt(value) : undefined);
+  const setLagValue = (topic: string, partition: number, high: bigint, next: bigint) => {
+    if (!metrics) return;
+    const lag = high - next;
+    metrics.consumerLag.set({ worker: o.worker, topic, partition: String(partition) }, Number(lag > 0n ? lag : 0n));
   };
+  const setLag = (slot: Slot, highWatermark: string) => {
+    const high = parseOffset(highWatermark);
+    if (slot.nextOffset === undefined || high === undefined) return;
+    setLagValue(slot.topic, slot.partition, high, slot.nextOffset);
+  };
+  const assignedOffsetOf = (offset: number | undefined): bigint | undefined =>
+    typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0 ? BigInt(offset) : undefined;
 
   // 멈춘 파티션(쓰기 다시 시도·레지스트리 장애)에는 받은 묶음이 오지 않으므로, 맡은 파티션마다 브로커 높은 물표를 주기마다 물어 밀림을 고친다
-  // (docs/streaming.md §2.6 '그동안 소비 밀림이 는다', §2.7 주기, RV220-1). 관리 연결은 같은 client.id·인증으로 처음 쓸 때 하나 만든다
+  // (docs/streaming.md §2.6 '그동안 소비 밀림이 는다', §2.7 주기, RV220-1). 첫 레코드를 받지 못한 파티션도 배정만 받으면 포함한다.
+  // 관리 연결은 같은 client.id·인증으로 처음 쓸 때 하나 만든다
   let lagAdmin: KafkaAdmin | undefined;
   let lagFailing = false;
   let lagRun: Promise<void> | undefined;
   const lagTimeoutMs = Math.min(LAG_REFRESH_MS, 5_000);
   const refreshLag = async () => {
-    const topics = new Set([...slots.values()].map((s) => s.topic));
+    const topics = new Set<string>();
+    for (const a of assignedPartitions.values()) topics.add(a.topic);
+    for (const s of slots.values()) topics.add(s.topic);
     if (!metrics || topics.size === 0 || stopping.signal.aborted) return;
     try {
       if (!lagAdmin) {
@@ -781,9 +802,24 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
       for (const topic of topics) {
         const rows = await withTimeout(admin.fetchTopicOffsets(topic, { timeout: lagTimeoutMs } as never), lagTimeoutMs + 1_000, '높은 물표 조회');
         for (const r of rows) {
-          const slot = slots.get(id(topic, r.partition));
+          if (stopping.signal.aborted) return;
+          const key = id(topic, r.partition);
+          const slot = slots.get(key);
           // 묻는 동안 넘긴 파티션은 고치지 않는다(지운 값을 되살리지 않게)
-          if (slot && !slot.releasing && !slot.dropped && !stopping.signal.aborted) setLag(slot, r.high);
+          if (slot && (slot.releasing || slot.dropped)) continue;
+          const owned = assignedPartitions.get(key);
+          if (!slot && !owned) continue;
+          const high = parseOffset(r.high);
+          if (high === undefined) continue;
+          let next = slot?.nextOffset;
+          if (next === undefined && owned) {
+            if (owned.committed !== undefined) next = owned.committed;
+            else if (o.startAt === 'latest') {
+              if (owned.latestBaseline === undefined) owned.latestBaseline = high;
+              next = owned.latestBaseline;
+            } else next = parseOffset(r.low);
+          }
+          if (next !== undefined) setLagValue(topic, r.partition, high, next);
         }
       }
       lagFailing = false;
@@ -809,8 +845,23 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     extra: {
       ...o.extra,
       'auto.offset.reset': o.startAt ?? 'earliest',
-      rebalance_cb: async (err: { code: number }, assignment: { topic: string; partition: number }[], fns: { assignmentLost(): boolean }) => {
+      rebalance_cb: async (
+        err: { code: number },
+        assignment: { topic: string; partition: number; offset?: number }[],
+        fns: { assignmentLost(): boolean },
+      ) => {
         if (err.code === ASSIGN) {
+          for (const tp of assignment) {
+            const key = id(tp.topic, tp.partition);
+            const prev = assignedPartitions.get(key);
+            const entry: AssignedPartition = {
+              topic: tp.topic,
+              partition: tp.partition,
+              committed: assignedOffsetOf(tp.offset) ?? prev?.committed,
+            };
+            if (prev?.latestBaseline !== undefined) entry.latestBaseline = prev.latestBaseline;
+            assignedPartitions.set(key, entry);
+          }
           // 앱이 건 멈춤은 파티션을 내놓아도 남는다. 받을 때마다 푼다(runKeyedConsumer와 같은 까닭)
           guard('resume', () => consumer.resume(assignment.map((tp) => ({ topic: tp.topic, partitions: [tp.partition] }))));
           return;
@@ -819,8 +870,12 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
         const lost = fns.assignmentLost();
         await Promise.all(
           assignment.map(async (tp) => {
-            const slot = slots.get(id(tp.topic, tp.partition));
+            const key = id(tp.topic, tp.partition);
+            assignedPartitions.delete(key);
+            const slot = slots.get(key);
             if (slot) await release(slot, !lost);
+            // 레코드를 받은 적이 없어 슬롯이 없던 파티션의 밀림도 지운다(RV220-4)
+            else metrics?.consumerLag.remove({ worker: o.worker, topic: tp.topic, partition: String(tp.partition) });
           }),
         );
       },
@@ -903,10 +958,13 @@ export function runBatchWorker<T>(o: BatchWorkerOptions<T>): BatchWorkerRun {
     async stop() {
       if (stopping.signal.aborted) return;
       await started.catch(() => {});
-      const assigned = consumer.assignment();
-      if (assigned.length > 0) consumer.pause(assigned.map((tp) => ({ topic: tp.topic, partitions: [tp.partition] })));
+      const current = consumer.assignment();
+      if (current.length > 0) consumer.pause(current.map((tp) => ({ topic: tp.topic, partitions: [tp.partition] })));
       stopping.abort();
       clearInterval(lagTimer);
+      // 레코드를 받지 못한 맡은 파티션의 밀림 값도 남기지 않는다
+      for (const a of assignedPartitions.values()) metrics?.consumerLag.remove({ worker: o.worker, topic: a.topic, partition: String(a.partition) });
+      assignedPartitions.clear();
       await Promise.all([...slots.values()].map((s) => release(s, true)));
       await lagRun;
       await lagAdmin?.disconnect().catch(() => {});
