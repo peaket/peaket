@@ -244,6 +244,14 @@ core-svc·ops-svc 타입 검사·단위·통합 시험(ops-svc 통합 시험이 
 - **찾은 것**: ① `tools/ci/alert-check.test.mjs`의 전역 단언이 규칙 파일 23·묶음 43·경보 146개를 박아 두었다. 이 묶음이 `notify.yaml`에 경보 둘을 더하면 148개가 되어 그 시험이 깨진다. 시험 파일은 이 역할(과 구현 커밋)에서 고치지 않으므로 구현 리뷰와 최종 보고에 남긴다. ② 계획 §4.4가 적은 기존 ops 시험의 `alertOf`·`alertShape` 변경은 시험 커밋에 반영돼 있고, `approval-lifecycle-http.test.ts`의 '두 번 열지 않는다' 단언은 그대로다.
 - **판정**: 시험은 구현 전 실패를 확인했고 계획의 구현 명세와 맞는다. 구현을 시작한다.
 
+### 구현 리뷰
+
+- **일시**: 2026-12-16 (세션 `f063-notice-20261216-implreview`, 모델 `deepseek-v4.1-flash`).
+- **본 것**: 구현 커밋 `38b1820c2`를 계획 §2~§4·정본·시험과 대조했다. core-svc 마이그레이션 0084(표·부분 색인·행 보안·`core_notify` 결과 칸·`core_maintenance` 읽기/지우기·`promoter` 두 칸 읽기), 내부 입구(401/202/422, 정의 밖 칸 거절, 없는 판매자 거절), 발송 워커(같은 스위치·메일 인스턴스·임대·시도·재시도·Retry-After·KST 자정 끝·로그 비밀), 게이지 둘·정비 일, ops-svc `HttpPartnerNoticeNotifier`(PARTNER만 core 호출, 202만 성공, 대역으로 안 물러남)·`OpsAlertEscalations`(dedupeKey·batchId·postponedPayoutDate·detail·openKeys·sync)·만료 바퀴와 상위 승인 경보의 sync·`settlement_batch_unapproved` 게이지·경보 규칙 셋·`ci-node.yml` core 의존 빌드·RB-19 보충을 확인했다. 구현 커밋에는 시험 파일이 없다.
+- **검증**: core 단위 243파일 1681개, ops 단위 283파일 2382개 통과, `typecheck`·`build`·`lint`·`doc-check`(오류 0)·`alert-check` 도구·`f0811-runbooks`·`migration-check` 통과를 확인했다. Docker가 없어 실제 PostgreSQL 통합 시험과 promtool 합성 경보 시험은 재실행하지 못했다.
+- **남긴 것**: ① Docker가 있는 환경에서 계획 §8의 통합 시험(core `notify-partner`·`notify-maintenance`, ops `payout-notice-flow`·`ops-alert-resolution`과 고친 ops 통합 시험들)과 경보 합성 시험을 다시 돌려야 한다(막는 결함은 못 찾았다). ② `tools/ci/alert-check.test.mjs`의 기준이 43묶음·146경보인데 새 규칙 셋(`notify` 둘 + `payout-expiry` 하나)과 새 묶음 하나로 44묶음·149경보가 되어 `F0410P ③`이 실패한다. 시험 파일은 시험 리뷰·구현 역할에서 고치지 않았으므로 별도 시험 고침이 필요하다. ③ 낮은 것: 판매자 삭제와 알림 접수가 겹치면 외래키 위반이 500으로 드러나 ops가 다시 보내는 동안 관제 경보가 남는다(422로 만나는 편이 낫다). 지금 시험은 이 경합을 다루지 않는다.
+- **판정**: 통과(조건: Docker 환경에서 통합 시험·합성 경보 시험 재실행, `alert-check.test.mjs` 기준 고침은 별도 시험 고침으로 처리).
+
 ## 시험 결과
 
 - **실행 시각**: 2026-12-16 (KST). 구현 커밋 뒤 이 작업 트리에서 잰 값이다.
@@ -275,3 +283,4 @@ core-svc·ops-svc 타입 검사·단위·통합 시험(ops-svc 통합 시험이 
 | test | claude-payout-notice-test | claude-opus-5-5 | 2026-12-14T21:59+09:00 | 2026-12-14T22:40+09:00 |
 | review | f063-notice-20261216-testreview | deepseek-v4.1-flash | 2026-12-16T00:43+09:00 | 2026-12-16T00:47+09:00 |
 | impl | f063-notice-20261216-impl | deepseek-v4.1-flash | 2026-12-16T00:47+09:00 | 2026-12-16T01:09+09:00 |
+| review | f063-notice-20261216-implreview | deepseek-v4.1-flash | 2026-12-16T01:09+09:00 | 2026-12-16T01:11+09:00 |
