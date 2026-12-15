@@ -67,4 +67,9 @@ develop 실행 49491664136에서 남은 갈래는 둘이고, `ci-summary`는 그
 
 ## 리뷰
 
-(리뷰 담당이 시험 결과와 계획을 대조해 여기에 적는다.)
+시험 커밋 `936412b44`와 계획을 CI 실행 49491664136의 실패 기록·아티팩트에 대조했다.
+
+- **시각 기준선 24장**: `git diff --stat cc5fc85a9..936412b44`로 바뀐 파일이 `cmp-019-dialog` 여섯 이야기(`open`·`with-icon`·`alert`·`alert-guard`·`danger-fan`·`danger-ops`) × light·dark × `chromium`·`webkit` 24장뿐임을 확인했다. `sheet`·`interactive`·`initial-focus`와 다른 이야기 기준선은 바뀌지 않았다. 고정 컨테이너에서 `node lib/docker.mjs visual --update-snapshots`가 372개 중 356개 통과·16개 건너뜀으로 끝났고, 새 `open-light` 그림은 실행 49491664136의 실제 그림(아티팩트 `visual-diff`)과 픽셀 차이 0으로 같다. 수동 편집이 아니라 컨테이너가 만든 그림이다.
+- **고치는 법**: 계획 2.1의 `while (value >= LIMIT)` 뒤 `value % RANGE`는 CodeQL `BadRandomness.ql`의 `%` 분기(난수 값이 비교 연산에 흘러들면 편향 검사로 인정)와 `packages/shuffle`·`apps/forensics`의 기존 고른 난수 패턴에 맞는다. `Math.floor`·나눗셈을 없애고 예외·무시로 덮지 않는다.
+- **남는 위험**: 전체 CodeQL 분석은 로컬에서 돌리지 못하므로 push 뒤 CI `security-scan / codeql`이 최종 확인이다. 시각은 같은 고정 이미지에서 다시 찍었으므로 push 뒤 `web / visual` 재실행이 최종 확인이다.
+- **판정**: 막는 지적 없음. 구현 담당이 2.1의 `newRound`를 고치면 된다.
