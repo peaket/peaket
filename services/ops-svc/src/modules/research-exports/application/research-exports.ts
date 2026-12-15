@@ -84,14 +84,16 @@ const utcDayStart = (nowMs: number): number => {
 const latin1 = (bytes: Uint8Array, from: number, to: number): string =>
   Buffer.from(bytes.subarray(from, to)).toString('latin1');
 
+const snapshotOf = (record: ResearchExportRecord): ResearchExportRecord => ({ ...record, columns: [...record.columns] });
+
 const logCleanupError = (e: unknown): void => {
   const message = e instanceof Error ? e.message : String(e);
   process.stderr.write(`${JSON.stringify({ level: 'error', service: 'ops-svc', kind: 'research_export_cleanup_error', message })}\n`);
 };
 
 export class ResearchExports {
-  /** 만들기 멱등 기록(같은 계정·작업·키). DB 판은 뒤 통합에서 idempotency_record로 바꾼다. */
-  readonly #idem = new Map<string, { hash: string; exportId: string }>();
+  /** 만들기 멱등 기록(같은 계정·작업·키)과 처음 202 응답 스냅샷. DB 판은 뒤 통합에서 idempotency_record로 바꾼다. */
+  readonly #idem = new Map<string, { hash: string; response: ResearchExportRecord }>();
   /** 같은 계정의 만들기를 한 번에 하나씩 처리한다(한도 확인과 put 사이의 경합을 닫는다). */
   readonly #tails = new Map<string, Promise<void>>();
 
@@ -103,21 +105,6 @@ export class ResearchExports {
 
   async #doRequest(actor: ResearchActor, body: RequestBody, idem?: ResearchIdempotency): Promise<ResearchExportRecord> {
     const now = this.d.now();
-    const idemKey = idem ? `${actor.accountId}\u0000${idem.key}` : null;
-    if (idemKey && idem) {
-      const seen = this.#idem.get(idemKey);
-      const hash = Buffer.from(idem.requestHash).toString('hex');
-      if (seen) {
-        if (seen.hash !== hash) throw new ResearchProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
-        let replay: ResearchExportRecord | null;
-        try {
-          replay = await this.d.store.get(seen.exportId);
-        } catch {
-          throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
-        }
-        if (replay) return replay;
-      }
-    }
     const designations = await this.#designations(actor);
     const designation = researchDesignationProblem(designations);
     if (designation) await this.#deny(actor, body, null, now, designation, 403);
@@ -125,6 +112,22 @@ export class ResearchExports {
     if (actor.role !== 'commander') await this.#deny(actor, body, null, now, 'pseudonym-handler-required', 403);
     if (!this.d.config.approvedReviewVersions.includes(this.d.config.allowlistVersion)) {
       await this.#deny(actor, body, null, now, 'pseudonymization-review-pending', 403);
+    }
+
+    // 멱등 재생도 지정·역할·검토 결과서를 다시 본 뒤, 처음 저장한 202 본문(status PENDING, 처음 createdAt)을 돌려준다.
+    const idemKey = idem ? `${actor.accountId}\u0000${idem.key}` : null;
+    if (idemKey && idem) {
+      const seen = this.#idem.get(idemKey);
+      const hash = Buffer.from(idem.requestHash).toString('hex');
+      if (seen) {
+        if (seen.hash !== hash) throw new ResearchProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
+        try {
+          await this.d.store.get(seen.response.exportId);
+        } catch {
+          throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+        }
+        return snapshotOf(seen.response);
+      }
     }
 
     let schedule: { opensAtMs: number; saleEndsAtMs: number } | undefined;
@@ -189,7 +192,9 @@ export class ResearchExports {
     } catch {
       throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
     }
-    if (idemKey && idem) this.#idem.set(idemKey, { hash: Buffer.from(idem.requestHash).toString('hex'), exportId: record.exportId });
+    if (idemKey && idem) {
+      this.#idem.set(idemKey, { hash: Buffer.from(idem.requestHash).toString('hex'), response: snapshotOf(record) });
+    }
     return record;
   }
 

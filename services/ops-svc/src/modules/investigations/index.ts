@@ -93,6 +93,22 @@ export {
 } from './adapters/logging-ports.js';
 export { snapshotFromForensics, clustersFromForensics } from './domain/investigation.js';
 export {
+  FRAUD_SUMMARY_MIN_CELL,
+  FRAUD_SUMMARY_OTHER,
+  fraudAppealAcceptance,
+  fraudSummaryJsonLines,
+  fraudSummaryRows,
+  type FraudSummaryReason,
+  type FraudSummaryRow,
+} from './domain/fraud-summary.js';
+export {
+  capacityEstimates,
+  extrapolateCapacity,
+  type CapacityEstimate,
+  type CapacityId,
+  type CapacityMeasurement,
+} from './domain/capacity.js';
+export {
   REPLAY_DEFAULT_AFTER_MS,
   REPLAY_DEFAULT_BEFORE_MS,
   REPLAY_MAGIC,
