@@ -1117,6 +1117,11 @@
 | R-1075 | 판매자 검토 뒤 다시 읽기 실패 시 검토 중 요청이 남고 파트너 전환 뒤 앞 파트너 알림이 남았다 | FIX-partner-result-cleanup-2026-12-16 | F-07-9·LCH-170·FE-T31 | 통과 |
 | R-1076 | 정본 카나리 중단 경보가 Argo Rollouts 컨트롤러가 내지 않는 rollout_aborted_total을 보고 있었다 | F-09-11-canary-abort-2026-12-16 | F-09-11·OPS-440·D-T6·D-T7 | 통과 |
 | R-1077 | develop CI 49605891063에서 0084 색인 Squawk·앱 역할 통합 시험(기대·hook·PENDING)·kind 신호·메일 파일 대역 환경이 실패했다 | INTEGRATE-2026-12-16-ci | INF-010·F-09-2·GAT-290 | 통과 |
+| R-1078 | scanner-k10 node 시험 51개와 scanner-t1 3개가 tools/web-checks test 스크립트와 CI 어디에도 걸리지 않았다 | INT-03-scanner-k10-ci-2026-12-16 | INT-03 | 통과 |
+| R-1079 | docs/perf-ledger/runs의 2026-12-11 실행 폴더 여섯이 장부 표에 없고 f081은 공식 통과로 싣지 않아야 했다 | INT-04-perf-ledger-2026-12-16 | INT-04·FE-T10·O-T40·ST-T17 | 통과 |
+| R-1080 | 스트림 작업자가 배정만 받고 첫 레코드를 받지 못한 파티션의 소비 밀림 지표를 갱신하지 않았다 | F-11-2-stream-lag-2026-12-16 | F-11-2 | 통과 |
+| R-1081 | 심장 박동 rt-pulse의 배포 단위 deploy/workloads/rt-pulse가 없었다 | F-11-2-rtpulse-deploy-2026-12-16 | F-11-2·BOT-080·FR-049 | 통과 |
+| R-1082 | F-02-7 런북 CLI·KMS 서명의 낮음 지적(제어 포트 from 전체 단언·목록 스키마·서명 모양·장부 문구)이 남아 있었다 | F-02-7-cleanup-2026-12-16 | F-02-7·C-T28·OPS-310 | 통과 |
 
 ## 4. 숫자 일치표
 

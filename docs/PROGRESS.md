@@ -60,6 +60,11 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-11-15 R-593: **BAT-465 잔여 2차 — Q-T59 예매 제한 쓰기 경로·외부 앵커 경계**. 가지 `wave/lane3-BAT-465-remainder-2`(기준 `origin/develop` `ce9ee2c0`, R-591 merge 뒤). queue-svc `q:rst:{account}`·purchase-svc `s:rst:{account}`에 `st`·`until`·`rid`·`ver`를 Lua 한 번으로 쓰고 판 번호가 클 때만 반영하는 `BookingRestrictions.apply`와 `BookingRestrictionService.SetBookingRestriction` gRPC 수신을 넣었다. ops-svc audit에 S3 Object Lock·OpenTimestamps 앵커 포트·가짜 어댑터·503 `anchor-unavailable`·로컬 앵커 유지를 넣었다. cheap gate: ops 93·core 346·payment 2936·purchase 3858·queue 687·console-host 57·platform 542·contracts 41·api-client 113, typecheck·lint·doc-check·records·trace GAT-300 11·GAT-310 10·contracts `gen:check`·console-host build 통과. ledger BAT-465는 자동 시험 7·ID만 112·빈칸 96(배치 전체). heavy gate: queue test-int 4·purchase test-int 35·ops test-int 3 통과(실제 Valkey 8.1·gRPC, 판 번호 가드·옛 판 무시·`q:rst`/`s:rst`·`until` 제거·503 `anchor-unavailable`·가짜 저장소), 변이 6/6, 4관점 리뷰 높음 0·중간 1 고침(purchase Memory read의 rid·ver 불일치)·중간 4 문서화·후속, 브라우저 SCR-030(명령 3건·SSE·SALE_STOP 승인·감사 검증)과 SCR-048 디자인 보드 판매 중지 3상태 확인(실제 API 연결 없음). 컨테이너 정리. 남은 것: core `RecordSaleReviewResult`·SCR-048 실제 연결·payment `SALE_SUSPENDED`·전 파드 ack 집계·Q-T59 ops 승인 업무/재전송 워커·실제 S3/OTS.
 ## 진행 로그
 
+- 2026-12-16 R-1082: **F-02-7-cleanup-2026-12-16 — 런북 CLI·KMS 서명의 남은 낮음 지적을 고친다**(C, F-02-7·C-T28·OPS-310). ops 27/27·admission 33/33·platform 30/30·mesh 3/3 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1081: **F-11-2-rtpulse-deploy-2026-12-16 — 심장 박동 rt-pulse 배포 단위를 더한다**(B, F-11-2·BOT-080·FR-049). 작업 부하 시험 69/69·gitops prod 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1080: **F-11-2-stream-lag-2026-12-16 — 배정만 받고 레코드를 받지 못한 파티션도 소비 밀림 지표를 갱신한다**(B, F-11-2). platform 관련 시험 30/30·typecheck 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1079: **INT-04-perf-ledger-2026-12-16 — 2026-12-11 성능 실행 여섯을 장부 표에 싣고 f081은 참고값으로 적는다**(문서, FE-T10·O-T40·ST-T17). perf-ledger 시험 113/113 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1078: **INT-03-scanner-k10-ci-2026-12-16 — scanner-k10 node 시험 51개와 scanner-t1 3개를 도구 시험·CI에 연결한다**(C, CI·시험, INT-03). tools/web-checks 251/251·scanner-t1 3/3·web-checks-ci 3/3 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1077: **INTEGRATE-2026-12-16-ci — develop CI 실패(색인·앱 역할 통합 시험·kind 신호·메일 대역)를 고친다**(B, CI·시험, INF-010·F-09-2·GAT-290). core 단위 1681·migration-check 39/39·f089-tools 23/23 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1076: **F-09-11-canary-abort-2026-12-16 — 카나리 롤아웃 중단 경보와 정본 지표 이름을 맞춘다**(B, F-09-11·OPS-440·D-T6·D-T7). argo-rollouts 시험 5/5·alert-check 13/13 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1075: **FIX-partner-result-cleanup-2026-12-16 — 판매자 검토 뒤 다시 읽기 실패와 파트너 전환 알림을 고친다**(B, F-07-9·LCH-170·FE-T31). console-host 806개 통과. 자세한 것은 progress-archive.
@@ -78,10 +83,4 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-12-15 R-1061: **FIX-ch-dedup-loss — 한 대짜리 ClickHouse에서 새 묶음이 조용히 사라지던 것을 고친다**(B, 분석 적재, OPS-200·A-T22). 서비스 넷. 운영의 복제 표는 실험에서 잃지 않았다. 자세히는 progress-archive.
 - 2026-12-15 R-1062: **FIX-checkout-cold-pool-2026-12-15 — 첫 DB 연결이 느리면 실패하는 결제창 준비 시험을 고친다**(C, 시험만, INF-010). 남은 것은 progress-archive.
 - 2026-12-15 R-1060: **FIX-tbt — 첫 화면을 막는 작업을 줄인다**(B, 웹, NFR-012·FE-T18). 총 차단 시간이 한도를 가끔 넘는 주된 원인은 CI 기계 속도 차이다. R-1035~R-1059는 통합 가지 몫으로 비운다. 자세히는 progress-archive.
-- 2026-12-15 R-1054: **FIX-q72-slow-runner-2026-12-15 — develop CI에서 가끔 실패하는 시험 둘을 고친다**(C, 시험만, INF-010). 남은 것은 progress-archive.
-- 2026-12-15 R-1053: **FIX-control-sync-offset-2026-12-15 — 막 뜬 브로커가 모르는 위치를 '다 읽음'으로 치지 않는다**(A, 보안, HOT-401·I-T48). 남은 것: 시각으로 찾기만 실패하는 드문 틈(지난 15분을 건너뛰고도 게이지 0, 아래층 조회로 바꾸면 가를 수 있다), 구현 리뷰 IR-02(한 번 다 읽은 뒤 끊겨 위치를 못 재면 게이지가 0으로 남는다, 전부터 있던 것).
-- 2026-12-15 R-1052: **INTEGRATE-2026-12-15-ci — 통합 PR의 CI 실패 다섯과 월렛 첫 JS 초과를 고친다**(B, CI·웹, INF-010). 남은 것: `gitops-check / static`은 기준 가지에 동결 달력이 없어 실패하는 채로 둔다(OD-02), 푸시 뒤 첫 CI.
-- 2026-12-15 R-1051: **FIX-payout-cancel-race-2026-12-14 — 지급 실행과 회차 취소가 겹쳐도 두 번 지급하지 않는다**(A, F-07-6·F-07-7·F-07-8). 남은 것: 토스·포트원을 켜기 전 조건(토스 넷, 포트원 둘)과 낮음 셋은 `docs/lanes/lane5-cleanup.md`, 배포 동안 지급 승인 멈춤, 실제 결제사(T4).
-- 2026-12-15 R-1050: **통합 가지 integrate/2026-12-15 — 끝난 묶음 열다섯을 develop 위에 모으고 기록한다**(감독 지시, INF-010). 남은 것: FIX-payout-cancel-race와 뒤로 미룬 묶음 넷, 푸시 뒤 첫 CI.
-- 2026-12-15 R-1049: **FIX-maintenance-tasks-2026-12-14 — 정비 일이 실제 정비 역할로 실패 없이 돈다**(B, BAS-060). 남은 것: 운영 Secret `identity-svc-relay-secrets`에 DB 주소 키 넣기(배포, T4).
 
