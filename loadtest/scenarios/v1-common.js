@@ -68,10 +68,30 @@ export function countOverTarget(route, durationMs, tags, over = false) {
 
 const segmentOf = (seq) => Math.floor((seq - 1) / 1000);
 
+/** 여정 기록을 켠 시나리오(v1-payment)에만 단계 결과를 넘긴다 */
+function noteJourney(o, step, startedMs, endedMs, status, type) {
+  if (!o.journey) return;
+  o.journey(step, startedMs, Math.max(0, endedMs - startedMs), status, type);
+}
+
+/** 연결이 끊겨 k6 요청이 던지거나 빈 응답을 돌려준 경우에도 여정 기록은 상태 0인 응답으로 남긴다(o.journey가 있을 때만) */
+function journeyVcall(o, base, method, path, opts) {
+  if (!o.journey) return vcall(base, method, path, opts);
+  try {
+    return vcall(base, method, path, opts) ?? { status: 0, body: '', headers: {}, timings: { duration: 0 } };
+  } catch {
+    return { status: 0, body: '', headers: {}, timings: { duration: 0 } };
+  }
+}
+
 /** 사전 검증 → 진입. 진입 결과(대기표·순번·구역)를 돌려준다(실패면 undefined). record면 시험 기록 queue_entry를 낸다 */
 export function enterV1(eventId, i, o = {}) {
-  const pv = vcall(QUEUE_BASE, 'POST', `/v1/queues/${eventId}/pre-verifications`, { i, route: 'preverify', body: '{}', expected: [201], ...(o.phase ? { phase: o.phase } : {}) });
-  const preverifyToken = pv.status === 201 ? jsonOf(pv)?.preverifyToken : undefined;
+  const pvStarted = Date.now();
+  const pv = journeyVcall(o, QUEUE_BASE, 'POST', `/v1/queues/${eventId}/pre-verifications`, { i, route: 'preverify', body: '{}', expected: [201], ...(o.phase ? { phase: o.phase } : {}) });
+  const pvEnded = Date.now();
+  const pvBody = jsonOf(pv);
+  const preverifyToken = pv.status === 201 ? pvBody?.preverifyToken : undefined;
+  noteJourney(o, 'preverify', pvStarted, pvEnded, pv.status, pvBody?.type);
   if (!check(pv, { '사전 검증 201': () => typeof preverifyToken === 'string' })) {
     // 사전 검증에서 멈춘 사람도 실패한 진입으로 기록한다(진입 점검이 남은 사람만으로 통과하지 않게, 코드 리뷰 H3)
     if (o.record) {
@@ -81,10 +101,11 @@ export function enterV1(eventId, i, o = {}) {
     return undefined;
   }
   const started = Date.now();
-  const r = vcall(QUEUE_BASE, 'POST', `/v1/queues/${eventId}/entries`, { i, route: 'entry', body: JSON.stringify({ preverifyToken }), expected: [201], ...(o.phase ? { phase: o.phase } : {}) });
+  const r = journeyVcall(o, QUEUE_BASE, 'POST', `/v1/queues/${eventId}/entries`, { i, route: 'entry', body: JSON.stringify({ preverifyToken }), expected: [201], ...(o.phase ? { phase: o.phase } : {}) });
   const ended = Date.now();
   const body = r.status === 201 ? jsonOf(r) : undefined;
   const result = resultOf(r.status, [201]);
+  noteJourney(o, 'entry', started, ended, r.status, jsonOf(r)?.type);
   if (o.record) {
     emit(
       queueOpRecord('queue_entry', {
@@ -105,18 +126,29 @@ export function enterV1(eventId, i, o = {}) {
 
 /** 대기 상태 파일 하나(캐시로). 본문의 serving을 돌려준다(못 읽으면 -1) */
 export function stateServing(eventId, segment, o = {}) {
-  const r = vcall(STATE_BASE, 'GET', `/v1/queues/${eventId}/segment-states/${segment}.json`, { i: 0, route: 'status', expected: [200], anonymous: true, ...(o.phase ? { phase: o.phase } : {}) });
+  const r = journeyVcall(o, STATE_BASE, 'GET', `/v1/queues/${eventId}/segment-states/${segment}.json`, { i: 0, route: 'status', expected: [200], anonymous: true, ...(o.phase ? { phase: o.phase } : {}) });
   check(r, { '대기 상태 200': (x) => x.status === 200 });
-  const s = r.status === 200 ? jsonOf(r) : undefined;
-  return { serving: Number.isSafeInteger(s?.serving) ? s.serving : -1, pollHintMs: Number.isSafeInteger(s?.pollHintMs) ? s.pollHintMs : 500 };
+  const parsed = jsonOf(r);
+  const s = r.status === 200 ? parsed : undefined;
+  return { serving: Number.isSafeInteger(s?.serving) ? s.serving : -1, pollHintMs: Number.isSafeInteger(s?.pollHintMs) ? s.pollHintMs : 500, status: r.status, type: parsed?.type };
 }
 
 /** 입장 확정 한 번. 본문을 돌려준다. record면 시험 기록 queue_admit(순번·세대는 진입 결과)을 낸다 */
 export function admitV1(eventId, i, entry, o = {}) {
   const started = Date.now();
-  const r = vcall(QUEUE_BASE, 'POST', `/v1/queues/${eventId}/admission`, { i, route: 'admission', body: JSON.stringify({ queueTicket: entry.queueTicket }), expected: [200], ...(o.phase ? { phase: o.phase } : {}) });
+  const r = journeyVcall(o, QUEUE_BASE, 'POST', `/v1/queues/${eventId}/admission`, {
+    i,
+    route: 'admission',
+    body: JSON.stringify({ queueTicket: entry.queueTicket }),
+    expected: [200],
+    ...(o.phase ? { phase: o.phase } : {}),
+    // 여정 기록을 켜면 입장 확정 응답 뒤 연결을 닫는다: 다음 단계(구매 세션)가 같은 연결을 다시 쓰면
+    // Go HTTP 전송의 투명 재시도가 연결 끊김(상태 0)을 감추기 때문이다
+    ...(o.journey ? { headers: { Connection: 'close' } } : {}),
+  });
   const ended = Date.now();
   const body = jsonOf(r);
+  if (o.observe) o.observe({ status: r.status, type: body?.type, startedMs: started, endedMs: ended });
   let result = admitResult(r.status, body?.status);
   if (result === 'ok' && !Number.isSafeInteger(entry.seq)) result = 'unknown';
   if (o.record) {
@@ -139,28 +171,50 @@ export function admitV1(eventId, i, entry, o = {}) {
 /**
  * 진입 → 차례가 올 때까지 대기 상태 파일을 읽고(서버가 준 간격) → 입장 확정 → 구매 세션 열기(좌석 스냅샷, 클라이언트 키). 모두 phase 꼬리표를 단다.
  * 성공하면 { admissionToken, entry }, 실패하면 undefined(시나리오 오류로 센다)
+ * o.journey가 있으면 단계마다(v1-payment 여정 기록) 결과를 넘긴다.
  */
 export function admitAndOpen(eventId, i, o = { phase: 'prep', waitS: 120 }) {
-  const entry = enterV1(eventId, i, { phase: o.phase, record: o.record });
+  const entry = enterV1(eventId, i, { phase: o.phase, record: o.record, journey: o.journey });
   if (!entry) return fail();
   const until = Date.now() + o.waitS * 1000;
+  const turnStarted = Date.now();
+  let served = false;
+  let lastTurn;
   for (;;) {
-    const s = stateServing(eventId, entry.segment, { phase: o.phase });
-    if (s.serving >= entry.seq) break;
-    if (Date.now() > until) return fail();
+    const s = stateServing(eventId, entry.segment, { phase: o.phase, journey: o.journey });
+    lastTurn = s;
+    if (s.serving >= entry.seq) {
+      served = true;
+      break;
+    }
+    if (Date.now() > until) break;
     sleep(Math.min(Math.max(s.pollHintMs, 200), 5000) / 1000);
   }
+  noteJourney(o, 'turn', turnStarted, Date.now(), served ? 200 : 0, served ? undefined : lastTurn?.type);
+  if (!served) return fail();
+  const admitStarted = Date.now();
   let token;
+  let lastAdmitType;
   while (Date.now() <= until) {
-    const b = admitV1(eventId, i, entry, { phase: o.phase, record: o.record });
+    const b = admitV1(eventId, i, entry, {
+      phase: o.phase,
+      record: o.record,
+      journey: o.journey,
+      observe: (x) => {
+        lastAdmitType = x.type;
+      },
+    });
     if (b?.status === 'ADMITTED' && typeof b.admissionToken === 'string') {
       token = b.admissionToken;
       break;
     }
     sleep(b?.retryAfterMs ? Math.min(b.retryAfterMs, 2000) / 1000 : 0.5);
   }
+  noteJourney(o, 'admission', admitStarted, Date.now(), token ? 200 : 0, token ? undefined : lastAdmitType);
   if (!token) return fail();
-  const snap = vcall(PURCHASE_BASE, 'GET', `/v1/events/${eventId}/seatmap-snapshot`, { i, route: 'snapshot', expected: [200], headers: { 'x-admission-token': token, 'x-client-ephemeral-key': CLIENT_KEY }, phase: o.phase });
+  const snapStarted = Date.now();
+  const snap = journeyVcall(o, PURCHASE_BASE, 'GET', `/v1/events/${eventId}/seatmap-snapshot`, { i, route: 'snapshot', expected: [200], headers: { 'x-admission-token': token, 'x-client-ephemeral-key': CLIENT_KEY }, phase: o.phase });
+  noteJourney(o, 'session', snapStarted, Date.now(), snap.status, jsonOf(snap)?.type);
   if (!check(snap, { '구매 세션 열기 200': (x) => x.status === 200 })) return fail();
   return { admissionToken: token, entry };
 }

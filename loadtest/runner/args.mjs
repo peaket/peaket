@@ -7,7 +7,7 @@
 //   node loadtest/run.mjs v0 seat-deltas --users N --rate R --connections C [--listener-pods P] [--hold-size 2] [공통]
 //   node loadtest/run.mjs v0 gate --scanners S --rate R [--cut-at 60] [--cut-s 60] [공통, --main 기본 180]
 //   node loadtest/run.mjs v1 queue|seat-hold|payment …(v0와 같은 인자, docs/verification.md §3.9 'v1 경로'. --namespace·--settle·--hpa-timeline은 없다)
-//     v1만: [--db-stats](queue·seat-hold·payment, purchase·payment DB 통계와 WAL 바이트) [--redis-stats](대기열·좌석 Valkey INFO memory, 계획 F-08-8 7.1)
+//     v1만: [--db-stats](queue·seat-hold·payment, purchase·payment DB 통계와 WAL 바이트) [--redis-stats](대기열·좌석 Valkey INFO memory, 계획 F-08-8 7.1) [--stage-cpu](payment, 본구간 앞뒤 cAdvisor 표본 → stage-cpu.json, F-08-10-tools)
 //   node loadtest/run.mjs v1 entry-steps --replicas N --pod-cpus <몫> (--start-rate r --step-rate d | --x1-estimate X) […](진입 서버 비례 확인, 인자 규칙은 ./entry-scale.mjs parseEntryStepsArgs)
 //   node loadtest/run.mjs v1 compare --config bundle|by-role|services --entry none|100|120 --rep 1..3 [--entry-max-rate N] [--payment-tps 300] [--record --run-id <ID> --out <폴더> --prom-url …](F-08-10 V-T18, ./split-compare.mjs)
 //   node loadtest/run.mjs v1 compare-report [--experiment split-3way] [--runs <폴더>] [--out <comparison.json>](F-08-10 V-T18 비교 요약)
@@ -98,7 +98,7 @@ const INTS = {
   '--cut-s': ['cutS', 1, 7200],
 };
 
-const BOOLS = { '--record': 'record', '--invariants': 'invariants', '--settle': 'settle', '--hpa-timeline': 'hpaTimeline', '--keep': 'keep', '--db-stats': 'dbStats', '--redis-stats': 'redisStats' };
+const BOOLS = { '--record': 'record', '--invariants': 'invariants', '--settle': 'settle', '--hpa-timeline': 'hpaTimeline', '--keep': 'keep', '--db-stats': 'dbStats', '--redis-stats': 'redisStats', '--stage-cpu': 'stageCpu' };
 
 /** 소수 한 자리까지 받는 비율(§3.9 'v1 경로' 비율 소수 한 자리, BUILD_ORDER PRF-215): 플래그 → [칸, 하한, 상한] */
 const DECIMALS = {
@@ -132,6 +132,8 @@ ALLOWED['v1:queue'].push('--db-stats');
 // F-08-4(MSR-040): K1 모양의 부하 실행을 정렬 셀 설정으로 잰다. 회차 일정 사본의 lobbyShuffle·openBatch를 실행 전에 바꾼다
 ALLOWED['v1:queue'].push('--ordering-cell');
 for (const k of ['queue', 'seat-hold', 'payment']) ALLOWED[`v1:${k}`].push('--redis-stats');
+// F-08-10-tools: v1 결제만 본구간 앞뒤 cAdvisor 표본을 남긴다(--stage-cpu → stage-cpu.json)
+ALLOWED['v1:payment'].push('--stage-cpu');
 
 const REQUIRED = {
   queue: ['--users', '--entry-rate', '--admit-per-second'],
@@ -554,6 +556,7 @@ export function parseArgs(argv) {
     ...(o.out !== undefined ? { out: o.out } : {}),
     // v1 통계 칸은 v1에만 둔다(v0 돌려주는 꼴은 그대로)
     ...(v1 ? { redisStats: o.redisStats ?? false } : {}),
+    ...(v1 && kind === 'payment' ? { stageCpu: o.stageCpu ?? false } : {}),
   };
   if (kind === 'queue') return { ...base, entryRate: o.entryRate, admitPerSecond: o.admitPerSecond, ...(v1 ? { dbStats: o.dbStats ?? false } : {}), ...(o.orderingCell !== undefined ? { orderingCell: o.orderingCell } : {}) };
   if (kind === 'seat-deltas') {

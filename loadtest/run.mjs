@@ -44,6 +44,10 @@ import { accountRef, pidOf, sidOf } from './lib/users.mjs';
 import { DEFAULTS, SCENARIOS, UsageError, V1_ENTRY_SCENARIO, V1_SCENARIOS, parseArgs } from './runner/args.mjs';
 import { alignOrderingOpen, fillOrderingTokens, orderingStageProblem, spearman, tightOrderingOpen, tokenAgeProblem } from './runner/ordering.mjs';
 import { assertLocalConfig, compareExperiment, experimentFor, manifestNotes, renderComparison } from './runner/split-compare.mjs';
+import { paymentVuPlan } from './runner/vu-plan.mjs';
+import { parseCadvisor, stageCpuBetween } from './runner/stage-cpu.mjs';
+import { comparePlan, runCompare } from './runner/compare-run.mjs';
+import { journeyProblems, splitPaySteps, summarizeJourney } from './lib/journey.mjs';
 import { F0812_PRIOR_MEASUREMENTS, F0812_SCENARIOS, F0812_STOP_RULES, F0812_WINDOWS, judgeLocalScenario } from './runner/gameday-local.mjs';
 import { F0813_PRIOR_MEASUREMENTS, F0813_RESTORE_DRILLS, F0813_SCENARIOS, F0813_STOP_RULES, F0813_WINDOWS, judgeG18Steps, judgeRecoveryScenario } from './runner/gameday-recovery.mjs';
 import {
@@ -1389,8 +1393,9 @@ async function runV1(a, runTag) {
     const split = nGen > 1;
     const gen = split && a.cpus === DEFAULTS.cpus && a.memoryMi === DEFAULTS.memoryMi ? { ...a, cpus: SPLIT_CPUS, memoryMi: SPLIT_MEMORY_MI } : a;
     // 결제는 반복 안에서 입장·결제 확정을 기다려 가상 사용자가 오래 묶인다(입장 기다림 몇 초 + 확정)
-    const perReqS = a.scenario === 'payment' ? 6 : a.scenario === 'seat-hold' ? 0.05 + a.releaseMs / 1000 : 0.05;
-    const vus = vuPlan(maxRate / nGen, gen.memoryMi, perReqS);
+    const perReqS = a.scenario === 'seat-hold' ? 0.05 + a.releaseMs / 1000 : 0.05;
+    // 결제는 여정이 길어 일꾼 수 상한을 시작 전에 확인한다(F-08-10-tools: 도착률 × 8초 [가정])
+    const vus = a.scenario === 'payment' ? paymentVuPlan({ rate: a.rate, generators: nGen, memoryMi: gen.memoryMi }) : vuPlan(maxRate / nGen, gen.memoryMi, perReqS);
     // 진입 단계: 진입 VU는 처음부터 다 만든다(미리 = 최대). 준비 VU는 그보다 크게 두어 진입 VU가 모두 토큰을 쌓은 VU가 되게 한다(scenarios/v1-entry.js)
     const entryPlan = a.scenario === 'entry' ? entryVuPlan(a.users, vus.max * nGen, nGen) : undefined;
     log(`발생기 ${nGen}대(CPU ${gen.cpus}·메모리 ${gen.memoryMi}Mi씩), 최고 도착률 ${Math.round(maxRate)}/s, 발생기마다 미리 ${vus.pre}·최대 ${vus.max} VU${entryPlan ? `, 진입 VU ${entryPlan.entryVus}·사전 검증 토큰은 측정 전에 파일로 만든다` : ''}`);
@@ -1513,6 +1518,24 @@ async function runV1(a, runTag) {
     const loadStartMs = Date.now();
     const side = sideTasks(loadStartMs);
     cancelSide = () => side.cancel();
+    // F-08-10-tools: v1 결제 --stage-cpu는 본구간 시작·끝에 kind 노드의 cAdvisor 글을 읽는다(못 읽으면 null → 무효)
+    let cpuBeforeText = null;
+    let cpuAfterText = null;
+    if (a.scenario === 'payment' && a.stageCpu) {
+      const readRawCadvisor = async () => {
+        try {
+          return await kc(['get', '--raw', `/api/v1/nodes/${KIND_NODE}/proxy/metrics/cadvisor`]);
+        } catch {
+          return null;
+        }
+      };
+      side.at(Math.max(0, prepS + a.warmS), async () => {
+        cpuBeforeText = await readRawCadvisor();
+      });
+      side.at(Math.max(0, prepS + a.warmS + a.mainS), async () => {
+        cpuAfterText = await readRawCadvisor();
+      });
+    }
     let killed = null;
     if (a.killAppAtS !== undefined) {
       // 강제로 끝내는 '앱 파드'는 합본 복제 하나다(BAT-025 계획 §2.3 K7 ②). 좌석 홀드의 준비는 setup이라 k6 시작부터 센다
@@ -1537,6 +1560,27 @@ async function runV1(a, runTag) {
     if (bad) side.cancel();
     const sideErrors = await side.settle();
     const k6DoneAtMs = Date.now();
+    let stageCpu = null;
+    if (a.scenario === 'payment' && a.stageCpu) {
+      let before = null;
+      let after = null;
+      try {
+        if (cpuBeforeText) before = parseCadvisor(cpuBeforeText);
+      } catch {
+        before = null;
+      }
+      try {
+        if (cpuAfterText) after = parseCadvisor(cpuAfterText);
+      } catch {
+        after = null;
+      }
+      try {
+        if (before && after) stageCpu = stageCpuBetween(before, after, a.mainS);
+      } catch {
+        stageCpu = null;
+      }
+      writeFileSync(join(outDir, 'stage-cpu.json'), JSON.stringify({ seconds: a.mainS, before, after, pods: stageCpu }, null, 2));
+    }
     k6Exit = Math.max(...outs.map((o) => o.exit));
     for (const [i, o] of outs.entries()) {
       const suffix = split ? `-g${i}` : '';
@@ -1552,7 +1596,13 @@ async function runV1(a, runTag) {
       exitCode = 1;
       throw new Error(`k6가 종료 코드 ${bad.exit}로 끝났다:\n${bad.k6log.slice(-1500)}`);
     }
-    const parts = outs.map((o) => ({ o, split: splitConsole(o.console) }));
+    const parts = outs.map((o) => {
+      if (a.scenario === 'payment') {
+        const { rest, steps } = splitPaySteps(o.console);
+        return { o, split: splitConsole(rest), paySteps: steps };
+      }
+      return { o, split: splitConsole(o.console) };
+    });
     const marks = Object.assign({}, ...parts.map((p) => p.split.marks));
     if (marks.main_start === undefined || marks.main_end === undefined) throw new Error('본구간 경계 표시가 없다(k6가 본구간까지 가지 못했다)');
     const evs = parts.map((p) => evaluate(p.o, gen, marks, p.split));
@@ -1560,6 +1610,20 @@ async function runV1(a, runTag) {
     writeFileSync(join(outDir, 'summary.json'), JSON.stringify(merged, null, 2));
     const generator = combineGenerators(evs.map((e) => e.generator), loadStartMs);
     writeFileSync(join(outDir, 'generator.json'), JSON.stringify(generator, null, 2));
+    let journey = null;
+    if (a.scenario === 'payment') {
+      const paySteps = parts.flatMap((p) => p.paySteps);
+      journey = summarizeJourney(paySteps, merged.metrics, { mainS: a.mainS, rate: a.rate, mainStartMs: marks.main_start });
+      writeFileSync(join(outDir, 'journey.json'), JSON.stringify(journey, null, 2));
+      const journeyReasons = journeyProblems({
+        steps: paySteps,
+        counts: merged.metrics,
+        journey,
+        rate: a.rate,
+        ...(a.stageCpu ? { stageCpu } : {}),
+      });
+      if (journeyReasons.length) generator.judge = { valid: false, reasons: [...generator.judge.reasons, ...journeyReasons] };
+    }
 
     const probesOut = {};
     // v1 통계(실행 뒤): 못 읽었으면 까닭을 남기고 장부 판정을 무효로 둔다(계획 F-08-8 11절)
@@ -1653,6 +1717,11 @@ async function runV1(a, runTag) {
       runNotesV1(a, { generator: g, merged, probes: probesOut, maxRate, nGen }),
       ...v1StageNotes(a, { redisTls, skipped: probesOut.skipped, pause: probesOut.pause, entry }),
       ...(a.scenario === 'entry' ? [entryStageNote(a, { replicas, bundleMode, services: bundleServicesOf(bundle), entryPlan, prep, merged, host: probesOut.host })] : []),
+      ...(journey
+        ? [
+            `여정: 먼저 무너진 단계 ${journey.firstBroken ?? '없음'}, 많은 실패 ${journey.failures.slice(0, 3).map((f) => `${f.step}/${f.status}/${f.type}×${f.count}`).join('·') || '없음'}, 접수 ${journey.acceptPerS}/s, 확정 p99 ${journey.confirmP99Ms === null ? '-' : `${journey.confirmP99Ms}ms`}`,
+          ]
+        : []),
       ...(statsOut ? [statsNote(statsOut)] : []),
     ].join('; ');
     writeFileSync(join(outDir, 'notes.txt'), `${notes}\n`);
@@ -1660,7 +1729,7 @@ async function runV1(a, runTag) {
 
     if (a.record) {
       step(`성능 장부(${a.runId})`);
-      const extras = ['pause-transitions.json', 'killed.json', 'db-stats.json', 'redis-stats.json', join('invariants', 'invariants-detail.ndjson')].map((f) => join(outDir, f)).filter((f) => existsSync(f));
+      const extras = ['journey.json', 'stage-cpu.json', 'pause-transitions.json', 'killed.json', 'db-stats.json', 'redis-stats.json', join('invariants', 'invariants-detail.ndjson')].map((f) => join(outDir, f)).filter((f) => existsSync(f));
       execFileSync(
         PYTHON,
         [
@@ -2385,18 +2454,37 @@ async function runF0810Command(a, runTag) {
   const outDir = resolve(a.out ?? join('.cache', 'peaket-f10', 'runs', `${a.config}-${a.entry}-r${a.rep}`));
   mkdirSync(outDir, { recursive: true });
   const experiment = experimentFor({ config: a.config, runId: a.runId ?? runTag });
+  const execute = process.env.PEAKET_F0810_EXECUTE === '1';
+  const plannedPlan = comparePlan(a);
   const command = {
     tool: 'compare',
     args: a,
     experiment,
     notes: manifestNotes({ config: a.config, entry: a.entry, rep: a.rep, runId: a.runId ?? runTag }),
     recordedAt: new Date().toISOString(),
-    execute: process.env.PEAKET_F0810_EXECUTE === '1',
+    execute,
     status: '미실행',
     planned: {
-      payment: { scenario: 'v1-payment.js', tps: a.paymentTps },
-      entry: { scenario: 'v1-queue.js', rate: a.entryRate },
-      start: '두 k6를 같은 시작 표시로 함께 띄운다',
+      payment: {
+        scenario: 'v1-payment.js',
+        tps: a.paymentTps,
+        generators: plannedPlan.payment.generators,
+        cpus: plannedPlan.payment.cpus,
+        memoryMi: plannedPlan.payment.memoryMi,
+        users: plannedPlan.payment.users,
+      },
+      entry: plannedPlan.entry
+        ? {
+            scenario: 'v1-entry.js',
+            rate: a.entryRate,
+            generators: plannedPlan.entry.generators,
+            cpus: plannedPlan.entry.cpus,
+            memoryMi: plannedPlan.entry.memoryMi,
+            tokens: plannedPlan.entry.tokens,
+          }
+        : null,
+      totalMemoryMi: plannedPlan.totalMemoryMi,
+      start: '두 k6를 같은 시작 표시(go)로 함께 띄운다',
       record: a.record,
       runId: a.runId,
       promUrl: a.promUrl,
@@ -2404,8 +2492,174 @@ async function runF0810Command(a, runTag) {
     },
   };
   writeFileSync(join(outDir, 'command.json'), JSON.stringify(command, null, 2));
-  log(`F-08-10 compare: ${a.config}×${a.entry}×${a.rep} 계획을 ${outDir}에 남겼다 (측정 전 — Docker·kind·k6를 시작하지 않는다)`);
-  return { outDir, exitCode: 0 };
+  if (!execute) {
+    log(`F-08-10 compare: ${a.config}×${a.entry}×${a.rep} 계획을 ${outDir}에 남겼다 (측정 전 — Docker·kind·k6를 시작하지 않는다)`);
+    return { outDir, exitCode: 0 };
+  }
+  if (a.config === 'by-role') {
+    throw new UsageError('F-08-10 compare는 지금 --config bundle만 실행한다: by-role 무대는 아직 로컬에 없다(계획 10절)');
+  }
+
+  await preflightV1();
+  await ensureNamespace();
+  await sweepLeftovers();
+  const pub = await stagePublic();
+  const redisTls = pub.redisTls;
+  const ecdhPublic = pub.ecdhPublicJwk;
+  if (!ecdhPublic?.x) throw new Error(`무대 공개 값(${V1_PUBLIC_CONFIGMAP})에 구매 세션 서버 공개키가 없다`);
+  const client = v1ClientKey(ecdhPublic);
+  const L = v1Layout({ redisTls });
+  const simRaw = (await kc(['-n', V1_NAMESPACE, 'get', 'secret', 'pg-simulator', '-o', `jsonpath={.data.${SIM_KEY_NAME}}`])).trim();
+  const simSecret = Buffer.from(simRaw, 'base64').toString('utf8');
+  await kc(['-n', NS, 'delete', 'secret', SIM_KEY_SECRET, '--ignore-not-found']);
+  await createObject(simKeySecret(simSecret));
+
+  const plan = comparePlan(a);
+  const baseTag = String(runTag).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16) || 'cmp';
+  const payTag = baseTag;
+  const entTag = `${baseTag.slice(0, Math.min(15, baseTag.length))}e`.slice(0, 16);
+  const groupDirs = { payment: `${NODE_ROOT}/${payTag}`, entry: `${NODE_ROOT}/${entTag}` };
+  const busyS = a.warmupSeconds + a.mainSeconds + 60;
+  stageInputs(groupDirs.payment, { caPem: '', tokens: JSON.stringify(['v1']) });
+  stageInputs(groupDirs.entry, { caPem: '', tokens: JSON.stringify(['v1']) });
+
+  const realPods = [];
+  const podByName = new Map();
+  const baseEnv = {
+    QUEUE_BASE: L.queueUrl,
+    STATE_BASE: L.stateUrl,
+    PURCHASE_BASE: L.purchaseUrl,
+    HOLD_BASE: L.holdUrl,
+    RUN_TAG: runTag,
+    USERS_FILE: '/work/users.json',
+    CLIENT_KEY: client.clientPublicKey,
+    SHARED_SECRET_HEX: client.sharedSecretHex,
+    CONSENT_VERSION: pub.consentVersion ?? V1_CONSENT_VERSION,
+    SIM_URL: L.pgSimUrl,
+    FAULT_DROP_PCT: '0',
+    FAULT_DELAY_PCT: '0',
+    FAULT_DELAY_MS,
+  };
+  const grid = {
+    sections: ['A', 'B', 'C', 'D'],
+    rows: Math.max(1, Math.ceil((plan.payment.users * 2) / 200)),
+    perRow: 50,
+  };
+  const deps = {
+    env: baseEnv,
+    now: () => Date.now(),
+    sleep: (ms) => sleep(ms),
+    newEventId: () => uuidv7Now(),
+    memory: async () => {
+      const bytes = Number(execFileSync('docker', ['info', '--format', '{{.MemTotal}}'], { encoding: 'utf8' }).trim());
+      return { dockerMi: Math.floor(bytes / (1024 * 1024)), stageMi: 12_288 };
+    },
+    lock: async () => acquireLock(runTag, Date.now() + (busyS * 4 + 1800) * 1000),
+    unlock: async () => releaseLock(runTag),
+    activeEvents: async () => bundleSeed(['active']),
+    openEvent: async (seed) => {
+      const seatMap = v1SeatMap(grid, { perAccountLimit: V1_PER_ACCOUNT, saleEndsAtMs: seed.startsAtMs - 24 * 3600_000, price: V1_PRICE, layoutVersion: seed.layoutVersion ?? 1 });
+      putHostFile(V1_HOST_DIRS.seatmaps, `${seed.eventId}.json`, JSON.stringify(seatMap), 1000);
+      await bundleSeed(['open', JSON.stringify(seed)]);
+    },
+    closeEvent: async (eventId) => {
+      await bundleSeed(['close', eventId]);
+    },
+    prepareTokens: async ({ eventId, need }) => {
+      const tokTag = `${baseTag.slice(0, 14)}k`.slice(0, 16);
+      const tokName = `loadgen-${tokTag}-tok`;
+      const tokDir = `${NODE_ROOT}/${tokTag}`;
+      await stageInputs(tokDir, { caPem: '', tokens: JSON.stringify(['v1']) });
+      const tokEnv = {
+        ...baseEnv,
+        SCENARIO: 'v1-entry-tokens.js',
+        EVENT_ID: eventId,
+        RATE: a.entryRate,
+        WARM_S: a.warmupSeconds,
+        MAIN_S: a.mainSeconds,
+        TOKENS_TOTAL: need,
+        OUT_DIR: '/work/out',
+      };
+      try {
+        await createObject(generatorPod({ name: tokName, cpus: 2, memoryMi: 1024, hostDir: tokDir, deadlineS: Math.max(300, Math.min(11400, Math.ceil(need / 500) + 300)) }));
+        await waitPodReady(tokName);
+        const out = await runK6(tokName, tokDir, tokEnv, Math.max(120, Math.ceil(need / 500) + 60));
+        if (!out.console) throw new Error(`사전 검증 토큰을 만들지 못했다(k6 종료 코드 ${out.exit})`);
+        const rows = [];
+        for (const line of out.console.split('\n')) {
+          if (!line.startsWith('{') || !line.includes('"token"')) continue;
+          try {
+            const row = JSON.parse(line);
+            if (row && typeof row.token === 'string' && Number.isSafeInteger(row.i)) rows.push({ i: row.i, token: row.token });
+          } catch {
+            // 콘솔의 다른 줄은 건너뛴다
+          }
+        }
+        const content = rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : '');
+        putHostFile(groupDirs.entry, 'prep.ndjson', content, K6_UID);
+        onNode(['mv', `${groupDirs.entry}/prep.ndjson`, `${groupDirs.entry}/out/prep.ndjson`]);
+        return { made: rows.length };
+      } finally {
+        await kc(['-n', NS, 'delete', 'pod', tokName, '--ignore-not-found', '--wait=true']).catch(() => {});
+        removeNodeDir(tokDir);
+      }
+    },
+    createGenerator: async (p) => {
+      const dir = groupDirs[p.group];
+      const isSplit = p.env.K6_EXECUTION_SEGMENT !== undefined;
+      putNodeFile(dir, isSplit ? `run-${p.index}.env` : 'run.env', runEnvFile(p.env));
+      await kc(['-n', NS, 'delete', 'pod', p.name, '--ignore-not-found', '--wait=true']).catch(() => {});
+      await createObject(generatorPod({ name: p.name, cpus: p.cpus, memoryMi: p.memoryMi, hostDir: dir, simKey: p.group === 'payment', deadlineS: Math.max(60, Math.min(11400, busyS * 2 + 600)), ...(isSplit ? { index: p.index } : {}) }));
+      realPods.push(p);
+      podByName.set(p.name, p);
+    },
+    waitReady: async (name) => waitPodReady(name),
+    go: async () => {
+      for (const p of realPods) {
+        const isSplit = p.env.K6_EXECUTION_SEGMENT !== undefined;
+        await kc(['-n', NS, 'exec', p.name, '--', 'sh', '-c', `nohup sh /work/bin/${isSplit ? 'run-split.sh' : 'run.sh'} >/dev/null 2>&1 &`]);
+      }
+      if (realPods.some((p) => p.env.K6_EXECUTION_SEGMENT !== undefined)) {
+        await sleep(1000);
+        for (const dir of [groupDirs.payment, groupDirs.entry]) {
+          onNode(['sh', '-c', `touch ${dir}/go && chown ${K6_UID}:${K6_UID} ${dir}/go`]);
+        }
+      }
+    },
+    readCpu: async () => kc(['get', '--raw', `/api/v1/nodes/${KIND_NODE}/proxy/metrics/cadvisor`]),
+    collect: async (name) => {
+      const p = podByName.get(name);
+      const dir = groupDirs[p.group];
+      const isSplit = p.env.K6_EXECUTION_SEGMENT !== undefined;
+      const out = await waitK6(name, dir, isSplit ? `out/g${p.index}` : 'out', busyS);
+      let cpuAvgPct = Number.NaN;
+      let memMaxPct = Number.NaN;
+      try {
+        const { marks } = splitConsole(splitPaySteps(out.console).rest);
+        if (marks.main_start !== undefined && marks.main_end !== undefined) {
+          const stats = generatorStats(parseCgroupLog(out.cgroup), { fromMs: marks.main_start, toMs: marks.main_end, cpus: p.cpus, memLimitBytes: p.memoryMi * 1024 * 1024 });
+          cpuAvgPct = stats.cpuMeanPct;
+          memMaxPct = stats.memMaxPct;
+        }
+      } catch {
+        // 지표를 못 읽으면 NaN → judgeGenerator가 발생기 지표 없음으로 무효로 본다
+      }
+      return { exit: out.exit, cpuAvgPct, memMaxPct, console: out.console, summary: out.summary };
+    },
+    removeGenerator: async (name) => {
+      await kc(['-n', NS, 'delete', 'pod', name, '--ignore-not-found', '--wait=true']).catch(() => {});
+    },
+    write: async (file, value) => writeFileSync(join(outDir, file), JSON.stringify(value, null, 2)),
+  };
+  try {
+    const r = await runCompare(a, deps);
+    log(`F-08-10 compare: ${a.config}×${a.entry}×${a.rep} 실행 ${r.run?.valid ? '유효' : `무효(${(r.run?.reasons ?? []).join('; ')})`}`);
+    return { outDir, exitCode: r.exitCode };
+  } finally {
+    removeNodeDir(groupDirs.payment);
+    removeNodeDir(groupDirs.entry);
+    await kc(['-n', NS, 'delete', 'secret', SIM_KEY_SECRET, '--ignore-not-found']).catch(() => {});
+  }
 }
 
 /** 실행 폴더의 comparison-run.json을 읽어 실험 묶음 비교를 쓴다. 없으면 미실행 결과를 남긴다. */

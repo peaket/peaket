@@ -121,10 +121,39 @@ export function mergeSummaries(summaries) {
     }
     metrics[name] = base;
   }
+  // 확인 횟수(root_group.checks)는 이름으로 합쳐 passes·fails를 더한다. 어느 한 발생기에만 있는 이름도 남긴다(계획 T3).
+  // 요약 하나면 지금과 같은 root_group을 그대로 둔다(입력은 바꾸지 않는다).
+  let mergedRoot = null;
+  const rootBase = summaries.find((s) => isObj(s.root_group));
+  if (rootBase) {
+    const checks = [];
+    const byName = new Map();
+    for (const s of summaries) {
+      const list = Array.isArray(s.root_group?.checks) ? s.root_group.checks : [];
+      for (const c of list) {
+        if (!isObj(c) || typeof c.name !== 'string') continue;
+        const have = byName.get(c.name);
+        if (have) {
+          have.passes = num(have.passes) + num(c.passes);
+          have.fails = num(have.fails) + num(c.fails);
+        } else {
+          const copy = JSON.parse(JSON.stringify(c));
+          copy.passes = num(copy.passes);
+          copy.fails = num(copy.fails);
+          byName.set(c.name, copy);
+          checks.push(copy);
+        }
+      }
+    }
+    mergedRoot = JSON.parse(JSON.stringify(rootBase.root_group));
+    mergedRoot.checks = checks;
+  }
   const rest = { ...summaries[0] };
   delete rest.metrics;
   delete rest.merge;
-  return { ...JSON.parse(JSON.stringify(rest)), metrics, merge: { generators: summaries.length, bounds, unmerged } };
+  const out = { ...JSON.parse(JSON.stringify(rest)), metrics, merge: { generators: summaries.length, bounds, unmerged } };
+  if (mergedRoot !== null) out.root_group = mergedRoot;
+  return out;
 }
 
 /** 경로 목표 점검의 구간(시나리오 → 경로 → k6 phase 꼬리표, 없으면 main). 대기열 진입은 예열 앞의 진입 구간에서만 나간다(docs/verification.md §3.10). 실행 도구와 e2e가 함께 쓴다 */

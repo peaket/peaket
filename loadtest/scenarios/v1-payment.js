@@ -17,6 +17,7 @@ import { openPhases } from '../lib/model.mjs';
 import { faultFor, paymentDrainFinished, paymentDrainNewStart, paymentDrainUnfinished, paymentOverTarget, paymentPendingBefore3s, paymentStatusPollNext, PAYMENT_STATUS_POLL_MAX_MS } from '../lib/targets.mjs';
 import { userSeats } from '../lib/seats.mjs';
 import { PAYMENT_TERMINAL, paymentUserOf, v1SeatIds } from '../lib/v1.mjs';
+import { JOURNEY_KEEP_OK, JOURNEY_OK_STATUS, JOURNEY_STEPS, stepRecord } from '../lib/journey.mjs';
 import { baseOptions } from './common.js';
 import { admitAndOpen, CONSENT_VERSION, countOverTarget, envInt, envStr, HOLD_BASE, jsonOf, markScenarios, PURCHASE_BASE, scenarioErrors, V1Session, vcall, writeSummary } from './v1-common.js';
 
@@ -60,6 +61,8 @@ const paymentStarted = new Counter('payment_started');
 const paymentFinished = new Counter('payment_finished');
 /** 결제 확정 시간(결제 접수 시작 → 끝 상태, ms) */
 const confirmMs = new Trend('payment_confirm_ms', true);
+/** 여정 단계별 시도·성공·실패 수(F-08-10-tools, docs/verification.md §3.9 '발생기 지표와 무효 판정') */
+const payStepTotal = new Counter('pay_step_total');
 /** 결제 하나의 상태 조회 수와 호출 하나의 시간(조기 종료·느린 호출 진단, BAT-511) */
 const statusCalls = new Trend('payment_status_calls', true);
 const statusCallMs = new Trend('payment_status_call_ms', true);
@@ -88,6 +91,18 @@ for (const s of ['ACCEPTED', 'RESERVED', 'APPROVED', 'UNKNOWN', 'undefined']) op
 // 접수 응답 코드 분포를 요약에 남긴다(태그가 붙은 계열은 임계값이 있어야 summary.json에 나온다). 429도 접수 경로 응답이 될 수 있어 함께 둔다
 for (const code of ['0', '202', '400', '401', '404', '409', '422', '423', '429', '500', '503', '504']) options.thresholds[`payment_accept_status{phase:main,status:${code}}`] = ['count>=0'];
 for (const s of [...TERMINAL, 'PENDING']) options.thresholds[`payment_outcomes{phase:main,status:${s}}`] = ['count>=0'];
+// 여정 기록 카운터: 꼬리표 계열은 임계값이 있어야 summary.json에 나온다(0건도 남긴다)
+for (const phase of ['warm', 'main']) for (const step of JOURNEY_STEPS) for (const ok of ['true', 'false']) options.thresholds[`pay_step_total{phase:${phase},step:${step},ok:${ok}}`] = ['count>=0'];
+
+/** 여정 기록기: 실패는 모두, 성공은 entry·payment·confirm만 남긴다. 응답 본문·토큰은 싣지 않는다 */
+function journeyRecorder(phase) {
+  return (step, startedMs, ms, status, type) => {
+    const ok = status === JOURNEY_OK_STATUS[step];
+    payStepTotal.add(1, { phase, step, ok: ok ? 'true' : 'false' });
+    if (ok && !JOURNEY_KEEP_OK.includes(step)) return;
+    console.log(stepRecord({ kind: 'pay_step', step, phase, startedMs, ms, status, type }));
+  };
+}
 
 export function setup() {
   if (RATE * (WARM_S + MAIN_S) + 2 > USERS) throw new Error('결제 시작 수의 상한(도착률 × 시간 + 2)이 가상 사용자 수보다 많다');
@@ -106,23 +121,48 @@ export function pay() {
   // 본구간 끝 뒤에는 새 결제를 시작하지 않는다. k6 gracefulStop이 새 반복을 막고, 이 가드가 경계의 반복을 막는다(BAT-511)
   const mainEndMs = exec.scenario.name === 'main' ? exec.scenario.startTime + MAIN_S * 1000 : 0;
   if (paymentDrainNewStart({ startedMs: Date.now(), mainEndMs })) return;
-  const opened = admitAndOpen(EVENT_ID, i, { phase: 'prep', waitS: ADMIT_WAIT_S, record: false });
+  const phase = exec.scenario.name === 'main' ? 'main' : 'warm';
+  const recordStep = journeyRecorder(phase);
+  const opened = admitAndOpen(EVENT_ID, i, { phase: 'prep', waitS: ADMIT_WAIT_S, record: false, journey: recordStep });
   if (!opened) return;
   const s = new V1Session(i, opened.admissionToken);
+  const failedResponse = () => ({ status: 0, body: '', headers: {}, timings: { duration: 0 } });
+  const callSession = (method, path, bodyObj, o) => {
+    try {
+      return s.call(method, path, bodyObj, o) ?? failedResponse();
+    } catch {
+      return failedResponse();
+    }
+  };
+  const callSim = (path, body, route, expected) => {
+    try {
+      return sim(path, body, route, expected) ?? failedResponse();
+    } catch {
+      return failedResponse();
+    }
+  };
 
-  const held = s.call('POST', `/v1/events/${EVENT_ID}/holds`, { seatIds: v1SeatIds(GRID, userSeats(GRID, i, SEATS_PER_ORDER)) }, { route: 'hold', expected: [201], base: HOLD_BASE });
+  const holdStarted = Date.now();
+  const held = callSession('POST', `/v1/events/${EVENT_ID}/holds`, { seatIds: v1SeatIds(GRID, userSeats(GRID, i, SEATS_PER_ORDER)) }, { route: 'hold', expected: [201], base: HOLD_BASE });
+  recordStep('hold', holdStarted, Date.now() - holdStarted, held.status, jsonOf(held)?.type);
   const holdId = held.status === 201 ? jsonOf(held)?.holdId : undefined;
   if (!check(held, { '홀드 201': () => typeof holdId === 'string' })) return;
 
-  const ordered = s.call('POST', '/v1/orders', { holdId, buyer: { name: 'Load Test', phone: '010-1234-5678' }, consents: { provisionToSeller: true, salesTerms: true, consentVersion: CONSENT_VERSION } }, { route: 'order', expected: [201] });
+  const orderStarted = Date.now();
+  const ordered = callSession('POST', '/v1/orders', { holdId, buyer: { name: 'Load Test', phone: '010-1234-5678' }, consents: { provisionToSeller: true, salesTerms: true, consentVersion: CONSENT_VERSION } }, { route: 'order', expected: [201] });
+  recordStep('order', orderStarted, Date.now() - orderStarted, ordered.status, jsonOf(ordered)?.type);
   const order = ordered.status === 201 ? jsonOf(ordered) : undefined;
   if (!check(ordered, { '주문 201': () => typeof order?.orderId === 'string' })) return;
 
-  const started = s.call('POST', `/v1/orders/${order.orderId}/payments`, {}, { route: 'pay_start', expected: [201] });
+  const payStartStarted = Date.now();
+  const started = callSession('POST', `/v1/orders/${order.orderId}/payments`, {}, { route: 'pay_start', expected: [201] });
+  recordStep('pay_start', payStartStarted, Date.now() - payStartStarted, started.status, jsonOf(started)?.type);
   const attempt = started.status === 201 ? jsonOf(started) : undefined;
   if (!check(started, { '결제 시도 시작 201': () => typeof attempt?.attemptId === 'string' && typeof attempt?.checkout?.orderId === 'string' })) return;
 
-  const auth = sim('/sim/authenticate', { orderId: attempt.checkout.orderId, amount: attempt.checkout.amount, orderName: attempt.checkout.orderName }, 'sim_auth', 200);
+  const authStarted = Date.now();
+  const auth = callSim('/sim/authenticate', { orderId: attempt.checkout.orderId, amount: attempt.checkout.amount, orderName: attempt.checkout.orderName }, 'sim_auth', 200);
+  recordStep('sim_auth', authStarted, Date.now() - authStarted, auth.status, jsonOf(auth)?.type);
   const paymentKey = auth.status === 200 ? jsonOf(auth)?.paymentKey : undefined;
   if (!check(auth, { '결제창 인증 200': () => typeof paymentKey === 'string' })) return;
 
@@ -133,11 +173,11 @@ export function pay() {
     if (sim('/sim/faults', body, 'sim_fault', 204).status !== 204) scenarioErrors.add(1);
   }
 
-  const phase = exec.scenario.name === 'main' ? 'main' : 'warm';
   // 접수도 본구간 끝 뒤에는 시작하지 않는다(앞 단계가 드레인 경계를 넘긴 반복)
   const startedMs = Date.now();
   if (paymentDrainNewStart({ startedMs, mainEndMs })) return;
-  const accepted = s.call('POST', `/v1/orders/${order.orderId}/payment-acceptance`, { pg: attempt.pg, paymentKey, amount: order.amount, attemptId: attempt.attemptId }, { route: 'payment', expected: [202], noTarget: true });
+  const accepted = callSession('POST', `/v1/orders/${order.orderId}/payment-acceptance`, { pg: attempt.pg, paymentKey, amount: order.amount, attemptId: attempt.attemptId }, { route: 'payment', expected: [202], noTarget: true });
+  recordStep('payment', startedMs, Date.now() - startedMs, accepted.status, jsonOf(accepted)?.type);
   acceptStatus.add(1, { phase, status: String(accepted.status) });
   if (!check(accepted, { '결제 접수 202': (x) => x.status === 202 })) {
     countOverTarget('payment', 0, { phase }, true);
@@ -150,17 +190,26 @@ export function pay() {
   let status;
   let calls = 0;
   let lastCallMs = 0;
+  let lastConfirmType;
+  const confirmStartedMs = Date.now();
   for (;;) {
     const before = paymentStatusPollNext({ startedMs, nowMs: Date.now(), calls, terminal: TERMINAL.includes(status) });
     if (!before.poll) break;
     const remainingMs = Math.max(1_000, PAYMENT_STATUS_POLL_MAX_MS - (Date.now() - startedMs));
     const callStartedMs = Date.now();
-    // 결과 조회는 서명하지 않는 경로다(신원 머리만)
-    const r = vcall(PURCHASE_BASE, 'GET', `/v1/orders/${order.orderId}/payment-status`, { i, route: 'payment_status', expected: [200], timeout: `${remainingMs}ms` });
+    // 결과 조회는 서명하지 않는 경로다(신원 머리만). 연결이 끊겨 k6가 던져도 상태 0으로 이어 간다
+    let r;
+    try {
+      r = vcall(PURCHASE_BASE, 'GET', `/v1/orders/${order.orderId}/payment-status`, { i, route: 'payment_status', expected: [200], timeout: `${remainingMs}ms` }) ?? failedResponse();
+    } catch {
+      r = failedResponse();
+    }
     calls += 1;
     lastCallMs = Date.now() - callStartedMs;
     statusCallMs.add(lastCallMs, { phase });
-    status = r.status === 200 ? jsonOf(r)?.status : undefined;
+    const parsed = jsonOf(r);
+    lastConfirmType = parsed?.type;
+    status = r.status === 200 ? parsed?.status : undefined;
     if (TERMINAL.includes(status)) break;
     const after = paymentStatusPollNext({ startedMs, nowMs: Date.now(), calls, terminal: false });
     if (!after.poll) break;
@@ -170,6 +219,7 @@ export function pay() {
   const finishedMs = Date.now();
   const tookMs = finishedMs - startedMs;
   const terminal = TERMINAL.includes(status);
+  recordStep('confirm', confirmStartedMs, finishedMs - confirmStartedMs, terminal ? 200 : 0, terminal ? undefined : lastConfirmType);
   confirmMs.add(tookMs, { phase });
   paymentFinished.add(1, { phase });
   if (!terminal) {
