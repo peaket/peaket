@@ -101,7 +101,13 @@
 
 ## 실패 확인
 
-- 이 계획 커밋에서는 아직 시험 전이다. 시험 커밋에서 새 시험을 구현 전 트리에 쓰고 실제로 돌린 명령·결과를 이 절에 적는다.
+- **구현 전 실패(2026-12-16 02:17 KST, 시험 역할)**: 뿌리에서 `node --test --test-reporter=tap loadtest/test/f085-soak-summary.test.mjs`를 돌렸다. 결과 **5개 중 0 통과, 5 실패**다.
+  - `F08SS ①`: `runner/soak.mjs에 soakSummaryOf가 없다`에서 실패(`undefined` vs `function`).
+  - `F08SS ②`: `preflightOf({ summary: k6Summary(...) })`가 `{ ok: true, reasons: [] }`가 아니라 `{ ok: false, reasons: ['dropped_iterations를 읽지 못했다', 'setup_failed를 읽지 못했다'] }`로 막혔다. k6 `summary.json` 꼴을 그대로 넣으면 늘 막히는 IR-03 그대로다.
+  - `F08SS ③`: `judgeNFR027`이 `run.summary`를 읽지 않아 `dropped_iterations를 읽지 못했다`로 멈추고 0건 규칙 까닭(`본구간|main`)이 나오지 않았다.
+  - `F08SS ④`: `loadtest/runner/soak.mjs`에 명령 입구가 없어 표준 출력이 비었고 `JSON.parse`가 `Unexpected end of JSON input`으로 실패했다.
+  - `F08SS ⑤`: `parseSoakCommandArgs 바로 위에 JSDoc이 없다(IR-04)`에서 실패했다. JSDoc이 `SOAK_MIN_MEMORY_MI` 앞에 붙어 있다.
+- **기존 시험 기준선(고치기 전)**: 같은 날 `node --test --test-reporter=tap loadtest/test/f085-soak.test.mjs loadtest/test/f085-soak-t1.test.mjs` → **19/19 통과**(`f085-soak` 8/8, `f085-soak-t1` 11/11). 새 시험이 기존 시험을 깨지 않고 따로 빨간불이다.
 
 ## 리뷰
 
@@ -115,4 +121,5 @@
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
-| plan | f08soak-20261216-plan | deepseek-v4.1-flash | 2026-12-16T02:15+09:00 | 2026-12-16T02:24+09:00 |
+| plan | f08soak-20261216-plan | deepseek-v4.1-flash | 2026-12-16T02:15+09:00 | 2026-12-16T02:18+09:00 |
+| test | f08soak-20261216-test | deepseek-v4.1-flash | 2026-12-16T02:18+09:00 | 2026-12-16T02:24+09:00 |
