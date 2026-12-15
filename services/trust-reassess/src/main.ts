@@ -2,7 +2,7 @@
 // 명령: (없음) 작업자 · `migrate` trust 원시 표 이전(0002 권한은 사용자 생성 뒤 따로 적용한다).
 // ClickHouse 주소가 없으면 시작하지 않는다(로컬 kind·demo에 ClickHouse가 없다, 계획 §4.3).
 import { Registry } from '@prometheus-io/client';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { fileURLToPath } from 'node:url';
 import { createHotRedis, createPlatformLogger, kafkaAuthFromEnv, onSigterm, systemClock } from '@peaket/platform';
 import { checkProducerSchemas, createAvroEncoder, readSchemaIdsFile } from '@peaket/platform/avro';
@@ -85,6 +85,19 @@ export function localSchemaSource(ids: Readonly<Record<string, number>> = readSc
   };
 }
 
+/** 관리 HTTP. 상태 확인 둘(/ready·/livez)과 지표 하나뿐이다(작업자에는 관리 API가 없다, docs/streaming.md §2.3) */
+export function createAdminApp(o: { registry: Registry; isReady(): boolean }): FastifyInstance {
+  const app = Fastify({ logger: false });
+  // 생존 프로브: 이벤트 루프가 답하는지만 본다. 준비 상태·의존성과 상관없다(docs/architecture.md §5 '프로브 규칙', ADR-0070)
+  app.get('/livez', async () => ({ status: 'live' }));
+  app.get('/ready', async (_req, reply) => {
+    const ready = o.isReady();
+    return reply.code(ready ? 200 : 503).send(ready ? 'ok' : 'starting');
+  });
+  app.get('/metrics', async (_req, reply) => reply.type(o.registry.contentType).send(await o.registry.metrics()));
+  return app;
+}
+
 async function main(argv: string[], env: Env): Promise<void> {
   const c = loadTrustReassessConfig(env);
   const logger = createPlatformLogger({ service: TRUST_REASSESS_WORKER, env: c.env, version: env.PEAKET_VERSION ?? '0.0.0', pod: c.pod, clock: systemClock, level: 'info' });
@@ -129,9 +142,7 @@ async function main(argv: string[], env: Env): Promise<void> {
   });
 
   let ready = false;
-  const app = Fastify({ logger: false });
-  app.get('/ready', async (_req, reply) => reply.code(ready ? 200 : 503).send(ready ? 'ok' : 'starting'));
-  app.get('/metrics', async (_req, reply) => reply.type(registry.contentType).send(await registry.metrics()));
+  const app = createAdminApp({ registry, isReady: () => ready });
   await app.listen({ host: '0.0.0.0', port: c.port });
   await run.started;
   ready = true;

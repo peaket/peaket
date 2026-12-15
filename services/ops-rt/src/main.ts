@@ -1,7 +1,7 @@
 // ops-rt 시작 파일(docs/streaming.md §1·§2.2·§2.7, OPS-160, F-04-1). HTTP는 상태 확인과 지표에만 연다.
 // 명령: (없음) 작업자 · `migrate` rt 표·뷰 이전 · `backfill <끝말>` 다시 채우기(버리는 그룹, §4.7 1)
 import { Registry } from '@prometheus-io/client';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { fileURLToPath } from 'node:url';
 import { createPlatformLogger, kafkaAuthFromEnv, onSigterm, systemClock } from '@peaket/platform';
 import { CLICKHOUSE_WRITER, ClickHouseHttp } from './clickhouse.js';
@@ -56,6 +56,19 @@ export function loadOpsRtConfig(env: Env): OpsRtConfig {
   };
 }
 
+/** 관리 HTTP. 상태 확인 둘(/ready·/livez)과 지표 하나뿐이다(작업자에는 관리 API가 없다, docs/streaming.md §2.3) */
+export function createAdminApp(o: { registry: Registry; isReady(): boolean }): FastifyInstance {
+  const app = Fastify({ logger: false });
+  // 생존 프로브: 이벤트 루프가 답하는지만 본다. 준비 상태·의존성과 상관없다(docs/architecture.md §5 '프로브 규칙', ADR-0070)
+  app.get('/livez', async () => ({ status: 'live' }));
+  app.get('/ready', async (_req, reply) => {
+    const ready = o.isReady();
+    return reply.code(ready ? 200 : 503).send(ready ? 'ok' : 'starting');
+  });
+  app.get('/metrics', async (_req, reply) => reply.type(o.registry.contentType).send(await o.registry.metrics()));
+  return app;
+}
+
 async function main(argv: string[], env: Env): Promise<void> {
   const c = loadOpsRtConfig(env);
   const logger = createPlatformLogger({ service: OPS_RT_WORKER, env: c.env, version: env.PEAKET_VERSION ?? '0.0.0', pod: c.pod, clock: systemClock, level: 'info' });
@@ -84,9 +97,7 @@ async function main(argv: string[], env: Env): Promise<void> {
     ...(argv[0] === 'backfill' ? { backfillTag: argv[1] || String(Date.now()) } : {}),
   });
   let ready = false;
-  const app = Fastify({ logger: false });
-  app.get('/ready', async (_req, reply) => reply.code(ready ? 200 : 503).send(ready ? 'ok' : 'starting'));
-  app.get('/metrics', async (_req, reply) => reply.type(registry.contentType).send(await registry.metrics()));
+  const app = createAdminApp({ registry, isReady: () => ready });
   await app.listen({ host: '0.0.0.0', port: c.port });
   await run.started;
   ready = true;
