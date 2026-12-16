@@ -1202,3 +1202,7 @@
 - 2026-12-16 R-1079: **INT-04-perf-ledger-2026-12-16 — 2026-12-11 성능 실행 여섯을 장부 표에 싣고 f081은 참고값으로 적는다**(문서, FE-T10·O-T40·ST-T17). perf-ledger 시험 113/113 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1080: **F-11-2-stream-lag-2026-12-16 — 배정만 받고 레코드를 받지 못한 파티션도 소비 밀림 지표를 갱신한다**(B, F-11-2). platform 관련 시험 30/30·typecheck 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1081: **F-11-2-rtpulse-deploy-2026-12-16 — 심장 박동 rt-pulse 배포 단위를 더한다**(B, F-11-2·BOT-080·FR-049). 작업 부하 시험 69/69·gitops prod 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1085: **HOT-012-cleanup-2026-12-16 — HOT-012 잔여 낮음 지적(삭제 방지·층 린트·차단기)을 고친다**(C, HOT-012·Q-T71). config 231·circuit-breaker 41·queue 120 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1084: **ALERT-rules-test-2026-12-16 — Outbox 경보 for 경계와 description 문구 시험을 보강한다**(시험만, TR-01·TR-02·TR-03). alert-rules 22/22·alert-check 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1083: **F-09-6-cleanup-2026-12-16 — 옛 ZAP 보고서 삭제와 가짜 identity 중복 지정 409를 고친다**(C, F-09-6·BOT-161·BOT-152). ops 2383/2383·CI 시험 166/168 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1082: **F-02-7-cleanup-2026-12-16 — 런북 CLI·KMS 서명의 남은 낮음 지적을 고친다**(C, F-02-7·C-T28·OPS-310). ops 27/27·admission 33/33·platform 30/30·mesh 3/3 통과. 자세한 것은 progress-archive.

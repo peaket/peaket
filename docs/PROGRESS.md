@@ -79,7 +79,3 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-12-16 R-1088: **OPS-320-2026-12-16 — 로컬 파일 달력으로 동결 창·롤아웃 중단·승격 차단을 재현한다**(문서, F-02-3·OPS-320). freeze-calendar 26/26·freeze-gate 25/25 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1087: **MSR-010-2026-12-16 — 기존 실측으로 100만 외삽 보고서를 쓰고 V-T4를 판정하지 않음으로 둔다**(문서, MSR-010·V-T4). perf-ledger 113/113·f083 8/8 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1086: **OPS-500-530-2026-12-16 — K8·K9 입력 점검과 M4 초안의 근거 있는 수치를 채운다**(문서, OPS-500·OPS-530·F-08-14·F-08-15). f0814 24/24·f0815 20/20 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1085: **HOT-012-cleanup-2026-12-16 — HOT-012 잔여 낮음 지적(삭제 방지·층 린트·차단기)을 고친다**(C, HOT-012·Q-T71). config 231·circuit-breaker 41·queue 120 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1084: **ALERT-rules-test-2026-12-16 — Outbox 경보 for 경계와 description 문구 시험을 보강한다**(시험만, TR-01·TR-02·TR-03). alert-rules 22/22·alert-check 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1083: **F-09-6-cleanup-2026-12-16 — 옛 ZAP 보고서 삭제와 가짜 identity 중복 지정 409를 고친다**(C, F-09-6·BOT-161·BOT-152). ops 2383/2383·CI 시험 166/168 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1082: **F-02-7-cleanup-2026-12-16 — 런북 CLI·KMS 서명의 남은 낮음 지적을 고친다**(C, F-02-7·C-T28·OPS-310). ops 27/27·admission 33/33·platform 30/30·mesh 3/3 통과. 자세한 것은 progress-archive.
