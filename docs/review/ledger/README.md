@@ -160,7 +160,7 @@
 - RF-T1: services/realtime-gw/test/degraded.test.ts
 - RF-T10: services/realtime-gw/test/degraded.test.ts
 - RF-T11: services/realtime-gw/test-int/stream.int.test.ts
-- RF-T12: services/realtime-gw/test-int/stream.int.test.ts
+- RF-T12: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/grid.test.ts
 - RF-T13: services/realtime-gw/test-int/stream.int.test.ts, services/realtime-gw/test/degraded.test.ts
 - RF-T14: services/realtime-gw/test/degraded.test.ts
 - RF-T2: services/realtime-gw/test/degraded.test.ts
