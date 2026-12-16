@@ -134,7 +134,7 @@
 | D-T51 | ③ | 증거 수집기(추천 적용 2026-11-23, F-01-1 계획… | ③ 앞의 셋은 뜨지 않고(`ignored`), 넷째는 `unknown_dependency`, 다섯째·여섯째는 모든 대상을 뜬다 | 자동 시험 | B | 시험: services/evidence-collector/test/collector.test.ts |
 | D-T51 | ④ | 증거 수집기(추천 적용 2026-11-23, F-01-1 계획… | ④ 둘 다 401이고 수집이 없으며, 보안 사건 로그 줄(`event` evidence_webhook_rejected, `reason`… | 자동 시험 | B | 시험: services/evidence-collector/test/collector.test.ts |
 | D-T51 | ⑤ | 증거 수집기(추천 적용 2026-11-23, F-01-1 계획… | ⑤ 객체 이름은 `evidence-collector/<대상>/<UTC 밀리초 시각>/<파일>` 꼴뿐이고, `manifest.json`에 경보 설명 글이 없다… | 자동 시험 | B | 시험: services/evidence-collector/test-int/collector.int.test.ts |
-| D-T51 | ⑥ | 증거 수집기(추천 적용 2026-11-23, F-01-1 계획… | ⑥ 접속할 수 없는 대상은 `failed`이고 `manifest.json`만 올라가며 다른 대상은 그대로 올라간다. 환경 값이 하나라도 없으면 듣기 전에 시작이… | 자동 시험 | B | 시험: services/evidence-collector/test-int/collector.int.test.ts, services/evidence-collector/test/collector.test.ts |
+| D-T51 | ⑥ | 증거 수집기(추천 적용 2026-11-23, F-01-1 계획… | ⑥ 접속할 수 없는 대상은 `failed`이고 `manifest.json`만 올라가며 다른 대상은 그대로 올라간다. 환경 값이 하나라도 없으면 듣기 전에 시작이… | 자동 시험 | B | 시험: services/evidence-collector/test-int/collector.int.test.ts, services/evidence-collector/test/collector.test.ts 외 1곳 |
 | D-T52 | ① | 진단 증거 보존 규칙(추천 적용 2026-11-23, F-01-1… | ① 실제 저장소는 0으로 끝난다. `standard`·`hold` 태그 규칙의 지우는 날, 이전 판·남은 조각 지우기 날이 §9 행의 값과 다르거나, 규칙이… | 자동 시험 | B | 시험: tools/ci/evidence-retention.test.mjs |
 | D-T52 | ② | 진단 증거 보존 규칙(추천 적용 2026-11-23, F-01-1… | ② 두 요청 모두 보존 태그 `peaket-retention=standard`를 싣고, 바이트 요청의 본문은 넘긴 바이트와 같으며 주소에 객체 이름 밖의 값이… | 자동 시험 | B | 시험: packages/platform/test/evidence-store.test.ts |
 | D-T53 | ① | 배포 기록과 DORA 5종(추천 적용 2026-11-23, F-01-6… | ① 다섯 값이 §13 '산출의 첫 구현'대로 나온다(리드타임 중앙값, 서비스별 배포 수, 실패 비율, 회복 시간 중앙값과 미회복 수, 재작업 비율). 주 경계… | 자동 시험 | B | 시험: tools/ci/dora.test.mjs |
