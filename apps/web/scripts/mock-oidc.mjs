@@ -4,6 +4,8 @@
 // - 네이버 흉내는 ID 토큰에 이메일·auth_time을 싣지 않고, 사용자 정보를 {"resultcode":"00","response":{"id","email"}} 꼴로 준다.
 // - auth_time: 카카오는 늘 싣는다(prompt=login이면 지금, 아니면 1시간 전 로그인). 구글은 claims로 요청하고 mode.googleAuthTime이면 1분 전 값을 싣는다.
 //   mode.staleAuthTime이면 다시 묻지 않고 통과시킨 것처럼 10분 전 값을 싣는다.
+// - 권한(scope): 제공자가 받지 않는 낱말이 있거나 openid가 없으면 코드 대신 error=invalid_scope로 돌려보낸다(RFC 6749 §4.1.2.1, 네이버 실측과 같다).
+//   카카오의 실제 거절은 오류 화면(KOE205)이지만 여기서는 같은 방식으로 거절한다.
 // 실행: node scripts/mock-oidc.mjs [포트]  → 발급자 주소를 출력한다
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -12,6 +14,8 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 export const PROVIDERS = ['kakao', 'naver', 'google'];
 export const CLIENT = Object.fromEntries(PROVIDERS.map((p) => [p, { id: `peaket-${p}-client`, secret: `${p}-secret-${'x'.repeat(16)}` }]));
+/** 제공자마다 받는 권한(scope). 네이버는 email을 받지 않고, 카카오의 이메일 권한 이름은 account_email이다(2026-12-17 확인) */
+const ACCEPTED_SCOPES = { kakao: ['openid', 'account_email'], naver: ['openid', 'profile'], google: ['openid', 'email', 'profile'] };
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const nowS = () => Math.floor(Date.now() / 1000);
 
@@ -81,7 +85,8 @@ export async function startMockOP(port = 0) {
         id_token_signing_alg_values_supported: ['RS256'],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post'],
-        scopes_supported: ['openid', 'email', 'profile'],
+        // 카카오의 실제 발견 문서에는 이 칸이 없다
+        ...(p === 'kakao' ? {} : { scopes_supported: ACCEPTED_SCOPES[p] }),
         prompt_values_supported: p === 'google' ? ['none', 'consent', 'select_account'] : ['login', 'none'],
         claims_supported: p === 'naver' ? ['sub', 'nonce', 'iat'] : ['sub', 'email', 'email_verified', 'nonce', 'auth_time'],
       });
@@ -92,11 +97,17 @@ export async function startMockOP(port = 0) {
       lastAuthorize[p] = Object.fromEntries(q);
       if (q.get('client_id') !== CLIENT[p].id) return new Response('client_id', { status: 400 });
       if (q.get('code_challenge_method') !== 'S256' || !q.get('code_challenge')) return new Response('PKCE S256 필요', { status: 400 });
-      const code = b64u(randomBytes(24));
-      codes.set(code, { p, redirect: q.get('redirect_uri'), nonce: q.get('nonce'), challenge: q.get('code_challenge'), prompt: q.get('prompt'), claims: q.get('claims'), user: { ...users[p] } });
       const back = new URL(q.get('redirect_uri'));
-      back.searchParams.set('code', code);
       if (q.get('state') !== null) back.searchParams.set('state', q.get('state'));
+      const scope = q.get('scope') ?? '';
+      const asked = scope.split(' ');
+      if (!asked.includes('openid') || asked.some((s) => !ACCEPTED_SCOPES[p].includes(s))) {
+        back.searchParams.set('error', 'invalid_scope');
+        return new Response(null, { status: 302, headers: { location: back.toString() } });
+      }
+      const code = b64u(randomBytes(24));
+      codes.set(code, { p, scope, redirect: q.get('redirect_uri'), nonce: q.get('nonce'), challenge: q.get('code_challenge'), prompt: q.get('prompt'), claims: q.get('claims'), user: { ...users[p] } });
+      back.searchParams.set('code', code);
       return new Response(null, { status: 302, headers: { location: back.toString() } });
     }
     if (path === 'token' && req.method === 'POST') {
@@ -135,7 +146,7 @@ export async function startMockOP(port = 0) {
         .sign(mode.badSignature ? rogue.privateKey : keys[p].privateKey);
       const at = b64u(randomBytes(24));
       tokens.set(at, { p, user: c.user });
-      return json({ access_token: at, token_type: 'Bearer', expires_in: 600, id_token: idToken, scope: 'openid email' });
+      return json({ access_token: at, token_type: 'Bearer', expires_in: 600, id_token: idToken, scope: c.scope });
     }
     if (path === 'userinfo') {
       const t = tokens.get((req.headers.get('authorization') ?? '').replace(/^Bearer /, ''));

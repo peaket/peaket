@@ -2,6 +2,7 @@
 // 모의 OIDC 제공자(scripts/mock-oidc.mjs)와 identity SessionService 대역(gRPC)을 띄우고, 쿠키 모음을 가진 브라우저 흉내로 누른다.
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { CLIENT, serve, startMockOP } from '../../../../scripts/mock-oidc.mjs';
 import { createSocialLogin, LOGIN_ROUTES } from './index.ts';
 import { deriveLoginKeys } from './keys.ts';
@@ -898,7 +899,8 @@ test('I-T71_공급자 동시 호출 상한을 넘으면 기다리지 않고 바�
     op.mode.tokenDelayMs = 300;
     const slow = first();
     // 첫 로그인의 토큰 요청이 공급자에 닿을 때까지 기다린다(그동안 자리를 쥐고 있다)
-    await arrivals.reach(1);
+    // 토큰 요청 전에 로그인이 끝나 버리면 끝없이 기다리지 않고 실패한다
+    await Promise.race([arrivals.reach(1), slow.then((x) => assert.fail(`토큰 요청 없이 로그인이 끝났다: ${x.res.headers.get('location')}`))]);
     const r = await second();
     // 기다리지 않고 바로 '에러' 상태로 돌려보낸다(다시 누르면 처음부터)
     assert.ok(toLoginScreen(r).setCookie.some((c) => /Max-Age=0/.test(c)), '진행 쿠키를 지운다');
@@ -1098,4 +1100,69 @@ test('I-T85 ①-5 객체 원형의 이름(constructor·__proto__·toString·hasO
   }
   assert.equal(JSON.stringify(op.lastAuthorize), authorizeBefore, '제공자 인가 화면에 가지 않았다');
   assert.equal(lastCall('IssueReauthToken'), undefined);
+});
+
+test('I-T71_⑩ FR-001 세 제공자 로그인은 제공자가 받는 권한만 요청한다', async () => {
+  const asked = {};
+  const refused = {};
+  for (const p of ['kakao', 'naver', 'google']) {
+    delete op.lastAuthorize[p];
+    const back = await stopAtCallback(new Browser(), p);
+    asked[p] = op.lastAuthorize[p]?.scope;
+    refused[p] = back.searchParams.get('error');
+  }
+  // 기대값은 제공자 규격의 글자다. 제품 코드의 상수를 가져와 견주지 않는다
+  assert.deepEqual(asked, { kakao: 'openid account_email', naver: 'openid', google: 'openid email' });
+  assert.deepEqual(refused, { kakao: null, naver: null, google: null });
+});
+
+test('I-T71_⑪ 모의 제공자는 받지 않는 권한을 invalid_scope로 거절한다', async () => {
+  const verifier = 'v'.repeat(43);
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const redirect = `${web.url}/callback`;
+  const authorize = async (p, scope) => {
+    const q = new URLSearchParams({ client_id: CLIENT[p].id, response_type: 'code', redirect_uri: redirect, state: 'state-11', code_challenge: challenge, code_challenge_method: 'S256' });
+    if (scope !== undefined) q.set('scope', scope);
+    const r = await fetch(`${op.issuer(p)}/authorize?${q}`, { redirect: 'manual' });
+    assert.equal(r.status, 302, `${p}: ${scope}`);
+    assert.equal(op.lastAuthorize[p].scope, scope, '거절한 요청도 기록한다');
+    const back = new URL(r.headers.get('location'));
+    assert.equal(back.origin + back.pathname, redirect);
+    return Object.fromEntries(back.searchParams);
+  };
+
+  for (const [p, scope] of [
+    ['naver', 'openid email'],
+    ['kakao', 'openid email'],
+    ['google', 'openid account_email'],
+    ['naver', 'profile'],
+    ['kakao', 'account_email'],
+    ['google', 'email'],
+    ['google', ''],
+    ['google', undefined],
+  ]) {
+    // 정확히 이 두 칸뿐이라 code가 없다
+    assert.deepEqual(await authorize(p, scope), { error: 'invalid_scope', state: 'state-11' }, `${p}: ${scope}`);
+  }
+
+  for (const [p, scope] of [
+    ['kakao', 'openid account_email'],
+    ['kakao', 'openid'],
+    ['naver', 'openid'],
+    ['naver', 'openid profile'],
+    ['google', 'openid email'],
+    ['google', 'openid email profile'],
+  ]) {
+    const { code, ...rest } = await authorize(p, scope);
+    assert.deepEqual(rest, { state: 'state-11' }, `${p}: ${scope}`);
+    assert.match(code, /^[A-Za-z0-9_-]{32}$/, `${p}: ${scope}`);
+    const token = await fetch(`${op.issuer(p)}/token`, { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', client_id: CLIENT[p].id, client_secret: CLIENT[p].secret, code, redirect_uri: redirect, code_verifier: verifier }) });
+    assert.equal(token.status, 200, `${p}: ${scope}`);
+    assert.equal((await token.json()).scope, scope, '토큰 응답은 요청한 권한을 돌려준다');
+  }
+
+  const supported = async (p) => (await (await fetch(`${op.issuer(p)}/.well-known/openid-configuration`)).json()).scopes_supported;
+  assert.equal(await supported('kakao'), undefined);
+  assert.deepEqual(await supported('naver'), ['openid', 'profile']);
+  assert.deepEqual(await supported('google'), ['openid', 'email', 'profile']);
 });
