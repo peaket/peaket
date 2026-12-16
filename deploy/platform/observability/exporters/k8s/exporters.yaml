@@ -78,6 +78,12 @@ spec:
         app.kubernetes.io/name: postgres-exporter
         peaket.io/pool: observability
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
       nodeSelector:
         peaket.io/pool: observability
       tolerations:
@@ -156,6 +162,12 @@ spec:
         peaket.io/pool: observability
     spec:
       serviceAccountName: yace
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
       nodeSelector:
         peaket.io/pool: observability
       tolerations:

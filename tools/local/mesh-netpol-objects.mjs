@@ -14,7 +14,8 @@ export const MESH_NETPOL_REPLY = 'ok\n';
  * 대역 Service의 끝점이 되지 않게 한다. NetworkPolicy는 원천 podLabels만 본다
  */
 export const MESH_NETPOL_STANDIN_LABEL = { 'peaket.io/mesh-netpol': 'stand-in' };
-const PORT_KINDS = ['rest', 'grpc', 'control', 'metrics'];
+/** 원천 port-allow.yaml의 포트 종류. tools/ci/mesh-policies.mjs의 PORT_KINDS와 같다 */
+const PORT_KINDS = ['rest', 'grpc', 'control', 'webhook', 'metrics', 'ingest'];
 
 /** 대역 스크립트(node -e). PEAKET_STANDIN_PORTS(쉼표로 나눈 포트)마다 듣고, 연결마다 답을 쓰고 닫는다 */
 export const MESH_NETPOL_STANDIN_SCRIPT = [
