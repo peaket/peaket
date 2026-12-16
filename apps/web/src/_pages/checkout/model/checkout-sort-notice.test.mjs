@@ -35,6 +35,9 @@ test('FR-003 SORT-HYBRID ④ 결제 화면은 하이브리드의 두 걸음까�
 
   const files = readdirSync(CHECKOUT, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /\.tsx?$/.test(f.name));
   assert.ok(['view.ts', 'CheckoutForm.tsx'].every((n) => files.some((f) => f.name === n)), '결제 폴더의 원본을 찾지 못했다');
-  const old = files.filter((f) => readFileSync(`${f.parentPath}/${f.name}`, 'utf8').includes('일찍 들어와도 유리하지 않습니다')).map((f) => f.name);
-  assert.deepEqual(old, [], '결제 폴더에 옛 문구가 남았다');
+  // 앞은 옛 글에만, 뒤는 옛 글과 새 글(계획 OWNER-sort-notice-2026-12-16 '글(정본)')에 다 있는 말이다. 결제 폴더에는 어느 쪽 사본도 두지 않는다
+  const copied = files
+    .filter((f) => /오픈 시각에 무작위로 순번을 받습니다|일찍 들어와도 유리하지 않습니다/.test(readFileSync(`${f.parentPath}/${f.name}`, 'utf8')))
+    .map((f) => f.name);
+  assert.deepEqual(copied, [], '결제 폴더에 안내 글 사본이 있다');
 });
