@@ -3,6 +3,7 @@
 // 정본: docs/features/payment.md §6 '가상계좌 환불 계좌 전달의 첫 구현'(가상계좌였는지·계약·결제 후 일반 취소의 가상계좌 갈래·'구현에서 정한 것' ①~⑤), §11 P-T71.
 // 원장 행은 시험이 넣는다(입금 확정까지 간 가상계좌 = 수출 사건 AWAITING_DEPOSIT·APPROVED가 있는 APPROVED 행, 입금 흐름 자체는 payment-deposit.int.test.ts).
 // 시뮬레이터 쪽 결제는 인증·승인·입금 HTTP로 실제로 만든다(가상계좌는 입금까지 해 DONE).
+// P-T76의 '새 시도'는 같은 취소 ID의 다음 시도 번호다. 다른 취소 ID가 앞 진행 중 행을 만나는 것은 맨 아래 P-T79가 본다(2026-12-17 ADR-0474).
 // 계좌 글 누설: 시험 계좌번호(110987654321)·예금주(김환불)를 결제 DB의 모든 표 모든 행과 로그에서 찾는다.
 import 'reflect-metadata';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -537,7 +538,7 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
     );
   };
 
-  test('P-T76 ①_새_취소_ID의_계좌_시도는_앞_진행중_행을_조회로_닫고_새_전송_0·이중_환급_0이다', async () => {
+  test('P-T76 ①_같은_취소_ID의_새_계좌_시도는_앞_진행중_행을_조회로_닫고_새_전송_0·이중_환급_0이다', async () => {
     const p = await tossPaid({ virtual: true });
     const firstCancel = randomUUID();
     // 결제사는 취소를 반영했지만 응답이 끊겨 payment_cancel은 REQUESTED로 남는다
@@ -552,9 +553,8 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
     sent.length = 0;
     sentIdem.length = 0;
 
-    // 다른 계좌·새 취소 ID. 결제사에 새 전송을 보내기 전에 앞 행을 조회로 닫아야 한다
-    const secondCancel = randomUUID();
-    expect(await cancel(p.paymentId, secondCancel, { account: OTHER_ACCOUNT })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 25_000 } });
+    // 다른 계좌·같은 취소 ID의 시도 1. 결제사에 새 전송을 보내기 전에 앞 행을 조회로 닫아야 한다
+    expect(await cancel(p.paymentId, firstCancel, { account: OTHER_ACCOUNT, attempt: 1 })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 25_000 } });
     expect(calls('POST ')).toEqual([]);
     expect(calls(`GET /v1/payments/${p.paymentKey}`)).toHaveLength(1);
     const rows = await cancelRowsFull(p.paymentId);
@@ -568,9 +568,9 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
       fail_reason: null,
     });
     // 새 시도는 앞 행의 반영으로 끝났음을 CANCELED 행으로 남긴다(원장은 더하지 않는다)
-    expect(rows.find((r) => r.idempotency_key === `cancel-${secondCancel}`)).toEqual({
-      idempotency_key: `cancel-${secondCancel}`,
-      attempt: 0,
+    expect(rows.find((r) => r.idempotency_key === `cancel-${firstCancel}-a1`)).toEqual({
+      idempotency_key: `cancel-${firstCancel}-a1`,
+      attempt: 1,
       amount: 25_000,
       expected_balance: 60_000,
       status: 'CANCELED',
@@ -592,12 +592,11 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
     sent.length = 0;
     sentIdem.length = 0;
 
-    const secondCancel = randomUUID();
-    expect(await cancel(p.paymentId, secondCancel, { account: REFUND_ACCOUNT })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 25_000 } });
+    expect(await cancel(p.paymentId, firstCancel, { account: REFUND_ACCOUNT, attempt: 1 })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 25_000 } });
     // 결제사 1회 조회 + 1회 새 전송. 조회가 '반영 아님'이라 옛 행을 닫은 뒤 새 본문을 보낸다
     expect(calls(`GET /v1/payments/${p.paymentKey}`)).toHaveLength(1);
     expect(calls(`POST /v1/payments/${p.paymentKey}/cancel`)).toHaveLength(1);
-    expect(sentIdem.filter((s) => s.call.startsWith('POST /v1/payments/')).map((s) => s.idempotencyKey)).toEqual([`cancel-${secondCancel}`]);
+    expect(sentIdem.filter((s) => s.call.startsWith('POST /v1/payments/')).map((s) => s.idempotencyKey)).toEqual([`cancel-${firstCancel}-a1`]);
     const rows = await cancelRowsFull(p.paymentId);
     expect(rows.find((r) => r.idempotency_key === `cancel-${firstCancel}`)).toEqual({
       idempotency_key: `cancel-${firstCancel}`,
@@ -607,7 +606,7 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
       status: 'FAILED',
       fail_reason: 'SUPERSEDED',
     });
-    expect(rows.find((r) => r.idempotency_key === `cancel-${secondCancel}`)).toMatchObject({ attempt: 0, status: 'CANCELED' });
+    expect(rows.find((r) => r.idempotency_key === `cancel-${firstCancel}-a1`)).toMatchObject({ attempt: 1, status: 'CANCELED' });
     expect(await ledger(p.paymentId)).toEqual({ status: 'PARTIAL_CANCELED', cancelled_amount: 25_000 });
     expect(await simBalance(p.paymentKey)).toBe(35_000);
 
@@ -645,12 +644,13 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
 
   test('P-T76 ③_앞_행이_CANCEL_PENDING이면_새_계좌_시도는_새_전송_0·결과_모름이고_행은_그대로다', async () => {
     const p = await tossPaid({ virtual: true });
-    const prior = `cancel-${randomUUID()}`;
+    const cancellationId = randomUUID();
+    const prior = `cancel-${cancellationId}`;
     await seedInProgress(p.paymentId, prior, 'CANCEL_PENDING');
     sent.length = 0;
     sentIdem.length = 0;
 
-    const answer = await cancel(p.paymentId, randomUUID(), { account: OTHER_ACCOUNT });
+    const answer = await cancel(p.paymentId, cancellationId, { account: OTHER_ACCOUNT, attempt: 1 });
     expect(answer.result).toBe('CANCEL_RESULT_UNKNOWN');
     expect(calls('POST ')).toEqual([]);
     expect(calls('GET ')).toEqual([]);
@@ -661,14 +661,15 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
 
   test('P-T76 ③_앞_진행중_행이_둘이면_잔액으로_가르지_않고_새_전송_0·결과_모름이다', async () => {
     const p = await tossPaid({ virtual: true });
-    const first = `cancel-${randomUUID()}`;
-    const second = `cancel-${randomUUID()}`;
+    const cancellationId = randomUUID();
+    const first = `cancel-${cancellationId}`;
+    const second = `cancel-${cancellationId}-a1`;
     await seedInProgress(p.paymentId, first, 'REQUESTED');
-    await seedInProgress(p.paymentId, second, 'REQUESTED');
+    await seedInProgress(p.paymentId, second, 'REQUESTED', 1);
     sent.length = 0;
     sentIdem.length = 0;
 
-    expect((await cancel(p.paymentId, randomUUID(), { account: OTHER_ACCOUNT })).result).toBe('CANCEL_RESULT_UNKNOWN');
+    expect((await cancel(p.paymentId, cancellationId, { account: OTHER_ACCOUNT, attempt: 2 })).result).toBe('CANCEL_RESULT_UNKNOWN');
     expect(calls('POST ')).toEqual([]);
     expect(calls('GET ')).toEqual([]);
     expect((await cancelRowsFull(p.paymentId)).map((r) => [r.idempotency_key, r.status]).sort()).toEqual(
@@ -682,13 +683,14 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
 
   test('P-T76 ③_앞_행_조회가_실패하면_닫지_않고_새_전송_0·결과_모름이다', async () => {
     const p = await tossPaid({ virtual: true });
-    const prior = `cancel-${randomUUID()}`;
+    const cancellationId = randomUUID();
+    const prior = `cancel-${cancellationId}`;
     await seedInProgress(p.paymentId, prior, 'REQUESTED');
     expect((await control('POST', '/sim/faults', { op: 'query', times: 1, orderId: p.orderId, kind: 'pg-error', applied: false })).status).toBe(204);
     sent.length = 0;
     sentIdem.length = 0;
 
-    expect((await cancel(p.paymentId, randomUUID(), { account: OTHER_ACCOUNT })).result).toBe('CANCEL_RESULT_UNKNOWN');
+    expect((await cancel(p.paymentId, cancellationId, { account: OTHER_ACCOUNT, attempt: 1 })).result).toBe('CANCEL_RESULT_UNKNOWN');
     expect(calls('POST ')).toEqual([]);
     expect(calls(`GET /v1/payments/${p.paymentKey}`)).toHaveLength(1);
     expect((await cancelRowsFull(p.paymentId)).find((r) => r.idempotency_key === prior)).toMatchObject({ status: 'REQUESTED', fail_reason: null });
@@ -698,7 +700,8 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
 
   test('P-T76 ④_조회가_반영이어도_다른_취소가_원장에_반영됐으면_새_전송_0·원장_그대로·결과_모름이다', async () => {
     const p = await tossPaid({ virtual: true });
-    const prior = `cancel-${randomUUID()}`;
+    const cancellationId = randomUUID();
+    const prior = `cancel-${cancellationId}`;
     await seedInProgress(p.paymentId, prior, 'REQUESTED');
     // 결제사 잔액은 25,000원이 나간 35,000원이지만, 원장에는 다른 취소 10,000원이 먼저 반영돼 잔액으로 어느 행인지 가를 수 없다
     expect(
@@ -715,7 +718,7 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
     sent.length = 0;
     sentIdem.length = 0;
 
-    expect((await cancel(p.paymentId, randomUUID(), { account: OTHER_ACCOUNT })).result).toBe('CANCEL_RESULT_UNKNOWN');
+    expect((await cancel(p.paymentId, cancellationId, { account: OTHER_ACCOUNT, attempt: 1 })).result).toBe('CANCEL_RESULT_UNKNOWN');
     expect(calls('POST ')).toEqual([]);
     expect(calls(`GET /v1/payments/${p.paymentKey}`)).toHaveLength(1);
     expect(await cancelRowsFull(p.paymentId)).toEqual([{ idempotency_key: prior, attempt: 0, amount: 25_000, expected_balance: 60_000, status: 'REQUESTED', fail_reason: null }]);
@@ -725,7 +728,8 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
 
   test('P-T76 ④_옛_행을_조건부로_닫지_못하면(0행)_새_전송_0·결과_모름이다', async () => {
     const p = await tossPaid({ virtual: true });
-    const prior = `cancel-${randomUUID()}`;
+    const cancellationId = randomUUID();
+    const prior = `cancel-${cancellationId}`;
     await seedInProgress(p.paymentId, prior, 'REQUESTED');
     // 조건부 UPDATE가 0행이 되는 경합을 DB에서 만든다(REQUESTED→FAILED만 건너뛴다)
     await admin.pool.query(`
@@ -739,7 +743,7 @@ describe('P-T76 이중 환불 가드와 시도별 멱등키 [실제 PostgreSQL·
     try {
       sent.length = 0;
       sentIdem.length = 0;
-      expect((await cancel(p.paymentId, randomUUID(), { account: OTHER_ACCOUNT })).result).toBe('CANCEL_RESULT_UNKNOWN');
+      expect((await cancel(p.paymentId, cancellationId, { account: OTHER_ACCOUNT, attempt: 1 })).result).toBe('CANCEL_RESULT_UNKNOWN');
       expect(calls('POST ')).toEqual([]);
       expect(calls(`GET /v1/payments/${p.paymentKey}`)).toHaveLength(1);
       expect(await cancelRowsFull(p.paymentId)).toEqual([{ idempotency_key: prior, attempt: 0, amount: 25_000, expected_balance: 60_000, status: 'REQUESTED', fail_reason: null }]);
@@ -799,5 +803,104 @@ describe('M47 결제사 성공 뒤 DB 쓰기 실패 [실제 PostgreSQL·gRPC·�
     } finally {
       await admin.pool.query('drop trigger if exists m47_fail_payment_finish on payment; drop function if exists m47_fail_payment_finish(); drop sequence if exists m47_payment_finish_seq;');
     }
+  });
+});
+
+// FIX-va-refund-settle-2026-12-17(시험 담당 va-refund-1217-test), ADR-0474, payment §4.1 '앞 행이 다른 환급일 때'.
+// 굿즈는 값이 같은 항목 둘을 따로 취소한다. 돈의 정답은 시뮬레이터가 실제로 처리한 취소의 목록이다(simCancels).
+// core-svc가 사슬 첫 행의 ID를 싣는 것까지 이은 시험은 merch-va-refund-settle.int.test.ts다.
+describe('P-T79 다른 환급의 앞 행 [실제 PostgreSQL·gRPC·어댑터·시뮬레이터]', () => {
+  const PAID = {
+    '토스 모양': async () => {
+      const p = await tossPaid({ virtual: true });
+      return { paymentId: p.paymentId, key: p.paymentKey, orderId: p.orderId };
+    },
+    '포트원 모양': async () => {
+      const p = await portoneVirtualPaid();
+      return { paymentId: p.paymentId, key: p.portonePaymentId, orderId: p.portonePaymentId.slice('pay-'.length) };
+    },
+  } as const;
+  const SHAPES = ['토스 모양', '포트원 모양'] as const;
+  const simCancels = async (key: string) => ((await control('GET', `/v1/payments/${key}`)).body.cancels as { cancelAmount: number }[] | null ?? []).map((c) => c.cancelAmount);
+  const drop = async (orderId: string, applied: boolean) => expect((await control('POST', '/sim/faults', { op: 'cancel', times: 1, orderId, kind: 'drop', applied })).status).toBe(204);
+  const states = async (paymentId: string) => Object.fromEntries((await cancelRowsFull(paymentId)).map((r) => [r.idempotency_key, r.fail_reason === null ? r.status : `${r.status}(${r.fail_reason})`]));
+  /** 앞 행을 만든 시각을 정한다(지금으로부터 ms 전) */
+  const setAge = (paymentId: string, key: string, ageMs: number) => admin.pool.query('update payment_cancel set created_at = $3 where payment_id = $1 and idempotency_key = $2', [paymentId, key, new Date(NOW - ageMs)]);
+
+  test.each(SHAPES.flatMap((shape) => [0, 1].map((attempt) => ({ shape, attempt }))))(
+    'P-T79 ⑥ 세부 2 $shape: 결제사가 처리하고 답만 끊긴 25,000원 뒤에 다른 환급(새 취소 ID, 시도 $attempt)의 25,000원이 오면 두 번이 나가고 원장은 50,000원이다 [ASVS v5.0.0-2.3.4]',
+    async ({ shape, attempt }) => {
+      const p = await PAID[shape]();
+      const [first, second] = [randomUUID(), randomUUID()];
+      await drop(p.orderId, true);
+      expect(await cancel(p.paymentId, first, { account: REFUND_ACCOUNT })).toMatchObject({ result: 'CANCEL_RESULT_UNKNOWN' });
+      const answer = await cancel(p.paymentId, second, { account: REFUND_ACCOUNT, attempt });
+      expect(await simCancels(p.key)).toEqual([25_000, 25_000]);
+      expect(answer).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 50_000 } });
+      expect(await ledger(p.paymentId)).toEqual({ status: 'PARTIAL_CANCELED', cancelled_amount: 50_000 });
+      expect(await states(p.paymentId)).toEqual({ [`cancel-${first}`]: 'CANCELED', [attempt === 0 ? `cancel-${second}` : `cancel-${second}-a1`]: 'CANCELED' });
+      expect(await leakIn()).toEqual([]);
+    },
+  );
+
+  test.each(SHAPES)('P-T79 ⑥ 세부 3 %s: 같은 상황에서 같은 환급(같은 취소 ID, 시도 1)이 오면 새로 보내지 않고 25,000원 한 번이며 원장도 25,000원이다', async (shape) => {
+    const p = await PAID[shape]();
+    const id = randomUUID();
+    await drop(p.orderId, true);
+    expect(await cancel(p.paymentId, id, { account: REFUND_ACCOUNT })).toMatchObject({ result: 'CANCEL_RESULT_UNKNOWN' });
+    expect(await cancel(p.paymentId, id, { account: REFUND_ACCOUNT, attempt: 1 })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 25_000 } });
+    expect(await simCancels(p.key)).toEqual([25_000]);
+    expect(await ledger(p.paymentId)).toEqual({ status: 'PARTIAL_CANCELED', cancelled_amount: 25_000 });
+  });
+
+  test.each(SHAPES)('P-T79 ① 세부 7 %s: 결제사가 비동기로 받아 둔(CANCEL_PENDING) 앞 환급이 반영됐으면 그 행을 끝내고 새 환급을 보내고, 11분이 지나도 반영이 아니면 닫지도 보내지도 않는다', async (shape) => {
+    for (const applied of [true, false]) {
+      const p = await PAID[shape]();
+      const [first, second] = [randomUUID(), randomUUID()];
+      await drop(p.orderId, applied);
+      expect(await cancel(p.paymentId, first, { account: REFUND_ACCOUNT })).toMatchObject({ result: 'CANCEL_RESULT_UNKNOWN' });
+      await admin.pool.query("update payment_cancel set status = 'CANCEL_PENDING', created_at = $2 where payment_id = $1", [p.paymentId, new Date(NOW - 11 * 60_000)]);
+      const answer = await cancel(p.paymentId, second, { account: REFUND_ACCOUNT });
+      expect({ 결제사: await simCancels(p.key), 행: await states(p.paymentId), 답: answer.result }, `반영 ${applied}`).toEqual(
+        applied
+          ? { 결제사: [25_000, 25_000], 행: { [`cancel-${first}`]: 'CANCELED', [`cancel-${second}`]: 'CANCELED' }, 답: 'CANCEL_RESULT_CANCELLED' }
+          : { 결제사: [], 행: { [`cancel-${first}`]: 'CANCEL_PENDING' }, 답: 'CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED' },
+      );
+    }
+  });
+
+  test('P-T79 ③ 세부 5 다른 환급이 닫은 시도를 다시 부르면 계좌가 있어도 없어도 결제사 0·REFUND_ACCOUNT_REQUIRED이고, 더 뒤 시도가 나간 다음에는 REJECTED다', async () => {
+    const p = await tossPaid({ virtual: true });
+    const [first, second] = [randomUUID(), randomUUID()];
+    await drop(p.orderId, false);
+    expect(await cancel(p.paymentId, first, { account: REFUND_ACCOUNT })).toMatchObject({ result: 'CANCEL_RESULT_UNKNOWN' });
+    await setAge(p.paymentId, `cancel-${first}`, 600_000);
+    expect(await cancel(p.paymentId, second, { account: REFUND_ACCOUNT })).toMatchObject({ result: 'CANCEL_RESULT_CANCELLED' });
+    expect(await states(p.paymentId)).toEqual({ [`cancel-${first}`]: 'FAILED(SUPERSEDED)', [`cancel-${second}`]: 'CANCELED' });
+    for (const account of [undefined, REFUND_ACCOUNT]) {
+      expect(await cancel(p.paymentId, first, account === undefined ? {} : { account })).toEqual({ result: 'CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED', cancelled_amount: { krw: 25_000 } });
+    }
+    expect(await simCancels(p.paymentKey)).toEqual([25_000]);
+
+    expect(await cancel(p.paymentId, first, { account: REFUND_ACCOUNT, attempt: 1 })).toMatchObject({ result: 'CANCEL_RESULT_CANCELLED' });
+    expect(await cancel(p.paymentId, first)).toEqual({ result: 'CANCEL_RESULT_REJECTED', cancelled_amount: { krw: 50_000 } });
+    expect(await simCancels(p.paymentKey)).toEqual([25_000, 25_000]);
+  });
+
+  test('P-T79 ③ 세부 6 앞 시도(0)가 계좌 거절로 끝나고 시도 1을 다른 환급이 닫았으면, 시도 1의 다시 부름은 REFUND_ACCOUNT_REQUIRED이고 시도 2가 나간 다음에는 REJECTED다', async () => {
+    const p = await tossPaid({ virtual: true });
+    const [first, second] = [randomUUID(), randomUUID()];
+    expect(await cancel(p.paymentId, first, { account: { ...REFUND_ACCOUNT, account_number: '000-987-654321' } })).toMatchObject({ result: 'CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED' });
+    await drop(p.orderId, false);
+    expect(await cancel(p.paymentId, first, { account: REFUND_ACCOUNT, attempt: 1 })).toMatchObject({ result: 'CANCEL_RESULT_UNKNOWN' });
+    await setAge(p.paymentId, `cancel-${first}-a1`, 600_000);
+    expect(await cancel(p.paymentId, second, { account: REFUND_ACCOUNT })).toMatchObject({ result: 'CANCEL_RESULT_CANCELLED' });
+    expect(await states(p.paymentId)).toEqual({ [`cancel-${first}`]: 'FAILED(REFUND_ACCOUNT_INVALID)', [`cancel-${first}-a1`]: 'FAILED(SUPERSEDED)', [`cancel-${second}`]: 'CANCELED' });
+    expect(await cancel(p.paymentId, first, { attempt: 1 })).toEqual({ result: 'CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED', cancelled_amount: { krw: 25_000 } });
+
+    expect(await cancel(p.paymentId, first, { account: REFUND_ACCOUNT, attempt: 2 })).toMatchObject({ result: 'CANCEL_RESULT_CANCELLED' });
+    expect(await cancel(p.paymentId, first, { attempt: 1 })).toMatchObject({ result: 'CANCEL_RESULT_REJECTED' });
+    expect(await simCancels(p.paymentKey)).toEqual([25_000, 25_000]);
+    expect(await ledger(p.paymentId)).toEqual({ status: 'PARTIAL_CANCELED', cancelled_amount: 50_000 });
   });
 });

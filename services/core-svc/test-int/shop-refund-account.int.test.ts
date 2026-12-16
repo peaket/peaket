@@ -3,7 +3,7 @@
 // 정본: docs/features/payment.md §6 '지연 환급 계좌 다시 받기', docs/features/transfer-refund.md §3.1 '지연 환급 계좌를 다시 받는 작업',
 // docs/data.md merch_refund(replaces_refund_id), openapi createShopCancellationAccount.
 // 옛 행(REJECTED·fail_reason REFUND_ACCOUNT_REQUIRED·account_required_at 있음)은 그대로 두고, 새 행(새 UUIDv7 취소 ID·replaces_refund_id·
-// 같은 금액·kind)과 새 merch_refund_item 자리를 한 트랜잭션에 만든 뒤 새 취소 ID로 CancelPayment를 부른다.
+// 같은 금액·kind)과 새 merch_refund_item 자리를 한 트랜잭션에 만든 뒤 사슬 첫 행의 ID와 시도 번호로 CancelPayment를 부른다(2026-12-17 ADR-0474 결정 5).
 // 결제사 답: CANCELLED→항목 REFUNDED·환급 CANCELLED, CANCEL_PENDING·UNKNOWN→항목 CANCELLED·환급 CANCEL_PENDING,
 // REFUND_ACCOUNT_REQUIRED→422·새 행 REJECTED·account_required_at, REJECTED→422. 계좌는 DB·로그 어디에도 원문을 남기지 않는다.
 import 'reflect-metadata';
@@ -13,8 +13,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import {
+  DrizzleShopOrderStore,
   MemoryHeldTickets,
   MemoryMerchStock,
+  MerchRefundRetry,
+  MerchUnclaimed,
   ReauthUnavailable,
   ShopSignals,
   type CancelInput,
@@ -261,7 +264,7 @@ describe('R-T43 ① 굿즈 계좌 다시 받기(새 행·404·409)', () => {
     const newRow = rows.find((r) => r.id === body.cancellationId)!;
     expect(oldRow).toMatchObject({ status: 'REJECTED', fail_reason: 'REFUND_ACCOUNT_REQUIRED', amount: 12_500 });
     expect(newRow).toMatchObject({ status: 'CANCELLED', kind: 'USER_CANCEL', amount: 12_500, replaces_refund_id: oldId });
-    expect(payments.cancels).toEqual([expect.objectContaining({ paymentId: o.paymentId, cancellationId: body.cancellationId, amount: 12_500, reason: 'USER_CANCEL', refundAttempt: 1, refundAccount: { bankCode: '88', accountNumber: ACCOUNT_DIGITS, holderName: HOLDER } })]);
+    expect(payments.cancels).toEqual([expect.objectContaining({ paymentId: o.paymentId, cancellationId: oldId, amount: 12_500, reason: 'USER_CANCEL', refundAttempt: 1, refundAccount: { bankCode: '88', accountNumber: ACCOUNT_DIGITS, holderName: HOLDER } })]);
     expect((await itemsOf(o.orderId))[0]).toMatchObject({ status: 'REFUNDED', cancel_reason: 'USER_CANCEL', refunded_amount: 12_500 });
     const itemRows = (await refundItemsOf(o.orderId)).filter((r) => r.refund_id === body.cancellationId);
     expect(itemRows).toHaveLength(1);
@@ -411,5 +414,57 @@ describe('R-T43 ③ 결제사 답을 새 행·항목 상태로 옮긴다', () =>
       const res = await POST(o.accountId, o.orderId, oldId, { ...ACCOUNT_BODY, bankCode }, { token: 'good' });
       expect(res.statusCode, `${bankCode}: ${res.payload}`).toBe(202);
     }
+  });
+});
+
+// P-T79 ⑥ 세부 1(FIX-va-refund-settle-2026-12-17, 시험 담당 va-refund-1217-test), ADR-0474 결정 5, payment §6 '굿즈'.
+// 돈까지 잇는 시험은 payment-svc test-int/merch-va-refund-settle.int.test.ts다. 여기서는 실제 사슬 조회(SQL)가 첫 행의 ID를 주는지 본다.
+describe('P-T79 ⑥ 사슬 첫 행의 ID로 부르기', () => {
+  const called = () => payments.cancels.map((c) => ({ id: c.cancellationId, attempt: c.refundAttempt ?? 0 }));
+
+  test('P-T79 ⑥ 세부 1 계좌를 두 번 다시 받고 그때마다 다시 부르기가 돌아도 모두 첫 행의 ID와 시도 번호 1·1·2·2로 부르고, 응답과 환급 행은 새 ID다', async () => {
+    const o = await seedPaidOrder();
+    const first = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000 });
+    const retry = new MerchRefundRetry({ store: new DrizzleShopOrderStore(appDb, clock), payments, clock });
+    payments.cancelAnswers.push('UNKNOWN', 'REFUND_ACCOUNT_REQUIRED', 'UNKNOWN', 'CANCELLED');
+    const ids: string[] = [];
+    for (const expected of ['REJECTED', 'CANCELLED']) {
+      const res = await POST(o.accountId, o.orderId, first, ACCOUNT_BODY, { token: 'good' });
+      expect(res.statusCode, res.payload).toBe(202);
+      ids.push((JSON.parse(res.payload) as { cancellationId: string }).cancellationId);
+      clock.advance(60_000);
+      expect(await retry.tick()).toMatchObject({ picked: 1 });
+      expect((await refundsOf(o.orderId)).find((r) => r.id === ids.at(-1))).toMatchObject({ status: expected });
+    }
+    expect(called()).toEqual([
+      { id: first, attempt: 1 },
+      { id: first, attempt: 1 },
+      { id: first, attempt: 2 },
+      { id: first, attempt: 2 },
+    ]);
+    expect(new Set([first, ...ids]).size).toBe(3);
+    expect((await refundsOf(o.orderId)).map((r) => r.replaces_refund_id).sort()).toEqual([first, ids[0], null].sort());
+  });
+
+  test('P-T79 ⑥ 세부 1 미수령 환급의 다시 부르기도 사슬 첫 행의 ID로 부르고, 사슬이 없는 환급은 자기 ID·시도 0이다', async () => {
+    const chained = await seedPaidOrder();
+    const first = await seedRejectedRefund({ orderId: chained.orderId, itemId: chained.itemId, amount: 12_000 });
+    const tip = await seedRejectedRefund({ orderId: chained.orderId, itemId: chained.itemId, amount: 12_000, replacesRefundId: first });
+    const plain = await seedPaidOrder();
+    const alone = await seedRejectedRefund({ orderId: plain.orderId, itemId: plain.itemId, amount: 12_000 });
+    await admin.pool.query("update merch_refund set kind = 'UNCLAIMED', reason = 'UNCLAIMED'");
+    await admin.pool.query(`update merch_refund set status = 'CANCEL_PENDING', fail_reason = null, account_required_at = null, next_at = case when id = $1 then $3::timestamptz else $4::timestamptz end where id in ($1, $2)`, [
+      tip,
+      alone,
+      new Date(clock.now() - 2_000),
+      new Date(clock.now() - 1_000),
+    ]);
+    const unclaimed = new MerchUnclaimed({ store: new DrizzleShopOrderStore(appDb, clock), payments, clock });
+    expect(await unclaimed.retry()).toEqual({ retried: 2 });
+    expect(called()).toEqual([
+      { id: first, attempt: 1 },
+      { id: alone, attempt: 0 },
+    ]);
+    expect((await refundsOf(chained.orderId)).find((r) => r.id === tip)).toMatchObject({ status: 'CANCELLED' });
   });
 });

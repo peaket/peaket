@@ -12,6 +12,7 @@ import {
   MemoryMerchPayments,
   MemoryProductStore,
   MemoryShopOrderStore,
+  MerchRefundAccount,
   MerchUnclaimed,
   nextBusinessDay,
   type ProductRecord,
@@ -329,5 +330,28 @@ describe('미수령 자동 취소 정비 일(P-T58)', () => {
     f.clock.advance(10 * MIN);
     expect(await f.job.retry()).toEqual({ retried: 0 });
     expect(f.payments.calls.cancel).toHaveLength(1);
+  });
+});
+
+// P-T79 ⑥ 세부 1(FIX-va-refund-settle-2026-12-17, ADR-0474 결정 5)
+describe('미수령 환급의 계좌 다시 받기 뒤 취소 ID(P-T79 ⑥)', () => {
+  test('P-T79 ⑥ 세부 1 미수령 환급도 계좌를 다시 받은 뒤의 다시 부르기는 첫 행의 ID와 시도 번호 1로 가고 결과는 새 행에 적힌다', async () => {
+    const f = fixture({ now: MON_1000 });
+    f.payments.cancelOutcomes = ['REFUND_ACCOUNT_REQUIRED', 'UNKNOWN', 'CANCELLED'];
+    await f.job.run();
+    const first = f.payments.calls.cancel[0]!.cancellationId;
+    const account = new MerchRefundAccount({ store: f.orders, payments: f.payments, reauth: { verify: async () => true }, clock: f.clock });
+    const accountId = f.orders.orders.get(f.orderId)!.accountId;
+    const again = await account.run({ accountId, orderId: f.orderId, cancellationId: first, account: { bankCode: '88', accountNumber: '110-222-333333', holderName: '김굿즈' }, reauthToken: 'good', idempotencyKey: randomUUID() });
+    expect(again.cancellationId).not.toBe(first);
+    f.clock.advance(10 * MIN);
+    expect(await f.job.retry()).toEqual({ retried: 1 });
+    expect(f.payments.calls.cancel.map((c) => [c.cancellationId, c.refundAttempt ?? 0])).toEqual([
+      [first, 0],
+      [first, 1],
+      [first, 1],
+    ]);
+    expect(f.orders.refunds.get(again.cancellationId)!.status).toBe('CANCELLED');
+    expect(f.orders.refunds.get(first)!.status).toBe('REJECTED');
   });
 });

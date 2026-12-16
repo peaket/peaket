@@ -8,6 +8,7 @@ import {
   MemoryMerchPayments,
   MemoryProductStore,
   MemoryShopOrderStore,
+  MerchRefundAccount,
   MerchRefundRetry,
   type ShopLogger,
   type ShopOrder,
@@ -187,5 +188,41 @@ describe('굿즈 환급 다시 부르기(P-T64 ②)', () => {
     f.clock.advance(6 * 60 * MIN);
     expect(await f.retry.tick()).toEqual({ picked: 0, cancelled: 0, pending: 0, rejected: 0 });
     expect(f.payments.calls.cancel).toHaveLength(1);
+  });
+});
+
+// P-T79 ⑥ 세부 1(FIX-va-refund-settle-2026-12-17, ADR-0474 결정 5): 계좌를 다시 받을 때마다 환급 행은 새로 생기지만,
+// payment-svc에는 사슬 첫 행의 ID와 시도 번호로 부른다. 그래야 payment-svc가 같은 환급과 다른 항목의 환급을 가른다.
+describe('굿즈 계좌 다시 받기의 취소 ID(P-T79 ⑥)', () => {
+  const ACCOUNT = { bankCode: '88', accountNumber: '110-222-333333', holderName: '김굿즈' };
+
+  test('P-T79 ⑥ 세부 1 계좌를 두 번 다시 받으면 첫 부름과 그 다시 부르기가 모두 첫 행의 ID와 시도 번호 1·2로 가고, 응답과 환급 행은 새 ID다', async () => {
+    const f = fixture(CREATED + MIN);
+    f.setRefund();
+    const account = new MerchRefundAccount({ store: f.orders, payments: f.payments, reauth: { verify: async () => true }, clock: f.clock });
+    const accountId = f.orders.orders.get(f.orderId)!.accountId;
+    const refill = (cancellationId: string) => account.run({ accountId, orderId: f.orderId, cancellationId, account: ACCOUNT, reauthToken: 'good', idempotencyKey: randomUUID() });
+    f.payments.cancelOutcomes = ['REFUND_ACCOUNT_REQUIRED', 'UNKNOWN', 'REFUND_ACCOUNT_REQUIRED', 'UNKNOWN', 'CANCELLED'];
+
+    await f.retry.tick();
+    const second = await refill(f.refundId);
+    f.clock.advance(MIN);
+    await f.retry.tick();
+    const third = await refill(f.refundId);
+    f.clock.advance(MIN);
+    await f.retry.tick();
+
+    expect(f.payments.calls.cancel.map((c) => ({ id: c.cancellationId, attempt: c.refundAttempt ?? 0, account: c.refundAccount !== undefined }))).toEqual([
+      { id: f.refundId, attempt: 0, account: false },
+      { id: f.refundId, attempt: 1, account: true },
+      { id: f.refundId, attempt: 1, account: false },
+      { id: f.refundId, attempt: 2, account: true },
+      { id: f.refundId, attempt: 2, account: false },
+    ]);
+    expect([second.status, third.status]).toEqual(['REFUND_PENDING', 'REFUND_PENDING']);
+    expect(new Set([f.refundId, second.cancellationId, third.cancellationId]).size).toBe(3);
+    // 결과는 부른 ID가 아니라 새 행에 적힌다
+    expect([f.refundId, second.cancellationId, third.cancellationId].map((id) => f.orders.refunds.get(id)!.status)).toEqual(['REJECTED', 'REJECTED', 'CANCELLED']);
+    expect(itemOf(f)).toMatchObject({ status: 'REFUNDED', refundedAmount: UNIT });
   });
 });

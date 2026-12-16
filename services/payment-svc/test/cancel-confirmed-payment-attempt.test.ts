@@ -1,4 +1,4 @@
-// 결제 후 일반 취소의 같은 취소 ID 시도 번호와 이중 환불 가드(P-T76 ①~⑤, BAT-425, ADR-0316).
+// 결제 후 일반 취소의 같은 취소 ID 시도 번호와 이중 환불 가드(P-T76 ①~⑤, BAT-425, ADR-0316)와 다른 환급의 앞 행(P-T79 단위 ①②, FIX-va-refund-settle-2026-12-17, ADR-0474).
 // 정본: docs/features/payment.md §4.1 '지연 환급 계좌 다시 받기와 같은 취소 ID의 새 시도'·§11 P-T76,
 // docs/features/transfer-refund.md §3.1 '지연 환급 계좌를 다시 받는 작업', docs/api/proto/peaket/payment/v1/payment.proto `CancelPaymentRequest.refund_attempt`.
 // 차례: 원장 읽기 → 새 계좌 시도면 그 결제의 앞 진행 중 취소 행을 한 번 조회해 닫기 → 취소 건 만들기/찾기 →
@@ -15,7 +15,8 @@ import type { CancelResult, PaymentGatewayPort, QueryResult } from '../src/modul
 const NOW = Date.parse('2026-11-20T05:30:00.000Z');
 const PAYMENT = '0193a425-0000-7000-8000-000000000101';
 const CANCEL = '0193a425-0000-7000-8000-0000000001c1';
-const OLD_CANCEL = '0193a425-0000-7000-8000-0000000001c0';
+/** 같은 결제의 다른 환급(값이 같은 다른 표, 굿즈의 다른 항목) */
+const OTHER_CANCEL = '0193a425-0000-7000-8000-0000000001c0';
 /** 계획 §5의 계좌 글(다른 값과 겹치지 않게) */
 const ACCOUNT_NO = '110-987-654321';
 const ACCOUNT = { bankCode: '88', accountNumber: ACCOUNT_NO, holderName: '김환불' };
@@ -50,8 +51,9 @@ const begun = (o: { replay?: boolean; virtualAccount?: boolean; record?: Partial
   replay: o.replay ?? false,
   virtualAccount: o.virtualAccount ?? true,
 });
+/** 같은 취소 ID의 앞 시도(0). P-T76의 '새 시도'는 같은 취소 ID의 다음 시도다(2026-12-17 ADR-0474). 다른 환급의 앞 행은 otherPrior다 */
 const prior = (over: Partial<ConfirmedCancelInProgress> = {}): ConfirmedCancelInProgress => ({
-  idemKey: `cancel-${OLD_CANCEL}`,
+  idemKey: `cancel-${CANCEL}`,
   attempt: 0,
   amount: 47_500,
   expectedBalance: 60_000,
@@ -59,6 +61,7 @@ const prior = (over: Partial<ConfirmedCancelInProgress> = {}): ConfirmedCancelIn
   createdAtMs: NOW - 11 * 60_000,
   ...over,
 });
+const otherPrior = (over: Partial<ConfirmedCancelInProgress> = {}): ConfirmedCancelInProgress => prior({ idemKey: `cancel-${OTHER_CANCEL}`, ...over });
 const found = (balanceAmount: number): QueryResult => ({ kind: 'FOUND', paymentRef: 'tpk_va_bat425', orderRef: TARGET.orderId, status: 'APPROVED', amount: 60_000, balanceAmount });
 
 interface FixtureOptions {
@@ -72,6 +75,7 @@ interface FixtureOptions {
   settlePrior?: { status: 'APPLIED'; cancelledAmount: number } | { status: 'RESEND' } | { status: 'UNDECIDABLE' };
   close?: boolean;
   satisfy?: { cancelledAmount: number } | undefined;
+  guard?: { circuitClosed: () => boolean; tryTakeToken: () => boolean };
   settleQuery?: { status: 'APPLIED'; cancelledAmount: number } | { status: 'RESEND' } | { status: 'UNDECIDABLE' };
 }
 
@@ -86,6 +90,8 @@ function fixture(o: FixtureOptions = {}) {
   const marks: [string, string][] = [];
   const superseded: string[] = [];
   let queries = 0;
+  /** 앞 행을 원장에 더한 뒤의 누적 취소액. 실제 저장소처럼 그 뒤의 읽기에 보인다 */
+  let settledAmount: number | undefined;
 
   const gateway = {
     pg: 'TOSS',
@@ -104,7 +110,10 @@ function fixture(o: FixtureOptions = {}) {
 
   const uc = new CancelConfirmedPayment({
     store: {
-      readConfirmedCancelTarget: async () => o.target ?? TARGET,
+      readConfirmedCancelTarget: async () => {
+        const target = o.target ?? TARGET;
+        return settledAmount === undefined ? target : { ...target, status: 'PARTIAL_CANCELED', cancelledAmount: settledAmount };
+      },
       beginConfirmedCancel: async (_t, q) => {
         calls.push('begin');
         begins.push({ ...q });
@@ -141,7 +150,9 @@ function fixture(o: FixtureOptions = {}) {
       settlePriorConfirmedCancel: async (_t, idemKey) => {
         calls.push('settle-prior');
         settles.push(idemKey);
-        return o.settlePrior ?? { status: 'RESEND' };
+        const settled = o.settlePrior ?? { status: 'RESEND' as const };
+        if (settled.status === 'APPLIED') settledAmount = settled.cancelledAmount;
+        return settled;
       },
       closeSupersededCancel: async (_paymentId, idemKey) => {
         calls.push('close');
@@ -159,7 +170,7 @@ function fixture(o: FixtureOptions = {}) {
           }),
     },
     gateways: { of: () => gateway },
-    guards: { of: () => ({ tryTakeToken: () => true, circuitClosed: () => true }) as never },
+    guards: { of: () => (o.guard ?? { tryTakeToken: () => true, circuitClosed: () => true }) as never },
     clock: fakeClock({ now: NOW }),
     refundAccountSignals: { cancelSuperseded: (result: string) => void superseded.push(result), refundAccountIgnored: () => {} },
   });
@@ -206,9 +217,9 @@ describe('P-T76 ⑤ 시도 번호와 멱등키(순수 함수)', () => {
 });
 
 describe('P-T76 ① 앞 진행 중 행이 반영됐으면 새 전송 0', () => {
-  test('P-T76 ①_새_취소_ID에_계좌를_실으면_11분_전_REQUESTED_행을_조회_한_번으로_닫고_결제사_취소는_0이다', async () => {
+  test('P-T76 ①_같은_취소_ID의_새_시도에_계좌를_실으면_11분_전_REQUESTED_행을_조회_한_번으로_닫고_결제사_취소는_0이다', async () => {
     const f = fixture({ settlePrior: { status: 'APPLIED', cancelledAmount: 47_500 }, satisfy: { cancelledAmount: 47_500 }, query: found(12_500) });
-    await expect(run(f, { cancellationId: CANCEL, account: ACCOUNT })).resolves.toEqual({ result: 'CANCELLED', cancelledAmount: 47_500 });
+    await expect(run(f, { attempt: 1, account: ACCOUNT })).resolves.toEqual({ result: 'CANCELLED', cancelledAmount: 47_500 });
     expect(f.calls).toEqual(['list', 'query', 'settle-prior', 'satisfy']);
     expect(f.queries()).toBe(1);
     expect(f.cancels).toHaveLength(0);
@@ -301,7 +312,7 @@ describe('P-T76 ① 앞 진행 중 행이 반영됐으면 새 전송 0', () => {
     const f = fixture({ settlePrior: { status: 'RESEND' }, close: true, query: found(60_000), begin: begun({ record: { idemKey: `cancel-${CANCEL}-a1`, attempt: 1 } }) });
     await expect(run(f, { attempt: 1, account: ACCOUNT })).resolves.toEqual({ result: 'CANCELLED', cancelledAmount: 47_500 });
     expect(f.calls).toEqual(['list', 'query', 'settle-prior', 'close', 'begin', 'cancel', 'finish']);
-    expect(f.closes).toEqual([`cancel-${OLD_CANCEL}`]);
+    expect(f.closes).toEqual([`cancel-${CANCEL}`]);
     expect(f.begins[0]).toMatchObject({ attempt: 1, hasRefundAccount: true, amount: 47_500 });
     expect(f.cancels).toEqual([expect.objectContaining({ idemKey: `cancel-${CANCEL}-a1`, amount: 47_500, expectedBalance: 60_000, refundAccount: { bankCode: '88', accountNumber: '110987654321', holderName: '김환불' } })]);
     expect(f.superseded).toEqual(['not_applied']);
@@ -313,7 +324,7 @@ describe('P-T76 ① 앞 진행 중 행이 반영됐으면 새 전송 0', () => {
     const f = fixture({ settlePrior: { status: 'RESEND' }, close: true, query: found(60_000), begin: begun({ record: { idemKey: `cancel-${CANCEL}-a2`, attempt: 2 } }) });
     await expect(run(f, { attempt: 2, account: ACCOUNT })).resolves.toEqual({ result: 'CANCELLED', cancelledAmount: 47_500 });
     expect(f.calls).toEqual(['list', 'query', 'settle-prior', 'close', 'begin', 'cancel', 'finish']);
-    expect(f.closes).toEqual([`cancel-${OLD_CANCEL}`]);
+    expect(f.closes).toEqual([`cancel-${CANCEL}`]);
     expect(f.begins[0]).toMatchObject({ attempt: 2, hasRefundAccount: true, amount: 47_500 });
     expect(f.cancels).toEqual([expect.objectContaining({ idemKey: `cancel-${CANCEL}-a2`, amount: 47_500, expectedBalance: 60_000 })]);
     expect(f.cancels).toHaveLength(1);
@@ -457,5 +468,106 @@ describe('P-T76 ① 입력 계약', () => {
     const f = fixture({ begin: begun({ replay: true }), query: { kind: 'UNKNOWN' } });
     await expect(run(f, { account: ACCOUNT })).resolves.toEqual({ result: 'UNKNOWN', cancelledAmount: 0 });
     expect(f.marks).toEqual([]);
+  });
+});
+
+// ADR-0474 결정 1: 앞 행의 멱등키가 이번 취소 ID의 시도 키(`cancel-{id}`·`cancel-{id}-a{n}`)일 때만 같은 환급이다.
+// 이름이 아니라 동작으로 본다: 앞 행이 반영됐을 때 같은 환급이면 보내지 않고 끝나고, 다른 환급이면 새 환급을 따로 보낸다.
+describe('P-T79 단위 ① 같은 환급 가르기', () => {
+  const reflected = (row: ConfirmedCancelInProgress) =>
+    fixture({ inProgress: [row], query: found(12_500), settlePrior: { status: 'APPLIED', cancelledAmount: 47_500 }, satisfy: { cancelledAmount: 47_500 } });
+
+  test.each([
+    { idemKey: `cancel-${CANCEL}`, attempt: 0, now: 1 },
+    { idemKey: `cancel-${CANCEL}-a1`, attempt: 1, now: 2 },
+    { idemKey: `cancel-${CANCEL}-a2`, attempt: 2, now: 3 },
+  ])('P-T79 단위 ① 앞 행이 같은 취소 ID의 시도 $attempt 이면 시도 $now 은 그 반영으로 끝나고 결제사 취소는 0이다', async ({ idemKey, attempt, now }) => {
+    const f = reflected(prior({ idemKey, attempt }));
+    await expect(run(f, { attempt: now, account: ACCOUNT })).resolves.toEqual({ result: 'CANCELLED', cancelledAmount: 47_500 });
+    expect(f.cancels).toHaveLength(0);
+    expect(f.begins).toHaveLength(0);
+    expect(f.calls.at(-1)).toBe('satisfy');
+    expect(f.superseded).toEqual(['applied']);
+  });
+
+  test.each([
+    { what: '다른 취소 ID의 첫 시도(금액 같음)', cancellationId: CANCEL, attempt: 0, idemKey: `cancel-${OTHER_CANCEL}`, priorAttempt: 0 },
+    { what: '다른 취소 ID의 시도 1(금액·시도 번호 같음)', cancellationId: CANCEL, attempt: 1, idemKey: `cancel-${OTHER_CANCEL}-a1`, priorAttempt: 1 },
+    { what: 'ID가 이번 ID로 시작하고 -a1로 끝나는 다른 취소', cancellationId: CANCEL, attempt: 0, idemKey: `cancel-${CANCEL}-a1`, priorAttempt: 0 },
+    { what: '이번 ID의 앞부분인 다른 취소', cancellationId: `${CANCEL}-a1`, attempt: 0, idemKey: `cancel-${CANCEL}`, priorAttempt: 0 },
+  ])('P-T79 단위 ① 앞 행이 $what 이면 그 반영은 이 환급의 끝이 아니라 새 환급을 한 번 보낸다', async ({ cancellationId, attempt, idemKey, priorAttempt }) => {
+    const f = reflected(otherPrior({ idemKey, attempt: priorAttempt }));
+    await expect(run(f, { cancellationId, attempt, account: ACCOUNT })).resolves.toMatchObject({ result: 'CANCELLED' });
+    expect(f.calls).toEqual(['list', 'query', 'settle-prior', 'begin', 'cancel', 'finish']);
+    expect(f.settles).toEqual([idemKey]);
+    expect(f.cancels).toHaveLength(1);
+    expect(f.superseded).toEqual(['applied']);
+  });
+});
+
+// docs/features/payment.md §4.1 '앞 행이 다른 환급일 때' ①~③. 보내지 않았으면 결과 모름이 아니라 REFUND_ACCOUNT_REQUIRED다(ADR-0474 결정 3).
+describe('P-T79 단위 ② 다른 환급의 앞 행', () => {
+  const notSent = { result: 'REFUND_ACCOUNT_REQUIRED', cancelledAmount: 0 } as const;
+
+  test.each(['REQUESTED', 'CANCEL_PENDING'] as const)('P-T79 단위 ② 앞 행이 %s이고 반영됐으면 그 행만 끝내고 새 환급을 보낸다. 새 환급의 결과를 모르면 누적 취소액은 앞 행까지 더한 값이다', async (status) => {
+    const f = fixture({ inProgress: [otherPrior({ status, createdAtMs: NOW - 1_000 })], query: found(12_500), settlePrior: { status: 'APPLIED', cancelledAmount: 47_500 }, satisfy: { cancelledAmount: 47_500 }, cancel: { outcome: 'UNKNOWN' } });
+    await expect(run(f, { account: ACCOUNT, amount: 12_500 })).resolves.toEqual({ result: 'UNKNOWN', cancelledAmount: 47_500 });
+    expect(f.calls).toEqual(['list', 'query', 'settle-prior', 'begin', 'cancel']);
+    expect(f.begins).toEqual([{ cancellationId: CANCEL, amount: 12_500, reason: '관객 취소', hasRefundAccount: true }]);
+    expect(f.closes).toEqual([]);
+    expect(f.superseded).toEqual(['applied']);
+  });
+
+  test('P-T79 단위 ② 반영이 아니고 만든 지 600,000ms면 앞 행을 닫고 새 환급을 보낸다', async () => {
+    const f = fixture({ inProgress: [otherPrior({ createdAtMs: NOW - 600_000 })], query: found(60_000), settlePrior: { status: 'RESEND' }, close: true });
+    await expect(run(f, { account: ACCOUNT })).resolves.toEqual({ result: 'CANCELLED', cancelledAmount: 47_500 });
+    expect(f.calls).toEqual(['list', 'query', 'settle-prior', 'close', 'begin', 'cancel', 'finish']);
+    expect(f.closes).toEqual([`cancel-${OTHER_CANCEL}`]);
+    expect(f.superseded).toEqual(['not_applied']);
+  });
+
+  const row = (over: Partial<ConfirmedCancelInProgress> = {}) => [otherPrior(over)];
+  const cases: { what: string; options: FixtureOptions; calls: string[] }[] = [
+    { what: '반영이 아니고 만든 지 599,999ms', options: { inProgress: row({ createdAtMs: NOW - 599_999 }), query: found(60_000), settlePrior: { status: 'RESEND' } }, calls: ['list', 'query', 'settle-prior'] },
+    { what: 'CANCEL_PENDING이고 10분이 지나도 반영이 아님', options: { inProgress: row({ status: 'CANCEL_PENDING' }), query: found(60_000), settlePrior: { status: 'RESEND' } }, calls: ['list', 'query', 'settle-prior'] },
+    { what: '조회가 결과 모름', options: { inProgress: row(), query: { kind: 'UNKNOWN' } }, calls: ['list', 'query'] },
+    { what: '조회가 던짐', options: { inProgress: row(), queryThrows: true }, calls: ['list', 'query'] },
+    { what: '잔액으로 가를 수 없음', options: { inProgress: row(), query: found(30_000), settlePrior: { status: 'UNDECIDABLE' } }, calls: ['list', 'query', 'settle-prior'] },
+    { what: '닫기가 0행', options: { inProgress: row(), query: found(60_000), settlePrior: { status: 'RESEND' }, close: false }, calls: ['list', 'query', 'settle-prior', 'close'] },
+    { what: '다른 환급의 행이 둘', options: { inProgress: [otherPrior(), otherPrior({ idemKey: 'cancel-0193a425-0000-7000-8000-0000000001cf' })], query: found(12_500), settlePrior: { status: 'APPLIED', cancelledAmount: 47_500 } }, calls: ['list'] },
+  ];
+  test.each(cases)('P-T79 단위 ② $what 이면 새 환급을 보내지 않고 행도 만들지 않으며 REFUND_ACCOUNT_REQUIRED다', async ({ options, calls }) => {
+    const f = fixture(options);
+    await expect(run(f, { account: ACCOUNT })).resolves.toEqual(notSent);
+    expect(f.calls).toEqual(calls);
+    expect(f.cancels).toHaveLength(0);
+    expect(f.begins).toHaveLength(0);
+    expect(f.superseded).toEqual(['undecidable']);
+  });
+
+  test.each([
+    { what: '차단기가 열림', guard: { circuitClosed: () => false, tryTakeToken: () => true } },
+    { what: '호출 한도를 다 씀', guard: { circuitClosed: () => true, tryTakeToken: () => false } },
+  ])('P-T79 단위 ② $what 이면 조회도 하지 않고 REFUND_ACCOUNT_REQUIRED다', async ({ guard }) => {
+    const f = fixture({ inProgress: row(), guard });
+    await expect(run(f, { account: ACCOUNT })).resolves.toEqual(notSent);
+    expect(f.calls).toEqual(['list']);
+    expect(f.superseded).toEqual(['undecidable']);
+  });
+
+  test('P-T79 단위 ② 앞 행이 없다고 읽은 뒤 행을 만들 때 BUSY면, 계좌를 실은 새 환급은 REFUND_ACCOUNT_REQUIRED이고 결제사 0이다. 계좌 없이 온 호출과 카드는 지금처럼 UNKNOWN이다', async () => {
+    const withAccount = fixture({ inProgress: [], begin: { status: 'BUSY' } });
+    await expect(run(withAccount, { account: ACCOUNT })).resolves.toEqual(notSent);
+    const noAccount = fixture({ inProgress: [], begin: { status: 'BUSY' } });
+    await expect(run(noAccount)).resolves.toEqual({ result: 'UNKNOWN', cancelledAmount: 0 });
+    const card = fixture({ target: { ...TARGET, virtualAccount: false }, inProgress: [], begin: { status: 'BUSY' } });
+    await expect(run(card, { account: ACCOUNT })).resolves.toEqual({ result: 'UNKNOWN', cancelledAmount: 0 });
+    for (const f of [withAccount, noAccount, card]) expect([f.queries(), f.cancels]).toEqual([0, []]);
+  });
+
+  test('P-T79 단위 ② 이미 행이 있는 시도를 계좌를 실어 다시 부를 때 BUSY면 그 시도는 이미 보냈을 수 있으므로 UNKNOWN이다', async () => {
+    const f = fixture({ ownStatus: 'REQUESTED', begin: { status: 'BUSY' } });
+    await expect(run(f, { attempt: 1, account: ACCOUNT })).resolves.toEqual({ result: 'UNKNOWN', cancelledAmount: 0 });
+    expect(f.cancels).toHaveLength(0);
   });
 });
