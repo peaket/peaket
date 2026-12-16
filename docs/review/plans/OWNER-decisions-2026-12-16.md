@@ -35,7 +35,7 @@
 ### 3. 명단 파일 해시
 
 - `sale-eligibility-lists.ts:148`이 SHA-256을 만들고, 190행이 DB(`putList`), 204행이 응답, 209행이 보안 로그에 쓴다.
-- 저장한 값을 읽는 코드는 없다. `core_partner`는 그 칸을 읽을 권한이 없다(`rls.int.test.ts:243`).
+- 저장한 값을 읽는 코드는 없다. DB 역할 가운데 그 칸을 읽지 못하는 것은 팬 경로의 `core_app`뿐이다(`rls.int.test.ts:243`). `core_partner`·`core_ops`·`core_maintenance`는 읽을 수 있다(마이그레이션 `0008` 94·110행, `0012` 18행).
 - 응답은 저장하지 않는다. 이 경로에는 멱등 기록이 없고(`partner-sale-eligibility.controller.ts:35-47`) 응답은 `no-store`다. 파트너 화면도 `fileSha256`을 받기만 하고 쓰지 않는다(`apps/partner/src/_pages/sale-policy/model/api.ts:25`).
 - DB 칸은 `bytea NOT NULL`이고 길이 32 검사만 있다(`schema.ts:498`·`:522`). HMAC-SHA256도 32바이트라 그대로 들어간다.
 - core-svc의 키 읽기 선례는 로그 가명 키다(`packages/platform/src/pseudonym.ts` `loadLogPseudonymizer`: `PEAKET_ENV`로 판정, 모르는 환경은 운영, 정확히 32바이트). `main.ts:164`가 읽어 `media`로 넘긴다(`:388`).
@@ -59,13 +59,13 @@
 
 | 항목 | 정한 것 |
 | --- | --- |
-| 값 | `HMAC-SHA256(키, "PEAKET-sale-eligibility-file-v1" ‖ 0x00 ‖ 파일 바이트)` 32바이트. 공연·회차는 넣지 않는다(ADR-0471 결정 5) |
+| 값 | `HMAC-SHA256(키, "PEAKET-sale-eligibility-file-v1" ‖ 0x00 ‖ 공연 ID ‖ 0x00 ‖ 파일 바이트)` 32바이트. 공연 ID는 소문자 UUID 글 36자다(ADR-0471 결정 1·5, 시험 리뷰 참고 1에 따른 감독 결정) |
 | 키 | 환경 변수 `PEAKET_SALE_ELIGIBILITY_FILE_KEY`, base64나 base64url로 적은 정확히 32바이트 |
 | 환경 | `PEAKET_ENV`가 `local`·`ci`일 때만 고정 시험 키 `SHA-256("peaket-local-ci-sale-eligibility-file-key-v1")`를 쓴다. 그 밖(없음·빈 값·모르는 이름 포함)은 시작 실패. 틀린 키는 어디서나 시작 실패이고 오류 글에 받은 값을 싣지 않는다 |
-| 포트 | `domain/eligibility-ports.ts`의 `SaleEligibilityFileMac { mac(bytes: Uint8Array): Buffer }`와 표지 `SALE_ELIGIBILITY_FILE_MAC` |
+| 포트 | `domain/eligibility-ports.ts`의 `SaleEligibilityFileMac { mac(productionId: string, bytes: Uint8Array): Buffer }`와 표지 `SALE_ELIGIBILITY_FILE_MAC`. 첫 인자는 공연 ID이고 함수가 소문자로 바꿔 섞는다. 공연 ID를 빼고 부르는 꼴(선택 인자·기본값)은 두지 않는다. UUID 모양은 다시 보지 않는다(부르기 전에 소속 확인을 지난 값이다) |
 | 구현 | 새 파일 `adapters/sale-eligibility-file-mac.ts`: `SALE_ELIGIBILITY_FILE_KEY_ENV`, `loadSaleEligibilityFileMac(env)`. 키는 `#` 칸의 `KeyObject`로만 둔다. 모듈 `index.ts`로 내보낸다 |
 | 조립 | `main.ts`가 로그 가명 키 바로 뒤에서 `loadSaleEligibilityFileMac(process.env)`를 불러 `media.eligibilityFileMac`으로 넘긴다. 시험처럼 넘기지 않으면 모듈은 프로세스마다 무작위 키를 쓴다(`pseudonym`과 같은 꼴). SHA-256으로 돌아가는 길은 없다 |
-| 쓰는 곳 | `putList`의 `fileSha256` 칸에 HMAC을 넣고, 보안 로그는 `fileSha256` 칸을 없애고 `fileHmac`(소문자 16진 64자)을 싣는다. 응답 `fileSha256`은 지금의 SHA-256 그대로다 |
+| 쓰는 곳 | 유스케이스가 `fileMac.mac(q.productionId, bytes)`를 한 번 부른다. 포트는 `SaleEligibilityLists` 생성자의 다섯째 인자다: `(store, directory, copy, pseudonym, fileMac, clock, logger?, metrics?)`. `putList`의 `fileSha256` 칸에 HMAC을 넣고, 보안 로그는 `fileSha256` 칸을 없애고 `fileHmac`(소문자 16진 64자)을 싣는다. 응답 `fileSha256`은 지금의 SHA-256 그대로다 |
 | DB | 칸 이름·제약·마이그레이션 변경 없음. core-svc 다음 번호 `0085`를 쓰지 않는다. TypeScript 속성 이름 `fileSha256`도 두고 `schema.ts`·`sale-ports.ts` 주석에 뜻을 적는다 |
 | 옛 값 | 고치지 않는다. 다시 올리거나 파기 시각에 없어진다(ADR-0471 결정 7) |
 | 교체 | 키 하나만 읽는다. 서비스는 옛 값과 견주지 않으므로 겹치는 기간이 필요 없다 |
@@ -105,16 +105,33 @@
 | T3 | 같은 파일 `BAS-010 TAR81 ② 다시 둔 예외는 승인한 날부터 꼭 30일이고 마지막 날 끝까지만 넘긴다`(새) | 예외 파일 전체가 21줄이고 패키지가 `tar@7.5.24` 하나. `addDays('2026-12-16', 30)`이 `2027-01-15`. KST 2027-01-15 23:59:59에는 막힘 0, 2027-01-16 00:00:00에는 막힘 21. 사유에 `2026-12-16에 다시 확인` | 같음 |
 | T4 | `sort-notice.test.mjs` `FR-003 SORT-HYBRID ③ 공연 상세와 결제 화면은 같은 안내 파일을 읽는다` | `content.ts`의 `SORT_NOTICE`가 `shared/config/sort-notice.ts`의 것과 같은 객체(`assert.equal`). 하이브리드의 소개와 두 걸음이 소유자 글자 그대로. `FIFO`·`PREQUEUE_SHUFFLE`은 `steps`가 없고 본문이 POL-004 글 그대로 | POL-004 |
 | T5 | `checkout-sort-notice.test.mjs` `FR-003 SORT-HYBRID ④ 결제 화면은 하이브리드의 두 걸음까지 그린다` | `view.ts`가 `SORT_NOTICE`를 내보내지 않는다. `CheckoutForm.tsx`가 `@/shared/config/sort-notice`에서 가져오고, 안내 상자 안에서 `sort.title`·`sort.body`와 `sort.steps`의 `when`·`text`를 그린다. 결제 폴더의 `.ts`·`.tsx`에 '일찍 들어와도 유리하지 않습니다'가 없다. 앱에 TSX 렌더 시험 틀이 없어 `checkout-seller-notice.test.mjs`처럼 원본 글로 본다 | POL-004, d5 SCR-011 ④ |
-| T6 | `sale-eligibility-file-mac.test.ts` `HOT-250 명단 파일 확인 값 ① 용도 글과 0x00을 앞에 붙인 HMAC-SHA256이다` | 키 32바이트가 모두 `0x09`(`CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=`), 파일 `PK7-42Q9\n`이면 `c4b619961468fbf266f79a9e03681ebca1032cd9d7b8ef8c023891ba3eab2e5a`. 같은 파일의 SHA-256 `dcf60dbe…6927`과 다르고, 키를 바꾸면 값이 바뀐다. base64url 표기도 같은 값 | ADR-0471 결정 1 |
-| T7 | 같은 파일 `② 키가 없으면 local·ci만 뜨고 나머지는 시작하지 않는다 [ASVS v5.0.0-16.5.3]` | `demo`·`staging`·`prod`·환경 없음·빈 값·`production`에서 키가 없거나 빈 값이면 `PEAKET_SALE_ELIGIBILITY_FILE_KEY`가 든 오류. `local`·`ci`는 두 번 읽어도 값이 같고 SHA-256과 다르다 | ADR-0471 결정 4 |
+| T6 | `sale-eligibility-file-mac.test.ts` `HOT-250 명단 파일 확인 값 ① 용도 글·공연 ID·파일을 0x00으로 이은 HMAC-SHA256이다` | 아래 '고정 기대값' 표의 H1~H3. 같은 파일의 SHA-256과 다르고, 공연 ID나 키를 바꾸면 값이 바뀐다. 공연 ID를 대문자로 주어도 H1과 같다. 키를 base64url로 적어도 같은 값 | ADR-0471 결정 1·5 |
+| T7 | 같은 파일 `② 키가 없으면 local·ci만 뜨고 나머지는 시작하지 않는다 [ASVS v5.0.0-16.5.3]` | `demo`·`staging`·`prod`·환경 없음·빈 값·`production`에서 키가 없거나 빈 값이면 `PEAKET_SALE_ELIGIBILITY_FILE_KEY`가 든 오류. `local`·`ci`는 두 번 읽어도 H4이고 SHA-256과 다르다 | ADR-0471 결정 4 |
 | T8 | 같은 파일 `③ 틀린 키는 어느 환경에서도 거절하고 키를 드러내지 않는다` | 31·33바이트와 base64가 아닌 글자는 `local`·`prod` 모두 오류이고 오류 글에 받은 값이 없다. 돌려준 객체의 `JSON.stringify`와 `util.inspect`에 키가 없다 | ADR-0471 결정 4, secrets-and-keys 관리 규칙 2 |
-| T9 | `sale-eligibility.http.test.ts` `Q-T36 ⑥ …`(고침) | 조립에 시험 키로 만든 `eligibilityFileMac`을 넘긴다. 응답 `fileSha256`은 SHA-256이고 칸 목록은 지금과 같다. 저장한 행은 시험이 `createHmac`으로 따로 계산한 값이다. `sale_eligibility.uploaded` 줄의 `fileHmac`이 그 값이고 `fileSha256` 칸이 없다. 로그 전체에 SHA-256 글자가 없고 응답에 HMAC 글자가 없다 | Q-T36 ⑥, ADR-0471 결정 1·2 |
+| T9 | `sale-eligibility.http.test.ts` `Q-T36 ⑥ …`(고침) | 조립에 시험 키로 만든 `eligibilityFileMac`을 넘긴다. 응답 `fileSha256`은 SHA-256이고 칸 목록은 지금과 같다. 저장한 행은 시험이 `createHmac`으로 그 공연 ID를 넣어 따로 계산한 값이다. 같은 파일을 다른 공연에 올리면 행과 로그의 값이 다르고, 같은 공연에 다시 올리면 같다. `sale_eligibility.uploaded` 줄의 `fileHmac`이 그 값이고 `fileSha256` 칸이 없다. 로그 전체에 SHA-256 글자가 없고 응답에 HMAC 글자가 없다 | Q-T36 ⑥, ADR-0471 결정 1·2·5 |
 | T10 | `sale-eligibility.int.test.ts` `Q-T36 ⑥ …`(고침) | 실제 PostgreSQL에서 T9와 같은 것. DB 전체 글 검색에 SHA-256 16진 글자가 없다. 감사 줄 허용 칸에서 `fileSha256`을 빼고 `fileHmac`을 넣는다 | 같음 |
-| T11 | 같은 파일 '운영 시작 파일로 띄운 앱…'(고침) | 자식 프로세스에 시험 키를 환경 변수로 주고, 올린 명단 행이 그 키의 HMAC이다. `main.ts`가 키를 실제로 잇는지 여기서만 드러난다 | ADR-0471 결정 3 |
+| T11 | 같은 파일 '운영 시작 파일로 띄운 앱…'(고침) | 자식 프로세스에 시험 키를 환경 변수로 주고, 올린 명단 행이 그 키와 공연 ID의 HMAC이다. 자식 프로세스의 출력에 키 글자가 없다. `main.ts`가 키를 실제로 잇는지 여기서만 드러난다 | ADR-0471 결정 3 |
 | T12 | `workloads.test.mjs` `HOT-250 core-svc 배포 단위: 명단 파일 확인 키는 ExternalSecret 경로로만 온다 [ASVS v5.0.0-13.3.1]` | `externalSecret.enabled` 참, 대상 이름이 `secretEnvFrom`과 같음(`core-svc-secrets`), `data`에 `PEAKET_SALE_ELIGIBILITY_FILE_KEY → core/sale-eligibility-file-key`, 칸은 `secretKey`·`remoteRef`뿐, `env`에 그 이름 없음. 환경 `staging`으로 렌더한 경로가 `peaket/staging/core/sale-eligibility-file-key` | secrets-and-keys '판매 자격 명단 파일 확인 키' |
 | T13 | `demo-objects.test.mjs` `HOT-250 로컬 데모 core-svc는 ExternalSecret 없이 demo-core만 받는다` | 합친 차트 값의 `externalSecret.enabled`가 `false`, `secretEnvFrom`이 `demo-core`, `env.PEAKET_ENV`가 `local`. 차트 값에서 `externalSecret.data`만 남아 있어도 된다 | ADR-0471 결정 4 |
+| T14 | `sale-eligibility.int.test.ts` `HOT-250 명단 파일 확인 값 ④ 운영 시작 파일은 키가 없거나 틀리면 뜨지 않는다 [ASVS v5.0.0-16.5.3]`(새, RV1216-01) | `PEAKET_ENV=staging`으로 `dist/main.js`를 띄운다. ㉮ 키 없음 ㉯ 33바이트 키. 둘 다 끝 코드 1이고 출력에 `PEAKET_SALE_ELIGIBILITY_FILE_KEY`가 있다. ㉯의 출력에 준 값이 없다. 다른 설정이 빠져 멈춘 것과 가르려고 변수 이름을 꼭 본다. 앞선 검사를 지날 환경 값은 '리뷰'의 RV1216-01 아래 목록을 쓴다. `main.ts`가 키가 없을 때 `undefined`를 넘기는 틀린 구현에서 실패해야 한다 | ADR-0471 결정 4 |
 
-구현 전 실패해야 하는 것: T1~T13 전부다. T13은 구현 전 차트 기본값이 이미 `false`라 **통과할 수 있다**. 그때는 '실패 확인'에 T12만 구현하고 오버레이를 고치지 않은 임시 트리에서 실패한 결과를 적는다. T6~T8은 모듈이 없어 가져오기부터 실패하므로, 뜻 있는 실패는 SHA-256을 돌려주는 임시 구현으로 한 번 더 본다.
+**고정 기대값**(T6·T7). 파일은 `PK7-42Q9\n`(9바이트)이고 그 SHA-256은 `dcf60dbebe5ea7331b1741048481cf0cf6a030182bbf3b7d1b1e584624a26927`이다. 2026-12-16에 `openssl`로 계산했고 Python `hmac`으로 다시 계산해 같았다.
+
+| 번호 | 키 | 공연 ID | HMAC-SHA256 |
+| --- | --- | --- | --- |
+| H1 | `0x09` 32번 | `0190f3a1-7c2e-7a00-8000-0000000c0da1` | `6a8eff099734b99dd30994a63b0e52b2d100830ac5e03fcf700651d9b3166484` |
+| H2 | `0x09` 32번 | `0190f3a1-7c2e-7a00-8000-0000000c0da2` | `bba4a50b5f81a7ab4655ae41e012130ad0429a04579ccc7fd919477da33b86d9` |
+| H3 | `0xFB 0xFF` 16번 | `0190f3a1-7c2e-7a00-8000-0000000c0da1` | `29056d8e78bedf53ea4dddbf90f3679ee4339c0e8df16f907d89d03e8b21dc06` |
+| H4 | 고정 시험 키 `01d14b628f203822f9e5d1a031394117759350fe7abc72eb0d88e2a714491436` | `0190f3a1-7c2e-7a00-8000-0000000c0da1` | `10a210cc7ec5765df16b2df3fc344d152a842477ab4fc288a0656af8f4834d27` |
+
+```bash
+# 공연 ID는 %s로 넣는다. \0 바로 뒤에 숫자를 적으면 printf가 8진수로 읽어 다른 값이 된다
+printf 'PEAKET-sale-eligibility-file-v1\0%s\0PK7-42Q9\n' 0190f3a1-7c2e-7a00-8000-0000000c0da1 | openssl dgst -sha256 -mac HMAC -macopt hexkey:$(printf '09%.0s' $(seq 32))
+```
+
+아래 '실패 확인'과 '리뷰'에 적힌 `c4b61996…`·`f98b663a…`·`95f80f9e…`는 공연 ID를 넣기 전의 값이다. 시험 담당이 H1~H4로 바꾸고, 시험 리뷰 담당이 바뀐 시험을 다시 본 뒤 고정한다.
+
+구현 전 실패해야 하는 것: T1~T14 가운데 T13과 T2의 ㉰을 뺀 전부다('실패 확인'에 까닭). T13은 구현 전 차트 기본값이 이미 `false`라 **통과할 수 있다**. 그때는 '실패 확인'에 T12만 구현하고 오버레이를 고치지 않은 임시 트리에서 실패한 결과를 적는다. T6~T8은 모듈이 없어 가져오기부터 실패하므로, 뜻 있는 실패는 SHA-256을 돌려주는 임시 구현으로 한 번 더 본다.
 
 ## 실행할 명령
 
@@ -146,6 +163,7 @@ python -I -X utf8 tools/doc-check/check_all.py
 5. tar 예외는 조치 기한(높음 30일)을 넘겨 이어진다. 2027-01-15 전에 kafka 모듈이 tar 8을 받지 않으면 같은 결정을 다시 해야 한다. 이슈 #81 본문은 아직 18건·2026-12-28로 적혀 있다. GitHub 댓글은 감독이 소유자 확인을 받아 남긴다.
 6. 키를 바꾸거나 잃으면 그 전에 남긴 값과 파일을 견줄 수 없다. 옛 키를 남기는 기간은 secrets-and-keys에 적었고 자동으로 지키는 장치는 없다.
 7. `openapi.yaml` 설명 한 문장 때문에 게이트웨이 라우트 다섯 파일의 계약 해시가 바뀐다. 다른 갈래가 계약을 함께 고치면 합친 뒤 생성물을 다시 만들어야 한다(`INTEGRATE-2026-12-16-wave2-ci`가 겪은 일).
+8. **`PEAKET_ENV`를 `local`이나 `ci`로 잘못 둔 운영 배포**는 저장소에 공개된 시험 키를 쓴다. 그 값은 SHA-256과 다름없이 대입으로 풀린다(시험 리뷰 참고 3). 시험 키를 쓸 때 경고를 남기는 일은 감독 결정으로 이번에 넣지 않는다. 같은 실수는 내부 토큰 같은 다른 시작 검사도 함께 풀어 버리므로, 배포 값의 환경 이름을 검사하는 쪽(F-09-2)에서 함께 막는 편이 낫다.
 
 ## 실패 확인
 
@@ -236,3 +254,4 @@ python -I -X utf8 tools/doc-check/check_all.py
 | plan | owner-1216-plan | claude-opus-5-5 | 2026-12-16T09:57+09:00 | 2026-12-16T10:13+09:00 |
 | test | owner-1216-test | claude-opus-5-5 | 2026-12-16T10:13+09:00 | 2026-12-16T11:09+09:00 |
 | review | owner-1216-review | claude-opus-5-5 | 2026-12-16T11:12+09:00 | 2026-12-16T11:21+09:00 |
+| plan | owner-1216-plan | claude-opus-5-5 | 2026-12-16T11:22+09:00 | 2026-12-16T11:24+09:00 |
