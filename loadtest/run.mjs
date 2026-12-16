@@ -43,6 +43,7 @@ import { seatCount } from './lib/seats.mjs';
 import { accountRef, pidOf, sidOf } from './lib/users.mjs';
 import { DEFAULTS, SCENARIOS, UsageError, V1_ENTRY_SCENARIO, V1_SCENARIOS, parseArgs } from './runner/args.mjs';
 import { alignOrderingOpen, fillOrderingTokens, orderingStageProblem, spearman, tightOrderingOpen, tokenAgeProblem } from './runner/ordering.mjs';
+import { writeStagedFile } from './runner/staging.mjs';
 import { assertLocalConfig, compareExperiment, experimentFor, manifestNotes, renderComparison } from './runner/split-compare.mjs';
 import { paymentVuPlan } from './runner/vu-plan.mjs';
 import { parseCadvisor, stageCpuBetween } from './runner/stage-cpu.mjs';
@@ -518,8 +519,8 @@ function stageInputs(hostDir, { caPem, tokens, codes }) {
 function putNodeFile(hostDir, name, content) {
   const stage = mkdtempSync(join(tmpdir(), 'loadgen-env-'));
   try {
-    writeFileSync(join(stage, name), content);
-    execFileSync('docker', ['cp', join(stage, name), `${KIND_NODE}:${hostDir}/${name}`], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 120_000 });
+    const file = writeStagedFile(stage, name, content);
+    execFileSync('docker', ['cp', file, `${KIND_NODE}:${hostDir}/${name}`], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 120_000 });
     onNode(['chown', `${K6_UID}:${K6_UID}`, `${hostDir}/${name}`]);
   } finally {
     rmSync(stage, { recursive: true, force: true });
@@ -2015,7 +2016,7 @@ const redis = await createHotRedis({ url: env.PEAKET_QUEUE_REDIS_URL, startupTim
 const key = ${JSON.stringify(`q:{event:${eventId}}:serving_log`)};
 try {
   // 바꾸기는 이 PC에서 한다(runner/v1.mjs servingLogFromZset)
-  console.log('@@RESULT ' + JSON.stringify(await redis.command(['ZRANGE', key, '0', '-1', 'WITHSCORES'], { key })));
+  console.log('@@RESULT ' + JSON.stringify(await redis.command(['ZRANGE', key, '0', '-1', 'WITHSCORES'], { key, deadlineMs: 5000 })));
 } finally {
   await redis.close();
 }`;
@@ -3833,8 +3834,8 @@ const env = Object.fromEntries(readFileSync(process.env.PEAKET_BUNDLE_ENV_DIR + 
 const redis = await createHotRedis({ url: env.PEAKET_QUEUE_REDIS_URL, startupTimeoutMs: 30000 });
 const key = ${JSON.stringify(`q:{event:${eventId}}:cfg`)};
 try {
-  await redis.command(['HSET', key, 'lobbyShuffle', '${c.lobbyShuffle ? 1 : 0}', 'openBatch', '${c.openBatch ? 1 : 0}'], { key });
-  const f = await redis.command(['HMGET', key, 'lobbyShuffle', 'openBatch', 'opensAtMs'], { key });
+  await redis.command(['HSET', key, 'lobbyShuffle', '${c.lobbyShuffle ? 1 : 0}', 'openBatch', '${c.openBatch ? 1 : 0}'], { key, deadlineMs: 5000 });
+  const f = await redis.command(['HMGET', key, 'lobbyShuffle', 'openBatch', 'opensAtMs'], { key, deadlineMs: 5000 });
   console.log('@@RESULT ' + JSON.stringify({ flags: f.map(String) }));
 } finally { await redis.close(); }`;
   return inBundlePod(script, 60_000);
@@ -3854,10 +3855,10 @@ const doneKey = 'q:{event:' + eventId + '}:batch_done';
 const seqKey = 'q:{event:' + eventId + '}:seq';
 let pub, root, seq;
 try {
-  const d = await redis.command(['HMGET', doneKey, 'pub:lobby', 'pub:1', 'root:lobby', 'root:1'], { key: doneKey });
+  const d = await redis.command(['HMGET', doneKey, 'pub:lobby', 'pub:1', 'root:lobby', 'root:1'], { key: doneKey, deadlineMs: 5000 });
   pub = { lobby: d[0] === null ? null : Number(String(d[0])), batch: d[1] === null ? null : Number(String(d[1])) };
   root = { lobby: d[2] === null ? null : String(d[2]), batch: d[3] === null ? null : String(d[3]) };
-  const s = await redis.command(['GET', seqKey], { key: seqKey });
+  const s = await redis.command(['GET', seqKey], { key: seqKey, deadlineMs: 5000 });
   seq = s === null ? null : Number(String(s));
 } finally { await redis.close(); }
 const dir = admission.PEAKET_BATCH_RESULT_DIR;
@@ -3891,7 +3892,7 @@ const env = Object.fromEntries(readFileSync(process.env.PEAKET_BUNDLE_ENV_DIR + 
 const redis = await createHotRedis({ url: env.PEAKET_QUEUE_REDIS_URL, startupTimeoutMs: 30000 });
 const key = ${key};
 try {
-  const d = await redis.command(['HMGET', key, 'pub:lobby', 'pub:1'], { key });
+  const d = await redis.command(['HMGET', key, 'pub:lobby', 'pub:1'], { key, deadlineMs: 5000 });
   console.log('@@RESULT ' + JSON.stringify({ lobby: d[0] === null ? null : Number(String(d[0])), batch: d[1] === null ? null : Number(String(d[1])) }));
 } finally { await redis.close(); }`;
   return inBundlePod(script, 60_000);
