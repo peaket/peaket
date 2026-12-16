@@ -28,13 +28,15 @@
 
 ## 리뷰
 
-(리뷰 담당이 채운다.)
+- **일시**: 2026-12-16 13:57 KST, 세션 `local-checks-20261216-review`, 모델 `deepseek-v4.1-flash`.
+- **판정**: 통과. 기준 트리 `5ffcb33dc`에서 `R-T15 미리보기`가 6개 중 1개 실패하고(CheckoutForm에 `'use client'` 없음), `test_close_runner`가 `rt` 표·뷰를 세우지 않아 `qualityFailed`에 네 코드가 모두 올라 1개 실패함을 확인했다. 고친 시험은 두 결함을 각각 재현한다.
+- **확인한 것**: (1) `CheckoutForm.tsx`는 이미 `CheckoutLive`(클라이언트)가 정적으로 부르고 `CheckoutPreview`(서버)가 마운트하는 본문이라 `'use client'`를 더해도 운영 화면의 첫 JS 구성은 그대로이고, 서버 미리보기에서 JSX 조각을 넘기는 모양은 React 서버→클라이언트 경계에 맞다. (2) `test_close_runner`가 `data/clickhouse/rt/0001_rt_tables.sql`·`0002_rt_views.sql`을 `statements()`로 적용해 실제 `rt.v_cumulative`를 거치고, `sale()`의 SEAT SOLD·PAYMENT APPROVED와 6월 14일 SEAT RETURNED만 비춰 거래·홀드 퍼널 값은 골드와 같이 0으로 둔다. 단언 값(판매 좌석 3·판매 금액 400,000·L R3 0원 차이·M 1원 차이)은 바꾸지 않았고, F-04-5가 R3 요약에 붙인 `; 실시간 표와 골드가 같다`만 detail 단언에 맞췄다. (3) 시험 파일 밖의 변경은 없다.
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | local-checks-20261216-plan | deepseek-v4.1-flash | 2026-12-16T13:44+09:00 | 2026-12-16T13:46+09:00 |
-| test | local-checks-20261216-test | deepseek-v4.1-flash | 2026-12-16T13:46+09:00 | 2026-12-16T13:50+09:00 |
-| review | local-checks-20261216-review | deepseek-v4.1-flash | 2026-12-16T13:50+09:00 | 2026-12-16T13:52+09:00 |
-| impl | local-checks-20261216-impl | deepseek-v4.1-flash | 2026-12-16T13:52+09:00 | 2026-12-16T13:55+09:00 |
+| test | local-checks-20261216-test | deepseek-v4.1-flash | 2026-12-16T13:46+09:00 | 2026-12-16T13:55+09:00 |
+| review | local-checks-20261216-review | deepseek-v4.1-flash | 2026-12-16T13:55+09:00 | 2026-12-16T13:58+09:00 |
+| impl | local-checks-20261216-impl | deepseek-v4.1-flash | 2026-12-16T13:58+09:00 | 2026-12-16T14:00+09:00 |
