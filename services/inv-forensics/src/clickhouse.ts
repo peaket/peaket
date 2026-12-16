@@ -92,6 +92,7 @@ export async function loadSnapshotTables(
   return out;
 }
 
+/** 판 읽기 경계를 검사한다. 고정 시각은 유한해야 하고, 범위 시작은 그보다 앞서야 한다 */
 function assertReadRange(o: { frozenAtMs: number; rangeFromMs: number | null }): void {
   if (!Number.isFinite(o.frozenAtMs)) throw new Error('후보 읽기: frozenAtMs가 유한한 밀리초가 아니다');
   if (o.rangeFromMs !== null) {

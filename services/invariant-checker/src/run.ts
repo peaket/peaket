@@ -29,12 +29,17 @@ export interface CheckRun {
 }
 
 const sqlFile = (name: string) => readFileSync(new URL(`../sql/${name}`, import.meta.url), 'utf8');
+/** 한 INSERT에 담는 행 수. 파라미터 하나에 들어가는 JSON 크기를 묶는다 */
 const CHUNK = 2_000;
 // 원본 값은 글자 그대로 받아 임시 표의 형으로 바꾼다(날짜를 JS Date로 바꾸며 시간대가 끼어들지 않게). json·jsonb만 풀어 둔다
 const JSON_OIDS = new Set([114, 3802]);
 const RAW_TYPES = { getTypeParser: (oid: number) => (JSON_OIDS.has(oid) ? (v: string) => JSON.parse(v) as unknown : (v: string) => v) };
 const ident = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
+/**
+ * 행 묶음을 검사 연결의 임시 표에 넣는다. CHUNK개씩 JSON으로 보내 json_populate_recordset이 표 형으로 풀게 한다
+ * (값을 SQL 문장에 직접 잇지 않아 형 변환·이스케이프를 PostgreSQL에 맡긴다).
+ */
 async function insertRows(check: pg.ClientBase, table: string, columns: readonly string[], rows: readonly object[]) {
   const cols = columns.map(ident).join(', ');
   for (let i = 0; i < rows.length; i += CHUNK) {
@@ -44,6 +49,10 @@ async function insertRows(check: pg.ClientBase, table: string, columns: readonly
   }
 }
 
+/**
+ * INVARIANTS의 불변식을 모두 돌려 결과 목록을 낸다. 원본·표·시험 기록이 없으면 그 불변식만 SKIPPED로 두고 나머지는 계속 센다.
+ * 원본마다 REPEATABLE READ READ ONLY 트랜잭션 하나로 읽어 읽는 중 값이 바뀌지 않게 한다(검사 DB에는 임시 표만 만든다).
+ */
 export async function runInvariantChecks(o: CheckOptions): Promise<CheckRun> {
   const asOf = (o.clock ?? { now: () => Date.now() }).now();
   const { check } = o;

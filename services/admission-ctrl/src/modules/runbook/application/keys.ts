@@ -12,6 +12,10 @@ export interface CommanderKeyLike {
   readonly kmsKeyArn?: string;
 }
 
+/**
+ * rb35의 공개키 목록을 플랫폼 런북 검증에 맞는 꼴로 바꾼다.
+ * 공개키가 없는 항목은 건너뛰고, role이 commander가 아니면 operator로 낮춘다.
+ */
 export function operatorKeysOf(keys: ReadonlyMap<string, CommanderKeyLike> | null | undefined): Map<string, RunbookOperatorKey> | null {
   if (!keys) return null;
   const out = new Map<string, RunbookOperatorKey>();
@@ -24,6 +28,7 @@ export function operatorKeysOf(keys: ReadonlyMap<string, CommanderKeyLike> | nul
   return out;
 }
 
+/** --signer가 id·operatorId·목록 열쇠 가운데 무엇이든 그 서명자를 찾는다 */
 export function keyForSigner(keys: ReadonlyMap<string, CommanderKeyLike> | null | undefined, signer: string): { mapKey: string; key: CommanderKeyLike; operatorId: string } | null {
   if (!keys) return null;
   for (const [mapKey, key] of keys) {

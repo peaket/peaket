@@ -76,6 +76,7 @@ const AssetParams = z.object({ file: z.string().max(64) }).strict();
 
 @Controller('v0/seatmap')
 export class SeatPageController {
+  /** 회차와 상관없이 같은 HTML을 준다. 회차 ID는 화면 스크립트가 주소에서 읽는다 */
   @Get(':eventId')
   @Roles(['public'])
   @Header('content-type', 'text/html; charset=utf-8')
@@ -87,6 +88,10 @@ export class SeatPageController {
     return PAGE_HTML;
   }
 
+  /**
+   * 시작할 때 읽어 둔 정한 이름의 파일만 준다. 목록에 없으면 404라 `..` 같은 상위 경로가 파일 시스템까지 닿지 않는다.
+   * content-type은 파일마다 미리 정한 값으로만 쓴다(브라우저가 형을 추측하지 않게).
+   */
   @Get('assets/:file')
   @Roles(['public'])
   @Header('x-content-type-options', 'nosniff')

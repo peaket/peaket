@@ -12,6 +12,7 @@ export interface BookingAdmin {
   setPrices(eventId: string, prices: Record<string, number>): Promise<void>;
 }
 
+/** 준비·시험용 가격 넣기 묶음. 등급·가격을 모두 검사한 뒤 한 트랜잭션으로 쓴다 */
 export function createBookingAdmin(database: Database): BookingAdmin {
   const store = new DrizzleOrderStore(database);
   return {

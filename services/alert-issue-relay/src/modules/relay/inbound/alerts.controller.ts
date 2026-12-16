@@ -22,6 +22,7 @@ const Alert = z.object({
 const Webhook = z.object({ version: z.literal('4'), alerts: z.array(Alert).min(1).max(MAX_ALERTS) });
 const Accepted = z.object({ accepted: z.number().int() }).strict();
 
+// 경로 역할은 public이지만 아래 가드가 웹훅 공유 토큰을 확인한다(토큰이 없으면 처리기까지 오지 않는다)
 @Controller('v1/alerts')
 @Roles(['public'])
 @UseGuards(WebhookTokenGuard)

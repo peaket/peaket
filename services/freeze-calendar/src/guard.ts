@@ -30,6 +30,7 @@ export const HOTPATH_WORKLOADS = new Set([
 /** 중단할 수 있는 상태(진행 중). 이미 끝난 롤아웃은 건드리지 않는다 */
 const ABORTABLE = new Set<RolloutPhase>(['Progressing', 'Paused']);
 
+/** 자동 중단 구간(`abortAt ≤ now < endsAt`). 창 시작이 아니라 자동 중단 시각부터다 */
 const inAbortWindow = (w: FreezeWindow, nowMs: number): boolean => Date.parse(w.abortAt) <= nowMs && nowMs < Date.parse(w.endsAt);
 
 /** 로그에 싣는 창 정보(개인정보 없음: 공연 ID·범위·자동 중단·끝 시각만) */
@@ -77,6 +78,10 @@ export interface GuardDeps {
   readonly log?: (line: Record<string, unknown>) => void;
 }
 
+/**
+ * 가드 한 번의 결과. no-window는 중단 구간 밖, idle은 구간 안이지만 중단할 롤아웃이 없음,
+ * failed는 달력·목록·중단 가운데 하나가 실패함이다(aborted에는 성공한 이름만 남는다).
+ */
 export interface GuardRun {
   readonly result: 'no-window' | 'aborted' | 'idle' | 'failed';
   readonly aborted: readonly string[];

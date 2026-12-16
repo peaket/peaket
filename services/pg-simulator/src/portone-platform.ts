@@ -179,6 +179,10 @@ export class PortonePlatformSim {
   }
 
   // ---- 플랫폼 경로 ----
+  /**
+   * 플랫폼 경로 하나를 처리한다. 경로 틀에 맞는 장애를 먼저 적용하고(응답 없음·503·칸 이름 바꿈),
+   * 그 뒤 경로별 본문 검사·상태 변경을 한다. 모르는 경로는 404다.
+   */
   handle(method: string, pathname: string, query: Readonly<Record<string, string | undefined>>, body: unknown): PlatformResponse {
     const route = ROUTES.find((r) => r.method === method && r.re.test(pathname));
     if (!route) return { status: 404, body: { type: 'NOT_FOUND', message: '없는 경로입니다' } };

@@ -18,6 +18,10 @@ export class CliError extends Error {
 
 const ENV: Record<SourceName, string> = { purchase: 'INVARIANT_PURCHASE_DB_URL', payment: 'INVARIANT_PAYMENT_DB_URL', ticket: 'INVARIANT_TICKET_DB_URL' };
 
+/**
+ * 플래그(`--out`·`--records`·`--enqueue-within-sec`·`--issue-deadline-min`)와 환경 값을 읽어 설정을 만든다.
+ * DB 주소는 환경 값으로만 받고, 모르는 인자·빠진 값·양의 정수가 아닌 시간 값은 CliError로 거절한다.
+ */
 export function parseCliArgs(argv: readonly string[], env: Readonly<Record<string, string | undefined>>): CliConfig {
   const flags = new Map<string, string>();
   for (let i = 0; i < argv.length; i++) {

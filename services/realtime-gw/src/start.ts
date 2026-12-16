@@ -28,11 +28,16 @@ export interface StartOptions {
   clock?: Clock;
 }
 
+/** 띄운 서비스의 앱·관리 포트와 내리기 함수 */
 export interface StartedService {
   ports: { app: number; management: number };
   close(): Promise<void>;
 }
 
+/**
+ * 서비스를 조립해 띄운다. 돌려주는 close()는 내리기 전체를 10초 마감 안에 끝내거나 거절한다.
+ * 시작에 실패하면 만든 것들을 이 함수 안에서 닫고 오류를 그대로 던진다.
+ */
 export async function start(o: StartOptions): Promise<StartedService> {
   const { env } = o;
   const config = loadRealtimeGwConfig(env);
@@ -165,6 +170,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
 
     const startedSubscriber = subscriber;
     let closing: Promise<void> | undefined;
+    /** 연결 → 서버 → 제어 동기화 → 구독기 순서로 닫는다(연결을 닫을 때 구독 해제를 보내므로 구독기가 마지막이다) */
     const shutdown = async (): Promise<void> => {
       started.readiness.register('shutting-down');
       if (refreshTimer) clearInterval(refreshTimer);

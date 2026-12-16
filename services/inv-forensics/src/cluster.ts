@@ -7,6 +7,7 @@
 //   그 밖에는 계정 둘 이상이고 구매 수 > 1인 한도일 때다.
 import { canonicalize, sha256Hex } from './canonical.js';
 
+/** 근거 신호. 번호는 정본 §6.7.3의 규칙과 같다(LINK_GRAPH=R1, SYNC_STEPS=R2, VELOCITY=R3, TIMING_BASELINE=R4, BYPASS_TRACE=R5, POST_MATCH=R6) */
 export type FraudSignalName = 'LINK_GRAPH' | 'SYNC_STEPS' | 'VELOCITY' | 'TIMING_BASELINE' | 'BYPASS_TRACE' | 'POST_MATCH';
 export type ScoreBand = 'HIGH' | 'MEDIUM' | 'LOW';
 
@@ -24,17 +25,28 @@ export const SIGNAL_ORDER: readonly FraudSignalName[] = [
 export const RULE_SCORES = { LINK_GRAPH: 3, SYNC_STEPS: 2, VELOCITY: 2, TIMING_BASELINE: 1, BYPASS_TRACE: 4, POST_MATCH: 4 } as const;
 export const VELOCITY_REUSE_SCORE = 3;
 export const PURCHASE_SCORE = { ABOVE_LIMIT: 3, TRIPLE_LIMIT: 5 } as const;
+/** 점수 범주 경계: 이 점수 이상이면 HIGH·MEDIUM, 모자라면 LOW */
 export const SCORE_BANDS = { HIGH: 8, MEDIUM: 5 } as const;
 
+/** R2: 같은 단계를 이 시간 안에 밟은 계정들을 동시 행동으로 본다 */
 export const SYNC_WINDOW_MS = 200;
+/** R2: 동시 행동이 이만큼의 단계에서 나와야 신호다 */
 export const SYNC_MIN_STEPS = 3;
+/** R3: 같은 IP·기기의 속도를 재는 창 */
 export const VELOCITY_WINDOW_MS = 10 * 60_000;
+/** R3: 창 안 계정이 이만큼이면 속도 신호다 */
 export const VELOCITY_MIN_ACCOUNTS = 5;
+/** R1 약한 연결: 같은 IP를 이 시간 안에 쓴 계정들을 잇는다 */
 export const IP_WINDOW_MS = 10 * 60_000;
+/** R1 약한 연결: 한 값에 이보다 많은 계정이면 통신사 NAT 같은 공용 값일 수 있어 잇지 않는다 */
 export const WEAK_GROUP_MAX_ACCOUNTS = 20;
+/** R1 강한 연결: 결제 수단 하나를 이만큼의 계정이 쓰면 강한 연결이다(2계정은 약한 연결) */
 export const PAYMENT_STRONG_MIN_ACCOUNTS = 3;
+/** R4: 판매 시작부터 단계까지 걸린 시간의 하위 0.1%를 빠른 기준선으로 본다 */
 export const TIMING_PERCENTILE = 0.001;
+/** R4: 표본이 이보다 적은 단계는 기준선을 만들지 않는다 */
 export const TIMING_MIN_SAMPLES = 100;
+/** R4: 빠른 단계가 이만큼이어야 신호다 */
 export const TIMING_MIN_STEPS = 2;
 
 export interface ClusterLink {
@@ -265,6 +277,7 @@ export function resolveClusterRefs(o: { links: readonly ClusterLink[]; steps: re
   return { links, steps, paymentLinks };
 }
 
+/** 계정을 잇는 합집합 찾기. 뿌리는 항상 작은 계정 ID라 입력 순서가 달라도 같은 묶음이 나온다 */
 function unionFind(accounts: Iterable<string>) {
   const parent = new Map<string, string>();
   for (const a of accounts) parent.set(a, a);
@@ -287,10 +300,15 @@ function unionFind(accounts: Iterable<string>) {
   return { find, union };
 }
 
+/** 두 계정을 순서 없이 가리키는 키(작은 ID가 앞). 같은 약한 연결을 한 번만 세려고 쓴다 */
 function weakPairKey(a: string, b: string): string {
   return a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
 }
 
+/**
+ * R1~R6 신호로 계정 묶음을 만들고 점수 범주·후보 여부·결과 지문을 낸다.
+ * 입력 배열의 순서를 바꿔도 같은 답이 나오게 계정·신호를 정렬한다.
+ */
 export function computeClusters(input: ClusterInput): ClusterResult {
   if (!input.eventId) throw new Error('후보: 회차 ID가 필요하다');
   assertInt('후보 판(snapshotVersion)', input.snapshotVersion, 1);
@@ -313,6 +331,7 @@ export function computeClusters(input: ClusterInput): ClusterResult {
   }
 
   const purchases = purchasesOfSteps(input.steps);
+  // 묶음 대상은 홀드·주문을 시도했거나 구매가 남은 계정이다(신호만 있고 대상이 아닌 계정은 묶지 않는다)
   const targets = new Set<string>();
   for (const s of input.steps) {
     if (s.accountId && (s.step === 'HOLD_TRY' || s.step === 'ORDER')) targets.add(s.accountId);
@@ -606,12 +625,15 @@ export function computeClusters(input: ClusterInput): ClusterResult {
     const signals = sortSignals([...memberSignals.values()].flatMap((s) => [...s]));
     const purchaseCount = accounts.reduce((sum, a) => sum + (purchases.get(a) ?? 0), 0);
     const reuse = accounts.some((a) => admissionReuse.has(a));
+    // R5(우회)는 계정 하나로도 후보, 그 밖에는 계정 둘 이상이고 한도 초과·R6·입장 링크 재사용 가운데 하나여야 후보다
     const candidate =
       signals.includes('BYPASS_TRACE') ||
       (accounts.length >= 2 &&
         (purchaseCount > input.limitPerPerson || signals.includes('POST_MATCH') || reuse));
+    // 계정 하나짜리 묶음은 근거 신호가 있을 때만 낸다(아무 근거 없는 계정 하나를 보고하지 않는다)
     if (accounts.length < 2 && signals.length === 0) continue;
 
+    // 강한 연결은 3점, 약한 연결만 있으면 1점. 그 위에 신호별 점수와 구매 수 점수를 더한다
     let score = componentStrong ? RULE_SCORES.LINK_GRAPH : componentWeak ? 1 : 0;
     if (signals.includes('SYNC_STEPS')) score += RULE_SCORES.SYNC_STEPS;
     if (signals.includes('VELOCITY')) score += reuse ? VELOCITY_REUSE_SCORE : RULE_SCORES.VELOCITY;

@@ -7,7 +7,8 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 
 /**
- * 마이그레이션을 적용한다(시험도 이 함수를 쓴다)
+ * 마이그레이션을 적용한다(시험도 이 함수를 쓴다).
+ * 연결을 하나 열어 migrations/의 SQL을 차례대로 적용하고, 끝나면(실패해도) 연결을 닫는다.
  * @param {string} databaseUrl
  */
 export async function migrateV0(databaseUrl) {

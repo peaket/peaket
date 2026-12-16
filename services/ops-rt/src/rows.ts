@@ -50,11 +50,13 @@ export const recordShortName = (fullName: string): string => fullName.slice(full
 export function rowsOf(rec: BatchRecord<DecodedEvent>, probeEvents: ReadonlySet<string>): RtRowOut[] {
   const { record, key, value: v } = rec.value;
   const eventId = str(v.eventId);
+  // 심장 박동(PipelinePulse)에는 회차 ID가 없다. 그래서 회차 ID 검사와 점검 회차 거르기에서 뺀다.
   if (record !== 'PipelinePulse') {
     if (!eventId || probeEvents.has(eventId.toLowerCase())) return [];
   }
   const occurredAt = isoOf(v.occurredAt);
   const eventKey = str(v.eventKey);
+  // 네 거래 사건은 모두 rt.sale_event로 간다. 공통 칸을 채우고 사건 종류별 칸만 extra로 덧붙인다.
   const sale = (source: 'SEAT' | 'ORDER' | 'PAYMENT' | 'TICKET', extra: Partial<RtRow>): RtRowOut[] => {
     if (!occurredAt || !eventKey) return [];
     return [
@@ -103,6 +105,7 @@ export function rowsOf(rec: BatchRecord<DecodedEvent>, probeEvents: ReadonlySet<
       if (!occurredAt || !eventKey) return [];
       return [{ table: 'rt.hold_attempt', row: { event_id: eventId, event_key: eventKey, result: str(v.result), tier_id: str(v.tierId), first_held_in_session: bool(v.firstHeldInSession), occurred_at: occurredAt } }];
     case 'TrustVerdict':
+      // shadow는 그림자 판(실제 차단에 쓰지 않는 시험 판정)이 내는 값이라 원시 표에 싣지 않는다.
       if (v.shadow === true || !occurredAt || !eventKey) return [];
       return [{ table: 'rt.verdict', row: { event_id: eventId, event_key: eventKey, category: str(v.category), occurred_at: occurredAt } }];
     case 'PipelinePulse': {

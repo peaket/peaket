@@ -1,6 +1,10 @@
 import cf from 'cloudfront';
 import crypto from 'crypto';
-// 대기열 API 배포의 진입 경로(POST /v1/queues/{eventId}/entries) 시청자 요청 함수(CloudFront Functions 런타임 2.0, ADR-0219·ADR-0223).
+// 대기열 API 배포의 진입 경로(POST /v1/queues/{eventId}/entries) 앞에 서는 시청자 요청 함수(CloudFront Functions 런타임 2.0, ADR-0219·ADR-0223).
+// 하는 일: 매진 표시가 있으면 410을 엣지에서 바로 낸다. 진입 Degraded일 때만 도착 시각 쿠키를 검사해, 없거나 낡았으면 새로 서명한 쿠키를 실어 503을 낸다.
+// 입력: CloudFront event(요청·쿠키·머리·requestId). 출력: 원본으로 넘길 request 또는 problem() 응답(매진 410, 새 쿠키를 실은 503).
+// 바깥이 보낸 표시 머리(x-peaket-arrival)는 어떤 요청이든 먼저 지우고, 서명할 수 없을 때만 unsigned로 다시 단다.
+// 시험은 test/edge-entry-function.test.ts가 같은 규칙을 본다. 정본은 docs/features/queue-admission.md §4 HOT-020 절과 ADR-0219·ADR-0223이다.
 // 저장소는 읽기만 한다. 키: sale:{회차 ID}, mode:entry, arr:cur, arr:key:{kid}
 // import·Buffer·createHmac 꼴은 AWS의 런타임 2.0 예제와 같다. 실제 CloudFront에서는 돌려 보지 못했다(Q-T56, BUILD_ORDER HOT-012)
 const kvs = cf.kvs();

@@ -2,6 +2,7 @@
 // 봉인 값(sealed:{구간})은 응답에 옮기지 않고(칸을 이름으로 골라 옮긴다), 시드는 공개 시각이 지났을 때만 낸다.
 import { ALGORITHM, DRAND_CHAIN, drandRoundTimeMs, isEmergencyStopReason, SEED_REVEAL_AFTER_MS, type ShuffleGroup } from '@peaket/shuffle';
 
+/** 결과 파일 수: 파일 이름 앞 3자리(16진)로 고르므로 16³ = 4,096개 [가정](domain/queue.ts의 RESULT_PREFIX_LEN과 짝) */
 export const RESULT_FILE_COUNT = 16 ** 3;
 
 /** 공시 기록의 칸 원문(q:{event:E}:shuffle, batch_done). 없는 칸은 빠진다 */

@@ -1,6 +1,7 @@
 // 팬 조회 대기 참여 이력의 메모리 구현(시험·local).
 import { pageOf, sortKeyOf, type FanQueueHistory, type FanQueueHistoryEntry, type FanQueueStatus } from '../domain/fan-queue-history.js';
 
+/** 시험·local용 저장소. 계정·회차마다 마지막 참여 하나만 둔다: 진행 중에 다시 record해도 처음 시각을 지키고, 끝난 뒤의 record는 새 참여로 덮어쓴다 */
 export class MemoryFanQueueHistory implements FanQueueHistory {
   readonly #byAccount = new Map<string, Map<string, FanQueueHistoryEntry>>();
 

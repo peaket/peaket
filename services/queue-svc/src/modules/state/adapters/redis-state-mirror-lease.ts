@@ -4,6 +4,7 @@ import type { HotRedis } from '@peaket/platform';
 import { guard, keys, QUEUE_REDIS } from '../../entry/index.js';
 import type { StateMirrorLease } from '../domain/ports.js';
 
+/** 임차 수명 900ms [가정]: 초 경계(1,000ms)보다 짧아, 경계마다 SET NX로 먼저 잡은 파드 하나만 사본을 쓰고 다음 경계에는 잠금이 풀린다 */
 const LEASE_TTL_MS = 900;
 
 @Injectable()

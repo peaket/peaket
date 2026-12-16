@@ -17,6 +17,7 @@ export interface ClickHouse {
   insertJsonEachRow(table: string, body: string, settings?: Record<string, string | number>): Promise<number>;
 }
 
+/** ClickHouse가 낸 HTTP 상태와 DB 오류 번호(응답의 `Code: N`)를 함께 담는다 */
 export class ClickHouseError extends Error {
   constructor(
     readonly status: number,
@@ -27,8 +28,10 @@ export class ClickHouseError extends Error {
   }
 }
 
+// 표 이름은 INSERT 문에 그대로 들어가므로 스키마.표 꼴만 허용한다
 const TABLE = /^[a-z_]+\.[a-z_0-9]+$/;
 
+/** ClickHouse HTTP 클라이언트를 만든다. 질의 값은 매개변수로 넘기고, 표 이름만 형식 검사를 거쳐 SQL 글에 넣는다 */
 export function clickHouseHttp(cfg: ClickHouseConfig, fetchImpl?: typeof fetch): ClickHouse {
   const client = createExternalHttpClient({ provider: 'clickhouse', baseUrl: cfg.url.replace(/\/$/, ''), timeoutCapMs: cfg.timeoutMs ?? 30_000, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
   const headers = { 'x-clickhouse-user': cfg.user, 'x-clickhouse-key': cfg.password, 'content-type': 'text/plain; charset=utf-8' };

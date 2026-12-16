@@ -78,7 +78,7 @@ export class PromTrustSignals implements TrustSignals {
 }
 
 /**
- * 정규 로그 줄 trust_score(§15). Kafka 판정 기록은 json-telemetry-recorder.ts가 함께 낸다.
+ * 정규 로그 줄 trust_score(§15). Kafka 판정 기록은 avro-telemetry-recorder.ts의 AvroTelemetryRecorder가 함께 낸다(ADR-0357).
  * 로그에는 사람·기기 식별값과 확정 신호 종류를 싣지 않는다. 사유 범주는 이 줄에서만 본다(§16)
  */
 export class LogVerdictRecorder implements VerdictRecorder {

@@ -44,6 +44,7 @@ export function latencySampler(spec: LatencySpec, random: () => number): () => n
   }
 }
 
+/** 제어 API·환경 값으로 받은 지연 설정을 검사해 지연 규격으로 만든다. 값이 틀리면 RangeError다 */
 export function parseLatencySpec(v: unknown): LatencySpec {
   const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
   let spec: LatencySpec;

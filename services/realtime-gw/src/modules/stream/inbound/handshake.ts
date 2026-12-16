@@ -97,6 +97,7 @@ function upgradeHeadersOk(req: IncomingMessage): boolean {
   return req.headers['sec-websocket-version'] === '13';
 }
 
+/** HTTP 업그레이드를 받아 핸드셰이크를 검사하고, 통과한 소켓을 허브에 넘긴다 */
 export class StreamGateway {
   readonly #wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD, clientTracking: false, perMessageDeflate: false, autoPong: false, handleProtocols: () => SEATS_PROTOCOL });
   /** 맺은 소켓 모두(회차 다름으로 곧 닫는 것도) */
@@ -177,6 +178,7 @@ export class StreamGateway {
     this.#wss.handleUpgrade(req, socket, head, (ws) => this.#connected(ws, eventId, claims));
   }
 
+  /** 업그레이드된 소켓 하나를 연결로 감싼다. 닫힘 셈·유예 타이머·onClosed 갈고리를 여기서 잇는다 */
   #connected(ws: WebSocket, eventId: string, claims: AdmissionClaims): void {
     if (this.#stopping) {
       ws.close(CLOSE.SERVER_RESTART, CLOSE_REASON.serverRestart);
@@ -241,6 +243,7 @@ export class StreamGateway {
   }
 }
 
+/** ws가 준 RawData(Buffer·Buffer[]·ArrayBuffer)를 한 Uint8Array로 만든다 */
 function toBytes(data: RawData): Uint8Array {
   if (Array.isArray(data)) return Buffer.concat(data);
   if (data instanceof ArrayBuffer) return new Uint8Array(data);

@@ -2,11 +2,14 @@
 // 리더가 회차마다 주기 끝에 남긴 마지막 값을 메모리에 둔다. 읽기 전용이고, 리더가 아니면 답하지 않는다.
 import type { PreviewUnavailable } from '../domain/preview-types.js';
 
+/** 사전 모의 응답 counts가 돌려줄 수 있는 key. 목록 밖 이름은 unknown-key로 답한다 */
 export const ADMISSION_PREVIEW_KEYS = ['currentTarget', 'slotsUsed', 'soonAdmitted', 'inFlight', 'admitRatio', 'avgDwellSeconds', 'servingRateCap', 'servingRate'] as const;
+/** 한 요청이 물을 수 있는 key 수 상한(제어 서버도 같은 수를 넘으면 INVALID_ARGUMENT로 거절한다) */
 export const PREVIEW_MAX_KEYS = 16;
 /** servingRate를 재는 창(정본 '최근 10초', ADR-0365 결정 11) */
 export const SERVING_RATE_WINDOW_MS = 10_000;
 
+/** serving 표본 한 점. atMs는 파드의 벽시계(epoch ms)이고 serving은 그때의 입장 번호다 */
 export interface ServingSample {
   readonly atMs: number;
   readonly serving: number;
@@ -32,6 +35,7 @@ interface Cycle {
 export class LeaderCycleSnapshots {
   readonly #latest = new Map<string, Cycle>();
 
+  /** 그 주기의 값을 덮어쓴다(회차마다 마지막 주기만 남긴다) */
   record(eventId: string, atMs: number, values: Readonly<Record<string, number>>): void {
     this.#latest.set(eventId, { atMs, values: { ...values } });
   }

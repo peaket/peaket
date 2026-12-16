@@ -172,7 +172,6 @@ export interface ArrivalCloseResult {
   returned: number;
 }
 
-/** Lease 리더(플랫폼 LeaseElector). 리더가 아니면 세대가 없다 */
 /** 자동 제어의 판단 입력(ADR-0226 결정 4). 한 번 읽은 결과에서 회차별 입력을 꺼낸다 */
 export const CONTROL_INPUTS = Symbol('admission.ControlInputsReader');
 export interface ControlInputsReader {
@@ -187,8 +186,10 @@ export interface ControlSnapshot {
   readonly pgLimitRatios?: ReadonlyMap<string, number> | 'failed';
 }
 
+/** Lease 리더(플랫폼 LeaseElector). 리더가 아니면 세대가 없다 */
 export const ELECTOR = Symbol('admission.Elector');
 export interface Elector {
+  /** 지금 이 파드가 받은 리더 세대. 리더가 아니거나 Lease를 잃는 중이면 undefined다 */
   generation(): number | undefined;
 }
 

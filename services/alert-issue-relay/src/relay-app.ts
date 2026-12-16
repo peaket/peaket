@@ -62,6 +62,7 @@ export async function buildAlertIssueRelay(o: BuildAlertIssueRelayOptions): Prom
   const registers = [service.metrics.registry];
   decisions = new Counter({ name: 'alert_relay_alerts_total', help: '받은 경보의 중계 결과 수(created·duplicate·closed·ignored)', labelNames: ['decision'], registers });
   rejects = new Counter({ name: 'alert_relay_rejected_total', help: '거절한 웹훅 수(까닭별, missing·mismatch)', labelNames: ['reason'], registers });
+  // 0으로 한 번 올려 두어 지표에 결정·거절 라벨이 처음부터 보이게 한다
   for (const d of DECISIONS) decisions.inc({ decision: d }, 0);
   for (const r of WEBHOOK_REJECT_REASONS) rejects.inc({ reason: r }, 0);
   log = service.logger;

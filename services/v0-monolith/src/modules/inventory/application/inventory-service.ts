@@ -1,4 +1,6 @@
 // 좌석 v0 유스케이스(docs/features/seat-hold.md §14): 좌석 목록, 홀드, 해제, 연장, 만료.
+// 받는 층(HTTP)과 저장소 사이에서 입장 확인·입력 검사·오류 이름 붙이기만 한다. 좌석을 실제로 잠그는 판정은 저장소가 한다.
+// 정본은 docs/features/seat-hold.md §14이고, 통합 시험은 test-int/seat.int.test.ts에 있다.
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock, ProblemError, serverBusy } from '@peaket/platform';
 import { EXPIRE_BATCH, kstIso, type HoldRecord, type HoldView, type SeatView } from '../domain/inventory.js';
@@ -34,6 +36,7 @@ export class InventoryService {
     if (!(await this.admission.isAdmitted(eventId, pid))) throw notAdmitted();
   }
 
+  /** 그 회차 좌석 목록. 입장하지 않았으면 403, 열지 않은 회차면 404다 */
   async seats(eventId: string, who: Requester): Promise<{ eventId: string; seats: SeatView[] }> {
     await this.requireAdmitted(eventId, who.pid);
     const seats = await this.store.seats(eventId);
@@ -41,6 +44,7 @@ export class InventoryService {
     return { eventId, seats };
   }
 
+  /** 요청한 좌석을 한 번에 잡는다. 중복 좌석은 DB에 가기 전에 422로 거른다 */
   async hold(eventId: string, who: Requester, seatIds: string[]): Promise<HoldView> {
     await this.requireAdmitted(eventId, who.pid);
     if (new Set(seatIds).size !== seatIds.length) throw invalidSeat();
@@ -61,6 +65,7 @@ export class InventoryService {
     }
   }
 
+  /** 자기 홀드를 놓는다. 이미 끝난 자기 홀드는 성공(204)과 같이 본다 */
   async release(holdId: string, who: Requester): Promise<void> {
     const r = await this.store.release(holdId, who.accountId, this.clock.now());
     switch (r.kind) {
@@ -74,6 +79,7 @@ export class InventoryService {
     }
   }
 
+  /** 홀드를 한 번 연장한다. 두 번째 연장은 409(업무상 정상 분기)다 */
   async extend(holdId: string, who: Requester): Promise<HoldView> {
     const r = await this.store.extend(holdId, who.accountId, this.clock.now());
     switch (r.kind) {

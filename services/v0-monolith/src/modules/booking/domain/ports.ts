@@ -19,8 +19,12 @@ export interface OrderStore {
   prices(eventId: string, grades: string[]): Promise<Map<string, number>>;
   /** 주문 행·주문 좌석 행·이력 첫 행(CREATED)을 트랜잭션 하나로 넣는다. 그 홀드의 주문이 이미 있으면 order-already-exists */
   create(o: NewOrder): Promise<'created' | 'order-already-exists'>;
-  /** 그 계정의 주문(남의 주문·없는 주문은 null) */
+  /** 그 계정의 주문(남의 주문·없는 주문은 null). 남의 주문과 없는 주문을 같은 404로 답하기 위한 경계다 */
   find(orderId: string, accountId: string): Promise<OrderRecord | null>;
+  /**
+   * 결제 확정 ①: 주문 행을 잠그고 소유·상태·금액을 한 트랜잭션에서 확인한 뒤 PAYING으로 바꾼다.
+   * 확인과 변경 사이에 다른 요청이 끼어들지 않게 잠금을 잡는다.
+   */
   startPayment(orderId: string, accountId: string, amount: number, nowMs: number): Promise<StartPaymentResult>;
   /** 상태가 from일 때만 to로 바꾸고 이력을 덧붙인다. 바꿨으면 true */
   transition(orderId: string, from: OrderStatus, to: OrderStatus, reason: string, nowMs: number): Promise<boolean>;

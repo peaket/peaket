@@ -38,6 +38,7 @@ export function migrationStatements(dir: string, topology: Topology): string[] {
     .flatMap((f) => statementsOf(readFileSync(join(dir, f), 'utf8')).map((s) => forTopology(s, topology)));
 }
 
+/** 폴더의 이전 문장을 차례로 실행하고 실행한 문장 수를 돌려준다 */
 export async function migrateRt(exec: (sql: string) => Promise<unknown>, dir: string, topology: Topology): Promise<number> {
   const stmts = migrationStatements(dir, topology);
   for (const s of stmts) await exec(s);

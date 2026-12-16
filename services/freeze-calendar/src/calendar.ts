@@ -103,6 +103,7 @@ export interface CalendarRender {
   readonly karpenter: { readonly allNodePools: true; readonly budgets: readonly KarpenterBudget[] };
 }
 
+/** 일정 파일 읽기 오류. code는 JSON 해석 실패(json)와 형식 위반(shape)을 가른다 */
 export class ScheduleError extends Error {
   override readonly name = 'ScheduleError';
   constructor(
@@ -173,6 +174,10 @@ export function cronOf(ms: number): string {
 
 const minutesOf = (ms: number) => `${Math.round(ms / 60_000)}m`;
 
+/**
+ * 회차 하나의 동결 창을 계산하고 ArgoCD deny 창·Karpenter 예산으로 바꾼다.
+ * 창은 오픈 시각의 앞(규모별 before)·뒤(after)로 만들고, 자동 중단 시각(abortAt)은 오픈 전에 따로 둔다.
+ */
 function windowOf(entry: OnsaleEntry): FreezeWindow {
   const cfg = WINDOW_MINUTES[entry.scale];
   const opensAtMs = Date.parse(entry.opensAt);
@@ -235,6 +240,10 @@ function blockedMs(windows: readonly FreezeWindow[], from: number, to: number): 
   return total;
 }
 
+/**
+ * 앞으로 7일 가운데 배포할 수 있는 시간(시간 단위, 창 합집합을 한 번씩만 뺀다).
+ * hotpath 배포는 `all` 창에도 막히므로 두 범위를 함께 센다(소형 창만 빼면 hotpath 값이 틀린다).
+ */
 function deployableHours(windows: readonly FreezeWindow[], nowMs: number, scopes: readonly Scope[]): number {
   const relevant = windows.filter((w) => scopes.includes(w.scope));
   const blocked = blockedMs(relevant, nowMs, nowMs + HORIZON_MS);
@@ -287,7 +296,7 @@ export interface CalendarDeps {
   readonly applier?: CalendarApplier;
   readonly budgetApplier?: NodePoolBudgetApplier;
   readonly now: () => number;
-  /** 시험·로컬에서 쓰는 루트(로그에만 쓴다) */
+  /** main.ts가 넘기는 저장소 루트. 지금은 runCalendarOnce가 읽지 않는다(경로는 calendarFile·renderDir로 받는다) */
   readonly root?: string;
   /** 산출물 경로를 바꾸는 배포 값(기본은 저장소 상대 경로). 절대 경로도 받는다 */
   readonly calendarFile?: string;
@@ -302,6 +311,7 @@ export type CalendarRun =
 /**
  * 달력 한 번 실행(10분 주기 CronJob이 부른다, devops §8.2).
  * 일정 파일을 못 읽거나 30분 넘게 낡았으면 산출물을 바꾸지 않고 정상 종료한다(이미 걸린 창 유지).
+ * 읽었는데 형식이 틀리면 넘기지 않고 던진다(설정 실수는 바로 드러나야 한다).
  */
 export async function runCalendarOnce(deps: CalendarDeps): Promise<CalendarRun> {
   const log = deps.log ?? (() => {});

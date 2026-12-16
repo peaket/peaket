@@ -520,6 +520,7 @@ if own then redis.call('DEL', KEYS[1]) return 1 end
 return 0
 `;
 
+// 번호를 아무도 갖지 못했을 때(기록 실패·pid 키 충돌) 빠진 번호 비트맵에 그 번호를 켜고 수명을 늦은 쪽으로만 늘린다. KEYS: 1 removed. ARGV: 1 번호, 2 비트맵 수명
 export const MARK_REMOVED_LUA = `${EXTEND}
 redis.call('SETBIT', KEYS[1], ARGV[1], 1)
 extend(KEYS[1], ARGV[2])
@@ -592,6 +593,7 @@ if v and v ~= 'PENDING:' .. ARGV[2] then return 'TAKEN' end
 redis.call('SET', KEYS[1], ARGV[1], 'PXAT', ARGV[3])
 return 'RECORDED'
 `;
+// 로비 참가 ④의 되돌리기: 값이 이 요청의 LOBBY 기록일 때만 지운다. KEYS: 1 q:dup. ARGV: 1 지울 값
 export const DROP_LOBBY_LUA = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('DEL', KEYS[1]) return 1 end
 return 0
@@ -607,7 +609,8 @@ redis.call('PEXPIREAT', KEYS[2], ARGV[4])
 return 1
 `;
 
-// 묶음→번호 승격. KEYS: 1 entryidx, 2 entrymeta. ARGV: 1 queueEntryId, 2 번호, 3 만료
+// 묶음→번호 승격(ADR-0398): entrymeta의 세 번째 칸(번호)만 새 번호로 바꾸고, 인덱스 점수와 두 키의 수명을 함께 옮긴다. 값이 깨졌으면 아무것도 하지 않는다
+// KEYS: 1 entryidx, 2 entrymeta. ARGV: 1 queueEntryId, 2 번호, 3 만료
 export const PROMOTE_LEDGER_LUA = `
 local m = redis.call('HGET', KEYS[2], ARGV[1])
 if m then
@@ -677,6 +680,8 @@ if redis.call('HEXISTS', KEYS[1], 'commit:' .. g) == 0 then
 end
 return redis.call('HMGET', KEYS[1], 'commit:' .. g, 'round:' .. g, 'sealed:' .. g, 'at:' .. g)
 `;
+// 고위험 진입: 빠진 번호 비트를 켜고 verify에 VERIFYING 값을 HSETNX로 쓴다(이미 있으면 그대로).
+// KEYS: 1 removed, 2 verify. ARGV: 1 번호, 2 대기표 해시, 3 verify 값, 4 비트맵 수명, 5 verify 수명
 export const MARK_VERIFYING_LUA = `${EXTEND}
 redis.call('SETBIT', KEYS[1], ARGV[1], 1)
 redis.call('HSETNX', KEYS[2], ARGV[2], ARGV[3])

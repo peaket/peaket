@@ -20,6 +20,7 @@ export const BLOCK_TTL_MS = 90 * DAY_MS;
 const FOLLOW_MAX = 3;
 
 const RESULTS = new Set<string>(['NONE', 'ADDED', 'REMOVED', 'DEVICE_NOT_FOUND']);
+/** Lua가 돌려준 결과 글을 계약의 값으로 바꾼다. 모르는 값은 NONE(바꾸지 않음)으로 본다 */
 const asResult = (v: unknown): BlockListChange => (RESULTS.has(String(v)) ? (String(v) as BlockListChange) : 'NONE');
 /** 부정 예매 짝의 차례: 같은 판이면 이의 인정(R)이 조치(A)보다 뒤다(늦게 온 조치가 같은 판의 이의 인정을 되돌리지 않게) */
 const RANK = { A: '0', R: '1' } as const;

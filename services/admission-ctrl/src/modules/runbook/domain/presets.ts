@@ -1,4 +1,5 @@
 // 런북 CLI 프리셋(계획 6.2). 명령 종류·범위·서비스별 바라는 상태를 한 곳에서 만든다.
+// 정본: docs/features/control-tower.md §3, docs/review/plans/F-02-7-local.md §3.
 import type { ControlPreset } from './ports.js';
 
 export class PresetError extends Error {
@@ -32,12 +33,19 @@ export interface PresetInput {
   readonly allowSimulator: boolean;
 }
 
+/** 프리셋이 만든 묶음의 뼈대: 명령 종류·범위·서비스별 바라는 상태 */
 export interface PresetBundle {
   readonly kind: string;
   readonly scope: string;
   readonly requests: Record<string, Record<string, unknown>>;
 }
 
+/**
+ * 프리셋 하나를 명령 종류·범위·서비스별 바라는 상태로 바꾼다.
+ * 범위는 회차 UUID나 PLATFORM이고, 프리셋마다 받는 범위와 파라미터가 다르다
+ * (입장 일시정지는 회차만, 자동 제어와 진입 정지 해제는 PLATFORM만).
+ * 틀린 범위·파라미터는 PresetError(사용법 오류, 끝 코드 2)로 던진다.
+ */
 export function buildPreset(preset: ControlPreset, i: PresetInput): PresetBundle {
   const event = i.eventId === undefined ? undefined : lowerUuid(i.eventId);
   const scope = i.platform ? 'PLATFORM' : event;

@@ -60,6 +60,7 @@ export class ClickHouseHttp {
   /** JSONEachRow로 싣는다(§4.4 서버 설정). token이 같으면 서버가 같은 묶음을 거른다 */
   async insert(table: RtTable, rows: readonly RtRow[], token: string): Promise<void> {
     const lines = rows.map((r) => JSON.stringify(r));
+    // 한 번에 싣는 조각이 8MB를 넘지 않게 줄(행 하나의 JSON) 단위로 나눈다. 줄 하나가 8MB를 넘으면 그 줄이 한 조각이 된다.
     const chunks: string[][] = [];
     let cur: string[] = [];
     let size = 0;

@@ -36,6 +36,10 @@ export class BronzeSink implements BatchSink<DecodedEvent> {
     private readonly o: { tokenPrefix?: string; signals?: BronzeSignals } = {},
   ) {}
 
+  /**
+   * 묶음 하나를 사건 표들 → 거절 기록 → 커버리지 위치 순으로 쓴다.
+   * 하나라도 실패하면 던져 실행기가 커밋하지 않게 한다(다음 실행이 같은 묶음을 다시 보낸다).
+   */
   async write(batch: ClosedBatch<DecodedEvent>): Promise<void> {
     const token = this.o.tokenPrefix ? `${this.o.tokenPrefix}:${batch.dedupToken}` : batch.dedupToken;
     const offsets: Record<string, string | number>[] = [];
@@ -74,6 +78,7 @@ export class BronzeSink implements BatchSink<DecodedEvent> {
       const list = rows.get(table) ?? [];
       list.push({
         event_id: eventId,
+        // eventKey가 없는 레코드는 0 UUID로 채운다(빈 값을 남기지 않는다)
         event_key: typeof v.eventKey === 'string' ? v.eventKey : '00000000-0000-0000-0000-000000000000',
         record,
         occurred_at: iso(occurredAtOf(record, v, Number(r.timestamp))),

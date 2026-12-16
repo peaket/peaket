@@ -218,7 +218,7 @@ export class MemoryFeatureStore implements FeatureStore, EvidenceStore {
     return this.#evidence.get(`${pid}:${eventId}`);
   }
 
-  /** 판정 근거 키를 바로 넣는다(시험 도구: 아직 없는 재평가 작업자의 격리 근거 등). 있던 값을 덮는다 */
+  /** 판정 근거 키를 바로 넣는다(시험 도구: 재평가 격리 근거처럼 제품 경로가 아직 쓰지 않는 값을 넣는다). 있던 값을 덮는다 */
   putEvidence(pid: string, eventId: string, evidence: VerdictEvidence): void {
     this.#evidence.set(`${pid}:${eventId}`, evidence);
   }

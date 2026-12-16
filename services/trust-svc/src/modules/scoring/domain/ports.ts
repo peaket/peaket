@@ -5,6 +5,7 @@ import type { RuleSet } from './rules.js';
 import type { MissingCause } from './scorers.js';
 import type { BehaviorSummary, DeviceHistory, HardSignal, HumanAction, HumanCheckResult, Intensity, NetClass, ReasonCategory, ScoreContext, ScorerName, Verdict } from './types.js';
 
+/** 사람 확인 서버에 보낼 값. deadlineAtMs는 부르는 쪽이 건 데드라인(밀리초)이다 */
 export interface HumanCheckRequest {
   token: string;
   action: HumanAction;
@@ -86,10 +87,12 @@ export interface DeviceRefs {
   versions?(): readonly number[];
 }
 
+/** ASN(자율 시스템 번호, 망 사업자를 가리키는 번호)을 호스팅·프록시·그 밖으로 나눈다 */
 export interface AsnClassifier {
   classify(asn: number): NetClass;
 }
 
+/** 판정에 쓰는 규칙과 강도의 원천. 비공개 파일·설정 저장소가 뒤에서 채운다 */
 export interface RuleSource {
   /** 한 번도 읽지 못했으면 null */
   current(): RuleSet | null;

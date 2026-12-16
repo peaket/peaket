@@ -12,6 +12,7 @@ export interface CommanderKey {
   kmsKeyArn?: string;
 }
 
+/** 거절 사유: window(유효 기간이 5분을 넘거나 거꾸로), expired, not_yet_valid(허용한 30초보다 더 미래), unknown_signer, not_commander, bad_signature, two_commanders(서로 다른 commander가 두 명 미만) */
 export type VerifyRejection = 'window' | 'expired' | 'not_yet_valid' | 'unknown_signer' | 'not_commander' | 'bad_signature' | 'two_commanders';
 export type VerifyResult = { ok: true } | { ok: false; reason: VerifyRejection };
 

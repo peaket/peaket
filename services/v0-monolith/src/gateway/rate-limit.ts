@@ -31,6 +31,10 @@ interface Bucket {
 /** 부동소수 오차로 토큰 하나가 0.9999…로 남는 것을 막는 여유 */
 const EPSILON = 1e-9;
 
+/**
+ * IP마다 하나인 토큰 버킷. 새 IP는 가득 찬 버킷으로 시작하고, 쓸 때마다 지운 뒤 다시 넣어 Map 순서를 LRU로 쓴다.
+ * 버킷 표가 maxKeys를 넘으면 가장 오래 쓰지 않은 IP부터 지운다(지운 IP는 다음에 가득 찬 상태로 돌아온다).
+ */
 export class IpRateLimiter {
   readonly #ratePerMs: number;
   readonly #ratePerSecond: number;

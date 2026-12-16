@@ -6,8 +6,11 @@ import { parseSigned, RECOMMIT_MIN_LEAD_MS, ROUND_PUBLIC_MARGIN_MS, type Rb35Bun
 import { type Rb35Kind, type Rb35Store } from '../domain/ports.js';
 import { type CommanderKey, verifySigned } from '../domain/verify.js';
 
+/** 더 기다리기(rb35.wait)로 풀 수 있는 멈춤 사유: 비콘 지연·시드를 풀지 못함(ADR-0239 결정 9) */
 const WAIT_REASONS = ['beacon', 'seed_unavailable'];
+/** 다시 공시(rb35.recommit)로 풀 수 있는 멈춤 사유: 공시 라운드가 일정과 어긋남·커밋이 목록 고정보다 늦음·머클 루트 공시가 라운드보다 늦음 */
 const RECOMMIT_REASONS = ['stale_round', 'late_commit', 'late_root'];
+/** stop 칸의 '{시각}:{사유}'에서 사유만 꺼낸다 */
 const STOP_REASON = /^\d+:([a-z_]+)$/;
 
 export type Rb35Outcome = { status: 'applied'; commandId: string } | { status: 'rejected'; commandId: string | null; reason: string };
@@ -18,6 +21,7 @@ export interface Rb35Signals {
 }
 export const noRb35Signals: Rb35Signals = { applied: () => undefined, rejected: () => undefined };
 
+/** 명령 이름 → 저장소가 쓰는 적용 종류(대기 연장·비상 셔플·다시 공시) */
 const kindOf: Record<Rb35Command, Rb35Kind> = { 'rb35.wait': 'wait', 'rb35.emergency-shuffle': 'emergency', 'rb35.recommit': 'recommit' };
 
 export class ApplyRb35 {
@@ -28,6 +32,11 @@ export class ApplyRb35 {
     private readonly signals: Rb35Signals = noRb35Signals,
   ) {}
 
+  /**
+   * 받은 묶음을 리더가 다시 검증하고 지금 상태와 맞을 때만 적용한다(CLI의 사전 확인은 믿지 않는다).
+   * 순서: 모양·서명·유효 시간 → 대상 회차·구간 → 일정 → 멈춤 사유·라운드가 이 명령을 받을 수 있는가 → 저장소 적용.
+   * 거절은 멈춤·라운드를 바꾸지 않고, 받은 묶음 칸을 비우며 이유를 결과 칸과 지표에 남긴다.
+   */
   async run(eventId: string, group: ShuffleGroup, raw: string): Promise<Rb35Outcome> {
     let parsed: unknown;
     try {

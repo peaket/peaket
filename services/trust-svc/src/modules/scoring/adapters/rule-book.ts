@@ -1,5 +1,5 @@
 // 비공개 규칙 설정을 파일에서 읽는다(docs/features/bot-defense.md §4.4). 파일은 비밀 관리(External Secrets)가 넣는다. 읽지 못하면 마지막으로 읽은 판을 쓴다.
-// 명령 5(강도)는 setIntensity로 바꾼다. 제어 토픽 control.settings 연결은 뒤 단계다.
+// 명령 5(강도)는 setIntensity로 바꾼다. 제어 토픽 control.settings의 BOT_LEVEL 값 연결은 control-settings-intensity.ts의 bindBotLevelSetting이 맡는다(main.ts가 잇는다).
 import { readFile } from 'node:fs/promises';
 import type { RuleSource } from '../domain/ports.js';
 import { parseRuleSet, type RuleSet } from '../domain/rules.js';

@@ -19,6 +19,7 @@ export interface AdmissionReader {
   isAdmitted(eventId: string, pid: string): Promise<boolean>;
 }
 
+/** 입장 확인만 하는 읽기 전용 묶음. 회차 ID가 형식에 맞지 않으면 Redis를 부르지 않고 false다 */
 export function createAdmissionReader(redis: RedisCommander): AdmissionReader {
   const store = new RedisQueueStore(redis);
   return {
@@ -26,6 +27,7 @@ export function createAdmissionReader(redis: RedisCommander): AdmissionReader {
   };
 }
 
+/** 준비·시험용 관리 묶음. 회차를 열고, 입장 루프를 직접 돌리고, serving 기록을 읽는다 */
 export function createQueueAdmin(redis: RedisCommander): QueueAdmin {
   const store = new RedisQueueStore(redis);
   return {

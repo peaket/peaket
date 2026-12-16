@@ -1,4 +1,5 @@
-// 위험 판정 모듈의 공개 파일. 시작 파일은 층 폴더가 아니라 이 파일로만 가져온다.
+// 위험 판정 모듈의 공개 파일. 시작 파일은 층 폴더가 아니라 이 파일로만 가져온다(시험은 층 폴더를 바로 가져오기도 한다).
+// 층 안쪽 구현(inbound·application·domain·adapters)이 밖으로 새지 않게 경계를 한 곳에 모은다.
 export { ScoreRisk } from './application/score-risk.js';
 export { ApplyLabel } from './application/apply-label.js';
 export { GetVerdictEvidence } from './application/get-verdict-evidence.js';

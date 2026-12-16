@@ -13,6 +13,7 @@ export interface TicketModuleOptions {
 
 @Module({})
 export class TicketModule {
+  /** 발권·검표 저장소를 포트에 꽂고 검표 컨트롤러를 등록한다. 발권은 booking 모듈이 공개 함수로 부른다 */
   static register(o: TicketModuleOptions): DynamicModule {
     return {
       module: TicketModule,

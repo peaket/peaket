@@ -49,6 +49,7 @@ export class RecordFormatError extends Error {
   }
 }
 
+/** 종류 넷이 모두 빈 기록 */
 export const emptyRecords = (): TestRecords => ({ queue_entry: [], queue_admit: [], queue_serving: [], pg_charge: [] });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,6 +65,10 @@ const FIELDS: Record<keyof TestRecords, readonly string[]> = {
   pg_charge: ['pg', 'payment_ref', 'order_ref', 'amount', 'status', 'approved_at', 'canceled_amount'],
 };
 
+/**
+ * NDJSON 글을 종류별 목록으로 나눈다. 빈 줄은 건너뛴다.
+ * 모르는 종류·칸·값이나 꼴이 틀린 값은 그 줄 번호와 함께 RecordFormatError로 던진다(한 줄이 틀리면 파일 전체를 읽지 않는다).
+ */
 export function parseRecords(text: string): TestRecords {
   const out = emptyRecords();
   const lines = text.split(/\r?\n/);

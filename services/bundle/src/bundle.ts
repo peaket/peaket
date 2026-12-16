@@ -68,6 +68,10 @@ export function loadBundleConfig(env: Record<string, string | undefined>): Bundl
   return { env: peaketEnv as BundleConfig['env'], services: BUNDLE_SERVICES.filter((s) => seen.has(s)), envDir, managementPort };
 }
 
+/**
+ * 포트 글을 1~65535 정수로 읽는다. 비었으면 fallback을 쓰고, fallback도 없으면 던진다.
+ * Number()가 받아들이는 `1e4`·`9464.5`·`+9464` 같은 꼴은 글자 검사(`^[0-9]+$`)로 거른다.
+ */
 function portOf(name: string, raw: string | undefined, fallback?: number): number {
   if (raw === undefined || raw.trim() === '') {
     if (fallback === undefined) throw new Error(`${name}가 없다`);

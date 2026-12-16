@@ -51,6 +51,10 @@ export class InvSink implements BatchSink<DecodedInvEvent> {
 
   constructor(private readonly o: InvSinkOptions) {}
 
+  /**
+   * 묶음 하나를 표별로 한 번씩 쓰고, 마지막에 진행 표를 쓴다.
+   * 진행 표까지 성공해야 돌아가므로 실행기는 그 뒤에만 오프셋을 커밋한다.
+   */
   async write(batch: ClosedBatch<DecodedInvEvent>): Promise<void> {
     const ingestedAt = this.o.clock();
     // 계정 연결 값은 묶음의 계정을 모아 한 번에 묻는다(500개 묶음·10분 캐시는 BatchRefResolver가 맡는다)

@@ -18,6 +18,10 @@ export class EvidenceConfigError extends Error {
   override name = 'EvidenceConfigError';
 }
 
+/**
+ * 환경 값을 읽어 검사한다. 토큰·대상 목록·대상별 주소 가운데 하나라도 빠지거나 꼴이 틀리면
+ * EvidenceConfigError를 던져 서비스를 만들지 않는다(모든 환경에서 같다).
+ */
 export function loadEvidenceCollectorConfig(env: Record<string, string | undefined>): EvidenceCollectorConfig {
   const webhookToken = env.PEAKET_EVIDENCE_WEBHOOK_TOKEN;
   if (!webhookToken) throw new EvidenceConfigError('PEAKET_EVIDENCE_WEBHOOK_TOKEN이 없다(웹훅 공유 토큰, 비밀 관리에서 넣는다)');

@@ -7,6 +7,10 @@ export type EventDates = ReadonlyMap<string, string>;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * 회차 ID → 공연일(YYYY-MM-DD) 표를 읽는다. `{ "events": {...} }`와 평평한 객체 둘 다 받는다.
+ * 날짜 꼴이 틀리거나 달력에 없는 날이면 던진다(보존 기한을 잘못 계산하지 않게).
+ */
 export function parseEventDates(json: unknown): EventDates {
   const body = json as { events?: Record<string, string> } | Record<string, string>;
   const events = (body as { events?: Record<string, string> }).events ?? (body as Record<string, string>);
@@ -23,6 +27,7 @@ export function fileEventDates(path: string): EventDates {
   return parseEventDates(JSON.parse(readFileSync(path, 'utf8')));
 }
 
+/** PEAKET_INV_EVENT_DATES(JSON 글)를 먼저 보고, 없으면 PEAKET_INV_EVENT_DATES_FILE 경로를 읽는다. 둘 다 없으면 던진다 */
 export function eventDatesFromEnv(env: Record<string, string | undefined>, readFile: (p: string) => string = (p) => readFileSync(p, 'utf8')): EventDates {
   const inline = env.PEAKET_INV_EVENT_DATES;
   if (inline) return parseEventDates(JSON.parse(inline));

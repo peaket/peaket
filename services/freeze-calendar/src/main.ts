@@ -4,6 +4,7 @@
 //   node dist/main.js guard    [--now <ISO>]   창의 자동 중단 시각에 진행 중 롤아웃을 중단한다(1분 주기)
 // 일정 파일은 PEAKET_FREEZE_SCHEDULE_FILE(로컬) 또는 PEAKET_FREEZE_SCHEDULE_BUCKET·_KEY(S3)에서 읽는다.
 // 실제 ArgoCD·Karpenter·Argo Rollouts 연결과 CronJob·RBAC은 구간 5(INF-020)다.
+// 끝 코드: 0 성공, 1 실행 실패, 2 설정·인자 오류(main이 돌려준 값을 process.exitCode로 쓰고, 던진 오류는 ConfigError면 2·그 밖은 1이다).
 import { join } from 'node:path';
 import { CALENDAR_FILE, RENDER_DIR, fsCalendarWriter, runCalendarOnce } from './calendar.js';
 import { ConfigError, DEFAULT_SCHEDULE_KEY, parseEnvName, parseNowArg, requireEnv } from './config.js';
@@ -22,6 +23,7 @@ function rootOf(env: NodeJS.ProcessEnv): string {
 
 async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
   const [mode] = argv;
+  // 환경 이름이 아는 값이 아니면 여기서 멈춘다(값 자체는 이 파일에서 쓰지 않는다).
   parseEnvName(env);
   const nowMs = parseNowArg(argv);
   if (nowMs === null) {

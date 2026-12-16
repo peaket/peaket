@@ -57,6 +57,10 @@ export class BatchRefResolver {
     return this.#retryAt.size;
   }
 
+  /**
+   * 계정 ID 목록의 연결 값을 돌려준다. 캐시에 있는 것은 다시 묻지 않고, 없는 것만 batchSize씩 나눠 묻는다.
+   * 묻기에 실패한 묶음은 retryMs 동안 건너뛰며(그동안 inv_link를 만들지 않는다), 사건 적재는 멈추지 않는다.
+   */
   async resolve(accountIds: readonly string[]): Promise<Map<string, InvestigationRefs>> {
     const now = this.#clock();
     // 10분 TTL을 지난 항목을 지운다(계획 F-04-10 §14.4 4). 지우지 않으면 100만 계정 회차에서 파드 메모리가 계속 는다.

@@ -29,6 +29,7 @@ export interface PurgeExec {
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
+/** ClickHouse 문자열 상수로 감싼다. 역슬래시와 작은따옴표를 이스케이프한다 */
 const quote = (s: string) => `'${s.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
 
 /** 보존이 지난 회차와 표마다의 행 수. retain_until과 같은 시각은 아직 남긴다(그날까지 보존) */
@@ -58,6 +59,10 @@ export interface PurgeResult {
   tables: { table: InvTable; rows: number; result: 'DROPPED' | 'FAILED' }[];
 }
 
+/**
+ * 보존이 지난 회차마다 표 넷의 파티션을 지운다. 한 표가 실패해도 나머지 표는 계속 지우고 표별 결과를 남긴다.
+ * 결과 줄은 넘겨받은 log로 내보낸다(ops DB 쓰기는 이 함수가 아니라 F-04-11의 파기 작업이 맡는다).
+ */
 export async function purgeExpired(o: {
   clickhouse: PurgeReader & PurgeExec;
   now: number;

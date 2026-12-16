@@ -1,8 +1,10 @@
 // 마감 실행기 한 바퀴(docs/features/analytics.md §4.1~§4.3, OPS-240, F-04-6). CronJob이 10분마다 [가정] `run-once`로 부른다.
 // 할 일(단계 마감·매일 쌓기)을 오래된 예정부터 한 회차씩 처리한다:
 //   ① 사실·차원 빌드(R2 뒤에는 온세일 사실을 R2 판에서, 오래된 날의 F15·F8과 사라진 기준 자료 차원은 앞 현재 판에서 옮긴다)
-//   ② 실시간 표 대비 대조(모든 단계)와 R3이면 정산 대조 → 어긋난 지표 코드를 이어 붙여 quality_failed로 ③ 지표·판정 빌드 ④ 모두 통과하면 현재 판 바꾸기.
-// 어느 단계든 실패하면 판을 바꾸지 않는다(직전 판 리포트가 그대로, '마감 지연'). 실행마다 gold.close_run_log에 한 줄을 남긴다.
+//   ② 실시간 표 대비 대조(모든 단계)와 R3이면 정산 대조 → 어긋난 지표 코드를 이어 붙여 quality_failed로 넘긴다.
+//   ③ 지표·판정 빌드 ④ 그 빌드까지 성공하면 현재 판을 바꾼다. 품질 대조 실패는 판정 보류로 리포트에 싣고,
+//      판을 바꾸지 않는 것은 dbt 빌드·정산 대조 질의·가명정보 기록·판 바꾸기가 실패했을 때다(직전 판 리포트가 그대로, '마감 지연').
+// 실행마다 gold.close_run_log에 한 줄을 남긴다(정산 대조 질의가 던지면 남기지 못하고 그 바퀴가 끝난다).
 import { reconcileRun } from './accuracy.js';
 import { ClickHouseError, type ClickHouse } from './clickhouse.js';
 import { type DbtExec, type DbtVars, factsArgs, metricsArgs, swapArgs } from './dbt.js';
@@ -36,8 +38,10 @@ export interface TaskOutcome {
   detail: string;
 }
 
+// ClickHouse 오류 60(UNKNOWN_TABLE)·81(UNKNOWN_DATABASE)은 표가 아직 없을 때(첫 실행) 나는 오류다
 const isUnknownTable = (e: unknown) => e instanceof ClickHouseError && (e.code === 60 || e.code === 81);
 
+/** 표가 아직 없으면 fallback(빈 목록)으로 보고, 그 밖의 오류는 그대로 던진다 */
 async function tryQuery<T>(ch: ClickHouse, sql: string, params: Record<string, string>, fallback: T[]): Promise<T[]> {
   try {
     return await ch.query<T>(sql, params);
@@ -47,7 +51,10 @@ async function tryQuery<T>(ch: ClickHouse, sql: string, params: Record<string, s
   }
 }
 
-/** 회차 기준 자료: 브론즈(90일 보관)와 골드 현재 판 dim_event를 합쳐 가장 늦게 실린 값 */
+/**
+ * 회차 기준 자료: 브론즈(90일 보관)와 골드 현재 판 dim_event를 합쳐 가장 늦게 실린 값이다.
+ * 골드 표가 없으면 브론즈만 읽는다(첫 실행).
+ */
 export async function readRefs(ch: ClickHouse): Promise<EventRef[]> {
   const bronze = 'SELECT event_id, open_at, starts_at, loaded_at AS at FROM bronze.brz_ref_event';
   const gold =
@@ -69,6 +76,7 @@ interface Current {
   stage: Stage;
 }
 
+/** 회차별 현재 판과 그 판의 마감 단계(없으면 아직 마감 전) */
 async function readCurrent(ch: ClickHouse): Promise<Map<string, Current>> {
   const rows = await tryQuery<{ event_id: string; run_id: string; close_stage: string }>(
     ch,
@@ -79,6 +87,7 @@ async function readCurrent(ch: ClickHouse): Promise<Map<string, Current>> {
   return new Map(rows.filter((r) => (STAGES as readonly string[]).includes(r.close_stage)).map((r) => [r.event_id, { runId: r.run_id, stage: r.close_stage as Stage }]));
 }
 
+/** 실행 기록에서 회차별 마지막 매일 쌓기 날짜와 성공한 R2 판을 읽는다(없으면 빈 표) */
 async function readLog(ch: ClickHouse): Promise<{ lastDaily: Map<string, string>; r2Run: Map<string, string> }> {
   const rows = await tryQuery<{ event_id: string; last_daily: string; r2_run: string }>(
     ch,
@@ -128,12 +137,17 @@ export async function runOnce(deps: RunnerDeps): Promise<TaskOutcome[]> {
   return outcomes;
 }
 
+/**
+ * 할 일 하나를 처리한다: 사실·차원 빌드 → 대조(R3이면 정산, 이어서 실시간) → 지표·판정 빌드 → 가명정보 기록 → 현재 판 바꾸기.
+ * dbt·가명정보 기록이 실패하면 판을 바꾸지 않고 실행 기록에 FAILED·TIMEOUT을 남긴다. 정산 대조 질의 오류는 기록 없이 던진다.
+ */
 export async function runTask(deps: RunnerDeps, task: Task, carryRun: string | null, r2Run: string | null): Promise<TaskOutcome> {
   const { ch, dbt } = deps;
   const startedAt = deps.now();
   const runId = deps.newRunId();
   const timeout = deps.timeoutMs ?? RUN_TIMEOUT_MS;
   const deadline = Date.now() + timeout;
+  // dbt에는 남은 시간을 주되 0 이하로 주지 않는다(최소 1초)
   const left = () => Math.max(deadline - Date.now(), 1_000);
   // R2 동결: R2 판이 있고 이번 실행이 R2 뒤(R3·매일)면 온세일 사실을 그 판에서 옮긴다
   const onsale = r2Run && (task.stage === 'R3' || task.kind === 'DAILY') ? r2Run : null;

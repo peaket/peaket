@@ -20,6 +20,7 @@ const streamWorker = await import('@peaket/platform/stream-worker').catch((err: 
 
 export const TRUST_CANDIDATES_TOPIC = 'telemetry.trust-candidates';
 export const TRUST_CANDIDATE_RECORD = 'peaket.telemetry.TrustCandidate';
+/** 묶음 상한 [가정]: 1,000건이나 1초 중 먼저 닿는 쪽까지 모아 처리해 지연과 커밋 크기를 함께 묶는다 */
 export const TRUST_CANDIDATE_BATCH = { maxRecords: 1_000, maxWaitMs: 1_000 } as const;
 
 /** 서비스 소비자 그룹(docs/streaming.md §2.6 trust-svc 행) */
@@ -27,6 +28,7 @@ export const trustCandidateGroupId = (env: string): string => `peaket.trust-svc.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/** 시각 칸을 밀리초로: Avro의 timestamp-millis는 Date, JSON 대역은 글·숫자로 온다 */
 const msOf = (v: unknown): number => {
   if (v instanceof Date) return v.getTime();
   if (typeof v === 'number' && Number.isFinite(v)) return v;

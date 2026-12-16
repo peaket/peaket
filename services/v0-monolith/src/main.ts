@@ -1,5 +1,7 @@
 // v0 모놀리스 시작. 실행 명령: node --import @peaket/platform/telemetry/register dist/main.js
 // (OTel SDK가 node:http보다 먼저 서야 한다, docs/devops.md §4.4)
+// 필요한 환경 값이 없으면 시작하지 않는다. 대기열 Redis·좌석 DB·변경분 LISTEN을 먼저 열고 서비스를 띄운다.
+// 정본은 docs/features/queue-admission.md §13, docs/features/seat-hold.md §14, docs/features/payment.md §13이다.
 import 'reflect-metadata';
 import { createDatabase, createService } from '@peaket/platform';
 import { AppModule } from './app.module.js';
@@ -14,6 +16,7 @@ const TICK_INTERVAL_MS = 250;
 /** 홀드 만료 루프 간격(docs/features/seat-hold.md §14 동작 5) [가정] */
 const EXPIRY_INTERVAL_MS = 1_000;
 
+/** 환경 값을 읽고, 없으면 무엇을 넣어야 하는지와 함께 시작을 멈춘다(비밀 값 자체는 문구에 싣지 않는다) */
 const need = (name: string, what: string): string => {
   const v = process.env[name];
   if (!v) throw new Error(`${name}이 없다(${what})`);
@@ -33,6 +36,7 @@ const pgSecretKey = need('PG_SIMULATOR_SECRET_KEY', 'PG 시뮬레이터 시험 �
 const redis = await createV0Redis(redisUrl);
 const database = createDatabase({ url: databaseUrl, applicationName: SERVICE, profile: 'hot' });
 const deltaFeed = createPgDeltaFeed(databaseUrl);
+// 서비스를 열기 전에 LISTEN을 붙여 둔다. 그러지 않으면 첫 변경분을 놓칠 수 있고, 변경분 연결도 503으로 거절된다
 await deltaFeed.ready();
 const service = await createService({
   name: SERVICE,

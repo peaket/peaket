@@ -25,9 +25,10 @@ import { v0Seat, v0SeatEvent } from './schema.js';
 export const BUSY_CODES = new Set(['40P01', '57014', '55P03']);
 /** pg_notify 한 번에 싣는 좌석 수(64자 ID 50개도 알림 본문 상한 8000바이트 안, 새 맥락 리뷰) */
 const NOTIFY_CHUNK = 50;
-/** 좌석을 넣을 때 한 문장의 행 수 */
+/** 좌석을 넣을 때 한 문장의 행 수. 한 문장이 너무 커져 매개변수 상한에 닿지 않게 나눈다 */
 const INSERT_CHUNK = 1_000;
 
+/** 오류의 cause 사슬을 따라가며 PostgreSQL 오류 코드(SQLSTATE)를 찾는다. 드라이버가 감싼 오류도 있다 */
 export function pgCode(err: unknown): string | undefined {
   for (let e: unknown = err, i = 0; e && i < 5; e = (e as { cause?: unknown }).cause, i += 1) {
     const code = (e as { code?: unknown }).code;
@@ -44,6 +45,7 @@ export class Rollback<T> extends Error {
 }
 
 const ts = (ms: number) => sql`to_timestamp(${ms}::double precision / 1000)`;
+/** DB가 준 시각(밀리초 숫자·문자)을 유닉스 밀리초 정수로 바꾼다. DB 왕복에서 생긴 소수 오차는 반올림해 없앤다 */
 export const msOf = (v: unknown): number => Math.round(Number(v));
 
 interface HoldRow {
@@ -56,10 +58,15 @@ interface HoldRow {
   expires_ms: string | number;
 }
 
+/** Drizzle 실행 결과의 rows만 꺼낸다. 돌려주는 형은 부르는 쪽이 아는 SQL에 맞춘다(DB가 준 이름 그대로) */
 export async function rows<T>(tx: DbTransaction, q: ReturnType<typeof sql>): Promise<T[]> {
   return (await tx.execute(q)).rows as T[];
 }
 
+/**
+ * 좌석 변경분을 pg_notify로 낸다. 같은 트랜잭션에서 부르므로 커밋될 때만 나가고, 되돌린 변경은 알리지 않는다.
+ * 한 알림이 본문 상한을 넘지 않게 NOTIFY_CHUNK개씩 나눈다.
+ */
 export async function notify(tx: DbTransaction, eventId: string, seatIds: string[], status: SeatStatus, atMs: number): Promise<void> {
   for (let i = 0; i < seatIds.length; i += NOTIFY_CHUNK) {
     const delta: SeatDelta = { eventId, changes: seatIds.slice(i, i + NOTIFY_CHUNK).map((seatId) => ({ seatId, status })), atMs };
@@ -111,6 +118,7 @@ export class DrizzleSeatStore implements SeatStore {
     }
   }
 
+  /** 회차 설정을 upsert하고 새 좌석만 넣는다. onConflictDoNothing이라 이미 잡힌 좌석의 상태는 그대로다 */
   async open(eventId: string, config: Required<SeatEventConfig>, seats: SeatDefinition[]): Promise<void> {
     await this.database.transaction(async (tx) => {
       await tx
@@ -138,6 +146,7 @@ export class DrizzleSeatStore implements SeatStore {
     });
   }
 
+  /** 연 회차인지 먼저 보고, 좌석이 없으면 null과 빈 배열을 구별한다. 좌석 ID 순서라 응답이 매번 같다 */
   async seats(eventId: string): Promise<SeatView[] | null> {
     const found = await this.database.db.execute(sql`select 1 from v0_seat_event where event_id = ${eventId}`);
     if (found.rows.length === 0) return null;
@@ -147,6 +156,10 @@ export class DrizzleSeatStore implements SeatStore {
     return r.rows as unknown as SeatView[];
   }
 
+  /**
+   * 요청 순서대로 좌석 행을 하나씩 잠근다. 하나라도 AVAILABLE이 아니면 Rollback으로 트랜잭션을 되돌려
+   * 앞에서 잡은 좌석과 보유 수가 남지 않게 한다(부분 홀드 0).
+   */
   async hold(eventId: string, accountId: string, seatIds: string[], nowMs: number): Promise<HoldResult> {
     const ids = JSON.stringify(seatIds);
     return this.tx<HoldResult>(async (tx) => {
@@ -181,6 +194,7 @@ export class DrizzleSeatStore implements SeatStore {
     }, { kind: 'busy' });
   }
 
+  /** 홀드 행을 잠그고 소유를 확인한 뒤 좌석을 비운다. 남의 홀드는 있는지조차 알리지 않고 hold-not-found다 */
   async release(holdId: string, accountId: string, nowMs: number): Promise<ReleaseResult> {
     return this.tx<ReleaseResult>(async (tx) => {
       const [h] = await rows<HoldRow>(tx, sql`select ${holdColumns} from v0_hold where hold_id = ${holdId} for update`);
@@ -192,6 +206,7 @@ export class DrizzleSeatStore implements SeatStore {
     }, { kind: 'busy' });
   }
 
+  /** 만료 시각이 지난 HELD 홀드는 연장하지 않고 hold-not-found로 본다(이미 끝난 홀드를 되살리지 않게) */
   async extend(holdId: string, accountId: string, nowMs: number): Promise<ExtendResult> {
     return this.tx<ExtendResult>(async (tx) => {
       const [h] = await rows<HoldRow>(tx, sql`select ${holdColumns} from v0_hold where hold_id = ${holdId} for update`);
@@ -208,6 +223,10 @@ export class DrizzleSeatStore implements SeatStore {
     }, { kind: 'busy' });
   }
 
+  /**
+   * 만료 시각이 지난 HELD 홀드를 limit개까지 고른다. FOR UPDATE SKIP LOCKED라 복제본 둘이 같은 홀드를 동시에 잡지 않는다.
+   * 경합으로 끊기면 다음 간격에 다시 하도록 오류를 던진다(만료 루프는 실패를 기록하고 계속 돈다).
+   */
   async expireDue(nowMs: number, limit: number): Promise<number> {
     const n = await this.tx<number | 'busy'>(async (tx) => {
       const due = await rows<HoldRow>(

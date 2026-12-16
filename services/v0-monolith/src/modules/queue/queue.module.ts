@@ -16,6 +16,7 @@ export interface QueueModuleOptions {
 
 @Module({})
 export class QueueModule {
+  /** 입장 루프 간격을 먼저 검사한다. false면 타이머를 끄고 시험이 공개 함수 tick으로 직접 돌린다 */
   static register(o: QueueModuleOptions): DynamicModule {
     if (o.tickIntervalMs !== false && !(Number.isInteger(o.tickIntervalMs) && o.tickIntervalMs >= 10)) {
       throw new Error(`입장 루프 간격은 10ms 이상 정수이거나 false다: ${String(o.tickIntervalMs)}`);

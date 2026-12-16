@@ -1,6 +1,6 @@
 // 시드 공개(POL-005, ADR-0232 결정 7). 오픈 60분 뒤, 그 구간을 게시한 뒤에만 봉인을 풀어 커밋과 대조하고 q:{event:E}:shuffle에 비어 있을 때만 쓴다.
 // 게시하지 못한 구간(멈춘 구간 포함)은 공개하지 않는다. RB-35 판단 전에 시드가 나가면 비상 셔플의 결과를 누구나 미리 알게 된다.
-// 봉인을 푸는 일은 CommittedSeedSource가 한다(운영 KMS는 BUILD_ORDER HOT-041).
+// 봉인을 푸는 일은 CommittedSeedSource가 SeedOpener에 맡긴다(운영은 KmsSeedOpener, HOT-041).
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import { SEED_REVEAL_AFTER_MS } from '@peaket/shuffle';

@@ -33,10 +33,13 @@ export interface InvariantResult {
 export const DETAIL_LIMIT = 1000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
+/** 밀리초를 KST(+09:00) ISO 글로 바꾼다. 결과 파일의 as_of에 쓴다(위반 행 시각은 SQL이 Asia/Seoul로 적는다) */
 export const kstIso = (ms: number) => `${new Date(ms + KST_OFFSET_MS).toISOString().slice(0, -1)}+09:00`;
 
+/** 쉼표·따옴표·줄바꿈이 든 칸을 RFC 4180대로 감싼다 */
 const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
+/** 불변식마다 한 줄인 CSV를 만든다. 공개 저장소에 두므로 위반 건수만 쓰고 위반 행 내용은 쓰지 않는다(SKIPPED는 건수 칸을 비운다) */
 export function toCsv(results: readonly InvariantResult[], asOfMs: number): string {
   const asOf = kstIso(asOfMs);
   const rows = results.map((r) => {
@@ -46,6 +49,7 @@ export function toCsv(results: readonly InvariantResult[], asOfMs: number): stri
   return `${['id,name,sources,violations,unknown,result,as_of', ...rows].join('\n')}\n`;
 }
 
+/** 위반 행을 NDJSON 한 줄씩 쓴다. details에 담지 않은 위반 수는 그 불변식의 행 뒤에 {id, truncated} 한 줄로만 적는다 */
 export function toDetailNdjson(results: readonly InvariantResult[]): string {
   const lines: string[] = [];
   for (const r of results) {

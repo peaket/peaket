@@ -1,7 +1,8 @@
 // 받는 층: gRPC TrustService·TrustLabelService(docs/api/proto/peaket/trust/v1/trust.proto)를 유스케이스에 잇는다.
 // ScoreRisk 응답에는 판정·사유 범주·degraded만 싣는다(점수 원값·가중치·기준값·확정 신호 종류는 싣지 않는다, POL-006).
-// 부르는 쪽 신원 확인은 아직 이 저장소의 배포 설정(deploy·infra)에 없다. 호출자를 queue-svc·identity-svc로 줄이는 메시 허용 정책은 배포 단계의 필수 조건이다(ADR-0248).
-// ApplyLabel을 ops-svc로 줄이는 것도 메시 L7 허용 목록이 한다(docs/features/bot-defense.md §9 '첫 구현', B-T20 ⑩은 BUILD_ORDER HOT-400).
+// 부르는 쪽을 queue-svc·identity-svc로 줄이는 메시 허용 정책은 배포 설정(deploy·infra) 몫이며, 배포 단계의 필수 조건이다(ADR-0248).
+// ApplyLabel은 PEAKET_INTERNAL_GRPC_TOKEN이 있는 환경에서 내부 토큰과 acted_by 증명으로 호출자 ops-svc를 확인한다(아래 trustLabelServiceHandlers, COV2-01).
+// ApplyLabel을 ops-svc로 줄이는 메시 L7 허용 목록도 함께 둔다(docs/features/bot-defense.md §9 '첫 구현', B-T20 ⑩은 BUILD_ORDER HOT-400).
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { trustV1Trust } from '@peaket/contracts/proto';
@@ -72,12 +73,17 @@ function behaviorOf(v: unknown): BehaviorSummary | undefined {
   };
 }
 
+/** Client Hints 머리를 소문자 이름·값 상한으로 줄여 받는다(머리 수와 길이를 묶어 메모리·로그를 지킨다) */
 function hintsOf(v: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, value] of Object.entries(object(v) ?? {}).slice(0, 16)) if (typeof value === 'string') out[k.toLowerCase().slice(0, 64)] = value.slice(0, 256);
   return out;
 }
 
+/**
+ * 부르는 쪽이 건 데드라인(밀리초). 없으면 기본 800ms를 준다.
+ * 사람 확인 서버 호출에도 시간을 남겨야 해서 무한이 아니라 짧은 기본값으로 둔다
+ */
 function deadlineOf(call: grpc.ServerUnaryCall<Req, object>): number {
   const d = call.getDeadline();
   const at = d instanceof Date ? d.getTime() : typeof d === 'number' ? d : Number.POSITIVE_INFINITY;

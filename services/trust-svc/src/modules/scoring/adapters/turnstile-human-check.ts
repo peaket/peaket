@@ -31,6 +31,7 @@ interface SiteverifyBody {
   'error-codes'?: unknown;
 }
 
+/** 응답 본문을 상한까지만 읽어 JSON으로 푼다. 상한을 넘으면 연결을 끊는다(바깥 응답 크기로 메모리를 쓰지 않게) */
 async function boundedJson(r: Response, maxBytes: number): Promise<SiteverifyBody> {
   const reader = r.body?.getReader();
   if (!reader) throw new Error('siteverify 응답 본문이 없다');
@@ -79,6 +80,10 @@ export class TurnstileHumanCheck implements HumanCheckPort {
     return 'PENDING';
   }
 
+  /**
+   * siteverify 한 번의 답을 PASSED·FAILED·RETRY·STOP으로 나눈다.
+   * 차단기가 부르지 않은 거절(열림·동시 호출 상한·남은 시간 없음)은 STOP이라 다시 보내지 않는다
+   */
   async #once(req: HumanCheckRequest, idempotencyKey: string, timeoutMs: number): Promise<'PASSED' | 'FAILED' | 'RETRY' | 'STOP'> {
     let json: SiteverifyBody;
     try {

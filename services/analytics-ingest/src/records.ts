@@ -87,6 +87,7 @@ const msOf = (v: unknown): number | undefined => {
   return Number.isFinite(ms) ? ms : undefined;
 };
 
+/** 레코드 종류별 사건 시각 칸을 차례로 보고, 없으면 fallbackMs(카프카 레코드의 시각)를 쓴다 */
 export function occurredAtOf(record: BronzeRecord, v: Readonly<Record<string, unknown>>, fallbackMs: number): number {
   for (const f of TIME_FIELD[record]) {
     const ms = msOf(v[f]);
@@ -136,7 +137,10 @@ export interface BronzePayload {
   readonly droppedFields: readonly string[];
 }
 
-/** 레코드 값 하나를 브론즈 값으로 바꾼다. 식별값은 pseudonymize로, 그 밖은 허용 목록으로 */
+/**
+ * 레코드 값 하나를 브론즈 값으로 바꾼다. 최상위 칸은 허용 목록으로 거르고(조사 칸·새 판 칸은 버린다),
+ * 식별값은 pseudonymize로 바꾸며, 나머지는 중첩 금지 칸을 지워 JSON으로 쓸 수 있게 만든다.
+ */
 export function bronzePayloadOf(record: string, v: Readonly<Record<string, unknown>>, pseudonymize: Pseudonymize): BronzePayload {
   const allow = ALLOW.get(record) ?? new Set<string>();
   const forbidden = forbiddenPaths(v);

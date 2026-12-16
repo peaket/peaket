@@ -8,6 +8,7 @@ import type { OrderStore, StartPaymentResult } from '../../domain/ports.js';
 /** 잠금 경합으로 PostgreSQL이 끊은 오류: 교착 상태, 문장 시간 초과, 잠금 대기 실패 */
 const BUSY_CODES = new Set(['40P01', '57014', '55P03']);
 
+/** 오류의 cause 사슬에서 PostgreSQL 오류 코드(SQLSTATE)를 찾는다. 드라이버가 감싼 오류도 있다 */
 function pgCode(err: unknown): string | undefined {
   for (let e: unknown = err, i = 0; e && i < 5; e = (e as { cause?: unknown }).cause, i += 1) {
     const code = (e as { code?: unknown }).code;
@@ -39,6 +40,7 @@ interface OrderRow {
 
 const orderColumns = sql`order_id, event_id, account_id, hold_id, status, amount, order_name, seat_ids, extract(epoch from created_at) * 1000 as created_ms`;
 
+/** DB 행(칸 이름이 snake_case)을 도메인 주문으로 바꾼다. 시각은 유닉스 밀리초, 금액은 number로 맞춘다 */
 const record = (r: OrderRow): OrderRecord => ({
   orderId: r.order_id,
   eventId: r.event_id,
@@ -51,6 +53,7 @@ const record = (r: OrderRow): OrderRecord => ({
   createdAtMs: Math.round(Number(r.created_ms)),
 });
 
+/** Drizzle 실행 결과의 rows만 꺼낸다. 돌려주는 형은 부르는 쪽이 아는 SQL에 맞춘다(DB가 준 이름 그대로) */
 async function rows<T>(tx: DbTransaction, q: ReturnType<typeof sql>): Promise<T[]> {
   return (await tx.execute(q)).rows as T[];
 }
@@ -66,10 +69,12 @@ async function appendEvent(tx: DbTransaction, orderId: string, to: OrderStatus, 
 export class DrizzleOrderStore implements OrderStore {
   constructor(private readonly database: Database) {}
 
+  /** 트랜잭션 하나(문장 시간 상한 1초). 상태 확인과 변경을 같은 트랜잭션에 묶어 중간에 끼어들지 못하게 한다 */
   private run<T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T> {
     return this.database.transaction(fn, { statementTimeoutMs: STATEMENT_TIMEOUT_MS });
   }
 
+  /** 그 회차·등급의 가격만 읽는다. 없는 등급은 결과 Map에 없다(부르는 쪽이 가격 없음으로 판단한다) */
   async prices(eventId: string, grades: string[]): Promise<Map<string, number>> {
     const list = JSON.stringify(grades);
     const r = await this.run((tx) =>
@@ -81,6 +86,7 @@ export class DrizzleOrderStore implements OrderStore {
     return new Map(r.map((x) => [x.grade, Number(x.price)]));
   }
 
+  /** 주문·주문 좌석·이력 첫 행을 한 트랜잭션으로 넣는다. hold_id가 유일하므로 같은 홀드의 두 번째 주문은 conflict로 걸러진다 */
   async create(o: NewOrder): Promise<'created' | 'order-already-exists'> {
     const seatIds = JSON.stringify(o.items.map((i) => i.seatId));
     try {
@@ -106,11 +112,16 @@ export class DrizzleOrderStore implements OrderStore {
     }
   }
 
+  /** 남의 주문과 없는 주문을 모두 null로 돌려준다(부르는 쪽이 같은 404로 답하게) */
   async find(orderId: string, accountId: string): Promise<OrderRecord | null> {
     const [r] = await this.run((tx) => rows<OrderRow>(tx, sql`select ${orderColumns} from v0_order where order_id = ${orderId} and account_id = ${accountId}`));
     return r ? record(r) : null;
   }
 
+  /**
+   * 주문 행을 잠근 뒤 소유·상태·금액을 확인하고 PAYING으로 바꾼다. 확인 순서를 바꾸면 남의 주문의 존재나
+   * 금액이 틀렸다는 사실이 새어 나가므로 order-not-found → order-not-payable → amount-mismatch 순서를 지킨다.
+   */
   async startPayment(orderId: string, accountId: string, amount: number, nowMs: number): Promise<StartPaymentResult> {
     try {
       return await this.run<StartPaymentResult>(async (tx) => {
@@ -129,6 +140,7 @@ export class DrizzleOrderStore implements OrderStore {
     }
   }
 
+  /** `status = from` 조건이 붙은 갱신이라 다른 요청이 먼저 바꿨으면 false다. 이력은 바뀐 트랜잭션에서만 덧붙인다 */
   async transition(orderId: string, from: OrderStatus, to: OrderStatus, reason: string, nowMs: number): Promise<boolean> {
     return this.run(async (tx) => {
       const changed = await rows(tx, sql`update v0_order set status = ${to} where order_id = ${orderId} and status = ${from} returning order_id`);
@@ -138,6 +150,7 @@ export class DrizzleOrderStore implements OrderStore {
     });
   }
 
+  /** APPROVED일 때만 CONFIRMED로 바꾸고 주문 좌석에 티켓 ID를 적는다. 이미 발권한 주문을 다시 확정하지 않는다 */
   async confirm(orderId: string, tickets: { seatId: string; ticketId: string }[], nowMs: number): Promise<boolean> {
     return this.run(async (tx) => {
       const changed = await rows(tx, sql`update v0_order set status = 'CONFIRMED' where order_id = ${orderId} and status = 'APPROVED' returning order_id`);
@@ -150,6 +163,7 @@ export class DrizzleOrderStore implements OrderStore {
     });
   }
 
+  /** 등급 가격을 넣거나 바꾼다. 한 트랜잭션이라 일부 등급만 바뀌는 일이 없다 */
   async setPrices(eventId: string, prices: Map<string, number>): Promise<void> {
     await this.run(async (tx) => {
       for (const [grade, price] of prices) {

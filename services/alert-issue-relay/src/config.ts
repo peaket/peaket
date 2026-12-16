@@ -31,6 +31,7 @@ const REQUIRED = [
   'PEAKET_GITHUB_REPOSITORY',
 ] as const;
 
+/** 환경 값을 검사해 설정을 만든다. 하나라도 비거나 키 파일이 PEM 개인 키가 아니면 RelayConfigError다 */
 export function loadAlertIssueRelayConfig(env: Record<string, string | undefined>): AlertIssueRelayConfig {
   for (const name of REQUIRED) if (!env[name]) throw new RelayConfigError(`${name}이 없다(티켓 중계 환경 값, 비밀 관리에서 넣는다)`);
   const apiUrl = env.PEAKET_GITHUB_API_URL!;

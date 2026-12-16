@@ -3,7 +3,9 @@
 import { DEFAULT_MAX_DEADLINE_MS } from '@peaket/platform';
 import { type FanJwks, parseFanJwks } from './token.js';
 
+/** v0 입구를 띄울 수 있는 환경. 운영 환경 값이면 시작하지 않는다 */
 export const GATEWAY_ENVS = ['local', 'ci'] as const;
+/** 환경 값이 없을 때 쓰는 기본값. 정본(docs/infra.md §3 'v0 배포')과 어긋나지 않게 함께 본다 */
 export const GATEWAY_DEFAULTS = {
   port: 8443,
   managementPort: 9464,
@@ -54,6 +56,7 @@ const fail = (msg: string): never => {
   throw new GatewayConfigError(msg);
 };
 
+/** 반드시 있어야 하는 환경 값. 빈 글자도 없는 것으로 본다 */
 function required(env: Env, name: string): string {
   const v = env[name];
   return v === undefined || v.trim() === '' ? fail(`${name}이 없다`) : v;

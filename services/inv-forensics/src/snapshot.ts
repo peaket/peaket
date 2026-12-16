@@ -61,6 +61,7 @@ const assertTime = (name: string, value: number): void => {
   if (!Number.isFinite(value)) throw new Error(`${name} 시각이 유한한 밀리초가 아니다`);
 };
 
+/** 표의 정렬 키 칸 값을 글자로 바꾼다. 칸이 없으면 던져 해시가 조용히 달라지지 않게 한다 */
 export function sortKeyOf(table: SnapshotTable, row: Row): readonly string[] {
   return SORT_KEYS[table].map((c) => {
     const v = row[c];
@@ -76,6 +77,7 @@ export function inSnapshotRange(row: Row, from: number | null, to: number): bool
   return (from === null || at > from) && at <= to;
 }
 
+/** 표 행을 정렬 키 순으로 늘어놓고 해시 칸만 정규 JSON으로 적어 이어 붙인 UTF-8의 SHA-256 */
 export function tableHash(table: SnapshotTable, rows: readonly Row[]): string {
   const lines = rows.map((row) => {
     const picked: Record<string, unknown> = {};
@@ -96,6 +98,7 @@ export function tableHash(table: SnapshotTable, rows: readonly Row[]): string {
   return sha256Hex(payload);
 }
 
+/** 판 머리(영역·회차·판·직전 판 해시)와 표 해시 넷을 이어 붙인 SHA-256 */
 export function versionHash(o: {
   eventId: string;
   version: number;
@@ -125,6 +128,10 @@ export function snapshotRangeOf(s: Pick<SnapshotRecord, 'frozenAt' | 'rangeFrom'
   return { frozenAtMs, rangeFromMs };
 }
 
+/**
+ * 판 범위의 행만 골라 표 해시·행 수·판 해시를 만들고 기록을 돌려준다.
+ * 판 1은 직전 해시·범위 시작이 없어야 하고, 판 2부터는 둘 다 있어야 한다.
+ */
 export function buildSnapshot(o: {
   eventId: string;
   version: number;
@@ -166,6 +173,10 @@ export function buildSnapshot(o: {
   };
 }
 
+/**
+ * 보관한 기록과 지금 읽은 표를 다시 해시해 표별 불일치와 판 해시 일치를 본다.
+ * 하나라도 다르면 SEV2다(변조·유실을 조용히 넘기지 않는다).
+ */
 export function verifySnapshot(
   snapshot: SnapshotRecord,
   tables: Partial<Record<SnapshotTable, readonly Row[]>>,

@@ -29,6 +29,7 @@ export function decide(outcomes: readonly ScorerOutcome[], profile: Profile, har
     }
     const contribution = profile.weights[s.name] * s.risk;
     total += contribution;
+    // 가장 크게 기여한 점수기 하나를 사유로 쓴다. 같으면 먼저 돈 점수기가 남는다(SCORER_LIST 차례가 정한다)
     if (contribution > (top?.contribution ?? 0)) top = { contribution, reason: s.reason };
   }
   if (o.noEvidence) degraded = true;

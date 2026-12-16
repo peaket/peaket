@@ -52,7 +52,7 @@ export interface AimdMemory {
   lastDecrease: string | null;
 }
 
-/** ctl의 운영자 칸(ADR-0226 결정 7). 쓰는 코드는 OPS-300 */
+/** ctl의 운영자 칸(ADR-0226 결정 7). 제어 gRPC 명령 1이 쓴다(OPS-300) */
 export interface OperatorState {
   value: number | null;
   untilMs: number | null;
@@ -99,6 +99,7 @@ export interface AimdResult {
 const fresh = (r: Reading, now: number) => r.ok && now - r.atMs <= INPUT_STALE_MS && r.atMs - now <= INPUT_FUTURE_MS;
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
+/** 운영자 고정이 시작된 시각(고정 만료 untilMs에서 고정 길이를 뺀 값). untilMs가 없으면 null */
 export const setAtOf = (op: OperatorState): number | null => (op.untilMs === null ? null : op.untilMs - OPERATOR_FREEZE_MS);
 
 /** 운영자 고정 중인가: 값이 있고, 만료 전이고, 버짓 감축이 끝내지 않았다(ADR-0062 결정 43) */
@@ -272,6 +273,7 @@ export function decideAimd(ctx: AimdContext): AimdResult {
   return { memory: m, target: m.target, decreases, suppressed, ignored, staleKinds };
 }
 
+/** 처음 기억: 목표만 정하고 표본·감축·입력 없음 기록은 비운다(증액 창은 nowMs부터 센다) */
 export function initialMemory(target: number, nowMs: number): AimdMemory {
   return { target, changeAt: nowMs, decAt: null, decTo: null, sample: null, staleSince: null, freshSince: null, staleKinds: [], recoveredAt: null, budgetHoldAt: null, budgetSeen: [], seatStoreDown: false, seatStoreCutAt: null, budgetHoldCutAt: null, manualEndedAt: null, lastDecrease: null };
 }

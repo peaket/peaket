@@ -85,6 +85,7 @@ interface ChannelEntry {
 
 const errorName = (err: unknown): string => (err instanceof Error ? err.name : 'unknown');
 
+/** 좌석 Redis 샤드 Pub/Sub 구독기. 원하는 구독 상태를 스스로 들고, 어긋나면 물러서며 다시 맞춘다 */
 export class RedisChannelSubscriber {
   readonly #channels = new Map<string, ChannelEntry>();
   #client: PubSubClient;
@@ -165,6 +166,7 @@ export class RedisChannelSubscriber {
     return Promise.resolve();
   }
 
+  /** 구독을 그만두고 클라이언트를 닫는다. 닫기 응답은 1초까지만 기다리고 그 뒤 destroy로 끊는다 */
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
@@ -180,6 +182,7 @@ export class RedisChannelSubscriber {
     this.o.onUp?.(false);
   }
 
+  /** 클라이언트 사건을 연결 세대에 묶는다. 연결을 갈면 옛 연결의 사건은 무시한다 */
   #attach(client: PubSubClient, gen: number): void {
     const mine = (): boolean => gen === this.#gen && !this.#closed;
     client.on('ready', () => {
@@ -193,6 +196,7 @@ export class RedisChannelSubscriber {
     client.on('reconnecting', down);
   }
 
+  /** 붙음 상태를 바꾸고 바뀔 때만 onUp을 부른다. 닫은 뒤에는 '붙음'으로 되돌리지 않는다 */
   #setUp(up: boolean): void {
     if (this.#closed && up) return;
     if (this.#up === up) return;
@@ -226,10 +230,12 @@ export class RedisChannelSubscriber {
     return e;
   }
 
+  /** 원하는 상태와 마지막으로 끝난 명령의 결과가 맞는가 */
   #matched(e: ChannelEntry): boolean {
     return e.want !== undefined ? e.have === 'yes' : e.have === 'no';
   }
 
+  /** 어긋난 채널 수가 바뀔 때만 onMismatch를 부른다(같은 값으로 게이지를 되풀이하지 않는다) */
   #report(): void {
     let n = 0;
     for (const e of this.#channels.values()) if (!this.#matched(e)) n++;
@@ -356,6 +362,10 @@ export class RedisChannelSubscriber {
   }
 }
 
+/**
+ * node-redis의 다시 붙기 간격을 정한다. 50ms에서 두 배씩 늘리고 retries 5부터는 그 간격을 유지한다.
+ * 시작하지 못하고 포기했으면(마감 초과·첫 연결 실패) Error를 돌려줘 더 시도하지 않는다.
+ */
 const reconnectStrategy =
   (state: { started: boolean; gaveUp: boolean }) =>
   (retries: number): number | Error => {
@@ -363,6 +373,7 @@ const reconnectStrategy =
     return Math.min(50 * 2 ** Math.min(retries, 5), RECONNECT_MAX_DELAY_MS);
   };
 
+/** 단일 노드 클라이언트를 만든다. 연결 오류는 붙음 상태로만 드러내고 주소가 든 오류 글은 찍지 않는다 */
 function singleClient(url: string | undefined, state: { started: boolean; gaveUp: boolean }): { client: PubSubClient; connect: () => Promise<unknown> } {
   if (!url) throw new Error('좌석 Redis 주소(url)나 클러스터 주소(clusterUrls)가 없다');
   const client = createClient({ url, disableOfflineQueue: true, socket: { connectTimeout: CONNECT_TIMEOUT_MS, reconnectStrategy: reconnectStrategy(state) } });

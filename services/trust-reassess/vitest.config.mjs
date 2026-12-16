@@ -1,6 +1,6 @@
 // trust-reassess 단위 시험. 실제 Kafka·Valkey·ClickHouse는 test-int가 본다.
-// 패키지(node_modules)가 아직 없으므로 시험은 @peaket/platform·@peaket/contracts 원본을 상대 경로로 읽는다.
-// defineConfig를 쓰지 않는다: 이 시험 커밋에는 아직 작업 공간 패키지가 없어 'vitest/config'를 풀 수 없다.
+// 공용 패키지는 빌드본(dist) 대신 원본(ts)을 상대 경로로 읽는다(패키지를 먼저 빌드하지 않아도 시험이 돈다).
+// defineConfig를 쓰지 않는다: 이 설정은 별칭·시험 보고서 도우미와 시험 값 몇 개뿐이라 타입 도움 없이도 읽힌다.
 import { fileURLToPath } from 'node:url';
 import { testReport } from '../../packages/config/vitest/report.mjs';
 

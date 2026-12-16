@@ -8,6 +8,7 @@ export interface TicketAdmin {
   assignStaff(eventId: string, accountIds: string[]): Promise<void>;
 }
 
+/** 준비·시험용 검표 스태프 배정 묶음. 회차 ID·계정 ID를 검사한 뒤 배정한다 */
 export function createTicketAdmin(database: Database): TicketAdmin {
   const store = new DrizzleTicketStore(database);
   return {

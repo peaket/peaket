@@ -11,6 +11,11 @@ const RECORD_ATTEMPTS = 3;
 /** 결제사 쪽 실패라 카드 거절로 보지 않는 범주(한도 초과, 결제사 인증·내부 오류) */
 const PG_SIDE: ReadonlySet<string> = new Set(['THROTTLED', 'PG_ERROR']);
 
+/**
+ * 결제 행의 failure 칸에 넣을 글을 만든다.
+ * 승인인데 금액만 다르면 금액 불일치를 앞에 적고, 그 밖에는 결과/실패 범주:결제사 코드 순서로 적는다.
+ * 길이는 저장 칸 상한에 맞춰 자른다(결제사 코드가 길어도 행 쓰기가 실패하지 않게).
+ */
 function failureOf(c: ConfirmResult, amountMismatch: boolean): string {
   // 결과/실패 범주:결제사 코드(예 DECLINED/CARD_DECLINED:REJECT_CARD_COMPANY, DECLINED/THROTTLED:TOO_MANY_REQUESTS, UNKNOWN)
   const s = amountMismatch
@@ -19,7 +24,11 @@ function failureOf(c: ConfirmResult, amountMismatch: boolean): string {
   return s.slice(0, FAILURE_MAX);
 }
 
-/** 결제 함수 묶음(포트만 쓴다). 조립은 모듈의 payments.ts가 한다 */
+/**
+ * 결제 확정 함수 묶음(포트만 쓴다). 조립은 모듈의 payments.ts가 한다.
+ * CONFIRMING 행을 먼저 넣어 주문 하나에 결제 하나를 보장하고, 승인 기록은 결과를 아는 승인일 때만 다시 시도한다.
+ * 결과를 모르는 응답은 다시 묻지 않고 실패로 끝낸다(K7의 v0 한계).
+ */
 export function paymentsWith(store: PaymentStore, gateway: PaymentGatewayPort): Payments {
   return {
     async confirm(r: PaymentRequest): Promise<PaymentResult> {

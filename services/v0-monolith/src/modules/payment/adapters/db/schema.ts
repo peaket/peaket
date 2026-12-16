@@ -10,8 +10,10 @@ export const v0Payment = pgTable(
     orderId: uuid('order_id').notNull().unique('v0_payment_order_id_unique'),
     eventId: text('event_id').notNull(),
     pg: text('pg').notNull(),
+    /** 결제창 인증 뒤 결제사가 준 결제 참조. 응답·로그에는 싣지 않는다 */
     paymentKey: text('payment_key').notNull(),
     amount: integer('amount').notNull(),
+    /** CONFIRMING → APPROVED·FAILED. 결과를 아는 승인만 다시 기록한다 */
     status: text('status').notNull(),
     /** FAILED일 때 결과와 결제사 코드 */
     failure: text('failure'),

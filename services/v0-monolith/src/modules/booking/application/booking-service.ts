@@ -30,6 +30,7 @@ const paymentFailed = (cause?: unknown) => new ProblemError({ type: 'payment-fai
 /** 판매 되돌리기·주문 상태 바꾸기를 모두 몇 번 시도하는지 [가정] */
 const STEP_ATTEMPTS = 3;
 
+/** 저장소 행과 티켓을 응답 모양으로 바꾼다. 티켓은 주문 좌석 순서로 싣고, 아직 없는 좌석은 빼 둔다 */
 function view(o: OrderRecord, tickets: IssuedTicket[]): OrderView {
   // 티켓은 주문 좌석 순서로 싣는다
   const bySeat = new Map(tickets.map((t) => [t.seatId, t]));
@@ -57,7 +58,10 @@ export class BookingService {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  /** §13 동작 1: 자기 살아 있는 홀드로 주문을 만든다. 금액은 서버가 등급 가격으로 계산한다 */
+  /**
+   * §13 동작 1: 자기 살아 있는 홀드로 주문을 만든다. 금액은 서버가 등급 가격으로 계산한다.
+   * 클라이언트가 보낸 금액은 받지 않는다. 가격이 하나라도 비어 있으면 주문을 만들지 않는다.
+   */
   async create(who: Requester, holdId: string): Promise<OrderView> {
     const nowMs = this.clock.now();
     const h = await this.seats.holdForOrder(holdId, who.accountId, nowMs);
@@ -83,7 +87,11 @@ export class BookingService {
     return view(order, []);
   }
 
-  /** §13 동작 2(동기 결제 체인) */
+  /**
+   * §13 동작 2(동기 결제 체인): 주문 잠금 → 홀드를 판매로 → 결제사 승인 대기 → 발권 순서다.
+   * 단계마다 트랜잭션이 따로라 중간에 프로세스가 멈추면 PAYING·SOLD가 남을 수 있다. 그것이 v0가 보여 주는 한계다
+   * (결제사는 승인했는데 원장에 승인이 없는 결제는 불변식 P6이 센다).
+   */
   async pay(who: Requester, orderId: string, body: { paymentKey: string; amount: number }): Promise<OrderView> {
     // ① 주문을 잠그고 CREATED·금액을 본 뒤 PAYING
     const started = await this.store.startPayment(orderId, who.accountId, body.amount, this.clock.now());

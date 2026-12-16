@@ -33,6 +33,7 @@ export interface RedisQueueStoreOptions {
   tickTimeoutMs?: number;
 }
 
+/** 호출 쪽 마감을 넘겨 응답을 모르는 상태. 다시 보내면 두 번 실행될 수 있어 부르는 쪽이 재시도를 정한다 */
 export class RedisDeadlineError extends Error {
   constructor(ms: number) {
     super(`대기열 Redis가 ${ms}ms 안에 답하지 않았다`);
@@ -42,6 +43,7 @@ export class RedisDeadlineError extends Error {
 
 interface Script {
   src: string;
+  /** EVALSHA에 쓰는 본문 해시. Redis가 스크립트를 캐시했는지 확인하는 값이다 */
   sha: string;
 }
 const script = (src: string): Script => ({ src, sha: createHash('sha1').update(src).digest('hex') });
@@ -52,6 +54,7 @@ const CANCEL = script(CANCEL_LUA);
 const ADMIT = script(ADMIT_LUA);
 const TICK = script(TICK_LUA);
 
+/** 회차 ID 하나의 키 묶음. 모두 같은 해시 태그 {event:E} 아래라 Redis Cluster에서도 한 슬롯이다 */
 function keys(eventId: string) {
   if (!EVENT_ID_PATTERN.test(eventId)) throw new Error('회차 ID 형식이 아니다');
   const k = (name: string) => `q0:{event:${eventId}}:${name}`;
@@ -74,6 +77,7 @@ const int = (v: unknown): number => {
   if (!Number.isSafeInteger(n)) throw new Error('Redis 응답이 정수가 아니다');
   return n;
 };
+/** 소수 응답(차례 진행 속도). 정수도 받는다 */
 const num = (v: unknown): number => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v) ? Number(v) : Number.NaN;
   if (!Number.isFinite(n)) throw new Error('Redis 응답이 수가 아니다');
@@ -85,6 +89,7 @@ const pair = (v: unknown): [number, number] => {
   if (!m) throw new Error('대기열 값 형식이 아니다');
   return [int(m[1]), int(m[2])];
 };
+/** Lua가 돌려준 배열을 글자 목록으로 바꾼다. Lua의 nil은 RESP null로 와서 빈 글자로 맞춘다 */
 const strings = (v: unknown): string[] => {
   if (!Array.isArray(v)) throw new Error('Redis 응답이 배열이 아니다');
   return v.map((x) => (x === null || x === undefined ? '' : String(x)));
@@ -142,6 +147,10 @@ export class RedisQueueStore implements QueueStore {
     }
   }
 
+  /**
+   * 회차를 연다. 연 회차 목록에 먼저 넣고 설정을 쓴다. 설정 쓰기가 실패해도 목록에만 있는 회차는 루프가 건너뛰고
+   * 진입은 404라 해가 없으며, 다시 열면 고쳐진다.
+   */
   async open(eventId: string, config: QueueConfig): Promise<void> {
     const k = keys(eventId);
     const { admitPerSecond, saleEndsAtMs } = config;
@@ -157,10 +166,12 @@ export class RedisQueueStore implements QueueStore {
     await this.run(OPEN, [k.meta], [String(admitPerSecond), saleEndsAtMs === undefined ? '' : String(saleEndsAtMs)]);
   }
 
+  /** 연 회차 목록(형식이 맞는 것만). 정렬해 두어 입장 루프 순서가 매번 같다 */
   async openEventIds(): Promise<string[]> {
     return strings(await this.command(['SMEMBERS', EVENTS_KEY], this.tickTimeoutMs)).filter((id) => EVENT_ID_PATTERN.test(id)).sort();
   }
 
+  /** 진입 판정. 이미 입장·대기 중이거나 판매가 끝났으면 Lua가 그 결과를 그대로 돌려준다 */
   async enter(eventId: string, pid: string, nowMs: number, graceMs: number): Promise<EnterResult> {
     const k = keys(eventId);
     const r = strings(await this.run(ENTER, [k.meta, k.seq, k.waiting, k.called, k.admitted], [pid, String(nowMs), String(graceMs)]));
@@ -177,6 +188,7 @@ export class RedisQueueStore implements QueueStore {
     }
   }
 
+  /** 조회만 한다. Lua가 회차 값과 그 사람의 자리를 한 번에 읽어 중간 상태를 보지 않는다 */
   async read(eventId: string, pid: string): Promise<{ queue: QueueSnapshot; place: PersonPlace } | null> {
     const k = keys(eventId);
     const r = strings(await this.run(READ, [k.meta, k.waiting, k.called, k.admitted, k.serving, k.rate], [pid]));
@@ -201,11 +213,13 @@ export class RedisQueueStore implements QueueStore {
     }
   }
 
+  /** 기다리는 줄과 차례 기록에서 지운다. 입장 기록(admitted)은 지우지 않는다(이미 입장한 사람은 다시 줄을 서지 않는다) */
   async cancel(eventId: string, pid: string): Promise<void> {
     const k = keys(eventId);
     await this.run(CANCEL, [k.waiting, k.called], [pid]);
   }
 
+  /** 차례가 왔으면 입장을 확정하고, 만료됐으면 차례 기록을 지운 뒤 expired를 돌려준다 */
   async admit(eventId: string, pid: string, nowMs: number, graceMs: number): Promise<AdmitResult> {
     const k = keys(eventId);
     const r = strings(await this.run(ADMIT, [k.meta, k.waiting, k.called, k.admitted], [pid, String(nowMs), String(graceMs)]));
@@ -225,6 +239,7 @@ export class RedisQueueStore implements QueueStore {
     }
   }
 
+  /** 1초 칸 하나를 맡아 정한 수만큼 부른다. 마감을 넘긴 호출이 결과를 모른 채 새 EVAL을 보내지 않게 한다 */
   async tick(eventId: string, nowMs: number): Promise<TickResult> {
     const k = keys(eventId);
     const r = await this.run(
@@ -237,11 +252,13 @@ export class RedisQueueStore implements QueueStore {
     return { eventId, ticked: int(r[0]) === 1, called: int(r[1]), serving: int(r[2]) };
   }
 
+  /** 그 회차에 입장한 사람인지. 좌석 v0의 입장 확인이 부른다 */
   async isAdmitted(eventId: string, pid: string): Promise<boolean> {
     const k = keys(eventId);
     return int(await this.command(['HEXISTS', k.admitted, pid])) === 1;
   }
 
+  /** 1초 칸 기록(오래된 것부터). 필드 이름을 찾아 읽어 스트림 항목 순서가 달라도 같은 값을 낸다 */
   async servingLog(eventId: string): Promise<ServingLogEntry[]> {
     const k = keys(eventId);
     const rows = await this.command(['XRANGE', k.servingLog, '-', '+'], this.tickTimeoutMs);

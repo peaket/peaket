@@ -3,6 +3,7 @@
 // NaN·Infinity·undefined는 정규 JSON이 될 수 없으므로 던진다(ASVS v5.0.0-1.4.2).
 import { createHash } from 'node:crypto';
 
+/** RFC 8785 정규 JSON 글자. 객체 키는 UTF-16 순, 수는 ECMAScript 표기이고 NaN·Infinity·undefined는 던진다 */
 export function canonicalize(value: unknown): string {
   if (value === null) return 'null';
   switch (typeof value) {

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 export type Topology = 'single' | 'cluster';
 
+/** SQL 글을 ';' 뒤 줄바꿈에서 문장으로 나눈다. 줄 전체가 주석인 줄은 먼저 지운다 */
 export function statementsOf(sql: string): string[] {
   const body = sql
     .split('\n')
@@ -17,6 +18,10 @@ export function statementsOf(sql: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+/**
+ * 한 대짜리 ClickHouse(topology 'single')에 맞춘다: ON CLUSTER 구를 지우고
+ * ReplicatedReplacingMergeTree를 ReplacingMergeTree로 바꾸며, SETTINGS가 없으면 중복 거르기 창을 켠다.
+ */
 export function forTopology(stmt: string, topology: Topology): string {
   if (topology === 'cluster') return stmt;
   let s = stmt.replace(/\s+ON CLUSTER '\{cluster\}'/g, '');
@@ -40,6 +45,11 @@ export function applyPasswords(stmt: string, passwords: Readonly<Record<string, 
   return out;
 }
 
+/**
+ * 폴더의 *.sql을 이름 차례로 읽어 문장 목록으로 만든다.
+ * 비밀번호 값이 하나도 없으면 사용자·프로필·권한 문장은 건너뛴다(로컬에는 사용자를 만들지 않는다).
+ * 남은 문장의 `{inv_*_password}` 자리표시자는 넘겨받은 값으로 바꾸고, 값이 없으면 그 문장을 버린다.
+ */
 export function migrationStatements(dir: string, topology: Topology, passwords: Readonly<Record<string, string>> = {}): string[] {
   const noUsers = Object.keys(passwords).length === 0;
   return readdirSync(dir)

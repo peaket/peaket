@@ -14,6 +14,7 @@ export interface SeatAdmin {
   expire(nowMs: number): Promise<number>;
 }
 
+/** 준비·시험용 좌석 열기/만료 묶음. 좌석을 열기 전에 회차 ID·설정·좌석을 모두 검사한다 */
 export function createSeatAdmin(database: Database): SeatAdmin {
   const store = new DrizzleSeatStore(database);
   return {

@@ -120,8 +120,10 @@ async function readLimited(res: Response): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/** 받은 쌍들(값·표본 시각)의 조회가 하나라도 실패했으면 failed, 모두 성공했지만 값이 없으면 missing이다(0으로 읽지 않는다) */
 const missOf = (...qs: Pair[]): Reading => (qs.some((q) => q.values === 'failed' || q.times === 'failed') ? { ok: false, why: 'failed' } : { ok: false, why: 'missing' });
 
+/** 시계열 하나짜리 전역 입력을 읽는다(회차·여정 이름표가 없는 지연·오류율) */
 function single(q: Pair): Reading {
   if (q.values === 'failed' || q.times === 'failed') return { ok: false, why: 'failed' };
   return reading(q.values[0], q.times[0]);

@@ -22,6 +22,7 @@ export const FAN_QUEUE_HISTORY = Symbol('queue.FanQueueHistory');
 export const FAN_PAGE_LIMIT_MAX = 100;
 export const FAN_PAGE_LIMIT_DEFAULT = 50;
 
+/** 다음 쪽 커서: 정렬 키를 담은 base64url JSON(v:1). 클라이언트에는 불투명한 문자열이다 */
 export function encodeCursor(key: string): string {
   return Buffer.from(JSON.stringify({ v: 1, k: key }), 'utf8').toString('base64url');
 }

@@ -14,6 +14,10 @@ export interface V0PaymentGatewayOptions {
   fetch?: typeof fetch;
 }
 
+/**
+ * payment-svc의 시뮬레이터 어댑터를 v0 설정으로 만든다. clientKey는 결제창을 쓰지 않아 자리만 채운다.
+ * 주소·키가 없으면 시작 설정 검사(main.ts의 need)가 먼저 막는다. 주소 꼴이 틀리면 만들 때 던지고, 키가 틀리면 결제 요청이 실패한다.
+ */
 export function createV0PaymentGateway(o: V0PaymentGatewayOptions): PaymentGatewayPort {
   return new SimulatorPaymentGateway({
     baseUrl: o.baseUrl,

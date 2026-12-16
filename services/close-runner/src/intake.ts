@@ -71,6 +71,10 @@ export interface IntakeOutcome {
   reason: string;
 }
 
+/**
+ * 수집 폴더의 세 하위 폴더를 차례로 읽어 파일 단위로 싣는다.
+ * 확장자·크기·이미 실은 내용(SHA-256)을 먼저 보고, 한 줄이라도 틀리면 그 파일 전체를 거절한다.
+ */
 export async function loadIntakeDir(ch: ClickHouse, dir: string): Promise<IntakeOutcome[]> {
   await ensureIntakeLog(ch);
   const out: IntakeOutcome[] = [];
@@ -94,6 +98,7 @@ export async function loadIntakeDir(ch: ClickHouse, dir: string): Promise<Intake
         continue;
       }
       const body = readFileSync(full, 'utf8');
+      // 같은 경로·같은 내용(SHA-256)을 이미 실었으면 다시 싣지 않는다
       const etag = createHash('sha256').update(body).digest('hex');
       const seen = await ch.query<{ n: string }>("SELECT toString(count()) AS n FROM bronze.brz_intake_log WHERE path = {p:String} AND etag = {t:String} AND result = 'LOADED'", { p: rel, t: etag });
       if (Number(seen[0]?.n ?? 0) > 0) {
