@@ -276,9 +276,10 @@ describe('F-06-3 T1 승인된 예외 환불 실행', () => {
     expect(h.paymentCalls).toHaveLength(0);
     const dueMs = w.eventStartsAtMs + ENTRY_CLOSE_SAFE_MS;
     const row = (
-      await admin.pool.query('select status, refund_due_at from order_cancellation where approval_id = $1', [approvalId])
-    ).rows[0] as { status: string; refund_due_at: Date | null };
-    expect(row.status).toBe('REQUESTED');
+      await admin.pool.query('select status, refund_due_at, deduction_bp, deduction_amount, refund_amount from order_cancellation where approval_id = $1', [approvalId])
+    ).rows[0] as { status: string; refund_due_at: Date | null; deduction_bp: number; deduction_amount: number; refund_amount: number };
+    // 마감 뒤로 미룬 행도 공제 0원 전액이다(transfer-refund §7.2 '실행')
+    expect(row).toMatchObject({ status: 'REQUESTED', deduction_bp: 0, deduction_amount: 0, refund_amount: PRICE });
     expect(row.refund_due_at === null ? 0 : new Date(row.refund_due_at).getTime()).toBe(dueMs);
     expect((await h.writes.dueRefunds(dueMs - 1, 10)).some((r) => r.cancellationId === approvalId)).toBe(false);
     expect((await h.writes.dueRefunds(dueMs, 10)).some((r) => r.cancellationId === approvalId)).toBe(true);
