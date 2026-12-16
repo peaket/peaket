@@ -49,6 +49,15 @@ const merge = (a, b) => {
   return out;
 };
 const principal = (ns, name) => `cluster.local/ns/${ns}/sa/${name}`;
+/** 파드 수준 보안 맥락: hostNetwork 금지·비루트 사용자·RuntimeDefault seccomp(Trivy KSV-0009·KSV-0118). */
+const assertPodSecurity = (podSpec, label, uid) => {
+  assert.notEqual(podSpec?.hostNetwork, true, `${label}: hostNetwork를 쓰지 않는다`);
+  const sc = podSpec?.securityContext;
+  assert.equal(sc?.runAsNonRoot, true, `${label}: runAsNonRoot`);
+  assert.equal(sc?.runAsUser, uid, `${label}: runAsUser`);
+  assert.equal(sc?.runAsGroup, uid, `${label}: runAsGroup`);
+  assert.equal(sc?.seccompProfile?.type, 'RuntimeDefault', `${label}: seccompProfile`);
+};
 
 test('INF020-OBS ① 관측 Application은 peaket-observability, 수집기·exporter는 peaket-platform/otel이고 AppProject whitelist가 이를 허용한다', () => {
   const obsApps = [
@@ -120,7 +129,7 @@ test('INF020-OBS ② 수집기 셋 배포·RBAC·Egress NetworkPolicy·설정 Co
   assert.ok(image, 'README의 고정 이미지');
   const ds = docsOf(k8s, 'DaemonSet', 'otel-agent');
   assert.equal(ds.metadata?.namespace, 'otel');
-  assert.equal(ds.spec?.template?.spec?.hostNetwork, true);
+  assertPodSecurity(ds.spec.template.spec, 'otel-agent', 10001);
   const agentC = ds.spec.template.spec.containers[0];
   assert.ok(agentC.image.includes(image), 'agent 이미지');
   assert.deepEqual(agentC.args, ['--config=/etc/otelcol/agent.yaml', '--config=/etc/otelcol/access-log.yaml']);
@@ -136,6 +145,7 @@ test('INF020-OBS ② 수집기 셋 배포·RBAC·Egress NetworkPolicy·설정 Co
   ]) {
     const dep = docsOf(k8s, 'Deployment', name);
     assert.equal(dep.metadata?.namespace, 'otel');
+    assertPodSecurity(dep.spec.template.spec, name, 10001);
     assert.equal(dep.spec?.replicas, replicas, `${name}: replicas`);
     assert.equal(dep.spec.template.metadata?.labels?.['app.kubernetes.io/name'], 'otel-collector');
     assert.equal(dep.spec.template.metadata?.labels?.['peaket.io/collector'], name.replace('otel-', ''));
@@ -360,6 +370,7 @@ test('INF020-OBS ⑥ 16.2.2 node_exporter 시계 오프셋·exporter 배포·Cli
   assert.equal(norm(cm.data?.['config.yml']), norm(read(`${OBS}/exporters/yace.yaml`)));
   const pgDep = docsOf(ex, 'Deployment', 'postgres-exporter');
   assert.equal(pgDep.metadata?.namespace, 'otel');
+  assertPodSecurity(pgDep.spec.template.spec, 'postgres-exporter', 65534);
   const pgC = pgDep.spec.template.spec.containers[0];
   assert.equal(pgC.image, pg.image);
   assert.deepEqual(pgC.args, pg.args);
@@ -370,6 +381,7 @@ test('INF020-OBS ⑥ 16.2.2 node_exporter 시계 오프셋·exporter 배포·Cli
   const pgSvc = docsOf(ex, 'Service', 'postgres-exporter');
   assert.ok(pgSvc.spec.ports.some((p) => p.name === 'metrics' && p.port === 9187));
   const yaceDep = docsOf(ex, 'Deployment', 'yace');
+  assertPodSecurity(yaceDep.spec.template.spec, 'yace', 65534);
   const yaceC = yaceDep.spec.template.spec.containers[0];
   assert.match(yaceC.image, /yet-another-cloudwatch-exporter:v0\.68\.0$/);
   assert.ok(yaceC.args.includes('--config.file=/config/config.yml'));
@@ -547,7 +559,7 @@ test('INF020-OBS ⑨ 일반 15초 긁기·긁기/규칙 Application·Mimir 규�
   const ex = expr.find((e) => e.key === 'app.kubernetes.io/name');
   assert.ok(ex, 'name selector');
   assert.equal(ex.operator, 'NotIn');
-  assert.deepEqual([...ex.values].sort(), ['admission-ctrl', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'telemetry-ingest']);
+  assert.deepEqual([...ex.values].sort(), ['admission-ctrl', 'ops-svc-bot-sample', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'telemetry-ingest']);
   assert.equal(pm.spec.podMetricsEndpoints.length, 1);
   const ep = pm.spec.podMetricsEndpoints[0];
   assert.deepEqual([ep.port, ep.path, ep.interval], ['management', '/metrics', '15s']);
@@ -561,7 +573,7 @@ test('INF020-OBS ⑨ 일반 15초 긁기·긁기/규칙 Application·Mimir 규�
       if (e.operator === 'In') return has && e.values.includes(labels[e.key]);
       return true;
     });
-  for (const n of ['queue-svc', 'purchase-svc', 'payment-svc', 'admission-ctrl', 'realtime-gw', 'telemetry-ingest']) {
+  for (const n of ['queue-svc', 'purchase-svc', 'payment-svc', 'admission-ctrl', 'realtime-gw', 'telemetry-ingest', 'ops-svc-bot-sample']) {
     assert.equal(selects({ 'app.kubernetes.io/component': 'service', 'app.kubernetes.io/name': n }), false, `${n}은 일반 긁기에서 빠진다`);
   }
   for (const n of ['core-svc', 'ops-svc', 'identity-svc', 'ticket-svc', 'trust-svc']) {
@@ -590,6 +602,7 @@ test('INF020-OBS ⑨ 일반 15초 긁기·긁기/규칙 Application·Mimir 규�
   assert.equal(norm(cm.data?.['slo-budget28d.yaml']), norm(read(`${OBS}/mimir/rules/slo-budget28d.yaml`)));
   const job = docsOf(sync, 'Job', 'mimir-rules-sync');
   assert.equal(job.metadata?.namespace, 'observability');
+  assertPodSecurity(job.spec.template.spec, 'mimir-rules-sync', 65534);
   const c = job.spec.template.spec.containers[0];
   assert.match(c.image, /curl:[0-9]+\.[0-9]+\.[0-9]+$/);
   const args = c.args.join(' ');

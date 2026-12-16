@@ -83,6 +83,15 @@ test('FIXMT ② 대역 Deployment·Service의 라벨·고르개는 원천 podLab
   assert.deepEqual(contract.standInLabel, mesh.MESH_NETPOL_STANDIN_LABEL);
   assert.equal(contract.reply, mesh.MESH_NETPOL_REPLY);
   assert.deepEqual(Object.keys(contract.workloads).sort(), l.workloads.map((w) => w.name).sort());
+  // ingest 포트만 있는 저장소 둘과 webhook 포트도 대역이 듣는다(mesh-policies.mjs PORT_KINDS와 맞춤)
+  const portsOf = (name) => {
+    const d = objects.find((o) => o.kind === 'Deployment' && o.metadata.name === `${name}${STANDIN_SUFFIX}`);
+    assert.ok(d, `${name}: 대역 Deployment가 없다`);
+    return d.spec.template.spec.containers[0].ports.map((p) => `${p.name}:${p.containerPort}`);
+  };
+  assert.deepEqual(portsOf('loki'), ['ingest:3100'], 'Loki ingest 포트');
+  assert.deepEqual(portsOf('pyroscope'), ['ingest:4040'], 'Pyroscope ingest 포트');
+  assert.ok(portsOf('ops-svc').includes('webhook:8081'), 'ops-svc webhook 포트');
   for (const w of l.workloads) {
     // host는 Service 이름으로 만든다. Deployment 이름을 붙이면 정본 e2e가 없는 호스트를 본다
     assert.equal(contract.workloads[w.name].host, `${w.name}.${w.namespace}.svc.cluster.local`, `${w.name}: 접속 host`);
