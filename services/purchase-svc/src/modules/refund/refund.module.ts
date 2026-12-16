@@ -10,7 +10,7 @@ import { EventRefundService } from './application/event-refund-service.js';
 import { QuoteCancellation } from './application/quote-cancellation.js';
 import { RequestRefundAccount } from './application/request-refund-account.js';
 import { GetCancellationDetail } from './application/get-cancellation-detail.js';
-import { REAUTH_GATE, type ApprovalCompensations, type CancellationOrders, type CancellationWrites, type CompensationCaseNotice, type CompensationStore, type CompensationTransfer, type ApprovalEntryRecords, type EventCancellationLookup, type PaymentCancellations, type PaymentMethodLookup, type ReauthGate, type RefundAccountWrites, type SeatReturns, type TicketCancellations } from './domain/ports.js';
+import { REAUTH_GATE, type ApprovalCompensations, type CancellationOrders, type CancellationWrites, type CompensationCaseNotice, type CompensationStore, type CompensationTransfer, type ApprovalEntryRecords, ApprovalRefundWrites, type EventCancellationLookup, type PaymentCancellations, type PaymentMethodLookup, type ReauthGate, type RefundAccountWrites, type SeatReturns, type TicketCancellations } from './domain/ports.js';
 import type { BusinessCalendar } from './domain/refund-policy.js';
 import { CancellationAccountController, CompensationController } from './inbound/compensation.controller.js';
 import { EventRefundController } from './inbound/event-refund.controller.js';
@@ -51,6 +51,8 @@ export interface RefundModuleDeps {
    * 없으면 그 주문의 승인 환급 실행은 409다
    */
   approvalCompensations?: ApprovalCompensations;
+  /** 승인 환불의 행 쓰기(ADR-0473). 운영은 writes와 같은 DrizzleCancellationWrites다. 없으면 승인 환불 실행은 409다 */
+  approvalWrites?: ApprovalRefundWrites;
 }
 
 @Module({})
@@ -98,6 +100,7 @@ export class RefundModule {
             clock,
             ...(deps.entryRecords ? { entryRecords: deps.entryRecords } : {}),
             ...(deps.approvalCompensations ? { compensations: deps.approvalCompensations } : {}),
+            ...(deps.approvalWrites ? { approvalWrites: deps.approvalWrites } : {}),
           }),
         inject: [CLOCK],
       },

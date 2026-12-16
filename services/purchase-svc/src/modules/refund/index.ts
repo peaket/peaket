@@ -42,6 +42,7 @@ export {
 } from './domain/cancellation.js';
 export type {
   ApprovalCompensations,
+  ApprovalRefundWrites,
   CancellationConfigs,
   CancellationOrders,
   CompensationCaseNotice,
