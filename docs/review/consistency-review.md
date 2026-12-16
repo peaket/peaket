@@ -1144,6 +1144,7 @@
 | R-1102 | 2026-12-16 공식 20회 좌석맵 측정(Worker 미달) 결과가 장부·측정 보고·BUILD_ORDER·장부 notes에 기록되지 않았다 | F-08-1-t2-2026-12-16 | FE-T10·LCH-200 | 통과 |
 | R-1103 | INF-020 관측 배포 자리(수집기·Pyroscope·exporter·SLO 규칙·mesh·CloudFront 태그)와 대조 시험이 비어 배포를 준비할 수 없었다 | INF-020-observability-2026-12-16 | INF-020 | 완료 |
 | R-1104 | LCH-330 T1의 지표 32 카드와 부정 예매 집계(brz_ops_fraud_summary) 적재 경로가 비어 있었다 | LCH-330-metrics-2026-12-16 | LCH-330·A-T24 | 통과 |
+| R-1105 | wave4 통합 뒤 CI가 mesh-netpol 대역 포트 누락(loki·pyroscope), 일반 긁기의 작업자 중복 선택, OTel hostNetwork·파드 보안 맥락 누락(KSV-0009·KSV-0118)으로 실패했다 | INTEGRATE-2026-12-16-wave4-ci | INF-020·F-01-5·F-11-2 | 통과 |
 
 ## 4. 숫자 일치표
 
