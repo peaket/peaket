@@ -2,7 +2,7 @@
 // 굿즈 결제 결과·폴링(SCR-015 결과, openapi getShopOrderPaymentStatus·getShopOrder, docs/frontend.md §3.6).
 // 결제 접수 뒤 상태를 롱 폴링하고, 결과가 정해지면 주문 상세에서 주문 번호·상품·수령 안내·교환권을 그린다.
 // 실패·취소·시간 초과·결과 불명을 구분하고, 결과 불명은 10분까지 다시 묻는다.
-// 탭이 숨겨지면 새 조회를 예약하지 않는다(숨은 탭에 요청을 쌓지 않는다). 다시 보여도 타이머를 한 번도 예약하지 않았을 때만 바로 묻는다.
+// 탭이 숨겨지면 새 조회를 예약하지 않는다(숨은 탭에 요청을 쌓지 않는다). 다시 보이면 이어 묻는다(끝났거나 10분이 지났으면 묻지 않는다).
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { won } from '@/entities/product';
@@ -168,6 +168,8 @@ export function ShopResultLive({ orderId }: { orderId: string }) {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let inFlight = false;
+    // 지금 단계. 화면 상태(phase)는 이 효과 안에서 처음 값으로 굳어 있으므로 따로 둔다
+    let current: ShopResultPhase = 'checking';
     const ordersHref = `/my/orders/${encodeURIComponent(orderId)}`;
 
     // 결제가 끝났거나 입금 대기일 때만 주문 상세를 읽는다(접수·확인 중에는 아직 주문 값이 확정되지 않았다).
@@ -192,9 +194,19 @@ export function ShopResultLive({ orderId }: { orderId: string }) {
       sessionStorage.removeItem(shopOrderStorageKey(orderId));
     };
 
+    const clearTimer = () => {
+      clearTimeout(timer);
+      timer = undefined;
+    };
+
+    const show = (p: ShopResultPhase) => {
+      current = p;
+      setPhase(p);
+    };
+
     // 다음 조회를 예약한다. 숨은 탭이거나 결과를 더 묻지 않는 단계(10분 경과 포함)면 nextShopPollMs가 null이라 타이머를 두지 않는다.
     const schedule = (p: ShopResultPhase, elapsed: number) => {
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimer();
       const wait = nextShopPollMs(p, elapsed, document.visibilityState === 'visible');
       if (wait !== null) timer = setTimeout(() => void tick(), wait);
     };
@@ -202,6 +214,7 @@ export function ShopResultLive({ orderId }: { orderId: string }) {
     // 결제 상태를 한 번 묻고 다음 단계를 정한다. inFlight는 늦게 끝난 응답이 다음 응답과 겹치지 않게 한다.
     const tick = async (): Promise<void> => {
       if (stopped || inFlight) return;
+      clearTimer(); // 남은 번호가 '예약 있음'으로 읽히지 않게 비운다
       inFlight = true;
       try {
         const api = await import('../api/orders');
@@ -210,7 +223,7 @@ export function ShopResultLive({ orderId }: { orderId: string }) {
         const elapsed = Date.now() - acceptedAt.current;
         const next = shopResultPhaseOf(s.status, elapsed);
         setStatus(s);
-        setPhase(next);
+        show(next);
         if (next === 'paid' || next === 'awaitingDeposit') await loadDetail(api);
         if (next === 'paid') {
           clearOrderLines();
@@ -222,36 +235,37 @@ export function ShopResultLive({ orderId }: { orderId: string }) {
         const api = await import('../api/orders');
         const out = shopStatusOutcome(api.shopProblemOf(e));
         if (out.kind === 'gone' || out.kind === 'refresh') {
-          setPhase('gone');
+          show('gone');
           return;
         }
         if (out.kind === 'notAccepted') {
-          setPhase('notAccepted');
+          show('notAccepted');
           return;
         }
         if (out.kind === 'expired') {
-          setPhase('expired');
+          show('expired');
           return;
         }
         // 서버가 이르라고 한 때가 없거나 너무 짧으면 2초는 쉰다(같은 오류로 곧바로 몰리지 않게).
         const wait = Math.max(2_000, (out.retryAfterSeconds ?? 0) * 1000);
-        if (timer !== undefined) clearTimeout(timer);
+        clearTimer();
         timer = setTimeout(() => void tick(), wait);
       } finally {
         inFlight = false;
       }
     };
 
-    // 다른 탭에 다녀온 뒤: 타이머를 한 번도 예약하지 않았을 때만 바로 묻는다(timer는 실행된 뒤에도 비우지 않는다).
+    // 숨겨서 멈췄다면 다시 보일 때 바로 이어 묻는다. 예약이 남았거나, 답을 기다리거나, 끝났거나, 10분이 지났으면 묻지 않는다.
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && timer === undefined && !inFlight) void tick();
+      if (document.visibilityState !== 'visible' || timer !== undefined || inFlight) return;
+      if (nextShopPollMs(current, Date.now() - acceptedAt.current, true) !== null) void tick();
     };
     document.addEventListener('visibilitychange', onVisible);
     void tick();
     return () => {
       live = false;
       stopped = true;
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimer();
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [orderId]);
