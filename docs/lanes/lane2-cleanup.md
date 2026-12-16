@@ -339,13 +339,23 @@
 - 2026-12-10 FIX-test-infra(R-1006) 닫힘: admission `f022`·`f025`·`f027`의 제어 포트 경쟁을 `PEAKET_ADMISSION_CONTROL_GRPC_PORT=0`과 `start()`가 돌려준 실제 `controlPort`로 닫았다(f021 도우미 `controlPortOutsideEphemeralRange`는 만들지 않았다). f022 **17/17**·f025 **4/4**·f027 **16/16**, 명시 포트 f021 **26/26**, admission 통합 **176/176**. `migration-check`의 `concurrent` 정규식도 `CREATE UNIQUE INDEX CONCURRENTLY`를 잡게 넓혀 `migration-check.test.mjs` **30/30**·실제 저장소 `check` 0이다.
 - OWNER-decisions-2026-12-16이 찾은 것(전부터 있던 결함, 중간): 결제 화면 미리보기 `?state=입력`이 500이다. `'use client'`인 `apps/web/src/entities/payment/browser.ts`의 함수를 서버에서 그리는 `CheckoutPreview`가 부른다. 실제 화면 `CheckoutLive`는 이 길이 아니다
 
-## COMMENTS-2026-12-16 주석 대조에서 나온 코드 쪽 의심(확인 전)
+## COMMENTS-2026-12-16 주석 대조에서 나온 코드 쪽 의심(2026-12-16 재현함)
 
-읽어서 찾은 것이고 재현하지 않았다. 고치기 전에 재현 시험부터 쓴다.
+재현 명령·출력·고칠 설계는 `docs/review/plans/FIX-comment-audit-suspects-2026-12-16.md`에 있다.
 
-- ops-svc `modules/investigations/application/verify-daily.ts`: 대조가 어긋나면(`MISMATCH`) 내보내기를 막는다고 적혀 있으나, 막는지 보는 `isSnapshotExportBlocked`를 부르는 곳이 `src` 안에 없다.
-- core-svc `ops-event.controller.ts`·`change-event-scale.ts`: 정본(POL-030, ADR-0078)은 간격 예외에 commander 재인증을 요구하는데 역할만 본다. 게이트웨이 등 다른 곳에서 보는지는 확인하지 않았다.
-- purchase-svc `approval-refund.ts`: `deadlineMs`에 절대 시각(`nowMs` + 300초)을 넘기는데 운영 gRPC 어댑터는 남은 ms로 읽고 상한으로 자른다.
-- 팬 웹 `_pages/shop-checkout/ui/ShopResultLive.tsx`: 숨은 탭에서 조회가 한 번 돌고 나면 `timer`를 비우지 않아, 다시 보여도 폴링이 이어지지 않는다.
+- ops-svc `modules/investigations/application/verify-daily.ts`: **결함**. 판이 `MISMATCH`여도 그 판을 쓰는 증거 묶음을 내보낸다. 같은 계획에서 고친다.
+- core-svc `ops-event.controller.ts`·`change-event-scale.ts`: **결함**. commander 간격 예외가 재인증 토큰 없이 통과한다. 게이트웨이도 보지 않는다. 같은 계획에서 고친다.
+- purchase-svc `approval-refund.ts`의 `deadlineMs`: **결함 아님**. 어댑터 상한이 늘 더 짧아 마감이 같다. 단위를 오해하게 하는 주석만 고친다.
+- 팬 웹 `ShopResultLive.tsx`: **결함**. 숨은 탭에서 조회가 한 번 돌면 다시 보여도 폴링이 멈춘 채다. 같은 계획에서 고친다.
+
+확인하다 새로 찾은 것(이번 범위 밖, 소유자 결정 전에는 고치지 않는다):
+
+- purchase-svc `approval-refund.ts`(A등급, 이중 환불): 여러 주문을 묶은 재량 면제에서 결제 취소 뒤 취소 행 쓰기가 실패하면, 같은 승인을 다시 실행할 때 둘째 주문부터 취소 ID가 새로 만들어져 결제 취소가 한 번 더 나간다. 단위 대역으로 재현했다.
+- purchase-svc `approval-refund.ts`(A등급, 환불 막힘): 표가 둘 이상인 주문의 결제 취소가 '결과 모름'이면, 결제에는 합계로 보내고 취소 행은 표마다 나눠 적는다. 환급 실행기의 다시 시도가 같은 취소 ID에 다른 금액을 보내게 된다. 보낸 값과 행은 재현했고, payment-svc가 그것을 `AMOUNT_MISMATCH`로 거절하는 것은 코드로만 읽었다.
+- core-svc `change-event-scale.ts`: openapi는 사유가 감사 로그에 남는다고 하는데 받은 `reason`을 쓰는 곳이 없다. 읽기만 했다.
+- 관제 화면 SCR-048: `design/d5` '올리기 간격 충돌' 행의 commander [간격 예외로 올리기] 단추가 없다(화면은 `intervalException`을 보내지 않는다). 읽기만 했다.
+
+그 밖에 남은 것:
+
 - OWNER-sort-notice-2026-12-16(R-1114) 낮음: 320×568처럼 낮은 화면에서 대기실 '순번 안내' 시트가 264px 내려간 채 열려 제목과 안내 앞부분이 바로 보이지 않는다. 첫 초점이 맨 아래 [닫기]로 가기 때문이고 전부터 있던 동작이다(모든 시트가 함께 쓰는 초점 처리, `apps/web/queue-room/src/screens/modals.ts`). 첫 초점을 제목으로 옮길지 본다
 - OWNER-sort-notice-2026-12-16(R-1114) RV-02 낮음: `checkout-sort-notice.test.mjs` ④의 사본 찾기가 2026-12-14 글(새 문장이 없는 글)의 사본을 놓친다. 그 시험을 다시 열 때 고친다

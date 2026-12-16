@@ -286,6 +286,7 @@ docs/api/openapi.yaml의 모든 작업은 허용 역할 칸 `x-peaket-roles`를 
 | 작업 | 기능 권한의 정본 | 재인증 요소 | 승인 | 서버가 보는 것 |
 | --- | --- | --- | --- | --- |
 | 위험 운영 명령(2인 명령, 명령 3 판매 일시정지, 명령 11 자동화 정지와 그 재개) | POL-021 B, docs/planning/03 §1.1 | 비밀번호·TOTP·패스키 | 명령마다 1인·2인(멈춤은 1인, 재개는 2인, ADR-0095) | ops-svc: 지금 역할, 요청자 ≠ 승인자, 재인증 요소 |
+| 회차 규모 올리기의 간격 예외(`intervalException=true`, 추천 적용 2026-12-16) | ADR-0078 결정 1, openapi `createOpsEventScaleChange` | 비밀번호·TOTP·패스키(작업 묶음은 운영 명령 `OPS_COMMAND`) | 1인. commander만, 사유 필수. 간격 예외가 아닌 올리기는 재인증이 없다 | core-svc: 지금 역할, 재인증 토큰의 계정·세션·작업 묶음·요소와 한 번 쓰기. 없거나 틀리면 403 `reauth-required`, 확인기 장애는 503 `reauth-unavailable`이다. ops-svc 운영 명령 `SCALE_CHANGE`는 재인증 토큰을 나르지 않으므로 간격 예외를 실행하지 못한다(core-svc가 거절하고 명령은 FAILED) |
 | 승인 업무(환불·면제·양도 회수·지급 묶음·수기 조정·판매 중지와 재개 등) | POL-038, transfer-refund §3.2 | 실행 직전 관리 계정 재인증. commander가 하는 승인·실행은 비밀번호·TOTP·패스키, cs_lead가 하는 승인·실행은 비밀번호·TOTP다(cs_lead는 패스키 등록 의무가 없다, POL-020. 추천 적용 2026-10-30, docs/design/d5 SCR-046 '패스키 확인' 행도 commander 승인에만 둔다) | 1인·2인(금액·횟수·종류로 서버가 판정) | ops-svc: 필요한 승인자 역할, 요청자 ≠ 승인자, 만료 다시 판정 |
 | 권한·역할 변경, 관리 계정 초대·삭제·지정 | docs/planning/03 §3 | 비밀번호·TOTP·패스키 | commander 역할의 부여·회수는 2인 | identity: 요청자 역할, 대상 역할, 자기 자신이 아님, 파트너사의 마지막 관리자를 지킨다(I-T44). 경로와 경로별 규칙은 아래 '관리 계정 관리 경로' 표다 |
 | 정산 계좌 변경 | docs/planning/03 §3 정산 계좌 변경 행 | 비밀번호·TOTP·패스키 | 1인. 예금주가 판매자와 같아야 하고, 바꾼 뒤 3영업일 지급 보류 | 그 요청을 받는 서비스: `partner_admin`, 테넌트, 재인증 요소 |

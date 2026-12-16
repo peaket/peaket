@@ -1,0 +1,177 @@
+# 작업 계획: FIX-comment-audit-suspects-2026-12-16 — 주석 대조에서 나온 의심 넷을 재현하고 결함 셋을 고친다
+
+- **묶음**: `FIX-comment-audit-suspects-2026-12-16`(FX-T14, C-T43, SCR-015). B등급 코드 기능이다. 계획 → 시험 → 시험 리뷰 → 구현. 소유자 승인 "재현하고 고치기"(2026-12-16).
+- **바탕**: 작업 폴더 `D:/ticketpass/.claude/worktrees/suspects-1216`, 가지 `fix/comment-audit-suspects-2026-12-16`, 기준 `9a34625cc`.
+- **출처**: `docs/lanes/lane2-cleanup.md` 'COMMENTS-2026-12-16 …' 절. 이 파일은 작업 계획이고 규범이 아니다.
+- **말 풀이**: '판'은 회차의 조사 기록을 그 시각에 얼려 둔 사본 한 번, '증거 묶음'은 그 판에서 뽑아 봉인한 파일 꾸러미, '간격 예외'는 대형 공연끼리 오픈을 30분 벌리는 규칙을 commander가 넘기는 일, '폴링'은 결과가 나올 때까지 되풀이해 묻는 일이다.
+
+## 계획
+
+### 1. 목표와 비목표
+
+- **목표**: 결함으로 확인된 1·2·4번을 정본대로 움직이게 하고, 결함이 아닌 3번은 단위를 오해하게 하는 주석만 바로잡는다.
+- **비목표**
+  - purchase-svc의 동작은 한 줄도 바꾸지 않는다. 3번을 보다 찾은 환불 문제 둘(§6)은 이 묶음에 넣지 않는다.
+  - 관제 화면에 [간격 예외로 올리기] 단추를 만들지 않는다.
+  - 운영 명령 `SCALE_CHANGE`가 재인증 토큰을 나르게 하지 않는다.
+  - 하루 검증이 보는 판의 범위(마지막 판만), 오류 코드, openapi를 바꾸지 않는다.
+
+### 2. 판정표
+
+| 번호 | 판정 | 영향 | 심각도 |
+| --- | --- | --- | --- |
+| 1 ops-svc 내보내기 차단 | **실제 결함** | 고정한 뒤 바뀐 기록으로 만든 증거가 기관·기획사·고소용으로 나간다. 경보(SEV2)는 울린다. 지금 운영 조립은 조사 기록 읽기가 막힌 대역(`UnavailableEvidenceInventory`)이라 봉인되는 묶음이 없어 아직 드러나지 않는다 | 중간(잠재) |
+| 2 core-svc 간격 예외 | **실제 결함** | 훔친 commander 세션만으로 재인증 없이 간격 예외를 쓸 수 있다. 돈·좌석은 바뀌지 않지만 대형 공연 둘의 오픈이 겹치고, 내리기가 없어 되돌리지 못한다 | 중간(보안) |
+| 3 purchase-svc `deadlineMs` | **결함 아님** | 없다. 아래 §3.3 | 주석만 |
+| 4 팬 웹 굿즈 결제 결과 | **실제 결함** | 결제 중 다른 탭에 다녀오면 '결제 확인 중'에 머문다. 새로고침해야 풀린다. 결제와 주문은 그대로다 | 낮음~중간 |
+
+### 3. 재현과 근거
+
+모두 커밋하지 않은 임시 시험으로 돌렸고 파일은 지웠다. 기준 트리 `9a34625cc`, 의존 패키지 build 뒤, Docker 없이 돌렸다. 서비스 시험은 그 서비스 폴더에서 `node node_modules/vitest/vitest.mjs run test/<임시 파일> --silent=false --disable-console-intercept`로 출력까지 봤다.
+
+#### 3.1 ops-svc 증거 묶음 내보내기
+
+- **정본**: `docs/features/forensic-replay.md` §6.7.2 '검증' 행. 다르면 SEV2와 보안 사고 기록이고 '그 판을 쓰는 증거 묶음 내보내기를 막는다'.
+- **코드**: `VerifyDailySnapshots`는 `main.ts`의 하루 정비에 이어져 있고 `MISMATCH`를 적는다. 그 값을 읽는 `isSnapshotExportBlocked`는 저장소 둘에 구현만 있고 부르는 곳은 시험뿐이다. `EvidenceBundles.export`는 묶음 자신의 파일·기록 해시(`#verifyBundle`)만 본다. 계획 F-04-12가 '실제 내보내기 경로가 그 값을 보는 것은 F-04-14다'라고 넘겼는데 F-04-14 계획에 그 항목이 없다.
+- **재현**: `fraud-evidence-http.test.ts`의 바탕으로 묶음을 만들어 봉인하고 그 판을 `MISMATCH`로 적은 뒤 HTTP로 내보냈다.
+
+```
+bundle.queries.snapshots [1] status SEALED
+isSnapshotExportBlocked true
+export COMPLAINT 200
+export PROMOTER 200
+```
+
+#### 3.2 core-svc 간격 예외
+
+- **정본**: ADR-0078 결정 1 '규모 올리기'(commander가 재인증하고 사유를 적어 올린다), openapi `createOpsEventScaleChange`의 `X-Reauth-Token`('intervalException=true일 때 필수')과 403('재인증 없음'), `docs/features/control-tower.md` C-T43. `docs/planning/03-policies-glossary.md` POL-030도 commander가 재인증하고 사유를 적은 '간격 예외'로만 올린다고 한다.
+- **다른 곳에서 보는가**: 보지 않는다.
+  - gw-ops: 이 경로를 core-svc로 바로 보내고 액세스 토큰만 확인한다. 재인증 토큰은 '받는 서비스가 검증'이다(`docs/security/authz-matrix.md` §5 표).
+  - ops-svc: 운영 명령 `SCALE_CHANGE`는 1인 명령이라 `reauthRequiredFor`가 거짓이고, `HttpCommandExecutor`가 `intervalException`을 토큰 없이 core-svc로 넘긴다. 즉 두 번째 우회로다.
+  - core-svc: 처리기가 머리를 읽지 않고 `checkScaleChange`는 역할만 본다.
+  - 이미 알던 빈칸이다. `docs/review/plans/BAT-620.md`가 '아직 검증하지 않는다'로 남겼고 뒤이은 묶음이 없다. 그때 없다던 검증기는 지금 core-svc에 있다(예매자 명단·배송 명단).
+- **재현**: `ops-event.http.test.ts`의 바탕으로, 29분 차이의 LARGE가 있는 회차를 commander가 올렸다.
+
+```
+보낸 머리 x-user-id,x-session-id,x-user-aud,x-user-scope
+토큰 없음 200 {"applied":true} 규모 LARGE
+엉터리 토큰 200 {"applied":true}
+```
+
+#### 3.3 purchase-svc 승인 환불의 마감
+
+- **코드**: `ApprovalRefunds`는 `nowMs + 300_000`(약 1.8조)을 넘긴다. `GrpcPaymentCancellations.cancel`은 `min(5_000, …)`, `GrpcTicketCancellations.cancel`은 `min(2_000, …)`으로 자른다. 공용 gRPC 가로채기가 요청의 남은 시간으로 한 번 더 줄인다.
+- **재현**: 답하지 않는 로컬 gRPC 서버에 실제 어댑터로 불렀다.
+
+| 넘긴 값 | 결제 취소 | 티켓 취소 |
+| --- | --- | --- |
+| 절대 시각(지금 + 300초) | `UNKNOWN`, 5,023ms | 시간 초과(4), 2,018ms |
+| 남은 300초 | `UNKNOWN`, 5,006ms | 시간 초과(4), 2,015ms |
+| 상한과 같은 값(5초·2초) | `UNKNOWN`, 5,017ms | 시간 초과(4), 2,012ms |
+
+- **까닭**: 뜻한 값(300초)도 상한보다 길어서 어느 쪽으로 읽든 늘 상한이 이긴다. 너무 긴 마감은 생기지 않고, 시간 초과는 결제에서 `UNKNOWN` → `REFUND_PENDING`으로 정상 처리된다. 마감 단위 때문에 환불이 두 번 나가거나 결과 모름이 사라지는 길은 없다. 회차 일괄 환불(`start.ts`·`relay-app.ts`)도 절대 시각을 넘기고 같은 까닭으로 괜찮다.
+- **정한 것**: 값은 그대로 두고 주석만 고친다. 값을 바꾸면 얻는 것 없이 A등급 환불 코드를 건드린다.
+
+#### 3.4 팬 웹 굿즈 결제 결과
+
+- **정본**: `docs/frontend.md` §3.6 '결제 결과 기계'(화면이 보이는 동안 10분까지 확인한다). 부품 머리말이 이 절을 정본으로 든다. 같은 절을 구현한 예매 결과(`booking-result/model/result-runtime.ts`)는 조회를 시작할 때 `timer`를 비워 바르게 움직인다.
+- **재현**: 부품을 esbuild로 묶고 React만 대역으로 바꿔 실제 `useEffect` 본문을 돌렸다. 서버 답은 늘 `ACCEPTED`다.
+
+```
+    5ms 조회 1회 (탭 visible)
+  317ms 탭 → hidden
+  969ms 조회 2회 (탭 hidden)
+ 3332ms 탭 → visible
+ 8340ms 다시 보인 뒤 5초 동안 조회 0회
+```
+
+- **까닭**: 타이머가 실행된 뒤에도 `timer`에 옛 번호가 남는다. 숨은 탭에서는 다음 타이머를 두지 않으므로 '예약 없음'인데, 다시 보일 때의 조건 `timer === undefined`는 '예약 있음'으로 읽는다.
+- **같은 자리의 작은 결함**: 첫 조회가 바로 끝난 상태(예 `FAILED`)면 반대로 `timer`가 빈 채라 다시 볼 때마다 한 번 더 묻는다(재현: 조회 1회). 아래 고침이 함께 막는다.
+
+### 4. 설계와 손댈 파일
+
+| 번호 | 파일 | 고침 | 역할 |
+| --- | --- | --- | --- |
+| 1 | `services/ops-svc/src/modules/investigations/application/fraud-evidence.ts` | `export`에서 `#verifyBundle` 바로 뒤, 양식을 가르기 전에 묶음이 쓴 판(`bundle.queries.snapshots`)마다 `isSnapshotExportBlocked(bundle.eventId, 판)`을 본다. 하나라도 참이면 지금과 같은 409 `evidence-integrity-mismatch`다. `AUTHORITY`는 내보낼 때 마지막 판을 다시 읽으므로 그 판도 `inventory.read` 전에 본다. 봉인한 묶음에 판 목록이 없으면 마지막 판으로 본다 | impl |
+| 1 | `…/application/verify-daily.ts` | 주석의 '내보내기 차단 판정'이 어디서 쓰이는지(`EvidenceBundles.export`)를 적는다 | impl |
+| 2 | `services/core-svc/src/modules/catalog/domain/scale-change-reauth.ts`(새 파일) | 포트 `ScaleChangeReauth.verify(token: string \| undefined, o: { accountId: string; sessionId: string }): Promise<boolean>`와 주입 열쇠 `SCALE_CHANGE_REAUTH`. 확인하지 못하면 던진다 | impl |
+| 2 | `…/catalog/adapters/jwks-scale-change-reauth.ts`(새 파일) | `shop/adapters/jwks-merch-export-reauth.ts`와 같은 꼴. 다른 값은 `audience: 'ops'`, `act: 'OPS_COMMAND'`다. 주소가 없을 때 쓰는 늘 거절하는 대역도 둔다 | impl |
+| 2 | `…/application/change-event-scale.ts`, `…/inbound/ops-event.controller.ts` | 처리기가 `x-reauth-token`과 계정·세션을 넘긴다. 유스케이스는 `intervalException`이고 역할이 commander일 때 공연 행 잠금을 잡기 전에 확인한다. 거짓이면 403 `reauth-required`, 던지면 503 `reauth-unavailable`. commander가 아니면 지금처럼 `commander-required`가 난다 | impl |
+| 2 | `…/catalog/catalog.module.ts`, `services/core-svc/src/app.module.ts` | 이미 있는 `exportJwks`·`reauthJti`로 조립한다. 새 환경 값은 없다. 메모리 조립은 시험이 `scaleChangeReauth`로 대역을 넘기고, 넘기지 않으면 늘 거절이다 | impl |
+| 3 | `services/purchase-svc/src/modules/refund/application/approval-refund.ts`, `…/refund/domain/ports.ts` | 주석만. 어댑터가 `deadlineMs`를 남은 ms로 읽고 상한으로 자른다는 것, 승인 환불은 절대 시각을 넘겨 늘 상한이 된다는 것을 적는다 | impl |
+| 4 | `apps/web/src/_pages/shop-checkout/ui/ShopResultLive.tsx` | 조회를 시작할 때 `timer`를 지우고 비운다. 지금 단계를 지역 변수에도 두고, 다시 보일 때 `nextShopPollMs(단계, 경과, true) !== null`일 때만 묻는다(예매 결과와 같은 조건). 머리말·`onVisible` 주석도 맞춘다 | impl |
+
+4번 고침은 임시로 넣어 같은 스크립트로 확인하고 되돌렸다. 다시 보인 직후 조회가 이어졌고(5초 동안 5회), 첫 답이 `FAILED`면 더 묻지 않았다(0회).
+
+**정본에 쓴 것**: 간격 예외 토큰의 작업 묶음 값이 정본에 없었다. `docs/security/authz-matrix.md` §6 표에 한 줄을 더해 `OPS_COMMAND`로 정했다(추천 적용 2026-12-16). 규모 올리기는 이미 운영 명령의 한 종류(`SCALE_CHANGE`)이고 identity-svc가 관제 세션에 주는 값이라 새 값이 필요 없다. 방향을 바꾸지 않아 ADR은 쓰지 않는다.
+
+### 5. 시험 목록
+
+| 이름 | 파일 | 단언 | 정본 자리 | 기준 트리 |
+| --- | --- | --- | --- | --- |
+| `FX-T14 ⑬ 세부 1 판이 MISMATCH면 그 판을 쓰는 묶음은 양식 셋 모두 409다` | `services/ops-svc/test/fraud-evidence-http.test.ts` | `AUTHORITY`(승인된 요청 포함)·`PROMOTER`·`COMPLAINT` 모두 409 `evidence-integrity-mismatch`, `EXPORTED` 기록 0, 제출 파일 만들기 0 | forensic-replay §6.7.2 '검증' | 실패 |
+| `FX-T14 ⑬ 세부 2 판이 다시 OK가 되면 내보낸다` | 같음 | `OK`로 적은 뒤 200 | 같음 | 통과(회귀) |
+| `FX-T14 ⑬ 세부 3 묶음이 쓰지 않은 판의 불일치는 PROMOTER·COMPLAINT를 막지 않고, 마지막 판을 다시 읽는 AUTHORITY는 막는다` | 같음 | 묶음은 판 1, 판 2가 `MISMATCH`: 200·200·409 | 같음 '그 판을 쓰는' | 실패 |
+| `C-T43 ⑬ 세부 1 commander 간격 예외는 재인증 토큰이 없거나 거절되면 403이고 규모가 그대로다` | `services/core-svc/test/ops-event.http.test.ts` | 403 `reauth-required`, 규모 `MEDIUM`, 판 그대로 | openapi 403, ADR-0078 결정 1 | 실패 |
+| `C-T43 ⑬ 세부 2 확인을 통과하면 올리고, 확인기 장애는 503이다` | 같음 | 200·`LARGE`, 503 `reauth-unavailable`·규모 그대로 | authz-matrix §6 | 실패(503 쪽) |
+| `C-T43 ⑬ 세부 3 간격 예외가 아닌 올리기는 재인증을 묻지 않고, operator의 예외는 commander-required다` | 같음 | 확인기 호출 0 | ADR-0078 결정 1 | 통과(회귀) |
+| `C-T43 ⑭ [ASVS v5.0.0-8.3.1] 재인증 토큰의 대상·작업 묶음·세션·계정·패스키·한 번 쓰기를 본다` | `services/core-svc/test/scale-change-reauth.test.ts`(새 파일) | `aud` ops·`act` `OPS_COMMAND`만 참. `BOOKER_EXPORT`·다른 세션·다른 계정·passkey 없음·같은 `jti` 둘째는 거짓. 키 묶음·jti 저장소 장애는 던진다 | authz-matrix §6, guidelines §7 | 실패(파일 없음) |
+| `SCR-015 결과 ⑥ 숨은 탭에서 조회가 한 번 돈 뒤 다시 보이면 바로 이어 묻는다` | `apps/web/src/_pages/shop-checkout/ui/shop-result-polling.test.mjs`(새 파일) | 다시 보인 직후 조회 +1, 이어서 다음 예약이 있다. 숨은 동안에는 예약 0 | frontend §3.6 | 실패 |
+| `SCR-015 결과 ⑦ 끝난 결제와 10분이 지난 결제는 다시 보여도 묻지 않는다` | 같음 | `FAILED` 뒤, 접수 10분 뒤 모두 조회 +0 | 같음 | 실패(`FAILED` 쪽) |
+
+시험 담당에게:
+
+- 지금 있는 `C-T43 LARGE 간격 충돌은 409이고 commander 예외로만 통과한다`(단위)와 `test-int/ops-event.int.test.ts`의 'commander 예외로 통과'는 재인증 없이 200을 기대한다. 결함을 굳힌 단언이므로 시험 담당이 토큰을 확인해 주는 대역을 넘기도록 고친다.
+- 토큰 만들기는 `services/core-svc/test/shop-merch-export-reauth.test.ts`와 `shop-reauth-fixtures.ts`의 방법을 본다.
+- 웹 시험은 소스 글자를 찾는 방식으로 쓰지 않는다. `esbuild`(apps/web의 개발 의존성)로 부품을 묶으며 `react`·`react/jsx-runtime`·`next/link`·`../api/orders`·`@/entities/product`(`/browser`)만 대역으로 바꾸고 `tsconfigRaw`의 `jsxImportSource`를 `react`로 덮으면 실제 `useEffect`가 돈다. 시계는 `node:test`의 가짜 타이머를 쓴다.
+
+### 6. 새로 찾은 것(이 묶음에서 고치지 않는다)
+
+3번의 '이중 환불·결과 모름'을 따지다 마감과 상관없는 문제 둘을 찾았다. 둘 다 돈이라 A등급이고 승인받은 넷에 들지 않으므로 소유자 결정을 받는다. 고치기로 하면 A등급 묶음(`Batch-Grade: A`) 하나로 따로 한다.
+
+- **여러 주문을 묶은 재량 면제의 이중 환불**: 둘째 주문부터의 취소 ID가 실행할 때마다 `randomUUID()`다. 결제 취소 뒤 행 쓰기가 실패하고 같은 승인을 다시 실행하면(ops-svc는 FAILED 승인을 다시 실행하게 한다) 결제사 멱등키가 달라진다. 재현(주문 둘, 면제 150,000원, 첫 행 쓰기 실패): 첫 주문은 같은 ID로 두 번이라 안전하고, 둘째 주문은 다른 ID로 50,000원이 두 번 나갔다. payment-svc는 남은 결제액 안이면 새 ID의 부분 취소를 받는다(코드로 읽음).
+- **표가 둘 이상인 주문의 결과 모름**: 결제에는 합계 200,000원을 취소 ID 하나로 보내고 행은 100,000원씩 둘로 적는다(재현). 환급 실행기는 행의 금액으로 다시 부르므로 payment-svc가 같은 ID의 금액 다름(`AMOUNT_MISMATCH`)으로 거절하고, 다시 시도가 다 차면 실패 건이 된다(코드로 읽음). 이중 환불은 아니고 자동 환불이 멈춘다.
+
+그 밖의 작은 것 둘(규모 올리기 사유가 남지 않음, SCR-048 간격 예외 단추 없음)은 `docs/lanes/lane2-cleanup.md`에 적었다.
+
+### 7. 차례와 명령
+
+```bash
+corepack pnpm install --frozen-lockfile --prefer-offline
+corepack pnpm exec turbo run build --filter=@peaket/ops-svc^... --filter=@peaket/core-svc^... --filter=@peaket/purchase-svc^...
+corepack pnpm --filter @peaket/ops-svc test test/fraud-evidence-http.test.ts
+corepack pnpm --filter @peaket/core-svc test test/ops-event.http.test.ts test/scale-change-reauth.test.ts test/change-event-scale.test.ts
+corepack pnpm --filter @peaket/web exec node --test src/_pages/shop-checkout/ui/shop-result-polling.test.mjs
+corepack pnpm exec turbo run typecheck --filter=@peaket/ops-svc --filter=@peaket/core-svc --filter=@peaket/purchase-svc --filter=@peaket/web
+corepack pnpm lint
+# Docker가 필요하다(잠금을 잡고 돌린다). ops-svc 통합 시험은 core-svc 원본을 띄운다(CLAUDE.md)
+corepack pnpm --filter @peaket/core-svc test:integration test-int/ops-event.int.test.ts
+corepack pnpm --filter @peaket/ops-svc test:integration test-int/command-execution.int.test.ts
+```
+
+합치기 전에는 core-svc·ops-svc 통합 시험 전체와 웹의 첫 JS 예산을 본다(`docs/architecture.md` §8.6 절차 8).
+
+### 8. 남은 위험
+
+- 재인증 토큰은 확인하는 순간 쓰인다. 그 뒤 409·422로 끝나면 commander가 다시 인증해야 한다. 잠금 안에서 외부 키 묶음을 읽지 않으려고 받아들인다.
+- `deploy/workloads/core-svc/values.yaml`의 환경 값은 아직 비어 있다(F-09-2 몫). 키 묶음 주소가 없으면 간격 예외는 늘 403이다. 닫히는 쪽이고 예매자 명단 내려받기와 같다.
+- 하루 검증은 마지막 판만 본다. 옛 판으로 만든 묶음은 새 판이 생긴 뒤 그 옛 판이 바뀌어도 걸리지 않는다. 정본은 '회차의 판'이라고만 적어 모든 판인지 분명하지 않다. 묶음 파일 자체의 해시는 따로 매일 본다.
+- 같은 멱등 키로 다시 온 내보내기는 막히기 전의 첫 답을 그대로 준다. 지금 묶음 해시 불일치도 같다.
+
+## 실패 확인
+
+(시험 담당이 적는다)
+
+## 시험 결과
+
+(구현 담당이 적는다)
+
+## 리뷰
+
+(리뷰 담당이 적는다)
+
+## 담당 표
+
+| 역할 | 세션 ID | 모델 | 시작 | 끝 |
+| --- | --- | --- | --- | --- |
+| plan | suspects-1216-plan | claude-opus-5-5 | 2026-12-16T19:15+09:00 | 2026-12-16T19:35+09:00 |
