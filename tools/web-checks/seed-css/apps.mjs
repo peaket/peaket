@@ -25,6 +25,10 @@ export const APPS = [
       // 언어 주소의 홈(NFR-024, ADR-0461). 언어 화면은 모두 같은 로케일 셸(LocaleProvider·문구 바꾸기)을 싣는다. 그 몫이 커지면 여기서 드러난다
       // (리뷰 WEB-polish-2026-12-14 RV-02). 예산 안이라 기준선이 필요 없다(2026-12-15 잰 값 165.6kB, 한국어 홈 165.2kB)
       { path: '/en', row: '홈·공연 상세·굿즈(ISR)' },
+      // 언어 주소의 '내 티켓'과 공연 상세(소유자 결정 D16-5, docs/frontend.md §5.8 '언어 주소의 첫 JS'). 예산을 넘어 기준선으로 막는다.
+      // layers.spec.mjs가 한국어 공연 상세를 차례(pages[1])로 고르므로 새 주소는 맨 끝에 더한다
+      { path: '/en/my/tickets', row: '월렛' },
+      { path: '/en/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01', row: '홈·공연 상세·굿즈(ISR)' },
     ],
   },
   {

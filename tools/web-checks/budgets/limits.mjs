@@ -50,3 +50,46 @@ export function median(xs) {
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
+
+/**
+ * 세 적재 지표의 값이나 한도
+ * @typedef {{ lcpMs: number, cls: number, tbtMs: number }} LoadMetrics
+ */
+
+/**
+ * 총 차단 시간만 한도를 넘었는가. 그때만 한 번 더 잰다(docs/frontend.md §5.8 '총 차단 시간은 넘으면 한 번 더 잰다').
+ * LCP나 CLS도 넘었으면 이미 실패라 다시 재지 않는다. 한도와 같은 값은 넘은 것이 아니다
+ * @param {LoadMetrics} median
+ * @param {LoadMetrics} limit
+ */
+export function needsTbtRetry(median, limit) {
+  return median.tbtMs > limit.tbtMs && median.lcpMs <= limit.lcpMs && median.cls <= limit.cls;
+}
+
+/**
+ * 판정에 쓸 값. 다시 쟀으면 총 차단 시간만 두 값 가운데 작은 값이라 두 번 모두 넘을 때만 한도를 넘는다. LCP·CLS는 늘 첫 번째 값이다
+ * @param {LoadMetrics} first
+ * @param {LoadMetrics | null | undefined} second
+ * @returns {LoadMetrics}
+ */
+export function finalMedian(first, second) {
+  return second ? { ...first, tbtMs: Math.min(first.tbtMs, second.tbtMs) } : first;
+}
+
+/**
+ * 화면 하나를 재고, 총 차단 시간만 한도를 넘었으면 한 번만 더 잰다. 두 번의 회차와 가운데 값을 모두 돌려준다
+ * @template Run
+ * @param {() => Promise<{ runs: Run[], median: LoadMetrics }>} measure 다섯 번(RUNS)을 한 묶음으로 잰다
+ * @param {LoadMetrics} limit
+ */
+export async function measureWithRetry(measure, limit) {
+  const first = await measure();
+  const second = needsTbtRetry(first.median, limit) ? await measure() : null;
+  return {
+    runs: first.runs,
+    retryRuns: second?.runs ?? [],
+    firstMedian: first.median,
+    retryMedian: second?.median ?? null,
+    median: finalMedian(first.median, second?.median),
+  };
+}

@@ -134,7 +134,42 @@
 
 ## 시험 결과
 
-(구현 담당이 적는다)
+2026-12-16, 구현 담당(`webcheck-budgets-impl`). 커밋 `55328e3b7` 위에 이 커밋의 고침을 얹은 작업 폴더에서 쟀다. 고친 곳은 `tools/web-checks`와 이 계획뿐이라 빌드한 웹 코드는 `55328e3b7`과 같다.
+
+**한 일**: `limits.mjs`에 함수 셋, `report.mjs`에 다시 잰 화면의 글, `apps.mjs` 웹 `pages` 맨 끝에 두 주소(RV-03), 기준선 파일 둘에 두 주소의 잰 값을 더했다. 한국어 주소의 기준선과 `lighthouse-baseline.json`(RV-04)은 고치지 않았다.
+
+**잰 방법**: 이 PC(Windows, Node 24.18.0)에서 웹만 운영 빌드하고(`PEAKET_BUILDS=prod node seed-css/build.mjs web`), 가짜 API(4010)와 웹 서버(4101)를 `seed-css/apps.mjs`의 명령 그대로 띄웠다. 검사는 밖에서 띄운 서버를 보게(`PEAKET_WEB_CHECKS_SERVERS=external`) 돌렸다. 세 검사 모두 브라우저를 쓰지 않고 응답만 받아 잰다.
+
+**잰 값**(gzip, kB. 첫 JS는 `reports/sizes-js/`, CSS는 `reports/sizes/`의 기록)
+
+| 주소 | 첫 JS | 첫 JS 한도 | 첫 화면 CSS | CSS 한도 | 캐시 검사 |
+| --- | --- | --- | --- | --- | --- |
+| `/en/my/tickets` | **164.6** | 165.6(새 기준선 + 1) | 51.1 | 51.6 | 대상 아님 |
+| `/en/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01` | **188.3** | 189.3(새 기준선 + 1) | 51.1 | 51.6 | HIT |
+| `/my/tickets` | 164.2 | 166 | 51.1 | 51.7 | 대상 아님 |
+| `/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01` | 188.0 | 203.3 | 51.1 | 51.7 | HIT |
+| `/` | 165.2 | 175.8 | 51.1 | 51.7 | HIT |
+| `/en` | 165.6 | 170(예산) | 51.1 | 51.7 | HIT |
+
+- 새 두 주소의 첫 JS는 앞서 적힌 2026-12-15 값(164.6·188.3)과 같다. `baseline.test.mjs`에 못박을 값은 164.6과 188.3이다(RV-01).
+- 한국어 주소는 모두 지금 한도 안이다. 월렛은 기준선보다 0.8kB, 홈은 9.6kB, 공연 상세는 14.3kB 작다. 같은 커밋을 CI에서 잰 값과는 견주지 않았다. 그래서 이 차이가 기계 차이인지, 기준선을 정한 뒤 화면이 줄어든 것인지는 여기서 가르지 못한다.
+- CSS 기준선도 잰 값 51.1을 적었다. 이 빌드에서는 웹의 모든 주소가 51.1이고, 다른 주소의 기준선 51.2는 그대로 뒀다.
+
+**결과**
+
+| 명령 | 결과 |
+| --- | --- |
+| `pnpm exec playwright test -c playwright.budgets.config.mjs --project=js --project=isr -g "web \|web:\|월렛\|결제\|캐시 화면"` | 기준선을 넣기 전 30개 가운데 4개 실패(새 두 주소가 예산을 넘음), 넣은 뒤 30개 통과 |
+| `pnpm exec playwright test -c playwright.layers.config.mjs --project=css -g "(①②③\|크기) web /"` | 넣기 전 22개 가운데 2개 실패(같은 까닭), 넣은 뒤 22개 통과 |
+| `pnpm test`(`tools/web-checks`) | 264개 통과 |
+| `pnpm exec eslint`(고친 `.mjs` 셋, 뿌리) | 통과 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0, 경고 22(이 계획에서 나온 것 없음) |
+
+**돌리지 않은 것**
+
+- Lighthouse: 실제 측정으로 다시 재기 흐름을 돌려 보지 않았다. 두 번 재는 화면이 3분 한도에 드는지는 CI에서 본다.
+- 웹이 아닌 앱 넷의 첫 JS·CSS, SEED 탐침 화면, 세 엔진 층 검사: 이 고침이 건드리지 않아 빌드하지 않았다.
+- CI 컨테이너: 리눅스에서 잰 값은 이 묶음의 CI 실행에서 처음 나온다.
 
 ## 담당 표
 
@@ -143,3 +178,4 @@
 | plan | webcheck-budgets-plan | claude-opus-5-5 | 2026-12-16T20:20+09:00 | 2026-12-16T20:58+09:00 |
 | test | webcheck-budgets-test | claude-opus-5-5 | 2026-12-16T20:27+09:00 | 2026-12-16T20:40+09:00 |
 | review | webcheck-budgets-review | claude-opus-5-5 | 2026-12-16T20:44+09:00 | 2026-12-16T20:53+09:00 |
+| impl | webcheck-budgets-impl | claude-opus-5-5 | 2026-12-16T20:58+09:00 | 2026-12-16T21:05+09:00 |

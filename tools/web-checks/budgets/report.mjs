@@ -34,10 +34,14 @@ const METRICS = [
   ['tbtMs', '총 차단 시간', (v) => String(Math.round(v))],
 ];
 
+/** 총 차단 시간을 다시 잰 화면의 판정에 붙이는 글. 다시 재지 않았으면(옛 기록 포함) 비운다 */
+const retryNote = (r) => (r.retryMedian ? `(다시 잼: ${Math.round(r.firstMedian.tbtMs)} → ${Math.round(r.retryMedian.tbtMs)}ms)` : '');
+
 /**
  * Lighthouse 표. 지표마다 가운데 값 / 한도(목표, 목표를 넘은 주소는 기준선 + 여유)를 적고, 넘은 지표를 판정에 적는다.
+ * 총 차단 시간을 다시 잰 화면은 첫 값과 다시 잰 값을 판정 칸에 함께 적는다(docs/frontend.md §5.8 '총 차단 시간은 넘으면 한 번 더 잰다').
  * 판정은 값과 한도로만 정한다. 옛 기록의 verdict·warnOnly 칸(BAT-176 임시 알림, BAT-177-r2에서 되돌림, ADR-0359)은 읽지 않는다
- * @param {{ name: string, row: string, median: Record<string, number>, limit: Record<string, number> }[]} records
+ * @param {{ name: string, row: string, median: Record<string, number>, limit: Record<string, number>, firstMedian?: Record<string, number>, retryMedian?: Record<string, number> | null }[]} records
  */
 export function lighthouseTable(records) {
   const head = ['화면', '§5.8 경로 묶음', 'LCP 가운데 / 한도(ms)', 'CLS 가운데 / 한도', '총 차단 시간 가운데 / 한도(ms)', '판정'];
@@ -46,7 +50,7 @@ export function lighthouseTable(records) {
     .map((r) => {
       const over = METRICS.filter(([k]) => r.median[k] > r.limit[k]).map(([, ko]) => ko);
       const cells = METRICS.map(([k, , fmt]) => `${fmt(r.median[k])} / ${r.limit[k]}`);
-      return row([r.name, r.row, ...cells, over.length ? `한도 초과: ${over.join('·')}` : '한도 안']);
+      return row([r.name, r.row, ...cells, `${over.length ? `한도 초과: ${over.join('·')}` : '한도 안'}${retryNote(r)}`]);
     });
   return [row(head), sep(head.length), ...rows];
 }
