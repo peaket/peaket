@@ -61,6 +61,8 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 ## 진행 로그
 
 - 2026-12-16 R-1113: **FIX-rtgw-slow-grid-test-2026-12-16 — 느린 연결의 1초 전송을 간격 대신 격자로 본다**(시험만, S-T14·RF-T12). 통합 35·단위 105 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1112: **OWNER-sentry-us-2026-12-16 — Sentry 미국 저장 위치를 개인정보 문서와 처리방침 화면에 반영한다**(C, OPS-070·LCH-180·POL-027, ADR-0472). 처리방침 시험 10/10·doc-check 오류 0. 자세한 것은 progress-archive.
+- 2026-12-16 R-1111: **LCH-150-scanner-symlink-2026-12-16 — ConfigMap 심링크 경로에서 모의 악성 코드 검사기가 끝나던 문제를 고치고 LCH-150 T2 일부·OPS-140 Docker 검증을 남긴다**(버그 고침, LCH-150·F-10-2·D-T35·OPS-140). 모의 스캐너 실경로 비교·LCH150 ⑩ 3/3, kind lane4-demo 201 READY·TOO_SMALL 확인, promtool 14/14·ops 통합 12/12·platform 3/3. 자세한 것은 progress-archive.
 - 2026-12-16 R-1110: **LOCAL-CHECKS-2026-12-16 — SCR-011 미리보기 500과 마감 통합 시험의 빈 실시간 표를 고친다**(버그 고침, F-07-9·F-04-5·F-04-6·LCH-170·OPS-230·A-T8). CheckoutForm을 클라이언트 경계로 두어 개발 미리보기가 360/768에서 판매자 고지·7항목을 그린다(R-1107이 남긴 SCR-011 미리보기 500을 닫음). test_close_runner가 rt 표·뷰와 판매 사건을 세워 실시간 대조를 통과한다. web 1575/1575, data/tests_int 16/16, ops-140 promtool 14/14, GAT-350 S1 33/33·S2 10/10·S3~S6 4/4·t1 3/3, roles-check·doc-check 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1109: **FIX-dev-tool-vulns-2026-12-16 — 뿌리 밖 잠금 파일의 취약점을 고치고 CI가 모든 잠금 파일을 보게 한다**(C, BAS-010). 여섯 곳 감사에서 예외 밖 치명·높음 0. 자세한 것은 progress-archive.
 - 2026-12-16 R-1105: **INTEGRATE-2026-12-16-wave4-ci — wave4 통합 뒤 CI의 대역 포트·일반 긁기·Trivy 설정 검사 실패를 고친다**(CI 수리, INF-020·F-01-5·F-11-2). mesh-netpol `PORT_KINDS`에 `webhook`·`ingest` 추가, 일반 긁기에서 `ops-svc-bot-sample` 제외, `otel-agent`의 `hostNetwork` 제거와 여섯 워크로드 파드 보안 맥락 보강. 대상 시험·정적 검사·로컬 Trivy(HIGH 이상 0)·doc-check·records·roles-check 통과. 자세한 것은 progress-archive.
@@ -75,5 +77,3 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-12-16 R-1096: **INTEGRATE-2026-12-16-wave2-ci — 게이트웨이 라우트 생성물을 다시 만들고 데모 공개 egress를 ADR-0469로 받아들인다**(CI 수리, INF-010·F-09-12·INF-050). gateway-routes --check·scan-gate·doc-check·records·roles-check 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1095: **F-04-19-cleanup-2026-12-16 — F-04-19 잔여 시험·문서를 보강하고 연구 내보내기 멱등 재생을 고친다**(문서·시험, F-04-19·FX-T10·FX-T17·FX-T21·FX-T22·A-T23·A-T24). ops 2394/2394·typecheck·lint 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1094: **INF-010-030-2026-12-16 — INF-010을 닫고 INF-030 야간 예약 실행 성공을 BUILD_ORDER에 적는다**(문서, INF-010·INF-030). ci-kind·dast-nightly·perf-nightly 예약 성공 확인. 자세한 것은 progress-archive.
-- 2026-12-16 R-1093: **INF-050-demo-2026-12-16 — 데모 클라우드 계획의 구성·비용·Terraform·검사기·런북을 갖춘다**(B, INF-050·F-09-12). 데모 시험 46/46·cloud-plan --check 통과. 자세한 것은 progress-archive.
-- 2026-12-16 R-1092: **lane5-cleanup-2026-12-16 — lane5 정리 목록의 로컬 낮음 지적을 고친다**(C, F-07-15·F-07-16·F-06-3). core 18·ops 3·payment 154·purchase 14 통과. 자세한 것은 progress-archive.
