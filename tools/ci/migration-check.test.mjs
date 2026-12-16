@@ -38,10 +38,13 @@ function migrationRoot(files) {
 }
 
 function run(args, options = {}) {
+  // CI의 main 푸시에서는 GITHUB_REF가 refs/heads/main이고, 검사기는 그때 --base 대신 origin/develop을 기준으로 삼는다.
+  // 물려받으면 시험이 준 기준을 보지 않으므로 지운다. 필요한 시험만 options.env로 넣는다
+  const { GITHUB_REF: _inherited, ...inherited } = process.env;
   const result = spawnSync(process.execPath, [CLI, ...args], {
     cwd: options.cwd ?? REPO,
     encoding: 'utf8',
-    env: { ...process.env, ...(options.env ?? {}) },
+    env: { ...inherited, ...(options.env ?? {}) },
     timeout: 30_000,
   });
   return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', error: result.error };
