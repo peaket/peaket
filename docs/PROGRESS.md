@@ -61,6 +61,7 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 ## 진행 로그
 
 - 2026-12-16 R-1104: **LCH-330-metrics-2026-12-16 — 지표 32 카드와 부정 예매 집계 적재 경로를 로컬 범위로 잇는다**(B, LCH-330·A-T24). close-runner 36/36·analytics-ingest 19/19·typecheck·eslint·dbt parse 통과, ADR-0470. 실제 ClickHouse 어댑터·운영 생산자·Docker 통합은 남음. 자세한 것은 progress-archive.
+- 2026-12-16 R-1103: **INF-020-observability-2026-12-16 — 관측 수집기·Pyroscope·exporter·SLO 규칙·mesh 배포 자리와 CloudFront 태그를 갖춘다**(배포·시험, INF-020). 정적 시험 56/56·90/90·74/74, 수집기·관측 저장소·경보·mesh 검사, platform-security all, terraform fmt·cloudfront validate, doc-check 통과. Grafana SSO 공급자·비밀 경로는 정본에 값이 없어 남은 결정. AWS/kind/Helm·런타임은 T4 미실행. 자세한 것은 progress-archive.
 - 2026-12-16 R-1102: **F-08-1-t2-2026-12-16 — 2026-12-16 공식 20회 좌석맵 측정(Worker 미달)을 장부·보고서·BUILD_ORDER에 기록한다**(문서, FE-T10·LCH-200). 장부 `2026-12-16-f081-lab-warm-r1`(fail), Worker 첫 그림 p75 1,313.5ms 미달·CPU p95 9.4%. 자세한 것은 progress-archive.
 - 2026-12-16 R-1101: **INF-020-evidence-2026-12-16 — 진단 증거 버킷·증거 수집기 배포·데이터 사용자·Alertmanager 수신 설정을 준비한다**(INF-020·F-01-1·F-01-6). 정적 시험 173개(건너뜀 1)·작업 부하 71/71·데이터 계층·보존 규칙·경보·보안·스테이징·메시 검사·terraform fmt/validate·doc-check 통과. 실제 AWS apply·이미지 게시·배포 뒤 확인은 T4 미실행. 자세한 것은 progress-archive.
 - 2026-12-16 R-1100: **INF-040-2026-12-16 — kind 장부 재확인·로컬 Prometheus 규칙 e2e·D-T18 ② 장부 정리를 묶는다**(B, INF-040·F-09-8). 규칙 대조 시험 17/17·kind-recovery·f09-8-t3 16/16·ledger 통과. 자세한 것은 progress-archive.

@@ -1142,6 +1142,7 @@
 | R-1100 | kind 장부 재확인 항목에 CI 근거가 없고 로컬 Prometheus rule_files는 정적 시험만이며 D-T18 ② notes와 장부 생성물이 어긋나 있었다 | INF-040-2026-12-16 | INF-040·F-09-8 | 통과 |
 | R-1101 | INF-020 ⑩⑪ 진단 증거 버킷·증거 수집기 배포·데이터 사용자·Alertmanager 수신 설정 자리가 비어 배포를 준비할 수 없었다 | INF-020-evidence-2026-12-16 | INF-020·F-01-1·F-01-6 | 완료 |
 | R-1102 | 2026-12-16 공식 20회 좌석맵 측정(Worker 미달) 결과가 장부·측정 보고·BUILD_ORDER·장부 notes에 기록되지 않았다 | F-08-1-t2-2026-12-16 | FE-T10·LCH-200 | 통과 |
+| R-1103 | INF-020 관측 배포 자리(수집기·Pyroscope·exporter·SLO 규칙·mesh·CloudFront 태그)와 대조 시험이 비어 배포를 준비할 수 없었다 | INF-020-observability-2026-12-16 | INF-020 | 완료 |
 | R-1104 | LCH-330 T1의 지표 32 카드와 부정 예매 집계(brz_ops_fraud_summary) 적재 경로가 비어 있었다 | LCH-330-metrics-2026-12-16 | LCH-330·A-T24 | 통과 |
 
 ## 4. 숫자 일치표
