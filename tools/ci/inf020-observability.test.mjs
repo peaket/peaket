@@ -126,7 +126,7 @@ test('INF020-OBS ② 수집기 셋 배포·RBAC·Egress NetworkPolicy·설정 Co
   assert.deepEqual(agentC.args, ['--config=/etc/otelcol/agent.yaml', '--config=/etc/otelcol/access-log.yaml']);
   assert.ok(ds.spec.template.spec.volumes.some((v) => v.hostPath?.path === '/var/log/pods'));
   assert.ok(ds.spec.template.spec.volumes.some((v) => v.hostPath?.path === '/var/lib/otelcol'));
-  assert.ok(agentC.env.some((e) => e.name === 'K8S_NODE_NAME' && e.valueFrom?.fieldRef?.fieldPath === 'metadata.name'));
+  assert.ok(agentC.env.some((e) => e.name === 'K8S_NODE_NAME' && e.valueFrom?.fieldRef?.fieldPath === 'spec.nodeName'));
   assert.ok(agentC.env.some((e) => e.name === 'PEAKET_CLUSTER'), 'PEAKET_CLUSTER 환경 값 자리');
   assert.equal(ds.metadata?.labels?.['app.kubernetes.io/name'], 'otel-collector');
 
