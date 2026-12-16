@@ -18,6 +18,7 @@ export { BOT_SAMPLE_WORKER, botSampleGroupId } from './bot-sample-worker.js';
 type Env = Record<string, string | undefined>;
 const list = (v: string | undefined) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
+/** 환경 값을 검사하고 기본값을 채운다. local·ci만 레지스트리 주소·ClickHouse 비밀 없이 돈다(그 밖은 시작하지 않는다) */
 export function loadBotSampleIngestConfig(env: Env) {
   const missing = ['PEAKET_ENV', 'PEAKET_KAFKA_BROKERS', 'PEAKET_ANALYTICS_CLICKHOUSE_URL'].filter((k) => !env[k]);
   if (missing.length) throw new Error(`bot-sample-ingest 설정이 비었다: ${missing.join(', ')}`);

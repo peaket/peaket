@@ -1,4 +1,9 @@
 // BAT-455 받는 층: 팬 알림 설정·웹 푸시 구독·한 번 누름 수신 거부(openapi identity 태그, GAT-250, N-T17·N-T18·N-T20).
+// 경로: GET v1/subscriptions, POST·DELETE v1/events/:eventId/subscriptions(회차별 신청),
+//       POST v1/push-subscriptions, DELETE v1/push-subscriptions/:subscriptionKey(웹 푸시 구독),
+//       POST v1/subscription-opt-outs/:optOutToken(메일·문자 안내의 수신 거부 링크).
+// 오류는 도메인의 FanNotifyProblem을 HTTP 문제 응답(ProblemError)으로 옮긴다. 매핑표에 없는 코드는
+// 매핑에 실패해 500이 된다(새 코드를 더하면 표도 함께 늘린다). 수신 거부는 로그인 없이 토큰만으로 동작해야 하므로 public이다.
 import { Controller, Delete, Get, Header, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import {

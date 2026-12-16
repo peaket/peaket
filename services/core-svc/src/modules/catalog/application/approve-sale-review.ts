@@ -44,6 +44,11 @@ export class ApproveSaleReview {
     @Optional() @Inject(HomeCacheInvalidator) private readonly homeCache?: HomeCacheInvalidator,
   ) {}
 
+  /**
+   * 승인을 적용한다. 차례: 소속(404) → 잠금 밖 연결 검사(422) → 지급대행·결제사 채널 조건(409·422·503) → 규모 잠금 → 공연 행 잠금 안에서
+   * 상태 재확인(409)·연결 재검사·수수료율 고정·회차 규모 누락(422)·명단 누락(422)·승인 쓰기 → 커밋 뒤 판매 설정 사본·CDN·홈 캐시.
+   * 커밋 뒤의 사본·캐시 실패는 로그만 남기고 승인은 성공으로 둔다(정비 일과 TTL이 다시 맞춘다).
+   */
   async run(q: ApproveSaleReviewInput): Promise<{ applied: true; events: number }> {
     const tenantId = await this.store.promoterOf(q.productionId);
     if (!tenantId) throw notFound();

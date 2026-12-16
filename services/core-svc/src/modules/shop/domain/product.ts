@@ -150,6 +150,7 @@ export function toView(p: ProductRecord, now: Date, linked: { productionId: stri
   };
 }
 
+// 티켓 연동 여부와 연결 회차는 함께 움직여야 한다. 하나만 바꾸면 화면과 주문 검사가 어긋난다.
 function checkTicketLink(ticketLinked: boolean, linkedEventId: string | null): void {
   if (ticketLinked !== (linkedEventId !== null)) throw bad('product-ticket-link-invalid', '티켓 연동 여부와 연결 회차가 맞지 않습니다');
 }
@@ -174,6 +175,8 @@ export function validateInput(input: ProductInput): void {
   if (input.limitedQty !== null && input.limitedQty !== undefined && input.limitedQty < 0) throw bad('product-limited-qty-invalid', '한정 수량이 0보다 작습니다');
 }
 
+// 고침은 일부 칸만 올 수 있으므로, 기존 행에 덮어쓴 최종 모습(merged)으로 검사한다.
+// 그래야 수령 방식만 바꿔 배송비 칸이 비는 경우를 놓치지 않는다.
 export function validatePatch(merged: Pick<ProductRecord, 'ticketLinked' | 'linkedEventId' | 'fulfillments' | 'shippingFee' | 'returnShippingFee' | 'returnAddress' | 'limitedQty'>): void {
   checkTicketLink(merged.ticketLinked, merged.linkedEventId);
   checkFulfillments(merged.fulfillments);

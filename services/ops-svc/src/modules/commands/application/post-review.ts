@@ -267,6 +267,7 @@ export class PostReviews {
     const mine = new Set(eventIdsOf(c));
     const out: { commandId: string; type: string; state: string; createdAt: string }[] = [];
     let cursor: string | undefined;
+    // 쪽당 100건, 다섯 쪽까지만 본다. 이 칸 하나 때문에 조회 응답이 끝없이 길어지지 않게 하는 상한이다.
     for (let page = 0; page < 5; page += 1) {
       const p = await this.deps.store.list({ limit: 100, ...(cursor !== undefined ? { cursor } : {}) });
       for (const x of p.items) {

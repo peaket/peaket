@@ -5,7 +5,9 @@ import type { Database } from '@peaket/platform';
 import type { MerchInquiryOrders } from '../../domain/ports.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 화면에 보이는 굿즈 주문번호(0070 이전 주문은 M+UUID 앞 12자리, 겹치면 M+md5 앞 12자리를 쓴다) */
 const ORDER_NUMBER = /^M[0-9A-Z]{12}$/;
+/** 한 번에 확인하는 주문 참조 상한. 문의 목록 한 쪽의 주문을 함께 묻고, 넘는 것은 확인하지 않는다 */
 const MAX_REFS = 50;
 
 const STATUS_LABEL: Readonly<Record<string, string>> = {

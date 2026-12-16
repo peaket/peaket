@@ -77,6 +77,11 @@ export class NotificationSender {
     this.#enabled = env.PEAKET_NOTIFY_SENDER_MODE?.trim() === 'fake';
   }
 
+  /**
+   * 알림 하나를 보낸다. 멱등 키는 `종류:주문`이라 같은 주문의 같은 알림을 다시 보내도 처음 결과를 돌려준다.
+   * fake 모드가 아니면 보내지 않고 UNAVAILABLE을 남긴다(운영에서 실제 대행이 붙기 전의 안전한 기본값).
+   * 보낸 기록은 프로세스 메모리에만 두고, 전송기로 보낸 경우 10,000건을 넘으면 오래된 것부터 버린다(ledger를 받았으면 낱건 원장에도 적는다).
+   */
   async send(input: FanNoticeEvent): Promise<FanNoticeDelivery> {
     if (!TYPES.has(input.type)) throw new NotificationSenderProblem('INVALID', '알 수 없는 알림 종류입니다');
     if (!UUID.test(input.orderId) || !UUID.test(input.eventId) || !UUID.test(input.accountId)) throw new NotificationSenderProblem('INVALID', 'ID 모양이 올바르지 않습니다');

@@ -1,4 +1,5 @@
 // 승인 업무(COMMANDER_ROLE_CHANGE) 저장소: 메모리(시험·local)와 PostgreSQL(운영).
+// 정본 표는 approval_request·approval_vote다. 이 저장소는 version 칸 대신 updated_at을 낙관적 잠금 값으로 쓴다.
 import { DATABASE, type Database } from '@peaket/platform';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
@@ -13,6 +14,7 @@ export class MemoryRoleChangeApprovalStore implements RoleChangeApprovalStore {
     const r = this.rows.get(approvalId);
     return r ? { ...r } : null;
   }
+  /** expectedVersion은 지금 행의 updatedAt(ms)이다. 다르면 다른 요청이 먼저 고친 것이라 false */
   async save(r: RoleChangeApprovalRecord, expectedVersion: number): Promise<boolean> {
     const cur = this.rows.get(r.approvalId);
     if (!cur || cur.updatedAtMs !== expectedVersion) return false;
@@ -84,6 +86,7 @@ export class DrizzleRoleChangeApprovalStore implements RoleChangeApprovalStore {
     return row ? toRecord(row) : null;
   }
 
+  /** expectedVersion(updated_at)이 같을 때만 상태를 쓰고, 승인자 표도 같은 트랜잭션에 넣는다 */
   async save(r: RoleChangeApprovalRecord, expectedVersion: number): Promise<boolean> {
     return this.database.transaction(async (tx) => {
       const done = await tx.execute(sql`

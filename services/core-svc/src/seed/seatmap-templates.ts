@@ -5,6 +5,10 @@ import type { Database } from '@peaket/platform';
 import { section, venue } from '../modules/catalog/adapters/db/schema.js';
 import { StaticTemplateCatalog } from '../modules/catalog/adapters/static-template-catalog.js';
 
+/**
+ * 템플릿 정의를 TEMPLATE 공연장 행으로 넣거나 같은 값으로 덮고, 구역 행은 지우고 다시 넣는다(한 트랜잭션).
+ * 여러 번 돌려도 같은 값이 되어 배포 때마다 안전하다. 넣은 템플릿 수를 돌려준다.
+ */
 export async function seedSeatmapTemplates(db: Database, catalog: StaticTemplateCatalog): Promise<number> {
   const defs = catalog.definitions();
   await db.transaction(async (tx) => {

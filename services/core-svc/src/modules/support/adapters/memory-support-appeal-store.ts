@@ -1,4 +1,6 @@
 // F-04-15 support 메모리 저장소(local·ci·시험). 실제 저장소 시험이 이 클래스를 직접 쓴다.
+// 소명 행과 멱등 기록을 Map 두 개로 든다. 멱등 키는 `계정:작업:키`이고, findIdempotent·claim은 같은 키의 요청 지문이 다르면 'reused'로 답한다.
+// put은 이미 끝난 요청의 재생을 바로 돌려주고, claim→finishClaim은 처리 중인 요청을 다른 요청이 가로채지 않게 한다.
 import type { AppealRecord } from '../domain/appeal.js';
 import type { IdempotentClaim, IdempotentLookup, IdempotentWrite, SupportAppealStore } from '../domain/ports.js';
 

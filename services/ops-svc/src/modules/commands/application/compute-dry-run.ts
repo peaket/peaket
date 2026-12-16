@@ -1,5 +1,6 @@
 // dry-run 계산(ADR-0340 결정 2). 미리보기(저장하지 않음)와 접수(DRY_RUN 사건에 기록)가 같은 함수를 쓴다.
-// 센 값은 유형별 DryRunSource로 세고, 원천이 없거나 실패하면 unavailable에 적는다(접수를 막지 않는다). 예측 식은 명령 1만이다.
+// 센 값은 유형별 DryRunSource로 세고, 원천이 없거나 실패하면 unavailable에 적는다(접수를 막지 않는다).
+// 예측 식은 명령 1과 명령 12·6 결제 갈래다(ADR-0349 결정 4·6, dry-run.ts의 predictionsOf).
 import { DEFAULT_PROTECTED_RANGES, type ProtectedRangeList } from '../domain/protected-ranges.js';
 import { blockApprovalOfParams, reauthRequiredFor, approvalModeOf, type CommandType } from '../domain/command.js';
 import { DRY_RUN_KEYS, DRY_RUN_VERSION, limitsOf, predictionsOf, type CommandDryRun, type DryRunCountResult, type DryRunSource, type DryRunTarget } from '../domain/dry-run.js';

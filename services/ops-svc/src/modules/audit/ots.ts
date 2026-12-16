@@ -143,6 +143,7 @@ class Reader {
   }
 }
 
+/** 정수를 LEB128 varuint로 쓴다(7비트씩, 윗비트가 이어짐을 뜻한다) */
 export function varuint(n: number): Buffer {
   if (!Number.isSafeInteger(n) || n < 0) throw new RangeError('varuint는 0 이상의 안전한 정수다');
   const out: number[] = [];
@@ -278,6 +279,7 @@ export function parseOtsHeader(bytes: Uint8Array): { readonly version: number; r
 export function parseOtsFile(bytes: Uint8Array): OtsFile {
   const buf = Buffer.from(bytes);
   const head = parseOtsHeader(buf);
+  // 머리(magic ‖ varuint 판 ‖ 해시 연산 1바이트 ‖ 다이제스트 32바이트)를 건너뛰고 타임스탬프부터 읽는다
   const r = new Reader(buf.subarray(OTS_HEADER_MAGIC.length + varuint(head.version).length + 1 + 32));
   const timestamp = readTimestamp(r, head.digest, 0);
   if (!r.done) throw new OtsFormatError('trailing-bytes');
@@ -329,6 +331,10 @@ export interface OpenTimestampsCalendar {
   upgrade(uri: string, commitment: Buffer): Promise<Buffer | undefined>;
 }
 
+/**
+ * 캘린더 응답을 상한(OTS_RESPONSE_MAX_BYTES)까지만 읽는다. `content-length`는 없거나 틀릴 수 있어
+ * 실제로 받은 양도 함께 세고, 넘으면 그 자리에서 끊어 메모리를 지킨다.
+ */
 const readLimited = async (res: Response): Promise<Buffer> => {
   const len = Number(res.headers.get('content-length') ?? '0');
   if (len > OTS_RESPONSE_MAX_BYTES) throw new OtsFormatError('response-too-large');

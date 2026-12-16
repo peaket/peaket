@@ -77,10 +77,7 @@ export interface ProductionImageTx {
   update(imageId: string, patch: { alt?: string; order?: number; version: number; updatedAt: Date }): Promise<void>;
 }
 
-/** 해석 작업의 답(PARSED면 core-svc가 계약 스키마로 이미 본 배치, 스키마에 맞지 않으면 'invalid') */
-/**
- * 해석 작업의 답. PARSED면 core-svc가 먼저 개수 상한을 보고(tooMany, 스키마보다 먼저) 그다음 계약 스키마로 본 배치다(맞지 않으면 'invalid')
- */
+/** 해석 작업의 답. PARSED면 core-svc가 먼저 개수 상한을 보고(tooMany, 스키마보다 먼저) 그다음 계약 스키마로 본 배치다(맞지 않으면 'invalid') */
 export type SeatmapParse =
   | { status: 'PARSED'; layout: CheckedLayout | 'invalid'; tooMany?: TooMany; errors: SeatmapIssue[]; ignored: string[] }
   | { status: 'REJECTED'; errors: SeatmapIssue[] };

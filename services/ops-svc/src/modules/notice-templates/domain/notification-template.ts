@@ -167,8 +167,10 @@ export interface NotificationTemplateEventView {
 }
 
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+// 양방향 제어 문자(U+202A~U+202E·U+2066~U+2069)는 글자 순서를 뒤집어 보이게 할 수 있어 검토자가 문안을 잘못 읽는다.
+// 그래서 저장 전에 지운다(다른 문안 검사와 같은 규칙, ASVS 1.3.3).
 
-/** 문안 정규화: NFC, CRLF→LF, 제어·양방향 제어 문자 제거, 끝 공백 제거 */
+/** 문안 정규화: NFC, CRLF→LF, 제어·양방향 제어 문자 제거, 끝 공백 제거(ASVS 1.3.3) */
 export function normalizeTemplateText(raw: string): string {
   return raw.normalize('NFC').replace(/\r\n?/g, '\n').replace(CONTROL, '').trim();
 }

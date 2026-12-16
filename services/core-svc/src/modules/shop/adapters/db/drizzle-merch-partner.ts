@@ -59,6 +59,10 @@ function stateOf(r: Row, itemId: string, orderId: string): PartnerItemState {
   };
 }
 
+/**
+ * 항목 목록의 커서(키셋 페이지네이션). 마지막 줄의 (주문 시각, 항목 ID)를 base64url 글자로 담는다.
+ * OFFSET을 쓰지 않으므로 앞에 줄이 더해져도 다음 쪽이 밀리지 않는다. 모양이 깨진 커서는 undefined(첫 쪽)다.
+ */
 const encodeItemCursor = (row: PartnerItemRow): string => Buffer.from(`${row.orderedAt.getTime()}:${row.item.itemId}`).toString('base64url');
 const decodeItemCursor = (c: string): { at: number; id: string } | undefined => {
   try {
@@ -69,6 +73,7 @@ const decodeItemCursor = (c: string): { at: number; id: string } | undefined => 
     return undefined;
   }
 };
+/** 통계 목록의 커서: 마지막 줄의 (주문 수, 상품 ID). 정렬이 주문 수 내림차순이라 이 두 값이 자리를 정한다 */
 const encodeStatsCursor = (row: { orderCount: number; productId: string }): string => Buffer.from(`${row.orderCount}:${row.productId}`).toString('base64url');
 const decodeStatsCursor = (c: string): { count: number; id: string } | undefined => {
   try {
@@ -115,6 +120,9 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
   }
 
   async stats(q: PartnerStatsQuery): Promise<PartnerStats> {
+    // 통계의 하루 경계는 KST 달력 날짜다. UTC 시각에 9시간을 더해 날짜로 자른다
+    // (openapi listPartnerMerchOrderStats의 from·to가 '주문 날짜(KST)'다).
+    // 부가 상품(ticket_linked)은 굿즈 통계에서 뺀다. 취소·환급된 항목은 수량 합에서 빼되 취소 수로 센다.
     const common = sql`
       o.promoter_id = ${q.promoterId} and o.status = 'PAID' and o.fulfillment in ('DELIVERY', 'PICKUP')
       and o.ordered_at >= ${new Date(q.fromMs)} and o.ordered_at < ${new Date(q.toMsExclusive)}
@@ -185,11 +193,16 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
     };
   }
 
+  /** 내려받기용 전체 목록(쪽 나눔 없음). 조건과 차례는 itemPage와 같다 */
   async listForExport(q: PartnerItemFilter): Promise<PartnerItemRow[]> {
     const rows = rowsOf(await this.db.db.execute(sql`${ITEM_SELECT} where ${itemWhere(q)} order by o.ordered_at desc, i.id desc`));
     return rows.map(partnerRowOf);
   }
 
+  /**
+   * 송장 등록(I3). 항목을 잠그고 READY·SHIPPED일 때만 쓴다. 보낸 판이 있으면 지금 판(xmin)과 같아야 한다.
+   * READY면 SHIPPED로 옮기고, SHIPPED면 송장 값만 고친다(잘못 넣은 송장 고치기).
+   */
   async setShipment(i: { promoterId: string; itemId: string; carrier: string; trackingNo: string; expectedVersion?: number | undefined; nowMs: number }): Promise<PartnerShipmentOutcome> {
     return this.db.transaction(async (tx) => {
       const locked = await this.#locked(tx, i.promoterId, i.itemId);
@@ -212,6 +225,10 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
     });
   }
 
+  /**
+   * 반품 도착 확인(I11). 같은 멱등 키로 다시 오면 처음 응답을 그대로 돌려준다(IdempotencyStore가 같은 트랜잭션에 기록).
+   * 도착 상태는 RETURN_REQUESTED뿐이라 그 밖은 409다.
+   */
   async receiveArrival(once: IdempotencyRequest, i: { promoterId: string; itemId: string; nowMs: number }): Promise<PartnerItemState> {
     return this.db.transaction((tx) =>
       this.#idem.run(tx, once, {
@@ -233,6 +250,10 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
     );
   }
 
+  /**
+   * 반품 거절(I13). 거절 사유·근거를 DISPUTED로 남긴다. 이미 환급이 시작된 항목(resolved_at이 없는
+   * merch_refund_item이 있음)은 되돌릴 수 없어 409다.
+   */
   async rejectArrival(
     once: IdempotencyRequest,
     i: { promoterId: string; itemId: string; reasonCode: 'DAMAGED_BY_BUYER' | 'VALUE_LOST_BY_USE'; evidence: string; nowMs: number },
@@ -260,6 +281,10 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
     );
   }
 
+  /**
+   * 현장 수령(교환권 확인). 주문과 그 항목을 잠그고, PAID 현장 수령 주문의 READY 항목만 PICKED_UP으로 옮긴다.
+   * 이미 수령한 항목이 섞여 있으면 남은 READY만 옮기고, 옮길 것이 없으면 409다.
+   */
   async pickup(once: IdempotencyRequest, i: { promoterId: string; orderId: string; nowMs: number }): Promise<PartnerPickupResult> {
     return this.db.transaction((tx) =>
       this.#idem.run(tx, once, {
@@ -297,6 +322,11 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
     );
   }
 
+  /**
+   * 송장 묶음 등록(I3 대량). 행마다 형식·소속·상태를 보고, 받을 수 있는 행만 쓴다. 실패한 행은 까닭과 함께 돌려준다.
+   * 같은 송장이 이미 붙어 있으면 쓰지 않고 성공으로 센다(다시 올린 파일이 멱등 키가 달라도 결과가 같다).
+   * 항목은 파일에 나온 순서와 상관없이 ID 순서로 잠가, 두 요청이 서로 엇갈려 잠그는 교착을 줄인다.
+   */
   async importShipments(once: IdempotencyRequest, i: { promoterId: string; rows: readonly ShipmentImportRow[]; nowMs: number }): Promise<ShipmentImportResult> {
     return this.db.transaction((tx) =>
       this.#idem.run(tx, once, {

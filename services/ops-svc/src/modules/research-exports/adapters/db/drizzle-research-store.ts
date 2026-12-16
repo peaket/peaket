@@ -1,4 +1,5 @@
 // F-04-19 연구 내보내기 Drizzle 저장소(ops DB, 마이그레이션 0040). 바이트는 저장하지 않는다.
+// 파일 본문은 내보내기 버퍼(메모리)에 두고 기한이 지나면 지운다. 이 표는 누가·언제·무엇을 뽑았는지와 상태만 남긴다.
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, gte, lt, lte } from 'drizzle-orm';
 import type { Database } from '@peaket/platform';
@@ -82,6 +83,7 @@ export class DrizzleResearchExportStore implements ResearchExportStore {
   }
 
   async listPending(nowMs: number, limit: number): Promise<ResearchExportRecord[]> {
+    // 이미 만료된 PENDING은 고르지 않는다. 뒤늦게 도는 작업이 기한 지난 내보내기를 만들지 않게 한다.
     const rows = await this.db.db
       .select()
       .from(researchExport)

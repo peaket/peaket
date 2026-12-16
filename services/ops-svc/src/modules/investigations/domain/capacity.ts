@@ -26,6 +26,10 @@ export interface CapacityEstimate {
 
 const ASSUMPTIONS = ['선형 비례', '1/10 규모 측정값 × 10', '실측 아님'] as const;
 
+/**
+ * 1/10 규모 측정값을 배율(기본 10)만큼 늘려 목표와 견준다. 측정이 없으면 [추정]을 붙이지 않고 '미측정'으로 남긴다.
+ * 결과의 label·verdict가 추정과 실측을 섞지 않게 하는 표시다.
+ */
 export function extrapolateCapacity(m: CapacityMeasurement, o: { factor?: number } = {}): CapacityEstimate {
   const factor = o.factor ?? 10;
   if (!Number.isFinite(factor) || factor <= 0) throw new RangeError('외삽 배율은 0보다 큰 유한한 수여야 합니다');

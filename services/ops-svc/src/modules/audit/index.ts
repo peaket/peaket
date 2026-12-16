@@ -1,4 +1,6 @@
-// 감사 모듈의 공개 면.
+// 감사 모듈의 공개 면(공개 API). 다른 컨텍스트·시작 조립·작업은 이 파일로만 감사 기능을 가져온다(architecture §3.1).
+// 감사 체인·MAC·체크포인트·공개 게시·접속기록·검증·앵커를 이 한곳에서 내보낸다.
+// 정본: docs/data.md §2 감사 표, docs/features/control-tower.md §7, ADR-0341(체인 MAC)·ADR-0348(공개 체크포인트).
 export { appendAuditIn, auditHash, canonicalAuditRecord, demoMarked, MemoryAuditChain, type AuditChain, type AuditEntry, type AuditRecord } from './audit.js';
 export {
   ADMIN_DATA_ACCESS_RECORD_TYPE,

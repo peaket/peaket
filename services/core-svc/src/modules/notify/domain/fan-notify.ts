@@ -48,8 +48,11 @@ export type FanNoticeKind =
   | 'ACCOUNT_MERGED_ABSORBED'
   | 'AD';
 
+/** 한 계정이 둘 수 있는 알림 신청 수 상한(남용 방지) */
 export const SUBSCRIPTION_LIMIT = 200;
+/** 한 계정이 둘 수 있는 웹 푸시 구독(브라우저·기기) 수 상한 */
 export const PUSH_SUBSCRIPTION_LIMIT = 10;
+/** 워커가 행을 집은 뒤 다른 워커가 건드리지 못하게 잡아 두는 시간(임대). 이 안에 끝내야 한다 */
 export const NOTIFY_LEASE_MS = 120_000;
 // 부하를 받는 워커 바퀴(notify §4.1, 값은 그 줄의 [가정]). 이 값으로 파드 하나가 예매 확정 부하(§4.10.4)를 받는지는 N-T32 부하 측정이 본다
 /** 워커 바퀴 간격 */
@@ -469,6 +472,7 @@ export function isAdSendAllowed(kind: string, nowMs: number): boolean {
   return kind !== 'AD' || !isNightKst(nowMs);
 }
 
+/** 구독 주소를 중복 키에 넣을 짧은 값으로 바꾼다. 주소 원문(개인 브라우저 식별자)을 키·원장에 남기지 않으려고 해시한다 */
 export function subscriptionKeyOf(endpoint: string): string {
   return createHash('sha256').update(endpoint, 'utf8').digest('base64url');
 }
@@ -479,6 +483,10 @@ export function optOutTokenFor(subscriptionId: string, key: string): string {
   return Buffer.concat([Buffer.from(subscriptionId, 'utf8'), mac]).toString('base64url');
 }
 
+/**
+ * 수신 거부 토큰을 읽어 신청 ID를 돌려준다. 서명(HMAC 앞 16바이트)이 맞을 때만 통과한다.
+ * 길이·꼴이 틀리거나 서명이 다르면 null이다. 서명 비교는 timingSafeEqual로 해 시간 차이를 없앤다.
+ */
 export function readOptOutToken(token: string, key: string): string | null {
   let raw: Buffer;
   try {
@@ -494,6 +502,7 @@ export function readOptOutToken(token: string, key: string): string | null {
   return timingSafeEqual(got, want) ? id : null;
 }
 
+/** 브라우저 푸시 서비스 네 곳(FCM·Mozilla·Apple·WNS)의 호스트만 받는다. 주소를 임의 서버로 돌리지 못하게 한다 */
 const hostAllowed = (host: string): boolean =>
   host === 'fcm.googleapis.com' ||
   host === 'push.services.mozilla.com' ||
@@ -554,6 +563,11 @@ export function checkPushKeys(keys: PushKeys): PushKeys {
   return keys;
 }
 
+/**
+ * 공개 인터넷 주소인가(발송 전 DNS 해석 결과 검사). 사설·루프백·링크로컬·멀티캐스트·CGNAT·벤치마크 대역은 false다.
+ * IPv6는 fc00::/7(사설)·fe80::/10(링크로컬)·::1·::을 막고, IPv4-mapped(::ffff:)는 IPv4 규칙으로 다시 본다.
+ * 해석 결과가 둘 이상이면 부르는 쪽이 모든 주소가 공개일 때만 보내야 한다.
+ */
 export function isPublicAddress(ip: string): boolean {
   if (isIP(ip) === 4) {
     const [a, b] = ip.split('.').map(Number) as [number, number];

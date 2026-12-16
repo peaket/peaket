@@ -115,8 +115,13 @@ export interface ExportFile {
   readonly filename: string;
 }
 
+/**
+ * CSV·XLSX 수식 주입을 막는다. `=`, `+`, `-`, `@`, 탭, 캐리지 리턴으로 시작하는 값은 스프레드시트가 수식으로 읽으므로
+ * 앞에 작은따옴표를 붙여 글자로 만든다.
+ */
 const safeCell = (value: string): string => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
 
+/** 예매자 명단 CSV. 엑셀이 한글을 바로 읽도록 BOM을 붙이고, 줄은 CRLF로 끝낸다. 머리줄을 뺀 칸은 모두 따옴표로 감싼다 */
 export function csvFile(rows: readonly AttendeeRecord[], eventLabel: string): ExportFile {
   const header = ['예매자', '휴대폰', '예매번호', '좌석', '매수'];
   const lines = [header.join(',')];
@@ -149,6 +154,7 @@ interface ZipEntry {
   data: Uint8Array;
 }
 
+/** 압축 없이(ZIP store 방식) 파일들을 한 ZIP으로 묶는다. 각 파일의 CRC32와 중앙 목록을 직접 적는다 */
 function zipStore(entries: readonly ZipEntry[]): Uint8Array {
   const chunks: Uint8Array[] = [];
   const central: Uint8Array[] = [];
@@ -227,6 +233,7 @@ function columnName(i: number): string {
   return out;
 }
 
+/** 최소 XLSX 한 장. 공유 문자열 표 없이 칸마다 inlineStr로 써서 파일 구조를 단순하게 둔다(수식 주입은 CSV와 같은 규칙) */
 export function xlsxFile(rows: readonly AttendeeRecord[], eventLabel: string): ExportFile {
   const header = ['예매자', '휴대폰', '예매번호', '좌석', '매수'];
   const all = [header, ...rows.map((r) => [r.buyerName, r.buyerPhone, r.orderId, r.seatLabel ?? '', String(r.quantity)])];

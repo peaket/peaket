@@ -10,6 +10,10 @@ export class GrantPriority {
     private readonly audit?: AuditChain,
   ) {}
 
+  /**
+   * purchase-svc에서 권리를 발급받고, 권리 ID·만료·판이 있으면 queue-svc 사본(OFFERED)과 감사 기록을 잇는다.
+   * NO_SEAT·ENTRY_STARTED처럼 발급되지 않은 결과는 사본을 만들지 않는다(권리가 없으므로).
+   */
   async run(i: GrantPriorityInput): Promise<GrantPriorityView> {
     const g = await this.purchase.grant(i);
     if (g.grantId !== undefined && g.expiresAt !== undefined && g.version !== undefined) {

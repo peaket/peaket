@@ -1,7 +1,9 @@
 // CS 처리함 건 계약(asyncapi support.cases-requested, openapi CsCase, docs/data.md cs_case·cs_case_request, docs/features/transfer-refund.md §7.1).
 // F-06-2 GAT-280(ADR-0364): 받는 종류 아홉(결정 4), 종류별 두 기한(결정 2), 배정·판·해결 메모(결정 5), 기한 경보 표시(결정 3).
+// 그 뒤 기능이 더한 종류가 있어, 지금 실제로 받는 목록은 아래 ACCEPTED_KINDS가 정본이다(각 줄의 기능·ADR 참고).
 import type { AuditRecord } from '../../audit/index.js';
 
+/** 건 종류 전체 목록(닫힌 집합). 받지 않는 종류도 들어 있으니 받는지는 ACCEPTED_KINDS로 본다 */
 export const CS_CASE_KINDS = [
   'UNKNOWN_PAYMENT',
   'REFUND_FAILED',

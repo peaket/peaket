@@ -3,13 +3,18 @@
 import { createHash } from 'node:crypto';
 import { normalizeReviewImageAlt, type ReviewImageView, type ReviewImageAttach } from './review-image.js';
 
+// 본문은 grapheme(사용자가 보는 글자) 기준 10~1,000자다. 정본: openapi ReviewWrite 설명, d5 §5.16
 export const REVIEW_BODY_MIN = 10;
 export const REVIEW_BODY_MAX = 1000;
+/** 신고의 '자세한 내용' 상한(grapheme 기준) */
 export const REVIEW_DETAIL_MAX = 500;
+/** 후기 한 건에 붙일 수 있는 사진 수 */
 export const REVIEW_IMAGES_MAX = 3;
+/** 같은 계정이 하루에 낼 수 있는 신고 수 */
 export const REPORT_DAILY_LIMIT = 10;
 /** 후기 본문 금칙어. 화면의 즉시 안내와 같은 목록을 서버가 정본으로 가진다(openapi ReviewWrite 설명, d5 §5.16) */
 export const REVIEW_BANNED_PHRASES: readonly string[] = ['매크로 대행', '대리 예매', '자동 예매 프로그램 판매'];
+/** 임시조치의 최대 기간. 넘으면 422다(POL-044) */
 export const TEMP_BLOCK_MAX_DAYS = 30;
 /** 법정 통보 처리 기한(공연법 시행령 §3의3 2호 바목): 일반 24시간, 문화체육관광부 고시 10시간 */
 export const NOTICE_DEADLINE_MS = { GENERAL: 24 * 60 * 60 * 1000, MINISTRY: 10 * 60 * 60 * 1000 } as const;

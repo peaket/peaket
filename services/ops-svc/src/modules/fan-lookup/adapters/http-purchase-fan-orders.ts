@@ -1,5 +1,6 @@
 // ops-svc → purchase-svc 팬 주문 내부 HTTP(F-06-5, SCR-066). 계정 묶음의 주문 목록과 주문 예매자 원문을 읽는다.
 // 목록은 purchase가 이미 가린 예매자 값을 주고, 원문은 orders/unmask 한 경로에서만 온다(내부 토큰).
+// 원문 조회는 화면에서 따로 누를 때만 일어나고, 목록 응답에는 가린 이름·전화만 실린다.
 import type { ExternalHttpClient } from '@peaket/platform';
 import { encodeCursor, type FanOrder, type FanPage } from '../domain/fan-lookup.js';
 import type { PageQuery } from '../domain/ports.js';
@@ -44,6 +45,7 @@ export class HttpPurchaseFanOrders implements PurchaseFanOrders {
     };
   }
 
+  /** 주문 번호로 계정을 찾는다. 없는 번호(404)는 오류가 아니라 undefined다 */
   async accountOf(orderRef: string): Promise<string | undefined> {
     const res = await this.client.request({
       method: 'GET',
@@ -58,6 +60,10 @@ export class HttpPurchaseFanOrders implements PurchaseFanOrders {
     return typeof body?.accountId === 'string' && body.accountId !== '' ? body.accountId : undefined;
   }
 
+  /**
+   * 계정 묶음의 주문 한 페이지. 공연 제목은 core에서 따로 읽어 붙이되, 실패한 제목은 빈 문자열로 두어 목록 자체를 막지 않는다.
+   * 서버 커서는 이 모듈의 커서로 감싸 내보낸다(화면이 purchase 커서를 그대로 쓰지 않게).
+   */
   async page(accountIds: readonly string[], q: PageQuery): Promise<FanPage<FanOrder>> {
     const res = await this.client.request({
       method: 'GET',
@@ -116,6 +122,7 @@ export class HttpPurchaseFanOrders implements PurchaseFanOrders {
     };
   }
 
+  /** 예매자 이름·전화 원문. accountIds 안의 주문만 열리고, 없는 주문(404)은 undefined다 */
   async unmaskOrder(accountIds: readonly string[], orderId: string): Promise<{ name: string | null; phone: string | null } | undefined> {
     const res = await this.client.request({
       method: 'POST',

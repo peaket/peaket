@@ -15,6 +15,11 @@ export class HomeCacheInvalidator {
     @Optional() @Inject(HOME_FEED_METRICS) private readonly metrics?: Pick<HomeFeedMetrics, 'cacheInvalidateFailed'>,
   ) {}
 
+  /**
+   * 홈 피드 캐시를 비운다. CDN과 웹 캐시를 각각 따로 시도해, 한쪽이 실패해도 다른 쪽 무효화는 계속한다.
+   * 부른 유스케이스의 성공을 뒤집지 않는다(캐시는 잠시 낡을 수 있고, 다음 변경이나 TTL이 다시 맞춘다).
+   * 실패는 경고 로그와 지표(cacheInvalidateFailed)로만 남긴다.
+   */
   async invalidate(reason: HomeCacheInvalidationReason): Promise<void> {
     try {
       await this.cdn?.invalidate(['home']);

@@ -13,6 +13,7 @@ type Reply = Record<string, unknown>;
 type Unary = (req: object, md: grpc.Metadata, opts: grpc.CallOptions, cb: (e: grpc.ServiceError | null, v?: Reply) => void) => grpc.ClientUnaryCall;
 
 const STATUSES = new Set<FanStatus>(['ACTIVE', 'WITHDRAWAL_PENDING', 'MERGED', 'DELETED']);
+// 모르는 상태는 DELETED로 본다. identity가 새 상태를 더해도 지워진 계정처럼 닫아 두는 편이 안전하다.
 const statusOf = (v: unknown): FanStatus => (STATUSES.has(String(v) as FanStatus) ? (String(v) as FanStatus) : 'DELETED');
 
 const iso = (v: unknown): string | null => {
@@ -54,6 +55,7 @@ function detailOf(v: unknown): IdentityFanBase | undefined {
   const a = v as Record<string, unknown>;
   const accountId = typeof a.account_id === 'string' ? a.account_id : '';
   if (accountId === '') return undefined;
+  // 합병 이력은 모양이 맞는 항목만 남긴다. 깨진 항목 하나 때문에 팬 상세 전체를 잃지 않는다.
   const mergeHistory = Array.isArray(a.merge_history)
     ? a.merge_history.flatMap((m) => {
         const r = (m ?? {}) as Record<string, unknown>;

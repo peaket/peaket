@@ -42,6 +42,10 @@ function isNotCondition(condition: readonly string[] | { readonly not: readonly 
   return !Array.isArray(condition);
 }
 
+/**
+ * 규칙의 where 조건과 레코드가 맞는가. 값 목록은 그 값이면 참이고, `{not: [...]}`는 그 값이면 거짓이다.
+ * 레코드에 칸이 없으면 목록 조건은 거짓, not 조건은 참으로 본다.
+ */
 function matchesWhere(record: Record<string, unknown>, where: AuditRule['where']): boolean {
   if (!where) return true;
   for (const [key, condition] of Object.entries(where)) {

@@ -1,5 +1,6 @@
 // 법정 기록의 응답 모양(F-07-11). 계약(openapi ComplianceDocument·DataRequest·SecurityIncident)과 화면이 읽는 칸만 만든다.
 // 개인정보 원문은 계약이 정한 칸(subjects·summary)에만 싣고, SUMMARY에는 기관·종류·기한·상태만 남긴다.
+// 저장된 행과 지금 시각(nowMs)을 받아 계약 모양으로 옮기는 계산만 하고, 상태의 기한 판정은 displayStatus·nextDueAtOf가 맡는다.
 import type { AccessFindingRecord, AccessReviewRecord, AccessReviewSummary } from '../domain/access-review.js';
 import type { ComplianceDocumentRecord } from '../domain/compliance-document.js';
 import { displayStatus, type DataRequestDecisionRecord, type DataRequestRecord, type ProvisionLedgerRecord } from '../domain/data-request.js';
@@ -88,6 +89,10 @@ export function dataRequestSummaryView(r: DataRequestRecord, nowMs: number): Dat
   };
 }
 
+/**
+ * 자료 요청 상세. 상태는 저장된 status를 그대로 쓰지 않고 지금 시각으로 다시 표시한다(승인 대기 만료는 RECEIVED).
+ * 제출 기록(submission)은 제출 대장이 있을 때만 채우고, 판정자 역할은 deciderId가 있는지로 가른다(시스템 판정은 ID가 없다).
+ */
 export function dataRequestFullView(
   r: DataRequestRecord,
   o: {
@@ -178,6 +183,10 @@ export function incidentSummaryView(r: IncidentRecord, filings: readonly Inciden
   };
 }
 
+/**
+ * 사고 상세. 신고 의무별 완료 시각은 그 의무의 신고 기록 가운데 가장 늦은 시각이다(재신고가 있으면 마지막 것).
+ * 기록이 없으면 null이라 화면이 '아직'과 '했음'을 구분한다.
+ */
 export function incidentFullView(r: IncidentRecord, filings: readonly IncidentFilingRecord[]): IncidentFullView {
   const doneAtOf = (duty: string): string | null => {
     const rows = filings.filter((f) => f.duty === duty);

@@ -48,6 +48,7 @@ const texts = (v: unknown): TemplateButtonInput[] =>
       })
     : [];
 
+// 제공자(Solapi)가 받는 알림 유형·강조 유형의 닫힌 목록이다. 계약 밖 값은 INVALID_ARGUMENT로 거절한다.
 const MESSAGE_TYPES = new Set(['BA', 'EX', 'AD', 'MI']);
 const EMPHASIZE_TYPES = new Set(['NONE', 'TEXT', 'IMAGE', 'ITEM_LIST']);
 const SHA256 = /^[a-f0-9]{64}$/;

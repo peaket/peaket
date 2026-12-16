@@ -14,6 +14,7 @@ import type { OnsaleStartSource, PgAssignmentCheck, PgAssignmentVerdict, PgName 
 export const PG_CHECK_TIMEOUT_MS = 2_000;
 /** 503의 Retry-After(초) */
 const RETRY_AFTER_SECONDS = 5;
+/** dry-run 값의 원천 이름. 화면이 이 이름으로 값의 출처를 보여 준다 */
 const PG_CHECK_SOURCE = 'payment-svc:CheckEventPgAssignment';
 
 // 제목은 openapi x-peaket-problem-types 목록 그대로다(PRF192)

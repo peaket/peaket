@@ -72,6 +72,7 @@ export interface IncidentFilingRecord {
   readonly createdAtMs: number;
 }
 
+/** 요약·신고 경로·판단 사유의 글자 수 상한(요약·신고 경로는 0047 DB CHECK, 판단 사유는 openapi 본문과 같다) */
 export const INCIDENT_SUMMARY_MAX = 2_000;
 export const INCIDENT_CHANNEL_MAX = 200;
 export const INCIDENT_REASON_MAX = 2_000;

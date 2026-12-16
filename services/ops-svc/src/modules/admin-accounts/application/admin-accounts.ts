@@ -48,6 +48,7 @@ export function idempotencyKeyOf(raw: string | undefined): string {
   return raw.toLowerCase();
 }
 
+/** 본문 지문용 정규화 JSON. 객체 키만 정렬해, 같은 값이면 칸 순서가 달라도 같은 해시가 나온다(배열 순서는 뜻이 있으므로 그대로) */
 const stableJson = (v: unknown): string => {
   if (v === null || typeof v !== 'object') return JSON.stringify(v) ?? 'null';
   if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
@@ -63,6 +64,7 @@ export function bodyHashOf(body: unknown): string {
   return createHash('sha256').update(stableJson(body)).digest('hex');
 }
 
+/** 사유 글: NFC로 맞추고 제어문자를 지운 뒤 1~500자를 본다. 제어문자는 감사 로그 한 줄을 깨뜨릴 수 있다 */
 const reasonOf = (raw: string): string => {
   const s = raw.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f]/gu, '').trim();
   if (s.length < 1 || [...s].length > 500) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail: '사유는 1~500자입니다' });
@@ -271,6 +273,7 @@ export class AdminAccounts {
     }
   }
 
+  /** 권한 변경 내역: 감사 체인의 성공(SUCCEEDED) 기록만 화면에 보인다(요청·실패 기록은 내부 흔적이다) */
   async permissionChanges(accountId: string, cursor: string | undefined, limit: number): Promise<{ items: AdminPermissionChangeView[]; nextCursor: string | null }> {
     if (!this.d.reader?.entriesOfRecord) return { items: [], nextCursor: null };
     const page = await this.d.reader.entriesOfRecord(accountId, { ...(cursor ? { cursor } : {}), limit });

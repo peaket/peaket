@@ -8,6 +8,7 @@ import type { AuditRecord } from '../../audit/index.js';
 import type { CsCase } from './cs-case.js';
 
 export type AppealOutcome = 'ACCEPTED' | 'REJECTED';
+/** 이의 건 하나를 처리하면서 받는 쪽에 보내는 호출 다섯(열 때·결정할 때 필요한 것만 골라 보낸다) */
 export const DISPATCH_CALLS = ['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE'] as const;
 /** 한 건의 호출을 보내는 차례(bot-defense §12 '기다림과 이어 보내기') */
 export type DispatchCall = (typeof DISPATCH_CALLS)[number];

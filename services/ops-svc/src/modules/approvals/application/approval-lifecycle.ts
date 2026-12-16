@@ -1,6 +1,8 @@
 // 승인 업무 수명주기 유스케이스(F-06-3, transfer-refund §3.2·§7.2, POL-038).
 // 요청·1·2인 투표·승인·반려·철회·만료·1영업일 상위 알림을 한 곳에서 다룬다.
 // 실행 결과가 실제로 끝나지 않았으면(SKIPPED·REFUND_PENDING·REQUESTED) DONE으로 두지 않고 FAILED·CS 건으로 남긴다.
+// 입력: OpsActor(관리 계정·역할·세션)와 요청 값. 출력: ApprovalLifecycleView(화면이 쓰는 승인 업무 보기).
+// 저장·실행·알림은 포트(ApprovalLifecycleStore·Executors·Notifier·Alerts)가 맡고, 이 파일은 차례와 조건만 정한다.
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
 import type { AuditChain, AuditRecord } from '../../audit/audit.js';
 import type { ApprovalReauthVerifier, OpsActor } from '../../payouts/index.js';
@@ -112,6 +114,7 @@ export class ApprovalLifecycle {
       const relatedOrderIds = [...new Set(input.relatedOrderIds ?? [])];
       const orderCount = new Set([input.targetRef, ...relatedOrderIds]).size;
       let requiredApprovals: 2 | 3 = 2;
+      // 재량 면제는 금액이 30만원을 넘거나, 주문이 둘 이상이거나, 90일 안에 반려·철회·만료되지 않은 요청 이력이 있으면 요청자를 더해 3인 승인으로 올린다(남용을 막는 상한)
       if (kind === 'DISCRETIONARY_WAIVER') {
         const prior = basis.targetAccountId ? await this.d.store.list({ kind: 'DISCRETIONARY_WAIVER', targetAccountId: basis.targetAccountId, limit: 1000 }) : [];
         const since = nowMs - 90 * 86_400_000;
@@ -119,6 +122,7 @@ export class ApprovalLifecycle {
         if (input.amount > 300_000 || orderCount >= 2 || counted.length > 0) requiredApprovals = 3;
       }
       const approverRoles = approverRolesOf(kind, requiredApprovals);
+      // 기한은 대상이 준 기한, 없으면 5영업일 [가정]. 양도 회수는 입장 시작 전까지로 앞당긴다
       let dueMs = basis.dueAtMs ?? addBusinessDaysKst(nowMs, 5);
       if (kind === 'TRANSFER_RECLAIM' && basis.entryStartsAtMs !== undefined) dueMs = Math.min(dueMs, basis.entryStartsAtMs);
       const record: ApprovalLifecycleRecord = {
@@ -141,6 +145,7 @@ export class ApprovalLifecycle {
         status: 'PENDING_APPROVAL',
         closeReason: null,
         dueAt: new Date(dueMs),
+        // 양도 회수는 소명 기한(1일) 전에 승인할 수 없다(reclaim-appeal-window)
         appealNotBefore: kind === 'TRANSFER_RECLAIM' ? new Date(nowMs + 86_400_000) : null,
         entryStartsAt: basis.entryStartsAtMs !== undefined ? new Date(basis.entryStartsAtMs) : null,
         escalatedAt: null,
@@ -507,6 +512,7 @@ export class ApprovalLifecycle {
   }
 }
 
+/** 증빙 확인 값의 꼴: 전화 확인이거나 DOCUMENT:<증빙 종류>다(빈 종류는 인정하지 않는다) */
 function isEvidenceChecked(value: string | undefined): boolean {
   return value === 'PHONE_VERIFICATION' || (typeof value === 'string' && value.startsWith('DOCUMENT:') && value.length > 'DOCUMENT:'.length);
 }

@@ -1,6 +1,7 @@
 // 도메인 층: SCR-001 홈 피드 조립 규칙과 상한(docs/features/search.md §2.4, BUILD_ORDER HOT-305).
 import { card, type SearchCard, type SearchDocument } from './search.js';
 
+// 홈 피드 줄마다의 상한 [가정](SCR-001 화면이 한 번에 보이는 수). 값을 바꾸면 계약 설명과 화면도 함께 본다
 export const HOME_BANNER_MAX = 10;
 export const HOME_UPCOMING_MAX = 10;
 export const HOME_ON_SALE_MAX = 9;
@@ -95,6 +96,8 @@ export function assembleHomeFeed(input: {
   now: Date;
 }): HomeFeedPayload {
   const nowMs = input.now.getTime();
+  // 검색 문서는 공연마다 하나지만, 원천이 오픈 예정·판매 중·배너와 테마 몫을 따로 읽어 이어 붙이므로
+  // 같은 공연이 두 번 올 수 있다. 먼저 온 문서 하나만 남긴다.
   const docByProduction = new Map<string, SearchDocument>();
   for (const doc of input.documents) {
     if (!docByProduction.has(doc.productionId)) docByProduction.set(doc.productionId, doc);

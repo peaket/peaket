@@ -14,6 +14,10 @@ export class DrizzleNotifyHeldEvents implements NotifyHeldEvents {
     return (r as unknown as { rows: unknown[] }).rows.length > 0;
   }
 
+  /**
+   * 보류 한 줄을 적는다. business_key는 주문 ID(없으면 eventKey)이고, error에는 종류와 시도 횟수를 남긴다.
+   * 같은 (topic, event_key)가 이미 있으면 on conflict do nothing으로 무시한다(다시 실패해도 한 줄).
+   */
   async hold(e: { eventKey: string; kind: string; payload: Record<string, unknown>; attempts: number; partition?: number; kafkaOffset?: number }, now: Date): Promise<void> {
     await this.db.db.execute(sql`
       insert into held_event (id, topic, partition, kafka_offset, event_key, business_key, error, record_at, held_at, headers, value)

@@ -263,6 +263,7 @@ function convertedQuery(q: string, converted: string | null, hit: boolean): { fr
   return converted === normalize(q) ? null : { from: raw, to: converted };
 }
 
+/** 기간이 [from, to]와 하루라도 겹치는가. 기간 칸이 없으면 필터를 건 것으로 보고 뺀다 */
 const overlapDates = (d: SearchDocument, from?: string, to?: string): boolean => {
   if (from === undefined && to === undefined) return true;
   if (d.periodStart === undefined || d.periodEnd === undefined) return false;
@@ -533,6 +534,7 @@ export function rankMatched(matched: readonly SearchDocument[], q: SearchQuery, 
   };
 }
 
+/** 정규화한 이름에서 검색어가 처음 나오는 위치(UTF-16). 정규화가 글자 수를 바꾸면 위치가 어긋나므로 undefined */
 function positions(label: string, q: string): { start: number; length: number }[] | undefined {
   const n = normalize(label);
   const nq = normalize(q);
@@ -561,6 +563,7 @@ function suggestInput(input: string): { q: string; normalized: string; skip: boo
   return { q, normalized, skip: normalized === '' || (/^[a-zA-Z0-9 ]+$/.test(q) && normalized.length < 2) };
 }
 
+/** 메모리 원천의 자동완성(§4). 공연·아티스트·공연장 이름을 함께 찾고 DB를 부르지 않는다 */
 export function suggestDocuments(docs: readonly SearchDocument[], input: string): SearchSuggestions {
   const { q, normalized, skip } = suggestInput(input);
   if (skip) return { query: normalized, items: [] };

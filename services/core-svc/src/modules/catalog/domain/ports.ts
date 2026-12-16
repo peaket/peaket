@@ -1,4 +1,7 @@
 // 도메인 층: 카탈로그 저장소 포트(어댑터가 구현한다).
+// 회차·공연 공개 요약, 등록 트랜잭션, 판매 자격 명단, 찜, 파트너 홈, 판매자 정보 변경을 한 인터페이스에 모은다.
+// 메모리 어댑터(시험·local)와 Drizzle 어댑터(운영)가 같은 계약을 지킨다.
+// 테넌트가 걸린 메서드는 인자로 받은 tenantId로만 좁히고, 남의 공연·없는 공연은 똑같이 '없음'으로 답한다(존재 비노출).
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { RoundRow, SellerRow } from './event-detail.js';
 import type { CatalogEvent, Genre, Production } from './production.js';

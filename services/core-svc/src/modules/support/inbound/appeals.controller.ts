@@ -45,6 +45,7 @@ export class SupportAppealsController {
   @Roles(['fan'])
   @ContractRouteSchema({ responses: { 200: ListView } })
   async list(@Query() q: Record<string, string | string[] | undefined>, @CurrentPrincipal() me: Principal): Promise<{ items: Record<string, unknown>[]; nextCursor: string | null }> {
+    // limit이 없거나 숫자가 아니거나 0이면 20, 범위 밖이면 1~100으로 자른다(계약 Limit의 최소·최대와 같은 수)
     const limit = typeof q.limit === 'string' ? Math.min(100, Math.max(1, Number(q.limit) || 20)) : 20;
     return this.support.list(me, { ...(typeof q.cursor === 'string' ? { cursor: q.cursor } : {}), limit });
   }

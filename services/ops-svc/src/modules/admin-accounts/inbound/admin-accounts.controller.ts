@@ -83,6 +83,7 @@ const PermissionChangePage = z.object({ items: z.array(PermissionChange), nextCu
 const SessionSelf = z.object({ adminAccountId: z.string(), role: RoleEnum, displayName: z.string().nullable(), designations: z.array(DesignationEnum) }).passthrough();
 const NoBody = z.object({}).strict();
 
+/** 업무 오류(AdminAccountProblem)를 openapi Problem 응답으로 바꾼다. 그 밖의 오류는 그대로 올린다. */
 const reject = (e: unknown): never => {
   if (e instanceof AdminAccountProblem) throw new ProblemError({ type: e.type, status: e.status, title: e.title, ...(e.retryAfterSeconds ? { retryAfterSeconds: e.retryAfterSeconds } : {}) });
   throw e;
@@ -90,6 +91,7 @@ const reject = (e: unknown): never => {
 const badQuery = (title: string): never => {
   throw new ProblemError({ type: 'invalid-query', status: 400, title });
 };
+/** 목록 limit. 계약과 같이 기본 50, 1~100 밖이면 400이다(큰 값을 그대로 받아 DB를 훑지 않게 한다). */
 const limitOf = (v: string | undefined): number => {
   const n = Number(v ?? 50);
   if (!Number.isSafeInteger(n) || n < 1 || n > 100) badQuery('limit이 맞지 않습니다');
@@ -175,6 +177,7 @@ export class AdminAccountsController {
   ) {
     const ifMatch = typeof headers['if-match'] === 'string' ? headers['if-match'] : undefined;
     try {
+      // commander 역할 변경은 두 사람 승인이 필요해 202와 승인 업무를 돌려준다. 그 밖의 역할은 바로 200이다.
       const out = await this.accounts.changeRole(actorOf(me), params.adminAccountId, body, ifMatch, tokenOf(headers), idemOf(headers));
       if (out.kind === 'approval') {
         void reply.status(202);

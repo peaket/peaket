@@ -1,4 +1,6 @@
 // BAT-455 메모리 저장소(단위·HTTP 시험). Drizzle 저장소와 같은 규칙을 지킨다.
+// 신청·푸시 구독·중복 키·작업·원장·제공자 사건·CS 대기열을 Map과 배열로 들고, 조건부 UPDATE·유일 제약 같은 DB 규칙을 흉내 낸다.
+// 시험이 내부 Map을 직접 읽어 상태를 확인하므로 필드 이름과 키 모양을 Drizzle 저장소와 맞춰 둔다.
 import { systemClock, uuidv7 } from '@peaket/platform';
 import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, NotifyCsCaseJob, NotifyCsCaseJobStatus, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
 import type { DeliveryListQuery, EnqueueResult, FanNotifyStore, NotifyCsCaseQueueStats, NotifyCsCaseRequeueResult } from '../domain/fan-notify-ports.js';
@@ -65,6 +67,7 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
     }
     return false;
   }
+  /** 흡수 계정 신청을 대표 계정으로 옮긴다. 같은 회차·종류가 이미 있으면 하나로 합치고(보낸 수는 큰 값, 밤 푸시는 OR, 살아 있으면 ACTIVE), 없으면 옮긴다 */
   async mergeSubscriptions(primaryAccountId: string, absorbedAccountId: string, now: Date) {
     let moved = 0;
     let deduped = 0;
@@ -97,6 +100,7 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
   async findPushSubscriptionByEndpoint(endpoint: string) {
     return [...this.push.values()].find((p) => p.endpoint === endpoint);
   }
+  /** 구독을 넣고 상한을 넘은 오래된 것(먼저 묶인 순)을 밀어낸다. 밀려난 ID를 돌려준다 */
   async insertPushSubscription(record: PushSubscriptionRecord, limit: number) {
     this.push.set(record.id, { ...record });
     const mine = await this.listPushSubscriptions(record.accountId);
@@ -128,6 +132,7 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
   async deletePushSubscriptionById(id: string) {
     this.push.delete(id);
   }
+  /** 흡수 계정 구독을 대표 계정으로 옮긴다. 같은 주소(endpoint)가 이미 있으면 옮기지 않고 하나만 남긴다 */
   async mergePushSubscriptions(primaryAccountId: string, absorbedAccountId: string, now: Date) {
     let moved = 0;
     let deduped = 0;
@@ -154,6 +159,7 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
   async findJob(dedupKey: string) {
     return this.jobs.get(dedupKey);
   }
+  /** 보낼 때가 되고 임대가 풀린 작업을 앞선 순서로 집어 임대를 건다. 검사와 임대 사이에 await가 없어 같은 순간의 두 호출도 한 행을 한 번만 집는다 */
   async leaseDueJobs(now: Date, limit: number, leaseMs: number) {
     const due = [...this.jobs.values()]
       .filter((j) => j.status !== 'DEAD' && j.nextAttemptAt.getTime() <= now.getTime() && (j.leaseUntil === null || j.leaseUntil.getTime() < now.getTime()))

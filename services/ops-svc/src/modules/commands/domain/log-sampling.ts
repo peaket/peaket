@@ -5,6 +5,7 @@ import type { SettingChange } from './ports.js';
 import { SYSTEM_ACTOR_REF } from './command.js';
 import { deterministicUuidOf } from './setting-commands.js';
 
+/** 정상 로그를 100줄에 1줄만 남긴다(온세일 구간의 로그 양을 줄이면서 흐름은 보이게) */
 export const LOG_SAMPLING_ONE_IN = 100;
 /** 온세일 윈도우 앞(오픈 −10분, POL-028) */
 export const LOG_SAMPLING_BEFORE_MS = 10 * 60_000;

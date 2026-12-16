@@ -3,6 +3,7 @@
 import type { LayoutShape } from './seatmap-import.js';
 import type { LayoutInput } from './seatmap-layout.js';
 
+/** 제공하는 템플릿 코드(공연장 형태별 정적 정의). 목록 API의 차례는 이 순서가 아니라 템플릿 파일 이름 순이다 */
 export const TEMPLATE_CODES = ['ARENA-END', 'ARENA-THRUST', 'ARENA-CENTER', 'DOME', 'STADIUM', 'THEATER-L', 'THEATER-M', 'THEATER-S', 'HALL', 'FLAT'] as const;
 export type TemplateCode = (typeof TEMPLATE_CODES)[number];
 export type TemplateFamily = 'ARENA' | 'DOME' | 'STADIUM' | 'THEATER' | 'HALL' | 'FLAT';
@@ -80,7 +81,11 @@ export const summaryOf = (t: TemplateDefinition): TemplateSummary => ({
   version: t.version,
 });
 
-/** 고른 변형이 템플릿 범위 안인가. 틀리면 오류 코드, 맞으면 undefined */
+/**
+ * 고른 변형이 템플릿이 정한 키·종류·범위 안인가. 틀리면 `VARIANT_*:<키>` 오류 코드, 맞으면 undefined.
+ * 보내지 않은 변형 가운데 기본값이 있는 것은 `given`에 채워 넣는다(받은 객체를 고친다).
+ * 모르는 키는 오타로 보고 거절한다(조용히 버리면 화면이 고른 값과 다른 배치가 만들어진다).
+ */
 export function variantProblem(t: TemplateDefinition, variant: Record<string, unknown> | undefined): string | undefined {
   const given = variant ?? {};
   const known = new Map(t.variants.map((v) => [v.key, v]));

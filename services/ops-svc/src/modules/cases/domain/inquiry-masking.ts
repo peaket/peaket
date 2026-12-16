@@ -30,6 +30,7 @@ export function findAccountNumbers(text: string): AccountMatch[] {
 export function maskAccountNumbers(text: string, replacement = '(계좌번호 가림)'): string {
   const matches = findAccountNumbers(text);
   let out = text;
+  // 뒤에서부터 바꾼다. 앞에서부터 바꾸면 글자 수가 달라져 뒤쪽 위치가 밀린다
   for (let i = matches.length - 1; i >= 0; i -= 1) {
     const m = matches[i]!;
     out = `${out.slice(0, m.index)}${replacement}${out.slice(m.index + m.text.length)}`;

@@ -13,6 +13,10 @@ export class RejectSaleReview {
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
   ) {}
 
+  /**
+   * 반려를 적용한다. 공연 행을 잠그고 SUBMITTED·REJECTED일 때만 사유를 남긴다(그 밖은 409).
+   * REJECTED를 다시 반려해도 결과는 같다(사유만 마지막 값으로 바뀐다).
+   */
   async run(q: { productionId: string; reason: string }): Promise<{ applied: true }> {
     const tenantId = await this.store.promoterOf(q.productionId);
     if (!tenantId) throw notFound();

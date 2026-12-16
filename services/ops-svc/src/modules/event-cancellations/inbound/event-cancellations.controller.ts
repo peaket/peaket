@@ -1,5 +1,6 @@
 // 받는 층: 회차 취소 요청·판정·2인 확정(openapi /v1/ops/event-cancellations, BAT-425 GAT-130 잔여, BAT-420 GAT-110).
 // commander 요청은 Idempotency-Key(작업 CREATE_EVENT_CANCELLATION)와 X-Reauth-Token(act APPROVAL·패스키)을 받는다.
+// 목록·상세는 조회이고, 판정·확정 같은 쓰기는 application/event-cancellations.ts가 상태 전이를 맡는다.
 import { Controller, Get, Header, HttpCode, Post, Query, Req } from '@nestjs/common';
 import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, IdempotencyRequest, Idempotent, type Principal, ProblemError, Roles } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
@@ -18,6 +19,7 @@ const reauthTokenOf = (request: FastifyRequest): string | undefined => {
   const token = request.headers['x-reauth-token'];
   return typeof token === 'string' ? token : undefined;
 };
+/** 목록 limit: 1~100만 받고 범위를 벗어나면 400이다. 값이 없으면 fallback을 쓴다 */
 const num = (v: string | undefined, fallback: number): number => {
   const n = Number(v ?? fallback);
   if (!Number.isSafeInteger(n) || n < 1 || n > 100) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });

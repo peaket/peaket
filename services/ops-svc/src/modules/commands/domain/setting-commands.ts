@@ -101,7 +101,10 @@ export function settingReceiverOf(messageKey: string): string | undefined {
 /** 명령 8의 만료 길이(정본 30분). 새 상수를 두지 않고 기존 안전 한계를 쓴다 */
 export const settingExpiryMs = (): number => SAFETY_LIMITS.logLevelMs;
 
-/** 같은 끝이면 같은 commandId가 되게 끝 시각에서 UUID를 만든다(LOG_SAMPLING 중복 적용, C-T75 ④) */
+/**
+ * 같은 끝이면 같은 commandId가 되게 끝 시각에서 UUID를 만든다(LOG_SAMPLING 중복 적용, C-T75 ④).
+ * sha256 앞 16바이트를 UUIDv5 꼴(버전 5·변형 비트)로 다듬는다. 진짜 UUIDv5는 아니고, 같은 씨앗이면 늘 같은 글자라는 것만 쓴다.
+ */
 export function deterministicUuidOf(seed: string): string {
   const h = createHash('sha256').update(seed, 'utf8').digest().subarray(0, 16);
   h[6] = (h[6]! & 0x0f) | 0x50;

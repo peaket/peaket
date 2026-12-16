@@ -6,6 +6,8 @@ import type { ProductFilter, ProductRecord } from '../domain/product.js';
 export class MemoryProductStore implements ProductStore {
   readonly rows = new Map<string, ProductRecord>();
 
+  // 정렬은 수정 시각 내림차순, 같으면 상품 ID 내림차순이다. 커서는 그 두 값을 함께 담아
+  // 같은 시각의 상품이 페이지 경계에서 빠지거나 겹치지 않게 한다.
   async list(promoterId: string, filter: ProductFilter): Promise<ProductListPage> {
     const cursor = filter.cursor ? decodeProductCursor(filter.cursor) : undefined;
     let rows = [...this.rows.values()]
@@ -14,6 +16,7 @@ export class MemoryProductStore implements ProductStore {
       .filter((p) => !filter.q || p.name.toLowerCase().includes(filter.q.toLowerCase()))
       .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || b.productId.localeCompare(a.productId));
     if (cursor) rows = rows.filter((p) => p.updatedAt.getTime() < cursor.at || (p.updatedAt.getTime() === cursor.at && p.productId < cursor.id));
+    // 한 건 더 읽어 다음 쪽이 있는지 본다. 있으면 이번 쪽 마지막 행을 커서로 삼는다.
     const page = rows.slice(0, filter.limit + 1);
     const items = page.slice(0, filter.limit);
     return { items, nextCursor: page.length > filter.limit ? encodeProductCursor(items[items.length - 1]!) : null };
@@ -29,6 +32,8 @@ export class MemoryProductStore implements ProductStore {
     this.rows.set(record.productId, { ...record, attributes: { ...record.attributes }, fulfillments: [...record.fulfillments] });
   }
 
+  // 낙관적 잠금: 읽을 때의 판 번호(expectedVersion)와 다르면 conflict를 돌려준다.
+  // 재고는 change로만 바꾼다(직접 대입 금지). 한정 수량이 아니면(limitedQty null) 재고도 null이다.
   async save(promoterId: string, record: ProductRecord, expectedVersion: number, change: StockChange = { kind: 'set', stock: record.stock ?? 0 }): Promise<ProductRecord | 'conflict' | 'stock-negative'> {
     const current = await this.find(promoterId, record.productId);
     if (!current) throw new Error('not-found');

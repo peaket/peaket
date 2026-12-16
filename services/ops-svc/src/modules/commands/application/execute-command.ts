@@ -51,6 +51,7 @@ export function pgAssignmentSettingOf(command: Command, params: PgAssignParams, 
   };
 }
 
+/** 범위를 읽지 못하는 명령(예: 회차 ID 꼴이 틀림)은 원장에 보낼 수 없으므로 invalid-command로 가른다 */
 const scopesReadable = (c: Command): boolean => {
   try {
     return controlScopesOf(c).length > 0;

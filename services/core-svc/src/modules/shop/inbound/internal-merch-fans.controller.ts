@@ -30,6 +30,8 @@ const badQuery = (title: string): never => {
   throw new ProblemError({ type: 'invalid-query', status: 400, title });
 };
 
+// accountIds는 쉼표로 이은 글자 하나 또는 반복된 질의 값으로 온다. 1~10개만 받고,
+// 소문자로 맞춘 뒤 중복을 지운다(같은 계정을 두 번 세지 않는다).
 function accountIdsOf(raw: string | string[] | undefined): string[] {
   const values = (Array.isArray(raw) ? raw : (raw ?? '').split(',')).map((v) => v.trim()).filter((v) => v !== '');
   if (values.length === 0 || values.length > MAX_ACCOUNTS) badQuery('목록 조건이 올바르지 않습니다');
@@ -37,6 +39,7 @@ function accountIdsOf(raw: string | string[] | undefined): string[] {
   return [...new Set(values.map((v) => v.toLowerCase()))];
 }
 
+// limit을 안 주면 20건이다. 숫자가 아니거나 1~100 밖이면 400으로 거절한다.
 function limitOf(raw: string | string[] | undefined): number {
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (value === undefined || value === '') return PAGE_LIMIT_DEFAULT;
@@ -46,6 +49,7 @@ function limitOf(raw: string | string[] | undefined): number {
   return n;
 }
 
+// 커서는 `주문시각ms|주문ID` 글자다. 같은 시각의 주문이 페이지 경계에서 겹치지 않게 ID를 함께 담는다.
 function cursorOf(raw: string | string[] | undefined): { orderedAtMs: number; orderId: string } | undefined {
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (value === undefined || value === '') return undefined;

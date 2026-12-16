@@ -1,4 +1,7 @@
 // F-04-15 support 모듈 조립. local·ci는 메모리, 운영은 core DB와 Redis 사본(주입)을 쓴다.
+// 한 모듈이 소명(appeal)·CS 건·문의·예매 제한 사본을 함께 조립한다. 바깥 서비스와의 연결(티켓 주문 확인, 굿즈 주문 확인,
+// 답변 알림, CS 처리함 건 요청)은 모두 포트이고, wiring에 없으면 메모리 기본값이나 Unavailable 대역으로 채운다.
+// 그래서 memory 조립은 DB 없이 뜨고, 기능별로 필요한 대역만 꽂아 시험한다. 운영 DB 배선은 register({ storage: 'database' })가 만든다.
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { type Clock, CLOCK, type Database, DATABASE, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { DrizzleInquiryStore } from './adapters/db/drizzle-inquiry-store.js';
@@ -53,6 +56,12 @@ export interface SupportWiring {
 
 @Module({})
 export class SupportModule {
+  /**
+   * 저장 방식(memory·database)과 바깥 연결(wiring)을 받아 모듈을 만든다.
+   * database면 Drizzle 저장소를 만들고, memory면 wiring에 준 저장소나 메모리 기본값을 쓴다.
+   * 굿즈 주문 확인도 database면 늘 Drizzle이다. 나머지 포트는 둘 다에서 wiring으로 받고, 빠지면 화면용 사본은 메모리,
+   * 지표는 세지 않는 대역, 바깥 연결은 Unavailable 대역으로 채운다.
+   */
   static register(o: { storage: 'memory'; wiring?: SupportWiring } | ({ storage: 'database'; database: Database } & Partial<SupportWiring>)): DynamicModule {
     const store: Provider =
       o.storage === 'database'

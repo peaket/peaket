@@ -71,6 +71,7 @@ const LIST_ROLES: ReadonlySet<string> = new Set([...CS_ROLES, ...OPS_ROLES]);
 const OPEN_STATUSES: readonly CsCaseStatus[] = ['OPEN', 'IN_PROGRESS'];
 const NEXT_STATUSES: Readonly<Record<CsCaseStatus, readonly CsCaseStatus[]>> = { OPEN: ['IN_PROGRESS', 'RESOLVED'], IN_PROGRESS: ['RESOLVED'], RESOLVED: [] };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 목록 기본 개수·최대 개수와 dueWithinDays 상한(30영업일). openapi listOpsCases의 질의 상한과 같다 */
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 const MAX_DUE_WITHIN_DAYS = 30;

@@ -55,6 +55,10 @@ export class BookingConfirmedHandler {
     return e.eventKey;
   }
 
+  /**
+   * CONFIRMED만 intake에 넘긴다(다른 사건은 조용히 지나간다). 필수 칸이 없거나 시각을 읽지 못하면 던져 보류로 간다.
+   * Kafka 위치(파티션·오프셋)는 보류 기록(held_event)에 쓰고, 오프셋이 안전한 정수가 아니면 오프셋만 싣지 않는다.
+   */
   async handle(e: TradeOrderEventLike, m?: ConsumedPosition): Promise<void> {
     if (e.type !== 'CONFIRMED') return;
     const orderId = e.orderId;

@@ -3,6 +3,7 @@
 // 부트스트랩 값(Secret demo-bootstrap의 bootstrap.json)의 promoters를 직접 넣는다. 감사 기록은 남지 않는다(한계).
 // - PEAKET_ENV가 local·ci·demo가 아니면 exit 2이고 아무것도 쓰지 않는다
 // - id로 찾아 없을 때만 넣는다(두 번 적용해도 수가 같다)
+// - --check는 파일·환경 값만 확인하고 DB에 닿지 않는다. --apply는 없는 promoter만 넣고 만든 수를 JSON으로 출력한다
 // 쓰는 법(이미지 안): node scripts/seed-demo.mjs --check|--apply
 import { readFileSync } from 'node:fs';
 import pg from 'pg';

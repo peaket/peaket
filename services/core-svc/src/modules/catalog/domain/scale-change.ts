@@ -2,11 +2,19 @@
 // LARGE로 올릴 때 다른 LARGE 공연과 오픈 30분 안이면 409이고, commander가 재인증해 간격 예외를 고를 때만 통과한다.
 import { scaleRank, type ShowScale } from './show-scale.js';
 
+/** 규모를 바꿀 수 있는 마감: 오픈 30분 전(그 뒤에는 점검·판매 준비가 시작된다) */
 export const SCALE_CHANGE_CLOSE_MS = 30 * 60 * 1000;
+/** 대규모(LARGE) 공연끼리 오픈 시각을 벌려야 하는 간격: 30분 */
 export const LARGE_INTERVAL_MS = 30 * 60 * 1000;
 
 export type ScaleChangeProblem = { type: string; status: number; title: string; extensions?: Record<string, unknown> };
 
+/**
+ * 규모 올리기 가능 여부(ADR-0078, POL-030). 위에서부터 먼저 걸리는 까닭 하나를 돌려준다.
+ * ① 판매 승인 상태 ② 오픈 30분 전이 지났는지 ③ 지금보다 큰 규모인지
+ * ④ 간격 예외는 commander만 ⑤ LARGE로 올릴 때 다른 LARGE 공연과 30분 안이면 409(예외면 통과).
+ * 예외(intervalException)는 요청 본문의 값이고, 여기서는 역할만 본다(재인증은 이 함수가 보지 않는다).
+ */
 export function checkScaleChange(input: {
   saleReview: string;
   currentScale: ShowScale | undefined;

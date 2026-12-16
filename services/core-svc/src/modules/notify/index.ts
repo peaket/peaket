@@ -1,3 +1,7 @@
+// notify 컨텍스트의 공개 입구. 다른 모듈은 층 폴더를 직접 가져오지 않고 이 파일로만 가져온다(층 규칙).
+// 여기서 내보내는 것은 웹훅 발송·팬 알림(예매 확정, 티켓 키, 거래·양도 안내)·알림함·템플릿 제출·
+// 제공자 사건 수신·비용 가드다. 아래 묶음 주석은 기능 단위를 구분한다.
+// 계약의 정본은 docs/api/asyncapi·openapi와 docs/api/proto다. 값을 여기에 옮겨 적지 않는다.
 export { Webhooks } from './application/webhooks.js';
 export { WebhookDispatcher, WEBHOOK_EVENT_TYPES, type EnqueueInput } from './application/dispatcher.js';
 export { WebhookWorker } from './application/webhook-worker.js';

@@ -5,6 +5,8 @@ import { ContractRouteSchema, Roles } from '@peaket/platform';
 import { z } from 'zod';
 import { HomeFeed } from '../application/home-feed.js';
 
+// 홈 피드 공개 캐시: 30초 신선, 그 뒤 30초는 낡은 값을 주며 갱신, 원천 장애 때는 24시간까지 낡은 값을 쓴다.
+// 개인 값이 없어 CDN·브라우저가 함께 캐시해도 된다. 변경은 CDN·Next 태그 무효화가 앞당긴다
 export const HOME_CACHE = 'public, max-age=30, stale-while-revalidate=30, stale-if-error=86400';
 
 // 계약(openapi HomeFeed·ProductionCard)의 칸 이름을 그대로 적는다. 계약 Zod를 통째로 넘기면 시작 때 JSON Schema를 만드느라

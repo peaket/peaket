@@ -34,8 +34,10 @@ export interface SaleApprovalInput {
 }
 
 /**
- * 승인 결과의 공개본. 이 값을 저장소가 쓰고 설정 사본이 읽는다.
- * 수수료율은 첫 승인이면 그 공연의 모든 회차에, 재승인이면 새로 더한 회차에만 쓴다(ADR-0060·0320).
+ * 승인 결과를 공개본 상태로 만든다(순수 함수). DB를 쓰지 않는다.
+ * 변경분(pendingRules·eventChanges)을 공개본에 덮고, 더한 회차를 events에 붙인 뒤 시작 시각 순으로 정렬한다.
+ * 승인 대기 칸(pendingRules·eventChanges·addedEvents)은 비워 다음 승인까지 공개본만 남긴다.
+ * 수수료율은 첫 승인이면 모든 회차에, 재승인이면 더한 회차에만 쓴다(ADR-0060·0320).
  * 이미 승인된 회차의 값은 계약이 바뀌어도 그대로 둔다.
  */
 export function applyApproval(st: SaleState, input: SaleApprovalInput): SaleState {

@@ -40,6 +40,7 @@ export class DrizzleDemandForecastStore implements DemandForecastStore {
     return rows[0] ? recordOf(rows[0]) : undefined;
   }
 
+  /** 회차 단위 트랜잭션 잠금 안에서 넣기 조건을 다시 보고 넣는다(파드 여럿이 같은 바퀴를 돌아도 한 줄만) */
   async recordUnless(row: ForecastRecord, guard: RecordGuard): Promise<boolean> {
     return this.database.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ops.demand-forecast:${row.eventId}`}, 0))`);

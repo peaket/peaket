@@ -175,6 +175,7 @@ export function isReviewKind(value: string): value is ReviewKind {
 
 // ---- 중간 결과(Wilson 95%) ----
 
+/** 표준 정규분포의 95% 양측 임계값(1.96). Wilson 구간의 폭을 정한다 */
 const Z95 = 1.959963984540054;
 
 /** 이항 비율의 Wilson 95% 구간. 표본이 0이면 부르지 않는다 */
@@ -210,7 +211,7 @@ export function progressView(batch: BotReviewBatch, counts: BotReviewCounts): Op
     reviewedCount: counts.human + counts.bot + counts.undecided,
     targetCount: batch.targetCount,
     deadlineAt: new Date(batch.retentionUntilMs).toISOString(),
-    // R2가 행동 신호 삭제보다 먼저다. 같은 날이면 둘 다 남긴다
+    // R2 마감(오픈 + 7일)이 행동 신호 삭제(오픈 + 30일)보다 먼저라, 화면이 두 기한을 함께 보여 준다
     r2DueAt: new Date(batch.r2DueAtMs).toISOString(),
     interim: batch.reviewKind === 'HUMAN_BASELINE' ? null : interimOf(counts),
   };
@@ -248,6 +249,7 @@ export function remainingCount(view: OpsBotReviewView): number {
  */
 export function seededShuffle<T>(items: readonly T[], seed: string): T[] {
   const out = items.slice();
+  // 씨앗값을 sha256으로 접어 xorshift32 상태를 만든다. 0이 나오면 난수가 멈추므로 0이 아닌 상수로 바꾼다
   let state = createHash('sha256').update(seed, 'utf8').digest().readUInt32LE(0) || 0x9e3779b9;
   const next = (): number => {
     state ^= state << 13;

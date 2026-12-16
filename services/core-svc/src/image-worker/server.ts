@@ -11,9 +11,14 @@ import { awaitScanVerdict } from './scan.js';
 import { ImageObjectTooLarge, type ImageWorkerStore } from './s3.js';
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+// 받을 수 있는 격리 원본 키: core-svc가 만든 세 접두사(공연·배너·후기)와 UUID만이다.
+// 사용자가 정한 파일 이름은 이 키에 들어오지 않는다(서버가 만든 이미지 ID만 쓴다).
 const SOURCE = new RegExp(`^quarantine/(production|banner|review)/(${ID})$`);
+// 계약 패키지에 든 proto JSON을 그대로 읽는다(실행할 때 .proto 파일을 찾지 않는다).
+// keepCase: proto 필드 이름(source_key)을 그대로 쓰고, longs: Number: int64를 number로 받는다.
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 
+/** 계약의 ImageService 정의를 gRPC 서버·클라이언트가 쓰는 모양으로 만든다 */
 export function imageServiceDefinition(): grpc.ServiceDefinition {
   const def = protoLoader.fromJSON(imageV1Image as Parameters<typeof protoLoader.fromJSON>[0], PROTO_LOAD_OPTIONS);
   const pkg = (grpc.loadPackageDefinition(def) as unknown as { peaket: { image: { v1: { ImageService: grpc.ServiceClientConstructor } } } }).peaket.image.v1;
@@ -25,7 +30,9 @@ export interface ImageWorkerServerOptions {
   port: number;
   store: ImageWorkerStore;
   logger: Pick<PlatformLogger, 'info' | 'warn'>;
+  /** 작업 하나의 시간 상한(ms). 없으면 30초 [가정] */
   timeoutMs?: number;
+  /** 허용하는 최대 화소 수. 없으면 4,000만(도메인 PIXELS_MAX와 같은 값) */
   maxPixels?: number;
   /** 로컬 데모 한정: 검사 태그가 PENDING이면 이 시한(ms)까지 다시 읽는다. 기본 0(한 번만 읽음). */
   scanWaitMs?: number;
@@ -39,6 +46,13 @@ interface Reply {
   reject_reason?: string;
 }
 
+/**
+ * image-worker gRPC 서버를 열고 `close` 핸들을 돌려준다. ProcessImage RPC 하나만 받는다.
+ * 작업은 한 번에 하나씩(동시 1) 처리한다. 디코딩은 CPU와 메모리를 크게 쓰므로, 파드 안에서 겹치지 않게 해
+ * 메모리 급증으로 파드가 죽는 것을 막는다. 남은 요청은 queue가 차례로 기다린다.
+ * source_key는 허용 접두사와 kind가 맞아야 하고, GuardDuty 악성 코드 검사 태그(GuardDutyMalwareScanStatus)가
+ * NO_THREATS_FOUND일 때만 디코딩한다. 검사 결과를 모르면 붙잡아 두고(SCAN_PENDING) 통과시키지 않는다.
+ */
 export async function startImageWorker(o: ImageWorkerServerOptions): Promise<{ port: number; close(): Promise<void> }> {
   const queue = createImageQueue({ concurrency: 1, timeoutMs: o.timeoutMs ?? 30_000 });
   const maxPixels = o.maxPixels ?? 40_000_000;
@@ -108,6 +122,7 @@ export async function startImageWorker(o: ImageWorkerServerOptions): Promise<{ p
   const port = await new Promise<number>((res, rej) => server.bindAsync(`${o.host}:${o.port}`, grpc.ServerCredentials.createInsecure(), (e, p) => (e ? rej(e) : res(p))));
   return {
     port,
+    // 닫을 때 진행 중인 RPC가 끝나기를 10초까지 기다린다. 넘으면 강제로 끊어 파드 종료가 매달리지 않게 한다
     close: () =>
       new Promise<void>((res) => {
         const timer = setTimeout(() => {

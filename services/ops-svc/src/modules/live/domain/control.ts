@@ -7,7 +7,9 @@ export type ControlKind = (typeof CONTROL_KINDS)[number];
 
 /** 대기열 Redis 키(docs/data.md §3) */
 export const ctlKeyOf = (eventId: string): string => `q:{event:${eventId}}:ctl`;
+/** 플랫폼 공통 ctl 해시(모든 회차에 걸리는 긴급 정지·전체 일시정지) */
 export const PLATFORM_CTL_KEY = 'q:{admission}:ctl';
+/** 입장 제어가 지금 보고 있는 회차 목록 */
 export const ACTIVE_EVENTS_KEY = 'q:{admission}:events';
 
 /** 마지막 감축(admission-ctrl lastDecrease JSON의 화면 몫) */
@@ -75,6 +77,7 @@ export function controlOf(eventId: string, fields: Readonly<Record<string, strin
   const admitPausedUntil = ms(fields.admitPausedUntil);
   const admitPaused = flag(fields.admitPaused) && (admitPausedUntil === undefined || admitPausedUntil > nowMs);
   let kind: ControlKind;
+  // 차례가 중요하다: 긴급 정지 > 입력 없음 > 일시정지 > 자동 증액 멈춤 > 정상(control-tower §6의 6). 앞의 것이 이기면 뒤 칸은 보지 않는다
   if (flag(platform.autoStopped)) kind = 'emergency-stop';
   else if (flag(fields.inputStale)) kind = 'no-input';
   else if (admitPaused || flag(fields.paused) || flag(fields.suspended) || flag(platform.allPaused)) kind = 'paused';

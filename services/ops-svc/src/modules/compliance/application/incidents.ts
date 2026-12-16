@@ -60,6 +60,7 @@ const emit = async (audit: ComplianceAudit, input: Parameters<NonNullable<Compli
 export class Incidents {
   constructor(private readonly d: IncidentsDeps) {}
 
+  /** 등록은 멱등 키가 필수다. 같은 키·같은 본문은 기존 사고를 돌려주고, 같은 키·다른 본문은 422다. */
   async create(input: IncidentCreateInput, actor: ComplianceIncidentActor, rawKey: string | undefined): Promise<{ incidentId: string }> {
     if (!rawKey) throw invalidKey();
     const requestHash = hashOf(input);
@@ -120,6 +121,7 @@ export class Incidents {
       if (b.dueMs === null) return -1;
       return a.dueMs - b.dueMs;
     });
+    // 커서는 사고 ID다. 정렬(DUE_ASC·LATEST)이 바뀌어도 같은 커서로 이어 볼 수 있게 ID로 찾는다.
     const at = q.cursor ? rows.findIndex((r) => r.incident.incidentId === q.cursor) : -1;
     const start = at >= 0 ? at + 1 : 0;
     const page = rows.slice(start, start + q.limit);
@@ -146,6 +148,7 @@ export class Incidents {
     return isIncidentFullView(actor.role) ? incidentFullView(incident, filings) : incidentSummaryView(incident, filings);
   }
 
+  /** 신고·통지는 commander가 '해당'으로 판단한 뒤에만 기록한다. 의무별 기한은 등록 때 계산해 둔다. */
   async file(incidentId: string, input: IncidentFilingInput, actor: ComplianceIncidentActor): Promise<void> {
     const incident = await this.d.records.findIncident(incidentId);
     if (!incident) throw notFound();
@@ -203,6 +206,7 @@ export class Incidents {
     return { incidentId, decidedAt: isoOf(now) };
   }
 
+  /** 종결은 판단과 남은 의무가 모두 끝나야 한다. '해당 없음' 판단이면 의무 없이 닫는다. */
   async close(incidentId: string, actor: ComplianceIncidentActor, rawKey: string | undefined): Promise<{ incidentId: string; closedAt: string }> {
     if (!rawKey) throw invalidKey();
     const incident = await this.d.records.findIncident(incidentId);

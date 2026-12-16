@@ -80,6 +80,8 @@ export class DrizzleWebhookStore implements WebhookStore {
     );
   }
 
+  // 판 번호가 다르면 아무 행도 고치지 않고 conflict를 돌려준다(낙관적 잠금).
+  // version은 앱이 보낸 값이 아니라 DB에서 1 올린다(두 요청이 같은 판을 보내도 한 번만 이긴다).
   async saveEndpoint(promoterId: string, record: WebhookEndpointRecord, expectedVersion: number) {
     return this.db.transaction(
       async (tx) => {
@@ -144,6 +146,7 @@ export class DrizzleWebhookStore implements WebhookStore {
           .limit(1);
         if (!current[0]) return 'not-found';
         if (current[0].delivery.status === 'PENDING' || current[0].delivery.status === 'RETRYING') return 'conflict';
+        // 다시 보내기는 새 시도라 attempt_count를 1 올리고, 옛 임대가 남아 있어도 지워 바로 집히게 한다.
         const rows = await tx
           .update(webhookDelivery)
           .set({ status: 'PENDING', attemptCount: sql`${webhookDelivery.attemptCount} + 1`, nextAttemptAt: now, finishedAt: null, leaseUntil: null })

@@ -1,4 +1,6 @@
 // F-04-12 조사 모듈 포트. 저장소·외부 의존을 도메인에서 떼어 둔다.
+// 사건·후보·스냅숏 저장(InvestigationStore), 다른 서비스 호출(TransferLocks·FraudLabels·FraudCancellations),
+// 승인·경보·감사 기록(FraudApprovalStore·FraudAlerts·InvestigationAccessLog)을 나눠 두어, 응용 층은 포트만 알고 조립은 모듈이 맡는다.
 import type { UUID } from 'node:crypto';
 import type {
   FraudCaseRecord,
@@ -106,6 +108,10 @@ export class CaseAlreadyExistsError extends Error {
   }
 }
 
+/**
+ * ticket-svc 양도 잠금. version은 사건 판이 아니라 잠그거나 풀 때마다 새로 받는 잠금 판(nextLockVersion)이다.
+ * set은 잠근 표 수·철회한 양도 제안 수·보유자별 표 목록을 돌려주고, release는 새 판으로 푼다.
+ */
 export interface TransferLocks {
   set(i: {
     caseId: string;
@@ -122,10 +128,12 @@ export interface TransferLocks {
   release(i: { caseId: string; eventId: string; accountIds: readonly string[]; version: number; actedBy: string; releaseReason?: string }): Promise<void>;
 }
 
+/** 표를 쥔 사람에게 보내는 알림. 기한(dueAtMs)을 함께 보내 언제까지 소명·이의를 할 수 있는지 알린다 */
 export interface FraudNotifier {
   holderNotice(i: { eventId: string; caseId: string; accountId: string; ticketIds: readonly string[]; dueAtMs: number }): Promise<void>;
 }
 
+/** trust-svc의 사람·봇 라벨. 조치·이의 결정 때는 붙인 까닭(source)과 그때의 사건 판(version)도 보낸다 */
 export interface FraudLabels {
   apply(i: {
     eventId: string;
@@ -438,6 +446,10 @@ export class FraudApprovalConflictError extends Error {}
 /** 사건 판이 이미 바뀌어 트랜잭션을 되돌렸을 때(IR-07). */
 export class FraudCaseConflictError extends Error {}
 
+/**
+ * FRAUD_ACTION 승인 업무 저장소(IR-04·IR-07·IR-11). 사건 상태·판·회원 변경과 승인 행을 같은 트랜잭션에 쓰고,
+ * 조건부 전이(현재 상태·판)를 지켜 두 사람이 동시에 승인해도 하나만 성공하게 한다.
+ */
 export interface FraudApprovalStore {
   request(
     i: FraudApprovalRecord,
@@ -483,6 +495,7 @@ export interface FraudAlerts {
   raise(i: { eventId: string; version: number; severity: 'SEV2' | 'SEV3'; kind: string }): Promise<void>;
 }
 
+/** 민감한 조사 자료를 누가 열었는지 남기는 접근 기록. 거절(DENIED)도 남겨 반복 시도를 볼 수 있게 한다 */
 export interface InvestigationAccessLog {
   record(i: {
     accountId: string;

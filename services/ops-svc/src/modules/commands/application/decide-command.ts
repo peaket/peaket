@@ -11,6 +11,7 @@ import { isSettingCommand } from '../domain/setting-commands.js';
 
 const notPending = (): ProblemError => new ProblemError({ type: 'command-not-pending', status: 409, title: '승인 대기 중인 명령이 아닙니다' });
 
+/** 저장소가 돌려준 '적용되지 않은' 결정을 Problem으로 바꾼다(404·409·403). 적용된 결정은 부르는 쪽이 다룬다 */
 export const fail = (d: Exclude<CommandDecision, { status: 'APPLIED' }>): never => {
   if (d.status === 'NOT_FOUND') throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
   if (d.status === 'NOT_PENDING' || d.status === 'EXPIRED' || d.status === 'DUPLICATE') throw notPending();

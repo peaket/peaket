@@ -17,6 +17,11 @@ export class MemoryZeroQueryStore implements ZeroQueryStore {
     return rankZeroQueries(this.weeks.get(weekStart) ?? [], o);
   }
 
+  /**
+   * 주 단위로 지운다. `weekStart`는 'YYYY-MM-DD'(KST 월요일)라 글자 비교가 곧 날짜 비교다.
+   * expiredThrough까지의 주는 통째로 지우고, rareThrough까지의 주에서만 rareBelow 미만(희귀 검색어)을 지운다.
+   * 지운 검색어 수를 돌려준다.
+   */
   async purge(o: ZeroQueryPurge): Promise<number> {
     let n = 0;
     for (const [weekStart, week] of this.weeks) {

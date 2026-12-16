@@ -22,8 +22,10 @@ export class InternalFanInquiriesController {
   async list(@Param('accountId') accountId: string, @Query('limit') rawLimit: string | undefined, @Res({ passthrough: true }) reply: FastifyReply) {
     void reply.header('cache-control', 'no-store');
     if (!UUID.test(accountId)) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+    // limit을 안 주면 200건까지 준다. 숫자가 아니면 NaN으로 만들어 아래 검사에서 400이 되게 한다.
     const limit = rawLimit === undefined || rawLimit === '' ? MAX : /^[0-9]+$/.test(rawLimit) ? Number(rawLimit) : Number.NaN;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
+    // 저장소는 계정 ID를 소문자로 보관한다. 대문자로 들어온 경로도 같은 계정으로 찾게 맞춘다.
     const page = await this.store.listByAccount(accountId.toLowerCase(), { page: 1, limit });
     return {
       items: page.items.map((i) => ({

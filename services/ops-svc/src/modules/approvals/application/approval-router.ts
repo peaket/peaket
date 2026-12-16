@@ -54,6 +54,10 @@ export class ApprovalRouter {
     return (await this.lifecycle.request(input, actor)) as unknown as Record<string, unknown>;
   }
 
+  /**
+   * 승인 종류마다 저장소가 달라 approvalId만으로는 종류를 알 수 없다. 시스템이 만든 남용 제한부터 차례로 물어보고,
+   * 마지막에 지급 승인으로 넘긴다. 부정 예매 조회의 not-found는 '다른 종류일 수 있다'는 뜻이라 그대로 넘긴다.
+   */
   async get(approvalId: string, actor: OpsActor): Promise<Record<string, unknown>> {
     if (this.abuse && (await this.abuse.exists(approvalId))) return this.abuse.get(approvalId, actor);
     if (this.lifecycle && (await this.lifecycle.find(approvalId))) return (await this.lifecycle.get(approvalId, actor)) as unknown as Record<string, unknown>;
@@ -97,6 +101,7 @@ export class ApprovalRouter {
     return (await this.payouts.reject(approvalId, actor, reason)) as unknown as Record<string, unknown>;
   }
 
+  /** 남용 제한 승인은 시스템이 만들었으므로 철회할 요청자가 없다. 일반·계약·부정 예매 승인은 각 유스케이스가 철회 권한을 보고, 그 밖의 종류는 404다 */
   async withdraw(approvalId: string, actor: OpsActor, reason: string, ifMatch?: string): Promise<Record<string, unknown>> {
     // 시스템이 요청한 남용 제한 승인 업무는 철회할 요청자가 없다
     if (this.abuse && (await this.abuse.exists(approvalId))) throw new ProblemError({ type: 'approval-self-not-allowed', status: 403, title: '요청자는 승인할 수 없습니다', detail: '요청자만 철회할 수 있습니다' });
