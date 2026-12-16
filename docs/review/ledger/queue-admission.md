@@ -63,7 +63,7 @@
 | Q-T36 | ③ | 판매 자격 명단 | ③ 3매 홀드는 거부된다(1인 2매) | 자동 시험 | A | 시험: services/purchase-svc/test-int/sale-policy.int.test.ts, services/purchase-svc/test/hold-seats.test.ts |
 | Q-T36 | ④ | 판매 자격 명단 | ④ 판매 기간 끝 + 1일(파기 시각)이 지난 뒤 첫 정비에 명단(DB 행과 구성원)이 지워지고, 사본에 넘긴 수명이 그 파기 시각이다(1ms 전에는 지우지… | 자동 시험 | A | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts |
 | Q-T36 | ⑤ | 판매 자격 명단 | ⑤ 잠금 뒤 올리기는 거절되고 명단이 바뀌지 않는다 | 자동 시험 | A | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test/sale-eligibility.http.test.ts |
-| Q-T36 | ⑥ | 판매 자격 명단 | ⑥ 올리기 결과는 반영 수·형식 오류 줄(행 번호)·없는 코드 줄(행 번호)만 싣고, 올린 파일은 어디에도 남지 않으며 감사 기록에는 올린 계정·시각·건수·파일… | 자동 시험 | A | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test/sale-eligibility.http.test.ts |
+| Q-T36 | ⑥ | 판매 자격 명단 | ⑥ 올리기 결과는 반영 수·형식 오류 줄(행 번호)·없는 코드 줄(행 번호)·파일 SHA-256만 싣고, 올린 파일은 어디에도 남지 않으며 감사 기록에는 올린… | 자동 시험 | A | 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/core-svc/test/sale-eligibility.http.test.ts |
 | Q-T36 | ⑦ | 판매 자격 명단 | ⑦ 명단 사본(대기열 Redis `q:{event:E}:elig:{listKey}`)이 그 수명에 지워진다( | 다른 단계 | A | HOT-251 · 명단 사본(대기열 Redis)이 그 수명에 지워지는 것은 사본을 쓰는 core-svc 어댑터가 본다(소유자 결정 2026-11-10, OPEN[33] (가), ADR-0261 결정 9). 어댑터는… |
 | Q-T36 | ⑧ | 판매 자격 명단 | ⑧ 화면은 로비 참가·진입의 403 `sale-eligibility-required`를 참가 실패가 아니라 공연 상세의 예매 제한 안내로 돌린다 | 자동 시험 | A | 시험: apps/web/queue-room/test/controller.test.mjs, apps/web/queue-room/test/lobby.test.mjs 외 1곳 |
 | Q-T36 | ⑨ | 판매 자격 명단 | ⑨ 창 안인데 그 창 명단의 사본 표지가 없을 때와 자격 설정 칸(`eligGates`·`eligLists`)의 모양이 틀릴 때(창을 모르므로 판매 기간… | 자동 시험 | A | 시험: services/queue-svc/test/eligibility-cases.ts |
