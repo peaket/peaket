@@ -62,7 +62,47 @@
 
 ## 시험 결과
 
-(구현 담당이 적는다)
+2026-12-17, 이 PC(Windows, pnpm 12.16.0)에서 구현 담당(`fix-vite-impl`)이 쟀다. 시험 파일, `overrides`, 공급망 설정은 바꾸지 않았다.
+
+**잠그는 방법**: 선언을 잠깐 `8.3.7`로 못박아 `pnpm install --lockfile-only`를 돌리고, 선언을 `^8.3.7`로 바꿔 한 번 더 돌렸다. 처음부터 `^8.3.7`로 잠그면 이미 나온 8.4가 잡힐 수 있어서다. 두 잠금 파일에 `vite`는 8.3.7 하나, `rolldown`은 1.2.19 하나뿐이다(1.2.17보다 낮은 판 없음).
+
+**바뀐 패키지**(고치기 전후 잠금 파일의 목록을 스크립트로 견줌. 이 밖에 바뀐 패키지는 없다):
+
+| 패키지 | 뿌리 | `tools/storybook` |
+| --- | --- | --- |
+| `vite` | 8.3.5 → 8.3.7 | 8.3.5 → 8.3.7 |
+| `rolldown` | 1.2.15 → 1.2.19 | 1.2.16 → 1.2.19 |
+| `@rolldown/binding-*`(운영체제별 실행 파일 15개) | 1.2.15 → 1.2.19 | 1.2.16 → 1.2.19 |
+| `@oxc-project/types` | 0.155.0 → 0.156.0 | 그대로(이미 0.156.0) |
+| `@rolldown/binding-wasm32-wasi` | 새로 1.2.19 | 새로 1.2.19 |
+| `@emnapi/core`·`@emnapi/runtime` | 새로 2.0.0-beta.2 | 새로 2.0.0-beta.2 |
+| `@emnapi/wasi-threads` | 새로 2.2.0 | 새로 2.2.0 |
+| `@napi-rs/wasm-runtime` | 새로 1.2.6 | 판 그대로 1.2.6(새 `@emnapi`와 짝지은 항목만 더해짐) |
+| `@tybys/wasm-util` | 새로 0.10.5 | 그대로 |
+
+새로 든 것은 모두 `rolldown` 1.2.19가 고를 수 있는 의존으로 더한 WebAssembly용 실행 파일과 그 딸림이다. `@emnapi` 둘은 시험판(beta)이지만 `rolldown` 쪽이 정확한 판으로 못박은 것이고, 이 PC의 설치에는 풀리지 않았다(잠금 파일에만 있다).
+
+| 확인 | 결과 |
+| --- | --- |
+| `node --test tools/ci/audit-locks.test.mjs` | 86개 모두 통과 |
+| 뿌리 `pnpm audit --json` → `vuln-deadline.mjs` | 통과. 치명 0, 막음 0(알림 12, `tar` 예외 21) |
+| `audit-locks.mjs`(따로 잠근 여섯 곳) | 통과. 막힌 곳 0 |
+| `pnpm install --frozen-lockfile` | 뿌리와 `tools/storybook` 통과 |
+| 세 앱과 `packages/seatmap`의 `typecheck`, `tools/storybook`의 `typecheck` | 모두 통과 |
+| 세 앱의 `build`, `packages/seatmap`의 `demo:build`, `tools/storybook`의 `build` | 모두 통과 |
+| 단위 시험 | 대기실 129개, 스캐너 219개, 포렌식 159개, 좌석맵 128개 모두 통과 |
+| 대기실 용량(`size`, gzip) | JS 31.13kB, CSS 6.61kB. 고치기 전과 같다(한도 50kB, 9.99kB) |
+| 스캐너·포렌식 첫 JS(`tools/web-checks`의 `budgets` 가운데 `js` 프로젝트에서 두 앱만) | 4개 통과. 스캐너 115.8kB(한도 150kB), 포렌식 73.2kB(한도 200kB) |
+| 올릴 파일 검사(`static/assets.mjs`, 세 앱) | 통과 |
+| `packages/contracts` 단위 시험(Vitest도 Vite 위에서 돈다) | 69개 모두 통과 |
+| `packages/platform` 단위 시험(같은 까닭) | **한 번에 모두 통과한 적은 없다.** 아래를 본다 |
+| `python -X utf8 tools/doc-check/check_all.py` | 오류 0(그림 문법 검사는 도구를 설치하지 않아 건너뜀) |
+
+빌드 묶음 크기는 고치기 전후 빌드 기록을 견줬다. 대기실은 파일 이름(내용 해시)까지 같고, 스캐너와 포렌식의 첫 묶음은 gzip으로 0.02kB, 0.04kB 늘었다.
+
+**`packages/platform` 시험**: 프로세서 사용률이 99%인 때에 돌렸다. 기본 일꾼 수로는 1,046개 가운데 16개가 실패하고 81개가 건너뛰어졌고(실패한 파일 21개, 살핀 까닭은 대부분 시간 초과), 일꾼을 셋으로 줄이니 실패가 둘로 줄었다(`diagnose.test.ts` 하나, `metric-rules.test.ts` 하나). 그 두 파일만 세 번 돌리니 두 번은 51개 모두 통과했고, 세 번째는 `metric-rules`에서 5초 시간 초과가 하나 났고 55초 제한에 걸려 끝까지 돌지 못했다. 실패하는 시험이 돌릴 때마다 달라 PC 부하 탓으로 보지만, Vite 8.3.5로 같은 때에 돌려 견주지는 않았다. 한가한 기계(CI `ci-node`)의 결과로 확인해야 한다.
+
+**하지 못한 것**: 다른 서비스와 패키지의 Vitest 시험(모두 새 Vite 위에서 돈다), Lighthouse와 브라우저 화면 검사, Storybook을 눈으로 보는 것, CI 실행. 이들은 CI에서 본다.
 
 ## 담당 표
 
@@ -71,3 +111,4 @@
 | plan | fix-vite-plan | claude-opus-5-5 | 2026-12-17T05:08+09:00 | 2026-12-17T05:08+09:00 |
 | test | fix-vite-test | claude-opus-5-5 | 2026-12-17T05:09+09:00 | 2026-12-17T05:12+09:00 |
 | review | fix-vite-review | claude-opus-5-5 | 2026-12-17T05:15+09:00 | 2026-12-17T05:20+09:00 |
+| impl | fix-vite-impl | claude-opus-5-5 | 2026-12-17T05:21+09:00 | 2026-12-17T05:42+09:00 |
