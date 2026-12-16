@@ -19,20 +19,36 @@ test('LCH-180 처리방침은 목적·파기·위탁·권리·자동화 결정·
 });
 
 // 기대값의 근거: ADR-0472 결정 3, docs/security/data-classification.md '국외 이전 목록' 국-07 행
-test('LCH-180 국-07 ① 처리방침 국외 이전 표의 오류 도구 줄은 미국(아이오와)·Sentry 운영사·목적·30일 보관을 적는다', () => {
+test('LCH-180 국-07 ① 처리방침 국외 이전 표의 오류 도구 줄은 이전 항목·미국(아이오와)·Sentry 운영사·목적·30일 보관을 적는다', () => {
   const tables = doc('privacy').sections.flatMap((s) => s.blocks).filter((b) => b.kind === 'table');
   const found = tables.flatMap((t) => t.rows.filter((r) => r[0] === '국-07').map((r) => ({ head: t.head, row: r })));
   assert.equal(found.length, 1, '국-07 줄은 처리방침에 하나다');
   const [{ head, row }] = found;
   assert.deepEqual(head, ['지점', '이전 항목', '나라(리전)', '받는 자', '목적', '보유 기간']);
-  assert.equal(row.length, head.length);
-  assert.deepEqual(row.slice(2), ['미국(아이오와)', 'Functional Software, Inc.(Sentry)', '오류 수집과 수정', '30일']);
+  assert.deepEqual(row, [
+    '국-07',
+    '오류 종류·스택 트레이스·화면 경로·브라우저/OS 판·릴리스·가명 accountRef·browserTraceId',
+    '미국(아이오와)',
+    'Functional Software, Inc.(Sentry)',
+    '오류 수집과 수정',
+    '30일',
+  ]);
 });
 
 test('LCH-180 국-07 ② 처리방침 어디에도 옛 저장 위치(독일)와 정하지 않은 보관 기간(판정 때 정함)이 없다', () => {
   const body = text(doc('privacy'));
   const left = ['독일', '판정 때 정함'].filter((phrase) => body.includes(phrase));
   assert.deepEqual(left, []);
+});
+
+// 정본 목록에 제5호(동등성 인정)를 근거로 쓰는 줄이 없다(ADR-0472 결정 2)
+test('LCH-180 국-07 ③ 처리방침 국외 이전 절은 제3호만 근거로 적고 어디에도 제5호(동등성 인정)를 적지 않는다', () => {
+  const p = doc('privacy');
+  const first = p.sections.find((s) => s.id === 'pp-8').blocks[0];
+  assert.equal(first.kind, 'p');
+  assert.ok(first.text.includes('제28조의8 제1항 제3호(계약 이행에 필요한 처리위탁·보관)'), first.text);
+  assert.ok(!first.text.includes('제5호'), first.text);
+  assert.ok(!text(p).includes('제5호(동등성 인정)'), '처리방침에 제5호(동등성 인정)이 남아 있다');
 });
 
 test('LCH-185 약관은 정렬·취소 공제·양도·금지행위·중개자 고지·분쟁·부정 예매 취소를 담는다', () => {
