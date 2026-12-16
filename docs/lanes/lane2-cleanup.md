@@ -366,3 +366,5 @@
 - WEBCHECK-budgets-2026-12-16(R-1115) RV-04 낮음: `tools/web-checks/budgets/lighthouse-baseline.json`에 `tbtMs`를 더하면 한도가 올라도 시험이 못 잡는다(전부터 있던 빈틈)
 - WEBCHECK-budgets-2026-12-16(R-1115) RV-02 낮음: `lighthouse.spec.mjs`에서 두 번째 측정이 실행 오류나 시간 초과로 끊기면 첫 번째 값까지 기록에 남지 않는다. 실패는 실패로 남는다
 - WEBCHECK-budgets-2026-12-16(R-1115) 낮음: 한국어 첫 JS가 기준선보다 작아졌는데 한도는 옛 값이다(CI 49779490725: 공연 상세 188.0kB·한도 203.3, 홈 165.3kB·한도 175.8. 홈은 예산 170kB 안이라 기준선이 필요 없다). 기준선을 낮출지 본다
+- FIX-vite-8.3-2026-12-17(R-1120) 낮음(전부터): `packages/platform/test/metric-rules.test.ts` C-T76 ①·②가 원본 전체를 훑느라 바쁜 PC에서 3~7초 걸려 Vitest 기본 한도 5초를 넘는다. 원본을 한 번만 읽게 하거나 그 시험의 한도를 늘릴지 본다
+- FIX-vite-8.3-2026-12-17(R-1120) 낮음(전부터): payment-svc `purchase-path-e2e.int.test.ts` V4 ②(승인 응답 800ms 지연)가 CI 49886284265에서 `UNKNOWN`으로 한 번 실패하고 같은 커밋의 다시 돌리기에서 통과했다. 다시 나면 시험의 시간 여유를 본다
