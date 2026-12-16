@@ -13,6 +13,11 @@ const memory = () => {
 const ok = (now, ttl = 900_000) => ({ preverifyToken: `pv-${now}`, expiresAt: new Date(now + ttl).toISOString(), serverTimeMs: now });
 const apiError = (status, type, retryAfter = null) => Object.assign(new Error(type), { status, type, retryAfter, date: null });
 
+/**
+ * 흐름에 가짜 시계·타이머·보이기·사람 확인·네트워크를 넣어 돌린다.
+ * run(ms)가 가짜 시각을 옮기며 예약된 타이머를 차례로 풀고, states로 화면에 알린 값을 모은다.
+ * o.human·o.post로 사람 확인과 제출 응답만 바꿔 끼운다.
+ */
 function harness(o = {}) {
   let now = NOW;
   let visible = o.visible ?? true;

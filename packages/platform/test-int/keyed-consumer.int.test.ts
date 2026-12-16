@@ -23,6 +23,7 @@ const children: ChildProcess[] = [];
 
 const PLATFORM = fileURLToPath(new URL('..', import.meta.url));
 const migration = (f: string) => readFileSync(new URL(`../template/migrations/${f}`, import.meta.url), 'utf8');
+/** 조건이 참이 될 때까지 100ms마다 다시 본다. 한도(기본 60초) 안에 안 되면 던진다 */
 const until = async (cond: () => boolean | Promise<boolean>, ms = 60_000, what = '조건') => {
   const end = Date.now() + ms;
   while (!(await cond())) {
@@ -30,6 +31,7 @@ const until = async (cond: () => boolean | Promise<boolean>, ms = 60_000, what =
     await new Promise((r) => setTimeout(r, 100));
   }
 };
+/** 그 실행(run)이 반영한 행 수. where·args로 파티션·소비자를 골라 셀 수 있다 */
 const count = async (run: string, where = '', args: unknown[] = []) =>
   Number((await pool.query(`select count(*)::int as n from st18_applied where run = $1 ${where}`, [run, ...args])).rows[0].n);
 
@@ -99,6 +101,10 @@ async function produceOver(topic: string, perPartition: Ev[][], chunk = 20, ever
   }
 }
 
+/**
+ * 시험용 키 단위 소비자 하나를 만든다. 처리기는 st18-handler.mjs(자식 프로세스와 같은 것을 쓴다)이고,
+ * 처리기의 세는 값(stats)을 함께 돌려준다. 경고는 넘긴 warnings에 모은다. 멈추는 것은 부르는 쪽이 c.stop()으로 한다.
+ */
 function consumer(run: string, member: string, topic: string, group: string, extra: Record<string, unknown> = {}, warnings: string[] = []) {
   const handler = makeHandler({ pool, run, member, delayMs: 30, ...extra });
   const c = runKeyedConsumer({

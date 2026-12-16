@@ -1,4 +1,7 @@
-// release-scope.mjs를 바깥에서 돌려 보는 시험. 실행: node --test "tools/ci/*.test.mjs"
+// release-scope.mjs(ADR-0386, REL-010)를 바깥에서 돌려 보는 시험. 실행: node --test "tools/ci/*.test.mjs"
+// 임시 폴더에 기능 118개의 BUILD_ORDER 기능 표·분류 표·manifest를 만들고 한 곳씩 어긋나게 해 --check가 막는지 본다.
+// --release(릴리스 가지·플래그·마이그레이션 주석)는 임시 폴더에서, --base는 임시 git 저장소에서 본다.
+// 정본: docs/release/v1-scope.md·json, docs/BUILD_ORDER.md, ADR-0386·0410·0418. 실제 저장소의 표와 118·78 수도 대조한다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

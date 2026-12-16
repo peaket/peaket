@@ -2,7 +2,7 @@
 // 정본: docs/features/forensic-replay.md §2.1 '연결의 뜻'·집계 정의·후보 패널의 그림·고르기·값, §2.3 끌기·누르기. 계획 docs/review/plans/F-04-17.md §17.3·§17.4.
 // 기대값은 정본 규칙(시작 이상·끝 미만, 초 단위로 맞춤, 시간창 끝에서 자름)으로 이 시험 안에서 따로 센다. 코드 상수를 가져오지 않는다.
 // 이미 있는 모듈(crossfilter.ts의 summarize·timelineSeries, playback.ts의 rangeFromInput)은 '새 함수의 결과를 넣으면 시험이 따로 센 값과 같다'를 보는 데만 쓴다.
-// 새 모듈(linking.ts)이 아직 없으면 파일 단위가 아니라 시험마다 단언으로 실패하게 동적 import를 null로 받는다(architecture §8.6 4의 3).
+// 모듈(linking.ts)이 없어도 파일 단위로 죽지 않고 시험마다 단언으로 실패하게 동적 import를 null로 받는다(architecture §8.6 4의 3).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { columnsFromRows, RESULT } from '../forensics/events.ts';

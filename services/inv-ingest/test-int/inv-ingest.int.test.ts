@@ -43,6 +43,7 @@ const typeOf = (full: string) => {
   if (!t) types.set(full, (t = avsc.Type.forSchema(avroSchemas[full] as avsc.Schema)));
   return t;
 };
+/** 스키마 칸을 모두 채운다. 시험이 준 값이 없으면 Avro 형에 맞는 빈 값(null·0·'')을 넣는다 */
 function fill(fields: { name: string; type: unknown }[], v: Record<string, unknown>): Record<string, unknown> {
   const blank = (t: unknown): unknown => {
     if (Array.isArray(t)) return t.includes('null') ? null : blank(t[0]);
@@ -56,6 +57,7 @@ function fill(fields: { name: string; type: unknown }[], v: Record<string, unkno
   };
   return Object.fromEntries(fields.map((f) => [f.name, f.name in v ? v[f.name] : blank(f.type)]));
 }
+/** 계약의 고정 스키마 ID로 Confluent 형식 바이트를 만든다(레지스트리 없이 읽는 local·ci와 같다) */
 const encode = (topic: string, full: string, v: Record<string, unknown>) => {
   const id = localSchemaIds[`${topic}-${full}`];
   if (!id) throw new Error(`고정 ID 없음 ${topic}-${full}`);
@@ -75,6 +77,7 @@ const send = async (topic: string, values: Buffer[]) => {
   sent.set(topic, (sent.get(topic) ?? 0) + values.length);
   for (let i = 0; i < values.length; i += 100) await producer.send({ topic, messages: values.slice(i, i + 100).map((value) => ({ key: null, value })) });
 };
+/** 조건이 참이 될 때까지 300ms 간격으로 다시 본다. ms를 넘으면 기다리던 대상 이름과 함께 던진다 */
 const waitFor = async (cond: () => Promise<boolean>, what: string, ms = 90_000) => {
   const end = Date.now() + ms;
   while (!(await cond().catch(() => false))) {

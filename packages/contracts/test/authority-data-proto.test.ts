@@ -265,6 +265,10 @@ test('F-03-8-canon ② 서비스·메서드·요청 응답 형과 enum 번호가
 const FORBIDDEN_SEGMENTS = ['card', 'bin', 'token', 'secret', 'password', 'ci', 'resident', 'risk', 'score', 'bot', 'label', 'ja4', 'tls', 'graph', 'investigator', 'opinion'];
 /** 둘 이상의 마디로 된 금지 꼴(이어진 마디) */
 const FORBIDDEN_RUNS = [['virtual', 'account'], ['pg', 'payment'], ['payment', 'key']];
+/**
+ * 필드 이름에서 금지된 마디를 찾는다. 이름을 _로 나눠 마디 단위로 견주므로 다른 낱말 안에 든 글자('ci' 등)에는 걸리지 않는다.
+ * 이어진 금지 꼴(virtual_account 등)은 붙어 있는 마디들을 차례로 견준다.
+ */
 function forbiddenHit(name: string): string | undefined {
   const seg = name.toLowerCase().split('_');
   const one = seg.find((s) => FORBIDDEN_SEGMENTS.includes(s));

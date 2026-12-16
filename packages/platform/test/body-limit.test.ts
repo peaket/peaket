@@ -1,4 +1,5 @@
-// 경로별 본문 상한과 서비스의 요청 받기 시한(BUILD_ORDER HOT-150 코드 리뷰 M4, docs/features/payment.md §5 '웹훅 받기의 첫 구현').
+// 경로별 본문 상한(@BodyLimit·AcceptMultipart)과 서비스의 요청 받기 시한, 본문을 다 읽기 전에 오류로 답할 때 연결을 닫는 규칙
+// (BUILD_ORDER HOT-150 코드 리뷰 M4, W9-fix3 F4, docs/features/payment.md §5 '웹훅 받기의 첫 구현', docs/api/guidelines.md §7).
 import 'reflect-metadata';
 import { Body, Controller, HttpCode, Module, Post } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';

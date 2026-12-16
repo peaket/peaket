@@ -1,4 +1,5 @@
 // 멱등 기록의 실제 PostgreSQL 시험(openspec 변경 add-idempotency-and-outbox 결정 6, BUILD_ORDER FND-080, docs/api/guidelines.md §4, ADR-0146 결정 1).
+// 실행: pnpm --filter @peaket/platform test:integration test-int/idempotency.int.test.ts (Docker 엔진 필요)
 import { readFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import pg from 'pg';

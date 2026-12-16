@@ -1,4 +1,5 @@
 // 서비스 OpenAPI 문서 뽑기(D-T38, docs/devops.md §3.1, openspec 변경 add-service-template 결정 6).
+// emitOpenApi가 경로 틀과 계약 Zod 응답 스키마를 문서로 쓰는지, contractSchema가 입력·출력 기준과 기본값을 어떻게 옮기는지 본다.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

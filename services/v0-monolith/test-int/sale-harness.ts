@@ -399,6 +399,10 @@ export async function runInvariantChecker(o: { databaseUrl: string; ledgerNdjson
 
 let eventCounter = 0;
 
+/**
+ * 파일 하나가 공유하는 시험 무대. 컨테이너·모놀리스·시뮬레이터를 한 번 띄우고,
+ * 시험마다 새 회차 ID를 만들어 상태가 섞이지 않게 한다. 표·원장·알림은 시험 전용 연결로 직접 읽는다.
+ */
 export class SaleHarness {
   private admin_: SeatAdmin | undefined;
   private booking_: BookingAdmin | undefined;

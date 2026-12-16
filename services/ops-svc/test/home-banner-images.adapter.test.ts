@@ -20,6 +20,7 @@ afterEach(async () => {
   await Promise.all(closers.splice(0).map((c) => c()));
 });
 
+/** 시험용 gRPC CatalogAdminService와 업로드 HTTP 서버를 띄우고, 어댑터가 보낸 호출을 기록한다. 서버는 afterEach가 닫는다 */
 async function serve(complete: Record<string, unknown>) {
   const def = protoLoader.fromJSON(coreV1Core as Parameters<typeof protoLoader.fromJSON>[0], options);
   const pkg = (grpc.loadPackageDefinition(def) as unknown as { peaket: { core: { v1: { CatalogAdminService: grpc.ServiceClientConstructor } } } }).peaket.core.v1;

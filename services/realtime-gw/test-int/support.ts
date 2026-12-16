@@ -82,6 +82,7 @@ export interface Running extends StartedService {
   url(path: string): string;
 }
 
+/** start()로 서비스를 띄우고 받은 로그·관리 포트 지표·WebSocket 주소를 함께 돌려준다 */
 export async function startService(env: Record<string, string>): Promise<Running> {
   let text = '';
   const logDestination = new Writable({
@@ -158,6 +159,7 @@ export interface Client {
   send(bytes: Uint8Array | string): void;
 }
 
+/** WebSocket 클라이언트를 만들고 받은 프레임을 모은다. next()는 원하는 프레임이 올 때까지 기다린다 */
 export function connect(url: string, o: { token?: string; origin?: string; headers?: Record<string, string> } = {}): Client {
   const ws = new WebSocket(url, [SEATS, AUTH + (o.token ?? admissionToken())], { headers: { Origin: o.origin ?? ORIGIN, ...o.headers } });
   const raw: Buffer[] = [];

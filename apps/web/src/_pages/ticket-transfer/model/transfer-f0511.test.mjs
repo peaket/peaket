@@ -1,5 +1,5 @@
 // F-05-11 SCR-014 휴대폰 찾기·보낸 분 닉네임·잠금 화면 시험(계획 docs/review/plans/F-05-11.md §4·§5 T13~T15).
-// 시험 담당이 구현 전에 썼다(ADR-0372·0381). 휴대폰 갈래·닉네임·소명 링크는 아직 없다(기준 트리에서 실패한다).
+// 시험 담당이 구현보다 먼저 썼다(ADR-0372·0381). 구현 전 기준 트리에서는 실패했고, 지금은 휴대폰 갈래·닉네임·소명 링크 구현이 있어 통과한다.
 // 정본: docs/features/transfer-refund.md §4(휴대폰·닉네임), docs/design/d5 §5.14(잠김·소명 보기)·§5.23(보낸 분 닉네임), docs/frontend.md §4.2.4,
 //       docs/api/openapi.yaml createTransferRecipientLookup(phoneNumber·memberCode), TransferOffer.counterpartNickname, Ticket.receivedFromNickname.
 import { test } from 'node:test';

@@ -1,4 +1,6 @@
-// fork-guard.mjs(비밀이 필요한 단계의 포크 PR 건너뛰기 표시) 시험. 실행: node --test "tools/ci/*.test.mjs"
+// fork-guard.mjs 시험: 포크 PR은 비밀 값을 받지 못하므로, 비밀 값이 필요한 단계는 실행하지 않고 건너뛴 까닭을 남기게 한다.
+// 반대로 조직 안 PR·푸시에서 비밀이 빠진 것은 워크플로 설정이 틀린 것이라, 조용히 건너뛰지 않고 실패로 알린다.
+// 실행: node --test "tools/ci/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -22,6 +24,7 @@ test('FND110_포크PR은_비밀이없어_건너뛰고_까닭을남긴다', () =>
 });
 
 test('FND110_조직안PR·푸시에서_비밀이빠졌으면_건너뛰지않고실패한다', () => {
+  // 조직 저장소의 PR·푸시는 비밀 값을 받을 수 있다. 빠졌다면 설정이 틀린 것이므로 경고 없이 넘어가지 않는다
   assert.throws(() => decide({ eventName: 'pull_request', event: pr('peaket/peaket'), env: {}, needs: ['LOCALSTACK_AUTH_TOKEN'] }), /LOCALSTACK_AUTH_TOKEN/);
   assert.throws(() => decide({ eventName: 'push', event: {}, env: { A: 'x' }, needs: ['A', 'B'] }), /B/);
   assert.deepEqual(decide({ eventName: 'push', event: {}, env: { A: 'x' }, needs: ['A'] }), { run: true, reason: 'secrets-present' });

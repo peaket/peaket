@@ -3,7 +3,7 @@
 // openapi putScannerEventQueueReport 본문(pendingUploads 정수, 0 이상, 남는 칸 없음), 계획 docs/review/plans/F-05-6.md §4.
 // 단언 값은 정본에서 숫자로 적는다: 역할 유효 끝 = ends_at + 7,200,000ms, 미보고 대기 = 86,400,000ms. 코드 상수를 가져오지 않는다.
 // ends_at은 분·초 경계가 아닌 값으로 골라 반올림하는 결함이 드러나게 한다.
-// 새 모듈(domain/entry-close.ts)은 아직 없으므로 시험마다 동적으로 불러온다(불러오기 실패가 그 시험의 실패가 된다).
+// 모듈(domain/entry-close.ts)은 시험마다 동적으로 불러온다(불러오기 실패가 그 시험의 실패가 된다).
 import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { ScannerGateInputError } from '../src/modules/scanner/domain/scanner-gate.js';

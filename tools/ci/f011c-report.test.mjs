@@ -33,16 +33,19 @@ function docs() {
   assert.ok(out.length >= 3, `문서가 셋 이상이 아니다(${out.length})`);
   return out;
 }
+/** 그 종류·이름의 문서가 꼭 하나인지 확인하고 돌려준다(같은 이름이 둘이면 어느 것을 보는지 모른다) */
 const one = (kind, name) => {
   const hits = docs().filter((d) => d.kind === kind && d.metadata?.name === name);
   assert.equal(hits.length, 1, `${kind} ${name}이 하나가 아니다(${hits.length})`);
   return hits[0];
 };
+/** 컨테이너 환경 변수를 이름으로 찾는 표 */
 const envOf = (cron) => {
   const container = cron.spec.jobTemplate.spec.template.spec.containers?.[0];
   assert.ok(container, 'CronJob에 컨테이너가 없다');
   return new Map((container.env ?? []).map((e) => [e.name, e]));
 };
+/** 비밀 값은 직접 넣지 않고 Secret 키 참조로만 받는지 본다. 키 이름은 환경 변수 이름과 같다 */
 const secretRef = (entry, name) => {
   assert.equal(entry?.valueFrom?.secretKeyRef?.name, name, `${entry?.name}: Secret 이름`);
   assert.equal(entry?.valueFrom?.secretKeyRef?.key, entry?.name, `${entry?.name}: Secret 키`);

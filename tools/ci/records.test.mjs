@@ -1,4 +1,9 @@
-// tools/ci/records.mjs 시험(ADR-0190 결정 3: 기록은 한 번만 쓰고 공용 표는 스크립트가 만든다)
+// 공용 기록 표 맞추기(tools/ci/records.mjs)의 단위·명령줄 시험.
+// 읽는 것: git log의 '정합 점검:'·'변경 요약:' 줄, docs/review/consistency-review.md, docs/00-summary.md §4,
+// docs/wbs/wbs.csv·wbs.md, 그리고 기록 크기 상한(40,960바이트)을 보는 docs/PROGRESS.md·docs/lanes/lane*.md.
+// 명령줄 시험은 임시 git 저장소에서 records.mjs를 자식 프로세스로 돌려 끝 코드와 바꾼 파일을 본다.
+// 정본: ADR-0190 결정 3, ADR-0283 결정 1(기록 크기 상한), records.mjs 머리 주석.
+// 실행(저장소 뿌리): node --test tools/ci/records.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
@@ -299,6 +304,7 @@ test('다음 R 번호는 정합 점검 표와 커밋 기록 가운데 큰 번호
 });
 
 // ---------- 명령줄 ----------
+/** 기록 표 네 파일과 R-265 기록 커밋 하나를 가진 임시 git 저장소를 만든다 */
 function seedRepo() {
   const dir = repo('records-');
   mkdirSync(join(dir, 'docs', 'review'), { recursive: true });
@@ -314,6 +320,7 @@ function seedRepo() {
   return dir;
 }
 
+/** 임시 저장소에서 records.mjs를 --root <저장소>로 돌린다 */
 function cli(dir, ...args) {
   return spawnSync(process.execPath, [join(import.meta.dirname, 'records.mjs'), '--root', dir, ...args], { encoding: 'utf8' });
 }

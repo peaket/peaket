@@ -1,5 +1,6 @@
 // 서비스 안 2차 차단기(ADR-0009 결정 2·5, docs/features/bot-defense.md §11의 수치, openspec 변경 add-breakers-purchase-auth-and-grpc-channel 결정 1~5).
 // 열림 → 반 열림은 opossum 타이머라 가짜 타이머로, 창(10초)은 주입한 시계로 민다.
+// 본다: 닫힘·열림·반 열림 판정, 실패로 세는 오류(연결·gRPC 상태), 지표·로그, 끈 뒤 거절.
 import { Writable } from 'node:stream';
 import { Registry } from '@prometheus-io/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';

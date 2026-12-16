@@ -1,7 +1,7 @@
 // F-04-16 운영 빌드의 원천 해석·배지·격리 상태 시험. 정본: docs/features/forensic-replay.md §2.1·§2.2·§4.2·§6.8,
 // docs/design/d5 §7.17(CMP-082), docs/frontend.md §5.14.1(묶음 G·C+COEP)·§5.19, docs/security/asvs/forensic-replay.md.
 // 앱에 시험 도구가 없어 Node 내장 시험 실행기로 돌린다(`pnpm --filter @peaket/forensics test`). 타입 지우기로 .ts를 그대로 읽는다.
-// 운영 모듈이 아직 없으면 파일 단위가 아니라 시험마다 단언으로 실패하게 동적 import를 쓴다(architecture §8.6 4의 3·7).
+// 모듈을 읽지 못해도 파일 단위로 죽지 않고 시험마다 단언으로 실패하게 동적 import를 쓴다(architecture §8.6 4의 3·7).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';

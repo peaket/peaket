@@ -1,4 +1,6 @@
 // F-06-8 core PostgreSQL 통합: 0048 적용, dedup 유일성, template_version, held_event 위치·재처리.
+// 알림 작업 원장·dedup·held_event만 진짜 표에 쓰고 메일·푸시 전송기는 쓰지 않는다.
+// 실행: pnpm --filter @peaket/core-svc test:integration test-int/booking-confirmed.int.test.ts (Docker 엔진 필요).
 import { randomUUID } from 'node:crypto';
 import { createDatabase, ensureMonthlyPartitions, systemClock, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';

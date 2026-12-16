@@ -51,6 +51,7 @@ export class Sse {
   private line(l: string): void {
     const b = this.#block;
     if (l === '') {
+      // 빈 줄은 덩이의 끝이다. data가 있으면 사건 프레임, 없고 id·retry만 있으면 연결 시작 프레임이다
       this.#block = { data: [] };
       if (b.data.length > 0) this.frames.push({ ...(b.id !== undefined ? { id: b.id } : {}), event: b.event ?? 'message', data: JSON.parse(b.data.join('\n')) as unknown });
       else if (b.id !== undefined || b.retry !== undefined) this.openings.push({ ...(b.retry !== undefined ? { retry: b.retry } : {}), ...(b.id !== undefined ? { id: b.id } : {}) });

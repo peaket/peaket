@@ -37,6 +37,7 @@ const OUTSIDE_DEFINITIONS = [
   'KOPIS_DEFERRAL_MAX_MS',
 ];
 
+/** 이름이 name인 함수·상수 정의 문장. 호출·import·재수출은 정의가 아니므로 세지 않는다 */
 const definitionPattern = (name) =>
   new RegExp(`^[ \\t]*(?:export[ \\t]+)?(?:async[ \\t]+)?(?:function|const)[ \\t]+${name}\\b`, 'm');
 
@@ -59,6 +60,7 @@ function sourceFiles(root) {
 
 const files = [...sourceFiles('services'), ...sourceFiles('packages')];
 
+/** 도메인 파일이 공용 패키지에서만 재수출하고 자기 정의를 두지 않는지 본다(정의가 둘이면 판정이 갈린다) */
 function assertReexportsOnly(file) {
   const absolute = join(repoRoot, file);
   assert.ok(existsSync(absolute), `${file}가 없다`);

@@ -15,8 +15,13 @@ export interface PostgresContainer {
   stop(): void;
 }
 
+/** docker 명령 하나를 실행하고 표준 출력을 다듬어 돌려준다. 실패하면 execFileSync가 그대로 던진다 */
 const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
 
+/**
+ * PostgreSQL 컨테이너를 띄우고 실제 질의가 될 때까지 기다린다.
+ * 이미지 초기화가 서버를 한 번 다시 띄우므로 포트가 열렸다는 것만으로는 준비가 아니다.
+ */
 export async function startPostgres(): Promise<PostgresContainer> {
   const id = docker(['run', '-d', '--rm', '-e', 'POSTGRES_PASSWORD=peaket-test', '-e', 'POSTGRES_DB=peaket', '-p', '127.0.0.1::5432', POSTGRES_IMAGE]);
   const mapped = docker(['port', id, '5432/tcp']).split('\n')[0]!;

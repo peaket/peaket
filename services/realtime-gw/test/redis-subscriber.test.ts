@@ -124,6 +124,7 @@ interface Rig {
   up: boolean[];
 }
 
+/** 가짜 클라이언트로 구독기를 만들고 'ready'를 한 번 내 붙은 상태로 맞춘다 */
 async function rig(): Promise<Rig> {
   const fake = new FakePubSub();
   const mismatch: number[] = [];

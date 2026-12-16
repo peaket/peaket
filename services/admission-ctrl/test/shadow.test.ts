@@ -1,7 +1,7 @@
 // F-09-11(OPS-440) admission-ctrl 그림자 계산 시험.
 // 정본: docs/devops.md §6.3(그림자 계산: Lease에 참여하지 않고 같은 입력으로 목표를 계산만 하고 차이를 admission_shadow_diff로 남긴다).
 // 실행: pnpm --filter @peaket/admission-ctrl test test/shadow.test.ts
-// 이 시험은 클러스터 없이 가짜 저장소·가짜 Redis로 본다. 실제 읽기 전용 Redis ACL·그림자 트래픽은 미실행이다.
+// 이 시험은 클러스터 없이 가짜 저장소·가짜 Redis로 본다. 실제 읽기 전용 Redis ACL과 클러스터의 그림자 트래픽은 여기서 돌리지 않는다(운영 확인 몫이다).
 import { fakeClock, PlatformMetrics } from '@peaket/platform';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';

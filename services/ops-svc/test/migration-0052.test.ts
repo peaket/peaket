@@ -1,4 +1,5 @@
 // OPS-210 마이그레이션 0052 정적 시험. 실제 PostgreSQL 실행은 test-int/migration에서 확인한다.
+// 가명정보 처리 기록 접수 표는 ops_app이 읽고 넣기만 하고, 고치거나 지우지 못하게 권한을 좁힌다.
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 

@@ -59,6 +59,7 @@ afterEach(async () => {
   vi.mocked(generateAuthTokenFromRole).mockClear();
 }, CLOSE_HOOK_MS);
 
+/** 시험용 서비스를 띄운다(포트 0, 로그 모으개). 띄운 서비스는 services에 담아 afterEach가 닫는다 */
 async function boot(env: Record<string, string>) {
   const svc = await createService({
     name: SERVICE,
@@ -71,6 +72,7 @@ async function boot(env: Record<string, string>) {
   return svc;
 }
 
+/** 조건이 참이 될 때까지 5ms마다 다시 본다. 정한 시간(기본 5초) 안에 안 되면 던진다 */
 const until = async (cond: () => boolean, what: string, ms = 5_000) => {
   const end = Date.now() + ms;
   while (!cond()) {

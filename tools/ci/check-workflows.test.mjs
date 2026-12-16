@@ -1,4 +1,8 @@
 // check-workflows.mjs를 임시 워크플로 파일로 돌려 보는 시험. 실행: node --test "tools/ci/*.test.mjs"
+// 규칙의 정본은 docs/devops.md §4.5 'CI 자체의 보안'이고, 규칙 번호는 tools/ci/check-workflows.mjs 머리 주석과 같다.
+// 대부분은 GOOD·BUILD_GOOD 표본을 한 군데씩 어긋나게 바꿔 그 파일만 실패하는지 본다.
+// 실제 .github/workflows 파일을 yaml 패키지로 해석하는 시험은 yaml이 없으면(로컬 pnpm install 전) 그 시험만 건너뛴다.
+// 시험 이름에 붙은 ID(D-T12·DT32·BAS011 등)는 장부가 그 이름으로 시험을 찾으므로 바꾸지 않는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -47,6 +51,12 @@ jobs:
       - run: echo ok
 `;
 
+/**
+ * 임시 폴더에 `.github/workflows/<이름>`을 만들고 검사기를 바깥에서 돌린다.
+ * 규칙 10이 부르는 재사용 워크플로를 읽으므로 `docs-check.yml` 자리 채움을 늘 함께 쓰고, `called`로 더 넣는다.
+ * `allowlist`를 주면 그 글을 variables.tf로 써서 `--allowlist`로 넘긴다(null이면 파일 없이 넘겨 읽기 실패를 본다).
+ * @returns {{ code: number | null, out: string }}
+ */
 function run(text, name = 'ci.yml', { allowlist, called = {} } = {}) {
   const dir = tempDir('check-workflows-');
   const wf = join(dir, '.github', 'workflows');

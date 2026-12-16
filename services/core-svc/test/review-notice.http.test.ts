@@ -2,7 +2,7 @@
 // 정본: docs/features/control-tower.md C-T22(508행), docs/design/d5 §7.5(3295행), docs/data.md §2 takedown_action·review_hidden_fingerprint,
 // docs/api/openapi.yaml /v1/ops/compliance/notices/{noticeId}/takedown·withdrawal, docs/api/guidelines.md §2~§4.
 // 단언 값은 정본에서 온다: 기한 24시간·10시간, 후기 목록 100개, 사유 1~2,000자, 같은 내용 지문은 NFKC·공백·문장부호 제거.
-// 이 시험은 구현 전 트리에서 내부 경로가 없어 404로 실패한다(모듈 import 실패가 아니다).
+// 실행: pnpm --filter @peaket/core-svc test test/review-notice.http.test.ts (Docker·Kafka 없이 메모리 저장소로 돈다).
 import 'reflect-metadata';
 import { createService, fakeClock, type FakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';

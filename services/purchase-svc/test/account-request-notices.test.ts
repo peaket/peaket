@@ -1,6 +1,6 @@
 // R-T20 ②: 계좌 입력 요청 첫 발송·재발송(F-07-15 I-02, transfer-refund §11, notify §9).
 // 첫 요청은 계좌 대기가 된 틱, 그 뒤 다음 영업일 10:00·그다음 영업일 10:00, 그 뒤 7일마다다.
-// 기준 트리에는 account-request 모듈이 없어 각 시험이 실행 중 import에서 실패한다(파일째 실패 아님).
+// 이 시험은 구현 전에 먼저 써서 모듈을 동적 import로 불러온다(지금은 모듈이 있다). 모듈을 지우면 파일이 아니라 각 시험이 실행 중 실패한다.
 import { describe, expect, test } from 'vitest';
 import { WeekendBusinessCalendar } from '../src/modules/refund/domain/refund-policy.js';
 
@@ -42,6 +42,7 @@ const loadNext = async (): Promise<NextFn> => {
   return m.nextAccountNoticeAt;
 };
 const loadApp = async (): Promise<AppCtor> => {
+  // 구현 전에 쓴 동적 import다(지금은 모듈이 있다)
   // @ts-ignore 구현 전에는 모듈이 없다
   const m = (await import('../src/modules/refund/application/account-request-notices.js')) as { AccountRequestNotices: AppCtor };
   return m.AccountRequestNotices;

@@ -1,4 +1,6 @@
 // 보류 표 held_event(openspec 변경 add-maintenance-control-and-consumers 결정 6, ADR-0142 결정 2, docs/data.md §4의 15번, ST-T19·RB-11).
+// Docker 엔진이 필요하다: 실제 PostgreSQL 컨테이너를 띄우고 template/migrations/0003_held_event_and_stat_snapshot.sql을 적용한 뒤 본다.
+// 실행: pnpm --filter @peaket/platform test:integration test-int/held-events.int.test.ts
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, beforeAll, expect, test } from 'vitest';

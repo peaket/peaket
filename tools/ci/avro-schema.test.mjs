@@ -1,4 +1,6 @@
 // Avro 스키마 검사(BUILD_ORDER BAS-030, docs/api/avro/README.md §1·§3, D-T39·ST-T15) 시험.
+// 등록 시험은 127.0.0.1에 가짜 Schema Registry를 띄운다(바깥 서비스·Docker 없이 돈다).
+// 실행(저장소 뿌리): node --test tools/ci/avro-schema.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,6 +12,7 @@ import { compareSchema, compareWithBase, listAvsc, registerToRegistry, validateF
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ROOT = join(REPO, 'docs', 'api', 'avro');
+// 시험용 Avro 스키마 조각(레코드·열거·필드). 실제 계약 파일은 docs/api/avro 아래에 있다.
 const record = (name, fields = [], namespace = 'peaket.trade') => ({ type: 'record', name, namespace, fields });
 const enumType = (name, symbols = ['UNRECOGNIZED', 'A'], def = 'UNRECOGNIZED') => ({ type: 'enum', name, symbols, default: def });
 const field = (name, type, extra = {}) => ({ name, type, ...extra });

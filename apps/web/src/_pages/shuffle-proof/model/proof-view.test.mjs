@@ -1,14 +1,20 @@
 // SCR-019 화면 모델: 검증 정보 API의 응답을 화면 값으로 옮긴다(d5 §5.19 상태, ADR-0232)
+// 실행: pnpm --filter @peaket/web test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildProofView, disclosureBadgesOf, NO_DISCLOSURE, NO_FILE_FLAGS, previewStateOf, resultFileHref, resultStep, seedBadgesOf, seedNote, sortModeOf, verifyDisabledReason } from './proof-view.ts';
 
+// 화면 글자 만들기를 짧은 표식으로 바꾼다. 포맷 구현이 아니라 계산된 시각·상태가 맞는지만 본다.
 const fmt = { dateTime: (ms) => `D${ms}`, time: (ms) => `T${ms}`, dateTimeSec: (ms) => `DS${ms}`, timeSec: (ms) => `TS${ms}` };
+// 모든 시험의 기준 시각(고정). 실행 시각에 따라 경계 계산이 흔들리지 않게 상수로 둔다.
 const OPENS = 1_800_000_000_000;
+// 검증 정보의 한 구간(로비·묶음) 기본값. 시험마다 필요한 칸만 덮어써서 경계 상태를 만든다.
 const group = (o = {}) => ({ chain: 'quicknet', algorithm: 'v1', fixedAt: new Date(OPENS).toISOString(), resultPathPrefix: '/v1/queues/e/shuffle-results/', fileCount: 4096, ...o });
+// 검증 정보 API 응답의 최소 모양. 로비·묶음 두 구간을 두고, 시험마다 o로 일부를 바꾼다.
 const api = (o = {}) => ({ eventId: 'e', opensAt: new Date(OPENS).toISOString(), seedRevealAt: new Date(OPENS + 3_600_000).toISOString(), lobby: group(), batch: group({ resultPathPrefix: '/v1/queues/e/batch-results/' }), ...o });
+// 기준 시각(기본은 오픈 1ms 전)으로 화면 값을 만든다. 시험은 상태 전이를 보려고 now를 옮겨 가며 부른다.
 const view = (a, now = OPENS - 1) => buildProofView(a, { nowMs: now, filesOrigin: 'https://f.example', fmt });
 
 test('POL-005 셔플 전이면 before 모양이다', () => {

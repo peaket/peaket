@@ -1,4 +1,5 @@
 // SBOM에서 운영 이미지의 패키지 판을 찾는 도구(BUILD_ORDER BAS-020, ASVS 15.1.2, docs/devops.md §4.4) 시험.
+// 실행(저장소 뿌리): node --test tools/ci/sbom-find.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

@@ -73,6 +73,7 @@ afterAll(async () => {
   kafka?.stop();
 }, 120_000);
 
+/** 조건이 참이 될 때까지 100ms마다 다시 본다. 한도(기본 60초) 안에 안 되면 던진다. 고정 대기 대신 쓴다 */
 const until = async (cond: () => boolean | Promise<boolean>, what: string, ms = 60_000) => {
   const end = Date.now() + ms;
   while (!(await cond())) {
@@ -130,6 +131,10 @@ const readerFor = (url: string, o: { auth?: boolean; keepUnknownSymbols?: boolea
     keepUnknownSymbols: o.keepUnknownSymbols,
   });
 
+/**
+ * 시험용 실행기를 띄운다. 경고를 모으고, 지표는 이름·라벨로 읽는 함수(metric)를 함께 준다.
+ * 띄운 실행기는 runs에 담아 afterAll이 한꺼번에 멈춘다(시험이 중간에 실패해도 남지 않게).
+ */
 function startWorker(o: { topic: string; group: string; sink: RecordingSink; reader?: AvroReader; pod?: string; maxRecords?: number; maxWaitMs?: number; maxInFlight?: number; drainTimeoutMs?: number }) {
   const warnings: { o: Record<string, unknown>; msg?: string }[] = [];
   const metrics = new Registry();

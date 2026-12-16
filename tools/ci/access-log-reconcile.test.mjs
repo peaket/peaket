@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dayAnchor, objectLockHeaders, retentionUntil, seqGaps, shortfallAlarm, shortfallRatio, windowOf } from './access-log-reconcile.mjs';
 
+// 계산 결과는 UTC 밀리초라, 다시 KST 시각으로 보려고 9시간을 더해 ISO 글자에서 'HH:MM'만 꺼낸다.
 const KST = 9 * 60 * 60 * 1000;
 const at = (h, m) => Date.parse(`2026-11-24T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+09:00`);
 

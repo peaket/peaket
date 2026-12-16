@@ -1,4 +1,7 @@
 // 머리 검색창 자동완성 창 모양(d5 §5.3, BUILD_ORDER HOT-313)
+// searchPopupMode는 입력·미리보기·최근 검색어·비동기 답 상태로 'recent·loading·suggest·none·closed' 가운데 하나를 고른다.
+// 화면은 이 값 하나로 창을 그리므로, 앞선 검색어의 늦은 답이나 실패가 창을 잘못 열지 않는지 여기서 본다.
+// 실행: pnpm --filter @peaket/ds exec node --test src/components/WebShell/search-mode.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { searchPopupMode } from './search-mode.ts';

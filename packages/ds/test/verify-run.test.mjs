@@ -1,4 +1,5 @@
 // CMP-049 내 순번 검증의 실행 관리(ADR-0232 결정 9): 진행 표시, 취소, 입력을 바꾸면 옛 결과를 버린다
+// 실행: pnpm --filter @peaket/ds exec node --test test/verify-run.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

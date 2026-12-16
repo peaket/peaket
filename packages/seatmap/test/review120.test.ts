@@ -1,4 +1,10 @@
 // HOT-120 새 맥락 리뷰 재현 시험. 고치기 전에 실패하는 것을 확인했다.
+// - 좌석 단계는 구역 면·글자를 그리지 않는다(좌석과 바탕의 대비).
+// - 전체 배치에서 구역을 눌러 확대한 동작이 좌석 누르기로 새지 않는다.
+// - 축소하면 전체 보기로 돌아오고, 확대해도 배치 밖 빈 곳이 보이지 않는다.
+// - 미니맵을 누르면 밑의 좌석을 고르지 않고, 델타를 반영하면 바뀐 구역의 비트맵만 버린다.
+// - 스냅샷 전(loading)에는 외곽선만 그리고, 등급 차례가 바뀌면 면 색도 그 차례를 따른다.
+// 실행: pnpm --filter @peaket/seatmap test test/review120.test.ts
 import { describe, expect, it, vi } from 'vitest';
 import { color } from '@peaket/ds/tokens';
 import { FromWorker, MINIMAP, SeatMapEngine, decodeFrame, cameraFit } from '../src/index';

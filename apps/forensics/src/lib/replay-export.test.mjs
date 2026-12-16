@@ -2,7 +2,7 @@
 // docs/api/openapi.yaml GET /v1/ops/fraud-cases/{caseId}/replay-export·GET /v1/ops/research-exports/{exportId},
 // docs/security/asvs/forensic-replay.md(v5.0.0-1.5.2·5.2.1·5.2.2·5.2.3·5.4.1·14.3.3).
 // [ASVS v5.0.0-8.2.1]은 이 파일이 아니라 apps/console-host/src/pages/investigations/model/investigations.test.mjs가 맡는다.
-// 운영 모듈이 없으면 시험마다 단언으로 실패하게 동적 import를 쓴다(architecture §8.6 4의 3·7).
+// 모듈을 읽지 못해도 파일 단위로 죽지 않고 시험마다 단언으로 실패하게 동적 import를 쓴다(architecture §8.6 4의 3·7).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';

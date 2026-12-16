@@ -47,6 +47,7 @@ let svc: Running;
 let redis: ReturnType<typeof createClient>;
 const clients: Client[] = [];
 
+/** 서비스에 붙어 첫 BatchInterval까지 받은 클라이언트를 만든다. 만든 클라이언트는 afterEach가 닫는다 */
 const open = async (eventId = 'ev-1', o: Parameters<typeof connect>[1] = {}): Promise<Client> => {
   const c = connect(svc.url(streamPath(eventId)), { token: admissionToken({ eventId }), ...o });
   clients.push(c);
@@ -54,10 +55,12 @@ const open = async (eventId = 'ev-1', o: Parameters<typeof connect>[1] = {}): Pr
   await c.next(isBatchInterval);
   return c;
 };
+/** 그 채널을 구독한 Redis 연결 수(PUBSUB SHARDNUMSUB) */
 const shardSubs = async (channel: string): Promise<number> => {
   const r = (await redis.sendCommand(['PUBSUB', 'SHARDNUMSUB', channel])) as unknown[];
   return Number(r[1]);
 };
+/** INFO commandstats에서 그 명령의 누적 호출 수. 시험 앞에서 CONFIG RESETSTAT로 0부터 센다 */
 const cmdCalls = async (cmd: string): Promise<number> => {
   const info = String(await redis.sendCommand(['INFO', 'commandstats']));
   const m = new RegExp(`cmdstat_${cmd}:calls=(\\d+)`).exec(info);

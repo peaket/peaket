@@ -1,5 +1,6 @@
 // SCR-060 화면 모델(F-07-15 I-05). 취소 상세를 화면 값으로 옮긴다.
-// 기준 트리에는 model/live.ts가 없어 각 시험이 실행 중 import에서 실패한다.
+// 시험을 구현보다 먼저 썼으므로, 구현 전 기준 트리에서는 각 시험이 실행 중 import에서 실패했다.
+// 지금은 model/live.ts·copy.ts가 있어 동적 import가 그대로 통한다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

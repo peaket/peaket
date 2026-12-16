@@ -1,4 +1,5 @@
 // 결제사 서킷 상태 내부 HTTP(BAT-425 GAT-130 잔여, R-592) 단위 시험.
+// 등록부가 없으면 모두 closed, 있으면 채널별 상태를 그대로 답하는지 본다(정본: docs/features/payment.md §2 '결제사 서킷의 첫 구현').
 import { describe, expect, test } from 'vitest';
 import { InternalCircuitsController } from '../src/modules/payment/inbound/internal-circuits.controller.js';
 

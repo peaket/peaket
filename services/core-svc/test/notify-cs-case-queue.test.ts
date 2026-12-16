@@ -244,7 +244,7 @@ function csCaseOf(o: { deliveryId: string; reason?: NotifyCsCaseReason; at?: Dat
   };
 }
 
-/** 아직 없는 구현(표·포트·저장소)을 명확한 실패 메시지로 잡는다. 구현이 들어오면 그대로 통과한다. */
+/** 메모리 저장소의 CS 건 큐를 좁은 모양으로 꺼내 쓴다. 이름이 사라지거나 모양이 바뀌면 그 자리에서 까닭을 적은 단언으로 실패한다 */
 interface CsQueueStore {
   readonly csCases: Map<string, NotifyCsCaseJob>;
   finishJob(record: { job: NotificationJob; delivery: NotificationDeliveryRecord; csCase?: NotifyCsCaseJob }): Promise<void>;

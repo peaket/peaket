@@ -1,4 +1,8 @@
 // 구간 1 끝 정리(docs/lanes/lane2.md '구간 끝 정리 목록', BAS-210 지적) 재현 시험. 고치기 전에 실패하는 것을 확인했다.
+// - NFR-019 확인(typeof·in)보다 앞에서 쓴 브라우저 API를 잡고, 확인 뒤의 사용은 통과시킨다.
+// - TypeScript 단언(as·!)과 globalThis.X.y 꼴도 같은 규칙으로 본다.
+// - 목표 브라우저에 Android Chrome이 들고, 화면이 묶는 생성물은 브라우저 지원 린트를 받는다.
+// 실행: cd packages/config && node --test eslint/cleanup.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Linter } from 'eslint';

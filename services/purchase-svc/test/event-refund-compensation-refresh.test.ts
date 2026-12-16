@@ -1,7 +1,7 @@
 // R-T47 ③ purchase 일괄 환불 실행기 틱이 배상 송금 결과 확정을 실제로 부른다(F-07-8 계획 §5.1 (마) `compensationRefresh`, 시험 리뷰 TR-09).
 // runDue() 한 번(틱 끝)이 compensationRefresh.run(50)을 한 번 부르고, 그 틱의 환급 처리 뒤에 부르며, run이 던져도 그 틱의 환급 결과는 그대로다.
 // 확정 자체(조건부 갱신·CS 건)는 test-int/compensation-refresh.int.test.ts가 실제 DB로 본다. 여기 대역은 진짜 클래스의 run 모양에 묶었다.
-// 기준 트리: application/refresh-compensation-transfers.ts와 compensationRefresh 의존이 없어 실패한다.
+// 시험을 처음 쓴 기준 트리에서는 application/refresh-compensation-transfers.ts와 compensationRefresh 의존이 없어 실패했다(지금은 구현이 있다).
 import { describe, expect, test } from 'vitest';
 import { MemoryEventRefundStore } from '../src/modules/refund/adapters/memory-event-refund-store.js';
 import { EventRefundService } from '../src/modules/refund/application/event-refund-service.js';

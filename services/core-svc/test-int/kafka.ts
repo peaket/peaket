@@ -40,6 +40,7 @@ export interface KafkaContainer {
   stop(): void;
 }
 
+/** 브로커가 토픽 목록 질의에 답할 때까지 0.5초마다 다시 본다. ms 안에 안 되면 마지막 오류를 던진다 */
 async function waitKafka(brokers: string[], ms: number): Promise<void> {
   const end = Date.now() + ms;
   for (;;) {

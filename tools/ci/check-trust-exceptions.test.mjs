@@ -11,6 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'check-trust-exceptions.mjs');
 const repoRoot = join(here, '..', '..');
 
+// §4.4 예외 표와 다른 절(4.5)을 함께 둔다. 검사가 §4.4만 보는지 시험하려는 것이다.
 const DEVOPS = [
   '# devops',
   '### 4.4 의존성과 취약점',
@@ -24,6 +25,7 @@ const DEVOPS = [
   '- `left-pad@1.3.0`은 다른 절에만 있다',
 ].join('\n');
 
+// 검사기는 git이 추적하는 파일만 보므로(git ls-files) 파일을 쓰고 git add까지 한다. commit은 하지 않아도 된다.
 function run(files) {
   const root = tempDir('trust-exceptions-');
   for (const [path, body] of Object.entries({ 'docs/devops.md': DEVOPS, ...files })) {

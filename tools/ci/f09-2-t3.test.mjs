@@ -1,6 +1,8 @@
 // F-09-2 배포 직전 준비(T3) 정적 시험.
 // 차트의 마이그레이션 훅(ArgoCD PreSync + Helm pre-upgrade), 로컬 릴리스 플래그 매니페스트,
 // Squawk 설정·CI 연결, 마이그레이션 런북이 서로 어긋나지 않는지 본다.
+// 클러스터·PostgreSQL·Helm을 부르지 않는다. 템플릿·값·워크플로·런북 파일만 읽고 YAML을 해석한다.
+// 정본: docs/runbooks/RB-24.md(마이그레이션 실패 코드와 훅 복구), ADR-0386 결정 5(릴리스 플래그는 로컬 전용).
 // 실행(저장소 루트): node --test tools/ci/f09-2-t3.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,9 +23,12 @@ test('T3 마이그레이션 Job은 ArgoCD PreSync와 Helm pre-upgrade 훅을 함
   assert.match(text, /argocd\.argoproj\.io\/hook-delete-policy:\s*BeforeHookCreation/);
   assert.match(text, /helm\.sh\/hook:\s*pre-install,pre-upgrade/);
   assert.match(text, /helm\.sh\/hook-delete-policy:/);
+  // 실패를 다시 시도하지 않고 바로 동기화를 멈춰, 깨진 DB 스키마로 서비스가 뜨지 않게 한다
   assert.match(text, /backoffLimit:\s*0/);
   assert.match(text, /activeDeadlineSeconds:\s*600/);
   assert.match(text, /automountServiceAccountToken:\s*false/);
+  // 마이그레이션은 세션 단위 잠금·SET을 쓰므로 트랜잭션 풀링(PgBouncer)을 거치지 않고 DB에 직접 붙는다(RB-24, D-T44).
+  // 그래서 일반 DML 주소(PEAKET_DATABASE_URL)나 pgbouncer가 든 주소를 마이그레이션 Job에 주지 않는다
   assert.match(text, /PEAKET_MIGRATION_DATABASE_URL/);
   assert.match(text, /PEAKET_MAINTENANCE_DATABASE_URL/);
   assert.doesNotMatch(text, /PEAKET_DATABASE_URL/);

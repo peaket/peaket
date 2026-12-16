@@ -18,6 +18,7 @@ const yaml = (rel) => parseYaml(read(rel));
 const POOL = { 'peaket.io/pool': 'observability' };
 const tolerates = (t) => (t ?? []).some((x) => x.key === 'peaket.io/pool' && x.value === 'observability' && x.effect === 'NoSchedule');
 
+/** Argo CD Application이 차트 저장소·판·값 파일·동기화 정책을 정본대로 갖췄는지 확인한다 */
 function application(rel, { repoURL, chart, version, values }) {
   assert.ok(exists(rel), `Application이 없다: ${rel}`);
   const app = yaml(rel);

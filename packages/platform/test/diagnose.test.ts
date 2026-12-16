@@ -40,6 +40,7 @@ const until = async (what: string, cond: () => boolean, ms = 3_000) => {
     await new Promise((r) => setTimeout(r, 5));
   }
 };
+/** 기다릴 조건이 없을 때 쓰는 고정 대기(비동기 후속 처리가 끝나기를 기다린다) */
 const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms));
 
 /** Downward API 파일 꼴(줄마다 key="value") */
@@ -83,6 +84,10 @@ function manualSleep(events: string[]) {
   return { sleep, pending };
 }
 
+/**
+ * 시험용 진단 수집기를 띄운다. 기본값(10ms 주기, 가짜 시계, 모은 로그)을 깔고 넘긴 값으로 덮는다.
+ * 띄운 수집기는 stops에 담아 afterEach가 멈춘다(시험이 실패해도 폴링이 남지 않게).
+ */
 function boot(o: Partial<StartDiagnoseOptions> & { diagDir: string; annotationsFile: string; store: EvidenceStore }) {
   const readiness = new Readiness();
   const metrics = new PlatformMetrics('example-svc');

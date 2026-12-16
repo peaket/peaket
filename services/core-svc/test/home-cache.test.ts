@@ -1,6 +1,6 @@
 // 홈 캐시 무효화(HOT-305, ADR-0199 결정 3, docs/features/search.md §2.4).
 // 내부 경로의 토큰 가드·204·no-store·home 태그·apps/web 재검증 호출, 한쪽 실패에도 다른 쪽을 부르는지 본다.
-// 기준 트리에서는 내부 경로가 404이고 판매 승인 태그에 home이 없어 실패한다.
+// 실행: pnpm --filter @peaket/core-svc test test/home-cache.test.ts (지역 HTTP 서버를 띄우고 Docker는 쓰지 않는다).
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
 import { createServer, type Server } from 'node:http';

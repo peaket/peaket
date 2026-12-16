@@ -1,4 +1,5 @@
 // /v1/ops/priority-grants(GAT-135): purchase-svc 발급·회수 뒤 queue-svc 사본을 같은 판 번호·만료로 잇는다.
+// 소명 인정은 취소표마다 권리를 발급하고 기각은 회수한다. 한쪽 서비스가 답하지 않으면 503이다.
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';

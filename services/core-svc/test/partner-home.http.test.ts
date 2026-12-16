@@ -3,6 +3,7 @@
 // `GET /v1/partner/productions/{productionId}`(6816~6836행)·`GET /v1/partner/seller-profile`, docs/design/d5 §6.2·§6.3,
 // docs/security/authz-matrix.md §3.3·§3.5, ASVS catalog-review 2.2.1·8.2.1·8.2.2·8.2.3·14.2.2.
 // 메모리 저장소로 테넌트 경계·계약 칸·필터·커서·진행 단계·no-store를 본다. 실제 DB는 test-int가 맡는다.
+// 실행: pnpm --filter @peaket/core-svc test test/partner-home.http.test.ts (Docker 없이 돈다).
 // 시험 리뷰(2026-11-26) TR-01·TR-02·TR-04~TR-12·TR-14를 반영했다.
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
@@ -67,7 +68,7 @@ function sellerRow(promoterId: string, legalName: string) {
   };
 }
 
-/** 공연 하나와 회차를 넣는다. `production.version`·판매 중지 칸은 구현 전 도메인에 없어 캐스팅으로 넣는다(계획 §5). */
+/** 공연 하나와 회차를 넣는다. 시험용 행은 선택 칸(version·suspensionReasonCode·entryClosedAt)을 느슨하게 넣으므로 캐스팅한다. */
 function seedProduction(o: ProductionSeed = {}): string {
   const id = randomUUID();
   const tenant = o.tenant ?? TENANT;

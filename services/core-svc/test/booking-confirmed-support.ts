@@ -1,7 +1,7 @@
 // F-06-8 예매 확정 알림 시험 공용: 흉내 SES·흉내 푸시·고정 시계·메모리 원장.
 // 실제 수신자 주소·전화번호를 쓰지 않는다. Docker·Kafka·AWS를 쓰지 않는다.
-// 구현 전에는 NotificationIntake에 bookingConfirmed·noticeReader·catalog·heldEvents·signals가 없으므로
-// 시험은 아래 좁은 모양으로만 부르고, 구현이 그 모양을 갖출 때까지 기준 트리에서 실패한다.
+// 이 파일은 NotificationIntake의 bookingConfirmed·noticeReader·catalog·heldEvents·signals를 시험 쪽에서
+// 좁은 모양(아래 Like 형)으로 적어, 시험이 구현 내부 형에 묶이지 않고 필요한 부분만 흉내 내게 한다.
 import { randomUUID } from 'node:crypto';
 import { fakeClock, type FakeClock } from '@peaket/platform';
 import {
@@ -382,7 +382,7 @@ export function eventOf(t: Setup, over: Partial<BookingConfirmedEventLike> = {})
   };
 }
 
-/** 워커만 보는 시험용 작업(입구를 거치지 않는다). 구현 전에도 작업 모양을 직접 넣어 워커를 본다 */
+/** 워커만 보는 시험용 작업(입구를 거치지 않는다). 작업 모양을 직접 넣어 워커의 발송·중복 제거만 본다 */
 export function bookingJob(t: Setup, o: { channel?: 'EMAIL' | 'WEB_PUSH'; subscriptionKey?: string; vars?: Record<string, string | number>; locale?: string; templateVersion?: string; createdAt?: number } = {}): NotificationJob {
   const channel = o.channel ?? 'EMAIL';
   const key = `BOOKING_CONFIRMED:${t.orderId}:CONFIRMED:${t.accountId}:${channel}${o.subscriptionKey ? `:${o.subscriptionKey}` : ''}`;

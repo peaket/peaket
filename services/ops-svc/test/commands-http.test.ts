@@ -1,4 +1,5 @@
 // /v1/ops/commands HTTP 골격(GAT-110 첫 몫): 역할 가드·접수·목록·2인 승인·거부.
+// 정본: docs/features/control-tower.md §3·§4, ADR-0340. 메모리 조립으로 경계를 보고, 실제 PostgreSQL 저장소·사건 차례는 test-int/commands-http.int.test.ts가 본다.
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';

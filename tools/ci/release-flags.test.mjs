@@ -13,6 +13,7 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = join(REPO, 'tools', 'ci', 'release-flags.mjs');
 const dirs = [];
 
+/** 임시 루트에 deploy/envs/<환경>/ 아래 파일을 만든다. 객체는 JSON으로 쓴다. test.after가 폴더를 지운다 */
 function fixture(files) {
   const root = mkdtempSync(join(tmpdir(), 'peaket-release-flags-'));
   dirs.push(root);
@@ -121,6 +122,7 @@ test('BAS-060 저장소의 로컬 플래그 파일이 실제로 있다', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
+/** 플래그 JSON을 ConfigMap 매니페스트의 data['peaket.json'] 블록으로 감싼다(본문은 네 칸 들여쓰기) */
 function configMap(body) {
   const indented = JSON.stringify(body, null, 2)
     .split('\n')

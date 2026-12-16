@@ -1,4 +1,7 @@
 // Q-T59 예매 제한 쓰기 경로 시험(purchase-svc, GAT-310).
+// 판 번호가 클 때만 반영되고(옛 판은 changed false), 모양이 틀린 gRPC 요청은 INVALID_ARGUMENT,
+// 내부 토큰을 둔 조립은 호출자가 ops-svc가 아니면 PERMISSION_DENIED임을 본다.
+// 저장소는 메모리 대역이다(실제 Valkey 키 s:rst는 test-int가 본다).
 import * as grpc from '@grpc/grpc-js';
 import { describe, expect, test } from 'vitest';
 import { MemoryBookingRestrictions, bookingRestrictionHandlers } from '../src/modules/booking/index.js';

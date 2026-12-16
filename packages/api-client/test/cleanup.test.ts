@@ -1,4 +1,5 @@
 // 구간 1 끝 정리(docs/lanes/lane2.md '구간 끝 정리 목록', BAS-210 지적) 재현 시험. 고치기 전에 실패하는 것을 확인했다.
+// Retry-After 해석, 이진 응답(Blob), 작업이 정한 캐시, 다시 시도에서 서버 시계 사용을 본다.
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createApiClient, parseRetryAfter, retryDelayMs, type Operation } from '../src/index';
 

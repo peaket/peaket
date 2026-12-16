@@ -1,4 +1,5 @@
 // 생성물 차이 검사: 커밋된 생성물 폴더와 새로 만든 폴더를 견준다(design.md 결정 4, 기술 검토 중간-085)
+// diffTrees(커밋된 것, 새로 만든 것)의 missing은 새로 만든 것에만 있는 파일, extra는 커밋된 것에만 있는 파일, changed는 내용이 다른 파일이다.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';

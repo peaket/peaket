@@ -1,4 +1,7 @@
 // 회차 취소 일괄 환불 GAT-130 잔여(자동 정지·연기 신청 창·백그라운드 실행기·팬 알림) 단위 시험.
+// 정본: docs/features/transfer-refund.md §5. 저장소·결제사는 메모리 대역으로 둔다.
+// 자동 정지(1분 창·연속 실패·실패 금액), 신청 창 열기·닫기, 실행기 틱이 남은 항목을 이어 받는지, 팬 알림 Outbox 값을 본다.
+// 실제 PostgreSQL이 필요한 몫은 test-int/event-refund*.int.test.ts가 본다.
 import { describe, expect, test } from 'vitest';
 import { MemoryEventRefundAttemptStore, MemoryEventRefundStore } from '../src/modules/refund/adapters/memory-event-refund-store.js';
 import { OutboxEventRefundFanNotifier } from '../src/modules/refund/adapters/outbox-event-refund-fan-notifier.js';

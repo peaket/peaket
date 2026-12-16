@@ -9,6 +9,7 @@ export const CH_PASSWORD = 'It-Ch-Pa55word';
 
 const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
 
+/** 빈 포트 하나를 고른다(0번에 잠깐 bind했다 닫는다). 그 사이 다른 프로세스가 잡을 수 있어 곧바로 쓴다 */
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const s = createServer();
@@ -30,6 +31,7 @@ export interface ClickHouseContainer {
   stop(): void;
 }
 
+/** ClickHouse 컨테이너를 띄우고 HTTP가 답할 때까지 기다린다. 120초 안에 뜨지 않으면 컨테이너를 지우고 던진다 */
 export async function startClickHouse(): Promise<ClickHouseContainer> {
   const port = await freePort();
   const id = docker([

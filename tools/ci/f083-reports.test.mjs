@@ -57,6 +57,7 @@ function readM6() {
   return read(rel, 'M6 초안');
 }
 
+/** `## `로 시작하는 절 하나의 본문. 제목에 title이 든 첫 절부터 다음 `## ` 전까지다 */
 function section(text, title) {
   const lines = text.split(/\r?\n/);
   const start = lines.findIndex((line) => /^##\s/.test(line) && line.includes(title));
@@ -85,6 +86,7 @@ function sourceText(facts, fact) {
 
 const ID_PATTERN = /\b(?:F082|F088|NFR021|ARCH95|INFRA11|DORA)-[A-Z0-9-]+\b/;
 
+/** 금지된 수치 주장(30,000건/초·100만 달성·K1/K2/K7 통과)인지. 같은 줄에 미확인·미달 같은 한정이 있으면 주장이 아니다 */
 function hasForbiddenClaim(line) {
   const claim =
     /(30,?000|3만)\s*(건)?\s*\/\s*초/.test(line) ||
@@ -154,6 +156,7 @@ function loadFacts() {
   return facts;
 }
 
+/** F-08-2 보고서 표에서 X₁·필요한 대수·측정 최대·외삽 배수·E(8)·R을 읽는다. 기대값을 시험에 옮겨 적지 않으려고 원천을 읽는다 */
 function parseF082() {
   const text = read(F082, 'F-08-2 측정 보고서');
   const x1 =
@@ -190,6 +193,7 @@ function pctOf(cell) {
   return Number.isFinite(n) ? n : null;
 }
 
+/** F-08-8 보고서 표에서 K1·K2의 p99·오류율과 K7 ② PASS 수를 읽는다 */
 function parseF088() {
   const text = read(F088, 'F-08-8 측정 보고서');
   const lines = text.split(/\r?\n/);

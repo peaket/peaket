@@ -1,4 +1,6 @@
-// 구간 1 끝 정리(docs/lanes/lane2.md '구간 끝 정리 목록', BAS-210 지적) 재현 시험. 고치기 전에 실패하는 것을 확인했다.
+// RUM 보내기 정리(BAS-210 지적, docs/lanes/lane2.md '구간 끝 정리 목록')가 지금도 지켜지는지 보는 회귀 시험.
+// 60초 주기와 숨길 때 즉시 보내기, keepalive 한도(64KiB), sendBeacon 대체, 경로 틀 고르기를 본다.
+// 실행: pnpm --filter @peaket/telemetry test test/cleanup.test.ts
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRumBatcher, routeTemplate, sendBatch, startRumSchedule } from '../src/lite';
 

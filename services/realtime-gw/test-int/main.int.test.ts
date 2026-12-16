@@ -42,6 +42,10 @@ interface Proc {
   ports: Promise<{ app: number; management: number } | undefined>;
 }
 
+/**
+ * 빌드된 dist/main.js를 운영 시작 명령에 SIGTERM 다리(sigterm-bridge.mjs)만 더해 띄운다.
+ * 부모의 시험용 환경(PEAKET_TEST_REPORT·NODE_OPTIONS)은 자식에 넘기지 않는다.
+ */
 function spawnMain(env: Record<string, string | undefined>): Proc {
   const { PEAKET_TEST_REPORT: _r, NODE_OPTIONS: _o, ...parent } = process.env;
   const merged: Record<string, string> = {};
@@ -80,6 +84,7 @@ const goodEnv = (over: Record<string, string | undefined> = {}): Record<string, 
   ...over,
 });
 
+/** Windows는 IPC 다리로, 그 밖은 진짜 신호로 SIGTERM을 낸다 */
 function sigterm(c: ChildProcess): void {
   if (process.platform === 'win32') c.send('SIGTERM');
   else c.kill('SIGTERM');

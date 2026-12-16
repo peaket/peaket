@@ -17,6 +17,7 @@ const START = 1_230_000;
 const OFF = 37;
 /** 창 하나의 박자 수(10초 / 100ms) */
 const TICKS_PER_WINDOW = W / SPEC.intervalMs;
+/** BatchInterval 1000·100의 바이트(1 version, 3 type, u16 intervalMs 리틀 엔디언) */
 const BI1000 = [1, 3, 0xe8, 0x03];
 const BI100 = [1, 3, 100, 0];
 

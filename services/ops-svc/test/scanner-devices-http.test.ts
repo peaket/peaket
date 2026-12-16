@@ -1,4 +1,6 @@
 // /v1/ops/scanner-devices* (BAT-450 GAT-220 잔여): ops-svc가 권한·감사를 맡고 ticket-svc gRPC 원장을 부른다.
+// 정본: ADR-0148. viewer는 목록만, operator가 등록·재발급·폐기를 하며 모든 변경은 audit_chain에 남는다.
+// ticket-svc gRPC 자체의 오류 사상은 grpc-ticket-scanner-devices.test.ts가 따로 본다.
 import 'reflect-metadata';
 import { createService } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';

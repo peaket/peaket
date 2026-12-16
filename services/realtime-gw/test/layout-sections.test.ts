@@ -42,6 +42,7 @@ function files() {
   };
 }
 
+/** 가짜 시계·가짜 파일 읽기로 LayoutSectionsFile 하나를 만든다 */
 function make() {
   const clock = fakeClock({ now: WALL0, monotonic: 12_345 });
   const f = files();

@@ -7,6 +7,7 @@
 // (시험 담당이 telemetry.test.ts 꼴로 확인, 계획 '시험 결과').
 // trace마다 span 둘(서버 span + 안쪽 span)을 한 요청으로 게이트웨이에 바로 보낸다. 표시는 정책에 따라 서버 span이나 안쪽 span에 단다.
 // 기다림은 /metrics의 판정 수가 보낸 trace 수에 닿을 때까지 당겨 본다(고정 대기 없음).
+// 실행: pnpm --filter @peaket/platform test:integration test-int/collector-tail-sampling.int.test.ts (Docker 엔진 필요)
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { bool, metricSum, pollUntil, postOtlp, spanIdOf, startGateway, str, traceIdOf, type CollectorContainer, type OtlpKeyValue } from './collector.js';
 

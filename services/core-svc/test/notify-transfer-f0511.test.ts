@@ -1,6 +1,8 @@
 // F-05-11 core-svc 양도 알림 입구 시험(계획 docs/review/plans/F-05-11.md §4·§5 T11).
-// 시험 담당이 구현 전에 썼다(ADR-0372·0381). POST /internal/v1/notify/transfer-events는 아직 없다(기준 트리에서 404).
+// 시험을 먼저 쓰고 구현을 뒤에 붙였다(ADR-0372·0381). POST /internal/v1/notify/transfer-events는
+// src/modules/notify/inbound/internal-notify-transfer.controller.ts가 받는다.
 // 정본: docs/features/notify.md §4.8(종류 일곱·당사자별 문안·링크·받는 사람), §7.2(밤에도 보낸다), docs/features/transfer-refund.md §5·§11 R-T25.
+// 실행: pnpm --filter @peaket/core-svc test test/notify-transfer-f0511.test.ts (메모리 원장·흉내 전송기).
 // 시험 리뷰 TR-02·TR-03 반영: 사유별 제목·본문, 링크, 일곱 종류·이메일·웹 푸시를 모두 본다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';

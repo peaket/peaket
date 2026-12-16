@@ -26,6 +26,7 @@ export interface ClickHouseContainer {
   /** 문장 하나(JSON 결과면 FORMAT JSON을 붙여 쓴다) */
   query(sql: string, params?: Record<string, string>): Promise<string>;
   rows<T = Record<string, unknown>>(sql: string, params?: Record<string, string>): Promise<T[]>;
+  /** 컨테이너를 얼려(docker pause) 답이 없는 ClickHouse를 흉내 낸다(ST-T4) */
   pause(): void;
   unpause(): void;
   stop(): void;

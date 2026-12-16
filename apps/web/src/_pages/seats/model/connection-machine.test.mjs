@@ -5,9 +5,13 @@ import { getAdjacencyMap, getShortestPaths } from '@xstate/graph';
 import { createActor } from 'xstate';
 import { connectionEvent, connectionMachine } from './connection-machine.ts';
 
+// 모델 기반 시험이 모든 상태·전이를 돌 때 쓰는 사건 목록. BATCH는 degraded 참·거짓을 모두 넣어
+// '지연 표시 켜기'와 '지우기'를 서로 다른 전이로 본다.
 const EVENTS = [{ type: 'OPENED' }, { type: 'LOST' }, { type: 'BATCH', degraded: true }, { type: 'BATCH', degraded: false }, { type: 'ENDED', reason: 'token-invalid' }];
 const opts = { events: EVENTS };
+// 액터를 새로 만들어 시작 상태에서 바로 사건을 보낼 수 있게 한다.
 const start = () => createActor(connectionMachine).start();
+// 사건을 차례로 보낸 뒤 그 시점의 스냅샷을 돌려준다.
 const send = (a, ...e) => (e.forEach((x) => a.send(x)), a.getSnapshot());
 
 test('FE-T11 모델 기반: 최단 경로로 네 상태에 닿고 모든 전이를 돈다', () => {

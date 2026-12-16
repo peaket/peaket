@@ -1,5 +1,6 @@
 // F-09-4 배포 직전 준비(T3) 정적·렌더 시험.
-// PgBouncer 차트를 실제 helm으로 렌더하고, Terraform 모듈·검사기·런북이 정본 값과 같은지 본다.
+// PgBouncer 차트를 실제 helm으로 렌더해 템플릿이 데이터 원천(deploy/data/peaket-data.yaml)의 값을 그대로 쓰는지 보고,
+// Terraform 모듈·검사기·런북이 같은 값을 가리키는지 파일을 읽어 본다.
 // Docker 통합(D-T34 ①~③)은 packages/platform/test-int/secret-rotation*.int.test.ts가 맡는다.
 // 실행(저장소 뿌리): node --test tools/ci/f09-4-t3.test.mjs
 import { test } from 'node:test';
@@ -45,6 +46,7 @@ function runCli(args) {
   return spawnSync(process.execPath, [CLI, ...args], { cwd: REPO, encoding: 'utf8', timeout: 30_000 });
 }
 
+/** 임시 저장소 뿌리에 files(경로 → 글 또는 객체)를 만들고 경로를 돌려준다 */
 function tempRepo(files) {
   const root = mkdtempSync(join(tmpdir(), 'peaket-f09-4-t3-'));
   TEMP_DIRS.push(root);

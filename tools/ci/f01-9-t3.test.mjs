@@ -14,6 +14,8 @@ const read = (rel) => readFileSync(join(REPO, ...rel.split('/')), 'utf8');
 const exists = (rel) => existsSync(join(REPO, ...rel.split('/')));
 const yaml = (rel) => parseYaml(read(rel));
 
+// 옛 grafana/helm-charts 저장소와 grafana-community/helm-charts 저장소. Tempo만 새 저장소로 옮겼고
+// Loki·Grafana는 이 묶음 밖이라 옛 저장소를 그대로 쓴다(아래 시험).
 const OLD_REPO = 'https://grafana.github.io/helm-charts';
 const COMMUNITY_REPO = 'https://grafana-community.github.io/helm-charts';
 

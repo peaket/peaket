@@ -1,9 +1,9 @@
 // purchase-svc API 파드의 Kafka 소비자 설정(BUILD_ORDER PRF-164, docs/features/seat-hold.md §6 '릴레이 프로세스와 조립의 첫 구현' 프로세스 둘·소비자 그룹,
 // docs/streaming.md §2.6, docs/security/asvs/seat-hold.md 13.1.1·13.2.2). 소비자 그룹 이름과 환경 값 읽기(kafkaConsumersFromEnv)만 본다.
-// 실제 Kafka로 두 소비자를 거는 것(startPurchaseConsumers)은 test-int/consumers.int.test.ts가 본다.
-// 여기서는 플랫폼 runKeyedConsumer를 대역으로 바꿔(vi.mock) 무엇을 넘기는지와 멈춤(하나가 던져도 다른 하나는 멈춘다)만 본다(변이 검토 PRF-164).
+// 실제 Kafka로 세 소비자를 거는 것(startPurchaseConsumers)은 test-int/consumers.int.test.ts가 본다.
+// 여기서는 플랫폼 runKeyedConsumer를 대역으로 바꿔(vi.mock) 무엇을 넘기는지와 멈춤(하나가 던져도 나머지는 멈춘다)만 본다(변이 검토 PRF-164).
 // 결제 결과 반영 조립(paymentResultApply, 리뷰 고침)은 booking의 DrizzlePaymentResults만 메모리 가짜(ResultFakes)로 바꿔(vi.mock) 본다. 나머지는 실제 클래스다.
-// 발권 실행기 깨우기(onApproved, PRF-170 변이 검토)는 조립이 넘긴 것을 꽂는지와, 운영 main.ts가 그 자리에 kick을 넘기는지(소스 글)를 본다.
+// 발권 실행기 깨우기(onApproved, PRF-170 변이 검토)는 조립이 넘긴 것을 꽂는지와, 운영 start.ts가 그 자리에 kick을 넘기는지(소스 글)를 본다.
 import { readFileSync } from 'node:fs';
 import { type Database, fakeClock, PlatformMetrics } from '@peaket/platform';
 import { beforeEach, describe, expect, test, vi } from 'vitest';

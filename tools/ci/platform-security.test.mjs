@@ -41,6 +41,7 @@ const KMS_KEYS = {
   'shuffle-seed': { spec: 'SYMMETRIC_DEFAULT', usage: 'ENCRYPT_DECRYPT', multi: false, rotation: null, manual: null },
 };
 
+/** 임시 저장소 뿌리를 만들고 파일을 쓴다. 시험 뒤 test.after가 지운다 */
 function temp(files) {
   const root = mkdtempSync(join(tmpdir(), 'peaket-platform-security-'));
   TEMP_DIRS.push(root);
@@ -48,6 +49,7 @@ function temp(files) {
   return root;
 }
 
+/** 파일 하나를 쓴다. 객체는 두 칸 들여쓰기 JSON으로(계획 파일이 JSON이다) */
 function write(root, path, body) {
   const full = join(root, path);
   mkdirSync(dirname(full), { recursive: true });
@@ -97,6 +99,7 @@ function hclLocal(text, name) {
   return end < 0 ? rest : rest.slice(0, end + 1);
 }
 
+/** 응답 헤더 한 칸(CloudFront 응답 헤더 정책 꼴). override는 원본 값을 덮는지다 */
 function header(value) {
   return { value, override: true };
 }
@@ -119,6 +122,7 @@ function snake(name) {
   return name.replace(/-/g, '_');
 }
 
+/** 정본과 같게 쓴 엣지 계획. 음성 시험은 새로 만들어 한 곳만 바꾼다 */
 function validEdgePlan() {
   const noStore = { minTtl: 0, defaultTtl: 0, maxTtl: 0, cacheKey: { cookies: 'none', headers: 'none', queryStrings: [] } };
   return {
@@ -298,6 +302,7 @@ function validEdgePlan() {
   };
 }
 
+/** 정본과 같게 쓴 MSK IAM 계획. 음성 시험은 새로 만들어 한 곳만 바꾼다 */
 function validIamPlan() {
   return {
     workloads: [
@@ -357,6 +362,7 @@ function validIamPlan() {
   };
 }
 
+/** KMS 키 계획 한 항목을 정본 꼴로 만든다. principals는 준 것만 채우고 나머지는 빈 목록이다 */
 function keyEntry(name, spec, usage, multiRegion, rotationDays, manualRotationDays, principals, extra = {}) {
   return {
     name,
@@ -372,6 +378,7 @@ function keyEntry(name, spec, usage, multiRegion, rotationDays, manualRotationDa
   };
 }
 
+/** 정본과 같게 쓴 KMS 키 계획. 음성 시험은 새로 만들어 한 곳만 바꾼다 */
 function validKeyPlan() {
   return {
     keys: [
@@ -447,6 +454,7 @@ function validRepoFiles(overrides = {}) {
   };
 }
 
+/** 계획 JSON·HCL·MSK 토큰 코드를 갖춘 임시 저장소 뿌리. overrides로 한 계획만 바꾼다 */
 function fixture(overrides = {}) {
   return temp(validRepoFiles(overrides));
 }

@@ -1,7 +1,7 @@
 // F-04-21-trust 재평가 창 단위 시험 — R1(기기 공유)·R2(행동 요약 복제)·10분 경계·재읽기·eventKey·지문·키 범위.
 // 정본: docs/streaming.md §5.3·§5.4·§5.8, docs/features/bot-defense.md §8·§13(B-T13·B-T19·ST-T13),
 //       docs/security/asvs/bot-defense.md 2.4.1·16.3.3·16.3.4.
-// 기준 트리에는 services/trust-reassess/src가 없으므로 모든 시험이 '파일이 아직 없다' 단언으로 실패한다.
+// 구현이 아직 없으면 need가 '파일이 아직 없다' 단언으로 실패한다(모듈을 못 찾는 수집 실패로 묶이지 않게).
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { need, needFn, needValue } from './support.js';

@@ -1,6 +1,6 @@
 // 통합 시험(docs/features/bot-defense.md §12 '판정에 쓰는 자료', B-T15 ①): 실제 Valkey에 실제 ScoreRisk 판정으로 판정 근거 키(tr:vb)와 기기 이력(tr:devhist)을 만들고,
-// Redis 판 저장소를 쓰는 GetVerdictEvidence를 실제 gRPC 서버로 띄워 이의 심사(ops-svc, 아직 없음) 자리의 클라이언트로 부른다.
-// 사람 확인은 대역(결과를 시험이 정한다). 재평가 격리의 근거(그 작업자는 아직 없다)와 키 회전의 이어 달기는 시험이 키를 직접 쓴다.
+// Redis 판 저장소를 쓰는 GetVerdictEvidence를 실제 gRPC 서버로 띄워 이의 심사(ops-svc F-06-7)가 부르는 자리의 클라이언트로 부른다.
+// 사람 확인은 대역(결과를 시험이 정한다). 재평가 격리의 근거(제품 경로가 아직 쓰지 않는다)와 키 회전의 이어 달기는 시험이 키를 직접 쓴다.
 // 부르는 신원을 ops-svc로 줄이는 것은 메시 L7 허용 목록 몫이라 여기서 보지 않는다(B-T15 ②, BUILD_ORDER HOT-400).
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
@@ -212,7 +212,7 @@ describe('판정 근거 조회 통합(실제 Valkey)', () => {
     const today = dayOf(w.clock.now());
     const oldRef = `k1.${'o'.repeat(43)}`;
     const newRef = `k2.${'n'.repeat(43)}`;
-    // 재평가 작업자(아직 없다)가 쓸 근거: 옛 판 기기 가명. 그 기기의 키는 이음에서 새 판 값으로 옮겨졌고 이어 달기가 있다
+    // 재평가 작업자가 쓸 근거(제품 경로는 근거 키를 아직 쓰지 않는다): 옛 판 기기 가명. 그 기기의 키는 이음에서 새 판 값으로 옮겨졌고 이어 달기가 있다
     await w.cmd(['SET', keys.evidence('pid-ev-ra', EVENT), JSON.stringify({ eventKey: '0190f3a1-7c2e-7a00-8000-0000000000ef', deviceRef: oldRef, hardSignal: 'NONE', reason: 'SHARED_PATTERN', source: 'REASSESS', profileVersion: 15, decidedAtMs: 1_762_740_000_321 }), 'PX', String(DAY)]);
     await w.cmd(['SET', keys.refNext(oldRef), newRef, 'PX', String(DAY)]);
     await w.cmd(['HINCRBY', keys.devHistory(newRef), `sent:${today}`, '2']);

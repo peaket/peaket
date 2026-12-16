@@ -1,4 +1,5 @@
 // IR-05: 명령 12(PG_ASSIGN)도 적용 확인 행이 있으면 상세 응답의 delivery가 APPLY_CHECK여야 한다(B16, ADR-0365 결정 14).
+// 적용 확인 행이 없는 명령의 delivery는 제어 전파 상태(ControlDeliveries)로 정한다.
 import { describe, expect, test } from 'vitest';
 import { GetCommand } from '../src/modules/commands/application/get-command.js';
 import { applyCheckViewOf, type ApplyCheckRow, type ApplyCheckStore, type Command, type CommandStore } from '../src/modules/commands/index.js';

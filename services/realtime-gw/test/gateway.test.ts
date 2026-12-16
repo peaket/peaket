@@ -31,6 +31,7 @@ const pub = publicKey.export({ format: 'jwk' }) as Record<string, string>;
 const KEYS = parseAdmissionJwks(JSON.stringify({ keys: [{ kty: 'EC', crv: 'P-256', x: pub.x!, y: pub.y!, kid: 'k1' }] }));
 const b64 = (v: unknown): string => Buffer.from(JSON.stringify(v)).toString('base64url');
 
+/** 시험용 입장 토큰(ES256 JWT). eventId·jti·accountId만 바꿔 만들고 나머지 칸은 고정이다 */
 function token(o: { eventId?: string; jti?: string; accountId?: string } = {}): string {
   const iat = Math.floor(Date.now() / 1000);
   const head = b64({ alg: 'ES256', typ: 'admission+jwt', kid: 'k1' });
@@ -59,6 +60,7 @@ let gateway: StreamGateway | undefined;
 const sockets: Socket[] = [];
 let rejects: number[] = [];
 
+/** 가짜 허브로 게이트웨이와 HTTP 서버를 띄우고 포트를 돌려준다. maxConnections로 파드 상한을 정한다 */
 async function startGateway(maxConnections: number): Promise<number> {
   rejects = [];
   const hub = createStreamHub({ clock: systemClock, subscriber: new FakeSubscriber(), sectionCount: () => 4 });

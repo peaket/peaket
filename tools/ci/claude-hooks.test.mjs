@@ -1,5 +1,6 @@
 // 에이전트 훅 시험(ADR-0330, tools/claude-hooks). 시험 입력은 이 파일 안에 둔다: 셸 명령줄로 넘기면
 // 시험하려는 명령(예: git add -A)을 셸 훅이 먼저 막는다.
+// 실행(저장소 뿌리): node --test tools/ci/claude-hooks.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -17,6 +18,8 @@ import { main as unattendedMain } from '../claude-hooks/unattended.mjs';
 const HOOKS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'claude-hooks');
 const ROOT = resolve(HOOKS, '..', '..');
 
+// 훅이 낸 JSON을 시험용 낱말로 바꾼다: 막기(deny)·묻기(ask)·허용(allow)·알림(note)·통과(pass).
+// additionalContext만 있으면 'note'(막지 않고 알리기만 한다)이고, 출력이 없으면 'pass'다.
 const decision = (out) =>
   out?.hookSpecificOutput?.permissionDecision ?? (out?.hookSpecificOutput?.additionalContext ? 'note' : 'pass');
 
@@ -263,6 +266,8 @@ test('CH-12 ② feature/* 가지 올리기·lease·지우기는 묻지 않고, m
   assert.equal(shell('git push --force origin feature/lane1-x'), 'deny');
 });
 
+// 무인 모드 상태 파일(PEAKET_HOOKS_STATE_DIR)이 실제 저장소 밖 임시 폴더에 쓰이게 한다.
+// 끝나면 원래 값을 되돌려 다른 시험과 실제 설정을 건드리지 않는다.
 function withState(fn) {
   const state = tempDir('claude-hooks-state-');
   const old = process.env.PEAKET_HOOKS_STATE_DIR;

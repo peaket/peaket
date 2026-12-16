@@ -1,5 +1,6 @@
 // BAT-210 문서 묶음(BAS-070 운영 확인 표, BAS-110 NFR-007 셈 근거, BAS-230 RFC 초안)의 정적 시험.
 // 문장을 고칠 때 표·근거·초안이 통째로 사라지는 것을 막는다. 숫자의 실제 성능 판정은 측정 몫이다.
+// 실행(저장소 뿌리): node --test tools/ci/bat210-docs.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';

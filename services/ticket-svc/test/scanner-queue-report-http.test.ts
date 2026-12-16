@@ -5,7 +5,7 @@
 // docs/security/asvs/offline-gate.md 3.5.1·3.5.2, 계획 docs/review/plans/F-05-6.md §4(ScannerWiring에 저장소를 꽂는 자리).
 // 허용 출처는 정본 기본값 https://scanner.peaket.example이다. 저장되었는지는 바깥 포트로 본다: 같은 저장소의 마감 판단(close)이
 // 역할 유효 끝 뒤 그 회차를 ALL_REPORTED로 마감하면 보고가 저장된 것이고, closed false면 저장되지 않은 것이다(회차마다 새로 만든다).
-// 새 모듈(메모리 저장소)은 아직 없으므로 서비스는 시험 안에서 처음 쓸 때 만든다(불러오기 실패가 그 시험의 실패가 된다).
+// 메모리 저장소는 시험 안에서 처음 쓸 때 동적으로 만든다(불러오기 실패가 그 시험의 실패가 된다).
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
@@ -73,7 +73,7 @@ interface Rig {
 }
 
 let rigP: Promise<Rig> | undefined;
-/** 서비스는 처음 쓰는 시험에서 한 번 만든다(새 모듈이 없으면 그 시험이 실패한다) */
+/** 서비스는 처음 쓰는 시험에서 한 번 만든다(저장소 모듈을 싣지 못하면 그 시험이 실패한다) */
 function rig(): Promise<Rig> {
   rigP ??= (async () => {
     const { MemoryEntryCloseStore } = await import('../src/modules/scanner/adapters/memory-entry-close-store.js');

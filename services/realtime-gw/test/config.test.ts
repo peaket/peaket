@@ -15,6 +15,7 @@ const jwk = (kid: string) => {
 };
 const JWKS = JSON.stringify({ keys: [jwk('k1')] });
 
+/** 필수 값이 모두 찬 환경. over로 한 칸씩 바꾸거나 뺀다 */
 const base = (over: Record<string, string | undefined> = {}): Record<string, string | undefined> => ({
   PEAKET_ENV: 'local',
   PEAKET_SEAT_REDIS_URL: `redis://127.0.0.1:6379`,

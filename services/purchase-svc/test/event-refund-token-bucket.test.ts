@@ -4,7 +4,7 @@
 // ② 보내기 직전에 잡기를 늘리고(남은 기한 40초 [가정] 아래일 때), 늘리기가 0행이면 그 표를 보내지 않는다. 토큰을 기다린 뒤에 본다.
 // ③ 토큰을 기다리는 동안 그 몫이 수동 일시정지되면 멈춘 뒤 새 호출은 0이다.
 // 실제 결제사·실제 시간은 쓰지 않는다: 취소기는 기록만 하는 대역이고, 버킷의 sleep 대역이 기다린 만큼 가짜 시계를 민다.
-// 기준 트리: pg-token-bucket.ts와 EventRefundService의 buckets 의존이 없어 실패한다(계획 §7).
+// 시험을 처음 쓴 기준 트리에서는 pg-token-bucket.ts와 EventRefundService의 buckets 의존이 없어 실패했다(계획 §7, 지금은 구현이 있다).
 import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { MemoryEventRefundAttemptStore, MemoryEventRefundStore } from '../src/modules/refund/adapters/memory-event-refund-store.js';

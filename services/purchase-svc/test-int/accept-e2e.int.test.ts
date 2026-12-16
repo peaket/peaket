@@ -118,7 +118,7 @@ const orderLog: OrderLog = { identityFallback: () => {}, configError: () => {}, 
 /** 결제 시도 대조 실패 보안 로그 */
 const mismatchLines: Parameters<AcceptLog['attemptMismatch']>[0][] = [];
 const acceptLog: AcceptLog = { attemptMismatch: (e) => void mismatchLines.push(e) };
-/** 결제 접수 커밋 직후 깨운 주문(BookingModuleDeps.onAccepted → AcceptPayment, main.ts가 Saga 실행기의 kick을 넘기는 자리, PRF-165 리뷰 M2) */
+/** 결제 접수 커밋 직후 깨운 주문(BookingModuleDeps.onAccepted → AcceptPayment, start.ts가 Saga 실행기의 kick을 넘기는 자리, PRF-165 리뷰 M2) */
 const kicked: string[] = [];
 
 let opener: OpenPurchaseSession;

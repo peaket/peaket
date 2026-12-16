@@ -162,6 +162,7 @@ async function newContract(): Promise<{ approvalId: string; promoterId: string }
   return { approvalId, promoterId: body.targetRef };
 }
 
+/** 그 감사 기록 종류의 INSERT만 실패시켜, 상태 저장과 감사 저장이 한 트랜잭션인지 본다 */
 const failAudit = async (recordType: string): Promise<void> => {
   await admin.query(`create or replace function r615_contract_fail_audit() returns trigger as $$
     begin

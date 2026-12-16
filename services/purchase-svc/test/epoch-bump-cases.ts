@@ -4,7 +4,8 @@
 // 승격(장애 조치)은 세대 키 node를 옛 주 노드의 표지로 바꿔 흉내 낸다(실제 클러스터 승격은 S-T26 측정의 몫). '같은 초 안에 이미 견줌'은 chk를 저장소의 지금 초로
 // 써 넣고 부른 뒤 저장소 초가 그대로인지 본다(Lua 안의 시각은 Redis TIME이라 바꿀 수 없다. 초가 바뀌었으면 새 회차로 다시 한다, 고정 sleep 없음).
 // '시간이 지난 홀드'는 expiry-cases.ts처럼 exp·만료 인덱스 점수를 1분 전으로 쓴다.
-// 붙이는 Lua: 홀드(HOLD_LUA), 만료(EXPIRE_LUA), 묶기(PIN_LUA), 실패 해제(RELEASE_FAILED_LUA). 해제·연장 Lua는 아직 없다(뒤 단계가 만들 때 같은 도우미를 붙인다).
+// 이 파일의 사례가 도는 Lua: 홀드(HOLD_LUA), 만료(EXPIRE_LUA), 묶기(PIN_LUA), 실패 해제(RELEASE_FAILED_LUA).
+// 해제·연장 Lua(hold-lifecycle-lua.ts)도 같은 도우미(ENSURE_EPOCH)를 쓰지만 이 파일의 사례에는 들지 않는다.
 // 도우미의 자리(리뷰 고침 결함 1, 2026-11-05): 오류로 끝나는 검사(키 모양·지난 keepUntil·멱등 응답 모양·토큰 넘침) 뒤, 업무 판정(거절 결과) 앞이다.
 // 그래서 오류로 끝나는 호출은 세대 키를 하나도 바꾸지 않고, 정상 거절은 올린다.
 import { type Clock, systemClock, uuidv7 } from '@peaket/platform';

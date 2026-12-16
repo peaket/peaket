@@ -1,4 +1,7 @@
-// 서비스 OpenAPI 차이 검사(D-T38, docs/devops.md §3.1 contract-check, openspec 변경 add-service-template 결정 7)
+// 서비스 OpenAPI 차이 검사(D-T38, docs/devops.md §3.1 contract-check, docs/api/guidelines.md §1, openspec 변경 add-service-template 결정 7).
+// 왜: 서비스가 계약에 없는 응답 칸·작업·매개변수를 내보내면 화면과 계약이 어긋난다. PR에서 계약과 서비스가 낸 문서를 견준다.
+// 이 시험은 비교 본체(service-openapi.mjs)를 직접 부르고, 서비스 빌드·emit은 가짜 함수로 바꿔 본다(Docker·pnpm 불필요).
+// 실행(저장소 뿌리): node --test tools/ci/service-openapi.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

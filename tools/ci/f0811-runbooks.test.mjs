@@ -1,4 +1,5 @@
-// F-08-11 문서 계약 시험. Docker·kind·k6·브라우저 없이 문서만 읽는다.
+// F-08-11 런북 문서 계약 시험. Docker·kind·k6·브라우저 없이 문서만 읽는다.
+// 정본: docs/infra.md §10, docs/runbooks/index.md, docs/observability.md §5, docs/planning/03-policies-glossary.md §4.
 // 정본 값은 시험 안에 적고, 구현 상수를 가져오지 않는다.
 import test from 'node:test';
 import assert from 'node:assert/strict';

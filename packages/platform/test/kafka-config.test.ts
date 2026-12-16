@@ -1,4 +1,6 @@
 // Kafka 클라이언트 필수 설정(openspec 변경 add-maintenance-control-and-consumers 결정 2, ADR-0142 결정 3, docs/streaming.md §2.6 표)
+// 필수 값(acks·멱등·자동 커밋·할당 전략 등)을 서비스가 덮어쓰면 전달 보장·순서가 깨지므로 만들기 자체가 실패해야 한다.
+// 실행: pnpm --filter @peaket/platform test test/kafka-config.test.ts
 import { describe, expect, test } from 'vitest';
 import { KAFKA_REQUIRED, kafkaConsumerConfig, kafkaProducerConfig } from '../src/index.js';
 

@@ -1,5 +1,6 @@
 // 입금 대기 반영의 판매 행 기한(docs/features/payment.md §6 '주문 쪽', docs/data.md seat_sale.pending_until, BUILD_ORDER HOT-151, P-T36)을 실제 PostgreSQL 18로 돈다.
 // 약속: 주문은 운영 경로(DrizzleOrderStore·DrizzleOrderAccepts)로 만들고, RESERVED까지는 payment-results.int.test.ts와 같은 길이다. 시각은 시험마다 따로 만든 가짜 시계다.
+// T10·T14는 pending_until을 입금 기한 + 10분으로 세우고, T16(승인)은 행을 SOLD로 바꾸며 기한을 비우고, T17(실패)은 판매 행을 지워 좌석을 놓는다.
 import { randomUUID } from 'node:crypto';
 import { createDatabase, type Database, ensureOutboxPartitions, fakeClock, requestFingerprint, uuidv7 } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';

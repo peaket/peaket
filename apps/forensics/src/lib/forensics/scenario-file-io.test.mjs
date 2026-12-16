@@ -3,7 +3,7 @@
 // docs/security/asvs/forensic-replay.md(v5.0.0-1.1.1·1.5.2·5.2.1·5.2.2·5.4.2·14.3.3). 계획 docs/review/plans/F-04-17.md §16.4·§16.5.
 // 단언 값(크기 상한 200 × 1024 × 1024바이트, 파일 이름 꼴, 이유 문구 = §4.2 규칙 문구 + "아무것도 그리지 않았습니다")은
 // 정본·계획에서 옮겨 적고 구현 상수를 가져오지 않는다. 시험 입력 파일은 이미 있는 쓰기 함수(replay-file.ts)로 만든다.
-// 새 모듈(scenario-file-io.ts)이 아직 없으면 파일 단위가 아니라 시험마다 단언으로 실패하게 동적 import를 null로 받는다(architecture §8.6 4의 3).
+// 모듈(scenario-file-io.ts)을 읽지 못해도 파일 단위로 죽지 않고 시험마다 단언으로 실패하게 동적 import를 null로 받는다(architecture §8.6 4의 3).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

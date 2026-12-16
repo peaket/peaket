@@ -13,6 +13,7 @@ export interface PostgresContainer {
 
 const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
 
+/** PostgreSQL 18 컨테이너를 띄우고 접속이 될 때까지 기다린다(최대 60초). 끝나면 stop()으로 지운다 */
 export async function startPostgres(): Promise<PostgresContainer> {
   const id = docker(['run', '-d', '--rm', '-e', 'POSTGRES_PASSWORD=peaket-test', '-e', 'POSTGRES_DB=peaket', '-p', '127.0.0.1::5432', POSTGRES_IMAGE]);
   const mapped = docker(['port', id, '5432/tcp']).split('\n')[0]!;

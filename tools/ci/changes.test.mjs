@@ -1,4 +1,6 @@
-// changes.mjs를 바깥에서 돌려 보는 시험(D-T47). 실행: node --test "tools/ci/*.test.mjs"
+// changes.mjs(바뀐 파일 → 돌릴 CI 범위)를 임시 git 저장소에서 바깥으로 돌려 보는 시험(D-T47).
+// 범위가 틀리면 필요한 검사가 조용히 건너뛰어지므로, 경로 규칙마다 고르는 범위와 고르지 않는 범위를 함께 고정한다.
+// 실행: node --test "tools/ci/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -9,7 +11,7 @@ import { repo, commit, git } from './git-fixture.mjs';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), 'changes.mjs');
 
-// 기준 커밋을 만들고, 가지를 따서 files를 바꾼 뒤 범위를 읽는다. prep은 커밋 전에 저장소를 더 바꾼다
+/** 기준 커밋을 만들고 가지를 따 files를 바꾼 뒤 범위를 읽어, 켜진 범위 이름만 차례대로 돌려준다. prep은 커밋 전에 저장소를 더 바꾼다 */
 function scopes(files, baseArg, prep) {
   const dir = repo('changes-');
   const base = commit(dir, { 'README.md': '처음\n', 'infra/a.tf': '\n', 'packages/platform/x.ts': '\n' }, 'base');

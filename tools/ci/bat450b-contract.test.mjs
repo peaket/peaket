@@ -1,6 +1,7 @@
 // BAT-450B 계약·라우트·메시 정적 확인(BUILD_ORDER BAT-450B, ADR-0353).
 // 1) openapi 네 작업이 내는 404·409·422·503을 계약에 적는지, 2) gw-partner가 그 네 작업을 identity-svc로 보내는지,
 // 3) core-svc REST 부르는 쪽에 identity-svc가 있는지, 4) 생성 라우트도 같은지를 본다.
+// 실행(저장소 뿌리): node --test tools/ci/bat450b-contract.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { parse, parseAllDocuments } from 'yaml';
 
 const repo = new URL('../../', import.meta.url);
 const spec = parse(readFileSync(new URL('docs/api/openapi.yaml', repo), 'utf8'));
+/** '---'로 여러 문서가 든 YAML(라우트 생성물 등)을 문서마다 JS 객체로 읽는다 */
 const Y = (p) => parseAllDocuments(readFileSync(new URL(p, repo), 'utf8')).map((d) => d.toJS()).filter(Boolean);
 
 const CREATE = '/v1/partner/events/{eventId}/staff-invitations';

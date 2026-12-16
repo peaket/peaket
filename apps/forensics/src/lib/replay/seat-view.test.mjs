@@ -3,7 +3,7 @@
 // docs/frontend.md §5.2 '두 단계 그리기'([+]·[−] 1.5배, 가장 크게 확대한 좌석 64px, 배치 밖 빈 곳 묶기). 계획 docs/review/plans/F-04-17.md §18.3·§18.4.
 // 격자 모양(열 수·칸·가운데 맞춤)은 정본이 아니라 계획 §18.4의 공개 인터페이스라, 기대값은 그 식을 이 시험 안에서 따로 셈한 값이다. 코드 상수를 가져오지 않는다.
 // 이미 있는 모듈(events.ts의 columnsFromRows·RESULT, scenario.ts의 생성기)은 시험 열과 작은 합성 파일을 만드는 데만 쓴다.
-// 새 모듈(seat-view.ts)이 아직 없으면 파일 단위가 아니라 시험마다 단언으로 실패하게 동적 import를 null로 받는다(architecture §8.6 4의 3).
+// 모듈(seat-view.ts)이 없어도 파일 단위로 죽지 않고 시험마다 단언으로 실패하게 동적 import를 null로 받는다(architecture §8.6 4의 3).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { columnsFromRows, RESULT } from '../forensics/events.ts';

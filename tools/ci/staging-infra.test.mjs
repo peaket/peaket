@@ -1,6 +1,7 @@
 // F-09-1 스테이징 Terraform 정적 시험(docs/review/plans/F-09-1.md §6).
 // 검사기 `tools/ci/staging-infra.mjs`를 임시 나무와 실제 저장소에 돌린다.
 // Terraform·AWS를 부르지 않는다. 좋은 나무는 §5의 공개 인터페이스를 최소로 채운 HCL이다.
+// 실행(저장소 뿌리): node --test tools/ci/staging-infra.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

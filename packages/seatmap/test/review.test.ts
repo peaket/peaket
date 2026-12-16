@@ -1,4 +1,5 @@
 // 새 맥락 리뷰 재현 시험(BUILD_ORDER HOT-110). 고치기 전에 실패하는 것을 확인했다.
+// 캔버스 화소 크기·스냅샷 자격 증명·무늬 대비·경계의 가장 가까운 좌석·작은 좌석 선택·파일 상한·델타 검증을 본다.
 import { describe, expect, it, vi } from 'vitest';
 import { seatColor } from '@peaket/ds/tokens';
 import {

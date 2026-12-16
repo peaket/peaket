@@ -59,6 +59,7 @@ function stubRegistry(state: RegistryState, o: Parameters<typeof fakeRegistryFet
   return { calls: () => calls };
 }
 
+/** 시험용 시작 확인 묶음: 설정 파일로 만든 인코더, 모은 로그, 게이지를 읽는 함수를 함께 준다 */
 function harness(env: Record<string, string | undefined>) {
   const metrics = new Registry();
   const logs: { level: 'info' | 'warn'; o: object }[] = [];

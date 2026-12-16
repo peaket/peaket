@@ -1,4 +1,5 @@
 // Outbox 쓰기·폴링 릴레이·일 파티션의 실제 PostgreSQL 시험(openspec 변경 add-idempotency-and-outbox 결정 7~11, ADR-0116·0083·0143, V-T28 로컬 부분).
+// Docker 엔진이 필요하다. 실행: pnpm --filter @peaket/platform test:integration test-int/outbox.int.test.ts
 import { readFileSync } from 'node:fs';
 import { Registry } from '@prometheus-io/client';
 import { sql } from 'drizzle-orm';

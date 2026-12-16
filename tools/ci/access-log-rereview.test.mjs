@@ -1,5 +1,6 @@
 // F-01-8 다시 보기 IR-08·13·17~20·22 재현 시험(2026-11-24).
-// 설정 글·정본 계약·CLI 동작을 읽어 다시 보기 지적이 재발하면 실패한다.
+// 설정 글·정본 계약·CLI 동작을 읽어 다시 보기 지적(IR-nn)이 재발하면 실패한다.
+// 서비스·클러스터를 띄우지 않고 파일과 CLI만 본다(마지막 IR-19 시험만 가짜 HTTP 서버를 띄운다).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
