@@ -138,6 +138,7 @@ test('V-T50 ⑨ Loki↔Tempo 신호 연결이 빠지거나 다른 데이터 소�
   assert.equal(derived.length, 1);
   assert.deepEqual([derived[0].name, derived[0].datasourceUid], ['traceId', 'tempo']);
   assert.match(String(derived[0].matcherRegex), /traceId/);
+  assert.match(String(derived[0].url), /__value\.raw/, '파생 필드 값 traceId를 Tempo 쿼리로 넘긴다');
   const toLogs = ds(REPO, 'tempo').jsonData.tracesToLogsV2;
   assert.deepEqual([toLogs.datasourceUid, toLogs.filterByTraceID], ['loki', true]);
 
@@ -148,6 +149,7 @@ test('V-T50 ⑨ Loki↔Tempo 신호 연결이 빠지거나 다른 데이터 소�
   blocks(DATASOURCES_PLATFORM, 'Loki 파생 필드 뺌', edit('loki', (d) => delete d.jsonData.derivedFields));
   blocks(DATASOURCES_PLATFORM, '파생 필드 이름 바꿈', edit('loki', (d) => (d.jsonData.derivedFields[0].name = 'trace_id')));
   blocks(DATASOURCES_PLATFORM, '파생 필드 정규식 뺌', edit('loki', (d) => delete d.jsonData.derivedFields[0].matcherRegex));
+  blocks(DATASOURCES_PLATFORM, '파생 필드 값 전달 뺌', edit('loki', (d) => delete d.jsonData.derivedFields[0].url));
   blocks(DATASOURCES_PLATFORM, '파생 필드가 없는 Tempo', edit('loki', (d) => (d.jsonData.derivedFields[0].datasourceUid = 'tempo-missing')));
   blocks(DATASOURCES_PLATFORM, 'Tempo 로그 연결 뺌', edit('tempo', (d) => delete d.jsonData.tracesToLogsV2));
   blocks(DATASOURCES_PLATFORM, 'traceId로 거르지 않음', edit('tempo', (d) => (d.jsonData.tracesToLogsV2.filterByTraceID = false)));
