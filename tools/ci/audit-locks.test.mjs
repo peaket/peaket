@@ -459,6 +459,46 @@ test('[ASVS v5.0.0-15.2.1] BAS-010 LOCK ⑨ 잠금 파일의 취약한 전이 �
   }
 });
 
+// ---------- ⑫ 직접 의존의 고친 판 ----------
+// Vite 개발 서버의 원격 코드 실행(GHSA-p4f5-76q4-ffq7, 치명)의 수정 판. 직접 의존이라 ⑨와 달리 overrides 없이 선언 범위를 본다
+// (docs/review/plans/FIX-vite-8.3-2026-12-17.md)
+const VITE_MIN = '8.3.7';
+const VITE_LOCKS = ['.', 'tools/storybook'];
+const VITE_DECLARED = ['apps/forensics', 'apps/scanner', 'apps/web/queue-room', 'packages/seatmap', 'tools/storybook'].map((f) => `${f}/package.json`);
+const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+/** 범위가 받는 가장 낮은 판. 가장 낮은 판이 글자 그대로 보이는 꼴(정확한 판, ^, ~, >=)만 받는다 */
+const lowestOf = (range) => {
+  const m = /^(?:\^|~|>=)?(\d+\.\d+\.\d+)$/.exec(range);
+  assert.ok(m, `가장 낮은 판을 알 수 없는 범위다: ${range}`);
+  return m[1];
+};
+test(`[ASVS v5.0.0-15.2.1] BAS-010 LOCK ⑫ 잠긴 Vite가 모두 수정 판 ${VITE_MIN} 이상이고 vite를 선언한 package.json이 더 낮은 판을 받지 않는다`, async (t) => {
+  for (const folder of VITE_LOCKS) {
+    await t.test(`잠금 ${folder === '.' ? '뿌리' : folder}`, () => {
+      const versions = lockedVersions(folder, 'vite');
+      assert.ok(versions.length > 0, 'vite를 잠금 파일에서 찾지 못했다');
+      for (const v of versions) assert.ok(atLeast(v, VITE_MIN), `vite@${v}는 수정 판 ${VITE_MIN}보다 낮다`);
+    });
+  }
+  // 새 앱이 vite를 선언해도 잡히게 목록은 git에서 찾는다
+  const declared = git(REPO, '-c', 'core.quotePath=false', 'ls-files', '--', 'package.json', '**/package.json')
+    .split('\n')
+    .map((path) => {
+      const manifest = JSON.parse(readRepo(path));
+      return { path, ranges: DEPENDENCY_FIELDS.flatMap((field) => manifest[field]?.vite ?? []) };
+    })
+    .filter(({ ranges }) => ranges.length > 0);
+  await t.test('선언한 곳을 모두 찾는다', () => {
+    const paths = declared.map(({ path }) => path);
+    assert.deepEqual(VITE_DECLARED.filter((p) => !paths.includes(p)), [], `찾은 곳: ${paths.join(', ')}`);
+  });
+  for (const { path, ranges } of declared) {
+    await t.test(`선언 ${path}`, () => {
+      for (const range of ranges) assert.ok(atLeast(lowestOf(range), VITE_MIN), `vite ${range}는 수정 판 ${VITE_MIN}보다 낮은 판을 받는다`);
+    });
+  }
+});
+
 // ---------- ⑩·⑪ 워크플로 ----------
 test('BAS-010 LOCK ⑩ dependencies 잡이 뿌리 판정 뒤에 audit-locks를 늘 돌리고 실패를 삼키지 않으며 보고서를 남긴다', () => {
   const job = parseYaml(readRepo('.github/workflows/security-scan.yml')).jobs.dependencies;
