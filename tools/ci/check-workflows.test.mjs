@@ -1385,3 +1385,10 @@ test('BOT-161 두 워크플로의 모든 actions는 40자리 SHA로 고정된다
     }
   }
 });
+
+test('RELEASE-1.0.1 build-image.yml publish는 skopeo 컨테이너에 docker login 자격을 넘긴다', () => {
+  const text = wfText('build-image.yml');
+  assert.match(text, /\.docker\/config\.json/, 'docker login 설정을 읽지 않는다');
+  assert.match(text, /--dest-authfile \/auth\.json/, 'skopeo에 dest-authfile을 넘기지 않는다');
+  assert.match(text, /-v "\$auth:\/auth\.json:ro"/, 'skopeo 컨테이너에 인증 파일을 마운트하지 않는다');
+});

@@ -22,6 +22,8 @@ type SharedState = {
   lockOwner: string | null;
   lockAttempts: number;
   ledger: Map<string, string>;
+  /** 적용 기록의 rollback_floor 칸(D-T55). 적지 않은 행은 널이다 */
+  floors: Map<string, string>;
 };
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -70,13 +72,14 @@ class FakeClient implements MigrationClient {
     if (normalized.startsWith('select') && normalized.includes('from peaket_migration')) {
       await this.pauseLedgerRead?.();
       return {
-        rows: [...this.state.ledger.entries()].map(([name, checksum]) => ({ name, checksum })),
+        rows: [...this.state.ledger.entries()].map(([name, checksum]) => ({ name, checksum, rollback_floor: this.state.floors.get(name) ?? null })),
         rowCount: this.state.ledger.size,
       };
     }
     if (normalized.startsWith('insert into peaket_migration')) {
-      const [name, checksum] = params as readonly [string, string];
+      const [name, checksum, floor] = params as readonly [string, string, (string | null)?];
       this.state.ledger.set(name, checksum);
+      if (floor != null) this.state.floors.set(name, floor);
       return { rows: [], rowCount: 1 };
     }
     if (normalized.includes('from ops_migration')) {
@@ -96,7 +99,7 @@ class FakeClient implements MigrationClient {
   }
 }
 
-const newState = (): SharedState => ({ lockOwner: null, lockAttempts: 0, ledger: new Map() });
+const newState = (): SharedState => ({ lockOwner: null, lockAttempts: 0, ledger: new Map(), floors: new Map() });
 
 const dirs: string[] = [];
 async function migrations(files: Record<string, string>): Promise<string> {
@@ -471,5 +474,178 @@ describe('마이그레이션 실행기', () => {
       outOfOrder = error;
     }
     expect((outOfOrder as MigrationError).code).toMatch(/OUT_OF_ORDER|UNKNOWN_APPLIED/);
+  });
+});
+
+// 앱만 되돌릴 때의 마이그레이션 잡(docs/devops.md §7.2, ADR-0467). 옛 이미지의 실행기가 자기가 모르는 뒤쪽 마이그레이션까지 적용된 DB를 만난다.
+describe('앱만 되돌리기(앞선 DB)', () => {
+  const SQL = (n: number) => `CREATE TABLE t${n} (id int);`;
+  const name = (n: number) => `${String(n).padStart(4, '0')}_t${n}.sql`;
+  const image = (...numbers: number[]) => migrations(Object.fromEntries(numbers.map((n) => [name(n), SQL(n)])));
+  /** 같은 파일을 적용한 DB의 기록. 글을 주면 그 이름의 기록이다(체크섬은 이미지가 모르는 값) */
+  const record = (entry: number | string): [string, string] => (typeof entry === 'number' ? [name(entry), sha256(SQL(entry))] : [entry, sha256(`다른 파일 ${entry}`)]);
+
+  /** 역할 파일과 훅을 준 실행. DB에 남은 것과 부른 것을 함께 본다 */
+  async function world(dir: string, entries: readonly (number | string)[], o: { floors?: Record<string, string>; checksums?: Record<string, string> } = {}) {
+    const roles = join(dir, 'meta', 'roles.sql');
+    await writeFile(roles, 'GRANT SELECT ON outbox TO "old_app";\nREVOKE SELECT ON outbox FROM "new_app";', 'utf8');
+    const state = newState();
+    for (const entry of entries) state.ledger.set(...record(entry));
+    for (const [file, checksum] of Object.entries(o.checksums ?? {})) state.ledger.set(file, checksum);
+    for (const [file, floor] of Object.entries(o.floors ?? {})) state.floors.set(file, floor);
+    const before = JSON.stringify([...state.ledger]);
+    const client = new FakeClient(state, 'old-image');
+    const hook = vi.fn<(client: MigrationClient) => Promise<void>>(async () => {});
+    const log: string[] = [];
+    const run = (extra: { dryRun?: boolean; maxLockRetries?: number } = {}) =>
+      runMigrations({ client, dir, rolesFile: roles, afterMigrate: hook, sleep: async () => {}, log: (line) => log.push(line), ...extra });
+    /** 적용 기록 표를 만드는 문장(있으면 아무 일도 없다)과 시간 한도 말고는 DB를 바꾸는 문장이 없다 */
+    const expectUntouched = (what: string) => {
+      const writes = client.sqlCalls().filter((line) => /\b(BEGIN|COMMIT|INSERT|UPDATE|DELETE|ALTER|DROP|GRANT|REVOKE|CREATE TABLE t\d+)\b/i.test(line));
+      expect(writes, what).toEqual([]);
+      expect(hook, what).not.toHaveBeenCalled();
+      expect(JSON.stringify([...state.ledger]), what).toBe(before);
+      expect(state.lockOwner, `${what}: 잠금을 풀었다`).toBeNull();
+    };
+    return { state, client, hook, log, run, expectUntouched };
+  }
+
+  it('D-T55 ① 이미지의 파일이 모두 같고 뒤에만 더 있으면 앞선 기록으로 돌려준다', async () => {
+    const files = await readMigrationFiles(await image(0, 1));
+    const plan = (...entries: number[]) => {
+      const p = planMigrations(files, entries.map(record).map(([file, checksum]) => ({ name: file, checksum })));
+      return { pending: p.pending.map((f) => f.name), alreadyApplied: p.alreadyApplied.map((a) => a.name), ahead: p.ahead.map((a) => a.name) };
+    };
+    // 뒤 둘의 이름과 차례
+    expect(plan(0, 1, 2, 3)).toMatchObject({ pending: [], ahead: [name(2), name(3)] });
+    // 번호는 건너뛸 수 있다(이미지의 마지막보다 크고 차례로 커지면 된다)
+    expect(plan(0, 1, 5)).toMatchObject({ pending: [], ahead: [name(5)] });
+    expect(plan(0, 1, 5, 9)).toMatchObject({ pending: [], ahead: [name(5), name(9)] });
+    // 기록이 파일과 같거나 적으면 지금과 같다
+    expect(plan(0, 1)).toEqual({ pending: [], alreadyApplied: [name(0), name(1)], ahead: [] });
+    expect(plan(0)).toEqual({ pending: [name(1)], alreadyApplied: [name(0)], ahead: [] });
+    expect(plan()).toEqual({ pending: [name(0), name(1)], alreadyApplied: [], ahead: [] });
+  });
+
+  it('D-T55 ① 앞선 DB에서는 쓰기·역할 SQL·훅 없이 성공하고 한 줄을 남긴다', async () => {
+    const w = await world(await image(0, 1, 2), [0, 1, 2, 3, 4]);
+    expect(await w.run()).toEqual({ applied: [], adopted: [], pending: [], ahead: [name(3), name(4)], dryRun: false });
+    w.expectUntouched('뒤 둘');
+    // 잠금은 평소처럼 잡고 푼다(새 판의 잡이 아직 돌 수 있다)
+    const sql = w.client.sqlCalls();
+    expect(sql.filter((line) => line.startsWith('SELECT pg_try_advisory_lock'))).toHaveLength(1);
+    expect(sql.filter((line) => line.startsWith('SELECT pg_advisory_unlock'))).toHaveLength(1);
+    const lines = w.log.filter((line) => line.startsWith('[rollback]'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('2개 앞서');
+    expect(lines[0]).toContain('이미지의 3개');
+    expect(lines[0]!.match(/\d{4}_t\d+\.sql/g)).toEqual([name(3), name(4)]);
+
+    // 새 판의 잡이 잠금을 쥐고 있으면 앞선 DB라도 성공으로 넘기지 않는다
+    const busy = await world(await image(0, 1, 2), [0, 1, 2, 3]);
+    busy.state.lockOwner = 'new-image';
+    await expect(busy.run({ maxLockRetries: 2 })).rejects.toMatchObject({ code: 'LOCK_BUSY' });
+    expect(busy.hook).not.toHaveBeenCalled();
+
+    // 뒤가 많으면 이름은 앞 10개까지 쓰고 나머지는 개수로 적는다
+    const behind = Array.from({ length: 12 }, (_, i) => i + 1);
+    const many = await world(await image(0), [0, ...behind]);
+    expect((await many.run()).ahead).toEqual(behind.map(name));
+    const long = many.log.filter((line) => line.startsWith('[rollback]'));
+    expect(long).toHaveLength(1);
+    expect(long[0]!.match(/\d{4}_t\d+\.sql/g)).toEqual(behind.slice(0, 10).map(name));
+    expect(long[0]).toContain('12개 앞서');
+    expect(long[0], '나머지 둘').toMatch(/(?<!\d)2개/);
+
+    // 앞서지 않은 실행은 빈 목록을 주고 지금처럼 역할 SQL을 다시 적용한다
+    const same = await world(await image(0, 1), [0, 1]);
+    expect(await same.run()).toEqual({ applied: [], adopted: [], pending: [], ahead: [], dryRun: false });
+    expect(same.client.sqlCalls().some((line) => /\bGRANT\b/.test(line))).toBe(true);
+    expect(same.log.some((line) => line.includes('[rollback]'))).toBe(false);
+  });
+
+  it('D-T55 ② 고쳐진 파일·끼어든 번호·갈라진 기록·빈 이미지는 앞선 DB로 보지 않는다', async () => {
+    const edited = sha256('이미 적용한 뒤 고친 파일');
+    // 모두 이미지의 파일보다 기록이 더 많다. 개수만 보고 성공하면 전부 놓친다
+    const cases: { what: string; files: number[]; db: (number | string)[]; checksums?: Record<string, string>; floors?: Record<string, string>; code: string }[] = [
+      { what: '첫 파일이 고쳐짐', files: [0, 1, 2], db: [0, 1, 2, 3], checksums: { [name(0)]: edited }, code: 'CHECKSUM_DRIFT' },
+      { what: '이미지의 마지막 파일이 고쳐짐', files: [0, 1, 2], db: [0, 1, 2, 3], checksums: { [name(2)]: edited }, code: 'CHECKSUM_DRIFT' },
+      { what: '고쳐진 파일은 하한보다 먼저 본다', files: [0, 1], db: [0, 1, 2], checksums: { [name(1)]: edited }, floors: { [name(2)]: name(2) }, code: 'CHECKSUM_DRIFT' },
+      { what: '가운데에 모르는 기록', files: [0, 1, 3], db: [0, 1, 2, 3, 4], code: 'UNKNOWN_APPLIED' },
+      { what: '갈라진 이미지(같은 번호 다른 파일)', files: [0, 1, 2], db: [0, 1, '0002_other.sql', 3], code: 'UNKNOWN_APPLIED' },
+      { what: '이미지의 파일이 DB에 빠져 있음', files: [0, 1, 2], db: [0, 2, 3, 4], code: 'OUT_OF_ORDER' },
+      { what: '뒤늦게 끼어든 번호', files: [0, 1, 4], db: [0, 1, 4, 3], code: 'OUT_OF_ORDER' },
+      { what: '이미지의 마지막과 같은 번호', files: [0, 1, 4], db: [0, 1, 4, '0004_other.sql'], code: 'OUT_OF_ORDER' },
+      { what: '뒤 기록의 차례가 거꾸로', files: [0, 1, 4], db: [0, 1, 4, 6, 5], code: 'OUT_OF_ORDER' },
+      { what: '뒤 기록 둘의 번호가 같음', files: [0, 1, 4], db: [0, 1, 4, 5, '0005_other.sql'], code: 'OUT_OF_ORDER' },
+      { what: '번호가 네 자리가 아닌 이름', files: [0, 1], db: [0, 1, '2_t2.sql'], code: 'UNKNOWN_APPLIED' },
+      { what: '손으로 넣은 이름', files: [0, 1], db: [0, 1, '0002-hotfix.sql'], code: 'UNKNOWN_APPLIED' },
+      { what: '꼴이 다른 이름이 바른 이름 뒤에', files: [0, 1], db: [0, 1, 2, 'hotfix'], code: 'UNKNOWN_APPLIED' },
+      { what: '파일이 빠진 이미지', files: [], db: [0, 1], code: 'OUT_OF_ORDER' },
+    ];
+    for (const c of cases) {
+      const w = await world(await image(...c.files), c.db, c);
+      await expect(w.run(), c.what).rejects.toMatchObject({ code: c.code });
+      w.expectUntouched(c.what);
+      expect(w.log.some((line) => line.includes('[rollback]')), `${c.what}: 되돌리기로 적지 않는다`).toBe(false);
+    }
+  });
+
+  it('D-T55 ③ 하한보다 앞선 이미지는 막고 하한을 가진 이미지는 보낸다', async () => {
+    const db = [0, 1, 2, 3];
+    const blocked = async (what: string, files: number[], floors: Record<string, string>, mentions: string[], entries: number[] = db) => {
+      const w = await world(await image(...files), entries, { floors });
+      const err = await w.run().then(
+        (v) => expect.fail(`${what}: 막아야 하는데 ${JSON.stringify(v)}로 끝났다`),
+        (e: unknown) => e as MigrationError,
+      );
+      expect(err.code, what).toBe('ROLLBACK_BLOCKED');
+      for (const m of mentions) expect(err.message, what).toContain(m);
+      w.expectUntouched(what);
+    };
+    // 0003이 축소 파일이고, 옛 열을 그만 쓴 출시가 0001을 함께 냈다
+    await blocked('하한이 없는 이미지', [0], { [name(3)]: name(1) }, [name(3), name(1)]);
+    const allowed = await world(await image(0, 1), db, { floors: { [name(3)]: name(1) } });
+    expect((await allowed.run()).ahead).toEqual([name(2), name(3)]);
+    allowed.expectUntouched('하한을 가진 이미지');
+
+    // 자기 이름이면 어느 이미지로도 되돌리지 못한다
+    await blocked('자기 이름', [0, 1, 2], { [name(3)]: name(3) }, [name(3)]);
+    // 마지막 기록만 보면 안 된다
+    await blocked('뒤 기록의 첫째에만', [0, 1], { [name(2)]: name(2) }, [name(2)]);
+    await blocked('가운데 기록의 하한만 높음', [0, 1], { [name(2)]: name(1), [name(3)]: name(2), [name(4)]: name(0) }, [name(3), name(2)], [0, 1, 2, 3, 4]);
+    // 번호가 아니라 이름으로 본다: 갈라진 가지의 0001은 그 출시가 아니다
+    await blocked('번호만 같고 이름이 다름', [0, 1], { [name(3)]: '0001_other.sql' }, [name(3), '0001_other.sql']);
+  });
+
+  it('D-T55 ④ 하한 표시가 틀리면 DB를 건드리기 전에 멈춘다', async () => {
+    const FLOOR = '-- peaket:rollback-floor';
+    const base = { [name(0)]: SQL(0), [name(1)]: SQL(1), [name(3)]: SQL(3) };
+    const drop = 'DROP TABLE t0;';
+    const bad: Record<string, string> = {
+      '값이 없음': `${FLOOR}\n${drop}`,
+      '폴더에 없는 이름': `${FLOOR} 0001_other.sql\n${drop}`,
+      '자기보다 뒤 이름': `${FLOOR} ${name(3)}\n${drop}`,
+      '두 줄': `${FLOOR} ${name(0)}\n${FLOOR} ${name(1)}\n${drop}`,
+      'SQL 아래의 표시': `${drop}\n${FLOOR} ${name(1)}\n`,
+      '트랜잭션 밖 파일의 표시': `-- peaket:no-transaction\n${FLOOR} ${name(1)}\nDROP INDEX CONCURRENTLY t0_idx;`,
+    };
+    for (const [what, sql] of Object.entries(bad)) {
+      const w = await world(await migrations({ ...base, [name(2)]: sql }), [0, 1]);
+      await expect(w.run(), what).rejects.toMatchObject({ code: 'ROLLBACK_FLOOR_INVALID' });
+      expect(w.client.calls, `${what}: DB를 부르지 않는다`).toEqual([]);
+    }
+
+    // 맨 위 주석 묶음 안이면 첫 줄이 아니어도 읽는다. 값은 앞 파일이나 자기 이름이다
+    const good: [string, string, string | undefined][] = [
+      ['둘째 줄', `-- 옛 표를 지운다\n${FLOOR} ${name(1)}\n${drop}`, name(1)],
+      ['빈 줄 뒤', `-- 옛 표를 지운다\n\n${FLOOR} ${name(0)}\n${drop}`, name(0)],
+      ['자기 이름', `${FLOOR} ${name(2)}\n${drop}`, name(2)],
+      ['표시 없음', drop, undefined],
+    ];
+    for (const [what, sql, floor] of good) {
+      const files = await readMigrationFiles(await migrations({ ...base, [name(2)]: sql }));
+      expect(files.map((f) => f.rollbackFloor), what).toEqual([undefined, undefined, floor, undefined]);
+    }
   });
 });

@@ -135,6 +135,82 @@ test('D-T8 NOT NULL DEFAULT 추가와 NOT VALID 제약은 통과한다', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
+// 되돌리기 하한(docs/devops.md §7.1 5·§7.2 '되돌리기 하한'·§7.3, ADR-0467 결정 3·4). 실행기 쪽 규칙은 packages/platform/test/migrations.test.ts의 D-T55 ④다.
+const FLOOR = '-- peaket:rollback-floor';
+
+test('D-T55 ④ 하한 없는 지우기는 막고 함수 본문의 DROP TABLE은 막지 않는다', () => {
+  const file = 'services/core-svc/migrations/0001_change.sql';
+  const n1 = (sql) => run(['n1', '--root', migrationRoot({ '0000_base.sql': 'CREATE TABLE a (id int);', '0001_change.sql': sql }), '--files', file]);
+  const body = (tag, sql) => `CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS ${tag}\nBEGIN\n  ${sql}\nEND\n${tag};`;
+  for (const sql of [
+    'DROP TABLE a;',
+    'DROP VIEW IF EXISTS v;',
+    'drop materialized\n  view mv;',
+    'DROP FUNCTION f(int);',
+    'ALTER TABLE a RENAME TO a_old;',
+    // 본문을 빼다가 본문과 본문 사이의 문장까지 빼면 안 된다
+    `${body('$$', 'PERFORM 1;')}\nDROP TABLE a;\n${body('$$', 'PERFORM 2;')}`,
+    `${body('$fn$', 'PERFORM 1;')}\nALTER TABLE a RENAME TO b;\n${body('$fn$', 'PERFORM 2;')}`,
+    // 함수 본문은 나중에 부를 때 돌지만 DO 블록은 마이그레이션 때 바로 돈다
+    'DO $$ BEGIN DROP TABLE a; END $$;',
+    'DO LANGUAGE plpgsql $x$ BEGIN ALTER TABLE a RENAME TO b; END $x$;',
+    `${body('$$', "EXECUTE format('DROP TABLE %I', 'a');")}\nDO $$ BEGIN DROP VIEW v; END $$;`,
+    `DO $fn$ BEGIN DROP TABLE a; END $fn$;\n${body('$fn$', 'PERFORM 1;')}`,
+  ]) {
+    const blocked = n1(sql);
+    assert.equal(blocked.status, 1, `하한이 없는데 막지 않았다: ${sql}`);
+    assert.ok(blocked.stderr.includes(file), `어느 파일인지 적지 않았다: ${blocked.stderr}`);
+    for (const floor of ['0000_base.sql', '0001_change.sql']) {
+      const allowed = n1(`-- 옛 것을 지운다\n${FLOOR} ${floor}\n${sql}`);
+      assert.equal(allowed.status, 0, `하한 ${floor}을 적었는데 막았다: ${sql}\n${allowed.stderr}`);
+    }
+    // 주석에 이름만 적은 것은 하한이 아니다
+    assert.equal(n1(`-- 하한은 0000_base.sql이다\n${sql}`).status, 1, sql);
+  }
+  for (const sql of [
+    '-- DROP TABLE a; 는 다음 출시에서 한다\nALTER TABLE a ADD COLUMN n int; -- RENAME TO b 하지 않음',
+    body('$$', "EXECUTE format('DROP TABLE %I', 'a');"),
+    body('$fn$', 'DROP TABLE a;'),
+    'DO $$ BEGIN CREATE TABLE b (id int); END $$;',
+    'CREATE TABLE b (id int);',
+  ]) {
+    const result = n1(sql);
+    assert.equal(result.status, 0, `${sql}\n${result.stderr}`);
+  }
+  // 기존 네 규칙은 하한이 있어도 그대로 막는다
+  const column = n1(`${FLOOR} 0000_base.sql\nALTER TABLE a DROP COLUMN id;`);
+  assert.equal(column.status, 1);
+  assert.match(column.stderr, /DROP COLUMN/);
+});
+
+test('D-T55 ④ 하한 표시의 값과 자리가 틀리면 check가 막는다', () => {
+  const check = (sql) =>
+    run(['check', '--root', migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);', '0001_b.sql': 'CREATE TABLE b (id int);', '0002_drop.sql': sql, '0003_c.sql': 'CREATE TABLE c (id int);' })]);
+  const drop = 'DROP TABLE a;';
+  for (const [what, sql] of [
+    ['값이 없음', `${FLOOR}\n${drop}`],
+    ['폴더에 없는 이름', `${FLOOR} 0001_other.sql\n${drop}`],
+    ['자기보다 뒤 이름', `${FLOOR} 0003_c.sql\n${drop}`],
+    ['두 줄', `${FLOOR} 0000_a.sql\n${FLOOR} 0001_b.sql\n${drop}`],
+    ['SQL 아래의 표시', `${drop}\n${FLOOR} 0001_b.sql\n`],
+    ['트랜잭션 밖 파일의 표시', `-- peaket:no-transaction\n${FLOOR} 0001_b.sql\nDROP INDEX CONCURRENTLY a_idx;`],
+  ]) {
+    const result = check(sql);
+    assert.equal(result.status, 1, `${what}: 막지 않았다`);
+    assert.ok(result.stderr.includes('services/core-svc/migrations/0002_drop.sql'), `${what}: ${result.stderr}`);
+  }
+  for (const [what, sql] of [
+    ['첫 줄', `${FLOOR} 0001_b.sql\n${drop}`],
+    ['둘째 줄', `-- 옛 표를 지운다\n${FLOOR} 0001_b.sql\n${drop}`],
+    ['빈 줄 뒤', `-- 옛 표를 지운다\n\n${FLOOR} 0000_a.sql\n${drop}`],
+    ['자기 이름', `${FLOOR} 0002_drop.sql\n${drop}`],
+    ['표시 없음', 'CREATE TABLE d (id int);'],
+  ]) {
+    const result = check(sql);
+    assert.equal(result.status, 0, `${what}: ${result.stderr}`);
+  }
+});
+
 test('Squawk는 바뀐 파일만 부르고 위반이면 막는다', () => {
   const root = migrationRoot({ '0000_a.sql': 'CREATE TABLE a (id int);' });
   const log = join(root, 'squawk-args.txt');
@@ -482,6 +558,17 @@ test('D-T8 ⑯ [보호] 기준이 없는 SHA면 N-1이 전체 SQL로 물러선�
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /0001_b\.sql/, '없는 기준이면 전체로 물러서서 옛 파일도 봐야 한다');
   assert.match(result.stderr, /0002_c\.sql/);
+});
+
+test('D-T8 ⑯b [보호] main 병합 푸시는 옛 main 기준 대신 origin/develop 기준이다', () => {
+  const { root } = gitRepo();
+  const result = run(
+    ['n1', '--root', root, '--base', '6bcea3c71f1af94b9e4ab3667942207b83652733'],
+    { env: { GITHUB_REF: 'refs/heads/main' } },
+  );
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /0002_c\.sql/, 'develop 뒤 바뀐 파일은 본다');
+  assert.doesNotMatch(result.stderr, /0001_b\.sql/, 'main 병합 푸시도 develop 이전 역사를 보지 않는다');
 });
 
 test('W4CI1 ③ 기준선 예외가 있는 파일의 기존 규칙은 지나가고, 예외 표에 없는 새 파일의 같은 지적은 막는다', () => {
