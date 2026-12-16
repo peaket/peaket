@@ -247,7 +247,9 @@ test('D-T7 ② 200~999건이면 p99 대신 p95로 지연을 비교하고 5% 단�
   assert.match(q, /0\.005/, '+5ms');
   assert.match(q, /status_class!="5xx"/, '성공한 요청만');
   // 표본 문턱(count)도 백분위(bucket)와 같은 성공 요청 거르개를 쓴다(4xx·5xx 제외)
-  const countSelectors = [...q.matchAll(/http_server_request_duration_seconds_count\{([^}]*)\}/g)].map((m) => m[1]);
+  // 템플릿 인자({{...}})의 닫는 중괄호가 선택자 끝으로 보이지 않게 먼저 글자로 바꾼다
+  const noArgs = q.replace(/\{\{[^}]*\}\}/g, 'ARG');
+  const countSelectors = [...noArgs.matchAll(/http_server_request_duration_seconds_count\{([^}]*)\}/g)].map((m) => m[1]);
   assert.ok(countSelectors.length >= 4, `지연 표본 문턱 count 선택자가 ${countSelectors.length}개뿐이다`);
   for (const sel of countSelectors) {
     assert.match(sel, /status_class!="4xx"/, `지연 표본에서 4xx를 뺀다: ${sel}`);
