@@ -257,6 +257,8 @@ export class EvidenceBundles {
     if (bundle.status === 'DISPOSED') throw bareProblem('evidence-disposed', 410, '파기된 증거 묶음입니다');
     if (bundle.status !== 'SEALED') throw bareProblem('evidence-not-sealed', 409, '봉인한 증거 묶음만 내보낼 수 있습니다');
     if (!(await this.#verifyBundle(bundle))) throw bareProblem('evidence-integrity-mismatch', 409, '증거 묶음의 해시가 맞지 않습니다');
+    // 묶음이 쓴 기록 고정 판이 하루 검증에서 어긋났으면 양식과 상관없이 막는다(forensic-replay §6.7.2 '검증')
+    await this.#assertSnapshotsExportable(bundle.eventId, await this.#snapshotVersionsOf(bundle));
     const since = this.d.now() - (this.d.now() % DAY);
     const count = await this.d.store.exportCountSince(actor.accountId, since);
     if (count >= EXPORT_DAILY_LIMIT) {
@@ -279,6 +281,8 @@ export class EvidenceBundles {
       const c = await this.d.cases.getCase(bundle.caseId);
       const accountIds = scope.accountIds ?? (c ? active(c).map((m) => m.accountId) : []);
       const snapshot = c ? await this.d.cases.latestSnapshot(c.eventId) : null;
+      // AUTHORITY는 묶음의 파일이 아니라 마지막 판의 기록을 다시 읽으므로, 읽기 전에 그 판도 본다
+      if (snapshot) await this.#assertSnapshotsExportable(bundle.eventId, [snapshot.version]);
       const inventory = await this.d.inventory.read({
         eventId: bundle.eventId,
         accountIds,
@@ -514,6 +518,22 @@ export class EvidenceBundles {
     await this.#audit('EVIDENCE_SEALED', { bundleId: bundle.bundleId, caseId: bundle.caseId, manifestSha256: manifest.manifestSha256 }, this.d.now());
     this.#known.add(bundle.bundleId);
     return true;
+  }
+
+  /** 봉인할 때 적은 판 목록. 목록이 없거나 비었으면 그 회차의 마지막 판으로 본다(판이 없으면 빈 목록) */
+  async #snapshotVersionsOf(bundle: EvidenceBundleRecord): Promise<number[]> {
+    const recorded = bundle.queries.snapshots;
+    const versions = Array.isArray(recorded) ? recorded.filter((v): v is number => Number.isInteger(v)) : [];
+    if (versions.length > 0) return versions;
+    const latest = await this.d.cases.latestSnapshot(bundle.eventId);
+    return latest ? [latest.version] : [];
+  }
+
+  /** 판 가운데 하나라도 하루 검증이 MISMATCH로 적었으면 409다 */
+  async #assertSnapshotsExportable(eventId: string, versions: readonly number[]): Promise<void> {
+    for (const version of versions) {
+      if (await this.d.cases.isSnapshotExportBlocked(eventId, version)) throw bareProblem('evidence-integrity-mismatch', 409, '기록 고정 판의 해시가 맞지 않습니다');
+    }
   }
 
   async #verifyBundle(bundle: EvidenceBundleRecord): Promise<boolean> {

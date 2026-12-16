@@ -15,7 +15,8 @@ export class VerifyDailySnapshots {
 
   /**
    * 열린 사건이 있는 회차의 마지막 판을 다시 계산해 맞는지 적는다. 검증기를 쓸 수 없으면 그 회차는 판정하지 않는다(통과로 세지 않는다).
-   * 불일치면 SEV2 경보를 올리고, 내보내기 차단 판정(isSnapshotExportBlocked)이 읽는 MISMATCH 상태를 남긴다.
+   * 불일치면 SEV2 경보를 올리고, MISMATCH 상태를 남긴다.
+   * 증거 묶음 내보내기(EvidenceBundles.export)가 isSnapshotExportBlocked로 그 상태를 읽어 그 판을 쓰는 묶음을 409로 막는다.
    */
   async runOnce(): Promise<{ checked: number; mismatched: number }> {
     const events = await this.d.store.openCaseEvents();
