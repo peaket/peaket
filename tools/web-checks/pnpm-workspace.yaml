@@ -10,3 +10,8 @@ allowBuilds: {}
 # chromium-bidi 17.0.2를 고정하는 마지막 판 puppeteer-core 25.12.0(BUILD_ORDER BAS-220, 2026-11-04)
 overrides:
   puppeteer-core: 25.12.0
+  'ws@^7': 7.5.14           # lighthouse 전이(7.5.13). GHSA-37g9-w4hg-h9qr(high) 수정 판(묶음 FIX-dev-tool-vulns-2026-12-16)
+  'ws@^8': 8.23.1           # puppeteer-core 전이(8.22.1). 같은 GHSA의 수정 판, 뿌리와 같은 판
+  # chromium-bidi 17.0.2 전이(3.25.76). GHSA-mrhx-c7xc-m3w5(high) 수정 판은 4.6.6부터라 요구 범위(^3.24.1) 밖이다. zod는 WebDriver BiDi 명령 해석에만 쓰이고
+  # 우리 Lighthouse 검사는 Chrome 디버깅 포트(CDP)로 붙어 그 길을 쓰지 않는다(zod 4에서는 틀린 BiDi 명령의 오류가 InvalidArgument 대신 TypeError로 나온다). puppeteer-core를 올릴 때 다시 본다
+  'chromium-bidi>zod': 4.6.7

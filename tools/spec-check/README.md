@@ -22,6 +22,7 @@
 
 - Quint 판을 올리면 그 판의 `dist/src/apalache.js`(`DEFAULT_APALACHE_VERSION_TAG`)와 `dist/src/rust/binaryManager.js`(`QUINT_EVALUATOR_VERSION`)가 찾는 판으로 `fetch-tools.mjs`의 표를 함께 바꿉니다. 시험(`fetch-tools.test.mjs`)이 둘이 같은지 봅니다.
 - Quint 0.33.1이 선언만 하고 쓰지 않는 `@octokit/request`는 설치에서 뺐습니다. 그 아래 `@octokit/endpoint` 9.0.6이 신뢰 증거가 약해진 판이라 `trustPolicy: no-downgrade`에 걸리기 때문입니다. 예외를 두지 않고 뺐습니다(추천 적용 2026-11-02).
+- Quint가 끌고 오는 `cross-spawn`과 `tar`는 `pnpm-workspace.yaml`의 `overrides`로 취약점 수정 판에 고정했습니다. `tar` 8은 Quint의 요구 범위 밖이라, Quint가 Apalache를 스스로 내려받아 푸는 길은 실패합니다. `fetch-tools.mjs`가 먼저 채우므로 검사는 그 길을 타지 않습니다. Quint 판을 올릴 때 이 고정이 아직 필요한지 다시 봅니다(추천 적용 2026-12-16, docs/review/plans/FIX-dev-tool-vulns-2026-12-16.md 3.1).
 - 기록 형식(ITF)의 `mbt::` 칸은 Quint가 실험 기능으로 둡니다(docs/verification.md §2.4). 판을 올려 형식이 바뀌면 모델 기반 시험의 재생(wbs 2.3.4)을 멈추고 이름 목록 검사만 남깁니다.
 
 ## 돌리기

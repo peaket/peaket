@@ -209,6 +209,24 @@ docker run --rm peaket-bench:devdeps -e "console.log(require('@confluentinc/kafk
 
 ## 시험 결과
 
+2026-12-16, 이 PC(Windows, Node 24.18.0, pnpm 12.16.0)에서 구현 담당이 잰 결과다. 시험 파일은 고치지 않았다.
+
+| 확인 | 결과 |
+| --- | --- |
+| 고정 시험 네 파일(6절 첫 명령) | 109개 모두 통과 |
+| `check-workflows`·`check-workspace-protocol` 시험, `tools/spec-check` 시험 | 72개 중 71 통과·1 건너뜀, 14개·66개 통과. `check-workflows.mjs`와 `check-trust-exceptions.mjs`도 통과 |
+| 실제 감사 `audit-locks.mjs --registry https://registry.npmjs.org` | 여섯 곳 모두 통과, 종료 0. 측정 도구의 높음 21건은 뿌리와 같은 예외로 지나갔고, 중간은 측정 도구 2건·Storybook 7건이다. 고치기 전에는 네 곳이 막히고 npm 잠금이 오류였다 |
+| 설치 | 작업 공간 여섯 모두 `pnpm install --frozen-lockfile` 통과. 공급망 설정은 그대로이고 예외를 더하지 않았다 |
+| Quint | 컨테이너에서 `entry` 명세의 `pr`과 `full`(TLC) 통과 |
+| 측정 도구 | 이미지 빌드 통과, Kafka 모듈이 `librdkafka` 2.16.0을 알려 줌 |
+| mermaid | 옮긴 잠금 153개 가운데 `dompurify`만 달라짐. `parse.mjs`가 옳은 그림과 틀린 그림을 가려냄. `check_all.py`가 그림 145개를 모두 읽고 오류 0 |
+| Storybook | `build` 통과 |
+| web-checks | 단위 시험 251개 통과. Lighthouse가 시험용 쪽 하나를 오류 없이 잼 |
+| 뿌리 `pnpm lint` | 통과 |
+
+- **새로 안 것**: zod 4에서 `chromium-bidi`는 옳은 BiDi 명령을 그대로 해석하지만, 틀린 명령에는 `InvalidArgument` 대신 `TypeError`를 던진다(오류 목록 칸의 이름이 바뀌었다). 우리 검사는 이 길을 쓰지 않아 고정을 유지하고 까닭을 설정 파일의 주석에 적었다.
+- **하지 못한 것**: GitHub에서 워크플로를 실제로 돌리는 것, Lighthouse 성능 예산(CI `ci-web.yml`), Storybook을 눈으로 보는 것, `entry` 밖의 명세, `tools/ci` 전체 시험(Windows에서 끝나지 않아 닿는 파일만 돌렸다).
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -218,3 +236,4 @@ docker run --rm peaket-bench:devdeps -e "console.log(require('@confluentinc/kafk
 | review | devdeps-1216-review | claude-opus-5-5 | 2026-12-16T13:02+09:00 | 2026-12-16T13:17+09:00 |
 | test | devdeps-1216-test | claude-opus-5-5 | 2026-12-16T13:21+09:00 | 2026-12-16T13:22+09:00 |
 | review | devdeps-1216-review | claude-opus-5-5 | 2026-12-16T13:24+09:00 | 2026-12-16T13:27+09:00 |
+| impl | devdeps-1216-impl | claude-opus-5-5 | 2026-12-16T13:30+09:00 | 2026-12-16T13:53+09:00 |

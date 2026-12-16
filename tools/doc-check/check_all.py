@@ -1632,7 +1632,7 @@ def check_mermaid(texts, rep):
     blocks = mermaid_blocks(texts)
     node = shutil.which('node')
     if not node or not os.path.isdir(os.path.join(MERMAID_DIR, 'node_modules', 'mermaid')):
-        rep.warn('mermaid', 'tools/doc-check/mermaid', '문법 검사를 건너뜀(node 22 이상과 이 폴더에서 `npm ci --ignore-scripts`가 필요)')
+        rep.warn('mermaid', 'tools/doc-check/mermaid', '문법 검사를 건너뜀(node 22 이상과 이 폴더에서 `corepack pnpm install --frozen-lockfile --ignore-scripts`가 필요)')
         rep.info['mermaid'] = {'blocks': len(blocks), 'checked': 0}
         return
     payload = json.dumps([{'id': b['id'], 'code': b['code']} for b in blocks], ensure_ascii=False)

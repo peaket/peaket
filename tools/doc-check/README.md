@@ -5,10 +5,10 @@
 
 ## 실행
 
-처음 한 번(또는 tools/doc-check/mermaid/package-lock.json이 바뀌었을 때) mermaid 검사 의존성을 받는다. 설치 스크립트는 돌리지 않는다.
+처음 한 번(또는 tools/doc-check/mermaid/pnpm-lock.yaml이 바뀌었을 때) mermaid 검사 의존성을 받는다. 설치 스크립트는 돌리지 않는다.
 
 ```bash
-npm ci --ignore-scripts --prefix tools/doc-check/mermaid
+corepack pnpm install --frozen-lockfile --ignore-scripts --dir tools/doc-check/mermaid
 ```
 
 ```bash

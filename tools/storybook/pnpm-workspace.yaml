@@ -9,3 +9,5 @@ allowBuilds:
   esbuild: true             # Vite가 끌고 오는 esbuild(뿌리 작업 공간과 같은 허용, docs/frontend.md §5.14.5)
 trustPolicyExclude:         # 출처 증명이 빠진 판의 예외. 판 번호까지 적는다. 까닭과 지울 조건은 docs/devops.md §4.4 예외 표(ADR-0191, 소유자 결정 2026-11-04)
   - 'semver@6.3.1'          # Storybook → react-docgen → @babel/core 7이 ^6.3.1을 요구, 앞 판 6.3.0은 CVE-2022-25883
+overrides:
+  'ws@^8': 8.23.1           # Storybook 10.6.5 전이(8.22.1). GHSA-37g9-w4hg-h9qr(high) 수정 판, 뿌리와 같은 판(묶음 FIX-dev-tool-vulns-2026-12-16)

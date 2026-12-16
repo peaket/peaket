@@ -15,7 +15,9 @@
 //   (devops §4.4 '조치 기한 판정', ADR-0259 결정 12, 리뷰 R10).
 // 쓰는 법: node tools/ci/vuln-deadline.mjs --audit <pnpm audit --json 결과> [--exceptions tools/ci/vuln-exceptions.json]
 //          [--licenses <pnpm licenses list --json 결과>] [--registry https://registry.npmjs.org | --fix-dates <파일>]
-//          [--now <ISO 시각>] [--report <보고서 JSON>]
+//          [--now <ISO 시각>] [--report <보고서 JSON>] [--root <작업 공간 폴더>] [--workspace <폴더 이름>]
+// --workspace: 뿌리와 따로 잠근 작업 공간의 판정이다(audit-locks.mjs가 준다). 알림·요약·보고서에 폴더 이름을 붙이고, 예외 목록 알림(만료·쓰이지 않음)은
+//   뿌리 판정이 이미 내므로 되풀이하지 않는다. 막는 규칙은 같다(devops §4.4 '따로 잠근 작업 공간')
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -354,7 +356,8 @@ function describe(f) {
 /** 명령줄. 종료 코드: 0 통과, 1 막음(게이트 실패나 입력을 못 읽음) */
 export async function main(argv = process.argv.slice(2), { env = process.env, fetchImpl = fetch, log = console.log } = {}) {
   const gha = env.GITHUB_ACTIONS === 'true';
-  const say = (level, msg) => log(gha ? `::${level}::${msg.replace(/\r?\n/g, ' ')}` : `${{ error: '막음', warning: '알림', notice: '참고' }[level]}: ${msg}`);
+  let where = ''; // 따로 잠근 작업 공간의 이름표. 뿌리 판정에서는 비어 있다
+  const say = (level, msg) => log(gha ? `::${level}::${where}${msg.replace(/\r?\n/g, ' ')}` : `${{ error: '막음', warning: '알림', notice: '참고' }[level]}: ${where}${msg}`);
   const summary = [];
   let values;
   try {
@@ -369,9 +372,11 @@ export async function main(argv = process.argv.slice(2), { env = process.env, fe
         'fix-dates': { type: 'string' },
         now: { type: 'string' },
         report: { type: 'string' },
+        workspace: { type: 'string' },
         root: { type: 'string', default: fileURLToPath(new URL('../../', import.meta.url)) },
       },
     }));
+    if (values.workspace) where = `[${values.workspace}] `;
     if (!values.audit) fail('--audit(pnpm audit --json 결과 파일)가 없다');
     const now = values.now === undefined ? new Date() : new Date(values.now);
     if (Number.isNaN(now.getTime())) fail(`--now가 시각이 아니다: ${values.now}`);
@@ -386,7 +391,7 @@ export async function main(argv = process.argv.slice(2), { env = process.env, fe
     const ignores = findAuditIgnores(values.root);
     if (ignores.length > 0) {
       for (const f of ignores) say('error', `pnpm 무시 설정을 찾아 막는다: ${f}. 예외는 tools/ci/vuln-exceptions.json에만 둔다(검사 결과에서 취약점을 미리 지우면 기한·만료 판정을 건너뛴다)`);
-      summary.push('## 취약점 조치 기한 판정', '', `막음: pnpm 무시 설정 ${ignores.length}건(${ignores.join(', ')})`);
+      summary.push(`## ${where}취약점 조치 기한 판정`, '', `막음: pnpm 무시 설정 ${ignores.length}건(${ignores.join(', ')})`);
       return 1;
     }
     const exceptions = parseExceptions(read(values.exceptions, '예외 파일'), { now });
@@ -402,24 +407,26 @@ export async function main(argv = process.argv.slice(2), { env = process.env, fe
     for (const f of r.blocking) say('error', `유효한 예외가 없는 ${SEVERITY_KO[f.severity]} 취약점: ${describe(f)}`);
     for (const f of r.notices) say('warning', `취약점(알림만): ${describe(f)}`);
     for (const f of r.excepted) say('notice', `예외로 지나감: ${describe(f)}`);
-    for (const e of r.expiredExceptions) say('warning', `만료된 예외: ${e.package} ${e.advisory} #${e.issue}(${e.expiresOn} 만료). 고치거나 새 예외를 둔다`);
-    for (const e of r.unusedExceptions) say('warning', `쓰이지 않는 예외: ${e.package} ${e.advisory} #${e.issue}. 고쳤으면 지운다`);
+    if (!values.workspace) {
+      for (const e of r.expiredExceptions) say('warning', `만료된 예외: ${e.package} ${e.advisory} #${e.issue}(${e.expiresOn} 만료). 고치거나 새 예외를 둔다`);
+      for (const e of r.unusedExceptions) say('warning', `쓰이지 않는 예외: ${e.package} ${e.advisory} #${e.issue}. 고쳤으면 지운다`);
+    }
     const licenseWarnings = licenses ? judgeLicenses(licenses) : [];
     for (const w of licenseWarnings) say('warning', `허용 목록 밖의 라이선스(사람이 확인한다): ${w.package} ${w.license}`);
-    summary.push(`## 취약점 조치 기한 판정(${r.today}, 한국 날짜)`, '', r.ok ? '통과: 유효한 예외가 없는 치명·높음이 없다' : `막음: 유효한 예외가 없는 치명·높음 ${r.blocking.length}건`, '');
+    summary.push(`## ${where}취약점 조치 기한 판정(${r.today}, 한국 날짜)`, '', r.ok ? '통과: 유효한 예외가 없는 치명·높음이 없다' : `막음: 유효한 예외가 없는 치명·높음 ${r.blocking.length}건`, '');
     if (r.findings.length > 0) {
       summary.push('| 패키지 | 취약점 | 등급 | 기한 | 예외 |', '| --- | --- | --- | --- | --- |');
       for (const f of r.findings) summary.push(`| \`${f.package}\` | ${f.advisory} | ${SEVERITY_KO[f.severity]} | ${f.deadline ?? (f.schedule === 'quarterly' ? '분기 정기 갱신' : '알 수 없음·없음')}${f.overdue ? ' 넘김' : ''} | ${f.exception ? `#${f.exception.issue} ${f.exceptionState}` : '없음'} |`);
     }
     if (licenseWarnings.length > 0) summary.push('', `허용 목록 밖의 라이선스 ${licenseWarnings.length}건: ${licenseWarnings.map((w) => `\`${w.package}\` ${w.license}`).join(', ')}`);
-    if (values.report) writeFileSync(values.report, `${JSON.stringify({ ...r, licenseWarnings }, null, 2)}\n`);
-    log(`${r.ok ? '통과' : '막음'}: 발견 ${r.findings.length}건(막음 ${r.blocking.length}, 알림 ${r.notices.length}, 예외 ${r.excepted.length}), 라이선스 경고 ${licenseWarnings.length}건`);
+    if (values.report) writeFileSync(values.report, `${JSON.stringify({ ...(values.workspace ? { workspace: values.workspace } : {}), ...r, licenseWarnings }, null, 2)}\n`);
+    log(`${r.ok ? '통과' : '막음'}: ${where}발견 ${r.findings.length}건(막음 ${r.blocking.length}, 알림 ${r.notices.length}, 예외 ${r.excepted.length}), 라이선스 경고 ${licenseWarnings.length}건`);
     return r.ok ? 0 : 1;
   } catch (e) {
     // 닫힘 실패: 읽지 못하면 통과로 보지 않는다
     const msg = e instanceof InputError || e?.code?.startsWith?.('ERR_PARSE_ARGS') ? e.message : `판정 도구가 넘어졌다: ${e?.stack ?? e}`;
     say('error', `검사 결과를 판정하지 못해 막는다: ${msg}`);
-    summary.push('## 취약점 조치 기한 판정', '', `막음: ${msg}`);
+    summary.push(`## ${where}취약점 조치 기한 판정`, '', `막음: ${msg}`);
     return 1;
   } finally {
     if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary.join('\n')}\n`);

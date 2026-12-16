@@ -10,3 +10,8 @@ overrides:
   # 뺌(추천 적용 2026-11-02): Quint 0.33.1이 선언만 하고 쓰지 않는 의존성이다(dist에서는 주석 한 줄뿐). 그 아래 @octokit/endpoint 9.0.6이
   # 신뢰 증거가 약해진 판이라 trustPolicy에 걸린다. 예외를 두지 않고 설치에서 뺀다(검사를 느슨하게 하지 않는다)
   '@octokit/request': '-'
+  # 아래 둘은 Quint 0.33.1의 전이 의존성 수정 판이다. 최신 Quint 0.35.0도 취약한 판의 범위를 요구해 부모를 올려서는 풀리지 않는다(묶음 FIX-dev-tool-vulns-2026-12-16)
+  cross-spawn: 7.1.1        # 7.0.6의 GHSA-ghv9-86vm-4v8m(critical)·GHSA-m6qr-m48x-3xhh·GHSA-w3gc-668g-rf8f(high) 수정 판
+  # 7.5.22의 높음 22건(가장 늦은 수정 판은 GHSA-7c32-79xj-j3jp의 8.0.2) 수정 판. Quint의 요구 범위(^7) 밖이다. Quint는 Apalache를 스스로 내려받아 풀 때만
+  # tar를 쓰고 그 코드는 tar 8에서 실패한다. fetch-tools.mjs가 고정 해시로 먼저 채우므로 그 길을 타지 않는다. Quint를 올릴 때 다시 본다
+  tar: 8.1.7
