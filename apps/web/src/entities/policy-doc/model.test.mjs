@@ -35,20 +35,41 @@ test('LCH-180 국-07 ① 처리방침 국외 이전 표의 오류 도구 줄은 
   ]);
 });
 
-test('LCH-180 국-07 ② 처리방침 어디에도 옛 저장 위치(독일)와 정하지 않은 보관 기간(판정 때 정함)이 없다', () => {
+// '독일'은 국-08(Cloudflare)의 실제 이전 나라라 금지하지 않는다
+test('LCH-180 국-07 ② 처리방침 어디에도 옛 오류 도구 저장 위치(프랑크푸르트)와 정하지 않은 보관 기간(판정 때 정함)이 없다', () => {
   const body = text(doc('privacy'));
-  const left = ['독일', '판정 때 정함'].filter((phrase) => body.includes(phrase));
+  const left = ['프랑크푸르트', '판정 때 정함'].filter((phrase) => body.includes(phrase));
   assert.deepEqual(left, []);
 });
 
 // 정본 목록에 제5호(동등성 인정)를 근거로 쓰는 줄이 없다(ADR-0472 결정 2)
-test('LCH-180 국-07 ③ 처리방침 국외 이전 절은 제3호만 근거로 적고 어디에도 제5호(동등성 인정)를 적지 않는다', () => {
+test('LCH-180 국-07 ③ 처리방침 국외 이전 절은 제3호만 근거로 적고 어디에도 동등성 인정을 적지 않는다', () => {
   const p = doc('privacy');
   const first = p.sections.find((s) => s.id === 'pp-8').blocks[0];
   assert.equal(first.kind, 'p');
   assert.ok(first.text.includes('제28조의8 제1항 제3호(계약 이행에 필요한 처리위탁·보관)'), first.text);
   assert.ok(!first.text.includes('제5호'), first.text);
-  assert.ok(!text(p).includes('제5호(동등성 인정)'), '처리방침에 제5호(동등성 인정)이 남아 있다');
+  assert.ok(!text(p).includes('동등성 인정'), '처리방침에 동등성 인정이 남아 있다');
+});
+
+// 기대값의 근거: docs/security/data-classification.md '수탁자 목록'(Sentry 운영사는 확정된 수탁자다)
+test('LCH-180 국-07 ④ 처리방침 수탁자 표는 Sentry 운영사를 싣고 오류 수집을 확정 전 수탁자로 적지 않는다', () => {
+  const { blocks } = doc('privacy').sections.find((s) => s.id === 'pp-3');
+  const table = blocks.find((b) => b.kind === 'table');
+  assert.deepEqual(table.head, ['수탁자', '위탁 업무']);
+  const paragraphs = blocks.filter((b) => b.kind === 'p').map((b) => b.text).join('\n');
+  assert.deepEqual(
+    {
+      rows: table.rows.filter((r) => r.join(' ').includes('Sentry')),
+      pendingWithoutSentry: paragraphs.includes('아직 계약·도입이 끝나지 않은 본인확인기관·알림 발송 대행 수탁자는'),
+      mentionsErrorCollector: paragraphs.includes('오류 수집'),
+    },
+    {
+      rows: [['Functional Software, Inc.(Sentry)', '오류 수집과 수정(국외 처리 위탁)']],
+      pendingWithoutSentry: true,
+      mentionsErrorCollector: false,
+    },
+  );
 });
 
 test('LCH-185 약관은 정렬·취소 공제·양도·금지행위·중개자 고지·분쟁·부정 예매 취소를 담는다', () => {
