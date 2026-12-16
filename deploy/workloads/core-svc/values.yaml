@@ -14,7 +14,10 @@ service:
   extraPorts:
     - { name: grpc, port: 50051 }
   command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
-  env: {}
+  env:
+    # 관리 공개키 묶음(identity-svc 앱 포트, 클러스터 안에서만). 규모 올리기 간격 예외(C-T43)와 예매자·배송 명단 내려받기의 재인증을 본다.
+    # 한 번 쓰기(jti) Redis 주소 PEAKET_QUEUE_REDIS_URL은 Secret 몫이다. 둘 가운데 하나라도 없으면 그 셋은 올바른 토큰도 늘 403이다
+    PEAKET_IDENTITY_JWKS_URL: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/admin.json
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }

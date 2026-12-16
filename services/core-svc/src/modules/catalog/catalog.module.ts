@@ -59,6 +59,8 @@ import { SALE_REOPEN, type SaleReopenPort } from './domain/sale-reopen.js';
 import { PAYOUT_REGISTRATION, type PayoutRegistrationPort } from './domain/payout-registration-port.js';
 import { UnavailablePayoutRegistration } from './adapters/http-payout-registration.js';
 import { MemorySaleOpen } from './adapters/http-purchase-sale-open.js';
+import { SCALE_CHANGE_REAUTH, type ScaleChangeReauth } from './domain/scale-change-reauth.js';
+import { UnwiredScaleChangeReauth } from './adapters/jwks-scale-change-reauth.js';
 import { SALE_CONFIG_METRICS, SaleConfigMetrics } from './application/sale-config-metrics.js';
 import { OpsSaleReviews, RequestSaleReview } from './application/request-sale-review.js';
 import { PartnerSaleReviewController } from './inbound/partner-sale-review.controller.js';
@@ -295,6 +297,8 @@ export class CatalogModule implements NestModule {
           saleSuspensions?: SaleSuspensionPendingLookup;
           /** 판매자 정보 결정의 ops 감사 받기(F-07-9-audit). 없으면 늘 일시 실패(행은 미전송으로 남는다) */
           sellerChangeAuditSink?: SellerChangeAuditSink;
+          /** 규모 올리기 간격 예외의 commander 재인증 확인기(ADR-0078 결정 1). 없으면 간격 예외는 늘 403이다 */
+          scaleChangeReauth?: ScaleChangeReauth;
         }
       | {
           storage: 'memory';
@@ -313,6 +317,8 @@ export class CatalogModule implements NestModule {
           home?: HomeMemoryWiring;
           /** 시험이 넘기는 ops 감사 받기 대역(F-07-9-audit). 없으면 늘 일시 실패 */
           sellerChangeAuditSink?: SellerChangeAuditSink;
+          /** 규모 올리기 간격 예외의 commander 재인증 확인기(ADR-0078 결정 1). 없으면 간격 예외는 늘 403이다 */
+          scaleChangeReauth?: ScaleChangeReauth;
         },
   ): DynamicModule {
     const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
@@ -340,6 +346,7 @@ export class CatalogModule implements NestModule {
           { provide: OPS_SALE_STORE, useFactory: (db: Database, sync: DrizzleSearchReadModel) => new DrizzleSaleStore(db, sync), inject: [OPS_DATABASE, SEARCH_READ_MODEL_SYNC] },
           { provide: PROMOTER_STORE, useFactory: (db: Database, clock: Clock) => new DrizzlePromoterStore(db, clock), inject: [OPS_DATABASE, CLOCK] },
           { provide: OPS_APPROVAL_CLIENT, useValue: o.opsApprovals ?? new UnavailableOpsApprovals() },
+          { provide: SCALE_CHANGE_REAUTH, useValue: o.scaleChangeReauth ?? new UnwiredScaleChangeReauth() },
           { provide: SELLER_CHANGE_AUDIT_SINK, useValue: o.sellerChangeAuditSink ?? new UnconfiguredSellerChangeAuditSink() },
           ...(o.saleConfigStore ? [{ provide: SALE_CONFIG_STORE, useValue: o.saleConfigStore }] : [{ provide: SALE_CONFIG_STORE, useClass: DrizzleSaleConfigStore }]),
           { provide: SALE_CONFIG_READER, useClass: DrizzleSaleConfigReader },
@@ -403,6 +410,7 @@ export class CatalogModule implements NestModule {
         { provide: OPS_SALE_STORE, useExisting: SALE_STORE },
         { provide: PROMOTER_STORE, useFactory: () => new MemoryPromoterStore(repo) },
         { provide: OPS_APPROVAL_CLIENT, useValue: o.opsApprovals ?? new MemoryOpsApprovals() },
+        { provide: SCALE_CHANGE_REAUTH, useValue: o.scaleChangeReauth ?? new UnwiredScaleChangeReauth() },
         { provide: SELLER_CHANGE_AUDIT_SINK, useValue: o.sellerChangeAuditSink ?? new UnconfiguredSellerChangeAuditSink() },
         { provide: SALE_CONFIG_STORE, useValue: o.saleConfigs ?? new MemorySaleConfigStore() },
         { provide: EVENT_PG_ASSIGNMENT_STORE, useValue: o.eventPgAssignments ?? new MemoryEventPgAssignmentStore(repo) },

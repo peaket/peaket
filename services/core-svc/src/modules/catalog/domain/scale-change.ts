@@ -13,7 +13,7 @@ export type ScaleChangeProblem = { type: string; status: number; title: string; 
  * 규모 올리기 가능 여부(ADR-0078, POL-030). 위에서부터 먼저 걸리는 까닭 하나를 돌려준다.
  * ① 판매 승인 상태 ② 오픈 30분 전이 지났는지 ③ 지금보다 큰 규모인지
  * ④ 간격 예외는 commander만 ⑤ LARGE로 올릴 때 다른 LARGE 공연과 30분 안이면 409(예외면 통과).
- * 예외(intervalException)는 요청 본문의 값이고, 여기서는 역할만 본다(재인증은 이 함수가 보지 않는다).
+ * 예외(intervalException)는 요청 본문의 값이고, 여기서는 역할만 본다(재인증은 ChangeEventScale이 잠금 전에 본다).
  */
 export function checkScaleChange(input: {
   saleReview: string;

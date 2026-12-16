@@ -25,6 +25,9 @@ export { DrizzleEventPgAssignmentStore } from './adapters/db/drizzle-event-pg-as
 export { MemoryEventPgAssignmentStore } from './adapters/memory-event-pg-assignment-store.js';
 export type { AssignEventPgInput, AssignEventPgResult } from './application/assign-event-pg.js';
 export { ApplyContractApproval, Promoters } from './application/promoters.js';
+// 규모 올리기 간격 예외의 재인증 확인기(app.module이 identity 관리 키로 조립한다)
+export { JwksScaleChangeReauth } from './adapters/jwks-scale-change-reauth.js';
+export type { ScaleChangeReauth } from './domain/scale-change-reauth.js';
 export { OPS_APPROVAL_CLIENT, PROMOTER_STORE, type OpsApprovalClient, type PromoterStore, SELLER_CHANGE_AUDIT_SINK, SellerChangeAuditRefused, type SellerChangeAuditSink } from './domain/promoter-ports.js';
 // 판매자 정보 결정의 ops 감사 체인 편입(F-07-9-audit): API는 Nest 공급자로, relay는 재전송 고리로 쓴다
 export { SellerChangeAudits } from './application/seller-change-audits.js';
