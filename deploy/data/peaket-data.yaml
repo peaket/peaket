@@ -33,6 +33,11 @@ redis:
       cluster: queue
       keys: ['~q:*']
       commands: ['-@all', '+@read', '+@connection']
+    # 진단 증거 수집기(INF-020 ⑪, F-01-1): 키 패턴 없이 INFO·SLOWLOG GET·CLIENT LIST 셋만 허용한다(docs/infra.md 563행)
+    - name: evidence
+      cluster: all
+      keys: []
+      commands: ['-@all', '+info', '+slowlog|get', '+client|list']
   clusters:
     - name: queue
       nodeType: cache.r7g.xlarge
@@ -309,6 +314,12 @@ roles:
     roles: ['<service>_outbox_relay']
     statementTimeoutMs: 5000
     idleInTransactionSessionTimeoutMs: 30000
+  # 진단 증거 수집기(INF-020 ⑪, F-01-1): pg_monitor만 받은 읽기 전용 사용자. 비밀번호·LOGIN 생성은 F-09-2·Secrets Manager 몫이다
+  evidence:
+    role: evidence_ro
+    memberOf: [pg_monitor]
+    statementTimeoutMs: 5000
+    idleInTransactionSessionTimeoutMs: 10000
 
 mskIam:
   failClosed: true

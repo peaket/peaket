@@ -27,7 +27,8 @@ node tools/ci/data-platform.mjs render  # 화면에만 출력
 - **F-09-1(Terraform·스테이징 스택)**: 이 원천·생성 파일을 읽어 실제 Aurora·ElastiCache·MSK·Schema Registry를 프로비저닝한다. 이 기능은 AWS provider·스택을 만들지 않는다.
 - **F-09-4(TLS·KMS·MSK 역할·비밀 교체)**: `msk-iam.yaml`의 역할 짝과 `pgbouncer.ini`의 TLS 설정을 실제 IAM·Secrets Manager·교체 함수로 옮긴다. 교체 함수 3종·KMS 키 정책·실제 MSK 재인증은 F-09-4 몫이다.
 - **INF-020-kafka-2026-12-16**: 거래·제어 MSK 클러스터의 제어 토픽 둘(`control.settings` 압축, `control.sessions-terminated` 삭제)을 `topicOverrides`에 두고 생성 `topics.yaml`에 담는다. 제어 토픽을 읽는 여섯 워크로드(`identity-svc`·`payment-svc`·`ticket-svc`·`trust-svc`·`realtime-gw`·`admission-ctrl`)의 MSK 전용 역할·Pod Identity 역할 짝·토픽·파드별 소비자 그룹(`<서비스>-<pod>.<토픽>`)을 `mskIam.workloads`와 생성 `msk-iam.yaml`에 선언한다. `infra/modules/msk-iam/iam-plan.json`·`main.tf`·`outputs.tf`도 같은 이름·토픽·그룹을 따라간다.
-- **F-09-2(마이그레이션·역할)**: `role-defaults.sql`은 F-09-2가 서비스 역할을 만들고 GRANT한 **뒤에** 적용한다. 역할 생성·GRANT는 이 파일에 없다.
+- **F-09-2(마이그레이션·역할)**: `role-defaults.sql`은 F-09-2가 서비스 역할을 만들고 GRANT한 **뒤에** 적용한다. 역할 생성·GRANT는 이 파일에 없다. 단, INF-020 ⑪이 더한 증거 수집기 사용자 `evidence_ro`는 F-09-2가 LOGIN 사용자를 만든 뒤 `role-defaults.sql`의 `GRANT pg_monitor TO evidence_ro;`와 기본값 두 줄을 적용한다.
+- **INF-020 ⑪(진단 증거 수집기 사용자)**: Redis `evidence` 사용자는 `cluster: all`로 세 클러스터(queue·seat·session-cache) 모두에 같은 이름으로 두며, 키 패턴 없이 `-@all +info +slowlog|get +client|list`만 허용한다. PostgreSQL `evidence_ro`는 `pg_monitor` 역할만 받고 `statement_timeout` 5초·`idle_in_transaction_session_timeout` 10초 [가정]를 쓴다. 비밀번호는 생성 파일에 넣지 않는다.
 - **F-09-10(오토스케일)**: `aurora.pools.*.clientBudget.source`는 `F-09-10`이다. 이 기능은 DB 연결 예산 식(PgBouncer 복제 3 × `default_pool_size` + 예비)과 80% 상한만 검사하고, 파드 최대 복제 수(`maxPods`)를 고정하지 않는다.
 
 ## 값의 성격과 한계

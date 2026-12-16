@@ -48,3 +48,11 @@ runbook_operator_ids                = []
 runbook_operator_role_names         = {}
 runbook_key_admin_role_names        = []
 runbook_cloudtrail_s3_bucket_name   = ""
+
+# F-01-1·INF-020 ⑩ 진단 증거 버킷·전용 KMS 키·증거 수집기 서비스 역할(T3). KMS 키 월 비용과 T4 apply 때문에 기본 false다.
+# 진단 증거 버킷은 14일·30일 태그 수명 주기를 쓰므로 Object Lock을 켜지 않는다(조사 증거·감사 버킷과 다르다).
+# 긴급 접근 역할 ARN은 terraform.tfvars에만 적는다. EKS 클러스터가 생기면 enable_evidence_pod_identity를 켠다.
+# 켜기·되돌리기: infra/modules/evidence-bucket/README.md.
+enable_evidence_bucket             = false
+enable_evidence_pod_identity       = false
+evidence_emergency_access_role_arns = []

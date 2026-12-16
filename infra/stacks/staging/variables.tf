@@ -212,3 +212,21 @@ variable "runbook_cloudtrail_s3_bucket_name" {
   type        = string
   default     = ""
 }
+
+variable "enable_evidence_bucket" {
+  description = "F-01-1·INF-020 진단 증거 버킷·전용 KMS 키·증거 수집기 서비스 역할을 만들지. KMS 키 월 비용·T4 apply 때문에 기본 false다"
+  type        = bool
+  default     = false
+}
+
+variable "enable_evidence_pod_identity" {
+  description = "증거 수집기 역할을 EKS Pod Identity로 platform/evidence-collector 서비스 계정에 붙일지. EKS 클러스터가 생긴 T4에서 켠다"
+  type        = bool
+  default     = false
+}
+
+variable "evidence_emergency_access_role_arns" {
+  description = "진단 증거를 복호화할 긴급 접근 IAM 역할 ARN 목록. 비면 복호화 문을 만들지 않는다. 실제 ARN은 terraform.tfvars에만 적는다"
+  type        = list(string)
+  default     = []
+}

@@ -1,0 +1,72 @@
+# evidence-collector 배포 단위 기본 값(F-01-1, OPS-030, INF-020 ⑪, docs/devops.md §5.2·462행). 환경 값은 deploy/envs/<환경>/evidence-collector.yaml에 둔다.
+# Alertmanager 웹훅(POST /internal/v1/alerts)을 받아 PostgreSQL·Redis 순간 상태를 진단 증거 버킷에 올리는 수집기다(ADR-0070 결정 1).
+# 네임스페이스는 platform이다(docs/devops.md 462행). 복제 1개, 자기 DB 없음, 앱 포트 8080, 관리 포트 9464(/metrics·/ready·/livez).
+# 시작 명령은 services/evidence-collector/package.json의 start와 같고 Dockerfile CMD와 같다.
+#
+# 비밀은 env에 두지 않고 ExternalSecret(evidence-collector-secrets)으로만 받는다:
+#   PEAKET_EVIDENCE_WEBHOOK_TOKEN(Alertmanager 수신 설정의 evidence-collector-token과 같은 Secret Manager 경로),
+#   PEAKET_EVIDENCE_POSTGRES_URL(pg_monitor 역할만 받은 evidence_ro 사용자 주소), PEAKET_EVIDENCE_REDIS_URL(INFO·SLOWLOG GET·CLIENT LIST만 허용한 evidence 사용자 주소).
+# Pod Identity 역할은 Terraform infra/modules/evidence-bucket이 만드는 <name_prefix>-evidence-collector이고, 연결은 platform/evidence-collector 서비스 계정에 붙인다.
+# 계정 ID·역할 ARN·이미지 다이제스트는 승격/환경 값 몫이라 이 파일에 적지 않는다.
+#
+# 진단 증거 버킷은 차트 diagnose.bucket으로 PEAKET_DIAG_BUCKET에 들어간다(운영 필수, local·ci만 diagnose.s3Endpoint를 따로 받는다).
+# T4 환경 값(deploy/envs/<환경>/evidence-collector.yaml)이 채울 것: PEAKET_ENV, diagnose.bucket(증거 버킷 이름), 이미지 다이제스트,
+# externalSecret.environment(환경 이름, remoteRef 경로의 peaket/<환경>/...를 만든다), 필요하면 PEAKET_EVIDENCE_TARGETS의 실제 dependency 이름·대상 목록,
+# NetworkPolicy의 실제 S3 게이트웨이 엔드포인트·Aurora·ElastiCache 대역. 이 파일만으로는 환경 값이 없어 어디에도 배포되지 않는다.
+# 나가는 연결은 S3 게이트웨이 엔드포인트(443)·PostgreSQL(5432)·Redis(6379)·EKS Pod Identity 에이전트(169.254.170.23/32, 80)·클러스터 DNS만 연다(delivery 14.2.3).
+# 들어오는 연결은 observability 네임스페이스에서 Alertmanager(앱 8080)·Prometheus(관리 9464)만 받는다.
+name: evidence-collector
+
+secretEnvFrom: evidence-collector-secrets
+
+managementPort: 9464
+
+# 관리 포트 /ready·/livez를 서비스 뼈대가 낸다(services/evidence-collector/src/collector-app.ts의 createService)
+probes:
+  enabled: true
+
+service:
+  enabled: true
+  replicas: 1
+  port: 8080
+  command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
+  env:
+    # 수집 대상 JSON 배열. 접속 주소는 urlEnv가 가리키는 Secret 키로만 받는다.
+    # 이름은 경보의 dependency 라벨 값과 같아야 한다. 실제 dependency 이름·대상 목록은 환경 값이 덮는다 [가정].
+    PEAKET_EVIDENCE_TARGETS: '[{"name":"postgres","kind":"postgres","urlEnv":"PEAKET_EVIDENCE_POSTGRES_URL"},{"name":"redis","kind":"redis","urlEnv":"PEAKET_EVIDENCE_REDIS_URL"}]'
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+  networkPolicy:
+    enabled: true
+    # Alertmanager(observability)가 POST /internal/v1/alerts로 앱 포트 8080에 닿는다
+    appFromNamespaces: [observability]
+    # Prometheus(observability)가 관리 포트 9464의 /metrics·/ready·/livez를 긁는다
+    managementFromNamespaces: [observability]
+    egress:
+      # 공인 HTTPS는 열지 않는다(delivery 14.2.3: 증거는 저장소로만 보낸다)
+      publicHttps: false
+      internal:
+        # S3 게이트웨이 엔드포인트 자리 표시자 [가정, 10.20.0.0/16]. 환경 값이 실제 엔드포인트 대역으로 덮는다
+        - cidrs: [10.20.0.0/16]
+          ports: [443]
+        # PostgreSQL(Aurora) 자리 표시자 [가정, 10.20.0.0/16]. 증거 수집기는 pg_monitor 사용자로 읽는다
+        - cidrs: [10.20.0.0/16]
+          ports: [5432]
+        # Redis(ElastiCache) 자리 표시자 [가정, 10.20.0.0/16]. INFO·SLOWLOG GET·CLIENT LIST만 허용한 사용자로 읽는다
+        - cidrs: [10.20.0.0/16]
+          ports: [6379]
+        # EKS Pod Identity 에이전트(169.254.170.23:80). 메타데이터 주소 169.254.169.254는 열지 않는다
+        - allowLinkLocalCidrs: [169.254.170.23/32]
+          ports: [80]
+
+# 비밀은 env에 두지 않고 ExternalSecret이 Secrets Manager peaket/<환경>/...에서 가져온다(차트가 환경을 붙인다).
+# remoteRef는 경로만 가리킨다. 값(토큰·접속 주소)은 저장소에 두지 않는다.
+externalSecret:
+  enabled: true
+  secretStoreRef: { name: peaket-secrets, kind: ClusterSecretStore }
+  target: { name: evidence-collector-secrets }
+  data:
+    - { secretKey: PEAKET_EVIDENCE_WEBHOOK_TOKEN, remoteRef: { key: evidence/webhook-token } }
+    - { secretKey: PEAKET_EVIDENCE_POSTGRES_URL, remoteRef: { key: evidence/postgres-url } }
+    - { secretKey: PEAKET_EVIDENCE_REDIS_URL, remoteRef: { key: evidence/redis-url } }

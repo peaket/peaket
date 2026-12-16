@@ -7,7 +7,8 @@
 {{- $name := include "peaket.name" . }}
 {{- /* 작업자에는 앱 포트가 없어 앱 포트 규칙을 만들지 않는다(appFromPodLabels는 peaket.workerChecks가 막는다). 들어옴은 관측 네임스페이스 → 관리 포트뿐 */}}
 {{- $appFrom := ternary (dict) $np.appFromPodLabels $worker }}
-# 서비스 파드에 닿을 수 있는 곳(docs/infra.md §3 'v0 배포' '앱 포트 막기'). 앱 포트는 정한 라벨의 파드만, 관리 포트는 정한 네임스페이스만.
+{{- $appNamespaces := ternary (list) ($np.appFromNamespaces | default list) $worker }}
+# 서비스 파드에 닿을 수 있는 곳(docs/infra.md §3 'v0 배포' '앱 포트 막기'). 앱 포트는 정한 라벨의 파드와 정한 다른 네임스페이스만, 관리 포트는 정한 네임스페이스만.
 # 정하지 않은 들어오는 연결은 모두 막는다. 운영 정책은 wbs 0.4.4에서 정한다
 # 나가는 쪽은 service.networkPolicy.egress에 값이 있을 때만 막는다(docs/infra.md §9, BUILD_ORDER PRF-192)
 apiVersion: networking.k8s.io/v1
@@ -23,7 +24,7 @@ spec:
       app.kubernetes.io/name: {{ $name }}
       app.kubernetes.io/component: service
   policyTypes: [Ingress{{ if $hasEgress }}, Egress{{ end }}]
-  {{- if not (or $appFrom $np.managementFromNamespaces) }}
+  {{- if not (or $appFrom $appNamespaces $np.managementFromNamespaces) }}
   ingress: []
   {{- else }}
   ingress:
@@ -31,6 +32,16 @@ spec:
     - from:
         - podSelector:
             matchLabels: {{- toYaml $appFrom | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: {{ int .Values.service.port }} }
+    {{- end }}
+    {{- if $appNamespaces }}
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: {{- toYaml $appNamespaces | nindent 18 }}
       ports:
         - { protocol: TCP, port: {{ int .Values.service.port }} }
     {{- end }}

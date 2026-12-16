@@ -8,6 +8,8 @@
 | --- | --- | --- |
 | `alertmanager.yaml` | 받는 곳 여섯·경로·묶음 값·문구 틀 자리 | `tools/ci/alertmanager-config.test.mjs`(V-T53 ③), `packages/platform/test-int/alertmanager-routes.int.test.ts`(V-T53 ①⑤) |
 | `templates/peaket.tmpl` | Slack 제목·본문(정한 라벨·주석만 싣는다) | `tools/ci/alertmanager-config.test.mjs`(V-T53 ⑤), 통합 시험 |
+| `values.yaml`·`application.yaml` | 운영 무대 Helm 값과 Argo CD Application(차트 2.5.3) | `tools/ci/f01-10-t3.test.mjs` |
+| `receivers-externalsecret.yaml` | 받는 곳 비밀 파일 아홉을 채우는 ExternalSecret(Secret `peaket-alertmanager-receivers`, ClusterSecretStore `peaket-secrets`, 경로만) | `tools/ci/inf020-evidence.test.mjs` |
 
 ## 받는 곳과 비밀
 
@@ -22,7 +24,9 @@
 | `evidence-collector` | `evidence-collector-url`·`evidence-collector-token` |
 | `ops-svc` | `ops-svc-webhook-url`·`ops-svc-webhook-token` |
 
-`alert-issue-relay-url`은 `services/alert-issue-relay`의 Alertmanager 웹훅 받는 경로를 가리키고, 토큰은 그 서비스의 `PEAKET_ALERT_RELAY_TOKEN`과 같다. `ops-svc-webhook-url`은 ops-svc 경보 웹훅 포트(8081)의 `/internal/v1/alertmanager/webhook`을 가리키고, 토큰은 ops-svc의 `PEAKET_ALERT_WEBHOOK_TOKEN`과 같다(ADR-0447 결정 1·3). IRM·Slack·Healthchecks 계정과 GitHub 앱은 소유자 몫이다.
+`alert-issue-relay-url`은 `services/alert-issue-relay`의 Alertmanager 웹훅 받는 경로를 가리키고, 토큰은 그 서비스의 `PEAKET_ALERT_RELAY_TOKEN`과 같다. `ops-svc-webhook-url`은 ops-svc 경보 웹훅 포트(8081)의 `/internal/v1/alertmanager/webhook`을 가리키고, 토큰은 ops-svc의 `PEAKET_ALERT_WEBHOOK_TOKEN`과 같다(ADR-0447 결정 1·3). `evidence-collector-url`은 증거 수집기의 `POST /internal/v1/alerts`를 가리키고, `evidence-collector-token`은 증거 수집기의 `PEAKET_EVIDENCE_WEBHOOK_TOKEN`과 같은 Secrets Manager 경로 `peaket/<환경>/evidence/webhook-token`을 읽는다. IRM·Slack·Healthchecks 계정과 GitHub 앱은 소유자 몫이다.
+
+`receivers-externalsecret.yaml`은 이 Secret을 채우는 ExternalSecret이다. `data`는 위 아홉 파일과 1:1이고 `remoteRef.key` 경로만 둔다(값 없음): 나머지 여덟은 `peaket/<환경>/alertmanager/<파일>`, `evidence-collector-token`은 `peaket/<환경>/evidence/webhook-token`이다. `<환경>` 자리는 적용할 때 환경 이름(staging·prod·demo 등)으로 채운다. Alertmanager의 Application(`application.yaml`)은 Helm 차트 하나와 값 저장소만 읽으므로 이 손 매니페스트를 스스로 싣지 않는다. T4에서는 환경 이름을 채운 사본을 `kubectl apply -f`로 적용하거나 환경 오버레이(`deploy/envs/<환경>/`)에 넣는다. 값(실제 주소·토큰)은 저장소에 두지 않는다.
 
 ## 묶기·억제·승인 대기
 

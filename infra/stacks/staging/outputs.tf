@@ -127,3 +127,18 @@ output "runbook_operator_key_aliases" {
   description = "비상 런북 운영자 키 ID → KMS 별칭(var.enable_runbook_breakglass=false면 null)"
   value       = try(module.runbook_breakglass[0].operator_key_aliases, null)
 }
+
+output "evidence_bucket_name" {
+  description = "진단 증거 S3 버킷 이름(var.enable_evidence_bucket=false면 null). 환경 값 diagnose.bucket에 옮긴다"
+  value       = try(module.evidence_bucket[0].bucket_name, null)
+}
+
+output "evidence_kms_key_arn" {
+  description = "진단 증거 버킷의 전용 KMS 키 ARN(var.enable_evidence_bucket=false면 null)"
+  value       = try(module.evidence_bucket[0].kms_key_arn, null)
+}
+
+output "evidence_writer_role_arn" {
+  description = "증거 수집기 서비스 역할 ARN(var.enable_evidence_bucket=false면 null)"
+  value       = try(module.evidence_bucket[0].writer_role_arn, null)
+}

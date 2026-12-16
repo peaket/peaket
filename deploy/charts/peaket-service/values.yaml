@@ -143,6 +143,9 @@ service:
     enabled: false
     # 앱 포트에 닿을 수 있는 같은 네임스페이스 파드의 라벨(예: { app.kubernetes.io/name: v0-gateway }). 비면 아무도 닿지 못한다
     appFromPodLabels: {}
+    # 앱 포트에 닿을 수 있는 다른 네임스페이스 이름(예: [observability] — Alertmanager가 증거 수집기 웹훅 포트로 부른다, INF-020 ⑪)
+    # 작업자 모드(worker.enabled)에는 앱 포트가 없어 쓰지 않는다
+    appFromNamespaces: []
     # 관리 포트에 닿을 수 있는 네임스페이스 이름(로컬 관측 최소의 Prometheus)
     managementFromNamespaces: [observability]
     # 나가는 연결 허용 목록(docs/infra.md §9, BUILD_ORDER PRF-192). 둘 다 비면 Egress를 넣지 않아 나가는 쪽을 막지 않는다.

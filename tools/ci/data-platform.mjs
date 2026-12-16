@@ -38,6 +38,8 @@ const ACL_USERS = {
     commands: ['+sadd', '+srem', '+del', '+unlink', '+rename', '+expire', '+pexpire'],
   },
   'ops-reader': { cluster: 'queue', keys: ['~q:*'], commands: ['-@all', '+@read', '+@connection'] },
+  // 진단 증거 수집기(INF-020 ⑪, F-01-1): 세 명령(INFO·SLOWLOG GET·CLIENT LIST)만, 키 패턴 없음, 세 클러스터 모두
+  evidence: { cluster: 'all', keys: [], commands: ['-@all', '+info', '+slowlog|get', '+client|list'] },
 };
 const ALLOWED_ACTIONS = new Set([
   'kafka-cluster:Connect',
@@ -122,7 +124,7 @@ function validateRedis(spec, errors) {
     add(errors, JSON.stringify(user.keys) === JSON.stringify(expected.keys), `redis ACL ${name}의 키 패턴이 틀리다`);
     add(errors, JSON.stringify(user.commands) === JSON.stringify(expected.commands), `redis ACL ${name}의 명령 목록이 틀리다`);
   }
-  add(errors, acl.size === Object.keys(ACL_USERS).length, 'redis ACL 사용자는 web·core-eligibility·ops-reader 셋뿐이어야 한다');
+  add(errors, acl.size === Object.keys(ACL_USERS).length, 'redis ACL 사용자는 web·core-eligibility·ops-reader·evidence 넷뿐이어야 한다');
 
   add(errors, JSON.stringify((redis?.clusters ?? []).map((c) => c.name)) === JSON.stringify(['queue', 'seat', 'session-cache']), 'redis 클러스터는 queue·seat·session-cache 셋이어야 한다');
   for (const cluster of redis?.clusters ?? []) {
@@ -293,6 +295,12 @@ function validateRoles(spec, errors) {
   add(errors, roles.maintenance?.workMem === '64MB', '정비 work_mem은 64MB여야 한다');
   add(errors, roles.outboxRelay?.statementTimeoutMs === 5000, '릴레이 statement_timeout은 5초여야 한다');
   add(errors, roles.outboxRelay?.idleInTransactionSessionTimeoutMs === 30000, '릴레이 idle timeout은 30초여야 한다');
+  // 진단 증거 수집기(INF-020 ⑪, F-01-1): pg_monitor만 받은 evidence_ro 사용자. 시간 초과 둘은 [가정]
+  const evidence = roles.evidence ?? {};
+  add(errors, evidence.role === 'evidence_ro', '증거 수집기 PostgreSQL 역할은 evidence_ro여야 한다');
+  add(errors, JSON.stringify(evidence.memberOf) === JSON.stringify(['pg_monitor']), '증거 수집기 PostgreSQL 사용자 evidence_ro는 pg_monitor 역할만 받아야 한다');
+  add(errors, evidence.statementTimeoutMs === 5000, '증거 수집기 PostgreSQL statement_timeout은 5초여야 한다');
+  add(errors, evidence.idleInTransactionSessionTimeoutMs === 10000, '증거 수집기 PostgreSQL idle timeout은 10초여야 한다');
 }
 
 function validateMskIam(spec, errors) {
@@ -490,6 +498,13 @@ export function renderRoleDefaultsSql(spec) {
     lines.push(`ALTER ROLE ${service}_outbox_relay SET statement_timeout = '${seconds(spec.roles.outboxRelay.statementTimeoutMs)}';`);
     lines.push(`ALTER ROLE ${service}_outbox_relay SET idle_in_transaction_session_timeout = '${seconds(spec.roles.outboxRelay.idleInTransactionSessionTimeoutMs)}';`);
   }
+  const evidence = spec.roles.evidence;
+  if (!evidence) throw new Error('역할 기본값에 evidence가 없다');
+  lines.push('');
+  lines.push('-- 증거 수집기(진단 증거 순간 상태 조회, INF-020 ⑪): F-09-2가 LOGIN 사용자를 만든 뒤 pg_monitor만 준다');
+  lines.push(`GRANT ${evidence.memberOf.join(', ')} TO ${evidence.role};`);
+  lines.push(`ALTER ROLE ${evidence.role} SET statement_timeout = '${seconds(evidence.statementTimeoutMs)}';`);
+  lines.push(`ALTER ROLE ${evidence.role} SET idle_in_transaction_session_timeout = '${seconds(evidence.idleInTransactionSessionTimeoutMs)}';`);
   lines.push('');
   return lines.join('\n');
 }

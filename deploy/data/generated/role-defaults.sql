@@ -67,3 +67,8 @@ ALTER ROLE ticket_maintenance SET idle_in_transaction_session_timeout = '60s';
 ALTER ROLE ticket_maintenance SET work_mem = '64MB';
 ALTER ROLE ticket_outbox_relay SET statement_timeout = '5s';
 ALTER ROLE ticket_outbox_relay SET idle_in_transaction_session_timeout = '30s';
+
+-- 증거 수집기(진단 증거 순간 상태 조회, INF-020 ⑪): F-09-2가 LOGIN 사용자를 만든 뒤 pg_monitor만 준다
+GRANT pg_monitor TO evidence_ro;
+ALTER ROLE evidence_ro SET statement_timeout = '5s';
+ALTER ROLE evidence_ro SET idle_in_transaction_session_timeout = '10s';

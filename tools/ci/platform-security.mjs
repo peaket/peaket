@@ -438,7 +438,7 @@ export function checkIacCheck(root = ROOT) {
     fail('.github/workflows/iac-check.yml', 'iac-check', '워크플로를 읽지 못했다');
     return 1;
   }
-  for (const module of ['infra/modules/kms', 'infra/modules/msk-iam', 'infra/modules/cloudfront-waf', 'infra/modules/db-secrets']) {
+  for (const module of ['infra/modules/kms', 'infra/modules/msk-iam', 'infra/modules/cloudfront-waf', 'infra/modules/db-secrets', 'infra/modules/evidence-bucket']) {
     if (!workflow.includes(module)) fail('.github/workflows/iac-check.yml', 'iac-check', `${module}를 검증하지 않는다`);
   }
   if (!/terraform\s+validate/.test(workflow)) fail('.github/workflows/iac-check.yml', 'iac-check', 'terraform validate가 없다');

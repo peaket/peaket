@@ -33,3 +33,11 @@ aclUsers:
       - -@all
       - +@read
       - +@connection
+  - name: evidence
+    cluster: all
+    keys: []
+    commands:
+      - -@all
+      - +info
+      - +slowlog|get
+      - +client|list

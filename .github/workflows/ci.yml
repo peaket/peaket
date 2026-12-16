@@ -140,6 +140,9 @@ jobs:
             image: pg-simulator
           - dockerfile: services/ops-svc/Dockerfile
             image: ops-svc
+          # 증거 수집기 작업 이미지(INF-020 ⑪, F-01-1). 알림 웹훅을 받아 진단 증거를 저장소에 올린다
+          - dockerfile: services/evidence-collector/Dockerfile
+            image: evidence-collector
           # 조사 계산기 CLI 단독 이미지(F-04-19, ADR-0403 결정 1). 같은 CLI는 ops-svc 이미지의 /opt/inv-forensics에도 굽는다
           - dockerfile: services/inv-forensics/Dockerfile
             image: inv-forensics
