@@ -23,7 +23,7 @@ function application(rel, { chart, version, values, repoURL = OLD_REPO }) {
   assert.equal(app.apiVersion, 'argoproj.io/v1alpha1', `${rel}: apiVersion`);
   assert.equal(app.kind, 'Application', `${rel}: kind`);
   assert.equal(app.metadata?.namespace, 'argocd', `${rel}: namespace`);
-  assert.equal(app.spec?.project, 'peaket-platform', `${rel}: project`);
+  assert.equal(app.spec?.project, 'peaket-observability', `${rel}: project`);
   assert.equal(app.spec?.destination?.server, 'https://kubernetes.default.svc', `${rel}: destination`);
   assert.equal(app.spec?.destination?.namespace, 'observability', `${rel}: observability namespace`);
   assert.deepEqual(app.spec?.syncPolicy?.automated, { prune: true, selfHeal: true }, `${rel}: 자동 동기화`);

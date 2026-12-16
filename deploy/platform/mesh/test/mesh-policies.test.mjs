@@ -55,6 +55,12 @@ const NAMESPACE_OF = {
   web: 'web',
   partner: 'web',
   prometheus: 'observability',
+  // 관측 저장소 두 곳의 수신 정책(F-01-4·F-01-9: Loki 3100, Pyroscope 4040). 부르는 쪽은 수집기 둘·Grafana·Prometheus·Node 서비스다
+  loki: 'observability',
+  pyroscope: 'observability',
+  grafana: 'observability',
+  'otel-gateway': 'otel',
+  'otel-cluster': 'otel',
   // Alertmanager: ops-svc 경보 웹훅 포트를 부르는 쪽(ADR-0447 결정 2, F-01-11-s5)
   alertmanager: 'observability',
   // 브라우저 텔레메트리 수집기(ADR-0439 결정 1·3): gw-fan-telemetry 라우트의 백엔드 네임스페이스(CIFIX-mq-2026-12-07 3절 B·M)
@@ -65,7 +71,15 @@ const NAMESPACE_OF = {
  * realtime-gw는 ADR-0285 결정 4('표 밖 워크로드는 그 배포가 생기는 단계에서 원천에 더한다')대로 gw-fan 좌석 델타 라우트가 생긴 F-09-9에 더했다(ADR-0429, 시험 이의 TO-01).
  * telemetry-ingest는 같은 결정 4대로 gw-fan 텔레메트리 입구 라우트(gw-fan-telemetry)가 생긴 F-01-12에 더한다: REST 8080은 gw-fan만, 지표 9464는 Prometheus만 받고
  * 업무 gRPC·제어 포트는 없다(ADR-0439 결정 1 'DB·Kafka 없음'·결정 3, CIFIX-mq-2026-12-07 3절 M) */
-const WORKLOADS = ['admission-ctrl', 'core-svc', 'identity-svc', 'image-worker', 'ops-svc', 'partner', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'seatmap-worker', 'telemetry-ingest', 'ticket-svc', 'trust-svc', 'web'];
+const WORKLOADS = ['admission-ctrl', 'core-svc', 'identity-svc', 'image-worker', 'loki', 'ops-svc', 'partner', 'payment-svc', 'purchase-svc', 'pyroscope', 'queue-svc', 'realtime-gw', 'seatmap-worker', 'telemetry-ingest', 'ticket-svc', 'trust-svc', 'web'];
+/** 로그·프로파일 수신 저장소(메시 포트 종류 ingest). Loki는 게이트웨이·클러스터 수집기·Grafana·Prometheus, Pyroscope는 Grafana·Prometheus·Node 서비스가 보낸다 */
+const INGEST_RECEIVERS = ['loki', 'pyroscope'];
+const INGEST_PORT = (w) => ({ loki: 3100, pyroscope: 4040 })[w];
+const PYROSCOPE_SERVICES = ['admission-ctrl', 'core-svc', 'identity-svc', 'image-worker', 'ops-svc', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'seatmap-worker', 'ticket-svc', 'trust-svc'];
+const INGEST_CALLERS = {
+  loki: ['otel-gateway', 'otel-cluster', 'grafana', 'prometheus'],
+  pyroscope: ['prometheus', 'grafana', ...PYROSCOPE_SERVICES],
+};
 /** 업무 gRPC를 받는 아홉(docs/architecture.md:743) */
 const GRPC_RECEIVERS = ['core-svc', 'identity-svc', 'image-worker', 'payment-svc', 'purchase-svc', 'queue-svc', 'seatmap-worker', 'ticket-svc', 'trust-svc'];
 /** 제어 gRPC를 받는 넷(docs/architecture.md:745) */
@@ -75,7 +89,7 @@ const CONTROL_RECEIVERS = ['admission-ctrl', 'payment-svc', 'purchase-svc', 'que
  * telemetry-ingest는 gw-fan 텔레메트리 입구 라우트 gw-fan-telemetry의 백엔드다(REST 포트 8080, ADR-0439 결정 3) */
 const REST_RECEIVERS = ['core-svc', 'identity-svc', 'ops-svc', 'partner', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'telemetry-ingest', 'ticket-svc', 'trust-svc', 'web'];
 /** 지표 포트(docs/architecture.md:746 '모든 서비스와 작업자'). 화면 앱 서버(web·partner)는 관리 포트를 열지 않아 없어도 된다(계획 '구현 메모' 5). 있으면 Prometheus만 */
-const METRICS_RECEIVERS = WORKLOADS.filter((w) => w !== 'web' && w !== 'partner');
+const METRICS_RECEIVERS = WORKLOADS.filter((w) => !['web', 'partner', 'loki', 'pyroscope'].includes(w));
 const OPTIONAL_METRICS = ['web', 'partner'];
 /** ADR-0285 결정 6: REST 8080(화면 앱 서버는 라우트의 포트 web 3000·partner 3001), 지표 9464, 업무 gRPC 50051(ticket-svc 50052), 제어 50061 */
 const REST_PORT = (w) => ({ web: 3000, partner: 3001 })[w] ?? 8080;
@@ -257,7 +271,7 @@ const CONTROL_SERVICE = 'peaket.control.v1.ControlReceiver';
 /** proto 패키지 peaket.<x>.v1의 x → 받는 워크로드(ADR-0285 결정 1) */
 const PACKAGE_RECEIVER = { core: 'core-svc', identity: 'identity-svc', payment: 'payment-svc', purchase: 'purchase-svc', queue: 'queue-svc', ticket: 'ticket-svc', trust: 'trust-svc', image: 'image-worker', seatmap: 'seatmap-worker' };
 /** ADR-0285 결정 10: 앰비언트 등록 네임스페이스 */
-const AMBIENT_NAMESPACES = ['queue', 'purchase', 'ticket', 'trust', 'core', 'web', 'data', 'observability', 'ops-breakglass', GW_NS];
+const AMBIENT_NAMESPACES = ['queue', 'purchase', 'ticket', 'trust', 'core', 'web', 'data', 'observability', 'ops-breakglass', 'otel', GW_NS];
 /** docs/security/secrets-and-keys.md '서비스 메시 중간 CA', ADR-0285 결정 12 */
 const CACERTS_KEYS = ['ca-cert.pem', 'ca-key.pem', 'root-cert.pem', 'cert-chain.pem'];
 const GENERATED_BY_LABEL = 'peaket.io/generated-by';
@@ -271,8 +285,8 @@ const GW_NS_LABEL = 'gateway.envoyproxy.io/owning-gateway-namespace';
  * envoy-<게이트웨이 네임스페이스>-<게이트웨이 이름>-<"<네임스페이스>/<이름>"의 SHA-256 16진 앞 8자>
  */
 const gatewayServiceAccount = (gw, ns = GW_NS) => `envoy-${ns}-${gw}-${createHash('sha256').update(`${ns}/${gw}`).digest('hex').slice(0, 8)}`;
-/** 공용 차트의 서비스 파드 라벨(ADR-0285 결정 7) */
-const serviceLabels = (n) => ({ 'app.kubernetes.io/name': n, 'app.kubernetes.io/component': 'service' });
+/** 공용 차트의 서비스 파드 라벨(ADR-0285 결정 7). 관측 저장소 둘은 차트 레이블(app.kubernetes.io/name만)이다 */
+const serviceLabels = (n) => (['loki', 'pyroscope'].includes(n) ? { 'app.kubernetes.io/name': n } : { 'app.kubernetes.io/name': n, 'app.kubernetes.io/component': 'service' });
 const gatewayLabels = (g) => ({ [GW_NAME_LABEL]: g, [GW_NS_LABEL]: GW_NS });
 
 /** 부르는 쪽 신원(ADR-0285 결정 7): 운영 주체와 메시 없는 실행의 네임스페이스·파드 라벨 */
@@ -511,6 +525,7 @@ function expectedCallers() {
   }
   for (const w of CONTROL_RECEIVERS) out.get(w).set(CONTROL_PORT, new Set(CONTROL_CALLERS));
   for (const w of METRICS_RECEIVERS) out.get(w).set(METRICS_PORT, new Set(['prometheus']));
+  for (const w of INGEST_RECEIVERS) out.get(w).set(INGEST_PORT(w), new Set(INGEST_CALLERS[w]));
   for (const w of WEBHOOK_RECEIVERS) out.get(w).set(WEBHOOK_PORT, new Set(WEBHOOK_CALLERS));
   return out;
 }
@@ -636,7 +651,7 @@ const meshlessCallerNames = (objs, w, port) => Object.keys(CALLER_IDENTITY).filt
 /** 목록 밖 신원 가운데 받는 것(있으면 결함) */
 const meshlessOutsidersIn = (objs, w, port) => OUTSIDERS.filter((o) => meshlessAllows(objs, w, port, o)).map((o) => o.who);
 /** 워크로드의 정본 포트들(정본 밖 포트도 막혀야 하므로 함께 본다) */
-const ALL_PORTS = [8080, WEBHOOK_PORT, 3000, 3001, 50051, 50052, 50061, METRICS_PORT, 15008, 443, 80];
+const ALL_PORTS = [8080, WEBHOOK_PORT, 3000, 3001, 50051, 50052, 50061, METRICS_PORT, 15008, 443, 80, 3100, 4040];
 
 // ===================== MS-01 D-T36 ① =====================
 
@@ -1126,6 +1141,7 @@ test('MS-16 포트 번호: 규칙의 포트가 ADR-0285 결정 6과 같고(REST 
     if (GRPC_RECEIVERS.includes(w)) s.add(GRPC_PORT(w));
     if (CONTROL_RECEIVERS.includes(w)) s.add(CONTROL_PORT);
     if (METRICS_RECEIVERS.includes(w) || OPTIONAL_METRICS.includes(w)) s.add(METRICS_PORT);
+    if (INGEST_RECEIVERS.includes(w)) s.add(INGEST_PORT(w));
     if (WEBHOOK_RECEIVERS.includes(w)) s.add(WEBHOOK_PORT);
     return s;
   };

@@ -67,6 +67,7 @@ test('DP-01 AppProject가_가상팀아홉_peaket-<팀>이고_각destinations가_
       assert.deepEqual(kinds, [
         '/Namespace',
         'apiextensions.k8s.io/CustomResourceDefinition',
+        'policies.kyverno.io/ImageValidatingPolicy',
         'rbac.authorization.k8s.io/ClusterRole',
         'rbac.authorization.k8s.io/ClusterRoleBinding',
         'scheduling.k8s.io/PriorityClass',

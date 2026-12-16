@@ -134,7 +134,12 @@
 ## 실패 확인
 
 - **일시**: 2026-12-16 (세션 `inf020-obs-test-20261216`, 모델 `deepseek-v4.1-flash`). 구현 전 기준 트리 `ab91b6994`에 시험만 더한 결과다(Docker·kind·AWS·Helm 다운로드 없음).
-- **명령**: 나중에 시험 커밋 뒤 실제 결과로 채운다.
+- **명령**: `node --test tools/ci/inf020-observability.test.mjs tools/ci/f01-9-t3.test.mjs tools/ci/f01-10-t3.test.mjs deploy/projects/test/projects.test.mjs deploy/platform/mesh/test/mesh-policies.test.mjs` → 시험 56, 통과 36, 실패 20, 끝 코드 1.
+- **실패 까닭**:
+  - 새 `INF020-OBS ①`~`⑩` 10개 모두 실패: 기존 관측 Application 여섯이 `peaket-platform`, AppProject whitelist에 `ImageValidatingPolicy` 없음, `collector/k8s`·`collector/application.yaml`·`scrape-otel-collectors.yaml`·`pyroscope/`·`exporters/k8s`·공식 exporter 차트 값·`scrape-exporters`·`scrape-clickhouse`·`scrape-msk-open-monitoring`·`mimir/measurements.yaml`·`mimir/rules-sync`·`scrape-general.yaml`·긁기/규칙/경보 Application·`tempo/msk-iam.yaml` 없음, Pyroscope staging 버킷 변수 없음, CloudFront 배포 태그 없음, Grafana 대시보드 공급자·마운트가 프로비저닝 파일과 다름.
+  - 기존 `OPS-080 T3 Loki`·`Tempo`·`Grafana` 및 `OPS-100 T3 ①`·`②` 실패: Application project 기대를 `peaket-observability`로 바꿨는데 구현 전 파일은 `peaket-platform`이다.
+  - 기존 `DP-01` 실패: `peaket-platform` whitelist 기대에 `policies.kyverno.io/ImageValidatingPolicy`를 더했는데 구현 전 파일에는 없다.
+  - 기존 메시 `MS-01`·`MS-10`·`MS-15`·`OPS-140-S5-M1 ②` 실패: `port-allow.yaml`·생성 파일에 `loki`(3100)·`pyroscope`(4040) 정책과 `otel` 앰비언트 네임스페이스가 없다(정책이 없어 NetworkPolicy가 모든 포트를 여는 상태로 보여 `①·②`도 함께 실패).
 
 ## 리뷰
 
