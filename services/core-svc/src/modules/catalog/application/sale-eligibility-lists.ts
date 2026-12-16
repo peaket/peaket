@@ -6,12 +6,13 @@
 // → 남은 시간(트랜잭션 앞 20초 [가정] 미만이면 504) → 트랜잭션(공연 행 잠금: 판매 중지·잠금 시각·명단 수를 다시 본다. 명단 행 판 +1·새 사본 판, 구성원을 바꿔 넣는다)
 // → 커밋 뒤 사본 넘기기(남은 시간이 5초 [가정] 미만이면 넘기지 않고 정비 일에 맡긴다. 실패해도 200, 넘긴 판만 적는다).
 // 지우기는 지운 기록(새 사본 판)을 같은 트랜잭션에 남기고 커밋 뒤 사본 지우기를 넘긴다. 실패하면 정비 일이 성공할 때까지 다시 지운다(리뷰 S1).
-// 올린 파일은 메모리에서만 읽고 어디에도 두지 않는다. 결과·로그에는 회원 코드·구성원 계정 ID를 싣지 않는다(건수·행 번호·SHA-256만, Q-T36 ⑥).
+// 올린 파일은 메모리에서만 읽고 어디에도 두지 않는다. 결과·로그에는 회원 코드·구성원 계정 ID를 싣지 않는다(건수·행 번호와 파일 확인 값만, Q-T36 ⑥).
+// 파일 확인 값은 둘이다: 올린 사람에게 가는 응답은 SHA-256, DB와 보안 로그는 비밀 키를 섞은 HMAC(ADR-0471 결정 1·2).
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, deadlineExceeded, PLATFORM_LOGGER, type PlatformLogger, ProblemError, requestContext, RequestValidationError, uuidv7 } from '@peaket/platform';
 import { SaleEligibilityMetrics, type UploadResult } from './sale-eligibility-metrics.js';
-import { LOG_PSEUDONYM, type LogPseudonym, MEMBER_CODE_DIRECTORY, MemberCodeLookupFailed, type MemberCodeDirectory, SALE_ELIGIBILITY_COPY, SALE_ELIGIBILITY_METRICS, type SaleEligibilityCopy } from '../domain/eligibility-ports.js';
+import { LOG_PSEUDONYM, type LogPseudonym, MEMBER_CODE_DIRECTORY, MemberCodeLookupFailed, type MemberCodeDirectory, SALE_ELIGIBILITY_COPY, SALE_ELIGIBILITY_FILE_MAC, SALE_ELIGIBILITY_METRICS, type SaleEligibilityCopy, type SaleEligibilityFileMac } from '../domain/eligibility-ports.js';
 import {
   COPY_MIN_REMAINING_MS,
   destroyTime,
@@ -98,6 +99,7 @@ export class SaleEligibilityLists {
     @Inject(MEMBER_CODE_DIRECTORY) private readonly directory: MemberCodeDirectory,
     @Inject(SALE_ELIGIBILITY_COPY) private readonly copy: SaleEligibilityCopy,
     @Inject(LOG_PSEUDONYM) private readonly pseudonym: LogPseudonym,
+    @Inject(SALE_ELIGIBILITY_FILE_MAC) private readonly fileMac: SaleEligibilityFileMac,
     @Inject(CLOCK) private readonly clock: Clock,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
     @Optional() @Inject(SALE_ELIGIBILITY_METRICS) private readonly metrics: SaleEligibilityMetrics = new SaleEligibilityMetrics(),
@@ -145,7 +147,6 @@ export class SaleEligibilityLists {
     if (!LIST_KEY.test(key)) throw new RequestValidationError('key 모양');
     if (!listNameOk(name)) throw new RequestValidationError('name 1~40자, 제어 문자·양방향 제어 문자·줄바꿈 없음');
     const bytes = await file.bytes();
-    const sha = createHash('sha256').update(bytes).digest();
     const lines = readMemberLines(bytes);
     if (typeof lines === 'string') throw this.#rejected({ ...at, listKey: key, bytes: bytes.length }, 422, lines, saleEligibilityUploadRejected(UPLOAD_REJECT_DETAIL[lines]));
 
@@ -178,6 +179,7 @@ export class SaleEligibilityLists {
     if (remainingMs() < UPLOAD_TX_MIN_REMAINING_MS) throw this.#rejected(at, 504, 'deadline-exceeded', deadlineExceeded());
     const accountIds = [...new Set(resolved.values())];
     const unknown = [...lines.codes].filter(([code]) => !resolved.has(code)).flatMap(([, ns]) => ns).sort((a, b) => a - b);
+    const fileHmac = this.fileMac.mac(q.productionId, bytes);
 
     const out = await this.store.withLockedProduction(q.productionId, q.who.tenantId, async (tx) => {
       const st = await tx.state();
@@ -187,7 +189,7 @@ export class SaleEligibilityLists {
       const version = (existing?.version ?? 0) + 1;
       const id = existing?.id ?? uuidv7(this.clock);
       const destroyDueAt = destroyTime(roundTimes(st));
-      const copySeq = await tx.putList({ id, key, name, memberCount: accountIds.length, fileSha256: sha, version, uploadedAt: now, uploadedBy: q.who.accountId, lockedAt, destroyDueAt }, accountIds);
+      const copySeq = await tx.putList({ id, key, name, memberCount: accountIds.length, fileSha256: fileHmac, version, uploadedAt: now, uploadedBy: q.who.accountId, lockedAt, destroyDueAt }, accountIds);
       // 사본의 회차·수명은 커밋하는 지금의 규칙·회차로 정한다(리뷰 H1)
       return { id, version, copySeq, destroyDueAt, eventIds: listEventIds(st.production.rules, key, roundTimes(st)), uploadedAt: now };
     });
@@ -201,12 +203,12 @@ export class SaleEligibilityLists {
       invalidLines: lines.invalidLines.slice(0, MAX_REPORTED_LINES),
       unknownLineCount: unknown.length,
       unknownLines: unknown.slice(0, MAX_REPORTED_LINES),
-      fileSha256: sha.toString('hex'),
+      fileSha256: createHash('sha256').update(bytes).digest('hex'),
     };
-    // 감사 기록: 올린 계정·공연·명단 키·시각·건수·파일 SHA-256만(회원 코드·구성원 계정 ID는 넣지 않는다, catalog-review 16.2.5).
+    // 감사 기록: 올린 계정·공연·명단 키·시각·건수·파일 HMAC만(회원 코드·구성원 계정 ID·파일 SHA-256은 넣지 않는다, catalog-review 16.2.5, ADR-0471).
     // 올린 계정은 원문 대신 로그 가명 accountRef다(정규 로그 줄과 같은 키, ADR-0053 결정 1. 원문은 명단 행 uploaded_by에 있다)
     this.#info(
-      { kind: 'security', event: 'sale_eligibility.uploaded', accountRef: this.pseudonym.ref(q.who.accountId), productionId: q.productionId, listKey: key, at: out.uploadedAt.toISOString(), version: out.version, applied: result.applied, invalidLineCount: result.invalidLineCount, unknownLineCount: result.unknownLineCount, fileSha256: result.fileSha256 },
+      { kind: 'security', event: 'sale_eligibility.uploaded', accountRef: this.pseudonym.ref(q.who.accountId), productionId: q.productionId, listKey: key, at: out.uploadedAt.toISOString(), version: out.version, applied: result.applied, invalidLineCount: result.invalidLineCount, unknownLineCount: result.unknownLineCount, fileHmac: fileHmac.toString('hex') },
       '판매 자격 명단을 올렸다',
     );
     // 커밋 뒤 사본 넘기기. 실패해도 올리기는 200이고 정비 일 sale-eligibility-copy가 다시 넘긴다(ADR-0261 결정 9). 남은 시간이 모자라면 넘기지 않는다(리뷰 C6)

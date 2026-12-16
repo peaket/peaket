@@ -33,6 +33,7 @@ import { EmptyTemplateCatalog } from './adapters/static-template-catalog.js';
 import { MemoryPublicFileStore } from './adapters/public-file-store.js';
 import { DatabaseProductionSearchSync, NoopProductionSearchSync } from './adapters/production-search-sync.js';
 import { MemorySaleEligibilityCopy, unavailableMemberCodes } from './adapters/sale-eligibility-copy.js';
+import { HmacSaleEligibilityFileMac } from './adapters/sale-eligibility-file-mac.js';
 import { AddProductionEvent } from './application/add-production-event.js';
 import { CreateProduction } from './application/create-production.js';
 import { FanSaleEligibility } from './application/fan-sale-eligibility.js';
@@ -84,7 +85,7 @@ import {
   SEATMAP_PARSER,
   type SeatmapParser,
 } from './domain/media-ports.js';
-import { LOG_PSEUDONYM, type LogPseudonym, MEMBER_CODE_DIRECTORY, type MemberCodeDirectory, SALE_ELIGIBILITY_COPY, SALE_ELIGIBILITY_METRICS, type SaleEligibilityCopy } from './domain/eligibility-ports.js';
+import { LOG_PSEUDONYM, type LogPseudonym, MEMBER_CODE_DIRECTORY, type MemberCodeDirectory, SALE_ELIGIBILITY_COPY, SALE_ELIGIBILITY_FILE_MAC, SALE_ELIGIBILITY_METRICS, type SaleEligibilityCopy, type SaleEligibilityFileMac } from './domain/eligibility-ports.js';
 import { SaleEligibilityMetrics } from './application/sale-eligibility-metrics.js';
 import { AssignEventPg } from './application/assign-event-pg.js';
 import { CATALOG_REPOSITORY } from './domain/ports.js';
@@ -169,6 +170,8 @@ export interface MediaWiring {
   templates?: TemplateCatalog;
   /** 감사 줄의 로그 가명(서비스와 같은 PEAKET_LOG_PSEUDONYM_KEY로 만든 것, main.ts). 없으면 프로세스마다 무작위 키 */
   pseudonym?: LogPseudonym;
+  /** 명단 파일의 확인 값(PEAKET_SALE_ELIGIBILITY_FILE_KEY, main.ts, ADR-0471). 없으면 프로세스마다 무작위 키 */
+  eligibilityFileMac?: SaleEligibilityFileMac;
   /** 판매 자격 명단 운영 지표(서비스 등록부에 다는 것은 main.ts). 없으면 등록하지 않은 묶음 */
   eligibilityMetrics?: SaleEligibilityMetrics;
   /** 수요 예측 입력의 구독 수 원천(ADR-0416 결정 2). DB 조립은 오픈 알림 신청을 세고, 메모리는 없으면 0이다 */
@@ -189,6 +192,7 @@ function mediaProviders(m: Partial<MediaWiring>, memory: boolean): Provider[] {
     { provide: MEMBER_CODE_DIRECTORY, useValue: m.memberCodes ?? unavailableMemberCodes },
     { provide: SALE_ELIGIBILITY_COPY, useValue: m.eligibilityCopy ?? new MemorySaleEligibilityCopy() },
     { provide: LOG_PSEUDONYM, useValue: m.pseudonym ?? new LogPseudonymizer(randomBytes(32)) },
+    { provide: SALE_ELIGIBILITY_FILE_MAC, useValue: m.eligibilityFileMac ?? new HmacSaleEligibilityFileMac(randomBytes(32)) },
     { provide: SALE_ELIGIBILITY_METRICS, useValue: m.eligibilityMetrics ?? new SaleEligibilityMetrics() },
     { provide: SEATMAP_TEMPLATES, useValue: m.templates ?? new EmptyTemplateCatalog() },
     ...(m.publishLimits ? [{ provide: PUBLISH_LIMITS, useValue: m.publishLimits }] : []),

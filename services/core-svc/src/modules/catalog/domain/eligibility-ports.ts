@@ -52,8 +52,14 @@ export interface LogPseudonym {
   ref(value: string): string;
 }
 
+/** 올린 명단 파일의 확인 값(ADR-0471 결정 1·5). 공연 ID와 비밀 키를 섞은 32바이트이고, DB와 보안 로그에는 이 값만 남긴다 */
+export interface SaleEligibilityFileMac {
+  mac(productionId: string, bytes: Uint8Array): Buffer;
+}
+
 export const MEMBER_CODE_DIRECTORY = Symbol('MEMBER_CODE_DIRECTORY');
 export const LOG_PSEUDONYM = Symbol('LOG_PSEUDONYM');
+export const SALE_ELIGIBILITY_FILE_MAC = Symbol('SALE_ELIGIBILITY_FILE_MAC');
 /** 판매 자격 명단 운영 지표 묶음(application/sale-eligibility-metrics.ts) */
 export const SALE_ELIGIBILITY_METRICS = Symbol('SALE_ELIGIBILITY_METRICS');
 export const SALE_ELIGIBILITY_COPY = Symbol('SALE_ELIGIBILITY_COPY');

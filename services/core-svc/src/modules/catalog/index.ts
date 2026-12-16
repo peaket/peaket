@@ -12,6 +12,7 @@ export { GrpcAdminAuthz } from './adapters/identity-admin-authz.js';
 export { GrpcMemberCodeDirectory } from './adapters/identity-member-codes.js';
 export { SaleEligibilityMetrics } from './application/sale-eligibility-metrics.js';
 export { MemorySaleEligibilityCopy, SaleEligibilityCopyUnwired, UnwiredSaleEligibilityCopy } from './adapters/sale-eligibility-copy.js';
+export { loadSaleEligibilityFileMac, SALE_ELIGIBILITY_FILE_KEY_ENV } from './adapters/sale-eligibility-file-mac.js';
 export { DrizzleSaleMaintenanceStore, DrizzleSaleStore } from './adapters/db/drizzle-sale-store.js';
 export { DrizzlePromoterStore } from './adapters/db/drizzle-promoter-store.js';
 export { MemoryPromoterStore } from './adapters/memory-promoter-store.js';
@@ -31,7 +32,7 @@ export { HttpSellerChangeAuditSink, sellerChangeAuditSinkFromEnv, UnconfiguredSe
 export { SELLER_CHANGE_AUDIT_RETRY_EVERY_MS } from './domain/seller-change-audit.js';
 export type { ContractTerms, ContractTermsChange, GuaranteeKind, PromoterContractPeriod, PromoterDetail, PromoterPage, PromoterSummary, SellerInfo } from './domain/promoter-contract.js';
 export { saleEligibilityMaintenanceTasks } from './application/eligibility-maintenance.js';
-export type { EligibilityCopyPut, MemberCodeDirectory, SaleEligibilityCopy } from './domain/eligibility-ports.js';
+export type { EligibilityCopyPut, MemberCodeDirectory, SaleEligibilityCopy, SaleEligibilityFileMac } from './domain/eligibility-ports.js';
 export { MemberCodeLookupFailed } from './domain/eligibility-ports.js';
 export { GrpcImageProcessing } from './adapters/image-processing-client.js';
 export { unavailableImageProcessing } from './adapters/cdn-invalidation.js';

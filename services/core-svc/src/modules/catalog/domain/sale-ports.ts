@@ -106,6 +106,7 @@ export interface ListWrite {
   key: string;
   name: string;
   memberCount: number;
+  /** 파일 확인 값(SaleEligibilityFileMac의 HMAC-SHA256). 이름과 달리 키 없는 SHA-256이 아니다(ADR-0471 결정 6) */
   fileSha256: Uint8Array;
   version: number;
   uploadedAt: Date;

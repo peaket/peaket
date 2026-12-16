@@ -495,6 +495,7 @@ export const saleEligibilityList = pgTable(
     key: text('key').notNull(),
     name: text('name').notNull(),
     memberCount: integer('member_count').notNull(),
+    // 공연 ID와 비밀 키를 섞은 HMAC-SHA256이다. 칸 이름만 옛것이고, 2026-12-16 앞에 올린 행은 키 없는 SHA-256일 수 있다(ADR-0471 결정 6·7)
     fileSha256: bytea('file_sha256').notNull(),
     /** 올릴 때마다 +1(1부터). 사본은 이 판으로 넘긴다 */
     version: integer('version').notNull(),

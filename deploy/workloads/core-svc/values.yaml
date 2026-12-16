@@ -3,6 +3,10 @@ name: core-svc
 
 managementPort: 9464
 
+# 비밀은 env에 두지 않고 Secret으로만 받는다. 지금 이 Secret에는 아래 externalSecret의 키 하나만 들어간다.
+# DB 주소·내부 토큰·로그 가명 키 같은 공통 비밀은 아직 배선되지 않았다(F-09-2 몫). 첫 운영 쪽 배포 전에 이어야 core-svc가 뜬다
+secretEnvFrom: core-svc-secrets
+
 service:
   enabled: true
   replicas: 1
@@ -14,6 +18,15 @@ service:
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
+
+# 판매 자격 명단 파일 확인 키(ADR-0471, docs/security/secrets-and-keys.md). local·ci 밖에서는 없으면 core-svc가 시작하지 않는다.
+# remoteRef.key는 환경 안쪽 상대 경로만 적는다. 차트가 externalSecret.environment로 `peaket/<환경>/`를 붙인다
+externalSecret:
+  enabled: true
+  secretStoreRef: { name: peaket-secrets, kind: ClusterSecretStore }
+  target: { name: core-svc-secrets }
+  data:
+    - { secretKey: PEAKET_SALE_ELIGIBILITY_FILE_KEY, remoteRef: { key: core/sale-eligibility-file-key } }
 
 # DB 마이그레이션 PreSync Job(BAS-060, F-09-2). 이 서비스만 켠다. Secret 키는 ddl-url·maintenance-url이다.
 migration:

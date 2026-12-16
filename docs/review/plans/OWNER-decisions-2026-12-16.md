@@ -290,7 +290,24 @@ PC가 바쁠 때는 `dist/main.js`가 뜨는 데 30초를 넘겨 T11이 시간 �
 
 ## 시험 결과
 
-(구현 담당이 채운다)
+2026-12-16, 구현 담당. 바탕은 `5d6c19cf9`다. 시험 파일은 고치지 않았다.
+
+| 검사 | 결과 |
+| --- | --- |
+| `vuln-deadline.test.mjs` | 14개 통과(T1~T3) |
+| 웹 안내 글 시험 세 파일, `l10n-phrases.test.mjs` | 4개, 3개 통과(T4·T5) |
+| 배포 시험 세 파일(`workloads`·`demo-objects`·`kyverno-policies`) | 73개 통과(T12·T13) |
+| core-svc 단위 전체 | 1,698개 통과(T6~T9), 마이그레이션 시험 24개 통과 |
+| core-svc 통합 11개 파일: 판매 자격 명단·행 보안·판매 정책·판매 승인·사본·대량 명단과, 시작 파일을 띄우는 나머지 다섯 | 152개 통과(T10·T11·T14) |
+| 웹·계약·화면 클라이언트 단위 | 1,576개, 69개, 128개 통과 |
+| 타입 검사(core-svc·web·contracts·api-client·ops-svc·partner), `pnpm lint` | 통과 |
+| 계약·클라이언트 `gen:check`, `gateway-routes.mjs --check`, `gitops-check.mjs --check` | 통과. 승격 값이 없는 운영 검사 넷은 도구가 건너뛴다 |
+| `migration-check.mjs` `check`·`roles`·`n1`, `migration-check.test.mjs` | 통과(39개). 마이그레이션은 더하지 않았다 |
+| `check_all.py` | 오류 0 |
+
+- **첫 JS 예산은 재지 않았다.** 계획대로 CI `web / budgets`의 `CIFIX-WB ②`가 본다.
+- **결제 화면 미리보기 `?state=입력`은 이 묶음 전부터 500이다.** `entities/payment/browser.ts`가 `'use client'`인데(`ded709c25`, 2026-12-07) 서버에서 그리는 `CheckoutPreview`가 `CheckoutForm`을 거쳐 그 안의 `thirdPartyRows()`를 부른다. 실제 화면 `CheckoutLive`는 브라우저 쪽 부품이라 이 오류가 나는 길이 아니다. 이 묶음에서는 고치지 않았다.
+- 화면은 `CheckoutForm.tsx` 첫 줄에 `'use client'`를 잠시 더해 확인하고 되돌렸다. 360·1280 폭, 한국어·영어에서 두 걸음이 안내 상자 안에 들어가고 가로 넘침이 없다. 실제 주문 흐름으로는 확인하지 않았다.
 
 ## 담당 표
 
@@ -304,3 +321,4 @@ PC가 바쁠 때는 `dist/main.js`가 뜨는 데 30초를 넘겨 T11이 시간 �
 | review | owner-1216-review | claude-opus-5-5 | 2026-12-16T12:30+09:00 | 2026-12-16T12:35+09:00 |
 | test | owner-1216-test | claude-opus-5-5 | 2026-12-16T12:44+09:00 | 2026-12-16T12:48+09:00 |
 | review | owner-1216-review | claude-opus-5-5 | 2026-12-16T12:49+09:00 | 2026-12-16T12:53+09:00 |
+| impl | owner-1216-impl | claude-opus-5-5 | 2026-12-16T12:59+09:00 | 2026-12-16T13:18+09:00 |

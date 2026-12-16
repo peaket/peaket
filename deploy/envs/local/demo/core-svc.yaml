@@ -9,6 +9,10 @@ image:
 
 secretEnvFrom: demo-core
 
+# 로컬에는 비밀 보관소(External Secrets)가 없다. 명단 파일 확인 키는 PEAKET_ENV가 local이라 고정 시험 키를 쓴다(ADR-0471 결정 4)
+externalSecret:
+  enabled: false
+
 env:
   PEAKET_ENV: local
   # 이미지가 NODE_ENV=production으로 구워진다. 플랫폼의 운영 판정(isProductionLikeEnv)은 NODE_ENV를 먼저 보므로,

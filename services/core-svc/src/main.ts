@@ -57,6 +57,7 @@ import {
   StaticTemplateCatalog,
   UnwiredSaleEligibilityCopy,
   type PgDefaults,
+  loadSaleEligibilityFileMac,
 } from './modules/catalog/index.js';
 import {
   DrizzleReviewStore,
@@ -162,6 +163,8 @@ const queueRedis = process.env.PEAKET_QUEUE_REDIS_URL ? await createHotRedis({ u
 const eligibilityCopy = queueRedis ? new QueueSaleEligibilityCopy(queueRedis) : new UnwiredSaleEligibilityCopy();
 // 명단 감사 줄의 올린 계정은 로그 가명이다. 서비스 뼈대와 같은 키(PEAKET_LOG_PSEUDONYM_KEY)로 만들어 정규 로그 줄의 accountRef와 같은 값이 된다(ADR-0053 결정 1)
 const { pseudonymizer: pseudonym } = loadLogPseudonymizer(process.env);
+// 명단 파일의 확인 값을 만드는 키(PEAKET_SALE_ELIGIBILITY_FILE_KEY). local·ci 밖에서 없거나 어디서든 틀리면 여기서 멈춘다(ADR-0471 결정 4)
+const eligibilityFileMac = loadSaleEligibilityFileMac(process.env);
 // 명단 운영 지표(올리기 결과·사본 넘기기 결과, docs/features/queue-admission.md §3 운영 확인 표)
 const eligibilityMetrics = new SaleEligibilityMetrics();
 
@@ -385,7 +388,7 @@ const service = await createService({
     partnerDatabase,
     opsDatabase,
     searchDatabase,
-    media: { imageOrigin, processing: imageProcessing, store: imageObjectStore, seatmap: seatmapParser, publicFiles: new LocalFolderPublicFileStore(publicFileDir), memberCodes, eligibilityCopy, pseudonym, eligibilityMetrics, templates },
+    media: { imageOrigin, processing: imageProcessing, store: imageObjectStore, seatmap: seatmapParser, publicFiles: new LocalFolderPublicFileStore(publicFileDir), memberCodes, eligibilityCopy, pseudonym, eligibilityFileMac, eligibilityMetrics, templates },
     review: {
       eligibility: reviewEligibility,
       fanProfile,

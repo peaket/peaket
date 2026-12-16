@@ -6128,7 +6128,7 @@ paths:
       tags: [partner]
       x-peaket-roles: [partner_admin]
       summary: "판매 자격 명단 올리기(한 줄에 회원 코드 하나, 같은 키면 바꿔 넣기)"
-      description: "FR-022, POL-011, SCR-024, ADR-0062 결정 35·37(세부는 추천 적용 2026-11-10, ADR-0261 결정 6~9). 파트너 관리자만 한다(실무자 403). 파일은 UTF-8 CSV·텍스트이고 한 줄에 회원 코드(ADR-0235 결정 4의 XXX-XXXX) 하나다. 줄마다 끝의 CR·앞뒤 공백·겹따옴표 한 쌍을 버리고 대문자로 바꾼 뒤 모양을 본다. 빈 줄은 건너뛰고 행 번호는 센다(1부터). 같은 코드는 한 번만 반영한다. 회원 코드는 identity MemberCodeService.ResolveMemberCodes로 계정 ID로 바꾸고 가입을 마친 계정만 반영한다. 올린 파일은 저장하지 않고(메모리에서만 읽는다) 계정 ID 집합만 둔다. 결과는 반영 수와 형식 오류·없는 코드 줄의 수·행 번호(각 1,000개 [가정]까지), 파일 SHA-256만이고 계정 이름·연락처·계정 ID는 싣지 않는다. 감사 기록은 올린 계정·시각·건수·파일 SHA-256만이다. 그 명단 키를 쓰는 규칙의 판매 시작 24시간 전 [가정](잠금 시각)부터는 409다. 사전 요청이 생기도록 X-Requested-With 헤더가 있어야 받는다(ADR-0257 결정 8). 성공·오류 모두 Cache-Control: no-store"
+      description: "FR-022, POL-011, SCR-024, ADR-0062 결정 35·37(세부는 추천 적용 2026-11-10, ADR-0261 결정 6~9). 파트너 관리자만 한다(실무자 403). 파일은 UTF-8 CSV·텍스트이고 한 줄에 회원 코드(ADR-0235 결정 4의 XXX-XXXX) 하나다. 줄마다 끝의 CR·앞뒤 공백·겹따옴표 한 쌍을 버리고 대문자로 바꾼 뒤 모양을 본다. 빈 줄은 건너뛰고 행 번호는 센다(1부터). 같은 코드는 한 번만 반영한다. 회원 코드는 identity MemberCodeService.ResolveMemberCodes로 계정 ID로 바꾸고 가입을 마친 계정만 반영한다. 올린 파일은 저장하지 않고(메모리에서만 읽는다) 계정 ID 집합만 둔다. 결과는 반영 수와 형식 오류·없는 코드 줄의 수·행 번호(각 1,000개 [가정]까지), 파일 SHA-256만이고 계정 이름·연락처·계정 ID는 싣지 않는다. 감사 기록은 올린 계정·시각·건수와, 비밀 키를 섞어 만든 파일 확인 값(HMAC-SHA256)만이다. 이 확인 값은 응답에 싣지 않는다(ADR-0471). 그 명단 키를 쓰는 규칙의 판매 시작 24시간 전 [가정](잠금 시각)부터는 409다. 사전 요청이 생기도록 X-Requested-With 헤더가 있어야 받는다(ADR-0257 결정 8). 성공·오류 모두 Cache-Control: no-store"
       security: [{ partnerCookie: [] }]
       parameters: [{ $ref: '#/components/parameters/ProductionId' }, { name: X-Requested-With, in: header, required: true, schema: { type: string } }]
       requestBody:
