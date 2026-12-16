@@ -1,4 +1,5 @@
 # 병합 결과 트리 검사(필수 검사 merge-tree, docs/devops.md §2.2.4). main으로 가는 PR에서만 돈다.
+# 출시 커밋과 main을 병합한 결과가 출시 커밋의 트리와 같아야 한다. 그래야 검증을 마친 그대로 운영에 나간다. 다르면 병합 뒤 코드가 달라지므로 막는다.
 # 대상은 실행하는 때의 origin/main이다. PR이 열린 뒤 main이 움직이면 릴리스 마무리(release.yml)가 병합 직전에 다시 검사한다.
 name: merge-tree
 
@@ -10,6 +11,7 @@ on:
 permissions:
   contents: read
 
+# 같은 PR의 이전 검사는 새 푸시가 오면 취소한다(오래된 결과로 상태를 덮지 않는다)
 concurrency:
   group: merge-tree-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -19,6 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # origin/main과 후보 커밋을 함께 견주려고 이력을 모두 받는다
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
