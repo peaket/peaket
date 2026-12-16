@@ -143,7 +143,17 @@
 
 ## 리뷰
 
-- **일시**: 2026-12-16 (세션 `inf020-obs-review-20261216`, 모델 `deepseek-v4.1-flash`). 시험 커밋 뒤 작성한다.
+- **일시**: 2026-12-16 (세션 `inf020-obs-review-20261216`, 모델 `deepseek-v4.1-flash`). 대상: 시험 커밋 `e9f7b2dae`의 새 `tools/ci/inf020-observability.test.mjs`(10시험)와 기존 시험 고침 넷(f01-9/f01-10 project, projects whitelist, mesh Loki/Pyroscope/otel), 이 계획 파일. 정본(`docs/BUILD_ORDER.md` INF-020, `docs/observability.md` §1·§4·§9, `docs/devops.md` §5.2·§10.4, `docs/security/asvs/delivery.md` 16.1.1·16.2.2·16.2.3·16.2.4, `docs/security/auth-controls.md` AC-T7 ④, ADR-0120, `deploy/projects/appprojects.yaml`)과 대조했다. 시험 파일은 고치지 않았다.
+- **맞는 점**:
+  - ① AppProject destinations와 whitelist(`policies.kyverno.io/ImageValidatingPolicy`)를 실제 원천 파일에서 읽어, 관측 Application이 `peaket-observability`/`observability`, 수집기·exporter가 `peaket-platform`/`otel`인지 본다.
+  - ② 수집기 ConfigMap이 설정 원천과 같은 내용인지(게이트웨이는 생성 파일 둘 포함), 에이전트 호스트 로그 경로·`K8S_NODE_NAME`·`PEAKET_CLUSTER` 자리·Node/Cluster 수집기 복제·Service·RBAC·Egress-only NetworkPolicy(들어옴 규칙 없음으로 MS-20과 충돌하지 않음)·README 고정 이미지·15초 `:8888` PodMonitor를 본다.
+  - ③ 수집기 이미지 서명 정책의 네임스페이스·다이제스트·키리스 발급자, Tempo MSK IAM 계획의 역할·토픽·세션·자격 파일 자리와 값 파일의 ARN 자리, 12자리 계정 ID 금지를 본다.
+  - ④ docs §9 다섯 보존 행과 Loki 30일·Tempo 336h·Pyroscope 168h·진단 증거 수명 주기 파일을 대조하고, 수집기 셋의 exporter 키 집합·내부 호스트·금지 디버그 내보내기·filelog 입력 경로 셋을 본다. ⑤ HIBP 경로 틀·PII·기존 `AC-T7③` 런타임 시험을 정적으로 잇는다.
+  - ⑥ node_exporter의 `timex`·`netstat` 인자, ServiceMonitor 넷(15초, 올바른 셀렉터·포트), postgres_exporter/YACE 배포가 원천 이미지·인자·ConfigMap·Secret 참조만 쓰는지, ClickHouse 9363·MSK 열린 모니터링 11001 https 자리, ADR-0120 측정 항목을 본다.
+  - ⑦ Loki 라벨 넷·게이트웨이 라벨 문장·Grafana 공급자/마운트가 프로비저닝 파일과 같은지, 온세일 주석 셋이 Loki를 켰는지, SSO 값·비밀을 지어 넣지 않았는지 본다.
+  - ⑧ Pyroscope 2.5.1 값·staging 버킷 변수·mesh 정책의 허용 주체를 원천과 독립된 기대 목록으로 본다. ⑨ 일반 긁기가 다섯 `slo-fast` 대상과 `telemetry-ingest`를 빼고 서비스 다섯을 고르는지 흉내 내어 보고, Application 넷·Mimir 규칙 동기 ConfigMap/Job·Mimir ruler/보존을 본다. ⑩ CloudFront 여덟 태그를 파일 블록에서 읽어 YACE 태그 정규식과 대조한다.
+- **지적**: 없다(높음 0·중간 0·낮음 0). 구현 담당은 시험 파일을 고치지 않는다. 구현하다 시험의 해석이 정본·기존 게이트와 충돌하면(Docker 없이 정적으로 확인 가능한 범위) 현상을 멈추고 계획 파일에 적어 알린다.
+- **판정**: 통과. 시험을 고정한다.
 
 ## 시험 결과
 
