@@ -7,8 +7,8 @@
 ## 할 일
 
 1. 계획 커밋(이 커밋): ADR-0472를 쓰고 정본을 고친다. `data-classification.md`, `03-policies-glossary.md`, `threat-model.md`, `observability.md` §11, ADR-0139 상태 줄과 결정 3, `F-01-12-sentry.md`, `BAT-590-legal-review.md`.
-2. 시험: `apps/web/src/entities/policy-doc/model.test.mjs`에 처리방침(`privacy`)의 국-07 줄을 보는 시험을 더한다. 나라 `미국(아이오와)`, 받는 자 `Functional Software, Inc.(Sentry)`, 보관 기간 `30일`이 그 줄에 있고, 처리방침 어디에도 `독일`과 `판정 때 정함`이 없다.
-3. 구현: `apps/web/src/entities/policy-doc/model.ts`의 `CROSS_BORDER_ROWS` 국-07 줄과 처리방침 `pp-8` 첫 문단만 고친다. 칸 차례는 그대로다(번호, 이전 항목, 나라, 받는 자, 목적, 보관 기간).
+2. 시험: `apps/web/src/entities/policy-doc/model.test.mjs`에 처리방침(`privacy`)의 국-07 줄을 보는 시험을 더한다. 나라 `미국(아이오와)`, 받는 자 `Functional Software, Inc.(Sentry)`, 보관 기간 `30일`이 그 줄에 있고, 처리방침 어디에도 `프랑크푸르트`와 `판정 때 정함`이 없다(아래 5의 RV-01).
+3. 구현: `apps/web/src/entities/policy-doc/model.ts`의 `CROSS_BORDER_ROWS` 국-07 줄, 처리방침 `pp-8` 첫 문단, `pp-3` 수탁자 표와 문단(아래 5의 RV-02)만 고친다. 칸 차례는 그대로다(번호, 이전 항목, 나라, 받는 자, 목적, 보관 기간).
 4. 범위 더함(2026-12-16, 시험 담당의 지적 둘을 원문과 대조해 받아들임). 시험을 더한 뒤 리뷰한다.
    - 이전 항목 칸: 정본 국-07에 있는 릴리스와 `browserTraceId`가 화면에 빠져 있다. 글은 `오류 종류·스택 트레이스·화면 경로·브라우저/OS 판·릴리스·가명 accountRef·browserTraceId`로 한다.
    - `pp-8` 첫 문단의 근거: 정본 목록에 제5호를 근거로 쓰는 줄이 없어졌다. ` 또는 제5호(동등성 인정)`을 빼고 제3호만 남긴다. 처리방침 어디에도 `제5호(동등성 인정)`이 없어야 한다.
