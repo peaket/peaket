@@ -1199,3 +1199,4 @@
 - 2026-12-16 R-1078: **INT-03-scanner-k10-ci-2026-12-16 — scanner-k10 node 시험 51개와 scanner-t1 3개를 도구 시험·CI에 연결한다**(C, CI·시험, INT-03). tools/web-checks 251/251·scanner-t1 3/3·web-checks-ci 3/3 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1077: **INTEGRATE-2026-12-16-ci — develop CI 실패(색인·앱 역할 통합 시험·kind 신호·메일 대역)를 고친다**(B, CI·시험, INF-010·F-09-2·GAT-290). core 단위 1681·migration-check 39/39·f089-tools 23/23 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1076: **F-09-11-canary-abort-2026-12-16 — 카나리 롤아웃 중단 경보와 정본 지표 이름을 맞춘다**(B, F-09-11·OPS-440·D-T6·D-T7). argo-rollouts 시험 5/5·alert-check 13/13 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1079: **INT-04-perf-ledger-2026-12-16 — 2026-12-11 성능 실행 여섯을 장부 표에 싣고 f081은 참고값으로 적는다**(문서, FE-T10·O-T40·ST-T17). perf-ledger 시험 113/113 통과. 자세한 것은 progress-archive.
