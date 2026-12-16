@@ -13,7 +13,7 @@
 - **목표**: 가상계좌 주문의 환불은 표(굿즈는 환급)마다 한 번 나간다. 앞 취소의 결과를 모를 때도, 겹칠 때도 덜 나가거나 두 번 나가지 않고, 멈추면 팬이 계좌를 다시 넣어 풀 수 있다.
 - **비목표**
   - 카드·계좌이체의 취소 규칙(10분 창, 3시간 뒤 조회)은 바꾸지 않는다. 재현에서 돈이 틀리지 않았다.
-  - DB 스키마, 계약 칸, 화면은 바꾸지 않는다.
+  - DB 스키마와 화면은 바꾸지 않는다. 계약은 `CancelPaymentRequest`의 불 값 하나만 더한다(§5.3).
   - §9의 다른 결함은 고치지 않고 적는다.
 
 ### 2. 재현
@@ -67,9 +67,25 @@ node node_modules/vitest/vitest.mjs run -c vitest.integration.config.mjs test-in
 
 카드는 `beginConfirmedCancel`의 10분 창이 먼저 막고, 앞 행의 반영을 새 취소의 끝으로 보는 코드를 지나지 않는다. 덜 주거나 두 번 주는 것은 가상계좌만이다.
 
-#### 2.3 코드로만 읽은 것
+#### 2.3 굿즈의 같은 항목(2026-12-17 시험 담당과 다시 재현)
 
-- 굿즈는 core-svc를 띄우지 않고, core-svc가 보내는 것과 같은 요청을 payment-svc에 직접 보냈다.
+항목 하나는 25,000원이다. 다른 항목의 잔액이 남아 있어 두 번째도 나간다.
+
+| 경우 | 지금 | 판정 |
+| --- | --- | --- |
+| 틀린 계좌로 취소(422) → 같은 항목을 맞는 계좌로 새 취소 → 첫 취소의 계좌 다시 받기. **장애 없음**(토스 모양, 시험 담당) | **25,000 두 번** | 이중 환급 |
+| 결제사의 늦은 처리, 또는 다시 부르기를 다 쓴 뒤 같은 항목을 새 취소(시험 담당) | 한 번. 앞 행의 반영으로 끝내기 때문이다. 처음 세운 §5.3대로만 고치면 **두 번** | 처음 설계의 빈틈 |
+| **카드**: 첫 답을 잃고 다시 부르기 다섯 번(7시간 21분) 내내 결제사에 닿지 못해 `RETRY_EXHAUSTED`, 같은 항목을 새 취소 | 토스 모양 **25,000 두 번**, 원장 25,000. 포트원 모양은 잔액 검사에 걸려 한 번이고 결과 모름으로 남음 | 이중 환급(드묾) |
+
+```
+카드 소진 토스 모양: REFUND_PENDING → REJECTED(RETRY_EXHAUSTED) 결제사 [25000] → 새 취소 REFUNDED 결제사 [25000,25000] 원장 25000 건 ["REQUESTED","CANCELED"]
+```
+
+셋 다 뿌리가 같다. core-svc가 같은 항목의 앞 환급과 새 환급을 잇지 않아, payment-svc는 둘이 같은 돈인지 알 수 없다.
+
+#### 2.4 코드로만 읽은 것
+
+- 2.1의 굿즈는 core-svc를 띄우지 않고, core-svc가 보내는 것과 같은 요청을 payment-svc에 직접 보냈다.
 - 회차 취소는 항목 하나의 실행기(`EventTicketCanceller`)만 돌렸다. 일괄 작업 전체는 돌리지 않았다.
 - 실제 토스·포트원 서버로는 하지 않았다.
 
@@ -107,6 +123,7 @@ ADR-0316은 굿즈가 계좌를 다시 받을 때 새 취소 ID를 쓰는 것을
 | 1 앞 행의 반영을 다른 환급의 끝으로 적음 | **실제 결함**. 장애 없이도 재현. 장부끼리도 어긋난다(취소 행 합 > 원장) | 높음 | 고친다 |
 | 2 방금 보낸 다른 환급을 닫음 | **실제 결함**, 같은 자리. 환급 실패로 남거나, 돈이 나갔는데 실패로 남는다 | 높음 | 고친다 |
 | 3 굿즈의 다른 항목 | 1과 같은 뿌리 | 높음 | 고친다 |
+| 3-1 굿즈의 같은 항목을 새로 취소(카드 포함), 옛 환급의 계좌 다시 받기 | **실제 결함**. 두 번 나간다(§2.3) | 높음 | 고친다 |
 | 4 카드·계좌이체 | 이 결함 없음 | - | 그대로 |
 
 ### 5. 설계
@@ -135,9 +152,41 @@ ADR-0316은 굿즈가 계좌를 다시 받을 때 새 취소 ID를 쓰는 것을
 
 #### 5.3 core-svc(굿즈)
 
-- 환급 행을 읽는 곳이 사슬 첫 행의 ID를 함께 준다(`paymentCancellationId`, 대신한 적이 없으면 자기 ID). `dueRefunds`·`dueUserRefunds`의 재귀 조회에 첫 ID를 더하고, `beginAccountRetry`와 메모리 저장소도 같다.
-- `CancelPayment`의 취소 ID로 이 값을 보낸다: `merch-refund-account.ts`·`merch-refund-retry.ts`·`merch-unclaimed.ts`. 첫 취소(`merch-cancel.ts`)와 반품은 자기 ID라 그대로다.
-- 환급 행·멱등 기록·화면 답의 취소 ID는 바꾸지 않는다.
+2026-12-17에 다시 썼다. 처음에는 계좌 다시 받기만 같은 ID로 이었는데, 같은 항목을 '새 취소'로 환급하는 길이 빠져 두 번 나갔다(§2.3, 시험 담당 재현). 까닭과 대안은 ADR-0474 결정 5~8에 있다.
+
+**말 뜻**
+
+- **사슬**: `replaces_refund_id`로 이어진 환급 행들. **첫 ID**는 아무것도 대신하지 않은 맨 앞 행의 `id`다. **시도 번호**는 첫 행이 0이고 이을 때마다 1 는다. payment-svc에는 늘 (첫 ID, 시도 번호)로 부른다. 환급 행·멱등 기록·화면 답의 취소 ID는 그 행의 `id` 그대로다.
+- **가장 나중 환급**: 그 항목을 담은 환급 행 가운데 만든 시각, ID 차례로 맨 뒤다.
+- **안 나간 것이 분명함**: 가장 나중 환급이 `PG_REJECTED`이거나, 그 사슬의 **모든** 행이 `REJECTED`·`REFUND_ACCOUNT_REQUIRED`·`attempts = 0`이다. `attempts`가 0이면 첫 부름에서 바로 '계좌 필요'를 받은 것이다. 그때 payment-svc는 보내지 않았거나 결제사가 계좌를 거절했다. 다시 부르기에서 받은 '계좌 필요'(`attempts` 1 이상)는 '아직 반영되지 않음'일 수 있어 분명하지 않다.
+
+**새 취소(`createCancellation`)의 규칙.** 순수 함수 하나(`domain/merch-order.ts`)로 두고, 주문 행을 잠근 트랜잭션 안에서 부른다.
+
+| 고른 항목들의 가장 나중 환급 | 하는 일 |
+| --- | --- |
+| 하나라도 `REQUESTED`·`CANCEL_PENDING` | 409(지금과 같은 답) |
+| 모두 없거나, 있어도 안 나간 것이 분명함 | **새 사슬**: 새 ID, 시도 0. 묶음·금액이 앞과 달라도 된다 |
+| 결과를 모른 적이 있는 것이 정확히 하나이고 **항목 묶음과 금액이 모두 같음**, 가상계좌 | **잇기**: `replaces_refund_id` = 그 행, 새 행의 시도 번호 = 앞 번호 + 1, 계좌를 실어 부름 |
+| 같은 조건, 카드 | **되살리기**: 새 행을 만들지 않고 그 행(`RETRY_EXHAUSTED`)을 `REQUESTED`·`attempts` 0·`fail_reason` 빔·다음 시각으로 바꾸고 항목 자리를 다시 잡는다. 같은 취소 ID·시도 0이라 결제사 멱등키가 같고, 3시간이 지났으면 payment-svc가 먼저 조회한다. 답의 취소 ID도 그 행이다 |
+| 항목이 일부만 겹침(앞 {a}, 지금 {a, b}. 앞 {a, b}, 지금 {a}) | 409 + SEV2 |
+| 사슬 둘과 만남(앞 {a}와 {b}, 지금 {a, b}) | 409 + SEV2 |
+| 묶음은 같은데 금액이 다름(그사이 다른 항목이 환급돼 배송비가 붙음) | 409 + SEV2. 앞 환급의 계좌 다시 받기는 앞 금액으로 된다 |
+| 이을 시도 번호가 3을 넘음 | 409 + SEV2 |
+
+- SEV2는 `merch-refund-unresolved`(주문 ID, 까닭 `overlap`·`two-chains`·`amount`·`attempts`·`unclaimed`)다. 409이면 아무것도 쓰지 않고 payment-svc도 부르지 않는다.
+- **팬이 막히지 않는가**: 흔한 경우(계좌를 잘못 적음)는 '분명함'이라 몇 번이든, 어떤 묶음으로든 새로 취소된다. 결과를 모른 적이 있으면 앞과 같은 묶음으로 취소하거나 앞 환급의 계좌를 다시 넣으면 된다. 둘 다 안 되는 것은 상한까지 쓴 사슬과, `RETRY_EXHAUSTED`인데 금액이 달라진 것뿐이다. 사람이 결제사 기록으로 정한다.
+- **가상계좌인지**는 `MerchCancel`이 이미 읽은 `virtualAccountPaid`를 넘긴다. 계좌 대기로 끝난 환급은 가상계좌뿐이다.
+- **에스크로 주문**은 늘 전체 취소라 묶음이 같다.
+
+**계좌 다시 받기(`beginAccountRetry`)**: 사슬 끝 행이 그 행의 모든 항목에서 가장 나중 환급이고, 항목이 구매자 취소면 `READY`, 미수령이면 `CANCELLED`일 때만 받는다. 아니면 409다. 시도 상한(3회 [가정])은 그대로이고, 보내지 않은 답도 횟수를 쓴다. 상한에 걸릴 때마다 SEV2 `merch-refund-account-attempts-exhausted`를 남긴다. 구매자 취소는 새 취소로 이어 갈 수 있고, 미수령은 항목이 `READY`로 돌아가지 않아 사람이 본다.
+
+**미수령 자동 취소(`cancelUnclaimed`)**: 가장 나중 환급이 결과를 모른 적이 있는 항목은 빼고 만든다(계좌가 없어 이을 수 없다). 뺀 것이 있으면 SEV2를 남긴다. 다음 영업일에도 남아 있으면 다시 남으므로 조용히 멈추지 않는다.
+
+**잠금**: 세 자리(새 취소, 계좌 다시 받기, 미수령) 모두 지금처럼 주문 행을 `FOR UPDATE`로 잡은 뒤에 환급 행을 읽고 쓴다. 그래서 같은 항목의 둘이 동시에 오면 늦은 쪽은 먼저 온 쪽의 끝나지 않은 행을 보고 409다. 다시 부르기의 결과 반영(`refundResult`)은 주문 행을 잠그지 않는다. 그래서 **끝나지 않은 행을 보면 항목 자리를 잡아 보기 전에 409로 끝내야 한다**. 그러지 않으면 읽은 뒤 거절로 풀린 자리를 잡아, 잇지 않은 새 사슬이 생긴다. 항목 자리의 부분 유일 인덱스는 마지막 안전망으로 남는다.
+
+**부르기**: `merch-cancel.ts`·`merch-refund-account.ts`·`merch-refund-retry.ts`·`merch-unclaimed.ts`가 (첫 ID, 시도 번호)로 부르고 `distinct_refund`를 참으로 싣는다. `dueRefunds`·`dueUserRefunds`의 재귀 조회와 메모리 저장소도 첫 ID를 함께 준다.
+
+**payment-svc 쪽**: 계약 `CancelPaymentRequest.distinct_refund`(불, 다음 번호 8)를 더한다. 뜻은 '부르는 쪽은 같은 환급에 늘 같은 취소 ID를 쓴다'다. `order_kind`가 `MERCH`인데 이 값이 거짓이면 §5.1의 2·3을 쓰지 않고 지금 코드 그대로다. 티켓은 값을 보지 않는다.
 
 #### 5.4 멈추거나 겹치는 자리마다의 동작
 
@@ -157,13 +206,26 @@ A는 첫째, B는 둘째 환급이다. 둘 다 가상계좌이고 B가 계좌를
 | B의 행을 만든 뒤 멈춤 | 다음 호출이 조회로 가름 | 같다 | 많아야 1 |
 | 같은 환급의 시도 1이 시도 0을 만남 | ADR-0316 그대로 | 같다 | 1 |
 | 카드·계좌이체 | 10분 창 | 같다 | 같다 |
+| 굿즈: 앞 환급을 결제사가 늦게 처리한 뒤 같은 묶음을 새 취소 | 한 번 | 이은 시도가 앞 행의 반영을 보고 끝남 | 1 |
+| 굿즈: 이은 행을 커밋한 뒤 부르기 전에 멈춤 | - | 다시 부르기가 같은 첫 ID·시도 번호로 부른다. 계좌가 없어 다섯 번 뒤 `RETRY_EXHAUSTED`와 SEV2, 다시 취소하면 잇는다(지금의 계좌 다시 받기와 같다) | 0(다시 취소하면 1) |
+| 굿즈: 새 취소로 환급한 뒤 옛 환급의 계좌 다시 받기 | **두 번** | 409, 부르지 않음 | 1 |
+| 굿즈 카드: `RETRY_EXHAUSTED` 뒤 새 취소 | 토스 모양 **두 번** | 되살린 행을 같은 취소 ID로 부름. 그사이 같은 주문의 다른 환급이 끝나 잔액으로 가를 수 없으면 결과 모름 → SEV2 | 1 |
+| 굿즈: 새 취소 둘, 또는 새 취소와 계좌 다시 받기가 동시 | 항목 자리로 한쪽만 | 주문 행 잠금으로 한쪽만, 늦은 쪽 409 | 1 |
 
 멈춘 채 남는 것은 A가 `CANCEL_PENDING`인데 결제사가 영영 반영하지 않을 때뿐이다. 그때 B는 계좌 대기로 남고 CS '환불 대기' 건이 열려 있다. 지금도 같다.
 
 #### 5.5 마이그레이션·배포·되돌리기
 
 - **마이그레이션 없음**, 되돌리기 하한 없음(ADR-0467). 새 코드가 쓰는 행의 모양은 지금과 같다.
-- **배포 차례**: core-svc와 purchase-svc 먼저, payment-svc 나중. 되돌릴 때는 payment-svc 먼저다. 새 payment-svc와 옛 core-svc가 함께 있으면, 굿즈의 **같은** 환급이 새 ID로 와서 '다른 환급'으로 보이고 한 번 더 나간다(임시 구현에서 재현, 25,000원 두 번). 반대로 새 core-svc와 옛 payment-svc는 티켓과 같은 꼴이라 괜찮다.
+- **배포 차례를 가리지 않는다**(2026-12-17에 바꿈). 처음에는 'core-svc 먼저'로만 지켰는데, 어기면 굿즈의 같은 환급이 두 번 나갔다. `distinct_refund`가 그 차례를 대신한다.
+
+| 함께 도는 것 | 굿즈 | 티켓 |
+| --- | --- | --- |
+| 새 payment-svc + 옛 core-svc(값 없음) | 지금과 똑같다. 남은 결함도 그대로다(다른 항목은 덜 주고, 옛 환급의 다시 받기는 두 번 나갈 수 있다) | 고쳐짐 |
+| 옛 payment-svc + 새 core-svc(모르는 값은 버려진다) | 같은 항목은 한 번. 다른 항목의 덜 준 환불은 남음 | 지금과 같음 |
+| 둘 다 새것 | 고쳐짐 | 고쳐짐 |
+
+- 하나 남는 틈: 옛 core-svc가 `cancel-{새 ID}-a{n}`으로 보내 놓고 결과를 모르는 환급을 새 core-svc가 이어 받으면 첫 ID가 달라 다른 환급으로 보인다. 계좌를 다시 받은 굿즈 환급이 진행 중일 때만이고, 나간 배포가 없어 지금은 그런 행이 없다. 첫 출시 뒤에 이 고침을 올리게 되면 `merch_refund`에 `replaces_refund_id`가 있고 끝나지 않은 행이 0인지 먼저 본다.
 - 새 payment-svc와 옛 purchase-svc는 계좌 시도 횟수가 더 빨리 닳을 뿐 돈은 같다.
 - 옛 payment-svc 파드가 남은 동안에는 지금 결함이 그대로다.
 - 이미 잘못 적힌 행을 고치는 코드는 두지 않는다. 스테이징·운영에 나간 배포가 없다(ADR-0471 결정 7). 개발·데모 데이터는 payment DB에서 아래로 찾는다. 같은 취소 ID의 시도끼리 겹친 줄은 정상 표시다.
@@ -178,14 +240,17 @@ SELECT p.order_id, p.cancelled_amount, sum(c.amount) AS rows_total, array_agg(c.
 
 | 파일 | 고침 | 역할 |
 | --- | --- | --- |
-| `docs/adr/0474-…`, ADR-0316·0473 머리, payment §4.1·§6·§11, transfer-refund §3.1·§11 R-T43, data.md, payment.proto 주석, 이 파일 | 정본 | plan(이 커밋) |
+| `docs/adr/0474-…`, ADR-0315·0316·0473 머리, payment §4.1·§6·§11, transfer-refund §3.1·§11 R-T43, data.md, payment.proto 주석, 이 파일 | 정본 | plan |
+| `docs/api/proto/peaket/payment/v1/payment.proto`의 `bool distinct_refund = 8`과 그 생성물(`packages/contracts`, `gen`) | 계약 칸. 생성물과 한 커밋이어야 해 구현이 맡는다(지금까지의 계약 고침과 같다) | impl |
+| `services/payment-svc/test-int/merch-va-refund-settle.int.test.ts` | P-T79 ⑥·⑧ 끝에서 끝까지 | test |
 | `services/purchase-svc/test-int/va-refund-settle.int.test.ts`(새) | P-T79 ①~⑤·⑦ 끝에서 끝까지 | test |
 | `services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts`, `services/payment-svc/test/cancel-confirmed-payment-attempt.test.ts` | P-T79의 payment-svc 경계와 §7.2 | test |
 | `services/purchase-svc/test/refund-account-rv28.test.ts`(또는 옆의 새 파일) | 시도 번호 되돌리기(단위) | test |
 | `services/core-svc/test-int/shop-refund-account.int.test.ts`, `services/core-svc/test/merch-refund-retry.test.ts`, `…/merch-unclaimed.test.ts` | P-T79 ⑥ | test |
 | `services/payment-svc/src/modules/payment/domain/confirmed-cancel.ts`, `…/application/cancel-confirmed-payment.ts`, `…/adapters/db/drizzle-confirm-jobs.ts`, `…/domain/ports.ts`(주석) | §5.1. 머리말 주석의 '새 취소 ID 또는'도 고친다 | impl |
 | `services/purchase-svc/src/modules/refund/application/request-refund-account.ts`, `…/domain/ports.ts`, `…/adapters/db/drizzle-cancellation.ts` | §5.2 | impl |
-| `services/core-svc/src/modules/shop/domain/merch-ports.ts`, `…/domain/merch-order.ts`, `…/adapters/db/drizzle-merch-orders.ts`, `…/adapters/memory-merch-orders.ts`, `…/application/merch-refund-account.ts`·`merch-refund-retry.ts`·`merch-unclaimed.ts` | §5.3 | impl |
+| `services/core-svc/src/modules/shop/domain/merch-ports.ts`, `…/domain/merch-order.ts`, `…/adapters/db/drizzle-merch-orders.ts`, `…/adapters/memory-merch-orders.ts`, `…/application/merch-cancel.ts`·`merch-refund-account.ts`·`merch-refund-retry.ts`·`merch-unclaimed.ts`, `…/adapters/grpc-payment.ts` | §5.3 | impl |
+| `services/payment-svc/src/modules/payment/inbound/payment.grpc.ts` | `distinct_refund` 읽기 | impl |
 
 ### 7. 시험 목록
 
@@ -210,6 +275,25 @@ SELECT p.order_id, p.cancelled_amount, sum(c.amount) AS rows_total, array_agg(c.
 | `P-T79 단위 ①` 같은 환급 가르기 | 시도 0·1·3의 자기 키는 참, 다른 ID는 거짓, ID가 `X-a1`인 다른 취소와 `X`의 시도 1은 거짓 | §4.1 | 앞부분 비교 | 실패 |
 | `P-T79 단위 ②` 다른 환급의 갈래 | 앞 행 `CANCEL_PENDING`: 반영이면 보냄, 아니면 보내지 않음. 조회 실패·가를 수 없음·닫기 0행·둘 이상·계좌를 실은 `BUSY`는 `REFUND_ACCOUNT_REQUIRED`·만들기 0(`BUSY`는 전송 0). 지표 값 | §4.1 ①~③ | 결과 모름으로 답함 | 실패 |
 
+**더할 시험(2026-12-17, §5.3을 다시 쓴 뒤).** 따로 적지 않으면 `merch-va-refund-settle.int.test.ts`에 두고 두 결제사 모양으로 돈다. 모두 '한 항목에 한 번'과 세 장부의 합을 본다. 409이면 새 환급 행 0·payment-svc 호출 0·SEV2 한 줄을 함께 본다.
+
+| 이름 앞머리 | 단언 | 정본 | 잡아야 할 틀린 구현 | 기준 트리 |
+| --- | --- | --- | --- | --- |
+| `P-T79 ⑥ 세부 9·10`(이미 있음) | 그대로 둔다. 이은 새 행이 첫 ID·`-a1`로 불렸다는 단언을 더한다 | payment §6 '같은 항목을 새로 취소할 때' ③ | 새 사슬로 만듦 | 돈은 통과, 더한 단언은 실패 |
+| `P-T79 ⑧ 세부 1` 틀린 계좌로 취소 → 새 취소로 환급 → 옛 환급의 계좌 다시 받기(토스 모양) | 마지막은 409, 결제사 [25,000] | ADR-0474 결정 7 | 가장 나중 환급인지 보지 않음 | 실패 |
+| `P-T79 ⑧ 세부 2` 계좌만 잘못 적은 뒤 | {a}가 거절된 뒤 {a, b}를 취소하면 새 사슬·시도 0으로 [50,000]. 네 번 거절(처음 + 다시 받기 셋) 뒤 다시 받기는 409, 새 취소는 [25,000]. 그사이 b가 환급돼 배송비가 붙어도 된다 | 결정 6 첫 줄 | 같은 항목이면 늘 잇기, 첫 행만 보고 '분명함' | 일부 실패(시험 담당이 확인) |
+| `P-T79 ⑧ 세부 3` 결과를 모른 {a} 뒤 일부 겹침 | {a, b}는 409. {b}는 나감. 이어서 {a}는 첫 ID·다음 시도로 나감 | 결정 6 셋째 줄 | 첫 항목만 보고 이음, 겹쳐도 새 사슬 | 실패 |
+| `P-T79 ⑧ 세부 4` 사슬 둘이 만남 | 결과를 모른 {a}와 {b} 뒤 {a, b}는 409, 하나씩은 나감 | 같음 | 하나에만 이음 | 실패 |
+| `P-T79 ⑧ 세부 5` 금액이 다름 | 택배 주문(배송비 3,000원, 에스크로 아님으로 씨앗): 결과를 모른 {a} 25,000 → b 환급 → {a} 새 취소는 28,000이라 409. 옛 환급의 다시 받기는 25,000으로 나감 | 같음 | 새 금액으로 이음 | 실패 |
+| `P-T79 ⑧ 세부 6` 시도 상한 | 결과를 모른 적이 있고 시도 3까지 쓴 사슬: 다시 받기 409·SEV2, 새 취소 409·SEV2 | 같음, payment §6 '굿즈' | 시도 4로 부름, 조용히 409 | 실패 |
+| `P-T79 ⑧ 세부 7` 동시 | 멈춤 자리로 ㉮ 같은 항목 새 취소 둘 ㉯ 새 취소와 옛 환급의 다시 받기 ㉰ 새 취소가 끝나지 않은 행을 읽은 뒤 다시 부르기가 그 행을 거절로 끝냄. 모두 한쪽은 409이고 결제사 한 번. ㉰ 뒤 다시 취소하면 이어진다 | data.md §5 | 잠금 밖에서 읽음, 끝나지 않은 행을 '앞 환급 없음'으로 봄 | 시험 담당이 확인 |
+| `P-T79 ⑧ 세부 8` 카드의 `RETRY_EXHAUSTED` | 답을 잃고 보호기를 닫은 채 1·5·15·60·360분. 보호기를 열고 새 취소 → 결제사 [25,000], 환급 행은 하나이고 답의 취소 ID가 그 행, 원장 25,000. 처리 전에 끊긴 경우는 새 취소가 같은 키로 한 번 보냄. 묶음이 다르면 409 | 결정 6 | 새 ID로 부름(토스 모양에서 두 번), 시도 번호 1로 부름(카드는 거절됨) | 토스 모양 실패 |
+| `P-T79 ⑧ 세부 9` 카드 회귀 | 업무 거절 뒤 새 취소는 새 ID·시도 0으로 나감. 정상 취소의 결제사 호출 수는 지금과 같음 | P-T64 ③ | 카드도 사슬로 이음 | 통과 |
+| `P-T79 ⑧ 세부 10` `distinct_refund`가 없는 굿즈 호출(payment-svc 경계, `payment-cancel-refund-account.int.test.ts`) | 결제 종류가 `MERCH`인 결제에서 답을 잃은 행 뒤, 값 없이 새 ID·시도 1로 부르면 새 전송 0(옛 core-svc). 같은 결제에 값을 참으로 부르면 나감. 티켓은 값이 없어도 나감 | 결정 8 | 값을 보지 않음, 티켓도 값을 요구함 | 첫 단언은 통과, 나머지는 실패 |
+| `P-T79 ⑧ 세부 11` 상태가 바뀐 항목(core-svc `shop-refund-account.int.test.ts`) | 거절 뒤 발송·수령된 항목의 다시 받기는 409·호출 0. 미수령(`CANCELLED`)은 지금처럼 받음 | 결정 7 | 상태를 보지 않음 | 앞은 실패 |
+| `P-T79 ⑧ 세부 12` 미수령 자동 취소(core-svc `merch-unclaimed.test.ts`) | 결과를 모른 적이 있는 항목은 빠지고 나머지로 환급을 만들며 SEV2 한 줄. 모두 빠지면 환급 행 0 | payment §6 | 새 사슬로 만듦, 조용히 뺌 | 실패 |
+| `P-T79 단위 ③` 앞 환급 가르기(core-svc, 순수 함수) | §5.3 표의 줄마다. `attempts` 0·1, 사슬 안의 앞 행만 1인 경우, `PG_REJECTED`, 항목 차례가 달라도 같은 묶음 | 결정 6 | 끝 행만 봄, 묶음을 차례까지 견줌 | 실패(함수 없음이 아니라 저장소 동작으로 쓴다) |
+
 #### 7.2 고칠 기존 시험
 
 임시 구현에서 단위 10개와 통합 7개가 실패했다. 모두 '새 시도'를 **다른** 취소 ID로 만든 P-T76 시험이다. 값은 그대로 두고 앞 행과 새 시도를 **같은 취소 ID**(앞 행 시도 0, 새 시도 1)로 바꾼다.
@@ -219,18 +303,19 @@ SELECT p.order_id, p.cancelled_amount, sum(c.amount) AS rows_total, array_agg(c.
 | `test/cancel-confirmed-payment-attempt.test.ts` | 대역의 앞 행 기본 키를 `cancel-{CANCEL}`로. 이 하나로 10개가 풀린다. 첫 시험의 이름 '새 취소 ID에'는 '같은 취소 ID의 새 시도에'로 |
 | `test-int/payment-cancel-refund-account.int.test.ts` | P-T76 ① 둘, ③ 셋, ④ 둘. M9a 끝의 '옛 시도를 다시 부르면 `REJECTED`'는 같은 ID에서 그대로 맞다 |
 
-core-svc 시험에서 `cancel-{새 ID}`를 단언하는 곳은 시험 담당이 찾아 첫 행 ID로 고친다. purchase-svc의 `refund-account-reentry`·`refund-account`·`cancellation` 통합 시험 61개는 임시 구현에서 그대로 통과했다.
+시험 담당이 이미 쓴 시험 가운데 뜻이 바뀌는 것은 없다. ⑥ 세부 1의 사슬 씨앗 가운데 항목 상태가 §5.3의 조건과 다른 것만 맞춘다. core-svc 시험에서 `cancel-{새 ID}`를 단언하는 곳은 시험 담당이 찾아 첫 행 ID로 고친다. purchase-svc의 `refund-account-reentry`·`refund-account`·`cancellation` 통합 시험 61개는 임시 구현에서 그대로 통과했다.
 
 ### 8. 명령
 
 ```bash
 corepack pnpm exec turbo run build --filter=@peaket/purchase-svc^... --filter=@peaket/payment-svc^... --filter=@peaket/core-svc^... --filter=@peaket/pg-simulator
 corepack pnpm --filter @peaket/payment-svc test test/cancel-confirmed-payment-attempt.test.ts test/confirmed-cancel.test.ts test/cancel-confirmed-payment-refund-account.test.ts
+corepack pnpm --filter @peaket/contracts gen && corepack pnpm --filter @peaket/contracts gen:check
 corepack pnpm --filter @peaket/core-svc test test/merch-refund-retry.test.ts test/merch-unclaimed.test.ts
 # Docker 잠금을 잡고
-corepack pnpm --filter @peaket/payment-svc test:integration test-int/payment-cancel-refund-account.int.test.ts test-int/payment-confirmed-cancel.int.test.ts
+corepack pnpm --filter @peaket/payment-svc test:integration test-int/payment-cancel-refund-account.int.test.ts test-int/payment-confirmed-cancel.int.test.ts test-int/merch-va-refund-settle.int.test.ts
 corepack pnpm --filter @peaket/purchase-svc test:integration test-int/va-refund-settle.int.test.ts test-int/refund-account-reentry.int.test.ts test-int/refund-account.int.test.ts test-int/cancellation.int.test.ts test-int/approval-refund-payment.int.test.ts
-corepack pnpm --filter @peaket/core-svc test:integration test-int/shop-refund-account.int.test.ts
+corepack pnpm --filter @peaket/core-svc test:integration test-int/shop-refund-account.int.test.ts test-int/shop-cancel.int.test.ts
 corepack pnpm exec turbo run typecheck --filter=@peaket/payment-svc --filter=@peaket/purchase-svc --filter=@peaket/core-svc --filter=@peaket/ops-svc
 corepack pnpm lint
 ```
@@ -244,8 +329,11 @@ corepack pnpm lint
 - **가. 회차 취소 행은 계좌를 다시 받은 뒤 결과를 모르면 아무도 다시 부르지 않는다**(높음, 재현함 + 코드). 환급 실행기는 회차 취소 요청 ID가 달린 행을 집지 않고(재현: 여섯 틱 뒤에도 `REFUND_PENDING`), 일괄 작업은 그 항목을 `ACCOUNT_PENDING`으로 이미 끝냈다(코드로 읽음). 계좌 대기 표시도 지워져 팬이 다시 넣을 수 없고 CS 건도 새로 열리지 않는다. transfer-refund §5는 '그 뒤 재시도는 기존 주인 규칙을 따른다'고 했는데 주인이 없다. 이 묶음 뒤 둘째 표는 제대로 나가지만 첫째 행의 이 멈춤은 남는다. 고칠 방향: 환급 실행기가 항목이 `ACCOUNT_PENDING`으로 끝난 행은 집게 한다.
 - **나. 같은 환급의 표시 행이 '대사 완료 원장'에 환급으로 한 번 더 잡힌다**(중간, 재현함). 시도 0이 반영된 것을 시도 1이 알아내면 돈 없는 `CANCELED` 행이 남고, `DrizzleReconciledLedger`는 행 합으로 센다. 100,000원 환급이 200,000원·2건이 됐다. 돈은 맞고 집계만 틀리다. 이 묶음 뒤에는 다른 환급의 표시 행이 생기지 않아 줄지만 같은 환급의 것은 남는다.
 - **다. 포트원 카드에서 앞 취소를 10분 넘게 모르면 뒤 취소가 환급 실패로 끝난다**(낮음, 재현함). 앞 취소가 원장에 들어가기 전의 잔액을 저장해 두고 계속 보내서다. 실행기가 10분 넘게 멈춰야 나고 CS에 보인다.
+- **라. 실제 payment-svc와 이으면 굿즈 취소가 모두 503이다**(높음, 재현함). `GrpcMerchPayments.getPayment`가 `virtual_account`를 `undefined`로만 가르는데 실제 답에는 `null`이 와서 던진다(`Cannot read properties of null (reading 'bank')`). **카드 주문도 같다**: 실제 어댑터로 카드·가상계좌 주문을 하나씩 취소하니 둘 다 503 `dependency-unavailable`, 환급 행 0, 결제사 취소 0이었다. 돈은 틀리지 않지만 굿즈 구매자 취소가 전혀 되지 않는다. 결제 대기 화면의 가상계좌 안내(`merch-orders-read.ts`)도 같은 함수를 쓰지만 그때는 계좌가 있어 던지지 않을 것으로 읽었다. 한 줄 고침이나 이 묶음에 넣지 않는다. **이 결함을 고치는 순간 굿즈 취소가 처음 열리므로, 이 묶음과 함께이거나 뒤에 고쳐야 한다.**
+- **마. 굿즈 계좌 다시 받기는 앞 금액을 그대로 쓴다**(낮음, 코드로 읽음). 그사이 나머지 항목이 환급돼 배송비까지 돌려줄 때가 됐어도 배송비가 빠진다.
 - **같은 환급의 새 시도**: ADR-0316대로 10분을 기다리지 않는다. 팬이 새 계좌를 넣을 수 있는 것은 앞 시도를 보낸 지 1분 뒤의 조회가 '반영 아님'일 때부터라, 결제사가 1분 넘게 늦게 처리해야 두 번 나간다. 토스의 읽기 상한 권고가 60초다.
 - **계좌를 한 번 더 묻는 일**: 두 취소가 겹치면 둘째는 422나 계좌 대기를 받을 수 있다. 화면 글은 그대로 '환불받을 계좌를 입력해 주세요'다.
+- **굿즈의 409**: 결과를 모른 적이 있는 항목을 다른 묶음으로 취소하면 팬은 까닭을 모르는 409를 본다. 화면 글은 바꾸지 않는다. SEV2가 잦으면 안내를 더한다.
 - **시도 상한**: 남이 닫은 시도는 실제로 보낸 것이라 횟수에 든다. 세 번째 시도가 닫히면 팬은 더 넣을 수 없고 CS '환불 대기' 건으로 간다.
 - **실제 결제사 확인**: 가상계좌 환불 직후 조회 잔액이 바로 주는지는 시험 키로 확인하지 못했다. 바로 줄지 않으면 둘째가 계좌 대기로 남는 쪽이다. 다만 10분이 지나도록 줄지 않으면 첫째를 닫고 둘 다 나갈 수 있으므로, 실제 서버 대조 때 먼저 본다.
 
@@ -355,3 +443,4 @@ corepack pnpm lint
 | --- | --- | --- | --- | --- |
 | plan | va-refund-1217-plan | claude-opus-5-5 | 2026-12-17T04:31+09:00 | 2026-12-17T05:03+09:00 |
 | test | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T05:06+09:00 | 2026-12-17T07:02+09:00 |
+| plan | va-refund-1217-plan | claude-opus-5-5 | 2026-12-17T07:03+09:00 | 2026-12-17T07:18+09:00 |
