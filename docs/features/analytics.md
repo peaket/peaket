@@ -128,6 +128,7 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 - `brz_ops_command`: `command_id`, `seq`, `command_kind`, `type`, `actor_role`, `event_id`, `reason_code`, `occurred_at`, `result`, `dry_run`.
 - `brz_ops_case`: `case_id`, `kind`, `status`, `event_id`, `reason_code`, `opened_at`, `due_at`, `closed_at`, `outcome`.
 - `brz_ops_forecast`: `event_id`, `computed_at`, `basis`, `subscriptions`, `ratio_median`, `ratio_upper`, `past_rounds`, `expected_median`, `expected_upper`, `proposed_tier`. 비율과 예상 진입 인원은 중앙값·상단(75번째 백분위) 두 칸이다. ops-svc는 T-30분 예측 줄(`basis` `T_MINUS_30`)을 남길 때 그 회차의 예측 줄 전부를 수집 폴더 `ops-forecast/`에 한 파일로 쓴다. T-30분 뒤에는 예측 줄이 더 생기지 않으므로 온세일 윈도우 종료를 기다리지 않는다(ADR-0416 결정 5·6).
+- `brz_ops_fraud_summary`: `event_id`, `reason_category`, `case_count`, `appeal_requested_accounts`, `appeal_accepted_accounts`, `objection_accepted_accounts`, `actioned_accounts`, `actioned_tickets`. ops-svc 조사 모듈이 `fraudSummaryJsonLines`(camelCase 키)로 수집 폴더 `ops-fraud-summary/`에 JSONEachRow 파일을 쓰고, 마감 실행기가 이 칸으로 옮겨 싣는다(ADR-0470). 계정·사건 ID·묶음 근거·사건 시각은 넣지 않는다. 같은 회차·사유 범주의 줄이 여러 번 실리면 실버 전 단계(`stg_ops_fraud_summary`)가 가장 늦게 실린 줄(`loaded_at`) 하나만 고른다.
 - `brz_ref_event`: `event_id`, `production_id`, `production_name`, `genre`, `venue_id`, `venue_name`, `starts_at`, `open_at`, `sale_end_at`, `seat_count`, `sale_policy`, `promoter_name`, `size_grade`.
 - `brz_ref_seat_map`: `event_id`, `layout_version`, `section_id`, `section_name`, `tier_id`, `price`, `seat_count`, `seat_index_from`, `seat_index_to`.
 | 비용(네임스페이스·라벨별 할당 비용, 비용 할당 태그별 일 비용) | 비용 내보내기 잡, 하루 1회 | CSV·Parquet(gzip 가능), 200MB [가정] | `brz_cost` |
@@ -260,6 +261,7 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 | F14 | `fct_cost_daily` | 거래 집계 | 날짜 × 회차 배분 × 비용 항목 | 금액(원) |
 | F15 | `fct_sales_daily` | 거래 집계 | 날짜 × 회차 × 등급 × 결제사 | 판매 좌석, 주문, 판매 금액(승인 금액), 되돌림(입금 되돌림의 좌석·금액), 반환 좌석(예매 취소·회차 취소로 RETURNED)(가산). 그날 지금 판매 중인 좌석 = 그날까지의 판매 좌석 − 되돌림 좌석 − 반환 좌석. R3 판매 대금 = 판매 금액 합 − 되돌림 금액 합(추천 적용 2026-10-28, 기술 검토 높음-23) |
 
+- F11 `fct_event_summary`의 부정 예매 집계 칸 이름은 `fraud_case_count`, `fraud_appeal_requested_accounts`, `fraud_appeal_accepted_accounts`, `fraud_objection_accepted_accounts`, `fraud_actioned_accounts`, `fraud_actioned_tickets`이다. 각 값은 그 회차 `brz_ops_fraud_summary` 줄의 회차 합계이고, 요약 줄이 없는 회차는 NULL이다(ADR-0470).
 - 비율과 분위수는 저장하지 않는다. 분자·분모와 히스토그램 버킷을 저장하고 지표 뷰에서 계산한다(킴볼의 비가산 측정값 처리). 그래야 회차를 합칠 때 평균이 틀리지 않는다.
 - 반가산 측정값(대기 인원, 구매 세션 수)은 시간 축으로 더하지 않는다. 지표 뷰가 최대·평균만 낸다.
 - 사람에 대한 판단이 차원으로 든 F3·F6과 F13의 이의 제기 행은, 골드에 쓸 때 세션(건) 5 [가정] 미만 칸을 '기타'로 합친다(§11 '작은 칸 합치기', 기술 검토 낮음-047).
@@ -377,7 +379,7 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 | 29 | 1,000장당 비용 대비 수수료 | 1,000장당 수수료 ÷ 1,000장당 비용(1보다 작으면 비용이 수수료보다 크다) | F14·F11 | R3 | 규칙(수수료 구조가 정해진 뒤) |
 | 30 | 현장 입장률·현장 거부 | 입장한 티켓 ÷ 발권한 티켓, 거부는 사유별로 | F10 | R3 | 관측 |
 | 31 | 수요 예측 오차 | 진입 인원(1번) ÷ T-30분 예측 중앙값, 진입 인원 ÷ 예측 상단, 상단을 넘었는지 여부 | F1, `dim_event` | R1 | 관측(상단을 넘은 회차가 한 분기에 2회를 넘으면 예측 식을 다시 본다, ADR-0078) |
-| 32 | 부정 예매 소명 인정 비율(오탐률) | 소명이 인정된 계정 ÷ 소명을 요청한 계정(POL-046 ③). 이의 인정 수를 함께 보인다(추천 적용 2026-10-31, ADR-0171 결정 6) | F11 | R3 | 관측(첫 세 회차가 20% [가정]를 넘으면 후보 규칙과 조치 기준을 다시 본다, ADR-0171 '되돌릴 조건') |
+| 32 | 부정 예매 소명 인정 비율(오탐률, `fraud_appeal_acceptance_rate`) | 소명이 인정된 계정 ÷ 소명을 요청한 계정(POL-046 ③). 이의 인정 수를 함께 보인다(추천 적용 2026-10-31, ADR-0171 결정 6) | F11 | R3 | 관측(첫 세 회차가 20% [가정]를 넘으면 후보 규칙과 조치 기준을 다시 본다, ADR-0171 '되돌릴 조건') |
 
 '규칙'은 docs/planning/01 §3.2 결정 규칙 표의 행을 가리킨다. 기준값과 적용 조건은 그 표가 정본이다.
 
