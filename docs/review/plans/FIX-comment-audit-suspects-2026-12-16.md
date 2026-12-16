@@ -154,7 +154,8 @@ corepack pnpm --filter @peaket/ops-svc test:integration test-int/command-executi
 ### 8. 남은 위험
 
 - 재인증 토큰은 확인하는 순간 쓰인다. 그 뒤 409·422로 끝나면 commander가 다시 인증해야 한다. 잠금 안에서 외부 키 묶음을 읽지 않으려고 받아들인다.
-- `deploy/workloads/core-svc/values.yaml`의 환경 값은 아직 비어 있다(F-09-2 몫). 키 묶음 주소가 없으면 간격 예외는 늘 403이다. 닫히는 쪽이고 예매자 명단 내려받기와 같다.
+- 배포 값(N-4): 구현 때 `deploy/workloads/core-svc/values.yaml`에 공개키 묶음 주소를 ops-svc와 같은 값으로 넣었다. 대기열 Redis 주소는 Secret 몫이라 아직 비어 있고, 그대로 운영에 올리면 올바른 토큰도 여전히 403이다(닫힌 한 번 쓰기 저장소가 거절한다. 닫히는 쪽이고 예매자 명단 내려받기와 같다). 남은 값은 `docs/lanes/lane2-cleanup.md`에 적었다.
+- 한 번 쓰기는 서비스마다 따로다(N-2, `docs/data.md` §3 `reauth:jti`). `OPS_COMMAND` 토큰 하나가 5분 안에 ops-svc와 core-svc에서 한 번씩 통할 수 있다. 토큰과 그 commander 세션을 함께 가져야 하므로 받아들인다.
 - 하루 검증은 마지막 판만 본다. 옛 판으로 만든 묶음은 새 판이 생긴 뒤 그 옛 판이 바뀌어도 걸리지 않는다. 정본은 '회차의 판'이라고만 적어 모든 판인지 분명하지 않다. 묶음 파일 자체의 해시는 따로 매일 본다.
 - 같은 멱등 키로 다시 온 내보내기는 막히기 전의 첫 답을 그대로 준다. 지금 묶음 해시 불일치도 같다.
 
@@ -198,7 +199,21 @@ corepack pnpm --filter @peaket/ops-svc test:integration test-int/command-executi
 
 ## 시험 결과
 
-(구현 담당이 적는다)
+구현 담당 `suspects-1216-impl`, 2026-12-16. 기준은 `origin/develop` `ca0a90bff` 위로 옮긴 가지다. 고정한 시험 파일은 고치지 않았다.
+
+| 확인 | 결과 |
+| --- | --- |
+| 고정 시험 | ops-svc 39개, core-svc 19개, 웹 19개, core-svc 통합 `ops-event.int.test.ts` 6개(실제 DB) 모두 통과 |
+| 타입 검사(ops·core·purchase·bundle·web), `pnpm lint` | 통과 |
+| 단위 전체 | purchase-svc 4,821개, core-svc 1,707개 통과. ops-svc는 파일 287개 중 14개, 웹은 1,600개 중 3개가 첫 실행에서 실패 |
+| 통합 전체 | 첫 실행에서 실패한 파일이 core-svc 95개 중 9개, ops-svc 97개 중 3개, purchase-svc 96개 중 3개 |
+| 실패한 파일만 다시 | 단위 14개 파일과 웹 파일 하나, 통합 15개 파일 모두 통과 |
+| 배포 값·메시 정적 시험 | 108개 통과 |
+| 문서 점검 | 오류 0 |
+
+- **첫 실행의 실패**: 다른 세션의 시험과 겹쳐 장비가 바쁠 때 났다. 단위와 core-svc 통합의 오류는 준비·시험·Redis 마감의 시간 초과와, 자식 프로세스가 제때 답하지 않은 것이었다. ops-svc·purchase-svc 통합은 시간 초과 말고 값이 다른 단언 실패도 있었다. 이번에 고친 코드의 시험이 아니고 다시 돌려 모두 통과했지만, 하나하나의 까닭은 파고들지 않았다. 한 번에 모두 통과한 전체 실행은 없으므로 CI에서 확인한다.
+- **돌리지 않은 것**: 웹 첫 JS 예산과 브라우저 검사.
+- **리뷰 참고의 처리**: N-1 공용 확인기를 쓴다. N-2 §8과 `docs/data.md` §3에 적었다. N-3 `Retry-After` 5초다. N-4 공개키 묶음 주소를 배포 값에 넣고 나머지는 `docs/lanes/lane2-cleanup.md`에 남겼다. N-5 빈 목록도 마지막 판으로 본다.
 
 ## 리뷰
 
@@ -232,3 +247,4 @@ corepack pnpm --filter @peaket/ops-svc test:integration test-int/command-executi
 | plan | suspects-1216-plan | claude-opus-5-5 | 2026-12-16T19:15+09:00 | 2026-12-16T19:35+09:00 |
 | test | suspects-1216-test | claude-opus-5-5 | 2026-12-16T19:37+09:00 | 2026-12-16T19:58+09:00 |
 | review | suspects-1216-review | claude-opus-5-5 | 2026-12-16T20:00+09:00 | 2026-12-16T20:05+09:00 |
+| impl | suspects-1216-impl | claude-opus-5-5 | 2026-12-16T20:06+09:00 | 2026-12-16T21:22+09:00 |

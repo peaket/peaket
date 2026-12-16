@@ -343,10 +343,10 @@
 
 재현 명령·출력·고칠 설계는 `docs/review/plans/FIX-comment-audit-suspects-2026-12-16.md`에 있다.
 
-- ops-svc `modules/investigations/application/verify-daily.ts`: **결함**. 판이 `MISMATCH`여도 그 판을 쓰는 증거 묶음을 내보낸다. 같은 계획에서 고친다.
-- core-svc `ops-event.controller.ts`·`change-event-scale.ts`: **결함**. commander 간격 예외가 재인증 토큰 없이 통과한다. 게이트웨이도 보지 않는다. 같은 계획에서 고친다.
-- purchase-svc `approval-refund.ts`의 `deadlineMs`: **결함 아님**. 어댑터 상한이 늘 더 짧아 마감이 같다. 단위를 오해하게 하는 주석만 고친다.
-- 팬 웹 `ShopResultLive.tsx`: **결함**. 숨은 탭에서 조회가 한 번 돌면 다시 보여도 폴링이 멈춘 채다. 같은 계획에서 고친다.
+- ops-svc `modules/investigations/application/verify-daily.ts`: **닫힘**(결함, 2026-12-16 고침). 판이 `MISMATCH`면 그 판을 쓰는 증거 묶음은 양식 셋 모두 409다(FX-T14 ⑬).
+- core-svc `ops-event.controller.ts`·`change-event-scale.ts`: **닫힘**(결함, 2026-12-16 고침). commander 간격 예외는 잠금 전에 재인증 토큰을 본다. 없거나 틀리면 403, 확인하지 못하면 503이다(C-T43 ⑬·⑭).
+- purchase-svc `approval-refund.ts`의 `deadlineMs`: **닫힘**(결함 아님). 어댑터 상한이 늘 더 짧아 마감이 같다. 단위를 오해하게 하는 주석만 고쳤다.
+- 팬 웹 `ShopResultLive.tsx`: **닫힘**(결함, 2026-12-16 고침). 다시 보이면 이어 묻고, 끝났거나 10분이 지난 결제는 묻지 않는다(SCR-015 결과 ⑥~⑧).
 
 확인하다 새로 찾은 것(이번 범위 밖, 소유자 결정 전에는 고치지 않는다):
 
@@ -354,6 +354,7 @@
 - purchase-svc `approval-refund.ts`(A등급, 환불 막힘): 표가 둘 이상인 주문의 결제 취소가 '결과 모름'이면, 결제에는 합계로 보내고 취소 행은 표마다 나눠 적는다. 환급 실행기의 다시 시도가 같은 취소 ID에 다른 금액을 보내게 된다. 보낸 값과 행은 재현했고, payment-svc가 그것을 `AMOUNT_MISMATCH`로 거절하는 것은 코드로만 읽었다.
 - core-svc `change-event-scale.ts`: openapi는 사유가 감사 로그에 남는다고 하는데 받은 `reason`을 쓰는 곳이 없다. 읽기만 했다.
 - 관제 화면 SCR-048: `design/d5` '올리기 간격 충돌' 행의 commander [간격 예외로 올리기] 단추가 없다(화면은 `intervalException`을 보내지 않는다). 읽기만 했다.
+- core-svc 운영 배포 값: 공개키 묶음 주소 `PEAKET_IDENTITY_JWKS_URL`은 넣었다. 대기열 Redis 주소 `PEAKET_QUEUE_REDIS_URL`은 Secret `core-svc-secrets`에 더할 몫이고, 없으면 재인증이 필요한 셋(간격 예외, 예매자 명단, 배송 명단)이 올바른 토큰도 늘 403이고 시작할 때 알리지 않는다. 발급자 `PEAKET_IDENTITY_ISSUER`는 ops-svc와 같이 코드 기본값을 쓰므로, 운영 발급자를 정할 때 identity-svc와 함께 두 서비스에 넣는다. 첫 운영 쪽 배포 전에 채운다.
 
 그 밖에 남은 것:
 
