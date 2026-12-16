@@ -160,6 +160,30 @@ docker run --rm peaket-bench:devdeps -e "console.log(require('@confluentinc/kafk
 
 ## 실패 확인
 
+2026-12-16, 계획 커밋 `9d89c4119` 위에 시험만 더한 트리에서 잰 결과다.
+
+- **명령**: `node --test tools/ci/audit-locks.test.mjs tools/ci/vuln-deadline.test.mjs tools/ci/security-scan-workflow.test.mjs tools/ci/check-trust-exceptions.test.mjs`
+- **결과**: 89개(안쪽 시험 포함) 가운데 54개 실패, 35개 통과, 건너뜀 0. 기존 시험은 모두 통과했고, 열한 시험은 모두 하나 이상 실패했다.
+
+| 시험 | 실패한 까닭 |
+| --- | --- |
+| ①~⑥, ⑧ ㉮ | `tools/ci/audit-locks.mjs`가 없다 |
+| ⑦ | `Unknown option '--workspace'`. 그 앞의 '주지 않으면 지금 출력 그대로' 단언은 통과했다 |
+| ⑧ ㉯ | `tools/doc-check/mermaid`의 npm 잠금이 추적되고 `pnpm-lock.yaml`이 없다 |
+| ⑨ | `cross-spawn` 7.0.6, `tar` 7.5.22(두 곳), `ws` 7.5.13·8.22.1(두 곳), `zod` 3.25.76이 수정 판보다 낮다. mermaid는 pnpm 잠금이 없다 |
+| ⑩ | `audit-locks.mjs`를 부르는 단계가 없다 |
+| ⑪ | pnpm 설치 단계가 없고, 안내 글 두 곳에 `npm ci`가 남아 있다 |
+
+- **이미 통과하는 보호 시험**: ⑧ ㉯의 나머지 다섯 폴더다. 저장소 밖 사본에서 `minimumReleaseAge`를 0으로 바꾸거나 지우고, `trustPolicy`를 지우고, `packageManager`를 다른 판으로 바꾸거나 지웠더니 다섯 모두 실패했다. 되돌리자 통과했다.
+- **시험이 풀 수 있는 것인지**: 저장소 밖 사본에 임시 구현과 3.1의 판·워크플로를 넣었더니 `audit-locks.test.mjs`와 `security-scan-workflow.test.mjs`가 모두 통과했다(83개). ⑦도 임시 구현에서 통과했다. 사본은 커밋하지 않았다.
+- **틀린 구현을 막는지**: 같은 사본에서 하나씩 틀리게 바꿨고 모두 잡혔다. 마지막 폴더의 결과만 돌려줌, 첫 실패에서 멈춤, 모르는 잠금 무시, 던진 오류나 빈 결과를 넘김, pnpm 종료 코드 0이면 판정을 건너뜀, 한글 경로를 놓침, 결과 파일 이름이 겹침, 하위 폴더의 `--root`나 `--exceptions`를 넘기지 않음, `uv.lock`을 이름만으로 허용, 명령줄로 부르면 아무 일도 하지 않음.
+
+계획에 없어 시험이 정한 모양은 셋이다.
+
+1. `findLocks`의 `notAudited` 한 줄은 `{ path, reason }`이다. Terraform 잠금도 파일마다 한 줄이다.
+2. 판정 보고서에 `workspace` 칸을 둔다. `--workspace`를 주지 않으면 칸도 없다. `--out` 폴더는 없으면 만들고, 그 아래 파일 이름은 정하지 않되 `a-b/c`와 `a/b-c`처럼 비슷한 폴더끼리 겹치지 않아야 한다.
+3. 감사 결과를 읽지 못한 폴더도 이름을 출력에 남기고, 나머지 폴더를 끝까지 본다.
+
 ## 시험 결과
 
 ## 담당 표
@@ -167,3 +191,4 @@ docker run --rm peaket-bench:devdeps -e "console.log(require('@confluentinc/kafk
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | devdeps-1216-plan | claude-opus-5-5 | 2026-12-16T12:33+09:00 | 2026-12-16T12:48+09:00 |
+| test | devdeps-1216-test | claude-opus-5-5 | 2026-12-16T12:50+09:00 | 2026-12-16T13:00+09:00 |

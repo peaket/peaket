@@ -320,6 +320,53 @@ test('[ASVS v5.0.0-15.1.1] pnpm auditConfig 무시 설정(ignoreGhsas·ignoreCve
   assert.equal((await runAt(rootWith({ 'package.json': '{' }))).code, 1);
 });
 
+// ---------- 따로 잠근 작업 공간(docs/devops.md §4.4 '따로 잠근 작업 공간', FIX-dev-tool-vulns-2026-12-16 계획 3.4·5절 ⑦) ----------
+test('BAS-010 LOCK ⑦ --workspace를 주면 알림·요약·보고서에 폴더 이름을 붙이고 예외 목록 알림을 내지 않으며, 주지 않으면 지금 출력 그대로다', async () => {
+  const MOD = 'GHSA-dddd-eeee-ffff';
+  const { dir, paths } = files({
+    'bad.json': auditText([advisory(), advisory({ id: 2, github_advisory_id: MOD, module_name: 'mid', severity: 'moderate' })]),
+    'ok.json': auditText([]),
+    'empty.json': '',
+    // 어느 발견에도 맞지 않는 예외 둘: 하나는 유효하고 하나는 만료됐다
+    'ex.json': exceptionsText([exception({ package: 'unused@1.0.0' }), exception({ package: 'stale@1.0.0', createdOn: '2026-10-01', expiresOn: '2026-10-20' })]),
+  });
+  const judgeFile = async (audit, args = []) => {
+    const report = join(dir, 'report.json');
+    const summary = join(dir, 'summary.md');
+    writeFileSync(summary, '');
+    const r = await run(['--audit', paths[audit], '--exceptions', paths['ex.json'], '--report', report, ...NOW, ...args], { env: { GITHUB_STEP_SUMMARY: summary } });
+    return { ...r, lines: r.out.split(/\r?\n/), summary: readFileSync(summary, 'utf8'), report: audit === 'empty.json' ? null : JSON.parse(readFileSync(report, 'utf8')) };
+  };
+  const WS = ['--workspace', 'tools/spec-check'];
+
+  const plain = await judgeFile('bad.json');
+  assert.equal(plain.code, 1, plain.out);
+  assert.match(plain.out, /쓰이지 않는 예외: unused@1\.0\.0/);
+  assert.match(plain.out, /만료된 예외: stale@1\.0\.0/);
+  assert.ok(plain.lines.some((l) => l.startsWith(`막음: 유효한 예외가 없는 높음 취약점: left-pad@1.3.9 ${GHSA} `)), plain.out);
+  assert.ok(plain.lines.some((l) => l.startsWith(`알림: 취약점(알림만): mid@1.3.9 ${MOD} `)), plain.out);
+  assert.ok(plain.summary.startsWith('## 취약점 조치 기한 판정(2026-11-10, 한국 날짜)\n'), plain.summary);
+  assert.equal('workspace' in plain.report, false);
+
+  const named = await judgeFile('bad.json', WS);
+  assert.equal(named.code, plain.code, named.out);
+  assert.ok(named.lines.some((l) => l.startsWith('막음') && l.includes('tools/spec-check') && l.includes(GHSA)), named.out);
+  assert.ok(named.lines.some((l) => l.startsWith('알림') && l.includes('tools/spec-check') && l.includes(MOD)), named.out);
+  assert.doesNotMatch(named.out, /쓰이지 않는 예외|만료된 예외/);
+  assert.match(named.summary, /tools\/spec-check/);
+  assert.equal(named.report.workspace, 'tools/spec-check');
+  assert.deepEqual(named.report.blocking.map((f) => f.advisory), [GHSA]);
+
+  // 통과와 닫힘 실패의 종료 코드도 같다. 읽지 못한 폴더가 어디인지 알린다
+  assert.equal((await judgeFile('ok.json')).code, 0);
+  const ok = await judgeFile('ok.json', WS);
+  assert.equal(ok.code, 0, ok.out);
+  assert.equal((await judgeFile('empty.json')).code, 1);
+  const unread = await judgeFile('empty.json', WS);
+  assert.equal(unread.code, 1);
+  assert.ok(unread.lines.some((l) => l.startsWith('막음') && l.includes('tools/spec-check')), unread.out);
+});
+
 // W4-CIFIX-5(OPEN[61] (가)): 저장소의 실제 예외 파일이 tar 7.5.24 높음 19건을 30일 예외로 받는다(수정 판 tar 8은 설치 도구를 깬다, 이슈 #81).
 // 아래 목록은 develop 실행 22428e3b4의 dependencies 잡 로그에서 가린 GHSA 열아홉 개다.
 const TAR_GHSA = [
