@@ -202,7 +202,28 @@ corepack pnpm --filter @peaket/ops-svc test:integration test-int/command-executi
 
 ## 리뷰
 
-(리뷰 담당이 적는다)
+### 1차 (2026-12-16, 시험 `dbeddfff0`)
+
+- **판정**: 통과, 고침 필요 없음. **시험을 고정한다.**
+- **돌린 것**: 지금 트리에서 ops-svc 39개 중 3개, 웹 19개 중 9개, core-svc는 시험 3개와 새 파일 하나가 '실패 확인'과 같은 까닭으로 실패한다. §4대로 리뷰 담당이 따로 쓴 임시 구현에서는 ops-svc 39개, core-svc 19개, 웹 19개가 모두 통과했고 core-svc 타입 검사도 통과했다(임시 구현은 되돌렸다). 통합 시험 `ops-event.int.test.ts`는 이 셸에서 Docker를 찾지 못해 돌리지 못했고 읽기만 했다.
+
+| 본 것 | 결과 |
+| --- | --- |
+| 재인증 | 서명·토큰 종류·만료·계정·세션·대상·작업 묶음·패스키·한 번 쓰기를 실제 서명한 토큰으로 확인기와 HTTP 양쪽에서 본다. 공개키 묶음 장애와 한 번 쓰기 저장소 장애는 모두 503이고 규모가 그대로다. ops-svc `JwksApprovalVerifier`와 같은 규칙이다 |
+| 작업 묶음 `OPS_COMMAND` | 맞다. openapi의 관제 재인증 요청이 받는 값이고, 관제 화면이 이미 이 값으로 패스키까지 확인한 토큰을 받는다(같은 SCR-048의 판매 중지도 이 값이다). 정상 commander가 막히지 않는다. 지금 화면은 간격 예외를 보내지 않으므로 깨지는 화면도 없다 |
+| gw-ops | `X-Reauth-Token`을 지우지 않는다. 지우는 머리 목록에 없고 교차 출처 허용 머리에 있다. 로컬 관제 프록시도 그대로 넘긴다 |
+| 고친 C-T43 시험 | 약해지지 않았다. 단위는 409·403 단언이 그대로고 마지막 200에만 토큰을 붙였다. 통합은 토큰 없음과 다른 작업 묶음의 403, 규모·판 그대로를 더했다 |
+| 내보내기 | 양식 셋(`EvidenceExportKind` 전부)이 막히고 흔적이 남지 않는다. `OK`로 돌아온 판과 쓰지 않은 판은 나간다 |
+| 이어 묻기 | 실제 부품의 `useEffect`와 실제 간격 함수를 가짜 시계로 돌려 조회 수와 화면 제목을 본다. 소스 글자를 찾지 않는다 |
+
+**참고**(시험 고정을 막지 않는다)
+
+- N-1 발급자가 다른 토큰은 틀린 토큰 목록에 없다. 공용 확인기가 발급자를 꼭 받고 그 시험(`packages/platform/test`)이 거절을 본다. 구현은 공용 확인기를 쓰고 직접 풀지 않는다.
+- N-2 한 번 쓰기는 서비스마다 따로다(`docs/data.md` §3 `reauth:jti`). core-svc는 대기열 Redis, ops-svc는 재인증 Redis를 쓰므로 `OPS_COMMAND` 토큰 하나가 5분 안에 두 서비스에서 한 번씩 통할 수 있다. 토큰과 그 commander 세션을 함께 훔쳐야 하고 이미 있는 한계와 같은 종류라 받아들인다. §8에 남은 위험으로 더하고, 그 표의 'core-svc 명단 내려받기는 대기열 Redis'에 규모 올리기를 함께 적는다.
+- N-3 503의 `Retry-After`는 시험이 보지 않는다. ops-svc와 같게 5초로 둔다(`docs/features/control-tower.md` §3). openapi의 이 경로에는 503 응답이 적혀 있지 않다.
+- N-4 배포 값: 로컬 데모(`deploy/envs/local/demo/core-svc.yaml`)에는 공개키 묶음 주소·발급자·대기열 Redis가 다 있다. `deploy/workloads/core-svc/values.yaml`은 비어 있고 이를 보는 시험도 없다. 그대로 운영에 올리면 올바른 토큰도 늘 403이고 시작할 때 알리지 않는다. 운영은 아직 없고 다른 공통 값도 같은 자리에서 비어 있어 막지 않는다. §8이 넘긴 F-09-2의 단계 BAS-050·BAS-060은 이미 체크됐으므로, 기록 담당이 `docs/lanes/lane2-cleanup.md`에 '운영 값 세 개(`PEAKET_IDENTITY_JWKS_URL`·`PEAKET_IDENTITY_ISSUER`·`PEAKET_QUEUE_REDIS_URL`)'를 남긴다.
+- N-5 판 목록이 빈 배열인 묶음은 시험이 보지 않는다(목록 칸이 없는 것만 본다). 구현은 빈 배열도 '목록 없음'으로 보고 마지막 판을 확인한다.
+- N-6 서버 오류 뒤의 다시 묻기(2초)는 숨은 탭과 10분 상한을 보지 않는다. 전부터 있던 동작이고 이 묶음의 목표 밖이다. '숨은 동안 예약 0'은 정상 답일 때만 시험한다.
 
 ## 담당 표
 
@@ -210,3 +231,4 @@ corepack pnpm --filter @peaket/ops-svc test:integration test-int/command-executi
 | --- | --- | --- | --- | --- |
 | plan | suspects-1216-plan | claude-opus-5-5 | 2026-12-16T19:15+09:00 | 2026-12-16T19:35+09:00 |
 | test | suspects-1216-test | claude-opus-5-5 | 2026-12-16T19:37+09:00 | 2026-12-16T19:58+09:00 |
+| review | suspects-1216-review | claude-opus-5-5 | 2026-12-16T20:00+09:00 | 2026-12-16T20:05+09:00 |
