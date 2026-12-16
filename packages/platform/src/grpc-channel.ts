@@ -87,6 +87,7 @@ export interface GrpcInterceptorOptions {
 }
 
 const tracer = trace.getTracer('@peaket/platform');
+/** gRPC 데드라인(Date·숫자·없음)을 ms로. 없으면 무한이다 */
 const deadlineMs = (d: grpc.Deadline | undefined): number => (d === undefined ? Number.POSITIVE_INFINITY : d instanceof Date ? d.getTime() : d);
 
 /**

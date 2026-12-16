@@ -70,6 +70,7 @@ export type RunbookVerification = { readonly ok: true; readonly digest: string }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const KIND = /^CONTROL_KIND_[A-Z0-9_]+$/;
+/** 글이 제어 문자(줄바꿈·탭·U+2028 등)를 품었는가. 사유 글이 로그 줄을 가르거나 표시를 속이지 않게 막는다 */
 const hasControl = (t: string): boolean => {
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
@@ -126,6 +127,8 @@ export function parseRunbookControl(bytes: Buffer | Uint8Array): { ok: true; bun
   const expiresAt = raw.expiresAt;
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version <= 0) return { ok: false, reason: 'bundle-malformed' };
   if (typeof issuedAt !== 'number' || typeof expiresAt !== 'number' || !Number.isSafeInteger(issuedAt) || !Number.isSafeInteger(expiresAt)) return { ok: false, reason: 'bundle-malformed' };
+  // version은 issuedAt(밀리초)과 같다. ops-svc가 멈춰 원장을 못 읽어도 CLI가 만든 시각을 판으로 써서,
+  // 복구 뒤 ops-svc가 보내는 판과 같은 눈금으로 견주게 한다(F-02-7 계획 §2)
   if (version !== issuedAt) return { ok: false, reason: 'bundle-malformed' };
   if (expiresAt <= issuedAt) return { ok: false, reason: 'bundle-malformed' };
   if (typeof raw.reason !== 'string' || raw.reason.length === 0 || raw.reason.length > RUNBOOK_REASON_MAX || hasControl(raw.reason)) return { ok: false, reason: 'bundle-malformed' };

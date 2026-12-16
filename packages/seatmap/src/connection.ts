@@ -88,6 +88,10 @@ function assertSecure(url: string): void {
   throw new Error('좌석 연결은 wss만 쓴다(로컬 개발 주소 말고는 ws를 거부한다)');
 }
 
+/**
+ * 좌석 델타 소켓을 연다. 끊기면 닫힘 코드에 따라 다시 붙거나 끝내고, 한 번도 열리지 못한 닫힘이 이어지면
+ * HTTP로 토큰을 확인한다(ADR-0240). 다시 붙은 뒤에는 구독을 다시 보내 그 구역 스냅샷을 맞춘다.
+ */
 export function createSeatConnection(d: SeatConnectionDeps) {
   assertSecure(d.url);
   const auth = d.auth ?? 'subprotocol';

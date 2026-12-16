@@ -66,6 +66,7 @@ export function kstDayStart(ms: number): number {
   return Math.floor((ms + KST_OFFSET_MS) / DAY) * DAY - KST_OFFSET_MS;
 }
 
+/** 한국 시각 기준 정비 시간(04:00 이상 06:00 미만)인가. 이 밖에는 파티션을 지우지 않는다(ignoreWindow를 준 때만 예외) */
 export function inMaintenanceWindow(ms: number): boolean {
   const hour = ((ms + KST_OFFSET_MS) % DAY) / HOUR;
   return hour >= MAINTENANCE_WINDOW_KST.startHour && hour < MAINTENANCE_WINDOW_KST.endHour;

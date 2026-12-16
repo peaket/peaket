@@ -117,6 +117,7 @@ export function SeatFillPanel({
     );
   }
 
+  // onChange가 없으면(미리보기) 처음 값만 쓰는 비제어로, 있으면 상태를 따르는 제어로 쓴다
   const radio = (name: string, value: string, label: string, checked: boolean, onChange?: () => void) => (
     <label className="check-row" style={rowStyle}>
       <input className="rd" type="radio" name={`${uid}-${name}`} value={value} defaultChecked={onChange ? undefined : checked} checked={onChange ? checked : undefined} onChange={onChange} />

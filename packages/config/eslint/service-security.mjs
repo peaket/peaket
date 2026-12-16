@@ -1,4 +1,5 @@
 // 서비스 보안 린트(BUILD_ORDER BAS-010 ①, ADR-0259 결정 10·11). 새 패키지 없이 이 파일의 작은 규칙(peaket-service/*)으로 둔다.
+// 규칙 시험은 service-security.test.mjs다(실행: cd packages/config && node --test "eslint/*.test.mjs"). 허용 목록 파일도 함께 본다.
 // - no-direct-outbound-http(V-T31 ③, ASVS 15.3.2, FND-060이 넘긴 것): 서비스 코드는 바깥 HTTP를 공용 외부 호출 클라이언트
 //   (@peaket/platform의 createExternalHttpClient: 리디렉트를 따르지 않고 추적 머리를 싣지 않는다)로만 부른다. 그 밖에서 전역 fetch,
 //   node:http·node:https(접두사 없는 http·https도)의 요청 함수(request·get)와 ClientRequest, node:http2의 connect, undici를 쓰면 막는다.

@@ -12,6 +12,8 @@ const KINDS = ['json', 'avro'];
 const kindOf = (message, doc) => (/avro/i.test(message?.contentType ?? doc.defaultContentType ?? '') ? 'avro' : 'json');
 
 /**
+ * 메시지마다 GET /messages/<이름>과 200 응답을 붙인 OpenAPI 문서를 만든다. 응답 스키마는 그 메시지 본문 스키마를 가리킨다.
+ * 그래서 oasdiff가 메시지 본문의 필드·열거 기호 지우기를 응답 규칙으로 분류한다.
  * @param {any} asyncapi 읽은 AsyncAPI 문서
  * @param {'json' | 'avro'} [kind] 이 형식의 메시지만 작업으로 만든다(없으면 모두)
  * @returns {{ openapi: string, info: { title: string, version: string }, paths: Record<string, any>, components: { schemas: Record<string, any> } }}

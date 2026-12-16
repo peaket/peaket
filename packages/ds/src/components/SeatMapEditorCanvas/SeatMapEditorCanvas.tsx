@@ -39,6 +39,7 @@ export interface SeatMapEditorCanvasProps {
   style?: CSSProperties;
 }
 
+/** 좌석 점을 viewBox 좌표에서 상자 기준 %로 바꾸고, 점 가운데가 좌표에 오도록 왼쪽·위로 절반만큼 당긴다 */
 function seatStyle(s: EditorSeat, vb: ViewBox, size: number): CSSProperties {
   const [vx, vy, vw, vh] = vb;
   const half = size / 2;
@@ -76,6 +77,7 @@ export function SeatMapEditorCanvas({
   style,
 }: SeatMapEditorCanvasProps) {
   const [vx, vy, vw, vh] = viewBox;
+  // 격자 맞춤을 켜면 보드처럼 24px 칸 무늬를 깐다
   const gridBg: CSSProperties = grid
     ? {
         backgroundImage:

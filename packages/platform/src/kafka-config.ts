@@ -88,6 +88,10 @@ export const KAFKA_AUTH_LOCKED = [
   'ssl.ca.certificate.stores',
 ] as const;
 
+/**
+ * 덧붙일 설정에서 잠긴 이름을 걸러 낸다: 인증을 골랐으면 인증 이름, 늘 kafkaJS 묶음과 필수 이름은 받지 않는다.
+ * 하나라도 있으면 던진다(필수 값이 조용히 바뀌지 않게). 통과한 이름만 새 객체로 돌려준다.
+ */
 function checkExtra(extra: Extra | undefined, locked: readonly string[], side: string, auth?: KafkaAuth): Extra {
   const out: Extra = {};
   for (const [k, v] of Object.entries(extra ?? {})) {
@@ -104,12 +108,14 @@ function authTop(o: Pick<KafkaClientBase, 'auth'>): Record<string, unknown> {
   return o.auth?.caLocation ? { 'ssl.ca.location': o.auth.caLocation } : {};
 }
 
+/** 호환 묶음에 넣는 최소 값: 브로커·이름과, 인증을 골랐으면 TLS와 OAUTHBEARER 토큰 함수 */
 function kafkaJsOf(o: Pick<KafkaClientBase, 'brokers' | 'clientId' | 'auth'>): KafkaClientConfig['kafkaJS'] {
   if (!o.auth) return { brokers: o.brokers, clientId: o.clientId };
   if (o.auth.mechanism !== 'msk-iam') throw new Error(`모르는 Kafka 인증: ${String(o.auth.mechanism)}`);
   return { brokers: o.brokers, clientId: o.clientId, ssl: true, sasl: { mechanism: 'oauthbearer', oauthBearerProvider: o.auth.tokenProvider } };
 }
 
+/** 생산자 설정: 종류별 전달 상한과 필수 값(acks·멱등·순서)을 넣고, 덧붙일 설정의 잠긴 이름을 검사한다 */
 export function kafkaProducerConfig(o: KafkaClientBase & { kind: KafkaProducerKind }): KafkaClientConfig {
   const p = KAFKA_REQUIRED.producer;
   const timeout = p.messageTimeoutMs[o.kind];
@@ -126,6 +132,7 @@ export function kafkaProducerConfig(o: KafkaClientBase & { kind: KafkaProducerKi
   };
 }
 
+/** 소비자 설정: 그룹 이름과 필수 값(수동 커밋·협조적 재조정·세션 45초)을 넣고, 덧붙일 설정의 잠긴 이름을 검사한다 */
 export function kafkaConsumerConfig(o: KafkaClientBase & { groupId: string }): KafkaClientConfig {
   const c = KAFKA_REQUIRED.consumer;
   if (!o.groupId) throw new Error('소비자 그룹 이름이 비었다');

@@ -1,4 +1,7 @@
-// @peaket/platform: 서비스(NestJS·Fastify) 공용 시작 코드(docs/architecture.md §10, openspec 변경 add-service-template).
+// @peaket/platform: 서비스(NestJS·Fastify)가 함께 쓰는 공용 코드의 뿌리 내보내기(barrel)다(docs/architecture.md §10, openspec 변경 add-service-template).
+// 이 파일에는 로직을 두지 않고, 각 모듈의 구현 파일에서 필요한 것만 다시 내보낸다(서비스는 @peaket/platform 하나로 가져온다).
+// 서비스가 늘 쓰지는 않는 모듈은 package.json의 하위 경로(@peaket/platform/stream-worker·/avro·/telemetry 등)로 나눠,
+// 쓰지 않는 서비스가 그 의존(Kafka 클라이언트, avsc 등)을 싣지 않게 한다(docs/devops.md §4.4).
 export { CLOCK, fakeClock, systemClock, type Clock, type FakeClock } from './clock.js';
 export { CONTROL_SYNC_OPTIONAL_ENVS, DEBUG_ERRORS_ALLOWED, DEFAULT_GRPC_PORT, GRPC_PORT_ZERO_ALLOWED, HEADLESS_ROUND_ROBIN_ALLOWED, LOG_LEVELS, PEAKET_ENVS, PRODUCTION_PEAKET_ENVS, PlatformConfigError, controlSyncRequired, isProductionLikeEnv, loadPlatformConfig, type LogLevelName, type PeaketEnv, type PlatformConfig } from './config.js';
 export { currentDeadline, currentScannerDevice, requestContext, runInRequestContext, type RequestContext } from './context.js';

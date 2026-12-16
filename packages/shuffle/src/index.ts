@@ -96,6 +96,7 @@ export const isEmergencyStopReason = (reason: unknown): boolean => typeof reason
 /** 시드만 쓰는 비상 셔플(RB-35, ADR-0239 결정 11)의 비콘 값 자리에 넣는 고정값. 재현 규격의 입력 길이를 그대로 둔다 */
 export const EMERGENCY_BEACON: Buffer = sha256(Buffer.from('PEAKET-shuffle-v1-no-beacon', 'utf8'));
 
+/** 커밋: SHA-256("PEAKET-shuffle-v1" ‖ 회차 ID ‖ 시드). 목록을 고정하기 전에 공시하는 값이다 */
 export function commitment(eventId: string, seed: Uint8Array): Buffer {
   return sha256(COMMIT_DOMAIN, Buffer.from(eventId, 'utf8'), seed);
 }
@@ -124,6 +125,7 @@ export function foldRoots(digests: readonly Uint8Array[]): Buffer {
   return Buffer.from(level[0]!);
 }
 
+/** 결합 키 K: SHA-256(시드 ‖ 비콘 ‖ 머클 루트 ‖ 회차 ID). 이 키의 단어 흐름으로 섞는다 */
 export function combinedKey(seed: Uint8Array, beacon: Uint8Array, root: Uint8Array, eventId: string): Buffer {
   return sha256(seed, beacon, root, Buffer.from(eventId, 'utf8'));
 }

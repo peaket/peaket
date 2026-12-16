@@ -1,9 +1,13 @@
-// 요청 검사(openspec 변경 add-service-structure-and-request-checks 결정 2~6, docs/api/guidelines.md §1·§2, ADR-0023).
-// - 일반 경로: 계약 생성 Zod를 받는 매개변수 장식자(Zod 파이프). nestjs-zod 5.5.0은 peer가 NestJS 11까지라 같은 일을 여기서 한다
-// - 핫패스: 같은 Zod를 z.toJSONSchema()로 바꾼 Fastify 경로 스키마와 플랫폼 검사기(Ajv, 형 바꾸기·칸 지우기 없음)
-// - 두 길 모두 쿼리·경로·머리의 문자열을 같은 함수로 바꾸고(http-values.ts), 실패는 같은 Problem 400이다
-// - 본문은 application/json만, @AcceptTextPlain()을 단 경로만 text/plain도 JSON으로 읽는다(그 밖은 415, asvs/delivery.md 3.5.2).
-//   @AcceptMultipart()를 단 올리기 경로만 multipart/form-data를 바이트로 받는다(ADR-0257)
+// 요청 검사: 처리기의 입력(경로·쿼리·머리·본문)을 계약에서 만든 Zod 스키마로 검사한다
+// (openspec 변경 add-service-structure-and-request-checks 결정 2~6, docs/api/guidelines.md §1·§2, ADR-0023).
+// 같은 스키마를 두 길에서 같은 규칙으로 쓴다.
+// - 일반 경로: 매개변수 장식자(@ContractBody·@ContractQuery·@ContractParams·@ContractHeaders)가 Zod 파이프로 검사한다.
+//   nestjs-zod 5.5.0은 peer가 NestJS 11까지라 같은 일을 여기서 한다.
+// - 핫패스: 같은 Zod를 z.toJSONSchema()로 바꾼 Fastify 경로 스키마(@ContractRouteSchema)와 플랫폼 검사기(Ajv)가 검사한다.
+//   형 바꾸기·칸 지우기는 하지 않는다(Fastify 기본값과 다르다).
+// - 두 길 모두 쿼리·경로·머리의 문자열을 같은 함수로 바꾸고(http-values.ts), 실패는 같은 Problem 400이다.
+// - 본문은 application/json만 받는다. @AcceptTextPlain()을 단 경로만 text/plain도 JSON으로 읽고(그 밖은 415, asvs/delivery.md 3.5.2),
+//   @AcceptFormUrlEncoded()를 단 경로만 폼 본문도 받고, @AcceptMultipart()를 단 올리기 경로만 multipart/form-data를 바이트로 받는다(ADR-0257).
 import { BadRequestException, Body, createParamDecorator, type ExecutionContext, Param, type PipeTransform, Query, UnauthorizedException } from '@nestjs/common';
 import { FASTIFY_ROUTE_CONFIG_METADATA, FASTIFY_ROUTE_SCHEMA_METADATA } from '@nestjs/platform-fastify/constants.js';
 import { Ajv, type ValidateFunction } from 'ajv';

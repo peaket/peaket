@@ -1,5 +1,6 @@
 // 화면 앱 구조 린트(ADR-0329). 소비자 웹·파트너 콘솔·관제 콘솔의 FSD 층(docs/frontend.md §2.2 '층 의존'·'Next.js 경로 폴더')을 기계로 지킨다.
 // 서비스 안 구조(받는 층 → 유스케이스 → 도메인)는 service-layers.mjs가 따로 지키고, 이 파일은 화면 앱만 본다.
+// 쓰는 곳은 저장소 뿌리의 eslint.config.mjs다(webBoundaryConfigs가 앱마다 규칙 묶음을 만든다). 시험은 web-boundaries.test.mjs다.
 // - layer-direction: 층은 위에서 아래로만 가져온다(_app → _pages → widgets → features → entities → shared). 같은 층의 다른 조각끼리도 막는다.
 //   문서는 이 일을 Steiger fsd/forbidden-imports에 맡겼지만 저장소에 Steiger가 없어 ESLint로 옮겼다(ADR-0329 결정 1).
 // - no-slice-internals: 아래 층의 조각은 그 조각의 공개 파일로만 가져온다. 공개 파일은 index.ts(x), 브라우저 전용 browser.ts,
@@ -94,6 +95,7 @@ function placeOf(file, src, layers) {
 const isEntry = (rest) => rest === '' || /^(index|browser)\.tsx?$/.test(rest) || rest.startsWith('server/');
 const hasIndex = (dir) => isFile(path.join(dir, 'index.ts')) || isFile(path.join(dir, 'index.tsx'));
 
+/** 규칙 옵션 꼴. root는 저장소 뿌리, src는 앱의 src 폴더, layers는 층 이름을 위에서 아래로 적은 것, baseline은 이미 있던 위반의 키다 */
 const appSchema = {
   type: 'object',
   properties: {

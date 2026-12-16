@@ -17,6 +17,7 @@ function parts(id: string): [bigint, bigint] {
   return [BigInt(m[1]!), BigInt(m[2]!)];
 }
 
+/** Stream ID(`<ms>-<seq>`)를 수로 견준다(글자 순서가 아니라 타임스탬프·일련번호 순서). 음수·0·양수 */
 export function compareStreamIds(a: string, b: string): number {
   const [am, as] = parts(a);
   const [bm, bs] = parts(b);
@@ -24,6 +25,7 @@ export function compareStreamIds(a: string, b: string): number {
   return as === bs ? 0 : as < bs ? -1 : 1;
 }
 
+/** Stream ID의 일련번호를 1 늘린 ID(다음에 지울 경계로 쓴다) */
 export function nextStreamId(id: string): string {
   const [ms, seq] = parts(id);
   return `${ms}-${seq + 1n}`;

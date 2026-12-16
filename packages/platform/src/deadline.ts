@@ -45,6 +45,7 @@ export function routeDeadlineMaxOf(config: unknown, fallbackMs: number): number 
   return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : fallbackMs;
 }
 
+/** 남은 시간을 단조 시계로 세는 값. 벽시계가 바뀌어도 줄어들기만 하고 0 아래로 가지 않는다 */
 export class Deadline {
   private constructor(private readonly clock: Clock, private readonly endMonotonic: number) {}
 

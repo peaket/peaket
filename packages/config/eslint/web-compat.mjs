@@ -1,4 +1,5 @@
 // 화면 코드의 브라우저 지원 린트(docs/frontend.md §1.5, NFR-019, 추천 적용 2026-10-28, 기술 검토 중간-095, BUILD_ORDER BAS-210).
+// 쓰는 곳은 저장소 뿌리의 eslint.config.mjs다(webCompatConfigs). 시험은 web-compat.test.mjs.
 // eslint-plugin-compat(lintAllEsApis 켬)과, 그 판 자료가 모르는 새 기능(예: AbortSignal.any, Promise.withResolvers)을 MDN 자료로 직접 보는
 // 보조 규칙 peaket-compat/bcd(./bcd-rule.mjs) 둘로 목표 브라우저 밖의 웹 API와 ES 내장 기능을 막는다.
 // `if (AbortSignal.any)`처럼 기능을 먼저 확인하고 쓰는 코드는 보고하지 않는다. 전역 대체(polyfill)가 있는 기능만 polyfills에 적는다.

@@ -26,6 +26,7 @@ function familyOf(userAgent: string): { family: BrowserFamily; major: number } |
   return undefined;
 }
 
+/** 정규 로그 줄의 client 값('chrome/130'). 계열을 모르면 'other', User-Agent가 없으면 undefined */
 export function clientFamily(userAgent: string | undefined): string | undefined {
   if (!userAgent) return undefined;
   const f = familyOf(userAgent);

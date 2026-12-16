@@ -9,6 +9,8 @@ export function TemplateFamilyFilter({
   families: readonly string[];
   cards: readonly { family: string; node: ReactNode }[];
 }) {
+  // 첫 칩(families[0])으로 시작한다. families가 비었으면 '전체'로 시작해 모든 카드를 보인다.
+  // '전체'는 이 부품이 '모두 보이기'로 다루는 예약 이름이라 카드의 family 값과 겹치지 않게 쓴다
   const [picked, setPicked] = useState(families[0] ?? "전체");
   const shown = cards.filter((c) => picked === "전체" || c.family === picked);
   return (

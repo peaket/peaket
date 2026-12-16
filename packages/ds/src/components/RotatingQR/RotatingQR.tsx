@@ -16,6 +16,7 @@ const SIZE = 29;
 /** 보드 qrCells(seed)와 같은 가짜 QR 무늬(29×29, 위치 찾기 무늬 셋·타이밍 줄·정렬 무늬 하나). 참이면 검은 칸 */
 export function qrCells(seed: number): boolean[] {
   let s = seed;
+  // 씨앗에서 같은 무늬를 다시 만들기만 하면 되므로 작은 선형 합동 생성기(LCG)를 쓴다. 보안용 난수가 아니다
   const rnd = () => {
     s = (s * 9301 + 49297) % 233280;
     return s / 233280;
@@ -122,6 +123,7 @@ export interface RotatingQRProps {
   className?: string;
 }
 
+/** QR 무늬가 바뀌는 주기(초) */
 const PERIOD = 15;
 
 function parseClock(text: string | undefined): number {

@@ -64,6 +64,7 @@ export function DangerConfirm({
   const ops = variant === 'ops';
   const ready = !ops || (reason.trim().length > 0 && (!confirmPhrase || phrase.trim() === confirmPhrase));
   const blocked = !ready || loading;
+  // 글자 수는 코드 포인트로 센다(서로게이트 쌍을 두 글자로 세지 않게)
   const reasonText = Array.from(reason).length;
 
   const confirmButton = (

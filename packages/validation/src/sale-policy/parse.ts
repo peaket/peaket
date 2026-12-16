@@ -105,6 +105,7 @@ export function parseSalePolicy(input: string | unknown, ctx: SalePolicyContext)
   }
   // 회차 ID는 소문자로 읽는다(UUID는 대소문자를 가리지 않는다, 리뷰 A4)
   const rules = (shaped.data as SalePolicyRule[]).map(lowerRounds);
+  // 규칙 수 상한을 넘으면 뜻 검사 대신 한 건만 알린다(rule은 상한을 처음 넘은 규칙의 색인 20이다)
   if (rules.length > MAX_RULES) return { ok: false, errors: [{ rule: MAX_RULES, path: '', code: 'TOO_MANY_RULES' }] };
   const errors: SalePolicyIssue[] = [];
   const roundLimits = new Map(ctx.rounds.map((r) => [r.eventId.toLowerCase(), r.perPersonLimit]));
@@ -122,6 +123,7 @@ type Add = (path: string, code: SalePolicyCode) => void;
 
 function checkRule(r: SalePolicyRule, add: Add, roundLimits: Map<string, number>, grades: Set<string>): void {
   if (new TextEncoder().encode(JSON.stringify(r)).length > MAX_RULE_BYTES) add('', 'RULE_TOO_LARGE');
+  // 규칙은 '구매 제한(rule)'과 '공제율(refundFee)' 가운데 꼭 하나다. 둘 다 있거나 둘 다 없으면 위반이다
   if ((r.rule === undefined) === (r.refundFee === undefined)) add('', 'RULE_KIND_INVALID');
   else if (r.refundFee !== undefined && r.during !== undefined) add('/during', 'RULE_KIND_INVALID');
   if (r.during) {

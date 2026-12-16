@@ -162,6 +162,7 @@ export class CloudFrontInvalidation {
 }
 
 async function parseInvalidation(response: CloudFrontFetchResponse): Promise<string | null> {
+  // 실제 CloudFront는 XML을 주지만, 주입한 fetch(시험 대역)가 JSON을 돌려줄 수도 있어 둘 다 읽는다
   if (response.json) {
     try {
       const json = (await response.json()) as { Invalidation?: { Id?: unknown } };

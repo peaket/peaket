@@ -13,6 +13,7 @@ import { cx } from '../../lib/cx';
 import { useExitGhost } from '../../lib/exit-ghost';
 import { ModalLayer } from '../../lib/modal-layer';
 
+// 초점을 받을 수 있는 요소. 숨은 input과 tabindex="-1"(제목)은 뺀다(그려진 것만 focusables가 거른다)
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 

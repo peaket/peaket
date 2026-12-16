@@ -4,6 +4,7 @@
 //   src/gen/endpoints/**      orval이 만든 호출 함수·TanStack Query 5 훅(사용자 함수 src/orval-fetch.ts의 orvalFetch로 보낸다)과
 //                             MSW 2 처리기(*.msw.ts, faker 값. 화면 운영 묶음에는 넣지 않는다, FE-T21)
 //   src/gen/model/**          orval이 만든 요청·응답 TypeScript 형
+// 검사: test/generated.test.ts가 계약의 모든 작업과 커밋한 생성물을 대조하고, 임시 폴더에 다시 만들어 같은지 본다.
 // 사용: node scripts/generate.mjs           → 임시 폴더에 다 만든 뒤에만 src/gen/을 바꿔 넣는다(실패하면 그대로)
 //       generateAll(폴더)                  → <폴더>/src/gen에 만든다(차이 검사가 임시 폴더에 쓴다)
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

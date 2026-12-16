@@ -53,6 +53,7 @@ export function createVerifyRun(onVerify: (value: string, ctx: VerifyRunContext)
   };
   return {
     start(value: string): void {
+      // 이미 도는 계산이 있으면 무시한다. 두 계산이 끝나는 차례에 따라 옛 결과가 새 결과를 덮지 않게 한다
       if (current) return;
       const c = new AbortController();
       current = c;

@@ -16,6 +16,7 @@ export { startAppServerTelemetry, type AppServerTelemetryOptions } from './telem
 // 게이트웨이가 옮긴 브라우저 traceparent 머리 이름(docs/observability.md §6 '앱 서버가 브라우저 값을 받는 길', BUILD_ORDER HOT-400)
 export { BROWSER_TRACEPARENT_HEADER } from './trace-boundary.js';
 
+/** 서비스 프로세스의 OTel을 시작한다. HTTP·undici 자동 계측을 붙이며, 실행 명령은 이 파일 머리에 있다 */
 export function startTelemetry(o: TelemetryOptions): Telemetry {
   return startSdk(o, [
     // 관리 포트의 지표 긁기는 요청 기록을 만들지 않는다

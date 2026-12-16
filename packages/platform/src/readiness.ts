@@ -9,6 +9,7 @@ export const READINESS_SHUTTING_DOWN = 'shutting-down';
 /** 진단 수집(RB-31) 동안 거는 작업 이름 */
 export const READINESS_DIAGNOSING = 'diagnosing';
 
+/** 준비 상태를 막는 작업 이름 집합. 시작 작업이 모두 끝나야 /ready가 200이고, 이 표시만 읽고 의존성을 부르지 않는다 */
 export class Readiness {
   readonly #pending = new Set<string>();
 

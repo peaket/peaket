@@ -47,6 +47,7 @@ export interface LeaseElectorOptions {
   onChange?: (leader: boolean) => void;
 }
 
+/** 쿠버네티스 Lease를 retryPeriodMs마다 확인해 리더 하나를 정한다. 갱신 한도를 넘긴 리더는 남이 잡기 전에 스스로 내려온다 */
 export class LeaseElector implements LeaderState {
   private readonly o: Required<Omit<LeaseElectorOptions, 'onChange'>> & Pick<LeaseElectorOptions, 'onChange'>;
   private leader = false;
@@ -85,6 +86,10 @@ export class LeaseElector implements LeaderState {
     this.current = rec;
   }
 
+  /**
+   * 잡기·갱신 한 번. 남의 Lease가 아직 살아 있는지는 상대가 적은 갱신 시각이 아니라, 그 기록의 resourceVersion이
+   * 바뀐 것을 본 내 단조 시계로 센다(노드 사이 시계 차이를 피한다, client-go와 같은 방식).
+   */
   private async tryAcquireOrRenew(now: number): Promise<boolean> {
     const { api, identity, clock } = this.o;
     const wall = microTime(clock.now());

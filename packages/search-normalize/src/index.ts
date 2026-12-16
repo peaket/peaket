@@ -26,6 +26,10 @@ for (let cp = 0x3131; cp <= 0x318e; cp++) {
 // 제로폭 문자와 보이지 않는 한글 채움 문자(§3.1 3단계)
 const INVISIBLE = /[​-‍⁠﻿ᅟᅠㅤ]/g;
 
+/**
+ * 정규화 한 번(§3.1). NFKC로 합치며 바뀐 낱자를 호환 자모로 되돌리고, 소문자로 바꾸고,
+ * 제로폭·채움 문자를 지우고, 연속 공백을 하나로 줄이고 앞뒤를 자른다.
+ */
 function pass(input: string): string {
   const nfkc = input.normalize('NFKC');
   let back = '';
@@ -108,6 +112,7 @@ export function matchGrade(q: QueryKeys, name: NameKeys): Grade {
 export interface NameItem {
   id: string;
   name: string;
+  /** 같은 대상을 가리키는 다른 이름. 이 이름으로도 찾힌다 */
   aliases: readonly string[];
 }
 

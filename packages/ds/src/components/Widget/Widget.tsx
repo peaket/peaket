@@ -46,6 +46,7 @@ interface BoundaryProps {
   children?: ReactNode;
 }
 
+/** 위젯 하나만 실패하게 하는 오류 경계(React 오류 경계는 클래스여야 한다). 대시보드 전체 대신 그 위젯 본문만 오류 상태로 바꾼다 */
 class WidgetBoundary extends Component<BoundaryProps, { error: Error | null }> {
   override state: { error: Error | null } = { error: null };
   static getDerivedStateFromError(error: Error) {

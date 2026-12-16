@@ -193,6 +193,7 @@ export function createDeltaSync(d: DeltaSyncDeps) {
     d.onApplied([section]);
   }
 
+  /** 구독한 구역을 스냅샷으로 다시 맞춘다. 무작위 지연 하나를 뽑아 모든 구역에 쓰므로, 구역끼리가 아니라 접속끼리 흩어진다(서버 몰림 방지) */
   function resyncAll(except?: number): void {
     const delay = Math.floor(d.random() * EPOCH_JITTER_MS);
     for (const s of d.subscribed()) if (s !== except) schedule(s, delay, true);

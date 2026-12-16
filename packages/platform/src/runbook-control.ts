@@ -48,6 +48,7 @@ export interface RunbookGateOptions<T> {
 
 const withCode = (reason: string, code: number): Error => Object.assign(new Error(reason), { code });
 
+/** 거절 보안 사건을 sink에 넘긴다. sink가 던져도 명령 판정은 바꾸지 않는다(기록은 sink 몫) */
 function emit(o: {
   config?: RunbookGateConfig;
   service: string;
@@ -77,6 +78,7 @@ function emit(o: {
   }
 }
 
+/** proto 서명 목록을 내부 꼴로 바꾼다. 없는 것은 빈 목록, 모양이 틀리면(키 ID·서명 값) ok=false로 닫는다 */
 function signaturesOf(bundle: RunbookProtoBundle | undefined): { ok: true; signatures: RunbookSignature[] } | { ok: false } {
   const raw = bundle?.signatures;
   if (raw === undefined) return { ok: true, signatures: [] };

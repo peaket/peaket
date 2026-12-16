@@ -24,6 +24,7 @@ export interface FunnelStageSignalsOptions {
   expireAfterMs?: number;
 }
 
+/** 퍼널 단계 카운터. 이 서비스가 세는 단계만 세고, 마지막 셈 뒤 expireAfterMs가 지난 회차의 시계열은 지운다 */
 export class FunnelStageSignals {
   readonly #stages: ReadonlySet<string>;
   readonly #now: () => number;
@@ -42,6 +43,7 @@ export class FunnelStageSignals {
       help: '퍼널 단계(admitted·first_hold·payment_accepted·approved·issued) 수. 구매 세션·주문마다 처음 한 번 센다(docs/observability.md §5 처리량 급감 신호)',
       labelNames: ['event_id', 'stage'] as const,
       registers: [],
+      // 긁을 때마다 만료된 회차를 지운다(지우기 타이머를 따로 두지 않는다)
       collect: sweep,
     });
   }

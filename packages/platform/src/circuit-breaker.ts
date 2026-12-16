@@ -59,6 +59,7 @@ export interface CircuitBreakerOptions {
 /** 실패로 세는 gRPC 상태 코드: UNKNOWN·DEADLINE_EXCEEDED·RESOURCE_EXHAUSTED·INTERNAL·UNAVAILABLE·DATA_LOSS(docs/features/payment.md §10) */
 const GRPC_FAILURE_CODES = new Set([2, 4, 8, 13, 14, 15]);
 
+/** gRPC 서비스 오류인가: code(숫자)·details·metadata가 모두 있어야 한다(일반 연결 오류와 가르는 표지) */
 function isGrpcServiceError(err: unknown): err is { code: number } {
   return typeof err === 'object' && err !== null && typeof (err as { code?: unknown }).code === 'number' && 'details' in err && 'metadata' in err;
 }

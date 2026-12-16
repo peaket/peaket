@@ -17,6 +17,10 @@ export function seedCssDir() {
   return dirname(require.resolve('@seed-design/css/package.json'));
 }
 
+/**
+ * 검사에 쓰는 정본을 한 번에 읽는다: tokens.json, d2 문서, 붙인 SEED 판의 변수·색 모드 선택자(base 층 CSS에서 뽑음)와 중단점.
+ * 파일이 없거나 SEED 판을 찾지 못하면 그대로 던진다(검사를 조용히 건너뛰지 않는다).
+ */
 export async function loadCanon() {
   const dir = seedCssDir();
   const baseCss = readFileSync(join(dir, 'base.layered.css'), 'utf8');

@@ -5,6 +5,7 @@
 // - Sentry 패키지는 @sentry/core 하나다. @sentry/node처럼 자기 OpenTelemetry 설정·자동 계측을 띄우지 않는다(ADR-0356 결정 4).
 // - 보내는 요청에는 추적 문맥을 싣지 않고 span도 만들지 않는다(바깥 호출 규칙, docs/api/guidelines.md §8, V-T31 ③).
 // - 받는 곳이 멈추면 사건을 버린다. 요청을 기다리게 하지 않는다(observability §11 '가용성의 기준').
+// 시험은 test/error-reporting.test.ts다.
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { context } from '@opentelemetry/api';
@@ -181,6 +182,10 @@ function makeTransport(options: BaseTransportOptions): Transport {
 const active = new Set<ErrorReporting & { captureFatal(error: unknown, origin: string): void }>();
 let fatalListener: ((error: unknown, origin: string) => void) | undefined;
 
+/**
+ * 처리되지 않은 예외 처리기를 프로세스에 한 번만 단다. 켜 둔 수집기마다 사건을 보낸다.
+ * 다른 처리기가 없으면 스택을 찍고 남은 사건을 보낸 뒤 끝 코드 1로 끝낸다(있으면 그쪽이 정한다).
+ */
 function installFatalHook(): void {
   if (fatalListener) return;
   const listener = (error: unknown, origin: string): void => {

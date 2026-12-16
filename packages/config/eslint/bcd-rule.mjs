@@ -62,6 +62,7 @@ const SINGLETONS = {
 /** 전역 공간 자체를 가리키는 이름(`window.X`는 전역 `X`와 같게 본다) */
 const GLOBAL_OBJECTS = new Set(['window', 'self', 'globalThis']);
 
+/** 판 번호 글('116.0.2', '≤17.4')을 a×10^6 + b×10^3 + c로 바꿔 크기만 견준다(자리마다 1000 미만이라 순서가 보존된다) */
 const num = (v) => {
   const [a = 0, b = 0, c = 0] = String(v).replace(/^≤/, '').split(/[.-]/).map(Number);
   return a * 1e6 + b * 1e3 + c;

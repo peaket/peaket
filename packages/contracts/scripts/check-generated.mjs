@@ -1,4 +1,6 @@
 // 생성물 차이 검사(design.md 결정 4): 임시 폴더에 다시 만들어 src/gen/과 견준다. 다르면 파일 이름을 적고 1로 끝난다.
+// 실행: pnpm --filter @peaket/contracts gen:check (임시 폴더는 실패해도 지운다)
+// '빠짐'은 새로 만든 것에만 있는 파일(커밋하지 않은 생성물), '남음'은 커밋된 것에만 있는 파일(계약에서 사라진 잔재)이다.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -31,6 +31,10 @@ export class FlagError extends Error {
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
+/**
+ * 파일 모드 정의(JSON)를 읽어 검사한다. flags가 없으면 빈 정의다.
+ * 소유자·만료일이 없거나, 기본이 off가 아니거나, variants 모양이 틀리면 FlagError를 던진다(createReleaseFlags는 이를 잡아 모두 꺼짐으로 뜬다).
+ */
 export function parseFlagDefinitions(json: unknown): FlagDefinitions {
   const root = asRecord(json);
   const flags = asRecord(root?.flags);
@@ -77,6 +81,7 @@ export interface ReleaseFlagsProvider {
 }
 
 export interface ReleaseFlags {
+  /** 플래그 하나를 읽는다. 정의에 없거나 읽기·평가가 실패하면 false(꺼짐)다 */
   getBoolean(name: string, defaultValue?: boolean, context?: ReleaseFlagsContext): boolean;
   close(): Promise<void>;
 }
@@ -89,6 +94,11 @@ export interface CreateReleaseFlagsOptions {
   log?: (line: string) => void;
 }
 
+/**
+ * 파일 모드 targeting의 `if`를 읽는다. flagd 꼴 `[조건, 참일 때, 거짓일 때]`이고 조건은
+ * `{"===":[{"var":"account"}, "<계정>"]}` 하나만 참이 될 수 있다. 다른 변수의 `===`는 거짓으로 보아
+ * '거짓일 때' 값을 쓰고, `if`·`===` 꼴이 아니면 off다.
+ */
 const chooseVariant = (flag: FlagDefinition, context?: { account?: string }): 'on' | 'off' => {
   if (flag.state === 'DISABLED') return 'off';
   const targeting = asRecord(flag.targeting);

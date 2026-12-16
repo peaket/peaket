@@ -128,7 +128,7 @@ function adjacentWheelchairRuns(sections: readonly CheckSection[]): string[] {
   return out;
 }
 
-/** 구역의 좌석 간격(cm). fillRule 값이 1 이상 정수면 그것(상한 1,000cm [가정]), 아니면 50 [가정] */
+/** 구역의 좌석 간격(cm). fillRule 값이 0보다 큰 유한한 수면 그것(상한 1,000cm [가정]), 아니면 50 [가정] */
 export function seatSpacingOf(section: CheckSection): number {
   const v = section.fillRule?.seatSpacingCm;
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(v, SEAT_SPACING_MAX_CM) : DEFAULT_SEAT_SPACING_CM;
@@ -212,6 +212,7 @@ export function pointInside(points: readonly (readonly [number, number])[], x: n
   return inside;
 }
 
+/** 점이 선분 위인가(부동소수 오차를 1e-9까지 허용). pointInside가 변 위를 '안'으로 볼 때 쓴다 */
 function onSegment(x1: number, y1: number, x2: number, y2: number, x: number, y: number): boolean {
   const cross = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1);
   if (Math.abs(cross) > 1e-9) return false;

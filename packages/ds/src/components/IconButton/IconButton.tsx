@@ -46,6 +46,8 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
   },
   ref,
 ) {
+  // disabled 속성 대신 aria-disabled를 쓴다. 비활성 버튼도 초점을 받아 이유 글(disabledReasonId)을 읽을 수 있게 하려는 것이다.
+  // 누르기는 handleClick이 막는다
   const blocked = Boolean(disabledReasonId);
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (blocked) {

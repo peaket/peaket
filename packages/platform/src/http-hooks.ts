@@ -50,6 +50,7 @@ export interface RequestState {
 const STATE = Symbol.for('peaket.platform.request-state');
 type WithState = Record<symbol, RequestState | undefined>;
 
+/** 훅 사이에서 요청의 상태를 찾는다. 플랫폼 훅을 지나지 않은 요청이면 undefined */
 export function requestState(request: FastifyRequest | undefined): RequestState | undefined {
   return (request as unknown as WithState | undefined)?.[STATE];
 }
@@ -81,6 +82,11 @@ export function requestSideFields(request: FastifyRequest): { app?: string; clie
   return { app: app && APPS.includes(app) ? app : undefined, client: clientFamily(header(request, 'user-agent')) };
 }
 
+/**
+ * 요청 하나에 훅을 건다: onRequest(맥락·표본·남은 시간) → preValidation(본문 해석 뒤 맥락 다시 열기) → preHandler(처리기 시작 시각)
+ * → onSend(응답 시각·SLO 표시) → onResponse(지표·정규 로그 줄), 그리고 끊김을 받는 onRequestAbort.
+ * 끊긴 요청도 close·onRequestAbort에서 같은 줄을 한 번만 쓰게 모은다. 훅의 차례를 바꾸면 남은 시간·정규 로그 줄·지표의 뜻이 달라진다.
+ */
 export function installHttpHooks(
   fastify: FastifyInstance,
   o: { metrics: PlatformMetrics; clock: Clock; maxDeadlineMs: number; canonical: CanonicalLog; hotPath?: HotPathMetrics },

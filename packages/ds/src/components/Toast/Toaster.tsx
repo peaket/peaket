@@ -11,6 +11,7 @@ export interface ToasterProps {
   bottom?: number;
 }
 
+/** 토스트 하나. 남은 시간이 지나면 사라지고, 마우스가 올라오거나 초점이 들어오면 남은 시간을 재워 둔다 */
 function ToastView({ item }: { item: ToastItem }) {
   const remaining = useRef(item.duration);
   const startedAt = useRef(0);

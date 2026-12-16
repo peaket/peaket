@@ -64,6 +64,7 @@ export function refundAccountShape(v: unknown): RefundAccountShape {
   const digits = accountNumber.replace(/-/g, '');
   if (!ACCOUNT_DIGITS.test(digits)) return NO;
   const holder = holderName.trim();
+  // 글자 수는 코드 포인트로 센다(UTF-16 단위로 세면 서로게이트 쌍인 이모지가 두 글자로 세어진다)
   const length = [...holder].length;
   if (length === 0 || length > HOLDER_MAX || CONTROL.test(holder)) return NO;
   return { ok: true, value: { bankCode, accountNumber: digits, holderName: holder } };

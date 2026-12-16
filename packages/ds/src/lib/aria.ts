@@ -1,4 +1,4 @@
-// 접근성 속성 도우미
+// 접근성 속성 도우미: 화면 부품이 같은 id 규칙과 초점 이동을 쓰게 한다(Field·FormErrorSummary 등이 함께 쓴다).
 
 /** aria-describedby처럼 id 여럿을 공백으로 잇는다. 빈 값은 뺀다 */
 export function joinIds(...ids: Array<string | false | null | undefined>): string | undefined {

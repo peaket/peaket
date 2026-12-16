@@ -31,6 +31,10 @@ export function mskSessionName(worker: string, env: string): string {
   return name;
 }
 
+/**
+ * MSK 전용 역할을 고정 세션 이름으로 맡아 OAUTHBEARER 토큰을 만드는 함수를 돌려준다.
+ * 역할을 맡지 못하면 던지고, 기본 자격으로 대신 붙지 않는다.
+ */
 export function mskIamTokenProvider(o: MskIamOptions): OAuthBearerProvider {
   if (!o.region || !o.roleArn) throw new Error('MSK IAM에는 리전과 작업자 전용 역할이 있어야 한다');
   if (!SESSION_NAME.test(o.sessionName)) throw new Error(`MSK 세션 이름이 STS 규칙에 맞지 않는다: ${o.sessionName}`);

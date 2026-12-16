@@ -83,6 +83,10 @@ export interface WebSearchBoxProps {
   limit?: number;
 }
 
+/**
+ * 후보 이름에서 굵게 보일 부분을 그린다. highlights(여럿)는 겹치거나 이름 밖으로 나간 범위를 잘라 잇는다.
+ * highlight가 없으면 검색어와 맞는 곳을, 그것도 없으면 이름 전체를 굵게 한다(맞는 곳이 없다는 뜻)
+ */
 function Marked({ s, q }: { s: WebSearchSuggestion; q: string }) {
   if (s.highlights) {
     if (s.highlights.length === 0) return <strong>{s.label}</strong>;

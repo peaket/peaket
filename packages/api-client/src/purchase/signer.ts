@@ -6,6 +6,7 @@
 import { admissionClaims, createClientKeyPair, purchaseMac, requestKey, sharedSecret, type ServerEcdhJwk } from './crypto';
 import { indexedDbStore, type PurchaseRecord, type PurchaseStore } from './store';
 
+/** 키를 열지 못한 까닭: token(입장 토큰·만료가 틀림) · server-key(서버 공개키가 없거나 합의 실패) · storage(브라우저 저장소) · ended(세션 끝) */
 export type PurchaseKeyErrorReason = 'token' | 'server-key' | 'storage' | 'ended';
 
 /**
@@ -157,6 +158,10 @@ export async function openPurchaseSession(o: OpenPurchaseSession, d: PurchaseDep
   };
 }
 
+/**
+ * 새 구매 세션 키를 만든다: 브라우저 ECDH 임시 키 쌍을 서버 공개키와 합의해 HMAC 키를 얻고(개인키는 여기서 버린다),
+ * 일련번호 0과 클라이언트 공개키를 담은 기록을 돌려준다(저장은 openPurchaseSession이 한다). 서버 공개키가 없거나 합의가 안 되면 server-key로 닫는다.
+ */
 async function createRecord(subtle: SubtleCrypto, jti: string, exp: number, server: OpenPurchaseSession['serverEcdhPublicKey']): Promise<PurchaseRecord> {
   if (!server || typeof server !== 'object') throw new PurchaseKeyError('server-key', '서버 공개키가 없다');
   const client = await createClientKeyPair(subtle);

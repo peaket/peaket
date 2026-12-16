@@ -66,5 +66,6 @@ export const toastStore = {
     return () => listeners.delete(listener);
   },
   getSnapshot: () => items,
+  // 서버 그리기에는 늘 같은 빈 목록을 준다. 토스트는 브라우저에서만 생기고, 서버와 첫 그리기가 같은 값을 보게 하려면 늘 같은 객체여야 한다
   getServerSnapshot: () => EMPTY,
 };

@@ -2,6 +2,7 @@
 // 적용 전에 예약하고, 성공하면 확정, 실패하면 풀어 같은 commandId로 다시 보낼 수 있게 한다.
 import { RUNBOOK_REPLAY_KEEP_MS } from './runbook-bundle.js';
 
+/** 재생 판정: reserved(처음 예약) · replayed(같은 내용을 다시 보냄) · conflict(같은 ID에 다른 내용) · in-flight(같은 ID를 처리 중) */
 export type RunbookReplayVerdict = 'reserved' | 'replayed' | 'conflict' | 'in-flight';
 
 export interface RunbookReplayGuard {
