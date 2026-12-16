@@ -1,0 +1,8 @@
+2026-12-16T01:02:54Z 측정 폴더: D:\ticketpass\.claude\worktrees\lane36-f081-t2-2026-12-16\docs\perf-ledger\runs\2026-12-16-f081-lab-warm-r1
+2026-12-16T01:02:54Z 첨부: D:/ticketpass/.claude/worktrees/lane30-wave2-ci-fix-2026-12-16/tools/web-checks/reports/seats-lab/worker.json → worker.json
+2026-12-16T01:02:54Z 첨부: D:/ticketpass/.claude/worktrees/lane30-wave2-ci-fix-2026-12-16/tools/web-checks/reports/seats-lab/canvas.json → canvas.json
+2026-12-16T01:02:54Z 첨부: D:/ticketpass/.claude/worktrees/lane30-wave2-ci-fix-2026-12-16/tools/web-checks/reports/seats-lab/summary.json → summary.json
+2026-12-16T01:02:54Z 첨부: D:/ticketpass/.claude/worktrees/lane30-wave2-ci-fix-2026-12-16/tools/web-checks/reports/seats-lab/report.md → report.md
+2026-12-16T01:02:54Z 첨부: infra.txt → infra.txt
+2026-12-16T01:02:54Z 원본 버킷(--raw-bucket)이 없어 큰 원본(metrics/·traces/·grafana/·stdout.log)이 폴더에 남는다. Git에는 작은 파일만 넣는다(docs/perf-ledger.md §2.1)
+2026-12-16T01:02:54Z manifest.json 작성

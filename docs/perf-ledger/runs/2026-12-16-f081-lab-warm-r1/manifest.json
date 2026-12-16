@@ -1,0 +1,58 @@
+{
+  "run_id": "2026-12-16-f081-lab-warm-r1",
+  "kpi": "FE-T10",
+  "version": "v1",
+  "profile": "local-lab",
+  "scale": {
+    "users": null,
+    "arrival_rps": null,
+    "duration_s": null,
+    "warmup_s": 0
+  },
+  "scenario": {
+    "path": "tools/web-checks/seats/lab.spec.mjs",
+    "args": "PEAKET_LAB_CACHE=warm PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab",
+    "open_model": true
+  },
+  "commit": {
+    "code": "aadae3ddbe265a00d710b32f40045fd2c9ad1c81",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": null,
+  "host": null,
+  "generator": {
+    "description": null,
+    "dropped_iterations": null
+  },
+  "started_at": "2026-12-16T00:41:25Z",
+  "ended_at": "2026-12-16T00:45:21Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": null,
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "infra": "infra.txt",
+    "extra": [
+      "worker.json",
+      "canvas.json",
+      "summary.json",
+      "report.md"
+    ]
+  },
+  "valid": true,
+  "invalid_reason": null,
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "fail",
+  "notes": "F-08-1 T2 공식 20회(2026-12-16 09:41:25~09:45:21 KST, 개발 랩·대기 중 미리 받은 캐시, 2차 실행). Worker 20/20 유효·FE-T10 미달: 첫 그림 p75 1,313.5ms(한도 1,000). INP 16ms·LCP 244ms·CLS 0·긴 작업 0·메시지 p95 최대 1.8ms는 한도 안. Canvas(메인 스레드 대체, 비교용) 20/20 유효·실패: 첫 그림 p75 1,078.1ms, 메시지 p95 최대 11.8ms, 긴 작업 6건(합 484ms). 미리 받기 Worker·Canvas 모두 좌석맵 br 20/20·목록 20→20·자산 20/20, 측정 구간 좌석맵 파일 재수신 0, 전송 자산 최대 Worker 75,315B(원본 282,407B)·Canvas 37,973B(원본 139,760B). 호스트 CPU 표본 46개 중앙값 7.2%·p95 9.4%·최대 13.1%. 1차 확인 실행(09:34:28~09:38:46)은 호스트 CPU 표본이 없어 공식 판정에 쓰지 않았다. 원인 관찰: develop 랩 seats/page/main.ts가 제품 SeatsLive처럼 좌석맵 패키지를 await import로 늦게 싣고 seats/preload.mjs 목록에도 그 늦은 묶음이 없어, 미리 받기 뒤 첫 그림까지 좌석맵 청크를 따로 받는다(2026-12-11 가지 참고값 822.6ms는 정적 import 조건). 측정 트리 aadae3ddbe265a00d710b32f40045fd2c9ad1c81, tools/web-checks/seats는 develop 98e510ce1과 같다.",
+  "collected_at": "2026-12-16T01:02:54Z",
+  "tool": "tools/perf-ledger/collect.py"
+}

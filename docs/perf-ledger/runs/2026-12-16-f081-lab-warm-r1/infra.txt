@@ -1,0 +1,11 @@
+## F-08-1 T2 좌석맵 랩(공식 20회, 미리 받은 캐시) 호스트 기록
+
+- 때: 2026-12-16 09:41:25~09:45:21 KST (공식 2차 실행). 1차 확인 실행은 같은 날 09:34:28~09:38:46 KST, 호스트 CPU 표본 없음.
+- 측정 트리: 작업 폴더 D:/ticketpass/.claude/worktrees/lane30-wave2-ci-fix-2026-12-16, 가지 fix/INTEGRATE-2026-12-16-wave2-ci, 커밋 aadae3ddbe265a00d710b32f40045fd2c9ad1c81. tools/web-checks/seats 파일들은 develop 98e510ce1과 달라지지 않았다(diff 없음).
+- 명령(tools/web-checks): PEAKET_LAB_CACHE=warm PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab
+- CPU: Intel(R) Core(TM) i9-14900HX, 24코어·32논리 프로세서.
+- RAM: 전체 31.7GB, 실행 뒤 여유 17.4GB.
+- 디스크: C: 171.9GB 여유, D: 25.4GB 여유.
+- Docker: 없음. 측정 전 node 시험·빌드 프로세스 종료 확인.
+- 호스트 CPU(공식 실행 구간 09:41:35~09:45:20, 5초 표본 46개, `typeperf '\Processor(_Total)\% Processor Time'`): 중앙값 7.2%, p95 9.4%, 최대 13.1%.
+- 원자료: C:/Users/ghwnd/AppData/Local/Temp/opencode/f081-cpu-2026-12-16.csv, C:/Users/ghwnd/AppData/Local/Temp/opencode/f081-measure-2026-12-16-r2.log (1차 확인 로그 f081-measure-2026-12-16.log).

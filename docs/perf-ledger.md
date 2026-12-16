@@ -630,6 +630,7 @@ Git에 두는 것과 S3 원본 버킷에 두는 것은 나눈다(추천 적용 2
 | 2026-12-11 | 2026-12-11-f059-k10-r5 | O-T40 | v1 | local-chromium | - | - | - | 무효(r1 하네스 무효(읽은 QR 316건 > 제품 판정 요) | 측정함 | - | perf-ledger/runs/2026-12-11-f059-k10-r5/ |
 | 2026-12-11 | 2026-12-11-f059-k10-r6 | O-T40 | v1 | local-chromium | - | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-11-f059-k10-r6/ |
 | 2026-12-11 | 2026-12-11-f081-lab-net-r1 | FE-T10 | v1 | local-lab | - | - | - | 무효(가지 쪽 랩 참고값, develop 랩 재측정 필요) | 측정함 | - | perf-ledger/runs/2026-12-11-f081-lab-net-r1/ |
+| 2026-12-16 | 2026-12-16-f081-lab-warm-r1 | FE-T10 | v1 | local-lab | - | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-16-f081-lab-warm-r1/ |
 <!-- ledger:end -->
 
 표준 서식 예시 (참고용 Mock 데이터):

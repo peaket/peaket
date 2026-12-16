@@ -198,11 +198,11 @@
       "feature": "F-08-1",
       "status": "measured",
       "blockedBy": null,
-      "command": "cd tools/web-checks && PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab",
-      "reps": "모드마다 20회 × 2(공식은 2차)",
-      "verdict": "reference",
-      "evidence": "docs/perf-ledger/runs/2026-12-11-f081-lab-net-r1/, tools/web-checks/reports/seats-lab/, docs/review/measurements/F-08-1.md §7",
-      "notes": "가지 쪽 랩으로 잰 참고값, develop 랩으로 다시 재야 함(2026-12-14 통합, 감독 결정): 이 값은 가지 랩 seats/warm.mjs로 쟀고 develop 랩은 seats/preload.mjs(F-08-1-preload, R-1023)라 FE-T10 통과로 쓰지 않는다. 아래는 가지에서 적은 기록이다. 2026-12-11 07:18:54~07:21:18 공식 2차 실행. Worker 20/20 유효·0 무효, FE-T10 통과: 첫 그림 p50/p75/p95 817.3/822.6/839.9ms, INP 16ms, LCP p50/p95 192/216ms, CLS 0, 긴 작업 0, 메시지 p95 최대 0.5ms. 캐시 20/20 적중·미스 0·재수신 0, 좌석맵 전송 0, 정적 자원 최대 br 37,710B. 호스트 CPU p95 7.2%. Canvas는 비교용(20/20 유효, 메시지 p95 최대 5.6ms로 실패). 1차 확인 실행(06:37~06:39)은 호스트 CPU 표본이 없어 공식에 쓰지 않았다."
+      "command": "cd tools/web-checks && PEAKET_LAB_CACHE=warm PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab",
+      "reps": "모드마다 20회 × 2(공식은 2026-12-16 2차 실행; 1차 확인은 호스트 CPU 표본 없음)",
+      "verdict": "fail",
+      "evidence": "docs/perf-ledger/runs/2026-12-16-f081-lab-warm-r1/, docs/review/measurements/F-08-1.md §8",
+      "notes": "2026-12-16 공식 20회(개발 랩·대기 중 미리 받은 캐시, `2026-12-16-f081-lab-warm-r1`, fail; 09:41:25~09:45:21 KST, 트리 `aadae3ddb`, `tools/web-checks/seats`는 develop `98e510ce1`과 같음): Worker 20/20 유효·FE-T10 미달 — 첫 그림 p75 1,313.5ms > 1,000ms(INP 16ms·LCP 244ms·CLS 0·긴 작업 0·메시지 p95 최대 1.8ms는 한도 안). Canvas(메인 스레드 대체, 비교용) 20/20 유효·실패(첫 그림 p75 1,078.1ms·메시지 p95 최대 11.8ms·긴 작업 6건 합 484ms). 호스트 CPU 표본 46개 중앙값 7.2%·p95 9.4%·최대 13.1%. 1차 확인 실행(09:34:28~09:38:46)은 호스트 CPU 표본이 없어 공식 판정에 쓰지 않았다. 원인 관찰: develop 랩(`seats/page/main.ts`)의 좌석맵 `await import` 늦은 묶음이 `seats/preload.mjs` 목록에 없어 미리 받기 뒤 첫 그림까지 청크를 따로 받는다(2026-12-11 가지 참고값 822.6ms는 정적 import 조건). FE-T10 통과로 적지 않으며, 좌석맵 늦은 묶음 미리 받기 여부(제품·정본 결정)와 그 뒤 재측정이 남는다. 아래는 앞선 2026-12-11 참고값 기록이다. 가지 쪽 랩으로 잰 참고값, develop 랩으로 다시 재야 함(2026-12-14 통합, 감독 결정): 이 값은 가지 랩 seats/warm.mjs로 쟀고 develop 랩은 seats/preload.mjs(F-08-1-preload, R-1023)라 FE-T10 통과로 쓰지 않는다. 아래는 가지에서 적은 기록이다. 2026-12-11 07:18:54~07:21:18 공식 2차 실행. Worker 20/20 유효·0 무효, FE-T10 통과: 첫 그림 p50/p75/p95 817.3/822.6/839.9ms, INP 16ms, LCP p50/p95 192/216ms, CLS 0, 긴 작업 0, 메시지 p95 최대 0.5ms. 캐시 20/20 적중·미스 0·재수신 0, 좌석맵 전송 0, 정적 자원 최대 br 37,710B. 호스트 CPU p95 7.2%. Canvas는 비교용(20/20 유효, 메시지 p95 최대 5.6ms로 실패). 1차 확인 실행(06:37~06:39)은 호스트 CPU 표본이 없어 공식에 쓰지 않았다."
     },
     {
       "id": "F-05-9-T2",
@@ -377,6 +377,150 @@
     "note": "S4·O-T40 재측정 뒤 정리. f048 이름표 컨테이너 0, kind 클러스터 0, docker 잠금 빔."
   },
   "runs": [
+    {
+      "id": "2026-12-16-f081-lab-warm-r1",
+      "item": "F-08-1-T2",
+      "at": "2026-12-16T09:41:25+09:00",
+      "endedAt": "2026-12-16T09:45:21+09:00",
+      "command": "cd tools/web-checks && PEAKET_LAB_CACHE=warm PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab",
+      "host": "i9-14900HX 24C/32L, RAM 31.7GB, Docker 없음, 측정 전 node 시험·빌드 프로세스 종료 확인",
+      "output": "tools/web-checks/reports/seats-lab/{summary.json,worker.json,canvas.json,report.md}, C:/Users/ghwnd/AppData/Local/Temp/opencode/f081-measure-2026-12-16-r2.log, f081-cpu-2026-12-16.csv",
+      "result": {
+        "tests": "3 passed (3.9m)",
+        "tree": "lane30-wave2-ci-fix-2026-12-16, fix/INTEGRATE-2026-12-16-wave2-ci, aadae3ddbe265a00d710b32f40045fd2c9ad1c81; tools/web-checks/seats는 develop 98e510ce1과 동일",
+        "worker": {
+          "valid": 20,
+          "invalid": 0,
+          "verdict": "fail",
+          "firstPaintMs": {
+            "p50": 1279.4,
+            "p75": 1313.5,
+            "p95": 1391.3,
+            "max": 1447.7
+          },
+          "inpMs": {
+            "p50": 16,
+            "p75": 16,
+            "p95": 16,
+            "max": 16
+          },
+          "inpNote": "20회 중 6회만 16ms 이상 사건, 14회는 표본 0(유효)",
+          "lcpMs": {
+            "p50": 224,
+            "p75": 244,
+            "p95": 260,
+            "max": 304
+          },
+          "cls": 0,
+          "longTasks": 0,
+          "loaf": 5,
+          "messageP95Ms": {
+            "p50": 0.4,
+            "p95": 1.7,
+            "max": 1.8
+          },
+          "heapP75MB": 5.02,
+          "cache": {
+            "runs": 20,
+            "cached": 20,
+            "missed": 0,
+            "refetched": 0
+          },
+          "preload": {
+            "layout": {
+              "br": 20,
+              "gzip": 0,
+              "identity": 0,
+              "none": 0
+            },
+            "list": 20,
+            "assets": {
+              "expected": 20,
+              "fetched": 20
+            }
+          },
+          "layoutTransfer": "none (cache)",
+          "assetsMax": {
+            "brBytes": 75315,
+            "rawBytes": 282407,
+            "brCount": 3
+          }
+        },
+        "canvas": {
+          "valid": 20,
+          "invalid": 0,
+          "verdict": "fail (comparison only)",
+          "firstPaintMs": {
+            "p50": 923.5,
+            "p75": 1078.1,
+            "p95": 1165.2,
+            "max": 1173.2
+          },
+          "inpMs": {
+            "p50": 32,
+            "p95": 64,
+            "max": 136
+          },
+          "lcpMs": {
+            "p50": 216,
+            "p75": 232,
+            "p95": 320,
+            "max": 336
+          },
+          "cls": 0,
+          "longTasks": 6,
+          "longTasksTotalMs": 484,
+          "loaf": 28,
+          "messageP95Ms": {
+            "p50": 2.5,
+            "p95": 8.6,
+            "max": 11.8
+          },
+          "heapP75MB": 6.44,
+          "cache": {
+            "runs": 20,
+            "cached": 20,
+            "missed": 0,
+            "refetched": 0
+          },
+          "preload": {
+            "layout": {
+              "br": 20,
+              "gzip": 0,
+              "identity": 0,
+              "none": 0
+            },
+            "list": 20,
+            "assets": {
+              "expected": 20,
+              "fetched": 20
+            }
+          },
+          "assetsMax": {
+            "brBytes": 37973,
+            "rawBytes": 139760,
+            "brCount": 2
+          }
+        },
+        "hostCpu": {
+          "samples": 46,
+          "intervalS": 5,
+          "medianPct": 7.2,
+          "p95Pct": 9.4,
+          "maxPct": 13.1
+        },
+        "firstConfirmationRun": {
+          "at": "2026-12-16T09:34:28+09:00",
+          "endedAt": "2026-12-16T09:38:46+09:00",
+          "official": false,
+          "note": "호스트 CPU 표본이 없어 공식 판정에 쓰지 않았다."
+        },
+        "causeObservation": "develop 랩(seats/page/main.ts)이 제품(SeatsLive)처럼 좌석맵 패키지를 await import로 늦게 싣고 seats/preload.mjs 목록에도 늦은 묶음이 없어 첫 그림까지 청크를 따로 받는다. 2026-12-11 가지 참고값(822.6ms)은 정적 import 조건이었다."
+      },
+      "valid": true,
+      "verdict": "fail",
+      "evidence": "docs/perf-ledger/runs/2026-12-16-f081-lab-warm-r1/"
+    },
     {
       "id": "2026-12-11-f081-lab-net-r1",
       "item": "F-08-1-T2",

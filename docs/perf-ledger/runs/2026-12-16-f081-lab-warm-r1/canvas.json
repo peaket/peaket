@@ -1,0 +1,1606 @@
+{
+  "name": "canvas",
+  "label": "Canvas(메인 스레드)",
+  "reps": 20,
+  "profile": "412×823·배율 2.625·CPU 4배·왕복 150ms·1.6Mbps",
+  "network": true,
+  "cache": "warm",
+  "official": true,
+  "preload": {
+    "cache": "warm",
+    "official": true,
+    "layout": {
+      "br": 20,
+      "gzip": 0,
+      "identity": 0,
+      "none": 0
+    },
+    "list": 20,
+    "assets": {
+      "expected": 20,
+      "fetched": 20
+    }
+  },
+  "runs": [
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 897.89990234375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.8999999994412065,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 232,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 64.8,
+          "top": [
+            {
+              "startTime": 1586.2999999998137,
+              "duration": 64.79999999981374,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 4
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 932.699951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 7.1000000005587935,
+      "heapMB": 6.43,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 48,
+        "lcpMs": 232,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 51.8,
+          "top": [
+            {
+              "startTime": 2635,
+              "duration": 51.799999999813735,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "TimerHandler:setTimeout",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-DWuRZ0D4.js",
+                  "duration": 27.699999999254942,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 5
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1078.10009765625,
+      "longTasks": [],
+      "loafCount": 2,
+      "messageP95Ms": 3.3999999994412065,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 40,
+        "lcpMs": 216,
+        "cls": 0,
+        "loaf": {
+          "count": 2,
+          "totalMs": 145.5,
+          "top": [
+            {
+              "startTime": 1587.7999999998137,
+              "duration": 74.29999999981374,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 1701.7000000001863,
+              "duration": 71.19999999925494,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1173.199951171875,
+      "longTasks": [],
+      "loafCount": 2,
+      "messageP95Ms": 8.299999999813735,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 64,
+        "lcpMs": 320,
+        "cls": 0,
+        "loaf": {
+          "count": 2,
+          "totalMs": 353.6,
+          "top": [
+            {
+              "startTime": 1875.0999999996275,
+              "duration": 299.09999999962747,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2681.0999999996275,
+              "duration": 54.5,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-4AEvdx0c.js",
+                  "duration": 28.899999999441206,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1138.10009765625,
+      "longTasks": [
+        107,
+        61,
+        76
+      ],
+      "loafCount": 3,
+      "messageP95Ms": 3,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 220,
+        "cls": 0,
+        "loaf": {
+          "count": 3,
+          "totalMs": 670.4,
+          "top": [
+            {
+              "startTime": 1755.5,
+              "duration": 512.3000000007451,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2327.100000000559,
+              "duration": 102.5,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 1645.7000000001863,
+              "duration": 55.60000000055879,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-DWuRZ0D4.js",
+                  "duration": 37.700000000186265,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 3,
+          "totalMs": 244
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 897.300048828125,
+      "longTasks": [
+        77
+      ],
+      "loafCount": 2,
+      "messageP95Ms": 1.300000000745058,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 56,
+        "lcpMs": 224,
+        "cls": 0,
+        "loaf": {
+          "count": 2,
+          "totalMs": 222.7,
+          "top": [
+            {
+              "startTime": 1571.699999999255,
+              "duration": 157.5,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2745.7999999998137,
+              "duration": 65.20000000018626,
+              "blockingDuration": 0,
+              "scripts": [
+                {
+                  "invoker": "TimerHandler:setTimeout",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-DWuRZ0D4.js",
+                  "duration": 37.60000000055879,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 1,
+          "totalMs": 77
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1165.199951171875,
+      "longTasks": [
+        98,
+        65
+      ],
+      "loafCount": 3,
+      "messageP95Ms": 11.799999999813735,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 136,
+        "lcpMs": 292,
+        "cls": 0,
+        "loaf": {
+          "count": 3,
+          "totalMs": 548.4,
+          "top": [
+            {
+              "startTime": 1761.5,
+              "duration": 373.20000000018626,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 2370.9000000003725,
+              "duration": 89.59999999962747,
+              "blockingDuration": 15.7,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-4AEvdx0c.js",
+                  "duration": 53,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 2177.4000000003725,
+              "duration": 85.59999999962747,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 2,
+          "totalMs": 163
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1124.39990234375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.2999999998137355,
+      "heapMB": 6.43,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 32,
+        "lcpMs": 336,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 66.6,
+          "top": [
+            {
+              "startTime": 1758,
+              "duration": 66.59999999962747,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 5
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 980.199951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.2000000001862645,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 40,
+        "lcpMs": 276,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 87.1,
+          "top": [
+            {
+              "startTime": 1672,
+              "duration": 87.1000000005588,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 956,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 7.2000000001862645,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 236,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 257.1,
+          "top": [
+            {
+              "startTime": 1614.1000000005588,
+              "duration": 257.09999999962747,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 4
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1053.699951171875,
+      "longTasks": [],
+      "loafCount": 2,
+      "messageP95Ms": 5.900000000372529,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 40,
+        "lcpMs": 212,
+        "cls": 0,
+        "loaf": {
+          "count": 2,
+          "totalMs": 251.7,
+          "top": [
+            {
+              "startTime": 1700.699999999255,
+              "duration": 201.30000000074506,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 1939.2999999998137,
+              "duration": 50.39999999944121,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 914.300048828125,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 3.1000000005587935,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 32,
+        "lcpMs": 200,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 73,
+          "top": [
+            {
+              "startTime": 1558.9000000003725,
+              "duration": 73,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 908.300048828125,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 3,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 220,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 83.1,
+          "top": [
+            {
+              "startTime": 1550.199999999255,
+              "duration": 83.1000000005588,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1091.300048828125,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 8.600000000558794,
+      "heapMB": 6.43,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 64,
+        "lcpMs": 208,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 87.2,
+          "top": [
+            {
+              "startTime": 1638.4000000003725,
+              "duration": 87.20000000018626,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 898.5,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.900000000372529,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 208,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 82.1,
+          "top": [
+            {
+              "startTime": 1537,
+              "duration": 82.1000000005588,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 923.5,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.300000000745058,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 208,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 82.6,
+          "top": [
+            {
+              "startTime": 1560.9000000003725,
+              "duration": 82.59999999962747,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 905.39990234375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.2000000001862645,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 32,
+        "lcpMs": 216,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 87.8,
+          "top": [
+            {
+              "startTime": 1522.699999999255,
+              "duration": 87.80000000074506,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 7
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 915.800048828125,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.3999999994412065,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 32,
+        "lcpMs": 216,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 112.7,
+          "top": [
+            {
+              "startTime": 1547.7999999998137,
+              "duration": 112.70000000018626,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 895.199951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.900000000372529,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 208,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 80.1,
+          "top": [
+            {
+              "startTime": 1550.9000000003725,
+              "duration": 80.09999999962747,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 6
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 919.10009765625,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 2.5,
+      "heapMB": 6.44,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 212,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 82,
+          "top": [
+            {
+              "startTime": 1545.3999999994412,
+              "duration": 82,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 5
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "fetched": [
+            "/assets/index-4AEvdx0c.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 2,
+          "bytes": 37973,
+          "rawBytes": 139760,
+          "encodings": {
+            "br": 2,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "reps": 20,
+    "n": 20,
+    "invalid": [],
+    "provisional": false,
+    "metrics": {
+      "firstPaintMs": {
+        "p75": 1078.10009765625,
+        "max": 1173.199951171875,
+        "n": 20
+      },
+      "inpMs": {
+        "p75": 40,
+        "max": 136,
+        "n": 20
+      },
+      "lcpMs": {
+        "p75": 232,
+        "max": 336,
+        "n": 20
+      },
+      "cls": {
+        "p75": 0,
+        "max": 0,
+        "n": 20
+      },
+      "messageP95Ms": {
+        "p75": 5.900000000372529,
+        "max": 11.799999999813735,
+        "n": 20
+      }
+    },
+    "longTasks": {
+      "count": 6,
+      "totalMs": 484
+    },
+    "loaf": {
+      "count": 28
+    },
+    "heapMB": {
+      "p75": 6.44,
+      "max": 6.44,
+      "n": 20
+    },
+    "mode": "main-thread",
+    "cache": "warm",
+    "official": true,
+    "preload": {
+      "cache": "warm",
+      "official": true,
+      "layout": {
+        "br": 20,
+        "gzip": 0,
+        "identity": 0,
+        "none": 0
+      },
+      "list": 20,
+      "assets": {
+        "expected": 20,
+        "fetched": 20
+      }
+    }
+  },
+  "verdict": {
+    "status": "fail",
+    "reasons": [
+      "첫 그림 p75 1078.10009765625 > 1000",
+      "메시지 p95 최댓값 11.799999999813735 > 2",
+      "긴 작업 6건(합 484ms)"
+    ],
+    "metrics": {
+      "firstPaintMs": {
+        "value": 1078.10009765625,
+        "limit": 1000,
+        "status": "fail"
+      },
+      "inpMs": {
+        "value": 40,
+        "limit": 200,
+        "status": "pass"
+      },
+      "lcpMs": {
+        "value": 232,
+        "limit": 2500,
+        "status": "pass"
+      },
+      "cls": {
+        "value": 0,
+        "limit": 0.1,
+        "status": "pass"
+      },
+      "messageP95Ms": {
+        "value": 11.799999999813735,
+        "limit": 2,
+        "status": "fail"
+      },
+      "longTasks": {
+        "value": 6,
+        "limit": 0,
+        "status": "fail"
+      }
+    },
+    "longTasks": {
+      "count": 6,
+      "totalMs": 484
+    },
+    "provisional": false
+  }
+}
