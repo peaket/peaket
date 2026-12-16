@@ -272,6 +272,53 @@ describe('R-T54 단위 ① 실행 차례와 보내는 값', () => {
   });
 });
 
+describe('R-T54 ⑨ 세부 2 입장 시작 뒤 티켓 유무의 갈래', () => {
+  const opened = { entryOpensAtMs: NOW - 1 };
+  const ticketed = line({ orderId: ORDER_A, ticketId: TICKET_1, ticketPrice: 100_000, ...opened });
+  /** 티켓 없이 닫힌 주문의 항목(byOrder는 티켓이 없으면 빈 글을 준다) */
+  const closed = line({ orderId: ORDER_B, ticketId: '', ticketPrice: 10_000, orderStatus: 'FAILED', ...opened });
+  const calls = (h: ReturnType<typeof rig>) => h.log.filter((e) => !/^(byOrder|cancellationsOf) /.test(e));
+
+  test('R-T54 ⑨ 세부 2 (단위) 입장 시작 뒤 티켓이 있는 항목만이면 REQUESTED로 기다리고, 티켓이 없는 항목만이면 REFUND_PENDING으로 적어 바로 결제 취소를 부른다(티켓 호출은 둘 다 0건)', async () => {
+    const waits = rig({ lines: [ticketed] });
+    expect((await waits.run(APPROVAL, { kind: 'SYSTEM_FAULT_REFUND', orderId: ORDER_A, amount: 100_000 })).status).toBe('REQUESTED');
+    expect(calls(waits)).toEqual(['beginApproval']);
+
+    const sends = rig({ lines: [closed] });
+    expect((await sends.run(APPROVAL, { kind: 'SYSTEM_FAULT_REFUND', orderId: ORDER_B, amount: 10_000 })).status).toBe('REFUNDED');
+    expect(calls(sends)).toEqual(['beginApproval', `payments.cancel ${ORDER_B}`, 'updateStatus REFUNDED']);
+    expect(sends.begun[0]).toMatchObject({ status: 'REFUND_PENDING', nextRefundAtMs: NOW + MINUTE });
+    expect(sends.begun[0]!.refundDueAtMs).toBeUndefined();
+  });
+
+  test.each([
+    { name: '한 주문 안에', other: { ...closed, orderId: ORDER_A, lineNo: 2 }, orderIds: [] },
+    { name: '두 주문에', other: closed, orderIds: [ORDER_B] },
+  ])('R-T54 ⑨ 세부 2 (단위) $name 티켓이 있는 항목과 없는 항목이 섞이면 입장 시작 전후 모두 409 approval-refund-conflict이고 티켓·행 쓰기·결제 호출이 0건이다', async ({ other, orderIds }) => {
+    for (const entryOpensAtMs of [NOW - 1, NOW + DAY]) {
+      const h = rig({ lines: [ticketed, other].map((l) => ({ ...l, entryOpensAtMs })) });
+      await expect(h.run(APPROVAL, { kind: 'SYSTEM_FAULT_REFUND', orderId: ORDER_A, orderIds, amount: 110_000 })).rejects.toMatchObject({ status: 409, type: expect.stringContaining('approval-refund-conflict') });
+      expect(calls(h)).toEqual([]);
+    }
+  });
+
+  test('R-T54 ⑨ 세부 2 (단위) 남은 금액이 없는 티켓 항목은 섞임으로 세지 않고, 재량 면제는 섞여도 지금처럼 나간다', async () => {
+    const spent = rig({ lines: [{ ...ticketed, refundableAmount: 0 }, { ...closed, orderId: ORDER_A, lineNo: 2 }] });
+    expect((await spent.run(APPROVAL, { kind: 'SYSTEM_FAULT_REFUND', orderId: ORDER_A, amount: 10_000 })).status).toBe('REFUNDED');
+    expect(spent.paid.map((p) => p.amount)).toEqual([10_000]);
+
+    const waiver = rig({ lines: [ticketed, closed] });
+    expect((await waiver.run(APPROVAL, { kind: 'DISCRETIONARY_WAIVER', orderId: ORDER_A, orderIds: [ORDER_B], amount: 105_000 })).status).toBe('REFUNDED');
+    expect(waiver.paid.map((p) => p.amount)).toEqual([100_000, 5_000]);
+  });
+
+  test('R-T54 ⑨ 세부 2 (단위) 티켓 없는 닫힌 주문이어도 미성년자 계약 취소는 입장 시작 뒤 409 minor-contract-entry-started이고 호출이 0건이다', async () => {
+    const h = rig({ lines: [closed] });
+    await expect(h.run(APPROVAL, { kind: 'MINOR_CONTRACT_CANCEL', orderId: ORDER_B, amount: 10_000 })).rejects.toMatchObject({ status: 409, type: expect.stringContaining('minor-contract-entry-started') });
+    expect(calls(h)).toEqual([]);
+  });
+});
+
 describe('R-T54 단위 ② 취소 ID', () => {
   test('R-T54 단위 ② 세부 1 [ASVS v5.0.0-2.3.4] 첫 주문 첫 행은 승인 ID, 같은 주문의 둘째 행은 승인·주문·항목 열쇠, 다음 주문 첫 행은 승인·주문에서 정한 UUID 버전 8이고, 새 인스턴스로 다시 계산해도 같다', async () => {
     const runs = [rig({ lines: THREE }), rig({ lines: THREE })];

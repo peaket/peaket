@@ -169,13 +169,14 @@ interface Seeded {
   readonly paid: number;
 }
 
-/** 발권이 끝난 주문, 시뮬레이터에서 실제로 승인된 결제, 그 결제의 원장을 한 벌 만든다 */
-async function paidOrder(prices: readonly number[], o: { accountId?: string; entryOpensAtMs?: number } = {}): Promise<Seeded> {
+/** 발권이 끝난 주문(closed면 티켓 없이 닫힌 주문에 과금된 것), 시뮬레이터에서 실제로 승인된 결제, 그 결제의 원장을 한 벌 만든다 */
+async function paidOrder(prices: readonly number[], o: { accountId?: string; entryOpensAtMs?: number; closed?: 'FAILED' | 'EXPIRED' } = {}): Promise<Seeded> {
   const eventId = randomUUID();
   const orderId = randomUUID();
   const accountId = o.accountId ?? randomUUID();
   const seats = prices.map((price) => ({ seatId: randomUUID(), ticketId: randomUUID(), price }));
   const paid = prices.reduce((sum, p) => sum + p, 0);
+  const status = o.closed ?? 'CONFIRMED';
   seatMap.put(
     { eventId, layoutVersion: 'v1', seatCount: 10, perAccountLimit: 4, saleEndsAtMs: NOW + 6 * DAY, tierPrices: { R: Math.max(...prices) }, ...(o.entryOpensAtMs === undefined ? {} : { entryOpensAtMs: o.entryOpensAtMs }) },
     seats.map((s, index) => ({ seatId: s.seatId, index, sectionId: 'A', sectionIndex: 0, seatOffset: index, tierId: 'R' })),
@@ -187,12 +188,12 @@ async function paidOrder(prices: readonly number[], o: { accountId?: string; ent
     await client.query('begin');
     await client.query(
       `insert into purchase_order (id, account_id, event_id, status, amount, event_seq, idempotency_key, consent_version, seat_assignment, created_at, hold_id, purchase_session_id)
-       values ($1, $2, $3, 'CONFIRMED', $4, 1, $5, 'v1', 'PICK', $6, $7, 'ps-r-t54')`,
-      [orderId, accountId, eventId, paid, randomUUID(), bookedAt, randomUUID()],
+       values ($1, $2, $3, $8, $4, 1, $5, 'v1', 'PICK', $6, $7, 'ps-r-t54')`,
+      [orderId, accountId, eventId, paid, randomUUID(), bookedAt, randomUUID(), status],
     );
-    await client.query(`insert into order_event (order_id, seq, from_status, to_status, cause, actor, occurred_at) values ($1, 1, null, 'CONFIRMED', 'T18', 'test', $2)`, [orderId, bookedAt]);
+    await client.query(`insert into order_event (order_id, seq, from_status, to_status, cause, actor, occurred_at) values ($1, 1, null, $3, $4, 'test', $2)`, [orderId, bookedAt, status, o.closed === undefined ? 'T18' : 'T8']);
     for (const [i, seat] of seats.entries()) {
-      await client.query(`insert into order_item (order_id, line_no, seat_id, tier, section_id, unit_price, ticket_id) values ($1, $2, $3, 'R', 'A', $4, $5)`, [orderId, i + 1, seat.seatId, seat.price, seat.ticketId]);
+      await client.query(`insert into order_item (order_id, line_no, seat_id, tier, section_id, unit_price, ticket_id) values ($1, $2, $3, 'R', 'A', $4, $5)`, [orderId, i + 1, seat.seatId, seat.price, o.closed === undefined ? seat.ticketId : null]);
     }
     await client.query('commit');
   } catch (err) {
@@ -208,7 +209,7 @@ async function paidOrder(prices: readonly number[], o: { accountId?: string; ent
      values ($1, $2, $3, $4, 1, 'SIMULATOR', $5, $6, 'APPROVED', $7, $8, $8, $8, $8)`,
     [randomUUID(), orderId, eventId, randomUUID(), paymentKey, paid, `confirm-${orderId}`, bookedAt],
   );
-  return { eventId, orderId, accountId, tickets: seats.map((s) => s.ticketId), paymentKey, paid };
+  return { eventId, orderId, accountId, tickets: o.closed === undefined ? seats.map((s) => s.ticketId) : [], paymentKey, paid };
 }
 
 /** 같은 결제자의 주문 둘(각 100,000원)과 그 둘을 묶은 재량 면제 150,000원의 승인 본문(R-T54 ①) */
@@ -829,13 +830,14 @@ describe('R-T54 ⑤ 보류 취소 이어 받기와 회차 취소', () => {
     await agree(w);
   });
 
-  test('R-T54 ⑤ 세부 3 다른 승인이 입장 시작 뒤 만든 보류 취소를 새 승인이 이어 받으려 하면 409이고 결제 취소는 0건이며 처음 승인 ID가 남는다', async () => {
+  test('R-T54 ⑤ 세부 3 다른 승인이 만들고 이상 표시가 없는 보류 취소를 새 승인이 이어 받으려 하면 409이고 결제 취소와 새 승인의 기록은 0건이며 처음 승인 ID가 남는다', async () => {
     const w = await paidOrder([100_000], { entryOpensAtMs: NOW - 1 });
     const owner = randomUUID();
     expect(await approvals().execute(owner, { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 100_000 })).toEqual({ status: 'REQUESTED', cancellationId: owner, refundAmount: 100_000 });
-    const outcome = await outcomeOf(approvals().execute(randomUUID(), { kind: 'SYSTEM_FAULT_REFUND', orderId: owner, amount: 100_000 }));
+    const late = randomUUID();
+    const outcome = await outcomeOf(approvals().execute(late, { kind: 'SYSTEM_FAULT_REFUND', orderId: owner, amount: 100_000 }));
 
-    expect({ 결제사: await pgCancels(w), 답: outcome, 행: (await rowsOf(w)).map((r) => [r.status, r.approval_id]) }).toEqual({ 결제사: [], 답: 409, 행: [['REQUESTED', owner]] });
+    expect({ 결제사: await pgCancels(w), 답: outcome, 행: (await rowsOf(w)).map((r) => [r.status, r.approval_id]), 승인기록: await approvalRowOf(late) }).toEqual({ 결제사: [], 답: 409, 행: [['REQUESTED', owner]], 승인기록: [] });
     await agree(w);
   });
 
@@ -990,6 +992,191 @@ describe('R-T54 ⑦ 같은 주문의 다른 승인·취소와 겹침', () => {
     expect(await writes.updateStatus({ cancellationId, status: 'REFUNDED', nowMs: clock.now() })).toBe(true);
     expect(await pgCancels(w)).toEqual([refund]);
     await agree(w);
+  });
+});
+
+describe('R-T54 ⑧ 승인이 만든 보류 취소가 이상 표시된 뒤 다른 승인이 환급', () => {
+  /**
+   * 승인 A가 입장 시작 뒤 만든 보류 행(실제 실행)을 환급 실행기가 이상 표시한 모양(실제 markEntryRecorded)으로 만든다.
+   * flagged는 이상 표시할 행의 차례다. 행은 환급액이 큰 차례로 돌려준다
+   */
+  async function flagged(prices: readonly number[], marks: readonly number[]) {
+    const w = await paidOrder(prices, { entryOpensAtMs: NOW - 1 });
+    const owner = randomUUID();
+    const ownerInput = { kind: 'SYSTEM_FAULT_REFUND' as 'SYSTEM_FAULT_REFUND' | 'MINOR_CONTRACT_CANCEL', orderId: w.orderId, amount: w.paid };
+    expect(await approvals().execute(owner, ownerInput)).toEqual({ status: 'REQUESTED', cancellationId: owner, refundAmount: w.paid });
+    const rows = await rowsOf(w);
+    for (const i of marks) expect(await writes.markEntryRecorded(rows[i]!.id, NOW - MINUTE, NOW)).toBe(true);
+    const take = (i: number) => ({ kind: 'SYSTEM_FAULT_REFUND' as const, orderId: rows[i]!.id, amount: rows[i]!.refund_amount });
+    return { w, owner, ownerInput, rows, take };
+  }
+  const recordOf = async (approvalId: string) => (await approvalRowOf(approvalId)).map((r) => `${r.status} ${r.refund_amount}`);
+
+  test('R-T54 ⑧ 세부 1 이상 표시된 남의 보류 취소(100,000원)를 새 승인이 취소 ID로 환급하면 REFUNDED이고 결제사 취소는 한 번이며, 행의 승인 ID는 처음 승인 그대로이고 두 승인의 기록이 모두 REFUNDED다', async () => {
+    const { w, owner, take } = await flagged([100_000], [0]);
+    const cs = randomUUID();
+    const answer = await approvals()
+      .execute(cs, take(0))
+      .catch((e: unknown) => ({ 오류: (e as { status?: number }).status ?? (e as Error).message }));
+    expect({ 답: answer, 결제사: await pgCancels(w), 행: (await rowsOf(w)).map((r) => [r.id, r.status, r.approval_id]), 처음승인: await recordOf(owner), 새승인: await recordOf(cs) }).toEqual({
+      답: { status: 'REFUNDED', cancellationId: owner, refundAmount: 100_000 },
+      결제사: [100_000],
+      행: [[owner, 'REFUNDED', owner]],
+      처음승인: ['REFUNDED 100000'],
+      새승인: ['REFUNDED 100000'],
+    });
+    expect(await orderStatusOf(w)).toBe('REFUNDED');
+    await agree(w);
+  });
+
+  test.each(['SYSTEM_FAULT_REFUND', 'MINOR_CONTRACT_CANCEL'] as const)(
+    'R-T54 ⑧ 세부 2 (처음 승인의 종류 %s) 상태 쓰기가 실패해 REFUND_PENDING일 때와 1분 뒤 실행기가 끝낸 때에 두 승인을 각각 다시 실행하면 둘 다 그때의 저장된 상태·같은 취소 ID·100,000원이고 결제사를 더 부르지 않는다',
+    async (kind) => {
+      const { w, owner, ownerInput, take } = await flagged([100_000], [0]);
+      // 행의 종류는 처음 승인의 것이다. 새 승인(시스템 잘못 환불)의 다시 실행을 그 종류와 견주면 '종류 다름' 409가 된다
+      await admin.pool.query('update order_cancellation set approval_kind = $2 where id = $1', [owner, kind]);
+      await admin.pool.query('update approval_refund set kind = $2 where approval_id = $1', [owner, kind]);
+      const cs = randomUUID();
+      const first = await outcomeOf(approvals({ writes: stateWriteFails() }).execute(cs, take(0)));
+
+      /** 두 승인을 새로 뜬 파드에서 다시 실행한 답과, 그 사이 결제사로 나간 요청 수 */
+      const rerun = async () => {
+        const before = pgRequests(w);
+        const settled = (p: Promise<object>) => p.catch((e: unknown) => ({ 오류: (e as { status?: number }).status ?? (e as Error).message }));
+        const 처음승인 = await settled(approvals().execute(owner, { ...ownerInput, kind }));
+        const 새승인 = await settled(approvals().execute(cs, take(0)));
+        return { 처음승인, 새승인, 요청: pgRequests(w) - before, 기록: [await recordOf(owner), await recordOf(cs)] };
+      };
+      const pending = await rerun();
+      clock.advance(MINUTE);
+      await tick();
+      const done = await rerun();
+
+      const stored = (status: string) => ({ status, cancellationId: owner, refundAmount: 100_000 });
+      expect({ 첫답: first, 결제사: await pgCancels(w) }).toEqual({ 첫답: 'REFUND_PENDING', 결제사: [100_000] });
+      expect(pending).toEqual({ 처음승인: stored('REFUND_PENDING'), 새승인: stored('REFUND_PENDING'), 요청: 0, 기록: [['REFUND_PENDING 100000'], ['REFUND_PENDING 100000']] });
+      expect(done).toEqual({ 처음승인: stored('REFUNDED'), 새승인: stored('REFUNDED'), 요청: 0, 기록: [['REFUNDED 100000'], ['REFUNDED 100000']] });
+      await agree(w);
+    },
+  );
+
+  test.each([
+    { name: '㉮ 같은 새 승인 둘이면 둘 다 저장된 상태로 답하고', same: true },
+    { name: '㉯ 서로 다른 승인 둘이면 하나만 환급하고 다른 하나는 기록 없이 409이고', same: false },
+  ])(
+    `R-T54 ⑧ 세부 3 읽기를 마친 뒤 겨루는 이상 표시 환불은 $name, 결제사 취소는 100,000원 한 번이다(${ROUNDS}회)`,
+    async ({ same }) => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const { w, owner, take } = await flagged([100_000], [0]);
+        const one = randomUUID();
+        const ids = [one, same ? one : randomUUID()];
+        const meet = meeting(2);
+        const together: Hooks = {
+          resumeForApproval: async (call) => {
+            await meet();
+            return call();
+          },
+        };
+        const answers = await Promise.all(
+          ids.map((id) =>
+            approvals({ writes: together })
+              .execute(id, take(0))
+              .then(
+                (a) => `${a.cancellationId === owner ? '처음 행' : a.cancellationId} ${a.refundAmount}`,
+                (e: unknown) => String((e as { status?: number }).status ?? (e as Error).message),
+              ),
+          ),
+        );
+        const requests = pgRequests(w);
+        clock.advance(MINUTE);
+        await tick();
+
+        const won = '처음 행 100000';
+        expect({ 답: [...answers].sort(), 결제사: await pgCancels(w), 요청: requests }, `${round + 1}회`).toEqual({ 답: (same ? [won, won] : ['409', won]).sort(), 결제사: [100_000], 요청: 1 });
+        const records = await Promise.all(ids.map(recordOf));
+        expect(records, `${round + 1}회`).toEqual(answers.map((a) => (a === won ? ['REFUNDED 100000'] : [])));
+        expect((await rowsOf(w)).map((r) => [r.status, r.approval_id])).toEqual([['REFUNDED', owner]]);
+        await agree(w);
+      }
+    },
+    120_000,
+  );
+
+  test('R-T54 ⑧ 세부 3 ㉰ 읽은 뒤 회차 취소가 먼저 전환하면 새 승인은 409이고 결제 취소와 새 승인의 기록은 0건이며 행은 처음 승인 ID 그대로다', async () => {
+    const { w, owner, take } = await flagged([100_000], [0]);
+    const convert = () => new DrizzlePendingCancellationConversions(purchaseDb).convert({ cancellationId: owner, eventCancellationRequestId: randomUUID(), refundAmount: 100_000, nowMs: clock.now() });
+    const cs = randomUUID();
+    let reached = false;
+    const intrude = async () => {
+      reached = true;
+      expect(await convert()).toBe('CONVERTED');
+    };
+    const outcome = await outcomeOf(approvals({ orders: afterReads(intrude) }).execute(cs, take(0)));
+    expect(reached).toBe(true);
+    expect({ 답: outcome, 결제사: await pgCancels(w), 요청: pgRequests(w), 새승인: await recordOf(cs), 행: (await rowsOf(w)).map((r) => [r.status, r.approval_id]) }).toEqual({ 답: 409, 결제사: [], 요청: 0, 새승인: [], 행: [['REFUND_PENDING', owner]] });
+    await agree(w);
+  });
+
+  test('R-T54 ⑧ 세부 4 두 행 가운데 하나만 이상 표시되면 새 승인은 그 행(100,000원)만 환급해 처음 승인은 REQUESTED로 남고, 마감 뒤 실행기가 나머지 80,000원을 보내면 처음 승인도 REFUNDED다', async () => {
+    const { w, owner, ownerInput, rows, take } = await flagged([100_000, 80_000], [0]);
+    const cs = randomUUID();
+    const outcome = await outcomeOf(approvals().execute(cs, take(0)));
+    expect({ 답: outcome, 결제사: await pgCancels(w), 행: await statusesOf(w), 처음승인: await recordOf(owner), 새승인: await recordOf(cs) }).toEqual({
+      답: 'REFUNDED',
+      결제사: [100_000],
+      행: ['REFUNDED 100000', 'REQUESTED 80000'],
+      처음승인: ['REQUESTED 180000'],
+      새승인: ['REFUNDED 100000'],
+    });
+    expect(await approvals().execute(owner, ownerInput)).toEqual({ status: 'REQUESTED', cancellationId: owner, refundAmount: 180_000 });
+
+    const due = (await admin.pool.query<{ refund_due_at: Date }>('select refund_due_at from order_cancellation where id = $1', [rows[1]!.id])).rows[0]!.refund_due_at;
+    clock.advance(due.getTime() - clock.now());
+    // 시계를 마감까지 옮기므로 그날의 Outbox 파티션도 만든다
+    await ensureOutboxPartitions(admin, wall);
+    await ensureOutboxPartitions(paymentAdmin, wall);
+    await tick();
+    expect({ 결제사: await pgCancels(w), 행: await statusesOf(w), 처음승인: await recordOf(owner), 새승인: await recordOf(cs) }).toEqual({ 결제사: [100_000, 80_000], 행: ['REFUNDED 100000', 'REFUNDED 80000'], 처음승인: ['REFUNDED 180000'], 새승인: ['REFUNDED 100000'] });
+    expect(await approvals().execute(cs, take(0))).toEqual({ status: 'REFUNDED', cancellationId: owner, refundAmount: 100_000 });
+    await agree(w);
+  });
+
+  test('R-T54 ⑧ 세부 4 두 행이 모두 이상 표시돼도 주문 ID로 둘을 함께 이어 받으려는 승인은 409이고 결제 취소와 그 승인의 기록은 0건이다', async () => {
+    const { w, owner } = await flagged([100_000, 80_000], [0, 1]);
+    const cs = randomUUID();
+    const outcome = await outcomeOf(approvals().execute(cs, { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 180_000 }));
+    expect({ 답: outcome, 결제사: await pgCancels(w), 새승인: await recordOf(cs), 행: (await rowsOf(w)).map((r) => [r.status, r.approval_id]) }).toEqual({
+      답: 409,
+      결제사: [],
+      새승인: [],
+      행: [
+        ['REQUESTED', owner],
+        ['REQUESTED', owner],
+      ],
+    });
+    await agree(w);
+  });
+});
+
+describe('R-T54 ⑨ 티켓 없이 닫힌 주문의 입장 시작 뒤 환불', () => {
+  test.each(['FAILED', 'EXPIRED'] as const)('R-T54 ⑨ 세부 1 %s 주문(10,000원, 티켓 없음)은 입장 시작 뒤에도 마감을 기다리지 않고 바로 REFUNDED이며 티켓 호출은 0건이고, 결제사가 끊으면 REFUND_PENDING이었다가 1분 뒤 실행기가 끝낸다', async (closed) => {
+    const input = (w: Seeded) => ({ kind: 'SYSTEM_FAULT_REFUND' as const, orderId: w.orderId, amount: 10_000 });
+    const tickets = ticketSvc();
+    const plain = await paidOrder([10_000], { closed, entryOpensAtMs: NOW - 1 });
+    const now = await outcomeOf(approvals({ tickets }).execute(randomUUID(), input(plain)));
+    expect({ 답: now, 결제사: await pgCancels(plain), 행: await statusesOf(plain), 주문: await orderStatusOf(plain) }).toEqual({ 답: 'REFUNDED', 결제사: [10_000], 행: ['REFUNDED 10000'], 주문: closed });
+
+    for (const applied of [false, true]) {
+      const cut = await paidOrder([10_000], { closed, entryOpensAtMs: NOW - 1 });
+      await dropNextCancel(cut, applied);
+      expect(await outcomeOf(approvals({ tickets }).execute(randomUUID(), input(cut)))).toBe('REFUND_PENDING');
+      clock.advance(MINUTE);
+      await tick();
+      expect({ 결제사: await pgCancels(cut), 행: await statusesOf(cut) }).toEqual({ 결제사: [10_000], 행: ['REFUNDED 10000'] });
+      await agree(cut);
+    }
+    expect(tickets.calls).toEqual([]);
+    await agree(plain);
   });
 });
 
