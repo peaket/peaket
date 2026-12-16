@@ -20,8 +20,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
-      # 그림 문법 검사의 의존성(리더기와 같은 mermaid 판, ADR-0138)
-      - run: npm ci --ignore-scripts --prefix tools/doc-check/mermaid
+      # 그림 문법 검사의 의존성(리더기와 같은 mermaid 판, ADR-0138). pnpm은 그 작업 공간의 packageManager 판으로 받고, 잠금 파일대로만 설치한다(docs/devops.md §4.4)
+      - run: |
+          pm=$(node -p "require('./tools/doc-check/mermaid/package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+      - run: pnpm install --frozen-lockfile --ignore-scripts --dir tools/doc-check/mermaid
       # 문서 점검 도구 자체의 시험(openapi 계약 검사, 기술 검토 낮음-031·032). 도구가 틀리면 아래 점검을 믿을 수 없으므로 먼저 돈다
       - run: python3 -I -X utf8 -m unittest discover -s tools/doc-check -p "test_*.py"
       # 문서 전체 점검. 도구 시험이 먼저라, 실패가 문서 탓인지 점검 도구 탓인지 가른다

@@ -69,12 +69,18 @@ jobs:
           extra=()
           if [ "$LICENSES" = "true" ]; then extra+=(--licenses "$RUNNER_TEMP/licenses.json"); fi
           node tools/ci/vuln-deadline.mjs --audit "$RUNNER_TEMP/audit.json" --exceptions tools/ci/vuln-exceptions.json --registry https://registry.npmjs.org --report "$RUNNER_TEMP/vuln-report.json" "${extra[@]}"
+      # 뿌리와 따로 잠근 작업 공간(브라우저 검사·Storybook 등)도 같은 예외 파일로 판정한다. 잠금 파일은 도구가 찾고, 볼 수 없는 종류가 있으면 막는다(§4.4)
+      - name: 따로 잠근 작업 공간 판정
+        if: ${{ !cancelled() }}
+        run: node tools/ci/audit-locks.mjs --exceptions tools/ci/vuln-exceptions.json --registry https://registry.npmjs.org --out "$RUNNER_TEMP/audit-locks"
       # 판정 보고서(발견마다 기한·예외 상태)는 승격 자동화(BAS-140, D-T13)와 사람이 본다
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vuln-report
-          path: ${{ runner.temp }}/vuln-report.json
+          path: |
+            ${{ runner.temp }}/vuln-report.json
+            ${{ runner.temp }}/audit-locks/**/vuln-report.json
           if-no-files-found: ignore
           retention-days: 30
 
