@@ -18,7 +18,8 @@
 
 ## 리뷰
 
-(리뷰 담당이 채운다.)
+- **일시**: 2026-12-16 14:25 KST, 세션 `lch150-scanner-symlink-20261216-review`, 모델 `deepseek-v4.1-flash`.
+- **판정**: 통과. 기준 트리에서 `LCH150 ⑩` 시험이 `isEntryPoint` 부재로 실패하고, 실제 파드의 `realpathSync` 결과와 스크립트의 실행 조건이 어긋나 종료 0이 된 까닭을 확인했다. `realpathSync` 양쪽 비교·예외 시 거짓·인자 없음 처리가 맞고, 시험은 Windows·POSIX 경로를 함께 다루는 `pathToFileURL`로 심링크 경우를 정확히 본다.
 
 ## 담당 표
 
