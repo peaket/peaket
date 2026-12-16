@@ -1200,3 +1200,5 @@
 - 2026-12-16 R-1077: **INTEGRATE-2026-12-16-ci — develop CI 실패(색인·앱 역할 통합 시험·kind 신호·메일 대역)를 고친다**(B, CI·시험, INF-010·F-09-2·GAT-290). core 단위 1681·migration-check 39/39·f089-tools 23/23 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1076: **F-09-11-canary-abort-2026-12-16 — 카나리 롤아웃 중단 경보와 정본 지표 이름을 맞춘다**(B, F-09-11·OPS-440·D-T6·D-T7). argo-rollouts 시험 5/5·alert-check 13/13 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1079: **INT-04-perf-ledger-2026-12-16 — 2026-12-11 성능 실행 여섯을 장부 표에 싣고 f081은 참고값으로 적는다**(문서, FE-T10·O-T40·ST-T17). perf-ledger 시험 113/113 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1080: **F-11-2-stream-lag-2026-12-16 — 배정만 받고 레코드를 받지 못한 파티션도 소비 밀림 지표를 갱신한다**(B, F-11-2). platform 관련 시험 30/30·typecheck 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1081: **F-11-2-rtpulse-deploy-2026-12-16 — 심장 박동 rt-pulse 배포 단위를 더한다**(B, F-11-2·BOT-080·FR-049). 작업 부하 시험 69/69·gitops prod 통과. 자세한 것은 progress-archive.
