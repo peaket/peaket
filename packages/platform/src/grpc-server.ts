@@ -4,7 +4,7 @@
 // - 닫기: 새 호출을 받지 않고(tryShutdown) 처리 중인 호출이 끝나기를 drainMs(기본 10초 [가정]) 기다린다. 넘으면 그때만 끊는다(forceShutdown).
 //   호출이 먼저 끝나면 바로 돌아온다
 // - 호출마다 rpc_server_call_duration_seconds{service, method, code}를 한 번 낸다(docs/observability.md §3 'gRPC 서버 지표'). 끊긴 호출은 CANCELLED다
-// 메시 없는 로컬·CI에서는 평문이다(파드 사이 mTLS는 메시가 맡는다, ADR-0082).
+// 메시(mesh)가 없는 로컬·CI에서는 평문이다(파드 사이 mTLS는 메시가 맡는다, ADR-0082).
 import * as grpc from '@grpc/grpc-js';
 import type { GrpcLbProfile } from './config.js';
 import { grpcServerOptions } from './grpc-channel.js';

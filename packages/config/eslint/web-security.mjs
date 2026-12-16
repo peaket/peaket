@@ -1,4 +1,5 @@
 // 화면 보안 린트(docs/security/asvs/delivery.md 3.2.2·3.5.5, docs/devops.md §4.4 '보안 린트', ADR-0259 결정 10·12, ADR-0253, BUILD_ORDER BAS-010 ①).
+// 쓰는 곳은 저장소 뿌리의 eslint.config.mjs다(webSecurityConfigs). 시험은 web-security.test.mjs.
 // 새 패키지(eslint-plugin-react의 react/no-danger, Semgrep) 없이 이 파일에 직접 만든 ESLint 규칙(peaket-web/*)이 구문(노드 종류와 이름)을 보고 막는다.
 // no-restricted-syntax를 쓰지 않는 까닭: 같은 규칙 이름을 다른 설정 묶음(뿌리의 목업 금지)이 함께 쓰면 뒤의 묶음이 앞의 선택자 목록을 통째로 덮는다.
 // 이름은 글자 그대로(Literal)·식 없는 템플릿 글자로 쓴 것을 보고, 형 단언(as·satisfies·<T>·!)은 벗겨 본다. 별칭(const w = window)은 따라가지 않는다.
@@ -178,6 +179,10 @@ export const WEB_SECURITY_EXCEPTIONS = [
 /** 화면 보안 규칙이 보지 않는 파일: Node에서 도는 시험과 이야기(Storybook). 뿌리의 목업 금지와 같은 범위다 */
 export const WEB_SECURITY_IGNORES = ['**/*.test.*', '**/*.spec.*', '**/*.stories.*'];
 
+/**
+ * 예외 목록을 검사해 규칙별 allow 목록으로 바꾼다. 파일 하나(글롭 아님)·까닭·아는 항목만 받는다.
+ * 틀리면 설정을 만드는 자리에서 던진다(예외가 조용히 꺼지거나 엉뚱한 규칙을 풀지 않게).
+ */
 function checkExceptions(exceptions) {
   const known = { 'no-html-injection': Object.keys(HTML_INJECTION_SINKS), 'no-window-message': Object.keys(WINDOW_MESSAGE_LISTENERS) };
   return exceptions.map((e) => {

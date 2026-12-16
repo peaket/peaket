@@ -35,6 +35,7 @@ export interface MergeSummaryLabels {
   steps: string;
 }
 
+/** 기본 한국어 이름표. 화면이 labels로 필요한 항목만 바꾼다 */
 export const MERGE_SUMMARY_LABELS: MergeSummaryLabels = {
   title: "계정 합치기",
   survivor: "남는 계정(대표)",

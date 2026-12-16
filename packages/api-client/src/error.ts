@@ -1,10 +1,11 @@
 // 오류 모양(docs/frontend.md §4.1 '오류 모양', docs/api/guidelines.md §2).
-// application/problem+json이면 ApiError{status, type, title, detail, traceId, 확장 필드}로 읽는다. type은 주소의 끝 경로(케밥 표기)다.
+// application/problem+json(또는 JSON) 오류 본문이면 ApiError{status, type, title, detail, traceId, 확장 필드}로 읽는다. type은 주소의 끝 경로(케밥 표기)다.
 // 화면은 type → 문구 키 표(§5.12)로 문구를 고르고, 서버의 title·detail 원문은 보이지 않는다.
 import { parseJsonSafe } from '@peaket/validation/safe-json';
 
 const KNOWN = new Set(['type', 'title', 'status', 'detail', 'instance', 'traceId']);
 
+/** 서버 오류 응답(problem+json)을 화면이 쓰는 모양으로 담는다. type은 주소의 끝 경로이고, 아는 칸 밖의 값은 extensions에 남긴다 */
 export class ApiError extends Error {
   readonly status: number;
   readonly type: string;

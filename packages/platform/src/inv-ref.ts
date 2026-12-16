@@ -21,6 +21,7 @@ const FINGERPRINT_LENGTH = 8;
 /** 라벨 키를 받을 때 KMS에 MAC할 글 */
 export const labelKeyMessage = (label: string): Uint8Array => Buffer.from(`PEAKET-inv-ref-v1|${label}`, 'utf8');
 
+/** 값 하나를 라벨 키로 가명으로 만든다. 같은 라벨·키·값이면 늘 같은 가명이 나오고, 가명에서 값을 되돌릴 수는 없다 */
 export function invRef(labelKey: Uint8Array, version: number, value: string): string {
   return `k${version}.${createHmac('sha256', labelKey).update(value, 'utf8').digest('base64url')}`;
 }
@@ -50,6 +51,7 @@ interface Held {
   until: number;
 }
 const slot = (label: string, version: number) => `${label}|${version}`;
+// 키 ID(`…/key/<ID>`)와 키 ARN(`arn:…:key/<ID>`)을 같은 키로 견주려고 'key/' 뒤만 남긴다
 const keyIdOf = (x: string) => x.slice(x.lastIndexOf('key/') >= 0 ? x.lastIndexOf('key/') + 4 : 0);
 
 /** 라벨의 환경 변수 앞머리 */

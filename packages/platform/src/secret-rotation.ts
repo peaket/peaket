@@ -37,6 +37,7 @@ export type SecretRotationErrorCode =
   | 'SECRET_STAGE'
   | 'METRIC';
 
+/** 교체 단계 이름(code)을 실은 오류. 어느 단계에서 멈췄는지 로그와 시험에서 가른다 */
 export class SecretRotationError extends Error {
   readonly code: SecretRotationErrorCode;
   constructor(code: SecretRotationErrorCode, message: string, options?: { cause?: unknown }) {
@@ -153,6 +154,7 @@ export interface ParsedScramVerifier {
   serverKey: Buffer;
 }
 
+/** PostgreSQL이 pg_authid에 두는 SCRAM 검증기 글(`SCRAM-SHA-256$<반복>:<salt>$<storedKey>:<serverKey>`)을 푼다. 꼴이 틀리거나 반복이 4096 미만이면 던진다 */
 export function parseScramVerifier(verifier: string): ParsedScramVerifier {
   const match = /^SCRAM-SHA-256\$(\d+):([A-Za-z0-9+/=]+)\$([A-Za-z0-9+/=]+):([A-Za-z0-9+/=]+)$/.exec(verifier);
   if (!match) throw new SecretRotationError('SECRET_SHAPE', 'SCRAM 검증기 꼴이 아니다');

@@ -1,4 +1,9 @@
-// 인증 가드·종료 세션 목록·역할 가드(openspec 변경 add-service-structure-and-request-checks 결정 7·8).
+// 서비스의 인증(누구인가)·인가(무엇을 해도 되는가) 뼈대(openspec 변경 add-service-structure-and-request-checks 결정 7·8).
+// 이 파일이 내는 것: 요청자 타입(Principal)과 꺼내는 함수, @Roles 데코레이터, 모든 요청에 거는 AuthGuard,
+// 스캐너 경로의 ScannerGuard, 시작 때 설정을 확인하는 RolesCheck, 종료 세션 목록(TerminatedSessions).
+// 시험은 test/auth-guard.test.ts에 있다.
+//
+// 판정의 바탕
 // - 게이트웨이가 토큰을 검증하고 신원을 내부 머리로 넘긴다. 서비스는 토큰을 다시 검증하지 않는다(docs/features/identity.md §3)
 // - 끝난 세션은 메모리의 종료 세션 목록(종료 시각 + 15분)으로 거절한다(ASVS v5.0.0-7.4.1)
 // - 역할은 토큰에 없다. 처리기마다 허용 역할을 적고(authz-matrix §5.5), 관리 역할은 요청마다 identity GetAdminAuthz로 받는다
@@ -316,6 +321,11 @@ export class AuthState {
     this.#cache.deleteSession(e.sessionId);
   }
 
+  /**
+   * 관리 세션의 역할을 identity에 묻는다. fresh면 캐시를 건너뛰고(위험 작업), 아니면 5초 캐시를 쓴다.
+   * 남은 처리 시간이 1초보다 짧으면 그만큼만 기다린다. 기다려도 답이 없으면 503 authz-unavailable로 닫는다.
+   * 캐시에는 valid=true만 넣고, 조회하는 사이 세션이 끝났으면 넣지 않는다.
+   */
   async adminAuthzOf(accountId: string, sessionId: string, fresh: boolean): Promise<AdminAuthz> {
     if (!fresh) {
       const hit = this.#cache.get(accountId, sessionId);
@@ -348,6 +358,8 @@ export class AuthState {
 
 export const AUTH_STATE = Symbol.for('peaket.platform.authState');
 
+// 신원 머리 한 값을 받는다. 빈 값·여러 값(배열)·1024자 초과는 신원 없음으로 본다(머리 값은 1024자까지만 받는다).
+// 게이트웨이가 넣는 값이라도 그대로 믿지 않는다.
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === 'string' && v.length > 0 && v.length <= 1024 ? v : undefined);
 
 /** 게이트웨이 내부 머리의 신원(x-user-id·x-session-id·x-user-aud는 셋 다 있어야 한다) */

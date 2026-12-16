@@ -4,6 +4,7 @@
 const TWO56 = 2n ** 56n;
 const TRACE_ID = /^[0-9a-f]{32}$/;
 
+/** 비율 N('N건에 1건')의 표본 문턱. R ≥ 이 값이면 남긴다. 실수 나눗셈의 반올림 오차를 피하려고 BigInt로만 센다 */
 export function sampleThreshold(oneIn: number): bigint {
   if (!Number.isInteger(oneIn) || oneIn < 1) throw new RangeError(`표본 비율 N은 1 이상의 정수여야 한다: ${oneIn}`);
   return TWO56 - TWO56 / BigInt(oneIn);

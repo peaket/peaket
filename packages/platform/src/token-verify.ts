@@ -28,6 +28,7 @@ export class TokenKeysUnavailable extends Error {
   }
 }
 
+/** 토큰 거절. reason은 거절 까닭의 고정 이름표다(응답에는 이유를 싣지 않는다) */
 export class TokenRejected extends Error {
   constructor(
     readonly reason: TokenRejectReason,

@@ -3,6 +3,9 @@
 // - 같은 업무 키는 받은 순서대로, 다른 키는 동시에(파티션마다 32개 [가정]). 커밋할 위치는 '끝나지 않은 가장 작은 오프셋'
 // - 같은 결과일 실패는 5회 [가정] 해 본 뒤 보류 표로, 같은 키의 뒤 사건도 보류. 저장소 연결 실패·시간 초과는 파티션을 멈추고 기다린다
 // - 다시 받은 사건 거르기(eventKey)는 처리기가 자기 트랜잭션에서 한다
+//
+// 이 파일은 Kafka 없이 파티션 하나를 다루는 규칙만 둔다. Kafka 연결과 실행기는 stream-worker.ts, 보류 표 구현은 held-events.ts다.
+// 시험은 test/keyed-consumer.test.ts, 보류 표의 실제 PostgreSQL 시험은 test-int/held-events.int.test.ts다.
 import { Counter, Gauge, type Registry } from '@prometheus-io/client';
 import { DrizzleQueryError } from 'drizzle-orm';
 
@@ -104,6 +107,11 @@ const TRANSIENT_NAMES = new Set(['TransientError', 'TimeoutError', 'AbortError']
 /** node-postgres·pg-pool이 코드 없이 던지는 연결 오류 글(코드 리뷰 2026-11-01) */
 const TRANSIENT_MESSAGES = /Connection terminated|connection error|Query read timeout|timeout exceeded when trying to connect|Connection timed out|socket hang up/i;
 
+/**
+ * 다시 하면 될 실패(일시 실패)인지 가른다. 원인 사슬(cause)도 따라간다.
+ * 표시가 없어도 Node 연결 오류 코드·PostgreSQL SQLSTATE·pg-pool의 오류 글을 본다.
+ * 여기에 걸리지 않는 실패는 같은 결과일 실패로 보아, 같은 사건을 정해진 횟수만 다시 하고 보류 표로 옮긴다.
+ */
 export function isTransientError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   // 하위 형(SchemaUnavailableError 등)은 이름을 바꿔도 일시 실패다. 이름 목록은 다른 사본에서 온 TransientError를 위해 남긴다(BAT-220)
@@ -391,6 +399,10 @@ export class KeyedPartition<T> {
     if (this.#lanes.size === 0) for (const w of this.#idle.splice(0)) w();
   }
 
+  /**
+   * 사건 하나를 처리한다. 일시 실패는 파티션을 멈추고 늘려 쉬며 계속하고, 같은 결과일 실패는 5회까지 다시 한 뒤
+   * 보류 표로 옮긴다. 이미 보류 중인 키의 뒤 사건은 확인과 넣기를 한 번에(holdIfHeld) 해 키 순서를 지킨다.
+   */
   async #process(job: Job<T>): Promise<void> {
     if (this.#heldKeys.has(job.key)) {
       // 다시 처리(RB-11)로 풀렸을 수 있어, 아직 보류 중일 때만 넣는다(확인과 넣기를 한 번에)

@@ -1,4 +1,5 @@
 // 좌석맵 Worker 진입점(docs/frontend.md §5.2·§4.7, BUILD_ORDER HOT-110). 받은 메시지를 Zod로 검사하고 엔진(engine.ts)에 넘긴다.
+// 입력은 protocol.ts의 ToWorker(init·stream·viewport·pointer…), 출력은 FromWorker(ready·view·hit·connection…)다.
 // 메인 스레드 대체(client.ts)도 같은 처리기를 쓴다. 캔버스 화소 크기(화면 크기 × dpr)는 두 길 모두 이 처리기가 맞춘다.
 // 실시간(BAT-182, HOT-357): 첫 그림 뒤 stream을 받으면 좌석 델타 WebSocket(connection.ts)과 세대·갭 다시 맞추기(delta-sync.ts)를 연다.
 // 화면에 보이는 구역만 1초 머문 뒤 구독하고(16개 상한), 델타는 엔진에 반영하며, 전체 보기·16개 초과 구역은 5초 스냅샷으로 갱신한다.

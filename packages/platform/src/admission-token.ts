@@ -98,6 +98,7 @@ export function verifyAdmissionToken(token: unknown, o: { keys: AdmissionKeys; i
   if (typeof header.kid !== 'string' || !KID.test(header.kid)) throw new AdmissionTokenRejected('kid');
   const key = o.keys.get(header.kid);
   if (!key) throw new AdmissionTokenRejected('kid');
+  // ES256 서명은 r·s를 이어 붙인 64바이트다(ieee-p1363). 길이가 다르면 서명 확인 전에 모양 오류로 끊는다
   if (sb.length !== 64) throw new AdmissionTokenRejected('format');
   let ok = false;
   try {

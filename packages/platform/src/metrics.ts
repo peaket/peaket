@@ -116,6 +116,10 @@ export const DB_POOL_METRICS = Object.freeze({
  */
 export const METRICS_REGISTRY = Symbol.for('peaket.platform.metrics-registry');
 
+/**
+ * 서비스 하나의 지표 묶음. 관리 포트 /metrics가 이 레지스트리를 낸다(createService가 METRICS_REGISTRY로 넣는다).
+ * exemplar를 싣는 히스토그램(requestDuration)이 OpenMetrics 형식을 요구하므로, 기본 Registry 대신 OpenMetricsRegistry를 쓴다.
+ */
 export class PlatformMetrics {
   readonly registry: Registry = new OpenMetricsRegistry();
   /** 지연(OTel http.server.request.duration). exemplar(남길 trace의 traceId·spanId)를 싣는다(V-T50 ⑧) */

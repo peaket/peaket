@@ -4,6 +4,7 @@
 // (docs/security/authz-matrix.md, ASVS 8.2.3·15.3.3) 생성 전에 계약 사본에서 앞의 표기를 뒤의 것으로 바꾼다(design.md 결정 9).
 // 원본은 바꾸지 않고 새 값을 돌려준다. `properties` 안에 그 이름의 칸이 있어도 값이 false일 때만 바꾸므로 칸 정의는 건드리지 않는다.
 
+/** 스키마 트리를 훑어 additionalProperties: false를 { not: {} }로 바꾼 새 트리를 돌려준다(원본 불변) */
 export function closeAdditionalProperties(node) {
   if (Array.isArray(node)) return node.map(closeAdditionalProperties);
   if (!node || typeof node !== 'object') return node;

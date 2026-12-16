@@ -109,6 +109,10 @@ export interface PlatformLoggerOptions {
   destination?: DestinationStream | NodeJS.WritableStream;
 }
 
+/**
+ * 서비스 로거를 만든다. 바탕 칸(service·env·version·az·pod)을 붙이고, 로그에 붙는 객체 값과 child()로 붙이는 값에
+ * 가림(redactDeep)을 건다. 표준 출력에 동기로 써, 죽기 직전의 줄도 잃지 않는다.
+ */
 export function createPlatformLogger(o: PlatformLoggerOptions): PlatformLogger {
   const base: Record<string, string> = { service: o.service, env: o.env, version: o.version };
   if (o.az) base.az = o.az;
@@ -152,6 +156,7 @@ export class NestPinoLogger implements LoggerService {
     private readonly levels?: readonly NestLogLevel[],
   ) {}
 
+  /** Nest가 넘기는 모양(글·Error·마지막 인자 context)을 Pino 한 줄로 옮긴다. levels에 없는 수준은 버린다 */
   private write(level: 'info' | 'warn' | 'error' | 'debug' | 'trace' | 'fatal', message: unknown, rest: unknown[]) {
     const nestLevel: NestLogLevel = level === 'info' ? 'log' : level === 'trace' ? 'verbose' : level;
     if (this.levels && !this.levels.includes(nestLevel)) return;

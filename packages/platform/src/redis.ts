@@ -66,6 +66,7 @@ export interface RedisScript {
   readonly sha: string;
 }
 
+/** 스크립트 원문과 EVALSHA가 가리킬 이름(SHA-1). 서버에 스크립트가 있으면 원문을 다시 보내지 않아도 된다 */
 export function redisScript(source: string): RedisScript {
   return { source, sha: createHash('sha1').update(source).digest('hex') };
 }
@@ -203,6 +204,10 @@ export function hotRedisOver(raw: RawRedis, o: { sleep?: (ms: number) => Promise
   };
 }
 
+/**
+ * 다시 연결 간격을 정한다. 50ms부터 시도마다 두 배로 늘리되 1초를 넘기지 않는다.
+ * 시작 연결이 마감 안에 붙지 못해 포기했으면(gaveUp) 오류를 돌려줘 더 시도하지 않는다(기동 실패를 빨리 드러낸다).
+ */
 const reconnect = (state: { started: boolean; gaveUp: boolean }) => (retries: number) => {
   if (!state.started && state.gaveUp) return new RedisConnectError();
   return Math.min(50 * 2 ** Math.min(retries, 5), RECONNECT_MAX_DELAY_MS);
@@ -282,6 +287,7 @@ export interface HotRedisOptions {
   clusterUrls?: readonly string[];
   /** 클러스터가 알려 주는 노드 주소('호스트:포트') → 붙을 주소. 측정·시험에서 컨테이너 망 이름을 이 PC 포트로 바꿀 때만 쓴다 */
   nodeAddressMap?: Readonly<Record<string, { host: string; port: number }>>;
+  /** 시작 마감(밀리초). 정한 시간 안에 붙지 못하면 RedisConnectError로 시작이 실패한다. 기본 REDIS_STARTUP_TIMEOUT_MS */
   startupTimeoutMs?: number;
   /** redis_command_timeout_total의 cluster 라벨(예: seat·queue). 주소를 싣지 않게 이름을 따로 받는다. 기본 default */
   cluster?: string;

@@ -109,10 +109,10 @@ export function decodeFrame(buf: ArrayBuffer | Uint8Array): Frame {
   throw new WireError(`모르는 프레임 종류 ${type}`);
 }
 
-/** 구독할 구역(매번 전체 집합, 4 + 2n 바이트) */
 /** 한 연결의 구독 구역 수 상한(docs/frontend.md §4.4 한도 표, 넘으면 서버가 4429로 닫는다) [가정] */
 export const MAX_SUBSCRIBED_SECTIONS = 16;
 
+/** 구독할 구역(매번 전체 집합, 4 + 2n 바이트). 같은 구역을 두 번 넣거나 상한을 넘으면 던진다 */
 export function encodeSubscribe(sections: readonly number[]): Uint8Array {
   if (sections.length > MAX_SUBSCRIBED_SECTIONS) throw new WireError(`구독은 ${MAX_SUBSCRIBED_SECTIONS}구역까지다(${sections.length})`);
   if (new Set(sections).size !== sections.length) throw new WireError('구독 구역이 겹친다');

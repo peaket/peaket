@@ -176,6 +176,7 @@ export function athOf(token: string): string {
   return createHash('sha256').update(token).digest('base64url');
 }
 
+/** 증명 헤더의 jwk로 받는 공개키: P-256 EC이고 x·y가 있으며 개인키(d)가 없어야 한다 */
 const isPublicEcJwk = (v: unknown): v is Record<string, unknown> => {
   if (!v || typeof v !== 'object') return false;
   const jwk = v as Record<string, unknown>;
@@ -276,6 +277,7 @@ export class MemoryDpopReplayStore implements DpopReplayStore {
   }
 
   private sweep(now: number): void {
+    // 1만 건을 넘을 때만 훑는다. 요청마다 전체를 훑으면 기억하는 jti가 늘수록 느려진다
     if (this.#until.size < 10_000) return;
     for (const [jti, until] of this.#until) if (until <= now) this.#until.delete(jti);
   }
@@ -328,6 +330,7 @@ export class ScannerAuthState {
   }
 
   private sweep(): void {
+    // 캐시가 1만 건을 넘을 때만 지난 항목을 훑는다(요청마다 전체를 훑지 않는다)
     const now = this.clock.now();
     for (const [key, e] of this.#sessions) if (now - e.at >= SCANNER_SESSION_CACHE_MS) this.#sessions.delete(key);
   }

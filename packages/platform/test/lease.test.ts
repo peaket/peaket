@@ -1,4 +1,5 @@
 // 쿠버네티스 Lease로 릴레이 리더 하나 뽑기(openspec 변경 add-idempotency-and-outbox 결정 10, ADR-0116 결정 2).
+// 본다: 기본값, 복제 둘 중 리더 하나, 갱신이 멈출 때 넘겨받기, 시계가 어긋난 노드, Lease API 경로·낙관적 동시성, 리더 세대.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';

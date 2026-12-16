@@ -42,7 +42,9 @@ export const EVIDENCE_TOKEN = 'vt53-evidence-2d8a51c7e0f94b36';
 /** ops-svc 경보 웹훅 시험 토큰(ADR-0447 결정 3) */
 export const OPS_SVC_TOKEN = 's5-ops-svc-7c3e9a1f5b2d8046';
 
+/** docker 명령을 실행하고 표준 출력을 돌려준다. 이미지 받기가 느릴 수 있어 5분까지 기다린다 */
 const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
+/** 정리용 docker 명령: 이미 없는 컨테이너를 지우려다 실패해도 넘어간다 */
 const quiet = (args: string[]) => {
   try {
     docker(args);

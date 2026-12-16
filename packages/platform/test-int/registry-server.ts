@@ -30,6 +30,10 @@ function selfSigned(): { key: Buffer; cert: Buffer } {
   }
 }
 
+/**
+ * 레지스트리 흉내 서버를 빈 포트에 연다. `tls`면 그 자리에서 만든 자체 서명 인증서를 쓰고,
+ * `delayMs`면 응답을 그만큼 늦춰 시간 초과·재시도 시험을 만든다. `reopen`은 같은 포트로 다시 열어 정지→복구를 흉내 낸다.
+ */
 export async function startRegistryServer(state: RegistryState, o: { tls?: boolean; delayMs?: number } = {}): Promise<RegistryServer> {
   const handler = (req: IncomingMessage, res: ServerResponse) => {
     const answer = () => {

@@ -1,4 +1,6 @@
 // 정규 로그 줄: 요청 1건에 1줄(ADR-0069 결정 11, docs/observability.md §6·§7, openspec 변경 add-service-logging 결정 2·3).
+// CanonicalLog가 표본 비율을 정해 줄을 쓰고, RequestLogState는 처리기가 줄에 더하는 값(회차·결제사·가명 식별자·의존성 소요)을 모은다.
+// 시험은 test/request-log.test.ts다.
 import 'reflect-metadata';
 import { STATUS_CODES } from 'node:http';
 import { FASTIFY_ROUTE_CONFIG_METADATA } from '@nestjs/platform-fastify/constants.js';
@@ -116,10 +118,6 @@ export interface ErrorInfo {
 }
 
 /**
- * 오류를 err로 바꾼다. 스택은 5xx에만 남긴다.
- * 이름 없는 4xx는 원래 메시지를 쓰지 않는다(JSON 해석 오류에는 본문 일부, Nest 404에는 쿼리가 들어간다)
- */
-/**
  * Drizzle 쿼리 오류는 메시지에 매개변수 값(params: …)을 싣는다. 값은 개인정보일 수 있어 쿼리 틀과 DB 오류 코드만 남긴다
  * (ASVS v5.0.0-16.2.5, add-service-structure-and-request-checks)
  */
@@ -132,6 +130,10 @@ export function queryErrorInfo(e: DrizzleQueryError): ErrorInfo {
   return info;
 }
 
+/**
+ * 오류를 정규 로그 줄의 err로 바꾼다. 스택은 5xx에만 남긴다.
+ * 이름 없는 4xx는 원래 메시지를 쓰지 않는다(JSON 해석 오류에는 본문 일부, Nest 404에는 쿼리가 들어간다)
+ */
 export function errorInfoOf(exception: unknown, status: number): ErrorInfo {
   const e = exception instanceof Error ? exception : undefined;
   if (exception instanceof DrizzleQueryError && status >= 500) return queryErrorInfo(exception);

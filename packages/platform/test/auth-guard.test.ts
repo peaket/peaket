@@ -83,6 +83,7 @@ afterEach(async () => {
   while (started.length) await started.pop()!.close();
 });
 
+/** 시험용 서비스를 띄운다(ci 환경, fakeClock, identity 대역). get은 게이트웨이 신원 머리를 실어 요청을 주입한다 */
 async function boot(module: unknown = AuthModule) {
   const clock: FakeClock = fakeClock();
   const identity = new FakeIdentity();

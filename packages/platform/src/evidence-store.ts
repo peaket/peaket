@@ -42,6 +42,7 @@ export interface S3EvidenceStoreOptions {
   client?: Pick<S3Client, 'send'>;
 }
 
+/** 파일·바이트를 S3 증거 버킷에 올리는 저장소를 만든다. endpoint를 주면 경로 꼴 주소로 그 흉내 서버에만 붙는다(local의 moto) */
 export function s3EvidenceStore(o: S3EvidenceStoreOptions): EvidenceStore & EvidenceBytesStore {
   if (!o.bucket) throw new Error('증거 버킷 이름이 없다');
   const client =

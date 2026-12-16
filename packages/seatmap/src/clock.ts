@@ -4,6 +4,7 @@
 /** 기억하는 표본 수 [가정] */
 export const CLOCK_SAMPLES = 8;
 
+/** 하트비트 표본으로 서버 시각과의 차를 잰다. 최근 표본 가운데 왕복이 가장 짧은 값을 써, 네트워크 지연이 섞인 값을 피한다 */
 export class ClockSync {
   private samples: Array<{ rtt: number; offset: number }> = [];
 

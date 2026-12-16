@@ -11,6 +11,7 @@ export interface RemoteAnswer {
 /**
  * preview: 상태 미리보기로 정한 모양(있으면 그대로). async: 비동기 출처를 쓰는가. syncCount: 동기 후보 수.
  * 비동기면 지금 검색어의 답이 아직 없거나 불러오는 중이면 '불러오는 중', 실패·off면 창 없음(Enter는 결과 화면으로), 답이 오면 후보·후보 없음.
+ * 'none'은 '후보 없음' 안내 창을 띄우는 것이고, 'closed'는 창 자체를 닫는 것이다.
  */
 export function searchPopupMode(o: { preview: SearchPopupMode | null; q: string; recentCount: number; async: boolean; remote: RemoteAnswer | null; syncCount: number }): SearchPopupMode {
   if (o.preview) return o.preview;

@@ -99,6 +99,7 @@ export class SeatMapEngine {
     });
   }
 
+  /** 좌석맵 파일과 (있으면) 스냅샷을 읽어 엔진 상태를 처음부터 다시 만든다. 스냅샷의 판이 파일과 다르면 던진다 */
   load(file: SeatMapColumnsFile, snapshot?: ArrayBuffer | Uint8Array): void {
     this.L = decodeLayout(file);
     this.grids = buildGrids(this.L);
@@ -206,6 +207,7 @@ export class SeatMapEngine {
   }
 
   private maxScale(): number {
+    // 좌석은 칸(SEAT_CM)의 80% 크기로 그리므로(seatPx), 가장 큰 좌석 크기를 칸 기준 배율로 되돌린다
     return MAX_SEAT_PX / (SEAT_CM * 0.8);
   }
 
@@ -259,6 +261,7 @@ export class SeatMapEngine {
   /** 구역 하나를 화면에 맞춘다(그 구역이 화면 폭의 1/3 이상이 되어 좌석 단계로 간다) */
   focusSection(s: number): void {
     const b = this.L.bounds.subarray(s * 4, s * 4 + 4);
+    // 구역 도형 둘레에 세계 좌표 200만큼 빈 곳을 둔다(라벨과 가장자리 좌석이 화면 끝에 붙지 않게)
     const pad = 200;
     const fit = cameraFit(this.o.width, this.o.height, b[0]! - pad, b[1]! - pad, b[2]! - b[0]! + pad * 2, b[3]! - b[1]! + pad * 2);
     this.place(fit.scale, (b[0]! + b[2]!) / 2, (b[1]! + b[3]!) / 2, this.o.width / 2, this.o.height / 2);
@@ -276,6 +279,10 @@ export class SeatMapEngine {
     return !(b[s * 4 + 2]! < v.x || b[s * 4]! > v.x + v.w || b[s * 4 + 3]! < v.y || b[s * 4 + 1]! > v.y + v.h);
   }
 
+  /**
+   * 지금 그릴 단계: 스냅샷 전이면 loading, 보이는 구역 하나가 화면 폭의 1/3 이상이면 seats, 그 밖은 overview.
+   * 배율과 화면 크기가 바뀔 때마다 다시 판정한다.
+   */
   level(): Level {
     if (!this.hasState) return 'loading';
     for (let s = 0; s < this.L.S; s++) {
@@ -392,7 +399,6 @@ export class SeatMapEngine {
     return this.state[k] === STATE.AVAILABLE && ((this.L.attr[k]! >> 4) & FLAG.EXCLUDED) === 0;
   }
 
-  /** 화면 점 → 좌석(없거나 고를 수 없는 배율이면 -1)과 ID·표시 이름·등급 */
   /** 미니맵 상자(CSS px). 좌석 단계에서만 그린다 */
   minimapRect(): { x: number; y: number; w: number; h: number } {
     const c = this.L.file.canvas;
@@ -431,6 +437,7 @@ export class SeatMapEngine {
     return true;
   }
 
+  /** 화면 점 → 좌석(없거나 고를 수 없는 배율이면 -1)과 ID·표시 이름·등급 */
   hit(px: number, py: number): { seatIndex: number; seatId: string | null; label: string | null; tier: string | null } {
     const k = this.selectable() ? this.seatAt(px, py) : -1;
     if (k < 0) return { seatIndex: -1, seatId: null, label: null, tier: null };

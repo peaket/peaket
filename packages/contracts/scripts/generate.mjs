@@ -41,6 +41,8 @@ function eachFile(dir, fn) {
 }
 
 /**
+ * 계약 원본에서 생성물을 폴더 하나에 만든다(차이 검사·미리보기가 임시 폴더에 쓴다). 기본 원본은 docs/api/의 OpenAPI·AsyncAPI와
+ * proto·avro 폴더다. orval이 규격 위반을 로그로만 남기지 않도록 경고도 실패로 본다(STRICT).
  * @param {string} out 만들 폴더(없으면 만든다)
  * @param {{ openapi?: string, asyncapi?: string, proto?: string, avro?: string }} [from] 계약 원본(기본은 docs/api/의 둘과 proto·avro 폴더)
  */

@@ -1,4 +1,5 @@
 // Avro 계약(docs/api/avro/의 .avsc)을 서비스가 실행 중에 읽을 TS 모듈로 옮긴다(ADR-0357 결정 2, F-04-2).
+// scripts/generate.mjs가 부른다(`pnpm --filter @peaket/contracts gen`). 이 파일을 직접 실행하지는 않는다.
 // 값은 .avsc JSON 그대로다(설명 doc도 남긴다: 시작 확인이 레지스트리의 스키마와 견줄 때 같은 글이어야 한다).
 // 레코드 전체 이름(네임스페이스.이름) → 스키마의 색인 avroSchemas와 주제 이름 avroSubject를 함께 쓴다.
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';

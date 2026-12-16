@@ -54,7 +54,7 @@ export interface SeatStyle {
   ink: string;
 }
 
-/** WCAG 상대 휘도 대비 */
+/** WCAG 상대 휘도 대비. 색은 토큰 값처럼 #rrggbb 여섯 자리 꼴만 받는다 */
 export function contrastRatio(a: string, b: string): number {
   const lum = (h: string) => {
     const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
@@ -67,6 +67,10 @@ export function contrastRatio(a: string, b: string): number {
 
 const INKS = [seatColor.light.glyph, seatColor.dark.glyph] as const;
 
+/**
+ * 상태 하나의 색·무늬·잉크를 고른다. 무늬 잉크는 원칙적으로 두 모드의 glyph 토큰 가운데 좌석 색과 대비가 큰 쪽이다
+ * (같은 모드의 글자색만 쓰면 다크의 빗금·점이 3:1에 못 미친다). 내 좌석·휠체어석은 그 모드의 glyph를 그대로 쓴다.
+ */
 export function seatStyle(s: SeatState, mode: ColorMode): SeatStyle {
   const palette = seatColor[mode];
   const color = s === 'recently-released' ? palette.available : palette[s];

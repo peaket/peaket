@@ -207,6 +207,7 @@ function union(branches: Node[], v: unknown, path: string, ns: string | undefine
   return undefined;
 }
 
+/** Avro 기본 형 하나를 받아 칸 값을 옮긴다. 형에 맞지 않으면 s.bad에 경로를 남기고 undefined를 돌려준다 */
 function primitive(type: string, logical: string | undefined, v: unknown, path: string, s: Walk): unknown {
   const fail = (): undefined => {
     s.bad.add(path || type);

@@ -366,6 +366,10 @@ export function startControlSync(host: ControlSyncHost, o: ControlSyncOptions): 
     );
   }
 
+  /**
+   * 방송형 토픽 하나를 읽는 백그라운드 작업을 만든다. 시작 위치를 재고, 끝을 따라잡으면 준비 상태의 그 작업(kind)을 끝낸다.
+   * Kafka에 닿지 못하면 degradeAfterMs 뒤 그 작업을 끝난 것으로 치고 control_sync_lagging을 1로 둔다(따라잡으면 0)
+   */
   const topicTask = (kind: 'settings' | 'sessions', topic: string, startAt: () => Promise<Map<number, bigint>>, onRecord: (r: BroadcastRecord) => void) => {
     host.readiness.register(kind);
     const labels = { service: host.name, kind };

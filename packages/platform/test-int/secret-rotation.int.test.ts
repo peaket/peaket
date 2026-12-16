@@ -1,5 +1,6 @@
 // D-T34 ①~③ 로컬 통합 시험: 교대 사용자 둘의 SCRAM 비밀·세대별 인증(F-09-3) 및 교대 교체 흐름(F-09-4).
 // 정본: docs/devops.md §8.3·D-T34, docs/security/secrets-and-keys.md:10.
+// Docker 엔진이 필요하다: 시험이 실제 PostgreSQL 컨테이너를 띄운다.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import pg, { type Client } from 'pg';
 import { startPostgres, type PostgresContainer } from './postgres.js';

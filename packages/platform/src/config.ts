@@ -37,7 +37,7 @@ export const DEFAULT_GRPC_PORT = 50051;
 /** PEAKET_GRPC_PORT=0(빈 포트)을 받는 환경. 시험이 띄운 포트를 읽을 때만 쓴다(payment-svc·ticket-svc 설정과 같은 규칙) */
 export const GRPC_PORT_ZERO_ALLOWED: readonly PeaketEnv[] = ['local', 'ci'];
 
-/** gRPC 부하 분산 프로필(ADR-0082 결정 4). headless-round-robin은 메시 없는 로컬 측정 전용이다 */
+/** gRPC 부하 분산 프로필(ADR-0082 결정 4). headless-round-robin은 메시(mesh)가 없는 로컬 측정 전용이다 */
 export const GRPC_LB_PROFILES = ['service', 'headless-round-robin'] as const;
 export type GrpcLbProfile = (typeof GRPC_LB_PROFILES)[number];
 /** headless-round-robin을 받는 환경(운영 오버레이 검사 D-T28보다 앞의 막이) */
@@ -81,6 +81,10 @@ function port(env: Env, name: string, fallback: number): number {
   return Number(v);
 }
 
+/**
+ * 환경 변수를 읽어 시작 설정을 만들고 검사한다. 값이 틀리면 PlatformConfigError를 던져 시작을 막는다.
+ * PEAKET_ENV가 없으면 운영(prod)으로 본다(닫힘 실패).
+ */
 export function loadPlatformConfig(env: Env): PlatformConfig {
   const rawEnv = env.PEAKET_ENV;
   if (rawEnv !== undefined && rawEnv !== '' && !(PEAKET_ENVS as readonly string[]).includes(rawEnv)) {

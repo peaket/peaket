@@ -108,6 +108,7 @@ export interface OutboxRelayOptions {
   keepDays?: number;
 }
 
+/** Outbox 폴링 릴레이. 리더일 때만 묶음을 보내고, 지연·파티션 지표는 리더가 아니어도 잰다 */
 export class OutboxRelay {
   private readonly o: Required<Omit<OutboxRelayOptions, 'onError'>> & Pick<OutboxRelayOptions, 'onError'>;
   private stopper?: AbortController;

@@ -81,6 +81,10 @@ export async function deleteInBatches(clock: Clock, deleteBatch: (batchSize: num
   }
 }
 
+/**
+ * UUIDv7 `id`가 기한 경계보다 작은 행을 자식 → 부모 차례로 지운다(한 묶음이 한 트랜잭션).
+ * `for update`로 고른 행을 잠그므로 같은 표를 두 정비 프로세스가 함께 지워도 겹치지 않는다.
+ */
 export async function deleteExpiredRows(database: Database, clock: Clock, spec: RetentionSpec, o: BatchDeleteOptions = {}): Promise<RetentionResult> {
   check(spec);
   const boundary = retentionBoundary(clock, spec);

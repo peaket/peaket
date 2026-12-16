@@ -1,4 +1,5 @@
-// orval 생성 함수가 부르는 사용자 함수(orvalFetch)와 그 아래 실행 정책 시험(docs/frontend.md §4.1, BUILD_ORDER BAS-041)
+// orval 생성 함수가 부르는 사용자 함수(orvalFetch)와 그 아래 실행 정책 시험(docs/frontend.md §4.1, BUILD_ORDER BAS-041).
+// 주소로 작업 찾기, 작업이 정한 실행 정책 적용, 생성 훅과 손으로 부르는 요청의 같은 동작을 본다.
 import { afterEach, describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { ApiError, createApiClient, isPreconditionFailed, pickRequestFields, purchaseUnauthorizedAction } from '../src';

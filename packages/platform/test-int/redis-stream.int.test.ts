@@ -1,4 +1,5 @@
 // Redis Stream 정리(openspec 변경 add-maintenance-control-and-consumers 결정 15, ADR-0070, docs/data.md §3) — 실제 Valkey 8.1과 node-redis(기본안).
+// Docker 엔진이 필요하다. 실행: pnpm --filter @peaket/platform test:integration test-int/redis-stream.int.test.ts
 import { createClient } from 'redis';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { STREAM_KEY_TTL_AFTER_SALE_MS, ackAndTrimStream, expireStreamAfterSale, type RedisCommander } from '../src/index.js';
@@ -11,6 +12,7 @@ let redis: RedisCommander;
 beforeAll(async () => {
   valkey = await startValkey();
   client = createClient({ url: valkey.url });
+  // 컨테이너가 포트를 연 뒤에도 Valkey가 명령을 받기까지 잠깐 걸린다. 정해진 30초 동안 다시 붙어 본다
   const end = Date.now() + 30_000;
   for (;;) {
     try {

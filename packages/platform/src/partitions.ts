@@ -1,4 +1,5 @@
 // 월 범위 파티션 정비(openspec 변경 add-maintenance-control-and-consumers 결정 11, ADR-0086 결정 4 ②·③, docs/data.md §2 '파티션 표 규칙').
+// 통합 시험은 test-int/maintenance.int.test.ts, 마이그레이션 쪽 시험은 test/migration-hooks.test.ts에 있다.
 // - 회차 ID(UUIDv7) 범위(scan_event·seat_hold·scanner_change)와 발송 시각 범위(notification_delivery)로 한국 시각 한 달씩 나눈다
 // - 이번 달부터 3개월 [가정] 앞까지 없는 파티션을 만든다(첫 파티션 포함). 하나라도 만들면 부모 표를 ANALYZE한다
 // - 지우기는 정비 시간에만, 표마다 넘긴 조건이 '지워도 됨'이라 답한 파티션만(Outbox의 dropExpiredOutboxPartitions와 같은 길)
@@ -11,6 +12,7 @@ import { inMaintenanceWindow } from './outbox.js';
 import { attachPartition, dropPartitionInto, kstDate, needsPartitionFunctions, recordDropFailure, type DropResult } from './partition-functions.js';
 import { uuidLowerBound } from './uuid.js';
 
+/** 기본값: 이번 달부터 3개월 [가정] 앞까지 만들고, 그보다 덜 남으면(2개월 [가정]) 경보한다(minAheadMonths) */
 export const MONTHLY_PARTITION_DEFAULTS = { monthsAhead: 3, minAheadMonths: 2 } as const;
 
 const HOUR = 60 * 60 * 1000;
@@ -40,12 +42,15 @@ export function kstMonthStart(ms: number): number {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - KST_OFFSET_MS;
 }
 
+/** 한국 시각 기준으로 달을 더한다. UTC로 계산한 뒤 9시간을 되돌려 그달 1일 0시(KST)를 낸다 */
 export function addKstMonths(monthStart: number, n: number): number {
   const d = new Date(monthStart + KST_OFFSET_MS);
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1) - KST_OFFSET_MS;
 }
 
+/** 파티션 이름에 붙는 달 표기(YYYYMM, 한국 시각) */
 const ym = (monthStart: number): string => new Date(monthStart + KST_OFFSET_MS).toISOString().slice(0, 7).replace('-', '');
+/** timestamptz 경계에 쓰는 달 시작 시각(YYYY-MM-DDTHH:mm:ss+09:00) */
 const kstIsoMonth = (monthStart: number): string => `${new Date(monthStart + KST_OFFSET_MS).toISOString().slice(0, 19)}+09:00`;
 
 function checkTable(table: string): void {
@@ -67,6 +72,7 @@ interface PartitionTable {
   detachPending: boolean;
 }
 
+/** 부모 표에 붙은(또는 떼어 내는 중인) 월 파티션을 달 차례로 읽는다. 이름 `_pYYYYMM`에서 달을 되살린다 */
 async function partitionTables(database: Database, table: string): Promise<PartitionTable[]> {
   checkTable(table);
   const rows = (

@@ -1,4 +1,8 @@
 // RFC 9457 Problem(docs/api/guidelines.md §2, ADR-0081, openspec 변경 add-service-template 결정 3).
+// - 이름 붙은 오류는 type URI와 확장 칸을 싣고, 예상하지 못한 오류는 500 일반 문구와 traceId만 낸다(원본은 정규 로그 줄에).
+// - 없는 경로·JSON이 아닌 본문·잘못된 URL은 about:blank Problem이고, 잘못된 URL은 요청 경로를 되돌려주지 않는다.
+// - 로컬에서 디버그를 켜면 500에 debug를 싣고, 운영·데모·스테이징에서 켜면 시작하지 않는다.
+// 실행: pnpm --filter @peaket/platform test test/problem.test.ts
 import { afterEach, describe, expect, test } from 'vitest';
 import { ProblemError, createService, loadPlatformConfig } from '../src/index.js';
 import { DemoModule, start, type Started } from './fixture.js';

@@ -13,6 +13,8 @@ import { dirname, join, relative, sep } from 'node:path';
 const LAYERED = '.layered.mjs';
 
 /**
+ * 붙인 SEED 판의 recipes 폴더에서 층 판 모듈(*.layered.mjs)을 찾아 Turbopack 별칭 표를 만든다.
+ * 부품 목록을 손으로 적지 않으므로 판이 바뀌어도 새 부품이 빠지지 않는다.
  * @param {string} appDir next.config.ts가 있는 앱 폴더(import.meta.dirname)
  * @returns {Record<string, string>} recipe 모듈 이름 → 층 판 모듈 파일(앱 폴더 기준 상대 경로)
  */

@@ -13,6 +13,7 @@ interface Def {
 }
 const defOf = (s: z.ZodType): Def => (s as unknown as { _zod: { def: Def } })._zod.def;
 
+/** optional·nullable·default·prefault 껍질을 벗겨 속 스키마를 낸다. 껍질이 겹쳐도 16번까지만 벗긴다(순환에 대비) */
 function inner(schema: z.ZodType): z.ZodType {
   let s = schema;
   for (let i = 0; i < 16; i++) {
@@ -23,6 +24,10 @@ function inner(schema: z.ZodType): z.ZodType {
   return s;
 }
 
+/**
+ * 요청 스키마(schema)에 있는 칸만 골라 새 값으로 만든다. 응답에만 있는 칸은 버려 요청 본문의 400을 막는다.
+ * 객체는 스키마 shape의 칸만, 배열은 원소마다 같은 규칙을 적용하고, 그 밖의 값은 그대로 둔다. 값 자체는 검사하지 않는다.
+ */
 export function pickRequestFields<S extends z.ZodType>(schema: S, value: unknown): z.input<S> {
   const s = inner(schema);
   const d = defOf(s);

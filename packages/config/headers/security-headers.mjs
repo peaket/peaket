@@ -52,6 +52,8 @@ export function trustedTypesReportOnly(remotes = ['queue', 'purchase']) {
   return `require-trusted-types-for 'script'; trusted-types ${names.join(' ')}; report-to csp`;
 }
 
+// 모든 묶음이 함께 쓰는 꼬리 지시문: 플러그인 개체를 막고(object-src), 상대 주소 기준을 막고(base-uri),
+// 다른 사이트가 이 화면을 프레임에 넣지 못하게 하고(frame-ancestors), 위반 보고를 받을 곳을 정한다(report-to csp)
 const TAIL = "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; report-to csp";
 
 /** 묶음별 기본 CSP(정본 글 상자의 '+' 줄을 뺀 본문) */

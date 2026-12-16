@@ -193,6 +193,7 @@ export function createDeltaSync(d: DeltaSyncDeps) {
     d.onApplied([section]);
   }
 
+  /** 구독한 구역을 스냅샷으로 다시 맞춘다. 한꺼번에 스냅샷을 달라고 하지 않게 무작위로 흩어 보낸다(서버 몰림 방지) */
   function resyncAll(except?: number): void {
     const delay = Math.floor(d.random() * EPOCH_JITTER_MS);
     for (const s of d.subscribed()) if (s !== except) schedule(s, delay, true);

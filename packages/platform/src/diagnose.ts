@@ -251,6 +251,7 @@ export function startDiagnose(o: StartDiagnoseOptions): { stop(): void } {
     return true;
   };
 
+  /** 시작할 때 /diag에 남은 파일(지난 치명 오류 보고서·올리지 못한 파일)을 올리고 지운다. 끝내지 못한 *.partial은 올리지 않고 지운다 */
   const uploadLeftovers = async (): Promise<void> => {
     let names: string[];
     try {
@@ -292,6 +293,7 @@ export function startDiagnose(o: StartDiagnoseOptions): { stop(): void } {
     if (names.length > 0) o.logger.info({ kind: 'diagnose', files: names.length, unreadable }, '시작할 때 남은 진단 파일을 처리했다');
   };
 
+  /** 표시 파일을 한 번만 읽어 기억한다. 파일이 없으면 null이고, 다음에 다시 읽지 않는다 */
   const readHandled = async (): Promise<string | null> => {
     if (handled !== undefined) return handled;
     try {
@@ -302,6 +304,7 @@ export function startDiagnose(o: StartDiagnoseOptions): { stop(): void } {
     return handled;
   };
 
+  /** 요청 하나를 처리한다: 준비 내림 → 새 일 멈춤 → 기다림 → 시작 표시 → 보고서·힙 → 올리기 → 표시 → 끝내기 */
   const collect = async (value: string, request: DiagnoseRequest): Promise<void> => {
     const started = o.clock.monotonicMs();
     o.logger.warn({ kind: 'diagnose', request: request.kind, at: request.at }, '진단 수집을 시작한다(준비 상태를 내린다)');
@@ -374,6 +377,7 @@ export function startDiagnose(o: StartDiagnoseOptions): { stop(): void } {
     if (!stopped) o.exit();
   };
 
+  /** 주석 파일을 읽어 새 요청인지 본다. 같은 값이면 넘기고, 새 요청이면 collect를 시작한다 */
   const poll = async (): Promise<void> => {
     if (stopped || busy) return;
     let text: string;

@@ -13,6 +13,7 @@ const quiet = { log: () => {} };
 let container: PostgresContainer;
 const dirs: string[] = [];
 
+/** 마이그레이션 폴더(이름순 SQL 파일과 meta/_journal.json)를 임시로 만든다. afterEach가 지운다 */
 async function migrations(files: Record<string, string>): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'peaket-migrations-int-'));
   dirs.push(dir);

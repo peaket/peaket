@@ -1,4 +1,5 @@
 // 팬 좌석맵 파일(열 단위, docs/frontend.md §3.5·§5.2, docs/features/seat-hold.md §2 좌석 색인 규칙, BUILD_ORDER HOT-110).
+// 시험은 test/seatmap.test.ts에 있다.
 // 좌석마다 객체를 두는 에디터 저장 문서(openapi SeatMapLayout)와 달리, 구역마다 열(seatId[]·x[]·y[]…)을 둔다.
 // BAS-190 PoC에서 객체 배열보다 압축 전 3.4배·brotli 3.0배 작았다(tools/web-checks/seatmap/RESULT.md).
 // 풀면 Worker 안 형식 배열(§3.5 'Worker 안 배열')이 된다. 좌석 색인 = 구역 순서대로 이어 붙인 위치(seatIndexRange.from부터).
@@ -148,7 +149,10 @@ export function decodeLayout(file: SeatMapColumnsFile): DecodedLayout {
   return { layoutVersion: file.layoutVersion, N, S, x, y, attr, sectionStart, sectionEnd, bounds, seatIds, file };
 }
 
-/** 좌석 색인 → (구역 색인, 구역 안 거리). 델타의 seatOffset과 같다 */
+/**
+ * 좌석 색인 → (구역 색인, 구역 안 거리). 델타의 seatOffset과 같다.
+ * 구역 시작 색인이 늘어선 배열에서 이분 탐색하므로, 색인 범위(0 이상 N 미만)는 부르는 쪽이 확인한다.
+ */
 export function sectionOf(L: DecodedLayout, seatIndex: number): { section: number; offset: number } {
   let lo = 0;
   let hi = L.S - 1;

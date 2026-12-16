@@ -35,6 +35,7 @@ export function withoutTracePropagation<T>(fn: () => T): T {
   return context.with(context.active().setValue(NO_PROPAGATION, true), fn);
 }
 
+/** 지금 맥락이 withoutTracePropagation 안인가(나가는 요청에 추적 머리를 싣지 않는다) */
 export function tracePropagationSuppressed(ctx: Context = context.active()): boolean {
   return ctx.getValue(NO_PROPAGATION) === true;
 }

@@ -1,4 +1,7 @@
 // 서버 액션 암호화 키 형식 확인 시험(docs/security/secrets-and-keys.md, BUILD_ORDER BAS-220)
+// Next.js는 이 키를 base64로 풀어 AES-GCM 키로 쓰므로, 32바이트 표준 base64만 받는다.
+// 키가 없어도 되는 실행 환경(빌드 작업자·개발 서버·edge)을 잘못 막지 않는지도 함께 본다.
+// 실행: pnpm --filter @peaket/config test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

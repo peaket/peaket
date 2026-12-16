@@ -2,6 +2,7 @@
 // 정본: docs/devops.md:689~693, docs/security/secrets-and-keys.md:10.
 // Docker 엔진이 필요하다. 이 시험은 PostgreSQL 18 컨테이너와 PgBouncer 1.26.1 컨테이너를 띄운다.
 // 기존 시험 고정(secret-rotation.int.test.ts)은 PostgreSQL 직접 인증만 보고, 이 파일이 RELOAD 경로를 본다.
+// 실행: pnpm --filter @peaket/platform test:integration test-int/secret-rotation-pgbouncer.int.test.ts (Docker 엔진 필요)
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

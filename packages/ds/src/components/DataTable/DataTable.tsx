@@ -26,6 +26,7 @@ import { Icon } from '../../icons';
 import { EmptyState } from '../EmptyState/EmptyState';
 import { ErrorState } from '../ErrorState/ErrorState';
 
+/** TanStack Table 9의 기능 묶음: 정렬·선택과 정렬 함수 셋(글자·숫자·기본)을 쓴다 */
 const features = tableFeatures({
   rowSortingFeature,
   rowSelectionFeature,
@@ -90,6 +91,9 @@ export interface DataTableProps<T> {
 
 const sortButton: CSSProperties = { gap: 4, background: 'transparent', border: 0, padding: 0, cursor: 'pointer' };
 
+/**
+ * 전체 선택 체크박스. '일부만 선택'(indeterminate)은 React prop이 없어 효과에서 DOM 속성으로 직접 넣는다.
+ */
 function HeaderCheckbox({ checked, indeterminate, onChange, disabled }: { checked: boolean; indeterminate: boolean; onChange: () => void; disabled?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {

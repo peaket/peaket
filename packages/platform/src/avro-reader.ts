@@ -176,6 +176,10 @@ function walk(t: Type, v: unknown, path: string, s: WalkState): unknown {
   }
 }
 
+/**
+ * 쓴 쪽 스키마를 스키마 ID별로 풀어 캐시하는 Avro 리더를 만든다. 계약 판(readerSchemas)의 필수 필드·열거 기호와 견주는 데 쓴다.
+ * 스키마 조회는 같은 ID를 동시에 찾으면 하나를 함께 기다린다
+ */
 export function createAvroReader(o: AvroReaderOptions): AvroReader {
   const readerTypes = readerTypesOf(o.readerSchemas);
   const compiled = new LruCache<number, Type>(COMPILED_CACHE_SIZE);

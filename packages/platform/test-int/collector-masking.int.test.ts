@@ -7,6 +7,7 @@
 // (계획 §9). 로그 본문은 에이전트의 filelog 자리(/var/log/pods)에 쓴 CRI 줄로, 로그 속성·자원 속성은 게이트웨이(peaket-gw-0)에 OTLP로,
 // span은 에이전트에 OTLP로 보낸다(에이전트 → 부하 분산 → 게이트웨이 둘). 개인정보는 분해한 칸이 아니라 결과 파일 원문 바이트에서 찾는다.
 // span은 꼬리 표본을 지나야 하므로 peaket.sample.keep=true를 단다.
+// 실행: pnpm --filter @peaket/platform test:integration test-int/collector-masking.int.test.ts (Docker 엔진 필요)
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { maskPiiText } from '../src/pii-text.js';
 import { GATEWAY_ALIASES, attr, bool, createNetwork, podLogs, pollUntil, postOtlp, spanIdOf, startAgent, startGateway, str, traceIdOf, type CollectorContainer, type CollectorOutput } from './collector.js';

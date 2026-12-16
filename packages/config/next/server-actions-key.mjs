@@ -9,6 +9,8 @@ export const KEY_ENV = 'NEXT_SERVER_ACTIONS_ENCRYPTION_KEY';
 export const KEY_BYTES = 32;
 
 /**
+ * 키가 있는지, 표준 base64인지, 32바이트인지, 한 바이트만 되풀이하지 않았는지 본다.
+ * 틀린 까닭을 돌려주고 던지지 않는다(서버를 띄울지 말지는 부르는 쪽이 정한다). 시험은 server-actions-key.test.mjs.
  * @param {string | undefined} value
  * @returns {{ ok: true } | { ok: false, reason: string }}
  */

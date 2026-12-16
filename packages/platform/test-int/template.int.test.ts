@@ -1,4 +1,5 @@
 // 서비스 뼈대의 Drizzle 어댑터와 마이그레이션 SQL이 실제 PostgreSQL에서 맞는지 본다(결정 1·9).
+// 실행: pnpm --filter @peaket/platform test:integration test-int/template.int.test.ts (Docker 엔진 필요)
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';

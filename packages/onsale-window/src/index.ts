@@ -34,6 +34,7 @@ export interface OnsaleDeferral {
 
 export type OnsaleDeferralDecision = { readonly defer: true; readonly deferral: OnsaleDeferral } | { readonly defer: false; readonly capped: boolean };
 
+/** 창을 두는 규모인가: 대형·중형만 미루고 소형·규모 없음은 미루지 않는다(ADR-0334 결정 3과 같은 규칙) */
 const defers = (scale: OnsaleScale | null): boolean => scale === 'LARGE' || scale === 'MEDIUM';
 
 /**

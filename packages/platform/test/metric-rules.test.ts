@@ -69,6 +69,7 @@ afterEach(async () => {
   while (started.length) await started.pop()!.close();
 });
 
+/** 시험용 서비스를 띄운다(포트 0, 로그 모으개). 띄운 서비스는 started에 담아 afterEach가 닫는다 */
 async function boot(env: Record<string, string> = { PEAKET_ENV: 'ci' }) {
   const svc = await createService({
     name: SERVICE,

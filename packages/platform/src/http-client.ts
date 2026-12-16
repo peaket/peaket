@@ -60,6 +60,10 @@ export interface ExternalHttpClient {
 
 const traceContextPropagator = new W3CTraceContextPropagator();
 
+/**
+ * 제공자 하나를 부르는 클라이언트를 만든다. 만드는 자리에서 provider·baseUrl·시간 상한을 검증하고,
+ * 요청마다 경로 값의 .·..을 막고 추적 머리를 지운 뒤 span을 연다. 경로·상한이 틀리면 TypeError·RangeError.
+ */
 export function createExternalHttpClient(o: ExternalHttpClientOptions): ExternalHttpClient {
   if (!PROVIDER.test(o.provider)) throw new TypeError(`provider는 소문자·숫자·-로 된 32자 이하여야 한다: ${o.provider}`);
   let base: URL;

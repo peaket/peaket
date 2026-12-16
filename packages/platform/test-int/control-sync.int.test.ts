@@ -57,6 +57,7 @@ afterAll(async () => {
   kafka?.stop();
 });
 
+/** 조건이 참이 될 때까지 every(기본 50ms)마다 다시 본다. 정한 시간 안에 안 되면 던진다 */
 const until = async (cond: () => boolean | Promise<boolean>, what: string, ms: number, every = 50) => {
   const end = Date.now() + ms;
   while (!(await cond())) {
@@ -83,6 +84,10 @@ afterEach(async () => {
   }
 });
 
+/**
+ * 같은 서비스의 인스턴스(파드) 하나를 띄운다. 서비스와 제어 동기화 소비자를 함께 만들고,
+ * 판정은 신원 역할 처리기의 HTTP 401, 준비는 /ready, 지표는 /metrics로 본다. afterEach가 닫는다.
+ */
 async function pod(name: string, o: ServiceControlSyncOptions = {}, env: Record<string, string> = {}): Promise<Pod> {
   const svc = await createService({
     name: SERVICE,

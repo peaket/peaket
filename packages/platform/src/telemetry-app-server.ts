@@ -1,4 +1,5 @@
 // 같은 출처 앱 서버(web·partner, Next.js)의 텔레메트리 시작(docs/observability.md §6 '신뢰 경계의 추적 문맥', BUILD_ORDER HOT-400).
+// 시험은 test/telemetry-app-server.test.ts에 있다.
 // 자동 계측 모듈(http·undici)을 읽지 않는다: Next.js가 @opentelemetry/api로 받은 요청의 span을 직접 만들고(전역 전파기로 추적 값을 꺼낸다),
 // 운영 standalone 출력은 계측 모듈의 숨은 의존(forwarded-parse 등)을 담지 못한다(2026-11-16 standalone 실행으로 확인).
 import { BROWSER_TRACEPARENT_HEADER } from './trace-boundary.js';

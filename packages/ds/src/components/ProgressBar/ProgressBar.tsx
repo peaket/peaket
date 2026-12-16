@@ -76,7 +76,8 @@ export function ProgressBar({
   }
 
   // queue: 막대와 '나' 표시를 같은 transform으로 옮긴다. 표시 층은 왼쪽 바깥(-100%)에 두고 v%만큼 밀어
-  // 오른쪽 끝을 값 위치에 맞춘다(오른쪽으로 넘쳐 가로 스크롤이 생기지 않게)
+  // 오른쪽 끝을 값 위치에 맞춘다(오른쪽으로 넘쳐 가로 스크롤이 생기지 않게). 채움도 폭은 100%로 두고
+  // translateX(v−100%)만 바꿔 오른쪽 끝을 값 위치에 맞춘다(폭을 다시 칠하지 않아 배치가 덜 일어난다)
   const motion: CSSProperties = reduced ? {} : { transition: 'transform 300ms cubic-bezier(0.35, 0, 0.35, 1)' };
   const fill: CSSProperties = stale
     ? { background: 'var(--primary)', opacity: 0.45 }

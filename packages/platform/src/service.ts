@@ -1,5 +1,5 @@
 // 서비스 시작 코드(docs/architecture.md §10 packages/platform, openspec 변경 add-service-template·add-service-logging).
-// 앱 포트는 NestJS + Fastify, 관리 포트는 지표(/metrics)만 내는 작은 Fastify 서버다(ASVS v5.0.0-13.4.5).
+// 앱 포트는 NestJS + Fastify, 관리 포트는 지표(/metrics)와 프로브(/livez·/ready)만 내는 작은 Fastify 서버다(ASVS v5.0.0-13.4.5).
 // OTel SDK는 여기서 시작하지 않는다. 실행 명령의 --import @peaket/platform/telemetry/register가 먼저 시작한다(telemetry.ts).
 import 'reflect-metadata';
 import { hostname } from 'node:os';
@@ -83,6 +83,10 @@ export type DiagnoseOptions = Partial<Pick<StartDiagnoseOptions, 'annotationsFil
 const sigtermTargets = new Set<Readiness>();
 let sigtermListener: (() => void) | undefined;
 
+/**
+ * SIGTERM을 받는 즉시 이 준비 표시를 shutting-down으로 내린다(/ready가 503이 된다). 돌려주는 함수는 그 표시를 떼고,
+ * 표시가 하나도 남지 않으면 처리기도 뗀다. 이 처리기 하나뿐이면 신호를 자기에게 다시 보내 기본 동작(즉시 끝내기)으로 넘어가게 한다
+ */
 function dropReadinessOnSigterm(readiness: Readiness): () => void {
   sigtermTargets.add(readiness);
   if (!sigtermListener) {
@@ -192,6 +196,10 @@ const portOf = (f: FastifyInstance): number => {
   return typeof a === 'object' && a ? a.port : 0;
 };
 
+/**
+ * 서비스 하나를 조립한다: 설정·로그·지표·인증·오류 수집·진단을 만들고 앱 포트와 관리 포트를 준비한다.
+ * 이 함수만으로는 포트를 열지 않는다. listen()을 불러야 두 포트가 열리고, close()가 진단 수집과 SIGTERM 준비 내림을 멈추고 두 포트를 닫는다
+ */
 export async function createService(o: CreateServiceOptions): Promise<PlatformService> {
   const env = o.env ?? process.env;
   const config = loadPlatformConfig(env);

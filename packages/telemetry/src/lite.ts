@@ -42,6 +42,7 @@ export const ATTRIBUTION_NUMBERS = [
  */
 const urlLike = (v: string): boolean => v.includes('://') || v.startsWith('//') || (/[?&]/.test(v) && v.includes('='));
 
+/** 허용 칸의 글자·숫자만 남긴다. 주소처럼 보이는 글자와 그 밖의 값은 버린다(원인 정보에 개인정보·주소가 섞이지 않게) */
 function safeAttribution(a: Record<string, unknown> | undefined): Record<string, string | number> | undefined {
   if (!a) return undefined;
   const out: Record<string, string | number> = {};
@@ -90,6 +91,10 @@ export interface BatcherOptions {
   uuid?: () => string;
 }
 
+/**
+ * 사건을 모아 64KiB 이하 묶음으로 보내는 수집기를 만든다. 앱이 넘긴 값은 아는 칸만 싣고,
+ * 원인 정보(attribution)는 허용 칸만 남기며, 공통 칸(판·사건 키·앱·기기·배포·표본)은 여기서 채운다
+ */
 export function createRumBatcher(o: BatcherOptions) {
   const queue: string[] = [];
   const uuid = o.uuid ?? (() => crypto.randomUUID());
