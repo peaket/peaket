@@ -176,6 +176,10 @@ docker run --rm peaket-bench:devdeps -e "console.log(require('@confluentinc/kafk
   - `--out`에 앞선 실행의 결과가 남았는데 감사가 던지면 옛 결과를 읽을 수 있다. CI의 임시 폴더는 늘 새것이다. 구현은 감사를 부르기 전에 그 폴더의 결과 파일을 비운다.
   - ⑧~⑪의 '고친 뒤 통과'는 리뷰에서 다시 돌리지 않았다. 잠금을 다시 만드는 일이라 시험 담당의 기록과 구현 게이트로 본다.
 
+### 다시 보기 (2026-12-16, 시험 `08c7fa618`)
+
+- 1차의 고침 필요 1건이 닫혔다. 사본의 `tools/spec-check`와 뿌리에서 느슨한 설정 다섯을 하나씩 넣거나 `blockExoticSubdeps` 줄을 지우면 그 폴더의 ⑧ ㉯만 새로 실패하고, 되돌리면 통과한다. **시험을 고정한다.**
+
 ## 실패 확인
 
 2026-12-16, 계획 커밋 `9d89c4119` 위에 시험만 더한 트리에서 잰 결과다.
@@ -213,3 +217,4 @@ docker run --rm peaket-bench:devdeps -e "console.log(require('@confluentinc/kafk
 | test | devdeps-1216-test | claude-opus-5-5 | 2026-12-16T12:50+09:00 | 2026-12-16T13:00+09:00 |
 | review | devdeps-1216-review | claude-opus-5-5 | 2026-12-16T13:02+09:00 | 2026-12-16T13:17+09:00 |
 | test | devdeps-1216-test | claude-opus-5-5 | 2026-12-16T13:21+09:00 | 2026-12-16T13:22+09:00 |
+| review | devdeps-1216-review | claude-opus-5-5 | 2026-12-16T13:24+09:00 | 2026-12-16T13:27+09:00 |
