@@ -395,9 +395,11 @@ describe('IR-11 FLAGGED REFUND의 DB 상태 전이', () => {
     const orders = new DrizzleCancellationOrders(purchaseDb, seatMap);
     return { w, cancellationId, orders };
   };
+  // 이어 받기의 행 쓰기(resumeForApproval)는 운영처럼 실제 저장소다. 실패는 그 뒤의 상태 쓰기(writes)에만 넣는다(FIX-refund-retry-2026-12-16, ADR-0473 결정 7)
   const deps = (orders: DrizzleCancellationOrders, writesFor: DrizzleCancellationWrites) => ({
     orders,
     writes: writesFor,
+    approvalWrites: writes,
     tickets: { async cancel() { return 'REFUND_NOW' as const; } },
     payments: { async cancel() { return 'CANCELLED' as const; } },
     clock: { now: () => NOW, monotonicMs: () => NOW },
@@ -422,9 +424,12 @@ describe('IR-11 FLAGGED REFUND의 DB 상태 전이', () => {
     expect(out.status).toBe('REFUND_PENDING');
     expect((await cancelRow(cancellationId)).status).toBe('REFUND_PENDING');
     expect((await cancelRow(cancellationId)).refund_due_at).not.toBeNull();
-    expect((await writes.dueRefunds(NOW, 10)).some((r) => r.cancellationId === cancellationId)).toBe(true);
+    const picked = async (atMs: number) => (await writes.dueRefunds(atMs, 10)).some((r) => r.cancellationId === cancellationId);
+    const due = { before: await picked(NOW + 59_999), at: await picked(NOW + 60_000) };
     // 뒤 시험의 실행기가 이 행을 집지 않게 끝낸다
     await admin.pool.query("update order_cancellation set status = 'VOIDED' where id = $1", [cancellationId]);
+    // 요청과 겹치지 않게 첫 재시도는 1분 뒤다: 그 전에는 집지 않고 정각 1분부터 집는다(ADR-0473 결정 6)
+    expect(due).toEqual({ before: false, at: true });
   });
 });
 

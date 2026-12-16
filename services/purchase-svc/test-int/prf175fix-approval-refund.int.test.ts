@@ -200,7 +200,9 @@ function harness(o: { compensations?: boolean | CompensationPort } = {}) {
   };
   const compensations = new DrizzleCompensation({ database, store: new DrizzleOrderStore({ clock }), clock });
   const port: CompensationPort | undefined = o.compensations === false ? undefined : o.compensations === undefined || o.compensations === true ? compensations : o.compensations;
-  const refunds = new ApprovalRefunds({ orders, writes, tickets, payments, clock, ...(port === undefined ? {} : { compensations: port }) });
+  // 승인의 행 쓰기(approvalWrites)도 운영처럼 같은 저장소다(FIX-refund-retry-2026-12-16, ADR-0473)
+  const deps = { orders, writes, approvalWrites: writes, tickets, payments, clock, ...(port === undefined ? {} : { compensations: port }) };
+  const refunds = new ApprovalRefunds(deps);
   return { orders, writes, refunds, compensations, ticketCalls, paymentCalls };
 }
 
@@ -255,7 +257,14 @@ describe('PRF-175-FIX FX-04 티켓 없는 닫힌 주문의 남은 환급액과 �
     const approvalId = randomUUID();
     const first = await h.refunds.execute(approvalId, { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 15_000 });
     expect(first).toEqual({ status: 'REFUNDED', cancellationId: approvalId, refundAmount: 15_000 });
-    expect(h.paymentCalls).toEqual([{ amount: 15_000, cancellationId: approvalId, orderId: w.orderId, reason: 'EXCEPTION' }]);
+    // 결제 취소는 합계 하나가 아니라 취소 행마다 하나다(FIX-refund-retry-2026-12-16, ADR-0473 결정 2)
+    expect(h.paymentCalls.map((c) => [c.amount, c.orderId, c.reason])).toEqual([
+      [10_000, w.orderId, 'EXCEPTION'],
+      [5_000, w.orderId, 'EXCEPTION'],
+    ]);
+    const ids = (await admin.pool.query<{ id: string }>('select id::text from order_cancellation where order_id = $1 order by refund_amount desc', [w.orderId])).rows.map((r) => r.id);
+    expect(h.paymentCalls.map((c) => c.cancellationId)).toEqual(ids);
+    expect(ids[0]).toBe(approvalId);
     expect(await cancellationRows(w.orderId)).toEqual([
       { ticket_id: itemKey(w.orderId, 1), refund_amount: 10_000, status: 'REFUNDED', approval_id: approvalId },
       { ticket_id: itemKey(w.orderId, 2), refund_amount: 5_000, status: 'REFUNDED', approval_id: approvalId },
@@ -264,7 +273,7 @@ describe('PRF-175-FIX FX-04 티켓 없는 닫힌 주문의 남은 환급액과 �
 
     // 같은 승인 ID·같은 본문(ops 실행기가 다시 부름): 처음 답, 결제사·새 행 0
     expect(await h.refunds.execute(approvalId, { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: 15_000 })).toEqual(first);
-    expect(h.paymentCalls).toHaveLength(1);
+    expect(h.paymentCalls).toHaveLength(2);
     expect(await cancellationRows(w.orderId)).toHaveLength(2);
   });
 
@@ -534,13 +543,14 @@ describe('PRF-175-FIX FX-13 재량 면제 몫과 남은 환급액', () => {
     expect(await cancellationRows(orderId)).toHaveLength(1);
   });
 
-  test('R-T26 ② PRF-175-FIX FX-13 세부 2 재량 면제 10,000 뒤 시스템 잘못 환불은 남은 환급액 190,000으로 실행돼 결제 취소 190,000이고, 환급 행은 줄 번호 차례로 면제 몫을 깎은 1번 티켓 90,000·2번 티켓 100,000(합 190,000)이다(ADR-0423 결정 8)', async () => {
+  test('R-T26 ② PRF-175-FIX FX-13 세부 2 재량 면제 10,000 뒤 시스템 잘못 환불은 남은 환급액 190,000으로 실행돼 결제 취소는 표마다 90,000·100,000이고, 환급 행은 줄 번호 차례로 면제 몫을 깎은 1번 티켓 90,000·2번 티켓 100,000(합 190,000)이다(ADR-0423 결정 8)', async () => {
     const { orderId, seats } = await ticketedOrder([100_000, 100_000]);
     const h = harness();
     await h.refunds.execute(randomUUID(), { kind: 'DISCRETIONARY_WAIVER', orderId, amount: 10_000 });
     const approvalId = randomUUID();
     expect(await h.refunds.execute(approvalId, { kind: 'SYSTEM_FAULT_REFUND', orderId, amount: 190_000 })).toEqual({ status: 'REFUNDED', cancellationId: approvalId, refundAmount: 190_000 });
-    expect(h.paymentCalls.map((c) => c.amount)).toEqual([10_000, 190_000]);
+    // 결제 취소는 합계 하나가 아니라 취소 행마다 하나다(FIX-refund-retry-2026-12-16, ADR-0473 결정 2)
+    expect(h.paymentCalls.map((c) => c.amount)).toEqual([10_000, 90_000, 100_000]);
     const rows = (await admin.pool.query<{ ticket_id: string; refund_amount: number }>('select ticket_id::text, refund_amount from order_cancellation where approval_id = $1 order by refund_amount', [approvalId])).rows;
     expect(rows).toEqual([
       { ticket_id: seats[0]!.ticketId, refund_amount: 90_000 },

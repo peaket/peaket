@@ -1,6 +1,7 @@
 // F-06-3 예외 환불 실행의 purchase-svc 내부 HTTP 시험(시험 담당, 2026-11-26).
 // 정본: docs/features/transfer-refund.md §3.2·§7.2·§11 R-T26, POL-038 ①②⑧, docs/data.md approval_refund·order_cancellation,
 // docs/api/openapi.yaml ApprovalRequest.kind. 값은 정본에서 가져오고 코드 상수와 같게 고르지 않는다.
+// 공제 0원은 저장소가 적는 값이라 실제 PostgreSQL 시험(approval-refund.int·approval-refund-payment.int의 '정상 경로')이 본다(FIX-refund-retry-2026-12-16).
 import 'reflect-metadata';
 import { createService } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
@@ -85,6 +86,18 @@ const writes: CancellationWrites = {
   markRefundAccountRequired: async () => {},
   dueRefunds: async () => [],
 };
+
+/** 승인의 행 쓰기 대역(계획 FIX-refund-retry-2026-12-16 §5.1의 포트 모양). 실제 저장소는 test-int/approval-refund-payment.int.test.ts가 본다 */
+const approvalWrites = {
+  beginApproval: async (q: { approvalId: string; kind: string; reason: string; status: 'REFUND_PENDING' | 'REQUESTED'; rows: readonly { cancellationId: string; orderId: string; ticketId: string; refundAmount: number }[] }) => {
+    for (const row of q.rows) {
+      state.created.push({ approvalId: q.approvalId, kind: q.kind, reason: q.reason, status: q.status, ...row });
+      state.records.set(row.cancellationId, { ...row, state: q.status, refundAttempts: 0 });
+    }
+    return { status: 'CREATED' as const };
+  },
+  resumeForApproval: async () => ({ status: 'CHANGED' as const }),
+};
 const tickets: TicketCancellations = {
   async cancel(q) {
     state.ticketCalls.push({ ...q });
@@ -112,7 +125,7 @@ beforeAll(async () => {
     module: AppModule.register({
       memory: true,
       sessions,
-      refund: { orders, writes, tickets, payments, calendar: new WeekendBusinessCalendar(), entryRecords } as never,
+      refund: { orders, writes, approvalWrites, tickets, payments, calendar: new WeekendBusinessCalendar(), entryRecords } as never,
     }),
     purchaseSessions: sessions,
     env: { PEAKET_ENV: 'ci', PEAKET_INTERNAL_TOKEN: TOKEN },
@@ -154,7 +167,7 @@ describe('R-T26 ① 시스템 잘못이 확인된 환불', () => {
     expect(state.ticketCalls).toHaveLength(1);
     expect(state.ticketCalls[0]).toMatchObject({ orderId: ORDER, ticketIds: [TICKET], reason: 'EXCEPTION' });
     expect(state.created).toHaveLength(1);
-    expect(state.created[0]).toMatchObject({ orderId: ORDER, ticketId: TICKET, reason: 'EXCEPTION', deductionAmount: 0, refundAmount: PRICE, approvalId: APPROVAL });
+    expect(state.created[0]).toMatchObject({ orderId: ORDER, ticketId: TICKET, reason: 'EXCEPTION', refundAmount: PRICE, approvalId: APPROVAL });
   });
 
   test('R-T26 ① 같은 승인 ID로 [ASVS v5.0.0-2.3.4] 다시 보내면 같은 취소 ID·결과를 주고 티켓을 다시 부르지 않는다', async () => {
@@ -251,7 +264,7 @@ describe('R-T26 ② 재량 면제분만 추가 환급', () => {
     expect(state.paymentCalls).toHaveLength(1);
     expect(state.paymentCalls[0]).toMatchObject({ amount: 30_000, reason: 'EXCEPTION' });
     expect(state.created).toHaveLength(1);
-    expect(state.created[0]).toMatchObject({ kind: 'DISCRETIONARY_WAIVER', deductionAmount: 0, refundAmount: 30_000 });
+    expect(state.created[0]).toMatchObject({ kind: 'DISCRETIONARY_WAIVER', refundAmount: 30_000 });
   });
 
   test('R-T26 ② 면제분이 권면 전액을 넘으면 422이고 결제사를 부르지 않는다', async () => {
@@ -280,7 +293,7 @@ describe('R-T26 ③ 미성년자 계약 취소', () => {
     expect(json(r)).toMatchObject({ status: 'REFUNDED', refundAmount: PRICE });
     expect(state.ticketCalls).toHaveLength(1);
     expect(state.ticketCalls[0]).toMatchObject({ reason: 'MINOR_CONTRACT_CANCEL' });
-    expect(state.created[0]).toMatchObject({ reason: 'MINOR_CONTRACT_CANCEL', deductionAmount: 0, refundAmount: PRICE });
+    expect(state.created[0]).toMatchObject({ reason: 'MINOR_CONTRACT_CANCEL', refundAmount: PRICE });
   });
 
   test('R-T26 ③ 입장 시작·입장 기록이 있으면 409 minor-contract-entry-started이고 쓰기가 0이다', async () => {
@@ -313,6 +326,6 @@ describe('R-T26 ③ 미성년자 계약 취소', () => {
     expect(r.statusCode).toBe(200);
     expect(json(r)).toMatchObject({ status: 'REQUESTED' });
     expect(state.paymentCalls).toHaveLength(0);
-    expect(state.created[0]).toMatchObject({ reason: 'EXCEPTION', status: 'REQUESTED', deductionAmount: 0, refundAmount: PRICE });
+    expect(state.created[0]).toMatchObject({ reason: 'EXCEPTION', status: 'REQUESTED', refundAmount: PRICE });
   });
 });

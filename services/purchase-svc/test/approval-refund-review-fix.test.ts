@@ -16,7 +16,8 @@ const state = {
   ticketAnswer: 'REFUND_NOW' as unknown,
   ticketCalls: [] as Record<string, unknown>[],
   paymentCalls: [] as { amount: number; cancellationId: string }[],
-  createOutcome: { status: 'CREATED' } as { status: string },
+  beginOutcome: 'CREATED' as 'CREATED' | 'CHANGED',
+  resumed: [] as { cancellationId: string; refundAmount: number }[],
   created: [] as Record<string, unknown>[],
   records: new Map<string, CancellationRecord & { approvalId?: string }>(),
   updates: [] as { cancellationId: string; status: string }[],
@@ -44,7 +45,6 @@ const orders: CancellationOrders = {
 const writes: CancellationWrites = {
   async create(q) {
     state.created.push({ ...q });
-    if (state.createOutcome.status === 'CONFLICT') return { status: 'CONFLICT' } as never;
     const record = { cancellationId: q.cancellationId, orderId: q.orderId, ticketId: q.ticketId, refundAmount: q.refundAmount, state: q.status, refundAttempts: 0, ...(typeof (q as { kind?: unknown }).kind === 'string' ? { kind: (q as { kind: string }).kind } : {}) } as CancellationRecord & { approvalId?: string };
     if (typeof (q as { approvalId?: unknown }).approvalId === 'string') record.approvalId = (q as { approvalId: string }).approvalId;
     state.records.set(q.cancellationId, record);
@@ -68,6 +68,27 @@ const writes: CancellationWrites = {
     return [];
   },
 };
+
+/** 승인의 행 쓰기 대역(계획 FIX-refund-retry-2026-12-16 §5.1의 포트 모양). 실제 저장소는 test-int/approval-refund-payment.int.test.ts가 본다 */
+const approvalWrites = {
+  async beginApproval(q: { approvalId: string; kind: string; reason: string; status: 'REFUND_PENDING' | 'REQUESTED'; rows: readonly { cancellationId: string; orderId: string; ticketId: string; refundAmount: number }[] }) {
+    if (state.beginOutcome === 'CHANGED') return { status: 'CHANGED' as const };
+    for (const row of q.rows) {
+      state.created.push({ approvalId: q.approvalId, kind: q.kind, reason: q.reason, status: q.status, ...row });
+      state.records.set(row.cancellationId, { ...row, state: q.status, refundAttempts: 0, kind: q.kind, approvalId: q.approvalId });
+    }
+    return { status: 'CREATED' as const };
+  },
+  async resumeForApproval(q: { approvalId: string; kind: string; cancellations: readonly { cancellationId: string; orderId: string; refundAmount: number }[] }) {
+    const rows = q.cancellations.map((c) => ({ c, record: state.records.get(c.cancellationId) }));
+    if (rows.some(({ c, record }) => record?.state !== 'REQUESTED' || record.refundAmount !== c.refundAmount)) return { status: 'CHANGED' as const };
+    for (const { c, record } of rows) {
+      state.resumed.push({ cancellationId: c.cancellationId, refundAmount: c.refundAmount });
+      state.records.set(c.cancellationId, { ...record!, state: 'REFUND_PENDING', kind: q.kind, approvalId: q.approvalId });
+    }
+    return { status: 'RESUMED' as const };
+  },
+};
 const tickets: TicketCancellations = {
   async cancel(q) {
     state.ticketCalls.push({ ...q });
@@ -80,14 +101,16 @@ const payments: PaymentCancellations = {
     return 'CANCELLED';
   },
 };
-const refunds = new ApprovalRefunds({
+const deps = {
   orders,
   writes,
+  approvalWrites,
   tickets,
   payments,
   clock: { now: () => NOW, monotonicMs: () => NOW },
   entryRecords: { async hasEntry() { return state.entry; } },
-});
+};
+const refunds = new ApprovalRefunds(deps);
 const approvalId = () => randomUUID();
 const view = (o: Partial<CancellationOrderView & { refundableAmount?: number }> = {}): CancellationOrderView & { refundableAmount?: number } => ({
   orderId: randomUUID(),
@@ -111,7 +134,8 @@ beforeEach(() => {
   state.ticketAnswer = 'REFUND_NOW';
   state.ticketCalls.length = 0;
   state.paymentCalls.length = 0;
-  state.createOutcome = { status: 'CREATED' };
+  state.beginOutcome = 'CREATED';
+  state.resumed.length = 0;
   state.created.length = 0;
   state.records.clear();
   state.updates.length = 0;
@@ -139,9 +163,10 @@ describe('IR-10 부분 환불·이전 취소', () => {
     expect(state.paymentCalls).toHaveLength(0);
   });
 
-  test('IR-10 취소 기록 CONFLICT를 성공으로 바꾸지 않는다', async () => {
-    state.createOutcome = { status: 'CONFLICT' };
-    await expect(refunds.execute(approvalId(), { kind: 'DISCRETIONARY_WAIVER', orderId: state.view.orderId, amount: 10_000 })).rejects.toMatchObject({ status: 409 });
+  test('IR-10 저장소의 CHANGED(그사이 주문·취소 행이 바뀜)를 성공으로 바꾸지 않고 결제사도 부르지 않는다', async () => {
+    state.beginOutcome = 'CHANGED';
+    await expect(refunds.execute(approvalId(), { kind: 'DISCRETIONARY_WAIVER', orderId: state.view.orderId, amount: 10_000 })).rejects.toMatchObject({ status: 409, type: expect.stringContaining('approval-refund-conflict') });
+    expect(state.paymentCalls).toHaveLength(0);
   });
 });
 
@@ -171,7 +196,7 @@ describe('IR-21 멱등 kind', () => {
   test('IR-21 다른 프로세스(새 인스턴스)에서도 같은 승인 ID의 다른 kind를 막는다', async () => {
     const id = approvalId();
     await refunds.execute(id, { kind: 'SYSTEM_FAULT_REFUND', orderId: state.view.orderId, amount: PRICE });
-    const other = new ApprovalRefunds({ orders, writes, tickets, payments, clock: { now: () => NOW, monotonicMs: () => NOW }, entryRecords: { async hasEntry() { return state.entry; } } });
+    const other = new ApprovalRefunds(deps);
     await expect(other.execute(id, { kind: 'MINOR_CONTRACT_CANCEL', orderId: state.view.orderId, amount: PRICE })).rejects.toMatchObject({ status: 409, type: expect.stringContaining('approval-refund-conflict') });
   });
 });
@@ -217,7 +242,8 @@ describe('IR-21 다중 티켓 기록', () => {
     expect(second).toEqual(first);
     expect(second.refundAmount).toBe(20_000);
     expect(state.created).toHaveLength(2);
-    expect(state.paymentCalls).toHaveLength(1);
+    // 결제 취소는 처음 실행의 행마다 하나뿐이다(합계 하나가 아니라 10,000원 둘, ADR-0473 결정 2). 다시 실행은 부르지 않는다
+    expect(state.paymentCalls.map((c) => c.amount)).toEqual([10_000, 10_000]);
   });
 
   test('IR-21 미발권 두 좌석은 서로 다른 UUID 취소 ID와 티켓 ID를 쓴다', async () => {
@@ -257,10 +283,9 @@ describe('IR-21 다중 티켓 기록', () => {
     expect(out).toMatchObject({ status: 'REFUNDED', cancellationId: existing, refundAmount: PRICE });
     expect(state.paymentCalls).toEqual([{ amount: PRICE, cancellationId: existing }]);
     expect(state.created).toHaveLength(0);
-    expect(state.updates).toEqual([
-      { cancellationId: existing, status: 'REFUND_PENDING' },
-      { cancellationId: existing, status: 'REFUNDED' },
-    ]);
+    // REFUND_PENDING으로 옮기는 일은 승인 ID를 다는 일과 한 쓰기(resumeForApproval)가 되었다(ADR-0473 결정 7)
+    expect(state.resumed).toEqual([{ cancellationId: existing, refundAmount: PRICE }]);
+    expect(state.updates).toEqual([{ cancellationId: existing, status: 'REFUNDED' }]);
     expect(state.records.get(existing)?.state).toBe('REFUNDED');
   });
 
@@ -272,10 +297,9 @@ describe('IR-21 다중 티켓 기록', () => {
     const out = await refunds.execute(approvalId(), { kind: 'SYSTEM_FAULT_REFUND', orderId: existing, amount: PRICE });
     expect(out.status).toBe('REFUND_PENDING');
     expect(state.records.get(existing)?.state).toBe('REFUND_PENDING');
-    expect(state.updates).toEqual([
-      { cancellationId: existing, status: 'REFUND_PENDING' },
-      { cancellationId: existing, status: 'REFUNDED' },
-    ]);
+    // REFUND_PENDING으로 옮기는 일은 승인 ID를 다는 일과 한 쓰기(resumeForApproval)가 되었다(ADR-0473 결정 7)
+    expect(state.resumed).toEqual([{ cancellationId: existing, refundAmount: PRICE }]);
+    expect(state.updates).toEqual([{ cancellationId: existing, status: 'REFUNDED' }]);
   });
 
   test('IR-11 취소가 둘일 때 지정한 취소 ID 하나만 환급한다', async () => {
