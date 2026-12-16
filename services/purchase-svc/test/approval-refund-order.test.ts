@@ -3,6 +3,7 @@
 // 대역은 저장소·ticket-svc·payment-svc 포트뿐이고, 실제 저장소·결제사와 이은 시험은 test-int/approval-refund-payment.int.test.ts다.
 // 호출 차례를 단언하는 까닭: '행을 적은 뒤에 돈을 보낸다'와 '취소 행을 금액보다 먼저 읽는다'가 이 유스케이스의 약속 자체다(ADR-0473 결정 1·4).
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
   type ApprovalRefundInput,
@@ -301,5 +302,18 @@ describe('R-T54 단위 ③ 쓰기 연결이 없음', () => {
     const h = rig({ lines: THREE, prior, connected: false });
     await expect(h.run(APPROVAL, input)).rejects.toMatchObject({ status: 409, type: expect.stringContaining('approval-refund-conflict') });
     expect(h.log.filter((e) => !/^(byOrder|cancellationsOf) /.test(e))).toEqual([]);
+  });
+
+  test('R-T54 단위 ③ 세부 2 운영 start.ts의 환불 조립은 approvalWrites에 writes와 같은 저장소를 넘긴다(선택 칸이라 빠뜨려도 형 오류 없이 모든 승인 환불이 409가 되므로 글로 본다)', () => {
+    // 줄 주석은 뺀다(주석으로 막은 줄이 통과하지 않게)
+    const start = readFileSync(new URL('../src/start.ts', import.meta.url), 'utf8')
+      .replace(/\r\n/g, '\n')
+      .replace(/\/\/.*$/gm, '');
+    const refund = /\n {4}refund = \{\n([\s\S]*?)\n {4}\};/.exec(start)?.[1];
+    expect(refund, 'start.ts에 refund = { … } 조립이 있다').toBeDefined();
+    const writes = /^ {6}writes: (\w+),$/m.exec(refund!)?.[1];
+    expect(writes, '환불 조립에 writes가 있다').toBeDefined();
+    expect(start).toMatch(new RegExp(`\\bconst ${writes} = new DrizzleCancellationWrites\\(database,`));
+    expect(/^ {6}approvalWrites: (\w+),$/m.exec(refund!)?.[1]).toBe(writes);
   });
 });
