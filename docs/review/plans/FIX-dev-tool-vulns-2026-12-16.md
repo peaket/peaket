@@ -193,6 +193,7 @@ docker run --rm peaket-bench:devdeps -e "console.log(require('@confluentinc/kafk
 | ⑪ | pnpm 설치 단계가 없고, 안내 글 두 곳에 `npm ci`가 남아 있다 |
 
 - **이미 통과하는 보호 시험**: ⑧ ㉯의 나머지 다섯 폴더다. 저장소 밖 사본에서 `minimumReleaseAge`를 0으로 바꾸거나 지우고, `trustPolicy`를 지우고, `packageManager`를 다른 판으로 바꾸거나 지웠더니 다섯 모두 실패했다. 되돌리자 통과했다.
+- **리뷰 1차의 1 반영**: ⑧ ㉯가 뿌리와 모든 작업 공간에서 `trustLockfile`·`strictDepBuilds`·`blockExoticSubdeps`의 값과 `minimumReleaseAgeExclude`·`dangerouslyAllowAllBuilds` 칸이 없음도 본다. `tools/spec-check`와 뿌리에서 다섯을 하나씩 느슨하게 바꾸자 그 폴더의 시험이 매번 실패했고, 되돌리자 통과했다. §4.4와 지금 설정에 허용한 예외는 없다. mermaid는 여전히 잠금 파일이 없어 실패한다.
 - **시험이 풀 수 있는 것인지**: 저장소 밖 사본에 임시 구현과 3.1의 판·워크플로를 넣었더니 `audit-locks.test.mjs`와 `security-scan-workflow.test.mjs`가 모두 통과했다(83개). ⑦도 임시 구현에서 통과했다. 사본은 커밋하지 않았다.
 - **틀린 구현을 막는지**: 같은 사본에서 하나씩 틀리게 바꿨고 모두 잡혔다. 마지막 폴더의 결과만 돌려줌, 첫 실패에서 멈춤, 모르는 잠금 무시, 던진 오류나 빈 결과를 넘김, pnpm 종료 코드 0이면 판정을 건너뜀, 한글 경로를 놓침, 결과 파일 이름이 겹침, 하위 폴더의 `--root`나 `--exceptions`를 넘기지 않음, `uv.lock`을 이름만으로 허용, 명령줄로 부르면 아무 일도 하지 않음.
 
@@ -211,3 +212,4 @@ docker run --rm peaket-bench:devdeps -e "console.log(require('@confluentinc/kafk
 | plan | devdeps-1216-plan | claude-opus-5-5 | 2026-12-16T12:33+09:00 | 2026-12-16T12:48+09:00 |
 | test | devdeps-1216-test | claude-opus-5-5 | 2026-12-16T12:50+09:00 | 2026-12-16T13:00+09:00 |
 | review | devdeps-1216-review | claude-opus-5-5 | 2026-12-16T13:02+09:00 | 2026-12-16T13:17+09:00 |
+| test | devdeps-1216-test | claude-opus-5-5 | 2026-12-16T13:21+09:00 | 2026-12-16T13:22+09:00 |

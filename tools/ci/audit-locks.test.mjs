@@ -390,14 +390,21 @@ test('BAS-010 LOCK ⑧ ㉯ 추적하는 npm 잠금이 없고 작업 공간마다
   await t.test('npm 잠금 없음', () => assert.deepEqual(tracked.filter((p) => /(^|\/)(package-lock|npm-shrinkwrap)\.json$/.test(p)), []));
   const rootManager = JSON.parse(readRepo('package.json')).packageManager;
   assert.match(rootManager, /^pnpm@\d+\.\d+\.\d+/);
-  const folders = new Set([...SEPARATE, ...tracked.filter((p) => p.endsWith('/pnpm-lock.yaml')).map((p) => dirname(p))]);
+  const folders = new Set(['.', ...SEPARATE, ...tracked.filter((p) => p.endsWith('/pnpm-lock.yaml')).map((p) => dirname(p))]);
   for (const f of folders) {
-    await t.test(f, () => {
-      for (const name of ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json']) assert.ok(tracked.includes(`${f}/${name}`), `${f}/${name}이 git에 없다`);
-      const settings = parseYaml(readRepo(`${f}/pnpm-workspace.yaml`));
+    await t.test(f === '.' ? '뿌리' : f, () => {
+      const at = (name) => (f === '.' ? name : `${f}/${name}`);
+      for (const name of ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json']) assert.ok(tracked.includes(at(name)), `${at(name)}이 git에 없다`);
+      const settings = parseYaml(readRepo(at('pnpm-workspace.yaml')));
+      // §4.4 'pnpm 공급망 설정'의 다섯 값. 기본값과 같아도 적어 둔다
       assert.equal(settings.minimumReleaseAge, 4320);
       assert.equal(settings.trustPolicy, 'no-downgrade');
-      assert.equal(JSON.parse(readRepo(`${f}/package.json`)).packageManager, rootManager);
+      assert.equal(settings.blockExoticSubdeps, true, 'blockExoticSubdeps');
+      assert.equal(settings.strictDepBuilds, true, 'strictDepBuilds');
+      assert.equal(settings.trustLockfile, false, 'trustLockfile');
+      // 위 값을 그대로 두고 검사만 끄는 칸. §4.4가 허용한 예외가 없다(trustPolicy의 예외는 check-trust-exceptions.mjs가 본다)
+      for (const key of ['minimumReleaseAgeExclude', 'dangerouslyAllowAllBuilds']) assert.equal(key in settings, false, `${key}를 두지 않는다`);
+      assert.equal(JSON.parse(readRepo(at('package.json'))).packageManager, rootManager);
     });
   }
 });
