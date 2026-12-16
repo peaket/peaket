@@ -362,3 +362,7 @@
 - OWNER-sort-notice-2026-12-16(R-1114) RV-02 낮음: `checkout-sort-notice.test.mjs` ④의 사본 찾기가 2026-12-14 글(새 문장이 없는 글)의 사본을 놓친다. 그 시험을 다시 열 때 고친다
 - FIX-refund-retry-2026-12-16(R-1117) IR-02 높음(전부터, 돈): 가상계좌 주문의 같은 금액 표 둘을 환불할 때 첫 취소의 답과 조회가 모두 끊기면 한 장 값만 나가고 둘 다 환급으로 적힌다. payment-svc `cancel-confirmed-payment.ts`의 `#settlePrior`. 따로 묶음을 열지는 소유자 결정을 기다린다. 재현은 `docs/review/plans/FIX-refund-retry-2026-12-16.md` '구현 리뷰' 표
 - FIX-refund-retry-2026-12-16(R-1117) IR-08 낮음(전부터): 한 승인의 행이 `REFUNDED`와 `VOIDED`로 갈려 끝나면 `approval_refund`가 `REFUND_PENDING`에 남는다. 돈에는 닿지 않는다. 자리와 고칠 방향은 같은 계획의 '구현 리뷰' 표
+- WEBCHECK-budgets-2026-12-16(R-1115) 낮음: `tools/web-checks/seed-css/css-baseline.json`의 값을 못박은 시험이 없어, 기준선을 올려도 막지 못한다(전부터 있던 빈틈)
+- WEBCHECK-budgets-2026-12-16(R-1115) RV-04 낮음: `tools/web-checks/budgets/lighthouse-baseline.json`에 `tbtMs`를 더하면 한도가 올라도 시험이 못 잡는다(전부터 있던 빈틈)
+- WEBCHECK-budgets-2026-12-16(R-1115) RV-02 낮음: `lighthouse.spec.mjs`에서 두 번째 측정이 실행 오류나 시간 초과로 끊기면 첫 번째 값까지 기록에 남지 않는다. 실패는 실패로 남는다
+- WEBCHECK-budgets-2026-12-16(R-1115) 낮음: 한국어 첫 JS가 기준선보다 작아졌는데 한도는 옛 값이다(CI 49779490725: 공연 상세 188.0kB·한도 203.3, 홈 165.3kB·한도 175.8. 홈은 예산 170kB 안이라 기준선이 필요 없다). 기준선을 낮출지 본다

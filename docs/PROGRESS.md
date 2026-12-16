@@ -64,6 +64,7 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-12-17 R-1118: **OPS-140-T2-2026-12-17 — 콘솔 경보 패널의 접힌 줄·허용 런북 링크·SEV1 해제 뒤 60초 안 펴짐을 실제 서버 무대에서 확인한다**(문서, OPS-140·F-01-11·C-T32). Playwright로 SEV1 아래 `관련 경보 1건 접힘`, hold SEV2 이 회차 판단, 위생 SEV3 플랫폼·위생·법정, 허용 밖 런북 링크 0건, SEV1 해제 31초 뒤 펴짐을 확인했다. 자세한 것은 progress-archive.
 - 2026-12-16 R-1117: **FIX-refund-retry-2026-12-16 — 승인 환불이 두 번 나가거나 멈추던 결함을 고친다**(A, R-T54, ADR-0473). 남은 돈 결함 IR-02는 정리 목록. 자세한 것은 progress-archive.
 - 2026-12-16 R-1116: **FIX-comment-audit-suspects-2026-12-16 — 간격 예외의 재인증, 어긋난 증거 내보내기, 굿즈 결제 결과 이어 묻기를 고친다**(B). CI 49795873514 통과. 자세한 것은 progress-archive.
+- 2026-12-16 R-1115: **WEBCHECK-budgets-2026-12-16 — 총 차단 시간이 넘으면 한 번 더 재고 언어 주소 둘의 첫 JS를 막는다**(C, NFR-012·NFR-024). web-checks 264/264 통과, 두 번 재는 실제 Lighthouse는 CI에서 본다. 자세한 것은 progress-archive.
 - 2026-12-16 R-1114: **OWNER-sort-notice-2026-12-16 — 하이브리드 대기 안내를 모든 자리에서 같은 글로 보이고 소유자 결정 열여섯을 적는다**(C, FR-003·POL-004). 관련·번역 시험 19/19·웹 1,581·파트너 437 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1113: **FIX-rtgw-slow-grid-test-2026-12-16 — 느린 연결의 1초 전송을 간격 대신 격자로 본다**(시험만, S-T14·RF-T12). 통합 35·단위 105 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1112: **OWNER-sentry-us-2026-12-16 — Sentry 미국 저장 위치를 개인정보 문서와 처리방침 화면에 반영한다**(C, OPS-070·LCH-180·POL-027, ADR-0472). 처리방침 시험 10/10·doc-check 오류 0. 자세한 것은 progress-archive.
@@ -76,4 +77,3 @@ OPEN[58]: 알림 제공자 외부 확인 10건(채널 ID, 카테고리 코드, �
 - 2026-12-16 R-1101: **INF-020-evidence-2026-12-16 — 진단 증거 버킷·증거 수집기 배포·데이터 사용자·Alertmanager 수신 설정을 준비한다**(INF-020·F-01-1·F-01-6). 정적 시험 173개(건너뜀 1)·작업 부하 71/71·데이터 계층·보존 규칙·경보·보안·스테이징·메시 검사·terraform fmt/validate·doc-check 통과. 실제 AWS apply·이미지 게시·배포 뒤 확인은 T4 미실행. 자세한 것은 progress-archive.
 - 2026-12-16 R-1100: **INF-040-2026-12-16 — kind 장부 재확인·로컬 Prometheus 규칙 e2e·D-T18 ② 장부 정리를 묶는다**(B, INF-040·F-09-8). 규칙 대조 시험 17/17·kind-recovery·f09-8-t3 16/16·ledger 통과. 자세한 것은 progress-archive.
 - 2026-12-16 R-1099: **INF-020-kafka-2026-12-16 — 제어 토픽 둘·워크로드 Kafka 환경 값·MSK IAM 권한을 선언한다**(배포·시험, INF-020). 시험 81/81·147/147, terraform fmt·validate, doc-check 오류 0. 자세한 것은 progress-archive.
-- 2026-12-16 R-1098: **F-01-12-edge-2026-12-16 — CloudFront `/_t/*` 캐시 동작과 WAF 텔레메트리 속도 제한을 구현한다**(B, F-01-12·OPS-070). F0112S ④⑤ 9/9·platform-security·F-09-4 정적 69/69·terraform validate 통과. 자세한 것은 progress-archive.
