@@ -4,10 +4,10 @@
 import 'reflect-metadata';
 import { CreatePartnerSaleEligibilityListResponse, ListPartnerSaleEligibilityListsResponse } from '@peaket/contracts/openapi/partner';
 import { type Clock, createService } from '@peaket/platform';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { type MemberCodeDirectory, MemberCodeLookupFailed, MemoryCatalogRepository, MemorySaleEligibilityCopy } from '../src/modules/catalog/index.js';
+import { loadSaleEligibilityFileMac, type MemberCodeDirectory, MemberCodeLookupFailed, MemoryCatalogRepository, MemorySaleEligibilityCopy } from '../src/modules/catalog/index.js';
 import { multipart } from '../test-int/media-support.js';
 import { FakeIdentity, logSinkUnit, NOW_MS } from './support.js';
 
@@ -41,12 +41,16 @@ const OTHER = randomUUID();
 const P = 'https://peaket.example/problems/';
 const MiB = 1024 * 1024;
 const KNOWN = ['PK7-42Q9', 'AB1-CD2E', 'ZZ9-0001'];
+/** 명단 파일 확인 값의 시험 키. 기대값은 제품 코드가 아니라 여기서 따로 계산한다(ADR-0471 결정 1) */
+const FILE_KEY = Buffer.alloc(32, 0x5a);
+const fileHmac = (text: string) => createHmac('sha256', FILE_KEY).update('PEAKET-sale-eligibility-file-v1\0').update(text).digest('hex');
+const fileSha = (text: string) => createHash('sha256').update(text).digest('hex');
 
 beforeAll(async () => {
   repo.sellerNames.set(TENANT, '(주)피켓공연');
   repo.sellerNames.set(OTHER, '(주)다른공연');
   KNOWN.forEach((c) => directory.accounts.set(c, randomUUID()));
-  svc = await createService({ name: 'core-svc', module: AppModule.register({ memory: true, catalog: repo, media: { memberCodes: directory, eligibilityCopy: copy } }), env: { PEAKET_ENV: 'ci', PEAKET_LOG_LEVEL: 'info' }, clock, logDestination: logs.stream, adminAuthz: identity });
+  svc = await createService({ name: 'core-svc', module: AppModule.register({ memory: true, catalog: repo, media: { memberCodes: directory, eligibilityCopy: copy, eligibilityFileMac: loadSaleEligibilityFileMac({ PEAKET_ENV: 'ci', PEAKET_SALE_ELIGIBILITY_FILE_KEY: FILE_KEY.toString('base64') }) } }), env: { PEAKET_ENV: 'ci', PEAKET_LOG_LEVEL: 'info' }, clock, logDestination: logs.stream, adminAuthz: identity });
 });
 afterAll(async () => {
   await svc?.close();
@@ -103,7 +107,7 @@ describe('판매 자격 명단 올리기(메모리)', () => {
     // CI 가장 나쁜 값 5,794ms의 약 5배(150행 50만 줄 시험의 60초와 같은 까닭, docs/review/plans/FIX-flaky-2026-12-09.md 2절 ②). FIX-flaky-2026-12-09
   }, 30_000);
 
-  test('Q-T36 ⑥ 결과는 반영 수·형식 오류 줄·없는 코드 줄의 행 번호와 SHA-256뿐이고 계정 ID를 싣지 않는다 [ASVS v5.0.0-2.2.1]', async () => {
+  test('Q-T36 ⑥ 결과는 반영 수·형식 오류 줄·없는 코드 줄의 행 번호와 SHA-256뿐이고 계정 ID를 싣지 않으며, 저장한 행과 감사 줄에는 파일의 HMAC만 남는다 [ASVS v5.0.0-2.2.1] [ASVS v5.0.0-14.2.4] [ASVS v5.0.0-16.2.5]', async () => {
     const { productionId, eventId } = seed();
     // 줄 규칙: CR·앞뒤 공백·겹따옴표 한 쌍을 버리고 대문자로, 빈 줄은 건너뛰되 행 번호는 센다, 같은 코드는 한 번
     const text = 'PK7-42Q9\r\n  "ab1-cd2e" \n\nnot-a-code\nNNP-E999\npk7-42q9\nPKO-42Q9\nNNP-E999\n';
@@ -118,13 +122,16 @@ describe('판매 자격 명단 올리기(메모리)', () => {
       invalidLines: [4, 7],
       unknownLineCount: 2,
       unknownLines: [5, 8],
-      fileSha256: createHash('sha256').update(text).digest('hex'),
+      fileSha256: fileSha(text),
     });
     expect(Object.keys(JSON.parse(r.payload)).sort()).toEqual(['applied', 'fileSha256', 'invalidLineCount', 'invalidLines', 'listKey', 'unknownLineCount', 'unknownLines', 'version']);
+    // 저장한 값을 맞혀 보는 창구가 되지 않게 응답에는 HMAC을 싣지 않는다(ADR-0471 결정 2)
+    expect(r.payload).not.toContain(fileHmac(text));
     // 변환은 고유 코드만 보낸다(PK7-42Q9·AB1-CD2E·NNP-E999)
     expect(directory.calls).toEqual([3]);
     // 사본에는 계정 ID·판·수명(파기 시각 = 마지막 판매 종료 + 1일)을 넘긴다
     const stored0 = [...repo.saleLists.values()].find((l) => l.productionId === productionId)!;
+    expect(Buffer.from(stored0.fileSha256).toString('hex')).toBe(fileHmac(text));
     // 사본 판은 명단 판이 아니라 전역 순번(copy_seq)이다(리뷰 H1)
     expect(copy.puts.at(-1)).toEqual({ productionId, eventIds: [], listKey: 'lumen-fanclub-2026', version: stored0.copySeq, accountIds: [directory.accounts.get('PK7-42Q9'), directory.accounts.get('AB1-CD2E')], expiresAt: new Date('2026-12-24T10:00:00Z') });
     void eventId;
@@ -138,6 +145,35 @@ describe('판매 자격 명단 올리기(메모리)', () => {
     expect([again.version, again.applied]).toEqual([2, 1]);
     const stored = [...repo.saleLists.values()].find((l) => l.productionId === productionId)!;
     expect([...stored.members]).toEqual([directory.accounts.get('ZZ9-0001')]);
+    expect(Buffer.from(stored.fileSha256).toString('hex')).toBe(fileHmac('ZZ9-0001\n'));
+    // 보안 로그는 올리기마다 fileHmac 한 칸이고, 키 없는 SHA-256은 로그 어디에도 없다
+    const audit = logs.lines().filter((x) => x.event === 'sale_eligibility.uploaded' && x.productionId === productionId);
+    expect(audit.map((x) => [x.version, x.fileHmac, 'fileSha256' in x])).toEqual([
+      [1, fileHmac(text), false],
+      [2, fileHmac('ZZ9-0001\n'), false],
+    ]);
+    for (const t of [text, 'ZZ9-0001\n']) expect(logs.text()).not.toContain(fileSha(t));
+  });
+
+  test('Q-T36 ⑥ 확인 키를 넘기지 않은 조립도 키 없는 SHA-256을 저장하거나 로그에 남기지 않는다 [ASVS v5.0.0-14.2.4]', async () => {
+    // ADR-0471 결정 4: 키가 없다고 SHA-256으로 돌아가는 길은 없다
+    const sink = logSinkUnit();
+    const bare = await createService({ name: 'core-svc', module: AppModule.register({ memory: true, catalog: repo, media: { memberCodes: directory, eligibilityCopy: copy } }), env: { PEAKET_ENV: 'ci', PEAKET_LOG_LEVEL: 'info' }, clock, logDestination: sink.stream, adminAuthz: identity });
+    try {
+      const { productionId } = seed();
+      const text = 'PK7-42Q9\n';
+      const { payload, contentType } = await multipart({ key: 'lumen-fanclub-2026', name: 'LUMEN 팬클럽 2026' }, [{ name: 'list.csv', type: 'text/csv', bytes: new TextEncoder().encode(text) }]);
+      const r = await bare.http.inject({ method: 'POST', url: url(productionId), headers: { ...admin(), 'content-type': contentType, 'x-requested-with': 'peaket-partner' }, payload });
+      expect([r.statusCode, JSON.parse(r.payload).fileSha256]).toEqual([200, fileSha(text)]);
+      const stored = Buffer.from([...repo.saleLists.values()].find((l) => l.productionId === productionId)!.fileSha256);
+      expect(stored).toHaveLength(32);
+      expect(stored.toString('hex')).not.toBe(fileSha(text));
+      const audit = sink.lines().filter((x) => x.event === 'sale_eligibility.uploaded');
+      expect(audit.map((x) => x.fileHmac)).toEqual([stored.toString('hex')]);
+      expect(sink.text()).not.toContain(fileSha(text));
+    } finally {
+      await bare.close();
+    }
   });
 
   test('행 번호는 형식 오류·없는 코드 각각 1,000개까지 싣고 수는 전부 센다', async () => {

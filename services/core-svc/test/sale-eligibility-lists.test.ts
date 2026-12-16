@@ -5,7 +5,7 @@ import { type Clock, Deadline, ProblemError, type RequestContext, runInRequestCo
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { SaleEligibilityLists } from '../src/modules/catalog/application/sale-eligibility-lists.js';
-import type { MemberCodeDirectory, SaleEligibilityCopy } from '../src/modules/catalog/domain/eligibility-ports.js';
+import type { MemberCodeDirectory, SaleEligibilityCopy, SaleEligibilityFileMac } from '../src/modules/catalog/domain/eligibility-ports.js';
 import type { SaleState, SaleStore, SaleTx, StoredList } from '../src/modules/catalog/domain/sale-ports.js';
 
 const PROD = randomUUID();
@@ -42,7 +42,9 @@ function fakeStore(outside: SaleState, inside: SaleState, onTx?: () => void): Sa
 const clock: Clock = { now: () => Date.parse('2026-11-05T00:00:00Z'), monotonicMs: () => 0 };
 const noCopy: SaleEligibilityCopy = { connected: true, put: async () => undefined, drop: async () => undefined };
 const noCodes: MemberCodeDirectory = { resolve: async () => new Map() };
-const make = (store: SaleStore) => new SaleEligibilityLists(store, noCodes, noCopy, { ref: (v) => v }, clock);
+/** 명단 파일 확인 값(ADR-0471). 여기서는 값을 보지 않는다. 값은 sale-eligibility.http·int 시험이 진짜 구현으로 본다 */
+const fileMac: SaleEligibilityFileMac = { mac: () => Buffer.alloc(32, 0x11) };
+const make = (store: SaleStore) => new SaleEligibilityLists(store, noCodes, noCopy, { ref: (v) => v }, fileMac, clock);
 
 describe('지우기의 잠금 안 판정 차례(리뷰 C6)', () => {
   test('잠금 밖에서 본 명단이 잠금 안에서 없어졌으면 공연당 10개 제한보다 먼저 없는 명단 404다', async () => {
@@ -67,7 +69,7 @@ describe('올리기의 남은 시간(리뷰 C6)', () => {
     const store = fakeStore(state([]), state([]), () => {
       mono += 91_000;
     });
-    const lists = new SaleEligibilityLists(store, noCodes, copy, { ref: (v) => v }, timed);
+    const lists = new SaleEligibilityLists(store, noCodes, copy, { ref: (v) => v }, fileMac, timed);
     const form = { fields: [{ name: 'key', value: 'list-a' }, { name: 'name', value: '명단' }], files: [{ field: 'file', name: 'l.csv', type: 'text/csv', size: 9, bytes: async () => new TextEncoder().encode('PK7-42Q9\n') }] };
     const ctx = { traceId: '0'.repeat(32), deadline: Deadline.after(95_000, timed), route: 'x', method: 'POST', log: { set() {}, identify() {}, dependency() {}, keep() {} } } as unknown as RequestContext;
     const out = await runInRequestContext(ctx, () => lists.upload({ productionId: PROD, who, role: 'partner_admin', form }));

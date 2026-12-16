@@ -4,7 +4,7 @@
 // 시계는 시험이 옮긴다. 단언 값은 정본의 글(잠금 = 그 키를 쓰는 규칙의 판매 시작 − 24시간, 파기 = 판매 기간 끝 + 1일, 경계 포함)로 적는다.
 import 'reflect-metadata';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import { event, place, production, promoter, saleEligibilityList, saleEligibilityMember } from '../src/modules/catalog/adapters/db/schema.js';
-import { DrizzleSaleMaintenanceStore, GrpcMemberCodeDirectory, MemorySaleEligibilityCopy, SaleEligibilityMetrics, saleEligibilityMaintenanceTasks, UnwiredSaleEligibilityCopy } from '../src/modules/catalog/index.js';
+import { DrizzleSaleMaintenanceStore, GrpcMemberCodeDirectory, loadSaleEligibilityFileMac, MemorySaleEligibilityCopy, SaleEligibilityMetrics, saleEligibilityMaintenanceTasks, UnwiredSaleEligibilityCopy } from '../src/modules/catalog/index.js';
 import { FakeIdentity, testMedia } from '../test/support.js';
 import { buildDist, freePort, logSink, multipart, SERVICE_DIR, until, waitReady } from './media-support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -48,6 +48,10 @@ const copy = new MemorySaleEligibilityCopy();
 const metrics = new SaleEligibilityMetrics();
 /** 감사 줄의 로그 가명(시험 키) */
 const pseudonym = new LogPseudonymizer(Buffer.alloc(32, 9));
+/** 명단 파일 확인 값의 시험 키 둘: 시험이 조립한 앱과 시작 파일로 띄운 앱. 기대값은 제품 코드가 아니라 여기서 따로 계산한다(ADR-0471 결정 1) */
+const FILE_KEY = Buffer.alloc(32, 0x5a);
+const MAIN_FILE_KEY = Buffer.alloc(32, 0xc3);
+const fileHmac = (key: Buffer, text: string) => createHmac('sha256', key).update('PEAKET-sale-eligibility-file-v1\0').update(text).digest('hex');
 let now = Date.parse('2026-11-05T00:00:00Z');
 const clock: Clock = { now: () => now, monotonicMs: () => performance.now() };
 const A = randomUUID();
@@ -97,7 +101,7 @@ beforeAll(async () => {
   await admin.db.insert(place).values({ id: PLACE, name: '피켓홀', address: '서울 어딘가 1', region: '서울', createdBy: randomUUID() });
   svc = await createService({
     name: 'core-svc',
-    module: AppModule.register({ database: appDb, notifyDatabase: appDb, partnerDatabase: partnerDb, media: testMedia({ memberCodes: directory, eligibilityCopy: copy, pseudonym, eligibilityMetrics: metrics }) }),
+    module: AppModule.register({ database: appDb, notifyDatabase: appDb, partnerDatabase: partnerDb, media: testMedia({ memberCodes: directory, eligibilityCopy: copy, pseudonym, eligibilityMetrics: metrics, eligibilityFileMac: loadSaleEligibilityFileMac({ PEAKET_ENV: 'ci', PEAKET_SALE_ELIGIBILITY_FILE_KEY: FILE_KEY.toString('base64') }) }) }),
     env: { PEAKET_ENV: 'ci', PEAKET_LOG_LEVEL: 'info' },
     clock,
     logDestination: logs.stream,
@@ -301,7 +305,7 @@ describe('판매 자격 명단 잠금(Q-T36 ⑤)', () => {
 });
 
 describe('판매 자격 명단 올리기 결과와 기록(Q-T36 ⑥)', () => {
-  test('Q-T36 ⑥ 결과는 반영 수·오류 줄 번호·SHA-256뿐이고 파일·회원 코드가 DB와 로그에 없으며 감사 줄 칸이 정해진 것뿐이다 [ASVS v5.0.0-14.1.1] [ASVS v5.0.0-14.1.2] [ASVS v5.0.0-14.2.4] [ASVS v5.0.0-16.2.5]', async () => {
+  test('Q-T36 ⑥ 결과는 반영 수·오류 줄 번호·SHA-256뿐이고 파일·회원 코드·키 없는 파일 SHA-256이 DB와 로그에 없으며 명단 행과 감사 줄에는 파일의 HMAC만 남고 감사 줄 칸이 정해진 것뿐이다 [ASVS v5.0.0-14.1.1] [ASVS v5.0.0-14.1.2] [ASVS v5.0.0-14.2.4] [ASVS v5.0.0-16.2.5]', async () => {
     const m = await makeProduction({ rounds: 2, rules: [presale()] });
     const [c1, c2] = known(2, 400);
     const missing = code(450);
@@ -310,21 +314,24 @@ describe('판매 자격 명단 올리기 결과와 기록(Q-T36 ⑥)', () => {
     const r = await upload(m.id, text, { headers: who });
     expect(r.statusCode).toBe(200);
     const sha = createHash('sha256').update(text).digest('hex');
+    const hmac = fileHmac(FILE_KEY, text);
     expect(JSON.parse(r.payload)).toEqual({ listKey: KEY, version: 1, applied: 2, invalidLineCount: 1, invalidLines: [3], unknownLineCount: 1, unknownLines: [5], fileSha256: sha });
+    expect(r.payload).not.toContain(hmac);
     const [l] = await lists(m.id);
-    expect([Buffer.from(l!.fileSha256).toString('hex'), l!.memberCount, l!.uploadedBy, await members(l!.id)]).toEqual([sha, 2, who['x-user-id'], [accounts.get(c1), accounts.get(c2)].sort()]);
-    // DB 전체 글 검색: 회원 코드와 파일 글은 어느 표에도 없다
+    expect([Buffer.from(l!.fileSha256).toString('hex'), l!.memberCount, l!.uploadedBy, await members(l!.id)]).toEqual([hmac, 2, who['x-user-id'], [accounts.get(c1), accounts.get(c2)].sort()]);
+    // DB 전체 글 검색: 회원 코드와 파일 글, 키 없는 파일 SHA-256은 어느 표에도 없다(bytea는 16진 글로 나온다)
     const tables = (await admin.db.execute(sql`select tablename from pg_tables where schemaname = 'public'`)).rows as { tablename: string }[];
     let dump = '';
     for (const t of tables) dump += JSON.stringify((await admin.db.execute(sql.raw(`select row_to_json(whole_row)::text as j from "${t.tablename}" whole_row`))).rows);
-    for (const needle of [c1, c2, missing, c2.toLowerCase(), 'bad line']) expect(dump).not.toContain(needle);
-    // 로그에는 회원 코드·구성원 계정 ID가 없다
-    for (const needle of [c1, c2, missing, accounts.get(c1)!, accounts.get(c2)!]) expect(logs.text()).not.toContain(needle);
-    // 감사 줄: 올린 계정(로그 가명 accountRef, ADR-0053 결정 1)·공연·명단 키·시각·건수·파일 SHA-256(과 판)만
+    expect(dump).toContain(hmac);
+    for (const needle of [c1, c2, missing, c2.toLowerCase(), 'bad line', sha]) expect(dump).not.toContain(needle);
+    // 로그에는 회원 코드·구성원 계정 ID·키 없는 파일 SHA-256이 없다
+    for (const needle of [c1, c2, missing, accounts.get(c1)!, accounts.get(c2)!, sha]) expect(logs.text()).not.toContain(needle);
+    // 감사 줄: 올린 계정(로그 가명 accountRef, ADR-0053 결정 1)·공연·명단 키·시각·건수·파일 HMAC(과 판)만
     const audit = logs.lines().filter((x) => x.event === 'sale_eligibility.uploaded' && x.productionId === m.id);
     expect(audit).toHaveLength(1);
-    const own = Object.fromEntries(Object.entries(audit[0]!).filter(([k]) => ['kind', 'event', 'accountRef', 'productionId', 'listKey', 'at', 'version', 'applied', 'invalidLineCount', 'unknownLineCount', 'fileSha256'].includes(k)));
-    expect(own).toEqual({ kind: 'security', event: 'sale_eligibility.uploaded', accountRef: pseudonym.ref(who['x-user-id']!), productionId: m.id, listKey: KEY, at: new Date(now).toISOString(), version: 1, applied: 2, invalidLineCount: 1, unknownLineCount: 1, fileSha256: sha });
+    const own = Object.fromEntries(Object.entries(audit[0]!).filter(([k]) => ['kind', 'event', 'accountRef', 'productionId', 'listKey', 'at', 'version', 'applied', 'invalidLineCount', 'unknownLineCount', 'fileHmac'].includes(k)));
+    expect(own).toEqual({ kind: 'security', event: 'sale_eligibility.uploaded', accountRef: pseudonym.ref(who['x-user-id']!), productionId: m.id, listKey: KEY, at: new Date(now).toISOString(), version: 1, applied: 2, invalidLineCount: 1, unknownLineCount: 1, fileHmac: hmac });
     // 감사 줄에는 정한 칸 말고 플랫폼 공통 칸(시각·수준·서비스·추적 등)만 더 있다
     const extra = Object.keys(audit[0]!).filter((k) => !(k in own));
     for (const k of extra) expect(['level', 'time', 'service', 'env', 'version', 'msg', 'traceId', 'spanId', 'requestId', 'route', 'method', 'hostname', 'pid', 'pod', 'az', 'ts', 'severity', 'logger']).toContain(k);
@@ -657,7 +664,7 @@ describe('리뷰 재현: 경합(C5, data.md §5 경합 줄)', () => {
 // ---------- 시작 파일 조립 ----------
 
 describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
-  test('운영 시작 파일로 띄운 앱이 명단 경로에 답하고 회원 코드 변환은 PEAKET_IDENTITY_GRPC_URL의 MemberCodeService를 부르며 사본은 늘 실패하는 어댑터이고, 빌드한 정비 일 조립이 일 둘을 낸다', async () => {
+  test('운영 시작 파일로 띄운 앱이 명단 경로에 답하고 회원 코드 변환은 PEAKET_IDENTITY_GRPC_URL의 MemberCodeService를 부르며 사본은 늘 실패하는 어댑터이고, 명단 파일의 확인 값은 PEAKET_SALE_ELIGIBILITY_FILE_KEY로 만들고, 빌드한 정비 일 조립이 일 둘을 낸다', async () => {
     buildDist();
     // 서비스가 쓰는 @peaket/validation/sale-policy는 빌드한 dist(default 조건)다
     execFileSync(process.execPath, [join(SERVICE_DIR, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json'], { cwd: join(SERVICE_DIR, '../../packages/validation'), stdio: ['ignore', 'pipe', 'pipe'] });
@@ -685,6 +692,7 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
       PEAKET_IMAGE_BASE_URL: 'http://127.0.0.1:1',
       PEAKET_IMAGE_STORE_DIR: dir,
       PEAKET_PUBLIC_FILE_DIR: join(dir, 'public-files'),
+      PEAKET_SALE_ELIGIBILITY_FILE_KEY: MAIN_FILE_KEY.toString('base64url'),
     };
     const child: ChildProcess = spawn(process.execPath, ['dist/main.js'], { cwd: SERVICE_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let text = '';
@@ -708,6 +716,8 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
       });
       expect([r.status, r.headers.get('cache-control'), ((await r.json()) as { applied: number }).applied]).toEqual([200, 'no-store', 1]);
       expect(calls).toEqual([1]);
+      // 시작 파일이 환경 변수의 키를 올리기까지 잇는다(ADR-0471 결정 3). 잇지 않으면 무작위 키나 고정 시험 키의 값이 남는다
+      expect(Buffer.from((await lists(m.id))[0]!.fileSha256).toString('hex')).toBe(fileHmac(MAIN_FILE_KEY, `${c1}\n`));
       // 사본을 쓰는 쪽이 정해지지 않아 넘기지 못했고(올리기는 200), 경고 지표가 올랐다
       expect((await lists(m.id))[0]!.copiedSeq).toBeNull();
       const metrics = await (await fetch(`http://127.0.0.1:${mgmt}/metrics`)).text();

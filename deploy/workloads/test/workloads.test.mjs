@@ -39,14 +39,14 @@ function load(name) {
   assert.ok(existsSync(file), `배포 단위 값이 없다: deploy/workloads/${name}/values.yaml`);
   return parse(readFileSync(file, 'utf8'));
 }
-/** 차트를 identity 배포 단위 값으로 렌더한다(RV-01: 환경 값 계약, RV-07: secretEnvFrom/ExternalSecret만 쓰는지) */
-function renderIdentity(sets) {
+/** 차트를 배포 단위 값으로 렌더한다(RV-01: 환경 값 계약, RV-07: secretEnvFrom/ExternalSecret만 쓰는지) */
+function renderCoreNs(name, environment, sets) {
   const r = spawnSync(
     helm,
     [
-      'template', 'identity', CHART, '--namespace', 'core',
-      '-f', join(WORKLOADS, 'identity-svc', 'values.yaml'),
-      '--set', 'image.repository=peaket/identity-svc', '--set', 'image.tag=local', '--set', 'env.PEAKET_ENV=local',
+      'template', name, CHART, '--namespace', 'core',
+      '-f', join(WORKLOADS, name, 'values.yaml'),
+      '--set', `image.repository=peaket/${name}`, '--set', 'image.tag=local', '--set', `env.PEAKET_ENV=${environment}`,
       ...sets.flatMap((s) => ['--set', s]),
     ],
     { encoding: 'utf8' },
@@ -54,6 +54,7 @@ function renderIdentity(sets) {
   if (r.status !== 0) return { error: r.stderr };
   return { objects: parseAllDocuments(r.stdout).map((d) => d.toJS()).filter(Boolean) };
 }
+const renderIdentity = (sets) => renderCoreNs('identity-svc', 'local', sets);
 const findObject = (objs, kind, name) => objs.find((o) => o.kind === kind && o.metadata?.name === name);
 /** 두 Deployment가 받는 env와 서비스 Deployment만 받는 service.env를 합친 것(같은 이름이 둘에 있으면 던진다) */
 function envOf(v, label) {
@@ -566,4 +567,38 @@ test('OPS-140-S5-M2 ops-svc 배포 단위: extraPorts에 alert-webhook 8081, PEA
   assert.doesNotMatch(raw, /Bearer\s+[A-Za-z0-9._~+/=-]{8,}/, '값 파일에 Bearer 토큰 글이 있다');
   // 비밀 목록에 그 키 자리가 있다
   assert.ok(repoText('docs', 'security', 'secrets-and-keys.md').includes('ops-svc 경보 웹훅 토큰'), '비밀 목록에 ops-svc 경보 웹훅 토큰 줄이 없다');
+});
+
+// ---- OWNER-decisions-2026-12-16: 판매 자격 명단 파일 확인 키(ADR-0471 결정 3·4) ----
+// 정본: docs/security/secrets-and-keys.md '판매 자격 명단 파일 확인 키'(이름·경로), docs/devops.md §5.2(비밀은 ExternalSecret 경로로만).
+const FILE_KEY_ENV = 'PEAKET_SALE_ELIGIBILITY_FILE_KEY';
+
+test('HOT-250 core-svc 배포 단위: 명단 파일 확인 키는 ExternalSecret 경로로만 온다 [ASVS v5.0.0-13.3.1]', () => {
+  const v = load('core-svc');
+  const es = v.externalSecret;
+  assert.ok(es, 'externalSecret 값이 없다');
+  assert.equal(es.enabled, true);
+  assert.deepEqual(es.secretStoreRef, { name: 'peaket-secrets', kind: 'ClusterSecretStore' });
+  assert.equal(v.secretEnvFrom, 'core-svc-secrets');
+  assert.equal(es.target?.name, v.secretEnvFrom, 'target.name이 서비스가 받는 Secret 이름과 다르다');
+  // 칸은 secretKey·remoteRef뿐이다(값을 적는 value·valueFrom이 없다). 환경 앞부분은 차트가 붙인다
+  const row = (es.data ?? []).filter((d) => d.secretKey === FILE_KEY_ENV);
+  assert.deepEqual(row, [{ secretKey: FILE_KEY_ENV, remoteRef: { key: 'core/sale-eligibility-file-key' } }]);
+  assertNoSecrets(v, [FILE_KEY_ENV], 'core-svc');
+
+  // local·ci가 아닌 환경은 차트가 이미지 다이제스트와 진단 증거 버킷 이름을 요구한다
+  const { objects, error } = renderCoreNs('core-svc', 'staging', ['externalSecret.environment=staging', 'image.tag=', `image.digest=sha256:${'a'.repeat(64)}`, 'diagnose.bucket=peaket-staging-diagnose']);
+  assert.equal(error, undefined, error);
+  const rendered = findObject(objects, 'ExternalSecret', 'core-svc');
+  assert.ok(rendered, '렌더한 ExternalSecret core-svc가 없다');
+  assert.equal(rendered.spec.target.name, 'core-svc-secrets');
+  assert.deepEqual(
+    rendered.spec.data.filter((d) => d.secretKey === FILE_KEY_ENV),
+    [{ secretKey: FILE_KEY_ENV, remoteRef: { key: 'peaket/staging/core/sale-eligibility-file-key' } }],
+  );
+  // 서비스 파드가 그 Secret을 실제로 받는다
+  const container = findObject(objects, 'Deployment', 'core-svc')?.spec.template.spec.containers[0];
+  assert.ok(container, 'Deployment core-svc');
+  assert.deepEqual(container.envFrom, [{ secretRef: { name: 'core-svc-secrets' } }]);
+  assert.equal((container.env ?? []).some((e) => e.name === FILE_KEY_ENV), false, `${FILE_KEY_ENV}를 env에 두었다`);
 });

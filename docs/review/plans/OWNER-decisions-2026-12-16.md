@@ -149,7 +149,46 @@ python -I -X utf8 tools/doc-check/check_all.py
 
 ## 실패 확인
 
-(시험 담당이 채운다)
+2026-12-16, 시험 담당. 바탕은 `5eeedd0b6`이다. 실제 DB는 시험이 띄운 PostgreSQL 18이다. 임시 구현은 모두 되돌렸다.
+
+**구현 전 트리**
+
+| 명령 | 결과와 까닭 |
+| --- | --- |
+| `node --test tools/ci/vuln-deadline.test.mjs` | 14개 가운데 4개 실패(T1, T2의 ㉮㉯, T3). 만든 날이 `2026-12-05`·`2026-12-08`이고 만료일이 `2026-12-28`이다 |
+| `apps/web`에서 T4·T5와 기존 `sort-notice.test.mjs` | 4개 가운데 2개 실패. T4는 `sort-notice.ts`가 없고, T5는 `view.ts`에 안내 글 사본이 있다 |
+| core-svc 단위 `sale-eligibility-file-mac`·`sale-eligibility.http`·`sale-eligibility-lists` | T6~T8 실패: `loadSaleEligibilityFileMac`이 없다. T9 파일은 앱을 만들 때 같은 까닭으로 멈춰 15개가 돌지 않는다. `sale-eligibility-lists` 2개는 생성자 인자가 달라 실패한다(아래 '계획에 없던 자리') |
+| core-svc 통합 `sale-eligibility.int.test.ts` | 앱을 만들 때 같은 까닭으로 멈춰 23개가 돌지 않는다 |
+| `node --test deploy/workloads/test/workloads.test.mjs tools/local/demo-objects.test.mjs` | 55개 가운데 1개 실패(T12): `externalSecret` 값이 없다 |
+
+**T9~T11의 뜻 있는 실패**: 키를 읽는 함수만 있고 쓰는 곳은 지금 그대로인 임시 트리에서 다시 봤다. 단위는 18개 가운데 2개, 통합은 23개 가운데 2개(T10, T11)만 실패했고, 까닭은 모두 저장한 행이 HMAC이 아니라 SHA-256이라는 것이다.
+
+**구현 전에 이미 통과하는 시험 둘**
+
+- T2의 ㉰: 계획은 실패한다고 적었지만 통과한다. 옛 예외도 2026-12-16에는 살아 있고 2027-01-16에는 끝나 있어서다. 예외 한 줄을 지우면 그 권고가 막혀 실패한다.
+- T13: T12만 구현하고 데모 오버레이를 고치지 않은 트리에서 '데모 core-svc가 ExternalSecret을 만든다'로 실패한다.
+
+**맞는 임시 구현**(설계 그대로)에서는 모두 통과했다: 예외 시험 14개, 웹 9개, 배포 73개(`kyverno-policies` 포함), core-svc 단위 전체 1,697개, 통합 52개(`rls` 포함), core-svc 타입 검사.
+
+**틀린 구현**
+
+| 자리 | 틀린 구현 → 잡은 시험 |
+| --- | --- |
+| 예외 파일 | 31일, 한 줄만 하루 짧음, 한 줄만 옛 날짜, 사유가 다름, 한 줄 빠짐, 다른 패키지나 다른 권고를 더함 → T1~T3 |
+| 안내 글 | 공연 상세가 사본을 가짐, 하이브리드·선착순 글자가 다름 → T4. `view.ts`에 사본이 남음, 걸음을 안 그림, 때나 설명이 빠짐, 주석에만 있음, 상자 밖에 그림, 공연 상세 파일에서 가져옴, 방식을 고정함, 옛 문구가 남음 → T5 |
+| 확인 값 | SHA-256, 용도 글이나 0x00이 빠짐, 16바이트로 자름, 큰 버퍼 전체를 셈, 키 글자를 해석하지 않음, `local`이 준 키를 무시함 → T6. 모르는 환경이나 `demo`가 키 없이 뜸, 빈 값을 없는 값으로 안 봄, 무작위 시험 키 → T7. 길이나 글자를 안 봄, 틀린 키를 해시해 씀, 오류에 받은 값을 실음, 키가 드러나는 칸 → T8 |
+| 쓰는 곳 | 행이나 로그에 SHA-256, 로그에 둘 다, 로그 칸 이름이 옛것 → T9와 T10. 응답을 HMAC으로 바꿈 → T9. 모듈이 넘긴 키를 안 씀 → T9~T11. `main.ts`가 키를 안 넘기거나 고정 시험 키를 씀 → T11만 |
+| 배포 | `env`에 키를 적음, 경로에 환경까지 적음, Secret 이름이 다름, 꺼 둠, 값을 함께 적음, `secretEnvFrom`이 없음 → T12. 데모가 `local`이 아님 → T13 |
+
+유스케이스의 결과에 `fileHmac` 칸을 더한 구현은 잡지 못했다. 계약 응답 스키마가 모르는 칸을 떼어 응답에는 나가지 않으므로 바깥에서 본 동작은 같다.
+
+**계획에 없던 자리**
+
+- `test/sale-eligibility-lists.test.ts`가 `SaleEligibilityLists`를 생성자로 바로 만든다. 구현 담당은 시험을 고칠 수 없으므로 자리를 여기서 정했다. **확인 값 포트는 다섯째 인자다: `(store, directory, copy, pseudonym, fileMac, clock, logger?, metrics?)`.** 타입은 `domain/eligibility-ports.ts`의 `SaleEligibilityFileMac`이다.
+- T9 파일에 시험 하나를 더했다: `eligibilityFileMac`을 넘기지 않은 조립도 SHA-256을 저장하거나 로그에 남기지 않는다(설계의 '쓰는 곳'과 '조립' 줄). 모듈 기본값이 SHA-256인 구현은 이 시험만 잡는다.
+- T7은 계획보다 한 가지를 더 본다. `local`·`ci`의 값이 설계에 적힌 고정 시험 키로 만든 값과 같은지까지 본다.
+- T12의 `staging` 렌더에는 이미지 다이제스트와 `diagnose.bucket`도 준다. 차트가 `local`·`ci` 밖에서 둘을 요구한다.
+- 구현 전에는 core-svc 타입 검사가 위 이름들 때문에 실패한다.
 
 ## 리뷰
 
@@ -164,3 +203,4 @@ python -I -X utf8 tools/doc-check/check_all.py
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | owner-1216-plan | claude-opus-5-5 | 2026-12-16T09:57+09:00 | 2026-12-16T10:13+09:00 |
+| test | owner-1216-test | claude-opus-5-5 | 2026-12-16T10:13+09:00 | 2026-12-16T11:09+09:00 |

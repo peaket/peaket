@@ -873,3 +873,12 @@ test('LCH150 ④ 데모 모의 스캐너 ConfigMap·Deployment는 DB·Kafka·Red
   assert.equal(demoObjects.DEMO_IMAGES['image-worker'], 'peaket/core-svc:demo', 'image-worker 이미지는 core-svc와 같다');
   assert.equal(demoObjects.DEMO_IMAGES['image-worker'], demoObjects.DEMO_IMAGES['core-svc'], 'core-svc 이미지 재사용');
 });
+
+// 배포 단위 기본 값은 ExternalSecret을 켜지만(판매 자격 명단 파일 확인 키, ADR-0471 결정 3) 로컬에는 비밀 보관소가 없다.
+// 켠 채 두면 차트가 환경 이름을 요구하며 렌더를 멈춘다. PEAKET_ENV가 local이라 키가 없어도 고정 시험 키로 뜬다(결정 4).
+test('HOT-250 로컬 데모 core-svc는 ExternalSecret 없이 demo-core만 받는다', () => {
+  const values = demoChartValues('core-svc');
+  assert.equal(values.externalSecret?.enabled, false, '데모 core-svc가 ExternalSecret을 만든다');
+  assert.equal(values.secretEnvFrom, 'demo-core');
+  assert.equal(values.env?.PEAKET_ENV, 'local');
+});

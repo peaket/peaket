@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { tempDir } from './git-fixture.mjs';
-import { POLICY, evaluate, fixVersionOf, judgeLicenses, licenseAllowed, parseAudit, parseExceptions, parseLicenses } from './vuln-deadline.mjs';
+import { POLICY, addDays, evaluate, fixVersionOf, judgeLicenses, licenseAllowed, parseAudit, parseExceptions, parseLicenses } from './vuln-deadline.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'vuln-deadline.mjs');
@@ -329,10 +329,10 @@ const TAR_GHSA = [
   'GHSA-xm6h-2993-3ch9',
 ];
 
-test('W4CI5 ⑤ vuln-exceptions의 tar 19건이 vuln-deadline 규칙(30일 이내·이슈·사유)에 맞고 dependencies 판정에서 막음이 사라진다', () => {
+test('W4CI5 ⑤ vuln-exceptions의 tar 19건이 vuln-deadline 규칙(30일 이내·이슈·사유)에 맞고 dependencies 판정에서 막음이 사라지며, 2027-01-16부터는 다시 막는다', () => {
   assert.equal(new Set(TAR_GHSA).size, 19);
-  // FIX-tar81(2026-12-08): 예외 파일에 createdOn 2026-12-08 줄이 들어오므로 기준 날짜를 그 뒤로 옮긴다(파서는 오늘보다 뒤에 만든 줄을 막는다)
-  const now = kst('2026-12-08T18:00:00');
+  // OWNER-decisions-2026-12-16: 예외를 2026-12-16에 다시 만들었으므로 기준 날짜도 그날이다(파서는 오늘보다 뒤에 만든 줄을 막는다)
+  const now = kst('2026-12-16T12:00:00');
   // 저장소의 진짜 예외 파일을 진짜 파서로 읽는다(30일 한도·이슈 번호·사유 길이는 파서가 센다)
   const exceptions = parseExceptions(readFileSync(join(REPO, 'tools', 'ci', 'vuln-exceptions.json'), 'utf8'), { now });
   // 일대일·만든 날 검사는 이 묶음의 열아홉 건에만 쓴다. tar@7.5.24 예외 전체의 일대일은 TAR81 ① ㉯가 본다
@@ -340,8 +340,8 @@ test('W4CI5 ⑤ vuln-exceptions의 tar 19건이 vuln-deadline 규칙(30일 이�
   assert.deepEqual(tar.map((e) => e.advisory).sort(), [...TAR_GHSA].sort(), 'tar@7.5.24 예외에 열아홉 GHSA가 하나씩 있어야 한다');
   for (const e of tar) {
     assert.equal(e.issue, 81, e.advisory);
-    assert.equal(e.createdOn, '2026-12-05', e.advisory);
-    assert.equal(e.expiresOn, '2026-12-28', e.advisory);
+    assert.equal(e.createdOn, '2026-12-16', e.advisory);
+    assert.equal(e.expiresOn, '2027-01-15', e.advisory);
     assert.ok(e.reason.includes('librdkafka'), `${e.advisory}: 사유에 설치 때만 쓰는 경로(librdkafka 묶음 풀기)가 있어야 한다`);
   }
 
@@ -353,23 +353,24 @@ test('W4CI5 ⑤ vuln-exceptions의 tar 19건이 vuln-deadline 규칙(30일 이�
   assert.equal(verdict.blocking.length, 0, `막힌 건: ${verdict.blocking.map((b) => b.advisory).join(', ')}`);
   assert.equal(verdict.ok, true);
   assert.equal(verdict.excepted.length, 19);
-  // 만료일 다음 날(12-29)부터는 다시 막는다
-  const after = evaluate({ findings: parseAudit(auditText(advisories)), exceptions, now: kst('2026-12-29T00:00:00'), fixDates: {} });
+  // 만료일 다음 날(2027-01-16)부터는 다시 막는다
+  const after = evaluate({ findings: parseAudit(auditText(advisories)), exceptions, now: kst('2027-01-16T00:00:00'), fixDates: {} });
   assert.equal(after.ok, false);
 });
 
 // FIX-tar81-2026-12-08(소유자 결정 2026-12-08, ADR-0259 결정 10, docs/devops.md §4.4 '조치 기한 판정'):
-// 2026-12-07(UTC)에 새로 나온 tar 높음 두 건도 #81과 같은 사유·만료일(2026-12-28)로 예외에 둔다.
+// 2026-12-07(UTC)에 새로 나온 tar 높음 두 건도 #81과 같은 사유·만료일로 예외에 둔다.
+// 2026-12-16에 소유자가 스물한 건을 모두 2027-01-15까지 다시 두기로 했다(OWNER-decisions-2026-12-16). 만든 날은 다시 승인한 날이다.
 // 저장소의 진짜 예외 파일을 진짜 파서·판정으로 읽는다(W4CI5 ⑤와 같은 방식).
 const TAR81_NEW = ['GHSA-5qxq-cgm8-6j7r', 'GHSA-343g-5v7x-x325'];
 const TAR81_ALL = [...TAR_GHSA, ...TAR81_NEW];
-const TAR81_NOW = kst('2026-12-08T18:00:00');
+const TAR81_NOW = kst('2026-12-16T12:00:00');
 const repoExceptions = (now) => parseExceptions(readFileSync(join(REPO, 'tools', 'ci', 'vuln-exceptions.json'), 'utf8'), { now });
 // 감사 결과의 tar 높음 한 건(pnpm audit --json 모양, 감사 경로는 계획 3절의 실제 경로)
 const tarHigh = (id, i) =>
   advisory({ id: 2300001 + i, github_advisory_id: id, module_name: 'tar', severity: 'high', patched_versions: '>=8.0.0', vulnerable_versions: '<8.0.0', findings: [{ version: '7.5.24', paths: ['packages__platform>@confluentinc/kafka-javascript>tar'] }] });
 
-test('TAR81 ① ㉮ 예외 파일에 tar 7.5.24 새 높음 두 건이 하나씩 있고 #81 기존 줄과 같은 사유·이슈로 2026-12-08에 만들어져 2026-12-28 안에 끝난다', () => {
+test('TAR81 ① ㉮ 예외 파일에 tar 7.5.24 새 높음 두 건이 하나씩 있고 #81 기존 줄과 같은 사유·이슈로 2026-12-16에 다시 만들어져 2027-01-15에 끝난다', () => {
   const tar = repoExceptions(TAR81_NOW).filter((e) => e.package === 'tar@7.5.24');
   const base = tar.find((e) => e.advisory === 'GHSA-9239-v992-p74f');
   assert.ok(base, '견줄 기존 #81 줄(GHSA-9239-v992-p74f)이 있어야 한다');
@@ -378,22 +379,24 @@ test('TAR81 ① ㉮ 예외 파일에 tar 7.5.24 새 높음 두 건이 하나씩 
     assert.equal(rows.length, 1, `${id}: tar@7.5.24 예외가 정확히 하나여야 한다(지금 ${rows.length}개)`);
     const [e] = rows;
     assert.equal(e.issue, 81, id);
-    assert.equal(e.createdOn, '2026-12-08', id);
-    assert.ok(e.expiresOn <= '2026-12-28', `${id}: 만료일 ${e.expiresOn}은 2026-12-28을 넘지 않는다`);
+    assert.equal(e.createdOn, '2026-12-16', id);
+    assert.equal(e.expiresOn, '2027-01-15', id);
     assert.equal(e.reason, base.reason, `${id}: 사유가 기존 #81 줄과 글자 그대로 같아야 한다`);
   }
 });
 
-test('TAR81 ① ㉯ tar@7.5.24 예외 전체가 #81의 스물한 GHSA(기존 열아홉 + 새 둘)와 일대일이고 만료일이 2026-12-28 하나다', () => {
+test('TAR81 ① ㉯ tar@7.5.24 예외 전체가 #81의 스물한 GHSA(기존 열아홉 + 새 둘)와 일대일이고 만든 날·만료일·사유가 하나씩이다', () => {
   assert.equal(new Set(TAR81_ALL).size, 21);
   const tar = repoExceptions(TAR81_NOW).filter((e) => e.package === 'tar@7.5.24');
   assert.equal(tar.length, 21, `tar@7.5.24 예외가 스물한 개여야 한다(지금 ${tar.length}개)`);
   assert.deepEqual(tar.map((e) => e.advisory).sort(), [...TAR81_ALL].sort());
   assert.deepEqual([...new Set(tar.map((e) => e.issue))], [81]);
-  assert.deepEqual([...new Set(tar.map((e) => e.expiresOn))], ['2026-12-28']);
+  assert.deepEqual([...new Set(tar.map((e) => e.createdOn))], ['2026-12-16']);
+  assert.deepEqual([...new Set(tar.map((e) => e.expiresOn))], ['2027-01-15']);
+  assert.equal(new Set(tar.map((e) => e.reason)).size, 1, '사유가 줄마다 다르다');
 });
 
-test('TAR81 ① ㉰ 스물한 건은 예외로 넘기고 예외 없는 새 tar 높음 권고는 여전히 막으며, 2026-12-29부터는 모두 다시 막는다', () => {
+test('TAR81 ① ㉰ 스물한 건은 예외로 넘기고 예외 없는 새 tar 높음 권고는 여전히 막으며, 2027-01-16부터는 모두 다시 막는다', () => {
   // 실제 권고와 겹치지 않는 가짜 ID(판정 도구의 GHSA 꼴에는 맞는다)
   const FAKE = 'GHSA-0000-0000-0000';
   assert.ok(!TAR81_ALL.includes(FAKE));
@@ -410,9 +413,26 @@ test('TAR81 ① ㉰ 스물한 건은 예외로 넘기고 예외 없는 새 tar �
   assert.deepEqual(verdict.excepted.map((r) => r.advisory).sort(), [...TAR81_ALL].sort());
   assert.deepEqual(verdict.unusedExceptions.map((e) => `${e.package} ${e.advisory}`), []);
 
-  // 만료일 다음 날(KST 2026-12-29)에는 스물두 건 모두 막는다
-  const after = evaluate({ findings: parseAudit(text), exceptions, now: kst('2026-12-29T00:00:00'), fixDates: {} });
+  // 만료일 다음 날(KST 2027-01-16)에는 스물두 건 모두 막는다
+  const after = evaluate({ findings: parseAudit(text), exceptions, now: kst('2027-01-16T00:00:00'), fixDates: {} });
   assert.equal(after.ok, false);
   assert.equal(after.excepted.length, 0);
   assert.deepEqual(after.blocking.map((b) => b.advisory).sort(), [...ids].sort());
+});
+
+// 소유자 결정 2026-12-16: 만든 날을 승인한 날로 다시 적고 30일 한도를 꽉 채운다. 한도와 판정 도구는 바꾸지 않는다.
+test('BAS-010 TAR81 ② 다시 둔 예외는 승인한 날부터 꼭 30일이고 마지막 날 끝까지만 넘긴다', () => {
+  const exceptions = repoExceptions(TAR81_NOW);
+  // 이번 승인은 tar 하나뿐이다. 다른 패키지 예외가 슬며시 늘면 여기서 드러난다
+  assert.equal(exceptions.length, 21, `예외 파일 전체 줄 수(지금 ${exceptions.length}줄)`);
+  assert.deepEqual([...new Set(exceptions.map((e) => e.package))], ['tar@7.5.24']);
+  assert.equal(addDays('2026-12-16', 30), '2027-01-15');
+  assert.deepEqual([...new Set(exceptions.map((e) => `${e.createdOn}~${e.expiresOn}`))], ['2026-12-16~2027-01-15']);
+  for (const e of exceptions) assert.ok(e.reason.includes('2026-12-16에 다시 확인'), `${e.advisory}: 사유에 다시 확인한 날이 없다`);
+
+  const findings = parseAudit(auditText(TAR81_ALL.map(tarHigh)));
+  const lastSecond = evaluate({ findings, exceptions, now: kst('2027-01-15T23:59:59'), fixDates: {} });
+  assert.deepEqual([lastSecond.blocking.length, lastSecond.excepted.length, lastSecond.ok], [0, 21, true]);
+  const nextDay = evaluate({ findings, exceptions, now: kst('2027-01-16T00:00:00'), fixDates: {} });
+  assert.deepEqual([nextDay.blocking.length, nextDay.excepted.length, nextDay.ok], [21, 0, false]);
 });
