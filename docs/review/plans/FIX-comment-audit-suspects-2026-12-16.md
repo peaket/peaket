@@ -160,7 +160,41 @@ corepack pnpm --filter @peaket/ops-svc test:integration test-int/command-executi
 
 ## 실패 확인
 
-(시험 담당이 적는다)
+시험 담당 `suspects-1216-test`, 2026-12-16, 작업 폴더. 아래의 '임시 구현'은 확인한 뒤 모두 되돌렸고 커밋에는 시험과 이 문서만 있다. 여기서 '잘못 만든 구현'은 있을 법한 실수를 일부러 넣은 것이다.
+
+### 구현 전 트리
+
+| 파일 | 명령(그 작업 공간 폴더에서) | 결과 | 실패한 까닭 |
+| --- | --- | --- | --- |
+| `services/ops-svc/test/fraud-evidence-http.test.ts` | `node node_modules/vitest/vitest.mjs run test/fraud-evidence-http.test.ts` | 39개 중 3개 실패(FX-T14 ⑬ 세부 1·3·4) | 판이 `MISMATCH`인데 `AUTHORITY` 201, `PROMOTER` 200, `COMPLAINT` 200 |
+| `services/core-svc/test/ops-event.http.test.ts` | `… run test/ops-event.http.test.ts test/scale-change-reauth.test.ts test/change-event-scale.test.ts` | 12개 중 2개 실패(C-T43 ⑬ 세부 1·2) | 토큰이 없어도, 확인기가 장애여도 200 |
+| `services/core-svc/test/change-event-scale.test.ts` | 같음 | 2개 중 1개 실패(C-T43 ⑬ 세부 4) | 거절하는 확인기를 넘겨도 올라감 |
+| `services/core-svc/test/scale-change-reauth.test.ts`(새 파일) | 같음 | 파일째 실패(시험 5개) | 확인기 파일이 아직 없음 |
+| `apps/web/src/_pages/shop-checkout/ui/shop-result-polling.test.mjs`(새 파일) | `node --test src/_pages/shop-checkout/ui/shop-result-polling.test.mjs` | 19개 중 9개 실패 | 숨었다 다시 보이면 조회가 이어지지 않음(⑥ 세부 1·3). 열자마자 끝났거나 10분이 지난 결제를 다시 물음(⑦ 일곱) |
+| `services/core-svc/test-int/ops-event.int.test.ts`(Docker) | `corepack pnpm run test:integration test-int/ops-event.int.test.ts` | 6개 중 1개 실패 | 실제 DB에서도 토큰 없는 간격 예외가 200 |
+
+통과한 새 시험은 지금 동작을 지키는 것이다(FX-T14 ⑬ 세부 2, C-T43 ⑬ 세부 3, 결과 ⑥ 세부 2·⑧ 등).
+
+### 임시 구현
+
+- **맞는 구현**: §4대로 넣으니 ops-svc 39개, core-svc 19개, 웹 19개, core-svc 통합 6개가 모두 통과했다. core-svc는 시험까지 타입 검사도 통과했다.
+- **잘못 만든 구현**: 모두 한 개 넘게 실패했다.
+
+| 대상 | 넣은 실수 → 걸린 시험 |
+| --- | --- |
+| 1 내보내기(⑬ 세부) | 마지막 판만 봄 → 3. 묶음의 판만 봄 → 3·4. `AUTHORITY`만 막음 → 1·4. 검증한 판을 모두 막음 → 2·3·4. 기록을 읽고 제출 파일을 만든 뒤에 막음 → 1·3 |
+| 2 유스케이스·처리기 | 장애를 403으로, 장애를 통과로 → ⑬ 2, ⑭ 4. 머리가 있기만 하면 통과 → 여섯. 예외가 아니어도 물음 → 여덟. `LARGE`일 때만 물음 → ⑬ 1. 잠금 안에서 물음 → ⑬ 4. 세션을 잘못 넘김 → ⑬ 2, ⑭ 3·4 |
+| 2 확인기·조립 | `BOOKER_EXPORT` 그대로, 한 번 쓰기 안 봄 → ⑭ 1~4. 계정 안 봄, 패스키 안 봄 → ⑭ 1·3. 키 묶음 장애나 한 번 쓰기 저장소 장애를 거짓으로 → ⑭ 2·4. 안 이으면 통과 → ⑭ 5. 운영 조립에 잇지 않음 → 통합 1개 |
+| 4 이어 묻기 | `timer`만 비움 → ⑦ 열넷. 비우지 않음 → ⑥ 1·3. 답 기다림을 안 봄, 남은 예약을 안 봄 → ⑥ 2. 오류로 끝난 단계를 안 적음 → ⑦ 여섯. 10분을 안 봄 → ⑦ 둘. 숨은 탭에도 예약 → ⑥ 1, ⑦ 하나. 떠날 때 안 치움 → ⑧ |
+
+### 계획에 더한 것과 구현 담당이 알 것
+
+- **더한 시험**: FX-T14 ⑬ 세부 4(판 목록이 없는 봉인 묶음은 마지막 판으로 봄), C-T43 ⑬ 세부 4(잠금 전에 확인), C-T43 ⑭ 세부 2~5(장애는 던짐, 실제 토큰으로 HTTP 끝까지, 안 이은 조립은 403), 결과 ⑥ 세부 2·3과 ⑧(화면을 떠난 뒤).
+- **시험이 정한 이름**: 생성자는 `new ChangeEventScale(sales, clock, reauth)`, `run` 입력에 `accountId`·`sessionId`·`reauthToken`이 더해진다. 확인기는 `catalog/adapters/jwks-scale-change-reauth.ts`의 `JwksScaleChangeReauth({ jwksUrl, issuer, jti, clock, fetch })`, 포트 타입은 `catalog/domain/scale-change-reauth.ts`의 `ScaleChangeReauth`다. 메모리 조립은 `AppModule.register({ memory: true, scaleChangeReauth })`다.
+- **간격 예외는 부딪치는 공연이 없어도 토큰이 필수다.** openapi가 '`intervalException=true`일 때 필수'라고 적었다. 확인기는 한 요청에 한 번만 부른다.
+- **통합 시험은 운영 조립을 그대로 쓴다.** 시험이 로컬 HTTP로 공개키 묶음을 주고 `exportJwks`·`reauthJti`만 넘긴다. 대역을 넘기지 않으므로 DB 조립에 잇는 것을 빠뜨리면 걸린다.
+- **4번**: 끝난 단계에는 오류로 끝난 셋(`gone`·`notAccepted`·`expired`)도 든다. 지역 변수에 이 셋도 적어야 한다.
+- 구현 전에는 core-svc 타입 검사가 새 파일·새 칸이 없다고 실패한다. 구현하면 풀린다.
 
 ## 시험 결과
 
@@ -175,3 +209,4 @@ corepack pnpm --filter @peaket/ops-svc test:integration test-int/command-executi
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | suspects-1216-plan | claude-opus-5-5 | 2026-12-16T19:15+09:00 | 2026-12-16T19:35+09:00 |
+| test | suspects-1216-test | claude-opus-5-5 | 2026-12-16T19:37+09:00 | 2026-12-16T19:58+09:00 |

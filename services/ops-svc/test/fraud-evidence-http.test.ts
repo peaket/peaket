@@ -53,6 +53,11 @@ const EVENT_BULK = id(0x210);
 const EVENT_COMPLAINT = id(0x220);
 const EVENT_NO_POST = id(0x221);
 const EVENT_DISPOSE = id(0x222);
+// FX-T14 ⑬: 판을 MISMATCH로 적으므로 다른 시험과 같은 회차를 쓰지 않는다
+const EVENT_BLOCKED = id(0x230);
+const EVENT_NEXT_BLOCKED = id(0x231);
+const EVENT_RECOVERED = id(0x232);
+const EVENT_NO_LIST = id(0x233);
 const CLUSTER = id(0x300);
 const CASE = id(0x400);
 const REQUEST = id(0x700);
@@ -439,6 +444,8 @@ const eventInfo = {
   get: async (eventId: string) =>
     eventId === EVENT || eventId === EVENT_COMPLAINT || eventId === EVENT_NO_POST || eventId === EVENT_DISPOSE
       ? { eventName: '겨울 콘서트', showAtMs: SHOW, salesOpenedAtMs: SHOW - 7 * DAY }
+      : [EVENT_BLOCKED, EVENT_NEXT_BLOCKED, EVENT_RECOVERED, EVENT_NO_LIST].includes(eventId)
+        ? { eventName: '판 검증 콘서트', showAtMs: SHOW, salesOpenedAtMs: SHOW - 7 * DAY }
       : eventId === EVENT_BULK
         ? { eventName: '대량 콘서트', showAtMs: SHOW, salesOpenedAtMs: SHOW - 7 * DAY }
         : null,
@@ -1196,6 +1203,92 @@ describe('F-04-14 HTTP', () => {
     expect(noPost.statusCode, noPost.payload).toBe(200);
     expect(json(noPost)).toMatchObject({ resaleEvidence: false, resalePosts: [] });
     expect(json(noPost).bypassedControls.length).toBeGreaterThan(0);
+  });
+
+  // ---------- FX-T14 ⑬ 판 불일치는 그 판을 쓰는 묶음의 내보내기를 막는다(forensic-replay §6.7.2 '검증') ----------
+
+  /** 판 1로 봉인한 묶음과 승인된 기관 요청을 만든다. 묶음이 쓴 판은 inventory 답(판 1)에서 온다 */
+  const sealedBundleOf = async (eventId: string, who: Record<string, string>): Promise<string> => {
+    await cases.putSnapshot(snapshotOf(eventId));
+    const c = await seedCase({ eventId, status: 'ACTIONED', outcomeLabel: 'BOT', members: [memberOf(A(1), { actionNotifiedAtMs: NOW - DAY })] });
+    const bundleId = String(json(await createBundle(c.caseId, who)).bundleId);
+    await evidence().buildDue(clock.now());
+    expect((await evidenceStore.getBundle(bundleId))?.status).toBe('SEALED');
+    expect((await evidenceStore.getBundle(bundleId))?.queries.snapshots).toEqual([1]);
+    dataRequests.scopes.set(REQUEST, { dataRequestId: REQUEST, eventId, status: 'APPROVED', warrant: false, legalBasis: 'PERFORMANCE_ACT', items: ['PURCHASE'], fromMs: NOW - HOUR, toMs: NOW + HOUR, accountIds: [A(1)] });
+    return bundleId;
+  };
+  const EXPORT_BODIES = {
+    AUTHORITY: { kind: 'AUTHORITY', dataRequestId: REQUEST, reason: '공연법 요청' },
+    PROMOTER: { kind: 'PROMOTER', reason: '기획사 보고' },
+    COMPLAINT: { kind: 'COMPLAINT', reason: '고소장' },
+  } as const;
+  const BLOCKED = '409 evidence-integrity-mismatch';
+  /** 상태 코드와 문제 종류. 성공한 PROMOTER는 CSV라 본문을 JSON으로 읽지 않는다 */
+  const outcomeOf = async (bundleId: string, who: Record<string, string>, kind: keyof typeof EXPORT_BODIES): Promise<string> => {
+    const out = await exportBundle(bundleId, who, EXPORT_BODIES[kind]);
+    return out.statusCode < 300 ? String(out.statusCode) : `${out.statusCode} ${typeOf(out)}`;
+  };
+  /** 내보내기가 남기는 것 전부: 내보내기 행·관리 연속성·묶음·접속 허용 기록·감사·제출 파일·기관 요청 상태·기록 읽기 */
+  const exportTraces = async (bundleId: string) => ({
+    exports: evidenceStore.exports.length,
+    custody: evidenceStore.custodyOf(bundleId),
+    bundle: await evidenceStore.getBundle(bundleId),
+    allowed: access.records.filter((r) => r.action === 'EVIDENCE_EXPORT' && r.outcome === 'ALLOWED').length,
+    audit: auditEvents.length,
+    submissionCalls: submission.calls.length,
+    submitted: dataRequests.submitted.length,
+    requestStatus: dataRequests.statuses.get(REQUEST),
+    inventoryReads: inventory.calls.length,
+    objects: [...objects.objects.keys()],
+  });
+
+  test('FX-T14 ⑬ 세부 1 판이 MISMATCH면 그 판을 쓰는 묶음은 양식 셋 모두 409이고 파일·기록·상태가 그대로다', async () => {
+    const who = investigator();
+    const bundleId = await sealedBundleOf(EVENT_BLOCKED, who);
+    await cases.verifySnapshot(EVENT_BLOCKED, 1, 'MISMATCH', NOW);
+    const before = await exportTraces(bundleId);
+    expect({
+      AUTHORITY: await outcomeOf(bundleId, who, 'AUTHORITY'),
+      PROMOTER: await outcomeOf(bundleId, who, 'PROMOTER'),
+      COMPLAINT: await outcomeOf(bundleId, who, 'COMPLAINT'),
+    }).toEqual({ AUTHORITY: BLOCKED, PROMOTER: BLOCKED, COMPLAINT: BLOCKED });
+    expect(await exportTraces(bundleId)).toEqual(before);
+  });
+
+  test('FX-T14 ⑬ 세부 2 판이 다시 OK가 되면 양식 셋 모두 내보낸다', async () => {
+    const who = investigator();
+    const bundleId = await sealedBundleOf(EVENT_RECOVERED, who);
+    await cases.verifySnapshot(EVENT_RECOVERED, 1, 'MISMATCH', NOW);
+    await cases.verifySnapshot(EVENT_RECOVERED, 1, 'OK', NOW + HOUR);
+    expect({
+      AUTHORITY: await outcomeOf(bundleId, who, 'AUTHORITY'),
+      PROMOTER: await outcomeOf(bundleId, who, 'PROMOTER'),
+      COMPLAINT: await outcomeOf(bundleId, who, 'COMPLAINT'),
+    }).toEqual({ AUTHORITY: '201', PROMOTER: '200', COMPLAINT: '200' });
+    expect(evidenceStore.custodyOf(bundleId).filter((r) => r.action === 'EXPORTED').map((r) => r.exportKind)).toEqual(['AUTHORITY', 'PROMOTER', 'COMPLAINT']);
+  });
+
+  test('FX-T14 ⑬ 세부 3 묶음이 쓰지 않은 판의 불일치는 PROMOTER·COMPLAINT를 막지 않고, 마지막 판을 다시 읽는 AUTHORITY는 막는다', async () => {
+    const who = investigator();
+    const bundleId = await sealedBundleOf(EVENT_NEXT_BLOCKED, who);
+    await cases.putSnapshot({ ...snapshotOf(EVENT_NEXT_BLOCKED), version: 2, prevHash: 'a'.repeat(64), invHash: 'b'.repeat(64) });
+    await cases.verifySnapshot(EVENT_NEXT_BLOCKED, 2, 'MISMATCH', NOW);
+    const before = await exportTraces(bundleId);
+    expect(await outcomeOf(bundleId, who, 'AUTHORITY')).toBe(BLOCKED);
+    expect(await exportTraces(bundleId)).toEqual(before);
+    expect(await outcomeOf(bundleId, who, 'PROMOTER')).toBe('200');
+    expect(await outcomeOf(bundleId, who, 'COMPLAINT')).toBe('200');
+  });
+
+  test('FX-T14 ⑬ 세부 4 판 목록이 없는 봉인 묶음은 마지막 판으로 보고 막는다', async () => {
+    const who = investigator();
+    const bundleId = await sealedBundleOf(EVENT_NO_LIST, who);
+    const bundle = (await evidenceStore.getBundle(bundleId))!;
+    await evidenceStore.updateBundle({ ...bundle, queries: { files: bundle.queries.files } });
+    expect(await outcomeOf(bundleId, who, 'PROMOTER')).toBe('200');
+    await cases.verifySnapshot(EVENT_NO_LIST, 1, 'MISMATCH', NOW);
+    expect({ PROMOTER: await outcomeOf(bundleId, who, 'PROMOTER'), COMPLAINT: await outcomeOf(bundleId, who, 'COMPLAINT') }).toEqual({ PROMOTER: BLOCKED, COMPLAINT: BLOCKED });
   });
 
   test('FX-T20 ⑧ C-T71 ① 사유 없음 400·봉인 전 409·파기 410이고 하루 20회를 넘으면 429다', async () => {

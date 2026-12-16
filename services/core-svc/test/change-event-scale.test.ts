@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { fakeClock } from '@peaket/platform';
 import { ChangeEventScale } from '../src/modules/catalog/application/change-event-scale.js';
+import type { ScaleChangeReauth } from '../src/modules/catalog/domain/scale-change-reauth.js';
 import type { SaleEventRow, SaleState, SaleStore, SaleTx } from '../src/modules/catalog/domain/sale-ports.js';
 
 const OPEN = new Date('2026-11-20T11:00:00.000Z');
@@ -46,13 +47,41 @@ class FakeStore {
   }
 }
 
+const ME = { accountId: 'acc-1', sessionId: 'ses-1' };
+/** 재인증 확인기 대역. 확인하는 순간 잠금을 이미 잡았는지도 적는다 */
+class FakeReauth implements ScaleChangeReauth {
+  lockCallsAtVerify: number[] = [];
+  constructor(
+    private readonly store: FakeStore,
+    private readonly answer: boolean,
+  ) {}
+  async verify(): Promise<boolean> {
+    this.lockCallsAtVerify.push(this.store.lockCalls);
+    return this.answer;
+  }
+}
+
 describe('규모 올리기 유스케이스', () => {
   test('C-T43 전역 잠금 안에서 규모와 판을 쓴다', async () => {
     const store = new FakeStore();
-    const useCase = new ChangeEventScale(store as unknown as SaleStore, fakeClock({ now: NOW.getTime() }));
-    await expect(useCase.run({ eventId: 'ev-1', scale: 'MEDIUM', reason: '수요 상단 상승', intervalException: false, role: 'operator' })).resolves.toEqual({ applied: true });
+    const useCase = new ChangeEventScale(store as unknown as SaleStore, fakeClock({ now: NOW.getTime() }), new FakeReauth(store, false));
+    await expect(useCase.run({ eventId: 'ev-1', scale: 'MEDIUM', reason: '수요 상단 상승', intervalException: false, role: 'operator', ...ME, reauthToken: undefined })).resolves.toEqual({ applied: true });
     expect(store.lockCalls).toBe(1);
     expect(store.scale).toBe('MEDIUM');
     expect(store.version).toBe(2);
+  });
+
+  test('C-T43 ⑬ 세부 4 간격 예외의 재인증은 잠금을 잡기 전에 보고, 거절이면 잠금도 쓰기도 없다', async () => {
+    const run = (store: FakeStore, reauth: ScaleChangeReauth) =>
+      new ChangeEventScale(store as unknown as SaleStore, fakeClock({ now: NOW.getTime() }), reauth).run({ eventId: 'ev-1', scale: 'LARGE', reason: '간격 예외', intervalException: true, role: 'commander', ...ME, reauthToken: 't' });
+    const refused = new FakeStore();
+    await expect(run(refused, new FakeReauth(refused, false))).rejects.toMatchObject({ status: 403 });
+    expect({ lockCalls: refused.lockCalls, scale: refused.scale, version: refused.version }).toEqual({ lockCalls: 0, scale: 'SMALL', version: 1 });
+
+    const passed = new FakeStore();
+    const reauth = new FakeReauth(passed, true);
+    await expect(run(passed, reauth)).resolves.toEqual({ applied: true });
+    expect(reauth.lockCallsAtVerify).toEqual([0]);
+    expect({ lockCalls: passed.lockCalls, scale: passed.scale, version: passed.version }).toEqual({ lockCalls: 1, scale: 'LARGE', version: 2 });
   });
 });

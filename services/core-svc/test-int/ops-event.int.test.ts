@@ -3,8 +3,10 @@
 // 수요 예측 입력(내부 demand-inputs의 구독 수·지금 규모)을 운영과 같은 DB 역할(core_app·core_partner·core_ops)로 본다.
 // 예측 식(표본 경계·10만·50만)은 계산 자리인 ops-svc 시험이 본다.
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
-import { type Clock, createDatabase, createService, type Database, ensureOutboxPartitions, systemClock } from '@peaket/platform';
+import { createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { type Clock, createDatabase, createService, type Database, ensureOutboxPartitions, MemoryReauthJtiStore, systemClock } from '@peaket/platform';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
@@ -31,6 +33,19 @@ let appDb: Database;
 let partnerDb: Database;
 let opsDb: Database;
 let svc: Svc;
+/** identity 관리 공개키 묶음을 주는 로컬 서버. 운영 조립(exportJwks·reauthJti)이 간격 예외 확인기를 잇는지 실제 HTTP로 본다 */
+let jwksServer: Server;
+const ISS = 'https://identity.scale-int';
+const adminKey = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const b64 = (v: string | Buffer): string => Buffer.from(v).toString('base64url');
+/** 관제 재인증 토큰. 확인기가 벽시계를 쓰든 서비스 시계를 쓰든 살아 있게 끝 시각을 벽시계로 둔다(서비스 시계는 그보다 앞이다) */
+function reauthToken(who: Record<string, string>, act = 'OPS_COMMAND'): string {
+  const header = b64(JSON.stringify({ alg: 'ES256', typ: 'reauth+jwt', kid: 'admin-int' }));
+  const exp = Math.floor(Math.max(Date.now(), now) / 1000) + 180;
+  const payload = b64(JSON.stringify({ iss: ISS, sub: who['x-user-id'], aud: 'ops', iat: Math.floor(now / 1000), exp, sid: who['x-session-id'], jti: randomUUID(), act, factors: ['password', 'totp', 'passkey'] }));
+  const signature = createSign('SHA256').update(`${header}.${payload}`).sign({ key: adminKey.privateKey, dsaEncoding: 'ieee-p1363' });
+  return `${header}.${payload}.${b64(signature)}`;
+}
 const identity = new FakeIdentity();
 const source = new TestSubscriberSource();
 const now = Date.parse('2026-11-13T00:00:00Z');
@@ -39,6 +54,12 @@ const A = randomUUID();
 const PLACE = randomUUID();
 
 beforeAll(async () => {
+  jwksServer = createServer((_req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ keys: [{ ...adminKey.publicKey.export({ format: 'jwk' }), kid: 'admin-int', alg: 'ES256', use: 'sig' }] }));
+  });
+  await new Promise<void>((resolve) => jwksServer.listen(0, '127.0.0.1', resolve));
+  const jwksUrl = `http://127.0.0.1:${(jwksServer.address() as AddressInfo).port}/internal/jwks/admin.json`;
   pg = await startPostgres();
   await migrateCore(pg.url);
   admin = createDatabase({ url: pg.url, applicationName: 'core-svc-test', max: 4 });
@@ -50,7 +71,7 @@ beforeAll(async () => {
   await admin.db.insert(place).values({ id: PLACE, name: '피켓홀', address: '서울 어딘가 1', region: '서울', createdBy: randomUUID() });
   svc = await createService({
     name: 'core-svc',
-    module: AppModule.register({ database: appDb, notifyDatabase: appDb, partnerDatabase: partnerDb, opsDatabase: opsDb, media: testMedia({ demandSource: source }) }),
+    module: AppModule.register({ database: appDb, notifyDatabase: appDb, partnerDatabase: partnerDb, opsDatabase: opsDb, media: testMedia({ demandSource: source }), exportJwks: { url: jwksUrl, issuer: ISS }, reauthJti: new MemoryReauthJtiStore() }),
     env: { PEAKET_ENV: 'ci', PEAKET_LOG_LEVEL: 'info' },
     clock,
     logDestination: quiet(),
@@ -60,6 +81,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await svc?.close();
+  await new Promise<void>((resolve) => (jwksServer ? jwksServer.close(() => resolve()) : resolve()));
   await appDb?.close();
   await partnerDb?.close();
   await opsDb?.close();
@@ -110,7 +132,7 @@ const inputs = (eventId: string) => svc.http.inject({ method: 'GET', url: `/inte
 const eventRow = async (id: string) => (await admin.db.select().from(event).where(eq(event.id, id)))[0]!;
 
 describe('규모 올리기(실제 DB, core_ops)', () => {
-  test('C-T43 event.scale을 저장하고 30분 안의 다른 LARGE와 충돌하며 commander 예외로 통과한다', async () => {
+  test('C-T43 event.scale을 저장하고 30분 안의 다른 LARGE와 충돌하며 재인증한 commander 예외로만 통과한다', async () => {
     const a = await makeApproved({ openAt: new Date('2026-11-20T11:00:00.000Z'), scale: 'MEDIUM' });
     const raised = await scaleChange(a.eventId, 'operator', { scale: 'LARGE', reason: '수요 상단 상승' });
     expect(raised.statusCode).toBe(200);
@@ -122,9 +144,24 @@ describe('규모 올리기(실제 DB, core_ops)', () => {
     expect(JSON.parse(conflict.payload).type).toContain('open-interval-conflict');
     expect((await eventRow(b.eventId)).scale).toBe('MEDIUM');
 
-    const allowed = await scaleChange(b.eventId, 'commander', { scale: 'LARGE', reason: '간격 예외', intervalException: true });
-    expect(allowed.statusCode).toBe(200);
-    expect((await eventRow(b.eventId)).scale).toBe('LARGE');
+    const commander = identity.ops('commander');
+    const exception = (token?: string) =>
+      svc.http.inject({
+        method: 'POST',
+        url: `/v1/ops/events/${b.eventId}/scale-changes`,
+        headers: { ...commander, 'content-type': 'application/json', ...(token === undefined ? {} : { 'x-reauth-token': token }) },
+        payload: JSON.stringify({ scale: 'LARGE', reason: '간격 예외', intervalException: true }),
+      });
+    for (const token of [undefined, reauthToken(commander, 'APPROVAL')]) {
+      const refused = await exception(token);
+      expect(refused.statusCode, refused.payload).toBe(403);
+      expect(JSON.parse(refused.payload).type).toContain('reauth-required');
+    }
+    expect(await eventRow(b.eventId)).toMatchObject({ scale: 'MEDIUM', version: 1 });
+
+    const allowed = await exception(reauthToken(commander));
+    expect(allowed.statusCode, allowed.payload).toBe(200);
+    expect(await eventRow(b.eventId)).toMatchObject({ scale: 'LARGE', version: 2 });
   });
 
   test('C-T43 취소된 LARGE 회차는 30분 간격 충돌로 세지 않는다', async () => {
