@@ -167,7 +167,7 @@ test('INF020-OBS ② 수집기 셋 배포·RBAC·Egress NetworkPolicy·설정 Co
   assert.equal(head.spec.clusterIP, 'None');
   assert.equal(head.spec.ports[0].port, 4317);
 
-  const np = docsOf(k8s, 'NetworkPolicy', 'otel-collectors');
+  const np = docsOf(`${OBS}/collector/k8s/networkpolicy.yaml`, 'NetworkPolicy', 'otel-collectors');
   assert.equal(np.metadata?.namespace, 'otel');
   assert.deepEqual(np.spec.policyTypes, ['Egress']);
   assert.equal(np.spec.ingress, undefined, '수집기 NetworkPolicy는 들어옴 규칙을 만들지 않는다(MS-20)');
