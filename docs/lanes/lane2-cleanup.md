@@ -360,3 +360,5 @@
 
 - OWNER-sort-notice-2026-12-16(R-1114) 낮음: 320×568처럼 낮은 화면에서 대기실 '순번 안내' 시트가 264px 내려간 채 열려 제목과 안내 앞부분이 바로 보이지 않는다. 첫 초점이 맨 아래 [닫기]로 가기 때문이고 전부터 있던 동작이다(모든 시트가 함께 쓰는 초점 처리, `apps/web/queue-room/src/screens/modals.ts`). 첫 초점을 제목으로 옮길지 본다
 - OWNER-sort-notice-2026-12-16(R-1114) RV-02 낮음: `checkout-sort-notice.test.mjs` ④의 사본 찾기가 2026-12-14 글(새 문장이 없는 글)의 사본을 놓친다. 그 시험을 다시 열 때 고친다
+- FIX-refund-retry-2026-12-16(R-1117) IR-02 높음(전부터, 돈): 가상계좌 주문의 같은 금액 표 둘을 환불할 때 첫 취소의 답과 조회가 모두 끊기면 한 장 값만 나가고 둘 다 환급으로 적힌다. payment-svc `cancel-confirmed-payment.ts`의 `#settlePrior`. 따로 묶음을 열지는 소유자 결정을 기다린다. 재현은 `docs/review/plans/FIX-refund-retry-2026-12-16.md` '구현 리뷰' 표
+- FIX-refund-retry-2026-12-16(R-1117) IR-08 낮음(전부터): 한 승인의 행이 `REFUNDED`와 `VOIDED`로 갈려 끝나면 `approval_refund`가 `REFUND_PENDING`에 남는다. 돈에는 닿지 않는다. 자리와 고칠 방향은 같은 계획의 '구현 리뷰' 표

@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 189 | 2 | 1 | 0 | 0 | 3 | 0 | 0 | 10 | 205 |
+| A | 198 | 2 | 1 | 0 | 0 | 3 | 0 | 0 | 10 | 214 |
 | B | 84 | 23 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 129 |
-| 합계 | 273 | 25 | 1 | 0 | 0 | 3 | 0 | 20 | 12 | 334 |
+| 합계 | 282 | 25 | 1 | 0 | 0 | 3 | 0 | 20 | 12 | 343 |
 
 ## docs/features/transfer-refund.md
 
@@ -64,9 +64,9 @@
 | R-T21 | ① | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ① 두 번째도 처음 결과를 돌려주고 상태는 한 번만 바뀐다 | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-domain.test.ts, services/ticket-svc/test/transfer-f0511.test.ts 외 1곳 |
 | R-T21 | ② | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ② 400 `idempotency-key-invalid`로 거절된다(키 필수, guidelines §4) | 자동 시험 | A | 시험: services/ticket-svc/test/transfer-f0511.test.ts, services/ticket-svc/test/transfer-service.test.ts 외 1곳 |
 | R-T21 | ③ | 양도 거절·철회의 멱등키와 알림 링크로 들어오는 경우: ① 같은… | ③ 링크의 첫 요청에는 팬 쿠키가 실리지 않고 응답은 정적 셸이다. 양도 요청 조회와 수락·거절은 화면 스크립트가 같은 사이트로 보내는 요청으로 간다 | 자동 시험 | A | 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring.test… |
-| R-T26 | ① | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ① CS 책임자 1인 승인으로 3영업일 안에 환급된다. | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund.int.test.ts, services/purchase-svc/test/approval-refund-http.test.ts |
-| R-T26 | ② | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ② 확인 사실과 확인자만 기록되고 파일은 저장되지 않는다. | 자동 시험 | A | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts, services/purchase-svc/test-int/approval-refund.int.test.ts 외… |
-| R-T26 | ③ | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ③ 휴대폰 본인확인 대조 뒤 CS 책임자 1인이 승인하면 공제 없이 전액이 환급되고 좌석이 취소표로 돌아간다. 생년월일은 DB·로그에 0건이다 | 자동 시험 | A | 시험: services/identity-svc/test/minor-contract-check-http.test.ts, services/purchase-svc/test/approval-refund-http.test.t… |
+| R-T26 | ① | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ① CS 책임자 1인 승인으로 3영업일 안에 환급된다. | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund-payment.int.test.ts, services/purchase-svc/test-int/approval-refund.i… |
+| R-T26 | ② | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ② 확인 사실과 확인자만 기록되고 파일은 저장되지 않는다. | 자동 시험 | A | 시험: services/ops-svc/test/approval-lifecycle-http.test.ts, services/purchase-svc/test-int/approval-refund-payment.int.te… |
+| R-T26 | ③ | 예외 환불의 증빙과 미성년자 계약 취소(추천 적용 2026-10-28… | ③ 휴대폰 본인확인 대조 뒤 CS 책임자 1인이 승인하면 공제 없이 전액이 환급되고 좌석이 취소표로 돌아간다. 생년월일은 DB·로그에 0건이다 | 자동 시험 | A | 시험: services/identity-svc/test/minor-contract-check-http.test.ts, services/purchase-svc/test-int/approval-refund-payment… |
 | R-T27 | ① | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ① 201, 접수 번호 토스트, CS 처리함에 '문의' 건. | 자동 시험 | A | 시험: apps/web/src/_pages/inquiries/ui/live-wiring.test.mjs, apps/web/src/entities/inquiry/live.test.mjs 외 3곳 |
 | R-T27 | ② | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ② 오류 요약 두 줄과 첫 오류로 초점 이동. | 자동 시험 | A | 시험: apps/web/src/_pages/inquiries/ui/live-wiring.test.mjs, apps/web/src/_pages/inquiry-new/model/orders.test.mjs 외 2곳 |
 | R-T27 | ③ | 고객 문의(추천 적용 2026-10-28, 기술 검토 중간-005):… | ③ 429와 안내 문구. | 자동 시험 | A | 시험: apps/web/src/entities/inquiry/live.test.mjs, services/core-svc/test-int/support-inquiry.int.test.ts 외 1곳 |
@@ -220,6 +220,15 @@
 | R-T53 | ⑪ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑪ 다시 볼 시각 −1ms의 `RUNNING`·`REFUND_WINDOW`에는 미룸 시작·다시 볼 시각 두 칸을 싣고, 그 시각부터·상한… | 자동 시험 | A | 시험: services/purchase-svc/test/event-refund-onsale-deferral-progress.test.ts |
 | R-T53 | ⑫ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑫ 관제 상세 `progress.onsaleDeferral`의 `since`·`until`이 두 칸과 같은 시각이고 HTTP 응답에도 남으며, 한 칸만 오거나… | 자동 시험 | A | 시험: services/ops-svc/test/event-cancellations-http.test.ts, services/ops-svc/test/grpc-event-refunds.test.ts |
 | R-T53 | ⑬ | 일괄 환불의 온세일 윈도우 미루기(추천 적용, 2026-12-03… | ⑬ 있으면 d5 §7.8 미룸 배너와 다시 볼 시각(KST)을 한 번 보이고, 없거나 모양이 틀리면 배너가 없으며, 진행률·재개 조건·일시정지·재개 단추는… | 자동 시험 | A | 시험: apps/console-host/src/pages/cancellation/model/onsale.test.mjs, apps/console-host/src/pages/cancellation/ui/onsale-w… |
+| R-T54 | ① | 승인 환불은 중간에 멈추거나 겹쳐도 한 번만 나간다(추천 적용… | ① 실패한 실행의 결제 취소는 0건이고 행도 0건이다. 다시 실행하면 결제사 취소는 첫 주문 100,000원 한 번, 둘째 주문 50,000원 한 번이다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund-payment.int.test.ts |
+| R-T54 | ② | 승인 환불은 중간에 멈추거나 겹쳐도 한 번만 나간다(추천 적용… | ② 결제사 취소 합은 150,000원이고 다시 실행은 결제사를 부르지 않는다. 실행기 뒤 모든 행이 `REFUNDED`다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund-payment.int.test.ts |
+| R-T54 | ③ | 승인 환불은 중간에 멈추거나 겹쳐도 한 번만 나간다(추천 적용… | ③ 취소 행은 주문마다 하나, 결제사 취소 합은 150,000원이다. 한쪽이 먼저 적은 때가 다른 쪽의 읽기 전·도중·뒤 어디든, 면제·시스템 잘못 환불·보류… | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund-payment.int.test.ts |
+| R-T54 | ④ | 승인 환불은 중간에 멈추거나 겹쳐도 한 번만 나간다(추천 적용… | ④ 실행기가 앞 행을 먼저 집으면 첫 틱, 뒤 행을 먼저 집으면 늦어도 그 1분 뒤 틱까지 두 행 모두 `REFUNDED`이고 결제사 취소는 100,000원씩… | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund-payment.int.test.ts |
+| R-T54 | ⑤ | 승인 환불은 중간에 멈추거나 겹쳐도 한 번만 나간다(추천 적용… | ⑤ 전환은 `NOT_REQUESTED`이고 행의 금액과 결제사 취소는 70,000원으로 같다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund-payment.int.test.ts |
+| R-T54 | ⑥ | 승인 환불은 중간에 멈추거나 겹쳐도 한 번만 나간다(추천 적용… | ⑥ 앞 승인의 행이 끝나기 전에는 409이고 새 결제 취소는 0건이다. 끝난 뒤에는 남은 환급액이 이미 그만큼 줄어 있어, 넘는 금액은 422다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund-payment.int.test.ts |
+| R-T54 | ⑦ | 승인 환불은 중간에 멈추거나 겹쳐도 한 번만 나간다(추천 적용… | ⑦ 하나만 실행되고 다른 하나는 409다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund-payment.int.test.ts |
+| R-T54 | ⑧ | 승인 환불은 중간에 멈추거나 겹쳐도 한 번만 나간다(추천 적용… | ⑧ 결제사 취소는 100,000원 한 번이고 행의 승인 ID는 처음 것 그대로다. 두 승인의 `approval_refund`가 모두 `REFUNDED`이고… | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund-payment.int.test.ts |
+| R-T54 | ⑨ | 승인 환불은 중간에 멈추거나 겹쳐도 한 번만 나간다(추천 적용… | ⑨ 바로 `REFUNDED`이고 결제사 취소는 10,000원 한 번, ticket-svc 호출은 0건이다. 모든 경우에 주문마다 결제 원장의 누적 취소액은… | 자동 시험 | A | 시험: services/purchase-svc/test-int/approval-refund-payment.int.test.ts, services/purchase-svc/test/approval-refund-order… |
 
 ## docs/security/asvs/transfer-refund.md
 
@@ -260,7 +269,7 @@
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/core-svc/test-int/catalog.int.test.ts, services/core-svc/test-int/production-image.int.test.ts 외 51곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/core-svc/test/shop-order.http.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 34곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/command-lifecycle.int.test.ts, services/ops-svc/test/command-lifecycle-http.test.ts 외 18곳 |
-| v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 42곳 |
+| v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/core-svc/test-int/promoter-contract.int.test.ts, services/core-svc/test-int/shop-expiry.int.test.ts 외 44곳 |
 | v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 자동 시험 | B | 시험: services/core-svc/test-int/notify-partner.int.test.ts, services/core-svc/test-int/promoter-contract.int.test.ts 외… |
 | v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/core-svc/test-int/search-read-model.int.test.ts, services/core-svc/test/review-images.http.test.ts 외 22곳 |
 | v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/core-svc/test-int/image-store-s3.int.test.ts, services/ops-svc/test/bot-review-http.test.ts 외 3곳 |

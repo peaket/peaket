@@ -560,12 +560,12 @@ RV-01은 리뷰가 확인한 방식대로 §5.2 2·9에 넣고 진 쪽의 답과
 | test | refund-1216-test | claude-opus-5-5 | 2026-12-16T20:07+09:00 | 2026-12-16T21:13+09:00 |
 | review | refund-1216-review | claude-opus-5-5 | 2026-12-16T21:15+09:00 | 2026-12-16T21:30+09:00 |
 | plan | refund-1216-plan | claude-opus-5-5 | 2026-12-16T21:30+09:00 | 2026-12-16T21:34+09:00 |
-| review-fix(시험) | refund-1216-test | claude-opus-5-5 | 2026-12-16T21:35+09:00 | 2026-12-16T21:42+09:00 |
-| review(다시 보기) | refund-1216-review | claude-opus-5-5 | 2026-12-16T21:44+09:00 | 2026-12-16T21:48+09:00 |
+| test | refund-1216-test | claude-opus-5-5 | 2026-12-16T21:35+09:00 | 2026-12-16T21:42+09:00 |
+| review | refund-1216-review | claude-opus-5-5 | 2026-12-16T21:44+09:00 | 2026-12-16T21:48+09:00 |
 | impl | refund-1216-impl | claude-opus-5-5 | 2026-12-16T21:49+09:00 | 2026-12-16T22:20+09:00 |
-| review(구현) | refund-1216-implreview | claude-opus-5-5 | 2026-12-16T22:24+09:00 | 2026-12-16T22:30+09:00 |
+| review | refund-1216-implreview | claude-opus-5-5 | 2026-12-16T22:24+09:00 | 2026-12-16T22:30+09:00 |
 | plan | refund-1216-plan | claude-opus-5-5 | 2026-12-16T22:31+09:00 | 2026-12-16T22:34+09:00 |
-| review-fix(시험) | refund-1216-test | claude-opus-5-5 | 2026-12-16T22:35+09:00 | 2026-12-16T22:52+09:00 |
-| review(다시 보기 2) | refund-1216-review | claude-opus-5-5 | 2026-12-16T22:54+09:00 | 2026-12-16T23:04+09:00 |
-| review-fix(구현) | refund-1216-impl | claude-opus-5-5 | 2026-12-16T23:05+09:00 | 2026-12-16T23:18+09:00 |
-| review(구현 다시 보기) | refund-1216-implreview | claude-opus-5-5 | 2026-12-16T23:20+09:00 | 2026-12-16T23:23+09:00 |
+| test | refund-1216-test | claude-opus-5-5 | 2026-12-16T22:35+09:00 | 2026-12-16T22:52+09:00 |
+| review | refund-1216-review | claude-opus-5-5 | 2026-12-16T22:54+09:00 | 2026-12-16T23:04+09:00 |
+| impl | refund-1216-impl | claude-opus-5-5 | 2026-12-16T23:05+09:00 | 2026-12-16T23:18+09:00 |
+| review | refund-1216-implreview | claude-opus-5-5 | 2026-12-16T23:20+09:00 | 2026-12-16T23:23+09:00 |
