@@ -20,7 +20,8 @@ CI 실행 `49703986655`(ce2ee94fe)가 네 잡에서 실패했다.
 
 ## 리뷰
 
-- (검토 전)
+- **일시**: 2026-12-16 12:18 KST, 세션 `integrate-20261216-wave4-ci-review`, 모델 `deepseek-v4.1-flash`.
+- **판정**: 통과. 구현 전 트리에서 고친 시험이 `INF020-OBS ②⑥⑨` 3건(`otel-agent: hostNetwork를 쓰지 않는다`, `postgres-exporter: runAsNonRoot`, `scrape-general` 제외 목록)과 `FIXMT ②` 3건(`loki에 받는 포트가 없어 대역이 들을 곳이 없다`)으로 실패하는 것을 확인했다. `mesh-netpol-objects.mjs`의 포트 종류를 `mesh-policies.mjs`의 `PORT_KINDS`(`rest`·`grpc`·`control`·`webhook`·`metrics`·`ingest`)와 맞추는 방향이 맞고, Loki 3100·Pyroscope 4040·ops-svc webhook 8081은 `port-allow.yaml` 원천과 같다. `scrape-general`에서 `ops-svc-bot-sample`을 빼는 것은 작업자 모드가 공용 차트의 `component: service` 라벨을 달아 전용 `stream-workers`와 같은 파드를 두 번 긁지 않게 하는 최소 고침이다. `otel-agent`의 `hostNetwork` 제거는 `docs/observability.md` §1의 DaemonSet(hostPath 로그·`K8S_NODE_NAME` 하향 API·게이트웨이 내보내기)에 필요하지 않고 `KSV-0009`를 받아들이는 ADR·예외를 더하지 않는 방향이 맞다. 파드 보안 맥락의 사용자 값 10001은 `otel/opentelemetry-collector-contrib` 이미지의 `10001:10001`, 65534는 `postgres-exporter`·`yace`의 `nobody`와 `curl` 컨테이너가 이미 쓰는 값이며, `runAsNonRoot`·`RuntimeDefault` seccomp가 Kyverno 정책과 Trivy `KSV-0118`을 함께 만족한다. 실제 kind·Trivy 검사는 CI에서 다시 본다.
 
 ## 담당 표
 
