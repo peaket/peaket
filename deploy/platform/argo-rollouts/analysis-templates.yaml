@@ -56,16 +56,16 @@ spec:
           address: http://prometheus.observability.svc:9090
           timeout: 30s
           query: |
-            # 200건 미만 가지: (sum(increase(http_server_request_duration_seconds_count{service="svc", pod=~"canary-.*", status_class!="5xx"})) < bool 200) * 2
+            # 200건 미만 가지: (sum(increase(http_server_request_duration_seconds_count{service="svc", pod=~"canary-.*", status_class!="4xx", status_class!="5xx"})) < bool 200) * 2
             (
-              (sum(increase(http_server_request_duration_seconds_count{service="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*", status_class!="4xx"}[5m])) < bool 200) * 2
+              (sum(increase(http_server_request_duration_seconds_count{service="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*", status_class!="4xx", status_class!="5xx"}[5m])) < bool 200) * 2
               +
-              (sum(increase(http_server_request_duration_seconds_count{service="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*", status_class!="4xx"}[5m])) >= bool 200) * (sum(increase(http_server_request_duration_seconds_count{service="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*", status_class!="4xx"}[5m])) < bool 1000) * (
+              (sum(increase(http_server_request_duration_seconds_count{service="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*", status_class!="4xx", status_class!="5xx"}[5m])) >= bool 200) * (sum(increase(http_server_request_duration_seconds_count{service="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*", status_class!="4xx", status_class!="5xx"}[5m])) < bool 1000) * (
                 histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*", status_class!="4xx", status_class!="5xx"}[5m])))
                 > bool (histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service="{{args.service}}", pod=~"{{args.service}}-{{args.stable-hash}}-.*", status_class!="4xx", status_class!="5xx"}[5m]))) * 1.2 + 0.005)
               )
               +
-              (sum(increase(http_server_request_duration_seconds_count{service="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*", status_class!="4xx"}[5m])) >= bool 1000) * (
+              (sum(increase(http_server_request_duration_seconds_count{service="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*", status_class!="4xx", status_class!="5xx"}[5m])) >= bool 1000) * (
                 histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{service="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*", status_class!="4xx", status_class!="5xx"}[5m])))
                 > bool (histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{service="{{args.service}}", pod=~"{{args.service}}-{{args.stable-hash}}-.*", status_class!="4xx", status_class!="5xx"}[5m]))) * 1.2 + 0.005)
               )
@@ -95,6 +95,6 @@ spec:
           timeout: 30s
           query: |
             (
-              max(nodejs_eventloop_lag_p99_seconds{service="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*"})
-              > bool 1.5 * max(nodejs_eventloop_lag_p99_seconds{service="{{args.service}}", pod=~"{{args.service}}-{{args.stable-hash}}-.*"})
+              max(nodejs_eventloop_lag_p99_seconds{app="{{args.service}}", pod=~"{{args.service}}-{{args.canary-hash}}-.*"})
+              > bool 1.5 * max(nodejs_eventloop_lag_p99_seconds{app="{{args.service}}", pod=~"{{args.service}}-{{args.stable-hash}}-.*"})
             )

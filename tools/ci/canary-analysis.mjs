@@ -30,7 +30,11 @@ const CANARY = '{{args.canary-hash}}';
 const STABLE = '{{args.stable-hash}}';
 const canary = (metric, extra = '') => `${metric}{service="${SVC}", pod=~"${SVC}-${CANARY}-.*"${extra}}`;
 const stable = (metric, extra = '') => `${metric}{service="${SVC}", pod=~"${SVC}-${STABLE}-.*"${extra}}`;
-const count = (which) => `sum(increase(${which === 'canary' ? canary('http_server_request_duration_seconds_count', ', status_class!="4xx"') : stable('http_server_request_duration_seconds_count', ', status_class!="4xx"')}[5m]))`;
+const count = (which, extra = ', status_class!="4xx"') => `sum(increase(${which === 'canary' ? canary('http_server_request_duration_seconds_count', extra) : stable('http_server_request_duration_seconds_count', extra)}[5m]))`;
+/** 지연 백분위와 같은 성공 요청(4xx·5xx 제외)만 센다(docs/devops.md §6.2 '성공한 요청만 본다') */
+const latencyCount = (which) => count(which, ', status_class!="4xx", status_class!="5xx"');
+/** 이벤트 루프 기본 지표에는 service 라벨이 없어 긁기 대상 라벨 app과 파드 이름으로 고른다 */
+const eventLoop = (which) => `nodejs_eventloop_lag_p99_seconds{app="${SVC}", pod=~"${SVC}-${which === 'canary' ? CANARY : STABLE}-.*"}`;
 const errors = (which) => `sum(increase(${which === 'canary' ? canary('http_server_errors_total') : stable('http_server_errors_total')}[5m]))`;
 const rate = (which) => `${errors(which)} / clamp_min(${count(which)}, 0.000001)`;
 
@@ -47,16 +51,16 @@ const ERROR_QUERY = `# 200건 미만 가지: (sum(increase(http_server_request_d
 )
 `;
 
-const LATENCY_QUERY = `# 200건 미만 가지: (sum(increase(http_server_request_duration_seconds_count{service="svc", pod=~"canary-.*", status_class!="5xx"})) < bool 200) * 2
+const LATENCY_QUERY = `# 200건 미만 가지: (sum(increase(http_server_request_duration_seconds_count{service="svc", pod=~"canary-.*", status_class!="4xx", status_class!="5xx"})) < bool 200) * 2
 (
-  (${count('canary')} < bool ${CANARY_POLICY.latency.p95MinRequests}) * 2
+  (${latencyCount('canary')} < bool ${CANARY_POLICY.latency.p95MinRequests}) * 2
   +
-  (${count('canary')} >= bool ${CANARY_POLICY.latency.p95MinRequests}) * (${count('canary')} < bool ${CANARY_POLICY.latency.p99MinRequests}) * (
+  (${latencyCount('canary')} >= bool ${CANARY_POLICY.latency.p95MinRequests}) * (${latencyCount('canary')} < bool ${CANARY_POLICY.latency.p99MinRequests}) * (
     histogram_quantile(0.95, sum by (le) (rate(${canary('http_server_request_duration_seconds_bucket', ', status_class!="4xx", status_class!="5xx"')}[5m])))
     > bool (histogram_quantile(0.95, sum by (le) (rate(${stable('http_server_request_duration_seconds_bucket', ', status_class!="4xx", status_class!="5xx"')}[5m]))) * ${CANARY_POLICY.latency.factor} + ${CANARY_POLICY.latency.addSeconds})
   )
   +
-  (${count('canary')} >= bool ${CANARY_POLICY.latency.p99MinRequests}) * (
+  (${latencyCount('canary')} >= bool ${CANARY_POLICY.latency.p99MinRequests}) * (
     histogram_quantile(0.99, sum by (le) (rate(${canary('http_server_request_duration_seconds_bucket', ', status_class!="4xx", status_class!="5xx"')}[5m])))
     > bool (histogram_quantile(0.99, sum by (le) (rate(${stable('http_server_request_duration_seconds_bucket', ', status_class!="4xx", status_class!="5xx"')}[5m]))) * ${CANARY_POLICY.latency.factor} + ${CANARY_POLICY.latency.addSeconds})
   )
@@ -64,8 +68,8 @@ const LATENCY_QUERY = `# 200건 미만 가지: (sum(increase(http_server_request
 `;
 
 const EVENT_LOOP_QUERY = `(
-  max(${canary('nodejs_eventloop_lag_p99_seconds')})
-  > bool ${CANARY_POLICY.eventLoop.factor} * max(${stable('nodejs_eventloop_lag_p99_seconds')})
+  max(${eventLoop('canary')})
+  > bool ${CANARY_POLICY.eventLoop.factor} * max(${eventLoop('stable')})
 )
 `;
 
