@@ -123,6 +123,13 @@ class MetricsRules(unittest.TestCase):
         # 31 수요 예측 오차 원천(ADR-0416): ops-svc T-30분 예측(구독 1명 → 기본 비율 예상 중앙 2·상단 3). 진입 인원은 위 대기 기록 1명
         cls.ch.insert('bronze.brz_ops_forecast', [[E1, OPEN - timedelta(minutes=30), 'T_MINUS_30', 1, 2.0, 3.0, 0, 2, 3, 'SMALL']],
                       column_names=['event_id', 'computed_at', 'basis', 'subscriptions', 'ratio_median', 'ratio_upper', 'past_rounds', 'expected_median', 'expected_upper', 'proposed_tier'])
+        # 부정 예매 사건 집계 원천(analytics §3.2 brz_ops_fraud_summary, ADR-0470): E1의 회차×사유 범주 두 줄.
+        # 합계: 사건 3, 소명 요청 12, 소명 인정 4, 이의 인정 1, 조치 계정 6, 조치 표 7 → 지표 32 = 4/12
+        cls.ch.insert('bronze.brz_ops_fraud_summary', [
+            [E1, 'MACRO_BOT', 2, 8, 3, 1, 4, 5],
+            [E1, 'OTHER', 1, 4, 1, 0, 2, 2],
+        ], column_names=['event_id', 'reason_category', 'case_count', 'appeal_requested_accounts', 'appeal_accepted_accounts',
+                         'objection_accepted_accounts', 'actioned_accounts', 'actioned_tickets'])
         cls.rows('brz_payment_event', 'PaymentEvent', [
             (E1, OPEN + timedelta(minutes=5), {'orderId': 'p1', 'pg': 'TOSS', 'type': 'APPROVED', 'amount': 100_000, 'payMethodCategory': 'CARD', 'latencyMs': 300}),
             (E1, OPEN + timedelta(minutes=6), {'orderId': 'p2', 'pg': 'PORTONE', 'type': 'FAILED', 'amount': 100_000, 'payMethodCategory': 'CARD', 'failureCategory': 'CARD_DECLINED', 'latencyMs': 700}),
@@ -135,6 +142,10 @@ class MetricsRules(unittest.TestCase):
         # E3(중형): 50 세션 가운데 하나가 시각 순서 위반 → 격리(F3 입장 49), 품질 검사 WARN 1
         cls.event(E3, 'MEDIUM', {'S': 10})
         cls.sessions(E3, 50, 40, bad_order=1)
+        # E3에는 요약 줄이 있지만 소명 요청이 0건이다(요약 없음 E2와 달리 원천은 있다: source_ok 1·값 없음)
+        cls.ch.insert('bronze.brz_ops_fraud_summary', [[E3, 'CAPTCHA_BYPASS', 1, 0, 0, 0, 0, 0]],
+                      column_names=['event_id', 'reason_category', 'case_count', 'appeal_requested_accounts', 'appeal_accepted_accounts',
+                                    'objection_accepted_accounts', 'actioned_accounts', 'actioned_tickets'])
         # 같은 규모 기준선 재료: 중형 9회(E1의 비교 회차 = E2·E3·이 아홉 = 11 → 사분위), 소형 4회(서로 3 → 범위), 대형 1회(없음)
         for i, e in enumerate(MEDIUM_OTHERS):
             cls.event(e, 'MEDIUM', {'S': 10})
@@ -224,7 +235,7 @@ class MetricsRules(unittest.TestCase):
         have = {r[0] for r in self.q(f"SELECT DISTINCT metric FROM gold.mtr_event_metric WHERE event_id = '{E1}'")}
         self.assertEqual(names - have, set())
         numbered = {m['num'] for m in metrics if m['num'] > 0}
-        self.assertEqual(numbered, set(range(1, 32)))
+        self.assertEqual(numbered, set(range(1, 33)))
         none = {m['name'] for m in metrics if m.get('source') == 'none'}
         self.assertEqual({r[0] for r in self.q(f"SELECT metric FROM gold.mtr_event_metric WHERE event_id = '{E1}' AND source_ok = 0")}, none | {'slo_good_rate', 'invariant_violations'})
 
@@ -239,6 +250,18 @@ class MetricsRules(unittest.TestCase):
         self.assertEqual(mv[('demand_forecast_error', 'over_upper')], 0.0)
         self.assertEqual(self.q(f"SELECT DISTINCT source_ok FROM gold.mtr_event_metric WHERE event_id = '{E2}' AND metric = 'demand_forecast_error'"), [(0,)])
 
+        # LCH-330 ④ 부정 예매 사건 집계: F11 회차 합계와 지표 32(4/12 = 1/3), 요약 줄이 없는 E2는 값 없음·source_ok 0
+        self.assertEqual(self.q(f"SELECT fraud_case_count, fraud_appeal_requested_accounts, fraud_appeal_accepted_accounts, fraud_objection_accepted_accounts, fraud_actioned_accounts, fraud_actioned_tickets FROM gold.fct_event_summary WHERE event_id = '{E1}' AND run_id = '{RUN2}'"), [(3, 12, 4, 1, 6, 7)])
+        m32 = self.q(f"SELECT value, numerator, denominator, sample, source_ok FROM gold.mtr_event_metric WHERE event_id = '{E1}' AND metric = 'fraud_appeal_acceptance_rate'")[0]
+        self.assertAlmostEqual(m32[0], 4 / 12, places=9)
+        self.assertEqual(m32[1:], (4.0, 12.0, 12, 1))
+        self.assertEqual(self.q(f"SELECT value, numerator, denominator, sample, source_ok FROM gold.mtr_event_metric WHERE event_id = '{E2}' AND metric = 'fraud_appeal_acceptance_rate'"), [(None, 0.0, 0.0, 0, 0)])
+        self.assertEqual(self.q(f"SELECT value, numerator, denominator, sample, source_ok FROM gold.mtr_event_metric WHERE event_id = '{E3}' AND metric = 'fraud_appeal_acceptance_rate'"), [(None, 0.0, 0.0, 0, 1)])
+        # A-T24: 브론즈 부정 예매 집계 표에는 계정·사건 ID·사건 시각 열이 없다(적재 시각 loaded_at뿐이다)
+        cols = {r[0] for r in self.q("SELECT name FROM system.columns WHERE database = 'bronze' AND table = 'brz_ops_fraud_summary'")}
+        self.assertEqual(cols, {'event_id', 'reason_category', 'case_count', 'appeal_requested_accounts', 'appeal_accepted_accounts', 'objection_accepted_accounts', 'actioned_accounts', 'actioned_tickets', 'loaded_at'})
+        self.assertEqual(cols & {'account_id', 'account_ref', 'case_id', 'case_ref', 'occurred_at', 'created_at', 'closed_at', 'appealed_at', 'actioned_at', 'removed_at'}, set())
+
         # 뷰는 현재 판만: E1 행은 판 하나, 등급별 매진 시각 R 3분·S 없음, 판매 곡선 R 3분 누적 100%
         self.assertEqual(self.q(f"SELECT uniqExact(run_id) FROM gold.mtr_event_metric WHERE event_id = '{E1}'")[0][0], 1)
         self.assertEqual(self.q(f"SELECT tier_id, sold_out_minute FROM gold.mtr_tier_sold_out WHERE event_id = '{E1}' ORDER BY tier_rank"), [('R', 3), ('S', None)])
@@ -246,7 +269,7 @@ class MetricsRules(unittest.TestCase):
         self.assertEqual(self.q(f"SELECT count() FROM gold.mtr_rule_check WHERE event_id = '{E1}'")[0][0], 18)
         print(f"[F-04-5] 전환율 {c['value']:.4f} 구간 [{c['ci_low']:.4f}, {c['ci_high']:.4f}] < 0.83 → {c['verdict']}, 기준선 n={c['baseline_n']} {c['baseline_shape']}; "
               f"입장 900 → HOLD(SAMPLE_SHORT); 소형 n=3 RANGE·WEAK, 대형 n=0 NONE; 매진 25분 → HIT; 등급 차이 1.0 → HIT; "
-              f"지표 {len(names)}개(번호 1~31) 모두 있음, 원천 없음 {len(none)}개")
+              f"지표 {len(names)}개(번호 1~32) 모두 있음, 원천 없음 {len(none)}개")
 
     def test_4_quality_failure_and_not_final_a_t20(self):
         """A-T20 ③ 품질 검사가 실패한 지표의 규칙은 판정 보류(데이터 품질 실패)이고 같은 판의 다른 규칙은 그대로 판정된다"""

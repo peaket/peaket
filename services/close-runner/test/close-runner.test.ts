@@ -268,6 +268,51 @@ describe('회차 기준 자료 파일 싣기(analytics §3.2)', () => {
     expect(JSON.parse(insert.body.trim())).toEqual(line);
     expect(insert.settings).toMatchObject({ input_format_skip_unknown_fields: 0, input_format_allow_errors_num: 0 });
   });
+
+  it('LCH-330 ① ops-fraud-summary/의 fraudSummaryJsonLines camelCase JSON을 bronze.brz_ops_fraud_summary snake_case로 싣는다(ADR-0470)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'intake-'));
+    mkdirSync(join(dir, 'ops-fraud-summary'));
+    const lines = [
+      { eventId: E, reasonCategory: 'MACRO_BOT', caseCount: 2, appealRequestedAccounts: 8, appealAcceptedAccounts: 3, objectionAcceptedAccounts: 1, actionedAccounts: 4, actionedTickets: 5 },
+      { eventId: E, reasonCategory: 'OTHER', caseCount: 1, appealRequestedAccounts: 4, appealAcceptedAccounts: 1, objectionAcceptedAccounts: 0, actionedAccounts: 2, actionedTickets: 2 },
+    ];
+    writeFileSync(join(dir, 'ops-fraud-summary', 'a-empty.jsonl'), '\n\n');
+    writeFileSync(join(dir, 'ops-fraud-summary', 'b-rows.jsonl'), `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+    const { ch, inserts } = fakeCh(() => [{ n: '0' }]);
+    const out = await loadIntakeDir(ch, dir);
+    expect(out.map((o) => [o.path, o.result, o.rows])).toEqual([
+      ['ops-fraud-summary/a-empty.jsonl', 'LOADED', 0],
+      ['ops-fraud-summary/b-rows.jsonl', 'LOADED', 2],
+    ]);
+    const insert = inserts.find((i) => i.table === 'bronze.brz_ops_fraud_summary')!;
+    expect(insert.body.trim().split('\n').map((l) => JSON.parse(l))).toEqual([
+      { event_id: E, reason_category: 'MACRO_BOT', case_count: 2, appeal_requested_accounts: 8, appeal_accepted_accounts: 3, objection_accepted_accounts: 1, actioned_accounts: 4, actioned_tickets: 5 },
+      { event_id: E, reason_category: 'OTHER', case_count: 1, appeal_requested_accounts: 4, appeal_accepted_accounts: 1, objection_accepted_accounts: 0, actioned_accounts: 2, actioned_tickets: 2 },
+    ]);
+    expect(insert.settings).toMatchObject({ input_format_skip_unknown_fields: 0, input_format_allow_errors_num: 0 });
+  });
+
+  it('LCH-330 ② ops-fraud-summary/에 모르는 칸·빠진 칸·모르는 사유 범주·잘못된 수·깨진 JSON 줄이 있으면 파일 전체를 거절한다(ADR-0470)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'intake-'));
+    mkdirSync(join(dir, 'ops-fraud-summary'));
+    const valid = { eventId: E, reasonCategory: 'MACRO_BOT', caseCount: 1, appealRequestedAccounts: 5, appealAcceptedAccounts: 1, objectionAcceptedAccounts: 0, actionedAccounts: 1, actionedTickets: 1 };
+    const { actionedTickets: _drop, ...missing } = valid;
+    const cases: [string, string][] = [
+      ['a-extra.jsonl', `${JSON.stringify({ ...valid, accountId: 'acct-1' })}\n`],
+      ['b-missing.jsonl', `${JSON.stringify(missing)}\n`],
+      ['c-reason.jsonl', `${JSON.stringify({ ...valid, reasonCategory: 'UNKNOWN' })}\n`],
+      ['d-negative.jsonl', `${JSON.stringify({ ...valid, caseCount: -1 })}\n`],
+      ['e-fraction.jsonl', `${JSON.stringify({ ...valid, appealRequestedAccounts: 1.5 })}\n`],
+      ['f-string-count.jsonl', `${JSON.stringify({ ...valid, actionedAccounts: '1' })}\n`],
+      ['g-broken.jsonl', `${JSON.stringify(valid)}\n{not-json\n`],
+    ];
+    for (const [name, body] of cases) writeFileSync(join(dir, 'ops-fraud-summary', name), body);
+    const { ch, inserts } = fakeCh(() => [{ n: '0' }]);
+    const out = await loadIntakeDir(ch, dir);
+    expect(out.map((o) => [o.path, o.result, o.reason])).toEqual(cases.map(([name]) => [`ops-fraud-summary/${name}`, 'REJECTED', 'INVALID_ROW']));
+    expect(inserts.filter((i) => i.table === 'bronze.brz_ops_fraud_summary')).toEqual([]);
+    expect(inserts.filter((i) => i.table === 'bronze.brz_intake_log').every((i) => i.body.includes('"INVALID_ROW"'))).toBe(true);
+  });
 });
 
 // A-T8(F-04-5 OPS-230 남은 몫): 마감마다 실시간 표(rt.v_cumulative)와 골드를 견줘 어긋난 퍼널 지표를 판정 보류로 넘긴다(analytics §4.4).

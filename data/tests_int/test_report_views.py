@@ -70,6 +70,10 @@ class ReportViews(unittest.TestCase):
                       column_names=['event_id', 'production_id', 'production_name', 'genre', 'venue_id', 'venue_name', 'starts_at', 'open_at', 'sale_end_at', 'seat_count', 'sale_policy', 'promoter_name', 'size_grade'])
         cls.ch.insert('bronze.brz_ref_seat_map', [[E, 1, 'A', 'A구역', 'R', 150_000, 2, 1, 2], [E, 1, 'B', 'B구역', 'S', 100_000, 20, 1, 20]],
                       column_names=['event_id', 'layout_version', 'section_id', 'section_name', 'tier_id', 'price', 'seat_count', 'seat_index_from', 'seat_index_to'])
+        # LCH-330 ⑤ 부정 예매 사건 집계 원천(ADR-0470): 소명 인정 2 ÷ 소명 요청 8 = 0.25
+        cls.ch.insert('bronze.brz_ops_fraud_summary', [[E, 'MACRO_BOT', 1, 8, 2, 1, 1, 2]],
+                      column_names=['event_id', 'reason_category', 'case_count', 'appeal_requested_accounts', 'appeal_accepted_accounts',
+                                    'objection_accepted_accounts', 'actioned_accounts', 'actioned_tickets'])
         R = lambda s: {'seatId': s, 'tierId': 'R', 'sectionId': 'A', 'price': 150_000}
         S = lambda s: {'seatId': s, 'tierId': 'S', 'sectionId': 'B', 'price': 100_000}
         # 오픈 5분: R 두 장(토스), 6분: S 한 장(포트원). R 등급은 2석이라 5분에 매진이다.
@@ -127,6 +131,11 @@ class ReportViews(unittest.TestCase):
         m = {row[0]: row[2] for row in metrics if row[1] == ''}
         self.assertEqual(m['sales_amount'], 500_000)  # F15 판매 500,000 − 되돌림 0
         self.assertEqual(m['sold_seats'], 3)
+        # LCH-330 ⑤ R3 리포트 지표 카드에 32번(소명 인정 비율)이 분자·분모·표본과 함께 보인다
+        card32 = [row for row in metrics if row[0] == 'fraud_appeal_acceptance_rate' and row[1] == '']
+        self.assertEqual(len(card32), 1)
+        self.assertAlmostEqual(card32[0][2], 0.25, places=9)
+        self.assertEqual(card32[0][3:6], (2.0, 8.0, 8))
         # 지표 카드의 마지막 칸(확정 여부)은 R3라 참이다
         self.assertTrue(all(row[9] == 1 for row in metrics))
         rules = {row[0]: row for row in rule_checks}
