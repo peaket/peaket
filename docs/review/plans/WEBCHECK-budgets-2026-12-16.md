@@ -9,10 +9,12 @@
 1. `tools/web-checks/budgets/limits.mjs`에 순수 함수 둘을 더한다.
    - `needsTbtRetry(median, limit)`: 총 차단 시간만 한도를 넘으면 `true`. LCP나 CLS도 넘으면 `false`(이미 실패라 더 잴 까닭이 없다). 한도와 같으면 넘은 것이 아니다.
    - `finalMedian(first, second)`: 두 번째가 없으면 `first`. 있으면 LCP·CLS는 첫 번째 값, 총 차단 시간은 두 값 가운데 작은 값. 그래서 두 번 모두 넘을 때만 한도를 넘는다.
+   - `measureWithRetry(measure, limit)`(시험 담당이 더하자고 해 받아들임, 2026-12-16): `measure`(`() => Promise<{ runs, median }>`)를 부르고 `needsTbtRetry`면 한 번만 더 부른다. 돌려주는 값은 `{ runs, retryRuns, firstMedian, retryMedian, median }`이다. 많아야 한 번 더 잰다는 규칙을 브라우저 없이 시험하려는 것이다. 한도는 재기 전에 계산한다.
 2. `lighthouse.spec.mjs`: 한 화면을 다섯 번 재는 부분을 함수로 묶고, `needsTbtRetry`면 한 번 더 부른다. 기록 파일에 `runs`(첫 번째), `retryRuns`(두 번째, 없으면 빈 배열), `firstMedian`, `retryMedian`(없으면 `null`), `median`(판정에 쓴 값)을 남긴다. 파트너 대역 확인과 월렛 LCP 요약은 지금처럼 첫 번째 회차로 하고, 파트너는 두 번째 회차에도 같은 확인을 한다. 다시 재는 것은 화면마다 한 번뿐이다.
 3. `report.mjs`: 다시 잰 화면은 판정 칸에 첫 값과 다시 잰 값을 함께 적는다(예 `한도 안(다시 잼: 202 → 102ms)`). 두 번 모두 넘으면 초과로 적고 두 값을 보인다.
 4. 시간: 화면 하나가 1분까지 걸리고 시험 한도가 3분이라 두 번 재도 든다. 넘치면 `lighthouse` 프로젝트의 한도만 늘린다.
 5. `tools/web-checks/seed-css/apps.mjs` 웹 `pages`에 `/en/my/tickets`(월렛 행)와 `/en/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01`(홈·공연 상세·굿즈 행)을 더한다. 이 목록을 함께 읽는 다른 검사(첫 화면 CSS, FE-T36 등)에도 두 주소가 들어간다. 그 검사의 기준선이 필요하면 잰 값으로 더하고 한국어 주소의 값은 바꾸지 않는다.
+   - `seed-css/css-baseline.json`에도 두 주소의 잰 값이 필요하면 더한다. `/en/events/…`는 `budgets/isr.spec.mjs`(캐시에 저장되는지 보는 검사)에도 들어간다. 통과하지 못하면 목록에서 빼지 말고 까닭을 보고한다.
 6. `js-baseline.json`에 두 주소의 잰 값을 더한다. 운영 빌드에서 이 검사로 잰 값을 쓰고, 재지 않은 값을 적지 않는다. 앞서 적힌 값(2026-12-15, 164.6kB·188.3kB)은 참고만 한다.
 
 ## 시험
@@ -107,5 +109,5 @@
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
-| plan | webcheck-budgets-plan | claude-opus-5-5 | 2026-12-16T20:20+09:00 | 2026-12-16T20:20+09:00 |
+| plan | webcheck-budgets-plan | claude-opus-5-5 | 2026-12-16T20:20+09:00 | 2026-12-16T20:44+09:00 |
 | test | webcheck-budgets-test | claude-opus-5-5 | 2026-12-16T20:27+09:00 | 2026-12-16T20:40+09:00 |
