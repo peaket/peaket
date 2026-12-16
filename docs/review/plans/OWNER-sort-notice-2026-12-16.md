@@ -110,7 +110,29 @@
 
 ## 시험 결과
 
-(구현 담당이 적는다)
+2026-12-16, 구현 담당. 시험 파일은 고치지 않았다.
+
+| 명령 | 결과 |
+| --- | --- |
+| 뿌리에서 `node --test tools/ci/sort-notice-shared.test.mjs` | 2개 모두 통과(⑤, ⑥) |
+| `apps/web`에서 `node --test`로 관련 시험 넷(`sort-notice` 둘, `checkout-sort-notice`, `policy-doc/model`)과 `scripts/l10n-phrases.test.mjs` | 17개 모두 통과 |
+| `apps/web`에서 `node scripts/l10n-phrases.mjs --check` | 문구 3,320개, 문제 0개 |
+| `pnpm --filter @peaket/web test`, `pnpm --filter @peaket/partner test` | 1,581개, 437개 모두 통과 |
+| `pnpm exec turbo run typecheck --filter=@peaket/web --filter=@peaket/partner` | 작업 14개 모두 통과 |
+| `apps/web/queue-room`에서 `pnpm typecheck` | 통과 |
+| 고친 `.ts` 다섯 파일의 `pnpm exec eslint` | 오류 없음 |
+| `apps/web/queue-room`에서 `pnpm build` 뒤 `pnpm size` | JS 31.13kB(한도 50kB), CSS 6.61kB(한도 9.99kB). 모두 gzip |
+| `apps/web/queue-room`에서 `pnpm test`(용량 한도 시험 포함) | 129개 모두 통과 |
+
+**대기실 화면**: `lobby.ts`와 `modals.ts`는 글 배열을 문단마다 `<p>`로 그려 고칠 것이 없다.
+
+**320 폭**: 대기실 개발 서버와 가짜 API를 띄우고 앱 안 브라우저로 한국어 화면을 봤다.
+
+- 로비(320×800): 안내가 세 문단으로 나오고 가로로 넘치지 않는다(문서 폭 320, 상자 폭 288).
+- '순번 안내' 시트(320×800): 가로로 넘치지 않는다. 내용 높이가 808로 시트 776보다 커서 시트 안에서 조금 스크롤된다.
+- '순번 안내' 시트(320×568): 첫 초점이 맨 아래 [닫기]로 가서 시트가 264px 내려간 채 열린다. 제목과 하이브리드 안내의 앞부분은 위로 올려야 보인다. 옛 글로 바꿔 재면 내용 높이가 632라 전에도 88px쯤 내려갔고, 글이 길어져 더 커졌다. 첫 초점은 모든 시트가 함께 쓰는 동작이라 이 묶음에서 바꾸지 않았다.
+
+**못 본 것**: 공연 상세·결제·고객센터·판매 조건·위저드 화면은 브라우저로 보지 않았다. 영어·일본어·중국어 화면과 Chrome 밖의 브라우저도 못 봤다.
 
 ## 담당 표
 
@@ -119,3 +141,4 @@
 | plan | owner-sort-notice-plan | claude-opus-5-5 | 2026-12-16T19:14+09:00 | 2026-12-16T19:38+09:00 |
 | test | owner-sort-notice-test | claude-opus-5-5 | 2026-12-16T19:15+09:00 | 2026-12-16T19:26+09:00 |
 | review | owner-sort-notice-review | claude-opus-5-5 | 2026-12-16T19:32+09:00 | 2026-12-16T19:36+09:00 |
+| impl | owner-sort-notice-impl | claude-opus-5-5 | 2026-12-16T19:39+09:00 | 2026-12-16T19:43+09:00 |
