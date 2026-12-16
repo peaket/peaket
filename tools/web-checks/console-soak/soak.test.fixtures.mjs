@@ -7,11 +7,11 @@ import { buildPlan } from './plan.mjs';
 
 const doc = (path) => readFileSync(new URL(`../../../docs/${path}`, import.meta.url), 'utf8');
 
-/** 글에서 첫 묶음의 숫자를 읽는다. 없으면 정본이 바뀐 것이라 던진다 */
-function num(text, pattern, what) {
+/** 글에서 첫 묶음의 숫자를 읽는다(한글로 쓴 수는 words로 옮긴다). 없으면 정본이 바뀐 것이라 던진다 */
+function num(text, pattern, what, words = {}) {
   const m = pattern.exec(text);
   if (!m) throw new Error(`정본에서 ${what}을 읽지 못했다: ${pattern}`);
-  return Number(m[1]);
+  return words[m[1]] ?? Number(m[1]);
 }
 
 const MIN = 60_000;
@@ -38,6 +38,8 @@ export function loadCanon() {
     inpMs: num(row, /INP (\d+)ms/, 'INP 한도'),
     burstStartMs: num(how, /시작 (\d+)분 뒤/, '경보 몰림 시작') * MIN,
     sampleEveryMs: num(how, /(\d+)분마다 가비지/, '힙 재는 간격') * MIN,
+    actionsPerCycle: num(how, /바퀴마다 (두) 번을 못 채우면/, '바퀴마다 조작 수', { 두: 2 }),
+    stuckSamples: num(how, /표본 (셋)이 잇달아 같은 값/, '멈춤으로 보는 표본 수', { 셋: 3 }),
     settleMs: num(how, /(\d+)초가 지난 때만/, '조작 뒤 재기까지') * 1000,
     inpDropEvery: num(how, /INP는 (\d+)번마다/, 'INP에서 빼는 간격'),
     streamRatio: num(how, /정한 양의 (\d+)%/, '스트림 양') / 100,
@@ -77,6 +79,9 @@ export function enumOf(name, property) {
   return m[1].split(',').map((s) => s.trim());
 }
 
+/** 한 프로필의 조작 시간. 탭 전환과 명령 화면 여닫기를 count번씩 */
+export const clicks = (count, ms) => ({ tab: Array(count).fill(ms), command: Array(count).fill(ms) });
+
 /**
  * 모든 기준을 지킨 기록. 계획의 표본 시각을 그대로 쓰고, 힙과 DOM은 일정하고, 화면 글은 표본마다 다르다.
  * 시험은 여기서 한 칸만 바꿔 판정이 어떻게 달라지는지 본다.
@@ -95,7 +100,7 @@ export function goodRecord(target, mode = 'full', patch = {}) {
     samples: plan.sampleMs.map((atMs, i) => ({ atMs, heapBytes: 72_000_000, nodes: 4_000, text: `판매 ${i}` })),
     longTasks: [],
     excludedWindows: [],
-    interactions: isConsole ? { desktop: Array(120).fill(80), tablet: Array(120).fill(150) } : null,
+    interactions: isConsole ? { desktop: clicks(plan.cycles.length * 2, 80), tablet: clicks(plan.cycles.length * 2, 150) } : null,
     resumeMs: plan.hides.map(() => 900),
     stream: { expected: 1_000, delivered: 1_000 },
     alerts: isConsole ? { expected: 1_200, delivered: 1_200 } : null,

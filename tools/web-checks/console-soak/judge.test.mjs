@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calmLongTasks, domGrowth, exitCodeOf, heapGrowthPerHour, inpOf, invalidReasons, judge, summaryMarkdown } from './judge.mjs';
-import { criterion, goodRecord, loadCanon } from './soak.test.fixtures.mjs';
+import { clicks, criterion, goodRecord, loadCanon } from './soak.test.fixtures.mjs';
 
 const canon = loadCanon();
 const HOUR = 3_600_000;
@@ -19,7 +19,7 @@ function withSamples(record, f) {
 
 /** 30분 시점의 힙을 기준으로 시간당 ratio만큼 곧게 느는 기록 */
 const growing = (ratio, target = 'console') => {
-  const base = 72_000_000; // 5%가 1ms에 1바이트로 떨어지는 크기라 경계에서 반올림이 끼지 않는다
+  const base = 72_000_000;
   const record = goodRecord(target);
   return withSamples(record, (s) => ({ heapBytes: base + ((s.atMs - record.plan.warmupMs) * (base * ratio)) / HOUR }));
 };
@@ -45,16 +45,18 @@ test('FE-T27 ②-2 표본이 둘보다 적으면 기울기를 내지 않고 던�
   assert.throws(() => heapGrowthPerHour([{ atMs: 0, heapBytes: 100 }]), Error);
 });
 
-test('FE-T27 ②-3 시간당 증가가 정확히 한도면 통과하고 조금이라도 넘으면 실패한다', () => {
+test('FE-T27 ②-3 시간당 증가가 한도 바로 아래면 통과하고 바로 위면 실패한다', () => {
+  // 정확히 한도인 값은 식을 세우는 차례에 따라 소수 끝자리가 갈려 보지 않는다
+  const step = 0.000_001;
   for (const target of ['console', 'partner']) {
-    const at = judge(growing(canon.heapPerHour, target));
+    const at = judge(growing(canon.heapPerHour - step, target));
     const heap = criterion(at, 'heap');
     assert.equal(heap.status, 'pass', target);
-    near(heap.value, canon.heapPerHour, `${target} 값`);
+    near(heap.value, canon.heapPerHour - step, `${target} 값`);
     assert.equal(heap.limit, canon.heapPerHour, target);
     assert.equal(at.status, 'pass', target);
 
-    const over = judge(growing(canon.heapPerHour + 0.0001, target));
+    const over = judge(growing(canon.heapPerHour + step, target));
     assert.equal(criterion(over, 'heap').status, 'fail', target);
     assert.equal(over.status, 'fail', target);
   }
@@ -154,6 +156,35 @@ test('FE-T27 ④-3 경보 몰림 구간은 기록이 아니라 계획에서 읽�
   assert.equal(at(HOUR + MIN + 1), 'fail');
 });
 
+test('FE-T27 ④-4 긴 작업이나 뺀 구간의 목록이 없으면 긴 작업은 판정 못 함이다', () => {
+  for (const field of ['longTasks', 'excludedWindows']) {
+    for (const value of [null, undefined, {}, 0]) {
+      const verdict = judge(goodRecord('console', 'full', { [field]: value }));
+      assert.equal(criterion(verdict, 'long-task').status, 'undetermined', `${field} ${value}`);
+      assert.equal(verdict.status, 'undetermined', `${field} ${value}`);
+    }
+  }
+});
+
+test('FE-T27 ④-5 처음 30분 뒤의 절반까지 빼면 보고, 절반을 넘게 빼면 긴 작업은 판정 못 함이다', () => {
+  const { plan } = goodRecord('console');
+  const half = (plan.durationMs - plan.warmupMs) / 2;
+  const from = plan.warmupMs;
+  const of = (excludedWindows, longTasks = []) => judge(goodRecord('console', 'full', { excludedWindows, longTasks }));
+  const status = (windows) => criterion(of(windows), 'long-task').status;
+  assert.equal(status([{ startMs: from, endMs: from + half }]), 'pass');
+  assert.equal(status([{ startMs: from, endMs: from + half + 1 }]), 'undetermined');
+  // 처음 30분에 걸친 몫은 세지 않고, 겹친 구간은 한 번만 센다
+  assert.equal(status([{ startMs: 0, endMs: from + half }]), 'pass');
+  const most = { startMs: from + MIN, endMs: from + MIN + half * 0.9 };
+  const inside = { startMs: most.startMs + MIN, endMs: most.endMs - MIN };
+  assert.equal(status([inside, most, most]), 'pass');
+  assert.equal(status([most, { startMs: most.endMs - MIN, endMs: most.endMs + half * 0.2 }]), 'undetermined');
+  // 실행 전체를 빼 긴 작업을 모두 가린 기록
+  const tasks = Array.from({ length: 100 }, (_, i) => ({ atMs: from + i * MIN, durationMs: 80 }));
+  assert.equal(of([{ startMs: 0, endMs: plan.durationMs }], tasks).status, 'undetermined');
+});
+
 // ⑤ INP
 
 test('FE-T27 ⑤-1 INP는 50번마다 가장 느린 하나를 뺀 나머지의 최댓값이다', () => {
@@ -170,37 +201,62 @@ test('FE-T27 ⑤-1 INP는 50번마다 가장 느린 하나를 뺀 나머지의 �
   assert.throws(() => inpOf([]), Error);
 });
 
-test('FE-T27 ⑤-2 데스크톱과 태블릿 프로필을 따로 보고, 한도까지 통과하고 넘으면 실패한다', () => {
+test('FE-T27 ⑤-2 데스크톱과 태블릿 프로필을 따로 보고, 탭 전환과 명령 화면의 느린 조작을 한도 양쪽에서 가린다', () => {
+  const n = canon.consoleCycles * canon.actionsPerCycle;
   for (const [id, key, otherId, other] of [
     ['inp-desktop', 'desktop', 'inp-tablet', 'tablet'],
     ['inp-tablet', 'tablet', 'inp-desktop', 'desktop'],
   ]) {
-    // 마흔 번이라 빠지는 값이 없다
-    const of = (ms) => judge(goodRecord('console', 'full', { interactions: { [other]: Array(40).fill(90), [key]: [...Array(39).fill(90), ms] } }));
-    const at = of(canon.inpMs);
-    assert.equal(criterion(at, id).status, 'pass', id);
-    assert.equal(criterion(at, id).value, canon.inpMs, id);
-    assert.equal(criterion(at, id).limit, canon.inpMs, id);
-    assert.equal(at.status, 'pass', id);
-    const over = of(canon.inpMs + 1);
-    assert.equal(criterion(over, id).status, 'fail', id);
-    assert.equal(criterion(over, otherId).status, 'pass', id);
-    assert.equal(over.status, 'fail', id);
+    for (const kind of ['tab', 'command']) {
+      // 둘을 합치면 여든 번이라 하나가 빠진다. 느린 것을 둘 넣어 하나가 남게 한다
+      const of = (ms, slow = 2) => {
+        const mine = clicks(n, 90);
+        mine[kind] = [...Array(n - slow).fill(90), ...Array(slow).fill(ms)];
+        return judge(goodRecord('console', 'full', { interactions: { [other]: clicks(n, 90), [key]: mine } }));
+      };
+      const at = of(canon.inpMs);
+      assert.equal(criterion(at, id).status, 'pass', `${id} ${kind}`);
+      assert.equal(criterion(at, id).value, canon.inpMs, `${id} ${kind}`);
+      assert.equal(criterion(at, id).limit, canon.inpMs, `${id} ${kind}`);
+      assert.equal(at.status, 'pass', `${id} ${kind}`);
+      const over = of(canon.inpMs + 1);
+      assert.equal(criterion(over, id).status, 'fail', `${id} ${kind}`);
+      assert.equal(criterion(over, otherId).status, 'pass', `${id} ${kind}`);
+      assert.equal(over.status, 'fail', `${id} ${kind}`);
+      // 탭과 명령 화면을 따로 내면 마흔 번씩이라 하나도 빠지지 않아 실패한다
+      assert.equal(criterion(of(5_000, 1), id).value, 90, `${id} ${kind} 하나는 빠진다`);
+    }
   }
 });
 
-test('FE-T27 ⑤-3 조작 수가 계획의 바퀴 수보다 적으면 그 프로필만 판정 못 함이다', () => {
-  const of = (desktop, tablet) => judge(goodRecord('console', 'full', { interactions: { desktop: Array(desktop).fill(80), tablet: Array(tablet).fill(80) } }));
-  const n = canon.consoleCycles;
-  assert.equal(of(n, n).status, 'pass');
-  const few = of(n - 1, n);
-  assert.equal(criterion(few, 'inp-desktop').status, 'undetermined');
-  assert.equal(criterion(few, 'inp-tablet').status, 'pass');
-  assert.equal(few.status, 'undetermined');
-  const none = of(n, 0);
-  assert.equal(criterion(none, 'inp-tablet').status, 'undetermined');
-  assert.equal(criterion(none, 'inp-desktop').status, 'pass');
-  assert.equal(none.status, 'undetermined');
+test('FE-T27 ⑤-3 탭 전환이나 명령 화면 조작이 바퀴마다 두 번을 못 채우면 그 프로필만 판정 못 함이다', () => {
+  const n = canon.consoleCycles * canon.actionsPerCycle;
+  for (const [id, key, otherId, other] of [
+    ['inp-desktop', 'desktop', 'inp-tablet', 'tablet'],
+    ['inp-tablet', 'tablet', 'inp-desktop', 'desktop'],
+  ]) {
+    for (const kind of ['tab', 'command']) {
+      // 다른 쪽이 아무리 많아도 채워 주지 않는다
+      for (const few of [Array(n - 1).fill(80), [], null, undefined]) {
+        const mine = { ...clicks(n * 5, 80), [kind]: few };
+        const verdict = judge(goodRecord('console', 'full', { interactions: { [other]: clicks(n, 80), [key]: mine } }));
+        assert.equal(criterion(verdict, id).status, 'undetermined', `${id} ${kind} ${few?.length}`);
+        assert.equal(criterion(verdict, otherId).status, 'pass', `${id} ${kind}`);
+        assert.equal(verdict.status, 'undetermined', `${id} ${kind}`);
+      }
+    }
+  }
+  assert.equal(judge(goodRecord('console', 'full', { interactions: { desktop: clicks(n, 80), tablet: clicks(n, 80) } })).status, 'pass');
+});
+
+test('FE-T27 ⑤-4 조작 시간 가운데 수가 아닌 것이 있으면 그 프로필은 판정 못 함이다', () => {
+  const n = canon.consoleCycles * canon.actionsPerCycle;
+  for (const bad of [null, undefined, Number.NaN]) {
+    const tablet = { tab: [...Array(n).fill(80), bad], command: Array(n).fill(80) };
+    const verdict = judge(goodRecord('console', 'full', { interactions: { desktop: clicks(n, 80), tablet } }));
+    assert.equal(criterion(verdict, 'inp-tablet').status, 'undetermined', `${bad}`);
+    assert.equal(criterion(verdict, 'inp-desktop').status, 'pass', `${bad}`);
+  }
 });
 
 // ⑥ memlab·그래프
@@ -210,7 +266,9 @@ test('FE-T27 ⑥-1 memlab 누수는 0만 통과하고, 오류와 모름은 판�
     [{ leaks: 0 }, 'pass'],
     [{ leaks: 1 }, 'fail'],
     [{ error: '스냅숏을 읽지 못했다' }, 'undetermined'],
-    [{ leaks: null }, 'undetermined'],
+    ...[null, undefined, Number.NaN, '0', []].map((leaks) => [{ leaks }, 'undetermined']),
+    [{}, 'undetermined'],
+    [undefined, 'undetermined'],
     [null, 'undetermined'],
   ]) {
     const verdict = judge(goodRecord('console', 'full', { memlab }));
@@ -223,6 +281,9 @@ test('FE-T27 ⑥-2 관제 그래프는 캔버스가 없으면 대상 없음이�
   for (const [charts, status, total] of [
     [{ canvases: 0, maxPoints: null }, 'not-applicable', 'pass'],
     [{ canvases: 2, maxPoints: null }, 'undetermined', 'undetermined'],
+    [{ canvases: 2, maxPoints: undefined }, 'undetermined', 'undetermined'],
+    [{ canvases: 2, maxPoints: Number.NaN }, 'undetermined', 'undetermined'],
+    [{}, 'undetermined', 'undetermined'],
     [{ canvases: 2, maxPoints: canon.chartPoints }, 'pass', 'pass'],
     [{ canvases: 2, maxPoints: canon.chartPoints + 1 }, 'fail', 'fail'],
     [{ canvases: null, maxPoints: null }, 'undetermined', 'undetermined'],
@@ -239,6 +300,8 @@ test('FE-T27 ⑥-3 파트너 그래프는 계약의 점 상한까지 통과하�
     [{ canvases: 1, maxPoints: canon.minutePoints }, 'pass'],
     [{ canvases: 1, maxPoints: canon.minutePoints + 1 }, 'fail'],
     [{ canvases: 1, maxPoints: null }, 'undetermined'],
+    [{ canvases: 1, maxPoints: undefined }, 'undetermined'],
+    [{ canvases: 1, maxPoints: Number.NaN }, 'undetermined'],
     [{ canvases: 0, maxPoints: null }, 'undetermined'],
     [null, 'undetermined'],
   ]) {
@@ -352,13 +415,30 @@ test('FE-T27 ⑦-8 스트림이나 경보가 정한 양의 90%에 못 미치면 
   assert.match(reasons({ alerts: null }), /경보/);
 });
 
-test('FE-T27 ⑦-9 화면 값이 처음부터 또는 도중에 멈추면 무효다', () => {
+test('FE-T27 ⑦-9 화면 값은 표본 셋이 잇달아 같으면 어디서든 무효이고, 둘씩 같은 것은 괜찮다', () => {
+  const stuck = canon.stuckSamples;
   for (const target of ['console', 'partner']) {
-    const stuckFrom = (ratio) => withSamples(goodRecord(target), (s, i, n) => (i >= n * ratio ? { text: '멈춘 값' } : {}));
-    const always = withSamples(goodRecord(target), () => ({ text: '멈춘 값' }));
-    for (const [name, record] of [['처음부터', always], ['가운데부터', stuckFrom(0.5)], ['마지막 4분의 1', stuckFrom(0.75)]]) {
-      assert.match(invalidReasons(record).join('\n'), /화면 값/, `${target} ${name}`);
-      assert.equal(judge(record).status, 'undetermined', `${target} ${name}`);
+    const record = goodRecord(target);
+    const withText = (f) => ({ ...record, samples: record.samples.map((s, i) => ({ ...s, text: f(i, s.text) })) });
+    for (let from = 0; from + stuck <= record.samples.length; from += 1) {
+      const frozen = withText((i, text) => (i >= from && i < from + stuck ? '멈춘 값' : text));
+      assert.match(invalidReasons(frozen).join('\n'), /화면 값/, `${target} ${from}번째부터`);
+      assert.equal(judge(frozen).status, 'undetermined', `${target} ${from}번째부터`);
+    }
+    // 모든 값이 (셋 − 하나)번씩 이어지는 기록과, 떨어진 자리에서 같은 값이 되풀이되는 기록
+    for (const ok of [withText((i) => `값 ${Math.floor(i / (stuck - 1))}`), withText((i) => `값 ${i % 2}`)]) {
+      assert.deepEqual(invalidReasons(ok), [], target);
+      assert.equal(judge(ok).status, 'pass', target);
+    }
+  }
+});
+
+test('FE-T27 ⑦-23 화면 글이 비었거나 글이 아닌 표본이 하나라도 있으면 무효다', () => {
+  for (const target of ['console', 'partner']) {
+    for (const text of ['', null, undefined, 1_820]) {
+      const record = withSamples(goodRecord(target), (s, i) => (i === 3 ? { text } : {}));
+      assert.match(invalidReasons(record).join('\n'), /화면 값/, `${target} ${text}`);
+      assert.equal(judge(record).status, 'undetermined', `${target} ${text}`);
     }
   }
 });
@@ -386,10 +466,22 @@ test('FE-T27 ⑦-12 무효가 아니면 실패가 판정 못 함보다 앞선다
   assert.equal(verdict.status, 'fail');
 });
 
-test('FE-T27 ⑦-13 재지 못한 칸(null)은 통과가 아니라 판정 못 함이다', () => {
-  for (const field of ['elapsedMs', 'samples', 'stream', 'charts', 'pageErrors']) {
+test('FE-T27 ⑦-13 재지 못한 칸(null·undefined·NaN)은 통과가 아니라 판정 못 함이다', () => {
+  for (const field of ['elapsedMs', 'samples', 'stream', 'charts']) {
     for (const target of ['console', 'partner']) {
-      assert.equal(judge(goodRecord(target, 'full', { [field]: null })).status, 'undetermined', `${target} ${field}`);
+      for (const value of [null, undefined, Number.NaN]) {
+        assert.equal(judge(goodRecord(target, 'full', { [field]: value })).status, 'undetermined', `${target} ${field} ${value}`);
+      }
+    }
+  }
+  // 오류 목록과 하네스가 적는 무효 사유는 배열이어야 '없음'을 안다
+  for (const field of ['pageErrors', 'invalid']) {
+    for (const target of ['console', 'partner']) {
+      for (const value of [null, undefined, '', {}]) {
+        const record = goodRecord(target, 'full', { [field]: value });
+        assert.notDeepEqual(invalidReasons(record), [], `${target} ${field} ${value}`);
+        assert.equal(judge(record).status, 'undetermined', `${target} ${field} ${value}`);
+      }
     }
   }
   for (const patch of [
@@ -399,28 +491,30 @@ test('FE-T27 ⑦-13 재지 못한 칸(null)은 통과가 아니라 판정 못 �
     { alerts: null },
     { stream: { expected: 1_000, delivered: null } },
     { stream: { expected: null, delivered: 1_000 } },
-    { interactions: { desktop: null, tablet: Array(40).fill(80) } },
-    { interactions: { desktop: Array(40).fill(80), tablet: null } },
+    { stream: { expected: 1_000, delivered: Number.NaN } },
+    { stream: {} },
+    { alerts: {} },
+    { interactions: {} },
+    { interactions: { desktop: null, tablet: clicks(40, 80) } },
+    { interactions: { desktop: clicks(40, 80), tablet: null } },
   ]) {
     assert.equal(judge(goodRecord('console', 'full', patch)).status, 'undetermined', JSON.stringify(patch).slice(0, 60));
   }
 });
 
-test('FE-T27 ⑦-14 표본 하나라도 힙·DOM을 못 쟀으면 0으로 세지 않고 그 기준이 판정 못 함이다', () => {
+test('FE-T27 ⑦-14 표본 하나라도 힙·DOM이 0보다 큰 수가 아니면 그 기준이 판정 못 함이다', () => {
   const missing = (key, value, where) => judge(withSamples(goodRecord('console'), (s, i, n) => (where(i, n) ? { [key]: value } : {})));
   const last = (i, n) => i === n - 1;
   const all = () => true;
   for (const [id, key] of [['heap', 'heapBytes'], ['dom', 'nodes']]) {
     for (const where of [last, all]) {
-      const verdict = missing(key, null, where);
-      assert.equal(criterion(verdict, id).status, 'undetermined', id);
-      assert.equal(verdict.status, 'undetermined', id);
+      for (const value of [null, undefined, Number.NaN, 0, -1]) {
+        const verdict = missing(key, value, where);
+        assert.equal(criterion(verdict, id).status, 'undetermined', `${id} ${value}`);
+        assert.equal(verdict.status, 'undetermined', `${id} ${value}`);
+      }
     }
   }
-  // 화면 글을 읽지 못한 실행은 값이 움직였는지 모른다
-  assert.equal(missing('text', null, all).status, 'undetermined');
-  // 힙 0은 잰 값이 아니다
-  assert.equal(criterion(missing('heapBytes', 0, all), 'heap').status, 'undetermined');
 });
 
 test('FE-T27 ⑦-15 아무것도 재지 못한 빈 기록은 판정 못 함이고 기준이 하나도 통과하지 않는다', () => {

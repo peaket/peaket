@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TARGETS, buildPlan } from './plan.mjs';
-import { loadCanon } from './soak.test.fixtures.mjs';
+import { invalidReasons } from './judge.mjs';
+import { goodRecord, loadCanon } from './soak.test.fixtures.mjs';
 
 const canon = loadCanon();
 const SEC = 1_000;
@@ -21,6 +22,9 @@ const busyWindows = (plan) =>
     ...plan.cycles.map((c) => ({ what: '조작', startMs: c.atMs, endMs: c.atMs + c.durationMs })),
     ...plan.hides.map((h) => ({ what: '숨김', startMs: h.atMs, endMs: h.atMs + h.durationMs })),
   ].sort((a, b) => a.startMs - b.startMs);
+
+/** 이웃한 값의 차이 */
+const gapsOf = (xs) => xs.slice(1).map((x, i) => x - xs[i]);
 
 const ascending = (xs) => xs.every((x, i) => Number.isFinite(x) && x >= 0 && (i === 0 || x > xs[i - 1]));
 
@@ -55,7 +59,7 @@ test('FE-T27 ①-3 정식 계획은 처음부터 끝까지 정본 간격으로 �
     const plan = buildPlan({ target, mode: 'full' });
     const s = plan.sampleMs;
     assert.ok(s.length > 1, target);
-    assert.deepEqual([...new Set(s.slice(1).map((x, i) => x - s[i]))], [canon.sampleEveryMs], `${target} 표본 간격`);
+    assert.deepEqual([...new Set(gapsOf(s))], [canon.sampleEveryMs], `${target} 표본 간격`);
     assert.ok(s[0] >= 0 && s[0] <= canon.sampleEveryMs, `${target} 첫 표본 ${s[0]}`);
     assert.ok(s.at(-1) <= plan.durationMs && s.at(-1) >= plan.durationMs - canon.sampleEveryMs, `${target} 마지막 표본 ${s.at(-1)}`);
     assert.ok(s.includes(canon.warmupMs), `${target} 기준이 되는 첫 표본`);
@@ -148,4 +152,32 @@ test('FE-T27 ①-9 길이를 줄여 달라는 값을 함께 넘겨도 정식 길
   const plan = buildPlan({ target: 'console', mode: 'full', durationMs: 1_000, warmupMs: 0 });
   assert.equal(plan.durationMs, canon.consoleMs);
   assert.equal(plan.warmupMs, canon.warmupMs);
+});
+
+test('FE-T27 ①-10 파트너 연기 확인은 값이 바뀌는 주기(1분)보다 자주 재지 않아, 언제 시작해도 화면 값 멈춤이 아니다', () => {
+  const plan = buildPlan({ target: 'partner', mode: 'smoke' });
+  assert.ok(Math.min(...gapsOf(plan.sampleMs)) >= MIN, `표본 ${plan.sampleMs}`);
+  // 판매 값은 매분 0초에 바뀌고 화면은 0~5초 늦게 받는다. 시작 초와 늦음을 모두 넣어 본다
+  for (let startSec = 0; startSec < 60; startSec += 1) {
+    for (const lateSec of [0, 5]) {
+      const record = goodRecord('partner', 'smoke');
+      const samples = record.samples.map((s) => ({ ...s, text: `판매 ${1_000 + Math.floor((s.atMs / SEC + startSec - lateSec) / 60)}` }));
+      assert.deepEqual(invalidReasons({ ...record, samples }), [], `${startSec}초에 시작, ${lateSec}초 늦음`);
+    }
+  }
+});
+
+test('FE-T27 ①-11 정식 계획의 조작과 숨김은 처음 30분 뒤부터 끝까지 고르게 퍼진다', () => {
+  for (const [target, starts] of [
+    ['console', (plan) => plan.cycles.map((c) => c.atMs)],
+    ['partner', (plan) => plan.hides.map((h) => h.atMs)],
+  ]) {
+    const plan = buildPlan({ target, mode: 'full' });
+    const at = starts(plan);
+    assert.ok(at[0] >= canon.warmupMs, `${target} 첫 시작 ${at[0]}`);
+    const widest = ((plan.durationMs - canon.warmupMs) / at.length) * 1.5;
+    // 앞에 몰려도 뒤에 몰려도 걸리게, 처음 30분이 끝난 때와 실행이 끝나는 때를 양 끝에 둔다
+    const wide = gapsOf([canon.warmupMs, ...at, plan.durationMs]).filter((gap) => gap > widest);
+    assert.deepEqual(wide, [], `${target} 간격은 ${widest}ms 안이다`);
+  }
 });

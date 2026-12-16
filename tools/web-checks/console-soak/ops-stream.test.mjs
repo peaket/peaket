@@ -159,21 +159,26 @@ test('FE-T27 ⑧-7 위젯 조회는 흐름과 같은 칸을 주고(그래프 창
 });
 
 test('FE-T27 ⑧-8 경보 몰림은 시작해야 나오고, 정한 빠르기로 서로 다른 경보를 정확히 그 수만 보낸다', LIMIT, async (t) => {
-  const ops = await stage(t, { intervalMs: 20, burst: { perSecond: 10, seconds: 2 } });
+  const intervalMs = 100;
+  const ops = await stage(t, { intervalMs, burst: { perSecond: 10, seconds: 2 } });
   const live = await openSse(`${ops.origin}/v1/ops/live`);
   const widgets = await openSse(widgetUrl(ops, EVENT_A, ['rt-sales.summary']));
-  await until(() => widgets.of('widget').length >= 10, '몰림 전 위젯 사건');
+  await until(() => widgets.of('widget').length >= 5, '몰림 전 위젯 사건');
   assert.deepEqual(live.of('alert'), []);
   assert.deepEqual((await json(`${ops.origin}/v1/ops/alerts`)).body.items, []);
 
   const started = performance.now();
+  const before = widgets.of('widget').length;
   ops.startBurst();
   await until(() => live.of('alert').length >= 20, '경보 스무 건');
   const elapsed = performance.now() - started;
   // 초마다 묶어 보내도 둘째 묶음은 1초 뒤다. 한꺼번에 쏟으면 여기서 걸린다
   assert.ok(elapsed >= 900, `스무 건이 ${elapsed}ms 만에 왔다`);
+  // 느린 쪽은 벽시계 대신 같은 동안의 위젯 사건 수로 본다. 2초 몫의 몰림이 세 배로 늘어지면 정본보다 약하고, 판정이 빼는 1분을 벗어난다
   const seen = widgets.of('widget').length;
-  await until(() => widgets.of('widget').length >= seen + 25, '몰림이 끝난 뒤의 위젯 사건');
+  const planned = 2_000 / intervalMs;
+  assert.ok(seen - before <= planned * 1.5, `몰림 동안 위젯 사건이 ${planned}번쯤이어야 하는데 ${seen - before}번이다`);
+  await until(() => widgets.of('widget').length >= seen + 6, '몰림이 끝난 뒤의 위젯 사건');
   assert.equal(live.of('alert').length, 20);
   assert.equal(new Set(live.of('alert').map((a) => a.alertId)).size, 20);
   assert.equal(ops.stats.alertEvents, 20);
@@ -238,39 +243,45 @@ test('FE-T27 ⑧-12 셈은 실제로 보낸 사건과 열린 흐름 수이고 �
   await until(() => ops.stats.openWidgetStreams === 0 && ops.stats.openLiveStreams === 0, '모두 닫힘');
 });
 
-test('FE-T27 ⑧-13 닫힌 연결의 타이머는 남지 않는다(여러 번 다시 열어도 늘지 않는다)', LIMIT, async (t) => {
-  // 간격을 이 시험만의 값으로 두고 그 간격의 타이머를 센다. unref한 타이머도 잡힌다
-  const intervalMs = 37;
+test('FE-T27 ⑧-13 닫힌 연결의 타이머는 남지 않는다(타이머를 어떻게 걸었든 연 만큼 되돌아온다)', LIMIT, async (t) => {
+  // 기다림 값을 가리지 않고 이 프로세스의 살아 있는 타이머를 모두 센다. unref한 것도, 이어 거는 setTimeout도 잡힌다
   const alive = new Set();
   const hook = createHook({
-    init(id, type, _trigger, resource) {
-      if (type === 'Timeout' && (resource._idleTimeout === intervalMs || resource._idleTimeout === 15_000)) alive.add(id);
+    init(id, type) {
+      if (type === 'Timeout') alive.add(id);
     },
     destroy(id) {
       alive.delete(id);
     },
   }).enable();
   t.after(() => hook.disable());
-  const ops = await startOpsStream({ intervalMs });
-  t.after(() => ops.close());
-  const round = async () => {
-    const live = await openSse(`${ops.origin}/v1/ops/live`);
-    const widgets = await openSse(widgetUrl(ops, EVENT_A, ['rt-sales.summary']));
-    await until(() => widgets.of('widget').length >= 2, '사건 둘');
-    const open = alive.size;
-    live.close();
-    widgets.close();
-    await until(() => ops.stats.openWidgetStreams === 0 && ops.stats.openLiveStreams === 0, '닫힘');
-    return open;
+  // until은 타이머로 기다려 셈에 섞인다. 여기서는 사건 고리를 돌려 기다린다
+  const settle = async (most) => {
+    const deadline = performance.now() + 10_000;
+    while (alive.size > most && performance.now() < deadline) await new Promise((resolve) => setImmediate(resolve));
+    return alive.size;
   };
-  assert.ok((await round()) > 0, '간격 타이머를 셀 수 있다');
-  for (let i = 0; i < 9; i += 1) await round();
-  const sent = ops.stats.widgetEvents;
-  // 흐름마다 타이머를 두면 0, 대역 전체가 하나를 나눠 쓰면 하트비트까지 둘이다
-  await until(() => alive.size <= 2, `남은 타이머 ${alive.size}개`);
-  assert.equal(ops.stats.widgetEvents, sent);
+  const ops = await startOpsStream({ intervalMs: 37 });
+  t.after(() => ops.close());
+  const before = alive.size;
+  // 셈이 되는지 먼저 본다. 셀 수 없으면 아래가 늘 통과한다
+  const probe = setTimeout(() => {}, 60_000).unref();
+  assert.equal(alive.size, before + 1);
+  clearTimeout(probe);
+  assert.equal(await settle(before), before);
+  const openAndClose = async (url, event) => {
+    const streams = await Promise.all(Array.from({ length: 5 }, () => openSse(url)));
+    await until(() => streams.every((s) => s.of(event).length >= 1), `${event} 사건`);
+    for (const s of streams) s.close();
+    await until(() => ops.stats.openWidgetStreams === 0 && ops.stats.openLiveStreams === 0, '닫힘');
+  };
+  for (const [url, event] of [[widgetUrl(ops, EVENT_A, ['rt-sales.summary']), 'widget'], [`${ops.origin}/v1/ops/live`, 'control']]) {
+    for (let i = 0; i < 4; i += 1) await openAndClose(url, event);
+    const left = await settle(before);
+    assert.ok(left <= before, `${event} 흐름을 열기 전 ${before}개, 닫은 뒤 ${left}개`);
+  }
   await ops.close();
-  await until(() => alive.size === 0, '대역을 닫은 뒤 타이머 없음');
+  assert.equal(await settle(0), 0);
 });
 
 test('FE-T27 ⑧-14 닫으면 열린 흐름과 도는 경보 몰림이 함께 끝나고 다시 붙지 않는다', LIMIT, async () => {
