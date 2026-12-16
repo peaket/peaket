@@ -38,6 +38,10 @@ export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeSto
     this.boothHandled = o.booth !== undefined;
   }
 
+  /**
+   * 기기 공개키를 등록한다. 티켓 행을 잠가 같은 표의 동시 등록을 한 차례로 만들고,
+   * 같은 키 재등록·403 세 이름·입장 시작 뒤 교체 금지·24시간 재발급 한도·알림 행을 이 트랜잭션 안에서 가른다.
+   */
   async register(i: DeviceKeyRegistrationInput): Promise<DeviceKeyRegistrationResult> {
     return this.o.database.transaction(async (tx) => {
       // 재인증 없는 REISSUE는 보유자 확인보다 403이 먼저다(offline-gate §2, RV350-1). 이름은 reissue-required(ADR-0363 결정 2)

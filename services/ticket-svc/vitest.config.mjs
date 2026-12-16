@@ -1,4 +1,5 @@
 // unit·contract tests (Vitest). 공용 패키지는 소스로 읽는다(빌드 없이 시험, packages/platform과 같은 방식).
+// 실행: pnpm --filter @peaket/ticket-svc test. test/**/*.test.ts만 고르고, 시험이 하나도 없으면 실패한다.
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { withIsolation } from '../../packages/config/vitest/isolation.mjs';

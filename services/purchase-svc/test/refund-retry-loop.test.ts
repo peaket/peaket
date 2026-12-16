@@ -1,4 +1,6 @@
 // 환급 재시도 반복(GAT-090): 리더만 1분마다 실행기를 부른다.
+// 리더가 아니면 실행기를 부르지 않고 not_leader로 끝나며, 실행기의 환급·대기·실패 수를 그대로 돌려준다.
+// 실행기가 던지면 tick도 던져 반복이 다음 틱에 다시 본다(오류를 삼키지 않는다).
 import { describe, expect, test } from 'vitest';
 import { RefundRetryLoop } from '../src/modules/refund/index.js';
 

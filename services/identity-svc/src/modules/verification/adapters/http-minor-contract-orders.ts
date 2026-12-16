@@ -1,4 +1,5 @@
 // purchase-svc 주문 근거 HTTP 클라이언트(F-06-3 IR-04). identity의 미성년 계약 취소 확인이 읽는다.
+// 주문 하나의 결제 계정과 결제 시각만 받는다. 응답이 없거나 꼴이 다르면 undefined를 돌려주고, 판정은 부르는 쪽이 한다.
 import { createExternalHttpClient } from '@peaket/platform';
 import type { MinorContractOrders } from '../domain/ports.js';
 
@@ -11,6 +12,7 @@ export class HttpMinorContractOrders implements MinorContractOrders {
     this.#client = createExternalHttpClient({ provider: 'purchase-svc', baseUrl, timeoutCapMs: 5_000 });
   }
 
+  /** 그 주문의 결제 계정과 결제 시각. 주문이 없거나 답이 이상하면 undefined다(오류로 던지지 않는다) */
   async basis(orderId: string) {
     const res = await this.#client.request({
       method: 'GET',

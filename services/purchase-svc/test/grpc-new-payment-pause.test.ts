@@ -1,5 +1,7 @@
 // payment-svc 새 결제 일시 정지 조회 클라이언트(adapters/grpc-new-payment-pause.ts, ADR-0085, P-T43, BUILD_ORDER PRF-201).
 // 실제 grpc-js 서버(같은 프로세스의 가짜 payment-svc)와 계약 설명자로 왕복을 본다. 만료 작업의 조립은 HOT-070이다.
+// 답 읽기(회차 ID·시각 칸 검사, 망가진 답은 0건), 데드라인 500ms, 차단기 실패 분류, 환경 값 조립,
+// 결제창 준비가 FAILED_PRECONDITION new-payment-paused를 NEW_PAYMENT_PAUSED로 읽는 길을 함께 본다.
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { paymentV1Payment } from '@peaket/contracts/proto';

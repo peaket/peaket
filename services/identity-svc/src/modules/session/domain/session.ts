@@ -1,4 +1,5 @@
 // 소셜 로그인 세션의 업무 규칙(docs/features/identity.md §2·§4·§7.1, POL-019, ADR-0011·0119).
+// 저장소·네트워크를 모르는 순수 함수와 상수만 둔다. 세션을 만드는 쪽(application)과 저장하는 쪽(adapters)이 함께 쓴다.
 // 값은 정본의 초기값이다. 바꿀 때는 정본(identity §1·§4)을 먼저 고친다.
 
 export const PROVIDERS = ['kakao', 'naver', 'google'] as const;
@@ -96,6 +97,7 @@ export interface ActiveSession {
 /**
  * 새 세션을 더했을 때 기기 한도를 넘으면 끝낼 세션 ID(identity §2 '기기 한도', POL-019).
  * 기기는 기기 행이 같은 세션 묶음이다. 마지막 활동이 가장 이른 기기부터 그 기기의 세션을 모두 끝낸다. 새 세션의 기기는 끝내지 않는다.
+ * 마지막 활동이 같으면 기기 키(기기 ID, 없으면 세션 ID) 순으로 앞선 기기를 먼저 끝낸다(결과가 실행마다 달라지지 않게).
  */
 export function sessionsOverDeviceLimit(active: readonly ActiveSession[], newDeviceId: string | null): string[] {
   const groups = new Map<string, { last: number; ids: string[] }>();
@@ -166,7 +168,7 @@ export function sessionsToEnd(active: readonly { sessionId: string; deviceId: st
   return active.filter((s) => (target.deviceId === null ? s.sessionId === target.sessionId : s.deviceId === target.deviceId)).map((s) => s.sessionId).filter((id) => id !== currentId);
 }
 
-/** 세션이 지금 살아 있는가(끝나지 않았고 절대·유휴 만료 전) */
+/** 세션이 지금 살아 있는가(끝나지 않았고 절대·유휴 만료 전). 두 만료 시각은 같은 순간이어도 끝난 것으로 본다(`<` 비교) */
 export function sessionAlive(s: { terminatedAt: number | null; absoluteExpiresAt: number; idleExpiresAt: number }, now: number): boolean {
   return s.terminatedAt === null && now < s.absoluteExpiresAt && now < s.idleExpiresAt;
 }
@@ -174,7 +176,7 @@ export function sessionAlive(s: { terminatedAt: number | null; absoluteExpiresAt
 /** 응답을 잃은 갱신의 재시도를 받아 주는 유예 30초 [가정](identity §3) */
 export const REFRESH_RETRY_GRACE_MS = 30_000;
 
-/** 갱신 판정(identity §3 '토큰 수명주기 구현' ①~④) */
+/** 갱신 판정(identity §3 '토큰 수명주기 구현' ①~④): 돌려주는 값의 뜻은 decideRefresh에 있다 */
 export type RefreshDecision = 'rotate' | 'retry' | 'reuse' | 'invalid';
 
 export interface RefreshState {
@@ -185,6 +187,11 @@ export interface RefreshState {
   alive: boolean;
 }
 
+/**
+ * 받은 리프레시 토큰을 어떻게 다룰지 정한다.
+ * 세션이 죽었으면 `invalid`, 지금 토큰이면 `rotate`(새 토큰 발급), 바로 앞 토큰이고 유예 30초 안이며 아직 재시도를 안 했으면
+ * `retry`(응답을 잃은 갱신으로 본다), 그 밖의 옛 토큰은 `reuse`(탈취로 보고 세션을 끝낸다)다.
+ */
 export function decideRefresh(s: RefreshState, now: number): RefreshDecision {
   if (!s.alive) return 'invalid';
   if (s.match === 'current') return 'rotate';

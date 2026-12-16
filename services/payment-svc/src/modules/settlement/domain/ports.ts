@@ -1,4 +1,9 @@
 // 정산·지급·KYC 저장 포트. 메모리(단위 시험)와 Drizzle(운영)이 같은 모양을 쓴다.
+// 이 파일은 저장소·HTTP·gRPC 구현을 모른다(순수 타입). 유스케이스(application)는 이 포트로만 바깥에 기대고,
+// 어댑터(adapters)가 그 뒤를 맡는다. 그래서 같은 시나리오를 두 구현으로 돌려 답이 같은지 견줄 수 있다.
+// 상태를 바꾸는 포트는 '지금 상태가 출발 상태일 때만 쓴다'는 조건부 전이(StatementTransition)로 되어 있고,
+// 조건이 맞지 않으면 아무것도 쓰지 않고 false를 돌려준다. 두 파드가 같은 정산서를 동시에 고쳐도 한 번만 반영된다.
+// 정본: docs/data.md(settlement_statement·payout·partner_receivable 표), docs/features/settlement.md.
 import type { AdjustmentRecord } from './adjustment.js';
 import type {
   DisputeRecord,

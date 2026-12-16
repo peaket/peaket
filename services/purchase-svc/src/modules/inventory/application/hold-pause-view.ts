@@ -4,6 +4,12 @@ import { type EventPauseState, PAUSE_ANSWER_STALE_MS, PAUSE_OPEN_MIN_MS, PAUSE_R
 
 export type PauseReadOutcome = 'ok' | 'stale' | 'failed';
 
+/**
+ * 정지 조회 한 번의 답을 회차별 상태로 바꾼다.
+ * 열림은 연속 두 번이고 첫 열림에서 1초 [가정]가 지나야 인정한다(잠깐의 답 흔들림으로 열림을 서두르지 않게).
+ * 조회 실패가 이어지면 PAUSE_ANSWER_STALE_MS까지는 마지막 정지 상태를 지키고, 그 뒤에는 열림으로 본다.
+ * 상태는 이 프로세스 메모리에만 둔다(파드마다 따로 판단한다).
+ */
 export class HoldPauseView {
   /** 마지막으로 정지로 답한 회차 → 정지 시작 */
   readonly #paused = new Map<string, number>();

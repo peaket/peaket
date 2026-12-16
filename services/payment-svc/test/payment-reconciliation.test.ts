@@ -1,4 +1,5 @@
-// 대사 실행기(BUILD_ORDER HOT-153, docs/features/payment.md §8 '대사의 첫 구현', P-T32). 저장소·결제사·시계를 대역으로 둔다. 실제 저장소·시뮬레이터는 test-int가 본다.
+// 대사 실행기(BUILD_ORDER HOT-153, docs/features/payment.md §8 '대사의 첫 구현', P-T32). 저장소·결제사·시계를 대역으로 둔다.
+// 틱의 잡기 수·당기기·SEV1 상한·429 물러나기·실행 세대 같은 규칙을 보고, 실제 저장소·시뮬레이터는 test-int가 본다.
 import { fakeClock, type FakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { PaymentReconciliation } from '../src/modules/payment/application/payment-reconciliation.js';

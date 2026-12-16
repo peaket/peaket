@@ -158,7 +158,10 @@ export class TicketService {
     return this.deps.store.entryRecords(normalizeEntryRecordsInput(ticketIds));
   }
 
-  /** 계정의 월렛 목록(최신 발권순). */
+  /**
+   * 부정 예매 조사에 쓰는 표 목록(ops-svc만). 회차와 결제자 묶음으로 찾고, 표마다 지금 보유자·상태·입장 기록 유무를 준다.
+   * 회차 ID는 UUID, 결제자는 1~100명이어야 하며 아니면 TicketInputError다.
+   */
   async listFraudTickets(input: { eventId: string; payerAccountIds: readonly string[] }): Promise<readonly { ticketId: string; payerAccountId: string; holderAccountId: string; status: string; entryRecorded: boolean }[]> {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (!uuid.test(input.eventId) || input.payerAccountIds.length === 0 || input.payerAccountIds.length > 100 || input.payerAccountIds.some((a) => !uuid.test(a))) {

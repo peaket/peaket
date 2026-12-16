@@ -189,6 +189,7 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
       eligLists: overlay.eligLists,
       saleConfigRev: overlay.rev,
       ...(overlay.title !== undefined ? { eventTitle: overlay.title } : {}),
+      // 회차 시작(startsAtMs)이 있으면 여기서 eventStartsAtMs를 그 값으로 덮는다. 없으면 위의 공연 시작 사본(eventStartsAtMs)이 남는다
       ...(overlay.startsAtMs !== undefined ? { eventStartsAtMs: overlay.startsAtMs } : {}),
     };
   }

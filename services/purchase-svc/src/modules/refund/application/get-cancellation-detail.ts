@@ -19,6 +19,10 @@ export interface CancellationDetail {
 export class GetCancellationDetail {
   constructor(private readonly d: { orders: CancellationOrders }) {}
 
+  /**
+   * 결제자 본인의 취소만 돌려준다. 남의 취소·없는 취소는 같은 404로 답해 존재 여부를 나누어 알리지 않는다.
+   * 계좌 원문은 싣지 않고, 상태가 REFUND_PENDING일 때만 계좌 입력이 필요하다고 알린다.
+   */
   async run(i: { cancellationId: string; accountId: string }): Promise<CancellationDetail> {
     const record = await this.d.orders.findCancellation(i.cancellationId);
     if (!record) throw notFound();

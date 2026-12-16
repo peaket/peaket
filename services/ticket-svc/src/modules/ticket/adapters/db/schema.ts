@@ -33,7 +33,7 @@ export const ticketIssueGuard = pgTable('ticket_issue_guard', {
   reason: text('reason'),
 });
 
-/** 티켓. docs/data.md `ticket`의 최소 칸만 둔다. 상태는 이 구현이 쓰는 네 값만 CHECK로 막는다. */
+/** 티켓. docs/data.md `ticket`의 최소 칸만 둔다. 상태는 계약의 일곱 값만 CHECK로 막는다. */
 export const ticket = pgTable(
   'ticket',
   {
@@ -46,7 +46,7 @@ export const ticket = pgTable(
     seatId: uuid('seat_id').notNull(),
     /** 발권 때 좌석맵 판에서 읽은 사람이 읽는 이름. 없으면 읽을 때 seat_id로 물러난다(F-05-12 O-T2 ②) */
     seatLabel: text('seat_label'),
-    /** 좌석 배치의 게이트 구역. 최소 구현은 빈 값이다(좌석 배치 연결은 후속). */
+    /** 좌석 배치의 게이트 구역. 지금은 발권 때 빈 값으로 두고, 좌석 배치 연결이 붙으면 채운다. */
     gateZone: text('gate_zone').notNull().default(''),
     status: text('status').notNull(),
     issueGeneration: bigint('issue_generation', { mode: 'number' }).notNull(),
@@ -55,9 +55,9 @@ export const ticket = pgTable(
     /** 티켓 키 SHA-256(hex). 원문은 발권 응답에만 있다. */
     keyHash: text('key_hash').notNull(),
     keyRevokedAt: at('key_revoked_at'),
-    /** 양도 요청 진행 중 자리(양도 모듈은 후속). */
+    /** 양도 요청이 진행 중이면 참. 팬 취소가 이 값을 보고 거절한다. */
     transferPending: boolean('transfer_pending').notNull().default(false),
-    /** 부정 예매 양도 잠금 사건 ID 자리(후속). */
+    /** 부정 예매 양도 잠금 사건 ID(ADR-0171). 잠금 판은 fraud_lock_version에 둔다. */
     fraudLockCaseId: uuid('fraud_lock_case_id'),
     /** 그 사건이 이 표에 적은 판(ADR-0171, 0010). 같은 사건의 더 큰 판만 반영한다 */
     fraudLockVersion: bigint('fraud_lock_version', { mode: 'number' }).notNull().default(0),
@@ -262,7 +262,7 @@ export const ticketOperatorCancellation = pgTable(
     orderId: uuid('order_id').notNull(),
     fraudCaseId: uuid('fraud_case_id').notNull(),
     result: text('result').notNull(),
-    /** 거둔 양도 요청 ID. transfer_offer 표가 생기기 전에는 비운다 */
+    /** 거둔 양도 요청 ID. 거둘 진행 중 요청이 없었으면 비운다 */
     withdrawnTransferOfferId: text('withdrawn_transfer_offer_id'),
     cancelledAt: at('cancelled_at').notNull(),
   },

@@ -11,6 +11,7 @@ export interface PreviewUnavailable {
   readonly reason: string;
 }
 
+/** 사전 모의가 보여 주는 값의 이름: 구매 세션 수·결제 세션 수·최근 5분의 초당 홀드 수·초당 결제 접수 수 */
 export const PURCHASE_PREVIEW_KEYS = ['purchaseSessions', 'paymentSessions', 'holdsPerSecond5m', 'paymentAcceptsPerSecond5m'] as const;
 export const PREVIEW_WINDOW_MS = 5 * 60_000;
 /** Paying 수를 세는 색인 멤버 상한 [가정](계획 14절 1) */

@@ -110,6 +110,7 @@ export class ManagePasskeys {
     return { kind: r };
   }
 
+  /** 그 계정의 패스키 목록. 만든 차례이고, 공개키·자격 ID 같은 비밀 재료는 빼고 보여 줄 값만 준다 */
   async list(accountId: string): Promise<PasskeyView[]> {
     return (await this.store.listPasskeys(accountId)).map(passkeyViewOf);
   }

@@ -16,6 +16,10 @@ export interface TransferWithdrawalDeps {
 export class TransferWithdrawal {
   constructor(private readonly d: TransferWithdrawalDeps) {}
 
+  /**
+   * 탈퇴 참여자의 ticket-svc 몫을 한 번에 정리한다. 저장소가 한 트랜잭션 구현(processAccountWithdrawal)을 주면 그대로 쓰고,
+   * 메모리 짝처럼 없으면 낱개 메서드로 이어 간다. 하나라도 남으면 PENDING이고, 다시 불러도 이미 끝난 일은 건너뛴다.
+   */
   async run(i: { readonly accountId: string; readonly nowMs?: number; readonly deadlineAtMs?: number }): Promise<TransferWithdrawalResult> {
     const nowMs = i.nowMs ?? this.d.clock.now();
     const store = this.d.store;

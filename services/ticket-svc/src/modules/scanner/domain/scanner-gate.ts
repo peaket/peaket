@@ -30,10 +30,10 @@ export type GateFlagStatus = 'OPEN' | 'OK' | 'SUSPECT' | 'UNDETERMINED';
 export interface ScannerPackageTicket {
   ticketId: string;
   gateZone: string;
-  /** 좌석 표시. ticket-svc에는 좌석 이름이 없어 지금은 seatId를 쓴다(좌석맵 연결은 후속) */
+  /** 사람이 읽는 좌석 이름. 발권 때 저장한 seat_label을 쓰고, 없으면 seatId로 물러난다 */
   seatLabel: string;
   status: ScannerTicketStatus;
-  /** device_key 표가 아직 없어 지금은 빈 배열이다(GAT-140 키 등록 뒤 채운다) */
+  /** 그 표의 지금 유효한 기기 키(keyId와 압축 공개키). 등록된 키가 없으면 빈 배열이다 */
   keys: { keyId: string; publicKey: string }[];
   scanState?: {
     lastDirection: ScannerDirection;
@@ -45,12 +45,12 @@ export interface ScannerPackageTicket {
 
 export interface ScannerPackageView {
   eventId: string;
-  /** 회차 입장 정책의 원본은 core-svc event다. 아직 사본이 없어 false로 두고 GAT-180 후속에서 채운다 */
+  /** 회차 입장 정책의 원본은 core-svc event다. 저장소가 정책 사본을 맞춘 뒤 그 값을 싣고, 사본이 없으면 false다 */
   reentryAllowed: boolean;
   gateZones: string[];
   serverTime: string;
   tickets: ScannerPackageTicket[];
-  /** device_key keyId가 없어 지금은 빈 배열이다 */
+  /** 그 회차에서 폐기된 기기 키 keyId(base64url) 목록. 폐기된 키가 없으면 빈 배열이다 */
   revokedKeyIds: string[];
   lastSeq: number;
   minAppVersion?: string;

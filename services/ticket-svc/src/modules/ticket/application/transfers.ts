@@ -151,7 +151,7 @@ export class Transfers {
   /**
    * 받는 사람 찾기(회원 코드만). 없으면 RECIPIENT_NOT_FOUND, identity를 못 부르면 UNAVAILABLE.
    * 한도·기록(ASVS 2.4.1)은 저장소가 먼저 한 트랜잭션으로 세고 기록한다. 기록을 못 쓰면 identity를 부르지 않고 UNAVAILABLE(닫힌 쪽)이다.
-   * 휴대폰 번호는 아직 받지 않지만(뒤 몫 F-05-11) 시도는 한도에 센다.
+   * 휴대폰 번호 조회도 회원 코드와 같은 한도에 센다. 모양이 틀린 번호는 세기 전에 400(invalid-body)이다.
    */
   async lookupRecipient(i: {
     readonly accountId: string;
@@ -346,11 +346,12 @@ export class Transfers {
     return { ticketId: out.ticketId, status: 'RETURNED' };
   }
 
-  /** 만료 작업. 만료된 OFFERED를 EXPIRED로 바꾸고 표시를 되돌린다 */
+  /** 기한이 지난 부정 예매 양도 잠금을 풀고, 잠긴 표의 잠금 표시도 지운다. 정비한 잠금 수를 준다 */
   async expireFraudLocks(nowMs?: number): Promise<number> {
     return this.d.store.expireFraudLocks(nowMs ?? this.d.clock.now());
   }
 
+  /** 기한이 지난 OFFERED를 EXPIRED로 바꾸고 양도 표시를 되돌린다. 한 번에 100건까지 보고, 남은 건은 다음 틱이 이어서 본다 */
   async expireOffers(nowMs?: number): Promise<number> {
     return this.d.store.expireOffers(nowMs ?? this.d.clock.now(), 100);
   }

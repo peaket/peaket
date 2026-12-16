@@ -59,13 +59,13 @@ export interface TicketGrpcErrorLog {
   (method: string, err: unknown, orderId?: string): void;
 }
 
-/** gRPC 처리기 묶음. 테스트는 startGrpcServer에 그대로 넘긴다. */
 /**
  * 운영자 취소·회차 취소 표 끝내기·입장 기록 대조를 부를 수 있는 호출자(내부 gRPC 호출자 머리, docs/features/transfer-refund.md §7.4 '호출자'·§5 ⑴·§3.1 ①)
  */
 const OPERATOR_CANCEL_CALLER = 'purchase-svc';
 
 /**
+ * gRPC 처리기 묶음. 테스트는 startGrpcServer에 그대로 넘긴다.
  * o.internalToken: 있으면 OperatorCancelTickets·EventCancelTickets·GetEntryRecords·BlockTicketIssuance는 내부 토큰과 호출자 purchase-svc를 요구한다.
  * 틀리면(토큰 없음·틀림·다른 호출자) PERMISSION_DENIED이고 쓰임새를 부르지 않는다(리뷰 B6, BAT-420 리뷰 D4, BAT-011 ASVS v5.0.0-8.2.1).
  * 다른 메서드의 부르는 쪽 검사는 바꾸지 않는다. 토큰이 없는 local·ci 조립은 지금처럼 받는다

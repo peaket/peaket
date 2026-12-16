@@ -1,7 +1,7 @@
 // F-05-11 실제 PostgreSQL 통합 시험(계획 docs/review/plans/F-05-11.md §5 T3·T4·T8·T9·T10, §7).
-// 시험 담당이 구현 전에 썼다(ADR-0372·0381). 0023(outbox·transfer_notice)과 새 저장소 메서드·모듈이 아직 없다.
+// 시험 담당이 구현 전에 썼다(ADR-0372·0381). 0023(outbox·transfer_notice)과 새 저장소 메서드·모듈은 그 뒤에 더해졌다.
 // 단위 짝은 test/transfer-f0511.test.ts(같은 T 번호, 메모리 저장소)다.
-// - 진짜: PostgreSQL 18(0023까지), Drizzle 저장소, TicketService·Transfers·도메인 규칙, 플랫폼 Outbox 표.
+// - 진짜: PostgreSQL 18(마이그레이션 전체), Drizzle 저장소, TicketService·Transfers·도메인 규칙, 플랫폼 Outbox 표.
 //   바꿔 끼운 것은 시계·재인증 확인 포트(늘 통과)·identity 찾기 포트(짝 가짜)·core 알림 입구(가짜 HTTP)뿐이다.
 // - outbox 파티션은 시험이 만든다(플랫폼 ensureOutboxPartitions, 0023은 부모 표만 만든다).
 import 'reflect-metadata';

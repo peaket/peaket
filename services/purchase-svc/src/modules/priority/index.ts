@@ -1,4 +1,4 @@
-// 우선 구매 모듈의 공개 면.
+// 우선 구매 모듈의 공개 면(GAT-135, docs/features/seat-hold.md §5, ADR-0171). 다른 모듈·시작 파일은 이 파일로만 들어온다(층 규칙).
 export { PriorityModule, PRIORITY_GRANTS, PRIORITY_CANCELLED_TICKETS, PRIORITY_SEAT_HOLDS, PRIORITY_SEAT_CANDIDATES, PRIORITY_SEAT_MAP, type PriorityModuleDeps } from './priority.module.js';
 export { GrantPriorityPurchase, PriorityGrantNotFound, PriorityStoreUnavailable, type GrantPriorityPurchaseInput, type GrantPriorityPurchaseResult } from './application/grant-priority-purchase.js';
 export { WithdrawPriorityGrant } from './application/withdraw-priority-grant.js';

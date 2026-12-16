@@ -19,6 +19,7 @@ interface NoticeRow {
 export class DrizzleBookingNoticeReader implements BookingNoticeReader {
   constructor(private readonly db: Database) {}
 
+  /** 주문 하나의 알림 판단에 필요한 값을 읽는다. 주문 ID가 소문자 UUID가 아니거나 행이 없으면 undefined다 */
   async get(orderId: string): Promise<BookingNoticeView | undefined> {
     if (!UUID.test(orderId)) return undefined;
     const head = await this.db.db.execute(sql`

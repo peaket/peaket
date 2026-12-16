@@ -1,5 +1,7 @@
 // purchase-svc 조립(BUILD_ORDER PRF-215, ADR-0262 결정 4). 서비스 시작 파일 main.ts와 한 프로세스 합본(services/bundle)이 같은 함수를 부른다.
 // 환경 값은 인자로만 받는다(process.env를 읽지 않는다. 합본은 서비스마다 다른 환경 값을 넘긴다). 조립과 종료 차례는 나누기 전의 main.ts 그대로다.
+// 쓰는 법: start({ env, onFatal })을 부르면 StartedService(close 하나)를 돌려준다. main.ts는 SIGTERM에 close()를 잇고, 시험은 env를 직접 넘긴다.
+// close()는 여러 번 불러도 한 번만 닫는다(아래 StartedService). 시작 실패는 던지고, 듣기 시작한 뒤의 치명적 실패는 onFatal로 알린다.
 // 앱 포트(REST: 좌석 홀드 POST /v1/events/{eventId}/holds, 좌석 스냅샷 GET /v1/events/{eventId}/seatmap-snapshot)·관리 포트(/metrics, /ready)는 서비스 뼈대가 연다.
 // 주문 생성 POST /v1/orders(BUILD_ORDER PRF-161)는 purchase DB(PEAKET_DATABASE_URL)가 있을 때만 연다. 그때는 PEAKET_ORDER_CONSENT_VERSION이 있어야 하고,
 // identity-svc(PEAKET_IDENTITY_GRPC_ADDR, host:port)가 없으면 로컬·CI만 재확인은 토큰 판정·가명은 비움으로 뜨고(시작 로그 경고), 그 밖의 환경은 시작하지 않는다.
@@ -18,8 +20,9 @@
 // 구매 세션은 좌석 Redis의 s:jti·s:session과 서버 고정 ECDH 개인키(PEAKET_PURCHASE_ECDH_KEY)로 확인한다(BUILD_ORDER PRF-136). 입장 토큰은 공개키 묶음
 // (운영은 PEAKET_ADMISSION_JWKS_URL 주기 읽기, local·ci는 정적 PEAKET_ADMISSION_JWKS도, BAT-057)과 발급자(PEAKET_ADMISSION_ISSUER)로 확인하고, 스냅샷 API가 입장 토큰의 첫 사용에 구매 세션을 연다(PRF-137).
 // 좌석맵 판은 환경 값 PEAKET_SEATMAP_DIR 폴더의 {eventId}.json이다(docs/features/seat-hold.md §2 '운영 좌석맵 판'). 30초 [가정]마다 읽은 회차를 다시 읽는다.
-// purchase DB가 있으면 Kafka 소비자 둘(결제 결과 반영 trade.payments·홀드 원장 적재 trade.seats, BUILD_ORDER PRF-164, src/consumers.ts)을 듣기 시작한 뒤 켠다.
-// 두 소비자는 핫패스 풀과 따로 소비자 전용 일반 풀(연결 4개 [가정], purchase-svc-consumers)을 쓴다(밀린 사건을 한꺼번에 처리해도 홀드·주문 요청이 풀 대기 초과를 받지 않게).
+// purchase DB가 있으면 Kafka 소비자 셋(결제 결과 반영 trade.payments·홀드 원장 적재 trade.seats·계정 병합 identity.accounts-merged, BUILD_ORDER PRF-164, src/consumers.ts)을 듣기 시작한 뒤 켠다.
+// 세 소비자는 핫패스 풀과 따로 소비자 전용 일반 풀을 쓴다(밀린 사건을 한꺼번에 처리해도 홀드·주문 요청이 풀 대기 초과를 받지 않게): 원장·계정 병합은 연결 4개 [가정] purchase-svc-consumers,
+// 결제 결과 반영은 연결 48개 [가정] purchase-svc-payment-results(BAT-029·BAT-031).
 // 브로커 주소(PEAKET_KAFKA_BROKERS)가 없으면 local·ci만 소비자 없이 뜨고(시작 로그 경고), 그 밖의 환경은 시작하지 않는다. SIGTERM에서는 소비자와 결과 당기기 실행기를
 // 가장 먼저 멈추고(둘 다 결제 결과를 반영해 뒤의 셋을 깨운다), 그다음 Saga·발권 실행기·기다림 표(돌던 호출과 그 뒤 쓰기를 기다린다)를, 서비스를 닫은 뒤
 // gRPC 클라이언트·차단기와 연결을 닫는다.
@@ -987,10 +990,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
       ...(ticketOpsClient ? { failureNotice: new HttpCompensationFailureNotice(ticketOpsClient, env.PEAKET_INTERNAL_TOKEN), failures: csCaseSignals } : {}),
     });
   }
-  // Kafka 소비자 둘(BUILD_ORDER PRF-164, docs/features/seat-hold.md §6 '릴레이 프로세스와 조립의 첫 구현'): purchase DB(와 Saga·발권 실행기·결제 결과 기다림 표)가 있을 때만
+  // Kafka 소비자 셋(BUILD_ORDER PRF-164, docs/features/seat-hold.md §6 '릴레이 프로세스와 조립의 첫 구현'): purchase DB(와 Saga·발권 실행기·결제 결과 기다림 표)가 있을 때만
   // 설정을 읽는다(DB 없이 뜨는 동작은 그대로다). 브로커 주소가 없으면 local·ci만 경고 한 줄로 끄고, 그 밖의 환경은 여기서 던진다(시작 실패, 듣기 전).
-  // 결제 결과 반영 쓰임새는 소비자와 결제 결과 당기기(PRF-171)가 함께 쓰므로 소비자를 켜는지와 상관없이 만든다: 소비자 전용 일반 풀(consumerDatabaseOptions)을 만들어
-  // 결제 결과 반영(결과·판매 저장소)에 쓰고, 소비자를 켜면 원장 적재·보류 표도 같은 풀을 쓴다. 종료 때 닫는다(리뷰 고침 M4).
+  // 결제 결과 반영 쓰임새는 소비자와 결제 결과 당기기(PRF-171)가 함께 쓰므로 소비자를 켜는지와 상관없이 만든다: 소비자 전용 일반 풀(paymentConsumerDatabaseOptions, 연결 48개 [가정])을 만들어
+  // 결제 결과 반영(결과·판매 저장소)에 쓴다. 소비자를 켜면 홀드 원장·계정 병합은 consumerDatabaseOptions(연결 4개 [가정])를, 결제 결과 소비자의 보류 표는 paymentConsumerDatabaseOptions를 쓴다. 종료 때 두 풀을 닫는다(리뷰 고침 M4).
   // 결제 결과 반영은 paymentResultApply로 조립한다(test-int/consumers.int.test.ts와 같은 함수. onOrderChanged = 이 파드의 기다림 표 notify, 필수.
   // onApproved = 이 파드의 발권 실행기 kick: 승인 커밋 뒤 그 주문을 곧바로 발권한다, PRF-170)
   let consumerOptions: PurchaseConsumersOptions | undefined;
@@ -1290,7 +1293,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   sessionSweeper.start();
   const seatMapRefresh = setInterval(() => void seatMap.refresh(), SEATMAP_REFRESH_MS);
   seatMapRefresh.unref();
-  // Kafka 소비자 둘(PRF-164)을 듣기 시작한 뒤 켠다. 연결·구독이 실패하면 오류 한 줄 뒤 SIGTERM과 같은 차례로 끝내고 종료 코드 1로 나간다
+  // Kafka 소비자 셋(PRF-164)을 듣기 시작한 뒤 켠다. 연결·구독이 실패하면 오류 한 줄 뒤 SIGTERM과 같은 차례로 끝내고 종료 코드 1로 나간다
   // (구현에서 정한 것: 소비자 없이 준비 상태로 남지 않게. 쿠버네티스가 다시 띄운다)
   const consumers = consumerOptions ? startPurchaseConsumers(consumerOptions) : undefined;
   consumers?.started.catch((err: unknown) => {

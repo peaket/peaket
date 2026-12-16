@@ -1,4 +1,6 @@
-// 회차 취소 일괄 환불의 포트(BAT-425 GAT-120·GAT-130). 도메인은 DB·HTTP·gRPC를 모른다.
+// 회차 취소 일괄 환불의 포트(BAT-425 GAT-120·GAT-130, 정본 docs/features/transfer-refund.md §5).
+// 도메인은 DB·HTTP·gRPC를 모른다: 바깥과 이야기하는 일은 모두 여기 인터페이스 뒤의 어댑터가 맡는다.
+// `?`가 붙은 선택 메서드는 대역이 없으면 그 기능만 하지 않는다(옛 조립·단위 시험이 그대로 돈다).
 import type { EventRefundHoldInput, EventRefundHoldState } from './event-refund-hold.js';
 import type { CompensationRow } from './compensation.js';
 import type { CancellationConfigs } from './ports.js';
@@ -17,6 +19,7 @@ import type {
   RefundPgProvider,
 } from './event-refund.js';
 
+/** 환불 대상 읽기 포트. 대상은 결제 완료·부분 환불 주문의 발권된 티켓이다 */
 export interface EventRefundTargets {
   /**
    * 그 회차의 환불 대상(결제 완료·부분 환불 주문의 발권된 티켓). 이미 진행 중인 취소는 뺀다. 다만 입장 시작 뒤 보류(REQUESTED)된 취소의 표는
@@ -26,6 +29,7 @@ export interface EventRefundTargets {
   list(eventId: string): Promise<readonly EventRefundTarget[]>;
 }
 
+/** 요청·항목·진행률 저장소 포트. 쓰기는 조건부여서 겹친 실행기가 남의 상태를 덮지 않는다 */
 export interface EventRefundStore {
   find(requestId: string): Promise<EventCancellationRequest | undefined>;
   /**

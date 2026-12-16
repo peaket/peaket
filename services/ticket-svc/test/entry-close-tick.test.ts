@@ -3,7 +3,7 @@
 // asyncapi CaseRequested(ADR-0364 결정 4), 계획 docs/review/plans/F-05-6.md §4 EntryCloseTick·EntryCloseCoreSink·ScannerCaseSink.
 // 저장소는 메모리 짝(MemoryEntryCloseStore, 같은 계약을 실제 PostgreSQL에도 돌린다), 바깥 경계(core-svc 판매 설정·core 알림·ops CS 건)만
 // 포트를 implements한 대역이다. 시계는 가짜 시계다(고정 대기 없음). 단언 값은 정본에서 숫자로 적는다.
-// 새 모듈은 아직 없으므로 시험마다 동적으로 불러온다.
+// 모듈은 시험마다 동적으로 불러온다(불러오기 실패가 그 시험의 실패가 된다).
 import { createHash, randomUUID } from 'node:crypto';
 import { fakeClock, type FakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';

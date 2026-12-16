@@ -1,4 +1,6 @@
 // 예매 취소 공제율·환급액 계산(POL-032, docs/features/payment.md §4.1, BUILD_ORDER GAT-070).
+// 한국 날짜의 달력일수, 공제 구간(10일 전 0% ~ 당일 90%), 원 미만 버림, 환급액 = 티켓 금액 − 공제액,
+// 영업일 계산(주말·공휴일)과 잘못된 입력 거절을 본다.
 import { describe, expect, test } from 'vitest';
 import {
   businessHoursBetween,

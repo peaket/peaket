@@ -1,4 +1,6 @@
 // 이 모듈의 공개 파일. 다른 컨텍스트와 시작 파일은 층 폴더가 아니라 이 파일로만 가져온다(층 규칙).
+// 본인확인 시작·확인, pid 키 전환, 부스 재확인, 이용 제한 중 대조값 보관, 미성년 계약 근거 조회를 내보낸다.
+// 본인확인기관 연동이 없을 때 쓰는 '늘 답하지 않음' 대역도 여기서 내보낸다.
 export { VerificationModule, type VerificationModuleOptions } from './verification.module.js';
 export { TestVerificationProvider } from './adapters/test-verification-provider.js';
 export { HmacIdentityHashers } from './adapters/hmac-identity-hashers.js';

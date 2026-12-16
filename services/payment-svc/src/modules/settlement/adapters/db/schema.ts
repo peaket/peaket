@@ -1,5 +1,6 @@
 // 정산·지급·KYC Drizzle 스키마(docs/data.md settlement_statement…payout, seller_kyc·payout_account 보조).
-// 표의 정본은 migrations/0015_settlement.sql이다.
+// 표의 정본은 docs/data.md이고, 실제 SQL 정의는 migrations/0015_settlement.sql부터 이어지는 정산 마이그레이션들이
+// 번호순으로 칸을 더해 만든다(최신 0042). 이 파일은 drizzle-kit이 읽는 입력이며, 여기서 마이그레이션을 만들지 않는다.
 import { sql } from 'drizzle-orm';
 import { type AnyPgColumn, bigint, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 

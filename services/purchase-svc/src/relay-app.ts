@@ -550,7 +550,6 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
           logger: ctx.logger,
           ...(o.rebuildTickMs !== undefined ? { tickMs: o.rebuildTickMs } : {}),
         }),
-        // 세대 올리기 감시(PRF-168): 회차 목록의 회차마다 세대 올리기 Lua를 불러, 그 슬롯의 주 노드가 바뀌었으면(장애 조치) 세대를 올린다
         ...(refundAfterEntry
           ? [
               new RefundRetryLoop({
@@ -582,6 +581,7 @@ export async function startPurchaseRelay(o: PurchaseRelayOptions): Promise<Outbo
         ...(entryCloseDue ? [entryCloseDue] : []),
         // 남용 표시 훑기: 리더 반복 한 바퀴마다 flags.sweep({ nowMs })를 부른다(AbuseFlagSweepLoop.tick)
         ...(abuseFlags ? [new AbuseFlagSweepLoop({ flags: { sweep: (q) => abuseFlags.sweep(q) }, leader: ctx.leader, clock: ctx.clock, logger: ctx.logger })] : []),
+        // 세대 올리기 감시(PRF-168): 회차 목록의 회차마다 세대 올리기 Lua를 불러, 그 슬롯의 주 노드가 바뀌었으면(장애 조치) 세대를 올린다
         new SeatEpochWatch({
           store,
           leader: ctx.leader,

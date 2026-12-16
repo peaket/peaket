@@ -21,7 +21,7 @@ const str = (v: unknown): string => (Buffer.isBuffer(v) ? v.toString('utf8') : S
 /**
  * BookingRestrictions의 좌석 Redis 구현. read 차례: accountId가 소문자 UUID가 아니면 RangeError(부르지 않는다) → HMGET s:rst:{account} st until rid ver(네 칸 함께)
  * → 네 칸이 모두 없으면 undefined(사본 없음 = 제한 없음) → 다른 칸이 있는데 st가 없거나, st가 ACTIVE·LIFTED가 아니거나, until이 빈 글이 아닌데 앞 0 없는 0 이상 안전한 정수 글이
- * 아니면 Error(망가진 사본. 제한 없음으로 숨기지 않는다, 리뷰 고침 L3) → { st, untilMs? }. rid·ver는 있는지만 본다(값 판정은 쓰는 쪽 GAT-310).
+ * 아니면 Error(망가진 사본. 제한 없음으로 숨기지 않는다, 리뷰 고침 L3) → { st, untilMs? }. rid·ver는 함께 읽기만 하고 값은 보지 않는다(판 번호 비교는 쓰는 쪽 GAT-310 몫).
  * 일시 장애(platform isRedisUnavailable)·메모리 부족은 OrderSeatStoreUnavailable로 바꿔 던진다
  */
 export class RedisBookingRestrictions implements BookingRestrictions {

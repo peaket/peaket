@@ -1,3 +1,4 @@
+// 정산 모듈의 공개 면. 다른 모듈·시작 파일은 이 파일로만 가져온다(architecture §3.1).
 export { Settlements, type SettlementDeps } from './application/settlements.js';
 export { MemorySettlementPaymentSource, MemoryReauthVerifier, ManualPortonePayoutGateway, UnavailableTossPayoutGateway } from './adapters/memory-settlement-adapters.js';
 export { MemorySettlementStore } from './adapters/memory-settlement-store.js';

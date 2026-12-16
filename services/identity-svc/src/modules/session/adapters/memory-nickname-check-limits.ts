@@ -8,6 +8,10 @@ export class MemoryNicknameCheckLimits implements NicknameCheckLimits {
 
   constructor(private readonly clock: Clock) {}
 
+  /**
+   * 이번 요청을 세션의 60초 창에 세고, 창 안의 요청 수가 한도(30) 이하이면 허용한다.
+   * 창은 처음 요청에서 열리고 60초가 지나면 새로 연다(고정 창). 넘으면 이 창이 끝날 때까지 남은 시간을 retryAfterMs로 준다.
+   */
   async allow(sessionId: string) {
     const now = this.clock.now();
     let w = this.#windows.get(sessionId);

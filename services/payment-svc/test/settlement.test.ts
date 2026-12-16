@@ -1,4 +1,6 @@
 // 정산·지급·KYC 단위·HTTP 시험(BUILD_ORDER BAT-610 잔여, FR-062, POL-038·039, ADR-0047·0062).
+// 정본: docs/features/settlement.md §3~§6·§9, docs/data.md settlement_statement…payout.
+// 정산 금액 계산·정산 HTTP 경로·상품 정산과 미수금 상계를 메모리 저장소·가짜 신원으로 본다(Docker·실제 PostgreSQL은 test-int가 본다).
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import { createService, fakeClock, type AdminAuthz, type AdminAuthzPort } from '@peaket/platform';

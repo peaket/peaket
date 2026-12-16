@@ -1,6 +1,6 @@
 // 회차 판매 상태 판정 반복(docs/features/seat-hold.md §4 '판정의 첫 구현', ADR-0122, ADR-0214 결정 2·3, ADR-0219 결정 5·6, BUILD_ORDER PRF-144, S-T25).
 // 모든 파드가 1초 [가정]마다 좌석 비트맵이 있는 회차 목록(s:ctl:events)을 읽고, 회차마다 임대 s:{event:E}:salesweep을 잡은 파드만 그 회차를 판정한다(ExpirySweeper와 같은 꼴).
-// 시각은 주입 Clock, 반복은 주입 타이머다(시험은 tick()을 손으로 부른다). 운영 조립(전용 일반 풀 purchase-svc-sale-state, 시작 때 start, SIGTERM 때 stop)은 main.ts가 한다.
+// 시각은 주입 Clock, 반복은 주입 타이머다(시험은 tick()을 손으로 부른다). 운영 조립(전용 일반 풀 purchase-svc-sale-state, 시작 때 start, SIGTERM 때 stop)은 start.ts가 한다.
 // 구현에서 정한 것(정본에 없다):
 // - 임대를 다른 파드가 잡고 있으면 이 파드의 그 회차 메모를 지운다(나중에 임대를 되찾았을 때 오래된 시각·이어짐으로 판정하지 않게).
 // - 파드 메모리의 메모·평균 캐시는 회차 목록에서 사라진 회차를 틱마다 지운다.
@@ -88,7 +88,7 @@ export interface SaleStateJudgeDeps {
   events: Pick<SeatExpiries, 'saleEvents'>;
   /** 좌석 Redis 셈 읽기 */
   counts: SaleCountsReader;
-  /** 결제 중 셈(운영은 booking 모듈의 DrizzleSalePaying, main.ts가 잇는다) */
+  /** 결제 중 셈(운영은 booking 모듈의 DrizzleSalePaying, start.ts가 잇는다) */
   paying: SalePayingSeats;
   /** event_sale 저장소 */
   store: EventSaleStore;

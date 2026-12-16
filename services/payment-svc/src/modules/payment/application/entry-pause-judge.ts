@@ -193,6 +193,7 @@ export class EntryPauseJudge {
       this.#safe(() => this.deps.signals.writeConflict(pg));
       return;
     }
+    // 단계가 바뀌면 창을 비운다. 앞 단계의 표본이 새 단계의 시작 조건에 섞이지 않게 한다
     if (decision.kind === 'PROBING' || decision.kind === 'OPEN') memory.window.clear();
     this.#safe(() => this.deps.log.transition({ pg, from: row?.stage ?? 'OPEN', to: next.stage, reason: next.reason, actor: next.actor }));
   }

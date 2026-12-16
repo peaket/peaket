@@ -12,10 +12,15 @@ export interface FanTicketQueryDeps {
 export class FanTicketQuery {
   constructor(private readonly d: FanTicketQueryDeps) {}
 
+  /** 계정 묶음이 지금 보유한 티켓 한 쪽. 읽기만 하고, 없는 계정 묶음이면 빈 쪽이다 */
   async tickets(accountIds: readonly string[], q: FanPageQuery): Promise<FanTicketPage> {
     return this.d.reads.listTickets(accountIds, q);
   }
 
+  /**
+   * 계정 묶음이 보냈거나 받은 양도 한 쪽. 상대 계정 ID로 닉네임을 한 번에 찾아 가리고,
+   * identity를 못 부르면 목록은 그대로 주되 닉네임 칸만 비운다(목록 자체를 막지 않는다).
+   */
   async transfers(accountIds: readonly string[], q: FanPageQuery): Promise<FanTransferPage> {
     const page = await this.d.reads.listTransfers(accountIds, q);
     if (page.items.length === 0 || !this.d.directory?.resolveNicknames) return page;

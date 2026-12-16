@@ -47,6 +47,7 @@ export class ConfirmTotpEnrollment {
     if (!t.pendingEnc) throw new TotpEnrollmentError('NOT_STARTED');
     const now = this.clock.now();
     const seed = await this.cipher.decrypt(i.accountId, t.pendingEnc);
+    // 마지막 인자 null: 아직 확정 전이라 '마지막으로 쓴 시간 칸'이 없다. 확정 때 그 칸을 적어 같은 코드의 재사용을 막는다
     const step = matchTotp(seed, i.code, now, null);
     seed.fill(0);
     if (step === null) throw new TotpEnrollmentError('CODE_INVALID');

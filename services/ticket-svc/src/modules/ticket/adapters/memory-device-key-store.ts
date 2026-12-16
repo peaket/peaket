@@ -78,6 +78,7 @@ export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStor
     this.tickets.set(t.ticketId, { ...t });
   }
 
+  /** DrizzleDeviceKeyStore.register와 같은 규칙을 메모리에서 지킨다(같은 키 재등록·403 세 이름·24시간 한도·알림 행) */
   async register(i: DeviceKeyRegistrationInput): Promise<DeviceKeyRegistrationResult> {
     // 재인증 없는 REISSUE는 보유자 확인보다 403이 먼저다(offline-gate §2, RV350-1). 이름은 reissue-required(ADR-0363 결정 2)
     const reissueUnverified = i.reason === 'REISSUE' && !i.reauthVerified;

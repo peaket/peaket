@@ -1,4 +1,6 @@
 // BAT-035 진단용 임시 시험: 세 경로 트랜잭션의 문장 수·문장별 시간·itemsOf/reachedBeforeOf 중복을 본다.
+// 계획은 docs/review/plans/BAT-035.md, 측정 결과는 docs/review/measurements/BAT-035-transaction-hold.md §6이다.
+// 실제 PostgreSQL 컨테이너가 필요하다(Docker). 회귀를 막는 필수 검사가 아니라 진단 기록을 남기려고 둔 시험이다.
 import { randomUUID } from 'node:crypto';
 import { createDatabase, type Database, type DbTransaction, ensureOutboxPartitions, fakeClock, requestFingerprint, uuidv7 } from '@peaket/platform';
 import { afterAll, beforeAll, expect, test } from 'vitest';

@@ -43,6 +43,7 @@ export class DrizzleBoothStore implements BoothStore {
       // 정본은 core의 entry_opens_at이다. 정책을 읽지 못했으면 지금처럼 ticket.event_starts_at으로 물러난다
       const entryAt = i.entryOpensAtMs ?? (t.event_starts_at === null ? undefined : ms(t.event_starts_at));
       if (entryAt === undefined || i.nowMs < entryAt) return { kind: 'before_entry' as const };
+      // 하루 3회 [가정]. 정본 값은 domain/booth.ts의 BOOTH_REQUESTS_PER_DAY이고, 이 SQL은 같은 수를 직접 쓴다
       const used = (await tx.execute(sql`select count(*)::int n from booth_authorization where ticket_id = ${i.ticketId} and day_key = ${i.dayKey}`)).rows as { n: number }[];
       if ((used[0]?.n ?? 0) >= 3) return { kind: 'limit' as const };
       await tx.execute(sql`update booth_authorization set status = 'EXPIRED' where ticket_id = ${i.ticketId} and status = 'PENDING'`);

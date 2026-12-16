@@ -25,7 +25,7 @@ export function addBusinessDays(at: Date, n: number, holidays: ReadonlySet<strin
   if (!Number.isSafeInteger(n) || n < 0) throw new RangeError('영업일 수는 0 이상의 정수다');
   let local = at.getTime() + KST_OFFSET_MS;
   let left = n;
-  // 공휴일이 이어져도 끝나도록 한 해(366일)를 넘겨 세지 않는다
+  // 공휴일이 길게 이어져도 끝나도록 넉넉히(366 + n×7일)만 돌고, 그래도 못 세면 아래에서 던진다
   for (let guard = 0; left > 0 && guard < 366 + n * 7; guard += 1) {
     local += DAY_MS;
     if (isKstBusinessDay(new Date(local).toISOString().slice(0, 10), holidays)) left -= 1;

@@ -181,7 +181,6 @@ async function lockStatus(tx: DbTransaction, paymentId: string): Promise<Payment
   return (r.rows[0] as { status: PaymentLedgerStatus } | undefined)?.status;
 }
 
-/** 다음 순번(max(seq) + 1). payment 행 잠금을 쥔 뒤에 부른다 */
 /** 일반 취소의 원장 값(payment 행 FOR UPDATE) */
 async function lockLedger(tx: DbTransaction, paymentId: string): Promise<{ status: PaymentLedgerStatus; amount: number; cancelledAmount: number } | undefined> {
   const r = await tx.execute(sql`select status, amount, cancelled_amount from payment where id = ${paymentId}::uuid for update`);
@@ -217,6 +216,7 @@ function recordOf(row: CancelRow): ConfirmedCancelRecord {
     createdAtMs: new Date(row.created_at).getTime(),
   };
 }
+/** 다음 순번(max(seq) + 1). payment 행 잠금을 쥔 뒤에 부른다(같은 결제의 사건 순번이 겹치지 않게) */
 async function nextSeq(tx: DbTransaction, paymentId: string): Promise<number> {
   const r = await tx.execute(sql`select coalesce(max(seq), 0) + 1 as next from payment_event where payment_id = ${paymentId}::uuid`);
   return Number((r.rows[0] as { next: number | string }).next);

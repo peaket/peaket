@@ -16,7 +16,7 @@ const DEVICE = '0190f3a1-7c2e-7a00-8000-0000000f5403';
 const SESSION = '0190f3a1-7c2e-7a00-8000-0000000f5404';
 const PROMOTER = '0190f3a1-7c2e-7a00-8000-0000000f5405';
 
-/** 계획 §4의 새 저장소 메서드(구현 전에는 없다) */
+/** 계획 §4의 저장소 메서드. 선택 포트라 없으면 아래에서 시험 실패로 알린다 */
 type SyncPolicy = (i: { eventId: string; coreReentryAllowed?: boolean; atMs: number }) => Promise<{ reentryAllowed?: boolean; changedSeq?: number }>;
 function syncPolicyOf(store: ScannerGateStore): SyncPolicy {
   const f = (store as ScannerGateStore & { syncPolicy?: SyncPolicy }).syncPolicy;

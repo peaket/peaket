@@ -1,4 +1,6 @@
-// ticket-svc 설정(BUILD_ORDER HOT-160). 값은 환경에서만 받는다.
+// ticket-svc 설정(BUILD_ORDER HOT-160). 값은 환경 변수에서만 읽는다.
+// local·ci·demo는 시험 기본값을 허용하지만, staging·prod에서 공유 Redis·identity 주소·서명 비밀·팬 공개키 묶음 주소가 빠지면
+// 파드마다 값이 갈라지거나 모든 요청이 403이 되므로 여기서 시작을 막는다.
 import { publicOriginFromEnv, scannerPwaOriginFromEnv } from '@peaket/platform';
 
 export const DEFAULT_TICKET_GRPC_PORT = 50052;

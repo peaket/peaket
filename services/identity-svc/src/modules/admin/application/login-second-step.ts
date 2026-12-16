@@ -38,7 +38,9 @@ export const ADMIN_SESSION_ABSOLUTE_MS = 24 * 60 * 60_000;
 export const ADMIN_SESSION_IDLE_MS = 60 * 60_000;
 export const ADMIN_SESSION_LIMIT = 2;
 const BUSY_LEASE_MS = 30_000;
+/** 출발지·묶음 실패 수를 세는 창 1시간 [가정](auth-controls §3.1) */
 const SOURCE_WINDOW_MS = 60 * 60_000;
+/** 전체 경보의 실패 수를 세는 창 5분(auth-controls §5 global_alert의 앞 절) */
 const GLOBAL_WINDOW_MS = 5 * 60_000;
 
 export type SecondStepOutcome =

@@ -31,7 +31,8 @@ export async function startPostgres(): Promise<PostgresContainer> {
       // 이미 멈췄다
     }
   };
-  // 이미지의 초기화 스크립트가 서버를 한 번 다시 띄우므로 질의가 될 때까지 기다린다
+  // 이미지의 초기화 스크립트가 서버를 한 번 다시 띄우므로 질의가 될 때까지 기다린다.
+  // 300ms 간격으로 다시 보고, 최대 60초를 넘으면 컨테이너를 지우고 마지막 오류를 던진다(멈춘 채 매달리지 않는다)
   const deadline = Date.now() + 60_000;
   for (;;) {
     const c = new pg.Client({ connectionString: url, connectionTimeoutMillis: 2000 });

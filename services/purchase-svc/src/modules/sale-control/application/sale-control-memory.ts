@@ -57,10 +57,15 @@ export class SaleControlMemory implements SalePauseView {
     this.#loaded = true;
   }
 
+  /** 회차·전체 판매 일시정지나 회차 판매 중지 가운데 하나라도 걸려 있으면 참(결제·접수를 거절하는 근거) */
   stopped(eventId: string): boolean {
     return this.#platform?.paused === true || this.#pauses.get(eventId)?.paused === true || this.#suspensions.get(eventId)?.suspended === true;
   }
 
+  /**
+   * 일시정지가 아니면 마지막으로 풀린 시각(회차·전체 가운데 늦은 것)을 준다.
+   * 구매 세션 정리 반복은 이 시각 + 5분 전까지 세션을 재우지 않는 하한으로 쓴다(ADR-0365 결정 8).
+   */
   idleRule(eventId: string): { readonly paused: true } | { readonly paused: false; readonly releasedAtMs?: number } {
     const event = this.#pauses.get(eventId);
     const platform = this.#platform;

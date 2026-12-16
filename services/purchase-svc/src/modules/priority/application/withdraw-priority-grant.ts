@@ -13,6 +13,10 @@ export class WithdrawPriorityGrant {
     private readonly holds?: { readonly seats: PrioritySeatHolds; readonly seatMap: Pick<SeatMap, 'resolve' | 'config'> },
   ) {}
 
+  /**
+   * OFFERED 권리만 회수한다. 이미 쓴 권리(USED)와 결제 중(activeOrderId)은 409로 거절하고, 그 밖의 상태는 그대로 돌려준다.
+   * 보류를 먼저 풀고 나서 권리를 WITHDRAWN으로 바꾼다(풀지 못하면 다시 부를 수 있게 권리를 남긴다).
+   */
   async run(grantId: string, actedBy: string): Promise<PriorityGrant> {
     const current = await this.grants.find(grantId);
     if (!current) throw new ProblemError({ type: 'priority-grant-not-found', status: 404, title: '쓸 수 있는 우선 구매 권리가 없습니다' });

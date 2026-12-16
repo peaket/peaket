@@ -1,7 +1,7 @@
 // F-07-8 시작 조립 시험(계획 §6 '시험 담당에게': 시작 파일 조립은 시험 조립과 따로 본다, 지시서 '자주 놓친 결함').
 // 운영 조립(start.ts·relay-app.ts)에 결제사별 토큰 버킷(R-T52)·정산 다시 계산 알리기(J-T23 ①, ADR-0380)·배상 송금 결과 확정(R-T47 ③)이
 // 실제로 꽂히는지 글 경계로 고정한다(start-refund-assembly.test.ts M46과 같은 방식). 실제 프로세스 동작은 bundle 시작 시험 몫이다.
-// 기준 트리: 세 부품이 조립에 없어 실패한다.
+// 시험을 처음 쓴 기준 트리에서는 세 부품이 조립에 없어 실패했다(지금은 조립에 있다).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';

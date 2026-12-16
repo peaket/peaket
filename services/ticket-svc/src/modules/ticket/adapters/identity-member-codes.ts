@@ -40,7 +40,7 @@ export class GrpcMemberCodeDirectory implements MemberCodeDirectory {
     const accountId = typeof row?.account_id === 'string' ? row.account_id.toLowerCase() : undefined;
     if (accountId === undefined) return undefined;
     if (!UUID.test(accountId)) throw new Error('회원 코드 답의 계정 ID가 UUID가 아니다');
-    // ResolveMemberCodes는 닉네임을 싣지 않는다. 화면에는 '회원'으로 가린다(닉네임 조회는 후속)
+    // ResolveMemberCodes 답에는 닉네임이 없다. 화면에는 '회원'으로 가리고, 닉네임은 BatchGetNicknames(resolveNicknames)가 따로 준다
     return { accountId, nickname: '회원' };
   }
 

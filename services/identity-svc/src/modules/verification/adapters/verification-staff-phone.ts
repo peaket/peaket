@@ -12,6 +12,7 @@ export class VerificationStaffPhone implements StaffPhoneVerification {
     try {
       return (await this.store.isVerified(accountId)) ? 'VERIFIED' : 'UNVERIFIED';
     } catch {
+      // 확인 자체를 못 했으므로 '미확인'과 구분한다. 부르는 쪽은 이 값을 503으로 답해 초대를 막는다(닫힌 쪽 기본값).
       return 'UNAVAILABLE';
     }
   }

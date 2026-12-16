@@ -1,4 +1,6 @@
 // 새 결제 일시 정지 판단(docs/features/seat-hold.md §5 '되돌리는 조건', BUILD_ORDER HOT-070·PRF-201, ADR-0085).
+// 완충 규칙을 본다: 정지가 풀렸다는 답이 연속 두 번 와야 열림으로 바꾸고, 답이 끊기면 마지막 답을 10초까지 쓴 뒤 연 것으로 본다.
+// 열림으로 바꾼 뒤에도 첫 열림 시각부터 1초가 지나야 최종 OPEN이다(정지·재개가 짧게 오갈 때 흔들리지 않게).
 import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { HoldPauseView, type PaymentPauseAnswer } from '../src/modules/inventory/index.js';

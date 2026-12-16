@@ -9,7 +9,7 @@
 // - 큰 정수(토큰 약 1.7e15)는 string.format('%.0f', x)로 글로 바꿔 쓰고 돌려준다(Lua 5.1 tostring은 유효 숫자 14자리). 2^53 아래라 double로 정확하다.
 //   앱(RedisSeatStore)은 돌려받은 토큰 글을 Number로 바꾸고, 안전한 정수가 아니면 Error를 던진다.
 // - 검사를 모두 마친 뒤에만 쓴다(Valkey는 이미 한 쓰기를 되돌리지 않으므로 '검사 뒤 쓰기'로 전부 되거나 전부 안 되게 한다).
-//   하나만 예외다: 세대 확인(ENSURE_EPOCH의 ensureEpoch)은 거절 결과(2~6)를 돌려주기 직전에도 한 번 돌아 세대 키의 epoch·node·chk·bumps를 쓸 수 있다
+//   하나만 예외다: 세대 확인(ENSURE_EPOCH의 ensureEpoch)은 검사 2~6의 답(멱등 재생 포함)을 돌려주기 직전에도 한 번 돌아 세대 키의 epoch·node·chk·bumps를 쓸 수 있다
 //   (장애 조치 뒤 그 자리 올리기, ADR-0210 결정 1. 올리기는 안전하고 한 번만 오르므로 거절로 끝나는 호출도 올린다). 오류로 끝나는 검사(멱등 응답 모양,
 //   쓰기 전 지킴, 토큰 넘침)는 모두 그 앞이라 오류면 세대 키도 바꾸지 않는다(리뷰 고침 결함 1). 쓰기(7)의 Stream HELD·델타의 seatEpoch는 도우미가 돌려준 세대다.
 // - PoC loadtest/poc/bench/lua/hold.lua의 한도 먼저 검사, INCR 토큰, 멱등 60초 글, XADD MAXLEN, 세대 키 GET은 따르지 않는다.

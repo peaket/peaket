@@ -1,6 +1,6 @@
 // 양도·돌려주기의 순수 규칙(BUILD_ORDER GAT-050·GAT-055, docs/features/transfer-refund.md §3.1·§4·§4.1).
 // 저장소·HTTP와 떼어 시험한다. 시각은 모두 epoch ms이고, 입장 시작은 ticket-svc가 아는 event_starts_at을 쓴다
-// (core entry_start_at 연결은 GAT-180 앞이라 남는 한계다).
+// (core entry_opens_at 연결은 아직 하지 않아 남는 한계다).
 import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import type { TicketStatus } from './ticket.js';
 
@@ -72,7 +72,7 @@ export interface TicketDetailView {
   readonly cancelDeadline?: string;
   readonly eventStartsAt?: string;
   readonly gateZone?: string;
-  /** 받은 표의 보낸 분 닉네임. 원천이 없어 지금은 가린 값(뒤 몫 F-05-11) */
+  /** 받은 표의 보낸 분 닉네임. identity가 답하지 못하면 '회원'으로 가린다. 결제자가 보유한 표는 null이다 */
   readonly receivedFromNickname: string | null;
   readonly pendingTransfer: { readonly offerId: string; readonly expiresAt: string } | null;
 }

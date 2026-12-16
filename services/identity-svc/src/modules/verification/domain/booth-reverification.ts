@@ -9,10 +9,12 @@ export const BOOTH_TOKEN_TTL_MS = 5 * 60_000;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** 부스 대조 토큰을 만든다. 원문은 ticket-svc에 한 번 주고 서버에는 해시만 남긴다 */
 export function newBoothToken(): string {
   return randomBytes(32).toString('base64url');
 }
 
+/** 저장·조회에 쓰는 토큰 해시(16진수). 원문을 DB에 두지 않기 위한 값이다 */
 export function hashBoothToken(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
 }

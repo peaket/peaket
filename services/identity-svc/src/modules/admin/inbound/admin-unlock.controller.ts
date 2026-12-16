@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { RequestUnlockLink, UnlockWithLink } from '../application/unlock-account.js';
 import { type AdminAud, LoginCountersUnavailable, PepperUnavailable, TotpKeyUnavailable } from '../domain/ports.js';
 
+/** 저장소·키 서비스 장애로 잠시 뒤 다시 하라고 알리는 시간(초). 재시도 폭주를 막는 값이다 */
 const RETRY_AFTER_S = 5;
 const UnlockBody = z
   .object({

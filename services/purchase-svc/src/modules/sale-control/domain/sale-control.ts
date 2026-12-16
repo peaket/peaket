@@ -7,7 +7,7 @@
 export const SALE_SUSPENSION_ACTIONS = ['SUSPEND', 'RESUME'] as const;
 export type SaleSuspensionAction = (typeof SALE_SUSPENSION_ACTIONS)[number];
 
-/** sale_control의 범위. 이번 몫은 EVENT만 쓴다 */
+/** sale_control의 범위. 판매 중지(suspended)는 EVENT만 쓰고, 명령 3(일시정지)은 EVENT와 PLATFORM을 쓴다 */
 export type SaleControlScope = 'EVENT' | 'PLATFORM';
 
 /** 원본 표의 한 행(회차 범위) */

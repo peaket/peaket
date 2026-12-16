@@ -184,6 +184,7 @@ export async function startControlServer(o: { host: string; port: number; deps: 
     port,
     close: () =>
       new Promise<void>((res) => {
+        // 정상 종료(tryShutdown)가 10초 [가정] 안에 끝나지 않으면 강제로 닫는다(종료가 영영 매달리지 않게)
         const timer = setTimeout(() => {
           server.forceShutdown();
           res();

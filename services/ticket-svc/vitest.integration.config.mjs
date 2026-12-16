@@ -1,4 +1,5 @@
 // ticket-svc 통합 시험(실제 PostgreSQL 18). Docker 엔진이 없으면 실패한다(건너뛰지 않는다).
+// 실행: pnpm --filter @peaket/ticket-svc test:integration. test-int/**/*.int.test.ts를 고르고, 시험 하나가 30초·훅이 120초까지 기다린다.
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { testReport } from '../../packages/config/vitest/report.mjs';

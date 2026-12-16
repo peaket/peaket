@@ -20,6 +20,7 @@ export interface EventRefundHoldState {
   readonly expiresAtMs?: number;
 }
 
+/** 'INVALID'는 입력 모양·기한이 틀림, 'ALREADY_EXISTS'는 같은 회차에 다른 요청의 환급 미룸이 이미 걸려 있음 */
 export class EventRefundHoldError extends Error {
   constructor(
     readonly code: 'INVALID' | 'ALREADY_EXISTS',

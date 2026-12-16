@@ -36,6 +36,10 @@ export class MemoryAuthorityAccounts implements AuthorityAccountStore {
     this.#merges = [...seed.merges];
   }
 
+  /**
+   * 전화·메일로 찾은 계정과 요청이 준 계정 ID를 한 묶음으로 모은다.
+   * 흡수된 계정이 있으면 그 대표 계정도 넣고, 그 대표 계정들의 병합 고리를 모두 돌려준다(같은 사람의 옛 계정까지 이어 보기 위해서다).
+   */
   async matchSubjects(lookup: SubjectLookup): Promise<SubjectMatches> {
     const phones = new Set(lookup.phoneDigits);
     const emails = new Set(lookup.emails);

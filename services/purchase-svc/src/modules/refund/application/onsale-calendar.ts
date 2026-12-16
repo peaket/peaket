@@ -10,6 +10,11 @@ export const ONSALE_CALENDAR_REFRESH_MS = 60_000;
 /** 읽는 범위: 지금 앞뒤 2시간 [가정](이어진 창의 시작을 찾고 앞으로 열릴 창을 미리 안다. core-svc 한 번 상한 200건 안) */
 export const ONSALE_CALENDAR_RANGE_MS = 2 * 60 * 60_000;
 
+/**
+ * 온세일 일정을 기억해 두고, 지금 미뤄야 할 이어진 창을 판정한다.
+ * 일정을 읽지 못해도 던지지 않는다. 마지막으로 읽은 일정이 있으면 그것으로 답하고 degraded를 세운다.
+ * 한 번도 읽지 못했으면 known: false로 답해 부르는 쪽이 미루지 않게 한다.
+ */
 export class CachedOnsaleCalendar implements EventRefundOnsaleCalendar {
   #last: { readonly opens: readonly OnsaleOpen[]; readonly atMs: number } | undefined;
   #lastAttemptMs: number | undefined;

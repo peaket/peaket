@@ -418,7 +418,10 @@ export class DrizzleTicketStore implements TicketStore {
     });
   }
 
-  /** 그 표에 들어감(IN)·통과(PASS) 스캔이 있는가(거절·확인·나감은 입장이 아니다) */
+  /**
+   * 양도 회수 승인 전에 대조할 값(결제자·보유자·입장 시작·입장 기록 유무·상태)을 읽는다(F-06-3 IR-01).
+   * 입장은 들어감(IN)·통과(PASS) 스캔만 센다. 거절·확인·나감은 입장이 아니다.
+   */
   async reclaimBasis(input: { ticketId: string; nowMs: number }): Promise<import('../../domain/ticket.js').ReclaimBasis | undefined> {
     const rows = await this.o.database.db.select().from(ticket).where(eq(ticket.id, input.ticketId)).limit(1);
     const row = rows[0];
@@ -426,6 +429,10 @@ export class DrizzleTicketStore implements TicketStore {
     return { ticketId: row.id, payerAccountId: row.payerAccountId, holderAccountId: row.accountId, ...(row.eventStartsAt ? { entryStartsAtMs: row.eventStartsAt.getTime() } : {}), entryRecorded: await this.#entryRecorded(this.o.database.db as never, row.eventId, row.id), status: statusOf(row.status) };
   }
 
+  /**
+   * 양도 회수(F-06-3). 표 행 잠금 안에서 입장 기록 → 입장 시작 → 보유자 차례로 다시 보고, 승인 ID로 멱등하게
+   * transfer_reclaim 한 행을 남긴다. 동시 요청이 유일 인덱스(23505)에 걸리면 먼저 쓴 행을 다시 읽어 같은 답을 준다.
+   */
   async reclaimTransfer(input: { approvalId: string; ticketId: string; expectedPayerAccountId: string; expectedHolderAccountId: string; nowMs: number }): Promise<TransferReclaimOutcome> {
     try {
       return await this.o.database.transaction(async (tx) => {
@@ -623,6 +630,10 @@ export class DrizzleTicketStore implements TicketStore {
     return rows.rows.map((r: any) => ({ ticketId: r.id, payerAccountId: r.payer_account_id, holderAccountId: r.account_id, status: r.status, entryRecorded: r.entry_recorded === true }));
   }
 
+  /**
+   * 월렛 목록(최신 발권순). (created_at, id) 키셋으로 한 쪽을 읽고, limit+1건을 읽어 다음 쪽 유무를 가른다.
+   * 이 쪽 표들에 지금 OFFERED 요청이 있으면 한 번에 읽어 pendingTransfer로 붙인다.
+   */
   async list(input: ListTicketsInput): Promise<ListTicketsResult> {
     const cursor = input.cursor ? decodeCursor(input.cursor) : undefined;
     const where = cursor
@@ -659,6 +670,7 @@ export class DrizzleTicketStore implements TicketStore {
   }
 }
 
+/** 도메인이 이미 검사한 커서를 저장소에서 다시 푼다. 방어적으로 풀리지 않으면 커서 없이 첫 쪽을 준다 */
 function decodeCursor(raw: string): { issuedAtMs: number; ticketId: string } | undefined {
   try {
     const v: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));

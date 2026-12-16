@@ -11,6 +11,7 @@ export interface OrderSeatMapSource {
 export class LayoutOrderSeatLabels implements OrderSeatLabels {
   constructor(private readonly source: OrderSeatMapSource) {}
 
+  /** 좌석 이름·등급 이름을 붙인다. 등급 설정(config)을 읽지 못하면 등급 이름만 빼고 돌려준다 */
   async resolve(eventId: string, seatIds: readonly string[]): Promise<readonly ({ label?: string; tierName?: string } | undefined)[]> {
     const refs = await this.source.resolve(eventId, seatIds);
     const config = await this.source.config(eventId).catch(() => undefined);

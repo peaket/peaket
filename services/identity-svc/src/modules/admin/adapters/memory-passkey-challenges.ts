@@ -8,6 +8,7 @@ export class MemoryPasskeyChallenges implements PasskeyChallenges {
     this.#items.set(`${kind}:${handleHash}`, structuredClone(c));
   }
 
+  /** 꺼내면서 지운다(등록이든 재인증이든 한 번만 쓴다). 만료됐거나 종류가 다르면 null이다 */
   async take(kind: PasskeyChallenge['kind'], handleHash: string, now: number): Promise<PasskeyChallenge | null> {
     const k = `${kind}:${handleHash}`;
     const c = this.#items.get(k);

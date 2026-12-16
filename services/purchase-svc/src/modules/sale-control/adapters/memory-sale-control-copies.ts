@@ -16,6 +16,7 @@ export class MemorySaleControlCopies implements SaleControlCopies {
     this.written.set(c.eventId, { ...cur, ...fields });
   }
 
+  /** 회차 정지 사본(paused 칸)을 쓴다. 저장한 pausedRev보다 클 때만 쓰고, 바꿨으면 새 판·아니면 저장돼 있던 판을 돌려준다(같은 판 재작성은 멱등) */
   async writePause(c: { eventId: string; paused: boolean; revision: number; commandId?: string }): Promise<number> {
     const cur = this.written.get(c.eventId) ?? {};
     const rev = Number(cur.pausedRev ?? '0');
@@ -24,6 +25,7 @@ export class MemorySaleControlCopies implements SaleControlCopies {
     return c.revision;
   }
 
+  /** 전체 정지 사본(allPaused 칸)을 회차마다 같은 판 규칙으로 쓴다. 이번에 바꾼 회차 수를 돌려준다 */
   async writePlatformPause(c: { paused: boolean; revision: number; commandId?: string }): Promise<number> {
     let n = 0;
     for (const eventId of this.events) {

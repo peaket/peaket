@@ -5,10 +5,12 @@ import * as protoLoader from '@grpc/proto-loader';
 import { identityV1Identity } from '@peaket/contracts/proto';
 import { type AdminAuthz, type AdminAuthzPort, createGrpcClient, type GrpcLbProfile } from '@peaket/platform';
 
+/** 관리자 인증 확인의 데드라인 상한 1초 [가정](정산 경로 요청 안에서 기다리는 시간을 묶는다) */
 const AUTHZ_DEADLINE_CAP_MS = 1_000;
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 type Unary = (req: object, md: grpc.Metadata, opts: grpc.CallOptions, cb: (e: grpc.ServiceError | null, v?: Record<string, unknown>) => void) => grpc.ClientUnaryCall;
 
+/** identity 답 → AdminAuthz. 모양이 틀린 값은 권한 없음(valid false)으로 닫는다 */
 export function toAdminAuthz(r: Record<string, unknown>): AdminAuthz {
   const tenant = typeof r.tenant_id === 'string' && r.tenant_id !== '' ? r.tenant_id : undefined;
   return { valid: r.valid === true, role: typeof r.role === 'string' ? r.role : '', ...(tenant ? { tenantId: tenant } : {}) };

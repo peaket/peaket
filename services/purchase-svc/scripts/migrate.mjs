@@ -2,6 +2,7 @@
 // 운영 실행은 ArgoCD PreSync Job이 같은 이미지의 이 파일을 부른다. DDL 역할 주소는 PEAKET_MIGRATION_DATABASE_URL로만 받는다.
 // 마이그레이션 직후 훅(첫 파티션)과 역할 SQL(db/roles.sql, 매 실행 끝)은 정비 역할 주소로 따로 붙지 않고 이 DDL 역할로 돈다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
 // 쓰는 법: PEAKET_MIGRATION_DATABASE_URL=postgres://... node scripts/migrate.mjs
+// 끝 코드: 주소 환경 값이 없으면 2, TLS 규칙 위반·적용 실패면 1이다.
 import { fileURLToPath } from 'node:url';
 import { createDatabase, ensureMonthlyPartitions, ensureMonthlyPartitionsOnClient, ensureOutboxPartitions, ensureOutboxPartitionsOnClient, systemClock } from '@peaket/platform';
 import { assertDirectDatabaseUrl, runMigrations } from '@peaket/platform/migrations';

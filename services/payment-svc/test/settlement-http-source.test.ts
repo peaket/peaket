@@ -1,4 +1,4 @@
-// 상품 정산 원천 HTTP 클라이언트 시험(A2-01). 가짜 core HTTP가 200을 주고 실제 정산서가 계산되는지 본다.
+// 상품 정산 원천 HTTP 클라이언트 시험(A2-01, F-07-5, docs/features/settlement.md, docs/data.md settlement_statement·statement_source). 가짜 core HTTP가 200을 주고 실제 정산서가 계산되는지, from·to를 query로 보내는지 본다.
 import 'reflect-metadata';
 import { createServer, type Server } from 'node:http';
 import { randomUUID } from 'node:crypto';

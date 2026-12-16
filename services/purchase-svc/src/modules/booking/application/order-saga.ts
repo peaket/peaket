@@ -1,6 +1,6 @@
 // 주문 Saga 1단계 실행기(docs/features/payment.md §2 'Saga 1단계의 첫 구현', docs/data.md §5 'Saga 1단계', BUILD_ORDER PRF-165).
 // 결제 접수가 커밋된 직후 같은 파드가 그 주문의 작업을 비동기로 한 번 돌리고(kick), 모든 API 파드가 1초 [가정]마다 기한이 된 작업을
-// 짧은 트랜잭션으로 20건 [가정]까지 집어(임대 15초 [가정]) 커밋한 뒤 돈다(pollOnce). 잠금을 쥔 채 바깥 호출(좌석 Redis·payment-svc)을 하지 않는다.
+// 짧은 트랜잭션으로 50건 [가정]까지 집어(임대 15초 [가정]) 커밋한 뒤 돈다(pollOnce). 잠금을 쥔 채 바깥 호출(좌석 Redis·payment-svc)을 하지 않는다.
 // 이 층은 어댑터를 가져오지 않는다(포트로만 쓴다, architecture §3.1).
 //
 // 단계 RESERVE(reserveStep):
@@ -13,7 +13,7 @@
 //      SEAT_TAKEN·QUOTA_EXCEEDED면 T8과 실패 해제, ORDER_STATE면 건너뛰기(아래)
 // 단계 CONFIRM(confirmStep, 리뷰 H1):
 //   승인 기한을 넘겼고 승인 명령을 한 번도 보내지 않았으면(작업 행 confirm_sent_at 비움. 예: 차단기 열림만 계속) T11(EXPIRED, 판매 행 PENDING 지우기)과 실패 해제.
-//   그 밖에는 ConfirmPayment(데드라인 min(200ms, 기한까지 남은 시간), 기한이 지났으면 200ms)를 보낸다. 보내기 바로 전에 confirm_sent_at을 적고 커밋한다
+//   그 밖에는 ConfirmPayment(데드라인 min(1초, 기한까지 남은 시간), 기한이 지났으면 1초)를 보낸다. 보내기 바로 전에 confirm_sent_at을 적고 커밋한다
 //   (어댑터의 beforeSend. 적지 못하면 보내지 않고 SKIPPED LEASED). 한 번이라도 보냈으면 기한이 지나도 혼자 T11을 하지 않고 같은 주문 ID로 계속 다시 보낸다
 //   (결과를 모르는 명령이 payment-svc에 적혔을 수 있다. 결과는 trade.payments로 온다, PRF-163).
 //   ACCEPTED면 ConfirmSent.done(결제 참조 지우기, 작업 행은 지우지 않고 AWAIT로 남긴다. 결과 당기기가 찾는다, PRF-171) → DONE,
@@ -99,7 +99,7 @@ export interface OrderSagaDeps {
   pollIntervalMs?: number;
   /** 한 번에 집는 수(기본 SAGA_CLAIM_LIMIT 50 [가정]) */
   claimLimit?: number;
-  /** 임대 길이(기본 SAGA_LEASE_MS 30초 [가정]) */
+  /** 임대 길이(기본 SAGA_LEASE_MS 15초 [가정]) */
   leaseMs?: number;
   /**
    * 주문을 바로 답할 상태로 바꾼 뒤(T8·T11 실패 기록을 커밋하고 실패 해제·작업 행 정리를 마친 뒤) 부를 것(결제 결과 long polling의 기다림 깨우기,
@@ -364,7 +364,7 @@ export class OrderSagaRunner {
             amount: order.amount,
             ...(entryOpensAtMs !== undefined ? { entryOpensAtMs } : {}),
             ...(virtualAccountAllowed !== undefined ? { virtualAccountAllowed } : {}),
-            // min(500ms, 승인 기한까지 남은 시간). 기한이 지났으면(이미 보낸 명령을 다시 보낸다) 500ms
+            // min(1초, 승인 기한까지 남은 시간). 기한이 지났으면(이미 보낸 명령을 다시 보낸다) 1초
             deadlineMs: past || authenticatedAtMs === undefined ? CONFIRM_CALL_DEADLINE_MS : Math.min(CONFIRM_CALL_DEADLINE_MS, confirmDeadlineAtMs(authenticatedAtMs) - now),
           },
           {

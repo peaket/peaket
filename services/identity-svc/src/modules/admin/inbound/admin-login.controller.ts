@@ -116,6 +116,7 @@ export class AdminLoginController {
 
   async #run(aud: AdminAud, body: LoginBodyT, req: FastifyRequest, reply: FastifyReply): Promise<object> {
     void reply.header('cache-control', 'no-store');
+    // 두 본문 모양은 겹치지 않는다(strict): loginStep이 있으면 2단계, 없으면 1단계다
     if ('loginStep' in body) return this.#second(aud, body, req, reply);
     return this.#first(aud, body, req, reply);
   }
@@ -123,6 +124,7 @@ export class AdminLoginController {
   async #second(aud: AdminAud, body: { loginStep: string; code: string }, req: FastifyRequest, reply: FastifyReply): Promise<object> {
     let o: SecondStepOutcome;
     try {
+      // 기기 묶음 값은 1단계 행이 갖고 있다. 여기서는 기기 ID를 넘기지 않고 화면용 이름만 새로 뽑는다
       o = await this.second.run({ aud, loginStep: body.loginStep, code: body.code, ip: clientIpOf(req), deviceId: '', userAgent: userAgentOf(req), requestId: requestIdOf(req), deviceLabel: deviceLabelOf(req.headers['user-agent']) });
     } catch (e) {
       if (e instanceof LoginCountersUnavailable || e instanceof PepperUnavailable || e instanceof TotpKeyUnavailable) throw new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: RETRY_AFTER_S });

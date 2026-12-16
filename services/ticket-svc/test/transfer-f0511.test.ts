@@ -1,11 +1,11 @@
 // F-05-11 양도 뒤 몫 단위 시험(BUILD_ORDER GAT-050·GAT-055·GAT-060, 계획 docs/review/plans/F-05-11.md §4·§5 T1~T10).
-// 시험 담당이 구현 전에 썼다(ADR-0372·0381). 기준 트리에서 새 동작은 실패한다('실패 확인' 절).
+// 시험 담당이 구현 전에 썼다(ADR-0372·0381). 구현 전 기준 트리에서는 새 동작이 실패한다('실패 확인' 절).
 // 정본: docs/features/transfer-refund.md §3.1·§4·§5·§11, docs/features/identity.md §7.1·§8·§11(I-T43 ①·I-T54 ⑤),
 //       docs/features/notify.md §4.8, docs/design/d5 §5.23·§9.2, docs/api/openapi.yaml TransferOffer·Ticket, POL-017·POL-019·POL-033.
 // - 진짜: 처리기·Transfers·TicketService·도메인 규칙·플랫폼 계약 검사. 바꿔 끼운 것은 저장소 포트(MemoryTicketStore·MemoryTransferStore·MemoryDeviceKeyStore,
 //   포트를 implements한 짝 가짜), 시계(fakeClock), 재인증 확인 포트(TransferReauthGate), identity 찾기 포트(MemberCodeDirectory), core 알림 입구(가짜 sink)뿐이다.
 //   같은 동작을 실제 PostgreSQL로 덮는 시험은 test-int/transfer-f0511.int.test.ts(같은 T 번호)다.
-// - 새 모듈(아직 없다)은 동적 가져오기로 불러 '모듈이 없다' 단언에서 떨어지게 한다(파일이 가져오기에서 멈추지 않는다).
+// - 새 모듈은 동적 가져오기로 불러, 모듈을 싣지 못하면 그 시험이 실패하게 한다(파일 전체가 가져오기에서 멈추지 않는다).
 // - 시험 값은 정본 예와 다르게 고른다(회원 코드 QZ7-4K2M, 휴대폰 010-9371-2468, 공연 시작 19:37 KST).
 import 'reflect-metadata';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -140,7 +140,7 @@ async function harness() {
   const clock: FakeClock = fakeClock({ now: NOW });
   const tickets = new MemoryTicketStore();
   const revoked: string[] = [];
-  // 새 선택 인자(outboxCodec·clock)는 구현이 더한다. 아직 없는 기준 트리에서도 이 파일이 읽히도록 type-escape로 넘긴다.
+  // 새 선택 인자(outboxCodec·clock)는 저장소 구현이 받는다. 구현 전 기준 트리에서도 이 파일이 읽히도록 type-escape로 넘긴다.
   const store = new MemoryTransferStore({ tickets, revokeKey: (ticketId: string) => void revoked.push(ticketId), clock } as unknown as ConstructorParameters<typeof MemoryTransferStore>[0]);
   const service = new TicketService({ store: tickets, clock });
   const directory = new RecordingDirectory();

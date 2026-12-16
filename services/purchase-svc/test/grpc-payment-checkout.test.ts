@@ -274,7 +274,7 @@ describe('GrpcPaymentCheckouts와 가짜 payment-svc', () => {
 const grpcError = (code: number, details: string) => Object.assign(new Error(details), { code, details, metadata: new grpc.Metadata() }) as grpc.ServiceError;
 
 describe('리뷰 고침 H1·L8: 운영과 같은 설정의 실제 차단기', () => {
-  /** main.ts와 같은 설정. 시험을 짧게 하려고 판정 문턱만 낮춘다 */
+  /** start.ts와 같은 설정. 시험을 짧게 하려고 판정 문턱만 낮춘다 */
   const realBreaker = () => new CircuitBreaker({ service: 'purchase-svc', ...PAYMENT_CHECKOUT_BREAKER_OPTIONS, minCalls: 5 });
 
   test('PT26_리뷰 고침 H1: 결제사를 고르지 못한 업무 답(UNAVAILABLE 글 pg-unavailable)은 몇 번이어도 차단기를 열지 않는다 [ASVS v5.0.0-16.5.2]', async () => {

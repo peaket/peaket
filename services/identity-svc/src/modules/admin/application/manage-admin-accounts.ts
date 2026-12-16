@@ -77,6 +77,7 @@ const PARTNER_ROLES = ROLES_OF_AUD.partner;
 const OPS_ROLES = ROLES_OF_AUD.ops;
 const ALL_ROLES: readonly AdminRole[] = [...PARTNER_ROLES, ...OPS_ROLES];
 const isPartnerRole = (r: AdminRole) => PARTNER_ROLES.includes(r);
+/** 목록 한 쪽의 기본 크기. 상한은 아래 MAX_PAGE가 정한다(부르는 쪽이 더 크게 달라고 해도 상한을 넘기지 않는다) */
 const DEFAULT_PAGE = 50;
 /** 지정을 받을 수 있는 역할(identity §6 '관리 계정 지정', ADR-0171 결정 7) */
 const ELIGIBLE: Record<DesignationKind, readonly AdminRole[]> = { ACCESS_REVIEWER: ['commander'], PSEUDONYM_HANDLER: ['commander'], FRAUD_INVESTIGATOR: ['commander', 'cs_lead'] };

@@ -47,6 +47,7 @@ export class HttpSaleSuspensionSource implements SaleSuspensionSource {
       }
       const parsed = SuspendedEvents.safeParse(body);
       if (!parsed.success) throw unavailable();
+      // 이 묶음에서 물은 ID만 받는다(core가 다른 회차 ID를 섞어 보내도 그 값을 믿지 않는다)
       for (const id of parsed.data.suspendedEventIds) if (chunk.includes(id)) out.add(id);
     }
     return out;

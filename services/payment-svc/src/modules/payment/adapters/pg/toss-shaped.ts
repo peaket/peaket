@@ -96,15 +96,15 @@ const TRANSIENT_CODES = new Set([
   'FAILED_REFUND_PROCESS',
 ]);
 /**
- * 취소 답의 환불 계좌 확인 실패 코드(토스 오류 코드 문서 '결제 취소', 2026-11-19 확인): 계좌번호·예금주 불일치, 틀린 계좌번호, 틀린 은행, 입금이 안 되는 계좌, 해약 계좌.
- * 계좌를 실어 보낸 취소에서만 계좌 거절로 읽는다(docs/features/payment.md §6 '구현에서 정한 것' ③)
- */
-/**
  * 취소 답의 멱등키 재사용(같은 멱등키에 다른 본문). 업무 거절이 아니라 결과 모름이다(앞 본문이 처리됐는지 모른다, docs/features/payment.md §6 '구현에서 정한 것' ⑥,
  * BAT-420-rest 리뷰 반영 RV-02). 토스 공식 글(멱등성 설명, 2026-11-19 확인)은 같은 키·다른 본문을 422로 답한다고만 적고 코드 이름은 적지 않아,
  * 코드 IDEMPOTENCY_KEY_REUSED(시뮬레이터와 같은 이름)는 [가정]이다. 422이고 이 코드면 UNKNOWN이다
  */
 const CANCEL_IDEM_REUSED = 'IDEMPOTENCY_KEY_REUSED';
+/**
+ * 취소 답의 환불 계좌 확인 실패 코드(토스 오류 코드 문서 '결제 취소', 2026-11-19 확인): 계좌번호·예금주 불일치, 틀린 계좌번호, 틀린 은행, 입금이 안 되는 계좌, 해약 계좌.
+ * 계좌를 실어 보낸 취소에서만 계좌 거절로 읽는다(docs/features/payment.md §6 '구현에서 정한 것' ③)
+ */
 const REFUND_ACCOUNT_REJECTED = new Set(['INVALID_REFUND_ACCOUNT_INFO', 'INVALID_REFUND_ACCOUNT_NUMBER', 'INVALID_BANK', 'FORBIDDEN_BANK_REFUND_REQUEST', 'FAILED_CLOSED_ACCOUNT_REFUND']);
 /** 토스 거래 조회의 시각 모양(KST, 초까지, 2026-11-09 공식 문서 확인. 오프셋을 받지 않는다) */
 const kstDateTime = (ms: number): string => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 19);

@@ -167,7 +167,10 @@ const OPEN: EntryPauseDecision = Object.freeze({ kind: 'OPEN' });
 const BACK_TO_PROBING: EntryPauseDecision = Object.freeze({ kind: 'PROBING' });
 const TO_TRIAL: EntryPauseDecision = Object.freeze({ kind: 'TRIAL' });
 
-/** 모든 분기가 여기에 있다. 입력이 없으면 앞으로 가지 않는다(뒤로는 간다, ADR-0069·0105 결정 8) */
+/**
+ * 판정 한 틱의 결론. 단계는 OPEN → PROBING → TRIAL → OPEN 차례로 가고 중간 단계를 건너뛰지 않는다(되돌아가는 것은 있다).
+ * 모든 분기가 여기에 있다. 입력이 없으면 앞으로 가지 않는다(뒤로는 간다, ADR-0069·0105 결정 8).
+ */
 export function decideEntryPause(row: EntryPauseRecord | undefined, facts: EntryPauseFacts, config: EntryPauseJudgeConfig = ENTRY_PAUSE_JUDGE_DEFAULTS): EntryPauseDecision {
   if (row === undefined || row.stage === 'OPEN') return decideOpen(row, facts, config);
   if (row.stage === 'PROBING') return row.reason === 'CHANNEL_WAIT' ? decideChannelRelease(facts, config) : decideProbing(facts);

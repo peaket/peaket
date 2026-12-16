@@ -19,6 +19,11 @@ interface AttendeeReader {
   list(eventId: string, limit: number, cursor?: string): Promise<PageView>;
 }
 
+/**
+ * core-svc가 공연예술통합전산망 전송에 쓸 예매자 명단을 읽는 내부 경로다.
+ * 결제 완료(CONFIRMED·PARTIALLY_REFUNDED) 주문과 아직 SOLD인 좌석만 주고, limit은 1~1,000(기본 100), cursor는 다음 쪽을 가리킨다.
+ * 이름·전화번호 원문이 나가므로 내부 토큰 가드 뒤에서만 연다. 응답 캐시 금지는 AppModule의 공통 미들웨어가 맡는다.
+ */
 @Controller('internal/v1/events')
 @Roles(['public'])
 @UseGuards(InternalTokenGuard)

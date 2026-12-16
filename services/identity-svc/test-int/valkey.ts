@@ -13,6 +13,7 @@ export interface ValkeyContainer {
 export async function startValkey(): Promise<ValkeyContainer> {
   const id = docker(['run', '-d', '--rm', '-p', '127.0.0.1::6379', VALKEY_IMAGE]);
   const cli = (...a: string[]) => docker(['exec', id, 'valkey-cli', ...a]);
+  // 최대 5초(50회 × 100ms) 동안 PING에 답하기를 기다린다. 그 뒤에는 포트를 읽고 시험 쪽 연결이 실패하면 그 오류로 끝난다
   for (let i = 0; i < 50; i++) {
     try {
       if (cli('PING') === 'PONG') break;

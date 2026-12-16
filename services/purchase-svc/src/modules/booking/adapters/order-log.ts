@@ -186,15 +186,6 @@ export class LoggerPaymentResultLog implements PaymentResultLog {
   }
 }
 
-/**
- * 발권 실행기 로그(TicketIssueLog, BUILD_ORDER PRF-170). 좌석·계정·티켓 ID는 싣지 않는다(받은 객체를 펼치지 않고 칸을 하나씩 고른다). 로거가 던져도 삼킨다.
- * CS 건 요청 계약이 없어 csCase 표시로만 둔다(건 요청은 GAT-280).
- * - stopped: error 한 줄 { kind: 'ticket-issue', severity: 'SEV2', orderId, code, csCase: 'TICKET_NOT_ISSUED' }
- * - overdue: error 한 줄 { kind: 'ticket-issue-overdue', severity: 'SEV1', orderId, csCase: 'TICKET_NOT_ISSUED' }
- * - staleAnswer: warn 한 줄 { kind: 'ticket-issue', event: 'stale_answer', orderId, current? }
- * - runError: error 한 줄 { kind: 'ticket-issue', event: 'run_error', what, orderId?, err }. err는 플랫폼 errorSummary('이름: 글' 한 줄, 스택·원인 없음.
- *   Drizzle 쿼리 오류는 쿼리 틀과 SQLSTATE만 싣고 매개변수 값(주문·좌석·티켓 ID)은 싣지 않는다, ASVS v5.0.0-16.2.5, 리뷰 고침 M2)
- */
 /** 티켓 무효 로그(BUILD_ORDER HOT-152). 주문 ID·코드만 싣는다 */
 export class LoggerTicketVoidLog implements TicketVoidLog {
   constructor(private readonly logger: Pick<PlatformLogger, 'warn' | 'error'>) {}
@@ -224,6 +215,15 @@ export class LoggerTicketVoidLog implements TicketVoidLog {
   }
 }
 
+/**
+ * 발권 실행기 로그(TicketIssueLog, BUILD_ORDER PRF-170). 좌석·계정·티켓 ID는 싣지 않는다(받은 객체를 펼치지 않고 칸을 하나씩 고른다). 로거가 던져도 삼킨다.
+ * CS 건 요청 계약이 없어 csCase 표시로만 둔다(건 요청은 GAT-280).
+ * - stopped: error 한 줄 { kind: 'ticket-issue', severity: 'SEV2', orderId, code, csCase: 'TICKET_NOT_ISSUED' }
+ * - overdue: error 한 줄 { kind: 'ticket-issue-overdue', severity: 'SEV1', orderId, csCase: 'TICKET_NOT_ISSUED' }
+ * - staleAnswer: warn 한 줄 { kind: 'ticket-issue', event: 'stale_answer', orderId, current? }
+ * - runError: error 한 줄 { kind: 'ticket-issue', event: 'run_error', what, orderId?, err }. err는 플랫폼 errorSummary('이름: 글' 한 줄, 스택·원인 없음.
+ *   Drizzle 쿼리 오류는 쿼리 틀과 SQLSTATE만 싣고 매개변수 값(주문·좌석·티켓 ID)은 싣지 않는다, ASVS v5.0.0-16.2.5, 리뷰 고침 M2)
+ */
 export class LoggerTicketIssueLog implements TicketIssueLog {
   constructor(private readonly logger: Pick<PlatformLogger, 'warn' | 'error'>) {}
 

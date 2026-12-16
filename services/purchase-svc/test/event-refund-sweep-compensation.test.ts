@@ -2,7 +2,7 @@
 // 쓸어 담기가 늦게 끝난 주문을 항목에 더할 때, 요청 판정이 주최 측 귀책(ORGANIZER)·공연 내용 변경(CONTENT_CHANGE)이면 그 주문마다 compensation 한 행
 // (확정 때와 같은 함수: 그 주문의 대상 표 권면 합의 10%·원 미만 올림 한 번)을 항목과 같은 트랜잭션에 만든다. 불가항력(FORCE_MAJEURE)은 0행.
 // 메모리 저장소 단위 시험이다. 같은 트랜잭션(배상 넣기 실패면 항목도 없음)은 test-int/compensation-records.int.test.ts R-T46 ④가 실제 SQL로 본다.
-// 기준 트리: 쓸어 담기가 항목·확정 알림만 더해 실패한다(계획 §7).
+// 시험을 처음 쓴 기준 트리에서는 쓸어 담기가 항목·확정 알림만 더해 실패했다(계획 §7, 지금은 배상 행도 더한다).
 import { describe, expect, test } from 'vitest';
 import { EventRefundService, MemoryEventRefundStore, type EventRefundFault, type EventRefundTarget } from '../src/modules/refund/index.js';
 

@@ -22,6 +22,7 @@ async function until(ok: () => boolean, what: string): Promise<void> {
   throw new Error(`${what}이(가) 20초 안에 되지 않았다`);
 }
 
+/** Valkey 8.1 컨테이너를 띄우고 PING에 답할 때까지 기다린다(최대 20초). 끝나면 stop()으로 지운다 */
 export async function startValkey(): Promise<ValkeyContainer> {
   const id = docker(['run', '-d', '--rm', '-p', '127.0.0.1::6379', VALKEY_IMAGE]);
   const stop = () => {

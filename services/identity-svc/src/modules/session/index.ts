@@ -1,4 +1,6 @@
 // 이 모듈의 공개 파일. 다른 컨텍스트와 시작 파일은 층 폴더가 아니라 이 파일로만 가져온다(층 규칙).
+// 세션·계정·계정 병합·탈퇴·스태프 초대·스캐너 기기 승인·조사용 가명처럼 팬과 현장 스태프의 신원 업무를 내보낸다.
+// 안쪽 파일을 여기서 다시 내보내지 않으면 다른 모듈이 가져올 수 없다(ESLint가 막는다).
 export { SessionModule, type SessionModuleOptions } from './session.module.js';
 export { ACCESS_TOKEN_TTL_MS, decideRefresh, REFRESH_RETRY_GRACE_MS, sessionAlive } from './domain/session.js';
 export { ACCOUNT_HOLD_CLOSED_KEEP_MS } from './domain/merge.js';
