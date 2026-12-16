@@ -196,3 +196,29 @@ test('BAT-177 T9 ② 화면마다 실제 한도에서 한 지표만 넘으면 �
     }
   }
 });
+
+// WEBCHECK-budgets-2026-12-16(소유자 결정 D16-4, docs/frontend.md §5.8 '총 차단 시간은 넘으면 한 번 더 잰다', NFR-012):
+// 다시 잰 화면은 잡 요약에 두 값을 드러낸다. 글은 계획 설계 3의 예를 따른다.
+const retriedRow = (first, second) => {
+  const firstMedian = { lcpMs: 2100, cls: 0.02, tbtMs: first };
+  const retryMedian = second === null ? null : { lcpMs: 2600, cls: 0.2, tbtMs: second };
+  const median = { ...firstMedian, tbtMs: second === null ? first : Math.min(first, second) };
+  const record = { name: '공연 상세', row: '홈·공연 상세·굿즈(ISR)', runs: [], retryRuns: [], firstMedian, retryMedian, median, limit: { lcpMs: 2500, cls: 0.1, tbtMs: 200 } };
+  return cellsOf(lighthouseTable([record])[2]);
+};
+
+test('NFR-012 BAS-220 §5.8 다시 잰 화면 ① 두 번째가 한도 안이면 첫 값과 다시 잰 값을 함께 적는다. 다시 안 쟀으면 적지 않는다', () => {
+  // 정본이 적은, 같은 커밋이 갈린 값(202ms와 102ms). 잰 값의 소수는 반올림한다
+  const cells = retriedRow(202.4, 101.7);
+  assert.equal(cells[4], '102 / 200', '가운데 칸은 판정에 쓴 값이다');
+  assert.equal(cells[5], '한도 안(다시 잼: 202 → 102ms)');
+  assert.equal(retriedRow(102, null)[5], '한도 안');
+  assert.equal(retriedRow(202, null)[5], '한도 초과: 총 차단 시간');
+});
+
+test('NFR-012 BAS-220 §5.8 다시 잰 화면 ② 두 번 모두 넘으면 한도 초과로 적고 잰 차례대로 두 값을 보인다', () => {
+  assert.equal(retriedRow(230, 202)[5], '한도 초과: 총 차단 시간(다시 잼: 230 → 202ms)');
+  const worse = retriedRow(202, 230);
+  assert.equal(worse[4], '202 / 200');
+  assert.equal(worse[5], '한도 초과: 총 차단 시간(다시 잼: 202 → 230ms)');
+});

@@ -3,6 +3,8 @@
 // API 대역은 budgets/lighthouse.spec.mjs가 검사 브라우저에 붙인다(pages.mjs 주소는 바꾸지 않는다).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { APPS } from '../seed-css/apps.mjs';
 import { lighthousePages } from './pages.mjs';
 
 const pages = lighthousePages('127.0.0.1');
@@ -24,4 +26,19 @@ test('CIFIX-WB ④ F-07-12 대표 주소에는 state 쿼리를 붙이지 않는�
     const url = new URL(page.url);
     assert.equal(url.searchParams.has('state'), false, `${page.name}: ${page.url}`);
   }
+});
+
+// WEBCHECK-budgets-2026-12-16(소유자 결정 D16-5, docs/frontend.md §5.8 '언어 주소의 첫 JS', NFR-024)
+test('NFR-024 BAS-220 §5.8 언어 주소 ① 첫 JS 검사 목록에 영어 홈·내 티켓·공연 상세가 한국어 주소와 같은 행으로 하나씩 있다', () => {
+  const web = APPS.find((a) => a.name === 'web').pages;
+  const event = '/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
+  for (const [path, row] of [['/', '홈·공연 상세·굿즈(ISR)'], ['/my/tickets', '월렛'], [event, '홈·공연 상세·굿즈(ISR)']]) {
+    const en = path === '/' ? '/en' : `/en${path}`;
+    for (const p of [path, en]) assert.deepEqual(web.filter((x) => x.path === p).map((x) => x.row), [row], `${p}는 '${row}' 행으로 한 번 있다`);
+  }
+});
+
+test('NFR-024 BAS-220 §5.8 언어 주소 ② js.spec.mjs는 목록의 모든 주소를 거르지 않고 잰다', () => {
+  const spec = readFileSync(new URL('./js.spec.mjs', import.meta.url), 'utf8');
+  assert.match(spec, /for \(const app of APPS\) \{\n[^\n]*\n {2}for \(const page of app\.pages\) \{\n {4}const key = `\$\{app\.name\} \$\{page\.path\}`;\n {4}test\(`§5\.8 첫 JS /);
 });

@@ -160,8 +160,9 @@ const stripComments = (src) =>
 
 test('BAT-177-r2 T6 ① limits.mjs는 임시 알림(목록·한국 시각 날짜·판정)을 내보내지 않고 한도 계산만 내보낸다', () => {
   for (const name of ['WARN_ONLY', 'kstDate', 'loadVerdict']) assert.equal(name in limitsModule, false, `limits.mjs가 ${name}를 내보내지 않아야 한다`);
-  // 계획 4: I2 뒤 내보내기는 이 여섯뿐이다. 오류 시작 조각 몫(ERROR_STARTER_KB)은 FIX-sentry-lazy-2026-12-14가 더한 한도 상수다
-  assert.deepEqual(Object.keys(limitsModule).sort(), ['ERROR_STARTER_KB', 'JS_OVER_BUDGET_MARGIN', 'LOAD_MARGIN', 'RUNS', 'jsLimit', 'loadLimit', 'median']);
+  // 계획 4: I2 뒤 내보내기는 여섯이다. 오류 시작 조각 몫(ERROR_STARTER_KB)은 FIX-sentry-lazy-2026-12-14가 더한 한도 상수이고,
+  // needsTbtRetry·finalMedian·measureWithRetry는 WEBCHECK-budgets-2026-12-16이 더한 다시 재기 함수다
+  assert.deepEqual(Object.keys(limitsModule).sort(), ['ERROR_STARTER_KB', 'JS_OVER_BUDGET_MARGIN', 'LOAD_MARGIN', 'RUNS', 'finalMedian', 'jsLimit', 'loadLimit', 'measureWithRetry', 'median', 'needsTbtRetry']);
 });
 
 test('BAT-177-r2 T6 ③ lighthouse.spec.mjs에 알림 고리가 없고, 기록 파일을 먼저 쓴 뒤 지표마다 한도와 견준다', () => {
@@ -233,4 +234,106 @@ test('F0112L ⑥ 시작 조각 몫은 정본 §5.8의 0.5kB다', () => {
   const canon = readFileSync(new URL('../../../docs/frontend.md', import.meta.url), 'utf8');
   assert.match(canon, /시작 조각뿐이고 0\.5kB \[가정\] 이하다/);
   assert.equal(limitsModule.ERROR_STARTER_KB, 0.5);
+});
+
+// WEBCHECK-budgets-2026-12-16(소유자 결정 D16-4, docs/frontend.md §5.8 '총 차단 시간은 넘으면 한 번 더 잰다', NFR-012):
+// 첫 다섯 번의 가운데 값이 총 차단 시간만 한도를 넘으면 다섯 번을 한 번 더 재고, 두 번째 가운데 값도 넘을 때만 실패다.
+// 202ms와 102ms는 정본이 적은, 같은 커밋이 갈린 값이다. 한도는 LCP 2.5초·CLS 0.1·총 차단 시간 200ms(§5.8)다.
+// 함수가 아직 없을 때 다른 시험까지 멈추지 않도록 이름공간(limitsModule)으로 부른다.
+const TBT_LIMIT = { lcpMs: 2500, cls: 0.1, tbtMs: 200 };
+const at = (tbtMs, rest = {}) => ({ lcpMs: 2100, cls: 0.02, tbtMs, ...rest });
+
+/** 잰 값을 차례로 내주는 측정 대역. 정해 둔 값보다 더 부르면 한도 안 값을 내주어 세 번째 측정이 통과로 드러나게 한다 */
+function rounds(...medians) {
+  const state = { calls: 0 };
+  state.measure = async () => {
+    const median = medians[state.calls] ?? at(1);
+    state.calls += 1;
+    return { runs: [{ round: state.calls }], median };
+  };
+  return state;
+}
+
+test('NFR-012 BAS-220 §5.8 다시 재기 ① 총 차단 시간만 한도를 넘으면 다시 잰다. 한도와 같거나 안이면 다시 재지 않는다', () => {
+  const { needsTbtRetry } = limitsModule;
+  assert.equal(typeof needsTbtRetry, 'function', 'limits.mjs가 needsTbtRetry를 내보낸다');
+  assert.equal(needsTbtRetry(at(202), TBT_LIMIT), true);
+  assert.equal(needsTbtRetry(at(200), TBT_LIMIT), false, '한도와 같으면 넘은 것이 아니다');
+  assert.equal(needsTbtRetry(at(102), TBT_LIMIT), false);
+  // LCP·CLS가 한도와 같으면 넘은 것이 아니므로 다시 잰다
+  assert.equal(needsTbtRetry(at(202, { lcpMs: 2500, cls: 0.1 }), TBT_LIMIT), true);
+  // 기준선이 있는 화면은 200이 아니라 넘겨받은 한도로 본다
+  assert.equal(needsTbtRetry(at(202), { ...TBT_LIMIT, tbtMs: 300 }), false);
+  assert.equal(needsTbtRetry(at(301), { ...TBT_LIMIT, tbtMs: 300 }), true);
+});
+
+test('NFR-012 BAS-220 §5.8 다시 재기 ② LCP나 CLS도 넘으면 이미 실패라 다시 재지 않는다', () => {
+  const { needsTbtRetry } = limitsModule;
+  assert.equal(typeof needsTbtRetry, 'function', 'limits.mjs가 needsTbtRetry를 내보낸다');
+  assert.equal(needsTbtRetry(at(202, { lcpMs: 2501 }), TBT_LIMIT), false);
+  assert.equal(needsTbtRetry(at(202, { cls: 0.101 }), TBT_LIMIT), false);
+  assert.equal(needsTbtRetry(at(202, { lcpMs: 2501, cls: 0.101 }), TBT_LIMIT), false);
+  assert.equal(needsTbtRetry(at(102, { lcpMs: 2501 }), TBT_LIMIT), false);
+});
+
+test('NFR-012 BAS-220 §5.8 다시 재기 ③ 판정 값: 다시 안 쟀으면 첫 번째, 쟀으면 총 차단 시간만 두 값 가운데 작은 값이다', () => {
+  const { finalMedian } = limitsModule;
+  assert.equal(typeof finalMedian, 'function', 'limits.mjs가 finalMedian을 내보낸다');
+  assert.deepEqual(finalMedian(at(102), null), at(102));
+  assert.deepEqual(finalMedian(at(102), undefined), at(102));
+  assert.deepEqual(finalMedian(at(202), at(102)), at(102));
+  // 두 번 모두 넘으면 작은 값도 한도를 넘는다. 어느 쪽이 작든 같다
+  assert.deepEqual(finalMedian(at(230), at(202)), at(202));
+  assert.deepEqual(finalMedian(at(202), at(230)), at(202));
+  // LCP·CLS는 두 번째가 더 좋아도, 더 나빠도 첫 번째 값이다
+  assert.deepEqual(finalMedian(at(202), at(102, { lcpMs: 1500, cls: 0 })), { lcpMs: 2100, cls: 0.02, tbtMs: 102 });
+  assert.deepEqual(finalMedian(at(202), at(102, { lcpMs: 2600, cls: 0.2 })), { lcpMs: 2100, cls: 0.02, tbtMs: 102 });
+});
+
+test('NFR-012 BAS-220 §5.8 다시 재기 ④ 다시 잴 까닭이 없으면 한 번만 재고, 두 번째 칸은 비운다', async () => {
+  const { measureWithRetry } = limitsModule;
+  assert.equal(typeof measureWithRetry, 'function', 'limits.mjs가 measureWithRetry를 내보낸다');
+  // 한도 안, 한도와 같음, LCP도 넘음, CLS도 넘음
+  for (const first of [at(102), at(200), at(202, { lcpMs: 2501 }), at(202, { cls: 0.101 })]) {
+    const m = rounds(first);
+    assert.deepEqual(await measureWithRetry(m.measure, TBT_LIMIT), { runs: [{ round: 1 }], retryRuns: [], firstMedian: first, retryMedian: null, median: first });
+    assert.equal(m.calls, 1, `${JSON.stringify(first)}: 한 번만 잰다`);
+  }
+});
+
+test('NFR-012 BAS-220 §5.8 다시 재기 ⑤ 총 차단 시간만 넘으면 한 번 더 재고, 두 번의 회차와 가운데 값을 모두 돌려준다', async () => {
+  const { measureWithRetry } = limitsModule;
+  assert.equal(typeof measureWithRetry, 'function', 'limits.mjs가 measureWithRetry를 내보낸다');
+  const second = at(102, { lcpMs: 2600, cls: 0 });
+  const m = rounds(at(202), second);
+  assert.deepEqual(await measureWithRetry(m.measure, TBT_LIMIT), {
+    runs: [{ round: 1 }],
+    retryRuns: [{ round: 2 }],
+    firstMedian: at(202),
+    retryMedian: second,
+    median: { lcpMs: 2100, cls: 0.02, tbtMs: 102 },
+  });
+  assert.equal(m.calls, 2);
+});
+
+test('NFR-012 BAS-220 §5.8 다시 재기 ⑥ 두 번 모두 넘으면 세 번째는 재지 않고 한도를 넘은 값으로 판정한다', async () => {
+  const { measureWithRetry } = limitsModule;
+  assert.equal(typeof measureWithRetry, 'function', 'limits.mjs가 measureWithRetry를 내보낸다');
+  const m = rounds(at(230), at(202));
+  const got = await measureWithRetry(m.measure, TBT_LIMIT);
+  assert.equal(m.calls, 2, '다시 재는 것은 화면마다 한 번뿐이다');
+  assert.deepEqual(got, { runs: [{ round: 1 }], retryRuns: [{ round: 2 }], firstMedian: at(230), retryMedian: at(202), median: at(202) });
+  assert.ok(got.median.tbtMs > TBT_LIMIT.tbtMs, '두 번 모두 넘으면 실패다');
+});
+
+test('NFR-012 BAS-220 §5.8 다시 재기 ⑦ lighthouse.spec.mjs는 화면마다 measureWithRetry를 한 번 부르고, 그 판정 값과 두 번의 값을 기록한다', () => {
+  const spec = stripComments(readFileSync(new URL('./lighthouse.spec.mjs', import.meta.url), 'utf8'));
+  assert.equal(spec.match(/await measureWithRetry\(/g)?.length, 1);
+  assert.match(spec, /const \{ runs, retryRuns, firstMedian, retryMedian, median: got \} = await measureWithRetry\(\(\) => measureRound\(page, partner\), limit\);/);
+  // 재는 곳은 measureRound 하나뿐이다. 다시 재기를 거치지 않고 따로 재지 않는다
+  assert.equal(spec.match(/measureRound\(/g)?.length, 2, '정의 하나와 부르는 곳 하나');
+  assert.equal(spec.match(/await lighthouse\(/g)?.length, 1);
+  assert.match(spec, /const record = \{[^\n]*\bruns, retryRuns, firstMedian, retryMedian, median: got,/, '두 번의 회차와 가운데 값, 판정 값을 기록한다');
+  // 파트너는 두 번째 회차에도 대역 확인을 한다
+  assert.match(spec, /for \(const round of retryRuns\.length \? \[runs, retryRuns\] : \[runs\]\)/);
 });

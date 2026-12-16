@@ -1,6 +1,7 @@
 // 첫 JS 기준선·예산 드리프트 가드(CIFIX-WB ③, docs/frontend.md §5.8, BUILD_ORDER F-08-1).
 // 기준선은 예산을 넘은 경로의 잰 값이고, 소유자 결정 없이 올리면 안 된다. H-3는 2026-12-06 홈 기준선만 174.7→174.8kB로 올렸고
 // 예산 170KB는 그대로다. H-2는 결제 첫 JS 예산을 옮긴 뒤 180.1~181.0kB일 때만 181KB로 올리도록 허용했다. 그 밖의 값은 막는다.
+// D16-5(2026-12-16)는 영어 '내 티켓'·공연 상세의 잰 값을 기준선으로 더하도록 허용했다. 한국어 주소의 값은 그대로다(WEBCHECK-budgets-2026-12-16).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,6 +16,8 @@ const ROW_OF = {
   'web /': '홈·공연 상세·굿즈(ISR)',
   'web /events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01': '홈·공연 상세·굿즈(ISR)',
   'web /my/tickets': '월렛',
+  'web /en/my/tickets': '월렛',
+  'web /en/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01': '홈·공연 상세·굿즈(ISR)',
 };
 
 test('CIFIX-WB ③ F-08-1 H-3 홈 기준선은 174.8kB, 월렛 기준선은 165kB이고 예산은 홈 170·월렛 120kB다', () => {
@@ -41,4 +44,22 @@ test('CIFIX-WB ③ F-08-1 기준선은 예산을 넘은 경로에만 두고, 소
     assert.ok(row, `${key}: §5.8 행을 모르는 기준선이다`);
     assert.ok(value > budgets.get(row), `${key}: 기준선 ${value}kB는 예산 ${budgets.get(row)}kB를 넘은 경로에만 둔다`);
   }
+});
+
+test('NFR-024 BAS-220 §5.8 언어 주소 ③ 영어 내 티켓·공연 상세에 예산을 넘은 기준선이 있고 한도는 그 값 + 1kB다', () => {
+  // 정확한 값은 운영 빌드에서 잰 값이라 여기서 못박지 않는다
+  for (const key of ['web /en/my/tickets', 'web /en/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01']) {
+    const value = baseline[key];
+    assert.equal(typeof value, 'number', `${key}: 기준선이 없다`);
+    const budget = budgets.get(ROW_OF[key]);
+    assert.ok(value > budget, `${key}: 기준선 ${value}kB는 예산 ${budget}kB를 넘은 값이어야 한다`);
+    assert.equal(jsLimit(budget, value), Math.round((value + 1) * 100) / 100);
+  }
+});
+
+test('NFR-024 BAS-220 §5.8 언어 주소 ④ 한국어 홈·공연 상세·내 티켓의 기준선은 174.8·202.3·165kB 그대로다', () => {
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(baseline).filter(([key]) => !key.startsWith('web /en/'))),
+    { 'web /': 174.8, 'web /events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01': 202.3, 'web /my/tickets': 165 },
+  );
 });

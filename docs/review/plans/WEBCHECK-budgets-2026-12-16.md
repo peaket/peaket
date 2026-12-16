@@ -35,7 +35,65 @@
 
 ## 실패 확인
 
-(시험 담당이 적는다)
+2026-12-16, 시험 담당(`webcheck-budgets-test`). 바탕 `fa9681fb5`. Lighthouse와 브라우저는 띄우지 않았다.
+
+**고친 시험**: `limits.test.mjs`(다시 재기 ①~⑦), `report.test.mjs`(다시 잰 화면 ①·②), `pages.test.mjs`(언어 주소 ①·②), `baseline.test.mjs`(언어 주소 ③·④), `lighthouse.spec.mjs`(다시 재기 흐름). 모두 `tools/web-checks/budgets/`에 있다.
+
+**구현 담당이 만들 것**(`limits.mjs`): 설계 1의 둘에 흐름 함수 하나를 더한다. 그래야 많아야 한 번 더 잰다는 규칙을 브라우저 없이 본다.
+
+| 함수 | 입력 | 출력 |
+| --- | --- | --- |
+| `needsTbtRetry(median, limit)` | 둘 다 `{ lcpMs, cls, tbtMs }` | `boolean` |
+| `finalMedian(first, second)` | `second`는 `null`이나 `undefined`일 수 있다 | `{ lcpMs, cls, tbtMs }` |
+| `measureWithRetry(measure, limit)` | `measure: () => Promise<{ runs, median }>`(다섯 번을 한 묶음으로 잰다) | `Promise<{ runs, retryRuns, firstMedian, retryMedian, median }>`. 다시 안 쟀으면 `retryRuns`는 `[]`, `retryMedian`은 `null`이다. `median`은 `finalMedian`의 값이다 |
+
+`report.mjs`의 판정 글은 `한도 안(다시 잼: 202 → 102ms)`과 `한도 초과: 총 차단 시간(다시 잼: 230 → 202ms)`이다. 값은 `firstMedian.tbtMs`와 `retryMedian.tbtMs`를 반올림한 것이고, `retryMedian`이 없으면(옛 기록 포함) 지금 글 그대로다.
+
+**지금 결과**
+
+| 명령(`tools/web-checks`) | 결과 |
+| --- | --- |
+| `pnpm test`(고치기 전에는 `budgets`·`seed-css`만 돌려 84개 모두 통과) | 264개 가운데 253개 통과, 11개 실패 |
+| `node --check budgets/lighthouse.spec.mjs` | 통과 |
+
+실패하는 까닭은 넷이다. 불러오기 오류는 없다.
+
+- 다시 재기 ①~⑥(6개): `limits.mjs`에 함수 셋이 없다.
+- `BAT-177-r2 T6 ①`(1개): 내보내기 목록을 글자 그대로 보는 기존 시험이라 새 함수 셋을 더했다. 구현 전에는 실패한다.
+- 다시 잰 화면 ①·②(2개): 요약 글에 다시 잰 값이 없다.
+- 언어 주소 ①·③(2개): 목록과 기준선에 새 주소가 없다.
+
+새 시험 가운데 다시 재기 ⑦, 언어 주소 ②·④는 지금도 통과한다. ⑦은 이 커밋이 함께 쓴 `lighthouse.spec.mjs`를, ②·④는 바뀌면 안 되는 것을 지킨다. `lighthouse.spec.mjs`는 `measureWithRetry`가 생기기 전에는 불러오다 멈춘다.
+
+**틀린 구현**: 저장소 밖 사본에서 확인했다. 계획대로 만들면 관련 시험 파일 다섯의 55개가 모두 통과한다. 영어 기준선은 사본에서만 2026-12-15 값을 넣었다.
+
+| 틀린 구현 | 잡는 시험 |
+| --- | --- |
+| 다시 재지 않음 | 다시 재기 ⑤·⑥ |
+| 두 값 중 큰 값을 씀 | ③·⑤·⑥ |
+| 늘 두 번째 총 차단 시간을 씀 | ③ |
+| LCP가 넘어도, CLS가 넘어도 다시 잼(따로) | ②·④ |
+| 한도와 같아도 다시 잼 | ①·④ |
+| 한도 200을 박음 | ① |
+| LCP를 두 번째 값으로 바꿈, CLS를 더 좋은 값으로 바꿈(따로) | ③·⑤ |
+| 통과할 때까지 더 잼 | ⑥ |
+| 늘 두 번 잼 | ④ |
+| 두 번째 회차를 남기지 않음, 첫 값 칸에 판정 값을 남김(따로) | ⑤·⑥ |
+| 요약에 다시 잰 값을 안 적음, 첫 값 대신 판정 값을 적음(따로) | 다시 잰 화면 ①·② |
+| 두 번 모두 넘은 화면에는 다시 잰 값을 안 적음 | 다시 잰 화면 ② |
+| 한국어 세 주소의 기준선을 올림(따로) | 언어 주소 ④ |
+| 영어 기준선이 빠짐, 예산 안의 값임(따로) | 언어 주소 ③ |
+| 영어 주소가 목록에 없음, 다른 행에 있음(따로) | 언어 주소 ① |
+| `lighthouse.spec.mjs`가 첫 번째 값으로 판정함 | 다시 재기 ⑦ |
+
+**`lighthouse.spec.mjs`의 흐름**: 같은 사본에서 Playwright, Lighthouse, 파트너 대역을 가짜로 바꿔 시험 본문을 돌렸다. 한도 안이면 5번, 총 차단 시간만 넘으면 10번, LCP도 넘으면 5번 쟀다. 두 번 모두 넘을 때만 총 차단 시간이 실패했고, 파트너 대역이 두 번째에만 끊긴 것도 잡혔다. 실제 Lighthouse로는 돌리지 않았다. 두 번 재는 화면이 시험 한도 3분에 드는지는 CI에서 봐야 한다.
+
+**계획과 다른 점**
+
+1. `measureWithRetry`를 더했다(위 표).
+2. 한도를 재기 전에 계산한다. 다시 잴지 정하려면 한도가 먼저 있어야 한다.
+
+**구현 담당이 함께 볼 것**: 새 두 주소는 `seed-css/css.spec.mjs`에도 든다. 소비자 웹 주소의 첫 화면 CSS는 모두 예산을 넘어(51.2kB) `css-baseline.json`에 잰 값이 필요할 것이다. `/en/events/…`는 `budgets/isr.spec.mjs`도 행 이름으로 골라 검사한다. 두 검사는 빌드한 화면이 있어야 해서 여기서 돌리지 않았다.
 
 ## 리뷰
 
@@ -50,3 +108,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | webcheck-budgets-plan | claude-opus-5-5 | 2026-12-16T20:20+09:00 | 2026-12-16T20:20+09:00 |
+| test | webcheck-budgets-test | claude-opus-5-5 | 2026-12-16T20:27+09:00 | 2026-12-16T20:40+09:00 |
