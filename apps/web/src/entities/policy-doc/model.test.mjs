@@ -18,6 +18,23 @@ test('LCH-180 처리방침은 목적·파기·위탁·권리·자동화 결정·
   assert.ok(text(p).includes('전액 환급') === false, '처리방침에는 약관 환급 문구를 넣지 않는다');
 });
 
+// 기대값의 근거: ADR-0472 결정 3, docs/security/data-classification.md '국외 이전 목록' 국-07 행
+test('LCH-180 국-07 ① 처리방침 국외 이전 표의 오류 도구 줄은 미국(아이오와)·Sentry 운영사·목적·30일 보관을 적는다', () => {
+  const tables = doc('privacy').sections.flatMap((s) => s.blocks).filter((b) => b.kind === 'table');
+  const found = tables.flatMap((t) => t.rows.filter((r) => r[0] === '국-07').map((r) => ({ head: t.head, row: r })));
+  assert.equal(found.length, 1, '국-07 줄은 처리방침에 하나다');
+  const [{ head, row }] = found;
+  assert.deepEqual(head, ['지점', '이전 항목', '나라(리전)', '받는 자', '목적', '보유 기간']);
+  assert.equal(row.length, head.length);
+  assert.deepEqual(row.slice(2), ['미국(아이오와)', 'Functional Software, Inc.(Sentry)', '오류 수집과 수정', '30일']);
+});
+
+test('LCH-180 국-07 ② 처리방침 어디에도 옛 저장 위치(독일)와 정하지 않은 보관 기간(판정 때 정함)이 없다', () => {
+  const body = text(doc('privacy'));
+  const left = ['독일', '판정 때 정함'].filter((phrase) => body.includes(phrase));
+  assert.deepEqual(left, []);
+});
+
 test('LCH-185 약관은 정렬·취소 공제·양도·금지행위·중개자 고지·분쟁·부정 예매 취소를 담는다', () => {
   const t = doc('terms');
   assert.ok(t);
