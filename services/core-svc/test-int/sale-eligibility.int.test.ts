@@ -814,6 +814,8 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
       // 다른 설정이 빠져 멈춘 것과 가르려고 변수 이름을 꼭 본다
       expect(output, `${what}: 이 키 때문에 멈춘 것이 아니다`).toContain(KEY_ENV);
       expect(code, `${what}: ${output.slice(-500)}`).toBe(1);
+      // 이 키 바로 다음의 시작 검사다. 이름이 나오면 경고만 남기고 계속 간 것이다
+      expect(output, `${what}: 키 검사에서 멈추지 않고 다음 검사까지 갔다`).not.toContain('PEAKET_IMAGE_GRPC_URL');
       if (key) expect(output, '출력에 받은 키가 있다').not.toContain(key.slice(0, 8));
     }
   }, 180_000);

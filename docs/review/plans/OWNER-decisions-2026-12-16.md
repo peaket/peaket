@@ -228,6 +228,9 @@ PC가 바쁠 때는 `dist/main.js`가 뜨는 데 30초를 넘겨 T11이 시간 �
 
 **N-1 검사 시험**(D-T8, 감독이 더함): `GITHUB_REF=refs/heads/main node --test tools/ci/migration-check.test.mjs`가 고치기 전 39개 가운데 3개 실패했다(`D-T8 ⑭`·`⑯`, `F092M ①`). 도우미가 `GITHUB_REF`를 물려주지 않게 고친 뒤 모두 통과한다(별도 커밋 `c97a63f93`).
 
+- RV1216-02 반영: T14의 두 경우에 '출력에 `PEAKET_IMAGE_GRPC_URL`이 없다'를 더했다. 맞는 임시 구현에서는 T11과 함께 통과한다.
+- 변수 이름을 경고로 남기고 무작위 키로 계속 가는 구현과, 오류를 잡아 글만 남기는 구현은 둘 다 이 단언에서 실패한다.
+
 ## 리뷰
 
 2026-12-16, 시험 리뷰 담당(`owner-1216-review`). 대상은 시험 커밋 `0b24ef86d`다.
@@ -295,5 +298,6 @@ PC가 바쁠 때는 `dist/main.js`가 뜨는 데 30초를 넘겨 T11이 시간 �
 | test | owner-1216-test | claude-opus-5-5 | 2026-12-16T10:13+09:00 | 2026-12-16T11:09+09:00 |
 | review | owner-1216-review | claude-opus-5-5 | 2026-12-16T11:12+09:00 | 2026-12-16T11:21+09:00 |
 | plan | owner-1216-plan | claude-opus-5-5 | 2026-12-16T11:22+09:00 | 2026-12-16T11:24+09:00 |
-| review-fix | owner-1216-test | claude-opus-5-5 | 2026-12-16T11:26+09:00 | 2026-12-16T12:29+09:00 |
+| test | owner-1216-test | claude-opus-5-5 | 2026-12-16T11:26+09:00 | 2026-12-16T12:29+09:00 |
 | review | owner-1216-review | claude-opus-5-5 | 2026-12-16T12:30+09:00 | 2026-12-16T12:35+09:00 |
+| test | owner-1216-test | claude-opus-5-5 | 2026-12-16T12:44+09:00 | 2026-12-16T12:48+09:00 |
