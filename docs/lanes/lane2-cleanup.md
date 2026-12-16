@@ -347,3 +347,5 @@
 - core-svc `ops-event.controller.ts`·`change-event-scale.ts`: 정본(POL-030, ADR-0078)은 간격 예외에 commander 재인증을 요구하는데 역할만 본다. 게이트웨이 등 다른 곳에서 보는지는 확인하지 않았다.
 - purchase-svc `approval-refund.ts`: `deadlineMs`에 절대 시각(`nowMs` + 300초)을 넘기는데 운영 gRPC 어댑터는 남은 ms로 읽고 상한으로 자른다.
 - 팬 웹 `_pages/shop-checkout/ui/ShopResultLive.tsx`: 숨은 탭에서 조회가 한 번 돌고 나면 `timer`를 비우지 않아, 다시 보여도 폴링이 이어지지 않는다.
+- OWNER-sort-notice-2026-12-16(R-1114) 낮음: 320×568처럼 낮은 화면에서 대기실 '순번 안내' 시트가 264px 내려간 채 열려 제목과 안내 앞부분이 바로 보이지 않는다. 첫 초점이 맨 아래 [닫기]로 가기 때문이고 전부터 있던 동작이다(모든 시트가 함께 쓰는 초점 처리, `apps/web/queue-room/src/screens/modals.ts`). 첫 초점을 제목으로 옮길지 본다
+- OWNER-sort-notice-2026-12-16(R-1114) RV-02 낮음: `checkout-sort-notice.test.mjs` ④의 사본 찾기가 2026-12-14 글(새 문장이 없는 글)의 사본을 놓친다. 그 시험을 다시 열 때 고친다

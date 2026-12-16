@@ -1153,6 +1153,7 @@
 | R-1111 | ConfigMap 심링크 경로에서 모의 악성 코드 검사기의 main 진입점 판별이 어긋나 종료 0으로 끝났고 LCH-150 T2 공개 사진 표시 경로가 로컬 데모에 없었다 | LCH-150-scanner-symlink-2026-12-16 | LCH-150·F-10-2·D-T35·OPS-140 | 통과 |
 | R-1112 | Sentry 조직은 미국 저장 위치인데 정본과 처리방침 화면은 독일(EU)과 동등성 인정을 전제로 적었고, 수탁자 표에 Sentry가 없었다 | OWNER-sentry-us-2026-12-16 | ADR-0472·data-classification 국-07·법률 #28·POL-027·LCH-180 | 통과 |
 | R-1113 | 느린 연결의 1초 전송 시험이 고정 격자에서 정상인 약 900ms 간격을 실패로 봤다 | FIX-rtgw-slow-grid-test-2026-12-16 | S-T14·RF-T12 | 통과 |
+| R-1114 | 하이브리드 대기 안내가 자리마다 두 가지 글이었고 새 글에는 일찍 들어와도 유리하지 않다는 말이 없었다 | OWNER-sort-notice-2026-12-16·OWNER-decisions-b-2026-12-16 | POL-004·FR-003·SCR-002·SCR-007·SCR-008·d5·notify | 통과 |
 
 ## 4. 숫자 일치표
 
