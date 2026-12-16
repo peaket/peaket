@@ -93,13 +93,17 @@ const LAYOUT_BODY = Buffer.from(
   }),
 );
 
-/** 임시 dist: 글 형식 셋(html·js 둘)과 그림 하나 */
+/**
+ * 임시 dist: 글 형식 넷(html·js 셋)과 그림 하나. 첫 화면 JS에는 빌드한 랩처럼 좌석맵 패키지 청크와 Worker의 주소가 적혀 있다
+ * (서버가 그 주소로 미리 받기 목록을 만든다, ADR-0475. 찾지 못하면 뜨지 않는다)
+ */
 function makeDist() {
   const dist = mkdtempSync(join(tmpdir(), 'seats-net-'));
   mkdirSync(join(dist, 'assets'));
   const files = {
     '/index.html': Buffer.from(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>좌석</title></head><body>${'<div class="seat"></div>'.repeat(60)}<script type="module" src="/assets/index-x.js"></script></body></html>`),
-    '/assets/index-x.js': Buffer.from(`export const main = () => {\n${'  console.log("좌석 화면 시작", 1, 2, 3);\n'.repeat(80)}};\n`),
+    '/assets/index-x.js': Buffer.from(`let{createSeatMap:a}=await import("./src-z.js");a({createWorker:()=>new Worker(new URL("/assets/worker-y.js",""+import.meta.url),{type:"module"})});\nexport const main = () => {\n${'  console.log("좌석 화면 시작", 1, 2, 3);\n'.repeat(80)}};\n`),
+    '/assets/src-z.js': Buffer.from(`${'const seat = { width: 12, height: 12 };\n'.repeat(80)}function P(){}export{P as createSeatMap};\n`),
     '/assets/worker-y.js': Buffer.from(`self.onmessage = (e) => {\n${'  self.postMessage({ type: "ready", seats: e.data });\n'.repeat(80)}};\n`),
     '/icon.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...Array.from({ length: 64 }, (_, i) => i % 7)]),
   };
@@ -223,8 +227,8 @@ test('F081-16 ① 랩 서버는 좌석맵 파일과 글 형식 정적 자원을 
 
 test('F081-16 ② 압축은 서버가 귀를 열기 전에 한 번만 하고 요청마다 다시 하지 않는다', SERVER_TEST, async () => {
   await withServer(async ({ port, files }) => {
-    // 압축 대상: 좌석맵 파일 + 글 형식 자원 셋(index.html·index-x.js·worker-y.js). icon.png는 아니다
-    const expectedKeys = ['/assets/index-x.js', '/assets/worker-y.js', '/index.html', 'layout'];
+    // 압축 대상: 좌석맵 파일 + 글 형식 자원 넷(index.html·index-x.js·src-z.js·worker-y.js). icon.png는 아니다
+    const expectedKeys = ['/assets/index-x.js', '/assets/src-z.js', '/assets/worker-y.js', '/index.html', 'layout'];
     const first = await log(port);
     assert.equal(first.compressions, 2 * expectedKeys.length, '뜬 직후 압축 횟수 = 2 × 압축 대상 수');
     assert.deepEqual(Object.keys(first.encoded ?? {}).sort(), expectedKeys);

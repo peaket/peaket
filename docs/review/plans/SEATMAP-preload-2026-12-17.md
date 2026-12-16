@@ -47,7 +47,93 @@
 
 ## 실패 확인
 
-(시험 담당이 적는다)
+시험 담당이 2026-12-17에 구현 없이 돌렸다. 새 이름을 파일 첫머리에서 바로 가져오지 않아, 없는 함수 때문에 파일 전체가 죽지 않고 그 시험만 실패한다.
+
+| 명령(저장소 뿌리 기준) | 고치기 전 | 새 시험 넣은 뒤(구현 없음) | 실패 까닭 |
+| --- | --- | --- | --- |
+| `apps/web`에서 `node --test scripts/seat-preload.test.mjs` | 4 통과 | 18 가운데 3 통과·15 실패 | `latePreloadFrom`이 없다(12), 목록이 `lateFiles`를 담지 않는다(1), 빌드가 쓴 목록에 늦은 묶음이 없다(1), 못 찾아도 던지지 않는다(1) |
+| `apps/web`에서 `node --test "scripts/**/*.test.mjs" "queue-room/test/*.test.mjs"` | 재지 않음 | 239 가운데 224 통과·15 실패 | 위 열다섯뿐이다 |
+| `tools/web-checks`에서 `pnpm test`(좌석 시험 29개 포함) | 좌석 시험 27 통과 | 266 가운데 263 통과·3 실패 | F081P ⑫ `lateSeatAssets`가 없다, ② 서버 목록에 늦은 파일이 없다, ⑬ 늦은 파일을 다시 받아도 무효로 잡지 못한다 |
+| `tools/web-checks`에서 F081-18(아래 '브라우저 검사') | 없음 | 1 실패 | 지금 목록(12개)만 허락하면 늦은 묶음이 막혀 30초 안에 Worker가 만들어지지 않는다 |
+
+시간 초과로 실패한 단위 시험은 없다. F081-18의 30초 초과는 CPU 때문이 아니다. 같은 PC에서 목록만 바꾸면 약 2초에 통과한다.
+
+### 구현 담당이 만들 것
+
+1. `apps/web/scripts/seat-preload.mjs`
+   - `latePreloadFrom({ entryFiles, read })` → `string[]`. `entryFiles`는 첫 화면 JS 경로(`rootMainFiles`와 좌석 경로의 `entryJSFiles`, `static/chunks/….js` 꼴)이고 `read(path)`는 그 경로 꼴로 파일 내용을 글로 돌려주는 동기 함수다. 결과도 같은 꼴이고 차례와 겹침은 정하지 않는다.
+   - 이름의 묶음이 0개이거나 둘 이상이면 그 이름(`createSeatMap` 등)을, Worker가 0개이거나 둘이면 `Worker`라는 글자를 넣어 던진다.
+   - `seatPreloadFrom({ rootMainFiles, entryJSFiles, entryCSSFiles, lateFiles })`: `lateFiles`는 없어도 된다(기본 빈 배열). 지금 목록 뒤에 붙이고 같은 경로 검사와 겹침 제거를 거친다.
+   - `writeSeatPreload({ distDir })`: 위 둘을 이어 쓴다. 던지면 `seat-preload.json`을 쓰지 않는다.
+2. `tools/web-checks/seats/preload.mjs`
+   - `lateSeatAssets({ entryFiles, read })` → `string[]`. 경로는 `/assets/….js` 꼴이다. 첫 화면 JS가 늦게 부르는 묶음 가운데 `createSeatMap`을 내보내는 것과 Worker 스크립트를 낸다. 못 찾으면 `createSeatMap` 또는 `Worker`를 넣어 던진다.
+   - `seatPreloadAssets(html)`은 그대로 둔다(첫 화면 태그만).
+3. `tools/web-checks/seats/server.mjs`: 목록과 `/__seats/log`의 `preload`를 첫 화면 자산, 늦은 파일 차례로 낸다. 겹치면 한 번이고, 못 찾으면 귀를 열기 전에 던진다.
+4. `lab-judge.mjs`는 목록에 든 파일을 모두 보므로 고치지 않아도 ⑬이 통과한다(임시 구현으로 확인).
+5. 낡은 설명을 고친다: `seat-preload.mjs` 머리의 '담지 못한다', `seats/preload.mjs` 머리와 `seats/page/main.ts` 머리의 '제품이 미리 받지 않는다'.
+6. `tools/web-checks/lib/docker.mjs`의 `budgets`: 컨테이너에 `apps/web/.next/seat-preload.json`을 읽기 전용으로 붙인다. 없으면 컨테이너에서 F081-18이 '파일 없음'으로 실패한다. CI는 이 길을 쓰지 않아 영향이 없다.
+
+### 실제 빌드에서 확인한 꼴(찾는 규칙이 기대도 되는 것)
+
+- 이름을 내보내는 꼴이 하나가 아니다. 값(`"createSeatMap",0,function…`), 읽는 함수(`"ApiError",()=>n.a`), 쉼표로 이은 한 글줄(`"PurchaseKeyError,I,clearPurchaseSessions,g,openPurchaseSession,x,…"`)이 섞여 있다. `openPurchaseSession`은 셋째 꼴이라 `"이름",0,`만 찾으면 빌드가 멈춘다.
+- 이름을 쓰기만 하는 파일도 있다(`{openPurchaseSession:f}=await …`, `y.browserApiClient()`). 글자가 들어 있는지만 보면 안 된다.
+- `browserApiClient` 묶음은 공통 셸 파일에 적혀 있고 나머지 넷은 좌석 경로 파일에 적혀 있다. 회차 요약 묶음은 API 클라이언트와 파일 하나를 함께 쓰므로 묶음째 빼면 안 된다.
+- 랩 빌드(Vite 8.3.7)는 ``import(`./src-….js`)``(상대 주소), ``new Worker(new URL(`/assets/worker-….js`,``+import.meta.url)`` 꼴이고 묶음 끝에 `export{Pl as createSeatMap}`이 있다. Worker는 파일 하나다.
+- 고정 자료는 이름·변수·모듈 번호가 다른 두 벌이라 어느 한 빌드의 글자에 기댄 구현은 떨어진다.
+
+### 임시 구현으로 본 결과(저장소 밖 사본)
+
+계획대로 만든 구현은 제품 18개와 좌석 29개를 모두 통과했다. 틀린 구현은 모두 잡혔다.
+
+| 틀린 구현 | 실패한 시험 수 |
+| --- | --- |
+| 제품: 이름 하나(`createBehaviorTracker`)를 빠뜨림 | 7 |
+| 제품: 이름을 못 찾아도 넘어감 / Worker를 못 찾아도 넘어감 | 5 / 3 |
+| 제품: 늦은 묶음을 모두 담음 | 7 |
+| 제품: Worker 진입 파일만 담음 / 묶음에서 파일 하나만 담음 | 3 / 5 |
+| 제품: 겹친 파일을 두 번 담음 / 늦은 파일을 앞에 둠 | 4 / 4 |
+| 제품: 쓰기만 하는 묶음도 셈 / 값 꼴만 찾음 | 4 / 14 |
+| 제품: 늦은 파일에 경로 검사를 안 함 / 함수만 만들고 빌드에 안 이음 | 1 / 1 |
+| 랩: 안 고침 | 3(⑫·②·⑬) |
+| 랩: Worker를 빠뜨림 / 청크를 빠뜨림 | 3 / 3 |
+| 랩: 못 찾아도 넘어감 / 함수만 만들고 서버에 안 이음 | 2 / 2 |
+| 랩: 좌석맵이 아닌 묶음도 담음 / 겹쳐 담음 | 1 / 1 |
+
+### 실제 빌드의 목록(2026-12-16 운영 빌드에 임시 구현을 돌림)
+
+파일 12개 → 24개, 파일마다 gzip한 크기의 합은 229,326바이트 → 320,577바이트다(91,251바이트, 약 89KiB 늘어남).
+
+| 늦은 파일 | gzip 바이트 |
+| --- | --- |
+| 구매 세션 열기 `3wsc7ftagyq8a.js` | 2,881 |
+| 예매 흐름 `0kiahxw6g9pi2.js` | 6,121 |
+| 예매 흐름·API 클라이언트가 함께 쓰는 `3zqom-8xn2w_e.js`, `3z0sbwzr_oph0.js` | 10,244, 14,092 |
+| API 클라이언트 `1knkz6lrbjqdb.js` | 4,198 |
+| 행동 요약 `2k0m9vwtyjksp.js` | 786 |
+| 좌석맵 본체 `0mf4u4rapf1nt.js` | 1,095 |
+| 좌석맵 본체·Worker가 함께 쓰는 `430gmcz-5hqxs.js`, `323fhdc1r6fpv.js` | 32,840, 16,986 |
+| Worker `turbopack-worker-3u9zil6-2a08n.js`, `2kp_vua0s0l3-.js`, `turbopack-29mhcjraq95f7.js` | 601, 1,199, 208 |
+
+Worker가 받는 공통 런타임(`turbopack-32g9idqqcaa90.js`)은 이미 첫 화면 목록에 있어 늘지 않는다. 랩 빌드에서는 `src-….js`(42,922바이트)와 `worker-….js`(42,733바이트)가 는다.
+
+### 브라우저 검사(`tools/web-checks/budgets/seat-preload-worker.spec.mjs`, F081-18)
+
+- 보는 법: 첫 HTML에도 목록에도 없는 JS를 모두 막고 좌석 화면 데모를 연다. Worker가 떠서 좌석맵 파일을 달라고 하면 그때까지 필요한 파일이 목록에 다 있는 것이다. Worker와 딸린 파일은 이름으로도 보고, 목록의 JS 가운데 첫 그림까지 쓰지 않는 것이 없는지도 본다.
+- 도는 곳: 파일 이름이 `worker.spec.mjs`로 끝나 `playwright.budgets.config.mjs`의 `worker` 프로젝트가 그대로 집는다. CI는 `ci-web.yml`의 `budgets` 잡(`pnpm run budgets`)이다. 설정은 고치지 않아도 된다.
+- 이 PC에서 돌렸다. `.next`를 건드리지 않으려고 사본 빌드로 서버(4101)와 가짜 API(4010)만 띄웠고, 끝나고 둘 다 끄고 사본을 지웠다. 임시 구현의 목록으로 8번 되풀이해 모두 통과(한 번에 약 2초), 있던 F081-14도 통과했다.
+- 목록에서 하나씩 빼 보았다. 지금 목록(늦은 묶음 없음)·구매 세션·행동 요약·함께 쓰는 파일·Worker 진입 파일·Worker가 받는 파일을 빼면 모두 실패했고, 좌석 목록과 자동 배정 양식을 더해도, 목록 파일이 없어도 실패했다.
+
+### 계획과 다른 점
+
+1. '있던 시험은 그대로 통과'에서 벗어난 시험이 여섯이다. 정본이 바뀌어 고정 자료나 단언을 고쳤다.
+   - 제품의 `… seat-preload.json을 쓴다`: 첫 화면 파일이 실제로 없는 폴더를 썼다. 이제 빌드가 그 파일을 읽으므로 파일을 만들고 늦은 묶음까지 단언한다.
+   - F081P ②: 'Worker는 목록에 없다'를 '늦은 파일이 첫 화면 자산 뒤에 있다'로 바꿨다.
+   - F081P ④: 이름과 단언의 'Worker·늦게 싣는 묶음은 다시 받아도 된다'를 '다시 받으면 무효'로 바꿨다.
+   - F081P ③·⑥: 데운 자산이 둘에서 넷으로 늘어 수를 고쳤다.
+   - F081P ⑧: 이름을 '첫 화면 태그에서 만든 목록에는 들어가지 않는다'로 좁혔다. 본문 단언은 같다.
+2. `net-transfer.test.mjs`(F081-16)의 임시 빌드에도 늦은 파일 하나와 그 주소를 더했다. 없으면 서버가 뜨지 않는다. 압축 대상 수가 하나 늘었다.
+3. 첫 HTML이 싣지만 지금 목록에도 없는 JS가 셋 있다: 바깥 레이아웃과 오류 화면의 작은 파일 `2l3ziso69gnpj.js`(3,630바이트)·`28-0-oz7449m8.js`(220바이트), 옛 브라우저용 `0cz1d0mv5g_q7.js`. 늦은 묶음이 아니라 이 묶음의 범위 밖이다. 앞의 둘은 입장한 뒤 망에서 받으므로 측정 때 참고한다.
+4. 컴파일 직후(`runAfterProductionCompile`)에 늦은 파일이 모두 디스크에 있는지는 끝난 빌드로 알 수 없다. 구현 담당이 운영 빌드로 확인한다.
 
 ## 리뷰
 
@@ -62,3 +148,4 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | seatmap-preload-plan | claude-opus-5-5 | 2026-12-17T06:48+09:00 | 2026-12-17T06:48+09:00 |
+| test | seatmap-preload-test | claude-opus-5-5 | 2026-12-17T06:52+09:00 | 2026-12-17T07:33+09:00 |
