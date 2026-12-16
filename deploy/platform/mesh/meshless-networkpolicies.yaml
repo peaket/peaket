@@ -371,6 +371,53 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: loki-ports
+  namespace: observability
+  labels:
+    peaket.io/generated-by: mesh-policies
+    peaket.io/workload: loki
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: loki
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: otel
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-cluster
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: otel
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-gateway
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 3100
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: ops-svc-ports
   namespace: core
   labels:
@@ -673,6 +720,123 @@ spec:
       ports:
         - protocol: TCP
           port: 50061
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pyroscope-ports
+  namespace: observability
+  labels:
+    peaket.io/generated-by: mesh-policies
+    peaket.io/workload: pyroscope
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: pyroscope
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: queue
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: admission-ctrl
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: core
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: core-svc
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: core
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: identity-svc
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: core
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: image-worker
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: core
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ops-svc
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: purchase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: payment-svc
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: purchase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: purchase-svc
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: queue
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: queue-svc
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: purchase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: realtime-gw
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: core
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: seatmap-worker
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ticket
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ticket-svc
+              app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: trust
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: trust-svc
+              app.kubernetes.io/component: service
+      ports:
+        - protocol: TCP
+          port: 4040
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

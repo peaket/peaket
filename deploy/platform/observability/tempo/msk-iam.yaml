@@ -1,0 +1,22 @@
+# Tempo 전용 MSK IAM 계획(INF-020 ④⑬, docs/observability.md §1 '관측 저장소 쓰기 경로' Tempo 줄·§1 'MSK IAM 클라이언트', docs/devops.md §9.4, ADR-0077).
+# Tempo는 관측 전용 Kafka(클러스터 observability)의 tempo-ingest 토픽에 쓰고 읽는다. 거래·제어·텔레메트리 클러스터와 권한을 나눈다.
+# Go 도구인 Tempo는 고정 세션 이름으로 MSK 전용 역할을 맡고, 자격 파일을 갱신하는 보조 주입 방식이 필요하다(docs/review/open-items.md 42번, [가정 — T4 PoC에서 확정]).
+# 실제 IAM 역할·Pod Identity·자격 파일 주입은 T4 미실행이다. 계정 ID·ARN 실값은 자리 표시자만 쓴다.
+roleName: peaket-msk-tempo
+roleArn: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-tempo"
+sessionName: "tempo-{env}"
+cluster: observability
+topic: tempo-ingest
+credentialsFile: /var/run/secrets/peaket/msk-iam/credentials
+permissions:
+  - topic: tempo-ingest
+    actions:
+      - kafka-cluster:Connect
+      - kafka-cluster:DescribeTopic
+      - kafka-cluster:WriteData
+      - kafka-cluster:ReadData
+      - kafka-cluster:DescribeGroup
+  - group: "tempo-{env}"
+    actions:
+      - kafka-cluster:Connect
+      - kafka-cluster:DescribeGroup

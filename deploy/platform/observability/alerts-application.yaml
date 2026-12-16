@@ -1,0 +1,23 @@
+# F-01-3·F-01-5·F-01-10 경보 규칙(PrometheusRule) 적용 Argo CD Application(INF-020 ⑭, docs/observability.md §4·§5).
+# deploy/platform/observability/alerts/ 폴더의 PrometheusRule을 관측 네임스페이스에 싣는다(플랫폼 통합 시험·경보 규칙 검사는 이미 본다).
+# 관측 팀 프로젝트 peaket-observability(destination observability). 실제 Prometheus Operator·동기화는 T4다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-prometheus-alerts
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-observability
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: develop
+    path: deploy/platform/observability/alerts
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]

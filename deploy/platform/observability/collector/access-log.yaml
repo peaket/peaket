@@ -11,7 +11,7 @@ receivers:
     include:
       - /var/log/pods/envoy-gateway-system_*_*/envoy/*.log
     exclude:
-      - /var/log/pods/observability_otel-*/*/*.log
+      - /var/log/pods/otel_otel-*/*/*.log
     start_at: beginning
     include_file_path: true
     include_file_name: false
@@ -53,7 +53,7 @@ receivers:
     include:
       - /var/log/pods/envoy-gateway-system_*_*/envoy/*.log
     exclude:
-      - /var/log/pods/observability_otel-*/*/*.log
+      - /var/log/pods/otel_otel-*/*/*.log
     start_at: beginning
     include_file_path: true
     include_file_name: false
@@ -75,7 +75,7 @@ receivers:
     include:
       - /var/log/pods/envoy-gateway-system_*_*/envoy/*.log
     exclude:
-      - /var/log/pods/observability_otel-*/*/*.log
+      - /var/log/pods/otel_otel-*/*/*.log
     start_at: beginning
     include_file_path: true
     include_file_name: false

@@ -52,5 +52,5 @@ docker run --rm -p 4317:4317 -p 4318:4318 -p 8888:8888 -e PEAKET_CLUSTER=peaket-
 ## 운영 판의 가정
 
 - 게이트웨이 수집기의 `cluster` 라벨 값은 환경 변수 `PEAKET_CLUSTER`에서 온다(배포가 넣는다). 나머지 셋(`namespace`·`service`·`env`)은 에이전트가 붙이는 자원 속성 `k8s.namespace.name`·`service.name`·`deployment.environment`를 복사한다(docs/observability.md §1 Loki 줄·§7). 이 처리기는 로그 파이프라인에만 두고 2차 마스킹 뒤·묶기 앞에 둔다.
-- 내보내기 주소(`obs-kafka-bootstrap.observability.svc:9098`, `loki-gateway.observability.svc:3100`)와 부하 분산이 찾는 헤드리스 Service(`otel-gateway-headless.observability`), 리더 임대 이름은 INF-020 배포가 정하는 이름에 맞춘다 [가정]. 노드 사이 암호화는 메시(ambient mTLS)가 맡아 수집기끼리는 평문 OTLP다.
-- 배포(DaemonSet·Deployment·헤드리스 Service·권한·NetworkPolicy), Prometheus가 `:8888`을 긁는 설정, 이미지 서명 확인은 INF-020 몫이다.
+- 내보내기 주소(`obs-kafka-bootstrap.observability.svc:9098`, `loki-gateway.observability.svc:3100`)와 부하 분산이 찾는 헤드리스 Service(`otel-gateway-headless.otel`), 게이트웨이 Service(`otel-gateway.otel.svc:4317`), 리더 임대 이름·네임스페이스(`otel-cluster-collector`, `otel`)는 INF-020 배포(`collector/k8s/`)가 정하는 이름에 맞췄다 [가정]. 노드 사이 암호화는 메시(ambient mTLS)가 맡아 수집기끼리는 평문 OTLP다.
+- 배포(DaemonSet·Deployment·헤드리스 Service·권한·Egress NetworkPolicy)는 `collector/k8s/`(`collector.yaml`·`networkpolicy.yaml`), 적용은 `collector/application.yaml`, Prometheus가 `:8888`을 긁는 설정은 `../prometheus/scrape-otel-collectors.yaml`, 이미지 서명 확인은 `collector/k8s/collector-image-policy.yaml`이다(INF-020, 실제 동기화·런타임 확인은 T4 미실행).

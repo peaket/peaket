@@ -1,0 +1,26 @@
+# F-01-3·F-01-9 OTel 수집기 셋 배포 무대 Argo CD Application(INF-020 ④⑫, ADR-0076).
+# 값·설정 ConfigMap·DaemonSet·Deployment·Service·RBAC·Egress NetworkPolicy·이미지 서명 정책은 deploy/platform/observability/collector/k8s/에 있다.
+# 수집기는 docs/devops.md §5.2 네임스페이스 지도대로 `otel`에 두고(노드가 늘 때 observability 할당량에 막히지 않게), 프로젝트는 `otel` destination을 가진 peaket-platform이다.
+# 실제 동기화·이미지 서명 확인·런타임은 T4다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-otel-collectors
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-platform
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: develop
+    path: deploy/platform/observability/collector/k8s
+    directory:
+      recurse: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: otel
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]

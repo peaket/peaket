@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/part-of: peaket
     peaket.io/environment: platform
 spec:
-  project: peaket-platform
+  project: peaket-observability
   sources:
     - repoURL: https://grafana.github.io/helm-charts
       chart: grafana

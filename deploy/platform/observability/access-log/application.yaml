@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/part-of: peaket
     peaket.io/environment: platform
 spec:
-  project: peaket-platform
+  project: peaket-observability
   source:
     repoURL: https://github.com/peaket/peaket
     targetRevision: develop

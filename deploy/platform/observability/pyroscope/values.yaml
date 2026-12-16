@@ -1,0 +1,49 @@
+# F-01-4 Pyroscope 운영 무대 Helm 값(INF-020 ④⑬). 정본: docs/observability.md §1 '관측 저장소 쓰기 경로'·§9 보존 표 '런타임 프로파일'(7일),
+# docs/infra.md §9 저장소 인증 계층(Pyroscope는 자체 인증을 켜지 않고 클러스터 내부 주소·메시 정책으로만 연다), ADR-0076·0053.
+# 차트: grafana/pyroscope 2.5.1(appVersion 2.5.1, https://grafana.github.io/helm-charts). 실제 helm 그리기·동기화는 T4다.
+# - 저장소: S3 버킷 peaket-obs-pyroscope-profiles(서울, KMS 암호화). 버킷 이름은 infra/stacks/staging/observability.tf·variables.tf와 같다.
+# - 보존: 168h(7일). 조회 뒤돌아보기 한도도 같은 168h로 둔다.
+# - 자체 인증·멀티테넌시는 켜지 않는다(차트 기본, 인증 값 없음). Grafana 데이터 소스·메시 정책만 클러스터 내부 4040을 부른다.
+# - Alloy·MinIO·Grafana Agent 하위 차트는 끈다(프로파일은 서비스 Pyroscope SDK가 직접 보낸다, ADR-0076 결정 3).
+pyroscope:
+  replicaCount: 2
+  nodeSelector:
+    peaket.io/pool: observability
+  tolerations:
+    - key: peaket.io/pool
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+  priorityClassName: peaket-addon
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  service:
+    port: 4040
+    port_name: http2
+  structuredConfig:
+    storage:
+      backend: s3
+      s3:
+        endpoint: s3.ap-northeast-2.amazonaws.com
+        region: ap-northeast-2
+        bucket_name: peaket-obs-pyroscope-profiles
+    limits:
+      # 런타임 프로파일 보존 7일(docs/observability.md §9)
+      retention_period: 168h
+      max_query_lookback: 168h
+
+alloy:
+  enabled: false
+
+agent:
+  enabled: false
+
+minio:
+  enabled: false
+
+serviceMonitor:
+  enabled: true
+  interval: 15s
+  labels:
+    app.kubernetes.io/part-of: peaket

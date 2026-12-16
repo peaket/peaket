@@ -854,6 +854,10 @@ resource "aws_cloudfront_distribution" "www" {
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
+  tags = {
+    Name                     = "peaket-www"
+    "peaket.io/distribution" = "www"
+  }
 }
 
 resource "aws_cloudfront_distribution" "queue" {
@@ -911,6 +915,10 @@ resource "aws_cloudfront_distribution" "queue" {
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
+  tags = {
+    Name                     = "peaket-queue"
+    "peaket.io/distribution" = "queue"
+  }
 }
 
 resource "aws_cloudfront_distribution" "queue_files" {
@@ -966,6 +974,10 @@ resource "aws_cloudfront_distribution" "queue_files" {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
+  }
+  tags = {
+    Name                     = "peaket-queue-files"
+    "peaket.io/distribution" = "queue-files"
   }
 }
 
@@ -1023,6 +1035,10 @@ resource "aws_cloudfront_distribution" "api" {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
+  }
+  tags = {
+    Name                     = "peaket-api"
+    "peaket.io/distribution" = "api"
   }
 }
 
@@ -1088,6 +1104,10 @@ resource "aws_cloudfront_distribution" "partner" {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
+  }
+  tags = {
+    Name                     = "peaket-partner"
+    "peaket.io/distribution" = "partner"
   }
 }
 
@@ -1164,6 +1184,10 @@ resource "aws_cloudfront_distribution" "console" {
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
+  tags = {
+    Name                     = "peaket-console"
+    "peaket.io/distribution" = "console"
+  }
 }
 
 resource "aws_cloudfront_distribution" "scanner" {
@@ -1239,6 +1263,10 @@ resource "aws_cloudfront_distribution" "scanner" {
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
+  tags = {
+    Name                     = "peaket-scanner"
+    "peaket.io/distribution" = "scanner"
+  }
 }
 
 resource "aws_cloudfront_distribution" "developers" {
@@ -1281,5 +1309,9 @@ resource "aws_cloudfront_distribution" "developers" {
     acm_certificate_arn      = var.certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
+  }
+  tags = {
+    Name                     = "peaket-developers"
+    "peaket.io/distribution" = "developers"
   }
 }

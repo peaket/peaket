@@ -1,0 +1,30 @@
+# F-01-4 Pyroscope 운영 무대 Argo CD Application(INF-020 ④⑬). 실제 동기화는 T4다.
+# 차트: grafana/pyroscope 2.5.1. 값: deploy/platform/observability/pyroscope/values.yaml.
+# 관측 팀 프로젝트 peaket-observability(destination observability)로 둔다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-pyroscope
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-observability
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: pyroscope
+      targetRevision: 2.5.1
+      helm:
+        releaseName: pyroscope
+        valueFiles:
+          - $values/deploy/platform/observability/pyroscope/values.yaml
+    - repoURL: https://github.com/peaket/peaket
+      targetRevision: develop
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]

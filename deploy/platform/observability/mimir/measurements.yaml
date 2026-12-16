@@ -1,0 +1,20 @@
+# Mimir 측정 항목(INF-020 ④⑬, ADR-0120 결정 5, docs/perf-ledger.md §11).
+# Mimir 고전 구조(테넌트 raw·agg5m, 영역 인식 3중 복제)를 띄운 뒤 아래를 잰다. 실제 측정·기록은 T4·성능 장부 몫이다.
+source: docs/adr/0120-long-term-metrics-keep-mimir-classic-after-thanos-comparison.md
+decision: ADR-0120 결정 5
+items:
+  - id: tenant-daily-storage
+    item: 테넌트별 하루 저장량(raw·agg5m)
+    why: 원본 90일·5분 집계 13개월 저장 비용과 추정(약 78GB·0.85GB) 대조
+  - id: active-series
+    item: 활성 시계열 수
+    why: 15초 긁기·5분 긁기 작업과 시계열 상한(§8) 대조
+  - id: component-resources
+    item: compactor·store-gateway의 CPU·메모리
+    why: 운영 시간 추정식(docs/perf-ledger.md §11)의 부품별 입력
+  - id: ruler-eval-time
+    item: 28일 예산 규칙 한 번의 평가 시간
+    why: Mimir 규칙 평가기(ruler)가 raw에서 28일 예산을 계산하는 비용 확인
+  - id: component-hours
+    item: 부품별 운영 시간(연간 추정식 입력)
+    why: 4.8.2 비교에서 Mimir 부품이 직접 운영 시간의 가장 큰 몫인지 판정

@@ -1,0 +1,23 @@
+# F-01-4 postgres_exporter·YACE 배포 무대 Argo CD Application(INF-020 ④⑬).
+# 매니페스트: deploy/platform/observability/exporters/k8s/exporters.yaml(otel 네임스페이스, 프로젝트 peaket-platform).
+# kube-state-metrics·node_exporter 공식 차트 Application은 같은 폴더 아래 별도 폴더에 있다. 실제 동기화는 T4다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-observability-exporters
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-platform
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: develop
+    path: deploy/platform/observability/exporters/k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: otel
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]

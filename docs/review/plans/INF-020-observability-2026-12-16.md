@@ -161,8 +161,17 @@
 
 ## 시험 결과
 
-- **일시**: 2026-12-16 (세션 `inf020-obs-impl-20261216`, 모델 `deepseek-v4.1-flash`). 구현 뒤 실제 결과로 채운다.
-- 실제 AWS/kind/Helm 렌더·동기화·런타임은 미실행(T4)이다.
+- **일시**: 2026-12-16 (세션 `inf020-obs-impl-20261216`, 모델 `deepseek-v4.1-flash`). 시험 고정 `072451aa2` 위 구현. Docker·kind·AWS·Helm 렌더/설치 없음.
+- `node --test tools/ci/inf020-observability.test.mjs tools/ci/f01-9-t3.test.mjs tools/ci/f01-10-t3.test.mjs deploy/platform/mesh/test/mesh-policies.test.mjs deploy/projects/test/projects.test.mjs` → 시험 56, 통과 56, 실패 0.
+- `node --test tools/ci/collector-config.test.mjs tools/ci/observability-config.test.mjs tools/ci/observability-stores.test.mjs tools/ci/f09-4-t3.test.mjs tools/ci/f027t3-iac.test.mjs tools/ci/kyverno-policies.test.mjs deploy/platform/test/platform-addons.test.mjs` → 시험 90, 통과 90, 실패 0.
+- `node --test tools/ci/gitops-check.test.mjs tools/ci/platform-security.test.mjs` → 시험 74, 통과 74, 실패 0.
+- `node tools/ci/collector-config.mjs --check`·`observability-config.mjs --check`·`observability-stores.mjs --check`·`alert-check.mjs`(규칙 23개·시험 18개)·`mesh-policies.mjs --check`(생성 파일 2개)·`kyverno-policies.mjs --check` 통과. `node tools/ci/platform-security.mjs all` 끝 코드 0. `node tools/ci/gitops-check.mjs --check` 통과(통과 2·건너뜀 4·실패 0).
+- `terraform fmt -check -recursive infra` 통과. 임시 복사 `infra/modules/cloudfront-waf`에서 `terraform init -backend=false` 뒤 `terraform validate` → `Success! The configuration is valid.` (임시 폴더 삭제). 스테이징 스택 `terraform validate`는 전체 모듈·provider 초기화가 필요해 이 환경에서 돌리지 않았다.
+- `python -X utf8 tools/doc-check/check_all.py` → 오류 0, 경고 22(기존 경고), 통과. `git diff --check` 통과.
+- 생성 파일(`deploy/platform/mesh/policies.yaml`·`meshless-networkpolicies.yaml`)은 `node tools/ci/mesh-policies.mjs --write`로만 다시 만들었다(`loki-ports`·`pyroscope-ports`와 `otel` 앰비언트 등록). 수집기 설정 ConfigMap은 원천과 같은지 시험 ②가 대조한다.
+- **해석·가정으로 둔 것**: 수집기 이미지 키리스 서명 신원(OpenTelemetry 릴리스 GitHub Actions·rekor.sigstore.dev)은 `[가정]`이며 T4 첫 적용에서 실제 서명으로 확인한다. Pyroscope 2.5.1 설정 키(`limits.retention_period`·`max_query_lookback` 168h, S3)와 ClickHouse PodMonitor의 파드 포트 이름 `metrics`·네임스페이스 `data`도 `[가정]`이다. Tempo MSK IAM 권한·자격 파일 주입은 계획 파일만 두고 기존 `infra/modules/msk-iam`은 건드리지 않았다. 수집기 NetworkPolicy는 들어옴 규칙 없이 나가는 쪽만 좁힌 Egress-only며, 설정 ConfigMap과 다른 `collector/k8s/networkpolicy.yaml`에 둔다.
+- **남은 설계 결정(정본에 구체 값 없음)**: Grafana SSO 신원 공급자·OAuth 클라이언트·비밀 경로(`docs/observability.md` §9는 같은 신원 공급자를 쓴다는 [가정]과 그룹 이름 자리만 둔다). 공급자·비밀 값을 지어 넣지 않았고 `grafana/values.yaml`은 익명·가입 끔과 그룹 자리만 둔 채 시험 ⑦이 이를 지킨다. 실제 연결은 공급자 확정 뒤 별도 구현이다.
+- **T4 미실행**: Argo CD 동기화, Helm 차트 렌더·설치, 실제 AWS `plan`/`apply`(Pyroscope 버킷·CloudFront 태그·MSK IAM·Pod Identity), kind/실제 클러스터의 Prometheus/Grafana/Loki/Tempo/Mimir/Pyroscope 런타임 확인.
 
 ## 담당 표
 

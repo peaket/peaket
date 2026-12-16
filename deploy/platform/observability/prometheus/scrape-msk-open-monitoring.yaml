@@ -1,0 +1,29 @@
+# F-01-4 MSK 열린 모니터링 긁기(INF-020 ④⑬, docs/observability.md §1 exporter 줄·§5 'MSK 브로커 신호', ADR-0141).
+# MSK 열린 모니터링은 브로커의 Prometheus 형식 지표를 TLS 포트 11001(/metrics)에 낸다.
+# 브로커 주소는 환경마다 달라 저장소에 적지 않고 자리 표시자로 둔다(환경 오버레이가 실제 브로커 주소 셋으로 덮는다). 실제 긁기·TLS 확인은 T4다.
+# 경보가 읽는 지표 이름은 YACE/CloudWatch 쪽(aws_kafka_*)이고, 이 작업은 열린 모니터링 원천을 Prometheus에 남긴다.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: msk-open-monitoring
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  scheme: https
+  metricsPath: /metrics
+  scrapeInterval: 15s
+  staticConfigs:
+    - targets:
+        - <msk-broker-1>:11001
+        - <msk-broker-2>:11001
+        - <msk-broker-3>:11001
+      labels:
+        cluster: observability
+  tlsConfig:
+    # MSK 열린 모니터링 TLS 인증서의 CA는 클러스터 Secret/ConfigMap 마운트로 주입한다(T4). 값을 저장소에 적지 않는다.
+    insecureSkipVerify: false
+    ca:
+      configMap:
+        name: msk-open-monitoring-ca
+        key: ca.pem

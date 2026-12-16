@@ -1,0 +1,23 @@
+# F-01-5·F-01-7 기록 규칙(PrometheusRule) 적용 Argo CD Application(INF-020 ⑭, docs/observability.md §4).
+# deploy/platform/observability/rules/ 폴더의 PrometheusRule(평가 간격 5초·30초 묶음)을 관측 네임스페이스에 싣는다.
+# 관측 팀 프로젝트 peaket-observability(destination observability). 실제 Prometheus Operator·동기화는 T4다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-prometheus-rules
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-observability
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: develop
+    path: deploy/platform/observability/rules
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]

@@ -1,0 +1,57 @@
+# OTel 수집기 NetworkPolicy(INF-020 ④⑫). 들어옴 규칙(ingress)은 두지 않고 나가는 쪽만 좁힌다(메시 인가 정책과 겹쳐 표를 넓히지 않는다).
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: otel-collectors
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: otel-collector
+    app.kubernetes.io/part-of: peaket
+    peaket.io/collector: collector
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: otel-collector
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+      ports:
+        - protocol: TCP
+          port: 3100
+        - protocol: TCP
+          port: 9098
+        - protocol: TCP
+          port: 9000
+        - protocol: TCP
+          port: 3200
+        - protocol: TCP
+          port: 4040
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: otel
+      ports:
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443

@@ -1,0 +1,23 @@
+# F-01-5 Mimir 규칙(mimir/rules/slo-budget28d.yaml) 적재 Job·ConfigMap 동기화 Application(INF-020 ⑭, docs/observability.md §8 지표 출처 표 28일 예산).
+# Mimir 규칙 평가기가 raw 테넌트에서 5분마다 slo-budget28d 규칙을 돌도록, ConfigMap의 규칙 파일을 Mimir 규칙 API로 올리는 동기화 훅 Job을 싣는다.
+# 관측 팀 프로젝트 peaket-observability(destination observability). 실제 동기화·평가기 동작은 T4다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-mimir-rules-sync
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-observability
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: develop
+    path: deploy/platform/observability/mimir/rules-sync
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]

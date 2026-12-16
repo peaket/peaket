@@ -1,0 +1,21 @@
+# OTel 수집기 셋 자체 지표 긁기(INF-020 ④⑫, docs/observability.md §1·§10 '수집기 자체 감시', ADR-0076).
+# 수집기는 otel 네임스페이스에 있고 셋 모두 :8888/metrics(지표 경로는 수집기를 거치지 않는다)에 자체 지표를 낸다.
+# 그 밖의 긁기 작업 간격(alert-check.yaml otherScrapeInterval 15초)과 같다.
+# 적용(Prometheus Operator)은 prometheus/application.yaml이 이 파일을 관측 네임스페이스에 싣는다. 실제 긁기 확인은 T4다.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: otel-collectors
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  namespaceSelector:
+    matchNames: [otel]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otel-collector
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s

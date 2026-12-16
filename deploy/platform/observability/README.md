@@ -28,6 +28,14 @@
 | `alertmanager/values.yaml`, `alertmanager/application.yaml` | Alertmanager 운영 무대 Helm 값(`prometheus-community/alertmanager` 2.5.3, 원천 설정·문구 틀과 같은 내용)·Argo CD Application(T3, ADR-0403) | `f01-10-t3.test.mjs` |
 | `alert-check.yaml` | 경보 규칙 검사의 '그 밖의 긁기 작업' 간격과 규칙 시험 간격 예외 목록(docs/observability.md §4 '검사 방법' ③) | `alert-check.mjs` |
 | `grafana/` | Grafana 조직·폴더, 데이터 소스(신호 연결 포함)·대시보드 공급자 | 둘 다 |
+| `pyroscope/values.yaml`, `pyroscope/application.yaml` | Pyroscope 운영 무대 Helm 값(`grafana/pyroscope` 2.5.1, S3 버킷·168시간 보존·4040)·Argo CD Application(INF-020 ④⑬, 프로젝트 `peaket-observability`) | `inf020-observability.test.mjs` |
+| `collector/k8s/`, `collector/application.yaml` | OTel 수집기 셋 배포(DaemonSet·Deployment·Service·RBAC·Egress NetworkPolicy·설정 ConfigMap·이미지 서명 정책)·Application(`otel` 네임스페이스, 프로젝트 `peaket-platform`) | `inf020-observability.test.mjs`·`mesh-policies.test.mjs` |
+| `exporters/k8s/`·`exporters/{kube-state-metrics,node-exporter}/`·`exporters/application.yaml` | postgres_exporter·YACE 배포(Secret 참조만)·kube-state-metrics·node_exporter 공식 차트 Application(`otel` 네임스페이스) | `inf020-observability.test.mjs` |
+| `exporters/clickhouse-prometheus.yaml` | ClickHouse 서버 Prometheus 절(9363·`/metrics` 자리) | `inf020-observability.test.mjs` |
+| `prometheus/scrape-*.yaml` | 수집기 `:8888`·exporter·ClickHouse·MSK 열린 모니터링·일반 15초 긁기(`slo-fast` 다섯·`telemetry-ingest` 제외) | `inf020-observability.test.mjs` |
+| `prometheus/application.yaml`·`rules-application.yaml`·`alerts-application.yaml` | 긁기 매니페스트·기록 규칙·경보 규칙을 싣는 Argo CD Application | `inf020-observability.test.mjs` |
+| `mimir/rules-sync/`, `mimir/rules-sync-application.yaml`, `mimir/measurements.yaml` | Mimir 규칙(28일 예산)을 raw 테넌트 규칙 API로 올리는 ConfigMap·Job·Application과 ADR-0120 측정 항목 | `inf020-observability.test.mjs` |
+| `tempo/msk-iam.yaml` | Tempo 전용 MSK IAM 역할·세션·토픽 계획(자리 표시자만, 실제 IAM은 T4) | `inf020-observability.test.mjs` |
 
 검사는 저장소 뿌리에서 돌린다. 어긋나면 tools-check가 병합 전에 막는다.
 

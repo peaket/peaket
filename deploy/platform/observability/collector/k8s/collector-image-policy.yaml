@@ -1,0 +1,47 @@
+# OTel 수집기 이미지 서명·다이제스트 확인 정책(INF-020 ④⑫, docs/BUILD_ORDER.md INF-020 ⑫, ADR-0076·ADR-0318).
+# 수집기 셋(otel 네임스페이스 파드)이 끌어오는 이미지는 README에 고정한 `otel/opentelemetry-collector-contrib`뿐이다.
+# - required: 서명 검증을 건너뛴 이미지를 통과시키지 않는다
+# - verifyDigest: 태그가 아니라 다이제스트로 검증한다
+# - 신원: OpenTelemetry 릴리스 저장소 GitHub Actions 키리스 서명(Sigstore Fulcio, Rekor) [가정 — 공급자 서명 신원은 T4 첫 적용에서 실제 이미지 서명·증명을 대조해 확정한다]
+# Kyverno 정책 대상 네임스페이스는 `otel` 하나다(플랫폼 whitelist에 이 종류를 더한다, deploy/projects/appprojects.yaml). 적용·서명 확인은 T4 미실행이다.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: peaket-otel-collector-image
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  validationActions:
+    - Deny
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 15
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: ['v1']
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchConditions:
+    - name: peaket-otel-namespace
+      expression: object.metadata.namespace == 'otel'
+  matchImageReferences:
+    - glob: 'docker.io/otel/opentelemetry-collector-contrib:*'
+    - glob: 'otel/opentelemetry-collector-contrib:*'
+  validationConfigurations:
+    required: true
+    verifyDigest: true
+  attestors:
+    - name: otelCosign
+      cosign:
+        keyless:
+          identities:
+            - subject: 'https://github.com/open-telemetry/opentelemetry-collector-releases/.github/workflows/release.yml@refs/tags/v*'
+              issuer: 'https://token.actions.githubusercontent.com'
+        ctlog:
+          url: 'https://rekor.sigstore.dev'
+  validations:
+    - expression: images.containers.map(image, verifyImageSignatures(image, [attestors.otelCosign])).all(result, result > 0)
+      message: 'OpenTelemetry Collector 이미지 서명을 확인하지 못했다(docs/observability.md §1, INF-020 ⑫)'
+    - expression: images.initContainers.map(image, verifyImageSignatures(image, [attestors.otelCosign])).all(result, result > 0)
+      message: 'OpenTelemetry Collector 초기 컨테이너 이미지 서명을 확인하지 못했다'

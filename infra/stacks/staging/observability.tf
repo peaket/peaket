@@ -16,13 +16,17 @@ locals {
       name    = var.tempo_bucket_name
       purpose = "Tempo traces/blocks (docs/observability.md §9 분산 트레이스 336시간)"
     }
+    pyroscope = {
+      name    = var.pyroscope_bucket_name
+      purpose = "Pyroscope profiles (docs/observability.md §9 런타임 프로파일 7일)"
+    }
   } : {}
 }
 
 resource "aws_kms_key" "observability" {
   count = local.observability_storage_enabled ? 1 : 0
 
-  description             = "PEAKET observability S3 buckets (Loki/Tempo/access-log copy)"
+  description             = "PEAKET observability S3 buckets (Loki/Tempo/Pyroscope/access-log copy)"
   enable_key_rotation     = true
   deletion_window_in_days = 30
   tags                    = merge(local.common_tags, { Name = "${local.name_prefix}-observability" })

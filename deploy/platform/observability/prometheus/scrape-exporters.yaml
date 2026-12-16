@@ -1,0 +1,77 @@
+# F-01-4 exporter 자체 지표 긁기(INF-020 ④⑬, docs/observability.md §1 exporter 줄·§4 '그 밖의 긁기 작업' 15초).
+# exporter는 otel 네임스페이스에 있고, ServiceMonitor는 관측 네임스페이스에서 otel의 서비스를 이름표로 고른다.
+# - postgres-exporter·yace: exporters/k8s/exporters.yaml의 Service(ports 이름 metrics)
+# - kube-state-metrics·node-exporter: 공식 차트 서비스(포트 이름 http·metrics, 차트 기본 셀렉터 라벨)
+# kube-state-metrics의 kube_cronjob_status_last_successful_time(waf-block-expirer 경보)과 node_exporter의 node_timex_offset_seconds·node_netstat_*가 여기로 들어온다.
+# 적용은 prometheus/application.yaml이 이 파일을 싣는다. 실제 긁기 확인은 T4다.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: postgres-exporter
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  namespaceSelector:
+    matchNames: [otel]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres-exporter
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: yace
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  namespaceSelector:
+    matchNames: [otel]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: yace
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: kube-state-metrics
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  namespaceSelector:
+    matchNames: [otel]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kube-state-metrics
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: node-exporter
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  namespaceSelector:
+    matchNames: [otel]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus-node-exporter
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s

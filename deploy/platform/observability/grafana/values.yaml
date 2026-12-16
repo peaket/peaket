@@ -129,24 +129,90 @@ datasources:
           password: $__env{PEAKET_GRAFANA_CLICKHOUSE_PASSWORD}
         editable: false
 
-# 대시보드는 F-01-2가 만든 ConfigMap을 그대로 읽는다. ConfigMap 생성은 T4(INF-020)다.
+# 대시보드 공급자는 provisioning/dashboards.yaml의 여섯 폴더와 같다(조직 1, 폴더 이름·uid·경로). ConfigMap 생성·마운트 대상 ConfigMap 여섯은 T4(INF-020)가 만든다.
 dashboardProviders:
   dashboardproviders.yaml:
     apiVersion: 1
     providers:
-      - name: peaket
+      - name: queue
         orgId: 1
-        folder: PEAKET
+        folder: 대기열 팀
+        folderUid: queue
         type: file
         disableDeletion: true
-        editable: false
+        allowUiUpdates: false
         options:
-          path: /var/lib/grafana/dashboards/peaket
+          path: /var/lib/grafana/dashboards/queue
+      - name: purchase
+        orgId: 1
+        folder: 구매 팀(예매·결제)
+        folderUid: purchase
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        options:
+          path: /var/lib/grafana/dashboards/purchase
+      - name: ticketing
+        orgId: 1
+        folder: 발권 팀
+        folderUid: ticketing
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        options:
+          path: /var/lib/grafana/dashboards/ticketing
+      - name: bot-detection
+        orgId: 1
+        folder: 봇 탐지 팀
+        folderUid: bot-detection
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        options:
+          path: /var/lib/grafana/dashboards/bot-detection
+      - name: platform
+        orgId: 1
+        folder: 플랫폼 팀
+        folderUid: platform
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        options:
+          path: /var/lib/grafana/dashboards/platform
+      - name: onsale
+        orgId: 1
+        folder: 온세일 공용
+        folderUid: onsale
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        options:
+          path: /var/lib/grafana/dashboards/onsale
 extraConfigmapMounts:
-  - name: peaket-grafana-dashboards
-    mountPath: /var/lib/grafana/dashboards/peaket
+  - name: peaket-grafana-dashboards-queue
+    mountPath: /var/lib/grafana/dashboards/queue
     readOnly: true
-    configMap: peaket-grafana-dashboards
+    configMap: peaket-grafana-dashboards-queue
+  - name: peaket-grafana-dashboards-purchase
+    mountPath: /var/lib/grafana/dashboards/purchase
+    readOnly: true
+    configMap: peaket-grafana-dashboards-purchase
+  - name: peaket-grafana-dashboards-ticketing
+    mountPath: /var/lib/grafana/dashboards/ticketing
+    readOnly: true
+    configMap: peaket-grafana-dashboards-ticketing
+  - name: peaket-grafana-dashboards-bot-detection
+    mountPath: /var/lib/grafana/dashboards/bot-detection
+    readOnly: true
+    configMap: peaket-grafana-dashboards-bot-detection
+  - name: peaket-grafana-dashboards-platform
+    mountPath: /var/lib/grafana/dashboards/platform
+    readOnly: true
+    configMap: peaket-grafana-dashboards-platform
+  - name: peaket-grafana-dashboards-onsale
+    mountPath: /var/lib/grafana/dashboards/onsale
+    readOnly: true
+    configMap: peaket-grafana-dashboards-onsale
 
 serviceMonitor:
   enabled: true

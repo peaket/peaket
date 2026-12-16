@@ -1,0 +1,9 @@
+# F-01-4 ClickHouse 서버 Prometheus 절(INF-020 ④⑬, docs/observability.md §1 '설정 원천' exporter 줄, ADR-0076 결정 3 '4.1.4에서 정함').
+# ClickHouse가 포트 9363의 /metrics로 저장소 자체 지표(쿼리·파트·백그라운드 풀 등)를 낸다 [가정 — 실제 ClickHouse 차트/배포에 이 절을 싣는 것은 T4다].
+# 긁기: deploy/platform/observability/prometheus/scrape-clickhouse.yaml(PodMonitor, 15초, data 네임스페이스).
+prometheus:
+  endpoint: '0.0.0.0:9363'
+  metrics: true
+  events: true
+  asynchronous_metrics: true
+  status_info: true

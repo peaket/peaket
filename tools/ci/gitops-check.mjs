@@ -27,7 +27,7 @@ export const ENVS = ['local', 'ci', 'demo', 'staging', 'prod'];
 /** 운영 오버레이 메시 필수 검사를 받는 환경(D-T28). local·demo는 메시 없이 돈다 */
 export const MESH_ENVS = ['prod'];
 /** 앰비언트 등록 라벨이 있어야 하는 네임스페이스(deploy/platform/mesh/namespaces.yaml) */
-export const MESH_NAMESPACES = ['queue', 'purchase', 'ticket', 'trust', 'core', 'web', 'data', 'observability', 'ops-breakglass', 'envoy-gateway-system'];
+export const MESH_NAMESPACES = ['queue', 'purchase', 'ticket', 'trust', 'core', 'web', 'data', 'observability', 'otel', 'ops-breakglass', 'envoy-gateway-system'];
 /** 금지하는 gRPC 부하 분산 프로필(D-T28 ③) */
 export const FORBIDDEN_GRPC_LB_PROFILE = 'headless-round-robin';
 

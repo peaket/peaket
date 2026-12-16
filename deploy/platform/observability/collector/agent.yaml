@@ -15,7 +15,7 @@ receivers:
       - /var/log/pods/*/*/*.log
     # 수집기 자기 줄은 다시 읽지 않는다(되먹임을 막는다)
     exclude:
-      - /var/log/pods/observability_otel-*/*/*.log
+      - /var/log/pods/otel_otel-*/*/*.log
     start_at: end
     include_file_path: true
     include_file_name: false
@@ -74,11 +74,11 @@ exporters:
         timeout: 5s
     resolver:
       k8s:
-        service: otel-gateway-headless.observability
+        service: otel-gateway-headless.otel
         ports:
           - 4317
   otlp_grpc/gateway:
-    endpoint: otel-gateway.observability.svc:4317
+    endpoint: otel-gateway.otel.svc:4317
     tls:
       insecure: true
 

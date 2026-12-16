@@ -746,6 +746,8 @@ flowchart LR
   | 제어 gRPC 포트 | admission-ctrl·purchase-svc·queue-svc·payment-svc(명령 6 대체 결제사 전환, ADR-0143) | ops-svc와 비상 런북 Job(`ops-breakglass`)(ADR-0053 결정 11, ADR-0102) | 지나지 않는다(웨이포인트 없는 제어 전용 Service) |
   | 지표 포트(`/metrics`) | 모든 서비스와 작업자 | 클러스터 Prometheus | 지나지 않는다 |
   | 경보 웹훅 포트(8081, [ADR-0447](adr/0447-ops-svc-alert-webhook-port-and-token.md)이 ADR-0285 결정 6·9를 보충, 2026-12-08, F-01-11-s5 계획) | ops-svc(Alertmanager 경보 받기, ADR-0145 결정 9, 위 §3.2 REST 행 끝) | Alertmanager | 지나지 않는다 |
+| 로그 수신 포트(Loki 3100, INF-020 ④⑬, docs/observability.md §1·§9) | Loki(게이트웨이·클러스터 수집기의 OTLP 로그, `deploy/platform/mesh/port-allow.yaml`의 `loki.ports.ingest`) | 게이트웨이·클러스터 수집기, Grafana, 자체 지표를 긁는 Prometheus | 지나지 않는다(자체 인증을 켜지 않고 메시 정책으로만 클러스터 안에서 받는다) |
+| 프로파일 수신 포트(Pyroscope 4040, INF-020 ④⑬, docs/observability.md §1·§9) | Pyroscope(Pyroscope SDK를 싣는 Node 서비스·Grafana·Prometheus, `deploy/platform/mesh/port-allow.yaml`의 `pyroscope.ports.ingest`) | admission-ctrl·core-svc·identity-svc·image-worker·ops-svc·payment-svc·purchase-svc·queue-svc·realtime-gw·seatmap-worker·ticket-svc·trust-svc, Grafana, Prometheus | 지나지 않는다(자체 인증을 켜지 않고 메시 정책으로만 클러스터 안에서 받는다) |
 
   표에 없는 포트·신원은 기본으로 거절한다(정책이 걸린 파드는 허용 규칙에 맞는 연결만 받는다, Istio 문서). 남는 위험: 허용된 신원을 가진 파드가 탈취되면 그 파드가 허용받은 포트에는 닿는다. 신원은 '어느 서비스가 불렀나'만 알려 주므로 사용자 권한은 앱이 따로 확인한다(아래 표 '서비스 사이 암호화와 신원').
 

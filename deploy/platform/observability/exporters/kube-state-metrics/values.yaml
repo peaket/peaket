@@ -1,0 +1,15 @@
+# F-01-4 kube-state-metrics 공식 차트 판·배치 값(INF-020 ④⑬, docs/observability.md §1 '설정 원천' exporter 줄).
+# 차트 prometheus-community/kube-state-metrics 9.2.0(appVersion 2.21.0). 기본값에서 판·배치만 고정한다.
+# exporter는 docs/devops.md §5.2대로 otel 네임스페이스에 두고, 파드는 관측 노드 풀에 둔다.
+replicas: 1
+nodeSelector:
+  peaket.io/pool: observability
+tolerations:
+  - key: peaket.io/pool
+    operator: Equal
+    value: observability
+    effect: NoSchedule
+priorityClassName: peaket-addon
+prometheus:
+  monitor:
+    enabled: false

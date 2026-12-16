@@ -1,0 +1,20 @@
+# F-01-4 ClickHouse Prometheus 절 긁기(INF-020 ④⑬, docs/observability.md §1 exporter 줄, ADR-0076 결정 3).
+# 서버 설정 절은 deploy/platform/observability/exporters/clickhouse-prometheus.yaml(endpoint 0.0.0.0:9363, /metrics)이다.
+# ClickHouse는 docs/devops.md §5.2대로 data 네임스페이스에 있고, 파드 레이블 app.kubernetes.io/name: clickhouse의 9363 포트를 15초마다 긁는다 [가정 — 실제 파드 포트 이름은 T4에서 대조한다].
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: clickhouse
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  namespaceSelector:
+    matchNames: [data]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s

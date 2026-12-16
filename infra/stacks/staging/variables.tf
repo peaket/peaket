@@ -111,6 +111,12 @@ variable "tempo_bucket_name" {
   default     = "peaket-obs-tempo-traces"
 }
 
+variable "pyroscope_bucket_name" {
+  description = "Pyroscope 프로파일 버킷(docs/observability.md §1·§9, pyroscope/values.yaml과 같은 이름)"
+  type        = string
+  default     = "peaket-obs-pyroscope-profiles"
+}
+
 variable "enable_notify" {
   description = "F-06-6 알림 메일 발송(SES identity·DKIM·configuration set, KMS 암호화 SNS 결과 토픽·웹훅 구독, 발송 IAM)을 만들지. 결과 토픽의 고객 관리 KMS 키가 월 비용을 내므로 기본 false다(T4, ADR-0420)"
   type        = bool

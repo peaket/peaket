@@ -21,9 +21,14 @@ defaults:
       value: observability
       effect: NoSchedule
   # 설정 파일 하나를 모든 부품이 펼치므로 주소 변수는 모든 부품에 준다.
+  # Tempo 전용 MSK IAM 역할·세션·토픽 계획은 tempo/msk-iam.yaml에 있다(표에 적은 것만 자리 표시자, 실제 역할·자격 파일 주입은 T4).
   extraEnv:
     - name: PEAKET_OBS_KAFKA_BROKERS
       value: peaket-staging-observability.kafka.ap-northeast-2.amazonaws.com:9098
+    - name: PEAKET_OBS_KAFKA_MSK_ROLE_ARN
+      value: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-tempo"
+    - name: AWS_REGION
+      value: ap-northeast-2
 
 streamOverHTTPEnabled: true
 reportingEnabled: false

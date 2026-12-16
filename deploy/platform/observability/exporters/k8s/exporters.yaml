@@ -1,0 +1,210 @@
+# F-01-4 exporter 배포 자리(INF-020 ④⑬). 정본: docs/observability.md §1 '관측 저장소 설정 원천과 로컬 확인' exporter 줄·§8,
+# docs/devops.md §5.2 otel 네임스페이스(수출기), ADR-0067·0089·0144.
+# - postgres_exporter: 이미지·인자(--collector.stat_statements, 상위 20개 제한)는 exporters/postgres-exporter.yaml과 같다(시험 ⑥).
+#   접속 주소(DATA_SOURCE_NAME)는 Secret peaket-postgres-exporter의 data-source-name 키 참조로만 받는다(값을 저장소에 적지 않는다).
+# - YACE: CloudWatch CloudFront 두 작업만 담은 exporters/yace.yaml을 ConfigMap yace-config/config.yml로 그대로 싣는다(시험 ⑥).
+#   AWS 자격은 Pod Identity 연결(T4)로 받고, 지역은 us-east-1(CloudFront 지표가 있는 곳)이다.
+# 실제 AWS·클러스터 적용은 T4다.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: yace-config
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: yace
+    app.kubernetes.io/part-of: peaket
+data:
+  config.yml: |
+    # CloudWatch 내보내기 도구 YACE(yet-another-cloudwatch-exporter) 설정(docs/observability.md §1 '관측 저장소 설정 원천과 로컬 확인'의 exporter 줄,
+    # §8 지표 출처 표의 CloudFront 두 줄, ADR-0089, ADR-0144 결정 7). 그 두 줄만 가져온다. 다른 CloudFront 지표는 조회 요금(GetMetricData)이 들어 가져오지 않는다.
+    # - 작업 1(한도 사용률): 모든 배포의 Requests 1분 합계
+    # - 작업 2(엣지에서 끝난 실패): 태그로 고른 queue·api 두 배포만 502ErrorRate·504ErrorRate(1분 평균)와 Requests(1분 합계), CloudFront 값이 늦게 와 delay 5분
+    # CloudFront 지표는 us-east-1 CloudWatch에만 있다. 배포를 고르는 태그(peaket.io/distribution)는 엣지 배포(INF-020)가 단다 [가정].
+    # YACE는 1.0 전이라 판을 고정한다(이미지와 판은 INF-020).
+    # 검사: node tools/ci/observability-stores.mjs --check
+    apiVersion: v1alpha1
+    discovery:
+      jobs:
+        - type: AWS/CloudFront
+          regions:
+            - us-east-1
+          metrics:
+            - name: Requests
+              statistics:
+                - Sum
+              period: 60
+              length: 60
+        - type: AWS/CloudFront
+          regions:
+            - us-east-1
+          searchTags:
+            - key: peaket.io/distribution
+              value: ^(queue|api)$
+          delay: 300
+          metrics:
+            - name: 502ErrorRate
+              statistics:
+                - Average
+              period: 60
+              length: 60
+            - name: 504ErrorRate
+              statistics:
+                - Average
+              period: 60
+              length: 60
+            - name: Requests
+              statistics:
+                - Sum
+              period: 60
+              length: 60
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-exporter
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: postgres-exporter
+    app.kubernetes.io/part-of: peaket
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres-exporter
+        peaket.io/pool: observability
+    spec:
+      nodeSelector:
+        peaket.io/pool: observability
+      tolerations:
+        - key: peaket.io/pool
+          operator: Equal
+          value: observability
+          effect: NoSchedule
+      priorityClassName: peaket-addon
+      containers:
+        - name: postgres-exporter
+          image: prometheuscommunity/postgres-exporter:v0.21.1@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7
+          args:
+            - --collector.stat_statements
+            - --collector.stat_statements.limit=20
+          env:
+            - name: DATA_SOURCE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: peaket-postgres-exporter
+                  key: data-source-name
+          ports:
+            - name: metrics
+              containerPort: 9187
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-exporter
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: postgres-exporter
+    app.kubernetes.io/part-of: peaket
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: postgres-exporter
+  ports:
+    - name: metrics
+      port: 9187
+      targetPort: 9187
+      protocol: TCP
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: yace
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: yace
+    app.kubernetes.io/part-of: peaket
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: yace
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: yace
+    app.kubernetes.io/part-of: peaket
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: yace
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: yace
+        peaket.io/pool: observability
+    spec:
+      serviceAccountName: yace
+      nodeSelector:
+        peaket.io/pool: observability
+      tolerations:
+        - key: peaket.io/pool
+          operator: Equal
+          value: observability
+          effect: NoSchedule
+      priorityClassName: peaket-addon
+      containers:
+        - name: yace
+          image: ghcr.io/nerdswords/yet-another-cloudwatch-exporter:v0.68.0
+          args:
+            - --config.file=/config/config.yml
+          env:
+            - name: AWS_REGION
+              value: us-east-1
+          ports:
+            - name: metrics
+              containerPort: 5000
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      volumes:
+        - name: config
+          configMap:
+            name: yace-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: yace
+  namespace: otel
+  labels:
+    app.kubernetes.io/name: yace
+    app.kubernetes.io/part-of: peaket
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: yace
+  ports:
+    - name: metrics
+      port: 5000
+      targetPort: 5000
+      protocol: TCP

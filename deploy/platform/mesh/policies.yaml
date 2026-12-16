@@ -580,6 +580,32 @@ spec:
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
+  name: loki-ports
+  namespace: observability
+  labels:
+    peaket.io/generated-by: mesh-policies
+    peaket.io/workload: loki
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: loki
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/observability/sa/grafana
+              - cluster.local/ns/otel/sa/otel-cluster
+              - cluster.local/ns/otel/sa/otel-gateway
+              - cluster.local/ns/observability/sa/prometheus
+      to:
+        - operation:
+            ports:
+              - "3100"
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
   name: ops-svc-ports
   namespace: core
   labels:
@@ -1024,6 +1050,42 @@ spec:
         - operation:
             paths:
               - /peaket.purchase.v1.WithdrawalParticipantService/*
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: pyroscope-ports
+  namespace: observability
+  labels:
+    peaket.io/generated-by: mesh-policies
+    peaket.io/workload: pyroscope
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pyroscope
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/queue/sa/admission-ctrl
+              - cluster.local/ns/core/sa/core-svc
+              - cluster.local/ns/observability/sa/grafana
+              - cluster.local/ns/core/sa/identity-svc
+              - cluster.local/ns/core/sa/image-worker
+              - cluster.local/ns/core/sa/ops-svc
+              - cluster.local/ns/purchase/sa/payment-svc
+              - cluster.local/ns/observability/sa/prometheus
+              - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/queue/sa/queue-svc
+              - cluster.local/ns/purchase/sa/realtime-gw
+              - cluster.local/ns/core/sa/seatmap-worker
+              - cluster.local/ns/ticket/sa/ticket-svc
+              - cluster.local/ns/trust/sa/trust-svc
+      to:
+        - operation:
+            ports:
+              - "4040"
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy

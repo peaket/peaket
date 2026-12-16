@@ -1,0 +1,25 @@
+# F-01-4·F-01-5 Prometheus 긁기 매니페스트 적용 Argo CD Application(INF-020 ⑭, docs/observability.md §4).
+# prometheus/ 폴더의 scrape-*.yaml(PodMonitor·ServiceMonitor·ScrapeConfig)만 싣는다(remote-write.yaml은 Prometheus 설정 원천이라 App이 적용하지 않는다).
+# 관측 팀 프로젝트 peaket-observability(destination observability). 실제 Prometheus Operator·동기화는 T4다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-prometheus-scrapes
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-observability
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: develop
+    path: deploy/platform/observability/prometheus
+    directory:
+      include: 'scrape-*.yaml'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
