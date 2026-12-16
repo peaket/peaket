@@ -153,7 +153,21 @@ export interface CancellationOrderView {
  * order_cancellation.ticket_id에 쓰고, 남은 환급액과 같은 항목 중복 환급 막기가 티켓 ID 대신 이 값으로 항목을 맞춘다
  */
 export function orderItemRefundKey(orderId: string, lineNo: number): string {
-  const b = Buffer.from(createHash('sha256').update(`order-item-refund:${orderId}:${lineNo}`).digest().subarray(0, 16));
+  return uuidV8Of(`order-item-refund:${orderId}:${lineNo}`);
+}
+
+/**
+ * 승인 환불이 만드는 취소 행의 ID(ADR-0473 결정 5): UUID 버전 8(SHA-256('approval-refund:' + 승인 ID + ':' + 주문 ID [+ ':' + 항목 열쇠])의 앞 16바이트).
+ * 항목 열쇠는 같은 주문의 둘째 행부터 넣는다. 첫 주문의 첫 행은 이 함수 대신 승인 ID를 그대로 쓴다.
+ * 행을 적기 전에 멈춘 승인을 다시 실행해도 ticket-svc가 같은 취소로 알아보게 무작위로 뽑지 않는다
+ */
+export function approvalCancellationId(approvalId: string, orderId: string, itemKey?: string): string {
+  return uuidV8Of(`approval-refund:${approvalId}:${orderId}${itemKey === undefined ? '' : `:${itemKey}`}`);
+}
+
+/** SHA-256(글)의 앞 16바이트로 만든 UUID 버전 8(RFC 9562 §5.8) */
+function uuidV8Of(text: string): string {
+  const b = Buffer.from(createHash('sha256').update(text).digest().subarray(0, 16));
   b[6] = (b[6]! & 0x0f) | 0x80;
   b[8] = (b[8]! & 0x3f) | 0x80;
   const h = b.toString('hex');

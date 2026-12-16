@@ -2,21 +2,34 @@
 // 주문·티켓·좌석은 purchase DB에서 읽고, 취소 행은 한 트랜잭션에 쓴다. 좌석 되돌리기는 inventory의 SeatSales를 쓴다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DATABASE, type Database, type DbTransaction, IdempotencyStore } from '@peaket/platform';
-import { and, eq, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { SeatMap, SeatSales } from '../../../inventory/index.js';
 import type { CancellationOrderView, CancellationReason, CancellationRecord, CancellationWriteOutcome, DueRefund, RefundAccountAnswer } from '../../domain/cancellation.js';
 import { orderItemRefundKey, REFUND_ACCOUNT_MAX_ATTEMPTS } from '../../domain/cancellation.js';
-import type { CancellationClaims, CancellationConfigs, CancellationOrders, CancellationWrites, EntryRecords, RefundAccountWrites, SeatReturnNotices, SeatReturns } from '../../domain/ports.js';
+import type { ApprovalRefundWrites, ApprovalWriteLost, CancellationClaims, CancellationConfigs, CancellationOrders, CancellationWrites, EntryRecords, RefundAccountWrites, SeatReturnNotices, SeatReturns } from '../../domain/ports.js';
 import { DrizzleOrderStore, orderCancellation, orderEvent, orderItem, purchaseOrder } from '../../../booking/index.js';
 
 /** 같은 트랜잭션의 시도 올리기가 0행일 때 멱등 키 행까지 되돌리는 표지 */
 class BeginAttemptNotApplied extends Error {}
+
+/** 승인 환불이 본 값과 지금 값이 달라 approval_refund까지 되돌리는 표지 */
+class ApprovalSeenChanged extends Error {}
 
 /**
  * 재량 면제(order_cancellation.approval_kind). 티켓을 취소하지 않고 면제분만 부분 환급하므로(transfer-refund §3.2)
  * 항목 열쇠로 맞추지 않고 남은 환급액에서 따로 깎으며, 주문 상태 옮기기(T22~T25)의 셈에도 넣지 않는다(ADR-0423 결정 8)
  */
 const WAIVER_KIND = 'DISCRETIONARY_WAIVER';
+
+const cancellationRecordOf = (r: typeof orderCancellation.$inferSelect): CancellationRecord => ({
+  cancellationId: r.id,
+  orderId: r.orderId,
+  ticketId: r.ticketId,
+  refundAmount: r.refundAmount,
+  state: r.status as CancellationRecord['state'],
+  refundAttempts: r.refundAttempts,
+  ...(r.approvalKind ? { kind: r.approvalKind } : {}),
+});
 
 /** 주문·항목·회차 설정을 읽는 어댑터. 티켓 ID로 주문 한 장을 찾는다 */
 @Injectable()
@@ -155,12 +168,12 @@ export class DrizzleCancellationOrders implements CancellationOrders {
   /** 승인 ID로 남긴 모든 취소 행(IR-21). 다중 티켓·다중 주문의 다시 오기를 한 번에 본다 */
   async approvalRefundOf(approvalId: string): Promise<CancellationRecord[]> {
     const rows = await this.database.db.select().from(orderCancellation).where(eq(orderCancellation.approvalId, approvalId));
-    return rows.map((r) => ({ cancellationId: r.id, orderId: r.orderId, ticketId: r.ticketId, refundAmount: r.refundAmount, state: r.status as CancellationRecord['state'], refundAttempts: r.refundAttempts, ...(r.approvalKind ? { kind: r.approvalKind } : {}) }));
+    return rows.map(cancellationRecordOf);
   }
 
   async cancellationsOf(orderId: string): Promise<CancellationRecord[]> {
     const rows = await this.database.db.select().from(orderCancellation).where(eq(orderCancellation.orderId, orderId));
-    return rows.map((r) => ({ cancellationId: r.id, orderId: r.orderId, ticketId: r.ticketId, refundAmount: r.refundAmount, state: r.status as CancellationRecord['state'], refundAttempts: r.refundAttempts, ...(r.approvalKind ? { kind: r.approvalKind } : {}) }));
+    return rows.map(cancellationRecordOf);
   }
 
   async findCancellation(cancellationId: string): Promise<CancellationRecord | undefined> {
@@ -201,7 +214,7 @@ export class DrizzleCancellationOrders implements CancellationOrders {
 
 /** order_cancellation 쓰기. 같은 취소 ID는 REPLAYED, 같은 티켓의 다른 진행 중 취소는 CONFLICT다 */
 @Injectable()
-export class DrizzleCancellationWrites implements CancellationWrites, CancellationClaims, RefundAccountWrites {
+export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRefundWrites, CancellationClaims, RefundAccountWrites {
   constructor(
     @Inject(DATABASE) private readonly database: Database,
     @Inject('REFUND_ORDER_STORE') private readonly orders: DrizzleOrderStore,
@@ -229,54 +242,175 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
         .where(and(eq(orderCancellation.orderId, q.orderId), eq(orderCancellation.ticketId, q.ticketId), ne(orderCancellation.status, 'VOIDED')))
         .limit(1);
       if (active) return { status: 'CONFLICT' } as const;
-      const now = new Date(q.nowMs);
-      await tx.insert(orderCancellation).values({
-        id: q.cancellationId,
-        orderId: q.orderId,
-        ticketId: q.ticketId,
-        reason: q.reason,
-        daysBefore: q.daysBefore,
-        within24h: q.within24h,
-        deductionBp: q.deductionBp,
-        deductionAmount: q.deductionAmount,
-        refundAmount: q.refundAmount,
-        status: q.status,
-        ...(q.eventCancellationRequestId !== undefined ? { eventCancellationRequestId: q.eventCancellationRequestId } : {}),
-        // 부정 예매 운영자 취소(사유 FRAUD)의 사건·승인(BAT-415 몫 F, ADR-0171)
-        ...(q.fraudCaseId !== undefined ? { fraudCaseId: q.fraudCaseId } : {}),
-        ...(q.approvalId !== undefined ? { approvalId: q.approvalId } : {}),
-        ...(q.kind !== undefined ? { approvalKind: q.kind } : {}),
-        ...(q.refundDueAtMs !== undefined ? { refundDueAt: new Date(q.refundDueAtMs) } : {}),
-        createdAt: now,
-        statusChangedAt: now,
-      });
       // 승인된 예외 환불이면 승인 단위 기록(approval_refund)도 같은 트랜잭션에 남긴다(F-06-3 T1, docs/data.md approval_refund).
       // 같은 승인의 여러 티켓·주문 행은 금액을 더한다(승인 금액 = 실제 환급 합). 취소 ID·티켓은 첫 행을 둔다
       if (q.approvalId !== undefined && q.kind !== undefined) {
         await tx.execute(sql`
           insert into approval_refund (approval_id, order_id, ticket_id, kind, amount, refund_amount, cancellation_id, status, created_at)
-          values (${q.approvalId}::uuid, ${q.orderId}::uuid, ${q.ticketId}::uuid, ${q.kind}, ${q.refundAmount}, ${q.refundAmount}, ${q.cancellationId}::uuid, ${q.status}, ${now}::timestamptz)
+          values (${q.approvalId}::uuid, ${q.orderId}::uuid, ${q.ticketId}::uuid, ${q.kind}, ${q.refundAmount}, ${q.refundAmount}, ${q.cancellationId}::uuid, ${q.status}, ${new Date(q.nowMs)}::timestamptz)
           on conflict (approval_id) do update set
             amount = approval_refund.amount + excluded.amount,
             refund_amount = approval_refund.refund_amount + excluded.refund_amount,
             status = excluded.status`);
       }
-      // 재량 면제는 티켓을 취소하지 않으므로 주문 상태와 주문 사건을 그대로 둔다(ADR-0423 결정 8, 시험 이의 10)
-      if (q.kind === WAIVER_KIND) return { status: 'CREATED' } as const;
-      // 부분 환불·전액 환불을 주문 상태(T22~T25)와 이력·Outbox에 남긴다. 아직 환급이 끝나지 않은 취소가 있으면
-      // 전액 취소라도 REFUNDED가 아니라 PARTIALLY_REFUNDED다(환급 성공 때 updateStatus가 T23/T24로 마무리한다). 재량 면제 행은 셈에서 뺀다
-      const counts = await tx.execute(cancelCountsOf(q.orderId));
-      const total = Number((counts.rows[0] as { total: number | string }).total);
-      const cancelled = Number((counts.rows[0] as { cancelled: number | string }).cancelled);
-      const refunded = Number((counts.rows[0] as { refunded: number | string }).refunded);
-      const transition = orderTransitionAfterCancel(order.status, total, cancelled, refunded);
-      if (transition !== undefined) {
-        // 주문을 REFUNDED로 끝내는 전이(T23·T24)는 그 취소의 환급액을 사건에 싣는다(OrderEvent.refundAmount, F-04-2)
-        const applied = await this.orders.transition(tx, { orderId: q.orderId, transition, actor: q.actor, ...(endsRefunded(transition) ? { refundAmount: q.refundAmount } : {}) });
-        if (applied.status !== 'APPLIED') throw new Error(`주문 상태 전이에 실패했다: ${transition} ${applied.reason}`);
+      await this.#insertCancellation(tx, order.status, q);
+      return { status: 'CREATED' } as const;
+    });
+  }
+
+  /**
+   * 취소 행 하나를 넣고 주문 상태(T22~T25)·이력·Outbox를 옮긴다. 부르는 쪽이 주문 행을 잠그고 그 상태를 넘긴다.
+   * 돌려주는 값은 옮긴 뒤의 주문 상태다(같은 주문의 다음 행은 이 상태에서 출발한다)
+   */
+  async #insertCancellation(
+    tx: DbTransaction,
+    orderStatus: string,
+    q: Parameters<CancellationWrites['create']>[0] & { readonly nextRefundAtMs?: number },
+  ): Promise<string> {
+    const now = new Date(q.nowMs);
+    await tx.insert(orderCancellation).values({
+      id: q.cancellationId,
+      orderId: q.orderId,
+      ticketId: q.ticketId,
+      reason: q.reason,
+      daysBefore: q.daysBefore,
+      within24h: q.within24h,
+      deductionBp: q.deductionBp,
+      deductionAmount: q.deductionAmount,
+      refundAmount: q.refundAmount,
+      status: q.status,
+      ...(q.eventCancellationRequestId !== undefined ? { eventCancellationRequestId: q.eventCancellationRequestId } : {}),
+      // 부정 예매 운영자 취소(사유 FRAUD)의 사건·승인(BAT-415 몫 F, ADR-0171)
+      ...(q.fraudCaseId !== undefined ? { fraudCaseId: q.fraudCaseId } : {}),
+      ...(q.approvalId !== undefined ? { approvalId: q.approvalId } : {}),
+      ...(q.kind !== undefined ? { approvalKind: q.kind } : {}),
+      ...(q.refundDueAtMs !== undefined ? { refundDueAt: new Date(q.refundDueAtMs) } : {}),
+      ...(q.nextRefundAtMs !== undefined ? { nextRefundAt: new Date(q.nextRefundAtMs) } : {}),
+      createdAt: now,
+      statusChangedAt: now,
+    });
+    // 재량 면제는 티켓을 취소하지 않으므로 주문 상태와 주문 사건을 그대로 둔다(ADR-0423 결정 8, 시험 이의 10)
+    if (q.kind === WAIVER_KIND) return orderStatus;
+    // 부분 환불·전액 환불을 주문 상태(T22~T25)와 이력·Outbox에 남긴다. 아직 환급이 끝나지 않은 취소가 있으면
+    // 전액 취소라도 REFUNDED가 아니라 PARTIALLY_REFUNDED다(환급 성공 때 updateStatus가 T23/T24로 마무리한다). 재량 면제 행은 셈에서 뺀다
+    const counts = await tx.execute(cancelCountsOf(q.orderId));
+    const total = Number((counts.rows[0] as { total: number | string }).total);
+    const cancelled = Number((counts.rows[0] as { cancelled: number | string }).cancelled);
+    const refunded = Number((counts.rows[0] as { refunded: number | string }).refunded);
+    const transition = orderTransitionAfterCancel(orderStatus, total, cancelled, refunded);
+    if (transition === undefined) return orderStatus;
+    // 주문을 REFUNDED로 끝내는 전이(T23·T24)는 그 취소의 환급액을 사건에 싣는다(OrderEvent.refundAmount, F-04-2)
+    const applied = await this.orders.transition(tx, { orderId: q.orderId, transition, actor: q.actor, ...(endsRefunded(transition) ? { refundAmount: q.refundAmount } : {}) });
+    if (applied.status !== 'APPLIED') throw new Error(`주문 상태 전이에 실패했다: ${transition} ${applied.reason}`);
+    return applied.order.status;
+  }
+
+  async beginApproval(q: Parameters<ApprovalRefundWrites['beginApproval']>[0]): Promise<{ readonly status: 'CREATED' } | ApprovalWriteLost> {
+    const orderIds = q.seen.map((o) => o.orderId);
+    return this.#approvalTransaction(async (tx) => {
+      const statuses = await this.#lockOrders(tx, orderIds);
+      const replayed = await this.#claimApproval(tx, q, q.rows[0]!, q.rows.reduce((sum, r) => sum + r.refundAmount, 0), q.status);
+      if (replayed) return replayed;
+      const active = await tx
+        .select({ orderId: orderCancellation.orderId, rows: sql<string>`count(*)`, refundSum: sql<string>`sum(${orderCancellation.refundAmount})` })
+        .from(orderCancellation)
+        .where(and(inArray(orderCancellation.orderId, orderIds), ne(orderCancellation.status, 'VOIDED')))
+        .groupBy(orderCancellation.orderId);
+      const activeOf = new Map(active.map((a) => [a.orderId, a]));
+      for (const seen of q.seen) {
+        const now = activeOf.get(seen.orderId);
+        if (statuses.get(seen.orderId) !== seen.orderStatus || Number(now?.rows ?? 0) !== seen.activeRows || Number(now?.refundSum ?? 0) !== seen.activeRefundSum) throw new ApprovalSeenChanged();
+      }
+      for (const row of q.rows) {
+        const next = await this.#insertCancellation(tx, statuses.get(row.orderId)!, {
+          ...row,
+          reason: q.reason,
+          // 승인된 예외 환불은 취소 수수료를 떼지 않는다(transfer-refund §7.2 '실행')
+          daysBefore: 0,
+          within24h: false,
+          deductionBp: 0,
+          deductionAmount: 0,
+          status: q.status,
+          nowMs: q.nowMs,
+          actor: q.actor,
+          kind: q.kind,
+          approvalId: q.approvalId,
+          ...(q.refundDueAtMs !== undefined ? { refundDueAtMs: q.refundDueAtMs } : {}),
+          ...(q.nextRefundAtMs !== undefined ? { nextRefundAtMs: q.nextRefundAtMs } : {}),
+        });
+        statuses.set(row.orderId, next);
       }
       return { status: 'CREATED' } as const;
     });
+  }
+
+  async resumeForApproval(q: Parameters<ApprovalRefundWrites['resumeForApproval']>[0]): Promise<{ readonly status: 'RESUMED' } | ApprovalWriteLost> {
+    const first = q.cancellations[0]!;
+    return this.#approvalTransaction(async (tx) => {
+      await this.#lockOrders(tx, q.cancellations.map((c) => c.orderId));
+      const [held] = await tx.select({ ticketId: orderCancellation.ticketId }).from(orderCancellation).where(eq(orderCancellation.id, first.cancellationId)).limit(1);
+      if (!held) throw new ApprovalSeenChanged();
+      const replayed = await this.#claimApproval(tx, q, { ...first, ticketId: held.ticketId }, q.cancellations.reduce((sum, c) => sum + c.refundAmount, 0), 'REFUND_PENDING');
+      if (replayed) return replayed;
+      for (const c of q.cancellations) {
+        // 입장 기록(entry_recorded_at)은 보지 않는다: 이상 표시된 취소를 환급하라는 승인이 바로 이 길이다
+        const updated = await tx
+          .update(orderCancellation)
+          .set({ status: 'REFUND_PENDING', approvalId: q.approvalId, refundDueAt: new Date(q.nowMs), nextRefundAt: new Date(q.nextRefundAtMs), statusChangedAt: new Date(q.nowMs) })
+          .where(
+            and(
+              eq(orderCancellation.id, c.cancellationId),
+              eq(orderCancellation.status, 'REQUESTED'),
+              eq(orderCancellation.refundAmount, c.refundAmount),
+              or(isNull(orderCancellation.approvalId), eq(orderCancellation.approvalId, q.approvalId)),
+            ),
+          )
+          .returning({ id: orderCancellation.id });
+        if (updated.length === 0) throw new ApprovalSeenChanged();
+      }
+      return { status: 'RESUMED' } as const;
+    });
+  }
+
+  async #approvalTransaction<T>(write: (tx: DbTransaction) => Promise<T>): Promise<T | { readonly status: 'CHANGED' }> {
+    try {
+      return await this.database.transaction(write);
+    } catch (err) {
+      if (err instanceof ApprovalSeenChanged) return { status: 'CHANGED' };
+      throw err;
+    }
+  }
+
+  /** 주문 행을 주문 ID 차례로 잠그고 상태를 읽는다. 같은 주문들을 반대 차례로 묶은 두 승인이 교착하지 않게 한다 */
+  async #lockOrders(tx: DbTransaction, orderIds: readonly string[]): Promise<Map<string, string>> {
+    const rows = await tx
+      .select({ id: purchaseOrder.id, status: purchaseOrder.status })
+      .from(purchaseOrder)
+      .where(inArray(purchaseOrder.id, [...new Set(orderIds)]))
+      .orderBy(purchaseOrder.id)
+      .for('no key update');
+    return new Map(rows.map((r) => [r.id, r.status]));
+  }
+
+  /**
+   * 승인 단위 기록(approval_refund, docs/data.md)을 승인의 합계로 한 번만 넣는다. 주문 ID·티켓·취소 ID는 첫 행의 것이다.
+   * 이미 있으면 같은 승인이 먼저 적은 것이라 그 행들을 돌려준다(ADR-0473 결정 3)
+   */
+  async #claimApproval(
+    tx: DbTransaction,
+    q: { readonly approvalId: string; readonly kind: string; readonly nowMs: number },
+    first: { readonly cancellationId: string; readonly orderId: string; readonly ticketId: string },
+    total: number,
+    status: 'REFUND_PENDING' | 'REQUESTED',
+  ): Promise<{ readonly status: 'REPLAYED'; readonly rows: readonly CancellationRecord[] } | undefined> {
+    const inserted = await tx.execute(sql`
+      insert into approval_refund (approval_id, order_id, ticket_id, kind, amount, refund_amount, cancellation_id, status, created_at)
+      values (${q.approvalId}::uuid, ${first.orderId}::uuid, ${first.ticketId}::uuid, ${q.kind}, ${total}, ${total}, ${first.cancellationId}::uuid, ${status}, ${new Date(q.nowMs)}::timestamptz)
+      on conflict (approval_id) do nothing
+      returning approval_id`);
+    if (inserted.rows.length > 0) return undefined;
+    const rows = await tx.select().from(orderCancellation).where(eq(orderCancellation.approvalId, q.approvalId));
+    return { status: 'REPLAYED', rows: rows.map(cancellationRecordOf) };
   }
 
   async updateStatus(q: { readonly cancellationId: string; readonly status: 'REQUESTED' | 'REFUND_PENDING' | 'REFUNDED' | 'VOIDED'; readonly nowMs: number; readonly answer?: { readonly idempotencyKey: string; readonly answer: RefundAccountAnswer }; readonly refundDueAtMs?: number }): Promise<boolean> {
@@ -339,27 +473,6 @@ export class DrizzleCancellationWrites implements CancellationWrites, Cancellati
   }
 
   /** REFUND_PENDING 행에만 다음 재시도를 적는다(그사이 무효·환급으로 끝난 행을 되돌리지 않는다, BAT-420 A3) */
-  /**
-   * 기존 취소 행에 승인 ID를 단다(FLAGGED REFUND를 그 취소에 잇는다, IR-11). 이미 다른 승인 ID가 있으면 그대로 둔다.
-   * 같은 트랜잭션에서 approval_refund 기록도 남긴다(F-06-3 T1. 이미 있으면 상태만 맞춘다)
-   */
-  async markApproval(q: { readonly cancellationId: string; readonly approvalId: string; readonly kind?: string; readonly nowMs: number }): Promise<void> {
-    await this.database.transaction(async (tx) => {
-      await tx
-        .update(orderCancellation)
-        .set({ approvalId: q.approvalId })
-        .where(and(eq(orderCancellation.id, q.cancellationId), isNull(orderCancellation.approvalId)));
-      await tx.execute(sql`
-        insert into approval_refund (approval_id, order_id, ticket_id, kind, amount, refund_amount, cancellation_id, status, created_at)
-        select ${q.approvalId}::uuid, oc.order_id, oc.ticket_id,
-               coalesce(${q.kind ?? null}::text, oc.approval_kind, 'SYSTEM_FAULT_REFUND'),
-               oc.refund_amount, oc.refund_amount, oc.id, oc.status, ${new Date(q.nowMs)}::timestamptz
-        from order_cancellation oc
-        where oc.id = ${q.cancellationId}::uuid and oc.approval_id = ${q.approvalId}::uuid
-        on conflict (approval_id) do update set status = excluded.status`);
-    });
-  }
-
   async scheduleRefundRetry(q: { readonly cancellationId: string; readonly attempts: number; readonly nextRetryAtMs: number; readonly lastError: string; readonly nowMs: number }): Promise<boolean> {
     const updated = await this.database.db
       .update(orderCancellation)

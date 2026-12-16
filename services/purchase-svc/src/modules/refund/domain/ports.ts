@@ -136,8 +136,6 @@ export interface CancellationWrites {
     readonly fraudCaseId?: string;
     readonly approvalId?: string;
   }): Promise<CancellationWriteOutcome>;
-  /** 기존 취소 행에 승인 ID를 단다(FLAGGED REFUND를 이미 있는 취소에 잇는다, IR-11). 없으면 하지 않는다 */
-  markApproval?(q: { readonly cancellationId: string; readonly approvalId: string; readonly kind?: string; readonly nowMs: number }): Promise<void>;
   /** 입장 기록 마감 뒤 환급할 REQUESTED와 재시도할 REFUND_PENDING(환급 시각이 지난 것) */
   dueRefunds(nowMs: number, limit: number): Promise<readonly DueRefund[]>;
   /**
@@ -154,6 +152,40 @@ export interface CancellationWrites {
    * 재시도 횟수(refund_attempts)는 바꾸지 않는다. 바꾼 행이 없으면 false를 돌려줄 수 있다. 없는 대역은 실패 표시(markRefundFailed)로 대신한다
    */
   markRefundAccountRequired?(q: { readonly cancellationId: string; readonly nowMs: number }): Promise<boolean | void>;
+}
+
+/** 같은 승인이 먼저 적었다(REPLAYED, 저장된 행) 또는 읽은 뒤 주문·취소 행이 바뀌었다(CHANGED). 둘 다 이 호출은 아무것도 쓰지 않았다 */
+export type ApprovalWriteLost = { readonly status: 'REPLAYED'; readonly rows: readonly CancellationRecord[] } | { readonly status: 'CHANGED' };
+
+/**
+ * 승인 환불의 행 쓰기(ADR-0473). 결제 취소를 부르기 전에 부르며, 둘 다 트랜잭션 하나다.
+ * 잠금은 주문 행(주문 ID 차례) → approval_refund → order_cancellation 차례다(docs/data.md §4 8)
+ */
+export interface ApprovalRefundWrites {
+  /** 한 승인의 취소 행 전부와 approval_refund를 만든다. 하나라도 못 넣으면 전부 남지 않는다 */
+  beginApproval(q: {
+    readonly approvalId: string;
+    readonly kind: string;
+    readonly reason: CancellationReason;
+    readonly status: 'REFUND_PENDING' | 'REQUESTED';
+    readonly nowMs: number;
+    readonly actor: string;
+    /** 입장 기록 마감 뒤 환급할 시각(REQUESTED만) */
+    readonly refundDueAtMs?: number;
+    /** 환급 실행기가 처음 집을 시각(REFUND_PENDING만) */
+    readonly nextRefundAtMs?: number;
+    readonly rows: readonly { readonly cancellationId: string; readonly orderId: string; readonly ticketId: string; readonly refundAmount: number }[];
+    /** 금액을 계산할 때 본 값. VOIDED가 아닌 취소 행의 수와 refund_amount 합 */
+    readonly seen: readonly { readonly orderId: string; readonly orderStatus: string; readonly activeRows: number; readonly activeRefundSum: number }[];
+  }): Promise<{ readonly status: 'CREATED' } | ApprovalWriteLost>;
+  /** 이미 있는 보류 취소(REQUESTED)를 REFUND_PENDING으로 옮기고 승인 ID를 단다(IR-11). 상태·금액이 그사이 바뀌었거나 다른 승인의 행이면 CHANGED */
+  resumeForApproval(q: {
+    readonly approvalId: string;
+    readonly kind: string;
+    readonly nowMs: number;
+    readonly nextRefundAtMs: number;
+    readonly cancellations: readonly { readonly cancellationId: string; readonly orderId: string; readonly refundAmount: number }[];
+  }): Promise<{ readonly status: 'RESUMED' } | ApprovalWriteLost>;
 }
 
 /** 환급 재시도 소진·업무 거절을 CS 처리함에 잇는 포트(ops-svc 계약이 생기기 전에는 기록 대역) */
