@@ -21,6 +21,7 @@ export type OpsSessionResult =
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
+/** 오류를 status·type으로. type이 있으면 그대로 쓰고, 없으면 status가 없거나 0일 때 network, 있으면 http-<status>를 type으로 둔다(서버 원문은 쓰지 않는다) */
 const failureOf = (e: unknown): { status: number; type: string } => {
   const p = (typeof e === 'object' && e !== null ? e : {}) as { status?: unknown; type?: unknown };
   const status = typeof p.status === 'number' ? p.status : 0;

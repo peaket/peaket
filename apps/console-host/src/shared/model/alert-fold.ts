@@ -16,6 +16,7 @@ export function foldAlerts(alerts: readonly LiveAlert[]): FoldedAlerts {
   const shown: LiveAlert[] = [];
   for (const a of alerts) {
     const top = a.foldedUnder && a.foldedUnder !== a.alertId ? firingTop.get(a.foldedUnder) : undefined;
+    // 위 경보가 다시 다른 위 경보에 접혀 있으면 여기서 접지 않는다(접기는 한 단계만)
     if (top && !(top.foldedUnder && firingTop.has(top.foldedUnder))) {
       const list = foldedBy.get(top.alertId) ?? [];
       list.push(a);

@@ -124,6 +124,7 @@ export function createIssue(draft: { kind: string; locale: string; version: stri
   return null;
 }
 
+/** 내부 검토 검사: 승인은 C1~C10을 모두 확인해야 하고, 반려는 사유를 1~1,000자로 적어야 한다 */
 export function reviewIssue({ decision, checks, note }: { decision: 'APPROVED' | 'REJECTED'; checks: readonly string[]; note: string }): string | null {
   if (decision === 'REJECTED' && note.trim() === '') return '반려 사유를 1~1,000자로 적어 주세요';
   if (decision === 'REJECTED' && note.trim().length > NOTE_MAX) return `반려 사유는 ${NOTE_MAX}자까지입니다`;
@@ -134,6 +135,7 @@ export function reviewIssue({ decision, checks, note }: { decision: 'APPROVED' |
   return null;
 }
 
+/** 폐기 검사: 사유를 1~200자로 적어야 한다 */
 export function retireIssue({ reason }: { reason: string }): string | null {
   if (reason.trim() === '') return '폐기 사유를 1~200자로 적어 주세요';
   if (reason.trim().length > REASON_MAX) return `폐기 사유는 ${REASON_MAX}자까지입니다`;
@@ -164,6 +166,7 @@ export function nextAction(status: NotificationStatus): string {
   }
 }
 
+/** 등록한 뒤 지난 날 수(검토 기간 표시). 값이 없거나 잘못되면 0일로 둔다 */
 export function daysSince(iso: string, nowMs = Date.now()): number {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return 0;
@@ -178,6 +181,7 @@ export function stampKst(iso: string | null | undefined): string {
   return `${new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms))} KST`;
 }
 
+/** 해시 앞 8글자만 보인다(전체 값은 title 속성·상세에서 확인). 12글자 이하면 그대로 둔다 */
 export function shortHash(hash: string): string {
   return hash.length > 12 ? `${hash.slice(0, 8)}…` : hash;
 }

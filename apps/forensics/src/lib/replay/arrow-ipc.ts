@@ -12,7 +12,9 @@ const COMPRESSED_BODY = '압축한 Arrow 파일은 받지 않습니다';
 // 파일 형식은 앞 매직 'ARROW1' + 채움 2바이트, 이어 스트림 메시지, 끝에 꼬리(footer)·꼬리 길이(int32)·매직 'ARROW1'이다.
 // apache-arrow처럼 앞 매직이 있으면 파일 형식으로, 없으면 스트림 형식으로 본다.
 const MAGIC = [0x41, 0x52, 0x52, 0x4f, 0x57, 0x31];
+// 앞 매직 6바이트 + 채움 2바이트
 const FILE_HEAD = 8;
+// 꼬리 길이 int32 4바이트 + 끝 매직 6바이트
 const FILE_TAIL = 10;
 
 function hasFileMagic(bytes: Uint8Array): boolean {
@@ -45,6 +47,10 @@ function hasCompressedBody(bytes: Uint8Array): boolean {
   return false;
 }
 
+/**
+ * Arrow IPC 바이트를 사건 표로 해독한다. 압축 몸통은 풀기 전에 거절하고, 라이브러리 오류도 같은 코드로 닫는다.
+ * 열 값의 규칙 검사(스키마·메타·원천)는 decodeReplayTable과 validateFile이 이어서 맡는다.
+ */
 export function decodeArrowIpc(bytes: Uint8Array, envelope: ReplayEnvelope): DecodedReplay {
   let table: ReturnType<typeof tableFromIPC>;
   try {

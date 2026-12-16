@@ -1,5 +1,7 @@
 // F-04-15 SCR-071 사건 작업대의 순수 모델(동결 로컬, LCH-310).
 // 정본: docs/features/forensic-replay.md §6.7.4~§6.7.8, docs/design/d3-screens.md SCR-071.
+// 서버 응답(모르는 모양일 수 있다)을 화면 값으로 바꾸고(map*), 요청 본문을 만들고(body*), 보내기 전 화면 검사를 한다(validate*·*Issue).
+// 화면은 여기서 돌려준 오류 글을 그대로 보이고, 실제 판정은 서버가 한다. 실행 때 가져오는 것이 없어 시험(investigation-case.test.mjs)이 그대로 읽는다.
 export type CaseStatus = 'INVESTIGATING' | 'APPEAL_PENDING' | 'DECISION_PENDING' | 'ACTIONED' | 'OBJECTED' | 'CLEARED' | 'REVERSED';
 
 export interface CaseMember {
@@ -74,6 +76,10 @@ const obj = (v: unknown): Record<string, any> | null => (typeof v === 'object' &
 const iso = (ms: number) => new Date(ms).toISOString();
 const len = (s: string) => Array.from(s).length;
 
+/**
+ * 상세 응답을 화면 값으로. 계정 이름은 응답에 없어 목록 순서로 '계정 1'처럼 붙인다.
+ * 계정 수가 없으면 제외되지 않은 구성원에서, 표 수가 없으면 구성원 전체 합에서 센다.
+ */
 export function mapCaseDetail(raw: Record<string, unknown>): CaseDetail {
   const members = Array.isArray(raw.members) ? raw.members.map((m, i) => {
     const o = m as Record<string, any>;
@@ -118,6 +124,7 @@ export function mapCaseDetail(raw: Record<string, unknown>): CaseDetail {
   };
 }
 
+/** 그래프 응답을 화면 값으로. 모르는 점 종류는 계정으로 본다(그림에 종류 없는 점을 남기지 않으려는 것) */
 export function mapGraph(raw: Record<string, unknown>): GraphView {
   return {
     nodes: Array.isArray(raw.nodes) ? raw.nodes.map((n) => {
@@ -137,10 +144,12 @@ export function nodeText(n: GraphNode): string {
   return n.label;
 }
 
+/** IP 원문을 열 수 있는 점만 고른다. 기기·결제 수단 같은 다른 점은 원문을 주지 않는다(authz-matrix §4.3 5) */
 export function revealableNodeIds(g: GraphView): readonly string[] {
   return g.nodes.filter((n) => n.kind === 'IP').map((n) => n.nodeId);
 }
 
+/** IP 원문 열기 전 화면 검사: 한 번에 1~50개, 사유 5~500자 */
 export function validateIpReveal(i: { nodeIds: readonly string[]; reason: string }): string | undefined {
   if (i.nodeIds.length === 0) return 'IP 점을 하나 이상 골라 주세요';
   if (i.nodeIds.length > 50) return '한 번에 50개까지 열 수 있습니다';
@@ -158,6 +167,10 @@ export function appealResultText(result: string): string {
   return { NOT_REQUESTED: '요청 전', PENDING: '기다림', SUBMITTED: '제출됨', ACCEPTED: '인정', REJECTED: '불인정', EXPIRED: '기한 경과' }[result] ?? '요청 전';
 }
 
+/**
+ * 양도 잠금 안내. 꺼졌으면 '잠금 풀림', 끝 시각이 없으면 '잠금'만 적는다.
+ * 글의 '14일'은 rules.ts의 LOCK_MAX_DAYS와 같은 값이라 둘을 함께 바꾼다(문자열이라 셈으로 맞추지 못한다).
+ */
 export function lockText(lockExpiresAt: string | null, lockActive: boolean): string {
   if (!lockActive) return '잠금 풀림';
   if (!lockExpiresAt) return '잠금';
@@ -165,6 +178,11 @@ export function lockText(lockExpiresAt: string | null, lockActive: boolean): str
   return `늦어도 ${d.getMonth() + 1}월 ${d.getDate()}일까지(14일) 풀립니다`;
 }
 
+/**
+ * 소명 요청의 처음 값. 기한은 '지금+1일 이상'·'지금+3일 이하'·'표 취소 마감 6시간 전 이하'를 함께 만족하는 가장 늦은 때다.
+ * 취소 마감 6시간 전이 이미 지났으면 24시간 하한을 지키고, cancelUnavailable로 표 취소를 고를 수 없다고 알린다.
+ * 양도 잠금은 요청한 때부터 14일이다(같은 계정에 다시 요청해도 늘지 않는다).
+ */
 export function appealDefaults(c: CaseDetail, o: { nowMs: number; entryOpensAtMs: number | null; cancelDeadlineAtMs?: number }): { accountIds: string[]; reasonCategories: string[]; dueAt: string; lockExpiresAt: string; cancelUnavailable: boolean } {
   const cancel = o.cancelDeadlineAtMs ?? Date.parse(c.cancelDeadlineAt);
   const three = o.nowMs + 3 * DAY;
@@ -180,6 +198,11 @@ export function appealDefaults(c: CaseDetail, o: { nowMs: number; entryOpensAtMs
   };
 }
 
+/**
+ * 소명 요청 전 화면 검사. 상태·계정·사유 범주·기한 차례로 본다.
+ * 기한은 24시간 이상이면서 입장 시작 전, 표 취소 마감 6시간 전을 넘지 않아야 한다.
+ * 서버는 24시간 하한과 입장 시작 전만 다시 보고, 표 취소 마감 6시간 전은 화면만 막는다.
+ */
 export function validateAppealRequest(c: CaseDetail, i: AppealRequestInput, o: { nowMs: number; entryOpensAtMs: number | null; cancelDeadlineMs: number }): string | undefined {
   if (c.status !== 'INVESTIGATING' && c.status !== 'APPEAL_PENDING') return '지금 상태에서는 소명을 요청할 수 없습니다';
   const active = new Set(c.members.filter((m) => !m.removed).map((m) => m.accountId));
@@ -194,10 +217,15 @@ export function validateAppealRequest(c: CaseDetail, i: AppealRequestInput, o: {
   return undefined;
 }
 
+/** 조치 요청의 처음 값: 표 취소, 남은 계정 전부, 이용 제한 끝은 1년 뒤 */
 export function actionDefaults(c: CaseDetail, o: { nowMs: number }): ActionRequestInput {
   return { fraudAction: 'CANCEL_TICKETS', accountIds: c.members.filter((m) => !m.removed).map((m) => m.accountId), reason: '', restrictionEndsAt: iso(o.nowMs + 365 * DAY) };
 }
 
+/**
+ * 조치 요청 전 화면 검사. 열린 승인 업무가 있으면 새 요청을 막는다.
+ * 이용 제한 해제는 이의 접수 상태에서만, 표 취소는 소명 불인정·기한 경과 계정만, 이용 제한은 1년을 넘지 않게 본다.
+ */
 export function validateActionRequest(c: CaseDetail, i: ActionRequestInput, o: { nowMs: number; cancelDeadlineMs: number; openApproval?: boolean }): string | undefined {
   if (i.reason.trim() === '') return '사유를 적어 주세요';
   if (len(i.reason) > 2_000) return '사유는 2,000자까지 쓸 수 있습니다';
@@ -221,20 +249,27 @@ export function validateActionRequest(c: CaseDetail, i: ActionRequestInput, o: {
   return undefined;
 }
 
+/** 서버 요청 본문. 표 ID와 이용 제한 끝은 있을 때만 싣는다(계약이 선택 칸이다) */
 export function actionRequestBody(i: ActionRequestInput): Record<string, unknown> {
   return { fraudAction: i.fraudAction, accountIds: [...i.accountIds], ...(i.ticketIds ? { ticketIds: [...i.ticketIds] } : {}), ...(i.restrictionEndsAt !== undefined && i.restrictionEndsAt !== null ? { restrictionEndsAt: i.restrictionEndsAt } : {}), reason: i.reason };
 }
 
+/** 정상 종료 전 화면 검사: 사유 1~2,000자 */
 export function validateClearance(i: { reason: string; outcomeLabel: 'HUMAN' | 'NONE' }): string | undefined {
   if (i.reason.trim() === '') return '사유를 적어 주세요';
   if (len(i.reason) > 2_000) return '사유는 2,000자까지 쓸 수 있습니다';
   return undefined;
 }
 
+/** 정상 종료 본문. 사유 앞뒤 빈칸은 지우고 보낸다 */
 export function clearanceBody(i: { reason: string; outcomeLabel: 'HUMAN' | 'NONE' }): Record<string, unknown> {
   return { reason: i.reason.trim(), outcomeLabel: i.outcomeLabel };
 }
 
+/**
+ * 증거 묶음의 보존 이유 변경 검사. 파기된 묶음은 안 되고, 이의(OBJECTION) 보존을 분쟁·수사로 한 번만 바꾼다.
+ * 근거는 5~500자다.
+ */
 export function holdChangeIssue(bundle: { holdReason: string; status: string }, holdReason: string, basis: string): string | undefined {
   if (bundle.status === 'DISPOSED') return '파기된 묶음은 보존 이유를 바꿀 수 없습니다';
   if (bundle.holdReason !== 'OBJECTION') return '보존 이유는 이의 기간에서 한 번만 바꿀 수 있습니다';
@@ -249,6 +284,7 @@ export function holdChangeBody(holdReason: 'DISPUTE' | 'INVESTIGATION', basis: s
   return { holdReason, basis: basis.trim() };
 }
 
+/** 보존 끝 요청 검사: 분쟁·수사 보존만, 확인을 기다리는 요청이 없을 때만, 근거 5~500자 */
 export function holdEndIssue(bundle: { holdReason: string; status: string; holdEndRequest: unknown | null }, basis: string): string | undefined {
   if (bundle.status === 'DISPOSED') return '파기된 묶음은 보존 끝을 요청할 수 없습니다';
   if (bundle.holdReason !== 'DISPUTE' && bundle.holdReason !== 'INVESTIGATION') return '분쟁·수사 보존만 끝을 요청할 수 있습니다';
@@ -263,6 +299,7 @@ export function holdEndRequestBody(basis: string): Record<string, unknown> {
   return { basis: basis.trim() };
 }
 
+/** 내보내기 전 화면 검사. 기관 제출(AUTHORITY)은 자료 요청 번호가 있어야 하고, 사유는 1~1,000자다 */
 export function exportIssue(kind: 'AUTHORITY' | 'PROMOTER' | 'COMPLAINT', reason: string, dataRequestId?: string): string | undefined {
   if (kind === 'AUTHORITY' && !dataRequestId) return '자료 요청 번호가 필요합니다';
   if (reason.trim() === '') return '사유를 적어 주세요';
@@ -282,6 +319,10 @@ const filenameOf = (headers?: Record<string, string | string[] | undefined>): st
   return m?.[1];
 };
 
+/**
+ * 내려받을 파일 이름. 서버가 Content-Disposition으로 준 이름을 먼저 쓰고(퍼센트 인코딩을 푼다),
+ * 없으면 종류별 이름을 만든다. 이 값은 내려받기 이름일 뿐 경로로 쓰지 않는다.
+ */
 export function exportFilename(kind: string, headers?: Record<string, string | string[] | undefined>, caseId?: string, documentId?: string): string {
   const fromHeader = filenameOf(headers);
   if (fromHeader) return decodeURIComponent(fromHeader);
@@ -290,11 +331,13 @@ export function exportFilename(kind: string, headers?: Record<string, string | s
   return `authority-${documentId ?? 'unknown'}.json`;
 }
 
+/** 내려받기 내용 종류: 기획사 보고는 CSV, 나머지는 JSON */
 export function exportContentType(kind: string): string {
   if (kind === 'PROMOTER') return 'text/csv; charset=utf-8';
   return 'application/json';
 }
 
+/** 사건 작업대의 문제 응답을 우리 글로. 내보내기 한도(429)·파기(410)·봉인 전·자료 요청(409·422)을 구분한다 */
 export function investigationsProblem(e: unknown): { kind: 'forbidden' | 'expired' | 'conflict' | 'rate' | 'error'; message: string; reload: boolean; code?: string } {
   const o = obj(e) ?? {};
   const status = typeof o.status === 'number' ? o.status : 0;

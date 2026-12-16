@@ -291,6 +291,7 @@ export function gateViewOf(raw: unknown, round: OpsRound | null, nowMs: number):
     const packageSeq = numOf(item.packageSeq);
     const loggedIn = typeof item.staffLoggedIn === 'boolean' ? item.staffLoggedIn : null;
     const ageMs = lastSyncAt === null ? null : Math.max(0, nowMs - Date.parse(lastSyncAt));
+    // 마지막 동기화가 2분을 넘으면 지연으로 본다(경보 문장도 같은 기준을 쓴다)
     const syncLate = ageMs !== null && ageMs > 2 * 60_000;
     const badge =
       syncLate
@@ -412,6 +413,7 @@ export function gateViewOf(raw: unknown, round: OpsRound | null, nowMs: number):
     readiness: {
       readyCount,
       deviceCount,
+      // 입장 시작 전이면 참(현장 점검 단계). 마감 뒤에는 거짓이다
       pre: !closed && round?.entryOpensAt != null && Number.isFinite(Date.parse(round.entryOpensAt)) && nowMs < Date.parse(round.entryOpensAt),
       doneAt: null,
       interactive: false,
@@ -432,6 +434,7 @@ export function gateViewOf(raw: unknown, round: OpsRound | null, nowMs: number):
       };
     }),
     rejects,
+    // 이상 표시 목록은 별도 API(flagPageOf)가 채운다. 현황 응답에는 미처리 수(openFlags)만 있다
     flags: [],
     flagsSub: '',
     close: {
@@ -454,6 +457,7 @@ export function gateViewOf(raw: unknown, round: OpsRound | null, nowMs: number):
       zones: '구역별 티켓 장수와 입장 비율은 gate-status 응답에 없습니다. 배치 구역에 입장 기록이 없으면 원천 없음으로 둡니다.',
       rejects: '0건인 사유는 서버가 싣지 않아 원천 없음으로 둡니다. 퇴장·입장 기록 없음(확인 필요) 건수는 이 응답에 없습니다.',
     },
+    // 실제 경로는 아직 배치 바꾸기를 연결하지 않아 읽기만 한다. 구역 요약은 미리보기 전용 값이고, 오래된 값 표시(stale)는 LiveOpsPanel이 덮어쓴다
     editPlacements: false,
     reentryAllowed: round?.reentryAllowed ?? null,
     zoneSummary: null,

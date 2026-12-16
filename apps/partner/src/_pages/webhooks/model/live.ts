@@ -28,6 +28,7 @@ const PRIVATE_HOST = /^(localhost|.*\.localhost|.*\.local|.*\.internal|metadata\
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 const IPV6 = /^\[[0-9a-f:]+\]$/i;
 
+/** IPv4 사설·특수 주소인가: 10/8 · 127/8 · 169.254/16 · 172.16/12 · 192.168/16 · 100.64/10(CGNAT) · 0/8 */
 function privateIpv4(host: string): boolean {
   const p = host.split('.').map(Number);
   if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;

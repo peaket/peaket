@@ -49,10 +49,12 @@ export interface ReplayOperation {
 
 const ascii = (bytes: Uint8Array) => String.fromCharCode(...bytes);
 
+/** 받은 바이트의 크기와 앞뒤 6바이트(매직 자리)만 봉투로 뽑는다. 파일 전체를 들고 다니지 않는다 */
 export function replayEnvelopeOf(bytes: Uint8Array): ReplayEnvelope {
   return { byteLength: bytes.byteLength, head: ascii(bytes.slice(0, 6)), tail: ascii(bytes.slice(-6)) };
 }
 
+/** 봉투만으로 알 수 있는 거절 이유. 12바이트보다 짧으면 앞뒤 매직이 겹쳐 보여도 파일로 보지 않는다 */
 export function replayFileIssue(e: ReplayEnvelope): string | undefined {
   if (!Number.isInteger(e.byteLength) || e.byteLength < 12) return '앞뒤 매직 ARROW1이 없습니다(파일이 너무 짧습니다)';
   if (e.byteLength > MAX_FILE_BYTES) return '파일 크기가 200MB를 넘습니다';
@@ -67,6 +69,10 @@ function header(headers: Headers | Record<string, string>, name: string): string
   return null;
 }
 
+/**
+ * 200 응답의 헤더 계약을 본다: Arrow 파일 형식, Cache-Control: no-store, Content-Disposition 없음, 크기 상한.
+ * 그 밖의 상태 코드는 화면이 오류로 다루므로 여기서는 보지 않는다.
+ */
 export function replayHeadersIssue(status: number, headers: Headers | Record<string, string>): string | undefined {
   if (status !== 200) return undefined;
   const type = header(headers, 'content-type');
@@ -83,6 +89,7 @@ export function replayHeadersIssue(status: number, headers: Headers | Record<str
   return undefined;
 }
 
+/** 해독한 파일을 연 길의 원천과 대조하고, 사건 형식 v2의 파일 검증(validateFile)에 넘긴다 */
 export function replayFileValidation(file: ReplayFileInput, t: OpenTarget): Validation {
   // 6바이트 `ARROW1` 봉투는 앞뒤 슬라이스가 모두 `ARROW1`이라 validateFile의 매직 검사만으로는 통과한다.
   // 파일 검증 경계에서도 최소 길이를 먼저 본다(계획 §4.2·§8.13, FX-T21 ②).
@@ -103,6 +110,10 @@ export function replayFileValidation(file: ReplayFileInput, t: OpenTarget): Vali
   });
 }
 
+/**
+ * 오류 응답을 화면이 쓰는 문제 값으로 바꾼다. 403은 오류 종류(type)에 따라 권한 없음·재인증·검토 전으로 가른다.
+ * 원천에 따라 만료 문구가 다르다(조사 기록과 연구 가명 기록의 보존 기간이 다르다).
+ */
 export function replayProblem(status: number, type: string | null | undefined, source: OpenedSource): ReplayProblem {
   if (status === 401) return { kind: 'auth', message: '로그인이 필요합니다', retry: false };
   if (status === 403) {
@@ -129,6 +140,7 @@ export function replayProblem(status: number, type: string | null | undefined, s
   return { kind: 'error', message: '기록을 받지 못했습니다', retry: false };
 }
 
+/** 원천에 맞는 API 작업과 경로·쿼리 값. 연구 내보내기는 만들 때 시간창이 정해져 있어 쿼리를 받지 않는다 */
 export function replayOperation(t: OpenTarget, w?: ReplayWindow): ReplayOperation {
   if (t.source === 'RESEARCH') {
     if (w !== undefined) throw new TypeError('연구 내보내기는 만들 때 시간창을 정한다');
@@ -140,6 +152,7 @@ export function replayOperation(t: OpenTarget, w?: ReplayWindow): ReplayOperatio
   return { operationId: 'getOpsFraudCaseReplayExport', params: { caseId: t.caseId! }, query };
 }
 
+/** 조사 원천의 시간창 조건: 시작·끝을 함께 적고, 끝이 뒤이며, 길이가 30분 이하여야 한다 */
 export function replayWindowIssue(w: ReplayWindow): string | undefined {
   const hasFrom = w.fromMs !== undefined;
   const hasTo = w.toMs !== undefined;

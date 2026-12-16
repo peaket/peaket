@@ -43,6 +43,10 @@ export function replayBounds(meta: ForensicMeta): ReplayBounds {
   };
 }
 
+/**
+ * 검증을 통과한 파일로 화면이 바로 쓰는 세션을 만든다. 버린 행을 뺀 열의 복사본·체크포인트·메타를 담고,
+ * 원본 파일의 열은 세션에 넣지 않는다(화면 메모리에 원본과 복사본이 함께 남지 않게).
+ */
 export function prepareReplay(file: ReplayFileInput, accepted: Accepted, target: OpenTarget | null): ReplaySession {
   const columns = compactColumns(file.columns, accepted.keep);
   const bounds = replayBounds(file.meta);

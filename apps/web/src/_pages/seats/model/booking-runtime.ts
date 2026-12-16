@@ -91,6 +91,11 @@ export function remainingMs(expiresAt: string, serverDate: string | null, nowMs:
   return Date.parse(expiresAt) - (Number.isFinite(server) ? server : nowMs);
 }
 
+/**
+ * 좌석 고르기·홀드 실행부. XState 기계(bookingMachine)에 사건을 넣고, 서명한 API 요청·좌석 지도 표시·저장소를 잇는다.
+ * 화면은 actor의 상태를 구독하고 pick·hold·extend·release·restore 같은 메서드를 부른다. 응답을 잃은 홀드는 같은 멱등 키로
+ * 먼저 확인해 중복 홀드를 만들지 않는다.
+ */
 export function createBooking(d: BookingDeps) {
   const actor = createActor(bookingMachine, { input: { limit: d.limit } }).start();
   const indexes = new Map<string, number>();

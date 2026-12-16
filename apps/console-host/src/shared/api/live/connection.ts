@@ -199,6 +199,10 @@ function liveUrl(): string {
   return `${origin}/v1/ops/live?${q.toString()}`;
 }
 
+/**
+ * ManagedStream 하나를 만든다. resume이면 끊긴 자리(Last-Event-ID)에서 이어 받고(늘 여는 흐름),
+ * 아니면 열 때의 값부터 받는다(위젯 흐름). 끊김·재시도·토큰 갱신은 ManagedStream이 맡는다.
+ */
 function newStream(url: () => string, onFrame: (f: SseFrame) => void, resume: boolean, onOpen?: () => void): ManagedStream {
   return new ManagedStream({
     url,

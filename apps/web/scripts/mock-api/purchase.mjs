@@ -23,6 +23,11 @@ function jtiOf(token) {
   }
 }
 
+/**
+ * 화면의 서명기와 같은 식으로 요청 인증 키를 만든다: 서버 개인키와 브라우저 임시 공개키로 ECDH를 하고,
+ * 입장 토큰의 jti를 salt, 'PEAKET-purchase-v1'을 info로 HKDF-SHA256을 돌린 32바이트다.
+ * 공개키가 P-256 비압축 점(65바이트)이 아니면 undefined(서명 확인 실패로 답한다).
+ */
 function requestKey(clientKeyB64, jti) {
   const point = Buffer.from(clientKeyB64, 'base64url');
   if (point.length !== 65) return undefined;

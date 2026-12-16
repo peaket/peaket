@@ -188,6 +188,7 @@ export function homeQueryOf(input: HomeFilterInput, now: Date): {
       break;
   }
   if (input.period === '다가오는·진행 중 공연') out.from = kstDate(now);
+  // '지난 공연'은 오늘(KST) 전날까지다. 하루를 빼면 KST에도 서머타임이 없어 날짜만 하루 앞선다
   if (input.period === '지난 공연') out.to = kstDate(new Date(now.getTime() - 86_400_000));
   const q = input.q?.trim();
   if (q) out.q = q;

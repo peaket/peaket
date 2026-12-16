@@ -10,6 +10,7 @@ import {
   type EventColumns,
 } from './events.ts';
 
+// 정본 §3.4의 체크포인트 전체 상한 32MB [가정]다. 이 한도를 넘지 않게 간격을 벌린다.
 export const CHECKPOINT_BUDGET_BYTES = 32 * 1024 * 1024;
 
 export interface CheckpointTarget {
@@ -26,7 +27,10 @@ export interface Checkpoints {
   intervalMs: number;
 }
 
-/** 정본 §3.4: 간격(초) = max(1, 올림(회차 길이(초) × 좌석 수 ÷ 32MB)). */
+/**
+ * 정본 §3.4: 간격(초) = max(1, 올림(회차 길이(초) × 좌석 수 ÷ 32MB)).
+ * 올림한 초에 1000을 곱하므로 체크포인트 시각은 정수 초가 된다.
+ */
 export function checkpointIntervalMs(windowMs: number, seatCount: number, budgetBytes: number = CHECKPOINT_BUDGET_BYTES): number {
   if (!Number.isFinite(windowMs) || windowMs <= 0) return 1_000;
   if (!Number.isFinite(seatCount) || seatCount <= 0) return 1_000;
@@ -65,6 +69,10 @@ function firstAfter(times: Int32Array, target: number): number {
   return low;
 }
 
+/**
+ * 간격마다 좌석 상태를 복사해 둔다. 체크포인트 시각과 같은 시각의 사건까지 반영하므로,
+ * 재구성은 그 체크포인트에서 시작해 그 뒤 사건만 더하면 된다. 칸 수는 최소 하나다.
+ */
 export function buildCheckpoints(columns: EventColumns, target: CheckpointTarget): Checkpoints {
   const intervalMs = checkpointIntervalMs(target.windowMs, target.seatCount);
   const count = Math.max(1, Math.floor(target.windowMs / intervalMs));

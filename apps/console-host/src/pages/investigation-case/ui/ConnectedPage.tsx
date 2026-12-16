@@ -56,6 +56,10 @@ export function ConnectedPage() {
   const [appealDecision, setAppealDecision] = useState<Record<string, Decision>>({});
   const [objectionDecision, setObjectionDecision] = useState<Record<string, Decision>>({});
 
+  /**
+   * 사건·그래프·증거 묶음을 읽는다. 사건 본문이 없으면 화면을 그리지 않고,
+   * 그래프는 실패해도 그 자리에 안내만 남기고 나머지를 그린다.
+   */
   const load = useCallback(async () => {
     if (!ensureConsoleApi()) {
       setScreen('config');
@@ -112,6 +116,10 @@ export function ConnectedPage() {
     }
   };
 
+  /**
+   * 사건 고치기(메모·조사관 의견·구성원 제외·소명/이의 판단). 바꾼 칸만 본문에 싣고,
+   * If-Match에 읽은 판(version)을 붙여 다른 사람이 먼저 고친 경우를 서버가 거절하게 한다.
+   */
   const savePatch = async () => {
     if (!detail) return;
     const body: Record<string, unknown> = {};
@@ -139,6 +147,8 @@ export function ConnectedPage() {
     }
   };
 
+  // 화면은 소명 기한의 처음 값과 검사만 하고, 실제 판정은 서버가 다시 본다.
+  // 사건 상세에는 입장 시작 시각이 없어 entryOpensAtMs는 null로 두고 그 조건은 서버 판정에 맡긴다
   const requestAppeal = async () => {
     if (!detail) return;
     const defaults = appealDefaults(detail, { nowMs: Date.now(), entryOpensAtMs: null });
@@ -156,6 +166,7 @@ export function ConnectedPage() {
     }
   };
 
+  /** 지금 화면은 표 취소 요청만 보낸다(이용 제한·해제는 모델에 있지만 화면 단추는 아직 없다) */
   const requestAction = async () => {
     if (!detail) return;
     const input: ActionRequestInput = { fraudAction: 'CANCEL_TICKETS', accountIds: detail.members.filter((m) => !m.removed).map((m) => m.accountId), reason };
@@ -208,6 +219,10 @@ export function ConnectedPage() {
     }
   };
 
+  /**
+   * 증거 묶음 내보내기. 기관 제출(AUTHORITY)은 memo에 든 자료 요청 번호가 있어야 하고, 서버가 준
+   * Content-Disposition의 파일 이름을 먼저 쓴다(없으면 종류별 이름). blob을 만들어 브라우저 내려받기로 넘긴다.
+   */
   const exportBundle = async (bundleId: string, kind: 'AUTHORITY' | 'PROMOTER' | 'COMPLAINT') => {
     const issue = exportIssue(kind, reason, kind === 'AUTHORITY' ? memo : undefined);
     if (issue) {
@@ -235,6 +250,10 @@ export function ConnectedPage() {
     }
   };
 
+  /**
+   * 보존 이유를 분쟁(DISPUTE)으로 바꾼다. 보내기 전 검사에는 묶음의 실제 값 대신 '봉인·이의 보존'을
+   * 가정한 값을 넣어 근거 길이만 걸러진다. 실제 상태 판정은 서버가 한다.
+   */
   const changeHold = async (bundleId: string) => {
     const issue = holdChangeIssue({ holdReason: 'OBJECTION', status: 'SEALED' }, 'DISPUTE', memo);
     if (issue) {

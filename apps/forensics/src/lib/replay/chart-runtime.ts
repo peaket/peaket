@@ -8,9 +8,11 @@ import {
 } from '../forensics/events.ts';
 import type { DeviceGroupBurst } from './candidate.ts';
 
+// 2D 대체 그리기는 이만큼만 골라 그린다(정본 §2.1 '2D 대체'). 산점도 가로축은 10ms~10s 로그 눈금이다.
 export const SAMPLE_CAP = 20_000;
 export const SCATTER_X_MIN_MS = 10;
 export const SCATTER_X_MAX_MS = 10_000;
+// 공유 시계는 §3.3의 '더할 조건'을 아직 재지 않아 켜지 않는다. 켜면 Worker와 Atomics로 시각을 나눈다.
 export const SHARED_CLOCK_ENABLED = false;
 
 export interface RenderPlan {
@@ -19,6 +21,10 @@ export interface RenderPlan {
   stride: number;
 }
 
+/**
+ * 그릴 점 수를 정한다. WebGL2가 있으면 전부 그리고, 2D면 SAMPLE_CAP까지만 고른다.
+ * 2D에서 점이 상한을 넘으면 stride(몇 점마다 하나 고를지)를 함께 돌려준다.
+ */
 export function renderPlan(total: number, webgl2: boolean): RenderPlan {
   const safe = Number.isFinite(total) && total > 0 ? Math.floor(total) : 0;
   if (webgl2) return { mode: 'webgl2', count: safe, stride: 1 };
@@ -26,6 +32,7 @@ export function renderPlan(total: number, webgl2: boolean): RenderPlan {
   return { mode: '2d-sample', count: SAMPLE_CAP, stride: safe / SAMPLE_CAP };
 }
 
+/** 그리기 계획에 맞춰 점을 고르게 솎아 낸다. 원래 점 목록은 건드리지 않는다 */
 export function samplePoints<T>(points: readonly T[], plan: RenderPlan): readonly T[] {
   if (plan.mode === 'webgl2' || plan.stride === 1 || plan.count >= points.length) return points;
   if (plan.count <= 0) return [];
@@ -49,6 +56,7 @@ export function map2dLabel(): string {
   return '이 기기는 표본으로 그립니다';
 }
 
+/** 로그 눈금에서 값의 자리(0~1). 범위 밖은 가장자리로 자르고, 쓸 수 없는 값은 NaN이다 */
 export function logPosition(
   value: number,
   min: number = SCATTER_X_MIN_MS,
@@ -62,6 +70,7 @@ export function logPosition(
   return (Math.log10(value) - Math.log10(min)) / (Math.log10(max) - Math.log10(min));
 }
 
+/** 선형 눈금에서 값의 자리(0~1). 범위 밖은 가장자리로 자르고, 쓸 수 없는 값은 NaN이다 */
 export function linearPosition(value: number, min = 0, max = 1): number {
   if (!Number.isFinite(value) || !Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
     return Number.NaN;
@@ -197,6 +206,10 @@ function decodeDone(data: Record<string, unknown>): CandidateDone | null {
   };
 }
 
+/**
+ * Worker 경계에서 받은 값을 정해진 메시지로만 좁힌다. 종류·판 번호·형식 배열 길이가 다르면 null이다.
+ * 오류 문구는 200자까지만 받는다(밖에서 만든 긴 글이 화면으로 새지 않게).
+ */
 export function decodeWorkerMessage(data: unknown): WorkerMessage | null {
   if (!isRecord(data)) return null;
   if (data.kind === 'candidate') return decodeCandidate(data);
@@ -209,6 +222,10 @@ export function decodeWorkerMessage(data: unknown): WorkerMessage | null {
   return null;
 }
 
+/**
+ * Worker에 보낼 요청과 전송 목록을 만든다. 열과 keep을 복사해 넘기므로 메인의 좌석 재생용 원본은 그대로 남는다.
+ * 전송 목록에 든 버퍼는 보낸 뒤 이쪽에서 다시 읽지 않는다(소유권이 Worker로 넘어간다).
+ */
 export function candidateRequest(
   version: number,
   source: ForensicSource,
@@ -259,6 +276,7 @@ export function candidateRequest(
   };
 }
 
+/** Worker가 돌려줄 때 함께 넘길 버퍼 목록. 히스토그램이 없으면 점·세션·봇 배열만 넘긴다 */
 export function candidateDoneBuffers(message: CandidateDone): ArrayBuffer[] {
   const buffers: ArrayBuffer[] = [
     message.points.buffer as ArrayBuffer,

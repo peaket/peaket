@@ -38,6 +38,7 @@ export function DistributionPlot({
     ctx.stroke();
     ctx.fillStyle = 'rgba(224,228,236,0.75)';
     ctx.font = '10px sans-serif';
+    // 24칸을 10배마다 8칸으로 나눈 기본값이라 눈금은 10ms·100ms·1s·10s 자리인 0·8·16·24번 경계다.
     for (const index of [0, 8, 16, 24]) {
       const x = LEFT + (index / Math.max(1, histogram.bins.length)) * (WIDTH - LEFT - 10);
       const value = histogram.edges[index] ?? histogram.maxMs;
@@ -45,6 +46,7 @@ export function DistributionPlot({
     }
   }, [histogram]);
 
+  // 누른 x가 어느 칸인지 찾아 그 칸의 [시작, 끝) 시간 범위를 넘긴다. 가장자리 밖은 첫·마지막 칸으로 자른다.
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
     const rect = event.currentTarget.getBoundingClientRect();
     const x = ((event.clientX - rect.left) / rect.width) * WIDTH;

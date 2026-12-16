@@ -15,6 +15,7 @@ export type StageName =
   | 'holdToPay'
   | 'payToSale';
 
+// 표·그림의 열 차례. 여정의 시간 순서와 같아야 기준선 띠를 읽기 쉽다.
 const STAGE_ORDER: readonly StageName[] = ['saleToQueue', 'queueToAdmit', 'admitToHold', 'holdToPay', 'payToSale'];
 
 const STAGE_LABEL: Record<StageName, string> = {
@@ -71,6 +72,7 @@ export interface SeatLegendItem {
 
 const round4 = (value: number): number => Math.round(value * 10_000) / 10_000;
 
+/** 요약 표의 행. 조사는 후보 비율 대신 묶음 계정 수를 보이고, 나머지는 후보 비율을 보인다(정본 §2.1) */
 export function summaryRows(summary: ReplaySummary, source: 'INVESTIGATION' | 'RESEARCH' | 'SYNTHETIC'): TableRow[] {
   const rows: TableRow[] = [
     { label: '홀드 시도', value: summary.holdTries },

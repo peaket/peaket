@@ -8,6 +8,7 @@ import { failureText } from '../model/result-text';
 import { CopyButton, InstallGuideButton } from './ResultClient';
 
 const ICON56 = { width: 56, height: 56 } as const;
+/** 확인 중 카드의 위 여백(휴대폰 40 · 태블릿 48 · 데스크톱 64)과 나머지 결과 카드의 위 여백(24 · 32 · 40), d3 SCR-012 */
 const TOP_WAIT = 'mt-10 md:mt-12 lg:mt-16';
 const TOP = 'mt-6 md:mt-8 lg:mt-10';
 
@@ -333,8 +334,12 @@ function Body({ value, ctx, orderId, head, tickets, eventId }: { value: string; 
   }
 }
 
+/**
+ * 끝난 주문의 저장물을 지운다.
+ * all은 구매 세션 자체가 끝났는지다. 참이면 입장 값과 서명 키까지 지우고(확정·입금 대기), 거짓이면 구매 세션이 이어지므로 접수 기록과 홀드만 지운다(실패·주문 만료).
+ * 이 탭에서 접수한 주문일 때만 지운다(뒤로 가기로 옛 결과에 들어와 새 홀드를 지우지 않게).
+ */
 const clearPurchase = (eventId: string, orderId: string, all: boolean) => {
-  // 이 탭에서 접수한 주문일 때만 지운다(뒤로 가기로 옛 결과에 들어와 새 홀드를 지우지 않게)
   if (sessionStorage.getItem(`peaket.accept.${orderId}`) === null) return;
   sessionStorage.removeItem(`peaket.accept.${orderId}`);
   sessionStorage.removeItem(`peaket.hold.${eventId}`);
@@ -376,6 +381,7 @@ export function ResultLive({ eventId }: { eventId: string }) {
       if (!live) return;
       const client = api.browserApiClient();
       if (!client) return setSnap({ value: 'gone', ctx: { unknownLong: false } });
+      // 120초 '확인 중' 기한은 접수 시각부터 센다. 새로고침해도 기한이 늘어나지 않게 접수 시각을 저장값에서 되읽는다
       let acceptedAt = Date.now();
       try {
         acceptedAt = (JSON.parse(sessionStorage.getItem(`peaket.accept.${order}`) ?? 'null') as { at?: number } | null)?.at ?? acceptedAt;

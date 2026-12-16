@@ -23,6 +23,7 @@ function snapshot(): ConsoleLayout {
   return 'phone';
 }
 
+/** 지금 배치. 창 폭이 바뀌면 다시 그린다(화면 밖에서 그릴 때는 데스크톱으로 본다) */
 export function useLayout(): ConsoleLayout {
   return useSyncExternalStore(subscribe, snapshot, () => 'desktop');
 }
@@ -50,6 +51,7 @@ function subscribeGrid(cb: () => void) {
   };
 }
 
+/** 지금 열 수. 창 폭이 바뀌면 다시 그린다(화면 밖에서 그릴 때는 3으로 본다) */
 export function useGridColumns(): 1 | 2 | 3 {
   return useSyncExternalStore(subscribeGrid, () => columnsFor(window.innerWidth), () => 3);
 }

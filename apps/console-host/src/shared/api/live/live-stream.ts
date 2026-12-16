@@ -160,7 +160,9 @@ export class ManagedStream {
   #retryMs = LIVE_RETRY_MS;
   #parser = new SseParser();
   #stopped = true;
+  /** 지금까지 연 횟수(첫 연결과 다시 연결을 가른다) */
   #opened = 0;
+  /** 연결 세대. 늦게 온 응답·타이머가 새 연결을 건드리지 않게 다시 열 때마다 올린다 */
   #generation = 0;
 
   constructor(private readonly deps: ManagedStreamDeps) {}

@@ -33,6 +33,7 @@ export class LoadtestRecordError extends Error {
   }
 }
 
+// 기록 형식(docs/verification.md §2.5)의 칸 꼴: UUID, 오프셋이 있는 ISO 8601, 출력 가능 ASCII 1~200자, 실행 ID.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 const REF = /^[\x21-\x7e]{1,200}$/;
@@ -208,6 +209,7 @@ export function convertLoadtestRecords(lines, opts) {
     loaderRunId: options.runId,
     ...(eventId === undefined ? {} : { eventId }),
   };
+  // 알림 값: 옮긴 사건·세션 수, 결과가 ok가 아니어서 건너뛴 수, 다른 종류·회차라 무시한 수, 시간창 밖이라 버린 수.
   const report = { events: moved.length, sessions: sessionOf.size, skipped, ignored, outOfWindow };
   return { meta, columns, report };
 }

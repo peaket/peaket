@@ -29,6 +29,10 @@ const hhmm = (ms: number): string => {
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 };
 
+/**
+ * 대기열 화면의 DOM 묶음을 상태 값으로 만든다. 종료·이동 상태는 대기 본문 대신 그 상태의 안내 화면을 그리고,
+ * 기다리는 동안에는 앞 인원·진행 막대·예상 시간·대기 취소를 기본으로 두고 운영 공지·일시정지·희망 조건은 생길 때만 붙인다.
+ */
 export function queueScreen(c: LiveCtx): HTMLElement[] {
   const v = c.view;
   const ev = c.ev;

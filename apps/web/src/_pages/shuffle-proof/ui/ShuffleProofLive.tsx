@@ -25,6 +25,10 @@ async function storedHash(eventId: string, fifo: boolean): Promise<string | unde
 
 type Loaded = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; api: ProofDto; proof: ShuffleProof; flags: ProofFlags };
 
+/**
+ * 셔플 공시 기록을 읽어 상태별 본문을 그린다. 읽기에 실패하면 파일 없음 화면과 [다시 시도]를 보이고,
+ * '다시 계산'은 결과 파일을 브라우저에서 받아 Worker로 확인한다(토큰 원문은 서버로 보내지 않는다).
+ */
 export function ShuffleProofLive({ eventId, title, perfLabel, backHref }: { eventId: string; title?: string; perfLabel?: string; backHref: string }) {
   const [state, setState] = useState<Loaded>({ kind: 'loading' });
   const [autofill, setAutofill] = useState<string | undefined>();

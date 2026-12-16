@@ -93,6 +93,7 @@ export interface ApprovalRow {
   canApprove: boolean;
 }
 
+// 역할 판정 넷은 화면의 편의이고 서버가 요청마다 다시 막는다. 역할을 모르면(null) 읽기는 열고 쓰기는 닫는다.
 export function canRead(role: ConsoleRole | null | undefined): boolean {
   return role !== 'cs_agent' && role !== 'cs_lead';
 }
@@ -162,6 +163,7 @@ const trimmedStr = (v: unknown): string | null => {
   return trimmed === '' ? null : trimmed;
 };
 
+/** 묶음 한 줄. PG·보관 방식이 모르는 값이면 TOSS·STANDARD로 두고, 승인 기한이 없으면 지급일에서 규칙대로 채운다 */
 export function mapBatch(raw: Record<string, unknown>): BatchRow {
   const pg = raw.pg === 'PORTONE' ? 'PORTONE' : 'TOSS';
   return {

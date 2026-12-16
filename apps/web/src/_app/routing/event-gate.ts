@@ -52,6 +52,10 @@ export interface EventGate {
 const PASS: GateResult = { kind: 'pass' };
 const MISSING: GateResult = { kind: 'missing' };
 
+/**
+ * 공연 상세 앞 거르기. 회차 ID 모양을 먼저 보고, 서버에 묻는 답(200·404·410)을 TTL 동안 기억한다.
+ * 같은 회차를 동시에 물으면 진행 중인 요청 하나를 같이 기다리고, 시간 초과·연결 실패·5xx는 '통과'로 본다(원본 장애가 화면을 막지 않게).
+ */
 export function createEventGate({
   apiOrigin,
   fetch: fetchImpl = fetch,

@@ -40,6 +40,7 @@ export interface TimelineBucket {
   sale: number;
 }
 
+/** 행 하나에 비트 하나를 두는 데 필요한 Uint32Array 칸 수(32행마다 한 칸) */
 export function maskWords(rowCount: number): number {
   return Math.ceil(rowCount / 32);
 }
@@ -58,6 +59,10 @@ function passes(columns: EventColumns, i: number, filter: ReplayFilter): boolean
   return true;
 }
 
+/**
+ * 버리지 않은 행(keep=1) 가운데 조건을 지나는 행만 켠 비트마스크.
+ * 행 i는 mask[i >>> 5]의 (1 << (i & 31)) 비트다.
+ */
 export function selectionMask(columns: EventColumns, keep: Uint8Array, filter: ReplayFilter = {}): Uint32Array {
   const rowCount = columns.t_ms.length;
   const mask = new Uint32Array(maskWords(rowCount));
@@ -73,6 +78,10 @@ function has(mask: Uint32Array, i: number): boolean {
   return (mask[i >>> 5] & (1 << (i & 31))) !== 0;
 }
 
+/**
+ * 고른 범위의 요약 값. 세션은 행이 아니라 번호로 세고, 비율의 분모가 0이면 0이다.
+ * 후보 비율 = 봇 등급이 0이 아닌 세션 ÷ 전체 세션, 묶음 계정 수 = member=1 세션 수다(정본 §2.1 집계 정의).
+ */
 export function summarize(columns: EventColumns, keep: Uint8Array, filter: ReplayFilter = {}): ReplaySummary {
   const mask = selectionMask(columns, keep, filter);
   const sessions = new Set<number>();
@@ -112,6 +121,7 @@ export function summarize(columns: EventColumns, keep: Uint8Array, filter: Repla
   };
 }
 
+/** 시간창을 1초 칸으로 나눈 막대 값. 값이 없는 초도 0으로 남겨 막대 자리와 시각이 어긋나지 않게 한다 */
 export function timelineSeries(
   columns: EventColumns,
   keep: Uint8Array,

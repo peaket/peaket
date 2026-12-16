@@ -14,6 +14,7 @@ const LOGIN_HREF = '/help/inquiries';
 
 type Phase = 'loading' | 'ready' | 'login' | 'error';
 
+/** 다음 페이지를 뒤에 붙인다. 페이지 경계에서 같은 문의가 겹쳐도 id로 걸러 한 번만 남긴다 */
 function mergeItems(prev: readonly Inquiry[], next: readonly Inquiry[]): readonly Inquiry[] {
   const seen = new Set(prev.map((q) => q.id));
   return [...prev, ...next.filter((q) => !seen.has(q.id))];
@@ -28,6 +29,7 @@ export function InquiryListLive() {
   const [failure, setFailure] = useState<{ text: string; retry: boolean }>({ text: '', retry: false });
   const [moreError, setMoreError] = useState<string | undefined>();
   const [appending, setAppending] = useState(false);
+  // 요청마다 번호를 매겨 마지막 요청의 답만 반영한다(칩을 빠르게 바꿔 앞 응답이 늦게 와도 덮지 않는다).
   const run = useRef(0);
 
   const load = useCallback(async (key: InquiryFilterKey, pageNumber: number, append: boolean) => {

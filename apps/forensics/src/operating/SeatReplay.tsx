@@ -80,6 +80,7 @@ const ARROW_PAN: Record<string, { dx: number; dy: number }> = {
 };
 const HELP_ID = 'fx-map-help';
 
+/** 좌석 상태를 색과 함께 무늬로도 구분한다(d2 CMP-021·CMP-023). 칸이 3px보다 작으면 무늬가 뭉개져 그리지 않는다 */
 function drawPattern(ctx: CanvasRenderingContext2D, pattern: string, x: number, y: number, cell: number): void {
   if (cell < 3) return;
   ctx.save();
@@ -295,6 +296,7 @@ export function SeatReplay({
     return () => element.removeEventListener('wheel', onWheel);
   }, [camera, grid, updateCamera]);
 
+  /** 몸짓 계산이 낸 명령을 화면 상태로 옮긴다. 상자를 놓을 때 구역이 없으면 조건을 바꾸지 않는다 */
   const run = (commands: readonly SeatGestureCommand[]): void => {
     for (const command of commands) {
       if (command.type === 'preview') setPreview(command.box);

@@ -36,8 +36,10 @@ type PolicyState = (typeof POLICY_STATES)[number];
 const TAB_LG = 'max-lg:min-h-[52px] max-lg:rounded-[var(--r-lg)] max-lg:px-5 max-lg:text-base';
 const TAB_MD = 'max-lg:min-h-10 max-lg:px-4 max-lg:text-sm';
 const JSON_DIALOG = 'policy-json';
+/** 실제 공연(소문자 UUID)인가. 목업 ID는 ?state= 퍼블리싱 화면으로 그린다 */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** 같은 화면에서 상태만 바꾸는 링크. theme·role 같은 keep 값은 잃지 않게 함께 붙인다 */
 function withState(path: string, keep: Record<string, string | undefined>, state?: PolicyState): string {
   const p = new URLSearchParams();
   if (state && state !== '기본') p.set('state', state);
@@ -144,6 +146,7 @@ function RuleName({ rule, selected, href }: { rule: PolicyRuleRow; selected: boo
   );
 }
 
+/** 데스크톱(lg) 등록 규칙 표. 일반 예매는 편집 폼이 없어 고르는 링크를 두지 않는다 */
 function RulesTable({ fee, path, keep }: { fee: boolean; path: string; keep: Record<string, string | undefined> }) {
   const rows = fee ? [PRESALE_RULE, GENERAL_RULE, REFUND_RULE] : [PRESALE_RULE, GENERAL_RULE];
   const selected = fee ? REFUND_RULE.id : PRESALE_RULE.id;
@@ -450,6 +453,7 @@ function RefundForm({ error }: { error: 'input' | 'cap' }) {
   );
 }
 
+/** 규칙 편집 카드. 입력 오류·상한 위반이면 취소 공제율(환불) 폼을 보인다 */
 function RuleEditor({ state }: { state: PolicyState }) {
   const input = state === '입력 오류';
   const cap = state === '상한 위반';

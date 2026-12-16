@@ -123,6 +123,10 @@ const BADGE: Partial<Record<NonNullable<ProductionCard['badges']>[number], { tex
   AUTO_SEAT: { text: '자동 배정', tone: 'plain' },
 };
 
+/**
+ * 공연 카드 하나를 화면 값으로. 대표 회차·공연명이 없으면 그릴 수 없어 undefined다.
+ * 판매 중인 카드에만 남은 기간('N일 남음')을 붙인다.
+ */
 export function toCard(c: ProductionCard, now: Date): HomeCard | undefined {
   if (!c.eventId || !c.title) return undefined;
   const badge = (c.badges ?? []).map((b) => BADGE[b]).find(Boolean);
@@ -150,6 +154,10 @@ const cards = (list: ProductionCard[] | undefined, now: Date): HomeCard[] => (li
 /** 공연장 원형 이니셜: 계약 값이 없으면 이름의 첫 글자 */
 const initialOf = (name: string, initial?: string) => initial || Array.from(name.trim())[0] || '?';
 
+/**
+ * 홈 피드 응답 → 화면 값. 계약 칸이 비었거나 카드에 꼭 필요한 값이 없는 항목은 조용히 빼고,
+ * 섹션이 비면 화면이 그 섹션을 숨긴다(오픈 예정만 빈 안내를 보인다). 랭킹 주소는 피드가 준 값이 아니라 같은 출처의 고정 경로를 쓴다.
+ */
 export function toHomeData(feed: HomeFeed, now: Date): HomeData {
   const banners = (feed.banners ?? []).flatMap((b): BannerSlide[] =>
     b.eventId && b.alt
@@ -197,6 +205,10 @@ const rankCards = (list: (ProductionCard & { rank?: number })[] | undefined, now
     .sort((a, b) => a.rank - b.rank)
     .slice(0, 10);
 
+/**
+ * 랭킹 파일 → 화면 값. 집계일이 없으면 그릴 수 없어 undefined이고, 장르별 목록은 있는 장르만 남긴다.
+ * 각 목록은 순위 숫자가 있는 카드만 순위대로 최대 10개 자른다.
+ */
 export function toRankings(f: RankingFile, now: Date): Rankings | undefined {
   if (!f.basisDate) return undefined;
   const byGenre: Rankings['byGenre'] = {};

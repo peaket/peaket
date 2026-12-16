@@ -14,10 +14,12 @@ interface WorkerScope {
 
 const scope = self as unknown as WorkerScope;
 
+// 받은 메시지는 정해진 종류·판 번호·형이 아니면 버린다(다른 창이나 오염된 값이 계산을 시작하지 못하게).
 scope.onmessage = (event: MessageEvent): void => {
   const message = decodeWorkerMessage(event.data);
   if (message === null || message.kind !== 'candidate') return;
 
+  // 점은 구조가 아니라 평행 배열(x·y 쌍, 세션, 봇 표시)로 담는다. 응답 때 버퍼째 넘겨 복사 비용을 줄인다.
   const model = candidateModel(message.columns, message.keep, message.source);
   const sessions = new Uint32Array(model.points.length);
   const points = new Float32Array(model.points.length * 2);

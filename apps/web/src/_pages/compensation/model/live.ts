@@ -3,6 +3,7 @@
 const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
 const intAtLeast0 = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
 
+/** 배상금 진행 상태: 계좌 입력 대기 → 송금 요청됨 → 지급 완료 또는 실패 */
 export type CompensationStatus = 'ACCOUNT_PENDING' | 'REQUESTED' | 'PAID' | 'FAILED';
 const STATUSES: readonly CompensationStatus[] = ['ACCOUNT_PENDING', 'REQUESTED', 'PAID', 'FAILED'];
 
@@ -22,6 +23,10 @@ export interface CompensationView {
   createdAt: string;
 }
 
+/**
+ * 배상 사유 코드 → 화면 문구. 계약이 정한 두 사유만 문구가 있고, 모르는 사유는 빈 글자다
+ * (빈 글자면 compensationViewOf가 응답 전체를 모양 틀림으로 버린다).
+ */
 export function compensationReasonText(reason: unknown): string {
   if (reason === 'ORGANIZER') return '주최 측 사정으로 공연이 취소되었습니다';
   if (reason === 'CONTENT_CHANGE') return '공연 내용이 변경되었습니다';

@@ -29,6 +29,7 @@ export interface TimelineAria {
   text: string;
 }
 
+// 화면과 T로 시작하는 입력이 쓰는 빼기 기호는 정본의 U+2212다. T가 없는 입력(-MM:SS·초)만 ASCII 하이픈(-)을 받는다.
 const MINUS = '\u2212';
 
 function clamp(value: number, min: number, max: number): number {
@@ -39,6 +40,10 @@ export function initialPlayback(bounds: ReplayBounds): PlaybackState {
   return { playing: true, speed: 1, playheadMs: bounds.fromMs, range: null, anchorMs: null };
 }
 
+/**
+ * 타임라인의 키 입력을 새 재생 상태로 바꾼다.
+ * 화살표는 1초(Shift를 누르면 10초)씩 옮기고, `[`는 두 번 눌러 구간의 시작·끝을 잡는다. Escape는 구간을 지운다.
+ */
 export function timelineKey(state: PlaybackState, key: TimelineKey, bounds: ReplayBounds): PlaybackState {
   const step = key.shiftKey ? 10_000 : 1_000;
   if (key.key === 'ArrowLeft') {
@@ -61,6 +66,7 @@ export function timelineKey(state: PlaybackState, key: TimelineKey, bounds: Repl
   return state;
 }
 
+/** 흐른 시간에 배속을 곱해 재생 위치를 옮긴다. 끝에 닿으면 그 자리에서 멈춘다 */
 export function advancePlayback(state: PlaybackState, elapsedMs: number, bounds: ReplayBounds): PlaybackState {
   if (!state.playing || elapsedMs <= 0) return state;
   const next = state.playheadMs + elapsedMs * state.speed;

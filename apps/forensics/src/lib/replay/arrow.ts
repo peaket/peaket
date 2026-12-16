@@ -60,6 +60,7 @@ function text(metadata: ReadonlyMap<string, string> | null, key: string): string
   return metadata === null ? undefined : metadata.get(key);
 }
 
+/** 필수 수 메타. 없거나 수가 아니면 NaN을 남겨 validateMeta가 거절하게 한다 */
 function numberOr(metadata: ReadonlyMap<string, string> | null, key: string): number {
   const value = text(metadata, key);
   if (value === undefined || value === '') return Number.NaN;
@@ -67,6 +68,7 @@ function numberOr(metadata: ReadonlyMap<string, string> | null, key: string): nu
   return Number.isFinite(n) ? n : Number.NaN;
 }
 
+/** 선택 수 메타. 없으면 undefined, 있는데 수가 아니면 NaN이다 */
 function optionalNumber(metadata: ReadonlyMap<string, string> | null, key: string): number | undefined {
   const value = text(metadata, key);
   if (value === undefined || value === '') return undefined;
@@ -97,6 +99,7 @@ function rejectSchema(reject: Reject): DecodedReplay {
   return { ok: false, reject };
 }
 
+/** null 셀을 채우는 값. 좌석은 '없음'(0xFFFFFFFF), 엔트로피는 NaN, 나머지는 0이다 */
 function defaultValue(name: ColumnName): number {
   if (name === 'seat') return 0xffffffff;
   if (name === 'entropy') return Number.NaN;

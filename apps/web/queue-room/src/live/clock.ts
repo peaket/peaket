@@ -15,6 +15,11 @@ export interface Clock {
   sampledAt(): number | null;
 }
 
+/**
+ * 서버 시각 보정기. 표본마다 offset(서버 시각 + 왕복/2 − 받은 시각)을 구해 두고,
+ * 최근 표본 가운데 왕복이 가장 짧은 것(오차가 작은 것)을 지금 시각 계산에 쓴다.
+ * 저장소가 있으면 마지막 보정값을 30분[가정] 동안 다시 쓴다.
+ */
 export function createClock(local: KV | null, deviceNow: () => number): Clock {
   const samples: { offset: number; rtt: number }[] = [];
   let offset = 0;

@@ -18,6 +18,8 @@ export interface QuantityStepperProps {
 }
 
 export function QuantityStepper({ value, onChange, min = 1, max, labelledBy, label, describedBy, onLimit }: QuantityStepperProps) {
+  // 상한을 넘기려 하면 값을 바꾸지 않고 onLimit만 알린다(화면이 한도 안내를 띄운다).
+  // 그 밖에는 min~max로 잘라 onChange에 넘긴다.
   const set = (next: number) => {
     if (next > max) {
       onLimit?.();

@@ -103,7 +103,11 @@ export function LikesEmpty() {
   );
 }
 
-/** 카드의 찜 해제(하트 아이콘 버튼). onToggle이 있으면 서버·대기열에 보내고 실패하면 되돌린다 */
+/**
+ * 카드의 찜 해제(하트 아이콘 버튼). 먼저 화면을 낙관적으로 바꾸고,
+ * onToggle이 있으면 서버·대기열에 보낸다. 실패하면 하트를 되돌리고 받은 문구(또는 기본 문구)를 토스트로 알린다.
+ * 보내는 동안(busy)에는 다시 누르지 않는다.
+ */
 export function UnlikeButton({ title, onToggle }: { title: string; onToggle?: (next: boolean) => Promise<true | string> }) {
   const [liked, setLiked] = useState(true);
   const [busy, setBusy] = useState(false);

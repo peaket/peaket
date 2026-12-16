@@ -3,6 +3,7 @@ import type { SEATMAP_STATES } from '@/shared/config/states/scr022';
 
 export type SeatmapState = (typeof SEATMAP_STATES)[number];
 
+/** 편집 단계(store.ts의 Step과 같다): 1 배치 그리기 · 2 좌석 채우기 · 3 좌석 다듬기 · 4 미리보기 */
 export type Step = 1 | 2 | 3 | 4;
 export type CanvasView = 'layout' | 'fill' | 'noShape' | 'refine' | 'over' | 'a1' | 'preview' | 'previewZoom' | 'out' | 'import' | 'fail';
 export type PropsView = 'shape' | 'fill' | 'noShape' | 'seats' | 'over' | 'a1' | 'out' | 'prices' | 'idle';
@@ -40,6 +41,10 @@ export interface EditorView {
   wcPerZone: number;
 }
 
+/**
+ * ?state= 이름 → 화면 조각. 상태가 속한 편집 단계에서 step을 정하고, 단계별 배율·요약 값도 함께 고른다.
+ * 퍼블리싱 미리보기 전용이고, 실제 에디터는 live/LiveSeatmapEditor가 맡는다.
+ */
 export function viewOf(st: SeatmapState): EditorView {
   const zoneSheet = st === '구역 속성 시트';
   const seatSheet = st === '좌석 속성 시트';

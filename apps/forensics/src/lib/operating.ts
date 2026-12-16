@@ -39,6 +39,10 @@ function param(search: string | URLSearchParams, key: string): string | null {
   return p.get(key);
 }
 
+/**
+ * 운영 주소의 ?case=·?export=로 연 길을 고른다. 둘 다 있으면 어느 원천인지 알 수 없어 거절하고,
+ * 둘 다 없으면 콘솔에서 연 주소가 아니므로 거절한다. event=는 늘 있어야 한다.
+ */
 export function resolveOpen(search: string | URLSearchParams): OpenResult {
   const eventId = param(search, 'event');
   const caseId = param(search, 'case');
@@ -60,24 +64,29 @@ export function resolveOpen(search: string | URLSearchParams): OpenResult {
   return { ok: true, target: { source: 'RESEARCH', sourceLabel: 'research', eventId, caseId: null, exportId } };
 }
 
+/** 원천 배지 글자. ds 부품(CMP-082)이 쓰는 값과 같다 */
 export function operatingBadge(t: OpenTarget): '조사' | '연구' {
   return t.source === 'INVESTIGATION' ? '조사' : '연구';
 }
 
+/** 연 길의 회차·사건을 넣은 원천 문구·자리. 시간창은 원천 spec의 목업 값을 그대로 쓴다 */
 export function operatingSpec(t: OpenTarget): SourceSpec {
   const event = `회차 ${t.eventId}`;
   if (t.source === 'RESEARCH') return { ...researchSpec, event };
   return { ...investigationSpec, event, caseLabel: `사건 ${t.caseId}`, consolePath: `/investigations/${t.caseId}` };
 }
 
+/** 돌아갈 관제 콘솔 경로. 조사는 그 사건 작업대, 연구는 대시보드다 */
 export function consolePathFor(t: OpenTarget): string {
   return t.source === 'INVESTIGATION' ? `/investigations/${t.caseId}` : '/dashboard';
 }
 
+/** 교차 출처 격리(COOP·COEP)가 켜져 SharedArrayBuffer를 쓸 수 있는지 화면 말로 알린다 */
 export function isolationLabel(crossOriginIsolated: boolean): '공유 메모리 켜짐' | '복사 방식' {
   return crossOriginIsolated ? '공유 메모리 켜짐' : '복사 방식';
 }
 
+/** 사건 한 행을 표 보기에 쓰는 값으로 바꾼다. 연 길(_t)은 지금 쓰지 않는다 */
 export function replayRowView(row: EventRow, _t: OpenTarget): ReplayRowView {
   return {
     sessionNo: row.session ?? 0,

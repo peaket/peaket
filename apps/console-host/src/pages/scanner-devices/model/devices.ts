@@ -31,6 +31,7 @@ export interface DeviceListPage {
   nextCursor: string | null;
 }
 
+/** 화면의 날짜·시각은 모두 이 시간대(KST)로 적는다. 값은 서버가 UTC ISO로 준다 */
 const KST = 'Asia/Seoul';
 
 /** 목록 응답을 화면 행으로. 없는 ID·이름은 빈 값이 아니라 '이름 없음'으로 둔다 */
@@ -112,7 +113,10 @@ export function enrollmentUrl(code: string, scannerOrigin: string): string {
   return `${scannerOrigin.replace(/\/+$/, '')}/enroll#code=${encodeURIComponent(code)}`;
 }
 
-/** '18:14 KST까지 10분 동안 한 번 쓸 수 있습니다' 또는 만료 안내 */
+/**
+ * '18:14 KST까지 10분 동안 한 번 쓸 수 있습니다' 또는 만료 안내.
+ * 글의 '10분'은 등록 코드 수명이고, 만료 시각(expiresAt)은 서버가 준다. 수명이 바뀌면 서버 계약과 이 글을 함께 고친다.
+ */
 export function enrollmentCodeNotice(expiresAt: string | undefined, nowMs: number): string {
   if (!expiresAt) return '등록 코드가 만료되었습니다. 새 코드를 만드세요';
   const t = Date.parse(expiresAt);
@@ -127,6 +131,7 @@ export function promoterLabel(promoterId: string): string {
   return `파트너 ${promoterId.slice(0, 8)}`;
 }
 
+/** 파트너·상태 거르기. 빈 파트너 값과 'ALL'은 거르지 않는다(화면의 '전체' 고르기) */
 export function filterDevices(rows: readonly DeviceRow[], f: { promoterId?: string; status?: DeviceStatus | 'ALL' }): DeviceRow[] {
   return rows.filter((d) => (f.promoterId ? d.promoterId === f.promoterId : true) && (f.status && f.status !== 'ALL' ? d.status === f.status : true));
 }

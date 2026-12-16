@@ -28,6 +28,10 @@ const kst = (iso: unknown): string | null => (typeof iso === 'string' && Number.
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/**
+ * StaffAssignment 목록 → 화면 줄. 이메일·계정 ID는 남기지 않고 닉네임·역할·상태·유효기간만 쓴다.
+ * 초대 중이면 다시 보내기·해제, 수락이면 해제할 수 있다.
+ */
 export function staffRowsOf(raw: unknown): StaffRow[] {
   if (!isRecord(raw) || !Array.isArray(raw.items)) return [];
   const rows: StaffRow[] = [];

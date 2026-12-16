@@ -15,7 +15,8 @@ export type AsyncResult<T> = AsyncState<T> & {
 
 /**
  * key가 바뀌면 다시 부른다. load는 매 렌더 새 함수여도 되고, 마지막 것만 쓴다.
- * reload는 같은 key로 한 번 더 부른다.
+ * 앞선 요청은 key가 바뀌거나 화면이 사라질 때 끊고(AbortController), 늦게 온 답은 버린다.
+ * 부르는 동안은 loading으로 돌아가고, reload는 같은 key로 한 번 더 부른다.
  */
 export function useAsync<T>(key: string, load: (signal: AbortSignal) => Promise<T>): AsyncResult<T> {
   const [state, setState] = useState<AsyncState<T>>({ status: 'loading', data: null, error: null });

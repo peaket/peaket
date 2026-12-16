@@ -31,6 +31,10 @@ export function isEventId(id: string): boolean {
   return typeof id === 'string' && ID_SHAPE.test(id);
 }
 
+/**
+ * 회차 상세를 300초 ISR 캐시로 읽는다. 없는 회차(404)와 판매 중지(410)는 캐시하지 않을 '없음·중지' 결과로 돌려주고,
+ * 그 밖의 실패는 던져 ISR이 마지막 정상 화면을 계속 내게 한다. 캐시 태그는 회차와 공연 두 가지다.
+ */
 export async function loadEvent(id: string): Promise<LoadedEvent> {
   'use cache';
   cacheLife({ revalidate: 300 });

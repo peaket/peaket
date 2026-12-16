@@ -1,3 +1,9 @@
+// 소비자 웹의 Next.js 빌드 설정(docs/frontend.md §2.3·§2.5·§5.18, BUILD_ORDER HOT-290).
+// 입력: PEAKET_NEXT_DIST(산출 폴더), PEAKET_POC(SEED CSS PoC 빌드), NEXT_PUBLIC_PEAKET_PG_SIMULATOR(데모 결제창),
+//       PEAKET_DEV_STATIC_ORIGIN·PEAKET_DEV_QUEUE_ROOM_ORIGIN(개발 서버의 가짜 API·대기실 주소) 같은 환경 값과
+//       server/cache-env.mjs·deployment-id.mjs.
+// 출력: 운영 standalone 산출물에 캐시 처리기·보안(SRI)·서비스 워커 설정을 걸어 둔 Next.js 설정.
+// 실행: apps/web에서 `next build`(또는 뿌리 `pnpm build`)가 이 파일을 읽는다. 시험은 server/*.test.mjs·test-int/*.build.test.mjs.
 import path from 'node:path';
 import type { NextConfig } from 'next';
 import { withSerwist } from '@serwist/turbopack';

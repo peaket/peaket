@@ -33,6 +33,7 @@ const base: Omit<WizardView, 'context' | 'body' | 'review'> = {
   wheelchairMissing: false,
 };
 
+/** ?state= 이름 → 머리·본문·판매 승인 상황. 보드에 없는 상태는 '판매 승인됨'(e4)으로 떨어진다 */
 export function resolveView(mode: WizardMode, state: WizardState): WizardView {
   const context = mode === 'new' ? 'new' : 'event';
   const step = (n: WizardStep) => ({ kind: 'step', step: n }) as const;

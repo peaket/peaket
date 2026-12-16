@@ -122,6 +122,10 @@ export interface WalletView {
   desktopGuide: boolean;
 }
 
+/**
+ * 미리보기 상태 이름 하나를 화면에 그릴 불리언 묶음으로 푼다. 상태마다 카드·QR·안내·버튼 가운데
+ * 무엇이 보이는지 보드(SCR-013-m)의 분기를 그대로 옮긴 것이라, 새 상태를 더하면 여기에도 분기를 더한다.
+ */
 export function walletView(st: WalletState): WalletView {
   const base = st === '기본(QR 펼침)';
   const nokey = st === '키 없음';

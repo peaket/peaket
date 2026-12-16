@@ -4,6 +4,10 @@ import { PaymentWindowError, type PaymentWindow } from './index';
 
 const ROUTE = '/demo/pg-simulator/authenticate';
 
+/**
+ * 시뮬레이터에는 결제사 SDK 스크립트가 없어 mount가 할 일이 없다. pay가 서버 경로로 시험 인증을 받고, 받은 paymentKey를 붙여 복귀 주소로 보낸다.
+ * nav·f를 받는 까닭은 시험이 페이지 이동과 네트워크를 가짜로 바꾸기 위해서다.
+ */
 export function simulatorWindow(a: WindowAttempt, nav: (url: string) => void = (u) => window.location.assign(u), f: typeof fetch = fetch): PaymentWindow {
   const c = a.checkout as WindowTossCheckout;
   return {

@@ -26,6 +26,7 @@ const CART = '/shop/cart';
 const CHECKOUT = '/shop/checkout';
 const LOGIN = `/login?next=${encodeURIComponent(CHECKOUT)}`;
 
+/** 결제를 접수한 주문의 줄을 장바구니에서 지운다. 주문은 주문 내역에서 이어 보고, 장바구니에 남겨 두면 같은 상품을 또 결제하게 된다 */
 function clearCartForOrder(orderId: string): void {
   const rec = readShopOrderRecord(sessionStorage, orderId);
   if (!rec) return;
@@ -249,6 +250,7 @@ export function ShopCheckoutReturnLive() {
 async function accept(orderId: string, body: ShopAcceptBody, setPhase: (p: Phase) => void, setNotice: (s: string | null) => void): Promise<void> {
   try {
     const api = await import('../api/orders');
+    // 접수 멱등 키는 그래서 한 번 만든 뒤 저장해 두고 다시 읽는다. 첫 요청이 응답 없이 끊겨 [다시 시도]를 눌러도 서버가 같은 접수로 본다
     const rec = readShopAcceptRecord(sessionStorage, orderId) ?? shopAcceptKey(() => crypto.randomUUID());
     writeShopAcceptRecord(sessionStorage, orderId, rec);
     const attemptId = sessionStorage.getItem(shopAttemptStorageKey(orderId)) ?? undefined;
