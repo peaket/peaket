@@ -4,7 +4,7 @@
 import * as client from 'openid-client';
 import type { ProviderSettings } from './config.ts';
 import { createProviderGuard, type ProviderGuard } from './provider-guard.ts';
-import type { Provider } from './providers.ts';
+import { PROVIDER_SCOPE, type Provider } from './providers.ts';
 
 export interface VerifiedLogin {
   claims: client.IDToken;
@@ -57,7 +57,7 @@ export class OidcProviders {
     const c = await this.config(p);
     const url = client.buildAuthorizationUrl(c, {
       redirect_uri: o.redirectUri,
-      scope: 'openid email',
+      scope: PROVIDER_SCOPE[p],
       state: o.state,
       nonce: o.nonce,
       code_challenge: await client.calculatePKCECodeChallenge(o.verifier),

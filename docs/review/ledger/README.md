@@ -109,6 +109,8 @@
 - I-T43 ⑨: services/ticket-svc/test-int/transfer-f0511.int.test.ts
 - I-T51 ①: tools/poc/login-compare/login-compare.test.mjs
 - I-T51 ⑥: tools/poc/login-compare/login-compare.test.mjs
+- I-T71 ⑩: apps/web/src/features/social-login/server/login-routes.test.mjs
+- I-T71 ⑪: apps/web/src/features/social-login/server/login-routes.test.mjs
 - N-T29 ⑩: apps/console-host/src/pages/cs-inbox/model/deliveries.test.mjs, services/ops-svc/test/notification-deliveries.http.test.ts
 - N-T29 ⑪: services/ops-svc/test-int/notification-deliveries-core.int.test.ts, services/ops-svc/test/http-core-notification-deliveries.test.ts
 - N-T29 ⑫: services/core-svc/test/notify-cs-case-queue.test.ts
@@ -187,8 +189,8 @@
 
 ## 표 읽기 경고
 
-- docs/features/identity.md:797: I-T51 시나리오 칸의 ①⑥이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/identity.md:819: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/identity.md:798: I-T51 시나리오 칸의 ①⑥이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/identity.md:820: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:958: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/payment.md:959: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/queue-admission.md:730: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다

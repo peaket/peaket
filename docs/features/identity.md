@@ -42,6 +42,7 @@ sequenceDiagram
 
 - **앱 서버의 얇은 OIDC 클라이언트(추천 적용 2026-10-28, ADR-0119)**: 소비자 웹 앱 서버는 소셜 로그인 프레임워크(Auth.js 등)를 쓰지 않고, OIDC 저수준 라이브러리 `openid-client` 6(같은 저자의 `oauth4webapi` 3 위에 만든 한 단계 높은 클라이언트. PoC I-T51에서 골랐다, 2026-11-03, §12.1)으로 인가 코드 흐름을 직접 한다. 라이브러리는 토큰 끝점에서 TLS로 받은 ID 토큰의 서명을 기본으로 보지 않으므로 `enableNonRepudiationChecks`를 켜 제공자 JWKS로 서명을 확인한다(ASVS v5.0.0-6.8.2). 자기 세션 쿠키를 두지 않으므로 세션은 identity 한 층이다.
   - 카카오·네이버·구글을 모두 제공자가 공개한 OIDC 발견 문서의 issuer로 설정한다(`https://kauth.kakao.com`, `https://nid.naver.com`, `https://accounts.google.com`, 2026-10-28 발견 문서 확인). PKCE(`S256`)·state·nonce를 모두 검사하고, ID 토큰의 서명(제공자 JWKS의 RS256)·`iss`·`aud`·`exp`·`nonce`를 확인한다.
+  - 요청하는 권한(scope, 제공자에게 "이 정보까지 주세요"라고 적어 내는 칸)은 제공자마다 다르다. 카카오는 `openid account_email`, 네이버는 `openid`, 구글은 `openid email`이다. 제공자가 받지 않는 값을 넣으면 로그인 전체가 거절된다(2026-12-17 실제 로그인으로 확인). 카카오는 앱을 비즈 앱(카카오의 확인 절차를 거쳐 더 많은 동의 항목을 쓸 수 있게 한 앱)으로 바꾸고 동의 항목 '카카오계정(이메일)'(`account_email`)을 켜야 로그인된다.
   - 네이버 ID 토큰에는 이메일이 없어 네이버 사용자 정보 API로 받는다. `provider_user_id`는 ID 토큰의 `sub`로 정하고 처음부터 바꾸지 않는다. 사용자 정보 API의 `id`가 `sub`와 다르면 막는다. 실제 네이버에서 둘이 같은 값인지는 제공자 앱을 등록해야 볼 수 있다(I-T51은 모의 제공자로 대조와 차단까지 확인했다, 소유자 몫) [확인 필요].
   - 로그인 진행 상태(제공자, state, nonce, PKCE 코드 베리파이어, 돌아갈 주소)는 쿠키 하나 `__Host-peaket_oidc`에 암호화해 두고, 콜백에서 한 번 쓰고 바로 지운다(§3).
   - PoC(I-T51, 2026-11-03)에서 이 방식은 ASVS 10.x·6.8.2와 제공자 설정(모의 제공자 기준)을 모두 통과해 ADR-0119 결정 3대로 확정했다. Auth.js v5는 기본 사용법에서 세션 층·서명 확인이 미달이고, 문서 기능으로 고치면 통과하지만 판이 베타(@auth/core 0.x)다(`tools/poc/login-compare/RESULT.md`).
