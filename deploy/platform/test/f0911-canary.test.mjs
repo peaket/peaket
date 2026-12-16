@@ -246,6 +246,13 @@ test('D-T7 ② 200~999건이면 p99 대신 p95로 지연을 비교하고 5% 단�
   assert.match(q, /1\.2/, '안정판 × 1.2');
   assert.match(q, /0\.005/, '+5ms');
   assert.match(q, /status_class!="5xx"/, '성공한 요청만');
+  // 표본 문턱(count)도 백분위(bucket)와 같은 성공 요청 거르개를 쓴다(4xx·5xx 제외)
+  const countSelectors = [...q.matchAll(/http_server_request_duration_seconds_count\{([^}]*)\}/g)].map((m) => m[1]);
+  assert.ok(countSelectors.length >= 4, `지연 표본 문턱 count 선택자가 ${countSelectors.length}개뿐이다`);
+  for (const sel of countSelectors) {
+    assert.match(sel, /status_class!="4xx"/, `지연 표본에서 4xx를 뺀다: ${sel}`);
+    assert.match(sel, /status_class!="5xx"/, `지연 표본에서 5xx를 뺀다: ${sel}`);
+  }
   assert.doesNotMatch(q, /\bor\b/, '지연 경로는 OR로 겹치지 않는다');
 });
 
@@ -270,6 +277,15 @@ test('OPS-440 ① 카나리 분석 템플릿은 정본 임계값·최소 표본�
   const loop = flat(metric('peaket-canary-event-loop').provider.prometheus.query);
   assert.match(loop, /nodejs_eventloop_lag_p99_seconds/, '이벤트 루프 p99');
   assert.match(loop, /> bool 1\.5 \*/, '안정판 × 1.5');
+  // 기본 지표에는 service 라벨이 없다. 긁기 대상 라벨 app과 파드 이름으로 고른다
+  for (const hash of ['canary-hash', 'stable-hash']) {
+    assert.match(
+      loop,
+      new RegExp(`nodejs_eventloop_lag_p99_seconds\\{app="\\{\\{args\\.service\\}\\}", pod=~"\\{\\{args\\.service\\}\\}-\\{\\{args\\.${hash}\\}\\}-\\.\\*"`),
+      `이벤트 루프는 app 라벨과 ${hash} 파드로 고른다`,
+    );
+  }
+  assert.doesNotMatch(loop, /service="\{\{args\.service\}\}"/, '이벤트 루프 기본 지표에는 service 라벨이 없다');
   // 생성 템플릿을 실제로 적용하는 ArgoCD Application이 있어야 롤아웃이 참조할 수 있다(RV0911-07)
   const app = yamlFile(ANALYSIS_APP);
   assert.equal(app.kind, 'Application');
