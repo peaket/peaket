@@ -158,6 +158,24 @@ docker run --rm peaket-bench:devdeps -e "console.log(require('@confluentinc/kafk
 
 ## 리뷰
 
+### 1차 (2026-12-16, 시험 `21ce2f297`)
+
+- **판정**: 고침 필요 1건. 고친 뒤 그 자리만 다시 보고 고정한다. 나머지 시험은 그대로 둔다.
+- **본 것**: 계획 5절과 시험 11개, docs/devops.md §4.4, 지금의 `vuln-deadline.mjs`·`check-trust-exceptions.mjs`·`security-scan.yml`. 저장소 밖 사본에 리뷰 담당이 3.4절만 보고 임시 구현을 따로 써서 돌렸다(커밋하지 않음).
+- **확인한 것**
+  - 이 작업 폴더에서 89개 가운데 54개 실패, 35개 통과로 '실패 확인'의 기록과 같다. 임시 구현에서는 ①~⑦이 모두 통과했고, 구현하지 않은 판·워크플로·mermaid 몫(⑧~⑪)만 실패했다.
+  - Linux(`node:24` 컨테이너, Node 24.24.0, git 2.39.5)에서도 ①~⑥이 통과했다. Windows에서 돌릴 수 없던 ⑥ 명령줄 시험의 `pnpm` 대역 스크립트도 여기서 실제로 불렸다. 한글 경로도 통과했다.
+  - 닫힘 실패: 빈 결과를 건너뛰게 바꾸면 ⑥ 둘이 실패한다. 한 폴더만 깨진 때, 새 잠금 파일, 모르는 종류도 ②·③·④·⑥이 저마다 종료 1로 본다.
+  - 예외: 패키지만 맞추거나 GHSA만 맞추게 바꾸면 ⑤가 실패한다. 예외 한 줄이 다른 판이나 다른 취약점을 덮지 못한다.
+- **고침 필요**
+  1. ⑧ ㉯가 공급망 설정 다섯 가운데 둘(`minimumReleaseAge`·`trustPolicy`)만 본다. 사본의 `tools/spec-check/pnpm-workspace.yaml`에 `minimumReleaseAgeExclude: ['*']`나 `dangerouslyAllowAllBuilds: true`를 더하거나, `trustLockfile: true`, `strictDepBuilds: false`, `blockExoticSubdeps: false`로 바꿔도 ⑧ ㉯, `check-trust-exceptions.mjs`, `check-workspace-protocol.mjs`가 모두 통과했다. 첫째는 3일 대기를 통째로 끈다. 이 묶음이 mermaid의 설정 파일을 새로 만들고 새 판을 잠그므로, 이 시험이 막아야 한다. 작업 공간마다(뿌리 포함이면 더 좋다) `blockExoticSubdeps` true, `strictDepBuilds` true, `trustLockfile` false를 정확한 값으로 단언하고, `minimumReleaseAgeExclude`와 `dangerouslyAllowAllBuilds` 칸이 없음을 단언한다. 지금 다섯 폴더의 값은 이미 이와 같다. `trustPolicyExclude`·`trustPolicyIgnoreAfter`는 `check-trust-exceptions.mjs`가 막으므로 더하지 않는다.
+- **시험이 정한 세 모양**: 모두 합당하다. `{ path, reason }`은 까닭을 빠뜨리지 못하게 하고, 보고서의 `workspace` 칸은 파일 이름을 구현에 맡기면서 덮어쓰기를 잡고, 읽지 못한 폴더의 이름을 남기고 끝까지 보는 것은 §4.4의 닫힘 실패와 맞다.
+- **참고**(고치지 않아도 된다)
+  - `dependencies` 잡은 보통 설치 없이 돈다. `audit-locks.mjs`가 `yaml` 같은 패키지를 가져오면 CI에서만 실패한다. 구현은 Node 내장 모듈만 쓴다.
+  - 판정 도구에 `env`를 넘기지 않으면 GitHub 요약과 주석이 빠지지만 시험은 잡지 않는다. 종료 코드는 같아서 막지 않는다. 구현이 넘긴다.
+  - `--out`에 앞선 실행의 결과가 남았는데 감사가 던지면 옛 결과를 읽을 수 있다. CI의 임시 폴더는 늘 새것이다. 구현은 감사를 부르기 전에 그 폴더의 결과 파일을 비운다.
+  - ⑧~⑪의 '고친 뒤 통과'는 리뷰에서 다시 돌리지 않았다. 잠금을 다시 만드는 일이라 시험 담당의 기록과 구현 게이트로 본다.
+
 ## 실패 확인
 
 2026-12-16, 계획 커밋 `9d89c4119` 위에 시험만 더한 트리에서 잰 결과다.
@@ -192,3 +210,4 @@ docker run --rm peaket-bench:devdeps -e "console.log(require('@confluentinc/kafk
 | --- | --- | --- | --- | --- |
 | plan | devdeps-1216-plan | claude-opus-5-5 | 2026-12-16T12:33+09:00 | 2026-12-16T12:48+09:00 |
 | test | devdeps-1216-test | claude-opus-5-5 | 2026-12-16T12:50+09:00 | 2026-12-16T13:00+09:00 |
+| review | devdeps-1216-review | claude-opus-5-5 | 2026-12-16T13:02+09:00 | 2026-12-16T13:17+09:00 |
