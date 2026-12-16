@@ -154,6 +154,7 @@
   - ⑧ Pyroscope 2.5.1 값·staging 버킷 변수·mesh 정책의 허용 주체를 원천과 독립된 기대 목록으로 본다. ⑨ 일반 긁기가 다섯 `slo-fast` 대상과 `telemetry-ingest`를 빼고 서비스 다섯을 고르는지 흉내 내어 보고, Application 넷·Mimir 규칙 동기 ConfigMap/Job·Mimir ruler/보존을 본다. ⑩ CloudFront 여덟 태그를 파일 블록에서 읽어 YACE 태그 정규식과 대조한다.
 - **지적**: 없다(높음 0·중간 0·낮음 0). 구현 담당은 시험 파일을 고치지 않는다. 구현하다 시험의 해석이 정본·기존 게이트와 충돌하면(Docker 없이 정적으로 확인 가능한 범위) 현상을 멈추고 계획 파일에 적어 알린다.
 - **판정**: 통과. 시험을 고정한다.
+- **보완(시험 고침)**: 에이전트의 `K8S_NODE_NAME` Downward API 필드가 파드 이름(`metadata.name`)이 아니라 노드 이름(`spec.nodeName`)이어야 `k8s_attributes.filter.node`와 맞는다. 시험의 그 기대 한 줄을 `spec.nodeName`으로 고치고 다시 고정한다(2026-12-16, 세션 `inf020-obs-test-20261216`).
 
 ## 시험 결과
 
