@@ -8,7 +8,8 @@ import { APPS, EXTERNAL_SERVERS, HOST, mockApiServer, portOf, readyPath, serverC
 import { ERROR_SDK, QUEUE_ROOM } from './budgets/pages.mjs';
 
 // 컨테이너 실행(lib/docker.mjs budgets)에서는 웹 출처가 http://host.docker.internal:…이라 보안 맥락이 아니어서(localhost가 아님)
-// 보안 맥락이 필요한 브라우저 기능이 없다. 검색 품질 프로젝트의 Chromium만 그 웹 출처를 보안 맥락으로 본다(시험 설정만, 운영과 무관, 계획 BAT-165 '### 19' (d))
+// 보안 맥락이 필요한 브라우저 기능이 없다. 그 기능을 쓰는 프로젝트(검색 품질, 구매 세션이 서명 키를 만드는 worker)의 Chromium만 그 웹 출처를 보안 맥락으로 본다
+// (시험 설정만, 운영과 무관, 계획 BAT-165 '### 19' (d)·SEATMAP-preload-2026-12-17 RV-02)
 const webOrigin = `http://${HOST}:${portOf(APPS.find((a) => a.name === 'web'), 'prod')}`;
 const secureWebOrigin = HOST === '127.0.0.1' || HOST === 'localhost' ? {} : { launchOptions: { args: [`--unsafely-treat-insecure-origin-as-secure=${webOrigin}`] } };
 
@@ -30,8 +31,8 @@ export default defineConfig({
     { name: 'search-quality', testMatch: /search-quality\.spec\.mjs$/, use: secureWebOrigin },
     // FE-T25 콘솔 덩어리 나눔(F-03-2 T11): 관제 화면 덩어리·파트너 늦게 싣는 부분·끌어 놓기 라이브러리
     { name: 'chunks', testMatch: /chunks\.spec\.mjs$/ },
-    // F-08-1: 좌석 화면 Worker 스크립트 예산(§5.8 좌석 화면 '+ Worker 60KB')
-    { name: 'worker', testMatch: /worker\.spec\.mjs$/ },
+    // F-08-1: 좌석 화면 Worker 스크립트 예산(§5.8 좌석 화면 '+ Worker 60KB'), 미리 받기 목록이 첫 그림까지의 늦은 파일을 모두 담는지(ADR-0475)
+    { name: 'worker', testMatch: /worker\.spec\.mjs$/, use: secureWebOrigin },
     // F0112L ⑦ 오류 SDK 늦게 싣기(FIX-sentry-lazy-2026-12-14): 공개 DSN을 넣은 스캐너 빌드와 진짜 SDK
     { name: 'error-sdk', testMatch: /error-sdk\.spec\.mjs$/ },
   ],

@@ -7,6 +7,7 @@
 //   좌석 스냅샷·제어·404 응답과 좌석 스트림은 압축하지 않는다.
 // 서버 상한·프레임·Pub/Sub 자체는 realtime-gw 시험(BAT-052)이 본다. 이 서버는 화면의 구독·해제·닫힘 0을 보는 무대다.
 // 시험은 startSeatsServer를 불러 쓰고, 준비(Vite 빌드)·귀 열기는 명령줄로 띄울 때만 한다(node seats/server.mjs --port <번호>).
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve } from 'node:path';
@@ -15,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createSeatStreamMock } from '../../../apps/web/scripts/mock-api/stream.mjs';
 import { COMPRESSIBLE, fileIndex, keyOfUrl, pickEncoding, precompress } from '../lib/serve.mjs';
 import { SECTIONS, SEATS_PER_SECTION, fullSnapshot, sectionSnapshot, layoutFile } from './layout.mjs';
-import { PRELOAD_LIST_URL, WARM_PAGE_URL, seatPreloadAssets } from './preload.mjs';
+import { PRELOAD_LIST_URL, WARM_PAGE_URL, lateSeatAssets, seatPreloadAssets } from './preload.mjs';
 import { prepare } from './setup.mjs';
 
 const DIST = fileURLToPath(new URL('./dist/', import.meta.url));
@@ -59,11 +60,21 @@ const sizes = (p) => ({ identity: p.identity.length, br: p.br.length, gzip: p.gz
 export async function startSeatsServer({ port, host = '127.0.0.1', dist, layoutBody, now = Date.now }) {
   const files = await fileIndex(dist);
 
-  // 미리 받기 목록은 귀를 열기 전에 만든다. 첫 화면 스크립트가 없으면 여기서 던져 서버를 남기지 않는다
-  // (빈 목록으로 조용히 빈 캐시를 재지 않는다. F-08-1-preload 계획 §5.2·§6.3)
+  // 미리 받기 목록은 귀를 열기 전에 만든다. 첫 화면 스크립트나 늦은 파일을 못 찾으면 여기서 던져 서버를 남기지 않는다
+  // (모자란 목록으로 조용히 재지 않는다. F-08-1-preload 계획 §5.2·§6.3, ADR-0475 결정 5)
   const indexPath = files.get('/index.html');
   if (!indexPath) throw new Error('dist/index.html이 없어 미리 받기 목록을 만들 수 없다');
-  const preload = seatPreloadAssets(await readFile(indexPath, 'utf8'));
+  const firstScreen = seatPreloadAssets(await readFile(indexPath, 'utf8'));
+  const lateFiles = lateSeatAssets({
+    entryFiles: firstScreen.filter((path) => path.endsWith('.js')),
+    read: (path) => {
+      const abs = files.get(path);
+      if (!abs) throw new Error(`dist에 ${path}가 없어 미리 받기 목록을 만들 수 없다`);
+      return readFileSync(abs, 'utf8');
+    },
+  });
+  // 차례는 제품처럼 첫 화면 자산 → 늦은 파일이고, 겹치면 한 번만 담는다
+  const preload = [...new Set([...firstScreen, ...lateFiles])];
   const preloadBody = Buffer.from(JSON.stringify({ v: 1, assets: preload }));
   /** 같은 출처의 빈 페이지. 스크립트가 없고 전송 줄을 남기지 않는다 */
   const warmBody = Buffer.from('<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>미리 받기</title></head><body></body></html>');

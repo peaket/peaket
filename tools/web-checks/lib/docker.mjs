@@ -68,6 +68,15 @@ function main() {
     }
     mounts.push('-v', `${join(repo, 'packages/config/headers')}:/repo/packages/config/headers:ro`, '-v', `${build}:/repo/apps/web/.next:ro`);
   }
+  if (mode === 'budgets') {
+    // 좌석 화면의 미리 받기 목록(웹 운영 빌드가 만든다, ADR-0475). seat-preload-worker.spec.mjs가 읽는다
+    const list = join(repo, 'apps/web/.next/seat-preload.json');
+    if (!existsSync(list)) {
+      console.error('웹 운영 빌드의 미리 받기 목록(seat-preload.json)이 없다: node seed-css/build.mjs web');
+      process.exit(2);
+    }
+    mounts.push('-v', `${list}:/repo/apps/web/.next/seat-preload.json:ro`);
+  }
   if (mode === 'visual' || mode === 'ds') {
     const sb = join(repo, 'tools/storybook/storybook-static');
     if (!existsSync(join(sb, 'index.json'))) {
