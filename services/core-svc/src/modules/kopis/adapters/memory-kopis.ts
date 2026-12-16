@@ -35,6 +35,11 @@ export class MemoryKopisReportStore implements KopisReportStore {
     return (await this.rows()).filter((r) => r.reportDate >= from && r.reportDate <= to);
   }
 
+  /**
+   * 전송 시도 하나를 원장에 적는다(성공·실패 모두). 행이 없으면 새로 만들고, 있으면 시도 수를 더한다.
+   * 실패는 처음 한 번만 firstFailedAt을 남기고, 한 번 FAILED로 끝난 줄(넘김 보고를 낸 줄)은 다시 실패해도
+   * RETRYING으로 돌아가지 않고 FAILED로 남는다(성공하면 SENT가 된다).
+   */
   async recordAttempt(a: KopisAttempt): Promise<KopisReportRow> {
     const prev = this.#rows.get(key(a.reportDate, a.eventId));
     const base: KopisReportRow = prev ?? {

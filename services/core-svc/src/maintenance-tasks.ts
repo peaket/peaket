@@ -47,6 +47,12 @@ export interface KopisWiring {
 
 export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-cs-case-purge', 'partner-notification-purge'] as const;
 
+/**
+ * relay 프로세스가 돌릴 정비 일 목록을 만든다. 정비 역할 연결(core_maintenance)로 명단을 파기·복사하고,
+ * 선택 연결(o)이 있으면 판매 설정 다시 쓰기·후기·굿즈·공연예술통합전산망·알림 파티션 정비를 더한다.
+ * 선택 연결이 없으면 그 일은 목록에 넣지 않고, 원장 읽기 같은 필수 연결이 없을 때는 경고 한 줄만 남긴다.
+ * 돌려준 copy는 사본 어댑터(지금은 늘 실패하는 대역)이고, metrics는 relay가 등록부에 단다.
+ */
 export function coreMaintenanceTasks(
   database: Database,
   clock: Clock,

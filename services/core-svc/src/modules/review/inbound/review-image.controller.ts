@@ -20,11 +20,13 @@ export class ReviewImageController {
   @Roles(['fan'])
   @HttpCode(201)
   @RouteDeadline(REVIEW_IMAGE_ROUTE_DEADLINE_MS)
+  // 파일 본문 상한에 multipart 머리·경계 글자의 여유(ENVELOPE)를 더해 받는다. 넘으면 tooLarge로 413.
   @AcceptMultipart({ maxBytes: REVIEW_IMAGE_MAX_BYTES + REVIEW_IMAGE_ENVELOPE_BYTES, tooLarge, bulkhead: FAN_MULTIPART_BULKHEAD })
   @ContractRouteSchema({ responses: { 201: Result } })
   async upload(@CurrentPrincipal() me: Principal, @Req() request: FastifyRequest, @Res({ passthrough: true }) _reply: FastifyReply): Promise<ReviewImageUploadResult> {
     requireXRequestedWith(request);
     const form = await readUploadForm(request);
+    // 계약의 파일 칸 이름은 file 하나다. 다른 칸은 무시한다.
     const file = form.files.find((f) => f.field === 'file');
     if (!file) throw new ProblemError({ type: 'review-image-missing', status: 400, title: '사진 파일이 없습니다' });
     return this.images.upload({ accountId: me.accountId, file });

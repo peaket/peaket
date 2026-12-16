@@ -68,6 +68,10 @@ const emit = async (audit: ComplianceAudit, input: Parameters<NonNullable<Compli
 export class ComplianceDocuments {
   constructor(private readonly d: ComplianceDocumentsDeps) {}
 
+  /**
+   * 법정 원본을 Blob에 두고 검사 대기(PENDING) 기록을 만든다. PDF만 받고(압축은 415), 검사가 CLEAN이 되기 전에는 내려받기를 막는다.
+   * 기록이나 감사 쓰기가 깨지면 바이트만 남으므로, 저장소 오류는 503으로 닫는다.
+   */
   async upload(ownerKind: ComplianceDocumentOwnerKind, ownerId: string, form: DocumentUploadForm, actor: ComplianceDocumentActor): Promise<unknown> {
     if (!form.kind || !(COMPLIANCE_DOCUMENT_UPLOAD_KINDS as readonly string[]).includes(form.kind)) throw invalidBody('kind는 OFFICIAL_LETTER 또는 COURT_WARRANT여야 합니다');
     if (!form.bytes || form.bytes.byteLength === 0) throw invalidBody('원본 파일이 없습니다');

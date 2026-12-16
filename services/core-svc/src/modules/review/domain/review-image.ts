@@ -2,19 +2,28 @@
 // core-svc는 원본을 디코딩하지 않는다. image-worker가 검사·다시 인코딩하고, 여기서는 종류별 기준·키·설명만 판정한다.
 import { normalizeText, ReviewProblem } from './review.js';
 
+/** 한 장 상한 10MB, multipart 봉투 여유 64KB */
 export const REVIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const REVIEW_IMAGE_ENVELOPE_BYTES = 64 * 1024;
+/** 짧은 변 320px 이상. 긴 변 20,000px·4,000만 화소가 상한이다 */
 export const REVIEW_IMAGE_MIN_SHORT_SIDE = 320;
 export const REVIEW_IMAGE_LONG_SIDE_MAX = 20_000;
 export const REVIEW_IMAGE_PIXELS_MAX = 40_000_000;
+/** 사진 설명(대체 텍스트) 상한(코드 포인트) */
 export const REVIEW_IMAGE_ALT_MAX = 100;
+/** 한 계정이 한 시간에 올릴 수 있는 사진 수. 넘으면 429다 */
 export const REVIEW_IMAGE_UPLOAD_LIMIT_PER_HOUR = 30;
+/** 후기에 붙이지 않은 사진을 지우기까지 두는 시간(24시간) */
 export const REVIEW_IMAGE_UNATTACHED_TTL_MS = 24 * 60 * 60 * 1000;
+/** 파생본 하나의 상한(5MiB). 넘으면 읽지 않는다 */
 export const REVIEW_IMAGE_DERIVATIVE_MAX_BYTES = 5 * 1024 * 1024;
+/** 정리 작업이 한 묶음에서 처리하는 사진 수(하루 정리는 이 묶음을 최대 REVIEW_IMAGE_CLEANUP_MAX_BATCHES번 돈다) */
 export const REVIEW_IMAGE_CLEANUP_BATCH = 100;
 /** 하루 정리 한 번에 도는 묶음 상한. 시간당 30장(하루 720장)을 한 번에 따라잡는다 */
 export const REVIEW_IMAGE_CLEANUP_MAX_BATCHES = 100;
+/** 올리기 시도 기록(시간당 한도 셈)의 보관 기간(24시간). 정비 일이 이보다 오래된 기록을 지운다 */
 export const REVIEW_IMAGE_UPLOAD_ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000;
+/** 팬 multipart 받기 칸막이: 파드마다 동시 8 [가정], 차면 429 Retry-After 10초 [가정] */
 export const FAN_MULTIPART_BULKHEAD = { name: 'fan-multipart', limit: 8, retryAfterSeconds: 10 } as const;
 
 export type ReviewImageStatus = 'UPLOADED' | 'SCANNING' | 'READY' | 'REJECTED' | 'DELETED';

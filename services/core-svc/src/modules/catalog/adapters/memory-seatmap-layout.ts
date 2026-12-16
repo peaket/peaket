@@ -44,6 +44,11 @@ export class MemorySeatmapLayoutStore implements SeatmapLayoutStore {
     return t?.published ? { ...copy(t.doc), priceTiers: [], templateVenueId } : undefined;
   }
 
+  /**
+   * 공연 하나를 잠그고 트랜잭션을 연다. 같은 공연의 요청은 앞 요청이 끝난 뒤에 차례로 돈다(DB 행 잠금 흉내).
+   * fn 안의 쓰기는 목록에 쌓아 두고 fn이 정상으로 끝난 뒤에만 반영한다. fn이 던지면 아무것도 바꾸지 않는다.
+   * 남의 공연·없는 공연이면 fn을 부르지 않고 'not-found'다.
+   */
   withLockedProduction<T>(productionId: string, tenantId: string, fn: (tx: LayoutTx) => Promise<T>): Promise<T | 'not-found'> {
     const prev = this.#locks.get(productionId) ?? Promise.resolve();
     const run = prev.then(async () => {

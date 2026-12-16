@@ -223,6 +223,7 @@ export class HttpPayoutPaymentClient implements PayoutPaymentClient, SettlementP
   }
 }
 
+/** payment-svc를 잇지 않은 조립(시험·주소 없는 local)의 자리. 모든 호출이 503으로 닫힌다 */
 export class UnavailablePayoutPaymentClient implements PayoutPaymentClient, SettlementPaymentClient {
   async dismissDispute(): Promise<unknown> {
     throw settlementUnavailable();

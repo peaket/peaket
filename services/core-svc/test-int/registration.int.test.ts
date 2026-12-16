@@ -1,4 +1,6 @@
-// 공연 등록·회차 더하기·찜의 Drizzle 저장소 통합 시험(실제 PostgreSQL 18 컨테이너, ADR-0198, BUILD_ORDER HOT-171)
+// 공연 등록·회차 더하기·찜의 Drizzle 저장소 통합 시험(실제 PostgreSQL 18 컨테이너, ADR-0198, BUILD_ORDER HOT-171).
+// 운영과 같은 권한의 DB 사용자(core_app·core_partner)로 서비스를 띄워 빠진 GRANT·행 보안을 함께 본다.
+// 실행: pnpm --filter @peaket/core-svc test:integration test-int/registration.int.test.ts (Docker 엔진 필요).
 import 'reflect-metadata';
 import { createDatabase, createService, type Database, ensureOutboxPartitions, fakeClock, systemClock } from '@peaket/platform';
 import { eq, sql } from 'drizzle-orm';

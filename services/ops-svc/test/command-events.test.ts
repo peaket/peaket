@@ -1,4 +1,5 @@
 // 내부 명령 사건 수신(BAT-465 GAT-300): Kafka 소비자 조립 전의 요청·결과 사건 멱등 처리.
+// 정본: ADR-0340. 같은 eventKey는 같은 명령 ID가 되어 두 번 보내도 명령·감사가 한 번만 남는다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { createService, fakeClock } from '@peaket/platform';

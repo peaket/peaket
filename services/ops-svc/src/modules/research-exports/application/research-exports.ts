@@ -314,6 +314,7 @@ export class ResearchExports {
     return { record, bytes };
   }
 
+  /** 같은 계정의 요청을 약속 사슬로 차례대로 처리한다. 한도 확인과 저장 사이에 다른 요청이 끼어들지 않게 한다. */
   async #serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const prev = this.#tails.get(key) ?? Promise.resolve();
     let release!: () => void;

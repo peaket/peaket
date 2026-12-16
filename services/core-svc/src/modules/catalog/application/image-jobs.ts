@@ -21,7 +21,9 @@ export interface ImageJobRunResult {
   dead: number;
 }
 
+/** 작업 하나를 lease로 쥐는 시간. 넘으면 다른 파드가 다시 집는다(워커가 죽어도 작업이 매달리지 않게) */
 const LEASE_MS = 60_000;
+/** 한 바퀴에 집는 작업 수. image-worker가 동시에 1개만 처리하므로 크게 잡아도 대기만 늘어난다 */
 const LIMIT = 10;
 const CONTENT_TYPES: Record<string, string> = { avif: 'image/avif', webp: 'image/webp' };
 
@@ -78,6 +80,7 @@ export class ImageJobWorker {
       return;
     }
     try {
+      // image-worker 기본 상한과 같은 30초. 이 시간을 넘기면 처리 실패로 보고 다시 맡긴다
       const outcome = await this.d.processing.process({ sourceKey: job.sourceKey, kind: processableKind(job.kind), timeoutMs: 30_000 });
       if (outcome.status === 'ACCEPTED') {
         // 홈 배너는 가로 1,240×400px 이상만 받는다. 첫 시도에서도 여기서 확정해, 요청 경로가 결과를 놓쳐도

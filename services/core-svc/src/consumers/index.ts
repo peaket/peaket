@@ -17,28 +17,28 @@ export const CORE_NOTIFY_GROUP = (env: string): string => `peaket.core-svc-notif
 export const CORE_NOTIFY_TOPICS = [TRADE_ORDERS_TOPIC] as const;
 export { BookingConfirmedHandler, TRADE_ORDERS_TOPIC } from './booking-confirmed.js';
 
-/** core ???? ?? ??(?? ????? ????? ?? ??) */
+/** core 소비자 그룹 하나가 함께 읽는 토픽(탈퇴·계정 병합·회차 판매 상태). 토픽마다 그룹을 두지 않는다 */
 export const CORE_TOPICS = [ACCOUNTS_WITHDRAWN_TOPIC, CATALOG_ACCOUNTS_MERGED_TOPIC, SEATS_TOPIC] as const;
 
-/** F-06-1 ?? ????? ?? ???? ? ?? ??(??? ?? ????? ??). ?? ??? core? ????? ?? ??? */
+/** F-06-1 알림 처리기가 읽는 토픽(로그인 수단 변경·주문 사건). notify 처리기를 붙일 때만 core 그룹이 함께 읽는다 */
 export const CORE_INTAKE_TOPICS = ['identity.login-methods-changed', 'trade.orders'] as const;
 
-/** main ??? ??? ?? ?? ??(F-05-8?F-06-1?F-07-12) */
+/** main이 켜는 전체 소비자 토픽(F-05-8·F-06-1·F-07-12) */
 export const CORE_ALL_TOPICS = [...CORE_TOPICS, ...CORE_INTAKE_TOPICS] as const;
 
-/** ????? ??? */
+/** 토픽별 처리기 묶음 */
 export interface CoreEventHandlers {
-  /** ????? ?? ? ??? ?? ?? ???(CoreAccountEventHandler). ??? accountsMerged? ?? ?? */
+  /** 탈퇴 사건을 처리하는 처리기(CoreAccountEventHandler). 병합 처리기를 주지 않으면 병합 사건도 이 처리기가 맡는다 */
   accountsWithdrawn: KeyedHandler<unknown>;
-  /** ?? ??? ?? ?? ?. ??? accountsWithdrawn? ?? */
+  /** 병합 사건 처리기. 없으면 accountsWithdrawn을 쓴다 */
   accountsMerged?: KeyedHandler<unknown>;
   saleChanged: KeyedHandler<unknown>;
 }
 
-/** ?? ?: ? ?? ???? ?, ?? ??? ?? */
+/** 토픽별 사건: 아는 토픽이면 event, 모르는 토픽이면 unknown과 업무 키를 든다 */
 export type CoreEvent = { topic: string; event: unknown } | { topic: string; unknown: true; key: string };
 
-/** ???? ?? ??? ???(queue-svc QueueEventsHandler? ?? ?). ?? ?? ?? ???? ??? */
+/** 토픽별 처리기로 넘기는 라우터(queue-svc QueueEventsHandler와 같은 꼴). 모르는 토픽의 사건은 handle이 던진다 */
 export class CoreEventsHandler implements KeyedHandler<CoreEvent> {
   readonly #byTopic: Map<string, KeyedHandler<unknown>>;
 
@@ -66,7 +66,7 @@ export class CoreEventsHandler implements KeyedHandler<CoreEvent> {
     return this.#byTopic.get(e.topic)!.eventKeyOf?.(e.event);
   }
 
-  /** @throws RangeError ??? ??(? ?? ???? ????). ? ?? ?? ???? ? */
+  /** @throws RangeError 이 라우터가 모르는 토픽의 사건이다 */
   async handle(e: CoreEvent, m: ConsumedMessage): Promise<void> {
     if ('unknown' in e) throw new RangeError(`core-svc? ?? ?? ????: ${e.topic}`);
     await this.#byTopic.get(e.topic)!.handle(e.event, m);

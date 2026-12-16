@@ -5,8 +5,8 @@
 //   스키마 ID 파일(readSchemaIdsFile, 로컬 고정 번호 표 local-schema-ids.json)로 만든다. 손으로 지은 바이트가 아니다(생산자·소비자 짝 시험).
 // - 처리기 뒤의 인테이크는 진짜 NotificationIntake(메모리 원장)이고, 부른 인자는 통과 감시(vi.spyOn, 진짜를 그대로 부른다)로만 본다.
 //   purchase notice-view·catalog·held_event·지표는 기존 F-06-8 시험 재료(booking-confirmed-support.ts)의 경계 가짜를 쓴다.
-// - 읽개 모듈(src/consumers/order-event-reader.ts)과 처리기의 새 인자는 구현 전에는 없다. core-svc tsc를 깨지 않게 실행 때 찾는다
-//   (동적 import·Reflect.get·Reflect.construct). 없으면 그 까닭을 적은 단언으로 실패한다.
+// - 읽개 모듈(src/consumers/order-event-reader.ts)과 처리기의 인자는 동적으로 꺼내 본다(동적 import·Reflect.get·Reflect.construct).
+//   정적으로 import하면 파일이 없거나 이름이 바뀔 때 core-svc typecheck가 먼저 깨진다. 실행 때 찾아 그 까닭을 적은 단언으로 실패하게 한다
 // - N-T25 ⑦은 Kafka를 켠 조립(consumers/start.ts startCoreConsumers)이 만든 trade.orders 처리기를 꺼내 본다. Kafka 실행기(runKeyedConsumer,
 //   네이티브 모듈)만 바꿔 끼워 넘긴 값을 받고, 나머지 stream-worker 내보내기(Avro 읽기·레지스트리 조회)는 진짜를 쓴다(core-consumers.test.ts와 같은 경계).
 import { existsSync, readFileSync } from 'node:fs';
@@ -29,7 +29,7 @@ vi.mock(import('@peaket/platform/stream-worker'), async (importOriginal) => {
   return { ...real, runKeyedConsumer: vi.fn<typeof real.runKeyedConsumer>(() => ({ started: Promise.resolve(), stop: async () => undefined })) };
 });
 
-/** 계획 §15.4의 새 파일. 구현 전에는 없다 */
+/** 계획 §15.4의 읽개 모듈. 지금은 src/consumers/order-event-reader.ts에 있고, 없거나 이름이 바뀌면 실행 때 단언이 실패한다 */
 const READER_FILE = new URL('../src/consumers/order-event-reader.ts', import.meta.url);
 /** 로컬·합본 무대의 고정 스키마 번호 표(ADR-0357 결정 4). purchase는 PEAKET_SCHEMA_IDS_FILE로 같은 꼴의 파일을 읽는다 */
 const LOCAL_SCHEMA_IDS_FILE = fileURLToPath(new URL('../../../packages/contracts/src/gen/avro/local-schema-ids.json', import.meta.url));
@@ -71,7 +71,7 @@ const REGISTRY_URL = 'https://schema-registry.peaket.example';
 async function readerModule(): Promise<ReaderModule> {
   expect(existsSync(READER_FILE), 'services/core-svc/src/consumers/order-event-reader.ts가 없다(계획 F-06-8 §15.4, 결함 §15.3 ①)').toBe(true);
   const mod: object = await import(/* @vite-ignore */ READER_FILE.href);
-  // type-escape: 구현 전에는 없는 이름이라 정적 import로 쓰면 core-svc tsc가 깨진다. 실행 때 꺼내 함수인지 단언한다(F-06-8 §15.4)
+  // type-escape: 이름으로 꺼내 정적 import의 결합을 피한다. 파일이 없거나 이름이 바뀌면 실행 때 그 자리에서 실패한다(F-06-8 §15.4)
   const pick = (name: keyof ReaderModule) => {
     const f = Reflect.get(mod, name);
     expect(typeof f, `order-event-reader.ts가 ${name}을(를) 내놓지 않는다(계획 §15.4)`).toBe('function');

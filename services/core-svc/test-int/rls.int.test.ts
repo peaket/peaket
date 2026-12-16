@@ -325,7 +325,7 @@ describe('AZ-T5 판매자 표(promoter, ADR-0327 결정 13)', () => {
   /** admin(슈퍼유저라 행 보안을 지난다)으로 본 두 판매자의 상호 */
   const legalNames = async () => Object.fromEntries((await admin.db.select({ id: promoter.id, n: promoter.legalName }).from(promoter).where(bothSellers)).map((r) => [r.id, r.n]));
 
-  // 시험마다 시드로 되돌린다(③④가 바꾸고, 구현 전 트리에서는 ②도 두 행을 바꾼다)
+  // 시험마다 시드로 되돌린다(③④가 바꾼다. ②는 이제 0건이라 바꾸지 않는다)
   afterEach(async () => {
     await admin.db.update(promoter).set({ legalName: NAME_A, ...CLEARED }).where(sql`${promoter.id} = ${A}`);
     await admin.db.update(promoter).set({ legalName: NAME_B, ...CLEARED }).where(sql`${promoter.id} = ${B}`);

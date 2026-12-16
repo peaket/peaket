@@ -11,6 +11,10 @@ export class MemoryEntryClosedStore implements EntryClosedStore {
     private readonly configs: SaleConfigStore,
   ) {}
 
+  /**
+   * 입장 기록 마감을 한 번만 저장한다. 이미 마감했으면 그 값을 unchanged로 답한다.
+   * 공연 종료 + ENTRY_ROLE_END_AFTER_ENDS_MS보다 이르면 too-early다. 설정 사본이 있으면 그 행에도 마감 시각을 쓴다.
+   */
   async markEntryClosed(eventId: string, closedAtMs: number): Promise<EntryClosedResult> {
     if (!this.repo.events.has(eventId)) return { status: 'not-found' };
     const existing = this.entryClosedAt.get(eventId);

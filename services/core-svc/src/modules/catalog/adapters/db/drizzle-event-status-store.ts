@@ -30,6 +30,8 @@ export class DrizzleEventStatusStore implements EventStatusStore<DbTransaction> 
     };
   }
 
+  // 취소는 상태만 바꾼다. 연기는 새 시각이 있을 때만 덮어쓰고, 없으면(null) 기존 입장 시작 시각을 지킨다.
+  // 두 경우 모두 version을 올려 낙관적 잠금이 낡은 읽기를 알아채게 한다.
   async write(tx: DbTransaction, eventId: string, next: EventStatusWrite): Promise<void> {
     if (next.status === 'CANCELLED') {
       await tx.execute(sql`update event set status = 'CANCELLED', version = version + 1 where id = ${eventId}::uuid`);

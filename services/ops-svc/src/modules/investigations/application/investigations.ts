@@ -270,12 +270,15 @@ export class Investigations {
     return schedule;
   }
 
+  /** 조사 원천(리플레이·연결 그래프) 보존 끝: 판매 끝 + 31일. 지나면 원천을 읽지 않고 410이다 */
   #sourceExpiresAt(schedule: { saleEndsAtMs: number }): number {
     return schedule.saleEndsAtMs + 31 * 86_400_000;
   }
+  /** 표 취소 마감: 판매 끝 2시간 전. 이 뒤로는 취소 조치를 요청할 수 없다 */
   #cancelDeadlineAt(schedule: { saleEndsAtMs: number }): number {
     return schedule.saleEndsAtMs - 2 * 3_600_000;
   }
+  /** 공연 시작 [가정]: 판매 끝 + 24시간. 소명 기한은 이보다 앞이어야 한다 */
   #showStartsAt(schedule: { saleEndsAtMs: number }): number {
     return schedule.saleEndsAtMs + 24 * 3_600_000;
   }

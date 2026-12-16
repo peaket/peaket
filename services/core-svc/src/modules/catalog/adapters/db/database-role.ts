@@ -13,7 +13,13 @@ interface RoleFacts {
   owner: boolean;
 }
 
-/** 이 연결의 사용자가 그 역할 하나만 가졌고 행 보안의 대상인지 본다. 아니면 던진다 */
+/**
+ * 이 연결의 사용자가 그 역할 하나만 가졌고 행 보안의 대상인지 본다. 아니면 던진다.
+ * ① 슈퍼유저·BYPASSRLS·표 소유자면 행 보안이 조용히 꺼지므로 거절한다.
+ * ② 서비스 역할이 아니면(다른 이름으로 접속) 거절한다.
+ * ③ 서비스 역할을 여럿 겸하면 정책이 합쳐져 다른 테넌트가 보이므로 거절한다.
+ * 서비스가 뜨는 순간에만 보고, 질의마다 보지 않는다(비용을 시작 한 번으로 옮긴다).
+ */
 export async function assertDatabaseRole(database: Database, role: ServiceDbRole): Promise<void> {
   const others = ROLES.filter((r) => r !== role);
   const r = await database.db.execute(sql`

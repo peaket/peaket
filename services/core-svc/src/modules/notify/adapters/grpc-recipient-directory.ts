@@ -8,7 +8,9 @@ import { hostPort } from '../../catalog/index.js';
 import type { Recipient, RecipientDirectory } from '../domain/fan-notify-ports.js';
 
 const OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
+// 발송 한 조각이 받는 사람 조회에 매달리지 않게 500ms에서 끊는다. 이 조회가 늦으면 알림 전체가 늦어진다.
 const DEADLINE_MS = 500;
+// proto의 enum 글자를 도메인 상태로 옮긴다. 표에 없는 값은 NOT_FOUND로 본다(모르는 상태로 보내지 않는다).
 const STATUS: Record<string, Recipient['status']> = {
   RECIPIENT_STATUS_ACTIVE: 'ACTIVE',
   RECIPIENT_STATUS_WITHDRAWAL_PENDING: 'WITHDRAWAL_PENDING',
@@ -39,6 +41,8 @@ export class GrpcRecipientDirectory implements RecipientDirectory {
     };
   }
 
+  // 요청한 순서 그대로 결과를 돌려준다(발송 조각이 받는 사람과 내용을 짝지어야 하므로).
+  // identity가 돌려주지 않은 계정은 NOT_FOUND로 채운다. 한 명이 빠져도 나머지 발송은 계속한다.
   async getMany(accountIds: readonly string[], includeEmail: boolean, includePhone = false): Promise<Recipient[]> {
     if (accountIds.length === 0) return [];
     if (accountIds.length > 500) throw new Error('받는 사람 묶음은 500명까지입니다');
@@ -67,6 +71,7 @@ export class GrpcRecipientDirectory implements RecipientDirectory {
   }
 }
 
+// identity 주소를 설정하지 않은 배선에서 쓰는 빈 구현. 모두 NOT_FOUND라 실제 발송은 일어나지 않는다.
 export const unavailableRecipients: RecipientDirectory = {
   getMany: async (ids, _includeEmail, includePhone) =>
     ids.map((accountId) => ({ accountId, status: 'NOT_FOUND', verified: false, locale: 'ko', email: null, ...(includePhone ? { phone: null } : {}) })),

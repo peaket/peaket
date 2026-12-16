@@ -1,7 +1,7 @@
 // F-10-2 D-T35 ①②③ 배포·코드 모양 정적 시험(계획 docs/review/plans/F-10-2.md §3·§7, docs/devops.md D-T35,
 // docs/security/asvs/catalog-review.md 1.2.5·1.3.6·1.4.1·5.2.1·15.2.5, ADR-0130, ADR-0257 결정 5).
 // 실제 배포·Terraform·AWS 계정은 동결 범위 밖이다. 여기서는 동결 무대 값과 코드가 정한 모양을 지키는지만 본다.
-// 시험 먼저: 구현 전에는 배포 값·image-worker 코드가 없어 실패한다(ADR-0372).
+// 시험을 먼저 쓰고 구현을 뒤에 붙였다(ADR-0372). 그래서 파일이 없으면 read()가 빈 글자를 주고 단언이 그 까닭과 함께 실패한다.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';

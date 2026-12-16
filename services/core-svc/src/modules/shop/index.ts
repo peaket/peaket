@@ -1,3 +1,6 @@
+// shop 컨텍스트의 공개 입구. 다른 모듈은 층 폴더를 직접 가져오지 않고 이 파일로만 가져온다(층 규칙).
+// 상품·굿즈 주문·재고·결제·정산·파트너 배송을 내보낸다. 묶음 주석은 기능 단위를 구분한다.
+// 계약의 정본은 docs/api/openapi다. 값을 여기에 옮겨 적지 않는다.
 export { Products } from './application/products.js';
 export { ShopProducts, openPickupSlots, type PickupSlotReader, type ShopProductsDeps, type ShopProductPageView } from './application/shop-products.js';
 export { MerchSettlements } from './application/merch-settlements.js';

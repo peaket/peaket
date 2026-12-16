@@ -1,4 +1,8 @@
-// 시험 공용: identity GetAdminAuthz 대역, 팬·파트너 신원 머리, 등록 본문(BUILD_ORDER HOT-171)
+// 시험 공용: identity GetAdminAuthz 대역, 팬·파트너 신원 머리, 등록 본문(BUILD_ORDER HOT-171).
+// 단위·HTTP 시험이 함께 쓴다. Docker·Kafka 없이 메모리 대역만 쓰며, FakeIdentity 같은 대역은 시험 파일마다 새로 만든다.
+// - FakeIdentity: (계정, 세션) → 역할·테넌트 답을 심고, partner·ops가 그 머리를 만든다.
+// - quiet·logSinkUnit: 서비스 로그 목적지(버리기 / 줄 모아 읽기).
+// - eventBody·productionBody: 등록 본문 기본값. testMedia는 DB 모드 시험의 이미지·좌석맵 잇기 기본값이다.
 import type { AdminAuthz, AdminAuthzPort } from '@peaket/platform';
 import { MemberCodeLookupFailed, MemoryCdnInvalidation, MemoryImageObjectStore, MemoryPublicFileStore, MemorySaleEligibilityCopy, type MediaWiring } from '../src/modules/catalog/index.js';
 import { MemoryMerchPayments, type ShopPg } from '../src/modules/shop/index.js';

@@ -19,6 +19,7 @@ export class HttpCoreCompliance implements ComplianceCore {
       timeoutCapMs: TIMEOUT_MS,
     });
     if (!res.ok) throw new Error(`core-svc notice takedown ${res.status}`);
+    // 모양이 다른 응답은 성공으로 넘기지 않는다. 반쪽 값으로 처리하면 조치 결과서가 틀어진다.
     const body = (await res.json()) as Partial<ComplianceApplyResult>;
     if (typeof body.applied !== 'number' || typeof body.skipped !== 'number' || typeof body.deadlineAt !== 'string') throw new Error('core-svc notice takedown 응답 모양이 다르다');
     return { applied: body.applied, skipped: body.skipped, deadlineAt: body.deadlineAt };

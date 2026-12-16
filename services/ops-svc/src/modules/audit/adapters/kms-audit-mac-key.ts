@@ -49,6 +49,7 @@ export interface AuditMacClient {
   verify(keyId: string, message: Uint8Array, mac: Uint8Array): Promise<boolean>;
 }
 
+/** KMS 클라이언트를 만들고 mac·verify 두 동작만 노출한다. 재시도는 SDK가 2회까지 하고, 연결 1초·요청 2초에서 끊는다 */
 export function kmsAuditMacClient(o: { region: string; endpoint?: string }): AuditMacClient {
   const client = new KMSClient({
     region: o.region,

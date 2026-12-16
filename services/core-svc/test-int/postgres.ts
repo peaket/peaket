@@ -17,8 +17,10 @@ export interface PostgresContainer {
 
 const docker = (args: string[]) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
 
-/** name을 주거나 PEAKET_TEST_CONTAINER_PREFIX가 있으면 컨테이너에 이름을 붙인다(여러 작업 갈래가 한 PC에서 돌 때 누구의 컨테이너인지 보이게) */
-/** env는 컨테이너에 더 넘길 환경 값(예: 로케일을 바꾼 초기화 POSTGRES_INITDB_ARGS, BAT-165 SR-T7) */
+/**
+ * name을 주거나 PEAKET_TEST_CONTAINER_PREFIX가 있으면 컨테이너에 이름을 붙인다(여러 작업 갈래가 한 PC에서 돌 때 누구의 컨테이너인지 보이게).
+ * env는 컨테이너에 더 넘길 환경 값(예: 로케일을 바꾼 초기화 POSTGRES_INITDB_ARGS, BAT-165 SR-T7).
+ */
 export async function startPostgres(o: { name?: string; env?: Record<string, string> } = {}): Promise<PostgresContainer> {
   const prefix = process.env.PEAKET_TEST_CONTAINER_PREFIX;
   const name = o.name ?? (prefix ? `${prefix}pg-${Math.random().toString(36).slice(2, 8)}` : undefined);

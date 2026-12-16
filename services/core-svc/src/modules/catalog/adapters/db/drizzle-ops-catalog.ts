@@ -124,6 +124,7 @@ export class DrizzleOpsCatalog implements OpsCatalogStore {
       const [row] = await tx.select({ id: place.id, name: place.name, version: place.version }).from(place).where(eq(place.id, input.placeId));
       if (!row) return 'not-found';
       if (row.version !== input.expectedVersion) return { status: 'precondition-failed', version: row.version };
+      // 보낸 칸만 바꾼다. 아무 칸도 보내지 않았으면 판을 올리지 않고 지금 판을 그대로 돌려준다.
       const nameChanged = input.name !== undefined && input.name !== row.name;
       const next = {
         ...(input.name !== undefined ? { name: input.name } : {}),

@@ -10,7 +10,6 @@ export type EventCancellationPg = 'TOSS' | 'PORTONE' | 'SIMULATOR';
 /** 요청이 들어온 길(BAT-420 GAT-110, transfer-refund §5 '요청 두 길') */
 export type EventCancellationVia = 'PARTNER' | 'COMMANDER';
 
-/** 판정 때 purchase-svc PreviewEventRefund로 계산한 미리보기(주문 단위, transfer-refund §5 '판정·미리보기·확정의 차례') */
 /** 미리보기의 주문별 배상 한 줄. 확정(StartEventRefund)이 그대로 실어 purchase-svc가 다시 계산하지 않게 한다(BAT-425 RV-02) */
 export interface EventCancellationCompensationOrder {
   readonly orderId: string;
@@ -18,6 +17,7 @@ export interface EventCancellationCompensationOrder {
   readonly amount: number;
 }
 
+// 판정 때 purchase-svc PreviewEventRefund로 계산한 미리보기(주문 단위, transfer-refund §5 '판정·미리보기·확정의 차례')
 export interface EventCancellationDryRun {
   readonly targetOrders: number;
   readonly refundTotal: number;

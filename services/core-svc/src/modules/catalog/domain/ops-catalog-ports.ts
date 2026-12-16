@@ -34,6 +34,7 @@ export interface OpsCatalogStore {
   updateProductionAliases(input: { productionId: string; aliases: readonly string[]; actorId: string; reason: string; expectedVersion: number; now: Date }): Promise<OpsWriteResult>;
 }
 
+/** 쓰기 결과. 'ok'는 새 판 번호, 'not-found'는 없거나 남의 것, precondition-failed는 지금 판(If-Match 불일치)이다 */
 export type OpsWriteResult = { status: 'ok'; version: number } | 'not-found' | { status: 'precondition-failed'; version: number };
 
 export const OPS_CATALOG_STORE = Symbol('OPS_CATALOG_STORE');

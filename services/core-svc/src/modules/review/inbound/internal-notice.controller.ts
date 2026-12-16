@@ -67,6 +67,7 @@ function problemOf(e: ReviewProblem): ProblemError {
   return new ProblemError({ type: e.type, status: e.status, title: e.title, extensions: e.extensions });
 }
 
+// Roles의 'public'은 역할 검사를 건너뛴다는 뜻이고, 내부 토큰은 InternalToken401Guard가 따로 본다
 @Controller('internal/v1/reviews')
 @UseGuards(InternalToken401Guard)
 export class InternalNoticeController {
@@ -82,6 +83,7 @@ export class InternalNoticeController {
         noticeId: body.noticeId,
         reviewIds: body.reviewIds,
         receivedAtMs: Date.parse(body.receivedAt),
+        // H10(10시간 기한)은 부처 요청, H24(24시간)는 일반 요청이다
         kind: body.deadline === 'H10' ? 'MINISTRY' : 'GENERAL',
         reason: body.reason,
       });

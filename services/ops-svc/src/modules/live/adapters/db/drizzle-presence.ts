@@ -16,6 +16,9 @@ export class DrizzlePresence implements PresenceStore {
   constructor(@Inject(DATABASE) private readonly database: Database) {}
 
   async touch(e: PresenceEntry & { eventId: string; nowMs: number }): Promise<void> {
+    // 같은 사람·회차의 하트비트는 새 행을 만들지 않고 마지막 목격 시각만 민다.
+    // greatest로 두는 까닭: 늦게 도착한 옛 하트비트가 시각을 뒤로 돌리면, 살아 있는 접속자가
+    // 창(windowMs) 밖으로 밀려 관제 화면에서 사라진다.
     await this.database.db.execute(sql`
       insert into ops_presence (account_ref, event_id, role, screen, last_seen_at)
       values (${e.accountRef}::uuid, ${e.eventId}::uuid, ${e.role}, ${e.screen}, ${new Date(e.nowMs)}::timestamptz)

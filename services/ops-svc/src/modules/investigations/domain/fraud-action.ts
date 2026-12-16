@@ -39,6 +39,10 @@ const assertTime = (name: string, v: number): void => {
   if (!Number.isFinite(v)) throw problem('invalid-time', 400, `${name}이 유한한 밀리초가 아닙니다`);
 };
 
+/**
+ * 조치 요청(표 취소·이용 제한·제한 풀기)이 지금 사건 상태에서 가능한지 확인하고,
+ * 다음 사건 상태·요청 만료 시각·취소 대상 표를 계산한다. 취소 대상 표가 비면 던진다.
+ */
 export function actionRequestDecision(o: {
   readonly case: FraudCaseRecord;
   readonly nowMs: number;
@@ -116,6 +120,7 @@ export function actionRequestDecision(o: {
   return { nextStatus, expiresAtMs: o.action === 'CANCEL_TICKETS' ? o.case.cancelDeadlineAtMs : now + ACTION_EXPIRY_MS, restrictionEndsAtMs, targets };
 }
 
+/** 조사 중인 사건을 정상 종료(CLEARED)로 닫고, 걸려 있던 양도 잠금을 풀 대상 계정을 모은다. */
 export function clearanceCase(o: {
   readonly case: FraudCaseRecord;
   readonly nowMs: number;
@@ -177,6 +182,10 @@ export function receiveAppeal(o: {
   return { result: 'SUBMITTED', next, events: [event] };
 }
 
+/**
+ * 조치 알림을 받은 결제자의 이의를 접수한다. 알림 뒤 30일 안의 글만 받고, 받으면 사건을 OBJECTED로 바꾼다.
+ * 받은 사람(holder)의 진술은 판단 대상이 아니라 기록만 남긴다.
+ */
 export function receiveObjection(o: {
   readonly case: FraudCaseRecord;
   readonly accountId: string;
@@ -211,6 +220,11 @@ export function receiveObjection(o: {
   return { result: 'ACCEPTED', next, events: [event] };
 }
 
+/**
+ * 접수된 이의를 계정별로 판정한다. 남은 이의가 있으면 OBJECTED로 두고,
+ * 전부 인정되고 원상 복구가 끝났으면 REVERSED, 일부만 인정돼 풀 제한이 있으면 OBJECTED,
+ * 그 밖은 ACTIONED로 되돌린다.
+ */
 export function decideObjections(o: {
   readonly case: FraudCaseRecord;
   readonly decisions: readonly { accountId: string; decision: 'ACCEPTED' | 'REJECTED'; reason: string }[];
@@ -261,6 +275,7 @@ export function decideObjections(o: {
   return { next, liftAccountIds: [...new Set(liftAccountIds)], events };
 }
 
+/** 조치한 계정 모두의 이의 기간이 지나고 미결 이의·열린 승인이 없으면 사건을 CLOSED로 닫는다. */
 export function closeActionedCaseIfDue(o: { case: FraudCaseRecord; nowMs: number; openApproval: boolean }): { close: boolean; next: FraudCaseRecord; events: FraudCaseEventRecord[] } {
   if (o.case.status !== 'ACTIONED' || o.case.closedAtMs !== null || o.openApproval) return { close: false, next: o.case, events: [] };
   const actioned = active(o.case).filter((m) => m.actionNotifiedAtMs !== undefined && m.actionNotifiedAtMs !== null);
@@ -291,6 +306,10 @@ export function approvalSummaryAllowed(o: {
   return true;
 }
 
+/**
+ * 조치 승인자가 될 수 있는지(요청자 아님·commander·가명처리 지정 없음), 요약을 봤는지,
+ * 요청 범위 밖의 대상을 빼지 않았는지 확인한다. 통과하면 실제로 뺄 계정·표 목록을 돌려준다.
+ */
 export function approvalDecisionCheck(o: {
   action: FraudAction;
   requesterId: string;

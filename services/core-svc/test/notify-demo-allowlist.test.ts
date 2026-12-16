@@ -18,8 +18,9 @@ import { vapidKeys } from './fan-notify-support.js';
 type Env = Record<string, string | undefined>;
 
 /**
- * 계획 §12.4.1의 새 공개 함수 둘. 시험 커밋은 src에 빈 뼈대를 넣지 않고, 이름 가져오기는 구현 전까지 core-svc typecheck(test 폴더 포함)를
- * 깨므로 이름으로 찾아 부른다. 구현 전 트리에서는 'is not a function'으로 실패하고 typecheck는 깨지지 않는다.
+ * 계획 §12.4.1의 공개 함수 둘. config.ts에 있지만 이름으로 찾아 부른다.
+ * 시험을 먼저 쓸 때 정적 import가 core-svc typecheck(test 폴더 포함)를 깨지 않게 만든 방식이고,
+ * 함수가 없거나 이름이 바뀌면 실행 때 'is not a function'으로 분명히 실패한다.
  * 오류 문구에 PEAKET_NOTIFY_TEST_ALLOWLIST·메일·문자를 넣지 않는다(이 오류로 '던진다' 단언이 거짓 통과하지 않게).
  */
 const plannedFn = (name: string): ((env: Env) => unknown) => {

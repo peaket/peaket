@@ -32,6 +32,7 @@ export class SeatmapTemplates {
     return { items: this.catalog.list() };
   }
 
+  // 기본 수용 인원으로 만든 좌석 배치를 함께 준다. 화면이 템플릿을 미리 그려 보는 데 쓴다.
   get(templateId: string): TemplateSummary & { layout: unknown } {
     const t = this.catalog.get(templateId);
     if (!t) throw notFound();
@@ -43,14 +44,18 @@ export class SeatmapTemplates {
   async create(q: CreateFromTemplate): Promise<SeatMapLayoutView> {
     const t = this.catalog.get(q.templateId);
     if (!t) throw notFound();
+    // 변형(variant)이 템플릿이 허용한 값인지 먼저 본다. 오류 글자는 '코드:필드' 꼴이라 쪼개 쓴다.
     const bad = variantProblem(t, q.variant);
     if (bad) throw seatmapInvalid([{ line: 0, field: `variant.${bad.split(':')[1] ?? ''}`, code: bad.split(':')[0]! }]);
     const body = templateLayout(t, q.targetCapacity);
     if (!body) throw seatmapInvalid([{ line: 0, field: 'targetCapacity', code: 'TARGET_TOO_SMALL' }]);
     const cur = await this.store.current(q.productionId, q.who.tenantId);
     if (cur === 'not-found') throw notFound();
+    // 이미 좌석이 있는 공연은 replace 없이 덮어쓰지 않는다. 판을 예약한 뒤 좌석이 바뀌면
+    // 기존 예매와 좌석표가 어긋나기 때문이다.
     const existing = cur?.doc.sections.reduce((n, s) => n + s.seats.length, 0) ?? 0;
     if (existing > 0 && !q.replace) throw seatmapReplaceRequired(existing);
+    // 저장은 기존 판 번호를 If-Match로 다시 확인한다(그 사이 다른 저장이 있으면 412).
     body.layoutVersion = cur?.version ?? 0;
     return this.layouts.save({
       productionId: q.productionId,

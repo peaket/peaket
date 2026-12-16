@@ -191,6 +191,8 @@ export class NotificationResends {
     };
   }
 
+  // 한도는 이 인스턴스의 메모리에서만 센다. 서버가 여러 대면 합계가 한도를 넘을 수 있고,
+  // 재시작하면 기록이 준다. public 관제 API의 한도와 같은 값으로 맞춘다.
   #take(actorId: string, nowMs: number): boolean {
     const limit = this.d.ratePerMinute ?? 10;
     const recent = (this.#calls.get(actorId) ?? []).filter((t) => t > nowMs - 60_000);

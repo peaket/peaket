@@ -4,6 +4,8 @@ export const SCAN_TAG_KEY = 'GuardDutyMalwareScanStatus';
 
 export type ScanVerdict = 'CLEAN' | 'THREATS_FOUND' | 'PENDING';
 
+// 태그가 없거나 아직 모르는 값이면 PENDING이다. 검사 결과를 모를 때 clean으로 넘기지 않는
+// 보수적 기본값이다.
 export function scanVerdict(tags: Record<string, string>): ScanVerdict {
   const value = tags[SCAN_TAG_KEY];
   if (value === 'NO_THREATS_FOUND') return 'CLEAN';

@@ -183,6 +183,10 @@ export interface SeatMap {
   readonly byTier: Readonly<Record<string, number>>;
 }
 
+/**
+ * 배치 판(layout_version)을 견준다. 배치 도구에 따라 숫자로도 글자로도 오므로, 둘 다 숫자면 수로 견주고
+ * 아니면 글자 차례로 견준다(섞인 꼴에서도 한쪽으로 치우치지 않게).
+ */
 const versionGreater = (a: number | string, b: number | string): boolean => {
   const na = Number(a);
   const nb = Number(b);

@@ -148,6 +148,10 @@ export function nextBusinessDay(date: string): string {
   return `${at.getUTCFullYear()}-${String(at.getUTCMonth() + 1).padStart(2, '0')}-${String(at.getUTCDate()).padStart(2, '0')}`;
 }
 
+/**
+ * 화면이 쓰는 승인 업무 보기. canApprove는 대기·상향·실패 상태에서 요청자가 아닌 승인 역할에게 참이고,
+ * 실패(FAILED)는 이미 표를 낸 사람도 다시 실행할 수 있게 한 번 더 연다.
+ */
 export const lifecycleView = (r: ApprovalLifecycleRecord, actor: OpsActor): ApprovalLifecycleView => {
   const voted = r.approvals.some((v) => v.approverId === actor.accountId);
   const pending = r.status === 'PENDING_APPROVAL' || r.status === 'ESCALATED' || r.status === 'FAILED';

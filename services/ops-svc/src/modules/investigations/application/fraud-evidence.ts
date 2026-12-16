@@ -94,12 +94,16 @@ export interface ExternalPostForm {
 }
 
 export class EvidenceBundles {
+  // #known: 자동 생성이 이미 처리한 사건 ID와 만든 묶음 ID(같은 일을 되풀이하지 않는다).
+  // #autoRetry: 자동 생성이 실패한 사건(다음 정비에서 다시 시도한다).
+  // #checkedEvents: 저장소를 한 번 훑은 회차(같은 회차를 틱마다 다시 훑지 않게 한다).
   readonly #known = new Set<string>();
   readonly #autoRetry = new Set<string>();
   readonly #checkedEvents = new Set<string>();
 
   constructor(private readonly d: EvidenceBundlesDeps) {}
 
+  /** 조치가 끝난 사건(ACTIONED·OBJECTED·REVERSED)에만 증거 묶음을 자동으로 만든다. 그 밖의 상태면 아무것도 하지 않는다. */
   async autoCreate(i: { caseId: string; actorId: string | null }): Promise<void> {
     const c = await this.d.cases.getCase(i.caseId);
     if (!c || (c.status !== 'ACTIONED' && c.status !== 'OBJECTED' && c.status !== 'REVERSED')) return;
@@ -265,6 +269,7 @@ export class EvidenceBundles {
     const postsPage = await this.d.store.listPosts({ eventId: bundle.eventId, limit: 1000 });
     const posts = postsPage.items;
 
+    // AUTHORITY: 승인된 기관 요청 범위 안의 행만 골라 제출 파일을 만들고, 그 요청에 첨부한다.
     if (body.kind === 'AUTHORITY') {
       if (!body.dataRequestId) throw bareProblem('data-request-required', 422, '접수된 기관 요청 번호가 필요합니다');
       const scope = await this.d.dataRequests.approvedScope({ dataRequestId: body.dataRequestId, eventId: bundle.eventId });
@@ -310,6 +315,7 @@ export class EvidenceBundles {
       return this.#exportView(record);
     }
 
+    // PROMOTER: 그 회차에서 끝난 사건을 요약한 CSV다. 건수만 담고 개인정보 원문은 넣지 않는다.
     if (body.kind === 'PROMOTER') {
       const closed = await this.d.store.listClosedCases(bundle.eventId);
       const event = await this.d.eventInfo.get(bundle.eventId);
@@ -332,6 +338,7 @@ export class EvidenceBundles {
       return result;
     }
 
+    // COMPLAINT: 수사기관 제출용 사건 요약 JSON이다. 묶음 manifest 해시로 증거 파일과 연결한다.
     const c = await this.d.cases.getCase(bundle.caseId);
     if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
     const cluster = (await this.d.cases.getCluster(c.clusterId)) ?? ({
@@ -365,6 +372,7 @@ export class EvidenceBundles {
     return packet;
   }
 
+  /** 봉인된 묶음의 접속기록 사슬과 파일 해시를 다시 확인한다. 정비 타이머가 주기적으로 부른다. */
   async verifyDue(_nowMs: number): Promise<{ checked: number; mismatched: number }> {
     const bundles = await this.#allBundles();
     let checked = 0;
@@ -581,6 +589,7 @@ export class EvidenceBundles {
       manifestSha256: null,
       queries: {},
       s3Prefix: `evidence/${c.caseId}/${bundleId}/`,
+      // 새 묶음은 이의(OBJECTION) 보존으로 시작한다. 이의 기간이 끝나기 전에는 파기하지 않는다.
       holdReason: 'OBJECTION',
       holdEndRequestedBy: null,
       holdEndRequestedAtMs: null,
@@ -599,6 +608,8 @@ export class EvidenceBundles {
     expected: readonly EvidenceBundleStatus[],
     o?: { idem?: IdempotentWrite; result?: unknown },
   ): Promise<boolean> {
+    // 저장소가 묶음 갱신과 접속기록 추가를 한 트랜잭션에 할 수 있으면 그 길을 쓴다.
+    // 없으면(메모리 판 등) 갱신이 성공한 뒤에 접속기록을 따로 남긴다.
     if (this.d.store.updateBundleWithCustody) return this.d.store.updateBundleWithCustody(next, custody, expected, o);
     if (!(await this.d.store.updateBundle(next, expected))) return false;
     await this.d.store.appendCustody(next.bundleId, custody);
@@ -706,6 +717,7 @@ export class ExternalPosts {
     }
     const postId = randomUUID();
     const key = originalKeyOf(postId, valid.extension);
+    // 캡처는 먼저 격리 구역에 넣는다. 악성 코드 검사(scanDue)가 CLEAN으로 끝나야 원본·보기용 사본을 만든다.
     await this.d.captures.putQuarantine(key, form.capture.bytes, valid.mediaType);
     const matched = form.claimedSeats
       ? await this.d.seats.match({ eventId: form.eventId, claimedSeats: form.claimedSeats }).catch(() => [])
@@ -786,6 +798,7 @@ export class ExternalPosts {
     for (const post of rows) {
       if (post.matchedTicketIds.length > 0) continue;
       const event = await this.d.eventInfo.get(post.eventId);
+      // 사건에 쓰이지 않은 캡처는 공연 뒤 30일이 지나야 지운다. 그동안은 수사·분쟁에 쓸 수 있다.
       if (!event || nowMs < event.showAtMs + 30 * DAY) continue;
       try {
         if (this.d.disposer?.disposeCapture) await this.d.disposer.disposeCapture(`captures/${post.postId}/`);
@@ -842,6 +855,7 @@ export class ExternalPosts {
   }
 }
 
+/** 정비 타이머: 묶음 생성 → 검증 → 파기 → 외부 게시물 검사·파기를 한 바퀴씩 돌린다. 한 단계가 실패해도 다음 단계는 계속한다. */
 export function startEvidenceSweep(o: { evidence: EvidenceBundles; posts: ExternalPosts; intervalMs: number; now?: () => number }): { tick(): Promise<void>; stop(): void } {
   const timer = setInterval(() => void tick(), o.intervalMs);
   timer.unref?.();

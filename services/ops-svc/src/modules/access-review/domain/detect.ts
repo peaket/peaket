@@ -9,7 +9,9 @@ import { isWithinSchedule, kstClock, maskedNetwork, scheduleFor, type AllowedNet
 
 const HOUR_MS = 60 * 60 * 1000;
 
+/** 한 번에 1만 건 이상 내려받으면 BULK_DOWNLOAD다([가정], 정본은 위 머리 주석의 계획 §4.2) */
 export const BULK_DOWNLOAD_THRESHOLD = 10_000;
+/** 같은 조건의 내려받기가 24시간 안에 3회 이상이면 REPEAT_DOWNLOAD다([가정]) */
 export const REPEAT_DOWNLOAD_COUNT = 3;
 export const REPEAT_DOWNLOAD_WINDOW_MS = 24 * HOUR_MS;
 /** 근거에 남기는 접속기록 ID 수 상한 */

@@ -94,6 +94,7 @@ export class S3MacAnchorStore implements MacAnchorStore {
   async list(fromSeq: number, toSeq: number): Promise<readonly MacAnchor[]> {
     const out: MacAnchor[] = [];
     let token: string | undefined;
+    // StartAfter는 첫 쪽에만 싣는다. 이후 쪽은 ContinuationToken이 이어 받는다(S3가 둘을 함께 받지 않는다)
     const startAfter = fromSeq > 1 ? macAnchorObjectKey(fromSeq - 1) : undefined;
     do {
       const page = await this.#client.send(new ListObjectsV2Command({ Bucket: this.o.bucket, Prefix: MAC_ANCHOR_PREFIX, ...(startAfter && !token ? { StartAfter: startAfter } : {}), ...(token ? { ContinuationToken: token } : {}) }));

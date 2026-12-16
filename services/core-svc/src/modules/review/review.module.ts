@@ -1,4 +1,8 @@
 // review 모듈 조립. 메모리(단위 시험)와 Drizzle(운영) 저장소를 고른다.
+// 후기·신고·법정 통보·후기 사진의 컨트롤러를 한 모듈에 묶고, 저장소·자격 확인·알림·사건 연결을
+// storage 값에 따라 갈아 끼운다. 자격 확인·팬 정보 대역이 없으면 '쓸 수 없음'(503)으로 채워 fail-closed로 두고,
+// 알림·사건 연결이 없으면 로그 대역으로 둔다.
+// 정본: docs/data.md §2 review·content_report·review_image, docs/planning/03 POL-042·POL-044, ADR-0066·0278.
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { type Clock, type Database, CLOCK, DATABASE, INTERNAL_TOKEN, PLATFORM_LOGGER, type PlatformLogger, type SettingsStore } from '@peaket/platform';
 import { MemoryCatalogRepository, MemoryImageObjectStore, type CatalogRepository, type ImageObjectStore, type ImageProcessing, unavailableImageProcessing } from '../catalog/index.js';
@@ -47,6 +51,11 @@ export interface DatabaseReviewWiring {
 
 @Module({})
 export class ReviewModule {
+  /**
+   * storage가 'memory'면 시험·개발 대역을, 'database'면 Drizzle 저장소를 쓴다.
+   * 대역을 넘기지 않은 자리는 쓸 수 없음 대역(Unavailable*)이나 로그 대역으로 채운다.
+   * 후기 사진은 images 대역의 객체 저장소·처리기를 그대로 쓰고, 없으면 메모리 객체 저장소를 쓴다.
+   */
   static register(o: { storage: 'memory'; wiring?: MemoryReviewWiring } | ({ storage: 'database' } & DatabaseReviewWiring)): DynamicModule {
     const controllers = [ReviewController, OpsReviewController, InternalReviewController, InternalNoticeController, ReviewImageController];
     const imageWiring = o.storage === 'memory' ? o.wiring?.images : o.images;

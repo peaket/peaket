@@ -44,6 +44,7 @@ export class GrpcWalletReminderSource implements WalletReminderSource {
     const rows = Array.isArray(v.candidates) ? (v.candidates as Record<string, unknown>[]) : [];
     const candidates: WalletReminderCandidate[] = [];
     for (const r of rows) {
+      // 이번 안내 대상은 발급·사용 중 티켓뿐이다. 그 밖의 상태는 후보에서 빼고 다음 쪽으로 넘어간다.
       const status = STATUS[String(r.status)];
       if (!status) continue;
       candidates.push({

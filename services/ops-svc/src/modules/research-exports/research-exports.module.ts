@@ -1,4 +1,5 @@
 // F-04-19 연구 내보내기 모듈. 조사 모듈과 다른 배포(ops-research)에서 조립한다.
+// 이유: 연구자는 연구용 가명 데이터만 다루므로, 관제 프로세스와 권한·환경 값을 섞지 않는다.
 import { type DynamicModule, Module } from '@nestjs/common';
 import { ResearchExports } from './application/research-exports.js';
 import { ResearchExportsController } from './inbound/research-exports.controller.js';
@@ -25,6 +26,7 @@ export interface ResearchExportsModuleDeps {
   readonly identity: ResearchDesignations;
   readonly schedule: ResearchSchedule;
   readonly now: () => number;
+  /** 만료 내보내기 정리 실패를 받는다. 없으면 로그로 남긴다. 정리 실패 때문에 요청 처리를 멈추지 않으려는 것이다 */
   readonly onCleanupError?: (e: unknown) => void;
 }
 

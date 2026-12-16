@@ -1,4 +1,5 @@
 // IR-05: 명령 12(PG_ASSIGN)도 적용 확인 행이 있으면 상세 응답의 delivery가 APPLY_CHECK여야 한다(B16, ADR-0365 결정 14).
+// 설정형 명령의 적용 확인을 화면이 읽는 길이라, 저장소·적용 확인 칸이 빠져도 delivery 판정은 흔들리지 않아야 한다.
 import { describe, expect, test } from 'vitest';
 import { GetCommand } from '../src/modules/commands/application/get-command.js';
 import { applyCheckViewOf, type ApplyCheckRow, type ApplyCheckStore, type Command, type CommandStore } from '../src/modules/commands/index.js';

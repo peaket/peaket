@@ -54,6 +54,8 @@ export class DrizzlePartnerNoticeStore implements PartnerNoticeStore {
         createdAt: new Date(record.createdAtMs),
       });
     } catch (e) {
+      // 23505는 (sent_by, idempotency_key) 유일 제약 위반이다. 다른 요청이 같은 키로 먼저 넣었다는 뜻이라
+      // 부르는 쪽이 기존 공지를 찾아 같은 요청인지 견주도록 Conflict 오류로 바꾼다.
       if (pgCode(e) === '23505') throw new PartnerNoticeInsertConflictError(e);
       throw e;
     }
@@ -72,6 +74,7 @@ export class DrizzlePartnerNoticeStore implements PartnerNoticeStore {
     const conditions: SQL[] = [];
     if (query.eventId) conditions.push(eq(partnerNotice.eventId, query.eventId));
     if (query.after) {
+      // (sent_at, id) 키셋이다. 보낸 시각이 같아도 id로 이어 읽어 행을 건너뛰거나 겹쳐 읽지 않는다.
       const after = query.after;
       const older = or(
         lt(partnerNotice.sentAt, new Date(after.sentAtMs)),

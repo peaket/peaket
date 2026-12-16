@@ -1,4 +1,5 @@
 // ticket-svc TransferLockService gRPC 클라이언트. 사건 판·최대 기한·계정 목록을 그대로 넘긴다.
+// set은 표마다 잠갔는지·철회한 양도 제안이 있는지를 돌려주므로, 사건 응답에 실을 수를 여기서 센다.
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { ticketV1Ticket } from '@peaket/contracts/proto';
@@ -28,6 +29,10 @@ export class GrpcTransferLocks implements TransferLocks {
     });
   }
 
+  /**
+   * 계정들의 양도 잠금을 건다. 표마다 결과가 오므로 잠긴 표 수, 철회한 양도 제안 수,
+   * 표를 쥔 계정별 표 목록을 세어 사건 응답에 싣는다. 잠그지 못한 표는 세지 않는다.
+   */
   async set(i: { caseId: string; eventId: string; accountIds: readonly string[]; version: number; expiresAtMs: number; actedBy: string }) {
     const out = await this.#call({
       case_id: i.caseId,
@@ -73,6 +78,7 @@ export class GrpcTransferLocks implements TransferLocks {
 }
 
 export class UnavailableTransferLocks implements TransferLocks {
+  // 주소가 없는 조립(local·ci)에서 잠금이 걸린 것처럼 보이지 않게 항상 실패한다
   async set(): Promise<never> {
     throw new Error('ticket-svc TransferLockService 주소가 없다');
   }

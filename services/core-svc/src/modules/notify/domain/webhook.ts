@@ -1,4 +1,7 @@
 // 파트너 웹훅 도메인(BUILD_ORDER BAT-610 서버 잔여, FR-025, ADR-0053·0109, docs/features/notify.md §9).
+// 웹훅은 파트너 서버로 사건(주문 확정·취소, 공연 취소 등)을 우리가 밀어 보내는 통로다.
+// 이 파일은 저장 모양, 응답 모양, 주소 규칙, 서명, 재시도 간격, 실패한 엔드포인트를 닫는 규칙을 정한다.
+// 저장·발송은 포트(ports.ts) 뒤에 있고, 실제 HTTPS 전송은 발송기 어댑터가 맡는다.
 import { createHmac, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 
@@ -82,7 +85,11 @@ const redeliveryConflict = () => new WebhookProblem('webhook-delivery-not-redeli
 const PRIVATE_HOST = /^(localhost|.*\.localhost|.*\.local|.*\.internal|metadata\.google\.internal)$/i;
 const NUMERIC_HOST = /^\d+$/;
 
-/** 등록·고치기 때 보는 주소 규칙. DNS 해석 뒤 사설 IP 검사는 발송기가 다시 한다. */
+/**
+ * 등록·고치기 때 보는 주소 규칙. https·443 포트만 받고, IP 주소와 사설·루프백 이름은 거절한다.
+ * 이 검사는 우리가 파트너 대신 사내망을 찌르지 않게(SSRF) 하는 첫 그물이다.
+ * 이름이 사설 IP로 풀리는 경우는 여기서 알 수 없으므로, DNS 해석 뒤 사설 IP 검사는 발송기가 다시 한다.
+ */
 export function checkWebhookUrl(value: string): void {
   let url: URL;
   try {
@@ -118,15 +125,22 @@ export function retryDelayMs(attemptCount: number): number | null {
 export const FAILING_WINDOW_MS = 5 * 24 * 60 * 60 * 1000;
 export const FAILING_DEAD_THRESHOLD = 50;
 
+/**
+ * DEAD 발송이 충분히 쌓였고(50건) 그 뒤로 성공이 없었는지 본다.
+ * 성공이 한 번도 없으면 마지막 성공 시각은 null이라 기간을 볼 수 없으므로, 문턱만 넘으면 닫는다.
+ * 닫힌 엔드포인트는 파트너가 고칠 때까지 발송을 만들지 않는다.
+ */
 export function shouldDisableEndpoint(now: Date, lastSuccessAt: Date | null, deadCount: number): boolean {
   if (deadCount < FAILING_DEAD_THRESHOLD) return false;
   return lastSuccessAt === null || now.getTime() - lastSuccessAt.getTime() > FAILING_WINDOW_MS;
 }
 
+/** 지금 유효한 비밀들. 교체 유예(previousSecretValidUntil)가 남았으면 옛 비밀도 함께 받아 준다 */
 export const activeSecrets = (e: WebhookEndpointRecord, now: Date): string[] =>
   e.previousSecret && e.previousSecretValidUntil && e.previousSecretValidUntil.getTime() > now.getTime() ? [e.secret, e.previousSecret] : [e.secret];
 
 
+/** 저장 모양을 응답 모양으로 바꾼다. 비밀 원문은 빼고 발급 시각·교체 유예 끝만 싣는다 */
 export function endpointView(e: WebhookEndpointRecord): WebhookEndpointView {
   return {
     endpointId: e.endpointId,
@@ -155,6 +169,7 @@ export function deliveryView(d: WebhookDeliveryRecord): WebhookDeliveryView {
   };
 }
 
+/** If-Match의 강한 ETag(`"7"`)만 받는다. 없으면 428, 모양이 틀리면 412다(약한 ETag·와일드카드는 받지 않는다) */
 export function parseIfMatch(value: string | undefined): number {
   if (value === undefined) throw preconditionRequired();
   const m = /^"(\d+)"$/.exec(value.trim());

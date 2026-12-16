@@ -1,4 +1,7 @@
 // 뿌리 모듈: 컨텍스트 모듈과 공용 설정(DB)을 모은다. catalog·review·shop·notify·export를 싣는다.
+// register는 'database'(운영)와 'memory'(시험) 가운데 하나만 받는다. 어느 쪽인지 반드시 적게 해
+// 저장소를 빠뜨린 채 조용히 메모리로 뜨는 일을 막는다. 선택 연결이 없으면 그 경로는 대역(메모리 또는 '쓸 수 없음')이 된다.
+// 정본: docs/architecture.md §3.1(서비스 경계), docs/data.md(표), ADR-0241(DB 역할·행 보안).
 import { type DynamicModule, Module } from '@nestjs/common';
 import { type Database, databaseModule } from '@peaket/platform';
 import { CatalogModule, type EventPgAssignmentStore, type HomeMemoryWiring, type MediaWiring, type MemoryCatalogRepository, type OpsApprovalClient, type PayoutRegistrationPort, type PgAssignmentPublisher, type PgDefaults, type SaleConfigMetrics, type SaleConfigStore, type SaleOpen, type SaleReopenPort, type SaleSuspensionPendingLookup, type SellerChangeAuditSink } from './modules/catalog/index.js';

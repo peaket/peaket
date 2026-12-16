@@ -2,10 +2,14 @@
 // 키 수명은 다루지 않는다. 시험은 키를 지워(clearCounter, removeAll) 수명 끝·재시작을 흉내 낸다. failing을 참으로 두면 모든 호출이 StockUnavailable이다.
 import { type MerchStock, type RebuildReservation, type ReserveInput, type ReserveResult, StockUnavailable } from '../domain/merch-ports.js';
 
+/** 상품 하나의 재고 슬롯. stock이 undefined면 카운터가 아직 만들어지지 않은 것이다(NO_COUNTER) */
 interface Slot {
   stock: number | undefined;
+  /** 주문 → 예약 만료 시각(ms) */
   resv: Map<string, number>;
+  /** 주문 → 예약 수량(되돌릴 때 더한다) */
   resvQty: Map<string, number>;
+  /** 계정 → 그 계정이 아직 결제하지 않은 주문(같은 상품을 두 번 잡지 않게) */
   unpaid: Map<string, string>;
 }
 

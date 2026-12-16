@@ -125,6 +125,7 @@ export class ShopOrderController {
     @IdempotencyRequest() once: IdempotencyRequest,
     @Req() request: FastifyRequest,
   ): Promise<CancellationView> {
+    // 재인증 토큰은 계약 머리 검증을 거친 값과 원본 머리 중 있는 쪽을 쓴다. 재인증이 필요한 취소면 하위가 403 reauth-required로 답한다.
     const token = typeof request.headers['x-reauth-token'] === 'string' ? request.headers['x-reauth-token'] : headers['X-Reauth-Token'];
     try {
       return await shopGuard(() => this.cancelOrder.run(me.accountId, me.sessionId, p.orderId, { itemIds: body.itemIds, refundAccount: body.refundAccount }, once, token));

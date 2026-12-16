@@ -11,6 +11,7 @@ import { AuthoritySourceError } from '../domain/authority-extract.js';
 
 /** 자료 주인 호출 한 번의 상한(ms, 정본 §9·계약 [가정]) */
 export const AUTHORITY_SOURCE_CALL_MS = 5_000;
+/** proto-loader 옵션: 필드 이름을 계약 그대로(keepCase) 두고, 64비트 정수는 Number, 열거형은 이름으로 읽는다 */
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 
 type Reply = Record<string, unknown>;

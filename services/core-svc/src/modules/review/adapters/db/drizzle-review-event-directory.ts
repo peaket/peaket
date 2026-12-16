@@ -13,6 +13,7 @@ export class DrizzleReviewEventDirectory implements ReviewEventDirectory {
       select e.id as event_id, e.production_id, e.starts_at, e.ends_at, e.status, p.sale_review, p.sale_approved_at
       from event e join production p on p.id = e.production_id
       where e.id = ${eventId}::uuid limit 1`);
+    // 드라이버에 따라 결과가 `{ rows }`로 오거나 배열로 온다. 둘 다 받는다
     const rows = ((result as unknown as { rows?: Row[] }).rows ?? (result as unknown as Row[])) as Row[];
     const r = rows[0];
     if (!r) return undefined;

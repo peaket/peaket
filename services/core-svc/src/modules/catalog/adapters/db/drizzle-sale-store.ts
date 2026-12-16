@@ -227,6 +227,10 @@ export class DrizzleSaleStore implements SaleStore {
     }, { tenantId });
   }
 
+  /**
+   * 사본으로 넘긴 판을 적는다. 앞으로만 간다: 지금 사본 판 이하이고 이미 적힌 값보다 클 때만 쓴다.
+   * 늦게 도착한 옛 작업이 더 새 판을 덮지 않게 하는 조건이다.
+   */
   async markCopied(listId: string, tenantId: string, copySeq: number): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx
@@ -255,6 +259,7 @@ export class DrizzleSaleStore implements SaleStore {
     }, { tenantId });
   }
 
+  /** 사본 지우기가 끝난 지운 기록을 지운다(같은 공연·명단 키·판 하나만) */
   async dropDone(productionId: string, tenantId: string, listKey: string, copySeq: number): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx
@@ -694,6 +699,10 @@ export class DrizzleSaleMaintenanceStore implements SaleMaintenanceStore {
     return rows.map(asMaintenance);
   }
 
+  /**
+   * 파기한다. 이 트랜잭션은 명단 행만 잠그고(공연 행과 겹치지 않는다), 구성원을 chunk행씩 지운 뒤 명단 행을 지운다.
+   * 남기는 지운 기록(새 사본 판)은 판매 자격 사본에서 그 명단을 지우는 정비 작업이 쓴다.
+   */
   async purge(list: MaintenanceList, now: Date, chunk: number, signal?: AbortSignal): Promise<{ eventIds: string[]; copySeq: number } | undefined> {
     return this.db.transaction(async (tx) => {
       // 명단 행을 잡고 파기 시각을 다시 본다. 올리기·회차 더하기·고치기는 이 행을 고치므로 그 사이 늦춰졌으면 지우지 않는다(data.md §5)

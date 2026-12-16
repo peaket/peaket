@@ -10,8 +10,11 @@ import type { CommandExecutor, ControlDeliverer } from '../modules/commands/doma
 import type { EventRefundStarter, RefundFault, RefundKind, RefundPg } from './grpc-event-refunds.js';
 import type { ControlSender } from './grpc-control-sender.js';
 
+/** 환불 사유 코드(refund.proto Fault). 셋 밖의 값은 명령 값이 틀린 것으로 본다 */
 const FAULTS = new Set(['ORGANIZER', 'FORCE_MAJEURE', 'CONTENT_CHANGE']);
+/** 규모 변경 값(core-svc 관제 API Scale). 둘 밖의 값은 명령 값이 틀린 것으로 본다 */
 const SCALES = new Set(['LARGE', 'MEDIUM']);
+/** 결제사 이름(정본 PgName). 모르는 값은 빼고 보낸다 */
 const PGS = new Set(['TOSS', 'PORTONE', 'SIMULATOR']);
 /** 판매 중지 사유 코드(ADR-0123 결정 2) */
 const SUSPENSION_REASON_CODES = new Set(['SELLER_IDENTITY', 'LEGAL_REQUEST', 'FRAUD_SUSPECTED', 'OTHER']);

@@ -6,6 +6,7 @@ export class MemoryFraudAppealViews implements FraudAppealViews {
   readonly rows = new Map<string, FraudAppealViewRecord>();
   private readonly keyOf = (v: { accountId: string; caseId: string }): string => `${v.accountId}:${v.caseId}`;
 
+  /** 같은 사건의 사본은 판이 더 높을 때만 덮는다(늦게 온 옛 사본이 새 사본을 되돌리지 않게). updatedAtMs가 없으면 지금 시각을 쓴다 */
   async set(v: FraudAppealViewRecord): Promise<void> {
     const k = this.keyOf(v);
     const prev = this.rows.get(k);

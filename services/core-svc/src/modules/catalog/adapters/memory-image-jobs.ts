@@ -57,6 +57,7 @@ export class MemoryImageJobStore implements ImageJobStore {
     return due.map((row) => ({ ...row, derivativeKeys: [...row.derivativeKeys] }));
   }
 
+  /** 원본을 올리기 전에 자리만 잡는다. next_attempt_at이 비어 있어 워커가 집지 않고, activate가 채워야 집힌다 */
   async reserve(record: { id: string; sourceKey: string; kind: ImageJobKind; now: Date }): Promise<ImageJobRecord | undefined> {
     const existing = this.rows.get(record.sourceKey);
     if (existing) return existing;
@@ -80,6 +81,7 @@ export class MemoryImageJobStore implements ImageJobStore {
     return { ...row, derivativeKeys: [] };
   }
 
+  /** reserve가 잡아 둔 작업을 집을 수 있게 next_attempt_at을 채운다. 아직 자리만 잡힌 PENDING 행에만 듣는다 */
   async activate(sourceKey: string, now: Date): Promise<boolean> {
     const row = this.rows.get(sourceKey);
     if (!row || row.status !== 'PENDING' || row.nextAttemptAt !== null || row.resultStatus !== null) return false;

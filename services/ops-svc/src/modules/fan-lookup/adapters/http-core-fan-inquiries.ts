@@ -33,6 +33,7 @@ export class HttpCoreFanInquiries implements FanInquiries {
     if (!res.ok) throw new Error(`core-svc fan inquiries ${res.status}`);
     const body = (await res.json().catch(() => undefined)) as { items?: unknown } | undefined;
     const items = Array.isArray(body?.items) ? body.items : [];
+    // 모양이 깨진 항목은 빼고 나머지를 쓴다. 한 건 때문에 팬 조회 전체를 503으로 닫지 않으려는 것이다.
     return items.flatMap((raw) => {
       const v = (raw ?? {}) as Record<string, unknown>;
       if (typeof v.inquiryId !== 'string') return [];

@@ -101,6 +101,7 @@ export class DrizzleContractApprovalStore implements ContractApprovalStore {
           const found = await this.find(r.approvalId);
           return { record: found ?? r, created: false };
         }
+        // 파트너사 하나에는 열린 계약 변경 승인이 하나만 있게 한다. 다른 승인이 열려 있으면 'conflict'다.
         const open = await tx
           .select({ id: approvalRequest.id })
           .from(approvalRequest)
@@ -139,6 +140,7 @@ export class DrizzleContractApprovalStore implements ContractApprovalStore {
         return { record: r, created: true };
       });
     } catch (e) {
+      // 23505(유일 제약 위반)는 다른 요청이 같은 승인을 먼저 넣은 경합이다. 있으면 그 행을 쓴다.
       if (pgCode(e) === '23505') {
         const found = await this.find(r.approvalId);
         if (found) return { record: found, created: false };
@@ -165,6 +167,7 @@ export class DrizzleContractApprovalStore implements ContractApprovalStore {
   async save(r: ContractApprovalRecord, audit?: AuditRecord, vote?: ApprovalVote): Promise<boolean> {
     if (!UUID.test(r.approvalId)) return false;
     return this.db.transaction(async (tx) => {
+      // 읽은 판(version - 1)일 때만 바꾼다. 두 승인이 동시에 와도 한 번만 반영된다.
       const updated = await tx
         .update(approvalRequest)
         .set({ status: r.status, closeReason: r.closeReason, approverId: r.approverId, updatedAt: r.updatedAt, version: r.version })
@@ -187,6 +190,7 @@ export class DrizzleContractApprovalStore implements ContractApprovalStore {
     if (filter.status && filter.status.length > 0) conditions.push(inArray(approvalRequest.status, [...filter.status]));
     if (filter.requesterId) conditions.push(eq(approvalRequest.requestedBy, filter.requesterId));
     if (filter.awaitingApprover) {
+      // 내가 요청하지 않은, 아직 끝나지 않은 승인만 본다(자기 승인 금지).
       conditions.push(inArray(approvalRequest.status, ['PENDING_APPROVAL', 'FAILED']));
       conditions.push(ne(approvalRequest.requestedBy, filter.awaitingApprover));
     }

@@ -1,4 +1,7 @@
 // 받는 층: 상품 정산서 원천(payment-svc 내부 호출, settlement §4.5). 같은 PEAKET_INTERNAL_TOKEN을 쓴다.
+// GET internal/v1/shop/product-settlement-items?from=YYYY-MM-DD&to=YYYY-MM-DD.
+// 두 날짜는 정산 기준일 범위이고 둘 다 필수다. 형식이 틀리면 400으로 거절한다.
+// 응답은 정산 항목 배열이며, 금액·수수료율은 payment-svc가 정산서를 만들 때 그대로 쓴다.
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ContractRouteSchema, InternalTokenGuard, ProblemError, Roles } from '@peaket/platform';
 import { z } from 'zod';

@@ -169,6 +169,7 @@ export class GrpcMerchPayments implements MerchPayments {
     const v = await this.#call('BatchGetPayments', { order_ids: [...orderIds] }, DEADLINE.batch);
     const rows = Array.isArray(v.payments) ? (v.payments as Record<string, unknown>[]) : [];
     return rows.map((r) => {
+      // 모르는 상태는 UNSPECIFIED로 접는다. 이 값을 '결제됨'으로 해석하는 곳이 없어야 한다.
       const status = str(r.status).replace(/^PAYMENT_STATUS_/, '');
       const failure = str(r.failure_category).replace(/^FAILURE_CATEGORY_/, '');
       return {

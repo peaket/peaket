@@ -1,5 +1,6 @@
 // ticket-svc ScannerDeviceService gRPC 클라이언트(ADR-0148, BAT-450).
 // 운영자 권한·감사는 ops-svc가 마치고, 기기 원장의 쓰기는 이 클라이언트로 ticket-svc에 맡긴다.
+// 응답의 enum 이름을 이 서비스의 값으로 옮기고, 모르는 값은 빈 값으로 넘기지 않고 의존 실패로 닫는다.
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { ticketV1Ticket } from '@peaket/contracts/proto';
@@ -34,6 +35,7 @@ const CREDENTIAL: Record<string, ScannerCredentialType> = {
   SCANNER_CREDENTIAL_TYPE_MTLS_CERT: 'MTLS_CERT',
 };
 
+/** protobuf Timestamp를 ISO 글자로. 초가 없으면 undefined라 화면 칸을 비운다 */
 const isoOf = (v: unknown): string | undefined => {
   if (!v || typeof v !== 'object') return undefined;
   const t = v as Record<string, unknown>;
@@ -43,6 +45,7 @@ const isoOf = (v: unknown): string | undefined => {
   return new Date(seconds * 1000 + (Number.isFinite(nanos) ? Math.floor(nanos / 1_000_000) : 0)).toISOString();
 };
 
+/** 기기 한 대. 모르는 상태·자격 enum은 새 값이 생긴 것이므로 화면에 잘못 보이지 않게 의존 실패로 닫는다 */
 function deviceOf(v: unknown): ScannerDeviceView {
   const r = (v ?? {}) as Record<string, unknown>;
   const status = STATUS[String(r.status)];
@@ -102,6 +105,7 @@ export class GrpcTicketScannerDevices implements TicketScannerDevices {
     }) as unknown as DeviceClient;
   }
 
+  /** 모든 호출에 2초 한도를 건다. 넘기면 매핑된 오류로 닫아 화면이 오래 기다리지 않게 한다 */
   #call<T>(method: DeviceMethod, req: object, answer: (v: Record<string, unknown>) => T): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       (this.#client[method] as Unary)(

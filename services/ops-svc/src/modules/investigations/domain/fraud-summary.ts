@@ -96,6 +96,7 @@ export function fraudSummaryRows(cases: readonly FraudCaseRecord[], o: { minCell
     const small = own.filter((g) => g.accounts.size < minCell);
     kept.sort((a, b) => ORDER.indexOf(a.reasonCategory as FraudReasonCategory) - ORDER.indexOf(b.reasonCategory as FraudReasonCategory));
     for (const g of kept) out.push(rowOf(g));
+    // 작은 칸(계정 minCell명 미만)은 OTHER 한 줄로 묶는다. 몇 명인지로 개인을 알아보지 못하게 하려는 것이다(작은 칸 억제).
     if (small.length > 0) {
       const merged: Group = { eventId, reasonCategory: FRAUD_SUMMARY_OTHER, caseCount: 0, accounts: new Map() };
       for (const g of small) {

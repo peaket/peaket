@@ -8,12 +8,15 @@ import type { BookingRestrictionViews, FraudAppealViews } from '../domain/ports.
 import { bookingRestrictionViewHandlers } from './booking-restriction-views.grpc.js';
 
 const OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
+/** protobuf Timestamp(초·나노)를 ms로 푼다. 없거나 모양이 틀리면 null */
 const ts = (v: unknown): number | null => {
   if (!v || typeof v !== 'object') return null;
   const o = v as { seconds?: number; nanos?: number };
   return typeof o.seconds === 'number' ? o.seconds * 1_000 + Math.floor((o.nanos ?? 0) / 1_000_000) : null;
 };
+/** proto enum 이름에서 접두사를 떼어 상태 값만 남긴다. 값이 없으면 OPEN */
 const stateOf = (v: unknown): string => (typeof v === 'string' ? v.replace('FRAUD_APPEAL_VIEW_STATE_', '') : 'OPEN');
+/** proto 요청(keepCase라 밑줄 이름)을 유스케이스 입력으로 푼다. 취소 티켓·제한 시각이 있을 때만 actionResult를 싣는다 */
 const requestOf = (r: Record<string, any>): Record<string, any> => {
   const cancelled = Array.isArray(r.cancelled_ticket_ids) ? r.cancelled_ticket_ids.map(String) : [];
   const restricted = ts(r.restricted_until);
@@ -41,6 +44,10 @@ const requestOf = (r: Record<string, any>): Record<string, any> => {
   };
 };
 
+/**
+ * F-04-15 gRPC 서버를 띄운다. 내부 토큰이 설정됐으면 토큰을 확인하고, 호출자 머리가 있으면 ops-svc인지 본다.
+ * 소명 사본(FraudAppealViewService)과 예약 제한 조회(BookingRestrictionViewService)를 한 서버에 단다.
+ */
 export function startSupportGrpc(o: { port: number; token?: string; views: FraudAppealViews; restrictions: BookingRestrictionViews; now?: () => number }): grpc.Server {
   const def = protoLoader.fromJSON(coreV1Core as Parameters<typeof protoLoader.fromJSON>[0], OPTIONS);
   const pkg = (grpc.loadPackageDefinition(def) as unknown as { peaket: { core: { v1: Record<string, any> } } }).peaket.core.v1;

@@ -72,6 +72,7 @@ export interface IncidentFilingRecord {
   readonly createdAtMs: number;
 }
 
+/** 요약·신고 경로·판단 사유의 글자 수 상한(openapi 설명과 DB CHECK) */
 export const INCIDENT_SUMMARY_MAX = 2_000;
 export const INCIDENT_CHANNEL_MAX = 200;
 export const INCIDENT_REASON_MAX = 2_000;

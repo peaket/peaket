@@ -1,4 +1,6 @@
 // POST /internal/v1/home-cache/revalidate — 운영 배너·테마 저장 뒤 홈 피드 캐시 무효화(HOT-305).
+// 본문이 없고 204로 답한다. 부르는 쪽은 홈 레이아웃을 저장한 ops 경로이고, 캐시가 비워지면
+// 다음 홈 조회가 저장소에서 새로 읽어 채운다. 캐시가 이미 비어 있어도 성공이다(멱등).
 import { Controller, HttpCode, Post, Res, UseGuards } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { ContractRouteSchema, Roles } from '@peaket/platform';

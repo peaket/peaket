@@ -105,8 +105,11 @@ export interface ProvisionLedgerRecord {
 export const HOUR_MS = 60 * 60 * 1000;
 export const DAY_MS = 24 * HOUR_MS;
 export const YEAR_MS = 365 * DAY_MS;
+/** 승인 대기 창 24시간 [가정](제출 기한이 더 이르면 그쪽이 먼저다) */
 export const DATA_REQUEST_APPROVAL_WINDOW_MS = DAY_MS;
+/** 본문·사유 글자 수 상한(openapi DataRequest 설명) */
 export const DATA_REQUEST_TEXT_MAX = 2_000;
+/** 법적 근거 글자 수 상한 */
 export const DATA_REQUEST_LEGAL_BASIS_MAX = 500;
 
 /** 승인 대기는 요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때에 만료된다(control-tower §9 P5) */

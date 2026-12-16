@@ -14,6 +14,7 @@ import { ProductionParams } from './partner-production.controller.js';
 const Scale = z.enum(['LARGE', 'MEDIUM', 'SMALL']);
 /** 목록 쿼리는 계약 생성 스키마를 그대로 쓰고 닫는다. status·cursor·limit을 반복하면 파이프가 겹친 매개변수로 400을 낸다(ASVS 15.3.7) */
 const ListQuery = ListOpsSaleReviewsQueryParams.strict();
+/** 승인 본문: 회차마다 규모를 정하고(최소 1개), 새 공연장·아티스트 잇기와 휠체어석 확인을 함께 보낼 수 있다 */
 export const SaleApprovalBody = z
   .object({
     scales: z.array(z.object({ eventId: z.uuid(), scale: Scale }).strict()).min(1),

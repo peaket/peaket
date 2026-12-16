@@ -13,6 +13,10 @@ export class VerifyDailySnapshots {
     },
   ) {}
 
+  /**
+   * 열린 사건이 있는 회차의 마지막 판을 다시 계산해 맞는지 적는다. 검증기를 쓸 수 없으면 그 회차는 판정하지 않는다(통과로 세지 않는다).
+   * 불일치면 SEV2 경보와 MISMATCH 상태를 남겨 내보내기를 막는다.
+   */
   async runOnce(): Promise<{ checked: number; mismatched: number }> {
     const events = await this.d.store.openCaseEvents();
     let checked = 0;

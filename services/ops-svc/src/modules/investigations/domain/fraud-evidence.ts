@@ -179,6 +179,7 @@ export function manifestOf(o: {
   return { bytes, manifestSha256: sha256Hex(bytes), files };
 }
 
+/** 접속기록 한 행의 해시. 앞 행의 해시(prevHash)를 함께 넣어 사슬을 만든다(중간 행을 바꾸면 뒤가 모두 어긋난다). */
 export function custodyRowHash(o: Omit<CustodyRecord, 'rowHash' | 'prevHash'> & { prevHash: string | Uint8Array | null }): string {
   const body = canonicalJson({
     bundleId: o.bundleId,
@@ -193,6 +194,7 @@ export function custodyRowHash(o: Omit<CustodyRecord, 'rowHash' | 'prevHash'> & 
   return sha256Hex(`${hexOf(o.prevHash)}${body}`);
 }
 
+/** 접속기록 사슬을 처음부터 다시 계산해 prevHash·rowHash가 모두 맞는지 본다. 틀린 첫 행의 seq를 돌려준다. */
 export function verifyCustodyChain(rows: readonly CustodyRecord[]): { ok: boolean; brokenSeq: number | null } {
   let prev: string | null = null;
   for (const row of rows) {
@@ -213,6 +215,10 @@ export function verifyCustodyChain(rows: readonly CustodyRecord[]): { ok: boolea
   return { ok: true, brokenSeq: null };
 }
 
+/**
+ * 묶음을 파기할 시각을 정한다. 이의(OBJECTION) 보존은 만든 때부터 1년,
+ * 그 밖의 보존(DISPUTE·INVESTIGATION)은 보존 끝을 확인한 때부터 30일이다.
+ */
 export function disposeAfterMs(o: { createdAtMs: number; holdReason: EvidenceHoldReason; holdEndedAtMs: number | null }): number {
   if (o.holdReason === 'OBJECTION') return o.createdAtMs + EVIDENCE_OBJECTION_MAX_MS;
   if (o.holdEndedAtMs === null) throw problem('hold-end-required', 409, '보존 끝을 확인하기 전에는 파기 시각을 정할 수 없습니다');
@@ -283,6 +289,10 @@ const csvCell = (value: string | number): string => {
 
 const suppressed = (n: number): string => (n > 0 && n < 5 ? '5건 미만' : String(n));
 
+/**
+ * 파트너에게 주는 사건 요약 CSV. 5건 미만 칸은 '5건 미만'으로 가려 개별 사건을 역추적하지 못하게 하고,
+ * `=`·`+`·`-`·`@`로 시작하는 값은 앞에 `'`를 붙여 표 계산식으로 실행되지 않게 한다.
+ */
 export function promoterCsv(o: { eventName: string; cases: readonly PromoterCase[] }): string {
   const cases = o.cases;
   const sum = (f: (c: PromoterCase) => number): number => cases.reduce((n, c) => n + f(c), 0);

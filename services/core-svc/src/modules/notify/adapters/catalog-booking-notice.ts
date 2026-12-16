@@ -12,6 +12,8 @@ export class CatalogBookingNoticeView implements NoticeCatalogView {
     const s = row.seller;
     const filled = (v: string | null): v is string => v !== null && v.trim() !== '';
     const hasReportOrExemption = filled(s.mailOrderReportNo ?? null) || filled(s.exemptionBasis ?? null);
+    // 법정 고지에 필요한 대표자·주소·전화·이메일·사업자등록번호와 신고번호(또는 면제 근거)가 모두 차야 seller를 싣는다.
+    // 하나라도 비면 seller=null로 두고 이메일만 다시 시도한다(빈 값으로 고지하지 않는다).
     const seller =
       filled(s.representative) && filled(s.address) && filled(s.phone) && filled(s.email) && filled(s.businessRegNo) && hasReportOrExemption
         ? {

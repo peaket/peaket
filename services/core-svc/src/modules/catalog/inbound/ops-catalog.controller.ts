@@ -28,6 +28,7 @@ const Written = z.object({ version: z.number().int() }).strict();
 const ArtistAliasParams = z.object({ artistId: z.string() }).strict();
 const PlaceParams = z.object({ placeId: z.string() }).strict();
 const ProductionAliasParams = z.object({ productionId: z.string() }).strict();
+// If-Match는 ETag(`"3"`) 글자다. 없으면 undefined로 넘겨 유스케이스가 428로 답하게 한다.
 const ifMatchOf = (request: FastifyRequest): string | undefined => (typeof request.headers['if-match'] === 'string' ? request.headers['if-match'] : undefined);
 
 const READ_ROLES = ['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'] as const;

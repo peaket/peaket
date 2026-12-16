@@ -16,6 +16,7 @@ export class MemorySaleConfigStore implements SaleConfigStore {
     return c ? structuredClone(c) : undefined;
   }
 
+  /** 판매가 끝난(endsAtMs ≤ through) 설정을 공연 ID 차례대로 limit개 준다 */
   async listEndedBefore(through: Date, limit: number): Promise<DueEventConfig[]> {
     return [...this.configs.values()]
       .filter((c): c is EventSaleConfig & { endsAtMs: number } => typeof c.endsAtMs === 'number' && c.endsAtMs <= through.getTime())
@@ -24,6 +25,7 @@ export class MemorySaleConfigStore implements SaleConfigStore {
       .map((c) => ({ eventId: c.eventId, promoterId: c.promoterId, endsAt: new Date(c.endsAtMs) }));
   }
 
+  /** 온세일 창이 [from, to) 안에 닫힌 설정을 닫힌 시각 차례로 limit개 준다(닫힌 시각 = 연 시각 + ONSALE_WINDOW_END_MS) */
   async listOnsaleClosed(from: Date, to: Date, limit: number): Promise<OnsaleClosedEvent[]> {
     return [...this.configs.values()]
       .map((c) => ({ eventId: c.eventId, closedAtMs: c.opensAtMs + ONSALE_WINDOW_END_MS }))
@@ -37,6 +39,7 @@ export class MemorySaleConfigStore implements SaleConfigStore {
     return this.configs.get(eventId)?.commissionRateBp;
   }
 
+  /** 온세일이 [from, to) 안에 열리는 설정을 연 시각 차례로 limit개 준다. 메모리에는 규모가 없어 scale은 null이다 */
   async listOnsaleOpens(from: Date, to: Date, limit: number): Promise<{ eventId: string; opensAtMs: number; scale: 'LARGE' | 'MEDIUM' | 'SMALL' | null }[]> {
     return [...this.configs.values()]
       .filter((c) => c.opensAtMs >= from.getTime() && c.opensAtMs < to.getTime())

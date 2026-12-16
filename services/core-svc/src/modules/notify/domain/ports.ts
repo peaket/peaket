@@ -1,4 +1,6 @@
-// notify 저장 포트. 웹훅 엔드포인트·발송 원장.
+// notify 저장·발송 포트. 파트너 웹훅 엔드포인트와 발송 원장(어떤 사건을 어디로 언제 보냈는지)을 다룬다.
+// 저장은 WebhookStore, 실제 전송은 WebhookTransport가 맡고, 운영 조립은 Drizzle·HTTPS 어댑터를 꽂는다.
+// 목록·조회는 테넌트(promoterId)로 좁힌다. 남의 엔드포인트는 저장소가 '없음'으로 답해야 부르는 쪽이 404로 감춘다.
 import type { DeliveryStatus, WebhookDeliveryRecord, WebhookEndpointRecord } from './webhook.js';
 
 export interface WebhookStore {

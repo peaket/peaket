@@ -8,6 +8,10 @@ export class StaticTemplateCatalog implements TemplateCatalog {
   readonly #byId = new Map<string, TemplateDefinition>();
   readonly #all: TemplateDefinition[];
 
+  /**
+   * 템플릿 정의를 받아 ID·코드가 겹치지 않는지 확인한다.
+   * 코드 10종이 모두 있어야 시작한다. 하나라도 빠지면 템플릿 선택 카드가 조용히 비므로 부팅을 막는다.
+   */
   constructor(defs: readonly TemplateDefinition[]) {
     for (const d of defs) {
       if (this.#byId.has(d.templateId)) throw new Error(`템플릿 ID가 겹친다: ${d.templateId}`);
@@ -18,6 +22,7 @@ export class StaticTemplateCatalog implements TemplateCatalog {
     this.#all = [...defs];
   }
 
+  /** 배포에 넣은 디렉터리의 JSON을 모두 읽는다. 파일 이름 순서로 읽어 같은 입력이면 같은 오류가 난다 */
   static load(dir: string): StaticTemplateCatalog {
     const files = readdirSync(dir).filter((n) => n.endsWith('.json')).sort();
     return new StaticTemplateCatalog(files.map((n) => parseTemplate(readFileSync(join(dir, n), 'utf8'), n)));
@@ -42,6 +47,7 @@ function parseTemplate(text: string, name: string): TemplateDefinition {
   const fail = (why: string): never => {
     throw new Error(`템플릿 파일이 틀렸다(${name}): ${why}`);
   };
+  // 여기서는 시작을 막을 만큼만 본다(필수 칸·구역 모양). 전체 도메인 검증은 템플릿 사용 경로가 한다
   if (typeof v.templateId !== 'string' || !/^[0-9a-f-]{36}$/.test(v.templateId)) fail('templateId');
   if (typeof v.code !== 'string' || !(TEMPLATE_CODES as readonly string[]).includes(v.code)) fail('code');
   if (typeof v.name !== 'string' || v.name.length === 0) fail('name');

@@ -1,4 +1,6 @@
 // 대기열 Redis 사본 어댑터 시험(Q-T36 ⑦, ADR-0261 결정 9): 임시 키·판 비교·지우기 판·수명.
+// 가짜 Redis가 EVAL 스크립트를 흉내 내므로 Docker 없이 돈다.
+// 실행: pnpm --filter @peaket/core-svc test test/queue-sale-eligibility-copy.test.ts
 import { describe, expect, test } from 'vitest';
 import { QueueSaleEligibilityCopy, type QueueRedis } from '../src/modules/catalog/adapters/queue-sale-eligibility-copy.js';
 

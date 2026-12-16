@@ -5,6 +5,7 @@ import type { Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import type { EventSaleApplyResult, EventSaleStateStore, EventSaleStatusEvent } from '../../domain/event-sale-state.js';
 
+// 드라이버에 따라 결과가 `{ rows }`로 오거나 배열로 온다. 둘 다 받는다
 const rowsOf = <T>(result: unknown): T[] => ((result as { rows?: T[] }).rows ?? (result as T[])) as T[];
 
 export class DrizzleEventSaleStateStore implements EventSaleStateStore {

@@ -1,4 +1,6 @@
 // export 메모리 저장소(단위 시험·개발).
+// 내려받기 이력과 접속기록 사건(Outbox 대역)을 배열로 들고, 시험이 실패를 흉내 낼 수 있게 failNextEvent를 둔다.
+// 운영 저장소는 같은 트랜잭션의 outbox 표에 쓰지만, 여기서는 순서만 같게 흉내 낸다(사건 만들기 → 기록 → 사건 넣기).
 import type { AttendeeExportStore, AttendeeViewRecord } from '../domain/ports.js';
 import type { AttendeeExportRecord } from '../domain/export.js';
 import { DATA_ACCESSED_TOPIC, downloadAccessEvent, listAccessEvent, type DataAccessedEvent } from '../domain/data-accessed.js';
