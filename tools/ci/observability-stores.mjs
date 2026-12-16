@@ -384,6 +384,7 @@ export function checkObservabilityStores(root) {
       const f = fields[0];
       if (f?.name !== canon.exemplarName) bad(lokiDs.file, `${lokiDs.uid}의 파생 필드 이름 ${f?.name ?? '없음'}이 ${DOC} §2의 ${canon.exemplarName}과 다르다`);
       if (typeof f?.matcherRegex !== 'string' || !f.matcherRegex.includes('traceId')) bad(lokiDs.file, `${lokiDs.uid}의 파생 필드 matcherRegex가 로그 줄의 traceId를 찾지 않는다`);
+      if (typeof f?.url !== 'string' || !f.url.includes('__value.raw')) bad(lokiDs.file, `${lokiDs.uid}의 파생 필드 url이 traceId 값을 넘기지 않는다(traceId → Tempo)`);
       points(lokiDs, f?.datasourceUid, DS_TYPES.tempo, 'traceId 파생 필드');
     }
   }

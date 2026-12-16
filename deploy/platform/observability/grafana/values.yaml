@@ -81,6 +81,7 @@ datasources:
             - name: traceId
               matcherRegex: '"traceId":"([0-9a-f]{32})"'
               datasourceUid: tempo
+              url: "$${__value.raw}"
         editable: false
       - name: Tempo
         uid: tempo

@@ -44,6 +44,8 @@ datasources:
         - name: traceId
           matcherRegex: '"traceId":"([0-9a-f]{32})"'
           datasourceUid: tempo
+          # 뽑은 traceId를 Tempo 쿼리로 넘긴다($$는 Grafana 프로비저닝 환경변수 이스케이프). 이 값이 없으면 링크가 traceId 없이 탐색기만 연다
+          url: "$${__value.raw}"
     editable: false
   - name: Tempo
     uid: tempo
