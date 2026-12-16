@@ -222,7 +222,11 @@ export class ApprovalRefunds {
         (await begin({ status: 'REQUESTED', refundDueAtMs: entryCloseDueMsOf(dueOf, nowMs) })) ?? { status: 'REQUESTED', cancellationId: this.#receiptIdOf(rows, approvalId, orderIds), refundAmount: input.amount };
 
       if (!waiver) {
-        if (input.kind === 'SYSTEM_FAULT_REFUND' && entryStarted) return afterClose(orders);
+        // 티켓이 없는 항목(닫힌 주문)은 들어올 수 없어 입장 기록 마감을 기다리지 않는다. 기다리게 두면 ticket-svc가 모르는 표라 실행기가 영영 환급하지 않는다.
+        // 섞이면 한 승인의 행이 두 상태로 갈라지므로 아무것도 하지 않고 거절한다(transfer-refund §7.2)
+        const ticketed = remaining.filter((o) => o.ticketId.length > 0).length;
+        if (ticketed > 0 && ticketed < remaining.length) throw new ApprovalRefundProblem('approval-refund-conflict', 409, '티켓이 있는 항목과 없는 항목을 한 승인으로 환급할 수 없습니다');
+        if (input.kind === 'SYSTEM_FAULT_REFUND' && entryStarted && ticketed > 0) return afterClose(orders);
         for (const orderId of orderIds) {
           const lines = ordersByOrder.get(orderId)!;
           // 이미 환급으로 끝난 티켓(moneyOf 0)은 다시 취소하지 않는다(부분 환불 주문의 남은 티켓만)

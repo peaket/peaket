@@ -2,7 +2,7 @@
 // 주문·티켓·좌석은 purchase DB에서 읽고, 취소 행은 한 트랜잭션에 쓴다. 좌석 되돌리기는 inventory의 SeatSales를 쓴다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DATABASE, type Database, type DbTransaction, IdempotencyStore } from '@peaket/platform';
-import { and, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { SeatMap, SeatSales } from '../../../inventory/index.js';
 import type { CancellationOrderView, CancellationReason, CancellationRecord, CancellationWriteOutcome, DueRefund, RefundAccountAnswer } from '../../domain/cancellation.js';
 import { orderItemRefundKey, REFUND_ACCOUNT_MAX_ATTEMPTS } from '../../domain/cancellation.js';
@@ -30,6 +30,37 @@ const cancellationRecordOf = (r: typeof orderCancellation.$inferSelect): Cancell
   refundAttempts: r.refundAttempts,
   ...(r.approvalKind ? { kind: r.approvalKind } : {}),
 });
+
+/**
+ * 승인의 취소 행: approval_id가 그 승인이거나 그 승인의 approval_refund.cancellation_id가 가리키는 행. 다른 승인이 만든 이상 표시 행을
+ * 이어 받은 승인은 뒤의 것으로만 행을 찾는다(ADR-0473 결정 7). 그 행의 종류는 처음 승인의 것이라 kind는 approval_refund에서 읽는다
+ */
+async function approvalRowsOf(db: Database['db'] | DbTransaction, approvalId: string): Promise<CancellationRecord[]> {
+  const rows = await db
+    .select({ row: orderCancellation, kind: sql<string | null>`(select ar.kind from approval_refund ar where ar.approval_id = ${approvalId}::uuid)` })
+    .from(orderCancellation)
+    .where(or(eq(orderCancellation.approvalId, approvalId), eq(orderCancellation.id, sql`(select ar.cancellation_id from approval_refund ar where ar.approval_id = ${approvalId}::uuid)`)));
+  return rows.map(({ row, kind }) => cancellationRecordOf({ ...row, approvalKind: kind ?? row.approvalKind }));
+}
+
+/**
+ * 그 취소 행을 가진 승인 기록(approval_refund)의 상태를 승인마다 행 전체를 보고 맞춘다(F-06-3 T1). 이상 표시 행을 다른 승인이 이어 받았으면
+ * 두 승인을 모두 맞춘다. 승인이 없는 취소(팬 취소 등)는 0행이다. order_id 조건은 approval_refund_order_idx를 타게 하려는 것이다
+ */
+async function syncApprovalStatus(tx: DbTransaction, q: { readonly cancellationId: string; readonly orderId: string }): Promise<void> {
+  await tx.execute(sql`
+    update approval_refund ar
+    set status = (
+      select case
+        when bool_and(oc.status = 'VOIDED') then 'VOIDED'
+        when bool_and(oc.status = 'REFUNDED') then 'REFUNDED'
+        when bool_or(oc.status = 'REQUESTED') then 'REQUESTED'
+        else 'REFUND_PENDING' end
+      from order_cancellation oc
+      where oc.approval_id = ar.approval_id or oc.id = ar.cancellation_id)
+    where ar.approval_id = (select own.approval_id from order_cancellation own where own.id = ${q.cancellationId}::uuid)
+       or (ar.order_id = ${q.orderId}::uuid and ar.cancellation_id = ${q.cancellationId}::uuid)`);
+}
 
 /** 주문·항목·회차 설정을 읽는 어댑터. 티켓 ID로 주문 한 장을 찾는다 */
 @Injectable()
@@ -165,10 +196,9 @@ export class DrizzleCancellationOrders implements CancellationOrders {
     return out;
   }
 
-  /** 승인 ID로 남긴 모든 취소 행(IR-21). 다중 티켓·다중 주문의 다시 오기를 한 번에 본다 */
+  /** 승인의 모든 취소 행(IR-21). 다중 티켓·다중 주문의 다시 오기를 한 번에 본다 */
   async approvalRefundOf(approvalId: string): Promise<CancellationRecord[]> {
-    const rows = await this.database.db.select().from(orderCancellation).where(eq(orderCancellation.approvalId, approvalId));
-    return rows.map(cancellationRecordOf);
+    return approvalRowsOf(this.database.db, approvalId);
   }
 
   async cancellationsOf(orderId: string): Promise<CancellationRecord[]> {
@@ -352,22 +382,26 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
       if (!held) throw new ApprovalSeenChanged();
       const replayed = await this.#claimApproval(tx, q, { ...first, ticketId: held.ticketId }, q.cancellations.reduce((sum, c) => sum + c.refundAmount, 0), 'REFUND_PENDING');
       if (replayed) return replayed;
+      // 이상 표시된 행(entry_recorded_at)은 환급 실행기가 손을 떼 CS의 새 승인만 끝낼 수 있으므로 다른 승인의 것도 받는다(ADR-0473 결정 7).
+      // approval_refund는 행 하나만 가리킬 수 있어 하나를 이어 받을 때만이다
+      const takesFlagged = q.cancellations.length === 1 ? isNotNull(orderCancellation.entryRecordedAt) : undefined;
       for (const c of q.cancellations) {
-        // 입장 기록(entry_recorded_at)은 보지 않는다: 이상 표시된 취소를 환급하라는 승인이 바로 이 길이다
+        // 처음 승인 ID·종류·입장 기록은 바꾸지 않는다: 처음 승인의 다시 실행이 자기 행을 찾고, 누가 왜 만든 취소인지 행에 남는다
         const updated = await tx
           .update(orderCancellation)
-          .set({ status: 'REFUND_PENDING', approvalId: q.approvalId, refundDueAt: new Date(q.nowMs), nextRefundAt: new Date(q.nextRefundAtMs), statusChangedAt: new Date(q.nowMs) })
+          .set({ status: 'REFUND_PENDING', approvalId: sql`coalesce(${orderCancellation.approvalId}, ${q.approvalId}::uuid)`, refundDueAt: new Date(q.nowMs), nextRefundAt: new Date(q.nextRefundAtMs), statusChangedAt: new Date(q.nowMs) })
           .where(
             and(
               eq(orderCancellation.id, c.cancellationId),
               eq(orderCancellation.status, 'REQUESTED'),
               eq(orderCancellation.refundAmount, c.refundAmount),
-              or(isNull(orderCancellation.approvalId), eq(orderCancellation.approvalId, q.approvalId)),
+              or(isNull(orderCancellation.approvalId), eq(orderCancellation.approvalId, q.approvalId), takesFlagged),
             ),
           )
           .returning({ id: orderCancellation.id });
         if (updated.length === 0) throw new ApprovalSeenChanged();
       }
+      await syncApprovalStatus(tx, first);
       return { status: 'RESUMED' } as const;
     });
   }
@@ -409,8 +443,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
       on conflict (approval_id) do nothing
       returning approval_id`);
     if (inserted.rows.length > 0) return undefined;
-    const rows = await tx.select().from(orderCancellation).where(eq(orderCancellation.approvalId, q.approvalId));
-    return { status: 'REPLAYED', rows: rows.map(cancellationRecordOf) };
+    return { status: 'REPLAYED', rows: await approvalRowsOf(tx, q.approvalId) };
   }
 
   async updateStatus(q: { readonly cancellationId: string; readonly status: 'REQUESTED' | 'REFUND_PENDING' | 'REFUNDED' | 'VOIDED'; readonly nowMs: number; readonly answer?: { readonly idempotencyKey: string; readonly answer: RefundAccountAnswer }; readonly refundDueAtMs?: number }): Promise<boolean> {
@@ -445,16 +478,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
         .where(guard ? and(eq(orderCancellation.id, q.cancellationId), guard) : eq(orderCancellation.id, q.cancellationId))
         .returning({ id: orderCancellation.id });
       if (updated.length === 0) return false;
-      // 승인된 예외 환불 기록(approval_refund)의 상태도 그 승인의 취소 행 전체를 보고 맞춘다(F-06-3 T1).
-      // 취소 행이 없는 승인(환불 기록이 아직 없는 옛 행)은 0행이라 그대로다
-      await tx.execute(sql`
-        update approval_refund ar
-        set status = case
-          when not exists (select 1 from order_cancellation oc where oc.approval_id = ar.approval_id and oc.status <> 'VOIDED') then 'VOIDED'
-          when not exists (select 1 from order_cancellation oc where oc.approval_id = ar.approval_id and oc.status <> 'REFUNDED') then 'REFUNDED'
-          when exists (select 1 from order_cancellation oc where oc.approval_id = ar.approval_id and oc.status = 'REQUESTED') then 'REQUESTED'
-          else 'REFUND_PENDING' end
-        where ar.approval_id = (select oc2.approval_id from order_cancellation oc2 where oc2.id = ${q.cancellationId}::uuid and oc2.approval_id is not null)`);
+      await syncApprovalStatus(tx, { cancellationId: q.cancellationId, orderId: row.orderId });
       // 재량 면제 행의 환급 완료는 주문 상태를 옮기지 않는다(티켓을 취소하지 않는다, ADR-0423 결정 8)
       if (q.status !== 'REFUNDED' || row.approvalKind === WAIVER_KIND) return true;
       // 모든 항목의 취소가 환급으로 끝났으면 주문을 REFUNDED(T23·T24)로 마무리한다(재량 면제 행은 셈에서 뺀다)

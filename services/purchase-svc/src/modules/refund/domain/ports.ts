@@ -25,7 +25,7 @@ export interface CancellationOrders {
   byOrder?(orderId: string): Promise<CancellationOrderView[] | undefined>;
   /** 주문의 이전 취소 기록(중복 환급 방지, IR-10) */
   cancellationsOf?(orderId: string): Promise<CancellationRecord[]>;
-  /** 승인 ID로 남긴 모든 취소 행(다중 티켓·다시 오기, IR-21). 없으면 빈 배열 */
+  /** 승인의 모든 취소 행(다중 티켓·다시 오기, IR-21). 이상 표시돼 이어 받은 다른 승인의 행도 든다(ADR-0473 결정 7). 없으면 빈 배열 */
   approvalRefundOf?(approvalId: string): Promise<CancellationRecord[]>;
 }
 
@@ -178,7 +178,7 @@ export interface ApprovalRefundWrites {
     /** 금액을 계산할 때 본 값. VOIDED가 아닌 취소 행의 수와 refund_amount 합 */
     readonly seen: readonly { readonly orderId: string; readonly orderStatus: string; readonly activeRows: number; readonly activeRefundSum: number }[];
   }): Promise<{ readonly status: 'CREATED' } | ApprovalWriteLost>;
-  /** 이미 있는 보류 취소(REQUESTED)를 REFUND_PENDING으로 옮기고 승인 ID를 단다(IR-11). 상태·금액이 그사이 바뀌었거나 다른 승인의 행이면 CHANGED */
+  /** 이미 있는 보류 취소(REQUESTED)를 REFUND_PENDING으로 옮기고 승인 ID가 비었으면 단다(IR-11). 상태·금액이 그사이 바뀌었거나, 이상 표시 없는 다른 승인의 행이면 CHANGED */
   resumeForApproval(q: {
     readonly approvalId: string;
     readonly kind: string;
