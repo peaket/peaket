@@ -97,7 +97,7 @@ export interface ApprovalRefundWrites {
 
 - 구현은 `DrizzleCancellationWrites`다. 둘 다 트랜잭션 하나다.
 - `beginApproval` 차례: ① `seen`의 주문 행을 주문 ID 차례로 `FOR NO KEY UPDATE` ② `approval_refund`를 합계로 `ON CONFLICT (approval_id) DO NOTHING`. 0행이면 그 승인의 행을 읽어 `REPLAYED` ③ 주문 상태와 취소 행 수·합이 `seen`과 다르면 전부 되돌리고 `CHANGED` ④ 행마다 지금 `create`의 넣기와 주문 상태 옮기기(T22~T25, Outbox)를 그대로 쓴다. `create`에서 넣기 부분을 트랜잭션을 받는 비공개 함수로 떼어 함께 쓴다.
-- `resumeForApproval` 차례: 주문 행 잠금 → `approval_refund` 넣기 → 취소 행을 `REQUESTED`이고 금액이 같고 `approval_id`가 비었거나 같을 때만 `REFUND_PENDING`·`approval_id`·`refund_due_at = now`·`next_refund_at`으로 바꾼다. 하나라도 0행이면 전부 되돌리고 `CHANGED`다.
+- `resumeForApproval` 차례: 주문 행 잠금 → `approval_refund` 넣기 → 취소 행을 `REQUESTED`이고 금액이 같고 `approval_id`가 비었거나 같을 때만 `REFUND_PENDING`·`approval_id`·`refund_due_at = now`·`next_refund_at`으로 바꾼다. 하나라도 0행이면 전부 되돌리고 `CHANGED`다. `approval_refund`가 이미 있으면 취소 행을 보지 않고 `REPLAYED`다. `entry_recorded_at`·`refund_due_at`은 조건에 넣지 않는다. 이상 표시 환불의 행은 앞의 것이 있고 뒤의 것이 비어 있어, 환급 실행기 `claimDue`의 조건을 옮기면 늘 409가 된다(RV-02).
 - `RefundModuleDeps`와 `ApprovalRefundDeps`에 선택 칸 `approvalWrites`를 둔다(`approvalCompensations`와 같은 꼴). 없으면 ticket-svc·payment-svc를 부르기 전에 409다. `start.ts`는 지금 `writes`와 같은 객체를 넘긴다.
 - 쓰는 곳이 없어지는 `markApproval`은 지운다. `create`는 다른 경로가 쓰므로 남긴다.
 
@@ -105,13 +105,16 @@ export interface ApprovalRefundWrites {
 
 1. 같은 승인의 행이 있으면 지금처럼 대조하고 저장된 상태로 답한다. 결제사를 부르지 않는다.
 2. 주문마다 **취소 행(`cancellationsOf`)을 먼저 읽어 `seen`을 만들고, 그다음 `byOrder`로** 금액을 계산한다. 반대로 읽으면 그 사이에 생긴 행을 `seen`이 이미 본 것으로 여겨 낡은 금액을 쓴다.
+   - **모든 주문을 다 읽은 바로 뒤, 404·409·422를 판정하거나 ticket-svc를 부르기 전에 `approvalRefundOf`를 한 번 더 부른다**(RV-01). 행이 있으면 1과 같은 대조 뒤 저장된 상태로 답한다. 면제·전액 환불·이어 받기 세 갈래가 갈라지기 전이라 한 곳이면 된다. 이 뒤에 커밋된 것은 6·9의 `REPLAYED`가 받는다. 빈틈이 없는 까닭은 ADR-0473 결정 3에 있다.
+   - 진 쪽의 답: 같은 승인이면 이긴 쪽이 행만 적었으면 `REFUND_PENDING`, 다 끝냈으면 `REFUNDED`, 마감 뒤 환급이면 `REQUESTED`다. 본문(주문·합계·종류)이 다를 때만 409다.
+   - 답의 취소 ID는 이긴 쪽과 같아야 한다. 요청의 주문 차례에서 행이 있는 첫 주문의 첫 행 ID(4의 규칙)이고, 이어 받은 행처럼 4의 ID가 아니면 그 주문에서 글자 차례로 가장 앞인 ID다. 두 쪽이 같은 함수로 고른다.
 3. 끝나지 않은 취소 검사에 끝나지 않은 재량 면제 행(`kind === 'DISCRETIONARY_WAIVER'`)도 넣는다. 면제 행은 이어 받지 않고 409다.
 4. 주문마다의 취소 ID는 첫 주문이 승인 ID, 나머지는 `approvalCancellationId(승인 ID, 주문 ID)`다. 같은 주문의 둘째 행부터는 `approvalCancellationId(승인 ID, 주문 ID, 항목 열쇠)`다. 값은 UUID 버전 8(SHA-256(`approval-refund:` + 승인 ID + `:` + 주문 ID [+ `:` + 항목 열쇠])의 앞 16바이트)이고 `domain/cancellation.ts`에 둔다.
 5. 시스템 잘못·미성년자 환불은 지금처럼 ticket-svc를 먼저 부른다. 입장 시작 뒤·`REFUND_AFTER_CLOSE`는 지금처럼 모든 행을 `REQUESTED`로 두되 `beginApproval`로 한 번에 적는다.
 6. `beginApproval`을 부른다. `CHANGED`는 409 `approval-refund-conflict`, `REPLAYED`는 1과 같은 대조 뒤 저장된 상태로 답한다. `nextRefundAtMs`는 지금 + `refundRetryDelayMs(1)`(1분)이다.
 7. `CREATED`면 행 차례로 결제 취소를 부른다. `CANCELLED`면 그 행만 `REFUNDED`로 바꾼다. 그 밖의 답이면 같은 주문의 나머지 행은 부르지 않고 다음 주문으로 간다. 상태 쓰기가 실패하거나 0행이면 던지지 않고 그 행을 끝나지 않은 것으로 센다(이미 적혀 있어 실행기가 끝낸다).
 8. 답은 모두 `REFUNDED`면 `REFUNDED`, 아니면 `REFUND_PENDING`이다. 답의 취소 ID·금액은 지금과 같다.
-9. 보류 취소 이어 받기는 `resumeForApproval` → 결제 취소 → `REFUNDED` 차례다.
+9. 보류 취소 이어 받기는 `resumeForApproval` → 결제 취소 → `REFUNDED` 차례다. `REPLAYED`(같은 승인이 먼저 이어 받음)는 1과 같은 대조 뒤 저장된 상태로 답하고 결제사를 부르지 않는다. `CHANGED`(환급 실행기·회차 취소·CS 무효·다른 승인이 먼저 바꿈)는 409다.
 
 #### 5.3 멈추는 자리마다의 동작
 
@@ -123,7 +126,7 @@ export interface ApprovalRefundWrites {
 | 행을 적은 뒤, 결제 취소 전 | 없는 자리 | 1분 뒤 실행기가 보낸다. 같은 승인 다시 실행은 `REFUND_PENDING` |
 | 결제 취소 요청 중 결과 모름 | 티켓 하나면 이어짐, 둘 이상이면 멈춤(B1·B2) | 같은 ID·금액으로 이어진다. 3시간이 지나면 payment-svc가 조회로 먼저 가른다 |
 | 결제 취소 뒤, `REFUNDED`를 적기 전 | 흔적 없음 → 이중 환불(A·A5) | 실행기가 같은 ID로 물어 '끝남'을 받고 `REFUNDED` |
-| 같은 승인 동시 실행 | 헛행이 남아 나중에 나감(A3) | 한쪽만 적고 다른 쪽은 저장된 상태로 답한다 |
+| 같은 승인 동시 실행 | 헛행이 남아 나중에 나감(A3) | 한쪽만 적고 다른 쪽은 언제 겹쳤든 저장된 상태로 답한다(이어 받기도 같다) |
 | 다른 승인·팬 취소와 동시 | 남은 금액보다 많이 적을 수 있음 | 늦은 쪽이 409. 돈을 부르지 않음 |
 | 결제사 거절·계좌 대기 | 다음 틱에 실행기가 가름 | 같다(1분 뒤) |
 | 5회를 다 씀 | 실패 표시와 CS '환급 실패' 건 | 같다 |
@@ -173,7 +176,7 @@ export interface ApprovalRefundWrites {
 | `R-T54 ② 세부 1 결제 취소 뒤 상태 쓰기가 실패해도 같은 승인은 결제사를 부르지 않고 실행기가 끝낸다 [ASVS v5.0.0-2.3.4]` | 첫 답 `REFUND_PENDING`, 다시 실행 때 시뮬레이터 요청 수 그대로, 1분 뒤 틱 후 모두 `REFUNDED`, 취소 합 150,000 | 다시 실행이 새 ID로 부름 | 실패 |
 | `R-T54 ② 세부 2 행을 적은 직후 멈추면 1분 전에는 집지 않고 1분에 실행기가 보낸다` | 결제 포트가 답하지 않고 던지는 대역으로 행만 남김. +59,999ms 틱 0건, +60,000ms 틱 뒤 `REFUNDED` | 다음 시각을 비움, `REQUESTED`로 적음 | 실패 |
 | `R-T54 ③ 같은 승인을 동시에 두 번 실행해도 행과 돈이 하나다` | 20회 되풀이. 주문마다 행 1, 틱 뒤 취소 합 150,000, 두 답의 취소 ID·금액이 같음 | `approval_refund`에 `DO UPDATE`, 잠금 없음 | 실패 |
-| `R-T54 ④ 세부 1 처리 전 끊김`, `세부 2 처리 뒤 끊김` | 첫 답 `REFUND_PENDING`. +1분 틱 뒤 두 행 `REFUNDED`·`refund_failed_at` 빔, 취소 [100,000, 100,000], 원장 누적 200,000·`CANCELED`, 주문 `REFUNDED` | 합계로 한 번 보냄 | 실패 |
+| `R-T54 ④ 세부 1 처리 전 끊김`, `세부 2 처리 뒤 끊김` | 첫 답 `REFUND_PENDING`. +1분 틱 뒤 두 행 `REFUNDED`(실행기가 앞 행을 먼저 집는 차례. 정본은 뒤 행을 먼저 집으면 그 1분 뒤 틱까지 허용한다)·`refund_failed_at` 빔, 취소 [100,000, 100,000], 원장 누적 200,000·`CANCELED`, 주문 `REFUNDED` | 합계로 한 번 보냄 | 실패 |
 | `R-T54 ④ 세부 3 앞 행을 모르면 같은 주문의 뒤 행을 부르지 않고 다른 주문은 부른다` | 요청 안의 결제 취소 호출 목록 | 모두 부름, 전부 멈춤 | 실패 |
 | `R-T54 ⑤ 이어 받다 멈춘 보류 취소는 회차 취소가 다른 금액으로 바꾸지 못한다` | `convert`가 `NOT_REQUESTED`, 행 70,000, 틱 뒤 `REFUNDED`·취소 70,000. 앞서 무효로 끝낸 행이면 409·결제 취소 0 | 결제 취소 뒤 상태를 바꿈 | 실패 |
 | `R-T54 ⑥ 끝나지 않은 면제가 있으면 다른 승인은 409이고, 끝난 뒤에는 줄어든 잔액 안에서만 된다` | 행만 남긴 뒤 다른 승인 50,000은 409·결제 취소 0. 틱 뒤 60,000은 422, 50,000은 200 | 면제 행을 검사에서 뺌 | 실패 |
@@ -181,6 +184,10 @@ export interface ApprovalRefundWrites {
 | `R-T54 단위 ① 결제 취소는 행을 모두 적은 뒤에 부르고 값은 행의 ID·금액이다`(새 단위 파일) | 호출 기록 차례 `cancellationsOf` → `byOrder` → `beginApproval` → `payments.cancel`…, 각 호출의 ID·금액 = 행 | 차례·값 | 실패 |
 | `R-T54 단위 ② 취소 ID는 승인·주문·항목에서 정해지고 첫 주문 첫 행은 승인 ID다` | 고정 입력의 기대값을 시험이 `createHash`로 따로 계산, 버전 8, 주문·항목이 다르면 다름 | 무작위 | 실패 |
 | `R-T54 단위 ③ 쓰기 연결이 없으면 티켓·결제 호출 없이 409다` | 호출 0 | 연결 없이 결제 취소 | 실패 |
+| `R-T54 ③ 세부 2 읽는 도중 같은 승인이 먼저 적어도 진 쪽은 저장된 상태로 답한다`(RV-01, 통합) | 종류 셋(면제·시스템 잘못 환불·이어 받기) × 끼어드는 자리 둘(첫 `approvalRefundOf`가 빈 답을 준 직후, `cancellationsOf` 직후) × 이긴 쪽 둘(행만 적고 멈춤, 끝까지 감) = 12경우. 진 쪽 답은 `REFUND_PENDING` 또는 `REFUNDED`이고 취소 ID·금액이 이긴 쪽 행과 같음. 실행기 틱 뒤 결제사 취소는 행마다 한 번 | 승인의 행을 맨 앞에서만 봄, 판정 뒤에 다시 봄 | 시험 담당이 확인 |
+| `R-T54 ③ 세부 3 같은 승인의 이어 받기 둘이 읽기를 마친 뒤 겨루면 둘 다 저장된 상태로 답한다`(RV-01, 통합) | 두 답의 취소 ID·70,000원이 같고 409 없음, `approval_refund` 1행, 결제사 취소 70,000 한 번 | 이어 받기의 진 쪽을 `CHANGED`로 답함 | 시험 담당이 확인 |
+| `R-T54 ⑤ 세부 4 이상 표시된 보류 취소도 이어 받는다`(RV-02, 통합) | `entry_recorded_at`이 있고 `refund_due_at`이 빈 70,000원 행. 상태 쓰기 실패 뒤 `REFUND_PENDING`, 1분 뒤 실행기가 `REFUNDED`, 결제사 취소 70,000 한 번 | `claimDue` 조건을 옮겨 적음 | 시험 담당이 확인 |
+| `R-T54 단위 ③ 세부 2 운영 조립이 approvalWrites에 writes와 같은 저장소를 넘긴다`(RV-03, 단위) | `src/start.ts`의 환불 조립을 글로 본다. 선례는 `test/consumers.test.ts` `P-T39 ② PRF-175 S-04` | `start.ts`에서 빠뜨림 | 실패 |
 
 동시 실행 시험은 고정 대기를 쓰지 않는다. 결제 포트나 `byOrder`를 감싼 문으로 두 실행이 모두 읽기를 마친 것을 기다린 뒤 풀어 준다.
 
@@ -190,7 +197,7 @@ export interface ApprovalRefundWrites {
 
 | 파일 | 고침 |
 | --- | --- |
-| `test-int/approval-refund.int.test.ts` | R-T26 ①의 `cause: 'T24'` → 승인 실행이 T22, 환급 완료(`system:cancellation-refund`)가 T23. 조립에 `approvalWrites` |
+| `test-int/approval-refund.int.test.ts` | R-T26 ①의 `cause: 'T24'` → 승인 실행이 T22, 환급 완료(`system:cancellation-refund`)가 T23. 조립에 `approvalWrites`. '입장 시작 뒤' 시험에 마감 뒤 환급(`REQUESTED`) 행의 `deduction_bp`·`deduction_amount`가 0이라는 단언을 더함(시험 리뷰 참고 1, 공제 0원의 정본은 §7.2 '실행') |
 | `test-int/prf175fix-approval-refund.int.test.ts` | FX-04 세부 3 결제 취소 `15,000` 하나 → `10,000`·`5,000` 둘. FX-13 세부 2 `190,000` 하나 → `90,000`·`100,000` 둘. 조립에 `approvalWrites` |
 | `test-int/cancellation.int.test.ts` | IR-11 두 시험의 조립. `REFUNDED` 전이 실패 뒤 `dueRefunds`는 1분 뒤 시각으로 부른다 |
 | `test/approval-refund-review-fix.test.ts`, `test/approval-refund-http.test.ts` | 대역에 `approvalWrites`. IR-10 CONFLICT는 `CHANGED`로 |
@@ -212,7 +219,11 @@ corepack pnpm lint
 - **티켓만 취소되고 멈춘 승인**: 행을 적기 전에 멈추면 환급이 없는 채로 '승인 업무 실행 실패' 건이 열린다. 사람이 다시 실행하면 이어진다. 지금과 같은 위험이고 돈이 더 나가지는 않는다. 그사이 다른 면제가 끼면 금액이 달라 422가 되므로 CS가 새 승인을 올려야 한다.
 - **ops-svc의 5초 상한과 나이를 보지 않는 재실행**: 그대로 둔다. 고친 뒤에는 겹쳐도 해가 없다. 다만 주문이 많은 승인은 처음에 실패로 보였다가 다시 실행하면 끝난다. 정리 목록감이다.
 - **금액 다름·잔액 없음을 '결과 모름'으로 읽는 어댑터**: payment-svc의 `INVALID_ARGUMENT`·`FAILED_PRECONDITION`이 바로 실패로 가지 않고 5번 다시 한다. 이 고침 뒤 승인 환불에서는 생기지 않는다. 모든 취소 경로에 걸쳐 있어 손대지 않고 적기만 한다.
-- **부분 취소 여러 건**: 앞 건이 계속 모름이면 뒤 건이 10분을 기다린다. 앞뒤 건이 함께 3시간을 넘기면 잔액으로 가르지 못해 CS로 간다. 팬이 표를 둘 취소할 때와 같은 지금 규칙이다.
+- **부분 취소 여러 건**: 전액 환불을 표마다 나눠 보내는 것은 소유자 결정 2026-12-16 "표별로 나눠 보내기"로 받아들였다(주문마다 최대 4건). 앞 건이 계속 모름이면 뒤 건이 10분을 기다린다. 앞뒤 건이 함께 3시간을 넘기면 잔액으로 가르지 못해 CS로 간다. 팬이 표를 둘 취소할 때와 같은 지금 규칙이다.
+
+### 10. 시험 리뷰 반영
+
+RV-01은 리뷰가 확인한 방식대로 §5.2 2·9에 넣고 진 쪽의 답과 취소 ID 고르는 법을 정했다. RV-01~RV-03의 시험은 §8.1에, 참고 1은 §8.2에, 참고 2는 정본 R-T54 ④에 넣었다. 참고 3·4는 이 묶음 전부터 있던 틈이라 범위에 넣지 않는다. 시험이 더해진 뒤 리뷰 담당의 다시 보기가 남았다.
 
 ## 실패 확인
 
@@ -321,3 +332,4 @@ corepack pnpm lint
 | plan | refund-1216-plan | claude-opus-5-5 | 2026-12-16T19:50+09:00 | 2026-12-16T20:05+09:00 |
 | test | refund-1216-test | claude-opus-5-5 | 2026-12-16T20:07+09:00 | 2026-12-16T21:13+09:00 |
 | review | refund-1216-review | claude-opus-5-5 | 2026-12-16T21:15+09:00 | 2026-12-16T21:30+09:00 |
+| plan | refund-1216-plan | claude-opus-5-5 | 2026-12-16T21:30+09:00 | 2026-12-16T21:34+09:00 |
