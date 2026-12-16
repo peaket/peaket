@@ -338,3 +338,12 @@
 - 2026-12-11 FIX-f021-sale-rev(R-1004) 확인: 판매 제어 사본 쓰기의 판 비교를 넣어 F-02-1/C-T50의 `F021-SUSP ①` 경주(재개 ack를 낡은 다시 맞춤이 덮던 것)를 닫았다(`F021-REV` 4/4). 위 R-696 줄의 V-T40 흔들림은 이 고침과 무관한 별도 몫(R-1002)이고, `suspended=false` 행 복구는 후속 계획, 전체 purchase 통합 91파일/2,214는 열차 CI 최종 게이트로 남는다.
 - 2026-12-10 FIX-test-infra(R-1006) 닫힘: admission `f022`·`f025`·`f027`의 제어 포트 경쟁을 `PEAKET_ADMISSION_CONTROL_GRPC_PORT=0`과 `start()`가 돌려준 실제 `controlPort`로 닫았다(f021 도우미 `controlPortOutsideEphemeralRange`는 만들지 않았다). f022 **17/17**·f025 **4/4**·f027 **16/16**, 명시 포트 f021 **26/26**, admission 통합 **176/176**. `migration-check`의 `concurrent` 정규식도 `CREATE UNIQUE INDEX CONCURRENTLY`를 잡게 넓혀 `migration-check.test.mjs` **30/30**·실제 저장소 `check` 0이다.
 - OWNER-decisions-2026-12-16이 찾은 것(전부터 있던 결함, 중간): 결제 화면 미리보기 `?state=입력`이 500이다. `'use client'`인 `apps/web/src/entities/payment/browser.ts`의 함수를 서버에서 그리는 `CheckoutPreview`가 부른다. 실제 화면 `CheckoutLive`는 이 길이 아니다
+
+## COMMENTS-2026-12-16 주석 대조에서 나온 코드 쪽 의심(확인 전)
+
+읽어서 찾은 것이고 재현하지 않았다. 고치기 전에 재현 시험부터 쓴다.
+
+- ops-svc `modules/investigations/application/verify-daily.ts`: 대조가 어긋나면(`MISMATCH`) 내보내기를 막는다고 적혀 있으나, 막는지 보는 `isSnapshotExportBlocked`를 부르는 곳이 `src` 안에 없다.
+- core-svc `ops-event.controller.ts`·`change-event-scale.ts`: 정본(POL-030, ADR-0078)은 간격 예외에 commander 재인증을 요구하는데 역할만 본다. 게이트웨이 등 다른 곳에서 보는지는 확인하지 않았다.
+- purchase-svc `approval-refund.ts`: `deadlineMs`에 절대 시각(`nowMs` + 300초)을 넘기는데 운영 gRPC 어댑터는 남은 ms로 읽고 상한으로 자른다.
+- 팬 웹 `_pages/shop-checkout/ui/ShopResultLive.tsx`: 숨은 탭에서 조회가 한 번 돌고 나면 `timer`를 비우지 않아, 다시 보여도 폴링이 이어지지 않는다.
