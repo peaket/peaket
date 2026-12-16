@@ -5,6 +5,11 @@ import { z } from 'zod';
 import type { FastifyReply } from 'fastify';
 import { ApprovalBasisOrders } from '../application/approval-basis.js';
 
+/**
+ * ops-svc의 재량 면제 판정과 identity-svc의 미성년 나이 판정이 읽는 승인 근거를 돌려준다.
+ * 좌석·연락처·카드·계좌는 싣지 않는다. 주문·결제 상태가 나가므로 캐시하지 않는다(cache-control: no-store).
+ * 없는 주문은 두 경로 모두 404 하나로 답한다(승인 근거의 유무를 나누어 알리지 않는다).
+ */
 @Controller('internal/v1/orders')
 @UseGuards(InternalTokenGuard)
 export class InternalApprovalBasisController {

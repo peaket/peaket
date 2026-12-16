@@ -6,6 +6,9 @@ import { LinkStoreUnavailable, type MergeProposals } from '../domain/ports.js';
 export class MemoryMergeProposals implements MergeProposals {
   readonly #m = new Map<string, StoredMergeProposal>();
 
+  /**
+   * @param o.down 참이면 모든 호출이 LinkStoreUnavailable을 던진다(저장소 장애를 시험할 때 쓴다)
+   */
   constructor(
     private readonly clock: Clock,
     private readonly o: { down?: boolean } = {},

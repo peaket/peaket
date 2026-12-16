@@ -660,10 +660,6 @@ export interface PaymentDepositCancels {
   finishDepositCancel(target: DepositCancelTarget, budget?: CallBudget): Promise<ResolveUnknownResult>;
 }
 
-/**
- * 결제 후 일반 취소(부분·전액)의 원장 저장소(GAT-080, docs/features/payment.md §4.1).
- * payment 행을 FOR UPDATE로 잠그고 cancelled_amount를 더한다. 결제사 호출은 잠금 밖에서 한다.
- */
 /** 가상계좌 환불 계좌 지표(BUILD_ORDER GAT-090). 계좌 값은 싣지 않는다. 던지지 않는다 */
 export interface RefundAccountSignals {
   /** payment_cancel_refund_account_ignored_total{pg}를 1 올린다: 가상계좌가 아닌 결제에 온 계좌를 버렸다 */
@@ -675,6 +671,10 @@ export interface RefundAccountSignals {
   cancelSuperseded?(result: 'applied' | 'not_applied' | 'undecidable'): void;
 }
 
+/**
+ * 결제 후 일반 취소(부분·전액)의 원장 저장소(GAT-080, docs/features/payment.md §4.1).
+ * payment 행을 FOR UPDATE로 잠그고 cancelled_amount를 더한다. 결제사 호출은 잠금 밖에서 한다.
+ */
 export interface PaymentConfirmedCancels {
   /** 원장 행을 읽는다. 없으면 undefined */
   readConfirmedCancelTarget(paymentId: string, budget?: CallBudget): Promise<ConfirmedCancelTarget | undefined>;

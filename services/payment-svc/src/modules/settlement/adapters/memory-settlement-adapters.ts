@@ -1,4 +1,6 @@
-// 시험·개발용 정산 어댑터. 실제 결제 원장·KYC·지급대행은 Drizzle/외부 어댑터가 맡는다.
+// 정산 어댑터 가운데 저장소·외부 연결 없이 조립할 수 있는 것들.
+// 메모리 구현(시험·개발용)과, 기능이 꺼졌을 때 쓰는 대역(UnavailableTossPayoutGateway는 503, ManualPortonePayoutGateway는 콘솔 실행 기록)이 함께 있다.
+// 운영에서 실제 결제 원장·KYC·지급대행은 Drizzle/외부 어댑터가 맡는다.
 import type { PayoutGateway, PayoutSubmitResult, ReauthVerifier, SettlementPaymentSource, VerifiedReauth } from '../domain/ports.js';
 import type { PaymentFact, Pg, PgStore, RefundFact } from '../domain/settlement.js';
 import { partnerRefundOf, SettlementProblem } from '../domain/settlement.js';

@@ -29,7 +29,9 @@ import { matchTotp, normalizeRecoveryCode } from '../domain/totp.js';
 import { emailKeyOf, shortHash } from './login-password-step.js';
 import { ADMIN_AUTH_CONFIG } from './set-admin-password.js';
 
+/** 같은 계정의 해제 시도를 한 번에 하나만 하게 잡는 임대 시간(끊긴 경우만 기다린다) */
 const BUSY_LEASE_MS = 30_000;
+/** 해제 링크 다시 받기의 셈 창 1시간(auth-controls §3.3의 한도와 같은 창) */
 const RESEND_WINDOW_MS = 60 * 60_000;
 
 export type UnlockOutcome = { kind: 'UNLOCKED' } | { kind: 'LINK_INVALID' } | { kind: 'CODE_INVALID'; remainingAttempts: number } | { kind: 'PROTECTED' } | { kind: 'BUSY' };

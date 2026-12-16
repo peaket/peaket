@@ -19,6 +19,7 @@ export const contextAad = (ctx: Record<string, string>): Buffer =>
     'utf8',
   );
 
+/** 시드를 데이터 키로 감싸 저장 꼴로 만든다. dataKey는 원문 데이터 키, encryptedDataKey는 KMS가 감싼 데이터 키다 */
 export function sealSeed(dataKey: Uint8Array, encryptedDataKey: Uint8Array, seed: Uint8Array, aad: Buffer): Buffer {
   const iv = randomBytes(12);
   const c = createCipheriv('aes-256-gcm', dataKey, iv);
@@ -40,6 +41,7 @@ export function parseSealed(blob: Uint8Array): { encryptedDataKey: Buffer; iv: B
   return { encryptedDataKey: b.subarray(3, 3 + n), iv: b.subarray(3 + n, 15 + n), tag: b.subarray(15 + n, 31 + n), ct: b.subarray(31 + n) };
 }
 
+/** 저장 꼴에서 시드를 푼다. 태그가 맞지 않으면(다른 계정 행으로 옮김·변조) TotpSeedUnreadable이다 */
 export function openSeed(dataKey: Uint8Array, p: { iv: Buffer; tag: Buffer; ct: Buffer }, aad: Buffer): Buffer {
   try {
     const d = createDecipheriv('aes-256-gcm', dataKey, p.iv);

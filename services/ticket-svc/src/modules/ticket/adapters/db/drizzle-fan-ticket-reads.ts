@@ -39,6 +39,7 @@ const TRANSFER_BEFORE_SQL = `select o.id, o.ticket_id, o.from_account_id, o.to_a
   from transfer_offer o where (o.from_account_id = any($1::uuid[]) or o.to_account_id = any($1::uuid[]))
   and (o.created_at, o.id) < ($3::timestamptz, $4::uuid) order by o.created_at desc, o.id desc limit $2`;
 
+/** 커서(`발권·생성 ms|ID`)를 푼다. 도메인이 이미 검사했고, 방어적으로 모양이 틀리면 null(첫 쪽)이다 */
 const splitCursor = (after: string | null): { at: Date; id: string } | null => {
   if (after === null) return null;
   const at = after.indexOf('|');

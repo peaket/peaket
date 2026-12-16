@@ -38,6 +38,7 @@ export class GrpcTransferWithdrawals implements EventTransferWithdrawals {
     }) as unknown as grpc.Client & { WithdrawTransfersForEvent: Unary };
   }
 
+  /** 연기 확정 시작 때 한 번 부른다. withdrawn에 글이 아닌 값이 섞이면 모양 오류로 던져 확정이 503으로 끝나게 한다(칸이 없거나 목록이 아니면 빈 목록으로 본다) */
   async withdrawForEvent(q: { eventId: string; nowMs: number }): Promise<{ withdrawn: readonly string[] }> {
     const v = await new Promise<Record<string, unknown>>((resolve, reject) => {
       this.#client.WithdrawTransfersForEvent(

@@ -1,4 +1,6 @@
 // 휴대폰 본인확인 건의 규칙(docs/features/identity.md §5 '본인확인 시험 어댑터와 첫 구현', FR-002, POL-001, ADR-0006·0063).
+// 본인확인기관이 돌려주는 연계정보(CI, 같은 사람을 가리키는 값)와 pid(사람별 식별 값)를 계정에 묶는 판정을 담는다.
+// 저장소·프레임워크를 모르는 순수 함수와 상수만 둔다.
 
 export const PURPOSES = ['FIRST', 'REVERIFY', 'MINOR_CONTRACT'] as const;
 export type Purpose = (typeof PURPOSES)[number];
@@ -38,7 +40,10 @@ export interface Attempt {
 export const acceptsResult = (a: Attempt, accountId: string, now: number): boolean =>
   a.accountId === accountId && (a.completedAt === null ? now <= a.expiresAt : now <= a.completedAt + RESULT_TTL_MS);
 
-/** 조회할 수 있는가(시작한 계정이고, 처리 중이면 10분 안, 확정했으면 1일 안) */
+/**
+ * 조회할 수 있는가(시작한 계정이고, 처리 중이면 10분 안, 확정했으면 1일 안).
+ * acceptsResult와 같은 시간 창을 보지만, 이쪽은 결과를 쓰는 길이 아니라 화면이 상태를 읽는 길이다(뜻이 달라 따로 둔다)
+ */
 export const visible = (a: Attempt, accountId: string, now: number): boolean =>
   a.accountId === accountId && (a.completedAt === null ? now <= a.expiresAt : now <= a.completedAt + RESULT_TTL_MS);
 

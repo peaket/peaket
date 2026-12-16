@@ -70,8 +70,11 @@ export class MemoryDeviceAuthorizations implements DeviceAuthorizationStore {
   }
 }
 
+/** 기기 승인 발급·승인 시도 한도를 프로세스 메모리에서 센다(시험·로컬용, 운영은 Redis) */
 export class MemoryDeviceApprovalLimits {
+  /** 기기 ID → 발급 시각 목록(최근 1시간만 남긴다) */
   readonly #issued = new Map<string, number[]>();
+  /** 계정 ID → 승인 시도 시각 목록(최근 10분만 남긴다) */
   readonly #approvals = new Map<string, number[]>();
 
   private static allow(map: Map<string, number[]>, key: string, nowMs: number, windowMs: number, max: number): { allowed: true } | { allowed: false; retryAfterMs: number } {
@@ -87,10 +90,12 @@ export class MemoryDeviceApprovalLimits {
   }
 
   async allowIssue(deviceId: string, nowMs: number): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number }> {
+    // 기기당 시간당 10회(domain/device-approval.ts의 DEVICE_AUTHORIZATION_PER_HOUR와 같은 값)
     return MemoryDeviceApprovalLimits.allow(this.#issued, deviceId, nowMs, 60 * 60_000, 10);
   }
 
   async allowApproval(accountId: string, nowMs: number): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number }> {
+    // 계정당 10분에 5회(domain/device-approval.ts의 DEVICE_APPROVAL_ATTEMPTS·DEVICE_APPROVAL_WINDOW_MS와 같은 값)
     return MemoryDeviceApprovalLimits.allow(this.#approvals, accountId, nowMs, 10 * 60_000, 5);
   }
 }

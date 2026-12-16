@@ -2,7 +2,7 @@
 // 저장소·gRPC와 분리해 시험한다. 티켓 키는 발권 응답에만 싣고 DB에는 SHA-256만 둔다.
 import { createHash, randomBytes } from 'node:crypto';
 
-/** 티켓 상태. docs/planning/03 §2.5와 docs/data.md `ticket.status`의 값. 이 최소 구현은 ISSUED·ACTIVE·REFUNDED·VOIDED만 쓰고, 나머지는 뒤 모듈이 채운다. */
+/** 티켓 상태. docs/planning/03 §2.5와 docs/data.md `ticket.status`의 값. 발권은 ISSUED, 양도 수락·돌려주기는 ACTIVE, 양도 요청 중은 TRANSFER_PENDING, 취소는 REFUNDED·VOIDED로 끝난다. */
 export type TicketStatus = 'ISSUED' | 'ACTIVE' | 'TRANSFER_PENDING' | 'CANCEL_REQUESTED' | 'REFUNDED' | 'FLAGGED' | 'VOIDED';
 
 /** 한 번에 발권하는 좌석 수 상한(1인당 매수 상한 4의 두 배, 방어적 상한) */
@@ -32,7 +32,7 @@ export interface TicketRecord {
   readonly seatId: string;
   /** 사람이 읽는 좌석 이름(발권 때 스냅샷). 없으면 읽는 쪽이 seatId를 쓴다 */
   readonly seatLabel?: string;
-  /** 좌석 배치의 게이트 구역. 최소 구현은 빈 값이다(좌석 배치 연결은 후속). */
+  /** 좌석 배치의 게이트 구역. 지금은 발권 때 빈 값으로 두고, 좌석 배치 연결이 붙으면 채운다. */
   readonly gateZone: string;
   readonly status: TicketStatus;
   readonly issueGeneration: number;
@@ -43,9 +43,9 @@ export interface TicketRecord {
   /** 발권 응답에만 붙는 키 원문. 저장소에서 다시 읽은 기록에는 없다. */
   readonly ticketKey?: string;
   readonly keyRevokedAtMs?: number;
-  /** 양도 요청이 진행 중이면 취소를 거절하는 자리(양도 모듈은 후속). */
+  /** 양도 요청이 진행 중이면 참. 그동안 팬 취소를 거절한다(값은 양도 모듈이 채운다). */
   readonly transferPending: boolean;
-  /** 부정 예매 양도 잠금 사건 ID 자리(후속). */
+  /** 부정 예매 양도 잠금 사건 ID. 잠긴 표는 양도할 수 없다(ADR-0171). */
   readonly fraudLockCaseId?: string;
   /** 그 사건이 이 표에 적은 판(ADR-0171). 같은 사건의 더 큰 판만 반영한다 */
   readonly fraudLockVersion?: number;

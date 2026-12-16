@@ -51,7 +51,8 @@ export interface SnapshotBody {
 const isInt = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max;
 
 /**
- * 본문을 만든다: version u8, flags u8, layoutVersion u32, seatEpoch u32, sectionCount u16, 구역 표(sectionIndex u16, sectionVersion u32) × sectionCount, 비트맵. 모두 big endian.
+ * 본문을 만든다: version u8, flags u8, layoutVersion u32, seatEpoch u32, sectionCount u16, 구역 표(sectionIndex u16, sectionVersion u32) × sectionCount, 비트맵.
+ * 숫자 칸은 모두 little endian이다(클라이언트 해독기와 맞춘 형식).
  * 값이 범위를 벗어나거나(RangeError) 구역 색인이 오름차순이 아니거나 겹치거나 구역이 65535개를 넘으면 RangeError
  */
 export function encodeSnapshot(body: SnapshotBody): Buffer {

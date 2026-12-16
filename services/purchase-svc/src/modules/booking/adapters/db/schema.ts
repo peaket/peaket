@@ -1,5 +1,6 @@
 // purchase DB의 주문 표(docs/data.md §2 ERD purchase_order·order_item·order_event·order_idempotency·payment_attempt와 §4 '주문 표 마이그레이션',
-// docs/features/payment.md §3 '주문 저장소의 첫 구현', BUILD_ORDER PRF-160, ADR-0113·0114). 마이그레이션은 0003_order_tables.sql이다.
+// docs/features/payment.md §3 '주문 저장소의 첫 구현', BUILD_ORDER PRF-160, ADR-0113·0114). 처음 주문 표는 0003_order_tables.sql이고,
+// 아래 목록처럼 뒤 마이그레이션이 표·칸을 더한다(이 파일은 주문 쪽 표의 지금 모양을 적는다).
 // - 주문 표는 나누지 않는다(ADR-0114). 쓰기가 많은 purchase_order에는 새 인덱스를 두지 않는다(data.md §5.1). 예외는 0004의 hold_id 유일 인덱스
 //   (한 홀드에 주문 하나를 DB가 정한다, BUILD_ORDER PRF-161)와 0011의 열린 주문 부분 인덱스(구매 세션이 끝났을 때 그 세션의 열린 주문을 찾는다, BUILD_ORDER PRF-172)다.
 // - order_event의 occurred_at BRIN 인덱스(매일 검사가 '전날 이력'을 찾는다, autosummarize = on), 상태 이력 지연 제약 트리거(order_status_has_event)와
@@ -87,7 +88,7 @@ export const purchaseOrder = pgTable(
 
 /**
  * 예매 취소 한 건(docs/data.md order_cancellation, POL-032·POL-038, GAT-080).
- * (order_id, ticket_id) 진행 중 취소 1건 유일(VOIDED 제외). 같은 취소 ID의 재요청은 처음 결과를 그대로 돌려준다.
+ * (order_id, ticket_id)마다 VOIDED가 아닌 취소 1건만 둔다(환급이 끝난 REFUNDED도 자리를 차지한다). 같은 취소 ID의 재요청은 처음 결과를 그대로 돌려준다.
  */
 export const orderCancellation = pgTable(
   'order_cancellation',
@@ -96,6 +97,7 @@ export const orderCancellation = pgTable(
     orderId: uuid('order_id')
       .notNull()
       .references(() => purchaseOrder.id),
+    // 취소할 티켓(ticket-svc DB라 외래 키 없음)
     ticketId: uuid('ticket_id').notNull(),
     eventCancellationRequestId: uuid('event_cancellation_request_id'),
     fraudCaseId: uuid('fraud_case_id'),
@@ -260,7 +262,7 @@ export const orderEvent = pgTable(
   ],
 );
 
-/** 주문 생성·결제 시도 시작·결제 접수의 멱등 기록(계정 × 작업 범위, 기술 검토 중간-046) */
+/** 주문 생성·결제 시도 시작·결제 접수·예매 취소·지연 환급 계좌 다시 받기·배상 계좌 입력의 멱등 기록(계정 × 작업 범위, 기술 검토 중간-046) */
 export const orderIdempotency = idempotencyRecordTable(
   // BAT-425 RV-03: 지연 환급 계좌 다시 받기·배상 계좌 입력도 같은 표를 쓴다(0031에서 CHECK 확장)
   ['CREATE_ORDER', 'START_PAYMENT', 'ACCEPT_PAYMENT', 'CANCEL_TICKET', 'REFUND_ACCOUNT', 'COMPENSATION_ACCOUNT'],
@@ -333,7 +335,7 @@ export const orderSagaJob = pgTable(
     // 승인 명령을 처음 보내기 바로 전에 적은 시각(커밋한 뒤 보낸다). 비었으면 한 번도 보내지 않았다(0006, PRF-165 리뷰 H1)
     confirmSentAt: at('confirm_sent_at'),
     // 결제 결과 당기기의 다음 점검 시각(0010, PRF-171, ADR-0140 결정 1). 비었으면 아직 묻지 않았다. 당기기가 잡을 때 지금 + 5초 [가정],
-    // 결과가 오래 없거나 보류·취소 상태면 지금 + 60초 [가정]를 쓴다. Saga 실행기는 이 칸을 읽거나 쓰지 않는다
+    // 답이 UNKNOWN이면 30초, 입금 대기·취소 상태·모양 틀림이면 60초, 보류·기록 없음이면 10분 [가정]을 쓴다(domain/payment-pull.ts). Saga 실행기는 이 칸을 읽거나 쓰지 않는다
     pullNextAt: at('pull_next_at'),
   },
   (t) => [

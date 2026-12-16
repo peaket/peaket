@@ -1,4 +1,5 @@
-// 시험용 우선 구매 권리 저장소. 같은 취소 표에는 한 번만 만든다.
+// 시험용 우선 구매 권리 저장소(PriorityGrantStore의 메모리 구현, GAT-135). 운영 구현은 adapters/db/drizzle-priority-grant-store.ts다.
+// 같은 취소 표에는 한 번만 만든다(처음 만든 권리를 돌려준다). 같은 회차·좌석에 OFFERED 권리가 둘이면 PrioritySeatConflict를 던진다.
 import { PrioritySeatConflict, type NewPriorityGrant, type PriorityGrant } from '../domain/priority-grant.js';
 import type { PriorityGrantCursor, PriorityGrantStore } from '../domain/ports.js';
 

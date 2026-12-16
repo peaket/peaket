@@ -14,7 +14,7 @@
 //   reschedule이 바꾸면 무한대가 되돌아간다, 리뷰 고침 M1). 행 읽기(get 등)는 무한대를 Infinity로 읽는다(던지지 않는다).
 // - 건너뛰기(abandon, 리뷰 M3): 그 단계의 작업 행 잠금 → 주문 상태 → 그 단계를 지났으면 결제 참조·작업 행 지우기.
 // 주문 상태는 주문 전이 함수(DrizzleOrderStore.transition)로만 바꾼다(상태 SQL은 drizzle-orders.ts에만, test/order-status-sql.test.ts). 결제 참조·토큰은 로그·오류 글에 싣지 않는다.
-// inventory를 가져오지 않는다: 판매 예약·PENDING 지우기는 필요한 메서드 모양(SagaSeatSales)만 받는다(조립은 main.ts가 DrizzleSeatSales를 넘긴다).
+// inventory를 가져오지 않는다: 판매 예약·PENDING 지우기는 필요한 메서드 모양(SagaSeatSales)만 받는다(조립은 start.ts가 DrizzleSeatSales를 넘긴다).
 // 구현에서 정한 것(정본에 없다):
 // - 임대가 '지났다'는 lease_until ≤ 지금이다(그 시각에 임대가 끝난다). 임대·기한의 '지금'은 앱 시계(DrizzleSagaOptions.clock)다.
 // - claimDue는 next_attempt_at 오름차순(같으면 주문 ID 순)으로 고르고 그 차례로 돌려준다. 집기는 attempts를 바꾸지 않는다(reschedule만 1 올린다).

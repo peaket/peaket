@@ -33,7 +33,7 @@ export const COMPENSATION_ACTOR = 'system:compensation';
 export const COMPENSATION_POLL_INTERVAL_MS = 1000;
 /** 한 번에 잡는 행 수 50건 [가정] */
 export const COMPENSATION_CLAIM_LIMIT = 50;
-/** 임대 30초 [가정](ticket_issue_job·order_saga_job과 같은 값) */
+/** 임대 30초 [가정](ticket_issue_job과 같은 값. order_saga_job은 15초라 다르다) */
 export const COMPENSATION_LEASE_MS = 30_000;
 /** 한 회차 취소가 한 번에 큐에 넣는 보상 후보 수 100건 [가정](다음 틱이 나머지를 넣는다) */
 export const COMPENSATION_CANDIDATE_BATCH = 100;

@@ -24,6 +24,7 @@ export class LocalTotpSeedCipher implements TotpSeedCipher {
     const aad = contextAad(totpContext(accountId));
     const p = parseSealed(blob);
     const w = p.encryptedDataKey;
+    // 감싼 데이터 키의 꼴: IV 12바이트 | 암호문 32바이트 | GCM 태그 16바이트. 길이가 다르면 이 키로 만든 봉투가 아니다
     if (w.length !== 12 + 32 + 16) throw new TotpSeedUnreadable('wrapped');
     let dataKey: Buffer;
     try {

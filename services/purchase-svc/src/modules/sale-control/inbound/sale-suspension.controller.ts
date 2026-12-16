@@ -1,5 +1,5 @@
-// purchase-svc 내부 HTTP: ops-svc의 판매 중지(SALE_STOP)·재개(SALE_RESUME) 명령이 회차 판매 정지 사본을 쓴다(BAT-465 R-584).
-// 클러스터 안에서만 열고 인증은 서비스 메시/네트워크 정책 몫이다(공개 경로 아님).
+// purchase-svc 내부 HTTP: ops-svc의 판매 중지(SALE_STOP)·재개(SALE_RESUME) 명령이 회차 판매 중지를 원본 표에 쓰고 좌석 Redis 사본을 맞춘다(BAT-465 R-584).
+// InternalTokenGuard가 서비스 사이 내부 토큰을 확인한다. 클러스터 안에서만 열고 공개 경로로 내보내지 않는다.
 import { BadRequestException, Body, Controller, Get, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common';
 import { CLOCK, type Clock, ContractRouteSchema, InternalTokenGuard, Roles } from '@peaket/platform';
 import { z } from 'zod';

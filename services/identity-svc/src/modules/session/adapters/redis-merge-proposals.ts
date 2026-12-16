@@ -12,6 +12,8 @@ redis.call('PEXPIREAT', KEYS[1], ARGV[1])
 return 1
 `);
 
+// Redis가 닿지 않으면 LinkStoreUnavailable(503)로 바꾼다. 그 밖의 오류는 저장소 결함이라 503으로 감추지 않고
+// 오류 이름만 담은 새 오류로 올린다(같은 오류를 계속 재시도하게 두지 않는다).
 async function guard<T>(p: Promise<T>): Promise<T> {
   try {
     return await p;
@@ -38,6 +40,7 @@ export class RedisMergeProposals implements MergeProposals {
     if (raw === null || raw === undefined) return null;
     try {
       const p = JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw)) as StoredMergeProposal;
+      // 값에 든 ID와 만료를 한 번 더 본다(다른 제안의 값이 섞이거나 이미 지난 값을 돌려주지 않게)
       return p.id === id && p.expiresAt > this.now() ? p : null;
     } catch {
       return null;

@@ -3,7 +3,7 @@
 // 표마다 만드는 취소 ID는 표 ID에서 나온 고정 UUID(버전 8)라 다시 불러도 같은 결제사 멱등키(cancel-{취소 ID})다.
 import { createHash } from 'node:crypto';
 
-/** 한 호출에서 부르는 취소 상한·여유·데드라인 상한은 포트 계약 옆(booking/domain/ports.ts)에 있다 */
+// 한 호출에서 부르는 취소 상한·여유·데드라인 상한은 포트 계약 옆(booking/domain/ports.ts)에 있다.
 /** 양도 마감은 공연 시작 2시간 전과 입장 시작 가운데 이른 때다(POL-017) */
 export const TRANSFER_CLOSE_BEFORE_START_MS = 2 * 60 * 60_000;
 

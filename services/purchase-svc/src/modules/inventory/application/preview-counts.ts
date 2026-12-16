@@ -18,6 +18,11 @@ export type PreviewCountsResult = { readonly counts: readonly PreviewCount[]; re
 export class PreviewCounts {
   constructor(private readonly deps: PreviewCountsDeps) {}
 
+  /**
+   * 요청한 키만 센다. 모르는 키는 unknown-key, 셀 원천이 없으면 no-source, 세션이 셀 수 있는 상한을 넘으면 too-many로 unavailable에 넣는다.
+   * 0으로 답하지 않는 이유: '아직 못 셌다'와 '정말 0이다'를 관제가 가려야 하기 때문이다.
+   * 5분 창의 건수는 초당 값으로 바꿔 준다(나누는 값은 PREVIEW_DIVISOR = 300초).
+   */
   async run(q: { readonly eventId: string; readonly keys: readonly string[] }): Promise<PreviewCountsResult> {
     const now = this.deps.clock.now();
     const counts: PreviewCount[] = [];

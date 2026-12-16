@@ -1,4 +1,6 @@
 // 관리 계정 컨텍스트의 공개 파일(파트너·운영자 계정, identity §6). 다른 컨텍스트와 시작 파일은 층 폴더가 아니라 이 파일로만 가져온다(층 규칙).
+// 관리 계정의 로그인 1·2단계, 비밀번호·TOTP·패스키, 초대와 재인증, 잠금·해제 링크를 내보낸다.
+// 시작 파일(main.ts·relay.ts·maintenance-tasks.ts)은 이 파일로 컨텍스트를 조립한다.
 export { adminAuthConfigFromEnv, DEFAULT_ADMIN_AUTH_CONFIG, type AdminAuthConfig } from './domain/auth-config.js';
 export { judgePassword, type PasswordContext, type PolicyLists } from './domain/password-policy.js';
 export { loadPolicyLists } from './adapters/word-list-files.js';

@@ -9,9 +9,11 @@ import type { OrderHistoryCancellationRow, OrderHistoryItemRow, OrderHistoryOrde
 import type { OrderHistoryReads } from '../../domain/ports.js';
 
 export interface DrizzleOrderHistoryOptions {
+  /** purchase DB(purchase_order·order_item·order_cancellation) */
   database: Database;
 }
 
+/** 주문 ID는 소문자 UUID만 DB로 보낸다(대문자·다른 모양은 조회 없이 '없음'이다) */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** 화면에 보이는 취소 상태 넷(DB CHECK와 같다) */
 const CANCELLATION_STATUSES = new Set(['REQUESTED', 'REFUND_PENDING', 'REFUNDED', 'VOIDED']);
@@ -77,6 +79,11 @@ const cancellationOf = (r: CancellationRow): OrderHistoryCancellationRow => ({
   refundAccountRequired: r.refund_account_required_at !== null,
 });
 
+/**
+ * 주문 내역 읽기의 Drizzle 구현.
+ * 목록은 (created_at, id) 키셋으로 잘라 앞 페이지를 다시 훑지 않는다.
+ * 계정은 묶음(대표+흡수) 전체로 좁히고 EXPIRED 주문은 뺀다: 화면이 보여 주는 내역과 같은 범위다.
+ */
 export class DrizzleOrderHistory implements OrderHistoryReads {
   constructor(private readonly o: DrizzleOrderHistoryOptions) {}
 

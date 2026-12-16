@@ -57,6 +57,10 @@ export interface ApprovalRefundDeps {
   readonly clock: Clock;
 }
 
+/**
+ * ApprovalRefundProblem을 HTTP 오류(ProblemError)로 바꾼다. 그 밖의 오류는 그대로 던져 500이 되게 한다
+ * (예상 밖 오류를 4xx로 감추면 ops가 승인 상태를 잘못 적는다).
+ */
 const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
   try {
     return await fn();
@@ -65,6 +69,7 @@ const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
     throw e;
   }
 };
+/** 결제·티켓 취소 포트에 넘기는 마감(지금 + 300초 [가정]). 운영 gRPC 어댑터는 자기 상한(몇 초)으로 줄여 쓴다 */
 const DEADLINE_MS = 300_000;
 
 const moneyOf = (o: CancellationOrderView): number => o.refundableAmount ?? o.ticketPrice;
@@ -88,6 +93,11 @@ export class ApprovalRefunds {
 
   constructor(private readonly d: ApprovalRefundDeps) {}
 
+  /**
+   * 승인 하나를 실행한다. approvalId가 멱등키라 같은 승인으로 다시 부르면 처음 만든 행·상태로 답하고, 본문(주문 집합·합계·종류)이 다르면 409다.
+   * FLAGGED REFUND는 input.orderId가 취소 ID라 여기서 주문 ID로 풀고 그 취소 하나만 본다.
+   * 발권 전(APPROVED) 주문과 SYSTEM_FAULT_REFUND의 보상 끝(COMPENSATED) 주문은 결제·티켓을 직접 건드리지 않고 보상 경로로 간다.
+   */
   async execute(approvalId: string, input: ApprovalRefundInput): Promise<ApprovalRefundResult> {
     return guard(async () => {
       if (!isUuid(approvalId)) throw new ApprovalRefundProblem('approval-id-invalid', 400, '승인 ID가 맞지 않습니다');

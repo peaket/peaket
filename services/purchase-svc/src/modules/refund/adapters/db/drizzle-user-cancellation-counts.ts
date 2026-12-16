@@ -7,9 +7,15 @@ import type { Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import type { AbuseFlagCrossing, UserCancellationCounts } from '../../domain/ports.js';
 
+/**
+ * 남용 판정(고객 취소가 창 안에 몇 번인가)의 Drizzle 읽기.
+ * 창은 (afterMs, uptoMs]이다: 두 경계가 겹치지 않아 이어진 두 창이 같은 취소를 두 번 세지 않는다.
+ * 읽기만 한다(표를 만들지 않고 기존 색인만 쓴다).
+ */
 export class DrizzleUserCancellationCounts implements UserCancellationCounts {
   constructor(private readonly database: Database) {}
 
+  /** 결제자 계정의 주문에 달린 고객 취소 수(창 안, 무효 제외) */
   async countSince(i: { payerAccountId: string; afterMs: number; uptoMs: number }): Promise<number> {
     const r = await this.database.db.execute(sql`
       select count(*)::int as n
@@ -23,6 +29,10 @@ export class DrizzleUserCancellationCounts implements UserCancellationCounts {
     return Number((r.rows[0] as { n?: number | string } | undefined)?.n ?? 0);
   }
 
+  /**
+   * 훑기 커서 (created_at, id)보다 뒤이면서 created_at ≤ uptoMs인 고객 취소를 (created_at, id) 차례로 limit개 준다.
+   * 같은 시각의 취소가 여럿이어도 ID로 차례를 가르므로 페이지를 넘겨도 빠지거나 겹치지 않는다.
+   */
   async listSince(i: { after: { atMs: number; cancellationId: string } | null; uptoMs: number; limit: number }): Promise<AbuseFlagCrossing[]> {
     const after = i.after === null ? sql`true` : sql`(c.created_at, c.id) > (${new Date(i.after.atMs)}::timestamptz, ${i.after.cancellationId}::uuid)`;
     const r = await this.database.db.execute(sql`

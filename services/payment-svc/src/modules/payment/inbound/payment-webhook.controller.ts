@@ -17,6 +17,11 @@ type SettlementWebhookReceiver = {
   receive(headers: Record<string, string | string[] | undefined>, rawBody: Buffer): Promise<'ACCEPTED' | 'REJECTED' | 'IGNORED' | 'STORE_FAILED'>;
 };
 
+/**
+ * 토스 경로로 온 본문이 정산(지급·셀러) 사건인지 eventType만 보고 가른다.
+ * 서명 확인 전에 JSON을 들여다보지만, 이 값은 '어느 수신기가 처리할지'만 정하고 인증으로 쓰지 않는다.
+ * 실제 서명 검증은 넘겨받은 수신기(ReceiveSettlementWebhook)가 한다. 모양이 깨졌으면 undefined라 결제 웹훅 처리로 간다.
+ */
 const settlementEventOf = (rawBody: Buffer): string | undefined => {
   try {
     const body = JSON.parse(rawBody.toString('utf8')) as { eventType?: unknown; type?: unknown };

@@ -28,6 +28,11 @@ export class DrizzleEventRefundTargets implements EventRefundTargets {
     @Inject('REFUND_CANCELLATION_CONFIGS') private readonly configs: CancellationConfigs,
   ) {}
 
+  /**
+   * 일괄 환불 대상(결제 완료·부분 환불 주문의 발권된 티켓)을 고른다.
+   * 진행 중 예매 취소가 있는 티켓은 빼되, 보류(REQUESTED)된 취소와 실행 중 회차 취소가 남긴 환급 대기(REFUND_PENDING)는 다시 부를 수 있게 남긴다.
+   * 판매 설정이 없으면 던진다(대상의 판매 종료 시각을 정할 수 없다).
+   */
   async list(eventId: string): Promise<readonly EventRefundTarget[]> {
     const config = await this.configs.config(eventId);
     if (!config) throw new Error(`회차 판매 설정이 없다: ${eventId}`);

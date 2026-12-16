@@ -24,6 +24,9 @@ export class ReleaseEntryPause {
   constructor(readonly deps: ReleaseEntryPauseDeps) {}
 
   /**
+   * 정지 행을 OPEN으로 되돌린다. 저장소 쓰기는 읽은 판(version)이 그대로일 때만 성공하므로,
+   * 그 사이 다른 파드가 정지를 새로 걸었으면 다시 읽어 겨룬다(첫 시도 뒤 ENTRY_PAUSE_RELEASE_RETRIES회 [가정] 더).
+   * notAfterMs보다 늦게 걸린 정지는 해제 명령보다 나중의 정지이므로 건드리지 않고 PAUSED_AFTER로 답한다.
    * @throws PaymentInputError 입력이 틀림(저장소를 읽지 않는다)
    * @throws 저장소 오류(부르는 쪽이 같은 명령으로 다시 보낸다)
    */

@@ -1,5 +1,7 @@
-// 정산서·지급 묶음·KYC 도메인(BUILD_ORDER BAT-610 잔여, FR-062, POL-038·POL-039, ADR-0047·0062·0101).
+// 정산서·지급 묶음·KYC·미수금 도메인(BUILD_ORDER BAT-610 잔여, FR-062, POL-038·POL-039, ADR-0047·0062·0101).
 // 금액 식과 상태 전이는 docs/features/settlement.md §4·§5·§6, 표는 docs/data.md settlement_statement…payout.
+// 이 파일은 프레임워크·저장소를 모른다(순수 값·식·전이 규칙). 금액은 원 단위 정수, 수수료율은 만분율(bp, 10000 = 100%)이다.
+// 전이 표를 다른 곳에 다시 적지 않는다. 저장소·유스케이스·어댑터가 모두 여기의 식과 상태 값을 쓴다.
 import { createHash } from 'node:crypto';
 import { payoutApprovalDueAt } from './payee-digest.js';
 

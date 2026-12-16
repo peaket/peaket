@@ -1,5 +1,6 @@
 // 관리 계정 패스키와 재인증의 순수 규칙(docs/features/identity.md §6 '관리 계정 패스키의 첫 구현', BUILD_ORDER BOT-122, ADR-0206).
-// 패스키(WebAuthn)는 로그인에 쓰지 않고 위험 작업 직전의 재인증에만 쓴다. RP ID는 콘솔 출처의 호스트이고, 사용자 확인(UV)은 필수다.
+// 패스키(WebAuthn, 기기 안 비밀키로 서명하는 로그인 수단)는 로그인에 쓰지 않고 위험 작업 직전의 재인증에만 쓴다.
+// RP(신뢰 당사자) ID는 콘솔 출처의 호스트이고, 사용자 확인(UV, 지문·얼굴 등)은 필수다. 저장소를 모르는 순수 규칙만 둔다.
 import type { AdminAud, AdminRole } from './ports.js';
 
 /** 작업 묶음 act(docs/security/authz-matrix.md §6 '작업 묶음 act의 값'). ACCOUNT_SECURITY는 내 패스키 등록·지우기(identity가 직접 받는다) */

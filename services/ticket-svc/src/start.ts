@@ -1,6 +1,7 @@
 // ticket-svc 조립(BUILD_ORDER HOT-160). main.ts와 서비스 묶음(services/bundle)이 같은 함수를 부른다.
 // gRPC 포트는 서비스 안에서 따로 열고, health/management HTTP는 플랫폼 createService가 연다.
 // 종료 세션 목록(ADR-0333 결정 2): 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고, 서비스를 닫은 뒤 끈다.
+// 실행: node --import @peaket/platform/telemetry/register dist/main.js. 정본: docs/architecture.md §3.1·§3.2, docs/features/offline-gate.md.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
 import { type AdminAuthzPort, type Clock, Counter, createDatabase, FunnelStageSignals, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, errorSummary, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, reauthJtiStoreFromEnv, type ScannerSessionCheck, systemClock } from '@peaket/platform';

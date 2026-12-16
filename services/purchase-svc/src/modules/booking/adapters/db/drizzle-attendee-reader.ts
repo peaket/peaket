@@ -37,6 +37,10 @@ export class DrizzleAttendeeReader {
     private readonly labels?: { resolve(eventId: string, seatIds: readonly string[]): Promise<readonly (string | undefined)[]> },
   ) {}
 
+  /**
+   * 회차의 예매자 명단 한 쪽을 읽는다. 커서는 마지막 주문 ID를 base64url로 담은 keyset(앞 쪽을 다시 세지 않는) 커서다.
+   * 주문 ID 오름차순으로 limit+1건을 읽어 다음 쪽이 있는지 가른다. 좌석 이름을 해석하지 못하면 좌석 ID로 물러난다.
+   */
   async list(eventId: string, limit: number, cursor?: string): Promise<AttendeePage> {
     const after = afterOf(cursor);
     const orders = await this.db.db
@@ -82,6 +86,7 @@ export class DrizzleAttendeeReader {
     return { items: rows, nextCursor: next, ...counts };
   }
 
+  /** 회차 전체(쪽과 무관)의 예매 건수·표 수. 명단과 같은 조건(결제 완료, SOLD 좌석)으로 센다 */
   async count(eventId: string): Promise<{ bookingCount: number; ticketCount: number }> {
     const rows = await this.db.db
       .select({ bookings: sql<number>`count(distinct ${purchaseOrder.id})::int`, tickets: sql<number>`count(${orderItem.seatId})::int` })

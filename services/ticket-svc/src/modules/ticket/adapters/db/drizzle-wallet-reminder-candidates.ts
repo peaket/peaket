@@ -1,7 +1,7 @@
 // F-06-1-wallet 월렛 안내 후보 조회의 ticket DB 읽기(ADR-0438 결정 8).
 // ticket을 유효 device_key(revoked_at IS NULL)와 왼쪽으로 잇고, 현재 보유자·ISSUED/ACTIVE·회차로 거른 뒤 ticket.id 오름차순 커서로 준다.
 // 이메일·전화번호·결제자·좌석·회차 시각은 읽지 않는다. 회차 시각의 정본은 core event다.
-// 인덱스: 지금은 ticket_event_idx(event_id)만 있다. 회차가 크면 (event_id, id) 색인이 도움이 된다(이 슬라이스에서는 마이그레이션을 만들지 않는다).
+// 인덱스: 이 질의에 쓸 색인은 지금 ticket_event_idx(event_id)뿐이다. 회차가 크면 (event_id, id) 색인이 도움이 된다(이 슬라이스에서는 마이그레이션을 만들지 않는다).
 import type { Database } from '@peaket/platform';
 import type { WalletReminderCandidateRepository, WalletReminderTicket } from '../../domain/wallet-reminder-candidates.js';
 

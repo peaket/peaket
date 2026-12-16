@@ -1,6 +1,8 @@
 // 부정 예매 조사용 가명의 계산식과 값 맞추기(docs/features/identity.md §9.1, docs/security/secrets-and-keys.md '조사용 가명 키', ADR-0171 결정 4, BUILD_ORDER BOT-045).
+// 원문(이메일·휴대폰 번호) 대신 같은 입력이 늘 같은 가명이 되게 해, 조사 담당자가 여러 서비스의 기록을 이어 볼 수 있게 한다.
 // invRef(라벨, 값) = "k" + 판 + "." + base64url(HMAC-SHA256(라벨 키, 값)). 라벨 키는 KMS GenerateMac(그 라벨의 키, "PEAKET-inv-ref-v1|" + 라벨)이다.
-// 계산식과 라벨 키 수명은 공용 코드(packages/platform inv-ref.ts)다. trust-svc의 기기 가명과 같은 값이어야 한다(B-T16, ADR-0251).
+// 라벨은 가명의 용도(device·contact), 판은 키의 세대다. 계산식과 라벨 키 수명은 공용 코드(packages/platform inv-ref.ts)다.
+// trust-svc의 기기 가명과 같은 값이어야 한다(B-T16, ADR-0251).
 
 /** identity-svc가 받는 라벨(pay는 payment-svc만) */
 export const INV_REF_LABELS = ['device', 'contact'] as const;
@@ -16,7 +18,8 @@ export function contactEmail(raw: string | null | undefined): string | null {
   return v === '' ? null : v;
 }
 
-/** E.164 모양(+ 뒤 숫자 8~15자리, 첫 숫자는 0이 아님). +82 뒤에 국내 앞자리 0이 남은 값은 E.164가 아니다(같은 번호가 다른 가명이 되지 않게) */
+/** E.164 모양(+ 뒤 숫자 8~15자리, 첫 숫자는 0이 아님). E.164는 국제 표준 전화번호 표기다.
+ * +82 뒤에 국내 앞자리 0이 남은 값은 E.164가 아니다(같은 번호가 다른 가명이 되지 않게) */
 export const isE164 = (v: string): boolean => /^\+[1-9]\d{7,14}$/.test(v) && !v.startsWith('+820');
 
 /**

@@ -1,4 +1,6 @@
 // payment-svc 설정 읽기(BUILD_ORDER PRF-180). 값은 docs/verification.md §4.1 'payment-svc 승인 명령 접수 쓰기와 결과 당기기 서버의 DB 연결'과 맞춘다.
+// 환경 값(문자열 표)을 받아 설정 객체와 결제사 어댑터의 선택 값으로 바꾼다. 값이 틀리면 시작할 때 바로 던진다(듣기 시작한 뒤에 드러나지 않게).
+// 시험 환경(local·ci·demo·staging)과 운영은 받는 키 접두사·주소·기본값이 다르다. 비밀 값과 주소 값은 오류 글에 싣지 않는다.
 import type { PortoneGatewayOptions } from './modules/payment/adapters/pg/portone-gateway.js';
 import type { SimulatorGatewayOptions } from './modules/payment/adapters/pg/simulator-gateway.js';
 import type { TossGatewayOptions } from './modules/payment/adapters/pg/toss-gateway.js';
@@ -350,6 +352,7 @@ function isTestEnv(env: Record<string, string | undefined>): boolean {
   return TEST_ENVS.has(env.PEAKET_ENV ?? '');
 }
 
+/** gRPC 포트. allowZero(시험 환경)면 0(빈 포트)을 받아 시험이 포트를 비워 띄울 수 있고, 그 밖에는 1~65535만 받는다 */
 function grpcPortOf(raw: string | undefined, allowZero: boolean): number {
   if (raw === undefined) return DEFAULT_PAYMENT_GRPC_PORT;
   const port = Number(raw);

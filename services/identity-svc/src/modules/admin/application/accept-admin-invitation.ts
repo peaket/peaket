@@ -36,6 +36,7 @@ import {
 } from '../domain/ports.js';
 import { PASSKEY_LIMIT, PASSKEY_REQUIRED_ROLES, normalizePasskeyName, type RelyingParties, WEBAUTHN_CHALLENGE_BYTES, WEBAUTHN_CHALLENGE_TTL_MS } from '../domain/passkey.js';
 
+/** 초대 수락의 단계 토큰 수명 30분 [가정]. 시작할 때 한 번 주고 모든 단계가 함께 쓴다. 다시 시작하면 새로 주고 앞 단계의 입력은 지운다 */
 export const INVITATION_STEP_TTL_MS = 30 * 60_000;
 const sha256 = (s: string | Buffer) => createHash('sha256').update(s).digest();
 

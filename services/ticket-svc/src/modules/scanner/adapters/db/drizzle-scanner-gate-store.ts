@@ -197,6 +197,10 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     }
   }
 
+  /**
+   * 오프라인 스냅샷 한 장. REPEATABLE READ 한 스냅샷에서 표·최근 PASS·유효/폐기 키·일련번호를 함께 읽어,
+   * 목록과 버전 벡터가 서로 어긋나지 않게 한다. 회차 정책 값은 application이 사본에서 덮어쓴다.
+   */
   async package(i: { eventId: string; nowMs: number }): Promise<ScannerPackageView> {
     return this.database.transaction(
       async (tx) => {
@@ -315,6 +319,10 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     );
   }
 
+  /**
+   * 스캔 묶음을 한 트랜잭션에서 판정·저장한다. 클라이언트 ID로 중복을 거르고, 티켓 상태·키·배치 구역·세션·입장 마감을 보고
+   * 결과를 다시 정한 뒤 이상 표시·변경 기록·trade.tickets Outbox를 남긴다. 늦게 온 더 이른 기록이 앞 기록을 내리는 경우도 여기서 맞춘다.
+   */
   async acceptScans(i: {
     eventId: string;
     deviceId: string;

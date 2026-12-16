@@ -45,6 +45,7 @@ export class GetNewPaymentPause {
     const excludedOf = new Map<PgName, Promise<ReadonlySet<PayMethod>>>();
     const out: EventPaymentPause[] = [];
     for (const eventId of ids) {
+      // 읽기 포트가 행이 없는 회차도 키를 넣어 돌려준다(PgSelectionBatchReader.readMany). 그래서 !가 안전하다
       const input = { ...states.get(eventId)!, defaults, channels, pauses };
       let pausedSinceMs = eventPausedSinceMs(input);
       const target = basePgOf(input);

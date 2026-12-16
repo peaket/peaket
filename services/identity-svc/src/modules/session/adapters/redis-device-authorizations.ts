@@ -8,6 +8,8 @@ import { type DeviceAuthorizationStore, DeviceAuthorizationUnavailable } from '.
 export const deviceAuthorizationKey = (hash: string) => `id:devauth:${hash}`;
 export const deviceUserCodeKey = (userCode: string) => `id:devcode:${userCode}`;
 
+// 새 승인 요청을 저장한다. 사용자 확인 코드 색인은 NX로 먼저 잡아, 같은 코드를 쓰는 다른 요청이 있으면
+// 아무것도 쓰지 않고 0을 돌려준다(부르는 쪽이 코드를 다시 만든다). 색인과 본문의 수명은 함께 끝난다.
 const SAVE = redisScript(`
 if not redis.call('SET', KEYS[2], ARGV[2], 'PXAT', ARGV[1], 'NX') then return 0 end
 redis.call('DEL', KEYS[1])
@@ -16,6 +18,8 @@ redis.call('PEXPIREAT', KEYS[1], ARGV[1])
 return 1
 `);
 
+// 승인은 아직 결정하지 않은(PENDING) 살아 있는 요청에만 적는다. 두 사람이 같은 코드를 동시에 승인해도
+// 먼저 온 하나만 반영되고, 진 쪽은 0을 받아 ALREADY_HANDLED가 된다.
 const APPROVE = redisScript(`
 if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
 if redis.call('HGET', KEYS[1], 'status') ~= 'PENDING' then return 0 end
@@ -24,6 +28,7 @@ redis.call('HSET', KEYS[1], 'status', 'APPROVED', 'approved', ARGV[2])
 return 1
 `);
 
+// 거부도 승인과 같은 조건이다(한 번 결정한 요청은 바꾸지 않는다).
 const DENY = redisScript(`
 if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
 if redis.call('HGET', KEYS[1], 'status') ~= 'PENDING' then return 0 end
@@ -32,6 +37,8 @@ redis.call('HSET', KEYS[1], 'status', 'DENIED')
 return 1
 `);
 
+// 폴링 한 번을 세고 결과를 정한다. 만료·승인한 요청은 본문과 코드 색인을 함께 지워
+// 같은 기기 코드가 다시 쓰이지 않게 한다. 거부한 요청은 지우지 않고 수명이 끝날 때까지 DENIED로 답한다. 승인 전 폴링이 최소 간격보다 잦으면 slow_down과 남은 시간을 준다.
 const POLL = redisScript(`
 if redis.call('EXISTS', KEYS[1]) == 0 then return {'EXPIRED'} end
 local code = redis.call('HGET', KEYS[1], 'userCode')
@@ -58,6 +65,8 @@ return {'PENDING'}
 
 const str = (v: unknown) => (Buffer.isBuffer(v) ? v.toString('utf8') : String(v ?? ''));
 
+// Redis가 닿지 않으면 DeviceAuthorizationUnavailable(503)로 바꾼다. 그 밖의 오류는 저장소 결함이라
+// 503으로 감추지 않고 이름과 글 첫 줄(80자까지)만 담은 새 오류로 올린다(같은 오류를 계속 재시도하게 두지 않는다).
 async function guard<T>(p: Promise<T>): Promise<T> {
   try {
     return await p;
@@ -75,6 +84,8 @@ function fieldsOf(raw: unknown): Record<string, string> {
   return o;
 }
 
+// 저장된 칸을 레코드로 되살린다. 칸이 빠졌거나 숫자가 아니거나 모르는 상태면 null이다(모양이 깨진 행을
+// 반쯤 믿고 승인하지 않는다). 이미 만료된 행도 없는 것으로 본다.
 function parse(hash: string, f: Record<string, string>, now: number): DeviceAuthorizationRecord | null {
   const num = (k: string) => (/^\d{1,16}$/.test(f[k] ?? '') ? Number(f[k]) : null);
   const createdAtMs = num('createdAtMs');
@@ -179,10 +190,12 @@ export class RedisDeviceApprovalLimits {
     return { allowed: false, retryAfterMs: Math.max(0, Number.isFinite(ttl) ? ttl : windowMs) };
   }
 
+  /** 기기당 시간당 승인 코드 발급 10번 [가정](identity §6.1) */
   async allowIssue(deviceId: string, nowMs: number): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number }> {
     return this.allow(`id:devrate:issue:${deviceId}`, 60 * 60_000, 10, nowMs);
   }
 
+  /** 계정당 10분에 승인 화면 조회·결정 5번 [가정](identity §6.1). 짧은 사용자 확인 코드를 하나씩 넣어 보는 대입을 막는다 */
   async allowApproval(accountId: string, nowMs: number): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number }> {
     return this.allow(`id:devrate:approve:${accountId}`, 10 * 60_000, 5, nowMs);
   }

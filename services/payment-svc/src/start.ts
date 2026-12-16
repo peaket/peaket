@@ -1,5 +1,8 @@
 // payment-svc 조립(BUILD_ORDER PRF-180, 나눔 PRF-215·ADR-0262 결정 4). 서비스 시작 파일 main.ts와 한 프로세스 합본(services/bundle)이 같은 함수를 부른다.
 // 환경 값은 인자로만 받는다(process.env를 읽지 않는다. 합본은 서비스마다 다른 환경 값을 넘긴다). 조립과 종료 차례는 나누기 전의 main.ts 그대로다.
+// 실행: `pnpm --filter @peaket/payment-svc start`(= node --import @peaket/platform/telemetry/register dist/main.js). 빌드가 먼저 필요하다.
+//   릴레이 프로세스는 같은 이미지를 다른 시작 명령(`dist/relay.js`)으로 띄운다(relay.ts 머리 주석).
+// 정본: docs/features/payment.md(결제)·docs/features/settlement.md(정산), 서비스 지도는 docs/architecture.md §3.1·§3.2.
 // 앱·관리 포트(건강·지표)는 서비스 뼈대(createService)가, 업무 gRPC 포트는 이 파일이 grpc-server.ts로 연다(identity-svc main.ts와 같은 꼴).
 // 조립: 핫패스 풀(applicationName payment-svc)·일반 풀(payment-svc-batch)·승인 실행기 전용 풀(payment-svc-confirm), PromPaymentCommandSignals·PromPaymentConfirmSignals를 서비스 레지스트리에 붙이고,
 // paymentServiceHandlers를 PaymentService에 묶는다. 준비 상태는 gRPC 포트를 연 뒤에 켠다. 승인 실행기와 UNKNOWN 조회 실행기(승인 실행기의 풀과 채널별 호출 보호기를 함께 쓴다)는 그 뒤에 켠다(BUILD_ORDER PRF-181·PRF-182·PRF-183).

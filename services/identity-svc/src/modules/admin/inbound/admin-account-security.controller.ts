@@ -36,6 +36,7 @@ function fail(e: unknown): never {
       case 'ENROLLMENT_INVALID':
         throw new ProblemError({ type: 'totp-enrollment-invalid', status: 410, title: '인증 앱 다시 등록을 처음부터 해 주세요' });
       case 'CODE_INVALID':
+        // 남은 시도 횟수를 화면에 보여 준다(0이면 한 번 더 틀릴 때 등록이 무효가 되어 처음부터 다시 해야 한다)
         throw new ProblemError({ type: 'reauth-code-invalid', status: 422, title: '인증 앱 코드가 맞지 않습니다', normalBranch: true, extensions: { remainingAttempts: e.remainingAttempts ?? 0 } });
       case 'TOTP_NOT_REGISTERED':
         throw new ProblemError({ type: 'totp-not-registered', status: 409, title: '인증 앱이 등록되어 있지 않습니다' });
@@ -47,6 +48,7 @@ function fail(e: unknown): never {
   throw new ProblemError({ type: 'admin-login-unavailable', status: 503, title: '잠시 뒤 다시 시도해 주세요', retryAfterSeconds: 5 });
 }
 
+// 재인증 토큰·복구 코드·로그인 기기 목록이 브라우저·중간 캐시에 남지 않게 모든 응답에 붙인다
 const noStore = (reply: FastifyReply) => void reply.header('cache-control', 'no-store');
 
 @Controller()

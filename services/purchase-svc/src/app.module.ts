@@ -1,4 +1,6 @@
-// 뿌리 모듈: 컨텍스트 모듈을 모은다. inventory(좌석 홀드·1초 만료 반복·구매 세션)와, 조립 값을 넘겼을 때만 booking(주문 생성 POST /v1/orders, BUILD_ORDER PRF-161)이다.
+// 뿌리 모듈: 컨텍스트 모듈을 모아 요청 경로를 연다(모듈 경계: docs/architecture.md §3.1).
+// inventory(좌석 홀드·만료 반복·구매 세션)는 늘 넣고, booking(주문 생성·결제 접수)·refund(취소·환불)·priority(우선 구매)·saleControl(판매 중지 사본)·
+// attendeeExport(예매자 명단)·fanRead(팬 조회)는 register 인자로 조립 값을 넘겼을 때만 넣는다. 운영 조립은 start.ts가, 시험 조립은 각 시험이 한다.
 import { type DynamicModule, type MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import type { Database, HotPathMetrics, HotRedis } from '@peaket/platform';
 import { AttendeeExportModule } from './modules/booking/attendee-export.module.js';

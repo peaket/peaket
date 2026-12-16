@@ -2,7 +2,7 @@
 // docs/data.md §5.1 '탈퇴 참여자의 계정 주문 찾기', docs/api/proto/peaket/purchase/v1/account.proto QuoteAccountWithdrawal, I-T26, BAT-013).
 // 호출마다 한 문장이고 인덱스 purchase_order_account_idx (account_id, id)를 탄다. 그 계정 ID의 주문만 읽는다.
 // 미사용 티켓: purchase_order가 CONFIRMED·PARTIALLY_REFUNDED이고 order_item.ticket_id가 있으며 그 표에 order_cancellation 행이 없다.
-// 문장 시간 한도는 부르는 쪽이 준다. 연결 실패·문장 시간 초과 같은 일시 오류는 WithdrawalOrdersUnavailable(gRPC UNAVAILABLE)이고,
+// unusedTicketsOf·pendingRefunds의 문장 시간 한도는 부르는 쪽이 준다. cancellationStatus는 행 하나를 기본 키로 읽어 한도를 두지 않는다. 연결 실패·문장 시간 초과 같은 일시 오류는 WithdrawalOrdersUnavailable(gRPC UNAVAILABLE)이고,
 // 그 밖의 SQL 오류는 그대로 던진다(INTERNAL). 주문·표·취소 행을 바꾸는 SQL은 쓰지 않는다.
 import { type Database, isTransientError } from '@peaket/platform';
 import { sql } from 'drizzle-orm';

@@ -1,4 +1,7 @@
-// 정산 메모리 저장소(단위 시험·개발). Drizzle과 같은 포트·같은 의미(조건부 전이, 한 번에 쓰거나 하나도 쓰지 않음)를 쓴다.
+// 정산 메모리 저장소(단위 시험·개발). 운영 조립에는 쓰지 않는다(Drizzle 저장소가 맡는다).
+// Drizzle과 같은 포트·같은 의미(조건부 전이, 한 번에 쓰거나 하나도 쓰지 않음)를 쓴다.
+// 조건이 맞지 않는 전이는 false를 돌려주고 아무것도 바꾸지 않는다. 이 규칙이 어긋나면 시험이 운영과 다른 답을 내므로,
+// 메모리 구현을 고칠 때는 Drizzle 구현(adapters/db/drizzle-settlement-store.ts)과 같은 의미인지 함께 본다.
 // trade.settlements Outbox 대신 outbox 배열에 사건 값을 남긴다(Drizzle은 같은 트랜잭션의 Outbox 표).
 import type {
   AdjustmentInsertResult,

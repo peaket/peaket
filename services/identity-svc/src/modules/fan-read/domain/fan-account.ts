@@ -64,7 +64,8 @@ export function maskPhone(value: string | null | undefined): string | null {
   return `****${digits.slice(-4)}`;
 }
 
-/** 이메일 가림: 아이디 첫 글자만 남기고 도메인은 그대로 둔다 */
+/** 이메일 가림: 아이디 첫 글자만 남기고 도메인은 그대로 둔다. 가린 글자는 아이디 길이에 따라 별표 1~3개다.
+ * @이 없거나 맨 앞이면 이름 가림 규칙으로 대신한다 */
 export function maskEmail(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   const at = value.lastIndexOf('@');

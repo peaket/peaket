@@ -1,5 +1,6 @@
-// 계좌 입력 요청 첫 발송·재발송 훑기(F-07-15 I-02, notify §9). 계좌 대기 취소·배상 행을 읽어
-// count+1·next_at·Outbox 한 건을 한 트랜잭션에 쓴다(claim). 같은 회차는 claim 0행이라 두 번 나가지 않는다.
+// 계좌 입력 요청 첫 발송·재발송 훑기(F-07-15 I-02, 정본 docs/features/notify.md).
+// 계좌 대기 취소·배상 행을 읽어 count+1·next_at·Outbox 한 건을 한 트랜잭션에 쓴다(claim).
+// 같은 행에는 claim이 한 번만 이기므로 두 파드가 함께 훑어도 안내가 두 번 나가지 않는다.
 import type { EventRefundOutboxMessage } from '../domain/event-refund-ports.js';
 import { accountNoticeKey, nextAccountNoticeAt, type AccountNoticeCalendar, type AccountNoticeRow, type AccountNoticeSource } from '../domain/account-request.js';
 
@@ -21,6 +22,11 @@ export interface AccountRequestNoticesDeps {
 export class AccountRequestNotices {
   constructor(private readonly d: AccountRequestNoticesDeps) {}
 
+  /**
+   * 환급·배상 두 표를 차례로 훑어 보낼 때가 된 행마다 알림 Outbox 한 건을 남긴다(표마다 기본 50행).
+   * sent는 claim에 이긴 수, skipped는 원천 읽기·claim이 실패했거나 다른 파드가 먼저 보낸 수다.
+   * 행마다 따로 잡으므로 한 행이 실패해도 나머지는 이어 간다.
+   */
   async run(limit = 50): Promise<{ sent: number; skipped: number }> {
     const nowMs = this.d.clock.now();
     let sent = 0;
@@ -52,6 +58,10 @@ export class AccountRequestNotices {
     return { sent, skipped };
   }
 
+  /**
+   * 알림 Outbox 한 건(trade.orders). 실제 발송은 core-svc notify가 맡는다.
+   * eventKey에 발송 순번(sentCount + 1)을 넣어, 같은 건의 재발송이 첫 발송으로 접히지 않고 새 안내로 가게 한다.
+   */
   #message(kind: 'REFUND' | 'COMPENSATION', row: AccountNoticeRow, nextAtMs: number, nowMs: number): EventRefundOutboxMessage {
     const sequence = row.sentCount + 1;
     const payload = {

@@ -42,8 +42,10 @@ import { emailKeyOf, failureLimitsOf, shortHash, signalPasswordFailure, sourceAd
 import { ADMIN_AUTH_CONFIG } from './set-admin-password.js';
 import { recordLegalAccess } from '../../session/legal-access-log.js';
 
+/** 같은 계정의 재인증을 한 번에 하나만 하게 잡는 임대 시간. 처리가 끝나면 바로 놓는다(끊긴 경우만 기다린다) */
 const BUSY_LEASE_MS = 30_000;
 const secondsUntil = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 1000));
+/** 챌린지·등록 ID는 원문 대신 이 해시로 저장소 키를 만든다 */
 export const handleHashOf = (handle: string) => createHash('sha256').update(handle, 'utf8').digest('hex');
 
 type Locked = { kind: 'LOCKED'; lock: 'TIMED'; retryAfterSeconds: number } | { kind: 'LOCKED'; lock: 'PROTECT' };

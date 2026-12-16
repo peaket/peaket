@@ -1,5 +1,6 @@
 // 스캐너 기기 승인 로그인(RFC 8628, identity §6.1, offline-gate §6.1, GAT-220).
-// 기기 코드는 CSPRNG 256비트이고 서버에는 SHA-256만 둔다. 사용자 확인 코드는 RFC 8628 §6.1 문자 집합 8자를 4-4로 나눈다.
+// 기기 코드는 CSPRNG(암호학적으로 안전한 난수) 256비트이고 서버에는 SHA-256만 둔다.
+// 사용자 확인 코드는 RFC 8628 §6.1 문자 집합(모음과 헷갈리는 글자를 뺀 20자)에서 8자를 뽑아 4-4로 나눈다.
 // 기기 승인은 5분 [가정]이고, 토큰 폴링 최소 간격은 5초 [가정]이다. 두 값은 정본의 [가정]을 그대로 쓴다.
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type { StaffRole } from './staff.js';
@@ -36,6 +37,7 @@ export interface DeviceAuthorizationRecord {
   deviceId: string;
   deviceName: string;
   promoterId: string;
+  /** 기기 공개키의 지문(JWK thumbprint). 스캐너가 기기 키로 자신을 증명할 때 쓴다 */
   jkt: string;
   status: DeviceAuthorizationStatus;
   createdAtMs: number;
@@ -45,10 +47,12 @@ export interface DeviceAuthorizationRecord {
   approved?: ApprovedScannerSession;
 }
 
+/** 기기 코드를 만든다. 원문은 스캐너에게 한 번만 주고 서버에는 해시만 남긴다 */
 export function newDeviceCode(): string {
   return randomBytes(32).toString('base64url');
 }
 
+/** 기기 코드의 저장 키. 저장소 조회와 사용자 코드 색인이 이 값을 쓴다 */
 export function hashDeviceCode(code: string): string {
   return createHash('sha256').update(code, 'utf8').digest('hex');
 }

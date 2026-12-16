@@ -6,6 +6,10 @@ import type { PayoutGateway, PayoutSubmitResult, PortonePlatformTransport } from
 export class PortonePlatformPayoutGateway implements PayoutGateway {
   readonly pg = 'PORTONE' as const;
   constructor(readonly transport: PortonePlatformTransport) {}
+  /**
+   * PayoutGateway 모양을 맞추는 자리다. 플랫폼이 켜진 조립에서는 Settlements가 transport로 바로 보내고 이 메서드를 부르지 않는다.
+   * 불려도 아무것도 보내지 않고 '접수됨'만 답한다.
+   */
   async submit(): Promise<PayoutSubmitResult> {
     return { status: 'SUBMITTED', groups: [] };
   }

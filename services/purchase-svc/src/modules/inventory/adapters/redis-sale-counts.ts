@@ -1,5 +1,5 @@
 // 판매 상태 셈을 좌석 Redis에서 읽는다(docs/features/seat-hold.md §4 '판정의 첫 구현', BUILD_ORDER PRF-144, Lua 계약은 sale-count-lua.ts).
-// read는 읽기 Lua 한 번, holdIndexes는 ZRANGE 한 번이다. 오류 가르기는 redis-seat-store.ts guard를 쓴다.
+// read는 읽기 Lua 한 번, holdIndexes는 홀드 쪽 Lua 한 번이다. 오류 가르기는 redis-seat-store.ts guard를 쓴다.
 import { Inject, Injectable } from '@nestjs/common';
 import { type HotRedis, redisScript } from '@peaket/platform';
 import { KEY_PART } from '../domain/hold.js';

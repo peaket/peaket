@@ -153,6 +153,8 @@ export class AdminModule {
         { provide: ADMIN_PASSKEY_STORE, useExisting: DrizzleAdminAccountStore },
         { provide: PASSKEY_CHALLENGES, useValue: o.passkeyChallenges ?? new MemoryPasskeyChallenges() },
         { provide: WEBAUTHN, useValue: new SimpleWebAuthnCeremonies() },
+        // 조립이 relyingParties를 넘기지 않으면 콘솔 출처로 만든다. 이때 출처 검사는 local·ci 규칙이라 http://localhost도 받는다
+        // (운영 조립은 main.ts가 실제 환경 값으로 만든 relyingParties를 넘긴다)
         { provide: WEBAUTHN_RPS, useValue: o.relyingParties ?? relyingPartiesOf(o.consoleOrigins ?? DEFAULT_CONSOLE_ORIGINS, { env: 'ci' }) },
         { provide: ADMIN_REAUTH_VERIFIER, useValue: o.reauthVerifier ?? rejectingVerifier },
         { provide: ADMIN_MAILER, useValue: o.mailer ?? noMailer },

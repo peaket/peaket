@@ -25,6 +25,7 @@ export class EndSession {
     checkIds(i.sessionId, i.accountId);
     const now = this.clock.now();
     const ended = await this.store.transaction(async (tx) => {
+      // 세션 행을 잠가 같은 세션의 로그아웃·강제 종료가 겹쳐도 종료 사건이 두 번 나가지 않게 한다
       const s = await tx.getSessionForUpdate(i.sessionId);
       if (!s) throw new SessionError('NOT_FOUND', '세션이 없다');
       if (s.accountId !== i.accountId.toLowerCase()) throw new SessionError('FAILED_PRECONDITION', '그 계정의 세션이 아니다');

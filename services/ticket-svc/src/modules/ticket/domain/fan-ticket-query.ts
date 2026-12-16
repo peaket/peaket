@@ -1,5 +1,7 @@
 // 팬 조회(SCR-066, F-06-5)의 티켓·양도 읽기 값과 순수 규칙. 어댑터는 이 파일의 포트만 구현한다(architecture §3.1).
+/** 한 쪽 최대 건수 [가정](openapi 목록 limit). 더 큰 값을 주면 INVALID_ARGUMENT다 */
 export const FAN_PAGE_LIMIT_MAX = 100;
+/** limit을 비웠을 때 쓰는 기본 건수 */
 export const FAN_PAGE_LIMIT_DEFAULT = 50;
 
 export interface FanPageQuery {
@@ -49,6 +51,7 @@ export function maskNickname(value: string | null | undefined): string | null {
   return chars.length === 0 ? null : `${chars[0]}***`;
 }
 
+/** 목록 커서(마지막 행의 키셋 값)를 화면이 해석하지 않도록 불투명한 base64url로 감싼다 */
 export function encodeCursor(key: string): string {
   return Buffer.from(JSON.stringify({ v: 1, k: key }), 'utf8').toString('base64url');
 }

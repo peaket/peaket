@@ -334,12 +334,11 @@ export interface PaymentGatewayPort {
   /** 기간 안의 거래를 한 묶음 읽는다(대사). 던지지 않는다(일시 실패는 UNKNOWN) */
   listTransactions(r: ListTransactionsRequest): Promise<ListTransactionsResult>;
   /**
-   * idemKey는 cancel-{cancellationId}. amount 'ALL'은 전액.
-   * expectedBalance는 이 취소 앞의 취소 가능 금액(포트원 currentCancellableAmount). 호출자가 첫 전송 전에 저장한 값을 재시도에도 그대로 넘긴다. 같은 멱등키의 본문이 달라지면 안 되기 때문이다(BUILD_ORDER HOT-140, 코드 리뷰)
-   */
-  /**
-   * refundAccount는 가상계좌 결제의 환불 계좌다(있을 때만 본문에 싣는다, 저장하지 않는다). 계좌 확인 실패는 REJECTED + reason REFUND_ACCOUNT_INVALID다
-   * (docs/features/payment.md §6 '가상계좌 환불 계좌 전달의 첫 구현', BUILD_ORDER GAT-090)
+   * 취소 한 번. idemKey는 cancel-{cancellationId}, amount 'ALL'은 전액이다.
+   * expectedBalance는 이 취소 앞의 취소 가능 금액(포트원 currentCancellableAmount)이다. 호출자가 첫 전송 전에 저장한 값을
+   * 재시도에도 그대로 넘긴다. 같은 멱등키의 본문이 달라지면 결제사가 거절하기 때문이다(BUILD_ORDER HOT-140, 코드 리뷰).
+   * refundAccount는 가상계좌 결제의 환불 계좌다(있을 때만 본문에 싣고 저장하지 않는다). 계좌 확인 실패는 REJECTED + reason REFUND_ACCOUNT_INVALID다
+   * (docs/features/payment.md §6 '가상계좌 환불 계좌 전달의 첫 구현', BUILD_ORDER GAT-090).
    */
   cancel(c: { paymentRef: string; amount: number | 'ALL'; reason: string; idemKey: string; expectedBalance?: number; refundAccount?: RefundAccount }): Promise<CancelResult>;
   /** 본문은 원문 바이트를 UTF-8로 읽은 글이다. 던지지 않는다 */

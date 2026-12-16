@@ -1,5 +1,5 @@
 // payment-svc 승인 명령 gRPC 클라이언트(PaymentService.ConfirmPayment, docs/api/proto/peaket/payment/v1/payment.proto, docs/architecture.md 시간 초과 표
-// '승인 명령 gRPC' 데드라인 500ms [가정](BAT-029), docs/features/payment.md §2 'Saga 1단계의 첫 구현', BUILD_ORDER PRF-165).
+// '승인 명령 gRPC' 데드라인 1,000ms [가정](BAT-031이 BAT-029의 500ms에서 올렸다), docs/features/payment.md §2 'Saga 1단계의 첫 구현', BUILD_ORDER PRF-165).
 // - 요청: order_id·attempt_id·pg(PgProvider)·payment_ref(toss{payment_key} | portone{payment_id, tx_id, payment_token})·amount(Money{krw})·
 //   event_id(주문의 회차)·authenticated_at(결제 시도의 인증 시각, Timestamp)·attempt_no(결제 시도 순번, BUILD_ORDER PRF-180)·entry_opens_at(회차의 입장 시각, 있을 때만, BUILD_ORDER PRF-191).
 //   시뮬레이터는 toss 칸을 쓴다 [가정](proto에 시뮬레이터 전용 칸이 없다).
@@ -111,7 +111,7 @@ export interface GrpcPaymentConfirmOptions {
 }
 
 /**
- * 승인 명령 클라이언트. confirm 차례: (차단기) → ConfirmPayment(요청, 데드라인 = 지금 + min(c.deadlineMs, 200)) → 답이면 ACCEPTED(result = ConfirmResult 이름에서 CONFIRM_RESULT_를 뗀 것)
+ * 승인 명령 클라이언트. confirm 차례: (차단기) → ConfirmPayment(요청, 데드라인 = 지금 + min(c.deadlineMs, 1,000)) → 답이면 ACCEPTED(result = ConfirmResult 이름에서 CONFIRM_RESULT_를 뗀 것)
  * → gRPC 오류는 confirmOutcomeOf(코드). 다시 묻지 않는다(다시 보내기는 실행기의 다시 하기다).
  * @throws Error 주소가 host:port 모양이 아님(생성 때, 시작 실패)
  */
@@ -143,7 +143,7 @@ export class GrpcPaymentConfirms implements PaymentConfirms {
           return NOT_SENT;
         }
       }
-      // 데드라인은 표시를 적은 뒤부터 잰다(DB 한 번이 승인 명령의 200ms를 먹지 않게)
+      // 데드라인은 표시를 적은 뒤부터 잰다(DB 쓰기 한 번이 승인 명령의 데드라인을 먹지 않게)
       const deadline = new Date(Date.now() + ms);
       return new Promise<Record<string, unknown>>((resolve, reject) => {
         this.#client.ConfirmPayment(request, new grpc.Metadata(), { deadline }, (e, v) => (e ? reject(e) : resolve(v ?? {})));

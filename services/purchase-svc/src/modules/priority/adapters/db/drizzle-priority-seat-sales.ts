@@ -7,6 +7,7 @@ import type { PrioritySeatSales } from '../../domain/ports.js';
 export class DrizzlePrioritySeatSales implements PrioritySeatSales {
   constructor(private readonly database: Database) {}
 
+  /** seatIds 가운데 PENDING·SOLD 행이 있는 좌석 ID만 돌려준다. 빈 목록이면 DB에 묻지 않는다 */
   async active(eventId: string, seatIds: readonly string[]): Promise<ReadonlySet<string>> {
     if (seatIds.length === 0) return new Set();
     const ids = sql.join(

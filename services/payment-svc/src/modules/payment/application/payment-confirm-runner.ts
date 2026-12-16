@@ -1,7 +1,7 @@
 // 승인 실행기(docs/features/payment.md §2 '승인 실행기의 첫 구현', docs/data.md §5 '승인 실행기', BUILD_ORDER PRF-181,
 // 명세 specs/payment.qnt `send`·`expireCommand`·`respond`·`timeout`·`restart`). purchase-svc OrderSagaRunner·TicketIssueRunner와 같은 꼴이다.
 // 모든 API 파드가 100ms [가정]마다 결제사 채널별 여유(벌크헤드 빈자리와 토큰 수 가운데 작은 쪽, BUILD_ORDER PRF-183)만큼 승인 명령을 짧은 트랜잭션으로 잡고(claimDue, 임대 75초 [가정]) 커밋한 뒤 잠금 밖에서 결제사를 부른다. 재시도 큐는 payment_confirm_job 표 자체다.
-// 틱은 잡기까지만 기다리고 호출을 기다리지 않는다(승인 호출은 60초 [가정]까지 걸려, 기다리면 빈자리가 있어도 다음 틱이 돌지 못한다).
+// 틱은 잡기까지만 기다리고 호출을 기다리지 않는다(승인 호출은 실행기 한도 72초 [가정]까지 걸려, 기다리면 빈자리가 있어도 다음 틱이 돌지 못한다).
 // 행 하나의 차례(confirmGateOf):
 //   ① 원장 읽기. ACCEPTED가 아니면 명령 행만 지운다
 //   ② 앞 소유자가 있었고 CONFIRM_SENT가 있으면 임대가 끊긴 잔해: 결제사를 부르지 않고 UNKNOWN(조회로 확정, PRF-182)
@@ -26,7 +26,7 @@
 // - 다시 하기는 finish만 한다. 표시·미루기·지우기는 한 번만 하고, 실패하면 행을 그대로 둔다(임대가 끝나면 다시 잡힌다).
 // - 틱은 잡기 전에 벌크헤드 빈자리와 토큰을 먼저 쥔다(겹쳐 부른 틱이 상한을 넘겨 잡지 않게, TicketIssueRunner와 같다). 잡은 수만큼 남기고 나머지는 돌려준다(BUILD_ORDER PRF-183 코드 리뷰).
 // - 틱은 채널마다 독립이다(한 채널의 느린 잡기가 다른 채널의 틱을 막지 않게 채널별로 진행 중을 표시하고, 그 채널의 앞 잡기가 돌면 이번 틱을 건너뛴다).
-// - 기한 지난 행은 벌크헤드·토큰과 상관없이 채널당 50건 [가정]까지 따로 잡아 부르지 않고 끝낸다(여유가 없어도 끝나지 않고 쌓이지 않게). 그 행이 어쩌다 호출 갈래로 가도 보호기 없이는 부르지 않고 임대를 놓는다.
+// - 기한 지난 행은 벌크헤드·토큰과 상관없이 채널당 100건 [가정]까지 따로 잡아 부르지 않고 끝낸다(여유가 없어도 끝나지 않고 쌓이지 않게. BAT-043이 50에서 늘렸다). 그 행이 어쩌다 호출 갈래로 가도 보호기 없이는 부르지 않고 임대를 놓는다.
 // - 여유가 0인 틱은 표에 기다리는 행이 있을 때만 상한에 막힌 것으로 센다(표 없는 틱에서 지표가 오르지 않게).
 import { AsyncResource } from 'node:async_hooks';
 import { type Clock, type HotPathMetrics, timeHotPath } from '@peaket/platform';
@@ -280,7 +280,7 @@ export class PaymentConfirmRunner {
     }
   }
 
-  /** 기한 지난 명령: 벌크헤드·토큰과 상관없이 채널당 동시 50건 [가정]까지 잡아 부르지 않고 끝낸다 */
+  /** 기한 지난 명령: 벌크헤드·토큰과 상관없이 채널당 동시 100건 [가정](CONFIRM_EXPIRED_BATCH, BAT-043)까지 잡아 부르지 않고 끝낸다 */
   async #claimExpired(pg: PgName): Promise<number> {
     const reserved = Math.max(0, CONFIRM_EXPIRED_BATCH - (this.#expiredHeld.get(pg) ?? 0));
     if (reserved === 0) return 0;
@@ -604,7 +604,6 @@ export class PaymentConfirmRunner {
     return ok ? DROPPED : LEASE_LOST;
   }
 
-  /** 답 반영(원장·사건·Outbox·명령 행 지움 한 트랜잭션). 던지면 100ms·400ms 뒤 두 번 다시 한다 */
   /** 입금 대기 결과에 가상계좌 칸을 붙인다(트랜잭션에 들어가기 전에 암호화한다, BUILD_ORDER HOT-151). 굿즈(MERCH)도 티켓과 같은 전이를 쓴다(order_kind 분기 없음, BAT-605). 던지지 않는다 */
   async #withDeposit(target: ConfirmTarget, finish: ConfirmFinish, va: ConfirmVirtualAccount | undefined): Promise<ConfirmFinish> {
     if (finish.status !== 'AWAITING_DEPOSIT' || this.deps.deposit === undefined) return finish;
@@ -612,6 +611,10 @@ export class PaymentConfirmRunner {
     return deposit === undefined ? finish : { ...finish, deposit };
   }
 
+  /**
+   * 답 반영(원장·사건·Outbox·명령 행 지움을 한 트랜잭션). 던지면 100ms·400ms 뒤 두 번 다시 한다.
+   * 그래도 안 되면 임대 시간만 당겨 다음 실행기가 곧바로 잡게 한다(소유자는 남겨 결제사를 다시 부르지 않게 한다).
+   */
   async #finish(job: ConfirmJob, target: ConfirmTarget, finish: ConfirmFinish, outcome: PaymentConfirmOutcome): Promise<ConfirmRunOutcome> {
     for (let attempt = 0; ; attempt += 1) {
       try {

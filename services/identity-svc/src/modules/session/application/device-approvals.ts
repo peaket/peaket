@@ -41,6 +41,7 @@ export interface DeviceApprovalView {
   deviceName: string;
   userCode: string;
   assignments: DeviceApprovalAssignmentView[];
+  /** 대리 승인을 할 수 있는가(현장 리드만). 대리로 승인하면 세션 역할이 gate_staff가 된다 */
   canProxy: boolean;
 }
 
@@ -108,6 +109,7 @@ export class DeviceApprovals {
     if (auth.status !== 'PENDING') throw new DeviceApprovalError('ALREADY_HANDLED');
 
     if (i.decision === 'DENY') {
+      // 거부는 배정을 보지 않는다(이미 있는 요청을 닫는 일이라 배정이 없어도 안전하다)
       const denied = await this.store.deny(auth.deviceCodeHash, now);
       if (!denied) throw new DeviceApprovalError('ALREADY_HANDLED');
       return;
@@ -165,6 +167,8 @@ export class DeviceApprovals {
     }
     const ok = await this.store.approve({ deviceCodeHash: auth.deviceCodeHash, approved, nowMs: now });
     if (!ok) {
+      // 승인을 적지 못했다(다른 사람이 먼저 처리했거나 그사이 만료). 방금 만든 스캐너 세션을 되돌려
+      // 승인되지 않은 세션이 남지 않게 한다(되돌리기도 실패하면 오류가 그대로 올라간다).
       await this.assignments.endScannerSession(approved.scannerSessionId, now);
       throw new DeviceApprovalError('ALREADY_HANDLED');
     }

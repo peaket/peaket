@@ -2,6 +2,10 @@
 import type { SaleControlStore } from '../domain/ports.js';
 import type { PlatformSalePause, SaleControl, SaleControlSnapshot, SalePauseApplied, SalePauseWrite, SaleSuspensionApplied, SaleSuspensionWrite } from '../domain/sale-control.js';
 
+/**
+ * 조건부 쓰기 규칙: 판(version)이 있으면 지금 판보다 클 때만 반영해, 늦게 도착한 옛 명령이 새 상태를 덮지 않게 한다.
+ * 같은 명령을 다시 보내면 changed false다.
+ */
 export class MemorySaleControlStore implements SaleControlStore {
   readonly rows = new Map<string, SaleControl>();
   /** 전체 범위(PLATFORM) 행 */
@@ -9,10 +13,12 @@ export class MemorySaleControlStore implements SaleControlStore {
   /** 참이면 snapshot이 던진다(원본을 읽지 못하는 파드, 시험용) */
   failSnapshot = false;
 
+  /** 그 회차 행. 행이 없으면 undefined(아직 그 회차의 명령을 받지 않았다) */
   async find(eventId: string): Promise<SaleControl | undefined> {
     return this.rows.get(eventId);
   }
 
+  /** 판매 중지(명령 2). 같은 명령을 다시 보내면 changed false, 더 새 판이 있으면 덮지 않는다 */
   async apply(write: SaleSuspensionWrite): Promise<SaleSuspensionApplied> {
     const current = this.rows.get(write.eventId);
     if (current && current.commandId === write.commandId && current.suspended === write.suspended) return { control: current, changed: false };
@@ -32,6 +38,7 @@ export class MemorySaleControlStore implements SaleControlStore {
     return { control, changed: true };
   }
 
+  /** 명령 3(판매 일시정지). EVENT는 그 회차 행에, PLATFORM은 전체 행에 쓴다(두 판은 따로 움직인다) */
   async applyPause(write: SalePauseWrite): Promise<SalePauseApplied> {
     const cur: PlatformSalePause | SaleControl | undefined = write.scope.kind === 'EVENT' ? this.rows.get(write.scope.eventId) : this.platform;
     const curRev = cur?.pausedRevision ?? 0;
@@ -49,6 +56,7 @@ export class MemorySaleControlStore implements SaleControlStore {
     return { paused: write.paused, appliedVersion: write.version, commandId: write.commandId, changedAtMs, changed: true };
   }
 
+  /** 전체 상태 사본(파드 메모리·사본 맞추기가 읽는다). failSnapshot이 참이면 던진다 */
   async snapshot(): Promise<SaleControlSnapshot> {
     if (this.failSnapshot) throw new Error('sale_control을 읽지 못했다(시험)');
     return { events: [...this.rows.values()], ...(this.platform ? { platform: this.platform } : {}) };

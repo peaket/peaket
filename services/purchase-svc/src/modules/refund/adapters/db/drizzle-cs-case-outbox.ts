@@ -7,6 +7,10 @@ import type { Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import type { CsCaseOutbox } from '../../domain/event-refund-ports.js';
 
+/**
+ * CsCaseOutbox의 Drizzle 구현. 모든 목록은 '표시했지만 아직 열지 않은' 행만 주고, 연 시각을 적는 쓰기는 조건부다.
+ * 두 실행기가 같은 행을 함께 열어도 ops가 eventKey로 한 건으로 모으므로 결과는 같다.
+ */
 export class DrizzleCsCaseOutbox implements CsCaseOutbox {
   constructor(private readonly database: Database) {}
 

@@ -103,6 +103,10 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     return this.#activeLock(this.o.database.db, eventId, payerAccountId, nowMs);
   }
 
+  /**
+   * 양도 요청을 만든다. 한 트랜잭션에서 표 행을 잠그고 기한 지난 요청을 먼저 만료시킨 뒤,
+   * 보유자·마감·잠금·진행 중 요청을 다시 본다. 같은 Idempotency-Key(offerId)는 처음 결과를 재생한다.
+   */
   async createOffer(offer: TransferOfferRecord, nowMs: number): Promise<CreateOfferOutcome> {
     return this.o.database.transaction(async (tx) => {
       const [existing] = await tx.select().from(transferOffer).where(eq(transferOffer.id, offer.offerId)).limit(1);
@@ -268,8 +272,11 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     await this.o.database.db.update(transferRecipientLookup).set({ result }).where(eq(transferRecipientLookup.id, lookupId));
   }
 
+  /**
+   * 받는 사람이 양도를 수락한다. 표 → 요청 차례로 행 잠금을 잡고, 이미 수락된 요청은 처음 결과를 재생한다.
+   * 같은 표를 노리는 수락이 몰려 풀 대기(server-busy)가 나면 한 트랜잭션도 시작하지 않은 상태라 두 번까지 다시 잡는다.
+   */
   async accept(i: { offerId: string; accountId: string; nowMs: number }): Promise<DecideOutcome> {
-    // 같은 표를 노리는 수락이 몰려 풀 대기(server-busy)가 나면 한 트랜잭션도 시작하지 않은 상태라 두 번까지 다시 잡는다.
     // 경합 시험 T3 ④처럼 30개가 한꺼번에 와도 수락 하나가 429로 새지 않게 하는 것이다(운영에서도 같은 뜻).
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -322,6 +329,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     }
   }
 
+  /** 받는 사람이 양도를 거절한다. 표 → 요청 차례로 잠그고, 이미 거절된 요청은 처음 결과를 재생한다 */
   async reject(i: { offerId: string; accountId: string; nowMs: number }): Promise<DecideOutcome> {
     return this.o.database.transaction(async (tx) => {
       const [peek] = await tx.select().from(transferOffer).where(eq(transferOffer.id, i.offerId)).limit(1);
@@ -352,6 +360,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     });
   }
 
+  /** 보낸 사람이 요청을 철회한다(사유 SENDER). 이미 철회된 요청은 처음 결과를 재생한다 */
   async withdraw(i: { offerId: string; accountId: string; nowMs: number }): Promise<DecideOutcome> {
     return this.o.database.transaction(async (tx) => {
       const [peek] = await tx.select().from(transferOffer).where(eq(transferOffer.id, i.offerId)).limit(1);
@@ -383,6 +392,10 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     });
   }
 
+  /**
+   * 받은 표를 결제자에게 돌려준다. 표 행 잠금 안에서 입장 기록·동결·보유자를 보고,
+   * (계정, Idempotency-Key) 기록을 표 변경과 같은 트랜잭션에 남긴다.
+   */
   async returnToPayer(i: { ticketId: string; accountId: string; nowMs: number; idempotencyKey: string }): Promise<ReturnOutcome> {
     return this.o.database.transaction(async (tx) => {
       // 표 행 잠금이 같은 표의 동시 돌려주기를 한 차례로 만든다. 재생은 판정보다 먼저 본다(같은 키·같은 표)
@@ -438,6 +451,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     });
   }
 
+  /** 기한 지난 OFFERED를 EXPIRED로 바꾸고 표시를 푼다. 다른 정비가 잡은 행은 건너뛰고(SKIP LOCKED) limit건까지 본다 */
   async expireOffers(nowMs: number, limit: number): Promise<number> {
     return this.o.database.transaction(async (tx) => {
       const rows = await tx
@@ -476,6 +490,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
 
   // ---- F-05-11: 연기 철회·탈퇴 참여자 ----
 
+  /** 연기 확정 때 그 회차의 OFFERED를 모두 WITHDRAWN(EVENT_POSTPONED)로 바꾸고 표시를 되돌린다(멱등) */
   async withdrawForEvent(i: { eventId: string; reason: 'EVENT_POSTPONED'; nowMs: number }): Promise<{ withdrawn: readonly string[] }> {
     return this.o.database.transaction(async (tx) => {
       const rows = await tx
@@ -738,6 +753,10 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
 
   // ---- transfer_notice 보내기 표(TransferNoticeStore) ----
 
+  /**
+   * 보낼 때가 된 알림 행을 SKIP LOCKED로 잡고 lease_until을 밀어 다른 파드가 겹쳐 집지 않게 한다.
+   * 잡은 행의 attempts는 이번 보내기를 더한 값이다.
+   */
   async claimDue(nowMs: number, limit: number, leaseMs: number): Promise<readonly StoredTransferNotice[]> {
     const rows = (await this.o.database.db.execute(sql`
       with due as (
@@ -799,6 +818,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     return n > 0 && oldest !== null && oldest !== undefined ? { count: n, oldestCreatedAtMs: new Date(oldest).getTime() } : { count: n };
   }
 
+  /** 기한이 지났거나 입장이 시작된 부정 예매 양도 잠금을 풀고, 그 표의 잠금 표시도 지운다 */
   async expireFraudLocks(nowMs: number): Promise<number> {
     return this.o.database.transaction(async (tx) => {
       const rows = await tx.execute(sql`
@@ -825,6 +845,10 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     });
   }
 
+  /**
+   * TransferLockService가 사건의 잠금을 계정·표에 반영한다. 같은 사건의 더 큰 판만 반영하고,
+   * 잠글 때는 그 표의 진행 중 양도 요청을 FRAUD_LOCK으로 거둔다(ADR-0171·0173).
+   */
   async setTransferLock(input: SetTransferLockInput): Promise<readonly TransferLockOutcome[]> {
     return this.o.database.transaction(async (tx) => {
       const out: TransferLockOutcome[] = [];

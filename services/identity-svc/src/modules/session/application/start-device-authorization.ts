@@ -1,5 +1,6 @@
 // 기기 승인 로그인 시작(RFC 8628, identity §6.1, offline-gate §6.1, GAT-220).
-// 기기 키 증명을 통과한 스캐너가 1회용 기기 코드와 사용자 확인 코드를 받는다. 기기 원장(ticket-svc)이 ACTIVE일 때만 연다.
+// 기기 키 증명(DPoP 공개키 지문 jkt)을 통과한 스캐너가 1회용 기기 코드와 사용자 확인 코드를 받는다.
+// 기기 원장(ticket-svc)이 ACTIVE일 때만 연다. 출력은 스캐너가 폴링에 쓸 deviceCode와, 사람이 승인 화면에 넣을 userCode의 묶음이다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
@@ -46,6 +47,7 @@ export class StartDeviceAuthorization {
     @Optional() @Inject(NEW_USER_CODE) private readonly userCodeOf: NewUserCode = newUserCode,
   ) {}
 
+  /** `nowMs`는 시험이 시각을 고정할 때만 넘긴다. 없으면 주입된 시계를 쓴다 */
   async run(i: { jkt: string; nowMs?: number }): Promise<DeviceAuthorizationStart> {
     const now = i.nowMs ?? this.clock.now();
     const device = await this.registry.byThumbprint(i.jkt);
@@ -76,6 +78,8 @@ export class StartDeviceAuthorization {
       if (saved) break;
     }
     if (!saved) throw new DeviceAuthorizationError('USER_CODE_UNAVAILABLE');
+    // 승인 화면 주소에 사용자 코드를 조각(#)으로 붙인다. 조각은 서버로 가지 않아 접근 로그에 코드가 남지 않는다.
+    // 설정에 이미 조각이 있으면 떼어 내고 우리 코드만 붙인다.
     const base = (process.env[SCANNER_APPROVAL_URL_ENV] ?? DEFAULT_APPROVAL_URL).replace(/#.*$/, '');
     return {
       deviceCode,

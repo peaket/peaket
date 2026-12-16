@@ -421,7 +421,6 @@ export type OrderCreateOutcome =
   /** 같은 홀드로 만든 주문이 이미 있다(purchase_order_hold_key 유일 위반 23505, 409 hold-already-ordered). 트랜잭션째 되돌렸다 */
   | { readonly status: 'HOLD_ALREADY_ORDERED' };
 
-/** 주문 쓰기(운영은 adapters/db/drizzle-order-writes.ts: purchase DB 트랜잭션 하나에 IdempotencyStore.run과 DrizzleOrderStore.createOrder를 묶는다) */
 /** 주문 뒤 표시와 예매 제한 해제(BUILD_ORDER HOT-070, 운영은 inventory ManageHolds). 던지지 않는다 */
 export interface OrderHoldMarks {
   /**
@@ -432,6 +431,7 @@ export interface OrderHoldMarks {
   releaseSession(q: { eventId: string; accountId: string; sessionId: string }): Promise<void>;
 }
 
+/** 주문 쓰기(운영은 adapters/db/drizzle-order-writes.ts: purchase DB 트랜잭션 하나에 IdempotencyStore.run과 DrizzleOrderStore.createOrder를 묶는다) */
 export interface OrderWrites {
   /**
    * 커밋된 멱등 기록(order_idempotency, 범위 계정 × CREATE_ORDER × 키)을 읽는다. 아무것도 쓰지 않는다.

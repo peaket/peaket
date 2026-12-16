@@ -1,5 +1,5 @@
 // 회차 취소 일괄 환불의 값·상태(BAT-425 GAT-120·GAT-130, docs/features/transfer-refund.md §5, refund.proto).
-// 취소(CANCEL)는 확정 즉시 전 대상를 환불하고, 연기(POSTPONE)는 환급 신청 창(REFUND_WINDOW)을 연다.
+// 취소(CANCEL)는 확정 즉시 전 대상을 환불하고, 연기(POSTPONE)는 환급 신청 창(REFUND_WINDOW)을 연다.
 // 자동 정지·재시도·백그라운드 실행기·팬 알림·배상 연결은 이 파일의 값으로만 판단한다.
 import { createHash } from 'node:crypto';
 import type { OnsaleDeferral } from './onsale-deferral.js';

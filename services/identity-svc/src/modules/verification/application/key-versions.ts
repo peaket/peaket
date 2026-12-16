@@ -4,6 +4,10 @@
 // (BOT-025 새 맥락 리뷰 다시 보기 중간). 그래서 그런 설정으로는 시작하지 않는다.
 import type { IdentityHashers, PidRotationStore, VerificationStore } from '../domain/ports.js';
 
+/**
+ * 시작할 때 한 번 부른다. 설정에 없는 키 판을 기록이 쓰거나, 설정 pid 판보다 큰 판이 기록·미완 전환에 있으면 던진다.
+ * 늦게 알아차리면 같은 사람의 계정이 둘로 갈라지거나 pid 순번이 깨지므로 시작 자체를 막는다(닫힌 쪽 기본값).
+ */
 export async function assertKeyVersions(store: VerificationStore & Pick<PidRotationStore, 'openPidRotation' | 'pidKeyVersionsInUse'>, hashers: IdentityHashers): Promise<void> {
   const configured = new Set(hashers.versions());
   const missing = (await store.ciKeyVersionsInUse()).filter((v) => !configured.has(v));

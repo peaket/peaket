@@ -19,6 +19,11 @@ const badQuery = (title: string): never => {
   throw new ProblemError({ type: 'invalid-query', status: 400, title });
 };
 
+/**
+ * accountIds 질의 값을 계정 ID 목록으로 바꾼다.
+ * 쉼표로 이은 글과 반복 질의 값을 모두 받는다. 10개 상한은 한 번에 훑는 계정 묶음 수를 제한한다(DB IN 목록이 커지지 않게).
+ * 소문자로 맞춰 같은 계정이 두 번 들어가지 않게 한다.
+ */
 function accountIdsOf(raw: string | string[] | undefined): string[] {
   const values = (Array.isArray(raw) ? raw : (raw ?? '').split(',')).map((v) => v.trim()).filter((v) => v !== '');
   if (values.length === 0 || values.length > 10) badQuery('목록 조건이 올바르지 않습니다');
@@ -26,6 +31,7 @@ function accountIdsOf(raw: string | string[] | undefined): string[] {
   return [...new Set(values.map((v) => v.toLowerCase()))];
 }
 
+/** 목록 limit. 숫자 글만 받고 1~100 밖이면 자르지 않고 400으로 거절한다(한 번에 읽는 양이 커지지 않게). 없으면 20이다 */
 function limitOf(raw: string | string[] | undefined): number {
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (value === undefined || value === '') return PAGE_LIMIT_DEFAULT;
@@ -51,7 +57,7 @@ export class InternalFanOrdersController {
     return { accountId };
   }
 
-  /** 계정 묶음의 주문 목록. 가린 예매자 이름·전화번호만 싣는다 */
+  /** 계정 묶음의 주문 목록. 가린 예매자 이름·전화번호만 싣는다. 커서 앞의 행만 주므로 조회 중 새 주문이 끼어들지 않는다 */
   @Get('orders')
   @Roles(['public'])
   @ContractRouteSchema({ responses: { 200: z.record(z.string(), z.unknown()) } })
@@ -79,7 +85,11 @@ export class InternalFanOrdersController {
     };
   }
 
-  /** 주문의 예매자 이름·전화번호 원문. ops-svc가 접속기록을 남긴 뒤 화면에 준다 */
+  /**
+   * 주문의 예매자 이름·전화번호 원문. ops-svc가 접속기록을 남긴 뒤 화면에 준다.
+   * 본문에 계정 묶음이 필요해 GET이 아니라 POST다(계정 ID를 URL·접속기록 질의에 남기지 않는다).
+   * 팬 조회에서 원문이 나가는 길은 여기 하나뿐이라, 가린 값만 주는 목록과 권한·기록을 나눠 둔다.
+   */
   @Post('orders/unmask')
   @HttpCode(200)
   @Roles(['public'])

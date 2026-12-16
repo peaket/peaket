@@ -51,6 +51,7 @@ export type LoginStepOutcome =
 
 /** SHA-256 앞 16바이트 16진수(Redis 키와 묶음 값, identity §6) */
 export const shortHash = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex').slice(0, 32);
+/** 출발지 묶음(같은 주소·같은 기기)을 가리키는 값. 두 값을 NUL로 갈라 붙여 섞이지 않게 한다 */
 export const pairRefOf = (ip: string, deviceId: string): string => shortHash(`${ip}\u0000${deviceId}`);
 export const emailKeyOf = (email: string): string => email.trim().toLowerCase();
 
