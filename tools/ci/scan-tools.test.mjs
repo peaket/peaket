@@ -519,6 +519,64 @@ test('F0810GL ① ㉲ 그 블록의 값 꼴은 64자 소문자 hex에만 맞는�
   }
 });
 
+// ---------- F081GL ① 좌석맵 미리 받기 시험의 가짜 파일 이름 오탐 허용(docs/review/plans/FIX-gitleaks-seatmap-2026-12-17.md '시험') ----------
+// 정본: docs/devops.md §4.4 '시험·데모 값의 꼴과 도구 판' ①. 걸린 곳: 커밋 e0a65970a778의 시험 고정 자료에 지어 넣은 파일 이름(13자).
+// 값은 글자 그대로 두지 않고 조각을 이어 그 자리에서 만든다(위 F0810GL과 같은 까닭).
+const F081_GL_NAME = ['0q1w', '2e3r', '4t5y6'].join('');
+const F081_GL_FILE = 'apps/web/scripts/seat-preload.test.mjs';
+/** 같은 값이 나와도 풀면 안 되는 경로: 이웃 스크립트·시험, 앞뒤에 글자가 붙은 경로, 점 자리가 다른 글자인 경로, 다른 영역 */
+const F081_GL_NOT_FILES = [
+  'apps/web/scripts/seat-preload.mjs',
+  'apps/web/scripts/other.test.mjs',
+  'apps/web/scripts/seat-preload.test.mjs.bak',
+  'apps/web/scripts/seat-preload-test.mjs',
+  'old/apps/web/scripts/seat-preload.test.mjs',
+  'apps/partner/scripts/seat-preload.test.mjs',
+  'tools/web-checks/seats/preload-lab.test.mjs',
+  'services/x/test/y.test.ts',
+  'deploy/envs/prod/x.yaml',
+];
+/** 경로를 보지 않고 값만으로 고른다: 경로 없이 풀거나 값 꼴이 넓은 블록도 여기에 든다 */
+const f081GlBlocks = () =>
+  readGitleaksConfig(readFileSync(join(HERE, 'gitleaks.toml'), 'utf8')).allowlists.filter((a) => (a.regexes ?? []).some((r) => goRegex(r).test(F081_GL_NAME)));
+const F081_GL_ONE_BLOCK = 'apps/web/scripts/seat-preload.test.mjs의 가짜 파일 이름(13자)을 푸는 허용 블록이 정확히 하나가 아니다(그 값과 그 경로만 담은 블록 하나를 둔다)';
+
+test('F081GL ① ㉮㉯㉰ 설정 전체 규칙이 깨지지 않고, 좌석맵 시험의 가짜 파일 이름을 푸는 블록이 정확히 하나이며 generic-api-key 하나·AND·경로 하나·값 하나만 갖는다', () => {
+  assert.match(F081_GL_NAME, /^[0-9a-z]{13}$/, '조각을 이은 값이 13자가 아니다');
+  const text = readFileSync(join(HERE, 'gitleaks.toml'), 'utf8');
+  // ㉮ 설정 파일도 검사 대상이라 값이 글자 그대로 있으면 다시 걸린다
+  assert.deepEqual(gitleaksConfigProblems(text), [], 'gitleaks 설정 전체의 규칙');
+  assert.equal(text.includes(F081_GL_NAME), false, 'gitleaks.toml에 값이 글자 그대로 있다(일부 글자를 정규식 이스케이프로 적는다)');
+  // ㉯
+  const blocks = f081GlBlocks();
+  assert.equal(blocks.length, 1, F081_GL_ONE_BLOCK);
+  // ㉰ 있는 블록에 끼워 넣지 않는다. 칸 이름까지 견주어 regexTarget·stopwords로 넓히는 것도 막는다
+  const [a] = blocks;
+  assert.deepEqual(Object.keys(a).sort(), ['condition', 'description', 'paths', 'regexes', 'targetRules'], '블록의 칸');
+  assert.deepEqual(a.targetRules, ['generic-api-key'], '그 오탐을 낸 규칙 하나만 겨눈다');
+  assert.equal(a.condition, 'AND', '경로와 값이 함께 맞아야 푼다');
+  assert.equal(a.paths.length, 1, `경로는 하나다: ${JSON.stringify(a.paths)}`);
+  assert.equal(a.regexes.length, 1, '값 꼴은 하나다');
+});
+
+test('F081GL ① ㉱ 그 블록의 경로 꼴은 좌석맵 미리 받기 시험 파일에만 맞고 이웃 파일·앞뒤에 글자가 붙은 경로·다른 영역에는 맞지 않는다', () => {
+  const blocks = f081GlBlocks();
+  assert.equal(blocks.length, 1, F081_GL_ONE_BLOCK);
+  const hit = (f) => (blocks[0].paths ?? []).some((p) => goRegex(p).test(f));
+  assert.equal(hit(F081_GL_FILE), true, `블록의 경로가 ${F081_GL_FILE}에 맞지 않는다`);
+  assert.deepEqual(F081_GL_NOT_FILES.filter(hit), [], '블록의 경로가 다른 파일에도 맞는다(그 시험 파일 하나만)');
+});
+
+test('F081GL ① ㉲ 그 블록의 값 꼴은 그 값 그대로다(어느 자리든 한 글자 바꾼 값·대문자·길이가 다른 값·무작위 13자는 풀지 않는다)', () => {
+  const blocks = f081GlBlocks();
+  assert.equal(blocks.length, 1, F081_GL_ONE_BLOCK);
+  const swaps = [...F081_GL_NAME].flatMap((c, i) => ['0', 'z', '_'].filter((x) => x !== c).map((x) => `${F081_GL_NAME.slice(0, i)}${x}${F081_GL_NAME.slice(i + 1)}`));
+  const others = [...swaps, F081_GL_NAME.toUpperCase(), F081_GL_NAME.slice(0, 12), `${F081_GL_NAME}0`, `0${F081_GL_NAME}`, randomBytes(7).toString('hex').slice(0, 13)];
+  assert.equal(others.includes(F081_GL_NAME), false, '견줄 값에 원래 값이 섞였다');
+  const wide = others.filter((v) => (blocks[0].regexes ?? []).some((r) => goRegex(r).test(v)));
+  assert.equal(wide.length, 0, `블록의 값 꼴이 그 값이 아닌 값 ${wide.length}개도 푼다`);
+});
+
 test('[ASVS v5.0.0-13.3.1] 지문 무시 목록의 줄마다 이슈 번호와 교체한 날을 단 주석이 앞에 있다', () => {
   assert.deepEqual(gitleaksIgnoreProblems(readFileSync(join(HERE, 'gitleaks-ignore'), 'utf8')), []);
   const fp = `${'0123456789abcdef'.repeat(2)}01234567:services/a/src/x.ts:generic-api-key:12`;
