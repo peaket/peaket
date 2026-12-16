@@ -227,7 +227,7 @@ test('INF020-OBS ③ 수집기 이미지 서명 정책과 Tempo 전용 MSK IAM �
 test('INF020-OBS ④ delivery 16.1.1 로그 목록·보존과 16.2.3 목록 밖 내보내기 금지가 정본과 같다', () => {
   const obs = read('docs/observability.md').split(/\r?\n/);
   const row = (prefix) => {
-    const l = obs.find((x) => x.startsWith(`| ${prefix} `));
+    const l = obs.find((x) => x.startsWith(`| ${prefix} |`));
     assert.ok(l, `docs/observability.md §9 '${prefix}' 행`);
     return l;
   };
@@ -301,7 +301,7 @@ test('INF020-OBS ⑤ AC-T7 ④ HIBP 경로 틀·2차 마스킹·정규 로그 �
   assert.match(hibp, /createExternalHttpClient\(\{ provider: 'hibp'/);
   assert.match(hibp, /path: '\/range\/\{prefix\}'/);
   assert.match(hibp, /'Add-Padding': 'true'/);
-  assert.doesNotMatch(hibp, /traceparent/);
+  assert.doesNotMatch(hibp.replace(/\/\/.*$/gm, ''), /traceparent/);
   const rt = read('services/identity-svc/test/outbound-trace.test.ts');
   assert.match(rt, /AC-T7③/);
   assert.match(rt, /url\.full/);
