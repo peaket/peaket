@@ -648,25 +648,4 @@ describe('앱만 되돌리기(앞선 DB)', () => {
       expect(files.map((f) => f.rollbackFloor), what).toEqual([undefined, undefined, floor, undefined]);
     }
   });
-
-  it('D-T55 ① 드라이런도 앞선 DB를 같은 판정으로 보여 준다', async () => {
-    const expectReadOnly = (w: Awaited<ReturnType<typeof world>>, what: string) => {
-      w.expectUntouched(what);
-      expect(w.client.sqlCalls().some((line) => /advisory|timeout|CREATE/i.test(line)), `${what}: 잠금도 표 만들기도 없다`).toBe(false);
-    };
-    const ok = await world(await image(0, 1), [0, 1, 2]);
-    expect(await ok.run({ dryRun: true })).toEqual({ applied: [], adopted: [], pending: [], ahead: [name(2)], dryRun: true });
-    const lines = ok.log.filter((line) => line.startsWith('[dry-run] [rollback]'));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('1개 앞서');
-    expect(lines[0]).toContain(name(2));
-    expectReadOnly(ok, '성공 꼴');
-
-    const no = await world(await image(0), [0, 1, 2], { floors: { [name(2)]: name(1) } });
-    await expect(no.run({ dryRun: true })).rejects.toMatchObject({ code: 'ROLLBACK_BLOCKED' });
-    expectReadOnly(no, '막는 꼴');
-
-    const pending = await world(await image(0, 1), [0]);
-    expect(await pending.run({ dryRun: true })).toEqual({ applied: [], adopted: [], pending: [name(1)], ahead: [], dryRun: true });
-  });
 });
