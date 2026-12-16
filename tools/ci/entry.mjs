@@ -4,6 +4,8 @@ import { realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// 같은 파일인지 견줄 때 쓰는 정규 경로. 링크(심볼릭 링크)를 풀고, Windows는 대소문자를 구분하지 않으므로 소문자로 맞춘다.
+// 파일이 아직 없어 realpath가 실패하면 있는 그대로의 절대 경로로 견준다.
 const canonical = (p) => {
   let r;
   try {

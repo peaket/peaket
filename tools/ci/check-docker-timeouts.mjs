@@ -16,6 +16,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+/**
+ * 한 Docker 호출에 허용하는 최대 시간(5분). 지금 시험 설정의 가장 긴 준비 한도(hookTimeout 300초)와 같다.
+ * 엔진이 멈추면 매달린 호출이 CI를 몇 시간 붙잡을 수 있으므로, 길어도 5분에서 끊게 한다(ADR-0283 결정 4).
+ */
 export const MAX_TIMEOUT_MS = 300_000;
 
 const ROOTS = ['apps', 'services', 'packages'];

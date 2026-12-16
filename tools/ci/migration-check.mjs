@@ -97,6 +97,7 @@ function sqlFiles(root) {
   return files;
 }
 
+/** check: 파일 이름 꼴·번호 중복·journal·트랜잭션 표시 규칙을 본다 */
 function check() {
   for (const dir of migrationDirs(ROOT)) {
     const names = readdirSync(dir).filter((name) => name.endsWith('.sql')).sort();
@@ -131,6 +132,8 @@ function check() {
       const markerFirst = first === MARKER;
       const mentionsMarker = lines.some((row) => row.trim() === MARKER);
       const concurrent = /CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY/i.test(sql) || /DROP\s+INDEX\s+CONCURRENTLY/i.test(sql);
+      // no-transaction 표시는 파일 첫 줄에만 둔다. 실행기가 이 표시를 보고 트랜잭션으로 감쌀지 정한다.
+      // CONCURRENTLY는 트랜잭션 안에서 돌 수 없어 같은 표시를 요구한다.
       if (mentionsMarker && !markerFirst) line(rel(path), 'no-transaction 표시는 첫 줄에만 쓴다');
       if (concurrent && !markerFirst) line(rel(path), 'CREATE INDEX CONCURRENTLY는 no-transaction 표시 파일에만 쓴다');
       if (markerFirst && (/\bBEGIN\s*;/i.test(sql) || /\bCOMMIT\s*;/i.test(sql))) {
@@ -147,11 +150,13 @@ function changedSqlFiles(base) {
   // 릴리스 기준(develop)보다 뒤의 역사 마이그레이션을 전부 보게 된다. 그때는 develop 기준으로 물러선다.
   const mainPush = process.env.GITHUB_REF === 'refs/heads/main';
   const ref = mainPush || !base || /^0+$/.test(base) ? 'origin/develop' : base;
+  // 30초에서 끊는다. git이 응답 없이 매달려 검사 전체가 멈추는 것을 막는다.
   const result = spawnSync('git', ['diff', '--name-only', `${ref}...HEAD`, '--', 'services'], {
     cwd: ROOT,
     encoding: 'utf8',
     timeout: 30_000,
   });
+  // git을 못 부르면 undefined를 돌려주고, 부르는 쪽이 전체 SQL 파일로 물러선다(검사를 건너뛰지 않는다).
   if (result.status !== 0) return undefined;
   return (result.stdout ?? '')
     .split('\n')
@@ -161,6 +166,7 @@ function changedSqlFiles(base) {
     .filter((path) => existsSync(path));
 }
 
+/** n1: N-1 호환 축소를 막는다. --files가 없으면 --base 뒤 바뀐 파일이나 전체 파일을 본다 */
 function n1() {
   const files = values.files
     ? values.files.split(',').map((path) => resolve(ROOT, path.trim())).filter(Boolean)
@@ -190,6 +196,7 @@ function n1() {
   }
 }
 
+/** Squawk 예외 표. 읽지 못하거나 JSON이 아니면 빈 표로 본다(예외 없이 막는 쪽이 안전하다) */
 function exceptions() {
   const path = join(ROOT, 'tools', 'ci', 'squawk-exceptions.json');
   if (!existsSync(path)) return {};
@@ -253,6 +260,7 @@ function squawk() {
   const config = 'tools/ci/squawk.toml';
   const args = existsSync(join(ROOT, ...config.split('/'))) ? ['--config', config, '--reporter', 'json', ...files] : ['--reporter', 'json', ...files];
   const useNode = /\.(mjs|cjs|js)$/i.test(configured);
+  // Squawk는 파일을 여럿 읽으므로 git보다 넉넉한 60초에서 끊는다. 넘으면 도구 오류(squawk 명령은 끝 코드 2, all은 1)로 본다.
   const result = useNode
     ? spawnSync(process.execPath, [configured, ...args], { cwd: ROOT, encoding: 'utf8', timeout: 60_000 })
     : spawnSync(configured, args, { cwd: ROOT, encoding: 'utf8', timeout: 60_000 });
@@ -279,6 +287,7 @@ function squawk() {
   return blocked > 0 ? 1 : 0;
 }
 
+/** roles: 서비스별 db/roles.sql의 Outbox 릴레이·정비 역할 권한을 본다 */
 function roles() {
   const services = join(ROOT, 'services');
   if (!existsSync(services)) return;

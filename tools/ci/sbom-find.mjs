@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // 운영(출시 전에는 데모)에 올라간 이미지의 SBOM에서 패키지 이름·판을 찾는다(docs/devops.md §4.4 '조사 장치', ASVS 15.1.2, BUILD_ORDER BAS-020).
+// 왜: 취약 패키지가 실제 배포 이미지에 들어갔는지 확인하려면, 저장소의 잠금 파일이 아니라 배포된 다이제스트의 SBOM을 봐야 한다.
 // deploy/의 환경 파일에서 image.digest를 읽고, 그 다이제스트의 CycloneDX SBOM(*.cdx.json)을 찾아 표를 낸다.
 // 쓰는 법: node tools/ci/sbom-find.mjs --deploy deploy/envs --sbom sboms --package lodash [--version 4.17.20] [--fail-if-found]
+// 끝 코드: 2는 인자 오류, 1은 --fail-if-found를 주고 패키지를 찾았을 때다.
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +11,10 @@ import { parse } from 'yaml';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** 배포 파일에서 이미지 이름과 다이제스트를 읽는다. `image.digest`(권장)와 `image: <digest>` 꼴을 받는다 */
+/**
+ * 배포 파일에서 이미지 이름과 다이제스트를 읽는다. 지금은 `image.digest` 꼴만 읽는다.
+ * 배포 파일이 아니면 다이제스트 모양이 없어 빈 목록을 돌려준다(폴더를 훑을 때 그 파일만 건너뛰게).
+ */
 export function deployedImages(text) {
   const doc = parse(text);
   const image = doc?.image;
@@ -29,7 +34,7 @@ export function deployedFromDir(root) {
         try {
           out.push(...deployedImages(readFileSync(p, 'utf8')));
         } catch {
-          // 배포 파일이 아니거나 읽지 못하면 건너뛴다
+          // 배포 파일이 아니거나 읽지 못하면 건너뛴다: 이 도구는 배포된 이미지를 찾는 것이지 YAML을 검사하는 것이 아니다
         }
       }
     }
@@ -38,7 +43,7 @@ export function deployedFromDir(root) {
   return out;
 }
 
-/** CycloneDX SBOM에서 구성요소를 찾는다. `metadata.component.name`이나 파일 이름이 이미지 이름과 같아야 한다 */
+/** CycloneDX SBOM의 구성요소를 행으로 펼친다. 어느 이미지의 SBOM인지는 부르는 쪽(findPackages)이 이미 정했다 */
 export function findInSbom(text, image) {
   const doc = JSON.parse(text);
   const components = Array.isArray(doc.components) ? doc.components : [];

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // F-09-11 카나리 분석 템플릿 생성기(정본: docs/devops.md §6.2, D-T6·D-T7, docs/observability.md §8).
 // 값은 이 파일의 CANARY_POLICY 한 곳에만 두고, 생성 파일 `deploy/platform/argo-rollouts/analysis-templates.yaml`을 만든다.
+// 시험(tools/ci/f09-11-t3.test.mjs)이 --check로 생성 파일이 원천과 같은지 본다. 손으로 고치지 않는다.
 // 쓰는 법: node tools/ci/canary-analysis.mjs --write | --check
 // 끝 코드: 0 통과, 1 생성 파일이 없거나 정책과 다르다, 2 인자 오류.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -38,6 +39,9 @@ const eventLoop = (which) => `nodejs_eventloop_lag_p99_seconds{app="${SVC}", pod
 const errors = (which) => `sum(increase(${which === 'canary' ? canary('http_server_errors_total') : stable('http_server_errors_total')}[5m]))`;
 const rate = (which) => `${errors(which)} / clamp_min(${count(which)}, 0.000001)`;
 
+// 아래 질의는 PromQL의 `> bool`·`>= bool` 비교가 참이면 1, 거짓이면 0을 내는 성질을 쓴다.
+// 조건을 곱하면 모두 참일 때만 1이 되고, 템플릿의 successCondition은 결과가 0일 때 통과로 본다.
+// 요청이 적어 판정할 수 없는 가지는 2를 내 '판정 불가'로 남긴다(통과 0과 구분한다).
 const ERROR_QUERY = `# 200건 미만 가지: (sum(increase(http_server_request_duration_seconds_count{service="svc", pod=~"canary-.*", status_class!="4xx"})) < bool 200) * 2
 # 200건 이상 가지: + (sum(increase(http_server_request_duration_seconds_count{service="svc", pod=~"canary-.*", status_class!="4xx"})) >= bool 200) * (...)
 (
@@ -73,6 +77,7 @@ const EVENT_LOOP_QUERY = `(
 )
 `;
 
+/** 분석 템플릿 하나(ClusterAnalysisTemplate). 질의의 들여쓰기를 YAML 블록에 맞춘다 */
 function template(name, metricName, query) {
   return `apiVersion: argoproj.io/v1alpha1
 kind: ClusterAnalysisTemplate

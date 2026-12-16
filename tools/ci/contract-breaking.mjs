@@ -23,6 +23,7 @@ export const IMAGES = {
 const OPENAPI = 'docs/api/openapi.yaml';
 const ASYNCAPI = 'docs/api/asyncapi.yaml';
 const BREAKING = 'docs/api/breaking';
+/** 깨짐 예외·수준 완화를 PR에서 승인했다는 라벨. 없으면 예외가 늘어난 PR을 막는다 */
 const APPROVED = 'breaking-approved';
 const REASON = /\s#\s*이유:\s*(.*)$/;
 // main 가지를 가리키는 이름(main, origin/main, refs/heads/main 등). mainline 같은 이름은 아니다

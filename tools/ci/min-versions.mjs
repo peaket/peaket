@@ -81,6 +81,7 @@ export function readSentryPackages(root) {
   return [...seen.values()];
 }
 
+/** 폴더 아래 파일을 차례로. node_modules와 점으로 시작하는 파일·폴더(도구 캐시·버전 관리 폴더)는 건너뛴다 */
 function* walk(dir) {
   if (!existsSync(dir)) return;
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -111,7 +112,10 @@ export function readPgbouncerImages(root) {
   return found;
 }
 
-/** 항목 이름마다 검사 방법 */
+/**
+ * §4.4 항목 이름마다 검사 방법. 표에 새 항목이 생겼는데 여기에 방법이 없으면 ReadError로 끝내(끝 코드 2),
+ * 모르는 항목을 통과시키지 않는다.
+ */
 const CHECKS = [
   {
     match: /^Sentry\b/,

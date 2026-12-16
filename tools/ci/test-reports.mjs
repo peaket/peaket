@@ -1,8 +1,11 @@
 // 시험 보고서 읽기(trace-check.mjs·asvs-report.mjs가 같이 쓴다).
-// 보고서: vitest JSON(`vitest run --reporter=json --outputFile=…`), JUnit XML(`node --test --test-reporter=junit`, pytest `--junitxml`).
+// 왜 같이 쓰나: 두 도구가 같은 형식 해석기를 쓰게 해, 한쪽만 고쳐 판정이 갈리는 일을 막는다.
+// 입력: vitest JSON(`vitest run --reporter=json --outputFile=…`) 또는 JUnit XML(`node --test --test-reporter=junit`, pytest `--junitxml`).
+// 출력: [{ name, status }]. status는 passed·failed·skipped 가운데 하나다.
+// 형식을 모르거나 보고서가 깨졌으면 ReportError를 던진다. 부르는 쪽이 이 오류를 받아 끝 코드 2로 끝낸다.
 import { readFileSync } from 'node:fs';
 
-/** 보고서가 틀렸다(종료 코드 2) */
+/** 보고서가 틀렸다(부르는 쪽이 받아 종료 코드 2로 끝낸다) */
 export class ReportError extends Error {}
 
 const unescapeXml = (s) =>
@@ -12,7 +15,13 @@ const unescapeXml = (s) =>
     return { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[name.toLowerCase()] ?? m;
   });
 
-/** 보고서 하나 → [{ name, status: passed|failed|skipped }] */
+/**
+ * 보고서 하나(경로)를 읽어 시험 목록으로 바꾼다.
+ * 첫 글자가 `{`면 vitest JSON, `<`면 JUnit XML로 본다. 둘 다 아니면 형식을 모른다고 던진다.
+ * vitest의 `testResults`가 없거나 JSON이 깨져도 던진다(빈 목록으로 조용히 넘기지 않는다).
+ * @param {string} path
+ * @returns {Array<{ name: string, status: 'passed' | 'failed' | 'skipped' }>}
+ */
 export function readReport(path) {
   const text = readFileSync(path, 'utf8').trim();
   if (text.startsWith('{')) {

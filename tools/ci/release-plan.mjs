@@ -17,6 +17,7 @@ const RELEASE_COMMIT = /^chore\(release\): /;
 // 바뀌면 자바스크립트 배포 단위를 모두 새로 만든다(공용 패키지·계약·작업 공간·Node 판·이미지 빌드 절차, 설계 결정 5)
 const WIDEN_JS = [/^packages\//, /^docs\/api\//, /^package\.json$/, /^pnpm-lock\.yaml$/, /^pnpm-workspace\.yaml$/, /^\.nvmrc$/, /^\.github\/workflows\/build-image\.yml$/];
 
+/** 예상한 실패. 안내만 하고 정한 끝 코드로 끝난다(그 밖의 오류는 스택을 남긴다) */
 class Stop extends Error {
   constructor(message, code = 1) {
     super(message);
@@ -25,6 +26,7 @@ class Stop extends Error {
 }
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trimEnd();
+/** 실패하면 null을 돌려주는 git. '없을 수 있는 것'(태그·두 번째 부모)을 볼 때 쓴다 */
 const gitOk = (...args) => {
   try {
     return git(...args);
@@ -72,6 +74,8 @@ function deployUnits(rev) {
   return { js, data };
 }
 
+// 이전 태그 뒤로 바뀐 파일로 배포 단위를 고른다. 공용 파일(WIDEN_JS)이 바뀌면 JS 배포 단위를 모두 새로 만든다.
+// 이전 태그가 없으면(첫 출시) 모든 단위다.
 function changedUnits(prevTag, rev) {
   const { js, data } = deployUnits(rev);
   const files = prevTag ? git('diff', '--name-only', '--no-renames', prevTag, rev).split('\n').filter(Boolean) : null;

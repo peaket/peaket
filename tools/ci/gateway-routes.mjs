@@ -490,7 +490,7 @@ export function readSources(root) {
   return out;
 }
 
-/** <root>/deploy/gateways/*.yaml 가운데 생성 파일이 아닌 것의 객체들 */
+/** <root>/deploy/gateways/*.yaml 가운데 손으로 쓴 것(생성 파일 .routes.yaml이 아닌 것)의 객체들. 정책 검사가 여기 든 정책을 생성 라우트와 견준다 */
 function readHandwritten(root) {
   const dir = join(root, 'deploy', 'gateways');
   const out = [];
@@ -555,6 +555,7 @@ export function main(argv) {
     for (const p of problems) console.error(`- ${p}`);
     return 2;
   }
+  // 정책 검사는 --write에서 경고, --check에서 실패다: 쓰기는 생성 파일을 먼저 맞추고, 사람이 정책을 고치게 한다
   const policy = policyProblems(files, readHandwritten(root));
   if (mode === '--write') {
     for (const [rel, text] of files) writeFileSync(join(root, rel), text);

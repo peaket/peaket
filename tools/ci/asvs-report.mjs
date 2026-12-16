@@ -56,6 +56,7 @@ export function readAsvsDocs(dir) {
   return rows;
 }
 
+/** --scan 폴더 아래 시험 파일과 시험이 읽는 사례 파일을 차례로(산출물·의존성 폴더는 건너뛴다) */
 function* walk(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (SKIP_DIRS.has(e.name)) continue;
@@ -179,6 +180,7 @@ function main() {
   const o = parseArgs(process.argv.slice(2));
   const r = buildReport(o);
   const md = summaryMarkdown(r);
+  // --summary는 GitHub 작업 요약(GITHUB_STEP_SUMMARY)처럼 앞선 글이 있는 파일에 이어 쓰므로 덧붙인다
   if (o.summary) writeFileSync(o.summary, md, { flag: 'a' });
   else process.stdout.write(md);
   if (o.json) writeFileSync(o.json, `${JSON.stringify(r, null, 2)}\n`);

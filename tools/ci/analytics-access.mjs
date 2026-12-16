@@ -4,6 +4,8 @@
 // data/tests_int/test_analytics_access.py가 맡고, 이 검사는 값이 조용히 빠지는 것을 막는다.
 // trust 데이터베이스에는 데이터베이스 단위 권한을 두지 않고, trust_raw_writer 권한은 trust/0002 하나가
 // 옛 권한을 걷은 뒤 표 단위로 준다(ADR-0444 결정 1~4).
+// 쓰는 법: node tools/ci/analytics-access.mjs  (저장소 뿌리에서 실행)
+// 끝 코드: 0 통과, 1 어긋남('막음: …' 줄), 2 정본·SQL 파일을 읽지 못함.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,6 +21,7 @@ const FILES = {
   classification: 'docs/security/data-classification.md',
 };
 
+// 분석 저장소 사용자 이름. 0001_users.sql에 하나라도 없으면 막는다(권한이 조용히 빠지지 않게).
 const USERS = [
   'bronze_writer',
   'an_intake',
@@ -37,6 +40,7 @@ const ANALYTICS_DIR = 'data/clickhouse/analytics';
 // trust/0002의 문장은 정확히 이 둘, 이 차례다(ADR-0444 결정 2).
 const RAW_REVOKE = 'REVOKE INSERT ON trust.* FROM trust_raw_writer';
 const RAW_GRANT = 'GRANT INSERT ON trust.behavior_raw TO trust_raw_writer';
+// 조사 담당(an_forensic_reader)이 읽을 수 있는 실버 표. 하나라도 권한이 없거나 목록 밖의 slv_order를 주면 막는다.
 const FORENSIC_TABLES = ['slv_queue_entry', 'slv_purchase_session', 'slv_hold_attempt', 'slv_seat_change', 'slv_payment_attempt', 'slv_ticket', 'slv_trust_label'];
 
 class ReadError extends Error {}
@@ -62,6 +66,7 @@ function checkText(bad, rel, text, need) {
   if (!text.includes(need)) bad.push(`${rel}: '${need}'가 없다`);
 }
 
+/** 검사에 필요한 SQL·정본 문서를 모두 읽어 한 묶음으로 돌려준다. 하나라도 없으면 ReadError */
 export function canonFrom(root) {
   const users = read(root, FILES.users);
   const readers = read(root, FILES.readers);
@@ -79,6 +84,10 @@ export function canonFrom(root) {
   return { users, readers, silver, readme, analytics, data, classification, rawGrants, sqlFiles };
 }
 
+/**
+ * 분석 저장소 SQL·README·정본 문서가 서로 맞는지 본다.
+ * @returns {string[]} 어긋난 곳 목록. 빈 배열이면 통과다.
+ */
 export function checkAnalyticsAccess(root) {
   const bad = [];
   const c = canonFrom(root);

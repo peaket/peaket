@@ -57,6 +57,7 @@ function parseYaml(text, rel) {
   return isObj(v) ? v : {};
 }
 
+/** `needle`이 든 첫 줄을 돌려준다. 없으면 ReadError다(정본 문장이 바뀐 것을 알린다) */
 function lineWith(text, needle, what) {
   const line = text.split('\n').find((l) => l.includes(needle));
   if (!line) throw new ReadError(`${what}에서 "${needle}"이 든 줄을 찾지 못했다`);
@@ -64,13 +65,14 @@ function lineWith(text, needle, what) {
 }
 
 const getIn = (o, path) => path.reduce((x, k) => (x == null ? undefined : x[k]), o);
+/** `HH:MM`을 cron 식(분 시 * * *)으로 바꾼다. 시각대는 부르는 쪽의 timeZone 설정을 따른다 */
 const cronOf = (hhmm) => {
   const m = /^(\d{2}):(\d{2})$/.exec(hhmm);
   if (!m) throw new ReadError(`시각이 HH:MM 꼴이 아니다: ${hhmm}`);
   return `${Number(m[2])} ${Number(m[1])} * * *`;
 };
 
-/** 정본에서 읽는 값(문서 값을 코드에 옮겨 적지 않는다) */
+/** 정본 문장에서 값(비율·간격·시각·보존)을 정규식으로 읽는다. 문장이 바뀌어 못 읽으면 ReadError를 던져 조용히 낡은 값을 쓰지 않는다 */
 export function canonFrom(root) {
   const obs = readText(root, FILES.obs);
   const data = readText(root, FILES.data);
@@ -115,7 +117,7 @@ export function checkAccessLogConfig(root) {
   const canon = canonFrom(root);
   const cfgText = readText(root, FILES.cfg);
   const cfg = parseYaml(cfgText, FILES.cfg);
-  readText(root, FILES.local); // 로컬 판이 있어야 Docker로 띄워 본다
+  readText(root, FILES.local); // 로컬 판이 있는지만 확인한다(내용은 Docker로 띄워 볼 때 쓴다)
   const agent = parseYaml(readText(root, FILES.agent), FILES.agent);
   const jobs = parseYaml(readText(root, FILES.jobs), FILES.jobs);
   const alerts = parseYaml(readText(root, FILES.alerts), FILES.alerts);

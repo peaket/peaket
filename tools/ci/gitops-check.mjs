@@ -5,8 +5,11 @@
 //   --root   저장소 뿌리(기본은 이 파일의 두 단계 위)
 //   --env    검사할 환경(기본 prod). local·ci는 데모의 허용 레지스트리(GHCR)를 쓴다
 //   --image  값 파일과 별개로 확인할 이미지(여러 번 쓸 수 있다). 이름=저장소@다이제스트 꼴
+//   --changed·--labels·--body·--now·--base  동결 게이트(freeze-gate.mjs)에 넘길 PR 정보.
+//     파일·라벨은 환경 변수 PEAKET_CHANGED_FILES·PEAKET_PR_LABELS의 값과 합치고, 본문·기준은 주지 않았을 때만
+//     PEAKET_PR_BODY·PEAKET_PR_BASE에서 읽는다. --now를 주지 않으면 지금 시각이다.
 // 출력: 검사마다 `ok <검사>`·`skip <검사>: <까닭>`·`fail <검사>: <까닭>` 한 줄, 마지막에 요약.
-// 검사: render(최종 오버레이) · D-T28(운영 메시 필수) · D-T33(환경별 허용 레지스트리) · digest(태그 금지) · signature(서명·출처).
+// 검사: render(최종 오버레이) · D-T28(운영 메시 필수) · D-T33(환경별 허용 레지스트리) · digest(태그 금지) · signature(서명·출처) · freeze-gate(승격 동결).
 // Helm 렌더는 ArgoCD ApplicationSet과 같은 값 파일(환경 값 하나)로 한다(deploy/projects/applicationsets.yaml, docs/devops.md §5.2).
 // 값 파일(deploy/envs/<환경>)이 아직 없으면 '아직 승격 없음'을 남기고 건너뛴다(조용한 통과가 아니다).
 import { execFileSync } from 'node:child_process';
@@ -264,6 +267,7 @@ export function checkRegistry(images, registries) {
 
 /**
  * 배포 값의 이미지 다이제스트(태그 금지). 값 파일이 하나도 없으면 건너뛴다.
+ * 태그는 나중에 다른 이미지를 가리킬 수 있어 승격 값은 다이제스트로만 고정한다(D-T32 ③).
  * @param {Array<{ file: string, values: any }>} files
  */
 export function checkDigests(files) {
@@ -280,6 +284,7 @@ export function checkDigests(files) {
 
 /**
  * 승격 값의 서명·출처 검증(D-T32 ③). 값 파일이 없으면 부르지 않는다.
+ * 다이제스트가 없는 파일은 서명을 확인할 대상이 없어 problems가 아니라 skip으로 남긴다(조용히 넘기지 않는다).
  * @param {Array<{ file: string, values: any }>} files
  * @param {{ run?: (cmd: string, args: string[]) => string }} [o]
  */

@@ -14,6 +14,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+// 리뷰 사건(pull_request_review…)도 사건 본문에 pull_request를 싣는다. 셋을 모두 PR 사건으로 본다
 const PR_EVENTS = new Set(['pull_request', 'pull_request_review', 'pull_request_review_comment']);
 
 /** 돌릴지 정한다. 포크 PR이면 건너뛰고, 그 밖에서 비밀이 빠졌으면 던진다 */

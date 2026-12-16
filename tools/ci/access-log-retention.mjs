@@ -3,6 +3,9 @@
 // 정본: docs/data.md §1 '시스템 접속기록', docs/security/data-classification.md
 // '법정 접속기록'·'관리자 시스템 접속기록'·'백업 보존 상한과 파기', docs/observability.md §7·§9.
 // 값(3개월·2년·7일·40일·P3M7D)은 정본과 설정에서 읽는다. 실행기는 tools/local/access-log-jobs.mjs다.
+// 쓰는 법: node tools/ci/access-log-retention.mjs --check [--root <저장소>]
+//          node tools/ci/access-log-retention.mjs --plan --today <YYYY-MM-DD> --partitions <csv>
+// 끝 코드: 0 통과, 1 정본과 어긋남('막음: <파일>: <까닭>' 줄), 2 인자·읽기 오류.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -102,6 +105,8 @@ export function adminRetainUntil(accessTsIso, years) {
 /**
  * 파기 계획. 상한은 날짜가 아니라 `{day, table}` 파티션 단위다(같은 날 두 표는 둘).
  * `partitionDays`는 옛 호출 호환용이며 표를 알 수 없어 `access_log`로 본다.
+ * 한 번에 지우는 수(maxDropPerRun)를 끊어 실수로 넓게 지우거나 부하를 몰아넣지 않게 한다.
+ * 남은 초과분은 다음 실행으로 미루고 `truncated`로 알린다.
  */
 export function purgePlan({ todayIso, partitions, partitionDays, retentionMonths, maxDropPerRun = 40 }) {
   if (!Number.isInteger(maxDropPerRun) || maxDropPerRun < 1) throw new Error(`한 번에 지울 상한이 1 이상의 정수다: ${maxDropPerRun}`);
@@ -175,6 +180,11 @@ export function reapplyPlan({ snapshotAtIso, records, partitions, partitionDays 
   return { drop, skipped };
 }
 
+/**
+ * 정본 문서·설정에서 보존 값을 읽어 모은다.
+ * 값을 코드 상수로 굳히지 않으므로, 문장이 바뀌어 값을 읽지 못하면 조용히 통과하지 않고 던진다
+ * (정본을 고쳤는데 검사가 옛 값을 그대로 믿는 일을 막는다).
+ */
 export function canonFrom(root) {
   const data = readText(root, FILES.data);
   const classification = readText(root, FILES.classification);
@@ -207,6 +217,11 @@ export function canonFrom(root) {
   };
 }
 
+/**
+ * 문서·DDL·설정·경보·실행기가 서로 맞는지 본다.
+ * 어긋난 곳마다 '<파일>: <까닭>' 한 줄을 모아 돌려준다(빈 배열이면 통과).
+ * 법정 하한(3개월·2년)과 운영이 정한 값(7일·40일·파기 시각)은 이 파일에서 직접 확인한다.
+ */
 export function checkAccessLogRetention(root) {
   const bad = [];
   const add = (rel, msg) => bad.push(`${rel}: ${msg}`);

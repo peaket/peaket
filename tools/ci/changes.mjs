@@ -8,6 +8,8 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
+// 범위 이름. .github/workflows/ci.yml이 needs.changes.outputs.<이름>으로 읽으므로,
+// 이름을 바꾸면 그 워크플로의 조건도 함께 고친다.
 const SCOPES = ['docs', 'contracts', 'js', 'js_all', 'data', 'infra', 'deploy', 'gitops', 'loadtest', 'tools', 'ci', 'kind', 'image', 'specs', 'specs_full', 'web'];
 
 // 경로 앞머리 → 범위. 한 파일이 여러 범위에 들 수 있다

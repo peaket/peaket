@@ -2,6 +2,8 @@
 // 이미지 빌드 잡의 본체(docs/devops.md §3.1 build-image.yml ①, BUILD_ORDER BSL-050).
 // 플랫폼 하나를 BuildKit(docker-container 빌더, 이미지 다이제스트 고정)으로 빌드해 OCI 묶음과 다이제스트를 만들고,
 // 같은 이미지를 이 기계에 실어 네트워크 없이 스모크한다(tools/ci/image-smoke.mjs). 레지스트리에 올리지 않는다(게시는 wbs 0.1.5).
+// 다이제스트는 빌더가 알린 값을 그대로 믿지 않고, OCI 묶음 바이트에서 다시 계산해 견준다(빌드 산출물과 알림이 어긋나는 것을 막는다).
+// 시험은 tools/ci/image-build.test.mjs에 있다.
 // 쓰는 법: node tools/ci/image-build.mjs --dockerfile <경로> --image <이름> --platform linux/amd64|linux/arm64 --out <폴더> [--no-smoke]
 //   결과: <폴더>/<이름>-<arch>.oci.tar, <폴더>/<이름>-<arch>.digest(sha256:… 한 줄)
 import { execFileSync } from 'node:child_process';
@@ -145,7 +147,10 @@ export function scmRunArgs(o) {
 }
 
 /**
- * tar(ustar) 묶음의 일반 파일들. 앞의 './'는 뗀다
+ * tar(ustar) 묶음의 일반 파일을 이름→바이트로 읽는다. 앞의 './'는 뗀다.
+ * 의존성을 들이지 않고 바이트를 직접 훑는 이유: 매니페스트 blob의 SHA-256을 그 바이트로 다시 계산해
+ * 빌더가 알린 다이제스트와 견주기 위해서다(해석 도구의 결과를 그대로 믿지 않는다).
+ * GNU 긴 이름(L)과 pax 확장 머리(x)를 따라가고, 그 밖의 머리 종류(링크 등)는 건너뛴다.
  * @param {Buffer} bytes
  * @returns {Map<string, Buffer>}
  */

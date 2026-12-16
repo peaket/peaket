@@ -8,6 +8,10 @@ import { ReportError, readReport } from './test-reports.mjs';
 
 class UsageError extends Error {}
 
+/**
+ * 명령줄 인자를 읽는다. --ids는 쉼표로 나눈 ID 목록(중복은 지운다)이고, --report는 여러 번 쓸 수 있다.
+ * 모르는 인자나 값이 빠진 인자는 UsageError로 알려 끝 코드 2로 끝낸다(대조 실패 1과 구별한다).
+ */
 function parseArgs(argv) {
   const ids = [];
   const reports = [];
@@ -29,13 +33,17 @@ function parseArgs(argv) {
   return { ids: [...new Set(ids)], reports };
 }
 
-/** ID가 시험 이름에 들어 있는지. 'X-T12'·'FR-073' 꼴은 가운데 '-'를 빼고 적어도 맞는다(FR073_…). 앞뒤 경계를 본다 */
+/**
+ * ID가 시험 이름에 들어 있는지 보는 정규식. 'X-T12'·'FR-073' 꼴은 가운데 '-'를 빼고 적어도 맞는다(FR073_…).
+ * 앞뒤 경계를 봐서 더 긴 ID의 일부를 잘못 세지 않고, ID 뒤에 `.숫자`가 붙은 다른 ID(예: FR-073.1)도 걸러낸다.
+ */
 function idPattern(id) {
   const esc = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const body = /^[A-Z]+-[A-Z]*\d+$/.test(id) ? esc.replace('-', '-?') : esc;
   return new RegExp(`(?<![A-Za-z0-9])${body}(?![0-9])(?!\\.[0-9])`);
 }
 
+/** ID마다 통과·실패·건너뜀·시험 없음 줄을 찍는다. 통과한 시험이 없는 ID가 있으면 1, 모두 통과하면 0을 돌려준다. */
 function main() {
   const { ids, reports } = parseArgs(process.argv.slice(2));
   const tests = reports.flatMap(readReport);

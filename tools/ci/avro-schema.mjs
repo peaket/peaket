@@ -87,6 +87,10 @@ export function validateFile(root, file, text) {
   return errors;
 }
 
+/**
+ * 폴더 아래 .avsc 파일을 모두 기본 규칙으로 본다.
+ * 이름 붙은 타입(레코드·열거·고정) 이름이 파일 사이에서 겹치는지도 본다(docs/api/avro/README.md의 검사 항목).
+ */
 export function validateTree(root) {
   const errors = [];
   const named = new Map();
@@ -240,11 +244,13 @@ export async function registerToRegistry(root, registry, topicMap) {
       continue;
     }
     const schema = JSON.parse(readFileSync(file, 'utf8'));
+    // 주제 이름 전략(TopicRecordNameStrategy)이 주제와 레코드 이름을 함께 쓴다. 한 주제에 레코드가 여럿일 수 있다
     const subject = `${topic}-${schema.namespace}.${schema.name}`;
     const res = await fetch(`${registry.replace(/\/$/, '')}/subjects/${encodeURIComponent(subject)}/versions`, {
       method: 'POST',
       headers: { 'content-type': 'application/vnd.schemaregistry.v1+json' },
       body: JSON.stringify({ schema: JSON.stringify(schema) }),
+      // 레지스트리가 응답하지 않으면 등록 Job이 매달리지 않도록 10초에서 끊는다
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {

@@ -4,6 +4,10 @@
 // docs/security/asvs/delivery.md 3.4.1·3.4.3·3.4.4·3.4.6·13.3.4, docs/features/search.md SR-T11 ②.
 // 결제 KMS 키(가상계좌 키·라벨 키 pay의 주체와 purpose)는 docs/features/payment.md P-T78 ⑦·§6 '필드 암호화', ADR-0428 결정 7(F-09-9 HOT-146).
 // 실제 AWS·Terraform을 부르지 않는다. 계획 JSON·HCL·CI 워크플로와 저장소 코드만 읽는다.
+// 쓰는 법: node tools/ci/platform-security.mjs <kms|iam|edge|secrets|t3|all> [--root <폴더>]
+//   kms·iam·edge는 계획 JSON을, secrets는 DB 비밀 교체를, t3는 배포 직전 준비(PgBouncer·KMS·MSK·엣지·런북)를 본다.
+//   all은 여기에 HCL, iac-check 워크플로, 엣지 쓰기 함수(edge-flag-writer) 검사까지 더한다.
+// 위반은 `막음: <파일>: <규칙>: <설명>` 한 줄로 표준 출력에 찍는다.
 // 끝 코드: 0 통과, 1 위반, 2 인자·계획·정본 읽기 오류.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -17,6 +21,7 @@ const { values, positionals } = parseArgs({
 });
 const command = positionals[0];
 const ROOT = resolve(values.root);
+// 검사는 이 목록에 '막음: …' 줄을 쌓는다. 내보내는 check* 함수는 자기가 더한 수를 돌려주고 all은 이어서 부른다.
 const errors = [];
 
 class LoadError extends Error {}
@@ -156,6 +161,12 @@ function checkAdminTotpKmsKey(planPath, byName) {
   }
 }
 
+/**
+ * KMS 키 계획(infra/modules/kms/key-plan.json)을 정본과 견준다.
+ * 키 종류·용도·다중 리전·교체 주기와 주체(encrypt·decrypt·generateMac·verifyMac·generateDataKey)를 보고,
+ * 결제·admin-totp 키의 암호화 컨텍스트 purpose가 기능 문서와 같은지도 본다.
+ * @returns {number} 이번에 더한 문제 수
+ */
 export function checkKms(root = ROOT) {
   const before = errors.length;
   const planPath = 'infra/modules/kms/key-plan.json';
@@ -209,6 +220,11 @@ export function checkKms(root = ROOT) {
   return errors.length - before;
 }
 
+/**
+ * MSK IAM 계획(infra/modules/msk-iam/iam-plan.json)을 본다.
+ * Pod Identity 역할과 MSK 역할을 나누고, 신뢰 정책·고정 세션 이름·토픽/그룹 권한에 와일드카드가 없는지 확인한다.
+ * @returns {number} 이번에 더한 문제 수
+ */
 export function checkIam(root = ROOT) {
   const before = errors.length;
   const planPath = 'infra/modules/msk-iam/iam-plan.json';
@@ -256,6 +272,11 @@ export function checkIam(root = ROOT) {
   return errors.length - before;
 }
 
+/**
+ * CloudFront·WAF 계획(infra/modules/cloudfront-waf/edge-plan.json)을 본다.
+ * 배포 여덟의 호스트, 웹 ACL 규칙 차례와 Bot Control, 응답 헤더(CSP·HSTS)·TLS·캐시 키·무효화 태그가 정본과 같은지 확인한다.
+ * @returns {number} 이번에 더한 문제 수
+ */
 export function checkEdge(root = ROOT) {
   const before = errors.length;
   const planPath = 'infra/modules/cloudfront-waf/edge-plan.json';
@@ -390,6 +411,11 @@ export function checkEdge(root = ROOT) {
   return errors.length - before;
 }
 
+/**
+ * 계획 JSON과 Terraform HCL의 리소스 이름이 짝을 이루는지 본다.
+ * 계획에 있는 키·역할·배포·웹 ACL·응답 헤더 정책이 HCL에 실제 리소스로 있는지 확인한다(계획만 있고 만들지 않는 것을 잡는다).
+ * @returns {number} 이번에 더한 문제 수
+ */
 export function checkHcl(root = ROOT) {
   const before = errors.length;
   const kms = readPlan('infra/modules/kms/key-plan.json');
@@ -429,6 +455,11 @@ export function checkHcl(root = ROOT) {
   return errors.length - before;
 }
 
+/**
+ * iac-check 워크플로가 인프라 모듈 다섯을 terraform validate로 도는지 본다.
+ * 모듈을 하나 빼거나 순회하지 않으면 계획 JSON과 HCL의 어긋남을 CI가 못 잡는다.
+ * @returns {number} 이번에 더한 문제 수
+ */
 export function checkIacCheck(root = ROOT) {
   const before = errors.length;
   let workflow;
@@ -806,6 +837,7 @@ function main() {
   process.exitCode = errors.length > 0 ? 1 : 0;
 }
 
+// import.meta.url의 pathname은 Windows에서 '/D:/…' 꼴이라 앞 슬래시를 떼고 실제 경로와 견준다.
 if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))) {
   main();
 }

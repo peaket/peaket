@@ -15,7 +15,9 @@ const DEFAULT = fileURLToPath(new URL('../../infra/stacks/global/github/reposito
 export const PRIVATE_REPOSITORIES = Object.freeze(['peaket-bots']);
 
 /**
- * 저장소 맵(locals의 "<이름>" = { … })에서 그 저장소 칸의 visibility 글자. 칸이 없거나 글자가 아니면 null
+ * 저장소 맵(locals의 "<이름>" = { … })에서 그 저장소 칸의 visibility 글자. 칸이 없거나 글자가 아니면 null.
+ * Terraform 해석기를 들이지 않고 중괄호 짝만 세어 블록을 자른다(검사 하나 때문에 의존성을 늘리지 않는다).
+ * visibility가 변수·식이면 실제 값을 알 수 없으므로 null로 보고, 부르는 쪽이 실패로 끝낸다.
  * @param {string} text
  * @param {string} name
  */
@@ -37,7 +39,8 @@ export function repositoryVisibility(text, name) {
 }
 
 /**
- * 저장소 리소스(resource "github_repository" …)마다 visibility가 맵 값을 그대로 쓰는가(visibility = each.value.visibility). 아니면 그 리소스 이름
+ * 저장소 리소스(resource "github_repository" …)마다 visibility가 맵 값을 그대로 쓰는가(visibility = each.value.visibility). 아니면 그 리소스 이름.
+ * 리소스가 조건식이나 다른 값을 쓰면, 맵에서 private으로 정한 값이 실제 저장소에 닿지 않는다.
  * @returns {string[]} 틀린 리소스
  */
 export function resourceVisibilityProblems(text) {
@@ -61,6 +64,7 @@ export function resourceVisibilityProblems(text) {
   return out;
 }
 
+/** 비공개여야 하는 저장소와 리소스의 visibility 연결을 검사한다. 실패가 하나라도 있으면 1을 돌려준다. */
 function main(argv) {
   const { values } = parseArgs({ args: argv, strict: true, options: { file: { type: 'string', default: DEFAULT } } });
   let text;

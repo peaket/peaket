@@ -3,6 +3,7 @@
 // 출시 후보를 대상(main)에 병합한 결과가 후보 커밋의 트리와 같아야 한다. 그래야 데모에서 검증한 후보를
 // 다시 빌드하지 않고 그대로 운영에 낸다. 다르면 대상에만 있는 변경(예: 역병합하지 않은 핫픽스)이 있다는 뜻이다.
 // 쓰는 법: node tools/ci/check-merge-tree.mjs --target <대상 커밋|가지> --candidate <후보 커밋>
+// 끝 코드: 0 통과, 1 병합 충돌이나 병합 결과가 후보와 다름, 2 인자 오류나 커밋을 읽지 못함.
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 

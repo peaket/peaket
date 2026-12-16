@@ -27,7 +27,9 @@ const REQUIRED_OUTPUTS = [
 ];
 
 // ---- HCL 조각 읽기(f06-6-t3.test.mjs와 같은 방법: 주석을 지우고 문자열 밖 괄호만 센다) ----
+// Terraform CLI를 부르지 않고 검사하려고, HCL을 완전히 해석하지 않는다. 주석만 지우고 블록·배열의 괄호 짝을 센다.
 
+/** 주석(#·//·블록 주석)만 지운다. 문자열·히어도큐먼트 안의 같은 글자는 값이므로 남긴다. */
 function stripComments(src) {
   let out = '';
   let i = 0;
@@ -69,6 +71,7 @@ function stringEnd(code, at) {
   return j;
 }
 
+/** 여는 괄호 위치에서 짝이 맞는 닫는 괄호까지를 글자로 돌려준다. 문자열 안의 괄호는 세지 않는다. */
 function balancedFrom(code, open) {
   const close = { '{': '}', '[': ']' }[code[open]];
   if (!close) throw new Error(`여는 괄호가 아니다(위치 ${open}: ${code[open]})`);
@@ -88,6 +91,7 @@ function balancedFrom(code, open) {
   throw new Error(`괄호 짝이 맞지 않는다(위치 ${open})`);
 }
 
+/** HCL 최상위 블록(resource·data·variable·module 등)을 종류·이름표·본문으로 나눈다. */
 function blocksOf(code) {
   const out = [];
   const re = /^(resource|data|variable|output|module|provider|locals|terraform)((?:\s+"[^"]*")*)\s*\{/gm;
@@ -100,6 +104,7 @@ function blocksOf(code) {
   return out;
 }
 
+/** 본문 안에서 이름이 name인 중첩 블록(`rule {`, `statement {` 등)을 모두 찾는다. */
 function blocksNamed(body, name) {
   const out = [];
   const re = new RegExp(`\\b${name}\\b\\s*(?:=\\s*)?\\{`, 'g');
@@ -112,6 +117,7 @@ function blocksNamed(body, name) {
   return out;
 }
 
+/** 글자의 한 위치를 감싸는 중첩 블록을 안에서 바깥으로(짧은 것부터) 돌려준다. IAM 문장을 찾을 때 쓴다. */
 function objectsAround(code, at) {
   const out = [];
   for (let i = 0; i < code.length; i += 1) {
@@ -127,6 +133,7 @@ function objectsAround(code, at) {
   return out.sort((a, b) => a.length - b.length);
 }
 
+/** 글자의 한 위치를 감싸는 IAM 문장(Effect·Principal이 있는 객체)을 고른다. 못 찾으면 가장 안쪽 객체를 쓴다. */
 function statementAround(code, at) {
   const objects = objectsAround(code, at);
   return (
@@ -136,6 +143,7 @@ function statementAround(code, at) {
   );
 }
 
+/** 글자의 한 위치를 감싸는 가장 작은 배열(동작 목록)을 돌려준다. 없으면 빈 글이다. */
 function smallestArrayAround(code, at) {
   const out = [];
   for (let i = 0; i < code.length; i += 1) {
@@ -157,6 +165,10 @@ const listValues = (text) => [...text.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
 const kmsActionsIn = (text) =>
   [...new Set([...text.matchAll(/kms:[A-Za-z*]+/g)].map((m) => m[0]))].filter((action) => action !== 'kms:ViaService').sort();
 
+/**
+ * 정책 글의 주체를 하나씩 뽑는다. 문자열 값(서비스 주체·ARN)과 따옴표 밖의 참조(local.·var.·data.·aws_iam_role.)를
+ * 각각 하나로 센다. 주체가 몇 개인지, 운영자 역할에서 온 것인지 보려는 검사에 쓴다.
+ */
 function principalTokens(text) {
   const literals = listValues(text).filter((v) => !['AWS', 'Service', 'Federated', 'CanonicalUser'].includes(v));
   // 따옴표 밖의 local./var./data./aws_iam_role. 식도 주체 하나로 센다
@@ -173,6 +185,7 @@ function principalTokens(text) {
   return [...new Set([...literals, ...identifiers])];
 }
 
+/** JSON 꼴 IAM 문장(`{"Effect": ..., "Principal": ...}`)을 읽는다 */
 function jsonStatement(obj) {
   const effect = /\bEffect"?\s*[=:]\s*"(Allow|Deny)"/.exec(obj)?.[1];
   const pm = /\bPrincipal"?\s*[=:]\s*/.exec(obj);
@@ -184,6 +197,7 @@ function jsonStatement(obj) {
   return { effect, principals: principalTokens(principalText), body: obj };
 }
 
+/** `aws_iam_policy_document`의 `statement { ... }` 블록을 읽는다(effect 기본값은 Allow) */
 function docStatement(block) {
   const effect = /\beffect\s*=\s*"(Allow|Deny)"/.exec(block)?.[1] ?? 'Allow';
   const principals = [];
@@ -198,6 +212,10 @@ function docStatement(block) {
   return { effect, principals, body: block };
 }
 
+/**
+ * 정책 글에서 IAM 문장을 모두 꺼낸다. JSON 꼴(`Statement` 하나·목록)과
+ * `aws_iam_policy_document` 꼴(`statement { ... }`) 둘 다 받는다(모듈이 둘을 섞어 쓴다).
+ */
 function statementsIn(text) {
   const out = [];
   for (const m of text.matchAll(/\bStatement"?\s*[=:]\s*/g)) {
@@ -223,6 +241,7 @@ function statementsIn(text) {
   return out;
 }
 
+/** 문장 글 안의 주체만 뽑는다. `principals {}` 꼴과 `Principal =` 꼴을 모두 받는다. */
 function principalsInStatement(body) {
   if (/\bprincipals\s*\{/.test(body)) return docStatement(body).principals;
   const pm = /\bPrincipal"?\s*[=:]\s*/.exec(body);
@@ -232,6 +251,7 @@ function principalsInStatement(body) {
   return principalTokens(principalText);
 }
 
+/** 본문이 가리키는 `data.aws_iam_policy_document` 블록을 이어 붙인다(정책 본문과 그 문서를 한 덩이로 본다) */
 function withPolicyDocs(blocks, body) {
   const docs = [...body.matchAll(/data\.aws_iam_policy_document\.([A-Za-z0-9_-]+)/g)].map(
     (m) => blocks.find((b) => b.kind === 'data' && b.labels[0] === 'aws_iam_policy_document' && b.labels[1] === m[1])?.body ?? '',

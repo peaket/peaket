@@ -63,6 +63,7 @@ export function maskSource(text) {
       for (; i < stop; i++) blank(i);
     } else if (c === "'" || c === '"') {
       i += 1;
+      // 역슬래시로 이스케이프한 글자는 한 글자로 건너뛴다. 다음 따옴표가 문자열을 일찍 끝내지 않게
       while (i < text.length && text[i] !== c && text[i] !== '\n') {
         if (text[i] === '\\') blank(i++);
         if (i < text.length) blank(i++);
@@ -75,6 +76,7 @@ export function maskSource(text) {
       top.braces += 1;
       i += 1;
     } else if (c === '}') {
+      // 템플릿 글자열의 ${…} 안에서 닫는 중괄호를 만나면 바깥 글자열 상태로 돌아간다
       if (top.braces === 0 && stack.length > 1) stack.pop();
       else top.braces -= 1;
       i += 1;
