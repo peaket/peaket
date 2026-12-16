@@ -69,7 +69,10 @@ const guard = async <T>(fn: () => Promise<T>): Promise<T> => {
     throw e;
   }
 };
-/** 결제·티켓 취소 포트에 넘기는 마감(지금 + 300초 [가정]). 운영 gRPC 어댑터는 자기 상한(몇 초)으로 줄여 쓴다 */
+/**
+ * 결제·티켓 취소 포트에 넘기는 값의 여유(300초 [가정]). 아래 호출들은 절대 시각(지금 + 300초)을 넘기지만 운영 gRPC 어댑터는
+ * `deadlineMs`를 남은 ms로 읽고 자기 상한(결제 5초·티켓 2초)으로 자른다. 어느 쪽으로 읽어도 상한보다 크므로 실제 마감은 늘 그 상한이다.
+ */
 const DEADLINE_MS = 300_000;
 
 const moneyOf = (o: CancellationOrderView): number => o.refundableAmount ?? o.ticketPrice;

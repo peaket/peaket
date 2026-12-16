@@ -51,6 +51,7 @@ export interface TicketCancellations {
     readonly ticketIds: readonly string[];
     readonly requestedByAccountId: string;
     readonly cancellationId: string;
+    /** 이 호출에 남은 시간(ms). 운영 gRPC 어댑터가 자기 상한(2초)으로 자른다. 승인 환불처럼 절대 시각을 넘기면 늘 그 상한이 된다 */
     readonly deadlineMs: number;
     /** 아무 행도 바꾸지 않는 확인(ticket.proto replay_only, 리뷰 B2 보충). 공연 시작 뒤 다시 누른 팬 취소를 첫 취소로 잇는 데만 쓴다 */
     readonly replayOnly?: boolean;
@@ -68,6 +69,7 @@ export interface PaymentCancellations {
     readonly amount: number;
     readonly reason: CancellationReason;
     readonly refundAccount?: RefundAccount;
+    /** 이 호출에 남은 시간(ms). 운영 gRPC 어댑터가 자기 상한(5초)으로 자른다. 승인 환불처럼 절대 시각을 넘기면 늘 그 상한이 된다 */
     readonly deadlineMs: number;
     /**
      * 같은 취소 ID의 환급 시도 번호(BAT-425, ADR-0316). 0/빈 값은 첫 시도이고 멱등키 `cancel-{id}`,
