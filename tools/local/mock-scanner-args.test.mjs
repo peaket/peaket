@@ -3,6 +3,8 @@
 // 실행(저장소 뿌리): node --test tools/local/mock-scanner-args.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const load = () => import('./mock-malware-scanner.mjs');
 
@@ -30,4 +32,18 @@ test('LCH150 ⑨ 모의 스캐너 인자는 0·음수·소수 간격과 모르�
   assert.throws(() => parse(['--watch', '--interval-ms', '100', ...base, '--bogus']), /모르는 인자/, '모르는 인자');
   assert.throws(() => parse(['--bucket', 'peaket']), /--endpoint/, '--endpoint 누락');
   assert.throws(() => parse(['--endpoint', 'http://127.0.0.1:5000']), /--bucket/, '--bucket 누락');
+});
+
+test('LCH150 ⑩ 모의 스캐너 진입점 판정은 ConfigMap 심링크 경로와 실제 경로가 달라도 직접 실행을 알아본다', async () => {
+  const mod = await load();
+  assert.equal(typeof mod.isEntryPoint, 'function', 'mock-malware-scanner.mjs에 isEntryPoint가 없다');
+  const base = process.platform === 'win32' ? 'C:\\scripts' : '/scripts';
+  const link = path.join(base, 'mock-malware-scanner.mjs');
+  const realPath = path.join(base, '..2026_12_16_05_24_29.3833913286', 'mock-malware-scanner.mjs');
+  const real = (p) => (path.normalize(p) === path.normalize(link) ? realPath : path.normalize(p));
+  const actual = pathToFileURL(realPath).href;
+  assert.equal(mod.isEntryPoint(link, actual, real), true, 'ConfigMap 심링크 경로도 직접 실행이다');
+  assert.equal(mod.isEntryPoint(undefined, actual, real), false, 'argv[1]이 없으면 직접 실행이 아니다');
+  assert.equal(mod.isEntryPoint(path.join(base, 'other.mjs'), actual, real), false, '다른 파일이면 직접 실행이 아니다');
+  assert.equal(mod.isEntryPoint(link, actual, () => { throw new Error('ENOENT'); }), false, '경로를 풀 수 없으면 거짓이다');
 });
