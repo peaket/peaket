@@ -51,7 +51,7 @@ const pseudonym = new LogPseudonymizer(Buffer.alloc(32, 9));
 /** 명단 파일 확인 값의 시험 키 둘: 시험이 조립한 앱과 시작 파일로 띄운 앱. 기대값은 제품 코드가 아니라 여기서 따로 계산한다(ADR-0471 결정 1) */
 const FILE_KEY = Buffer.alloc(32, 0x5a);
 const MAIN_FILE_KEY = Buffer.alloc(32, 0xc3);
-const fileHmac = (key: Buffer, text: string) => createHmac('sha256', key).update('PEAKET-sale-eligibility-file-v1\0').update(text).digest('hex');
+const fileHmac = (key: Buffer, productionId: string, text: string) => createHmac('sha256', key).update(`PEAKET-sale-eligibility-file-v1\0${productionId}\0`).update(text).digest('hex');
 let now = Date.parse('2026-11-05T00:00:00Z');
 const clock: Clock = { now: () => now, monotonicMs: () => performance.now() };
 const A = randomUUID();
@@ -314,7 +314,7 @@ describe('판매 자격 명단 올리기 결과와 기록(Q-T36 ⑥)', () => {
     const r = await upload(m.id, text, { headers: who });
     expect(r.statusCode).toBe(200);
     const sha = createHash('sha256').update(text).digest('hex');
-    const hmac = fileHmac(FILE_KEY, text);
+    const hmac = fileHmac(FILE_KEY, m.id, text);
     expect(JSON.parse(r.payload)).toEqual({ listKey: KEY, version: 1, applied: 2, invalidLineCount: 1, invalidLines: [3], unknownLineCount: 1, unknownLines: [5], fileSha256: sha });
     expect(r.payload).not.toContain(hmac);
     const [l] = await lists(m.id);
@@ -717,13 +717,16 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
       expect([r.status, r.headers.get('cache-control'), ((await r.json()) as { applied: number }).applied]).toEqual([200, 'no-store', 1]);
       expect(calls).toEqual([1]);
       // 시작 파일이 환경 변수의 키를 올리기까지 잇는다(ADR-0471 결정 3). 잇지 않으면 무작위 키나 고정 시험 키의 값이 남는다
-      expect(Buffer.from((await lists(m.id))[0]!.fileSha256).toString('hex')).toBe(fileHmac(MAIN_FILE_KEY, `${c1}\n`));
+      expect(Buffer.from((await lists(m.id))[0]!.fileSha256).toString('hex')).toBe(fileHmac(MAIN_FILE_KEY, m.id, `${c1}\n`));
       // 사본을 쓰는 쪽이 정해지지 않아 넘기지 못했고(올리기는 200), 경고 지표가 올랐다
       expect((await lists(m.id))[0]!.copiedSeq).toBeNull();
       const metrics = await (await fetch(`http://127.0.0.1:${mgmt}/metrics`)).text();
       expect(metrics).toMatch(/sale_eligibility_copy_unwired_total\{op="put"\} 1/);
       const policy = await fetch(`http://127.0.0.1:${port}/v1/partner/productions/${m.id}/sale-policy`, { headers: { 'x-user-id': account, 'x-session-id': session, 'x-user-aud': 'partner', 'x-user-scope': '' } });
       expect([policy.status, policy.headers.get('etag')]).toEqual([200, '"1"']);
+      // 올리기의 감사 줄이 나온 뒤의 출력에 키가 없다(base64url·base64·16진)
+      expect(text).toContain('sale_eligibility.uploaded');
+      for (const form of ['base64url', 'base64', 'hex'] as const) expect(text, form).not.toContain(MAIN_FILE_KEY.toString(form));
     } finally {
       child.kill();
       await exited;
@@ -766,5 +769,52 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
       ],
       purge: { purged: 0, dropFailed: 0 },
     });
+  }, 180_000);
+
+  test('HOT-250 명단 파일 확인 값 ④ 운영 시작 파일은 키가 없거나 틀리면 뜨지 않는다 [ASVS v5.0.0-16.5.3]', async () => {
+    buildDist();
+    const KEY_ENV = 'PEAKET_SALE_ELIGIBILITY_FILE_KEY';
+    const base: Record<string, string> = {};
+    for (const k of ['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'USERPROFILE']) if (process.env[k]) base[k] = process.env[k]!;
+    const nowhere = 'postgres://nobody:x@127.0.0.1:1/peaket';
+    // 이 키보다 먼저 보는 시작 검사를 모두 지나는 값이다. 주소는 모두 닿지 않는 자리라 실제 자원을 부르지 않는다
+    const env: Record<string, string> = {
+      ...base,
+      PEAKET_ENV: 'staging',
+      // 포트 0은 local·ci에서만 받는다
+      PORT: String(await freePort()),
+      PEAKET_MANAGEMENT_PORT: String(await freePort()),
+      PEAKET_GRPC_PORT: String(await freePort()),
+      PEAKET_INTERNAL_GRPC_TOKEN: randomUUID() + randomUUID(),
+      PEAKET_INTERNAL_TOKEN: randomUUID() + randomUUID(),
+      PEAKET_LOG_PSEUDONYM_KEY: Buffer.alloc(32, 9).toString('base64'),
+      PEAKET_KAFKA_BROKERS: '127.0.0.1:1',
+      PEAKET_KAFKA_AUTH: 'msk-iam',
+      PEAKET_KAFKA_MSK_ROLE_ARN: 'arn:aws:iam::000000000000:role/peaket-msk-core-svc',
+      AWS_REGION: 'ap-northeast-2',
+      PEAKET_SCHEMA_REGISTRY_URL: 'https://127.0.0.1:1',
+      PEAKET_DATABASE_URL: nowhere,
+      PEAKET_PARTNER_DATABASE_URL: nowhere,
+      PEAKET_OPS_DATABASE_URL: nowhere,
+      PEAKET_SEARCH_DATABASE_URL: nowhere,
+      PEAKET_NOTIFY_DATABASE_URL: nowhere,
+      PEAKET_IDENTITY_GRPC_URL: '127.0.0.1:1',
+    };
+    const long = Buffer.alloc(33, 0x7b).toString('base64');
+    for (const [what, key] of [['키 없음', undefined], ['33바이트 키', long]] as const) {
+      const child = spawn(process.execPath, ['dist/main.js'], { cwd: SERVICE_DIR, env: { ...env, ...(key ? { [KEY_ENV]: key } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let output = '';
+      child.stdout.on('data', (d) => (output += String(d)));
+      child.stderr.on('data', (d) => (output += String(d)));
+      const closed = new Promise<number | null>((r) => child.once('close', (c) => r(c)));
+      // 뜬 채로 남으면 끝내고 실패로 본다(그때의 끝 코드는 1이 아니다)
+      const timer = setTimeout(() => child.kill(), 60_000);
+      const code = await closed;
+      clearTimeout(timer);
+      // 다른 설정이 빠져 멈춘 것과 가르려고 변수 이름을 꼭 본다
+      expect(output, `${what}: 이 키 때문에 멈춘 것이 아니다`).toContain(KEY_ENV);
+      expect(code, `${what}: ${output.slice(-500)}`).toBe(1);
+      if (key) expect(output, '출력에 받은 키가 있다').not.toContain(key.slice(0, 8));
+    }
   }, 180_000);
 });

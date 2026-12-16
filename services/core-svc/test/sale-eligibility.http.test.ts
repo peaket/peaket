@@ -43,7 +43,7 @@ const MiB = 1024 * 1024;
 const KNOWN = ['PK7-42Q9', 'AB1-CD2E', 'ZZ9-0001'];
 /** 명단 파일 확인 값의 시험 키. 기대값은 제품 코드가 아니라 여기서 따로 계산한다(ADR-0471 결정 1) */
 const FILE_KEY = Buffer.alloc(32, 0x5a);
-const fileHmac = (text: string) => createHmac('sha256', FILE_KEY).update('PEAKET-sale-eligibility-file-v1\0').update(text).digest('hex');
+const fileHmac = (productionId: string, text: string) => createHmac('sha256', FILE_KEY).update(`PEAKET-sale-eligibility-file-v1\0${productionId}\0`).update(text).digest('hex');
 const fileSha = (text: string) => createHash('sha256').update(text).digest('hex');
 
 beforeAll(async () => {
@@ -126,12 +126,12 @@ describe('판매 자격 명단 올리기(메모리)', () => {
     });
     expect(Object.keys(JSON.parse(r.payload)).sort()).toEqual(['applied', 'fileSha256', 'invalidLineCount', 'invalidLines', 'listKey', 'unknownLineCount', 'unknownLines', 'version']);
     // 저장한 값을 맞혀 보는 창구가 되지 않게 응답에는 HMAC을 싣지 않는다(ADR-0471 결정 2)
-    expect(r.payload).not.toContain(fileHmac(text));
+    expect(r.payload).not.toContain(fileHmac(productionId, text));
     // 변환은 고유 코드만 보낸다(PK7-42Q9·AB1-CD2E·NNP-E999)
     expect(directory.calls).toEqual([3]);
     // 사본에는 계정 ID·판·수명(파기 시각 = 마지막 판매 종료 + 1일)을 넘긴다
     const stored0 = [...repo.saleLists.values()].find((l) => l.productionId === productionId)!;
-    expect(Buffer.from(stored0.fileSha256).toString('hex')).toBe(fileHmac(text));
+    expect(Buffer.from(stored0.fileSha256).toString('hex')).toBe(fileHmac(productionId, text));
     // 사본 판은 명단 판이 아니라 전역 순번(copy_seq)이다(리뷰 H1)
     expect(copy.puts.at(-1)).toEqual({ productionId, eventIds: [], listKey: 'lumen-fanclub-2026', version: stored0.copySeq, accountIds: [directory.accounts.get('PK7-42Q9'), directory.accounts.get('AB1-CD2E')], expiresAt: new Date('2026-12-24T10:00:00Z') });
     void eventId;
@@ -145,14 +145,34 @@ describe('판매 자격 명단 올리기(메모리)', () => {
     expect([again.version, again.applied]).toEqual([2, 1]);
     const stored = [...repo.saleLists.values()].find((l) => l.productionId === productionId)!;
     expect([...stored.members]).toEqual([directory.accounts.get('ZZ9-0001')]);
-    expect(Buffer.from(stored.fileSha256).toString('hex')).toBe(fileHmac('ZZ9-0001\n'));
+    expect(Buffer.from(stored.fileSha256).toString('hex')).toBe(fileHmac(productionId, 'ZZ9-0001\n'));
     // 보안 로그는 올리기마다 fileHmac 한 칸이고, 키 없는 SHA-256은 로그 어디에도 없다
     const audit = logs.lines().filter((x) => x.event === 'sale_eligibility.uploaded' && x.productionId === productionId);
     expect(audit.map((x) => [x.version, x.fileHmac, 'fileSha256' in x])).toEqual([
-      [1, fileHmac(text), false],
-      [2, fileHmac('ZZ9-0001\n'), false],
+      [1, fileHmac(productionId, text), false],
+      [2, fileHmac(productionId, 'ZZ9-0001\n'), false],
     ]);
     for (const t of [text, 'ZZ9-0001\n']) expect(logs.text()).not.toContain(fileSha(t));
+  });
+
+  test('Q-T36 ⑥ 같은 파일도 공연이 다르면 저장한 행과 감사 줄의 HMAC이 다르고, 같은 공연에 다시 올리면 같다 [ASVS v5.0.0-14.2.4]', async () => {
+    // ADR-0471 결정 5: 짐작한 파일을 자기 공연에 올려 남의 공연에 남은 값과 견주지 못한다
+    const text = 'PK7-42Q9\nAB1-CD2E\n';
+    const [one, two] = [seed().productionId, seed().productionId];
+    const storedOf = (id: string) => Buffer.from([...repo.saleLists.values()].find((l) => l.productionId === id)!.fileSha256).toString('hex');
+    const stored: string[] = [];
+    for (const id of [one, two, one]) {
+      expect((await upload(id, text)).statusCode).toBe(200);
+      stored.push(storedOf(id));
+    }
+    expect(stored).toEqual([fileHmac(one, text), fileHmac(two, text), fileHmac(one, text)]);
+    expect(stored[1]).not.toBe(stored[0]);
+    const audit = logs.lines().filter((x) => x.event === 'sale_eligibility.uploaded' && (x.productionId === one || x.productionId === two));
+    expect(audit.map((x) => [x.productionId, x.version, x.fileHmac])).toEqual([
+      [one, 1, stored[0]],
+      [two, 1, stored[1]],
+      [one, 2, stored[0]],
+    ]);
   });
 
   test('Q-T36 ⑥ 확인 키를 넘기지 않은 조립도 키 없는 SHA-256을 저장하거나 로그에 남기지 않는다 [ASVS v5.0.0-14.2.4]', async () => {
