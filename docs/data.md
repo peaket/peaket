@@ -1317,7 +1317,7 @@ erDiagram
         text reason "결제사에 보낸 취소 사유. 재시도에도 그대로 보낸다(같은 멱등키의 본문)"
         bool full_cancel "금액을 생략한 전액 취소로 보냈는가. 진행 중인 다른 취소가 없고 금액이 남은 전부일 때만 참"
         int expected_balance "CHECK >= amount. 첫 전송 직전의 결제 금액 - 누적 취소액. 포트원 currentCancellableAmount로 보내고, 3시간 지난 재시도의 조회 대조에 쓴다(HOT-140이 넘긴 것, P-T21)"
-        text status "REQUESTED|CANCEL_PENDING|CANCELED|FAILED. REQUESTED·CANCEL_PENDING이 진행 중이다. CANCELED는 반영으로, FAILED는 거절로 끝난 건이다. 새 계좌 시도 전 앞 행이 반영이면 그 행을 CANCELED로, 반영이 아니면 FAILED(SUPERSEDED)로 닫는다. 앞 행의 반영으로 이미 끝난 새 시도 행은 원장에 더하지 않는 CANCELED 표시다(같은 시도 재시도가 다시 보내지 않게, BAT-425)"
+        text status "REQUESTED|CANCEL_PENDING|CANCELED|FAILED. REQUESTED·CANCEL_PENDING이 진행 중이다. CANCELED는 반영으로, FAILED는 거절로 끝난 건이다. 새 계좌 시도 전 앞 행이 반영이면 그 행을 CANCELED로, 반영이 아니면 FAILED(SUPERSEDED)로 닫는다. 같은 취소 ID의 앞 행 반영으로 이미 끝난 새 시도 행은 원장에 더하지 않는 CANCELED 표시다(같은 시도 재시도가 다시 보내지 않게, BAT-425). 다른 취소 ID의 반영으로는 표시를 만들지 않는다(ADR-0474)"
         timestamptz created_at "첫 전송 직전에 행을 만든 시각"
         timestamptz canceled_at "결제사 취소 완료 시각(ADR-0086)"
         text settlement_burden "PARTNER|PEAKET, 기본 PARTNER. PEAKET은 재량 면제분·시스템 잘못 환불(POL-038 ①②)이라 정산의 환급·미수금에 넣지 않는다(2026-11-23, ADR-0380 결정 5, settlement §7). PEAKET으로 쓰는 쪽은 CS 승인 업무 몫이다"
