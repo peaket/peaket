@@ -63,6 +63,9 @@ class CloseRunner(unittest.TestCase):
         for f in sorted((DATA / 'clickhouse' / 'bronze').glob('*.sql')):
             for s in statements(f.read_text(encoding='utf-8')):
                 cls.ch.command(s)
+        for f in sorted((DATA / 'clickhouse' / 'rt').glob('*.sql')):
+            for s in statements(f.read_text(encoding='utf-8')):
+                cls.ch.command(s)
         cls.intake = tempfile.mkdtemp(prefix='intake-')
         cls.holidays = str(Path(cls.intake) / 'holidays.json')
         Path(cls.holidays).write_text(json.dumps({'holidays': ['2026-03-10']}), encoding='utf-8')
@@ -98,11 +101,23 @@ class CloseRunner(unittest.TestCase):
         cls.ch.insert(f'bronze.{table}', out, column_names=COLS)
 
     @classmethod
+    def rt_sale(cls, e: str, at: datetime, source: str, type_: str, seat: str = '', amount: int = 0):
+        """실시간 표(rt.sale_event)에 같은 판매 사건을 넣는다. 거래 사건은 퍼널 비교에 섞이지 않게 SEAT·PAYMENT만 넣는다."""
+        cls.offset += 1
+        cls.ch.insert(
+            'rt.sale_event',
+            [[e, str(uuid.uuid4()), source, type_, seat, 'S', 'S', amount, False, at, 0, cls.offset]],
+            column_names=['event_id', 'event_key', 'source', 'type', 'seat_id', 'tier_id', 'section_id', 'amount', 'first_in_stage', 'occurred_at', 'kafka_partition', 'kafka_offset'],
+        )
+
+    @classmethod
     def sale(cls, e: str, at: datetime, order: str, seat: str, pg: str):
         item = {'seatId': seat, 'tierId': 'S', 'sectionId': 'S', 'price': 100_000}
         cls.rows('brz_order_event', 'OrderEvent', [(e, at, {'orderId': order, 'type': 'CONFIRMED', 'amount': 100_000, 'items': [item], 'firstInStage': True})])
         cls.rows('brz_payment_event', 'PaymentEvent', [(e, at, {'orderId': order, 'pg': pg, 'type': 'APPROVED', 'amount': 100_000, 'payMethodCategory': 'CARD', 'latencyMs': 300})])
         cls.rows('brz_seat_event', 'SeatEvent', [(e, at, {'seatId': seat, 'tierId': 'S', 'sectionId': 'S', 'type': 'SOLD'})])
+        cls.rt_sale(e, at, 'SEAT', 'SOLD', seat=seat)
+        cls.rt_sale(e, at, 'PAYMENT', 'APPROVED', amount=100_000)
 
     @classmethod
     def statement(cls, e: str, pg: str, sales: int, refund: int, revision: int = 1):
@@ -188,6 +203,7 @@ class CloseRunner(unittest.TestCase):
         self.rows('brz_order_event', 'OrderEvent', [(L, d100 + timedelta(hours=1), {'orderId': 'l3', 'type': 'REFUNDED', 'amount': 100_000, 'refundAmount': 100_000,
                                                                                     'items': [{'seatId': 'S-3', 'tierId': 'S', 'sectionId': 'S', 'price': 100_000}], 'firstInStage': False})])
         self.rows('brz_seat_event', 'SeatEvent', [(L, d100 + timedelta(hours=1), {'seatId': 'S-3', 'tierId': 'S', 'sectionId': 'S', 'type': 'RETURNED'})])
+        self.rt_sale(L, d100 + timedelta(hours=1), 'SEAT', 'RETURNED', seat='S-3')
         self.statement(L, 'TOSS', 300_000, 0)
         self.statement(L, 'PORTONE', 100_000, 100_000)
         # 6월 15일 매일 쌓기: 기준 자료가 브론즈에서 사라졌어도 골드 현재 판 차원으로 회차를 찾고, 80일 앞(3월 27일 전)의 날은 앞 판에서 잇는다
@@ -202,7 +218,7 @@ class CloseRunner(unittest.TestCase):
         code, lines = self.run_once(datetime(2026, 7, 6, 10, 5, tzinfo=KST))
         self.assertEqual((code, self.runs(lines)), (0, [(L, 'R3', 'STAGE', 'DONE')]))
         r3 = [l for l in lines if l.get('kind') == 'close-run'][0]
-        self.assertEqual((r3['qualityFailed'], r3['detail']), ([], '정산서와 0원 차이'))
+        self.assertEqual((r3['qualityFailed'], r3['detail']), ([], '정산서와 0원 차이; 실시간 표와 골드가 같다'))
         cur = self.current(L)
         self.assertEqual(self.q(f"SELECT sold_seats, sales_amount, close_stage FROM gold.fct_event_summary WHERE event_id = '{L}' AND run_id = '{cur}'"), [(3, 400_000, 'R3')])
         self.assertEqual(f2(cur), 2)

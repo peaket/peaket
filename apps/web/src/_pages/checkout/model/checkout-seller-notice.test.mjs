@@ -12,6 +12,14 @@ const kit = readFileSync(new URL('../../../../../../packages/ds/src/styles/kit.c
 
 const PERFORMANCE = 'PEAKET은 통신판매중개자로서 이 공연의 당사자가 아닙니다. 공연의 개최·변경·취소에 따른 책임은 판매자에게 있고, 예매 취소와 환불은 PEAKET이 처리합니다';
 
+test('R-T15 미리보기: CheckoutForm은 클라이언트 컴포넌트라 서버 미리보기에서도 판매자 고지 함수를 부른다', () => {
+  assert.match(
+    source,
+    /^\s*'use client';/,
+    'CheckoutForm은 browser.ts의 판매자 고지 함수를 부르므로 use client가 있어야 CheckoutPreview가 500 없이 그린다',
+  );
+});
+
 test('R-T15 결제 직전 고지는 판매자 이름과 POL-037 문장을 함께 보인다 [ASVS v5.0.0-1.2.1]', () => {
   assert.equal(brokerNotice('(주)피켓공연'), `판매자: (주)피켓공연. ${PERFORMANCE}`);
   assert.match(source, /\{brokerNotice\(sellerName\)\}/);
