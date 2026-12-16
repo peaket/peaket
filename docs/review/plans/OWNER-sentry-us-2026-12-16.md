@@ -92,7 +92,13 @@
 
 ## 시험 결과
 
-(구현 담당이 적는다)
+- **명령**: `cd apps/web` 뒤 `node --test src/entities/policy-doc/model.test.mjs`(2026-12-16, 구현 뒤 트리).
+- **결과**: 시험 10개 가운데 통과 10, 실패 0, 건너뜀 0(끝 코드 0). 구현 전에 실패하던 국-07 시험 ①~④가 모두 통과했다.
+- **같은 글을 쓰는 다른 자리**: `git grep`으로 `apps/`·`packages/`·`services/`·`tools/`·`deploy/`·`loadtest/`를 보았다. 고친 글을 열쇠나 기대값으로 쓰는 자리는 `model.test.mjs`뿐이다. `model.ts`를 읽는 시험은 셋 더 있다.
+  - `src/_app/routing/route-normalize.test.mjs`(문서 이름 목록): 4개 모두 통과했다.
+  - `scripts/l10n-phrases.test.mjs`(문서 제목만 읽음): 못 돌렸다. `typescript` 패키지가 이 작업 폴더에 없다. 제목은 바꾸지 않았다.
+  - `services/identity-svc/test/fan-account.test.ts`의 `I-T79_⑧`(시행일만 읽음): 못 돌렸다. Vitest가 이 작업 폴더에 없다. 시행일은 바꾸지 않았다.
+- **못 돌린 검사**: 타입 검사(`pnpm typecheck`)와 lint(`pnpm lint`). 이 작업 폴더에 `node_modules`가 없고, 이 묶음에서는 설치하지 않는다. CI에서 확인해야 한다.
 
 ## 담당 표
 
@@ -101,3 +107,4 @@
 | plan | owner-sentry-us-plan | claude-opus-5-5 | 2026-12-16T18:43+09:00 | 2026-12-16T19:01+09:00 |
 | test | owner-sentry-us-test | claude-opus-5-5 | 2026-12-16T18:46+09:00 | 2026-12-16T18:58+09:00 |
 | review | owner-sentry-us-review | claude-opus-5-5 | 2026-12-16T18:48+09:00 | 2026-12-16T19:00+09:00 |
+| impl | owner-sentry-us-impl | claude-opus-5-5 | 2026-12-16T19:01+09:00 | 2026-12-16T19:02+09:00 |
