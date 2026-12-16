@@ -5,8 +5,9 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CANCEL_FEE_ROWS, thirdPartyRows } from '@/entities/payment/browser';
 import { formatWon, type SortMode } from '@/entities/production';
+import { SORT_NOTICE } from '@/shared/config/sort-notice';
 import type { GradeLine } from '../model/order';
-import { brokerNotice, MINOR_NOTICE, SORT_NOTICE } from '../model/view';
+import { brokerNotice, MINOR_NOTICE } from '../model/view';
 import { ConsentCheck } from './CheckoutClient';
 
 export interface SellerView {
@@ -122,7 +123,17 @@ export function CheckoutForm({ data, payPanel, top, buyer, lockNote, payment }: 
               <i className="ic ic-info" aria-hidden="true" />
               <div className="banner-body">
                 <span className="banner-title">{sort.title}</span>
-                {sort.body}
+                <p>{sort.body}</p>
+                {sort.steps ? (
+                  <dl className="mt-2 grid grid-cols-[minmax(64px,max-content)_minmax(0,1fr)] gap-x-2 gap-y-2">
+                    {sort.steps.map((x) => (
+                      <div key={x.when} className="contents">
+                        <dt className="fw-b">{x.when}</dt>
+                        <dd>{x.text}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : null}
               </div>
             </div>
             <div className="banner banner-info">

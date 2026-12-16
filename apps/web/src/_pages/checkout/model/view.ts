@@ -1,6 +1,5 @@
 // SCR-011 주문·결제 보드(SCR-011-m·t·d)의 renderVals()를 옮긴 상태 → 화면 조각 표.
 import type { PaymentReturnKind } from '@/entities/payment';
-import type { SortMode } from '@/entities/production';
 import type { Scr011State } from '@/shared/config/screens.booking';
 
 /** 결제 버튼 자리: consent(필수 동의 둘이 다 체크돼야 켜짐) · 그 밖은 이유 있는 비활성이거나 본인확인 버튼 */
@@ -68,22 +67,6 @@ export function checkoutView(state: Scr011State): CheckoutView {
     fraudLock: state === '부정 예매 조사로 양도가 잠기는 회차',
   };
 }
-
-/** 정렬 방식 고지(POL-004, 세 번째 고지 자리). 공연 상세(SCR-002)와 같은 문구 */
-export const SORT_NOTICE: Record<SortMode, { title: string; body: string }> = {
-  HYBRID: {
-    title: '정렬 방식 · 하이브리드',
-    body: '오픈 전에 들어온 분은 오픈 시각에 무작위로 순번을 받습니다. 일찍 들어와도 유리하지 않습니다. 오픈 후에 오신 분은 그 뒤에 도착 순으로 섭니다.',
-  },
-  PREQUEUE_SHUFFLE: {
-    title: '정렬 방식 · 사전 셔플',
-    body: '오픈 전에 들어온 분은 오픈 시각에 무작위로 순번을 받습니다. 일찍 들어와도 유리하지 않습니다. 오픈 후에 오신 분은 대기실 참가자 모두의 뒤에 도착 순으로 섭니다.',
-  },
-  FIFO: {
-    title: '정렬 방식 · 선착순',
-    body: '오픈 직후 2초 안에 도착한 분들은 같은 시각에 온 것으로 보고 무작위로 순서를 정합니다. 그 뒤에 오신 분은 도착 순으로 섭니다. 순서를 정하는 동안에는 순번이 보이지 않습니다. 오픈 직후 약 20초 안에 순번이 정해지고, 그 뒤 차례대로 입장합니다.',
-  },
-};
 
 /** 판매자·중개자 법정 고지(POL-037, 공연 상세·결제 결과와 같은 문구). 상호가 비면 접두사를 빼 `판매자: .`를 만들지 않는다. */
 export function brokerNotice(sellerName: string): string {
