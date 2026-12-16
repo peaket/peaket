@@ -51,8 +51,11 @@ const teamsOf = (files, rules) => {
 
 const counted = (pr) => WORK_HEAD.test(pr.head) && !pr.fork;
 
+// GitHub REST 목록은 한 쪽에 100개까지 준다. 30쪽이면 3000개가 상한이다(GitHub도 PR이 바꾼 파일을
+// 3000개까지만 준다). 끝없이 부르지 않도록 쪽 수를 끊어 두고, 30쪽에 닿아도 경고하지 않는다.
 const PAGE = 100;
 const MAX_PAGES = 30;
+/** 목록 API를 page=1부터 읽어 한 쪽에 100개보다 적게 오면 멈춘다. 30쪽에 닿으면 거기서 끊는다 */
 async function pages(api, base) {
   const all = [];
   for (let page = 1; page <= MAX_PAGES; page++) {

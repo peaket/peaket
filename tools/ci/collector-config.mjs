@@ -166,6 +166,10 @@ const ottl = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 /** 수집기 설정은 ${…}를 환경 값으로 펼친다. 글자 $는 $$로 적는다 */
 const conf = (s) => s.replace(/\$/g, '$$$$');
 
+/**
+ * 꼬리 표본 처리기 설정. 정책 차례가 곧 판정 차례다: head → errors → slo-exceeded → 드문 경로 → normal-keep(§1).
+ * 드문 경로 정책은 openapi의 x-peaket-trace-rare 작업마다 and(경로 같음 + 메서드 같음 + 초당 한도)로 만든다.
+ */
 export function tailSamplingConfig(rare, sizing) {
   const attr = (name, key, values) => ({ name, type: 'string_attribute', string_attribute: { key, values } });
   const bool = (name, key) => ({ name, type: 'boolean_attribute', boolean_attribute: { key, value: true } });
@@ -199,6 +203,10 @@ export function tailSamplingConfig(rare, sizing) {
   };
 }
 
+/**
+ * 2차 마스킹 처리기 설정. 정규식마다 두 번 걸어 붙어 있는 값의 뒤쪽도 잡고(PII_TEXT_PASSES),
+ * IP는 앞부분(/24·/48)만 남기거나 가린다. 정규식 꼴의 원천은 packages/platform/src/pii-patterns.json이다.
+ */
 export function piiMaskingConfig(source) {
   const patterns = (target) =>
     source.patterns.flatMap((p) => Array.from({ length: PII_PASSES }, () => conf(`replace_all_patterns(${target}, "value", ${ottl(p.pattern)}, ${ottl(p.replacement)})`)));
@@ -226,6 +234,7 @@ export function piiMaskingConfig(source) {
 
 const digest = (body) => createHash('sha256').update(body).digest('hex');
 
+/** 생성 파일 글: 머리에 원천과 본문 해시를 적어 생성기 출력 그대로인지(pristine) 알아본다. */
 function render(sources, obj) {
   const body = stringify(obj, { lineWidth: 0 });
   return [

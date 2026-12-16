@@ -1,6 +1,7 @@
 // F-01-8 법정 접속기록 갈래·access_log 표·권한·하루 사본·조사 사본 정적 계약 시험.
 // 정본 값은 docs/observability.md §5·§7, docs/infra.md §6, docs/data.md §1, docs/api/asyncapi.yaml의
 // InvestigationRequest.routeKind에서 읽는다. 시험은 저장소 밖 임시 사본에서 한 곳씩 깬다.
+// 실행(저장소 뿌리): node --test tools/ci/access-log-config.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

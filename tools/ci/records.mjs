@@ -9,7 +9,7 @@
 //   --check  고칠 것이 있거나 기록 파일이 크기 상한을 넘으면 알리고 1로 끝난다(파일은 고치지 않는다)
 //   --next-r 다음 R 번호를 찍는다(정합 점검 표와 커밋 기록 가운데 큰 번호 + 1). 크기는 보지 않는다
 // 기록 크기 점검(ADR-0283 결정 1): docs/PROGRESS.md와 docs/lanes/lane1.md·lane2.md·lane3.md·lane4.md·lane5.md가 40,960바이트
-//   (줄 끝을 LF로 바꾼 UTF-8 바이트 수)를 넘으면 걸린다. --check는 걸린 파일마다 한 줄을 찍고 1, 맞추기(인자 없음)는 표준 오류에
+//   (40 KiB. 줄 끝을 LF로 바꾼 UTF-8 바이트 수)를 넘으면 걸린다. --check는 걸린 파일마다 한 줄을 찍고 1, 맞추기(인자 없음)는 표준 오류에
 //   경고만 찍고 끝 코드를 바꾸지 않는다. 정리 목록(docs/lanes/lane*-cleanup.md)·감독 기록(docs/lanes/coord.md)·
 //   docs/progress-archive.md는 보지 않고, 없는 파일은 경고하고 건너뛴다.
 //   크기는 --root 아래 작업 트리의 파일로 잰다(--rev와 상관없다). 지난 줄을 옮기는 일은 사람이 고르므로 이 스크립트가 하지 않는다
@@ -195,6 +195,7 @@ export function wbsCounts(buildOrderText) {
   return counts;
 }
 
+/** 단계 수로 정한 목표 상태. 모두 끝났으면 완료, 일부만 끝났으면 진행, 하나도 안 끝났으면 null(올릴 것이 없다) */
 function target(c) {
   if (!c) return null;
   if (c.done === c.total) return '완료';
@@ -202,6 +203,7 @@ function target(c) {
   return null;
 }
 
+/** WBS 상태를 예정→진행→완료로만 올린다(내리지 않는다). 올릴 필요가 없으면 null */
 function raise(id, current, counts) {
   const t = target(counts.get(id));
   if (!t || !(current in RANK) || RANK[t] <= RANK[current]) return null;
@@ -250,6 +252,7 @@ export function applyWbsCsv(text, counts) {
   return { text: lines.join('\n'), changed };
 }
 
+/** wbs.md 작업 표의 상태 칸(줄 끝에서 두 번째 `|` 사이)을 올린다. 표 머리가 TASK_TABLE_HEADER일 때만 본다 */
 export function applyWbsMd(text, counts) {
   const lines = text.split('\n');
   const changed = [];

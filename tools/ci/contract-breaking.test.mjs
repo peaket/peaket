@@ -1,4 +1,7 @@
-// 계약 깨짐 검사(docs/api/guidelines.md §1, docs/devops.md §3.1 contract-check, D-T48·D-T38, openspec 변경 add-contract-breaking-check)
+// 계약 깨짐 검사(contract-breaking.mjs) 시험. 실행: node --test "tools/ci/*.test.mjs"
+// 정본: docs/api/guidelines.md §1, docs/devops.md §3.1 contract-check, D-T48·D-T38(openspec 변경 add-contract-breaking-check).
+// 임시 git 저장소에서 대상 가지와 마지막 출시 태그를 견주고, oasdiff·AsyncAPI CLI는 fake로 바꿔 끼워 인자·끝 코드·닫힘 실패를 본다.
+// 수준 파일을 낮추거나 예외(ignore·overrides)를 늘리면 breaking-approved 라벨이 있어야 통과하는지도 본다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -36,6 +39,7 @@ function fake(results = {}) {
   return { run, convert, calls, converted };
 }
 
+// 검사기 한 번. 바깥 도구는 fake가 대신하고, 기본은 develop으로 가는 PR이다.
 const check = (cwd, f, extra = {}) => checkContracts({ cwd, target: 'develop', labels: [], pullRequest: true, run: f.run, convert: f.convert, ...extra });
 
 function project() {

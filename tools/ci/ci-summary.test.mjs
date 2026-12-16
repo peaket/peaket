@@ -1,4 +1,6 @@
 // ci-summary.mjs 시험(D-T47 ①). 실행: node --test "tools/ci/*.test.mjs"
+// CI의 요약 잡이 needs에 적힌 잡 결과를 모아, 하나라도 성공이 아니면 함께 실패하게 하는지 본다.
+// 그래야 중간 잡이 실패했는데 요약만 초록이라 병합되는 일이 없다(D-T47 ①).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -13,6 +15,7 @@ const run = (needs) => {
   const r = spawnSync(process.execPath, [script], { encoding: 'utf8', env });
   return { code: r.status, out: r.stdout + r.stderr };
 };
+/** GitHub의 needs 항목 하나를 흉내 낸다. outputs는 이 스크립트가 읽지 않지만 실제 모양을 따른다 */
 const job = (result) => ({ result, outputs: {} });
 
 test('D-T47 ① 성공과 건너뜀만 있으면 통과한다', () => {

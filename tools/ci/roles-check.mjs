@@ -512,6 +512,11 @@ const codeFixes = (list) => list.filter((c) => c.acting === 'impl' && !c.files.e
 
 // ---- 본체 ----
 
+/**
+ * 범위(base..head)의 커밋을 읽어 묶음마다 꼬리말·차례·구성·계획 파일·담당 표를 본다.
+ * 검사 하나가 실패해도 멈추지 않고 실패를 모두 모아 돌려준다(한 번에 고칠 수 있게).
+ * @returns {{ fails: string[], summaries: string[], batches: number, commits: number }}
+ */
 function check(opt) {
   const run = gitIn(opt.root);
   const top = run(['rev-parse', '--git-dir']);

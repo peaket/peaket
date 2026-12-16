@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runIfMain } from './entry.mjs';
 
-/** 위험도(riskcode) → SARIF security-severity. 없는 등급은 0 */
+/** 위험도(riskcode) → SARIF security-severity. 표에 없는 등급은 여기 없고, toSarif가 9.0(High)으로 막는다 */
 export const SEVERITY_OF_RISK = Object.freeze({ 3: 8.0, 2: 5.0, 1: 3.0, 0: 0.0 });
 export const BLOCK_SEVERITY = 7.0;
 
@@ -92,6 +92,10 @@ export function toSarif(report) {
   };
 }
 
+/**
+ * ZAP JSON을 SARIF로 바꿔 `--out`에 쓴다. High가 있으면 SARIF를 남기고 1을 돌려준다
+ * (결과를 지우지 않아야 리뷰와 후속 조치가 가능하다). 파일·꼴이 틀리면 던지고, 부르는 쪽이 1로 바꾼다.
+ */
 export function main(argv = process.argv.slice(2)) {
   const { values } = parseArgs({ args: argv, strict: true, options: { report: { type: 'string' }, out: { type: 'string' }, event: { type: 'string' } } });
   if (!values.report || !values.out) throw new Error('--report와 --out이 필요하다');

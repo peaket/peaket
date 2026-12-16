@@ -4,6 +4,7 @@
 // - *.build.test.mjs: 운영 빌드만 쓴다(Docker를 부르지 않는다). ci-web budgets 잡이 운영 빌드 뒤 돈다
 //   (계획 §17 G-6). web / reflow 잡은 BAT-171에서 처음 켰고(소유자 결정 2026-11-16 (나)) test:build는 돌지 않는다(아래 HOT-381 시험)
 // - *.heavy.test.mjs: 둘 다 쓴다. 로컬 무거운 게이트에서만 돈다
+// 실행(저장소 뿌리): node --test tools/ci/web-test-split.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

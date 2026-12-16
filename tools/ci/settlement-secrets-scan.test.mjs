@@ -107,6 +107,7 @@ test('J-T14 정적 검사 6: 명령줄: 찾으면 끝 코드 1과 자리, 없으
   assert.equal(leaked.status, 1);
   assert.equal(String(leaked.stderr).includes('98765432101234'), false);
   assert.equal(String(leaked.stdout).includes('98765432101234'), false);
+  // 끝 4자리 이름(accountLast4)만 있으면 찾지 않으므로 0으로 끝난다
   writeFileSync(file, lines('export const a = 1;', 'logger.info({ accountLast4 });'));
   execFileSync(process.execPath, [TOOL, '--root', root], { stdio: 'pipe', encoding: 'utf8' });
   assert.throws(() => execFileSync(process.execPath, [TOOL, '--bogus'], { stdio: 'pipe' }), (e) => e.status === 2);

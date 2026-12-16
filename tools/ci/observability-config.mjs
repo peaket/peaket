@@ -92,7 +92,7 @@ export function retentionFromDoc(root) {
   return { raw: Number(raw), agg5m: Number(agg) * DAYS_PER_MONTH };
 }
 
-/** 저장소 deploy/local/dashboards/ 아래 폴더별 대시보드 파일 */
+/** 저장소 deploy/local/dashboards/ 아래 폴더별 대시보드 파일. 폴더 밖(맨 위) 파일은 '' 키로 모은다 */
 function dashboardDirs(root) {
   const dir = join(root, DASHBOARDS_DIR);
   const out = new Map();

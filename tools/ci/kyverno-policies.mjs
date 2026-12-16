@@ -206,7 +206,10 @@ function meta(name, env) {
   return { name, labels: { [GENERATED_BY_LABEL]: GENERATED_BY, 'peaket.io/environment': env } };
 }
 
-/** 파드에 거는 정책의 matchConstraints(서비스 네임스페이스 이름 목록으로 고정) */
+/**
+ * 파드에 거는 정책의 matchConstraints. 모든 파드를 대상으로 두고,
+ * 실제 네임스페이스 제한은 matchConditions(podMatchConditions)가 이름 목록으로 건다.
+ */
 function podMatch(namespaces) {
   return {
     resourceRules: [{ apiGroups: [''], apiVersions: ['v1'], operations: ['CREATE', 'UPDATE'], resources: ['pods'] }],
@@ -234,7 +237,7 @@ const celList = (list) => `[${list.map((x) => `'${x.replaceAll('\\', '\\\\').rep
 const celString = (value) => `'${String(value).replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
 
 /**
- * 환경 하나의 정책 넷
+ * 환경 하나의 정책 다섯(이미지·레지스트리·파드 기준선·배치·리더 표시)
  * @param {any} values checkValues가 돌려준 값
  * @param {'demo'|'staging'|'prod'} env
  */

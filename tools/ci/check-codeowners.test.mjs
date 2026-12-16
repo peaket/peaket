@@ -1,4 +1,9 @@
-// check-codeowners.mjs를 바깥에서 돌려 보는 시험. 실행: node --test "tools/ci/*.test.mjs"
+// CODEOWNERS 검사(tools/ci/check-codeowners.mjs)를 바깥에서 돌려 보는 시험.
+// 규칙 사례마다 임시 폴더에 CODEOWNERS와 팀 목록(teams.json)을 만들고, 검사 스크립트를 자식 프로세스로 띄워
+// 끝 코드와 표준 오류를 본다. 첫 시험만 실제 저장소의 CODEOWNERS를 돌린다.
+// 정본: docs/devops.md §2.3 '팀 목록은 한 곳에 둔다'(검사 규칙), ADR-0165·ADR-0167.
+// 규칙을 바꾸면 정본과 tools/ci/check-codeowners.mjs, 이 시험을 함께 고친다.
+// 실행(저장소 뿌리): node --test "tools/ci/*.test.mjs"  (이 파일만: node --test tools/ci/check-codeowners.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -13,6 +18,7 @@ const repoRoot = join(here, '..', '..');
 
 const teams = JSON.stringify({ teams: [{ slug: 'platform' }, { slug: 'architecture' }] });
 
+/** CODEOWNERS·팀 목록을 임시 폴더에 만들고 검사 스크립트를 --codeowners·--teams로 돌린다 */
 function run(codeowners) {
   const dir = tempDir('codeowners-');
   writeFileSync(join(dir, 'CODEOWNERS'), codeowners);

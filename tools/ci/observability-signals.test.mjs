@@ -4,6 +4,7 @@
 // - 게이트웨이 수집기는 Loki 라벨 넷(namespace·service·env·cluster)을 자원 속성에서 복사해야 한다(클러스터는 PEAKET_CLUSTER).
 // - Loki 데이터 소스의 traceId 파생 필드 → Tempo, Tempo의 tracesToLogsV2 → Loki 연결이 있어야 한다.
 // 끝 코드 0 통과, 1 위반('막음: <파일>: <까닭>'), 2 인자·읽기·YAML 오류.
+// 실행(저장소 뿌리): node --test tools/ci/observability-signals.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

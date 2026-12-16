@@ -6,6 +6,7 @@
 // 같은 저장소의 릴리스·핫픽스·역병합 PR은 이미 병합된 변경을 옮길 뿐이라, 보호 가지에 아직 없는 새 커밋이 바꾼 파일만
 // 섞임 검사를 한다. 포크 PR과 그 밖의 PR은 바뀐 파일 전부로 한다(add-release-workflows).
 // 경고만: 작업 가지가 3일을 넘김.
+// 끝 코드: 0 통과, 1 위반, 2 PR 사건 파일(GITHUB_EVENT_PATH의 pull_request)이 없음.
 // 쓰는 법: GITHUB_EVENT_PATH=<사건 파일> node tools/ci/branch-policy.mjs
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

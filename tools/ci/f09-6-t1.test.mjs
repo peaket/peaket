@@ -65,6 +65,7 @@ const exists = (abs) => existsSync(abs);
 
 // ---- HCL 조각 읽기(주석은 지우고, 문자열 안의 괄호는 세지 않는다) ----
 
+/** HCL 글에서 주석(#, //, 블록 주석)을 지운다. 문자열 안의 주석 글자는 그대로 둔다 */
 function stripComments(src) {
   let out = '';
   let i = 0;
@@ -89,6 +90,7 @@ function stripComments(src) {
   return out;
 }
 
+/** code[open]의 여는 괄호와 짝이 맞는 닫는 괄호까지 자른다. 문자열 안의 괄호는 세지 않는다 */
 function balancedFrom(code, open) {
   const close = { '{': '}', '[': ']' }[code[open]];
   if (!close) throw new Error(`여는 괄호가 아니다(위치 ${open})`);
@@ -110,6 +112,7 @@ function balancedFrom(code, open) {
   throw new Error(`괄호 짝이 맞지 않는다(위치 ${open})`);
 }
 
+/** HCL의 최상위 블록(resource·data·variable·output·module·provider·locals·terraform)을 종류·이름표·본문으로 나눈다 */
 function blocksOf(code) {
   const out = [];
   const re = /^(resource|data|variable|output|module|provider|locals|terraform)((?:\s+"[^"]*")*)\s*\{/gm;
@@ -122,6 +125,7 @@ function blocksOf(code) {
   return out;
 }
 
+/** 모듈 네 파일을 주석 없이 이어 붙여 블록으로 나눈다(블록이 파일을 넘어 서로를 가리키므로 한 번에 본다) */
 function loadModule() {
   for (const f of MODULE_FILES) assert.ok(exists(join(MODULE_DIR, f)), `모듈 파일이 없다: infra/modules/security-audit/${f}`);
   const code = MODULE_FILES.map((f) => stripComments(readFileSync(join(MODULE_DIR, f), 'utf8'))).join('\n');

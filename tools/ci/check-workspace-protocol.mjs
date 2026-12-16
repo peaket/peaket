@@ -20,6 +20,8 @@ const SKIP_DIRS = new Set(['node_modules', '.git']);
 const DEP_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 const SCOPE = '@peaket/';
 
+// git이 아는 파일만 본다. node_modules나 빌드 결과처럼 추적하지 않는 사본의 선언은 검사 대상이 아니고,
+// 저장소 밖에서 부르면(압축을 푼 사본 등) 아래 walkedFiles가 폴더를 훑는다.
 function trackedFiles(root) {
   try {
     const out = execFileSync('git', ['-C', root, 'ls-files', '-z', '--', ':(glob)**/package.json', ':(glob)**/pnpm-workspace.yaml'], {
@@ -32,6 +34,7 @@ function trackedFiles(root) {
   }
 }
 
+/** git 밖(압축을 푼 사본 등)에서 부를 때의 대체 경로. node_modules와 .git은 헛돌지 않게 건너뛴다 */
 function* walkedFiles(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {

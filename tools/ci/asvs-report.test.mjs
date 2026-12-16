@@ -1,5 +1,7 @@
 // asvs-report: ignore(이 파일의 태그는 시험 자료다)
+// 첫 줄의 `asvs-report: ignore`는 asvs-report.mjs가 읽는 표시다. 이 파일의 `[ASVS …]` 태그를 추적 대상에서 뺀다.
 // ASVS 추적 시험 태그 수집 리포트(tools/ci/asvs-report.mjs, docs/architecture.md §8.2 4번, BUILD_ORDER BOT-160) 시험.
+// 실행: node --test tools/ci/asvs-report.test.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -12,6 +14,7 @@ import { buildReport, readAsvsDocs, scanTaggedSources, summaryMarkdown } from '.
 const TOOL = fileURLToPath(new URL('./asvs-report.mjs', import.meta.url));
 const HEADER = '| ASVS ID | 레벨 | 요구사항 요약 | 적용 여부 | 구현 위치 | 테스트 결과 | 미적용 사유 |\n| --- | --- | --- | --- | --- | --- | --- |\n';
 
+/** 임시 폴더에 ASVS 문서 표·시험 원본·vitest JSON 보고서를 만들어 검사기 입력을 흉내 낸다 */
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'asvs-report-'));
   const docs = join(root, 'asvs');

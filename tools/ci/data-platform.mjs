@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // F-09-3(HOT-430) 데이터 계층 기준 검사기·생성기.
-// 원천 deploy/data/peaket-data.yaml을 읽어 정본 값과 견주고, 생성 파일 아홉을 다시 만든다.
+// 원천 deploy/data/peaket-data.yaml 하나에서 값과 규칙을 읽어 정본 값과 견주고, 생성 파일 아홉을 다시 만든다.
+//   check   생성 파일이 원천에서 만든 내용과 같은지 본다. 다르거나 없으면 '막음: …'을 찍고 1로 끝난다
+//   write   원천에서 생성 파일 아홉을 다시 쓴다
+//   render  생성 파일 내용을 표준 출력에 찍는다(파일을 쓰지 않는다)
+// 원천 검증(validateData)이 실패하면 어떤 명령이든 1로 끝나고 생성 파일을 쓰지 않는다.
 // 정본: docs/BUILD_ORDER.md:140·:575, docs/devops.md:689~693·:764·:769·:938·:941,
 // docs/architecture.md:833, docs/data.md:18~25·:3091~3108·:3163~3177,
 // docs/infra.md:13·:176·:325~327·:478~483·:550~551,
@@ -30,6 +34,7 @@ const GENERATED = [
   ['topics.yaml', 'renderTopics'],
   ['msk-iam.yaml', 'renderMskIam'],
 ];
+/** Redis ACL 사용자 셋: 화면 세션·자격 판정·관제 읽기. 이 목록 밖 사용자는 만들지 않는다 */
 const ACL_USERS = {
   web: { cluster: 'session-cache', keys: ['~web:*'], commands: ['+get', '+set', '+mget'] },
   'core-eligibility': {
@@ -41,6 +46,7 @@ const ACL_USERS = {
   // 진단 증거 수집기(INF-020 ⑪, F-01-1): 세 명령(INFO·SLOWLOG GET·CLIENT LIST)만, 키 패턴 없음, 세 클러스터 모두
   evidence: { cluster: 'all', keys: [], commands: ['-@all', '+info', '+slowlog|get', '+client|list'] },
 };
+/** MSK IAM 권한으로 허용하는 동작. 와일드카드(*)는 어떤 워크로드에도 허용하지 않는다 */
 const ALLOWED_ACTIONS = new Set([
   'kafka-cluster:Connect',
   'kafka-cluster:DescribeTopic',
@@ -51,6 +57,7 @@ const ALLOWED_ACTIONS = new Set([
   'kafka-cluster:AlterGroup',
   'kafka-cluster:DescribeCluster',
 ]);
+/** MSK IAM 워크로드가 반드시 있어야 하는 이름(서비스별 아웃박스 릴레이와 스트림을 쓰는 워크로드) */
 const REQUIRED_WORKLOADS = [
   ...SERVICES.map((service) => `${service}-svc-outbox-relay`),
   'purchase-svc',
@@ -87,6 +94,7 @@ function header(prefix) {
   return `${prefix} ${HEADER}\n`;
 }
 
+/** 시간(밀리초)을 PostgreSQL 설정에 쓰는 초 글자로. 초로 나누어떨어지지 않으면 그대로 쓸 수 없어 던진다 */
 function seconds(ms) {
   if (!Number.isFinite(ms) || ms < 1000 || ms % 1000 !== 0) throw new Error(`시간이 초 단위가 아니다: ${ms}`);
   return `${ms / 1000}s`;
@@ -164,10 +172,12 @@ function validateAurora(spec, errors) {
   add(errors, JSON.stringify(aurora?.clusters?.find((c) => c.name === 'shared')?.databases) === JSON.stringify(['identity', 'core']), 'aurora shared 클러스터의 DB는 identity·core여야 한다');
   add(errors, aurora?.pgbouncerReplicas === 3, 'aurora.pgbouncerReplicas는 3이어야 한다');
   for (const [db, pool] of Object.entries(aurora?.pools ?? {})) {
+    // PgBouncer 복제마다 풀 크기만큼 서버 연결을 열고, 장애 대비 예비 연결을 더한 값이 DB 연결 예산이다
     const server = aurora.pgbouncerReplicas * pool.defaultPoolSize + pool.serverReserve;
     add(errors, server === pool.serverConnections, `aurora ${db} DB 연결 예산 식이 틀리다`);
     add(errors, pool.serverConnections <= pool.maxConnections80Percent, `aurora ${db} DB 연결 예산이 80% 상한을 넘는다`);
     add(errors, pool.clientBudget?.source === 'F-09-10', `aurora ${db} 앱 연결 예산의 입력 출처가 F-09-10이 아니다`);
+    // maxPods는 F-09-10(파드 수 산정)이 정한다. 여기서 값을 굳히면 두 문서가 갈라진다
     add(errors, pool.clientBudget?.maxPods === undefined, `aurora ${db}에 F-09-10 몫인 maxPods를 굳혔다`);
   }
 }
@@ -377,6 +387,7 @@ function validateMskIam(spec, errors) {
   add(errors, registry?.writeTopics?.includes('_schemas') === true, 'schema-registry가 _schemas에 쓰지 않는다');
 }
 
+/** 원천 전체를 검사해 막는 문제 목록을 돌려준다(빈 배열이면 통과). 문제가 하나라도 있으면 생성 파일을 쓰지 않는다. */
 export function validateData(spec) {
   const errors = [];
   if (!spec || typeof spec !== 'object') return ['데이터 계층 기준이 객체가 아니다'];
@@ -534,6 +545,7 @@ export function renderMskIam(spec) {
   return `${header('#')}${stringify({ workloads: spec.mskIam.workloads })}`;
 }
 
+/** GENERATED 표의 차례대로 생성 파일 이름 → 내용을 만든다. */
 export function renderAll(spec) {
   const out = {};
   for (const [name, renderer] of GENERATED) out[name] = render[renderer](spec);

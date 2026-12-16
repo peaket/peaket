@@ -108,6 +108,8 @@ function promtool(tool, work, args) {
       full = args;
     } else {
       name = `prom-rules-${process.pid}-${++runSeq}`;
+      // 네트워크는 주지 않는다(promtool은 마운트한 파일만 읽는다). --user는 결과 파일이 root 소유로 남지 않게 하려는 것이고,
+      // getuid가 없는 Windows에서는 넘기지 않는다.
       const user = typeof process.getuid === 'function' ? ['--user', `${process.getuid()}:${process.getgid()}`] : [];
       cmd = 'docker';
       full = ['run', '--rm', '--name', name, '--network', 'none', ...user, '--mount', `type=bind,source=${work},target=/work`, '-w', '/work', '--entrypoint', '/bin/promtool', tool.image, ...args];

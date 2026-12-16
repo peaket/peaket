@@ -1,5 +1,10 @@
 #!/usr/bin/env node
 // 릴리스 플래그 정의 검사(docs/devops.md §5.4, ADR-0386 결정 5, BAS-060, F-09-2 계획 §5).
+// deploy/envs/<환경>/flags/ 아래 JSON 정의와 ConfigMap 매니페스트를 읽어 다음을 본다:
+//   - metadata.owner·metadata.expiresAt(YYYY-MM-DD)이 있고, defaultVariant는 off, variants는 {on:true, off:false}인지
+//   - 같은 환경에서 플래그 이름이 겹치지 않는지
+//   - --local-only면 local 환경 밖에 플래그를 두지 않는지
+//   - ConfigMap data가 같은 폴더의 JSON 정의와 같은지(JSON만 고치면 파드가 옛 플래그를 읽는다)
 // 끝 코드: 0 통과, 1 스키마·중복·로컬 한정 위반, 2 파일을 읽지 못함·인자 오류. 만료는 경고만 한다.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -22,12 +27,14 @@ if (!values.check && !values['local-only']) {
 const ROOT = resolve(values.root);
 const now = values.now ?? new Date().toISOString().slice(0, 10);
 const envsDir = join(ROOT, 'deploy', 'envs');
+// 배포 환경 폴더가 없으면(배포 설정이 없는 저장소) 볼 것이 없으므로 통과한다
 if (!existsSync(envsDir)) process.exit(0);
 
 const errors = [];
 const warnings = [];
 let readFailure = false;
 
+/** 막는 문제를 모은다. 끝까지 모아 한 번에 보여 주려고 바로 끝내지 않는다 */
 function fail(path, message) {
   errors.push(`막음: ${path}: ${message}`);
 }
@@ -71,6 +78,7 @@ for (const env of readdirSync(envsDir).sort()) {
       } else if (!/^\d{4}-\d{2}-\d{2}$/.test(metadata.expiresAt)) {
         fail(relative(ROOT, path), `${name}의 metadata.expiresAt은 YYYY-MM-DD여야 한다`);
       } else if (metadata.expiresAt < now) {
+        // 만료는 이미 지난 플래그를 알리는 것뿐이다. 끄는 일은 사람이 하므로 막지 않는다
         warnings.push(`만료: ${name} (${metadata.expiresAt})`);
       }
       if (flag.defaultVariant !== 'off') fail(relative(ROOT, path), `${name}의 defaultVariant는 off여야 한다`);

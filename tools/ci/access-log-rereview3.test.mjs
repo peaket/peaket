@@ -1,5 +1,9 @@
-// F-01-8 다시 보기 3 재현 시험(2026-11-24). IR-13②·IR-17·IR-22가 다시 열리면 실패한다.
-// 설정 글·CLI 동작을 읽어, 시험이 값을 직접 넣는 것이 아니라 생산 경로의 식과 코드가 값을 만드는지 본다.
+// F-01-8 다시 보기 3 재현 시험(2026-11-24). IR-13②·IR-17·IR-22·IR-24가 다시 열리면 실패한다.
+// IR 번호는 계획 docs/review/plans/F-01-8.md의 리뷰 지적 번호다. 정본 값은 docs/observability.md §7(법정 접속기록)과
+// docs/api/asyncapi.yaml의 InvestigationRequest에서 읽는다.
+// 설정 글·CLI 동작을 읽어, 시험이 값을 직접 넣는 것이 아니라 생산 경로(수집기 OTTL 식·게이트웨이 로그 형식·보내는 코드)의
+// 식과 코드가 값을 만드는지 본다.
+// 실행(저장소 뿌리): node --test tools/ci/access-log-rereview3.test.mjs
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';

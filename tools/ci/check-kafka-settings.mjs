@@ -49,6 +49,7 @@ const SOURCE = /\.[cm]?[jt]sx?$/;
 const USES_PLATFORM_KAFKA = /@peaket\/platform\/stream-worker|\bkafka(Producer|Consumer)Config\b|\bcreateKafka(Producer|Consumer|Admin)?\b/;
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// 객체 키 두 꼴(따옴표 키 'acks': 와 맨 키 acks:)을 함께 본다. 키 뒤의 ':'까지 봐서 값 속 이름은 거른다
 const keyPattern = new RegExp(`(?:^|[{,\\s])(?:(['"\`])(${LOCKED.map(esc).join('|')})\\1|(${LOCKED.filter((n) => !n.includes('.')).map(esc).join('|')}))\\s*:`, 'g');
 const importPattern = new RegExp(`(?:from\\s*|import\\s*\\(\\s*|require\\s*\\(\\s*|import\\s+)(['"\`])(${CLIENTS.map(esc).join('|')})(?:/[^'"\`]*)?\\1`, 'g');
 

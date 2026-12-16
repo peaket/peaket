@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 // CODEOWNERS 검사(ADR-0165, ADR-0167, openspec 변경 add-repo-skeleton).
+// 왜: CODEOWNERS가 어긋나면 GitHub이 PR의 리뷰어를 잘못 붙이거나 아예 붙이지 않는다. 합치기 전에 글자로 확인한다.
+// 정본: docs/devops.md §2.3 'GitHub 설정과 코드 주인'(teams.json이 팀의 유일한 목록)과 ADR-0165·ADR-0167.
+// 검사하는 것
 // - 규칙 줄마다 경로 하나와 주인 하나 이상이 있다
 // - 주인은 모두 같은 조직의 팀(@<조직>/<팀>)이고, 팀은 teams.json 목록에 있다
 // - 첫 규칙 줄은 기본값 `*`이다(GitHub는 맞는 줄 가운데 마지막 줄을 쓰므로 넓은 줄이 앞에 와야 한다)
 // - 같은 경로가 두 번 나오지 않는다
+// 입력: --codeowners(기본 .github/CODEOWNERS), --teams(기본 infra/stacks/global/github/teams.json)
+// 출력: 문제가 있으면 `파일:줄: 까닭`을 찍고 끝 코드 1. 통과하면 규칙·팀·조직 수를 찍고 끝 코드 0.
 // 쓰는 법: node tools/ci/check-codeowners.mjs [--codeowners .github/CODEOWNERS] [--teams infra/stacks/global/github/teams.json]
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -46,6 +51,7 @@ lines.forEach((raw, i) => {
 });
 
 if (rules === 0) errors.push(`${values.codeowners}: 규칙 줄이 없다`);
+// 팀 slug는 조직 안에서만 유일하다. 조직이 섞이면 위의 '팀이 목록에 있나' 검사가 다른 조직의 팀을 잘못 통과시킬 수 있다
 if (orgs.size > 1) errors.push(`${values.codeowners}: 조직 이름이 여럿이다(${[...orgs].join(', ')})`);
 
 if (errors.length > 0) {

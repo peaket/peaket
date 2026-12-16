@@ -6,6 +6,7 @@
 //    이름만, 범위(^·~·x·||), 꼬리표(latest), 와일드카드(*)는 그 패키지의 여러 판을 풀어 버리므로 막는다
 //  - 항목마다 docs/devops.md §4.4 안의 예외 표 줄(| 로 시작하는 줄)에 `이름@판`이 적혀 있어야 한다(까닭·지울 조건을 그 표에 둔다)
 // 쓰는 법: node tools/ci/check-trust-exceptions.mjs [--root .]
+// 끝 코드: 0 통과, 1 위반. 위반은 표준 오류에 한 줄씩 찍는다.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -17,6 +18,10 @@ const root = values.root;
 
 const EXACT = /^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
+/**
+ * git이 추적하는 pnpm-workspace.yaml 목록. 설치된 사본(node_modules)과 추적되지 않은 파일은 보지 않는다.
+ * -z는 경로에 공백이나 한글이 있어도 안전하게 나누려는 것이다.
+ */
 function workspaceFiles() {
   const out = execFileSync('git', ['-C', root, 'ls-files', '-z', '--', ':(glob)**/pnpm-workspace.yaml', 'pnpm-workspace.yaml'], {
     encoding: 'utf8',

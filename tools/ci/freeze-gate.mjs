@@ -6,6 +6,7 @@
 // 쓰는 법: node tools/ci/freeze-gate.mjs --check [--root <폴더>] [--env prod] [--now <ISO>] [--changed <파일,…>]
 //          [--labels <라벨,…>] [--body <본문 파일>] [--body-text <본문>] [--base <git 기준>]
 // 환경 변수: PEAKET_CHANGED_FILES(줄·쉼표), PEAKET_PR_LABELS(쉼표), PEAKET_PR_BODY, PEAKET_PR_BASE
+// 끝 코드: 0 통과(또는 게이트 대상 아님), 1 막음, 2 인자 오류.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -14,7 +15,9 @@ import { parse as parseYaml } from 'yaml';
 import { runIfMain } from './entry.mjs';
 
 export const FREEZE_CALENDAR_FILE = 'deploy/calendar/freeze.json';
+/** 달력이 이만큼 낡으면 통과시키되 경고를 남긴다(30분). */
 export const STALE_WARN_MS = 30 * 60_000;
+/** 이보다 낡은 달력은 믿지 않고 막는다(2시간). 낡은 달력을 그대로 믿으면 지난 동결 기간을 놓친다. */
 export const STALE_BLOCK_MS = 2 * 60 * 60_000;
 export const EMERGENCY_LABEL = 'emergency-change';
 /** 긴급 변경 통과를 세는 지표 이름(docs/devops.md §8.2 '지표', ASVS 16.3.3) */
@@ -252,6 +255,7 @@ function emergencyOf(root, relevant, labels, body, baseRef) {
 
 /**
  * 승격 게이트 판정. `decision: skip`은 게이트 대상 아님, `allow`는 통과, `block`은 거부.
+ * 달력을 읽지 못하거나 2시간 넘게 낡았으면 통과시키지 않는다(닫힘 실패).
  * @param {{
  *   root?: string, nowMs?: number, env?: string, changedFiles?: string[], labels?: string[],
  *   body?: string, baseRef?: string

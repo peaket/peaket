@@ -1,4 +1,6 @@
 // 번역 키 검사기 시험(docs/frontend.md §5.12, NFR-024).
+// 네 로케일(ko·en·ja·zh)의 키 목록이 같아야 하고, 사람이 검토하지 않은 기계 번역은 review 표시로 구분한다.
+// 카탈로그를 고치는 시험은 실제 파일을 건드리지 않도록 임시 폴더에 복사한 뒤 한 곳씩 망가뜨린다.
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,6 +22,7 @@ test('LCH-190 네 로케일 키가 같고 문구마다 review 표시가 있다',
 test('LCH-190 키가 빠지거나 review가 틀리면 검사기가 실패한다', () => {
   const dir = mkdtempSync(join(tmpdir(), 'peaket-i18n-'));
   try {
+    // 실제 카탈로그는 그대로 두고, 같은 내용을 임시 폴더에 복사해 고친다
     for (const locale of LOCALES) cpSync(new URL(`${locale}.json`, DIR), join(dir, `${locale}.json`));
     const en = JSON.parse(readFileSync(join(dir, 'en.json'), 'utf8'));
     en['identity.domesticPhoneRequired'].review = 'unknown';

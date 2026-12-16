@@ -27,6 +27,7 @@ function weekRange(week) {
   if (calendar.getUTCFullYear() !== y || calendar.getUTCMonth() !== m - 1 || calendar.getUTCDate() !== d) throw new DoraInputError(`없는 날짜다: ${week}`);
   // 달력 날짜의 요일은 시간대와 관계없다(주 시작은 그 날 00:00 KST)
   if (calendar.getUTCDay() !== 1) throw new DoraInputError(`주 시작은 월요일이어야 한다: ${week}`);
+  // calendar는 그 날짜의 UTC 자정이다. 월요일 00:00 KST는 9시간 이르므로 KST_OFFSET_MS를 뺀다.
   const start = calendar.getTime() - KST_OFFSET_MS;
   return { start, end: start + WEEK_MS };
 }
@@ -42,6 +43,7 @@ function firstTerminal(d) {
   const terminal = (d.statuses ?? [])
     .filter((s) => s.state === 'success' || s.state === 'failure')
     .map((s) => ({ state: s.state, at: timeOf(s.createdAt, `${d.environment} ${d.tag} 상태`) }))
+    // 같은 시각이면 실패를 앞에 둔다. 성공으로 넘겨 실패를 감추지 않는다.
     .sort((a, b) => a.at - b.at || (a.state === 'failure' ? -1 : 1));
   return terminal[0] ?? null;
 }
@@ -63,6 +65,7 @@ function median(values) {
 }
 
 function metricsOf(deployments, successes, failures, all) {
+  // 리드타임은 성공한 배포에 처음 든 코드 PR마다 잰다. 실패율·재작업률의 분모는 그 주에 끝난 배포(성공+실패)다.
   const leadTimes = successes.flatMap(({ d, at }) => (d.prs ?? []).map((p) => (at - timeOf(p.firstCommitAt, `${d.environment} ${d.tag} PR 첫 커밋`)) / 3_600_000));
   const total = successes.length + failures.length;
   const restores = [];
@@ -167,12 +170,14 @@ export async function fetchDoraRecords(o) {
   const get = async (path, query) => {
     const url = new URL(`${o.apiUrl.replace(/\/+$/, '')}${path}`);
     for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined) url.searchParams.append(k, String(v));
+    // 리다이렉트를 따라가면 토큰이 다른 호스트로 갈 수 있다. 직접 처리하고 3xx는 실패로 본다.
     const res = await doFetch(url, { method: 'GET', headers, redirect: 'manual' });
     if (!res.ok) throw new Error(`GitHub ${path} → ${res.status}`);
     return res.json();
   };
   const list = async (path) => {
     const out = [];
+    // GitHub는 한 번에 100개까지만 준다. 100개 미만이면 마지막 쪽이다.
     for (let page = 1; ; page++) {
       const body = await get(path, { per_page: 100, page });
       if (!Array.isArray(body)) throw new Error(`GitHub ${path} 응답이 배열이 아니다`);
@@ -205,6 +210,7 @@ export async function fetchDoraRecords(o) {
 
   const records = [];
   for (const { d, tag, prevTag } of meta) {
+    // 422는 그 커밋에 연결된 PR을 찾지 못했다는 뜻으로 보고 빈 목록으로 둔다. 다른 오류는 숨기지 않고 던진다.
     const hotfixPulls = await get(`${repoBase}/commits/${encodeURIComponent(tag)}/pulls`).catch((e) => {
       if (String(e).includes('422')) return [];
       throw e;

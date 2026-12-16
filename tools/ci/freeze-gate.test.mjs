@@ -18,8 +18,8 @@ const E_SMALL = '0192f3a4-3333-7abc-8def-0123456789ab';
 const DIGEST_A = `sha256:${'a'.repeat(64)}`;
 const DIGEST_B = `sha256:${'b'.repeat(64)}`;
 const DIGEST_C = `sha256:${'c'.repeat(64)}`;
-const NOW = Date.parse('2026-11-24T10:00:00Z');
-const OPEN = '2026-11-24T11:00:00.000Z';
+const NOW = Date.parse('2026-11-24T10:00:00Z'); // 시험 기준 시각(한국 19:00)
+const OPEN = '2026-11-24T11:00:00.000Z'; // 회차 오픈(한국 20:00, D-T1)
 
 /** 대형(또는 소형) 창 하나를 담은 달력. D-T1의 20:00 KST 회차 */
 const windowOf = (scale, eventId = E_LARGE) => ({
@@ -45,7 +45,9 @@ function rootWithCalendar(windows, renderedAt = '2026-11-24T09:00:00.000Z') {
 const gate = (root, o = {}) =>
   gatePromotion({ root, nowMs: NOW, env: 'prod', changedFiles: [], labels: [], body: '', ...o });
 
+/** prod 승격 값 파일(이미지 저장소·다이제스트). extra로 다른 칸을 덧붙인다 */
 const valueFile = (digest, extra = '') => `image:\n  repository: ghcr.io/peaket/queue-svc\n  digest: ${digest}\n${extra}`;
+/** 게이트가 읽는 달력 JSON(창 목록과 7일 배포 가능 시간). renderedAt이 30분 넘게 낡으면 D-T4가 경고하고, 2시간 넘게 낡으면 막는다 */
 const calendarJson = (windows, renderedAt = '2026-11-24T09:00:00.000Z') =>
   JSON.stringify({ schemaVersion: 1, revision: 3, renderedAt, windows, deployableHoursNext7d: { all: 165.5, hotpath: 165.5 } });
 

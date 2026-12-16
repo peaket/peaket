@@ -1,5 +1,8 @@
 // asvs-report: ignore(이 파일의 시험 ID·단계 ID는 시험 자료다. ledger.mjs와 brief.mjs의 코드 자리도 이 표시를 보고 건너뛴다)
-// tools/ci/brief.mjs 시험(묶음 지시서, ADR-0256 결정 9). 실행: node --test tools/ci/brief.test.mjs
+// tools/ci/brief.mjs(묶음 지시서, ADR-0256 결정 9) 시험. 실행: node --test tools/ci/brief.test.mjs
+// 정본 조각(BUILD_ORDER 묶음 행·단계 줄, 기능 문서·계약·proto·ADR)을 담은 임시 git 저장소를 만들어,
+// 지시서가 1~8절을 채우고 판정 항목·정본 자리·코드 자리·CI 잡·자주 놓친 결함을 ledger.mjs와 같은 셈으로 고르는지 본다.
+// 크기 상한(MAX_CHARS)과 --out, 실제 워크플로의 잡 이름·통합 시험 목록도 대조한다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';

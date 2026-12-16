@@ -1,4 +1,6 @@
-// check-kafka-settings.mjs를 바깥에서 돌려 보는 시험(D-T45 ①~⑥, docs/devops.md, ADR-0142 결정 3). 실행: node --test "tools/ci/*.test.mjs"
+// check-kafka-settings.mjs를 바깥에서 돌려 보는 시험(D-T45 ①~⑥, docs/devops.md, ADR-0142 결정 3).
+// 시험은 임시 git 저장소에 소스 파일을 만들고 검사기를 --root로 돌려, 금지 설정을 덮어쓴 파일만 실패하는지 본다.
+// Docker·Kafka를 띄우지 않는다. 실행: node --test "tools/ci/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,6 +13,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'check-kafka-settings.mjs');
 const repoRoot = join(here, '..', '..');
 
+/**
+ * files(경로 → 글)를 담은 임시 저장소를 만들고 검사기를 --root로 돌린다.
+ * 검사기는 git이 추적하는 파일만 읽으므로(git ls-files) git init과 add까지 해 둔다.
+ */
 function run(files) {
   const root = tempDir('kafka-settings-');
   for (const [path, text] of Object.entries(files)) {
@@ -23,6 +29,7 @@ function run(files) {
   return spawnSync(process.execPath, [script, '--root', root], { encoding: 'utf8' });
 }
 
+/** 공용 모듈의 createKafkaProducer에 extra 설정을 넘기는 소스 파일 하나를 만든다 */
 const use = (extra) => `import { createKafkaProducer } from '@peaket/platform/stream-worker';\nexport const p = createKafkaProducer({ brokers: [], clientId: 'x', kind: 'default', extra: ${extra} });\n`;
 
 test('저장소는 통과한다', () => {
@@ -83,6 +90,7 @@ test('공용 모듈 폴더와 시험 파일은 보지 않는다', () => {
   assert.equal(r.status, 0, r.stderr);
 });
 
+// 검사기의 목록과 공용 설정의 잠금 목록이 어긋나면(한쪽만 늘리면) 검사가 새 설정을 놓친다
 test('검사 목록은 공용 설정 함수의 금지 목록과 같다(그룹 이름만 뺀다)', () => {
   const pick = (text, name) => [...new RegExp(`export const ${name} = \\[([^\\]]*)\\]`).exec(text)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
   const platform = readFileSync(join(repoRoot, 'packages/platform/src/kafka-config.ts'), 'utf8');

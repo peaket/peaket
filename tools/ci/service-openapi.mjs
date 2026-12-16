@@ -2,7 +2,8 @@
 // 서비스가 @nestjs/swagger로 뽑은 문서(@peaket/platform emitOpenApi)를 계약(docs/api/openapi.yaml)과 견준다.
 // 서비스는 package.json의 peaket.contractOperations에 맡는 계약 작업을 "<메서드> <경로>"로 적고,
 // 그 작업만 경로·메서드·매개변수·요청과 응답 본문의 모양으로 견준다. 설명·예시·형식·길이·범위는 보지 않는다.
-// contract-breaking.mjs services가 부른다.
+// 명령줄 도구가 아니라 tools/ci/contract-breaking.mjs services가 부르는 라이브러리다.
+// checkServices는 계약 파일을 고치지 않고, 어긋난 곳마다 '<서비스>: <까닭>' 한 줄을 failures에 모아 돌려준다.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -272,6 +273,8 @@ function paramsOf({ item, op }, resolve) {
   for (const raw of [...(item.parameters ?? []), ...(op.parameters ?? [])]) {
     const p = deref(raw, resolve);
     if (!p?.name || !p?.in) continue;
+    // HTTP 머리 이름은 대소문자를 구분하지 않는다. 계약과 서비스가 'X-Request-Id'·'x-request-id'로
+    // 달라도 같은 매개변수로 보도록 소문자로 맞춘다. 경로 매개변수는 OpenAPI 규칙상 언제나 필수다.
     const name = p.in === 'header' ? p.name.toLowerCase() : p.name;
     map.set(`${p.in} ${name}`, { required: p.in === 'path' ? true : p.required === true, schema: p.schema });
   }
@@ -365,6 +368,12 @@ export async function pnpmEmit(serviceDir, out) {
   if (r.status !== 0) throw new Error(`openapi:emit 종료 코드 ${r.status}: ${`${r.stdout}\n${r.stderr}`.trim().split('\n').slice(-10).join(' / ')}`);
 }
 
+/**
+ * 대상 서비스마다 문서를 뽑아 계약과 견주고 결과를 모은다.
+ * 한 서비스가 뽑기·읽기에 실패해도 던지지 않고 `failures`에 담아 나머지 서비스를 계속 본다
+ * (한 곳이 깨졌다고 전체 검사가 멈추면 나머지 위반을 한 번에 볼 수 없다).
+ * @returns {{ failures: string[], checked: string[], targets: string[] }} checked는 어긋남 없이 통과한 서비스
+ */
 export async function checkServices({ cwd, emit = pnpmEmit }) {
   const failures = [];
   const checked = [];

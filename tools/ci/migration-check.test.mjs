@@ -1,6 +1,8 @@
 // 마이그레이션 검사 도구 계약 시험(D-T8·D-T9·D-T44 ⑤, F-09-2 계획 §5·§6).
 // 실제 저장소 파일(차트·서비스 스크립트·워크플로·역할 SQL)을 보는 시험과, 임시 폴더의 마이그레이션 묶음으로
 // 검사기 규칙을 보는 시험을 나눈다. 검사기 자체가 없으면 뒤쪽은 실행되지 않고, 앞쪽은 실제 파일이 없어 실패한다.
+// Docker·실제 PostgreSQL은 쓰지 않는다. Squawk는 가짜 실행 파일로 바꿔 인자·출력 해석만 본다.
+// 실행(저장소 뿌리): node --test tools/ci/migration-check.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -25,6 +27,7 @@ function temp(files) {
   return root;
 }
 
+/** 마이그레이션 파일을 core-svc/migrations에 두고, drizzle 저널(meta/_journal.json)을 파일 이름 순서로 맞춰 둔다 */
 function migrationRoot(files) {
   const all = {};
   for (const [name, sql] of Object.entries(files)) all[`services/core-svc/migrations/${name}`] = sql;

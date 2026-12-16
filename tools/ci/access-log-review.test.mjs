@@ -2,6 +2,7 @@
 // 실제 저장소의 설정 글·게이트웨이 접근 로그 형식·표 DDL·경보 식·identity 호출부·CLI를 읽어
 // 리뷰가 지적한 결함이 다시 생기면 실패한다. 정본 값은 docs/observability.md §5·§7, docs/infra.md §4.1·§6,
 // docs/data.md §1, docs/api/openapi.yaml·asyncapi.yaml에서 읽는다.
+// 실행(저장소 뿌리): node --test tools/ci/access-log-review.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

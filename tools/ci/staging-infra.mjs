@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // 스테이징 Terraform 정적 검사기(F-09-1 계획 §5·§3.8). Terraform을 부르지 않고 HCL을 읽는다.
 // 검사 대상: `infra/stacks/staging/`(기본) 또는 `--root`가 가리키는 스택 폴더. `--root`가 저장소 뿌리면
-// 그 아래 `infra/stacks/staging`을 본다. 규칙 ID와 뜻은 계획 §5에 있다. 정본 값을 이 파일에 옮겨 적지 않고
-// 구조만 본다(예: `default_tags`에 태그 여섯이 있는지, MSK 설정에 값이 적혔는지).
+// 그 아래 `infra/stacks/staging`을 본다. 규칙 ID와 뜻은 계획 §5에 있다.
+// 판·제공자·태그·MSK·브로커 수·예산처럼 계획이 값을 정한 자리는 EXPECTED_POLICY 같은 기대값과 견주고,
+// 그 밖에는 블록·속성의 모양만 본다. 시험은 tools/ci/staging-infra.test.mjs에 있다.
 //
 // 쓰는 법: node tools/ci/staging-infra.mjs [--root <폴더>] [--json] [--check]
 // 끝 코드: 0 통과, 1 위반, 2 인자·읽기 오류.
@@ -28,6 +29,11 @@ const REQUIRED_FILES = [
   'scripts/teardown.mjs',
 ];
 
+/**
+ * 검사기가 기대하는 정책 값. lock-policy.json을 그대로 읽기만 하면 정책이 바뀌어도 통과하므로,
+ * 고정한 이 기대값과 함께 견준다(다르면 LOCK-POLICY·PROVIDER-VERSION 위반).
+ * 판을 올릴 때는 계획 §5와 정본 문서를 먼저 고치고 이 표를 따라 고친다.
+ */
 const EXPECTED_POLICY = {
   terraform: '1.16.2',
   hosts: ['registry.terraform.io'],
@@ -38,8 +44,10 @@ const EXPECTED_POLICY = {
   ],
 };
 
+// default_tags에 있어야 하는 태그 이름(계획 §5)
 const TAG_KEYS = ['Project', 'Environment', 'ManagedBy', 'Owner', 'peaket-portfolio', 'ttl'];
 
+// MSK 설정에 적혀야 하는 항목과 값(무손실·자동 토픽 생성 금지·복제 3·min.insync 2)
 const MSK_PROPERTIES = [
   'unclean.leader.election.enable',
   'auto.create.topics.enable',
@@ -182,6 +190,7 @@ function parseHeader(header) {
   };
 }
 
+/** HCL 전체 해석기가 아니다. 주석·문자열을 가린 사본으로 최상위 블록의 머리와 본문만 잘라 낸다. */
 function parseFile(text) {
   const masked = maskSource(text);
   return blocksIn(text, masked).map((block) => ({ ...block, ...parseHeader(block.header) }));
@@ -205,6 +214,7 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** 블록 본문에서 `이름 = 값` 한 줄을 읽는다. 여러 줄짜리 값은 첫 줄만 돌려주고, 없으면 null이다. */
 function attr(text, name) {
   const pattern = new RegExp(`(?:^|\\n)\\s*${escapeRegExp(name)}\\s*=\\s*([^\\n]*)`);
   const match = text.match(pattern);
@@ -212,6 +222,7 @@ function attr(text, name) {
   return match[1].trim().replace(/,$/, '');
 }
 
+/** `attr`의 값에서 따옴표를 벗긴다(따옴표가 없으면 쓴 그대로) */
 function attrString(text, name) {
   const value = attr(text, name);
   if (value === null) return null;
@@ -219,6 +230,7 @@ function attrString(text, name) {
   return quoted ? quoted[1] : value;
 }
 
+/** `attr`의 값을 수로 읽는다. 수가 아니면 null이다(문자열 `"6"`도 6으로 본다) */
 function attrNumber(text, name) {
   const value = attr(text, name);
   if (value === null) return null;
@@ -259,6 +271,7 @@ function deepEqual(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** 저장소 뿌리를 주면 그 아래 스테이징 스택을, 스택 폴더를 주면 그 폴더를 쓴다 */
 function resolveStackDir(root) {
   const nested = join(root, 'infra', 'stacks', 'staging');
   if (existsSync(nested) && statSync(nested).isDirectory()) return nested;
