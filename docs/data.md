@@ -1054,7 +1054,7 @@ erDiagram
         uuid event_cancellation_request_id "회차 취소 일괄 환불이면 그 요청, 아니면 NULL(ADR-0086)"
         uuid fraud_case_id "reason FRAUD일 때 그 부정 예매 사건(ops 논리 DB라 외래키 없음, 추천 적용 2026-10-31, ADR-0171)"
         text reason "USER|EVENT_CANCELLED|EVENT_POSTPONED|ACCOUNT_WITHDRAWAL|EXCEPTION|MINOR_CONTRACT_CANCEL(공제 없이 전액, POL-038 ⑧)|FRAUD(승인된 부정 예매 취소, 운영자 취소. 취소 수수료 공제는 법률 확인 33번이 정할 때까지 하지 않는다, POL-046 ⑤, 추천 적용 2026-10-31, ADR-0171)"
-        uuid approval_id "예외 환불 승인 업무(있을 때)"
+        uuid approval_id "이 행을 처음 만들거나 이어 받은 예외 환불 승인 업무(있을 때). 이상 표시된 행을 다른 승인이 이어 받아도 바꾸지 않는다(ADR-0473 결정 7)"
         int days_before "공연일까지 남은 날"
         bool within_24h "비영업일 제외"
         int deduction_bp "공제율 기준점(1% = 100, 10% = 1000). 소수 numeric을 쓰지 않는다(추천 적용 2026-10-28, 기술 검토 낮음-095)"
@@ -1088,7 +1088,7 @@ erDiagram
         bigint amount "승인된 환급액(원). 여러 티켓·주문 행의 합. 시스템 잘못·미성년자는 권면 전액, 재량 면제는 면제분"
         bigint refund_amount "실제로 환급한 금액(원). amount와 같고, 같은 승인의 행이 여럿이면 더한다"
         text status "REQUESTED|REFUND_PENDING|REFUNDED|VOIDED. 그 승인의 order_cancellation 행 전체를 보고 맞춘다(모두 끝났으면 VOIDED·REFUNDED, 하나라도 진행 중이면 그 상태)"
-        uuid cancellation_id "order_cancellation.id 또는 재량 면제의 payment 부분 취소 ID. 같은 승인 ID의 실행 멱등키"
+        uuid cancellation_id "그 승인의 첫 취소 행(order_cancellation.id). 다른 승인이 만든 이상 표시 행을 이어 받은 승인은 이 칸으로만 행을 찾는다. 그때는 두 승인이 같은 돈을 가리키므로 이 표의 금액을 더해 환급 합계로 쓰지 않는다(ADR-0473 결정 7)"
         timestamptz created_at "기록을 처음 만든 시각"
     }
     fraud_cancellation_request {
