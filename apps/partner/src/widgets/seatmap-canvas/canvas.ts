@@ -19,6 +19,7 @@ export const SCALE_MAX = 8;
 const SEAT_R = 20;
 const SEAT_MIN_PX = 1.5;
 
+/** 편집 단계(store.ts의 Step과 같다): 1 배치 그리기 · 2 좌석 채우기 · 3 좌석 다듬기 · 4 미리보기 */
 export type CanvasStep = 1 | 2 | 3 | 4;
 export type CanvasTool = 'select' | 'stage' | 'rect' | 'polygon' | 'sector' | 'arcband' | 'insertSeat';
 export type CanvasSel = { kind: 'section'; id: string } | { kind: 'stage'; index: number } | null;
@@ -150,6 +151,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
         const y0 = Math.max(0, -pos.y / s);
         const x1 = Math.min(width, (stage.width() - pos.x) / s);
         const y1 = Math.min(height, (stage.height() - pos.y) / s);
+        // 1m 격자가 화면에서 4px보다 촘촘하면 10m 격자만 그린다(선이 뭉개지지 않게)
         const step = host.geo.gridCm * (host.geo.gridCm * s < 4 ? 10 : 1);
         ctx.lineWidth = 1 / s;
         ctx.beginPath();
@@ -300,6 +302,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
   function drawSeats(ctx: CanvasRenderingContext2D, id: string) {
     const s = ownSection(id);
     if (!s) return;
+    // 화면에서 너무 작아지면 반지름을 최소 픽셀만큼 키우고, 3px보다 작으면 원 대신 사각형으로 그린다(작은 원은 뭉개진다)
     const r = Math.max(SEAT_R, SEAT_MIN_PX / scale);
     const small = r * scale < 3;
     const groups: Record<string, Pt[]> = { seat: [], wheel: [], off: [], mine: [] };
@@ -636,6 +639,7 @@ export function mountSeatmapCanvas(el: HTMLDivElement, host: CanvasHost): Canvas
       boxStart = null;
       boxRect.visible(false);
       uiLayer.batchDraw();
+      // 화면에서 3px 안쪽의 움직임은 끌기가 아니라 누르기로 본다(빈 곳을 누르면 선택을 푼다)
       if (Math.abs(w.x - x0) * scale < 3 && Math.abs(w.y - y0) * scale < 3) {
         if (!shift) host.actions.selectSeats([], false);
         return;

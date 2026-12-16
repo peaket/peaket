@@ -35,6 +35,7 @@ export function ListPanel({
   onCreate: () => void;
 }) {
   const readOnly = role === 'viewer' || role === 'cs_agent';
+  // 등록은 operator·commander가 데스크톱·태블릿에서만 한다. 막힌 단추는 까닭을 옆에 보인다(disabled-with-reason)
   const canCreate = !readOnly && layout !== 'phone' && (role === 'operator' || role === 'commander');
   return (
     <section className="widget" aria-labelledby="h-notification-templates">

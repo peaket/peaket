@@ -43,6 +43,7 @@ function bankNameOf(code: string | null, bankNames: Readonly<Record<string, stri
   return Object.prototype.hasOwnProperty.call(bankNames, code) ? (bankNames[code] ?? null) : `은행 코드 ${code}`;
 }
 
+/** 계약 응답 → 화면 값. 은행 코드나 끝 4자리가 없으면 빈 계좌로 본다(번호를 지어내지 않는다) */
 export function payoutAccountView(raw: PayoutAccountRaw, bankNames: Readonly<Record<string, string>>): PayoutAccountView {
   const last4 = typeof raw.payoutAccountLast4 === 'string' && /^[0-9]{4}$/.test(raw.payoutAccountLast4) ? raw.payoutAccountLast4 : null;
   const empty = raw.bankCode === null || last4 === null;

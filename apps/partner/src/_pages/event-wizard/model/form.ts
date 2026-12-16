@@ -44,6 +44,7 @@ export interface WizardDraft {
   perPersonLimit: number;
 }
 
+/** 입력 단계: 1 기본 정보 · 2 회차·가격·입장 정책 · 4 판매 정책(3단계 좌석맵은 이 폼에 입력이 없다) */
 export type InputStep = 1 | 2 | 4;
 
 export interface FieldError {
@@ -186,6 +187,10 @@ export function validateStep(d: WizardDraft, step: InputStep, now?: number): Fie
 
 /* ---------- 등록 본문 ---------- */
 
+/**
+ * 대기열 정렬 방식 → 회차에 저장하는 두 플래그(openapi events[]).
+ * HYBRID는 로비 셔플·오픈 배치를 모두 켜고, PREQUEUE_SHUFFLE은 셔플만, FIFO는 오픈 배치만 켠다.
+ */
 const QUEUE_FLAGS: Record<QueueOrder, { lobbyShuffle: boolean; openBatch: boolean }> = {
   HYBRID: { lobbyShuffle: true, openBatch: true },
   PREQUEUE_SHUFFLE: { lobbyShuffle: true, openBatch: false },

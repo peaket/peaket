@@ -13,6 +13,7 @@ const JS_LINK = /\n\/\/# sourceMappingURL=[^\n]*\s*$/;
 const CSS_LINK = /\n\/\*# sourceMappingURL=[^*]*\*\/\s*$/;
 const sri = (buf) => `sha256-${createHash('sha256').update(buf).digest('base64')}`;
 
+/** 폴더 아래 파일을 깊이 우선으로 돈다. 폴더가 없으면(빌드 산출물이 아직 없으면) 아무것도 내지 않는다 */
 function* walk(dir) {
   let names;
   try {

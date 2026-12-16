@@ -47,6 +47,7 @@ export function ConnectedPage() {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  // 세션에서 역할·계정을 읽는다. 읽지 못하면 가장 좁은 viewer로 두고, 실제 허용은 서버가 다시 본다
   useEffect(() => {
     if (!ensureConsoleApi()) {
       setLoad({ kind: 'config' });
@@ -128,6 +129,10 @@ export function ConnectedPage() {
     await Promise.all([loadList().catch(() => undefined), loadDetail().catch(() => undefined)]);
   }, [loadList, loadDetail]);
 
+  /**
+   * 동작 하나를 보내고 결과를 화면 자리에 나눠 담는다. 성공하면 알림을 띄우고 목록·상세를 다시 읽는다.
+   * 대화상자에서 연 동작(close)의 오류는 대화상자 안에, 그 밖의 오류는 화면 위에 둔다.
+   */
   const run = async (fn: () => Promise<ActionResult<OpsNotificationTemplate>>, done: string, close = true): Promise<OpsNotificationTemplate | undefined> => {
     setBusy(true);
     setProblem(null);

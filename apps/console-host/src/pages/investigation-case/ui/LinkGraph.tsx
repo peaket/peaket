@@ -16,6 +16,7 @@ const COLOR: Record<GraphNodeKind, string> = {
 };
 
 
+/** 점 하나의 모양. 종류마다 모양을 달리해 색을 구별하지 못해도 읽히게 한다(WCAG 1.4.1) */
 function Shape({ kind, x, y, selected, dashed }: { kind: GraphNodeKind; x: number; y: number; selected: boolean; dashed: boolean }) {
   const stroke = selected ? 'var(--text)' : 'var(--surface)';
   const sw = selected ? 3 : 1.5;
@@ -69,16 +70,21 @@ function layout(graph: CaseGraph, w: number, h: number) {
   const outside = graph.nodes.filter((n) => n.kind === 'ACCOUNT' && n.inCluster === false);
   const values = graph.nodes.filter((n) => n.kind !== 'ACCOUNT');
   const pos = new Map<string, { x: number; y: number }>();
+  // 바깥 원 반지름. 34는 이름 글자가 잘리지 않게 남기는 여백이다
   const ro = Math.min(w, h) / 2 - 34;
   accounts.forEach((n, i) => {
     const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(accounts.length, 1);
+    // 가로로 1.35배 늘려 타원으로 둔다(그림이 가로로 길어 이름표가 덜 겹친다)
     pos.set(n.nodeId, { x: cx + ro * 1.35 * Math.cos(a), y: cy + ro * Math.sin(a) });
   });
+  // 연결 값이 하나뿐이면 가운데에 둔다(빈 원 위에 세우지 않는다)
   const ri = values.length > 1 ? ro * 0.45 : 0;
   values.forEach((n, i) => {
+    // 첫 점을 반 칸 돌려 시작해 바깥 계정과 선이 한곳에 몰리지 않게 한다. 안쪽 원도 가로로 1.5배 늘린다
     const a = -Math.PI / 2 + Math.PI / values.length + (2 * Math.PI * i) / Math.max(values.length, 1);
     pos.set(n.nodeId, { x: cx + ri * 1.5 * Math.cos(a), y: cy + ri * Math.sin(a) });
   });
+  // 묶음 밖 계정은 오른쪽 위에 세로로 세운다(그림 안 계정과 섞이지 않게)
   outside.forEach((n, i) => pos.set(n.nodeId, { x: w - 30, y: 30 + i * 36 }));
   return pos;
 }
@@ -102,6 +108,8 @@ export function LinkGraph({ graph, selectedId, onSelect, height = 380 }: LinkGra
           const b = pos.get(e.to);
           if (!a || !b) return null;
           const on = selectedId === e.from || selectedId === e.to;
+          // 굵기는 이어진 횟수를 조금 반영하고 2.4에서 멈춘다(굵기만으로 많고 적음을 재지 않게).
+          // 같은 IP·ASN, 신원 충돌은 점선이다. 같은 사람이라는 단정이 아니라 확인이 필요한 연결이라는 뜻이다
           return (
             <line
               key={i}

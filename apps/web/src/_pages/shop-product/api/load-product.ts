@@ -17,6 +17,10 @@ export type LoadedShopProduct = { kind: 'found'; product: ShopProductDetailView 
 /** 공유하지 않을 결과의 태그. apps/web/server/cache-store.mjs의 TRANSIENT_TAG와 같은 값이다 */
 const TRANSIENT_TAG = 'web-transient';
 
+/**
+ * 굿즈 상품을 300초 ISR 캐시로 읽는다. 없거나 게시 전인 상품(404)은 '없음' 결과이고,
+ * 그 밖의 실패는 문의 번호를 실은 오류 결과다. 두 결과 모두 web-transient 태그로 공유 캐시에서 뺀다.
+ */
 export async function loadShopProduct(id: string): Promise<LoadedShopProduct> {
   'use cache';
   cacheLife({ revalidate: 300 });

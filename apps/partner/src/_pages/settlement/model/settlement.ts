@@ -41,6 +41,7 @@ export const statements: readonly Statement[] = [
   },
 ];
 
+/** 두 정산서의 합계(정산서 표의 합계 줄) [예시 숫자] */
 export const settleTotals = {
   sales: 312_884_000,
   refund: 2_684_000,

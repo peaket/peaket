@@ -216,6 +216,10 @@ function reject(code: RejectCode, message: string): Reject {
   return { ok: false, code, message };
 }
 
+/**
+ * 빈 열 묶음을 만든다. '없음'을 뜻하는 값은 0이 아니라 열마다 정해져 있다:
+ * 좌석은 NO_SEAT, 엔트로피는 NaN이다. 나머지 칸은 0이 곧 '없음'이다.
+ */
 export function makeColumns(rowCount: number): EventColumns {
   return {
     t_ms: new Int32Array(rowCount),
@@ -426,6 +430,7 @@ export function validateColumns(meta: ForensicMeta, columns: EventColumns): Vali
     }
   }
 
+  // 아래 바퀴는 순서가 틀린 HOLD_END·SALE을 파일 전체가 아니라 그 행만 버리는 규칙이다.
   // session은 uint32라 2^31 이상과 0xFFFFFFFF가 정상 값이다. 0을 '없음'으로 두고 session+1을 저장한다(Float64는 2^32까지 정확).
   const heldBySeat = new Float64Array(meta.seatCount);
   const paidBySeat = new Float64Array(meta.seatCount);
@@ -511,6 +516,7 @@ export function validateFile(input: FileInput): Validation {
   return validateColumns(input.meta, input.columns);
 }
 
+/** keep=1인 행만 골라 새 열 묶음으로 복사한다. 원본은 그대로 두어 화면의 재생용 열과 섞이지 않는다 */
 export function compactColumns(columns: EventColumns, keep: Uint8Array): EventColumns {
   let kept = 0;
   for (let i = 0; i < keep.length; i += 1) if (keep[i] === 1) kept += 1;

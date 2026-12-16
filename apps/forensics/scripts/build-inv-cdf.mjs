@@ -28,6 +28,7 @@ function invNormal(p) {
   return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
 
+/** 칸 가운데의 확률. 칸마다 1/TABLE_SIZE만큼 차지하므로 0.5칸을 더해 대표값으로 쓴다 */
 function quantile(index) {
   return (index + 0.5) / TABLE_SIZE;
 }
@@ -36,6 +37,10 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+/**
+ * 분포 하나를 역누적분포 표로 만든다. fn은 (확률 p, 표준정규분포의 z)를 받아 그 자리의 값을 낸다.
+ * 원래 값을 ±20억으로 자른 뒤 100만을 곱해 정수로 반올림한다.
+ */
 function makeTable(fn) {
   const values = new Array(TABLE_SIZE);
   for (let i = 0; i < TABLE_SIZE; i += 1) {
@@ -54,6 +59,7 @@ export function buildTables() {
   };
 }
 
+/** 표 하나를 소스 한 덩이로 만든다. 한 줄에 16개씩 두어 생성 파일의 줄이 지나치게 길어지지 않게 한다 */
 function block(name, values) {
   const lines = [];
   for (let i = 0; i < values.length; i += 16) lines.push(`  ${values.slice(i, i + 16).join(', ')},`);

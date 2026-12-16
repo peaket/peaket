@@ -40,6 +40,11 @@ const msOf = (v: unknown): number | null => {
   }
   return null;
 };
+/**
+ * 소명 사건 응답(openapi FraudAppealView) → 화면 값. 모르는 칸은 안전한 기본값으로 버린다.
+ * 받은 사람(HOLDER)에게는 결제자 전용 칸(사유 범주·잠금·이의·우선 구매)을 빈 값으로 가린다
+ * (authz-matrix §4.1, 팬 화면 사본의 칸만 보인다).
+ */
 export function mapFraudLive(raw: Record<string, unknown>, nowMs: number): FraudLiveView {
   const party: FraudParty = raw.party === 'HOLDER' ? 'HOLDER' : 'PAYER';
   const action = obj(raw.actionResult);
@@ -81,6 +86,10 @@ export function mapFraudLive(raw: Record<string, unknown>, nowMs: number): Fraud
   };
 }
 
+/**
+ * 지금 소명을 낼 수 있는지. 받은 사람은 아직 결정 전(OPEN·EXPIRED)이면 낼 수 있고,
+ * 결제자는 기한 안이거나 이의 기한 안일 때만 낼 수 있다. 이미 냈거나 결정 났거나 기한이 지나면 이유를 돌려준다.
+ */
 export function submissionOf(v: FraudLiveView, nowMs: number): { allowed: boolean; reason?: 'submitted' | 'decided' | 'expired' | 'not-open' } {
   if (v.party === 'HOLDER') {
     if (v.status === 'OPEN' || v.status === 'EXPIRED') return { allowed: true };
@@ -98,6 +107,7 @@ export function createFraudAppealBody(v: FraudLiveView, text: string): { kind: '
   return { kind: 'FRAUD_CASE', targetId: v.caseId, body: text.trim() };
 }
 
+/** 소명 요청 실패를 화면 갈래로 나눈다: 401 로그인 · 409 기한/상태 · 422 내용 · 503 일시 장애 · 그 밖 일반 오류 */
 export function fraudAppealProblem(e: unknown): { kind: 'auth' | 'deadline' | 'invalid' | 'config' | 'error'; message: string } {
   const o = obj(e) ?? {};
   const status = typeof o.status === 'number' ? o.status : 0;
@@ -111,6 +121,7 @@ export function fraudAppealProblem(e: unknown): { kind: 'auth' | 'deadline' | 'i
 const won = new Intl.NumberFormat('ko-KR');
 const when = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+/** 우선 구매 권리 가운데 지금 살 수 있는 것(OFFERED이고 기한 전)만 화면 줄로 만든다. 수수료 없음 문구는 d5 §5.24 */
 export function priorityPurchaseRows(v: FraudLiveView, nowMs: number): readonly { seatLabel: string; priceText: string; deadlineText: string; statusText: string }[] {
   return v.priorityPurchases
     .filter((p) => p.status === 'OFFERED' && p.expiresAtMs >= nowMs)

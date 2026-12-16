@@ -27,6 +27,8 @@ export function TransferOfferLive({ offerId }: { offerId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [accepted, setAccepted] = useState(false);
+  // 수락·거절의 멱등 키는 화면이 열릴 때 한 번만 만든다. 연결이 끊겨 다시 눌러도 같은 키를 써야
+  // 서버가 앞 요청과 같은 요청으로 보고 두 번 처리하지 않는다(frontend §4.1 '멱등키').
   const keyRef = useRef<string | null>(null);
   if (keyRef.current === null) keyRef.current = crypto.randomUUID();
   const rejectKeyRef = useRef<string | null>(null);

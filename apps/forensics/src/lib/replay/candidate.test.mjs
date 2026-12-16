@@ -1,5 +1,5 @@
 // F-04-18 후보 모델 시험. 정본: docs/features/forensic-replay.md §2.1·§4.1·§8 FX-T9, d5 §7.17.
-// 구현 전에는 candidate.ts가 없어 모든 시험이 단언으로 실패한다(architecture §8.6 4의 3·7).
+// candidate.ts를 읽지 못하면 파일 단위로 죽지 않고 모든 시험이 단언으로 실패한다(architecture §8.6 4의 3·7).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';

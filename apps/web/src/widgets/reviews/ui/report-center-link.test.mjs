@@ -1,7 +1,7 @@
 // 신고 누리집(온라인 암표신고센터) 바로가기와 양도 화면 법정 고지(F-07-11, LCH-160, POL-024 라목, d5 §5.14·§5.16).
 // 정본: POL-024 38행 라목, d5 1461행(양도 화면 부정구매·부정판매 형사처벌·과징금 고지), d5 1554~1555·1659~1660행(후기 목록·신고 확인 모달).
 // 주소는 고정 `https://www.culture.go.kr/singo/`이고 게시물 정보를 싣지 않는다. 새 창 + rel="noopener noreferrer".
-// 이 시험은 구현 전 트리에서 양도 화면에 링크가 없어 실패한다.
+// 구현 전 기준 트리에서는 양도 화면에 링크가 없어 실패했다. 지금은 링크가 있어 통과한다.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

@@ -10,6 +10,11 @@ const { createBooking, REHOLD_WAIT_MS } = await import('./booking-runtime.ts');
 const hold = (over = {}) => ({ holdId: 'h1', seatIds: ['A1'], expiresAt: '2026-11-09T12:07:00.000Z', extendable: true, ...over });
 
 const harnessRefresh = { value: 'ok' };
+/**
+ * 실행부(booking-runtime)를 가짜 API와 가짜 저장소로 돌린다.
+ * respond가 op·옵션을 받아 응답 본문을 정하고, 모은 log로 몇 번 어떤 순서로 불렀는지 본다.
+ * 응답 Date 머리는 실행부가 서버 시각을 읽는 자리라 고정값을 넣는다.
+ */
 function harness(respond) {
   const log = [];
   const saved = { id: 'h1', cleared: 0, mine: [], released: [], toggles: [] };

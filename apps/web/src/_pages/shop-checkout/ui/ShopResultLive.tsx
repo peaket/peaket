@@ -2,6 +2,7 @@
 // 굿즈 결제 결과·폴링(SCR-015 결과, openapi getShopOrderPaymentStatus·getShopOrder, docs/frontend.md §3.6).
 // 결제 접수 뒤 상태를 롱 폴링하고, 결과가 정해지면 주문 상세에서 주문 번호·상품·수령 안내·교환권을 그린다.
 // 실패·취소·시간 초과·결과 불명을 구분하고, 결과 불명은 10분까지 다시 묻는다.
+// 탭이 숨겨지면 묻기를 멈추고, 다시 보이면 예약된 타이머가 없을 때만 바로 한 번 묻는다(숨은 탭에 요청을 쌓지 않는다).
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { won } from '@/entities/product';
@@ -147,12 +148,18 @@ function Fulfillment({ view }: { view: ShopOrderView }) {
   );
 }
 
+/**
+ * 굿즈 주문의 결제 결과·폴링 화면. 접수 시각을 기준으로 경과 시간을 재서 화면 단계를 정하고,
+ * 결제가 끝나면 주문 상세를 읽어 주문 번호·상품·수령 안내·교환권까지 그린다.
+ * 결제가 확정된 주문의 장바구니 줄은 이 화면에서 한 번만 지운다.
+ */
 export function ShopResultLive({ orderId }: { orderId: string }) {
   const [phase, setPhase] = useState<ShopResultPhase>('checking');
   const [status, setStatus] = useState<ShopPaymentStatusLike | null>(null);
   const [view, setView] = useState<ShopOrderView | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // 결제 접수 시각. 접수 기록이 없으면(새로고침·저장소를 못 씀) 이 화면을 연 시각을 쓴다.
   const acceptedAt = useRef(Date.now());
 
   useEffect(() => {
@@ -163,6 +170,7 @@ export function ShopResultLive({ orderId }: { orderId: string }) {
     let inFlight = false;
     const ordersHref = `/my/orders/${encodeURIComponent(orderId)}`;
 
+    // 결제가 끝난 뒤에만 주문 상세를 읽는다(접수·확인 중에는 아직 주문 값이 확정되지 않았다).
     const loadDetail = async (api: typeof import('../api/orders')) => {
       if (!live) return;
       setLoadingDetail(true);
@@ -176,6 +184,7 @@ export function ShopResultLive({ orderId }: { orderId: string }) {
       }
     };
 
+    // 결제가 확정되면 이 주문으로 만든 장바구니 줄을 지운다(같은 상품을 또 담아 두지 않게). 기록이 없으면 아무것도 하지 않는다.
     const clearOrderLines = () => {
       const rec = readShopOrderRecord(sessionStorage, orderId);
       if (!rec) return;
@@ -183,12 +192,14 @@ export function ShopResultLive({ orderId }: { orderId: string }) {
       sessionStorage.removeItem(shopOrderStorageKey(orderId));
     };
 
+    // 다음 조회를 예약한다. 숨은 탭이거나 결과를 더 묻지 않는 단계(10분 경과 포함)면 nextShopPollMs가 null이라 타이머를 두지 않는다.
     const schedule = (p: ShopResultPhase, elapsed: number) => {
       if (timer !== undefined) clearTimeout(timer);
       const wait = nextShopPollMs(p, elapsed, document.visibilityState === 'visible');
       if (wait !== null) timer = setTimeout(() => void tick(), wait);
     };
 
+    // 결제 상태를 한 번 묻고 다음 단계를 정한다. inFlight는 늦게 끝난 응답이 다음 응답과 겹치지 않게 한다.
     const tick = async (): Promise<void> => {
       if (stopped || inFlight) return;
       inFlight = true;
@@ -222,6 +233,7 @@ export function ShopResultLive({ orderId }: { orderId: string }) {
           setPhase('expired');
           return;
         }
+        // 서버가 이르라고 한 때가 없거나 너무 짧으면 2초는 쉰다(같은 오류로 곧바로 몰리지 않게).
         const wait = Math.max(2_000, (out.retryAfterSeconds ?? 0) * 1000);
         if (timer !== undefined) clearTimeout(timer);
         timer = setTimeout(() => void tick(), wait);
@@ -230,6 +242,7 @@ export function ShopResultLive({ orderId }: { orderId: string }) {
       }
     };
 
+    // 다른 탭에 다녀온 뒤: 예약된 타이머가 없을 때만 바로 묻는다(이미 도는 요청과 겹치지 않게).
     const onVisible = () => {
       if (document.visibilityState === 'visible' && timer === undefined && !inFlight) void tick();
     };

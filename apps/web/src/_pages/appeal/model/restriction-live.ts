@@ -122,6 +122,11 @@ export type RestrictionScreen =
   | { mode: 'closed'; appeal: AppealLiveView; restriction: BookingRestrictionLive | null }
   | { mode: 'empty' };
 
+/**
+ * 제한 소명 화면의 모양을 정한다. 이미 낸 소명이 있으면 그 상태(접수됨·결과·무효)가 먼저이고,
+ * 없을 때만 제한이 살아 있는지와 기한을 보고 작성·기한 지남·빈 화면을 고른다.
+ * 제한이 끝났어도 지난 소명은 결과 화면으로 남는다.
+ */
 export function resolveRestrictionScreen(
   id: string,
   restriction: BookingRestrictionLive,

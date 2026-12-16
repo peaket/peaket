@@ -274,6 +274,10 @@ export function asBlob(data: Blob | string, headers: Headers): Blob {
   return new Blob([data], { type: headers.get('content-type') ?? 'text/csv; charset=utf-8' });
 }
 
+/**
+ * Content-Disposition에서 파일 이름을 고른다. `filename*=UTF-8''…`(RFC 5987, 한글 이름)을 먼저 보고,
+ * 없으면 `filename="…"`을 쓴다. 둘 다 없으면 fallback이다.
+ */
 function filenameOf(headers: Headers, fallback: string): string {
   const cd = headers.get('content-disposition');
   if (!cd) return fallback;

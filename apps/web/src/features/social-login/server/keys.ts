@@ -11,6 +11,10 @@ export interface LoginKeys {
   link: SealKey;
 }
 
+/**
+ * 비밀 하나에서 용도별 키 네 개를 만든다. HKDF의 info(용도 이름)가 다르면 같은 비밀에서 나와도 서로 다른 키가 된다.
+ * 키 ID는 비밀에서 따로 계산한다. 비밀을 바꿔도 옛 비밀을 함께 두면 그 비밀의 키 ID로 봉인한 쿠키를 골라 열 수 있다.
+ */
 export function deriveLoginKeys(secret: Uint8Array): LoginKeys {
   if (secret.length !== 32) throw new Error('앱 서버 비밀은 32바이트다');
   const k = (info: string) => Buffer.from(hkdfSync('sha256', secret, Buffer.alloc(0), info, 32));

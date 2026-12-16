@@ -11,7 +11,7 @@ type Phase = 'accepting' | 'mismatch' | 'not-finished' | 'order-expired' | 'canc
 
 /** 다른 탭에서 접수한 것을 알린 뒤 결과 화면으로 가기까지 */
 const OTHER_TAB_MS = 1500;
-/** 끝 안내를 보이는 시간 없이 좌석 화면이 '예매 시간이 끝났습니다'를 보인다 */
+/** 결제창을 닫거나 승인이 거절됐을 때 덧붙이는 안내. 요금은 청구되지 않았고 홀드는 그대로라는 뜻이다 */
 const NOT_CHARGED = '요금은 청구되지 않았습니다. 고른 좌석은 홀드 시간 동안 그대로 있습니다';
 
 const eventIdOf = (path: string): string => {
@@ -109,6 +109,11 @@ export function CheckoutReturnLive() {
   );
 }
 
+/**
+ * 결제 접수를 서버에 보낸다. 구매 세션을 열고, 401이면 토큰을 한 번 갱신해 같은 멱등 키로 다시 보낸다.
+ * 구매 세션이 끝났으면(키 만료·저장소 유실·갱신 거절) 기록을 지우고 좌석 화면으로 보내
+ * '예매 시간이 끝났습니다'를 보이게 한다. 그 밖의 실패는 phase로 알린다.
+ */
 async function send(eventId: string, orderId: string, body: AcceptBody, key: string, setPhase: (p: Phase) => void): Promise<void> {
   const adm = readAdmission(eventId);
   if (!adm) return window.location.replace(seatsHref(eventId));

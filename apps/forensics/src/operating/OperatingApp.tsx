@@ -24,6 +24,7 @@ import { ReadyMain } from './ReadyMain';
 import { ReceivingMain } from './ReceivingMain';
 import { ReplayMain } from './ReplayMain';
 
+// 관제 API 주소. 개발은 로컬 8080, 운영은 정본 호스트이며 환경 값으로 바꿀 수 있다.
 const OPS_ORIGIN: string =
   import.meta.env.VITE_OPS_API_ORIGIN || (import.meta.env.DEV ? 'http://localhost:8080' : 'https://ops-api.peaket.example');
 
@@ -40,6 +41,8 @@ export function OperatingApp() {
   const [problem, setProblem] = useState<ReplayProblem | null>(null);
   const [session, setSession] = useState<ReplaySession | null>(null);
 
+  // 주소(연 길)가 바뀌면 앞 요청을 끊고 받은 파일·세션을 비운 뒤 다시 받는다.
+  // 응답은 헤더 계약(Arrow 형식·no-store·내려받기 금지 헤더 없음)과 봉투(매직·크기)를 통과해야 파일로 인정한다.
   useEffect(() => {
     const controller = new AbortController();
     setFile(null);
@@ -81,7 +84,8 @@ export function OperatingApp() {
     };
   }, [search]);
 
-  // 받은 파일을 한 번 해독하고, F-04-16 경계로 원천·규칙을 검증한 뒤 재생 세션을 만든다.
+  // 받은 파일을 한 번 해독하고, 원천·규칙을 검증한 뒤 재생 세션을 만든다.
+  // 어느 단계든 실패하면 그 자리에서 파일을 놓고 오류 화면으로 바꾼다(부분 해독 결과를 재생하지 않는다).
   useEffect(() => {
     if (file === null) {
       setSession(null);

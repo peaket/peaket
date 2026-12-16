@@ -1,10 +1,12 @@
 // 결제 시도·결제창의 값 시험(SCR-011, docs/frontend.md §5.3, ADR-0253·0255, BUILD_ORDER HOT-358).
+// 실행: pnpm --filter @peaket/web test
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { register } from 'node:module';
 import { attemptOf, attemptOutcome, nextAttemptKey, readAttemptKey, tossMethodAllowed } from './payment-attempt.ts';
 import { orderOutcome } from './order.ts';
 
+// .ts 안의 상대 경로 가져오기를 node --test가 풀게 하는 해석기를 먼저 등록한다. 창 모듈은 그 뒤에 동적으로 읽는다.
 register('../../../shared/lib/test-ts-resolve.mjs', import.meta.url);
 const { tossWindow } = await import('../../../entities/payment/windows/toss.ts');
 const { portoneWindow } = await import('../../../entities/payment/windows/portone.ts');
@@ -73,8 +75,10 @@ test('P-T9 PRF-190 토스 위젯에서 허용되지 않은 수단은 막고 모�
   assert.equal(tossMethodAllowed('CARD', undefined), false);
 });
 
+// 서버가 준 결제 시도의 최소 모양. 토스 창이 위젯을 그리는 데 필요한 값만 둔다.
 const tossAttempt = { attemptId: 'a1', pg: 'TOSS', allowedPayMethods: ['CARD'], checkout: { clientKey: 'k', customerKey: 'c', orderId: 'order-1', orderName: 'n', amount: 1000, successUrl: 'https://w/s', failUrl: 'https://w/f' } };
 
+// 토스 SDK 대역. 결제 요청 횟수를 세고, 고른 결제 수단(method)을 그대로 돌려준다.
 function fakeToss(method = 'CARD') {
   const calls = { requested: 0 };
   const widgets = {

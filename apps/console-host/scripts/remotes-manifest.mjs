@@ -63,6 +63,7 @@ function sourceDigest(name) {
   return h.digest('hex').slice(0, 12);
 }
 
+/** git 명령의 출력(앞뒤 빈칸 제거). git이 없거나 실패하면 undefined라 빌드가 git 없이도 돈다 */
 function git(args) {
   try {
     return execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();

@@ -14,6 +14,9 @@ export function ReturnAction({ ticketId, eventId }: { ticketId: string; eventId:
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const descId = `${useId()}-desc`;
+  // 재인증으로 떠나기 전에 연결된 제공자를 확인한다(그 제공자로 다시 로그인해야 왕복이 끝난다).
+  // 돌아온 뒤 이어 갈 값(티켓·회차·키)은 sessionStorage 'peaket.return.reauth'에 남기고,
+  // WalletLive가 그 값을 읽어 POST /v1/tickets/{id}/return과 동기화를 마친다.
   const start = async () => {
     setBusy(true);
     setNotice(null);

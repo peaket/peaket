@@ -63,6 +63,7 @@ export function previewNotificationRows(now: number, allRead = false): Notificat
   ];
 }
 
+/** 목업 행을 화면 부품이 쓰는 알림 항목으로 바꾼다(시각은 now 기준 상대 표기) */
 export function previewNotificationItems(now: number, allRead = false): NotificationItem[] {
   return notificationItems(previewNotificationRows(now, allRead), now);
 }

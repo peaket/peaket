@@ -81,6 +81,7 @@ export function ConnectedPage() {
         setPromoters((partners.data.items ?? []).flatMap((p) => (p.promoterId ? [{ promoterId: p.promoterId, legalName: p.legalName ?? promoterLabel(p.promoterId) }] : [])));
         setPartnerWarning(false);
       } else {
+        // 파트너 목록만 실패해도 기기 목록은 그린다. 이름 대신 짧은 파트너 ID를 쓰고 화면에 그 사실을 알린다
         setPartnerWarning(true);
       }
     } catch {
@@ -90,6 +91,7 @@ export function ConnectedPage() {
 
   useEffect(() => {
     void refresh();
+    // '9초 전' 같은 상대 시각만 15초마다 다시 그린다(서버를 다시 부르지는 않는다)
     const tick = setInterval(() => setTick((n) => n + 1), 15_000);
     return () => {
       clearInterval(tick);
@@ -107,6 +109,7 @@ export function ConnectedPage() {
       setQr(null);
       return;
     }
+    // 코드가 바뀌거나 화면을 떠난 뒤 늦게 온 QR 결과가 새 코드의 QR을 덮지 않게 막는다
     let live = true;
     void QRCode.toDataURL(enrollmentUrl(code.code, SCANNER_ORIGIN), { margin: 1, width: 180, errorCorrectionLevel: 'M' }).then(
       (url) => {
@@ -121,7 +124,9 @@ export function ConnectedPage() {
     };
   }, [code]);
 
+  /** 기기 등록. 등록 응답에 등록 코드가 오면 그 자리에서 QR을 보여 주고, 목록을 다시 읽는다 */
   const register = async () => {
+    // 두 번 눌러 같은 기기를 두 번 만들지 않게 입구에서 막는다(단추도 busy 동안 막는다)
     if (busy || !registerName.trim() || !registerPartner) return;
     setBusy(true);
     try {
@@ -159,6 +164,7 @@ export function ConnectedPage() {
     }
   };
 
+  /** 즉시 폐기. 폐기한 기기의 등록 코드는 더 쓸 수 없으므로 화면에서도 지운다 */
   const revoke = async () => {
     if (!selected || busy || revokeReason.trim() === '') return;
     setBusy(true);

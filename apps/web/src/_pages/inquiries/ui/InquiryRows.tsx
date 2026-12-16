@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { InquiryStatusBadge, inquiryHref, inquiryTypeShort, type Inquiry } from '@/entities/inquiry';
 
+/** 값이 없을 때 표에 그리는 '—'. 화면 낭독기에는 label(예: '없음')을 읽어 준다 */
 function None({ label }: { label: string }) {
   return (
     <>

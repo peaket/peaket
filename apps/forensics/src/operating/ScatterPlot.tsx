@@ -16,6 +16,7 @@ import {
 const WIDTH = 440;
 const HEIGHT = 260;
 
+/** 축·눈금·대체 그리기 안내를 2D 캔버스에 그린다. 점은 아래 점 캔버스(WebGL2 또는 2D)가 맡는다 */
 function drawAxes(ctx: CanvasRenderingContext2D, fallback: boolean, total: number): void {
   ctx.save();
   ctx.strokeStyle = 'rgba(255,255,255,0.18)';
@@ -47,6 +48,7 @@ function drawAxes(ctx: CanvasRenderingContext2D, fallback: boolean, total: numbe
   ctx.restore();
 }
 
+/** WebGL2가 없을 때 점을 2D로 그린다. 봇 점은 조금 크게 찍어 색만으로 가르지 않는다 */
 function draw2dPoints(ctx: CanvasRenderingContext2D, points: readonly CandidatePoint[]): void {
   ctx.save();
   ctx.fillStyle = 'rgba(122,167,255,0.55)';
@@ -74,6 +76,10 @@ function compileShader(gl: WebGL2RenderingContext, type: number, source: string)
   return shader;
 }
 
+/**
+ * 점 캔버스에 WebGL2로 한 번에 그린다. 셰이더·프로그램·버퍼를 만들지 못하면 false를 돌려주어
+ * 화면이 2D 대체 그리기로 넘어가게 한다.
+ */
 function drawWebgl2(canvas: HTMLCanvasElement, points: readonly CandidatePoint[]): boolean {
   const gl = canvas.getContext('webgl2');
   if (gl === null) return false;
@@ -116,11 +122,13 @@ function drawWebgl2(canvas: HTMLCanvasElement, points: readonly CandidatePoint[]
   return true;
 }
 
+/** 그림 x를 로그 눈금의 first_hold_ms로 되돌린다(그리기 좌표의 역함수) */
 function toX(pixel: number): number {
   const position = Math.max(0, Math.min(1, (pixel - 40) / (WIDTH - 50)));
   return SCATTER_X_MIN_MS * (SCATTER_X_MAX_MS / SCATTER_X_MIN_MS) ** position;
 }
 
+/** 그림 y를 엔트로피(0~1, 위가 1)로 되돌린다 */
 function toY(pixel: number): number {
   const position = Math.max(0, Math.min(1, (HEIGHT - 32 - pixel) / (HEIGHT - 44)));
   return position;
@@ -171,6 +179,7 @@ export function ScatterPlot({
       x: ((event.clientX - rect.left) / rect.width) * WIDTH,
       y: ((event.clientY - rect.top) / rect.height) * HEIGHT,
     };
+    // 한 축이라도 4px 안쪽이면 끌기가 아니라 누르기다. 누르면 고른 영역을 지운다.
     if (Math.abs(end.x - start.x) < 4 || Math.abs(end.y - start.y) < 4) {
       onSelect(null);
       return;

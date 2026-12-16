@@ -11,12 +11,17 @@ type Action = 'TEMP_BLOCK' | 'BLOCK' | 'RELEASE';
 
 const ACTION_LABEL: Record<Action, string> = { TEMP_BLOCK: '임시조치', BLOCK: '노출 차단', RELEASE: '해제' };
 
+/**
+ * 운영자가 고른 날짜(YYYY-MM-DD, 한국 날짜)의 끝(23:59:59 KST)을 API가 받는 UTC ISO로 바꾼다.
+ * 빈 값이나 날짜로 읽을 수 없는 값이면 undefined이고, 부르는 쪽이 조치를 보내지 않는다.
+ */
 function isoEndOfDay(date: string): string | undefined {
   if (!date) return undefined;
   const t = Date.parse(`${date}T23:59:59+09:00`);
   return Number.isFinite(t) ? new Date(t).toISOString() : undefined;
 }
 
+/** 운영자 조치 버튼(임시조치·노출 차단·해제). 운영 API 주소가 없는 빌드에서는 아무것도 그리지 않는다. */
 export function ReviewModerationActions({ reviewId, onDone }: { reviewId: string; onDone?: (text: string) => void }) {
   const [action, setAction] = useState<Action | null>(null);
   const [reason, setReason] = useState('');

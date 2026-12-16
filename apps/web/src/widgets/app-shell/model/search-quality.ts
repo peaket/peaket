@@ -40,6 +40,10 @@ const RUM_ROUTE = '/search';
 /** 중복 제거 키(UUID v4). 보낼 때마다 새로 짓는다 */
 const eventKey = (): string => globalThis.crypto.randomUUID();
 
+/**
+ * 검색 품질 사건을 세다가, 마지막으로 보낸 때에서 60초[가정]이 지난 뒤 다음 사건이 오면 모은 수를 한 번 보낸다.
+ * 검색어 원문은 보내지 않고 '바로 다시 찾음' 판정에만 메모리에서 견준다. 보내기 실패는 화면 동작에 영향을 주지 않게 삼킨다.
+ */
 export function createSearchQuality(o: { send(path: string, body: string): Promise<void>; now(): number; route?: () => string }): SearchQuality {
   const counts = new Map<string, { name: string; labels: Record<string, string>; value: number }>();
   let sentAt = o.now();

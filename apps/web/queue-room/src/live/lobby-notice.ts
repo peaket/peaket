@@ -69,6 +69,10 @@ export function emergencyOf(reply: Reply | null): boolean | null {
   return !(Array.isArray(l.invalidDisclosures) && l.invalidDisclosures.includes('emergency'));
 }
 
+/**
+ * 로비의 운영 공지·비상 처리 공지 읽기. 로비 단계(mode)와 탭 보임에 맞춰 읽는 때를 정하고,
+ * 쉬는 동안 받은 값은 남긴다. 읽기 실패는 직전 값을 유지하고, 404·빈 값이면 지운다.
+ */
 export function createLobbyNotice(d: LobbyNoticeDeps): LobbyNotice {
   let banner: string | undefined;
   let emergency = false;

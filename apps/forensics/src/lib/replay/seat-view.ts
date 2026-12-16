@@ -20,7 +20,10 @@ export interface SeatGrid {
   height: number;
 }
 
-/** 전체 보기에서 격자가 그림에 맞는다. 시작은 내리지 않아 배율 1의 카메라가 정확히 {1, 0, 0}이다 */
+/**
+ * 전체 보기에서 격자가 그림에 맞는다. 1.6은 그림이 가로로 넓어 열을 조금 더 두는 비율이다.
+ * 시작은 내리지 않아 배율 1의 카메라가 정확히 {1, 0, 0}이다.
+ */
 export function seatGrid(seatCount: number, width: number, height: number): SeatGrid {
   const columns = Math.max(1, Math.ceil(Math.sqrt(seatCount * 1.6)));
   const rows = Math.max(1, Math.ceil(seatCount / columns));
@@ -51,6 +54,7 @@ export const MAX_CELL_PX = 64;
 /** 화살표 한 번은 보이는 폭·높이의 10%(정본 §2.1 [가정]) */
 export const PAN_STEP_RATIO = 0.1;
 
+/** 칸이 MAX_CELL_PX가 될 때의 배율. 작은 격자도 최소 1배(전체 보기)는 된다 */
 export function maxScale(grid: SeatGrid): number {
   return Math.max(1, MAX_CELL_PX / grid.cell);
 }
@@ -77,6 +81,7 @@ export function zoomCamera(camera: SeatCamera, factor: number, anchorX: number, 
   return bound(grid, { scale, tx: anchorX - worldX * scale, ty: anchorY - worldY * scale });
 }
 
+/** 카메라를 (dx, dy)만큼 옮긴다. 격자 밖 빈 곳이 보이지 않게 묶는다 */
 export function panCamera(camera: SeatCamera, dx: number, dy: number, grid: SeatGrid): SeatCamera {
   return bound(grid, { scale: camera.scale, tx: camera.tx + dx, ty: camera.ty + dy });
 }
@@ -86,6 +91,7 @@ export function centerCamera(camera: SeatCamera, x: number, y: number, grid: Sea
   return panCamera(camera, grid.width / 2 - x, grid.height / 2 - y, grid);
 }
 
+/** [전체 보기]·[확대] 단추를 막을지 판정한다. 부동소수 오차로 경계에서 흔들리지 않게 EPS를 둔다 */
 export function cameraLimits(camera: SeatCamera, grid: SeatGrid): { atFit: boolean; atMax: boolean } {
   return { atFit: camera.scale <= 1 + EPS, atMax: camera.scale >= maxScale(grid) - EPS };
 }
@@ -93,6 +99,7 @@ export function cameraLimits(camera: SeatCamera, grid: SeatGrid): { atFit: boole
 /** 휠 한 번의 배율(소비자 웹 좌석 화면과 같은 식). 줄 단위(deltaMode 1)는 한 줄 16px */
 const WHEEL_LINE_PX = 16;
 const WHEEL_RATE = 0.002;
+/** 휠 한 번의 배율. 한 번에 너무 많이 키우거나 줄이지 않게 0.5~2배로 자른다 */
 export function wheelFactor(deltaY: number, deltaMode: number): number {
   const px = deltaMode === 1 ? deltaY * WHEEL_LINE_PX : deltaY;
   return Math.min(2, Math.max(0.5, Math.exp(-WHEEL_RATE * px)));

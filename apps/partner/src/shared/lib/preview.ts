@@ -21,6 +21,7 @@ export function readParam(sp: SearchParams | URLSearchParams | undefined, key: s
   return Array.isArray(v) ? v[0] : v;
 }
 
+/** ?role=member이거나 '실무자' 상태면 파트너 실무자로 본다(셸과 화면이 같은 판정을 쓴다) */
 export function resolveRole(sp: SearchParams | URLSearchParams | undefined): PartnerRole {
   const role = readParam(sp, 'role');
   const state = readParam(sp, 'state');

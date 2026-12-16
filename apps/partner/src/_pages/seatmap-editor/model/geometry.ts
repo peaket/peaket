@@ -36,6 +36,7 @@ export const ZONES: readonly ArenaZone[] = [
   { id: 'A2', name: 'A2구역', grade: 'A', seats: 450, kindLabel: '곡선 띠', shape: { kind: 'path', d: 'M542.9 280.7A300 300 0 0 1 325.2 380L323.6 285A205 205 0 0 0 472.3 217.2Z' }, label: { x: 425, y: 304 }, pill: { x: 379, y: 290 }, mPill: { x: 375, y: 282 } },
 ];
 
+/** 구역 ID로 목업 도형·이름을 찾는다(여섯 구역이 늘 있으므로 없다고 보지 않는다) */
 export function zone(id: ArenaZone['id']): ArenaZone {
   return ZONES.find((z) => z.id === id)!;
 }
@@ -57,7 +58,10 @@ export function miniShapes(mode: 'edit' | 'preview', focusId?: ArenaZone['id']) 
 
 const RAD = Math.PI / 180;
 
-/** '② 좌석 채우기' 미리보기의 흐린 좌석 598석(A1구역, 무대를 향한 곡선 20행, 세로 통로 2개) */
+/**
+ * '② 좌석 채우기' 미리보기의 흐린 좌석 598석(A1구역, 무대를 향한 곡선 20행, 세로 통로 2개).
+ * 반지름은 209~296이고 91~138도 부채꼴이다. 가장자리 3cm·통로 12cm는 호 길이를 반지름으로 나눠 각도로 바꾼다.
+ */
 export function ghostSeats(): EditorSeat[] {
   const counts = [26, 26, 27, 27, 28, 28, 29, 29, 30, 30, 31, 31, 31, 31, 32, 32, 32, 32, 33, 33];
   const a0 = 91 * RAD;
@@ -83,7 +87,10 @@ export function ghostSeats(): EditorSeat[] {
   return out;
 }
 
-/** A1구역 18열 × 25석. 18열 1~4·9·10·22~25번이 휠체어석, 9·10번은 위치 확인(W2) */
+/**
+ * A1구역 18열 × 25석. 18열 1~4·9·10·22~25번이 휠체어석, 9·10번은 위치 확인(W2).
+ * 반지름은 209~296이고, 중간 통로 10cm는 번호 12·13 사이에 둔다(호 길이를 반지름으로 나눈 각도).
+ */
 export function a1Seats(): EditorSeat[] {
   const a0 = 91 * RAD;
   const a1 = 138 * RAD;
@@ -105,7 +112,10 @@ export function a1Seats(): EditorSeat[] {
   return out;
 }
 
-/** R1·R2구역 15열 × 20석. 'sel'은 R1 12열 5~16번 선택, 'over'는 R1 12열 7~9번이 13열 쪽으로 밀려 겹침 */
+/**
+ * R1·R2구역 15열 × 20석. 'sel'은 R1 12열 5~16번 선택, 'over'는 R1 12열 7~9번이 13열 쪽으로 밀려 겹침.
+ * 좌석은 가로 4.8px·세로 9px 간격이고 10번과 11번 사이에 8px 통로를 둔다. R2는 R1에서 120px 오른쪽이다.
+ */
 export function rSeats(mode: 'sel' | 'over'): EditorSeat[] {
   const out: EditorSeat[] = [];
   for (let s = 0; s < 2; s++) {
@@ -129,6 +139,7 @@ export interface PreviewRow {
   seats: { gap?: boolean; warn?: boolean }[];
 }
 
+/** 확대 미리보기의 15행 × 20석(10번과 11번 사이가 통로). over면 12열 7~9번을 겹침으로 표시한다 */
 export function r1Rows(over = false): PreviewRow[] {
   const rows: PreviewRow[] = [];
   for (let r = 1; r <= 15; r++) {

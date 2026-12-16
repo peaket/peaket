@@ -25,7 +25,10 @@ if (typeof window !== 'undefined') {
 const serverSnapshot: RestrictionState = { status: 'idle' };
 const NONE: RestrictionState = { status: 'none' };
 
-/** 회원 팬이면 예매 제한을 받아 보인다. 회원이 아니면 받지 않고 제한 없음이다 */
+/**
+ * 회원 팬이면 예매 제한을 받아 보인다. 회원이 아니면 받지 않고 제한 없음이다.
+ * 회원은 subscribe(=첫 구독에서 받기 시작)를 쓰고, 비회원은 listen(듣기만)을 써서 불필요한 요청을 만들지 않는다.
+ */
 export function useBookingRestriction(session: FanSession): RestrictionState {
   const member = session.status === 'member';
   const state = useSyncExternalStore(member ? store.subscribe : store.listen, store.get, () => serverSnapshot);

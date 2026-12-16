@@ -7,6 +7,10 @@ export interface RollDigit {
   old?: string;
 }
 
+/**
+ * 바뀐 자리만 old(앞 글자)를 붙인다. 자릿수가 줄면 오른쪽 끝(일의 자리)을 맞추려고 shift만큼 왼쪽으로 견준다.
+ * 새로 생긴 자리는 old가 ''(빈 글자에서 굴러 내려온다).
+ */
 export function rollDigits(now: string, before: string | undefined): RollDigit[] {
   const shift = before === undefined ? 0 : before.length - now.length;
   return [...now].map((ch, i) => {

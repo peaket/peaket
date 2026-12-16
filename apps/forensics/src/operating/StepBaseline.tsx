@@ -18,6 +18,7 @@ const TOP = 38;
 const COL_W = 98;
 const STAGES: readonly StageName[] = ['saleToQueue', 'queueToAdmit', 'admitToHold', 'holdToPay', 'payToSale'];
 
+/** 걸린 시간(ms)을 세로 자리로 바꾼다. 10ms~100s를 log10으로 5칸에 펼치고, 10ms보다 짧은 값은 아래 끝에 붙인다 */
 function yOf(value: number): number {
   const span = Math.max(1, Math.min(5, Math.log10(Math.max(1, value))));
   return TOP + (1 - span / 5) * 120;
@@ -44,6 +45,7 @@ export function StepBaseline({
     () => journeys(columns, keep).filter((journey) => memberSessions.has(journey.session)),
     [columns, keep, memberSessions],
   );
+  // 기준선 띠는 묶음 밖(member=0) 여정의 1·50·99 백분위다. 묶음 계정 점과 견주라고 함께 둔다.
   const bands = useMemo(() => baselineRows(stageBands(columns, keep, 0)), [columns, keep]);
 
   useEffect(() => {

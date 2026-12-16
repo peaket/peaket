@@ -109,6 +109,10 @@ export function precisionNotice(): string {
   return '합성 데이터의 정답으로 잰 값입니다. 봇을 이 특징으로 만들었기 때문에 높게 나오며, 실제 봇 탐지 성능을 뜻하지 않습니다.';
 }
 
+/**
+ * 사람 흉내 봇 프리셋에서 산점도 정밀도가 넘지 않아야 하는 상한(봇 비율 + 10%p).
+ * 봇을 사람과 같은 분포에서 뽑아도 우연히 봇 비율보다 조금 높게 나올 수 있어 그만큼 여유를 둔다.
+ */
 export function mimicPrecisionLimit(botRatio: number): number {
   return botRatio + 0.1;
 }
@@ -201,6 +205,10 @@ export function selectionStats(
   };
 }
 
+/**
+ * 세션의 첫 홀드 시간을 로그 눈금 막대로 나눈다. 기본은 10ms~10s를 24칸으로 나눈다(10배마다 8칸).
+ * 범위 밖 값은 첫 칸·마지막 칸에 모아 버리지 않는다.
+ */
 export function distributionHistogram(
   points: readonly SessionPoint[],
   minMs: number = DEFAULT_MIN_MS,
@@ -241,6 +249,10 @@ interface BurstRow {
   t: number;
 }
 
+/**
+ * 기기 묶음이 짧은 시간 안에 서로 다른 좌석을 잡으려 한 묶음을 찾는다. 기본 10ms는 정본 §2.1의 [가정]이다.
+ * 같은 기기 묶음·HOLD_TRY·좌석이 있는 행만 보고, 같은 좌석을 다시 누른 것은 동시 시도로 세지 않는다.
+ */
 export function deviceBursts(
   columns: EventColumns,
   keep: Uint8Array,
@@ -344,6 +356,7 @@ export function candidateTableRows(model: CandidateModel, stats?: SelectionStats
   return rows;
 }
 
+/** 원천에 맞는 후보 모델 하나를 만든다. 합성은 산점도, 연구는 분포, 조사는 기준선이다 */
 export function candidateModel(
   columns: EventColumns,
   keep: Uint8Array,

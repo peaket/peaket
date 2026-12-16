@@ -1,5 +1,6 @@
 // 데모 SIMULATOR 결제창의 서버 경로(FE-T21, ADR-0253). PEAKET_ENV가 local·ci·demo일 때만 PG 시뮬레이터의 시험 인증을 대신 부른다(그 밖은 404).
 // 시뮬레이터 비밀 키는 서버 환경 값으로만 읽고 브라우저로 보내지 않는다.
+// 시뮬레이터는 Basic 인증을 쓰고 비밀 키를 사용자 이름 자리에 둔다(비밀번호는 빈 값). 그래서 base64로 `비밀키:`를 만든다.
 import { NextResponse } from 'next/server';
 
 const ORDER = /^[A-Za-z0-9_-]{6,64}$/;

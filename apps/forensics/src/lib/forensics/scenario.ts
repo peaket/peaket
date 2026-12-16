@@ -36,6 +36,7 @@ export interface Preset {
   mimicBots: boolean;
 }
 
+// 좌석·대기 인원·봇 비율은 정본 §5.1의 [가정] 값이다. 시험·시연 합성 데이터의 크기를 정한다.
 export const PRESETS: Record<PresetId, Preset> = {
   concert: {
     id: 'concert',
@@ -260,6 +261,8 @@ export function generateScenario(params: ScenarioParams): Scenario {
   const sessionCount = params.queueSize;
   const windowMs = params.windowMs;
 
+  // 대기열 진입은 로비 10분 동안 고르게 퍼뜨리고, 지수분포로 흔든다(평균 한 칸의 40%).
+  // 진입 시각은 판매 시작(0)을 넘지 않는다. 넘으면 대기열에 이미 들어와 있어야 할 세션이 판매 뒤에 도착하게 된다.
   const queueEnter = new Int32Array(sessionCount);
   for (let i = 0; i < sessionCount; i += 1) {
     const spread = LOBBY_MS / sessionCount;
@@ -292,10 +295,13 @@ export function generateScenario(params: ScenarioParams): Scenario {
       botClass[i] = cls;
       botTier[i] = tier;
     }
+    // 사람 흉내 봇은 반응 시간·엔트로피를 사람 분포에서 뽑아 산점도로 갈리지 않게 한다(정본 §5.1 셋째 프리셋).
     const behavior = bot && !params.mimicBots ? 'bot' : 'human';
     entropy[i] = Math.fround(sampleEntropy(valueRng, behavior));
     firstHold[i] = Math.max(1, roundPositive(sampleResponse(valueRng, behavior)));
+    // 기기 묶음은 8세션(물량형 봇)·2세션(그 밖)씩 묶는다. 물량형은 한 기기에서 여러 세션을 돌린다.
     deviceGroup[i] = 1 + ((bot && cls === 'VOLUME') ? (i >> 3) : (i >> 1));
+    // 망 유형: 사람은 이동통신 70%·와이파이 30%, 봇은 호스팅·프록시가 더 자주 나온다(설명용 가정).
     const network = valueRng.nextUnit();
     if (!bot) {
       netType[i] = network < 0.7 ? NET_TYPE.MOBILE : NET_TYPE.WIFI;
@@ -313,6 +319,7 @@ export function generateScenario(params: ScenarioParams): Scenario {
     }
   }
 
+  // 좌석의 1.5배까지 입장시켜 좌석을 두고 경합이 생기게 한다(최소 한 명, 대기 인원을 넘지 않는다).
   const admittedCount = Math.min(sessionCount, Math.max(1, ceilPositive(params.seats * 1.5)));
   const order = Array.from({ length: sessionCount }, (_, i) => i);
   if (params.ordering === 'fifo') {
@@ -321,6 +328,7 @@ export function generateScenario(params: ScenarioParams): Scenario {
     shuffle(order, admitRng);
   }
   const admitAt = new Int32Array(sessionCount).fill(-1);
+  // 입장은 시간창 앞 절반(최대 15분)에 고르게 퍼뜨린다. 뒤 절반은 홀드·결제·경합이 일어날 자리로 남긴다.
   const admitWindow = Math.min(Math.floor(windowMs * 0.5), 15 * 60_000);
   for (let rank = 0; rank < admittedCount; rank += 1) {
     const session = order[rank];
@@ -378,10 +386,12 @@ export function generateScenario(params: ScenarioParams): Scenario {
 
     const bot = isBot[session] === 1;
     const volume = bot && !params.mimicBots && botClass[session] === 'VOLUME';
+    // 홀드 시도 횟수: 사람은 1~2회, 물량형 봇은 3~6회, 그 밖의 봇은 1~2회다. 한 세션은 최대 6회까지만 시도한다.
     const desired = !bot ? (valueRng.nextUnit() < 0.2 ? 2 : 1) : volume ? 3 + valueRng.nextInt(4) : 1 + valueRng.nextInt(2);
     let previousSeat = -1;
 
     for (let attempt = 0; attempt < desired && attempt < 6; attempt += 1) {
+      // 다시 시도까지 0.4~1.6초를 둔다. 사람이 좌석을 다시 고르는 시간을 흉내 낸 값이다.
       const t = firstHoldAt + attempt * (400 + valueRng.nextInt(1_200));
       if (t > windowMs) break;
 
@@ -408,6 +418,7 @@ export function generateScenario(params: ScenarioParams): Scenario {
         candidate = found;
       }
 
+      // 다섯 번째 시도부터는 1인 한도에 걸리고, 그 전에는 낮은 확률로 오류가 난다(봇 0.5%, 사람 2%).
       const limit = attempt >= 4;
       const error = !limit && valueRng.nextUnit() < (bot ? 0.005 : 0.02);
       const result = limit ? RESULT.LIMIT : error ? RESULT.ERROR : RESULT.HELD;
@@ -421,6 +432,8 @@ export function generateScenario(params: ScenarioParams): Scenario {
       if (result !== RESULT.HELD) continue;
 
       previousSeat = candidate;
+      // 홀드 뒤 결과: 82% 판매, 10% 결제 실패, 8% 홀드 끝(이탈). 판매·실패는 0.5~2초,
+      // 이탈은 30~120초 동안 좌석을 붙잡은 뒤 놓는다(설명용 가정).
       const outcome = valueRng.nextUnit();
       const sale = outcome < 0.82;
       const payFail = !sale && outcome < 0.92;

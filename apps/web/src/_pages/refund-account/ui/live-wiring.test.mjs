@@ -1,5 +1,6 @@
 // SCR-060 실제 배선(F-07-15 I-05·I-07). 취소 상세 조회·계좌 입력·재인증·멱등 키·비저장을 본다.
-// 기준 트리에는 실제 화면·로더 파일이 없어 각 시험이 실행 중 readFileSync에서 실패한다(파일째 실패 아님).
+// 시험을 구현보다 먼저 썼으므로 구현 전 기준 트리에서는 readFileSync에서 실패했다(파일째 실패 아님).
+// 지금은 RefundAccountLive.tsx·로더가 있어 소스를 읽어 배선을 확인한다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

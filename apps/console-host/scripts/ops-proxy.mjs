@@ -79,6 +79,7 @@ export function isCoreOpsPath(path) {
   return CORE_RE.some((re) => re.test(path));
 }
 
+/** 넘길 곳은 이 컴퓨터의 http 주소만 받는다(로컬 대역 도구가 바깥으로 요청을 흘리지 않게) */
 function loopbackBase(target, name) {
   const base = new URL(target);
   if (base.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) throw new Error(`${name}은(는) 루프백 http 주소여야 한다: ${target}`);

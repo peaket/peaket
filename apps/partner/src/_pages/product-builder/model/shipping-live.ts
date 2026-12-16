@@ -46,18 +46,22 @@ export function carrierLabel(code: string | null | undefined): string {
   return CARRIERS.find((c) => c.code === code)?.label ?? code;
 }
 
+/** 송장 등록: 택배 배송이면서 배송 준비·배송 중일 때만(수령·반품 상태는 안 된다) */
 export function canRegisterInvoice(item: MerchOrderItem): boolean {
   return item.fulfillment === 'DELIVERY' && (item.status === 'READY' || item.status === 'SHIPPED');
 }
 
+/** 반품 도착 확인: 택배 배송이고 티켓 연동 상품이 아니며 반품 요청 상태일 때 */
 export function canConfirmReturn(item: MerchOrderItem): boolean {
   return item.fulfillment === 'DELIVERY' && !item.ticketLinked && item.status === 'RETURN_REQUESTED';
 }
 
+/** 반품 거절: 택배 배송이고 티켓 연동 상품이 아니며 반품 요청·도착 확인 상태일 때 */
 export function canRejectReturn(item: MerchOrderItem): boolean {
   return item.fulfillment === 'DELIVERY' && !item.ticketLinked && (item.status === 'RETURN_REQUESTED' || item.status === 'RETURN_RECEIVED');
 }
 
+/** 현장 수령 확인: 현장 수령 상품이면서 배송 준비(수령 전)일 때 */
 export function canPickup(item: MerchOrderItem): boolean {
   return item.fulfillment === 'PICKUP' && item.status === 'READY';
 }
@@ -89,6 +93,7 @@ export interface RejectionCheck {
   errors: { reasonCode?: string; evidence?: string };
 }
 
+/** 반품 거절 입력: 사유 둘 중 하나와 근거 1~1,000자. 근거에 연락처로 보이는 숫자가 있으면 막는다 */
 export function checkRejection(reasonCode: string, evidence: string): RejectionCheck {
   const errors: RejectionCheck['errors'] = {};
   if (reasonCode !== 'DAMAGED_BY_BUYER' && reasonCode !== 'VALUE_LOST_BY_USE') errors.reasonCode = '거절 사유를 골라 주세요';

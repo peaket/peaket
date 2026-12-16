@@ -33,6 +33,7 @@ import { sectionOf, type Shape } from '../../model/types';
 
 export function canvasHost(store: EditorStore, onView: (scale: number) => void, notify: (text: string) => void): CanvasHost {
   let index: { rev: number; ix: SeatIndex | null } | null = null;
+  /** 문서가 바뀌면(rev) 다음에 찾을 때 색인을 다시 만든다 */
   const seatIndex = () => {
     const s = store.getState();
     if (!index || index.rev !== s.rev) index = { rev: s.rev, ix: buildSeatIndex(s.doc) };
@@ -124,6 +125,7 @@ export function canvasHost(store: EditorStore, onView: (scale: number) => void, 
       },
       sectionAt(x, y) {
         const d = store.getState().doc;
+        // 구역은 order 차례대로 위에 그리므로, 겹치면 뒤에 있는(위) 구역을 고른다
         for (let i = d.order.length - 1; i >= 0; i--) {
           const id = d.order[i]!;
           if (pointInPolygon(sectionOf(d, id)!.shape.points, x, y)) return id;

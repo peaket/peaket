@@ -1,5 +1,7 @@
 // F-04-15 SCR-070 부정 거래 조사 사건 목록의 순수 모델(동결 로컬, LCH-310).
 // 정본: docs/features/forensic-replay.md §6.7.3~§6.7.8, docs/design/d3-screens.md SCR-070.
+// 서버 응답을 목록·요약 값으로 바꾸고(map*), 후보 다시 돌리기·사건 만들기·외부 게시물 등록의 화면 검사와 본문을 만든다.
+// 서버가 같은 규칙을 다시 보고, 화면 검사는 왕복을 줄이는 편의다. 실행 때 가져오는 것이 없어 시험(investigations.test.mjs)이 그대로 읽는다.
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 
 export type CaseFilter = 'ALL' | 'INVESTIGATING' | 'APPEAL_PENDING' | 'DECISION_PENDING' | 'OBJECTED' | 'ACTIONED' | 'CLEARED';
@@ -63,6 +65,7 @@ const str = (v: unknown, d = ''): string => (typeof v === 'string' ? v : d);
 const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 const isObj = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null;
 
+/** 요약 응답을 화면 값으로. 스냅숏·마지막 실행·집계가 없거나 모양이 다르면 null·0으로 두고 화면이 빈 자리를 밝힌다 */
 export function mapOverview(raw: Record<string, unknown>, eventId: string): InvestigationsOverview {
   const s = isObj(raw.snapshot) ? raw.snapshot : null;
   const r = isObj(raw.latestRun) ? raw.latestRun : null;
@@ -121,10 +124,12 @@ export function caseFilterLabel(filter: CaseFilter): string {
   return { ALL: '전체', INVESTIGATING: '조사 중', APPEAL_PENDING: '소명 대기', DECISION_PENDING: '결정 대기', OBJECTED: '이의 접수', ACTIONED: '조치됨', CLEARED: '정상 종료' }[filter];
 }
 
+/** 사람이 다시 돌릴 수 있는 때: 서버가 허용하고, 마지막 실행이 실패했고, 자동 다시 시도가 남지 않았을 때 */
 export function canRerun(o: InvestigationsOverview): boolean {
   return o.rerunAllowed && o.latestRun?.status === 'FAILED' && o.latestRun.autoRetriesLeft === 0;
 }
 
+/** 자동 다시 시도가 남은 동안의 안내. 끝나면 [다시 돌리기]가 보인다는 것을 미리 알린다 */
 export function candidateRetryText(left: number): string {
   return `자동으로 ${left}번 더 다시 시도합니다. 끝나면 [다시 돌리기]가 보입니다`;
 }
@@ -133,6 +138,10 @@ export function createCaseBody(clusterId: string, reasonCategory: string): { clu
   return { clusterId: clusterId.trim(), reasonCategory: reasonCategory.trim() };
 }
 
+/**
+ * 주소에서 호스트·경로·쿼리만 보인다. 사용자 정보(아이디·비밀번호)는 숨기고 주소 조각은 뺀다.
+ * http·https가 아니거나 읽지 못하면 형식이 아니라고 적는다(링크로 만들지 않는다).
+ */
 export function postUrlDisplay(url: string): string {
   try {
     const u = new URL(url);
@@ -145,6 +154,10 @@ export function postUrlDisplay(url: string): string {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+/**
+ * 캡처 위에서 끈 사각형을 가릴 자리로 바꾼다. 값은 그림 크기에 대한 0~1 비율이고, 끈 방향과 상관없이 왼쪽 위부터 센다.
+ * 그림 밖으로 끈 부분은 0~1로 자르고, 폭이나 높이가 0인 사각형은 null이다. 값은 소수 여섯 자리로 줄여 보낸다.
+ */
 export function maskRegionOfDrag(start: { x: number; y: number }, end: { x: number; y: number }, size: { width: number; height: number }): MaskRegion | null {
   if (size.width <= 0 || size.height <= 0) return null;
   const x1 = clamp(Math.min(start.x, end.x) / size.width, 0, 1);
@@ -156,6 +169,7 @@ export function maskRegionOfDrag(start: { x: number; y: number }, end: { x: numb
   return { x: round(x1), y: round(y1), w: round(x2 - x1), h: round(y2 - y1) };
 }
 
+/** 가릴 자리 검사: 20개까지, 모두 0~1 비율 안에서 그림을 벗어나지 않아야 한다 */
 export function maskRegionsValid(regions: readonly MaskRegion[]): boolean {
   if (regions.length > 20) return false;
   return regions.every((r) => Number.isFinite(r.x) && Number.isFinite(r.y) && Number.isFinite(r.w) && Number.isFinite(r.h) && r.x >= 0 && r.y >= 0 && r.w > 0 && r.h > 0 && r.x + r.w <= 1 && r.y + r.h <= 1);
@@ -166,6 +180,10 @@ const JPEG = [0xff, 0xd8, 0xff];
 const PDF = [0x25, 0x50, 0x44, 0x46, 0x2d];
 const starts = (b: Uint8Array | undefined, sig: readonly number[]) => b !== undefined && b.length >= sig.length && sig.every((v, i) => b[i] === v);
 
+/**
+ * 캡처 파일 검사. 확장자와 내용 종류가 PNG·JPEG·PDF 가운데 하나여야 하고,
+ * 첫 바이트(파일 고유 서명)도 그 종류와 같아야 한다(확장자만 바꾼 파일을 막는다). 크기는 10MB까지다.
+ */
 function captureIssue(c: ExternalPostFormInput['capture']): string | undefined {
   const lower = c.name.toLowerCase();
   const png = lower.endsWith('.png') || c.type === 'image/png';
@@ -180,6 +198,10 @@ function captureIssue(c: ExternalPostFormInput['capture']): string | undefined {
   return undefined;
 }
 
+/**
+ * 외부 게시물 등록 전 화면 검사. 확인 칸 셋, 주소(http·https·2,048자·사용자 정보 없음), 수집 시각,
+ * 신고 출처의 건 번호, 캡처 파일, 가릴 자리 차례로 모은다. 서버가 같은 규칙을 다시 본다.
+ */
 export function externalPostIssues(input: ExternalPostFormInput): string[] {
   const issues: string[] = [];
   if (!input.checks.every(Boolean)) issues.push('등록 전 확인 칸 셋을 모두 체크해 주세요');
@@ -202,6 +224,7 @@ export function externalPostIssues(input: ExternalPostFormInput): string[] {
   return issues;
 }
 
+/** 등록 본문. 캡처는 파일로, 가릴 자리는 JSON 글자로 싣는다(서버가 multipart로 받는다) */
 export function externalPostFormData(input: ExternalPostFormInput): FormData {
   const f = new FormData();
   f.set('eventId', input.eventId);
@@ -216,6 +239,7 @@ export function externalPostFormData(input: ExternalPostFormInput): FormData {
   return f;
 }
 
+/** 등록한 외부 게시물의 한 줄 요약. 검사 결과가 CLEAN이어도 보기용 사본이 없으면(PDF) 그렇게 적는다 */
 export function externalPostSummary(p: Record<string, unknown>): { urlText: string; sourceLabel: string; scanLabel: string; viewAvailable: boolean; matchedTicketCount: number; capturedAt: string; claimedSeats: string } {
   const status = str(p.scanStatus, 'PENDING');
   const view = p.viewAvailable === true;
@@ -230,6 +254,7 @@ export function externalPostSummary(p: Record<string, unknown>): { urlText: stri
   };
 }
 
+/** 조사 목록의 문제 응답을 우리 글로. 권한 없음·원천 만료·다른 사람이 먼저 고침·이미 사건이 있음을 나눈다 */
 export function investigationsProblem(e: unknown): { kind: 'forbidden' | 'config' | 'expired' | 'conflict' | 'error'; message: string; reload: boolean; code?: string } {
   const o = isObj(e) ? e : {};
   const status = typeof o.status === 'number' ? o.status : 0;
@@ -241,8 +266,10 @@ export function investigationsProblem(e: unknown): { kind: 'forbidden' | 'config
   return { kind: 'error', message: '조사 정보를 불러오지 못했습니다', reload: true, ...(code ? { code } : {}) };
 }
 
+/** 부정 거래 조사관인가: commander·cs_lead이면서 조사관 지정(FRAUD_INVESTIGATOR)을 받아야 한다 */
 export function isInvestigator(role: string, designations: readonly string[]): boolean {
   return (role === 'commander' || role === 'cs_lead') && designations.includes('FRAUD_INVESTIGATOR');
 }
 
+/** 서버가 준 역할 글자를 셸이 쓰는 역할 타입으로 맞춘다(서버가 이미 허용한 값이라 다시 검사하지 않는다) */
 export const CONSOLE_ROLE = (r: string): ConsoleRole => r as ConsoleRole;

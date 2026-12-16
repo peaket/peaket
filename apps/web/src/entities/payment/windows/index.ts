@@ -57,6 +57,11 @@ export interface PaymentWindow {
   pay(o: { payMethod?: WindowPayMethod }): Promise<void>;
 }
 
+/**
+ * 시도의 pg에 맞는 결제창을 늦게 가져와 연다. SDK를 첫 화면 묶음에 넣지 않으려고 동적 import를 쓴다.
+ * 데모 SIMULATOR는 빌드 값이 있을 때만 진짜 모듈을 쓰고, 없으면 별칭이 빈 대역으로 바꿔 둔다(FE-T21).
+ * pg를 모르면 결제창을 열지 못한 것으로 보고 PaymentWindowError('failed')를 던진다.
+ */
 export async function loadPaymentWindow(a: WindowAttempt): Promise<PaymentWindow> {
   if (a.pg === 'TOSS') return (await import('./toss')).tossWindow(a);
   if (a.pg === 'PORTONE') return (await import('./portone')).portoneWindow(a);

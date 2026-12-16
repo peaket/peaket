@@ -65,6 +65,7 @@ const DESIGNATED: Partial<Record<Key, { roles: readonly ConsoleRole[]; designati
   investigations: { roles: ['commander', 'cs_lead'], designation: 'FRAUD_INVESTIGATOR' },
 };
 
+/** 역할이 보는 메뉴 묶음. 지정이 필요한 메뉴(부정 거래 조사)는 역할과 지정을 함께 볼 때만 더한다 */
 export function navFor(role: ConsoleRole, designations: readonly string[] = []): ConsoleNavGroup[] {
   const allowed = new Set<Key>(ALL[role]);
   for (const [k, rule] of Object.entries(DESIGNATED) as [Key, { roles: readonly ConsoleRole[]; designation: string }][]) {
@@ -76,7 +77,10 @@ export function navFor(role: ConsoleRole, designations: readonly string[] = []):
   })).filter((g) => g.items.length > 0);
 }
 
-/** 주소에서 지금 메뉴 항목을 찾는다 */
+/**
+ * 주소에서 지금 메뉴 항목을 찾는다. 항목 주소의 앞 두 마디(예 /cs/inbox → /cs)를 기준으로
+ * 같은 아래 경로(/cs/inbox/:caseId)도 그 메뉴로 본다.
+ */
 export function navKeyFor(pathname: string): string | undefined {
   const hit = (Object.keys(ITEMS) as Key[]).find((k) => {
     const base = ITEMS[k].href.split('/').slice(0, 2).join('/');
@@ -101,6 +105,7 @@ export function tabsFor(role: ConsoleRole, myApprovals: number): ConsoleTabItem[
   return tabs;
 }
 
+/** 아래 탭 막대에서 지금 켜질 탭. 대시보드에서 경보 해시(#w-alert)로 오면 경보 탭이다 */
 export function tabKeyFor(pathname: string, hash: string): string | undefined {
   if (pathname.startsWith('/dashboard')) return hash === '#w-alert' ? 'alerts' : 'dashboard';
   if (pathname.startsWith('/commands')) return 'commands';

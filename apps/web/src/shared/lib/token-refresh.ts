@@ -41,6 +41,11 @@ export function loginHrefAfterRefresh(next: string): string {
   return `/login?next=${encodeURIComponent(next)}${ended ? `&ended=${ended}` : ''}`;
 }
 
+/**
+ * 갱신 요청을 한 번 보내 결과를 셋으로 나눈다. 성공이면 기억한 세션 종료 사유를 지우고,
+ * 401이면 본문의 ended 사유를 기억한 뒤 rejected, 그 밖(5xx·시간 초과·연결 실패)은 unavailable이다.
+ * 본문은 401일 때만 읽는다(그 밖의 응답 본문은 필요 없어 버린다).
+ */
 export async function refreshOnce(fetch: FetchLike, url: string): Promise<RefreshResult> {
   try {
     return await fetchOnce(fetch, url, { method: 'POST', credentials: 'include', cache: 'no-store' }, async (r) => {

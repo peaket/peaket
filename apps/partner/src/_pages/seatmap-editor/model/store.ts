@@ -13,7 +13,9 @@ import type { EditorDoc, FillRule, Seat, Section, Shape, Tier } from './types.ts
 /** 되돌리기 상한 [가정](frontend §3.9, FR-023의 10단계를 넘는다) */
 export const UNDO_LIMIT = 200;
 
+/** 편집 단계(도구 막대의 네 탭과 같다): 1 배치 그리기 · 2 좌석 채우기 · 3 좌석 다듬기 · 4 미리보기 */
 export type Step = 1 | 2 | 3 | 4;
+/** 도구 막대의 도구. 1단계는 선택·무대·도형 넷, 3단계는 insertSeat(좌석 넣기)를 쓴다 */
 export type Tool = 'select' | 'stage' | 'rect' | 'polygon' | 'sector' | 'arcband' | 'insertSeat';
 export type ShapeSel = { kind: 'section'; id: string } | { kind: 'stage'; index: number } | null;
 

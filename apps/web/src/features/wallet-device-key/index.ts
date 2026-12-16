@@ -1,4 +1,6 @@
 // 월렛 입장용 기기 키·회전 QR·IndexedDB 저장(SCR-013, FR-012, POL-018, ADR-0025·0051, offline-gate §2·§3).
+// 화면과 다른 기능은 이 파일(공개 입구)로만 가져온다. 키 만들기·서명은 device-key, QR 틀은 frame,
+// 서버 등록은 register·enrollment, 재인증 왕복은 reauth-return, 저장소는 store, 서비스 워커 규칙은 sw-rules다.
 export { generateDeviceKey, importPublicKeyJwk, keyIdOfPublicKey, publicKeyJwkOf, signQrV1, verifyQrV1, type DeviceKey } from './device-key';
 export { createQrFrame, msUntilNextQrFrame, qrClockText, qrFrameIndex, qrFrameStale, qrTimeSeconds, QR_FRAME_SECONDS, type QrFrame, type QrSigner } from './frame';
 export { qrMatrix, type QrErrorCorrection } from './qr-matrix';

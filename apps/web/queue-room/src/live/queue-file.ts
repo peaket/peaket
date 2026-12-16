@@ -30,6 +30,7 @@ const BITMAP_BYTES = SEGMENT_SIZE / 8;
 const int = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
+/** base64로 온 125바이트 비트맵을 되살린다. 길이가 다르거나 base64가 아니면 null(꼴이 틀린 파일로 본다) */
 function decodeBitmap(b64: string): Uint8Array | null {
   try {
     const bin = atob(b64);

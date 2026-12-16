@@ -52,6 +52,10 @@ export interface SeatNotice {
   listen(l: () => void): () => void;
 }
 
+/**
+ * 좌석 화면의 운영 공지 읽기 운전자. 보이는 동안 30초[가정] + 0~20% 지터로 다시 읽고,
+ * 숨은 동안에는 묻지 않는다. 404·빈 글은 지우고, 일시 실패는 직전 공지를 그대로 둔다.
+ */
 export function createSeatNotice(d: SeatNoticeDeps): SeatNotice {
   const url = seatNoticeUrl(d.filesOrigin, d.eventId);
   const listeners = new Set<() => void>();

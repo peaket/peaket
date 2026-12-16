@@ -54,6 +54,7 @@ export function DetailPanel({
   onActivate: () => void;
   onRetire: () => void;
 }) {
+  // 역할·배치 판정은 편의다(휴대폰은 보기만). 서버가 요청마다 같은 규칙을 다시 본다
   const allow = (action: NotificationAction) => notificationAvailability({ role, layout, action });
   const canReview = allow('review');
   const canSubmit = allow('submit');
@@ -61,7 +62,9 @@ export function DetailPanel({
   const canActivate = allow('activate');
   const canRetire = allow('retire');
   const submitter = submitterOf(detail);
+  // 제출자와 같은 commander는 활성할 수 없다(2인 규칙). 화면은 미리 막고 서버가 다시 본다
   const sameSubmitter = submitter !== null && accountId !== null && submitter === accountId;
+  // 지금 상태에서 뜻이 있는 단추만 그린다(상태마다 할 일이 하나씩 있다)
   const actionStatus = detail.status;
   const showReview = actionStatus === 'DRAFT' || actionStatus === 'IN_REVIEW';
   const showSubmit = actionStatus === 'READY';
@@ -216,6 +219,7 @@ export function DetailPanel({
               <span className="t-xs muted">{nextAction(detail.status)}</span>
             </div>
             <div className="widget-body" style={{ padding: 16, display: 'grid', gap: 8 }}>
+              {/* disabled 대신 aria-disabled를 쓴다. 단추가 초점을 잃지 않아 키보드 사용자가 까닭(aria-describedby)을 읽을 수 있다 */}
               {showReview ? (
                 <button
                   className="btn btn-primary"

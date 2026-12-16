@@ -22,6 +22,7 @@ export function isReauthRequired(e: unknown): boolean {
   return isProblem(e) && e.status === 403 && problemType(e) === 'reauth-required';
 }
 
+/** 파트너 관리자 권한이 없어 거절된 답(403 partner-admin-required·forbidden)인가 */
 export function isPartnerAdminRequired(e: unknown): boolean {
   return isProblem(e) && e.status === 403 && (problemType(e) === 'partner-admin-required' || problemType(e) === 'forbidden');
 }
@@ -42,6 +43,7 @@ export function isPreconditionFailed(e: unknown): boolean {
   return isProblem(e) && e.status === 412;
 }
 
+/** 서버 기능이 아직 붙지 않은 답(404·501·503)인가. 상품 정산서처럼 payment-svc 모듈이 없을 때 온다 */
 export function isNotImplemented(e: unknown): boolean {
   return isProblem(e) && (e.status === 404 || e.status === 501 || e.status === 503);
 }

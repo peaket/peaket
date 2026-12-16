@@ -56,13 +56,21 @@ const PG_DEGRADED: ConsoleAlert = {
   ],
 };
 
+/** 보드 상태 이름을 그대로 옮긴 깃발. 켜진 깃발마다 그 상태에서 보여야 할 경보 줄을 더한다 */
 export interface AlertFlags {
+  /** 제어 입력이 없는 상태('제어 입력 없음') */
   isNoInput?: boolean;
+  /** 경보를 억제한 상태('경보 억제'). 대기열 SEV1 줄을 접힌 경보로 내린다 */
   isSupp?: boolean;
+  /** 예산 50% 감축이 실행된 상태 */
   isB50?: boolean;
+  /** 예산 100% 소진이 실행된 상태(50% 줄과 100% 줄을 함께 보인다) */
   isB100?: boolean;
+  /** 자동 조치(결제 Degraded)가 걸린 상태 */
   isAuto?: boolean;
+  /** 실시간 표가 낡아 대체 표시로 그리는 상태 */
   isStale?: boolean;
+  /** 거래 사건이 60초 넘게 끊긴 상태 */
   isGap?: boolean;
 }
 
