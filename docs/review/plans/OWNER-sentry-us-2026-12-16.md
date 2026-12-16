@@ -98,6 +98,6 @@
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
-| plan | owner-sentry-us-plan | claude-opus-5-5 | 2026-12-16T18:43+09:00 | 2026-12-16T18:45+09:00 |
+| plan | owner-sentry-us-plan | claude-opus-5-5 | 2026-12-16T18:43+09:00 | 2026-12-16T19:01+09:00 |
 | test | owner-sentry-us-test | claude-opus-5-5 | 2026-12-16T18:46+09:00 | 2026-12-16T18:58+09:00 |
 | review | owner-sentry-us-review | claude-opus-5-5 | 2026-12-16T18:48+09:00 | 2026-12-16T19:00+09:00 |
