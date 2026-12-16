@@ -39,6 +39,7 @@ import {
   timeSyncBytes,
   until,
 } from './support.js';
+import { gapsMs, gridMismatchMs, MAX_BEAT_MEDIAN_MS, MAX_GRID_MISMATCH_MS, median, type Sent } from './grid.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
 let valkey: ValkeyContainer;
@@ -747,7 +748,7 @@ describe('S-T42 ⑪ S-T31 ② 실제 소켓의 바깥 경계(RF-T11, COR-08)', (
   );
 
   test(
-    'S-T14 ① RF-T12 받기를 멈춘 실제 연결은 보내기 버퍼가 256KiB에 닿으면 그 연결만 1초 간격이 되고(realtime_gw_buffer_slow_connections 1, realtime_gw_degraded 0), 다시 받으면 BatchInterval 1000 뒤 묶음 serverTimeMs가 1,000ms 안팎 간격이며, 버퍼가 빈 뒤 차례 30번(30초 근처) 뒤 BatchInterval 100을 받고 게이지가 0이다. 받는 연결은 100 그대로다',
+    'S-T14 ① RF-T12 받기를 멈춘 실제 연결은 보내기 버퍼가 256KiB에 닿으면 그 연결만 1초 간격이 되고(realtime_gw_buffer_slow_connections 1, realtime_gw_degraded 0), 다시 받으면 BatchInterval 1000 뒤 묶음이 1,000ms 격자의 차례마다 오며, 버퍼가 빈 뒤 차례 30번(30초 근처) 뒤 BatchInterval 100을 받고 게이지가 0이다. 받는 연결은 100 그대로다',
     async () => {
       // 시작 파일이 게이지 둘을 0으로 낸다(ADR-0298 결정 7)
       const m0 = await svc.metrics();
@@ -792,34 +793,40 @@ describe('S-T42 ⑪ S-T31 ② 실제 소켓의 바깥 경계(RF-T11, COR-08)', (
         await slow.next(isInterval(1_000), 10_000);
         await sleep(5_500);
         expect(slow.ws.readyState).toBe(slow.ws.OPEN); // 1MiB에 닿지 않았다(1013 아님)
-        const frames = slow.frames();
-        const i1000 = frames.findIndex(isInterval(1_000));
-        // 다시 받은 뒤(+300ms부터) 보낸 묶음끼리의 간격: '1,000ms 이상 지난 첫 박자'라 1,000ms에서 박자 하나(100ms) 안쪽.
-        // 실제 타이머라 허용 폭을 아래 50ms·위 50ms [가정]로 둔다(경계는 허브 시험이 가짜 시계로 본다)
-        const later = frames.slice(i1000 + 1).filter(isDelta).filter((f) => f.serverTimeMs >= resumedAt + 300);
-        const gaps = later.slice(1).map((f, i) => f.serverTimeMs - later[i]!.serverTimeMs);
-        expect(gaps.length).toBeGreaterThanOrEqual(3);
-        // 실측값을 남긴다(계획 '## 시험 결과'에 옮겨 적는다, WIR-04)
-        console.info(`[S-T14 ① 실측] 1초 간격 묶음 사이 ms 최소 ${Math.min(...gaps)} 최대 ${Math.max(...gaps)} (${gaps.length}개)`);
-        for (const g of gaps) {
-          expect(g).toBeGreaterThanOrEqual(1_000 - 50);
-          expect(g).toBeLessThanOrEqual(1_000 + 100 + 50);
-        }
+        const i1000 = slow.frames().findIndex(isInterval(1_000));
         expect(await gaugeOf('realtime_gw_buffer_slow_connections')).toBe(1);
 
         // 버퍼가 빈 뒤(다시 받은 뒤) 차례 30번(30초 근처) 뒤 BatchInterval 100. 받기를 멈춘 동안은 버퍼가 64KiB 아래로 내려가지 않으므로 30초 전에는 오지 않는다.
-        // 차례 30번은 다시 받은 뒤 첫 낮은 차례(버퍼가 빈 뒤 1초 안)부터 그 뒤 29번의 1,000ms 격자다. 그래서 아래는 29 × 1,000 − 50ms,
-        // 위는 첫 차례까지 1초와 비우는 시간을 더한 30,000 + 1,500ms다(RF-T12. 처음 둔 아래 30,000 − 50은 첫 차례를 한 번 더 센 시험 결함, 실측 29,158ms)
+        // 차례 30번은 다시 받은 뒤 첫 낮은 차례(버퍼가 빈 뒤 1초 안)부터 그 뒤 29번의 1,000ms 격자다. 첫 낮은 차례의 격자 시각은 다시 받은 때보다
+        // 박자 하나까지 앞일 수 있어(그 차례를 맡은 박자만 뒤다) 아래는 29 × 1,000 − 박자 100 − 타이머 여유 50 [가정]ms,
+        // 위는 첫 차례까지 1초와 비우는 시간을 더한 30,000 + 1,500ms다(RF-T12)
         await slow.next(isInterval(100), 40_000, i1000 + 1);
         const back = Date.now() - resumedAt;
         console.info(`[S-T14 ① 실측] 다시 받은 뒤 BatchInterval 100까지 ${back}ms`);
-        expect(back).toBeGreaterThanOrEqual(29 * 1_000 - 50);
-        expect(back).toBeLessThanOrEqual(30_000 + 1_500);
-        expect(await gaugeOf('realtime_gw_buffer_slow_connections')).toBe(0);
-        // 되돌린 뒤 묶음은 100ms 박자에 온다(보내는 쪽 타이머가 박자 하나둘을 비울 수 있어 300ms 안쪽으로 본다. 1초 간격이면 950ms 이상이다)
         // 맺은 때의 첫 BatchInterval 100(0번)이 아니라 1000 알림 뒤의 100을 찾는다(RF-T12, CI 실패 PR #27)
         const i100 = slow.frames().findIndex((f, i) => i > i1000 && isInterval(100)(f));
         expect(i100).toBeGreaterThan(i1000);
+
+        // 다시 받은 뒤(+300ms부터) 되돌릴 때까지의 묶음은 1,000ms 격자의 차례마다 하나씩, 격자 차례가 된 뒤 첫 박자에 온다(ADR-0298 결정 5).
+        // 묶음 사이 간격은 정상이어도 박자 하나만큼 줄거나 늘므로(CI 실측 901·1,001ms) 보지 않고, 모든 묶음을 설명하는 격자가 있는지 본다.
+        // 박자 시각은 박자마다 받는 fast의 묶음에서 읽는다(grid.ts, 틀린 서버는 test/grid.test.ts)
+        const sentOf = (f: DeltaFrame): Sent => ({ atMs: f.serverTimeMs, lastVersion: Math.max(...f.sections.filter((x) => x.sectionIndex === 14).map((x) => x.sectionVersion)) });
+        const turns = slow.frames().slice(i1000 + 1, i100).filter(isDelta).filter((f) => f.serverTimeMs >= resumedAt + 300).map(sentOf);
+        const beats = fast.frames().filter(isDelta).map(sentOf);
+        // 되돌림은 낮은 차례 30번째라 그 앞이 29개, +300ms 거르기로 빠지는 것이 많아야 하나다
+        expect(turns.length).toBeGreaterThanOrEqual(28);
+        const gaps = gapsMs(turns);
+        const beatMedian = median(gapsMs(beats.filter((b) => b.atMs >= turns[0]!.atMs && b.atMs <= turns.at(-1)!.atMs)));
+        const mismatch = gridMismatchMs(turns, beats);
+        // 실측값을 남긴다(계획 '## 시험 결과'에 옮겨 적는다, WIR-04)
+        console.info(`[S-T14 ① 실측] 격자 어긋남 ${mismatch}ms, 묶음 ${turns.length}개 사이 ms 최소 ${Math.min(...gaps)} 최대 ${Math.max(...gaps)}, 박자 가운데값 ${beatMedian}ms`);
+        expect(beatMedian).toBeLessThanOrEqual(MAX_BEAT_MEDIAN_MS); // fast가 박자를 재는 자 노릇을 한다
+        expect(mismatch).toBeLessThanOrEqual(MAX_GRID_MISMATCH_MS);
+
+        expect(back).toBeGreaterThanOrEqual(29 * 1_000 - 150);
+        expect(back).toBeLessThanOrEqual(30_000 + 1_500);
+        expect(await gaugeOf('realtime_gw_buffer_slow_connections')).toBe(0);
+        // 되돌린 뒤 묶음은 100ms 박자에 온다(보내는 쪽 타이머가 박자 하나둘을 비울 수 있어 300ms 안쪽으로 본다. 1초 간격이면 약 900ms 이상이다)
         await sleep(800);
         const after = slow.frames().slice(i100 + 1).filter(isDelta);
         expect(after.length).toBeGreaterThanOrEqual(3);
