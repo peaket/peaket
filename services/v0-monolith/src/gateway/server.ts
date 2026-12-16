@@ -25,6 +25,7 @@ export interface V0GatewayOptions {
   traceId?: () => string;
 }
 
+/** 지표로 내보내는 누적 수. 요청 결과와 토큰 거절 까닭을 각각 센다 */
 export interface V0GatewayCounters {
   requests: Record<GatewayOutcome, number>;
   tokenRejections: Record<TokenRejection, number>;
@@ -60,6 +61,10 @@ function rawHead(status: number, headers: OutgoingHttpHeaders): string {
   return `${lines.join('\r\n')}\r\n\r\n`;
 }
 
+/**
+ * 입구 서버를 만든다. 일반 요청과 WebSocket 업그레이드를 같은 순서의 판정으로 넘기고, HTTPS·관리 포트는 listen이 연다.
+ * 닫기는 처리 중인 요청을 유예까지 기다린 뒤 소켓을 정리한다.
+ */
 export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
   const { config } = options;
   const clock = options.clock ?? systemClock;
@@ -110,6 +115,7 @@ export function createV0Gateway(options: V0GatewayOptions): V0Gateway {
     return { ok: true, identity, ip };
   }
 
+  /** 입구가 직접 내는 오류를 응답한다. 머리를 이미 보냈다면 더 쓸 수 없으니 연결만 끊는다 */
   function sendProblem(res: ServerResponse, problem: GatewayProblem): void {
     if (res.headersSent) {
       res.destroy();

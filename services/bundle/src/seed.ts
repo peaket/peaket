@@ -89,7 +89,10 @@ export interface SeedResult {
 /** Redis에 붙는 시간 한도(실행 도구의 v0 관리 스크립트와 같은 30초, loadtest/run.mjs ADMIN_REDIS_STARTUP_MS, 코드 리뷰 M4) */
 export const SEED_STARTUP_TIMEOUT_MS = 30_000;
 
-/** 환경 파일 둘에서 대기열·좌석 Redis와 purchase DB 주소 */
+/**
+ * 합본과 같은 서비스별 환경 파일 둘에서 대기열·좌석 Redis와 purchase DB 주소를 읽는다.
+ * 시드용 비밀을 따로 두지 않고, 파일이 빠지거나 값이 비면 그 이름을 담아 던진다.
+ */
 async function stageStores(envDir: string, read: (p: string) => Promise<string>) {
   const queueEnv = parseEnvFile(await read(join(envDir, 'queue-svc.env')), 'queue-svc.env');
   const purchaseEnv = parseEnvFile(await read(join(envDir, 'purchase-svc.env')), 'purchase-svc.env');
@@ -152,7 +155,11 @@ export async function closeEvent(eventId: string, o: { envDir: string; read?: (p
   }
 }
 
-/** 시드를 쓴다(환경 파일 폴더는 합본과 같다) */
+/**
+ * 회차를 연다: 대기열 일정 사본·회차 목록, 좌석 판매, purchase DB의 다시 만들기 표시를 차례로 쓴다.
+ * 같은 요청을 다시 보내도 좌석 세대(seatEpoch)는 그대로이고 created만 false가 된다(openSale이 멱등이다).
+ * 환경 파일 폴더는 합본과 같다.
+ */
 export async function seed(r: SeedRequest, o: { envDir: string; read?: (p: string) => Promise<string> }): Promise<SeedResult> {
   const stores = await stageStores(o.envDir, o.read ?? ((p: string) => readFile(p, 'utf8')));
   const { createDatabase, createHotRedis } = await import('@peaket/platform');

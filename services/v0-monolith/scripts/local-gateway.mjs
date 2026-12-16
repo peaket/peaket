@@ -92,6 +92,8 @@ export function hostAllowed(host, port) {
 }
 
 /**
+ * 시험 계정 고르기와 나머지 요청을 앱으로 넘기는 대역 서버를 연다.
+ * PEAKET_ENV=local이 아니면 던지고, 127.0.0.1에만 묶는다. 부르는 쪽이 반환된 서버를 닫는다.
  * @param {{ upstream: URL, port: number }} o
  */
 export function startLocalGateway(o) {

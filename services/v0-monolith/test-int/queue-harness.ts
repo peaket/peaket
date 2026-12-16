@@ -77,6 +77,10 @@ function flattenReply(v: unknown): string[] {
 
 let eventCounter = 0;
 
+/**
+ * 파일 하나가 공유하는 대기열 시험 무대. Valkey 컨테이너와 모놀리스(입장 루프 끔)를 띄우고,
+ * HTTP는 inject로, 회차 열기·입장 루프는 공개 함수로 부른다. 시계는 가짜라 시험이 1초 칸을 직접 민다.
+ */
 export class QueueHarness {
   private constructor(
     private readonly valkey: ValkeyContainer,

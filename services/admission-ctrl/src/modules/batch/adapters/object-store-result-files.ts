@@ -18,6 +18,10 @@ export const RESULT_OBJECT_KEY = /^queue\/fallback\/v1\/queues\/[A-Za-z0-9_-]{1,
 export class ObjectStoreResultFiles implements ResultFiles {
   constructor(private readonly objects: ResultObjectStore) {}
 
+  /**
+   * 파일 4,096개를 최대 64개씩 동시에 쓴다. 하나라도 실패하면 새 PUT을 시작하지 않고,
+   * 진행 중인 PUT이 끝난 뒤 첫 오류를 던진다. 그래서 게시 표시를 쓰지 않고 다음 주기에 다시 시도할 수 있다(ADR-0232 결정 12).
+   */
   async write(eventId: string, group: ShuffleGroup, files: ReadonlyMap<string, Record<string, number>>): Promise<void> {
     if (!EVENT_ID.test(eventId)) throw new Error(`회차 ID 모양이 틀렸다: ${eventId}`);
     for (const prefix of files.keys()) if (!PREFIX.test(prefix)) throw new Error(`결과 파일 앞자리 모양이 틀렸다: ${prefix}`);

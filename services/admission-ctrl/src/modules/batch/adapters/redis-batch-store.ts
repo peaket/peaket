@@ -292,6 +292,7 @@ function parseEmergency(raw: string): EmergencyMark | null {
   }
 }
 
+/** RB-35 다시 공시 이력(recommit:{구간})의 JSON 배열 읽기. 한 줄이라도 모양이 틀리면 null이다(멈춘다) */
 function parseRecommits(raw: string): RecommitMark[] | null {
   try {
     const v = JSON.parse(raw) as unknown;

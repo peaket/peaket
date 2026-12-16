@@ -18,6 +18,7 @@ export const R2_DELAY_MS = 7 * DAY_MS;
 /** 그 시각의 KST 날짜(YYYY-MM-DD) */
 export const kstDateKey = (at: Date): string => new Date(at.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
 
+/** KST 날짜가 영업일인가(토·일과 공휴일 파일의 날이 아니다) */
 export function isKstBusinessDay(dateKey: string, holidays: ReadonlySet<string>): boolean {
   const weekday = new Date(`${dateKey}T00:00:00Z`).getUTCDay();
   return weekday !== 0 && weekday !== 6 && !holidays.has(dateKey);
@@ -96,6 +97,7 @@ export function planTasks(refs: readonly EventRef[], states: ReadonlyMap<string,
       continue;
     }
     if (state.completed === 'R2' && now.getTime() < times.R3.getTime() && state.lastDaily !== today) {
+      // 매일 쌓기의 예정 시각은 그날 KST 0시다(다른 할 일과 같은 순서로 정렬한다)
       tasks.push({ eventId: ref.eventId, stage: 'R2', kind: 'DAILY', due: new Date(Date.parse(`${today}T00:00:00Z`) - KST_OFFSET_MS) });
     }
   }

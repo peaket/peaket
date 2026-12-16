@@ -37,6 +37,7 @@ export interface StartPlan {
   shadow: boolean;
 }
 
+/** 환경 값으로 시작 갈래를 고른다. 그림자는 Lease 선출·리더 루프·제어 gRPC·RB-35·묶음 게시를 켜지 않고 목표 계산만 한다 */
 export function startPlanOf(env: Record<string, string | undefined>): StartPlan {
   if (env.PEAKET_ADMISSION_SHADOW === '1') return { elector: false, leader: false, control: false, rb35: false, batch: false, shadow: true };
   return { elector: true, leader: true, control: true, rb35: true, batch: true, shadow: false };

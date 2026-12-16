@@ -1,4 +1,4 @@
-// trust-reassess 통합 시험(실제 Kafka·Valkey·ClickHouse 컨테이너). 작성만 하고 이 시험 커밋에서는 실행하지 않는다.
+// trust-reassess 통합 시험(실제 Kafka·Valkey·ClickHouse 컨테이너). Docker 엔진이 필요해 통합 시험 단계에서 돌린다.
 // Docker 게이트를 잡은 뒤 `pnpm --filter @peaket/trust-reassess test:integration`으로 돌린다.
 import { fileURLToPath } from 'node:url';
 import { testReport } from '../../packages/config/vitest/report.mjs';

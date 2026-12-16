@@ -24,6 +24,10 @@ export interface InventoryModuleOptions {
 
 @Module({})
 export class InventoryModule {
+  /**
+   * 포트에 어댑터를 묶고 컨트롤러·소켓·만료 루프를 등록한다.
+   * 만료 간격과 허용 출처는 여기서 먼저 검사해 잘못된 설정이면 서비스가 뜨기 전에 멈춘다.
+   */
   static register(o: InventoryModuleOptions): DynamicModule {
     if (o.expiryIntervalMs !== false && !(Number.isInteger(o.expiryIntervalMs) && o.expiryIntervalMs >= 10)) {
       throw new Error(`만료 루프 간격은 10ms 이상 정수이거나 false다: ${String(o.expiryIntervalMs)}`);

@@ -11,12 +11,15 @@ const RECONNECT_MS = 1_000;
 /** TCP 생존 확인을 처음 보내기까지(0이면 운영체제 기본 2시간이라 조용히 죽은 연결을 늦게 안다, 2차 리뷰) [가정] */
 const KEEPALIVE_INITIAL_DELAY_MS = 10_000;
 
+/** 변경분 받기 포트에, 시작·종료를 기다릴 수 있는 수명 관리 두 개를 더한 것 */
 export interface PgDeltaFeed extends DeltaFeed {
-  /** LISTEN이 시작될 때까지 기다린다 */
+  /** LISTEN이 시작될 때까지 기다린다. 첫 연결이 실패하면 그 거부를 그대로 돌려준다 */
   ready(): Promise<void>;
+  /** 다시 붙기 예약을 취소하고 연결을 닫는다. 닫은 뒤에는 다시 붙지 않는다 */
   close(): Promise<void>;
 }
 
+/** 알림 본문의 좌석 상태로 받아들이는 값. 이 밖의 값이 든 알림은 다른 프로그램이 낸 것으로 보고 버린다 */
 const STATUSES = new Set(['AVAILABLE', 'HELD', 'SOLD']);
 
 /** 알림 본문이 변경분 모양인지(같은 DB를 쓰는 다른 무언가가 같은 채널에 낸 값은 버린다) */
@@ -31,7 +34,10 @@ function parse(payload: string): SeatDelta | undefined {
   }
 }
 
-/** DB 주소로 LISTEN 전용 연결을 연다 */
+/**
+ * DB 주소로 LISTEN 전용 연결을 연다. 앱의 DB 풀과 따로 두어, 받기 연결이 끊겨도 좌석 요청은 계속 돌게 한다.
+ * 연결이 끊기면 RECONNECT_MS 뒤 다시 붙고, 그동안의 변경분을 잃었을 수 있으면 onGap으로 알린다.
+ */
 export function createPgDeltaFeed(databaseUrl: string): PgDeltaFeed {
   const listeners = new Set<(delta: SeatDelta, raw: string) => void>();
   const gapListeners = new Set<() => void>();

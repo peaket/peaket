@@ -19,6 +19,10 @@ type Env = Record<string, string | undefined>;
 const list = (v: string | undefined) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
+/**
+ * 환경 값을 읽는다. 필수 값이 없거나 local·ci 밖에서 스키마 레지스트리 주소가 없으면 던진다(시작하지 않는다).
+ * 공연일은 PEAKET_INV_EVENT_DATES(JSON 글)나 PEAKET_INV_EVENT_DATES_FILE 가운데 하나로 받는다.
+ */
 export function loadInvConfig(env: Env) {
   const need = ['PEAKET_ENV', 'PEAKET_KAFKA_BROKERS', 'PEAKET_INV_CLICKHOUSE_URL', 'PEAKET_INV_EVENT_DATES_FILE'];
   const missing = need.filter((k) => !env[k] && !(k === 'PEAKET_INV_EVENT_DATES_FILE' && env.PEAKET_INV_EVENT_DATES));

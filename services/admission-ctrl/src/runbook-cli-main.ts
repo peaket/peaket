@@ -36,6 +36,7 @@ export function isControlInvocation(argv: readonly string[], env: Readonly<Recor
   }
 }
 
+/** 서비스별 제어 gRPC 주소 목록(쉼표로 나눈 환경 값). 값이 없는 서비스는 넣지 않는다 */
 function controlAddresses(env: Readonly<Record<string, string | undefined>>): Partial<Record<RunbookControlService, string[]>> {
   const out: Partial<Record<RunbookControlService, string[]>> = {};
   for (const [service, name] of Object.entries(CONTROL_ADDR_ENV) as [RunbookControlService, string][]) {
@@ -102,6 +103,7 @@ export interface RunbookCliMainOptions {
   readonly clock?: Clock;
 }
 
+/** argv와 환경 값으로 진입점을 조립하고 CLI 끝 코드를 돌려준다(제어 갈래는 대기열 Redis를 열지 않는다) */
 export async function runRunbookCliMain(o: RunbookCliMainOptions): Promise<number> {
   const env = o.env;
   const clock = o.clock ?? systemClock;

@@ -11,7 +11,7 @@ export const PORTONE_DEFAULT_PG_PROVIDER = 'SIMULATOR';
 /** 채널 키 → 하위 결제사(포트원 V2 PgProvider 값, BUILD_ORDER PRF-203). 결제창 인증이 받은 채널 키로 답의 channel을 만든다 */
 export type PortoneChannelTable = ReadonlyMap<string, string>;
 
-/** 토스 모양 오류 코드 → 포트원 상태 코드와 type */
+/** 토스 모양 오류 코드 → 포트원 상태 코드와 type. 여기 없는 코드는 원래 상태·코드를 그대로 쓴다 */
 const ERROR: ReadonlyMap<string, { status: number; type: string }> = new Map([
   ['ALREADY_PROCESSED_PAYMENT', { status: 409, type: 'ALREADY_PAID' }],
   ['DUPLICATED_ORDER_ID', { status: 409, type: 'ALREADY_PAID' }],
@@ -47,7 +47,10 @@ type TossView = Record<string, unknown> & { status?: string; paymentKey?: string
 
 const errorBody = (type: string, message: unknown) => ({ type, message });
 
-/** 엔진의 답을 포트원 모양으로 바꾼다. mapOk는 200 답의 본문을 바꾼다 */
+/**
+ * 엔진의 답을 포트원 모양으로 바꾼다. mapOk는 200 답의 본문을 바꾼다.
+ * INVALID_REQUEST는 부르는 쪽이 정한 type으로 바꾼다(승인은 409 INFORMATION_MISMATCH, 나머지는 400 INVALID_REQUEST).
+ */
 function translate(r: SimResponse, mapOk: (view: TossView) => unknown, invalidRequestType: string): SimResponse {
   if (r.drop) return r;
   const code = (r.body as { code?: string } | undefined)?.code;
@@ -64,10 +67,12 @@ export function portoneConfirmResponse(r: SimResponse): SimResponse {
   return translate(r, (v) => ({ pgTxId: v.lastTransactionKey ?? v.txId, ...(v.approvedAt === null || v.approvedAt === undefined ? {} : { paidAt: v.approvedAt }) }), 'INFORMATION_MISMATCH');
 }
 
+/** 인증 답은 엔진의 값을 그대로 쓴다(오류만 포트원 모양으로 바꾼다) */
 export function portoneAuthenticateResponse(r: SimResponse): SimResponse {
   return translate(r, (v) => v, 'INVALID_REQUEST');
 }
 
+/** 취소 답을 포트원 cancellation 모양으로 바꾼다(마지막 취소 기록을 쓴다) */
 export function portoneCancelResponse(r: SimResponse): SimResponse {
   return translate(
     r,
@@ -79,6 +84,7 @@ export function portoneCancelResponse(r: SimResponse): SimResponse {
   );
 }
 
+/** 조회 답을 포트원 Payment 모양으로 바꾼다(채널 표로 하위 결제사를 채운다) */
 export function portoneQueryResponse(r: SimResponse, channels: PortoneChannelTable = new Map()): SimResponse {
   return translate(r, (v) => portoneView(v, channels), 'INVALID_REQUEST');
 }

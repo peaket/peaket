@@ -1,4 +1,5 @@
 // 단위 시험(Vitest). 공용 패키지·결제 모듈·시뮬레이터는 원본으로 잇는다(빌드 없이 시험, packages/platform과 같은 방식).
+// 실행: pnpm --filter @peaket/v0-monolith test [파일]. Docker·DB 없이 돈다.
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { testReport } from '../../packages/config/vitest/report.mjs';

@@ -170,6 +170,10 @@ export interface NotifyListener {
 
 let eventCounter = 0;
 
+/**
+ * 파일 하나가 공유하는 좌석 시험 무대. 컨테이너·모놀리스(루프 끔)를 한 번 띄우고,
+ * 서비스와 같은 DB 풀로 공개 함수를 부른다. 변경분은 실제 포트의 WebSocket과 LISTEN으로 함께 본다.
+ */
 export class SeatHarness {
   private admin_: SeatAdmin | undefined;
   private feedReady_: Promise<void> | undefined;

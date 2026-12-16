@@ -43,6 +43,9 @@ export interface DegradeJudge {
   tick(monoMs: number): DegradedChange[];
 }
 
+/**
+ * 판정기를 만든다. 창은 startMonoMs부터 10초씩 나누고, 허브가 tick을 부를 때만 닫는다(타이머를 두지 않는다).
+ */
 export function createDegradeJudge(startMonoMs: number): DegradeJudge {
   let degraded = false;
   let windowStart = startMonoMs;

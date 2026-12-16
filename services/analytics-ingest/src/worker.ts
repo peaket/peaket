@@ -60,8 +60,13 @@ export interface AnalyticsIngestOptions {
   readonly maxWaitMs?: number;
 }
 
+/** 소비자 그룹 이름. 다시 적재(backfill)면 운영 그룹과 겹치지 않게 버리는 그룹을 쓴다 */
 export const analyticsGroupId = (env: string, backfillTag?: string) => (backfillTag ? `peaket.analytics-ingest.${env}.backfill-${backfillTag}` : `peaket.analytics-ingest.${env}`);
 
+/**
+ * 거래·제어 클러스터와 텔레메트리 클러스터를 묶음 실행기 둘로 띄운다.
+ * 시작은 둘 다 준비됐을 때 풀리고, stop은 둘 다 처리 중 묶음을 기다린 뒤(한도까지) 멈춘다.
+ */
 export function startAnalyticsIngest(o: AnalyticsIngestOptions): { started: Promise<void>; stop(): Promise<void> } {
   // 모르는 열거 기호는 원래 기호 그대로 싣는다(브론즈는 원문 보관, §2.6)
   const reader = createAvroReader({ source: o.schemas, readerSchemas: READER_SCHEMAS, keepUnknownSymbols: true });
@@ -69,6 +74,7 @@ export function startAnalyticsIngest(o: AnalyticsIngestOptions): { started: Prom
     const out = await reader.decode(m.topic, m.value ?? new Uint8Array());
     if (out.kind !== 'record') return out;
     const value: DecodedEvent = {
+      // 계약 이름(peaket.trade.OrderEvent)의 마지막 조각이 레코드 이름이다
       record: out.recordName.slice(out.recordName.lastIndexOf('.') + 1),
       key: m.key,
       schemaId: out.schemaId,

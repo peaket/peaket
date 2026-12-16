@@ -27,6 +27,7 @@ class CommandTimeout extends Error {
   readonly code = 'timeout';
 }
 
+/** `ms` 안에 답하지 않으면 CommandTimeout으로 거절한다. 늦게 온 원래 답은 이미 진 경주라 쓰지 않는다 */
 function within<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

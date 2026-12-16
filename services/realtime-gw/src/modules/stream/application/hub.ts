@@ -165,6 +165,10 @@ interface Conn {
   turnOpen: 'turn' | 'switch' | undefined;
 }
 
+/**
+ * 허브 하나를 만든다(파드에 하나). 연결 입장·프레임 수신·박자·내리기를 맡는다.
+ * 바깥으로 나가는 것은 구독기 호출과 onMetric·onDegradedChange뿐이고, 상태는 모두 이 함수 안의 Map·Set에 둔다.
+ */
 export function createStreamHub(d: StreamHubDeps): StreamHub {
   const conns = new Map<StreamConnection, Conn>();
   /** 채널 → 그 구역을 구독한 연결 */
@@ -202,6 +206,7 @@ export function createStreamHub(d: StreamHubDeps): StreamHub {
   /** 1초가 된 박자(또는 맺은 때) t에서 첫 차례: t + 100 × ((연결 번호 mod 10) + 1)(ADR-0298 결정 5) */
   const firstTurn = (conn: Conn, t: number): number => t + BATCH_INTERVAL_MS * ((conn.serial % TURN_SPREAD_SLOTS) + 1);
 
+  /** 버퍼 1초 여부를 바꾸고 게이지를 맞춘다. 어느 쪽으로 바뀌든 이어진 낮은 차례 수는 0부터 다시 센다 */
   const setBufferSlow = (conn: Conn, slow: boolean): void => {
     if (conn.bufferSlow === slow) return;
     conn.bufferSlow = slow;
@@ -226,6 +231,7 @@ export function createStreamHub(d: StreamHubDeps): StreamHub {
     void done.finally(() => inFlight.delete(done));
   };
 
+  /** 연결을 채널 구독자 집합에 넣는다. 그 채널의 첫 연결(0 → 1)일 때만 구독기를 부른다 */
   const join = (conn: Conn, sectionIndex: number): void => {
     const channel = sectionChannel(conn.eventId, sectionIndex);
     let set = byChannel.get(channel);
@@ -238,6 +244,7 @@ export function createStreamHub(d: StreamHubDeps): StreamHub {
     call(() => d.subscriber.subscribe(channel, (message: string) => onMessage(channel, message)));
   };
 
+  /** 연결을 채널 집합에서 뺀다. 마지막 연결(1 → 0)일 때만 해제를 부르고 채널 기억을 지운다 */
   const leave = (conn: Conn, sectionIndex: number): void => {
     const channel = sectionChannel(conn.eventId, sectionIndex);
     const set = byChannel.get(channel);
@@ -248,6 +255,7 @@ export function createStreamHub(d: StreamHubDeps): StreamHub {
     }
   };
 
+  /** 연결을 모든 색인에서 지우고 구독을 푼다. 보내지 못한 쌓인 묶음은 버린다 */
   const detach = (conn: Conn): void => {
     conns.delete(conn.c);
     const same = byToken.get(conn.tokenId);
@@ -262,6 +270,7 @@ export function createStreamHub(d: StreamHubDeps): StreamHub {
     setBufferSlow(conn, false);
   };
 
+  /** 연결을 한 번만 닫는다. 두 번 불러도 닫힘 코드는 처음 것 하나다 */
   const closeConn = (conn: Conn, code: number, reason: string): void => {
     if (conn.closed) return;
     conn.closed = true;
@@ -300,6 +309,7 @@ export function createStreamHub(d: StreamHubDeps): StreamHub {
     if (inTick && !conn.bufferSlow) judge.record(Math.max(0, d.clock.monotonicMs() - tickDueMs));
   };
 
+  /** 메시지를 그 연결의 쌓인 묶음에 넣는다. 세대가 바뀌면 이전 묶음을 그 자리에서 보내고, 상한에 닿으면 지금 묶음을 보낸다 */
   const enqueue = (conn: Conn, m: SeatDeltaMessage): void => {
     // 쌓인 것과 세대가 다르면 쌓인 것을 바로 보내고 새로 쌓는다(한 묶음에는 한 세대만)
     if (conn.pending && conn.pending.seatEpoch !== m.seatEpoch) flush(conn);

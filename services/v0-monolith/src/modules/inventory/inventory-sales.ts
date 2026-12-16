@@ -6,6 +6,10 @@ import type { SeatSales } from './domain/sales.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * 공개 함수에 들어온 값을 검사한다. 틀린 값은 DB에 닿기 전에 RangeError로 거절한다.
+ * `'in'`으로 확인하는 이유는 부르는 함수마다 필요한 칸이 달라서다(unsell은 accountId를 받지 않는다).
+ */
 function check(holdId: unknown, nowMs: unknown, more: { accountId?: unknown; orderId?: unknown }): void {
   if (typeof holdId !== 'string' || !UUID.test(holdId)) throw new RangeError('홀드 ID는 UUID다');
   if ('accountId' in more && !(typeof more.accountId === 'string' && more.accountId.length >= 1 && more.accountId.length <= 1024)) {

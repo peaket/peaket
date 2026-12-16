@@ -9,6 +9,7 @@ export const DEFAULT_SCHEDULE_KEY = 'ops-calendar/upcoming-onsales.json';
 export const ENVIRONMENTS = ['local', 'ci', 'demo', 'staging', 'prod'] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
 
+/** PEAKET_ENV를 배포 환경 이름으로 읽는다. 없으면 undefined, 아는 값이 아니면 ConfigError다 */
 export function parseEnvName(env: NodeJS.ProcessEnv): Environment | undefined {
   const value = env.PEAKET_ENV;
   if (value === undefined || value === '') return undefined;
@@ -18,6 +19,7 @@ export function parseEnvName(env: NodeJS.ProcessEnv): Environment | undefined {
   return value as Environment;
 }
 
+/** `--now <ISO>`를 ms로 읽는다. 인자가 없으면 지금 시각, 값이 깨졌으면 null이다(부르는 쪽이 사용법을 알리고 끝낸다) */
 export function parseNowArg(argv: readonly string[]): number | null {
   const i = argv.indexOf('--now');
   if (i < 0) return Date.now();
@@ -27,6 +29,7 @@ export function parseNowArg(argv: readonly string[]): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/** 환경 값이 없거나 빈 글자면 ConfigError로 시작 전에 멈춘다(빈 값으로 도는 것보다 낫다) */
 export function requireEnv(env: NodeJS.ProcessEnv, name: string): string {
   const v = env[name];
   if (!v) throw new ConfigError(`${name}가 없습니다`);

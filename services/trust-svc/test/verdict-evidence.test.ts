@@ -1,6 +1,6 @@
 // 판정 근거 조회(trust.proto TrustEvidenceService.GetVerdictEvidence, docs/features/bot-defense.md §12·B-T15 ①)의 단위 시험.
-// 이의 심사(ops-svc, 아직 없음) 자리에서 실제 gRPC 서버를 띄워 클라이언트로 부른다. 저장소는 메모리 판(실제 Valkey는 test-int/verdict-evidence.int.test.ts).
-// 근거 키는 실제 ScoreRisk 판정으로 만든다(재평가 출처만 그 작업자가 아직 없어 시험 도구로 넣는다).
+// 이의 심사(ops-svc F-06-7)가 부르는 자리에서 실제 gRPC 서버를 띄워 클라이언트로 부른다. 저장소는 메모리 판(실제 Valkey는 test-int/verdict-evidence.int.test.ts).
+// 근거 키는 실제 ScoreRisk 판정으로 만든다(재평가 출처의 근거는 제품 경로가 아직 쓰지 않아 시험 도구로 넣는다).
 // 부르는 신원을 ops-svc로 줄이는 것은 메시 L7 허용 목록 몫이라 여기서 보지 않는다(B-T15 ②, BUILD_ORDER HOT-400).
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
@@ -189,7 +189,7 @@ describe('판정 근거 조회', () => {
       device_challenges_passed: 0,
       device_challenges_failed: 0,
     });
-    // 대기 중 재평가의 격리(그 작업자는 아직 없어 근거 키를 시험 도구로 넣는다): 사유 SHARED_PATTERN, 출처 REASSESS
+    // 대기 중 재평가의 격리(근거 키는 제품 경로가 아직 쓰지 않아 시험 도구로 넣는다): 사유 SHARED_PATTERN, 출처 REASSESS
     await judge(w, { pid: 'pid-z', eventId: 'ev-z', deviceId: DEVICE_B }, 'FAILED');
     await judge(w, { context: 'VERIFICATION', shuffle: 'NONE', pid: 'pid-z', eventId: 'ev-z', deviceId: DEVICE_B }, 'FAILED');
     w.features.putEvidence('pid-ra', EVENT, { eventKey: '0190f3a1-7c2e-7a00-8000-0000000000ee', deviceRef: REF_B, hardSignal: 'NONE', reason: 'SHARED_PATTERN', source: 'REASSESS', profileVersion: 15, decidedAtMs: at - 123_456 });

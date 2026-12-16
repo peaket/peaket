@@ -39,6 +39,7 @@ export async function openScheduleOf(schedules: EventSchedules, eventId: string,
   return s;
 }
 
+/** 사람 키를 옛 pid부터 읽어 이 계정의 첫 대기 참여를 찾는다. verify 칸은 기록이 가리키는 필드가 있을 때만 읽는다. 없으면 ENTRY_NOT_FOUND */
 export async function findEntry(store: VerificationStore, c: Caller): Promise<FoundEntry> {
   for (const pid of personsOf(c)) {
     const ref = entryRefOf(await store.readDup(pid, c.eventId));

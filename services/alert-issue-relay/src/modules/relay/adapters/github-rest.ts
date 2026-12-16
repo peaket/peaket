@@ -24,6 +24,7 @@ interface IssueView {
   labels?: unknown;
 }
 
+/** 이슈의 labels 칸은 { name } 객체 배열이지만 글자 배열도 받는다(가짜 GitHub·옛 응답) */
 const labelNames = (labels: unknown): string[] =>
   (Array.isArray(labels) ? labels : []).map((l) => (typeof l === 'string' ? l : typeof l === 'object' && l !== null && typeof (l as { name?: unknown }).name === 'string' ? (l as { name: string }).name : ''));
 
@@ -54,6 +55,10 @@ export class GitHubRest implements GitHubIssuesPort {
     });
   }
 
+  /**
+   * 열린 경보 티켓을 쪽마다 100건씩 끝까지 읽어 지문 줄이 같은 것을 찾는다.
+   * 지문은 본문 안의 글이라 목록 질의가 거르지 못하므로, 받은 뒤 상태·라벨·지문을 다시 본다.
+   */
   async findOpen(fingerprint: string): Promise<IssueRef | null> {
     for (let page = 1; ; page++) {
       const res = await this.#request('GET', '/repos/{owner}/{name}/issues', { owner: this.#o.owner, name: this.#o.repository }, { state: 'open', labels: ALERT_LABEL, per_page: 100, page });
@@ -110,6 +115,7 @@ export class GitHubRest implements GitHubIssuesPort {
       headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    // 설치 토큰이 무르면(401) 버리고 한 번만 다시 받는다(무한 재시도를 막는다)
     if (res.status === 401 && !retried) {
       this.#token = undefined;
       return this.#request(method, path, params, query, body, true);

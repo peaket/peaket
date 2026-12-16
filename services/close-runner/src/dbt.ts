@@ -21,6 +21,7 @@ export interface DbtVars {
   holidays?: readonly string[];
 }
 
+/** dbt에 넘기기 전에 값을 검사한다(셸 없이 고정 인자로 넘기므로 형식 검사가 곧 안전 경계다) */
 export function checkVars(v: DbtVars): DbtVars {
   for (const [name, id] of [['event_id', v.event_id], ['run_id', v.run_id], ['onsale_run', v.onsale_run], ['carry_run', v.carry_run]] as const) {
     if (id !== undefined && id !== null && !UUID.test(id)) throw new Error(`${name}는 소문자 UUID여야 한다`);
@@ -70,6 +71,7 @@ export function spawnDbt(bin: string, cwd: string, env: NodeJS.ProcessEnv): DbtE
       }, timeoutMs);
       child.on('error', (err) => {
         clearTimeout(timer);
+        // 실행 파일을 찾지 못하면 셸과 같은 127로 알린다
         resolve({ code: 127, tail: `${tail}\n${err.message}`.slice(-4_000), timedOut });
       });
       child.on('close', (code) => {

@@ -7,7 +7,9 @@ import { randomBytes } from 'node:crypto';
 import { DEFAULT_CONFIRM_LATENCY, latencySampler, seededRandom, type LatencySpec } from './latency.js';
 import { kstIso, systemClock, type SimClock } from './time.js';
 
+/** 결제창 인증 뒤 승인 기한 10분(토스 규칙) */
 export const CONFIRM_DEADLINE_MS = 10 * 60_000;
+/** 토스 모양 경로의 멱등키 보관 15일(토스 규칙) */
 export const IDEMPOTENCY_RETENTION_MS = 15 * 24 * 3_600_000;
 /** 포트원 모양 경로의 멱등키 보관 3시간(payment §2.1 멱등키 규격, BUILD_ORDER HOT-140) */
 export const PORTONE_IDEMPOTENCY_RETENTION_MS = 3 * 3_600_000;
@@ -196,6 +198,7 @@ export class PgSimulatorEngine {
     return true;
   }
 
+  /** 장애를 넣는다. times를 생략하면 reset까지 계속 걸린다 */
   addFault(f: Fault): void {
     this.faults.push({ fault: f, remaining: f.times ?? Number.POSITIVE_INFINITY });
   }
@@ -262,6 +265,10 @@ export class PgSimulatorEngine {
     return { status: 200, body: { paymentId: paymentKey, paymentToken: portoneToken, txId, orderId: a.orderId, amount: a.amount } };
   }
 
+  /**
+   * 승인. 같은 멱등키의 같은 요청은 보관한 답을 다시 주고, 다른 본문이면 422다.
+   * 승인 전에 결제창 값·토큰·주문 ID 재사용을 차례로 확인하고, 기다리는 동안 같은 주문이 먼저 승인됐는지 한 번 더 본다.
+   */
   confirm(c: { paymentKey: string; orderId: string; amount: number }, idemKey?: string, portone?: PortoneCallOptions): Promise<SimResponse> {
     const fp = JSON.stringify(['confirm', c.paymentKey, c.orderId, c.amount, portone?.token ?? null, portone?.txId ?? null]);
     return this.idempotent('confirm', idemKey, fp, c.orderId, portone?.retentionMs ?? IDEMPOTENCY_RETENTION_MS, async (fault) => {
@@ -497,6 +504,10 @@ export class PgSimulatorEngine {
     });
   }
 
+  /**
+   * 멱등 처리의 공통 길. 보관 기간이 지난 기록은 꺼낼 때 지우고, 같은 키·같은 본문이면 보관한 답을 준다.
+   * 응답 유실·5xx·409·429는 다시 처리할 수 있게 보관하지 않는다(transient).
+   */
   private async idempotent(
     op: Op,
     idemKey: string | undefined,
@@ -534,6 +545,7 @@ export class PgSimulatorEngine {
     }
   }
 
+  /** op와 주문 ID가 맞는 첫 장애를 꺼내 횟수를 하나 줄인다. 횟수를 다 쓰면 목록에서 지운다 */
   private takeFault(op: Op, orderId: string | undefined): FaultKind | undefined {
     const i = this.faults.findIndex((a) => a.fault.op === op && (a.fault.orderId === undefined || a.fault.orderId === orderId) && a.remaining > 0);
     if (i < 0) return undefined;
@@ -543,6 +555,7 @@ export class PgSimulatorEngine {
     return armed.fault;
   }
 
+  /** 승인 기한(10분)이 지난 READY 결제를 EXPIRED로 바꾼다 */
   private expireIfDue(p: Payment): void {
     if (p.status === 'READY' && this.clock.now() - p.requestedAt > CONFIRM_DEADLINE_MS) this.setStatus(p, 'EXPIRED');
   }

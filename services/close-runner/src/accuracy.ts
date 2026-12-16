@@ -18,6 +18,7 @@ export interface Reconciliation {
 
 /** 순수 계산: 결제사별 골드 판매 대금과 회차 환급 합을 정산서와 견준다 */
 export function reconcile(goldSalesByPg: ReadonlyMap<string, number>, goldRefund: number, statements: readonly StatementTotals[]): Reconciliation {
+  // 정산서가 없으면 돈 대조를 할 수 없으므로 판매 금액·환급 둘 다 보류한다(fail-closed)
   if (statements.length === 0) return { failed: ['sales_amount', 'refunds'], detail: '정산서 없음' };
   const failed = new Set<string>();
   const parts: string[] = [];

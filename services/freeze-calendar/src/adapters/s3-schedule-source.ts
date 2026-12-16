@@ -24,6 +24,7 @@ export class S3ScheduleSource implements ScheduleSource {
         retryMode: 'standard',
         maxAttempts: 3,
         requestChecksumCalculation: 'WHEN_REQUIRED',
+        // endpoint를 주지 않았으면 환경 변수·공유 설정 파일의 endpoint URL이 끼어들지 않게 한다.
         ...(o.endpoint ? { endpoint: o.endpoint, forcePathStyle: true } : { ignoreConfiguredEndpointUrls: true }),
       });
   }

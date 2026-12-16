@@ -45,6 +45,11 @@ export interface PulseEmitterOptions {
   readonly onError?: (err: unknown) => void;
 }
 
+/**
+ * 1초마다 토픽마다 모든 파티션에 박동 하나를 보낸다.
+ * 앞 박동이 아직 돌고 있으면 이번 차례는 건너뛴다(밀린 박동이 늦게 도착해 신선도를 거짓으로 나쁘게 만들지 않게).
+ * 파티션 목록은 30초마다 다시 물어, 파티션을 늘려도 프로세스를 다시 띄울 필요가 없다.
+ */
 export class PulseEmitter {
   readonly #o: PulseEmitterOptions;
   readonly #parts = new Map<string, number[]>();
@@ -75,6 +80,7 @@ export class PulseEmitter {
   start(): void {
     if (this.#timer) return;
     this.#timer = setInterval(() => {
+      // 앞 보내기가 아직 끝나지 않았으면 이번 차례를 건너뛴다(보내기가 겹치지 않게).
       if (this.#busy) return;
       this.#busy = true;
       this.beat()

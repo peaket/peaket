@@ -1,6 +1,7 @@
 // /_t/rum 처리(계획 docs/review/plans/F-01-12-local.md §4·§6, ADR-0439).
-// 본문은 RumSample 하나 또는 배열이다(빈 배열은 지표 없이 성공). 앱은 x-peaket-app 머리가 정본이고,
-// 본문 app이 queue-room이면 web으로 정규화한다. 경로 라벨은 템플릿만 받고 앱마다 상한을 둔다.
+// 부르는 곳은 ingest-app.ts다(입구 셋 가운데 화면 성능 표본을 맡는다).
+// 본문은 RumSample 하나 또는 배열이다(빈 배열은 지표 없이 성공). 앱은 x-peaket-app 머리(HTTP 헤더)가 정본이고,
+// 본문 app이 queue-room이면 web으로 정규화한다. 경로 라벨은 화면 경로 템플릿(`/queue/[eventId]` 꼴)만 받고 앱마다 상한을 둔다.
 import { RumSample, type RumSampleOutput } from '@peaket/contracts/asyncapi';
 import {
   type DropReason,
@@ -13,6 +14,7 @@ import {
 export const HEADER_APPS = new Set(['web', 'partner', 'console', 'scanner']);
 /** 본문 app 가운데 머리 값이 아닌 것의 정규화(계획 §6 '앱 라벨') */
 const BODY_APP_ALIASES: Record<string, string> = { 'queue-room': 'web' };
+/** 경로에 박힌 실제 ID(라벨로 쓰면 시계열이 끝없이 늘어난다)를 찾는 표식 */
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 export interface RumOutcome {
@@ -20,7 +22,7 @@ export interface RumOutcome {
   dropped?: Array<{ reason: DropReason; count: number }>;
 }
 
-/** 본문 JSON을 RumSample 하나 또는 배열로 읽는다. 계약에 맞지 않으면 undefined(요청 전체를 버린다) */
+/** 본문 JSON을 RumSample 하나 또는 배열로 읽는다. 계약에 맞지 않으면 undefined다(배열은 원소 하나만 어긋나도 요청 전체를 버린다) */
 export function parseRumSamples(text: string): RumSampleOutput[] | undefined {
   let raw: unknown;
   try {
@@ -44,7 +46,8 @@ export function normalizeBodyApp(app: string): string {
 }
 
 /**
- * 앱마다 경로 라벨 상한(200 [가정])을 지킨다. `?`·`#`·UUID 같은 실제 값이 든 경로와 상한을 넘은 경로는 `_other`로 모은다.
+ * 앱마다 경로 라벨 상한(200 [가정])을 지킨다. 경로에 실제 값이 들어오면 지표 시계열이 끝없이 늘어나므로,
+ * `?`·`#`·UUID 같은 실제 값이 든 경로와 상한을 넘은 경로는 `_other`로 모은다.
  * 한 번 받아들인 라벨은 다시 세지 않는다(같은 경로가 반복되어도 상한을 먹지 않는다).
  */
 export class RouteLabels {
@@ -69,8 +72,9 @@ export class RouteLabels {
 }
 
 /**
- * eventKey 중복 제거용 프로세스 안 LRU(10,000개·10분 [가정], 계획 §6).
- * 복제 사이 중복은 남는 한계다(ADR-0439 결과와 트레이드오프).
+ * eventKey 중복 제거용 프로세스 안 LRU(Least Recently Used: 가장 오래 안 쓴 것부터 버리는 표, 10,000개·10분 [가정], 계획 §6).
+ * 재전송·재시도로 같은 표본이 다시 와도 지표를 두 번 더하지 않는다.
+ * 프로세스마다 따로 기억하므로 복제(파드) 사이의 중복은 남는 한계다(ADR-0439 결과와 트레이드오프).
  */
 export class EventKeyLru {
   private readonly seenAt = new Map<string, number>();
@@ -97,6 +101,7 @@ export class EventKeyLru {
     return false;
   }
 
+  /** 상한을 넘으면 넣은 차례가 오래된 키부터, 수명이 지난 키는 바로 버린다(Map이 넣은 차례를 지킨다) */
   private evict(now: number): void {
     for (const [key, at] of this.seenAt) {
       if (this.seenAt.size <= this.max && now - at < this.ttlMs) break;
@@ -106,8 +111,9 @@ export class EventKeyLru {
 }
 
 /**
- * 검사가 끝난 표본들을 지표로 바꾼다. 요청 결과는 다음 차례다:
+ * 검사가 끝난 표본들을 지표로 바꾸고 요청 결과를 고른다. 결과는 다음 차례다:
  * 빈 배열·정상 = accepted, 모두 중복 = duplicate, 경로 거절이 하나라도 있으면 route_rejected.
+ * 앱이 어긋난 요청은 표본을 하나도 지표에 더하지 않는다(app_rejected).
  */
 export function ingestRumSamples(
   samples: RumSampleOutput[],
@@ -143,7 +149,7 @@ export function ingestRumSamples(
   return { result, ...(dropped.length ? { dropped } : {}) };
 }
 
-/** 표본 하나를 계획 §6의 이름·라벨 지표로 바꾼다. sampleRate는 곱하지 않는다 */
+/** 표본 하나를 계획 §6의 이름·라벨 지표로 바꾼다. sampleRate(표본 비율)를 곱해 추정하지 않고 받은 값을 그대로 센다 */
 export function applySample(metrics: TelemetryMetrics, sample: RumSampleOutput, app: string, route: string): void {
   const deviceClass = sample.deviceClass ?? 'unknown';
   const labels = { app, route };
@@ -151,6 +157,7 @@ export function applySample(metrics: TelemetryMetrics, sample: RumSampleOutput, 
   const observe = (metric: { observe(values: typeof withDevice, value: number): void }, value: number | undefined) => {
     if (value !== undefined) metric.observe(withDevice, value);
   };
+  // marks는 밀리초로 오지만 지표 이름이 `_seconds`라 1000으로 나눠 초로 바꾼다.
   const observeRoute = (metric: { observe(values: { app: string; route: string }, value: number): void }, valueMs: number | undefined) => {
     if (valueMs !== undefined) metric.observe(labels, valueMs / 1000);
   };

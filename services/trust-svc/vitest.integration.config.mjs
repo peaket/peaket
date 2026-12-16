@@ -1,4 +1,5 @@
-// 통합 시험(실제 Valkey 8.1 컨테이너). pnpm test:integration. Docker 엔진이 없으면 실패한다(건너뛰지 않는다, packages/platform과 같음).
+// 통합 시험(실제 Valkey 8.1 컨테이너). 실행: Docker 엔진을 켠 뒤 `corepack pnpm --filter @peaket/trust-svc test:integration [파일 경로]`.
+// Docker 엔진이 없으면 실패한다(건너뛰지 않는다, packages/platform과 같음).
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { testReport } from '../../packages/config/vitest/report.mjs';

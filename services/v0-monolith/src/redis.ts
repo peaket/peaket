@@ -26,6 +26,7 @@ export interface V0Redis extends RedisCommander {
   close(): Promise<void>;
 }
 
+/** 시작할 때 붙지 못했거나, 시작 마감 안에 인사(HELLO)까지 못 마쳤을 때 낸다 */
 export class RedisConnectError extends Error {
   constructor() {
     // 주소(비밀번호가 들 수 있다)를 싣지 않는다
@@ -36,6 +37,11 @@ export class RedisConnectError extends Error {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/**
+ * 대기열 Redis 연결을 만든다. 시작 마감(startupTimeoutMs) 안에 붙지 못하면 RedisConnectError를 던진다.
+ * 돌려주는 sendCommand는 소켓에 쓰지 못한 명령만 한 번 다시 보내고, close는 남은 응답을 잠깐 기다린 뒤 끊는다.
+ * 재연결 간격은 50ms에서 시작해 두 배씩 늘리되 1초를 넘지 않는다(시작 전에 포기한 뒤에는 재시도하지 않는다).
+ */
 export async function createV0Redis(url: string, o: { startupTimeoutMs?: number } = {}): Promise<V0Redis> {
   const startupTimeoutMs = o.startupTimeoutMs ?? REDIS_STARTUP_TIMEOUT_MS;
   let started = false;
@@ -73,6 +79,7 @@ export async function createV0Redis(url: string, o: { startupTimeoutMs?: number 
   started = true;
 
   return {
+    /** 연결이 끊겨 소켓에 못 쓴 명령만 한 번 다시 보낸다. 쓴 뒤 실패는 결과를 모르므로 다시 보내지 않는다 */
     async sendCommand(args) {
       try {
         return await client.sendCommand(args);
@@ -83,6 +90,7 @@ export async function createV0Redis(url: string, o: { startupTimeoutMs?: number 
         return client.sendCommand(args);
       }
     },
+    /** 남은 응답을 기다리되 CLOSE_GRACE_MS가 지나면 끊는다(응답 없는 노드에 매달리지 않게) */
     async close() {
       const closed = client.close().then(
         () => 'closed' as const,

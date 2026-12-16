@@ -53,6 +53,7 @@ export type TokenRejection =
 
 export const TOKEN_REJECTIONS: readonly TokenRejection[] = ['malformed', 'alg', 'typ', 'kid', 'signature', 'issuer', 'audience', 'expired', 'not_yet_valid', 'claims'];
 
+/** 검증 결과. 신원을 믿어도 되는지와, 거절이면 어느 검사에서 걸렸는지 함께 돌려준다 */
 export type TokenResult = { ok: true; identity: FanIdentity } | { ok: false; reason: TokenRejection };
 
 export interface TokenVerifierOptions {
@@ -63,6 +64,7 @@ export interface TokenVerifierOptions {
   clock: Clock;
 }
 
+/** 공개키 목록이 규칙에 맞지 않을 때 낸다. 문구에 키 값 자체는 싣지 않는다 */
 export class JwksError extends Error {
   override name = 'JwksError';
 }
@@ -82,6 +84,7 @@ function decodeBase64Url(part: string): Buffer | undefined {
   return BASE64URL.test(part) ? Buffer.from(part, 'base64url') : undefined;
 }
 
+/** base64url 조각을 JSON 객체로 읽는다. JSON이 아니거나 객체가 아니면 undefined다(던지지 않는다) */
 function decodeJsonPart(part: string): Record<string, unknown> | undefined {
   const bytes = decodeBase64Url(part);
   if (!bytes) return undefined;
@@ -93,6 +96,7 @@ function decodeJsonPart(part: string): Record<string, unknown> | undefined {
   }
 }
 
+/** JWK 좌표로 Node 공개키를 만든다. 곡선 위의 점이 아니면 createPublicKey가 던진다 */
 function publicKeyOf(jwk: { x: string; y: string }): KeyObject {
   return createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y }, format: 'jwk' });
 }
@@ -151,7 +155,11 @@ export function accessTokenFromCookie(cookie: string | string[] | undefined): st
 
 const claimText = (v: unknown, chars: RegExp, min: number): v is string => typeof v === 'string' && v.length >= min && v.length <= MAX_CLAIM_LENGTH && chars.test(v);
 
-/** 토큰 검증 함수를 만든다. 공개키는 만들 때 한 번 읽어 둔다 */
+/**
+ * 토큰 검증 함수를 만든다. 공개키는 만들 때 한 번만 읽어 둔다.
+ * 순서는 모양 → 머리(alg·typ·kid) → 서명 → 본문(iss·aud·exp·nbf·claims)이다.
+ * 서명을 본문보다 먼저 보는 이유는, 서명이 틀린 토큰의 본문을 믿고 읽지 않기 위해서다.
+ */
 export function createTokenVerifier(options: TokenVerifierOptions): (token: string) => TokenResult {
   const keys = new Map(options.jwks.keys.map((k) => [k.kid, publicKeyOf(k)]));
   const { issuer, clock } = options;

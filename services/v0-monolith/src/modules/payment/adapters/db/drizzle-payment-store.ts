@@ -12,7 +12,7 @@ const ts = (ms: number) => sql`to_timestamp(${ms}::double precision / 1000)`;
 export class DrizzlePaymentStore implements PaymentStore {
   constructor(private readonly database: Database) {}
 
-  /** CONFIRMING 행을 넣는다. 그 주문의 행이 이미 있으면 already-exists */
+  /** CONFIRMING 행을 넣는다. order_id가 유일하므로 그 주문의 행이 이미 있으면 already-exists(결제사를 부르지 않는다) */
   async insertConfirming(r: { orderId: string; eventId: string; pg: string; paymentKey: string; amount: number; nowMs: number }): Promise<PaymentInsert> {
     const paymentId = randomUUID();
     const res = await this.database.transaction(
@@ -27,6 +27,7 @@ export class DrizzlePaymentStore implements PaymentStore {
     return res.rows.length === 0 ? { kind: 'already-exists' } : { kind: 'inserted', paymentId };
   }
 
+  /** CONFIRMING일 때만 APPROVED로 바꾼다. 이미 끝난 행을 덮어써 승인·실패 결과가 뒤집히지 않게 하는 조건이다 */
   async markApproved(paymentId: string, approvedAtMs: number): Promise<void> {
     await this.database.transaction(
       (tx) => tx.execute(sql`update v0_payment set status = 'APPROVED', approved_at = ${ts(approvedAtMs)} where payment_id = ${paymentId} and status = 'CONFIRMING'`),
@@ -34,6 +35,7 @@ export class DrizzlePaymentStore implements PaymentStore {
     );
   }
 
+  /** CONFIRMING일 때만 FAILED로 바꾼다. failure에는 결과와 결제사 코드를 남겨 나중에 원인을 가릴 수 있게 한다 */
   async markFailed(paymentId: string, failure: string): Promise<void> {
     await this.database.transaction(
       (tx) => tx.execute(sql`update v0_payment set status = 'FAILED', failure = ${failure} where payment_id = ${paymentId} and status = 'CONFIRMING'`),

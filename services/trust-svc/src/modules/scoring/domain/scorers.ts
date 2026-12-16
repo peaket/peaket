@@ -106,6 +106,7 @@ const ageScore: Scorer = {
   },
 };
 
+/** 차례가 중요하다: Android UA에는 'Linux'가, iPad UA에는 'Macintosh'가 들어 있어 좁은 쪽을 먼저 본다 */
 const PLATFORMS: readonly (readonly [RegExp, string])[] = [
   [/Android/i, 'Android'],
   [/iPhone|iPad|iPod/i, 'iOS'],
@@ -114,8 +115,13 @@ const PLATFORMS: readonly (readonly [RegExp, string])[] = [
   [/CrOS/i, 'Chrome OS'],
   [/Linux/i, 'Linux'],
 ];
+/** Client Hints 값은 따옴표로 감싸 온다(예: '"Windows"', '?0'). 따옴표를 떼고 공백을 지운다 */
 const unquote = (v: string | undefined): string | undefined => v?.replaceAll('"', '').trim();
 
+/**
+ * User-Agent와 Client Hints가 말하는 플랫폼·모바일 여부가 다르면 위험이다.
+ * 한쪽 값이 없거나 'Unknown'이면 견주지 않는다(모르는 것을 불일치로 세지 않는다)
+ */
 const consistencyScore: Scorer = {
   name: 'ConsistencyScore',
   score: (i, p) => {

@@ -1,5 +1,8 @@
-// 런북 제어 명령 CLI(F-02-7, 계획 6.2·6.6). draft → sign → run.
+// 런북 제어 명령 CLI(F-02-7, 계획 6.2·6.6, docs/features/control-tower.md §3). draft → sign → run.
 // 실제 KMS·S3는 deps 포트가 맡고, 이 파일은 묶음 모양·서명·사전 검증·감사 순서·전송만 한다.
+// draft는 프리셋으로 묶음을 만들고, commander들이 sign으로 각자 서명하며, run이 감사 intent를 남긴 뒤 받는 서비스마다 제어 gRPC로 보내고 감사 result에 결과를 남긴다.
+// 끝 코드: 0 적용, 2 사용법·모양 오류, 3 서명 확인 실패, 4 전송 실패·부분 적용, 5 받는 쪽 거부, 6 감사·KMS·주소 같은 바깥 의존 실패.
+// 시험은 test/f027-runbook-cli-control.test.ts(RB-35 진입점을 거치는 control 갈래)와 test/f027-s3-audit-sink.test.ts가 본다.
 import { parseArgs } from 'node:util';
 import { canonicalizeRunbook, type Clock, parseRunbookControl, RUNBOOK_BUNDLE_VALID_MS, RUNBOOK_REASON_MAX, runbookApprovalOf, type RunbookControlBundle, type RunbookService, type RunbookSignature, uuidv7, verifyRunbookControl } from '@peaket/platform';
 import { keyForSigner, type CommanderKeyLike, operatorKeysOf } from './keys.js';
@@ -50,7 +53,11 @@ interface AuditFailed {
   reason: string;
 }
 
-/** 전송 실패를 결과 사유로 옮긴다(rejected:는 받는 쪽 거부, replayed는 적용으로 센다) */
+/**
+ * gRPC 오류를 감사 결과의 사유 글로 옮긴다.
+ * DEADLINE_EXCEEDED(4)는 send-deadline, UNAVAILABLE(14)은 unavailable:…, 그 밖은 send-failed다.
+ * ALREADY_EXISTS(6)는 'conflict'일 때만 conflict이고, 그 밖은 replayed(이미 적용됨)로 센다(계획 §3.3).
+ */
 function failureReasonOf(err: unknown): string {
   const code = (err as { code?: number }).code;
   const message = err instanceof Error ? err.message : '';
@@ -102,6 +109,7 @@ function readControlFile(deps: ControlCliDeps, path: string): { raw: Record<stri
   return { raw, bundle: parsed.bundle, signatures };
 }
 
+/** 파일이 런북 제어 묶음인지(bundle.kind가 있는 꼴) 파일만 보고 가른다(RB-35 묶음과 구분) */
 export function isControlFile(deps: ControlCliDeps, path: string | undefined): boolean {
   if (!path) return false;
   try {
@@ -122,6 +130,7 @@ function paramsOf(list: readonly string[]): Map<string, string> {
   return out;
 }
 
+/** 프리셋으로 서명 전 묶음을 만든다. 만든 뒤 parseRunbookControl로 모양을 한 번 더 확인한다 */
 function draft(args: string[], deps: ControlCliDeps): number {
   const preset = args[0] as ControlPreset;
   if (!isControlPreset(preset)) throw new ControlCliError(`알 수 없는 프리셋이다: ${preset ?? '(없음)'}`);
@@ -161,6 +170,7 @@ function draft(args: string[], deps: ControlCliDeps): number {
   return EXIT.ok;
 }
 
+/** 서명자 키를 찾아 정규화 바이트에 KMS로 서명하고, 같은 keyId의 옛 서명을 바꿔 쓴다 */
 async function sign(args: string[], deps: ControlCliDeps): Promise<number> {
   const { values } = parseArgs({ args, options: { in: { type: 'string' }, signer: { type: 'string' }, key: { type: 'string' } } });
   if (!values.in || !values.signer) throw new ControlCliError('--in·--signer가 필요하다');
@@ -186,6 +196,11 @@ async function sign(args: string[], deps: ControlCliDeps): Promise<number> {
   return EXIT.ok;
 }
 
+/**
+ * 이 프리셋의 결과가 있어야 하는 받는 서비스 집합(계획 6.2).
+ * 판매 일시정지는 세 곳(purchase-svc·admission-ctrl·queue-svc)이 모두 적용해야 하고,
+ * 대체 결제사 전환은 payment-svc와 admission-ctrl 둘이다. 모르는 종류면 null이다(서명 확인 실패로 끝낸다).
+ */
 function expectedServicesOf(kind: string): readonly RunbookService[] | null {
   switch (kind) {
     case 'CONTROL_KIND_SALE_PAUSE':
@@ -202,8 +217,14 @@ function expectedServicesOf(kind: string): readonly RunbookService[] | null {
   }
 }
 
+/** 순서와 겹침을 무시하고 두 서비스 목록이 같은 집합인가 */
 const sameServiceSet = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && [...b].sort().every((v, i) => [...a].sort()[i] === v);
 
+/**
+ * 서명 확인 → 받는 서비스 집합 확인 → 이전 감사 결과 확인 → intent 기록 → 주소마다 전송 → result 기록 순서로 돈다.
+ * 이전 결과가 PARTIAL·FAILED면 앞서 적용된 줄은 그대로 두고 실패한 주소에만 같은 명령 ID·판·서명으로 다시 보낸다(계획 §3.3).
+ * 감사 기록이나 전송에 실패하면 결과를 남기지 않고 바깥 의존 실패(6)로 끝난다.
+ */
 async function run(args: string[], deps: ControlCliDeps): Promise<number> {
   const { values } = parseArgs({ args, options: { in: { type: 'string' } } });
   if (!values.in) throw new ControlCliError('--in이 필요하다');

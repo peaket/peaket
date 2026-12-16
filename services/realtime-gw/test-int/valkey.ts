@@ -52,6 +52,10 @@ async function until(ok: () => boolean, what: string): Promise<void> {
   throw new Error(`${what}이(가) 30초 안에 되지 않았다`);
 }
 
+/**
+ * Valkey 컨테이너를 띄우고 PING에 답할 때까지 기다린다.
+ * 이름은 rtgw-it-로 시작하므로 stop()이 이 시험이 띄운 것만 지운다.
+ */
 export async function startValkey(): Promise<ValkeyContainer> {
   const name = `rtgw-it-${randomBytes(4).toString('hex')}`;
   const port = await freePort();

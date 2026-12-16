@@ -6,6 +6,7 @@ import { DrizzlePaymentStore } from './adapters/db/drizzle-payment-store.js';
 import { paymentsWith } from './application/payments.js';
 import type { Payments } from './domain/payment.js';
 
+/** 결제 행 어댑터와 결제사 연결을 묶어 결제 확정 함수를 만든다(조립 파일이라 층 규칙 밖이다) */
 export function createPayments(database: Database, gateway: PaymentGatewayPort): Payments {
   return paymentsWith(new DrizzlePaymentStore(database), gateway);
 }

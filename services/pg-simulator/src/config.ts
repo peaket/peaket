@@ -17,6 +17,7 @@ export class SimulatorConfigError extends Error {
   override name = 'SimulatorConfigError';
 }
 
+/** 환경 값을 검사해 실행 설정을 만든다. 운영이거나 값이 틀리면 SimulatorConfigError를 던진다 */
 export function loadSimulatorConfig(env: Readonly<Record<string, string | undefined>>): SimulatorConfig {
   const peaketEnv = env.PEAKET_ENV;
   if (!peaketEnv || !(SIMULATOR_ENVS as readonly string[]).includes(peaketEnv)) {

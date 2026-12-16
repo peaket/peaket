@@ -1,4 +1,5 @@
 // 대기열 v0의 규칙 값과 사람 하나의 대기 상태(docs/features/queue-admission.md §13).
+// Redis·HTTP를 모르는 순수한 값과 판정 결과만 둔다. 어댑터(Lua)와 시험이 같은 이름을 쓴다.
 
 /** 차례가 온 뒤 입장을 기다려 주는 시간(POL-008, 15분). 정확히 15분까지는 유효하고 넘으면 만료다 */
 export const ADMISSION_GRACE_MS = 15 * 60 * 1000;
@@ -32,7 +33,11 @@ export interface QueueSnapshot {
   saleEndsAtMs?: number;
 }
 
-/** 저장소가 본 사람 하나의 자리 */
+/**
+ * 저장소가 본 사람 하나의 자리.
+ * `called`는 차례가 왔지만 아직 입장 확정을 하지 않은 상태이고, `admitted`는 입장 확정을 마친 상태다.
+ * `called`가 15분을 넘기면 조회에서 `EXPIRED`로 보이지만, 조회는 값을 지우지 않는다. `admit`이 만료를 판정해 차례 기록을 지운다.
+ */
 export type PersonPlace =
   | { kind: 'waiting'; seq: number; ahead: number }
   | { kind: 'called'; seq: number; calledAtMs: number }

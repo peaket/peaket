@@ -40,8 +40,13 @@ export interface OpsRtRun {
   stop(): Promise<void>;
 }
 
+/** 운영 그룹 이름. backfillTag가 있으면 그룹을 따로 만들어 운영 그룹의 커밋 위치를 건드리지 않는다 */
 export const opsRtGroupId = (env: string, backfillTag?: string) => (backfillTag ? `peaket.ops-rt.${env}.backfill-${backfillTag}` : `peaket.ops-rt.${env}`);
 
+/**
+ * 묶음 실행기 둘(거래 클러스터·텔레메트리 클러스터)을 만들어 함께 돌린다.
+ * 둘은 같은 싱크와 그룹 이름을 쓰고, 커밋은 각 묶음의 쓰기가 끝난 뒤에만 한다.
+ */
 export function startOpsRt(o: OpsRtOptions): OpsRtRun {
   const reader = createAvroReader({ source: o.schemas, readerSchemas: o.readerSchemas });
   const decode = async (m: ConsumedMessage): Promise<DecodeOutcome> => {

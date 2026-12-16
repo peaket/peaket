@@ -26,7 +26,7 @@ export class HoneypotController {
       fetchSite: header(req.headers, 'sec-fetch-site'),
       purpose: header(req.headers, 'sec-purpose'),
       routerPrefetch: header(req.headers, 'next-router-prefetch'),
-      // 이 머리는 검증 없이 그대로 믿는다. 바깥의 x-user-*를 지우는 gw-fan과 호출자를 gw-fan으로 줄이는 메시 정책이 아직 없어, 그 전에는 위조할 수 있다(ADR-0249 배포 조건)
+      // 이 머리는 검증 없이 그대로 믿는다. gw-fan은 바깥의 x-user-*를 지우지만, 이 경로로 부르는 쪽을 gw-fan으로 줄이는 메시 정책이 아직 없어 그 전에는 위조할 수 있다(ADR-0249 배포 조건)
       pid: header(req.headers, 'x-user-pid'),
       pidPrev: header(req.headers, 'x-user-pid-prev'),
       eventId: typeof q.e === 'string' ? q.e : undefined,

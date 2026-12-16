@@ -18,6 +18,10 @@ export interface BookingModuleOptions {
 
 @Module({})
 export class BookingModule {
+  /**
+   * 주문 저장소와, 다른 모듈이 공개한 좌석 판매·결제·발권 함수를 이 모듈의 포트에 꽂는다.
+   * 네 함수가 같은 DB를 쓰므로 모듈 하나가 DB 하나를 받는다.
+   */
   static register(o: BookingModuleOptions): DynamicModule {
     return {
       module: BookingModule,

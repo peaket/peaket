@@ -1,5 +1,5 @@
 // 원본 검사 B-T9 ①: 차단 기기 목록(tr:block)을 새로 올리는 코드는 라벨 반영 저장소 한 곳뿐이다(docs/features/bot-defense.md §9 '올리는 조건', trust.proto ApplyLabel 주석).
-// 추가 검증 실패·허니팟 적중·재평가 후보 같은 자동 신호의 코드에는 차단 키를 쓰는 길이 없다. 재평가 작업자(trust-reassess)는 아직 없다(BUILD_ORDER OPS-180).
+// 추가 검증 실패·허니팟 적중·재평가 후보 같은 자동 신호의 코드에는 차단 키를 쓰는 길이 없다. 재평가 작업자(trust-reassess)는 후보만 내고 차단 키를 쓰지 않는다(BUILD_ORDER OPS-180).
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

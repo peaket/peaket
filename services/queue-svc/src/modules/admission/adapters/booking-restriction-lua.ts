@@ -2,7 +2,7 @@
 // 판 번호가 저장한 판보다 클 때만 st·until·rid·ver를 한 번에 바꾼다. 같은 판은 TTL만 다시 세우고 changed false,
 // 옛 판은 TTL도 건드리지 않고 changed false다(10분마다 같은 판을 다시 보내는 작업과 docs/data.md `q:rst`).
 // 수명: ACTIVE면 until + 1일(끝이 없으면 30일), LIFTED면 30일. until + 1일이 이미 지났으면 PEXPIREAT가 키를 지운다.
-// ARGV: 1 상태, 2 제한 ID, 3 until(없으면 빈 글), 4 판 번호, 5 지금(ms)
+// KEYS: 1 q:rst:{account}. ARGV: 1 상태, 2 제한 ID, 3 until(없으면 빈 글), 4 판 번호, 5 지금(ms)
 export const SET_BOOKING_RESTRICTION_LUA = `
 local current = redis.call('HGET', KEYS[1], 'ver')
 local day = 86400000

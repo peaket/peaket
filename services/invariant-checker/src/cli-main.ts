@@ -19,6 +19,7 @@ export interface CliIo {
   stderr(s: string): void;
 }
 
+/** 설정대로 검사하고 결과 파일을 쓴 뒤 끝 코드를 낸다. 연 연결은 finally에서 모두 닫는다 */
 async function check(argv: readonly string[], env: Readonly<Record<string, string | undefined>>, io: CliIo): Promise<0 | 1> {
   const cfg = parseCliArgs(argv, env);
   const records = cfg.records ? parseRecords(readFileSync(cfg.records, 'utf8')) : undefined;

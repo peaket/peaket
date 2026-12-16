@@ -28,6 +28,7 @@ export const isTicketAlert = (a: AlertInput): boolean => a.labels.severity === '
 
 export const issueTitle = (a: AlertInput, mask: (text: string) => string): string => `[SEV3] ${mask(a.labels.alertname ?? 'alert')}`;
 
+/** 티켓 본문: 요약(있으면) → 지문 줄 → 라벨·주석 목록. 지문 줄은 한 줄 전체여야 hasFingerprint가 찾는다 */
 export function issueBody(a: AlertInput, mask: (text: string) => string): string {
   const lines: string[] = [];
   const summary = mask(a.annotations?.summary ?? '');

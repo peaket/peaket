@@ -107,6 +107,11 @@ export class CollectEvidence {
     while (this.#inflight.size > 0) await Promise.allSettled([...this.#inflight]);
   }
 
+  /**
+   * 대상 하나를 뜨고 파일마다 올린 뒤 manifest.json을 올린다.
+   * manifest를 올리지 못했거나 올린 파일이 하나도 없으면 failed, 일부만 실패했으면 partial, 모두 올렸으면 uploaded다.
+   * 올린 바이트는 이 함수가 끝나면 들고 있지 않는다(디스크에 쓰지 않는다).
+   */
   async #collect(target: EvidenceTarget, alerts: readonly WebhookAlert[], collectedAt: string): Promise<void> {
     const startedMs = this.#o.clock.monotonicMs();
     const snapshot = await this.#o.sources[target.kind].snapshot(target);

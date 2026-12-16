@@ -30,6 +30,7 @@ export interface Rb35Params {
   newRound?: number;
 }
 
+/** 서명 대상 묶음. 이 객체를 RFC 8785로 정규화한 바이트에 서명한다 */
 export interface Rb35Bundle {
   v: 1;
   commandId: string;
@@ -45,6 +46,7 @@ export interface SignatureEntry {
   sig: string;
 }
 
+/** 묶음과 서명 목록. draft가 만들고 sign이 서명을 더해 파일로 주고받는 꼴이다 */
 export interface SignedBundle {
   bundle: Rb35Bundle;
   signatures: SignatureEntry[];

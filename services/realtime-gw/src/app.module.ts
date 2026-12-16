@@ -8,6 +8,7 @@ import type { StreamGateway } from './modules/stream/index.js';
 
 export const STREAM_GATEWAY = Symbol.for('peaket.realtime-gw.streamGateway');
 
+/** Nest 생명주기에 맞춰 Fastify 서버에 TRACE 405 훅과 upgrade 처리기를 붙이고, 내릴 때 upgrade 처리기를 뗀다 */
 @Injectable()
 class StreamUpgradeBinding implements OnModuleInit, OnApplicationBootstrap, BeforeApplicationShutdown {
   constructor(

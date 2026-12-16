@@ -6,6 +6,7 @@ import { queueV1Queue } from '@peaket/contracts/proto';
 
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 
+/** queue.proto의 다섯 서비스 정의와 클라이언트 생성자. 한 번 읽어 두고 다시 쓴다(proto-loader가 느리고 정의는 실행 중에 바뀌지 않는다) */
 export interface QueuePackage {
   QueueService: grpc.ServiceClientConstructor;
   VerificationAppealService: grpc.ServiceClientConstructor;

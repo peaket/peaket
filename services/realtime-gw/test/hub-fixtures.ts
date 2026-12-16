@@ -50,6 +50,7 @@ export const SPEC = {
 export const WALL0 = Date.parse('2026-11-18T05:00:00.000Z') + 37;
 export const MONO0 = 12_345;
 
+/** 보낸 프레임과 닫힘을 모으는 가짜 연결. 시험이 bufferedAmount를 직접 바꿔 보내기 버퍼를 흉내 낸다 */
 export class FakeConn implements StreamConnection {
   readonly sent: Uint8Array[] = [];
   closes: Array<{ code: number; reason: string }> = [];
@@ -131,6 +132,10 @@ export interface Harness {
   open(o?: { eventId?: string; accountId?: string; expiresAtMs?: number; tokenId?: string }): FakeConn;
 }
 
+/**
+ * 허브와 가짜 시계·구독기·지표 수집을 한 묶음으로 만든다.
+ * sections로 회차별 구역 수를 정하고(기본 ev-1·ev-2가 20구역), open()은 연결마다 다른 토큰 jti를 준다.
+ */
 export function harness(o: { sections?: Record<string, number>; monotonic?: number } = {}): Harness {
   const clock = fakeClock({ now: WALL0, monotonic: o.monotonic ?? MONO0 });
   const sub = new FakeSubscriber();

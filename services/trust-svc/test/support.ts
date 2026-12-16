@@ -125,6 +125,10 @@ export interface World {
   flush(): Promise<void>;
 }
 
+/**
+ * 시험 한 판을 만든다: 가짜 시계·사람 확인 대역·메모리 저장소·기록기로 ScoreRisk를 조립한다.
+ * flush()는 응답 뒤로 미룬 쓰기가 끝날 때까지 기다린다
+ */
 export function world(o: { scorers?: readonly Scorer[]; rules?: RuleSet | null; deviceRef?: () => string | undefined; netClass?: (asn: number) => NetClass; intensity?: () => Intensity } = {}): World {
   const clock = fakeClock({ now: Date.UTC(2026, 10, 9, 1, 0, 0) });
   const human = recordingHuman();
@@ -160,6 +164,7 @@ export function world(o: { scorers?: readonly Scorer[]; rules?: RuleSet | null; 
   };
 }
 
+/** 사전 검증 요청의 기본값. 다른 맥락·값은 o로 덮는다 */
 export function request(o: Partial<ScoreRequest> = {}): ScoreRequest {
   return {
     context: 'PREVERIFY',

@@ -41,6 +41,7 @@ export class RelayAlerts {
     while (this.#inFlight.size > 0) await Promise.allSettled([...this.#inFlight]);
   }
 
+  /** 한 웹훅의 경보를 받은 차례대로 처리한다(같은 웹훅에 발생·해제가 함께 와도 순서를 지킨다) */
   async #process(alerts: AlertInput[]): Promise<void> {
     for (const alert of alerts) await this.#handle(alert);
   }

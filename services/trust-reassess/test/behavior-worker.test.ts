@@ -1,7 +1,7 @@
 // F-04-21-trust 작업자 단위 시험 — 화면 거르기(B-T19), 원시 행, 재발행, 로그 개인정보, 지표, 설정.
 // 정본: docs/streaming.md §2.4·§2.6·§5.4, docs/features/bot-defense.md §4.1·§8·§13(B-T19·F-04-21),
 //       docs/security/asvs/bot-defense.md 2.4.1·16.3.3·16.3.4.
-// 기준 트리에는 services/trust-reassess/src가 없으므로 모든 시험이 '파일이 아직 없다' 단언으로 실패한다.
+// 구현이 아직 없으면 need가 '파일이 아직 없다' 단언으로 실패한다(모듈을 못 찾는 수집 실패로 묶이지 않게).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

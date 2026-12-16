@@ -1,6 +1,6 @@
 // F-04-21-trust ClickHouse 정적 시험 — trust.behavior_raw DDL과 권한, 적용 차례.
 // 정본: docs/streaming.md §5.4, docs/security/data-classification.md 행동 신호, 계획 §4.
-// Docker 없이 SQL 글만 읽는다. 기준 트리에는 data/clickhouse/trust/가 없으므로 단언 실패로 끝난다.
+// Docker 없이 SQL 글만 읽는다. DDL 파일이 아직 없으면 existsSync 단언으로 실패한다(수집 실패로 묶이지 않게).
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';

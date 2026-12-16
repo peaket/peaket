@@ -24,6 +24,7 @@ afterAll(async () => {
   layout?.remove();
 });
 
+/** 짧게 붙는 Redis 클라이언트로 fn을 실행하고 반드시 닫는다 */
 const withRedis = async <T>(fn: (r: { sendCommand(args: string[]): Promise<unknown> }) => Promise<T>): Promise<T> => {
   const r = createClient({ url: valkey.url });
   await r.connect();

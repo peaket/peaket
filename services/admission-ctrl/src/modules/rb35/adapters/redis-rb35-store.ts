@@ -1,5 +1,7 @@
 // RB-35 저장소(대기열 Redis, ADR-0239 결정 7·8). 적용은 Lua 한 번이다: 재사용 표시·게시 표시·멈춤 값·커밋·라운드를 함께 보고 쓴다.
 // q:{event:E}:shuffle과 q:{event:E}:batch_done은 같은 해시 태그라 같은 슬롯이다.
+// APPLY의 검사 순서(먼저 맞는 것이 이긴다): 같은 명령 재실행(replay) → 이미 게시(published) → 비콘 기록됨(beacon_recorded)
+// → 멈춤·커밋·라운드가 신청 때와 다름(stale_state) → 종류별 조건(too_late·round_public·already_recommitted) → 적용.
 import { type HotRedis, redisScript } from '@peaket/platform';
 import type { BatchSchedule, BatchStore, ShuffleGroup } from '../../batch/index.js';
 import type { Rb35Apply, Rb35ApplyResult, Rb35State, Rb35Store } from '../domain/ports.js';

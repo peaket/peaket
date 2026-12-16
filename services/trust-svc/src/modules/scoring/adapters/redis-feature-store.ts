@@ -33,6 +33,7 @@ const ASN_HOST_TTL_MS = 30_000;
 /** 판정 근거 조회가 키 회전의 이어 달기를 따라가는 상한(라벨 반영 저장소와 같다) */
 const FOLLOW_MAX = 3;
 
+/** 키 이름. 해시 태그(`{...}`) 안에는 기기 가명·pid가 들어가, 같은 슬롯의 키를 한 Lua에서 함께 본다 */
 export const keys = {
   devAccounts: (ref: string) => `tr:devacct:{${ref}}`,
   devHistory: (ref: string) => `tr:devhist:{${ref}}`,
@@ -163,6 +164,7 @@ return 0
  */
 const bytes = (b: Buffer): string => b as unknown as string;
 
+/** Redis가 돌려준 값(글·숫자·null)을 0 이상의 수로. 값이 없거나 수가 아니면 0이다 */
 const num = (v: unknown): number => {
   const n = Number(v ?? 0);
   return Number.isFinite(n) && n >= 0 ? n : 0;

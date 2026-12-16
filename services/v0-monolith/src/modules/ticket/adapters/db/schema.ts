@@ -11,9 +11,12 @@ export const v0Ticket = pgTable(
     eventId: text('event_id').notNull(),
     seatId: text('seat_id').notNull(),
     accountId: text('account_id').notNull(),
+    /** 검표에 쓰는 22자 base64url 코드. 유일해야 하며 응답·로그에 싣지 않는다 */
     code: text('code').notNull(),
+    /** 지금은 ISSUED 하나뿐이다. 입장 여부는 entered_at으로 가른다 */
     status: text('status').notNull(),
     issuedAt: timestamp('issued_at', { withTimezone: true, mode: 'date' }).notNull(),
+    /** 처음 입장을 통과한 시각. 비어 있을 때만 채우므로 두 스캐너가 동시에 찍어도 통과는 하나다 */
     enteredAt: timestamp('entered_at', { withTimezone: true, mode: 'date' }),
     /** 입장을 판정한 검표 스태프 계정 */
     enteredBy: text('entered_by'),

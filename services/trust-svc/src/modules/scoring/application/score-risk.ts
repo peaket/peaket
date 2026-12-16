@@ -228,6 +228,7 @@ export class ScoreRisk {
     return passed ? { verdict: 'ALLOW', degraded } : { verdict: 'CHALLENGE', reason: 'HUMAN_CHECK', degraded };
   }
 
+  /** 로그인은 토큰 없이 확인하지 않는다(ABSENT). 그 밖의 맥락에서 토큰이 비면 실패로 본다 */
   #humanCheck(req: ScoreRequest): Promise<HumanCheckResult> {
     if (req.context === 'LOGIN') return Promise.resolve('ABSENT');
     if (!req.humanCheckToken) return Promise.resolve('FAILED');
@@ -269,6 +270,7 @@ export class ScoreRisk {
     // 공유 수는 이 판정이 셀 때만(pid가 있을 때) 읽는 피처다. 옮기지 못했으면 새 판 키에 넣지 않는다
     const share = failed.has('shared') ? undefined : shareEventId;
     const read = await this.#read(deviceRef, pid, now, hostEntry, share);
+    // 묻지 않은 피처는 실패로 세지 않는다(기기가 없어 공유 수를 세지 않은 경우, 위 share와 같은 기준)
     const counted = [...failed].filter((f) => f !== 'shared' || shareEventId !== undefined);
     if (counted.length === 0) return { read, notMoved: failed };
     const out: FeatureRead = { ...read, failed: [...new Set([...read.failed, ...counted])] };
@@ -289,6 +291,10 @@ export class ScoreRisk {
   }
 }
 
+/**
+ * 요청 모양을 저장소를 읽기 전에 본다. 로그인은 회차가 없어도 되고, 추가 검증은 회차가 있을 때만 모양을 본다(§3.1).
+ * 사람 확인 토큰 상한은 계약(openapi humanCheckToken maxLength 2048)과 같다.
+ */
 function validate(r: ScoreRequest): void {
   if (r.context === 'LOBBY_ENTRY' || r.context === 'PREVERIFY') {
     if (r.shuffle === 'NONE') throw new TrustError('INVALID_ARGUMENT', '정렬 설정이 없다');

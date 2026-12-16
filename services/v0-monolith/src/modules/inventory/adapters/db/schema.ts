@@ -2,11 +2,14 @@
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
-/** 좌석을 연 회차 */
+/** 좌석을 연 회차. 설정을 다시 열면 이 행만 바꾸고 이미 잡힌 좌석은 건드리지 않는다 */
 export const v0SeatEvent = pgTable('v0_seat_event', {
   eventId: text('event_id').primaryKey(),
+  /** 1인 한도(잡은 수 + 판 수) */
   perPersonLimit: integer('per_person_limit').notNull(),
+  /** 홀드 TTL(밀리초) */
   holdTtlMs: integer('hold_ttl_ms').notNull(),
+  /** 1회 연장(밀리초) */
   extendMs: integer('extend_ms').notNull(),
 });
 
@@ -22,7 +25,9 @@ export const v0Seat = pgTable(
     x: integer('x').notNull(),
     y: integer('y').notNull(),
     grade: text('grade').notNull(),
+    /** AVAILABLE·HELD·SOLD. 아래 검사 제약이 hold_id·order_id와의 짝을 함께 지킨다 */
     status: text('status').notNull(),
+    /** HELD일 때만: 그 좌석을 잡은 홀드 */
     holdId: uuid('hold_id'),
     /** SOLD일 때만: 판 주문(docs/features/seat-hold.md §14 동작 9) */
     orderId: uuid('order_id'),
@@ -60,7 +65,9 @@ export const v0Quota = pgTable(
   {
     eventId: text('event_id').notNull(),
     accountId: text('account_id').notNull(),
+    /** 지금 잡고 있는 좌석 수. 홀드·해제·만료가 같은 트랜잭션에서 함께 고친다 */
     held: integer('held').notNull(),
+    /** 판 좌석 수. 결제 되돌리기가 줄이고, 다시 0 아래로 내려가지 않는다 */
     sold: integer('sold').notNull().default(0),
   },
   (t) => [

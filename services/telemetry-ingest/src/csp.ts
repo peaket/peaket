@@ -8,7 +8,10 @@ export const CSP_MEDIA = {
   legacy: 'application/csp-report',
 } as const;
 
-/** 라벨로 쓸 수 있는 아는 지시어. 모르는 값은 other로 모은다(계획 §6 'CSP 지시어') */
+/**
+ * 라벨로 쓸 수 있는 아는 지시어. 모르는 값은 other로 모은다(계획 §6 'CSP 지시어').
+ * 지시어를 그대로 라벨로 쓰면 오타·새 지시어마다 시계열이 늘어나므로, 정해진 이름만 받는다.
+ */
 export const KNOWN_CSP_DIRECTIVES = new Set([
   'base-uri',
   'child-src',
@@ -52,7 +55,7 @@ interface CspReport {
   'csp-report'?: Record<string, unknown>;
 }
 
-/** 보고 배열/객체를 검사하고 위반 수만큼 지표를 더한다. 형식이 틀리면 undefined */
+/** 보고 배열/객체를 검사하고 위반 수만큼 지표를 더한다. 형식이 틀리면 undefined, 맞으면 지표를 더한 보고 수를 돌려준다 */
 export function ingestCsp(text: string, media: string, app: string, metrics: TelemetryMetrics): number | undefined {
   let raw: unknown;
   try {
@@ -66,6 +69,7 @@ export function ingestCsp(text: string, media: string, app: string, metrics: Tel
     for (const item of raw) {
       if (!item || typeof item !== 'object') return undefined;
       const report = item as CspReport;
+      // 보고 배열에는 다른 종류(deprecation 등)가 섞일 수 있다. CSP가 아닌 보고는 세지 않고 건너뛴다.
       if (report.type !== 'csp-violation') continue;
       if (!report.body || typeof report.body !== 'object') return undefined;
       bodies.push(report.body);
@@ -78,6 +82,7 @@ export function ingestCsp(text: string, media: string, app: string, metrics: Tel
   }
 
   for (const body of bodies) {
+    // 새 Reporting API는 effectiveDirective, 옛 꼴은 'effective-directive'·'violated-directive'를 쓴다.
     const directive = body.effectiveDirective ?? body['effective-directive'] ?? body.violatedDirective ?? body['violated-directive'];
     metrics.csp(app, directiveLabel(directive));
   }

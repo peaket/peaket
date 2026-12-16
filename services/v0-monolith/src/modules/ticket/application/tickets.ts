@@ -2,6 +2,7 @@
 import type { TicketStore } from '../domain/ports.js';
 import { newTicketCode, type TicketIssuer } from '../domain/ticket.js';
 
+/** 저장소에 코드 생성기를 붙여 발권 함수를 만든다. 코드는 저장소가 아니라 이 경계에서 만든다 */
 export function ticketIssuerWith(store: TicketStore): TicketIssuer {
   return {
     issue: (r) => store.issue(r, newTicketCode),

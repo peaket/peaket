@@ -13,6 +13,7 @@ import { DELTA_FEED, type DeltaFeed } from '../domain/ports.js';
 
 export const ALLOWED_ORIGINS = Symbol.for('peaket.v0.inventory.allowedOrigins');
 
+/** 변경분 소켓 경로. 회차 ID는 퍼센트 인코딩을 푼 뒤 EVENT_ID_PATTERN으로 다시 검사한다 */
 const PATH = /^\/v0\/events\/([^/?#]+)\/seat-deltas$/;
 /** 신원 머리 한 값의 길이 상한(플랫폼 인증 가드와 같다) */
 const MAX_HEADER = 1024;
@@ -23,6 +24,7 @@ const CLOSE_GRACE_MS = 1_000;
 
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === 'string' && v.length > 0 && v.length <= MAX_HEADER ? v : undefined);
 
+/** 업그레이드를 거절하고 연결을 닫는다. 브라우저는 이 상태 코드를 보고 다시 연결할지 정한다 */
 function reject(socket: Duplex, status: 400 | 401 | 403 | 404 | 503, reason: string): void {
   // 쓰기를 마치면 소켓을 없앤다(end만으로는 상대가 닫을 때까지 읽기 쪽이 남는다. ws의 abortHandshake와 같다, 새 맥락 리뷰)
   socket.once('finish', () => socket.destroy());
@@ -82,6 +84,10 @@ export class DeltaSocket implements OnApplicationBootstrap, BeforeApplicationShu
     this.byEvent.clear();
   }
 
+  /**
+   * 업그레이드 한 건을 판정한다. 경로 → 회차 ID → 신원 머리 → 스코프·pid → Origin → 받기 연결 상태 → 입장 순서로 보고,
+   * 하나라도 어긋나면 앱을 거치지 않고 여기서 끊는다(업그레이드는 Fastify 경로를 타지 않으므로).
+   */
   private async upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     socket.on('error', () => {});
     const path = (req.url ?? '').split('?')[0]!;

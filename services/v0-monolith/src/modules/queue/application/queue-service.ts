@@ -1,4 +1,6 @@
 // 대기열 v0 유스케이스(docs/features/queue-admission.md §13): 진입, 대기 상태, 대기 취소, 입장 확정, 입장 루프.
+// 판정은 Redis Lua가 원자적으로 하고, 이 층은 시계를 넣고 결과 종류를 HTTP 응답·오류로 바꾼다.
+// 입장 루프는 복제본마다 돌 수 있으므로 같은 1초 칸을 두 번 부르지 않는 일도 Lua가 맡는다.
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock, ProblemError } from '@peaket/platform';
 import { POLL_NEAR_MS, etaSeconds, pollIntervalMs } from '../domain/polling.js';
@@ -79,6 +81,7 @@ export class QueueService {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
+  /** 줄을 선다. 이미 기다리거나 이미 입장한 사람은 409이고, 판매가 끝났으면 410이다 */
   async enter(eventId: string, pid: string): Promise<EntryView> {
     const now = this.clock.now();
     const r = await this.store.enter(eventId, pid, now, ADMISSION_GRACE_MS);
@@ -96,6 +99,10 @@ export class QueueService {
     }
   }
 
+  /**
+   * 대기 상태를 조회만 한다. 앞 인원·속도로 예상 대기와 다음 폴링 간격을 매번 다시 계산한다.
+   * 차례가 온 사람이 15분을 넘겼으면 저장소 값을 지우지 않고 EXPIRED로 보여 준다(입장 확정이 그때 만료를 판정한다).
+   */
   async status(eventId: string, pid: string): Promise<QueueStatusView> {
     const now = this.clock.now();
     const r = await this.store.read(eventId, pid);
@@ -131,10 +138,12 @@ export class QueueService {
     }
   }
 
+  /** 줄에서 빠진다. 줄에 없어도 204다(취소는 몇 번을 보내도 같은 결과) */
   async cancel(eventId: string, pid: string): Promise<void> {
     await this.store.cancel(eventId, pid);
   }
 
+  /** 차례가 왔으면 입장을 확정한다. 아직이면 NOT_YET, 만료됐으면 410이고 다시 줄을 설 수 있다 */
   async admit(eventId: string, pid: string): Promise<AdmissionView> {
     const now = this.clock.now();
     const r = await this.store.admit(eventId, pid, now, ADMISSION_GRACE_MS);
@@ -154,6 +163,7 @@ export class QueueService {
     }
   }
 
+  /** 지금 시각으로 입장 루프 한 칸을 돈다(타이머와 시험이 부른다) */
   async tick(): Promise<TickResult[]> {
     return advanceQueues(this.store, this.clock.now());
   }

@@ -1,7 +1,11 @@
 import cf from 'cloudfront';
 import crypto from 'crypto';
-// 대기열 API 배포의 사전 검증 경로(POST /v1/queues/{eventId}/pre-verifications) 시청자 응답 함수(CloudFront Functions 런타임 2.0, ADR-0223 결정 4, ADR-0249 결정 1).
-// 최초 방문 쿠키를 201 응답에만 싣는다. 저장소는 진입 함수와 나눈 것이고 읽기만 한다. 키: fv:cur, fv:key:{kid}
+// 대기열 API 배포의 사전 검증 경로(POST /v1/queues/{eventId}/pre-verifications) 뒤에 서는 시청자 응답 함수(CloudFront Functions 런타임 2.0, ADR-0223 결정 4, ADR-0249 결정 1).
+// 하는 일: 원본이 201로 사전 검증 토큰을 내줬을 때만 최초 방문 쿠키를 새로 서명해 싣는다. 이미 맞는 쿠키가 있으면 그대로 둔다.
+// 입력: CloudFront event(응답·요청 상태·쿠키·requestId). 출력: 쿠키를 더한 response(서명 키를 읽지 못하면 응답을 그대로 둔다).
+// 쿠키를 새로 주면 그 사람의 쿠키 나이(위험 판정의 최초 방문 신호)가 0으로 돌아가므로, 저장소 오류 때는 주지 않는다.
+// 시험은 test/edge-first-visit-function.test.ts가 같은 규칙을 본다. 정본은 docs/features/queue-admission.md §10과 ADR-0249다.
+// 저장소는 진입 함수와 나눈 것이고 읽기만 한다. 키: fv:cur, fv:key:{kid}
 // 실제 CloudFront에서는 돌려 보지 못했다(BUILD_ORDER HOT-012)
 const kvs = cf.kvs();
 

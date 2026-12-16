@@ -85,6 +85,7 @@ export class EventPseudonymizer {
       p = this.source
         .eventKey(eventId)
         .then((raw) => {
+          // 상한에 닿으면 가장 먼저 넣은 회차 키를 지운다(그 회차는 다음 묶음에서 다시 준비한다)
           if (this.#keys.size >= EVENT_KEY_CACHE) this.#keys.delete(this.#keys.keys().next().value!);
           const k = createSecretKey(raw);
           this.#keys.set(eventId, k);

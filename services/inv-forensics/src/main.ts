@@ -1,5 +1,9 @@
 // inv-forensics 실행기(F-04-11 동결 로컬). 계산 결과를 JSON 한 줄로 낸다.
 // ops DB 영속화와 ops_event는 F-04-12가 ops-svc 조사 모듈에 붙인다(계획 §10).
+// 정본: docs/features/forensic-replay.md §6.7.2(기록 고정)·§6.7.3(후보 묶음). 실행 명령은 다음과 같다.
+//   snapshot --event <회차> --version <판> --frozen-at <ISO> [--range-from <ISO>] [--prev-hash <해시>] [--late]
+//   cluster  --event <회차> --limit <1인 한도> --sale-start <ISO> --frozen-at <ISO> [--range-from <ISO>] [--snapshot-version <판>] [--rule-version <판>] [--posts <JSON 파일>]
+//   freeze   --event <회차> --window-end <ISO> --now <ISO> [--progress <ISO>]
 import { readFileSync } from 'node:fs';
 import { computeClusters, RULE_VERSION, type ExternalPost } from './cluster.js';
 import { ClickHouseReader, ingestProgressAt, loadClusterInput, loadSnapshotTables } from './clickhouse.js';
@@ -21,6 +25,7 @@ const ms = (name: string): number => {
   return t;
 };
 
+/** 환경 값으로 ClickHouse 읽기 클라이언트를 만든다(기본 http://127.0.0.1:8123, 사용자 inv_reader) */
 function reader(): ClickHouseReader {
   const baseUrl = process.env.PEAKET_CLICKHOUSE_URL ?? 'http://127.0.0.1:8123';
   return new ClickHouseReader({

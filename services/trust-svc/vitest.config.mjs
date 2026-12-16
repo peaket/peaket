@@ -1,4 +1,5 @@
 // 단위 시험(Vitest). 공용 패키지는 원본으로 잇는다(빌드 없이 시험, packages/platform과 같은 방식).
+// 실행: `corepack pnpm --filter @peaket/trust-svc test [파일 경로]`.
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { withIsolation } from '../../packages/config/vitest/isolation.mjs';

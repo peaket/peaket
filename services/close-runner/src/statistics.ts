@@ -11,6 +11,7 @@ export const STATISTICS_PATH = '/internal/v1/ops/pseudonymization-log';
 /** ops-svc 기록 호출의 시간 상한 [가정] */
 const TIMEOUT_MS = 5_000;
 
+/** 설정이 없으면 undefined(기록 끄기), 있으면 ops-svc 기록 호출을 만든다 */
 export function statisticsFromEnv(env: NodeJS.ProcessEnv, fetchImpl?: typeof fetch): CloseStatistics | undefined {
   const baseUrl = env.PEAKET_OPS_HTTP_URL;
   const token = env.PEAKET_INTERNAL_TOKEN;

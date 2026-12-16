@@ -10,8 +10,11 @@ export const BODY_LIMIT_BYTES = 65_536;
 /** 앱마다 서로 다른 경로 라벨 상한 [가정](계획 §6, docs/observability.md §8) */
 export const ROUTE_LABEL_LIMIT = 200;
 
+/** 입구 셋의 지표 path 라벨 */
 export type IngestPath = 'rum' | 'csp' | 'err';
+/** 요청 하나의 결과(result 라벨). unsupported는 405·415처럼 표본을 읽기 전에 거절한 경우다 */
 export type IngestResult = 'accepted' | 'invalid' | 'app_rejected' | 'route_rejected' | 'duplicate' | 'unsupported';
+/** 지표로 바꾸지 않은 까닭(reason 라벨) */
 export type DropReason = 'invalid' | 'app' | 'route' | 'duplicate';
 
 /** CLS는 무단위 히스토그램이고 칸은 0·0.1·0.25·0.5·1이다(계획 §6) */
@@ -19,6 +22,10 @@ const CLS_BUCKETS = [0, 0.1, 0.25, 0.5, 1];
 /** 본문 크기 칸. 64KiB 상한 근처를 볼 수 있게 둔다 */
 const BODY_BYTES_BUCKETS = [1_024, 4_096, 16_384, 32_768, 65_536];
 
+/**
+ * 수집기가 내는 지표 묶음. 이름·라벨은 정본(계획 §6) 그대로이고, 여기서 새 이름을 만들지 않는다.
+ * 관리 포트 /metrics가 이 묶음의 레지스트리를 그대로 낸다.
+ */
 export class TelemetryMetrics {
   /** 관리 포트 /metrics가 내는 레지스트리(서비스 지표 묶음과 같은 것을 쓴다) */
   readonly registry: PlatformMetrics['registry'];

@@ -6,6 +6,10 @@ import { InventoryService } from '../application/inventory-service.js';
 
 export const EXPIRY_INTERVAL_MS = Symbol.for('peaket.v0.inventory.expiryIntervalMs');
 
+/**
+ * 만료 루프. 타이머는 unref로 두어 프로세스 종료를 막지 않고, 한 번이 아직 돌면 다음 타이머는 그 결과를 기다린다.
+ * 실패해도 다음 간격에 다시 하므로 서비스는 계속 뜬다(만료가 늦어질 뿐 좌석이 영원히 잠기지는 않는다).
+ */
 @Injectable()
 export class ExpiryTicker implements OnApplicationBootstrap, OnApplicationShutdown {
   private timer: NodeJS.Timeout | undefined;

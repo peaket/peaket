@@ -115,6 +115,10 @@ export class LayoutSectionsFile {
     return join(this.o.dir, `${eventId}.json`);
   }
 
+  /**
+   * 파일을 읽어 기억한다. 파일이 없거나 틀리거나 읽지 못하면 1초 동안 '없음'으로 기억해, 같은 회차의 반복 요청이 파일을 다시 읽지 않게 한다.
+   * '없음' 기억은 Map의 삽입 순서를 쓴다: 지운 뒤 다시 넣어 이 회차를 가장 최근으로 옮기고, 넘치면 가장 오래된 것부터 잊는다.
+   */
   async #load(eventId: string): Promise<LayoutSections | undefined> {
     const remember = (): undefined => {
       this.#missing.delete(eventId);

@@ -1,5 +1,6 @@
 // analytics-ingest 시작 파일(docs/streaming.md §1·§2.2·§2.7·§6, OPS-200·OPS-205, F-04-3). HTTP는 상태 확인과 지표에만 연다.
 // 명령: (없음) 작업자 · `migrate` 브론즈 표 이전 · `backfill <끝말>` 다시 적재(버리는 그룹) · `coverage <토픽> <파티션> <처음> <끝>` 커버리지 대조
+// coverage는 오프셋이 모자라면 종료 코드 3으로 끝난다(다시 적재 대상).
 import { Counter, Registry } from '@prometheus-io/client';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,7 @@ type Env = Record<string, string | undefined>;
 const list = (v: string | undefined) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
+/** 환경 값을 검사해 실행 설정을 만든다. 레지스트리 없이 읽는 것은 local·ci뿐이다(ADR-0357 결정 4) */
 export function loadIngestConfig(env: Env) {
   const need = ['PEAKET_ENV', 'PEAKET_KAFKA_BROKERS', 'PEAKET_TELEMETRY_KAFKA_BROKERS', 'PEAKET_ANALYTICS_CLICKHOUSE_URL'];
   const missing = need.filter((k) => !env[k]);

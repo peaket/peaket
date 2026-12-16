@@ -1,6 +1,7 @@
 // 시뮬레이터 HTTP 경로. 토스페이먼츠 모양 API(승인·조회·주문 ID 조회·취소), 포트원 V2 모양 API(`/payments/...`, BUILD_ORDER HOT-140),
 // 포트원 플랫폼(파트너 정산) 모양 API(`/platform/...`, F-07-7 I-08 (b), portone-platform.ts)와 시험용 제어 API(/sim/*).
 // 토스 모양·제어 API는 시험 키 기본 인증(`Authorization: Basic base64(키 + ':')`), 포트원 모양은 `Authorization: PortOne 키`가 있어야 한다(ASVS v5.0.0-8.2.1). 요청 로그는 남기지 않는다(16.2.5).
+// 정본: docs/features/payment.md §2.1(토스·포트원 모양)·§6(가상계좌), docs/features/settlement.md §3·§5.3(플랫폼). main.ts가 이 앱을 연다.
 import { timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { OPS, PgSimulatorEngine, PORTONE_IDEMPOTENCY_RETENTION_MS, SIM_PAY_METHODS, type Fault, type SeedTransaction, type SimInstrument, type SimResponse } from './engine.js';
@@ -77,6 +78,7 @@ export function buildSimulatorApp(o: SimulatorAppOptions): SimulatorApp {
       return reply.code(401).send(portone ? { type: 'UNAUTHORIZED', message: '인증되지 않은 키입니다' } : { code: 'UNAUTHORIZED_KEY', message: '인증되지 않은 키입니다' });
     }
   });
+  // 검증 오류·4xx는 두 모양 모두 400으로, 그 밖의 오류는 토스 500·포트원 502로 답한다(어댑터가 재시도 여부를 가른다)
   app.setErrorHandler((e: { validation?: unknown; statusCode?: number }, req, reply) => {
     const portone = isPortone(req);
     if (e.validation || (e.statusCode !== undefined && e.statusCode >= 400 && e.statusCode < 500)) {

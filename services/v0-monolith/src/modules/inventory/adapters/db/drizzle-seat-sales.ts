@@ -33,7 +33,7 @@ export class DrizzleSeatSales implements SeatSales {
     }
   }
 
-  /** 읽기만 한다(잠그지 않는다). 문장 시간 초과 같은 오류는 그대로 던진다 */
+  /** 읽기만 한다(잠그지 않는다). 홀드에 적힌 순서대로 등급을 붙이고, 문장 시간 초과 같은 오류는 그대로 던진다 */
   async holdForOrder(holdId: string, accountId: string, nowMs: number): Promise<SaleHoldResult> {
     return this.database.transaction<SaleHoldResult>(async (tx) => {
       const [h] = await rows<HoldRow>(tx, sql`select ${holdColumns} from v0_hold where hold_id = ${holdId}`);
@@ -54,6 +54,10 @@ export class DrizzleSeatSales implements SeatSales {
     }, { statementTimeoutMs: STATEMENT_TIMEOUT_MS });
   }
 
+  /**
+   * 살아 있는 자기 홀드의 좌석만 SOLD로 바꾸고 홀드를 SOLD로 끝낸다. 좌석 수가 홀드와 다르면 표가 깨진 것이라
+   * 되돌리고 던진다(부분 판매를 남기지 않는다). 보유 수는 held에서 sold로 옮긴다.
+   */
   async sell(holdId: string, accountId: string, orderId: string, nowMs: number): Promise<SellResult> {
     return this.tx<SellResult>(async (tx) => {
       const [h] = await rows<HoldRow>(tx, sql`select ${holdColumns} from v0_hold where hold_id = ${holdId} for update`);
@@ -78,6 +82,10 @@ export class DrizzleSeatSales implements SeatSales {
     }, { kind: 'busy' });
   }
 
+  /**
+   * 그 주문으로 판 좌석만 AVAILABLE로 되돌린다. 다른 주문이 산 좌석은 order_id 조건 때문에 건드리지 않는다.
+   * 이미 되돌렸거나 판 적이 없으면 not-sold라 두 번 불러도 판 수가 두 번 줄지 않는다.
+   */
   async unsell(holdId: string, orderId: string, nowMs: number): Promise<UnsellResult> {
     return this.tx<UnsellResult>(async (tx) => {
       const [h] = await rows<HoldRow>(tx, sql`select ${holdColumns} from v0_hold where hold_id = ${holdId} for update`);

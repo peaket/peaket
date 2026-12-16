@@ -25,8 +25,13 @@ export interface CoverageReader {
   rows<T>(sql: string, params: Record<string, string>): Promise<T[]>;
 }
 
+/** 한 번에 돌려줄 빈 구간 수 상한(그 뒤로는 앞쪽만 보여 준다) */
 const GAP_LIMIT = 100;
 
+/**
+ * 구간 [from, to]를 커버리지 표의 고유 오프셋 수와 견준다.
+ * 모자라면 앞·안·뒤의 빈 구간을 돌려주고, 다 채웠으면 빈 배열이다(다시 적재 대상 판단에 쓴다).
+ */
 export async function coverageOf(ch: CoverageReader, r: CoverageRange): Promise<CoverageResult> {
   const expected = r.to >= r.from ? r.to - r.from + 1n : 0n;
   const params = { topic: r.topic, partition: String(r.partition), from: r.from.toString(), to: r.to.toString() };

@@ -40,6 +40,10 @@ export interface BuildEvidenceCollectorOptions {
   logDestination?: Writable;
 }
 
+/**
+ * 환경 값을 읽어 서비스를 만들고, 서비스가 생긴 뒤에 지표·로그를 수집기에 잇는다.
+ * 서비스가 듣기 전에는 웹훅이 오지 않으므로 그때까지 지표가 비어 있어도 된다.
+ */
 export async function buildEvidenceCollector(o: BuildEvidenceCollectorOptions): Promise<EvidenceCollectorApp> {
   const config = loadEvidenceCollectorConfig(o.env);
   const clock = o.clock ?? systemClock;

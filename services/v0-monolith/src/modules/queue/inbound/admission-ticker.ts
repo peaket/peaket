@@ -7,6 +7,10 @@ import { QueueService, QueueTickError } from '../application/queue-service.js';
 
 export const TICK_INTERVAL_MS = Symbol.for('peaket.v0.queue.tickIntervalMs');
 
+/**
+ * 입장 루프. 1초보다 짧은 간격으로 돌아 칸을 건너뛰지 않고, 같은 칸은 Lua가 한 번만 맡는다.
+ * 실패는 회차마다 따로 기록하고 다음 간격에 다시 한다(한 회차의 오류가 다른 회차를 멈추지 않게).
+ */
 @Injectable()
 export class AdmissionTicker implements OnApplicationBootstrap, OnApplicationShutdown {
   private timer: NodeJS.Timeout | undefined;
