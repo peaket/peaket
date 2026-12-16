@@ -38,7 +38,8 @@ f10 as (
     select event_id, sum(entries) as entered from {{ ref('fct_entry_10min') }} where {{ this_run() }} group by event_id
 ),
 f11 as (
-    select event_id, sold_out_at, sold_out_releases, sold_seats, sales_amount, tickets_issued, slo_good, slo_total, invariant_violations
+    select event_id, sold_out_at, sold_out_releases, sold_seats, sales_amount, tickets_issued, slo_good, slo_total, invariant_violations,
+           fraud_appeal_requested_accounts, fraud_appeal_accepted_accounts, fraud_objection_accepted_accounts
     from {{ ref('fct_event_summary') }} where {{ this_run() }}
 ),
 f15 as (
@@ -149,6 +150,8 @@ metric_rows as (
         from ev left join fd on fd.event_id = ev.event_id
     union all select ev.event_id, {{ mrow('demand_forecast_error', "if(fd.event_id = '', NULL, toFloat64(fd.entrants > fd.forecast_upper))", sample='fd.entrants', dim="'over_upper'", ok="fd.event_id != ''") }}
         from ev left join fd on fd.event_id = ev.event_id
+    -- 32 부정 예매 소명 인정 비율(ADR-0171 결정 6, ADR-0470): 소명 인정 계정 ÷ 소명 요청 계정. 분모 0이면 NULL, 요약 줄이 없는 회차는 source_ok 0
+    union all select event_id, {{ mrow('fraud_appeal_acceptance_rate', ratio('ifNull(fraud_appeal_accepted_accounts, 0)', 'ifNull(fraud_appeal_requested_accounts, 0)'), 'ifNull(fraud_appeal_accepted_accounts, 0)', 'ifNull(fraud_appeal_requested_accounts, 0)', 'ifNull(fraud_appeal_requested_accounts, 0)', ok='fraud_appeal_requested_accounts is not null') }} from f11
     -- 원천이 없는 지표(metrics.yml source: none): 값 NULL
     {%- for m in metrics if m.get('source') == 'none' %}
     union all select event_id, {{ mrow(m['name'], 'NULL', ok='0') }} from ev

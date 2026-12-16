@@ -44,6 +44,16 @@ tk as (
     select event_id, toInt64(countIf(type = 'ISSUED')) - toInt64(countIf(type = 'VOIDED')) as tickets_issued
     from {{ ref('slv_ticket') }} where {{ event_filter() }} group by event_id
 ),
+fraud as (
+    select event_id,
+           sum(case_count) as fraud_case_count,
+           sum(appeal_requested_accounts) as fraud_appeal_requested_accounts,
+           sum(appeal_accepted_accounts) as fraud_appeal_accepted_accounts,
+           sum(objection_accepted_accounts) as fraud_objection_accepted_accounts,
+           sum(actioned_accounts) as fraud_actioned_accounts,
+           sum(actioned_tickets) as fraud_actioned_tickets
+    from {{ ref('stg_ops_fraud_summary') }} where {{ event_filter() }} group by event_id
+),
 events as (
     select event_id from seat union distinct select event_id from pay union distinct select event_id from sale union distinct select event_id from o
 )
@@ -55,6 +65,12 @@ select e.event_id as event_id,
        ifNull(tk.tickets_issued, 0) as tickets_issued,
        CAST(NULL AS Nullable(UInt64)) as slo_good, CAST(NULL AS Nullable(UInt64)) as slo_total,
        CAST(NULL AS Nullable(UInt64)) as invariant_violations, CAST(NULL AS Nullable(Int64)) as cost_amount, CAST(NULL AS Nullable(Int64)) as fee_amount,
+       if(frd.event_id = '', CAST(NULL AS Nullable(UInt64)), toUInt64(frd.fraud_case_count)) as fraud_case_count,
+       if(frd.event_id = '', CAST(NULL AS Nullable(UInt64)), toUInt64(frd.fraud_appeal_requested_accounts)) as fraud_appeal_requested_accounts,
+       if(frd.event_id = '', CAST(NULL AS Nullable(UInt64)), toUInt64(frd.fraud_appeal_accepted_accounts)) as fraud_appeal_accepted_accounts,
+       if(frd.event_id = '', CAST(NULL AS Nullable(UInt64)), toUInt64(frd.fraud_objection_accepted_accounts)) as fraud_objection_accepted_accounts,
+       if(frd.event_id = '', CAST(NULL AS Nullable(UInt64)), toUInt64(frd.fraud_actioned_accounts)) as fraud_actioned_accounts,
+       if(frd.event_id = '', CAST(NULL AS Nullable(UInt64)), toUInt64(frd.fraud_actioned_tickets)) as fraud_actioned_tickets,
        '{{ stage_var() }}' as close_stage,
        if(o.event_id = '', today(), o.open_day) as open_date,
        {{ gold_cols() }}
@@ -65,3 +81,4 @@ left join pay on pay.event_id = e.event_id
 left join tk on tk.event_id = e.event_id
 left join o on o.event_id = e.event_id
 left join frozen as fr on fr.event_id = e.event_id
+left join fraud as frd on frd.event_id = e.event_id
