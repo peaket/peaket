@@ -1,0 +1,14 @@
+{
+  "name": "peaket-memlab",
+  "private": true,
+  "version": "0.0.0",
+  "description": "힙 스냅숏 셋을 견줘 메모리 누수를 세는 도구(FE-T27, docs/devops.md §4.4 '메모리 누수 찾기 도구'). tools/web-checks/console-soak가 부른다. 뿌리 작업 공간과 따로 둔다",
+  "type": "module",
+  "packageManager": "pnpm@12.16.0",
+  "scripts": {
+    "test": "node --test \"*.test.mjs\""
+  },
+  "dependencies": {
+    "@memlab/api": "2.0.5"
+  }
+}

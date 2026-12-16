@@ -35,6 +35,7 @@
     "console-csp": "playwright test -c playwright.console-csp.config.mjs",
     "console-remotes": "playwright test -c playwright.console-remotes.config.mjs",
     "console-baseline": "playwright test -c playwright.console-baseline.config.mjs",
+    "console-soak": "node console-soak/run.mjs",
     "console-close": "playwright test -c playwright.console-close.config.mjs",
     "console-apply": "playwright test -c playwright.console-apply.config.mjs",
     "console-demo": "playwright test -c playwright.console-demo.config.mjs",

@@ -1,0 +1,18 @@
+# 메모리 누수 찾기 도구(FE-T27) 전용 작업 공간(뿌리 작업 공간과 따로). 보안 설정은 뿌리 pnpm-workspace.yaml과 같다(docs/devops.md §4.4)
+minimumReleaseAge: 4320
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+strictDepBuilds: true
+trustLockfile: false
+# 스냅숏 파일만 견주고 브라우저를 띄우지 않아 둘 다 돌릴 까닭이 없다
+allowBuilds:
+  puppeteer: false          # 브라우저 내려받기
+  sleep: false              # 네이티브 빌드
+overrides:
+  # memlab 2.0.5가 고른 24.31.0은 수정 판이 없는 extract-zip 취약점(GHSA-jmr9-qjv8-65gv·GHSA-7pqw-9j4j-h8q3)을 끌고 온다.
+  # tools/web-checks와 같은 판으로 맞춘다. 파일을 견주는 길은 puppeteer를 부르지 않는다
+  puppeteer: 25.12.0
+  puppeteer-core: 25.12.0
+  'ws@^8': 8.23.1           # puppeteer-core 전이. GHSA-37g9-w4hg-h9qr(high) 수정 판, tools/web-checks와 같은 판
+  # chromium-bidi 전이. GHSA-mrhx-c7xc-m3w5(high) 수정 판은 4.6.6부터라 요구 범위 밖이다. WebDriver BiDi 명령 해석에만 쓰이고 우리는 그 길을 쓰지 않는다(tools/web-checks와 같은 까닭)
+  'chromium-bidi>zod': 4.6.7
