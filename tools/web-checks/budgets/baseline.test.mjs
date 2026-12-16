@@ -46,14 +46,14 @@ test('CIFIX-WB ③ F-08-1 기준선은 예산을 넘은 경로에만 두고, 소
   }
 });
 
-test('NFR-024 BAS-220 §5.8 언어 주소 ③ 영어 내 티켓·공연 상세에 예산을 넘은 기준선이 있고 한도는 그 값 + 1kB다', () => {
-  // 정확한 값은 운영 빌드에서 잰 값이라 여기서 못박지 않는다
-  for (const key of ['web /en/my/tickets', 'web /en/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01']) {
-    const value = baseline[key];
-    assert.equal(typeof value, 'number', `${key}: 기준선이 없다`);
-    const budget = budgets.get(ROW_OF[key]);
-    assert.ok(value > budget, `${key}: 기준선 ${value}kB는 예산 ${budget}kB를 넘은 값이어야 한다`);
-    assert.equal(jsLimit(budget, value), Math.round((value + 1) * 100) / 100);
+test('NFR-024 BAS-220 §5.8 언어 주소 ③ 영어 내 티켓·공연 상세의 기준선은 잰 값 164.6·188.3kB이고 한도는 165.6·189.3kB다', () => {
+  // 2026-12-16 운영 빌드에서 잰 값(계획 WEBCHECK-budgets-2026-12-16 '시험 결과', 리뷰 RV-01). 올리려면 소유자 결정과 이 시험을 함께 고친다
+  for (const [key, value, limit] of [
+    ['web /en/my/tickets', 164.6, 165.6],
+    ['web /en/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01', 188.3, 189.3],
+  ]) {
+    assert.equal(baseline[key], value, `${key}: 기준선은 잰 값 ${value}kB다`);
+    assert.equal(jsLimit(budgets.get(ROW_OF[key]), baseline[key]), limit, `${key}: 한도는 기준선 + 1kB다`);
   }
 });
 

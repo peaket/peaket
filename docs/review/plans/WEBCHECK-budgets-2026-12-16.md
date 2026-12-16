@@ -104,6 +104,8 @@
 
 **구현 담당이 함께 볼 것**: 새 두 주소는 `seed-css/css.spec.mjs`에도 든다. 소비자 웹 주소의 첫 화면 CSS는 모두 예산을 넘어(51.2kB) `css-baseline.json`에 잰 값이 필요할 것이다. `/en/events/…`는 `budgets/isr.spec.mjs`도 행 이름으로 골라 검사한다. 두 검사는 빌드한 화면이 있어야 해서 여기서 돌리지 않았다.
 
+**RV-01 반영**(구현 커밋 `c1ad49e45` 뒤): 언어 주소 ③이 영어 '내 티켓'과 공연 상세의 첫 JS 기준선을 잰 값 164.6kB·188.3kB로, 한도를 165.6kB·189.3kB로 못박는다. 저장소 밖 사본에서 두 값을 하나씩 999로 바꾸거나 1kB 올리면 ③만 실패하고, 그대로면 통과한다. `tools/web-checks`의 `pnpm test`는 264개 모두 통과했다. CSS 기준선(`css-baseline.json`)은 값을 못박은 시험이 원래 없어, 새 두 주소의 51.1kB도 못박지 않았다.
+
 ## 리뷰
 
 2026-12-16T20:53+09:00, 세션 `webcheck-budgets-review`(claude-opus-5-5). 본 커밋 `fa9681fb5`·`a4cd399c9`·`7574e8ee2`. Lighthouse와 브라우저는 띄우지 않았다.
@@ -176,6 +178,6 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | webcheck-budgets-plan | claude-opus-5-5 | 2026-12-16T20:20+09:00 | 2026-12-16T20:58+09:00 |
-| test | webcheck-budgets-test | claude-opus-5-5 | 2026-12-16T20:27+09:00 | 2026-12-16T20:40+09:00 |
+| test | webcheck-budgets-test | claude-opus-5-5 | 2026-12-16T20:27+09:00 | 2026-12-16T21:07+09:00 |
 | review | webcheck-budgets-review | claude-opus-5-5 | 2026-12-16T20:44+09:00 | 2026-12-16T20:53+09:00 |
 | impl | webcheck-budgets-impl | claude-opus-5-5 | 2026-12-16T20:58+09:00 | 2026-12-16T21:05+09:00 |
