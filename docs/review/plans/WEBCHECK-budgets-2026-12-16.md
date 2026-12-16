@@ -24,6 +24,13 @@
 3. `report.test.mjs`: 다시 잰 화면의 글과 두 번 모두 넘은 화면의 글.
 4. `pages.test.mjs`·`baseline.test.mjs`·`js.spec.mjs` 쪽: 두 언어 주소가 목록과 기준선에 있고, 한국어 세 주소의 기준선은 174.8·202.3·165 그대로다.
 
+## 리뷰 지적의 처리
+
+- RV-01(중간): 구현 담당이 잰 명령·빌드·두 값을 '시험 결과'에 적는다. 그 뒤 시험 담당이 두 값을 `baseline.test.mjs`에 못박고(리뷰 반영), 리뷰 담당이 그 줄만 다시 본다. 이것을 닫기 전에는 합치지 않는다.
+- RV-02(낮음): `lighthouse.spec.mjs`를 다시 열 때 고친다. `docs/lanes/lane2-cleanup.md`에 남긴다(기록 커밋).
+- RV-03(낮음): 새 두 주소는 웹 `pages`의 맨 끝에 더한다.
+- RV-04(낮음): `lighthouse-baseline.json`은 이번에 고치지 않는다. 빈틈은 정리 목록에 남긴다.
+
 ## 하지 않는 것
 
 - 한도 200ms와 다섯 번·가운데 값 판정은 바꾸지 않는다. LCP·CLS는 다시 재지 않는다.
@@ -133,6 +140,6 @@
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
-| plan | webcheck-budgets-plan | claude-opus-5-5 | 2026-12-16T20:20+09:00 | 2026-12-16T20:44+09:00 |
+| plan | webcheck-budgets-plan | claude-opus-5-5 | 2026-12-16T20:20+09:00 | 2026-12-16T20:58+09:00 |
 | test | webcheck-budgets-test | claude-opus-5-5 | 2026-12-16T20:27+09:00 | 2026-12-16T20:40+09:00 |
 | review | webcheck-budgets-review | claude-opus-5-5 | 2026-12-16T20:44+09:00 | 2026-12-16T20:53+09:00 |
