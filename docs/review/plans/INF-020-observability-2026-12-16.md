@@ -157,6 +157,7 @@
 - **보완(시험 고침)**: 에이전트의 `K8S_NODE_NAME` Downward API 필드가 파드 이름(`metadata.name`)이 아니라 노드 이름(`spec.nodeName`)이어야 `k8s_attributes.filter.node`와 맞는다. 시험의 그 기대 한 줄을 `spec.nodeName`으로 고치고 다시 고정한다(2026-12-16, 세션 `inf020-obs-test-20261216`).
 - **보완(시험 고침 2)**: ④ 보존 표 행 찾기가 `| 정형 로그 |` 표 행 대신 `| 정형 로그 샘플링 …` 줄을 먼저 잡지 않게 정확한 표 행 머리(`| 정형 로그 |`)로 고치고, ⑤ HIBP 소스의 `traceparent` 금지는 주석 설명이 아니라 실행 코드에서 본다. 두 기대를 고치고 다시 고정한다(2026-12-16, 세션 `inf020-obs-test-20261216`).
 - **보완(시험 고침 3)**: ④ 보존 표 행 머리가 `이름(`로 시작하는 행(`쿠버네티스 이벤트(ADR-0070)`, `진단 증거(…)`)도 읽게 고치고, ⑤ 게이트웨이 2차 마스킹은 `gateway.yaml` 단독이 아니라 생성 파일 둘(`tail-sampling.yaml`·`pii-masking.yaml`)을 겹친 실효 설정에서 본다(원천 설계대로). 다시 고정한다(2026-12-16, 세션 `inf020-obs-test-20261216`).
+- **보완(시험 고침 4)**: ② 수집기 NetworkPolicy는 설정 ConfigMap과 같은 파일에 두면 메시 시험 MS-20의 `from:` 글자 검사가 ConfigMap 속 `from:` 줄을 NetworkPolicy 규칙으로 오인한다. NetworkPolicy를 `collector/k8s/networkpolicy.yaml`로 나눠 싣고 ②가 그 파일에서 읽게 고친다(MS-20은 넓히지 않는다). 다시 고정한다(2026-12-16, 세션 `inf020-obs-test-20261216`).
 
 ## 시험 결과
 
