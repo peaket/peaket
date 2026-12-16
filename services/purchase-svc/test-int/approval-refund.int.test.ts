@@ -177,7 +177,9 @@ function harness() {
       return 'CANCELLED';
     },
   };
-  const refunds = new ApprovalRefunds({ orders, writes, tickets, payments, clock });
+  // 승인의 행 쓰기(approvalWrites)도 운영처럼 같은 저장소다(FIX-refund-retry-2026-12-16, ADR-0473)
+  const deps = { orders, writes, approvalWrites: writes, tickets, payments, clock };
+  const refunds = new ApprovalRefunds(deps);
   return { orders, writes, tickets, payments, refunds, ticketCalls, paymentCalls };
 }
 
@@ -204,7 +206,11 @@ describe('F-06-3 T1 승인된 예외 환불 실행', () => {
     expect(Number((await receiptOf(approvalId))!.amount)).toBe(PRICE);
     expect(Number((await receiptOf(approvalId))!.refund_amount)).toBe(PRICE);
     // 주문 전이 행위자는 ACTOR_PATTERN을 지나는 system:<이름>이다(승인 ID는 order_cancellation.approval_id에 있다)
-    expect((await admin.pool.query("select cause, actor from order_event where order_id = $1 and actor = 'system:approval-refund'", [w.orderId])).rows[0]).toMatchObject({ cause: 'T24', actor: 'system:approval-refund' });
+    // 행을 먼저 적고 결제 취소 뒤에 환급을 끝내므로 주문은 T24 한 번이 아니라 팬 취소처럼 T22를 거쳐 T23이다(FIX-refund-retry-2026-12-16, ADR-0473 '결과')
+    expect((await admin.pool.query('select cause, actor from order_event where order_id = $1 and seq > 1 order by seq', [w.orderId])).rows).toEqual([
+      { cause: 'T22', actor: 'system:approval-refund' },
+      { cause: 'T23', actor: 'system:cancellation-refund' },
+    ]);
 
     // 같은 승인 ID·같은 본문: 처음 답, 티켓·결제사·새 행 0
     const second = await h.refunds.execute(approvalId, { kind: 'SYSTEM_FAULT_REFUND', orderId: w.orderId, amount: PRICE });
