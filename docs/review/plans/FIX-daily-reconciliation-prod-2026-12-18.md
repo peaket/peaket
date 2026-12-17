@@ -205,7 +205,26 @@ typecheck·build는 돌리지 않았다(어댑터 파일이 없어 새 시험 �
 
 ### 시험 리뷰
 
-**판정:** (대기)
+담당 `daily-recon-prod-1218-review`, 2026-12-18, 대상 `71250c6f3..1b71d6576`(기준 `5ed4308e4`). 계획·ADR-0476·정본 payment §8·구매 선례 `http-core-onsale-opens`·core-svc 컨트롤러와 시험 커밋의 변경(새 어댑터 시험, `relay-app.test.ts` 추가 23줄, 이 계획의 `## 실패 확인`·담당 표)을 대조했다.
+
+**판정: 고침 필요 3(RV-01~RV-03). 아직 시험을 고정하지 않는다.** 어댑터 시험 여섯은 요청·머리·경계·소형/없음·꼴·캐시·실패 전파를 실제 `createExternalHttpClient`에 fetch 대역과 `fakeClock`을 꽂아 촘촘히 겨눈다. 다만 릴레이 시험은 `startOutboxRelayProcess` 대역 때문에 `leaderLoops`를 한 번도 부르지 않아 어댑터 조립 자체를 보지 못하고(RV-01), 빈 주소·빈 토큰(RV-02)과 `opensAt` 정규식 엄격성(RV-03)에 틈이 있다.
+
+#### 고침 필요
+
+| ID | 정도 | 무엇이 문제인가 | 고칠 것 |
+| --- | --- | --- | --- |
+| RV-01 | 중간 | **릴레이 시험이 어댑터를 실제로 붙이는지 보지 못한다.** `relay-app.test.ts` 8~11행이 `startOutboxRelayProcess`를 `{}`를 돌려주는 대역으로 바꾸므로 `startPaymentRelay`가 넘긴 `leaderLoops`가 어떤 시험에서도 실행되지 않는다. 새 `P-T32_운영(PEAKET_ENV=prod)에서 PEAKET_CORE_HTTP_URL이 있으면 온세일 일정 어댑터를 붙여 대사 일을 켠다`(57~71행)는 정비 일 목록에 `payment-reconciliation`이 있는지만 보고, `fetchSpy` 단언 역시 어댑터가 만들어지지 않으니 저절로 통과한다. 그래서 운영에서 task만 켜고 `calendar: o.onSaleCalendar ?? NO_ONSALE_CALENDAR`를 그대로 두거나, `PEAKET_INTERNAL_TOKEN`을 어댑터에 넘기지 않거나, 같은 시험에 `PEAKET_CORE_HTTP_URL`까지 줄 때 명시 `onSaleCalendar`보다 주소를 앞세우는 틀린 구현이 39개 시험을 모두 통과한다. 그러면 운영 대사가 대형·중형 온세일 창(POL-028)에서 막히지 않는다는 이 묶음의 핵심이 시험으로 지켜지지 않는다 | `Fix-By: test·plan`. 릴레이 시험이 `leaderLoops`를 실제로 불러 `PaymentReconciliation`을 만들게 하고, 대사 일 `run()`을 한 번 돌려 어댑터의 왕복을 보게 한다. 예: 시계를 대사 시작 창 안이자 온세일 창 안(예 KST 00:30, `fakeClock`)으로 두고, `globalThis.fetch` 대역이 지금 시각을 `opensAt`으로 하는 `LARGE` 항목을 주면 `run()`이 `{ deferred: true }`로 끝나고(저장소를 건드리지 않는다) fetch가 정확히 한 번 `http://core-svc:8080/internal/v1/events/onsale-opens?from=<now-2h>&to=<now+2h>`와 `x-peaket-internal-token`(env `PEAKET_INTERNAL_TOKEN`)으로 불렸는지 본다. 같은 자리에서 `PEAKET_CORE_HTTP_URL`과 명시 `onSaleCalendar`를 함께 주면 명시 달력의 `active`가 불리고 fetch는 0번인지도 본다. 어댑터를 만들기 전에는 fetch 0번이라는 단언도 `leaderLoops` 뒤로 옮긴다. 계획 §7 표의 해당 행 단언도 함께 맞춘다 |
+| RV-02 | 낮음 | **빈 문자열 환경 값의 처리를 보지 않는다.** 계획 §5.2는 `PEAKET_CORE_HTTP_URL`이 "비어 있지 않으면" 어댑터를 만들고 `calendarMissingInProd = o.onSaleCalendar === undefined && !coreHttpUrl && peaketEnv === 'prod'`로 정한다. 시험은 주소가 없는 경우와 비어 있지 않은 경우만 보므로, `coreHttpUrl !== undefined`나 `=== undefined`로 판정하는 틀린 구현이 모든 시험을 통과한다. 그 구현은 prod에서 `PEAKET_CORE_HTTP_URL: ''`일 때 대사를 켜고(어댑터를 만들면 `baseUrl이 URL이 아니다`로 실패한다), 어댑터 `internalToken: ''`일 때 빈 `x-peaket-internal-token` 머리를 싣는 틀린 구현도 §7 첫 시험(토큰 없음은 undefined만 본다)을 통과한다 | `Fix-By: test·plan`. 릴레이 시험에 prod + `PEAKET_CORE_HTTP_URL: ''`은 주소 없음과 같이 `payment-reconciliation`이 없고, local·ci·demo + `''`은 일정 없음으로 task가 있는 경우를 더한다. 어댑터 첫 시험에 `internalToken: ''`인 어댑터가 머리를 싣지 않는지 더한다. 계획 §7 표의 두 행에도 적는다 |
+| RV-03 | 낮음 | **응답 꼴 검사의 정규식 엄격성과 항목별 검사를 구분하지 못한다.** `P-T32_어댑터는 200이 아니거나 꼴이 틀린 응답이면 던진다`(116~135행)의 잘못된 `opensAt`은 `'내일 11시'` 하나인데 이 값은 ISO 정규식과 `Date.parse` 유한 검사 둘 다 실패한다. 그래서 정규식을 빼고 `Number.isFinite(Date.parse(r.opensAt))`만 보는 틀린 구현이 통과한다(`'2026-12-05T11:00:00+09:00'` 같은 ISO가 아닌 유한 시각을 받는다). 잘못된 본문도 모두 항목 하나짜리라, 첫 항목만 검사하고 뒤 항목을 믿는 구현이나 `items: [null]`·비객체 항목을 거르지 않는 구현도 걸리지 않는다 | `Fix-By: test·plan`. 같은 시험의 잘못된 본문에 정규식은 맞고 `Date.parse`가 유한하지 않은 값(예 `'2026-13-40T99:99:99Z'`), 정규식은 틀리지만 `Date.parse`는 유한한 값(예 `'2026-12-05T11:00:00+09:00'`), 유효한 첫 항목 뒤 틀린 둘째 항목, 비객체 항목(`null` 또는 `'x'`)을 더해 모두 `'onsale-opens-response'`로 거절하는지 본다. 계획 §7 표의 해당 행 단언도 함께 맞춘다 |
+
+#### 확인했으나 문제 없음
+
+- **바뀐 파일·꼬리말**: 시험 커밋 `1b71d6576`은 `services/payment-svc/test/http-core-onsale-calendar.test.ts`, `services/payment-svc/test/relay-app.test.ts`, 이 계획 파일(`## 실패 확인`과 담당 표 test 줄)만 바꿨다. 제품 코드·다른 시험은 그대로이고 기존 `relay-app.test.ts` 시험 여섯의 이름·단언은 약해지지 않았다. 꼬리말은 `Role: test`·`Agent-Session: daily-recon-prod-1218-test`·`Agent-Model: deepseek-v4.1-flash`·`Batch: FIX-daily-reconciliation-prod-2026-12-18`로 맞다.
+- **이름·계획 표**: 새 시험 여덟(어댑터 여섯, 릴레이 둘)의 이름은 모두 `P-T32_`로 시작하고 계획 §7 표의 이름과 글자까지 같다. `payment-reconciliation.test.ts` 회귀 포함 표의 '기준 트리' 칸과 통과/실패 기록도 맞다.
+- **기준 트리 실패(재현)**: 이 작업 폴더에서 `corepack pnpm --filter @peaket/payment-svc exec vitest run test/http-core-onsale-calendar.test.ts test/relay-app.test.ts test/payment-reconciliation.test.ts`를 돌려 `http-core-onsale-calendar.test.ts`의 모듈 없음, `relay-app.test.ts` 새 prod+URL 시험 1개 실패(`expected undefined to match object { when: 'daily' }`, 66행), 나머지 38개 통과(시험 파일 2 실패·1 통과, 시험 1 실패·38 통과, 39개)를 확인했다. 기록과 같다.
+- **어댑터 시험의 틀린 구현 차단**: ⑴ 요청 시험(64~80행)은 `http://core.internal:8080/internal/v1/events/onsale-opens`·`from`/`to`=`now ∓ 2h` ISO·GET·토큰 머리 있음/없음(undefined)을 본다. ⑵ 경계 시험(82~91행)은 LARGE·MEDIUM 각각 `T−10분` 포함·`T+60분−1ms` 포함·`T−10분−1ms` 제외·`T+60분` 제외를 본다. ⑶ 소형/없음 시험(93~114행)은 SMALL·null이 거짓이고 섞인 LARGE가 참인지 본다. ⑷ 꼴 시험(116~135행)은 503·400 오류 메시지, JSON 아님, `{}`, `{items:{}}`, 빈 eventId, 잘못된 opensAt, 없는 opensAt, 모르는 scale, 없는 scale을 본다. ⑸ 캐시 시험(137~157행)은 fetch 호출 수로 `T`·`T+59_999` 캐시 1회, `T+60_000` 재요청 2회와 새 기준 ±2h, `T+59_999`로 뒤로 간 시계 재요청 3회를 본다. ⑹ 실패 시험(159~210행)은 첫 503 뒤 재부름 성공, 성공 뒤 503·네트워크 예외에서 낡은 일정으로 참을 돌려주지 않고 던진 뒤 다시 읽기, 다시 읽기 시작 때 캐시를 비워 이전 캐시 시각 안으로 돌아가도 재요청, 예외 그대로 전파를 본다. `active`가 실패를 삼키고 거짓을 돌려주거나, 실패를 캐시하거나, 낡은 일정으로 대신하거나, 1분 캐시를 안 쓰거나 매번 다시 읽거나, 시계가 뒤로 가도 안 읽는 구현은 실패한다. `#onSale`의 예외 처리 회귀는 기존 `payment-reconciliation.test.ts` 31개(모두 통과)와 계획 §7이 대조한다.
+- **대역 꼴**: 어댑터 시험의 `capturingFetch`는 `createExternalHttpClient`가 넘기는 URL 객체를 `String`으로, `Headers`를 정규화해 기록하고 `new Response`로 실제 응답을 준다. 구매 `http-core-onsale-opens.test.ts`와 같은 꼴이고 `fakeClock`·`fetchImpl` 주입도 설계 §5.1과 맞는다.
+- **남는 관찰(고정을 막지 않음)**: 캐시 시각과 같은 `nowMs`(`nowMs2 === atMs`)에서 캐시를 재사용하는지(`>=` 대 `>`)는 시험이 직접 보지 않는다. RV-01~RV-03을 고치는 김에 `active(T)`를 같은 시각으로 두 번 불러 호출 수가 1인지 한 줄 더하면 경계가 닫힌다. 릴레이 경고 문구 두 개의 새 문구도 시험이 단언하지 않지만 계획 §7의 단언 목록에는 없다.
 
 ### 구현 리뷰
 
@@ -217,3 +236,4 @@ typecheck·build는 돌리지 않았다(어댑터 파일이 없어 새 시험 �
 | --- | --- | --- | --- | --- |
 | plan | daily-recon-prod-1218-plan | deepseek-v4.1-flash | 2026-12-18T04:15+09:00 | 2026-12-18T04:55+09:00 |
 | test | daily-recon-prod-1218-test | deepseek-v4.1-flash | 2026-12-18T04:40+09:00 | 2026-12-18T04:45+09:00 |
+| review | daily-recon-prod-1218-review | deepseek-v4.1-flash | 2026-12-18T04:46+09:00 | 2026-12-18T04:56+09:00 |
