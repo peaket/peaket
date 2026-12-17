@@ -121,7 +121,24 @@ corepack pnpm lint
 
 ### 구현 리뷰
 
-- 판정: 아직 없다(구현 리뷰 담당이 구현을 본 뒤 채운다).
+리뷰 담당 `merch-cancel-1217-implreview`, 2026-12-17, 대상 `f20d959ea`(시험 고정 `dbe207e49`, 계획 `0db0e4469`).
+
+**판정: 통과. 고침 필요 없음.**
+
+- **판정 기준과 구현 대조**: `grpc-payment.ts` `getPayment`가 `v.virtual_account`를 `typeof === 'object' && !== null && !Array.isArray`일 때만 안내 객체로 본다. `null`·비객체·배열은 안내 없음(`undefined`)으로 접어 `virtualAccount` 칸을 싣지 않고(단위 시험 ①·② `'virtualAccount' in ...` 거짓), `{}` 같은 빈 메시지는 객체라 `virtualAccount: {}`로 싣고 빈 칸을 뺀다(③). `virtualAccountPaid: v.virtual_account_paid === true`는 안내 유무와 상관없이 그대로 둔다(② 참 유지). `status`·`pg`·`orderId`·`depositDueAtMs`·`str`·`msOf` 매핑과 `NOT_FOUND`→`undefined`, 다른 오류 던지기(④)는 바뀌지 않았다. `git diff dbe207e49..f20d959ea --stat`의 바뀐 파일은 제품 `grpc-payment.ts` 하나와 계획 문서뿐이고 시험 파일은 0이다.
+- **A등급 불변식**: 돈이 새로 두 번·덜 나가는 길은 없다. 이 고침은 결제 상세 읽기의 실패(실제 payment-svc 응답에서 `virtual_account`가 `null`일 때의 `TypeError`)를 없애 굿즈 취소의 정상 경로(카드·입금 끝난 가상계좌)를 연다. `virtual_account` 유무로 가상계좌 여부를 추측하지 않고 서버의 `virtual_account_paid`만 쓰므로 입금 끝난 가상계좌는 계좌 없이 취소하면 422 `refund-account-required`·쓰기 0·결제사 0, 계좌와 재인증을 갖추면 계좌를 결제사로 보내 환급한다. 카드에 온 계좌는 지금처럼 결제사로 보내지 않는다. 취소→환급의 기존 가드(`MerchCancel`·payment-svc 멱등·이중 환불 방지)는 건드리지 않았다.
+- **동시 실행·되돌림·장애 경로**: 바뀐 것은 gRPC 응답 해석뿐이고 DB·트랜잭션·Outbox·차단기·데드라인(`min(deadlineMs, 300ms)`)은 그대로다. `NOT_FOUND`는 지금처럼 `undefined`, `UNAVAILABLE`·`DEADLINE_EXCEEDED`·`INTERNAL` 등 다른 오류는 그대로 던져 `MerchCancel`이 503 `dependency-unavailable`로, `MerchOrdersRead.paymentStatus`가 계좌 없는 `ACCEPTED`로 바꾸는 길도 그대로다. 실패를 '계좌 없음'으로 삼키는 새 길은 없다.
+- **멱등**: `getPayment`는 읽기 전용이고, `cancel` 요청 칸(사슬 첫 취소 ID·`refundAttempt`·`distinctRefund`·`refundAccount`)과 환급 행·항목 자리 규칙은 바뀌지 않았다. 같은 요청 다시 오기·동시 요청의 동작은 그대로다.
+- **시험이 덮지 않는 곳**: 계좌번호는 이전과 같은 `str(account.account_number)`로 읽고 어댑터는 로그를 남기지 않는다(계좌·결제 참조를 로그·오류 글에 싣지 않는 기존 규칙 그대로). `str`·`msOf`는 `null`·비객체에 안전하고 `account.bank`·`account_number`·`due_at` 읽기도 객체로 가른 뒤에만 한다. `getPayment`를 쓰는 곳은 `merch-cancel.ts`·`merch-orders-read.ts` 둘뿐이고, `merch-orders-read`는 `AWAITING_DEPOSIT`인데 답에 안내가 없으면 기존 시험(P-T60 ⑤, `merch-orders-read.test.ts:144`)대로 계좌 칸 없이 `AWAITING_DEPOSIT`을 돌려준다(전에는 던져 `ACCEPTED`로 갔다). 같은 꼴의 다른 payment gRPC 어댑터를 훑었다: purchase-svc 입금 안내(`grpc-payment-deposit.ts:59` `isObject`)·결제 취소(`grpc-payment-cancel.ts`·`grpc-payment-cancellations.ts`, `virtual_account_paid`만 읽음)와 `sources.ts`·`identity-member-codes.ts`는 `null`을 `?.`·`isObject`로 막고 있어 같은 결함이 없다.
+- **자주 놓친 결함**: 세 상태(안내 없음 `null`·빈 메시지 `{}`·값 있는 안내)와 `virtual_account_paid` 참/거짓, `NOT_FOUND`/`INTERNAL`을 단위 시험이 모두 단언한다. 계획 §4가 든 틀린 구현 셋(`undefined`만 가르기, `null`을 `{}`로 바꿔 싣기, 안내 없을 때 `virtualAccountPaid`를 거짓으로 덮기)은 시험 ①·②·③에 걸린다. 시험은 실제 proto 설명자·로컬 grpc-js 서버·실제 어댑터를 써서 `null` 디코드 경로를 가짜 답으로 덮지 않는다. 이 리뷰에서 `grpc-merch-payments.test.ts`·`merch-orders-read.test.ts`를 돌려 2파일 7시험 통과를 다시 확인했다(통합 시험·타입 검사·린트는 구현 담당의 '시험 결과' 기록을 읽었다).
+
+**지적 표**
+
+| ID | 등급 | 파일:줄 | 무엇이 언제 잘못되나 | 이 커밋인가 | 재현 | 고칠 방향과 역할 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 없음 | | | | | | |
+
+**확인했으나 문제 없음**: 여섯 관점(판정 기준 대조, A등급 불변식, 동시 실행·장애 경로, 멱등, 시험이 덮지 않는 곳, 자주 놓친 결함) 모두 지적 없음.
 
 ## 담당 표
 
@@ -131,3 +148,4 @@ corepack pnpm lint
 | test | merch-cancel-1217-test | deepseek-v4.1-flash | 2026-12-17T19:56+09:00 | 2026-12-17T20:25+09:00 |
 | review | merch-cancel-1217-review | deepseek-v4.1-flash | 2026-12-17T20:27+09:00 | 2026-12-17T20:37+09:00 |
 | impl | merch-cancel-1217-impl | deepseek-v4.1-flash | 2026-12-17T20:39+09:00 | 2026-12-17T20:52+09:00 |
+| review | merch-cancel-1217-implreview | deepseek-v4.1-flash | 2026-12-17T20:53+09:00 | 2026-12-17T20:58+09:00 |
