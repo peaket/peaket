@@ -92,8 +92,8 @@ let writes: DrizzleCancellationWrites;
 
 /** payment-svc 저장소(DrizzleConfirmJobs)의 메서드에 거는 멈춤 자리. 시험마다 비운다 */
 const storeHooks = new Map<string, Hook>();
-/** 결제사로 나가는 취소 요청 직전에 거는 자리(멱등키를 받는다) */
-let beforePgCancel: ((idemKey: string) => Promise<void>) | undefined;
+/** 결제사로 나가는 취소 요청 직전에 거는 자리(멱등키를 받는다). 답을 주면 보내지 않고 그 답을 결제사의 답으로 쓴다 */
+let beforePgCancel: ((idemKey: string) => Promise<Response | void>) | undefined;
 /** 결제사로 나간 요청. 취소는 멱등키, 조회는 결제 키를 적는다 */
 const pgPosts: string[] = [];
 const pgGets: string[] = [];
@@ -163,8 +163,9 @@ beforeAll(async () => {
     const path = new URL(String(input)).pathname;
     if (path.endsWith('/cancel')) {
       const key = (new Headers(init?.headers).get('idempotency-key') ?? '').replaceAll('"', '');
-      await beforePgCancel?.(key);
+      const made = await beforePgCancel?.(key);
       pgPosts.push(key);
+      if (made instanceof Response) return made;
     } else if ((init?.method ?? 'GET') === 'GET') {
       pgGets.push(decodeURIComponent(path.split('/').at(-1)!));
     }
@@ -979,6 +980,38 @@ describe('P-T79 ⑨ 닫은 첫 취소를 결제사가 늦게 처리', () => {
     if (next === '둘째의 재시도') expect(await fanCancel(w, 2).run).toBe('ACCEPTED');
     expect([...(await pgCancels(w))].sort((x, y) => x - y)).toEqual(sent);
     expect((await rowsOf(w)).map((r) => [r.status, r.failed])).toEqual(Array(3).fill(['REFUNDED', false]));
+    expect(mismatches).toEqual([]);
+    await agree(w);
+  });
+
+  test.each(SHAPES)('P-T79 ⑨ 세부 8 ㉰ [ASVS v5.0.0-2.3.4] %s: 10분 넘게 멈췄던 첫 호출이 늦게 업무 거절을 받아도 환급 실패로 끝내지 않고 계좌 대기가 되며, 계좌를 다시 넣으면 한 번 나가 둘 다 끝난다', async (shape) => {
+    const w = await paidOrder([100_000, 90_000], { shape });
+    const arrived = door();
+    const reply = door();
+    const id = randomUUID();
+    beforePgCancel = async (key) => {
+      if (key !== `cancel-${id}`) return undefined;
+      arrived.open();
+      await reply.gate;
+      return shape === '토스 모양'
+        ? new Response(JSON.stringify({ code: 'NOT_CANCELABLE_PAYMENT', message: '취소할 수 없습니다' }), { status: 400, headers: { 'content-type': 'application/json' } })
+        : new Response(JSON.stringify({ type: 'FORBIDDEN', message: '거절' }), { status: 403, headers: { 'content-type': 'application/json' } });
+    };
+    const first = fanCancel(w, 0, { cancellationId: id });
+    await arrived.gate;
+    clock.advance(TEN_MINUTES);
+    expect(await fanCancel(w, 1).run).toBe('ACCEPTED');
+    reply.open();
+    expect(await first.run).toBe('REFUND_PENDING:UNKNOWN');
+    await vi.waitFor(() => expect(serving.count).toBe(0));
+    expect((await paymentCancelsOf(w))[`cancel-${id}`]).toBe('FAILED(SUPERSEDED)');
+    clock.advance(MINUTE);
+    await tick();
+    expect(await rowOf(w, id)).toMatchObject({ status: 'REFUND_PENDING', waiting: true, failed: false });
+    expect(await pgCancels(w)).toEqual([81_000]);
+    expect(await refill(w, id)).toBe('REFUNDED');
+    expect(await pgCancels(w)).toEqual([81_000, 90_000]);
+    expect((await rowsOf(w)).map((x) => [x.status, x.failed])).toEqual(Array(2).fill(['REFUNDED', false]));
     expect(mismatches).toEqual([]);
     await agree(w);
   });

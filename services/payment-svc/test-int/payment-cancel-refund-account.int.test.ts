@@ -11,7 +11,7 @@ import { Writable } from 'node:stream';
 import * as grpc from '@grpc/grpc-js';
 import { buildSimulatorApp, type SimulatorApp } from '@peaket/pg-simulator';
 import { createDatabase, createPlatformLogger, type Database, fakeClock, PlatformMetrics } from '@peaket/platform';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { migratePayment } from '../scripts/migrate.mjs';
 import { startGrpcServer } from '../src/grpc-server.js';
 import { SimulatorPaymentGateway } from '../src/modules/payment/adapters/pg/simulator-gateway.js';
@@ -67,6 +67,11 @@ const sentIdem: { call: string; idempotencyKey: string | null }[] = [];
 let beforeQuery: (() => Promise<void>) | undefined;
 /** 결제사가 취소에 답한 뒤 우리가 받기 직전의 자리(P-T79 ⑨). 멱등키를 받는다 */
 let afterCancelSent: ((idempotencyKey: string | null) => Promise<void>) | undefined;
+/** 멱등키마다 결제사 취소 요청을 가로채는 자리(P-T79 ⑨ 세부 8). send를 부르면 실제로 보낸다. 부르지 않고 만든 답을 주면 결제사는 처리하지 않은 것이다 */
+const intercepts = new Map<string, (send: () => Promise<Response>) => Promise<Response>>();
+/** 흉내 서버의 delay 장애에 이 값을 주면 처리하기 직전에 멈추고, 문을 열 때까지 기다린다(받을 때의 잔액 검사는 이미 지났다) */
+const HELD_MS = 4_321;
+const heldInPg: (() => void)[] = [];
 /**
  * 잔액이 원장과 어긋난 SEV1. CancelConfirmedPayment의 새 의존 log.balanceMismatch로 받는다(이름은 이 시험이 정했다. 계획 '실패 확인' 참고).
  * 실제 줄의 kind는 payment-cancel-balance-mismatch다(docs/observability.md)
@@ -86,7 +91,7 @@ beforeAll(async () => {
   await migratePayment(pgc.url);
   admin = createDatabase({ url: pgc.url, profile: 'general', max: 4, applicationName: 'refund-account-it-admin' });
   hot = createDatabase({ url: pgc.url, profile: 'general', max: 8, applicationName: 'refund-account-it-hot' });
-  app = buildSimulatorApp({ secretKey: KEY, clock: { now: () => clock.now() }, confirmLatency: { kind: 'none' }, portoneWebhookSecret: WEBHOOK_SECRET });
+  app = buildSimulatorApp({ secretKey: KEY, clock: { now: () => clock.now() }, confirmLatency: { kind: 'none' }, portoneWebhookSecret: WEBHOOK_SECRET, sleep: (ms) => new Promise((done) => void (ms === HELD_MS ? heldInPg.push(() => done()) : setTimeout(done, ms))) });
   simUrl = await app.listen({ host: '127.0.0.1', port: 0 });
   const recording: typeof fetch = async (input, init) => {
     const call = `${init?.method ?? 'GET'} ${new URL(String(input)).pathname}`;
@@ -95,7 +100,8 @@ beforeAll(async () => {
     sentIdem.push({ call, idempotencyKey: new Headers(init?.headers).get('idempotency-key') });
     if (call.startsWith('GET ')) await beforeQuery?.();
     try {
-      const res = await fetch(input, init);
+      const intercept = call.endsWith('/cancel') ? intercepts.get((new Headers(init?.headers).get('idempotency-key') ?? '').replaceAll('"', '')) : undefined;
+      const res = intercept === undefined ? await fetch(input, init) : await intercept(() => fetch(input, init));
       sent.push({ call, body, status: res.status });
       if (call.endsWith('/cancel')) await afterCancelSent?.((new Headers(init?.headers).get('idempotency-key') ?? '').replaceAll('"', ''));
       return res;
@@ -166,6 +172,8 @@ beforeEach(async () => {
   mismatches.length = 0;
   beforeQuery = undefined;
   afterCancelSent = undefined;
+  intercepts.clear();
+  for (const go of heldInPg.splice(0)) go();
 });
 
 const DEPOSITED = [
@@ -1305,6 +1313,208 @@ describe('P-T79 다른 환급의 앞 행 [실제 PostgreSQL·gRPC·어댑터·�
         open.delete(id);
       }
       expect([open.size, (await simCancels(p.key)).reduce((x, y) => x + y, 0), await cancelled(p), mismatches]).toEqual([0, 30_000, 30_000, []]);
+    });
+
+    test.each(SHAPES.flatMap((shape) => ([[10_000, 10_000, 10_000], [10_000, 5_000, 20_000]] as const).flatMap((amounts) => [{ shape, amounts, ageMs: WINDOW, alarms: 1 }, { shape, amounts, ageMs: WINDOW - 1, alarms: 0 }])))(
+      'P-T79 ⑨ 세부 7 ㉳ $shape $amounts: 닫은 시도 둘과 진행 중인 셋째가 모두 나갔으면 누가 불러도 보내지도 일부만 적지도 않고, 셋째를 만든 지 $ageMs ms에 SEV1은 부를 때마다 $alarms 줄이다',
+      async ({ shape, amounts, ageMs, alarms }) => {
+        const p = await PAID[shape]();
+        const [a, c, b] = [randomUUID(), randomUUID(), randomUUID()];
+        await lost(p, a, amounts[0]);
+        await lost(p, c, amounts[1]);
+        await drop(p.orderId, true);
+        expect(await cancel(p.paymentId, b, { ...A, amount: amounts[2] })).toMatchObject({ result: 'CANCEL_RESULT_UNKNOWN' });
+        const before = { [`cancel-${a}`]: 'FAILED(SUPERSEDED)', [`cancel-${c}`]: 'FAILED(SUPERSEDED)', [`cancel-${b}`]: 'REQUESTED' };
+        expect(await states(p.paymentId)).toEqual(before);
+        await processedLate(p, amounts[0]);
+        await processedLate(p, amounts[1]);
+        await setAge(p.paymentId, `cancel-${b}`, ageMs);
+        forget();
+        const line = { orderId: await orderOf(p), pg: pgNameOf(shape), place: 'in-progress' };
+        const callers: { what: string; run: () => Promise<{ result: unknown }>; answer: string }[] = [
+          { what: '진행 중인 셋째의 다시 부름', run: () => cancel(p.paymentId, b, { amount: amounts[2] }), answer: 'CANCEL_RESULT_UNKNOWN' },
+          { what: '닫은 첫째의 계좌', run: () => cancel(p.paymentId, a, { ...A, amount: amounts[0], attempt: 1 }), answer: REQUIRED },
+          { what: '닫은 둘째의 계좌', run: () => cancel(p.paymentId, c, { ...A, amount: amounts[1], attempt: 1 }), answer: REQUIRED },
+          { what: '새 환급', run: () => cancel(p.paymentId, randomUUID(), { ...A, amount: 5_000 }), answer: REQUIRED },
+        ];
+        for (const { what, run, answer } of callers) {
+          mismatches.length = 0;
+          expect((await run()).result, what).toBe(answer);
+          expect({ 새요청: posts(), 행: await states(p.paymentId), 원장: await cancelled(p), 결제사: (await simCancels(p.key)).length, 경보: mismatches }, what).toEqual({ 새요청: 0, 행: before, 원장: 0, 결제사: 3, 경보: Array(alarms).fill(line) });
+        }
+      },
+    );
+
+    // ---- 세부 8: 10분 넘게 멈췄다 깨어난 첫 호출 ----
+
+    const gate = () => {
+      let open: () => void = () => undefined;
+      const wait = new Promise<void>((done) => {
+        open = done;
+      });
+      return { wait, open };
+    };
+    /** 결제사가 첫 호출의 취소를 받아 두고 처리하지 않은 채 10분이 지났다. process는 결제사가 처리하게 하고, answerTo는 처리한 답을 첫 호출에 준다 */
+    const heldFirst = async (p: Paid, amount: number) => {
+      const first = randomUUID();
+      const reply = gate();
+      const processed = gate();
+      intercepts.set(`cancel-${first}`, async (send) => {
+        const res = await send();
+        processed.open();
+        await reply.wait;
+        return res;
+      });
+      expect((await control('POST', '/sim/faults', { op: 'cancel', times: 1, orderId: p.orderId, kind: 'delay', ms: HELD_MS })).status).toBe(204);
+      const answer = cancel(p.paymentId, first, { ...A, amount });
+      await vi.waitFor(() => expect(heldInPg).toHaveLength(1));
+      await setAge(p.paymentId, `cancel-${first}`, WINDOW);
+      return {
+        first,
+        process: async () => {
+          heldInPg.shift()!();
+          await processed.wait;
+        },
+        answered: async () => {
+          reply.open();
+          return (await answer).result;
+        },
+      };
+    };
+    const total = async (p: Paid) => (await simCancels(p.key)).reduce((x, y) => x + y, 0);
+    const CLOSED = 'FAILED(SUPERSEDED)';
+
+    test.each(
+      SHAPES.flatMap((shape) => ([[10_000, 10_000], [10_000, 20_000]] as const).flatMap((amounts) => (['이미 끝남', '답을 잃고 진행 중'] as const).map((second) => ({ shape, amounts, second })))),
+    )('P-T79 ⑨ 세부 8 ㉮ [ASVS v5.0.0-2.3.4] $shape $amounts, 둘째는 $second: 닫힌 첫 호출이 늦게 성공을 받아도 행과 원장을 쓰지 않고 UNKNOWN으로 답하며, 맞추기가 첫째를 한 번 적어 SEV1 없이 모두 끝난다', async ({ shape, amounts: [a, b], second: how }) => {
+      const p = await PAID[shape]();
+      const held = await heldFirst(p, a);
+      const second = randomUUID();
+      if (how === '답을 잃고 진행 중') await drop(p.orderId, true);
+      expect((await cancel(p.paymentId, second, { ...A, amount: b })).result).toBe(how === '이미 끝남' ? 'CANCEL_RESULT_CANCELLED' : 'CANCEL_RESULT_UNKNOWN');
+      await held.process();
+      const before = { [`cancel-${held.first}`]: CLOSED, [`cancel-${second}`]: how === '이미 끝남' ? 'CANCELED' : 'REQUESTED' };
+      const written = how === '이미 끝남' ? b : 0;
+      expect({ 답: await held.answered(), 행: await states(p.paymentId), 원장: await cancelled(p), 결제사: await total(p) }).toEqual({ 답: 'CANCEL_RESULT_UNKNOWN', 행: before, 원장: written, 결제사: a + b });
+
+      forget();
+      if (how === '이미 끝남') expect(await cancel(p.paymentId, held.first, { ...A, amount: a, attempt: 1 })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: a + b } });
+      else expect(await cancel(p.paymentId, second, { amount: b })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: a + b } });
+      expect([posts(), await cancelled(p), await total(p)]).toEqual([0, a + b, a + b]);
+      expect(await cancel(p.paymentId, randomUUID(), { ...A, amount: 5_000 })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: a + b + 5_000 } });
+      expect([posts(), await cancelled(p), await total(p), mismatches]).toEqual([1, a + b + 5_000, a + b + 5_000, []]);
+      expect(await states(p.paymentId)).toMatchObject({ [`cancel-${held.first}`]: 'CANCELED', [`cancel-${second}`]: 'CANCELED' });
+    });
+
+    test.each(SHAPES)('P-T79 ⑨ 세부 8 ㉯ [ASVS v5.0.0-2.3.4] %s: 값이 같은 둘째가 첫째의 전송을 이미 자기 것으로 적은 뒤 첫 호출이 성공을 받아도 적지 않고, 첫째의 계좌를 다시 넣으면 한 번 나가 결제자가 두 환급의 합을 받는다', async (shape) => {
+      const p = await PAID[shape]();
+      const held = await heldFirst(p, 10_000);
+      const second = randomUUID();
+      await drop(p.orderId, false);
+      expect((await cancel(p.paymentId, second, { ...A, amount: 10_000 })).result).toBe('CANCEL_RESULT_UNKNOWN');
+      await held.process();
+      expect((await cancel(p.paymentId, second, { amount: 10_000 })).result).toBe('CANCEL_RESULT_CANCELLED');
+      const before = { [`cancel-${held.first}`]: CLOSED, [`cancel-${second}`]: 'CANCELED' };
+      expect({ 답: await held.answered(), 행: await states(p.paymentId), 원장: await cancelled(p), 결제사: await simCancels(p.key) }).toEqual({ 답: 'CANCEL_RESULT_UNKNOWN', 행: before, 원장: 10_000, 결제사: [10_000] });
+      forget();
+      expect(await cancel(p.paymentId, held.first, { ...A, amount: 10_000, attempt: 1 })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 20_000 } });
+      expect([posts(), await simCancels(p.key), await cancelled(p), mismatches]).toEqual([1, [10_000, 10_000], 20_000, []]);
+    });
+
+    /** 결제사가 처리하지 않고 준 답. 포트원은 계좌 거절을 따로 알리지 않는다(어댑터가 업무 거절로 읽는다) */
+    const REFUSAL = {
+      '토스 모양': { '업무 거절': [400, { code: 'NOT_CANCELABLE_PAYMENT', message: '취소할 수 없습니다' }], '계좌 거절': [400, { code: 'INVALID_REFUND_ACCOUNT_NUMBER', message: '계좌가 틀립니다' }], '비동기 처리 중': [409, { code: 'IDEMPOTENT_REQUEST_PROCESSING', message: '처리 중입니다' }] },
+      '포트원 모양': { '업무 거절': [403, { type: 'FORBIDDEN', message: '거절' }], '계좌 거절': undefined, '비동기 처리 중': [200, { cancellation: { status: 'REQUESTED', id: 'c1' } }] },
+    } as const;
+    type Refusal = keyof (typeof REFUSAL)['토스 모양'];
+    const REFUSALS = SHAPES.flatMap((shape) => (Object.keys(REFUSAL[shape]) as Refusal[]).filter((kind) => REFUSAL[shape][kind] !== undefined).map((kind) => ({ shape, kind })));
+    const refusal = (shape: (typeof SHAPES)[number], kind: Refusal): Response => {
+      const [status, body] = REFUSAL[shape][kind]!;
+      return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    };
+    /** 결제사에 닿기 전에 멈춘 호출. release를 부르면 결제사가 처리하지 않고 그 답을 준다 */
+    const refusedLater = async (p: Paid, id: string, amount: number, shape: (typeof SHAPES)[number], kind: Refusal) => {
+      const arrived = gate();
+      const reply = gate();
+      intercepts.set(`cancel-${id}`, async () => {
+        arrived.open();
+        await reply.wait;
+        return refusal(shape, kind);
+      });
+      const answer = cancel(p.paymentId, id, { ...A, amount });
+      await arrived.wait;
+      return async () => {
+        reply.open();
+        return answer;
+      };
+    };
+
+    test.each(REFUSALS.flatMap((x) => (['이미 끝남', '답을 잃고 진행 중'] as const).map((second) => ({ ...x, second }))))(
+      'P-T79 ⑨ 세부 8 ㉰ [ASVS v5.0.0-2.3.4] $shape, 둘째는 $second: 닫힌 첫 호출이 늦게 $kind 을(를) 받아도 닫힌 채 UNKNOWN이고, 다시 부르면 계좌 필요, 계좌를 다시 넣으면 한 번 나간다',
+      async ({ shape, kind, second: how }) => {
+        const p = await PAID[shape]();
+        const [first, second] = [randomUUID(), randomUUID()];
+        const release = await refusedLater(p, first, 10_000, shape, kind);
+        await setAge(p.paymentId, `cancel-${first}`, WINDOW);
+        if (how === '답을 잃고 진행 중') await drop(p.orderId, true);
+        expect((await cancel(p.paymentId, second, { ...A, amount: 20_000 })).result).toBe(how === '이미 끝남' ? 'CANCEL_RESULT_CANCELLED' : 'CANCEL_RESULT_UNKNOWN');
+        const before = [await states(p.paymentId), await cancelled(p)];
+        expect((await release()).result).toBe('CANCEL_RESULT_UNKNOWN');
+        expect([await states(p.paymentId), await cancelled(p)]).toEqual(before);
+        expect((before[0] as Record<string, string>)[`cancel-${first}`]).toBe(CLOSED);
+
+        forget();
+        expect((await cancel(p.paymentId, first, { amount: 10_000 })).result).toBe(REQUIRED);
+        expect((await cancel(p.paymentId, first, { ...A, amount: 10_000 })).result).toBe(REQUIRED);
+        expect([posts(), await simCancels(p.key)]).toEqual([0, [20_000]]);
+        if (how === '답을 잃고 진행 중') expect((await cancel(p.paymentId, second, { amount: 20_000 })).result).toBe('CANCEL_RESULT_CANCELLED');
+        expect(await cancel(p.paymentId, first, { ...A, amount: 10_000, attempt: 1 })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 30_000 } });
+        expect([posts(), await simCancels(p.key), await cancelled(p), mismatches]).toEqual([1, [20_000, 10_000], 30_000, []]);
+      },
+    );
+
+    test.each(REFUSALS)('P-T79 ⑨ 세부 8 ㉱ [ASVS v5.0.0-2.3.4] $shape: 첫째의 전송이 잘못 짚여 이미 CANCELED가 된 둘째의 호출이 늦게 $kind 을(를) 받으면 행대로 CANCELLED로 답하고 행과 원장은 그대로다', async ({ shape, kind }) => {
+      const p = await PAID[shape]();
+      const [first, second] = [randomUUID(), randomUUID()];
+      await lost(p, first, 10_000);
+      const release = await refusedLater(p, second, 10_000, shape, kind);
+      await processedLate(p, 10_000);
+      expect((await cancel(p.paymentId, second, { amount: 10_000 })).result).toBe('CANCEL_RESULT_CANCELLED');
+      const before = { [`cancel-${first}`]: CLOSED, [`cancel-${second}`]: 'CANCELED' };
+      expect(await release()).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 10_000 } });
+      expect([await states(p.paymentId), await cancelled(p)]).toEqual([before, 10_000]);
+      expect((await cancel(p.paymentId, first, { ...A, amount: 10_000, attempt: 1 })).result).toBe('CANCEL_RESULT_CANCELLED');
+      expect([await simCancels(p.key), await cancelled(p), mismatches]).toEqual([[10_000, 10_000], 20_000, []]);
+    });
+
+    test.each(REFUSALS)('P-T79 ⑨ 세부 8 ㉱ $shape: 진행 중인 행이 받은 $kind 은(는) 지금 그대로 적고 답한다', async ({ shape, kind }) => {
+      const p = await PAID[shape]();
+      const id = randomUUID();
+      const release = await refusedLater(p, id, 10_000, shape, kind);
+      const want = { '업무 거절': ['CANCEL_RESULT_REJECTED', 'FAILED'], '계좌 거절': [REQUIRED, 'FAILED(REFUND_ACCOUNT_INVALID)'], '비동기 처리 중': ['CANCEL_RESULT_CANCEL_PENDING', 'CANCEL_PENDING'] }[kind];
+      expect([(await release()).result, await states(p.paymentId), await cancelled(p)]).toEqual([want[0], { [`cancel-${id}`]: want[1] }, 0]);
+    });
+
+    test('P-T79 ⑨ 세부 8 ㉱ 카드: 업무 거절로 끝난 같은 시도에 성공이 늦게 오면 지금처럼 원장에 한 번 더하고 CANCELLED로 답한다(나간 돈을 놓치지 않는다)', async () => {
+      const paid = await tossPaid({ virtual: false });
+      const id = randomUUID();
+      const arrived = gate();
+      const go = gate();
+      let n = 0;
+      intercepts.set(`cancel-${id}`, async (send) => {
+        n += 1;
+        if (n > 1) return refusal('토스 모양', '업무 거절');
+        arrived.open();
+        await go.wait;
+        return send();
+      });
+      const slow = cancel(paid.paymentId, id, { amount: 10_000 });
+      await arrived.wait;
+      expect((await cancel(paid.paymentId, id, { amount: 10_000 })).result).toBe('CANCEL_RESULT_REJECTED');
+      expect(await states(paid.paymentId)).toEqual({ [`cancel-${id}`]: 'FAILED' });
+      go.open();
+      expect(await slow).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 10_000 } });
+      expect([await states(paid.paymentId), await simCancels(paid.paymentKey), Number((await ledger(paid.paymentId)).cancelled_amount)]).toEqual([{ [`cancel-${id}`]: 'CANCELED' }, [10_000], 10_000]);
     });
   });
 });
