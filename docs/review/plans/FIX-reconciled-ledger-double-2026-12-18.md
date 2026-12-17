@@ -164,9 +164,23 @@ python tools/doc-check/check_all.py
 
 ### 시험 리뷰
 
-(시험 리뷰 담당이 채운다.)
+담당 `reconciled-ledger-1218-review`, 2026-12-18, 대상 `eb73233a1..baa60f2d8`(기준 `94856d0fd`).
 
-**판정:** (대기)
+**판정: 고침 필요 1(RV-01). 아직 시험을 고정하지 않는다.** 실제 PostgreSQL로 `payment_cancel` 행을 직접 심어 `DrizzleReconciledLedger`·`GetReconciledLedgerDay`를 통해 합계를 단언하는 모양이 맞고, 기준 트리의 실패 네 개(같은 날 표시 행·시도 2 표시 행·다른 날 표시 행·`-a1` 끝 사슬)와 통과 가드 네 개·기존 회귀 네 개도 코드와 일치한다. 다만 사슬 기준 열쇠 `(payment_id, chain_base)` 가운데 `payment_id`로 가르는지 보는 시험이 없다.
+
+#### 고침 필요
+
+| ID | 정도 | 어디가 틀렸나 | 고칠 것 |
+| --- | --- | --- | --- |
+| RV-01 | 중간 | 계획 §4·§5.1은 사슬 기준 열쇠를 `(payment_id, chain_base)`로 정하는데, 이를 겨누는 시험이 없다. 새 시험 여덟과 기존 네 시험 모두 한 시험에서 취소 행이 붙는 결제가 하나뿐이거나(새 시험 전부) 무작위 멱등키만 써서 다른 결제와 사슬 기준이 겹치지 않는다. 그래서 `not exists`에서 `e.payment_id = c.payment_id` 한 줄만 빼고 같은 `chain_base`·더 작은 `attempt`의 `CANCELED` 행을 막는 틀린 구현이 시험 12개를 모두 통과한다. 그러면 결제 A의 시도 0 `CANCELED`(`cancel-{공유}`)가 다른 결제 B의 시도 1 `CANCELED`(`cancel-{공유}-a1`)를 표시 행으로 오인해 실제 환급을 0으로 놓친다 | `Fix-By: test·plan`. 실제 PostgreSQL 시험에 두 결제가 같은 사슬 기준을 쓰는 경우를 더한다. 예: 같은 회차 `E1`의 결제 A(100,000원)에 시도 0 `CANCELED` `idempotency_key='cancel-{shared}'`, 결제 B(100,000원)에 시도 0 `FAILED`·`fail_reason='SUPERSEDED'` `'cancel-{shared}'`와 시도 1 `CANCELED` `'cancel-{shared}-a1'`을 심고 `day(D)`가 두 사슬을 모두 세어 `refundedCount=2`, `refundedAmount=200,000`(승인 2/200,000)을 단언한다. 이 시험은 기준 트리에서도 통과하는 회귀 가드이므로 계획 §7 표에 이름·단언·기준 트리 칸을 올리고 `## 실패 확인`의 시험 수(12→13)와 통과 목록도 함께 맞춘다 |
+
+#### 확인했으나 문제 없음
+
+- **바뀐 파일·꼬리말·이름**: 시험 커밋 `baa60f2d8`은 `services/payment-svc/test-int/reconciled-ledger-day.int.test.ts`와 이 계획 파일(`## 실패 확인`, 담당 표 test 줄)만 바꿨다. 꼬리말은 `Role: test`·`Agent-Session: reconciled-ledger-1218-test`·`Agent-Model: deepseek-v4.1-flash`·`Batch: FIX-reconciled-ledger-double-2026-12-18`로 맞고, 계획 커밋이 아닌 시험 커밋이라 `Batch-Grade`가 없다. 새 시험 여덟의 이름은 모두 `R-T16 ⑭`와 설명 이름을 달고 계획 §7 표의 이름과 글자까지 같다.
+- **기존 시험·도우미**: 기존 `R-T16 ⑭` 시험 네 개의 이름·단언은 그대로다. 도우미 확장은 기본값이 예전 모양을 그대로 재현한다(`payment.cancelled_amount` 기본 0, `cancel`의 `attempt=0`·무작위 키·`full_cancel=false`·`expected_balance=amount`·`created_at=canceled_at=at`·`fail_reason` 빔). 단위 시험 두 파일은 이 작업 폴더에서 다시 돌려 18개 통과를 확인했다.
+- **기준 트리 실패**: 기록된 12개 중 4실패·8통과가 코드와 맞는다. 기준 환급 쿼리는 그날의 모든 `status='CANCELED'` 행을 세므로 `같은 날 표시 행` 시험 → 2/200,000, `시도 1 실제+시도 2 표시` 시험 → 2/200,000, `다른 날 표시` 시험의 `D2` → 승인 0/환급 1/100,000, `-a1 끝 사슬` 시험 → 2/200,000이 되어 계획 §7의 '기준 트리' 칸과 맞는다. 통과 가드 넷(SUPERSEDED 뒤 시도 1, 서로 다른 두 사슬, `-a1`·`-a2` 두 사슬, 비 `CANCELED` 행)과 기존 네 시험도 기준 트리에서 통과한다. 이 작업 폴더에는 Docker가 없어 통합 시험은 다시 돌리지 못했고, 기록과 코드를 대조했다.
+- **픽스처·격리**: 표시 행은 `satisfyWithPriorCancel`이 넣는 모양과 맞다(`attempt>=1`, `idempotency_key='cancel-{id}-a{attempt}'`, `status='CANCELED'`, 실제 행과 같은 `amount`, `full_cancel=false`, `expected_balance=amount`(=`max(prior.expectedBalance, amount)`), `created_at=canceled_at` 같은 값). `FAILED(SUPERSEDED)` 행은 `canceled_at` 빔, 진행 중 행은 `canceled_at` 빔으로 실제 쓰기 경로와 같고, 0021·0024의 CHECK(`attempt` 0~3, `expected_balance>=amount`, `fail_reason`은 `FAILED`에만 `SUPERSEDED`·`REFUND_ACCOUNT_INVALID`)와 `(payment_id, idempotency_key)` 유일 색인에도 걸리지 않는다. `beforeEach`가 `payment`·`payment_cancel`·`reconciliation_run`을 비우고, 모든 시각은 고정 KST라 결정적이다.
+- **틀린 구현**: 표시 행을 빼지 않는 기준 구현, 시도 0 키에서도 `-a1`을 떼는 구현(`-a1 끝 사슬` 시험이 실패하고, `-a1·-a2 두 사슬` 시험은 base가 합쳐져 대표를 하나만 고르는 구현을 잡는다), `attempt>0`을 모두 빼는 구현(`SUPERSEDED 뒤 시도 1`·`시도 1 실제+시도 2 표시` 시험이 실제 시도 1 환급에서 0을 내 실패), 사슬 기준 없이 결제나 금액으로 묶는 구현(`서로 다른 두 사슬` 시험이 1/100,000을 내 실패), 날짜를 먼저 걸러 표시 행을 그날 대표로 세는 구현(`다른 날 표시` 시험의 `D2`가 `events: []` 기대를 깨고 실패), `reason`·`full_cancel`·`expected_balance` 같은 행 칸을 표시 여부 표지로 쓰는 구현(실제 행과 표시 행을 같은 값으로 심어 `같은 날 표시 행` 시험이 0을 내 실패)은 잡는다. 남은 것은 `payment_id`를 빼고 사슬 기준만으로 묶는 구현(RV-01)이다.
 
 ### 구현 리뷰
 
@@ -180,3 +194,4 @@ python tools/doc-check/check_all.py
 | --- | --- | --- | --- | --- |
 | plan | reconciled-ledger-1218-plan | deepseek-v4.1-flash | 2026-12-18T02:36+09:00 | 2026-12-18T03:04+09:00 |
 | test | reconciled-ledger-1218-test | deepseek-v4.1-flash | 2026-12-18T03:15+09:00 | 2026-12-18T03:19+09:00 |
+| review | reconciled-ledger-1218-review | deepseek-v4.1-flash | 2026-12-18T03:20+09:00 | 2026-12-18T03:25+09:00 |
