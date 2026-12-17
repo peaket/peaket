@@ -124,6 +124,7 @@ select p.event_id::text as event_id,
 | `R-T16 ⑭ 앞 시도가 FAILED(SUPERSEDED)로 닫힌 뒤의 시도가 실제 환급이면 한 번 센다` | 같음 | 결제 100,000원. `attempt=0` `FAILED`·`fail_reason='SUPERSEDED'`·`canceled_at` 빔·`amount=100,000`; `attempt=1` `idempotency_key=cancel-{id}-a1` `CANCELED`·`canceled_at=D 13:00`·`amount=100,000`. `day(D)` → `refundedCount=1`, `refundedAmount=100,000` | payment §4.1 '새 시도 전 앞 행 닫기'·§8 | 통과(기준 트리). `attempt>0`을 다 빼는 틀린 구현이 실패하는 회귀 가드 |
 | `R-T16 ⑭ 시도 1이 실제 환급이고 시도 2가 표시용 CANCELED 행이면 한 번만 센다` | 같음 | 결제 100,000원. `attempt=0` `FAILED(SUPERSEDED)`; `attempt=1` `cancel-{id}-a1` `CANCELED`·`amount=100,000`·`canceled_at=D 13:00`; `attempt=2` `cancel-{id}-a2` `CANCELED`·`amount=100,000`·`canceled_at=D 13:00:01`. `day(D)` → `refundedCount=1`, `refundedAmount=100,000` | payment §4.1·§8 | 실패(환급 2 / 200,000) |
 | `R-T16 ⑭ 서로 다른 두 취소 사슬은 금액이 같아도 각각 한 번 센다` | 같음 | 결제 200,000원. 서로 다른 취소 ID 둘의 `attempt=0` `CANCELED` 행이 각각 100,000원·`canceled_at=D`. `day(D)` → `refundedCount=2`, `refundedAmount=200,000` | payment §8, ADR-0434 결정 5 | 통과(기준 트리). 결제·금액 단위로 묶는 틀린 구현이 실패 |
+| `R-T16 ⑭ 서로 다른 결제가 같은 사슬 열쇠를 써도 각각 한 번 센다` | 같음 | 같은 회차 E1의 결제 A(100,000원)·결제 B(100,000원)가 같은 취소 ID 열쇠 `cancel-{shared}`를 쓴다(유일 색인은 `(payment_id, idempotency_key)`라 다른 결제의 같은 키는 허용). 결제 A: `attempt=0` `cancel-{shared}` `CANCELED` 100,000원 `canceled_at=D 13:00`; 결제 B: `attempt=0` `FAILED(SUPERSEDED)`(canceled_at 빔) 뒤 `attempt=1` `cancel-{shared}-a1` `CANCELED` 100,000원 `canceled_at=D 13:00:02`. `day(D)` → 승인 2/200,000, `refundedCount=2`, `refundedAmount=200,000` | payment §8, ADR-0434 결정 5, RV-01 | 통과(기준 트리). 사슬 열쇠에서 `payment_id`를 빼고 `chain_base`만으로 묶는 틀린 구현은 결제 A의 시도 0 행이 결제 B의 시도 1 행을 표시 행으로 막아 1/100,000으로 실패 |
 | `R-T16 ⑭ 다른 날에 생긴 표시용 CANCELED 행은 실제 환급의 날짜를 옮기지 않고 그 날에 세지 않는다` | 같음 | 두 날 D1·D2의 대사 `DONE`. 결제 100,000원 승인 D1 12:00. 실제 `attempt=0` `CANCELED` `canceled_at=D1 23:59:59`; 표시 `attempt=1` `cancel-{id}-a1` `CANCELED` `canceled_at=D2 00:00:01`. `day(D1)` → 승인 1/100,000, 환급 1/100,000; `day(D2)` → `{reconciled:true, events: []}` | payment §8 | 실패(기준 트리는 D2에 1/100,000. 날짜를 먼저 거르는 틀린 구현도 D2에 표시 행을 세어 실패) |
 | `R-T16 ⑭ 취소 ID가 -a1로 끝나는 사슬의 시도 0 실제 행과 시도 1 표시 행은 한 번만 센다` | 같음 | 취소 ID `refund-chain-a1`(유효한 9자 이상). 결제 100,000원. 실제 `attempt=0` `idempotency_key=cancel-refund-chain-a1` `CANCELED` 100,000원 `canceled_at=D`; 표시 `attempt=1` `cancel-refund-chain-a1-a1` `CANCELED` 100,000원 `canceled_at=D 13:00:01`. `day(D)` → `refundedCount=1`, `refundedAmount=100,000` | payment §8, ADR-0474 결정 1 | 실패(기준 2/200,000. `-a[0-9]+$` 정규식으로 base를 떼는 틀린 구현도 두 base가 갈려 2/200,000) |
 | `R-T16 ⑭ 시도 0 멱등키가 -a1·-a2로 끝나는 다른 두 사슬은 섞지 않는다` | 같음 | 결제 20,000원. 취소 ID `refund-a1`·`refund-a2`의 `attempt=0` `CANCELED` 행이 각각 10,000원·`canceled_at=D`: 키 `cancel-refund-a1`·`cancel-refund-a2`. `day(D)` → `refundedCount=2`, `refundedAmount=20,000` | payment §8, ADR-0474 결정 1 | 통과(기준 트리). 시도 0 키에서 `-a{n}`을 떼는 정규식 구현은 base가 `cancel-refund`로 합쳐져 1/10,000으로 실패 |
@@ -146,18 +147,18 @@ python tools/doc-check/check_all.py
 
 ## 실패 확인
 
-기준 트리(제품 코드는 `94856d0fd` 그대로, 계획 커밋 `eb73233a1` 위에 새 시험만 더한 상태)에서 2026-12-18 03:16~03:17 KST에 실제 PostgreSQL 18로 돌렸다.
+기준 트리(제품 코드는 `94856d0fd` 그대로, 계획 커밋 `eb73233a1` 위에 새 시험만 더한 상태)에서 2026-12-18 03:16~03:17 KST에 실제 PostgreSQL 18로 돌렸고, RV-01 시험을 더한 뒤 03:30 KST에 같은 기준 트리에서 다시 돌렸다.
 
 - `corepack pnpm exec turbo run build --filter=@peaket/payment-svc^...` — 성공(5 tasks).
 - `corepack pnpm --filter @peaket/payment-svc test test/reconciled-ledger-day.test.ts test/reconciled-ledger-numbers.test.ts` — 2 파일, 18 시험 통과.
-- Docker 잠금(`reconciled-ledger-1218-test`)을 잡고 `corepack pnpm --filter @peaket/payment-svc test:integration test-int/reconciled-ledger-day.int.test.ts` — **12 시험 중 4 실패·8 통과**.
+- Docker 잠금(`reconciled-ledger-1218-test`)을 잡고 `corepack pnpm --filter @peaket/payment-svc test:integration test-int/reconciled-ledger-day.int.test.ts` — RV-01 시험을 더한 13 시험 중 **4 실패·9 통과**.
   - 실패 1 `R-T16 ⑭ 같은 환급의 표시용 CANCELED 행은 같은 날 실제 행과 함께 한 번만 센다`: 기대 `refundedCount=1`, `refundedAmount=100000`; 실제 `refundedCount=2`, `refundedAmount=200000`.
   - 실패 2 `R-T16 ⑭ 시도 1이 실제 환급이고 시도 2가 표시용 CANCELED 행이면 한 번만 센다`: 기대 `refundedCount=1`, `refundedAmount=100000`; 실제 `refundedCount=2`, `refundedAmount=200000`.
   - 실패 3 `R-T16 ⑭ 다른 날에 생긴 표시용 CANCELED 행은 실제 환급의 날짜를 옮기지 않고 그 날에 세지 않는다`: `day('2026-12-01')`는 통과, `day('2026-12-02')`는 기대 `{reconciled:true, events:[]}`; 실제 `{reconciled:true, events:[{eventId:E1, approvedCount:0, approvedAmount:0, refundedCount:1, refundedAmount:100000}]}`(표시 행이 다른 날에 따로 잡힘).
   - 실패 4 `R-T16 ⑭ 취소 ID가 -a1로 끝나는 사슬의 시도 0 실제 행과 시도 1 표시 행은 한 번만 센다`: 기대 `refundedCount=1`, `refundedAmount=100000`; 실제 `refundedCount=2`, `refundedAmount=200000`.
-  - 통과한 새 시험 4개: `앞 시도가 FAILED(SUPERSEDED)로 닫힌 뒤의 시도가 실제 환급이면 한 번 센다`, `서로 다른 두 취소 사슬은 금액이 같아도 각각 한 번 센다`, `시도 0 멱등키가 -a1·-a2로 끝나는 다른 두 사슬은 섞지 않는다`, `CANCELED가 아닌 행(REQUESTED·CANCEL_PENDING·FAILED)은 세지 않는다`.
+  - 통과한 새 시험 5개: `앞 시도가 FAILED(SUPERSEDED)로 닫힌 뒤의 시도가 실제 환급이면 한 번 센다`, `서로 다른 두 취소 사슬은 금액이 같아도 각각 한 번 센다`, `서로 다른 결제가 같은 사슬 열쇠를 써도 각각 한 번 센다`(RV-01, 2/200,000), `시도 0 멱등키가 -a1·-a2로 끝나는 다른 두 사슬은 섞지 않는다`, `CANCELED가 아닌 행(REQUESTED·CANCEL_PENDING·FAILED)은 세지 않는다`.
   - 기존 `R-T16 ⑭` 시험 4개는 그대로 통과했다.
-- `corepack pnpm exec turbo run typecheck --filter=@peaket/payment-svc` — 성공(9 tasks).
+- `corepack pnpm exec turbo run typecheck --filter=@peaket/payment-svc` — 성공(9 tasks, RV-01 시험 추가 뒤 다시 돌렸다).
 - Docker 잠금은 시험 뒤 놓았다.
 
 ## 리뷰
@@ -195,3 +196,4 @@ python tools/doc-check/check_all.py
 | plan | reconciled-ledger-1218-plan | deepseek-v4.1-flash | 2026-12-18T02:36+09:00 | 2026-12-18T03:04+09:00 |
 | test | reconciled-ledger-1218-test | deepseek-v4.1-flash | 2026-12-18T03:15+09:00 | 2026-12-18T03:19+09:00 |
 | review | reconciled-ledger-1218-review | deepseek-v4.1-flash | 2026-12-18T03:20+09:00 | 2026-12-18T03:25+09:00 |
+| test | reconciled-ledger-1218-test | deepseek-v4.1-flash | 2026-12-18T03:29+09:00 | 2026-12-18T03:32+09:00 |

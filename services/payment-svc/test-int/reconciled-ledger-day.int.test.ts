@@ -249,6 +249,35 @@ describe('R-T16 ⑭ 대사 완료 원장의 payment DB', () => {
     });
   });
 
+  test('R-T16 ⑭ 서로 다른 결제가 같은 사슬 열쇠를 써도 각각 한 번 센다', async () => {
+    await run('TOSS', '2026-12-01', 'DONE');
+    await run('PORTONE', '2026-12-01', 'DONE');
+    const first = await payment({ eventId: E1, amount: 100_000, status: 'CANCELED', cancelledAmount: 100_000, approvedAt: KST('2026-12-01T12:00:00') });
+    const second = await payment({ eventId: E1, amount: 100_000, status: 'CANCELED', cancelledAmount: 100_000, approvedAt: KST('2026-12-01T12:00:00') });
+    const shared = randomUUID();
+    // 결제 A: 시도 0이 실제 환급(cancel-{shared})
+    await cancel(first, 100_000, KST('2026-12-01T13:00:00'), 'CANCELED', {
+      attempt: 0,
+      idempotencyKey: `cancel-${shared}`,
+    });
+    // 결제 B: 같은 키의 시도 0은 닫혔고 시도 1이 실제 환급(cancel-{shared}-a1). 사슬 열쇠는 결제마다 따로다
+    await cancel(second, 100_000, KST('2026-12-01T13:00:01'), 'FAILED', {
+      attempt: 0,
+      idempotencyKey: `cancel-${shared}`,
+      canceledAt: null,
+      failReason: 'SUPERSEDED',
+    });
+    await cancel(second, 100_000, KST('2026-12-01T13:00:02'), 'CANCELED', {
+      attempt: 1,
+      idempotencyKey: `cancel-${shared}-a1`,
+    });
+
+    expect(await day('2026-12-01')).toEqual({
+      reconciled: true,
+      events: [{ eventId: E1, approvedCount: 2, approvedAmount: 200_000, refundedCount: 2, refundedAmount: 200_000 }],
+    });
+  });
+
   test('R-T16 ⑭ 다른 날에 생긴 표시용 CANCELED 행은 실제 환급의 날짜를 옮기지 않고 그 날에 세지 않는다', async () => {
     await run('TOSS', '2026-12-01', 'DONE');
     await run('PORTONE', '2026-12-01', 'DONE');
