@@ -1115,6 +1115,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-1127(2026-12-17): core-svc GrpcMerchPayments.getPayment가 virtual_account null을 없는 안내로 읽고 virtualAccountPaid를 지킨다 → payment.md·ADR-0315
 - R-1128(2026-12-17): 회차 취소 ACCOUNT_PENDING 항목의 계좌 다시 받기 뒤 결과 모름은 환급 실행기가 재시도하고, 취소 행·항목 상태와 일괄 환불 실패 건을 맞춘다 → transfer-refund·payment
 - R-1129(2026-12-18): 대사 완료 원장은 같은 취소 사슬의 표시용 CANCELED 행을 빼고 실제 환급 행만 한 번 센다 → payment.md·settlement.md
+- R-1130(2026-12-18): 운영 일일 대사는 core-svc onsale-opens를 읽어 온세일 창을 판정하고 prod 릴레이에 어댑터를 붙인다 → payment.md·ADR-0476
 
 ## 5. [충돌] 결정 결과
 
