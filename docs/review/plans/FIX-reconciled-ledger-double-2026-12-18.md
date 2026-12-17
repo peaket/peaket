@@ -146,7 +146,19 @@ python tools/doc-check/check_all.py
 
 ## 실패 확인
 
-(시험 담당이 채운다. 기준 트리에서 돌린 명령, 실패 시험 이름·실패 값·기대값과 실제 결과를 적는다.)
+기준 트리(제품 코드는 `94856d0fd` 그대로, 계획 커밋 `eb73233a1` 위에 새 시험만 더한 상태)에서 2026-12-18 03:16~03:17 KST에 실제 PostgreSQL 18로 돌렸다.
+
+- `corepack pnpm exec turbo run build --filter=@peaket/payment-svc^...` — 성공(5 tasks).
+- `corepack pnpm --filter @peaket/payment-svc test test/reconciled-ledger-day.test.ts test/reconciled-ledger-numbers.test.ts` — 2 파일, 18 시험 통과.
+- Docker 잠금(`reconciled-ledger-1218-test`)을 잡고 `corepack pnpm --filter @peaket/payment-svc test:integration test-int/reconciled-ledger-day.int.test.ts` — **12 시험 중 4 실패·8 통과**.
+  - 실패 1 `R-T16 ⑭ 같은 환급의 표시용 CANCELED 행은 같은 날 실제 행과 함께 한 번만 센다`: 기대 `refundedCount=1`, `refundedAmount=100000`; 실제 `refundedCount=2`, `refundedAmount=200000`.
+  - 실패 2 `R-T16 ⑭ 시도 1이 실제 환급이고 시도 2가 표시용 CANCELED 행이면 한 번만 센다`: 기대 `refundedCount=1`, `refundedAmount=100000`; 실제 `refundedCount=2`, `refundedAmount=200000`.
+  - 실패 3 `R-T16 ⑭ 다른 날에 생긴 표시용 CANCELED 행은 실제 환급의 날짜를 옮기지 않고 그 날에 세지 않는다`: `day('2026-12-01')`는 통과, `day('2026-12-02')`는 기대 `{reconciled:true, events:[]}`; 실제 `{reconciled:true, events:[{eventId:E1, approvedCount:0, approvedAmount:0, refundedCount:1, refundedAmount:100000}]}`(표시 행이 다른 날에 따로 잡힘).
+  - 실패 4 `R-T16 ⑭ 취소 ID가 -a1로 끝나는 사슬의 시도 0 실제 행과 시도 1 표시 행은 한 번만 센다`: 기대 `refundedCount=1`, `refundedAmount=100000`; 실제 `refundedCount=2`, `refundedAmount=200000`.
+  - 통과한 새 시험 4개: `앞 시도가 FAILED(SUPERSEDED)로 닫힌 뒤의 시도가 실제 환급이면 한 번 센다`, `서로 다른 두 취소 사슬은 금액이 같아도 각각 한 번 센다`, `시도 0 멱등키가 -a1·-a2로 끝나는 다른 두 사슬은 섞지 않는다`, `CANCELED가 아닌 행(REQUESTED·CANCEL_PENDING·FAILED)은 세지 않는다`.
+  - 기존 `R-T16 ⑭` 시험 4개는 그대로 통과했다.
+- `corepack pnpm exec turbo run typecheck --filter=@peaket/payment-svc` — 성공(9 tasks).
+- Docker 잠금은 시험 뒤 놓았다.
 
 ## 리뷰
 
@@ -167,3 +179,4 @@ python tools/doc-check/check_all.py
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | reconciled-ledger-1218-plan | deepseek-v4.1-flash | 2026-12-18T02:36+09:00 | 2026-12-18T03:04+09:00 |
+| test | reconciled-ledger-1218-test | deepseek-v4.1-flash | 2026-12-18T03:15+09:00 | 2026-12-18T03:19+09:00 |
