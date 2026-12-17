@@ -328,6 +328,97 @@ describe('P-T32 대사(시뮬레이터 + 실제 DB)', () => {
     expect([(await diffs()).length, sev1().length]).toEqual([2, 2]);
   });
 
+  describe('P-T79 ⑨ 세부 5 진행 중인 취소가 있는 결제', () => {
+    const DAY = 86_400_000;
+    /** 결제사는 1,000원 가운데 500원을 돌려준 것으로 안다. listed면 그날 거래에 나온다 */
+    async function put(o: { ref: string; cancelled: number; closed?: boolean; ageMs: number; status?: 'REQUESTED' | 'CANCEL_PENDING'; listed?: boolean }) {
+      const orderId = newId();
+      await seed([{ paymentKey: o.ref, orderId, amount: 1000, status: 'PARTIAL_CANCELED', ...(o.listed === false ? { atMs: AT - 3 * DAY } : {}) }]);
+      const row = await ledgerRow({ ref: o.ref, orderId, status: o.cancelled === 0 ? 'APPROVED' : 'PARTIAL_CANCELED', approvedAtMs: AT - 4 * DAY });
+      await admin.pool.query('update payment set cancelled_amount = $2 where id = $1', [row.id, o.cancelled]);
+      const add = (status: string, reason: string | null, amount: number, createdAtMs: number) =>
+        admin.pool.query(
+          `insert into payment_cancel (id, payment_id, idempotency_key, attempt, amount, reason, full_cancel, expected_balance, status, fail_reason, created_at)
+           values ($1, $2, $3, 0, $4, '관객 취소', false, 1000, $5, $6, $7)`,
+          [newId(), row.id, `cancel-${newId()}`, amount, status, reason, new Date(createdAtMs)],
+        );
+      if (o.closed !== false) await add('FAILED', 'SUPERSEDED', 300, NOW - 5 * DAY);
+      await add(o.status ?? 'REQUESTED', null, 200, NOW - o.ageMs);
+      return { ...row, orderId };
+    }
+    const found = async (s: Stack) => ({ 기록: (await diffs()).map((d) => [d.payment_ref, d.kind]), 경보: s.logs().filter((l) => l.kind === 'payment-reconciliation-mismatch').map((l) => [l.diffKind, l.severity]) });
+
+    test.each(['REQUESTED', 'CANCEL_PENDING'] as const)('P-T79 ⑨ 세부 5 %s 행이 있으면 남은 금액이 달라도 넘긴다(기록 0·SEV1 0)', async (status) => {
+      await put({ ref: 'busy', cancelled: 300, ageMs: 3_600_000, status });
+      const s = stack();
+      await s.app.runDaily();
+      expect(await runOf('TOSS')).toMatchObject({ status: 'DONE' });
+      expect(await found(s)).toEqual({ 기록: [], 경보: [] });
+    });
+
+    test.each([
+      { listed: false, what: '그날 거래가 없어도' },
+      { listed: true, what: '그날 거래에도 나오면' },
+    ])('P-T79 ⑨ 세부 5 진행 중인 행을 만든 지 24시간이 되면 $what AMOUNT_MISMATCH와 SEV1이 한 번이고, 1ms 전이면 없으며, 다시 돌려도 늘지 않고 원장은 그대로다', async ({ listed }) => {
+      const old = await put({ ref: 'stuck', cancelled: 300, ageMs: DAY, listed });
+      await put({ ref: 'young', cancelled: 300, ageMs: DAY - 1, listed });
+      const s = stack();
+      await s.app.runDaily();
+      const once = { 기록: [['stuck', 'AMOUNT_MISMATCH']], 경보: [['AMOUNT_MISMATCH', 'SEV1']] };
+      expect(await found(s)).toEqual(once);
+      expect(s.logs().find((l) => l.kind === 'payment-reconciliation-mismatch')).toMatchObject({ orderId: old.orderId });
+      await admin.pool.query("update reconciliation_run set status = 'FAILED', finished_at = $1 where pg = 'TOSS' and recon_date = $2", [new Date(NOW - DAY), DATE]);
+      await admin.pool.query("update payment_cancel set created_at = created_at + interval '1 millisecond' where payment_id <> $1", [old.id]);
+      await s.app.runDaily();
+      expect(await runOf('TOSS')).toMatchObject({ status: 'DONE' });
+      expect(await found(s)).toEqual(once);
+      expect((await admin.pool.query('select cancelled_amount::int as n from payment where id = $1', [old.id])).rows[0]).toEqual({ n: 300 });
+    });
+
+    test('P-T79 ⑨ 세부 5 오래된 진행 중 행이 있어도 남은 금액이 맞거나 닫은 시도가 없으면 기록도 SEV1도 없고, 닫은 시도가 없는 결제는 조회하지 않는다', async () => {
+      await put({ ref: 'right', cancelled: 500, ageMs: 2 * DAY, listed: false });
+      await put({ ref: 'plain', cancelled: 300, ageMs: 2 * DAY, closed: false, listed: false });
+      const asked: string[] = [];
+      const s = stack([{ pg: 'TOSS', fetchHook: async (req, real) => {
+        const path = new URL(req.url).pathname;
+        if (path.startsWith('/v1/payments/')) asked.push(path.split('/').at(-1)!);
+        return real(req.url, { headers: { authorization: basic } });
+      } }]);
+      await s.app.runDaily();
+      expect({ ...(await found(s)), 조회: asked }).toEqual({ 기록: [], 경보: [], 조회: ['right'] });
+    });
+
+    /** 닫은 시도만 있는 결제를 조회할 때마다 결제사 답을 받은 바로 뒤 after를 부른다 */
+    const racing = async (cancelled: number, after: (id: string, n: number) => Promise<void>) => {
+      const row = await put({ ref: 'moving', cancelled, ageMs: 0 });
+      await admin.pool.query("delete from payment_cancel where payment_id = $1 and status = 'REQUESTED'", [row.id]);
+      let n = 0;
+      const s = stack([{ pg: 'TOSS', fetchHook: async (req, real) => {
+        const res = await real(req.url, { headers: { authorization: basic } });
+        if (new URL(req.url).pathname.startsWith('/v1/payments/')) await after(row.id, (n += 1));
+        return res;
+      } }]);
+      await s.app.runDaily();
+      return { s, asked: () => n };
+    };
+
+    test('P-T79 ⑨ 세부 5 조회하는 사이 다른 취소가 끝나 원장이 바뀌면 다시 조회해 견주므로 거짓 SEV1이 없다', async () => {
+      const { s, asked } = await racing(500, async (id, n) => {
+        if (n > 1) return;
+        await control('POST', '/v1/payments/moving/cancel', { cancelReason: '관객 취소', cancelAmount: 200 });
+        await admin.pool.query('update payment set cancelled_amount = 700 where id = $1', [id]);
+      });
+      expect({ ...(await found(s)), 조회: asked() }).toEqual({ 기록: [], 경보: [], 조회: 2 });
+      expect(await runOf('TOSS')).toMatchObject({ status: 'DONE' });
+    });
+
+    test('P-T79 ⑨ 세부 5 조회할 때마다 원장이 바뀌면 어긋남으로 적지 않고 그 실행을 실패로 끝낸다', async () => {
+      const { s } = await racing(500, async (id) => void (await admin.pool.query('update payment set cancelled_amount = cancelled_amount + 1 where id = $1', [id])));
+      expect(await found(s)).toEqual({ 기록: [], 경보: [] });
+      expect(await runOf('TOSS')).toMatchObject({ status: 'FAILED' });
+    });
+  });
+
   test('P-T32_양쪽 어댑터 모양: 포트원 경로로도 같은 비교를 한다(결제 한 건 한 줄)', async () => {
     const orderId = newId();
     await seed([

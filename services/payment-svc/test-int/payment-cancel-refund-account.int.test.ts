@@ -963,7 +963,7 @@ describe('P-T79 다른 환급의 앞 행 [실제 PostgreSQL·gRPC·어댑터·�
 
   // ADR-0474 결정 10: 닫은 시도(FAILED(SUPERSEDED))를 결제사가 늦게 처리했을 수 있으므로, 그런 행이 있는 결제는 새 시도의 행을 만들기 전에 결제사 잔액과 원장을 맞춘다.
   // 늦은 처리는 결제사에 같은 금액의 취소를 바로 넣어 만든다(우리 쪽에는 답이 오지 않는 것과 같다). 끝에서 끝까지의 늦은 처리는 purchase-svc va-refund-settle ⑨가 본다
-  describe('P-T79 ⑨ 세부 4 닫은 시도의 늦은 처리', () => {
+  describe('P-T79 ⑨ 닫은 시도의 늦은 처리', () => {
     const OLD = 11 * 60_000;
     const REQUIRED = 'CANCEL_RESULT_REFUND_ACCOUNT_REQUIRED';
     type Paid = { paymentId: string; key: string; orderId: string };
@@ -1150,6 +1150,161 @@ describe('P-T79 다른 환급의 앞 행 [실제 PostgreSQL·gRPC·어댑터·�
       };
       expect((await cancel(p.paymentId, slow, { ...A, amount: 10_000 })).result).toBe('CANCEL_RESULT_CANCELLED');
       expect([await simCancels(p.key), await cancelled(p), mismatches]).toEqual([[10_000, 10_000, 5_000], 25_000, []]);
+    });
+
+    /** 첫째를 닫고 나간 둘째의 결과를 모른다(행은 REQUESTED). sent면 결제사가 둘째를 처리했다. ageMs는 둘째를 만든 지 지난 시간이다 */
+    const mixed = async (shape: (typeof SHAPES)[number], o: { amounts?: readonly [number, number]; sent: boolean; ageMs: number; merch?: boolean }) => {
+      const p = await PAID[shape]();
+      const [first, second] = [randomUUID(), randomUUID()];
+      const [a, b] = o.amounts ?? [10_000, 20_000];
+      await lost(p, first, a);
+      await drop(p.orderId, o.sent);
+      expect(await cancel(p.paymentId, second, { ...A, amount: b })).toMatchObject({ result: 'CANCEL_RESULT_UNKNOWN' });
+      expect(await states(p.paymentId)).toEqual({ [`cancel-${first}`]: 'FAILED(SUPERSEDED)', [`cancel-${second}`]: 'REQUESTED' });
+      await setAge(p.paymentId, `cancel-${second}`, o.ageMs);
+      if (o.merch === true) await asMerch(p.paymentId);
+      forget();
+      return { p, first, second, a, b };
+    };
+    const pgNameOf = (shape: (typeof SHAPES)[number]) => (shape === '토스 모양' ? 'SIMULATOR' : 'PORTONE');
+    const orderOf = async (p: Paid) => ((await admin.pool.query('select order_id::text as id from payment where id = $1', [p.paymentId])).rows[0] as { id: string }).id;
+    const WINDOW = 600_000;
+
+    // 닫은 첫째와 답을 잃은 둘째가 모두 나갔다: 조회로 가르는 자리 넷에서 똑같이 맞춘다(계획 §5.1의 6 '진행 중인 취소와 섞였을 때')
+    test.each(SHAPES.flatMap((shape) => ([[10_000, 10_000], [10_000, 20_000]] as const).flatMap((amounts) => (['둘째의 다시 부름', '둘째의 새 시도', '첫째의 새 시도', '셋째'] as const).map((who) => ({ shape, amounts, who })))))(
+      'P-T79 ⑨ 세부 6 [ASVS v5.0.0-2.3.4] $shape $amounts: 둘 다 나간 것을 $who 이(가) 알아내면 둘을 원장에 한 번씩 더하고 경보는 없으며, 셋째만 새로 나간다',
+      async ({ shape, amounts, who }) => {
+        const { p, first, second, a, b } = await mixed(shape, { amounts, sent: true, ageMs: 0 });
+        await processedLate(p, a);
+        const third = randomUUID();
+        const answer =
+          who === '둘째의 다시 부름'
+            ? await cancel(p.paymentId, second, { amount: b })
+            : who === '둘째의 새 시도'
+              ? await cancel(p.paymentId, second, { ...A, amount: b, attempt: 1 })
+              : who === '첫째의 새 시도'
+                ? await cancel(p.paymentId, first, { ...A, amount: a, attempt: 1 })
+                : await cancel(p.paymentId, third, { ...A, amount: 5_000 });
+        const extra = who === '셋째' ? 5_000 : 0;
+        expect(answer).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: a + b + extra } });
+        expect({ 새요청: posts(), 조회: queries(), 원장: await cancelled(p), 결제사: (await simCancels(p.key)).reduce((x, y) => x + y, 0), 경보: mismatches }).toEqual({ 새요청: who === '셋째' ? 1 : 0, 조회: 1, 원장: a + b + extra, 결제사: a + b + extra, 경보: [] });
+        expect(await states(p.paymentId)).toMatchObject({ [`cancel-${first}`]: 'CANCELED', [`cancel-${second}`]: 'CANCELED' });
+      },
+    );
+
+    test.each(SHAPES)('P-T79 ⑨ 세부 6 %s: 나가지 않은 닫은 시도가 하나 더 남아 있어도, 둘을 맞춘 그 호출에서 셋째가 바로 나간다(방금 더한 것을 남의 변경으로 보지 않는다)', async (shape) => {
+      const p = await PAID[shape]();
+      const [never, first, second, third] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      await lost(p, never, 3_000);
+      await lost(p, first, 10_000);
+      await drop(p.orderId, true);
+      expect(await cancel(p.paymentId, second, { ...A, amount: 20_000 })).toMatchObject({ result: 'CANCEL_RESULT_UNKNOWN' });
+      expect(await states(p.paymentId)).toEqual({ [`cancel-${never}`]: 'FAILED(SUPERSEDED)', [`cancel-${first}`]: 'FAILED(SUPERSEDED)', [`cancel-${second}`]: 'REQUESTED' });
+      await processedLate(p, 10_000);
+      forget();
+      expect(await cancel(p.paymentId, third, { ...A, amount: 5_000 })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 35_000 } });
+      expect([posts(), queries(), mismatches]).toEqual([1, 1, []]);
+      expect(await states(p.paymentId)).toEqual({ [`cancel-${never}`]: 'FAILED(SUPERSEDED)', [`cancel-${first}`]: 'CANCELED', [`cancel-${second}`]: 'CANCELED', [`cancel-${third}`]: 'CANCELED' });
+    });
+
+    test.each(SHAPES.flatMap((shape) => [{ shape, ageMs: WINDOW, alarms: 1 }, { shape, ageMs: WINDOW - 1, alarms: 0 }]))(
+      'P-T79 ⑨ 세부 7 ㉮ $shape: 닫은 첫째만 나가고 금액이 다른 둘째는 처리되지 않았으면, 둘째를 만든 지 $ageMs ms에 누가 불러도 보내지도 고치지도 않고 SEV1은 부를 때마다 $alarms 줄이다',
+      async ({ shape, ageMs, alarms }) => {
+        const { p, first, second, a, b } = await mixed(shape, { sent: false, ageMs });
+        await processedLate(p, a);
+        const before = await states(p.paymentId);
+        const line = { orderId: await orderOf(p), pg: pgNameOf(shape), place: 'in-progress' };
+        const callers: { what: string; run: () => Promise<{ result: unknown }>; answer: string }[] = [
+          { what: '둘째의 다시 부름', run: () => cancel(p.paymentId, second, { amount: b }), answer: 'CANCEL_RESULT_UNKNOWN' },
+          { what: '셋째', run: () => cancel(p.paymentId, randomUUID(), { ...A, amount: 5_000 }), answer: REQUIRED },
+          { what: '첫째의 새 시도', run: () => cancel(p.paymentId, first, { ...A, amount: a, attempt: 1 }), answer: REQUIRED },
+        ];
+        for (const { what, run, answer } of callers) {
+          mismatches.length = 0;
+          expect((await run()).result, what).toBe(answer);
+          expect({ 새요청: posts(), 행: await states(p.paymentId), 원장: await cancelled(p), 결제사: await simCancels(p.key), 경보: mismatches }, what).toEqual({ 새요청: 0, 행: before, 원장: 0, 결제사: [a], 경보: Array(alarms).fill(line) });
+        }
+      },
+    );
+
+    test.each(SHAPES.flatMap((shape) => [{ shape, ageMs: WINDOW, alarms: 1 }, { shape, ageMs: WINDOW - 1, alarms: 0 }]))(
+      'P-T79 ⑨ 세부 7 ㉯ [ASVS v5.0.0-2.3.4] $shape: 같은 환급의 닫은 첫 시도와 진행 중인 새 시도가 둘 다 나갔으면 정상으로 적지 않고, 새 시도를 만든 지 $ageMs ms에 SEV1은 $alarms 줄이다',
+      async ({ shape, ageMs, alarms }) => {
+        const p = await PAID[shape]();
+        const id = randomUUID();
+        await lost(p, id, 10_000);
+        await drop(p.orderId, true);
+        expect(await cancel(p.paymentId, id, { ...A, amount: 10_000, attempt: 1 })).toMatchObject({ result: 'CANCEL_RESULT_UNKNOWN' });
+        await processedLate(p, 10_000);
+        await setAge(p.paymentId, `cancel-${id}-a1`, ageMs);
+        const before = await states(p.paymentId);
+        expect(before).toEqual({ [`cancel-${id}`]: 'FAILED(SUPERSEDED)', [`cancel-${id}-a1`]: 'REQUESTED' });
+        forget();
+        const line = { orderId: await orderOf(p), pg: pgNameOf(shape), place: 'in-progress' };
+        expect((await cancel(p.paymentId, id, { amount: 10_000, attempt: 1 })).result).toBe('CANCEL_RESULT_UNKNOWN');
+        expect(mismatches).toEqual(Array(alarms).fill(line));
+        expect((await cancel(p.paymentId, randomUUID(), { ...A, amount: 5_000 })).result).toBe(REQUIRED);
+        expect({ 새요청: posts(), 행: await states(p.paymentId), 원장: await cancelled(p), 경보: mismatches }).toEqual({ 새요청: 0, 행: before, 원장: 0, 경보: Array(2 * alarms).fill(line) });
+      },
+    );
+
+    test.each(SHAPES)('P-T79 ⑨ 세부 7 ㉰ [ASVS v5.0.0-2.3.4] %s: 둘 다 나간 것을 두 호출이 함께 알아내도 원장에는 한 번씩만 더해지고 경보는 없다', async (shape) => {
+      const { p, second, a, b } = await mixed(shape, { sent: true, ageMs: WINDOW });
+      await processedLate(p, a);
+      let arrived = 0;
+      let open: () => void = () => undefined;
+      const both = new Promise<void>((done) => {
+        open = done;
+      });
+      beforeQuery = async () => {
+        arrived += 1;
+        if (arrived === 2) open();
+        await both;
+      };
+      const third = randomUUID();
+      const answers = await Promise.all([cancel(p.paymentId, second, { amount: b }), cancel(p.paymentId, third, { ...A, amount: 5_000 })]);
+      beforeQuery = undefined;
+      expect(arrived).toBe(2);
+      expect(answers[0].result).toBe('CANCEL_RESULT_CANCELLED');
+      if (answers[1].result === REQUIRED) expect((await cancel(p.paymentId, third, { ...A, amount: 5_000 })).result).toBe('CANCEL_RESULT_CANCELLED');
+      expect([(await simCancels(p.key)).reduce((x, y) => x + y, 0), await cancelled(p), mismatches]).toEqual([a + b + 5_000, a + b + 5_000, []]);
+    });
+
+    test.each(SHAPES)('P-T79 ⑨ 세부 7 ㉱ %s: 닫은 시도가 없으면 설명되지 않는 잔액에도 경보가 없고, distinct_refund가 없는 굿즈는 둘 다 나갔어도 지금 그대로 결과 모름이다', async (shape) => {
+      const plain = await PAID[shape]();
+      const only = randomUUID();
+      await lost(plain, only, 10_000);
+      await processedLate(plain, 3_000);
+      expect((await cancel(plain.paymentId, only, { amount: 10_000 })).result).toBe('CANCEL_RESULT_UNKNOWN');
+      expect([await states(plain.paymentId), await cancelled(plain), mismatches]).toEqual([{ [`cancel-${only}`]: 'REQUESTED' }, 0, []]);
+      forget();
+      expect((await cancel(plain.paymentId, randomUUID(), { ...A, amount: 5_000 })).result).toBe(REQUIRED);
+      expect([posts(), await states(plain.paymentId), mismatches]).toEqual([0, { [`cancel-${only}`]: 'REQUESTED' }, []]);
+
+      const { p, second, a, b } = await mixed(shape, { sent: true, ageMs: WINDOW, merch: true });
+      await processedLate(p, a);
+      const before = await states(p.paymentId);
+      expect((await cancel(p.paymentId, second, { amount: b })).result).toBe('CANCEL_RESULT_UNKNOWN');
+      expect([await states(p.paymentId), await cancelled(p), mismatches]).toEqual([before, 0, []]);
+      expect((await cancel(p.paymentId, second, { amount: b, distinct: true })).result).toBe('CANCEL_RESULT_CANCELLED');
+      expect([await cancelled(p), mismatches]).toEqual([a + b, []]);
+    });
+
+    // 금액이 같으면 잔액만으로는 어느 시도가 나갔는지 알 수 없다. 어느 것을 골라 적든 나간 합, 원장, 끝난 환급의 합은 같아야 한다(받는 사람이 같다)
+    test.each(SHAPES)('P-T79 ⑨ 세부 7 %s: 값이 같은 닫은 시도 둘만 나가고 진행 중인 셋째는 처리되지 않아 잘못 짚을 수 있어도, 세 환급을 끝까지 부르면 결제사와 원장은 세 환급의 합 30,000원이다', async (shape) => {
+      const p = await PAID[shape]();
+      const ids = [randomUUID(), randomUUID(), randomUUID()] as const;
+      for (const id of ids) await lost(p, id, 10_000);
+      expect(Object.values(await states(p.paymentId)).sort()).toEqual(['FAILED(SUPERSEDED)', 'FAILED(SUPERSEDED)', 'REQUESTED']);
+      for (let n = 0; n < 2; n += 1) await processedLate(p, 10_000);
+      const open = new Set<string>(ids);
+      expect((await cancel(p.paymentId, ids[2], { amount: 10_000 })).result).toBe('CANCEL_RESULT_CANCELLED');
+      open.delete(ids[2]);
+      for (const id of ids.slice(0, 2)) {
+        expect((await cancel(p.paymentId, id, { ...A, amount: 10_000, attempt: 1 })).result).toBe('CANCEL_RESULT_CANCELLED');
+        open.delete(id);
+      }
+      expect([open.size, (await simCancels(p.key)).reduce((x, y) => x + y, 0), await cancelled(p), mismatches]).toEqual([0, 30_000, 30_000, []]);
     });
   });
 });

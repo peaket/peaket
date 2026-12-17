@@ -102,6 +102,8 @@ const mismatches: Record<string, unknown>[] = [];
 const balanceLog = { log: { balanceMismatch: (e: Record<string, unknown>) => void mismatches.push(e) } };
 /** 다음 날 00:30(KST)에 그 결제사 하나의 일일 대사를 돌리고 SEV1 줄을 준다(대사는 00:00~04:00에만 시작한다. 흉내 서버는 두 모양이 결제를 나눠 가져 함께 돌리면 서로의 결제를 남의 것으로 본다) */
 let reconcile: (shape: Shape) => Promise<Record<string, unknown>[]>;
+/** 이 시험에서 payment-svc가 아직 처리하고 있는 CancelPayment 수(앞 시험에서 죽은 채 남은 호출은 세지 않게 시험마다 새로 둔다) */
+let serving = { count: 0 };
 /** 늦게 처리할 취소를 세워 두는 문 */
 let late: { readonly gate: Promise<void>; readonly open: () => void };
 
@@ -197,6 +199,17 @@ beforeAll(async () => {
     expect(report.runs.length).toBeGreaterThan(0);
     return lines;
   };
+  const served = {
+    execute: async (...args: Parameters<typeof confirmed.execute>) => {
+      const mine = serving;
+      mine.count += 1;
+      try {
+        return await confirmed.execute(...args);
+      } finally {
+        mine.count -= 1;
+      }
+    },
+  };
   const notHere = (what: string) => ({ execute: async () => Promise.reject(new Error(`이 시험은 ${what}을 부르지 않는다`)) });
   const getPayment = new GetPaymentDetail({
     reader: new DrizzlePaymentStore({ database: paymentDb, batchDatabase: paymentDb }),
@@ -213,7 +226,7 @@ beforeAll(async () => {
       {
         definition: paymentPackage().PaymentService.service,
         handlers: paymentServiceHandlers(
-          { accept: notHere('승인 명령') as never, batchGet: notHere('결과 당기기') as never, getPayment, cancelPayment: new CancelPayment(notHere('입금 전 취소'), confirmed, jobs) },
+          { accept: notHere('승인 명령') as never, batchGet: notHere('결과 당기기') as never, getPayment, cancelPayment: new CancelPayment(notHere('입금 전 취소'), served, jobs) },
           () => undefined,
         ),
       },
@@ -237,6 +250,7 @@ afterAll(async () => {
 beforeEach(async () => {
   clock = fakeClock({ now: NOW });
   storeHooks.clear();
+  serving = { count: 0 };
   beforePgCancel = undefined;
   late.open();
   late = door();
@@ -867,8 +881,12 @@ describe('P-T79 ⑨ 닫은 첫 취소를 결제사가 늦게 처리', () => {
     expect(await rowOf(w, first.id)).toMatchObject({ waiting: true, failed: false });
     return { w, first: first.id, second: second.id };
   }
-  /** 결제사가 붙들던 취소를 처리하고, 처리한 취소가 count건이 될 때까지 기다린다 */
-  async function processLate(w: Seeded, count: number): Promise<void> {
+  /**
+   * 결제사가 붙들던 취소를 처리하고, 처리한 취소가 count건이 될 때까지 기다린다.
+   * 먼저 payment-svc의 첫 호출이 상한을 넘겨 끝났는지 본다: 아직 기다리고 있으면 늦은 답을 받아 스스로 원장에 적는다(운영의 호출 상한 10초로는 10분 뒤의 답을 받을 수 없다)
+   */
+  async function processLate(w: Seeded, count: number, stillServing = 0): Promise<void> {
+    await vi.waitFor(() => expect(serving.count).toBe(stillServing), { timeout: 10_000 });
     late.open();
     await vi.waitFor(async () => expect(await pgCancels(w)).toHaveLength(count), { timeout: 10_000 });
   }
@@ -922,11 +940,58 @@ describe('P-T79 ⑨ 닫은 첫 취소를 결제사가 늦게 처리', () => {
   test('P-T79 ⑨ 세부 3 토스 모양: 첫째의 새 시도를 보내는 사이 닫은 시도가 처리돼 답의 잔액에 보이면, 답은 환급 완료이고 자리 after-send의 SEV1이 한 줄이다', async () => {
     const { w, first } = await closedFirst('토스 모양');
     beforePgCancel = async (key) => {
-      if (key === `cancel-${first}-a1`) await processLate(w, 2);
+      if (key === `cancel-${first}-a1`) await processLate(w, 2, 1);
     };
     expect(await refill(w, first)).toBe('REFUNDED');
     expect(await ledgerOf(w)).toBe(180_000);
     expect(mismatches).toEqual([{ orderId: w.orderId, pg: 'SIMULATOR', place: 'after-send' }]);
+  });
+
+  // 첫째를 닫고 나간 둘째의 답까지 잃은 뒤 첫째가 처리된다: 진행 중인 둘째 하나로는 잔액이 설명되지 않는다(계획 §5.1의 6 '진행 중인 취소와 섞였을 때')
+  test.each(
+    SHAPES.flatMap((shape) =>
+      [
+        { prices: [100_000, 100_000, 100_000], sent: [90_000, 90_000, 90_000] },
+        { prices: [80_000, 90_000, 100_000], sent: [72_000, 81_000, 90_000] },
+      ].flatMap((x) => [{ shape, ...x, next: '둘째의 재시도' as const }, { shape, ...x, next: '셋째 취소' as const }]),
+    ),
+  )('P-T79 ⑨ 세부 6 [ASVS v5.0.0-2.3.4] $shape $prices 원: 닫은 첫째와 답을 잃은 둘째가 모두 나간 뒤 $next 가 먼저 와도, 표마다 한 번 나가고 원장이 맞으며 SEV1 없이 셋 다 끝난다', async ({ shape, prices, sent, next }) => {
+    const w = await paidOrder(prices, { shape });
+    await fault(w, { op: 'cancel', times: 1, kind: 'delay', ms: HELD_MS });
+    const first = fanCancel(w, 0, { deadlineMs: SHORT_MS });
+    expect(await first.run).toBe('REFUND_PENDING:UNKNOWN');
+    clock.advance(TEN_MINUTES);
+    await loseAnswer(w);
+    const second = fanCancel(w, 1);
+    expect(await second.run).toBe('REFUND_PENDING:UNKNOWN');
+    await processLate(w, 2);
+    expect(await paymentCancelsOf(w)).toEqual({ [`cancel-${first.id}`]: 'FAILED(SUPERSEDED)', [`cancel-${second.id}`]: 'REQUESTED' });
+
+    if (next === '셋째 취소') expect(await fanCancel(w, 2).run).toBe('ACCEPTED');
+    clock.advance(MINUTE);
+    await tick();
+    expect(await rowOf(w, second.id)).toMatchObject({ status: 'REFUNDED', failed: false });
+    expect(await ledgerOf(w)).toBe((await pgCancels(w)).reduce((x, y) => x + y, 0));
+    // 첫째는 맞춘 뒤에 불렸으면 이미 끝났고, 아니면 계좌 대기다. 계좌를 다시 넣어도 새로 보내지 않는다
+    const posts = pgPosts.length;
+    if ((await rowOf(w, first.id))!.waiting && (await rowOf(w, first.id))!.status !== 'REFUNDED') expect(await refill(w, first.id)).toBe('REFUNDED');
+    expect(pgPosts.length - posts).toBe(0);
+    if (next === '둘째의 재시도') expect(await fanCancel(w, 2).run).toBe('ACCEPTED');
+    expect([...(await pgCancels(w))].sort((x, y) => x - y)).toEqual(sent);
+    expect((await rowsOf(w)).map((r) => [r.status, r.failed])).toEqual(Array(3).fill(['REFUNDED', false]));
+    expect(mismatches).toEqual([]);
+    await agree(w);
+  });
+
+  test.each(SHAPES)('P-T79 ⑨ 세부 5 %s: 셋째의 답을 잃어 원장에 아직 못 적은 동안의 대사는 넘기고, 하루가 지나도 진행 중이면 AMOUNT_MISMATCH를 한 번만 알린다', async (shape) => {
+    const { w } = await closedFirst(shape);
+    await loseAnswer(w);
+    expect(await fanCancel(w, 2).run).toBe('REFUND_PENDING:UNKNOWN');
+    expect([await pgCancels(w), await ledgerOf(w)]).toEqual([[90_000, 90_000], 90_000]);
+    const ours = async () => (await reconcile(shape)).filter((l) => l.orderId === w.orderId).map((l) => l.diffKind);
+    // 다음 날 00:30(약 14시간 뒤), 그다음 날(약 38시간 뒤), 또 그다음 날
+    expect([await ours(), await ours(), await ours()]).toEqual([[], ['AMOUNT_MISMATCH'], []]);
+    expect(await ledgerOf(w)).toBe(90_000);
   });
 
   test.each(SHAPES)('P-T79 ⑨ 세부 5 %s: 늦은 처리를 원장에 맞춘 주문은 다음 날 대사에서 어긋남이 없다', async (shape) => {
