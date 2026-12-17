@@ -241,9 +241,18 @@ corepack pnpm lint
 
 ### 구현 리뷰
 
-(구현 리뷰 담당이 채운다)
+리뷰 담당 `ticket-cancel-refund-1217-implreview`, 2026-12-17, 대상 `af5df558c`(시험 고정 `40ea9066c`).
 
-**판정:** (대기)
+**판정: 통과. 고침 필요 없음.**
+
+고침 필요 지적(IR-NN) 없음. 확인했으나 문제 없음:
+
+- **판정 기준과 구현 대조(§4·§5·§6)**: `drizzle-cancellation.ts`의 `dueRefunds`는 회차 취소 행(`event_cancellation_request_id` 있음)에 `event_refund_item.status = 'ACCOUNT_PENDING'`인 항목이 있을 때만(바깥의 `refund_failed_at` 빔·`refund_account_required_at` 빔·`next_refund_at` 기한 조건은 그대로) 집고 `eventOwned: true`를 싣는다. `updateStatus`는 행을 `REFUNDED`로 바꾼 같은 트랜잭션에서 항목이 `ACCOUNT_PENDING`일 때만 `REFUNDED`·`next_attempt_at = null`로 끝내고, `markRefundFailed`는 행 갱신을 트랜잭션으로 감싸 같은 트랜잭션에서 항목이 `ACCOUNT_PENDING`일 때만 `FAILED`·`attempts`·`last_error`·`next_attempt_at = null`·`failure_case_at = coalesce(...)`로 끝낸다. `RefundAfterEntry`는 `eventOwned === true`인 실패 갈래에서 일반 `failureNotice`를 부르지 않고 시도 번호(`refundAttempt`)·15분 간격은 그대로다. `DueRefund.eventOwned`와 포트·실행기 주석 계약이 코드와 맞고, `transfer-refund.md` 137·285·311행은 계획 커밋 `a6d5193b2`에서 §5.3대로 고쳐졌다. 구현 커밋은 계획 문서와 소스 4개만 바꾸고 시험 파일·계약·스키마·마이그레이션은 건드리지 않았으며 꼬리말(`Role: impl`·`Agent-Session`·`Agent-Model`·`Batch`)도 맞다.
+- **A급 돈 불변식**: `dueRefunds` 선택 조건이 계좌 대기·실패 표시가 있는 행과 항목이 `PENDING`·`UNKNOWN`·`REFUNDED`·`FAILED`·`NOT_APPLIED`이거나 없는 행(일괄 환불 실행기 소유·이미 끝난 행)을 모두 뺀다. 재시도는 계좌 없이 같은 시도 번호의 `cancel-{id}-a{n}` 멱등키로 가고, payment-svc `CancelConfirmedPayment`는 그 시도 행이 있으면 결제사 취소를 새로 보내지 않고 조회·정산만 한다(같은 시도 번호·새 취소 0). `updateStatus`는 행을 `REFUND_PENDING`에서만, `markRefundFailed`도 `REFUND_PENDING`에서만 바꾸며 항목도 `ACCOUNT_PENDING`일 때만 바꿔 끝난 행·다른 상태 항목을 덮지 않는다. 실패는 행 `refund_failed_at`과 항목 `FAILED`·`failure_case_at`이 한 트랜잭션이고, 회차 취소 행은 일반 '환급 실패' 목록(`pendingRefundFailures`)에서 빠지며 일괄 환불 실행기 틱 끝 다시 열기(`pendingItemFailures`·`markItemFailureOpened`)가 '일괄 환불 실패' 건을 2xx 뒤 한 번 연다.
+- **동시 실행·되돌림·장애**: `updateStatus`는 주문 행 → 취소 행 → 항목 차례로, `markRefundFailed`는 주문 행을 잠그지 않지만 취소 행 → 항목 차례로 잠그며 서로·`create`·전환·일괄 환불 쓰기와 교착을 만들지 않는다(일괄 환불 항목 쓰기는 `PENDING`·`UNKNOWN` 항목만 잠가 `ACCOUNT_PENDING` 항목과 겹치지 않는다). 0행이면 항목 쓰기 없이 `false`이고, 그사이 `VOIDED`·`REFUNDED`가 된 행은 조건이 막는다. `dueRefunds`의 상관 `exists`는 유일 색인 `event_refund_item_cancellation_key`(cancellation_id)를 타고 새 색인·마이그레이션이 필요 없다. `csOutbox`가 없는 옛 조립에서 회차 취소 행 실패에 일반 알림을 부르지 않는 것은 계획 §4·§5.2의 결정이며 운영·릴레이 조립은 ops-svc 주소가 있을 때 `csOutbox`를 꽂는다(`relay-app.ts` 261·333·377행).
+- **멱등성**: `updateStatus`·`markRefundFailed`를 다시 불러도 행 조건(`REFUND_PENDING`)과 항목 조건(`ACCOUNT_PENDING`)·`coalesce(failure_case_at, ...)`라 이미 끝난 항목을 되돌리거나 `failure_case_at`을 덮지 않는다. `RequestRefundAccount`의 같은 키 재생은 저장 답으로 상태 확인 앞에서 끝나고 `beginAttempt`의 키 잠금도 그대로다. `RefundAfterEntry`의 재시도는 같은 `refundAttempt`·멱등키를 쓰고, CS 다시 열기는 `failure_case_opened_at` 조건부 쓰기라 두 번 열지 않는다(세부 11·12가 `runEventRefundDue`를 두 번 돌려 안내 1회를 확인).
+- **시험이 덮지 않는 곳(보안·로그·PII·성능)**: 새 SQL은 모두 바인딩 파라미터(`uuid`·`timestamptz` 캐스트)이고 입력 문자열을 이어 붙이지 않는다. 환불 계좌는 이 경로에서 받지도 저장·로그하지 않는다(POL-014). 항목이 없거나 다른 상태여도 항목 갱신은 0행으로 조용히 지나가고 예외 경로가 없다. 새 로그·지표·계약·스키마·마이그레이션 변경은 없고 `event_refund_item_cancellation_key`로 최대 1행만 본다. 완료된 요청의 저장 `progress` JSONB는 이 갱신으로 다시 쓰이지 않지만 `EventRefundService.get`이 항목에서 매번 계산해 API·gRPC 진행률은 정확하며 계획 §5.2가 요구한 범위 밖이다.
+- **자주 놓친 결함**: 상한 5회(1회 실패부터 세어 5회째 `FAILED`), 첫 재시도 1분 뒤·이후 15분, `next_refund_at <= now` 경계와 기존 비회차 행 동작, 항목 6가지 음성 상태(다섯 상태 + 없음)와 세 상태(계좌 대기·결과 모름 재시도·실패)를 두 결제사 모양(토스·포트원)과 실제 PostgreSQL·payment-svc gRPC·시뮬레이터로 단언한다. 틀린 구현(항목 상태 무시한 집기, 원시 항목 쓰기 누락, `ACCOUNT_PENDING` 조건 누락, `failure_case_at` 누락, 일반 실패 알림 호출)은 각각 세부 10·8·13·11·12에서 실패한다. 이 작업 폴더에서 단위 시험 4파일 46개 통과와 `corepack pnpm --filter @peaket/purchase-svc typecheck`(종료 코드 0)를 다시 확인했다. 이 환경에는 Docker CLI가 없어 통합 시험 4파일 177개(`va-refund-settle` 89개 포함)는 다시 돌리지 못했고, 기록된 결과를 코드·시험 단언과 대조해 확인했다.
 
 ## 담당 표
 
@@ -255,3 +264,4 @@ corepack pnpm lint
 | test | ticket-cancel-refund-1217-test | deepseek-v4.1-flash | 2026-12-17T22:31+09:00 | 2026-12-17T22:48+09:00 |
 | review | ticket-cancel-refund-1217-review | deepseek-v4.1-flash | 2026-12-17T22:50+09:00 | 2026-12-17T22:55+09:00 |
 | impl | ticket-cancel-refund-1217-impl | deepseek-v4.1-flash | 2026-12-17T22:56+09:00 | 2026-12-17T23:08+09:00 |
+| review | ticket-cancel-refund-1217-implreview | deepseek-v4.1-flash | 2026-12-17T23:11+09:00 | 2026-12-17T23:21+09:00 |
