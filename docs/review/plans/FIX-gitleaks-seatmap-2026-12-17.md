@@ -55,7 +55,11 @@
 
 ## 시험 결과
 
-(구현 담당이 적는다)
+- `tools/ci/gitleaks.toml` 끝에 허용 블록 하나를 더했다(규칙 하나·`AND`·경로 하나·값 하나). 있는 블록은 건드리지 않았다.
+- RV-01: 경로와 값은 묶음·선택지·글자 묶음 없이 글자 그대로(이스케이프만) 한 줄씩 적고 `^…$`로 묶었다. 값은 가운데 한 글자를 `\xNN`으로 적어 설정 파일에 글자 그대로 남지 않는다.
+- `node --test tools/ci/scan-tools.test.mjs tools/ci/scan-gate.test.mjs` → 시험 83, 통과 82, 실패 0, 건너뜀 1(전부터 있던 BOT-161 ⑥-3, Windows). `F081GL ①` 셋이 모두 통과한다.
+- `python -X utf8 tools/doc-check/check_all.py` → 오류 0.
+- 실제 gitleaks 판정은 푸시 뒤 CI에서 확인한다('남은 위험').
 
 ## 담당 표
 
@@ -64,3 +68,4 @@
 | plan | fix-gitleaks-seatmap-plan | claude-opus-5-5 | 2026-12-17T08:48+09:00 | 2026-12-17T08:48+09:00 |
 | test | fix-gitleaks-seatmap-test | claude-opus-5-5 | 2026-12-17T08:48+09:00 | 2026-12-17T08:51+09:00 |
 | review | fix-gitleaks-seatmap-review | claude-opus-5-5 | 2026-12-17T08:54+09:00 | 2026-12-17T08:57+09:00 |
+| impl | fix-gitleaks-seatmap-impl | claude-opus-5-5 | 2026-12-17T08:58+09:00 | 2026-12-17T08:59+09:00 |

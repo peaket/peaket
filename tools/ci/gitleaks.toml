@@ -124,3 +124,10 @@ condition = 'AND'
 targetRules = ['generic-api-key']
 paths = ['''^docs/perf\-ledger/runs/\d{4}\-\d{2}\-\d{2}\-f059\-k10\-[a-z0-9]+/run\-meta\.json$''']
 regexes = ['''^[0-9a-f]{32}$''']
+
+[[allowlists]]
+description = '''좌석맵 미리 받기 시험(F-08-1 FE-T10)의 고정 자료에 지어 넣은 빌드 파일 이름(13자, 커밋 e0a65970a778). 비밀이 아니라 이름이 모두 바뀐 빌드를 흉내 낸 글자이고, 파일 이름 표의 칸 이름 때문에 키로 보였다. 어느 서비스의 값도 아니다'''
+condition = 'AND'
+targetRules = ['generic-api-key']
+paths = ['''^apps/web/scripts/seat\-preload\.test\.mjs$''']
+regexes = ['''^0q1w2e\x33r4t5y6$''']
