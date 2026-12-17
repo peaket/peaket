@@ -209,9 +209,18 @@ python tools/doc-check/check_all.py
 
 ### 구현 리뷰
 
-(구현 리뷰 담당이 채운다.)
+리뷰 담당 `reconciled-ledger-1218-implreview`, 2026-12-18, 대상 `9f5c94dc2`(시험 고정 `1478a0935`).
 
-**판정:** (대기)
+**판정: 통과. 고침 필요 없음.**
+
+고침 필요 지적(IR-NN) 없음. 확인했으나 문제 없음:
+
+- **판정 기준과 구현 대조(계획 §4·§5.1)**: `git diff 1478a0935..9f5c94dc2`가 바꾼 제품 코드는 `services/payment-svc/src/modules/payment/adapters/db/drizzle-reconciled-ledger.ts` 하나이고, 환급 서브쿼리의 `not exists`가 계획 §5.1의 참고 SQL과 같은 뜻이다. 안쪽 `e`는 `e.payment_id = c.payment_id`·`e.status = 'CANCELED'`·`e.attempt < c.attempt`로 좁히고, 사슬 기준 `chain_base`는 `attempt = 0`이면 멱등키 전체, `attempt >= 1`이면 `left(idempotency_key, char_length(idempotency_key) - char_length('-a' || attempt::text))`로 그 시도의 `-a{n}`만 뗀다. 그래서 취소 ID가 `-a1`로 끝나는 시도 0(`cancel-refund-chain-a1`)은 자르지 않고 시도 1 표시 행(`cancel-refund-chain-a1-a1`)과 같은 기준으로 묶이며, `attempt` CHECK(0~3)와 `confirmedCancelIdemKey`가 만드는 키 꼴과 맞는다. 바깥 날짜 경계 `>= $1`·`< $2`와 `payment` TICKET·`event_id` 필터, 승인 서브쿼리·`runsFor`·`safe()`·`byEvent` 합치기는 그대로다.
+- **A급 돈 불변식**: 안쪽 `e`에는 날짜 조건이 없어 사슬 대표를 모든 날짜의 `CANCELED` 행에서 먼저 고르고, 바깥 `c`의 `canceled_at`으로 그날 합에 넣는다. 같은 사슬에 시도 0 실제 행과 시도 1 표시 행이 같은 날이거나 다른 날이어도 실제 행의 날에 한 번만 세고, 시도 0이 `FAILED(SUPERSEDED)`면 `status = 'CANCELED'` 조건 때문에 시도 1 실제 환급을 막지 않으며, 시도 1 실제+시도 2 표시는 시도 1만 센다. 사슬 기준이 `(payment_id, chain_base)`라 다른 두 취소 사슬과 다른 결제가 같은 키를 쓰는 경우(RV-01)도 각각 세고, `REQUESTED`·`CANCEL_PENDING`·`FAILED` 행과 `canceled_at`이 빈 대표는 기존대로 그날 합에 들지 않는다. 원장 누적액(`payment.cancelled_amount`)·쓰기 경로·상태 불변식은 바뀌지 않는다.
+- **동시 실행·되돌림·장애·멱등**: 바뀐 것은 `totals`의 읽기 SELECT 하나뿐이고 트랜잭션·잠금·쓰기·Outbox·gRPC 계약·조립이 그대로다. 같은 자료에 다시 불러도 같은 합을 주며, 두 쿼리의 `Promise.all`과 읽기 전용 성질도 전과 같다. 스키마 변경이 없어 마이그레이션·색인이 필요 없고 되돌리기는 파일 하나 되돌리기로 끝난다. SQL은 `$1`·`$2` 바인딩만 쓰고 입력 문자열을 이어 붙이지 않으며, 새 로그·오류 응답·개인정보·외부 호출이 없다(보안·ASVS 적용 행 변화 없음).
+- **시험과 틀린 구현**: 고정 시험 `services/payment-svc/test-int/reconciled-ledger-day.int.test.ts`는 `DrizzleReconciledLedger`·`GetReconciledLedgerDay` 바깥 경계를 실제 PostgreSQL로 지나 금액·건수·승인 합·`events: []`까지 값으로 단언한다. 표시 행 제외(`not exists` 없음·날짜 먼저 거르기), `attempt > 0` 일괄 제외, `-a{n}` 정규식 절단, 결제·금액 단위 묶기(`payment_id` 없음)를 각각 실패시키고, `FAILED(SUPERSEDED)` 뒤 시도 1·다른 사슬·`-a1`/`-a2` 두 사슬·비 `CANCELED` 행·기존 회귀는 통과 가드다. 구현 커밋은 시험 파일을 고치지 않았고 꼬리말(`Role: impl`·`Agent-Session`·`Agent-Model`·`Batch`)과 바꾼 파일이 맞다. 이 작업 폴더에서 단위 시험 두 파일 18개 통과와 `python tools/doc-check/check_all.py`(오류 0, 경고 20)·`node tools/ci/ledger.mjs --check`(장부 맞음)를 다시 확인했다. 이 환경에는 Docker CLI가 없어 통합 시험 13개와 `EXPLAIN`은 다시 돌리지 못했고, 기록된 13개 통과와 `EXPLAIN`(5,000결제·취소 5,500행 14.5ms·361 buffers, 200,000결제·취소 200,000행 175.9ms·14,414 buffers)을 코드·계획과 대조했다.
+- **성능·색인·문서**: 새 조건은 같은 결제의 `CANCELED` 행을 해시/안티 조인으로 견주며, 기존 0033 부분 색인(`payment_cancel_settled_idx`)이 바깥 날짜 범위에 쓰일 수 있고 안쪽은 계산 열 비교라 전체 `CANCELED` 행을 훑는다. 20만 행에서 176ms 이하이고 대사 보고 읽기는 하루 몇 번이라 계획 §5.1의 결정대로 새 색인·마이그레이션을 더하지 않는다. 정본 문장도 구현과 맞다: `docs/features/payment.md` §4.1은 표시용 `CANCELED` 행이 `payment.cancelled_amount`와 대사 완료 원장 환급에 들지 않는다고 잇고, §8은 같은 취소 ID의 시도(`cancel-{cancellationId}`·`-a{n}`)마다 시도 번호가 가장 작은 `CANCELED` 행 하나를 그 행의 `canceled_at`이 든 KST 하루에 세며 표시 행이 다른 날이어도 실제 날에만 세고 `FAILED(SUPERSEDED)` 뒤 시도는 세고 시도 0 키는 자르지 않는다고 적는다. `docs/features/settlement.md` §4.1은 정산 환급이 `payment.cancelled_amount`에서 오고 대사 완료 원장 환급도 같은 규칙으로 표시 행을 뺀다고 적는다. 세 문장 모두 실제 코드·계획 §5.2와 어긋나지 않는다.
+- **자주 놓친 결함**: KST 경계 양쪽과 다른 날 경계(23:59:59·00:00:01), `MERCH`·`DEPOSIT_CANCELED`·`FAILED` 제외, 다른 날 표시 행, 사슬 키 충돌, 금액이 같은 두 사슬을 양쪽에서 단언한다. 시험 이름은 `R-T16 ⑭`와 계획 §7 표에 맞고, 기존 시험 단언을 약하게 바꾼 곳이 없다.
 
 ## 담당 표
 
@@ -223,3 +232,4 @@ python tools/doc-check/check_all.py
 | test | reconciled-ledger-1218-test | deepseek-v4.1-flash | 2026-12-18T03:29+09:00 | 2026-12-18T03:32+09:00 |
 | review | reconciled-ledger-1218-review | deepseek-v4.1-flash | 2026-12-18T03:33+09:00 | 2026-12-18T03:34+09:00 |
 | impl | reconciled-ledger-1218-impl | deepseek-v4.1-flash | 2026-12-18T03:35+09:00 | 2026-12-18T03:44+09:00 |
+| review | reconciled-ledger-1218-implreview | deepseek-v4.1-flash | 2026-12-18T03:47+09:00 | 2026-12-18T03:56+09:00 |
