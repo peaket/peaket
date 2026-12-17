@@ -94,7 +94,7 @@ sequenceDiagram
 
 ### 4.1 계산
 
-회차가 끝난 다음 영업일 06시에 결제사별로 계산한다. 원장은 일일 대사가 끝난 것만 쓴다(payment §8).
+회차가 끝난 다음 영업일 06시에 결제사별로 계산한다. 원장은 일일 대사가 끝난 것만 쓴다(payment §8). 정산 환급은 결제 원장의 누적 취소액(`payment.cancelled_amount`)에서 읽고, 대사 완료 원장(payment §8)의 환급도 같은 취소 ID의 시도 가운데 실제로 원장에 더해진 `CANCELED` 행만 한 번 센다. 앞 시도의 반영을 확인해 표시로만 남긴 `CANCELED` 행(`satisfyWithPriorCancel`, payment §4.1)은 세지 않는다.
 
 | 항목 | 정의 |
 | --- | --- |
