@@ -17,7 +17,7 @@ import { type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { migrateCore } from '../../core-svc/scripts/migrate.mjs';
-import { DrizzleShopOrderStore, GrpcMerchPayments, MerchCancel, MerchCancelNotAllowed, type MerchPayments, MerchRefundAccount, MerchRefundRetry, type ShopLogger } from '../../core-svc/src/modules/shop/index.js';
+import { DrizzleShopOrderStore, GrpcMerchPayments, MerchCancel, MerchCancelNotAllowed, MerchOrdersRead, type MerchPayments, MerchRefundAccount, MerchRefundRetry, type ShopLogger } from '../../core-svc/src/modules/shop/index.js';
 import { migratePayment } from '../scripts/migrate.mjs';
 import { startGrpcServer } from '../src/grpc-server.js';
 import { SimulatorPaymentGateway } from '../src/modules/payment/adapters/pg/simulator-gateway.js';
@@ -820,16 +820,29 @@ describe('P-T79 ⑧ 같은 항목을 새로 취소 [core-svc·payment-svc·시�
       await agree(w);
     });
 
-    test.each(SHAPES.flatMap((shape) => [{ shape, method: '가상계좌' as const }, { shape, method: '카드' as const }]))('P-T79 ⑧ 세부 7 ㉱ $shape $method: 새 취소가 항목을 READY로 읽은 바로 뒤 다시 부르기가 앞 환급을 끝내도 25,000원 한 번이고 세 장부의 합이 같다', async ({ shape, method }) => {
+    test.each(SHAPES.flatMap((shape) => [{ shape, method: '가상계좌' as const }, { shape, method: '카드' as const }]))('P-T79 ⑧ 세부 7 ㉱ $shape $method: 새 취소가 항목을 READY로 읽은 바로 뒤 다시 부르기가 앞 환급을 끝내면 새 취소는 부르지 않고 409이며, 25,000원 한 번이고 세 장부의 합이 같다', async ({ shape, method }) => {
       const w = await paidOrder(shape, { method });
-      await diesAfterSending(w, true);
-      const racing = cancelIntrudedAfterRead('merch_order_item', async () => void (await retry.tick()));
-      await outcomeOf(cancelItems(w, [0], GOOD_ACCOUNT, racing.cancel));
+      const first = await diesAfterSending(w, true);
+      let called = -1;
+      const racing = cancelIntrudedAfterRead('merch_order_item', async () => {
+        await retry.tick();
+        called = cancelCalls.length;
+      });
+      const answer = await outcomeOf(cancelItems(w, [0], GOOD_ACCOUNT, racing.cancel));
+      const calledAgain = cancelCalls.length - called;
       expect(racing.state.intruded).toBe(true);
       await settle(w);
       expect(await pgCancels(w)).toEqual([25_000]);
       expect(await itemsOf(w)).toEqual(['REFUNDED 25000', 'READY 0']);
       await agree(w);
+      // 막 끝난 환급을 만난 새 취소는 쓰지도 부르지도 않는다. 사람이 볼 일이 아니라 SEV2도 없다(계획 §5.3)
+      expect({ 답: answer, 호출: calledAgain, 환급행: (await refundsOf(w)).map((r) => [r.id, r.state]), 경보: alerts }).toEqual({ 답: NOT_ALLOWED, 호출: 0, 환급행: [[first, 'CANCELLED']], 경보: [] });
+      await expectRefused(w, () => cancelOne(w, 0));
+      expect(alerts).toEqual([]);
+      // 팬이 주문을 다시 읽으면 이미 환급된 항목으로 보인다
+      const seen = await new MerchOrdersRead(deps).get(w.accountId, w.orderId);
+      expect(seen.items.find((i) => i.itemId === w.items[0])).toMatchObject({ status: 'REFUNDED', cancellable: false });
+      expect((await deps.store.findOrder(w.orderId))!.items.find((i) => i.itemId === w.items[0])!.refundedAmount).toBe(25_000);
     });
   });
 

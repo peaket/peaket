@@ -15,8 +15,8 @@ type Item = 'a' | 'b' | 'c';
 interface Prior {
   readonly id: string;
   readonly items: readonly Item[];
-  /** 거절로 끝난 까닭, 또는 끝나지 않은 상태 */
-  readonly end: 'PG_REJECTED' | 'REFUND_ACCOUNT_REQUIRED' | 'RETRY_EXHAUSTED' | 'REQUESTED' | 'CANCEL_PENDING';
+  /** 거절로 끝난 까닭, 끝나지 않은 상태, 또는 환급 완료(CANCELLED) */
+  readonly end: 'PG_REJECTED' | 'REFUND_ACCOUNT_REQUIRED' | 'RETRY_EXHAUSTED' | 'REQUESTED' | 'CANCEL_PENDING' | 'CANCELLED';
   /** 다시 부른 횟수 */
   readonly retried?: number;
   readonly amount?: number;
@@ -94,7 +94,7 @@ function fixture(priors: readonly Prior[], o: { card?: boolean } = {}) {
       itemIds: p.items.map((i) => itemIds[i]),
       amount: p.amount ?? p.items.length * UNIT,
       reason: 'USER_CANCEL',
-      status: p.end === 'REQUESTED' || p.end === 'CANCEL_PENDING' ? p.end : 'REJECTED',
+      status: p.end === 'REQUESTED' || p.end === 'CANCEL_PENDING' || p.end === 'CANCELLED' ? p.end : 'REJECTED',
       createdAtMs,
       alerted: false,
       kind: 'USER_CANCEL',
@@ -102,7 +102,7 @@ function fixture(priors: readonly Prior[], o: { card?: boolean } = {}) {
       nextAtMs: open ? NOW + 60_000 : null,
       accountRequiredAtMs: p.end === 'REFUND_ACCOUNT_REQUIRED' ? createdAtMs : null,
       replacesRefundId: p.after ?? null,
-      failReason: open ? null : p.end,
+      failReason: open || p.end === 'CANCELLED' ? null : p.end,
       resolvedAtMs: open ? null : createdAtMs,
     };
     store.refunds.set(p.id, row);
@@ -178,6 +178,19 @@ describe('P-T79 단위 ③ 새 취소가 앞 환급을 잇는 규칙', () => {
   test.each(['REQUESTED', 'CANCEL_PENDING'] as const)('P-T79 단위 ③ 앞 환급이 끝나지 않았으면(%s) 지금처럼 409이고 부르지 않으며 SEV2는 없다', async (end) => {
     const f = fixture([{ id: R1, items: ['a'], end }]);
     await expect(f.run(['a'])).rejects.toMatchObject({ status: 409, type: 'merch-cancel-not-allowed' });
+    expect({ 호출: calls(f), 그대로: f.unchanged(), 경보: f.alerts }).toEqual({ 호출: [], 그대로: true, 경보: [] });
+  });
+
+  // 항목을 READY로 읽은 바로 뒤 앞 환급이 끝난 순간의 모습이다(계획 §5.3). 실제 겹침은 payment-svc의 ⑧ 세부 7 ㉱가 본다
+  test.each(
+    [
+      { what: '앞 환급이 완료됐으면', priors: [{ id: R1, items: ['a'], end: 'CANCELLED', retried: 1 }], pick: ['a'] },
+      { what: '결과를 모른 뒤 이은 환급이 완료됐으면', priors: [{ id: R1, items: ['a'], ...unknownOnce }, { id: R2, items: ['a'], end: 'CANCELLED', after: R1 }], pick: ['a'] },
+      { what: '함께 고른 다른 항목의 결과를 몰라도 하나가 완료됐으면', priors: [{ id: R1, items: ['a'], end: 'CANCELLED' }, { id: R2, items: ['b'], end: 'RETRY_EXHAUSTED', retried: 5 }], pick: ['a', 'b'] },
+    ].flatMap((row) => [{ ...row, method: '가상계좌' }, { ...row, method: '카드' }]) as { what: string; priors: Prior[]; pick: Item[]; method: string }[],
+  )('P-T79 단위 ③ $method: 항목은 READY인데 $what 409이고 쓰지도 부르지도 않으며 SEV2는 없다', async ({ priors, pick, method }) => {
+    const f = fixture(priors, { card: method === '카드' });
+    await expect(f.run(pick)).rejects.toMatchObject({ status: 409, type: 'merch-cancel-not-allowed' });
     expect({ 호출: calls(f), 그대로: f.unchanged(), 경보: f.alerts }).toEqual({ 호출: [], 그대로: true, 경보: [] });
   });
 
