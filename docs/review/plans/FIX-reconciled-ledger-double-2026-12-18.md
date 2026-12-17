@@ -183,6 +183,18 @@ python tools/doc-check/check_all.py
 - **픽스처·격리**: 표시 행은 `satisfyWithPriorCancel`이 넣는 모양과 맞다(`attempt>=1`, `idempotency_key='cancel-{id}-a{attempt}'`, `status='CANCELED'`, 실제 행과 같은 `amount`, `full_cancel=false`, `expected_balance=amount`(=`max(prior.expectedBalance, amount)`), `created_at=canceled_at` 같은 값). `FAILED(SUPERSEDED)` 행은 `canceled_at` 빔, 진행 중 행은 `canceled_at` 빔으로 실제 쓰기 경로와 같고, 0021·0024의 CHECK(`attempt` 0~3, `expected_balance>=amount`, `fail_reason`은 `FAILED`에만 `SUPERSEDED`·`REFUND_ACCOUNT_INVALID`)와 `(payment_id, idempotency_key)` 유일 색인에도 걸리지 않는다. `beforeEach`가 `payment`·`payment_cancel`·`reconciliation_run`을 비우고, 모든 시각은 고정 KST라 결정적이다.
 - **틀린 구현**: 표시 행을 빼지 않는 기준 구현, 시도 0 키에서도 `-a1`을 떼는 구현(`-a1 끝 사슬` 시험이 실패하고, `-a1·-a2 두 사슬` 시험은 base가 합쳐져 대표를 하나만 고르는 구현을 잡는다), `attempt>0`을 모두 빼는 구현(`SUPERSEDED 뒤 시도 1`·`시도 1 실제+시도 2 표시` 시험이 실제 시도 1 환급에서 0을 내 실패), 사슬 기준 없이 결제나 금액으로 묶는 구현(`서로 다른 두 사슬` 시험이 1/100,000을 내 실패), 날짜를 먼저 걸러 표시 행을 그날 대표로 세는 구현(`다른 날 표시` 시험의 `D2`가 `events: []` 기대를 깨고 실패), `reason`·`full_cancel`·`expected_balance` 같은 행 칸을 표시 여부 표지로 쓰는 구현(실제 행과 표시 행을 같은 값으로 심어 `같은 날 표시 행` 시험이 0을 내 실패)은 잡는다. 남은 것은 `payment_id`를 빼고 사슬 기준만으로 묶는 구현(RV-01)이다.
 
+#### 다시 보기(2026-12-18, a10d65533)
+
+담당 `reconciled-ledger-1218-review`, 대상 `aa81c1ca6..a10d65533`(RV-01 반영). 바뀐 파일은 이 계획 파일과 `services/payment-svc/test-int/reconciled-ledger-day.int.test.ts`뿐이고 제품 코드는 그대로다. 꼬리말은 `Role: review-fix`·`Fix-By: test`·`Finding: RV-01`과 같은 `Agent-Session: reconciled-ledger-1218-test`·모델·`Batch`다. 기존 시험의 이름·단언은 그대로고 새 시험 하나만 더했다. 계획 §7 표에 새 행, `## 실패 확인`에 13개 중 4실패·9통과와 통과 목록, 담당 표 test 줄이 함께 반영됐다.
+
+| ID | 지적 | 닫힘 확인 | 상태 |
+| --- | --- | --- | --- |
+| RV-01 | `payment_id`로 사슬을 가르는지 보는 시험 없음 | 새 시험 `R-T16 ⑭ 서로 다른 결제가 같은 사슬 열쇠를 써도 각각 한 번 센다`가 같은 회차 `E1`의 두 결제 A·B(각 100,000원, `CANCELED`, `cancelled_amount=100,000`)에 같은 무작위 취소 ID `shared`를 쓴다. 결제 A는 시도 0 `cancel-{shared}` `CANCELED` `canceled_at=D 13:00`; 결제 B는 시도 0 `cancel-{shared}` `FAILED`·`fail_reason='SUPERSEDED'`·`canceled_at` 빔 뒤 시도 1 `cancel-{shared}-a1` `CANCELED` `canceled_at=D 13:00:02`다. `(payment_id, idempotency_key)` 유일 색인은 다른 결제의 같은 키를 허용하므로 심기가 되고, `FAILED(SUPERSEDED)`·`attempt` 0~3·`expected_balance>=amount` CHECK에도 맞는다. 바깥 행은 결제 B의 시도 1 하나뿐이고 같은 결제 B에 더 작은 `attempt`의 `CANCELED` 행이 없으므로 바른 구현은 두 행을 모두 세어 `refundedCount=2`, `refundedAmount=200,000`(승인 2/200,000)이다. `not exists`에서 `e.payment_id = c.payment_id`를 빼고 `chain_base`만으로 묶는 틀린 구현은 결제 A의 시도 0 `CANCELED`가 결제 B의 시도 1 `CANCELED`를 표시 행으로 막아 1/100,000을 내 이 시험에서 실패한다. 기준 트리는 두 `CANCELED` 행을 모두 세므로 2/200,000으로 통과한다(기록의 4실패·9통과와 맞음). 시험 이름은 `R-T16 ⑭`와 설명 이름을 달고 계획 §7 새 행의 단언·기준 트리 칸과 같다 | 닫힘 |
+
+**판정: 통과. RV-01이 닫혔다. 시험을 고정한다(고정 커밋 a10d65533).**
+
+확인한 것: 이 작업 폴더에서 바뀐 파일은 위 둘뿐이고 기존 시험을 약하게 바꾼 곳은 없다. Docker가 없어 통합 시험은 다시 돌리지 못했고, 기록된 13개 중 4실패·9통과(RV-01 시험은 기준 트리에서 통과, 틀린 구현 두 갈래는 실패)를 코드와 대조했다.
+
 ### 구현 리뷰
 
 (구현 리뷰 담당이 채운다.)
@@ -197,3 +209,4 @@ python tools/doc-check/check_all.py
 | test | reconciled-ledger-1218-test | deepseek-v4.1-flash | 2026-12-18T03:15+09:00 | 2026-12-18T03:19+09:00 |
 | review | reconciled-ledger-1218-review | deepseek-v4.1-flash | 2026-12-18T03:20+09:00 | 2026-12-18T03:25+09:00 |
 | test | reconciled-ledger-1218-test | deepseek-v4.1-flash | 2026-12-18T03:29+09:00 | 2026-12-18T03:32+09:00 |
+| review | reconciled-ledger-1218-review | deepseek-v4.1-flash | 2026-12-18T03:33+09:00 | 2026-12-18T03:34+09:00 |
