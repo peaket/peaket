@@ -8,7 +8,7 @@ import type { PaymentLedgerStatus } from '../../domain/confirm-command.js';
 import type { PgName, QueryStatus } from '../../domain/payment-gateway.js';
 import { PG_NAMES } from '../../domain/pg-call-guard.js';
 import type { PaymentReconciliationStore, ReconCompareRow, ReconDiffInput, ReconLedgerRow, ReconRun, ReconSeenInput } from '../../domain/ports.js';
-import { DEPOSIT_HASH_DELETE_TASK, DEPOSIT_SECRET_HASH_DELETE_BATCH, DEPOSIT_SECRET_HASH_RETENTION_MS, RECON_SEEN_DELETE_TASK, type ReconDiffKind, type ReconRunRef, ReconRunLostError, type ReconStage, reconRangeOf, RECON_SEEN_DELETE_BATCH, reconWindowDates } from '../../domain/reconciliation.js';
+import { DEPOSIT_HASH_DELETE_TASK, DEPOSIT_SECRET_HASH_DELETE_BATCH, DEPOSIT_SECRET_HASH_RETENTION_MS, RECON_SEEN_DELETE_TASK, type ReconCanceledLedger, type ReconDiffKind, type ReconLedger, type ReconRunRef, ReconRunLostError, type ReconStage, reconRangeOf, RECON_SEEN_DELETE_BATCH, reconWindowDates } from '../../domain/reconciliation.js';
 
 export interface DrizzleReconciliationOptions {
   readonly database: Database;
@@ -38,8 +38,26 @@ type CompareRow = {
   ledger_status: string | null;
   pg_tx_id: string | null;
   status_changed_at: Date | string | null;
+  closed_cancelled_amount: number | string | null;
 };
 type LedgerRow = { id: string; order_id: string; event_id: string | null; order_kind: string; attempt_no: number | string; pg: string; pg_payment_ref: string; pg_tx_id: string | null; amount: number | string; status: string; approved_at: Date | string; seen: boolean };
+type StaleCancelRow = Omit<LedgerRow, 'approved_at' | 'seen'> & { cancelled_amount: number | string };
+
+/** 원장 행 → 대사의 원장 한 줄 */
+function ledgerOf(row: Omit<LedgerRow, 'approved_at' | 'seen'>): ReconLedger {
+  return {
+    paymentId: row.id,
+    orderId: row.order_id,
+    eventId: row.event_id,
+    orderKind: row.order_kind === 'MERCH' ? 'MERCH' : 'TICKET',
+    attemptNo: Number(row.attempt_no),
+    pg: row.pg as PgName,
+    paymentRef: row.pg_payment_ref,
+    ...(row.pg_tx_id === null ? {} : { txId: row.pg_tx_id }),
+    amount: Number(row.amount),
+    status: row.status as PaymentLedgerStatus,
+  };
+}
 
 /** 이 실행의 세대가 그대로인가(작업 표를 읽는 문장의 조건) */
 const ownsRun = (run: ReconRun) => sql`exists (select 1 from reconciliation_run r where r.id = ${run.id}::uuid and r.generation = ${run.generation}::int)`;
@@ -126,7 +144,8 @@ export class DrizzleReconciliation implements PaymentReconciliationStore {
     const r = await this.#tx((tx) =>
       tx.execute(sql`
         select s.payment_ref, s.order_ref, s.pg_status, s.amount,
-               l.id::text as id, l.order_id::text as order_id, l.event_id::text as event_id, l.order_kind, l.attempt_no, l.pg as ledger_pg, l.pg_payment_ref as ledger_ref, l.amount as ledger_amount, l.status as ledger_status, l.pg_tx_id, l.status_changed_at
+               l.id::text as id, l.order_id::text as order_id, l.event_id::text as event_id, l.order_kind, l.attempt_no, l.pg as ledger_pg, l.pg_payment_ref as ledger_ref, l.amount as ledger_amount, l.status as ledger_status, l.pg_tx_id, l.status_changed_at,
+               case when exists (select 1 from payment_cancel c where c.payment_id = l.id and c.status = 'FAILED' and c.fail_reason = 'SUPERSEDED') then l.cancelled_amount end as closed_cancelled_amount
         from reconciliation_seen s
         left join lateral (select p.* from payment p where p.pg = any(${sql.param([...PG_NAMES])}::text[]) and p.pg_payment_ref = s.payment_ref order by case when p.pg = ${run.pg} then 0 else 1 end limit 1) l on true
         where s.run_id = ${run.id}::uuid and ${ownsRun(run)} and ${after} and s.seen_at >= ${new Date(fromMs)}::timestamptz and s.seen_at < ${new Date(toMs)}::timestamptz
@@ -154,9 +173,36 @@ export class DrizzleReconciliation implements PaymentReconciliationStore {
               status: row.ledger_status as PaymentLedgerStatus,
               ...(row.pg_tx_id === null ? {} : { txId: row.pg_tx_id }),
               ...(row.status_changed_at === null ? {} : { statusChangedAtMs: msOf(row.status_changed_at) }),
+              ...(row.closed_cancelled_amount === null ? {} : { cancelledAmount: Number(row.closed_cancelled_amount) }),
             },
           }),
     }));
+  }
+
+  async cancelState(paymentId: string): Promise<{ readonly cancelledAmount: number; readonly inProgress: boolean } | undefined> {
+    const r = await this.#tx((tx) =>
+      tx.execute(sql`
+        select cancelled_amount, exists (select 1 from payment_cancel c where c.payment_id = payment.id and c.status in ('REQUESTED', 'CANCEL_PENDING')) as in_progress
+        from payment where id = ${paymentId}::uuid`),
+    );
+    const row = r.rows[0] as { cancelled_amount: number | string; in_progress: boolean } | undefined;
+    return row === undefined ? undefined : { cancelledAmount: Number(row.cancelled_amount), inProgress: row.in_progress };
+  }
+
+  async readStaleCancels(run: ReconRun, beforeMs: number, afterId: string | undefined, limit: number): Promise<ReconCanceledLedger[]> {
+    const after = afterId === undefined ? sql`true` : sql`p.id > ${afterId}::uuid`;
+    // 진행 중 행의 상태 조건은 부분 인덱스 payment_cancel_in_progress_idx와 같은 글이다
+    const r = await this.#tx((tx) =>
+      tx.execute(sql`
+        select p.id::text as id, p.order_id::text as order_id, p.event_id::text as event_id, p.order_kind, p.attempt_no, p.pg, p.pg_payment_ref, p.pg_tx_id, p.amount, p.status, p.cancelled_amount
+        from payment p
+        where p.id in (select c.payment_id from payment_cancel c where c.status in ('REQUESTED', 'CANCEL_PENDING') and c.created_at <= ${new Date(beforeMs)}::timestamptz)
+          and exists (select 1 from payment_cancel s where s.payment_id = p.id and s.status = 'FAILED' and s.fail_reason = 'SUPERSEDED')
+          and p.pg = ${run.pg} and ${after} and ${ownsRun(run)}
+        order by p.id
+        limit ${limit}::int`),
+    );
+    return (r.rows as StaleCancelRow[]).map((row) => ({ ...ledgerOf(row), cancelledAmount: Number(row.cancelled_amount) }));
   }
 
   async ledgerStatus(paymentId: string): Promise<PaymentLedgerStatus | undefined> {
@@ -218,16 +264,7 @@ export class DrizzleReconciliation implements PaymentReconciliationStore {
         order by page.approved_at, page.id`),
     );
     return (r.rows as LedgerRow[]).map((row) => ({
-      paymentId: row.id,
-      orderId: row.order_id,
-      eventId: row.event_id,
-      orderKind: row.order_kind === 'MERCH' ? 'MERCH' : 'TICKET',
-      attemptNo: Number(row.attempt_no),
-      pg: row.pg as PgName,
-      paymentRef: row.pg_payment_ref,
-      ...(row.pg_tx_id === null ? {} : { txId: row.pg_tx_id }),
-      amount: Number(row.amount),
-      status: row.status as PaymentLedgerStatus,
+      ...ledgerOf(row),
       approvedAtMs: msOf(row.approved_at),
       seen: row.seen,
     }));

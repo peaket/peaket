@@ -2,7 +2,7 @@
 // 실행기(application/payment-reconciliation.ts)와 저장소가 쓴다. 프레임워크·저장소·계약 패키지를 모른다(순수 값과 함수).
 // 구현에서 정한 것(정본·설계에 없다):
 // - 결제사 승인 + 원장 입금 대기와, 결과 모름의 결제사 실패·만료·입금 대기도 단독 조회로 넘긴다(조회가 끝낸다).
-// - 금액은 결제사 승인일 때만 견준다(취소 줄의 금액은 취소 금액이다).
+// - 금액은 결제사 승인일 때만 견준다(취소 줄의 금액은 취소 금액이다). 닫은 취소 시도가 있는 취소는 단독 조회로 남은 금액을 따로 견준다(ADR-0474 결정 10).
 // - 주문 ID가 다르면 금액·상태를 보기 전에 불일치다(다른 주문의 거래로 원장을 바꾸지 않는다).
 // - 원장 없음은 돈이 남아 있는 거래(승인·부분 취소)만 불일치다.
 import type { PaymentLedgerStatus, PaymentOrderKind } from './confirm-command.js';
@@ -49,6 +49,8 @@ export const RECON_THROTTLE_BACKOFF_MS = 5_000;
 export const RECON_SEV1_LIMIT = 100;
 /** 다시 확인·닫기 전 대조 조회를 일시 실패로 다시 부르는 횟수 3번 [가정](거래 조회 묶음과 같다) */
 export const RECON_QUERY_RETRIES = RECON_PAGE_RETRIES;
+/** 진행 중인 취소를 봐주는 시간 24시간 [가정](다시 부르기가 끝나는 7시간 21분보다 길고 대사 간격과 같다, ADR-0474 결정 10). 이만큼 지나면 거래 날짜와 상관없이 남은 금액을 견준다 */
+export const RECON_STALE_CANCEL_MS = 86_400_000;
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -111,6 +113,13 @@ export interface ReconLedger {
   readonly txId?: string;
   /** 원장 상태가 바뀐 시각(epoch ms). 대상 날짜 끝 뒤면 목록 값과 견주지 않고 단독 조회로 다시 확인한다(BUILD_ORDER HOT-153 코드 리뷰 H2) */
   readonly statusChangedAtMs?: number;
+  /** 누적 취소액. 닫은 취소 시도(FAILED(SUPERSEDED))가 있는 결제에만 싣는다: 상태가 같아도 결제사의 남은 금액과 견준다(ADR-0474 결정 10) */
+  readonly cancelledAmount?: number;
+}
+
+/** 남은 금액을 결제사와 견줄 원장 한 줄 */
+export interface ReconCanceledLedger extends ReconLedger {
+  readonly cancelledAmount: number;
 }
 
 /**
@@ -250,6 +259,17 @@ export function decideReconciliation(seen: ReconSeen, ledger: ReconLedger | unde
     default:
       return MATCH;
   }
+}
+
+/** 비교 표로는 맞지만 결제사의 남은 금액까지 견줄 줄인가: 양쪽이 모두 취소이고 닫은 취소 시도가 있다(ADR-0474 결정 10) */
+export function needsCancelBalance(seen: Pick<ReconSeen, 'pgStatus'>, ledger: ReconLedger | undefined): ledger is ReconCanceledLedger {
+  const canceled = (s: string): boolean => s === 'CANCELED' || s === 'PARTIAL_CANCELED';
+  return ledger?.cancelledAmount !== undefined && canceled(ledger.status) && canceled(seen.pgStatus);
+}
+
+/** 원장의 남은 금액과 결제사의 남은 금액. 다르면 종류는 AMOUNT_MISMATCH다(새 종류를 만들면 0008의 허용 값 검사를 바꿔야 한다) */
+export function decideCancelBalance(ledgerRemaining: number, pgBalance: number): ReconDecision {
+  return ledgerRemaining === pgBalance ? MATCH : sev1('AMOUNT_MISMATCH');
 }
 
 /** 결제사 기록이 없는 원장 한 줄(원장 쪽 단계). 승인 원장만 불일치다 */

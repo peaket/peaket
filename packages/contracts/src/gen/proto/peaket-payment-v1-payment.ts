@@ -621,6 +621,10 @@ export const paymentV1Payment: Record<string, unknown> = {
                     "refund_attempt": {
                       "type": "uint32",
                       "id": 7
+                    },
+                    "distinct_refund": {
+                      "type": "bool",
+                      "id": 8
                     }
                   }
                 },

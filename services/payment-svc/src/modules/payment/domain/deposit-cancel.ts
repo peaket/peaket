@@ -38,6 +38,8 @@ export interface DepositCancelInput {
   readonly scope?: DepositCancelScope;
   /** 같은 취소 ID의 계좌 다시 받기 시도 번호(0~3 [가정]). 없으면 0이다(BAT-425, ADR-0316). 입금 전 취소는 쓰지 않는다 */
   readonly refundAttempt?: number;
+  /** 부르는 쪽이 같은 환급에 늘 같은 취소 ID를 쓴다(ADR-0474 결정 8). 입금 전 취소는 쓰지 않는다 */
+  readonly distinctRefund?: boolean;
   /** 가상계좌 환불 계좌(검사 전). 결제 후 일반 취소만 쓴다. 입금 전 취소는 돈이 들어오지 않아 쓰지 않는다(BUILD_ORDER GAT-090) */
   readonly refundAccount?: { readonly bankCode: string; readonly accountNumber: string; readonly holderName: string };
 }

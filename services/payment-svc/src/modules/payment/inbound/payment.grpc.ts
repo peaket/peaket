@@ -196,6 +196,7 @@ export function cancelInputOf(request: Record<string, unknown>): DepositCancelIn
     ...(typeof krw === 'number' ? { amount: krw } : {}),
     ...(scope === undefined ? {} : { scope }),
     ...(refundAttempt === undefined ? {} : { refundAttempt }),
+    ...(request.distinct_refund === true ? { distinctRefund: true } : {}),
     ...(refundAccount === undefined ? {} : { refundAccount }),
   };
 }

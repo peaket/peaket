@@ -73,6 +73,7 @@ export { PromPaymentDepositSignals } from './adapters/prom-payment-deposit-signa
 export { portoneVirtualAccountOf, tossVirtualAccountOf } from './adapters/pg/virtual-account-fields.js';
 export { BATCH_GET_STATEMENT_TIMEOUT_MS, DrizzlePaymentStore, type DrizzlePaymentStoreOptions } from './adapters/db/drizzle-payment-store.js';
 export { paymentCommandLog } from './adapters/payment-command-log.js';
+export { paymentCancelLog } from './adapters/payment-cancel-log.js';
 export { PromPaymentCommandSignals } from './adapters/prom-payment-command-signals.js';
 export { cancelInputOf, cancelResponseOf, checkEventPgAssignmentInputOf, checkEventPgAssignmentResponseOf, confirmInputOf, confirmResponseOf, getNewPaymentPauseResponseOf, getPaymentResponseOf, orderPaymentStateOf, paymentPackage, paymentServiceHandlers, prepareCheckoutInputOf, prepareCheckoutResponseOf, reconciledLedgerDayResponseOf, type PaymentGrpcUseCases, type PaymentPackage } from './inbound/payment.grpc.js';
 export { PaymentModule, type PaymentModuleDeps } from './payment.module.js';

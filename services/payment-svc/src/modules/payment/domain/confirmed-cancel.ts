@@ -27,6 +27,8 @@ export interface ConfirmedCancelInput {
   readonly amount?: number;
   /** 같은 취소 ID의 계좌 다시 받기 시도 번호. 없으면 0(첫 시도)이다(ADR-0316) */
   readonly refundAttempt?: number;
+  /** 부르는 쪽이 같은 환급에 늘 같은 취소 ID를 쓴다. 굿즈 결제에서만 보고, 티켓은 값과 상관없이 그렇다(ADR-0474 결정 8) */
+  readonly distinctRefund?: boolean;
   /**
    * 가상계좌 결제의 환불 계좌(검사 전, 선택). 모양이 맞을 때만 결제사 본문에 싣고 저장·기록하지 않는다
    * (docs/features/payment.md §6 '가상계좌 환불 계좌 전달의 첫 구현', BUILD_ORDER GAT-090)
@@ -94,7 +96,8 @@ export type ConfirmedCancelBegin =
   /** virtualAccount: 결제 행 잠금 안에서 본 가상계좌 결제 여부(AWAITING_DEPOSIT 사건이 있다). 없으면 거짓이다 */
   | { readonly status: 'BEGUN'; readonly record: ConfirmedCancelRecord; readonly replay: boolean; readonly virtualAccount?: boolean }
   /**
-   * 가상계좌 결제인데 환불 계좌가 없고 이 취소 ID의 행도 없다(행을 만들지 않았다), 또는 이 취소 ID의 행이 계좌 거절(fail_reason REFUND_ACCOUNT_INVALID)로 끝났다
+   * 가상계좌 결제인데 환불 계좌가 없고 이 취소 ID의 행도 없다(행을 만들지 않았다), 또는 이 취소 ID의 행이 계좌 거절(fail_reason REFUND_ACCOUNT_INVALID)로 끝났다,
+   * 또는 다른 환급이 닫은 시도다(fail_reason SUPERSEDED이고 더 뒤 시도가 없다, ADR-0474 결정 4)
    * (docs/features/payment.md §6 '결제 후 일반 취소의 가상계좌 갈래'·'구현에서 정한 것' ④)
    */
   | { readonly status: 'ACCOUNT_REQUIRED' }
@@ -122,7 +125,44 @@ export function canSettleByBalance(q: { readonly ledgerRemaining: number; readon
   return q.ledgerRemaining === q.expectedBalance && q.otherInFlight === 0;
 }
 
-/** CancelPaymentResponse.result의 앞머리를 뗀 값. REFUND_ACCOUNT_REQUIRED는 가상계좌 결제의 계좌 없음·계좌 거절이다(BUILD_ORDER GAT-090) */
+/**
+ * 조회한 잔액으로 진행 중 행을 가른 결과(settle*ConfirmedCancel*). RESEND는 아직 반영되지 않음, UNDECIDABLE은 가를 수 없음이다.
+ * added는 이 호출이 원장에 더한 금액이다(다른 호출이 먼저 적었으면 0).
+ * mismatch는 닫은 시도로도 설명되지 않는 잔액이 그 행을 만든 지 10분이 지나도 남았다는 뜻이다(SEV1, ADR-0474 결정 10)
+ */
+export type ConfirmedCancelSettle =
+  | { readonly status: 'APPLIED'; readonly cancelledAmount: number; readonly added?: number }
+  | { readonly status: 'RESEND' }
+  | { readonly status: 'UNDECIDABLE'; readonly mismatch?: boolean };
+
+/**
+ * 결제사 성공 반영의 결과(finishConfirmedCancel). STALE은 쓰지 않았다(원장 상태가 바뀜, 닫힌 행).
+ * applied는 이 호출이 원장에 더했을 때만 있다: 더한 그 트랜잭션의 남은 금액과, 그 결제에 닫은 시도가 있는지다
+ */
+export interface ConfirmedCancelFinish {
+  readonly status: 'APPLIED' | 'STALE';
+  readonly cancelledAmount: number;
+  readonly applied?: { readonly remaining: number; readonly hasClosed: boolean };
+}
+
+/** 거절·비동기 답을 적지 않은 까닭(markConfirmedCancel). 답은 행이 정한다(ADR-0474 결정 10) */
+export type ConfirmedCancelKept = { readonly kept: 'CANCELED'; readonly cancelledAmount: number } | { readonly kept: 'SUPERSEDED' };
+
+/**
+ * 닫은 시도가 있는 결제의 결제사 잔액과 원장을 맞춘 결과(ADR-0474 결정 10).
+ * MATCHED 같다(보내도 된다), SETTLED 닫은 시도 하나가 늦게 나간 것이라 원장에 더했다, CHANGED 조회하는 사이 다른 취소가 움직였다(견줄 수 없다),
+ * MISMATCH 닫은 시도 하나로 설명되지 않는다(SEV1)
+ */
+export type ClosedCancelReconcile =
+  | { readonly status: 'MATCHED' }
+  | { readonly status: 'SETTLED'; readonly sameRefund: boolean; readonly cancelledAmount: number }
+  | { readonly status: 'CHANGED' }
+  | { readonly status: 'MISMATCH' };
+
+/** 결제사 잔액이 원장과 어긋난 것을 안 자리(로그 줄 payment-cancel-balance-mismatch의 place) */
+export type CancelBalanceMismatchPlace = 'before-send' | 'after-send' | 'in-progress';
+
+/** CancelPaymentResponse.result의 앞머리를 뗀 값. REFUND_ACCOUNT_REQUIRED는 가상계좌 결제의 계좌 없음·계좌 거절(BUILD_ORDER GAT-090)과, 같은 결제의 다른 환급 때문에 보내지 않음(ADR-0474)이다 */
 export type ConfirmedCancelResult = 'CANCELLED' | 'CANCEL_PENDING' | 'REJECTED' | 'UNKNOWN' | 'REFUND_ACCOUNT_REQUIRED';
 
 export interface ConfirmedCancelAnswer {
@@ -144,6 +184,43 @@ export function parseConfirmedCancel(input: ConfirmedCancelInput): ConfirmedCanc
 /** 결제사 멱등키. 첫 시도는 cancel-{cancellationId}, 계좌 다시 받기 시도는 cancel-{cancellationId}-a{n}이다(ADR-0316) */
 export function confirmedCancelIdemKey(cancellationId: string, attempt = 0): string {
   return attempt === 0 ? `cancel-${cancellationId}` : `cancel-${cancellationId}-a${attempt}`;
+}
+
+/** 취소 행이 어느 취소 ID의 몇 번째 시도인지 아는 데 필요한 값 */
+export interface CancelAttemptKey {
+  readonly idemKey: string;
+  readonly attempt: number;
+}
+
+/**
+ * 앞 행이 이 취소 ID의 시도인가(ADR-0474 결정 1). 글자 앞부분으로 견주지 않는다: 취소 ID가 `-a1`로 끝날 수 있다.
+ */
+export function isSameRefund(cancellationId: string, row: CancelAttemptKey): boolean {
+  return confirmedCancelIdemKey(cancellationId, row.attempt) === row.idemKey;
+}
+
+/** 취소 행의 취소 ID(confirmedCancelIdemKey의 반대) */
+export function cancellationIdOf(row: CancelAttemptKey): string {
+  return row.idemKey.slice('cancel-'.length, row.attempt === 0 ? undefined : -`-a${row.attempt}`.length);
+}
+
+/**
+ * 결제사에서 모자란 금액을 설명하는 닫은 시도(FAILED(SUPERSEDED)) 하나를 고른다(ADR-0474 결정 10). 없으면 undefined다.
+ * 이미 끝난 환급의 닫은 시도는 고르지 않는다: 그것은 같은 환급이 두 번 나간 것이라 원장에 적으면 어긋남이 가려진다.
+ * @param closed 먼저 만든 차례
+ * @param finished CANCELED 행
+ * @param prefer 이 취소 ID의 시도를 먼저 고른다. 없으면 먼저 만든 것이다
+ * @param except 이 취소 ID의 시도는 고르지 않는다
+ */
+export function pickLateProcessed<T extends CancelAttemptKey & { readonly amount: number }>(
+  closed: readonly T[],
+  finished: readonly CancelAttemptKey[],
+  amount: number,
+  o: { readonly prefer?: string; readonly except?: string } = {},
+): T | undefined {
+  const done = new Set(finished.map(cancellationIdOf));
+  const candidates = closed.filter((row) => row.amount === amount && !done.has(cancellationIdOf(row)) && cancellationIdOf(row) !== o.except);
+  return candidates.find((row) => cancellationIdOf(row) === o.prefer) ?? candidates[0];
 }
 
 /** 내부 표시의 event_key(UUID 버전 8, 결제 ID·취소 ID에서 정해진다) */
