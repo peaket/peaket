@@ -94,6 +94,18 @@ corepack pnpm lint
 - 단위: `corepack pnpm --filter @peaket/core-svc exec vitest run test/grpc-merch-payments.test.ts` → 1 파일 1 시험 실패(`P-T61 ① 세부 1`), `TypeError: Cannot read properties of null (reading 'bank')`(`grpc-payment.ts:197`).
 - 이음: Docker 잠금을 잡고 `corepack pnpm --filter @peaket/payment-svc test:integration test-int/merch-va-refund-settle.int.test.ts` → 1 파일 78 시험 모두 실패(78 failed, 18 unhandled errors), 굿즈 취소가 `503 dependency-unavailable`로 끝나 첫 시험은 `expected 'dependency-unavailable' to be 'REFUND_PENDING'`, 환급 행 0·결제사 취소 0이다. 기준 트리에서 예상대로 실패함을 확인했다(잠금은 놓았다).
 
+## 시험 결과
+
+- 구현: `services/core-svc/src/modules/shop/adapters/grpc-payment.ts` `getPayment`에서 `v.virtual_account`가 객체(`typeof === 'object' && !== null && !Array.isArray`)일 때만 가상계좌 안내로 보고, 그 밖(`null` 등)은 없는 것으로 본다. `virtualAccountPaid: v.virtual_account_paid === true`·나머지 매핑·오류 처리는 그대로다. 시험 파일은 고치지 않았다.
+- 단위(새 시험): `corepack pnpm --filter @peaket/core-svc exec vitest run test/grpc-merch-payments.test.ts` → 1 파일 1 시험 통과(`P-T61 ① 세부 1`).
+- 단위(회귀): `corepack pnpm --filter @peaket/core-svc exec vitest run test/merch-orders-read.test.ts` → 1 파일 6 시험 통과. `corepack pnpm --filter @peaket/core-svc exec vitest run test/shop-cancel.http.test.ts` → 1 파일 12 시험 통과(첫 묶음 실행에서 콜드 스타트로 `beforeAll` 훅 10초 시간 초과가 1건 났으나, 단독 재실행·훅 시간 60초 실행에서 12건 모두 통과. 제품 코드와 무관한 기동 지연).
+- 의존 패키지 build: `corepack pnpm exec turbo run build --filter=@peaket/core-svc^... --filter=@peaket/payment-svc^... --filter=@peaket/pg-simulator` → 8 작업 성공.
+- 이음(payment-svc, Docker 잠금 사용 후 놓음): `corepack pnpm --filter @peaket/payment-svc test:integration test-int/merch-va-refund-settle.int.test.ts` → 1 파일 78 시험 모두 통과(기준 트리 78 실패에서 통과로 바뀜).
+- 이음(core-svc, Docker 잠금 사용 후 놓음): `corepack pnpm --filter @peaket/core-svc test:integration test-int/shop-cancel.int.test.ts` → 1 파일 22 시험 모두 통과.
+- 타입 검사: `corepack pnpm exec turbo run typecheck --filter=@peaket/core-svc --filter=@peaket/payment-svc` → 14 작업 성공.
+- 린트: `corepack pnpm lint` → 오류 없음(종료 코드 0).
+- 시험 이의 없음.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -118,3 +130,4 @@ corepack pnpm lint
 | plan | merch-cancel-1217-plan | deepseek-v4.1-flash | 2026-12-17T19:43+09:00 | 2026-12-17T19:54+09:00 |
 | test | merch-cancel-1217-test | deepseek-v4.1-flash | 2026-12-17T19:56+09:00 | 2026-12-17T20:25+09:00 |
 | review | merch-cancel-1217-review | deepseek-v4.1-flash | 2026-12-17T20:27+09:00 | 2026-12-17T20:37+09:00 |
+| impl | merch-cancel-1217-impl | deepseek-v4.1-flash | 2026-12-17T20:39+09:00 | 2026-12-17T20:52+09:00 |

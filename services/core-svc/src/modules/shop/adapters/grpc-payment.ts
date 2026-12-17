@@ -193,7 +193,8 @@ export class GrpcMerchPayments implements MerchPayments {
       throw e;
     }
     const status = str(v.status).replace(/^PAYMENT_STATUS_/, '');
-    const account = v.virtual_account as Record<string, unknown> | undefined;
+    const rawAccount = v.virtual_account;
+    const account = typeof rawAccount === 'object' && rawAccount !== null && !Array.isArray(rawAccount) ? (rawAccount as Record<string, unknown>) : undefined;
     const bank = account === undefined ? undefined : str(account.bank);
     const accountNumber = account === undefined ? undefined : str(account.account_number);
     const dueAtMs = account === undefined ? undefined : msOf(account.due_at);
