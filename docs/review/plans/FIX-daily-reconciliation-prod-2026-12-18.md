@@ -152,14 +152,16 @@ export class HttpCoreOnsaleCalendar implements OnSaleCalendar {
 
 | 이름 | 파일 | 단언 | 정본 | 기준 트리(구현 전) |
 | --- | --- | --- | --- | --- |
-| `P-T32_어댑터는 core-svc GET /internal/v1/events/onsale-opens?from&to로 지금 앞뒤 2시간을 ISO로 묻고 내부 토큰을 싣는다` | `services/payment-svc/test/http-core-onsale-calendar.test.ts` | baseUrl `http://core.internal:8080`, `internalToken: 'tok-onsale'`, `fakeClock`, `active(T)` 한 번. fetch 대역에 잡힌 URL은 `http://core.internal:8080/internal/v1/events/onsale-opens`, `from` = `new Date(T - 2h).toISOString()`, `to` = `new Date(T + 2h).toISOString()`, 메서드 GET, 머리 `x-peaket-internal-token` = `tok-onsale`. 토큰 없이 만든 어댑터는 그 머리가 없다 | payment §8, ADR-0476, ADR-0404 | 실패(어댑터 파일·모듈 없음) |
+| `P-T32_어댑터는 core-svc GET /internal/v1/events/onsale-opens?from&to로 지금 앞뒤 2시간을 ISO로 묻고 내부 토큰을 싣는다` | `services/payment-svc/test/http-core-onsale-calendar.test.ts` | baseUrl `http://core.internal:8080`, `internalToken: 'tok-onsale'`, `fakeClock`, `active(T)` 한 번. fetch 대역에 잡힌 URL은 `http://core.internal:8080/internal/v1/events/onsale-opens`, `from` = `new Date(T - 2h).toISOString()`, `to` = `new Date(T + 2h).toISOString()`, 메서드 GET, 머리 `x-peaket-internal-token` = `tok-onsale`. 토큰 없는(`undefined`) 어댑터와 `internalToken: ''`인 어댑터는 그 머리가 없다 | payment §8, ADR-0476, ADR-0404 | 실패(어댑터 파일·모듈 없음) |
 | `P-T32_어댑터는 LARGE·MEDIUM 오픈의 [T−10분, T+60분) 안에서만 활성이고 경계 밖에서는 비활성이다` | 같음 | fetch가 `{ items: [{ eventId, opensAt: ISO(T), scale: 'LARGE' }] }`를 늘 돌려준다(같은 어댑터로 `MEDIUM`도). `active(T − 10분)` 참, `active(T)` 참, `active(T + 60분 − 1)` 참, `active(T − 10분 − 1)` 거짓, `active(T + 60분)` 거짓. 시계가 70분 움직여 가운데 1분 캐시를 넘어 다시 읽혀도 fetch가 같은 일정을 돌려주므로 판정은 같다 | payment §8, POL-028, ADR-0476, ADR-0442 | 실패 |
 | `P-T32_어댑터는 SMALL·scale null 오픈에서는 활성으로 보지 않는다` | 같음 | fetch가 `[{ eventId: A, opensAt: ISO(T), scale: 'SMALL' }, { eventId: B, opensAt: ISO(T), scale: null }]`를 돌려줄 때 `active(T)` 거짓. 소형·없음 오픈과 같은 시각의 LARGE 오픈을 함께 두면 참(규모 거르기가 전체를 죽이지 않는다) | payment §8, ADR-0404, ADR-0442 | 실패 |
-| `P-T32_어댑터는 200이 아니거나 꼴이 틀린 응답이면 던진다` | 같음 | 503 `{type:'dependency-unavailable'}`은 `'onsale-opens-http-503'`, 400 `{type:'invalid-query'}`는 `'onsale-opens-http-400'`으로 거절한다. JSON 아닌 본문, `{}`(items 없음), `{ items: {} }`, `{ items: [{ eventId: '', opensAt: ISO, scale: 'LARGE' }] }`, `opensAt: '내일 11시'`, `opensAt` 없음, `scale: 'HUGE'`, `scale` 없음은 모두 `'onsale-opens-response'`로 거절한다 | payment §8, ADR-0476, core `internal-sale-config.controller.ts` | 실패 |
-| `P-T32_어댑터는 성공한 일정을 1분 동안 다시 묻지 않고 1분이 지나거나 시계가 뒤로 가면 다시 묻는다` | 같음 | fetch 호출 수를 센다. `active(T)` 1번, `active(T + 59_999)`도 1번(캐시로 `nowMs`만 새로 판정해 창 안이면 참), `active(T + 60_000)`은 2번(요청의 from/to도 새 기준 시각 ±2시간), 이어 `active(T + 59_999)`(캐시 atMs보다 과거)는 3번(다시 읽기) | payment §8, ADR-0476 | 실패 |
+| `P-T32_어댑터는 200이 아니거나 꼴이 틀린 응답이면 던진다` | 같음 | 503 `{type:'dependency-unavailable'}`은 `'onsale-opens-http-503'`, 400 `{type:'invalid-query'}`는 `'onsale-opens-http-400'`으로 거절한다. JSON 아닌 본문, `{}`(items 없음), `{ items: {} }`, `{ items: [{ eventId: '', opensAt: ISO, scale: 'LARGE' }] }`, `opensAt: '내일 11시'`, 정규식은 맞으나 `Date.parse`가 유한하지 않은 `'2026-13-40T99:99:99Z'`, `Date.parse`는 유한하나 ISO 순간 정규식(Z)이 아닌 `'2026-12-05T11:00:00+09:00'`, `opensAt` 없음, `scale: 'HUGE'`, `scale` 없음, 비객체 항목 `null`·`'x'`, 유효한 첫 항목 뒤 틀린 둘째 항목은 모두 `'onsale-opens-response'`로 거절한다 | payment §8, ADR-0476, core `internal-sale-config.controller.ts` | 실패 |
+| `P-T32_어댑터는 성공한 일정을 1분 동안 다시 묻지 않고 1분이 지나거나 시계가 뒤로 가면 다시 묻는다` | 같음 | fetch 호출 수를 센다. `active(T)` 1번, 같은 `active(T)`를 다시 불러도 1번(`nowMs === atMs` 캐시), `active(T + 59_999)`도 1번(캐시로 `nowMs`만 새로 판정해 창 안이면 참), `active(T + 60_000)`은 2번(요청의 from/to도 새 기준 시각 ±2시간), 이어 `active(T + 59_999)`(캐시 atMs보다 과거)는 3번(다시 읽기) | payment §8, ADR-0476 | 실패 |
 | `P-T32_어댑터는 읽기 실패를 던지고 다음 부름에서 다시 읽으며 마지막 일정으로 대신하지 않는다` | 같음 | ⑴ 첫 fetch가 503이면 `active(T)`가 `'onsale-opens-http-503'`으로 거절하고, 다음 fetch가 LARGE 일정을 주면 `active(T)`가 참이고 호출 2번이다. ⑵ 앞서 성공(참)한 뒤 1분을 넘겨 다시 읽을 때 fetch가 503(또는 네트워크 예외)이면 `active(T + 60_000)`이 낡은 일정으로 참을 돌려주지 않고 거절하며, 그다음 `active(T + 60_000)`이 다시 fetch해 참이다(호출 수 증가). fetch가 던진 예외는 삼키지 않는다 | payment §8, ADR-0476, `PaymentReconciliation.#onSale` | 실패 |
-| `P-T32_운영(PEAKET_ENV=prod)에서 PEAKET_CORE_HTTP_URL이 있으면 온세일 일정 어댑터를 붙여 대사 일을 켠다` | `services/payment-svc/test/relay-app.test.ts` | `startedWith({ gateways: { of: () => undefined }, env: { PEAKET_ENV: 'prod', PEAKET_CORE_HTTP_URL: 'http://core-svc:8080' } })`의 정비 일 목록에 `payment-reconciliation`이 있고 `{ when: 'daily' }`다. 시작 때 네트워크 요청은 없다(어댑터는 `active()` 때 읽는다) | payment §8, ADR-0476 | 실패(기준 트리는 prod에서 옵션이 없으면 주소가 있어도 task 없음) |
-| `P-T32_온세일 일정 원천 주소가 없는 local·ci·demo 환경에서는 일정 없음으로 대사 일을 켠다` | 같음 | `['local','ci','demo']`마다 `startedWith({ gateways: { of: () => undefined }, env: { PEAKET_ENV: env } })`에 `PEAKET_CORE_HTTP_URL` 없이 정비 일 목록에 `payment-reconciliation`이 있고 `{ when: 'daily' }`다 | payment §8, ADR-0476 | 통과(기준 트리, 회귀 가드) |
+| `P-T32_운영(PEAKET_ENV=prod)에서 PEAKET_CORE_HTTP_URL이 있으면 온세일 일정 어댑터를 붙여 대사 일을 켠다` | `services/payment-svc/test/relay-app.test.ts` | `fakeClock`을 KST 00:30(대사 시작 창 안)으로 두고 `startedWith({ gateways: { of }, env: { PEAKET_ENV: 'prod', PEAKET_CORE_HTTP_URL: 'http://core.internal:8080', PEAKET_INTERNAL_TOKEN: 'tok-onsale' } })`. 시작 때 fetch 0번, 정비 일 목록에 `payment-reconciliation`이 있고 `{ when: 'daily' }`다. 실제 `o.leaderLoops`를 불러도 fetch 0번(어댑터는 `active()` 때 읽는다). fetch 대역이 `opensAt` = 지금 시각인 `LARGE` 일정을 돌려주면 대사 일 `run()`이 `{ deferred: true }`로 끝나고 결제사 어댑터를 부르지 않았다. fetch는 정확히 1번 `http://core.internal:8080/internal/v1/events/onsale-opens`로 `from` = `now - 2h`, `to` = `now + 2h` ISO, GET, 머리 `x-peaket-internal-token` = `tok-onsale`로 불렸다 | payment §8, ADR-0476 | 실패(기준 트리는 prod에서 옵션이 없으면 주소가 있어도 task 없음) |
+| `P-T32_명시 온세일 일정은 운영의 PEAKET_CORE_HTTP_URL 어댑터보다 우선한다` | 같음 | 같은 KST 00:30 `fakeClock`과 prod·`PEAKET_CORE_HTTP_URL`·`PEAKET_INTERNAL_TOKEN` 환경에 명시 `onSaleCalendar: { active: async () => true }`를 함께 준다. fetch 대역은 불리면 던진다. 정비 일 목록에 `payment-reconciliation`이 있고, `o.leaderLoops` 뒤 `run()`이 `{ deferred: true }`로 끝난다. 명시 `active`가 `now`로 1번 불리고 fetch 0번, 결제사 어댑터 0번이다 | payment §8, ADR-0476 | 통과(기준 트리, 회귀 가드) |
+| `P-T32_빈 PEAKET_CORE_HTTP_URL은 운영에서 주소 없음과 같이 대사 일을 켜지 않는다` | 같음 | `PEAKET_ENV: 'prod'`, `PEAKET_CORE_HTTP_URL: ''`로 `startedWith`하면 정비 일 목록에 `payment-reconciliation`이 없다. `o.leaderLoops`는 `payment-reconciliation-calendar` 경고를 한 줄 남기고 어댑터를 만들지 않는다(던지지 않는다) | payment §8, ADR-0476 | 통과(기준 트리, 회귀 가드) |
+| `P-T32_온세일 일정 원천 주소가 없는 local·ci·demo 환경에서는 일정 없음으로 대사 일을 켠다` | 같음 | `['local','ci','demo']`마다 `PEAKET_CORE_HTTP_URL`이 없는 경우와 `''`인 경우 둘 다 `startedWith({ gateways: { of }, env: { PEAKET_ENV: env, ... } })`에 `payment-reconciliation`이 있고 `{ when: 'daily' }`다. `o.leaderLoops`가 `payment-reconciliation-calendar` 경고를 남기고, KST 00:30에 일 `run()`을 돌리면 `{ runs: [] }`(일정 없음, 결제사 없음)로 끝난다. fetch 대역은 불리면 던지게 두었고 0번 불렸다 | payment §8, ADR-0476 | 통과(기준 트리, 회귀 가드) |
 | 기존 `P-T32_리뷰 고침 M10: 운영(PEAKET_ENV=prod)에서 온세일 일정 부품이 없으면 대사 일을 켜지 않는다. 일정을 넘기면 켠다` | 같음 | 그대로: 주소·옵션 없는 prod는 `payment-reconciliation` 없음, 명시 `onSaleCalendar`를 넘기면 있음 | payment §8, ADR-0476 | 통과(기준 트리, 회귀) |
 | 기존 `P-T32_결제사 어댑터를 넘기면 대사 일이 더해진다(매일 일, 시간 규칙은 일이 스스로 본다)` | 같음 | 그대로: 결제사 어댑터만 넘기고 env·주소가 없으면(비 prod 기본) `payment-reconciliation`이 있다 | payment §8 | 통과(기준 트리, 회귀) |
 | 기존 `P-T32_대형·중형 온세일 윈도우 안이면 미루고 결제사를 부르지 않는다`, `P-T32_온세일 일정을 읽지 못하면 일정 없음으로 보고 경고 뒤 시작한다`와 `payment-reconciliation.test.ts` 나머지 시험 | `services/payment-svc/test/payment-reconciliation.test.ts` | 기존 단언 그대로: 창 안이면 deferred·결제사 호출 0, 달력이 던지면 `calendar` 로그와 함께 `DONE`, 세 단계·지표·보고 등 회귀 | payment §8, §11 P-T32 | 통과(회귀) |
@@ -185,21 +187,21 @@ node tools/ci/ledger.mjs --check
 
 ## 실패 확인
 
-기준 트리(`71250c6f3`, 제품 코드 변경 없음)에 새 시험과 조립 시험 두 개만 넣고 다음을 돌렸다.
+기준 트리(`6cbb992b1`, 제품 코드 변경 없음)에 고친 시험과 계획만 넣고 같은 명령을 다시 돌렸다.
 
 ```bash
 corepack pnpm --filter @peaket/payment-svc exec vitest run test/http-core-onsale-calendar.test.ts test/relay-app.test.ts test/payment-reconciliation.test.ts
 ```
 
-결과: 시험 파일 2개 실패·1개 통과(3개), 시험 1개 실패·38개 통과(39개), 종료 코드 1.
+결과: 시험 파일 2개 실패·1개 통과(3개), 시험 1개 실패·40개 통과(41개), 종료 코드 1.
 
-- `test/http-core-onsale-calendar.test.ts` (0 test): 파일 묶음 실패 — `Error: Cannot find module '../src/modules/payment/adapters/http-core-onsale-calendar.js' imported from .../services/payment-svc/test/http-core-onsale-calendar.test.ts`. 어댑터 파일이 아직 없다(계획대로).
-- `test/relay-app.test.ts` (8개 중 1개 실패):
-  - 실패 `P-T32_운영(PEAKET_ENV=prod)에서 PEAKET_CORE_HTTP_URL이 있으면 온세일 일정 어댑터를 붙여 대사 일을 켠다`: `AssertionError: expected undefined to match object { when: 'daily' }` — 기대 `{ "when": "daily" }`, 실제 `undefined`(relay-app.test.ts:66). 기준 트리는 prod에서 `onSaleCalendar` 옵션이 없으면 `PEAKET_CORE_HTTP_URL`이 있어도 `payment-reconciliation` 정비 일을 등록하지 않는다. 시험의 "시작 때 네트워크 요청 없음" 단언은 그 앞의 task 단언에서 멈춰 확인되지 않았다(대역은 `finally`에서 되돌린다).
-  - 통과: 새 `P-T32_온세일 일정 원천 주소가 없는 local·ci·demo 환경에서는 일정 없음으로 대사 일을 켠다`와 기존 시험 6개(M10 포함).
+- `test/http-core-onsale-calendar.test.ts` (0 test): 파일 묶음 실패 — `Error: Cannot find module '../src/modules/payment/adapters/http-core-onsale-calendar.js' imported from .../services/payment-svc/test/http-core-onsale-calendar.test.ts`. 어댑터 파일이 아직 없다(계획대로). 새 꼴 검사·빈 토큰·같은 시각 캐시 단언은 어댑터가 생긴 뒤 이 파일에서 돌아 실패/통과를 가린다.
+- `test/relay-app.test.ts` (10개 중 1개 실패):
+  - 실패 `P-T32_운영(PEAKET_ENV=prod)에서 PEAKET_CORE_HTTP_URL이 있으면 온세일 일정 어댑터를 붙여 대사 일을 켠다`: `AssertionError: expected undefined to match object { when: 'daily' }` — 기대 `{ "when": "daily" }`, 실제 `undefined`(relay-app.test.ts:108). 기준 트리는 prod에서 `onSaleCalendar` 옵션이 없으면 `PEAKET_CORE_HTTP_URL`이 있어도 `payment-reconciliation` 정비 일을 등록하지 않는다. 이 단언 앞에서 멈춰 `leaderLoops` 실행·대사 일 `run()`·fetch 왕복 단언은 구현 뒤에 확인된다(대역은 `finally`에서 되돌린다).
+  - 통과 9개: 새 `P-T32_명시 온세일 일정은 운영의 PEAKET_CORE_HTTP_URL 어댑터보다 우선한다`, 새 `P-T32_빈 PEAKET_CORE_HTTP_URL은 운영에서 주소 없음과 같이 대사 일을 켜지 않는다`, 확장한 `P-T32_온세일 일정 원천 주소가 없는 local·ci·demo 환경에서는 일정 없음으로 대사 일을 켠다`와 기존 시험 6개(M10 포함). 기준 트리의 prod+빈 주소는 대사 일이 없고, local·ci·demo는 빈 주소에서도 일정 없음으로 돈다.
 - `test/payment-reconciliation.test.ts`: 31개 모두 통과(회귀).
 
-typecheck·build는 돌리지 않았다(어댑터 파일이 없어 새 시험 파일이 모듈을 찾지 못하는 기준 트리이고, 구현 뒤 계획 §8에서 돌린다).
+`corepack pnpm --filter @peaket/payment-svc exec tsc --noEmit`은 새 어댑터 시험 8행의 `TS2307`(어댑터 모듈 없음) 하나만 냈고 `test/relay-app.test.ts` 형식 검사는 통과했다. 구현 담당은 계획 §8의 build 뒤 typecheck·lint를 돌린다.
 
 ## 리뷰
 
@@ -237,3 +239,4 @@ typecheck·build는 돌리지 않았다(어댑터 파일이 없어 새 시험 �
 | plan | daily-recon-prod-1218-plan | deepseek-v4.1-flash | 2026-12-18T04:15+09:00 | 2026-12-18T04:55+09:00 |
 | test | daily-recon-prod-1218-test | deepseek-v4.1-flash | 2026-12-18T04:40+09:00 | 2026-12-18T04:45+09:00 |
 | review | daily-recon-prod-1218-review | deepseek-v4.1-flash | 2026-12-18T04:46+09:00 | 2026-12-18T04:56+09:00 |
+| test | daily-recon-prod-1218-test | deepseek-v4.1-flash | 2026-12-18T04:58+09:00 | 2026-12-18T05:04+09:00 |

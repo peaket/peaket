@@ -77,6 +77,11 @@ describe('P-T32 core-svc 온세일 일정 어댑터', () => {
     await expect(withoutToken.calendar.active(T)).resolves.toBe(false);
     expect(withoutToken.seen).toHaveLength(1);
     expect(withoutToken.seen[0]!.headers['x-peaket-internal-token']).toBeUndefined();
+
+    const emptyToken = harness(() => json({ items: [] }), { internalToken: '' });
+    await expect(emptyToken.calendar.active(T)).resolves.toBe(false);
+    expect(emptyToken.seen).toHaveLength(1);
+    expect(emptyToken.seen[0]!.headers['x-peaket-internal-token']).toBeUndefined();
   });
 
   test('P-T32_어댑터는 LARGE·MEDIUM 오픈의 [T−10분, T+60분) 안에서만 활성이고 경계 밖에서는 비활성이다', async () => {
@@ -127,9 +132,18 @@ describe('P-T32 core-svc 온세일 일정 어댑터', () => {
       { items: {} },
       { items: [{ eventId: '', opensAt: iso(T), scale: 'LARGE' }] },
       { items: [{ eventId: A, opensAt: '내일 11시', scale: 'LARGE' }] },
+      // 정규식은 맞지만 Date.parse가 유한하지 않다
+      { items: [{ eventId: A, opensAt: '2026-13-40T99:99:99Z', scale: 'LARGE' }] },
+      // Date.parse는 유한하지만 ISO 순간 정규식(Z)이 아니다
+      { items: [{ eventId: A, opensAt: '2026-12-05T11:00:00+09:00', scale: 'LARGE' }] },
       { items: [{ eventId: A, scale: 'LARGE' }] },
       { items: [{ eventId: A, opensAt: iso(T), scale: 'HUGE' }] },
       { items: [{ eventId: A, opensAt: iso(T) }] },
+      // 비객체 항목
+      { items: [null] },
+      { items: ['x'] },
+      // 첫 항목은 유효하고 둘째 항목이 틀리다
+      { items: [{ eventId: A, opensAt: iso(T), scale: 'LARGE' }, { eventId: B, opensAt: '2026-12-05T11:00:00+09:00', scale: 'LARGE' }] },
     ];
     for (const body of badBodies) await rejects(() => json(body), 'onsale-opens-response');
   });
@@ -138,6 +152,9 @@ describe('P-T32 core-svc 온세일 일정 어댑터', () => {
     const { calendar, seen } = harness(() => json({ items: [largeAt(T)] }));
 
     await expect(calendar.active(T)).resolves.toBe(true);
+    expect(seen).toHaveLength(1);
+
+    await expect(calendar.active(T), '같은 시각은 캐시를 다시 쓴다').resolves.toBe(true);
     expect(seen).toHaveLength(1);
 
     await expect(calendar.active(T + MIN - 1)).resolves.toBe(true);
