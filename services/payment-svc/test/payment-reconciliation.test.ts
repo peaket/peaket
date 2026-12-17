@@ -184,6 +184,8 @@ function harness(o: { adapters?: FakeGateway[]; onSale?: boolean; calendarThrows
     runLost: (e) => logs.push({ kind: 'lost', ...e }),
     recheckMissing: (e) => logs.push({ kind: 'recheck-missing', ...e }),
     mismatchSuppressed: (e) => logs.push({ kind: 'suppressed', ...e }),
+    // 오래 멈춘 취소를 견주지 못한 줄(P-T79 ⑨ 세부 10). 이름은 시험이 정했다. 아직 없는 이름이라 펼쳐 넣는다
+    ...{ cancelUnchecked: (e: object) => logs.push({ kind: 'cancel-unchecked', ...e }) },
   };
   const sig: PaymentReconciliationSignals = {
     run: (pg, result) => signals.push(['run', pg, result]),

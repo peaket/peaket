@@ -1142,3 +1142,42 @@ describe('P-T79 ⑧ 같은 항목을 새로 취소 [core-svc·payment-svc·시�
     await agree(w);
   });
 });
+
+// 코드 리뷰 IR-02. 닫은 첫 시도를 맞추기로 끝낸 답을 잃으면 새 시도의 행은 없다. 다시 부르기에는 계좌가 없어, 끝난 환급인지 먼저 보지 않으면 다섯 번 모두 실패하고 항목이 READY로 돌아간다
+describe('P-T79 ⑨ 굿즈의 닫은 첫 취소가 늦게 처리됨 [core-svc·payment-svc·시뮬레이터 끝에서 끝까지]', () => {
+  test.each(SHAPES)('P-T79 ⑨ 세부 11 ㉰ %s: 늦게 나간 첫 환급에 계좌를 다시 넣고 그 답을 잃어도, 다시 부르기 한 번에 환급과 항목이 끝나고 SEV2 없이 결제사는 항목마다 한 번이다', async (shape) => {
+    const w = await paidOrder(shape);
+    await simCall('POST', '/sim/faults', { op: 'cancel', times: 1, orderId: w.orderId, kind: 'delay', ms: HELD_MS });
+    expect(await cancelOne(w, 0)).toBe('REFUND_PENDING');
+    await settle(w);
+    const first = (await refundsOf(w, 0))[0]!.id;
+    clock.advance(10 * MINUTE);
+    await cancelOne(w, 1);
+    await settle(w);
+    expect([await statesOf(w, 0), await statesOf(w, 1), (await paymentCancelsOf(w))[`cancel-${first}`]]).toEqual([[ACCOUNT_AGAIN], ['CANCELLED'], 'FAILED(SUPERSEDED)']);
+    await vi.waitFor(() => expect(serving.count).toBe(0), { timeout: 10_000 });
+    late.open();
+    await vi.waitFor(async () => expect(await pgCancels(w)).toEqual([25_000, 25_000]), { timeout: 10_000 });
+
+    const lossy: MerchPayments = {
+      ...deps.payments,
+      cancel: async (c) => {
+        await deps.payments.cancel(c);
+        return 'UNKNOWN';
+      },
+    };
+    const losing = new MerchRefundAccount({ ...deps, payments: lossy });
+    const again = await losing.run({ accountId: w.accountId, sessionId: 'session', orderId: w.orderId, cancellationId: first, account: GOOD_ACCOUNT, reauthToken: 'good', idempotencyKey: randomUUID() });
+    expect(again.status).toBe('REFUND_PENDING');
+    expect(await paymentCancelsOf(w)).toMatchObject({ [`cancel-${first}`]: 'CANCELED' });
+
+    const [calls, posts] = [cancelCalls.length, pgPosts.length];
+    clock.advance(MINUTE);
+    await retry.tick();
+    expect(cancelCalls.slice(calls)).toEqual([{ orderPayment: w.paymentId, cancellationId: first, attempt: 1, account: false }]);
+    expect(await statesOf(w, 0)).toEqual([ACCOUNT_AGAIN, 'CANCELLED']);
+    expect(await itemsOf(w)).toEqual(['REFUNDED 25000', 'REFUNDED 25000']);
+    expect([pgPosts.length - posts, await pgCancels(w), alerts]).toEqual([0, [25_000, 25_000], []]);
+    await agree(w);
+  });
+});

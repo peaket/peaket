@@ -1541,5 +1541,57 @@ describe('P-T79 다른 환급의 앞 행 [실제 PostgreSQL·gRPC·어댑터·�
       expect(await slow).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 10_000 } });
       expect([await states(paid.paymentId), await simCancels(paid.paymentKey), Number((await ledger(paid.paymentId)).cancelled_amount)]).toEqual([{ [`cancel-${id}`]: 'CANCELED' }, [10_000], 10_000]);
     });
+
+    // ---- 세부 11: 이미 끝난 환급의 새 시도(코드 리뷰 IR-02) ----
+
+    /** 닫은 첫 시도를 결제사가 늦게 처리했고, 시도 1을 부르자 맞추기가 첫 시도를 원장에 적어 끝냈다(시도 1의 행은 없다) */
+    const healed = async (shape: (typeof SHAPES)[number]) => {
+      const { p, first, second } = await closedBy(shape);
+      await processedLate(p, 10_000);
+      expect(await cancel(p.paymentId, first, { ...A, amount: 10_000, attempt: 1 })).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 20_000 } });
+      expect(await states(p.paymentId)).toEqual({ [`cancel-${first}`]: 'CANCELED', [`cancel-${second}`]: 'CANCELED' });
+      forget();
+      return { p, first, second };
+    };
+    const answerOf = (run: Promise<{ result: unknown; cancelled_amount: unknown }>) => run.catch((e: unknown) => ({ 오류: (e as { code?: number }).code }));
+    const DONE = { result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 20_000 } };
+
+    test.each(SHAPES.flatMap((shape) => [{ shape, kind: '티켓' as const }, { shape, kind: '굿즈(distinct_refund 없음)' as const }]))(
+      'P-T79 ⑨ 세부 11 ㉮ $shape $kind: 첫 시도를 맞추기로 끝낸 답을 잃고 같은 시도를 계좌 없이 다시 부르면, 결제사에 묻지도 보내지도 않고 CANCELLED다',
+      async ({ shape, kind }) => {
+        const { p, first } = await healed(shape);
+        if (kind !== '티켓') await asMerch(p.paymentId);
+        const before = await states(p.paymentId);
+        expect(await answerOf(cancel(p.paymentId, first, { amount: 10_000, attempt: 1 }))).toEqual(DONE);
+        expect([queries(), posts(), await states(p.paymentId), await cancelled(p), await simCancels(p.key)]).toEqual([0, 0, before, 20_000, [10_000, 10_000]]);
+      },
+    );
+
+    test.each(SHAPES)('P-T79 ⑨ 세부 11 ㉯ %s: 다른 환급이 10분 안에 진행 중이어도 끝난 환급의 새 시도 1·2·3은 계좌가 있든 없든 CANCELLED이고, 진행 중인 행을 건드리지 않는다', async (shape) => {
+      const { p, first } = await healed(shape);
+      const busy = randomUUID();
+      await drop(p.orderId, false);
+      expect((await cancel(p.paymentId, busy, { ...A, amount: 5_000 })).result).toBe('CANCEL_RESULT_UNKNOWN');
+      const before = await states(p.paymentId);
+      expect(before[`cancel-${busy}`]).toBe('REQUESTED');
+      forget();
+      for (const attempt of [1, 2, 3]) {
+        for (const account of [A, {}]) expect(await answerOf(cancel(p.paymentId, first, { ...account, amount: 10_000, attempt })), `시도 ${attempt} ${account === A ? '계좌 있음' : '계좌 없음'}`).toEqual(DONE);
+      }
+      expect([queries(), posts(), await states(p.paymentId), await cancelled(p), mismatches]).toEqual([0, 0, before, 20_000, []]);
+    });
+
+    test.each(SHAPES)('P-T79 ⑨ 세부 11 ㉱ %s: 행이 있는 닫힌 첫 시도는 시도 1이 끝났어도 지금처럼 REJECTED이고, 다른 환급만 끝났으면 새 시도는 INVALID_ARGUMENT, 첫 시도는 계좌 필요다', async (shape) => {
+      const { p, first } = await closedBy(shape);
+      expect((await cancel(p.paymentId, first, { ...A, amount: 10_000, attempt: 1 })).result).toBe('CANCEL_RESULT_CANCELLED');
+      const before = await states(p.paymentId);
+      expect([before[`cancel-${first}`], before[`cancel-${first}-a1`]]).toEqual([CLOSED, 'CANCELED']);
+      forget();
+      for (const account of [A, {}]) expect((await cancel(p.paymentId, first, { ...account, amount: 10_000 })).result).toBe('CANCEL_RESULT_REJECTED');
+      const other = randomUUID();
+      expect(await failure(cancel(p.paymentId, other, { amount: 10_000, attempt: 1 }))).toMatchObject({ code: grpc.status.INVALID_ARGUMENT });
+      expect((await cancel(p.paymentId, other, { amount: 10_000 })).result).toBe(REQUIRED);
+      expect([queries(), posts(), await states(p.paymentId), await cancelled(p)]).toEqual([0, 0, before, 20_000]);
+    });
   });
 });

@@ -417,6 +417,127 @@ describe('P-T32 대사(시뮬레이터 + 실제 DB)', () => {
       expect(await found(s)).toEqual({ 기록: [], 경보: [] });
       expect(await runOf('TOSS')).toMatchObject({ status: 'FAILED' });
     });
+
+    // 코드 리뷰 IR-03: 닫은 시도를 찾는 자리가 결제 하나를 여러 줄로 늘리지 않는다
+    test('P-T79 ⑨ 세부 5 닫은 시도가 둘인 결제도 조회 한 번·맞추기 한 건이고, 어긋나면 기록과 SEV1이 하나다', async () => {
+      for (const [ref, cancelled] of [['two-wrong', 300], ['two-right', 500]] as const) {
+        const row = await put({ ref, cancelled, ageMs: 0 });
+        await admin.pool.query("update payment_cancel set status = 'FAILED', fail_reason = 'SUPERSEDED' where payment_id = $1", [row.id]);
+        expect((await admin.pool.query("select count(*)::int as n from payment_cancel where payment_id = $1 and fail_reason = 'SUPERSEDED'", [row.id])).rows[0]).toEqual({ n: 2 });
+      }
+      const asked: string[] = [];
+      const s = stack([{ pg: 'TOSS', fetchHook: async (req, real) => {
+        const path = new URL(req.url).pathname;
+        if (path.startsWith('/v1/payments/')) asked.push(path.split('/').at(-1)!);
+        return real(req.url, { headers: { authorization: basic } });
+      } }]);
+      await s.app.runDaily();
+      expect({ ...(await found(s)), 조회: asked.sort() }).toEqual({ 기록: [['two-wrong', 'AMOUNT_MISMATCH']], 경보: [['AMOUNT_MISMATCH', 'SEV1']], 조회: ['two-right', 'two-wrong'] });
+      expect(await runOf('TOSS')).toMatchObject({ status: 'DONE', matched_count: 1, mismatch_count: 1 });
+    });
+
+    // ---- 세부 10: 오래 멈춘 취소의 조회를 끝내 하지 못함(코드 리뷰 IR-01) ----
+
+    type Broken = '계속 500' | '잔액 칸이 없음' | '결제가 없다고 답함' | '조회할 때마다 원장이 바뀜';
+    /** 고른 결제의 단독 조회만 망가뜨린다. broken을 비우면 조회가 돌아온다. 쉬는 만큼 시계를 보내 호출 몫이 다시 찬다 */
+    const withBroken = (broken: Map<string, Broken>) => {
+      const s = stack([{ pg: 'TOSS', fetchHook: async (req, real) => {
+        const path = new URL(req.url).pathname;
+        const ref = path.startsWith('/v1/payments/') ? path.split('/').at(-1)! : undefined;
+        const how = ref === undefined ? undefined : broken.get(ref);
+        if (how === '계속 500') return new Response('{}', { status: 500 });
+        if (how === '결제가 없다고 답함') return new Response(JSON.stringify({ code: 'NOT_FOUND_PAYMENT', message: '없음' }), { status: 404, headers: { 'content-type': 'application/json' } });
+        const res = await real(req.url, { headers: { authorization: basic } });
+        if (how === '잔액 칸이 없음') {
+          const { balanceAmount: _, ...rest } = (await res.json()) as Record<string, unknown>;
+          return new Response(JSON.stringify(rest), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        if (how === '조회할 때마다 원장이 바뀜') await admin.pool.query('update payment set cancelled_amount = cancelled_amount + 1 where pg_payment_ref = $1', [ref]);
+        return res;
+      } }]);
+      return { ...s, app: new PaymentReconciliation({ ...s.app.deps, sleep: async (ms) => s.clock.advance(ms) }) };
+    };
+    /** 플랫폼 로거가 모든 줄에 붙이는 공용 칸은 뺀다 */
+    const COMMON = new Set(['ts', 'service', 'env', 'version', 'az', 'pod', 'msg', 'traceId', 'spanId']);
+    const uncheckedOf = (s: Stack) => s.logs().filter((l) => l.kind === 'payment-reconciliation-cancel-unchecked').map((l) => Object.fromEntries(Object.entries(l).filter(([k]) => !COMMON.has(k))));
+    const uncheckedLine = (date: string, orderIds: readonly string[], count = orderIds.length) => ({ level: 'error', kind: 'payment-reconciliation-cancel-unchecked', severity: 'SEV2', pg: 'TOSS', date, count, orderIds });
+    const sev1Orders = (s: Stack) => s.logs().filter((l) => l.kind === 'payment-reconciliation-mismatch').map((l) => [l.severity, l.diffKind, l.orderId]);
+    /** 만든 지 24시간이 된 진행 중 행과 닫은 시도가 있고 잔액이 200원 어긋난, 그날 거래에는 없는 결제들. 결제 ID 차례다 */
+    const stuck = async (n: number) => {
+      const rows = [];
+      for (let i = 0; i < n; i += 1) {
+        const ref = `stuck-${String(i).padStart(2, '0')}`;
+        rows.push({ ref, ...(await put({ ref, cancelled: 300, ageMs: DAY, listed: false })) });
+      }
+      return rows.sort((a, b) => (a.id < b.id ? -1 : 1));
+    };
+    const statuses = (report: Awaited<ReturnType<PaymentReconciliation['runDaily']>>) => ('runs' in report ? report.runs.map((r) => [r.date, r.status]) : report);
+
+    test.each((['계속 500', '잔액 칸이 없음', '결제가 없다고 답함', '조회할 때마다 원장이 바뀜'] as const).flatMap((how) => (['앞', '뒤'] as const).map((where) => ({ how, where }))))(
+      'P-T79 ⑨ 세부 10 ㉮·㉰ [ASVS v5.0.0-16.5.2] 결제 ID가 $where 인 오래 멈춘 취소의 조회가 $how 이면 그 결제만 건너뛰고, 실행은 DONE이며 다른 결제의 SEV1과 건너뛴 주문 ID의 SEV2가 한 줄씩이다',
+      async ({ how, where }) => {
+        const rows = await stuck(2);
+        const [bad, wrong] = where === '앞' ? [rows[0]!, rows[1]!] : [rows[1]!, rows[0]!];
+        const s = withBroken(new Map([[bad.ref, how]]));
+        expect(statuses(await s.app.runDaily())).toEqual([[DATE, 'DONE']]);
+        expect((await diffs()).map((d) => [d.payment_ref, d.kind])).toEqual([[wrong.ref, 'AMOUNT_MISMATCH']]);
+        expect(sev1Orders(s)).toEqual([['SEV1', 'AMOUNT_MISMATCH', wrong.orderId]]);
+        expect(uncheckedOf(s)).toEqual([uncheckedLine(DATE, [bad.orderId])]);
+        expect(s.logs().filter((l) => l.kind === 'payment-reconciliation-failed')).toEqual([]);
+        expect(JSON.stringify(s.logs())).not.toContain('stuck-');
+      },
+    );
+
+    test('P-T79 ⑨ 세부 10 ㉯ 풀릴 때까지 날마다 DONE이고 SEV2가 날마다 한 줄이며 불일치는 늘지 않고, 조회가 돌아온 날에는 줄 없이 그 결제의 불일치를 적는다', async () => {
+      const [bad, wrong] = (await stuck(2)) as [Awaited<ReturnType<typeof stuck>>[number], Awaited<ReturnType<typeof stuck>>[number]];
+      const broken = new Map<string, Broken>([[bad.ref, '계속 500']]);
+      const s = withBroken(broken);
+      const days = [DATE, '2026-11-10', '2026-11-11'];
+      for (const [i, date] of days.slice(0, 2).entries()) {
+        expect(statuses(await s.app.runDaily())).toEqual([[date, 'DONE']]);
+        expect(uncheckedOf(s)).toEqual(days.slice(0, i + 1).map((d) => uncheckedLine(d, [bad.orderId])));
+        expect((await diffs()).map((d) => d.payment_ref)).toEqual([wrong.ref]);
+        s.clock.advance(DAY);
+      }
+      broken.clear();
+      expect(statuses(await s.app.runDaily())).toEqual([[days[2], 'DONE']]);
+      expect(uncheckedOf(s)).toHaveLength(2);
+      expect((await diffs()).map((d) => d.payment_ref).sort()).toEqual([bad.ref, wrong.ref].sort());
+      expect(sev1Orders(s).map((l) => l[2])).toEqual([wrong.orderId, bad.orderId]);
+    });
+
+    test('P-T79 ⑨ 세부 10 ㉱ 스물한 건을 견주지 못하면 줄은 하나이고, count는 21이며 주문 ID는 결제 ID 차례로 앞 스무 개다', async () => {
+      const rows = await stuck(21);
+      const s = withBroken(new Map(rows.map((r) => [r.ref, '계속 500' as const])));
+      expect(statuses(await s.app.runDaily())).toEqual([[DATE, 'DONE']]);
+      expect(uncheckedOf(s)).toEqual([uncheckedLine(DATE, rows.slice(0, 20).map((r) => r.orderId), 21)]);
+      expect(await diffs()).toEqual([]);
+    });
+
+    test('P-T79 ⑨ 세부 10 ㉲ 조회가 세 번 실패했다가 네 번째에 돌아오면 건너뛴 줄이 없고 불일치를 적는다', async () => {
+      const [row] = await stuck(1);
+      let n = 0;
+      const s = stack([{ pg: 'TOSS', fetchHook: async (req, real) => {
+        if (new URL(req.url).pathname.startsWith('/v1/payments/') && (n += 1) <= 3) return new Response('{}', { status: 500 });
+        return real(req.url, { headers: { authorization: basic } });
+      } }]);
+      expect(statuses(await s.app.runDaily())).toEqual([[DATE, 'DONE']]);
+      expect([n, uncheckedOf(s), sev1Orders(s)]).toEqual([4, [], [['SEV1', 'AMOUNT_MISMATCH', row!.orderId]]]);
+    });
+
+    test.each(['거래 조회', '그날 거래에 나온 결제의 단독 조회'] as const)('P-T79 ⑨ 세부 10 ㉳ %s 부터 실패하면 지금처럼 실행이 FAILED이고 SEV2는 payment-reconciliation-failed 한 줄뿐이다', async (what) => {
+      await stuck(1);
+      await put({ ref: 'listed', cancelled: 300, ageMs: 0 });
+      await admin.pool.query("delete from payment_cancel c using payment p where p.id = c.payment_id and p.pg_payment_ref = 'listed' and c.status = 'REQUESTED'");
+      const s = stack([{ pg: 'TOSS', fetchHook: async (req, real) => {
+        const path = new URL(req.url).pathname;
+        if (what === '거래 조회' ? !path.startsWith('/v1/payments/') : path.endsWith('/listed')) return new Response('{}', { status: 500 });
+        return real(req.url, { headers: { authorization: basic } });
+      } }]);
+      expect(statuses(await s.app.runDaily())).toEqual([[DATE, 'FAILED']]);
+      expect(s.logs().filter((l) => l.severity === 'SEV2').map((l) => l.kind)).toEqual(['payment-reconciliation-failed']);
+      expect(await diffs()).toEqual([]);
+    });
   });
 
   test('P-T32_양쪽 어댑터 모양: 포트원 경로로도 같은 비교를 한다(결제 한 건 한 줄)', async () => {

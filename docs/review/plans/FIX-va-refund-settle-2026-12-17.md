@@ -531,7 +531,7 @@ corepack pnpm lint
 
 ## 실패 확인
 
-시험 담당 `va-refund-1217-test`, 2026-12-17(일곱 차례. 둘째는 굿즈의 새 취소 규칙이, 셋째는 §5.3의 `CANCELLED` 줄이, 넷째는 시험 리뷰 RV-01~08을 받아 §5.1의 6·7과 §5.3이, 다섯째는 §5.1의 6·7에 진행 중인 취소의 규칙이, 여섯째는 §5.1의 6에 닫힌 행의 규칙이 더해진 뒤다. 일곱째는 시험 다시 보기의 RV-10·11과 흔들림을 고친 것이다). 돈의 정답은 결제사 흉내 서버가 실제로 처리한 취소 목록(`GET /v1/payments/{paymentKey}`의 `cancels`)이고, 끝에서 끝까지 시험은 마지막에 결제사 취소 합 = 결제 원장 누적 취소액 = 끝난 환급 행 합을 본다(계획 §9 가의 회차 취소 첫 행만 원장까지). 겹침은 확률이 아니라 멈춤 자리로 정해 매번 같은 차례로 난다. 자리는 payment-svc 저장소 호출과 결제사 요청의 앞뒤, core-svc의 재인증과 `CancelPayment` 앞, core-svc 트랜잭션이 환급 행이나 항목을 읽은 바로 뒤다.
+시험 담당 `va-refund-1217-test`, 2026-12-17(여덟 차례. 둘째는 굿즈의 새 취소 규칙이, 셋째는 §5.3의 `CANCELLED` 줄이, 넷째는 시험 리뷰 RV-01~08을 받아 §5.1의 6·7과 §5.3이, 다섯째는 §5.1의 6·7에 진행 중인 취소의 규칙이, 여섯째는 §5.1의 6에 닫힌 행의 규칙이 더해진 뒤다. 일곱째는 시험 다시 보기의 RV-10·11과 흔들림을, 여덟째는 구현 리뷰의 IR-01~03을 받아 더한 것이다). 돈의 정답은 결제사 흉내 서버가 실제로 처리한 취소 목록(`GET /v1/payments/{paymentKey}`의 `cancels`)이고, 끝에서 끝까지 시험은 마지막에 결제사 취소 합 = 결제 원장 누적 취소액 = 끝난 환급 행 합을 본다(계획 §9 가의 회차 취소 첫 행만 원장까지). 겹침은 확률이 아니라 멈춤 자리로 정해 매번 같은 차례로 난다. 자리는 payment-svc 저장소 호출과 결제사 요청의 앞뒤, core-svc의 재인증과 `CancelPayment` 앞, core-svc 트랜잭션이 환급 행이나 항목을 읽은 바로 뒤다.
 
 ### 설계가 성립하는가
 
@@ -580,9 +580,9 @@ corepack pnpm lint
 | `services/purchase-svc/test-int/va-refund-settle.int.test.ts`(새) | 81 | ①~⑤·⑦·⑨ 세부 1~3·5·6·8 ㉰ 끝에서 끝까지. 팬 취소, 승인 환불·회차 취소의 계좌 다시 받기, 겹침 자리 다섯, 죽는 자리 넷, 늦은 처리, 599,999·600,000ms, 카드·계좌이체 |
 | `services/payment-svc/test-int/cancel-balance-mismatch-start.int.test.ts`(새) | 5 | ⑨ 세부 9. 운영 시작 함수 `start()`를 띄워 gRPC로 부르고 서비스 로그에 나온 SEV1 줄의 이름·정도·자리 셋과 다른 칸이 없음을 봄 |
 | `services/core-svc/test-int/shop-refund-alerts-start.int.test.ts`(새) | 3 | ⑧ 세부 15. 빌드한 `dist/main.js`와 릴레이의 정비 일 공장을 띄워 굿즈의 새 SEV2 줄 셋을 표준 출력에서 봄 |
-| `services/payment-svc/test-int/merch-va-refund-settle.int.test.ts`(새) | 76 | ⑥ 세부 4~10, ⑧ 세부 1~9·12~14. core-svc의 취소·계좌 다시 받기·다시 부르기와 payment-svc·결제사를 이음. 이 폴더는 이미 core-svc 원본을 읽어(`merch-path-e2e`) 새 의존이 없다 |
-| `services/payment-svc/test-int/payment-reconciliation.int.test.ts` | 8 | ⑨ 세부 5. 닫은 시도가 있는 취소만 단독 조회로 견줌, 진행 중인 행은 24시간까지 넘김, 조회 사이에 바뀐 원장 |
-| `services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts` | 139 | ⑥ 세부 2·3, ① 세부 7(`CANCEL_PENDING`), ③ 세부 5·6(닫힌 시도의 다시 부름), ⑧ 세부 10, ⑨ 세부 4·6·7·8. 세부 8은 흉내 서버의 `delay`로 결제사 안에서, 답을 쥔 문으로 결제사 밖에서 첫 호출을 세운다. 거절·비동기 답은 시험이 만든 것이고 결제사는 처리하지 않는다. 포트원은 계좌 거절을 따로 알리지 않아 그 줄은 토스 모양만이다 |
+| `services/payment-svc/test-int/merch-va-refund-settle.int.test.ts`(새) | 78 | ⑥ 세부 4~10, ⑧ 세부 1~9·12~14, ⑨ 세부 11 ㉰. core-svc의 취소·계좌 다시 받기·다시 부르기와 payment-svc·결제사를 이음. 이 폴더는 이미 core-svc 원본을 읽어(`merch-path-e2e`) 새 의존이 없다 |
+| `services/payment-svc/test-int/payment-reconciliation.int.test.ts` | 22 | ⑨ 세부 5·10. 닫은 시도가 있는 취소만 단독 조회로 견줌, 진행 중인 행은 24시간까지 넘김, 조회 사이에 바뀐 원장 |
+| `services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts` | 147 | ⑥ 세부 2·3, ① 세부 7(`CANCEL_PENDING`), ③ 세부 5·6(닫힌 시도의 다시 부름), ⑧ 세부 10, ⑨ 세부 4·6·7·8·11. 세부 8은 흉내 서버의 `delay`로 결제사 안에서, 답을 쥔 문으로 결제사 밖에서 첫 호출을 세운다. 거절·비동기 답은 시험이 만든 것이고 결제사는 처리하지 않는다. 포트원은 계좌 거절을 따로 알리지 않아 그 줄은 토스 모양만이다 |
 | `services/payment-svc/test/cancel-confirmed-payment-attempt.test.ts` | 49 | 단위 ①②와 `distinct_refund`가 없는 굿즈. 새 함수 이름을 정하지 않고 동작(보냄·안 보냄)으로 본다 |
 | `services/purchase-svc/test/refund-account-not-sent.test.ts`(새) | 6 | ⑤ 건이 없음·있음·모름 |
 | `services/core-svc/test/merch-prior-refund.test.ts`(새) | 96 | 단위 ③. 경우 서른둘을 앞 환급의 만든 시각이 적은 차례·뒤집힘·모두 같음일 때마다 돌린다. 새 취소가 부르는 ID·시도 번호, 남는 환급 행, 409와 SEV2의 까닭 |
@@ -756,6 +756,36 @@ payment-svc와 purchase-svc의 틀린 구현(첫째 차례, 27개. 실패 수는
 | core-svc의 시작 파일이 굿즈 로그를 서비스 로거에 잇지 않음 | ⑧ 세부 15 2 |
 
 **⑥ 세부 9의 흔들림(리뷰의 참고 1)은 원인을 재현해 고정했다.** core-svc는 취소를 1초 기다린다. payment-svc는 요청을 받은 때의 남은 시간을, 보내기 전의 DB 일을 마친 뒤부터 다시 센다(`cancel-confirmed-payment.ts`의 `deadlineAtMs`). 그래서 결제사 호출은 부른 쪽보다 그 DB 일만큼 늦게 끝난다. 그 틈에 시험이 결제사를 풀면 첫 호출이 답을 받아 스스로 원장에 적고, 새 시도는 `-a1` 행 없이 끝난 것으로 답한다. 돈과 장부는 맞다. 보내기 전 DB 일을 0.5초 늦추니 고치기 전 시험은 두 결제사 모양 모두 실패했고, 고친 시험은 통과했다. 이제 첫 호출이 끝난 것을 본 뒤에 놓아준다. 같은 꼴인 ⑥ 세부 6, ⑧ 세부 7 ㉰·13·14도 함께 바꿨다. 기다리는 시간을 늘린 것은 아니다.
+
+### 구현 리뷰를 받아 더한 시험(여덟째 차례)
+
+시험 24개를 더했다: 대사 14(⑨ 세부 5 하나, 세부 10 열셋), payment-svc 경계 8(세부 11 ㉮·㉯·㉱), 굿즈 이음 2(세부 11 ㉰). P-T79는 모두 542개다(단위 180, 통합 362). 이미 고정된 518개의 단언은 고치지 않았다. 기준은 앞의 '기준 트리'가 아니라 **들어온 구현**(`d9b9b44f7`)이다.
+
+| 시험 | 들어온 구현에서 나온 값 |
+| --- | --- |
+| ⑨ 세부 10 ㉮·㉯·㉱과 ㉰의 '원장이 계속 바뀜' | 그날 실행이 `FAILED`. 다른 결제의 불일치도 SEV1도 적히지 않음 |
+| ⑨ 세부 10 ㉰의 '결제가 없다고 답함' | 실행은 `DONE`이지만 SEV2가 없음(경고 한 줄로 넘김) |
+| ⑨ 세부 11 ㉮ / ㉯ / ㉰ | `INVALID_ARGUMENT` / 계좌가 있으면 `REFUND_ACCOUNT_REQUIRED` / 다시 부른 뒤에도 환급이 끝나지 않음 |
+| 통과하는 회귀 6 | ⑨ 세부 5의 닫은 시도 둘, 세부 10 ㉲·㉳, 세부 11 ㉱ |
+
+제품 코드를 계획 §5.1의 7·8대로 임시로 고치면 24개가 모두 통과한다. 같은 임시 구현에서 고친 세 파일 전체와 `va-refund-settle.int`·`cancel-balance-mismatch-start.int`·`payment-confirmed-cancel.int`·`merch-path-e2e.int`, payment 단위 넷도 통과했다. 임시로 고친 것은 payment-svc뿐이라 core-svc와 purchase-svc 단위의 시험은 다시 돌리지 않았다. 제품 코드는 되돌렸다. 넣어 본 틀린 구현 열일곱은 모두 잡혔다:
+
+| 틀린 구현 | 실패한 시험 |
+| --- | --- |
+| 그날 전체를 실패로 둠 / 주문 ID 없음 / 조용히 넘김 / 주문 ID 대신 결제 키를 실음 | ⑨ 세부 10 10 / 10 / 10 / 10 |
+| 첫 실패에서 나머지를 버림 | ⑨ 세부 10 6 |
+| 건마다 한 줄 / 주문 ID를 자르지 않음 / `count`에 자른 수를 적음 | ⑨ 세부 10 ㉱ 1 / 1 / 1 |
+| '결제가 없음'을 맞음으로 넘김 | ⑨ 세부 10 ㉰ 2 |
+| 그날 거래에 나온 결제의 조회 실패까지 건너뜀 | ⑨ 세부 5 1, 세부 10 ㉳ 1 |
+| `lateral`이 닫은 시도마다 한 줄을 돌려줌 | ⑨ 세부 5의 닫은 시도 둘 1 |
+| 행이 있는 닫힌 시도까지 `CANCELLED`로 답함 | ⑨ 세부 11 ㉱ 2, 그리고 이미 있던 P-T76과 ③ 세부 5·6의 넷 |
+| 취소 ID를 보지 않고 답함 | 경계 파일 60 |
+| 계좌 검사를 먼저 함 / 계좌가 있으면 앞 행 정리를 먼저 함 | ⑨ 세부 11 ㉮·㉯ 6, ㉰ 2 / ⑨ 세부 11 ㉯ 2 |
+| 시도 0이 끝난 것을 보지 않음 / `distinct_refund`가 있을 때만 답함 | ⑨ 세부 11 ㉮·㉯ 6 / ⑨ 세부 11 ㉮ 굿즈 2 |
+
+- **새 이름 하나를 시험이 정했다**: 대사 로그의 `cancelUnchecked({ pg, date, count, orderIds })`다. 대사 단위 시험의 로그 대역에 펼쳐 넣어, 이 이름으로 필수 메서드를 더하면 그대로 컴파일된다. 줄 자체는 실제 로그 어댑터(`paymentReconciliationLog`)를 거쳐 본다.
+- 세부 10은 쉬는 만큼 시계를 보낸다. 멈춘 시계에서는 대사의 호출 몫이 다시 차지 않아 스물한 건을 끝낼 수 없다.
+- 조회의 빠르기(IR-03)는 재지 않았다. 계획대로 구현 담당이 실행 계획을 적는다.
 
 ### 이 묶음 밖에서 본 것(고치지 않음)
 
@@ -996,3 +1026,4 @@ IR-01 | 중간 | `services/payment-svc/src/modules/payment/application/payment-r
 | impl | va-refund-1217-impl | claude-opus-5-5 | 2026-12-17T15:06+09:00 | 2026-12-17T16:43+09:00 |
 | review | va-refund-1217-implreview | claude-opus-5-5 | 2026-12-17T16:49+09:00 | 2026-12-17T17:12+09:00 |
 | plan | va-refund-1217-plan | claude-opus-5-5 | 2026-12-17T17:15+09:00 | 2026-12-17T17:17+09:00 |
+| review-fix | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T17:18+09:00 | 2026-12-17T17:49+09:00 |
