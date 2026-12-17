@@ -278,6 +278,56 @@ describe('P-T32 대사(시뮬레이터 + 실제 DB)', () => {
     expect(await diffs()).toHaveLength(2500);
   }, 60_000);
 
+  // P-T79 ⑨ 세부 5(ADR-0474 결정 10): 닫은 시도(FAILED(SUPERSEDED))가 있는 부분·전액 취소만 단독 조회로 남은 금액을 견준다
+  test('P-T79 ⑨ 세부 5 닫은 시도가 있는 취소만 남은 금액을 견주어, 다르면 AMOUNT_MISMATCH 한 건과 SEV1 한 줄이고 원장은 그대로이며, 닫은 시도가 없으면 조회하지 않는다 [ASVS v5.0.0-2.2.3] [ASVS v5.0.0-16.3.3]', async () => {
+    /** 결제사는 1,000원 가운데 절반(부분) 또는 전액을 돌려준 것으로 안다 */
+    const put = async (ref: string, o: { pg: 'PARTIAL_CANCELED' | 'CANCELED'; cancelled: number; closed: boolean }) => {
+      const orderId = newId();
+      await seed([{ paymentKey: ref, orderId, amount: 1000, status: o.pg }]);
+      const row = await ledgerRow({ ref, orderId, status: o.cancelled === 1000 ? 'CANCELED' : 'PARTIAL_CANCELED', approvedAtMs: AT - 1_000 });
+      await admin.pool.query('update payment set cancelled_amount = $2 where id = $1', [row.id, o.cancelled]);
+      const cancel = (key: string, status: string, reason: string | null, amount: number) =>
+        admin.pool.query(
+          `insert into payment_cancel (id, payment_id, idempotency_key, attempt, amount, reason, full_cancel, expected_balance, status, fail_reason, created_at, canceled_at)
+           values ($1, $2, $3, 0, $4, '관객 취소', false, 1000, $5, $6, $7, $8)`,
+          [newId(), row.id, `cancel-${newId()}${key}`, amount, status, reason, new Date(AT), status === 'CANCELED' ? new Date(AT) : null],
+        );
+      await cancel('', 'CANCELED', null, o.cancelled);
+      await cancel('', 'FAILED', o.closed ? 'SUPERSEDED' : null, 300);
+      return { ...row, orderId };
+    };
+    const wrong = await put('late-partial', { pg: 'PARTIAL_CANCELED', cancelled: 300, closed: true });
+    const all = await put('late-all', { pg: 'CANCELED', cancelled: 700, closed: true });
+    await put('right-partial', { pg: 'PARTIAL_CANCELED', cancelled: 500, closed: true });
+    await put('right-all', { pg: 'CANCELED', cancelled: 1000, closed: true });
+    await put('not-closed', { pg: 'PARTIAL_CANCELED', cancelled: 300, closed: false });
+
+    const asked: string[] = [];
+    const s = stack([
+      {
+        pg: 'TOSS',
+        fetchHook: async (req, real) => {
+          const path = new URL(req.url).pathname;
+          if (path.startsWith('/v1/payments/')) asked.push(path.split('/').at(-1)!);
+          return real(req.url, { headers: { authorization: basic } });
+        },
+      },
+    ]);
+    await s.app.runDaily();
+    expect((await diffs()).map((r) => [r.payment_ref, r.kind, r.state])).toEqual([
+      ['late-all', 'AMOUNT_MISMATCH', 'OPEN'],
+      ['late-partial', 'AMOUNT_MISMATCH', 'OPEN'],
+    ]);
+    const sev1 = () => s.logs().filter((l) => l.kind === 'payment-reconciliation-mismatch');
+    expect(sev1().map((l) => [l.orderId, l.severity, l.diffKind]).sort()).toEqual([all.orderId, wrong.orderId].sort().map((id) => [id, 'SEV1', 'AMOUNT_MISMATCH']));
+    expect(asked.sort()).toEqual(['late-all', 'late-partial', 'right-all', 'right-partial']);
+    for (const [row, cancelled] of [[wrong, 300], [all, 700]] as const) {
+      expect((await admin.pool.query('select cancelled_amount::int as n, status from payment where id = $1', [row.id])).rows[0]).toEqual({ n: cancelled, status: 'PARTIAL_CANCELED' });
+    }
+    await s.app.runDaily();
+    expect([(await diffs()).length, sev1().length]).toEqual([2, 2]);
+  });
+
   test('P-T32_양쪽 어댑터 모양: 포트원 경로로도 같은 비교를 한다(결제 한 건 한 줄)', async () => {
     const orderId = newId();
     await seed([

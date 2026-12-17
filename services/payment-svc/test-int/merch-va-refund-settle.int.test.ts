@@ -17,7 +17,7 @@ import { type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { migrateCore } from '../../core-svc/scripts/migrate.mjs';
-import { DrizzleShopOrderStore, GrpcMerchPayments, MerchCancel, MerchCancelNotAllowed, MerchOrdersRead, type MerchPayments, MerchRefundAccount, MerchRefundRetry, type ShopLogger } from '../../core-svc/src/modules/shop/index.js';
+import { DrizzleShopOrderStore, GrpcMerchPayments, MerchCancel, MerchCancelNotAllowed, MerchOrdersRead, type MerchPayments, MerchRefundAccount, MerchRefundRetry, MerchUnclaimed, type ShopLogger } from '../../core-svc/src/modules/shop/index.js';
 import { migratePayment } from '../scripts/migrate.mjs';
 import { startGrpcServer } from '../src/grpc-server.js';
 import { SimulatorPaymentGateway } from '../src/modules/payment/adapters/pg/simulator-gateway.js';
@@ -108,6 +108,8 @@ beforeAll(async () => {
   await migratePayment(payUrl.toString());
   await migrateCore(pgc.url);
   core = createDatabase({ url: pgc.url, profile: 'general', max: 6, applicationName: 'merch-va-core' });
+  // 환급 행을 넣은 차례를 시계와 상관없이 세는 시험만의 칸이다. 제품 코드는 칸 이름을 적어 넣으므로 닿지 않는다
+  await core.pool.query('alter table merch_refund add column test_seq bigserial');
   pay = createDatabase({ url: payUrl.toString(), profile: 'general', max: 8, applicationName: 'merch-va-pay' });
   await ensureOutboxPartitions(core, wall);
   await ensureOutboxPartitions(pay, wall);
@@ -216,19 +218,22 @@ beforeEach(async () => {
 interface Seeded {
   readonly orderId: string;
   readonly accountId: string;
-  readonly items: readonly [string, string];
+  readonly items: readonly string[];
   readonly paymentKey: string;
   readonly paymentId: string;
 }
 
-/** 25,000원 굿즈 둘을 산 주문과 그 결제(결제사·원장)를 한 벌 만든다. 가상계좌면 입금까지 끝났다. shippingFee가 있으면 에스크로가 아닌 택배 주문이다 */
-async function paidOrder(shape: Shape, o: { method?: '가상계좌' | '카드'; shippingFee?: number } = {}): Promise<Seeded> {
+/** 고른 항목의 자리 */
+type Nth = 0 | 1 | 2;
+
+/** 25,000원 굿즈 둘(count로 셋까지)을 산 주문과 그 결제(결제사·원장)를 한 벌 만든다. 가상계좌면 입금까지 끝났다. shippingFee가 있으면 에스크로가 아닌 택배 주문이다 */
+async function paidOrder(shape: Shape, o: { method?: '가상계좌' | '카드'; shippingFee?: number; count?: 2 | 3 } = {}): Promise<Seeded> {
   const method = o.method ?? '가상계좌';
   const shippingFee = o.shippingFee ?? 0;
   const delivery = shippingFee > 0;
   const [orderId, accountId, paymentId, productId, slotId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
-  const items = [randomUUID(), randomUUID()] as const;
-  const amount = 50_000 + shippingFee;
+  const items = Array.from({ length: o.count ?? 2 }, () => randomUUID());
+  const amount = items.length * 25_000 + shippingFee;
   let paymentKey: string;
   let txId: string | null = null;
   if (shape === '토스 모양') {
@@ -290,22 +295,20 @@ const outcomeOf = (run: Promise<{ status: string }>): Promise<string> =>
     (e: unknown) => (e as { type?: string }).type ?? (e instanceof MerchCancelNotAllowed ? NOT_ALLOWED : (e as Error).message),
   );
 const NOT_ALLOWED = 'merch-cancel-not-allowed';
-/** 고른 항목을 취소한다(가상계좌 주문이면 계좌를 싣는다). 환급 행의 만든 차례가 시각으로 갈리게 부를 때마다 1초 지난다 */
-function cancelItems(w: Seeded, picked: readonly (0 | 1)[], account = GOOD_ACCOUNT, use: MerchCancel = cancelItem) {
-  clock.advance(1_000);
+/** 고른 항목을 취소한다(가상계좌 주문이면 계좌를 싣는다). 시계는 보내지 않는다: 환급 행의 만든 시각이 같아도 결과가 같아야 한다(RV-01) */
+function cancelItems(w: Seeded, picked: readonly Nth[], account = GOOD_ACCOUNT, use: MerchCancel = cancelItem) {
   const body = { itemIds: picked.map((n) => w.items[n]), ...(virtualAccountOrders.has(w.orderId) ? { refundAccount: account } : {}) };
   return use.run(w.accountId, 'session', w.orderId, body, once(w.accountId, 'CANCEL_MERCH_ORDER'), 'good');
 }
-const cancelOne = (w: Seeded, n: 0 | 1, account = GOOD_ACCOUNT) => outcomeOf(cancelItems(w, [n], account));
+const cancelOne = (w: Seeded, n: Nth, account = GOOD_ACCOUNT) => outcomeOf(cancelItems(w, [n], account));
 const cancelBoth = (w: Seeded) => outcomeOf(cancelItems(w, [0, 1]));
 /** 그 환급의 계좌를 다시 넣는다 */
 function refill(w: Seeded, cancellationId: string, account = GOOD_ACCOUNT): Promise<string> {
-  clock.advance(1_000);
   return outcomeOf(refundAccount.run({ accountId: w.accountId, sessionId: 'session', orderId: w.orderId, cancellationId, account, reauthToken: 'good', idempotencyKey: randomUUID() }));
 }
 
 /**
- * 저장소 트랜잭션이 어떤 표를 읽은 바로 뒤에 한 번 끼어드는 MerchCancel. 나머지는 실제 저장소 그대로다.
+ * 트랜잭션이 어떤 표를 읽은 바로 뒤에 한 번 끼어드는 저장소와 그것을 쓰는 MerchCancel. 나머지는 실제 저장소 그대로다.
  * 끼어든 일은 다른 연결로 돌아 먼저 커밋된다(주문 행 잠금은 이 트랜잭션이 쥔 채다)
  */
 function cancelIntrudedAfterRead(table: 'merch_refund' | 'merch_order_item', intrude: () => Promise<void>) {
@@ -329,7 +332,8 @@ function cancelIntrudedAfterRead(table: 'merch_refund' | 'merch_order_item', int
         };
       },
     });
-  return { state, cancel: new MerchCancel({ ...deps, store: new DrizzleShopOrderStore(watch(core), wall) }) };
+  const store = new DrizzleShopOrderStore(watch(core), wall);
+  return { state, store, cancel: new MerchCancel({ ...deps, store }) };
 }
 
 // ---- 결제사(정답)와 기록 ----
@@ -338,12 +342,12 @@ const pgCancels = async (w: Seeded): Promise<number[]> =>
   ((await simCall<{ cancels?: { cancelAmount: number }[] | null }>('GET', `/v1/payments/${w.paymentKey}`)).cancels ?? []).map((c) => c.cancelAmount);
 const drop = (w: Seeded, applied: boolean) => simCall('POST', '/sim/faults', { op: 'cancel', times: 1, orderId: w.orderId, kind: 'drop', applied });
 
-/** 환급 행(만든 차례). chain은 사슬의 앞 행 ID다 */
-const refundsOf = async (w: Seeded, n?: 0 | 1) =>
+/** 환급 행(넣은 차례. 만든 시각이 아니라 시험이 더한 순번으로 센다). chain은 사슬의 앞 행 ID다 */
+const refundsOf = async (w: Seeded, n?: Nth) =>
   (
     await core.pool.query<{ id: string; amount: number; state: string; chain: string | null; item: string }>(
       `select id::text, amount::int as amount, status || coalesce('(' || fail_reason || ')', '') as state, replaces_refund_id::text as chain, item_ids[1]::text as item
-         from merch_refund where order_id = $1 order by created_at, id`,
+         from merch_refund where order_id = $1 order by test_seq`,
       [w.orderId],
     )
   ).rows.filter((r) => n === undefined || r.item === w.items[n]);
@@ -378,7 +382,7 @@ async function settle(w: Seeded): Promise<void> {
   }
   throw new Error(`환급이 끝나지 않았다: ${JSON.stringify(await refundsOf(w))}`);
 }
-const statesOf = async (w: Seeded, n: 0 | 1) => (await refundsOf(w, n)).map((r) => r.state);
+const statesOf = async (w: Seeded, n: Nth) => (await refundsOf(w, n)).map((r) => r.state);
 const ACCOUNT_AGAIN = 'REJECTED(REFUND_ACCOUNT_REQUIRED)';
 
 describe('P-T79 ⑥ 굿즈 가상계좌 [core-svc·payment-svc·시뮬레이터 끝에서 끝까지]', () => {
@@ -526,7 +530,7 @@ describe('P-T79 ⑥ 굿즈 가상계좌 [core-svc·payment-svc·시뮬레이터 
 
 const SEV2 = (kind: string) => alerts.filter((a) => a.severity === 'SEV2' && a.kind === kind);
 /** 한 항목의 첫 취소가 결제사에 닿기 전에 끊기고, 다시 부르기가 '아직 반영 아님'을 보아 계좌 대기로 끝난다. 결과를 모른 적이 있는 환급이다. 첫 행의 ID를 준다 */
-async function leaveUnknown(w: Seeded, picked: readonly (0 | 1)[]): Promise<string> {
+async function leaveUnknown(w: Seeded, picked: readonly Nth[]): Promise<string> {
   await drop(w, false);
   expect(await outcomeOf(cancelItems(w, picked))).toBe('REFUND_PENDING');
   await settle(w);
@@ -580,6 +584,32 @@ describe('P-T79 ⑧ 같은 항목을 새로 취소 [core-svc·payment-svc·시�
     await cancelOne(w, 0);
     await settle(w);
     expect(calledFrom(n)[0]).toEqual([newer.id, 1]);
+    expect(await pgCancels(w)).toEqual([25_000]);
+    await agree(w);
+  });
+
+  test.each([
+    { picked: [0, 1], single: 1 },
+    { picked: [0, 1], single: 0 },
+    { picked: [1, 0], single: 1 },
+    { picked: [1, 0], single: 0 },
+  ] as const)('P-T79 ⑧ 세부 1 항목 $picked 를 함께 취소해 계좌가 거절된 뒤 $single 번만 새로 취소해 결과를 모르면, 함께 취소한 환급의 계좌 다시 받기는 409이고 25,000원 한 번만 나간다', async ({ picked, single }) => {
+    const w = await paidOrder('토스 모양', { count: 3 });
+    expect(await outcomeOf(cancelItems(w, picked, BAD_ACCOUNT))).toBe('refund-account-required');
+    const both = (await refundsOf(w))[0]!.id;
+    await drop(w, true);
+    expect(await cancelOne(w, single)).toBe('REFUND_PENDING');
+    pgReachable = false;
+    await settle(w);
+    pgReachable = true;
+    const alone = (await refundsOf(w)).at(-1)!;
+    expect([alone.state, await itemsOf(w)]).toEqual(['REJECTED(RETRY_EXHAUSTED)', ['READY 0', 'READY 0', 'READY 0']]);
+    await expectRefused(w, () => refill(w, both));
+    expect(await pgCancels(w)).toEqual([25_000]);
+    const n = cancelCalls.length;
+    await cancelOne(w, single);
+    await settle(w);
+    expect(calledFrom(n)[0]).toEqual([alone.id, 1]);
     expect(await pgCancels(w)).toEqual([25_000]);
     await agree(w);
   });
@@ -781,8 +811,8 @@ describe('P-T79 ⑧ 같은 항목을 새로 취소 [core-svc·payment-svc·시�
       await agree(w);
     });
 
-    /** 첫 취소가 환급 행을 커밋하고 결제사에 보낸 뒤 core-svc가 답을 적기 전에 죽는다(행은 REQUESTED, 항목은 READY) */
-    async function diesAfterSending(w: Seeded, processed: boolean): Promise<string> {
+    /** 고른 항목의 첫 취소가 환급 행을 커밋하고 결제사에 보낸 뒤 core-svc가 답을 적기 전에 죽는다(행은 REQUESTED, 항목은 READY) */
+    async function diesAfterSending(w: Seeded, processed: boolean, picked: readonly Nth[] = [0]): Promise<string> {
       if (processed) await drop(w, true);
       else await simCall('POST', '/sim/faults', { op: 'cancel', times: 1, orderId: w.orderId, kind: 'delay', ms: HELD_MS });
       const dead = door();
@@ -797,7 +827,7 @@ describe('P-T79 ⑧ 같은 항목을 새로 취소 [core-svc·payment-svc·시�
           };
         },
       });
-      void cancelItems(w, [0], GOOD_ACCOUNT, new MerchCancel({ ...deps, store }));
+      void cancelItems(w, picked, GOOD_ACCOUNT, new MerchCancel({ ...deps, store }));
       await dead.gate;
       expect([await statesOf(w, 0), await itemsOf(w)]).toEqual([['REQUESTED'], ['READY 0', 'READY 0']]);
       clock.advance(MINUTE);
@@ -844,6 +874,148 @@ describe('P-T79 ⑧ 같은 항목을 새로 취소 [core-svc·payment-svc·시�
       expect(seen.items.find((i) => i.itemId === w.items[0])).toMatchObject({ status: 'REFUNDED', cancellable: false });
       expect((await deps.store.findOrder(w.orderId))!.items.find((i) => i.itemId === w.items[0])!.refundedAmount).toBe(25_000);
     });
+
+    // 만든 시각은 주문 행을 잠그기 전에 읽은 값이라, 실제로 나중에 만든 행이 시각으로는 앞설 수 있다(시험 리뷰 RV-01)
+    test.each([
+      { when: '먼저 온 취소가 재인증에서 늦어 만든 시각이 뒤집힘', laterByMs: 1_000, aheadMs: 0 },
+      { when: '먼저 온 취소가 재인증에서 늦었고 만든 시각이 같음', laterByMs: 0, aheadMs: 0 },
+      { when: '거절된 취소를 받은 파드의 시계가 1분 빠름', laterByMs: 0, aheadMs: MINUTE },
+    ])('P-T79 ⑧ 세부 7 ㉲ [ASVS v5.0.0-2.3.4] $when: 계좌 거절로 끝난 환급 뒤에 만들어져 답을 잃은 취소를 다시 취소하면, 그 취소의 첫 ID·시도 1로 이어지고 25,000원 한 번이다', async ({ laterByMs, aheadMs }) => {
+      const w = await paidOrder('토스 모양');
+      const podClock = { now: () => clock.now() + aheadMs, monotonicMs: () => clock.monotonicMs() };
+      const otherPod = new MerchCancel({ ...deps, clock: podClock });
+      const arrived = door();
+      const release = door();
+      atReauth = async () => {
+        atReauth = undefined;
+        arrived.open();
+        await release.gate;
+      };
+      const slow = cancelOne(w, 0);
+      await arrived.gate;
+      clock.advance(laterByMs);
+      expect(await outcomeOf(cancelItems(w, [0], BAD_ACCOUNT, otherPod))).toBe('refund-account-required');
+      await drop(w, true);
+      release.open();
+      expect(await slow).toBe('REFUND_PENDING');
+      pgReachable = false;
+      await settle(w);
+      pgReachable = true;
+      const [refused, lost] = await refundsOf(w);
+      expect([refused!.state, lost!.state, await pgCancels(w)]).toEqual([ACCOUNT_AGAIN, 'REJECTED(RETRY_EXHAUSTED)', [25_000]]);
+      const n = cancelCalls.length;
+      await cancelOne(w, 0);
+      await settle(w);
+      expect(await pgCancels(w)).toEqual([25_000]);
+      expect(calledFrom(n)[0]).toEqual([lost!.id, 1]);
+      expect(await itemsOf(w)).toEqual(['REFUNDED 25000', 'READY 0']);
+      await agree(w);
+    });
+
+    /** 그 주문을 미수령 대상으로 만든다(현장 수령 시간대가 열흘 전에 끝남) */
+    async function nobodyCame(w: Seeded): Promise<void> {
+      await core.pool.query('update pickup_slot set starts_at = $2, ends_at = $3 where id = (select pickup_slot_id from merch_order where id = $1)', [w.orderId, new Date(NOW - 11 * 86_400_000), new Date(NOW - 10 * 86_400_000)]);
+      await core.pool.query('update merch_order o set event_id = (select s.event_id from pickup_slot s where s.id = o.pickup_slot_id) where o.id = $1', [w.orderId]);
+    }
+    const kindsOf = async (w: Seeded) => (await core.pool.query<{ kind: string; items: string[] }>('select kind, item_ids::text[] as items from merch_refund where order_id = $1 order by test_seq', [w.orderId])).rows.map((r) => [r.kind, r.items]);
+    const METHODS = SHAPES.flatMap((shape) => [{ shape, method: '가상계좌' as const }, { shape, method: '카드' as const }]);
+
+    test.each(METHODS)('P-T79 ⑧ 세부 12 ㉮ $shape $method: 미수령 자동 취소가 대상을 읽은 바로 뒤 다시 부르기가 구매자의 환급을 끝내면, 새 환급 행도 호출도 SEV2도 없고 50,000원 한 번이다', async ({ shape, method }) => {
+      const w = await paidOrder(shape, { method });
+      await nobodyCame(w);
+      await diesAfterSending(w, true, [0, 1]);
+      let called = -1;
+      const store = new Proxy(deps.store, {
+        get(t, k) {
+          const value: unknown = Reflect.get(t, k, t);
+          if (typeof value !== 'function') return value;
+          if (k !== 'unclaimedCandidates') return value.bind(t) as unknown;
+          return async (...args: unknown[]) => {
+            const due = await (Reflect.apply(value, t, args) as Promise<unknown[]>);
+            expect(due).toHaveLength(1);
+            await retry.tick();
+            await settle(w);
+            called = cancelCalls.length;
+            return due;
+          };
+        },
+      });
+      await new MerchUnclaimed({ ...deps, store }).run();
+      expect({ 호출: cancelCalls.length - called, 환급행: await kindsOf(w), 상태: await statesOf(w, 0), 경보: alerts, 결제사: await pgCancels(w) }).toEqual({ 호출: 0, 환급행: [['USER_CANCEL', [...w.items]]], 상태: ['CANCELLED'], 경보: [], 결제사: [50_000] });
+      await agree(w);
+    });
+
+    test.each(METHODS)('P-T79 ⑧ 세부 12 ㉯ [ASVS v5.0.0-2.3.4] $shape $method: 미수령 자동 취소가 끝나지 않은 환급을 읽은 바로 뒤 다시 부르기가 그것을 거절로 풀어도, 그 항목의 새 환급은 없고 SEV2도 없으며 결제사 취소는 한 번이다', async ({ shape, method }) => {
+      const w = await paidOrder(shape, { method });
+      await nobodyCame(w);
+      const first = await diesAfterSending(w, true, [0, 1]);
+      // 다시 부르기를 네 번 쓴 환급으로 둔다: 다음 한 번이 결제사에 닿지 못하면 RETRY_EXHAUSTED로 풀려 항목이 취소할 수 있는 READY로 남는다
+      await core.pool.query('update merch_refund set attempts = 4 where id = $1', [first]);
+      pgReachable = false;
+      let called = -1;
+      const racing = cancelIntrudedAfterRead('merch_refund', async () => {
+        await retry.tick();
+        pgReachable = true;
+        called = cancelCalls.length;
+      });
+      await new MerchUnclaimed({ ...deps, store: racing.store }).run();
+      expect({ 끼어듦: racing.state.intruded, 상태: await statesOf(w, 0) }).toEqual({ 끼어듦: true, 상태: ['REJECTED(RETRY_EXHAUSTED)'] });
+      expect({ 호출: cancelCalls.length - called, 환급행: await kindsOf(w), 항목: await itemsOf(w), 결제사: await pgCancels(w), 경보: SEV2('merch-refund-unresolved') }).toEqual({ 호출: 0, 환급행: [['USER_CANCEL', [...w.items]]], 항목: ['READY 0', 'READY 0'], 결제사: [50_000], 경보: [] });
+      // 다음에 돌 때는 결과를 모른 환급으로 보여 SEV2로 남고, 팬이 다시 취소하면 이어져 한 번으로 끝난다
+      await new MerchUnclaimed(deps).run();
+      expectUnresolved(w, 'unclaimed');
+      await cancelBoth(w);
+      await settle(w);
+      expect(cancelCalls.at(-1)!.cancellationId).toBe(first);
+      expect(await pgCancels(w)).toEqual([50_000]);
+      await agree(w);
+    });
+
+    test.each(METHODS)('P-T79 ⑧ 세부 12 ㉰ $shape $method: 구매자 환급이 진행 중인 항목은 빼고 남은 항목만 미수령 환급에 넣으며 SEV2는 없다', async ({ shape, method }) => {
+      const w = await paidOrder(shape, { method });
+      await nobodyCame(w);
+      await diesAfterSending(w, true);
+      await new MerchUnclaimed(deps).run();
+      expect(await kindsOf(w)).toEqual([['USER_CANCEL', [w.items[0]]], ['UNCLAIMED', [w.items[1]]]]);
+      expect(SEV2('merch-refund-unresolved')).toEqual([]);
+    });
+  });
+
+  // 시험 리뷰 RV-06. 이은 행만 남고 부르지 못한 환급은 계좌가 없어 payment-svc가 INVALID_ARGUMENT로 답한다. 이것은 업무 거절이 아니라 결과 모름이다
+  test.each(SHAPES)('P-T79 ⑧ 세부 14 %s: 이은 환급 행을 커밋하고 부르기 직전에 멈춘 사이 결제사가 첫 시도를 늦게 처리해도, 다시 부르기 다섯 번은 첫 ID·시도 1로 가 SEV2 한 줄로 끝나고, 다시 취소하면 시도 2로 이어져 25,000원 한 번이다', async (shape) => {
+    const w = await paidOrder(shape);
+    await simCall('POST', '/sim/faults', { op: 'cancel', times: 1, orderId: w.orderId, kind: 'delay', ms: HELD_MS });
+    expect(await cancelOne(w, 0)).toBe('REFUND_PENDING');
+    await settle(w);
+    const first = (await refundsOf(w))[0]!.id;
+    expect(await statesOf(w, 0)).toEqual([ACCOUNT_AGAIN]);
+    beforeCancel = async () => {
+      beforeCancel = undefined;
+      throw new Error('부르기 직전에 멈춤');
+    };
+    expect(await cancelOne(w, 0)).toBe('부르기 직전에 멈춤');
+    late.open();
+    await vi.waitFor(async () => expect(await pgCancels(w)).toEqual([25_000]), { timeout: 10_000 });
+
+    const n = cancelCalls.length;
+    const seen: string[] = [];
+    for (const minutes of LADDER) {
+      clock.advance(minutes * MINUTE);
+      await retry.tick();
+      seen.push((await statesOf(w, 0)).at(-1)!);
+    }
+    expect(calledFrom(n)).toEqual(Array(5).fill([first, 1]));
+    expect(seen.slice(0, 4).filter((s) => s.startsWith('REJECTED'))).toEqual([]);
+    expect(seen.at(-1)).toBe('REJECTED(RETRY_EXHAUSTED)');
+    expect(SEV2('merch-refund-retry-exhausted')).toHaveLength(1);
+
+    const m = cancelCalls.length;
+    await cancelOne(w, 0);
+    await settle(w);
+    expect(calledFrom(m)[0]).toEqual([first, 2]);
+    expect(await pgCancels(w)).toEqual([25_000]);
+    expect(await itemsOf(w)).toEqual(['REFUNDED 25000', 'READY 0']);
+    await agree(w);
   });
 
   /** 첫 취소의 답을 잃고 다시 부르기 다섯 번 내내 결제사에 닿지 못한다 */

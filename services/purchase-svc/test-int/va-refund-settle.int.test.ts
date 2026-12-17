@@ -24,6 +24,8 @@ import {
   NoKeyVirtualAccountCipher,
   paymentPackage,
   paymentServiceHandlers,
+  PaymentReconciliation,
+  DrizzleReconciliation,
   PortoneGateway,
 } from '../../payment-svc/src/modules/payment/server.js';
 import { migratePayment } from '../../payment-svc/scripts/migrate.mjs';
@@ -95,6 +97,11 @@ let beforePgCancel: ((idemKey: string) => Promise<void>) | undefined;
 /** 결제사로 나간 요청. 취소는 멱등키, 조회는 결제 키를 적는다 */
 const pgPosts: string[] = [];
 const pgGets: string[] = [];
+/** 결제사 잔액이 원장과 어긋난 SEV1(CancelConfirmedPayment의 새 의존 log.balanceMismatch. 이름은 시험이 정했다, 계획 '실패 확인') */
+const mismatches: Record<string, unknown>[] = [];
+const balanceLog = { log: { balanceMismatch: (e: Record<string, unknown>) => void mismatches.push(e) } };
+/** 다음 날 00:30(KST)에 그 결제사 하나의 일일 대사를 돌리고 SEV1 줄을 준다(대사는 00:00~04:00에만 시작한다. 흉내 서버는 두 모양이 결제를 나눠 가져 함께 돌리면 서로의 결제를 남의 것으로 본다) */
+let reconcile: (shape: Shape) => Promise<Record<string, unknown>[]>;
 /** 늦게 처리할 취소를 세워 두는 문 */
 let late: { readonly gate: Promise<void>; readonly open: () => void };
 
@@ -168,7 +175,28 @@ beforeAll(async () => {
   const jobs = new DrizzleConfirmJobs({ database: paymentDb, clock: wall });
   // 늘 열린 보호기: 멈춘 시계에서는 실제 차단기가 열린 채 남아 뒤 시험이 결제사에 닿지 않는다(계획 §2)
   const guards = { of: () => ({ circuitClosed: () => true, tryTakeToken: () => true }) as never };
-  const confirmed = new CancelConfirmedPayment({ store: tap(jobs, storeHooks), gateways, guards, clock: wall });
+  const confirmed = new CancelConfirmedPayment({ store: tap(jobs, storeHooks), gateways, guards, clock: wall, ...balanceLog });
+  reconcile = async (shape) => {
+    clock.advance(DAY - ((clock.now() + 9 * 3_600_000) % DAY) + 30 * MINUTE);
+    const lines: Record<string, unknown>[] = [];
+    const quiet = new Proxy({}, { get: (_t, k) => (k === 'mismatch' ? (e: Record<string, unknown>) => void lines.push(e) : () => undefined) });
+    const report = await new PaymentReconciliation({
+      store: new DrizzleReconciliation({ database: paymentDb, clock: wall }),
+      closer: jobs,
+      gateways: new StaticPaymentGateways([gateways.of(shape === '토스 모양' ? 'SIMULATOR' : 'PORTONE')!]),
+      calendar: { active: async () => false },
+      log: quiet as never,
+      signals: new Proxy({}, { get: () => () => undefined }) as never,
+      clock: wall,
+      // 대사의 호출 몫은 시계로 찬다. 멈춘 시계에서 기다리면 끝나지 않으므로 쉬는 만큼 시계를 보낸다
+      sleep: async (ms) => clock.advance(ms),
+    }).runDaily();
+    // 되돌아보는 7일이 모두 끝나야 한다. 실패한 날이 있으면 '어긋남이 없다'가 헛것이 된다
+    if (report.deferred === true) throw new Error('대사를 시작할 시각이 아니다');
+    expect(report.runs.map((r) => r.status)).toEqual(report.runs.map(() => 'DONE'));
+    expect(report.runs.length).toBeGreaterThan(0);
+    return lines;
+  };
   const notHere = (what: string) => ({ execute: async () => Promise.reject(new Error(`이 시험은 ${what}을 부르지 않는다`)) });
   const getPayment = new GetPaymentDetail({
     reader: new DrizzlePaymentStore({ database: paymentDb, batchDatabase: paymentDb }),
@@ -213,10 +241,13 @@ beforeEach(async () => {
   late.open();
   late = door();
   await sim!.inject({ method: 'DELETE', url: '/sim/faults', headers: SIM_HEADERS });
-  // 환급 실행기는 DB 전체의 행을 집으므로 앞 시험의 행을 지운다(결제 쪽은 주문 ID가 새것이라 남겨도 닿지 않는다)
+  expect((await sim!.inject({ method: 'POST', url: '/sim/reset', headers: SIM_HEADERS })).statusCode).toBeLessThan(300);
+  // 환급 실행기와 일일 대사는 DB 전체의 행을 보므로 앞 시험의 행과 결제사 거래를 지운다
   for (const table of ['approval_refund', 'order_idempotency', 'order_cancellation', 'order_item', 'order_event', 'purchase_order', 'outbox']) await admin.pool.query(`delete from ${table}`);
+  await paymentAdmin.pool.query('truncate payment, payment_cancel, payment_event, payment_confirm_job, reconciliation_diff, reconciliation_seen, reconciliation_run cascade');
   pgPosts.length = 0;
   pgGets.length = 0;
+  mismatches.length = 0;
 });
 
 // ---- 씨앗 ----
@@ -817,6 +848,92 @@ describe('P-T79 ④ 결제사가 첫 취소를 늦게 처리', () => {
     expect(await refill(w, first.id)).toBe('REFUNDED');
     expect({ 결제사: await pgCancels(w), 새요청: pgPosts.length - posts }).toEqual({ 결제사: [90_000], 새요청: 0 });
     await agree(w);
+  });
+});
+
+// 결제사가 첫 취소를 10분 넘게 붙든 사이 둘째가 첫 건을 닫고 나간 뒤, 결제사가 첫째를 처리한다(시험 리뷰 RV-02, ADR-0474 결정 10)
+describe('P-T79 ⑨ 닫은 첫 취소를 결제사가 늦게 처리', () => {
+  /** 첫째는 결제사가 붙들고 있고(계좌 대기), 둘째는 그것을 닫고 나갔다 */
+  async function closedFirst(shape: Shape, prices: readonly number[] = [100_000, 100_000, 100_000]): Promise<{ w: Seeded; first: string; second: string }> {
+    const w = await paidOrder(prices, { shape });
+    await fault(w, { op: 'cancel', times: 1, kind: 'delay', ms: HELD_MS });
+    const first = fanCancel(w, 0, { deadlineMs: SHORT_MS });
+    expect(await first.run).toBe('REFUND_PENDING:UNKNOWN');
+    clock.advance(TEN_MINUTES);
+    const second = fanCancel(w, 1);
+    expect(await second.run).toBe('ACCEPTED');
+    expect(await paymentCancelsOf(w)).toEqual({ [`cancel-${first.id}`]: 'FAILED(SUPERSEDED)', [`cancel-${second.id}`]: 'CANCELED' });
+    await tick();
+    expect(await rowOf(w, first.id)).toMatchObject({ waiting: true, failed: false });
+    return { w, first: first.id, second: second.id };
+  }
+  /** 결제사가 붙들던 취소를 처리하고, 처리한 취소가 count건이 될 때까지 기다린다 */
+  async function processLate(w: Seeded, count: number): Promise<void> {
+    late.open();
+    await vi.waitFor(async () => expect(await pgCancels(w)).toHaveLength(count), { timeout: 10_000 });
+  }
+
+  test.each(SHAPES)('P-T79 ⑨ 세부 1 [ASVS v5.0.0-2.3.4] %s: 늦은 처리 뒤 첫째의 계좌를 다시 넣으면 새로 보내지 않고 첫 시도를 원장에 한 번 더해 끝내며, 90,000원 두 번이고 SEV1은 없다', async (shape) => {
+    const { w, first, second } = await closedFirst(shape);
+    await processLate(w, 2);
+    const [posts, gets] = [pgPosts.length, pgGets.length];
+    expect(await refill(w, first)).toBe('REFUNDED');
+    expect({ 결제사: await pgCancels(w), 새요청: pgPosts.length - posts, 조회: pgGets.length - gets, 원장: await ledgerOf(w) }).toEqual({ 결제사: [90_000, 90_000], 새요청: 0, 조회: 1, 원장: 180_000 });
+    expect(await paymentCancelsOf(w)).toEqual({ [`cancel-${first}`]: 'CANCELED', [`cancel-${second}`]: 'CANCELED' });
+    expect(await rowOf(w, first)).toMatchObject({ status: 'REFUNDED', failed: false });
+    expect(mismatches).toEqual([]);
+    await agree(w);
+  });
+
+  test.each(SHAPES.flatMap((shape) => [{ shape, prices: [100_000, 100_000, 100_000], sent: [90_000, 90_000, 90_000] }, { shape, prices: [80_000, 90_000, 100_000], sent: [72_000, 81_000, 90_000] }]))(
+    'P-T79 ⑨ 세부 2 [ASVS v5.0.0-2.3.4] $shape $prices 원 표 셋: 늦은 처리 뒤 셋째를 먼저 취소하면 셋째가 나가며 첫째가 원장에 더해지고, 첫째의 계좌를 다시 넣으면 새로 보내지 않고 끝난다',
+    async ({ shape, prices, sent }) => {
+      const { w, first } = await closedFirst(shape, prices);
+      await processLate(w, 2);
+      expect(await fanCancel(w, 2).run).toBe('ACCEPTED');
+      const total = sent.reduce((s, a) => s + a, 0);
+      expect({ 결제사: [...(await pgCancels(w))].sort((a, b) => a - b), 원장: await ledgerOf(w) }).toEqual({ 결제사: sent, 원장: total });
+      const posts = pgPosts.length;
+      expect(await refill(w, first)).toBe('REFUNDED');
+      expect({ 새요청: pgPosts.length - posts, 원장: await ledgerOf(w), 경보: mismatches }).toEqual({ 새요청: 0, 원장: total, 경보: [] });
+      expect((await rowsOf(w)).map((r) => r.status)).toEqual(['REFUNDED', 'REFUNDED', 'REFUNDED']);
+      await agree(w);
+    },
+  );
+
+  // 새 시도까지 나간 뒤에 닫은 시도가 처리되면 막지 못한다(계획 §9). 설계가 약속한 것, 곧 더 보내지 않고 SEV1과 대사로 알리는 것만 본다
+  test.each(SHAPES)('P-T79 ⑨ 세부 3·5 %s: 첫째의 새 시도가 나간 뒤 닫은 시도가 처리되면, 셋째는 보내지 않고 계좌 대기이며 SEV1이 한 줄이고, 다음 날 대사가 AMOUNT_MISMATCH 한 건을 남기며 원장은 그대로다', async (shape) => {
+    const { w, first } = await closedFirst(shape);
+    expect(await refill(w, first)).toBe('REFUNDED');
+    expect(await ledgerOf(w)).toBe(180_000);
+    await processLate(w, 3);
+    const posts = pgPosts.length;
+    const third = fanCancel(w, 2);
+    expect(await third.run).toBe('REFUND_PENDING:REFUND_ACCOUNT_REQUIRED');
+    const pgName = shape === '토스 모양' ? 'SIMULATOR' : 'PORTONE';
+    expect({ 새요청: pgPosts.length - posts, 원장: await ledgerOf(w), 셋째: await rowOf(w, third.id), 경보: mismatches }).toEqual({ 새요청: 0, 원장: 180_000, 셋째: waiting(90_000), 경보: [{ orderId: w.orderId, pg: pgName, place: 'before-send' }] });
+
+    const ours = async () => (await reconcile(shape)).filter((l) => l.orderId === w.orderId);
+    expect(await ours()).toEqual([{ pg: pgName, diffKind: 'AMOUNT_MISMATCH', orderId: w.orderId }]);
+    expect(await ledgerOf(w)).toBe(180_000);
+    expect(await ours()).toEqual([]);
+  });
+
+  test('P-T79 ⑨ 세부 3 토스 모양: 첫째의 새 시도를 보내는 사이 닫은 시도가 처리돼 답의 잔액에 보이면, 답은 환급 완료이고 자리 after-send의 SEV1이 한 줄이다', async () => {
+    const { w, first } = await closedFirst('토스 모양');
+    beforePgCancel = async (key) => {
+      if (key === `cancel-${first}-a1`) await processLate(w, 2);
+    };
+    expect(await refill(w, first)).toBe('REFUNDED');
+    expect(await ledgerOf(w)).toBe(180_000);
+    expect(mismatches).toEqual([{ orderId: w.orderId, pg: 'SIMULATOR', place: 'after-send' }]);
+  });
+
+  test.each(SHAPES)('P-T79 ⑨ 세부 5 %s: 늦은 처리를 원장에 맞춘 주문은 다음 날 대사에서 어긋남이 없다', async (shape) => {
+    const { w, first } = await closedFirst(shape);
+    await processLate(w, 2);
+    expect(await refill(w, first)).toBe('REFUNDED');
+    expect((await reconcile(shape)).filter((l) => l.orderId === w.orderId)).toEqual([]);
   });
 });
 

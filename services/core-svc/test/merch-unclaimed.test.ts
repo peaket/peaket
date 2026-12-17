@@ -359,7 +359,7 @@ describe('미수령 환급의 계좌 다시 받기 뒤 취소 ID(P-T79 ⑥)', ()
 // P-T79 ⑧ 세부 12(ADR-0474 결정 6): 미수령 자동 취소에는 계좌가 없어 앞 환급과 이을 수 없다. 결과를 모른 적이 있는 항목은 빼고, 뺀 것을 조용히 두지 않는다.
 describe('결과를 모른 환급이 있는 항목의 미수령 자동 취소(P-T79 ⑧)', () => {
   /** 구매자 취소가 거절로 끝나 항목이 READY로 돌아온 환급 */
-  const leave = (f: Fixture, n: number, o: { attempts: number; failReason: 'REFUND_ACCOUNT_REQUIRED' | 'RETRY_EXHAUSTED' | 'PG_REJECTED' }) => {
+  const leave = (f: Fixture, n: number, o: { attempts: number; failReason: 'REFUND_ACCOUNT_REQUIRED' | 'RETRY_EXHAUSTED' | 'PG_REJECTED' | null; status?: 'REQUESTED' | 'CANCEL_PENDING' | 'CANCELLED' }) => {
     const item = f.items[n]!;
     const at = f.clock.now() - 3 * DAY;
     const refundId = randomUUID();
@@ -370,7 +370,7 @@ describe('결과를 모른 환급이 있는 항목의 미수령 자동 취소(P-
       itemIds: [item.itemId],
       amount: item.quantity * item.unitAmount,
       reason: 'USER_CANCEL',
-      status: 'REJECTED',
+      status: o.status ?? 'REJECTED',
       createdAtMs: at,
       alerted: false,
       kind: 'USER_CANCEL',
@@ -414,5 +414,26 @@ describe('결과를 모른 환급이 있는 항목의 미수령 자동 취소(P-
     expect(f.payments.calls.cancel[0]!.refundAttempt ?? 0).toBe(0);
     expect(itemStates(f).map((i) => i.status)).toEqual(['REFUNDED']);
     expect(unresolved(f)).toEqual([]);
+  });
+
+  // 겹친 순간에만 보이는 모습이라 사람이 볼 일이 아니다. 실제 겹침은 payment-svc의 ⑧ 세부 12 ㉮·㉯가 본다
+  test.each(['REQUESTED', 'CANCEL_PENDING', 'CANCELLED'] as const)('P-T79 ⑧ 세부 12 항목은 READY인데 그 환급이 %s이면 그 항목만 빼고 SEV2는 없으며, 나머지 36,900원은 환급한다', async (status) => {
+    const f = fixture({ quantities: [1, 3], now: MON_1000 });
+    leave(f, 0, { status, failReason: null, attempts: 1 });
+    await f.job.run();
+    expect(f.payments.calls.cancel.map((c) => c.amount)).toEqual([3 * 12_300]);
+    expect(itemStates(f).map((i) => i.status)).toEqual(['READY', 'REFUNDED']);
+    expect(unresolved(f)).toEqual([]);
+  });
+
+  test('P-T79 ⑧ 세부 12 앞 행의 결과를 모르는데 이은 환급이 업무 거절로 끝난 항목도 모르는 항목이라 빼고 SEV2를 남긴다', async () => {
+    const f = fixture({ quantities: [1], now: MON_1000 });
+    leave(f, 0, { failReason: 'REFUND_ACCOUNT_REQUIRED', attempts: 1 });
+    const first = [...f.orders.refunds.keys()][0]!;
+    leave(f, 0, { failReason: 'PG_REJECTED', attempts: 0 });
+    [...f.orders.refunds.values()].at(-1)!.replacesRefundId = first;
+    await f.job.run();
+    expect(f.payments.calls.cancel).toEqual([]);
+    expect(unresolved(f)).toHaveLength(1);
   });
 });

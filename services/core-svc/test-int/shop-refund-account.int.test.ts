@@ -492,16 +492,43 @@ describe('P-T79 ⑥ 사슬 첫 행의 ID로 부르기', () => {
     expect(called()).toEqual(code === 202 ? [{ id, attempt: 1 }] : []);
   });
 
-  test('P-T79 ⑧ 세부 11 같은 항목에 나중 환급이 있으면 앞 환급의 계좌 다시 받기는 409이고 새 행·payment가 0이다', async () => {
+  // 어느 환급이 나중인지는 보지 않는다(ADR-0474 결정 6·7). 두 환급의 만든 시각은 같다
+  test.each([
+    { what: '결과를 모른 적이 있으면', other: { attempts: 1 } },
+    { what: '다시 부르기를 다 썼으면', other: { failReason: 'RETRY_EXHAUSTED', attempts: 5 } },
+  ])('P-T79 ⑧ 세부 11 같은 항목의 다른 환급이 $what 그쪽이 아닌 환급의 계좌 다시 받기는 409이고 새 행·payment가 0이다', async ({ other }) => {
     const o = await seedPaidOrder();
-    const older = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000 });
-    const newer = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000 });
-    await admin.pool.query('update merch_refund set created_at = created_at + make_interval(secs => 1) where id = $1', [newer]);
-    const refused = await POST(o.accountId, o.orderId, older, ACCOUNT_BODY, { token: 'good' });
-    expect(refused.statusCode, refused.payload).toBe(409);
+    const clear = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000 });
+    const unknown = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000, ...(other.failReason === undefined ? {} : { failReason: other.failReason, accountRequiredAt: null }) });
+    await admin.pool.query('update merch_refund set attempts = $2 where id = $1', [unknown, other.attempts]);
+    const refused = await POST(o.accountId, o.orderId, clear, ACCOUNT_BODY, { token: 'good' });
+    expect(problem(refused)).toMatchObject({ status: 409, type: expect.stringContaining('merch-cancel-not-allowed') });
     expect(await refundsOf(o.orderId)).toHaveLength(2);
     expect(payments.cancels).toEqual([]);
-    expect((await POST(o.accountId, o.orderId, newer, ACCOUNT_BODY, { token: 'good' })).statusCode).toBe(202);
-    expect(called()).toEqual([{ id: newer, attempt: 1 }]);
+    if (other.failReason !== undefined) return;
+    expect((await POST(o.accountId, o.orderId, unknown, ACCOUNT_BODY, { token: 'good' })).statusCode).toBe(202);
+    expect(called()).toEqual([{ id: unknown, attempt: 1 }]);
+  });
+
+  test.each(['REQUESTED', 'CANCEL_PENDING', 'CANCELLED'])('P-T79 ⑧ 세부 11 같은 항목의 다른 환급이 %s이면 계좌 다시 받기는 409이고 새 행·payment가 0이다', async (status) => {
+    const o = await seedPaidOrder();
+    const clear = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000 });
+    await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000, status, failReason: null, accountRequiredAt: null });
+    const refused = await POST(o.accountId, o.orderId, clear, ACCOUNT_BODY, { token: 'good' });
+    expect(problem(refused)).toMatchObject({ status: 409, type: expect.stringContaining('merch-cancel-not-allowed') });
+    expect(await refundsOf(o.orderId)).toHaveLength(2);
+    expect(payments.cancels).toEqual([]);
+  });
+
+  test('P-T79 ⑧ 세부 11 같은 항목의 다른 환급이 분명한 계좌 거절이면 어느 쪽이든 계좌를 다시 받고(202), 그것이 진행 중인 동안 다른 쪽은 409다', async () => {
+    const o = await seedPaidOrder();
+    const one = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000 });
+    const two = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000 });
+    payments.cancelAnswers.push('UNKNOWN');
+    const taken = await POST(o.accountId, o.orderId, one, ACCOUNT_BODY, { token: 'good' });
+    expect(taken.statusCode, taken.payload).toBe(202);
+    const refused = await POST(o.accountId, o.orderId, two, ACCOUNT_BODY, { token: 'good' });
+    expect(refused.statusCode, refused.payload).toBe(409);
+    expect(called()).toEqual([{ id: one, attempt: 1 }]);
   });
 });

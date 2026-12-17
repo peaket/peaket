@@ -23,8 +23,12 @@ interface Prior {
   readonly after?: string;
 }
 
-/** 25,000원 굿즈 셋을 산 주문과 앞 환급들(적은 차례로 만들어졌다) */
-function fixture(priors: readonly Prior[], o: { card?: boolean } = {}) {
+/** 앞 환급들을 만든 시각의 차례. 답은 이것에 흔들리지 않아야 한다(시험 리뷰 RV-01) */
+const ORDERS = ['적은 차례', '뒤집힘', '모두 같음'] as const;
+type Order = (typeof ORDERS)[number];
+
+/** 25,000원 굿즈 셋을 산 주문과 앞 환급들 */
+function fixture(priors: readonly Prior[], o: { card?: boolean; order: Order }) {
   const clock = fakeClock({ now: NOW });
   const store = new MemoryShopOrderStore(new MemoryProductStore());
   const payments = new MemoryMerchPayments(() => clock.now());
@@ -84,9 +88,10 @@ function fixture(priors: readonly Prior[], o: { card?: boolean } = {}) {
     };
     store.items.set(itemId, item);
   }
-  for (const [n, p] of priors.entries()) {
+  const listed = o.order === '뒤집힘' ? [...priors].reverse() : priors;
+  for (const [n, p] of listed.entries()) {
     const open = p.end === 'REQUESTED' || p.end === 'CANCEL_PENDING';
-    const createdAtMs = NOW - 1_800_000 + n * 1_000;
+    const createdAtMs = NOW - 1_800_000 + (o.order === '모두 같음' ? 0 : n * 1_000);
     const row: RefundRow & { resolvedAtMs: number | null; failReason: string | null } = {
       refundId: p.id,
       orderId,
@@ -124,7 +129,7 @@ const R4 = '0193f474-0000-7000-8000-000000000104';
 const unknownOnce = { end: 'REFUND_ACCOUNT_REQUIRED', retried: 1 } as const;
 const wrongAccount = { end: 'REFUND_ACCOUNT_REQUIRED', retried: 0 } as const;
 
-describe('P-T79 단위 ③ 새 취소가 앞 환급을 잇는 규칙', () => {
+describe.each(ORDERS)('P-T79 단위 ③ 새 취소가 앞 환급을 잇는 규칙(앞 환급을 만든 시각: %s)', (order) => {
   test.each<{ what: string; priors: Prior[]; pick: Item[] }>([
     { what: '앞 환급이 없으면', priors: [], pick: ['a'] },
     { what: '결제사가 업무 거절했으면', priors: [{ id: R1, items: ['a'], end: 'PG_REJECTED' }], pick: ['a'] },
@@ -133,7 +138,7 @@ describe('P-T79 단위 ③ 새 취소가 앞 환급을 잇는 규칙', () => {
     { what: '바로 거절된 것만 이어진 사슬이면 상한 3을 다 썼어도', priors: [{ id: R1, items: ['a'], ...wrongAccount }, { id: R2, items: ['a'], ...wrongAccount, after: R1 }, { id: R3, items: ['a'], ...wrongAccount, after: R2 }, { id: R4, items: ['a'], ...wrongAccount, after: R3 }], pick: ['a'] },
     { what: '바로 거절된 환급과 묶음·금액이 달라도', priors: [{ id: R1, items: ['a'], ...wrongAccount }, { id: R2, items: ['b', 'c'], ...wrongAccount, amount: 53_000 }], pick: ['a', 'b'] },
   ])('P-T79 단위 ③ $what 새 환급 행을 만들어 그 ID와 시도 0으로 부른다', async ({ priors, pick }) => {
-    const f = fixture(priors);
+    const f = fixture(priors, { order });
     const view = await f.run(pick);
     expect(priors.map((p) => p.id)).not.toContain(view.cancellationId);
     expect(calls(f)).toEqual([{ id: view.cancellationId, attempt: 0, amount: pick.length * UNIT }]);
@@ -147,11 +152,12 @@ describe('P-T79 단위 ③ 새 취소가 앞 환급을 잇는 규칙', () => {
     { what: '끝 행은 바로 거절됐지만 첫 행의 결과를 모른 적이 있는 사슬', priors: [{ id: R1, items: ['a'], ...unknownOnce }, { id: R2, items: ['a'], ...wrongAccount, after: R1 }], pick: ['a'], first: R1, tip: R2, attempt: 2 },
     { what: '첫 행은 바로 거절됐지만 끝 행의 결과를 모른 적이 있는 사슬', priors: [{ id: R1, items: ['a'], ...wrongAccount }, { id: R2, items: ['a'], ...unknownOnce, after: R1 }], pick: ['a'], first: R1, tip: R2, attempt: 2 },
     { what: '가운데 행만 결과를 모른 적이 있는 사슬', priors: [{ id: R1, items: ['a'], ...wrongAccount }, { id: R2, items: ['a'], ...unknownOnce, after: R1 }, { id: R3, items: ['a'], ...wrongAccount, after: R2 }], pick: ['a'], first: R1, tip: R3, attempt: 3 },
+    { what: '앞 행의 결과를 모르는데 끝 행은 업무 거절된 사슬', priors: [{ id: R1, items: ['a'], ...unknownOnce }, { id: R2, items: ['a'], end: 'PG_REJECTED', after: R1 }], pick: ['a'], first: R1, tip: R2, attempt: 2 },
     { what: '고른 차례만 다른 같은 묶음', priors: [{ id: R1, items: ['a', 'b'], ...unknownOnce }], pick: ['b', 'a'], first: R1, tip: R1, attempt: 1 },
     { what: '업무 거절 뒤에 만든 나중 환급', priors: [{ id: R1, items: ['a'], end: 'PG_REJECTED' }, { id: R2, items: ['a'], ...unknownOnce }], pick: ['a'], first: R2, tip: R2, attempt: 1 },
     { what: '겹치지 않는 다른 항목의 환급이 있어도 그 항목의 환급', priors: [{ id: R1, items: ['a'], ...unknownOnce }, { id: R2, items: ['b'], ...unknownOnce }], pick: ['a'], first: R1, tip: R1, attempt: 1 },
   ])('P-T79 단위 ③ $what 은 묶음과 금액이 같으면 이어서 첫 행의 ID와 시도 $attempt 로 부르고 환급 행은 새것이다', async ({ priors, pick, first, tip, attempt }) => {
-    const f = fixture(priors);
+    const f = fixture(priors, { order });
     const view = await f.run(pick);
     expect(calls(f)).toEqual([{ id: first, attempt, amount: pick.length * UNIT }]);
     expect(priors.map((p) => p.id)).not.toContain(view.cancellationId);
@@ -168,7 +174,7 @@ describe('P-T79 단위 ③ 새 취소가 앞 환급을 잇는 규칙', () => {
     { what: '묶음은 같은데 금액이 다름', priors: [{ id: R1, items: ['a'], ...unknownOnce, amount: 22_000 }], pick: ['a'], reason: 'amount' },
     { what: '이을 시도 번호가 4', priors: [{ id: R1, items: ['a'], ...unknownOnce }, { id: R2, items: ['a'], ...wrongAccount, after: R1 }, { id: R3, items: ['a'], ...wrongAccount, after: R2 }, { id: R4, items: ['a'], ...wrongAccount, after: R3 }], pick: ['a'], reason: 'attempts' },
   ])('P-T79 단위 ③ $what 이면 409이고 아무것도 쓰지 않으며 부르지 않고, SEV2 한 줄에 주문 ID와 까닭 $reason 을 남긴다', async ({ priors, pick, reason }) => {
-    const f = fixture(priors);
+    const f = fixture(priors, { order });
     await expect(f.run(pick)).rejects.toMatchObject({ status: 409, type: 'merch-cancel-not-allowed' });
     expect({ 호출: calls(f), 그대로: f.unchanged() }).toEqual({ 호출: [], 그대로: true });
     expect(f.alerts).toEqual([expect.objectContaining({ kind: 'merch-refund-unresolved', severity: 'SEV2', orderId: f.orderId })]);
@@ -176,7 +182,7 @@ describe('P-T79 단위 ③ 새 취소가 앞 환급을 잇는 규칙', () => {
   });
 
   test.each(['REQUESTED', 'CANCEL_PENDING'] as const)('P-T79 단위 ③ 앞 환급이 끝나지 않았으면(%s) 지금처럼 409이고 부르지 않으며 SEV2는 없다', async (end) => {
-    const f = fixture([{ id: R1, items: ['a'], end }]);
+    const f = fixture([{ id: R1, items: ['a'], end }], { order });
     await expect(f.run(['a'])).rejects.toMatchObject({ status: 409, type: 'merch-cancel-not-allowed' });
     expect({ 호출: calls(f), 그대로: f.unchanged(), 경보: f.alerts }).toEqual({ 호출: [], 그대로: true, 경보: [] });
   });
@@ -189,13 +195,13 @@ describe('P-T79 단위 ③ 새 취소가 앞 환급을 잇는 규칙', () => {
       { what: '함께 고른 다른 항목의 결과를 몰라도 하나가 완료됐으면', priors: [{ id: R1, items: ['a'], end: 'CANCELLED' }, { id: R2, items: ['b'], end: 'RETRY_EXHAUSTED', retried: 5 }], pick: ['a', 'b'] },
     ].flatMap((row) => [{ ...row, method: '가상계좌' }, { ...row, method: '카드' }]) as { what: string; priors: Prior[]; pick: Item[]; method: string }[],
   )('P-T79 단위 ③ $method: 항목은 READY인데 $what 409이고 쓰지도 부르지도 않으며 SEV2는 없다', async ({ priors, pick, method }) => {
-    const f = fixture(priors, { card: method === '카드' });
+    const f = fixture(priors, { card: method === '카드', order });
     await expect(f.run(pick)).rejects.toMatchObject({ status: 409, type: 'merch-cancel-not-allowed' });
     expect({ 호출: calls(f), 그대로: f.unchanged(), 경보: f.alerts }).toEqual({ 호출: [], 그대로: true, 경보: [] });
   });
 
   test('P-T79 단위 ③ 카드는 다시 부르기를 다 쓴 환급을 되살린다: 새 행을 만들지 않고 같은 취소 ID·시도 0으로 부르며, 또 모르면 다시 부를 시각이 잡힌다', async () => {
-    const f = fixture([{ id: R1, items: ['a'], end: 'RETRY_EXHAUSTED', retried: 5 }], { card: true });
+    const f = fixture([{ id: R1, items: ['a'], end: 'RETRY_EXHAUSTED', retried: 5 }], { card: true, order });
     f.payments.cancelOutcomes = ['UNKNOWN'];
     const view = await f.run(['a']);
     expect(view).toMatchObject({ cancellationId: R1, status: 'REFUND_PENDING', refundAmount: UNIT });
@@ -207,7 +213,7 @@ describe('P-T79 단위 ③ 새 취소가 앞 환급을 잇는 규칙', () => {
   });
 
   test('P-T79 단위 ③ 카드의 업무 거절 뒤에는 되살리지 않고 새 ID·시도 0으로 부른다', async () => {
-    const f = fixture([{ id: R1, items: ['a'], end: 'PG_REJECTED' }], { card: true });
+    const f = fixture([{ id: R1, items: ['a'], end: 'PG_REJECTED' }], { card: true, order });
     const view = await f.run(['a']);
     expect(view.cancellationId).not.toBe(R1);
     expect(calls(f)).toEqual([{ id: view.cancellationId, attempt: 0, amount: UNIT }]);
