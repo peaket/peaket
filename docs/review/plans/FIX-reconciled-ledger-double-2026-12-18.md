@@ -161,6 +161,18 @@ python tools/doc-check/check_all.py
 - `corepack pnpm exec turbo run typecheck --filter=@peaket/payment-svc` — 성공(9 tasks, RV-01 시험 추가 뒤 다시 돌렸다).
 - Docker 잠금은 시험 뒤 놓았다.
 
+## 시험 결과
+
+구현 뒤 2026-12-18 03:38~03:44 KST에 실제 PostgreSQL 18(`postgres:18-alpine`)로 돌렸다.
+
+- `corepack pnpm exec turbo run build --filter=@peaket/payment-svc^...` — 성공(5 tasks).
+- `corepack pnpm --filter @peaket/payment-svc exec vitest run test/reconciled-ledger-day.test.ts test/reconciled-ledger-numbers.test.ts` — 2 파일, 18 시험 통과.
+- Docker 잠금(`reconciled-ledger-1218-impl`)을 잡고 `corepack pnpm --filter @peaket/payment-svc test:integration test-int/reconciled-ledger-day.int.test.ts` — 1 파일, **13 시험 통과**.
+- `corepack pnpm exec turbo run typecheck --filter=@peaket/payment-svc` — 성공(9 tasks).
+- `corepack pnpm lint` — 성공(출력 없음, 종료 코드 0).
+- `EXPLAIN (ANALYZE, BUFFERS)`(합성 자료, 실제 PostgreSQL 18): 5,000결제·취소 5,500행 → 14.5ms·361 buffers(Hash Anti Join), 200,000결제·취소 200,000행 → 175.9ms·14,414 buffers(Parallel Hash Anti Join). 두 경우 모두 `e`를 `status='CANCELED'` 전체 순차 훑어 해시로 묶었고 `payment_cancel_payment_idempotency_key` 중첩 루프는 고르지 않았다. 하루 몇 번 읽는 보고용 쿼리라 새 색인 없이 200ms 이하이고, 이 묶음에서는 색인을 더하지 않는다(계획 §5.1).
+- `python tools/doc-check/check_all.py` — 성공.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -210,3 +222,4 @@ python tools/doc-check/check_all.py
 | review | reconciled-ledger-1218-review | deepseek-v4.1-flash | 2026-12-18T03:20+09:00 | 2026-12-18T03:25+09:00 |
 | test | reconciled-ledger-1218-test | deepseek-v4.1-flash | 2026-12-18T03:29+09:00 | 2026-12-18T03:32+09:00 |
 | review | reconciled-ledger-1218-review | deepseek-v4.1-flash | 2026-12-18T03:33+09:00 | 2026-12-18T03:34+09:00 |
+| impl | reconciled-ledger-1218-impl | deepseek-v4.1-flash | 2026-12-18T03:35+09:00 | 2026-12-18T03:44+09:00 |
