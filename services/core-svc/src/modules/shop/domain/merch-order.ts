@@ -678,6 +678,92 @@ export const REFUND_ACCOUNT_MAX_ATTEMPTS = 3;
 /** 계좌를 다시 받은 시도의 첫 재시도 간격 1분 [가정](MerchCancel 첫 시도와 같다) */
 export const REFUND_ACCOUNT_RETRY_MS = 60 * 1000;
 
+// ---- 환급 사슬과 앞 환급 잇기(ADR-0474 결정 5~7, docs/features/payment.md §6 '같은 항목을 새로 취소할 때', P-T79 ⑥·⑧) ----
+
+/** `replaces_refund_id`로 이어진 환급 행들. 첫 행의 ID가 payment-svc에 보내는 취소 ID이고, 자리(0, 1, 2, 3)가 시도 번호다 */
+export type RefundChain = readonly [RefundRow, ...RefundRow[]];
+
+/** 한 주문의 환급 행을 사슬로 묶는다. 앞 행이 rows에 없는 행은 첫 행으로 본다. 행의 차례와 만든 시각은 쓰지 않는다 */
+export function refundChains(rows: readonly RefundRow[]): RefundChain[] {
+  const ids = new Set(rows.map((r) => r.refundId));
+  const nextOf = new Map(rows.map((r) => [r.replacesRefundId ?? null, r]));
+  return rows
+    .filter((r) => !r.replacesRefundId || !ids.has(r.replacesRefundId))
+    .map((first) => {
+      const chain: [RefundRow, ...RefundRow[]] = [first];
+      for (let next = nextOf.get(first.refundId); next; next = nextOf.get(next.refundId)) chain.push(next);
+      return chain;
+    });
+}
+
+const tipOf = (chain: RefundChain): RefundRow => chain[chain.length - 1]!;
+
+/**
+ * 돈이 안 나간 것이 분명한 환급 행인가: 업무 거절이거나 첫 부름에서 바로 '계좌 필요'를 받았다.
+ * 다시 부르기에서 받은 '계좌 필요'(attempts 1 이상)는 아직 반영되지 않았을 뿐일 수 있다
+ */
+const clearlyNotPaid = (r: RefundRow): boolean => r.status === 'REJECTED' && (r.failReason === 'PG_REJECTED' || (r.failReason === 'REFUND_ACCOUNT_REQUIRED' && r.attempts === 0));
+
+/** 사슬의 갈래: 끝나지 않은 행이 있음 · 환급이 끝남 · 모든 행이 안 나간 것이 분명함 · 결과를 모른 적이 있음 */
+export type RefundChainState = 'IN_PROGRESS' | 'REFUNDED' | 'CLEAR' | 'UNKNOWN';
+
+export function refundChainState(chain: RefundChain): RefundChainState {
+  if (chain.some((r) => r.status === 'REQUESTED' || r.status === 'CANCEL_PENDING')) return 'IN_PROGRESS';
+  if (chain.some((r) => r.status === 'CANCELLED')) return 'REFUNDED';
+  return chain.every(clearlyNotPaid) ? 'CLEAR' : 'UNKNOWN';
+}
+
+const touches = (chain: RefundChain, itemIds: readonly string[]): boolean => chain.some((r) => r.itemIds.some((id) => itemIds.includes(id)));
+const sameItems = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id) => b.includes(id));
+
+/** 앞 환급과 이을 수 없는 까닭(SEV2 줄 merch-refund-unresolved의 reason) */
+export type RefundUnresolvedReason = 'overlap' | 'two-chains' | 'amount' | 'attempts' | 'unclaimed';
+
+/** 결과를 모른 앞 환급이 있는데 이을 수 없어 새 취소를 받지 않는다. 답은 다른 409와 같고, 부른 쪽이 SEV2를 남긴다 */
+export class RefundUnresolved extends ShopProblem {
+  constructor(readonly reason: Exclude<RefundUnresolvedReason, 'unclaimed'>) {
+    super('merch-cancel-not-allowed', 409, merchCancelNotAllowed().title);
+    this.name = 'RefundUnresolved';
+  }
+}
+
+/** 새 취소가 할 일: 새 사슬을 시작함 · 사슬 끝을 이은 새 행(가상계좌) · 멈춘 행을 되살림(카드) */
+export type CancellationPlan = { readonly kind: 'NEW' } | { readonly kind: 'CONTINUE'; readonly chain: RefundChain } | { readonly kind: 'REVIVE'; readonly chain: RefundChain };
+
+/**
+ * 고른 항목이 든 앞 환급을 모두 보고 새 취소가 할 일을 정한다. 주문 행을 잠근 트랜잭션에서, 한 문장으로 읽은 환급 행으로 부른다.
+ * 끝나지 않은 환급을 먼저 본다: 환급 결과 반영은 주문 행을 잠그지 않아, 읽은 뒤 풀린 자리에 새 사슬을 만들면 두 번 나간다.
+ * 결과를 모른 사슬이 있으면 새 사슬을 만들지 않으므로 한 항목에 그런 사슬은 많아야 하나다. 그래서 어느 것이 나중인지 볼 필요가 없다.
+ * @throws ShopProblem 409 merch-cancel-not-allowed(끝나지 않았거나 막 끝난 환급) · RefundUnresolved(이을 수 없음)
+ */
+export function planCancellation(rows: readonly RefundRow[], q: { readonly itemIds: readonly string[]; readonly amount: number; readonly virtualAccount: boolean }): CancellationPlan {
+  const chains = refundChains(rows)
+    .filter((chain) => touches(chain, q.itemIds))
+    .map((chain) => ({ chain, state: refundChainState(chain) }));
+  if (chains.some((c) => c.state === 'IN_PROGRESS' || c.state === 'REFUNDED')) throw merchCancelNotAllowed();
+  const [unknown, another] = chains.filter((c) => c.state === 'UNKNOWN').map((c) => c.chain);
+  if (unknown === undefined) return { kind: 'NEW' };
+  if (another !== undefined) throw new RefundUnresolved('two-chains');
+  const tip = tipOf(unknown);
+  if (!sameItems(tip.itemIds, q.itemIds)) throw new RefundUnresolved('overlap');
+  if (tip.amount !== q.amount) throw new RefundUnresolved('amount');
+  // 카드는 시도 번호를 쓸 수 없다(payment-svc가 계좌 없는 새 시도를 거절한다). 같은 취소 ID로 다시 부른다
+  if (!q.virtualAccount) return { kind: 'REVIVE', chain: unknown };
+  if (unknown.length > REFUND_ACCOUNT_MAX_ATTEMPTS) throw new RefundUnresolved('attempts');
+  return { kind: 'CONTINUE', chain: unknown };
+}
+
+/**
+ * 미수령 자동 취소가 항목마다 앞 환급을 본 결과(ADR-0474 결정 6). refundable만 환급하고, unresolved는 계좌가 없어 이을 수 없으므로 빼고 SEV2다.
+ * 끝나지 않았거나 끝난 환급의 항목은 어느 쪽에도 없다(겹친 순간에만 보여 사람이 볼 일이 없다)
+ */
+export function splitUnclaimed(rows: readonly RefundRow[], itemIds: readonly string[]): { readonly refundable: string[]; readonly unresolved: string[] } {
+  const chains = refundChains(rows).map((chain) => ({ chain, state: refundChainState(chain) }));
+  const statesOf = (id: string): RefundChainState[] => chains.filter((c) => touches(c.chain, [id])).map((c) => c.state);
+  const settled = itemIds.map((id) => ({ id, states: statesOf(id) })).filter(({ states }) => !states.includes('IN_PROGRESS') && !states.includes('REFUNDED'));
+  return { refundable: settled.filter((x) => !x.states.includes('UNKNOWN')).map((x) => x.id), unresolved: settled.filter((x) => x.states.includes('UNKNOWN')).map((x) => x.id) };
+}
+
 /** 계좌를 다시 받을 수 없는 취소다(409 merch-cancel-not-allowed, R-T43 ①) */
 export class MerchCancelNotAllowed extends Error {
   constructor(message = '지금은 환급 계좌를 다시 받을 수 없는 취소입니다') {
@@ -685,6 +771,9 @@ export class MerchCancelNotAllowed extends Error {
     this.name = 'MerchCancelNotAllowed';
   }
 }
+
+/** 계좌 다시 받기 횟수를 다 썼다(같은 409). 부른 쪽이 SEV2를 남긴다 */
+export class RefundAccountAttemptsExhausted extends MerchCancelNotAllowed {}
 
 /** 재인증 토큰이 없거나 틀렸다(403 reauth-required, R-T43 ②) */
 export class ReauthRequired extends Error {
@@ -696,6 +785,7 @@ export class ReauthRequired extends Error {
 
 /** 계좌 다시 받기 대상: 사슬의 끝 행과 그 행까지 새로 받은 횟수 */
 export interface RefundAccountRetryTarget {
+  readonly chain: RefundChain;
   /** 지금 다시 받아야 할 환급 행. 옛 행을 가리키면 그 사슬을 따라 앞으로 간 끝 행이다 */
   row: RefundRow;
   /** 원래 행이 0이고, 계좌를 다시 받을 때마다 1씩 는다(0~2가 다시 받을 수 있고 3은 상한) */
@@ -705,33 +795,31 @@ export interface RefundAccountRetryTarget {
 /**
  * 경로의 취소 ID(옛 행일 수 있다)에서 `replaces_refund_id` 사슬을 따라 지금 끝 행을 찾는다.
  * 없으면 undefined(404). 한 번의 다시 받기가 새 행을 만들면 그 뒤 같은 옛 ID로 온 요청은 새 행을 본다.
- * 사슬이 둘로 갈라지는 것은 부분 유일 인덱스가 막지만, 방어적으로 첫 앞 행만 따라가고 100단계에서 멈춘다.
  */
 export function refundAccountRetryTarget(rows: readonly RefundRow[], cancellationId: string): RefundAccountRetryTarget | undefined {
-  const byId = new Map(rows.map((r) => [r.refundId, r]));
-  let row = byId.get(cancellationId);
-  if (!row) return undefined;
-  for (let i = 0; i < 100; i++) {
-    const next = rows.find((r) => r.replacesRefundId === row!.refundId);
-    if (!next) break;
-    row = next;
-  }
-  let attemptNo = 0;
-  let walk: RefundRow | undefined = row;
-  while (walk?.replacesRefundId) {
-    attemptNo++;
-    walk = byId.get(walk.replacesRefundId);
-    if (attemptNo > 100) break;
-  }
-  return { row, attemptNo };
+  const chain = refundChains(rows).find((c) => c.some((r) => r.refundId === cancellationId));
+  return chain === undefined ? undefined : { chain, row: tipOf(chain), attemptNo: chain.length - 1 };
 }
 
 /**
  * 계좌를 다시 받을 수 있는 상태인가(ADR-0316 결정 5, R-T43 ①): 결제사 계좌 거절로 끝난
  * `REJECTED`·`fail_reason = REFUND_ACCOUNT_REQUIRED`·`account_required_at` 있음이고 시도 상한 3회 [가정] 안이다.
- * @throws MerchCancelNotAllowed 409
+ * @throws MerchCancelNotAllowed 409(상한이면 RefundAccountAttemptsExhausted)
  */
 export function assertRefundAccountRetryable(t: RefundAccountRetryTarget): void {
   if (t.row.status !== 'REJECTED' || t.row.failReason !== 'REFUND_ACCOUNT_REQUIRED' || t.row.accountRequiredAtMs === null) throw new MerchCancelNotAllowed();
-  if (t.attemptNo >= REFUND_ACCOUNT_MAX_ATTEMPTS) throw new MerchCancelNotAllowed();
+  if (t.attemptNo >= REFUND_ACCOUNT_MAX_ATTEMPTS) throw new RefundAccountAttemptsExhausted();
+}
+
+/**
+ * 그 환급의 항목을 다른 환급이 돌려줬거나 돌려주고 있을 수 있으면 계좌를 다시 받지 않는다(ADR-0474 결정 7). 주문 행을 잠근 트랜잭션에서 부른다.
+ * 환급의 모든 항목을 본다: 하나라도 다른 사슬이 진행 중·끝남·모름이거나, 항목이 구매자 취소면 READY, 미수령이면 CANCELLED가 아니면 안 된다
+ * @param itemStatus 항목 ID → 지금 상태
+ * @throws MerchCancelNotAllowed 409
+ */
+export function assertItemsStillRefundable(t: RefundAccountRetryTarget, rows: readonly RefundRow[], itemStatus: ReadonlyMap<string, MerchItemStatus>): void {
+  const others = refundChains(rows).filter((c) => c[0].refundId !== t.chain[0].refundId && touches(c, t.row.itemIds));
+  if (others.some((c) => refundChainState(c) !== 'CLEAR')) throw new MerchCancelNotAllowed();
+  const expected: MerchItemStatus = t.row.kind === 'UNCLAIMED' ? 'CANCELLED' : 'READY';
+  if (t.row.itemIds.some((id) => itemStatus.get(id) !== expected)) throw new MerchCancelNotAllowed();
 }

@@ -21,6 +21,7 @@ import type {
 } from '../domain/merch-ports.js';
 import {
   acceptBlocker,
+  assertItemsStillRefundable,
   assertRefundAccountRetryable,
   attemptStartBlocker,
   type AcceptBody,
@@ -38,7 +39,9 @@ import {
   type PickupSlotRecord,
   REFUND_ACCOUNT_RETRY_MS,
   type RefundAccountRetryTarget,
+  planCancellation,
   refundAccountRetryTarget,
+  splitUnclaimed,
   REFUND_RETRY_DELAYS_MIN,
   REFUND_RETRY_MS,
   type ReleasedOrder,
@@ -111,15 +114,15 @@ export class MemoryShopOrderStore implements ShopOrderStore {
     return [...this.attempts.values()].filter((a) => a.orderId === orderId).sort((a, b) => a.attemptNo - b.attemptNo);
   }
 
-  /** 계좌 다시 받기 사슬의 깊이(원래 행 0). `replaces_refund_id`를 거꾸로 따라 센다 */
-  #refundDepthOf(refundId: string): number {
-    let depth = 0;
-    let cur = this.refunds.get(refundId);
-    while (cur?.replacesRefundId && depth < 100) {
-      depth++;
-      cur = this.refunds.get(cur.replacesRefundId);
+  /** 환급 사슬에서의 자리: 깊이(첫 행 0)와 첫 행의 ID. `replaces_refund_id`를 거꾸로 따라 센다 */
+  #placeInChain(refundId: string): { refundAttempt: number; firstRefundId: string } {
+    let refundAttempt = 0;
+    let firstRefundId = refundId;
+    for (let before = this.refunds.get(refundId)?.replacesRefundId; before && refundAttempt < 100; before = this.refunds.get(before)?.replacesRefundId) {
+      refundAttempt++;
+      firstRefundId = before;
     }
-    return depth;
+    return { refundAttempt, firstRefundId };
   }
 
   /** 그 주문의 환급 행 전부(사슬 따라가기용). 시각 차례 */
@@ -127,7 +130,7 @@ export class MemoryShopOrderStore implements ShopOrderStore {
     return [...this.refunds.values()]
       .filter((r) => r.orderId === orderId)
       .sort((a, b) => a.createdAtMs - b.createdAtMs || a.refundId.localeCompare(b.refundId))
-      .map((r) => ({ ...r, refundAttempt: this.#refundDepthOf(r.refundId) }));
+      .map((r) => ({ ...r, ...this.#placeInChain(r.refundId) }));
   }
 
   #accepted(orderId: string): boolean {
@@ -501,13 +504,15 @@ export class MemoryShopOrderStore implements ShopOrderStore {
     return [...byOrder.values()];
   }
 
-  async cancelUnclaimed(orderId: string, itemIds: readonly string[], refundId: string, nowMs: number): Promise<RefundRow | undefined> {
+  async cancelUnclaimed(orderId: string, itemIds: readonly string[], refundId: string, nowMs: number): Promise<{ refund: RefundRow | undefined; unresolved: boolean }> {
     // 구매자 취소(createCancellation)와 같은 주문 잠금 차례를 지킨다(RV-29)
     return this.#withOrderLock(orderId, () => {
       // 구매자 취소가 진행 중인 항목(활성 환급 자리)은 건너뛴다(RV-03, 이중 환급 0)
       const busy = new Set([...this.refundItems.values()].filter((c) => c.resolvedAtMs === null).map((c) => c.itemId));
-      const changed = [...this.items.values()].filter((i) => i.orderId === orderId && itemIds.includes(i.itemId) && i.status === 'READY' && !busy.has(i.itemId));
-      if (changed.length === 0) return undefined;
+      const split = splitUnclaimed(this.#refundsOf(orderId), itemIds);
+      const unresolved = split.unresolved.some((id) => this.items.get(id)?.status === 'READY');
+      const changed = [...this.items.values()].filter((i) => i.orderId === orderId && split.refundable.includes(i.itemId) && i.status === 'READY' && !busy.has(i.itemId));
+      if (changed.length === 0) return { refund: undefined, unresolved };
       for (const i of changed) {
         i.status = 'CANCELLED';
         i.cancelReason = UNCLAIMED_REASON;
@@ -535,7 +540,7 @@ export class MemoryShopOrderStore implements ShopOrderStore {
       this.refunds.set(refundId, row);
       this.writes++;
       const { resolvedAtMs: _r, ...out } = row;
-      return { ...out };
+      return { refund: { ...out }, unresolved };
     });
   }
 
@@ -544,7 +549,7 @@ export class MemoryShopOrderStore implements ShopOrderStore {
       .filter((r) => r.kind === 'UNCLAIMED' && (r.status === 'REQUESTED' || r.status === 'CANCEL_PENDING') && r.nextAtMs !== null && r.nextAtMs <= nowMs)
       .sort((a, b) => (a.nextAtMs ?? 0) - (b.nextAtMs ?? 0))
       .slice(0, limit)
-      .map(({ resolvedAtMs: _r, ...r }) => ({ ...r, refundAttempt: this.#refundDepthOf(r.refundId) }));
+      .map(({ resolvedAtMs: _r, ...r }) => ({ ...r, ...this.#placeInChain(r.refundId) }));
   }
 
   async dueUserRefunds(nowMs: number, limit: number): Promise<RefundRow[]> {
@@ -552,7 +557,7 @@ export class MemoryShopOrderStore implements ShopOrderStore {
       .filter((r) => r.kind !== 'UNCLAIMED' && (r.status === 'REQUESTED' || r.status === 'CANCEL_PENDING') && r.accountRequiredAtMs === null && r.nextAtMs !== null && r.nextAtMs <= nowMs)
       .sort((a, b) => (a.nextAtMs ?? 0) - (b.nextAtMs ?? 0))
       .slice(0, limit)
-      .map(({ resolvedAtMs: _r, ...r }) => ({ ...r, refundAttempt: this.#refundDepthOf(r.refundId) }));
+      .map(({ resolvedAtMs: _r, ...r }) => ({ ...r, ...this.#placeInChain(r.refundId) }));
   }
 
   async refundResult(
@@ -623,8 +628,20 @@ export class MemoryShopOrderStore implements ShopOrderStore {
       const detail = this.#owned(i.orderId, i.accountId);
       if (detail.order.fulfillment === 'WALLET' && i.entryOpensAtMs === undefined) throw entryStarted();
       const selection = resolveCancelItems(detail, i.itemIds, i.entryOpensAtMs, i.nowMs);
+      const itemIds = selection.items.map((x) => x.itemId);
+      const nextAtMs = i.nowMs + REFUND_RETRY_DELAYS_MIN[0] * 60_000;
+      const plan = planCancellation(this.#refundsOf(i.orderId), { itemIds, amount: selection.amount, virtualAccount: i.virtualAccount === true });
       for (const item of selection.items) {
         if ([...this.refundItems.values()].some((c) => c.itemId === item.itemId && c.resolvedAtMs === null)) throw merchCancelNotAllowed();
+      }
+      if (plan.kind === 'REVIVE') {
+        const tip = this.refunds.get(plan.chain[plan.chain.length - 1]!.refundId)!;
+        Object.assign(tip, { status: 'REQUESTED', attempts: 0, failReason: null, nextAtMs, resolvedAtMs: null } satisfies Partial<RefundState>);
+        for (const c of this.refundItems.values()) if (c.refundId === tip.refundId) c.resolvedAtMs = null;
+        this.#remember(once, `cancel:${tip.refundId}`);
+        this.writes++;
+        const { resolvedAtMs: _r, ...out } = tip;
+        return { kind: 'created' as const, refund: { ...out, ...this.#placeInChain(tip.refundId) } };
       }
       const row: RefundState = {
         refundId: i.refundId,
@@ -637,13 +654,14 @@ export class MemoryShopOrderStore implements ShopOrderStore {
         alerted: false,
         kind: 'USER_CANCEL',
         attempts: 0,
-        nextAtMs: i.nowMs + REFUND_RETRY_DELAYS_MIN[0] * 60_000,
+        nextAtMs,
         accountRequiredAtMs: null,
-        itemIds: selection.items.map((x) => x.itemId),
+        itemIds,
         failReason: null,
         resolvedAtMs: null,
-        replacesRefundId: null,
-        refundAttempt: 0,
+        replacesRefundId: plan.kind === 'CONTINUE' ? plan.chain[plan.chain.length - 1]!.refundId : null,
+        refundAttempt: plan.kind === 'CONTINUE' ? plan.chain.length : 0,
+        firstRefundId: plan.kind === 'CONTINUE' ? plan.chain[0].refundId : i.refundId,
       };
       this.refunds.set(i.refundId, row);
       for (const id of row.itemIds) this.refundItems.set(`${i.refundId}|${id}`, { refundId: i.refundId, itemId: id, resolvedAtMs: null });
@@ -681,9 +699,11 @@ export class MemoryShopOrderStore implements ShopOrderStore {
       if (seen !== undefined) return { kind: 'replay', resultRef: seen };
       const o = this.orders.get(i.orderId);
       if (!o || o.accountId !== i.accountId) throw orderNotFound();
-      const target = refundAccountRetryTarget(this.#refundsOf(i.orderId), i.cancellationId);
+      const rows = this.#refundsOf(i.orderId);
+      const target = refundAccountRetryTarget(rows, i.cancellationId);
       if (!target) throw orderNotFound();
       assertRefundAccountRetryable(target);
+      assertItemsStillRefundable(target, rows, new Map([...this.items.values()].filter((x) => x.orderId === i.orderId).map((x) => [x.itemId, x.status])));
       const tip = target.row;
       // 항목 하나에 진행 중 환급 하나(부분 유일 인덱스와 같은 규칙)
       const busy = new Set([...this.refundItems.values()].filter((c) => c.resolvedAtMs === null).map((c) => c.itemId));
@@ -704,6 +724,7 @@ export class MemoryShopOrderStore implements ShopOrderStore {
         accountRequiredAtMs: null,
         replacesRefundId: tip.refundId,
         refundAttempt: target.attemptNo + 1,
+        firstRefundId: target.chain[0].refundId,
         failReason: null,
         resolvedAtMs: null,
       };

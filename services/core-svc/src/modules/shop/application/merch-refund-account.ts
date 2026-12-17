@@ -3,7 +3,7 @@
 // 결제사 계좌 거절로 끝난 merch_refund(REJECTED·fail_reason REFUND_ACCOUNT_REQUIRED·account_required_at 있음)에만 계좌를 받는다.
 // 차례: 멱등 다시 오기(새 행의 주문이 경로 주문이고 세션 계정의 것일 때만, 아니면 404, ADR-0337 결정 6) → 계좌 모양(400) → 주문 소유·취소 행(없거나 남의 주문은 같은 404) → 자격·시도 상한(409) →
 // 재인증(op SHOP_CANCEL_REFUND_ACCOUNT, act FAN_HIGH_RISK, 403·503) → 행 잠금 안에서 새 merch_refund 행(새 UUIDv7 취소 ID,
-// replaces_refund_id = 옛 행, 같은 kind·amount·사유)과 새 merch_refund_item 자리·멱등 기록 커밋 → 새 취소 ID로 CancelPayment → 답 반영.
+// replaces_refund_id = 옛 행, 같은 kind·amount·사유)과 새 merch_refund_item 자리·멱등 기록 커밋 → 사슬 첫 행의 ID와 시도 번호로 CancelPayment(ADR-0474) → 답 반영.
 // 옛 행은 REJECTED 그대로 두고, 계좌는 이 호출 안에서만 쓰며 저장·로그·사건·Outbox·지표 어디에도 남기지 않는다(POL-014).
 import { uuidv7, type Clock, type IdempotencyRequest } from '@peaket/platform';
 import { refundAccountShape } from '@peaket/validation/refund-account';
@@ -13,6 +13,7 @@ import {
   dependencyUnavailable,
   MerchCancelNotAllowed,
   orderNotFound,
+  RefundAccountAttemptsExhausted,
   REFUND_ACCOUNT_RETRY_MS,
   ReauthRequired,
   refundAccountRequired,
@@ -82,6 +83,7 @@ export class MerchRefundAccount {
       assertRefundAccountRetryable(target);
     } catch (e) {
       this.d.signals?.refundAccount('rejected');
+      this.#logExhausted(e, orderId);
       throw e;
     }
     // 재인증은 자격 확인 뒤에 본다(계좌 대기가 아닌 취소에 토큰을 쓰지 않는다). 막히면 새 행·payment 0이다(R-T43 ②)
@@ -107,6 +109,7 @@ export class MerchRefundAccount {
       created = await this.d.store.beginAccountRetry(once, { cancellationId, orderId, accountId: i.accountId, refundId, nowMs: this.d.clock.now() });
     } catch (e) {
       if (e instanceof MerchCancelNotAllowed) this.d.signals?.refundAccount('rejected');
+      this.#logExhausted(e, orderId);
       throw e;
     }
     if (created.kind === 'replay') return this.#replay(i, created.resultRef, once.operation);
@@ -114,10 +117,10 @@ export class MerchRefundAccount {
     const newId = created.refund.refundId;
     const amount = created.refund.amount;
     if (created.refund.paymentId === null) throw dependencyUnavailable();
-    // 새 취소 ID의 멱등키에 계좌 다시 받기 시도 번호를 실어 보낸다(재시도가 같은 키를 쓰게, ADR-0316)
+    // 사슬 첫 행의 ID와 시도 번호로 부른다(멱등키 cancel-{첫 ID}-a{n}, 재시도도 같은 키, ADR-0474 결정 5)
     const outcome = await this.d.payments.cancel({
       paymentId: created.refund.paymentId,
-      cancellationId: newId,
+      cancellationId: created.refund.firstRefundId ?? newId,
       amount,
       reason: created.refund.reason,
       refundAccount: shape.value,
@@ -143,6 +146,12 @@ export class MerchRefundAccount {
     await this.#record(newId, amount, outcome, settledAt, { attempts: 0, nextAtMs: settledAt + (refundRetryNextDelayMs(0) ?? REFUND_ACCOUNT_RETRY_MS) });
     this.d.signals?.refundAccount('pending');
     return { cancellationId: newId, status: 'REFUND_PENDING', refundAmount: amount };
+  }
+
+  /** 계좌 다시 받기 횟수를 다 써 409로 답할 때마다 알린다: 그 환급은 자동으로 끝나지 않는다 */
+  #logExhausted(e: unknown, orderId: string): void {
+    if (!(e instanceof RefundAccountAttemptsExhausted)) return;
+    this.#log.error({ kind: 'merch-refund-account-attempts-exhausted', severity: 'SEV2', orderId }, '굿즈 환급 계좌 다시 받기 횟수를 다 썼다(사람이 본다, RB-19)');
   }
 
   /**

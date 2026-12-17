@@ -220,6 +220,8 @@ export class GrpcMerchPayments implements MerchPayments {
           reason: c.reason,
           // 계좌 다시 받기 시도 번호. 0/없음은 첫 시도라 싣지 않는다(멱등키 cancel-{id}, ADR-0316)
           ...(c.refundAttempt === undefined || c.refundAttempt === 0 ? {} : { refund_attempt: c.refundAttempt }),
+          // 굿즈는 같은 환급에 늘 같은 취소 ID(사슬 첫 행)를 쓴다. payment-svc가 다른 ID를 다른 환급으로 봐도 된다(ADR-0474 결정 8)
+          distinct_refund: true,
           ...(c.scope === undefined ? {} : { scope: 'CANCEL_SCOPE_DEPOSIT_ONLY' }),
           ...(c.refundAccount === undefined
             ? {}

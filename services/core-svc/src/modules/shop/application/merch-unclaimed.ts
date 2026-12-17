@@ -6,7 +6,7 @@
 //   3일 [가정] 넘게 끝나지 않으면 SEV2 한 줄. REJECTED → SEV2 한 줄(kind merch-refund-rejected, 주문 ID만)과 환급 행은 그대로(REJECTED).
 import { uuidv7, type Clock } from '@peaket/platform';
 import { isBusinessDay, kstDateOf, kstMinuteOfDay } from '../domain/business-day.js';
-import { REFUND_OVERDUE_MS, UNCLAIMED_REASON, UNCLAIMED_RUN_MINUTE_KST, unclaimedDue } from '../domain/merch-order.js';
+import { REFUND_OVERDUE_MS, type RefundUnresolvedReason, UNCLAIMED_REASON, UNCLAIMED_RUN_MINUTE_KST, unclaimedDue } from '../domain/merch-order.js';
 import type { CancelOutcome, MerchPayments, RefundRow, ShopOrderStore } from '../domain/merch-ports.js';
 import { type ShopLogger, type ShopSignals, silentShopLogger } from './shop-signals.js';
 
@@ -43,9 +43,11 @@ export class MerchUnclaimed {
       if (signal?.aborted) break;
       const due = c.items.filter((i) => unclaimedDue(i.lastSlotEndsAtMs, now));
       if (due.length === 0) continue;
-      const refund = await this.d.store.cancelUnclaimed(c.orderId, due.map((i) => i.itemId), uuidv7(this.d.clock), now);
+      const { refund, unresolved } = await this.d.store.cancelUnclaimed(c.orderId, due.map((i) => i.itemId), uuidv7(this.d.clock), now);
+      // 뺀 항목은 다음 영업일에도 대상이라 풀릴 때까지 날마다 다시 알린다
+      if (unresolved) this.#log.error({ kind: 'merch-refund-unresolved', severity: 'SEV2', orderId: c.orderId, reason: 'unclaimed' satisfies RefundUnresolvedReason }, '앞 환급의 결과를 몰라 미수령 자동 취소에서 항목을 뺐다(사람이 본다, RB-19)');
       if (!refund) continue;
-      cancelled += due.length;
+      cancelled += refund.itemIds.length;
       refunds++;
       await this.#call(refund, this.d.clock.now());
     }
@@ -66,7 +68,7 @@ export class MerchUnclaimed {
       this.#log.error({ kind: 'merch-refund-overdue', severity: 'SEV2', orderId: r.orderId }, '미수령 환급이 3일 넘게 끝나지 않았다');
       alerted = true;
     }
-    const outcome: CancelOutcome = r.paymentId ? await this.d.payments.cancel({ paymentId: r.paymentId, cancellationId: r.refundId, amount: r.amount, reason: UNCLAIMED_REASON, refundAttempt: r.refundAttempt }) : 'UNKNOWN';
+    const outcome: CancelOutcome = r.paymentId ? await this.d.payments.cancel({ paymentId: r.paymentId, cancellationId: r.firstRefundId ?? r.refundId, amount: r.amount, reason: UNCLAIMED_REASON, refundAttempt: r.refundAttempt }) : 'UNKNOWN';
     if (outcome === 'REJECTED') this.#log.error({ kind: 'merch-refund-rejected', severity: 'SEV2', orderId: r.orderId }, '미수령 환급을 결제사가 거절했다');
     this.d.signals?.refund(outcome === 'CANCELLED' ? 'cancelled' : outcome === 'REJECTED' ? 'rejected' : 'pending');
     await this.d.store.refundResult(r.refundId, outcome, now, alerted === undefined ? {} : { alerted });

@@ -192,6 +192,7 @@ export type CancelOutcome = 'CANCELLED' | 'CANCEL_PENDING' | 'REFUND_ACCOUNT_REQ
 /** 결제사 취소 입력. 계좌는 이 호출 안에서만 쓰고 저장하지 않는다(ADR-0050 결정 3) */
 export interface CancelInput {
   paymentId: string;
+  /** 환급 사슬 첫 행의 ID. 같은 환급은 시도가 바뀌어도 이 값이 같다(ADR-0474 결정 5·8) */
   cancellationId: string;
   amount: number;
   reason: string;
@@ -327,6 +328,8 @@ export interface RefundRow {
   replacesRefundId?: string | null | undefined;
   /** 계좌 다시 받기 시도 번호(원래 행 0, `replaces_refund_id` 사슬의 깊이). 결제사 멱등키를 가른다 */
   refundAttempt?: number | undefined;
+  /** 사슬 첫 행의 ID. payment-svc에는 이 ID와 시도 번호로 부른다(ADR-0474 결정 5). 비면 이 행이 첫 행이다 */
+  firstRefundId?: string | undefined;
   /** 값 없는 실패 이름표(REFUND_ACCOUNT_REQUIRED·PG_REJECTED·RETRY_EXHAUSTED) */
   failReason?: string | null | undefined;
 }
@@ -345,12 +348,14 @@ export interface CancelRowView {
 
 /** 구매자 취소 만들기. 저장소가 주문·항목을 잠그고 자격을 다시 보고 금액을 계산한다 */
 export interface NewCancellation {
-  /** 환급 행 ID = 결제사 취소 ID(UUIDv7) */
+  /** 새 환급 행의 ID(UUIDv7). 멈춘 행을 되살리면 쓰지 않는다 */
   refundId: string;
   orderId: string;
   accountId: string;
   itemIds: string[];
   nowMs: number;
+  /** 가상계좌로 결제했는가. 결과를 모른 앞 환급을 새 행으로 이을지 되살릴지 가른다(ADR-0474 결정 6). 없으면 카드로 본다 */
+  virtualAccount?: boolean | undefined;
   /** 부가 상품의 연결 회차 입장 시작(ms). 모르면 없다 */
   entryOpensAtMs?: number | undefined;
 }
@@ -457,8 +462,11 @@ export interface ShopOrderStore {
   // ---- 미수령(ADR-0301 결정 5) ----
   /** PAID 현장 수령 주문의 READY 항목과 그 상품·회차의 마지막 시간대 끝(끝이 nowMs 이전인 것만) */
   unclaimedCandidates(nowMs: number, limit: number): Promise<UnclaimedCandidate[]>;
-  /** 한 트랜잭션: 항목 READY → CANCELLED(cancel_reason UNCLAIMED, 조건부)와 환급 행 REQUESTED. 바뀐 항목이 없으면 undefined */
-  cancelUnclaimed(orderId: string, itemIds: readonly string[], refundId: string, nowMs: number): Promise<RefundRow | undefined>;
+  /**
+   * 한 트랜잭션: 항목 READY → CANCELLED(cancel_reason UNCLAIMED, 조건부)와 환급 행 REQUESTED. 바뀐 항목이 없으면 refund가 없다.
+   * 앞 환급이 끝나지 않았거나 끝났거나 결과를 모른 항목은 뺀다(splitUnclaimed). 결과를 몰라 뺀 항목이 있으면 unresolved가 참이다
+   */
+  cancelUnclaimed(orderId: string, itemIds: readonly string[], refundId: string, nowMs: number): Promise<{ refund: RefundRow | undefined; unresolved: boolean }>;
   /** 다음 시각이 된 REQUESTED·CANCEL_PENDING 환급(미수령 자동 취소 몫) */
   dueRefunds(nowMs: number, limit: number): Promise<RefundRow[]>;
   /**
@@ -472,7 +480,11 @@ export interface ShopOrderStore {
     o?: { alerted?: boolean; attempts?: number; nextAtMs?: number | null; failReason?: string; accountRequiredAtMs?: number },
   ): Promise<void>;
   // ---- 구매자 취소·반품(BAT-605, ADR-0315) ----
-  /** 주문 행·항목을 잠그고 자격을 다시 본 뒤 환급 행(REQUESTED)·항목 환급 자리(merch_refund_item)·멱등 기록을 한 트랜잭션으로 쓴다. 항목 상태는 바꾸지 않는다 */
+  /**
+   * 주문 행·항목을 잠그고 자격을 다시 본 뒤 환급 행(REQUESTED)·항목 환급 자리(merch_refund_item)·멱등 기록을 한 트랜잭션으로 쓴다. 항목 상태는 바꾸지 않는다.
+   * 고른 항목의 앞 환급에 따라 새 행이거나, 앞 사슬을 이은 새 행이거나, 되살린 앞 행이다(planCancellation).
+   * @throws ShopProblem 409 merch-cancel-not-allowed(RefundUnresolved면 부른 쪽이 SEV2를 남긴다)
+   */
   createCancellation(once: IdempotencyRequest, i: NewCancellation): Promise<{ kind: 'created'; refund: RefundRow } | { kind: 'replay'; resultRef: string }>;
   /** 멱등 다시 오기의 결과 참조 `cancel:{환급 ID}`를 응답으로 바꾼다. 없으면 undefined */
   cancelView(refundId: string): Promise<CancelRowView | undefined>;
@@ -485,7 +497,8 @@ export interface ShopOrderStore {
   /**
    * 한 트랜잭션: 주문 행 잠금 → 소유·사슬 끝 행 자격·시도 상한 다시 보기 → 새 `merch_refund` 행(`replaces_refund_id` = 끝 행, 같은 kind·amount·사유)
    * 과 새 `merch_refund_item` 자리, 멱등 기록. 옛 행은 `REJECTED` 그대로 둔다. 항목 상태는 바꾸지 않는다.
-   * @throws ShopProblem 404 not-found · MerchCancelNotAllowed(409, 자격·상한·자리 경합)
+   * 같은 항목의 다른 환급과 항목의 지금 상태도 본다(assertItemsStillRefundable).
+   * @throws ShopProblem 404 not-found · MerchCancelNotAllowed(409, 자격·상한·자리 경합·다른 환급)
    */
   beginAccountRetry(once: IdempotencyRequest, i: BeginRefundAccountRetry): Promise<{ kind: 'created'; refund: RefundRow } | { kind: 'replay'; resultRef: string }>;
   /** 반품 요청: 주문 행·항목을 잠그고 자격을 다시 본 뒤 항목 RETURN_REQUESTED·사유·송장·기한과 멱등 기록을 한 트랜잭션으로 쓴다 */

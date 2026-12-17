@@ -41,9 +41,9 @@ export class MerchRefundRetry {
   }
 
   async #one(r: RefundRow, now: number, out: RefundRetryTick): Promise<void> {
-    // 계좌 다시 받기 뒤의 행은 같은 취소 ID·같은 시도 번호로 다시 부른다(멱등키 cancel-{id}-a{n}, ADR-0316)
+    // 계좌 다시 받기 뒤의 행은 사슬 첫 행의 ID·같은 시도 번호로 다시 부른다(멱등키 cancel-{첫 ID}-a{n}, ADR-0474 결정 5)
     const outcome: CancelOutcome =
-      r.paymentId === null ? 'UNKNOWN' : await this.d.payments.cancel({ paymentId: r.paymentId, cancellationId: r.refundId, amount: r.amount, reason: r.reason, refundAttempt: r.refundAttempt });
+      r.paymentId === null ? 'UNKNOWN' : await this.d.payments.cancel({ paymentId: r.paymentId, cancellationId: r.firstRefundId ?? r.refundId, amount: r.amount, reason: r.reason, refundAttempt: r.refundAttempt });
     const attempts = r.attempts + 1;
     if (outcome === 'CANCELLED') {
       await this.d.store.refundResult(r.refundId, outcome, now, { attempts });

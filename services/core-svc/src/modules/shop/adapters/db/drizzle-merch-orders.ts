@@ -23,6 +23,7 @@ import type {
 } from '../../domain/merch-ports.js';
 import {
   acceptBlocker,
+  assertItemsStillRefundable,
   assertRefundAccountRetryable,
   attemptStartBlocker,
   type AcceptBody,
@@ -39,7 +40,10 @@ import {
   type PaymentRef,
   type PickupSlotRecord,
   REFUND_ACCOUNT_RETRY_MS,
+  planCancellation,
   refundAccountRetryTarget,
+  type RefundChain,
+  splitUnclaimed,
   REFUND_RETRY_DELAYS_MIN,
   REFUND_RETRY_MAX,
   REFUND_RETRY_MS,
@@ -172,8 +176,9 @@ function refundOf(r: Row): RefundRow {
     nextAtMs: d(r.next_at)?.getTime() ?? null,
     accountRequiredAtMs: d(r.account_required_at)?.getTime() ?? null,
     replacesRefundId: (r.replaces_refund_id as string | null) ?? null,
-    // 사슬 깊이(원래 행 0). dueRefunds·dueUserRefunds가 재귀 질의로 `refund_depth`를 싣고, 나머지는 0이다
+    // 사슬 깊이(원래 행 0)와 첫 행의 ID. dueRefunds·dueUserRefunds가 재귀 질의로 싣고, 나머지는 0과 빈 값이다
     refundAttempt: n(r.refund_depth ?? 0),
+    firstRefundId: (r.first_refund_id as string | null | undefined) ?? undefined,
     failReason: (r.fail_reason as string | null) ?? null,
   };
 }
@@ -742,29 +747,34 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
     return [...byOrder.values()];
   }
 
-  async cancelUnclaimed(orderId: string, itemIds: readonly string[], refundId: string, nowMs: number): Promise<RefundRow | undefined> {
+  async cancelUnclaimed(orderId: string, itemIds: readonly string[], refundId: string, nowMs: number): Promise<{ refund: RefundRow | undefined; unresolved: boolean }> {
     return this.db.transaction(async (tx) => {
       const now = new Date(nowMs);
       // 구매자 취소(createCancellation)와 같은 주문 행 잠금으로 줄을 세운다(RV-29).
       // 구매자의 미커밋 환급 행·자리는 이 잠금이 풀린 뒤의 문장에서 보인다.
       await tx.execute(sql`select id from merch_order where id = ${orderId} for update`);
+      // 앞 환급이 끝나지 않았거나 끝났거나 결과를 모른 항목은 뺀다(ADR-0474 결정 6). 이 값만으로 가르고 다시 읽지 않는다: 환급 결과 반영은 주문 행을 잠그지 않아 읽은 뒤 풀릴 수 있다
+      const { refundable, unresolved: unknown } = splitUnclaimed(await this.#refundsOf(tx, orderId), itemIds);
+      const unresolved =
+        unknown.length > 0 && rowsOf(await tx.execute(sql`select 1 from merch_order_item where id = any(${sql.param(unknown)}::uuid[]) and status = 'READY' limit 1`)).length > 0;
+      if (refundable.length === 0) return { refund: undefined, unresolved };
       // 교환권 확인(READY → PICKED_UP)과 같은 항목에 겹쳐도 READY일 때만 바꾸므로 하나만 이긴다(docs/data.md §5).
       // 구매자 취소가 진행 중인 항목(활성 merch_refund_item)은 건너뛴다(RV-03, 이중 환급 0)
       const changed = rowsOf(
         await tx.execute(sql`
           update merch_order_item set status = 'CANCELLED', cancel_reason = ${UNCLAIMED_REASON}
-          where order_id = ${orderId} and id = any(${sql.param([...itemIds])}::uuid[]) and status = 'READY'
+          where order_id = ${orderId} and id = any(${sql.param(refundable)}::uuid[]) and status = 'READY'
             and not exists (select 1 from merch_refund_item ri where ri.item_id = merch_order_item.id and ri.resolved_at is null)
           returning id, quantity, unit_amount`),
       );
-      if (changed.length === 0) return undefined;
+      if (changed.length === 0) return { refund: undefined, unresolved };
       const amount = changed.reduce((s, x) => s + n(x.quantity) * n(x.unit_amount), 0);
       const ids = changed.map((x) => String(x.id));
       await tx.execute(sql`
         insert into merch_refund (id, order_id, item_ids, amount, reason, status, kind, attempts, next_at, alerted, created_at, updated_at)
         values (${refundId}, ${orderId}, ${sql.param(ids)}::uuid[], ${amount}, ${UNCLAIMED_REASON}, 'REQUESTED', 'UNCLAIMED', 0, ${new Date(nowMs + REFUND_RETRY_MS)}, false, ${now}, ${now})`);
       const p = rowsOf(await tx.execute(sql`select payment_id from merch_order where id = ${orderId}`));
-      return {
+      const refund: RefundRow = {
         refundId,
         orderId,
         paymentId: (p[0]?.payment_id as string | null) ?? null,
@@ -782,17 +792,18 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
         refundAttempt: 0,
         failReason: null,
       };
+      return { refund, unresolved };
     });
   }
 
   async dueRefunds(nowMs: number, limit: number): Promise<RefundRow[]> {
     const r = await this.db.db.execute(sql`
-      with recursive refund_chain(id, depth) as (
-        select id, 0 from merch_refund where replaces_refund_id is null
+      with recursive refund_chain(id, depth, first_id) as (
+        select id, 0, id from merch_refund where replaces_refund_id is null
         union all
-        select f.id, c.depth + 1 from merch_refund f join refund_chain c on f.replaces_refund_id = c.id
+        select f.id, c.depth + 1, c.first_id from merch_refund f join refund_chain c on f.replaces_refund_id = c.id
       )
-      select f.*, o.payment_id, coalesce(rc.depth, 0) as refund_depth from merch_refund f join merch_order o on o.id = f.order_id
+      select f.*, o.payment_id, coalesce(rc.depth, 0) as refund_depth, rc.first_id as first_refund_id from merch_refund f join merch_order o on o.id = f.order_id
       left join refund_chain rc on rc.id = f.id
       where f.kind = 'UNCLAIMED' and f.status in ('REQUESTED', 'CANCEL_PENDING') and f.next_at <= ${new Date(nowMs)} order by f.next_at limit ${limit}`);
     return rowsOf(r).map(refundOf);
@@ -800,12 +811,12 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
 
   async dueUserRefunds(nowMs: number, limit: number): Promise<RefundRow[]> {
     const r = await this.db.db.execute(sql`
-      with recursive refund_chain(id, depth) as (
-        select id, 0 from merch_refund where replaces_refund_id is null
+      with recursive refund_chain(id, depth, first_id) as (
+        select id, 0, id from merch_refund where replaces_refund_id is null
         union all
-        select f.id, c.depth + 1 from merch_refund f join refund_chain c on f.replaces_refund_id = c.id
+        select f.id, c.depth + 1, c.first_id from merch_refund f join refund_chain c on f.replaces_refund_id = c.id
       )
-      select f.*, o.payment_id, coalesce(rc.depth, 0) as refund_depth from merch_refund f join merch_order o on o.id = f.order_id
+      select f.*, o.payment_id, coalesce(rc.depth, 0) as refund_depth, rc.first_id as first_refund_id from merch_refund f join merch_order o on o.id = f.order_id
       left join refund_chain rc on rc.id = f.id
       where f.kind in ('USER_CANCEL', 'RETURN') and f.status in ('REQUESTED', 'CANCEL_PENDING')
         and f.account_required_at is null and f.next_at <= ${new Date(nowMs)} order by f.next_at limit ${limit}`);
@@ -872,9 +883,16 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
         const ids = selection.items.map((x) => x.itemId);
         const amount = selection.amount;
         const now = new Date(i.nowMs);
+        const nextAtMs = i.nowMs + REFUND_RETRY_DELAYS_MIN[0] * 60_000;
+        const plan = planCancellation(await this.#refundsOf(tx, i.orderId), { itemIds: ids, amount, virtualAccount: i.virtualAccount === true });
+        if (plan.kind === 'REVIVE') {
+          const refund = await this.#reviveRefund(tx, plan.chain, { paymentId: detail.order.paymentId, nowMs: i.nowMs, nextAtMs });
+          return { resultRef: `cancel:${refund.refundId}`, value: { kind: 'created' as const, refund } };
+        }
+        const replaces = plan.kind === 'CONTINUE' ? plan.chain[plan.chain.length - 1]!.refundId : null;
         await tx.execute(sql`
-          insert into merch_refund (id, order_id, item_ids, amount, reason, status, kind, attempts, next_at, alerted, created_at, updated_at)
-          values (${i.refundId}, ${i.orderId}, ${sql.param(ids)}::uuid[], ${amount}, 'USER_CANCEL', 'REQUESTED', 'USER_CANCEL', 0, ${new Date(i.nowMs + REFUND_RETRY_DELAYS_MIN[0] * 60_000)}, false, ${now}, ${now})`);
+          insert into merch_refund (id, order_id, item_ids, amount, reason, status, kind, attempts, next_at, alerted, created_at, updated_at, replaces_refund_id)
+          values (${i.refundId}, ${i.orderId}, ${sql.param(ids)}::uuid[], ${amount}, 'USER_CANCEL', 'REQUESTED', 'USER_CANCEL', 0, ${new Date(nextAtMs)}, false, ${now}, ${now}, ${replaces})`);
         // 항목 하나에 진행 중 환급 하나(부분 유일). 같은 항목에 다른 환급이 겹치면 409로 끝난다
         try {
           for (const id of ids) await tx.execute(sql`insert into merch_refund_item (refund_id, item_id) values (${i.refundId}, ${id})`);
@@ -894,16 +912,32 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
           alerted: false,
           kind: 'USER_CANCEL',
           attempts: 0,
-          nextAtMs: i.nowMs + REFUND_RETRY_DELAYS_MIN[0] * 60_000,
+          nextAtMs,
           accountRequiredAtMs: null,
-          replacesRefundId: null,
-          refundAttempt: 0,
+          replacesRefundId: replaces,
+          refundAttempt: plan.kind === 'CONTINUE' ? plan.chain.length : 0,
+          firstRefundId: plan.kind === 'CONTINUE' ? plan.chain[0].refundId : i.refundId,
           failReason: null,
         };
         return { resultRef: `cancel:${i.refundId}`, value: { kind: 'created' as const, refund } };
       }),
     );
     return 'replay' in r ? { kind: 'replay', resultRef: r.replay } : r.value;
+  }
+
+  /** 다시 부르기를 다 써 멈춘 카드 환급을 되살린다: 새 행 없이 같은 취소 ID로 다시 부르게 하고 항목 자리를 다시 잡는다(ADR-0474 결정 6). 주문 행 잠금 안에서 부른다 */
+  async #reviveRefund(tx: DbTransaction, chain: RefundChain, x: { readonly paymentId: string | null; readonly nowMs: number; readonly nextAtMs: number }): Promise<RefundRow> {
+    const tip = chain[chain.length - 1]!;
+    await tx.execute(sql`
+      update merch_refund set status = 'REQUESTED', attempts = 0, fail_reason = null, next_at = ${new Date(x.nextAtMs)}, updated_at = ${new Date(x.nowMs)}
+      where id = ${tip.refundId} and status = 'REJECTED'`);
+    try {
+      await tx.execute(sql`update merch_refund_item set resolved_at = null where refund_id = ${tip.refundId}`);
+    } catch (e) {
+      if (isUniqueViolation(e)) throw merchCancelNotAllowed();
+      throw e;
+    }
+    return { ...tip, paymentId: x.paymentId, status: 'REQUESTED', attempts: 0, failReason: null, nextAtMs: x.nextAtMs, refundAttempt: chain.length - 1, firstRefundId: chain[0].refundId };
   }
 
   async cancelView(refundId: string): Promise<CancelRowView | undefined> {
@@ -935,10 +969,13 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
         // 주문 행 잠금(미수령 자동 취소·구매자 취소와 같은 줄). 소유는 잠근 행에서 다시 본다
         const own = rowsOf(await tx.execute(sql`select id, payment_id from merch_order where id = ${i.orderId} and account_id = ${i.accountId} for update`));
         if (!own[0]) throw orderNotFound();
-        const target = refundAccountRetryTarget(await this.#refundsOf(tx, i.orderId), i.cancellationId);
+        const rows = await this.#refundsOf(tx, i.orderId);
+        const target = refundAccountRetryTarget(rows, i.cancellationId);
         if (!target) throw orderNotFound();
         // 그사이 다른 요청이 새 행을 만들었으면 끝 행이 REQUESTED라 409다(자격 다시 보기)
         assertRefundAccountRetryable(target);
+        const items = rowsOf(await tx.execute(sql`select id, status from merch_order_item where order_id = ${i.orderId}`));
+        assertItemsStillRefundable(target, rows, new Map(items.map((x) => [String(x.id), x.status as ShopOrderItem['status']])));
         const tip = target.row;
         const now = new Date(i.nowMs);
         const paymentId = (own[0].payment_id as string | null) ?? null;
@@ -969,6 +1006,7 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
           accountRequiredAtMs: null,
           replacesRefundId: tip.refundId,
           refundAttempt: target.attemptNo + 1,
+          firstRefundId: target.chain[0].refundId,
           failReason: null,
         };
         return { resultRef: `cancel:${i.refundId}`, value: { kind: 'created' as const, refund } };
@@ -977,7 +1015,7 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
     return 'replay' in r ? { kind: 'replay', resultRef: r.replay } : r.value;
   }
 
-  /** 그 주문의 환급 행 전부(사슬 따라가기용). 적은 수라 한 번에 읽는다 */
+  /** 그 주문의 환급 행 전부. 사슬로 묶어 가르므로 한 문장으로 읽는다 */
   async #refundsOf(db: { execute: (q: SQL) => Promise<{ rows: unknown[] }> }, orderId: string): Promise<RefundRow[]> {
     return rowsOf(await db.execute(sql`select * from merch_refund where order_id = ${orderId} order by created_at, id`)).map(refundOf);
   }

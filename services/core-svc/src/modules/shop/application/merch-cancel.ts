@@ -1,7 +1,7 @@
 // 굿즈·부가 상품 구매자 취소(POST /v1/shop/orders/{orderId}/cancellations, ADR-0315, POL-016 §1.4, P-T59 ④·P-T61·P-T63·P-T64·V-T35 ③).
 // 차례: 멱등 다시 오기(취소 행의 주문이 경로 주문이고 세션 계정의 것일 때만, 아니면 404, ADR-0337 결정 6) → 주문 소유(남의 주문·없는 주문 같은 404) → 항목·자격(READY, 부가 상품은 입장 시작 전, 에스크로는 전체만) →
 // 계좌 모양(400) → 결제 원장 읽기(가상계좌였는지, 실패 503) → 가상계좌인데 계좌 없음(422) → 재인증(계좌를 보낸 요청, 403·503) →
-// 환급 행·항목 자리·멱등 기록을 한 트랜잭션으로(항목 상태는 아직 바꾸지 않는다) → CancelPayment(같은 취소 ID) → 결과 반영.
+// 환급 행·항목 자리·멱등 기록을 한 트랜잭션으로(항목 상태는 아직 바꾸지 않는다, 결과를 모른 앞 환급이 있으면 새로 시작하지 않고 잇는다) → CancelPayment(환급 사슬 첫 행의 ID) → 결과 반영.
 // 계좌는 이 요청 안에서만 쓰고 저장·로그하지 않는다. 카드 결제에 온 계좌는 결제사로 보내지 않는다.
 import { uuidv7, type Clock, type IdempotencyRequest } from '@peaket/platform';
 import { refundAccountShape, type RefundAccountValue } from '@peaket/validation/refund-account';
@@ -15,6 +15,7 @@ import {
   refundRetryNextDelayMs,
   reauthRequired,
   reauthUnavailable,
+  RefundUnresolved,
   resolveCancelItems,
   type CancelStatus,
   type ShopOrderDetail,
@@ -118,26 +119,34 @@ export class MerchCancel {
       }
       this.d.signals?.reauth('accepted', 'ok');
     }
-    const refundId = uuidv7(this.d.clock);
-    const created = await this.d.store.createCancellation(once, {
-      refundId,
-      orderId: detail.order.orderId,
-      accountId,
-      itemIds: selection.items.map((i) => i.itemId),
-      nowMs,
-      ...(entryOpensAtMs === undefined ? {} : { entryOpensAtMs }),
-    });
+    let created;
+    try {
+      created = await this.d.store.createCancellation(once, {
+        refundId: uuidv7(this.d.clock),
+        orderId: detail.order.orderId,
+        accountId,
+        itemIds: selection.items.map((i) => i.itemId),
+        nowMs,
+        virtualAccount: payment.virtualAccountPaid === true,
+        ...(entryOpensAtMs === undefined ? {} : { entryOpensAtMs }),
+      });
+    } catch (e) {
+      if (e instanceof RefundUnresolved) this.#log.error({ kind: 'merch-refund-unresolved', severity: 'SEV2', orderId: detail.order.orderId, reason: e.reason }, '결과를 모른 앞 환급과 이을 수 없어 굿즈 취소를 받지 않았다(사람이 본다, RB-19)');
+      throw e;
+    }
     if (created.kind === 'replay') return this.#replay(accountId, orderId, created.resultRef, once.operation);
-    const amount = created.refund.amount;
+    // 되살린 앞 행이면 새로 만든 ID가 아니다
+    const { refundId, amount } = created.refund;
     // 카드 결제에 온 계좌는 결제사로 보내지 않는다(P-T63 ④)
     const sendAccount = payment.virtualAccountPaid === true ? account : undefined;
     const paymentId = detail.order.paymentId ?? created.refund.paymentId;
     if (paymentId === null) throw dependencyUnavailable();
     const outcome = await this.d.payments.cancel({
       paymentId,
-      cancellationId: refundId,
+      cancellationId: created.refund.firstRefundId ?? refundId,
       amount,
       reason: 'USER_CANCEL',
+      ...(created.refund.refundAttempt ? { refundAttempt: created.refund.refundAttempt } : {}),
       ...(sendAccount === undefined ? {} : { refundAccount: sendAccount }),
     });
     const settledAt = this.d.clock.now();
