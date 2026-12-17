@@ -185,7 +185,21 @@ node tools/ci/ledger.mjs --check
 
 ## 실패 확인
 
-시험 담당이 기준 트리에서 새 시험을 먼저 돌려 받은 실패(어댑터 파일 없음, prod+`PEAKET_CORE_HTTP_URL`에서 `payment-reconciliation` 없음)와 통과(local·ci·demo·기존 회귀) 출력을 여기에 적는다.
+기준 트리(`71250c6f3`, 제품 코드 변경 없음)에 새 시험과 조립 시험 두 개만 넣고 다음을 돌렸다.
+
+```bash
+corepack pnpm --filter @peaket/payment-svc exec vitest run test/http-core-onsale-calendar.test.ts test/relay-app.test.ts test/payment-reconciliation.test.ts
+```
+
+결과: 시험 파일 2개 실패·1개 통과(3개), 시험 1개 실패·38개 통과(39개), 종료 코드 1.
+
+- `test/http-core-onsale-calendar.test.ts` (0 test): 파일 묶음 실패 — `Error: Cannot find module '../src/modules/payment/adapters/http-core-onsale-calendar.js' imported from .../services/payment-svc/test/http-core-onsale-calendar.test.ts`. 어댑터 파일이 아직 없다(계획대로).
+- `test/relay-app.test.ts` (8개 중 1개 실패):
+  - 실패 `P-T32_운영(PEAKET_ENV=prod)에서 PEAKET_CORE_HTTP_URL이 있으면 온세일 일정 어댑터를 붙여 대사 일을 켠다`: `AssertionError: expected undefined to match object { when: 'daily' }` — 기대 `{ "when": "daily" }`, 실제 `undefined`(relay-app.test.ts:66). 기준 트리는 prod에서 `onSaleCalendar` 옵션이 없으면 `PEAKET_CORE_HTTP_URL`이 있어도 `payment-reconciliation` 정비 일을 등록하지 않는다. 시험의 "시작 때 네트워크 요청 없음" 단언은 그 앞의 task 단언에서 멈춰 확인되지 않았다(대역은 `finally`에서 되돌린다).
+  - 통과: 새 `P-T32_온세일 일정 원천 주소가 없는 local·ci·demo 환경에서는 일정 없음으로 대사 일을 켠다`와 기존 시험 6개(M10 포함).
+- `test/payment-reconciliation.test.ts`: 31개 모두 통과(회귀).
+
+typecheck·build는 돌리지 않았다(어댑터 파일이 없어 새 시험 파일이 모듈을 찾지 못하는 기준 트리이고, 구현 뒤 계획 §8에서 돌린다).
 
 ## 리뷰
 
@@ -202,3 +216,4 @@ node tools/ci/ledger.mjs --check
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | daily-recon-prod-1218-plan | deepseek-v4.1-flash | 2026-12-18T04:15+09:00 | 2026-12-18T04:55+09:00 |
+| test | daily-recon-prod-1218-test | deepseek-v4.1-flash | 2026-12-18T04:40+09:00 | 2026-12-18T04:45+09:00 |

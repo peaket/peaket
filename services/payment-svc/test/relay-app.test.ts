@@ -54,6 +54,29 @@ describe('startPaymentRelay', () => {
     expect(on.map((t) => t.name)).toContain('payment-reconciliation');
   });
 
+  test('P-T32_운영(PEAKET_ENV=prod)에서 PEAKET_CORE_HTTP_URL이 있으면 온세일 일정 어댑터를 붙여 대사 일을 켠다', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('시작 때 네트워크 요청이 있으면 안 된다'));
+    try {
+      const tasks = resolveTasks(
+        await startedWith({
+          gateways: { of: () => undefined },
+          env: { PEAKET_ENV: 'prod', PEAKET_CORE_HTTP_URL: 'http://core-svc:8080' },
+        }),
+      );
+      expect(tasks.find((t) => t.name === 'payment-reconciliation')).toMatchObject({ when: 'daily' });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  test('P-T32_온세일 일정 원천 주소가 없는 local·ci·demo 환경에서는 일정 없음으로 대사 일을 켠다', async () => {
+    for (const env of ['local', 'ci', 'demo'] as const) {
+      const tasks = resolveTasks(await startedWith({ gateways: { of: () => undefined }, env: { PEAKET_ENV: env } }));
+      expect(tasks.find((t) => t.name === 'payment-reconciliation'), env).toMatchObject({ when: 'daily' });
+    }
+  });
+
   test('P-T32_리뷰 고침 M14: 원장을 쓰는 입금 해시 지우기는 정비 역할이 아니라 서비스 역할로 돈다(purchase-svc 릴레이와 같은 나눔)', async () => {
     const transaction = vi.fn(async () => 0);
     const serviceDatabase = { transaction } as unknown as Database;
