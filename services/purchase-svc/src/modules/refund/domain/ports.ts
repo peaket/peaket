@@ -136,16 +136,24 @@ export interface CancellationWrites {
     readonly fraudCaseId?: string;
     readonly approvalId?: string;
   }): Promise<CancellationWriteOutcome>;
-  /** 입장 기록 마감 뒤 환급할 REQUESTED와 재시도할 REFUND_PENDING(환급 시각이 지난 것) */
+  /**
+   * 입장 기록 마감 뒤 환급할 REQUESTED와 재시도할 REFUND_PENDING(환급 시각이 지난 것). 회차 취소 요청 ID가 달린 REFUND_PENDING 행은
+   * 그 항목이 ACCOUNT_PENDING이고 계좌 대기 표시가 지워진 뒤 next_refund_at이 지났을 때만 싣는다(eventOwned, FIX-ticket-cancel-refund-2026-12-17)
+   */
   dueRefunds(nowMs: number, limit: number): Promise<readonly DueRefund[]>;
   /**
    * 환급 상태 바꾸기(REFUNDED·VOIDED). 없으면 조용히 넘어간다. REFUNDED는 REFUND_PENDING 행만 바꾼다(그사이 CS가 무효로 끝낸 취소를 덮지 않는다,
-   * BAT-420 GAT-090 A3). 바꾼 행이 없으면 false를 돌려줄 수 있다(대역은 돌려주지 않아도 된다)
+   * BAT-420 GAT-090 A3). REFUNDED로 바꾼 행이 있고 그 취소의 항목이 ACCOUNT_PENDING이면 같은 트랜잭션에서 항목도 REFUNDED·next_attempt_at 빔으로 끝낸다
+   * (PENDING·UNKNOWN 등 다른 상태 항목은 건드리지 않는다, FIX-ticket-cancel-refund-2026-12-17). 바꾼 행이 없으면 false를 돌려줄 수 있다(대역은 돌려주지 않아도 된다)
    */
   updateStatus(q: { readonly cancellationId: string; readonly status: CancellationStatus; readonly nowMs: number; /** REFUND_PENDING으로 옮길 때 환급 예정 시각(FLAGGED REFUND, IR-11) */ readonly refundDueAtMs?: number }): Promise<boolean | void>;
   /** 결제사 결과 모름·일시 실패: REFUND_PENDING 행에만 다음 재시도 시각을 적는다(BAT-420 A3). 바꾼 행이 없으면 false를 돌려줄 수 있다 */
   scheduleRefundRetry(q: { readonly cancellationId: string; readonly attempts: number; readonly nextRetryAtMs: number; readonly lastError: string; readonly nowMs: number }): Promise<boolean | void>;
-  /** 재시도 소진·업무 거절: REFUND_PENDING 행에만 CS 처리함 대상 표시(refund_failed_at)를 남긴다(BAT-420 A3). 바꾼 행이 없으면 false를 돌려줄 수 있다 */
+  /**
+   * 재시도 소진·업무 거절: REFUND_PENDING 행에만 CS 처리함 대상 표시(refund_failed_at)를 남긴다(BAT-420 A3). 그 취소의 항목이 ACCOUNT_PENDING이면
+   * 같은 트랜잭션에서 항목도 FAILED·attempts·last_error·failure_case_at(이미 있으면 그대로)·next_attempt_at 빔으로 끝낸다(다른 상태 항목은 건드리지 않는다).
+   * 회차 취소 항목의 CS 건은 일괄 환불 실행기 틱 끝 다시 열기가 '일괄 환불 실패' 하나만 연다(FIX-ticket-cancel-refund-2026-12-17). 바꾼 행이 없으면 false를 돌려줄 수 있다
+   */
   markRefundFailed(q: { readonly cancellationId: string; readonly attempts: number; readonly lastError: string; readonly nowMs: number }): Promise<boolean | void>;
   /**
    * 계좌 대기(payment가 REFUND_ACCOUNT_REQUIRED, BUILD_ORDER GAT-090): REFUND_PENDING 행에 refund_account_required_at을 쓰고 next_refund_at을 비운다.
@@ -290,9 +298,9 @@ export interface RefundAccountWrites {
     readonly refundAttempt?: number;
     readonly onlyIfAttempt?: number;
   }): Promise<void>;
-  /** 결제사가 환급했다: REFUND_PENDING 행을 REFUNDED로 바꾼다(주문 전이는 CancellationWrites.updateStatus와 같은 규칙). answer는 같은 문장에서 쓴다 */
+  /** 결제사가 환급했다: REFUND_PENDING 행을 REFUNDED로 바꾼다(주문 전이는 CancellationWrites.updateStatus와 같은 규칙). 그 취소의 항목이 ACCOUNT_PENDING이면 같은 트랜잭션에서 함께 REFUNDED로 끝낸다. answer는 같은 문장에서 쓴다 */
   updateStatus(q: { readonly cancellationId: string; readonly status: CancellationStatus; readonly nowMs: number; readonly answer?: RefundAccountAnswerWrite; readonly refundDueAtMs?: number }): Promise<boolean | void>;
-  /** 결제사 업무 거절: 계좌 대기 표시를 지운 뒤 CS '환급 실패' 대상 표시(refund_failed_at)를 한 문장으로 남긴다(answer 포함) */
+  /** 결제사 업무 거절: 계좌 대기 표시를 지운 뒤 CS '환급 실패' 대상 표시(refund_failed_at)를 한 문장으로 남긴다(answer 포함). 그 취소의 항목이 ACCOUNT_PENDING이면 같은 트랜잭션에서 FAILED·failure_case_at으로 끝낸다(다른 상태 항목은 건드리지 않는다) */
   markFailed(q: { readonly cancellationId: string; readonly attempts: number; readonly lastError: string; readonly nowMs: number; readonly answer?: RefundAccountAnswerWrite }): Promise<boolean | void>;
   /**
    * 같은 키의 첫 답을 취소 행에 적는다(0031, BAT-425 RV-03). 상태 전이가 없는 422 답(REFUND_ACCOUNT_REQUIRED)에 쓴다.

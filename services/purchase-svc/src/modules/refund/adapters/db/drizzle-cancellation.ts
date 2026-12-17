@@ -2,12 +2,13 @@
 // 주문·티켓·좌석은 purchase DB에서 읽고, 취소 행은 한 트랜잭션에 쓴다. 좌석 되돌리기는 inventory의 SeatSales를 쓴다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DATABASE, type Database, type DbTransaction, IdempotencyStore } from '@peaket/platform';
-import { and, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { SeatMap, SeatSales } from '../../../inventory/index.js';
 import type { CancellationOrderView, CancellationReason, CancellationRecord, CancellationWriteOutcome, DueRefund, RefundAccountAnswer } from '../../domain/cancellation.js';
 import { orderItemRefundKey, REFUND_ACCOUNT_MAX_ATTEMPTS } from '../../domain/cancellation.js';
 import type { ApprovalRefundWrites, ApprovalWriteLost, CancellationClaims, CancellationConfigs, CancellationOrders, CancellationWrites, EntryRecords, RefundAccountWrites, SeatReturnNotices, SeatReturns } from '../../domain/ports.js';
 import { DrizzleOrderStore, orderCancellation, orderEvent, orderItem, purchaseOrder } from '../../../booking/index.js';
+import { eventRefundItem } from './schema.js';
 
 /** 같은 트랜잭션의 시도 올리기가 0행일 때 멱등 키 행까지 되돌리는 표지 */
 class BeginAttemptNotApplied extends Error {}
@@ -479,6 +480,14 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
         .returning({ id: orderCancellation.id });
       if (updated.length === 0) return false;
       await syncApprovalStatus(tx, { cancellationId: q.cancellationId, orderId: row.orderId });
+      // REFUNDED로 끝내면 그 취소의 항목이 ACCOUNT_PENDING일 때만 같은 트랜잭션에서 항목도 끝낸다(일괄 환불 실행기 소유 항목은 건드리지 않는다, FIX-ticket-cancel-refund-2026-12-17)
+      if (q.status === 'REFUNDED') {
+        await tx.execute(sql`
+          update event_refund_item
+             set status = 'REFUNDED', next_attempt_at = null, updated_at = now()
+           where cancellation_id = ${q.cancellationId}::uuid
+             and status = 'ACCOUNT_PENDING'`);
+      }
       // 재량 면제 행의 환급 완료는 주문 상태를 옮기지 않는다(티켓을 취소하지 않는다, ADR-0423 결정 8)
       if (q.status !== 'REFUNDED' || row.approvalKind === WAIVER_KIND) return true;
       // 모든 항목의 취소가 환급으로 끝났으면 주문을 REFUNDED(T23·T24)로 마무리한다(재량 면제 행은 셈에서 뺀다)
@@ -512,24 +521,40 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
     return updated.length > 0;
   }
 
-  /** REFUND_PENDING 행에만 CS 처리함 대상 표시를 남긴다(BAT-420 A3). 계좌 대기 표시와 답은 같은 문장에서 쓴다(RV-24) */
+  /**
+   * REFUND_PENDING 행에만 CS 처리함 대상 표시를 남긴다(BAT-420 A3). 계좌 대기 표시와 답은 같은 문장에서 쓴다(RV-24).
+   * 그 취소의 항목이 ACCOUNT_PENDING이면 같은 트랜잭션에서 항목도 FAILED·failure_case_at으로 끝낸다(다른 상태 항목은 건드리지 않는다, FIX-ticket-cancel-refund-2026-12-17)
+   */
   async markRefundFailed(q: { readonly cancellationId: string; readonly attempts: number; readonly lastError: string; readonly nowMs: number; readonly answer?: { readonly idempotencyKey: string; readonly answer: RefundAccountAnswer } }): Promise<boolean> {
-    const updated = await this.database.db
-      .update(orderCancellation)
-      .set({
-        status: 'REFUND_PENDING',
-        refundAttempts: q.attempts,
-        nextRefundAt: null,
-        // 계좌 거절 뒤의 업무 거절은 계좌 대기를 풀고 CS '환급 실패'로 넘긴다
-        refundAccountRequiredAt: null,
-        refundFailedAt: new Date(q.nowMs),
-        refundLastError: q.lastError,
-        statusChangedAt: new Date(q.nowMs),
-        ...(q.answer === undefined ? {} : { refundAccountAnswer: q.answer.answer }),
-      })
-      .where(and(eq(orderCancellation.id, q.cancellationId), eq(orderCancellation.status, 'REFUND_PENDING')))
-      .returning({ id: orderCancellation.id });
-    return updated.length > 0;
+    return this.database.transaction(async (tx) => {
+      const updated = await tx
+        .update(orderCancellation)
+        .set({
+          status: 'REFUND_PENDING',
+          refundAttempts: q.attempts,
+          nextRefundAt: null,
+          // 계좌 거절 뒤의 업무 거절은 계좌 대기를 풀고 CS '환급 실패'로 넘긴다
+          refundAccountRequiredAt: null,
+          refundFailedAt: new Date(q.nowMs),
+          refundLastError: q.lastError,
+          statusChangedAt: new Date(q.nowMs),
+          ...(q.answer === undefined ? {} : { refundAccountAnswer: q.answer.answer }),
+        })
+        .where(and(eq(orderCancellation.id, q.cancellationId), eq(orderCancellation.status, 'REFUND_PENDING')))
+        .returning({ id: orderCancellation.id });
+      if (updated.length === 0) return false;
+      await tx.execute(sql`
+        update event_refund_item
+           set status = 'FAILED',
+               attempts = ${q.attempts},
+               last_error = ${q.lastError},
+               next_attempt_at = null,
+               failure_case_at = coalesce(failure_case_at, ${new Date(q.nowMs)}::timestamptz),
+               updated_at = now()
+         where cancellation_id = ${q.cancellationId}::uuid
+           and status = 'ACCOUNT_PENDING'`);
+      return true;
+    });
   }
 
   /**
@@ -731,6 +756,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
         refundDueAt: orderCancellation.refundDueAt,
         nextRefundAt: orderCancellation.nextRefundAt,
         createdAt: orderCancellation.createdAt,
+        eventCancellationRequestId: orderCancellation.eventCancellationRequestId,
       })
       .from(orderCancellation)
       .where(
@@ -743,10 +769,23 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
             // 회차 취소 요청의 미룸이 걸렸거나(BAT-420 몫 D) 그 회차의 일괄 환불이 진행 중(RUNNING·PAUSED)이면 집지 않는다. 결과 모름 재시도(REFUND_PENDING)는 미루지 않는다
             and(eq(orderCancellation.status, 'REQUESTED'), lte(orderCancellation.refundDueAt, now), isNull(orderCancellation.entryRecordedAt), sql`not ${held}`, sql`not ${running}`),
             // 회차 취소 요청이 만들거나 전환한 행(연기 신청 환급 행 포함)은 일괄 환불 실행기만 결제사로 보낸다(웨이브 끝 리뷰 K1·C1,
-            // transfer-refund §5 '일괄 환불 항목의 주인과 겹침 막기'). 요청의 진행 상태와 관계없이 뺀다. 부정 예매·팬 행(요청 ID 없음)은 지금처럼 집는다
+            // transfer-refund §5 '일괄 환불 항목의 주인과 겹침 막기'). 요청의 진행 상태와 관계없이 뺀다. 부정 예매·팬 행(요청 ID 없음)은 지금처럼 집는다.
+            // 예외: 그 항목이 ACCOUNT_PENDING이고 계좌 다시 받기로 계좌 대기 표시가 지워진 행은 환급 실행기가 같은 시도 번호로 계좌 없이 조회·재시도한다
+            // (FIX-ticket-cancel-refund-2026-12-17, transfer-refund §3.1·§5 '주인'). 항목이 PENDING·UNKNOWN·REFUNDED·FAILED·NOT_APPLIED이거나 없으면 집지 않는다
             and(
               eq(orderCancellation.status, 'REFUND_PENDING'),
-              isNull(orderCancellation.eventCancellationRequestId),
+              or(
+                isNull(orderCancellation.eventCancellationRequestId),
+                and(
+                  isNotNull(orderCancellation.eventCancellationRequestId),
+                  exists(
+                    this.database.db
+                      .select({ one: sql`1` })
+                      .from(eventRefundItem)
+                      .where(and(eq(eventRefundItem.cancellationId, orderCancellation.id), eq(eventRefundItem.status, 'ACCOUNT_PENDING'))),
+                  ),
+                ),
+              ),
               or(isNull(orderCancellation.nextRefundAt), lte(orderCancellation.nextRefundAt, now)),
             ),
           ),
@@ -763,6 +802,7 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
       status: r.status as 'REQUESTED' | 'REFUND_PENDING',
       attempts: r.attempts,
       refundAttempt: r.refundAttempt,
+      ...(r.eventCancellationRequestId !== null ? { eventOwned: true as const } : {}),
     }));
     // 미룸 때문에 집지 않은 마감 지난 보류 취소는 따로 읽어 held로 싣는다(실행기가 세기만 한다). 따로 읽어 위 묶음 자리를 차지하지 않는다
     const heldRows = await this.database.db

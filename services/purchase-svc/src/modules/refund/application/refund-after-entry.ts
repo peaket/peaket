@@ -7,6 +7,9 @@
 // 회차 취소(CANCEL)가 요청된 회차의 보류 취소는 그 요청의 미룸(event_refund_hold)이 걸린 동안 집지 않는다(BAT-420 몫 D, transfer-refund §5). 틱 맨 앞에
 // 기한이 지난 미룸을 풀고 풀린 줄마다 SEV2 로그를 한 번 남긴다. 풀기가 실패해도 그 틱은 이어 간다(기한 판단은 집기 SQL이 한다, 보충 2).
 // 회차 취소 요청이 만들거나 전환한 REFUND_PENDING 행(event_cancellation_request_id 있음)은 집지 않는다. 그 행은 일괄 환불 실행기만 결제사로 보낸다(웨이브 끝 리뷰 K1·C1).
+// 예외: 그 항목이 ACCOUNT_PENDING이고 계좌 다시 받기로 계좌 대기 표시가 지워져 next_refund_at이 지난 행은 이 실행기가 집어 같은 시도 번호의 멱등키로
+// 계좌 없이 결제사를 조회·재시도한다(FIX-ticket-cancel-refund-2026-12-17, transfer-refund §3.1·§5 '주인'). 이 행의 실패는 일반 '환급 실패' 알림을 부르지 않고,
+// 일괄 환불 실행기 틱 끝 다시 열기가 '일괄 환불 실패' 건 하나만 연다.
 // CS 건(환급 실패·이상 표시)은 ops-svc가 2xx로 받아야 연 것이다(웨이브 끝 리뷰 S1, 다시 보기 2 N2). 다시 열기 포트(csOutbox)가 꽂힌 조립에서는 처리 중에
 // ops-svc를 부르지 않고 행에 표시(refund_failed_at·entry_recorded_at)만 남기며, 건은 그 틱의 집기·결제사 호출이 끝난 뒤 틱 끝 한 곳에서 환급 실패 → 이상 표시
 // 차례로, 5초 [가정] 예산과 잇따른 무응답 멈춤 안에서 연다(다시 보기 2 N1, transfer-refund §3.1 ⑥, cs-case-reopen.ts). 포트가 없는 옛 조립만 처리 중에 한 번 연다.
@@ -154,8 +157,9 @@ export class RefundAfterEntry {
       if (r === 'REJECTED' || attempts >= REFUND_RETRY_MAX_ATTEMPTS) {
         const marked = await this.deps.writes.markRefundFailed({ cancellationId: c.cancellationId, attempts, lastError: r, nowMs: this.deps.nowMs() });
         if (marked === false) continue;
-        // 행에는 실패 표시가 남았으므로 건 열기가 실패해도 실패로 센다(다시 보기 2 N2)
-        await this.#openRefundFailureNow({ cancellationId: c.cancellationId, orderId: c.orderId, attempts, lastError: r });
+        // 행에는 실패 표시가 남았으므로 건 열기가 실패해도 실패로 센다(다시 보기 2 N2).
+        // 회차 취소 항목은 일반 '환급 실패' 알림을 부르지 않는다: 일괄 환불 실행기 틱 끝 다시 열기가 '일괄 환불 실패' 건 하나만 연다(FIX-ticket-cancel-refund-2026-12-17)
+        if (c.eventOwned !== true) await this.#openRefundFailureNow({ cancellationId: c.cancellationId, orderId: c.orderId, attempts, lastError: r });
         failed++;
         continue;
       }

@@ -226,6 +226,12 @@ export interface DueRefund {
    * 진행 중 일괄 환불(RUNNING·PAUSED)이 있는 회차의 보류 취소는 아예 싣지 않는다
    */
   readonly held?: boolean;
+  /**
+   * 회차 취소 요청 ID가 달린 행(FIX-ticket-cancel-refund-2026-12-17). 그 항목이 ACCOUNT_PENDING이고 계좌 다시 받기로 계좌 대기 표시가 지워진
+   * REFUND_PENDING 행만 이 표시를 달고 환급 실행기가 같은 시도 번호의 멱등키로 계좌 없이 조회·재시도한다.
+   * 실행기는 실패 때 일반 '환급 실패' 알림을 부르지 않는다(일괄 환불 실행기 틱 끝이 '일괄 환불 실패' 건 하나만 연다)
+   */
+  readonly eventOwned?: true;
 }
 
 /** order_cancellation 한 행을 만든 결과 */

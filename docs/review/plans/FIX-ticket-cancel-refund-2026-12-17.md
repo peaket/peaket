@@ -186,6 +186,17 @@ corepack pnpm lint
   - `corepack pnpm exec turbo run typecheck --filter=@peaket/purchase-svc --filter=@peaket/payment-svc` → 14작업 성공.
 - 실제 payment-svc 동작을 확인해 `P-T79 ① 세부 5`의 발걸음을 맞췄다: 둘째 `refill`의 앞 시도 정산 조회가 첫째 `cancel-{id}-a1`을 이미 `CANCELED`로 만들므로, 1분 뒤 실행기 틱은 새 결제사 취소·조회 없이 같은 시도 행의 `CANCELLED` 답으로 첫째를 끝낸다. 조회 실패가 이어지는 1분 뒤 15분 간격 재시도 다섯 번은 `P-T79 ① 세부 12`가 실제 시뮬레이터 조회 실패로 확인한다.
 
+## 시험 결과
+
+구현 담당이 이 작업 폴더에서 고친 뒤 돌렸다(2026-12-17). Docker 잠금(`ticket-cancel-refund-1217-impl`)을 잡고 통합 시험을 돌린 뒤 놓았다.
+
+- 먼저 의존 패키지를 빌드했다: `corepack pnpm exec turbo run build --filter=@peaket/purchase-svc^... --filter=@peaket/payment-svc^... --filter=@peaket/pg-simulator` → 8작업 성공.
+- 단위: `corepack pnpm --filter @peaket/purchase-svc test test/refund-after-entry.test.ts test/cancel-refund-account-http.test.ts test/refund-account-not-sent.test.ts test/refund-account-rv28.test.ts` → 첫 실행에서 `test/cancel-refund-account-http.test.ts`의 `beforeAll` 훅이 10초를 넘겨(콜드 훅 시간 초과) 3파일 13개 통과·1파일 33개 건너뜀. 같은 파일을 단독으로 다시 돌려 `test/cancel-refund-account-http.test.ts` 33개 통과 → 네 파일 46개 모두 통과.
+- 통합: `corepack pnpm --filter @peaket/purchase-svc test:integration test-int/va-refund-settle.int.test.ts test-int/event-cancel-r-t24.int.test.ts test-int/cancellation.int.test.ts test-int/refund-account-reentry.int.test.ts` → **4파일 177개 통과**(`va-refund-settle.int.test.ts` 89개 포함, 실패·건너뜀 없음). `P-T79 ① 세부 5·8~13`과 회귀가 모두 통과했다.
+- 타입 검사: `corepack pnpm exec turbo run typecheck --filter=@peaket/purchase-svc --filter=@peaket/payment-svc` → 14작업 성공.
+- 린트: `corepack pnpm lint` → 통과(ESLint 오류 없음).
+- 문서 점검: `python tools/doc-check/check_all.py` → 오류 0(기존 경고 그대로).
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -243,3 +254,4 @@ corepack pnpm lint
 | review | ticket-cancel-refund-1217-review | deepseek-v4.1-flash | 2026-12-17T22:12+09:00 | 2026-12-17T22:30+09:00 |
 | test | ticket-cancel-refund-1217-test | deepseek-v4.1-flash | 2026-12-17T22:31+09:00 | 2026-12-17T22:48+09:00 |
 | review | ticket-cancel-refund-1217-review | deepseek-v4.1-flash | 2026-12-17T22:50+09:00 | 2026-12-17T22:55+09:00 |
+| impl | ticket-cancel-refund-1217-impl | deepseek-v4.1-flash | 2026-12-17T22:56+09:00 | 2026-12-17T23:08+09:00 |
