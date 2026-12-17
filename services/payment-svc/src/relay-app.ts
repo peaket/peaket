@@ -7,6 +7,7 @@ import { depositSecretHashDeleteTask, DrizzleReconciliation, reconSeenDeleteTask
 import { DrizzleConfirmJobs } from './modules/payment/adapters/db/drizzle-confirm-jobs.js';
 import { entryTrialsDeleteTask } from './modules/payment/adapters/db/drizzle-entry-pause.js';
 import { webhookReceiptsDeleteTask } from './modules/payment/adapters/db/drizzle-webhook-store.js';
+import { HttpCoreOnsaleCalendar } from './modules/payment/adapters/http-core-onsale-calendar.js';
 import { paymentReconciliationLog } from './modules/payment/adapters/payment-reconciliation-log.js';
 import { PromPaymentReconciliationSignals } from './modules/payment/adapters/prom-payment-reconciliation-signals.js';
 import { PaymentReconciliation } from './modules/payment/application/payment-reconciliation.js';
@@ -43,7 +44,7 @@ export interface PaymentRelayOptions {
   logDestination?: NodeJS.WritableStream;
   /** 일일 대사의 결제사 어댑터(BUILD_ORDER HOT-153). 없으면 대사 정비 일을 돌리지 않는다 */
   gateways?: PaymentGateways;
-  /** 대형·중형 온세일 윈도우(BUILD_ORDER HOT-153). 일정 파일을 읽는 부품이 아직 없다(payment §8): 없으면 운영(PEAKET_ENV=prod)은 대사를 켜지 않고, 그 밖의 환경은 일정 없음으로 돈다(코드 리뷰 M10) */
+  /** 대형·중형 온세일 윈도우(BUILD_ORDER HOT-153). 직접 주면 이것을 우선 쓴다. 주지 않으면 환경 값 `PEAKET_CORE_HTTP_URL`이 있을 때 core-svc `GET /internal/v1/events/onsale-opens` 어댑터를 만들고, 주소도 없으면 운영(`PEAKET_ENV=prod`)은 대사를 켜지 않고 그 밖의 환경은 일정 없음으로 돈다(ADR-0476) */
   onSaleCalendar?: OnSaleCalendar;
   /** 대사 실행 행에 적는 소유자(relay.ts는 config.pod). 기본 payment-svc-relay */
   holder?: string;
@@ -61,8 +62,10 @@ export async function startPaymentRelay(o: PaymentRelayOptions): Promise<OutboxR
   const clock = o.clock ?? systemClock;
   // 대사 실행기는 프로세스의 로거·레지스트리가 필요해 리더 반복 자리에서 만들고 정비 일이 부른다(반복은 만들지 않는다)
   let reconciliation: PaymentReconciliation | undefined;
-  const peaketEnv = (o.env ?? process.env).PEAKET_ENV;
-  const calendarMissingInProd = o.onSaleCalendar === undefined && peaketEnv === 'prod';
+  const env = o.env ?? process.env;
+  const peaketEnv = env.PEAKET_ENV;
+  const coreHttpUrl = env.PEAKET_CORE_HTTP_URL;
+  const calendarMissingInProd = o.onSaleCalendar === undefined && !coreHttpUrl && peaketEnv === 'prod';
   const reconciliationOn = o.gateways !== undefined && !calendarMissingInProd;
   return startOutboxRelayProcess({
     service: 'payment-svc',
@@ -76,14 +79,15 @@ export async function startPaymentRelay(o: PaymentRelayOptions): Promise<OutboxR
     stopTimeoutMs: o.stopTimeoutMs,
     logDestination: o.logDestination,
     leaderLoops: ({ registry, logger }) => {
-      if (o.gateways !== undefined && calendarMissingInProd) logger.warn({ kind: 'payment-reconciliation-calendar' }, '온세일 일정 파일을 읽는 부품이 아직 없어 운영에서는 대사를 켜지 않는다(payment §8)');
+      if (o.gateways !== undefined && calendarMissingInProd) logger.warn({ kind: 'payment-reconciliation-calendar' }, '온세일 일정 원천(core-svc onsale-opens) 주소가 없어 운영에서는 대사를 켜지 않는다(payment §8, ADR-0476)');
       if (o.gateways !== undefined && reconciliationOn) {
-        if (o.onSaleCalendar === undefined) logger.warn({ kind: 'payment-reconciliation-calendar' }, '온세일 일정 파일을 읽는 부품이 아직 없어 윈도우 없음으로 돈다(payment §8)');
+        const calendar = o.onSaleCalendar ?? (coreHttpUrl ? new HttpCoreOnsaleCalendar({ baseUrl: coreHttpUrl, ...(env.PEAKET_INTERNAL_TOKEN ? { internalToken: env.PEAKET_INTERNAL_TOKEN } : {}), clock }) : undefined);
+        if (calendar === undefined) logger.warn({ kind: 'payment-reconciliation-calendar' }, 'PEAKET_CORE_HTTP_URL이 없어 온세일 윈도우 없음으로 돌린다(payment §8, ADR-0476)');
         reconciliation = new PaymentReconciliation({
           store: new DrizzleReconciliation({ database: o.serviceDatabase, clock }),
           closer: new DrizzleConfirmJobs({ database: o.serviceDatabase, clock }),
           gateways: o.gateways,
-          calendar: o.onSaleCalendar ?? NO_ONSALE_CALENDAR,
+          calendar: calendar ?? NO_ONSALE_CALENDAR,
           log: paymentReconciliationLog(logger),
           signals: new PromPaymentReconciliationSignals().register(registry),
           clock,

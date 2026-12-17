@@ -203,6 +203,22 @@ corepack pnpm --filter @peaket/payment-svc exec vitest run test/http-core-onsale
 
 `corepack pnpm --filter @peaket/payment-svc exec tsc --noEmit`은 새 어댑터 시험 8행의 `TS2307`(어댑터 모듈 없음) 하나만 냈고 `test/relay-app.test.ts` 형식 검사는 통과했다. 구현 담당은 계획 §8의 build 뒤 typecheck·lint를 돌린다.
 
+## 시험 결과
+
+구현 뒤 같은 명령을 돌렸다(작업 폴더, `2026-12-18T05:12:50+09:00` 시작).
+
+- `corepack pnpm install --lockfile-only` → `services/payment-svc` importer에 `'@peaket/onsale-window'`(`specifier: workspace:*`, `version: link:../../packages/onsale-window`) 세 줄만 늘었다. `corepack pnpm install --frozen-lockfile` → 통과(잠금 최신, workspace 링크는 `packages/onsale-window` Junction).
+- `corepack pnpm exec turbo run build --filter=@peaket/payment-svc^...` → 6개 작업 성공(`@peaket/onsale-window`·`@peaket/payment-svc` 포함, payment-svc는 cache miss로 빌드).
+- `corepack pnpm --filter @peaket/payment-svc exec vitest run test/http-core-onsale-calendar.test.ts test/relay-app.test.ts test/payment-reconciliation.test.ts` → 시험 파일 3개 통과, 시험 47개 통과(어댑터 6, 릴레이 10, 대사 31).
+- `corepack pnpm --filter @peaket/payment-svc test` → 기본 병렬 실행은 정산 시험 9개 파일이 5~10초 시간 초과로 실패(8 실패·3891 통과·2 건너뜀, 테스트 3901개)했다. 시간 초과한 9개 파일만 따로 돌리면 131개 모두 통과(26.32초)했다. 전체를 `corepack pnpm --filter @peaket/payment-svc exec vitest run --maxWorkers=4`로 다시 돌리면 시험 파일 110개·시험 3901개 모두 통과(505.05초). 시간 초과는 이 환경의 병렬 부하에서 나는 정산 시험 쪽이며 이 묶음이 건드린 파일과 무관하다.
+- `corepack pnpm --filter @peaket/onsale-window test` → 시험 파일 1개·시험 7개 통과.
+- `node --test "deploy/workloads/test/*.test.mjs"` → 시험 75개 통과.
+- `corepack pnpm exec turbo run typecheck --filter=@peaket/payment-svc` → 11개 작업 성공.
+- `corepack pnpm lint` → 통과(출력 없음, 종료 코드 0).
+- `python tools/doc-check/check_all.py` → 오류 0·경고 20, 통과(이 계획 수정 뒤 재확인).
+- `node tools/ci/ledger.mjs --check` → 종료 코드 1: `docs/review/ledger/payment.md: 다시 쓴다`. 시험 단계에서 새 `P-T32_` 시험 파일이 더해져 생성 장부의 P-T32 근거 줄이 바뀐 것이며(계획 단계의 `docs/features/payment.md` 고침 탓이 아니다), 이 묶음의 구현 파일·계획 외 문서는 건드리지 않는다(항목 4480개, 빈칸 326, ID만 959, 미검증 17). 기록 담당이 `node tools/ci/ledger.mjs`로 생성 장부를 갱신한다.
+- 통합 시험(계획 §8의 payment-svc 통합 시험 전체와 payment-svc 원본을 띄우는 ops-svc 통합 시험): 이 환경에 Docker 엔진·CLI가 없다(`docker` 명령 없음, `C:\Program Files\Docker\Docker\resources\bin` 없음). Docker 잠금을 잡지 않았고 통합 시험은 돌리지 못했다(합치기 전 남은 확인).
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -256,3 +272,4 @@ corepack pnpm --filter @peaket/payment-svc exec vitest run test/http-core-onsale
 | review | daily-recon-prod-1218-review | deepseek-v4.1-flash | 2026-12-18T04:46+09:00 | 2026-12-18T04:56+09:00 |
 | test | daily-recon-prod-1218-test | deepseek-v4.1-flash | 2026-12-18T04:58+09:00 | 2026-12-18T05:04+09:00 |
 | review | daily-recon-prod-1218-review | deepseek-v4.1-flash | 2026-12-18T05:07+09:00 | 2026-12-18T05:11+09:00 |
+| impl | daily-recon-prod-1218-impl | deepseek-v4.1-flash | 2026-12-18T05:12:50+09:00 | 2026-12-18T05:35:00+09:00 |

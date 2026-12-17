@@ -8,6 +8,12 @@ secretEnvFrom: payment-svc-secrets
 # 지급 묶음 승인은 ops-svc 지급 승인 기록을 대조한다(BAT-625). 환경 값 PEAKET_OPS_HTTP_URL(예: http://ops-svc:8080)이
 # 없으면 approveBatch는 503 dependency-unavailable로 닫고 payout_batch 상태를 바꾸지 않는다(fail-closed).
 
+# 최상위 env는 공용 차트가 서비스 파드와 릴레이 파드에 함께 준다(service.env와 같은 이름을 겹쳐 두지 않는다).
+# core-svc 내부 HTTP 주소: 정산 원천·판매 중지 회차와 릴레이 일일 대사의 온세일 오픈 일정(GET /internal/v1/events/onsale-opens)을 읽는다(ADR-0285 결정 9, ADR-0476).
+# 내부 토큰 PEAKET_INTERNAL_TOKEN은 secretEnvFrom(payment-svc-secrets)으로 온다.
+env:
+  PEAKET_CORE_HTTP_URL: http://core-svc:8080
+
 service:
   # 새 결제 진입 정지 판정자를 뽑는 Lease(ADR-0105 결정 8, BUILD_ORDER PRF-202). 입력을 읽을 클러스터 Prometheus 주소 PEAKET_PROMETHEUS_URL은 환경 값이다(local·ci 밖에서 없으면 시작이 실패한다, 코드 리뷰)
   leaderLease: payment-entry-pause
