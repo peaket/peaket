@@ -228,6 +228,21 @@ corepack pnpm --filter @peaket/payment-svc exec vitest run test/http-core-onsale
 - **대역 꼴**: 어댑터 시험의 `capturingFetch`는 `createExternalHttpClient`가 넘기는 URL 객체를 `String`으로, `Headers`를 정규화해 기록하고 `new Response`로 실제 응답을 준다. 구매 `http-core-onsale-opens.test.ts`와 같은 꼴이고 `fakeClock`·`fetchImpl` 주입도 설계 §5.1과 맞는다.
 - **남는 관찰(고정을 막지 않음)**: 캐시 시각과 같은 `nowMs`(`nowMs2 === atMs`)에서 캐시를 재사용하는지(`>=` 대 `>`)는 시험이 직접 보지 않는다. RV-01~RV-03을 고치는 김에 `active(T)`를 같은 시각으로 두 번 불러 호출 수가 1인지 한 줄 더하면 경계가 닫힌다. 릴레이 경고 문구 두 개의 새 문구도 시험이 단언하지 않지만 계획 §7의 단언 목록에는 없다.
 
+#### 다시 보기(2026-12-18, 041f498b4)
+
+담당 `daily-recon-prod-1218-review`, 대상 `6cbb992b1..041f498b4`(RV-01~RV-03 반영). 바뀐 파일은 이 계획 파일과 `services/payment-svc/test/relay-app.test.ts`·`services/payment-svc/test/http-core-onsale-calendar.test.ts`뿐이고 제품 코드는 그대로다. 꼬리말은 `Role: review-fix`·`Fix-By: test`·`Finding: RV-01`~`RV-03`·`Agent-Session: daily-recon-prod-1218-test`·`Agent-Model: deepseek-v4.1-flash`·`Batch: FIX-daily-reconciliation-prod-2026-12-18`로 맞다. 기존 시험의 이름·단언은 그대로고 새 시험 둘과 기존 시험 확장만 했다.
+
+| ID | 지적 | 닫힘 확인 | 상태 |
+| --- | --- | --- | --- |
+| RV-01 | 릴레이 시험이 `leaderLoops`를 부르지 않아 어댑터 조립을 보지 못함 | `P-T32_운영(PEAKET_ENV=prod)에서 PEAKET_CORE_HTTP_URL이 있으면 온세일 일정 어댑터를 붙여 대사 일을 켠다`가 이제 `runLeaderLoops`로 실제 `o.leaderLoops`를 불러(가짜 `PlatformLogger`·레지스트리·시계) `PaymentReconciliation`을 만들고, KST 00:30 `fakeClock`·`globalThis.fetch` 대역(`opensAt`=지금인 LARGE)으로 대사 일 `run()`을 돌려 `{ deferred: true }`와 결제사 호출 0을 본다. 시작 때와 `leaderLoops` 직후 fetch 0, `run()` 뒤 fetch 1회의 URL(`http://core.internal:8080/internal/v1/events/onsale-opens`), `from`/`to`=now±2h ISO, GET, env `PEAKET_INTERNAL_TOKEN`이 실린 `x-peaket-internal-token` 머리를 단언한다. 새 `P-T32_명시 온세일 일정은 운영의 PEAKET_CORE_HTTP_URL 어댑터보다 우선한다`는 env 주소·토큰과 명시 `onSaleCalendar`를 함께 주고 명시 `active`가 `now`로 1번 불리며 fetch·결제사 0번임을 본다. 어댑터만 남기고 `NO_ONSALE_CALENDAR`를 쓰거나 토큰을 빠뜨리거나 우선순위를 뒤집는 틀린 구현은 이제 실패한다 | 닫힘 |
+| RV-02 | 빈 `PEAKET_CORE_HTTP_URL`·빈 `internalToken`을 보지 않음 | 새 `P-T32_빈 PEAKET_CORE_HTTP_URL은 운영에서 주소 없음과 같이 대사 일을 켜지 않는다`가 prod+`''`에서 `payment-reconciliation`이 없고 `leaderLoops`가 경고(`payment-reconciliation-calendar`)를 남기며 던지지 않는지 본다. 확장한 local·ci·demo 시험이 `PEAKET_CORE_HTTP_URL` 없음과 `''`를 각각 돌려 task 존재·경고·KST 00:30 `run()`=`{ runs: [] }`·fetch 0을 본다. 어댑터 첫 시험은 `internalToken: ''` 어댑터에 `x-peaket-internal-token` 머리가 없음을 더했다. `!== undefined`로 판정하는 틀린 구현은 prod+빈 주소에서 task를 켜거나 어댑터 생성에서 `baseUrl` 오류·빈 머리로 실패한다 | 닫힘 |
+| RV-03 | `opensAt` 정규식과 유한 파싱을 구분하지 못하고 항목별·비객체 검사가 없음 | 꼴 시험의 잘못된 본문에 정규식은 맞고 `Date.parse`가 유한하지 않은 `'2026-13-40T99:99:99Z'`, `Date.parse`는 유한하나 ISO 순간 정규식이 아닌 `'2026-12-05T11:00:00+09:00'`, 비객체 항목 `null`·`'x'`, 유효한 첫 항목 뒤 틀린 둘째 항목을 더해 모두 `'onsale-opens-response'`로 거절하는지 본다. 같은 시각 캐시 재사용(`active(T)` 두 번에 호출 수 1)도 캐시 시험에 더했다. 정규식을 빼거나 첫 항목만 보거나 비객체 항목을 거르지 않는 틀린 구현이 걸린다 | 닫힘 |
+
+- **기준 트리 실패(재현)**: 이 작업 폴더에서 `corepack pnpm --filter @peaket/payment-svc exec vitest run test/http-core-onsale-calendar.test.ts test/relay-app.test.ts test/payment-reconciliation.test.ts`를 다시 돌려 시험 파일 2 실패·1 통과, 시험 1 실패·40 통과(41개)와 실패 까닭(어댑터 시험 0개·모듈 없음, `relay-app.test.ts` prod+URL 시험 1개가 108행 `expected undefined to match object { when: 'daily' }`)을 확인했다. 기록과 같다. `corepack pnpm --filter @peaket/payment-svc exec tsc --noEmit`은 새 어댑터 시험 8행의 `TS2307` 하나만 냈다(기록과 같다).
+- **부수 효과·결정성**: 새 시험의 `globalThis.fetch` 대역은 모두 `vi.stubGlobal` 뒤 `try`/`finally`의 `vi.unstubAllGlobals()`로 되돌리고, 실제 네트워크를 부르지 않으며 `fakeClock`·고정 ISO 시각·고정 응답만 쓴다. `runLeaderLoops`의 `LeaderLoopContext` 꼴은 `packages/platform/src/relay-process.ts`의 `leader·registry·logger·clock`과 맞고, `PaymentReconciliation`은 매번 새 레지스트리로 만든다. 늘어난 시험 둘(relay 8→10개)과 계획 §7 표·실패 확인 수(39→41개 중 1실패·40통과)도 서로 맞는다.
+
+**판정: 통과. RV-01~RV-03이 닫혔다. 시험을 고정한다(고정 커밋 041f498b4).**
+
 ### 구현 리뷰
 
 **판정:** (대기)
@@ -240,3 +255,4 @@ corepack pnpm --filter @peaket/payment-svc exec vitest run test/http-core-onsale
 | test | daily-recon-prod-1218-test | deepseek-v4.1-flash | 2026-12-18T04:40+09:00 | 2026-12-18T04:45+09:00 |
 | review | daily-recon-prod-1218-review | deepseek-v4.1-flash | 2026-12-18T04:46+09:00 | 2026-12-18T04:56+09:00 |
 | test | daily-recon-prod-1218-test | deepseek-v4.1-flash | 2026-12-18T04:58+09:00 | 2026-12-18T05:04+09:00 |
+| review | daily-recon-prod-1218-review | deepseek-v4.1-flash | 2026-12-18T05:07+09:00 | 2026-12-18T05:11+09:00 |
