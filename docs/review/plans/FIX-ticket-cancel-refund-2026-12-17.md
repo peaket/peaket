@@ -213,6 +213,21 @@ corepack pnpm lint
 - **세부 11·12**: 세부 11은 시뮬레이터 `decline` `FORBIDDEN`으로 실제 payment-svc가 `REJECTED`를 내게 하고 행(`refund_attempts=1`·`refund_last_error='REJECTED'`·계좌 대기 빔)·원시 항목(`FAILED`·`attempts=1`·`next_attempt_at` 빔·`failure_case_at` 있음)·`payment_cancel` `FAILED`를 확인한다. 세부 12는 `loseAnswer`+`failQuery` 뒤 가짜 시계로 1분·15분×4를 밀며 `refund_attempts` 1→5·`UNKNOWN`·15분 재예약·5회째 `FAILED`·`attempts=5`·`failure_case_at`을 확인하고 `pgPosts` `[a1]`·`pgGets` 6·결제사 [100,000]·원장 0을 단언한다. 두 시험 모두 `EventRefundService`·`DrizzleEventRefundStore`·`DrizzleCsCaseOutbox` 실제 코드로 `runDue()` 틱 끝 다시 열기를 돌려 '일괄 환불 실패' 안내가 정확히 한 번(요청·표·취소 ID·`attempts`·`lastError`) 오고 `failure_case_opened_at`이 쓰이며 다시 돌려도 두 번 열지 않고 `pendingRefundFailures`가 0건인지 본다. 세부 12의 일반 `failureNotice` 대역 0회 호출도 계획 §5.1의 `eventOwned` 억제를 잡는다. 실제 시계 대기·고정 대기·내부 업무 로직 모킹·소스 정규식 없이 결정적으로 돈다.
 - **남는 관찰**: `seedAccountPendingEvent`가 심는 `event_refund_item.last_error`는 `null`인데 운영이 `ACCOUNT_PENDING`으로 끝낼 때는 `'refund-account-required'`가 남는다(지금 단언은 이 칸이 바뀌지 않는지만 보아 결과에 영향 없음). 회차 행에 항목 `ACCOUNT_PENDING`·`next_refund_at` 빈 경우는 계획 §7 선택 표에 없어 시험하지 않았으나 정상 계좌 다시 받기 경로(`clearWaiting`)는 늘 1분 뒤 시각을 쓰므로 이 묶음의 판정 기준과 닿지 않는다.
 
+#### 다시 보기(2026-12-17, 2c22097df)
+
+담당 `ticket-cancel-refund-1217-review`, 대상 `b69d0865c..2c22097df`(리뷰 지적 반영 커밋). 바뀐 파일은 이 계획 파일과 `services/purchase-svc/test-int/va-refund-settle.int.test.ts`뿐이고, 제품 코드는 그대로다. 꼬리말은 `Role: review-fix`·`Fix-By: test`·`Finding: RV-01`~`RV-04` 넷과 같은 `Agent-Session: ticket-cancel-refund-1217-test`·모델·`Batch`다. 기존 시험의 단언을 약하게 바꾼 곳은 없고(세부 5는 `pgGets` 단언을 더했고, `seedDueItem`은 쓰지 않는 칸도 `null`로 명시해 기존과 같게 심는다), 세부 13을 더해 기준 트리 기록도 89개 중 10개 실패·79개 통과로 맞다.
+
+| ID | 지적 | 닫힘 확인 | 상태 |
+| --- | --- | --- | --- |
+| RV-01 | 계획 §7 세부 5 흐름이 실제 시험과 다름 | 147행이 실제 시험(`745~796행`)과 같다: 첫째 `refill` 뒤 `REFUND_PENDING`·`refund_attempt=1`·`refund_attempts=0`·`next_refund_at` 1분 뒤·원시 항목 `ACCOUNT_PENDING`; 둘째 `refill` 뒤 `REFUNDED`·둘째 원시 항목 `REFUNDED`, 둘째의 앞 시도 정산 조회가 첫째 `cancel-{id}-a1`을 `CANCELED`로 닫고 원장 200,000원; 1분 뒤 `tick()`은 `refunded=1`·`pending=0`·`failed=0`, 첫째 행·원시 항목 `REFUNDED`, 결제사 취소 [100,000, 100,000], 새 요청·새 조회 0, 두 `payment_cancel` `CANCELED`, 원장 200,000원, `agree`. 15분 뒤 틱과 조회 실패 예약 문장은 지워졌고 재시도 사다리는 세부 12가 맡는다 | 닫힘 |
+| RV-02 | `markRefundFailed`·`updateStatus`가 `ACCOUNT_PENDING` 항목만 바꾸는지 보는 시험 없음 | `P-T79 ① 세부 13`이 실제 `DrizzleCancellationWrites`와 PostgreSQL로 음성 5상태(`PENDING`·`UNKNOWN`·`REFUNDED`·`FAILED`·`NOT_APPLIED`)에 `markRefundFailed`(시도 5·`should-not-write`)와 `updateStatus('REFUNDED')`를 불러 원시 항목 전체(`status`·`attempts`·`last_error`·`next_attempt_at`·`failure_case_at`)가 그대로인지 `toEqual`로 본다. 조건을 빼는 틀린 구현은 여기서 깨진다. 양성 `ACCOUNT_PENDING` 행에서는 `markRefundFailed`가 `FAILED`·`attempts=5`·`last_error='REJECTED'`·`next_attempt_at` 빔·`failure_case_at` 있음·`failure_case_opened_at` 빔과 행 실패 표시를, `updateStatus('REFUNDED')`가 `REFUNDED`·`next_attempt_at` 빔(시도 수·`last_error` 그대로)을 만드는지 본다. 시도 수·마지막 오류·`next_attempt_at` 초기화·`failure_case_at` 누락을 각각 잡는다. 무작위 ID와 기존 `beforeEach` 정리로 다른 시험과 겹치지 않는다(기준 트리에서는 양성 부분이 실패하고 음성 가드 부분은 통과한다고 기록했으며, 양성과 짝을 이뤄 의미가 있다) | 닫힘 |
+| RV-03 | 세부 5 1분 틱에서 새 조회가 없는지 안 봄 | 세부 5가 `tick()` 전에 `[posts, gets]`를 적고 틱 뒤 `새요청: 0`과 함께 `조회: pgGets.length - gets`가 `0`인지 단언한다. payment-svc가 저장된 `CANCELED` 시도 행에서 바로 `CANCELLED`를 주는 실제 동작과 맞다 | 닫힘 |
+| RV-04 | 계획 §7 `agree`·원장 문장이 세부 12와 다름 | 143행이 성공·완료 경로(와 결제사 반영 전 실패 경로)의 `agree`와 세부 12의 예외(결제사 취소 [100,000]·원장 0·`REFUNDED` 행 합 0, `agree` 미호출)를 갈랐고, 152행도 "원장 0·`REFUNDED` 행 합 0(결제사 취소 합과는 다름)"으로 시험 단언(`1108~1115행`)과 같다. §7의 다른 칸(세부 5·8~13)도 실제 시험과 어긋나지 않는다 | 닫힘 |
+
+**판정: 통과. RV-01~RV-04가 닫혔다. 시험을 고정한다(고정 커밋 2c22097df).**
+
+확인한 것: 이 작업 폴더에서 `corepack pnpm --filter @peaket/purchase-svc typecheck`(테스트 포함 `test-int`, 종료 코드 0)와 `python tools/doc-check/check_all.py`(오류 0, 기존 경고 20)를 돌렸다. Docker가 없어 통합 시험은 다시 돌리지 못했고, 기록된 89개 중 10개 실패·79개 통과(세부 5·8·9·10·11·12·13 열 개)를 코드와 대조했다. 계획 §7 세부 5 칸 끝에 "…문장은 지운다"는 정리 안내가 한 줄 남아 있으나 실제 흐름과 어긋나지 않아 고정을 막지 않는다.
+
 ### 구현 리뷰
 
 (구현 리뷰 담당이 채운다)
@@ -227,3 +242,4 @@ corepack pnpm lint
 | test | ticket-cancel-refund-1217-test | deepseek-v4.1-flash | 2026-12-17T21:36+09:00 | 2026-12-17T22:05+09:00 |
 | review | ticket-cancel-refund-1217-review | deepseek-v4.1-flash | 2026-12-17T22:12+09:00 | 2026-12-17T22:30+09:00 |
 | test | ticket-cancel-refund-1217-test | deepseek-v4.1-flash | 2026-12-17T22:31+09:00 | 2026-12-17T22:48+09:00 |
+| review | ticket-cancel-refund-1217-review | deepseek-v4.1-flash | 2026-12-17T22:50+09:00 | 2026-12-17T22:55+09:00 |
