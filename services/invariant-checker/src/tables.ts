@@ -15,13 +15,15 @@ export const SOURCE_TABLES: readonly SourceTable[] = [
   // from_status: P4 발권 기한의 기준 시각을 가른다(결과 모름·입금 대기에서 온 승인 반영은 반영 시각 기준, W9-fix2 PRF-182)
   { name: 'order_event', source: 'purchase', columns: ['order_id', 'seq', 'to_status', 'occurred_at', 'from_status'] },
   { name: 'order_item', source: 'purchase', columns: ['order_id', 'line_no', 'seat_id', 'ticket_id'] },
-  { name: 'order_cancellation', source: 'purchase', columns: ['id', 'order_id', 'ticket_id', 'status'] },
+  // refund_amount: P7(취소 행과 결제 원장)이 status와 함께 합산한다(개인정보 칸 없음)
+  { name: 'order_cancellation', source: 'purchase', columns: ['id', 'order_id', 'ticket_id', 'status', 'refund_amount'] },
   { name: 'seat_sale', source: 'purchase', columns: ['event_id', 'seat_id', 'order_id', 'status'] },
   { name: 'purchase_quota', source: 'purchase', columns: ['account_id', 'event_id', 'used', 'limit_count'] },
   { name: 'event_sale', source: 'purchase', columns: ['event_id', 'sellable_seats'] },
   { name: 'ticket_issue_job', source: 'purchase', columns: ['order_id', 'event_id', 'issue_due_at', 'created_at'] },
   // order_kind: P3·P4는 TICKET 결제만 본다(굿즈·부가 상품 MERCH는 purchase 주문·발권이 없다). P1·P2·P6은 모든 결제(docs/verification.md §2.5, ADR-0299 결정 1)
-  { name: 'payment', source: 'payment', columns: ['id', 'order_id', 'event_id', 'pg', 'amount', 'status', 'approved_at', 'order_kind'] },
+  // P7은 TICKET만 보고(P8은 DEPOSIT_CANCELED를 뺀 모든 order_kind를 본다). cancelled_amount는 결제 원장 누적 취소액, failure_category는 입금 전 취소(DEPOSIT_CANCELED) 제외에 쓴다(개인정보 칸 없음)
+  { name: 'payment', source: 'payment', columns: ['id', 'order_id', 'event_id', 'pg', 'amount', 'status', 'approved_at', 'order_kind', 'cancelled_amount', 'failure_category'] },
   { name: 'payment_event', source: 'payment', columns: ['payment_id', 'seq', 'type', 'occurred_at'] },
   { name: 'payment_cancel', source: 'payment', columns: ['id', 'payment_id', 'amount', 'status', 'canceled_at'] },
   {

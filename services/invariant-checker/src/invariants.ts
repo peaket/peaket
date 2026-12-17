@@ -40,6 +40,8 @@ export const INVARIANTS: readonly InvariantDef[] = [
   { id: 'P4', name: '결제-발권 불일치(발권 기한 초과)', file: 'p4_issue_deadline_exceeded.sql', requires: ['payment', 'order_event', 'ticket_issue_job'] },
   { id: 'P5', name: '결제-발권 불일치(승인 없는 발권)', file: 'p5_ticket_without_approval.sql', requires: ['ticket', 'order_item', 'order_cancellation', 'payment'] },
   { id: 'P6', name: '결제-발권 불일치(원장이 모르는 결제사 승인)', file: 'p6_pg_charge_unknown_to_ledger.sql', requires: ['payment'], records: true },
+  { id: 'P7', name: '환불 불일치(취소 행과 결제 원장)', file: 'p7_refund_mismatch.sql', requires: ['payment', 'purchase_order', 'order_cancellation'] },
+  { id: 'P8', name: '환불 불일치(결제사 취소와 결제 원장)', file: 'p8_pg_cancel_vs_ledger.sql', requires: ['payment'], records: true },
   { id: 'M1', name: '정산: 완료 지급 합 = 지급액(PAID)', file: 'm1_paid_payout_sum.sql', requires: ['settlement_statement', 'payout'] },
   { id: 'M2', name: '정산: 한 정산서의 지급 건 합 ≤ 지급액', file: 'm2_payout_over_statement.sql', requires: ['settlement_statement', 'payout'] },
   { id: 'M3', name: '정산: 미수금 남은 금액 = 금액 − 이동 기록 합 ≥ 0', file: 'm3_receivable_remaining.sql', requires: ['partner_receivable', 'receivable_movement'] },

@@ -278,6 +278,22 @@ node --test loadtest/test/v1.test.mjs
   - `python tools/doc-check/check_all.py`: 오류 0(경고 20, 기준 트리와 같은 종류).
 - **계획 §7.2 숫자 정정(실제 `runCli`·`report.ts` 논리)**: `payment-migrated` CLI 시험은 `--records` 없이 돌므로 P8은 `시험 기록 없음`으로 SKIPPED되고 P7은 `원본 없음: purchase`로 SKIPPED다. 그래서 요약은 `PASS 6 · FAIL 0 · SKIPPED 13`, M3 FAIL 요약은 `PASS 5 · FAIL 1 · SKIPPED 13`이고, stdout 21줄·CSV 20줄·M3 `lines[16]`·요약 `lines[19]`는 계획대로다(P8 PASS는 `checkPayment()`가 빈 기록을 넘기는 verdict 시험에만 해당한다). `J-T24 ③` SKIPPED 목록에는 P7(표 payment)과 P8(기록 없음) 둘 다 든다.
 
+## 시험 결과
+
+구현 담당(`invariant-p7-1218-impl`, 2026-12-18, 가지 `feature/invariant-p7-refund-2026-12-18`)이 계획 §5·§6을 구현한 뒤 돌린 결과다.
+
+- **고친 파일**: `services/invariant-checker/src/tables.ts`, `sql/tables.sql`, `src/invariants.ts`, `sql/p7_refund_mismatch.sql`(새), `sql/p8_pg_cancel_vs_ledger.sql`(새), `services/v0-monolith/migrations/0004_v0_check_refund_columns.sql`(새), `migrations/meta/_journal.json`, 이 계획 문서. 시험 파일·픽스처·loadtest·정본 문서는 바꾸지 않았다.
+- **빌드**: `corepack pnpm exec turbo run build --filter=@peaket/invariant-checker^... --filter=@peaket/v0-monolith^...` → 8개 작업 성공(8/8, 캐시 6).
+- **단위 시험**: `corepack pnpm --filter @peaket/invariant-checker test` → 시험 파일 2개·시험 25개 통과(25/25).
+- **Docker 통합 시험은 막혔다(Docker 없음)**: `docker` 명령이 PATH에 없고(`Get-Command docker` 결과 없음) `C:\Program Files\Docker\Docker\resources\bin\docker.exe`도 없다. `C:\Program Files\Git\bin\bash.exe D:/ticketpass-locks/lock.sh take docker invariant-p7-1218-impl`로 잠금을 잡았다가 `drop`으로 놓았다(둘 다 종료 코드 0). 그래서 `corepack pnpm --filter @peaket/invariant-checker test:integration`과 `corepack pnpm --filter @peaket/v0-monolith test:integration test-int/invariants.int.test.ts`는 실행하지 못했다. 막힘은 시험 담당이 기록한 `spawnSync docker ENOENT`와 같으며, 실제 PostgreSQL 18에서의 시험 통과 확인은 Docker가 있는 곳에서 다시 해야 한다.
+- **타입 검사**: `corepack pnpm exec turbo run typecheck --filter=@peaket/invariant-checker --filter=@peaket/v0-monolith` → 15개 작업 성공(15/15, 캐시 13).
+- **린트**: `corepack pnpm lint` → 종료 코드 0.
+- **문서 점검**: `python tools/doc-check/check_all.py` → 오류 0, 경고 20(통과, 경고는 기준 트리와 같은 종류).
+- **loadtest 단위 시험**: `node --test loadtest/test/v1.test.mjs` → 41개 통과, 실패 0(Docker가 필요한 k6 시험은 건너뜀).
+- **장부**: `node tools/ci/ledger.mjs --check` → 통과(`장부가 맞다(항목 4480개, 빈칸 326, ID만 959, 미검증 17)`). 생성 장부는 건드리지 않았다.
+- **역할 검사**: `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` → 구현 커밋 전에는 `[구성] … 코드 묶음에 impl 커밋이 없다`로 종료 코드 1이었고, 구현 커밋 뒤에는 통과(`코드 커밋 4개(plan 1·test 1·impl 1·review 1)`, `통과: 묶음 1개, 커밋 4개`).
+- **공백 검사**: `git diff --check` → 종료 코드 0.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -306,3 +322,4 @@ node --test loadtest/test/v1.test.mjs
 | plan | invariant-p7-1218-plan | deepseek-v4.1-flash | 2026-12-18T06:17+09:00 | 2026-12-18T06:33+09:00 |
 | test | invariant-p7-1218-test | deepseek-v4.1-flash | 2026-12-18T06:47+09:00 | 2026-12-18T07:01+09:00 |
 | review | invariant-p7-1218-review | deepseek-v4.1-flash | 2026-12-18T07:04+09:00 | 2026-12-18T07:14+09:00 |
+| impl | invariant-p7-1218-impl | deepseek-v4.1-flash | 2026-12-18T07:17+09:00 | 2026-12-18T07:22+09:00 |

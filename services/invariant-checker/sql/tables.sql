@@ -5,14 +5,16 @@ CREATE TEMP TABLE inv_params (as_of timestamptz NOT NULL, enqueue_within interva
 CREATE TEMP TABLE purchase_order (id uuid, account_id uuid, event_id uuid, status text, amount bigint, created_at timestamptz);
 CREATE TEMP TABLE order_event (order_id uuid, seq int, to_status text, occurred_at timestamptz, from_status text);
 CREATE TEMP TABLE order_item (order_id uuid, line_no int, seat_id uuid, ticket_id uuid);
-CREATE TEMP TABLE order_cancellation (id uuid, order_id uuid, ticket_id uuid, status text);
+-- refund_amount: 빈 시험 표에서 NULL이 올 수 있어 nullable, P7 SQL이 coalesce로 합산한다
+CREATE TEMP TABLE order_cancellation (id uuid, order_id uuid, ticket_id uuid, status text, refund_amount bigint);
 CREATE TEMP TABLE seat_sale (event_id uuid, seat_id uuid, order_id uuid, status text);
 CREATE TEMP TABLE purchase_quota (account_id uuid, event_id uuid, used int, limit_count int);
 CREATE TEMP TABLE event_sale (event_id uuid, sellable_seats int);
 CREATE TEMP TABLE ticket_issue_job (order_id uuid, event_id uuid, issue_due_at timestamptz, created_at timestamptz);
 
 -- order_kind: 결제 원장의 주문 종류(TICKET·MERCH, payment-svc 0022). 칸 없이 넣은 행은 TICKET이다(P3·P4는 TICKET만, ADR-0299 결정 1)
-CREATE TEMP TABLE payment (id uuid, order_id uuid, event_id uuid, pg text, amount bigint, status text, approved_at timestamptz, order_kind text NOT NULL DEFAULT 'TICKET');
+-- P7은 TICKET만, P8은 DEPOSIT_CANCELED를 뺀 모든 order_kind를 본다. cancelled_amount는 결제 원장 누적 취소액, failure_category는 입금 전 취소 제외에 쓴다
+CREATE TEMP TABLE payment (id uuid, order_id uuid, event_id uuid, pg text, amount bigint, status text, approved_at timestamptz, order_kind text NOT NULL DEFAULT 'TICKET', cancelled_amount bigint NOT NULL DEFAULT 0, failure_category text);
 CREATE TEMP TABLE payment_event (payment_id uuid, seq bigint, type text, occurred_at timestamptz);
 CREATE TEMP TABLE payment_cancel (id uuid, payment_id uuid, amount bigint, status text, canceled_at timestamptz);
 CREATE TEMP TABLE settlement_statement (id uuid, kind text, event_id uuid, pg text, gross_amount bigint, refund_amount bigint, payout_amount bigint, revision int, excluded_payments jsonb, status text);
