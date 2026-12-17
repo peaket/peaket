@@ -98,7 +98,14 @@ corepack pnpm lint
 
 ### 시험 리뷰
 
-- 판정: 아직 없다(시험 리뷰 담당이 시험을 본 뒤 채운다).
+리뷰 담당 `merch-cancel-1217-review`, 2026-12-17, 대상 `9ad2b00fd..eedd2aef7`(계획 `0db0e4469`, 시험 `eedd2aef7`).
+
+**판정: 통과. 시험을 고정한다(고정 커밋 eedd2aef7).**
+
+- **단위 시험**(`services/core-svc/test/grpc-merch-payments.test.ts`): 실제 `paymentV1Payment` proto와 로컬 grpc-js 서버(기존 `member-codes-grpc.test.ts`와 같은 꼴), 실제 `GrpcMerchPayments.getPayment`를 쓴다. 기준 트리에서 돌려 `P-T61 ① 세부 1` 1건이 `TypeError: Cannot read properties of null (reading 'bank')`(`grpc-payment.ts:197`)로 실패함을 확인했다. `virtual_account` 없음(paid 거짓·참), 있는 답(은행·계좌번호·기한 `1_800_000_000_500`ms, 빈 칸 생략), `NOT_FOUND`→`undefined`, `INTERNAL` 거부, 호출 6건의 차례를 본다. plan이 든 틀린 구현 셋(`undefined`만 가르기, `null`을 `{}`로 바꿔 `virtualAccount` 싣기, 안내 없을 때 `virtualAccountPaid`를 거짓으로 덮기)은 모두 이 시험의 단언(`'virtualAccount' in ...` 거짓, `virtualAccountPaid` 참)과 이음 시험의 가상계좌 차례에 걸린다. proto 로더가 없는 칸을 `null`로, 빈 메시지를 `{}`로 디코드하고 `due_at`이 `1_800_000_000_500`ms가 됨도 실제 로더로 확인했다.
+- **이음 시험**(`services/payment-svc/test-int/merch-va-refund-settle.int.test.ts`): 바뀐 곳은 `getPayment` 대역을 걷어 내고 실제 어댑터로 위임한 한 줄과 주석뿐이다. `cancelCalls`·`beforeCancel`을 위한 `cancel` 감싸기와 `virtualAccountOrders` 구동은 그대로다. `paidOrder`는 가상계좌에 `exported=true`인 `AWAITING_DEPOSIT` 사건과 `APPROVED` 상태를 넣고, payment-svc `getDetail`·`virtualAccountPaidOf`가 입금이 끝난 가상계좌에 `virtual_account_paid: true`(상태가 `APPROVED`라 `virtual_account` 없음)를, 카드에 거짓을 준다. `getPaymentResponseOf`도 `virtual_account`를 빼고 보내므로 실제 경계에서 결함을 지나며, 기준 트리에서 78건 모두 503으로 실패함은 기록과 코드로 맞다. 남은 `getPayment` 대역은 없다(`GetPaymentDetail`은 payment-svc 제품 코드다).
+- **경로·꼬리말·이름**: 시험 커밋 `eedd2aef7`이 바꾼 파일은 시험 파일 둘과 계획 문서뿐이고, 꼬리말(`Role: test`, `Agent-Session`, `Agent-Model`, `Batch`)이 맞다. 시험 이름은 `P-T61 ① 세부 1`과 기존 `P-T79 ⑥·⑧·⑨ 세부 …` 번호를 달아 계획 §7 표와 맞고, 장부와 겹치는 새 충돌은 없다. `@peaket/core-svc` 타입 검사(`tsc --noEmit`)가 통과했다.
+- 참고(고정을 막지 않는다): 단위 시험이 루프백 포트를 여는 것은 `peaket-test-antipatterns` TA-V08의 '주의'에 닿지만, 기존 gRPC 어댑터 단위 시험들이 쓰는 방식이고 계획 §5가 정한 층·꼴 그대로다. 계획 §7 표가 `P-T79 ⑧ 세부 7 ㉱`를 '카드 이음'으로만 적은 것은 실제 시험이 가상계좌·카드를 모두 돌리는 것보다 좁은 설명이지만 시험 내용에는 문제가 없다.
 
 ### 구현 리뷰
 
@@ -110,3 +117,4 @@ corepack pnpm lint
 | --- | --- | --- | --- | --- |
 | plan | merch-cancel-1217-plan | deepseek-v4.1-flash | 2026-12-17T19:43+09:00 | 2026-12-17T19:54+09:00 |
 | test | merch-cancel-1217-test | deepseek-v4.1-flash | 2026-12-17T19:56+09:00 | 2026-12-17T20:25+09:00 |
+| review | merch-cancel-1217-review | deepseek-v4.1-flash | 2026-12-17T20:27+09:00 | 2026-12-17T20:37+09:00 |
