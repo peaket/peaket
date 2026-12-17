@@ -765,13 +765,18 @@ describe('P-T79 ① 첫 취소를 결제사가 처리하고 답을 잃은 뒤 �
     expect(await ledgerOf(w)).toBe(200_000);
 
     // 1분 뒤 환급 실행기가 회차 취소 행(항목 ACCOUNT_PENDING)을 집어 같은 시도 번호의 멱등키로 다시 부른다.
-    // payment-svc는 이미 CANCELED인 그 시도 행을 보고 새 결제사 취소 없이 CANCELLED로 답한다
-    const posts = pgPosts.length;
+    // payment-svc는 이미 CANCELED인 그 시도 행을 보고 새 결제사 취소·조회 없이 CANCELLED로 답한다
+    const [posts, gets] = [pgPosts.length, pgGets.length];
     clock.advance(MINUTE);
     expect(await tick()).toMatchObject({ refunded: 1, pending: 0, failed: 0 });
     expect(await rowOf(w, ids[0])).toMatchObject({ status: 'REFUNDED', failed: false });
     expect(await rawItemOf(seeded.requestId, seeded.rows[0]!.ticketId)).toMatchObject({ status: 'REFUNDED', next_attempt_at: null, failure_case_at: null });
-    expect({ 결제사: await pgCancels(w), 새요청: pgPosts.length - posts, 원장: await ledgerOf(w) }).toEqual({ 결제사: [100_000, 100_000], 새요청: 0, 원장: 200_000 });
+    expect({ 결제사: await pgCancels(w), 새요청: pgPosts.length - posts, 조회: pgGets.length - gets, 원장: await ledgerOf(w) }).toEqual({
+      결제사: [100_000, 100_000],
+      새요청: 0,
+      조회: 0,
+      원장: 200_000,
+    });
     expect(await paymentCancelsOf(w)).toEqual({ [`cancel-${ids[0]}-a1`]: 'CANCELED', [`cancel-${ids[1]}-a1`]: 'CANCELED' });
     expect((await rowsOf(w)).map((r) => r.status)).toEqual(['REFUNDED', 'REFUNDED']);
     expect(await rawItemOf(seeded.requestId, seeded.rows[1]!.ticketId)).toMatchObject({ status: 'REFUNDED' });
@@ -906,11 +911,34 @@ describe('P-T79 ① 회차 취소 항목의 계좌 다시 받기와 환급기 �
     );
     return { cancellationId, ticketId };
   }
-  async function seedDueItem(o: { readonly requestId: string; readonly orderId: string; readonly cancellationId: string; readonly ticketId: string; readonly status: string }): Promise<void> {
+  async function seedDueItem(o: {
+    readonly requestId: string;
+    readonly orderId: string;
+    readonly cancellationId: string;
+    readonly ticketId: string;
+    readonly status: string;
+    readonly attempts?: number;
+    readonly lastError?: string | null;
+    readonly nextAttemptAt?: Date | null;
+    readonly failureCaseAt?: Date | null;
+    readonly failureCaseOpenedAt?: Date | null;
+  }): Promise<void> {
     await admin.pool.query(
-      `insert into event_refund_item (request_id, ticket_id, order_id, cancellation_id, pg, status, attempts, updated_at)
-       values ($1, $2, $3, $4, 'SIMULATOR', $5, 0, $6)`,
-      [o.requestId, o.ticketId, o.orderId, o.cancellationId, o.status, new Date(NOW)],
+      `insert into event_refund_item (request_id, ticket_id, order_id, cancellation_id, pg, status, attempts, last_error, next_attempt_at, failure_case_at, failure_case_opened_at, updated_at)
+       values ($1, $2, $3, $4, 'SIMULATOR', $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        o.requestId,
+        o.ticketId,
+        o.orderId,
+        o.cancellationId,
+        o.status,
+        o.attempts ?? 0,
+        o.lastError ?? null,
+        o.nextAttemptAt ?? null,
+        o.failureCaseAt ?? null,
+        o.failureCaseOpenedAt ?? null,
+        new Date(NOW),
+      ],
     );
   }
 
@@ -1096,6 +1124,63 @@ describe('P-T79 ① 회차 취소 항목의 계좌 다시 받기와 환급기 �
 
     await runEventRefundDue(notices);
     expect(notices).toHaveLength(1);
+  });
+
+  test('P-T79 ① 세부 13 실제 PostgreSQL: markRefundFailed·updateStatus는 항목이 ACCOUNT_PENDING일 때만 원시 event_refund_item을 바꾸고 PENDING·UNKNOWN·REFUNDED·FAILED·NOT_APPLIED 항목은 건드리지 않는다', async () => {
+    const now = clock.now();
+    const commons = await seedDueOrder();
+    const requestId = randomUUID();
+    await admin.pool.query(
+      `insert into event_cancellation_request (id, event_id, kind, status, created_at, updated_at)
+       values ($1, $2, 'CANCEL', 'COMPLETED', $3, $3)`,
+      [requestId, commons.eventId, new Date(now)],
+    );
+    const future = new Date(now + 5 * MINUTE);
+    const oldFailure = new Date(now - 5 * MINUTE);
+
+    // ACCOUNT_PENDING이 아닌 항목: markRefundFailed와 updateStatus('REFUNDED') 둘 다 조건에서 빠져 원시 항목이 그대로다
+    for (const status of ['PENDING', 'UNKNOWN', 'REFUNDED', 'FAILED', 'NOT_APPLIED']) {
+      const row = await seedDueCancellation({ orderId: commons.orderId, requestId, status: 'REFUND_PENDING' });
+      await seedDueItem({
+        requestId,
+        orderId: commons.orderId,
+        ...row,
+        status,
+        attempts: 3,
+        lastError: `keep-${status.toLowerCase()}`,
+        nextAttemptAt: future,
+        failureCaseAt: status === 'FAILED' ? oldFailure : null,
+      });
+      const before = await rawItemOf(requestId, row.ticketId);
+      expect(before).toMatchObject({ status, attempts: 3, last_error: `keep-${status.toLowerCase()}`, next_attempt_at: future });
+      expect(before!.failure_case_at?.getTime() ?? null).toBe(status === 'FAILED' ? oldFailure.getTime() : null);
+      expect(await writes.markRefundFailed({ cancellationId: row.cancellationId, attempts: 5, lastError: 'should-not-write', nowMs: now })).toBe(true);
+      expect(await rawItemOf(requestId, row.ticketId)).toEqual(before);
+      expect(await writes.updateStatus({ cancellationId: row.cancellationId, status: 'REFUNDED', nowMs: now })).toBe(true);
+      expect(await rawItemOf(requestId, row.ticketId)).toEqual(before);
+    }
+
+    // ACCOUNT_PENDING 항목: markRefundFailed가 같은 트랜잭션에서 FAILED·시도 수·마지막 오류·failure_case_at으로 끝낸다
+    const failRow = await seedDueCancellation({ orderId: commons.orderId, requestId, status: 'REFUND_PENDING' });
+    await seedDueItem({ requestId, orderId: commons.orderId, ...failRow, status: 'ACCOUNT_PENDING', attempts: 1, lastError: 'refund-account-required', nextAttemptAt: future });
+    expect(await writes.markRefundFailed({ cancellationId: failRow.cancellationId, attempts: 5, lastError: 'REJECTED', nowMs: now })).toBe(true);
+    const failedItem = await rawItemOf(requestId, failRow.ticketId);
+    expect(failedItem).toMatchObject({ status: 'FAILED', attempts: 5, last_error: 'REJECTED', next_attempt_at: null, failure_case_opened_at: null });
+    expect(failedItem!.failure_case_at).not.toBeNull();
+    expect(await fullRowOf(failRow.cancellationId)).toMatchObject({ status: 'REFUND_PENDING', failed: true, refund_attempts: 5, refund_last_error: 'REJECTED' });
+
+    // ACCOUNT_PENDING 항목: updateStatus('REFUNDED')가 같은 트랜잭션에서 REFUNDED·next_attempt_at 빔으로 바꾸고 시도 수·오류는 그대로 둔다
+    const refundRow = await seedDueCancellation({ orderId: commons.orderId, requestId, status: 'REFUND_PENDING' });
+    await seedDueItem({ requestId, orderId: commons.orderId, ...refundRow, status: 'ACCOUNT_PENDING', attempts: 2, lastError: 'refund-account-required', nextAttemptAt: future });
+    expect(await writes.updateStatus({ cancellationId: refundRow.cancellationId, status: 'REFUNDED', nowMs: now })).toBe(true);
+    expect(await rawItemOf(requestId, refundRow.ticketId)).toMatchObject({
+      status: 'REFUNDED',
+      attempts: 2,
+      last_error: 'refund-account-required',
+      next_attempt_at: null,
+      failure_case_at: null,
+    });
+    expect(await fullRowOf(refundRow.cancellationId)).toMatchObject({ status: 'REFUNDED' });
   });
 });
 
