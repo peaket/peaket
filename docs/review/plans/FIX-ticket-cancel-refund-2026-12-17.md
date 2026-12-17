@@ -167,7 +167,22 @@ corepack pnpm lint
 
 ## 실패 확인
 
-(시험 담당이 채운다: 기준 트리에서 돌린 명령, 실패 시험 이름·실패 수·기대값/실제값, 통과한 회귀)
+기준 트리(`7011c0c08` + 계획 커밋 `a6d5193b2`, 제품 코드 고치기 전)에서 시험 담당이 실제 PostgreSQL 18·실제 payment-svc gRPC·`pg-simulator`로 돌렸다. Docker 잠금(`ticket-cancel-refund-1217-test`)을 잡고 돌린 뒤 놓았다.
+
+- 먼저 의존 패키지를 빌드했다: `corepack pnpm exec turbo run build --filter=@peaket/purchase-svc^... --filter=@peaket/payment-svc^... --filter=@peaket/pg-simulator` → 8작업 성공.
+- `corepack pnpm --filter @peaket/purchase-svc test:integration test-int/va-refund-settle.int.test.ts` → **88개 중 9개 실패·79개 통과**. 실패 9개는 모두 이 묶음이 더하거나 고친 시험이고 계획 §7 '기준 트리'대로 실패했다.
+  - `P-T79 ① 세부 5`(토스 모양·포트원 모양): 둘째 원시 `event_refund_item.status`가 `ACCOUNT_PENDING`(기댓값 `REFUNDED`).
+  - `P-T79 ① 세부 8`(토스 모양·포트원 모양): `refill` 뒤 원시 `event_refund_item.status`가 `ACCOUNT_PENDING`(기댓값 `REFUNDED`).
+  - `P-T79 ① 세부 9`(토스 모양): 좋은 계좌·새 키로 끝난 뒤 원시 `event_refund_item.status`가 `ACCOUNT_PENDING`(기댓값 `REFUNDED`).
+  - `P-T79 ① 세부 10`(실제 PostgreSQL): `dueRefunds`가 ⑴ 회차 행 + 항목 `ACCOUNT_PENDING`(재시도 시각 지남·계좌 대기 빔)을 집지 않았다(기댓값 4건 중 3건).
+  - `P-T79 ① 세부 11`: 업무 거절(`REJECTED`) 뒤 원시 항목이 `ACCOUNT_PENDING`·`attempts=0`·`last_error=null`(기댓값 `FAILED`·`attempts=1`·`REJECTED`).
+  - `P-T79 ① 세부 12`(토스 모양·포트원 모양): 첫 재시도 틱에서 실행기가 회차 취소 행을 집지 않아 `pending=0`(기댓값 `pending=1`).
+- 회귀는 기준 트리에서 모두 통과했다.
+  - 같은 파일의 나머지 79개(`P-T79 ① 세부 1~4·6`, `②`, `③`, `④`, `⑨`, `⑤`, `⑦`).
+  - 단위: `test/refund-after-entry.test.ts`, `test/cancel-refund-account-http.test.ts`, `test/refund-account-not-sent.test.ts`, `test/refund-account-rv28.test.ts` → 4파일 46개 통과.
+  - 통합: `test-int/event-cancel-r-t24.int.test.ts`, `test-int/cancellation.int.test.ts`, `test-int/refund-account-reentry.int.test.ts` → 3파일 88개 통과.
+  - `corepack pnpm exec turbo run typecheck --filter=@peaket/purchase-svc --filter=@peaket/payment-svc` → 14작업 성공.
+- 실제 payment-svc 동작을 확인해 `P-T79 ① 세부 5`의 발걸음을 맞췄다: 둘째 `refill`의 앞 시도 정산 조회가 첫째 `cancel-{id}-a1`을 이미 `CANCELED`로 만들므로, 1분 뒤 실행기 틱은 새 결제사 취소·조회 없이 같은 시도 행의 `CANCELLED` 답으로 첫째를 끝낸다. 조회 실패가 이어지는 1분 뒤 15분 간격 재시도 다섯 번은 `P-T79 ① 세부 12`가 실제 시뮬레이터 조회 실패로 확인한다.
 
 ## 리뷰
 
@@ -188,3 +203,4 @@ corepack pnpm lint
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | ticket-cancel-refund-1217-plan | deepseek-v4.1-flash | 2026-12-17T21:25+09:00 | 2026-12-17T21:34+09:00 |
+| test | ticket-cancel-refund-1217-test | deepseek-v4.1-flash | 2026-12-17T21:36+09:00 | 2026-12-17T22:05+09:00 |

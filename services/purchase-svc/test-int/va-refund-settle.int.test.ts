@@ -1,5 +1,6 @@
 // P-T79: 가상계좌 주문의 다른 환급을 앞 취소의 반영으로 끝내지 않는다(FIX-va-refund-settle-2026-12-17, 시험 담당 va-refund-1217-test).
-// 정본: docs/features/payment.md §4.1 '앞 행이 다른 환급일 때'·§6·§11 P-T79, docs/features/transfer-refund.md §3.1, ADR-0474.
+// P-T79 ① 세부 5·8~12: 회차 취소 항목이 ACCOUNT_PENDING일 때 계좌 다시 받기·환급 실행기의 집기·실패 끝내기·CS 건(FIX-ticket-cancel-refund-2026-12-17).
+// 정본: docs/features/payment.md §4.1 '앞 행이 다른 환급일 때'·§6·§11 P-T79, docs/features/transfer-refund.md §3.1·§5·§11, ADR-0474.
 // 값(표마다 한 번, 10분 = 600,000ms, 계좌 시도 3회, 공제 10%)은 그 문서에서 가져온다.
 //
 // 약속:
@@ -38,8 +39,11 @@ import {
   CancelTicket,
   DrizzleCancellationOrders,
   DrizzleCancellationWrites,
+  DrizzleCsCaseOutbox,
+  DrizzleEventRefundStore,
   DrizzlePendingCancellationConversions,
   type EntryRecords,
+  EventRefundService,
   EventTicketCanceller,
   GrpcPaymentCancellations,
   type PaymentCancellations,
@@ -257,8 +261,23 @@ beforeEach(async () => {
   late = door();
   await sim!.inject({ method: 'DELETE', url: '/sim/faults', headers: SIM_HEADERS });
   expect((await sim!.inject({ method: 'POST', url: '/sim/reset', headers: SIM_HEADERS })).statusCode).toBeLessThan(300);
-  // 환급 실행기와 일일 대사는 DB 전체의 행을 보므로 앞 시험의 행과 결제사 거래를 지운다
-  for (const table of ['approval_refund', 'order_idempotency', 'order_cancellation', 'order_item', 'order_event', 'purchase_order', 'outbox']) await admin.pool.query(`delete from ${table}`);
+  // 환급 실행기·일괄 환불 실행기·일일 대사는 DB 전체의 행을 보므로 앞 시험의 행과 결제사 거래를 지운다
+  // event_refund_item이 event_cancellation_request를 참조하므로 먼저 지운다
+  for (const table of [
+    'event_refund_item',
+    'event_refund_attempt',
+    'event_refund_hold',
+    'compensation',
+    'approval_refund',
+    'order_idempotency',
+    'order_cancellation',
+    'order_item',
+    'order_event',
+    'purchase_order',
+    'outbox',
+    'event_cancellation_request',
+  ])
+    await admin.pool.query(`delete from ${table}`);
   await paymentAdmin.pool.query('truncate payment, payment_cancel, payment_event, payment_confirm_job, reconciliation_diff, reconciliation_seen, reconciliation_run cascade');
   pgPosts.length = 0;
   pgGets.length = 0;
@@ -368,13 +387,19 @@ async function paidOrder(prices: readonly number[], o: { shape?: Shape; method?:
 const pgCancels = async (w: Seeded): Promise<number[]> =>
   ((await simCall<{ cancels?: { cancelAmount: number }[] | null }>('GET', `/v1/payments/${w.paymentKey}`)).cancels ?? []).map((c) => c.cancelAmount);
 
-type Fault = { op: 'cancel' | 'query'; times: number } & ({ kind: 'drop' | 'pg-error'; applied: boolean } | { kind: 'delay'; ms: number });
+type Fault = { op: 'cancel' | 'query'; times: number } & (
+  | { kind: 'drop' | 'pg-error'; applied: boolean }
+  | { kind: 'delay'; ms: number }
+  | { kind: 'decline'; code: string }
+);
 const fault = (w: Seeded, f: Fault) => simCall('POST', '/sim/faults', { ...f, orderId: w.orderId });
 /** 결제사가 처리했는데 답만 잃는다 */
 const loseAnswer = (w: Seeded, times = 1) => fault(w, { op: 'cancel', times, kind: 'drop', applied: true });
 /** 결제사가 처리하기 전에 끊긴다 */
 const loseRequest = (w: Seeded) => fault(w, { op: 'cancel', times: 1, kind: 'drop', applied: false });
 const failQuery = (w: Seeded) => fault(w, { op: 'query', times: 1, kind: 'pg-error', applied: false });
+/** 결제사가 업무 거절(400)로 답한다(계좌 거절이 아닌 일반 거절: REFUND_ACCOUNT_REQUIRED가 아니라 REJECTED) */
+const rejectCancel = (w: Seeded) => fault(w, { op: 'cancel', times: 1, kind: 'decline', code: 'FORBIDDEN' });
 
 interface Row {
   id: string;
@@ -428,6 +453,137 @@ async function expectBothRefunded(w: Seeded): Promise<void> {
   await agree(w);
 }
 
+// ---- 회차 취소 계좌 대기 항목 시험 도구(FIX-ticket-cancel-refund-2026-12-17) ----
+
+interface SeededEventRow {
+  readonly requestId: string;
+  readonly cancellationId: string;
+  readonly ticketId: string;
+  readonly orderId: string;
+}
+
+interface SeededEventBatch {
+  readonly requestId: string;
+  readonly rows: readonly SeededEventRow[];
+}
+
+/**
+ * 회차 취소 행들에 실제 event_cancellation_request·event_refund_item(ACCOUNT_PENDING)을 붙여 심는다.
+ * 행은 실제 EventTicketCanceller로 만들고(REFUND_PENDING·event_cancellation_request_id), 계좌 대기 표시는 일괄 환불이 항목을 ACCOUNT_PENDING으로 끝낼 때와 같은 쓰기다
+ */
+async function seedAccountPendingEvent(w: Seeded, shape: Shape, cancellationIds: readonly string[]): Promise<SeededEventBatch> {
+  const requestId = randomUUID();
+  await admin.pool.query(
+    `insert into event_cancellation_request (id, event_id, kind, status, fault, created_at, updated_at)
+     values ($1, $2, 'CANCEL', 'COMPLETED', 'ORGANIZER', $3, $3)`,
+    [requestId, w.eventId, new Date(clock.now())],
+  );
+  const canceller = new EventTicketCanceller({
+    tickets: { eventCancel: async (q) => q.targets.map((t) => ({ ticketId: t.ticketId, result: 'CANCELED' as const, orderId: w.orderId, holderAccountId: w.accountId, transferWithdrawn: false })) },
+    conversions: new DrizzlePendingCancellationConversions(purchaseDb),
+    orders,
+    writes,
+    payments,
+    calendar: new WeekendBusinessCalendar(),
+  });
+  const rows: SeededEventRow[] = [];
+  for (const [n, cancellationId] of cancellationIds.entries()) {
+    const t = w.tickets[n]!;
+    const target = {
+      orderId: w.orderId,
+      ticketId: t.ticketId,
+      seatId: t.seatId,
+      payerAccountId: w.accountId,
+      ticketPrice: t.price,
+      bookedAtMs: NOW - 12 * DAY,
+      saleEndsAtMs: NOW + 8 * DAY,
+      pg: shape === '토스 모양' ? ('SIMULATOR' as const) : ('PORTONE' as const),
+    };
+    expect(await canceller.cancel(target, { requestId, eventId: w.eventId, cancellationId, reason: 'EVENT_CANCELLED', nowMs: clock.now(), deadlineMs: 5_000 })).toEqual({ status: 'ACCOUNT_PENDING' });
+    expect(await writes.markRefundAccountRequired({ cancellationId, nowMs: clock.now() })).toBe(true);
+    await admin.pool.query(
+      `insert into event_refund_item (request_id, ticket_id, order_id, cancellation_id, pg, status, attempts, applied_at, updated_at)
+       values ($1, $2, $3, $4, $5, 'ACCOUNT_PENDING', 0, $6, $6)`,
+      [requestId, t.ticketId, w.orderId, cancellationId, target.pg, new Date(clock.now())],
+    );
+    rows.push({ requestId, cancellationId, ticketId: t.ticketId, orderId: w.orderId });
+  }
+  return { requestId, rows };
+}
+
+interface DetailRow {
+  status: string;
+  refund_amount: number;
+  refund_attempt: number;
+  refund_attempts: number;
+  waiting: boolean;
+  failed: boolean;
+  next_refund_at: Date | null;
+  refund_last_error: string | null;
+}
+
+/** 취소 행의 계좌 다시 받기·재시도 열을 SQL로 직접 읽는다(실행기·유스케이스가 읽는 값과 같다) */
+const fullRowOf = async (cancellationId: string): Promise<DetailRow> =>
+  (
+    await admin.pool.query<DetailRow>(
+      `select status, refund_amount::int as refund_amount, refund_attempt::int as refund_attempt, refund_attempts::int as refund_attempts,
+              refund_account_required_at is not null as waiting, refund_failed_at is not null as failed,
+              next_refund_at, refund_last_error
+         from order_cancellation where id = $1`,
+      [cancellationId],
+    )
+  ).rows[0]!;
+
+interface RawItem {
+  status: string;
+  attempts: number;
+  last_error: string | null;
+  next_attempt_at: Date | null;
+  failure_case_at: Date | null;
+  failure_case_opened_at: Date | null;
+}
+
+/** event_refund_item 원시 행을 SQL로 직접 읽는다(toItem의 파생 읽기와 달리 저장된 상태 그대로다) */
+const rawItemOf = async (requestId: string, ticketId: string): Promise<RawItem | undefined> =>
+  (
+    await admin.pool.query<RawItem>(
+      `select status, attempts::int as attempts, last_error, next_attempt_at, failure_case_at, failure_case_opened_at
+         from event_refund_item where request_id = $1 and ticket_id = $2`,
+      [requestId, ticketId],
+    )
+  ).rows[0];
+
+interface EventFailureCall {
+  readonly cancellationId: string;
+  readonly orderId: string;
+  readonly attempts: number;
+  readonly lastError: string;
+  readonly nowMs: number;
+}
+
+interface EventNoticeCall {
+  readonly requestId: string;
+  readonly orderId: string;
+  readonly ticketId: string;
+  readonly cancellationId: string;
+  readonly attempts: number;
+  readonly lastError: string;
+  readonly nowMs: number;
+}
+
+/** 운영 일괄 환불 실행기(runDue)의 틱 끝 CS '일괄 환불 실패' 다시 열기만 본다. 저장소는 실제 Drizzle 저장소·CsCaseOutbox다 */
+function runEventRefundDue(notices: EventNoticeCall[]): Promise<{ closedWindows: number; processed: number }> {
+  return new EventRefundService({
+    store: new DrizzleEventRefundStore(purchaseDb, clock),
+    targets: { list: async () => [] },
+    canceller: { cancel: async () => Promise.reject(new Error('이 시험은 일괄 환불 항목을 처리하지 않는다')) },
+    csOutbox: new DrizzleCsCaseOutbox(purchaseDb),
+    notice: { open: async (q) => void notices.push(q) },
+    nowMs: () => clock.now(),
+    deadlineMs: () => clock.now() + 30_000,
+  }).runDue();
+}
+
 // ---- 실행 ----
 
 /** 가상계좌로 받은 결제인지 실제 GetPayment로 읽는다. 어댑터의 300ms 상한은 느린 시험 기계에서 넘을 수 있어, 답이 올 때까지 다시 묻는다(이 시험이 보는 것이 아니다) */
@@ -451,10 +607,10 @@ const refill = (w: Seeded, cancellationId: string, o: { account?: RefundAccount;
       (e: unknown) => (e as Error).name,
     );
 
-/** 환급 실행기 한 틱(운영 RefundAfterEntry). 표는 모두 입장 기록이 없다 */
-function tick() {
+/** 환급 실행기 한 틱(운영 RefundAfterEntry). 표는 모두 입장 기록이 없다. failureNotice를 꽂으면 일반 '환급 실패' 건 호출을 센다 */
+function tick(o: { failureNotice?: { open(q: EventFailureCall): Promise<void> } } = {}) {
   const entries: EntryRecords = { lookup: async (ids) => new Map(ids.map((id) => [id, { found: true, entered: false }])) };
-  return new RefundAfterEntry({ writes, claims: writes, payments, entries, orders, nowMs: () => clock.now() }).run();
+  return new RefundAfterEntry({ writes, claims: writes, payments, entries, orders, nowMs: () => clock.now(), ...(o.failureNotice === undefined ? {} : { failureNotice: o.failureNotice }) }).run();
 }
 
 /** 재시도 사다리(1·5·15·60·360분)를 지나며 한 틱씩 돌리고, 계좌를 기다리는 행에는 팬이 계좌를 다시 넣는다 */
@@ -586,43 +742,41 @@ describe('P-T79 ① 첫 취소를 결제사가 처리하고 답을 잃은 뒤 �
     await agree(w);
   });
 
-  test.each(SHAPES)('P-T79 ① 세부 5 %s: 회차 취소 행 둘의 계좌 다시 받기에서 첫째의 답과 조회가 모두 끊겨도 둘째는 100,000원이 따로 나가고 원장은 200,000원이다', async (shape) => {
+  test.each(SHAPES)('P-T79 ① 세부 5 %s: 회차 취소 행 둘의 계좌 다시 받기에서 첫째의 답과 조회가 모두 끊겨도 둘째는 100,000원이 따로 나가고, 1분 뒤 실행기가 첫째를 집어 둘 다 REFUNDED·원장 200,000원이다', async (shape) => {
     const w = await paidOrder([100_000, 100_000], { shape });
-    const requestId = randomUUID();
-    const canceller = new EventTicketCanceller({
-      tickets: { eventCancel: async (q) => q.targets.map((t) => ({ ticketId: t.ticketId, result: 'CANCELED' as const, orderId: w.orderId, holderAccountId: w.accountId, transferWithdrawn: false })) },
-      conversions: new DrizzlePendingCancellationConversions(purchaseDb),
-      orders,
-      writes,
-      payments,
-      calendar: new WeekendBusinessCalendar(),
-    });
     const ids = [randomUUID(), randomUUID()] as const;
-    for (const [n, cancellationId] of ids.entries()) {
-      const t = w.tickets[n]!;
-      const target = {
-        orderId: w.orderId,
-        ticketId: t.ticketId,
-        seatId: t.seatId,
-        payerAccountId: w.accountId,
-        ticketPrice: t.price,
-        bookedAtMs: NOW - 12 * DAY,
-        saleEndsAtMs: NOW + 8 * DAY,
-        pg: shape === '토스 모양' ? ('SIMULATOR' as const) : ('PORTONE' as const),
-      };
-      expect(await canceller.cancel(target, { requestId, eventId: w.eventId, cancellationId, reason: 'EVENT_CANCELLED', nowMs: clock.now(), deadlineMs: 5_000 })).toEqual({ status: 'ACCOUNT_PENDING' });
-      // 일괄 환불이 항목을 ACCOUNT_PENDING으로 끝내며 행에 남기는 표시와 같은 쓰기다
-      expect(await writes.markRefundAccountRequired({ cancellationId, nowMs: clock.now() })).toBe(true);
-    }
+    const seeded = await seedAccountPendingEvent(w, shape, ids);
     await loseAnswer(w);
     await failQuery(w);
     expect(await refill(w, ids[0])).toBe('REFUND_PENDING');
+    // 첫째: 결과 모름(UNKNOWN)으로 계좌 대기 표시만 지워지고 1분 뒤 재시도로 잡혔다. 원시 항목은 아직 ACCOUNT_PENDING이다
+    expect(await fullRowOf(ids[0])).toMatchObject({ status: 'REFUND_PENDING', refund_attempt: 1, refund_attempts: 0, waiting: false, failed: false });
+    expect((await fullRowOf(ids[0]))!.next_refund_at?.getTime()).toBe(clock.now() + MINUTE);
+    expect(await rawItemOf(seeded.requestId, seeded.rows[0]!.ticketId)).toMatchObject({ status: 'ACCOUNT_PENDING', attempts: 0 });
+
     const answer = await refill(w, ids[1]);
     expect(await pgCancels(w)).toEqual([100_000, 100_000]);
     expect(answer).toBe('REFUNDED');
     expect(await rowOf(w, ids[1])).toMatchObject({ status: 'REFUNDED', failed: false });
-    // 첫째 행은 다시 부르는 주인이 없어 멈춘다(계획 §9 가, 이 묶음 밖). 돈과 원장만 본다
+    // 둘째 원시 항목도 취소 행과 같은 트랜잭션에서 바로 REFUNDED다(toItem이 취소 행 상태로 덮어 가리던 것을 SQL로 본다)
+    expect(await rawItemOf(seeded.requestId, seeded.rows[1]!.ticketId)).toMatchObject({ status: 'REFUNDED', next_attempt_at: null, failure_case_at: null });
+    // 둘째의 새 계좌 시도가 앞 시도(cancel-a1)를 잔액 조회로 정산해 첫째 payment_cancel은 이미 CANCELED·원장 반영됐다
+    expect(await paymentCancelsOf(w)).toEqual({ [`cancel-${ids[0]}-a1`]: 'CANCELED', [`cancel-${ids[1]}-a1`]: 'CANCELED' });
     expect(await ledgerOf(w)).toBe(200_000);
+
+    // 1분 뒤 환급 실행기가 회차 취소 행(항목 ACCOUNT_PENDING)을 집어 같은 시도 번호의 멱등키로 다시 부른다.
+    // payment-svc는 이미 CANCELED인 그 시도 행을 보고 새 결제사 취소 없이 CANCELLED로 답한다
+    const posts = pgPosts.length;
+    clock.advance(MINUTE);
+    expect(await tick()).toMatchObject({ refunded: 1, pending: 0, failed: 0 });
+    expect(await rowOf(w, ids[0])).toMatchObject({ status: 'REFUNDED', failed: false });
+    expect(await rawItemOf(seeded.requestId, seeded.rows[0]!.ticketId)).toMatchObject({ status: 'REFUNDED', next_attempt_at: null, failure_case_at: null });
+    expect({ 결제사: await pgCancels(w), 새요청: pgPosts.length - posts, 원장: await ledgerOf(w) }).toEqual({ 결제사: [100_000, 100_000], 새요청: 0, 원장: 200_000 });
+    expect(await paymentCancelsOf(w)).toEqual({ [`cancel-${ids[0]}-a1`]: 'CANCELED', [`cancel-${ids[1]}-a1`]: 'CANCELED' });
+    expect((await rowsOf(w)).map((r) => r.status)).toEqual(['REFUNDED', 'REFUNDED']);
+    expect(await rawItemOf(seeded.requestId, seeded.rows[1]!.ticketId)).toMatchObject({ status: 'REFUNDED' });
+    expect(await ledgerOf(w)).toBe(200_000);
+    await agree(w);
   });
 
   test.each(SHAPES)('P-T79 ① 세부 6 %s: 결제사가 첫 취소를 처리한 뒤 payment-svc가 원장에 적기 전에 죽어도, 둘째는 따로 나가고 첫째는 다시 부름으로 끝난다(90,000원 두 번)', async (shape) => {
@@ -639,6 +793,309 @@ describe('P-T79 ① 첫 취소를 결제사가 처리하고 답을 잃은 뒤 �
     clock.advance(MINUTE);
     await tick();
     await expectBothRefunded(w);
+  });
+});
+
+describe('P-T79 ① 회차 취소 항목의 계좌 다시 받기와 환급기 집기(FIX-ticket-cancel-refund-2026-12-17)', () => {
+  test.each(SHAPES)('P-T79 ① 세부 8 %s: 회차 취소 항목이 ACCOUNT_PENDING일 때 계좌를 다시 넣어 바로 CANCELLED면 취소 행과 원시 항목이 함께 REFUNDED이고 결제사 취소는 100,000원 한 번이다', async (shape) => {
+    const w = await paidOrder([100_000], { shape });
+    const cancellationId = randomUUID();
+    const seeded = await seedAccountPendingEvent(w, shape, [cancellationId]);
+    expect(await refill(w, cancellationId)).toBe('REFUNDED');
+    expect(await rowOf(w, cancellationId)).toMatchObject({ status: 'REFUNDED', refund_attempt: 1, failed: false });
+    expect(await rawItemOf(seeded.requestId, seeded.rows[0]!.ticketId)).toMatchObject({ status: 'REFUNDED', next_attempt_at: null, failure_case_at: null });
+    expect(await pgCancels(w)).toEqual([100_000]);
+    expect(await ledgerOf(w)).toBe(100_000);
+    expect((await rowsOf(w)).filter((r) => r.status === 'REFUNDED').reduce((sum, r) => sum + r.refund_amount, 0)).toBe(100_000);
+    expect(pgPosts).toEqual([`cancel-${cancellationId}-a1`]);
+    await agree(w);
+
+    // 끝난 뒤 실행기가 다시 돌아도 새 결제사 취소도, 원시 항목을 되돌리는 쓰기도 없다
+    const posts = pgPosts.length;
+    clock.advance(MINUTE);
+    expect(await tick()).toMatchObject({ refunded: 0, pending: 0, failed: 0 });
+    expect({
+      결제사: await pgCancels(w),
+      새요청: pgPosts.length - posts,
+      원시항목: (await rawItemOf(seeded.requestId, seeded.rows[0]!.ticketId))?.status,
+    }).toEqual({ 결제사: [100_000], 새요청: 0, 원시항목: 'REFUNDED' });
+  });
+
+  test('P-T79 ① 세부 9 토스 모양: 회차 취소 항목 계좌 다시 받기가 계좌 거절이면 계좌 대기로 남고 15분이 지나도 실행기가 집지 않으며, 좋은 계좌·새 키로 다시 넣으면 원시 항목까지 REFUNDED다', async () => {
+    const w = await paidOrder([100_000], { shape: '토스 모양' });
+    const cancellationId = randomUUID();
+    const seeded = await seedAccountPendingEvent(w, '토스 모양', [cancellationId]);
+    expect(await refill(w, cancellationId, { account: BAD_ACCOUNT })).toBe('RefundAccountRequiredAgain');
+    expect(await fullRowOf(cancellationId)).toMatchObject({ status: 'REFUND_PENDING', waiting: true, failed: false, refund_attempt: 1, refund_attempts: 0 });
+    expect((await fullRowOf(cancellationId))!.next_refund_at).toBeNull();
+    expect(await rawItemOf(seeded.requestId, seeded.rows[0]!.ticketId)).toMatchObject({ status: 'ACCOUNT_PENDING', attempts: 0, last_error: null, failure_case_at: null });
+    expect(await pgCancels(w)).toEqual([]);
+
+    // 계좌 대기 표시가 있는 동안은 15분이 지나도 집지 않고 결제사를 부르지 않는다
+    const [posts, gets] = [pgPosts.length, pgGets.length];
+    clock.advance(16 * MINUTE);
+    expect(await tick()).toMatchObject({ refunded: 0, pending: 0, failed: 0 });
+    expect({ 결제사: await pgCancels(w), 새요청: pgPosts.length - posts, 조회: pgGets.length - gets }).toEqual({ 결제사: [], 새요청: 0, 조회: 0 });
+    expect(await fullRowOf(cancellationId)).toMatchObject({ status: 'REFUND_PENDING', waiting: true, refund_attempt: 1 });
+    expect(await rawItemOf(seeded.requestId, seeded.rows[0]!.ticketId)).toMatchObject({ status: 'ACCOUNT_PENDING' });
+
+    // 새 키는 다음 시도 번호(cancel-id-a2)로 나가고, 끝나면 같은 트랜잭션에서 원시 항목도 REFUNDED다
+    expect(await refill(w, cancellationId, { account: GOOD_ACCOUNT, key: randomUUID() })).toBe('REFUNDED');
+    expect(await rawItemOf(seeded.requestId, seeded.rows[0]!.ticketId)).toMatchObject({ status: 'REFUNDED', next_attempt_at: null, failure_case_at: null });
+    expect(await rowOf(w, cancellationId)).toMatchObject({ status: 'REFUNDED', failed: false, refund_attempt: 2 });
+    expect(await pgCancels(w)).toEqual([100_000]);
+    expect(pgPosts.at(-1)).toBe(`cancel-${cancellationId}-a2`);
+    expect(await ledgerOf(w)).toBe(100_000);
+    await agree(w);
+  });
+
+  interface DueOrder {
+    readonly orderId: string;
+    readonly eventId: string;
+  }
+  /** dueRefunds 선택만 보는 주문(결제·좌석 없이 주문과 첫 이력만 실제 PostgreSQL에 넣는다) */
+  async function seedDueOrder(): Promise<DueOrder> {
+    const orderId = randomUUID();
+    const eventId = randomUUID();
+    const bookedAt = new Date(NOW - 12 * DAY);
+    const client = await admin.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(
+        `insert into purchase_order (id, account_id, event_id, status, amount, event_seq, idempotency_key, consent_version, seat_assignment, created_at, hold_id, purchase_session_id)
+         values ($1, $2, $3, 'CONFIRMED', 100000, 1, $4, 'v1', 'PICK', $5, $6, 'ps-p-t79')`,
+        [orderId, randomUUID(), eventId, randomUUID(), bookedAt, randomUUID()],
+      );
+      await client.query("insert into order_event (order_id, seq, from_status, to_status, cause, actor, occurred_at) values ($1, 1, null, 'CONFIRMED', 'T18', 'test', $2)", [orderId, bookedAt]);
+      await client.query('commit');
+    } catch (err) {
+      await client.query('rollback').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+    return { orderId, eventId };
+  }
+  async function seedDueCancellation(o: {
+    readonly orderId: string;
+    readonly requestId?: string;
+    readonly status: 'REQUESTED' | 'REFUND_PENDING';
+    readonly refundDueAt?: Date;
+    readonly nextRefundAt?: Date | null;
+    readonly refundAccountRequiredAt?: Date;
+    readonly refundFailedAt?: Date;
+  }): Promise<{ readonly cancellationId: string; readonly ticketId: string }> {
+    const cancellationId = randomUUID();
+    const ticketId = randomUUID();
+    await admin.pool.query(
+      `insert into order_cancellation (id, order_id, ticket_id, reason, days_before, within_24h, deduction_bp, deduction_amount, refund_amount, status, event_cancellation_request_id, refund_due_at, next_refund_at, refund_account_required_at, refund_failed_at, created_at, status_changed_at)
+       values ($1, $2, $3, $4, 0, false, 0, 0, 100000, $5, $6, $7, $8, $9, $10, $11, $11)`,
+      [
+        cancellationId,
+        o.orderId,
+        ticketId,
+        o.requestId === undefined ? 'USER' : 'EVENT_CANCELLED',
+        o.status,
+        o.requestId ?? null,
+        o.refundDueAt ?? null,
+        o.nextRefundAt ?? null,
+        o.refundAccountRequiredAt ?? null,
+        o.refundFailedAt ?? null,
+        new Date(NOW - 10 * MINUTE),
+      ],
+    );
+    return { cancellationId, ticketId };
+  }
+  async function seedDueItem(o: { readonly requestId: string; readonly orderId: string; readonly cancellationId: string; readonly ticketId: string; readonly status: string }): Promise<void> {
+    await admin.pool.query(
+      `insert into event_refund_item (request_id, ticket_id, order_id, cancellation_id, pg, status, attempts, updated_at)
+       values ($1, $2, $3, $4, 'SIMULATOR', $5, 0, $6)`,
+      [o.requestId, o.ticketId, o.orderId, o.cancellationId, o.status, new Date(NOW)],
+    );
+  }
+
+  test('P-T79 ① 세부 10 실제 PostgreSQL dueRefunds 선택: 회차 취소 행은 항목이 ACCOUNT_PENDING이고 계좌 대기·실패 표시가 없으며 재시도 시각이 지났을 때만 집고, 비회차 행과 held 행은 지금 그대로다', async () => {
+    const now = clock.now();
+    const past = new Date(now - MINUTE);
+    const future = new Date(now + MINUTE);
+    const atNow = new Date(now);
+    const commons = await seedDueOrder();
+    const requestId = randomUUID();
+    await admin.pool.query(
+      `insert into event_cancellation_request (id, event_id, kind, status, created_at, updated_at)
+       values ($1, $2, 'CANCEL', 'COMPLETED', $3, $3)`,
+      [requestId, commons.eventId, atNow],
+    );
+
+    // ⑴ 회차 행 + 항목 ACCOUNT_PENDING + 계좌 대기 빔 + 실패 빔 + next_refund_at 지남 → 포함
+    const includedEvent = await seedDueCancellation({ orderId: commons.orderId, requestId, status: 'REFUND_PENDING', nextRefundAt: past });
+    await seedDueItem({ requestId, orderId: commons.orderId, ...includedEvent, status: 'ACCOUNT_PENDING' });
+
+    // ⑵ 계좌 대기 표시 있음 → 제외
+    const waiting = await seedDueCancellation({ orderId: commons.orderId, requestId, status: 'REFUND_PENDING', nextRefundAt: past, refundAccountRequiredAt: atNow });
+    await seedDueItem({ requestId, orderId: commons.orderId, ...waiting, status: 'ACCOUNT_PENDING' });
+    // ⑶ next_refund_at 미래 → 제외
+    const futureRow = await seedDueCancellation({ orderId: commons.orderId, requestId, status: 'REFUND_PENDING', nextRefundAt: future });
+    await seedDueItem({ requestId, orderId: commons.orderId, ...futureRow, status: 'ACCOUNT_PENDING' });
+    // ⑷ refund_failed_at 있음 → 제외
+    const failed = await seedDueCancellation({ orderId: commons.orderId, requestId, status: 'REFUND_PENDING', nextRefundAt: past, refundFailedAt: atNow });
+    await seedDueItem({ requestId, orderId: commons.orderId, ...failed, status: 'ACCOUNT_PENDING' });
+
+    // ⑸ 항목이 ACCOUNT_PENDING이 아님(PENDING·UNKNOWN·REFUNDED·FAILED·NOT_APPLIED)·항목 없음 → 모두 제외
+    const excludedIds = [waiting.cancellationId, futureRow.cancellationId, failed.cancellationId];
+    for (const status of ['PENDING', 'UNKNOWN', 'REFUNDED', 'FAILED', 'NOT_APPLIED']) {
+      const row = await seedDueCancellation({ orderId: commons.orderId, requestId, status: 'REFUND_PENDING', nextRefundAt: past });
+      await seedDueItem({ requestId, orderId: commons.orderId, ...row, status });
+      excludedIds.push(row.cancellationId);
+    }
+    const noItem = await seedDueCancellation({ orderId: commons.orderId, requestId, status: 'REFUND_PENDING', nextRefundAt: past });
+    excludedIds.push(noItem.cancellationId);
+
+    // ⑹ 비회차 행: REFUND_PENDING 기한 지남·REQUESTED 기한 지남·REFUND_PENDING next_refund_at 빔은 지금처럼 포함
+    const plainPending = await seedDueCancellation({ orderId: commons.orderId, status: 'REFUND_PENDING', nextRefundAt: past });
+    const plainRequested = await seedDueCancellation({ orderId: commons.orderId, status: 'REQUESTED', refundDueAt: past });
+    const plainNoNext = await seedDueCancellation({ orderId: commons.orderId, status: 'REFUND_PENDING', nextRefundAt: null });
+
+    // ⑺ 미룸이 걸린 보류 취소 행은 main이 아니라 held로 따로 실린다(다른 회차라 ⑹의 행에 걸리지 않는다)
+    const heldWorld = await seedDueOrder();
+    const heldRow = await seedDueCancellation({ orderId: heldWorld.orderId, status: 'REQUESTED', refundDueAt: past });
+    await admin.pool.query(
+      `insert into event_refund_hold (event_id, cancellation_request_id, held_at, expires_at) values ($1, $2, $3, $4)`,
+      [heldWorld.eventId, randomUUID(), new Date(now - MINUTE), new Date(now + 60 * MINUTE)],
+    );
+
+    const due = await writes.dueRefunds(now, 100);
+    const main = due.filter((r) => r.held !== true);
+    expect(new Set(main.map((r) => r.cancellationId))).toEqual(new Set([includedEvent.cancellationId, plainPending.cancellationId, plainRequested.cancellationId, plainNoNext.cancellationId]));
+    expect(main).toHaveLength(4);
+    expect(main.filter((r) => excludedIds.includes(r.cancellationId))).toEqual([]);
+    expect(main.find((r) => r.cancellationId === includedEvent.cancellationId)).toMatchObject({ status: 'REFUND_PENDING', amount: 100_000, refundAttempt: 0, eventOwned: true });
+    for (const r of main.filter((x) => x.cancellationId !== includedEvent.cancellationId)) expect((r as { eventOwned?: true }).eventOwned).toBeUndefined();
+    expect(main.map((r) => r.cancellationId)).not.toContain(heldRow.cancellationId);
+
+    const held = due.filter((r) => r.held === true);
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatchObject({ cancellationId: heldRow.cancellationId, status: 'REQUESTED', amount: 100_000, held: true });
+    expect(due).toHaveLength(5);
+  });
+
+  test('P-T79 ① 세부 11 실제 PostgreSQL·실제 payment-svc: 회차 취소 항목 계좌 다시 받기가 업무 거절(REJECTED)이면 행·원시 항목이 실패로 끝나고 일괄 환불 실패 안내가 한 번 열린다', async () => {
+    const w = await paidOrder([100_000]);
+    const cancellationId = randomUUID();
+    const seeded = await seedAccountPendingEvent(w, '토스 모양', [cancellationId]);
+    const row = seeded.rows[0]!;
+    await rejectCancel(w);
+    expect(await refill(w, cancellationId)).toBe('RefundAccountRejected');
+
+    expect(await fullRowOf(cancellationId)).toMatchObject({
+      status: 'REFUND_PENDING',
+      waiting: false,
+      failed: true,
+      refund_attempt: 1,
+      refund_attempts: 1,
+      refund_last_error: 'REJECTED',
+    });
+    expect((await fullRowOf(cancellationId))!.next_refund_at).toBeNull();
+    expect(await rawItemOf(seeded.requestId, row.ticketId)).toMatchObject({ status: 'FAILED', attempts: 1, last_error: 'REJECTED', next_attempt_at: null, failure_case_opened_at: null });
+    expect((await rawItemOf(seeded.requestId, row.ticketId))!.failure_case_at).not.toBeNull();
+    expect(await pgCancels(w)).toEqual([]);
+    expect(await paymentCancelsOf(w)).toEqual({ [`cancel-${cancellationId}-a1`]: 'FAILED' });
+
+    // 환급 실행기는 실패 표시가 붙은 이 행을 집지 않는다
+    const [posts, gets] = [pgPosts.length, pgGets.length];
+    clock.advance(MINUTE);
+    expect(await tick()).toMatchObject({ refunded: 0, pending: 0, failed: 0 });
+    expect({ 새요청: pgPosts.length - posts, 조회: pgGets.length - gets }).toEqual({ 새요청: 0, 조회: 0 });
+    expect(await rawItemOf(seeded.requestId, row.ticketId)).toMatchObject({ status: 'FAILED', attempts: 1, failure_case_opened_at: null });
+
+    // 일괄 환불 실행기의 틱 끝 다시 열기가 '일괄 환불 실패' 건을 한 번 열고, 2xx 뒤 failure_case_opened_at을 쓴다
+    const notices: EventNoticeCall[] = [];
+    expect(await runEventRefundDue(notices)).toEqual({ closedWindows: 0, processed: 0 });
+    expect(notices).toEqual([{ requestId: seeded.requestId, orderId: w.orderId, ticketId: row.ticketId, cancellationId, attempts: 1, lastError: 'REJECTED', nowMs: clock.now() }]);
+    expect((await rawItemOf(seeded.requestId, row.ticketId))!.failure_case_opened_at?.getTime()).toBe(clock.now());
+    const outbox = new DrizzleCsCaseOutbox(purchaseDb);
+    expect(await outbox.pendingItemFailures(100)).toEqual([]);
+    // 회차 취소 행의 실패는 일반 '환급 실패'(REFUND_FAILED) 건으로 열지 않는다
+    expect(await outbox.pendingRefundFailures(100)).toEqual([]);
+
+    await runEventRefundDue(notices);
+    expect(notices).toHaveLength(1);
+    await agree(w);
+  });
+
+  test.each(SHAPES)('P-T79 ① 세부 12 %s: 계좌 다시 받기 결과 모름 뒤 실행기가 15분 간격으로 다섯 번 조회에 실패하면 행·원시 항목이 실패로 끝나고 일괄 환불 실패 안내가 한 번 열린다', async (shape) => {
+    const w = await paidOrder([100_000], { shape });
+    const cancellationId = randomUUID();
+    const seeded = await seedAccountPendingEvent(w, shape, [cancellationId]);
+    const row = seeded.rows[0]!;
+    await loseAnswer(w);
+    await failQuery(w);
+    expect(await refill(w, cancellationId)).toBe('REFUND_PENDING');
+    expect(await fullRowOf(cancellationId)).toMatchObject({ status: 'REFUND_PENDING', refund_attempt: 1, refund_attempts: 0, waiting: false, failed: false });
+    expect((await fullRowOf(cancellationId))!.next_refund_at?.getTime()).toBe(clock.now() + MINUTE);
+    expect(await rawItemOf(seeded.requestId, row.ticketId)).toMatchObject({ status: 'ACCOUNT_PENDING', attempts: 0 });
+    expect(await pgCancels(w)).toEqual([100_000]);
+    expect(await paymentCancelsOf(w)).toEqual({ [`cancel-${cancellationId}-a1`]: 'REQUESTED' });
+    expect(pgPosts).toEqual([`cancel-${cancellationId}-a1`]);
+
+    const failureNotices: EventFailureCall[] = [];
+    const failureNotice = { open: async (q: EventFailureCall) => void failureNotices.push(q) };
+    // 첫 재시도는 1분 뒤, refundAttempt > 0이므로 그 뒤 재시도 간격은 15분 [가정]이다
+    const delays = [MINUTE, 15 * MINUTE, 15 * MINUTE, 15 * MINUTE, 15 * MINUTE] as const;
+    for (const [i, delay] of delays.entries()) {
+      clock.advance(delay);
+      await failQuery(w);
+      const result = await tick({ failureNotice });
+      if (i < delays.length - 1) {
+        expect(result).toMatchObject({ refunded: 0, pending: 1, failed: 0 });
+        expect(await fullRowOf(cancellationId)).toMatchObject({
+          status: 'REFUND_PENDING',
+          waiting: false,
+          failed: false,
+          refund_attempt: 1,
+          refund_attempts: i + 1,
+          refund_last_error: 'UNKNOWN',
+        });
+        expect((await fullRowOf(cancellationId))!.next_refund_at?.getTime()).toBe(clock.now() + 15 * MINUTE);
+        expect(await rawItemOf(seeded.requestId, row.ticketId)).toMatchObject({ status: 'ACCOUNT_PENDING' });
+      } else {
+        expect(result).toMatchObject({ refunded: 0, pending: 0, failed: 1 });
+      }
+    }
+
+    // 5회째: 행은 실패 표시, 원시 항목은 FAILED·attempts=5·failure_case_at, failure_case_opened_at은 틱 끝 다시 열기가 쓴다
+    expect(await fullRowOf(cancellationId)).toMatchObject({
+      status: 'REFUND_PENDING',
+      waiting: false,
+      failed: true,
+      refund_attempt: 1,
+      refund_attempts: 5,
+      refund_last_error: 'UNKNOWN',
+    });
+    expect((await fullRowOf(cancellationId))!.next_refund_at).toBeNull();
+    const failedItem = await rawItemOf(seeded.requestId, row.ticketId);
+    expect(failedItem).toMatchObject({ status: 'FAILED', attempts: 5, last_error: 'UNKNOWN', next_attempt_at: null, failure_case_opened_at: null });
+    expect(failedItem!.failure_case_at).not.toBeNull();
+    // 결제사 취소는 최초 시도 한 번뿐이고 추가 취소·추가 취소 건이 없다. 조회가 다섯 번 실패해 원장은 아직 적지 못했다
+    expect(pgPosts).toEqual([`cancel-${cancellationId}-a1`]);
+    expect(pgGets).toHaveLength(6);
+    expect(await paymentCancelsOf(w)).toEqual({ [`cancel-${cancellationId}-a1`]: 'REQUESTED' });
+    expect({
+      결제사: await pgCancels(w),
+      원장: await ledgerOf(w),
+      환급행: (await rowsOf(w)).filter((r) => r.status === 'REFUNDED').reduce((s, r) => s + r.refund_amount, 0),
+    }).toEqual({ 결제사: [100_000], 원장: 0, 환급행: 0 });
+    // 회차 취소 행에는 일반 '환급 실패' 안내(failureNotice)를 부르지 않는다
+    expect(failureNotices).toEqual([]);
+
+    const notices: EventNoticeCall[] = [];
+    expect(await runEventRefundDue(notices)).toEqual({ closedWindows: 0, processed: 0 });
+    expect(notices).toEqual([{ requestId: seeded.requestId, orderId: w.orderId, ticketId: row.ticketId, cancellationId, attempts: 5, lastError: 'UNKNOWN', nowMs: clock.now() }]);
+    expect((await rawItemOf(seeded.requestId, row.ticketId))!.failure_case_opened_at?.getTime()).toBe(clock.now());
+    expect(await new DrizzleCsCaseOutbox(purchaseDb).pendingRefundFailures(100)).toEqual([]);
+
+    await runEventRefundDue(notices);
+    expect(notices).toHaveLength(1);
   });
 });
 
