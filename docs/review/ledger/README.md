@@ -5,19 +5,19 @@
 ## 완성 판정
 
 - 항목 4471개: 시험 시나리오(세부 단위) 2430, 시나리오가 가리키지 않는 요구사항·정책 14, ASVS 추적 표의 행 2027
-- 빈칸 327, ID만 959: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
+- 빈칸 326, ID만 959: 완성본은 둘 다 0이다(묶음은 `node tools/ci/ledger.mjs --batch <묶음> --require`로 그 범위만 본다. `--require`는 빈칸·ID만·미검증·다른 단계를 실패로 세고, 옛 묶음은 `--allow-unverified`로 미검증·다른 단계를 통과시킨다)
 - ID만의 뜻: 시나리오는 이름에 ID만 있고 그 세부 번호가 없는 시험만 있다. ASVS는 다른 곳 시험만 있는 경우도 ID만이다(같은 ID의 태그가 그 행의 코드 영역 밖 시험 파일에만 있다)
-- 미검증 16(모두 사유가 있다): 완료로 세지 않고 따로 센다
-- 다시 볼 notes 19: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
+- 미검증 17(모두 사유가 있다): 완료로 세지 않고 따로 센다
+- 다시 볼 notes 20: notes는 다른 단계·미검증인데 이름을 단 시험이 이미 있다
 
 ## 등급별 상태
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 853 | 81 | 23 | 2 | 12 | 18 | 1 | 0 | 26 | 1016 |
-| B | 1930 | 878 | 30 | 3 | 4 | 62 | 1 | 245 | 300 | 3453 |
+| B | 1930 | 878 | 30 | 3 | 5 | 62 | 1 | 245 | 299 | 3453 |
 | C | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| 합계 | 2783 | 959 | 53 | 6 | 16 | 80 | 2 | 245 | 327 | 4471 |
+| 합계 | 2783 | 959 | 53 | 6 | 17 | 80 | 2 | 245 | 326 | 4471 |
 
 ## 분야별 상태
 
@@ -30,7 +30,7 @@
 | delivery | B | 57 | 14 | 0 | 0 | 0 | 2 | 0 | 3 | 1 | 77 |
 | devops | B | 126 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 8 | 137 |
 | forensic-replay | B | 68 | 89 | 2 | 0 | 0 | 3 | 0 | 19 | 10 | 191 |
-| frontend | B | 122 | 43 | 9 | 2 | 0 | 2 | 0 | 22 | 15 | 215 |
+| frontend | B | 122 | 43 | 9 | 2 | 1 | 2 | 0 | 22 | 14 | 215 |
 | identity | A | 10 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 10 |
 | identity | B | 333 | 43 | 0 | 0 | 0 | 6 | 0 | 7 | 54 | 443 |
 | notify | B | 45 | 124 | 0 | 0 | 0 | 0 | 0 | 21 | 33 | 223 |
@@ -56,7 +56,7 @@
 | verification | A | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | verification | B | 120 | 4 | 12 | 1 | 2 | 0 | 0 | 0 | 30 | 169 |
 | verification-tools | B | 9 | 7 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 18 |
-| 합계 |  | 2783 | 959 | 53 | 6 | 16 | 80 | 2 | 245 | 327 | 4471 |
+| 합계 |  | 2783 | 959 | 53 | 6 | 17 | 80 | 2 | 245 | 326 | 4471 |
 
 ## 다시 볼 notes
 
@@ -72,6 +72,7 @@
 | R-T31 ⑧ | 다른 단계 | services/ticket-svc/test-int/transfer.int.test.ts |
 | R-T31 ⑩ | 다른 단계 | services/ticket-svc/test-int/transfer.int.test.ts |
 | R-T31 ⑫ | 다른 단계 | services/ticket-svc/test-int/transfer.int.test.ts |
+| FE-T27 | 미검증 | tools/memlab/find-leaks.test.mjs, tools/web-checks/console-soak/judge.test.mjs… |
 | delivery:v5.0.0-16.1.1 | 다른 단계 | tools/ci/access-log-retention.test.mjs, tools/ci/analytics-access.test.mjs |
 | payment:v5.0.0-2.1.3 | 다른 단계 | services/payment-svc/test/settlement-payout-account.http.test.ts, services/ticket-svc/test/list-fraud-tickets.test.ts |
 | payment:v5.0.0-3.3.2 | 다른 단계 | apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring.test.mjs… |
@@ -192,8 +193,8 @@
 - docs/features/payment.md:959: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/queue-admission.md:730: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/seat-hold.md:599: S-T30 시나리오 칸의 ①②③④이 판정 칸에 없어 세부로 세지 않는다
-- docs/frontend.md:1694: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
-- docs/frontend.md:1699: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
+- docs/frontend.md:1707: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
+- docs/frontend.md:1712: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
 - docs/security/authz-matrix.md:371: AZ-T15 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
 - docs/security/authz-matrix.md:375: AZ-T18 ①가 docs/security/authz-matrix.md:374에도 있어 뒤의 것은 뺀다
 - docs/security/authz-matrix.md:375: AZ-T18 ②가 docs/security/authz-matrix.md:374에도 있어 뒤의 것은 뺀다

@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 122 | 43 | 9 | 2 | 0 | 2 | 0 | 22 | 15 | 215 |
-| 합계 | 122 | 43 | 9 | 2 | 0 | 2 | 0 | 22 | 15 | 215 |
+| B | 122 | 43 | 9 | 2 | 1 | 2 | 0 | 22 | 14 | 215 |
+| 합계 | 122 | 43 | 9 | 2 | 1 | 2 | 0 | 22 | 14 | 215 |
 
 ## docs/frontend.md
 
@@ -37,7 +37,7 @@
 | FE-T24 | — | 결제 결과 기계 | §3.6 표대로, 기계의 모든 전이를 경로가 덮는다 | 자동 시험 | B | 시험: apps/web/src/_pages/booking-result/model/result-machine.test.mjs |
 | FE-T25 | — | 콘솔 덩어리 나눔 | 관제 화면 덩어리 80KB 이하 [가정], 첫 화면 묶음에 늦게 싣는 부분 0 | 자동 시험 | B | 시험: apps/console-host/src/shared/lib/preload.test.mjs, tools/web-checks/budgets/chunks.spec.mjs 외 1곳 |
 | FE-T26 | — | 안 보이는 위젯 | 위젯 흐름의 위젯 목록에서 떠난 탭의 위젯은 10초 뒤, 숨긴 탭은 30초 뒤 0. 목록이 바뀔 때 위젯 흐름을 1초 묶어 한 번만 다시 연다. 접은 위젯은… | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/ui/remote-collapsed.test.mjs, apps/console-host/src/shared/api/live/connection… |
-| FE-T27 | — | 콘솔 장시간·스트림 부하 | 처음 30분 뒤 JS 힙(가비지 수거 뒤)의 시간당 증가 5% [가정] 이하, DOM 노드 수가 늘지 않음, 평상 구간 긴 작업 0, 탭 전환·명령 화면 열기… | 빈칸 | B | — |
+| FE-T27 | — | 콘솔 장시간·스트림 부하 | 처음 30분 뒤 JS 힙(가비지 수거 뒤)의 시간당 증가 5% [가정] 이하, DOM 노드 수가 늘지 않음, 평상 구간 긴 작업 0, 탭 전환·명령 화면 열기… | 미검증 | B | 측정 창(wbs 7.5.2) · 관제 4시간·파트너 8시간 정식 측정을 아직 돌리지 않았다. FE-T27 이름을 단 시험은 하네스의 계획·판정 계산을 볼 뿐 화면을 재지 않는다. 하네스는… |
 | FE-T28 | ① | 관제 SSE 흐름 계약 | ① 빠진 `command`·`alert`가 없다 | 자동 시험 | B | 시험: apps/console-host/src/shared/api/live/live-stream.test.mjs, services/ops-svc/test-int/ops-live.int.test.ts 외 1곳 |
 | FE-T28 | ② | 관제 SSE 흐름 계약 | ② `reset` 뒤 명령·경보·승인 대기를 REST로 다시 읽는다(경보 몫은 경보 목록 REST와 함께 F-03-3에서 판정한다, F-03-1은 승인… | 자동 시험 | B | 시험: apps/console-host/src/shared/api/live/connection-alerts-reset.test.mjs… |
 | FE-T28 | ③ | 관제 SSE 흐름 계약 | ③ 35초 뒤 다시 연다(10초 + 0~5초 무작위) | 자동 시험 | B | 시험: apps/console-host/src/shared/api/live/live-stream.test.mjs, services/ops-svc/test/ops-live.test.ts |

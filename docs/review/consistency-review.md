@@ -1161,6 +1161,7 @@
 | R-1119 | OPS-080 T2 로컬 kind 관측 스택의 exemplar→Tempo·Loki↔Tempo 연결이 확인되지 않았고, Loki 파생 필드가 traceId를 Tempo로 넘기지 않았다 | OPS-080-T2-2026-12-17·OPS-080-T2-fix-2026-12-17 | OPS-080·F-01-9·V-T50 ⑧⑨ | 통과 |
 | R-1120 | 잠금 파일 둘의 Vite 8.3.5와 Rolldown이 2026-12-17 공개된 치명 취약점에 걸려 보안 검사가 막혔다 | FIX-vite-8.3-2026-12-17 | BAS-010·POL-041·devops §4.4 | 통과 |
 | R-1121 | 대기 중 미리 받기 목록에 좌석맵 본체·Worker가 없어 입장 뒤에 받았고 공식 첫 그림이 한도를 넘었다 | SEATMAP-preload-2026-12-17 | frontend §5.1·ADR-0216·ADR-0475·FE-T10 | 통과 |
+| R-1122 | FE-T27(콘솔 장시간)은 기준만 있고 재는 법과 도구가 없었다 | FE-T27-harness-2026-12-17 | FE-T27·NFR-012·ADR-0091·devops §4.4 | 통과 |
 
 ## 4. 숫자 일치표
 
