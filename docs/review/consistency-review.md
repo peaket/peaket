@@ -1170,6 +1170,7 @@
 | R-1128 | 회차 취소 계좌 다시 받기 뒤 결과 모름·항목 상태가 멈추고 실패 건이 열리지 않았다 | FIX-ticket-cancel-refund-2026-12-17 | P-T79·R-T40·R-T42·transfer-refund | 통과 |
 | R-1129 | 대사 완료 원장이 표시용 CANCELED 행까지 더해 환급액·건수를 두 배로 셌다 | FIX-reconciled-ledger-double-2026-12-18 | R-T16·FR-047·POL-014 | 통과 |
 | R-1130 | 운영 일일 대사가 온세일 일정을 읽는 어댑터가 없어 운영(prod) 릴레이에서 대사 일이 등록되지 않았다 | FIX-daily-reconciliation-prod-2026-12-18 | P-T32·POL-028·FR-047 | 통과 |
+| R-1131 | 불변식 검사에 환급 불일치(이중 환불·덜 준 환불·결제사 취소와 원장 차이)를 세는 항목이 없었다 | FIX-invariant-p7-refund-2026-12-18 | P7·P8·FR-047·POL-014 | 통과 |
 
 ## 4. 숫자 일치표
 
