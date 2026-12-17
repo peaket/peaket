@@ -632,6 +632,11 @@ export interface PaymentReconciliationLog {
   runLost(e: { readonly pg: PgName; readonly date: string }): void;
   /** 다시 확인 조회가 '없음'이라고 답해 그 줄을 판단하지 않았다(kind payment-reconciliation-recheck-missing, 주문 ID만) */
   recheckMissing(e: { readonly pg: PgName; readonly orderId: string }): void;
+  /**
+   * 오래 멈춘 취소의 남은 금액을 끝내 견주지 못했다(SEV2, 실행에 한 줄, kind payment-reconciliation-cancel-unchecked, ADR-0474 결정 10).
+   * count는 모든 건수이고 orderIds는 결제 ID 차례로 앞 RECON_UNCHECKED_ORDER_IDS개다
+   */
+  cancelUnchecked(e: { readonly pg: PgName; readonly date: string; readonly count: number; readonly orderIds: readonly string[] }): void;
   /** SEV1 상한을 넘겨 건마다 내지 못한 수(SEV1, 실행에 한 줄, kind payment-reconciliation-mismatch-suppressed) */
   mismatchSuppressed(e: { readonly pg: PgName; readonly date: string; readonly suppressed: number }): void;
 }
@@ -758,6 +763,11 @@ export interface PaymentConfirmedCancels {
    * 앞 시도를 `FAILED(SUPERSEDED)`로 조건부로 닫는다(REQUESTED만, CANCEL_PENDING은 닫지 않는다). 0행이면 false다(BAT-425, ADR-0316).
    */
   closeSupersededCancel?(paymentId: string, idemKey: string, budget?: CallBudget): Promise<boolean>;
+  /**
+   * 이 결제에서 이 취소 ID의 시도가 이미 CANCELED로 끝났으면 지금 누적 취소액, 아니면 undefined다(ADR-0474 결정 10).
+   * CANCELED는 벗어나지 않는 상태라 잠그지 않고 읽는다. 선택 메서드다(옛 시험 대역은 없으면 beginConfirmedCancel이 본다)
+   */
+  readFinishedRefund?(paymentId: string, cancellationId: string, budget?: CallBudget): Promise<{ readonly cancelledAmount: number } | undefined>;
   /**
    * 이 취소 ID의 새 시도를 보내기 전에 결제사 잔액을 맞춰야 하는가: 이 결제에 닫은 시도(FAILED(SUPERSEDED))가 있다.
    * 그 환급이 이미 CANCELED로 끝났으면 새 행을 만들지 않으므로 거짓이다. 선택 메서드다(옛 시험 대역은 없으면 맞추지 않는다)

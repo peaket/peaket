@@ -203,6 +203,8 @@ export async function hasDepositEvent(tx: DbTransaction, paymentId: string): Pro
   const r = await tx.execute(sql`select 1 from payment_event where payment_id = ${paymentId}::uuid and type = 'AWAITING_DEPOSIT' and exported limit 1`);
   return r.rows.length > 0;
 }
+/** 이 취소 ID의 모든 시도 키(0~상한) */
+const attemptKeysOf = (cancellationId: string): string[] => Array.from({ length: CONFIRMED_CANCEL_MAX_ATTEMPT + 1 }, (_, n) => confirmedCancelIdemKey(cancellationId, n));
 /** 원장에 더할 취소 행 */
 type CancelToApply = { id: string; idemKey: string; attempt: number; amount: number };
 type CancelRow = { id: string; idempotency_key: string; amount: number; reason: string; full_cancel: boolean; expected_balance: number | string; status: PaymentCancelStatus; created_at: Date | string; fail_reason: string | null; attempt: number };
@@ -757,7 +759,7 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
 
   /** 같은 취소 ID의 더 뒤 시도 행이 있는가 */
   async #hasLaterAttempt(tx: DbTransaction, paymentId: string, cancellationId: string, attempt: number): Promise<boolean> {
-    const keys = Array.from({ length: CONFIRMED_CANCEL_MAX_ATTEMPT - attempt }, (_, i) => confirmedCancelIdemKey(cancellationId, attempt + 1 + i));
+    const keys = attemptKeysOf(cancellationId).slice(attempt + 1);
     if (keys.length === 0) return false;
     const r = await tx.execute(sql`select 1 from payment_cancel where payment_id = ${paymentId}::uuid and idempotency_key = any(${sql.param(keys)}::text[]) limit 1`);
     return r.rows.length > 0;
@@ -840,14 +842,26 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
     }, budget);
   }
 
+  async readFinishedRefund(paymentId: string, cancellationId: string, budget?: CallBudget): Promise<{ readonly cancelledAmount: number } | undefined> {
+    const r = await this.#tx(
+      (tx) =>
+        tx.execute(sql`
+        select cancelled_amount from payment
+        where id = ${paymentId}::uuid
+          and exists (select 1 from payment_cancel c where c.payment_id = payment.id and c.status = 'CANCELED' and c.idempotency_key = any(${sql.param(attemptKeysOf(cancellationId))}::text[]))`),
+      budget,
+    );
+    const row = r.rows[0] as { cancelled_amount: number | string } | undefined;
+    return row === undefined ? undefined : { cancelledAmount: Number(row.cancelled_amount) };
+  }
+
   /** 이 결제에 닫은 시도가 있고, 이 취소 ID의 환급은 아직 끝나지 않았는가(ADR-0474 결정 10) */
   async needsClosedCancelReconcile(paymentId: string, cancellationId: string, budget?: CallBudget): Promise<boolean> {
-    const keys = Array.from({ length: CONFIRMED_CANCEL_MAX_ATTEMPT + 1 }, (_, n) => confirmedCancelIdemKey(cancellationId, n));
     const r = await this.#tx(
       (tx) =>
         tx.execute(sql`
         select exists (select 1 from payment_cancel where payment_id = ${paymentId}::uuid and status = 'FAILED' and fail_reason = 'SUPERSEDED')
-           and not exists (select 1 from payment_cancel where payment_id = ${paymentId}::uuid and status = 'CANCELED' and idempotency_key = any(${sql.param(keys)}::text[])) as needed`),
+           and not exists (select 1 from payment_cancel where payment_id = ${paymentId}::uuid and status = 'CANCELED' and idempotency_key = any(${sql.param(attemptKeysOf(cancellationId))}::text[])) as needed`),
       budget,
     );
     return (r.rows[0] as { needed: boolean }).needed;

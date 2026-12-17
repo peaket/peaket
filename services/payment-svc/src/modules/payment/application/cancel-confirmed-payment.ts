@@ -102,6 +102,12 @@ export class CancelConfirmedPayment {
     // 계좌를 저장하지 않으므로 계좌 없이 온다. 그때는 거절하지 않고 같은 시도의 멱등키로 조회·정산한다(RV-01, ADR-0316 결정 4, B9)
     const needsOwnLookup = target.virtualAccount === true || attempt > 0;
     const own = needsOwnLookup ? await store.findCancelStatus?.(target.paymentId, newIdemKey, budget) : undefined;
+    // 이미 끝난 환급의 새 시도면 계좌 검사와 앞 행 정리보다 먼저 끝났다고 답한다(ADR-0474 결정 10). 맞추기로 끝낸 시도는 자기 행이 없어,
+    // 그 답을 잃은 부른 쪽이 계좌 없이 다시 부르면 여기서만 끝난 것을 알 수 있다
+    if (needsOwnLookup && own === undefined) {
+      const finished = await store.readFinishedRefund?.(target.paymentId, parsed.cancellationId, budget);
+      if (finished !== undefined) return { result: 'CANCELLED', cancelledAmount: finished.cancelledAmount };
+    }
     // 계좌 없이 온 새 시도(그 시도의 행도 없다)만 계좌가 필요하다. 계좌를 다시 받는 시도이므로 거절한다(ADR-0316)
     if (attempt > 0 && account === undefined && own === undefined) throw new PaymentInputError('refund_account');
 

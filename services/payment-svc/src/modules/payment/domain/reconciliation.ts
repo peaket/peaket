@@ -51,6 +51,8 @@ export const RECON_SEV1_LIMIT = 100;
 export const RECON_QUERY_RETRIES = RECON_PAGE_RETRIES;
 /** 진행 중인 취소를 봐주는 시간 24시간 [가정](다시 부르기가 끝나는 7시간 21분보다 길고 대사 간격과 같다, ADR-0474 결정 10). 이만큼 지나면 거래 날짜와 상관없이 남은 금액을 견준다 */
 export const RECON_STALE_CANCEL_MS = 86_400_000;
+/** 견주지 못한 오래 멈춘 취소의 SEV2 한 줄에 싣는 주문 ID의 상한 20개 [가정](나머지는 건수로 알리고 RB-19의 조회로 찾는다) */
+export const RECON_UNCHECKED_ORDER_IDS = 20;
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;

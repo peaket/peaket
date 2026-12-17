@@ -35,6 +35,7 @@ import {
   RECON_STALE_CANCEL_MS,
   RECON_THROTTLE_BACKOFF_MS,
   RECON_TOKEN_POLL_MS,
+  RECON_UNCHECKED_ORDER_IDS,
   ReconRunLostError,
   reconStartDecision,
   reconTargets,
@@ -99,6 +100,15 @@ const MATCH: ReconDecision = { kind: 'MATCH' };
 /** 닫기가 STALE인데 조회가 먼저 승인을 쓴 경우(코드 리뷰 M7): 결제사는 취소했는데 원장은 승인이다 */
 const CLOSED_BUT_APPROVED: ReconDecision = { kind: 'DIFF', diff: 'LEDGER_APPROVED_PG_NOT_PAID', action: 'NONE', sev1: true };
 const UNREADABLE: ReconDecision = { kind: 'DIFF', diff: 'UNREADABLE', action: 'NONE', sev1: true };
+
+/** 남은 금액을 견주지 못한 까닭: 답을 모름·원장이 계속 바뀜, 결제사가 그 결제가 없다고 함 */
+type CancelUnchecked = 'UNANSWERED' | 'NOT_FOUND';
+/** 오래 멈춘 취소를 다 본 결과. unchecked의 orderIds는 앞 RECON_UNCHECKED_ORDER_IDS개다 */
+interface StaleCancels {
+  readonly mismatched: number;
+  readonly unchecked: { readonly count: number; readonly orderIds: readonly string[] };
+}
+const NO_STALE_CANCELS: StaleCancels = { mismatched: 0, unchecked: { count: 0, orderIds: [] } };
 
 const sleepDefault = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -283,27 +293,35 @@ export class PaymentReconciliation {
   /**
    * 닫은 취소 시도가 있는 결제의 남은 금액을 단독 조회로 견준다(결제사가 닫은 시도를 늦게 처리했을 수 있다, ADR-0474 결정 10). 원장은 고치지 않는다.
    * 조회하는 사이 원장이 바뀌었으면 다시 조회한다. skipInProgress면 진행 중인 취소가 있을 때 견주지 않고 맞음으로 넘긴다(결제사만 먼저 끝났을 수 있다).
-   * @returns 판단. 멈춤 신호가 오면 undefined다
-   * @throws ReconciliationPageFailed 다시 해도 답을 받지 못했거나 원장이 계속 바뀐다
+   * @returns 판단, 또는 견주지 못한 까닭(어떻게 할지는 부른 쪽이 정한다). 멈춤 신호가 오면 undefined다
    */
-  async #cancelBalance(c: RunContext, ledger: ReconCanceledLedger, o: { readonly skipInProgress: boolean }): Promise<ReconDecision | undefined> {
-    const { store, log } = this.deps;
+  async #cancelBalance(c: RunContext, ledger: ReconCanceledLedger, o: { readonly skipInProgress: boolean }): Promise<ReconDecision | CancelUnchecked | undefined> {
+    const { store } = this.deps;
     if (store.cancelState === undefined) return MATCH;
     let before = ledger.cancelledAmount;
     for (let attempt = 0; ; attempt += 1) {
       const answer = await this.#query(c, ledger, { pinAttempt: false });
       if (answer === undefined) return undefined;
-      if (answer.kind === 'UNKNOWN') throw new ReconciliationPageFailed();
-      if (answer.kind === 'NOT_FOUND') {
-        log.recheckMissing({ pg: c.run.pg, orderId: ledger.orderId });
-        return MATCH;
-      }
+      if (answer.kind === 'UNKNOWN') return 'UNANSWERED';
+      if (answer.kind === 'NOT_FOUND') return 'NOT_FOUND';
       const now = await store.cancelState(ledger.paymentId);
       if (now === undefined || (o.skipInProgress && now.inProgress)) return MATCH;
       if (now.cancelledAmount === before) return decideCancelBalance(ledger.amount - now.cancelledAmount, answer.balanceAmount);
-      if (attempt >= RECON_QUERY_RETRIES) throw new ReconciliationPageFailed();
+      if (attempt >= RECON_QUERY_RETRIES) return 'UNANSWERED';
       before = now.cancelledAmount;
     }
+  }
+
+  /**
+   * 그날 거래에 나온 취소의 남은 금액을 견준다. 견주지 못하면 다시 확인 조회(#currentRow)와 같은 규칙이다: 없다고 답한 줄만 넘기고 그 밖은 실행을 실패로 끝낸다
+   * @throws ReconciliationPageFailed 다시 해도 답을 받지 못했거나 원장이 계속 바뀐다
+   */
+  async #listedCancelBalance(c: RunContext, ledger: ReconCanceledLedger): Promise<ReconDecision | undefined> {
+    const decision = await this.#cancelBalance(c, ledger, { skipInProgress: true });
+    if (decision === 'UNANSWERED') throw new ReconciliationPageFailed();
+    if (decision !== 'NOT_FOUND') return decision;
+    this.deps.log.recheckMissing({ pg: c.run.pg, orderId: ledger.orderId });
+    return MATCH;
   }
 
   /** 맞추기 묶음 하나. 다 읽으면 단계를 LEDGER로 넘긴다. 멈춤 신호가 오면 거짓이다(그 묶음은 커서를 쓰지 않아 다시 한다) */
@@ -320,7 +338,7 @@ export class PaymentReconciliation {
         continue;
       }
       let decision: ReconDecision | undefined = decideReconciliation(current, current.ledger, run.pg);
-      if (decision.kind === 'MATCH' && needsCancelBalance(current, current.ledger)) decision = await this.#cancelBalance(c, current.ledger, { skipInProgress: true });
+      if (decision.kind === 'MATCH' && needsCancelBalance(current, current.ledger)) decision = await this.#listedCancelBalance(c, current.ledger);
       if (decision === undefined) return false;
       decided.push({ row: current, decision });
     }
@@ -355,13 +373,16 @@ export class PaymentReconciliation {
   /**
    * 만든 지 24시간이 지난 진행 중인 취소와 닫은 시도가 함께 있는 결제를 거래 날짜와 상관없이 모두 견준다(ADR-0474 결정 10).
    * 맞추기에서 넘긴 결제는 다음 날 거래 목록에 다시 나오지 않으므로 실행마다 본다.
-   * @returns 불일치 수. 멈춤 신호가 오면 undefined다
+   * 견주지 못한 결제는 건너뛴다: 조회가 계속 안 되는 결제 하나가 모든 날짜의 대사를 멈추고 다른 결제의 SEV1을 묻으면 안 된다.
+   * @returns 불일치 수와 건너뛴 결제. 멈춤 신호가 오면 undefined다
    */
-  async #staleCancels(c: RunContext): Promise<number | undefined> {
+  async #staleCancels(c: RunContext): Promise<StaleCancels | undefined> {
     const { store, clock } = this.deps;
-    if (store.readStaleCancels === undefined) return 0;
-    const beforeMs = clock.now() - RECON_STALE_CANCEL_MS;
+    if (store.readStaleCancels === undefined) return NO_STALE_CANCELS;
+    const orderIds: string[] = [];
+    let count = 0;
     let mismatched = 0;
+    const beforeMs = clock.now() - RECON_STALE_CANCEL_MS;
     let afterId: string | undefined;
     for (;;) {
       const page = await store.readStaleCancels(c.run, beforeMs, afterId, RECON_BATCH);
@@ -369,12 +390,15 @@ export class PaymentReconciliation {
       for (const row of page) {
         const decision = await this.#cancelBalance(c, row, { skipInProgress: false });
         if (decision === undefined) return undefined;
-        decided.push({ row, decision });
+        if (typeof decision === 'string') {
+          count += 1;
+          if (orderIds.length < RECON_UNCHECKED_ORDER_IDS) orderIds.push(row.orderId);
+        } else decided.push({ row, decision });
       }
       const diffs = decided.flatMap(({ row, decision }) => (decision.kind === 'DIFF' ? [diffOfLedger(c.run.pg, row, decision)] : []));
       this.#report(c, decided, await store.insertDiffs(c.run, diffs));
       mismatched += diffs.length;
-      if (page.length < RECON_BATCH) return mismatched;
+      if (page.length < RECON_BATCH) return { mismatched, unchecked: { count, orderIds } };
       afterId = page[page.length - 1]!.paymentId;
     }
   }
@@ -389,10 +413,12 @@ export class PaymentReconciliation {
     this.#report(c, decided, await store.insertDiffs(run, diffs));
     const last = page.length < RECON_BATCH ? undefined : page[page.length - 1];
     const after = last === undefined ? undefined : { atMs: last.approvedAtMs, id: last.paymentId };
-    const stale = after === undefined ? await this.#staleCancels(c) : 0;
+    const stale = after === undefined ? await this.#staleCancels(c) : NO_STALE_CANCELS;
     if (stale === undefined) return false;
-    const mismatched = diffs.length + stale;
+    const mismatched = diffs.length + stale.mismatched;
     await store.finishLedgerBatch(run, after, mismatched);
+    // 단계를 넘긴 뒤에 알려, 이 묶음을 다시 해도 실행마다 한 줄이다
+    if (stale.unchecked.count > 0) this.deps.log.cancelUnchecked({ pg: run.pg, date: run.date, ...stale.unchecked });
     mutate(run, { mismatchCount: run.mismatchCount + mismatched, ...(after === undefined ? { ledgerAfter: undefined, stage: 'PULLING' as const } : { ledgerAfter: after }) });
     return true;
   }

@@ -11,7 +11,7 @@ function quietly(write: () => void): void {
   }
 }
 
-/** 플랫폼 로거에 잇는다: mismatch(SEV1, payment-reconciliation-mismatch), failed·overdue(SEV2), mismatchSuppressed(SEV1 요약 한 줄), done(info), calendarUnavailable·runLost·recheckMissing(warn). 로거가 던져도 삼킨다 */
+/** 플랫폼 로거에 잇는다: mismatch(SEV1, payment-reconciliation-mismatch), failed·overdue·cancelUnchecked(SEV2), mismatchSuppressed(SEV1 요약 한 줄), done(info), calendarUnavailable·runLost·recheckMissing(warn). 로거가 던져도 삼킨다 */
 export function paymentReconciliationLog(logger: Pick<PlatformLogger, 'error' | 'warn' | 'info'>): PaymentReconciliationLog {
   return {
     mismatch: ({ pg, diffKind, orderId, csCase }) => quietly(() => logger.error({ kind: 'payment-reconciliation-mismatch', severity: 'SEV1', pg, diffKind, ...(orderId === undefined ? {} : { orderId }), ...(csCase === undefined ? {} : { csCase }) }, '대사에서 불일치를 찾았다')),
@@ -21,6 +21,7 @@ export function paymentReconciliationLog(logger: Pick<PlatformLogger, 'error' | 
     overdue: ({ pg, count, oldest }) => quietly(() => logger.error({ kind: 'payment-reconciliation-overdue', severity: 'SEV2', pg, count, oldest }, '되돌아보는 기간을 넘겨 대사를 끝내지 못한 날이 있다')),
     runLost: ({ pg, date }) => quietly(() => logger.warn({ kind: 'payment-reconciliation-run-lost', pg, date }, '다른 실행이 이어 받아 이 대사 실행을 멈췄다')),
     recheckMissing: ({ pg, orderId }) => quietly(() => logger.warn({ kind: 'payment-reconciliation-recheck-missing', pg, orderId }, '다시 확인 조회가 없다고 답해 그 줄을 판단하지 않았다')),
+    cancelUnchecked: ({ pg, date, count, orderIds }) => quietly(() => logger.error({ kind: 'payment-reconciliation-cancel-unchecked', severity: 'SEV2', pg, date, count, orderIds }, '오래 멈춘 취소의 결제사 잔액을 견주지 못했다(다음 실행이 다시 본다, RB-19)')),
     mismatchSuppressed: ({ pg, date, suppressed }) => quietly(() => logger.error({ kind: 'payment-reconciliation-mismatch-suppressed', severity: 'SEV1', pg, date, suppressed }, '불일치가 많아 건마다의 경보를 줄였다(기록은 reconciliation_diff에 모두 있다)')),
   };
 }

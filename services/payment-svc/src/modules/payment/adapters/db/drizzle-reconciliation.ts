@@ -141,13 +141,15 @@ export class DrizzleReconciliation implements PaymentReconciliationStore {
   async readCompareBatch(run: ReconRun, limit: number): Promise<ReconCompareRow[]> {
     const { fromMs, toMs } = reconRangeOf(run.date);
     const after = run.compareAfter === undefined ? sql`true` : sql`s.payment_ref > ${run.compareAfter}`;
+    // 닫은 취소 시도는 lateral로 찾는다: exists로 쓰면 PostgreSQL이 payment_cancel 전체를 한 번 훑어 모아 둔다(묶음마다). 이러면 줄마다 (payment_id, idempotency_key) 인덱스를 쓴다
     const r = await this.#tx((tx) =>
       tx.execute(sql`
         select s.payment_ref, s.order_ref, s.pg_status, s.amount,
                l.id::text as id, l.order_id::text as order_id, l.event_id::text as event_id, l.order_kind, l.attempt_no, l.pg as ledger_pg, l.pg_payment_ref as ledger_ref, l.amount as ledger_amount, l.status as ledger_status, l.pg_tx_id, l.status_changed_at,
-               case when exists (select 1 from payment_cancel c where c.payment_id = l.id and c.status = 'FAILED' and c.fail_reason = 'SUPERSEDED') then l.cancelled_amount end as closed_cancelled_amount
+               case when closed.found then l.cancelled_amount end as closed_cancelled_amount
         from reconciliation_seen s
         left join lateral (select p.* from payment p where p.pg = any(${sql.param([...PG_NAMES])}::text[]) and p.pg_payment_ref = s.payment_ref order by case when p.pg = ${run.pg} then 0 else 1 end limit 1) l on true
+        left join lateral (select true as found from payment_cancel c where c.payment_id = l.id and c.status = 'FAILED' and c.fail_reason = 'SUPERSEDED' limit 1) closed on true
         where s.run_id = ${run.id}::uuid and ${ownsRun(run)} and ${after} and s.seen_at >= ${new Date(fromMs)}::timestamptz and s.seen_at < ${new Date(toMs)}::timestamptz
         order by s.payment_ref
         limit ${limit}::int`),
