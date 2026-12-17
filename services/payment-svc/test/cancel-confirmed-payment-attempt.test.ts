@@ -565,6 +565,18 @@ describe('P-T79 단위 ② 다른 환급의 앞 행', () => {
     for (const f of [withAccount, noAccount, card]) expect([f.queries(), f.cancels]).toEqual([0, []]);
   });
 
+  // ADR-0474 결정 8: 굿즈 결제인데 distinct_refund가 없으면(옛 core-svc) 새 길을 쓰지 않는다. 앞 행의 반영은 ID와 상관없이 이 환급의 끝이고, 보내지 않은 답은 결과 모름이다
+  test('P-T79 단위 ② 굿즈에 distinct_refund 없이 온 다른 ID는 지금 규칙 그대로다: 반영이면 새로 보내지 않고 CANCELLED, 조회 실패와 BUSY는 UNKNOWN이다', async () => {
+    const target = { ...TARGET, orderKind: 'MERCH' as const, eventId: null };
+    const reflected = fixture({ target, inProgress: [otherPrior({ createdAtMs: NOW - 1_000 })], query: found(12_500), settlePrior: { status: 'APPLIED', cancelledAmount: 47_500 }, satisfy: { cancelledAmount: 47_500 } });
+    await expect(run(reflected, { attempt: 1, account: ACCOUNT })).resolves.toEqual({ result: 'CANCELLED', cancelledAmount: 47_500 });
+    const unreadable = fixture({ target, inProgress: [otherPrior()], query: { kind: 'UNKNOWN' } });
+    await expect(run(unreadable, { attempt: 1, account: ACCOUNT })).resolves.toEqual({ result: 'UNKNOWN', cancelledAmount: 0 });
+    const busy = fixture({ target, inProgress: [], begin: { status: 'BUSY' } });
+    await expect(run(busy, { attempt: 1, account: ACCOUNT })).resolves.toEqual({ result: 'UNKNOWN', cancelledAmount: 0 });
+    for (const f of [reflected, unreadable, busy]) expect(f.cancels).toHaveLength(0);
+  });
+
   test('P-T79 단위 ② 이미 행이 있는 시도를 계좌를 실어 다시 부를 때 BUSY면 그 시도는 이미 보냈을 수 있으므로 UNKNOWN이다', async () => {
     const f = fixture({ ownStatus: 'REQUESTED', begin: { status: 'BUSY' } });
     await expect(run(f, { attempt: 1, account: ACCOUNT })).resolves.toEqual({ result: 'UNKNOWN', cancelledAmount: 0 });

@@ -355,3 +355,64 @@ describe('미수령 환급의 계좌 다시 받기 뒤 취소 ID(P-T79 ⑥)', ()
     expect(f.orders.refunds.get(first)!.status).toBe('REJECTED');
   });
 });
+
+// P-T79 ⑧ 세부 12(ADR-0474 결정 6): 미수령 자동 취소에는 계좌가 없어 앞 환급과 이을 수 없다. 결과를 모른 적이 있는 항목은 빼고, 뺀 것을 조용히 두지 않는다.
+describe('결과를 모른 환급이 있는 항목의 미수령 자동 취소(P-T79 ⑧)', () => {
+  /** 구매자 취소가 거절로 끝나 항목이 READY로 돌아온 환급 */
+  const leave = (f: Fixture, n: number, o: { attempts: number; failReason: 'REFUND_ACCOUNT_REQUIRED' | 'RETRY_EXHAUSTED' | 'PG_REJECTED' }) => {
+    const item = f.items[n]!;
+    const at = f.clock.now() - 3 * DAY;
+    const refundId = randomUUID();
+    f.orders.refunds.set(refundId, {
+      refundId,
+      orderId: f.orderId,
+      paymentId: f.paymentId,
+      itemIds: [item.itemId],
+      amount: item.quantity * item.unitAmount,
+      reason: 'USER_CANCEL',
+      status: 'REJECTED',
+      createdAtMs: at,
+      alerted: false,
+      kind: 'USER_CANCEL',
+      attempts: o.attempts,
+      nextAtMs: null,
+      accountRequiredAtMs: o.failReason === 'REFUND_ACCOUNT_REQUIRED' ? at : null,
+      replacesRefundId: null,
+      failReason: o.failReason,
+      resolvedAtMs: at,
+    });
+  };
+  const unresolved = (f: Fixture) => f.logs.filter((l) => l.o.kind === 'merch-refund-unresolved').map((l) => ({ level: l.level, severity: l.o.severity, orderId: l.o.orderId, 까닭: Object.values(l.o).includes('unclaimed') }));
+
+  test.each([
+    { failReason: 'REFUND_ACCOUNT_REQUIRED' as const, attempts: 1 },
+    { failReason: 'RETRY_EXHAUSTED' as const, attempts: 5 },
+  ])('P-T79 ⑧ 세부 12 결과를 모른 적이 있는 항목($failReason)은 빼고 나머지 36,900원만 환급하며 SEV2 한 줄을 남긴다', async ({ failReason, attempts }) => {
+    const f = fixture({ quantities: [1, 3], now: MON_1000 });
+    leave(f, 0, { failReason, attempts });
+    expect(await f.job.run()).toMatchObject({ refunds: 1 });
+    expect(f.payments.calls.cancel.map((c) => c.amount)).toEqual([3 * 12_300]);
+    expect(itemStates(f).map((i) => i.status)).toEqual(['READY', 'REFUNDED']);
+    expect(unresolved(f)).toEqual([{ level: 'error', severity: 'SEV2', orderId: f.orderId, 까닭: true }]);
+  });
+
+  test('P-T79 ⑧ 세부 12 모두 결과를 모른 항목이면 환급 행도 결제 취소도 0이고 SEV2를 남기며, 다음 영업일에도 남아 있으면 다시 남긴다', async () => {
+    const f = fixture({ quantities: [1], now: MON_1000 });
+    leave(f, 0, { failReason: 'REFUND_ACCOUNT_REQUIRED', attempts: 1 });
+    await f.job.run();
+    expect({ 환급행: f.orders.refunds.size, 결제취소: f.payments.calls.cancel, 항목: itemStates(f).map((i) => i.status), 경보: unresolved(f).length }).toEqual({ 환급행: 1, 결제취소: [], 항목: ['READY'], 경보: 1 });
+    at(f, TUE_1000);
+    await f.job.run();
+    expect(unresolved(f)).toHaveLength(2);
+  });
+
+  test.each([{ failReason: 'REFUND_ACCOUNT_REQUIRED' as const }, { failReason: 'PG_REJECTED' as const }])('P-T79 ⑧ 세부 12 돈이 안 나간 것이 분명한 항목($failReason, 다시 부른 횟수 0)은 지금처럼 새 환급을 만들고 SEV2가 없다', async ({ failReason }) => {
+    const f = fixture({ quantities: [2], now: MON_1000 });
+    leave(f, 0, { failReason, attempts: 0 });
+    await f.job.run();
+    expect(f.payments.calls.cancel).toEqual([expect.objectContaining({ amount: 24_600 })]);
+    expect(f.payments.calls.cancel[0]!.refundAttempt ?? 0).toBe(0);
+    expect(itemStates(f).map((i) => i.status)).toEqual(['REFUNDED']);
+    expect(unresolved(f)).toEqual([]);
+  });
+});

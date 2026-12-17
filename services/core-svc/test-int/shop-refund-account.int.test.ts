@@ -467,4 +467,41 @@ describe('P-T79 ⑥ 사슬 첫 행의 ID로 부르기', () => {
     ]);
     expect((await refundsOf(chained.orderId)).find((r) => r.id === tip)).toMatchObject({ status: 'CANCELLED' });
   });
+
+  // ADR-0474 결정 7: 옛 환급의 계좌 다시 받기는 그 환급이 항목의 가장 나중 환급이고 항목이 아직 취소할 수 있는 상태일 때만 받는다
+  test.each(['SHIPPED', 'DELIVERED', 'PICKED_UP', 'CANCELLED', 'REFUNDED', 'RETURN_REQUESTED'])('P-T79 ⑧ 세부 11 거절된 뒤 항목이 %s로 바뀌었으면 계좌 다시 받기는 409이고 새 행·payment가 0이다', async (status) => {
+    const o = await seedPaidOrder();
+    const id = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000 });
+    await admin.pool.query('update merch_order_item set status = $2 where id = $1', [o.itemId, status]);
+    const res = await POST(o.accountId, o.orderId, id, ACCOUNT_BODY, { token: 'good' });
+    expect(problem(res)).toMatchObject({ status: 409, type: expect.stringContaining('merch-cancel-not-allowed') });
+    expect(await refundsOf(o.orderId)).toHaveLength(1);
+    expect(payments.cancels).toEqual([]);
+  });
+
+  test.each([
+    { status: 'CANCELLED', code: 202 },
+    { status: 'READY', code: 409 },
+  ])('P-T79 ⑧ 세부 11 미수령 환급은 항목이 CANCELLED일 때만 계좌를 다시 받는다($status → $code)', async ({ status, code }) => {
+    const o = await seedPaidOrder();
+    const id = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000 });
+    await admin.pool.query("update merch_refund set kind = 'UNCLAIMED', reason = 'UNCLAIMED' where id = $1", [id]);
+    await admin.pool.query('update merch_order_item set status = $2 where id = $1', [o.itemId, status]);
+    const res = await POST(o.accountId, o.orderId, id, ACCOUNT_BODY, { token: 'good' });
+    expect(res.statusCode, res.payload).toBe(code);
+    expect(called()).toEqual(code === 202 ? [{ id, attempt: 1 }] : []);
+  });
+
+  test('P-T79 ⑧ 세부 11 같은 항목에 나중 환급이 있으면 앞 환급의 계좌 다시 받기는 409이고 새 행·payment가 0이다', async () => {
+    const o = await seedPaidOrder();
+    const older = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000 });
+    const newer = await seedRejectedRefund({ orderId: o.orderId, itemId: o.itemId, amount: 12_000 });
+    await admin.pool.query('update merch_refund set created_at = created_at + make_interval(secs => 1) where id = $1', [newer]);
+    const refused = await POST(o.accountId, o.orderId, older, ACCOUNT_BODY, { token: 'good' });
+    expect(refused.statusCode, refused.payload).toBe(409);
+    expect(await refundsOf(o.orderId)).toHaveLength(2);
+    expect(payments.cancels).toEqual([]);
+    expect((await POST(o.accountId, o.orderId, newer, ACCOUNT_BODY, { token: 'good' })).statusCode).toBe(202);
+    expect(called()).toEqual([{ id: newer, attempt: 1 }]);
+  });
 });
