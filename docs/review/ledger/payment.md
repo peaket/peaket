@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 174 | 24 | 5 | 0 | 3 | 8 | 0 | 0 | 0 | 214 |
+| A | 183 | 24 | 5 | 0 | 3 | 8 | 0 | 0 | 0 | 223 |
 | B | 60 | 0 | 0 | 0 | 0 | 29 | 0 | 0 | 0 | 89 |
-| 합계 | 234 | 24 | 5 | 0 | 3 | 37 | 0 | 0 | 0 | 303 |
+| 합계 | 243 | 24 | 5 | 0 | 3 | 37 | 0 | 0 | 0 | 312 |
 
 ## docs/features/payment.md
 
@@ -157,7 +157,7 @@
 | P-T74 | ① | 환불 계좌 모양(추천 적용, 2026-11-19… | ①은행 코드 세 자리(`088`)·한 자리·글자·목록 밖 두 자리(`99`·`04`), 계좌번호의 글자·하이픈 뺀 숫자 21자·31자 글, 예금주 빈 값·61자… | 자동 시험 | A | 시험: packages/validation/test/refund-account.test.ts, services/purchase-svc/test/cancel-refund-account-http.test.ts |
 | P-T74 | ② | 환불 계좌 모양(추천 적용, 2026-11-19… | ② 같은 경우마다 payment-svc의 판정이 purchase와 같다(같은 표로 두 서비스를 돈다) | 자동 시험 | A | 시험: services/payment-svc/test/refund-account-shape.test.ts |
 | P-T74 | ③ | 환불 계좌 모양(추천 적용, 2026-11-19… | ③ 목록 밖 은행 코드(예 `99`)는 `payment_cancel` 0행·결제사 0이고 `REFUND_ACCOUNT_REQUIRED`이며, 같은 취소 ID를… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts… |
-| P-T76 | ① | 지연 환급 계좌 다시 받기의 새 시도와 이중 환불 가드(추천 적용… | ①가상계좌 결제에 계좌를 실은 `REQUESTED` 행을 11분 전에 만들고 새 취소 ID에 다른 계좌를 실어 부른다. 결제사 취소 호출은 새 건 0·조회… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts… |
+| P-T76 | ① | 지연 환급 계좌 다시 받기의 새 시도와 이중 환불 가드(추천 적용… | ①가상계좌 결제에 계좌를 실은 `REQUESTED` 행을 11분 전에 만들고 같은 취소 ID의 시도 1에 다른 계좌를 실어 부른다. 결제사 취소 호출은 새 건… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts… |
 | P-T76 | ② | 지연 환급 계좌 다시 받기의 새 시도와 이중 환불 가드(추천 적용… | ② 같은 취소 ID에 `refund_attempt=1`·계좌를 실어 부르면 새 멱등키 `cancel-{id}-a1`·payment_cancel.attempt=1… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts… |
 | P-T76 | ③ | 지연 환급 계좌 다시 받기의 새 시도와 이중 환불 가드(추천 적용… | ③ 앞 행이 `CANCEL_PENDING`이면 새 전송 0·답 `PENDING`/`UNKNOWN`이고 행은 그대로다. 앞 `REQUESTED` 둘이면 새 전송… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts… |
 | P-T76 | ④ | 지연 환급 계좌 다시 받기의 새 시도와 이중 환불 가드(추천 적용… | ④ 조회가 '반영'인데 다른 취소가 원장에 반영돼 잔액을 가를 수 없으면 새 전송 0·원장 그대로·답 `UNKNOWN`. 조회가 '반영 아님'인데 옛 행을 닫지… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts… |
@@ -226,6 +226,15 @@
 | P-T78 | ⑤ | 결제 KMS 키 받기(추천 적용 2026-12-04, F-09-9… | ⑤ 셋 모두 열기·봉하기가 실패해 계좌번호를 저장·응답하지 않고 `payment_virtual_account_field_failures_total`의… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-kms.int.test.ts, services/payment-svc/test/payment-kms-keys.test.ts |
 | P-T78 | ⑥ | 결제 KMS 키 받기(추천 적용 2026-12-04, F-09-9… | ⑥ 별칭과 운영 끝점은 시작하지 않고 글에 키 값이 없다. 함께 있으면 KMS를 쓴다. 둘 다 없으면 경고 한 줄과 `NO_KEY`다. 판 `10`은 값이… | 자동 시험 | A | 시험: services/payment-svc/test/payment-kms-keys.test.ts, services/payment-svc/test/payment-method-ref.test.ts 외 1곳 |
 | P-T78 | ⑦ | 결제 KMS 키 받기(추천 적용 2026-12-04, F-09-9… | ⑦가상계좌 키는 payment-svc만 `GenerateDataKey`·`Decrypt`하고(`Encrypt` 주체 없음) 키 정책 조건의 `purpose`가… | 자동 시험 | A | 시험: tools/ci/platform-security.test.mjs |
+| P-T79 | ① | 가상계좌 결제의 다른 환급을 앞 취소의 반영으로 끝내지 않는다(추천… | ① 결제사 취소는 표마다 한 번, 원장 누적은 두 장 값이고 두 환급 모두 끝난다. 값이 달라도 같다 | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts… |
+| P-T79 | ② | 가상계좌 결제의 다른 환급을 앞 취소의 반영으로 끝내지 않는다(추천… | ② 나간 합 = `REFUNDED` 행 합이다. 둘째가 계좌 대기로 남으면 계좌를 다시 넣어 두 장 값이 된다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/va-refund-settle.int.test.ts |
+| P-T79 | ③ | 가상계좌 결제의 다른 환급을 앞 취소의 반영으로 끝내지 않는다(추천… | ③ ㉮는 결제사 취소 0건·둘째 행 0·`REFUND_ACCOUNT_REQUIRED`다 ㉯는 첫 행을 닫고 둘째를 보내며, 첫 환급은 실패가 아니라 계좌 대기가… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts… |
+| P-T79 | ④ | 가상계좌 결제의 다른 환급을 앞 취소의 반영으로 끝내지 않는다(추천… | ④ 첫 행을 닫지 않는다. 늦게 처리된 뒤 첫 환급은 끝나고 둘째는 계좌를 다시 넣어 나간다(합 두 장 값) | 자동 시험 | A | 시험: services/purchase-svc/test-int/va-refund-settle.int.test.ts |
+| P-T79 | ⑤ | 가상계좌 결제의 다른 환급을 앞 취소의 반영으로 끝내지 않는다(추천… | ⑤ 모두 `REFUND_ACCOUNT_REQUIRED`이고 `refund_attempt`는 그대로라 다음 계좌를 받는다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/va-refund-settle.int.test.ts, services/purchase-svc/test/refund-account-not-sent.test… |
+| P-T79 | ⑥ | 가상계좌 결제의 다른 환급을 앞 취소의 반영으로 끝내지 않는다(추천… | ⑥ 결제사 취소는 한 번이고 멱등키는 `cancel-{첫 ID}-a1`이다 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-refund-account.int.test.ts, services/core-svc/test/merch-refund-retry.test.ts 외 3곳 |
+| P-T79 | ⑦ | 가상계좌 결제의 다른 환급을 앞 취소의 반영으로 끝내지 않는다(추천… | ⑦ 지금과 같다(조회 없이 10분 창) | 자동 시험 | A | 시험: services/purchase-svc/test-int/va-refund-settle.int.test.ts |
+| P-T79 | ⑧ | 가상계좌 결제의 다른 환급을 앞 취소의 반영으로 끝내지 않는다(추천… | ⑧ 어느 차례로도 한 항목에 한 번만 나간다. 같은 묶음은 이어지고, 이을 수 없으면 409·쓰기 0·SEV2 한 줄이며, 새 취소로 환급한 뒤 옛 환급의 계좌… | 자동 시험 | A | 시험: services/core-svc/test-int/shop-refund-account.int.test.ts, services/core-svc/test-int/shop-refund-alerts-start.int… |
+| P-T79 | ⑨ | 가상계좌 결제의 다른 환급을 앞 취소의 반영으로 끝내지 않는다(추천… | ⑨ 늦게 나간 첫 취소를 원장에 한 번 더하고 다시 보내지 않으며 셋째는 나간다. 이미 두 번 나간 뒤면 더 보내지 않고 SEV1이 한 줄이며 대사도 찾는다… | 자동 시험 | A | 시험: services/payment-svc/test-int/cancel-balance-mismatch-start.int.test.ts… |
 
 ## docs/security/asvs/payment.md
 

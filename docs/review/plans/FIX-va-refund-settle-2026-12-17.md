@@ -1084,7 +1084,7 @@ IR-01 | 중간 | `services/payment-svc/src/modules/payment/application/payment-r
 | test | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T09:06+09:00 | 2026-12-17T09:16+09:00 |
 | review | va-refund-1217-review | claude-opus-5-5 | 2026-12-17T09:17+09:00 | 2026-12-17T09:39+09:00 |
 | plan | va-refund-1217-plan | claude-opus-5-5 | 2026-12-17T09:40+09:00 | 2026-12-17T09:52+09:00 |
-| review-fix | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T09:54+09:00 | 2026-12-17T10:57+09:00 |
+| test | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T09:54+09:00 | 2026-12-17T10:57+09:00 |
 | plan | va-refund-1217-plan | claude-opus-5-5 | 2026-12-17T10:59+09:00 | 2026-12-17T11:03+09:00 |
 | test | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T11:04+09:00 | 2026-12-17T12:07+09:00 |
 | plan | va-refund-1217-plan | claude-opus-5-5 | 2026-12-17T12:11+09:00 | 2026-12-17T12:13+09:00 |
@@ -1092,15 +1092,15 @@ IR-01 | 중간 | `services/payment-svc/src/modules/payment/application/payment-r
 | test | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T12:21+09:00 | 2026-12-17T13:27+09:00 |
 | review | va-refund-1217-review | claude-opus-5-5 | 2026-12-17T13:31+09:00 | 2026-12-17T14:06+09:00 |
 | plan | va-refund-1217-plan | claude-opus-5-5 | 2026-12-17T14:09+09:00 | 2026-12-17T14:13+09:00 |
-| review-fix | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T14:14+09:00 | 2026-12-17T14:49+09:00 |
+| test | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T14:14+09:00 | 2026-12-17T14:49+09:00 |
 | review | va-refund-1217-review | claude-opus-5-5 | 2026-12-17T14:51+09:00 | 2026-12-17T15:05+09:00 |
 | plan | va-refund-1217-plan | claude-opus-5-5 | 2026-12-17T15:07+09:00 | 2026-12-17T15:08+09:00 |
 | impl | va-refund-1217-impl | claude-opus-5-5 | 2026-12-17T15:06+09:00 | 2026-12-17T16:43+09:00 |
 | review | va-refund-1217-implreview | claude-opus-5-5 | 2026-12-17T16:49+09:00 | 2026-12-17T17:12+09:00 |
 | plan | va-refund-1217-plan | claude-opus-5-5 | 2026-12-17T17:15+09:00 | 2026-12-17T17:17+09:00 |
-| review-fix | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T17:18+09:00 | 2026-12-17T17:49+09:00 |
+| test | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T17:18+09:00 | 2026-12-17T17:49+09:00 |
 | review | va-refund-1217-review | claude-opus-5-5 | 2026-12-17T17:50+09:00 | 2026-12-17T18:02+09:00 |
-| review-fix | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T18:04+09:00 | 2026-12-17T18:09+09:00 |
+| test | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T18:04+09:00 | 2026-12-17T18:09+09:00 |
 | impl | va-refund-1217-impl | claude-opus-5-5 | 2026-12-17T18:11+09:00 | 2026-12-17T18:47+09:00 |
 | review | va-refund-1217-review | claude-opus-5-5 | 2026-12-17T18:50+09:00 | 2026-12-17T18:50+09:00 |
 | review | va-refund-1217-implreview | claude-opus-5-5 | 2026-12-17T18:52+09:00 | 2026-12-17T19:01+09:00 |
