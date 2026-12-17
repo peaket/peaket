@@ -282,7 +282,18 @@ node --test loadtest/test/v1.test.mjs
 
 ### 시험 리뷰
 
-**판정:** (대기)
+리뷰 `invariant-p7-1218-review`, 2026-12-18, 범위 `e4c33b107..603f8ef3`(계획 `e4c33b107`, 시험 `603f8ef3`, 기준 `eb2213d84`). 시험 커밋이 고친 파일 8개(이 계획 문서, invariant-checker 통합 시험·payment-migrated 통합 시험·픽스처, v0-monolith 통합 시험, loadtest e2e 둘·v1 단위 시험)만 보았다.
+
+**판정: 통과. 시험을 고정한다(고정 커밋 603f8ef3).**
+
+- **계획 §7.1 구현**: 새 P7·P8 시험 14개의 이름이 계획 표와 글자 그대로 같고, 단언과 `detail` 글 11개도 계획과 같다. P7 #7 정정 산술(② 원장 20000원에 `kind=refunded_gt_ledger ledger=20000 active=50000 refunded=30000 order_status=PARTIALLY_REFUNDED`, ③ 원장 40000원에 `kind=refunded_gt_ledger ledger=40000 active=50000 refunded=50000 order_status=REFUNDED`)도 그대로다.
+- **씨앗 분리**: 새 시험 14개의 결제 승인 시각은 모두 `NEAR_AS_OF`(10:59:30, `as_of` 11:00:00의 60초 안)이고 결제사 기록도 같은 시각이거나 승인이 없다. 그래서 P3·P6이 시간 경과로 끼지 않고 P4는 주문 사건·발권 큐를 심지 않아 끼지 않는다. P7 시험은 원장 누적 취소액과 같은 `pg_charge.canceled_amount`를, P8 시험은 같은 금액의 `REFUNDED` 취소 행(또는 MERCH 결제)을 둬서 P7/P8이 서로 소음이 되지 않는다. P8 #14 ①의 승인 기록 둘은 P2를 함께 FAIL시키지만 그 시험은 P8과 P7 PASS만 단언하므로 계획대로 허용이다.
+- **기존 기대값**: invariant-checker 통합 시험은 19개 ID 목록(`P6, P7, P8`), 기록 없는 실행 SKIPPED(`Q1,Q2,P2,P6,P8`), bare payment SKIPPED(`P7`·`P8` 추가), J-T24 ③의 P7 table skip·경고·P8 records skip·SKIPPED 목록 16개와 경고 9개를 맞췄다. payment-migrated 시험은 verdict 목록(`P7 SKIPPED` source purchase, `P8 PASS`), skip 목록, 시험 이름 `P1·P6·P8·M1~M5`를 맞췄다. 계획 §7.2가 적은 `PASS 6→7 · SKIPPED 11→12`·`PASS 5→6`은 `--records` 없이 도는 CLI 시험에서 P8까지 `시험 기록 없음`으로 SKIPPED라 실제와 다르며, `cli-main.ts`·`run.ts`·`report.ts` 논리로 확인한 대로 verdict 시험(P8 PASS)과 CLI 시험(`PASS 6 · FAIL 0 · SKIPPED 13`, M3 FAIL `PASS 5 · FAIL 1 · SKIPPED 13`)을 갈라 적고 stdout 21줄·CSV 20줄·`lines[16]` M3·`lines[19]` 요약·`SOURCE_SKIPS`의 P6→P7→P8 차례·bare payment `SKIPPED 19`를 썼다. `## 실패 확인`에 이 정정을 밝힌 것도 옳다.
+- **v0 시험**: `V0_INVARIANTS`에 P7·P8, 머리 주석·첫 시험 이름 `P1~P8`을 맞췄고 `CIFIX2 ①ⓐ`에 `order_cancellation.refund_amount`·`payment.cancelled_amount`·`payment.failure_category` 칸과 값(모든 결제 행 0·null, 빈 `order_cancellation` 0행) 단언을 더했다. 기준 트리에는 표·뷰에 새 칸이 없어 이 단언이 실패하고, 구현이 `tables.ts`·마이그레이션 0004·`v0_check` 뷰를 맞추면 통과하는 꼴이다.
+- **loadtest**: v0 리허설 `DB_IDS`에 P7, `RECORD_IDS`에 P8, K7 이름 `P1~P8`; v1 리허설 주석·이름·명시 PASS 목록에 P7·P8 추가(기대 SKIPPED `P5·S3` 그대로); `loadtest/test/v1.test.mjs` 기대 CSV에 P7·P8 PASS 행 추가(`V1_EXPECTED_SKIPPED` 그대로). 빠진 자리가 없다.
+- **픽스처·도우미**: `postgres.ts`의 `payment`에 `cancelled_amount int NOT NULL DEFAULT 0`·`failure_category text`, `order_cancellation.refund_amount`에 `DEFAULT 0`을 더한 것은 실제 스키마(payment-svc `cancelled_amount` integer NOT NULL default 0·`failure_category` text, purchase-svc `refund_amount` NOT NULL)와 계획 §5.1에 맞고 기존 직접 삽입 행의 모양을 깨지 않는다. `payment` 도우미의 기본값(`orderKind='TICKET'`, `event_id=EVENT`, `cancelled_amount=0`, `failure_category=null`)은 기존 시험 행 모양 그대로이며 MERCH는 `eventId: null`로 픽스처 CHECK를 지난다.
+- **커밋 위생**: 시험 커밋의 변경 경로는 계획 §6의 시험 몫 8개뿐이고 제품 코드·마이그레이션·패키지·잠금 파일은 바뀌지 않았다. 커밋 꼬리표는 `Role: test`, `Agent-Session: invariant-p7-1218-test`, `Agent-Model: deepseek-v4.1-flash`, `Batch: FIX-invariant-p7-refund-2026-12-18`이고 `Batch-Grade`는 없다. 담당 표 머리줄 `| 역할 | 세션 ID | 모델 | 시작 | 끝 |`과 시험 행 추가도 맞다. `## 실패 확인`은 Docker 없음(`docker` 명령 없음·`docker.exe` 없음, `spawnSync docker ENOENT`)과 기준 트리에서 실제 실패 출력을 얻지 못한 한계를 숨기지 않았고, 단위·타입 검사·lint·loadtest·문서 점검 결과를 적었다.
+- **확인한 검사**: `corepack pnpm --filter @peaket/invariant-checker test` 시험 파일 2개·시험 25개 통과, `corepack pnpm --filter @peaket/invariant-checker exec tsc --noEmit` 종료 코드 0, `node --test loadtest/test/v1.test.mjs` 41개 통과·실패 0(Docker가 필요한 k6 시험 건너뜀), `python tools/doc-check/check_all.py` 오류 0·경고 20. 이 PC에 `docker` 명령이 없어(`C:\Program Files\Docker\Docker\resources\bin\docker.exe` 없음) 실제 PostgreSQL 통합 시험은 돌리지 못했고 코드와 SQL 설계 논리로 대조했다.
 
 ### 구현 리뷰
 
@@ -294,3 +305,4 @@ node --test loadtest/test/v1.test.mjs
 | --- | --- | --- | --- | --- |
 | plan | invariant-p7-1218-plan | deepseek-v4.1-flash | 2026-12-18T06:17+09:00 | 2026-12-18T06:33+09:00 |
 | test | invariant-p7-1218-test | deepseek-v4.1-flash | 2026-12-18T06:47+09:00 | 2026-12-18T07:01+09:00 |
+| review | invariant-p7-1218-review | deepseek-v4.1-flash | 2026-12-18T07:04+09:00 | 2026-12-18T07:14+09:00 |
