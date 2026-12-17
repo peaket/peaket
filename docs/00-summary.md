@@ -1113,6 +1113,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-1125(2026-12-17): F-08-4 측정 창 4 재시도 — 정렬 10만 순번 표본 10회차·부하 셀 무효, Q-T1·Q-T23 판정 못 함·ADR 판단 보류 → F-08-4·MSR-040·Q-T1·Q-T23
 - R-1126(2026-12-17): 같은 환급인지를 금액이 아니라 취소 ID로 가린다 → payment.md·transfer-refund·RB-19·ADR-0474
 - R-1127(2026-12-17): core-svc GrpcMerchPayments.getPayment가 virtual_account null을 없는 안내로 읽고 virtualAccountPaid를 지킨다 → payment.md·ADR-0315
+- R-1128(2026-12-17): 회차 취소 ACCOUNT_PENDING 항목의 계좌 다시 받기 뒤 결과 모름은 환급 실행기가 재시도하고, 취소 행·항목 상태와 일괄 환불 실패 건을 맞춘다 → transfer-refund·payment
 
 ## 5. [충돌] 결정 결과
 
