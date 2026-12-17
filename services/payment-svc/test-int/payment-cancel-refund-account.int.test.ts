@@ -1256,6 +1256,31 @@ describe('P-T79 다른 환급의 앞 행 [실제 PostgreSQL·gRPC·어댑터·�
       },
     );
 
+    // 시험 리뷰 RV-11: 닫은 첫 시도의 환급은 다음 시도로 이미 끝났다. 그것을 또 원장에 더하면 원장이 결제사와 같아져 대사도 찾지 못한다
+    test.each(SHAPES)('P-T79 ⑨ 세부 7 ㉴ [ASVS v5.0.0-2.3.4] %s: 이미 끝난 환급의 닫은 첫 시도가 또 나갔으면, 답을 잃은 20,000원과 합이 맞아도 정상으로 적지 않고 전송 0·SEV1이다', async (shape) => {
+      const p = await PAID[shape]();
+      const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+      await lost(p, first, 10_000);
+      expect((await cancel(p.paymentId, second, { ...A, amount: 5_000 })).result).toBe('CANCEL_RESULT_CANCELLED');
+      expect((await cancel(p.paymentId, first, { ...A, amount: 10_000, attempt: 1 })).result).toBe('CANCEL_RESULT_CANCELLED');
+      await drop(p.orderId, true);
+      expect((await cancel(p.paymentId, third, { ...A, amount: 20_000 })).result).toBe('CANCEL_RESULT_UNKNOWN');
+      const before = { [`cancel-${first}`]: 'FAILED(SUPERSEDED)', [`cancel-${first}-a1`]: 'CANCELED', [`cancel-${second}`]: 'CANCELED', [`cancel-${third}`]: 'REQUESTED' };
+      expect(await states(p.paymentId)).toEqual(before);
+      await processedLate(p, 10_000);
+      await setAge(p.paymentId, `cancel-${third}`, WINDOW);
+      forget();
+      const line = { orderId: await orderOf(p), pg: pgNameOf(shape), place: 'in-progress' };
+      for (const { what, run, answer } of [
+        { what: '답을 잃은 취소의 다시 부름', run: () => cancel(p.paymentId, third, { amount: 20_000 }), answer: 'CANCEL_RESULT_UNKNOWN' },
+        { what: '새 환급', run: () => cancel(p.paymentId, randomUUID(), { ...A, amount: 5_000 }), answer: REQUIRED },
+      ]) {
+        mismatches.length = 0;
+        expect((await run()).result, what).toBe(answer);
+        expect({ 새요청: posts(), 행: await states(p.paymentId), 원장: await cancelled(p), 결제사: await simCancels(p.key), 경보: mismatches }, what).toEqual({ 새요청: 0, 행: before, 원장: 15_000, 결제사: [5_000, 10_000, 20_000, 10_000], 경보: [line] });
+      }
+    });
+
     test.each(SHAPES)('P-T79 ⑨ 세부 7 ㉰ [ASVS v5.0.0-2.3.4] %s: 둘 다 나간 것을 두 호출이 함께 알아내도 원장에는 한 번씩만 더해지고 경보는 없다', async (shape) => {
       const { p, second, a, b } = await mixed(shape, { sent: true, ageMs: WINDOW });
       await processedLate(p, a);

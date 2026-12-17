@@ -80,6 +80,9 @@ let beforeCancel: ((cancellationId: string) => Promise<void>) | undefined;
 /** 재인증 자리(저장소 트랜잭션 바로 앞) */
 let atReauth: (() => Promise<void>) | undefined;
 
+/** 이 시험에서 payment-svc가 아직 처리하고 있는 CancelPayment 수(앞 시험에서 남은 호출은 세지 않게 시험마다 새로 둔다) */
+let serving = { count: 0 };
+
 /** 한 번 열면 계속 열린 문 */
 function door(): { readonly gate: Promise<void>; readonly open: () => void } {
   let open: () => void = () => undefined;
@@ -158,7 +161,12 @@ beforeAll(async () => {
           ...handlers,
           CancelPayment: ((call, done) => {
             if (withoutDistinctRefund) delete call.request.distinct_refund;
-            cancelHandler(call, done);
+            const mine = serving;
+            mine.count += 1;
+            cancelHandler(call, (...answer) => {
+              mine.count -= 1;
+              done(...answer);
+            });
           }) satisfies typeof cancelHandler,
         },
       },
@@ -208,6 +216,7 @@ beforeEach(async () => {
   await simCall('DELETE', '/sim/faults');
   pgReachable = true;
   withoutDistinctRefund = false;
+  serving = { count: 0 };
   beforeCancel = undefined;
   atReauth = undefined;
   for (const list of [cancelCalls, pgPosts, alerts]) list.length = 0;
@@ -340,6 +349,15 @@ function cancelIntrudedAfterRead(table: 'merch_refund' | 'merch_order_item', int
 
 const pgCancels = async (w: Seeded): Promise<number[]> =>
   ((await simCall<{ cancels?: { cancelAmount: number }[] | null }>('GET', `/v1/payments/${w.paymentKey}`)).cancels ?? []).map((c) => c.cancelAmount);
+/**
+ * 결제사가 붙들던 첫 취소를 처리하게 하고 처리될 때까지 기다린다. 먼저 payment-svc의 첫 호출이 상한을 넘겨 끝났는지 본다.
+ * 그 호출의 상한은 core-svc의 상한 1초보다 조금 늦게 끝난다(보내기 전의 DB 일만큼). 그사이에 처리하면 늦은 답을 받아 스스로 원장에 적고, 새 시도는 행을 만들지 않는다
+ */
+async function processLate(w: Seeded): Promise<void> {
+  await vi.waitFor(() => expect(serving.count).toBe(0), { timeout: 10_000 });
+  late.open();
+  await vi.waitFor(async () => expect(await pgCancels(w)).toEqual([25_000]), { timeout: 10_000 });
+}
 const drop = (w: Seeded, applied: boolean) => simCall('POST', '/sim/faults', { op: 'cancel', times: 1, orderId: w.orderId, kind: 'drop', applied });
 
 /** 환급 행(넣은 차례. 만든 시각이 아니라 시험이 더한 순번으로 센다). chain은 사슬의 앞 행 ID다 */
@@ -425,8 +443,7 @@ describe('P-T79 ⑥ 굿즈 가상계좌 [core-svc·payment-svc·시뮬레이터 
     await settle(w);
     expect(await statesOf(w, 0)).toEqual([ACCOUNT_AGAIN]);
     const first = (await refundsOf(w))[0]!.id;
-    late.open();
-    await vi.waitFor(async () => expect(await pgCancels(w)).toEqual([25_000]), { timeout: 10_000 });
+    await processLate(w);
 
     await refill(w, first);
     await settle(w);
@@ -490,8 +507,7 @@ describe('P-T79 ⑥ 굿즈 가상계좌 [core-svc·payment-svc·시뮬레이터 
     expect(await cancelOne(w, 0)).toBe('REFUND_PENDING');
     await settle(w);
     expect(await statesOf(w, 0)).toEqual([ACCOUNT_AGAIN]);
-    late.open();
-    await vi.waitFor(async () => expect(await pgCancels(w)).toEqual([25_000]), { timeout: 10_000 });
+    await processLate(w);
 
     const first = (await refundsOf(w))[0]!.id;
     await cancelOne(w, 0);
@@ -840,8 +856,7 @@ describe('P-T79 ⑧ 같은 항목을 새로 취소 [core-svc·payment-svc·시�
       const racing = cancelIntrudedAfterRead('merch_refund', async () => void (await retry.tick()));
       const answer = await outcomeOf(cancelItems(w, [0], GOOD_ACCOUNT, racing.cancel));
       expect({ 끼어듦: racing.state.intruded, 행: await statesOf(w, 0), 답: answer }).toEqual({ 끼어듦: true, 행: [ACCOUNT_AGAIN], 답: NOT_ALLOWED });
-      late.open();
-      await vi.waitFor(async () => expect(await pgCancels(w)).toEqual([25_000]), { timeout: 10_000 });
+      await processLate(w);
       const n = cancelCalls.length;
       await cancelOne(w, 0);
       await settle(w);
@@ -994,8 +1009,7 @@ describe('P-T79 ⑧ 같은 항목을 새로 취소 [core-svc·payment-svc·시�
       throw new Error('부르기 직전에 멈춤');
     };
     expect(await cancelOne(w, 0)).toBe('부르기 직전에 멈춤');
-    late.open();
-    await vi.waitFor(async () => expect(await pgCancels(w)).toEqual([25_000]), { timeout: 10_000 });
+    await processLate(w);
 
     const n = cancelCalls.length;
     const seen: string[] = [];
@@ -1108,8 +1122,7 @@ describe('P-T79 ⑧ 같은 항목을 새로 취소 [core-svc·payment-svc·시�
       expect(await cancelOne(w, 0), again).toBe('REFUND_PENDING');
       await settle(w);
       const first = (await refundsOf(w))[0]!.id;
-      late.open();
-      await vi.waitFor(async () => expect(await pgCancels(w)).toEqual([25_000]), { timeout: 10_000 });
+      await processLate(w);
       late = door();
       await (again === '새 취소' ? cancelOne(w, 0) : refill(w, first));
       await settle(w);
