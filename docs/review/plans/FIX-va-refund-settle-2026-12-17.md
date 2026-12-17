@@ -582,7 +582,7 @@ corepack pnpm lint
 | `services/core-svc/test-int/shop-refund-alerts-start.int.test.ts`(새) | 3 | ⑧ 세부 15. 빌드한 `dist/main.js`와 릴레이의 정비 일 공장을 띄워 굿즈의 새 SEV2 줄 셋을 표준 출력에서 봄 |
 | `services/payment-svc/test-int/merch-va-refund-settle.int.test.ts`(새) | 78 | ⑥ 세부 4~10, ⑧ 세부 1~9·12~14, ⑨ 세부 11 ㉰. core-svc의 취소·계좌 다시 받기·다시 부르기와 payment-svc·결제사를 이음. 이 폴더는 이미 core-svc 원본을 읽어(`merch-path-e2e`) 새 의존이 없다 |
 | `services/payment-svc/test-int/payment-reconciliation.int.test.ts` | 22 | ⑨ 세부 5·10. 닫은 시도가 있는 취소만 단독 조회로 견줌, 진행 중인 행은 24시간까지 넘김, 조회 사이에 바뀐 원장 |
-| `services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts` | 147 | ⑥ 세부 2·3, ① 세부 7(`CANCEL_PENDING`), ③ 세부 5·6(닫힌 시도의 다시 부름), ⑧ 세부 10, ⑨ 세부 4·6·7·8·11. 세부 8은 흉내 서버의 `delay`로 결제사 안에서, 답을 쥔 문으로 결제사 밖에서 첫 호출을 세운다. 거절·비동기 답은 시험이 만든 것이고 결제사는 처리하지 않는다. 포트원은 계좌 거절을 따로 알리지 않아 그 줄은 토스 모양만이다 |
+| `services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts` | 149 | ⑥ 세부 2·3, ① 세부 7(`CANCEL_PENDING`), ③ 세부 5·6(닫힌 시도의 다시 부름), ⑧ 세부 10, ⑨ 세부 4·6·7·8·11. 세부 8은 흉내 서버의 `delay`로 결제사 안에서, 답을 쥔 문으로 결제사 밖에서 첫 호출을 세운다. 거절·비동기 답은 시험이 만든 것이고 결제사는 처리하지 않는다. 포트원은 계좌 거절을 따로 알리지 않아 그 줄은 토스 모양만이다 |
 | `services/payment-svc/test/cancel-confirmed-payment-attempt.test.ts` | 49 | 단위 ①②와 `distinct_refund`가 없는 굿즈. 새 함수 이름을 정하지 않고 동작(보냄·안 보냄)으로 본다 |
 | `services/purchase-svc/test/refund-account-not-sent.test.ts`(새) | 6 | ⑤ 건이 없음·있음·모름 |
 | `services/core-svc/test/merch-prior-refund.test.ts`(새) | 96 | 단위 ③. 경우 서른둘을 앞 환급의 만든 시각이 적은 차례·뒤집힘·모두 같음일 때마다 돌린다. 새 취소가 부르는 ID·시도 번호, 남는 환급 행, 409와 SEV2의 까닭 |
@@ -759,16 +759,16 @@ payment-svc와 purchase-svc의 틀린 구현(첫째 차례, 27개. 실패 수는
 
 ### 구현 리뷰를 받아 더한 시험(여덟째 차례)
 
-시험 24개를 더했다: 대사 14(⑨ 세부 5 하나, 세부 10 열셋), payment-svc 경계 8(세부 11 ㉮·㉯·㉱), 굿즈 이음 2(세부 11 ㉰). P-T79는 모두 542개다(단위 180, 통합 362). 이미 고정된 518개의 단언은 고치지 않았다. 기준은 앞의 '기준 트리'가 아니라 **들어온 구현**(`d9b9b44f7`)이다.
+시험 26개를 더했다: 대사 14(⑨ 세부 5 하나, 세부 10 열셋), payment-svc 경계 10(세부 11 ㉮·㉯·㉱, 시험 리뷰 RV-12를 받은 ㉱의 둘 포함), 굿즈 이음 2(세부 11 ㉰). P-T79는 모두 544개다(단위 180, 통합 364). 이미 고정된 518개의 단언은 고치지 않았다. 기준은 앞의 '기준 트리'가 아니라 **들어온 구현**(`d9b9b44f7`)이다.
 
 | 시험 | 들어온 구현에서 나온 값 |
 | --- | --- |
 | ⑨ 세부 10 ㉮·㉯·㉱과 ㉰의 '원장이 계속 바뀜' | 그날 실행이 `FAILED`. 다른 결제의 불일치도 SEV1도 적히지 않음 |
 | ⑨ 세부 10 ㉰의 '결제가 없다고 답함' | 실행은 `DONE`이지만 SEV2가 없음(경고 한 줄로 넘김) |
 | ⑨ 세부 11 ㉮ / ㉯ / ㉰ | `INVALID_ARGUMENT` / 계좌가 있으면 `REFUND_ACCOUNT_REQUIRED` / 다시 부른 뒤에도 환급이 끝나지 않음 |
-| 통과하는 회귀 6 | ⑨ 세부 5의 닫은 시도 둘, 세부 10 ㉲·㉳, 세부 11 ㉱ |
+| 통과하는 회귀 8 | ⑨ 세부 5의 닫은 시도 둘, 세부 10 ㉲·㉳, 세부 11 ㉱(다른 결제의 같은 취소 ID 포함) |
 
-제품 코드를 계획 §5.1의 7·8대로 임시로 고치면 24개가 모두 통과한다. 같은 임시 구현에서 고친 세 파일 전체와 `va-refund-settle.int`·`cancel-balance-mismatch-start.int`·`payment-confirmed-cancel.int`·`merch-path-e2e.int`, payment 단위 넷도 통과했다. 임시로 고친 것은 payment-svc뿐이라 core-svc와 purchase-svc 단위의 시험은 다시 돌리지 않았다. 제품 코드는 되돌렸다. 넣어 본 틀린 구현 열일곱은 모두 잡혔다:
+제품 코드를 계획 §5.1의 7·8대로 임시로 고치면 26개가 모두 통과한다. 같은 임시 구현에서 고친 세 파일 전체와 `va-refund-settle.int`·`cancel-balance-mismatch-start.int`·`payment-confirmed-cancel.int`·`merch-path-e2e.int`, payment 단위 넷도 통과했다. 임시로 고친 것은 payment-svc뿐이라 core-svc와 purchase-svc 단위의 시험은 다시 돌리지 않았다. 제품 코드는 되돌렸다. 넣어 본 틀린 구현 열여덟은 모두 잡혔다:
 
 | 틀린 구현 | 실패한 시험 |
 | --- | --- |
@@ -780,6 +780,7 @@ payment-svc와 purchase-svc의 틀린 구현(첫째 차례, 27개. 실패 수는
 | `lateral`이 닫은 시도마다 한 줄을 돌려줌 | ⑨ 세부 5의 닫은 시도 둘 1 |
 | 행이 있는 닫힌 시도까지 `CANCELLED`로 답함 | ⑨ 세부 11 ㉱ 2, 그리고 이미 있던 P-T76과 ③ 세부 5·6의 넷 |
 | 취소 ID를 보지 않고 답함 | 경계 파일 60 |
+| 결제를 보지 않고 답함(RV-12) | ⑨ 세부 11 ㉱의 다른 결제 2 |
 | 계좌 검사를 먼저 함 / 계좌가 있으면 앞 행 정리를 먼저 함 | ⑨ 세부 11 ㉮·㉯ 6, ㉰ 2 / ⑨ 세부 11 ㉯ 2 |
 | 시도 0이 끝난 것을 보지 않음 / `distinct_refund`가 있을 때만 답함 | ⑨ 세부 11 ㉮·㉯ 6 / ⑨ 세부 11 ㉮ 굿즈 2 |
 
@@ -1049,3 +1050,4 @@ IR-01 | 중간 | `services/payment-svc/src/modules/payment/application/payment-r
 | plan | va-refund-1217-plan | claude-opus-5-5 | 2026-12-17T17:15+09:00 | 2026-12-17T17:17+09:00 |
 | review-fix | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T17:18+09:00 | 2026-12-17T17:49+09:00 |
 | review | va-refund-1217-review | claude-opus-5-5 | 2026-12-17T17:50+09:00 | 2026-12-17T18:02+09:00 |
+| review-fix | va-refund-1217-test | claude-opus-5-5 | 2026-12-17T18:04+09:00 | 2026-12-17T18:09+09:00 |

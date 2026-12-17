@@ -1593,5 +1593,22 @@ describe('P-T79 다른 환급의 앞 행 [실제 PostgreSQL·gRPC·어댑터·�
       expect((await cancel(p.paymentId, other, { amount: 10_000 })).result).toBe(REQUIRED);
       expect([queries(), posts(), await states(p.paymentId), await cancelled(p)]).toEqual([0, 0, before, 20_000]);
     });
+
+    // 시험 리뷰 RV-12: 취소 ID는 결제마다 따로다. 팬의 티켓 취소 ID는 팬이 보낸 멱등키 그대로라 다른 결제의 끝난 환급과 같을 수 있다
+    test.each(SHAPES)('P-T79 ⑨ 세부 11 ㉱ [ASVS v5.0.0-2.3.4] %s: 다른 결제에서 끝난 취소 ID와 같아도 CANCELLED로 답하지 않고, 계좌가 없으면 보내지 않으며 있으면 이 결제에서 10,000원이 한 번 나가 이 결제의 원장에 적힌다', async (shape) => {
+      const { p: ended, first } = await healed(shape);
+      const before = [await states(ended.paymentId), await cancelled(ended), await simCancels(ended.key)];
+      for (const attempt of [0, 1]) {
+        const p = await PAID[shape]();
+        const what = `시도 ${attempt}`;
+        forget();
+        if (attempt === 0) expect((await cancel(p.paymentId, first, { amount: 10_000, attempt })).result, what).toBe(REQUIRED);
+        else expect(await answerOf(cancel(p.paymentId, first, { amount: 10_000, attempt })), what).toEqual({ 오류: grpc.status.INVALID_ARGUMENT });
+        expect([posts(), await states(p.paymentId), await cancelled(p)], what).toEqual([0, {}, 0]);
+        expect(await cancel(p.paymentId, first, { ...A, amount: 10_000, attempt }), what).toEqual({ result: 'CANCEL_RESULT_CANCELLED', cancelled_amount: { krw: 10_000 } });
+        expect([posts(), await states(p.paymentId), await cancelled(p), await simCancels(p.key)], what).toEqual([1, { [attempt === 0 ? `cancel-${first}` : `cancel-${first}-a1`]: 'CANCELED' }, 10_000, [10_000]]);
+      }
+      expect([await states(ended.paymentId), await cancelled(ended), await simCancels(ended.key)]).toEqual(before);
+    });
   });
 });
