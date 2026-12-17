@@ -89,7 +89,7 @@ async function checkPayment(o: { payment?: 'payment_migrated' | 'bare' } = {}): 
 const verdicts = (run: CheckRun) => run.results.map((r) => [r.id, r.result, r.violations]);
 
 describe('실제 payment 마이그레이션 DB에서 검사기의 표 목록(docs/verification.md §2.5)', () => {
-  it('J-T24 ① M3 검사기가 읽는 payment 표 아홉이 마이그레이션을 모두 적용한 DB에 표로 있고, payment 원본만 주면 P1·P6·M1~M5가 SKIPPED 없이 세어지며 표가 없어 건너뛴 불변식이 없다', async () => {
+  it('J-T24 ① M3 검사기가 읽는 payment 표 아홉이 마이그레이션을 모두 적용한 DB에 표로 있고, payment 원본만 주면 P1·P6·P8·M1~M5가 SKIPPED 없이 세어지며 표가 없어 건너뛴 불변식이 없다', async () => {
     // 검사기 표 목록(tables.ts)의 payment 몫이 docs/data.md ERD의 표 이름 아홉이다. 이 목록이 비면 아래 확인이 0번 돌므로 목록부터 못 박는다
     const paymentTables = SOURCE_TABLES.filter((t) => t.source === 'payment').map((t) => t.name);
     expect(paymentTables).toEqual(['payment', 'payment_event', 'payment_cancel', 'settlement_statement', 'statement_source', 'payout', 'partner_receivable', 'receivable_movement', 'reconciliation_run']);
@@ -113,6 +113,8 @@ describe('실제 payment 마이그레이션 DB에서 검사기의 표 목록(doc
       ['P4', 'SKIPPED', 0],
       ['P5', 'SKIPPED', 0],
       ['P6', 'PASS', 0],
+      ['P7', 'SKIPPED', 0],
+      ['P8', 'PASS', 0],
       ['M1', 'PASS', 0],
       ['M2', 'PASS', 0],
       ['M3', 'PASS', 0],
@@ -128,6 +130,7 @@ describe('실제 payment 마이그레이션 DB에서 검사기의 표 목록(doc
       ['P3', { kind: 'source', names: ['purchase'] }],
       ['P4', { kind: 'source', names: ['purchase'] }],
       ['P5', { kind: 'source', names: ['purchase', 'ticket'] }],
+      ['P7', { kind: 'source', names: ['purchase'] }],
     ]);
   });
 
@@ -166,20 +169,21 @@ describe('명령 경계 runCli(표준 출력·표준 오류·끝 코드·결과 
   }
   const warn = (id: string, names: string) => `경고: ${id} 원본(payment)에 붙었는데 표가 없다: ${names} — 기능이 아직 없거나 표 이름이 docs/data.md와 다르다`;
   const SOURCE_SKIPS =
-    'Q1(시험 기록 없음), Q2(시험 기록 없음), S1(원본 없음: purchase), S2(원본 없음: purchase), S3(원본 없음: ticket), S4(원본 없음: purchase), P2(시험 기록 없음), P3(원본 없음: purchase), P4(원본 없음: purchase), P5(원본 없음: purchase, ticket), P6(시험 기록 없음)';
+    'Q1(시험 기록 없음), Q2(시험 기록 없음), S1(원본 없음: purchase), S2(원본 없음: purchase), S3(원본 없음: ticket), S4(원본 없음: purchase), P2(시험 기록 없음), P3(원본 없음: purchase), P4(원본 없음: purchase), P5(원본 없음: purchase, ticket), P6(시험 기록 없음), P7(원본 없음: purchase), P8(시험 기록 없음)';
 
   it('J-T24 ⑤ M3 payment만 준 실행은 불변식마다 한 줄 뒤 끝 줄이 요약이고(M3는 세어져 SKIPPED에 없다) 표준 오류가 비며 SKIPPED만 있어도 끝 코드 0이다', async () => {
     await seedJT24();
     const r = await cli('payment_migrated');
     expect(r.code).toBe(0);
     const lines = r.out.split('\n');
-    // 불변식 17줄 + 요약 1줄, 글 끝은 줄바꿈
-    expect(lines).toHaveLength(19);
+    // 불변식 19줄 + 요약 1줄, 글 끝은 줄바꿈
+    expect(lines).toHaveLength(21);
     expect(lines.at(-1)).toBe('');
-    expect(lines[14]).toBe('M3 PASS violations=0');
-    expect(lines[17]).toBe(`요약: PASS 6 · FAIL 0 · SKIPPED 11 — ${SOURCE_SKIPS}`);
+    expect(lines[16]).toBe('M3 PASS violations=0');
+    // payment 원본만 주고 시험 기록은 안 줬으므로 P7은 원본 없음(source purchase), P8은 시험 기록 없음(records)으로 SKIPPED다
+    expect(lines[19]).toBe(`요약: PASS 6 · FAIL 0 · SKIPPED 13 — ${SOURCE_SKIPS}`);
     expect(r.err).toBe('');
-    expect(r.csv).toHaveLength(18);
+    expect(r.csv).toHaveLength(20);
     expect(r.row('M3')).toEqual({ id: 'M3', violations: '0', result: 'PASS' });
   });
 
@@ -198,9 +202,9 @@ describe('명령 경계 runCli(표준 출력·표준 오류·끝 코드·결과 
     // 경고는 표준 출력에 섞이지 않는다. 요약은 표준 출력 끝 줄이다
     expect(r.out).not.toContain('경고:');
     const lines = r.out.trimEnd().split('\n');
-    expect(lines).toHaveLength(18);
+    expect(lines).toHaveLength(20);
     expect(lines.at(-1)).toBe(
-      `요약: PASS 0 · FAIL 0 · SKIPPED 17 — Q1(시험 기록 없음), Q2(시험 기록 없음), S1(원본 없음: purchase), S2(원본 없음: purchase), S3(원본 없음: ticket), S4(원본 없음: purchase), P1(원본에 표 없음: payment), P2(시험 기록 없음), P3(원본 없음: purchase), P4(원본 없음: purchase), P5(원본 없음: purchase, ticket), P6(시험 기록 없음), M1(원본에 표 없음: settlement_statement, payout), M2(원본에 표 없음: settlement_statement, payout), M3(원본에 표 없음: partner_receivable, receivable_movement), M4(원본에 표 없음: settlement_statement, statement_source), M5(원본에 표 없음: settlement_statement, statement_source, payment, reconciliation_run)`,
+      `요약: PASS 0 · FAIL 0 · SKIPPED 19 — Q1(시험 기록 없음), Q2(시험 기록 없음), S1(원본 없음: purchase), S2(원본 없음: purchase), S3(원본 없음: ticket), S4(원본 없음: purchase), P1(원본에 표 없음: payment), P2(시험 기록 없음), P3(원본 없음: purchase), P4(원본 없음: purchase), P5(원본 없음: purchase, ticket), P6(시험 기록 없음), P7(원본 없음: purchase), P8(시험 기록 없음), M1(원본에 표 없음: settlement_statement, payout), M2(원본에 표 없음: settlement_statement, payout), M3(원본에 표 없음: partner_receivable, receivable_movement), M4(원본에 표 없음: settlement_statement, statement_source), M5(원본에 표 없음: settlement_statement, statement_source, payment, reconciliation_run)`,
     );
     expect(r.row('M3')).toEqual({ id: 'M3', violations: '', result: 'SKIPPED' });
   });
@@ -211,8 +215,8 @@ describe('명령 경계 runCli(표준 출력·표준 오류·끝 코드·결과 
     const r = await cli('payment_migrated');
     expect(r.code).toBe(1);
     const lines = r.out.trimEnd().split('\n');
-    expect(lines[14]).toBe('M3 FAIL violations=1');
-    expect(lines.at(-1)).toBe(`요약: PASS 5 · FAIL 1 · SKIPPED 11 — ${SOURCE_SKIPS}`);
+    expect(lines[16]).toBe('M3 FAIL violations=1');
+    expect(lines.at(-1)).toBe(`요약: PASS 5 · FAIL 1 · SKIPPED 13 — ${SOURCE_SKIPS}`);
     expect(r.err).toBe('');
     expect(r.row('M3')).toEqual({ id: 'M3', violations: '1', result: 'FAIL' });
   });

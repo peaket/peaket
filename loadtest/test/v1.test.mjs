@@ -360,7 +360,7 @@ describe('runner/v1.mjs 코드 리뷰 반영', async () => {
     const head = 'id,name,sources,violations,unknown,result,as_of';
     const row = (id, result) => `${id},이름,src,${result === 'SKIPPED' ? '' : 0},${result === 'SKIPPED' ? '' : 0},${result},2026-11-10T00:00:00.000+09:00`;
     // FIX-invariant-m3: 정본 §3.10 기대 목록이 S3·P5로 줄었다(v1 결제 DB는 payment 마이그레이션을 모두 적용해 M1~M5가 세어진다, M3는 0028 뒤). 시험 이름은 계획대로 그대로 둔다
-    const ok = [head, ...['S1', 'S2', 'S4', 'P1', 'P2', 'P3', 'P4', 'P6', 'Q1', 'Q2', 'M1', 'M2', 'M3', 'M4', 'M5'].map((id) => row(id, 'PASS')), ...['S3', 'P5'].map((id) => row(id, 'SKIPPED'))].join('\n');
+    const ok = [head, ...['S1', 'S2', 'S4', 'P1', 'P2', 'P3', 'P4', 'P6', 'P7', 'P8', 'Q1', 'Q2', 'M1', 'M2', 'M3', 'M4', 'M5'].map((id) => row(id, 'PASS')), ...['S3', 'P5'].map((id) => row(id, 'SKIPPED'))].join('\n');
     assert.deepEqual(v1r.V1_EXPECTED_SKIPPED, ['P5', 'S3']);
     assert.deepEqual(v1r.skippedProblem(ok), { skipped: ['P5', 'S3'], problem: null });
     // M3가 다시 SKIPPED면(이동 기록 표 이름이 정본과 어긋남, FIX-invariant-m3 전의 v1 무대) 문제다

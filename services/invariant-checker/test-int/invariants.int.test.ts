@@ -56,25 +56,67 @@ const order = async (o: { account?: string; status?: string; amount?: number; ev
 const event = (orderId: string, seq: number, to: string, at: string) => ins('purchase', 'order_event', { order_id: orderId, seq, to_status: to, occurred_at: at });
 /** from_status까지 적는 주문 사건(P4 기준 시각은 마지막 입금 대기 뒤 첫 APPROVED 사건의 from_status로 가른다, W9-fix2 PRF-182) */
 const eventFrom = (orderId: string, seq: number, from: string | null, to: string, at: string) => ins('purchase', 'order_event', { order_id: orderId, seq, from_status: from, to_status: to, occurred_at: at });
-const payment = async (o: { orderId: string; status?: string; approvedAt?: string | null; amount?: number; pg?: string; event?: string }) => {
+const payment = async (o: {
+  orderId: string;
+  status?: string;
+  approvedAt?: string | null;
+  amount?: number;
+  pg?: string;
+  event?: string | null;
+  /** MERCH 결제는 purchase 주문이 없어 event_id가 null이다(픽스처 CHECK) */
+  eventId?: string | null;
+  orderKind?: 'TICKET' | 'MERCH';
+  cancelledAmount?: number;
+  failureCategory?: string | null;
+}) => {
   const id = randomUUID();
-  await ins('payment', 'payment', { id, order_id: o.orderId, event_id: o.event ?? EVENT, pg: o.pg ?? 'SIMULATOR', amount: o.amount ?? 10_000, status: o.status ?? 'APPROVED', approved_at: o.approvedAt === undefined ? '2026-11-02T10:00:00+09:00' : o.approvedAt });
+  const orderKind = o.orderKind ?? 'TICKET';
+  const eventId = o.eventId !== undefined ? o.eventId : o.event !== undefined ? o.event : orderKind === 'MERCH' ? null : EVENT;
+  await ins('payment', 'payment', {
+    id,
+    order_id: o.orderId,
+    order_kind: orderKind,
+    event_id: eventId,
+    pg: o.pg ?? 'SIMULATOR',
+    amount: o.amount ?? 10_000,
+    status: o.status ?? 'APPROVED',
+    approved_at: o.approvedAt === undefined ? '2026-11-02T10:00:00+09:00' : o.approvedAt,
+    cancelled_amount: o.cancelledAmount ?? 0,
+    failure_category: o.failureCategory ?? null,
+  });
+  return id;
+};
+/** 취소 행(order_cancellation). 금액을 빼면 0이라 기존 시험 행 모양 그대로다 */
+const cancellation = async (o: { orderId: string; status: string; refundAmount?: number; ticketId?: string | null }) => {
+  const id = randomUUID();
+  await ins('purchase', 'order_cancellation', { id, order_id: o.orderId, ticket_id: o.ticketId ?? randomUUID(), refund_amount: o.refundAmount ?? 0, status: o.status });
   return id;
 };
 /** 결제 사건(UNKNOWN 해소 기록 RESOLVED 등). P3는 RESOLVED가 있으면 그 시각을 시작 시각의 늦은 쪽으로 쓴다 */
 const paymentEvent = (paymentId: string, seq: number, type: string, at: string) =>
   ins('payment', 'payment_event', { payment_id: paymentId, seq, type, occurred_at: at });
+const NEAR_AS_OF = '2026-11-02T10:59:30+09:00';
+/** 시험 기록 pg_charge 한 건. 승인 시각은 기본으로 as_of 60초 안이라 P6이 시간 경과로 실패하지 않는다(P6이 세는 것은 10:00승인뿐) */
+const pgCharge = (o: { orderRef: string; pg?: 'TOSS' | 'PORTONE' | 'SIMULATOR'; amount?: number; approvedAt?: string | null; canceledAmount?: number }): TestRecords['pg_charge'][number] => ({
+  pg: o.pg ?? 'SIMULATOR',
+  payment_ref: randomUUID(),
+  order_ref: o.orderRef,
+  amount: o.amount ?? 100_000,
+  status: 'DONE',
+  approved_at: o.approvedAt === undefined ? NEAR_AS_OF : o.approvedAt,
+  canceled_amount: o.canceledAmount ?? 0,
+});
 
 describe('원본·기록이 없을 때', () => {
-  it('비어 있으면 17개가 모두 PASS다', async () => {
+  it('비어 있으면 19개가 모두 PASS다', async () => {
     const { run } = await check();
-    expect(run.results.map((r) => r.id)).toEqual(['Q1', 'Q2', 'S1', 'S2', 'S3', 'S4', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'M1', 'M2', 'M3', 'M4', 'M5']);
+    expect(run.results.map((r) => r.id)).toEqual(['Q1', 'Q2', 'S1', 'S2', 'S3', 'S4', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'M1', 'M2', 'M3', 'M4', 'M5']);
     expect(run.results.every((r) => r.result === 'PASS')).toBe(true);
   });
 
   it('기록이 없으면 기록을 쓰는 불변식만 SKIPPED다', async () => {
     const { run } = await check({ records: null });
-    expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['Q1', 'Q2', 'P2', 'P6']);
+    expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['Q1', 'Q2', 'P2', 'P6', 'P8']);
     expect(res(run, 'Q1').reason).toMatch(/기록/);
   });
 
@@ -86,7 +128,7 @@ describe('원본·기록이 없을 때', () => {
 
   it('원본 DB에 표가 없으면 그 표를 쓰는 불변식이 SKIPPED다', async () => {
     const { run } = await check({ payment: 'bare' });
-    expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['P1', 'P3', 'P4', 'P5', 'P6', 'M1', 'M2', 'M3', 'M4', 'M5']);
+    expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['P1', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'M1', 'M2', 'M3', 'M4', 'M5']);
     expect(res(run, 'M4').reason).toMatch(/statement_source/);
   });
 
@@ -100,6 +142,8 @@ describe('원본·기록이 없을 때', () => {
     expect(res(run, 'P5').skip).toEqual({ kind: 'source', names: ['ticket'] });
     expect(res(run, 'Q1').skip).toEqual({ kind: 'records', names: [] });
     expect(res(run, 'P6').skip).toEqual({ kind: 'records', names: [] });
+    expect(res(run, 'P7').skip).toEqual({ kind: 'table', names: ['payment'] });
+    expect(res(run, 'P8').skip).toEqual({ kind: 'records', names: [] });
     // 세어진 불변식에는 skip이 없다
     expect(res(run, 'S1').skip).toBeUndefined();
     expect(res(run, 'S1').result).toBe('PASS');
@@ -108,14 +152,15 @@ describe('원본·기록이 없을 때', () => {
       w('P1', 'payment'),
       w('P3', 'payment, payment_event, payment_cancel'),
       w('P4', 'payment'),
+      w('P7', 'payment'),
       w('M1', 'settlement_statement, payout'),
       w('M2', 'settlement_statement, payout'),
       w('M3', 'partner_receivable, receivable_movement'),
       w('M4', 'settlement_statement, statement_source'),
       w('M5', 'settlement_statement, statement_source, payment, reconciliation_run'),
     ]);
-    // 같은 실행의 SKIPPED는 열넷(기록 Q1·Q2·P2·P6, 원본 S3·P5, 표 P1·P3·P4·M1~M5)이고 경고는 표 까닭 여덟뿐이다
-    expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['Q1', 'Q2', 'S3', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'M1', 'M2', 'M3', 'M4', 'M5']);
+    // 같은 실행의 SKIPPED는 열여섯(기록 Q1·Q2·P2·P6·P8, 원본 S3·P5, 표 P1·P3·P4·P7·M1~M5)이고 경고는 표 까닭 아홉뿐이다
+    expect(run.results.filter((r) => r.result === 'SKIPPED').map((r) => r.id)).toEqual(['Q1', 'Q2', 'S3', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'M1', 'M2', 'M3', 'M4', 'M5']);
   });
 });
 
@@ -473,6 +518,301 @@ describe('결제(K7, NFR-005·006, ADR-0106)', () => {
     const recent = randomUUID();
     records.pg_charge.push(charge(known, '2026-11-02T10:00:00+09:00'), charge(lost, '2026-11-02T10:00:00+09:00'), charge(recent, '2026-11-02T10:59:30+09:00'), charge(randomUUID(), '2026-11-02T10:00:00+09:00', 10_000));
     expect(res((await check({ records })).run, 'P6').details.map((d) => d.subject)).toEqual([`SIMULATOR:tsim_${lost.slice(0, 8)}`]);
+  });
+});
+
+// P7·P8 환불 돈 불변식(docs/review/plans/FIX-invariant-p7-refund-2026-12-18.md §4·§7, 소유자 결정 D18-3).
+// 새 시험은 서로의 소음이 끼지 않게 씨앗을 맞춘다: 결제 승인과 결제사 기록은 as_of(11:00) 60초 안(10:59:30)이라 P3·P6이 시간 경과로 실패하지 않고,
+// P7 시험은 원장 누적 취소액과 같은 canceled_amount의 승인 기록을, P8 시험은 원장 누적 취소액과 같은 금액의 REFUNDED 취소 행(또는 MERCH 결제)을 함께 둔다.
+describe('환불(K7, D18-3, P7·P8)', () => {
+  it('P7 환불 불일치: VOIDED가 아닌 취소 행 합과 REFUNDED 행 합이 결제 원장 누적 취소액과 같으면 통과한다', async () => {
+    const full = await order({ status: 'REFUNDED', amount: 100_000 });
+    await cancellation({ orderId: full, status: 'REFUNDED', refundAmount: 100_000 });
+    await payment({ orderId: full, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 100_000 });
+    const partial = await order({ status: 'PARTIALLY_REFUNDED', amount: 100_000 });
+    await cancellation({ orderId: partial, status: 'REFUNDED', refundAmount: 30_000 });
+    await cancellation({ orderId: partial, status: 'REFUND_PENDING', refundAmount: 20_000 });
+    await payment({ orderId: partial, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 50_000 });
+    const records = emptyRecords();
+    records.pg_charge.push(
+      pgCharge({ orderRef: full, amount: 100_000, canceledAmount: 100_000 }),
+      pgCharge({ orderRef: partial, amount: 100_000, canceledAmount: 50_000 }),
+    );
+    const { run } = await check({ records });
+    expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P7 이중 환불: 결제 원장 누적 취소액이 VOIDED가 아닌 취소 행 합보다 크면 위반이다', async () => {
+    const o = await order({ status: 'REFUNDED', amount: 200_000 });
+    await cancellation({ orderId: o, status: 'REFUNDED', refundAmount: 100_000 });
+    await payment({ orderId: o, amount: 200_000, approvedAt: NEAR_AS_OF, cancelledAmount: 150_000 });
+    const records = emptyRecords();
+    records.pg_charge.push(pgCharge({ orderRef: o, amount: 200_000, canceledAmount: 150_000 }));
+    const { run } = await check({ records });
+    expect(res(run, 'P7')).toMatchObject({
+      result: 'FAIL',
+      violations: 1,
+      details: [{ subject: o, detail: 'kind=ledger_gt_rows ledger=150000 active=100000 refunded=100000 order_status=REFUNDED' }],
+    });
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P7 취소 행이 없는데 결제 원장 누적 취소액이 있으면 위반이다', async () => {
+    const o = await order({ status: 'CONFIRMED', amount: 100_000 });
+    await payment({ orderId: o, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 100_000 });
+    const records = emptyRecords();
+    records.pg_charge.push(pgCharge({ orderRef: o, amount: 100_000, canceledAmount: 100_000 }));
+    const { run } = await check({ records });
+    expect(res(run, 'P7')).toMatchObject({
+      result: 'FAIL',
+      violations: 1,
+      details: [{ subject: o, detail: 'kind=ledger_gt_rows ledger=100000 active=0 refunded=0 order_status=CONFIRMED' }],
+    });
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P7 VOIDED 취소 행은 합에서 빼고, VOIDED 행만 있는데 원장에 취소액이 있으면 위반이다', async () => {
+    // ① VOIDED 100000원만, 원장 0 → 합 0 = 원장 0, 통과
+    const voidOnly = await order({ status: 'CONFIRMED', amount: 100_000 });
+    await cancellation({ orderId: voidOnly, status: 'VOIDED', refundAmount: 100_000 });
+    await payment({ orderId: voidOnly, amount: 100_000, approvedAt: NEAR_AS_OF });
+    // ② REFUNDED 50000원 + VOIDED 50000원, 원장 50000원 → active=refunded=50000, 통과
+    const mixed = await order({ status: 'REFUNDED', amount: 100_000 });
+    await cancellation({ orderId: mixed, status: 'REFUNDED', refundAmount: 50_000 });
+    await cancellation({ orderId: mixed, status: 'VOIDED', refundAmount: 50_000 });
+    await payment({ orderId: mixed, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 50_000 });
+    // ③ VOIDED 100000원만, 원장 100000원 → active=refunded=0 < 원장, 위반
+    const voidWithLedger = await order({ status: 'CONFIRMED', amount: 100_000 });
+    await cancellation({ orderId: voidWithLedger, status: 'VOIDED', refundAmount: 100_000 });
+    await payment({ orderId: voidWithLedger, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 100_000 });
+    const records = emptyRecords();
+    records.pg_charge.push(
+      pgCharge({ orderRef: voidOnly, amount: 100_000, canceledAmount: 0 }),
+      pgCharge({ orderRef: mixed, amount: 100_000, canceledAmount: 50_000 }),
+      pgCharge({ orderRef: voidWithLedger, amount: 100_000, canceledAmount: 100_000 }),
+    );
+    const { run } = await check({ records });
+    expect(res(run, 'P7')).toMatchObject({
+      result: 'FAIL',
+      violations: 1,
+      details: [{ subject: voidWithLedger, detail: 'kind=ledger_gt_rows ledger=100000 active=0 refunded=0 order_status=CONFIRMED' }],
+    });
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P7 덜 준 환불: REFUNDED 취소 행 합이 결제 원장 누적 취소액보다 크면 위반이다', async () => {
+    const o = await order({ status: 'REFUNDED', amount: 100_000 });
+    await cancellation({ orderId: o, status: 'REFUNDED', refundAmount: 100_000 });
+    await payment({ orderId: o, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 70_000 });
+    const records = emptyRecords();
+    records.pg_charge.push(pgCharge({ orderRef: o, amount: 100_000, canceledAmount: 70_000 }));
+    const { run } = await check({ records });
+    expect(res(run, 'P7')).toMatchObject({
+      result: 'FAIL',
+      violations: 1,
+      details: [{ subject: o, detail: 'kind=refunded_gt_ledger ledger=70000 active=100000 refunded=100000 order_status=REFUNDED' }],
+    });
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P7 진행 중 취소 행과 먼저 반영된 결제 원장은 위반이 아니다', async () => {
+    // ① REQUESTED 100000원, 원장 0
+    const requested = await order({ status: 'CONFIRMED', amount: 100_000 });
+    await cancellation({ orderId: requested, status: 'REQUESTED', refundAmount: 100_000 });
+    await payment({ orderId: requested, amount: 100_000, approvedAt: NEAR_AS_OF });
+    // ② REQUESTED 100000원, 원장 100000원(원장이 먼저 반영되고 행 상태가 아직 진행 중)
+    const early = await order({ status: 'CONFIRMED', amount: 100_000 });
+    await cancellation({ orderId: early, status: 'REQUESTED', refundAmount: 100_000 });
+    await payment({ orderId: early, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 100_000 });
+    // ③ REFUND_PENDING 50000원 + REFUNDED 50000원, 원장 100000원
+    const mixed = await order({ status: 'PARTIALLY_REFUNDED', amount: 100_000 });
+    await cancellation({ orderId: mixed, status: 'REFUND_PENDING', refundAmount: 50_000 });
+    await cancellation({ orderId: mixed, status: 'REFUNDED', refundAmount: 50_000 });
+    await payment({ orderId: mixed, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 100_000 });
+    const records = emptyRecords();
+    records.pg_charge.push(
+      pgCharge({ orderRef: early, amount: 100_000, canceledAmount: 100_000 }),
+      pgCharge({ orderRef: mixed, amount: 100_000, canceledAmount: 100_000 }),
+    );
+    const { run } = await check({ records });
+    expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P7 여러 표의 취소 행은 주문 합으로 견주고, 한 행의 REFUNDED 합이 원장을 넘으면 위반이다', async () => {
+    // ① REFUNDED 30000원 + REFUND_PENDING 20000원, 원장 50000원 → active 50000 = 원장, refunded 30000 ≤ 원장, 통과
+    const ok = await order({ status: 'PARTIALLY_REFUNDED', amount: 100_000 });
+    await cancellation({ orderId: ok, status: 'REFUNDED', refundAmount: 30_000 });
+    await cancellation({ orderId: ok, status: 'REFUND_PENDING', refundAmount: 20_000 });
+    await payment({ orderId: ok, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 50_000 });
+    // ② 같은 주문·행에 원장 20000원 → refunded 30000 > 원장 20000, 위반
+    const partial = await order({ status: 'PARTIALLY_REFUNDED', amount: 100_000 });
+    await cancellation({ orderId: partial, status: 'REFUNDED', refundAmount: 30_000 });
+    await cancellation({ orderId: partial, status: 'REFUND_PENDING', refundAmount: 20_000 });
+    await payment({ orderId: partial, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 20_000 });
+    // ③ 두 행 모두 REFUNDED 30000·20000, 원장 40000 → refunded 50000 > 원장 40000, 위반
+    const both = await order({ status: 'REFUNDED', amount: 100_000 });
+    await cancellation({ orderId: both, status: 'REFUNDED', refundAmount: 30_000 });
+    await cancellation({ orderId: both, status: 'REFUNDED', refundAmount: 20_000 });
+    await payment({ orderId: both, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 40_000 });
+    const records = emptyRecords();
+    records.pg_charge.push(
+      pgCharge({ orderRef: ok, amount: 100_000, canceledAmount: 50_000 }),
+      pgCharge({ orderRef: partial, amount: 100_000, canceledAmount: 20_000 }),
+      pgCharge({ orderRef: both, amount: 100_000, canceledAmount: 40_000 }),
+    );
+    const { run } = await check({ records });
+    expect(res(run, 'P7')).toMatchObject({ result: 'FAIL', violations: 2 });
+    expect(res(run, 'P7').details).toHaveLength(2);
+    const details = new Map(res(run, 'P7').details.map((d) => [d.subject, d.detail]));
+    expect(details.get(partial)).toBe('kind=refunded_gt_ledger ledger=20000 active=50000 refunded=30000 order_status=PARTIALLY_REFUNDED');
+    expect(details.get(both)).toBe('kind=refunded_gt_ledger ledger=40000 active=50000 refunded=50000 order_status=REFUNDED');
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P7 MERCH·COMPENSATED 결제는 대상이 아니고, VOIDED가 아닌 취소 행이 있는 다른 주문 상태는 본다', async () => {
+    const records = emptyRecords();
+    // ① MERCH 결제, 취소 행 0, 원장 100000원 → 대상 아님
+    const merch = randomUUID();
+    await payment({ orderId: merch, orderKind: 'MERCH', eventId: null, pg: 'SIMULATOR', amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 100_000 });
+    records.pg_charge.push(pgCharge({ orderRef: merch, amount: 100_000, canceledAmount: 100_000 }));
+    // ② COMPENSATED 주문, 취소 행 0, 원장 100000원 → 대상 아님
+    const comp = await order({ status: 'COMPENSATED', amount: 100_000 });
+    await payment({ orderId: comp, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 100_000 });
+    records.pg_charge.push(pgCharge({ orderRef: comp, amount: 100_000, canceledAmount: 100_000 }));
+    // ③ COMPENSATED 주문에 REFUNDED 100000원·원장 70000원을 심어도 대상 아님(명시 제외)
+    const compRows = await order({ status: 'COMPENSATED', amount: 100_000 });
+    await cancellation({ orderId: compRows, status: 'REFUNDED', refundAmount: 100_000 });
+    await payment({ orderId: compRows, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 70_000 });
+    records.pg_charge.push(pgCharge({ orderRef: compRows, amount: 100_000, canceledAmount: 70_000 }));
+    // ④ APPROVED 주문에 REFUNDED 100000원·원장 70000원 → VOIDED가 아닌 취소 행이 있으면 대상, 위반
+    const approved = await order({ status: 'APPROVED', amount: 100_000 });
+    await cancellation({ orderId: approved, status: 'REFUNDED', refundAmount: 100_000 });
+    await payment({ orderId: approved, amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 70_000 });
+    records.pg_charge.push(pgCharge({ orderRef: approved, amount: 100_000, canceledAmount: 70_000 }));
+    const { run } = await check({ records });
+    expect(res(run, 'P7')).toMatchObject({
+      result: 'FAIL',
+      violations: 1,
+      details: [{ subject: approved, detail: 'kind=refunded_gt_ledger ledger=70000 active=100000 refunded=100000 order_status=APPROVED' }],
+    });
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P8 결제사 취소 합과 결제 원장 누적 취소액이 같으면 통과한다(SIMULATOR·TOSS·PORTONE pay- 접두어)', async () => {
+    const sim = await order({ status: 'REFUNDED', amount: 50_000 });
+    await cancellation({ orderId: sim, status: 'REFUNDED', refundAmount: 50_000 });
+    await payment({ orderId: sim, pg: 'SIMULATOR', amount: 50_000, approvedAt: NEAR_AS_OF, cancelledAmount: 50_000 });
+    const portone = await order({ status: 'REFUNDED', amount: 30_000 });
+    await cancellation({ orderId: portone, status: 'REFUNDED', refundAmount: 30_000 });
+    await payment({ orderId: portone, pg: 'PORTONE', amount: 30_000, approvedAt: NEAR_AS_OF, cancelledAmount: 30_000 });
+    const merch = randomUUID();
+    await payment({ orderId: merch, orderKind: 'MERCH', eventId: null, pg: 'TOSS', amount: 20_000, approvedAt: NEAR_AS_OF, cancelledAmount: 20_000 });
+    const records = emptyRecords();
+    records.pg_charge.push(
+      pgCharge({ orderRef: sim, pg: 'SIMULATOR', amount: 50_000, canceledAmount: 50_000 }),
+      pgCharge({ orderRef: `pay-${portone}`, pg: 'PORTONE', amount: 30_000, canceledAmount: 30_000 }),
+      pgCharge({ orderRef: merch, pg: 'TOSS', amount: 20_000, canceledAmount: 20_000 }),
+    );
+    const { run } = await check({ records });
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+    expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P8 결제사 취소 합이 결제 원장보다 크면 위반이다', async () => {
+    const o = await order({ status: 'REFUNDED', amount: 100_000 });
+    await cancellation({ orderId: o, status: 'REFUNDED', refundAmount: 30_000 });
+    await payment({ orderId: o, pg: 'SIMULATOR', amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 30_000 });
+    const records = emptyRecords();
+    records.pg_charge.push(pgCharge({ orderRef: o, pg: 'SIMULATOR', amount: 100_000, canceledAmount: 50_000 }));
+    const { run } = await check({ records });
+    expect(res(run, 'P8')).toMatchObject({
+      result: 'FAIL',
+      violations: 1,
+      details: [{ subject: o, detail: 'kind=pg_gt_ledger ledger=30000 pg_canceled=50000 pg_records=1 pg=SIMULATOR order_kind=TICKET' }],
+    });
+    expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P8 결제 원장 누적 취소액이 결제사 취소 합보다 크면 위반이다', async () => {
+    const o = await order({ status: 'REFUNDED', amount: 100_000 });
+    await cancellation({ orderId: o, status: 'REFUNDED', refundAmount: 50_000 });
+    await payment({ orderId: o, pg: 'SIMULATOR', amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 50_000 });
+    const records = emptyRecords();
+    records.pg_charge.push(pgCharge({ orderRef: o, pg: 'SIMULATOR', amount: 100_000, canceledAmount: 30_000 }));
+    const { run } = await check({ records });
+    expect(res(run, 'P8')).toMatchObject({
+      result: 'FAIL',
+      violations: 1,
+      details: [{ subject: o, detail: 'kind=ledger_gt_pg ledger=50000 pg_canceled=30000 pg_records=1 pg=SIMULATOR order_kind=TICKET' }],
+    });
+    expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P8 결제 원장에 취소액이 있는데 승인된 결제사 기록이 없으면 위반이다', async () => {
+    const merch = randomUUID();
+    await payment({ orderId: merch, orderKind: 'MERCH', eventId: null, pg: 'SIMULATOR', amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 50_000 });
+    const { run } = await check({ records: emptyRecords() });
+    expect(res(run, 'P8')).toMatchObject({
+      result: 'FAIL',
+      violations: 1,
+      details: [{ subject: merch, detail: 'kind=ledger_gt_pg ledger=50000 pg_canceled=0 pg_records=0 pg=SIMULATOR order_kind=MERCH' }],
+    });
+    expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P8 입금 전 취소(DEPOSIT_CANCELED)는 결제사 취소가 있어도 대상이 아니고, 승인되지 않은 결제사 기록은 합에서 뺀다', async () => {
+    // ① 입금 전 취소: 결제사에는 전액 취소가 보이지만 원장은 cancelled_amount=0·FAILED, 대상 아님
+    const deposit = await order({ status: 'FAILED', amount: 10_000 });
+    await payment({ orderId: deposit, status: 'FAILED', failureCategory: 'DEPOSIT_CANCELED', amount: 10_000, approvedAt: NEAR_AS_OF, cancelledAmount: 0 });
+    // ② 승인되지 않은 결제사 기록(approved_at null)은 합에서 빠진다 → 원장 0, 승인 기록 없음
+    const unapproved = await order({ status: 'CONFIRMED', amount: 100_000 });
+    await payment({ orderId: unapproved, status: 'APPROVED', amount: 100_000, approvedAt: NEAR_AS_OF, cancelledAmount: 0 });
+    const records = emptyRecords();
+    records.pg_charge.push(
+      pgCharge({ orderRef: deposit, pg: 'SIMULATOR', amount: 10_000, canceledAmount: 10_000 }),
+      pgCharge({ orderRef: unapproved, pg: 'SIMULATOR', amount: 10_000, canceledAmount: 10_000, approvedAt: null }),
+    );
+    const { run } = await check({ records });
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+    expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+  });
+
+  it('P8 결제사별로 맞추고 같은 주문의 승인 기록 취소액을 합한다', async () => {
+    // ① TOSS TICKET 결제 원장 50000원, 같은 주문의 TOSS 승인 기록 둘(20000·30000) → 합 50000, 통과(P2는 승인 기록 둘로 함께 FAIL하지만 이 시험은 P8만 본다)
+    const summed = await order({ status: 'REFUNDED', amount: 50_000 });
+    await cancellation({ orderId: summed, status: 'REFUNDED', refundAmount: 50_000 });
+    await payment({ orderId: summed, pg: 'TOSS', amount: 50_000, approvedAt: NEAR_AS_OF, cancelledAmount: 50_000 });
+    const records = emptyRecords();
+    records.pg_charge.push(
+      pgCharge({ orderRef: summed, pg: 'TOSS', amount: 50_000, canceledAmount: 20_000 }),
+      pgCharge({ orderRef: summed, pg: 'TOSS', amount: 50_000, canceledAmount: 30_000 }),
+    );
+    let run = (await check({ records })).run;
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+    expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+    // ② 같은 TOSS 결제에 PORTONE 기록(pay- 접두어, 전액 취소라 P6도 뺀다)만 있고 TOSS 기록이 없으면 결제사별로 맞추지 못해 위반
+    records.pg_charge = [pgCharge({ orderRef: `pay-${summed}`, pg: 'PORTONE', amount: 50_000, canceledAmount: 50_000 })];
+    run = (await check({ records })).run;
+    expect(res(run, 'P8')).toMatchObject({
+      result: 'FAIL',
+      violations: 1,
+      details: [{ subject: summed, detail: 'kind=ledger_gt_pg ledger=50000 pg_canceled=0 pg_records=0 pg=TOSS order_kind=TICKET' }],
+    });
+    expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+    // ③ PORTONE TICKET 결제 원장 40000원 + pay- 접두어 기록 40000원 → 통과(①의 TOSS 기록도 함께 둬 앞 결제도 통과)
+    const portone = await order({ status: 'REFUNDED', amount: 40_000 });
+    await cancellation({ orderId: portone, status: 'REFUNDED', refundAmount: 40_000 });
+    await payment({ orderId: portone, pg: 'PORTONE', amount: 40_000, approvedAt: NEAR_AS_OF, cancelledAmount: 40_000 });
+    records.pg_charge = [
+      pgCharge({ orderRef: summed, pg: 'TOSS', amount: 50_000, canceledAmount: 20_000 }),
+      pgCharge({ orderRef: summed, pg: 'TOSS', amount: 50_000, canceledAmount: 30_000 }),
+      pgCharge({ orderRef: `pay-${portone}`, pg: 'PORTONE', amount: 40_000, canceledAmount: 40_000 }),
+    ];
+    run = (await check({ records })).run;
+    expect(res(run, 'P8')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
+    expect(res(run, 'P7')).toMatchObject({ result: 'PASS', violations: 0, details: [] });
   });
 });
 

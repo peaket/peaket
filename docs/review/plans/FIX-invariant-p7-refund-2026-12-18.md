@@ -263,7 +263,20 @@ node --test loadtest/test/v1.test.mjs
 
 ## 실패 확인
 
-(시험 담당이 기준 트리에서 새 시험을 먼저 돌려 적는다.)
+시험 담당(`invariant-p7-1218-test`, 2026-12-18)이 기준 트리(`e4c33b107`, 구현 전)에서 시험 파일·픽스처만 고친 뒤 돌렸다.
+
+- **실제 PostgreSQL 통합 시험은 막혔다(Docker 없음)**. 이 PC에는 `docker` 명령이 PATH에 없고(`docker version` → `'docker'` CommandNotFoundException) `C:\Program Files\Docker\Docker\resources\bin\docker.exe`도 없다(`C:\Program Files\Docker` 빈 폴더, `C:\Users\ghwnd\AppData\Local\Docker\installer.error.json` 있음). Docker 잠금은 `take docker invariant-p7-1218-test`로 잡았다가 `drop`으로 놓았다.
+  - `corepack pnpm --filter @peaket/invariant-checker test:integration`: 종료 코드 1. 두 파일 모두 `spawnSync docker ENOENT`(`test-int/postgres.ts:11:36`, `startPostgres`)로 시작 전에 실패했고 시험 55개가 건너뛰어졌다(`invariants.int.test.ts` 50개, `payment-migrated.int.test.ts` 5개).
+  - `corepack pnpm --filter @peaket/v0-monolith test:integration test-int/invariants.int.test.ts`: 종료 코드 1. `SaleHarness.start` → `startPostgres`에서 `spawnSync docker ENOENT`(`test-int/postgres.ts:19:36`), 시험 6개가 건너뛰어졌다(61.29초).
+  - 그래서 기준 트리에서 새 시험이 실제로 실패하는 출력은 얻지 못했다. 기준 트리 제품 코드에는 P7·P8이 없어 `비어 있으면 19개…`는 17개(`… P6, M1 …`)만 받고, 새 P7·P8 시험의 `res(run, 'P7')`·`res(run, 'P8')`는 `undefined`이며, `payment-migrated`의 19줄 기대와 v0의 `V0_INVARIANTS` P7·P8·새 뷰 칸 단언도 실패할 것이다(실제 실행은 Docker 있는 곳에서 다시 확인해야 한다).
+- **단위·정적 검사(통과)**
+  - `corepack pnpm --filter @peaket/invariant-checker test`: 시험 파일 2개·시험 25개 통과.
+  - `corepack pnpm --filter @peaket/invariant-checker exec tsc --noEmit`: 종료 코드 0.
+  - `corepack pnpm exec turbo run typecheck --filter=@peaket/invariant-checker --filter=@peaket/v0-monolith`: 15개 작업 성공(15/15).
+  - `corepack pnpm lint`: 종료 코드 0.
+  - `node --test loadtest/test/v1.test.mjs`: 41개 통과, 실패 0(Docker가 필요한 k6 시험은 건너뜀).
+  - `python tools/doc-check/check_all.py`: 오류 0(경고 20, 기준 트리와 같은 종류).
+- **계획 §7.2 숫자 정정(실제 `runCli`·`report.ts` 논리)**: `payment-migrated` CLI 시험은 `--records` 없이 돌므로 P8은 `시험 기록 없음`으로 SKIPPED되고 P7은 `원본 없음: purchase`로 SKIPPED다. 그래서 요약은 `PASS 6 · FAIL 0 · SKIPPED 13`, M3 FAIL 요약은 `PASS 5 · FAIL 1 · SKIPPED 13`이고, stdout 21줄·CSV 20줄·M3 `lines[16]`·요약 `lines[19]`는 계획대로다(P8 PASS는 `checkPayment()`가 빈 기록을 넘기는 verdict 시험에만 해당한다). `J-T24 ③` SKIPPED 목록에는 P7(표 payment)과 P8(기록 없음) 둘 다 든다.
 
 ## 리뷰
 
@@ -280,3 +293,4 @@ node --test loadtest/test/v1.test.mjs
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | invariant-p7-1218-plan | deepseek-v4.1-flash | 2026-12-18T06:17+09:00 | 2026-12-18T06:33+09:00 |
+| test | invariant-p7-1218-test | deepseek-v4.1-flash | 2026-12-18T06:47+09:00 | 2026-12-18T07:01+09:00 |

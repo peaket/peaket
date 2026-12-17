@@ -1,7 +1,7 @@
 // v0 결제 뒤 불변식 검사(docs/features/payment.md §13 '불변식 검사', docs/verification.md §2.5, K7·NFR-006).
 // 실제 결제(동기 결제 체인)로 v0 DB를 채운 뒤 빌드된 검사기 명령(peaket-invariants, services/invariant-checker/dist/cli.js)을
 // 자식 프로세스로 돌린다. 검사 연결은 v0 DB 그대로, 원본 셋은 v0 DB 주소 + search_path=v0_check(뷰 묶음)이고,
-// 결제사 원장은 시뮬레이터 GET /sim/ledger 본문이다. 결과 invariants.csv의 S1·S4·P1~P6을 본다.
+// 결제사 원장은 시뮬레이터 GET /sim/ledger 본문이다. 결과 invariants.csv의 S1·S4·P1~P8을 본다.
 // 이 파일은 컨테이너를 따로 띄우므로 DB에는 이 파일의 결제만 있다. 시험은 차례로 돈다(둘째가 첫째의 결제 위에 하나를 더한다).
 // 셋째는 뷰 묶음(v0_check)이 v0 표를 검사기 칸으로 옮기는 규칙(상태 매핑·md5 UUID)을 회차 하나로 좁혀 직접 본다.
 import { existsSync } from 'node:fs';
@@ -25,8 +25,8 @@ afterAll(async () => {
   await h?.close();
 });
 
-/** v0가 판정하는 불변식(payment §13): 좌석 오버셀·1인 한도·이중 결제·결제-발권 불일치 */
-const V0_INVARIANTS = ['S1', 'S4', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6'];
+/** v0가 판정하는 불변식(payment §13): 좌석 오버셀·1인 한도·이중 결제·결제-발권 불일치·환불 불일치(P7·P8) */
+const V0_INVARIANTS = ['S1', 'S4', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'];
 
 const describeRun = (run: InvariantRun) => `종료 코드 ${run.code}\n${run.stdout}${run.stderr}`;
 
@@ -53,7 +53,7 @@ const parseLedger = (text: string): LedgerRecord[] =>
     .map((l) => JSON.parse(l) as LedgerRecord);
 
 describe('불변식 검사기(peaket-invariants)', () => {
-  test('NFR006_K7_정상결제몇건과거절1건과결제전주문뒤에검사기를돌리면_S1S4P1~P6이모두PASS이고종료코드0이다 [ASVS v5.0.0-2.3.4]', { timeout: 120_000 }, async () => {
+  test('NFR006_K7_정상결제몇건과거절1건과결제전주문뒤에검사기를돌리면_S1S4P1~P8이모두PASS이고종료코드0이다 [ASVS v5.0.0-2.3.4]', { timeout: 120_000 }, async () => {
     const e = await h.openSaleEvent();
     await h.admit(e, ['inv1', 'inv2', 'inv3']);
     await h.buy(e, 'inv1', ['R-1', 'R-2']);
@@ -234,6 +234,7 @@ describe('불변식 검사기(peaket-invariants)', () => {
   // CIFIX-2 계획 2.3(docs/features/payment.md '불변식 검사'·docs/verification.md §2.5): 검사기가 칸을 더하면 v0 검사 뷰도 같은 칸을 낸다.
   // v0에 없는 값은 v0의 뜻으로 채운다: order_kind는 늘 TICKET, from_status는 같은 주문 바로 앞 사건(seq 차례)의 to_status이고 첫 사건은 빈 값,
 // payment_event는 검사기 칸·형대로 둔 빈 뷰(v0에는 RESOLVED 사건이 없다). v0에 없는 표는 정산·대사 여섯뿐이다.
+  // v0에는 환불이 없어 P7·P8이 읽는 칸도 v0의 뜻으로 고정이다(payment.cancelled_amount=0, failure_category=null, 빈 order_cancellation.refund_amount, D18-3).
   // 위 세 시험의 개수에 섞이지 않게 맨 뒤에 둔다
   test('CIFIX2 ①ⓐ K7 v0 검사 뷰(v0_check)는 검사기 SOURCE_TABLES의 같은 이름 표 칸을 모두 내고, 뷰가 없는 것은 v0에 없는 정산·대사 표 여섯뿐이다', async () => {
     const cols = (await h.inspect.query<{ table_name: string; column_name: string }>("select table_name, column_name from information_schema.columns where table_schema = 'v0_check'")).rows;
@@ -248,6 +249,26 @@ describe('불변식 검사기(peaket-invariants)', () => {
       ['partner_receivable', 'payout', 'receivable_movement', 'reconciliation_run', 'settlement_statement', 'statement_source'],
     );
     expect(views.size).toBe(SOURCE_TABLES.length - 6);
+    // P7·P8이 읽는 새 칸: v0_check.payment의 cancelled_amount는 늘 0이고 failure_category는 빈 값이며, 빈 order_cancellation 뷰에도 refund_amount 칸이 있다
+    const refundCols = (
+      await h.inspect.query<{ table_name: string; column_name: string }>(
+        "select table_name, column_name from information_schema.columns where table_schema = 'v0_check' and ((table_name = 'payment' and column_name in ('cancelled_amount', 'failure_category')) or (table_name = 'order_cancellation' and column_name = 'refund_amount')) order by table_name, column_name",
+      )
+    ).rows;
+    expect(refundCols).toEqual([
+      { table_name: 'order_cancellation', column_name: 'refund_amount' },
+      { table_name: 'payment', column_name: 'cancelled_amount' },
+      { table_name: 'payment', column_name: 'failure_category' },
+    ]);
+    const payRefund = (
+      await h.inspect.query<{ total: number; zero_rows: number }>(
+        'select count(*)::int as total, (count(*) filter (where cancelled_amount = 0 and failure_category is null))::int as zero_rows from v0_check.payment',
+      )
+    ).rows[0]!;
+    expect(payRefund.total, '앞 시험들이 만든 결제 행이 있어야 새 칸의 값을 실제로 본다').toBeGreaterThan(0);
+    expect(payRefund.zero_rows).toBe(payRefund.total);
+    const cancels = (await h.inspect.query<{ n: number }>('select count(*)::int as n from v0_check.order_cancellation')).rows;
+    expect(cancels).toEqual([{ n: 0 }]);
   });
 
   test('CIFIX2 ①ⓑ K7 v0 검사 뷰 order_event의 from_status는 같은 주문 바로 앞 사건의 to_status이고 첫 사건은 빈 값이다(사건 셋인 거절 주문)', { timeout: 120_000 }, async () => {

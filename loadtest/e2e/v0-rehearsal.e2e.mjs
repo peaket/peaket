@@ -56,8 +56,8 @@ const V0_FILES = ['run.json', 'summary.json', 'console.ndjson', 'records.ndjson'
 /** 본구간에 나올 수 있는 경로(docs/verification.md §3.9 '시나리오'). 진입(entry)과 좌석·결제의 준비 구간 입장 확정(admission)은 본구간에 없어야 한다 */
 const MAIN_ROUTES = Object.freeze({ queue: ['status', 'admission'], 'seat-hold': ['hold', 'release'], payment: ['hold', 'order', 'sim_auth', 'payment', 'order_view'] });
 /** 검사기 불변식(services/invariant-checker/src/invariants.ts) 가운데 원본 DB만 보는 것과 시험 기록이 있어야 하는 것. M1~M5는 v0에 정산 표가 없어 SKIPPED다 */
-const DB_IDS = ['S1', 'S2', 'S3', 'S4', 'P1', 'P3', 'P4', 'P5'];
-const RECORD_IDS = ['Q1', 'Q2', 'P2', 'P6'];
+const DB_IDS = ['S1', 'S2', 'S3', 'S4', 'P1', 'P3', 'P4', 'P5', 'P7'];
+const RECORD_IDS = ['Q1', 'Q2', 'P2', 'P6', 'P8'];
 const S_IDS = ['S1', 'S2', 'S3', 'S4'];
 /** 산출물에 있으면 안 되는 비밀의 꼴(ASVS v5.0.0-13.3.1·14.2.4). 맞은 글은 메시지에 싣지 않는다 */
 const SECRET_PATTERNS = [
@@ -678,7 +678,7 @@ test('K3 S-T10 v0 엇갈린 좌석 홀드 리허설: 같은 두 좌석을 반대
   assert.ok(Number.isSafeInteger(delta) && delta >= 0, `교착 수 변화: ${delta}`);
 });
 
-test('K7 v0 결제 리허설: 결제 경로(홀드·주문·시험 인증·결제·주문 보기)가 본구간 지표로 남고 본구간 결제가 도착률 × 본구간(+1)만큼이며 실패가 0건이고, 이 회차 주문이 모두 CONFIRMED(결제 승인·티켓 좌석 수, 사용자마다 하나)이며 결제사 원장의 승인이 주문마다 하나(금액 같음)이고, P1~P6·S1~S4가 PASS다', SLOW, async () => {
+test('K7 v0 결제 리허설: 결제 경로(홀드·주문·시험 인증·결제·주문 보기)가 본구간 지표로 남고 본구간 결제가 도착률 × 본구간(+1)만큼이며 실패가 0건이고, 이 회차 주문이 모두 CONFIRMED(결제 승인·티켓 좌석 수, 사용자마다 하나)이며 결제사 원장의 승인이 주문마다 하나(금액 같음)이고, P1~P8·S1~S4가 PASS다', SLOW, async () => {
   // 사용자 100명 ≥ 5 × (2 + 10) + 2 = 62(구간마다 한 번 더 시작할 수 있다)
   const P = { users: 100, rate: 5, warmS: 2, mainS: 10, seatsPerOrder: 2 };
   const args = ['--users', P.users, '--rate', P.rate, '--warm', P.warmS, '--main', P.mainS, '--seats-per-order', P.seatsPerOrder].map(String);

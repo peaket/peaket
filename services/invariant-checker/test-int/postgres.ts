@@ -61,7 +61,7 @@ export const SCHEMA: Record<'purchase' | 'payment' | 'ticket', string> = {
       buyer_name text, buyer_phone text, idempotency_key text, created_at timestamptz NOT NULL DEFAULT now());
     CREATE TABLE order_event (order_id uuid, seq int, from_status text, to_status text NOT NULL, cause text, actor text, occurred_at timestamptz NOT NULL, PRIMARY KEY (order_id, seq));
     CREATE TABLE order_item (order_id uuid, line_no int, seat_id uuid, tier text, unit_price int, ticket_id uuid, PRIMARY KEY (order_id, line_no));
-    CREATE TABLE order_cancellation (id uuid PRIMARY KEY, order_id uuid NOT NULL, ticket_id uuid, reason text, refund_amount int, status text NOT NULL);
+    CREATE TABLE order_cancellation (id uuid PRIMARY KEY, order_id uuid NOT NULL, ticket_id uuid, reason text, refund_amount int DEFAULT 0, status text NOT NULL);
     CREATE TABLE seat_sale (event_id uuid, seat_id uuid, order_id uuid, status text NOT NULL, reserved_at timestamptz, pending_until timestamptz, PRIMARY KEY (event_id, seat_id, order_id));
     CREATE TABLE purchase_quota (account_id uuid, event_id uuid, used int NOT NULL, limit_count int NOT NULL, PRIMARY KEY (account_id, event_id));
     CREATE TABLE event_sale (event_id uuid PRIMARY KEY, status text NOT NULL DEFAULT 'ON_SALE', version bigint NOT NULL DEFAULT 1, sellable_seats int NOT NULL);
@@ -69,7 +69,7 @@ export const SCHEMA: Record<'purchase' | 'payment' | 'ticket', string> = {
   `,
   payment: `
     CREATE TABLE payment (id uuid PRIMARY KEY, order_id uuid NOT NULL, order_kind text NOT NULL DEFAULT 'TICKET' CHECK (order_kind IN ('TICKET', 'MERCH')), event_id uuid, CHECK ((order_kind = 'TICKET') = (event_id IS NOT NULL)), attempt_id uuid, pg text NOT NULL, pg_payment_ref text, pg_confirm_token text, amount int NOT NULL,
-      status text NOT NULL, virtual_account_no text, idempotency_key text, card_bin text, created_at timestamptz NOT NULL DEFAULT now(), approved_at timestamptz, status_changed_at timestamptz);
+      status text NOT NULL, cancelled_amount int NOT NULL DEFAULT 0, failure_category text, virtual_account_no text, idempotency_key text, card_bin text, created_at timestamptz NOT NULL DEFAULT now(), approved_at timestamptz, status_changed_at timestamptz);
     CREATE TABLE payment_event (payment_id uuid NOT NULL, seq bigint NOT NULL, type text NOT NULL, occurred_at timestamptz NOT NULL, PRIMARY KEY (payment_id, seq));
     CREATE TABLE payment_cancel (id uuid PRIMARY KEY, payment_id uuid NOT NULL, amount int NOT NULL, idempotency_key text, status text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), canceled_at timestamptz);
     CREATE TABLE settlement_statement (id uuid PRIMARY KEY, promoter_id uuid NOT NULL, kind text NOT NULL, event_id uuid, pg text NOT NULL, pg_store text, period_start date, period_end date,

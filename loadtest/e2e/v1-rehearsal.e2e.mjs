@@ -4,7 +4,7 @@
 // - K2(S-T1 v1 쪽, 인기 좌석 하나·놓지 않음): 본구간 홀드가 도착률 × 본구간만큼이고, 그 좌석의 홀드는 회차 전체에서 하나이며 S1·S2·S4가 PASS
 // - K2를 발생기 둘로 나눠도(k6 실행 구간) 발생기마다 제 몫의 사용자만 준비해 진입이 사람마다 한 번이고(already-waiting 409 없음) 준비가 성공한다
 //   (BAT-025 측정에서 찾은 결함: setup()이 발생기마다 모든 사용자를 진입시켰다)
-// - K7 ②(P-T1 v1 쪽, 응답 버림 5%·늦춤 0.5%·합본 복제 하나 강제 종료): 결제 결과가 남고 P1~P4·P6·S1·S4가 정확히 PASS이며 SKIPPED는 정본의 기대 목록(S3·P5, FIX-invariant-m3로 M1~M5는 세어진다)뿐,
+// - K7 ②(P-T1 v1 쪽, 응답 버림 5%·늦춤 0.5%·합본 복제 하나 강제 종료): 결제 결과가 남고 P1~P4·P6·P7·P8·S1·S4가 정확히 PASS이며 SKIPPED는 정본의 기대 목록(S3·P5, FIX-invariant-m3로 M1~M5는 세어진다)뿐,
 //   (P3은 2026-11-11 OPEN[34] 결정 (가)·ADR-0266으로 시작 시각을 '결제사 승인 시각과 결과 모름 해소 시각 가운데 늦은 쪽'으로 바꿨다.
 //    리허설의 P3 PASS 단언은 그대로 두며, 강제 종료 직후 승인된 결제가 원장에 반영된 뒤 60초 안에 발권 대기로 등록되는지 본다)
 //   정지 판정 기록(입력 유무·못 읽은 것 없음)과 강제로 끝낸 합본 파드·그때의 리더 임대 보유자가 적힌다(코드 리뷰 H2·M1·M8)
@@ -174,7 +174,7 @@ test('PRF215_발생기나누기_K2 인기 좌석을 발생기 둘로 나눠도 �
   assert.equal(JSON.parse(readFileSync(join(out, 'generator.json'), 'utf8')).judge.valid, true);
 });
 
-test('PRF215_K7② P-T1 v1 결제 리허설: 응답 버림 5%·늦춤 0.5%·합본 복제 하나 강제 종료에도 결제 결과가 남고 P1~P4·P6·S1·S4가 정확히 PASS이며 SKIPPED는 기대 목록뿐이고, 정지 판정 기록(입력 유무)과 끝낸 파드·임대 보유자가 남는다', SLOW, async () => {
+test('PRF215_K7② P-T1 v1 결제 리허설: 응답 버림 5%·늦춤 0.5%·합본 복제 하나 강제 종료에도 결제 결과가 남고 P1~P4·P6·P7·P8·S1·S4가 정확히 PASS이며 SKIPPED는 기대 목록뿐이고, 정지 판정 기록(입력 유무)과 끝낸 파드·임대 보유자가 남는다', SLOW, async () => {
   const out = join(OUT, 'k7');
   const r = await runTool(['v1', 'payment', '--users', '700', '--rate', '10', '--warm', '5', '--main', '60', '--fault-drop-pct', '5', '--fault-delay-pct', '0.5', '--kill-app-at', '30', '--cpus', '1', '--memory-mi', '1024', '--invariants', '--out', out]);
   runs.push({ name: 'k7', out, text: r.text });
@@ -186,7 +186,7 @@ test('PRF215_K7② P-T1 v1 결제 리허설: 응답 버림 5%·늦춤 0.5%·합�
   assert.ok(Number.isFinite(metric(s, 'payment_confirm_ms{phase:main}')['p(99)']), '결제 확정 시간');
   const inv = csv(join(out, 'invariants.csv'));
   // 코드 리뷰 H2: 정확히 PASS이고, SKIPPED는 정본의 기대 목록뿐이다(P3은 빈 결제 취소 뷰로 센다)
-  for (const id of ['P1', 'P2', 'P3', 'P4', 'P6', 'S1', 'S4']) assert.equal(inv[id], 'PASS', id);
+  for (const id of ['P1', 'P2', 'P3', 'P4', 'P6', 'P7', 'P8', 'S1', 'S4']) assert.equal(inv[id], 'PASS', id);
   assert.deepEqual(skippedOf(inv), [...V1_EXPECTED_SKIPPED].sort());
   // 코드 리뷰 M1·M8: 정지 기록을 못 읽은 것이 없고, 판정 입력 유무를 적으며, 입력이 없는데 정지 503이 나면 무효다
   const pause = JSON.parse(readFileSync(join(out, 'pause-transitions.json'), 'utf8'));
