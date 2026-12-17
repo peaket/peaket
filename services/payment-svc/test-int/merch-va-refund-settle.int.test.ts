@@ -174,13 +174,12 @@ beforeAll(async () => {
   });
   const real = new GrpcMerchPayments(`127.0.0.1:${server.port}`);
   grpcPayments = real;
-  // 취소는 실제 어댑터 그대로다. 결제 수단 읽기(getPayment)만 정해진 답을 준다: 지금 어댑터는 입금 안내가 없는 결제(virtual_account가 null)를 읽다가 던져
-  // 굿즈 취소가 503으로 끝난다. 이 묶음 밖의 결함이라 계획 '실패 확인'에 적고 여기서는 돌아간다
+  // 취소·결제 수단 읽기 모두 실제 어댑터 그대로다. 취소 호출 기록·멈춤 자리를 위해 cancel만 감싼다
   const payments: MerchPayments = {
     prepareCheckout: (q) => real.prepareCheckout(q),
     confirm: (c, ms) => real.confirm(c, ms),
     batchGet: (ids) => real.batchGet(ids),
-    getPayment: async (orderId) => ({ status: 'APPROVED', pg: undefined, orderId, virtualAccountPaid: virtualAccountOrders.has(orderId) }),
+    getPayment: (orderId, deadlineMs) => real.getPayment(orderId, deadlineMs),
     cancel: async (c) => {
       cancelCalls.push({ orderPayment: c.paymentId, cancellationId: c.cancellationId, attempt: c.refundAttempt ?? 0, account: c.refundAccount !== undefined });
       await beforeCancel?.(c.cancellationId);

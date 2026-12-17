@@ -90,7 +90,9 @@ corepack pnpm lint
 
 ## 실패 확인
 
-- 시험 담당이 채운다: 구현 전 기준 트리 `9ad2b00fd`에서 새 시험과 대역을 뺀 이음 시험을 돌려 실패한 명령·시험 수·실패 까닭 한 줄을 적는다.
+- 구현 전 기준 트리(`9ad2b00fd` + 계획 `0db0e4469`, 제품 코드 고침 없음)에서 의존 패키지를 build한 뒤 새 시험과 `getPayment` 대역을 뺀 이음 시험을 돌렸다.
+- 단위: `corepack pnpm --filter @peaket/core-svc exec vitest run test/grpc-merch-payments.test.ts` → 1 파일 1 시험 실패(`P-T61 ① 세부 1`), `TypeError: Cannot read properties of null (reading 'bank')`(`grpc-payment.ts:197`).
+- 이음: Docker 잠금을 잡고 `corepack pnpm --filter @peaket/payment-svc test:integration test-int/merch-va-refund-settle.int.test.ts` → 1 파일 78 시험 모두 실패(78 failed, 18 unhandled errors), 굿즈 취소가 `503 dependency-unavailable`로 끝나 첫 시험은 `expected 'dependency-unavailable' to be 'REFUND_PENDING'`, 환급 행 0·결제사 취소 0이다. 기준 트리에서 예상대로 실패함을 확인했다(잠금은 놓았다).
 
 ## 리뷰
 
@@ -107,3 +109,4 @@ corepack pnpm lint
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | merch-cancel-1217-plan | deepseek-v4.1-flash | 2026-12-17T19:43+09:00 | 2026-12-17T19:54+09:00 |
+| test | merch-cancel-1217-test | deepseek-v4.1-flash | 2026-12-17T19:56+09:00 | 2026-12-17T20:25+09:00 |
