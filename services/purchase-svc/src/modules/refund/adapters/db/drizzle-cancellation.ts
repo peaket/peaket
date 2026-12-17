@@ -653,11 +653,15 @@ export class DrizzleCancellationWrites implements CancellationWrites, ApprovalRe
     return { attempt: row.refundAttempt, orderId: row.orderId, ticketId: row.ticketId, refundAmount: row.refundAmount, reason: row.reason as CancellationReason, retryAttempts: row.refundAttempts };
   }
 
-  /** 같은 키의 첫 답을 취소 행에 적는다(0031, BAT-425 RV-03). 그 사이 다른 키가 덮었으면 쓰지 않는다 */
-  async saveAnswer(q: { readonly cancellationId: string; readonly idempotencyKey: string; readonly answer: RefundAccountAnswer; readonly nowMs: number }): Promise<void> {
+  /** 같은 키의 첫 답을 취소 행에 적는다(0031, BAT-425 RV-03). 그 사이 다른 키가 덮었으면 쓰지 않는다. refundAttempt가 있으면 시도 번호도 되돌린다(ADR-0474 결정 3) */
+  async saveAnswer(q: Parameters<NonNullable<RefundAccountWrites['saveAnswer']>>[0]): Promise<void> {
+    const { refundAttempt: restored, onlyIfAttempt } = q;
+    // 그사이 다른 요청이 시도를 더 올렸으면 번호는 두고 답만 쓴다
+    const refundAttempt =
+      restored === undefined || onlyIfAttempt === undefined ? restored : sql`case when ${orderCancellation.refundAttempt} = ${onlyIfAttempt} then ${restored}::int else ${orderCancellation.refundAttempt} end`;
     await this.database.db
       .update(orderCancellation)
-      .set({ refundAccountAnswer: q.answer, statusChangedAt: new Date(q.nowMs) })
+      .set({ refundAccountAnswer: q.answer, statusChangedAt: new Date(q.nowMs), ...(refundAttempt === undefined ? {} : { refundAttempt }) })
       .where(and(eq(orderCancellation.id, q.cancellationId), eq(orderCancellation.refundAccountIdemKey, q.idempotencyKey)));
   }
 

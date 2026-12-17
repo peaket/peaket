@@ -296,9 +296,17 @@ export interface RefundAccountWrites {
   markFailed(q: { readonly cancellationId: string; readonly attempts: number; readonly lastError: string; readonly nowMs: number; readonly answer?: RefundAccountAnswerWrite }): Promise<boolean | void>;
   /**
    * 같은 키의 첫 답을 취소 행에 적는다(0031, BAT-425 RV-03). 상태 전이가 없는 422 답(REFUND_ACCOUNT_REQUIRED)에 쓴다.
-   * 없으면 메모리 답 재생만 한다(단위·시험 대역). 계좌 원문이 아닌 상태 이름표만 쓴다
+   * 없으면 메모리 답 재생만 한다(단위·시험 대역). 계좌 원문이 아닌 상태 이름표만 쓴다.
+   * refundAttempt·onlyIfAttempt는 clearWaiting과 같다: 보내지 않은 시도의 번호를 같은 문장에서 되돌린다(ADR-0474 결정 3). 되돌리지 못해도 답은 쓴다
    */
-  saveAnswer?(q: { readonly cancellationId: string; readonly idempotencyKey: string; readonly answer: RefundAccountAnswer; readonly nowMs: number }): Promise<void>;
+  saveAnswer?(q: {
+    readonly cancellationId: string;
+    readonly idempotencyKey: string;
+    readonly answer: RefundAccountAnswer;
+    readonly nowMs: number;
+    readonly refundAttempt?: number;
+    readonly onlyIfAttempt?: number;
+  }): Promise<void>;
   /**
    * 같은 계정·작업(REFUND_ACCOUNT)·키의 멱등 기록 지문(플랫폼 IdempotencyStore, order_idempotency).
    * 같은 키의 답을 재생하기 전에 현재 지문과 견주어 다르면 422 idempotency-key-reused를 던진다(RV-24). 없으면(대역) 견주지 않는다

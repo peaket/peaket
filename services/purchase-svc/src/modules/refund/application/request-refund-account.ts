@@ -142,8 +142,16 @@ export class RequestRefundAccount {
     }
     if (payment === 'REFUND_ACCOUNT_REQUIRED') {
       // 계좌 대기 유지: 표시를 지우지 않고 다음 재시도 시각도 비운다. 팬은 다른 계좌로 새 시도를 낼 수 있다.
-      // 상태 전이가 없으므로 답만 한 번에 쓴다(단일 쓰기). 재생은 상태·계좌 대기로도 가를 수 있다
-      await this.o.writes.saveAnswer?.({ cancellationId: i.cancellationId, idempotencyKey: i.idempotencyKey, answer: 'REFUND_ACCOUNT_REQUIRED', nowMs });
+      // 상태 전이가 없으므로 답만 한 번에 쓴다(단일 쓰기). 재생은 상태·계좌 대기로도 가를 수 있다.
+      // 같은 결제의 다른 환급 때문에 보내지 않았으면(그 시도의 건이 없음) 시도 횟수를 쓰지 않은 것으로 되돌린다(ADR-0474 결정 3)
+      const notSent = this.o.payments.attemptExists !== undefined && !(await this.#attemptCreated(i, attempt));
+      await this.o.writes.saveAnswer?.({
+        cancellationId: i.cancellationId,
+        idempotencyKey: i.idempotencyKey,
+        answer: 'REFUND_ACCOUNT_REQUIRED',
+        nowMs,
+        ...(notSent ? { refundAttempt: oldAttempt, onlyIfAttempt: attempt.attempt } : {}),
+      });
       this.#rememberLocal(i, attempt.refundAmount, 'REFUND_ACCOUNT_REQUIRED');
       this.o.signals?.inc('rejected');
       throw new RefundAccountRequiredAgain();
