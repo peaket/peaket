@@ -43,7 +43,7 @@
    | ops-svc | payment-svc | 정산·지급 `/internal/v1/settlements/*`, 결제사 차단기 상태 `/internal/v1/circuits`(`PEAKET_PAYMENT_HTTP_URL`) |
    | ops-svc | purchase-svc | 일괄 환불 `/internal/v1/event-refunds`, 판매 중지 `/internal/v1/event-sales/*`, 우선 구매 `/internal/v1/priority-grants`(`PEAKET_PURCHASE_HTTP_URL`) |
    | ops-svc | queue-svc | 판매 중지 사본 `/internal/v1/event-sales/*`, 우선 구매 사본 `/internal/v1/priority-grants`(`PEAKET_QUEUE_HTTP_URL`) |
-   | payment-svc | core-svc | 정산 원천 `/internal/v1/events/settlement-due`·`/internal/v1/events/{eventId}/commission-rate`·`/internal/v1/shop/product-settlement-items`·판매 중지 회차 `/internal/v1/events/sale-suspensions`(`PEAKET_CORE_HTTP_URL`, BAT-625) |
+   | payment-svc | core-svc | 정산 원천 `/internal/v1/events/settlement-due`·`/internal/v1/events/{eventId}/commission-rate`·`/internal/v1/shop/product-settlement-items`·판매 중지 회차 `/internal/v1/events/sale-suspensions`(`PEAKET_CORE_HTTP_URL`, BAT-625)·일일 대사 온세일 오픈 일정 `/internal/v1/events/onsale-opens`(일일 대사 창, 보충(2026-12-18, ADR-0476): 같은 쌍이라 원천 규칙은 그대로) |
    | payment-svc | identity-svc | 관리 공개키 묶음(`PEAKET_IDENTITY_JWKS_URL`) |
    | payment-svc | ops-svc | 지급 승인 기록 `/internal/v1/payout-approvals/{approvalId}`(`PEAKET_OPS_HTTP_URL`, 2026-11-22 BAT-625, ADR-0345) |
    | purchase-svc | core-svc | 판매 설정 사본(`PEAKET_CORE_HTTP_URL`) |

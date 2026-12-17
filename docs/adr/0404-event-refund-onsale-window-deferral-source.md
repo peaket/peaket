@@ -1,6 +1,6 @@
 # ADR-0404: 일괄 환불의 온세일 윈도우 미루기 — core-svc 온세일 일정으로 창을 판정하고 요청에 미룸을 남긴다(2026-12-03)
 
-- **상태**: 채택(추천 적용, 2026-12-03, BUILD_ORDER GAT-120 잔여 '온세일 창 미루기', 계획 `docs/review/plans/F-07-8.md` '잔여 2026-12-03'). 원천을 일정 파일에서 core-svc 내부 경로로 바꾼 것(결정 1)은 정본 docs/devops.md §8.2와 다른 길이라 감독·소유자 검토 대상이다.
+- **상태**: 채택(추천 적용, 2026-12-03, BUILD_ORDER GAT-120 잔여 '온세일 창 미루기', 계획 `docs/review/plans/F-07-8.md` '잔여 2026-12-03'). 원천을 일정 파일에서 core-svc 내부 경로로 바꾼 것(결정 1)은 정본 docs/devops.md §8.2와 다른 길이라 감독·소유자 검토 대상이다. 보충(2026-12-18, 소유자 결정 D18-1): payment-svc 일일 대사도 같은 core-svc 내부 경로를 쓴다([ADR-0476](0476-payment-reconciliation-onsale-calendar-source.md)).
 - **관련**: [ADR-0069](0069-ops-control-principles-audit-self-safety-alert-hygiene-wide-events.md) 결정 10, [ADR-0145](0145-api-contract-gaps-logout-scanner-version-telemetry-labels.md) 상태 줄, [ADR-0334](0334-onsale-log-sampling-signal-and-outbound-call-audit.md) 결정 3, [ADR-0380](0380-event-cancellation-settlement-recalculation.md), [docs/devops.md](../devops.md) §8.2 '배경 작업 미루기', [docs/features/transfer-refund.md](../features/transfer-refund.md) §5 '나눠 실행'·§11 R-T53, [docs/planning/03-policies-glossary.md](../planning/03-policies-glossary.md) POL-028
 - **관련 ID**: FR-055, POL-028, R-T53
 
