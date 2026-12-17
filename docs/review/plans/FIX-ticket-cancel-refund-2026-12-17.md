@@ -188,9 +188,28 @@ corepack pnpm lint
 
 ### 시험 리뷰
 
-(시험 리뷰 담당이 채운다)
+담당 `ticket-cancel-refund-1217-review`, 2026-12-17, 대상 `a6d5193b2..136496524`(기준 `7011c0c08`).
 
-**판정:** (대기)
+**판정: 고침 필요 4(RV-01~RV-04). 아직 시험을 고정하지 않는다.** 시험의 뼈대는 좋다. 실제 PostgreSQL·실제 payment-svc gRPC·시뮬레이터·운영 저장소를 쓰고, 원시 `event_refund_item` 행과 `order_cancellation`·`payment_cancel`·결제사 취소 목록·원장·`agree`를 직접 단언하며, 틀린 구현 대부분(항목 상태를 무시한 집기·`PENDING`/`UNKNOWN` 집기·원시 항목 쓰기 누락·`failure_case_at` 누락·일반 `failureNotice` 호출·중복 CS 안내·새 취소/새 시도 번호)을 잡는다. 다만 아래 넷은 고쳐야 한다.
+
+#### 고침 필요
+
+| ID | 정도 | 어디가 틀렸나 | 고칠 것 |
+| --- | --- | --- | --- |
+| RV-01 | 중간 | 계획 §7 `P-T79 ① 세부 5` 칸(147행)의 발걸음이 실제 시험(745~780행)과 실패 확인(185행)에 어긋난다. 실제로는 둘째 `refill`의 앞 시도 정산 조회가 첫째 `cancel-{id}-a1`을 `CANCELED`로 닫고 원장 200,000원을 적으며, 1분 뒤 `tick()`은 payment-svc가 저장된 `CANCELED` 행으로 바로 `CANCELLED`를 답해 추가 결제사 취소·조회 없이 첫째를 끝낸다. 계획 표는 아직 "조회 실패로 `PENDING`·`UNKNOWN` 예약, 15분 뒤 `tick()`은 반영을 받아"라고 적어 시험과 다른 흐름을 약속한다 | `Fix-By: plan`. 147행을 이렇게 고친다: 첫째 `refill` 뒤 `REFUND_PENDING`·`refund_attempt=1`·`next_refund_at` 1분 뒤·원시 항목 `ACCOUNT_PENDING`; 둘째 `refill`은 `REFUNDED`·둘째 원시 항목 `REFUNDED`, 앞 시도 정산 조회로 두 `payment_cancel` 모두 `CANCELED`·원장 200,000원; 1분 뒤 `tick()`은 첫째를 집어 `refunded=1`·`pending=0`·`failed=0`, 첫째 행·원시 항목 `REFUNDED`, 결제사 취소 [100,000, 100,000], 원장 200,000원, `agree`. `15분 뒤 tick()`과 '조회 실패로 재시도 예약' 문장은 지우고 그 사다리는 `P-T79 ① 세부 12`가 맡는다고 적는다 |
+| RV-02 | 중간 | `markRefundFailed`가 항목을 `status = 'ACCOUNT_PENDING'`일 때만 바꾸는지(계획 §4 ③, §5.2) 보는 시험이 없다. 새 시험은 모두 항목이 `ACCOUNT_PENDING`인 행에만 `markRefundFailed`를 부르고, 기존 회귀도 그 경로를 지나지 않는다. 그래서 `markRefundFailed`의 항목 갱신에서 조건을 빼고 `cancellation_id`만으로 덮는 틀린 구현이 모든 새 시험과 회귀를 통과한다(`updateStatus` 쪽 조건 누락은 기존 `R-T40 ①·③`이 카드 항목 `PENDING`을 먼저 `REFUNDED`로 덮어 끝내기 쓰기가 0행이 되는 모양으로 간접적으로 잡는다) | `Fix-By: test·plan`. 실제 `DrizzleCancellationWrites`에 회차 취소 행과 항목을 심어 두고, 항목이 `PENDING`·`UNKNOWN`(일괄 환불 실행기 소유)이거나 이미 `REFUNDED`·`FAILED`인 행에 `markRefundFailed`(와 `updateStatus('REFUNDED')`)를 불러 원시 항목의 상태·`attempts`·`last_error`·`next_attempt_at`·`failure_case_at`이 그대로인지 단언하는 시험을 새 `P-T79 ① 세부 13`(또는 세부 10 확장)으로 더하고 계획 §7 표에 올린다 |
+| RV-03 | 낮음 | `P-T79 ① 세부 5` 시험은 1분 뒤 `tick()` 앞뒤로 새 취소 요청(`pgPosts`)만 세고(`새요청: 0`), 새 결제사 조회(`pgGets`)가 없는지는 세지 않는다. 계획 §4·§7은 이 틱이 "새 취소를 보내지 않고 같은 시도 행을 조회·정산"하며 이 흐름에서는 추가 조회도 없다고 적는다 | `Fix-By: test`. `tick()` 전에 `const gets = pgGets.length`를 함께 적고 최종 객체에 `조회: pgGets.length - gets`를 넣어 `0`을 단언한다(세부 9가 이미 쓰는 꼴) |
+| RV-04 | 낮음 | 계획 §7 첫 문단(143행)의 "모든 성공·실패 시나리오에서 끝에서 결제사 취소 합 = 결제 원장 = `REFUNDED` 취소 행 합(`agree`)을 본다"와 세부 12 칸(152행)의 "원장·합 일치"가 세부 12의 실제 단언과 다르다. 세부 12는 조회가 다섯 번 실패해 결제사에는 최초 취소 100,000원이 반영됐지만 원장 0원·`REFUNDED` 행 합 0원인 실패 상태(원장과 환급 행 합만 0으로 같고 결제사와는 다름)를 단언하며 `agree`를 부르지 않는다 | `Fix-By: plan`. §7 첫 문단을 "성공·완료 경로와 결제사 반영 전 실패 경로는 끝에서 `agree`를 보고, 세부 12처럼 조회 실패 소진으로 항목이 `FAILED`가 되는 경로는 결제사 [100,000]·원장 0·`REFUNDED` 행 합 0을 단언하며 `agree`를 부르지 않는다"로 고치고, 152행의 "원장·합 일치"를 "원장 0·`REFUNDED` 행 합 0(결제사 취소 합과는 다름)"으로 바꾼다 |
+
+#### 확인했으나 문제 없음
+
+- **바뀐 파일·꼬리말**: 시험 커밋은 `services/purchase-svc/test-int/va-refund-settle.int.test.ts`와 이 계획 파일만 바꿨고, 테스트 이름 모두 `P-T79 ① 세부 5·8~12` ID와 세부 번호를 단다. 꼬리말(`Role: test`·`Agent-Session`·`Agent-Model`·`Batch`)과 계획 커밋의 `Batch-Grade: A`도 맞다. 기존 시험을 약하게 고친 곳은 없고(세부 5는 새 흐름으로 넓혔고 나머지 79개는 그대로), `beforeEach` 정리 표가 늘어난 것은 새 시험이 넣은 회차 취소 요청·항목·보류·배상 표가 다음 시험으로 새지 않게 한 개선이다.
+- **기준 트리 실패**: 기록된 9실패(세부 5 토스·포트원, 세부 8 토스·포트원, 세부 9, 세부 10, 세부 11, 세부 12 토스·포트원)/79통과와 실패 까닭(둘째·성공 뒤 원시 항목 `ACCOUNT_PENDING`, `dueRefunds`가 회차 행을 집지 않아 4건 중 3건, `REJECTED` 뒤 원시 항목 `ACCOUNT_PENDING`·`attempts=0`, 첫 재시도 틱 `pending=0`)은 코드와 맞는다. 이 작업 폴더에서 단위 시험 네 파일(46개)을 다시 돌려 통과를 확인했다. Docker가 없어 통합 시험은 다시 돌리지 못해 기록과 코드를 대조했다.
+- **세부 5**: 첫 `refill` 뒤 취소 행·원시 항목, 둘째 `refill` 뒤 원시 항목·`payment_cancel`·원장, 1분 뒤 틱 뒤 두 행·두 원시 항목·결제사 취소 목록·추가 요청 0·원장·`agree` 단언은 실제 payment-svc 동작과 맞다(RV-01은 계획 표, RV-03은 조회 수 단언만 문제).
+- **세부 8·9**: 세부 8은 바로 `CANCELLED`일 때 취소 행과 원시 항목이 함께 `REFUNDED`인지, `pgPosts`가 `cancel-{id}-a1` 하나뿐인지, 끝난 뒤 틱이 아무것도 하지 않는지 본다. 세부 9는 계좌 거절 뒤 행의 계좌 대기 유지·`next_refund_at` 빔·원시 항목 `ACCOUNT_PENDING`, 16분 뒤 틱에서 취소·조회 0, 좋은 계좌·새 키로 `cancel-{id}-a2`가 나가고 원시 항목까지 `REFUNDED`·`agree`임을 본다.
+- **세부 10**: 실제 PostgreSQL에서 ⑴~⑺(포함 1건, 계좌 대기·미래 시각·실패 표시 제외, 항목 `PENDING`·`UNKNOWN`·`REFUNDED`·`FAILED`·`NOT_APPLIED`·없음 제외, 비회차 3건 포함, `held` 1건 분리)을 집합·건수·`eventOwned`로 단언해 빠진 구현과 과한 구현을 모두 잡는다. 표 이름·행은 무작위 ID라 유일 제약과 겹치지 않고 `beforeEach`가 지운다. `eventOwned: true` 단언은 계획 §5.1이 정한 공개 인터페이스라 과결합이 아니다.
+- **세부 11·12**: 세부 11은 시뮬레이터 `decline` `FORBIDDEN`으로 실제 payment-svc가 `REJECTED`를 내게 하고 행(`refund_attempts=1`·`refund_last_error='REJECTED'`·계좌 대기 빔)·원시 항목(`FAILED`·`attempts=1`·`next_attempt_at` 빔·`failure_case_at` 있음)·`payment_cancel` `FAILED`를 확인한다. 세부 12는 `loseAnswer`+`failQuery` 뒤 가짜 시계로 1분·15분×4를 밀며 `refund_attempts` 1→5·`UNKNOWN`·15분 재예약·5회째 `FAILED`·`attempts=5`·`failure_case_at`을 확인하고 `pgPosts` `[a1]`·`pgGets` 6·결제사 [100,000]·원장 0을 단언한다. 두 시험 모두 `EventRefundService`·`DrizzleEventRefundStore`·`DrizzleCsCaseOutbox` 실제 코드로 `runDue()` 틱 끝 다시 열기를 돌려 '일괄 환불 실패' 안내가 정확히 한 번(요청·표·취소 ID·`attempts`·`lastError`) 오고 `failure_case_opened_at`이 쓰이며 다시 돌려도 두 번 열지 않고 `pendingRefundFailures`가 0건인지 본다. 세부 12의 일반 `failureNotice` 대역 0회 호출도 계획 §5.1의 `eventOwned` 억제를 잡는다. 실제 시계 대기·고정 대기·내부 업무 로직 모킹·소스 정규식 없이 결정적으로 돈다.
+- **남는 관찰**: `seedAccountPendingEvent`가 심는 `event_refund_item.last_error`는 `null`인데 운영이 `ACCOUNT_PENDING`으로 끝낼 때는 `'refund-account-required'`가 남는다(지금 단언은 이 칸이 바뀌지 않는지만 보아 결과에 영향 없음). 회차 행에 항목 `ACCOUNT_PENDING`·`next_refund_at` 빈 경우는 계획 §7 선택 표에 없어 시험하지 않았으나 정상 계좌 다시 받기 경로(`clearWaiting`)는 늘 1분 뒤 시각을 쓰므로 이 묶음의 판정 기준과 닿지 않는다.
 
 ### 구현 리뷰
 
@@ -204,3 +223,4 @@ corepack pnpm lint
 | --- | --- | --- | --- | --- |
 | plan | ticket-cancel-refund-1217-plan | deepseek-v4.1-flash | 2026-12-17T21:25+09:00 | 2026-12-17T21:34+09:00 |
 | test | ticket-cancel-refund-1217-test | deepseek-v4.1-flash | 2026-12-17T21:36+09:00 | 2026-12-17T22:05+09:00 |
+| review | ticket-cancel-refund-1217-review | deepseek-v4.1-flash | 2026-12-17T22:12+09:00 | 2026-12-17T22:30+09:00 |
