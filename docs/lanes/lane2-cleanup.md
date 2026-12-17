@@ -383,7 +383,7 @@
 
 고치기로 소유자가 승인했고 시작하지 않은 것. 이 차례대로 한다:
 
-1. **굿즈 취소 503**(높음, 재현함, 2026-12-17 승인 "바로 다음에 고치기"): core-svc `GrpcMerchPayments.getPayment`가 `virtual_account`의 null을 읽다 던져, 실제 payment-svc와 이으면 카드·가상계좌 모두 굿즈 취소가 되지 않는다. FIX-va-refund-settle-2026-12-17가 들어간 뒤에만 고친다(먼저 고치면 굿즈의 이중 환불 길이 열린다). 굿즈 이음 시험은 지금 이 읽기만 대역이므로, 고친 뒤 대역을 빼고 취소부터 환불까지 본다.
+- ~~**굿즈 취소 503**(높음, 재현함, 2026-12-17 승인 "바로 다음에 고치기"): core-svc `GrpcMerchPayments.getPayment`가 `virtual_account`의 null을 읽다 던져, 실제 payment-svc와 이으면 카드·가상계좌 모두 굿즈 취소가 되지 않는다. FIX-va-refund-settle-2026-12-17가 들어간 뒤에만 고친다(먼저 고치면 굿즈의 이중 환불 길이 열린다). 굿즈 이음 시험은 지금 이 읽기만 대역이므로, 고친 뒤 대역을 빼고 취소부터 환불까지 본다.~~ — **닫힘(2026-12-17, R-1127)**: core-svc 실제 `GrpcMerchPayments.getPayment`가 실제 payment-svc 응답에서 `virtual_account`가 없는(`null`) 결제를 '가상계좌 안내 없음'으로 읽고 `virtualAccountPaid`를 그대로 지킨다. 굿즈 이음 시험 `services/payment-svc/test-int/merch-va-refund-settle.int.test.ts`는 `getPayment` 대역을 걷어 내고 실제 어댑터로 카드·입금이 끝난 가상계좌의 굿즈 취소부터 환불까지 본다(78개 통과). 아래 2번(회차 취소 환불 멈춤)은 열려 있다.
 2. **회차 취소 환불이 조용히 멈춤**(높음, 일부 재현, 2026-12-17 승인 "이어서 고치기"): 환불 계좌를 다시 받은 뒤 결과를 모르면 환급 실행기가 회차 취소 행을 집지 않아 `REFUND_PENDING`에 남는다. 팬이 계좌를 다시 넣을 수 없고 CS 건도 열리지 않는다(이 둘은 코드로만 읽음).
 
 출시 전에 소유자에게 다시 물을 것:

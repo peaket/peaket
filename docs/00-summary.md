@@ -1112,6 +1112,7 @@ R-511: K7 결제 확정에 20초 드레인과 최소 3초 상태 조회를 넣�
 - R-1124(2026-12-17, 커밋 f761ddca7): 좌석맵 시험의 지어낸 파일 이름 하나를 gitleaks 오탐 목록에 더했다 → devops §4.4
 - R-1125(2026-12-17): F-08-4 측정 창 4 재시도 — 정렬 10만 순번 표본 10회차·부하 셀 무효, Q-T1·Q-T23 판정 못 함·ADR 판단 보류 → F-08-4·MSR-040·Q-T1·Q-T23
 - R-1126(2026-12-17): 같은 환급인지를 금액이 아니라 취소 ID로 가린다 → payment.md·transfer-refund·RB-19·ADR-0474
+- R-1127(2026-12-17): core-svc GrpcMerchPayments.getPayment가 virtual_account null을 없는 안내로 읽고 virtualAccountPaid를 지킨다 → payment.md·ADR-0315
 
 ## 5. [충돌] 결정 결과
 

@@ -202,7 +202,7 @@
 | P-T60 | ④ | 굿즈 가상계좌 입금 대기(O2~O4, 추천 적용 2026-11-19… | ④ 경계 양쪽과 한 번만 반영 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-expiry.int.test.ts |
 | P-T60 | ⑤ | 굿즈 가상계좌 입금 대기(O2~O4, 추천 적용 2026-11-19… | ⑤ 실패 시 상태와 계좌 칸, 로그 0건 | 자동 시험 | A | 시험: services/core-svc/test/merch-orders-read.test.ts |
 | P-T60 | ⑥ | 굿즈 가상계좌 입금 대기(O2~O4, 추천 적용 2026-11-19… | ⑥ 원문 0건 | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-merch-grpc.int.test.ts |
-| P-T61 | ① | 구매자 취소(I2·I16, 추천 적용 2026-11-19… | ① 각 금액·상태·결제사 요청 수를 정확한 값으로 본다 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-cancel.int.test.ts |
+| P-T61 | ① | 구매자 취소(I2·I16, 추천 적용 2026-11-19… | ① 각 금액·상태·결제사 요청 수를 정확한 값으로 본다 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-cancel.int.test.ts, services/core-svc/test/grpc-merch-payments.test.ts |
 | P-T61 | ② | 구매자 취소(I2·I16, 추천 적용 2026-11-19… | ② 각 금액·상태·결제사 요청 수를 정확한 값으로 본다 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-cancel.int.test.ts |
 | P-T61 | ③ | 구매자 취소(I2·I16, 추천 적용 2026-11-19… | ③ 각 금액·상태·결제사 요청 수를 정확한 값으로 본다 | 자동 시험 | A | 시험: services/core-svc/test-int/shop-cancel.int.test.ts |
 | P-T61 | ④ | 구매자 취소(I2·I16, 추천 적용 2026-11-19… | ④ 각 금액·상태·결제사 요청 수를 정확한 값으로 본다 | 자동 시험 | A | 시험: services/core-svc/test/shop-cancel.http.test.ts |
