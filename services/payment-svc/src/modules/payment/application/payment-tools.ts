@@ -112,7 +112,7 @@ const alreadyRecorded = (): never => {
   throw new ProblemError({ type: 'payment-ops-already-recorded', status: 409, title: '이미 기록한 원장 정리입니다' });
 };
 const precheckFailed = (code: string): never => {
-  throw new ProblemError({ type: 'payment-ops-precheck-failed', status: 409, title: '결제 도구 사전 확인을 통과하지 못했습니다', detail: code });
+  throw new ProblemError({ type: 'payment-ops-precheck-failed', status: 422, title: '결제 도구 사전 확인을 통과하지 못했습니다', detail: code });
 };
 const dependencyUnavailable = (): never => {
   throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
@@ -289,7 +289,11 @@ export class PaymentTools implements PaymentToolsPort {
     if (existing !== undefined) return this.#storedOrConflict(existing, input, verified);
 
     const evaluated = await this.#evaluateLedgerCorrection(input);
-    if (!evaluated.ok) precheckFailed(evaluated.code);
+    if (!evaluated.ok) {
+      // 이미 CANCELED로 닫힌 행을 다른 승인으로 다시 보정하는 경합은 409 already-recorded다(시험 P-T80 ⑪)
+      if (evaluated.code === 'CANCEL_ALREADY_CANCELED') alreadyRecorded();
+      precheckFailed(evaluated.code);
+    }
     const loaded = evaluated as Extract<LedgerEvaluation, { ok: true }>;
     if (verified.pg !== loaded.payment.pg) approvalMismatch();
 

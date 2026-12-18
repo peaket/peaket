@@ -905,7 +905,7 @@ export const PROBLEM_TYPES = {
   'payment-ops-approval-mismatch': { status: 409, title: "결제 도구 승인 사실이 요청과 맞지 않습니다" },
   'payment-ops-approval-not-found': { status: 409, title: "결제 도구 승인을 찾지 못했습니다" },
   'payment-ops-correction-conflict': { status: 409, title: "같은 승인 ID에 다른 원장 정리 요청이 있습니다" },
-  'payment-ops-precheck-failed': { status: 409, title: "결제 도구 사전 확인을 통과하지 못했습니다" },
+  'payment-ops-precheck-failed': { status: 422, title: "결제 도구 사전 확인을 통과하지 못했습니다" },
   'payment-ops-request-open': { status: 409, title: "같은 대상에 열린 결제 도구 요청이 있습니다" },
   'payout-account-change-hold': { status: 409, title: "정산 계좌 변경 보류 중이라 지급할 수 없습니다" },
   'payout-account-holder-mismatch': { status: 422, title: "예금주가 판매자 상호나 대표자와 다릅니다" },

@@ -378,6 +378,12 @@ git diff --check
 - `corepack pnpm --filter @peaket/payment-svc exec vitest run test/payment-tools.test.ts`: **56/57 통과·1 실패**. 실패 1건은 `P-T80 ⑪`의 사전 확인 실패 상태를 422로 고정한 단언(`payment-ops-precheck-failed`)이고, 현재 part A 구현이 409를 던지는 동안만 실패한다(구현 후속이 422로 바꾸면 통과). 다른 56개는 통과한다.
 - Docker 없음은 그대로다. §7.3 실제 PostgreSQL 확인은 남아 있다.
 
+### part C 후속(사전 확인 실패 422 통일, 2026-12-18)
+
+- `services/payment-svc/src/modules/payment/application/payment-tools.ts`의 `payment-ops-precheck-failed` ProblemError 상태를 409에서 422로 바꿨고, `docs/api/openapi.yaml`의 `x-peaket-problem-types` 항목도 422로 맞춘 뒤 `contracts gen`·`api-client gen`으로 생성물을 다시 만들었다. 문서·ADR에서 payment-svc 내부 사전 확인 실패를 409로 적은 곳은 없어(계획 §5.4 2번은 시험 담당이 이미 422로 고쳤다) 고치지 않았다.
+- 시험 P-T80 ⑪ 867행('이미 CANCELED인 행을 다른 승인으로 다시 보정')은 상태 409를 요구하므로, 원장 보정 실행에서 `#evaluateLedgerCorrection`의 `CANCEL_ALREADY_CANCELED`만 기존 `alreadyRecorded()`(409 `payment-ops-already-recorded`)로 닫고 나머지 사전 확인 불통과는 422 `payment-ops-precheck-failed`로 둔다. 사전 확인(`ledgerCorrectionCheck`)은 그대로 `eligible:false, code:'CANCEL_ALREADY_CANCELED'`다.
+- 재검증: payment `test/payment-tools.test.ts` **57/57 통과**, ops `test/payment-tools.test.ts` **22/22 통과**, `platform problem-types.test.ts` **2/2 통과**, `contracts gen:check` 통과, `api-client test` **128/128 통과**, `turbo run typecheck --filter=@peaket/payment-svc --filter=@peaket/ops-svc --filter=@peaket/console-host` **21/21 작업 성공**, `python tools/doc-check/check_all.py` **오류 0·경고 20 통과**(사전 확인 관련 경고 2건 사라짐), `pnpm lint`·`git diff --check` 통과. `roles-check`는 예상대로 `8f607e315b` 시험 리뷰 커밋 뒤 `Review-Of: test review` 없음과 `Review-Of: impl review` 없음만 실패다.
+
 ## 시험 이의
 
 1. **`services/payment-svc/test/payment-schema.test.ts`의 마이그레이션 목록이 0044를 모른다(구현 담당, 2026-12-18).** 이 파일은 `KNOWN_MIGRATIONS`·SQL 파일 목록·스냅샷 파일 목록을 0043까지 글자로 적어 두고 정확히 같은지 본다. 계획 §5.5가 요구하는 `0044_payment_ops_correction.sql`(+ `0044_snapshot.json`, journal idx 44)을 생성하면 어떤 구현이든 두 시험이 실패한다(`PRF182_PRF183_기록은 0000~0027 차례이고 …`: 38개와 37개, `PRF180_migrations 폴더의 SQL과 스냅샷은 기록에 있는 것뿐이다`). 테스트 담당이 `KNOWN_MIGRATIONS`에 `[44, '0044_payment_ops_correction']` 한 줄과 파일 목록을 더해 고쳐야 한다. 구현 담당은 시험 파일을 고치지 않았다.
