@@ -484,6 +484,19 @@ git diff --check
 - **payment 스키마(TEST-04)**: `payment-schema.test.ts`의 `KNOWN_MIGRATIONS`에 `[44, '0044_payment_ops_correction']`을 더해 SQL·스냅샷 목록이 0044와 맞는다. 다른 번호의 기존 항목과 단언은 바뀌지 않았다.
 - **확인**: `corepack pnpm --filter @peaket/payment-svc exec vitest run test/payment-tools-raw-lookup.test.ts test/payment-tools.test.ts test/payment-schema.test.ts` → 3파일 155개(18+57+80) 모두 통과. `e0cd783e0`의 변경 경로는 이 두 시험 파일과 계획 문서뿐이고, 꼬리표는 `Role: review-fix`, `Fix-By: test`, `Finding: TEST-01`~`TEST-04`, `Agent-Session: payment-ops-1218-test`, `Agent-Model: deepseek-v4.1-flash`, `Batch: FEAT-payment-ops-tools-2026-12-18`이다.
 
+#### 다시 보기(시험 이의 TEST-05~11 반영, 8f607e315)
+
+**판정: 통과. 남은 시험 이의가 모두 닫혔다. 시험을 고정한다(고정 커밋 8f607e315).**
+
+- **TEST-05 닫힘**: `services/purchase-svc/test/refund-ops.test.ts`의 `openFlow()`가 `MemoryPurchaseSessions` 하나를 만들어 `AppModule.register`의 `sessions`와 `createService`의 `purchaseSessions`에 같이 넘긴다. `RolesCheck` 부트스트랩이 통과해 22개 시험이 구현 경로를 지난다.
+- **TEST-06 닫힘**: 같은 파일 `check`·`resend`·`confirm` 도우미가 `headers` 넷째 인자를 `f.internal`에 넘긴다. ASVS 시험의 틀린 토큰·틀린 호출자·빈 호출자 세 요청이 이제 기본 머리를 덮어 실제로 401/403과 쓰기 0을 본다. 단언은 그대로다.
+- **TEST-07 닫힘**: purchase `Flow['internal']` 반환형이 `Promise<Awaited<ReturnType<...>>>`로 맞고, core `seedUserChain`은 중복 기본값을 지워 조건부 펼침이 같은 기본값(`replacesRefundId R1`·`refundAttempt 1`·`firstRefundId R1`)을 주게 했다. 값 변화 없이 두 패키지 형 검사가 통과한다.
+- **TEST-08 닫힘**: `services/purchase-svc/test/purchase-schema.test.ts`가 `orderCancellationRefundOp`를 불러 `all` 표 목록에 더해 마지막 스냅샷 표 목록과 정확히 견준다. 기존 표를 빼거나 목록을 느슨하게 하지 않았다.
+- **TEST-09 닫힘**: `services/ops-svc/test/payment-tools.test.ts` P-T80 ③ 첫 시험이 `f.headers(role, { json: false })`로 만든 머리 `h`를 직접 `svc.http.inject`에 넘겨 조회와 `actorId: h['x-user-id']` 단언이 같은 계정을 쓴다. 단언은 `expect.any(String)`으로 약화하지 않고 정확히 유지했다.
+- **TEST-10 닫힘**: 같은 파일이 `FakeCall`·`FakePaymentTools`·`FakeRefundOps` 형을 두고 `Flow.payment`·`Flow.refundOps`에 써서 implicit any를 없앴다. 동작은 그대로이며 `ops-svc typecheck` 종료 코드 0을 확인했다.
+- **TEST-11 닫힘**: `payment-ops-precheck-failed` 상태를 공개·내부 경로 모두 422로 통일했다. `payment-svc/test/payment-tools.test.ts` P-T80 ⑪의 결제사 pending 사전 확인 실패는 `{ status: 422, type: '...payment-ops-precheck-failed' }`를 정확히 단언하고, ops 시험의 payment fake도 422를 던진다. 계획 §5.4 2번도 422로 맞췄다. 구현 후속 `84582c788`이 payment `PaymentTools`의 해당 오류·OpenAPI `x-peaket-problem-types`·생성 `api-client` problem-types를 422로 맞췄고, 이미 `CANCELED`인 행을 다른 승인으로 다시 보정하는 경우만 기존 409 `payment-ops-already-recorded`로 남겨 P-T80 ⑪의 409 단언과 맞춘다.
+- **재확인**: `payment-svc` 두 시험 75개(원문 18·도구 57), `ops-svc` 도구 시험 22개, `purchase-svc` 환불 도구·스키마 시험 121개(22·99), `core-svc` 굿즈 시험 31개, 콘솔 시험 14개가 모두 통과하는 것을 이번에 다시 보았다. 시험 이의 고침 커밋 `0d5f84ff6`·`8f607e315`의 변경 경로는 각각 시험 파일+계획 문서뿐이고 꼬리표는 `Role: review-fix`, `Fix-By: test`, `Finding: TEST-05`~`TEST-11`, `Agent-Session: payment-ops-1218-test`, `Agent-Model: deepseek-v4.1-flash`, `Batch: FEAT-payment-ops-tools-2026-12-18`이다. 담당 표 행과 `## 시험 이의` 고침 완료 절도 맞다. 다만 계획 §7 P-T80 ⑮ 행과 그 시험 이름의 "payment 보정 409" 표기는 이전 4xx 예시가 남은 문구이고(fake는 이제 422를 던진다), 단언·동작에는 영향이 없다.
+
 ### 구현 리뷰
 
 **판정:** 구현 리뷰 담당이 제품 코드·마이그레이션·계약 생성물·콘솔·정본을 대조한 판정과 고침 필요 사항을 이 절에 적는다.
@@ -502,3 +515,4 @@ git diff --check
 | review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T11:44+09:00 | 2026-12-18T11:51+09:00 |
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T12:32+09:00 | 2026-12-18T12:38+09:00 |
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T13:34+09:00 | 2026-12-18T13:42+09:00 |
+| review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T13:53+09:00 | 2026-12-18T14:02+09:00 |
