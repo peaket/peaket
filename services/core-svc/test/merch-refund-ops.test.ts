@@ -221,11 +221,8 @@ function seedUserChain(over: { tip?: Partial<SeedRefund>; ancestorStatus?: SeedR
     failReason: 'RETRY_EXHAUSTED',
     nextAtMs: null,
     resolvedAtMs: NOW - HOUR,
-    replacesRefundId: R1,
-    refundAttempt: 1,
-    firstRefundId: R1,
     ...(over.tip ?? {}),
-    // tip이 replacesRefundId를 명시하지 않으면 사슬 끝 유지
+    // tip이 replacesRefundId를 명시하지 않으면 사슬 끝 유지(기본값 refundAttempt 1·firstRefundId R1)
     ...(over.tip?.replacesRefundId !== undefined ? { replacesRefundId: over.tip.replacesRefundId } : { replacesRefundId: R1 }),
     ...(over.tip?.refundAttempt !== undefined ? { refundAttempt: over.tip.refundAttempt } : { refundAttempt: 1 }),
     ...(over.tip?.firstRefundId !== undefined ? { firstRefundId: over.tip.firstRefundId } : { firstRefundId: R1 }),

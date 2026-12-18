@@ -350,6 +350,13 @@ git diff --check
 - 정적 검사: `corepack pnpm lint` 통과. `python tools/doc-check/check_all.py` 오류 0·경고 20 통과. `git diff --check` 통과.
 - Docker가 없어 §7.3 실제 PostgreSQL 마이그레이션·동시성·통합 시험은 돌리지 못했다. 특히 purchase·core의 Drizzle 저장소(`DrizzleRefundOps`·`DrizzleShopOrderStore.refundOps*`)는 이 환경에서 실제 DB로 실행되지 못했고 메모리 저장소·HTTP 대역으로만 시험됐다.
 
+### part B 시험 이의 고침 뒤 재실행(시험 담당, 2026-12-18)
+
+- `corepack pnpm --filter @peaket/purchase-svc exec vitest run test/refund-ops.test.ts test/purchase-schema.test.ts`: **2파일 121개 모두 통과**(환불 도구 22, 스키마 99), 실패 0. ASVS 내부 토큰·호출자 시험도 틀린 머리로 401/403·쓰기 0을 실제로 확인한다.
+- `corepack pnpm --filter @peaket/core-svc exec vitest run test/merch-refund-ops.test.ts`: **31개 모두 통과**, 실패 0.
+- `corepack pnpm exec turbo run typecheck --filter=@peaket/purchase-svc --filter=@peaket/core-svc`: **14개 작업 모두 성공**(두 패키지 `tsc --noEmit` 포함), 실패 0.
+- Docker 없음은 그대로다. §7.3 실제 PostgreSQL 확인은 남아 있다.
+
 ## 시험 이의
 
 1. **`services/payment-svc/test/payment-schema.test.ts`의 마이그레이션 목록이 0044를 모른다(구현 담당, 2026-12-18).** 이 파일은 `KNOWN_MIGRATIONS`·SQL 파일 목록·스냅샷 파일 목록을 0043까지 글자로 적어 두고 정확히 같은지 본다. 계획 §5.5가 요구하는 `0044_payment_ops_correction.sql`(+ `0044_snapshot.json`, journal idx 44)을 생성하면 어떤 구현이든 두 시험이 실패한다(`PRF182_PRF183_기록은 0000~0027 차례이고 …`: 38개와 37개, `PRF180_migrations 폴더의 SQL과 스냅샷은 기록에 있는 것뿐이다`). 테스트 담당이 `KNOWN_MIGRATIONS`에 `[44, '0044_payment_ops_correction']` 한 줄과 파일 목록을 더해 고쳐야 한다. 구현 담당은 시험 파일을 고치지 않았다.
@@ -367,6 +374,14 @@ git diff --check
 5. **같은 파일 `[ASVS v5.0.0-8.3.1] P-T80 ⑧ 내부 토큰·호출자 머리가 틀리면` 시험이 `resend` 도우미의 4번째 인자(머리)를 넘기지만 도우미는 3개 인자만 받는다(구현 담당, 2026-12-18).** `const resend = (f, cancellationId, body = {}) => ...`라서 `resend(f, CANCELLATION, {}, { 'x-peaket-internal-token': 'wrong' })`·`{ 'x-peaket-caller': 'purchase-svc' }`·`{ 'x-peaket-caller': '' }`의 머리가 모두 버려지고, 세 요청 모두 정상 토큰·`x-peaket-caller: ops-svc`로 나가 200 `REARMED`를 받는다. 옳은 구현은 이 요청에 401/403을 줄 수 없으므로 시험이 반드시 실패한다. `resend`·`confirm` 도우미가 `headers` 인자를 받아 `f.internal(url, body, headers)`로 넘기거나 시험에서 `f.internal`을 직접 불러야 한다(`Fix-By: test`). 같은 까닭으로 `typecheck`도 `test/refund-ops.test.ts` 295·297·299행의 4인자 호출에서 TS2554가 난다. 임시 사본에서 세 호출을 직접 `f.internal`로 바꿔 **22/22 통과**를 확인했다.
 6. **`services/purchase-svc/test/refund-ops.test.ts` 153행과 `services/core-svc/test/merch-refund-ops.test.ts` 224~226행이 형 검사를 통과하지 못한다(구현 담당, 2026-12-18).** purchase의 `const internal: Flow['internal'] = (url, body, headers = {}) => svc.http.inject(...)`는 `Flow['internal']`이 `ReturnType<...['http']['inject']>`(Chain)인데 화살표는 `Promise<Response>`를 돌려줘 TS2740이 난다(런타임 시험은 통과). core의 `seedUserChain`은 `...over.tip` 뒤에 다시 `replacesRefundId`·`refundAttempt`·`firstRefundId`를 펼쳐 TS2783 중복 지정이 난다. `Flow['internal']`을 `Awaited<ReturnType<...>>`로 맞추거나 함수를 `async`로 바꾸고, core는 중복 키를 없애도록 고쳐야 한다(`Fix-By: test`). 구현 담당은 시험 파일을 고치지 않았고, `pnpm --filter @peaket/purchase-svc build`·`pnpm --filter @peaket/core-svc build`로 제품 코드 형 검사가 통과함을 확인했다.
 7. **`services/purchase-svc/test/purchase-schema.test.ts`의 마지막 스냅샷 표 목록이 0051의 새 표를 모른다(구현 담당, 2026-12-18).** 이 시험의 `'마지막 스냅샷…'`은 `all` 배열(좌석·주문·환불·배상·병합·과금 표)과 마지막 스냅샷 `tables`가 정확히 같다고 본다. 계획 §5.5가 요구한 `0051_refund_ops.sql`(+ `0051_snapshot.json`)을 만들면 `order_cancellation_refund_op`가 schema.ts와 마지막 스냅샷에 모두 들어가므로, 시험도 `refundSchema.orderCancellationRefundOp`를 `all`에 더해야 한다(payment-svc `payment-schema.test.ts` 이의 1과 같은 꼴, `Fix-By: test`). 구현 담당은 시험 파일을 고치지 않았다.
+
+**고침 완료(시험 담당, 2026-12-18, part B).** 위 이의 4~7은 시험 파일만 고쳐 닫았고 구현 코드·마이그레이션은 바꾸지 않았다. 이력은 위에 그대로 둔다.
+
+- **TEST-05 (위 이의 4)**: `services/purchase-svc/test/refund-ops.test.ts`의 `openFlow()`가 `const sessions = new MemoryPurchaseSessions()`를 만들어 `AppModule.register`의 `sessions`와 `createService`의 `purchaseSessions`에 같은 객체를 넘긴다(`approval-refund-http.test.ts`와 같은 꼴). `RolesCheck` 부트스트랩을 통과해 22개 시험이 구현 경로를 지난다.
+- **TEST-06 (위 이의 5)**: `check`·`resend`·`confirm` 도우미가 4번째 `headers` 인자를 받아 `f.internal(url, body, headers)`로 넘긴다. ASVS 내부 토큰·호출자 시험의 세 요청이 실제로 틀린 토큰·틀린 호출자·빈 호출자 머리를 보내 401/403과 쓰기 0을 확인한다.
+- **TEST-07 (위 이의 6)**: `Flow['internal']` 반환형을 `Promise<Awaited<ReturnType<Awaited<ReturnType<typeof createService>>['http']['inject']>>>`로 맞추고, core `seedUserChain`의 `...over.tip` 앞에 있던 중복 `replacesRefundId`·`refundAttempt`·`firstRefundId` 기본값을 지웠다(뒤의 조건부 펼침이 같은 기본값을 주므로 동작 변화 없음). `turbo run typecheck` 두 패키지가 통과한다.
+- **TEST-08 (위 이의 7)**: `services/purchase-svc/test/purchase-schema.test.ts`가 `orderCancellationRefundOp`를 불러와 `shapeOf`로 만들고 마지막 스냅샷 표 목록(`all`)에 더했다.
+- **재실행(2026-12-18)**: `## 시험 결과`의 part B 고침 뒤 재실행 절에 적었다. purchase 2파일 121개·core 31개 통과, 두 패키지 typecheck 통과.
 
 ## 리뷰
 
@@ -447,3 +462,4 @@ git diff --check
 | impl | payment-ops-1218-impl | deepseek-v4.1-flash | 2026-12-18T11:04+09:00 | 2026-12-18T11:38+09:00 |
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T11:38+09:00 | 2026-12-18T11:42+09:00 |
 | review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T11:44+09:00 | 2026-12-18T11:51+09:00 |
+| test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T12:32+09:00 | 2026-12-18T12:38+09:00 |

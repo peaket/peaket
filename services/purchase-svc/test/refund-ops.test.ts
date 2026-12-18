@@ -65,7 +65,7 @@ interface Flow {
   clock: ReturnType<typeof fakeClock>;
   paymentCalls: { cancellationId: string; orderId: string; amount: number; refundAttempt?: number; reason: string }[];
   ticketCalls: unknown[];
-  internal: (url: string, body?: unknown, headers?: Record<string, string>) => ReturnType<Awaited<ReturnType<typeof createService>>['http']['inject']>;
+  internal: (url: string, body?: unknown, headers?: Record<string, string>) => Promise<Awaited<ReturnType<Awaited<ReturnType<typeof createService>>['http']['inject']>>>;
   close: () => Promise<void>;
 }
 
@@ -138,13 +138,15 @@ async function openFlow(): Promise<Flow> {
       return 'CANCELLED';
     },
   };
+  const sessions = new MemoryPurchaseSessions();
   const svc = await createService({
     name: 'purchase-svc-refund-ops',
     module: AppModule.register({
       memory: true,
-      sessions: new MemoryPurchaseSessions(),
+      sessions,
       refund: { orders, writes, tickets, payments, calendar: new WeekendBusinessCalendar(), refundOpsStore: store } as never,
     }),
+    purchaseSessions: sessions,
     env: { PEAKET_ENV: 'ci', PEAKET_INTERNAL_TOKEN: TOKEN },
     clock,
     logDestination: new Writable({ write: (_c, _e, cb) => cb() }),
@@ -160,12 +162,12 @@ async function openFlow(): Promise<Flow> {
 }
 
 const json = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, any>;
-const check = (f: Flow, cancellationId: string, body: Record<string, unknown>) =>
-  f.internal(`/internal/v1/refund-ops/cancellations/${cancellationId}/refund-checks`, { action: 'REFUND_RESEND', domain: 'TICKET', targetId: cancellationId, orderId: ORDER_ID, cancellationId, attempt: 0, amount: 8_000, ...body });
-const resend = (f: Flow, cancellationId: string, body: Record<string, unknown> = {}) =>
-  f.internal(`/internal/v1/refund-ops/cancellations/${cancellationId}/refund-resends`, { approvalId: OPS_APPROVAL, orderId: ORDER_ID, cancellationId, attempt: 0, amount: 8_000, ...body });
-const confirm = (f: Flow, cancellationId: string, body: Record<string, unknown> = {}) =>
-  f.internal(`/internal/v1/refund-ops/cancellations/${cancellationId}/refund-confirmations`, { approvalId: OPS_APPROVAL, requestedBy: REQUESTER, approvedBy: APPROVER, orderId: ORDER_ID, amount: 8_000, attempt: 0, ...body });
+const check = (f: Flow, cancellationId: string, body: Record<string, unknown>, headers: Record<string, string> = {}) =>
+  f.internal(`/internal/v1/refund-ops/cancellations/${cancellationId}/refund-checks`, { action: 'REFUND_RESEND', domain: 'TICKET', targetId: cancellationId, orderId: ORDER_ID, cancellationId, attempt: 0, amount: 8_000, ...body }, headers);
+const resend = (f: Flow, cancellationId: string, body: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
+  f.internal(`/internal/v1/refund-ops/cancellations/${cancellationId}/refund-resends`, { approvalId: OPS_APPROVAL, orderId: ORDER_ID, cancellationId, attempt: 0, amount: 8_000, ...body }, headers);
+const confirm = (f: Flow, cancellationId: string, body: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
+  f.internal(`/internal/v1/refund-ops/cancellations/${cancellationId}/refund-confirmations`, { approvalId: OPS_APPROVAL, requestedBy: REQUESTER, approvedBy: APPROVER, orderId: ORDER_ID, amount: 8_000, attempt: 0, ...body }, headers);
 
 describe('P-T80 ⑧ 티켓 환불 재전송은 같은 시도로 깨우고 기존 실행기가 같은 키로 보낸다', () => {
   test('P-T80 ⑧ 유효 행의 refund-resends는 op 행을 쓰고 실패 표시를 비우며 시도·마지막 오류를 유지하고 결제사를 부르지 않는다', async () => {
