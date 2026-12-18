@@ -384,6 +384,19 @@ git diff --check
 - 시험 P-T80 ⑪ 867행('이미 CANCELED인 행을 다른 승인으로 다시 보정')은 상태 409를 요구하므로, 원장 보정 실행에서 `#evaluateLedgerCorrection`의 `CANCEL_ALREADY_CANCELED`만 기존 `alreadyRecorded()`(409 `payment-ops-already-recorded`)로 닫고 나머지 사전 확인 불통과는 422 `payment-ops-precheck-failed`로 둔다. 사전 확인(`ledgerCorrectionCheck`)은 그대로 `eligible:false, code:'CANCEL_ALREADY_CANCELED'`다.
 - 재검증: payment `test/payment-tools.test.ts` **57/57 통과**, ops `test/payment-tools.test.ts` **22/22 통과**, `platform problem-types.test.ts` **2/2 통과**, `contracts gen:check` 통과, `api-client test` **128/128 통과**, `turbo run typecheck --filter=@peaket/payment-svc --filter=@peaket/ops-svc --filter=@peaket/console-host` **21/21 작업 성공**, `python tools/doc-check/check_all.py` **오류 0·경고 20 통과**(사전 확인 관련 경고 2건 사라짐), `pnpm lint`·`git diff --check` 통과. `roles-check`는 예상대로 `8f607e315b` 시험 리뷰 커밋 뒤 `Review-Of: test review` 없음과 `Review-Of: impl review` 없음만 실패다.
 
+### 구현 리뷰(IR-01~IR-06) 회귀 시험 — 구현 전 실패 확인(시험 담당, 2026-12-18)
+
+다음은 구현 리뷰 지적의 회귀 시험을 먼저 더한 뒤 현재 트리(`7c0c4b4f9`)에서 돌려 본 결과다. 새 시험은 구현 리뷰 지적을 재현하도록 모두 실패했고, 같은 파일의 기존 시험은 통과했다.
+
+- **IR-01**: 기존 시험이 이미 잡는다. `node --test tools/ci/gateway-routes.test.mjs` → **43개 중 42 통과·1 실패**. 실패는 `D-T42 ①② 저장소의 생성 파일이 지금 openapi와 원천으로 다시 만든 것과 같다(--check 0, 모듈 결과와 파일이 한 글자도 같다)`이고, `deploy/gateways/gw-fan.routes.yaml`의 계약 sha256이 저장 `3259890a…`와 생성 기대 `bb7c94be…`로 다르다. `node tools/ci/gateway-routes.mjs --check`도 `gw-fan`·`gw-ops`·`gw-partner`·`gw-queue`·`gw-scanner` 다섯 파일에서 같은 해시 차이로 실패한다. 새 시험을 중복하지 않고 이 기존 회귀 시험과 `--check`를 IR-01의 감시 시험으로 기록한다. 구현 후속이 `node tools/ci/gateway-routes.mjs --write`로 다섯 파일을 다시 만들면 통과한다.
+- **IR-02**: `apps/console-host/src/pages/cs-approvals/ui/payment-tools-wiring.test.mjs`에 새 시험 둘을 더했다. `corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/ui/payment-tools-wiring.test.mjs` → **9개 중 7 통과·2 실패**.
+  - `R-T55 ③ IR-02 조회 입력이 바뀌면 진행 중 조회의 잠금을 풀고 세대를 무효화해 늦은 응답을 버린다`: 실패 — `조회 입력을 바꾸면 lookupBusy를 풀어야 한다(진행 중 조회 finally는 세대가 달라 실행되지 않는다)` (`clearLookupResult`와 입력 onChange 어디에도 `setLookupBusy(false)`가 없다).
+  - `R-T55 ③ IR-02 제출 중 초안이 바뀌면 늦은 응답의 createdId·안내를 반영하지 않는다`: 실패 — `초안이 바뀌면 제출 세대를 올려야 한다` (`changeDraft`에 제출 세대 토큰 증가가 없다).
+- **IR-03**: 정본 `docs/data.md` 3084~3086행의 표 설명(권한·FK·열 종류)과 마이그레이션·권한 검사 차이다. 기존 `doc-check`는 표 설명 산문을 마이그레이션 권한·FK와 대조하지 않으므로 이번 시험 커밋에는 코드 시험을 더하지 않았다(문서 담당·구현 후속 몫).
+- **IR-04**: `services/purchase-svc/test/refund-ops.test.ts`에 `P-T80 ⑫ UUID가 아닌 경로 cancellationId로 refund-confirmations를 부르면 400 invalid-body이고 쓰기가 0이다`를 더했다. `corepack pnpm --filter @peaket/purchase-svc exec vitest run test/refund-ops.test.ts` → **23개 중 22 통과·1 실패**. 새 시험은 현재 메모리 구현이 409 `refund-ops-conflict`(`CANCELLATION_NOT_FOUND`)를 돌려줘 `expected 409 to be 400`으로 실패한다(같은 서비스 `check`·`resend`는 400 `invalid-body`).
+- **IR-05**: `services/payment-svc/test/payment-tools-raw-lookup.test.ts`에 `P-T80 ① 취소 요약의 pending이 불리언이 아니면 known 거짓·pending 참으로 닫는다`를 더했다. `corepack pnpm --filter @peaket/payment-svc exec vitest run test/payment-tools-raw-lookup.test.ts` → **19개 중 18 통과·1 실패**. 현재 `normalizeCancelSummary({ known: true, successfulAmounts: [10000] })`가 `{ known: true, successfulAmounts: [10000], pending: false }`를 돌려줘 실패한다.
+- **IR-06**: `services/ops-svc/test/payment-tools.test.ts`에 `P-T80 ⑮ 모양이 틀린 2xx 실행 결과는 승인을 DONE으로 만들지 않고 RESULT_UNKNOWN FAILED로 닫는다`를 더했다. `corepack pnpm --filter @peaket/ops-svc exec vitest run test/payment-tools.test.ts` → **23개 중 22 통과·1 실패**. 현재 payment 보정 200 `{ outcome: 'FAILED' }`를 정규화가 통과시켜 승인이 `status: 'DONE'`·`result.outcome: 'DONE'`으로 저장되어 실패한다. 고침 뒤에는 payment 보정·도메인 확인·환불 재전송 모양 오류 셋 다 `RESULT_UNKNOWN` `FAILED`로 닫히는지 본다.
+
 ## 시험 이의
 
 1. **`services/payment-svc/test/payment-schema.test.ts`의 마이그레이션 목록이 0044를 모른다(구현 담당, 2026-12-18).** 이 파일은 `KNOWN_MIGRATIONS`·SQL 파일 목록·스냅샷 파일 목록을 0043까지 글자로 적어 두고 정확히 같은지 본다. 계획 §5.5가 요구하는 `0044_payment_ops_correction.sql`(+ `0044_snapshot.json`, journal idx 44)을 생성하면 어떤 구현이든 두 시험이 실패한다(`PRF182_PRF183_기록은 0000~0027 차례이고 …`: 38개와 37개, `PRF180_migrations 폴더의 SQL과 스냅샷은 기록에 있는 것뿐이다`). 테스트 담당이 `KNOWN_MIGRATIONS`에 `[44, '0044_payment_ops_correction']` 한 줄과 파일 목록을 더해 고쳐야 한다. 구현 담당은 시험 파일을 고치지 않았다.
@@ -420,6 +433,8 @@ git diff --check
 - **TEST-10 (위 이의 9)**: 같은 파일 `fakePaymentTools`·`fakeRefundOps`에 `FakeCall`·`FakePaymentTools`·`FakeRefundOps` 형을 두고 `calls`와 메서드 반환을 구체적으로 적어 `.calls.filter`·`.calls.find`·`.calls.map` 매개변수가 형을 받게 했다. `corepack pnpm --filter @peaket/ops-svc typecheck`가 오류 0으로 통과한다.
 - **TEST-11 (위 이의 10)**: `payment-ops-precheck-failed` 상태를 422로 통일했다. `services/payment-svc/test/payment-tools.test.ts`의 원장 보정 사전 확인 실패 단언을 `{ status: 422, type: ... }`로 바꾸고, ops 시험의 payment fake `ProblemError`도 422로 맞췄으며, 계획 §5.4 2번의 409도 422로 고쳤다. 구현 후속이 payment-svc `PaymentTools`의 `ProblemError` 상태와 `x-peaket-problem-types`·OpenAPI problem-types 항목을 409에서 422로 바꾸면 doc-check 경고 2건이 사라진다(시험 담당은 제품 코드·OpenAPI를 고치지 않는다). 그 전까지 payment-svc `test/payment-tools.test.ts`의 그 단언 하나는 409를 받아 실패한다.
 - **재실행(2026-12-18)**: `## 시험 결과`의 part C 고침 뒤 재실행 절에 적었다. ops 22/22·typecheck 통과, payment 56/57(위 구현 후속 대기 1건).
+
+**구현 리뷰 IR-01~IR-06 회귀 시험 추가(시험 담당, 2026-12-18).** 구현 리뷰 `7c0c4b4f9`의 고침 요구에 대해 `## 시험 결과`의 `구현 리뷰(IR-01~IR-06) 회귀 시험 — 구현 전 실패 확인` 절에 적은 대로 시험을 먼저 더했다. IR-01은 기존 `tools/ci/gateway-routes.test.mjs`의 `D-T42 ①②` 시험과 `gateway-routes.mjs --check`가 이미 잡고, IR-02·IR-04·IR-05·IR-06은 새 회귀 시험을 더해 현재 트리에서 각각 예상한 이유로 실패하는 것을 확인했다. IR-03은 정본 `docs/data.md` 표 설명 불일치로 이번 시험 커밋에서 고치거나 더할 코드 시험이 없고 구현·문서 후속이 맞춘다. 구현 후속은 이 시험들이 모두 통과하도록 코드·생성물·문서를 고친다.
 
 ## 리뷰
 
@@ -542,3 +557,4 @@ git diff --check
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T13:34+09:00 | 2026-12-18T13:42+09:00 |
 | review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T13:53+09:00 | 2026-12-18T14:02+09:00 |
 | review | payment-ops-1218-implreview | deepseek-v4.1-flash | 2026-12-18T14:00:46+09:00 | 2026-12-18T14:29:06+09:00 |
+| test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T14:32+09:00 | 2026-12-18T14:41+09:00 |

@@ -446,6 +446,25 @@ describe('P-T80 ⑫ 티켓 원장 확인은 한 트랜잭션에서 행·주문·
     expect(f.store.ops.get(OPS_APPROVAL_2)).toMatchObject({ attempt: 0, result: { outcome: 'REFUNDED', attempt: 0 } });
   });
 
+  test('P-T80 ⑫ UUID가 아닌 경로 cancellationId로 refund-confirmations를 부르면 400 invalid-body이고 쓰기가 0이다', async () => {
+    const f = await openFlow();
+    confirmationSeed(f);
+    const before = snapshot(f.store);
+    const res = await f.internal('/internal/v1/refund-ops/cancellations/not-a-uuid/refund-confirmations', {
+      approvalId: OPS_APPROVAL,
+      requestedBy: REQUESTER,
+      approvedBy: APPROVER,
+      orderId: ORDER_ID,
+      amount: 8_000,
+      attempt: 1,
+    });
+    expect(res.statusCode, res.payload).toBe(400);
+    expect(json(res).type).toContain('invalid-body');
+    expect(snapshot(f.store)).toBe(before);
+    expect(f.paymentCalls).toEqual([]);
+    expect(f.ticketCalls).toEqual([]);
+  });
+
   test.each<{ name: string; code?: string; row?: Partial<TicketRow>; body?: Record<string, unknown> }>([
     { name: '회차 취소 요청 행', code: 'EVENT_OWNED', row: { eventCancellationRequestId: '0195f3a0-0000-7000-8000-00000000f001' } },
     { name: '이상 표시 행', code: 'ENTRY_RECORDED', row: { entryRecordedAt: NOW - HOUR } },

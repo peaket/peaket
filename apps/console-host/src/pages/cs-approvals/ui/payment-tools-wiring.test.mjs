@@ -306,3 +306,58 @@ test('R-T55 ⑤ ApprovalRequest 생성 모델·계약에 새 두 종류와 payme
     for (const kind of ['PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']) assert.equal(inputKindModel.includes(kind), false, `일반 입력 enum에 ${kind}가 있다`);
   }
 });
+
+// ── IR-02 구현 리뷰: 조회·제출 비동기 경합 ──
+const panelTree = ts.createSourceFile('PaymentToolsPanel.tsx', panel, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const panelFunctionText = (name) => {
+  const decls = nodesOf(panelTree, (n) => {
+    if (ts.isFunctionDeclaration(n) && n.name?.text === name) return true;
+    return (
+      ts.isVariableDeclaration(n) &&
+      ts.isIdentifier(n.name) &&
+      n.name.text === name &&
+      !!n.initializer &&
+      (ts.isArrowFunction(n.initializer) || ts.isFunctionExpression(n.initializer))
+    );
+  });
+  return decls.length === 1 ? decls[0].getText(panelTree) : '';
+};
+const jsxOnChangeTexts = (needle) =>
+  nodesOf(panelTree, (n) => ts.isJsxAttribute(n) && n.name.getText(panelTree) === 'onChange' && !!n.initializer && n.initializer.getText(panelTree).includes(needle)).map((n) => n.getText(panelTree));
+const stateSetterOf = (stateName) => {
+  const m = panel.match(new RegExp(`\\[\\s*${stateName}\\s*,\\s*([A-Za-z_$][\\w$]*)\\s*\\]\\s*=\\s*useState`));
+  return m?.[1] ?? '';
+};
+
+test('R-T55 ③ IR-02 조회 입력이 바뀌면 진행 중 조회의 잠금을 풀고 세대를 무효화해 늦은 응답을 버린다', () => {
+  assert.ok(panel.length > 0, 'PaymentToolsPanel.tsx가 없다');
+  const clearLookup = panelFunctionText('clearLookupResult');
+  assert.ok(clearLookup.length > 0, 'clearLookupResult 함수가 있다');
+  const busySetter = stateSetterOf('lookupBusy');
+  assert.ok(busySetter.length > 0, 'lookupBusy 상태 setter를 찾지 못했다');
+  const resetPaths = [clearLookup, ...jsxOnChangeTexts('clearLookupResult')].join('\n');
+  assert.match(resetPaths, new RegExp(`${busySetter}\\s*\\(\\s*false\\s*\\)`), '조회 입력을 바꾸면 lookupBusy를 풀어야 한다(진행 중 조회 finally는 세대가 달라 실행되지 않는다)');
+  assert.match(clearLookup, /(?:\.current\s*(?:\+=|\+\+|=)|(?:\+\+|--)\s*[A-Za-z_$][\w$]*\.current|abort\s*\()/, '조회 입력 변경은 진행 중 조회 세대를 무효화해야 한다');
+  const lookupPayment = panelFunctionText('lookupPayment');
+  assert.ok(lookupPayment.length > 0, 'lookupPayment 함수가 있다');
+  assert.match(lookupPayment, /lookupRequest\.current/, '조회 응답 적용 전에 요청 세대를 확인해야 한다');
+  assert.match(lookupPayment, new RegExp(`finally\\s*\\{[\\s\\S]*lookupRequest\\.current[\\s\\S]*${busySetter}\\s*\\(\\s*false\\s*\\)`), '조회 finally는 같은 세대일 때만 잠금을 풀어야 한다');
+});
+
+test('R-T55 ③ IR-02 제출 중 초안이 바뀌면 늦은 응답의 createdId·안내를 반영하지 않는다', () => {
+  assert.ok(panel.length > 0, 'PaymentToolsPanel.tsx가 없다');
+  const changeDraft = panelFunctionText('changeDraft');
+  assert.ok(changeDraft.length > 0, 'changeDraft 함수가 있다');
+  const draftPaths = [changeDraft, ...jsxOnChangeTexts('changeDraft')].join('\n');
+  assert.match(draftPaths, /(?:\.current\s*(?:\+=|\+\+|=)|(?:\+\+|--)\s*[A-Za-z_$][\w$]*\.current)/, '초안이 바뀌면 제출 세대를 올려야 한다');
+  const submit = panelFunctionText('submit');
+  assert.ok(submit.length > 0, 'submit 함수가 있다');
+  const apiAt = submit.indexOf('createOpsPaymentRefundResend');
+  assert.ok(apiAt >= 0, 'submit이 생성 클라이언트를 부른다');
+  const after = submit.slice(apiAt);
+  const mutation = /\b(?:setUncertain|setNotice|setCreatedId)\s*\(/.exec(after);
+  assert.ok(mutation, 'submit이 응답 결과를 상태에 반영한다');
+  const head = after.slice(0, mutation.index);
+  const comparesGeneration = /(?:===|!==|==|!=)[^;)]*\.current|\.current[^;)]*(?:===|!==|==|!=)/.test(head);
+  assert.ok(comparesGeneration, '제출 응답을 상태에 반영하기 전에 보낸 초안 세대와 현재 세대를 견줘야 한다');
+});

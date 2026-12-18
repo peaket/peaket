@@ -7,6 +7,7 @@ import { fakeClock } from '@peaket/platform';
 import { TossPaymentGateway } from '../src/modules/payment/adapters/pg/toss-gateway.js';
 import { SimulatorPaymentGateway } from '../src/modules/payment/adapters/pg/simulator-gateway.js';
 import { PortoneGateway } from '../src/modules/payment/adapters/pg/portone-gateway.js';
+import { normalizeCancelSummary } from '../src/modules/payment/server.js';
 
 const NOW = Date.parse('2026-12-18T01:00:00.000Z');
 const CLOCK = fakeClock({ now: NOW });
@@ -244,6 +245,15 @@ describe('P-T80 ① 결제사 원문 조회 어댑터', () => {
     await portone([{ status: 200, body: portoneBody }], { readTimeoutMs: 60_000 }).gateway.rawQuery!(PORTONE_REF, { timeoutMs: 10_000 });
     await portone([{ status: 200, body: portoneBody }], { readTimeoutMs: 5_000 }).gateway.rawQuery!(PORTONE_REF, { timeoutMs: 10_000 });
     expect(seenTimeouts).toEqual([10_000, 5_000, 10_000, 5_000]);
+  });
+
+  test('P-T80 ① 취소 요약의 pending이 불리언이 아니면 known 거짓·pending 참으로 닫는다', () => {
+    for (const pending of [undefined, null, 'yes', 'false', 0, 1] as const) {
+      const value = pending === undefined ? { known: true, successfulAmounts: [10_000] } : { known: true, successfulAmounts: [10_000], pending };
+      expect(normalizeCancelSummary(value), String(pending)).toEqual({ known: false, successfulAmounts: [], pending: true });
+    }
+    expect(normalizeCancelSummary({ known: true, successfulAmounts: [10_000], pending: false })).toEqual({ known: true, successfulAmounts: [10_000], pending: false });
+    expect(normalizeCancelSummary({ known: true, successfulAmounts: [10_000], pending: true })).toEqual({ known: true, successfulAmounts: [10_000], pending: true });
   });
 
   test('P-T80 ① 기존 query의 정규화 결과는 rawQuery 추가 뒤에도 그대로다', async () => {

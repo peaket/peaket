@@ -984,6 +984,53 @@ describe('P-T80 ⑥⑭⑮ 실행 차례·결과·재승인 멱등·실패와 감
     expect(f!.store.rows.get(approvalId)).toMatchObject({ status: 'DONE' });
     expect(f!.store.actions.get(approvalId)).toMatchObject({ status: 'DONE' });
   });
+
+  test('P-T80 ⑮ 모양이 틀린 2xx 실행 결과는 승인을 DONE으로 만들지 않고 RESULT_UNKNOWN FAILED로 닫는다', async () => {
+    // ⑴ payment 원장 보정이 200 {outcome:'FAILED'}를 주면 도메인 확인을 부르지 않고 FAILED
+    const badPayment = await createToolRequest(f!, 'ledger-corrections', 'operator', KEY_A);
+    f!.payment.handlers.ledgerCorrection = () => ({ outcome: 'FAILED' });
+    const resPayment = await f!.approve(badPayment.approvalId, f!.headers('commander', { reauth: true }));
+    expect(resPayment.statusCode, resPayment.payload).toBe(200);
+    expect(json(resPayment)).toMatchObject({
+      approvalId: badPayment.approvalId,
+      status: 'FAILED',
+      closeReason: 'RESULT_UNKNOWN',
+      paymentOps: { resultCode: 'RESULT_UNKNOWN', result: { outcome: 'FAILED' } },
+    });
+    expect(f!.refundOps.calls.filter((c) => c.method === 'confirm')).toHaveLength(0);
+    expect(f!.refundOps.effects).toBe(0);
+    expect(f!.store.rows.get(badPayment.approvalId)).toMatchObject({ status: 'FAILED' });
+    expect(f!.audit.entries.at(-1)).toMatchObject({ recordType: 'PAYMENT_OPS_FAILED' });
+
+    // ⑵ 도메인 확인이 200 {outcome:'REFUNDED'}처럼 kind가 빠진 결과를 주면 FAILED
+    f!.payment.handlers.ledgerCorrection = undefined;
+    f!.refundOps.handlers.confirm = () => ({ outcome: 'REFUNDED' });
+    const badConfirm = await createToolRequest(f!, 'ledger-corrections', 'operator', KEY_B, { cancellationId: randomUUID(), targetId: randomUUID() });
+    const resConfirm = await f!.approve(badConfirm.approvalId, f!.headers('commander', { reauth: true }));
+    expect(resConfirm.statusCode, resConfirm.payload).toBe(200);
+    expect(json(resConfirm)).toMatchObject({
+      approvalId: badConfirm.approvalId,
+      status: 'FAILED',
+      closeReason: 'RESULT_UNKNOWN',
+      paymentOps: { resultCode: 'RESULT_UNKNOWN', result: { outcome: 'FAILED' } },
+    });
+    expect(f!.refundOps.calls.filter((c) => c.method === 'confirm')).toHaveLength(1);
+    expect(f!.store.rows.get(badConfirm.approvalId)).toMatchObject({ status: 'FAILED' });
+
+    // ⑶ 도구 2 환불 재전송이 200 {outcome:'REFUNDED', kind:'REFUND_CONFIRM'}처럼 다른 종류 결과를 주면 DONE이 아니다
+    f!.refundOps.handlers.confirm = undefined;
+    f!.refundOps.handlers.resend = () => ({ outcome: 'REFUNDED', kind: 'REFUND_CONFIRM' });
+    const badResend = await createToolRequest(f!, 'refund-resends', 'operator', KEY_A, { cancellationId: randomUUID(), targetId: randomUUID() });
+    const resResend = await f!.approve(badResend.approvalId, f!.headers('commander', { reauth: true }));
+    expect(resResend.statusCode, resResend.payload).toBe(200);
+    expect(json(resResend)).toMatchObject({
+      approvalId: badResend.approvalId,
+      status: 'FAILED',
+      closeReason: 'RESULT_UNKNOWN',
+      paymentOps: { resultCode: 'RESULT_UNKNOWN', result: { outcome: 'FAILED' } },
+    });
+    expect(f!.store.rows.get(badResend.approvalId)).toMatchObject({ status: 'FAILED' });
+  });
 });
 
 describe('P-T80 ⑯ ops 쪽 사전 확인·결과·감사·로그에 원문과 개인정보가 남지 않는다', () => {
