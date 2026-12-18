@@ -10,11 +10,13 @@ import { EventRefundService } from './application/event-refund-service.js';
 import { QuoteCancellation } from './application/quote-cancellation.js';
 import { RequestRefundAccount } from './application/request-refund-account.js';
 import { GetCancellationDetail } from './application/get-cancellation-detail.js';
-import { REAUTH_GATE, type ApprovalCompensations, type CancellationOrders, type CancellationWrites, type CompensationCaseNotice, type CompensationStore, type CompensationTransfer, type ApprovalEntryRecords, ApprovalRefundWrites, type EventCancellationLookup, type PaymentCancellations, type PaymentMethodLookup, type ReauthGate, type RefundAccountWrites, type SeatReturns, type TicketCancellations } from './domain/ports.js';
+import { RefundOps } from './application/refund-ops.js';
+import { REAUTH_GATE, type ApprovalCompensations, type CancellationOrders, type CancellationWrites, type CompensationCaseNotice, type CompensationStore, type CompensationTransfer, type ApprovalEntryRecords, ApprovalRefundWrites, type EventCancellationLookup, type PaymentCancellations, type PaymentMethodLookup, type ReauthGate, type RefundAccountWrites, type RefundOpsStore, type SeatReturns, type TicketCancellations } from './domain/ports.js';
 import type { BusinessCalendar } from './domain/refund-policy.js';
 import { CancellationAccountController, CompensationController } from './inbound/compensation.controller.js';
 import { EventRefundController } from './inbound/event-refund.controller.js';
 import { ApprovalCancellationVoidController, ApprovalRefundController } from './inbound/approval-refund.controller.js';
+import { InternalRefundOpsController } from './inbound/internal-refund-ops.controller.js';
 import { TicketCancellationController, unavailableReauth } from './inbound/ticket-cancellation.controller.js';
 import { CancellationDetailController } from './inbound/cancellation-detail.controller.js';
 
@@ -53,6 +55,8 @@ export interface RefundModuleDeps {
   approvalCompensations?: ApprovalCompensations;
   /** 승인 환불의 행 쓰기(ADR-0473). 운영은 writes와 같은 DrizzleCancellationWrites다. 없으면 승인 환불 실행은 409다 */
   approvalWrites?: ApprovalRefundWrites;
+  /** 운영 결제 도구 2·3의 티켓 환불 저장소(ADR-0477). 있으면 내부 경로를 연다 */
+  refundOpsStore?: RefundOpsStore;
 }
 
 @Module({})
@@ -140,6 +144,15 @@ export class RefundModule {
         provide: GetCancellationDetail,
         useFactory: () => new GetCancellationDetail({ orders: deps.orders }),
       },
+      ...(deps.refundOpsStore
+        ? [
+            {
+              provide: RefundOps,
+              useFactory: (clock: Clock) => new RefundOps({ store: deps.refundOpsStore!, clock }),
+              inject: [CLOCK],
+            },
+          ]
+        : []),
     ];
     const controllers = [
       TicketCancellationController,
@@ -149,6 +162,7 @@ export class RefundModule {
       ...(deps.eventRefund ? [EventRefundController] : []),
       ...(deps.refundAccountWrites ? [CancellationAccountController] : []),
       ...(deps.compensationStore && deps.compensationTransfer ? [CompensationController] : []),
+      ...(deps.refundOpsStore ? [InternalRefundOpsController] : []),
     ];
     return { module: RefundModule, controllers, providers };
   }

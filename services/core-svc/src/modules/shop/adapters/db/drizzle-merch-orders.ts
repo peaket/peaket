@@ -5,6 +5,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { sql, type SQL } from 'drizzle-orm';
 import { type Clock, type Database, type DbTransaction, IdempotencyStore, type IdempotencyRequest, idempotencyKeyReused } from '@peaket/platform';
+import { evaluateMerchRefundOp, type MerchRefundOpConfirmResult, type MerchRefundOpKind, type MerchRefundOpRearmResult, type MerchRefundOpWriteResult, type MerchRefundOpsCheckQuery, type MerchRefundOpsCheckView, type MerchRefundOpsConfirmRequest, type MerchRefundOpsResendRequest, type MerchRefundOpsSnapshot } from '../../domain/merch-refund-ops.js';
 import type {
   AcceptOutcome,
   AddonItemRow,
@@ -242,6 +243,29 @@ const decodeCursor = (c: string): { at: number; id: string } | undefined => {
 };
 
 class SoldOut extends Error {}
+
+/** 굿즈 환불 도구 실행 중 조건이 바뀌거나 경합이 났다: 트랜잭션을 되돌리고 CONFLICT로 답한다 */
+class RefundOpsStoreConflict extends Error {
+  constructor(readonly code?: string) {
+    super(code ?? 'refund-ops-conflict');
+    this.name = 'RefundOpsStoreConflict';
+  }
+}
+
+interface RefundOpDbRow {
+  approval_id: string;
+  kind: string;
+  refund_id: string;
+  order_id: string;
+  cancellation_id: string;
+  amount: number | string;
+  attempt: number | string;
+  requested_by: string | null;
+  approved_by: string | null;
+  result: unknown;
+}
+
+const opResultOf = (v: unknown): unknown => (typeof v === 'string' ? (JSON.parse(v) as unknown) : v);
 
 export class DrizzleShopOrderStore implements ShopOrderStore {
   readonly #idem: IdempotencyStore;
@@ -821,6 +845,225 @@ export class DrizzleShopOrderStore implements ShopOrderStore {
       where f.kind in ('USER_CANCEL', 'RETURN') and f.status in ('REQUESTED', 'CANCEL_PENDING')
         and f.account_required_at is null and f.next_at <= ${new Date(nowMs)} order by f.next_at limit ${limit}`);
     return rowsOf(r).map(refundOf);
+  }
+
+  // ---- 운영 결제 도구 2·3: 굿즈 환불 재전송·원장 확인(FEAT-payment-ops-tools-2026-12-18, ADR-0477) ----
+
+  async refundOpsCheck(q: MerchRefundOpsCheckQuery): Promise<MerchRefundOpsCheckView> {
+    let snapshot: MerchRefundOpsSnapshot = { refunds: [], refundItems: [], itemStatuses: new Map() };
+    const targetRow = UUID.test(q.targetId) ? rowsOf(await this.db.db.execute(sql`select * from merch_refund where id = ${q.targetId}`))[0] : undefined;
+    if (targetRow) {
+      const target = refundOf(targetRow);
+      const refunds = rowsOf(await this.db.db.execute(sql`select * from merch_refund where order_id = ${target.orderId} order by created_at, id`)).map(refundOf);
+      snapshot = await this.#refundOpsSnapshot(this.db.db, refunds, target);
+    }
+    const verdict = evaluateMerchRefundOp(snapshot, q);
+    return {
+      eligible: verdict.eligible,
+      ...(verdict.eligible ? {} : { code: verdict.code }),
+      targetId: q.targetId,
+      orderId: q.orderId,
+      amount: q.amount,
+      cancellationId: q.cancellationId,
+      attempt: q.attempt,
+    };
+  }
+
+  async refundOpsResend(q: MerchRefundOpsResendRequest): Promise<MerchRefundOpWriteResult> {
+    const kind = 'REFUND_RESEND' as const;
+    try {
+      return await this.db.transaction(async (tx) => {
+        const existing = await this.#readRefundOp(tx, q.approvalId);
+        if (existing) return this.#replayRefundOp(existing, kind, { refundId: q.refundId, orderId: q.orderId, cancellationId: q.cancellationId, amount: q.amount, attempt: q.attempt });
+        const locked = await this.#lockOrderAndRefunds(tx, q.refundId);
+        if (!locked.target) return { status: 'INELIGIBLE', code: 'REFUND_NOT_FOUND' } as const;
+        if (!locked.order) return { status: 'INELIGIBLE', code: 'ORDER_NOT_FOUND' } as const;
+        const raced = await this.#readRefundOp(tx, q.approvalId);
+        if (raced) return this.#replayRefundOp(raced, kind, { refundId: q.refundId, orderId: q.orderId, cancellationId: q.cancellationId, amount: q.amount, attempt: q.attempt });
+        const snapshot = await this.#refundOpsSnapshot(tx, locked.refunds, locked.target);
+        const verdict = evaluateMerchRefundOp(snapshot, {
+          action: 'REFUND_RESEND',
+          targetId: q.refundId,
+          orderId: q.orderId,
+          cancellationId: q.cancellationId,
+          attempt: q.attempt,
+          amount: q.amount,
+        });
+        if (!verdict.eligible) return { status: 'INELIGIBLE', code: verdict.code } as const;
+        const target = locked.target;
+        const result: MerchRefundOpRearmResult = {
+          outcome: 'REARMED',
+          kind: 'REFUND_RESEND',
+          refundId: target.refundId,
+          cancellationId: verdict.firstRefundId,
+          orderId: target.orderId,
+          amount: target.amount,
+          attempt: q.attempt,
+          requeuedAt: new Date(q.nowMs).toISOString(),
+        };
+        const inserted = await this.#insertRefundOp(tx, q.approvalId, kind, target.refundId, target.orderId, verdict.firstRefundId, target.amount, q.attempt, null, null, result, q.nowMs);
+        if (!inserted) {
+          const winner = await this.#readRefundOp(tx, q.approvalId);
+          if (!winner) throw new RefundOpsStoreConflict();
+          return this.#replayRefundOp(winner, kind, { refundId: q.refundId, orderId: q.orderId, cancellationId: q.cancellationId, amount: q.amount, attempt: q.attempt });
+        }
+        const now = new Date(q.nowMs);
+        const updated = await tx.execute(sql`
+          update merch_refund
+             set status = 'REQUESTED', attempts = 0, fail_reason = null, account_required_at = null, next_at = ${now}, alerted = false, updated_at = ${now}
+           where id = ${target.refundId} and status = 'REJECTED'
+           returning id`);
+        if ((updated.rowCount ?? updated.rows.length) === 0) throw new RefundOpsStoreConflict();
+        await tx.execute(sql`update merch_refund_item set resolved_at = null where refund_id = ${target.refundId}`);
+        return { status: 'OK', result } as const;
+      });
+    } catch (e) {
+      if (e instanceof RefundOpsStoreConflict) return { status: 'CONFLICT', ...(e.code ? { code: e.code } : {}) };
+      if (isUniqueViolation(e)) return { status: 'CONFLICT', code: 'merch-cancel-not-allowed' };
+      throw e;
+    }
+  }
+
+  async refundOpsConfirm(q: MerchRefundOpsConfirmRequest): Promise<MerchRefundOpWriteResult> {
+    const kind = 'REFUND_CONFIRM' as const;
+    try {
+      return await this.db.transaction(async (tx) => {
+        const replayFields = {
+          refundId: q.refundId,
+          orderId: q.orderId,
+          cancellationId: q.cancellationId,
+          amount: q.amount,
+          attempt: q.attempt,
+          requestedBy: q.requestedBy,
+          approvedBy: q.approvedBy,
+        };
+        const existing = await this.#readRefundOp(tx, q.approvalId);
+        if (existing) return this.#replayRefundOp(existing, kind, replayFields);
+        const locked = await this.#lockOrderAndRefunds(tx, q.refundId);
+        if (!locked.target) return { status: 'INELIGIBLE', code: 'REFUND_NOT_FOUND' } as const;
+        if (!locked.order) return { status: 'INELIGIBLE', code: 'ORDER_NOT_FOUND' } as const;
+        const raced = await this.#readRefundOp(tx, q.approvalId);
+        if (raced) return this.#replayRefundOp(raced, kind, replayFields);
+        const snapshot = await this.#refundOpsSnapshot(tx, locked.refunds, locked.target);
+        const verdict = evaluateMerchRefundOp(snapshot, {
+          action: 'RECORD_PG_REFUND',
+          targetId: q.refundId,
+          orderId: q.orderId,
+          cancellationId: q.cancellationId,
+          attempt: q.attempt,
+          amount: q.amount,
+        });
+        if (!verdict.eligible) return { status: 'INELIGIBLE', code: verdict.code } as const;
+        const target = locked.target;
+        const result: MerchRefundOpConfirmResult = {
+          outcome: 'REFUNDED',
+          kind: 'REFUND_CONFIRM',
+          refundId: target.refundId,
+          cancellationId: verdict.firstRefundId,
+          orderId: target.orderId,
+          amount: target.amount,
+          attempt: q.attempt,
+          itemIds: [...target.itemIds],
+        };
+        const inserted = await this.#insertRefundOp(tx, q.approvalId, kind, target.refundId, target.orderId, verdict.firstRefundId, target.amount, q.attempt, q.requestedBy, q.approvedBy, result, q.nowMs);
+        if (!inserted) {
+          const winner = await this.#readRefundOp(tx, q.approvalId);
+          if (!winner) throw new RefundOpsStoreConflict();
+          return this.#replayRefundOp(winner, kind, replayFields);
+        }
+        const now = new Date(q.nowMs);
+        if (target.itemIds.length > 0) {
+          if (target.kind === 'UNCLAIMED') {
+            await tx.execute(sql`
+              update merch_order_item set status = 'REFUNDED', refunded_amount = quantity * unit_amount
+              where id = any(${sql.param(target.itemIds)}::uuid[]) and status = 'CANCELLED'`);
+          } else {
+            await tx.execute(sql`
+              update merch_order_item set status = 'REFUNDED', cancel_reason = 'USER_CANCEL', refunded_amount = quantity * unit_amount
+              where id = any(${sql.param(target.itemIds)}::uuid[]) and status in ('READY', 'CANCELLED')`);
+          }
+        }
+        const updated = await tx.execute(sql`
+          update merch_refund set status = 'CANCELLED', fail_reason = null, next_at = null, updated_at = ${now}
+           where id = ${target.refundId} and status = 'REJECTED'
+           returning id`);
+        if ((updated.rowCount ?? updated.rows.length) === 0) throw new RefundOpsStoreConflict();
+        await tx.execute(sql`update merch_refund_item set resolved_at = ${now} where refund_id = ${target.refundId}`);
+        return { status: 'OK', result } as const;
+      });
+    } catch (e) {
+      if (e instanceof RefundOpsStoreConflict) return { status: 'CONFLICT', ...(e.code ? { code: e.code } : {}) };
+      if (isUniqueViolation(e)) return { status: 'CONFLICT', code: 'merch-cancel-not-allowed' };
+      throw e;
+    }
+  }
+
+  async #refundOpsSnapshot(db: Database['db'] | DbTransaction, refunds: RefundRow[], target: RefundRow): Promise<MerchRefundOpsSnapshot> {
+    if (target.itemIds.length === 0) return { refunds, refundItems: [], itemStatuses: new Map() };
+    const refundItems = rowsOf(
+      await db.execute(sql`select refund_id, item_id, resolved_at from merch_refund_item where item_id = any(${sql.param(target.itemIds)}::uuid[])`),
+    ).map((r) => ({ refundId: String(r.refund_id), itemId: String(r.item_id), resolvedAtMs: d(r.resolved_at)?.getTime() ?? null }));
+    const items = rowsOf(await db.execute(sql`select id, status from merch_order_item where id = any(${sql.param(target.itemIds)}::uuid[])`));
+    return { refunds, refundItems, itemStatuses: new Map(items.map((r) => [String(r.id), String(r.status)])) };
+  }
+
+  async #lockOrderAndRefunds(tx: DbTransaction, refundId: string): Promise<{ order: { id: string; status: string } | undefined; refunds: RefundRow[]; target: RefundRow | undefined }> {
+    if (!UUID.test(refundId)) return { order: undefined, refunds: [], target: undefined };
+    const probe = rowsOf(await tx.execute(sql`select order_id from merch_refund where id = ${refundId}`))[0];
+    if (!probe) return { order: undefined, refunds: [], target: undefined };
+    const orderId = String(probe.order_id);
+    const orderRow = rowsOf(await tx.execute(sql`select id, status from merch_order where id = ${orderId} for update`))[0];
+    if (!orderRow) return { order: undefined, refunds: [], target: undefined };
+    const refunds = rowsOf(await tx.execute(sql`select * from merch_refund where order_id = ${orderId} order by created_at, id for update`)).map(refundOf);
+    return { order: { id: String(orderRow.id), status: String(orderRow.status) }, refunds, target: refunds.find((r) => r.refundId === refundId) };
+  }
+
+  async #readRefundOp(db: Database['db'] | DbTransaction, approvalId: string): Promise<RefundOpDbRow | undefined> {
+    if (!UUID.test(approvalId)) return undefined;
+    return rowsOf(await db.execute(sql`select * from merch_refund_op where approval_id = ${approvalId}`))[0] as unknown as RefundOpDbRow | undefined;
+  }
+
+  async #insertRefundOp(
+    tx: DbTransaction,
+    approvalId: string,
+    kind: MerchRefundOpKind,
+    refundId: string,
+    orderId: string,
+    cancellationId: string,
+    amount: number,
+    attempt: number,
+    requestedBy: string | null,
+    approvedBy: string | null,
+    result: MerchRefundOpRearmResult | MerchRefundOpConfirmResult,
+    nowMs: number,
+  ): Promise<boolean> {
+    const inserted = rowsOf(
+      await tx.execute(sql`
+        insert into merch_refund_op (approval_id, kind, refund_id, order_id, cancellation_id, amount, attempt, requested_by, approved_by, result, created_at)
+        values (${approvalId}, ${kind}, ${refundId}, ${orderId}, ${cancellationId}, ${amount}, ${attempt}, ${requestedBy}, ${approvedBy}, ${JSON.stringify(result)}::jsonb, ${new Date(nowMs)})
+        on conflict (approval_id) do nothing
+        returning approval_id`),
+    );
+    return inserted.length > 0;
+  }
+
+  #replayRefundOp(
+    existing: RefundOpDbRow,
+    kind: MerchRefundOpKind,
+    q: { refundId: string; orderId: string; cancellationId: string; amount: number; attempt: number; requestedBy?: string; approvedBy?: string },
+  ): MerchRefundOpWriteResult {
+    const sameId = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+    const same =
+      existing.kind === kind &&
+      sameId(String(existing.refund_id), q.refundId) &&
+      sameId(String(existing.order_id), q.orderId) &&
+      sameId(String(existing.cancellation_id), q.cancellationId) &&
+      Number(existing.amount) === q.amount &&
+      Number(existing.attempt) === q.attempt &&
+      (q.requestedBy === undefined || existing.requested_by === q.requestedBy) &&
+      (q.approvedBy === undefined || existing.approved_by === q.approvedBy);
+    if (!same) return { status: 'CONFLICT' };
+    return { status: 'OK', result: opResultOf(existing.result) as MerchRefundOpRearmResult | MerchRefundOpConfirmResult };
   }
 
   async refundResult(

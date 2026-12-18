@@ -289,3 +289,29 @@ export const merchRefundItem = pgTable(
     index('merch_refund_item_refund_idx').on(t.refundId),
   ],
 );
+
+/**
+ * 운영 결제 도구 2·3의 굿즈 환불 원장 기록(0085, FEAT-payment-ops-tools-2026-12-18, ADR-0477, docs/data.md merch_refund_op).
+ * approval_id가 멱등키다. 원문·개인정보·사유 글은 두지 않는다
+ */
+export const merchRefundOp = pgTable(
+  'merch_refund_op',
+  {
+    approvalId: uuid('approval_id').primaryKey(),
+    kind: text('kind').notNull(),
+    refundId: uuid('refund_id').notNull(),
+    orderId: uuid('order_id').notNull(),
+    cancellationId: uuid('cancellation_id').notNull(),
+    amount: integer('amount').notNull(),
+    attempt: integer('attempt').notNull(),
+    requestedBy: text('requested_by'),
+    approvedBy: text('approved_by'),
+    result: jsonb('result').notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [
+    check('merch_refund_op_kind_check', sql`${t.kind} in ('REFUND_RESEND', 'REFUND_CONFIRM')`),
+    check('merch_refund_op_amount_check', sql`${t.amount} > 0`),
+    check('merch_refund_op_attempt_check', sql`${t.attempt} >= 0 and ${t.attempt} <= 3`),
+  ],
+);

@@ -238,3 +238,28 @@ export const compensation = pgTable(
     index('compensation_account_notice_due_idx').on(t.accountNoticeNextAt).where(sql`${t.status} = 'ACCOUNT_PENDING'`),
   ],
 );
+
+/**
+ * 운영 결제 도구 2·3의 티켓 환불 원장 기록(0051, FEAT-payment-ops-tools-2026-12-18, ADR-0477, docs/data.md order_cancellation_refund_op).
+ * approval_id가 멱등키이고 같은 승인 ID의 다시 실행은 저장 결과를 그대로 돌려준다. 원문·개인정보·사유 글은 두지 않는다
+ */
+export const orderCancellationRefundOp = pgTable(
+  'order_cancellation_refund_op',
+  {
+    approvalId: uuid('approval_id').primaryKey(),
+    kind: text('kind').notNull(),
+    cancellationId: uuid('cancellation_id').notNull(),
+    orderId: uuid('order_id').notNull(),
+    amount: integer('amount').notNull(),
+    attempt: integer('attempt').notNull(),
+    requestedBy: text('requested_by'),
+    approvedBy: text('approved_by'),
+    result: jsonb('result').notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [
+    check('order_cancellation_refund_op_kind_check', sql`${t.kind} in ('REFUND_RESEND', 'REFUND_CONFIRM')`),
+    check('order_cancellation_refund_op_amount_check', sql`${t.amount} > 0`),
+    check('order_cancellation_refund_op_attempt_check', sql`${t.attempt} >= 0 and ${t.attempt} <= 3`),
+  ],
+);

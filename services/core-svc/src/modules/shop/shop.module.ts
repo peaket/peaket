@@ -14,6 +14,7 @@ import { MerchPartner } from './application/merch-partner.js';
 import { MerchPayment } from './application/merch-payment.js';
 import { MerchRefundAccount } from './application/merch-refund-account.js';
 import { MerchRefundRetry } from './application/merch-refund-retry.js';
+import { ShopRefundOps } from './application/shop-refund-ops.js';
 import { MerchReturn } from './application/merch-return.js';
 import { TicketAddons } from './application/ticket-addons.js';
 import { type ShopLogger, ShopSignals, silentShopLogger } from './application/shop-signals.js';
@@ -63,6 +64,7 @@ import { ShopProductController } from './inbound/shop-product.controller.js';
 import { PartnerMerchController } from './inbound/partner-merch.controller.js';
 import { InternalMerchFansController } from './inbound/internal-merch-fans.controller.js';
 import { InternalMerchSettlementController } from './inbound/internal-merch-settlement.controller.js';
+import { InternalMerchRefundOpsController } from './inbound/internal-merch-refund-ops.controller.js';
 import { ShopOrderController } from './inbound/shop-order.controller.js';
 import { TicketAddonController } from './inbound/ticket-addon.controller.js';
 
@@ -212,12 +214,17 @@ export class ShopModule {
         inject: [SHOP_ORDER_STORE, MERCH_PAYMENTS, CLOCK, SHOP_LOGGER],
       },
       {
+        provide: ShopRefundOps,
+        useFactory: (store: ShopOrderStore, clock: Clock) => new ShopRefundOps({ store, clock }),
+        inject: [SHOP_ORDER_STORE, CLOCK],
+      },
+      {
         provide: TicketAddons,
         useFactory: (store: ShopOrderStore, held: HeldTicketsPort, orders: CreateMerchOrder) => new TicketAddons({ store, held, orders }),
         inject: [SHOP_ORDER_STORE, HELD_TICKETS, CreateMerchOrder],
       },
     ];
-    const controllers = [PartnerProductController, ShopProductController, PartnerMerchController, InternalMerchSettlementController, InternalMerchFansController, ShopOrderController, TicketAddonController];
+    const controllers = [PartnerProductController, ShopProductController, PartnerMerchController, InternalMerchSettlementController, InternalMerchFansController, InternalMerchRefundOpsController, ShopOrderController, TicketAddonController];
     if (o.storage === 'database') {
       return {
         module: ShopModule,

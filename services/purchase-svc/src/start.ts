@@ -77,6 +77,7 @@ import {
   DrizzleEventRefundTargets,
   DrizzleFraudCancellationStore,
   DrizzlePendingCancellationConversions,
+  DrizzleRefundOps,
   DrizzleSeatReturns,
   DrizzleWithdrawalTickets,
   EVENT_REFUND_TICKET_DEADLINE_MS,
@@ -471,6 +472,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
       compensationSignals: { inc: (result) => refundSignals.compensation(result) },
       // 발권 전(APPROVED) 주문의 시스템 잘못 환불은 사유 EXCEPTION 보상을 시작한다(ADR-0423 결정 7). 보상 실행기는 아래 booking 조립과 릴레이 리더가 같은 표를 돈다
       approvalCompensations: new DrizzleCompensation({ database, store: new DrizzleOrderStore(orderStoreOptions), clock: systemClock }),
+      // 운영 결제 도구 2·3: 티켓 환불 재전송·원장 확인(ADR-0477). 주문 전이·Outbox는 기존 DrizzleOrderStore를 쓴다
+      refundOpsStore: new DrizzleRefundOps(database, new DrizzleOrderStore(orderStoreOptions)),
       ...(fanReauth ? { reauth: fanReauth } : {}),
     };
   }

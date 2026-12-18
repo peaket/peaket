@@ -1,5 +1,12 @@
 // shop 주문·정산 원천·재고·결제 포트(BAT-610, BAT-600, BAT-605, ADR-0300·ADR-0301·ADR-0313~0315). 메모리(단위 시험)와 Drizzle·Redis·gRPC(운영)가 같은 모양을 쓴다.
 import type { RefundAccountValue } from '@peaket/validation/refund-account';
+import type {
+  MerchRefundOpWriteResult,
+  MerchRefundOpsCheckQuery,
+  MerchRefundOpsCheckView,
+  MerchRefundOpsConfirmRequest,
+  MerchRefundOpsResendRequest,
+} from './merch-refund-ops.js';
 import type { MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem } from './merch.js';
 import type {
   AcceptBody,
@@ -505,6 +512,13 @@ export interface ShopOrderStore {
   applyReturn(once: IdempotencyRequest, i: NewReturn): Promise<{ kind: 'created'; orderId: string } | { kind: 'replay'; resultRef: string }>;
   /** 다음 시각이 된 구매자 취소 환급(USER_CANCEL·RETURN, 계좌를 기다리지 않음) */
   dueUserRefunds(nowMs: number, limit: number): Promise<RefundRow[]>;
+  // ---- 운영 결제 도구 2·3: 굿즈 환불 재전송·원장 확인(FEAT-payment-ops-tools-2026-12-18, ADR-0477) ----
+  /** 도메인 사전 확인(쓰기 없음). 환급 행이 없어도 eligible:false를 돌려준다 */
+  refundOpsCheck(q: MerchRefundOpsCheckQuery): Promise<MerchRefundOpsCheckView>;
+  /** 사슬 끝을 같은 사슬 첫 ID·시도로 되살린다(REFUND_RESEND). 주문 행 잠금 안에서 확인·쓰기를 한 트랜잭션으로 한다 */
+  refundOpsResend(q: MerchRefundOpsResendRequest): Promise<MerchRefundOpWriteResult>;
+  /** 결제사가 이미 성공한 취소를 사슬 끝과 항목에 확인한다(REFUND_CONFIRM). 주문 행 잠금 안에서 한 트랜잭션이다 */
+  refundOpsConfirm(q: MerchRefundOpsConfirmRequest): Promise<MerchRefundOpWriteResult>;
   /** 입금 대기로 바꾼다(CREATED일 때만). 재고 예약을 입금 기한 + 10분 [가정]까지 늘릴 값을 돌려준다(ADR-0314) */
   applyAwaitingDeposit(orderId: string, x: { paymentId: string; pg: ShopPg | undefined; depositDueAtMs: number | undefined; nowMs: number }): Promise<{ orderId: string; accountId: string; deadline: Date; limited: LimitedLine[] } | undefined>;
   /** 입금 기한 + 10분이 지난 AWAITING_DEPOSIT 주문(끝낼 대상) */

@@ -135,6 +135,13 @@ export { DrizzleWithdrawalTickets } from './adapters/db/drizzle-account-withdraw
 export { ApprovalRefunds, type ApprovalRefundDeps, type ApprovalRefundInput, type ApprovalRefundKind, type ApprovalRefundResult, type ApprovalRefundStatus } from './application/approval-refund.js';
 export { ApprovalRefundController } from './inbound/approval-refund.controller.js';
 export { RefundModule, type RefundModuleDeps } from './refund.module.js';
+// 운영 결제 도구 2·3: 티켓 환불 재전송·원장 확인(FEAT-payment-ops-tools-2026-12-18, ADR-0477)
+export { REFUND_OP_KINDS, REFUND_OPS_ACTIONS, evaluateTicketRefundOp, type RefundOpConfirmResult, type RefundOpKind, type RefundOpRearmResult, type RefundOpWriteResult, type RefundOpsAction, type RefundOpsCancellationRow, type RefundOpsCheckQuery, type RefundOpsCheckView } from './domain/refund-ops.js';
+export type { RefundOpsStore } from './domain/ports.js';
+export { RefundOps, type RefundOpsDeps } from './application/refund-ops.js';
+export { MemoryRefundOpsStore, type MemoryApprovalRefund, type MemoryEventRefundItem, type MemoryOrderOutboxEvent, type MemoryRefundOpRow, type MemoryRefundOpsOrder } from './adapters/memory-refund-ops.js';
+export { DrizzleRefundOps } from './adapters/db/drizzle-cancellation.js';
+export { InternalRefundOpsController } from './inbound/internal-refund-ops.controller.js';
 export { TicketCancellationController, unavailableReauth } from './inbound/ticket-cancellation.controller.js';
 // BAT-415-reauth(팬 취소의 재인증 확인, docs/features/transfer-refund.md §3.1)
 export { ReauthUnavailable } from './domain/ports.js';

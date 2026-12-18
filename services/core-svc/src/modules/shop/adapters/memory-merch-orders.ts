@@ -19,6 +19,7 @@ import type {
   ShopOrderStore,
   UnclaimedCandidate,
 } from '../domain/merch-ports.js';
+import { evaluateMerchRefundOp, type MerchRefundOpConfirmResult, type MerchRefundOpKind, type MerchRefundOpRearmResult, type MerchRefundOpRow, type MerchRefundOpWriteResult, type MerchRefundOpsCheckQuery, type MerchRefundOpsCheckView, type MerchRefundOpsConfirmRequest, type MerchRefundOpsResendRequest } from '../domain/merch-refund-ops.js';
 import {
   acceptBlocker,
   assertItemsStillRefundable,
@@ -79,6 +80,8 @@ export class MemoryShopOrderStore implements ShopOrderStore {
   readonly refunds = new Map<string, RefundState>();
   /** 진행 중·끝난 항목 환급 자리. 키 `${refundId}|${itemId}` */
   readonly refundItems = new Map<string, RefundItemState>();
+  /** 운영 결제 도구 2·3의 원장 기록(merch_refund_op). 키 approvalId */
+  readonly refundOps = new Map<string, MerchRefundOpRow>();
   readonly slots = new Map<string, PickupSlotRecord>();
   readonly idempotency = new Map<string, { hash: Buffer; resultRef: string }>();
   /** 한국 날짜(YYYY-MM-DD)별 마지막 굿즈 주문번호 일련번호(ADR-0396) */
@@ -558,6 +561,176 @@ export class MemoryShopOrderStore implements ShopOrderStore {
       .sort((a, b) => (a.nextAtMs ?? 0) - (b.nextAtMs ?? 0))
       .slice(0, limit)
       .map(({ resolvedAtMs: _r, ...r }) => ({ ...r, ...this.#placeInChain(r.refundId) }));
+  }
+
+  // ---- 운영 결제 도구 2·3: 굿즈 환불 재전송·원장 확인(FEAT-payment-ops-tools-2026-12-18, ADR-0477) ----
+
+  #refundOpsSnapshot(orderId: string) {
+    return {
+      refunds: this.#refundsOf(orderId),
+      refundItems: [...this.refundItems.values()].map((c) => ({ refundId: c.refundId, itemId: c.itemId, resolvedAtMs: c.resolvedAtMs })),
+      itemStatuses: new Map([...this.items.values()].map((i) => [i.itemId, i.status])),
+    };
+  }
+
+  async refundOpsCheck(q: MerchRefundOpsCheckQuery): Promise<MerchRefundOpsCheckView> {
+    const target = this.refunds.get(q.targetId);
+    const verdict = evaluateMerchRefundOp(this.#refundOpsSnapshot(target?.orderId ?? q.orderId), q);
+    return {
+      eligible: verdict.eligible,
+      ...(verdict.eligible ? {} : { code: verdict.code }),
+      targetId: q.targetId,
+      orderId: q.orderId,
+      amount: q.amount,
+      cancellationId: q.cancellationId,
+      attempt: q.attempt,
+    };
+  }
+
+  async refundOpsResend(q: MerchRefundOpsResendRequest): Promise<MerchRefundOpWriteResult> {
+    const found = this.refunds.get(q.refundId);
+    const lockOrderId = found?.orderId ?? q.orderId;
+    return this.#withOrderLock(lockOrderId, () => {
+      const existing = this.refundOps.get(q.approvalId);
+      if (existing) return this.#replayRefundOp(existing, 'REFUND_RESEND', { refundId: q.refundId, orderId: q.orderId, cancellationId: q.cancellationId, amount: q.amount, attempt: q.attempt });
+      const verdict = evaluateMerchRefundOp(this.#refundOpsSnapshot(found?.orderId ?? q.orderId), {
+        action: 'REFUND_RESEND',
+        targetId: q.refundId,
+        orderId: q.orderId,
+        cancellationId: q.cancellationId,
+        attempt: q.attempt,
+        amount: q.amount,
+      });
+      if (!verdict.eligible) return { status: 'INELIGIBLE', code: verdict.code } as const;
+      const target = this.refunds.get(verdict.target.refundId)!;
+      const result: MerchRefundOpRearmResult = {
+        outcome: 'REARMED',
+        kind: 'REFUND_RESEND',
+        refundId: target.refundId,
+        cancellationId: verdict.firstRefundId,
+        orderId: target.orderId,
+        amount: target.amount,
+        attempt: q.attempt,
+        requeuedAt: new Date(q.nowMs).toISOString(),
+      };
+      this.refundOps.set(q.approvalId, {
+        approvalId: q.approvalId,
+        kind: 'REFUND_RESEND',
+        refundId: target.refundId,
+        orderId: target.orderId,
+        cancellationId: verdict.firstRefundId,
+        amount: target.amount,
+        attempt: q.attempt,
+        requestedBy: null,
+        approvedBy: null,
+        result: { ...result },
+        createdAt: new Date(q.nowMs),
+      });
+      target.status = 'REQUESTED';
+      target.attempts = 0;
+      target.failReason = null;
+      target.accountRequiredAtMs = null;
+      target.nextAtMs = q.nowMs;
+      target.alerted = false;
+      target.resolvedAtMs = null;
+      for (const c of this.refundItems.values()) if (c.refundId === target.refundId) c.resolvedAtMs = null;
+      this.writes++;
+      return { status: 'OK', result } as const;
+    });
+  }
+
+  async refundOpsConfirm(q: MerchRefundOpsConfirmRequest): Promise<MerchRefundOpWriteResult> {
+    const found = this.refunds.get(q.refundId);
+    const lockOrderId = found?.orderId ?? q.orderId;
+    return this.#withOrderLock(lockOrderId, () => {
+      const existing = this.refundOps.get(q.approvalId);
+      if (existing) {
+        return this.#replayRefundOp(existing, 'REFUND_CONFIRM', {
+          refundId: q.refundId,
+          orderId: q.orderId,
+          cancellationId: q.cancellationId,
+          amount: q.amount,
+          attempt: q.attempt,
+          requestedBy: q.requestedBy,
+          approvedBy: q.approvedBy,
+        });
+      }
+      const verdict = evaluateMerchRefundOp(this.#refundOpsSnapshot(found?.orderId ?? q.orderId), {
+        action: 'RECORD_PG_REFUND',
+        targetId: q.refundId,
+        orderId: q.orderId,
+        cancellationId: q.cancellationId,
+        attempt: q.attempt,
+        amount: q.amount,
+      });
+      if (!verdict.eligible) return { status: 'INELIGIBLE', code: verdict.code } as const;
+      const target = this.refunds.get(verdict.target.refundId)!;
+      const result: MerchRefundOpConfirmResult = {
+        outcome: 'REFUNDED',
+        kind: 'REFUND_CONFIRM',
+        refundId: target.refundId,
+        cancellationId: verdict.firstRefundId,
+        orderId: target.orderId,
+        amount: target.amount,
+        attempt: q.attempt,
+        itemIds: [...target.itemIds],
+      };
+      this.refundOps.set(q.approvalId, {
+        approvalId: q.approvalId,
+        kind: 'REFUND_CONFIRM',
+        refundId: target.refundId,
+        orderId: target.orderId,
+        cancellationId: verdict.firstRefundId,
+        amount: target.amount,
+        attempt: q.attempt,
+        requestedBy: q.requestedBy,
+        approvedBy: q.approvedBy,
+        result: { ...result },
+        createdAt: new Date(q.nowMs),
+      });
+      target.status = 'CANCELLED';
+      target.nextAtMs = null;
+      target.failReason = null;
+      target.resolvedAtMs = q.nowMs;
+      for (const id of target.itemIds) {
+        const item = this.items.get(id);
+        if (!item) continue;
+        if (target.kind === 'UNCLAIMED') {
+          if (item.status === 'CANCELLED') {
+            item.status = 'REFUNDED';
+            item.refundedAmount = item.quantity * item.unitAmount;
+          }
+        } else if (item.status === 'READY' || item.status === 'CANCELLED') {
+          item.status = 'REFUNDED';
+          item.cancelReason = 'USER_CANCEL';
+          item.refundedAmount = item.quantity * item.unitAmount;
+        }
+      }
+      for (const c of this.refundItems.values()) if (c.refundId === target.refundId) c.resolvedAtMs = q.nowMs;
+      this.writes++;
+      return { status: 'OK', result } as const;
+    });
+  }
+
+  #replayRefundOp(
+    existing: MerchRefundOpRow,
+    kind: MerchRefundOpKind,
+    q: { refundId: string; orderId: string; cancellationId: string; amount: number; attempt: number; requestedBy?: string; approvedBy?: string },
+  ): MerchRefundOpWriteResult {
+    const sameId = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+    if (
+      existing.kind !== kind ||
+      !sameId(existing.refundId, q.refundId) ||
+      !sameId(existing.orderId, q.orderId) ||
+      !sameId(existing.cancellationId, q.cancellationId) ||
+      existing.amount !== q.amount ||
+      existing.attempt !== q.attempt ||
+      (q.requestedBy !== undefined && existing.requestedBy !== q.requestedBy) ||
+      (q.approvedBy !== undefined && existing.approvedBy !== q.approvedBy)
+    ) {
+      return { status: 'CONFLICT' };
+    }
+    return { status: 'OK', result: existing.result as unknown as MerchRefundOpRearmResult | MerchRefundOpConfirmResult };
   }
 
   async refundResult(

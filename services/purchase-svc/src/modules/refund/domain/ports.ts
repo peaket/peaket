@@ -12,6 +12,7 @@ import type {
   TicketCancelAnswer,
 } from './cancellation.js';
 import type { FraudCancelTarget, FraudRefundProgress, FraudTicketResult } from './fraud-cancellation.js';
+import type { RefundOpWriteResult, RefundOpsCheckQuery, RefundOpsCheckView } from './refund-ops.js';
 import type { CompensationPage, CompensationRecord, CompensationStatus, CompensationView } from './compensation.js';
 import type { BusinessCalendar } from './refund-policy.js';
 
@@ -320,6 +321,38 @@ export interface RefundAccountWrites {
    * 같은 키의 답을 재생하기 전에 현재 지문과 견주어 다르면 422 idempotency-key-reused를 던진다(RV-24). 없으면(대역) 견주지 않는다
    */
   requestHashOf?(q: { readonly accountRef: string; readonly key: string; readonly operation: 'REFUND_ACCOUNT' }): Promise<Uint8Array | undefined>;
+}
+
+// ---- 운영 결제 도구 2·3: 티켓 환불 재전송·원장 확인(FEAT-payment-ops-tools-2026-12-18, ADR-0477) ----
+
+/**
+ * 환불 도구 저장소(운영은 purchase DB, 시험은 MemoryRefundOpsStore). 확인은 읽기 전용이고,
+ * 재전송·확인 실행은 한 트랜잭션에서 주문 행 → order_cancellation 행 잠금 순서로 같은 조건을 다시 보고 쓴다.
+ * 같은 approvalId의 op 행이 이미 있으면 같은 대상·금액·시도·종류일 때 저장 결과를 돌려주고 다르면 CONFLICT다.
+ */
+export interface RefundOpsStore {
+  /** 도메인 사전 확인(쓰기 없음). 대상 행이 없어도 200으로 eligible:false를 돌려준다 */
+  check(q: RefundOpsCheckQuery): Promise<RefundOpsCheckView>;
+  /** 같은 시도로 다시 깨운다(REFUND_RESEND). 결제사를 부르지 않는다 */
+  resend(q: {
+    readonly approvalId: string;
+    readonly cancellationId: string;
+    readonly orderId: string;
+    readonly attempt: number;
+    readonly amount: number;
+    readonly nowMs: number;
+  }): Promise<RefundOpWriteResult>;
+  /** 결제사가 이미 성공한 취소를 원장에 확인한다(REFUND_CONFIRM). 결제사를 부르지 않는다 */
+  confirm(q: {
+    readonly approvalId: string;
+    readonly requestedBy: string;
+    readonly approvedBy: string;
+    readonly cancellationId: string;
+    readonly orderId: string;
+    readonly attempt: number;
+    readonly amount: number;
+    readonly nowMs: number;
+  }): Promise<RefundOpWriteResult>;
 }
 
 /** 상태 전이와 같은 문장에서 쓰는 계좌 다시 받기 답(취소 행의 Idempotency-Key와 그 답) */

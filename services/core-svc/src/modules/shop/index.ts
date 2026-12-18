@@ -25,6 +25,9 @@ export { MerchCancel, type CancellationBody, type CancellationView, type MerchCa
 export { MerchRefundAccount, type MerchRefundAccountDeps, type MerchRefundAccountInput } from './application/merch-refund-account.js';
 export { MerchReturn, type MerchReturnDeps, type ReturnBody } from './application/merch-return.js';
 export { MerchRefundRetry, type MerchRefundRetryDeps, type RefundRetryTick, REFUND_RETRY_BATCH } from './application/merch-refund-retry.js';
+export { ShopRefundOps, type ShopRefundOpsDeps } from './application/shop-refund-ops.js';
+export { MERCH_REFUND_OP_KINDS, MERCH_REFUND_OPS_ACTIONS, evaluateMerchRefundOp, type MerchRefundOpConfirmResult, type MerchRefundOpKind, type MerchRefundOpRearmResult, type MerchRefundOpRow, type MerchRefundOpWriteResult, type MerchRefundOpsAction, type MerchRefundOpsCheckQuery, type MerchRefundOpsCheckView, type MerchRefundOpsConfirmRequest, type MerchRefundOpsResendRequest, type MerchRefundOpsSnapshot, type MerchRefundOpsVerdict } from './domain/merch-refund-ops.js';
+export { InternalMerchRefundOpsController } from './inbound/internal-merch-refund-ops.controller.js';
 export { MerchStockExpiry, LIMITED_PRODUCTS_REFRESH_MS, type ExpiryTick, type MerchExpiryDeps } from './application/merch-stock-expiry.js';
 export { MerchOrdersRead, type PaymentStatusView } from './application/merch-orders-read.js';
 export { MerchFansRead, merchFanOrderViewOf, merchTitleOf, type MerchFanOrderView } from './application/merch-fans-read.js';

@@ -25,6 +25,7 @@ GRANT SELECT, INSERT, UPDATE ON "fraud_cancellation_ticket" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "held_event" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "merged_account" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "order_cancellation" TO "purchase_app";
+GRANT SELECT, INSERT ON "order_cancellation_refund_op" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "order_compensation" TO "purchase_app";
 GRANT SELECT, INSERT ON "order_event" TO "purchase_app";
 GRANT SELECT, INSERT, UPDATE ON "order_idempotency" TO "purchase_app";
