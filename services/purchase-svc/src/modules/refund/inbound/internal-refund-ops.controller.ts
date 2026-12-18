@@ -73,6 +73,8 @@ const ConfirmView = z.object({
   orderStatus: z.string().optional(),
 });
 
+const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const callerForbidden = (): ProblemError => new ProblemError({ type: 'forbidden', status: 403, title: '권한이 없습니다', detail: 'ops-svc만 부를 수 있습니다' });
 const invalidBody = (): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
 const conflict = (code?: string): ProblemError =>
@@ -150,11 +152,13 @@ export class InternalRefundOpsController {
     if (request.headers['x-peaket-caller'] !== 'ops-svc') throw callerForbidden();
     const parsed = ConfirmBody.safeParse(body);
     if (!parsed.success) throw invalidBody();
+    const id = cancellationId.toLowerCase();
+    if (!LOWER_UUID.test(id)) throw invalidBody();
     const out = await this.refunds.confirm({
       approvalId: parsed.data.approvalId.toLowerCase(),
       requestedBy: parsed.data.requestedBy,
       approvedBy: parsed.data.approvedBy,
-      cancellationId: cancellationId.toLowerCase(),
+      cancellationId: id,
       orderId: parsed.data.orderId.toLowerCase(),
       attempt: parsed.data.attempt,
       amount: parsed.data.amount,

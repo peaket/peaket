@@ -397,6 +397,16 @@ git diff --check
 - **IR-05**: `services/payment-svc/test/payment-tools-raw-lookup.test.ts`에 `P-T80 ① 취소 요약의 pending이 불리언이 아니면 known 거짓·pending 참으로 닫는다`를 더했다. `corepack pnpm --filter @peaket/payment-svc exec vitest run test/payment-tools-raw-lookup.test.ts` → **19개 중 18 통과·1 실패**. 현재 `normalizeCancelSummary({ known: true, successfulAmounts: [10000] })`가 `{ known: true, successfulAmounts: [10000], pending: false }`를 돌려줘 실패한다.
 - **IR-06**: `services/ops-svc/test/payment-tools.test.ts`에 `P-T80 ⑮ 모양이 틀린 2xx 실행 결과는 승인을 DONE으로 만들지 않고 RESULT_UNKNOWN FAILED로 닫는다`를 더했다. `corepack pnpm --filter @peaket/ops-svc exec vitest run test/payment-tools.test.ts` → **23개 중 22 통과·1 실패**. 현재 payment 보정 200 `{ outcome: 'FAILED' }`를 정규화가 통과시켜 승인이 `status: 'DONE'`·`result.outcome: 'DONE'`으로 저장되어 실패한다. 고침 뒤에는 payment 보정·도메인 확인·환불 재전송 모양 오류 셋 다 `RESULT_UNKNOWN` `FAILED`로 닫히는지 본다.
 
+### part C 구현 리뷰 지적(IR-01~IR-06) 반영(구현 담당, 2026-12-18)
+
+- **IR-01**: `node tools/ci/gateway-routes.mjs --write`로 다섯 게이트웨이 생성 파일을 다시 만들었다. `gateway-routes.mjs --check` 통과, `node --test tools/ci/gateway-routes.test.mjs deploy/gateways/test/route-contract.test.mjs` **61/61 통과**.
+- **IR-02**: `PaymentToolsPanel`의 `clearLookupResult`가 입력 변경 때 `setLookupBusy(false)`로 잠금을 풀고 조회 세대를 올리며, `changeDraft`가 제출 세대(`submitGeneration`)를 올려 늦은 제출 응답의 `createdId`·안내 반영을 막는다. 콘솔 모델+배선 시험 **16/16 통과**(배선 9개 중 새 IR-02 둘 포함).
+- **IR-03**: `docs/data.md` 새 표 설명을 구현에 맞췄다(`payment_ops_correction` FK 없음·`payment_app SELECT, INSERT`, `order_cancellation_refund_op` `purchase_app SELECT, INSERT`, `merch_refund_op` `cancellation_id uuid`·`core_app SELECT, INSERT`, 이력 표 `attempt int`).
+- **IR-04**: purchase `refund-confirmations` 컨트롤러가 경로 `cancellationId`를 소문자 UUID로 검증해 틀리면 400 `invalid-body`로 닫는다. purchase 환불 도구 시험 **23/23 통과**.
+- **IR-05**: payment `normalizeCancelSummary`가 `known:true`라도 `pending`이 불리언이 아니면 `unknownCancelSummary()`를 돌려준다. payment 원문·도구 시험 **2파일 76/76 통과**(원문 19·도구 57).
+- **IR-06**: ops `normalizeResendResult`(`outcome REARMED`·`kind REFUND_RESEND`)·`normalizeLedgerResult`(`outcome RECORDED`)·`normalizeConfirmResult`(`kind REFUND_CONFIRM`·`outcome REFUNDED|ALREADY_REFUNDED`)가 모양이 틀린 2xx 결과를 `null`로 닫아 승인이 `RESULT_UNKNOWN` `FAILED`가 되고 payment 모양 오류 때 도메인 확인을 부르지 않는다. ops 도구 시험 **23/23 통과**.
+- **재검증**: core 굿즈 시험 **31/31**, 회귀 payment 3파일 **78/78**·ops 2파일 **25/25**·core 2파일 **101/101**·purchase 2파일 **29/29**·console 4파일 **56/56**, 다섯 패키지 `turbo run typecheck` **25/25 작업 성공**, `pnpm lint`·`migration-check.mjs check`·`app-role-grants.mjs check`·`git diff --check` 통과, `doc-check` **오류 0·경고 20 통과**. `roles-check`는 이번 수정 커밋 뒤 재검토 커밋이 필요하다는 실패가 남는다.
+
 ## 시험 이의
 
 1. **`services/payment-svc/test/payment-schema.test.ts`의 마이그레이션 목록이 0044를 모른다(구현 담당, 2026-12-18).** 이 파일은 `KNOWN_MIGRATIONS`·SQL 파일 목록·스냅샷 파일 목록을 0043까지 글자로 적어 두고 정확히 같은지 본다. 계획 §5.5가 요구하는 `0044_payment_ops_correction.sql`(+ `0044_snapshot.json`, journal idx 44)을 생성하면 어떤 구현이든 두 시험이 실패한다(`PRF182_PRF183_기록은 0000~0027 차례이고 …`: 38개와 37개, `PRF180_migrations 폴더의 SQL과 스냅샷은 기록에 있는 것뿐이다`). 테스트 담당이 `KNOWN_MIGRATIONS`에 `[44, '0044_payment_ops_correction']` 한 줄과 파일 목록을 더해 고쳐야 한다. 구현 담당은 시험 파일을 고치지 않았다.

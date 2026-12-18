@@ -253,30 +253,30 @@ export function normalizeDomainCheck(raw: unknown): Record<string, unknown> | nu
   return out;
 }
 
-/** 도메인 재전송 실행 결과(티켓·굿즈의 정규화 칸만) */
+/** 도메인 재전송 실행 결과(티켓·굿즈의 정규화 칸만). 모양이 틀리거나 FAILED 2xx면 null(호출자가 RESULT_UNKNOWN으로 닫는다) */
 export function normalizeResendResult(raw: unknown): Record<string, unknown> | null {
   const r = plain(raw);
-  if (!r) return null;
+  if (!r || r.outcome !== 'REARMED' || r.kind !== 'REFUND_RESEND') return null;
   const out: Record<string, unknown> = {};
   for (const key of ['outcome', 'kind', 'refundId', 'cancellationId', 'orderId', 'requeuedAt']) pickString(r, out, key);
   for (const key of ['amount', 'paymentAttempt', 'refundAttempt', 'attempt']) pickNumber(r, out, key);
   return Object.keys(out).length > 0 ? out : null;
 }
 
-/** payment 원장 보정 실행 결과의 안전한 칸만 남긴다 */
+/** payment 원장 보정 실행 결과의 안전한 칸만 남긴다. outcome이 RECORDED가 아니면 null */
 export function normalizeLedgerResult(raw: unknown): Record<string, unknown> | null {
   const r = plain(raw);
-  if (!r) return null;
+  if (!r || r.outcome !== 'RECORDED') return null;
   const out: Record<string, unknown> = {};
   for (const key of ['outcome', 'approvalId', 'paymentId', 'orderId', 'cancellationId', 'targetId', 'paymentStatus', 'rowStatus', 'recordedAt']) pickString(r, out, key);
   for (const key of ['attempt', 'amount', 'cancelledAmount']) pickNumber(r, out, key);
   return Object.keys(out).length > 0 ? out : null;
 }
 
-/** 도메인 확인 실행 결과(티켓·굿즈의 정규화 칸만) */
+/** 도메인 확인 실행 결과(티켓·굿즈의 정규화 칸만). kind가 REFUND_CONFIRM이고 outcome이 REFUNDED/ALREADY_REFUNDED일 때만 통과 */
 export function normalizeConfirmResult(raw: unknown): Record<string, unknown> | null {
   const r = plain(raw);
-  if (!r) return null;
+  if (!r || r.kind !== 'REFUND_CONFIRM' || (r.outcome !== 'REFUNDED' && r.outcome !== 'ALREADY_REFUNDED')) return null;
   const out: Record<string, unknown> = {};
   for (const key of ['outcome', 'kind', 'refundId', 'cancellationId', 'orderId', 'orderStatus']) pickString(r, out, key);
   for (const key of ['amount', 'attempt']) pickNumber(r, out, key);

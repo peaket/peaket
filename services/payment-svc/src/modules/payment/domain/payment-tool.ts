@@ -203,8 +203,8 @@ export function normalizeCancelSummary(value: unknown): PgRawCancelSummary {
   if (typeof value !== 'object' || value === null) return unknownCancelSummary();
   const row = value as { known?: unknown; successfulAmounts?: unknown; pending?: unknown };
   const amountsOk = Array.isArray(row.successfulAmounts) && row.successfulAmounts.every((amount): amount is number => typeof amount === 'number' && Number.isFinite(amount));
-  if (row.known !== true || !amountsOk) return unknownCancelSummary();
-  return { known: true, successfulAmounts: [...(row.successfulAmounts as number[])], pending: row.pending === true };
+  if (row.known !== true || !amountsOk || typeof row.pending !== 'boolean') return unknownCancelSummary();
+  return { known: true, successfulAmounts: [...(row.successfulAmounts as number[])], pending: row.pending };
 }
 
 /** 취소 ID·시도 번호의 결제사 멱등키(cancel-{id}, cancel-{id}-a{n}) */

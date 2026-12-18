@@ -31,6 +31,7 @@ export function PaymentToolsPanel() {
   const [lookupNotice, setLookupNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [lookupBusy, setLookupBusy] = useState(false);
   const lookupRequest = useRef(0);
+  const submitGeneration = useRef(0);
 
   const [domain, setDomain] = useState('TICKET');
   const [targetId, setTargetId] = useState('');
@@ -48,6 +49,7 @@ export function PaymentToolsPanel() {
 
   const clearLookupResult = (): void => {
     lookupRequest.current += 1;
+    setLookupBusy(false);
     setLookup(null);
     setLookupNotice(null);
   };
@@ -89,6 +91,7 @@ export function PaymentToolsPanel() {
   };
 
   const changeDraft = (setter: (v: string) => void, value: string): void => {
+    submitGeneration.current += 1;
     setter(value);
     setNotice(null);
     setFieldError(null);
@@ -105,6 +108,7 @@ export function PaymentToolsPanel() {
     }
     const draftKey = paymentToolDraftKey(parsed);
     const key = submissionKeyOf(submission, draftKey, () => crypto.randomUUID());
+    const generation = submitGeneration.current;
     setSubmission({ draftKey, key });
     setBusy(true);
     setFieldError(null);
@@ -122,6 +126,8 @@ export function PaymentToolsPanel() {
       };
       const options = { headers: { 'Idempotency-Key': key } };
       const out = tool === 'refund' ? await createOpsPaymentRefundResend(body, options) : await createOpsPaymentLedgerCorrection(body, options);
+      // 보낸 초안의 세대가 지금 초안과 다르면 늦게 온 응답으로 새 초안 화면을 덮지 않는다
+      if (generation !== submitGeneration.current) return;
       const kind = tool === 'refund' ? 'PAYMENT_REFUND_RESEND' : 'PAYMENT_LEDGER_CORRECTION';
       const accepted = acceptedOf(out.data, kind);
       if (!accepted.ok) {
@@ -133,6 +139,7 @@ export function PaymentToolsPanel() {
       setCreatedId(accepted.approvalId);
       setNotice({ tone: 'ok', text: tool === 'refund' ? '환불 재전송 요청을 만들었습니다. commander가 승인하면 기존 재시도가 같은 취소 ID로 다시 보냅니다.' : '원장 정리 요청을 만들었습니다. commander가 승인하면 결제사 확인 뒤 원장을 한 번 보정합니다.' });
     } catch (e) {
+      if (generation !== submitGeneration.current) return;
       const problem = paymentToolProblemOf(problemOf(e), statusOf(e));
       setNotice({ tone: 'bad', text: problem.text });
     } finally {
