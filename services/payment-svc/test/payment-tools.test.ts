@@ -113,7 +113,7 @@ function cancelRow(over: Partial<CancelRow> = {}): CancelRow {
 }
 
 /** PaymentTools가 쓰는 저장소 포트의 시험용 메모리 fake. 쓰임새가 부르는 이름과 같은 메서드를 갖는다 */
-function memoryStore(payment: PaymentRow | undefined = defaultPayment(), cancels: CancelRow[] = [cancelRow()]) {
+function memoryStore(payment: PaymentRow | undefined, cancels: CancelRow[] = [cancelRow()]) {
   const payments = new Map<string, PaymentRow>();
   if (payment) payments.set(payment.paymentId, { ...payment });
   const cancelRows = cancels.map((c) => ({ ...c }));
@@ -257,7 +257,8 @@ function rawFound(over: {
 
 function harness(o: { payment?: PaymentRow; cancels?: CancelRow[]; rawQuery?: (ref: string, options?: { timeoutMs?: number }) => Promise<unknown>; guardClosed?: boolean; verifier?: unknown } = {}) {
   const clock = fakeClock({ now: NOW });
-  const store = memoryStore(o.payment, o.cancels);
+  // 생략과 명시적 payment: undefined를 가른다. undefined는 결제 행이 없는 상태다
+  const store = memoryStore('payment' in o ? o.payment : defaultPayment(), 'cancels' in o ? o.cancels : undefined);
   const calls = { rawQuery: [] as { ref: string; timeoutMs?: number }[], cancel: [] as unknown[], guardKinds: [] as string[] };
   const gateway = {
     pg: 'TOSS',
@@ -495,7 +496,7 @@ describe('P-T80 ② 결제사 원문 가림과 32KiB 상한', () => {
     const realGateway = new TossPaymentGateway({ baseUrl: 'http://pg.test', secretKey: 'test_sk_x', clientKey: 'test_ck_x', clock: fakeClock({ now: NOW }), fetch: fetchImpl });
     const rawFs = harness({ rawQuery: (ref) => realGateway.rawQuery!(ref) });
     // 가짜 gateway를 끼운 harness 대신 실제 gateway를 그대로 주입한다
-    const store = memoryStore();
+    const store = memoryStore(defaultPayment());
     const tools: any = new PaymentTools({
       store,
       gateways: { of: (pg: string) => (pg === 'TOSS' ? realGateway : undefined) },
@@ -523,7 +524,7 @@ describe('P-T80 ② 결제사 원문 가림과 32KiB 상한', () => {
       ['rawQuery 없는 어댑터', { of: () => ({ pg: 'TOSS', capabilities: () => ({}), query: async () => ({ kind: 'UNKNOWN' }) }) }, { of: () => ({ circuitClosed: () => true, admitsQuery: () => true, run: async (a: () => Promise<unknown>) => a() }) }, 'UNAVAILABLE'],
       ['차단기 열림', { of: () => ({ pg: 'TOSS', rawQuery: async () => rawFound() }) }, { of: () => ({ circuitClosed: () => false, admitsQuery: () => false, run: async () => { throw new Error('부르면 안 된다'); } }) }, 'CIRCUIT_OPEN'],
     ] as const) {
-      const store = memoryStore();
+      const store = memoryStore(defaultPayment());
       const tools: any = new PaymentTools({
         store,
         gateways,
@@ -959,19 +960,20 @@ describe('P-T80 ⑯ payment 쪽 사전 확인·결과·로그에 원문과 개�
       buyerName: '홍길동',
     };
     const piiValues = ['4330-9999-8888-7777', '010-5555-6666', 'pii-buyer@example.com', '110-999-888888', 'tok_secret_value_123', '홍길동', '김계좌'];
-    const raw = {
+    const piiRaw = (balanceAmount: number, cancelAmount: number) => ({
       paymentKey: TOSS_REF,
       orderId: ORDER_ID,
       status: 'PARTIAL_CANCELED',
       totalAmount: 50_000,
-      balanceAmount: 32_000,
-      cancels: [{ cancelAmount: 18_000, cancelStatus: 'DONE', cardNumber: '4330-9999-8888-7777' }],
+      balanceAmount,
+      cancels: [{ cancelAmount, cancelStatus: 'DONE', cardNumber: '4330-9999-8888-7777' }],
       ...PII,
-    };
+    });
+    const ledgerRaw = piiRaw(32_000, 18_000);
     const f = harness({
       payment: defaultPayment({ status: 'PARTIAL_CANCELED', cancelledAmount: 10_000, amount: 50_000 }),
       cancels: [cancelRow({ attempt: 1, amount: 8_000, status: 'FAILED', expectedBalance: 40_000 })],
-      rawQuery: async () => rawFound({ status: 'PARTIAL_CANCELED', raw, successfulAmounts: [18_000], balanceAmount: 32_000 }),
+      rawQuery: async () => rawFound({ status: 'PARTIAL_CANCELED', raw: ledgerRaw, successfulAmounts: [18_000], balanceAmount: 32_000 }),
       verifier: { verify: async () => correctionFacts() },
     });
     const lookup = await f.tools.getPgLookup({ orderId: ORDER_ID });
@@ -984,10 +986,23 @@ describe('P-T80 ⑯ payment 쪽 사전 확인·결과·로그에 원문과 개�
       expect(lookup.lookup.raw[key], key).toBe(REDACTED_VALUE);
     }
 
-    const resendCheck = await f.tools.refundResendCheck(resendInput());
-    expect(resendCheck.eligible).toBe(true);
+    // 원장 정리 유효 표본: 원장 10,000·FAILED attempt 1 행 8,000·결제사 성공 합 18,000·잔액 32,000
     const correctionCheck = await f.tools.ledgerCorrectionCheck(correctionInput());
     expect(correctionCheck.eligible).toBe(true);
+    // 재전송 유효 표본: 원장 10,000·24시간 지난 REQUESTED attempt 0 행 8,000·기대 잔액 40,000·결제사 성공 합 10,000·잔액 40,000
+    const resendRaw = piiRaw(40_000, 10_000);
+    const resend = harness({
+      payment: defaultPayment({ status: 'PARTIAL_CANCELED', cancelledAmount: 10_000, amount: 50_000 }),
+      cancels: [cancelRow({ attempt: 0, amount: 8_000, status: 'REQUESTED', expectedBalance: 40_000, createdAtMs: NOW - DAY })],
+      rawQuery: async () => rawFound({ status: 'PARTIAL_CANCELED', raw: resendRaw, successfulAmounts: [10_000], balanceAmount: 40_000 }),
+    });
+    const resendCheck = await resend.tools.refundResendCheck(resendInput());
+    expect(resendCheck).toMatchObject({
+      eligible: true,
+      attempt: 0,
+      amount: 8_000,
+      cancelSummary: { known: true, successfulAmounts: [10_000], pending: false },
+    });
     for (const out of [resendCheck, correctionCheck]) {
       const text = JSON.stringify(out);
       for (const value of piiValues) expect(text, value).not.toContain(value);
@@ -998,7 +1013,7 @@ describe('P-T80 ⑯ payment 쪽 사전 확인·결과·로그에 원문과 개�
     const failing = harness({
       payment: defaultPayment({ status: 'PARTIAL_CANCELED', cancelledAmount: 10_000, amount: 50_000 }),
       cancels: [cancelRow({ attempt: 1, amount: 8_000, status: 'FAILED' })],
-      rawQuery: async () => rawFound({ status: 'PARTIAL_CANCELED', raw: { ...raw, cancels: [{ cancelAmount: 18_000, cancelStatus: 'REQUESTED' }] }, pending: true }),
+      rawQuery: async () => rawFound({ status: 'PARTIAL_CANCELED', raw: { ...ledgerRaw, cancels: [{ cancelAmount: 18_000, cancelStatus: 'REQUESTED' }] }, pending: true }),
     });
     const refused = await failing.tools.ledgerCorrectionCheck(correctionInput());
     expect(refused).toMatchObject({ eligible: false, code: 'PG_CANCEL_PENDING' });

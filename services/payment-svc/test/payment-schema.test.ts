@@ -71,6 +71,8 @@ const TAG_0041 = '0041_f06_3_payout_batch_postponed';
 const TAG_0042 = '0042_f06_3_payout_batch_postponed_promoters';
 /** F-09-2-maintenance-functions: 정비 역할이 부르는 파티션 함수 둘. 표는 바꾸지 않는다. 함수의 내용은 tools/ci/partition-functions.test.mjs가 본다 */
 const TAG_0043 = '0043_partition_maintenance_functions';
+/** 운영 결제 도구 원장 보정 표(payment_ops_correction, FEAT-payment-ops-tools-2026-12-18) */
+const TAG_0044 = '0044_payment_ops_correction';
 /** 비워 둔 번호(docs/lanes/coord.md)가 있으면 그 자리를 건너 견준다. 지금은 없다(0022를 BAT-600이 채웠다) */
 const RESERVED_ELSEWHERE = new Set<number>([31]);
 const reservedFile = (f: string) => [...RESERVED_ELSEWHERE].some((n) => f.startsWith(`${String(n).padStart(4, '0')}_`));
@@ -117,6 +119,7 @@ const KNOWN_MIGRATIONS: [number, string][] = [
   [41, TAG_0041],
   [42, TAG_0042],
   [43, TAG_0043],
+  [44, TAG_0044],
 ];
 const ADDED_COLUMN_0012 = 'virtual_account_allowed';
 const ADDED_COLUMN_0014 = 'cancelled_amount';
@@ -705,6 +708,7 @@ describe('마이그레이션 기록(migrations/meta)', () => {
   // BAT-420-rest 리뷰 반영 RV-03(정본 변경 반영, 시험 담당 l3-b420-test): 0023 payment_cancel.fail_reason을 더했다.
   // BAT-600이 비워 두었던 0022(payment.order_kind)를 채웠다. 비워 둔 번호가 다시 생기면 reservedFile이 그 자리를 건너 견준다
   // FIX-invariant-m3: 0028(미수금 이동 기록 표 이름 바꾸기)을 더했다. 시험 이름은 계획(기존 시험 이름 그대로)에 따라 두고 아래 목록·차례만 따라잡는다
+  // FEAT-payment-ops-tools-2026-12-18: 0044(payment_ops_correction)를 더했다. 목록·차례만 따라잡는다
   test('PRF182_PRF183_기록은 0000~0027 차례이고 SQL 파일과 맞는다(0021은 GAT-080 payment_cancel, 0022는 BAT-600 주문 종류, 0023은 fail_reason, 0024는 BAT-425 시도 번호·배상 송금, 0025는 BAT-625 승인 감사, 0026은 BAT-630 보증 충당·KYC 셀러 상태, 0027은 F-07-5 수기 조정·이의 처리)', () => {
     expect(journal.dialect).toBe('postgresql');
     for (const e of journal.entries.filter((x) => RESERVED_ELSEWHERE.has(x.idx))) expect(e.tag, `${e.idx}`).toMatch(new RegExp(`^${String(e.idx).padStart(4, '0')}_`));

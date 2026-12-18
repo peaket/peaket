@@ -320,6 +320,7 @@ git diff --check
   - console-host: `model/payment-tools.ts`가 `paymentLookupOf`·`paymentToolDraftOf`·`paymentToolDraftKey`·`paymentToolProblemOf`·`paymentOpsActionsOf`를 내보내고, `model/live.ts`의 `approvalViewOf`가 새 두 종류와 `paymentOps`(안전한 칸만)를 읽는다. `PaymentToolsPanel.tsx`·`PaymentOpsCard.tsx`를 새로 두고 `ConnectedPage.tsx`에 역할 게이트·`ReauthDialog act="APPROVAL"`·`X-Reauth-Token`·반려 사유 필수·철회 숨김을 배선한다.
   - 계획이 열어 둔 세부(실패 승인 응답 200 보기, `paymentOps.result`의 `{outcome, payment, domain}` 꼴, 도메인 check 응답의 `targetId` 칸)는 시험이 위와 같이 고정했다. 시험 리뷰에서 정본과 어긋나면 고친다.
   - 시험 리뷰 RV-03 고침으로 payment 저장소 fake의 `recordCorrection`이 돌려주는 `APPROVAL_CONFLICT`의 `correction.result`는 저장 결과 꼴이어야 한다. 구현 담당은 `findCorrection`/`recordCorrection`이 준 기존 `payment_ops_correction` 행과 요청의 `domain`·`targetId`·`orderId`·`cancellationId`·`attempt`·`amount`·`pg`를 견줘 같으면 `result`를 200으로, 다르면 409 `payment-ops-correction-conflict`로 답한다(계획 §5.4 2·4번).
+  - 구현 뒤 재실행: 위 기준 트리 실패는 구현 전 이력이다. payment-svc part A 구현 뒤 `## 시험 이의`의 시험 모순 셋을 고치고 세 시험 파일을 다시 돌려 155개 모두 통과했다(아래 `## 시험 이의` '고침 완료').
 
 ## 시험 결과
 
@@ -340,6 +341,13 @@ git diff --check
 1. **`services/payment-svc/test/payment-schema.test.ts`의 마이그레이션 목록이 0044를 모른다(구현 담당, 2026-12-18).** 이 파일은 `KNOWN_MIGRATIONS`·SQL 파일 목록·스냅샷 파일 목록을 0043까지 글자로 적어 두고 정확히 같은지 본다. 계획 §5.5가 요구하는 `0044_payment_ops_correction.sql`(+ `0044_snapshot.json`, journal idx 44)을 생성하면 어떤 구현이든 두 시험이 실패한다(`PRF182_PRF183_기록은 0000~0027 차례이고 …`: 38개와 37개, `PRF180_migrations 폴더의 SQL과 스냅샷은 기록에 있는 것뿐이다`). 테스트 담당이 `KNOWN_MIGRATIONS`에 `[44, '0044_payment_ops_correction']` 한 줄과 파일 목록을 더해 고쳐야 한다. 구현 담당은 시험 파일을 고치지 않았다.
 2. **`services/payment-svc/test/payment-tools.test.ts`의 `memoryStore` 기본 인자 때문에 '결제 없음' 표본이 결제 있는 표본과 같아진다(구현 담당, 2026-12-18).** `memoryStore(payment: PaymentRow | undefined = defaultPayment(), cancels = [cancelRow()])`는 `harness({ payment: undefined, cancels: [] })`에서도 기본값 `defaultPayment()`를 넣는다. 그래서 ⑦의 '결제 없음'(`setup: () => harness({ payment: undefined, cancels: [] })`)과 '취소 행 없음'(`setup: () => harness({ cancels: [] })`)은 저장소 상태가 똑같이 '기본 결제 + 취소 행 0'이다. `PAYMENT_NOT_FOUND`와 `CANCEL_ROW_MISSING`을 동시에 요구하므로 어떤 구현도 둘 다 통과하지 못한다(⑩ '결제 없음'도 같은 상태다). 시험 fake가 `undefined`를 '없음'으로 받게 하거나(`'payment' in o ? o.payment : defaultPayment()`처럼 생략과 명시적 undefined를 가르거나, 없는 결제 전용 harness를 따로 둔다) 고쳐야 한다.
 3. **`services/payment-svc/test/payment-tools.test.ts` ⑯의 `refundResendCheck` 표본이 ⑦의 사전 확인 규칙과 맞지 않는다(구현 담당, 2026-12-18).** ⑯은 `payment`가 `PARTIAL_CANCELED`·`cancelledAmount 10000`, 취소 행이 `attempt 1`·`FAILED`·`amount 8000` 하나, 결제사 성공 합 `[18000]`인데 `resendInput()`(`attempt 0`, `amount 8000`)으로 `eligible:true`를 기대한다. ⑦과 계획 §5.3대로면 대상 `attempt 0` 행이 없고(`CANCEL_ROW_MISSING`), 설령 `attempt 1`을 넘겨도 상태가 `FAILED`(`CANCEL_STATUS`)이며 성공 합 18000이 원장 10000과 달라(`PG_CANCEL_SUM_MISMATCH`) 통과할 수 없다. ⑯은 재전송용 유효 표본(`attempt 0`·`REQUESTED` 행, 성공 합 `[10000]`·잔액 `40000`, 같은 `raw` PII 가림)을 따로 두거나 `ledgerCorrectionCheck`·실행만 확인하도록 고쳐야 한다. ⑯의 조회 원문 가림·정규화 결과·실행 저장 결과·로그의 원문/PII 부재 단언은 구현이 모두 만족한다.
+
+**고침 완료(시험 담당, 2026-12-18).** 위 이의 셋은 모두 시험 파일만 고쳐 닫았고 구현 코드·마이그레이션은 바꾸지 않았다. 이력은 위에 그대로 둔다.
+
+- **TEST-01·TEST-02 (위 이의 2)**: `memoryStore`의 기본 인자를 없애고 `harness`가 `'payment' in o`로 생략(`defaultPayment()`)과 명시적 `payment: undefined`(결제 행 없음)를 가른다. `harness({ payment: undefined, cancels: [] })`는 정말 결제가 없어 ⑦·⑩의 '결제 없음'이 `PAYMENT_NOT_FOUND`를, `harness({ cancels: [] })`는 결제가 있고 행이 없어 `CANCEL_ROW_MISSING`을 본다. 직접 `memoryStore()`를 부르던 자리는 `memoryStore(defaultPayment())`로 맞췄다.
+- **TEST-03 (위 이의 3)**: ⑯을 두 유효 표본으로 나눴다. 원장 정리 표본은 원장 10,000·`FAILED` attempt 1 행 8,000·결제사 성공 합 18,000·잔액 32,000으로 `ledgerCorrectionCheck`·실행·가림을 보고, 재전송 표본은 원장 10,000·24시간 지난 `REQUESTED` attempt 0 행 8,000·기대 잔액 40,000·결제사 성공 합 10,000·잔액 40,000으로 `refundResendCheck` `eligible:true`를 본다. 두 원문 모두 같은 카드·전화·메일·계좌·토큰·이름 PII를 싣고 가림·결과 JSON·로그에 PII와 `"raw"`가 없음을 그대로 단언한다.
+- **TEST-04 (위 이의 1)**: `services/payment-svc/test/payment-schema.test.ts`에 `TAG_0044 = '0044_payment_ops_correction'`과 `[44, TAG_0044]`를 `KNOWN_MIGRATIONS`에 더했다. SQL 파일 목록과 스냅샷 파일 목록은 이 목록에서 만들어지므로 `0044_payment_ops_correction.sql`·`meta/0044_snapshot.json`이 함께 들어간다.
+- **재실행(2026-12-18)**: `corepack pnpm --filter @peaket/payment-svc exec vitest run test/payment-tools-raw-lookup.test.ts test/payment-tools.test.ts test/payment-schema.test.ts` → **3파일 155개 모두 통과**(원문 조회 18, 도구 57, 스키마 80). 실패 0.
 
 ## 리뷰
 
@@ -409,3 +417,4 @@ git diff --check
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T10:28+09:00 | 2026-12-18T10:43+09:00 |
 | review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T10:45+09:00 | 2026-12-18T10:56+09:00 |
 | impl | payment-ops-1218-impl | deepseek-v4.1-flash | 2026-12-18T11:04+09:00 | 2026-12-18T11:38+09:00 |
+| test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T11:38+09:00 | 2026-12-18T11:42+09:00 |
