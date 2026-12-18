@@ -563,6 +563,24 @@ git diff --check
 | 계약·생성물·게이트웨이·배포·정본 | OpenAPI 세 경로의 `x-peaket-roles`·쿠키·`Idempotency-Key`·상태 코드·`no-store`·Problem 유형 422, `ApprovalRequest.kind`/`paymentOps`와 일반 `ApprovalRequestInput` 12종 불변, 생성물 `gen:check`·`api-client test` 통과. 원천 `gw-ops.yaml` PathPrefix와 생성 `gw-ops.routes.yaml` 경로 규칙은 맞으나 84582c788 뒤 해시 줄이 낡음(IR-01). 배포 값 두 URL과 워크로드 시험 75/75·마이그레이션/권한 검사 통과. 정본 mismatch는 IR-03. 계획 `## 시험 결과`의 시험 수·통과 주장은 이번 재실행과 맞고 Docker 없음도 사실이나, part C 후속 뒤 게이트웨이 생성 대조가 빠져 현재 빨강이다. 계획에 별도 `## 시험 요구` 절은 없고 §7 시험 목록·§8 명령으로 요구를 고정했다 |
 | 시험·검사 실행 | payment 새 3파일 155/155, payment 회귀 3파일 78/78, ops 새+회귀 3파일 47/47, purchase 새+스키마+회귀 4파일 150/150, core 새+회귀 3파일 132/132, console 새+회귀 6파일 70/70, platform problem-types 2/2, api-client 128/128, contracts `gen:check` 통과, 워크로드 75/75, 다섯 패키지 turbo typecheck 25/25 작업 성공, `pnpm lint` 통과, doc-check 오류 0·경고 20, `git diff --check` 통과, `migration-check.mjs check`·`app-role-grants.mjs check` 통과. `gateway-routes.mjs --check` 5건 실패·게이트웨이 시험 60/61(IR-01). `roles-check`는 이 리뷰 커밋 전이라 `Review-Of: impl review` 없음만 실패(예상), `ledger.mjs --check`는 기록 담당 후속 전 네 문서 재작성 필요(예상). 구현 커밋은 시험 파일을 바꾸지 않았고 시험 고정 커밋 뒤 시험 파일 변경 없음. Docker·PostgreSQL이 없어 §7.3 실제 마이그레이션·동시성·통합 시험은 돌리지 못했다 |
 
+#### 다시 보기(2026-12-18, 39c235f3d)
+
+**판정: 통과. IR-01~IR-06이 닫혔다. 고침 필요 없음.**
+
+구현 수정 `39c235f3d`의 변경 경로는 계획 문서와 IR-01~IR-06 대상 파일뿐이고 시험 파일을 바꾸지 않았다. 회귀 시험 `cedf0b70d`·시험 리뷰 `d5e1a2c74`가 고정한 대로 다시 실행해 아래를 확인했다.
+
+| ID | 판정 | 확인한 것 |
+| --- | --- | --- |
+| IR-01 | 닫힘 | `deploy/gateways/gw-{fan,ops,partner,queue,scanner}.routes.yaml` 머리 해시가 `bb7c94be…`로 다시 만들어졌다. `node tools/ci/gateway-routes.mjs --check` 통과, 게이트웨이 시험 **61/61** 통과(`D-T42 ①②` 포함) |
+| IR-02 | 닫힘 | `PaymentToolsPanel`이 `clearLookupResult`에서 `lookupBusy=false`와 조회 세대 증가를 함께 하고, `submitGeneration`으로 제출 응답 적용 전에 초안 세대를 대조한다. 콘솔 새 시험 둘(`R-T55 ③ IR-02 …`)과 기존 시험 포함 6파일 **72/72** 통과(새 모델+배선 16/16) |
+| IR-03 | 닫힘 | `docs/data.md` 3081~3086행이 구현과 같다: `payment_ops_action` FK·`SELECT, INSERT, UPDATE`, `payment_ops_correction` FK 없음·`payment_app SELECT, INSERT`, `order_cancellation_refund_op` `purchase_app SELECT, INSERT`, `merch_refund_op` `cancellation_id uuid`·`core_app SELECT, INSERT`, 이력 표 `attempt int` |
+| IR-04 | 닫힘 | purchase `InternalRefundOpsController.confirm`이 경로 `cancellationId`를 소문자 UUID로 검증해 아니면 400 `invalid-body`로 닫고 저장소를 부르지 않는다. 새 `P-T80 ⑫ UUID가 아닌 경로…` 시험 포함 purchase 4파일 **151/151** 통과(환불 도구 23/23) |
+| IR-05 | 닫힘 | payment `normalizeCancelSummary`가 `known:true`에도 `pending`이 불리언이 아니면 `unknownCancelSummary()`를 돌려준다. 새 `P-T80 ① 취소 요약의 pending…` 시험 포함 payment 6파일 **234/234** 통과(원문 19·도구 57·스키마 80 등) |
+| IR-06 | 닫힘 | ops `normalizeResendResult`·`normalizeLedgerResult`·`normalizeConfirmResult`가 기대 `outcome`·`kind`가 아니면 `null`을 돌려줘 `RESULT_UNKNOWN` `FAILED`로 닫고, payment 모양 오류 때 도메인 확인을 부르지 않는다. 새 `P-T80 ⑮ 모양이 틀린 2xx…` 시험 포함 ops 3파일 **48/48** 통과(도구 23/23) |
+
+- **재확인**: core 4파일 **136/136**(굿즈 31/31 포함), contracts `gen:check` 통과, api-client **128/128**, 워크로드 **75/75**, 다섯 패키지 `turbo run typecheck` **25/25 작업 성공**, `pnpm lint`·`migration-check.mjs check`·`app-role-grants.mjs check`·`git diff --check` 통과, doc-check 오류 0·경고 20 통과. Docker·PostgreSQL이 없어 §7.3 실제 마이그레이션·동시성·통합 시험은 여전히 남은 확인이다.
+- **커밋 위생**: `39c235f3d`는 계획 문서와 `PaymentToolsPanel.tsx`·`docs/data.md`·`domain/payment-ops.ts`·`payment-tool.ts`·`internal-refund-ops.controller.ts`·게이트웨이 생성 파일 다섯만 바꿨고 시험·마이그레이션·OpenAPI·계약 생성물은 건드리지 않았다. 꼬리표는 `Role: review-fix`, `Fix-By: impl`, `Finding: IR-01`~`IR-06`, `Agent-Session: payment-ops-1218-impl`, `Agent-Model: deepseek-v4.1-flash`, `Batch: FEAT-payment-ops-tools-2026-12-18`이다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -581,3 +599,4 @@ git diff --check
 | review | payment-ops-1218-implreview | deepseek-v4.1-flash | 2026-12-18T14:00:46+09:00 | 2026-12-18T14:29:06+09:00 |
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T14:32+09:00 | 2026-12-18T14:41+09:00 |
 | review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T14:42+09:00 | 2026-12-18T14:48+09:00 |
+| review | payment-ops-1218-implreview | deepseek-v4.1-flash | 2026-12-18T14:58:36+09:00 | 2026-12-18T15:07:11+09:00 |
