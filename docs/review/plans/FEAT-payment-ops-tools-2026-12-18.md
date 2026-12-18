@@ -512,6 +512,18 @@ git diff --check
 - **TEST-11 닫힘**: `payment-ops-precheck-failed` 상태를 공개·내부 경로 모두 422로 통일했다. `payment-svc/test/payment-tools.test.ts` P-T80 ⑪의 결제사 pending 사전 확인 실패는 `{ status: 422, type: '...payment-ops-precheck-failed' }`를 정확히 단언하고, ops 시험의 payment fake도 422를 던진다. 계획 §5.4 2번도 422로 맞췄다. 구현 후속 `84582c788`이 payment `PaymentTools`의 해당 오류·OpenAPI `x-peaket-problem-types`·생성 `api-client` problem-types를 422로 맞췄고, 이미 `CANCELED`인 행을 다른 승인으로 다시 보정하는 경우만 기존 409 `payment-ops-already-recorded`로 남겨 P-T80 ⑪의 409 단언과 맞춘다.
 - **재확인**: `payment-svc` 두 시험 75개(원문 18·도구 57), `ops-svc` 도구 시험 22개, `purchase-svc` 환불 도구·스키마 시험 121개(22·99), `core-svc` 굿즈 시험 31개, 콘솔 시험 14개가 모두 통과하는 것을 이번에 다시 보았다. 시험 이의 고침 커밋 `0d5f84ff6`·`8f607e315`의 변경 경로는 각각 시험 파일+계획 문서뿐이고 꼬리표는 `Role: review-fix`, `Fix-By: test`, `Finding: TEST-05`~`TEST-11`, `Agent-Session: payment-ops-1218-test`, `Agent-Model: deepseek-v4.1-flash`, `Batch: FEAT-payment-ops-tools-2026-12-18`이다. 담당 표 행과 `## 시험 이의` 고침 완료 절도 맞다. 다만 계획 §7 P-T80 ⑮ 행과 그 시험 이름의 "payment 보정 409" 표기는 이전 4xx 예시가 남은 문구이고(fake는 이제 422를 던진다), 단언·동작에는 영향이 없다.
 
+#### 다시 보기(구현 리뷰 IR-01~06 회귀 시험, cedf0b70d)
+
+**판정: 통과. IR-01~IR-06 회귀 시험이 고정되었다(고정 커밋 cedf0b70d).**
+
+- **IR-01**: 새 시험을 중복하지 않고 기존 `tools/ci/gateway-routes.test.mjs`의 `D-T42 ①②`와 `node tools/ci/gateway-routes.mjs --check`를 회귀 감시로 지목한 것이 맞다. 현재 `--check`가 `deploy/gateways/gw-{fan,ops,partner,queue,scanner}.routes.yaml` 다섯 파일의 계약 sha256 차이(`3259890a…` 대 `bb7c94be…`)로 실패하는 것을 확인했다. 구현 후속이 `--write`로 다섯 파일을 맞추면 이 기존 시험이 잠근다.
+- **IR-02**: `payment-tools-wiring.test.mjs`의 새 콘솔 시험 둘은 현재 구현에서 예상한 까닭으로 실패한다(9개 중 7 통과·2 실패). 첫째는 `clearLookupResult`가 세대만 올리고 `lookupBusy`를 풀지 않아 늦은 `finally`가 잠금을 건너뛰는 자리를, 둘째는 `changeDraft`가 제출 세대를 올리지 않아 늦은 응답이 `createdId`·안내를 덮는 자리를 정확히 겨눈다. 조회 응답 전 세대 대조·같은 세대의 `finally` 해제·제출 응답 전 초안 세대 대조 단언이 있고 기존 7개 시험은 그대로 통과한다.
+- **IR-03**: 정본 `docs/data.md` 표 기술과 구현의 권한·FK·열 종류 차이는 코드 시험이 아니라 구현·문서 후속 몫이므로 이번 시험 커밋에 시험을 더하지 않은 것이 맞다.
+- **IR-04**: purchase `refund-ops.test.ts`의 UUID가 아닌 경로 `refund-confirmations` 시험은 400 `invalid-body`·저장 변화 0·payment/ticket 호출 0을 본다. 현재 메모리 구현이 409를 돌려줘 정확히 그 까닭으로 실패하고(23개 중 22 통과·1 실패), 같은 서비스 `check`·`resend`와 같은 400 계약이라 타당하다.
+- **IR-05**: payment 원문 조회 시험의 `normalizeCancelSummary` 시험은 `pending`이 없거나 `null`·문자열·숫자이면 `known:false`·`pending:true`로 닫고 불리언 `false`/`true`는 보존하는지를 본다. 현재 구현이 `pending === true`로 평가해 불리언이 아닌 값을 `false`로 받아들이므로 19개 중 18 통과·1 실패로 맞게 실패한다.
+- **IR-06**: ops 도구 시험은 모양이 틀린 2xx 실행 결과 셋(payment 원장 보정 `{outcome:'FAILED'}`, 도메인 확인 kind 누락, 재전송 다른 kind)이 승인을 `DONE`으로 만들지 않고 `RESULT_UNKNOWN` `FAILED`로 닫히는지, payment 모양 오류 때 도메인 확인을 부르지 않는지 본다. 현재 구현이 `DONE`으로 저장해 23개 중 22 통과·1 실패로 맞게 실패한다.
+- **커밋 위생**: `cedf0b70d`의 변경 경로는 콘솔 배선 시험·ops 시험·payment 원문 조회 시험·purchase 시험·계획 문서 5개뿐이고 제품 코드·마이그레이션·생성물은 바꾸지 않았다. 꼬리표는 `Role: review-fix`, `Fix-By: test`, `Finding: IR-01`~`IR-06`, `Agent-Session: payment-ops-1218-test`, `Agent-Model: deepseek-v4.1-flash`, `Batch: FEAT-payment-ops-tools-2026-12-18`이고 `Batch-Grade`는 없다. 담당 표의 `test` 행(14:32~14:41)과 계획의 구현 전 실패 확인 절도 맞다.
+
 ### 구현 리뷰
 
 리뷰 `payment-ops-1218-implreview`, 2026-12-18, 범위 `e726b4893..c4359b997`(계획 `2758fbb02`, 시험 고정 `8f607e315`·시험 리뷰 `c4359b997`, 구현 `ad526a204`·`16426fc2d`·`14fda26e9`·`84582c788`). 제품 코드·마이그레이션·계약 생성물·콘솔·정본·계획 문서와 시험 고정 상태를 대조했다.
@@ -558,3 +570,4 @@ git diff --check
 | review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T13:53+09:00 | 2026-12-18T14:02+09:00 |
 | review | payment-ops-1218-implreview | deepseek-v4.1-flash | 2026-12-18T14:00:46+09:00 | 2026-12-18T14:29:06+09:00 |
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T14:32+09:00 | 2026-12-18T14:41+09:00 |
+| review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T14:42+09:00 | 2026-12-18T14:48+09:00 |
