@@ -82,10 +82,27 @@
 
 ## 리뷰
 
-(리뷰 담당이 문서 커밋을 대조하고 판정을 적는다.)
+리뷰 담당 `pre-release-doc-1218-review`, 기준 계획 `e4fb7e7b4`·문서 커밋 `79ce63aa0`(`git diff e4fb7e7b4..79ce63aa0`). 바뀐 파일은 `docs/review/pre-release-checklist.md`(새), `docs/runbooks/RB-19.md`, `docs/features/payment.md` §12, `docs/lanes/lane2-cleanup.md`, `docs/lanes/owner-decisions-2026-12-18.md` 다섯이다. 정본·근거는 `docs/lanes/owner-decisions-2026-12-18.md` D18-1~D18-5, `docs/runbooks/RB-19.md`, `docs/features/payment.md` §4.1·§6·§8·§12, ADR-0476, ADR-0477, `docs/verification.md` §2.5, 앞선 세션의 계획 파일(`FIX-invariant-p7-refund-2026-12-18.md`·`FIX-reconciled-ledger-double-2026-12-18.md`·`FIX-daily-reconciliation-prod-2026-12-18.md`·`FEAT-payment-ops-tools-2026-12-18.md`), 코드·배포 값(`services/payment-svc` 상수·시험, `services/*/migrations`, `deploy/workloads/payment-svc/values.yaml`, `deploy/workloads/ops-svc/values.yaml`, `deploy/gateways/gw-ops.routes.yaml`, `tools/ci`)다.
+
+### 확인했으나 문제 없음
+
+1. **체크리스트 문서(`docs/review/pre-release-checklist.md`)**: 머리말에 무엇·바탕·정본 아님·말 풀이·아직 하지 않은 것을 적었고, 정본이 아님과 확인 결과가 다를 때 별도 코드 묶음을 연다는 경계가 분명하다. 실제 비밀 값·계정 값(토큰·비밀번호·계좌번호·운영자 이메일)은 없고 서비스 이름·환경 변수 이름·가이드 URL만 있다. 확인 항목 19개는 모두 `- [ ]`이고 `[x]`는 없다.
+2. **D18-5 실제 결제사 확인 항목**: 토스 상점관리자 콘솔('결제조회 > 가상계좌'의 '취소', 부분 환불 완료 표시 이름 `[확인 필요]`, '결제 취소'·'취소요청'), 포트원 관리자콘솔('통합 조회 > 통합 결제'의 '결제 취소' `CANCELLED`·`PARTIAL_CANCELLED`, 처리 중 취소 요청 표시 유무 `[확인 필요]`), 단건 조회 응답(토스 `cancels[]`·`cancelStatus`의 `DONE` 아닌 상태 이름과 처리 중 표시, 포트원 `cancellations[]`의 `REQUESTED`·`SUCCEEDED`·`FAILED` 등과 `PAID`), 환급 도착 일수(토스 영업일 2일·최대 9영업일, 포트원 1~2영업일), 토스 은행 실패 메일 안내가 API 요청 환불에도 오는지가 모두 RB-19 49~59행·56행의 내용과 맞는다. 24시간·두 번째 영업일 18시·영업일 10시·17시는 운영 보수값으로 확정하되 `[가정]` 표시를 유지한다고 적었고, 값이 다를 때 고칠 곳(payment §6·§12, RB-19, `RECON_STALE_CANCEL_MS`=`reconciliation.ts` 86,400,000ms, `REFUND_RESEND_MIN_AGE_MS`=`payment-tools.ts` 24h, `payment-reconciliation.test.ts`·`payment-tools.test.ts` 등)이 실제 상수·시험 파일과 맞다.
+3. **D18-1·D18-2 운영 확인 항목**: 운영 값 파일 `deploy/envs/prod/payment-svc.yaml`(아직 없음, ADR-0476 결정 6·ADR-0477 남는 몫)·최상위 `env.PEAKET_CORE_HTTP_URL`·`outboxRelay.enabled`·`service.env` 중복 금지, `payment-svc-secrets`의 `PEAKET_INTERNAL_TOKEN`, `deploy/workloads/ops-svc/values.yaml`의 `PEAKET_PAYMENT_HTTP_URL`와 `ops-svc-secrets`, payment-svc `service.env.PEAKET_OPS_HTTP_URL`, gw-ops의 `/v1/ops/payment-tools` PathPrefix와 세 경로(`pg-lookups`·`refund-resends`·`ledger-corrections`), SCR-046 역할(`operator`·`commander`만, `cs_agent`·`cs_lead`·`viewer` 403/숨김), `no-store`·`[REDACTED]`·32KiB 초과 `rawTruncated`·열람 감사 실패 503, 사유 1~2,000자(openapi `minLength: 1`·`maxLength: 2000`), 요청자≠다른 `commander`, 패스키 재인증 `act=APPROVAL`, `PENDING_APPROVAL`에서만 반려·철회 없음·열린 요청 409, 감사 사건 여섯(`PAYMENT_OPS_REQUESTED`·`EXECUTING`·`APPROVED`·`FAILED`·`REJECTED`·`PAYMENT_TOOL_LOOKUP_VIEWED`), `DONE`의 뜻이 모두 ADR-0476·ADR-0477·RB-19와 맞는다.
+4. **D18-3·D18-4 Docker/CI 확인 항목**: 이번 세션에 Docker가 없어 실행하지 못했다는 사실을 숨기지 않았고, 불변식 19개(Q1·Q2, S1~S4, P1~P8, M1~M5)와 P7·P8의 뜻, v0 검사 뷰의 새 칸(`payment.cancelled_amount=0`·`failure_category=null`, 빈 `order_cancellation.refund_amount`), `services/payment-svc/test-int/reconciled-ledger-day.int.test.ts`의 시험 13개, 새 마이그레이션 넷(ops `0070_payment_ops_tools.sql`의 `payment_ops_action_open_uq` 부분 유일 인덱스, payment `0044_payment_ops_correction.sql`의 `(payment_id, cancellation_id, attempt)` 유일, purchase `0051_refund_ops.sql`·core `0085_merch_refund_ops.sql`의 기본 키·CHECK·권한·RLS)과 정적 검사·통합 명령의 패키지 이름과 `test:integration` 스크립트가 실제 파일·`docs/verification.md` §2.5·계획 파일과 맞는다.
+5. **정본·기록 연결**: `docs/runbooks/RB-19.md`는 22행에 체크리스트를 가리키는 문단 하나만 더했고 기존 절차와 `[가정]`·`[확인 필요]` 표시(27·51·52·53·56·59·75행 등)는 그대로다. `docs/features/payment.md` §12는 D18-5 문장 한 줄만 더했고 기존 `[가정]` 표시와 §6은 바뀌지 않았다. `docs/lanes/lane2-cleanup.md` 395행은 `~~…~~ — **닫힘(2026-12-18, DOCS-pre-release-checklist-2026-12-18)**: …` 꼴로 닫혔고 397행 요약이 다섯 항목 닫힘에 맞게 고쳐졌으며 399~400행 낮음 항목은 그대로다. `docs/lanes/owner-decisions-2026-12-18.md` D18-5 '다음 걸음' 칸은 `docs/review/pre-release-checklist.md` 1절을 가리킨다.
+6. **검사**: `python -I -X utf8 tools/doc-check/check_all.py` 오류 0·경고 20, `node tools/ci/ledger.mjs --check` 장부 맞음, `node tools/ci/records.mjs --check` 기록 표 맞음, `git diff --check` 이상 없음, `node tools/ci/roles-check.mjs --base origin/develop --head HEAD` 이 리뷰 커밋을 포함한 범위 통과.
+
+### 참고(지적 아님)
+
+- 체크리스트 16행은 RB-19의 은행 실패 메일 `[확인 필요]`를 `54행`으로 가리키는데, RB-19 22행에 체크리스트 안내 문단 두 줄이 들어가면서 그 문장은 56행이 되었다(옛 판 54행). 같은 `[확인 필요]` 문장이고 내용은 맞으므로 이번 판정을 막지 않는다. 다음에 그 자리를 손볼 때 줄 번호 대신 절 이름으로 고치면 좋다.
+
+**판정: 통과. 출시 전 운영 확인 체크리스트 문서를 고정한다.**
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | pre-release-doc-1218-plan | deepseek-v4.1-flash | 2026-12-18T15:20+09:00 | 2026-12-18T15:34+09:00 |
+| doc | pre-release-doc-1218-doc | deepseek-v4.1-flash | 2026-12-18T15:34+09:00 | 2026-12-18T15:46+09:00 |
+| review | pre-release-doc-1218-review | deepseek-v4.1-flash | 2026-12-18T15:46+09:00 | 2026-12-18T15:54+09:00 |
