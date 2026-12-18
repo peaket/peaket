@@ -366,6 +366,19 @@ git diff --check
 3. core 시험 393행 시험 이름은 "다른 승인 ID로 같은 열린 사슬을 다시 보내면…"이라고 적었지만 본문은 같은 승인 ID의 종류·금액 충돌만 본다. 또 ⑬ 거절 표본에는 사슬의 `CANCEL_PENDING`과 `account_required_at`만 있는 경우가 따로 없어, 조건을 대표값 하나로만 확인하는 자리가 조금 남는다.
 4. 콘솔 `R-T55 ④`의 ConnectedPage 검사는 기존 정산 조정 배선에 이미 있던 문자열(`<ReauthDialog`, `act="APPROVAL"`, `X-Reauth-Token`, `reason.trim()`)을 함께 보므로, 새 두 종류가 실제로 재인증 대화상자·`paymentOpsActionsOf`를 지나는지까지는 묶지 않는다. 기존 `settlement-adjustment-wiring.test.mjs`와 같은 결의 한계다.
 
+#### 다시 보기(2026-12-18, `1e8a8a1b6..856017f4d`)
+
+**판정: 통과. RV-01~RV-06이 닫혔다. 시험을 고정한다(고정 커밋 856017f4d).**
+
+- **RV-01 닫힘**: `services/ops-svc/test/payment-tools.test.ts`가 요청 생성(670·684행) 뒤 `precheckCallsOf` 기준값을 잡고, 정상 반려·409 재반려·철회 404·`FAILED`/`EXECUTING`/`DONE` 반려 뒤에 그 값이 그대로인지 본다. `approve`가 부른 사전 확인은 기준값을 잡기 전에 끝나므로 올바른 구현에서도 통과한다.
+- **RV-02 닫힘**: `payment-tools-wiring.test.mjs`의 `readDirModels`가 폴더 URL 끝에 `/`를 붙이고 읽기 오류를 삼키지 않으며, `allApiModels.length > 0`·`contractsOpsModels.length > 0` 단언을 더했다. 기준 트리에서 배선 시험 7개가 파일 로딩 단계가 아니라 각 단언에서 실패하는 것을 다시 보았고, `readDirModels`가 API 모델 1504개(`.ts`)와 계약 모델 `*.zod.ts` 928개(폴더 항목은 `index.ts`까지 929개)를 경로 오류 없이 읽는 것을 확인했다. 실패 확인의 "929개 파일"은 폴더 항목 수 기준으로 한 개 차이가 나지만 시험 동작과 판정에는 영향이 없다.
+- **RV-03 닫힘**: `services/payment-svc/test/payment-tools.test.ts`의 다른 금액 재호출은 승인 사실을 7,999로 맞춰 승인 대조를 통과하게 한 뒤 저장 행 대조에서 409 `payment-ops-correction-conflict`·저장 변화 0을 본다. `APPROVAL_CONFLICT` 경합도 같은 필드는 저장 결과 200·쓰기 0, 다른 필드는 409 `payment-ops-correction-conflict`·쓰기 0을 본다. 계획 §7 ⑪ 행과 실패 확인의 구현 안내도 같은 계약을 적는다.
+- **RV-04 닫힘**: 32KiB 경계 시험이 ASCII와 한글 UTF-8 표본을 모두 `Buffer.byteLength(..., 'utf8')`로 32,768·32,769바이트에 맞추고, `redactPgRaw`와 `getPgLookup` 양쪽에서 자름을 본다. 한글 표본은 `JSON.stringify(...).length`가 20,000 미만이라 UTF-16 글자 수로 재는 틀린 구현이 통과할 수 없다.
+- **RV-05 닫힘**: `PaymentOpsCard` 검사가 구문 트리로 바뀌어 주석·지역 식별자·`className`/`style` 같은 표시 속성은 건너뛰고, 렌더 글자·금지 칸 접근(`raw` 등)·금지 API(`dangerouslySetInnerHTML` 등)·철회 글자만 본다. 금지어가 든 머리 주석·`className="card"`·지역 변수 `card`가 있는 정상 표본은 통과하고, `철회` 글자·`view.paymentOps.raw`·`dangerouslySetInnerHTML` 표본은 실패하는 것을 확인했다. 계획 §7 R-T55 ④ 행도 구문 트리 검사로 맞췄다.
+- **RV-06 닫힘**: 도구 2 유효 시험에 결제 `APPROVED`(`cancelledAmount: 0`, `expectedBalance` 50,000, 결제사 성공 합 0·잔액 50,000) 표본을 더해 `eligible:true`와 정규화 사실을 단언한다. 계획 §7 ⑦ 행의 "`APPROVED`/`PARTIAL_CANCELED`" 조건을 이제 시험이 실제로 지킨다.
+- **기준 트리 재확인**: 바뀐 시험을 다시 돌려 payment 57개 실패·ops 22개 실패·콘솔 8개 실패(모델 1+배선 7)로 앞선 실패 확인과 같은 수인 것을 보았다. 실패 원인은 모두 구현 전 모듈·생성물 없음(`redactPgRaw`·`PaymentTools`·`MemoryPaymentOpsStore` 없음, `payment-tools.ts`·`PaymentOpsCard.tsx` 없음 등)이다. 시험 리뷰 뒤 `purchase`·`core` 시험 파일은 바뀌지 않았고, 고친 3개 시험 파일과 이 계획 문서 밖의 경로는 바뀌지 않았다.
+- **커밋 위생**: `856017f4d`의 변경 경로는 콘솔 배선 시험·ops 시험·payment 시험·이 계획 문서 4개뿐이다. 꼬리표는 `Role: review-fix`, `Fix-By: test`, `Finding: RV-01`~`RV-06` 여섯 줄, `Agent-Session: payment-ops-1218-test`, `Agent-Model: deepseek-v4.1-flash`, `Batch: FEAT-payment-ops-tools-2026-12-18`이고 `Batch-Grade`는 없다. 담당 표에 다시 쓴 `test` 행(2026-12-18T10:28~10:43)과 계획 §7·실패 확인 고침도 맞다.
+
 ### 구현 리뷰
 
 **판정:** 구현 리뷰 담당이 제품 코드·마이그레이션·계약 생성물·콘솔·정본을 대조한 판정과 고침 필요 사항을 이 절에 적는다.
@@ -378,3 +391,4 @@ git diff --check
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T09:09+09:00 | 2026-12-18T09:59+09:00 |
 | review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T10:10+09:00 | 2026-12-18T10:27+09:00 |
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T10:28+09:00 | 2026-12-18T10:43+09:00 |
+| review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T10:45+09:00 | 2026-12-18T10:56+09:00 |
