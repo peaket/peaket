@@ -780,6 +780,9 @@ API_EXCEPTIONS = {'/graphql': 'GraphQL(REST 밖)', '/v1/scanner/token': 'RFC 862
                   '/v1/search': '전역 검색', '/v1/search/suggestions': '전역 검색의 하위',
                   '/v1/notify-webhooks/ses': '제공자(SES SNS) 고정 웹훅 경로',
                   '/v1/notify-webhooks/solapi': '제공자(Solapi) 고정 웹훅 경로',
+                  '/v1/ops/payment-tools/pg-lookups': '운영 결제 도구 경로 셋은 payment-tools 아래 도구 이름을 그대로 쓴다(ADR-0477, FEAT-payment-ops-tools-2026-12-18 고정 계약)',
+                  '/v1/ops/payment-tools/refund-resends': '운영 결제 도구 경로 셋은 payment-tools 아래 도구 이름을 그대로 쓴다(ADR-0477, FEAT-payment-ops-tools-2026-12-18 고정 계약)',
+                  '/v1/ops/payment-tools/ledger-corrections': '운영 결제 도구 경로 셋은 payment-tools 아래 도구 이름을 그대로 쓴다(ADR-0477, FEAT-payment-ops-tools-2026-12-18 고정 계약)',
                   '/v1/shop/orders/{orderId}/cancellations/{cancellationId}/account': '굿즈 환급 행의 소유가 core-svc shop에 있어 계좌 다시 받기를 그 아래에 둔다(ADR-0316)'}
 API_PLURAL_EXEMPT = {'staff'}  # 집합 명사
 # 문서가 이름을 대도 openapi에 없어도 되는 경로 접두사: 이유

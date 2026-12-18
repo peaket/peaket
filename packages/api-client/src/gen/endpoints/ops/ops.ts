@@ -156,6 +156,7 @@ import type {
   GetOpsEventBotReviewParams,
   GetOpsEventLiveParams,
   GetOpsLiveParams,
+  GetOpsPaymentToolPgLookupParams,
   GetOpsWidgetParams,
   GuaranteeCollectionResult,
   HomeLayout,
@@ -238,6 +239,9 @@ import type {
   PartnerNotice,
   PartnerNoticeCreate,
   PartnerNoticePage,
+  PaymentLedgerCorrectionRequest,
+  PaymentPgLookup,
+  PaymentRefundResendRequest,
   PayoutBatch,
   PayoutBatchPage,
   ProblemResponse,
@@ -12369,6 +12373,411 @@ export const useCreateOpsEventScaleChange = <TError = ErrorType<ProblemResponse>
         TContext
       > => {
       return useMutation(getCreateOpsEventScaleChangeMutationOptions(options), queryClient);
+    }
+    export type getOpsPaymentToolPgLookupResponse200 = {
+  data: PaymentPgLookup
+  status: 200
+}
+
+export type getOpsPaymentToolPgLookupResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type getOpsPaymentToolPgLookupResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getOpsPaymentToolPgLookupResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getOpsPaymentToolPgLookupResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type getOpsPaymentToolPgLookupResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type getOpsPaymentToolPgLookupResponseSuccess = (getOpsPaymentToolPgLookupResponse200) & {
+  headers: Headers;
+};
+export type getOpsPaymentToolPgLookupResponseError = (getOpsPaymentToolPgLookupResponse400 | getOpsPaymentToolPgLookupResponse401 | getOpsPaymentToolPgLookupResponse403 | getOpsPaymentToolPgLookupResponse404 | getOpsPaymentToolPgLookupResponse503) & {
+  headers: Headers;
+};
+
+export const getGetOpsPaymentToolPgLookupUrl = (params?: GetOpsPaymentToolPgLookupParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/payment-tools/pg-lookups?${stringifiedParams}` : `/v1/ops/payment-tools/pg-lookups`
+}
+
+/**
+ * FR-047, FR-015, ADR-0477 결정 2·7. 주문 ID 또는 결제 ID 정확히 하나로 payment-svc를 거쳐 결제사 단건 조회 원문(민감 키를 가린 JSON, 32KiB 상한)과 정규화한 결제·취소 행·취소 요약·결과 이름표를 본다. operator·commander만 부를 수 있고 cs_agent·cs_lead·viewer는 403 forbidden이다. 열람은 감사 체인에 PAYMENT_TOOL_LOOKUP_VIEWED로 남기고 감사 기록 실패 시 503 dependency-unavailable로 닫는다. 응답은 Cache-Control: no-store이며 원문은 응답의 lookup.raw에만 있다
+ * @summary 결제사 단건 조회 원문 보기(operator·commander, 가린 원문·정규화 행)
+ */
+export const getOpsPaymentToolPgLookup = async (params?: GetOpsPaymentToolPgLookupParams, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsPaymentToolPgLookupResponseSuccess> => {
+
+  return orvalFetch<getOpsPaymentToolPgLookupResponseSuccess>(getGetOpsPaymentToolPgLookupUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetOpsPaymentToolPgLookupQueryKey = (params?: GetOpsPaymentToolPgLookupParams,) => {
+    return [
+    `/v1/ops/payment-tools/pg-lookups`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetOpsPaymentToolPgLookupQueryOptions = <TData = Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(params?: GetOpsPaymentToolPgLookupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetOpsPaymentToolPgLookupQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>> = ({ signal }) => getOpsPaymentToolPgLookup(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetOpsPaymentToolPgLookupQueryResult = NonNullable<Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>>
+export type GetOpsPaymentToolPgLookupQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
+
+
+export function useGetOpsPaymentToolPgLookup<TData = Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params: undefined |  GetOpsPaymentToolPgLookupParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsPaymentToolPgLookup<TData = Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: GetOpsPaymentToolPgLookupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>,
+          TError,
+          Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetOpsPaymentToolPgLookup<TData = Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: GetOpsPaymentToolPgLookupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 결제사 단건 조회 원문 보기(operator·commander, 가린 원문·정규화 행)
+ */
+
+export function useGetOpsPaymentToolPgLookup<TData = Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: GetOpsPaymentToolPgLookupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOpsPaymentToolPgLookup>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetOpsPaymentToolPgLookupQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type createOpsPaymentRefundResendResponse202 = {
+  data: ApprovalRequest
+  status: 202
+}
+
+export type createOpsPaymentRefundResendResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsPaymentRefundResendResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsPaymentRefundResendResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsPaymentRefundResendResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsPaymentRefundResendResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsPaymentRefundResendResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsPaymentRefundResendResponseSuccess = (createOpsPaymentRefundResendResponse202) & {
+  headers: Headers;
+};
+export type createOpsPaymentRefundResendResponseError = (createOpsPaymentRefundResendResponse400 | createOpsPaymentRefundResendResponse401 | createOpsPaymentRefundResendResponse403 | createOpsPaymentRefundResendResponse409 | createOpsPaymentRefundResendResponse422 | createOpsPaymentRefundResendResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsPaymentRefundResendUrl = () => {
+
+
+
+
+  return `/v1/ops/payment-tools/refund-resends`
+}
+
+/**
+ * FR-047, FR-015, POL-014, POL-032, POL-038, ADR-0477 결정 1·3. operator·commander가 Idempotency-Key와 본문으로 요청한다. payment-svc와 도메인 서비스의 사전 확인을 둘 다 통과할 때만 승인 업무(PAYMENT_REFUND_RESEND, 2인)를 만들고, 승인 뒤에는 결제사를 직접 부르지 않고 기존 재시도 루프가 같은 취소 ID·같은 시도 번호로 다시 보내게 깨운다. 가상계좌 입금 결제·계좌가 필요한 행·열린 요청이 있는 대상은 거절한다. 같은 계정·같은 키·같은 본문은 같은 승인 업무이고 본문이 다르면 422 idempotency-key-reused다. 응답은 Cache-Control: no-store
+ * @summary 안 나간 것이 확인된 환불 재전송 요청(operator·commander 요청, 다른 commander 승인)
+ */
+export const createOpsPaymentRefundResend = async (paymentRefundResendRequest: PaymentRefundResendRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsPaymentRefundResendResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsPaymentRefundResendResponseSuccess>(getCreateOpsPaymentRefundResendUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(paymentRefundResendRequest)
+  }
+);}
+
+
+
+
+
+export const getCreateOpsPaymentRefundResendMutationKey = () => ['createOpsPaymentRefundResend'] as const;
+
+export const getCreateOpsPaymentRefundResendMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsPaymentRefundResend>>, TError,CreateOpsPaymentRefundResendMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsPaymentRefundResend>>, TError,CreateOpsPaymentRefundResendMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsPaymentRefundResendMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsPaymentRefundResend>>, CreateOpsPaymentRefundResendMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createOpsPaymentRefundResend(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsPaymentRefundResendMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsPaymentRefundResend>>>
+    export type CreateOpsPaymentRefundResendMutationBody = BodyType<PaymentRefundResendRequest>
+    export type CreateOpsPaymentRefundResendMutationError = ErrorType<ProblemResponse | UnauthorizedResponse>
+    export type CreateOpsPaymentRefundResendMutationVariables = {data: BodyType<PaymentRefundResendRequest>}
+
+    /**
+ * @summary 안 나간 것이 확인된 환불 재전송 요청(operator·commander 요청, 다른 commander 승인)
+ */
+export const useCreateOpsPaymentRefundResend = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsPaymentRefundResend>>, TError,CreateOpsPaymentRefundResendMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsPaymentRefundResend>>,
+        TError,
+        CreateOpsPaymentRefundResendMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsPaymentRefundResendMutationOptions(options), queryClient);
+    }
+    export type createOpsPaymentLedgerCorrectionResponse202 = {
+  data: ApprovalRequest
+  status: 202
+}
+
+export type createOpsPaymentLedgerCorrectionResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsPaymentLedgerCorrectionResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsPaymentLedgerCorrectionResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsPaymentLedgerCorrectionResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsPaymentLedgerCorrectionResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsPaymentLedgerCorrectionResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsPaymentLedgerCorrectionResponseSuccess = (createOpsPaymentLedgerCorrectionResponse202) & {
+  headers: Headers;
+};
+export type createOpsPaymentLedgerCorrectionResponseError = (createOpsPaymentLedgerCorrectionResponse400 | createOpsPaymentLedgerCorrectionResponse401 | createOpsPaymentLedgerCorrectionResponse403 | createOpsPaymentLedgerCorrectionResponse409 | createOpsPaymentLedgerCorrectionResponse422 | createOpsPaymentLedgerCorrectionResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsPaymentLedgerCorrectionUrl = () => {
+
+
+
+
+  return `/v1/ops/payment-tools/ledger-corrections`
+}
+
+/**
+ * FR-047, FR-015, FR-058, POL-014, POL-038, ADR-0477 결정 1·4. operator·commander가 Idempotency-Key와 본문으로 요청한다. payment-svc와 도메인 서비스의 사전 확인을 둘 다 통과할 때만 승인 업무(PAYMENT_LEDGER_CORRECTION, 2인)를 만든다. 승인 뒤에는 도메인 사전 확인, payment-svc 원장 보정(ops 승인 사실 대조·결제사 원문 재확인·한 트랜잭션 보정), 도메인 확인 차례로 실행하고 결제사에 새 취소를 보내지 않는다. 같은 계정·같은 키·같은 본문은 같은 승인 업무이고 본문이 다르면 422 idempotency-key-reused다. 응답은 Cache-Control: no-store
+ * @summary 어긋난 원장 정리 요청(operator·commander 요청, 다른 commander 승인)
+ */
+export const createOpsPaymentLedgerCorrection = async (paymentLedgerCorrectionRequest: PaymentLedgerCorrectionRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsPaymentLedgerCorrectionResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsPaymentLedgerCorrectionResponseSuccess>(getCreateOpsPaymentLedgerCorrectionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(paymentLedgerCorrectionRequest)
+  }
+);}
+
+
+
+
+
+export const getCreateOpsPaymentLedgerCorrectionMutationKey = () => ['createOpsPaymentLedgerCorrection'] as const;
+
+export const getCreateOpsPaymentLedgerCorrectionMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsPaymentLedgerCorrection>>, TError,CreateOpsPaymentLedgerCorrectionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsPaymentLedgerCorrection>>, TError,CreateOpsPaymentLedgerCorrectionMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsPaymentLedgerCorrectionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsPaymentLedgerCorrection>>, CreateOpsPaymentLedgerCorrectionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createOpsPaymentLedgerCorrection(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsPaymentLedgerCorrectionMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsPaymentLedgerCorrection>>>
+    export type CreateOpsPaymentLedgerCorrectionMutationBody = BodyType<PaymentLedgerCorrectionRequest>
+    export type CreateOpsPaymentLedgerCorrectionMutationError = ErrorType<ProblemResponse | UnauthorizedResponse>
+    export type CreateOpsPaymentLedgerCorrectionMutationVariables = {data: BodyType<PaymentLedgerCorrectionRequest>}
+
+    /**
+ * @summary 어긋난 원장 정리 요청(operator·commander 요청, 다른 commander 승인)
+ */
+export const useCreateOpsPaymentLedgerCorrection = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsPaymentLedgerCorrection>>, TError,CreateOpsPaymentLedgerCorrectionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsPaymentLedgerCorrection>>,
+        TError,
+        CreateOpsPaymentLedgerCorrectionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsPaymentLedgerCorrectionMutationOptions(options), queryClient);
     }
     export type listOpsSettlementsResponse200 = {
   data: SettlementStatementPage

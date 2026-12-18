@@ -4,11 +4,14 @@ export { ApprovalsModule, type ApprovalsModuleDeps } from './approvals.module.js
 export { ContractApprovals } from './application/contract-approvals.js';
 export { ApprovalRouter } from './application/approval-router.js';
 export { SettlementAdjustmentApprovals, settlementAdjustmentApprovalId } from './application/settlement-adjustment-approvals.js';
-export { DrizzleContractApprovalStore, DrizzleSettlementAdjustmentApprovalStore } from './adapters/db/drizzle-store.js';
-export { MemoryContractApprovalStore, MemorySettlementAdjustmentApprovalStore } from './adapters/memory-store.js';
+export { PaymentOpsApprovals, type PaymentOpsApprovalsDeps, type PaymentOpsRequestInput } from './application/payment-ops-approvals.js';
+export { paymentOpsApprovalId, type PaymentOpsApprovalFacts, type PaymentOpsApprovalRecord, type PaymentOpsApprovalView } from './domain/payment-ops.js';
+export { DrizzleContractApprovalStore, DrizzlePaymentOpsApprovalStore, DrizzleSettlementAdjustmentApprovalStore } from './adapters/db/drizzle-store.js';
+export { MemoryContractApprovalStore, MemoryPaymentOpsStore, MemorySettlementAdjustmentApprovalStore } from './adapters/memory-store.js';
+export { HttpPaymentToolsClient, HttpRefundOpsClient, UnavailablePaymentToolsClient, UnavailableRefundOpsClient } from './adapters/http-payment-tools.js';
 export { MemoryCoreContract, UnavailableCoreContract } from '../../adapters/http-core-contract.js';
 export type { ContractApprovalRecord, SettlementAdjustmentApprovalFacts, SettlementAdjustmentApprovalRecord, SettlementAdjustmentApprovalView } from './domain/approval.js';
-export type { ContractApprovalStore, CoreContractClient, SettlementAdjustmentApprovalStore } from './domain/ports.js';
+export type { ContractApprovalStore, CoreContractClient, PaymentOpsApprovalStore, PaymentToolsClient, RefundOpsClient, SettlementAdjustmentApprovalStore } from './domain/ports.js';
 export { ApprovalLifecycle, type ApprovalLifecycleDeps } from './application/approval-lifecycle.js';
 export { HttpApprovalLifecyclePorts, TicketReclaimClient, LogApprovalNotifier } from './adapters/service-ports.js';
 export { HttpPartnerNoticeNotifier, PARTNER_NOTICE_TIMEOUT_MS } from './adapters/partner-notice-http.js';

@@ -3119,6 +3119,9 @@ export const CreateOpsCaseSystemRefundBody = zod.object({
   "reason": zod.string().min(1).max(createOpsCaseSystemRefundBodyReasonMax)
 }).strict()
 
+export const createOpsCaseSystemRefundResponsePaymentOpsOneAttemptMin = 0;
+export const createOpsCaseSystemRefundResponsePaymentOpsOneAttemptMax = 3;
+
 export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneAccountCountMin = 0;
 
 export const createOpsCaseSystemRefundResponseFraudCaseSummaryOneTicketCountMin = 0;
@@ -3144,7 +3147,57 @@ export const createOpsCaseSystemRefundResponsePayeeDigestRegExp = new RegExp('^[
 
 export const CreateOpsCaseSystemRefundResponse = zod.object({
   "approvalId": zod.string().optional(),
-  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "paymentOps": zod.union([zod.object({
+  "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().min(createOpsCaseSystemRefundResponsePaymentOpsOneAttemptMin).max(createOpsCaseSystemRefundResponsePaymentOpsOneAttemptMax).optional(),
+  "amount": zod.int().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "precheck": zod.object({
+  "payment": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "paymentId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "status": zod.string().optional(),
+  "cancelledAmount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional(),
+  "amount": zod.int().optional(),
+  "cancelSummary": zod.object({
+  "known": zod.boolean().optional(),
+  "successfulAmounts": zod.array(zod.int()).optional().describe('성공한 취소 금액 목록(DONE 또는 SUCCEEDED)'),
+  "pending": zod.boolean().optional().describe('끝나지 않은 취소가 하나라도 있으면 참')
+}).optional().describe('결제사 취소 요약(운영 결제 도구 1, ADR-0477 결정 2). known과 pending은 모양을 믿을 수 있을 때만 참·거짓이 분명하다')
+}).optional(),
+  "domain": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "amount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional()
+}).optional()
+}).optional().describe('요청 때 payment·도메인 사전 확인의 정규화 요약(운영 결제 도구 2·3). 원문·개인정보는 없다'),
+  "result": zod.union([zod.object({
+  "outcome": zod.enum(['DONE', 'FAILED']).optional(),
+  "payment": zod.looseObject({
+
+}).nullish().describe('payment 사전 확인 또는 원장 보정 결과'),
+  "domain": zod.looseObject({
+
+}).nullish().describe('도메인 사전 확인·재전송·확인 결과'),
+  "code": zod.string().optional().describe('실패 이름표(FAILED일 때)')
+}).describe('승인 실행 결과(운영 결제 도구 2·3). 두 서비스의 정규화 결과만 싣고 원문·개인정보는 없다'),zod.null()]).optional(),
+  "resultCode": zod.string().nullish(),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다'),zod.null()]).optional().describe('PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 사전 확인 요약·결과·결과 코드·실행 시각. 다른 종류는 null이다'),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
   "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
   "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
@@ -3345,6 +3398,9 @@ export const CreateOpsApprovalRequestBody = zod.object({
   "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다')
 }).strict().describe('ApprovalRequest의 요청용(정의 밖 칸을 400으로 거절한다). 칸의 뜻은 원래 스키마(ApprovalRequest)와 같고 응답은 ApprovalRequest(열림)다(guidelines §1 \'요청은 닫고 응답은 연다\', BAS-040). 서버가 정하거나 채우는 칸(approvalId·requiredApprovals·approvals·status·dueAt·summaryViewedAt·fraudCaseSummary)과 이 경로가 받지 않는 칸(requestedRole: COMMANDER_ROLE_CHANGE는 역할 경로만, fraudAction: FRAUD_ACTION은 사건 조치 요청 경로만)은 받지 않는다.')
 
+export const createOpsApprovalRequestResponsePaymentOpsOneAttemptMin = 0;
+export const createOpsApprovalRequestResponsePaymentOpsOneAttemptMax = 3;
+
 export const createOpsApprovalRequestResponseFraudCaseSummaryOneAccountCountMin = 0;
 
 export const createOpsApprovalRequestResponseFraudCaseSummaryOneTicketCountMin = 0;
@@ -3370,7 +3426,57 @@ export const createOpsApprovalRequestResponsePayeeDigestRegExp = new RegExp('^[0
 
 export const CreateOpsApprovalRequestResponse = zod.object({
   "approvalId": zod.string().optional(),
-  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "paymentOps": zod.union([zod.object({
+  "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().min(createOpsApprovalRequestResponsePaymentOpsOneAttemptMin).max(createOpsApprovalRequestResponsePaymentOpsOneAttemptMax).optional(),
+  "amount": zod.int().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "precheck": zod.object({
+  "payment": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "paymentId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "status": zod.string().optional(),
+  "cancelledAmount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional(),
+  "amount": zod.int().optional(),
+  "cancelSummary": zod.object({
+  "known": zod.boolean().optional(),
+  "successfulAmounts": zod.array(zod.int()).optional().describe('성공한 취소 금액 목록(DONE 또는 SUCCEEDED)'),
+  "pending": zod.boolean().optional().describe('끝나지 않은 취소가 하나라도 있으면 참')
+}).optional().describe('결제사 취소 요약(운영 결제 도구 1, ADR-0477 결정 2). known과 pending은 모양을 믿을 수 있을 때만 참·거짓이 분명하다')
+}).optional(),
+  "domain": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "amount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional()
+}).optional()
+}).optional().describe('요청 때 payment·도메인 사전 확인의 정규화 요약(운영 결제 도구 2·3). 원문·개인정보는 없다'),
+  "result": zod.union([zod.object({
+  "outcome": zod.enum(['DONE', 'FAILED']).optional(),
+  "payment": zod.looseObject({
+
+}).nullish().describe('payment 사전 확인 또는 원장 보정 결과'),
+  "domain": zod.looseObject({
+
+}).nullish().describe('도메인 사전 확인·재전송·확인 결과'),
+  "code": zod.string().optional().describe('실패 이름표(FAILED일 때)')
+}).describe('승인 실행 결과(운영 결제 도구 2·3). 두 서비스의 정규화 결과만 싣고 원문·개인정보는 없다'),zod.null()]).optional(),
+  "resultCode": zod.string().nullish(),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다'),zod.null()]).optional().describe('PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 사전 확인 요약·결과·결과 코드·실행 시각. 다른 종류는 null이다'),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
   "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
   "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
@@ -3445,13 +3551,16 @@ export const listOpsApprovalRequestsQueryLimitMax = 100;
 
 
 export const ListOpsApprovalRequestsQueryParams = zod.object({
-  "kind": zod.array(zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION'])).optional().describe('쉼표로 여럿'),
+  "kind": zod.array(zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION'])).optional().describe('쉼표로 여럿'),
   "status": zod.array(zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED'])).optional().describe('쉼표로 여럿'),
   "awaitingMyApproval": zod.boolean().optional().describe('true면 부른 계정이 지금 승인·반려할 수 있는 업무만(응답 칸 canApprove와 같은 판정)'),
   "requestedByMe": zod.boolean().optional().describe('true면 부른 계정이 요청한 업무만'),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
   "limit": zod.int().min(1).max(listOpsApprovalRequestsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })
+
+export const listOpsApprovalRequestsResponseItemsItemPaymentOpsOneAttemptMin = 0;
+export const listOpsApprovalRequestsResponseItemsItemPaymentOpsOneAttemptMax = 3;
 
 export const listOpsApprovalRequestsResponseItemsItemFraudCaseSummaryOneAccountCountMin = 0;
 
@@ -3479,7 +3588,57 @@ export const listOpsApprovalRequestsResponseItemsItemPayeeDigestRegExp = new Reg
 export const ListOpsApprovalRequestsResponse = zod.object({
   "items": zod.array(zod.object({
   "approvalId": zod.string().optional(),
-  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "paymentOps": zod.union([zod.object({
+  "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().min(listOpsApprovalRequestsResponseItemsItemPaymentOpsOneAttemptMin).max(listOpsApprovalRequestsResponseItemsItemPaymentOpsOneAttemptMax).optional(),
+  "amount": zod.int().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "precheck": zod.object({
+  "payment": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "paymentId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "status": zod.string().optional(),
+  "cancelledAmount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional(),
+  "amount": zod.int().optional(),
+  "cancelSummary": zod.object({
+  "known": zod.boolean().optional(),
+  "successfulAmounts": zod.array(zod.int()).optional().describe('성공한 취소 금액 목록(DONE 또는 SUCCEEDED)'),
+  "pending": zod.boolean().optional().describe('끝나지 않은 취소가 하나라도 있으면 참')
+}).optional().describe('결제사 취소 요약(운영 결제 도구 1, ADR-0477 결정 2). known과 pending은 모양을 믿을 수 있을 때만 참·거짓이 분명하다')
+}).optional(),
+  "domain": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "amount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional()
+}).optional()
+}).optional().describe('요청 때 payment·도메인 사전 확인의 정규화 요약(운영 결제 도구 2·3). 원문·개인정보는 없다'),
+  "result": zod.union([zod.object({
+  "outcome": zod.enum(['DONE', 'FAILED']).optional(),
+  "payment": zod.looseObject({
+
+}).nullish().describe('payment 사전 확인 또는 원장 보정 결과'),
+  "domain": zod.looseObject({
+
+}).nullish().describe('도메인 사전 확인·재전송·확인 결과'),
+  "code": zod.string().optional().describe('실패 이름표(FAILED일 때)')
+}).describe('승인 실행 결과(운영 결제 도구 2·3). 두 서비스의 정규화 결과만 싣고 원문·개인정보는 없다'),zod.null()]).optional(),
+  "resultCode": zod.string().nullish(),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다'),zod.null()]).optional().describe('PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 사전 확인 요약·결과·결과 코드·실행 시각. 다른 종류는 null이다'),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
   "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
   "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
@@ -3555,6 +3714,9 @@ export const GetOpsApprovalRequestParams = zod.object({
   "approvalId": zod.string()
 })
 
+export const getOpsApprovalRequestResponsePaymentOpsOneAttemptMin = 0;
+export const getOpsApprovalRequestResponsePaymentOpsOneAttemptMax = 3;
+
 export const getOpsApprovalRequestResponseFraudCaseSummaryOneAccountCountMin = 0;
 
 export const getOpsApprovalRequestResponseFraudCaseSummaryOneTicketCountMin = 0;
@@ -3580,7 +3742,57 @@ export const getOpsApprovalRequestResponsePayeeDigestRegExp = new RegExp('^[0-9a
 
 export const GetOpsApprovalRequestResponse = zod.object({
   "approvalId": zod.string().optional(),
-  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "paymentOps": zod.union([zod.object({
+  "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().min(getOpsApprovalRequestResponsePaymentOpsOneAttemptMin).max(getOpsApprovalRequestResponsePaymentOpsOneAttemptMax).optional(),
+  "amount": zod.int().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "precheck": zod.object({
+  "payment": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "paymentId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "status": zod.string().optional(),
+  "cancelledAmount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional(),
+  "amount": zod.int().optional(),
+  "cancelSummary": zod.object({
+  "known": zod.boolean().optional(),
+  "successfulAmounts": zod.array(zod.int()).optional().describe('성공한 취소 금액 목록(DONE 또는 SUCCEEDED)'),
+  "pending": zod.boolean().optional().describe('끝나지 않은 취소가 하나라도 있으면 참')
+}).optional().describe('결제사 취소 요약(운영 결제 도구 1, ADR-0477 결정 2). known과 pending은 모양을 믿을 수 있을 때만 참·거짓이 분명하다')
+}).optional(),
+  "domain": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "amount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional()
+}).optional()
+}).optional().describe('요청 때 payment·도메인 사전 확인의 정규화 요약(운영 결제 도구 2·3). 원문·개인정보는 없다'),
+  "result": zod.union([zod.object({
+  "outcome": zod.enum(['DONE', 'FAILED']).optional(),
+  "payment": zod.looseObject({
+
+}).nullish().describe('payment 사전 확인 또는 원장 보정 결과'),
+  "domain": zod.looseObject({
+
+}).nullish().describe('도메인 사전 확인·재전송·확인 결과'),
+  "code": zod.string().optional().describe('실패 이름표(FAILED일 때)')
+}).describe('승인 실행 결과(운영 결제 도구 2·3). 두 서비스의 정규화 결과만 싣고 원문·개인정보는 없다'),zod.null()]).optional(),
+  "resultCode": zod.string().nullish(),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다'),zod.null()]).optional().describe('PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 사전 확인 요약·결과·결과 코드·실행 시각. 다른 종류는 null이다'),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
   "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
   "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
@@ -3677,6 +3889,9 @@ export const CreateOpsApprovalRequestApprovalBody = zod.object({
   : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('FRAUD_ACTION의 CANCEL_TICKETS만. 요청 범위에서 빼고 승인할 표. 요청 범위 밖이면 422 approval-scope-invalid, 계정·표를 다 빼면 같은 422(그때는 반려한다)')
 }).strict().describe('승인 본문(POST /v1/ops/approval-requests/{approvalId}/approvals, POL-038 ⑪). FRAUD_ACTION에서 승인자가 실질적으로 결정했음을 남기는 칸이다. 승인자가 직접 적은 판단 이유와 뺀 계정·표는 승인 기록(docs/data.md approval_vote)과 사건 기록에 남는다(추천 적용 2026-10-31, ADR-0173)')
 
+export const createOpsApprovalRequestApprovalResponsePaymentOpsOneAttemptMin = 0;
+export const createOpsApprovalRequestApprovalResponsePaymentOpsOneAttemptMax = 3;
+
 export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneAccountCountMin = 0;
 
 export const createOpsApprovalRequestApprovalResponseFraudCaseSummaryOneTicketCountMin = 0;
@@ -3702,7 +3917,57 @@ export const createOpsApprovalRequestApprovalResponsePayeeDigestRegExp = new Reg
 
 export const CreateOpsApprovalRequestApprovalResponse = zod.object({
   "approvalId": zod.string().optional(),
-  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "paymentOps": zod.union([zod.object({
+  "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().min(createOpsApprovalRequestApprovalResponsePaymentOpsOneAttemptMin).max(createOpsApprovalRequestApprovalResponsePaymentOpsOneAttemptMax).optional(),
+  "amount": zod.int().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "precheck": zod.object({
+  "payment": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "paymentId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "status": zod.string().optional(),
+  "cancelledAmount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional(),
+  "amount": zod.int().optional(),
+  "cancelSummary": zod.object({
+  "known": zod.boolean().optional(),
+  "successfulAmounts": zod.array(zod.int()).optional().describe('성공한 취소 금액 목록(DONE 또는 SUCCEEDED)'),
+  "pending": zod.boolean().optional().describe('끝나지 않은 취소가 하나라도 있으면 참')
+}).optional().describe('결제사 취소 요약(운영 결제 도구 1, ADR-0477 결정 2). known과 pending은 모양을 믿을 수 있을 때만 참·거짓이 분명하다')
+}).optional(),
+  "domain": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "amount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional()
+}).optional()
+}).optional().describe('요청 때 payment·도메인 사전 확인의 정규화 요약(운영 결제 도구 2·3). 원문·개인정보는 없다'),
+  "result": zod.union([zod.object({
+  "outcome": zod.enum(['DONE', 'FAILED']).optional(),
+  "payment": zod.looseObject({
+
+}).nullish().describe('payment 사전 확인 또는 원장 보정 결과'),
+  "domain": zod.looseObject({
+
+}).nullish().describe('도메인 사전 확인·재전송·확인 결과'),
+  "code": zod.string().optional().describe('실패 이름표(FAILED일 때)')
+}).describe('승인 실행 결과(운영 결제 도구 2·3). 두 서비스의 정규화 결과만 싣고 원문·개인정보는 없다'),zod.null()]).optional(),
+  "resultCode": zod.string().nullish(),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다'),zod.null()]).optional().describe('PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 사전 확인 요약·결과·결과 코드·실행 시각. 다른 종류는 null이다'),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
   "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
   "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
@@ -3802,6 +4067,9 @@ export const CreateOpsApprovalRequestWithdrawalBody = zod.object({
   "reason": zod.string()
 }).strict()
 
+export const createOpsApprovalRequestWithdrawalResponsePaymentOpsOneAttemptMin = 0;
+export const createOpsApprovalRequestWithdrawalResponsePaymentOpsOneAttemptMax = 3;
+
 export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneAccountCountMin = 0;
 
 export const createOpsApprovalRequestWithdrawalResponseFraudCaseSummaryOneTicketCountMin = 0;
@@ -3827,7 +4095,57 @@ export const createOpsApprovalRequestWithdrawalResponsePayeeDigestRegExp = new R
 
 export const CreateOpsApprovalRequestWithdrawalResponse = zod.object({
   "approvalId": zod.string().optional(),
-  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "paymentOps": zod.union([zod.object({
+  "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().min(createOpsApprovalRequestWithdrawalResponsePaymentOpsOneAttemptMin).max(createOpsApprovalRequestWithdrawalResponsePaymentOpsOneAttemptMax).optional(),
+  "amount": zod.int().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "precheck": zod.object({
+  "payment": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "paymentId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "status": zod.string().optional(),
+  "cancelledAmount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional(),
+  "amount": zod.int().optional(),
+  "cancelSummary": zod.object({
+  "known": zod.boolean().optional(),
+  "successfulAmounts": zod.array(zod.int()).optional().describe('성공한 취소 금액 목록(DONE 또는 SUCCEEDED)'),
+  "pending": zod.boolean().optional().describe('끝나지 않은 취소가 하나라도 있으면 참')
+}).optional().describe('결제사 취소 요약(운영 결제 도구 1, ADR-0477 결정 2). known과 pending은 모양을 믿을 수 있을 때만 참·거짓이 분명하다')
+}).optional(),
+  "domain": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "amount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional()
+}).optional()
+}).optional().describe('요청 때 payment·도메인 사전 확인의 정규화 요약(운영 결제 도구 2·3). 원문·개인정보는 없다'),
+  "result": zod.union([zod.object({
+  "outcome": zod.enum(['DONE', 'FAILED']).optional(),
+  "payment": zod.looseObject({
+
+}).nullish().describe('payment 사전 확인 또는 원장 보정 결과'),
+  "domain": zod.looseObject({
+
+}).nullish().describe('도메인 사전 확인·재전송·확인 결과'),
+  "code": zod.string().optional().describe('실패 이름표(FAILED일 때)')
+}).describe('승인 실행 결과(운영 결제 도구 2·3). 두 서비스의 정규화 결과만 싣고 원문·개인정보는 없다'),zod.null()]).optional(),
+  "resultCode": zod.string().nullish(),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다'),zod.null()]).optional().describe('PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 사전 확인 요약·결과·결과 코드·실행 시각. 다른 종류는 null이다'),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
   "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
   "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
@@ -4673,6 +4991,396 @@ export const CreateOpsEventScaleChangeBody = zod.object({
 export const CreateOpsEventScaleChangeResponse = zod.unknown()
 
 /**
+ * FR-047, FR-015, ADR-0477 결정 2·7. 주문 ID 또는 결제 ID 정확히 하나로 payment-svc를 거쳐 결제사 단건 조회 원문(민감 키를 가린 JSON, 32KiB 상한)과 정규화한 결제·취소 행·취소 요약·결과 이름표를 본다. operator·commander만 부를 수 있고 cs_agent·cs_lead·viewer는 403 forbidden이다. 열람은 감사 체인에 PAYMENT_TOOL_LOOKUP_VIEWED로 남기고 감사 기록 실패 시 503 dependency-unavailable로 닫는다. 응답은 Cache-Control: no-store이며 원문은 응답의 lookup.raw에만 있다
+ * @summary 결제사 단건 조회 원문 보기(operator·commander, 가린 원문·정규화 행)
+ */
+export const GetOpsPaymentToolPgLookupQueryParams = zod.object({
+  "orderId": zod.uuid().optional().describe('주문 ID. paymentId와 정확히 하나만 보낸다'),
+  "paymentId": zod.uuid().optional().describe('결제 ID. orderId와 정확히 하나만 보낸다')
+})
+
+export const getOpsPaymentToolPgLookupResponseCancellationsItemAttemptMin = 0;
+export const getOpsPaymentToolPgLookupResponseCancellationsItemAttemptMax = 3;
+
+
+
+export const GetOpsPaymentToolPgLookupResponse = zod.object({
+  "payment": zod.object({
+  "paymentId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "paymentRef": zod.string().optional(),
+  "amount": zod.int().optional(),
+  "cancelledAmount": zod.int().optional(),
+  "status": zod.string().optional()
+}).optional().describe('결제 한 행의 정규화 값(운영 결제 도구 1). 카드·계좌·연락처는 없다'),
+  "cancellations": zod.array(zod.object({
+  "idemKey": zod.string().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().min(getOpsPaymentToolPgLookupResponseCancellationsItemAttemptMin).max(getOpsPaymentToolPgLookupResponseCancellationsItemAttemptMax).optional(),
+  "amount": zod.int().optional(),
+  "status": zod.enum(['REQUESTED', 'CANCEL_PENDING', 'CANCELED', 'FAILED']).optional(),
+  "expectedBalance": zod.int().optional(),
+  "failReason": zod.string().nullish(),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "canceledAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('payment_cancel 한 행의 정규화 값(운영 결제 도구 1). 멱등키·시도·금액·상태·기대 잔액·실패 까닭만 싣는다')).optional(),
+  "lookup": zod.object({
+  "outcome": zod.enum(['FOUND', 'NOT_FOUND', 'UNAVAILABLE', 'CIRCUIT_OPEN']).optional(),
+  "statusNormalized": zod.string().optional(),
+  "totalAmount": zod.int().optional(),
+  "balanceAmount": zod.int().optional(),
+  "cancelSummary": zod.object({
+  "known": zod.boolean().optional(),
+  "successfulAmounts": zod.array(zod.int()).optional().describe('성공한 취소 금액 목록(DONE 또는 SUCCEEDED)'),
+  "pending": zod.boolean().optional().describe('끝나지 않은 취소가 하나라도 있으면 참')
+}).optional().describe('결제사 취소 요약(운영 결제 도구 1, ADR-0477 결정 2). known과 pending은 모양을 믿을 수 있을 때만 참·거짓이 분명하다'),
+  "raw": zod.record(zod.string(), zod.unknown()).optional().describe('가린 결제사 원문. 민감 키는 [REDACTED]이고 32KiB 상한을 넘으면 없다'),
+  "rawTruncated": zod.boolean().optional()
+}).optional()
+}).describe('결제사 단건 조회 결과(운영 결제 도구 1, ADR-0477 결정 2). 원문은 가린 JSON이고 32KiB를 넘으면 raw를 빼고 rawTruncated만 참이다')
+
+/**
+ * FR-047, FR-015, POL-014, POL-032, POL-038, ADR-0477 결정 1·3. operator·commander가 Idempotency-Key와 본문으로 요청한다. payment-svc와 도메인 서비스의 사전 확인을 둘 다 통과할 때만 승인 업무(PAYMENT_REFUND_RESEND, 2인)를 만들고, 승인 뒤에는 결제사를 직접 부르지 않고 기존 재시도 루프가 같은 취소 ID·같은 시도 번호로 다시 보내게 깨운다. 가상계좌 입금 결제·계좌가 필요한 행·열린 요청이 있는 대상은 거절한다. 같은 계정·같은 키·같은 본문은 같은 승인 업무이고 본문이 다르면 422 idempotency-key-reused다. 응답은 Cache-Control: no-store
+ * @summary 안 나간 것이 확인된 환불 재전송 요청(operator·commander 요청, 다른 commander 승인)
+ */
+export const CreateOpsPaymentRefundResendHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsPaymentRefundResendBodyAttemptMin = 0;
+export const createOpsPaymentRefundResendBodyAttemptMax = 3;
+
+
+export const createOpsPaymentRefundResendBodyReasonMax = 2000;
+
+
+
+export const CreateOpsPaymentRefundResendBody = zod.object({
+  "domain": zod.enum(['TICKET', 'GOODS']),
+  "targetId": zod.uuid(),
+  "orderId": zod.uuid(),
+  "cancellationId": zod.uuid(),
+  "attempt": zod.int().min(createOpsPaymentRefundResendBodyAttemptMin).max(createOpsPaymentRefundResendBodyAttemptMax),
+  "amount": zod.int().min(1),
+  "reason": zod.string().min(1).max(createOpsPaymentRefundResendBodyReasonMax)
+}).strict().describe('환불 재전송 요청 본문(운영 결제 도구 2). 서버가 사전 확인을 통과한 경우에만 승인 업무를 만든다')
+
+export const createOpsPaymentRefundResendResponsePaymentOpsOneAttemptMin = 0;
+export const createOpsPaymentRefundResendResponsePaymentOpsOneAttemptMax = 3;
+
+export const createOpsPaymentRefundResendResponseFraudCaseSummaryOneAccountCountMin = 0;
+
+export const createOpsPaymentRefundResendResponseFraudCaseSummaryOneTicketCountMin = 0;
+
+export const createOpsPaymentRefundResendResponseFraudCaseSummaryOnePurchaseCountMin = 0;
+
+
+export const createOpsPaymentRefundResendResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
+
+export const createOpsPaymentRefundResendResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
+
+export const createOpsPaymentRefundResendResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
+
+export const createOpsPaymentRefundResendResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
+
+export const createOpsPaymentRefundResendResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
+
+export const createOpsPaymentRefundResendResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsPaymentRefundResendResponseFraudCaseSummaryOneTargetsMax = 100;
+
+export const createOpsPaymentRefundResendResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const CreateOpsPaymentRefundResendResponse = zod.object({
+  "approvalId": zod.string().optional(),
+  "paymentOps": zod.union([zod.object({
+  "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().min(createOpsPaymentRefundResendResponsePaymentOpsOneAttemptMin).max(createOpsPaymentRefundResendResponsePaymentOpsOneAttemptMax).optional(),
+  "amount": zod.int().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "precheck": zod.object({
+  "payment": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "paymentId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "status": zod.string().optional(),
+  "cancelledAmount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional(),
+  "amount": zod.int().optional(),
+  "cancelSummary": zod.object({
+  "known": zod.boolean().optional(),
+  "successfulAmounts": zod.array(zod.int()).optional().describe('성공한 취소 금액 목록(DONE 또는 SUCCEEDED)'),
+  "pending": zod.boolean().optional().describe('끝나지 않은 취소가 하나라도 있으면 참')
+}).optional().describe('결제사 취소 요약(운영 결제 도구 1, ADR-0477 결정 2). known과 pending은 모양을 믿을 수 있을 때만 참·거짓이 분명하다')
+}).optional(),
+  "domain": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "amount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional()
+}).optional()
+}).optional().describe('요청 때 payment·도메인 사전 확인의 정규화 요약(운영 결제 도구 2·3). 원문·개인정보는 없다'),
+  "result": zod.union([zod.object({
+  "outcome": zod.enum(['DONE', 'FAILED']).optional(),
+  "payment": zod.looseObject({
+
+}).nullish().describe('payment 사전 확인 또는 원장 보정 결과'),
+  "domain": zod.looseObject({
+
+}).nullish().describe('도메인 사전 확인·재전송·확인 결과'),
+  "code": zod.string().optional().describe('실패 이름표(FAILED일 때)')
+}).describe('승인 실행 결과(운영 결제 도구 2·3). 두 서비스의 정규화 결과만 싣고 원문·개인정보는 없다'),zod.null()]).optional(),
+  "resultCode": zod.string().nullish(),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다'),zod.null()]).optional().describe('PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 사전 확인 요약·결과·결과 코드·실행 시각. 다른 종류는 null이다'),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "targetRef": zod.string().optional(),
+  "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
+  "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
+  "reasonCode": zod.string().optional(),
+  "reasonText": zod.string().optional(),
+  "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다'),
+  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2),zod.literal(3)]).optional().describe('서버가 정한다'),
+  "approvals": zod.array(zod.string()).optional(),
+  "status": zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED']).optional().describe('승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)'),
+  "dueAt": zod.iso.datetime({"offset":true}).optional(),
+  "fraudAction": zod.union([zod.literal('CANCEL_TICKETS'),zod.literal('RESTRICT'),zod.literal('LIFT_RESTRICTION'),zod.literal(null)]).nullish().describe('FRAUD_ACTION에만. 그 밖의 종류는 null(docs/data.md approval_request.fraud_action)'),
+  "summaryViewedAt": zod.iso.datetime({"offset":true}).nullish().describe('FRAUD_ACTION에만, 읽기 전용. 지금 부른 관리 계정 자신이 이 상세(fraudCaseSummary가 붙은 GET)를 처음 연 시각이다(docs/data.md approval_summary_view.first_viewed_at, 승인자마다 따로). 처음 여는 이번 응답에는 이번 시각이 실린다. 다른 종류면 null이다. 자기 열람 기록이 없는 승인자가 승인하면 409 fraud-summary-not-viewed다(POL-038 ⑪, 자동화된 결정 안내서 pp.7–8의 개입 과정 기록(추천 적용 2026-10-31, ADR-0173)'),
+  "fraudCaseSummary": zod.union([zod.object({
+  "caseId": zod.uuid().optional(),
+  "eventId": zod.string().optional(),
+  "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
+  "accountCount": zod.int().min(createOpsPaymentRefundResendResponseFraudCaseSummaryOneAccountCountMin).optional(),
+  "ticketCount": zod.int().min(createOpsPaymentRefundResendResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
+  "purchaseCount": zod.int().min(createOpsPaymentRefundResendResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
+  "limitPerPerson": zod.int().min(1).optional(),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']).optional().describe('묶음의 점수대'),
+  "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
+  "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
+  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
+  "investigatorOpinion": zod.string().nullish(),
+  "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
+  "appealCounts": zod.object({
+  "accepted": zod.int().min(createOpsPaymentRefundResendResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
+  "rejected": zod.int().min(createOpsPaymentRefundResendResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
+  "expired": zod.int().min(createOpsPaymentRefundResendResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
+  "submitted": zod.int().min(createOpsPaymentRefundResendResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
+  "pending": zod.int().min(createOpsPaymentRefundResendResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
+}).optional().describe('계정별 소명 결과의 수. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)'),
+  "snapshotHash": zod.string().regex(createOpsPaymentRefundResendResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
+  "targets": zod.array(zod.object({
+  "accountId": zod.string().optional(),
+  "ticketIds": zod.array(zod.string()).optional().describe('이 요청에 든 그 계정 결제 표(CANCEL_TICKETS만)'),
+  "holderTicketIds": zod.array(zod.string()).optional().describe('그 가운데 받은 사람(사건 밖 계정)이 가진 표. 조사관이 받은 사람의 진술을 보고 넣은 표다'),
+  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional()
+})).max(createOpsPaymentRefundResendResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
+}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsPaymentRefundResendResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
+  "contractTerms": zod.object({
+  "current": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "requestedCommissionRateBp": zod.int().nullish(),
+  "requestedGuaranteeRateBp": zod.int().nullish(),
+  "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
+}).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
+}).describe('승인 업무(POL-038)')
+
+/**
+ * FR-047, FR-015, FR-058, POL-014, POL-038, ADR-0477 결정 1·4. operator·commander가 Idempotency-Key와 본문으로 요청한다. payment-svc와 도메인 서비스의 사전 확인을 둘 다 통과할 때만 승인 업무(PAYMENT_LEDGER_CORRECTION, 2인)를 만든다. 승인 뒤에는 도메인 사전 확인, payment-svc 원장 보정(ops 승인 사실 대조·결제사 원문 재확인·한 트랜잭션 보정), 도메인 확인 차례로 실행하고 결제사에 새 취소를 보내지 않는다. 같은 계정·같은 키·같은 본문은 같은 승인 업무이고 본문이 다르면 422 idempotency-key-reused다. 응답은 Cache-Control: no-store
+ * @summary 어긋난 원장 정리 요청(operator·commander 요청, 다른 commander 승인)
+ */
+export const CreateOpsPaymentLedgerCorrectionHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsPaymentLedgerCorrectionBodyAttemptMin = 0;
+export const createOpsPaymentLedgerCorrectionBodyAttemptMax = 3;
+
+
+export const createOpsPaymentLedgerCorrectionBodyReasonMax = 2000;
+
+
+
+export const CreateOpsPaymentLedgerCorrectionBody = zod.object({
+  "domain": zod.enum(['TICKET', 'GOODS']),
+  "targetId": zod.uuid(),
+  "orderId": zod.uuid(),
+  "cancellationId": zod.uuid(),
+  "attempt": zod.int().min(createOpsPaymentLedgerCorrectionBodyAttemptMin).max(createOpsPaymentLedgerCorrectionBodyAttemptMax),
+  "amount": zod.int().min(1),
+  "reason": zod.string().min(1).max(createOpsPaymentLedgerCorrectionBodyReasonMax)
+}).strict().describe('원장 정리 요청 본문(운영 결제 도구 3). 행위자가 결제사 원문에서 고른 시도 번호를 명시한다')
+
+export const createOpsPaymentLedgerCorrectionResponsePaymentOpsOneAttemptMin = 0;
+export const createOpsPaymentLedgerCorrectionResponsePaymentOpsOneAttemptMax = 3;
+
+export const createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAccountCountMin = 0;
+
+export const createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneTicketCountMin = 0;
+
+export const createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOnePurchaseCountMin = 0;
+
+
+export const createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAppealCountsAcceptedMin = 0;
+
+export const createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAppealCountsRejectedMin = 0;
+
+export const createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAppealCountsExpiredMin = 0;
+
+export const createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAppealCountsSubmittedMin = 0;
+
+export const createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAppealCountsPendingMin = 0;
+
+export const createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneSnapshotHashRegExp = new RegExp('^[0-9a-f]{64}$');
+export const createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneTargetsMax = 100;
+
+export const createOpsPaymentLedgerCorrectionResponsePayeeDigestRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const CreateOpsPaymentLedgerCorrectionResponse = zod.object({
+  "approvalId": zod.string().optional(),
+  "paymentOps": zod.union([zod.object({
+  "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().min(createOpsPaymentLedgerCorrectionResponsePaymentOpsOneAttemptMin).max(createOpsPaymentLedgerCorrectionResponsePaymentOpsOneAttemptMax).optional(),
+  "amount": zod.int().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "precheck": zod.object({
+  "payment": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "paymentId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "status": zod.string().optional(),
+  "cancelledAmount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional(),
+  "amount": zod.int().optional(),
+  "cancelSummary": zod.object({
+  "known": zod.boolean().optional(),
+  "successfulAmounts": zod.array(zod.int()).optional().describe('성공한 취소 금액 목록(DONE 또는 SUCCEEDED)'),
+  "pending": zod.boolean().optional().describe('끝나지 않은 취소가 하나라도 있으면 참')
+}).optional().describe('결제사 취소 요약(운영 결제 도구 1, ADR-0477 결정 2). known과 pending은 모양을 믿을 수 있을 때만 참·거짓이 분명하다')
+}).optional(),
+  "domain": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "amount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional()
+}).optional()
+}).optional().describe('요청 때 payment·도메인 사전 확인의 정규화 요약(운영 결제 도구 2·3). 원문·개인정보는 없다'),
+  "result": zod.union([zod.object({
+  "outcome": zod.enum(['DONE', 'FAILED']).optional(),
+  "payment": zod.looseObject({
+
+}).nullish().describe('payment 사전 확인 또는 원장 보정 결과'),
+  "domain": zod.looseObject({
+
+}).nullish().describe('도메인 사전 확인·재전송·확인 결과'),
+  "code": zod.string().optional().describe('실패 이름표(FAILED일 때)')
+}).describe('승인 실행 결과(운영 결제 도구 2·3). 두 서비스의 정규화 결과만 싣고 원문·개인정보는 없다'),zod.null()]).optional(),
+  "resultCode": zod.string().nullish(),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다'),zod.null()]).optional().describe('PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 사전 확인 요약·결과·결과 코드·실행 시각. 다른 종류는 null이다'),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "targetRef": zod.string().optional(),
+  "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
+  "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
+  "reasonCode": zod.string().optional(),
+  "reasonText": zod.string().optional(),
+  "evidenceChecked": zod.string().optional().describe('확인한 증빙 종류만. 파일과 내용은 받지 않는다'),
+  "requiredApprovals": zod.union([zod.literal(1),zod.literal(2),zod.literal(3)]).optional().describe('서버가 정한다'),
+  "approvals": zod.array(zod.string()).optional(),
+  "status": zod.enum(['REQUESTED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ESCALATED', 'EXECUTING', 'DONE', 'FAILED', 'WITHDRAWN', 'EXPIRED']).optional().describe('승인 대기 저장 값은 PENDING_APPROVAL. FAILED는 원인을 고친 뒤 승인자가 approve를 다시 부르면 다시 실행한다(docs/planning/03 §2.10, 추천 적용 2026-10-20, ADR-0073). WITHDRAWN은 승인 전 요청자 철회, EXPIRED는 대상 상태가 바뀌었거나 처리 기한이 지나 시스템이 끝낸 것이다(POL-038 공통, 추천 적용 2026-10-28, 기술 검토 낮음-087)'),
+  "dueAt": zod.iso.datetime({"offset":true}).optional(),
+  "fraudAction": zod.union([zod.literal('CANCEL_TICKETS'),zod.literal('RESTRICT'),zod.literal('LIFT_RESTRICTION'),zod.literal(null)]).nullish().describe('FRAUD_ACTION에만. 그 밖의 종류는 null(docs/data.md approval_request.fraud_action)'),
+  "summaryViewedAt": zod.iso.datetime({"offset":true}).nullish().describe('FRAUD_ACTION에만, 읽기 전용. 지금 부른 관리 계정 자신이 이 상세(fraudCaseSummary가 붙은 GET)를 처음 연 시각이다(docs/data.md approval_summary_view.first_viewed_at, 승인자마다 따로). 처음 여는 이번 응답에는 이번 시각이 실린다. 다른 종류면 null이다. 자기 열람 기록이 없는 승인자가 승인하면 409 fraud-summary-not-viewed다(POL-038 ⑪, 자동화된 결정 안내서 pp.7–8의 개입 과정 기록(추천 적용 2026-10-31, ADR-0173)'),
+  "fraudCaseSummary": zod.union([zod.object({
+  "caseId": zod.uuid().optional(),
+  "eventId": zod.string().optional(),
+  "reasonCategory": zod.enum(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION']).optional().describe('부정 예매 사유 범주 다섯(POL-046 ①): 자동화 프로그램(매크로·봇), 대기열 우회 링크, 보안문자 우회, 명의 대여·사들인 계정, 1인 매수 제한 회피. 팬에게 알리는 것은 이 범주뿐이고 점수와 가중치는 알리지 않는다(추천 적용 2026-10-31, ADR-0171)'),
+  "accountCount": zod.int().min(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAccountCountMin).optional(),
+  "ticketCount": zod.int().min(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneTicketCountMin).optional().describe('조치 대상 티켓 수'),
+  "purchaseCount": zod.int().min(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOnePurchaseCountMin).optional(),
+  "limitPerPerson": zod.int().min(1).optional(),
+  "scoreBand": zod.enum(['HIGH', 'MEDIUM', 'LOW']).optional().describe('묶음의 점수대'),
+  "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
+  "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
+  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
+  "investigatorOpinion": zod.string().nullish(),
+  "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
+  "appealCounts": zod.object({
+  "accepted": zod.int().min(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAppealCountsAcceptedMin).optional(),
+  "rejected": zod.int().min(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAppealCountsRejectedMin).optional(),
+  "expired": zod.int().min(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAppealCountsExpiredMin).optional().describe('기한까지 제출하지 않음'),
+  "submitted": zod.int().min(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAppealCountsSubmittedMin).optional().describe('제출했고 판단 전'),
+  "pending": zod.int().min(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneAppealCountsPendingMin).optional().describe('요청했고 제출 전')
+}).optional().describe('계정별 소명 결과의 수. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다(추천 적용 2026-10-31, ADR-0173)'),
+  "snapshotHash": zod.string().regex(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneSnapshotHashRegExp).optional().describe('고정 시점 조사용 기록의 해시(fraud_snapshot.inv_hash)'),
+  "targets": zod.array(zod.object({
+  "accountId": zod.string().optional(),
+  "ticketIds": zod.array(zod.string()).optional().describe('이 요청에 든 그 계정 결제 표(CANCEL_TICKETS만)'),
+  "holderTicketIds": zod.array(zod.string()).optional().describe('그 가운데 받은 사람(사건 밖 계정)이 가진 표. 조사관이 받은 사람의 진술을 보고 넣은 표다'),
+  "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional()
+})).max(createOpsPaymentLedgerCorrectionResponseFraudCaseSummaryOneTargetsMax).optional().describe('조치 요청의 대상 계정마다 한 줄. 승인자가 범위를 줄일 때(ApprovalDecisionBody.excludeAccountIds·excludeTicketIds) 고르는 목록이다. 계정 ID(내부 ID)와 표 ID, 그 계정의 소명 결과만 싣고 실명·연락처·가명·IP·연결 값은 싣지 않는다. 범위 줄이기용 targets 말고는 계정 ID를 싣지 않는다. 내부 ID는 API 본문(excludeAccountIds·excludeTicketIds)에 쓰려는 것이고, 화면은 ID를 보이지 않고 줄마다 \'계정 1·2…\'로 이름 붙인다(추천 적용 2026-10-31, ADR-0173)')
+}).describe('승인 업무 FRAUD_ACTION에 붙는 사건 요약(읽기 전용, POL-038 ⑪, SCR-046). 그 업무의 요청자와 승인 자격자만 상세를 받고(그 밖은 404) 그 상세에 늘 실린다(추천 적용 2026-10-31, ADR-0171). 승인자는 조사 경로(/v1/ops/fraud-cases 아래)를 부르지 않고 이것만 본다. 계정 수·근거 신호 범주·소명 결과·조사관 의견과, 범위를 줄이는 데 쓰는 대상 계정·표의 내부 ID(targets)만 싣고, 기기 가명·연락처 가명·IP 같은 연결 값은 싣지 않는다. 열람은 접속기록에 남는다(추천 적용 2026-10-31, ADR-0171 결정 7. targets는 (추천 적용 2026-10-31, ADR-0173))'),zod.null()]).optional().describe('FRAUD_ACTION에만, 읽기 전용. FRAUD_ACTION 상세는 요청자와 승인 자격자만 받으므로(그 밖은 404) 상세에는 늘 실리고, 다른 종류에는 null이다(추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다(POL-038 ⑪·공통, 추천 적용 2026-10-31, ADR-0171)'),
+  "requestedBy": zod.object({
+  "adminAccountId": zod.string().optional(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
+}).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closeReason": zod.string().nullish().describe('WITHDRAWN의 요청자 사유, EXPIRED의 TARGET_CHANGED·DEADLINE_PASSED(docs/data.md approval_request.close_reason)'),
+  "canApprove": zod.boolean().optional().describe('부른 계정이 지금 승인·반려할 수 있는지(요청자 제외). 서버가 판정한다'),
+  "payeeDigest": zod.string().regex(createOpsPaymentLedgerCorrectionResponsePayeeDigestRegExp).nullish().describe('PAYOUT_BATCH에만. 정산서별 지급 대상 지문(SHA-256 16진 64자, settlement §5.1). 묶음을 만들 때 payment-svc가 계산하고 승인·실행 직전에 다시 대조한다. 다른 종류는 null이거나 없다.'),
+  "contractTerms": zod.object({
+  "current": zod.object({
+  "commissionRateBp": zod.int().optional(),
+  "guaranteeRateBp": zod.int().optional(),
+  "guaranteeKind": zod.enum(['DEPOSIT', 'PERFORMANCE_BOND']).optional(),
+  "validFrom": zod.iso.datetime({"offset":true}).optional(),
+  "validUntil": zod.iso.datetime({"offset":true}).nullish().describe('null이면 지금 조건'),
+  "approvalId": zod.string().nullish().describe('변경 승인 업무. 첫 계약은 null')
+}).optional().describe('계약 조건 한 기간(docs/data.md promoter_contract)'),
+  "requestedCommissionRateBp": zod.int().nullish(),
+  "requestedGuaranteeRateBp": zod.int().nullish(),
+  "requestedGuaranteeKind": zod.union([zod.literal('DEPOSIT'),zod.literal('PERFORMANCE_BOND'),zod.literal(null)]).nullish()
+}).nullish().describe('CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값. 다른 종류는 null이다')
+}).describe('승인 업무(POL-038)')
+
+/**
  * FR-062, POL-039. 관제 역할(viewer·operator·commander)만. CS 담당자는 정산 화면(SCR-049)을 쓰지 않아 403이고, 정산 이의는 CS 처리함 '정산 이의' 건으로만 본다. 응답의 정산 계좌는 은행과 끝 4자리뿐이다(소유자 결정 2026-10-30, open-items 72번, docs/features/settlement.md §9)
  * @summary 정산서 목록(종류·상태·결제사·결제 상점·지급일 필터)
  */
@@ -4801,6 +5509,9 @@ export const CreateOpsSettlementAdjustmentBody = zod.object({
   "evidenceNote": zod.string().max(createOpsSettlementAdjustmentBodyEvidenceNoteMax).optional().describe('OTHER와 뒤의 세 코드면 필수. 팬 개인정보 금지')
 }).strict()
 
+export const createOpsSettlementAdjustmentResponsePaymentOpsOneAttemptMin = 0;
+export const createOpsSettlementAdjustmentResponsePaymentOpsOneAttemptMax = 3;
+
 export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneAccountCountMin = 0;
 
 export const createOpsSettlementAdjustmentResponseFraudCaseSummaryOneTicketCountMin = 0;
@@ -4826,7 +5537,57 @@ export const createOpsSettlementAdjustmentResponsePayeeDigestRegExp = new RegExp
 
 export const CreateOpsSettlementAdjustmentResponse = zod.object({
   "approvalId": zod.string().optional(),
-  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "paymentOps": zod.union([zod.object({
+  "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().min(createOpsSettlementAdjustmentResponsePaymentOpsOneAttemptMin).max(createOpsSettlementAdjustmentResponsePaymentOpsOneAttemptMax).optional(),
+  "amount": zod.int().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "precheck": zod.object({
+  "payment": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "paymentId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "status": zod.string().optional(),
+  "cancelledAmount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional(),
+  "amount": zod.int().optional(),
+  "cancelSummary": zod.object({
+  "known": zod.boolean().optional(),
+  "successfulAmounts": zod.array(zod.int()).optional().describe('성공한 취소 금액 목록(DONE 또는 SUCCEEDED)'),
+  "pending": zod.boolean().optional().describe('끝나지 않은 취소가 하나라도 있으면 참')
+}).optional().describe('결제사 취소 요약(운영 결제 도구 1, ADR-0477 결정 2). known과 pending은 모양을 믿을 수 있을 때만 참·거짓이 분명하다')
+}).optional(),
+  "domain": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "amount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional()
+}).optional()
+}).optional().describe('요청 때 payment·도메인 사전 확인의 정규화 요약(운영 결제 도구 2·3). 원문·개인정보는 없다'),
+  "result": zod.union([zod.object({
+  "outcome": zod.enum(['DONE', 'FAILED']).optional(),
+  "payment": zod.looseObject({
+
+}).nullish().describe('payment 사전 확인 또는 원장 보정 결과'),
+  "domain": zod.looseObject({
+
+}).nullish().describe('도메인 사전 확인·재전송·확인 결과'),
+  "code": zod.string().optional().describe('실패 이름표(FAILED일 때)')
+}).describe('승인 실행 결과(운영 결제 도구 2·3). 두 서비스의 정규화 결과만 싣고 원문·개인정보는 없다'),zod.null()]).optional(),
+  "resultCode": zod.string().nullish(),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다'),zod.null()]).optional().describe('PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 사전 확인 요약·결과·결과 코드·실행 시각. 다른 종류는 null이다'),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
   "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
   "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),
@@ -6552,6 +7313,9 @@ export const CreateOpsPromoterContractTermChangeBody = zod.object({
   "reason": zod.string().min(1).max(createOpsPromoterContractTermChangeBodyReasonMax).describe('변경 사유(감사 기록과 승인자 화면)')
 }).strict().describe('수수료율·보증 변경 요청 본문. 바꿀 칸만 보낸다')
 
+export const createOpsPromoterContractTermChangeResponsePaymentOpsOneAttemptMin = 0;
+export const createOpsPromoterContractTermChangeResponsePaymentOpsOneAttemptMax = 3;
+
 export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneAccountCountMin = 0;
 
 export const createOpsPromoterContractTermChangeResponseFraudCaseSummaryOneTicketCountMin = 0;
@@ -6577,7 +7341,57 @@ export const createOpsPromoterContractTermChangeResponsePayeeDigestRegExp = new 
 
 export const CreateOpsPromoterContractTermChangeResponse = zod.object({
   "approvalId": zod.string().optional(),
-  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
+  "paymentOps": zod.union([zod.object({
+  "action": zod.enum(['REFUND_RESEND', 'RECORD_PG_REFUND']).optional(),
+  "domain": zod.enum(['TICKET', 'GOODS']).optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().min(createOpsPromoterContractTermChangeResponsePaymentOpsOneAttemptMin).max(createOpsPromoterContractTermChangeResponsePaymentOpsOneAttemptMax).optional(),
+  "amount": zod.int().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "precheck": zod.object({
+  "payment": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "paymentId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "pg": zod.enum(['TOSS', 'PORTONE', 'SIMULATOR']).optional(),
+  "status": zod.string().optional(),
+  "cancelledAmount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional(),
+  "amount": zod.int().optional(),
+  "cancelSummary": zod.object({
+  "known": zod.boolean().optional(),
+  "successfulAmounts": zod.array(zod.int()).optional().describe('성공한 취소 금액 목록(DONE 또는 SUCCEEDED)'),
+  "pending": zod.boolean().optional().describe('끝나지 않은 취소가 하나라도 있으면 참')
+}).optional().describe('결제사 취소 요약(운영 결제 도구 1, ADR-0477 결정 2). known과 pending은 모양을 믿을 수 있을 때만 참·거짓이 분명하다')
+}).optional(),
+  "domain": zod.object({
+  "eligible": zod.boolean().optional(),
+  "code": zod.string().optional(),
+  "targetId": zod.string().optional(),
+  "orderId": zod.string().optional(),
+  "amount": zod.int().optional(),
+  "cancellationId": zod.string().optional(),
+  "attempt": zod.int().optional()
+}).optional()
+}).optional().describe('요청 때 payment·도메인 사전 확인의 정규화 요약(운영 결제 도구 2·3). 원문·개인정보는 없다'),
+  "result": zod.union([zod.object({
+  "outcome": zod.enum(['DONE', 'FAILED']).optional(),
+  "payment": zod.looseObject({
+
+}).nullish().describe('payment 사전 확인 또는 원장 보정 결과'),
+  "domain": zod.looseObject({
+
+}).nullish().describe('도메인 사전 확인·재전송·확인 결과'),
+  "code": zod.string().optional().describe('실패 이름표(FAILED일 때)')
+}).describe('승인 실행 결과(운영 결제 도구 2·3). 두 서비스의 정규화 결과만 싣고 원문·개인정보는 없다'),zod.null()]).optional(),
+  "resultCode": zod.string().nullish(),
+  "executedAt": zod.iso.datetime({"offset":true}).nullish()
+}).describe('운영 결제 도구 승인 업무의 도구 값·사전 확인·결과(PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만). 원문·사유 글은 paymentOps가 아니라 reasonText에만 있다'),zod.null()]).optional().describe('PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 사전 확인 요약·결과·결과 코드·실행 시각. 다른 종류는 null이다'),
+  "kind": zod.enum(['SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']).optional().describe('FRAUD_ACTION은 부정 예매 조치(표 취소, 이용 제한 걸기·풀기)다. 지정 부정 거래 조사관이 POST /v1/ops/fraud-cases/{caseId}/action-requests로만 만들고(이 스키마의 POST /v1/ops/approval-requests로 보내면 422), targetRef는 사건 ID, 승인자는 요청자가 아니고 가명정보 취급자 지정이 없으며 지난 90일 안에 그 지정을 거둔 적도 없는 commander다(2인, POL-038 ⑪, 추천 적용 2026-10-31, ADR-0171). 만료는 표 취소(CANCEL_TICKETS)가 취소 마감 시각, 이용 제한 걸기·풀기(RESTRICT·LIFT_RESTRICTION)가 POL-038 공통의 요청 뒤 5영업일 [가정]이다. MINOR_CONTRACT_CANCEL은 미성년자 계약 취소(cs_agent 요청, 요청자 아닌 cs_lead 1인 승인, POL-038 ⑧, 추천 적용 2026-10-14, ADR-0062). SALE_SUSPENSION·SALE_RESUMPTION은 승인한 공연의 판매 중지·재개다. targetRef는 공연 ID이고 reasonCode는 SELLER_IDENTITY·LEGAL_REQUEST·FRAUD_SUSPECTED·OTHER [가정] 가운데 하나다. operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(2인, docs/planning/03 §2.14, POL-038 ⑩, 추천 적용 2026-10-28, ADR-0123)'),
   "targetRef": zod.string().optional(),
   "requestedRole": zod.union([zod.literal('commander'),zod.literal('viewer'),zod.literal('operator'),zod.literal('cs_agent'),zod.literal('cs_lead'),zod.literal(null)]).nullish().describe('COMMANDER_ROLE_CHANGE에만. 승인되면 대상 관리 계정(targetRef)에 줄 역할이다. commander로 올리면 commander, commander에서 내리면 나머지 관제 역할 가운데 하나다. 그 밖의 종류는 null이다. 요청은 PUT /v1/ops/admin-accounts/{adminAccountId}/role의 202가 만들고, 승인 뒤 ops-svc가 이 값으로 identity-svc ChangeAdminRole을 부른다(docs/data.md approval_request.requested_role, 소유자 결정 2026-10-30, open-items 73번, 칸은 추천 적용 2026-10-30)'),
   "amount": zod.int().optional().describe('원 단위. 지급 묶음 합계를 담으므로 64비트 정수다(DB bigint, 추천 적용 2026-10-28, 기술 검토 높음-20)'),

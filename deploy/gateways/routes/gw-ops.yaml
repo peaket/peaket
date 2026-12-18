@@ -423,6 +423,9 @@ spec:
             value: /v1/ops/partner-notices
         - path:
             type: PathPrefix
+            value: /v1/ops/payment-tools
+        - path:
+            type: PathPrefix
             value: /v1/ops/payout-batches
         - path:
             type: PathPrefix

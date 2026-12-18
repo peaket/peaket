@@ -312,7 +312,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const webhookDatabase = createDatabase(webhookDatabaseOptions(config.databaseUrl));
   // 운영 결제 도구(ADR-0477): 보호기·로거가 늦게 서므로 지연 위임 객체를 모듈에 넘기고 서비스가 선 뒤 실제 PaymentTools를 묶는다
   let paymentToolsUseCase: PaymentTools | undefined;
-  const paymentToolsUnavailable = (): Promise<never> => Promise.reject(new ProblemError({ type: 'dependency-unavailable', status: 503, title: '결제 도구를 쓸 수 없습니다' }));
+  const paymentToolsUnavailable = (): Promise<never> => Promise.reject(new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' }));
   const paymentToolsPort: PaymentToolsPort = {
     getPgLookup: (query) => (paymentToolsUseCase ? paymentToolsUseCase.getPgLookup(query) : paymentToolsUnavailable()),
     refundResendCheck: (input) => (paymentToolsUseCase ? paymentToolsUseCase.refundResendCheck(input) : paymentToolsUnavailable()),

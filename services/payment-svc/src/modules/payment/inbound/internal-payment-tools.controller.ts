@@ -122,7 +122,7 @@ const CorrectionResponse = z.object({
 });
 
 const invalidQuery = (): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 400, title: '조회 조건이 올바르지 않습니다' });
+  throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
 };
 const invalidBody = (): never => {
   throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
@@ -131,7 +131,7 @@ const callerForbidden = (): never => {
   throw new ProblemError({ type: 'forbidden', status: 403, title: '권한이 없습니다', detail: 'ops-svc만 부를 수 있습니다' });
 };
 const toolsUnavailable = (): never => {
-  throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '결제 도구를 쓸 수 없습니다' });
+  throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
 };
 
 @Controller('internal/v1/payment-tools')

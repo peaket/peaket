@@ -8,6 +8,7 @@ import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi } from '@/shared/api';
 import { restrictionApproveBody, restrictionDecisionOf, restrictionErrorOf, restrictionRejectIssue, restrictionSummaryOf } from '../model/booking-restriction';
 import { approvalBodyOf, cardActionsOf, decisionFailureOf, rejectionBodyOf } from '../model/contract-approval';
+import { paymentOpsActionsOf, paymentToolProblemOf } from '../model/payment-tools';
 import {
   approvalPageOf,
   approvalViewOf,
@@ -27,12 +28,21 @@ import { BookingRestrictionCard } from './BookingRestrictionCard';
 import { ApprovalCard, SettlementAdjustmentCard } from './cards';
 import { ContractApprovalActions } from './ContractApprovalActions';
 import { FraudApprovalPage } from './FraudApprovalPage';
+import { PaymentOpsCard } from './PaymentOpsCard';
+import { PaymentToolsPanel } from './PaymentToolsPanel';
 import { SettlementAdjustmentForm } from './SettlementAdjustmentForm';
 
 const ops = () => import('@peaket/api-client/endpoints/ops');
 const problemOf = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'problem' in e ? (e as { problem?: unknown }).problem : e);
 const isContract = (view: ApprovalView | null): boolean => view?.kind === 'CONTRACT_TERMS_CHANGE';
 const isSettlementAdjustment = (view: ApprovalView | null): boolean => view?.kind === 'SETTLEMENT_ADJUSTMENT';
+const isPaymentOps = (view: ApprovalView | null): boolean =>
+  view?.kind === 'PAYMENT_REFUND_RESEND' || view?.kind === 'PAYMENT_LEDGER_CORRECTION';
+const slugOfProblem = (problem: unknown): string => {
+  if (typeof problem !== 'object' || problem === null) return '';
+  const type = (problem as { type?: unknown }).type;
+  return typeof type === 'string' ? (type.split('/').pop() ?? '') : '';
+};
 
 export function ConnectedPage() {
   const params = useParams();
@@ -119,6 +129,10 @@ export function ConnectedPage() {
   }, [load]);
 
   const permissions = useMemo(() => (view && actor ? canAct(view, actor) : { approve: false, reject: false, withdraw: false }), [view, actor]);
+  const paymentActions = useMemo(
+    () => (view && actor && isPaymentOps(view) ? paymentOpsActionsOf(view, actor) : { approve: false, reject: false, withdraw: false }),
+    [view, actor],
+  );
   // 카드 모델은 세션 응답 모양(adminAccountId)을 보므로 Actor(accountId)를 옮겨 넘긴다(요청자 본인 판정, AC-07)
   const sessionLike = useMemo(() => (actor ? { adminAccountId: actor.accountId, role: actor.role } : null), [actor]);
   // 계약 조건 변경은 서버 canApprove와 지금 세션 역할·요청자 본인을 함께 본다(AC-07). 다른 종류는 각자 화면이 맡는다
@@ -141,6 +155,7 @@ export function ConnectedPage() {
     if (!view) return;
     const contract = isContract(view);
     const settlement = isSettlementAdjustment(view);
+    const paymentOps = isPaymentOps(view);
     if (restriction) {
       // 예매 제한은 cs_lead만, 서버 canApprove가 참이고 열린 상태일 때만 확인한다(ADR-0422 결정 4).
       if (!restrictionDecision.approve) return;
@@ -163,6 +178,12 @@ export function ConnectedPage() {
         setReauthOpen(true);
         return;
       }
+    } else if (paymentOps) {
+      if (!paymentActions.approve) return;
+      if (!reauthToken) {
+        setReauthOpen(true);
+        return;
+      }
     } else if (!canAct(view, actor ?? { accountId: '', role: '' }).approve) {
       return;
     }
@@ -179,9 +200,11 @@ export function ConnectedPage() {
       };
       // 정산 조정은 손입력 칸 대신 재인증 대화상자가 준 토큰을 쓴다
       if (settlement) headers['X-Reauth-Token'] = reauthToken ?? '';
+      if (paymentOps) headers['X-Reauth-Token'] = reauthToken ?? '';
       const body = restriction ? restrictionApproveBody(reason) : contract ? approvalBodyOf(reason) : { ...(reason.trim() ? { reason: reason.slice(0, 1000) } : {}) };
       const out = await createOpsApprovalRequestApproval(view.approvalId, body, { headers: headers as HeadersInit });
-      setView(approvalViewOf(out.data));
+      const updated = approvalViewOf(out.data);
+      setView(updated);
       setReauthOpen(false);
       // 승인 뒤 정산서 상태·금액을 다시 읽는다
       if (settlement && view.targetRef) await loadBrief(view.targetRef);
@@ -191,7 +214,9 @@ export function ConnectedPage() {
           : '확인했습니다. 두 곳에 반영되면 완료됩니다.'
         : contract
           ? '계약 조건 변경을 승인했습니다. 승인 뒤 판매 승인을 받는 공연부터 바뀐 값이 적용됩니다.'
-          : '승인했습니다';
+          : paymentOps && updated?.status === 'FAILED'
+            ? '승인했지만 실행에 실패했습니다. 결과 코드를 확인하고 원인이 고쳐졌으면 다시 승인해 주세요.'
+            : '승인했습니다';
       setNotice({ tone: 'ok', text: done });
     } catch (e) {
       setReauthOpen(false);
@@ -200,6 +225,12 @@ export function ConnectedPage() {
         setNotice({ tone: 'bad', text: mapped.text });
         // 409(이미 처리·만료)·412(먼저 고침)는 서버 상태가 바뀌었으므로 다시 읽는다.
         if (mapped.kind === 'stale' || mapped.kind === 'not-pending' || mapped.kind === 'expired') await load();
+      } else if (paymentOps) {
+        const status = (e as { status?: number }).status ?? 0;
+        const problem = problemOf(e);
+        const mapped = slugOfProblem(problem) === 'approval-not-pending' ? { text: '이미 처리된 승인입니다. 목록을 새로 고쳐 확인해 주세요.', reload: true } : paymentToolProblemOf(problem, status);
+        setNotice({ tone: 'bad', text: mapped.text });
+        if (mapped.reload) await load();
       } else {
         const failure = contract ? decisionFailureOf(e) : { text: errorOf(problemOf(e), (e as { status?: number }).status ?? 0).text, reload: false };
         setNotice({ tone: 'bad', text: failure.text });
@@ -216,6 +247,7 @@ export function ConnectedPage() {
     if (busy) return;
     const contract = isContract(view);
     const settlement = isSettlementAdjustment(view);
+    const paymentOps = isPaymentOps(view);
     let body: { reason: string };
     let headers: Record<string, string>;
     if (restriction) {
@@ -237,6 +269,14 @@ export function ConnectedPage() {
         return;
       }
       body = parsed;
+      headers = { 'If-Match': ifMatchOf(version) ?? '"1"' };
+    } else if (paymentOps) {
+      if (!paymentActions.reject) return;
+      if (!reason.trim()) {
+        setNotice({ tone: 'bad', text: '반려 사유를 적어 주세요' });
+        return;
+      }
+      body = { reason: reason.trim().slice(0, 2000) };
       headers = { 'If-Match': ifMatchOf(version) ?? '"1"' };
     } else {
       if (!canAct(view, actor ?? { accountId: '', role: '' }).reject) return;
@@ -270,6 +310,12 @@ export function ConnectedPage() {
         const mapped = restrictionErrorOf(problemOf(e), (e as { status?: number }).status ?? 0);
         setNotice({ tone: 'bad', text: mapped.text });
         if (mapped.kind === 'stale' || mapped.kind === 'not-pending' || mapped.kind === 'expired') await load();
+      } else if (paymentOps) {
+        const status = (e as { status?: number }).status ?? 0;
+        const problem = problemOf(e);
+        const mapped = slugOfProblem(problem) === 'approval-not-pending' ? { text: '이미 처리된 승인입니다. 목록을 새로 고쳐 확인해 주세요.', reload: true } : paymentToolProblemOf(problem, status);
+        setNotice({ tone: 'bad', text: mapped.text });
+        if (mapped.reload) await load();
       } else {
         const failure = contract ? decisionFailureOf(e) : { text: errorOf(problemOf(e), (e as { status?: number }).status ?? 0).text, reload: false };
         setNotice({ tone: 'bad', text: failure.text });
@@ -282,8 +328,8 @@ export function ConnectedPage() {
 
   const withdraw = async () => {
     if (!view) return;
-    // 서버(ApprovalRouter.withdraw)가 정산 조정 철회를 받지 않으므로 화면도 철회를 끈다
-    const a = isSettlementAdjustment(view) ? { ...canAct(view, actor ?? { accountId: '', role: '' }), withdraw: false } : canAct(view, actor ?? { accountId: '', role: '' });
+    // 서버(ApprovalRouter.withdraw)가 정산 조정과 결제 도구 철회를 받지 않으므로 화면도 철회를 끈다
+    const a = isSettlementAdjustment(view) || isPaymentOps(view) ? { ...canAct(view, actor ?? { accountId: '', role: '' }), withdraw: false } : canAct(view, actor ?? { accountId: '', role: '' });
     if (!a.withdraw) return;
     if (busy) return;
     if (!reason.trim()) {
@@ -325,7 +371,9 @@ export function ConnectedPage() {
             <>
               <p>{quorumLabel(view.requiredApprovals)}</p>
               <p>{evidenceOf(view)}</p>
-              {isSettlementAdjustment(view) ? (
+              {isPaymentOps(view) ? (
+                <PaymentOpsCard view={view} />
+              ) : isSettlementAdjustment(view) ? (
                 <SettlementAdjustmentCard
                   view={view}
                   brief={brief}
@@ -340,7 +388,28 @@ export function ConnectedPage() {
             <BookingRestrictionCard view={view} summary={restriction} />
           )}
           {!restriction ? (
-            isSettlementAdjustment(view) ? (
+            isPaymentOps(view) ? (
+              <>
+                <label>
+                  반려 사유
+                  <textarea maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value.slice(0, 2000))} />
+                </label>
+                <button type="button" disabled={busy || !paymentActions.approve} aria-describedby="po-approve-why" onClick={() => void approve()}>
+                  승인
+                </button>
+                <button type="button" disabled={busy || !paymentActions.reject} onClick={() => void reject()}>
+                  반려
+                </button>
+                {view.status === 'FAILED' ? (
+                  <p role="status">실행에 실패했습니다. 결과 코드를 확인한 뒤 원인이 고쳐졌으면 다시 승인하면 같은 승인으로 다시 실행합니다.</p>
+                ) : null}
+                {view.status === 'EXECUTING' ? <p role="status">실행 중입니다. 다시 승인하면 실행 결과만 다시 확인합니다.</p> : null}
+                {view.status === 'DONE' ? <p role="status">이미 처리된 승인입니다. 다시 승인할 수 없습니다.</p> : null}
+                <p id="po-approve-why" className="t-xs muted">
+                  승인하면 재인증 창이 열립니다. 반려는 사유를 적어야 합니다.
+                </p>
+              </>
+            ) : isSettlementAdjustment(view) ? (
               <>
                 <label>
                   반려 사유
@@ -425,6 +494,8 @@ export function ConnectedPage() {
         <>
           {/* 정산서 수기 조정 요청은 목록 화면에서 cs_lead에게만 보인다(settlement §9) */}
           {actor?.role === 'cs_lead' ? <SettlementAdjustmentForm /> : null}
+          {/* 운영 결제 도구는 목록 화면에서 operator·commander에게만 보인다(ADR-0477 결정 6) */}
+          {actor?.role === 'operator' || actor?.role === 'commander' ? <PaymentToolsPanel /> : null}
           {/* 요청 카드 목록: 휴대폰 1열·태블릿 이상 2열(GAT-340, d5 §7.7 SCR-046, app/styles.css) */}
           <ul className="cs-approvals-list" data-cs-two-col>
             {items.map((row) => (

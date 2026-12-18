@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 7639295c3fc025deb771c41d08b1cb8123a488b78a27afa2014fa0ba7135f808
+# openapi info.version 1.0.0-draft · 계약 sha256 3259890ac5a2810d237ec7402b49cf3a300a1cb8b16318065d0090b232e50d9e
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -222,6 +222,10 @@ spec:
           method: TRACE
         - path:
             type: RegularExpression
+            value: /v1/ops/payment-tools(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
             value: /v1/ops/payout-batches(/.*)?
           method: TRACE
         - path:
@@ -268,10 +272,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/settlements(/.*)?
           method: TRACE
-        - path:
-            type: RegularExpression
-            value: /v1/ops/widgets(/.*)?
-          method: TRACE
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -284,6 +284,10 @@ spec:
             kind: HTTPRouteFilter
             name: peaket-trace-not-allowed
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/widgets(/.*)?
+          method: TRACE
         - path:
             type: PathPrefix
             value: /
@@ -2091,24 +2095,24 @@ spec:
           method: OPTIONS
         - path:
             type: Exact
-            value: /v1/ops/payout-batches
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/payout-batches
+            value: /v1/ops/payment-tools/ledger-corrections
           method: POST
         - path:
             type: Exact
-            value: /v1/ops/payout-batches
+            value: /v1/ops/payment-tools/ledger-corrections
           method: OPTIONS
         - path:
-            type: RegularExpression
-            value: /v1/ops/payout-batches/[^/]+
+            type: Exact
+            value: /v1/ops/payment-tools/pg-lookups
           method: GET
         - path:
-            type: RegularExpression
-            value: /v1/ops/payout-batches/[^/]+
+            type: Exact
+            value: /v1/ops/payment-tools/pg-lookups
           method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/payment-tools/refund-resends
+          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2147,6 +2151,30 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/payment-tools/refund-resends
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/payout-batches
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/payout-batches
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/payout-batches
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/payout-batches/[^/]+
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/ops/payout-batches/[^/]+
+          method: OPTIONS
         - path:
             type: RegularExpression
             value: /v1/ops/payout-batches/[^/]+/portone-execution

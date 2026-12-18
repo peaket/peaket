@@ -16,7 +16,24 @@ export type ApprovalKind =
   | 'SALE_SUSPENSION'
   | 'SALE_RESUMPTION'
   | 'FRAUD_ACTION'
-  | 'BOOKING_RESTRICTION';
+  | 'BOOKING_RESTRICTION'
+  | 'PAYMENT_REFUND_RESEND'
+  | 'PAYMENT_LEDGER_CORRECTION';
+
+export interface PaymentOpsDetailsView {
+  action: string;
+  domain: string;
+  targetId: string;
+  orderId: string;
+  cancellationId: string;
+  attempt: number;
+  amount: number;
+  pg: string;
+  precheck: { payment: Record<string, unknown>; domain: Record<string, unknown> };
+  result: Record<string, unknown> | null;
+  resultCode: string | null;
+  executedAt: string | null;
+}
 
 export type ApprovalStatus = 'REQUESTED' | 'PENDING_APPROVAL' | 'ESCALATED' | 'APPROVED' | 'EXECUTING' | 'DONE' | 'FAILED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED';
 
@@ -40,6 +57,8 @@ export interface ApprovalView {
   version: number;
   /** CONTRACT_TERMS_CHANGE에만. 지금 값과 바꿀 값(다른 종류는 null) */
   contractTerms: ContractTermsView | null;
+  /** PAYMENT_REFUND_RESEND·PAYMENT_LEDGER_CORRECTION에만. 안전한 칸만 남긴다(다른 종류는 null) */
+  paymentOps: PaymentOpsDetailsView | null;
 }
 
 const KINDS: readonly string[] = [
@@ -55,6 +74,8 @@ const KINDS: readonly string[] = [
   'SALE_RESUMPTION',
   'FRAUD_ACTION',
   'BOOKING_RESTRICTION',
+  'PAYMENT_REFUND_RESEND',
+  'PAYMENT_LEDGER_CORRECTION',
 ];
 const STATUSES: readonly string[] = ['REQUESTED', 'PENDING_APPROVAL', 'ESCALATED', 'APPROVED', 'EXECUTING', 'DONE', 'FAILED', 'REJECTED', 'WITHDRAWN', 'EXPIRED'];
 
@@ -81,6 +102,55 @@ function contractTermsOf(raw: unknown): ContractTermsView | null {
     requestedCommissionRateBp: numOrNull(v.requestedCommissionRateBp),
     requestedGuaranteeRateBp: numOrNull(v.requestedGuaranteeRateBp),
     requestedGuaranteeKind: strOrNull(v.requestedGuaranteeKind),
+  };
+}
+
+const PAYMENT_OPS_KINDS: readonly string[] = ['PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION'];
+const SENSITIVE_KEY_PARTS: readonly string[] = ['raw', 'card', 'account', 'phone', 'email', 'customer', 'buyer', 'purchaser', 'secret', 'token', 'password', 'mobile', 'holder', 'remittee', 'owner'];
+
+/** 사전 확인·결과 안의 안전한 값만 남긴다(원문·카드·계좌·연락처 같은 키는 통째로 버린다) */
+function safePaymentOpsValue(raw: unknown, depth = 0): unknown {
+  if (depth > 5) return undefined;
+  if (Array.isArray(raw)) {
+    return raw.map((v) => safePaymentOpsValue(v, depth + 1)).filter((v) => v !== undefined);
+  }
+  if (typeof raw === 'object' && raw !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      const lower = key.toLowerCase();
+      if (SENSITIVE_KEY_PARTS.some((part) => lower.includes(part))) continue;
+      const clean = safePaymentOpsValue(value, depth + 1);
+      if (clean !== undefined) out[key] = clean;
+    }
+    return out;
+  }
+  if (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean' || raw === null) return raw;
+  return undefined;
+}
+
+function paymentOpsDetailsOf(raw: unknown): PaymentOpsDetailsView | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const v = raw as Record<string, unknown>;
+  const precheck = rec(v.precheck);
+  const safePayment = safePaymentOpsValue(precheck.payment);
+  const safeDomain = safePaymentOpsValue(precheck.domain);
+  const safeResult = v.result === null || v.result === undefined ? null : safePaymentOpsValue(v.result);
+  return {
+    action: str(v.action),
+    domain: str(v.domain),
+    targetId: str(v.targetId),
+    orderId: str(v.orderId),
+    cancellationId: str(v.cancellationId),
+    attempt: typeof v.attempt === 'number' && Number.isFinite(v.attempt) ? v.attempt : 0,
+    amount: typeof v.amount === 'number' && Number.isFinite(v.amount) ? v.amount : 0,
+    pg: str(v.pg),
+    precheck: {
+      payment: typeof safePayment === 'object' && safePayment !== null && !Array.isArray(safePayment) ? (safePayment as Record<string, unknown>) : {},
+      domain: typeof safeDomain === 'object' && safeDomain !== null && !Array.isArray(safeDomain) ? (safeDomain as Record<string, unknown>) : {},
+    },
+    result: typeof safeResult === 'object' && safeResult !== null && !Array.isArray(safeResult) ? (safeResult as Record<string, unknown>) : null,
+    resultCode: strOrNull(v.resultCode),
+    executedAt: strOrNull(v.executedAt),
   };
 }
 
@@ -114,6 +184,7 @@ export function approvalViewOf(raw: unknown): ApprovalView | null {
     payeeDigest: strOrNull(r.payeeDigest),
     version: typeof r.version === 'number' && Number.isInteger(r.version) && r.version > 0 ? r.version : 1,
     contractTerms: kind === 'CONTRACT_TERMS_CHANGE' ? contractTermsOf(r.contractTerms) : null,
+    paymentOps: PAYMENT_OPS_KINDS.includes(kind) ? paymentOpsDetailsOf(r.paymentOps) : null,
   };
 }
 
@@ -151,6 +222,8 @@ const KIND_LABELS: Record<string, string> = {
   SALE_RESUMPTION: '판매 재개',
   FRAUD_ACTION: '부정 예매 조치',
   BOOKING_RESTRICTION: '예매 제한',
+  PAYMENT_REFUND_RESEND: '환불 재전송',
+  PAYMENT_LEDGER_CORRECTION: '원장 정리',
 };
 export const kindLabel = (kind: string): string => KIND_LABELS[kind] ?? kind;
 

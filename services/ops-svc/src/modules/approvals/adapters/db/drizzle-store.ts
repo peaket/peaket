@@ -3,13 +3,19 @@
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { Database } from '@peaket/platform';
 import { appendAuditIn, type AuditRecord } from '../../../audit/audit.js';
-import type { ApprovalVote, ContractApprovalStore, SettlementAdjustmentApprovalStore } from '../../domain/ports.js';
+import type { ApprovalVote, ContractApprovalStore, PaymentOpsApprovalStore, SettlementAdjustmentApprovalStore } from '../../domain/ports.js';
 import type { ContractApprovalRecord, ContractApprovalStatus, ContractTermsSnapshot, GuaranteeKind, SettlementAdjustmentApprovalRecord, SettlementAdjustmentApprovalStatus } from '../../domain/approval.js';
-import { approvalRequest, approvalVote, promoterContractChange } from './schema.js';
+import { PAYMENT_OPS_KINDS, type PaymentOpsAction, type PaymentOpsApprovalRecord, type PaymentOpsDomain, type PaymentOpsKind, type PaymentOpsPg, type PaymentOpsPrecheckSnapshot, type PaymentOpsResultSnapshot, type PaymentOpsStatus } from '../../domain/payment-ops.js';
+import { approvalRequest, approvalVote, paymentOpsAction, promoterContractChange } from './schema.js';
 
 const pgCode = (e: unknown): string | undefined => {
   const any = e as { code?: unknown; cause?: { code?: unknown } } | undefined;
   const c = any?.code ?? any?.cause?.code;
+  return typeof c === 'string' ? c : undefined;
+};
+const pgConstraint = (e: unknown): string | undefined => {
+  const any = e as { constraint?: unknown; cause?: { constraint?: unknown } } | undefined;
+  const c = any?.constraint ?? any?.cause?.constraint;
   return typeof c === 'string' ? c : undefined;
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -326,5 +332,188 @@ export class DrizzleSettlementAdjustmentApprovalStore implements SettlementAdjus
       .limit(filter.limit);
     const votes = await this.#votes(rows.map((r) => r.id));
     return rows.map((r) => this.#record(r, votes.get(r.id)));
+  }
+}
+
+/**
+ * 운영 결제 도구 승인 업무 저장소(FEAT-payment-ops-tools-2026-12-18, ADR-0477 결정 1).
+ * approval_request·approval_vote·payment_ops_action을 한 트랜잭션에 쓰고, 판은 직전 판 조건으로만 올린다.
+ */
+export class DrizzlePaymentOpsApprovalStore implements PaymentOpsApprovalStore {
+  constructor(private readonly db: Database) {}
+
+  #record(
+    row: typeof approvalRequest.$inferSelect,
+    action: typeof paymentOpsAction.$inferSelect,
+    votes: readonly { approverId: string; approvedAt: Date }[],
+  ): PaymentOpsApprovalRecord {
+    return {
+      approvalId: row.id,
+      kind: row.kind as PaymentOpsKind,
+      targetRef: row.targetRef,
+      amount: Number(row.amount ?? 0),
+      reasonCode: row.reasonCode ?? '',
+      reasonText: row.reasonText,
+      requestedBy: row.requestedBy,
+      requesterRole: row.requesterRole,
+      requiredApprovals: 2,
+      status: row.status as PaymentOpsStatus,
+      closeReason: row.closeReason,
+      approverId: row.approverId,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      version: row.version,
+      action: action.action as PaymentOpsAction,
+      domain: action.domain as PaymentOpsDomain,
+      targetId: action.targetId,
+      orderId: action.orderId,
+      cancellationId: action.cancellationId,
+      attempt: Number(action.attempt),
+      pg: action.pg as PaymentOpsPg,
+      precheck: action.precheck as PaymentOpsPrecheckSnapshot,
+      result: (action.result as PaymentOpsResultSnapshot | null) ?? null,
+      resultCode: action.resultCode,
+      executedAt: action.executedAt,
+      approvals: votes.map((v) => v.approverId),
+      approvedAt: votes[0]?.approvedAt ?? null,
+    };
+  }
+
+  async insert(r: PaymentOpsApprovalRecord, audit?: AuditRecord): Promise<{ record: PaymentOpsApprovalRecord; created: boolean } | 'open-conflict'> {
+    try {
+      return await this.db.transaction(async (tx) => {
+        const inserted = await tx
+          .insert(approvalRequest)
+          .values({
+            id: r.approvalId,
+            kind: r.kind,
+            targetRef: r.targetRef,
+            amount: r.amount,
+            reasonCode: r.reasonCode,
+            reasonText: r.reasonText,
+            requestedBy: r.requestedBy,
+            requesterRole: r.requesterRole,
+            requiredApprovals: 2,
+            status: r.status,
+            closeReason: r.closeReason,
+            approverId: r.approverId,
+            createdAt: r.createdAt,
+            updatedAt: r.updatedAt,
+            version: r.version,
+          })
+          .onConflictDoNothing()
+          .returning({ id: approvalRequest.id });
+        if (inserted.length === 0) {
+          const existing = await this.find(r.approvalId);
+          if (existing) return { record: existing, created: false };
+          throw new Error('approval_request conflict without row');
+        }
+        await tx.insert(paymentOpsAction).values({
+          approvalId: r.approvalId,
+          action: r.action,
+          domain: r.domain,
+          targetId: r.targetId,
+          orderId: r.orderId,
+          cancellationId: r.cancellationId,
+          attempt: r.attempt,
+          amount: r.amount,
+          pg: r.pg,
+          status: r.status,
+          precheck: r.precheck as unknown as Record<string, unknown>,
+          result: r.result as unknown as Record<string, unknown> | null,
+          resultCode: r.resultCode,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+          executedAt: r.executedAt,
+        });
+        if (audit) await appendAuditIn(tx, audit);
+        return { record: { ...r, approvals: [], approvedAt: null }, created: true };
+      });
+    } catch (e) {
+      if (pgCode(e) === '23505') {
+        const constraint = pgConstraint(e);
+        if (constraint === 'payment_ops_action_open_uq') return 'open-conflict';
+        const existing = await this.find(r.approvalId);
+        if (existing) return { record: existing, created: false };
+        if (constraint !== undefined && constraint !== 'approval_request_pkey') return 'open-conflict';
+      }
+      throw e;
+    }
+  }
+
+  async find(approvalId: string): Promise<PaymentOpsApprovalRecord | undefined> {
+    if (!UUID.test(approvalId)) return undefined;
+    const rows = await this.db.db
+      .select({ row: approvalRequest, action: paymentOpsAction })
+      .from(approvalRequest)
+      .innerJoin(paymentOpsAction, eq(paymentOpsAction.approvalId, approvalRequest.id))
+      .where(and(eq(approvalRequest.id, approvalId), inArray(approvalRequest.kind, [...PAYMENT_OPS_KINDS])))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return undefined;
+    const votes = await this.db.db
+      .select({ approverId: approvalVote.approverId, approvedAt: approvalVote.approvedAt })
+      .from(approvalVote)
+      .where(eq(approvalVote.requestId, approvalId))
+      .orderBy(approvalVote.approvedAt);
+    return this.#record(row.row, row.action, votes);
+  }
+
+  async save(r: PaymentOpsApprovalRecord, audit?: AuditRecord, vote?: ApprovalVote): Promise<boolean> {
+    if (!UUID.test(r.approvalId)) return false;
+    return this.db.transaction(async (tx) => {
+      const updated = await tx
+        .update(approvalRequest)
+        .set({ status: r.status, closeReason: r.closeReason, approverId: r.approverId, updatedAt: r.updatedAt, version: r.version })
+        .where(and(eq(approvalRequest.id, r.approvalId), inArray(approvalRequest.kind, [...PAYMENT_OPS_KINDS]), eq(approvalRequest.version, r.version - 1)))
+        .returning({ id: approvalRequest.id });
+      if (updated.length === 0) return false;
+      const updatedAction = await tx
+        .update(paymentOpsAction)
+        .set({
+          status: r.status,
+          result: r.result as unknown as Record<string, unknown> | null,
+          resultCode: r.resultCode,
+          executedAt: r.executedAt,
+          updatedAt: r.updatedAt,
+        })
+        .where(eq(paymentOpsAction.approvalId, r.approvalId))
+        .returning({ approvalId: paymentOpsAction.approvalId });
+      if (updatedAction.length === 0) throw new Error('payment_ops_action missing');
+      if (vote) {
+        await tx
+          .insert(approvalVote)
+          .values({ requestId: vote.approvalId, approverId: vote.approverId, requesterId: vote.requesterId, approvedAt: vote.approvedAt, reason: vote.reason })
+          .onConflictDoNothing();
+      }
+      if (audit) await appendAuditIn(tx, audit);
+      return true;
+    });
+  }
+
+  async list(filter: { status?: readonly string[] | undefined; requesterId?: string | undefined; awaitingApprover?: string | undefined; limit: number }): Promise<PaymentOpsApprovalRecord[]> {
+    const conditions = [inArray(approvalRequest.kind, [...PAYMENT_OPS_KINDS])];
+    if (filter.status && filter.status.length > 0) conditions.push(inArray(approvalRequest.status, [...filter.status]));
+    if (filter.requesterId) conditions.push(eq(approvalRequest.requestedBy, filter.requesterId));
+    if (filter.awaitingApprover) {
+      conditions.push(inArray(approvalRequest.status, ['PENDING_APPROVAL', 'FAILED']));
+      conditions.push(ne(approvalRequest.requestedBy, filter.awaitingApprover));
+    }
+    const rows = await this.db.db
+      .select({ row: approvalRequest, action: paymentOpsAction })
+      .from(approvalRequest)
+      .innerJoin(paymentOpsAction, eq(paymentOpsAction.approvalId, approvalRequest.id))
+      .where(and(...conditions))
+      .orderBy(desc(approvalRequest.createdAt))
+      .limit(filter.limit);
+    if (rows.length === 0) return [];
+    const votes = await this.db.db
+      .select({ requestId: approvalVote.requestId, approverId: approvalVote.approverId, approvedAt: approvalVote.approvedAt })
+      .from(approvalVote)
+      .where(inArray(approvalVote.requestId, rows.map((r) => r.row.id)))
+      .orderBy(approvalVote.approvedAt);
+    const byId = new Map<string, { approverId: string; approvedAt: Date }[]>();
+    for (const v of votes) byId.set(v.requestId, [...(byId.get(v.requestId) ?? []), { approverId: v.approverId, approvedAt: v.approvedAt }]);
+    return rows.map((r) => this.#record(r.row, r.action, byId.get(r.row.id) ?? []));
   }
 }

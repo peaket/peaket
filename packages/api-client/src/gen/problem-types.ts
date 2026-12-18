@@ -328,6 +328,12 @@ export type ProblemType =
   | 'payment-attempt-mismatch'
   | 'payment-attempts-exceeded'
   | 'payment-not-accepted'
+  | 'payment-ops-already-recorded'
+  | 'payment-ops-approval-mismatch'
+  | 'payment-ops-approval-not-found'
+  | 'payment-ops-correction-conflict'
+  | 'payment-ops-precheck-failed'
+  | 'payment-ops-request-open'
   | 'payout-account-change-hold'
   | 'payout-account-holder-mismatch'
   | 'payout-account-mismatch'
@@ -424,6 +430,7 @@ export type ProblemType =
   | 'recommended-reason-required'
   | 'refresh-token-invalid'
   | 'refund-account-required'
+  | 'refund-ops-conflict'
   | 'refund-rejected'
   | 'reissue-at-booth'
   | 'reissue-required'
@@ -894,6 +901,12 @@ export const PROBLEM_TYPES = {
   'payment-attempt-mismatch': { status: 409, title: "결제 시도와 맞지 않습니다. 결제를 다시 시작해 주세요" },
   'payment-attempts-exceeded': { status: 409, title: "결제 시도 횟수를 넘었습니다" },
   'payment-not-accepted': { status: 409, title: "아직 결제를 접수하지 않은 주문입니다" },
+  'payment-ops-already-recorded': { status: 409, title: "이미 기록한 원장 정리입니다" },
+  'payment-ops-approval-mismatch': { status: 409, title: "결제 도구 승인 사실이 요청과 맞지 않습니다" },
+  'payment-ops-approval-not-found': { status: 409, title: "결제 도구 승인을 찾지 못했습니다" },
+  'payment-ops-correction-conflict': { status: 409, title: "같은 승인 ID에 다른 원장 정리 요청이 있습니다" },
+  'payment-ops-precheck-failed': { status: 409, title: "결제 도구 사전 확인을 통과하지 못했습니다" },
+  'payment-ops-request-open': { status: 409, title: "같은 대상에 열린 결제 도구 요청이 있습니다" },
   'payout-account-change-hold': { status: 409, title: "정산 계좌 변경 보류 중이라 지급할 수 없습니다" },
   'payout-account-holder-mismatch': { status: 422, title: "예금주가 판매자 상호나 대표자와 다릅니다" },
   'payout-account-mismatch': { status: 409, title: "예금주가 확인되지 않은 정산 계좌라 지급할 수 없습니다" },
@@ -990,6 +1003,7 @@ export const PROBLEM_TYPES = {
   'recommended-reason-required': { status: 422, title: "실패한 권고 항목의 사유를 적어 주세요" },
   'refresh-token-invalid': { status: 401, title: "다시 로그인해 주세요" },
   'refund-account-required': { status: 422, title: "환불받을 계좌를 입력해 주세요" },
+  'refund-ops-conflict': { status: 409, title: "환불 도구를 실행할 수 없습니다" },
   'refund-rejected': { status: 422, title: "결제사가 환급을 거절했습니다. 고객센터가 이어 봅니다" },
   'reissue-at-booth': { status: 403, title: "입장이 시작되어 현장 부스에서만 다시 받을 수 있습니다" },
   'reissue-required': { status: 403, title: "이 티켓은 다른 기기에 입장 키가 있습니다. 다시 로그인한 뒤 이 휴대폰으로 받을 수 있습니다" },

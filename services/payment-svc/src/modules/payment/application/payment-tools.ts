@@ -94,10 +94,10 @@ type LedgerEvaluation =
   | { readonly ok: false; readonly code: string; readonly payment?: PaymentToolPayment; readonly summary?: PgRawLookupResult['cancelSummary'] };
 
 const badBody = (field: string): never => {
-  throw new ProblemError({ type: 'invalid-body', status: 400, title: '입력이 올바르지 않습니다', detail: field });
+  throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail: field });
 };
 const badQuery = (field: string): never => {
-  throw new ProblemError({ type: 'invalid-query', status: 400, title: '조회 조건이 올바르지 않습니다', detail: field });
+  throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: field });
 };
 const approvalNotFound = (): never => {
   throw new ProblemError({ type: 'payment-ops-approval-not-found', status: 409, title: '결제 도구 승인을 찾지 못했습니다' });
@@ -115,7 +115,7 @@ const precheckFailed = (code: string): never => {
   throw new ProblemError({ type: 'payment-ops-precheck-failed', status: 409, title: '결제 도구 사전 확인을 통과하지 못했습니다', detail: code });
 };
 const dependencyUnavailable = (): never => {
-  throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '결제 도구 승인 사실을 확인할 수 없습니다' });
+  throw new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다' });
 };
 
 const isDomain = (v: unknown): v is PaymentToolDomain => typeof v === 'string' && (PAYMENT_TOOL_DOMAINS as readonly string[]).includes(v);
@@ -215,7 +215,7 @@ export class PaymentTools implements PaymentToolsPort {
       ...(query.orderId === undefined ? {} : { orderId: query.orderId }),
       ...(query.paymentId === undefined ? {} : { paymentId: query.paymentId }),
     });
-    if (payment === undefined) throw new ProblemError({ type: 'not-found', status: 404, title: '결제를 찾지 못했습니다' });
+    if (payment === undefined) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
     const rows = await this.deps.store.listCancelRows(payment.paymentId);
     const answered = await this.#lookupRaw(payment);
     const lookup: PaymentPgLookupLookupView =

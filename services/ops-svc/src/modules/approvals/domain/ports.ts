@@ -3,6 +3,13 @@ import type { AuditRecord } from '../../audit/audit.js';
 import type { ApprovalReauthVerifier } from '../../payouts/index.js';
 import type { ApprovalFailureCases } from '../../cases/index.js';
 import type { ContractApprovalRecord, SettlementAdjustmentApprovalRecord } from './approval.js';
+import type {
+  PaymentOpsAction,
+  PaymentOpsApprovalRecord,
+  PaymentOpsDomain,
+  PaymentOpsKind,
+  PaymentOpsPg,
+} from './payment-ops.js';
 
 export interface ApprovalVote {
   approvalId: string;
@@ -46,6 +53,66 @@ export interface SettlementAdjustmentApprovalStore {
   /** 버전 조건부. 투표가 있으면 같은 트랜잭션에 넣는다(같은 승인자 한 번) */
   save(record: SettlementAdjustmentApprovalRecord, audit?: AuditRecord, vote?: ApprovalVote): Promise<boolean>;
   list(filter: { status?: readonly string[] | undefined; requesterId?: string | undefined; awaitingApprover?: string | undefined; limit: number }): Promise<SettlementAdjustmentApprovalRecord[]>;
+}
+
+/** 운영 결제 도구 승인 업무 저장소(approval_request·approval_vote·payment_ops_action) */
+export interface PaymentOpsApprovalStore {
+  /** 같은 승인 ID가 있으면 그 행(created=false). 같은 대상의 열린 요청이 있으면 'open-conflict' */
+  insert(record: PaymentOpsApprovalRecord, audit?: AuditRecord): Promise<{ record: PaymentOpsApprovalRecord; created: boolean } | 'open-conflict'>;
+  find(approvalId: string): Promise<PaymentOpsApprovalRecord | undefined>;
+  /** 버전 조건부. 승인 투표·감사를 같은 트랜잭션에 쓴다 */
+  save(record: PaymentOpsApprovalRecord, audit?: AuditRecord, vote?: ApprovalVote): Promise<boolean>;
+  list(filter: { status?: readonly string[] | undefined; requesterId?: string | undefined; awaitingApprover?: string | undefined; limit: number }): Promise<PaymentOpsApprovalRecord[]>;
+}
+
+export interface PaymentToolCheckInput {
+  readonly action: PaymentOpsAction;
+  readonly domain: PaymentOpsDomain;
+  readonly targetId: string;
+  readonly orderId: string;
+  readonly cancellationId: string;
+  readonly attempt: number;
+  readonly amount: number;
+}
+
+export interface PaymentLedgerCorrectionInput {
+  readonly approvalId: string;
+  readonly domain: PaymentOpsDomain;
+  readonly targetId: string;
+  readonly orderId: string;
+  readonly cancellationId: string;
+  readonly attempt: number;
+  readonly amount: number;
+}
+
+/** payment-svc 내부 결제 도구 경로 클라이언트. 모든 호출에 내부 토큰과 x-peaket-caller: ops-svc를 싣는다 */
+export interface PaymentToolsClient {
+  lookup(input: { orderId?: string; paymentId?: string }): Promise<unknown>;
+  refundResendCheck(input: PaymentToolCheckInput): Promise<unknown>;
+  ledgerCorrectionCheck(input: PaymentToolCheckInput): Promise<unknown>;
+  ledgerCorrection(input: PaymentLedgerCorrectionInput): Promise<unknown>;
+}
+
+export interface RefundOpsCheckInput extends PaymentToolCheckInput {}
+export interface RefundOpsResendInput {
+  readonly domain: PaymentOpsDomain;
+  readonly targetId: string;
+  readonly approvalId: string;
+  readonly orderId: string;
+  readonly cancellationId: string;
+  readonly attempt: number;
+  readonly amount: number;
+}
+export interface RefundOpsConfirmInput extends RefundOpsResendInput {
+  readonly requestedBy: string;
+  readonly approvedBy: string;
+}
+
+/** purchase-svc·core-svc 내부 환불 도구 경로 클라이언트 */
+export interface RefundOpsClient {
+  check(input: RefundOpsCheckInput): Promise<unknown>;
+  resend(input: RefundOpsResendInput): Promise<unknown>;
+  confirm(input: RefundOpsConfirmInput): Promise<unknown>;
 }
 
 export const APPROVAL_STORE = Symbol('APPROVAL_STORE');

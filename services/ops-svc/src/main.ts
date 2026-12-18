@@ -36,7 +36,7 @@ import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
 import { complianceExtractionFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals } from './modules/compliance/index.js';
 import { DataRequestExtractRetryJob } from './jobs/data-request-extract-retry.js';
 import { DrizzleExpiryLedger, HttpPayoutPaymentClient, JwksApprovalVerifier, PromPayoutExpirySignals } from './modules/payouts/index.js';
-import { ApprovalLifecycle, HttpApprovalLifecyclePorts, HttpPartnerNoticeNotifier, LogApprovalNotifier, OpsAlertEscalations, TicketReclaimClient } from './modules/approvals/index.js';
+import { ApprovalLifecycle, HttpApprovalLifecyclePorts, HttpPartnerNoticeNotifier, HttpPaymentToolsClient, HttpRefundOpsClient, LogApprovalNotifier, OpsAlertEscalations, TicketReclaimClient } from './modules/approvals/index.js';
 import { ApprovalTickJob } from './jobs/approval-tick.js';
 import { AccessReviewSweepJob } from './jobs/access-review.js';
 import { DrizzleAccessReviewStore, IdentityAccessReviewers, PromAccessReviewSignals, accessReviewPolicyFromEnv, accessReviewRunnerFromEnv } from './modules/access-review/index.js';
@@ -220,9 +220,14 @@ const payouts = paymentUrl
 const ticketReclaimUrl = process.env.PEAKET_TICKET_GRPC_URL;
 const ticketReclaim = ticketReclaimUrl ? new TicketReclaimClient(ticketReclaimUrl, internalGrpcToken) : undefined;
 const approvalPorts = new HttpApprovalLifecyclePorts(purchaseUrl, ticketReclaim, internalToken);
+// 운영 결제 도구(ADR-0477): payment-svc 조회·사전 확인·원장 보정과 purchase-svc·core-svc 도메인 환불 도구 클라이언트
+const paymentToolsClient = paymentUrl ? new HttpPaymentToolsClient(paymentUrl, internalToken) : undefined;
+const refundOpsClient = purchaseUrl && coreUrl ? new HttpRefundOpsClient(purchaseUrl, coreUrl, internalToken) : undefined;
 const approvals = {
   ...(coreUrl ? { core: new HttpCoreContract(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 3_000 }), internalToken) } : {}),
   ...(reauth ? { reauth } : {}),
+  ...(paymentToolsClient ? { paymentTools: paymentToolsClient } : {}),
+  ...(refundOpsClient ? { refundOps: refundOpsClient } : {}),
   lifecycle: { targets: approvalPorts, executors: approvalPorts },
 };
 if (!coreUrl) console.warn(JSON.stringify({ level: 'warn', kind: 'approval-wiring', msg: 'PEAKET_CORE_HTTP_URL이 없어 계약 승인 적용·반려가 503이다' }));

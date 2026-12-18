@@ -9,6 +9,7 @@ import { PayoutApprovals, SETTLEMENT_PAYMENT_CLIENT, UnavailableApprovalVerifier
 import { ApprovalLifecycle } from './application/approval-lifecycle.js';
 import { ApprovalRouter } from './application/approval-router.js';
 import { ContractApprovals } from './application/contract-approvals.js';
+import { PaymentOpsApprovals } from './application/payment-ops-approvals.js';
 import { SettlementAdjustmentApprovals } from './application/settlement-adjustment-approvals.js';
 import {
   APPROVAL_REAUTH,
@@ -17,16 +18,22 @@ import {
   SETTLEMENT_ADJUSTMENT_APPROVAL_STORE,
   type ContractApprovalStore,
   type CoreContractClient,
+  type PaymentOpsApprovalStore,
+  type PaymentToolsClient,
+  type RefundOpsClient,
   type SettlementAdjustmentApprovalStore,
 } from './domain/ports.js';
 import { APPROVAL_LIFECYCLE_STORE, type ApprovalLifecycleStore } from './domain/lifecycle-ports.js';
 import type { ApprovalLifecycleDeps } from './application/approval-lifecycle.js';
-import { DrizzleContractApprovalStore, DrizzleSettlementAdjustmentApprovalStore } from './adapters/db/drizzle-store.js';
+import { DrizzleContractApprovalStore, DrizzlePaymentOpsApprovalStore, DrizzleSettlementAdjustmentApprovalStore } from './adapters/db/drizzle-store.js';
 import { DrizzleApprovalLifecycleStore } from './adapters/db/drizzle-lifecycle-store.js';
-import { MemoryContractApprovalStore, MemorySettlementAdjustmentApprovalStore } from './adapters/memory-store.js';
+import { MemoryContractApprovalStore, MemoryPaymentOpsStore, MemorySettlementAdjustmentApprovalStore } from './adapters/memory-store.js';
 import { MemoryApprovalLifecycleStore } from './adapters/memory-lifecycle-store.js';
+import { UnavailablePaymentToolsClient, UnavailableRefundOpsClient } from './adapters/http-payment-tools.js';
 import { InternalApprovalsController } from './inbound/internal-approvals.controller.js';
 import { ApprovalsController } from './inbound/approvals.controller.js';
+import { InternalPaymentOpsController } from './inbound/internal-payment-ops.controller.js';
+import { PaymentToolsController } from './inbound/payment-tools.controller.js';
 import { SettlementAdjustmentsController } from './inbound/settlement-adjustments.controller.js';
 import { MemoryCoreContract, UnavailableCoreContract } from '../../adapters/http-core-contract.js';
 import type { ApprovalFailureCases } from '../cases/index.js';
@@ -54,6 +61,12 @@ export interface ApprovalsModuleDeps {
   readonly fraud?: FraudActions;
   /** 남용 제한 확인·소명 풀기 승인(BOOKING_RESTRICTION, F-06-4, ADR-0422 결정 4). 없으면 그 종류를 다루지 않는다 */
   readonly abuse?: AbuseRestrictions;
+  /** 시험에서 운영 결제 도구 승인 저장소를 넘긴다. 없으면 storage에 맞는 기본을 만든다 */
+  readonly paymentOpsStore?: PaymentOpsApprovalStore;
+  /** 시험에서 payment-svc 결제 도구 클라이언트를 넘긴다. 없으면 503 닫힌 대역이다 */
+  readonly paymentTools?: PaymentToolsClient;
+  /** 시험에서 purchase-svc·core-svc 도메인 환불 도구 클라이언트를 넘긴다. 없으면 503 닫힌 대역이다 */
+  readonly refundOps?: RefundOpsClient;
 }
 
 @Global()
@@ -73,6 +86,9 @@ export class ApprovalsModule {
       ...(deps.failureCases ? { failureCases: deps.failureCases } : {}),
     });
     const lifecycleStore: ApprovalLifecycleStore = deps.lifecycleStore ?? (o.storage === 'database' ? new DrizzleApprovalLifecycleStore(o.database) : new MemoryApprovalLifecycleStore(audit));
+    const paymentOpsStore: PaymentOpsApprovalStore = deps.paymentOpsStore ?? (o.storage === 'database' ? new DrizzlePaymentOpsApprovalStore(o.database) : new MemoryPaymentOpsStore(audit));
+    const paymentToolsClient: PaymentToolsClient = deps.paymentTools ?? new UnavailablePaymentToolsClient();
+    const refundOpsClient: RefundOpsClient = deps.refundOps ?? new UnavailableRefundOpsClient();
     const providers: Provider[] = [
       { provide: APPROVAL_LIFECYCLE_STORE, useValue: lifecycleStore },
       {
@@ -84,6 +100,12 @@ export class ApprovalsModule {
         provide: SettlementAdjustmentApprovals,
         useFactory: (store: SettlementAdjustmentApprovalStore, payments: SettlementPaymentClient, reauth: ApprovalReauthVerifier, clock: Clock) => new SettlementAdjustmentApprovals({ store, payments, reauth, clock }),
         inject: [SETTLEMENT_ADJUSTMENT_APPROVAL_STORE, SETTLEMENT_PAYMENT_CLIENT, APPROVAL_REAUTH, CLOCK],
+      },
+      {
+        provide: PaymentOpsApprovals,
+        useFactory: (reauth: ApprovalReauthVerifier, clock: Clock) =>
+          new PaymentOpsApprovals({ store: paymentOpsStore, paymentTools: paymentToolsClient, refundOps: refundOpsClient, reauth, clock, audit }),
+        inject: [APPROVAL_REAUTH, CLOCK],
       },
       {
         provide: ApprovalLifecycle,
@@ -113,8 +135,9 @@ export class ApprovalsModule {
       },
       {
         provide: ApprovalRouter,
-        useFactory: (payouts: PayoutApprovals, contracts: ContractApprovals, roleChanges: RoleChangeApprovals, adjustments: SettlementAdjustmentApprovals, lifecycle: ApprovalLifecycle) => new ApprovalRouter(payouts, contracts, roleChanges, adjustments, deps.fraud, lifecycle, deps.abuse),
-        inject: [PayoutApprovals, ContractApprovals, RoleChangeApprovals, SettlementAdjustmentApprovals, ApprovalLifecycle],
+        useFactory: (payouts: PayoutApprovals, contracts: ContractApprovals, roleChanges: RoleChangeApprovals, adjustments: SettlementAdjustmentApprovals, lifecycle: ApprovalLifecycle, paymentOps: PaymentOpsApprovals) =>
+          new ApprovalRouter(payouts, contracts, roleChanges, adjustments, deps.fraud, lifecycle, deps.abuse, paymentOps),
+        inject: [PayoutApprovals, ContractApprovals, RoleChangeApprovals, SettlementAdjustmentApprovals, ApprovalLifecycle, PaymentOpsApprovals],
       },
       {
         provide: SETTLEMENT_ADJUSTMENT_APPROVAL_STORE,
@@ -126,7 +149,7 @@ export class ApprovalsModule {
       return {
         module: ApprovalsModule,
         imports: [adminModule],
-        controllers: [ApprovalsController, InternalApprovalsController, SettlementAdjustmentsController],
+        controllers: [ApprovalsController, InternalApprovalsController, SettlementAdjustmentsController, PaymentToolsController, InternalPaymentOpsController],
         exports: [ApprovalLifecycle],
         providers: [...providers, reauthProvider, { provide: APPROVAL_STORE, useValue: o.store ?? new DrizzleContractApprovalStore(o.database) }, { provide: CORE_CONTRACT_CLIENT, useValue: o.core ?? new UnavailableCoreContract() }],
       };
@@ -134,7 +157,7 @@ export class ApprovalsModule {
     return {
       module: ApprovalsModule,
       imports: [adminModule],
-      controllers: [ApprovalsController, InternalApprovalsController, SettlementAdjustmentsController],
+      controllers: [ApprovalsController, InternalApprovalsController, SettlementAdjustmentsController, PaymentToolsController, InternalPaymentOpsController],
       exports: [ApprovalLifecycle],
       providers: [...providers, reauthProvider, { provide: APPROVAL_STORE, useValue: deps.store ?? new MemoryContractApprovalStore(audit) }, { provide: CORE_CONTRACT_CLIENT, useValue: deps.core ?? new MemoryCoreContract() }],
     };

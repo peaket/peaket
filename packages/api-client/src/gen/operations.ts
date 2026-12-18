@@ -120,6 +120,8 @@ export type OperationId =
   | 'createOpsNotificationTemplateReview'
   | 'createOpsNotificationTemplateSubmission'
   | 'createOpsPartnerNotice'
+  | 'createOpsPaymentLedgerCorrection'
+  | 'createOpsPaymentRefundResend'
   | 'createOpsPayoutBatch'
   | 'createOpsPayoutBatchPortoneExecution'
   | 'createOpsPlace'
@@ -301,6 +303,7 @@ export type OperationId =
   | 'getOpsHomeLayout'
   | 'getOpsLive'
   | 'getOpsNotificationTemplate'
+  | 'getOpsPaymentToolPgLookup'
   | 'getOpsPayoutBatch'
   | 'getOpsPromoter'
   | 'getOpsResearchExport'
@@ -570,6 +573,8 @@ export const OPERATIONS = {
   createOpsNotificationTemplateReview: {operationId: "createOpsNotificationTemplateReview",method: "POST",path: "/v1/ops/notification-templates/{templateId}/internal-review",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsNotificationTemplateSubmission: {operationId: "createOpsNotificationTemplateSubmission",method: "POST",path: "/v1/ops/notification-templates/{templateId}/submissions",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsPartnerNotice: {operationId: "createOpsPartnerNotice",method: "POST",path: "/v1/ops/partner-notices",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsPaymentLedgerCorrection: {operationId: "createOpsPaymentLedgerCorrection",method: "POST",path: "/v1/ops/payment-tools/ledger-corrections",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsPaymentRefundResend: {operationId: "createOpsPaymentRefundResend",method: "POST",path: "/v1/ops/payment-tools/refund-resends",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsPayoutBatch: {operationId: "createOpsPayoutBatch",method: "POST",path: "/v1/ops/payout-batches",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsPayoutBatchPortoneExecution: {operationId: "createOpsPayoutBatchPortoneExecution",method: "POST",path: "/v1/ops/payout-batches/{batchId}/portone-execution",host: "ops-api",kind: "write",cookie: true},
   createOpsPlace: {operationId: "createOpsPlace",method: "POST",path: "/v1/ops/places",host: "ops-api",kind: "write",cookie: true},
@@ -751,6 +756,7 @@ export const OPERATIONS = {
   getOpsHomeLayout: {operationId: "getOpsHomeLayout",method: "GET",path: "/v1/ops/home-layout",host: "ops-api",kind: "read",cookie: true},
   getOpsLive: {operationId: "getOpsLive",method: "GET",path: "/v1/ops/live",host: "ops-api",kind: "read",cookie: true,sse: true,query: ["eventId","screen"]},
   getOpsNotificationTemplate: {operationId: "getOpsNotificationTemplate",method: "GET",path: "/v1/ops/notification-templates/{templateId}",host: "ops-api",kind: "read",cookie: true},
+  getOpsPaymentToolPgLookup: {operationId: "getOpsPaymentToolPgLookup",method: "GET",path: "/v1/ops/payment-tools/pg-lookups",host: "ops-api",kind: "read",cookie: true,cache: "no-store",query: ["orderId","paymentId"]},
   getOpsPayoutBatch: {operationId: "getOpsPayoutBatch",method: "GET",path: "/v1/ops/payout-batches/{batchId}",host: "ops-api",kind: "read",cookie: true},
   getOpsPromoter: {operationId: "getOpsPromoter",method: "GET",path: "/v1/ops/promoters/{promoterId}",host: "ops-api",kind: "read",cookie: true},
   getOpsResearchExport: {operationId: "getOpsResearchExport",method: "GET",path: "/v1/ops/research-exports/{exportId}",host: "ops-api",kind: "read",cookie: true},

@@ -1,6 +1,6 @@
 // 승인 업무 Drizzle 스키마(ops DB approval_request·approval_vote·promoter_contract_change, BAT-615, ADR-0320).
 import { sql } from 'drizzle-orm';
-import { bigint, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, check, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const amount = (name: string) => bigint(name, { mode: 'number' });
@@ -58,6 +58,42 @@ export const approvalVote = pgTable(
     reason: text('reason'),
   },
   (t) => [primaryKey({ columns: [t.requestId, t.approverId] }), check('approval_vote_not_requester_check', sql`${t.approverId} <> ${t.requesterId}`)],
+);
+
+/** 운영 결제 도구 승인 업무의 도구 값(FEAT-payment-ops-tools-2026-12-18, ADR-0477 결정 1). 원문·사유 글·개인정보는 두지 않는다 */
+export const paymentOpsAction = pgTable(
+  'payment_ops_action',
+  {
+    approvalId: uuid('approval_id')
+      .primaryKey()
+      .references(() => approvalRequest.id),
+    action: text('action').notNull(),
+    domain: text('domain').notNull(),
+    targetId: uuid('target_id').notNull(),
+    orderId: uuid('order_id').notNull(),
+    cancellationId: text('cancellation_id').notNull(),
+    attempt: smallint('attempt').notNull(),
+    amount: integer('amount').notNull(),
+    pg: text('pg').notNull(),
+    status: text('status').notNull(),
+    precheck: jsonb('precheck').$type<Record<string, unknown>>().notNull(),
+    result: jsonb('result').$type<Record<string, unknown> | null>(),
+    resultCode: text('result_code'),
+    createdAt: at('created_at').notNull(),
+    updatedAt: at('updated_at').notNull(),
+    executedAt: at('executed_at'),
+  },
+  (t) => [
+    check('payment_ops_action_action_check', sql`${t.action} in ('REFUND_RESEND', 'RECORD_PG_REFUND')`),
+    check('payment_ops_action_domain_check', sql`${t.domain} in ('TICKET', 'GOODS')`),
+    check('payment_ops_action_attempt_check', sql`${t.attempt} between 0 and 3`),
+    check('payment_ops_action_amount_check', sql`${t.amount} > 0`),
+    check('payment_ops_action_pg_check', sql`${t.pg} in ('TOSS', 'PORTONE', 'SIMULATOR')`),
+    check('payment_ops_action_status_check', sql`${t.status} in ('PENDING_APPROVAL', 'EXECUTING', 'DONE', 'FAILED', 'REJECTED')`),
+    uniqueIndex('payment_ops_action_open_uq')
+      .on(t.domain, t.targetId, t.cancellationId, t.attempt)
+      .where(sql`${t.status} in ('PENDING_APPROVAL', 'EXECUTING', 'FAILED')`),
+  ],
 );
 
 export const promoterContractChange = pgTable('promoter_contract_change', {

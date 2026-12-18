@@ -7,6 +7,7 @@ import { PayoutApprovals, type OpsActor } from '../../payouts/index.js';
 import type { RoleChangeApprovals } from '../../admin-accounts/index.js';
 import type { AbuseRestrictions, FraudActions } from '../../investigations/index.js';
 import { ContractApprovals } from './contract-approvals.js';
+import { PaymentOpsApprovals } from './payment-ops-approvals.js';
 import { SettlementAdjustmentApprovals } from './settlement-adjustment-approvals.js';
 import { ApprovalLifecycle, type LifecycleRequestInput } from './approval-lifecycle.js';
 
@@ -23,10 +24,11 @@ export class ApprovalRouter {
     private readonly fraud?: FraudActions,
     private readonly lifecycle?: ApprovalLifecycle,
     private readonly abuse?: AbuseRestrictions,
+    private readonly paymentOps?: PaymentOpsApprovals,
   ) {}
 
   async list(filter: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; limit: number }, actor: OpsActor): Promise<{ items: AnyView[]; nextCursor: null }> {
-    const [payoutPage, contractPage, rolePage, adjustmentPage, fraudPage, lifecyclePage, abusePage] = await Promise.all([
+    const [payoutPage, contractPage, rolePage, adjustmentPage, fraudPage, lifecyclePage, abusePage, paymentOpsPage] = await Promise.all([
       this.payouts.list(filter, actor),
       this.contracts.list(filter, actor),
       this.roleChanges.list(filter, actor),
@@ -34,6 +36,7 @@ export class ApprovalRouter {
       this.fraud ? this.fraud.listApprovals(actor, filter) : Promise.resolve({ items: [], nextCursor: null }),
       this.lifecycle ? this.lifecycle.list(filter, actor) : Promise.resolve({ items: [] }),
       this.abuse ? this.abuse.list(filter, actor) : Promise.resolve({ items: [] }),
+      this.paymentOps ? this.paymentOps.list(filter, actor) : Promise.resolve({ items: [] }),
     ]);
     const items = [
       ...(payoutPage.items as unknown as AnyView[]),
@@ -43,6 +46,7 @@ export class ApprovalRouter {
       ...(fraudPage.items as unknown as AnyView[]),
       ...(lifecyclePage.items as unknown as AnyView[]),
       ...(abusePage.items as unknown as AnyView[]),
+      ...(paymentOpsPage.items as unknown as AnyView[]),
     ].sort((a, b) =>
       b.requestedAt > a.requestedAt ? 1 : b.requestedAt < a.requestedAt ? -1 : 0,
     );
@@ -66,6 +70,7 @@ export class ApprovalRouter {
     const role = await this.roleChanges.tryGet(approvalId, actor);
     if (role) return role as unknown as Record<string, unknown>;
     if (this.adjustments && (await this.adjustments.exists(approvalId))) return (await this.adjustments.get(approvalId, actor)) as unknown as Record<string, unknown>;
+    if (this.paymentOps && (await this.paymentOps.exists(approvalId))) return (await this.paymentOps.get(approvalId, actor)) as unknown as Record<string, unknown>;
     if (this.fraud) {
       try {
         return await this.fraud.getApproval(approvalId, actor);
@@ -84,6 +89,7 @@ export class ApprovalRouter {
     if (await this.contracts.exists(approvalId)) return (await this.contracts.approve(approvalId, actor, reauthToken, reason)) as unknown as Record<string, unknown>;
     if (await this.roleChanges.exists(approvalId)) return (await this.roleChanges.approve(approvalId, actor, reauthToken)) as unknown as Record<string, unknown>;
     if (this.adjustments && (await this.adjustments.exists(approvalId))) return (await this.adjustments.approve(approvalId, actor, reauthToken, reason)) as unknown as Record<string, unknown>;
+    if (this.paymentOps && (await this.paymentOps.exists(approvalId))) return (await this.paymentOps.approve(approvalId, actor, reauthToken)) as unknown as Record<string, unknown>;
     if (this.fraud) {
       const found = await this.fraud.getApprovalOrNull(approvalId);
       if (found) return await this.fraud.approve(approvalId, actor, reauthToken, { ...(reason ? { reason } : {}), ...(body ?? {}) });
@@ -97,6 +103,7 @@ export class ApprovalRouter {
     if (await this.contracts.exists(approvalId)) return (await this.contracts.reject(approvalId, actor, reason)) as unknown as Record<string, unknown>;
     if (await this.roleChanges.exists(approvalId)) return (await this.roleChanges.reject(approvalId, actor, reason)) as unknown as Record<string, unknown>;
     if (this.adjustments && (await this.adjustments.exists(approvalId))) return (await this.adjustments.reject(approvalId, actor, reason)) as unknown as Record<string, unknown>;
+    if (this.paymentOps && (await this.paymentOps.exists(approvalId))) return (await this.paymentOps.reject(approvalId, actor, reason)) as unknown as Record<string, unknown>;
     if (this.fraud && (await this.fraud.getApprovalOrNull(approvalId))) return await this.fraud.reject(approvalId, actor, reason);
     return (await this.payouts.reject(approvalId, actor, reason)) as unknown as Record<string, unknown>;
   }

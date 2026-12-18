@@ -17,6 +17,7 @@ import {
 } from '../model/live';
 import { briefAllowsAdjustment } from '../model/settlement-adjustment';
 import { BookingRestrictionCard } from './BookingRestrictionCard';
+import { PaymentOpsCard } from './PaymentOpsCard';
 
 const won = (v: number | null): string => (v === null ? '—' : `${v.toLocaleString('ko-KR')}원`);
 
@@ -233,6 +234,9 @@ export function ApprovalCard({
       return <PayoutBatchCard view={view} />;
     case 'SETTLEMENT_ADJUSTMENT':
       return <SettlementAdjustmentCard view={view} brief={brief} briefState={briefState} onReloadBrief={onReloadBrief} />;
+    case 'PAYMENT_REFUND_RESEND':
+    case 'PAYMENT_LEDGER_CORRECTION':
+      return <PaymentOpsCard view={view} />;
     case 'CONTRACT_TERMS_CHANGE':
       return <ContractTermsCard view={view} />;
     case 'BOOKING_RESTRICTION': {
