@@ -124,6 +124,7 @@
 - N-T29 ⑳: services/core-svc/test-int/notify-cs-case-queue.int.test.ts, services/core-svc/test/notify-cs-case-queue.test.ts
 - N-T29 ⑧: services/core-svc/test-int/notify-provider-resend.int.test.ts, services/core-svc/test/migration-0065.test.ts
 - N-T29 ⑨: services/core-svc/test-int/notify-provider-resend.int.test.ts, services/core-svc/test/migration-0065.test.ts
+- P-T80: services/core-svc/test/merch-refund-ops.test.ts, services/ops-svc/test/payment-tools.test.ts, services/payment-svc/test/payment-tools-raw-lookup.test.ts 외 2곳
 - Q-T62 ⑤: services/queue-svc/test-int/priority-grant.int.test.ts, services/queue-svc/test/priority-grant-grpc.test.ts, services/queue-svc/test/priority-grant-http.test.ts 외 1곳
 - Q-T62 ⑥: services/queue-svc/test-int/priority-grant.int.test.ts, services/queue-svc/test/priority-grant-grpc.test.ts, services/queue-svc/test/priority-grant-http.test.ts 외 1곳
 - Q-T62 ⑦: services/queue-svc/test-int/priority-grant.int.test.ts, services/queue-svc/test/priority-grant-grpc.test.ts, services/queue-svc/test/priority-grant.test.ts
@@ -160,6 +161,7 @@
 - R-T27 ⑧: services/core-svc/test/migration-0061.test.ts, services/core-svc/test/support-inquiry.http.test.ts
 - R-T27 ⑨: services/core-svc/test/support-inquiry.http.test.ts
 - R-T45 ④: apps/console-host/src/pages/cancellation/model/resume.test.mjs, services/ops-svc/test/event-cancellation-resume-conditions.test.ts, services/purchase-svc/test-int/refund-account.int.test.ts 외 1곳
+- R-T55: apps/console-host/src/pages/cs-approvals/model/payment-tools.test.mjs, apps/console-host/src/pages/cs-approvals/ui/payment-tools-wiring.test.mjs
 - RF-T1: services/realtime-gw/test/degraded.test.ts
 - RF-T10: services/realtime-gw/test/degraded.test.ts
 - RF-T11: services/realtime-gw/test-int/stream.int.test.ts
@@ -191,20 +193,20 @@
 
 - docs/features/identity.md:798: I-T51 시나리오 칸의 ①⑥이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/identity.md:820: I-T73 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/payment.md:968: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
-- docs/features/payment.md:969: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/payment.md:976: P-T73 시나리오 칸의 ⑥이 판정 칸에 없어 세부로 세지 않는다
+- docs/features/payment.md:977: P-T74 시나리오 칸의 ⑦이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/queue-admission.md:730: Q-T64 시나리오 칸의 ⑤이 판정 칸에 없어 세부로 세지 않는다
 - docs/features/seat-hold.md:599: S-T30 시나리오 칸의 ①②③④이 판정 칸에 없어 세부로 세지 않는다
 - docs/frontend.md:1707: FE-T29 시나리오 칸의 ①②④이 판정 칸에 없어 세부로 세지 않는다
 - docs/frontend.md:1712: FE-T34 시나리오 칸의 ②이 판정 칸에 없어 세부로 세지 않는다
-- docs/security/authz-matrix.md:371: AZ-T15 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
-- docs/security/authz-matrix.md:375: AZ-T18 ①가 docs/security/authz-matrix.md:374에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:375: AZ-T18 ②가 docs/security/authz-matrix.md:374에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:375: AZ-T18 ③가 docs/security/authz-matrix.md:374에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:375: AZ-T18 ④가 docs/security/authz-matrix.md:374에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:375: AZ-T18 ⑤가 docs/security/authz-matrix.md:374에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:375: AZ-T18 ⑥가 docs/security/authz-matrix.md:374에도 있어 뒤의 것은 뺀다
-- docs/security/authz-matrix.md:375: AZ-T18 ⑦가 docs/security/authz-matrix.md:374에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:373: AZ-T15 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
+- docs/security/authz-matrix.md:377: AZ-T18 ①가 docs/security/authz-matrix.md:376에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:377: AZ-T18 ②가 docs/security/authz-matrix.md:376에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:377: AZ-T18 ③가 docs/security/authz-matrix.md:376에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:377: AZ-T18 ④가 docs/security/authz-matrix.md:376에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:377: AZ-T18 ⑤가 docs/security/authz-matrix.md:376에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:377: AZ-T18 ⑥가 docs/security/authz-matrix.md:376에도 있어 뒤의 것은 뺀다
+- docs/security/authz-matrix.md:377: AZ-T18 ⑦가 docs/security/authz-matrix.md:376에도 있어 뒤의 것은 뺀다
 - docs/verification.md:675: V-T32 시나리오 칸의 ①이 판정 칸에 없어 세부로 세지 않는다
 - docs/verification.md:682: V-T48 시나리오 칸의 ③이 판정 칸에 없어 세부로 세지 않는다
 
