@@ -324,7 +324,42 @@ git diff --check
 
 ### 시험 리뷰
 
-**판정:** 시험 리뷰 담당이 시험 파일·계획·표를 대조한 판정과 고침 필요 사항을 이 절에 적는다.
+리뷰 `payment-ops-1218-review`, 2026-12-18, 범위 `e726b4893..15765bc32`(계획 `2758fbb02`, 시험 `15765bc32`, 기준 `e726b4893`). 시험 커밋이 고친 파일 8개(이 계획 문서, 서비스 시험 다섯, 콘솔 시험 둘)만 보았다.
+
+**판정: 고침 필요 6(RV-01~RV-06).** 아직 시험을 고정하지 않는다. RV-01·RV-02는 옳게 구현해도 시험이 그대로 실패하는 자리이고, 나머지는 틀린 구현이 통과하거나 옳은 구현이 주석 때문에 막히는 자리다.
+
+#### 고침 필요
+
+| ID | 정도 | 무엇이 문제인가 | 고칠 것 |
+| --- | --- | --- | --- |
+| RV-01 | 높음 | **옳게 만든 구현에서도 `P-T80 ⑤ 반려…` 시험이 반드시 실패한다.** `services/ops-svc/test/payment-tools.test.ts` 697~698행이 반려 뒤 `payment.calls`(lookup 제외)와 `refundOps.calls`가 0이라고 단언한다. 그러나 같은 시험이 앞에서 `createToolRequest`를 두 번 불렀고(670·684행), 승인 요청을 만들 때 payment 사전 확인(`refundResendCheck`)과 도메인 사전 확인(`check`)이 이미 불렸다(④·⑭ 시험이 그 호출 차례를 단언한다). 지금 그대로면 올바른 구현이 이 시험 하나에서 실패한다 | `Fix-By: test`. 요청 생성 호출과 반려 뒤 호출을 가른다. 반려 직전에 두 호출 수를 기억하거나 두 배열을 비운 뒤, 정상 반려와 409 반려 뒤에 수가 늘지 않았는지 본다(실패한 승인 시험 571행처럼 `execBefore`를 쓰는 꼴) |
+| RV-02 | 높음 | **`R-T55 ⑤` 생성 모델 이름 시험이 모델 파일을 하나도 읽지 못해 옳게 만든 구현에서도 실패한다.** `apps/console-host/src/pages/cs-approvals/ui/payment-tools-wiring.test.mjs` 16~26행 `readDirModels`가 끝 슬래시 없는 `new URL(rel, import.meta.url)`로 폴더 URL을 만든 뒤 `new URL(name, dir)`로 파일을 연다. URL 해석이 마지막 조각 `model`을 파일 이름으로 보아 `.../gen/model/xxx.ts`가 아니라 `.../gen/xxx.ts`를 열고 `ENOENT`가 나며, catch가 빈 문자열을 돌려준다. 그래서 37·39행 `allApiModels`·`contractsOpsModels`가 늘 빈 문자열이고, 244~246행 `PaymentPgLookup`·`PaymentRefundResendRequest`·`PaymentLedgerCorrectionRequest`·`PaymentOpsDetails`·`PaymentOpsPrecheck`·`PaymentOpsResult` 단언은 생성물을 다 만든 뒤에도 실패한다 | `Fix-By: test`. `new URL(`${rel}/`, import.meta.url)`처럼 폴더 URL 끝에 `/`를 붙여 파일 URL을 만든다. 읽기 오류를 빈 문자열로 삼키지 말고 시험 실패로 드러내어, 경로가 틀리면 "모델 없음"이 아니라 경로 오류로 보이게 한다 |
+| RV-03 | 중간 | **payment 원장 보정의 저장 행 대조·승인 경합 충돌 분기를 시험이 지나지 않는다.** `services/payment-svc/test/payment-tools.test.ts` 828~835행 '같은 승인 ID 다른 금액'은 verifier가 여전히 원래 금액 8,000의 `correctionFacts()`를 돌려주므로 요청 금액 7,999가 승인 사실 금액 대조에서 먼저 409 `payment-ops-approval-mismatch`로 막힌다. 계획 §5.4 2번의 "저장한 `payment_ops_correction` 행과 요청 필드를 견주어 다르면 409"와 4번의 `APPROVAL_CONFLICT` 경합 분기는 어느 시험도 지나지 않는다. 그 대조를 빼고 같은 `approvalId`면 무조건 저장 결과를 돌려주는 틀린 구현도 통과하며, fake의 `forceApprovalConflict`도 쓰이지 않는다 | `Fix-By: test`. 다른 금액 재호출에서는 승인 사실의 `amount`도 그 요청 금액(7,999)으로 돌려주어 승인 대조를 통과한 뒤 저장 행 대조에서 409가 나게 한다. 같은 승인 ID에 같은 필드의 `APPROVAL_CONFLICT` 경합은 저장 결과 200·쓰기 0, 다른 필드는 409 `payment-ops-correction-conflict`·쓰기 0인지도 더한다 |
+| RV-04 | 중간 | **32KiB 경계 시험이 ASCII만 써서 UTF-8 바이트 길이 대신 글자 수로 재는 틀린 구현을 놓친다.** 같은 파일 418~447행 `sized()`는 `'a'` 패딩만 만든다. 계획 §5.2·ADR-0477 결정 2는 가린 JSON의 UTF-8 직렬화 바이트가 32,768을 넘는지로 자른다. `JSON.stringify(...).length`(UTF-16 코드 단위)로 비교하는 구현은 한글 원문(글자당 UTF-8 3바이트)에서 상한을 세 배 가까이 넘겨도 이 시험이 모두 통과한다 | `Fix-By: test`. 한글처럼 여러 바이트를 쓰는 패딩을 `Buffer.byteLength(..., 'utf8')`로 32,768·32,769바이트에 맞춘 표본을 `redactPgRaw`와 `getPgLookup` 양쪽에 더한다 |
+| RV-05 | 중간 | **`PaymentOpsCard.tsx` 금지어 검사가 주석과 흔한 식별자까지 훑어 옳은 구현을 막을 수 있다.** 170~180행이 파일 전체에 `카드·계좌번호·전화번호·이메일` 낱말과 `raw·card·accountNumber·accountNo·phone·email` 낱말, `철회·withdraw` 낱말을 막는 정규식을 건다. 이 저장소 파일들은 머리 주석에 "…그리지 않는다/…두지 않는다"를 적는 관례가 있고(`cards.tsx`·`SettlementAdjustmentForm.tsx`), "카드·계좌번호·전화번호·이메일 칸을 그리지 않는다", "철회 버튼을 두지 않는다" 같은 정상 주석이나 `className="card"`·지역 변수 이름만으로 실패한다 | `Fix-By: test`. `settlement-adjustment-wiring.test.mjs`의 `sliceFunction`처럼 컴포넌트 함수 본문만 잘라 보거나 주석을 지운 뒤 검사한다. 파일 전체를 훑을 때는 주석·문자열 속 설명이 아닌 import·JSX 요소·속성 이름만 본다 |
+| RV-06 | 낮음 | **도구 2의 유효 결제 상태 `APPROVED`를 시험이 보지 않는다.** 같은 파일 529~553행 유효 시험과 ⑯은 모두 결제 상태가 `PARTIAL_CANCELED`이고, 거절 표본은 `FAILED`·`UNKNOWN`·`CANCELED`뿐이다. 결제 상태가 정확히 `PARTIAL_CANCELED`일 때만 통과시키는 틀린 구현이 도구 2 시험을 모두 통과한다(계획 §5.3·ADR-0477 결정 3은 `APPROVED`·`PARTIAL_CANCELED` 둘 다 허용) | `Fix-By: test`. `APPROVED` 결제(`cancelledAmount: 0`, 행 `expectedBalance`가 결제 금액과 같고 결제사 성공 합 0·잔액이 결제 금액)에 `REQUESTED` 행이 24시간 지난 유효 표본을 더해 `eligible:true`를 단언한다 |
+
+#### 물음마다 본 것
+
+| 물음 | 본 것 |
+| --- | --- |
+| 계획 §7 이름·단언 | P-T80 ①~⑯, R-T55 ①~⑤의 머리 번호가 각 파일 시험 이름에 모두 있고, 표의 핵심 단언(상태·코드·권한·감사·호출 수·저장 상태·순서)을 대부분 그대로 본다. `## 실패 확인`이 시험이 고정한 열린 세부(실패 승인 응답 200 보기, `paymentOps.result`의 `{outcome, payment, domain, code?}` 꼴, 도메인 check `targetId`, 저장소 공개 표·포트 이름)는 계획 §5와 ADR-0477에 어긋나지 않는다. 다만 RV-01~RV-06 고침이 필요하다 |
+| 가짜 경계 | ops·purchase·core 시험은 실제 `createService`/`AppModule`/`ShopModule` HTTP 주입으로 컨트롤러를 지나고, 가짜는 저장소·결제/도메인 호출 포트 경계다. purchase는 실제 `RefundAfterEntry`, core는 실제 `MemoryShopOrderStore`·`MerchRefundRetry`·`MerchUnclaimed`을 쓴다. payment는 `PaymentTools` 유스케이스와 실제 어댑터(`TossPaymentGateway`·`SimulatorPaymentGateway`·`PortoneGateway`)를 fetch 대역으로, 승인 사실은 `HttpPaymentOpsApprovalVerifier`를 fetch 대역으로 본다 |
+| 도구 1 | 권한 403·결제 호출 0, no-store, 감사 `PAYMENT_TOOL_LOOKUP_VIEWED`의 정확한 칸, 감사 실패 시 503 닫힘, `CIRCUIT_OPEN`/`UNAVAILABLE`/`NOT_FOUND`, 32KiB 경계, 200 JSON만 원문 보존(404 코드·429·500·시간 초과·비JSON·다른 참조 거절), `timeoutMs` 최소값 전달이 있다. 다만 RV-04의 다중 바이트 경계가 빠졌다 |
+| 도구 2 | payment 사전 확인의 결제 상태·가상계좌·`REQUESTED`·24시간 정각/1ms 전·사슬/진행 중·기대 잔액·결제사 합/잔액/참조·차단기 코드가 표본마다 있다. purchase·core는 op 행·재장전 상태 필드·기존 루프의 같은 취소 ID/시도/금액 호출·payment 호출 0·내부 토큰/호출자 거절·멱등 반복을 본다. RV-06의 `APPROVED` 표본만 빠졌다 |
+| 도구 3 | payment 사전 확인 코드 20가지와 사전 확인·승인 사실 불일치 409·확인기 503·저장 0, 원장 한 번 증가·`CANCELED` 전이·`payment_ops_correction` 행·중복 차단이 있다. purchase·core는 한 트랜잭션 결과(행·주문 T23/T24/T25·`approval_refund`·Outbox·`event_refund_item`·`merch_refund_item`), `ALREADY_REFUNDED`, 닫힌 시도 번호, 거절 조건·payment 0을 본다. RV-03의 저장 행 대조·경합 충돌이 빠졌다 |
+| 승인 수명주기 | 결정적 UUIDv8 승인 ID, 같은 키·다른 본문 422, 열린 요청 409, 사전 확인 실패 422·장애 503, 일반 경로 422, 요청자/operator/cs_lead/재인증 실패 403·확인기 503, `EXECUTING`/`FAILED` 재진입 무투표, `DONE` 409, 반려 409·철회 404, 가시성 404/403, 감사 기록 다섯 종류를 본다. RV-01 탓에 반려 시험 하나가 옳은 구현에서 실패한다 |
+| 원문·개인정보 | payment는 가림 함수·조회 응답·사전 확인·보정 저장·로그에 PII와 `"raw"`가 없는지, ops는 조회·요청·실패·성공의 precheck/result/action 행/감사/로그에 PII·`"raw"`·사유 글이 없는지 본다. `reasonText`는 요청 보기·행에만 있고 감사에는 `reasonLength`만 있는 것을 본다 |
+| 콘솔 | 모델 시험은 안전 칸만 남김·초안 검증·`submissionKeyOf` 재사용·오류 이름표·승인 동작 계산·새 종류/paymentOps 파싱·기존 종류 불변을 본다. 배선 시험은 생성 클라이언트 세 호출·금지 API 부재·역할 게이트(AST)·카드 표시·ConnectedPage 분기·생성 계약 모델을 본다. RV-02·RV-05 고침이 필요하다 |
+| 기준 트리 실패·회귀 | 새 시험을 다시 돌려 실패 수와 까닭을 대조했다: payment 원문 18개 중 17실패·1통과(`rawQuery is not a function`), payment 도구 57실패(`redactPgRaw`·`PaymentTools`·`HttpPaymentOpsApprovalVerifier` 없음), ops 22실패(`MemoryPaymentOpsStore` 없음), purchase 22실패(`MemoryRefundOpsStore` 없음), core 31실패(내부 경로 404), 콘솔 8실패(`payment-tools.ts` 없음·배선 7개). 기존 회귀는 payment 78·ops 25·core 101·purchase 29·콘솔 56 통과로 적은 수와 같다. Docker 없음 진술과 core `test` 스크립트 인자 주의도 맞다 |
+| 커밋 위생·검사 | 시험 커밋 변경 경로는 계획 §6 시험 몫 8개뿐이고 제품 코드·마이그레이션·OpenAPI·생성물은 바꾸지 않았다. 꼬리표는 `Role: test`, `Agent-Session: payment-ops-1218-test`, `Agent-Model: deepseek-v4.1-flash`, `Batch: FEAT-payment-ops-tools-2026-12-18`이고 `Batch-Grade`는 없다. 계획 머리말과 시험 담당 표 행도 맞다. `python tools/doc-check/check_all.py` 오류 0·경고 20, `roles-check`는 아직 시험 리뷰·구현/구현 리뷰 커밋이 없다는 예상 실패였다 |
+
+#### 참고(고정을 막지 않는다)
+
+1. payment-svc 내부 HTTP 경로(`/internal/v1/payment-tools/*`)는 시험에서 `PaymentTools` 클래스를 직접 불러 지나지 않는다. 계획 §7 표가 유스케이스 단위를 정했으므로 이번 고침 대상은 아니지만, 구현 담당은 컨트롤러의 내부 토큰·`x-peaket-caller: ops-svc`·본문 400·`no-store`를 배선하고 구현 리뷰에서 확인하는 편이 좋다. ops의 바깥 HTTP 클라이언트(지급 도구 HTTP 어댑터)도 포트 fake만 쓰인다.
+2. `services/purchase-svc/test/refund-ops.test.ts`는 `openFlow()` 결과를 대부분 지역 변수 `f`에만 두고 모듈 변수 `flow`에 넣지 않아 `afterEach`가 서비스를 닫지 못한다(3번 시험만 마지막에 `flow = single`). 지금은 시험이 끝나지만 서비스가 늘면 정리 누수가 될 수 있다.
+3. core 시험 393행 시험 이름은 "다른 승인 ID로 같은 열린 사슬을 다시 보내면…"이라고 적었지만 본문은 같은 승인 ID의 종류·금액 충돌만 본다. 또 ⑬ 거절 표본에는 사슬의 `CANCEL_PENDING`과 `account_required_at`만 있는 경우가 따로 없어, 조건을 대표값 하나로만 확인하는 자리가 조금 남는다.
+4. 콘솔 `R-T55 ④`의 ConnectedPage 검사는 기존 정산 조정 배선에 이미 있던 문자열(`<ReauthDialog`, `act="APPROVAL"`, `X-Reauth-Token`, `reason.trim()`)을 함께 보므로, 새 두 종류가 실제로 재인증 대화상자·`paymentOpsActionsOf`를 지나는지까지는 묶지 않는다. 기존 `settlement-adjustment-wiring.test.mjs`와 같은 결의 한계다.
 
 ### 구현 리뷰
 
@@ -336,3 +371,4 @@ git diff --check
 | --- | --- | --- | --- | --- |
 | plan | payment-ops-1218-plan | deepseek-v4.1-flash | 2026-12-18T08:05+09:00 | 2026-12-18T09:08+09:00 |
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T09:09+09:00 | 2026-12-18T09:59+09:00 |
+| review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T10:10+09:00 | 2026-12-18T10:27+09:00 |
