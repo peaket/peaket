@@ -130,7 +130,7 @@
 - **도메인 사전 확인** purchase/core의 `refund-checks`에 `action:'RECORD_PG_REFUND'`를 보낸다. 티켓은 도구 2와 같은 도메인 조건(`REFUND_PENDING`·`refund_failed_at` 있음·계좌 대기/이상 표시/회차 취소 아님·금액 일치, 대상 `targetId=cancellationId`). 시도 번호는 0~3이면 되고 행의 현재 `refund_attempt`와 달라도 된다(닫힌 시도가 늦게 처리된 경우). 굿즈는 대상이 사슬 끝 `merch_refund`이고 `orderId`·`amount`·사슬 첫 ID `cancellationId`가 맞으며 상태 `REJECTED`·`fail_reason`이 `RETRY_EXHAUSTED|PG_REJECTED`·`account_required_at` 빔, 사슬에 `CANCELLED`·진행 중 없음, 같은 항목을 만지는 다른 사슬 없음, 활성 `merch_refund_item` 자리 없음, 대상 항목 상태가 `READY` 또는 `CANCELLED`다. 시도 번호는 0~3이면 된다. 도메인 확인을 payment 원장 보정보다 먼저 불러 도메인이 맞지 않으면 원장을 건드리지 않는다.
 - **payment-svc 원장 보정 실행** `POST /internal/v1/payment-tools/ledger-corrections` (본문 `{approvalId, domain, targetId, orderId, cancellationId, attempt, amount}`, 내부 토큰+`x-peaket-caller: ops-svc`).
   1. `HttpPaymentOpsApprovalVerifier`로 ops 승인 사실을 확인한다(§5.1). 404는 409 `payment-ops-approval-not-found`, 종류·상태·2인·요청자≠승인자·대상·금액·시도 불일치는 409 `payment-ops-approval-mismatch`, 확인기 장애 503.
-  2. 같은 `approvalId`의 `payment_ops_correction` 행이 있으면 요청 필드가 저장 값과 같은지 보고 같으면 저장 결과를 그대로 200으로 돌려준다(다르면 409). 없으면 위 사전 확인을 결제사 원문까지 포함해 다시 한다. `eligible:false`면 409 `payment-ops-precheck-failed`(까닭 이름표).
+  2. 같은 `approvalId`의 `payment_ops_correction` 행이 있으면 요청 필드가 저장 값과 같은지 보고 같으면 저장 결과를 그대로 200으로 돌려준다(다르면 409). 없으면 위 사전 확인을 결제사 원문까지 포함해 다시 한다. `eligible:false`면 422 `payment-ops-precheck-failed`(까닭 이름표, 공개 경로와 같은 상태).
   3. 결제 행 `FOR UPDATE` → 대상 `payment_cancel` 행 잠금 → 같은 조건 재확인(결제 상태, 행 상태 비-`CANCELED`, 금액, 같은 사슬 `CANCELED` 없음, 다른 진행 중 없음, `cancelled_amount + row.amount <= amount`, `cancelled_amount + row.amount <= pgCanceledTotal`, `cancelled_amount < pgCanceledTotal`) → `payment_ops_correction`(approval_id PK, domain, target_id, order_id, payment_id, cancellation_id, attempt, amount, pg, result, created_at, corrected_at, `UNIQUE (payment_id, cancellation_id, attempt)`) 넣기 → `payment_cancel`을 `CANCELED`·`fail_reason=null`·`canceled_at=now`로 → `payment.cancelled_amount = cancelled_amount + row.amount`, 상태는 누적액이 `amount` 이상이면 `CANCELED` 아니면 `PARTIAL_CANCELED`, `status_changed_at=now`. `#applyCancelRows`와 같은 트랜잭션·잠금 규칙을 쓴다. 새 `payment_event`·Outbox는 만들지 않는다(기존 취소 성공 반영과 같은 꼴).
   4. 트랜잭션 안에서 승인 ID 경합(유일 위반)은 기존 행을 읽어 같은 필드면 저장 결과, 다르면 409 `payment-ops-correction-conflict`; `(payment_id, cancellation_id, attempt)` 경합은 409 `payment-ops-already-recorded`. 저장 결과 `{outcome:'RECORDED', approvalId, paymentId, orderId, cancellationId, attempt, targetId, amount, paymentStatus, cancelledAmount, rowStatus:'CANCELED', recordedAt}`.
 - **도메인 확인 실행**
@@ -371,6 +371,13 @@ git diff --check
 - 형 검사: `corepack pnpm exec turbo run typecheck --filter=@peaket/payment-svc --filter=@peaket/ops-svc --filter=@peaket/purchase-svc --filter=@peaket/core-svc --filter=@peaket/console-host` → **25개 작업 중 24개 성공·1개 실패**. 실패는 `@peaket/ops-svc`의 시험 파일 TS7006 25건뿐이며(아래 `## 시험 이의` 9), `src` 오류는 0이고 `corepack pnpm --filter @peaket/ops-svc build` **통과**. payment·purchase·core·console-host 형 검사는 모두 통과.
 - `node tools/ci/roles-check.mjs --base origin/develop --head HEAD`: 예상대로 실패 — ① `0d5f84ff6a` 시험 파일 고침 뒤 `Review-Of: test review` 커밋 없음, ② 코드(A) 묶음에 `Review-Of: impl review` 커밋 없음. `node tools/ci/ledger.mjs --check`: `docs/review/ledger/{README,seat-hold,settlement,transfer-refund}.md` 다시 쓰기 필요(기록 담당이 `node tools/ci/ledger.mjs`로 맞춘다). Docker가 없어 §7.3 실제 PostgreSQL 마이그레이션·동시성·통합 시험은 돌리지 못했다.
 
+### part C 시험 이의 고침 뒤 재실행(시험 담당, 2026-12-18)
+
+- `corepack pnpm --filter @peaket/ops-svc exec vitest run test/payment-tools.test.ts`: **22/22 통과**, 실패 0(감사 `actorId` 정확 일치 포함).
+- `corepack pnpm --filter @peaket/ops-svc typecheck`: **통과**, 오류 0(TS7006 25건 없음).
+- `corepack pnpm --filter @peaket/payment-svc exec vitest run test/payment-tools.test.ts`: **56/57 통과·1 실패**. 실패 1건은 `P-T80 ⑪`의 사전 확인 실패 상태를 422로 고정한 단언(`payment-ops-precheck-failed`)이고, 현재 part A 구현이 409를 던지는 동안만 실패한다(구현 후속이 422로 바꾸면 통과). 다른 56개는 통과한다.
+- Docker 없음은 그대로다. §7.3 실제 PostgreSQL 확인은 남아 있다.
+
 ## 시험 이의
 
 1. **`services/payment-svc/test/payment-schema.test.ts`의 마이그레이션 목록이 0044를 모른다(구현 담당, 2026-12-18).** 이 파일은 `KNOWN_MIGRATIONS`·SQL 파일 목록·스냅샷 파일 목록을 0043까지 글자로 적어 두고 정확히 같은지 본다. 계획 §5.5가 요구하는 `0044_payment_ops_correction.sql`(+ `0044_snapshot.json`, journal idx 44)을 생성하면 어떤 구현이든 두 시험이 실패한다(`PRF182_PRF183_기록은 0000~0027 차례이고 …`: 38개와 37개, `PRF180_migrations 폴더의 SQL과 스냅샷은 기록에 있는 것뿐이다`). 테스트 담당이 `KNOWN_MIGRATIONS`에 `[44, '0044_payment_ops_correction']` 한 줄과 파일 목록을 더해 고쳐야 한다. 구현 담당은 시험 파일을 고치지 않았다.
@@ -400,6 +407,13 @@ git diff --check
 8. **`services/ops-svc/test/payment-tools.test.ts`의 P-T80 ③ 첫 시험이 서로 다른 요청의 계정 ID를 비교한다(구현 담당, 2026-12-18).** `f!.headers(role, { json: false })`가 만든 `h`의 `x-user-id`와 조회 요청을 보낸 `f!.lookup(role, …)`의 실제 계정은 `FakeIdentity.ops(role)`를 두 번 불러 서로 다른 무작위 UUID다. 감사에는 조회 요청의 계정이 올바르게 남지만 `expect(last.payload).toMatchObject({ actorId: h['x-user-id'], … })`(347행)는 어떤 옳은 구현도 통과할 수 없다. 구현 담당은 시험 파일을 고치지 않았고, 임시 사본에서 그 단언을 `actorId: expect.any(String)`으로 바꿔 돌려 **22/22 통과**를 확인했다(`Fix-By: test`).
 9. **같은 시험 파일이 ops-svc `typecheck`에서 TS7006 25건으로 막는다(구현 담당, 2026-12-18).** `Flow.payment`·`Flow.refundOps`가 각 fake의 `any` 반환에서 와서 `.calls.filter((c) => …)`·`.calls.find((x) => …)`의 매개변수가 암시적 `any`다(362·368·467·471·545·686·768·769·775·793·794·802·803·815·816·817·843·848·879·895·907·908·921·943·951행). `tsc --noEmit` 오류는 모두 이 시험 파일 안이고 `src` 오류는 0이며 `pnpm --filter @peaket/ops-svc build`는 통과한다. 시험 파일에 매개변수 타입을 달아야 한다(`Fix-By: test`).
 10. **`payment-ops-precheck-failed`의 상태 코드가 공개 경로(422)와 payment-svc 내부 경로(409)에서 달라 한 이름표에 한 상태만 두는 규칙과 부딪친다(계획·시험 담당 확인 필요, 구현 담당, 2026-12-18).** P-T80 ④는 ops 공개 요청 경로가 사전 확인 불통과에 422 `payment-ops-precheck-failed`를 주기를 요구하고, Part A payment-svc `PaymentTools`는 내부 원장 보정 거절에 409 같은 이름표를 던진다. `x-peaket-problem-types`와 `packages/platform/test/problem-types.test.ts`는 이름마다 상태 하나만 허용하므로, 기존 payment 리터럴과 맞춰 목록에는 409를 두고 ops는 도메인 오류 클래스로 422를 낸다. 그 결과 `doc-check`가 ops 422 응답 설명의 `payment-ops-precheck-failed`를 목록의 409와 다르다고 경고 2건을 낸다(오류 아님). 이름을 나누거나(예: 공개 경로 전용 이름표) 한쪽 상태를 맞추는 결정이 필요하다. 구현 담당은 시험·계획을 고치지 않았다.
+
+**고침 완료(시험 담당, 2026-12-18, part C).** 위 이의 8~10은 시험 파일과 계획 문서만 고쳐 닫았고 구현 코드·OpenAPI는 바꾸지 않았다. 이력은 위에 그대로 둔다.
+
+- **TEST-09 (위 이의 8)**: `services/ops-svc/test/payment-tools.test.ts` P-T80 ③ 첫 시험의 operator·commander 조회를 `f!.headers(role, { json: false })`가 만든 머리 `h`로 직접 `svc.http.inject`에 보내 요청 계정과 `actorId: h['x-user-id']` 단언이 같은 계정을 쓰게 했다. 단언은 `expect.any(String)`으로 약화하지 않고 정확히 유지했다.
+- **TEST-10 (위 이의 9)**: 같은 파일 `fakePaymentTools`·`fakeRefundOps`에 `FakeCall`·`FakePaymentTools`·`FakeRefundOps` 형을 두고 `calls`와 메서드 반환을 구체적으로 적어 `.calls.filter`·`.calls.find`·`.calls.map` 매개변수가 형을 받게 했다. `corepack pnpm --filter @peaket/ops-svc typecheck`가 오류 0으로 통과한다.
+- **TEST-11 (위 이의 10)**: `payment-ops-precheck-failed` 상태를 422로 통일했다. `services/payment-svc/test/payment-tools.test.ts`의 원장 보정 사전 확인 실패 단언을 `{ status: 422, type: ... }`로 바꾸고, ops 시험의 payment fake `ProblemError`도 422로 맞췄으며, 계획 §5.4 2번의 409도 422로 고쳤다. 구현 후속이 payment-svc `PaymentTools`의 `ProblemError` 상태와 `x-peaket-problem-types`·OpenAPI problem-types 항목을 409에서 422로 바꾸면 doc-check 경고 2건이 사라진다(시험 담당은 제품 코드·OpenAPI를 고치지 않는다). 그 전까지 payment-svc `test/payment-tools.test.ts`의 그 단언 하나는 409를 받아 실패한다.
+- **재실행(2026-12-18)**: `## 시험 결과`의 part C 고침 뒤 재실행 절에 적었다. ops 22/22·typecheck 통과, payment 56/57(위 구현 후속 대기 1건).
 
 ## 리뷰
 
@@ -481,3 +495,4 @@ git diff --check
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T11:38+09:00 | 2026-12-18T11:42+09:00 |
 | review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T11:44+09:00 | 2026-12-18T11:51+09:00 |
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T12:32+09:00 | 2026-12-18T12:38+09:00 |
+| test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T13:34+09:00 | 2026-12-18T13:42+09:00 |

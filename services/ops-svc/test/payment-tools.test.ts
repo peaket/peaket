@@ -149,81 +149,109 @@ const domainConfirmResult = (input: any) =>
     ? { outcome: 'REFUNDED', kind: 'REFUND_CONFIRM', refundId: input.targetId, cancellationId: input.cancellationId, orderId: input.orderId, amount: input.amount, attempt: input.attempt, itemIds: ['0195f3a0-0000-7000-8000-00000000d401'] }
     : { outcome: 'REFUNDED', kind: 'REFUND_CONFIRM', cancellationId: input.cancellationId, orderId: input.orderId, amount: input.amount, attempt: input.attempt, orderStatus: 'REFUNDED' };
 
-function fakePaymentTools(sequence: string[]) {
-  const state: any = {
-    calls: [] as { method: string; input: any }[],
-    handlers: {} as Record<string, ((input: any) => unknown | Promise<unknown>) | undefined>,
+interface FakeCall {
+  method: string;
+  input: any;
+}
+type FakeHandler = (input: any) => unknown | Promise<unknown>;
+interface FakePaymentTools {
+  calls: FakeCall[];
+  handlers: Record<string, FakeHandler | undefined>;
+  lookupResult: any;
+  ledgerStored: Map<string, any>;
+  ledgerEffects: number;
+  onLedgerCorrection: ((input: any) => Promise<void> | void) | undefined;
+  lookup(input: any): Promise<any>;
+  refundResendCheck(input: any): Promise<any>;
+  ledgerCorrectionCheck(input: any): Promise<any>;
+  ledgerCorrection(input: any): Promise<any>;
+}
+interface FakeRefundOps {
+  calls: FakeCall[];
+  handlers: Record<string, FakeHandler | undefined>;
+  stored: Map<string, any>;
+  effects: number;
+  onResend: ((input: any, result: any) => Promise<void> | void) | undefined;
+  check(input: any): Promise<any>;
+  resend(input: any): Promise<any>;
+  confirm(input: any): Promise<any>;
+}
+
+function fakePaymentTools(sequence: string[]): FakePaymentTools {
+  const state: FakePaymentTools = {
+    calls: [],
+    handlers: {},
     lookupResult: defaultLookup(),
     ledgerStored: new Map<string, any>(),
     ledgerEffects: 0,
-    onLedgerCorrection: undefined as ((input: any) => Promise<void> | void) | undefined,
-  };
-  state.lookup = async (input: any) => {
-    state.calls.push({ method: 'lookup', input });
-    sequence.push('payment:lookup');
-    if (state.handlers.lookup) return state.handlers.lookup(input);
-    return state.lookupResult;
-  };
-  state.refundResendCheck = async (input: any) => {
-    state.calls.push({ method: 'refundResendCheck', input });
-    sequence.push('payment:refundResendCheck');
-    if (state.handlers.refundResendCheck) return state.handlers.refundResendCheck(input);
-    return paymentEligible(input);
-  };
-  state.ledgerCorrectionCheck = async (input: any) => {
-    state.calls.push({ method: 'ledgerCorrectionCheck', input });
-    sequence.push('payment:ledgerCorrectionCheck');
-    if (state.handlers.ledgerCorrectionCheck) return state.handlers.ledgerCorrectionCheck(input);
-    return paymentEligible(input);
-  };
-  state.ledgerCorrection = async (input: any) => {
-    state.calls.push({ method: 'ledgerCorrection', input });
-    sequence.push('payment:ledgerCorrection');
-    if (state.handlers.ledgerCorrection) return state.handlers.ledgerCorrection(input);
-    if (state.ledgerStored.has(input.approvalId)) return state.ledgerStored.get(input.approvalId);
-    const result = ledgerRecorded(input);
-    state.ledgerStored.set(input.approvalId, result);
-    state.ledgerEffects += 1;
-    await state.onLedgerCorrection?.(input);
-    return result;
+    onLedgerCorrection: undefined,
+    lookup: async (input: any) => {
+      state.calls.push({ method: 'lookup', input });
+      sequence.push('payment:lookup');
+      if (state.handlers.lookup) return state.handlers.lookup(input);
+      return state.lookupResult;
+    },
+    refundResendCheck: async (input: any) => {
+      state.calls.push({ method: 'refundResendCheck', input });
+      sequence.push('payment:refundResendCheck');
+      if (state.handlers.refundResendCheck) return state.handlers.refundResendCheck(input);
+      return paymentEligible(input);
+    },
+    ledgerCorrectionCheck: async (input: any) => {
+      state.calls.push({ method: 'ledgerCorrectionCheck', input });
+      sequence.push('payment:ledgerCorrectionCheck');
+      if (state.handlers.ledgerCorrectionCheck) return state.handlers.ledgerCorrectionCheck(input);
+      return paymentEligible(input);
+    },
+    ledgerCorrection: async (input: any) => {
+      state.calls.push({ method: 'ledgerCorrection', input });
+      sequence.push('payment:ledgerCorrection');
+      if (state.handlers.ledgerCorrection) return state.handlers.ledgerCorrection(input);
+      if (state.ledgerStored.has(input.approvalId)) return state.ledgerStored.get(input.approvalId);
+      const result = ledgerRecorded(input);
+      state.ledgerStored.set(input.approvalId, result);
+      state.ledgerEffects += 1;
+      await state.onLedgerCorrection?.(input);
+      return result;
+    },
   };
   return state;
 }
 
-function fakeRefundOps(sequence: string[]) {
-  const state: any = {
-    calls: [] as { method: string; input: any }[],
-    handlers: {} as Record<string, ((input: any) => unknown | Promise<unknown>) | undefined>,
+function fakeRefundOps(sequence: string[]): FakeRefundOps {
+  const state: FakeRefundOps = {
+    calls: [],
+    handlers: {},
     stored: new Map<string, any>(),
     effects: 0,
-    onResend: undefined as ((input: any, result: any) => Promise<void> | void) | undefined,
-  };
-  state.check = async (input: any) => {
-    state.calls.push({ method: 'check', input });
-    sequence.push('domain:check');
-    if (state.handlers.check) return state.handlers.check(input);
-    return domainEligible(input);
-  };
-  state.resend = async (input: any) => {
-    state.calls.push({ method: 'resend', input });
-    sequence.push('domain:resend');
-    if (state.handlers.resend) return state.handlers.resend(input);
-    if (state.stored.has(`resend:${input.approvalId}`)) return state.stored.get(`resend:${input.approvalId}`);
-    const result = input.domain === 'GOODS' ? goodsResendResult(input) : ticketResendResult(input);
-    state.stored.set(`resend:${input.approvalId}`, result);
-    state.effects += 1;
-    await state.onResend?.(input, result);
-    return result;
-  };
-  state.confirm = async (input: any) => {
-    state.calls.push({ method: 'confirm', input });
-    sequence.push('domain:confirm');
-    if (state.handlers.confirm) return state.handlers.confirm(input);
-    if (state.stored.has(`confirm:${input.approvalId}`)) return state.stored.get(`confirm:${input.approvalId}`);
-    const result = domainConfirmResult(input);
-    state.stored.set(`confirm:${input.approvalId}`, result);
-    state.effects += 1;
-    return result;
+    onResend: undefined,
+    check: async (input: any) => {
+      state.calls.push({ method: 'check', input });
+      sequence.push('domain:check');
+      if (state.handlers.check) return state.handlers.check(input);
+      return domainEligible(input);
+    },
+    resend: async (input: any) => {
+      state.calls.push({ method: 'resend', input });
+      sequence.push('domain:resend');
+      if (state.handlers.resend) return state.handlers.resend(input);
+      if (state.stored.has(`resend:${input.approvalId}`)) return state.stored.get(`resend:${input.approvalId}`);
+      const result = input.domain === 'GOODS' ? goodsResendResult(input) : ticketResendResult(input);
+      state.stored.set(`resend:${input.approvalId}`, result);
+      state.effects += 1;
+      await state.onResend?.(input, result);
+      return result;
+    },
+    confirm: async (input: any) => {
+      state.calls.push({ method: 'confirm', input });
+      sequence.push('domain:confirm');
+      if (state.handlers.confirm) return state.handlers.confirm(input);
+      if (state.stored.has(`confirm:${input.approvalId}`)) return state.stored.get(`confirm:${input.approvalId}`);
+      const result = domainConfirmResult(input);
+      state.stored.set(`confirm:${input.approvalId}`, result);
+      state.effects += 1;
+      return result;
+    },
   };
   return state;
 }
@@ -234,8 +262,8 @@ interface Flow {
   audit: FlakyAudit;
   store: MemoryPaymentOpsStore & any;
   reauth: TestReauth;
-  payment: ReturnType<typeof fakePaymentTools>;
-  refundOps: ReturnType<typeof fakeRefundOps>;
+  payment: FakePaymentTools;
+  refundOps: FakeRefundOps;
   sequence: string[];
   logs: () => string;
   headers: (role: 'viewer' | 'operator' | 'commander' | 'cs_agent' | 'cs_lead', o?: { reauth?: boolean; idempotencyKey?: string; json?: boolean }) => Record<string, string>;
@@ -330,7 +358,8 @@ describe('P-T80 ③ 운영 콘솔 원문 조회는 역할 제한·감사·닫힘
     f!.payment.lookupResult = defaultLookup(raw);
     for (const role of ['operator', 'commander'] as const) {
       const h = f!.headers(role, { json: false });
-      const res = await f!.lookup(role, `?orderId=${ORDER_ID}`);
+      // 요청과 감사 단언이 같은 계정을 쓰도록 그 머리로 직접 조회한다
+      const res = await f!.svc.http.inject({ method: 'GET', url: `/v1/ops/payment-tools/pg-lookups?orderId=${ORDER_ID}`, headers: h });
       expect(res.statusCode, res.payload).toBe(200);
       expect(res.headers['cache-control']).toBe('no-store');
       const body = json(res);
@@ -912,7 +941,7 @@ describe('P-T80 ⑥⑭⑮ 실행 차례·결과·재승인 멱등·실패와 감
 
   test('P-T80 ⑮ 도구 3 실행 실패 ⑵ payment 보정 409는 도메인 refund-confirmations 0회·FAILED다', async () => {
     const { approvalId } = await createToolRequest(f!, 'ledger-corrections', 'operator', KEY_A);
-    f!.payment.handlers.ledgerCorrection = () => { throw new ProblemError({ type: 'payment-ops-precheck-failed', status: 409, title: '사전 확인 실패' }); };
+    f!.payment.handlers.ledgerCorrection = () => { throw new ProblemError({ type: 'payment-ops-precheck-failed', status: 422, title: '사전 확인 실패' }); };
     const res = await f!.approve(approvalId, f!.headers('commander', { reauth: true }));
     expect(res.statusCode, res.payload).toBe(200);
     expect(json(res)).toMatchObject({ approvalId, status: 'FAILED' });

@@ -942,9 +942,9 @@ describe('P-T80 ⑪ payment 원장 보정 실행과 ops 승인 사실 대조', (
     expect(race.store.writes).toBe(0);
     expect(race.store.payments.get(PAYMENT_ID)).toMatchObject({ cancelledAmount: 10_000 });
 
-    // 사전 확인 실패(결제사 pending)는 409 payment-ops-precheck-failed
+    // 사전 확인 실패(결제사 pending)는 422 payment-ops-precheck-failed
     const pending = validSetup({ raw: { pending: true } });
-    await expect(pending.tools.recordLedgerCorrection(correctionRequest as never)).rejects.toMatchObject({ status: 409, type: expect.stringContaining('payment-ops-precheck-failed') });
+    await expect(pending.tools.recordLedgerCorrection(correctionRequest as never)).rejects.toMatchObject({ status: 422, type: expect.stringContaining('payment-ops-precheck-failed') });
     expect(pending.store.writes).toBe(0);
   });
 });
