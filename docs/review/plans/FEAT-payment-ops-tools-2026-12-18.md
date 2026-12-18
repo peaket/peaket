@@ -292,7 +292,29 @@ git diff --check
 
 ## 실패 확인
 
-시험 담당이 기준 트리에서 새 시험을 먼저 돌려 실패한 시험 이름·기대값·실제값을 이 절에 적는다. Docker가 없어 통합 시험을 돌리지 못하면 그 사실과 단위·정적 검사 결과를 함께 적는다.
+기준 트리(`2758fbb02`, 새 시험 파일만 추가)에서 새 시험을 먼저 돌렸다. 모두 계획대로 구현 전이라 실패했고, 기존 회귀는 모두 통과했다. Docker가 없어 통합 시험은 돌리지 못했다.
+
+- **기준 트리 새 시험 실패(2026-12-18)**
+  - `corepack pnpm --filter @peaket/payment-svc test test/payment-tools-raw-lookup.test.ts`: **18개 중 17개 실패·1개 통과**. 실패는 `TypeError: gw.rawQuery is not a function`(기대: `rawQuery`가 200 JSON 원문과 취소 요약을 돌려줌, 실제: 메서드 없음)이다. 통과 1개는 기존 `query` 정규화 회귀다.
+  - `corepack pnpm --filter @peaket/payment-svc test test/payment-tools.test.ts`: **57개 모두 실패**. `TypeError: redactPgRaw is not a function`(기대: 가림 함수, 실제: `server.ts`가 아직 내보내지 않음), `PG_RAW_MAX_BYTES`가 `undefined`(기대: 32768), `TypeError: PaymentTools is not a constructor`, `TypeError: HttpPaymentOpsApprovalVerifier is not a constructor`(payment-tools 유스케이스·승인 사실 확인기 없음).
+  - `corepack pnpm --filter @peaket/ops-svc test test/payment-tools.test.ts`: **22개 모두 실패**. `TypeError: MemoryPaymentOpsStore is not a constructor`(결제 도구 승인 저장소·라우터 분기·경로·내부 사실 경로 없음).
+  - `corepack pnpm --filter @peaket/purchase-svc test test/refund-ops.test.ts`: **22개 모두 실패**. `TypeError: MemoryRefundOpsStore is not a constructor`(환불 도구 저장소·내부 경로 없음).
+  - `corepack pnpm --filter @peaket/core-svc exec vitest run test/merch-refund-ops.test.ts`: **31개 모두 실패**. `POST /internal/v1/shop/refund-ops/merch-refunds/{refundId}/refund-checks|refund-resends|refund-confirmations`가 모두 404(`{"type":"about:blank","title":"Not Found","status":404}`), `MemoryShopOrderStore.refundOps` 표 없음. 참고: 계획의 `corepack pnpm --filter @peaket/core-svc test test/merch-refund-ops.test.ts`는 core-svc의 `test` 스크립트(`vitest run && node --test "test/migration-*.test.ts"`) 탓에 인자가 뒤 명령에 붙어 전체 시험을 돌린다. 대상 시험은 `exec vitest run`으로 따로 돌렸고, 이 작업 폴더에는 `packages/search-normalize/dist`가 없어 먼저 `corepack pnpm --filter @peaket/search-normalize build`로 의존 패키지를 만들었다(무시된 빌드 산출물이고 커밋하지 않는다). 그 전 전체 실행은 `Failed to resolve entry for package "@peaket/search-normalize"`로 174개 파일이 실패했다.
+  - `corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/payment-tools.test.mjs src/pages/cs-approvals/ui/payment-tools-wiring.test.mjs`: **8개 실패**. `payment-tools.test.mjs`는 `ERR_MODULE_NOT_FOUND`(기대: `model/payment-tools.ts`, 실제: 파일 없음)로 파일을 싣지 못했고, `payment-tools-wiring.test.mjs`의 7개는 `PaymentToolsPanel.tsx`·`PaymentOpsCard.tsx`·`ConnectedPage.tsx`의 새 종류/분기·`model/payment-tools.ts`·생성 `getOpsPaymentToolPgLookup`/`createOpsPaymentRefundResend`/`createOpsPaymentLedgerCorrection`·operations 메타데이터·`ApprovalRequest` 생성 모델(`PAYMENT_REFUND_RESEND`/`PAYMENT_LEDGER_CORRECTION`/`paymentOps`)이 없어 실패했다.
+- **기준 트리 기존 회귀 통과(새 시험 파일은 기존 시험을 바꾸지 않았다)**
+  - `corepack pnpm --filter @peaket/payment-svc test test/cancel-confirmed-payment-attempt.test.ts test/settlement-adjustment.test.ts test/settlement-approval-verification.test.ts`: 3파일 78개 통과.
+  - `corepack pnpm --filter @peaket/ops-svc test test/settlement-adjustment-approval.test.ts test/approval-visibility.test.ts`: 2파일 25개 통과.
+  - `corepack pnpm --filter @peaket/core-svc exec vitest run test/merch-refund-retry.test.ts test/merch-prior-refund.test.ts`: 2파일 101개 통과.
+  - `corepack pnpm --filter @peaket/purchase-svc test test/refund-account-not-sent.test.ts test/approval-refund-order.test.ts`: 2파일 29개 통과.
+  - `corepack pnpm --filter @peaket/console-host exec node --test src/pages/cs-approvals/model/settlement-adjustment.test.mjs src/pages/cs-approvals/model/live.test.mjs src/pages/cs-approvals/ui/settlement-adjustment-wiring.test.mjs src/pages/cs-approvals/ui/wiring.test.mjs`: 56개 통과(정산서 수기 조정 배선 시험 문장·AST 단언 무변경).
+- **Docker 없음**: `docker --version`은 `'docker' ... CommandNotFoundException`이다. §7.3 실제 PostgreSQL 마이그레이션·동시성·통합 시험은 이 환경에서 돌리지 못해 남은 확인으로 둔다.
+- **시험이 기대하는 새 이름·계약(구현 담당이 맞춘다; 세부 인자·본문은 각 시험 머리 주석이 정본)**
+  - payment-svc: `src/modules/payment/server.ts`가 `PaymentTools`(메서드 `getPgLookup`·`refundResendCheck`·`ledgerCorrectionCheck`·`recordLedgerCorrection`, 생성 인자 `{store, gateways, guards, clock, approvalVerifier, log?}`), `redactPgRaw(raw)→{raw?, rawTruncated}`·`REDACTED_VALUE`·`PG_RAW_MAX_BYTES=32768`, `HttpPaymentOpsApprovalVerifier(baseUrl, token?, fetch?, timeoutCapMs=3000)`를 내보낸다. `PaymentTools`의 저장소 포트는 시험 fake가 구현한 `readPayment`·`listCancelRows`·`findCorrection`·`findCorrectionByAttempt`·`recordCorrection`이다. 내부 JSON 조회 보기는 `{payment, cancellations, lookup}`이고 `lookup`은 `outcome`·`statusNormalized`·`totalAmount`·`balanceAmount`·`cancelSummary`·`raw`·`rawTruncated`를 싣는다. 게이트웨이 `rawQuery`는 Toss 모양 응답의 `paymentKey`/포트원 `id`가 요청 참조와 다르면 `UNAVAILABLE`이다.
+  - ops-svc: `MemoryPaymentOpsStore(audit)`가 공개 표 `rows`(승인 업무)·`actions`(payment_ops_action)·`votes`를 갖고, `ApprovalsModuleDeps`가 시험 주입 칸 `paymentOpsStore`·`paymentTools`(fake 메서드 `lookup`·`refundResendCheck`·`ledgerCorrectionCheck`·`ledgerCorrection`)·`refundOps`(fake 메서드 `check`·`resend`·`confirm`)를 받는다. 승인 실행 실패(도메인 409·payment 409·연결 실패)는 200 승인 보기 `FAILED`로 돌려주고 `paymentOps.result`는 `{outcome:'DONE'|'FAILED', payment, domain, code?}` 꼴로 두 서비스의 정규화 결과를 싣는다. `paymentOps.precheck`는 `{payment, domain}` 꼴이고 fake가 섞어 보낸 `raw`·개인정보 키는 저장 전에 버린다. `MemoryPaymentOpsStore` 행은 시험 머리 주석의 공개 칸을 그대로 노출한다.
+  - purchase-svc: `src/modules/refund/index.ts`가 `MemoryRefundOpsStore`를 내보내고(공개 표 `orders`·`cancellations`·`ops`·`approvalRefunds`·`outbox`·`eventRefundItems`, 행 칸은 시험 머리 주석), `RefundModuleDeps`가 `refundOpsStore`를 받는다. 내부 경로 본문은 checks `{action, domain, targetId, orderId, cancellationId, attempt, amount}`, resends `{approvalId, orderId, cancellationId, attempt, amount}`, confirmations `{approvalId, requestedBy, approvedBy, orderId, amount, attempt}`다.
+  - core-svc: `MemoryShopOrderStore.refundOps`(Map, 키 `approvalId`)를 두고 내부 경로 checks·resends·confirmations 본문은 purchase와 같은 꼴에 `domain:'GOODS'`·`targetId:refundId`·`cancellationId`가 사슬 첫 ID다.
+  - console-host: `model/payment-tools.ts`가 `paymentLookupOf`·`paymentToolDraftOf`·`paymentToolDraftKey`·`paymentToolProblemOf`·`paymentOpsActionsOf`를 내보내고, `model/live.ts`의 `approvalViewOf`가 새 두 종류와 `paymentOps`(안전한 칸만)를 읽는다. `PaymentToolsPanel.tsx`·`PaymentOpsCard.tsx`를 새로 두고 `ConnectedPage.tsx`에 역할 게이트·`ReauthDialog act="APPROVAL"`·`X-Reauth-Token`·반려 사유 필수·철회 숨김을 배선한다.
+  - 계획이 열어 둔 세부(실패 승인 응답 200 보기, `paymentOps.result`의 `{outcome, payment, domain}` 꼴, 도메인 check 응답의 `targetId` 칸)는 시험이 위와 같이 고정했다. 시험 리뷰에서 정본과 어긋나면 고친다.
 
 ## 시험 결과
 
@@ -313,3 +335,4 @@ git diff --check
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | payment-ops-1218-plan | deepseek-v4.1-flash | 2026-12-18T08:05+09:00 | 2026-12-18T09:08+09:00 |
+| test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T09:09+09:00 | 2026-12-18T09:59+09:00 |

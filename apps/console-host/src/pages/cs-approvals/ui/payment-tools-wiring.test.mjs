@@ -1,0 +1,252 @@
+// R-T55 ③~⑤ 운영 콘솔 결제 도구 패널·승인 카드·배선과 생성 클라이언트 시험(FEAT-payment-ops-tools-2026-12-18, ADR-0477 결정 6, payment §4.1, transfer-refund §7.2).
+// 이 저장소의 콘솔 시험은 서버 렌더 하네스 없이 모델 단위 + 소스 배선으로 한다(settlement-adjustment-wiring.test.mjs와 같은 꼴).
+// 생성 클라이언트만 쓰는지, 브라우저 저장소·HTML 주입·새 fetch가 없는지, 원문을 글자 노드(<pre>)로만 그리는지, 역할·재인증·반려 사유·철회 숨김을 본다.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const read = (rel) => {
+  try {
+    return readFileSync(new URL(rel, import.meta.url), 'utf8');
+  } catch {
+    return '';
+  }
+};
+const readDirModels = (rel, suffix = '.ts') => {
+  try {
+    const dir = new URL(rel, import.meta.url);
+    return readdirSync(dir)
+      .filter((name) => name.endsWith(suffix))
+      .map((name) => readFileSync(new URL(name, dir), 'utf8'))
+      .join('\n');
+  } catch {
+    return '';
+  }
+};
+
+const panel = read('./PaymentToolsPanel.tsx');
+const card = read('./PaymentOpsCard.tsx');
+const connected = read('./ConnectedPage.tsx');
+const model = read('../model/payment-tools.ts');
+const live = read('../model/live.ts');
+const ops = read('../../../../../../packages/api-client/src/gen/endpoints/ops/ops.ts');
+const operations = read('../../../../../../packages/api-client/src/gen/operations.ts');
+const approvalKindModel = read('../../../../../../packages/api-client/src/gen/model/approvalRequestKind.ts');
+const approvalRequestModel = read('../../../../../../packages/api-client/src/gen/model/approvalRequest.ts');
+const allApiModels = readDirModels('../../../../../../packages/api-client/src/gen/model', '.ts');
+const contractsApprovalRequest = read('../../../../../../packages/contracts/src/gen/openapi/model/approvalRequest.zod.ts');
+const contractsOpsModels = readDirModels('../../../../../../packages/contracts/src/gen/openapi/model', '.zod.ts');
+
+test('R-T55 ③ 결제 도구 패널은 생성 클라이언트 세 호출만 쓰고 fetch·HTML 주입·브라우저 저장소를 쓰지 않는다', () => {
+  assert.match(panel, /(?:from '@peaket\/api-client\/endpoints\/ops'|import\('@peaket\/api-client\/endpoints\/ops'\))/);
+  assert.match(panel, /getOpsPaymentToolPgLookup\(/);
+  assert.match(panel, /createOpsPaymentRefundResend\(/);
+  assert.match(panel, /createOpsPaymentLedgerCorrection\(/);
+  assert.doesNotMatch(panel, /\bfetch\s*\(/);
+  assert.doesNotMatch(panel, /XMLHttpRequest|EventSource|WebSocket/);
+  assert.doesNotMatch(panel, /dangerouslySetInnerHTML|\binnerHTML\b/);
+  assert.doesNotMatch(panel, /localStorage|sessionStorage|indexedDB/);
+  assert.doesNotMatch(model, /\bfetch\s*\(/);
+  assert.doesNotMatch(model, /dangerouslySetInnerHTML|localStorage|sessionStorage|indexedDB/);
+});
+
+test('R-T55 ③ 패널에는 조회 입력·요청 여섯 칸+사유·멱등 키·이동·접수 불확실 안내와 원문 <pre> 글자 렌더가 있다', () => {
+  assert.ok(panel.length > 0, 'PaymentToolsPanel.tsx가 없다');
+  for (const text of ['주문 ID', '결제 ID', '대상', '취소 ID', '시도', '금액', '사유', '환불 재전송 요청', '원장 정리 요청', '요청은 접수됐을 수 있습니다. 목록을 새로 고쳐 확인해 주세요.', '원문이 커서 요약만 표시합니다']) {
+    assert.ok(panel.includes(text), text);
+  }
+  for (const key of ['domain', 'targetId', 'orderId', 'cancellationId', 'attempt', 'amount', 'reason']) {
+    assert.ok(panel.includes(key), `요청·조회 칸 ${key}`);
+  }
+  assert.match(panel, /submissionKeyOf\(/);
+  assert.match(panel, /['"]Idempotency-Key['"]/i);
+  assert.match(panel, /navigate\(\s*(?:`\/cs\/approvals\/\$\{[^}]+\}`|'\/cs\/approvals\/' \+)/);
+  // 원문은 <pre>의 글자 자식으로만 그린다
+  const preAt = panel.indexOf('<pre');
+  assert.ok(preAt >= 0, '<pre> 요소가 없다');
+  const preEnd = panel.indexOf('</pre>', preAt);
+  assert.ok(preEnd > preAt, '<pre> 닫힘이 없다');
+  const pre = panel.slice(preAt, preEnd);
+  assert.match(pre, /JSON\.stringify\(/);
+  assert.doesNotMatch(pre, /dangerouslySetInnerHTML|\binnerHTML\b/);
+});
+
+// ── ConnectedPage.tsx AST: 목록에서 역할 operator·commander에만 패널 ──
+const ts = createRequire(import.meta.resolve('@peaket/config/tsconfig/base.json'))('typescript');
+assert.equal(typeof ts.createSourceFile, 'function', '구문 분석용 typescript(createSourceFile)를 불러오지 못했다');
+const K = ts.SyntaxKind;
+const tree = ts.createSourceFile('ConnectedPage.tsx', connected, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const nodesOf = (root, pred) => {
+  const out = [];
+  const visit = (n) => {
+    if (pred(n)) out.push(n);
+    ts.forEachChild(n, visit);
+  };
+  visit(root);
+  return out;
+};
+const unwrap = (n) => {
+  while (n && (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n))) n = n.expression;
+  return n;
+};
+const isDetailCheck = (n) => {
+  const u = unwrap(n);
+  if (!u) return false;
+  if (ts.isIdentifier(u) && (u.text === 'view' || u.text === 'approvalId')) return true;
+  if (ts.isBinaryExpression(u) && u.operatorToken.kind === K.ExclamationEqualsEqualsToken) {
+    const l = unwrap(u.left);
+    const r = unwrap(u.right);
+    if (ts.isIdentifier(l) && l.text === 'view' && r?.kind === K.NullKeyword) return true;
+  }
+  return false;
+};
+const isListCheck = (n) => {
+  const u = unwrap(n);
+  if (!u) return false;
+  if (ts.isPrefixUnaryExpression(u) && u.operator === K.ExclamationToken) {
+    const o = unwrap(u.operand);
+    return ts.isIdentifier(o) && (o.text === 'view' || o.text === 'approvalId');
+  }
+  if (ts.isBinaryExpression(u) && (u.operatorToken.kind === K.EqualsEqualsEqualsToken || u.operatorToken.kind === K.EqualsEqualsToken)) {
+    const l = unwrap(u.left);
+    const r = unwrap(u.right);
+    if (ts.isIdentifier(l) && (l.text === 'view' || l.text === 'approvalId') && r?.kind === K.NullKeyword) return true;
+    if (ts.isIdentifier(l) && l.text === 'approvalId' && ts.isStringLiteral(r) && r.text === '') return true;
+  }
+  return false;
+};
+const gatesOf = (element) => {
+  const gates = [];
+  let child = element;
+  for (let n = element.parent; n && !ts.isFunctionLike(n) && !ts.isSourceFile(n); child = n, n = n.parent) {
+    if (ts.isConditionalExpression(n) || ts.isIfStatement(n)) {
+      const cond = ts.isIfStatement(n) ? n.expression : n.condition;
+      const whenTrue = ts.isIfStatement(n) ? n.thenStatement : n.whenTrue;
+      const whenFalse = ts.isIfStatement(n) ? n.elseStatement : n.whenFalse;
+      if (child === whenTrue) gates.push({ cond, when: true });
+      else if (child === whenFalse) gates.push({ cond, when: false });
+      else gates.push({ bad: n });
+    } else if (ts.isBinaryExpression(n)) {
+      if (n.operatorToken.kind === K.AmpersandAmpersandToken && child === n.right) gates.push({ cond: n.left, when: true });
+      else gates.push({ bad: n });
+    }
+  }
+  return gates;
+};
+
+test('R-T55 ③ 목록 화면은 operator·commander에게만 PaymentToolsPanel을 그리고 cs_*·viewer에는 그리지 않는다', () => {
+  const imported = nodesOf(
+    tree,
+    (n) =>
+      ts.isImportDeclaration(n) &&
+      ts.isStringLiteral(n.moduleSpecifier) &&
+      n.moduleSpecifier.text === './PaymentToolsPanel' &&
+      !!n.importClause?.namedBindings &&
+      ts.isNamedImports(n.importClause.namedBindings) &&
+      n.importClause.namedBindings.elements.some((e) => e.name.text === 'PaymentToolsPanel'),
+  );
+  assert.equal(imported.length, 1, "PaymentToolsPanel을 './PaymentToolsPanel'에서 가져오지 않는다");
+  const tags = nodesOf(tree, (n) => (ts.isJsxSelfClosingElement(n) || ts.isJsxOpeningElement(n)) && n.tagName.getText(tree) === 'PaymentToolsPanel');
+  assert.equal(tags.length, 1, 'PaymentToolsPanel은 한 곳에만 그린다');
+  const element = ts.isJsxOpeningElement(tags[0]) ? tags[0].parent : tags[0];
+  let roleGate = false;
+  let listGate = false;
+  for (const gate of gatesOf(element)) {
+    assert.ok(!gate.bad, `패널이 조건으로 좁혀지지 않는 자리에 있다: ${gate.bad?.getText(tree)}`);
+    const text = gate.cond.getText(tree);
+    if (!gate.when) {
+      assert.ok(isDetailCheck(gate.cond), `패널이 조건(${text})의 거짓 갈래에 있다`);
+      listGate = true;
+      continue;
+    }
+    if (isListCheck(gate.cond)) listGate = true;
+    if (/role/.test(text) && text.includes('operator') && text.includes('commander') && !/cs_agent|cs_lead|viewer/.test(text)) roleGate = true;
+  }
+  assert.ok(roleGate, "패널 조건에 operator·commander 역할 제한이 없다");
+  assert.ok(listGate, '패널이 목록 화면에만 있지 않다');
+});
+
+test('R-T55 ④ PaymentOpsCard는 정해진 표시만 그리고 원문·카드·계좌·전화·메일 칸과 철회·HTML 주입이 없다', () => {
+  assert.ok(card.length > 0, 'PaymentOpsCard.tsx가 없다');
+  for (const text of ['kindLabel(', 'statusOf(', 'targetId', 'amount', 'reasonText', 'precheck', 'result', 'resultCode', 'executedAt']) {
+    assert.ok(card.includes(text), text);
+  }
+  assert.ok(/사전 확인/.test(card), '사전 확인 요약 문구');
+  assert.doesNotMatch(card, /\b(?:raw|card|accountNumber|accountNo|phone|email)\b/);
+  assert.doesNotMatch(card, /카드|계좌번호|전화번호|이메일/);
+  assert.doesNotMatch(card, /dangerouslySetInnerHTML|\binnerHTML\b/);
+  assert.doesNotMatch(card, /철회|withdraw|createOpsApprovalRequestWithdrawal/);
+});
+
+test('R-T55 ④ ConnectedPage는 새 두 종류를 정산 조정과 가르고 재인증·반려 사유 필수·paymentOpsActionsOf·철회 숨김을 배선한다', () => {
+  for (const kind of ['PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']) assert.ok(connected.includes(kind), kind);
+  assert.match(connected, /PaymentOpsCard/);
+  assert.match(connected, /paymentOpsActionsOf\(/);
+  assert.match(connected, /act="APPROVAL"/);
+  assert.match(connected, /<ReauthDialog /);
+  assert.match(connected, /X-Reauth-Token/);
+  // 반려는 사유 필수(공백만 넣은 사유도 거절)
+  assert.match(connected, /reason\.trim\(\)/);
+  // FAILED·EXECUTING 재승인과 DONE 거절 안내
+  assert.ok(connected.includes('FAILED') && connected.includes('EXECUTING'), 'FAILED·EXECUTING 재승인 안내');
+  assert.match(connected, /approval-not-pending|DONE|이미 처리/);
+  // 철회 숨김: 결제 도구 분기 또는 paymentOpsActionsOf 결과로 철회를 끈다
+  const hidesWithdraw = /(?:isPaymentOps|PAYMENT_REFUND_RESEND|PAYMENT_LEDGER_CORRECTION|paymentOpsActionsOf)[^\n]{0,240}(?:withdraw|철회)|(?:withdraw|철회)[^\n]{0,240}(?:isPaymentOps|PAYMENT_REFUND_RESEND|PAYMENT_LEDGER_CORRECTION|paymentOpsActionsOf)/.test(
+    connected,
+  );
+  assert.equal(hidesWithdraw, true, '결제 도구 철회 숨김 분기가 없다');
+  // 기존 정산 조정 양식 분기는 남아 있다
+  assert.match(connected, /SettlementAdjustmentForm/);
+  assert.match(connected, /SETTLEMENT_ADJUSTMENT/);
+});
+
+test('R-T55 ⑤ 생성 ops 클라이언트·operations 메타데이터에 새 작업 셋이 있다', () => {
+  for (const name of ['getOpsPaymentToolPgLookup', 'createOpsPaymentRefundResend', 'createOpsPaymentLedgerCorrection']) {
+    assert.match(ops, new RegExp(`export const ${name}\\s*=\\s*async`));
+  }
+  const entryOf = (id) => {
+    const at = operations.indexOf(`${id}:`);
+    assert.ok(at >= 0, `${id} 항목이 없다`);
+    return operations.slice(at, operations.indexOf('\n', at));
+  };
+  const lookup = entryOf('getOpsPaymentToolPgLookup');
+  assert.match(lookup, /method: "GET"/);
+  assert.match(lookup, /path: "\/v1\/ops\/payment-tools\/pg-lookups"/);
+  assert.match(lookup, /host: "ops-api"/);
+  assert.match(lookup, /kind: "read"/);
+  assert.match(lookup, /cookie: true/);
+  assert.match(lookup, /cache: "no-store"/);
+  assert.match(lookup, /orderId/);
+  assert.match(lookup, /paymentId/);
+
+  const resend = entryOf('createOpsPaymentRefundResend');
+  assert.match(resend, /method: "POST"/);
+  assert.match(resend, /path: "\/v1\/ops\/payment-tools\/refund-resends"/);
+  assert.match(resend, /host: "ops-api"/);
+  assert.match(resend, /cookie: true/);
+  const correction = entryOf('createOpsPaymentLedgerCorrection');
+  assert.match(correction, /method: "POST"/);
+  assert.match(correction, /path: "\/v1\/ops\/payment-tools\/ledger-corrections"/);
+  assert.match(correction, /host: "ops-api"/);
+  assert.match(correction, /cookie: true/);
+});
+
+test('R-T55 ⑤ ApprovalRequest 생성 모델·계약에 새 두 종류와 paymentOps·조회·요청·결과 모델이 있다', () => {
+  for (const kind of ['PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']) {
+    assert.ok(approvalKindModel.includes(kind), `approvalRequestKind.ts: ${kind}`);
+    assert.ok(approvalRequestModel.includes(kind) || approvalKindModel.includes(kind), kind);
+  }
+  assert.ok(approvalRequestModel.includes('paymentOps'), 'ApprovalRequest.paymentOps');
+  assert.ok(contractsApprovalRequest.includes('paymentOps'), '계약 ApprovalRequest paymentOps');
+  for (const kind of ['PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']) assert.ok(contractsApprovalRequest.includes(kind), `계약 kind ${kind}`);
+  const allModels = `${allApiModels}\n${contractsOpsModels}`;
+  for (const name of ['PaymentPgLookup', 'PaymentRefundResendRequest', 'PaymentLedgerCorrectionRequest', 'PaymentOpsDetails', 'PaymentOpsPrecheck', 'PaymentOpsResult']) {
+    assert.ok(allModels.includes(name), `생성 모델 ${name}`);
+  }
+  // 기존 일반 승인 입력 enum에는 새 종류가 없다(일반 경로 422의 근거)
+  const inputKindModel = read('../../../../../../packages/api-client/src/gen/model/approvalRequestInputKind.ts');
+  if (inputKindModel.length > 0) {
+    for (const kind of ['PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']) assert.equal(inputKindModel.includes(kind), false, `일반 입력 enum에 ${kind}가 있다`);
+  }
+});
