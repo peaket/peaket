@@ -14,15 +14,12 @@ const read = (rel) => {
   }
 };
 const readDirModels = (rel, suffix = '.ts') => {
-  try {
-    const dir = new URL(rel, import.meta.url);
-    return readdirSync(dir)
-      .filter((name) => name.endsWith(suffix))
-      .map((name) => readFileSync(new URL(name, dir), 'utf8'))
-      .join('\n');
-  } catch {
-    return '';
-  }
+  // 폴더 URL 끝에 /를 붙여야 new URL(name, dir)이 마지막 조각(model)을 파일 이름으로 보고 상위 폴더를 열지 않는다
+  const dir = new URL(`${rel.replace(/\/+$/, '')}/`, import.meta.url);
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(suffix))
+    .map((name) => readFileSync(new URL(name, dir), 'utf8'))
+    .join('\n');
 };
 
 const panel = read('./PaymentToolsPanel.tsx');
@@ -173,10 +170,67 @@ test('R-T55 ④ PaymentOpsCard는 정해진 표시만 그리고 원문·카드·
     assert.ok(card.includes(text), text);
   }
   assert.ok(/사전 확인/.test(card), '사전 확인 요약 문구');
-  assert.doesNotMatch(card, /\b(?:raw|card|accountNumber|accountNo|phone|email)\b/);
-  assert.doesNotMatch(card, /카드|계좌번호|전화번호|이메일/);
-  assert.doesNotMatch(card, /dangerouslySetInnerHTML|\binnerHTML\b/);
-  assert.doesNotMatch(card, /철회|withdraw|createOpsApprovalRequestWithdrawal/);
+  // 구문 트리로 주석·식별자 이름·className은 건너뛰고 렌더되는 글자·데이터 접근·금지 API만 본다
+  const cardTree = ts.createSourceFile('PaymentOpsCard.tsx', card, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const forbiddenFields = new Set(['raw', 'card', 'accountNumber', 'accountNo', 'phone', 'email']);
+  const forbiddenApis = new Set(['dangerouslySetInnerHTML', 'innerHTML', 'createOpsApprovalRequestWithdrawal']);
+  const pieces = [];
+  const propertyHits = [];
+  const apiHits = [];
+  const collectExprStrings = (n) => {
+    if (!n) return;
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) {
+      pieces.push(n.text);
+      return;
+    }
+    if (ts.isTemplateExpression(n)) {
+      pieces.push(n.head.text);
+      for (const s of n.templateSpans) {
+        pieces.push(s.literal.text);
+        collectExprStrings(s.expression);
+      }
+      return;
+    }
+    ts.forEachChild(n, collectExprStrings);
+  };
+  const visitCard = (n, collectText = true) => {
+    if (ts.isJsxText(n)) {
+      const text = n.text.trim();
+      if (collectText && text) pieces.push(text);
+    } else if (ts.isJsxAttribute(n)) {
+      const name = n.name.getText(cardTree);
+      if (forbiddenApis.has(name)) apiHits.push(name);
+      // 표시 속성(className·style 등)의 문자열은 화면 글이 아니므로 값 안의 문자열을 훑지 않는다
+      const presentation = /^(?:className|class|style|key|id|role|type|data-[a-z0-9-]+)$/i.test(name);
+      if (!presentation && n.initializer && collectText) {
+        if (ts.isStringLiteral(n.initializer)) pieces.push(n.initializer.text);
+        else if (ts.isJsxExpression(n.initializer) && n.initializer.expression) collectExprStrings(n.initializer.expression);
+      }
+      ts.forEachChild(n, (c) => visitCard(c, presentation ? false : collectText));
+      return;
+    } else if (ts.isJsxExpression(n) && n.expression) {
+      if (collectText) collectExprStrings(n.expression);
+    } else if (ts.isPropertyAccessExpression(n)) {
+      if (forbiddenFields.has(n.name.text)) propertyHits.push(n.name.text);
+      if (forbiddenApis.has(n.name.text)) apiHits.push(n.name.text);
+    } else if (ts.isElementAccessExpression(n) && n.argumentExpression && ts.isStringLiteral(n.argumentExpression)) {
+      if (forbiddenFields.has(n.argumentExpression.text)) propertyHits.push(n.argumentExpression.text);
+      if (forbiddenApis.has(n.argumentExpression.text)) apiHits.push(n.argumentExpression.text);
+    } else if (ts.isBindingElement(n)) {
+      const key = n.propertyName && ts.isIdentifier(n.propertyName) ? n.propertyName.text : ts.isIdentifier(n.name) ? n.name.text : '';
+      if (forbiddenFields.has(key)) propertyHits.push(key);
+    } else if (ts.isIdentifier(n) && forbiddenApis.has(n.text)) {
+      apiHits.push(n.text);
+    }
+    ts.forEachChild(n, (c) => visitCard(c, collectText));
+  };
+  visitCard(cardTree);
+  const rendered = pieces.join('\n');
+  assert.doesNotMatch(rendered, /\b(?:raw|card|accountNumber|accountNo|phone|email)\b/i);
+  assert.doesNotMatch(rendered, /카드|계좌번호|전화번호|이메일/);
+  assert.doesNotMatch(rendered, /철회|withdraw/i);
+  assert.deepEqual(propertyHits, [], `결제 도구 승인 카드가 금지 칸을 읽는다: ${propertyHits.join(', ')}`);
+  assert.deepEqual(apiHits, [], `결제 도구 승인 카드가 금지 API를 쓴다: ${apiHits.join(', ')}`);
 });
 
 test('R-T55 ④ ConnectedPage는 새 두 종류를 정산 조정과 가르고 재인증·반려 사유 필수·paymentOpsActionsOf·철회 숨김을 배선한다', () => {
@@ -240,6 +294,8 @@ test('R-T55 ⑤ ApprovalRequest 생성 모델·계약에 새 두 종류와 payme
   assert.ok(approvalRequestModel.includes('paymentOps'), 'ApprovalRequest.paymentOps');
   assert.ok(contractsApprovalRequest.includes('paymentOps'), '계약 ApprovalRequest paymentOps');
   for (const kind of ['PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION']) assert.ok(contractsApprovalRequest.includes(kind), `계약 kind ${kind}`);
+  assert.ok(allApiModels.length > 0, 'API 생성 모델 파일을 하나도 읽지 못했다(경로 오류)');
+  assert.ok(contractsOpsModels.length > 0, '계약 생성 모델 파일을 하나도 읽지 못했다(경로 오류)');
   const allModels = `${allApiModels}\n${contractsOpsModels}`;
   for (const name of ['PaymentPgLookup', 'PaymentRefundResendRequest', 'PaymentLedgerCorrectionRequest', 'PaymentOpsDetails', 'PaymentOpsPrecheck', 'PaymentOpsResult']) {
     assert.ok(allModels.includes(name), `생성 모델 ${name}`);

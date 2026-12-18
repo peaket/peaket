@@ -682,6 +682,9 @@ describe('P-T80 ⑤ 승인은 요청자 아닌 commander가 패스키 재인증�
     expect(json(leadReject).type).toContain('approval-role-required');
     // 요청자 본인이 commander면 반려도 403 approval-self-not-allowed
     const commanderRequester = await createToolRequest(f!, 'refund-resends', 'commander', randomUUID(), { cancellationId: '0195f3a0-0000-7000-8000-00000000c497', targetId: '0195f3a0-0000-7000-8000-00000000c497' });
+    // 요청 생성이 이미 부른 사전 확인 호출 수를 반려 전에 기억한다. 반려는 사전 확인·실행을 새로 부르지 않는다
+    const precheckCallsOf = () => ({ payment: f!.payment.calls.filter((c) => c.method !== 'lookup').length, domain: f!.refundOps.calls.length });
+    const callsBeforeReject = precheckCallsOf();
     const selfReject = await f!.reject(commanderRequester.approvalId, commanderRequester.headers, '요청자 반려');
     expect(selfReject.statusCode).toBe(403);
     expect(json(selfReject).type).toContain('approval-self-not-allowed');
@@ -694,34 +697,39 @@ describe('P-T80 ⑤ 승인은 요청자 아닌 commander가 패스키 재인증�
     expect(f!.store.votes.length).toBe(beforeVotes);
     expect(f!.audit.entries.at(-1)).toMatchObject({ recordType: 'PAYMENT_OPS_REJECTED' });
     expect(JSON.stringify(f!.audit.entries.at(-1)?.payload)).not.toContain('근거가 부족하다');
-    expect(f!.payment.calls.filter((c) => c.method !== 'lookup')).toHaveLength(0);
-    expect(f!.refundOps.calls).toHaveLength(0);
-    // REJECTED 다시 반려 409
+    expect(precheckCallsOf()).toEqual(callsBeforeReject);
+    // REJECTED 다시 반려 409·철회 404도 사전 확인 호출을 늘리지 않는다
     expect((await f!.reject(first.approvalId, f!.headers('commander'), '또 반려')).statusCode).toBe(409);
-    // 철회는 404
     const withdrawRes = await f!.withdraw(first.approvalId, f!.headers('commander'));
     expect(withdrawRes.statusCode).toBe(404);
+    expect(precheckCallsOf()).toEqual(callsBeforeReject);
 
     // FAILED 반려 409
     const failing = await createToolRequest(f!, 'refund-resends', 'operator', KEY_B, { cancellationId: GOODS_REFUND, targetId: GOODS_REFUND });
     f!.refundOps.handlers.resend = () => { throw new ProblemError({ type: 'refund-ops-conflict', status: 409, title: '충돌' }); };
     expect((await f!.approve(failing.approvalId, f!.headers('commander', { reauth: true }))).statusCode).toBe(200);
     expect(f!.store.rows.get(failing.approvalId)).toMatchObject({ status: 'FAILED' });
+    const beforeFailedReject = precheckCallsOf();
     const failedReject = await f!.reject(failing.approvalId, f!.headers('commander'), '실패 반려');
     expect(failedReject.statusCode).toBe(409);
+    expect(precheckCallsOf()).toEqual(beforeFailedReject);
 
     // EXECUTING 반려 409
     const executing = await createToolRequest(f!, 'refund-resends', 'operator', randomUUID(), { cancellationId: '0195f3a0-0000-7000-8000-00000000c496', targetId: '0195f3a0-0000-7000-8000-00000000c496' });
     f!.store.rows.set(executing.approvalId, { ...f!.store.rows.get(executing.approvalId), status: 'EXECUTING' });
     f!.store.actions.set(executing.approvalId, { ...f!.store.actions.get(executing.approvalId), status: 'EXECUTING' });
+    const beforeExecutingReject = precheckCallsOf();
     expect((await f!.reject(executing.approvalId, f!.headers('commander'), '실행 중 반려')).statusCode).toBe(409);
+    expect(precheckCallsOf()).toEqual(beforeExecutingReject);
 
     // DONE 반려 409
     const done = await createToolRequest(f!, 'refund-resends', 'operator', randomUUID(), { cancellationId: '0195f3a0-0000-7000-8000-00000000c499', targetId: '0195f3a0-0000-7000-8000-00000000c499' });
     f!.refundOps.handlers.resend = undefined;
     expect((await f!.approve(done.approvalId, f!.headers('commander', { reauth: true }))).statusCode).toBe(200);
     expect(f!.store.rows.get(done.approvalId)).toMatchObject({ status: 'DONE' });
+    const beforeDoneReject = precheckCallsOf();
     expect((await f!.reject(done.approvalId, f!.headers('commander'), '완료 반려')).statusCode).toBe(409);
+    expect(precheckCallsOf()).toEqual(beforeDoneReject);
   });
 
   test('P-T80 ⑤ 결제 도구 승인은 요청자와 commander에게만 목록·상세에 보이고 다른 operator·cs_*는 404·목록 제외, viewer는 403이다', async () => {

@@ -415,35 +415,51 @@ describe('P-T80 ② 결제사 원문 가림과 32KiB 상한', () => {
     expect(REDACTED_VALUE).toBe('[REDACTED]');
   });
 
-  test('P-T80 ② 가린 JSON UTF-8이 32,768바이트 이하면 raw를 싣고 넘으면 raw 없이 rawTruncated=true다', async () => {
+  test('P-T80 ② 가린 JSON UTF-8이 32,768바이트 이하면 raw를 싣고 넘으면 raw 없이 rawTruncated=true다(ASCII·한글 다중 바이트 경계)', async () => {
     expect(PG_RAW_MAX_BYTES).toBe(32_768);
-    const sized = (size: number) => {
+    const sizedAscii = (size: number) => {
       const base = { orderId: ORDER_ID, pad: '' };
       const pad = 'a'.repeat(size - Buffer.byteLength(JSON.stringify(base), 'utf8'));
       const raw = { orderId: ORDER_ID, pad };
       expect(Buffer.byteLength(JSON.stringify(raw), 'utf8')).toBe(size);
       return raw;
     };
-    const atLimit = redactPgRaw(sized(32_768));
-    expect(atLimit.rawTruncated).toBe(false);
-    expect(atLimit.raw).toBeDefined();
-    const over = redactPgRaw(sized(32_769));
-    expect(over.rawTruncated).toBe(true);
-    expect(over).not.toHaveProperty('raw');
+    const sizedUtf8 = (size: number) => {
+      const base = { orderId: ORDER_ID, pad: '' };
+      const room = size - Buffer.byteLength(JSON.stringify(base), 'utf8');
+      const korean = '가'.repeat(Math.floor(room / 3));
+      const pad = korean + 'a'.repeat(room - Buffer.byteLength(korean, 'utf8'));
+      const raw = { orderId: ORDER_ID, pad };
+      expect(Buffer.byteLength(JSON.stringify(raw), 'utf8')).toBe(size);
+      // UTF-16 글자 수로 재는 틀린 구현은 이 표본에서도 32,768 미만으로 본다
+      expect(JSON.stringify(raw).length).toBeLessThan(20_000);
+      return raw;
+    };
+    for (const [name, sized] of [
+      ['ASCII', sizedAscii],
+      ['한글 UTF-8', sizedUtf8],
+    ] as const) {
+      const atLimit = redactPgRaw(sized(32_768));
+      expect(atLimit.rawTruncated, name).toBe(false);
+      expect(atLimit.raw, name).toBeDefined();
+      const over = redactPgRaw(sized(32_769));
+      expect(over.rawTruncated, name).toBe(true);
+      expect(over, name).not.toHaveProperty('raw');
 
-    const fs = harness({ rawQuery: async () => rawFound({ raw: sized(32_769) }) });
-    const lookupOver = await fs.tools.getPgLookup({ orderId: ORDER_ID });
-    expect(lookupOver.lookup.outcome).toBe('FOUND');
-    expect(lookupOver.lookup.rawTruncated).toBe(true);
-    expect(lookupOver.lookup).not.toHaveProperty('raw');
-    // 정규화 요약은 상한과 상관없이 그대로다
-    expect(lookupOver.lookup.cancelSummary).toEqual({ known: true, successfulAmounts: [10_000], pending: false });
-    expect(lookupOver.lookup.totalAmount).toBe(50_000);
+      const fs = harness({ rawQuery: async () => rawFound({ raw: sized(32_769) }) });
+      const lookupOver = await fs.tools.getPgLookup({ orderId: ORDER_ID });
+      expect(lookupOver.lookup.outcome, name).toBe('FOUND');
+      expect(lookupOver.lookup.rawTruncated, name).toBe(true);
+      expect(lookupOver.lookup, name).not.toHaveProperty('raw');
+      // 정규화 요약은 상한과 상관없이 그대로다
+      expect(lookupOver.lookup.cancelSummary, name).toEqual({ known: true, successfulAmounts: [10_000], pending: false });
+      expect(lookupOver.lookup.totalAmount, name).toBe(50_000);
 
-    const at = harness({ rawQuery: async () => rawFound({ raw: sized(32_768) }) });
-    const lookupAt = await at.tools.getPgLookup({ orderId: ORDER_ID });
-    expect(lookupAt.lookup.rawTruncated).toBe(false);
-    expect(lookupAt.lookup.raw.orderId).toBe(ORDER_ID);
+      const at = harness({ rawQuery: async () => rawFound({ raw: sized(32_768) }) });
+      const lookupAt = await at.tools.getPgLookup({ orderId: ORDER_ID });
+      expect(lookupAt.lookup.rawTruncated, name).toBe(false);
+      expect(lookupAt.lookup.raw.orderId, name).toBe(ORDER_ID);
+    }
   });
 
   test('P-T80 ② 조회 응답은 정규화 결제·취소 행·취소 요약과 가린 원문만 싣고 비JSON 200 원문 글을 남기지 않는다', async () => {
@@ -550,6 +566,25 @@ describe('P-T80 ⑦ 환불 재전송 payment 사전 확인', () => {
       rawQuery: async () => rawFound({ successfulAmounts: [10_000], balanceAmount: 40_000 }),
     });
     expect(await attempt1.tools.refundResendCheck(resendInput({ attempt: 1 }))).toMatchObject({ eligible: true, attempt: 1 });
+
+    // 결제 상태 APPROVED(누적 취소 0원)도 PARTIAL_CANCELED와 함께 허용한다
+    const approved = harness({
+      payment: defaultPayment({ status: 'APPROVED', cancelledAmount: 0, amount: 50_000 }),
+      cancels: [cancelRow({ createdAtMs: NOW - DAY, expectedBalance: 50_000 })],
+      rawQuery: async () => rawFound({ status: 'APPROVED', successfulAmounts: [], balanceAmount: 50_000, totalAmount: 50_000 }),
+    });
+    const approvedOut = await approved.tools.refundResendCheck(resendInput({ amount: 8_000 }));
+    expect(approvedOut).toMatchObject({
+      eligible: true,
+      paymentId: PAYMENT_ID,
+      orderId: ORDER_ID,
+      cancellationId: CANCELLATION,
+      attempt: 0,
+      amount: 8_000,
+      cancelSummary: { known: true, successfulAmounts: [], pending: false },
+    });
+    expect(approvedOut).not.toHaveProperty('code');
+    expect(approved.calls.cancel).toEqual([]);
   });
 
   const rejectedCases: { name: string; code: string; setup: () => ReturnType<typeof harness> }[] = [
@@ -706,7 +741,7 @@ describe('P-T80 ⑩ 원장 정리 payment 사전 확인', () => {
 describe('P-T80 ⑪ payment 원장 보정 실행과 ops 승인 사실 대조', () => {
   const validSetup = (over: { verifier?: unknown; raw?: Parameters<typeof rawFound>[0]; payment?: Partial<PaymentRow>; cancels?: CancelRow[]; forceAttemptConflict?: boolean; forceApprovalConflict?: CorrectionRow | null } = {}) => {
     const facts = correctionFacts();
-    const verifier = over.verifier ?? { calls: [] as string[], verify: async (id: string) => (id === APPROVAL ? facts : undefined) };
+    const verifier: any = over.verifier ?? { calls: [] as string[], verify: async (id: string) => (id === APPROVAL ? facts : undefined) };
     const f = harness({
       payment: defaultPayment({ status: 'PARTIAL_CANCELED', cancelledAmount: 10_000, amount: 50_000, ...(over.payment ?? {}) }),
       cancels: over.cancels ?? [cancelRow({ attempt: 1, amount: 8_000, status: 'FAILED', expectedBalance: 40_000 })],
@@ -770,12 +805,15 @@ describe('P-T80 ⑪ payment 원장 보정 실행과 ops 승인 사실 대조', (
     const writesAfter = f.store.writes;
     const rawCallsAfter = f.calls.rawQuery.length;
     expect(f.calls.cancel).toEqual([]);
+    const storedSnapshot = () => JSON.stringify({ writes: f.store.writes, payment: f.store.payments.get(PAYMENT_ID), rows: f.store.cancelRows, corrections: [...f.store.corrections.entries()] });
+    const beforeReplay = storedSnapshot();
 
     const again = await f.tools.recordLedgerCorrection(correctionRequest as never);
     expect(again).toEqual(out);
     expect(f.store.writes).toBe(writesAfter);
     expect(f.store.payments.get(PAYMENT_ID)).toMatchObject({ cancelledAmount: 18_000 });
     expect(f.store.corrections.size).toBe(1);
+    expect(storedSnapshot()).toBe(beforeReplay);
     expect(f.calls.cancel).toEqual([]);
     expect(f.calls.rawQuery.length).toBeGreaterThanOrEqual(rawCallsAfter);
   });
@@ -829,10 +867,62 @@ describe('P-T80 ⑪ payment 원장 보정 실행과 ops 승인 사실 대조', (
     const f = validSetup();
     await f.tools.recordLedgerCorrection(correctionRequest as never);
     const writes = f.store.writes;
-    const differentAmount = f.tools.recordLedgerCorrection({ ...correctionRequest, amount: 7_999 } as never);
-    await expect(differentAmount).rejects.toMatchObject({ status: 409 });
+    const snapshot = () => JSON.stringify({ writes: f.store.writes, payment: f.store.payments.get(PAYMENT_ID), rows: f.store.cancelRows, corrections: [...f.store.corrections.entries()] });
+    const afterFirst = snapshot();
+    // 승인 사실은 요청 금액 7,999와 맞추고, 저장한 payment_ops_correction 행(금액 8,000)과의 대조에서 409가 나게 한다
+    f.verifier.verify = async (id: string) => (id === APPROVAL ? correctionFacts({ amount: 7_999 }) : undefined);
+    await expect(f.tools.recordLedgerCorrection({ ...correctionRequest, amount: 7_999 } as never)).rejects.toMatchObject({ status: 409, type: expect.stringContaining('payment-ops-correction-conflict') });
     expect(f.store.writes).toBe(writes);
     expect(f.store.payments.get(PAYMENT_ID)).toMatchObject({ cancelledAmount: 18_000 });
+    expect(snapshot()).toBe(afterFirst);
+
+    // 같은 승인 ID 경합(APPROVAL_CONFLICT): 같은 필드면 저장 결과를 그대로 돌려주고 쓰지 않는다
+    const storedResult = {
+      outcome: 'RECORDED',
+      approvalId: APPROVAL,
+      paymentId: PAYMENT_ID,
+      orderId: ORDER_ID,
+      cancellationId: CANCELLATION,
+      attempt: 1,
+      targetId: CANCELLATION,
+      amount: 8_000,
+      paymentStatus: 'PARTIAL_CANCELED',
+      cancelledAmount: 18_000,
+      rowStatus: 'CANCELED',
+      recordedAt: new Date(NOW).toISOString(),
+    };
+    const storedCorrection: CorrectionRow = {
+      approvalId: APPROVAL,
+      domain: 'TICKET',
+      targetId: CANCELLATION,
+      orderId: ORDER_ID,
+      paymentId: PAYMENT_ID,
+      cancellationId: CANCELLATION,
+      attempt: 1,
+      amount: 8_000,
+      pg: 'TOSS',
+      result: storedResult,
+      createdAtMs: NOW,
+      correctedAtMs: NOW,
+    };
+    const raceSame = validSetup({ forceApprovalConflict: storedCorrection });
+    const sameOut = await raceSame.tools.recordLedgerCorrection(correctionRequest as never);
+    expect(sameOut).toEqual(storedResult);
+    expect(raceSame.store.writes).toBe(0);
+    expect(raceSame.store.corrections.size).toBe(0);
+    expect(raceSame.store.payments.get(PAYMENT_ID)).toMatchObject({ cancelledAmount: 10_000 });
+    expect(raceSame.store.cancelRows.find((r) => r.attempt === 1)).toMatchObject({ status: 'FAILED' });
+    expect(raceSame.calls.cancel).toEqual([]);
+
+    // 같은 승인 ID 경합에서 필드가 다르면 409 payment-ops-correction-conflict이고 쓰지 않는다
+    const conflictRow: CorrectionRow = { ...storedCorrection, amount: 7_999, result: { ...storedResult, amount: 7_999 } };
+    const raceDifferent = validSetup({ forceApprovalConflict: conflictRow });
+    await expect(raceDifferent.tools.recordLedgerCorrection(correctionRequest as never)).rejects.toMatchObject({ status: 409, type: expect.stringContaining('payment-ops-correction-conflict') });
+    expect(raceDifferent.store.writes).toBe(0);
+    expect(raceDifferent.store.corrections.size).toBe(0);
+    expect(raceDifferent.store.payments.get(PAYMENT_ID)).toMatchObject({ cancelledAmount: 10_000 });
+    expect(raceDifferent.store.cancelRows.find((r) => r.attempt === 1)).toMatchObject({ status: 'FAILED' });
+    expect(raceDifferent.calls.cancel).toEqual([]);
 
     // 다른 승인 ID로 이미 CANCELED인 행을 또 보정
     const otherFacts = { ...correctionFacts({ approvalId: '0195f3a0-0000-7000-8000-00000000e002' }) };
