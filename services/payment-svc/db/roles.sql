@@ -23,6 +23,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON "payment_confirm_job" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE ON "payment_entry_pause" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "payment_entry_trial" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "payment_event" TO "payment_app";
+GRANT SELECT, INSERT ON "payment_ops_correction" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE ON "payment_pg_channel_observed" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "payout" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE ON "payout_account" TO "payment_app";

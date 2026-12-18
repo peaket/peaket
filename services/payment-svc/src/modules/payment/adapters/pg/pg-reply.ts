@@ -4,8 +4,11 @@ import { createHash } from 'node:crypto';
 import type { ExternalHttpClient, ExternalRequest } from '@peaket/platform';
 import type { PgUnreadableRow } from '../../domain/payment-gateway.js';
 
-/** 답의 상태와 JSON 본문(JSON이 아니거나 객체가 아니면 undefined). NO_ANSWER는 끊김·시간 초과·남은 시간 없음이다 */
-export type PgReply = { status: number; json: Record<string, unknown> | undefined } | 'NO_ANSWER';
+/**
+ * 답의 상태·본문 글·읽은 값·JSON 본문. json은 예전처럼 객체(배열 포함)일 때만 채우고,
+ * 원문 조회는 value로 배열·스칼라·비JSON을 가린다. NO_ANSWER는 끊김·시간 초과·남은 시간 없음이다
+ */
+export type PgReply = { status: number; text: string; value: unknown; json: Record<string, unknown> | undefined } | 'NO_ANSWER';
 
 export const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 export const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -34,14 +37,14 @@ export async function pgRequest(http: ExternalHttpClient, request: ExternalReque
   try {
     const res = await http.request(request);
     const text = await res.text();
-    let json: Record<string, unknown> | undefined;
+    let value: unknown;
     try {
-      const v: unknown = JSON.parse(text);
-      json = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : undefined;
+      value = JSON.parse(text);
     } catch {
-      json = undefined;
+      value = undefined;
     }
-    return { status: res.status, json };
+    const json = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : undefined;
+    return { status: res.status, text, value, json };
   } catch {
     // 끊김·시간 초과·남은 시간 없음: 보냈는지 처리됐는지 모른다
     return 'NO_ANSWER';

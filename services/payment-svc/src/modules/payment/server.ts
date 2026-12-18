@@ -99,3 +99,9 @@ export { ApplyEntryPauseRelease, type ApplyEntryPauseReleaseDeps, type ApplyEntr
 export { type PgSwitchRoute, ResolvePgSwitch, type ResolvePgSwitchAnswer, type ResolvePgSwitchDeps, type ResolvePgSwitchInput } from './application/resolve-pg-switch.js';
 export { DrizzlePgSwitchControl } from './adapters/db/drizzle-pg-switch-control.js';
 export { resolvePgSwitchInputOf, resolvePgSwitchResponseOf, withResolvePgSwitch } from './inbound/resolve-pg-switch.grpc.js';
+// 운영 결제 도구(ADR-0477, FEAT-payment-ops-tools-2026-12-18): 원문 가림·사전 확인·원장 보정·승인 사실 확인·내부 경로
+export * from './domain/payment-tool.js';
+export { PaymentTools, type LedgerCorrectionCheckAnswer, type PaymentToolsDeps, type PaymentToolsPort, type RefundResendCheckAnswer, PG_RAW_LOOKUP_TIMEOUT_MS, REFUND_RESEND_MIN_AGE_MS } from './application/payment-tools.js';
+export { HttpPaymentOpsApprovalVerifier, UnavailablePaymentOpsApprovalVerifier } from './adapters/http-payment-ops-approval-verifier.js';
+export { DrizzlePaymentToolsStore } from './adapters/db/drizzle-confirm-jobs.js';
+export { InternalPaymentToolsController, PAYMENT_TOOLS } from './inbound/internal-payment-tools.controller.js';

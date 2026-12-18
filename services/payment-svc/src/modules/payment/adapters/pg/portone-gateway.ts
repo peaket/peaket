@@ -27,10 +27,13 @@ import {
   type PgUnreadableRow,
   type PayMethodCategory,
   type PgCapabilities,
+  type PgRawCancelSummary,
+  type PgRawLookupResult,
   type QueryOptions,
   type QueryResult,
   type QueryStatus,
   portoneBankOf,
+  type RawQueryOptions,
   type RefundAccount,
   type WebhookParseResult,
 } from '../../domain/payment-gateway.js';
@@ -163,6 +166,41 @@ function idempotencyHeader(key: string): string {
 
 /** 결제 ID에서 주문 참조를 읽는다(pay- 앞머리를 뗀 값, 앞머리가 없으면 그대로) */
 const orderRefOfId = (paymentRef: string): string => (paymentRef.startsWith(PAYMENT_ID_PREFIX) ? paymentRef.slice(PAYMENT_ID_PREFIX.length) : paymentRef);
+
+const rawUnavailable = (): PgRawLookupResult => ({ outcome: 'UNAVAILABLE', cancelSummary: { known: false, successfulAmounts: [], pending: true } });
+const rawNotFound = (): PgRawLookupResult => ({ outcome: 'NOT_FOUND', cancelSummary: { known: false, successfulAmounts: [], pending: true } });
+const plainObjectOf = (v: unknown): Record<string, unknown> | undefined => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+
+/**
+ * 포트원 취소 요약(ADR-0477 결정 2). cancellations 배열이 있으면 각 항목의 status가 글이고 totalAmount가 유한 수여야 한다.
+ * SUCCEEDED만 성공 합에 세고 SUCCEEDED·FAILED가 아닌 항목이 있으면 pending이다. 없으면 PAID이고 amount.cancelled가 0일 때만 빈 성공 목록이다
+ */
+function portoneCancelSummaryOf(raw: Record<string, unknown>): PgRawCancelSummary {
+  const unknown: PgRawCancelSummary = { known: false, successfulAmounts: [], pending: true };
+  if (raw.cancellations !== undefined) {
+    if (!Array.isArray(raw.cancellations)) return unknown;
+    const successfulAmounts: number[] = [];
+    let pending = false;
+    for (const item of raw.cancellations) {
+      const row = plainObjectOf(item);
+      if (row === undefined) return unknown;
+      const status = str(row.status);
+      const totalAmount = num(row.totalAmount);
+      if (status === undefined || totalAmount === undefined) return unknown;
+      if (status === 'SUCCEEDED') successfulAmounts.push(totalAmount);
+      else if (status !== 'FAILED') pending = true;
+    }
+    return { known: true, successfulAmounts, pending };
+  }
+  const amount = plainObjectOf(raw.amount);
+  const total = num(amount?.total);
+  const paid = num(amount?.paid);
+  const cancelled = num(amount?.cancelled);
+  if (str(raw.status) === 'PAID' && total !== undefined && paid !== undefined && cancelled === 0) {
+    return { known: true, successfulAmounts: [], pending: false };
+  }
+  return unknown;
+}
 
 /**
  * 답의 customData(공식 스키마 PaidPayment의 '사용자 지정 데이터', v2.openapi.json 2026-11-09 확인)에 든 주문 ID. JSON이 아니거나 orderId 글이 없으면 undefined다.
@@ -304,6 +342,37 @@ export class PortoneGateway implements PaymentGatewayPort {
     if (r.status === 404) return str(r.json?.type) === NOT_FOUND_PAYMENT ? { kind: 'NOT_FOUND' } : unknownQuery;
     if (r.status !== 200) return unknownQuery;
     return this.#foundOf(paymentRef, r.json, options?.expectedTxId) ?? unknownQuery;
+  }
+
+  /**
+   * 운영 결제 도구의 원문 단건 조회(ADR-0477 결정 2). 200 JSON 객체이고 id가 요청 참조와 같을 때만 원문을 보존한다.
+   * 정의된 type의 404만 NOT_FOUND이고, 그 밖의 실패·비JSON·배열·스칼라·다른 결제 참조는 raw 없이 UNAVAILABLE이다
+   */
+  async rawQuery(paymentRef: string, options?: RawQueryOptions): Promise<PgRawLookupResult> {
+    const timeoutCapMs = options?.timeoutMs === undefined ? undefined : Math.min(options.timeoutMs, this.#readTimeoutMs);
+    const r = await this.#get(paymentRef, timeoutCapMs);
+    if (r === 'NO_ANSWER' || r.status >= 500 || r.status === 429) return rawUnavailable();
+    if (r.status === 404) return str(r.json?.type) === NOT_FOUND_PAYMENT ? rawNotFound() : rawUnavailable();
+    if (r.status !== 200) return rawUnavailable();
+    const raw = plainObjectOf(r.value);
+    if (raw === undefined) return rawUnavailable();
+    const id = str(raw.id);
+    if (id !== paymentRef || !id.startsWith(PAYMENT_ID_PREFIX)) return rawUnavailable();
+    const rawStatus = str(raw.status) ?? '';
+    const statusNormalized = STATUS.get(rawStatus) ?? (rawStatus === 'PARTIALLY_CANCELLED' ? 'PARTIAL_CANCELED' : undefined);
+    const amount = plainObjectOf(raw.amount);
+    const totalAmount = num(amount?.total);
+    const paid = num(amount?.paid);
+    const cancelled = num(amount?.cancelled);
+    const balanceAmount = paid === undefined || cancelled === undefined ? undefined : paid - cancelled;
+    return {
+      outcome: 'FOUND',
+      raw,
+      ...(statusNormalized === undefined ? {} : { statusNormalized }),
+      ...(totalAmount === undefined ? {} : { totalAmount }),
+      ...(balanceAmount === undefined ? {} : { balanceAmount }),
+      cancelSummary: portoneCancelSummaryOf(raw),
+    };
   }
 
   /** 거래 조회(포트원 GET /payments-by-cursor, payment §8, BUILD_ORDER HOT-153) */

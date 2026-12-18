@@ -14,7 +14,7 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import type { Writable } from 'node:stream';
-import { type Clock, createDatabase, createHotRedis, createService, FunnelStageSignals, HotPathMetrics, inClusterLeaseApi, internalGrpcTokenFromEnv, invRefKeyInfoGauge, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
+import { type Clock, createDatabase, createHotRedis, createService, FunnelStageSignals, HotPathMetrics, inClusterLeaseApi, internalGrpcTokenFromEnv, invRefKeyInfoGauge, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, ProblemError, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntryPausePrometheusUrl, loadPaymentServiceConfig, loadPgApprovalTps, loadPgCallGuardConfig, loadPortoneChannelMap, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig, PAYMENT_BATCH_POOL_MAX, PAYMENT_HOT_POOL_MAX, webhookAcceptsSimulator } from './config.js';
 import { startGrpcServer } from './grpc-server.js';
@@ -41,6 +41,11 @@ import {
   DrizzleConfirmJobs,
   DrizzleEntryPause,
   DrizzlePaymentStore,
+  DrizzlePaymentToolsStore,
+  HttpPaymentOpsApprovalVerifier,
+  type PaymentToolsPort,
+  PaymentTools,
+  UnavailablePaymentOpsApprovalVerifier,
   DrizzlePgChannelLimit,
   DrizzlePgChannelObserved,
   DrizzlePgSelection,
@@ -305,6 +310,15 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const pgAssignmentAssign = new AssignEventPg({ store: new DrizzlePgSelection({ database: batchDatabase }), ...(portoneChannels ? { portone: portoneChannels } : {}), clock: systemClock });
   const confirmDatabase = createDatabase(confirmRunnerDatabaseOptions(config.databaseUrl));
   const webhookDatabase = createDatabase(webhookDatabaseOptions(config.databaseUrl));
+  // 운영 결제 도구(ADR-0477): 보호기·로거가 늦게 서므로 지연 위임 객체를 모듈에 넘기고 서비스가 선 뒤 실제 PaymentTools를 묶는다
+  let paymentToolsUseCase: PaymentTools | undefined;
+  const paymentToolsUnavailable = (): Promise<never> => Promise.reject(new ProblemError({ type: 'dependency-unavailable', status: 503, title: '결제 도구를 쓸 수 없습니다' }));
+  const paymentToolsPort: PaymentToolsPort = {
+    getPgLookup: (query) => (paymentToolsUseCase ? paymentToolsUseCase.getPgLookup(query) : paymentToolsUnavailable()),
+    refundResendCheck: (input) => (paymentToolsUseCase ? paymentToolsUseCase.refundResendCheck(input) : paymentToolsUnavailable()),
+    ledgerCorrectionCheck: (input) => (paymentToolsUseCase ? paymentToolsUseCase.ledgerCorrectionCheck(input) : paymentToolsUnavailable()),
+    recordLedgerCorrection: (input) => (paymentToolsUseCase ? paymentToolsUseCase.recordLedgerCorrection(input) : paymentToolsUnavailable()),
+  };
   const store = new DrizzlePaymentStore({ database, batchDatabase });
   const signals = new PromPaymentCommandSignals();
   const confirmSignals = new PromPaymentConfirmSignals();
@@ -385,6 +399,7 @@ let circuitsRef: PgCircuits | undefined;
       webhook: { store: new DrizzleWebhookStore({ database: webhookDatabase }), gateways, log: lateWebhookLog, signals: webhookSignals, allowSimulator: webhookAcceptsSimulator(env) },
       circuits: () => circuitsRef,
       assignPg: pgAssignmentAssign,
+      paymentTools: paymentToolsPort,
       // 토스 지급·셀러 웹훅(payout.changed·seller.changed)은 늘 정산 수신기가 받는다. 설정이 없으면 400이고 결제 웹훅 처리로 넘기지 않는다(ADR-0369 결정 5)
       settlementWebhook: lateSettlementWebhook,
       settlement: {
@@ -471,6 +486,14 @@ let circuitsRef: PgCircuits | undefined;
   // 첫 승인 호출 429로 낮춘 상한은 표에 판 번호 조건으로 써서 모든 파드가 1초 [가정] 안에 따른다(일반 풀, BUILD_ORDER PRF-203)
   let limitSync: PgChannelLimitSync | undefined;
   const guards = new PgCallGuards({ gateways, podCount: guardConfig.podCount, clock: systemClock, signals: guardSignals, log: pgCallGuardLog(service.logger), circuits, share: { lowered: (e) => limitSync?.lowered(e) } });
+  paymentToolsUseCase = new PaymentTools({
+    store: new DrizzlePaymentToolsStore({ database: batchDatabase }),
+    gateways,
+    guards,
+    clock: systemClock,
+    approvalVerifier: env.PEAKET_OPS_HTTP_URL ? new HttpPaymentOpsApprovalVerifier(env.PEAKET_OPS_HTTP_URL, env.PEAKET_INTERNAL_TOKEN) : new UnavailablePaymentOpsApprovalVerifier(),
+    log: { info: (o, msg) => service.logger.info(o, msg), warn: (o, msg) => service.logger.warn(o, msg), error: (o, msg) => service.logger.error(o, msg) },
+  });
   limitSync = new PgChannelLimitSync({ store: new DrizzlePgChannelLimit({ database: batchDatabase }), guards, clock: systemClock, signals: channelSignals, log: channelLogs });
   const depositCancel = new CancelDepositPayment({ store: confirmJobs, gateways, guards, signals: depositSignals, clock: systemClock });
   // 결제 후 일반 취소(GAT-080). 입금 전 취소와 같은 차단기·호출 보호기를 쓰고, 원장 상태로 갈래를 고른다

@@ -29,9 +29,12 @@ import {
   type PayMethodCategory,
   type PgCapabilities,
   type PgName,
+  type PgRawCancelSummary,
+  type PgRawLookupResult,
   type QueryOptions,
   type QueryResult,
   type QueryStatus,
+  type RawQueryOptions,
   type RefundAccount,
   type WebhookParseResult,
 } from '../../domain/payment-gateway.js';
@@ -112,6 +115,40 @@ const kstDateTime = (ms: number): string => new Date(ms + 9 * 3_600_000).toISOSt
 const WEBHOOK_REF = /^[\x21-\x7e]{1,200}$/;
 /** 전송 ID는 저장하는 키라 글자와 길이만 묶는다: 공백·제어 문자가 없는 ASCII 1~128자 [가정]. 토스 문서가 불투명한 글이라고 적어 그 안의 형식은 보지 않는다 */
 const TRANSMISSION_ID_SHAPE = /^[\x21-\x7e]{1,128}$/;
+
+const rawUnavailable = (): PgRawLookupResult => ({ outcome: 'UNAVAILABLE', cancelSummary: { known: false, successfulAmounts: [], pending: true } });
+const rawNotFound = (): PgRawLookupResult => ({ outcome: 'NOT_FOUND', cancelSummary: { known: false, successfulAmounts: [], pending: true } });
+const plainObjectOf = (v: unknown): Record<string, unknown> | undefined => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+
+/**
+ * 토스 모양 취소 요약(ADR-0477 결정 2). cancels 배열이 있으면 각 항목의 cancelAmount가 유한 수이고 cancelStatus가 글이어야 한다.
+ * DONE만 성공 합에 세고 DONE이 아닌 항목이 있으면 pending이다. cancels가 없으면 DONE이고 totalAmount === balanceAmount일 때만 빈 성공 목록이다
+ */
+function tossCancelSummaryOf(raw: Record<string, unknown>): PgRawCancelSummary {
+  const unknown: PgRawCancelSummary = { known: false, successfulAmounts: [], pending: true };
+  if (raw.cancels !== undefined) {
+    if (!Array.isArray(raw.cancels)) return unknown;
+    const successfulAmounts: number[] = [];
+    let pending = false;
+    for (const item of raw.cancels) {
+      const row = plainObjectOf(item);
+      if (row === undefined) return unknown;
+      const cancelAmount = num(row.cancelAmount);
+      const cancelStatus = str(row.cancelStatus);
+      if (cancelAmount === undefined || cancelStatus === undefined) return unknown;
+      if (cancelStatus === 'DONE') successfulAmounts.push(cancelAmount);
+      else pending = true;
+    }
+    return { known: true, successfulAmounts, pending };
+  }
+  const status = str(raw.status);
+  const totalAmount = num(raw.totalAmount);
+  const balanceAmount = num(raw.balanceAmount);
+  if (status === 'DONE' && totalAmount !== undefined && balanceAmount !== undefined && totalAmount === balanceAmount) {
+    return { known: true, successfulAmounts: [], pending: false };
+  }
+  return unknown;
+}
 
 export abstract class TossShapedGateway implements PaymentGatewayPort {
   abstract readonly pg: PgName;
@@ -208,6 +245,32 @@ export abstract class TossShapedGateway implements PaymentGatewayPort {
     const card = tossCardOf(r.json?.card);
     const virtualAccount = status === 'WAITING_FOR_DEPOSIT' ? tossVirtualAccountOf(r.json) : undefined;
     return { kind: 'FOUND', paymentRef, orderRef, status, amount, balanceAmount, ...(approvedAt ? { approvedAt } : {}), ...(method ? { method } : {}), ...(card ? { card } : {}), ...(virtualAccount ? { virtualAccount } : {}) };
+  }
+
+  /**
+   * 운영 결제 도구의 원문 단건 조회(ADR-0477 결정 2). 200 JSON 객체이고 paymentKey가 요청 참조와 같을 때만 원문을 보존한다.
+   * 정의된 코드의 404만 NOT_FOUND이고, 그 밖의 실패·비JSON·배열·스칼라·다른 결제 참조는 raw 없이 UNAVAILABLE이다
+   */
+  async rawQuery(paymentRef: string, options?: RawQueryOptions): Promise<PgRawLookupResult> {
+    const timeoutCapMs = options?.timeoutMs === undefined ? undefined : Math.min(options.timeoutMs, this.#readTimeoutMs);
+    const r = await this.#call('GET', '/v1/payments/{paymentKey}', { paymentKey: paymentRef }, undefined, undefined, timeoutCapMs);
+    if (r === 'NO_ANSWER' || r.status >= 500 || r.status === 429) return rawUnavailable();
+    if (r.status === 404) return str(r.json?.code) === NOT_FOUND_PAYMENT ? rawNotFound() : rawUnavailable();
+    if (r.status !== 200) return rawUnavailable();
+    const raw = plainObjectOf(r.value);
+    if (raw === undefined || str(raw.paymentKey) !== paymentRef) return rawUnavailable();
+    const rawStatus = str(raw.status) ?? '';
+    const statusNormalized = STATUS.get(rawStatus) ?? (rawStatus === 'PARTIALLY_CANCELED' ? 'PARTIAL_CANCELED' : undefined);
+    const totalAmount = num(raw.totalAmount);
+    const balanceAmount = num(raw.balanceAmount);
+    return {
+      outcome: 'FOUND',
+      raw,
+      ...(statusNormalized === undefined ? {} : { statusNormalized }),
+      ...(totalAmount === undefined ? {} : { totalAmount }),
+      ...(balanceAmount === undefined ? {} : { balanceAmount }),
+      cancelSummary: tossCancelSummaryOf(raw),
+    };
   }
 
   /** 거래 조회(토스 GET /v1/transactions, payment §8, BUILD_ORDER HOT-153) */

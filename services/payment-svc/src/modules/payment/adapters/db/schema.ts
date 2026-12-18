@@ -3,7 +3,7 @@
 // 다른 표(payment_entry_pause·payment_cancel 등)는 그 표를 쓰는 단계가 더한다(payment_cancel은 0021, GAT-080).
 // drizzle-kit이 이 파일을 읽으므로 도메인 파일을 가져오지 않는다. 상태 목록은 도메인 상수와 같은 차례로 글로 적는다.
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, customType, date, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, customType, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
@@ -384,6 +384,36 @@ export const paymentPgChannelObserved = pgTable('payment_pg_channel_observed', {
 });
 
 /** 웹훅 수신 기록(docs/data.md §2·§4 '웹훅 수신 기록', BUILD_ORDER HOT-150, 마이그레이션 0005). 중복만 거른다. 본문·상태를 두지 않는다 */
+/**
+ * 어긋난 원장 정리 기록(payment_ops_correction, ADR-0477 결정 4, FEAT-payment-ops-tools-2026-12-18, 마이그레이션 0044).
+ * ops 승인 ID가 기본 키이고 (payment_id, cancellation_id, attempt) 유일 제약으로 같은 취소 시도를 두 번 적지 않는다.
+ * 원문·개인정보는 두지 않는다(result는 정규화된 RECORDED 결과뿐이다)
+ */
+export const paymentOpsCorrection = pgTable(
+  'payment_ops_correction',
+  {
+    approvalId: uuid('approval_id').primaryKey(),
+    domain: text('domain').notNull(),
+    targetId: uuid('target_id').notNull(),
+    orderId: uuid('order_id').notNull(),
+    paymentId: uuid('payment_id').notNull(),
+    cancellationId: text('cancellation_id').notNull(),
+    attempt: integer('attempt').notNull(),
+    amount: integer('amount').notNull(),
+    pg: text('pg').notNull(),
+    result: jsonb('result').$type<Record<string, unknown>>().notNull(),
+    createdAt: at('created_at').notNull(),
+    correctedAt: at('corrected_at').notNull(),
+  },
+  (t) => [
+    unique('payment_ops_correction_attempt_key').on(t.paymentId, t.cancellationId, t.attempt),
+    check('payment_ops_correction_domain_check', sql`${t.domain} IN ('TICKET', 'GOODS')`),
+    check('payment_ops_correction_pg_check', sql`${t.pg} IN (${PG_LIST})`),
+    check('payment_ops_correction_attempt_check', sql`${t.attempt} >= 0 AND ${t.attempt} <= 3`),
+    check('payment_ops_correction_amount_check', sql`${t.amount} > 0`),
+  ],
+);
+
 export const webhookReceipt = pgTable(
   'webhook_receipt',
   {

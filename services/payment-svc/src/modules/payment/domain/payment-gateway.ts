@@ -173,6 +173,32 @@ export interface QueryOptions {
   expectedTxId?: string;
 }
 
+/** 운영 결제 도구의 결제사 원문 조회 선택(ADR-0477 결정 2, docs/features/payment.md §4.1) */
+export interface RawQueryOptions {
+  /** 이 조회의 시간 한도(ms). 어댑터의 읽기 시간 초과를 넘지 않는 범위에서 쓴다 */
+  timeoutMs?: number;
+}
+
+/** 결제사 원문 200 답의 취소 요약. known이 거짓이면 금액·상태 모양을 믿을 수 없다 */
+export interface PgRawCancelSummary {
+  readonly known: boolean;
+  readonly successfulAmounts: readonly number[];
+  readonly pending: boolean;
+}
+
+/**
+ * 결제사 단건 조회 원문 결과(ADR-0477 결정 2). raw는 200 JSON 객체이고 결제 참조가 요청과 같을 때만 싣는다.
+ * 정해진 코드의 404만 NOT_FOUND이고, 그 밖의 실패·비JSON·다른 결제 참조는 raw 없이 UNAVAILABLE이다
+ */
+export type PgRawLookupResult = {
+  outcome: 'FOUND' | 'NOT_FOUND' | 'UNAVAILABLE';
+  raw?: Record<string, unknown>;
+  statusNormalized?: QueryStatus;
+  totalAmount?: number;
+  balanceAmount?: number;
+  cancelSummary: PgRawCancelSummary;
+};
+
 /** 거래 조회 한 건(대사, payment §8, BUILD_ORDER HOT-153). 토스는 거래마다 한 줄(승인·취소), 포트원은 결제마다 한 줄이다 */
 export interface PgTransaction {
   /** 결제 참조(토스 paymentKey, 포트원 paymentId) */
@@ -331,6 +357,8 @@ export interface PaymentGatewayPort {
   confirm(c: { orderId: string; paymentRef: string; amount: number; idemKey: string; confirmToken?: string; txId?: string }): Promise<ConfirmResult>;
   /** NOT_FOUND는 결제사가 정해진 코드로 '없다'고 답했을 때만이다. 그 밖의 404·JSON이 아닌 답은 중간 장비의 답일 수 있어 UNKNOWN이다 */
   query(paymentRef: string, options?: QueryOptions): Promise<QueryResult>;
+  /** 운영 결제 도구의 원문 단건 조회(선택). 없는 어댑터는 부르는 쪽이 UNAVAILABLE로 본다(ADR-0477 결정 2) */
+  rawQuery?(paymentRef: string, options?: RawQueryOptions): Promise<PgRawLookupResult>;
   /** 기간 안의 거래를 한 묶음 읽는다(대사). 던지지 않는다(일시 실패는 UNKNOWN) */
   listTransactions(r: ListTransactionsRequest): Promise<ListTransactionsResult>;
   /**

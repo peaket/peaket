@@ -323,7 +323,23 @@ git diff --check
 
 ## 시험 결과
 
-구현 담당이 고친 뒤 §8 명령 결과를 이 절에 적는다.
+### payment-svc (part A 구현, 2026-12-18)
+
+- `corepack pnpm --filter @peaket/payment-svc exec vitest run test/payment-tools-raw-lookup.test.ts test/payment-tools.test.ts`: `payment-tools-raw-lookup.test.ts` **18/18 통과**. `payment-tools.test.ts` **54/57 통과·3 실패**. 실패 셋은 모두 시험 쪽 모순(아래 `## 시험 이의`)이며 구현은 ⑦·⑩의 다른 거절 코드와 ⑯의 마지막 단언(실행 뒤 원문·개인정보 없음)을 제외한 모든 단언을 통과한다.
+- 회귀(계획 §8 payment-svc 셋): `corepack pnpm --filter @peaket/payment-svc exec vitest run test/cancel-confirmed-payment-attempt.test.ts test/settlement-adjustment.test.ts test/settlement-approval-verification.test.ts` → **78/78 통과**.
+- 형 검사·빌드: `corepack pnpm exec turbo run typecheck --filter=@peaket/payment-svc` 통과, `corepack pnpm exec turbo run build --filter=@peaket/payment-svc` 통과.
+- 마이그레이션: `corepack pnpm --filter @peaket/payment-svc db:generate --name payment_ops_correction` → `0044_payment_ops_correction.sql`·`meta/0044_snapshot.json`·`meta/_journal.json`(idx 44, when 1797560620212) 생성. `node tools/ci/migration-check.mjs check` 통과, `node tools/ci/migration-check.mjs n1 --files services/payment-svc/migrations/0044_payment_ops_correction.sql` 통과, `node tools/ci/app-role-grants.mjs check` 통과(payment-svc 표 45개). `payment_app`에는 `db/roles.sql`에 `SELECT, INSERT`를 준다(계획 §6 표에 없던 파일이지만 §5.5의 `payment_app` 권한과 `app-role-grants` 검사가 요구한다). `payment_id` 외래 키는 계획 §5.4에 없는 데다 drizzle 생성 `ALTER TABLE ADD CONSTRAINT`가 `migration-check n1`의 `NOT VALID` 규칙에 걸려 넣지 않았다(유일 제약 `(payment_id, cancellation_id, attempt)`는 표 안에 있다).
+- 정적 검사: `corepack pnpm lint` 통과(새 내부 경로 넷에 `@ContractRouteSchema` 응답 스키마를 달았다). `python tools/doc-check/check_all.py` 오류 0·경고 20. `git diff --check` 통과.
+- 내부 경로 HTTP 확인: 임시 시험 모듈(`InternalPaymentToolsController` + `PAYMENT_TOOLS`)로 `GET /internal/v1/payment-tools/pg-lookups` 200·`Cache-Control: no-store`·가린 중첩 `raw` 보존, `x-peaket-caller` 불일치 403, `POST /refund-resend-checks` 200을 확인했다(임시 파일은 지웠다).
+- Docker가 없어 §7.3 실제 PostgreSQL 마이그레이션·동시성·통합 시험은 돌리지 못했다.
+
+- 기존 `test/payment-schema.test.ts`(회귀 셋에 없음): 80개 중 78 통과·2 실패. 실패 둘은 `KNOWN_MIGRATIONS`·SQL·스냅샷 목록이 0044를 모르기 때문이다(아래 `## 시험 이의` 1).
+
+## 시험 이의
+
+1. **`services/payment-svc/test/payment-schema.test.ts`의 마이그레이션 목록이 0044를 모른다(구현 담당, 2026-12-18).** 이 파일은 `KNOWN_MIGRATIONS`·SQL 파일 목록·스냅샷 파일 목록을 0043까지 글자로 적어 두고 정확히 같은지 본다. 계획 §5.5가 요구하는 `0044_payment_ops_correction.sql`(+ `0044_snapshot.json`, journal idx 44)을 생성하면 어떤 구현이든 두 시험이 실패한다(`PRF182_PRF183_기록은 0000~0027 차례이고 …`: 38개와 37개, `PRF180_migrations 폴더의 SQL과 스냅샷은 기록에 있는 것뿐이다`). 테스트 담당이 `KNOWN_MIGRATIONS`에 `[44, '0044_payment_ops_correction']` 한 줄과 파일 목록을 더해 고쳐야 한다. 구현 담당은 시험 파일을 고치지 않았다.
+2. **`services/payment-svc/test/payment-tools.test.ts`의 `memoryStore` 기본 인자 때문에 '결제 없음' 표본이 결제 있는 표본과 같아진다(구현 담당, 2026-12-18).** `memoryStore(payment: PaymentRow | undefined = defaultPayment(), cancels = [cancelRow()])`는 `harness({ payment: undefined, cancels: [] })`에서도 기본값 `defaultPayment()`를 넣는다. 그래서 ⑦의 '결제 없음'(`setup: () => harness({ payment: undefined, cancels: [] })`)과 '취소 행 없음'(`setup: () => harness({ cancels: [] })`)은 저장소 상태가 똑같이 '기본 결제 + 취소 행 0'이다. `PAYMENT_NOT_FOUND`와 `CANCEL_ROW_MISSING`을 동시에 요구하므로 어떤 구현도 둘 다 통과하지 못한다(⑩ '결제 없음'도 같은 상태다). 시험 fake가 `undefined`를 '없음'으로 받게 하거나(`'payment' in o ? o.payment : defaultPayment()`처럼 생략과 명시적 undefined를 가르거나, 없는 결제 전용 harness를 따로 둔다) 고쳐야 한다.
+3. **`services/payment-svc/test/payment-tools.test.ts` ⑯의 `refundResendCheck` 표본이 ⑦의 사전 확인 규칙과 맞지 않는다(구현 담당, 2026-12-18).** ⑯은 `payment`가 `PARTIAL_CANCELED`·`cancelledAmount 10000`, 취소 행이 `attempt 1`·`FAILED`·`amount 8000` 하나, 결제사 성공 합 `[18000]`인데 `resendInput()`(`attempt 0`, `amount 8000`)으로 `eligible:true`를 기대한다. ⑦과 계획 §5.3대로면 대상 `attempt 0` 행이 없고(`CANCEL_ROW_MISSING`), 설령 `attempt 1`을 넘겨도 상태가 `FAILED`(`CANCEL_STATUS`)이며 성공 합 18000이 원장 10000과 달라(`PG_CANCEL_SUM_MISMATCH`) 통과할 수 없다. ⑯은 재전송용 유효 표본(`attempt 0`·`REQUESTED` 행, 성공 합 `[10000]`·잔액 `40000`, 같은 `raw` PII 가림)을 따로 두거나 `ledgerCorrectionCheck`·실행만 확인하도록 고쳐야 한다. ⑯의 조회 원문 가림·정규화 결과·실행 저장 결과·로그의 원문/PII 부재 단언은 구현이 모두 만족한다.
 
 ## 리뷰
 
@@ -392,3 +408,4 @@ git diff --check
 | review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T10:10+09:00 | 2026-12-18T10:27+09:00 |
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T10:28+09:00 | 2026-12-18T10:43+09:00 |
 | review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T10:45+09:00 | 2026-12-18T10:56+09:00 |
+| impl | payment-ops-1218-impl | deepseek-v4.1-flash | 2026-12-18T11:04+09:00 | 2026-12-18T11:38+09:00 |

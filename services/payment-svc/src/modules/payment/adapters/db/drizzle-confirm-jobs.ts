@@ -51,7 +51,17 @@ import {
 } from '../../domain/confirmed-cancel.js';
 import type { CallBudget, FinishConfirmResult, MarkConfirmSentResult, PaymentConfirmJobs, PaymentDepositCancels, PaymentConfirmedCancels, PaymentEventCodec, PaymentUnknownQueries, ResolveUnknownResult } from '../../domain/ports.js';
 import { buildResolvedEvent, RESOLVED_EVENT_TYPE, type ResolvedFinish, UNKNOWN_OVERDUE_MS, UNKNOWN_QUERY_BASE_MS, unknownQueryClaimHoldMs, type UnknownQueryJob } from '../../domain/unknown-resolver.js';
+import {
+  cancellationIdOfIdemKey,
+  type PaymentToolCancelRow,
+  type PaymentToolCorrection,
+  type PaymentToolCorrectionRecordInput,
+  type PaymentToolCorrectionRecordResult,
+  type PaymentToolPayment,
+  type PaymentToolStore,
+} from '../../domain/payment-tool.js';
 import { jsonPaymentEventCodec, TRADE_PAYMENTS_TOPIC } from '../payment-events.js';
+import { paymentOpsCorrection } from './schema.js';
 
 /**
  * 승인 실행기 전용 DB 풀의 연결 수 24개 [가정](docs/verification.md §4.1 '승인 실행기').
@@ -1053,5 +1063,237 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
   #tx<T>(fn: (tx: DbTransaction) => Promise<T>, budget?: CallBudget): Promise<T> {
     if (budget === undefined) return this.o.database.transaction(fn, TX);
     return this.o.database.transaction(fn, { ...TX, statementTimeoutMs: Math.max(1, Math.min(TX.statementTimeoutMs, Math.floor(budget.remainingMs))) });
+  }
+}
+
+type CorrectionRowDb = {
+  approval_id: string;
+  domain: string;
+  target_id: string;
+  order_id: string;
+  payment_id: string;
+  cancellation_id: string;
+  attempt: number | string;
+  amount: number | string;
+  pg: string;
+  result: unknown;
+  created_at: Date | string;
+  corrected_at: Date | string;
+};
+
+function correctionOfRow(row: CorrectionRowDb): PaymentToolCorrection {
+  const result = typeof row.result === 'object' && row.result !== null && !Array.isArray(row.result) ? (row.result as Record<string, unknown>) : {};
+  return {
+    approvalId: row.approval_id,
+    domain: row.domain === 'GOODS' ? 'GOODS' : 'TICKET',
+    targetId: row.target_id,
+    orderId: row.order_id,
+    paymentId: row.payment_id,
+    cancellationId: row.cancellation_id,
+    attempt: Number(row.attempt),
+    amount: Number(row.amount),
+    pg: row.pg as PgName,
+    result,
+    createdAtMs: new Date(row.created_at).getTime(),
+    correctedAtMs: new Date(row.corrected_at).getTime(),
+  };
+}
+
+async function readCorrectionByApproval(tx: DbTransaction, approvalId: string): Promise<PaymentToolCorrection | undefined> {
+  const r = await tx.execute(sql`
+    select approval_id::text as approval_id, domain, target_id::text as target_id, order_id::text as order_id, payment_id::text as payment_id,
+           cancellation_id, attempt, amount, pg, result, created_at, corrected_at
+    from payment_ops_correction where approval_id = ${approvalId}::uuid`);
+  const row = r.rows[0] as CorrectionRowDb | undefined;
+  return row === undefined ? undefined : correctionOfRow(row);
+}
+
+async function readCorrectionByAttempt(tx: DbTransaction, paymentId: string, cancellationId: string, attempt: number): Promise<PaymentToolCorrection | undefined> {
+  const r = await tx.execute(sql`
+    select approval_id::text as approval_id, domain, target_id::text as target_id, order_id::text as order_id, payment_id::text as payment_id,
+           cancellation_id, attempt, amount, pg, result, created_at, corrected_at
+    from payment_ops_correction
+    where payment_id = ${paymentId}::uuid and cancellation_id = ${cancellationId} and attempt = ${attempt}`);
+  const row = r.rows[0] as CorrectionRowDb | undefined;
+  return row === undefined ? undefined : correctionOfRow(row);
+}
+
+/**
+ * 운영 결제 도구의 payment DB 저장소(ADR-0477 결정 4, FEAT-payment-ops-tools-2026-12-18).
+ * 읽기는 일반 풀의 짧은 트랜잭션으로 하고, 원장 보정은 payment 행 FOR UPDATE → payment_cancel 행 FOR UPDATE → 조건 재확인 →
+ * payment_ops_correction 넣기 → payment_cancel CANCELED → payment.cancelled_amount 누적 순서의 한 트랜잭션이다.
+ * 새 payment_event·Outbox를 만들지 않는다(이미 결제사에서 성공한 취소를 원장에 적는 일이다)
+ */
+export class DrizzlePaymentToolsStore implements PaymentToolStore {
+  constructor(private readonly o: { readonly database: Database }) {}
+
+  async readPayment(q: { readonly orderId?: string; readonly paymentId?: string }): Promise<PaymentToolPayment | undefined> {
+    const r = await this.o.database.transaction(async (tx) => {
+      const where = q.paymentId !== undefined ? sql`p.id = ${q.paymentId}::uuid` : sql`p.order_id = ${q.orderId}::uuid`;
+      return tx.execute(sql`
+        select p.id::text as payment_id, p.order_id::text as order_id, p.pg, p.pg_payment_ref, p.amount, p.cancelled_amount, p.status,
+               exists (select 1 from payment_event e where e.payment_id = p.id and e.type = 'AWAITING_DEPOSIT' and e.exported) as deposit_event
+        from payment p where ${where}`);
+    });
+    const row = r.rows[0] as
+      | { payment_id: string; order_id: string; pg: string; pg_payment_ref: string; amount: number | string; cancelled_amount: number | string; status: string; deposit_event: boolean }
+      | undefined;
+    if (row === undefined) return undefined;
+    const status = row.status as PaymentLedgerStatus;
+    return {
+      paymentId: row.payment_id,
+      orderId: row.order_id,
+      pg: row.pg as PgName,
+      paymentRef: row.pg_payment_ref,
+      amount: Number(row.amount),
+      cancelledAmount: Number(row.cancelled_amount),
+      status,
+      virtualAccountPaid: row.deposit_event === true && (status === 'APPROVED' || status === 'PARTIAL_CANCELED' || status === 'CANCELED'),
+    };
+  }
+
+  async listCancelRows(paymentId: string): Promise<readonly PaymentToolCancelRow[]> {
+    const r = await this.o.database.transaction((tx) =>
+      tx.execute(sql`
+        select id::text as id, payment_id::text as payment_id, idempotency_key, attempt, amount, status, expected_balance, fail_reason, reason, full_cancel, created_at, canceled_at
+        from payment_cancel where payment_id = ${paymentId}::uuid order by created_at, id`),
+    );
+    return (
+      r.rows as {
+        id: string;
+        payment_id: string;
+        idempotency_key: string;
+        attempt: number | string;
+        amount: number | string;
+        status: string;
+        expected_balance: number | string;
+        fail_reason: string | null;
+        reason: string;
+        full_cancel: boolean;
+        created_at: Date | string;
+        canceled_at: Date | string | null;
+      }[]
+    ).map((row) => {
+      const attempt = Number(row.attempt);
+      return {
+        id: row.id,
+        paymentId: row.payment_id,
+        idemKey: row.idempotency_key,
+        cancellationId: cancellationIdOfIdemKey(row.idempotency_key, attempt),
+        attempt,
+        amount: Number(row.amount),
+        status: row.status as PaymentToolCancelRow['status'],
+        expectedBalance: Number(row.expected_balance),
+        failReason: row.fail_reason,
+        reason: row.reason,
+        fullCancel: row.full_cancel === true,
+        createdAtMs: new Date(row.created_at).getTime(),
+        canceledAtMs: row.canceled_at === null ? null : new Date(row.canceled_at).getTime(),
+      };
+    });
+  }
+
+  async findCorrection(approvalId: string): Promise<PaymentToolCorrection | undefined> {
+    return this.o.database.transaction((tx) => readCorrectionByApproval(tx, approvalId));
+  }
+
+  async findCorrectionByAttempt(paymentId: string, cancellationId: string, attempt: number): Promise<PaymentToolCorrection | undefined> {
+    return this.o.database.transaction((tx) => readCorrectionByAttempt(tx, paymentId, cancellationId, attempt));
+  }
+
+  async recordCorrection(input: PaymentToolCorrectionRecordInput): Promise<PaymentToolCorrectionRecordResult> {
+    return this.o.database.transaction(async (tx): Promise<PaymentToolCorrectionRecordResult> => {
+      const ledger = await lockLedger(tx, input.paymentId);
+      if (ledger === undefined) return { status: 'PRECONDITION_FAILED' };
+      // 같은 승인 ID·같은 취소 시도의 겹침은 원장 조건보다 먼저 보고한다(이미 반영된 뒤의 재호출도 저장 결과로 답한다)
+      const existingApproval = await readCorrectionByApproval(tx, input.approvalId);
+      if (existingApproval !== undefined) return { status: 'APPROVAL_CONFLICT', correction: existingApproval };
+      const existingAttempt = await readCorrectionByAttempt(tx, input.paymentId, input.cancellationId, input.attempt);
+      if (existingAttempt !== undefined) return { status: 'ATTEMPT_CONFLICT' };
+
+      const idemKey = confirmedCancelIdemKey(input.cancellationId, input.attempt);
+      const own = await readCancelRow(tx, input.paymentId, idemKey, true);
+      if (own === undefined) return { status: 'PRECONDITION_FAILED' };
+      if (!isConfirmedStatus(ledger.status)) return { status: 'PRECONDITION_FAILED' };
+      if (own.status === 'CANCELED') return { status: 'PRECONDITION_FAILED' };
+      if (own.amount !== input.amount) return { status: 'PRECONDITION_FAILED' };
+      const chainFinished = await tx.execute(sql`
+        select 1 from payment_cancel
+        where payment_id = ${input.paymentId}::uuid and idempotency_key = any(${sql.param(attemptKeysOf(input.cancellationId))}::text[]) and status = 'CANCELED'
+        limit 1`);
+      if (chainFinished.rows.length > 0) return { status: 'PRECONDITION_FAILED' };
+      if ((await inFlightCancels(tx, input.paymentId, idemKey)) > 0) return { status: 'PRECONDITION_FAILED' };
+      if (ledger.cancelledAmount + own.amount > ledger.amount) return { status: 'PRECONDITION_FAILED' };
+      if (ledger.cancelledAmount + own.amount > input.pgCanceledTotal) return { status: 'PRECONDITION_FAILED' };
+      if (ledger.cancelledAmount >= input.pgCanceledTotal) return { status: 'PRECONDITION_FAILED' };
+
+      const now = new Date(input.nowMs);
+      const newCancelledAmount = ledger.cancelledAmount + own.amount;
+      const newStatus: PaymentLedgerStatus = newCancelledAmount >= ledger.amount ? 'CANCELED' : 'PARTIAL_CANCELED';
+      const result: Record<string, unknown> = {
+        outcome: 'RECORDED',
+        approvalId: input.approvalId,
+        paymentId: input.paymentId,
+        orderId: input.orderId,
+        cancellationId: input.cancellationId,
+        attempt: input.attempt,
+        targetId: input.targetId,
+        amount: input.amount,
+        paymentStatus: newStatus,
+        cancelledAmount: newCancelledAmount,
+        rowStatus: 'CANCELED',
+        recordedAt: now.toISOString(),
+      };
+      const inserted = await tx
+        .insert(paymentOpsCorrection)
+        .values({
+          approvalId: input.approvalId,
+          domain: input.domain,
+          targetId: input.targetId,
+          orderId: input.orderId,
+          paymentId: input.paymentId,
+          cancellationId: input.cancellationId,
+          attempt: input.attempt,
+          amount: input.amount,
+          pg: input.pg,
+          result,
+          createdAt: now,
+          correctedAt: now,
+        })
+        .onConflictDoNothing()
+        .returning({ approvalId: paymentOpsCorrection.approvalId });
+      if (inserted.length === 0) {
+        const racedApproval = await readCorrectionByApproval(tx, input.approvalId);
+        if (racedApproval !== undefined) return { status: 'APPROVAL_CONFLICT', correction: racedApproval };
+        const racedAttempt = await readCorrectionByAttempt(tx, input.paymentId, input.cancellationId, input.attempt);
+        return racedAttempt === undefined ? { status: 'PRECONDITION_FAILED' } : { status: 'ATTEMPT_CONFLICT' };
+      }
+      await tx.execute(sql`update payment_cancel set status = 'CANCELED', fail_reason = null, canceled_at = ${now}::timestamptz where id = ${own.id}::uuid`);
+      const updated = await tx.execute(sql`
+        update payment
+        set cancelled_amount = cancelled_amount + ${own.amount},
+            status = case when cancelled_amount + ${own.amount} >= amount then 'CANCELED' else 'PARTIAL_CANCELED' end,
+            status_changed_at = ${now}::timestamptz
+        where id = ${input.paymentId}::uuid and status in ('APPROVED', 'PARTIAL_CANCELED')
+        returning cancelled_amount`);
+      if (updated.rows.length === 0) throw new Error('원장 보정 조건이 바뀌었다');
+      return {
+        status: 'RECORDED',
+        correction: {
+          approvalId: input.approvalId,
+          domain: input.domain,
+          targetId: input.targetId,
+          orderId: input.orderId,
+          paymentId: input.paymentId,
+          cancellationId: input.cancellationId,
+          attempt: input.attempt,
+          amount: input.amount,
+          pg: input.pg,
+          result,
+          createdAtMs: input.nowMs,
+          correctedAtMs: input.nowMs,
+        },
+      };
+    });
   }
 }

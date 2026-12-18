@@ -8,8 +8,10 @@ import { ReceivePaymentWebhook, type ReceivePaymentWebhookDeps } from './applica
 import type { PaymentCommandLog, PaymentCommandSignals, PaymentCommandStore, PaymentStateReader } from './domain/ports.js';
 import { InternalCircuitsController, PG_CIRCUITS, type PgCircuitsSource } from './inbound/internal-circuits.controller.js';
 import { ASSIGN_EVENT_PG, InternalPgAssignmentsController } from './inbound/internal-pg-assignments.controller.js';
+import { InternalPaymentToolsController, PAYMENT_TOOLS } from './inbound/internal-payment-tools.controller.js';
 import { PaymentWebhookController, SETTLEMENT_WEBHOOK_RECEIVER } from './inbound/payment-webhook.controller.js';
 import type { AssignEventPg } from './application/assign-event-pg.js';
+import type { PaymentToolsPort } from './application/payment-tools.js';
 
 export interface PaymentModuleDeps {
   readonly store: PaymentCommandStore;
@@ -24,6 +26,8 @@ export interface PaymentModuleDeps {
   readonly assignPg?: Pick<AssignEventPg, 'execute'>;
   /** 토스 지급·셀러 웹훅 수신기(운영 계약·키가 없으면 비운다). */
   readonly settlementWebhook?: { receive(headers: Record<string, string | string[] | undefined>, rawBody: Buffer): Promise<'ACCEPTED' | 'REJECTED' | 'IGNORED' | 'STORE_FAILED'> };
+  /** 운영 결제 도구 쓰임새(ADR-0477). 없으면 내부 경로가 503이다 */
+  readonly paymentTools?: PaymentToolsPort;
 }
 
 @Module({})
@@ -32,9 +36,10 @@ export class PaymentModule {
   static register(deps: PaymentModuleDeps): DynamicModule {
     return {
       module: PaymentModule,
-      controllers: [PaymentWebhookController, InternalCircuitsController, InternalPgAssignmentsController],
+      controllers: [PaymentWebhookController, InternalCircuitsController, InternalPgAssignmentsController, InternalPaymentToolsController],
       providers: [
         { provide: PG_CIRCUITS, useValue: deps.circuits ?? (() => undefined) },
+        ...(deps.paymentTools ? [{ provide: PAYMENT_TOOLS, useValue: deps.paymentTools }] : []),
         ...(deps.assignPg ? [{ provide: ASSIGN_EVENT_PG, useValue: deps.assignPg }] : []),
         { provide: SETTLEMENT_WEBHOOK_RECEIVER, useValue: deps.settlementWebhook },
         { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
