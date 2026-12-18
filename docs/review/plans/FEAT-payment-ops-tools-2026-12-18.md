@@ -403,6 +403,15 @@ git diff --check
 - **기준 트리 재확인**: 바뀐 시험을 다시 돌려 payment 57개 실패·ops 22개 실패·콘솔 8개 실패(모델 1+배선 7)로 앞선 실패 확인과 같은 수인 것을 보았다. 실패 원인은 모두 구현 전 모듈·생성물 없음(`redactPgRaw`·`PaymentTools`·`MemoryPaymentOpsStore` 없음, `payment-tools.ts`·`PaymentOpsCard.tsx` 없음 등)이다. 시험 리뷰 뒤 `purchase`·`core` 시험 파일은 바뀌지 않았고, 고친 3개 시험 파일과 이 계획 문서 밖의 경로는 바뀌지 않았다.
 - **커밋 위생**: `856017f4d`의 변경 경로는 콘솔 배선 시험·ops 시험·payment 시험·이 계획 문서 4개뿐이다. 꼬리표는 `Role: review-fix`, `Fix-By: test`, `Finding: RV-01`~`RV-06` 여섯 줄, `Agent-Session: payment-ops-1218-test`, `Agent-Model: deepseek-v4.1-flash`, `Batch: FEAT-payment-ops-tools-2026-12-18`이고 `Batch-Grade`는 없다. 담당 표에 다시 쓴 `test` 행(2026-12-18T10:28~10:43)과 계획 §7·실패 확인 고침도 맞다.
 
+#### 다시 보기(시험 이의 반영, e0cd783e0)
+
+**판정: 통과. 시험 이의 반영이 맞다. 시험을 고정한다(고정 커밋 e0cd783e0).**
+
+- **결제 없음 표본(TEST-01·TEST-02)**: `payment-tools.test.ts`의 `memoryStore`에서 기본 결제 인자를 없애고 `harness`가 `'payment' in o`로 생략(`defaultPayment()`)과 명시적 `payment: undefined`(결제 없음)를 가른다. 그래서 ⑦·⑩의 '결제 없음'은 정말 결제 행이 없어 `PAYMENT_NOT_FOUND`를, '취소 행 없음'은 결제가 있고 행이 없어 `CANCEL_ROW_MISSING`을 본다. 기존 거절 코드 단언은 그대로 두었고 두 상태가 같은 fake로 뭉개지지 않게 됐다.
+- **P-T80 ⑯ 표본 분리(TEST-03)**: ⑯이 원장 정리 표본(원장 10,000·`FAILED` attempt 1 8,000·결제사 성공 합 18,000·잔액 32,000)과 재전송 표본(원장 10,000·24시간 지난 `REQUESTED` attempt 0 8,000·기대 잔액 40,000·결제사 성공 합 10,000·잔액 40,000)을 각각 써서 `ledgerCorrectionCheck`·`refundResendCheck`가 계획 §5.3 조건대로 `eligible:true`가 되게 했다. 두 원문 모두 PII를 싣고 가림·사전 확인 JSON·실행 저장 결과·로그에 PII와 `"raw"`가 없는 기존 단언을 그대로 유지한다.
+- **payment 스키마(TEST-04)**: `payment-schema.test.ts`의 `KNOWN_MIGRATIONS`에 `[44, '0044_payment_ops_correction']`을 더해 SQL·스냅샷 목록이 0044와 맞는다. 다른 번호의 기존 항목과 단언은 바뀌지 않았다.
+- **확인**: `corepack pnpm --filter @peaket/payment-svc exec vitest run test/payment-tools-raw-lookup.test.ts test/payment-tools.test.ts test/payment-schema.test.ts` → 3파일 155개(18+57+80) 모두 통과. `e0cd783e0`의 변경 경로는 이 두 시험 파일과 계획 문서뿐이고, 꼬리표는 `Role: review-fix`, `Fix-By: test`, `Finding: TEST-01`~`TEST-04`, `Agent-Session: payment-ops-1218-test`, `Agent-Model: deepseek-v4.1-flash`, `Batch: FEAT-payment-ops-tools-2026-12-18`이다.
+
 ### 구현 리뷰
 
 **판정:** 구현 리뷰 담당이 제품 코드·마이그레이션·계약 생성물·콘솔·정본을 대조한 판정과 고침 필요 사항을 이 절에 적는다.
@@ -418,3 +427,4 @@ git diff --check
 | review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T10:45+09:00 | 2026-12-18T10:56+09:00 |
 | impl | payment-ops-1218-impl | deepseek-v4.1-flash | 2026-12-18T11:04+09:00 | 2026-12-18T11:38+09:00 |
 | test | payment-ops-1218-test | deepseek-v4.1-flash | 2026-12-18T11:38+09:00 | 2026-12-18T11:42+09:00 |
+| review | payment-ops-1218-review | deepseek-v4.1-flash | 2026-12-18T11:44+09:00 | 2026-12-18T11:51+09:00 |
