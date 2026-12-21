@@ -22,7 +22,7 @@
 | AD-03 | AD-02의 `sources`를 조립한 `GET /v1/partner/todo-summary`는 200이고 주소 없는 원천의 칸만 `null`이다. 지표는 그 원천만 `result="error"`다 |
 | AD-04 | 셋 다 없으면 `sources`가 없고 `missing`은 이름 셋이다(세 칸 `null`, 지표 없음. 지금과 같다) |
 | AD-05 | `sources.close()`는 주소가 없는 원천이 있어도 던지지 않는다 |
-| AD-06 | `deploy/workloads/core-svc/values.yaml`의 서비스 환경 값이 `PEAKET_IDENTITY_GRPC_URL: identity-svc-grpc:50051`, `PEAKET_PAYMENT_GRPC_ADDR: payment-svc-grpc:50051`, `PEAKET_TICKET_GRPC_URL: ticket-svc-grpc:50052`다. 포트는 메시 원천 `deploy/platform/mesh/port-allow.yaml`과 같다 |
+| AD-06 | `deploy/workloads/core-svc/values.yaml`의 서비스 환경 값이 `PEAKET_IDENTITY_GRPC_URL: identity-svc-grpc:50051`, `PEAKET_PAYMENT_GRPC_ADDR: payment-svc-grpc:50051`, `PEAKET_TICKET_GRPC_URL: ticket-svc-grpc:50052`다. 포트는 메시 원천 `deploy/platform/mesh/port-allow.yaml`과 같다. ② 기본 값 위에 로컬 데모 값을 겹쳐 렌더하면 core-svc 서비스에 세 이름이 한 번씩만 있고 값은 데모 주소다(RV-01) |
 
 ## 3. 공개 인터페이스
 
@@ -35,7 +35,7 @@
 | --- | --- | --- |
 | I-1 | 칸마다 비우기, 시작 경고에 비는 원천 이름 | core-svc `grpc-partner-todo-sources.ts`, `main.ts` |
 | I-2 | 개발 스택 core-svc에 ticket 주소 | `tools/local/dev-stack.mjs` |
-| I-3 | 배포 값 셋 | `deploy/workloads/core-svc/values.yaml` |
+| I-3 | 배포 값 셋. 로컬 데모 값은 같은 이름 셋(`PEAKET_IDENTITY_GRPC_URL`·`PEAKET_PAYMENT_GRPC_ADDR`·`PEAKET_TICKET_GRPC_URL`)을 최상위 `env`에서 `service.env`로 옮긴다(최상위에 두면 기본 값이 이겨 메시 없는 로컬에서 주소가 풀리지 않는다, RV-01) | `deploy/workloads/core-svc/values.yaml`, `deploy/envs/local/demo/core-svc.yaml` |
 
 I-2는 시험 없음: 실행 스크립트 안의 환경 값이라 글 대조 시험은 구현을 베낄 뿐이다. 스택 값으로 화면을 띄워 확인한다.
 
@@ -69,7 +69,62 @@ I-2는 시험 없음: 실행 스크립트 안의 환경 값이라 글 대조 시
 | --- | --- | --- | --- | --- |
 | plan | aaba4ad4-9f50-482c-a36c-4319902924c4 | claude-opus-5-6 | 2026-12-22T06:45+09:00 | 2026-12-22T06:50+09:00 |
 | test | a6227e67528fcdf0f | claude-opus-5-6 | 2026-12-22T06:50+09:00 | 2026-12-22T06:56+09:00 |
+| review | af81736ddd400f7d6 | claude-opus-5-6 | 2026-12-22T06:58+09:00 | 2026-12-22T07:17+09:00 |
 
 ## 리뷰
 
-리뷰 담당이 적는다.
+### 시험 리뷰
+
+- **본 것**: 커밋 `8d58c0116`(시험 셋), 계획 전체, ADR-0506, 메시 원천 `deploy/platform/mesh/port-allow.yaml`, 시험 안티패턴 지침, 지금 어댑터·집계·`main.ts`, 로컬 데모 값. 2026-12-22에 돌렸다.
+
+#### AD 덮개
+
+| AD | 시험 | 판정 |
+| --- | --- | --- |
+| AD-01 | 통합 ① | 덮음. 값 셋과 서버마다 호출 한 번, `missing`이 빈 배열인지 본다 |
+| AD-02 | 단위 ①~⑧, 통합 ⑨~⑭ | 덮음. 하나·둘 빠진 여섯 경우 모두 이름·코드·있는 원천의 값을 본다. 빈 문자열은 ticket 하나로만 본다 |
+| AD-03 | 통합 ①~⑥ | 덮음. 응답 본문 전체와 지표 표본 전체를 견준다. 칸 값이 2·1·3이라 뒤바뀌면 걸린다 |
+| AD-04 | 단위 ①~③ | 덮음(지금도 통과하는 회귀 시험) |
+| AD-05 | 통합 ⓪~⑥ | 덮음. 던지지 않는 것과 있는 원천이 실제로 닫히는 것을 함께 본다 |
+| AD-06 | `workloads.test.mjs` AD-06 ① | 글자 그대로는 덮음. 같은 값이 로컬 데모를 깨는 것은 못 잡는다(RV-01) |
+
+- **'네트워크를 부르지 않음'을 `setImmediate` 차례로 보는 것 — 받아들임.** 이미 거부된 약속은 마이크로태스크에서 끝나 `setImmediate`보다 늘 먼저다. 시간 길이가 아니라 이벤트 루프의 차례라 기계가 느려도 뒤집히지 않는다. 변이 여덟을 함께 돌려 몰린 상태에서도 참고 구현은 통과했다. 거부를 타이머나 `setImmediate`로 일부러 늦추는 구현만 부당하게 막는데, 그럴 까닭이 없다.
+- **가짜 부품**: 문제 없음. 원천 셋은 진짜 처리기와 메모리 저장소이고 호출 수만 앞에서 센다. 업무 로직을 바꾼 곳은 없다. `as unknown as`에는 `type-escape` 표기가 있다.
+
+#### 틀린 구현을 잡는지
+
+어댑터 원본을 메모리에서만 바꾸는 저장소 밖 설정으로 core-svc 시험 31개를 돌렸다(Vitest 변환 캐시를 끔. 켜 두면 앞 변이의 결과가 다시 쓰인다).
+
+| 구현 | 결과 |
+| --- | --- |
+| 맞는 참고 구현 | 31 통과 |
+| 주소가 없으면 닫힌 포트로 잇는다 | 6 실패(AD-02 ①~⑥) |
+| 거부 코드가 `UNKNOWN`이다 | 13 실패(AD-02) |
+| `close()`가 없는 원천에서 던진다 | 25 실패(AD-02·03·05. 뒷정리의 `close()`도 던진다) |
+| `close()`가 ticket을 닫지 않는다 | 4 실패(AD-05) |
+| 셋 다 없어도 `sources`를 만든다 | 3 실패(AD-04) |
+| 주소가 빠졌을 때 틀린 모양의 주소를 없는 것으로 넘긴다 | 1 실패(AD-02 ⑧) |
+| 주소가 다 있으면 `missing`이 `undefined`다 | 1 실패(AD-01) |
+
+AD-06은 저장소 밖 사본의 `core-svc/values.yaml`에 값 셋을 넣어 끝까지 통과하는 것을 보았다(`workloads.test.mjs` 23, `mesh-policies.test.mjs` 30 모두 통과).
+
+#### 지적
+
+| 번호 | 심각도 | 무엇 | 근거 | 판정 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 중간 | **계획 I-3대로 구현하면 로컬 데모의 core-svc 원천 주소가 틀어지는데 모든 시험이 통과한다.** 데모는 `deploy/workloads/core-svc/values.yaml` 위에 데모 값을 겹친다. 데모 값은 같은 이름 셋을 최상위 `env`에 두고, 기본 값은 `service.env`에 들어간다. 렌더하면 이름마다 둘이 나오고 뒤에 오는 `service.env`(`identity-svc-grpc:50051` 등)가 이긴다. 메시 없는 로컬에는 그 Service가 없다. 할 일 카드뿐 아니라 core-svc가 identity·payment·ticket gRPC를 쓰는 다른 경로도 끊긴다. 데모·차트 시험의 결과는 값을 넣기 전후가 같아 이것을 잡지 못한다 | `deploy/envs/local/demo/core-svc.yaml:22·27·47`, 겹치는 자리 `tools/local/cluster.mjs`의 '워크로드' 단계, 같은 함정을 적은 `deploy/envs/local/demo/ops-svc.yaml:27~31`. `helm template`으로 재현 | **고쳐야 고정 가능.** 기본 값과 데모 값을 겹쳐 렌더한 core-svc에서 세 이름이 한 번씩만 나오고 데모 주소인지 보는 시험(AD-06 ②)을 더한다. 계획 I-3에는 데모 값 셋을 `service.env`로 옮기는 일을 더한다 |
+| RV-02 | 중간(배포, 시험 밖) | 짧은 이름 `payment-svc-grpc`·`ticket-svc-grpc`는 core 네임스페이스의 파드에서 풀리지 않는다. 두 Service는 `purchase`·`ticket` 네임스페이스에 있고 `deploy/`에 DNS 검색 설정이 없다. 그래서 AD-06을 지켜도 운영에서는 정산 이의·이상 표시 칸이 빈다. ops-svc·purchase-svc의 `queue-svc-grpc:50051`도 같은 꼴이라 이번에 생긴 문제가 아니다. 클러스터에서 확인하지는 않았다 | `deploy/platform/mesh/policies.yaml`의 `payment-svc-grpc`(namespace purchase), 짧은 꼴만 받는 MS-11(`mesh-policies.test.mjs:989`), 전체 이름을 쓰는 예 `deploy/jobs/access-review.yaml:102` | 고정을 막지 않음. AD-06은 정본(ADR-0285 결정 5, MS-11)의 꼴을 따랐다. 주소 꼴은 메시 쪽에서 따로 정하고, G-3이 다 풀렸다고 적지 않는다 |
+| RV-03 | 낮음(구현 때 볼 것) | `missing`이 늘 배열이 되면 `main.ts`의 `if (partnerTodo.missing)`이 늘 참이라 주소가 다 있어도 이름 없는 경고가 나온다. 시험은 `main.ts`를 보지 않는다 | `services/core-svc/src/main.ts:222` | 고정을 막지 않음. 구현이 길이로 가른다(I-1) |
+
+#### 실패 확인 대조
+
+| 명령 | 계획 | 다시 돌림 | 까닭 |
+| --- | --- | --- | --- |
+| core 단위 | 11 가운데 8 실패 | 같음 | 같다: '원천이 조립되지 않았다' 7, ⑧은 던지지 않음 |
+| core 통합 | 20 가운데 19 실패 | 같음 | 같다: AD-01은 `missing`이 `undefined`, 나머지 18은 조립되지 않음 |
+| 배포 값 | 23 가운데 1 실패 | 같음 | 같다: AD-06 ①만 실패 |
+
+#### 판정
+
+- **고정 안 함.** RV-01을 고친 뒤 더한 시험만 다시 보고 고정한다.
+- core-svc 시험 둘과 AD-06 ①은 고칠 것이 없다.
