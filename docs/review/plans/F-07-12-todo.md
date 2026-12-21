@@ -149,6 +149,7 @@
 | review | 53642b45-d6d1-430e-89b5-ad21e688e542 | claude-opus-5-5 | 2026-12-22T05:00+09:00 | 2026-12-22T05:15+09:00 |
 | impl | 0d34ad33-33e8-4011-955f-96fce37488b0 | claude-opus-5-5 | 2026-12-22T05:23+09:00 | 2026-12-22T06:05+09:00 |
 | test | 815fc9b9-ee5f-4345-b302-bb903a4e6b01 | claude-opus-5-6 | 2026-12-22T06:08+09:00 | 2026-12-22T06:13+09:00 |
+| review | 53642b45-d6d1-430e-89b5-ad21e688e542 | claude-opus-5-6 | 2026-12-22T06:17+09:00 | 2026-12-22T06:19+09:00 |
 
 ## 리뷰
 
@@ -250,6 +251,28 @@
 - **시험을 고정한다.** RV-01·RV-02·RV-03·RV-05는 고침을 확인했다. 고정 기준은 이 커밋, 곧 시험 파일을 바꾼 마지막 시험 쪽 커밋 `45e570cac` 뒤의 리뷰 커밋이다.
 - 고정의 조건: `383505926`을 꼬리말만 `Role: review-fix`로 고쳐 다시 만들 때 시험 파일 내용이 바뀌지 않아야 한다. 내용이 바뀌면 고친 곳을 다시 본다. (다시 만든 `45e570cac`의 트리가 `383505926`과 같아 조건을 채웠다.)
 - 열린 항목: RV-06(CLAUDE.md 줄, 구현 커밋 전), 낮음 지적 RV-04·07·08·09(고정을 막지 않음).
+
+### 메시 시험 표 리뷰(2026-12-22, `f678ff0f1..fd8af2869`)
+
+구현 뒤에 시험 담당이 더한 메시 시험 정본 표(`deploy/platform/mesh/test/mesh-policies.test.mjs`의 `GRPC`) 네 줄과 §7.2·담당 표만 보았다. 구현 코드는 보지 않았다(B 기능).
+
+| 서비스 | 표의 부르는 쪽 | 정본 | 판정 |
+| --- | --- | --- | --- |
+| `peaket.purchase.v1.PurchaseQuotaService` | queue-svc만 | `quota.proto` 머리 주석 "부르는 쪽: queue-svc만", ADR-0498 결정 1·5 | 맞음 |
+| `peaket.payment.v1.PartnerTodoQueryService` | core-svc만 | `partner_todo.proto` 머리 주석 "부르는 쪽: core-svc만", ADR-0506 결정 1 | 맞음 |
+| `peaket.identity.v1.PartnerTodoQueryService` | core-svc만 | 위와 같음 | 맞음 |
+| `peaket.ticket.v1.PartnerTodoQueryService` | core-svc만 | 위와 같음 | 맞음 |
+
+- **단언**: 느슨해지지 않았다. 시험 파일에서 바뀐 것은 표의 네 항목과 그 주석(더하기 8줄)뿐이고, 지우거나 고친 줄은 없다. 표에 든 서비스는 MS-09가 메서드마다 부르는 쪽을 정확히 견주므로 검사 범위가 넓어졌다.
+- **틀린 값을 잡는지**: 표의 부르는 쪽을 하나씩 틀리게 바꾼 임시 사본 넷을 돌렸다(커밋하지 않고 지움). 넷 다 MS-09에서 실패했고, `PurchaseQuotaService`를 core-svc로 바꾼 것은 MS-02·MS-10에서도 실패했다.
+- **실행**: `node --test deploy/platform/mesh/test/mesh-policies.test.mjs`는 30개 모두 통과(실패·건너뜀 0)다. 부모 `f678ff0f1`의 시험 파일로는 27 통과·3 실패(MS-02·MS-08·MS-10)라 §7.2의 글과 맞다. `node tools/ci/mesh-policies.mjs --check`는 끝 코드 0이다.
+- **지적**: 없음. **판정: 네 줄을 받아들이고 메시 시험 표를 고정한다.** RV-06(CLAUDE.md 줄)의 상태는 이 리뷰의 범위가 아니다.
+- **역할 확인**: `node tools/ci/roles-check.mjs --base c862334c1^ --head HEAD`(이 리뷰 커밋 포함)의 출력:
+
+```text
+묶음 F-07-12-todo: 코드 커밋 8개(plan 1·test 2·impl 1·review 3·review-fix 1·verify 0·record 0·doc 0)
+통과: 묶음 1개, 커밋 8개
+```
 
 ## 8. 결정과 남은 질문
 
