@@ -139,10 +139,87 @@
 | --- | --- | --- | --- | --- |
 | plan | c1870866-86fe-4bc2-9e76-e39c9d3257dc | claude-opus-5-5 | 2026-12-21T20:20+09:00 | 2026-12-21T21:10+09:00 |
 | test | 815fc9b9-ee5f-4345-b302-bb903a4e6b01 | claude-opus-5-5 | 2026-12-21T20:30+09:00 | 2026-12-21T21:25+09:00 |
+| review | 53642b45-d6d1-430e-89b5-ad21e688e542 | claude-opus-5-5 | 2026-12-22T04:34+09:00 | 2026-12-22T05:05+09:00 |
 
 ## 리뷰
 
-(시험 리뷰 담당이 적는다.)
+### 시험 리뷰
+
+- **본 것**: `git diff c862334c1 5149c8d60`(proto 셋·contracts 생성물·proto README·시험 13파일·계획 §7), 계획 전체, ADR-0506, 정본(settlement §4.4·상태 표, identity §6.1, proto README §2), `docs/architecture.md` §8.6 4의 5, 시험 안티패턴 지침(`.claude/skills/peaket-test-antipatterns`). 시험 담당의 설명은 계획 §7에 적힌 것만 읽었다.
+- **기준 트리**: `5149c8d60`(구현 전). 2026-12-22에 아래 '실패 확인 대조'를 다시 돌렸다.
+
+#### AC 덮개
+
+| AC | 시험 | 판정 |
+| --- | --- | --- |
+| AC-01 | payment 메모리·Drizzle AC-01 ①④, gRPC ⑤⑥, core ⑦⑧, 끝에서 끝 ⑨ | 덮음. 다만 세지 않는 상태가 `DISPUTED`·`CONFIRMED`뿐이다(RV-03) |
+| AC-02 | payment 메모리·Drizzle AC-02 ①②(now+1ms 셈, now 안 셈, now를 ±1ms 옮긴 양쪽) | 덮음 |
+| AC-03 | ticket 메모리·Drizzle AC-03 ①②④, gRPC ③, 끝에서 끝 ⑤ | 덮음 |
+| AC-04 | identity 메모리·Drizzle AC-04 ①②③, gRPC ④, 끝에서 끝 ⑤ | 덮음(초대 만료 now·now+1ms 양쪽). 역할 유효 끝은 한쪽만(RV-09) |
+| AC-05 | 처리기 셋 AC-05 ①②③(저장소 실패), core AC-05 ①②③(한 원천·세 원천 실패, 모르는 답) | 덮음 |
+| AC-06 | core AC-06 ①(병렬·상한 뒤 null·timeout), 끝에서 끝 AC-06 ②(gRPC 데드라인) | 덮음. 상한을 재는 방식은 결정 판정 1 |
+| AC-07 | 처리기 셋 토큰 없음·틀림, 다른 호출자, 모양 틀림(500·501개 포함), core AC-07 ④, 끝에서 끝 ⑤ | 덮음. 호출자 머리가 **없는** 경우가 빠졌다(RV-02) |
+| AC-08 | 처리기 셋 응답 칸 목록과 proto 칸 목록 단언 | 덮음 |
+| AC-09 | core 지표 증분 단언(ok·error·timeout·too_many_events) | 덮음 |
+| AC-10 | core AC-10 ①~④(메모리), Drizzle ⑤~⑦ | 빈틈: 공연 중 회차가 메모리 쪽에 없고, 끝 시각 기준과 시작 시각 기준을 가르는 경우가 없다(RV-01) |
+
+- 실패 까닭: 모두 '메서드·모듈 없음' 또는 '원천을 부르지 않아 칸이 null·지표 없음'이다. 단언이 틀려서 실패하는 시험은 없었다(아래 대조).
+- 경계: 정산 이의 기한 now·now+1ms(양쪽, 메모리·DB 둘 다), 회차 500·501(core·ticket 처리기·Drizzle 모두), 30일은 29일·31일(결정 판정 4).
+
+#### 가짜 부품
+
+| 가짜 | 바꾼 경계 | 짝(타입) | 짝(행동) | 판정 |
+| --- | --- | --- | --- | --- |
+| `SourcesDouble`(core 단위) | 원천 포트 `PartnerTodoSources`(서비스 사이 경계, 허용 목록 안) | 구현 뒤 `AppModule.register`의 옵션 타입에 대입되어 진짜 포트와 맞는지 컴파일이 본다 | `partner-todo-sources.grpc.int.test.ts`가 진짜 어댑터 + 세 서비스 진짜 처리기로 같은 포트를 본다 | 문제 없음 |
+| `MemorySettlementStore`·`MemoryStaffAssignmentStore`·`MemoryScannerGateStore` | 저장소 포트 | 기존 `implements` 짝 | 같은 계약 파일(`test/partner-todo-*-contract.ts`)의 경우를 Drizzle 통합 시험이 돈다 | 문제 없음 |
+| `MemoryCatalogRepository.partnerTodoEventIds` | 저장소 포트 | 기존 짝 | **경우가 다르다**: 메모리는 시험 파일 안 `world()`, Drizzle은 통합 시험 안 따로 심은 경우 | RV-01 |
+| 처리기 시험의 `recording`·던지는 저장소 | 저장소 포트 | 포트 타입 | 값은 진짜 메모리 저장소가 낸다 | 문제 없음 |
+
+- 업무 로직(집계·null 접기·지표·대상 회차 고르기·처리기 검사)을 가짜로 바꾼 곳은 없다. `as unknown as`는 셋 다 `type-escape` 표기가 있다(gRPC 이름공간, 시험용 공연 행, 숫자 아닌 개수 흉내).
+
+#### 시험 담당이 넘긴 결정 넷
+
+1. **원천 상한을 가짜 `setTimeout`으로 재는 것 — 받아들임(고정 가능).** 구현 방식을 묶는 것은 맞다. 저장소에는 두 선례가 다 있다(`packages/platform/src/http-client.ts:133`은 `AbortSignal.timeout`, `services/core-svc/src/modules/catalog/application/fan-file-publisher.ts:56`은 `setTimeout` + `Promise.race`). 그러나 (가) 계획 §7.1이 공개 인터페이스로 밝혔고, (나) 맞지 않는 방식(`AbortSignal.timeout`, `node:timers/promises`의 `setTimeout`)으로 구현하면 시험이 멈추지 않고 `expect(done).toBe(true)`(`test/partner-todo.http.test.ts:261`)에서 바로 실패한다. 거짓 통과로 가는 길이 아니라 구현 담당이 알아챌 실패다. 구현 담당은 전역 `setTimeout`을 쓰고 `node:timers/promises`를 쓰지 않는다(§7.1에 이 한 줄을 더해 두면 좋다, RV-05).
+2. **'내부 경로 HTTP 시험'을 gRPC 처리기 시험으로 갈음한 것 — 맞음.** ADR-0506 결정 1(셋 다 gRPC)이 계획 §6보다 뒤의 판단이고, 처리기 시험이 토큰·호출자·모양·응답 칸·직렬화까지 본다. 계획 §6 표의 글은 낡았다(RV-05).
+3. **core 시험을 새 파일 `test/partner-todo.http.test.ts`에 둔 것 — 맞음.** 시험마다 새 서비스와 원천 대역이 필요하고, 원천을 넘기지 않은 조립(PH-08·S-T42 ⑤)은 옛 파일이 그대로 지킨다. 시험 이름은 `F-07-12-todo AC-NN ①` 꼴이라 계획 §4의 'PH-08 계열' [가정]과 다르다. 장부 범위를 정할 때(감독 몫) 이 이름을 쓰면 된다.
+4. **30일 경계를 29일·31일로만 시험한 것 — 받아들임.** 정본·ADR-0506은 '끝난 지 30일 [가정] 안'만 말하고 정확히 30일의 포함 여부를 정하지 않았다. 29일은 들고 31일은 빠진다는 단언이면 [가정] 값의 뜻은 지킨다. 다만 29·31일 회차 둘 다 시작과 끝이 30일 같은 쪽에 있어서 '끝 시각 기준'을 '시작 시각 기준'과 가르지 못한다. 이것은 RV-01로 고친다.
+
+#### 지적
+
+| 번호 | 심각도 | 무엇 | 근거(파일:줄) | 판정 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 중간(통과 기준 AC-10) | 대상 회차 창의 경우가 모자라고 메모리·Drizzle 경우가 다르다. ① 메모리 `world()`에 **공연 중 회차**(시작은 지났고 끝은 앞)가 없다. 그래서 메모리 구현이 `startsAt >= now OR (endsAt <= now AND endsAt > now-30일)`처럼 공연 중 회차를 빠뜨려도 core 단위 시험이 모두 통과한다. 이상 표시는 공연 중에 생기므로 가장 중요한 회차다. ② 어느 쪽에도 시작과 끝이 30일 경계를 사이에 두는 회차가 없어, `startsAt > now-30일`(시작 기준)로 짜도 메모리·Drizzle 시험이 모두 통과한다(29일 회차는 시작도 30일 안, 31일 회차는 끝도 30일 밖). ADR-0506 결정 2는 '끝난 지' 기준이다 | `services/core-svc/test/partner-todo.http.test.ts:92~102`, `services/core-svc/test-int/partner-todo-event-ids.int.test.ts:78~84` | **고쳐야 고정 가능.** 다른 세 서비스처럼 대상 회차 경우를 계약 파일 하나(예 `test/partner-todo-event-ids-contract.ts`)로 빼서 메모리·Drizzle이 같이 돌게 하고, 공연 중 회차와 '31일 전 시작·29일 전 끝'(들어감) 회차를 더한다 |
+| RV-02 | 중간(보안, AC-07·ASVS 8.2) | 처리기 셋 모두 **토큰은 맞고 호출자 머리가 없는** 호출을 시험하지 않는다. 저장소에는 머리가 없으면 통과시키는 선례(`caller && caller !== 'ops-svc'`)가 있어, 그것을 베끼면 시험은 통과하지만 proto 주석("core-svc가 아니면 PERMISSION_DENIED")과 어긋난다 | `services/payment-svc/test/partner-todo-settlement.test.ts:216~227`, `services/identity-svc/test/partner-todo-staff.test.ts:172~181`, `services/ticket-svc/test/partner-todo-gate.test.ts:154~162`; 선례 `services/core-svc/src/modules/catalog/inbound/publish-home-layout.grpc.ts:84~85`; 계약 `docs/api/proto/peaket/*/v1/partner_todo.proto` 머리 주석 | **고쳐야 고정 가능.** 세 시험에 `md(TOKEN)`(호출자 없음) → `PERMISSION_DENIED`와 저장소 안 읽음을 더한다 |
+| RV-03 | 중간(통과 기준 AC-01·P-01) | 세지 않는 정산서 상태가 `DISPUTED`·`CONFIRMED`뿐이다. P-01은 `NOTIFIED`만 센다고 정했는데, `status NOT IN ('DISPUTED','CONFIRMED')`로 짜도 통과한다. 다시 계산(`NOTIFIED → CALCULATED`)이나 새 판으로 밀린 옛 판(`SUPERSEDED`)은 기한이 남은 채 있을 수 있다 | `services/payment-svc/test/partner-todo-settlement-contract.ts:61~79`; 정본 `docs/features/settlement.md` 상태 표(NOTIFIED 행 '다음'에 CALCULATED) | **고쳐야 고정 가능.** 계약 파일에 기한이 남은 `SUPERSEDED`·`CALCULATED`(가능하면 `HELD`도) 행을 더한다. 기대값은 그대로다 |
+| RV-04 | 낮음 | 처리기 시험의 저장소 오류 경로가 `INTERNAL`·`UNAVAILABLE` 둘 다 받는다. 계획 §7.1과 같고 core는 둘 다 error로 접으므로 문제 없다(기록만) | 처리기 셋 AC-05 ①②③ | 고정 가능 |
+| RV-05 | 낮음(문서) | 계획 §6 표가 아직 '내부 경로 HTTP 시험'과 `partner-home.http.test.ts`를 말한다. §7.1이 갈음을 적었지만 §6만 읽는 구현 담당이 헷갈린다. §7.1 core 집계 줄에 '전역 `setTimeout`(`node:timers/promises`·`AbortSignal.timeout` 아님)'을 밝히면 결정 판정 1의 함정이 없어진다 | `docs/review/plans/F-07-12-todo.md` §6 AC-01·AC-04 줄, §7.1 'core 집계' | 고정 가능(시험 반영 커밋에 함께 고치기를 권함) |
+| RV-06 | 낮음(문서) | `CLAUDE.md` '의존 선언 밖 상대 경로 가져오기' 문단에 새 core 통합 시험(`test-int/partner-todo-sources.grpc.int.test.ts`)이 payment-svc·identity-svc·ticket-svc 원본(`settlement`·`session`·`scanner`의 메모리 저장소와 `inbound/partner-todo.grpc.ts`)과 세 서비스의 `test/partner-todo-*-contract.ts`를 읽는다는 줄이 없다. 지금 문단의 core-svc 통합 시험 줄은 ticket-svc 원본을 F-06-1-int 몫으로만 적는다. 없으면 세 서비스의 처리기나 계약 파일을 고칠 때 core 통합 시험을 돌리지 않게 된다(`--affected`가 못 잡는다) | `CLAUDE.md` '큰 그림' 마지막 줄, `services/core-svc/test-int/partner-todo-sources.grpc.int.test.ts:131~136·192~194` | 고정 가능. 의존을 만든 것은 시험 커밋이니 시험 반영 커밋에 넣기를 권한다(계획 §7.2는 구현 몫으로 둠). 늦어도 구현 커밋 전 |
+| RV-07 | 낮음 | Drizzle 시험 이름 'AC-03 ④ … 한 쿼리로 센다'가 쿼리 수를 단언하지 않는다(이름만 달린 주장) | `services/ticket-svc/test-int/partner-todo-gate.int.test.ts:227~230` | 고정 가능. 이름에서 '한 쿼리로'를 빼거나 I-06 EXPLAIN 확인으로 넘긴다 |
+| RV-08 | 낮음 | 같은 회차 ID가 두 번 들어온 목록을 시험하지 않는다(메모리 구현이 회차마다 더하면 두 번 셀 수 있다). core는 겹치지 않는 목록을 넘기므로 지금은 생기지 않는다 | `services/ticket-svc/test/partner-todo-gate.test.ts:113~122` | 고정 가능(기록만) |
+| RV-09 | 낮음 | 역할 유효 끝(`valid_until`)은 now−1ms(안 셈) 한쪽만 있고 now·now+1ms가 없다. [가정] 값이라 큰 문제는 아니다 | `services/identity-svc/test/partner-todo-staff-contract.ts:55~56` | 고정 가능 |
+
+#### 실패 확인 대조
+
+2026-12-22, 기준 `5149c8d60`, 이 worktree에서 `corepack pnpm install --frozen-lockfile`와 의존 패키지 build 뒤 계획 §7의 명령 여덟을 그대로 돌렸다. 통합 시험은 한 번에 하나씩 돌렸고, 시험 컨테이너는 시험이 스스로 `docker rm -f -v`로 지웠다(남은 것 없음).
+
+| 명령(계획 §7 차례) | 계획 | 다시 돌림 | 까닭 대조 |
+| --- | --- | --- | --- |
+| payment 단위 | 8/8 실패 | 8/8 실패 | 같다: `disputeDueSummary가 없다`(3), `partnerTodoQueryHandlers가 없다`(5) |
+| identity 단위 | 7/7 | 7/7 | 같다: `countPendingInvitations가 없다`(3), 처리기 없음(4) |
+| ticket 단위 | 6/6 | 6/6 | 같다: `countOpenFlags가 없다`(2), 처리기 없음(4) |
+| core 단위 | 11/11 | 11/11 | 같다: 원천을 부르지 않아 세 칸 null·호출 0번(9), 지표 증분 없음, `partnerTodoEventIds가 없다`(1). AC-05 ②③은 지금 트리도 세 칸이 null이라 응답 본문 단언은 지나가고 지표 증분 단언에서 실패한다. 원천을 부르지 않는 구현은 지표 단언이 막으므로 올바른 까닭이다 |
+| payment 통합 | 3/3 | 3/3 | 같다: `DrizzleSettlementStore.disputeDueSummary가 없다`. 심기는 실제 DB 제약을 통과했다 |
+| identity 통합 | 3/3 | 3/3 | 같다: `DrizzleStaffAssignmentStore.countPendingInvitations가 없다`, 심기·상태 바꾸기 통과 |
+| ticket 통합 | 3/3 | 3/3 | 같다: `DrizzleScannerGateStore.countOpenFlags가 없다`, 심기 통과 |
+| core 통합 둘 | 6/6 | 6/6 | 같다: `partnerTodoEventIds가 없다`(3), payment 처리기 모듈 없음(3, `beforeAll`이 남긴 같은 까닭). 회차 507개 심기는 통과 |
+
+- 단언 값이 틀려서 나는 실패는 없었다. 맞는 구현에서 통과하는지는 이 리뷰에서 따로 보지 않았다(계획 §7의 payment 참고 구현 확인만 있다).
+
+#### 판정
+
+- **지금은 고정하지 않는다.** RV-01·RV-02·RV-03(중간, 통과 기준·보안)을 시험 담당이 `Fix-By: test` 커밋(`Finding: RV-01` 등)으로 고친 뒤, 리뷰 담당이 고친 곳만 다시 보고 이 절에 '다시 보기'를 적으면 고정한다.
+- RV-04~RV-09는 고정을 막지 않는다. RV-05·RV-06은 같은 시험 반영 커밋에 함께 넣기를 권한다.
+- 시험 담당이 넘긴 결정 넷은 모두 받아들인다(4는 RV-01로 보강).
 
 ## 8. 결정과 남은 질문
 
