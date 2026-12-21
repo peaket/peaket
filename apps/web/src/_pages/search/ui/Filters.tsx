@@ -507,7 +507,7 @@ function VenueFields({ p, apply, onFindVenue }: { p: FiltersProps; apply: (f: Se
           })}
         </div>
       ) : (
-        <p className="t-sm muted">고른 공연장이 없습니다</p>
+        <p className="t-sm muted">공연장을 선택해 주세요</p>
       )}
       <button className="btn btn-outline w-full justify-between" type="button" onClick={onFindVenue} aria-haspopup="dialog">
         <span className="row" style={{ gap: 6 }}>
