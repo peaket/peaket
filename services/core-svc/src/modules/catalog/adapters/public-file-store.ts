@@ -1,14 +1,18 @@
 // PublicFileStore 어댑터 둘(ADR-0260 결정 6): 메모리(시험)와 로컬 폴더(개발, PEAKET_PUBLIC_FILE_DIR). S3 어댑터는 HOT-200(이미지의 S3 어댑터와 같은 단계)이다.
 // 키는 공개 위치 `v1/events/{회차 UUID}/seatmap-layouts/{1 이상 정수}.json`과 준비 위치 `staging/` + 같은 꼴만 받는다(그 밖은 던진다, seat-hold ASVS 5.3.2).
 // 준비 위치는 승인 이력이 있는 공연의 재승인 대기 판이라 공개 서빙 밖에 둔다(추천 적용 2026-11-10 리뷰 H3). 로컬 폴더는 뿌리 밖으로 나가지 못한다.
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
-import type { PublicFileStore } from '../domain/seatmap-ports.js';
+import type { PublicFile, PublicFileStore } from '../domain/seatmap-ports.js';
 
-const KEY = /^(staging\/)?v1\/events\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/seatmap-layouts\/[1-9]\d{0,8}\.json$/;
+const KEY = /^(staging\/)?v1\/events\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/seatmap-layouts\/([1-9]\d{0,9})\.json$/;
+const U32_MAX = 4_294_967_295;
+/** 팬 파일의 정적 머리(ADR-0260 결정 6). 판 번호가 이름에 들어가 덮어쓰지 않는다 */
+const FAN_FILE_META = { contentType: 'application/json; charset=utf-8', cacheControl: 'public, max-age=31536000, immutable' } as const;
 
 function checked(key: string): string {
-  if (!KEY.test(key)) throw new Error('정한 꼴이 아닌 공개 파일 키');
+  const m = KEY.exec(key);
+  if (!m || Number(m[2]) > U32_MAX) throw new Error('정한 꼴이 아닌 공개 파일 키');
   return key;
 }
 
@@ -18,6 +22,10 @@ export class MemoryPublicFileStore implements PublicFileStore {
 
   async put(key: string, bytes: Uint8Array, meta: { contentType: string; cacheControl: string }): Promise<void> {
     this.files.set(checked(key), { bytes, ...meta });
+  }
+  async get(key: string): Promise<PublicFile | undefined> {
+    const f = this.files.get(checked(key));
+    return f ? { bytes: f.bytes, contentType: f.contentType, cacheControl: f.cacheControl } : undefined;
   }
   async delete(key: string): Promise<void> {
     this.files.delete(checked(key));
@@ -51,6 +59,15 @@ export class LocalFolderPublicFileStore implements PublicFileStore {
       await rename(tmp, p);
     } catch (e) {
       await rm(tmp, { force: true });
+      throw e;
+    }
+  }
+  async get(key: string): Promise<PublicFile | undefined> {
+    try {
+      const bytes = await readFile(this.#path(key));
+      return { bytes, ...FAN_FILE_META };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw e;
     }
   }

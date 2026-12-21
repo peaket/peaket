@@ -120,7 +120,7 @@ function configOf(productionId: string, promoterId: string, e: SaleEventRow, rul
     endsAtMs: e.endsAt.getTime(),
     entryClosedAtMs: e.entryClosedAt?.getTime() ?? null,
     ...(e.commissionRateBp !== undefined ? { commissionRateBp: e.commissionRateBp } : {}),
-    ...(facts.layoutVersion !== undefined ? { layoutVersion: facts.layoutVersion } : {}),
+    ...(e.seatAssignment !== 'AUTO' && facts.layoutVersion !== undefined ? { layoutVersion: facts.layoutVersion } : {}),
     ...(facts.pgKey !== undefined ? { pgKey: facts.pgKey } : {}),
     ...(facts.pgTps !== undefined ? { pgTps: facts.pgTps } : {}),
     salePolicy: rules,

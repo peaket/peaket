@@ -6,6 +6,7 @@ import { problemName } from '../../shared/api/refresh.ts';
 export function alertFailureText(e: unknown, on: boolean, kind: 'open' | 'cancel' = 'open'): string {
   const type = problemName(e);
   if (type === 'subscription-limit') return '알림 신청 수를 넘었습니다. 관심 공연에서 쓰지 않는 알림을 꺼 주세요';
+  if (type === 'phone-verification-required') return '휴대폰 본인확인을 먼저 마쳐 주세요';
   // 취소표 알림 신청은 판매 종료 때 끝난다(ADR-0213 결정 5). 오픈 알림은 오픈 시각이 지나면 신청할 수 없다
   if (kind === 'cancel' ? type === 'sale-ended' : type === 'open-passed') return kind === 'cancel' ? '판매가 끝나 알림을 신청할 수 없습니다' : '오픈 시각이 지나 오픈 알림을 신청할 수 없습니다';
   // 홈 첫 JS에도 실리는 함수라 같은 글 꼴은 한 번만 적는다(첫 JS 예산, docs/frontend.md §5.8)

@@ -109,7 +109,17 @@ describe('검색(메모리)', () => {
     const byGenre = await get('/v1/search?genre=' + encodeURIComponent('뮤지컬') + '&includePast=true');
     expect(ListSearchResultsResponse.parse(json(byGenre)).items?.map((x) => x.productionId)).toEqual([P3]);
     const byPlace = await get(`/v1/search?placeId=${PLACE}`);
-    expect(ListSearchResultsResponse.parse(json(byPlace)).filterNames?.placeName).toBe('피켓홀');
+    const onePlace = ListSearchResultsResponse.parse(json(byPlace));
+    expect(onePlace.filterNames?.placeName).toBe('피켓홀');
+    expect(onePlace.filterNames?.placeNames).toEqual(['피켓홀']);
+    const missing = '00000000-0000-4000-8000-000000000000';
+    const byPlaces = await get(`/v1/search?placeId=${missing},${PLACE}`);
+    expect(byPlaces.statusCode).toBe(200);
+    const multiPlace = ListSearchResultsResponse.parse(json(byPlaces));
+    expect(multiPlace.filterNames?.placeName).toBeNull();
+    expect(multiPlace.filterNames?.placeNames).toEqual(['피켓홀']);
+    expect(multiPlace.items?.map((x) => x.productionId)).toEqual(expect.arrayContaining([P1, P2]));
+    expect(multiPlace.items?.some((x) => x.productionId === P3)).toBe(false);
     const byArtist = await get(`/v1/search?artistId=${ARTIST}`);
     expect(ListSearchResultsResponse.parse(json(byArtist)).items?.map((x) => x.productionId)).toEqual([P1, P2]);
     const byDate = await get('/v1/search?dateFrom=2026-12-01&dateTo=2026-12-31');

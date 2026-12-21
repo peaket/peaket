@@ -160,9 +160,15 @@ export class DrizzleHomeFeedSource implements HomeFeedSource {
   }
 }
 
-function bannerImageUrl(origin: string, imageKey: string): string {
+/**
+ * 게시된 배너 이미지 키에서 계약(openapi `HomeFeed.banners[].imageUrl`)의 기준 주소를 만든다.
+ * image_key는 공개 파생본의 실제 키(`banner/{imageId}/{파일}`)이므로, 화면이 `{기준 주소}/{폭}.{형식}`을
+ * 붙일 수 있도록 파일 이름을 뺀 `banner/{imageId}`까지만 돌려준다.
+ */
+export function bannerImageUrl(origin: string, imageKey: string): string {
   if (/^https?:\/\//i.test(imageKey)) return imageKey;
   const base = origin.replace(/\/+$/, '');
   const key = imageKey.replace(/^\/+/, '');
-  return `${base}/${key}`;
+  const banner = /^banner\/([^/]+)\/[^/]+$/.exec(key);
+  return `${base}/${banner ? `banner/${banner[1]}` : key}`;
 }

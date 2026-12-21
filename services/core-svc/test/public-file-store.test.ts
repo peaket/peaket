@@ -63,4 +63,18 @@ describe('공개 파일 키(ADR-0260 결정 6)', () => {
     expect(s.files.get(`v1/events/${E}/seatmap-layouts/1.json`)).toMatchObject(META);
     for (const k of BAD) await expect(s.put(k, new Uint8Array([1]), META), k).rejects.toThrow();
   });
+
+  test('공개 파일 읽기는 키 그대로 바이트와 정적 머리를 주고 없으면 undefined다', async () => {
+    const bytes = new TextEncoder().encode('{"columns":[]}');
+    for (const s of [new LocalFolderPublicFileStore(root), new MemoryPublicFileStore()]) {
+      await s.put(`v1/events/${E}/seatmap-layouts/3.json`, bytes, META);
+      const got = await s.get(`v1/events/${E}/seatmap-layouts/3.json`);
+      expect(got).toBeDefined();
+      expect(Array.from(got!.bytes)).toEqual([...bytes]);
+      expect(got).toMatchObject({ contentType: META.contentType, cacheControl: META.cacheControl });
+      expect(await s.get(`v1/events/${E}/seatmap-layouts/4.json`)).toBeUndefined();
+      for (const k of BAD) await expect(s.get(k), k).rejects.toThrow();
+      await s.delete(`v1/events/${E}/seatmap-layouts/3.json`);
+    }
+  });
 });

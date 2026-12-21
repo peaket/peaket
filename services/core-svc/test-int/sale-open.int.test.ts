@@ -20,7 +20,7 @@ import {
   type SaleOpenResult,
   saleConfigMaintenanceTasks,
 } from '../src/modules/catalog/index.js';
-import { event, eventSaleConfig, place, production, promoter } from '../src/modules/catalog/adapters/db/schema.js';
+import { event, eventSaleConfig, place, production, promoter, venue } from '../src/modules/catalog/adapters/db/schema.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -191,6 +191,30 @@ describe('승인 뒤 판매 열기·대기열 사본(실제 PostgreSQL·Valkey)'
     const rowAfter = await configRow(m.eventIds[0]!);
     expect(rowAfter?.rev).toBe(rowBefore?.rev);
     expect(rowAfter?.payload).toEqual(rowBefore?.payload);
+  });
+
+  // S-T41 승인 사본은 직접 선택 회차의 게시한 좌석맵 판을 싣고 자동 배정 회차는 싣지 않는다
+  test('S-T41 ⑫_승인사본은_게시한좌석맵판을_직접선택회차에만_싣는다', async () => {
+    const m = await makeSubmitted([startsAtMs(10), startsAtMs(11)]);
+    const venueId = randomUUID();
+    await admin.db.insert(venue).values({ id: venueId, kind: 'LAYOUT', promoterId: TENANT, layoutVersion: 2, versionSeq: 2, publishedVersion: 2, canvasWidth: 100, canvasHeight: 100 });
+    await admin.pool.query(`update event set venue_id = $1, seat_assignment = 'PICK' where id = $2`, [venueId, m.eventIds[0]]);
+    await admin.pool.query(`update event set venue_id = $1, seat_assignment = 'AUTO' where id = $2`, [venueId, m.eventIds[1]]);
+    saleOpen.calls.length = 0;
+    saleOpen.handler = async () => 'opened';
+    const r = await approval(m.productionId, [
+      { eventId: m.eventIds[0]!, scale: 'SMALL' },
+      { eventId: m.eventIds[1]!, scale: 'SMALL' },
+    ]);
+    expect(r.statusCode).toBe(200);
+    const pick = m.eventIds[0]!;
+    const auto = m.eventIds[1]!;
+    expect((await cfgOf(pick)).layoutVersion).toBe('2');
+    expect(JSON.parse((await cfgOf(pick)).config ?? '{}').layoutVersion).toBe(2);
+    expect((await configRow(pick))?.payload).toMatchObject({ layoutVersion: 2 });
+    expect('layoutVersion' in (await cfgOf(auto))).toBe(false);
+    expect(JSON.parse((await cfgOf(auto)).config ?? '{}').layoutVersion).toBeUndefined();
+    expect((await configRow(auto))?.payload).not.toHaveProperty('layoutVersion');
   });
 
   test('S-T41 ⑥_ 취소 회차는 sale-open을 부르지 않고 UPCOMING·사본에도 넣지 않는다(B11)', async () => {

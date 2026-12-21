@@ -58,7 +58,8 @@ export interface SearchDocument {
 export interface SearchQuery {
   q: string;
   genre?: Genre;
-  placeId?: string;
+  /** 공연장 ID 목록. 하나라도 일치하면 결과에 넣는다 */
+  placeId?: readonly string[];
   artistId?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -98,7 +99,7 @@ export interface SearchOutcome {
   query: { normalized: string; converted?: { from: string; to: string } | null };
   didYouMean: string | null;
   relaxedTotal: number | null;
-  filterNames?: { placeName: string | null; artistName: string | null };
+  filterNames?: { placeName: string | null; placeNames: string[]; artistName: string | null };
   related?: { basis: { kind: 'ARTIST' | 'PLACE' | 'UPCOMING_POPULAR'; id?: string | null; name?: string | null }; items: SearchCard[] } | null;
 }
 
@@ -272,13 +273,13 @@ const overlapDates = (d: SearchDocument, from?: string, to?: string): boolean =>
   return true;
 };
 
-const hasFilters = (q: SearchQuery): boolean => q.genre !== undefined || q.placeId !== undefined || q.artistId !== undefined || q.dateFrom !== undefined || q.dateTo !== undefined || q.status !== undefined;
+const hasFilters = (q: SearchQuery): boolean => q.genre !== undefined || (q.placeId?.length ?? 0) > 0 || q.artistId !== undefined || q.dateFrom !== undefined || q.dateTo !== undefined || q.status !== undefined;
 
 function filterDocs(docs: readonly SearchDocument[], q: SearchQuery, grades: Map<string, Grade> | null): SearchDocument[] {
   return docs.filter((d) => {
     if (!q.includePast && d.saleStatus === 'ENDED') return false;
     if (q.genre !== undefined && d.genre !== q.genre) return false;
-    if (q.placeId !== undefined && d.placeId !== q.placeId) return false;
+    if (q.placeId !== undefined && q.placeId.length > 0 && (d.placeId === undefined || !q.placeId.includes(d.placeId))) return false;
     if (q.artistId !== undefined && !d.artists.some((a) => a.artistId === q.artistId)) return false;
     if (q.status !== undefined && d.saleStatus !== q.status) return false;
     if (!overlapDates(d, q.dateFrom, q.dateTo)) return false;
@@ -477,12 +478,17 @@ export function searchDocuments(docs: readonly SearchDocument[], q: SearchQuery,
   const query = q.q.trim();
   const graded = query === '' ? { grades: new Map<string, Grade>(), converted: null } : matchGrades(index ?? indexDocuments(docs), query, q.noConvert);
   const ranked = rankMatched(docs, q, graded);
-  const placeName = q.placeId !== undefined ? (docs.find((d) => d.placeId === q.placeId)?.placeName ?? null) : null;
+  const placeIds = q.placeId ?? [];
+  const placeNames = placeIds.flatMap((id) => {
+    const name = docs.find((d) => d.placeId === id)?.placeName;
+    return name ? [name] : [];
+  });
+  const placeName = placeIds.length === 1 ? (placeNames[0] ?? null) : null;
   const artistName = q.artistId !== undefined ? (docs.flatMap((d) => d.artists).find((a) => a.artistId === q.artistId)?.name ?? null) : null;
   return finishSearch(ranked, q, {
     didYouMean: ranked.needsDidYouMean ? didYouMeanOf(docs, query) : null,
     related: relatedSync(memoryRelated(docs), ranked),
-    filterNames: { placeName, artistName },
+    filterNames: { placeName, placeNames, artistName },
   });
 }
 
@@ -490,12 +496,12 @@ export function searchDocuments(docs: readonly SearchDocument[], q: SearchQuery,
 export function finishSearch(
   ranked: RankedSearch,
   q: SearchQuery,
-  extra: { didYouMean: string | null; related: SearchOutcome['related']; filterNames: { placeName: string | null; artistName: string | null } },
+  extra: { didYouMean: string | null; related: SearchOutcome['related']; filterNames: { placeName: string | null; placeNames: string[]; artistName: string | null } },
 ): SearchOutcome {
   return {
     ...ranked.outcome,
     didYouMean: extra.didYouMean,
-    ...(q.placeId !== undefined || q.artistId !== undefined ? { filterNames: extra.filterNames } : {}),
+    ...((q.placeId?.length ?? 0) > 0 || q.artistId !== undefined ? { filterNames: extra.filterNames } : {}),
     related: extra.related,
   };
 }

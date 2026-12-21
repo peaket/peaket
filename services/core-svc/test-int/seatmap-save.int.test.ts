@@ -65,6 +65,9 @@ class RecordingStore implements PublicFileStore {
       this.inFlight--;
     }
   }
+  async get(key: string) {
+    return this.inner.get(key);
+  }
   async delete(key: string): Promise<void> {
     this.deletes.push(key);
     if (this.failDelete) throw new Error('파일 지우기 실패(시험이 넣음)');

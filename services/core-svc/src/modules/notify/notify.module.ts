@@ -210,8 +210,8 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
     { provide: NotifyWorkerMetrics, useValue: workerMetrics },
     {
       provide: FanSubscriptions,
-      useFactory: (s: FanNotifyStore, e: NotificationEventDirectory, c: Clock) => new FanSubscriptions({ store: s, events: e, clock: c }),
-      inject: [FAN_NOTIFY_STORE, FAN_NOTIFY_EVENTS, CLOCK],
+      useFactory: (s: FanNotifyStore, e: NotificationEventDirectory, c: Clock, r: RecipientDirectory) => new FanSubscriptions({ store: s, events: e, clock: c, recipients: r }),
+      inject: [FAN_NOTIFY_STORE, FAN_NOTIFY_EVENTS, CLOCK, FAN_NOTIFY_RECIPIENTS],
     },
     {
       provide: PushSubscriptions,

@@ -11,14 +11,14 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
 import {
+  DrizzleSaleConfigFacts,
   DrizzleSaleConfigMaintenanceStore,
   DrizzleSaleConfigStore,
   DrizzleSaleStore,
-  NoopSaleConfigFacts,
   PublishSaleConfigs,
   saleConfigMaintenanceTasks,
 } from '../src/modules/catalog/index.js';
-import { event, eventSaleConfig, place, production, promoter, saleEligibilityList } from '../src/modules/catalog/adapters/db/schema.js';
+import { event, eventSaleConfig, place, production, promoter, saleEligibilityList, venue } from '../src/modules/catalog/adapters/db/schema.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -222,10 +222,13 @@ describe('판매 승인 실행(실제 DB, core_ops)', () => {
       salePolicy: [presale, general],
       salePolicyVersion: 3,
     });
+    const venueId = randomUUID();
+    await admin.db.insert(venue).values({ id: venueId, kind: 'LAYOUT', promoterId: A, layoutVersion: 1, versionSeq: 1, publishedVersion: 1, canvasWidth: 100, canvasHeight: 100 });
     await admin.db.insert(event).values({
       id: eventId,
       productionId,
       promoterId: A,
+      venueId,
       openAt: new Date('2026-11-22T11:00:00.000Z'),
       startsAt: new Date('2026-12-26T10:00:00.000Z'),
       endsAt: new Date('2026-12-26T12:30:00.000Z'),
@@ -245,11 +248,11 @@ describe('판매 승인 실행(실제 DB, core_ops)', () => {
       destroyDueAt: new Date('2026-12-27T10:00:00.000Z'),
     });
 
-    const publish = new PublishSaleConfigs(new DrizzleSaleStore(opsDb), new DrizzleSaleConfigStore(opsDb), new NoopSaleConfigFacts(), clock);
+    const publish = new PublishSaleConfigs(new DrizzleSaleStore(opsDb), new DrizzleSaleConfigStore(opsDb), new DrizzleSaleConfigFacts(opsDb), clock);
     const [task] = saleConfigMaintenanceTasks(new DrizzleSaleConfigMaintenanceStore(opsDb), publish);
     await expect(task!.run()).resolves.toMatchObject({ failed: 0 });
     const c = await configRow(eventId);
     expect(c.rev).toBe(3);
-    expect(c.payload).toMatchObject({ salePolicy: [presale, general], eligLists: [KEY] });
+    expect(c.payload).toMatchObject({ salePolicy: [presale, general], eligLists: [KEY], layoutVersion: 1 });
   });
 });

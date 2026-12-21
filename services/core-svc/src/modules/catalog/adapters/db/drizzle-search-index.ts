@@ -134,7 +134,7 @@ const DOCUMENT_COLUMNS = sql.raw(
   `d.production_id, d.representative_event_id, d.title, d.genre, d.place_id, d.place_name, d.artists, d.aliases, d.period_start::text as period_start, d.period_end::text as period_end, to_char(d.next_open_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as next_open_at, d.next_open_event_id, d.sale_status, to_char(d.sale_ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as sale_ends_at, d.min_price, d.interest, d.poster_image_id, d.poster_alt`,
 );
 
-const hasFilters = (q: SearchQuery): boolean => q.genre !== undefined || q.placeId !== undefined || q.artistId !== undefined || q.dateFrom !== undefined || q.dateTo !== undefined || q.status !== undefined;
+const hasFilters = (q: SearchQuery): boolean => q.genre !== undefined || (q.placeId?.length ?? 0) > 0 || q.artistId !== undefined || q.dateFrom !== undefined || q.dateTo !== undefined || q.status !== undefined;
 
 const UUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** uuid[] 매개변수 글(드라이버가 배열을 그대로 못 받는 자리, drizzle-search-read-model과 같은 꼴) */
@@ -148,7 +148,10 @@ function filters(q: Pick<SearchQuery, 'includePast'> & Partial<SearchQuery>): SQ
   const parts: SQL[] = [sql`true`];
   if (!q.includePast) parts.push(sql`sale_status <> 'ENDED'`);
   if (q.genre !== undefined) parts.push(sql`genre = ${q.genre}`);
-  if (q.placeId !== undefined) parts.push(UUID.test(q.placeId) ? sql`place_id = ${q.placeId}::uuid` : sql`false`);
+  if (q.placeId !== undefined && q.placeId.length > 0) {
+    const ids = q.placeId.filter((id) => UUID.test(id));
+    parts.push(ids.length > 0 ? sql`place_id = any(${sql.param(ids)}::uuid[])` : sql`false`);
+  }
   if (q.artistId !== undefined) parts.push(sql`artist_ids @> ${JSON.stringify([q.artistId])}::jsonb`);
   // 공개 카드에서 ALL_HELD는 ON_SALE로 접는다(search-rows). 필터도 같은 뜻으로 본다
   if (q.status !== undefined) parts.push(q.status === 'ON_SALE' ? sql`sale_status in ('ON_SALE', 'ALL_HELD')` : sql`sale_status = ${q.status}`);
@@ -371,9 +374,9 @@ export class DrizzleSearchIndex implements SearchIndex {
   async #finish(ranked: RankedSearch, q: SearchQuery): Promise<SearchOutcome> {
     const top = ranked.top;
     const needsRelated = !top || (ranked.hasQuery && (top.artists.length > 0 || (top.placeId !== undefined && top.placeName !== undefined)));
-    const needsNames = q.placeId !== undefined || q.artistId !== undefined;
+    const needsNames = (q.placeId?.length ?? 0) > 0 || q.artistId !== undefined;
     const needsTitles = ranked.needsDidYouMean && !this.o.correct;
-    const none = { placeName: null, artistName: null };
+    const none = { placeName: null, placeNames: [], artistName: null };
     const read =
       needsRelated || needsNames || needsTitles
         ? await this.#read(async (tx) => ({
@@ -405,13 +408,23 @@ export class DrizzleSearchIndex implements SearchIndex {
     return titles.map((t) => ({ title: t.title, productionId: t.production_id }));
   }
 
-  async #filterNames(tx: DbTransaction, q: SearchQuery): Promise<{ placeName: string | null; artistName: string | null }> {
-    const name = async (kind: 'PLACE' | 'ARTIST', id: string | undefined) => {
-      if (id === undefined || !UUID.test(id)) return null;
+  async #filterNames(tx: DbTransaction, q: SearchQuery): Promise<{ placeName: string | null; placeNames: string[]; artistName: string | null }> {
+    const name = async (kind: 'PLACE' | 'ARTIST', id: string) => {
+      if (!UUID.test(id)) return null;
       const [r] = rowsOf<{ display_name: string }>(await tx.execute(sql`select display_name from search_term where kind = ${kind} and id = ${id}::uuid`));
       return r?.display_name ?? null;
     };
-    return { placeName: await name('PLACE', q.placeId), artistName: await name('ARTIST', q.artistId) };
+    const placeIds = (q.placeId ?? []).filter((id) => UUID.test(id));
+    const placeNames: string[] = [];
+    for (const id of placeIds) {
+      const label = await name('PLACE', id);
+      if (label) placeNames.push(label);
+    }
+    return {
+      placeName: placeIds.length === 1 ? (placeNames[0] ?? null) : null,
+      placeNames,
+      artistName: q.artistId !== undefined ? await name('ARTIST', q.artistId) : null,
+    };
   }
 
   /**

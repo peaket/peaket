@@ -1,5 +1,5 @@
 // BAT-455 팬 알림 저장·전송 포트: 신청·푸시 구독·발송 원장·받는 사람 조회·이메일·웹 푸시.
-import type { DeliveryStatus, NotificationChannel, NotifyCsCaseReason, ProviderStatus } from './fan-notify.js';
+import type { DeliveryStatus, NotificationChannel, NotifyCsCaseReason, ProviderStatus, SubscriptionChannel } from './fan-notify.js';
 import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord, NotificationProviderEventRecord, NotifyCsCaseJob, NotifyCsCaseJobStatus } from './fan-notify-records.js';
 import type { NotifyProviderGaugeValues } from './notify-usage.js';
 
@@ -11,6 +11,7 @@ export interface SubscriptionStateView {
   open: boolean;
   cancellation: boolean;
   nightPush: boolean;
+  channels: SubscriptionChannel[];
   cancellationStatus: 'ACTIVE' | 'ENDED' | null;
   endReason: 'SENT_MAX' | 'BOOKED' | 'SALE_ENDED' | null;
   sentCount: number;
@@ -229,6 +230,7 @@ export interface NotifySignals {
       | 'not_confirmed'
       | 'not_allowed'
       | 'night'
+      | 'channel'
       | 'quiet_ad'
       | 'unsubscribed'
       | 'expired'

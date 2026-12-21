@@ -223,9 +223,9 @@ describe('F-10-1 홈 피드 실제 PostgreSQL 읽기 [PostgreSQL]', () => {
     expect(body.places?.map((p) => p.name)).toEqual(['가을홀', '겨울홀']);
     expect(body.places?.[0]?.initial).toBe('가');
 
-    // 배너는 노출 기간 안이고 공개 공연인 것만, image_key를 이미지 출처 아래 절대 주소로 만든다
+    // 배너는 노출 기간 안이고 공개 공연인 것만, image_key를 이미지 출처 아래 절대 주소로 만든다(파생본 키면 기준 주소)
     expect(body.banners?.map((b) => b.bannerId)).toEqual([BANNER]);
-    expect(body.banners?.[0]?.imageUrl).toBe(`${ORIGIN}/${BANNER_KEY}`);
+    expect(body.banners?.[0]?.imageUrl).toBe(`${ORIGIN}/banner/${BANNER_KEY.split('/')[1]}`);
     expect(body.banners?.[0]?.displayUntil).toBe(new Date(NOW + D).toISOString());
 
     // 테마는 노출 기간 안의 것만, 공개 공연만 적힌 차례로 싣는다(중지 공연은 빠진다)

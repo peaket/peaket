@@ -69,6 +69,8 @@ import { DrizzleEntryClosedStore } from './adapters/db/drizzle-entry-closed-stor
 import { MemoryEntryClosedStore } from './adapters/memory-entry-closed-store.js';
 import { MemorySaleConfigStore } from './adapters/memory-sale-config-store.js';
 import { NoopSaleConfigFacts } from './adapters/noop-sale-config-facts.js';
+import { DrizzleSaleConfigFacts } from './adapters/db/drizzle-sale-config-facts.js';
+import { SeatmapLayoutFileController } from './inbound/seatmap-layout-file.controller.js';
 import { SeatmapLayouts } from './application/seatmap-layouts.js';
 import { SEATMAP_TEMPLATES, SeatmapTemplates } from './application/seatmap-templates.js';
 import { UpdateProduction } from './application/update-production.js';
@@ -322,7 +324,7 @@ export class CatalogModule implements NestModule {
         },
   ): DynamicModule {
     const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
-    const controllers = [EventSummaryController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
+    const controllers = [EventSummaryController, SeatmapLayoutFileController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
     if (o.storage === 'database') {
       return {
         module: CatalogModule,
@@ -351,7 +353,7 @@ export class CatalogModule implements NestModule {
           ...(o.saleConfigStore ? [{ provide: SALE_CONFIG_STORE, useValue: o.saleConfigStore }] : [{ provide: SALE_CONFIG_STORE, useClass: DrizzleSaleConfigStore }]),
           { provide: SALE_CONFIG_READER, useClass: DrizzleSaleConfigReader },
           { provide: ENTRY_CLOSED_STORE, useClass: DrizzleEntryClosedStore },
-          { provide: SALE_CONFIG_FACTS, useClass: NoopSaleConfigFacts },
+          { provide: SALE_CONFIG_FACTS, useClass: DrizzleSaleConfigFacts },
           { provide: SALE_OPEN, useValue: o.saleOpen ?? new MemorySaleOpen() },
           { provide: SALE_CONFIG_METRICS, useValue: o.saleConfigMetrics ?? new SaleConfigMetrics() },
           { provide: PAYOUT_REGISTRATION, useValue: o.payoutRegistration ?? new UnavailablePayoutRegistration() },

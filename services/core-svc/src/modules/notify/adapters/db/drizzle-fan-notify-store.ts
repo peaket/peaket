@@ -14,6 +14,7 @@ const sub = (r: typeof notificationSubscription.$inferSelect): NotificationSubsc
   eventId: r.eventId,
   kind: r.kind as NotificationSubscription['kind'],
   nightPush: r.nightPush,
+  channels: r.channels as NonNullable<NotificationSubscription['channels']>,
   sentCount: r.sentCount,
   status: r.status as NotificationSubscription['status'],
   endReason: r.endReason as NotificationSubscription['endReason'],
@@ -152,10 +153,10 @@ export class DrizzleFanNotifyStore implements FanNotifyStore {
     return rows[0]?.n ?? 0;
   }
   async insertSubscription(r: NotificationSubscription) {
-    await this.db.db.insert(notificationSubscription).values({ ...r });
+    await this.db.db.insert(notificationSubscription).values({ ...r, channels: r.channels ?? ['WEB_PUSH', 'INBOX'] });
   }
   async saveSubscription(r: NotificationSubscription) {
-    await this.db.db.update(notificationSubscription).set({ nightPush: r.nightPush, sentCount: r.sentCount, status: r.status, endReason: r.endReason, updatedAt: r.updatedAt }).where(eq(notificationSubscription.id, r.id));
+    await this.db.db.update(notificationSubscription).set({ nightPush: r.nightPush, channels: r.channels ?? ['WEB_PUSH', 'INBOX'], sentCount: r.sentCount, status: r.status, endReason: r.endReason, updatedAt: r.updatedAt }).where(eq(notificationSubscription.id, r.id));
   }
   async deleteSubscription(accountId: string, eventId: string, kind: 'OPEN' | 'CANCELLATION') {
     const rows = await this.db.db.delete(notificationSubscription).where(and(eq(notificationSubscription.accountId, accountId), eq(notificationSubscription.eventId, eventId), eq(notificationSubscription.kind, kind))).returning({ id: notificationSubscription.id });
@@ -177,6 +178,7 @@ export class DrizzleFanNotifyStore implements FanNotifyStore {
           await tx.update(notificationSubscription).set({
             sentCount: Math.max(x.sentCount, row.sentCount),
             nightPush: x.nightPush || row.nightPush,
+            channels: [...new Set([...(x.channels ?? []), ...(row.channels ?? [])])],
             status: x.status === 'ACTIVE' || row.status === 'ACTIVE' ? 'ACTIVE' : 'ENDED',
             endReason: x.status === 'ACTIVE' ? x.endReason : row.endReason,
             updatedAt: now,

@@ -13,9 +13,79 @@ export const SUBSCRIPTION_KIND_ICON: Record<SubscriptionKind, 'bell' | 'ticket'>
 /** 보내는 길(채널) 글. 웹 푸시를 켜지 않은 밤에는 이메일만 간다 */
 export const SUBSCRIPTION_CHANNEL_TEXT = '웹 푸시·이메일';
 
+/** 알림 신청 채널(openapi SubscriptionChannel). 이메일은 늘 보낸다 */
+export type AlertChannel = 'WEB_PUSH' | 'INBOX' | 'PHONE';
+
+/** 화면의 채널 선택(브라우저·계정 알림함·휴대폰) */
+export interface AlertChannelChoice {
+  browser: boolean;
+  account: boolean;
+  phone: boolean;
+}
+
+export const DEFAULT_ALERT_CHANNELS: AlertChannelChoice = { browser: true, account: true, phone: false };
+
+/** 계약의 channels 배열 → 화면 선택. 없거나 모양이 다르면 기본값 */
+export function alertChannelsFromApi(raw: unknown): AlertChannelChoice {
+  if (!Array.isArray(raw)) return { ...DEFAULT_ALERT_CHANNELS };
+  const has = (c: AlertChannel) => raw.includes(c);
+  return { browser: has('WEB_PUSH'), account: has('INBOX'), phone: has('PHONE') };
+}
+
+/** 화면 선택 → 계약의 channels 배열 */
+export function alertChannelsToApi(choice: AlertChannelChoice): AlertChannel[] {
+  const out: AlertChannel[] = [];
+  if (choice.browser) out.push('WEB_PUSH');
+  if (choice.account) out.push('INBOX');
+  if (choice.phone) out.push('PHONE');
+  return out;
+}
+
+export function hasAlertChannel(choice: AlertChannelChoice): boolean {
+  return choice.browser || choice.account || choice.phone;
+}
+
 /** 끝난 까닭 글(d5 §5.28). 판매 종료로 끝난 신청에는 [다시 신청]을 두지 않는다 */
 export const SUBSCRIPTION_END_TEXT: Record<SubscriptionEndReason, string> = {
   SENT_MAX: '취소표 알림을 5번 보내 신청을 마쳤습니다',
   BOOKED: '이 회차를 예매하셔서 신청을 마쳤습니다',
   SALE_ENDED: '판매가 끝나 신청을 마쳤습니다',
 };
+
+/** 계정 설정의 알림 수신 방법(마이페이지). 오픈·취소표 알림을 새로 신청할 때 이 값을 쓴다 */
+export const ALERT_PREFERENCE_KEY = 'peaket.alertChannels.v1';
+type PreferenceStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+function browserPreferenceStorage(): PreferenceStorage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** 저장한 알림 수신 방법. 없거나 모양이 틀리면 기본값 */
+export function readAlertChannelPreference(storage: PreferenceStorage | null | undefined = browserPreferenceStorage()): AlertChannelChoice {
+  if (!storage) return { ...DEFAULT_ALERT_CHANNELS };
+  try {
+    const raw = storage.getItem(ALERT_PREFERENCE_KEY);
+    if (!raw) return { ...DEFAULT_ALERT_CHANNELS };
+    const v: unknown = JSON.parse(raw);
+    if (!v || typeof v !== 'object') return { ...DEFAULT_ALERT_CHANNELS };
+    const x = v as Partial<Record<keyof AlertChannelChoice, unknown>>;
+    if (typeof x.browser !== 'boolean' || typeof x.account !== 'boolean' || typeof x.phone !== 'boolean') return { ...DEFAULT_ALERT_CHANNELS };
+    return { browser: x.browser, account: x.account, phone: x.phone };
+  } catch {
+    return { ...DEFAULT_ALERT_CHANNELS };
+  }
+}
+
+export function writeAlertChannelPreference(choice: AlertChannelChoice, storage: PreferenceStorage | null | undefined = browserPreferenceStorage()): void {
+  if (!storage) return;
+  try {
+    storage.setItem(ALERT_PREFERENCE_KEY, JSON.stringify({ browser: choice.browser, account: choice.account, phone: choice.phone }));
+  } catch {
+    /* 저장하지 못하면 이 화면에서 고른 값을 쓰지 못하고 기본값으로 돌아간다 */
+  }
+}

@@ -4,6 +4,9 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import { isIP } from 'node:net';
 
 export type SubscriptionKind = 'OPEN' | 'CANCELLATION';
+export type SubscriptionChannel = 'WEB_PUSH' | 'INBOX' | 'PHONE';
+export const SUBSCRIPTION_CHANNELS: readonly SubscriptionChannel[] = ['WEB_PUSH', 'INBOX', 'PHONE'];
+export const DEFAULT_SUBSCRIPTION_CHANNELS: readonly SubscriptionChannel[] = ['WEB_PUSH', 'INBOX'];
 export type SubscriptionStatus = 'ACTIVE' | 'ENDED';
 export type SubscriptionEndReason = 'SENT_MAX' | 'BOOKED' | 'SALE_ENDED';
 export type NotificationChannel = 'EMAIL' | 'WEB_PUSH' | 'ALIMTALK' | 'SMS';
@@ -242,7 +245,8 @@ export class FanNotifyProblem extends Error {
       | 'SALE_ENDED'
       | 'SUBSCRIPTION_LIMIT'
       | 'PUSH_SERVICE_NOT_ALLOWED'
-      | 'PUSH_KEY_INVALID',
+      | 'PUSH_KEY_INVALID'
+      | 'PHONE_VERIFICATION_REQUIRED',
     message: string,
   ) {
     super(message);

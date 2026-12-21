@@ -1,6 +1,6 @@
 // BAT-455 발송 원장·신청·푸시 구독의 저장 모양(docs/data.md §2 ⑥, notify §2.2).
 // F-06-9는 제공자 결과 칸·다시 보내기 칸·delivery_id를 더한다(notify §4.9.3·§4.10.1, ADR-0388·0389).
-import type { DeliveryStatus, JobStatus, NotificationChannel, NotificationDeliveryChannel, NotifyCsCaseReason, ProviderStatus, PushService, SubscriptionEndReason, SubscriptionKind, SubscriptionStatus, Vars } from './fan-notify.js';
+import type { DeliveryStatus, JobStatus, NotificationChannel, NotificationDeliveryChannel, NotifyCsCaseReason, ProviderStatus, PushService, SubscriptionChannel, SubscriptionEndReason, SubscriptionKind, SubscriptionStatus, Vars } from './fan-notify.js';
 
 export interface NotificationSubscription {
   id: string;
@@ -8,6 +8,7 @@ export interface NotificationSubscription {
   eventId: string;
   kind: SubscriptionKind;
   nightPush: boolean;
+  channels?: SubscriptionChannel[];
   sentCount: number;
   status: SubscriptionStatus;
   endReason: SubscriptionEndReason | null;

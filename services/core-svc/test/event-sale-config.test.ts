@@ -84,6 +84,19 @@ describe('회차 판매 설정 사본(LCH-080)', () => {
     expect(c!.eligLists).toEqual(['lumen-fanclub-2026']);
   });
 
+  test('자동 배정(AUTO) 회차는 판이 있어도 좌석맵 판(layoutVersion)을 싣지 않는다', () => {
+    const s = state({
+      events: [eventRow({ eventId: 'ev-pick' }), eventRow({ eventId: 'ev-auto', seatAssignment: 'AUTO' })],
+    });
+    const facts = new Map([
+      ['ev-pick', { layoutVersion: 7 }],
+      ['ev-auto', { layoutVersion: 7 }],
+    ]);
+    const configs = buildEventSaleConfigs(s, facts, new Date());
+    expect(configs.find((c) => c.eventId === 'ev-pick')).toMatchObject({ layoutVersion: 7 });
+    expect('layoutVersion' in configs.find((c) => c.eventId === 'ev-auto')!).toBe(false);
+  });
+
   test('RV-01 회차 판매 설정 사본은 공연 제목을 함께 실어 관제가 회차 제목을 보인다', () => {
     const [c] = buildEventSaleConfigs(state({ production: { ...state().production, title: 'LUMEN 콘서트 2026 서울' } }), new Map(), new Date());
     expect(c!.title).toBe('LUMEN 콘서트 2026 서울');

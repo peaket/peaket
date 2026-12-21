@@ -216,7 +216,7 @@ describe('SR-T13 ① 한 글자 이름 줄 우선 등급의 응답 불변(T3·T5
       ['지난 공연 포함', { includePast: true }],
       ['장르', { genre: '뮤지컬' }],
       ['상태', { status: 'ON_SALE' }],
-      ['공연장', { placeId: PLACES[3] }],
+      ['공연장', { placeId: [PLACES[3]!] }],
       ['아티스트', { artistId: ARTISTS[7] }],
       ['날짜', { dateFrom: '2026-12-01', dateTo: '2026-12-31' }],
     ];

@@ -63,6 +63,7 @@ export const notificationSubscription = pgTable(
     eventId: uuid('event_id').notNull(),
     kind: text('kind').notNull(),
     nightPush: boolean('night_push').notNull().default(false),
+    channels: text('channels').array().notNull(),
     sentCount: integer('sent_count').notNull().default(0),
     status: text('status').notNull().default('ACTIVE'),
     endReason: text('end_reason'),

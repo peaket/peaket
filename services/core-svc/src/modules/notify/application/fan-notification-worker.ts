@@ -6,6 +6,7 @@ import {
   bookingSmsBodyOf,
   bookingSmsFallbackDedupKey,
   bookingTemplateVariables,
+  DEFAULT_SUBSCRIPTION_CHANNELS,
   domesticPhoneOf,
   FanNotifyProblem,
   isAdSendAllowed,
@@ -304,24 +305,39 @@ export class FanNotificationWorker {
         this.d.signals?.suppressed('unsubscribed');
         return;
       }
+      const channels = subscription.channels && subscription.channels.length > 0 ? subscription.channels : DEFAULT_SUBSCRIPTION_CHANNELS;
+      const chosen = (c: 'WEB_PUSH' | 'INBOX' | 'PHONE') => channels.includes(c);
+      if (job.channel === 'WEB_PUSH' && !chosen('WEB_PUSH')) {
+        await this.d.store.deleteJob(job.dedupKey);
+        out.suppressed += 1;
+        this.d.signals?.suppressed('channel');
+        return;
+      }
+      if ((job.channel === 'SMS' || job.channel === 'ALIMTALK') && !chosen('PHONE')) {
+        await this.d.store.deleteJob(job.dedupKey);
+        out.suppressed += 1;
+        this.d.signals?.suppressed('channel');
+        return;
+      }
       if (job.channel === 'WEB_PUSH' && isNightKst(now.getTime()) && !subscription.nightPush) {
         await this.d.store.deleteJob(job.dedupKey);
         out.suppressed += 1;
         this.d.signals?.suppressed('night');
         return;
       }
+      if (chosen('INBOX')) await this.#ensureInbox(job, now);
+    } else {
+      // 첫 발송 시도: 여기까지 온 알림만 알림함 행을 만든다(가드·억제 거절은 위에서 끝나 행이 남지 않는다).
+      // 즉시 알림은 인테이크가 같은 트랜잭션에 이미 넣었고, 같은 논리 키라 이 호출은 아무것도 하지 않는다.
+      await this.#ensureInbox(job, now);
     }
-
-    // 첫 발송 시도: 여기까지 온 알림만 알림함 행을 만든다(가드·억제 거절은 위에서 끝나 행이 남지 않는다).
-    // 즉시 알림은 인테이크가 같은 트랜잭션에 이미 넣었고, 같은 논리 키라 이 호출은 아무것도 하지 않는다.
-    await this.#ensureInbox(job, now);
 
     if (job.channel === 'EMAIL') return this.#email(job, now, subscription, out, notice);
     if (job.channel === 'WEB_PUSH') {
       await this.#webPush(job, now, out);
       return;
     }
-    if (job.channel === 'SMS') return this.#sms(job, now, out, notice);
+    if (job.channel === 'SMS') return this.#sms(job, now, out, notice, subscription);
     if (job.channel === 'ALIMTALK') return this.#alimtalk(job, now, out, notice);
     await this.#terminate(job, now, 'DEAD', null, out, 'dead');
     return undefined;
@@ -494,8 +510,9 @@ export class FanNotificationWorker {
     }
   }
 
-  async #sms(job: NotificationJob, now: Date, out: WorkerResult, notice?: BookingNoticeView): Promise<JobOutcome> {
-    if (!isSmsJobAllowed(job.kind, job.dedupKey) || !this.d.sms) {
+  async #sms(job: NotificationJob, now: Date, out: WorkerResult, notice?: BookingNoticeView, subscription?: NotificationSubscription): Promise<JobOutcome> {
+    const subscriptionPhone = Boolean(subscription && isSubscriptionNotice(job.kind as FanNoticeKind) && (subscription.channels ?? DEFAULT_SUBSCRIPTION_CHANNELS).includes('PHONE'));
+    if (!(isSmsJobAllowed(job.kind, job.dedupKey) || subscriptionPhone) || !this.d.sms) {
       await this.#finish(job, now, 'FAILED', null);
       out.failed += 1;
       return;

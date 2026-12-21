@@ -1,5 +1,19 @@
 // BAT-455 GAT-250 유스케이스: 신청 설정·웹 푸시 구독·한 번 누름 수신 거부(openapi §3).
-import { newId, checkPushEndpoint, checkPushKeys, isPublicAddress, FanNotifyProblem, SUBSCRIPTION_LIMIT, PUSH_SUBSCRIPTION_LIMIT, subscriptionKeyOf, readOptOutToken, type SubscriptionKind } from '../domain/fan-notify.js';
+import {
+  newId,
+  checkPushEndpoint,
+  checkPushKeys,
+  isPublicAddress,
+  DEFAULT_SUBSCRIPTION_CHANNELS,
+  FanNotifyProblem,
+  SUBSCRIPTION_CHANNELS,
+  SUBSCRIPTION_LIMIT,
+  PUSH_SUBSCRIPTION_LIMIT,
+  subscriptionKeyOf,
+  readOptOutToken,
+  type SubscriptionChannel,
+  type SubscriptionKind,
+} from '../domain/fan-notify.js';
 import type { NotificationEventDirectory, PushLookup, RecipientDirectory, FanNotifyStore, SubscriptionPage, SubscriptionStateView } from '../domain/fan-notify-ports.js';
 import type { NotificationSubscription, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
 import type { Clock } from '@peaket/platform';
@@ -12,7 +26,22 @@ export interface FanSubscriptionsDeps {
   readonly store: FanNotifyStore;
   readonly events: NotificationEventDirectory;
   readonly clock: Clock;
+  /** 휴대폰 알림(PHONE)을 고를 때 본인확인 여부를 본다. 없으면 검사하지 않는다(시험 대역) */
+  readonly recipients?: RecipientDirectory;
 }
+
+const channelsOf = (row: NotificationSubscription | undefined): SubscriptionChannel[] =>
+  row?.channels && row.channels.length > 0 ? [...row.channels] : [...DEFAULT_SUBSCRIPTION_CHANNELS];
+
+const normalizeChannels = (list: readonly SubscriptionChannel[] | undefined): SubscriptionChannel[] | undefined => {
+  if (list === undefined) return undefined;
+  const out: SubscriptionChannel[] = [];
+  for (const c of list) {
+    if (!SUBSCRIPTION_CHANNELS.includes(c)) throw new FanNotifyProblem('INVALID', '알 수 없는 알림 채널입니다');
+    if (!out.includes(c)) out.push(c);
+  }
+  return out;
+};
 
 const stateOf = (eventId: string, rows: readonly NotificationSubscription[]): SubscriptionStateView => {
   const open = rows.find((r) => r.kind === 'OPEN');
@@ -22,6 +51,7 @@ const stateOf = (eventId: string, rows: readonly NotificationSubscription[]): Su
     open: open !== undefined,
     cancellation: cancel !== undefined,
     nightPush: (open ?? cancel)?.nightPush ?? false,
+    channels: channelsOf(open ?? cancel),
     cancellationStatus: cancel?.status ?? null,
     endReason: cancel?.endReason ?? null,
     sentCount: cancel?.sentCount ?? 0,
@@ -31,7 +61,17 @@ const stateOf = (eventId: string, rows: readonly NotificationSubscription[]): Su
 export class FanSubscriptions {
   constructor(private readonly d: FanSubscriptionsDeps) {}
 
-  async create(accountId: string, eventId: string, input: { kind: SubscriptionKind; nightPush?: boolean }): Promise<{ created: boolean; state: SubscriptionStateView }> {
+  async #assertPhoneVerified(accountId: string, channels: readonly SubscriptionChannel[]): Promise<void> {
+    if (!channels.includes('PHONE') || !this.d.recipients) return;
+    const [r] = await this.d.recipients.getMany([accountId], false, false);
+    if (!r || r.status !== 'ACTIVE' || !r.verified) throw new FanNotifyProblem('PHONE_VERIFICATION_REQUIRED', '휴대폰 본인확인이 필요합니다');
+  }
+
+  async create(
+    accountId: string,
+    eventId: string,
+    input: { kind: SubscriptionKind; nightPush?: boolean; channels?: readonly SubscriptionChannel[] },
+  ): Promise<{ created: boolean; state: SubscriptionStateView }> {
     const id = eventId.toLowerCase();
     if (!UUID.test(id)) throw new FanNotifyProblem('NOT_FOUND', '회차를 찾을 수 없습니다');
     const ev = await this.d.events.find(id);
@@ -41,18 +81,22 @@ export class FanSubscriptions {
     if (input.kind === 'CANCELLATION' && now.getTime() >= ev.startsAt.getTime() - DAY) throw new FanNotifyProblem('SALE_ENDED', '판매가 끝났습니다');
 
     const nightPush = input.nightPush ?? false;
+    const supplied = normalizeChannels(input.channels);
     const existing = await this.d.store.findSubscription(accountId, id, input.kind);
+    const channels = supplied ?? channelsOf(existing);
+    await this.#assertPhoneVerified(accountId, channels);
     if (existing) {
       const ended = existing.status === 'ENDED';
       if (ended && existing.endReason === 'SALE_ENDED') throw new FanNotifyProblem('SALE_ENDED', '판매가 끝났습니다');
       const next: NotificationSubscription = ended
-        ? { ...existing, status: 'ACTIVE', endReason: null, sentCount: 0, nightPush, updatedAt: now }
-        : { ...existing, nightPush, updatedAt: now };
+        ? { ...existing, status: 'ACTIVE', endReason: null, sentCount: 0, nightPush, channels, updatedAt: now }
+        : { ...existing, nightPush, channels, updatedAt: now };
       await this.d.store.saveSubscription(next);
-      // 한 회차의 밤 설정은 하나로 본다: 같은 회차의 다른 종류 행도 같은 값을 쓴다
+      // 한 회차의 알림 설정은 하나로 본다: 같은 회차의 다른 종류 행도 같은 값을 쓴다
       const other = await this.d.store.findSubscription(accountId, id, input.kind === 'OPEN' ? 'CANCELLATION' : 'OPEN');
-      if (other && other.nightPush !== nightPush) await this.d.store.saveSubscription({ ...other, nightPush, updatedAt: now });
-      return { created: false, state: stateOf(id, [next, ...(other ? [{ ...other, nightPush }] : [])]) };
+      const same = other && other.nightPush === nightPush && channelsOf(other).join(',') === channels.join(',');
+      if (other && !same) await this.d.store.saveSubscription({ ...other, nightPush, channels, updatedAt: now });
+      return { created: false, state: stateOf(id, [next, ...(other ? [{ ...other, nightPush, channels }] : [])]) };
     }
 
     if ((await this.d.store.countActiveSubscriptions(accountId)) >= SUBSCRIPTION_LIMIT) throw new FanNotifyProblem('SUBSCRIPTION_LIMIT', `살아 있는 알림 신청은 ${SUBSCRIPTION_LIMIT}건까지입니다`);
@@ -62,6 +106,7 @@ export class FanSubscriptions {
       eventId: id,
       kind: input.kind,
       nightPush,
+      channels,
       sentCount: 0,
       status: 'ACTIVE',
       endReason: null,
@@ -70,8 +115,9 @@ export class FanSubscriptions {
     };
     await this.d.store.insertSubscription(row);
     const other = await this.d.store.findSubscription(accountId, id, input.kind === 'OPEN' ? 'CANCELLATION' : 'OPEN');
-    if (other && other.nightPush !== nightPush) await this.d.store.saveSubscription({ ...other, nightPush, updatedAt: now });
-    return { created: true, state: stateOf(id, [row, ...(other ? [{ ...other, nightPush }] : [])]) };
+    const same = other && other.nightPush === nightPush && channelsOf(other).join(',') === channels.join(',');
+    if (other && !same) await this.d.store.saveSubscription({ ...other, nightPush, channels, updatedAt: now });
+    return { created: true, state: stateOf(id, [row, ...(other ? [{ ...other, nightPush, channels }] : [])]) };
   }
 
   async remove(accountId: string, eventId: string, kind: SubscriptionKind): Promise<void> {

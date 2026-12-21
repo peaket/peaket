@@ -35,6 +35,22 @@ describe('검색 순위·쪽', () => {
     expect(searchDocuments(docs, q({ sort: 'POPULAR' })).items.map((x) => x.productionId)).toEqual(['p3', 'p1', 'p2']);
   });
 
+  test('공연장은 여러 곳을 받으면 하나라도 같은 공연의 모음이고 filterNames.placeNames를 요청한 차례로 준다', () => {
+    const docs = [
+      doc('p1', '가 공연', { placeId: 'pl1', placeName: '피켓 아레나' }),
+      doc('p2', '나 공연', { placeId: 'pl2', placeName: '피켓 홀' }),
+      doc('p3', '다 공연', { placeId: 'pl3', placeName: '다른 홀' }),
+    ];
+    const out = searchDocuments(docs, q({ placeId: ['pl2', 'pl1'] }));
+    expect(out.items.map((x) => x.productionId)).toEqual(['p1', 'p2']);
+    expect(out.filterNames).toEqual({ placeName: null, placeNames: ['피켓 홀', '피켓 아레나'], artistName: null });
+    const one = searchDocuments(docs, q({ placeId: ['pl2'] }));
+    expect(one.filterNames).toEqual({ placeName: '피켓 홀', placeNames: ['피켓 홀'], artistName: null });
+    const none = searchDocuments(docs, q({ placeId: ['missing'] }));
+    expect(none.items).toEqual([]);
+    expect(none.relaxedTotal).toBe(3);
+  });
+
   test('SR-T4 0건이면 didYouMean을 주고, 관련 공연은 같은 아티스트의 다른 공연이다', () => {
     const docs = [
       doc('p1', '루멘 콘서트', { artists: [{ artistId: 'a1', name: '루멘' }], saleStatus: 'ON_SALE' }),

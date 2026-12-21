@@ -39,6 +39,7 @@ function asProblem(e: unknown): never {
     SUBSCRIPTION_LIMIT: { status: 422, type: 'subscription-limit' },
     PUSH_SERVICE_NOT_ALLOWED: { status: 422, type: 'push-service-not-allowed' },
     PUSH_KEY_INVALID: { status: 422, type: 'push-key-invalid' },
+    PHONE_VERIFICATION_REQUIRED: { status: 422, type: 'phone-verification-required' },
   };
   const m = map[e.code];
   throw new ProblemError({ type: m.type, status: m.status, title: e.message });

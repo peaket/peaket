@@ -554,6 +554,13 @@
       "when": 1796000000031,
       "tag": "0085_merch_refund_ops",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796000000032,
+      "tag": "0086_notification_subscription_channels",
+      "breakpoints": true
     }
   ]
 }

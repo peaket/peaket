@@ -6,8 +6,16 @@ import type { LayoutDoc, LayoutRound } from './seatmap-layout.js';
  * 공개 파일을 두는 곳(팬 좌석맵 파일, ADR-0260 결정 6). 키는 `v1/events/{회차 ID}/seatmap-layouts/{판}.json` 꼴만 받는다(그 밖은 던진다).
  * 이 단계는 메모리(시험)와 로컬 폴더(개발, PEAKET_PUBLIC_FILE_DIR) 어댑터만 있다. S3 어댑터는 HOT-200
  */
+export interface PublicFile {
+  bytes: Uint8Array;
+  contentType: string;
+  cacheControl: string;
+}
+
 export interface PublicFileStore {
   put(key: string, bytes: Uint8Array, meta: { contentType: string; cacheControl: string }): Promise<void>;
+  /** 없으면 undefined다. 키가 정한 꼴이 아니면 던진다 */
+  get(key: string): Promise<PublicFile | undefined>;
   /** 없으면 아무것도 하지 않는다 */
   delete(key: string): Promise<void>;
 }

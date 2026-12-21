@@ -5,13 +5,13 @@
 import { type Clock, type Database, type MaintenanceMetrics, type MaintenanceTask, createPlatformLogger, describeDropFailures, dropMonthlyPartitions, ensureMonthlyPartitions, loadPlatformConfig, monthlyPartitionsAhead } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import {
+  DrizzleSaleConfigFacts,
   DrizzleSaleConfigMaintenanceStore,
   DrizzleSaleConfigReader,
   DrizzleSaleConfigStore,
   DrizzleSaleMaintenanceStore,
   DrizzleSaleStore,
   LocalFolderImageStore,
-  NoopSaleConfigFacts,
   PublishSaleConfigs,
   S3ImageObjectStore,
   SaleConfigMetrics,
@@ -69,7 +69,7 @@ export function coreMaintenanceTasks(
     const store = o.saleConfigStore ?? new DrizzleSaleConfigStore(o.opsDatabase);
     // 정비 일도 승인과 같은 경로로 회차 결제사 지정을 payment에 다시 보낸다(F-07-4). 주소가 없으면 경고만 남는다
     const pgPublisher = o.pgAssignmentPublisher ?? assemblePgAssignmentPublisher(env, { warn: (m) => logger.warn({ kind: 'pg-assignment-publisher-wiring' }, m) });
-    const publish = new PublishSaleConfigs(new DrizzleSaleStore(o.opsDatabase), store, new NoopSaleConfigFacts(), clock, o.saleOpen, o.saleConfigMetrics, logger, pgPublisher, o.saleReopen);
+    const publish = new PublishSaleConfigs(new DrizzleSaleStore(o.opsDatabase), store, new DrizzleSaleConfigFacts(o.opsDatabase), clock, o.saleOpen, o.saleConfigMetrics, logger, pgPublisher, o.saleReopen);
     tasks.push(...saleConfigMaintenanceTasks(new DrizzleSaleConfigMaintenanceStore(o.opsDatabase), publish, logger));
   }
   // 후기 사진 정리는 웹 요청과 같은 저장소를 써야 공개 파생본을 실제로 지운다(HOT-200 S3, 개발은 폴더).
