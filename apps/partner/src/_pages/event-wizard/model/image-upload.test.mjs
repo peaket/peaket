@@ -18,10 +18,10 @@ function fakeServer(fail) {
 }
 
 const images = [
-  { key: 'p', alt: '포스터' },
-  { key: 'a', alt: 'A' },
-  { key: 'b', alt: 'B' },
-  { key: 'c', alt: 'C' },
+  { key: 'p', kind: 'POSTER', alt: '포스터' },
+  { key: 'a', kind: 'DETAIL', alt: 'A' },
+  { key: 'b', kind: 'DETAIL', alt: 'B' },
+  { key: 'c', kind: 'DETAIL', alt: 'C' },
 ];
 const files = { p: { name: 'P' }, a: { name: 'A' }, b: { name: 'B' }, c: { name: 'C' } };
 
@@ -105,17 +105,17 @@ test('HOT-190 올리기 코드 덩어리를 받지 못하면 올릴 줄을 모�
 
 test('HOT-190 여러 장을 한꺼번에 고르면 복원한 빈 줄을 채우지 않고 새 줄로 붙인다(어느 대체 텍스트가 어느 그림인지는 줄마다 고른다)', () => {
   const restored = [
-    { key: 'p', alt: '포스터 글' },
-    { key: 'd', alt: '출연진 글' },
+    { key: 'p', kind: 'POSTER', alt: '포스터 글' },
+    { key: 'd', kind: 'DETAIL', alt: '출연진 글' },
   ];
   let n = 0;
-  const r = placePicked(restored, 2, () => `new${++n}`);
+  const r = placePicked(restored, 'DETAIL', 2, () => `new${++n}`);
   assert.deepEqual(r, {
-    list: [...restored, { key: 'new1', alt: '' }, { key: 'new2', alt: '' }],
+    list: [...restored, { key: 'new1', kind: 'DETAIL', alt: '' }, { key: 'new2', kind: 'DETAIL', alt: '' }],
     assigned: ['new1', 'new2'],
     overflow: 0,
   });
   // 11줄이 모두 복원한 줄이어도 새 줄은 더하지 않는다(그 줄들은 줄마다 [파일 고르기]로 채운다)
-  const eleven = Array.from({ length: 11 }, (_, i) => ({ key: `k${i}`, alt: `글 ${i}` }));
-  assert.deepEqual(placePicked(eleven, 1, () => 'x'), { list: eleven, assigned: [], overflow: 1 });
+  const eleven = Array.from({ length: 11 }, (_, i) => ({ key: `k${i}`, kind: i === 0 ? 'POSTER' : 'DETAIL', alt: `글 ${i}` }));
+  assert.deepEqual(placePicked(eleven, 'DETAIL', 1, () => 'x'), { list: eleven, assigned: [], overflow: 1 });
 });

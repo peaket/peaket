@@ -148,7 +148,7 @@ test('d5 §6.4 서버 판정을 그 회차의 오픈 시각 칸 오류로 바꾼
   ]);
   assert.deepEqual(problemToErrors({ status: 409, type: 'open-too-close', extensions: { eventIndex: 0 } }), [{ step: 2, field: 'rounds.0.openAt', message: '다른 공연과 5분 이상 떨어져야 합니다' }]);
   assert.deepEqual(problemToErrors({ status: 409, type: 'open-maintenance-window', extensions: { eventIndex: 0 } }), [{ step: 2, field: 'rounds.0.openAt', message: '수요일 03:00~06:30에는 오픈할 수 없습니다' }]);
-  assert.equal(problemToErrors({ status: 422, type: 'event-schedule-invalid', extensions: { eventIndex: 2 } })[0].field, 'rounds.2.openAt');
+  assert.deepEqual(problemToErrors({ status: 422, type: 'event-schedule-invalid', extensions: { eventIndex: 2 } }), [{ step: 2, field: 'rounds.2', message: '회차 시각을 다시 확인해 주세요' }]);
 });
 
 test('d5 §6.4 칸을 짚을 수 없는 판정은 오류 요약으로 보인다', () => {
@@ -280,4 +280,78 @@ test('리뷰 재현: 설명 칸이 생기기 전의 임시저장도 살린다', 
 
 test('리뷰 재현: 모르는 노드가 든 설명은 복원하지 않는다(편집기가 깨지지 않게)', () => {
   assert.equal(parseDraft(serializeDraft(filled({ description: { v: 1, blocks: [{ t: 'video' }] } }))), null);
+});
+
+test('WI-07 ⑥ 새 공연의 관람 연령은 전체 관람가 또는 만 1~19세 이상만 넘어간다', () => {
+  for (const ok of ['전체 관람가', '만 1세 이상', '만 19세 이상']) assert.deepEqual(validateStep(filled({ ageRating: ok }), 1), [], ok);
+  for (const bad of ['만 0세 이상', '만 20세 이상', '만 7.5세 이상', '미취학 아동 입장 불가']) assert.deepEqual(fields(validateStep(filled({ ageRating: bad }), 1)), ['ageRating'], bad);
+  assert.equal(toCreateBody(filled({ ageRating: '전체 관람가' })).ageRating, '전체 관람가');
+});
+
+test('WI-08 ② 러닝타임은 1~1,440 정수다. 숫자가 아닌 글은 막는다', () => {
+  for (const ok of ['1', '1440']) assert.deepEqual(validateStep(filled({ runningMinutes: ok }), 1), [], ok);
+  for (const bad of ['0', '1441', '-5', '1e2', '120분']) assert.deepEqual(fields(validateStep(filled({ runningMinutes: bad }), 1)), ['runningMinutes'], bad);
+});
+
+test('WI-02 ② 공연장을 고르지 않았으면 직접 입력하라고 알린다', () => {
+  assert.equal(validateStep(filled({ place: null }), 1)[0].message, '공연장을 찾아 고르거나 직접 입력해 주세요');
+});
+
+/** 회차 하나를 바꿔 본 2단계 오류 */
+const roundErrors = (o, d = {}, now) => validateStep(filled({ rounds: [round(o)], ...d }), 2, now);
+
+test('WI-15 ① 입장 시작은 판매 종료(공연 시작 24시간 전)와 같거나 뒤, 공연 시작과 같거나 앞이다', () => {
+  // 공연 시작 12-24 19:00, 판매 종료 12-23 19:00
+  assert.deepEqual(roundErrors({ entryOpensAt: '2026-12-23T19:00' }), []);
+  const early = roundErrors({ entryOpensAt: '2026-12-23T18:59' });
+  assert.deepEqual(fields(early), ['rounds.0.entryOpensAt']);
+  assert.match(early[0].message, /판매 종료/);
+  assert.deepEqual(roundErrors({ entryOpensAt: '2026-12-24T19:00' }), []);
+  assert.deepEqual(fields(roundErrors({ entryOpensAt: '2026-12-24T19:01' })), ['rounds.0.entryOpensAt']);
+});
+
+test('WI-15 ② 공연 종료 예정은 공연 시작 + 러닝타임과 같거나 뒤다', () => {
+  assert.deepEqual(roundErrors({ endsAt: '2026-12-24T21:00' }), []);
+  const short = roundErrors({ endsAt: '2026-12-24T20:59' });
+  assert.deepEqual(fields(short), ['rounds.0.endsAt']);
+  assert.match(short[0].message, /러닝타임/);
+  // 자정을 넘기는 공연
+  const late = { startsAt: '2026-12-24T23:00', entryOpensAt: '2026-12-24T22:00' };
+  assert.deepEqual(roundErrors({ ...late, endsAt: '2026-12-25T01:00' }), []);
+  assert.deepEqual(fields(roundErrors({ ...late, endsAt: '2026-12-25T00:59' })), ['rounds.0.endsAt']);
+});
+
+test('WI-15 ③ 러닝타임이 없으면 종료 예정이 공연 시작보다 뒤이기만 하면 된다', () => {
+  const none = { runningMinutes: '' };
+  assert.deepEqual(roundErrors({ endsAt: '2026-12-24T19:01' }, none), []);
+  assert.deepEqual(fields(roundErrors({ endsAt: '2026-12-24T19:00' }, none)), ['rounds.0.endsAt']);
+});
+
+test('WI-15 ④ 오픈 시각은 지금보다 뒤, 판매 종료보다 앞이다. 두 끝은 받지 않는다', () => {
+  const now = Date.parse('2026-11-20T20:00:00+09:00');
+  assert.deepEqual(fields(roundErrors({ openAt: '2026-11-20T20:00' }, {}, now)), ['rounds.0.openAt']);
+  assert.deepEqual(roundErrors({ openAt: '2026-11-20T20:01' }, {}, now), []);
+  assert.deepEqual(roundErrors({ openAt: '2026-12-23T18:59' }, {}, now), []);
+  assert.deepEqual(fields(roundErrors({ openAt: '2026-12-23T19:00' }, {}, now)), ['rounds.0.openAt']);
+});
+
+test('WI-15 ⑤ 여러 규칙을 어기면 회차와 칸마다 따로 알린다', () => {
+  const bad = round({ key: 'r2', openAt: '2026-12-23T19:00', entryOpensAt: '2026-12-23T18:59', endsAt: '2026-12-24T20:59' });
+  assert.deepEqual(fields(validateStep(filled({ rounds: [round(), bad] }), 2)).sort(), ['rounds.1.endsAt', 'rounds.1.entryOpensAt', 'rounds.1.openAt']);
+});
+
+test('WI-15 ⑦ 회차 머리 오류는 그 회차의 칸을 고치거나 회차를 빼면 지워지고, 다른 회차를 고칠 때는 남는다', () => {
+  const head = (i) => ({ step: 2, field: `rounds.${i}`, message: '회차 시각을 다시 확인해 주세요' });
+  const errors = [head(1), head(10)];
+  assert.deepEqual(clearFieldErrors(errors, 'rounds.1.startsAt'), [head(10)]);
+  assert.deepEqual(clearFieldErrors(errors, 'rounds.10.endsAt'), [head(1)]);
+  assert.deepEqual(clearFieldErrors(errors, 'rounds.0.startsAt'), errors);
+  assert.deepEqual(clearFieldErrors(errors, 'rounds.*'), []);
+  // 칸 오류끼리는 지금처럼 그 칸만 지운다
+  const cells = ['rounds.1.openAt', 'rounds.1.endsAt'].map((field) => ({ step: 2, field, message: 'x' }));
+  assert.deepEqual(clearFieldErrors(cells, 'rounds.1.openAt'), [cells[1]]);
+});
+
+test('WI-15 ⑧ 회차 차례를 알 수 없는 서버 거절은 없는 회차를 짚지 않는다', () => {
+  for (const eventIndex of [undefined, -1, 1.5, '1']) assert.deepEqual(fields(problemToErrors({ status: 422, type: 'event-schedule-invalid', extensions: { eventIndex } })), ['form'], String(eventIndex));
 });

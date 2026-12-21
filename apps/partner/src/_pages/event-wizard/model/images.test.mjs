@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { DraftKeeper } from './draft-keeper.ts';
 import { emptyDraft, parseDraft, serializeDraft } from './form.ts';
 import { uploadImages } from './image-upload.ts';
-import { altIssue, fileIssue, headerSize, IMAGE_TEXT, imageErrors, moveImage, placePicked, sizeIssue, uploadPlan, uploadProblemText } from './images.ts';
+import { altIssue, fileIssue, headerSize, IMAGE_TEXT, imageErrors, moveImage, normalizeImages, placePicked, sizeIssue, uploadPlan, uploadProblemText } from './images.ts';
 
 const png = (extra = []) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 3, 0x20, 0, 0, 4, 0, 8, 6, 0, 0, 0, 0, 0, 0, 0, ...extra]);
 const chunk = (type, len = 0) => [0, 0, 0, len, ...[...type].map((c) => c.charCodeAt(0)), ...new Array(len).fill(0), 0, 0, 0, 0];
@@ -45,30 +45,101 @@ test('해상도 검사: 포스터(첫 줄)는 800×1,000 이상의 세로형, �
   assert.equal(altIssue('  '), '대체 텍스트를 적어 주세요');
 });
 
-test('고른 파일은 끝에 새 줄로 붙이고 11장을 넘지 않는다. 옮기면 첫 줄이 포스터가 된다', () => {
-  const list = [
-    { key: 'a', alt: '포스터' },
-    { key: 'b', alt: '상세' },
-  ];
+const row = (key, kind = 'DETAIL') => ({ key, kind, alt: `${key} 글` });
+const keysOf = (list, kind) => list.filter((x) => x.kind === kind).map((x) => x.key);
+const maker = () => {
   let n = 0;
-  const r = placePicked(list, 3, () => `new${++n}`);
-  assert.deepEqual(r, { list: [...list, { key: 'new1', alt: '' }, { key: 'new2', alt: '' }, { key: 'new3', alt: '' }], assigned: ['new1', 'new2', 'new3'], overflow: 0 });
-  const full = Array.from({ length: 10 }, (_, i) => ({ key: `k${i}`, alt: 'x' }));
-  const over = placePicked(full, 3, () => `n${++n}`);
-  assert.deepEqual([over.list.length, over.assigned.length, over.overflow], [11, 1, 2]);
-  assert.deepEqual(moveImage(list, 'b', 'up').map((x) => x.key), ['b', 'a']);
-  assert.deepEqual(moveImage(list, 'a', 'up').map((x) => x.key), ['a', 'b']);
-  assert.deepEqual(uploadPlan(moveImage(list, 'b', 'up')), [
-    { key: 'b', kind: 'POSTER', alt: '상세' },
-    { key: 'a', kind: 'DETAIL', alt: '포스터' },
+  return () => `new${++n}`;
+};
+
+test('WI-09 ④ 고른 파일은 고른 칸의 종류로 붙고, 상세를 먼저 골라도 포스터가 되지 않는다', () => {
+  const first = placePicked([], 'DETAIL', 2, maker());
+  assert.deepEqual(first, {
+    list: [
+      { key: 'new1', kind: 'DETAIL', alt: '' },
+      { key: 'new2', kind: 'DETAIL', alt: '' },
+    ],
+    assigned: ['new1', 'new2'],
+    overflow: 0,
+  });
+  const then = placePicked(first.list, 'POSTER', 1, () => 'p');
+  assert.deepEqual([keysOf(then.list, 'POSTER'), keysOf(then.list, 'DETAIL')], [['p'], ['new1', 'new2']]);
+  assert.deepEqual([then.assigned, then.overflow], [['p'], 0]);
+});
+
+test('WI-09 ⑤ 포스터 1장·상세 10장의 상한은 종류마다 따로 센다', () => {
+  const place = (list, kind, picked) => {
+    const r = placePicked(list, kind, picked, maker());
+    return [keysOf(r.list, 'POSTER').length, keysOf(r.list, 'DETAIL').length, r.assigned.length, r.overflow];
+  };
+  const details = (n) => Array.from({ length: n }, (_, i) => row(`d${i}`));
+  const poster = row('p', 'POSTER');
+  assert.deepEqual(place([], 'POSTER', 2), [1, 0, 1, 1]);
+  assert.deepEqual(place([poster], 'POSTER', 1), [1, 0, 0, 1]);
+  assert.deepEqual(place([poster, ...details(9)], 'DETAIL', 3), [1, 10, 1, 2]);
+  // 포스터가 없어도 상세는 10장까지다. 상세가 꽉 차도 포스터는 고를 수 있다
+  assert.deepEqual(place(details(10), 'DETAIL', 1), [0, 10, 0, 1]);
+  assert.deepEqual(place(details(10), 'POSTER', 1), [1, 10, 1, 0]);
+});
+
+test('WI-09 ⑥ 상세 이미지의 순서만 바뀌고, 포스터는 목록 어디에 있든 옮겨지지도 자리를 내주지도 않는다', () => {
+  const p = row('p', 'POSTER');
+  const [a, b] = [row('a'), row('b')];
+  for (const list of [
+    [p, a, b],
+    [a, p, b],
+    [a, b, p],
+  ]) {
+    const after = (key, dir) => {
+      const next = moveImage(list, key, dir);
+      return [keysOf(next, 'POSTER'), keysOf(next, 'DETAIL')];
+    };
+    const at = list.map((x) => x.key).join();
+    assert.deepEqual(after('b', 'up'), [['p'], ['b', 'a']], at);
+    assert.deepEqual(after('a', 'down'), [['p'], ['b', 'a']], at);
+    assert.deepEqual(after('a', 'up'), [['p'], ['a', 'b']], at);
+    assert.deepEqual(after('b', 'down'), [['p'], ['a', 'b']], at);
+    assert.deepEqual(moveImage(list, 'p', 'up'), list, at);
+    assert.deepEqual(moveImage(list, 'p', 'down'), list, at);
+  }
+});
+
+test('WI-09 ⑦ 올리는 차례는 포스터 먼저, 그다음 상세를 목록 차례로다. 포스터가 없으면 상세만 올린다', () => {
+  assert.deepEqual(uploadPlan([row('a'), { key: 'p', kind: 'POSTER', alt: ' 포스터 글 ' }, row('b')]), [
+    { key: 'p', kind: 'POSTER', alt: '포스터 글' },
+    { key: 'a', kind: 'DETAIL', alt: 'a 글' },
+    { key: 'b', kind: 'DETAIL', alt: 'b 글' },
   ]);
+  assert.deepEqual(uploadPlan([row('a')]), [{ key: 'a', kind: 'DETAIL', alt: 'a 글' }]);
+});
+
+test('WI-09 ⑧ 종류가 없는 옛 임시저장은 첫 줄을 포스터로, 나머지를 상세로 읽는다', () => {
+  const old = Array.from({ length: 11 }, (_, i) => ({ key: `k${i}`, alt: `글 ${i}` }));
+  const expected = old.map((x, i) => ({ ...x, kind: i === 0 ? 'POSTER' : 'DETAIL' }));
+  assert.deepEqual(normalizeImages(old), expected);
+  const saved = JSON.parse(serializeDraft(emptyDraft()));
+  saved.draft.images = old;
+  assert.deepEqual(parseDraft(JSON.stringify(saved)).images, expected);
+});
+
+test('WI-09 ⑨ 종류가 있는 임시저장은 상세만 있어도 그대로 되돌리고, 모르는 종류는 받지 않는다', () => {
+  const back = (images) => parseDraft(serializeDraft({ ...emptyDraft(), images }))?.images ?? null;
+  const detailFirst = [row('a'), row('p', 'POSTER')];
+  assert.deepEqual(back([row('a')]), [row('a')]);
+  assert.deepEqual(back(detailFirst), detailFirst);
+  assert.equal(back([row('a', 'BANNER')]), null);
+});
+
+test('WI-10 ② 이미지가 없거나 포스터·상세 한쪽만 있어도 초안 등록을 막지 않는다', () => {
+  const ok = () => ({ hasFile: true, issue: null });
+  for (const list of [[], [row('a')], [row('p', 'POSTER')]]) assert.deepEqual(imageErrors(list, ok), []);
 });
 
 test('다음 단계·등록 전 오류: 파일 없는 줄은 "이미지는 다시 골라 주세요", 검사에 걸린 줄은 그 문구, 대체 텍스트 빠짐', () => {
   const list = [
-    { key: 'a', alt: '' },
-    { key: 'b', alt: '상세' },
-    { key: 'c', alt: '상세' },
+    { key: 'a', kind: 'POSTER', alt: '' },
+    { key: 'b', kind: 'DETAIL', alt: '상세' },
+    { key: 'c', kind: 'DETAIL', alt: '상세' },
   ];
   const state = { a: { hasFile: true, issue: null }, b: { hasFile: false }, c: { hasFile: true, issue: IMAGE_TEXT.detail } };
   assert.deepEqual(imageErrors(list, (k) => state[k]), [
@@ -79,13 +150,13 @@ test('다음 단계·등록 전 오류: 파일 없는 줄은 "이미지는 다�
   assert.deepEqual(imageErrors([], () => ({ hasFile: true })), []);
 });
 
-test('임시저장에는 이미지 줄의 키·대체 텍스트·순서만 들어가고 파일·파일 이름은 들어가지 않으며, 새로고침 뒤 그대로 되돌아온다', () => {
+test('임시저장에는 이미지 줄의 키·종류·대체 텍스트·순서만 들어가고 파일·파일 이름은 들어가지 않으며, 새로고침 뒤 그대로 되돌아온다', () => {
   const store = { draft: null, key: null, readDraft: () => store.draft, writeDraft: (v) => ((store.draft = v), true), readKey: () => null, writeKey: () => true, clear: () => (store.draft = null) };
   const keeper = new DraftKeeper(store, emptyDraft());
   keeper.restore();
   const images = [
-    { key: 'p', alt: '포스터 글' },
-    { key: 'd', alt: '상세 글' },
+    { key: 'p', kind: 'POSTER', alt: '포스터 글' },
+    { key: 'd', kind: 'DETAIL', alt: '상세 글' },
   ];
   keeper.change({ ...emptyDraft(), title: '겨울', images });
   assert.equal(keeper.flush(), 'saved');
@@ -102,16 +173,16 @@ test('임시저장에는 이미지 줄의 키·대체 텍스트·순서만 들�
   const tampered = JSON.parse(serializeDraft({ ...emptyDraft(), images }));
   tampered.draft.images[0].fileName = 'secret.png';
   assert.equal(parseDraft(JSON.stringify(tampered)), null);
-  const tooMany = JSON.parse(serializeDraft({ ...emptyDraft(), images: Array.from({ length: 12 }, (_, i) => ({ key: `k${i}`, alt: '' })) }));
+  const tooMany = JSON.parse(serializeDraft({ ...emptyDraft(), images: Array.from({ length: 12 }, (_, i) => ({ key: `k${i}`, kind: i === 0 ? 'POSTER' : 'DETAIL', alt: '' })) }));
   assert.equal(parseDraft(JSON.stringify(tooMany)), null);
 });
 
 test('등록 뒤 올리기: 포스터부터 한 장씩 차례로 보내고 실패한 줄은 서버 판정을 d5 문구로 남기며, [다시 올리기]는 그 줄만 다시 보낸다', async () => {
   const images = [
-    { key: 'p', alt: ' 포스터 ' },
-    { key: 'd1', alt: '상세 1' },
-    { key: 'd2', alt: '상세 2' },
-    { key: 'd3', alt: '상세 3' },
+    { key: 'p', kind: 'POSTER', alt: ' 포스터 ' },
+    { key: 'd1', kind: 'DETAIL', alt: '상세 1' },
+    { key: 'd2', kind: 'DETAIL', alt: '상세 2' },
+    { key: 'd3', kind: 'DETAIL', alt: '상세 3' },
   ];
   const files = { p: { name: 'p.png' }, d1: { name: 'd1.png' }, d3: { name: 'd3.png' } };
   const sent = [];

@@ -111,3 +111,43 @@ test('S-T41 ⑫_[ASVS v5.0.0-8.2.2] 403·409·422·503을 화면 문구로 가�
   // 화면 문구는 계약의 세 칸과 같은 이름을 쓴다(정본 openapi CreatePartnerProductionSaleReviewBody)
   for (const key of ['seller', 'payoutAccount', 'accessibleSeating']) assert.ok(OPENAPI.includes(key), key);
 });
+
+/** ApiError 모양(확장 칸은 extensions에 있다). 서버 제목은 화면에 나오면 안 된다 */
+const blocked = (type, extensions) => ({ status: 422, type, title: '서버 제목', detail: '서버 설명', extensions });
+
+test('WI-11 화면 ① 이미지가 없어 막힌 승인 요청은 빠진 종류만 이름으로 알리고 넣는 곳을 알린다', () => {
+  for (const [missing, names, absent] of [
+    [['POSTER'], [/포스터/], /상세 이미지/],
+    [['DETAIL'], [/상세 이미지/], /포스터/],
+    [['POSTER', 'DETAIL'], [/포스터/, /상세 이미지/], /POSTER|DETAIL/],
+  ]) {
+    const p = problemOf(blocked('sale-review-images-missing', { missing }));
+    assert.equal(p.kind, 'validation');
+    for (const name of names) assert.match(p.message, name, missing.join());
+    assert.doesNotMatch(p.message, absent, missing.join());
+    assert.match(p.message, /등록 정보/);
+    assert.doesNotMatch(p.message, /서버 제목|서버 설명/);
+  }
+  // 확장 칸을 읽지 못해도 이미지 때문이라는 것은 알린다
+  for (const extensions of [undefined, {}, { missing: 'POSTER' }, { missing: ['VIDEO'] }]) {
+    const { message } = problemOf(blocked('sale-review-images-missing', extensions));
+    assert.match(message, /이미지/);
+    assert.match(message, /등록 정보/);
+    assert.doesNotMatch(message, /undefined|null|VIDEO/);
+  }
+});
+
+test('WI-17 화면 ① 오픈 시각이 지나 막힌 승인 요청은 회차 수와 고치는 곳을 알리고 회차 ID를 보이지 않는다', () => {
+  const eventIds = ['3f0c5a52-7b1e-4c39-9d57-0a6f1f3f2b11', '3f0c5a52-7b1e-4c39-9d57-0a6f1f3f2b12'];
+  const p = problemOf(blocked('sale-review-open-passed', { eventIds }));
+  assert.equal(p.kind, 'validation');
+  assert.match(p.message, /오픈 시각/);
+  assert.match(p.message, /회차 2개/);
+  assert.match(p.message, /등록 정보/);
+  assert.doesNotMatch(p.message, /3f0c5a52|서버 제목|서버 설명/);
+  for (const extensions of [undefined, {}, { eventIds: 'x' }]) {
+    const { message } = problemOf(blocked('sale-review-open-passed', extensions));
+    assert.match(message, /오픈 시각/);
+    assert.doesNotMatch(message, /undefined|NaN|0개/);
+  }
+});

@@ -2,7 +2,13 @@
 // 소스로 확인한다: 실제 UUID는 서버 GET, 목업·?state=는 지금 보드, 404/5xx 갈래, 바뀐 칸만 PATCH, GET ETag의 If-Match, 저장 결과 갈래.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
 import { test } from 'node:test';
+
+register('./render.test.resolve.mjs', import.meta.url);
+const { createElement } = await import('react');
+const { renderToStaticMarkup } = await import('react-dom/server');
+const { EditProductionForm } = await import('./live/EditProductionForm.tsx');
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const page = read('./EventWizardPage.tsx');
@@ -65,12 +71,23 @@ test('SCR-021 수정 ⑫ 저장 성공·412·428·409·400·401·5xx를 화면�
 });
 
 test('SCR-021 수정 ⑬ 편집 폼은 등록 정보 일곱 칸만 다루고, 승인 이력이 있으면 공연장을 잠근다', () => {
+  // 칸 이름은 그린 화면에서 본다. 등록 위저드와 함께 쓰는 부품(FEAT-partner-wizard-input I-4)으로 옮겨도 칸이 있어야 한다
+  const draft = { title: '겨울 콘서트', genre: '콘서트', ageRating: '', runningMinutes: '', place: null, artists: [], aliases: [] };
+  const on = { onUpdate() {}, onSave() {}, onReset() {}, onSearchError() {} };
+  const html = (placeLocked) =>
+    renderToStaticMarkup(createElement(EditProductionForm, { detail: { place: null, requestedPlace: null }, draft, placeLocked, errors: [], changedCount: 0, dirty: false, busy: false, saved: false, ...on }));
+  const labels = [...html(false).matchAll(/<(label|legend|span) [^>]*class="label"[^>]*>([^<]*)/g)].map((m) => m[2].trim());
   for (const label of ['공연명', '장르', '관람 연령', '러닝타임', '공연장', '아티스트', '다른 이름']) {
-    assert.match(form, new RegExp(label), `${label} 칸이 없다`);
+    assert.ok(labels.some((l) => l.startsWith(label)), `${label} 칸이 없다: ${labels}`);
   }
   assert.match(live, /placeLocked=\{detail\.hasApprovalHistory\}/);
-  assert.match(form, /공연장을 바꿀 수 없습니다/);
-  assert.match(form, /회차·이미지·좌석맵·판매 정책은 각자 화면/);
-  // 이 화면은 회차·이미지·좌석맵·판매 정책 저장 경로를 부르지 않는다(ADR-0198 결정 1)
-  assert.doesNotMatch(live + form, /updatePartnerEvent|updatePartnerProductionImage|putPartnerProductionSeatmap|putPartnerSalePolicy/);
+  assert.match(html(true), /공연장을 바꿀 수 없습니다/);
+  assert.doesNotMatch(html(false), /공연장을 바꿀 수 없습니다/);
+  // 이미지와 회차 시각은 이 화면의 다른 부품이 저장한다(ADR-0507 결정 4, WI-18·WI-19). 이 폼은 좌석맵·판매 정책만 다른 화면으로 넘긴다
+  assert.match(html(false), /좌석맵·판매 정책은 각자 화면/);
+  assert.doesNotMatch(html(false), /(회차|이미지)[^<]*좌석맵·판매 정책은 각자 화면/);
+  assert.doesNotMatch(live, /회차 수정은 각 회차 경로가 맡습니다/);
+  // 폼은 회차·이미지 저장 경로를 직접 부르지 않고, 화면 전체가 좌석맵·판매 정책 저장 경로를 부르지 않는다(ADR-0198 결정 1)
+  assert.doesNotMatch(form, /updatePartnerEvent|PartnerProductionImage/);
+  assert.doesNotMatch(live + form, /putPartnerProductionSeatmap|putPartnerSalePolicy/);
 });

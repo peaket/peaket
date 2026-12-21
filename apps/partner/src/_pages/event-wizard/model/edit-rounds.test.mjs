@@ -1,0 +1,122 @@
+// 등록 정보 고치기의 회차 시각 고치기(openapi PATCH /v1/partner/events/{eventId}, ADR-0507 결정 1·4, 계획 WI-16·WI-19).
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import { roundDraftOf, roundLock, roundPatch, roundSaveProblemOf, validateRoundEdit } from './edit-rounds.ts';
+
+const TZ = process.env.TZ;
+afterEach(() => {
+  if (TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = TZ;
+});
+
+const NOW = Date.parse('2026-12-01T12:00:00+09:00');
+/** 서버 값(UTC). 한국 시각으로 오픈 12-10 20:00, 공연 12-24 19:00~21:00, 입장 18:00 */
+const event = (o = {}) => ({
+  eventId: '3f0c5a52-7b1e-4c39-9d57-0a6f1f3f2b11',
+  version: 7,
+  pending: false,
+  openAt: '2026-12-10T11:00:00.000Z',
+  lobbyMinutes: 10,
+  entryOpensAt: '2026-12-24T09:00:00.000Z',
+  startsAt: '2026-12-24T10:00:00.000Z',
+  endsAt: '2026-12-24T12:00:00.000Z',
+  reentryAllowed: false,
+  status: 'SCHEDULED',
+  saleStatus: null,
+  ...o,
+});
+const cells = ({ openAt, startsAt, entryOpensAt, endsAt }) => ({ openAt, startsAt, entryOpensAt, endsAt });
+
+test('WI-19 ① 서버 시각을 한국 시각 칸 값으로 바꾸고 기기 시간대를 타지 않으며, 없는 입장 시작은 빈 칸이다', () => {
+  for (const tz of ['Asia/Seoul', 'America/New_York']) {
+    process.env.TZ = tz;
+    const d = roundDraftOf(event());
+    assert.deepEqual(cells(d), { openAt: '2026-12-10T20:00', startsAt: '2026-12-24T19:00', entryOpensAt: '2026-12-24T18:00', endsAt: '2026-12-24T21:00' }, tz);
+    assert.equal(d.key, event().eventId);
+  }
+  assert.equal(roundDraftOf(event({ startsAt: '2026-12-31T15:30:00Z' })).startsAt, '2027-01-01T00:30');
+  assert.equal(roundDraftOf(event({ entryOpensAt: null })).entryOpensAt, '');
+});
+
+test('WI-19 ② 바뀐 칸만 한국 시각 그대로 본문에 담고, 바뀐 것이 없으면 빈 본문이다', () => {
+  const before = roundDraftOf(event());
+  assert.deepEqual(roundPatch(before, { ...before }), {});
+  assert.deepEqual(roundPatch(before, { ...before, openAt: '2026-12-11T20:00' }), { openAt: '2026-12-11T20:00:00+09:00' });
+  assert.deepEqual(roundPatch(before, { ...before, startsAt: '2026-12-25T19:00', endsAt: '2026-12-25T21:00', entryOpensAt: '2026-12-25T18:00' }), {
+    startsAt: '2026-12-25T19:00:00+09:00',
+    endsAt: '2026-12-25T21:00:00+09:00',
+    entryOpensAt: '2026-12-25T18:00:00+09:00',
+  });
+  // 이 화면이 다루지 않는 칸은 싣지 않는다
+  assert.deepEqual(roundPatch(before, { ...before, lobbyMinutes: 30, reentryAllowed: true }), {});
+});
+
+test('WI-19 ③ 승인 이력이 있는 공연의 회차와 취소된 회차는 읽기만 한다', () => {
+  assert.equal(roundLock(event(), true), 'APPROVED');
+  assert.equal(roundLock(event({ status: 'CANCELLED' }), false), 'CANCELLED');
+});
+
+test('WI-19 ④ 한 번도 승인되지 않은 공연은 오픈 시각이 지난 회차도 고칠 수 있다(WI-17로 막힌 승인 요청을 푸는 길)', () => {
+  for (const o of [{}, { status: 'POSTPONED' }, { openAt: '2020-01-01T00:00:00.000Z' }]) assert.equal(roundLock(event(o), false), null, JSON.stringify(o));
+});
+
+const before = roundDraftOf(event());
+const check = (o, from = before, minutes = '120', now = NOW) => validateRoundEdit(from, { ...from, ...o }, minutes, now).map((e) => e.field).sort();
+
+test('WI-19 ⑤ 고친 칸은 등록 화면과 같은 규칙으로 본다', () => {
+  assert.deepEqual(check({}), []);
+  assert.deepEqual(check({ endsAt: '2026-12-24T20:59' }), ['endsAt']);
+  assert.deepEqual(check({ endsAt: '2026-12-24T22:00' }), []);
+  assert.deepEqual(check({ entryOpensAt: '2026-12-23T18:59' }), ['entryOpensAt']);
+  assert.deepEqual(check({ entryOpensAt: '2026-12-23T19:00' }), []);
+  assert.deepEqual(check({ entryOpensAt: '2026-12-24T19:01' }), ['entryOpensAt']);
+  assert.deepEqual(check({ openAt: '2026-12-23T19:00' }), ['openAt']);
+  assert.deepEqual(check({ openAt: '2026-12-01T12:00' }), ['openAt']);
+  assert.deepEqual(check({ openAt: '2026-12-01T12:01' }), []);
+  assert.deepEqual(check({ endsAt: '2026-12-24T19:01' }, before, ''), []);
+  for (const field of ['openAt', 'startsAt', 'entryOpensAt', 'endsAt']) assert.ok(check({ [field]: '' }).includes(field), field);
+});
+
+test('WI-16 화면 ① 새 규칙에 어긋나는 옛 회차도 오픈 시각은 고칠 수 있고, 관련 칸을 고치면 새 규칙을 본다', () => {
+  // 입장 시작이 판매 종료(12-23 19:00)보다 앞이고 종료가 러닝타임보다 짧은 옛 회차
+  const old = roundDraftOf(event({ entryOpensAt: '2026-12-22T09:00:00.000Z', endsAt: '2026-12-24T11:00:00.000Z' }));
+  assert.deepEqual(check({ openAt: '2026-12-11T20:00' }, old), []);
+  assert.deepEqual(check({ startsAt: '2026-12-24T19:10' }, old), ['endsAt', 'entryOpensAt']);
+  // 입장 시작이 비어 있던 옛 회차
+  assert.deepEqual(check({ openAt: '2026-12-11T20:00' }, roundDraftOf(event({ entryOpensAt: null }))), []);
+});
+
+test('WI-16 화면 ② 지금보다 뒤여야 하는 규칙은 오픈 시각을 고칠 때만 본다(서버와 같다)', () => {
+  const late = Date.parse('2026-12-11T00:00:00+09:00');
+  assert.deepEqual(check({ endsAt: '2026-12-24T22:00' }, before, '120', late), []);
+  assert.deepEqual(check({ openAt: '2026-12-10T21:00' }, before, '120', late), ['openAt']);
+});
+
+test('WI-19 ⑥ 버전이 어긋나면(412) 새로 불러오게 하고, 그 밖의 거절은 까닭과 칸을 가른다', () => {
+  const of = (status, type, extensions = {}) => roundSaveProblemOf({ status, type, title: '서버 제목', detail: '서버 설명', extensions });
+  const stale = of(412, 'precondition-failed');
+  assert.deepEqual([stale.reload, stale.field], [true, null]);
+  assert.match(stale.text, /다른 사람이 먼저/);
+  assert.match(stale.text, /다시 불러/);
+
+  assert.deepEqual(of(422, 'event-schedule-invalid', { eventIndex: 0 }), { text: '회차 시각을 다시 확인해 주세요', reload: false, field: null });
+
+  const near = of(409, 'open-too-close', { suggestedOpenAt: '2026-12-10T11:05:00Z' });
+  assert.deepEqual([near.reload, near.field], [false, 'openAt']);
+  assert.match(near.text, /5분/);
+  assert.match(near.text, /20:05/);
+  const maintenance = of(409, 'open-maintenance-window');
+  assert.deepEqual([maintenance.reload, maintenance.field], [false, 'openAt']);
+  assert.match(maintenance.text, /수요일/);
+
+  // 등록 정보 저장의 같은 이름 오류는 공연장 문구다. 회차에서는 오픈 때문이다
+  const opened = of(409, 'sale-setting-locked');
+  assert.deepEqual([opened.reload, opened.field], [true, null]);
+  assert.match(opened.text, /오픈/);
+  assert.doesNotMatch(opened.text, /공연장/);
+  assert.match(of(403, 'partner-admin-required').text, /파트너 관리자/);
+
+  const texts = [stale, near, maintenance, opened, of(403, 'partner-admin-required'), of(409, 'production-suspended'), of(404, 'not-found'), of(503, 'server-busy'), roundSaveProblemOf(new TypeError('fetch failed'))].map((p) => p.text);
+  for (const text of texts) assert.ok(text && !/서버 제목|서버 설명|undefined|fetch failed/.test(text), text);
+  assert.equal(new Set(texts.slice(0, 6)).size, 6);
+});

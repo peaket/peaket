@@ -153,3 +153,18 @@ test('S-T41 ⑫_[ASVS v5.0.0-8.2.2] 409·422·403·503을 서로 다른 문구�
   assert.equal(saleReviewProblem({ status: 503 }).message.includes('잠시 뒤'), true);
   assert.equal(formatKst('2026-12-01T11:00:00.000Z'), '2026-12-01 20:00');
 });
+
+test('WI-17 화면 ② 오픈 시각이 지나 막힌 승인은 회차 수와 반려할 일을 알리고 회차 ID를 보이지 않는다', () => {
+  const eventIds = ['3f0c5a52-7b1e-4c39-9d57-0a6f1f3f2b11', '3f0c5a52-7b1e-4c39-9d57-0a6f1f3f2b12'];
+  const p = saleReviewProblem({ status: 422, type: 'sale-review-open-passed', title: '서버 제목', extensions: { eventIds } });
+  assert.equal(p.kind, 'validation');
+  assert.match(p.message, /오픈 시각/);
+  assert.match(p.message, /회차 2개/);
+  assert.match(p.message, /반려/);
+  assert.doesNotMatch(p.message, /3f0c5a52|서버 제목/);
+  for (const extensions of [undefined, {}, { eventIds: 'x' }]) {
+    const { message } = saleReviewProblem({ status: 422, type: 'sale-review-open-passed', extensions });
+    assert.match(message, /오픈 시각/);
+    assert.doesNotMatch(message, /undefined|NaN|0개/);
+  }
+});

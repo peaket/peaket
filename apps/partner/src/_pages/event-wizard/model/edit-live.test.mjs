@@ -202,3 +202,16 @@ test('SCR-021 수정 ⑪ If-Match는 GET ETag를 그대로 쓰고, 없으면 같
   assert.equal(ifMatchOf('', 9), '"9"');
   assert.equal(ifMatchOf('W/"7"', 9), '"9"');
 });
+
+test('WI-07 ⑦ 고를 수 있는 꼴이 아닌 옛 관람 연령은 막지 않고, 바꾸지 않으면 보내지 않는다', () => {
+  const old = draftOf(detail({ ageRating: '미취학 아동 입장 불가' }));
+  assert.equal(old.ageRating, '미취학 아동 입장 불가');
+  const next = { ...old, title: '새 이름' };
+  assert.deepEqual(validateEditDraft(next, { placeLocked: false }), []);
+  assert.deepEqual(changedFields(old, next).body, { title: '새 이름' });
+  assert.deepEqual(changedFields(old, { ...old, ageRating: '전체 관람가' }).body, { ageRating: '전체 관람가' });
+});
+
+test('WI-02 ③ 등록 정보 고치기도 공연장이 없으면 직접 입력하라고 알린다', () => {
+  assert.equal(validateEditDraft({ ...draftOf(detail()), place: null }, { placeLocked: false })[0].message, '공연장을 찾아 고르거나 직접 입력해 주세요');
+});
