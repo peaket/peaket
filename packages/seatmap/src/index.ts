@@ -3,9 +3,9 @@ export { LAYOUT_FORMAT, FLAG, LIMITS, LayoutError, decodeLayout, sectionOf, seat
 export { CELL, HIT_RADIUS, MAX_GRID_CELLS, buildGrids, hitTest, hitAtScreen, cameraFit, type Camera, type SectionGrid } from './grid';
 export { STATE, MAX_SUBSCRIBED_SECTIONS, WireError, decodeSnapshot, applySnapshot, decodeFrame, encodeSubscribe, encodeAuth, encodeTimeSync, encodeHeartbeat, encodeBatchInterval, encodeDeltaBatch, applyDelta, type Snapshot, type Frame, type SectionVersions, type DeltaDecision } from './wire';
 export { PATTERN_MIN_PX, seatState, seatStyle, drawSeat, contrastRatio, type Ctx2D, type SeatStyle, type ColorMode } from './paint';
-export { SeatMapEngine, SEAT_CM, SEAT_DRAW_MIN_PX, MIN_SELECT_PX, SEATS_SECTION_RATIO, ZOOM_STEP, MAX_SEAT_PX, MINIMAP, type Level, type BitmapFactory } from './engine';
+export { SeatMapEngine, SEAT_CM, SEAT_DIAMETER_CM, SEAT_DRAW_MIN_PX, DIRECT_DRAW_MIN_PX, SEATS_SECTION_RATIO, ZOOM_STEP, MAX_SEAT_PX, VENUE_FRAME_BORDER_PX, MINIMAP, type Level, type BitmapFactory } from './engine';
 export { BitmapCache, BITMAP_MAX_BYTES, CACHE_MAX_BYTES, scaleBucket } from './bitmaps';
-export { FEW_RATIO, STATUS_LABEL, sectionTiers, sectionTierMask, sectionStatus, tierFace, overviewPalette, pointInPolygon, type SectionStatus } from './overview';
+export { FEW_RATIO, STATUS_LABEL, sectionTiers, sectionTierMask, sectionStatus, overviewPalette, pointInPolygon, type SectionStatus } from './overview';
 export { ToWorker, FromWorker, Admission, LIST_STATES } from './protocol';
 export { absoluteUrl, canUseWorker, createSeatMap, type SeatMapClient, type CreateOptions, type Mode } from './client';
 export { ClockSync, CLOCK_SAMPLES, deltaE2eMs } from './clock';

@@ -24,6 +24,8 @@ export interface CreateOptions {
   snapshotUrl?: string;
   /** 입장 토큰(스냅샷을 받을 때 필요하다) */
   admission?: { token: string; ephemeralKey?: string };
+  /** 첫 그림 전에 내 좌석으로 표시할 좌석 ID(저장한 홀드) */
+  mineSeatIds?: readonly string[];
   /** 등급 ID를 가격이 높은 차례로(회차 가격표) */
   tierRank?: string[];
   /** 등급 ID → 화면 글자(회차 가격표) */
@@ -69,7 +71,8 @@ export function createSeatMap(o: CreateOptions): SeatMapClient {
     worker.onmessage = (e) => recv(e.data);
     worker.onerror = (e) => o.onMessage({ type: 'error', message: e.message || 'Worker 오류' });
     const offscreen = o.canvas.transferControlToOffscreen();
-    worker.postMessage({ type: 'init', canvas: offscreen, layoutUrl: o.layoutUrl, snapshotUrl: o.snapshotUrl, admission: o.admission, tierRank: o.tierRank, tierNames: o.tierNames, width, height, dpr, theme: o.theme } satisfies ToWorker, [offscreen]);
+    const initialMine = o.mineSeatIds && o.mineSeatIds.length > 0 ? { mineSeatIds: [...o.mineSeatIds] } : {};
+    worker.postMessage({ type: 'init', canvas: offscreen, layoutUrl: o.layoutUrl, snapshotUrl: o.snapshotUrl, admission: o.admission, ...initialMine, tierRank: o.tierRank, tierNames: o.tierNames, width, height, dpr, theme: o.theme } satisfies ToWorker, [offscreen]);
     return { mode: 'worker', send: (m) => worker.postMessage(m), dispose: () => (worker.postMessage({ type: 'dispose' }), worker.terminate()) };
   }
   // 대체: 메인 스레드에서 같은 처리기를 돈다(캔버스 화소 크기도 처리기가 맞춘다)
@@ -83,6 +86,7 @@ export function createSeatMap(o: CreateOptions): SeatMapClient {
     (canvas) => (canvas as HTMLCanvasElement).getContext('2d') as unknown as Ctx2D,
     typeof OffscreenCanvas === 'function' ? offscreenBitmaps : elementBitmaps(),
   );
-  void handle({ type: 'init', canvas: o.canvas, layoutUrl: o.layoutUrl, snapshotUrl: o.snapshotUrl, admission: o.admission, tierRank: o.tierRank, tierNames: o.tierNames, width, height, dpr, theme: o.theme });
+  const initialMine = o.mineSeatIds && o.mineSeatIds.length > 0 ? { mineSeatIds: [...o.mineSeatIds] } : {};
+  void handle({ type: 'init', canvas: o.canvas, layoutUrl: o.layoutUrl, snapshotUrl: o.snapshotUrl, admission: o.admission, ...initialMine, tierRank: o.tierRank, tierNames: o.tierNames, width, height, dpr, theme: o.theme });
   return { mode: 'main-thread', send: (m) => void handle(m), dispose: () => void handle({ type: 'dispose' }) };
 }

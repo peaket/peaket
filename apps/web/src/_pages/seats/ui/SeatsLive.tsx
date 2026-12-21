@@ -4,7 +4,7 @@
 // 좌석맵 패키지·서명기는 늦게 가져온다(첫 JS 예산, §5.8). 캔버스는 효과 안에서 만든다: OffscreenCanvas로 넘긴 캔버스는 다시 넘길 수 없어 다시 시도·Strict Mode마다 새로 만든다.
 // 고른 좌석의 홀드·요약은 HOT-353, 접근성 목록은 HOT-354, 실시간 좌석 델타·구독·연결 배너는 HOT-357(BAT-182)에서 이었다.
 // 관제 명령 7의 운영 공지는 대기 상태 파일 구간 0의 banner를 읽어 상태 배너 아래에 둔다(ADR-0437, use-seat-notice.ts).
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NoticeBanner } from '@peaket/ds/NoticeBanner';
 import { PriceTierLegend } from '@peaket/ds/PriceTierLegend';
 import { SeatLegend, type SeatStatus } from '@peaket/ds/SeatStatusBadge';
@@ -13,22 +13,27 @@ import type { PurchaseSigner } from '@peaket/api-client/purchase';
 import Link from 'next/link';
 import { createActor } from 'xstate';
 import { ORIGINS } from '@/shared/config/origins';
-import { holdClock } from '@/shared/lib/hold-clock';
+import { browserClock } from '@/shared/lib/clock';
+import { holdClock, purchaseClock } from '@/shared/lib/hold-clock';
+import { CHECKOUT_GRACE_MS, clearQueueResume, clearSelectionDeadline, selectionDeadlineMs, writeSelectionDeadline } from '@/shared/lib/queue-session';
 import { useStickyInset } from '@/shared/lib/sticky-inset';
 import { AppShell } from '@/widgets/app-shell';
 import { admissionExpiryMs, canPick, clearAdmission, connectionBanner, createGesture, createHoverTracker, errorPhase, readAdmission, seatmapLayoutUrl, snapshotUrl, streamUrl, tierNames, tierRank, wheelFactor, type GestureCommand, type SeatsPhase } from '../model/live';
 import { defaultWish, validWish } from '../model/auto-wish';
-import type { AutoFailure, Booking, HoldResult, Wish } from '../model/booking-runtime';
+import type { AutoFailure, Booking, HeldState, HoldResult, Wish } from '../model/booking-runtime';
 import type { BookingNotice, SeatPick } from '../model/booking-machine';
 import { connectionEvent, connectionMachine } from '../model/connection-machine';
 import type { ListSection, OpenSection } from '../model/seat-list';
 import type { AutoWishFormProps } from './AutoWishForm';
 import { GoneState } from './GoneState';
-import { LiveSummary } from './LiveSummary';
-import { ZoneLegend } from './ZoneLegend';
+import { LiveSummary, noticeText } from './LiveSummary';
 import { useSeatNotice } from './use-seat-notice';
 
 type SeatListView = typeof import('./SeatList').SeatList;
+/** 홀드 연장 안내를 띄우는 남은 시간(ms) */
+const EXTEND_PROMPT_MS = 2 * 60_000;
+// 연장 안내 대화상자는 필요할 때만 싣는다(첫 화면 JS 예산)
+const ExtendPromptDialogLazy = lazy(() => import('./ExtendPromptDialog').then((m) => ({ default: m.ExtendPromptDialog })));
 /** 멈춘 홀드를 다시 읽는 간격(초) [가정] */
 const FROZEN_REREAD_TICKS = 10;
 const SEAT_LEGEND: readonly SeatStatus[] = ['available', 'held-by-others', 'mine', 'sold', 'unavailable', 'wheelchair'];
@@ -57,6 +62,16 @@ function savedHoldId(eventId: string): string | undefined {
     return typeof v?.holdId === 'string' && v.holdId ? v.holdId : undefined;
   } catch {
     return undefined;
+  }
+}
+
+function savedHoldSeatIds(eventId: string): string[] {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(holdKey(eventId)) ?? 'null') as { holdId?: unknown; seatIds?: unknown } | null;
+    if (typeof v?.holdId !== 'string' || !v.holdId || !Array.isArray(v.seatIds)) return [];
+    return [...new Set(v.seatIds.filter((id): id is string => typeof id === 'string' && id.length > 0))].slice(0, 64);
+  } catch {
+    return [];
   }
 }
 
@@ -129,6 +144,128 @@ function AutoState({ kind, eventId, seats }: { kind: 'assigning' | 'done' | 'exp
 }
 
 type AutoWishProps = AutoWishFormProps;
+/** 자동 배정 결과 유형 → 안내 문구(d5 §5.10 ⑦, ADR-0043) */
+const AUTO_RESULT_LABEL: Readonly<Record<string, string>> = {
+  FIRST: '1순위 연석',
+  FIRST_SPLIT: '1순위 분리 좌석',
+  SECOND: '2순위 연석',
+  SECOND_SPLIT: '2순위 분리 좌석',
+};
+const wonText = (n: number): string => `₩${n.toLocaleString('ko-KR')}`;
+
+/** 자동 배정 결과 카드(CMP-057 result, d5 §5.10 ⑦): 좌석·금액·결과 유형과 결제하기·반납 */
+function AutoResult({
+  held,
+  tiers,
+  checkoutHref,
+  holdText,
+  notice,
+  releasing,
+  onRelease,
+}: {
+  held: HeldState;
+  tiers: readonly { tierId: string; name: string }[];
+  checkoutHref: string;
+  holdText: string | null;
+  notice: string;
+  releasing: boolean;
+  onRelease(): void;
+}) {
+  const labels = held.seats?.map((s) => s.label) ?? held.seatIds;
+  const tierNameOf = (tierId: string, tierName?: string): string => tierName || tiers.find((t) => t.tierId === tierId)?.name || tierId;
+  const tierNames = [...new Set((held.seats ?? []).map((s) => tierNameOf(s.tierId, s.tierName)))];
+  const resultLabel = held.assignResult ? AUTO_RESULT_LABEL[held.assignResult] : undefined;
+  return (
+    <div className="col px-4 pt-5 pb-8 md:items-center md:px-0 md:py-10 lg:py-12">
+      <h1 className="sr-only">좌석 선택</h1>
+      <section className="card pad-lg col w-full md:max-w-[480px] lg:max-w-[520px]" style={{ gap: 18 }} aria-labelledby="auto-result-h" aria-live="polite">
+        <div className="row between">
+          <h2 className="t-lg" id="auto-result-h">
+            배정 결과
+          </h2>
+          {resultLabel ? <span className="badge badge-primary">{resultLabel}</span> : null}
+        </div>
+        <div className="col" style={{ gap: 4 }}>
+          {tierNames.length > 0 ? <span className="t-sm muted">{tierNames.join(' · ')}</span> : null}
+          <strong className="t-xl">{labels.join(', ')}</strong>
+        </div>
+        <dl className="kv">
+          {held.totalAmount !== undefined ? (
+            <>
+              <dt>결제 금액</dt>
+              <dd className="kv-total num">{wonText(held.totalAmount)}</dd>
+            </>
+          ) : null}
+          {holdText ? (
+            <>
+              <dt>남은 홀드 시간</dt>
+              <dd className="num">{holdText}</dd>
+            </>
+          ) : null}
+        </dl>
+        {notice ? (
+          <p className="error-msg" role="alert">
+            {notice}
+          </p>
+        ) : null}
+        <div className="col gap-[18px] lg:flex-row-reverse lg:gap-2">
+          <Link className="btn btn-primary btn-lg w-full lg:w-auto lg:flex-1" href={checkoutHref}>
+            결제하기
+          </Link>
+          <button className="btn btn-secondary btn-lg w-full lg:w-auto lg:flex-1" type="button" onClick={onRelease} disabled={releasing} aria-busy={releasing}>
+            {releasing ? '반납하는 중' : '반납하고 직접 고르기'}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** 좌석 화면 위쪽 안내 띠. 상태가 바뀌며 끼고 빠지는 요소가 지도 형제(인덱스)를 밀지 않도록 컴포넌트 하나로 묶는다(캔버스 remount 방지) */
+function SeatNotices({
+  liveBanner,
+  liveSections,
+  paused,
+  saleEnded,
+  notice,
+}: {
+  liveBanner: ReturnType<typeof connectionBanner>;
+  liveSections: { visible: number; subscribed: number } | null;
+  paused: boolean;
+  saleEnded: boolean;
+  notice: string | null;
+}) {
+  return (
+    <>
+      {liveBanner ? (
+        <NoticeBanner tone={liveBanner.tone} role="status" className="mx-4 md:mx-0">
+          {liveBanner.title}
+        </NoticeBanner>
+      ) : null}
+      {liveSections && liveSections.subscribed > 0 ? (
+        <p className="sr-only" role="status">
+          실시간으로 {liveSections.subscribed}개 구역의 좌석을 받고 있습니다
+        </p>
+      ) : null}
+      {paused ? (
+        <NoticeBanner tone="danger" icon="pause" role="alert" title="판매가 잠시 멈췄습니다." className="mx-4 md:mx-0">
+          고른 좌석은 홀드 시간 동안 유지됩니다
+        </NoticeBanner>
+      ) : null}
+      {saleEnded ? (
+        <NoticeBanner tone="warning" icon="calendar" role="alert" className="mx-4 md:mx-0">
+          판매 시간이 끝나 좌석을 새로 고를 수 없습니다. 이미 고른 좌석은 남은 시간 안에 결제할 수 있습니다
+        </NoticeBanner>
+      ) : null}
+      {notice ? (
+        <NoticeBanner tone="announce" icon="megaphone" role="status" title="운영 공지" className="mx-4 md:mx-0">
+          {notice}
+        </NoticeBanner>
+      ) : null}
+    </>
+  );
+}
+
 /** 희망 조건을 (다시) 골라 이어 갈 수 있는 실패인가 */
 const canChooseAgain = (v: string | null): v is AutoWishFormProps['reason'] => v === 'choose' || v === 'no-match' || v === 'wish-error';
 
@@ -158,7 +295,7 @@ function AutoWish(props: AutoWishProps) {
       ) : (
         <>
           <span className="spinner muted" aria-hidden="true" />
-          <span className="sr-only">희망 조건을 불러오는 중</span>
+          <p className="t-sm muted">희망 조건을 불러오는 중</p>
         </>
       )}
     </section>
@@ -167,6 +304,8 @@ function AutoWish(props: AutoWishProps) {
 
 export function SeatsLive({ eventId }: { eventId: string }) {
   const [phase, setPhase] = useState<SeatsPhase>('loading');
+  /** 화면을 열 때부터 이어 갈 예매 세션이 없었다(입장 값 없음 'none' · 지난 세션이 끝남 'expired'). 예매 중 시간이 끝난 것과 글을 가른다 */
+  const [staleStart, setStaleStart] = useState<'none' | 'expired' | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [head, setHead] = useState<Head | null>(null);
   const [view, setView] = useState<View | null>(null);
@@ -183,14 +322,27 @@ export function SeatsLive({ eventId }: { eventId: string }) {
   const [openSection, setOpenSection] = useState<OpenSection | null>(null);
   const viewRef = useRef<View | null>(null);
   const sessionRef = useRef<PurchaseSigner | null>(null);
+  const presenceStopRef = useRef<(() => void) | null>(null);
   const bookingRef = useRef<Booking | null>(null);
   const [booking, setBooking] = useState<{ value: string; picks: SeatPick[]; notice: BookingNotice | null; limit: number; extended: boolean } | null>(null);
   const [auto, setAuto] = useState<'assigning' | 'done' | AutoFailure | null>(null);
+  /** 자동 배정 결과 반납 요청이 가는 중인가 */
+  const [autoReleasing, setAutoReleasing] = useState(false);
   /** 희망 조건으로 배정을 요청한다(자동 배정 공연에서만 있다). 처음과 다시 고른 때가 같은 길이다 */
   const assignRef = useRef<((wish: Wish | null) => Promise<void>) | null>(null);
   /** 마지막으로 보낸 희망 조건(실패 뒤 카드의 처음 값) */
   const lastWishRef = useRef<Wish | null>(null);
   const [heldLeft, setHeldLeft] = useState<number | null>(null);
+  const [sessionLeft, setSessionLeft] = useState<number | null>(null);
+  /** 예매 세션 TTL 시한(서버 보정 시각 ms, 25분 + 연장·결제 진입 3분). 홀드와 별개로 항상 흐른다 */
+  const [selectionEndsAt, setSelectionEndsAt] = useState<number | null>(null);
+  const sessionEndRef = useRef<number | null>(null);
+  /** 남은 시간이 2분 이하일 때 한 번 띄우는 연장 안내 대화상자 */
+  const [extendPromptOpen, setExtendPromptOpen] = useState(false);
+  const extendPromptedRef = useRef<string | null>(null);
+  const lastBookingValueRef = useRef<string | null>(null);
+  /** 이 화면 실행이 ended·invalid로 끝났는가. 끝난 뒤 도착한 워커 메시지가 화면을 되살리지 않게 한다 */
+  const endedRef = useRef(false);
   /** 좌석 연결 상태 기계의 지금 상태(배너) */
   const [connection, setConnection] = useState<{ state: string; degraded: boolean }>({ state: 'connecting', degraded: false });
   /** Worker가 알린 구독 목록(화면 낭독기용 요약) */
@@ -202,9 +354,14 @@ export function SeatsLive({ eventId }: { eventId: string }) {
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    endedRef.current = false;
     setPhase('loading');
+    setStaleStart(null);
     setView(null);
     viewRef.current = null;
+    setExtendPromptOpen(false);
+    extendPromptedRef.current = null;
+    lastBookingValueRef.current = null;
     let live = true;
     let drawn = false;
     const abort = new AbortController();
@@ -218,7 +375,10 @@ export function SeatsLive({ eventId }: { eventId: string }) {
       const state = String(snap.value);
       setConnection({ state, degraded: snap.context.degraded });
       // 4401 만료(token-expired)는 '예매 시간이 끝났습니다'(ended), 무효·권한 없음은 '세션 무효'(invalid)다(감독 결정 2026-11-20)
-      if (state === 'ended') setPhase(snap.context.endReason === 'token-expired' ? 'ended' : 'invalid');
+      if (state === 'ended') {
+        endedRef.current = true;
+        setPhase(snap.context.endReason === 'token-expired' ? 'ended' : 'invalid');
+      }
     });
     connActor.start();
     cleanups.push(() => {
@@ -228,7 +388,12 @@ export function SeatsLive({ eventId }: { eventId: string }) {
 
     const start = async () => {
       const adm = readAdmission(eventId, sessionStorage);
-      if (!adm) return setPhase('ended');
+      if (!adm) {
+        endedRef.current = true;
+        // 입장 값 없이 열었다(직접 주소·다른 탭에서 끝남): 예매 중에 끝난 것이 아니라 대기열부터 다시 들어간다(2026-12-21 소유자 피드백)
+        if (live) setStaleStart('none');
+        return setPhase('ended');
+      }
       const layoutUrl = seatmapLayoutUrl(eventId, adm.seatmapLayoutPath);
       if (!ORIGINS.api) return setPhase('failed');
 
@@ -244,20 +409,65 @@ export function SeatsLive({ eventId }: { eventId: string }) {
         sessionRef.current = session;
         ephemeralKey = session.clientPublicKey;
       } catch (e) {
-        if (live) setPhase(e instanceof PurchaseKeyError && e.reason !== 'storage' ? 'invalid' : 'failed');
+        if (live) {
+          const next = e instanceof PurchaseKeyError && e.reason !== 'storage' ? 'invalid' : 'failed';
+          if (next === 'invalid') endedRef.current = true;
+          setPhase(next);
+        }
         return;
       }
+      const initialDeadline = selectionDeadlineMs(eventId, adm.admissionToken, sessionStorage, browserClock().now());
+      sessionEndRef.current = initialDeadline;
+      if (initialDeadline - browserClock().now() <= CHECKOUT_GRACE_MS) {
+        endedRef.current = true;
+        // 다시 들어왔을 때 지난 예매 세션이 이미 끝났거나 결제 진입 몫(3분)만 남았다. 대기실은 서버 세션 만료로 보내므로 여기 온다.
+        // 이 세션을 서버에서도 끝내고 대기열로 옮기되, 방금 예매하던 시간이 끝난 것처럼 보이지 않게 다시 입장 글을 보인다(2026-12-21 소유자 피드백)
+        if (live) {
+          setStaleStart('expired');
+          setPhase('ended');
+        }
+        return;
+      }
+      if (live) setSelectionEndsAt(initialDeadline);
 
       // 회차 요약을 기다리지 않고 그린다(첫 그림 예산 §5.2). 오면 머리와 지도의 등급 차례·글자를 고친다
       const headLoad = loadHead(eventId, abort.signal);
       void headLoad.then((h) => live && h && setHead(h));
       // 예매 흐름(요청·기계)도 늦게 가져온다
-      const [{ createBooking, readWish }, api, { createBehaviorTracker, listenBehavior }] = await Promise.all([import('../model/booking-runtime'), import('@/shared/api'), import('@/features/behavior-summary/tracker')]);
+      const [{ createBooking, readWish }, api, { createBehaviorTracker, listenBehavior }, { startPurchasePresence }] = await Promise.all([
+        import('../model/booking-runtime'),
+        import('@/shared/api'),
+        import('@/features/behavior-summary/tracker'),
+        import('@/features/purchase-session/presence'),
+      ]);
       // 행동 요약은 좌석맵을 처음 그린 때부터 잰다(좌표·본 좌석은 남기지 않는다, ADR-0171 결정 4). 첫 직접 선택 홀드에만 싣는다
       let behaviorTracker: ReturnType<typeof createBehaviorTracker> | undefined;
       const client = api.browserApiClient();
       if (!live) return;
       if (!client) return setPhase('failed');
+      // 프레즌스는 서버 구매 세션이 실제로 열린 뒤(스냅샷의 첫 사용 또는 첫 홀드)에 시작한다.
+      // 그 전에 PUT을 보내면 서버가 세션 없음(401 purchase-session-ended)으로 답해 화면을 종료하고 지도 캔버스를 잃는다
+      let presenceStarted = false;
+      const startPresenceNow = () => {
+        if (!live || endedRef.current || presenceStarted) return;
+        presenceStarted = true;
+        const stopPresence = startPurchasePresence({
+          eventId,
+          client,
+          session: sessionRef.current!,
+          refreshToken: api.refreshFanToken,
+          onEnded: () => {
+            if (!live) return;
+            endedRef.current = true;
+            setPhase('ended');
+          },
+        });
+        presenceStopRef.current = stopPresence;
+        cleanups.push(() => {
+          stopPresence();
+          if (presenceStopRef.current === stopPresence) presenceStopRef.current = null;
+        });
+      };
       let toggle: (seatIndex: number) => void = () => undefined;
       const b = createBooking({
         eventId,
@@ -271,14 +481,30 @@ export function SeatsLive({ eventId }: { eventId: string }) {
         clearHold: () => clearHold(eventId),
         admissionToken: adm.admissionToken,
         savedHoldId: () => savedHoldId(eventId),
+        savedHoldSeatIds: () => savedHoldSeatIds(eventId),
         setMineOnMap: (seatIds, on) => mapRef.current?.send({ type: 'setMine', seatIds: [...seatIds], on }),
         markReleasedOnMap: (seats) => mapRef.current?.send({ type: 'released', seats: [...seats] }),
       });
       bookingRef.current = b;
       const sync = () => {
         const s = b.actor.getSnapshot();
-        setBooking({ value: String(s.value), picks: s.context.picks, notice: s.context.notice, limit: s.context.limit, extended: s.context.extended });
-        if (s.value === 'ended') setPhase('ended');
+        const next = String(s.value);
+        lastBookingValueRef.current = next;
+        setBooking({ value: next, picks: s.context.picks, notice: s.context.notice, limit: s.context.limit, extended: s.context.extended });
+        if (next === 'ended') {
+          endedRef.current = true;
+          setPhase('ended');
+        }
+        // 서버가 세션 TTL(연장·결제 진입 3분 포함)을 돌려주면 화면 시계와 탭 저장값을 그 값으로 맞춘다
+        const sessionExpiresAt = b.held()?.sessionExpiresAt;
+        if (sessionExpiresAt) {
+          const ms = Date.parse(sessionExpiresAt);
+          if (Number.isFinite(ms) && ms !== sessionEndRef.current) {
+            sessionEndRef.current = ms;
+            writeSelectionDeadline(eventId, adm.admissionToken, ms, sessionStorage);
+            setSelectionEndsAt(ms);
+          }
+        }
         const f = b.autoFailure();
         if (f) setAuto(f);
       };
@@ -302,6 +528,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
         // 저장한 홀드가 있으면 다시 읽어 잇는다(새로고침, docs/frontend.md §4.2.2 7행)
         await b.restore();
         if (b.actor.getSnapshot().value === 'held') {
+          startPresenceNow();
           setAuto('done');
           return;
         }
@@ -312,6 +539,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
           if (wish) setAuto('assigning');
           await b.autoHold(wish);
           if (live && b.actor.getSnapshot().value === 'held') {
+            startPresenceNow();
             setAuto('done');
             localStorage.removeItem(`peaket.autoassign.${eventId}`);
           }
@@ -330,14 +558,20 @@ export function SeatsLive({ eventId }: { eventId: string }) {
         if (drawn && !m.source) return;
         const next = errorPhase(m);
         if (next === 'refresh') {
-          if (refreshedRef.current) return setPhase('ended');
+          if (refreshedRef.current) {
+            endedRef.current = true;
+            return setPhase('ended');
+          }
           refreshedRef.current = true;
           void (async () => {
             const { refreshFanToken } = await import('@/shared/api');
             const r = await refreshFanToken();
             if (!live) return;
             if (r === 'ok') setAttempt((a) => a + 1);
-            else setPhase(r === 'rejected' ? 'ended' : 'failed');
+            else {
+              if (r === 'rejected') endedRef.current = true;
+              setPhase(r === 'rejected' ? 'ended' : 'failed');
+            }
           })();
           return;
         }
@@ -348,12 +582,20 @@ export function SeatsLive({ eventId }: { eventId: string }) {
           cleanups.push(() => clearTimeout(t));
           return;
         }
+        if (next === 'ended') endedRef.current = true;
         setPhase(next === 'retry' ? 'failed' : next);
       };
 
+      let baseCursor = 'grab';
+      let dragging = false;
       const canvas = document.createElement('canvas');
       canvas.setAttribute('aria-hidden', 'true');
       canvas.className = 'block size-full touch-none';
+      // 좌석맵 빈 곳은 끌어서 이동할 수 있다는 손 모양으로 시작한다(좌석 위에서 pointer로 바뀐다)
+      canvas.style.cursor = baseCursor;
+      const applyCursor = () => {
+        canvas.style.cursor = dragging ? 'grabbing' : baseCursor;
+      };
       host.appendChild(canvas);
       cleanups.push(() => canvas.remove());
 
@@ -364,13 +606,15 @@ export function SeatsLive({ eventId }: { eventId: string }) {
         layoutUrl,
         snapshotUrl: snapshotUrl(ORIGINS.api, eventId),
         admission: { token: adm.admissionToken, ephemeralKey },
+        mineSeatIds: savedHoldSeatIds(eventId),
         theme: themeNow(),
         createWorker: () => new Worker(new URL('../workers/seatmap.worker.ts', import.meta.url), { type: 'module' }),
         onMessage: (m) => {
-          if (!live) return;
+          if (!live || endedRef.current) return;
           if (m.type === 'ready') {
             if (!drawn) void b.restore();
             drawn = true;
+            startPresenceNow();
             if (!streamSent) {
               streamSent = true;
               // 숨긴 탭에서 열었으면 5초 갱신부터 멈춘다(§5.2 숨긴 탭 규칙)
@@ -395,10 +639,12 @@ export function SeatsLive({ eventId }: { eventId: string }) {
             // 카메라만 바뀌면 화면을 다시 그리지 않는다(끌 때마다 전체가 다시 그려지지 않게)
             setView((v) => (v && v.level === m.level && v.zoom === m.zoom && v.maxZoom === m.maxZoom && v.selectable === m.selectable ? v : m));
           } else if (m.type === 'hover') {
-            // 고를 수 있는 좌석 위에서만 손 모양이다(ADR-0236)
-            canvas.style.cursor = m.selectable ? 'pointer' : '';
-          } else if (m.type === 'hit' && m.seatIndex >= 0 && m.selectable && m.seatId && m.label) {
-            b.pick({ seatId: m.seatId, label: m.label, tier: m.tier }, m.seatIndex);
+            // 고를 수 있는 좌석 위는 손 모양, 좌석이 아닌 빈 곳은 끌기(grab) 모양이다(ADR-0236)
+            baseCursor = m.selectable ? 'pointer' : m.overSeat ? '' : 'grab';
+            applyCursor();
+          } else if (m.type === 'hit' && m.seatIndex >= 0 && m.seatId && m.label) {
+            if (m.selectable) void b.pick({ seatId: m.seatId, label: m.label, tier: m.tier }, m.seatIndex);
+            else if (m.recent) b.recent(m.seatId);
           } else if (m.type === 'sectionList') setListSections(m.sections);
           else if (m.type === 'sectionState') {
             // 그사이 닫거나 다른 구역을 열었으면 늦게 온 응답은 버린다(Worker가 지금 보내는 구역과 어긋나지 않게)
@@ -458,25 +704,46 @@ export function SeatsLive({ eventId }: { eventId: string }) {
       cleanups.push(() => void unsubscribe());
       const onMove = (e: PointerEvent) => {
         const [x, y] = at(e);
-        gesture.move(e.pointerId, x, y).forEach(run);
+        const commands = gesture.move(e.pointerId, x, y);
+        if (!dragging && commands.some((c) => c.type === 'pan')) {
+          dragging = true;
+          applyCursor();
+        }
+        commands.forEach(run);
         hover.move(x, y, e);
       };
-      const onUp = (e: PointerEvent) => gesture.up(e.pointerId, ...at(e)).forEach(run);
-      const onCancel = (e: PointerEvent) => gesture.cancel(e.pointerId);
+      const onUp = (e: PointerEvent) => {
+        gesture.up(e.pointerId, ...at(e)).forEach(run);
+        if (dragging) {
+          dragging = false;
+          applyCursor();
+        }
+      };
+      const onCancel = (e: PointerEvent) => {
+        gesture.cancel(e.pointerId);
+        if (dragging) {
+          dragging = false;
+          applyCursor();
+        }
+      };
+      const onLeave = () => {
+        hover.stop();
+        if (!dragging) canvas.style.cursor = '';
+      };
       const onWheel = (e: WheelEvent) => {
         const factor = wheelFactor(e.deltaY, e.deltaMode);
         // 전체 보기에서 더 축소할 수 없으면 페이지가 스크롤되게 둔다
         if (factor < 1 && (viewRef.current?.zoom ?? 1) <= 1) return;
         e.preventDefault();
         const [x, y] = at(e);
-        map.send({ type: 'zoomBy', factor, x, y });
+        map.send({ type: 'zoomBy', factor, x, y, smooth: true });
       };
       canvas.addEventListener('pointerdown', onDown);
       canvas.addEventListener('pointermove', onMove);
       canvas.addEventListener('pointerup', onUp);
       canvas.addEventListener('pointercancel', onCancel);
       canvas.addEventListener('lostpointercapture', onCancel);
-      canvas.addEventListener('pointerleave', hover.stop);
+      canvas.addEventListener('pointerleave', onLeave);
       canvas.addEventListener('wheel', onWheel, { passive: false });
 
       const resize = new ResizeObserver(() => {
@@ -510,15 +777,59 @@ export function SeatsLive({ eventId }: { eventId: string }) {
   useEffect(() => {
     if (phase !== 'ended' && phase !== 'invalid') return;
     clearAdmission(eventId, sessionStorage);
+    clearSelectionDeadline(eventId, sessionStorage);
+    clearQueueResume(eventId, localStorage);
     clearHold(eventId);
-    // 끝난 구매 세션의 키도 지운다(§5.3 '401'). 뒤로 가기로 되돌아오지 않게 지금 기록을 바꾼다
-    void sessionRef.current?.end().catch(() => undefined);
+    // 구매 세션을 서버에서도 LEFT로 끝내고 이 브라우저의 키를 지운다. 뒤로 가기로 되돌아오지 않게 지금 기록을 바꾼다
+    const booking = bookingRef.current;
+    if (booking) void booking.leave().catch(() => undefined);
+    else void sessionRef.current?.end().catch(() => undefined);
     const t = setTimeout(() => window.location.replace(`/queue/${encodeURIComponent(eventId)}`), LEAVE_AFTER_MS);
     return () => clearTimeout(t);
   }, [phase, eventId]);
 
+  // 예매 세션 25분 TTL: 홀드 전후 모두 흐르고, 첫 사용·연장·결제 진입 3분을 포함한 절대 시한이다. 끝나면 판매 세션도 끝낸다
+  useEffect(() => {
+    if (phase === 'ended' || phase === 'invalid' || selectionEndsAt === null) {
+      setSessionLeft(null);
+      return;
+    }
+    const tick = () => {
+      const left = Math.max(0, selectionEndsAt - browserClock().now());
+      setSessionLeft(left);
+      if (left <= 0) {
+        endedRef.current = true;
+        setPhase('ended');
+      }
+    };
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [eventId, phase, selectionEndsAt]);
+
+  // 좌석 화면으로 돌아왔을 때(뒤로·앞으로 오기, bfcache 복원) 남은 세션이 결제용 3분 안쪽이면 세션을 끝낸다.
+  // 홀드 응답으로 시한이 갱신되는 순간에는 발동하지 않는다(이미 좌석 화면에 들어와 있는 경우).
+  useEffect(() => {
+    const check = () => {
+      const adm = readAdmission(eventId, sessionStorage);
+      if (!adm) return;
+      const deadline = selectionDeadlineMs(eventId, adm.admissionToken, sessionStorage, browserClock().now());
+      sessionEndRef.current = deadline;
+      if (deadline - browserClock().now() <= CHECKOUT_GRACE_MS) {
+        endedRef.current = true;
+        setPhase('ended');
+      }
+    };
+    window.addEventListener('pageshow', check);
+    window.addEventListener('popstate', check);
+    return () => {
+      window.removeEventListener('pageshow', check);
+      window.removeEventListener('popstate', check);
+    };
+  }, [eventId]);
+
   // 홀드 타이머: 응답의 서버 시각으로 정한 마감까지(단조 시계, 끝나면 좌석을 비운다)
-  const isHeld = booking?.value === 'held';
+  const isHeld = booking?.value === 'held' || booking?.value === 'amending';
   useEffect(() => {
     if (!isHeld) {
       setHeldLeft(null);
@@ -555,23 +866,50 @@ export function SeatsLive({ eventId }: { eventId: string }) {
 
   const prices = useMemo(() => new Map((head?.tiers ?? []).map((t) => [t.tierId, t.price])), [head]);
   const listTierNames = useMemo(() => new Map((head?.tiers ?? []).map((t) => [t.tierId, t.name])), [head]);
-  const leave = useCallback(() => {
-    void (async () => {
-      await bookingRef.current?.leave();
-      clearAdmission(eventId, sessionStorage);
-      window.location.assign(`/events/${encodeURIComponent(eventId)}`);
-    })();
-  }, [eventId]);
   const send = useCallback((m: Parameters<SeatMapClient['send']>[0]) => mapRef.current?.send(m), []);
   const atFit = !view || view.zoom <= 1;
   const atMax = !view || view.zoom >= view.maxZoom;
-  const seatLevel = view?.level === 'seats';
   const gone = phase === 'ended' || phase === 'invalid';
   const liveBanner = connectionBanner(connection.state, connection.degraded);
   const notice = useSeatNotice(eventId, !gone);
   const heldNow = isHeld ? (bookingRef.current?.held() ?? null) : null;
-  const holdTimer = heldLeft === null ? null : holdClock(heldLeft);
-  const summaryPhase = booking?.value === 'holding' || booking?.value === 'held' || booking?.value === 'paused' || booking?.value === 'saleEnded' ? booking.value : 'selecting';
+  const summaryPhase = booking?.value === 'holding' || booking?.value === 'held' || booking?.value === 'amending' || booking?.value === 'paused' || booking?.value === 'saleEnded' ? booking.value : 'selecting';
+  const holdLeftNow =
+    heldNow === null ? null : heldNow.frozen ? (heldNow.frozenLeftMs ?? null) : (heldLeft ?? Math.min(heldNow.deadlineMono - performance.now(), heldNow.deadlineWall - Date.now()));
+  const holdTimer = holdLeftNow === null ? null : holdClock(holdLeftNow);
+  const sessionTimer = sessionLeft === null ? null : purchaseClock(sessionLeft);
+  const heldSeats =
+    booking?.value === 'amending'
+      ? booking.picks.map((p) => ({
+          seatId: p.seatId,
+          label: p.label,
+          price: p.tier ? (prices.get(p.tier) ?? 0) : 0,
+          ...(p.tier && listTierNames.get(p.tier) ? { tierName: listTierNames.get(p.tier)! } : {}),
+        }))
+      : (heldNow?.seats ?? heldNow?.seatIds.map((seatId) => ({ seatId, label: seatId, price: 0 })) ?? []).map((seat) => ({
+          seatId: seat.seatId,
+          label: seat.label,
+          price: seat.price,
+          ...('tierName' in seat && typeof seat.tierName === 'string' && seat.tierName ? { tierName: seat.tierName } : {}),
+        }));
+
+  // 세션 또는 홀드 남은 시간이 2분 이하가 되면 연장할지 묻는 대화상자를 한 번 띄운다.
+  const heldId = heldNow?.holdId ?? null;
+  const heldFrozen = heldNow?.frozen === true;
+  const holdExtended = booking?.extended === true || heldNow?.extendable === false;
+  useEffect(() => {
+    if (!isHeld || !heldId) return;
+    if (holdExtended || heldFrozen) return;
+    const nearHold = heldLeft !== null && heldLeft > 0 && heldLeft <= EXTEND_PROMPT_MS;
+    const nearSession = sessionLeft !== null && sessionLeft > 0 && sessionLeft <= EXTEND_PROMPT_MS;
+    if (!nearHold && !nearSession) return;
+    if (extendPromptedRef.current === heldId) return;
+    extendPromptedRef.current = heldId;
+    setExtendPromptOpen(true);
+  }, [isHeld, heldId, heldLeft, sessionLeft, holdExtended, heldFrozen]);
+  useEffect(() => {
+    if (!isHeld && extendPromptOpen) setExtendPromptOpen(false);
+  }, [isHeld, extendPromptOpen]);
   // 목록과 가상 스크롤은 연 사람만 받는다(첫 JS 예산, §5.8). 받지 못하면 그 자리에서 다시 시도한다(지도와 고른 좌석은 그대로다)
   const loadListView = () => {
     setListFailed(false);
@@ -600,33 +938,51 @@ export function SeatsLive({ eventId }: { eventId: string }) {
   const autoView = auto === 'done' && !isHeld ? 'expired' : auto;
   // 다시 고를 수 있는 실패면 희망 조건 카드를 보인다. 고를 등급이 없으면 배정할 수 없다
   const wishInit = head && canChooseAgain(autoView) ? (lastWishRef.current ?? defaultWish(head.tiers)) : null;
-  const showSummary = phase === 'ready' && booking && (auto === null || autoView === 'done');
-  const bottomBar =
+  const showSummary = phase === 'ready' && booking && auto === null;
+  const summary =
     showSummary && booking ? (
-      <div ref={summaryBarRef} className="sticky bottom-0 z-10 short-screen:static">
-        <LiveSummary
-          picks={booking.picks}
-          prices={prices}
-          limit={booking.limit}
-          phase={summaryPhase}
-          notice={booking.notice}
-          held={heldNow ? { labels: heldNow.seats?.map((x) => x.label) ?? heldNow.seatIds, total: heldNow.totalAmount ?? 0 } : null}
-          checkoutHref={`/booking/${encodeURIComponent(eventId)}/checkout`}
-          oneMinute={heldLeft !== null && heldLeft <= 60_000}
-          onHold={() => void bookingRef.current?.hold()}
-          onLeave={leave}
-          extended={booking.extended}
-          onExtend={() => void bookingRef.current?.extend()}
-          onRelease={() => void bookingRef.current?.release()}
-        />
-      </div>
+      <LiveSummary
+        picks={booking.picks}
+        prices={prices}
+        limit={booking.limit}
+        phase={summaryPhase}
+        notice={booking.notice}
+        held={summaryPhase === 'held' && heldNow ? { labels: heldNow.seats?.map((x) => x.label) ?? heldNow.seatIds, total: heldNow.totalAmount ?? 0 } : null}
+        heldSeats={heldSeats}
+        sessionTimer={sessionTimer}
+        holdTimer={summaryPhase === 'held' || summaryPhase === 'amending' || summaryPhase === 'paused' || summaryPhase === 'saleEnded' ? holdTimer : null}
+        checkoutHref={`/booking/${encodeURIComponent(eventId)}/checkout`}
+        oneMinute={heldLeft !== null && heldLeft <= 60_000}
+        onRelease={() => void bookingRef.current?.release()}
+        onReleaseSeat={(seatId) => void bookingRef.current?.removeSeat(seatId)}
+      />
     ) : null;
+  const bottomBar = summary ? (
+    <div ref={summaryBarRef} className="sticky bottom-0 z-10 short-screen:static lg:hidden">
+      {summary}
+    </div>
+  ) : null;
+
+  const leaveSeats = useCallback(async () => {
+    presenceStopRef.current?.();
+    presenceStopRef.current = null;
+    const booking = bookingRef.current;
+    if (booking) {
+      await Promise.race([
+        booking.leave().catch(() => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, 800)),
+      ]);
+    } else {
+      await sessionRef.current?.end().catch(() => undefined);
+    }
+  }, []);
 
   return (
-    <AppShell variant="focus" bottomBar={bottomBar} focus={{ title: head?.title ?? '좌석 선택', subtitle: head?.subtitle ?? '', closeHref: `/events/${encodeURIComponent(eventId)}`, hold: holdTimer }}>
+    <>
+    <AppShell variant="focus" bottomBar={bottomBar} focus={{ title: head?.title ?? '좌석 선택', subtitle: head?.subtitle ?? '', closeHref: `/events/${encodeURIComponent(eventId)}`, onClose: leaveSeats, hold: holdTimer, holdOnDesktop: false }}>
       <main ref={mainRef} className="page-main" id="main" tabIndex={-1}>
         {gone ? (
-          <GoneState kind={phase} />
+          <GoneState kind={phase} {...(phase === 'ended' && staleStart ? { title: staleStart === 'expired' ? '지난 예매 시간이 끝나 대기열로 다시 안내합니다' : '대기열로 안내합니다' } : {})} />
         ) : head && wishInit && canChooseAgain(autoView) ? (
           <AutoWish
             reason={autoView}
@@ -637,6 +993,26 @@ export function SeatsLive({ eventId }: { eventId: string }) {
               // 카드가 사라지므로 초점을 본문으로 옮긴다
               mainRef.current?.focus();
               void assignRef.current?.(wish);
+            }}
+          />
+        ) : autoView === 'done' && heldNow ? (
+          <AutoResult
+            held={heldNow}
+            tiers={head?.tiers ?? []}
+            checkoutHref={`/booking/${encodeURIComponent(eventId)}/checkout`}
+            holdText={holdTimer?.text ?? null}
+            notice={booking?.notice && booking.notice.kind !== 'released' ? noticeText(booking.notice, booking.limit) : ''}
+            releasing={autoReleasing}
+            onRelease={() => {
+              const b = bookingRef.current;
+              if (!b || autoReleasing) return;
+              setAutoReleasing(true);
+              void b
+                .release()
+                .then(() => {
+                  if (b.actor.getSnapshot().value === 'selecting' && b.held() === null) setAuto('choose');
+                })
+                .finally(() => setAutoReleasing(false));
             }}
           />
         ) : autoView ? (
@@ -664,37 +1040,19 @@ export function SeatsLive({ eventId }: { eventId: string }) {
             </button>
           </section>
         ) : (
-          <div className="col gap-3 pt-3 pb-4 md:gap-3.5 md:px-6 md:pt-4 md:pb-6 lg:mx-auto lg:w-full lg:max-w-[1280px] lg:gap-4 lg:px-8 lg:pt-6 lg:pb-8">
+          <div className="lg:mx-auto lg:grid lg:w-full lg:max-w-[1280px] lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-x-5 lg:px-8 lg:pt-6 lg:pb-8">
+            <div className="col min-w-0 gap-3 pt-3 pb-4 md:gap-3.5 md:px-6 md:pt-4 md:pb-6 lg:gap-4 lg:px-0 lg:pt-0 lg:pb-0">
             <h1 className="t-xl px-4 max-lg:sr-only md:px-0">좌석 선택</h1>
-            {liveBanner ? (
-              <NoticeBanner tone={liveBanner.tone} role="status" className="mx-4 md:mx-0">
-                {liveBanner.title}
-              </NoticeBanner>
-            ) : null}
-            {liveSections && liveSections.subscribed > 0 ? (
-              <p className="sr-only" role="status">
-                실시간으로 {liveSections.subscribed}개 구역의 좌석을 받고 있습니다
-              </p>
-            ) : null}
-            {booking?.value === 'paused' ? (
-              <NoticeBanner tone="danger" icon="pause" role="alert" title="판매가 잠시 멈췄습니다." className="mx-4 md:mx-0">
-                고른 좌석은 홀드 시간 동안 유지됩니다
-              </NoticeBanner>
-            ) : null}
-            {booking?.value === 'saleEnded' ? (
-              <NoticeBanner tone="warning" icon="calendar" role="alert" className="mx-4 md:mx-0">
-                판매 시간이 끝나 좌석을 새로 고를 수 없습니다. 이미 고른 좌석은 남은 시간 안에 결제할 수 있습니다
-              </NoticeBanner>
-            ) : null}
-            {/* 운영 공지는 상태 배너 뒤에 둔다(상태 배너가 공지를 가리지 않는다, model/notice.ts seatBanners와 같은 차례) */}
-            {notice ? (
-              <NoticeBanner tone="announce" icon="megaphone" role="status" title="운영 공지" className="mx-4 md:mx-0">
-                {notice}
-              </NoticeBanner>
-            ) : null}
+            <SeatNotices
+              liveBanner={liveBanner}
+              liveSections={liveSections}
+              paused={booking?.value === 'paused'}
+              saleEnded={booking?.value === 'saleEnded'}
+              notice={notice}
+            />
             <div className="col gap-1.5 px-4 md:flex-row md:flex-wrap md:items-center md:gap-x-7 md:gap-y-2 md:px-0">
-              {head && head.tiers.length > 0 ? <PriceTierLegend tiers={head.tiers} variant={seatLevel ? 'plain' : 'swatch'} /> : null}
-              {seatLevel ? <SeatLegend statuses={SEAT_LEGEND} /> : <ZoneLegend size="sm" />}
+              {head && head.tiers.length > 0 ? <PriceTierLegend tiers={head.tiers} variant="plain" /> : null}
+              <SeatLegend statuses={SEAT_LEGEND} />
             </div>
             <div className="col" style={{ gap: 8 }}>
               {/* 좌석맵은 두 방향으로 미는 예외 상자다(FE-T31, docs/frontend.md §5.17 '예외 상자') */}
@@ -714,7 +1072,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
                           if (section === null) setOpenSection(null);
                           mapRef.current?.send({ type: 'listSection', section });
                         }}
-                        onSeat={(seat, seatIndex) => bookingRef.current?.pick(seat, seatIndex)}
+                        onSeat={(seat, seatIndex) => void bookingRef.current?.pick(seat, seatIndex)}
                       />
                     ) : listFailed ? (
                       <div className="state h-full" role="alert">
@@ -742,10 +1100,10 @@ export function SeatsLive({ eventId }: { eventId: string }) {
                   <button className="btn btn-outline btn-sm" type="button" disabled={atFit} onClick={() => send({ type: 'fit' })}>
                     전체 보기
                   </button>
-                  <button className="icon-btn icon-btn-sm icon-btn-outline" type="button" aria-label="축소" disabled={atFit} onClick={() => send({ type: 'zoomBy', factor: 1 / ZOOM_STEP })}>
+                  <button className="icon-btn icon-btn-sm icon-btn-outline" type="button" aria-label="축소" disabled={atFit} onClick={() => send({ type: 'zoomBy', factor: 1 / ZOOM_STEP, smooth: true })}>
                     <i className="ic ic-minus" aria-hidden="true" />
                   </button>
-                  <button className="icon-btn icon-btn-sm icon-btn-outline" type="button" aria-label="확대" disabled={atMax} onClick={() => send({ type: 'zoomBy', factor: ZOOM_STEP })}>
+                  <button className="icon-btn icon-btn-sm icon-btn-outline" type="button" aria-label="확대" disabled={atMax} onClick={() => send({ type: 'zoomBy', factor: ZOOM_STEP, smooth: true })}>
                     <i className="ic ic-plus" aria-hidden="true" />
                   </button>
                 </div>
@@ -758,11 +1116,28 @@ export function SeatsLive({ eventId }: { eventId: string }) {
                   </button>
                 </div>
               ) : null}
-              {!listOpen && view && !view.selectable ? <p className="hint px-4 text-center md:px-0" role="status">{view.level === 'seats' ? '조금 더 확대하면 좌석을 고를 수 있습니다' : '구역을 확대하면 좌석을 고를 수 있습니다'}</p> : null}
             </div>
+            </div>
+            {summary ? (
+              <aside className="hidden lg:col-start-2 lg:sticky lg:top-20 lg:block" aria-label="선택 요약">
+                {summary}
+              </aside>
+            ) : null}
           </div>
         )}
       </main>
     </AppShell>
+    {extendPromptOpen ? (
+      <Suspense fallback={null}>
+        <ExtendPromptDialogLazy
+          onClose={() => setExtendPromptOpen(false)}
+          onExtend={() => {
+            setExtendPromptOpen(false);
+            void bookingRef.current?.extend();
+          }}
+        />
+      </Suspense>
+    ) : null}
+    </>
   );
 }

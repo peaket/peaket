@@ -1,6 +1,6 @@
 // @peaket/seatmap 시험(docs/frontend.md §3.5·§5.2·§1.5, docs/design/tokens.json seat·pattern, BUILD_ORDER HOT-110)
 import { describe, expect, it, vi } from 'vitest';
-import { pattern, seatColor } from '@peaket/ds/tokens';
+import { pattern } from '@peaket/ds/tokens';
 import {
   LayoutError,
   WireError,
@@ -16,6 +16,7 @@ import {
   encodeSubscribe,
   encodeTimeSync,
   hitTest,
+  LIST_STATES,
   seatIdOf,
   seatState,
   seatStyle,
@@ -142,39 +143,57 @@ describe('좌석 상태 두 층(스냅샷·델타)', () => {
 });
 
 describe('색 + 무늬(색만으로 가르지 않는다)', () => {
-  it('Worker 상태·플래그·내 선택을 토큰 상태로 바꾸고, 색은 라이트·다크 토큰, 무늬는 pattern.seat를 쓴다', () => {
+  it('Worker 상태·플래그·내 선택을 토큰 상태로 바꾸고, 색은 라이트·다크 토큰에서 만든 진한 테두리·연한 배경, 무늬는 pattern.seat를 쓴다', () => {
     expect(seatState(STATE.AVAILABLE, 0, false)).toBe('available');
     expect(seatState(STATE.AVAILABLE, 1 << 4, false)).toBe('wheelchair');
     expect(seatState(STATE.AVAILABLE, 2 << 4, false)).toBe('unavailable');
     expect(seatState(STATE.HELD, 0, false)).toBe('held-by-others');
+    expect(seatState(STATE.HELD, 0, false, true)).toBe('recently-released');
+    expect(seatState(STATE.AVAILABLE, 0, true, true)).toBe('recently-released');
     expect(seatState(STATE.SOLD, 0, false)).toBe('sold');
     expect(seatState(STATE.UNAVAILABLE, 0, false)).toBe('sold');
     expect(seatState(STATE.AVAILABLE, 0, true)).toBe('mine');
     expect(seatState(STATE.AVAILABLE, 0, false, true)).toBe('recently-released');
     for (const mode of ['light', 'dark'] as const) {
       for (const s of ['available', 'held-by-others', 'mine', 'sold', 'unavailable', 'wheelchair'] as const) {
-        expect(seatStyle(s, mode)).toMatchObject({ state: s, color: seatColor[mode][s], pattern: pattern.seat[s] });
+        const st = seatStyle(s, mode);
+        expect(st).toMatchObject({ state: s, pattern: pattern.seat[s] });
+        expect(st.color).toMatch(/^#[0-9a-f]{6}$/);
+        expect(st.fill).toMatch(/^#[0-9a-f]{6}$/);
+        expect(st.color).not.toBe(st.fill);
       }
-      expect(seatStyle('recently-released', mode).color).toBe(seatColor[mode].available);
+      expect(seatStyle('recently-released', mode).color).toBe(seatStyle('available', mode).color);
     }
   });
 
-  it('무늬가 solid가 아닌 상태는 칠한 뒤 글리프 색으로 무늬를 더 그리고, 6px보다 작으면 칠하기만 한다', () => {
+  it('좌석은 사각형이 아니라 지름이 size인 원으로 연한 배경을 칠하고 무늬를 더한 뒤 진한 테두리를 두르며, 6px보다 작으면 무늬 없이 칠하고 테두리만 두른다', () => {
+    const marks = (calls: Array<[string, ...unknown[]]>) => calls.filter(([n]) => n === 'stroke' || n === 'fill');
     for (const s of ['held-by-others', 'mine', 'sold', 'unavailable', 'wheelchair'] as const) {
+      const st = seatStyle(s, 'light');
       const ctx = fakeCtx();
-      drawSeat(ctx, seatStyle(s, 'light'), 50, 50, 24);
-      expect(ctx.calls[0]).toEqual(['fillRect', seatColor.light[s], 38, 38, 24, 24]);
-      expect(ctx.calls.some(([n]) => n === 'stroke' || n === 'fill')).toBe(true);
+      drawSeat(ctx, st, 50, 50, 24);
+      expect(ctx.calls.slice(0, 4)).toEqual([['beginPath'], ['arc', 50, 50, 12, 0, Math.PI * 2], ['closePath'], ['fill', st.fill]]);
+      expect(ctx.calls.some(([n]) => n === 'fillRect' || n === 'strokeRect')).toBe(false);
+      expect(marks(ctx.calls).slice(1).every(([, color]) => color === st.ink)).toBe(true);
+      expect(marks(ctx.calls).some(([n]) => n === 'stroke')).toBe(true);
       const tiny = fakeCtx();
-      drawSeat(tiny, seatStyle(s, 'light'), 50, 50, 4);
-      expect(tiny.calls).toHaveLength(1);
+      drawSeat(tiny, st, 50, 50, 4);
+      expect(marks(tiny.calls)).toEqual([
+        ['fill', st.fill],
+        ['stroke', st.color],
+      ]);
     }
     const plain = fakeCtx();
-    drawSeat(plain, seatStyle('available', 'dark'), 10, 10, 24);
-    expect(plain.calls).toEqual([['fillRect', seatColor.dark.available, -2, -2, 24, 24]]);
+    const dark = seatStyle('available', 'dark');
+    drawSeat(plain, dark, 10, 10, 24);
+    expect(plain.calls).toContainEqual(['fill', dark.fill]);
+    expect(plain.calls).toContainEqual(['stroke', dark.color]);
+    expect(plain.calls.some(([n, color]) => n === 'fill' && color === dark.color)).toBe(false);
     const outline = fakeCtx();
-    drawSeat(outline, seatStyle('recently-released', 'light'), 10, 10, 24);
-    expect(outline.calls[0]?.[0]).toBe('strokeRect');
+    const recent = seatStyle('recently-released', 'light');
+    drawSeat(outline, recent, 10, 10, 24);
+    expect(outline.calls).toContainEqual(['fill', recent.fill]);
+    expect(outline.calls).toContainEqual(['stroke', recent.color]);
   });
 });
 
@@ -203,11 +222,22 @@ describe('Worker 처리기(메인 스레드 대체와 같은 코드)', () => {
     const ctx = fakeCtx();
     const handle = createHandler(host, () => ctx);
     await handle(init);
-    expect(posted).toEqual([{ type: 'ready', firstPaintAt: 1000, drawnAt: 1000, layoutVersion: 3, seatCount: 800, sectionCount: 4 }, expect.objectContaining({ type: 'view', level: 'overview', zoom: 1, selectable: false })]);
-    // 구역마다 '이름 등급'과 남은 상태 글자(색만으로 가르지 않는다)
+    expect(posted).toEqual([{ type: 'ready', firstPaintAt: 1000, drawnAt: 1000, layoutVersion: 3, seatCount: 800, sectionCount: 4 }, expect.objectContaining({ type: 'view', level: 'overview', zoom: 1, selectable: true })]);
+    // 구역마다 '이름 등급'만 쓰고 남은 상태 글자(많음·적음·매진)는 쓰지 않는다
     const texts = ctx.calls.filter(([n]) => n === 'fillText').map((c) => c[1]);
-    // 스냅샷에서 앞 400석(0·1구역)이 점유라 매진
-    expect(texts).toEqual(['1구역 VIP', '매진', '2구역 R', '매진', '3구역 S', '많음', '4구역 VIP', '많음']);
+    expect(texts).toEqual(['1구역 VIP', '2구역 R', '3구역 S', '4구역 VIP']);
+  });
+
+  it('init의 mineSeatIds는 첫 스냅샷의 점유 좌석도 처음부터 내 좌석으로 표시한다', async () => {
+    const allOccupied = Array(800).fill(true);
+    const captured = encodeSnapshot({ layoutVersion: 3, seatEpoch: 1, sections: [[0, 1], [1, 1], [2, 1], [3, 1]], occupied: allOccupied });
+    const { host, posted } = fakeHost({ layout, snapshot: captured });
+    const handle = createHandler(host, () => fakeCtx());
+    const ownSeat = seatIdOf(decodeLayout(layout), 400);
+    await handle({ ...init, mineSeatIds: [ownSeat] });
+    await handle({ type: 'listSection', section: 2 });
+    const state = (posted as Array<{ type: string; states?: Uint8Array }>).find((m) => m.type === 'sectionState');
+    expect(state?.states?.[0]).toBe(LIST_STATES.indexOf('mine'));
   });
 
   it('누르면 좌석 ID를, 고르면 내 선택 목록을 보내고, 틀린 메시지·판이 다른 스냅샷은 error로 알린다', async () => {

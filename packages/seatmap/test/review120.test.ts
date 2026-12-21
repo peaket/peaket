@@ -53,7 +53,8 @@ describe('HOT-120 새 맥락 리뷰 재현', () => {
     await handle({ type: 'init', canvas: {}, layoutUrl: '/l.json', snapshotUrl: '/s', admission: { token: 't' }, width: 1600, height: 1200, dpr: 1, theme: 'light' });
     const fit = cameraFit(1600, 1200, layout.canvas.minX, layout.canvas.minY, layout.canvas.width, layout.canvas.height);
     const p = layout.sections[2]!.shape.points;
-    const wx = (p[0]![0] + p[1]![0]) / 2;
+    // 구역 도형 안이지만 좌석에서 먼 빈 곳(오른쪽 가장자리 중간)을 누른다
+    const wx = p[1]![0] - 2;
     const wy = (p[0]![1] + p[2]![1]) / 2;
     await handle({ type: 'pointer', kind: 'up', x: wx * fit.scale + fit.tx, y: wy * fit.scale + fit.ty });
     expect(posted.filter((m) => m.type === 'view').at(-1)).toMatchObject({ level: 'seats', selectable: true });
@@ -107,15 +108,17 @@ describe('HOT-120 새 맥락 리뷰 재현', () => {
     expect(ctx.calls.filter(([n]) => n === 'fillText')).toEqual([]);
   });
 
-  it('등급 차례를 화면이 넘기면(회차 가격표) 그 차례로 면 색을 고른다', () => {
+  it('등급 차례를 화면이 넘겨도 전체 배치의 구역 면은 칠하지 않고 이름·등급 글자를 쓴다', () => {
     const ctx = fakeCtx();
     const e = new SeatMapEngine({ ctx, width: 400, height: 300, dpr: 1, theme: 'light', tierRank: ['S', 'R', 'VIP'] });
     e.load(makeLayout(), snapAll());
     ctx.calls.length = 0;
     e.draw();
-    // 0구역 VIP는 셋째(heat.1), 2구역 S는 첫째(heat.3)
+    const heat: string[] = [color.light['heat-1'], color.light['heat-2'], color.light['heat-3']];
     const fills = ctx.calls.filter(([n]) => n === 'fill').map(([, c]) => c);
-    expect(fills.slice(1, 4)).toEqual([color.light['heat-1'], color.light['heat-2'], color.light['heat-3']]);
+    expect(fills.filter((c) => heat.includes(c as string))).toEqual([]);
+    const texts = ctx.calls.filter(([n]) => n === 'fillText').map((c) => c[1]);
+    expect(texts).toEqual(['1구역 VIP', '2구역 R', '3구역 S', '4구역 VIP']);
   });
 
   it('zoomBy의 화면 점은 화면 크기 안으로 받는다(무한대 카메라를 막는다)', async () => {
@@ -128,7 +131,7 @@ describe('HOT-120 새 맥락 리뷰 재현', () => {
 });
 
 describe('구간 1 끝 정리', () => {
-  it('등급이 섞인 구역은 좌석이 있는 등급을 모두 가격 차례로 글자에 적고, 면 색은 좌석이 가장 많은 등급이다', () => {
+  it('등급이 섞인 구역은 좌석이 있는 등급을 모두 가격 차례로 글자에 적고, 구역 면은 등급 색으로 칠하지 않는다', () => {
     const layout = makeLayout();
     // 0구역의 앞 열 20석을 R로 바꾼다(VIP 180석·R 20석)
     for (let i = 0; i < 20; i++) layout.sections[0]!.seats.tier[i] = 1;
@@ -139,6 +142,7 @@ describe('구간 1 끝 정리', () => {
     ctx.calls.length = 0;
     e.draw();
     expect(ctx.calls.filter(([n]) => n === 'fillText').map((c) => c[1])[0]).toBe('1구역 VIP·R');
-    expect(ctx.calls.filter(([n]) => n === 'fill').map(([, c]) => c)[1]).toBe(color.light['heat-3']);
+    const heat: string[] = [color.light['heat-1'], color.light['heat-2'], color.light['heat-3']];
+    expect(ctx.calls.filter(([n, c]) => n === 'fill' && heat.includes(c as string))).toEqual([]);
   });
 });

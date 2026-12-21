@@ -93,7 +93,7 @@ const subscribeLists = (s: FakeSocket): number[][] => s.sent.filter((u) => u[1] 
 const frameTypes = (s: FakeSocket): number[] => s.sent.map((u) => u[1]!);
 
 /** 처리기 하나와 그 호스트. section 스냅샷은 defer면 시험이 응답 시각을 정한다 */
-function setup(o: { layout?: ReturnType<typeof makeLayout>; deferSection?: boolean } = {}) {
+function setup(o: { layout?: ReturnType<typeof makeLayout>; deferSection?: boolean; snapshot?: () => Uint8Array } = {}) {
   const layout = o.layout ?? makeLayout({ sections: 4, rows: 10, perRow: 20, gap: 2000, jitter: false });
   const t = fakeTime();
   const posted: Posted[] = [];
@@ -103,7 +103,7 @@ function setup(o: { layout?: ReturnType<typeof makeLayout>; deferSection?: boole
   const fetch = vi.fn(async (url: string) => {
     if (url.endsWith('.json')) return new Response(JSON.stringify(layout));
     const section = new URL(url).searchParams.get('section');
-    if (section === null) return new Response(fullSnapshot.slice().buffer as ArrayBuffer);
+    if (section === null) return new Response((o.snapshot?.() ?? fullSnapshot).slice().buffer as ArrayBuffer);
     const index = Number(section);
     if (!o.deferSection) return new Response(sectionSnapshot(layout, index, 1).slice().buffer as ArrayBuffer);
     return new Promise<Response>((resolve, reject) => {
@@ -217,6 +217,30 @@ describe('FE-T11 좌석 스트림: 보이는 구역만 1초 뒤 구독', () => {
     await s.t.advance(5_000);
     await s.t.flush();
     expect(fullCalls()).toBe(baseline + 3);
+  });
+
+  it('[FE-T11] 실시간 연결이 아직 live가 아니면 좌석 단계에서도 5초 전체 스냅샷으로 좌석 상태와 열린 목록을 맞춘다', async () => {
+    const occupied = Array(800).fill(false);
+    occupied[0] = true;
+    const s = setup({
+      snapshot: () => encodeSnapshot({ layoutVersion: 3, seatEpoch: 1, sections: [[0, 1], [1, 1], [2, 1], [3, 1]], occupied }),
+    });
+    await s.handle(s.init());
+    await s.handle({ type: 'stream', url: STREAM_URL, expiresAtMs: EXPIRES_AT });
+    const socket = s.sockets.at(-1)!;
+    expect(s.lastConnection()).toMatchObject({ state: 'connecting' });
+    await s.handle({ type: 'listSection', section: 0 });
+    const before = s.posted.filter((m) => m.type === 'sectionState').at(-1)!.states as Uint8Array;
+    expect(before[0]).toBe(3);
+    const fullCalls = () => s.fetch.mock.calls.filter(([u]) => !String(u).includes('section=') && !String(u).endsWith('.json')).length;
+    const baseline = fullCalls();
+    occupied[0] = false;
+    await s.t.advance(5_000);
+    await s.t.flush();
+    expect(socket.readyState).toBe(0);
+    expect(fullCalls()).toBe(baseline + 1);
+    const after = s.posted.filter((m) => m.type === 'sectionState').at(-1)!.states as Uint8Array;
+    expect(after[0]).toBe(0);
   });
 
   it('[FE-T11] 1초 넘게 안정된 뒤 한 번에 옮겨도 새 구역을 1초 뒤 구독한다', async () => {

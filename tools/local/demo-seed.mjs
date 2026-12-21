@@ -12,11 +12,13 @@
 //   차례(지금 < 오픈 < 판매 종료 < 시작 < 종료, 입장 시작 <= 시작)를 --check가 먼저 보고 어기면 --apply도 멈춘다
 // - 비밀·개인정보는 출력하지 않는다. 실패하면 exit 1이고 어느 단계가 실패했는지만 낸다
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEMO_CLUSTER, DEMO_GATEWAY_PORTS, DEMO_HOSTS, demoOrigins } from './demo-objects.mjs';
 import { demoUuid, demoAuth, httpsJson, prepareDemoSecrets, readSeed, DEMO_CONTRACT_FILE, DEMO_SEED_FILE } from './demo-auth.mjs';
+import { DEMO_IMAGE_IDS } from './demo-image-ids.mjs';
 import { DEFAULT_ROOT, ensureTool } from './tools.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -28,6 +30,67 @@ const TIME_UNIT_MS = { d: 86_400_000, h: 3_600_000, m: 60_000 };
 const EVENT_TIME_FIELDS = ['openAt', 'startAt', 'endAt', 'entryOpensAt'];
 /** 판매는 회차 시작 24시간 전에 끝난다(core `registration.ts`의 `SALE_END_BEFORE_START_MS`와 같은 값) */
 const SALE_END_BEFORE_START_MS = 24 * 60 * 60_000;
+/** 로컬 데모 이미지 파생본 기준 폭·높이(파일은 `apps/web/public/{production|banner}/<id>/<폭>.<형식>`) */
+const DEMO_IMAGE_DIMENSIONS = Object.freeze({ poster: [1280, 1706], detail: [1600, 900], banner: [1600, 600] });
+/**
+ * 로컬 demo 시드가 DB에 넣는 공연 이미지 고정 행.
+ * `tools/local/demo-asset-derivatives.mjs`가 `apps/web/public/production/<id>/<폭>.<avif|webp>`를 만든다.
+ */
+export const DEMO_PRODUCTION_IMAGE_SEED = Object.freeze({
+  e1: { poster: { id: DEMO_IMAGE_IDS.productions.e1.poster, alt: 'LUMEN 콘서트 2026 서울 포스터' }, detail: { id: DEMO_IMAGE_IDS.productions.e1.detail, alt: '피켓 아레나 전경' } },
+  e2: { poster: { id: DEMO_IMAGE_IDS.productions.e2.poster, alt: '가을 야외 페스티벌 포스터' }, detail: { id: DEMO_IMAGE_IDS.productions.e2.detail, alt: '피켓 야외무대 전경' } },
+  e3: { poster: { id: DEMO_IMAGE_IDS.productions.e3.poster, alt: '소극장 뮤지컬 포스터' }, detail: { id: DEMO_IMAGE_IDS.productions.e3.detail, alt: '피켓 소극장 전경' } },
+  e4: { poster: { id: DEMO_IMAGE_IDS.productions.e4.poster, alt: '팬미팅 포스터' }, detail: { id: DEMO_IMAGE_IDS.productions.e4.detail, alt: '피켓 홀 전경' } },
+});
+/** 로컬 demo 홈 배너 고정 행(파생본은 `apps/web/public/banner/<imageId>/<폭>.<형식>`) */
+export const DEMO_BANNER_SEED = Object.freeze([
+  { key: 'e1', productionKey: 'e1', imageId: DEMO_IMAGE_IDS.banners.e1, title: 'LUMEN 콘서트 2026 서울', alt: 'LUMEN 콘서트 2026 서울 배너' },
+  { key: 'e2', productionKey: 'e2', imageId: DEMO_IMAGE_IDS.banners.e2, title: '가을 야외 페스티벌', alt: '가을 야외 페스티벌 배너' },
+  { key: 'e3', productionKey: 'e3', imageId: DEMO_IMAGE_IDS.banners.e3, title: '소극장 뮤지컬', alt: '소극장 뮤지컬 배너' },
+]);
+
+/**
+ * 로컬 demo 이미지 시드 행(DB에 넣을 값)을 만든다.
+ * 이미지 ID는 `apps/web/public`의 파생본 경로와 고정 UUID로 같아야 화면이 404 없이 그린다.
+ * @param {{ seed: any, productionIds: Record<string, string | undefined>, promoterIds: Record<string, string | undefined>, actorId: string, now: Date }} o
+ */
+export function demoImageSeedRows(o) {
+  const { seed, productionIds, promoterIds, actorId, now } = o;
+  if (!actorId) throw new Error('데모 이미지 시드에 actorId가 필요하다');
+  const images = [];
+  for (const [productionKey, assets] of Object.entries(DEMO_PRODUCTION_IMAGE_SEED)) {
+    const production = seed.productions.find((p) => p.key === productionKey);
+    const productionId = productionIds[productionKey];
+    const promoterId = promoterIds[productionKey];
+    if (!production) throw new Error(`이미지 시드 공연 ${productionKey}가 시드에 없다`);
+    if (!productionId || !promoterId) throw new Error(`이미지 시드 공연 ${productionKey}의 DB 행이 없다`);
+    images.push(
+      { id: assets.poster.id, productionId, promoterId, kind: 'POSTER', alt: assets.poster.alt, order: 0, width: DEMO_IMAGE_DIMENSIONS.poster[0], height: DEMO_IMAGE_DIMENSIONS.poster[1], version: 1 },
+      { id: assets.detail.id, productionId, promoterId, kind: 'DETAIL', alt: assets.detail.alt, order: 0, width: DEMO_IMAGE_DIMENSIONS.detail[0], height: DEMO_IMAGE_DIMENSIONS.detail[1], version: 1 },
+    );
+  }
+  const displayFrom = new Date(now.getTime() - 24 * 60 * 60_000).toISOString();
+  const displayUntil = new Date(now.getTime() + 30 * 24 * 60 * 60_000).toISOString();
+  const banners = DEMO_BANNER_SEED.map((b, i) => {
+    const production = seed.productions.find((p) => p.key === b.productionKey);
+    const productionId = productionIds[b.productionKey];
+    if (!production || !productionId) throw new Error(`배너 시드 공연 ${b.productionKey}가 없다`);
+    return {
+      id: demoUuid(`banner:${b.key}`),
+      productionId,
+      imageId: b.imageId,
+      imageKey: `banner/${b.imageId}/1280.webp`,
+      alt: b.alt,
+      title: b.title ?? production.title,
+      sortOrder: i,
+      displayFrom,
+      displayUntil,
+      createdBy: actorId,
+      updatedBy: actorId,
+    };
+  });
+  return { images, banners };
+}
 
 /**
  * 상대 표기 하나를 밀리초로 읽는다. 상대 표기가 아니면 null이다(절대 ISO·'내일' 같은 값).
@@ -84,8 +147,9 @@ export function checkSeed(file = DEMO_SEED_FILE, now = new Date()) {
       if (!a.totpEnv) problems.push(`관리 계정 ${a.key}에 totpEnv가 없다`);
       if (!/@(?:example\.test|example\.com|peaket\.test)$/.test(a.email ?? '')) problems.push(`관리 계정 ${a.key}의 email이 example.test·peaket.test가 아니다(실제 이메일 금지)`);
     } else if (!/(?:example\.test|example\.com|peaket\.test)$/.test(a.email ?? '')) {
-      problems.push(`팬 ${a.key}의 email이 example.test·peaket.test가 아니다(실제 이메일 금지)`);
+      problems.push(`${a.kind === 'staff' ? '스태프' : '팬'} ${a.key}의 email이 example.test·peaket.test가 아니다(실제 이메일 금지)`);
     }
+    if (a.kind === 'staff' && !a.displayName) problems.push(`스태프 계정 ${a.key}에 displayName이 없다`);
     if (a.phone) problems.push(`계정 ${a.key}에 전화번호 값이 있다(실제 개인정보 금지)`);
   }
   for (const p of seed.adminPasskeys ?? []) {
@@ -129,6 +193,7 @@ export function checkSeed(file = DEMO_SEED_FILE, now = new Date()) {
     counts: {
       accounts: seed.accounts.length,
       fans: seed.accounts.filter((a) => a.kind === 'fan').length,
+      staffAccounts: seed.accounts.filter((a) => a.kind === 'staff').length,
       admins: seed.accounts.filter((a) => a.kind === 'admin').length,
       passkeys: (seed.adminPasskeys ?? []).length,
       promoters: (seed.promoters ?? []).length,
@@ -159,6 +224,16 @@ export function seatCountsOf(seed) {
   return { seats, wheelchair };
 }
 
+/** 로컬 demo 좌석 한 칸 간격(cm). 좌석맵 엔진의 `SEAT_CM`(50)과 같아야 지름 40cm 좌석 사이에 10cm 틈이 생긴다 */
+export const DEMO_SEAT_PITCH_CM = 50;
+/** 로컬 demo 구역 배치: 세 열·두 줄, 구역 사이 간격과 캔버스 여백(cm) */
+const DEMO_SECTION_COLUMNS = 3;
+const DEMO_SECTION_X_STEP_CM = 850;
+const DEMO_SECTION_Y_STEP_CM = 1600;
+const DEMO_SECTION_MARGIN_X_CM = 100;
+const DEMO_SECTION_MARGIN_Y_CM = 120;
+const DEMO_CANVAS_MARGIN_CM = 100;
+
 /** 시드의 좌석맵 하나를 API 본문으로 펼친다(구역·줄·번 범위 → 좌석 배열) */
 export function expandSeatMap(seed, map) {
   const byKey = new Map(seed.seatMaps.map((s) => [s.key, s]));
@@ -169,9 +244,13 @@ export function expandSeatMap(seed, map) {
   for (const sec of base.sections) {
     const rows = Number(sec.rows ?? 0);
     const per = Number(sec.seatsPerRow ?? 0);
-    const width = Math.min(400, per * 32);
-    const startX = 250 + (sections.length % 2) * 500;
-    const startY = 120 + Math.floor(sections.length / 2) * 380;
+    const col = sections.length % DEMO_SECTION_COLUMNS;
+    const level = Math.floor(sections.length / DEMO_SECTION_COLUMNS);
+    const startX = DEMO_SECTION_MARGIN_X_CM + col * DEMO_SECTION_X_STEP_CM;
+    const startY = DEMO_SECTION_MARGIN_Y_CM + level * DEMO_SECTION_Y_STEP_CM;
+    const pad = DEMO_SEAT_PITCH_CM / 2;
+    const width = per * DEMO_SEAT_PITCH_CM - pad;
+    const height = rows * DEMO_SEAT_PITCH_CM - pad;
     const seats = [];
     for (let r = 0; r < rows; r += 1) {
       for (let n = 1; n <= per; n += 1) {
@@ -180,8 +259,8 @@ export function expandSeatMap(seed, map) {
           index: index++,
           row: `${sec.code}${r + 1}`,
           number: n,
-          x: startX + (n - 1) * 32,
-          y: startY + r * 26,
+          x: startX + (n - 1) * DEMO_SEAT_PITCH_CM,
+          y: startY + r * DEMO_SEAT_PITCH_CM,
           tierId: sec.grade,
           ...(n <= Number(sec.wheelchairSeats ?? 0) && r === rows - 1 ? { wheelchair: true } : {}),
         });
@@ -191,11 +270,11 @@ export function expandSeatMap(seed, map) {
       sectionId: sec.code,
       name: sec.name ?? sec.code,
       level: String(sec.level ?? '1'),
-      shape: { kind: 'RECT', points: [[startX - 8, startY - 8], [startX + width, startY - 8], [startX + width, startY + rows * 26], [startX - 8, startY + rows * 26]] },
+      shape: { kind: 'RECT', points: [[startX - pad, startY - pad], [startX + width, startY - pad], [startX + width, startY + height], [startX - pad, startY + height]] },
       fillRule: { method: 'GRID', rows, seatsPerRow: per },
       tierId: sec.grade,
       ...(sec.gateZone ? { gateZone: sec.gateZone } : {}),
-      label: { x: startX, y: startY - 20 },
+      label: { x: startX, y: startY - pad - 15 },
       seatIndexRange: { from: index - seats.length, to: index - 1 },
       seats,
     });
@@ -207,19 +286,65 @@ export function expandSeatMap(seed, map) {
  * 시드 회차 하나의 purchase-svc 좌석맵 판 파일 내용(JSON). purchase-svc는 `PEAKET_SEATMAP_DIR`의
  * `{eventId}.json`을 읽고 `perAccountLimit`·`saleEndsAt`·선택 `tierPrices`·`layout`을 요구한다
  * (services/purchase-svc/src/modules/inventory/domain/seat-layout.ts `parseEventSeatMapFile`).
- * 데모 재생기의 writeSeatMap과 같은 규칙을 쓴다: 같은 회차·좌석은 같은 UUID이고, 시드의 읽기 쉬운 ID는 label에 남긴다.
+ * core 배치본을 넘기지 않는 옛 호출·시험을 위해 결정적 UUID 경로를 남긴다(같은 회차·좌석은 같은 UUID, 시드의 읽기 쉬운 ID는 label에 남긴다).
  * @param {any} seed 펼친 시각의 시드(resolveSeedTimes)
  * @param {any} event 시드 회차
  * @param {any} map 시드 좌석맵
  * @param {string} eventId core가 만든 회차 ID
+ * @param {any} [coreLayout] core가 저장해 돌려준 좌석맵(`SeatMapLayoutView`). 주면 좌석 ID·판 번호를 그대로 쓴다
  */
-export function purchaseSeatMapFile(seed, event, map, eventId) {
+export function purchaseSeatMapFile(seed, event, map, eventId, coreLayout) {
   const expanded = expandSeatMap(seed, map);
-  for (const sec of expanded.sections) {
-    for (const seat of sec.seats) {
-      seat.label = seat.seatId;
-      seat.seatId = demoUuid(`seat:${eventId}:${seat.seatId}`);
+  let layout;
+  if (coreLayout && Array.isArray(coreLayout.sections)) {
+    // core는 저장할 때 좌석 ID를 UUIDv7로 새로 매긴다(assignSeatIds). purchase 판 파일도 같은 좌석 ID를 써야 홀드 요청이 통과한다.
+    // 시드의 읽기 쉬운 좌석 ID는 label로 남긴다.
+    const labels = new Map();
+    for (const sec of expanded.sections) for (const seat of sec.seats) labels.set(seat.index, seat.seatId);
+    const version = Number.isInteger(coreLayout.layoutVersion) && coreLayout.layoutVersion >= 1 ? coreLayout.layoutVersion : 1;
+    layout = {
+      layoutVersion: version,
+      sections: coreLayout.sections.map((sec) => {
+        const seats = Array.isArray(sec.seats) ? sec.seats : [];
+        const range = sec.seatIndexRange ?? (seats.length > 0 ? { from: seats[0].index, to: seats[seats.length - 1].index } : undefined);
+        return {
+          sectionId: sec.sectionId,
+          name: sec.name ?? sec.sectionId,
+          ...(sec.level !== undefined ? { level: String(sec.level) } : {}),
+          ...(sec.shape ? { shape: { kind: sec.shape.kind, points: sec.shape.points.map((p) => [p[0], p[1]]) } } : {}),
+          ...(sec.fillRule !== undefined ? { fillRule: sec.fillRule } : {}),
+          ...(sec.tierId !== undefined ? { tierId: sec.tierId } : {}),
+          ...(sec.gateZone !== undefined ? { gateZone: sec.gateZone } : {}),
+          ...(sec.label !== undefined ? { label: { ...sec.label } } : {}),
+          ...(range !== undefined ? { seatIndexRange: { from: range.from, to: range.to } } : {}),
+          seats: seats.map((seat) => {
+            const label = labels.get(seat.index);
+            return {
+              seatId: seat.seatId,
+              index: seat.index,
+              ...(label !== undefined ? { label } : {}),
+              row: seat.row,
+              number: seat.number,
+              x: seat.x,
+              y: seat.y,
+              ...(seat.tierId !== undefined ? { tierId: seat.tierId } : {}),
+              ...(seat.wheelchair === true ? { wheelchair: true } : {}),
+              ...(seat.unavailable === true ? { unavailable: true } : {}),
+              ...(seat.gateZone !== undefined ? { gateZone: seat.gateZone } : {}),
+            };
+          }),
+        };
+      }),
+    };
+  } else {
+    for (const sec of expanded.sections) {
+      for (const seat of sec.seats) {
+        seat.label = seat.seatId;
+        seat.seatId = demoUuid(`seat:${eventId}:${seat.seatId}`);
+      }
     }
+    // core가 첫 발행 때 쓰는 판 번호는 1이다(옛 결정적 UUID 경로와 같다)
+    layout = { layoutVersion: 1, sections: expanded.sections };
   }
   const startsAtMs = Date.parse(event.startAt);
   if (!Number.isFinite(startsAtMs)) throw new Error(`회차 ${event.key}의 시작 시각을 읽지 못했다: ${event.startAt}`);
@@ -228,8 +353,7 @@ export function purchaseSeatMapFile(seed, event, map, eventId) {
     // 회차 판매는 시작 24시간 전에 끝난다(core saleEndsAt과 같은 값). 화면·구매 세션 서명의 판매 구간과 맞춘다
     saleEndsAt: new Date(startsAtMs - SALE_END_BEFORE_START_MS).toISOString(),
     tierPrices: Object.fromEntries(Object.entries(event.prices ?? {}).map(([tierId, price]) => [tierId, Number(price)])),
-    // core가 첫 발행 때 쓰는 판 번호는 1이다(재생기의 writeSeatMap과 같다)
-    layout: { layoutVersion: 1, sections: expanded.sections },
+    layout,
   };
 }
 
@@ -239,28 +363,36 @@ export function purchaseSeatMapFile(seed, event, map, eventId) {
  * @param {any} seed 펼친 시각의 시드
  * @param {Array<{ eventKey: string, eventId: string }>} targets 회차 ID가 있는 시드 회차
  * @param {(path: string, text: string) => void} write 파일 쓰기
+ * @param {Record<string, any>} [layoutsByEventKey] 회차 키 → core가 저장한 좌석맵(`SeatMapLayoutView`)
  * @returns {number} 쓴 파일 수
  */
-export function syncPurchaseSeatMaps(seed, targets, write) {
+export function syncPurchaseSeatMaps(seed, targets, write, layoutsByEventKey = {}) {
   let written = 0;
   for (const t of targets) {
     const event = seed.events.find((e) => e.key === t.eventKey);
     const map = seed.seatMaps.find((m) => m.eventKey === t.eventKey);
     if (!event || !map) throw new Error(`시드에 회차 ${t.eventKey}의 좌석맵이 없다`);
-    write(`/tmp/seatmaps/${t.eventId}.json`, JSON.stringify(purchaseSeatMapFile(seed, event, map, t.eventId)));
+    write(`/tmp/seatmaps/${t.eventId}.json`, JSON.stringify(purchaseSeatMapFile(seed, event, map, t.eventId, layoutsByEventKey?.[t.eventKey])));
     written += 1;
   }
   return written;
 }
 
-/** 구역 배치가 캔버스를 넘지 않게 필요한 크기로 늘린다(구역은 두 열로 놓는다) */
+/** 구역 배치(세 열)가 캔버스를 넘지 않게 필요한 크기로 늘린다 */
 function canvasOf(base) {
   const sections = base.sections ?? [];
-  const columns = 2;
-  const levels = Math.max(1, Math.ceil(sections.length / columns));
+  const levels = Math.max(1, Math.ceil(sections.length / DEMO_SECTION_COLUMNS));
   const maxRows = Math.max(0, ...sections.map((s) => Number(s.rows ?? 0)));
-  const width = Math.max(Number(base.canvas?.width ?? 1400), 250 + (columns - 1) * 500 + 400 + 50);
-  const height = Math.max(Number(base.canvas?.height ?? 1000), 120 + (levels - 1) * 380 + maxRows * 26 + 20);
+  const maxPer = Math.max(0, ...sections.map((s) => Number(s.seatsPerRow ?? 0)));
+  const pad = DEMO_SEAT_PITCH_CM / 2;
+  const width = Math.max(
+    Number(base.canvas?.width ?? 0),
+    DEMO_SECTION_MARGIN_X_CM + (DEMO_SECTION_COLUMNS - 1) * DEMO_SECTION_X_STEP_CM + maxPer * DEMO_SEAT_PITCH_CM - pad + DEMO_CANVAS_MARGIN_CM,
+  );
+  const height = Math.max(
+    Number(base.canvas?.height ?? 0),
+    DEMO_SECTION_MARGIN_Y_CM + (levels - 1) * DEMO_SECTION_Y_STEP_CM + maxRows * DEMO_SEAT_PITCH_CM - pad + DEMO_CANVAS_MARGIN_CM,
+  );
   return { width, height };
 }
 
@@ -422,14 +554,26 @@ async function hasLayout(productionId) {
   return rows.length > 0;
 }
 
-/** 계정 ID를 이메일로 읽는다(identity DB, 읽기만) */
-async function readAccountIds(emails) {
+/** 계정 ID를 이메일로 읽는다(identity DB, 읽기만). kind로 팬·스태프 계정을 가른다 */
+async function readAccountIds(emails, kind = 'fan') {
   if (emails.length === 0) return new Map();
-  const rows = await psql('peaket_demo_identity', `select id, email from account where email in (${emails.map(sqlLiteral).join(', ')})`);
+  const rows = await psql('peaket_demo_identity', `select id, email from account where kind = ${sqlLiteral(kind)} and email in (${emails.map(sqlLiteral).join(', ')})`);
   return new Map(rows.map((line) => {
     const [id, email] = line.split('|');
     return [email, id];
   }));
+}
+
+/** 스태프 계정 본인확인 행(로컬 데모 전용, 실제 본인확인 기관 없이 수락 조건을 채운다) */
+async function markStaffVerified(accountId, email) {
+  const ci = createHash('sha256').update(`demo-staff-ci:${email}`).digest('hex');
+  const pid = createHash('sha256').update(`demo-staff-pid:${email}`).digest('hex');
+  await psql(
+    'peaket_demo_identity',
+    `insert into identity_verification (account_id, ci_hmac, ci_hmac_key_version, pid, pid_key_version, pid_prev, verified_at, source_record)
+     values (${sqlLiteral(accountId)}, decode(${sqlLiteral(ci)}, 'hex'), 1, decode(${sqlLiteral(pid)}, 'hex'), 1, null, now(), 'demo-staff')
+     on conflict (account_id) do nothing`,
+  );
 }
 
 /** 스태프 배정을 직접 SQL로 넣는다(파트너 초대 API가 없다, 로컬 데모 전용 예외). 이미 있으면 0 */
@@ -443,6 +587,72 @@ async function insertStaffAssignment(o) {
      on conflict (event_id, account_id) do nothing`,
   );
   return 1;
+}
+
+/**
+ * 로컬 demo 공연 이미지·홈 배너를 DB에 넣는다(로컬 데모 전용 예외, 공개 API가 아닌 직접 SQL).
+ * 이미지는 `apps/web/public`의 파생본 파일과 같은 고정 ID를 쓰고, `search_document`의 포스터 칸도 맞춘다.
+ * 같은 시드를 다시 적용해도 행 ID가 같아 늘지 않는다(멱등).
+ */
+async function seedDemoImages({ seed, productionIds, actorId, now }) {
+  const ids = Object.values(productionIds).filter(Boolean);
+  const promoterRows = ids.length
+    ? await psql('peaket_demo_core', `select id, promoter_id from production where id in (${ids.map((id) => `${sqlLiteral(id)}::uuid`).join(', ')})`)
+    : [];
+  const promoterByProduction = new Map(
+    promoterRows.map((line) => {
+      const [id, promoterId] = line.split('|');
+      return [id, promoterId];
+    }),
+  );
+  const promoterIds = Object.fromEntries(seed.productions.map((p) => [p.key, promoterByProduction.get(productionIds[p.key])]));
+  const plan = demoImageSeedRows({ seed, productionIds, promoterIds, actorId, now });
+
+  const countOf = async (table) => Number((await psql('peaket_demo_core', `select count(*) from ${table}`))[0] ?? 0);
+  const beforeImages = await countOf('production_image');
+  const beforeBanners = await countOf('home_banner');
+
+  if (plan.images.length > 0) {
+    const values = plan.images
+      .map((i) => `(${sqlLiteral(i.id)}::uuid, ${sqlLiteral(i.productionId)}::uuid, ${sqlLiteral(i.promoterId)}::uuid, ${sqlLiteral(i.kind)}, ${sqlLiteral(i.alt)}, ${i.order}, ${i.width}, ${i.height}, ${i.version}, now(), now())`)
+      .join(',\n');
+    await psql(
+      'peaket_demo_core',
+      `insert into production_image (id, production_id, promoter_id, kind, alt, display_order, width, height, version, created_at, updated_at)
+       values ${values}
+       on conflict (id) do update set production_id = excluded.production_id, promoter_id = excluded.promoter_id, kind = excluded.kind, alt = excluded.alt,
+         display_order = excluded.display_order, width = excluded.width, height = excluded.height, updated_at = excluded.updated_at`,
+    );
+    const posters = plan.images.filter((i) => i.kind === 'POSTER');
+    if (posters.length > 0) {
+      const posterValues = posters.map((i) => `(${sqlLiteral(i.productionId)}::uuid, ${sqlLiteral(i.id)}::uuid, ${sqlLiteral(i.alt)})`).join(', ');
+      await psql(
+        'peaket_demo_core',
+        `update search_document as d set poster_image_id = v.poster_image_id, poster_alt = v.poster_alt
+         from (values ${posterValues}) as v(production_id, poster_image_id, poster_alt)
+         where d.production_id = v.production_id`,
+      );
+      await psql('peaket_demo_core', 'update search_version set version = version + 1, updated_at = now() where id = 1');
+    }
+  }
+
+  if (plan.banners.length > 0) {
+    const values = plan.banners
+      .map((b) => `(${sqlLiteral(b.id)}::uuid, ${sqlLiteral(b.productionId)}::uuid, ${sqlLiteral(b.imageKey)}, ${sqlLiteral(b.alt)}, ${sqlLiteral(b.title)}, null, ${b.sortOrder}, ${sqlLiteral(b.displayFrom)}::timestamptz, ${sqlLiteral(b.displayUntil)}::timestamptz, ${sqlLiteral(b.createdBy)}::uuid, ${sqlLiteral(b.updatedBy)}::uuid, now())`)
+      .join(',\n');
+    await psql(
+      'peaket_demo_core',
+      `insert into home_banner (id, production_id, image_key, alt_text, title, subtitle, sort_order, display_from, display_until, created_by, updated_by, updated_at)
+       values ${values}
+       on conflict (id) do update set production_id = excluded.production_id, image_key = excluded.image_key, alt_text = excluded.alt_text, title = excluded.title,
+         subtitle = excluded.subtitle, sort_order = excluded.sort_order, display_from = excluded.display_from, display_until = excluded.display_until,
+         updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+    );
+  }
+
+  const afterImages = await countOf('production_image');
+  const afterBanners = await countOf('home_banner');
+  return { images: Math.max(0, afterImages - beforeImages), banners: Math.max(0, afterBanners - beforeBanners) };
 }
 
 /**
@@ -495,7 +705,7 @@ export async function applySeed(o = {}) {
     );
   }
 
-  const counts = { productions: 0, events: 0, seatMaps: 0, purchaseSeatMaps: 0, staff: 0, devices: 0 };
+  const counts = { productions: 0, events: 0, seatMaps: 0, purchaseSeatMaps: 0, staff: 0, devices: 0, images: 0, banners: 0 };
   const places = await ensurePlaces(seed, promoterId);
   const known = new Map((await readProductions(promoterId)).map((p) => [p.title, p]));
   const eventIds = {};
@@ -540,19 +750,31 @@ export async function applySeed(o = {}) {
   }
 
   // 좌석맵: 아직 배치본이 없는 공연에만 한 번 PUT한다(같은 공연의 회차는 같은 배치본, ADR-0093).
-  // 두 번째 적용에서는 venue가 이미 있어 다시 쓰지 않는다. 중간에 실패해 다시 돌아도 빠진 공연만 채운다
+  // 두 번째 적용에서는 venue가 이미 있어 다시 쓰지 않는다. 중간에 실패해 다시 돌아도 빠진 공연만 채운다.
+  // core가 저장하며 좌석 ID를 새로 매기므로, 방금 저장했거나 이미 있는 배치본을 GET해 실제 좌석 ID·판 번호를 받아 둔다
+  const productionLayouts = new Map();
   for (const prod of seed.productions) {
     const productionId = known.get(prod.title)?.id;
     if (!productionId) continue;
-    if (await hasLayout(productionId)) continue;
     const map = seed.seatMaps.find((m) => seed.events.find((e) => e.key === m.eventKey)?.productionKey === prod.key);
     if (!map) continue;
+    if (await hasLayout(productionId)) {
+      const saved = await api({
+        host: c.hosts['partner-api'],
+        port: c.ports['partner-api'],
+        method: 'GET',
+        path: `/v1/partner/productions/${productionId}/seatmap`,
+        headers: partnerHeaders,
+      });
+      productionLayouts.set(prod.key, saved);
+      continue;
+    }
     const layout = expandSeatMap(seed, map);
     const prices = seed.events.find((e) => e.key === map.eventKey)?.prices ?? {};
     // 좌석 등급(구역 tierId)은 모두 가격 등급에 있어야 한다. 회차 가격에 없는 등급은 그 회차의 가장 싼 값으로 채운다
     const cheapest = Math.min(...Object.values(prices).map(Number));
     const gradePrices = [...new Set(layout.sections.map((s) => s.tierId).filter(Boolean))].map((tierId) => ({ tierId, name: tierId, price: Number(prices[tierId] ?? cheapest) }));
-    await api({
+    const saved = await api({
       host: c.hosts['partner-api'],
       port: c.ports['partner-api'],
       method: 'PUT',
@@ -565,6 +787,7 @@ export async function applySeed(o = {}) {
         sections: layout.sections,
       },
     });
+    productionLayouts.set(prod.key, saved);
     counts.seatMaps += 1;
   }
 
@@ -573,16 +796,34 @@ export async function applySeed(o = {}) {
   // 409 sale-not-publishable(sale_open_no_layout)로 닫혀 기기 배치·회차 판매 설정이 503/404로 멈춘다.
   // 로컬 데모 전용 예외다(운영은 회차 설정을 core에서 받는 LCH-080 길이 판 파일을 정한다)
   const seatMapTargets = seed.seatMaps.map((m) => ({ eventKey: m.eventKey, eventId: eventIds[m.eventKey] })).filter((t) => t.eventId);
-  counts.purchaseSeatMaps = syncPurchaseSeatMaps(seed, seatMapTargets, writePurchaseSeatMap);
+  const layoutsByEventKey = {};
+  for (const prod of seed.productions) {
+    const view = productionLayouts.get(prod.key);
+    if (!view) continue;
+    for (const e of seed.events) if (e.productionKey === prod.key) layoutsByEventKey[e.key] = view;
+  }
+  counts.purchaseSeatMaps = syncPurchaseSeatMaps(seed, seatMapTargets, writePurchaseSeatMap, layoutsByEventKey);
 
-  // 스태프 배정(파트너 초대 API가 없어 직접 SQL, 로컬 데모 전용 예외)
+  // 스태프 배정(파트너 초대 API가 없어 직접 SQL, 로컬 데모 전용 예외).
+  // 스태프는 팬과 분리된 전용 계정(kind='staff')을 먼저 CreateSession으로 만들고 본인확인을 채운 뒤 새 초대를 수락한 상태로 배정한다
   const staffEmails = [...new Set(seed.staff.map((s) => seed.accounts.find((a) => a.key === s.accountKey)?.email).filter(Boolean))];
-  const accountIds = await readAccountIds(staffEmails);
+  for (const email of staffEmails) {
+    const acc = seed.accounts.find((a) => a.kind === 'staff' && a.email === email);
+    if (!acc) throw new Error(`스태프 전용 계정(${email})이 시드에 없다`);
+    await demoAuth('staff', acc.key);
+  }
+  const accountIds = await readAccountIds(staffEmails, 'staff');
+  for (const email of staffEmails) {
+    const accountId = accountIds.get(email);
+    if (accountId) await markStaffVerified(accountId, email);
+  }
   const invitedBy = demoUuid('admin:sujin');
   for (const s of seed.staff) {
     const eventId = eventIds[s.eventKey];
     if (!eventId) continue;
-    const accountId = accountIds.get(seed.accounts.find((a) => a.key === s.accountKey)?.email);
+    const acc = seed.accounts.find((a) => a.key === s.accountKey);
+    if (!acc || acc.kind !== 'staff') throw new Error(`스태프 ${s.key}는 스태프 전용 계정(${s.accountKey})을 가리켜야 한다`);
+    const accountId = accountIds.get(acc.email);
     if (!accountId) throw new Error(`스태프 ${s.key}의 계정을 identity DB에서 찾지 못했다`);
     counts.staff += await insertStaffAssignment({ eventId, accountId, role: s.role, promoterId, invitedBy });
   }
@@ -632,6 +873,14 @@ export async function applySeed(o = {}) {
       });
     }
   }
+
+  // 공연 포스터·상세 이미지와 홈 배너(로컬 demo 이미지 시드). 판매 승인 뒤 search_document가 생긴 다음에 넣는다.
+  const productionIds = Object.fromEntries(seed.productions.map((p) => [p.key, known.get(p.title)?.id]).filter(([, id]) => id));
+  const adminIds = await readAccountIds(['sujin@peaket.test']);
+  const opsActorId = adminIds.get('sujin@peaket.test') ?? demoUuid('admin:sujin');
+  const imageSeed = await seedDemoImages({ seed, productionIds, actorId: opsActorId, now });
+  counts.images = imageSeed.images;
+  counts.banners = imageSeed.banners;
 
   // 기기(관제) → 배치(파트너)
   const devices = await api({ host: c.hosts['ops-api'], port: c.ports['ops-api'], method: 'GET', path: '/v1/ops/scanner-devices', headers: opsHeaders });

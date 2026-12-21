@@ -1,6 +1,6 @@
 // 전체 배치도(CMP-021 overview, docs/design/d2-design-system.md CMP-024·§5, docs/features/seat-hold.md §10, BUILD_ORDER HOT-120).
-// 구역 면은 등급 색을 보조로 칠한다: 가격이 높은 등급부터 heat.3·heat.2·heat.1, 넷째 등급부터는 면을 칠하지 않는다(글자로만 가른다).
-// 면 위 글자는 heat.ink만 쓰고, 면 둘레에 border를 긋는다. 남은 좌석 상태(많음·적음·매진)는 늘 글자로 함께 적는다(색만으로 가르지 않는다).
+// 전체 배치에서도 구역 면을 등급 색·남은 좌석 상태로 칠하지 않고, 좌석마다 상태 점(가능·선점·판매 등)을 그린다(ADR-0482).
+// 글자는 구역 이름·등급만 쓰고 외곽선 둘레에 border를 긋는다. 남은 좌석 상태 집계는 접근성 목록의 구역 요약에만 쓴다.
 import { color } from '@peaket/ds/tokens';
 import { FLAG, type DecodedLayout } from './layout';
 import type { ColorMode } from './paint';
@@ -46,16 +46,18 @@ export function sectionStatus(L: DecodedLayout, state: Uint8Array, s: number): {
   return { free, sellable, status };
 }
 
-/** 등급 순위(tiers 차례, 가격이 높은 등급이 앞)의 면 색. 넷째 등급부터는 칠하지 않는다(null) */
-export function tierFace(rank: number, mode: ColorMode): string | null {
-  const c = color[mode];
-  return rank === 0 ? c['heat-3'] : rank === 1 ? c['heat-2'] : rank === 2 ? c['heat-1'] : null;
-}
-
-/** 전체 배치도에 쓰는 색(토큰) */
+/** 전체 배치도에 쓰는 색(토큰). 외곽 틀은 연한 회색 바탕과 2px 진한 회색 테두리다 */
 export function overviewPalette(mode: ColorMode) {
   const c = color[mode];
-  return { bg: c.surface, line: c.border, ink: c['heat-ink'], stage: c.text, text: c.text };
+  return {
+    bg: c.surface,
+    line: c.border,
+    ink: c.text,
+    stage: c.text,
+    text: c.text,
+    frameFill: c['surface-basement'],
+    frameLine: c['border-input'],
+  };
 }
 
 /** 점(세계 좌표)이 다각형 안인가(짝수-홀수 규칙) */

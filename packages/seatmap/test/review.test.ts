@@ -1,7 +1,6 @@
 // 새 맥락 리뷰 재현 시험(BUILD_ORDER HOT-110). 고치기 전에 실패하는 것을 확인했다.
 // 캔버스 화소 크기·스냅샷 자격 증명·무늬 대비·경계의 가장 가까운 좌석·작은 좌석 선택·파일 상한·델타 검증을 본다.
 import { describe, expect, it, vi } from 'vitest';
-import { seatColor } from '@peaket/ds/tokens';
 import {
   applyDelta,
   applySnapshot,
@@ -78,16 +77,17 @@ describe('새 맥락 리뷰 재현(HOT-110)', () => {
     for (const mode of ['light', 'dark'] as const) {
       for (const s of ['held-by-others', 'mine', 'sold', 'unavailable', 'wheelchair'] as const) {
         const st = seatStyle(s, mode);
-        expect(contrast(st.ink, st.color), `${mode} ${s}`).toBeGreaterThanOrEqual(3);
+        expect(contrast(st.ink, st.fill), `${mode} ${s}`).toBeGreaterThanOrEqual(3);
         const ctx = fakeCtx();
         drawSeat(ctx, st, 50, 50, 24);
-        const inked = ctx.calls.filter(([n]) => n === 'stroke' || n === 'fill');
+        // 첫 fill은 좌석의 연한 바탕이고 그 뒤의 stroke·fill은 무늬 잉크와 진한 테두리다
+        const inked = ctx.calls.filter(([n]) => n === 'stroke' || n === 'fill').slice(1);
         expect(inked.length, `${mode} ${s} 무늬`).toBeGreaterThan(0);
         expect(inked.every(([, color]) => color === st.ink), `${mode} ${s} 잉크`).toBe(true);
       }
     }
-    expect(seatStyle('mine', 'light').ink).toBe(seatColor.light.glyph);
-    expect(seatStyle('wheelchair', 'dark').ink).toBe(seatColor.dark.glyph);
+    expect(seatStyle('mine', 'light').ink).toBe(seatStyle('mine', 'light').color);
+    expect(seatStyle('wheelchair', 'dark').ink).toBe(seatStyle('wheelchair', 'dark').color);
   });
 
   it('이웃 구역 좌석이 반경 안에 함께 드는 경계에서도 가장 가까운 좌석을 고른다(처음 맞은 구역에서 돌려주면 틀린다)', () => {
@@ -114,7 +114,7 @@ describe('새 맥락 리뷰 재현(HOT-110)', () => {
     expect(sectionOf(L, firstHit()).section).toBe(0);
   });
 
-  it('좌석이 24 CSS px보다 작은 배율(전체 배치도)에서는 누른 좌석이 없고, 판매·선택 불가·판매 제외 좌석은 고르지 못한다', async () => {
+  it('전체 배치도에서도 좌석을 누르면 그 좌석을 찾고, 판매·선택 불가·판매 제외 좌석은 고르지 못한다', async () => {
     const layout = makeLayout();
     const occupied = Array.from({ length: 800 }, (_, i) => i === 401);
     const { host, posted } = fakeHost({ layout, snapshot: encodeSnapshot({ layoutVersion: 3, seatEpoch: 1, sections: [[0, 1], [1, 1], [2, 1], [3, 1]], occupied }) });
@@ -123,7 +123,7 @@ describe('새 맥락 리뷰 재현(HOT-110)', () => {
     const s2 = layout.sections[2]!.seats;
     await handle({ type: 'camera', zoom: 1, x: s2.x[0]!, y: s2.y[0]! });
     await handle({ type: 'pointer', kind: 'up', x: 200, y: 150 });
-    expect(posted.at(-1)).toMatchObject({ type: 'hit', seatIndex: -1, seatId: null });
+    expect(posted.at(-1)).toMatchObject({ type: 'hit', seatIndex: expect.any(Number), seatId: expect.any(String) });
     await handle({ type: 'select', seatIndex: 401 });
     await handle({ type: 'select', seatIndex: 799 });
     expect(posted.filter((m) => m.type === 'selection')).toEqual([]);

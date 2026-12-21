@@ -26,6 +26,8 @@ export const ToWorker = z.discriminatedUnion('type', [
       layoutUrl: z.string().min(1),
       snapshotUrl: z.string().min(1).optional(),
       admission: Admission.optional(),
+      /** 저장한 홀드의 좌석. 첫 스냅샷을 그리기 전에 내 좌석으로 표시해 처음부터 '내 선택'으로 보이게 한다 */
+      mineSeatIds: z.array(z.string().min(1).max(64)).max(64).optional(),
       /** 등급 ID를 가격이 높은 차례로(회차 가격표). 없으면 좌석맵 파일 tiers 차례 */
       tierRank: z.array(z.string().min(1)).max(16).optional(),
       /** 등급 ID → 화면 글자(회차 가격표, 예 'R석'). 없으면 좌석맵 파일의 ID를 그대로 쓴다 */
@@ -39,8 +41,14 @@ export const ToWorker = z.discriminatedUnion('type', [
     .refine((m) => !m.snapshotUrl || m.admission, { message: '스냅샷을 받으려면 입장 토큰(admission)이 있어야 한다' }),
   z.object({ type: z.literal('viewport'), w: z.number().positive().max(16_384), h: z.number().positive().max(16_384), dpr: z.number().positive().max(8) }),
   z.object({ type: z.literal('camera'), zoom: z.number().positive().max(1_000), x: z.number().min(-1e7).max(1e7), y: z.number().min(-1e7).max(1e7) }),
-  /** [+]·[−]·휠·핀치. x·y(화면 점, CSS px)를 그대로 두고 factor배(없으면 가운데) */
-  z.object({ type: z.literal('zoomBy'), factor: z.number().positive().max(100), x: z.number().min(-16_384).max(16_384).optional(), y: z.number().min(-16_384).max(16_384).optional() }),
+  /** [+]·[−]·휠·핀치. x·y(화면 점, CSS px)를 그대로 두고 factor배(없으면 가운데). smooth면 다음 프레임들에 걸쳐 부드럽게 움직인다 */
+  z.object({
+    type: z.literal('zoomBy'),
+    factor: z.number().positive().max(100),
+    x: z.number().min(-16_384).max(16_384).optional(),
+    y: z.number().min(-16_384).max(16_384).optional(),
+    smooth: z.boolean().optional(),
+  }),
   /** 등급 차례·이름을 나중에 준다(회차 가격표가 첫 그림보다 늦어도 그림을 늦추지 않는다). 엔진이 생기기 전에 오면 만들 때 쓴다 */
   z.object({ type: z.literal('tiers'), tierRank: z.array(z.string().min(1)).max(16).optional(), tierNames: z.record(z.string(), z.string().min(1).max(32)).optional() }),
   /** 끌기(화면 px만큼 옮긴다). 배치 밖 빈 곳이 보이지 않게 엔진이 묶는다 */
@@ -80,10 +88,10 @@ export const FromWorker = z.discriminatedUnion('type', [
     sectionCount: nonNeg,
   }),
   /** 누른 좌석. 고를 수 없는 배율이거나 좌석이 없으면 seatIndex -1. 가격은 회차 가격표가 있는 좌석 화면(HOT-350)이 등급으로 찾는다 */
-  z.object({ type: z.literal('hit'), seatIndex: int, seatId: z.string().nullable(), label: z.string().nullable(), tier: z.string().nullable(), selectable: z.boolean().optional() }),
+  z.object({ type: z.literal('hit'), seatIndex: int, seatId: z.string().nullable(), label: z.string().nullable(), tier: z.string().nullable(), selectable: z.boolean().optional(), recent: z.boolean().optional() }),
   z.object({ type: z.literal('selection'), seatIndexes: z.array(nonNeg) }),
-  /** 마우스가 고를 수 있는 좌석 위에 있는가(바뀔 때만, 화면이 커서를 바꾼다, ADR-0236) */
-  z.object({ type: z.literal('hover'), selectable: z.boolean() }),
+  /** 마우스가 고를 수 있는 좌석 위에 있는지, 좌석 위에 있는지(바뀔 때만, 화면이 커서를 바꾼다, ADR-0236) */
+  z.object({ type: z.literal('hover'), selectable: z.boolean(), overSeat: z.boolean() }),
   /** 그린 단계가 바뀌거나 배율이 바뀔 때(화면이 '구역을 확대하면 좌석을 고를 수 있습니다' 안내와 [+]·[−] 상태를 고른다, CMP-021 onZoomChange) */
   z.object({
     type: z.literal('view'),

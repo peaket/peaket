@@ -17,7 +17,7 @@ const map = createSeatMap({
   env: q.get('main') ? {} : undefined,
   onMessage: (m) => {
     messages.push(m);
-    if (m.type === 'view') hint.textContent = m.level === 'overview' ? '구역을 확대하면 좌석을 고를 수 있습니다' : m.selectable ? '' : '조금 더 확대하면 좌석을 고를 수 있습니다';
+    if (m.type === 'view') hint.textContent = m.selectable ? '' : '좌석맵을 불러오는 중입니다';
     if (m.type === 'hit' && m.seatIndex >= 0) map.send({ type: 'select', seatIndex: m.seatIndex });
   },
 });
@@ -25,6 +25,11 @@ canvas.addEventListener('pointerup', (e) => {
   const r = canvas.getBoundingClientRect();
   map.send({ type: 'pointer', kind: 'up', x: e.clientX - r.left, y: e.clientY - r.top });
 });
+canvas.addEventListener('pointermove', (e) => {
+  const r = canvas.getBoundingClientRect();
+  map.send({ type: 'pointer', kind: 'move', x: e.clientX - r.left, y: e.clientY - r.top });
+});
+canvas.addEventListener('pointerleave', () => map.send({ type: 'pointer', kind: 'leave', x: 0, y: 0 }));
 document.getElementById('zin')!.addEventListener('click', () => map.send({ type: 'zoomBy', factor: 1.5 }));
 document.getElementById('zout')!.addEventListener('click', () => map.send({ type: 'zoomBy', factor: 1 / 1.5 }));
 document.getElementById('fit')!.addEventListener('click', () => map.send({ type: 'fit' }));

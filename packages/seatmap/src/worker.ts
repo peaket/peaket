@@ -83,7 +83,7 @@ function layoutUrlAt(url: string, version: number): string | undefined {
 
 /** 좌석 하나의 목록 상태 코드(지도와 같은 판정, 휠체어·방금 놓은 좌석은 목록에서 가능으로 본다) */
 function listStateOf(e: SeatMapEngine, k: number): number {
-  const s = seatState(e.state[k]!, e.L.attr[k]!, e.isMine(k));
+  const s = seatState(e.state[k]!, e.L.attr[k]!, e.isMine(k), e.isRecentlyReleased(k, Date.now()));
   return LIST_STATES.indexOf(s === 'wheelchair' || s === 'recently-released' ? 'available' : s);
 }
 
@@ -91,6 +91,9 @@ function listStateOf(e: SeatMapEngine, k: number): number {
 export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTMLCanvasElement) => Ctx2D, bitmaps?: BitmapFactory) {
   let engine: SeatMapEngine | null = null;
   let canvas: Canvas | null = null;
+  /** 지금 화면 크기(CSS px). 부드러운 확대의 기본 기준점(가운데)에 쓴다 */
+  let viewW = 0;
+  let viewH = 0;
   let lastView = '';
   /** 접근성 목록이 연 구역 */
   let listed: number | null = null;
@@ -100,10 +103,13 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
   let pendingTiers: { tierRank?: string[]; tierNames?: Record<string, string> } | null = null;
   /** 기다리는 그리기(끌기·확대 메시지가 몰려도 프레임마다 한 번만 그린다, docs/frontend.md §3.5 '그리기') */
   let frame: Promise<void> | null = null;
+  /** 부드러운 휠 확대: 남은 로그 배율과 기준 화면 점. 여러 휠 사건을 합쳐 한 애니메이션으로 줄인다 */
+  let smoothZoom: { logRemaining: number; x: number; y: number } | null = null;
+  let smoothRunning = false;
   /** 마우스가 있는 화면 점(떠나면 null). 카메라가 바뀌어도 같은 점으로 다시 판정한다(ADR-0236) */
   let hoverPoint: { x: number; y: number } | null = null;
-  /** 화면에 알린 마지막 값 */
-  let hoverPosted = false;
+  /** 화면에 알린 마지막 hover 상태('selectable:overSeat') */
+  let hoverPosted = '';
   /** 누름에 확대로 답한 시각 */
   let zoomedAt = Number.NEGATIVE_INFINITY;
   /** 입장 토큰(init이 준 값). stream의 소켓 인증과 스냅샷 요청에 쓴다 */
@@ -113,6 +119,8 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
   /** 좌석 델타 연결과 세대·갭 다시 맞추기 */
   let connection: ReturnType<typeof createSeatConnection> | null = null;
   let sync: ReturnType<typeof createDeltaSync> | null = null;
+  /** 실시간 델타 연결이 live인가. 아니면 5초 전체 스냅샷으로 좌석 상태를 보정한다 */
+  let connectionLive = false;
   /** 지금 좌석으로 보이는 구역(가운데 가까운 차례)과 실제로 보낸 구독 집합 */
   let visible: number[] = [];
   let subscribed: number[] = [];
@@ -139,10 +147,12 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
   const syncHover = (): boolean => {
     if (!engine) return false;
     const changed = hoverPoint ? engine.hoverAt(hoverPoint.x, hoverPoint.y) : engine.clearHover();
-    const on = engine.hovered >= 0;
-    if (on !== hoverPosted) {
-      hoverPosted = on;
-      host.post({ type: 'hover', selectable: on });
+    const selectable = engine.hovered >= 0;
+    const overSeat = hoverPoint !== null && engine.hasSeatAt(hoverPoint.x, hoverPoint.y);
+    const key = `${selectable ? 1 : 0}:${overSeat ? 1 : 0}`;
+    if (key !== hoverPosted) {
+      hoverPosted = key;
+      host.post({ type: 'hover', selectable, overSeat });
     }
     return changed;
   };
@@ -151,6 +161,41 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
       frame = null;
       draw();
     }));
+  const cancelSmoothZoom = (): void => {
+    smoothZoom = null;
+  };
+  /** 부드러운 확대·축소를 프레임마다 조금씩 적용한다(지수 감쇠라 빠르게 시작해 목표에 부드럽게 닿는다) */
+  async function runSmoothZoom(): Promise<void> {
+    if (smoothRunning) return;
+    smoothRunning = true;
+    try {
+      while (engine && smoothZoom) {
+        const goal = smoothZoom;
+        if (Math.abs(goal.logRemaining) < 0.002) {
+          smoothZoom = null;
+          break;
+        }
+        const stepLog = goal.logRemaining * 0.32;
+        const before = engine.cam.scale;
+        engine.zoomBy(Math.exp(stepLog), goal.x, goal.y);
+        goal.logRemaining -= stepLog;
+        draw();
+        evaluate();
+        if (engine.cam.scale === before) {
+          smoothZoom = null;
+          break;
+        }
+        if (Math.abs(goal.logRemaining) < 0.002) {
+          smoothZoom = null;
+          break;
+        }
+        await host.nextFrame();
+      }
+    } finally {
+      smoothRunning = false;
+      if (engine && smoothZoom) void runSmoothZoom();
+    }
+  }
   /** 단계·배율이 바뀌었으면 view를 알린다 */
   const notifyView = () => {
     if (!engine) return;
@@ -175,6 +220,8 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
       ...(e instanceof FetchFailed ? { source: e.source, status: e.status, ...(e.problem ? { problem: e.problem } : {}), ...(e.retryAfter !== undefined ? { retryAfter: e.retryAfter } : {}) } : {}),
     });
   const size = (w: number, h: number, dpr: number) => {
+    viewW = w;
+    viewH = h;
     if (!canvas) return;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -234,6 +281,24 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     draw();
   };
 
+  /** 열린 좌석 목록(접근성 목록)에 한 구역의 지금 상태를 그대로 보낸다 */
+  function postSectionState(section: number): void {
+    const e = engine;
+    if (!e || section < 0 || section >= e.L.S) return;
+    const start = e.L.sectionStart[section]!;
+    const sec = e.L.file.sections[section]!;
+    const states = new Uint8Array(e.L.sectionEnd[section]! - start + 1);
+    for (let i = 0; i < states.length; i++) states[i] = listStateOf(e, start + i);
+    const wheelchair: number[] = [];
+    sec.seats.flags.forEach((f, i) => {
+      if (f & FLAG.WHEELCHAIR) wheelchair.push(i);
+    });
+    host.post(
+      { type: 'sectionState', section, version: e.versions.version[section]!, baseIndex: start, states, seats: { seatId: sec.seats.seatId, row: sec.seats.row, number: sec.seats.number, tier: sec.seats.tier, wheelchair }, tiers: e.L.file.tiers },
+      [states.buffer],
+    );
+  }
+
   /** 5초 갱신을 멈춘다(숨긴 탭·연결 끝) */
   const stopRefresh = (): void => {
     if (refreshTimer !== undefined) clearTimer(refreshTimer);
@@ -241,7 +306,10 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     refreshMode = null;
   };
 
-  /** 전체 보기면 전체 스냅샷 한 번, 좌석 단계에서 16개를 넘으면 구역 하나를 돌아가며 받는다(§5.2) */
+  /**
+   * 5초 스냅샷 갱신. 전체 보기·실시간 연결이 live가 아닐 때는 전체 스냅샷 한 번으로 모든 보이는 좌석을 맞춘다.
+   * 좌석 단계에서 실시간 연결이 살아 있을 때만 16개를 넘는 구역을 하나씩 돌아가며 받는다(§5.2).
+   */
   function refreshOnce(): void {
     if (!engine || !connection || !snapshotUrl || hidden) return stopRefresh();
     // 이 콜백을 부른 타이머는 끝났다. 핸들을 비워야 아래에서 다음 5초를 다시 잡는다
@@ -250,13 +318,16 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     const gen = streamGen;
     const mode = e.level() === 'seats' ? 'seats' : 'overview';
     refreshMode = mode;
-    if (mode === 'overview') {
+    if (mode === 'overview' || !connectionLive) {
       if (!refreshing) {
         refreshing = true;
         void fetchFullSnapshot()
           .then(
             (snap) => {
-              if (gen === streamGen && !hidden && engine && engine.applyFullSnapshot(snap)) draw();
+              if (gen !== streamGen || hidden || !engine || !engine.applyFullSnapshot(snap)) return;
+              draw();
+              // 목록이 열려 있으면 스냅샷으로 바뀐 좌석 상태도 목록에 반영한다
+              if (listed !== null) postSectionState(listed);
             },
             (err: unknown) => {
               // 401·403은 화면이 대기실로 보내야 한다(다시 물어도 같다). 그 밖은 다음 5초에 다시 시도한다
@@ -343,9 +414,15 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     host.post({ type: 'stateChanged', section: listed, version: engine?.versions.version[listed]!, offsets, states }, [offsets.buffer, states.buffer]);
   };
 
+  /** 구역 스냅샷으로 다시 맞춘 뒤 목록이 열린 구역이면 전체 상태를 다시 보낸다(델타에 없던 변화 포함) */
+  const onSnapshotApplied = (sections: readonly number[]): void => {
+    if (listed !== null && sections.includes(listed)) postSectionState(listed);
+  };
+
   /** 스트림 상태를 모두 정리한다(dispose·init 다시) */
   const stopStream = (): void => {
     streamGen++;
+    cancelSmoothZoom();
     stopRefresh();
     if (subscribeTimer !== undefined) clearTimer(subscribeTimer);
     subscribeTimer = undefined;
@@ -353,6 +430,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     connection?.dispose();
     sync = null;
     connection = null;
+    connectionLive = false;
     visible = [];
     subscribed = [];
     seenAt.clear();
@@ -414,6 +492,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
           tierNames: pendingTiers?.tierNames ?? m.tierNames,
         });
         e.load(file, snapBytes);
+        for (const seatId of m.mineSeatIds ?? []) e.setMine(seatId, true);
         engine = e;
         lastView = '';
         engine.draw();
@@ -431,7 +510,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
         listed = null;
         canvas = null;
         hoverPoint = null;
-        hoverPosted = false;
+        hoverPosted = '';
         admission = null;
         snapshotUrl = null;
         return;
@@ -461,6 +540,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
             setTimer,
             clearTimer,
             onApplied,
+            onSnapshotApplied,
             onError: (err) => fail(err),
             onFatal: (kind, err) => fail(kind === 'unauthorized' ? err : new Error(`좌석 실시간 연결의 좌석맵 판이 다르다: ${String((err as Error)?.message ?? err)}`)),
           });
@@ -488,8 +568,17 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
               let d: StateDetail = detail;
               if (state === 'ended' && detail && 'reason' in detail && detail.reason === 'token-invalid' && closeCode === 4401) d = { reason: 'token-expired' };
               host.post({ type: 'connection', state, ...(d ?? {}) });
-              if (state === 'live') scheduleRefresh();
-              else if (state === 'ended') stopRefresh();
+              if (state === 'live') {
+                connectionLive = true;
+                scheduleRefresh();
+              } else if (state === 'ended') {
+                connectionLive = false;
+                stopRefresh();
+              } else {
+                // 연결이 아직 맺어지지 않았거나 다시 붙는 중: 5초 전체 스냅샷으로 좌석 상태를 보정한다
+                connectionLive = false;
+                scheduleRefresh();
+              }
             },
             onFrame: (frame) => {
               if (frame.type !== 'delta') return;
@@ -531,16 +620,32 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
           evaluate();
           break;
         case 'camera':
+          cancelSmoothZoom();
           engine.setCamera(m.zoom, m.x, m.y);
           draw();
           evaluate();
           break;
         case 'zoomBy':
-          engine.zoomBy(m.factor, m.x, m.y);
-          await drawSoon();
-          evaluate();
+          if (m.smooth === true) {
+            const log = Math.log(m.factor);
+            const x = m.x ?? viewW / 2;
+            const y = m.y ?? viewH / 2;
+            if (!smoothZoom) smoothZoom = { logRemaining: log, x, y };
+            else {
+              smoothZoom.logRemaining += log;
+              smoothZoom.x = x;
+              smoothZoom.y = y;
+            }
+            void runSmoothZoom();
+          } else {
+            cancelSmoothZoom();
+            engine.zoomBy(m.factor, m.x, m.y);
+            await drawSoon();
+            evaluate();
+          }
           break;
         case 'pan':
+          cancelSmoothZoom();
           engine.panBy(m.dx, m.dy);
           await drawSoon();
           evaluate();
@@ -550,11 +655,13 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
           draw();
           break;
         case 'fit':
+          cancelSmoothZoom();
           engine.fitAll();
           draw();
           evaluate();
           break;
         case 'focusSection':
+          cancelSmoothZoom();
           if (m.section < engine.L.S) {
             engine.focusSection(m.section);
             draw();
@@ -572,30 +679,24 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
             host.post({ type: 'hit', seatIndex: -1, seatId: null, label: null, tier: null });
             break;
           }
-          // 전체 배치도에서 구역을 누르면 그 구역으로 확대한다(seat-hold §10 '구역 누르기'). 같은 동작에서 좌석을 누른 것으로 보지 않는다
-          if (engine.level() === 'overview') {
-            const s = engine.sectionAt(m.x, m.y);
-            if (s >= 0) {
-              engine.focusSection(s);
-              zoomedAt = host.now();
-              draw();
-              evaluate();
-            }
-            host.post({ type: 'hit', seatIndex: -1, seatId: null, label: null, tier: null });
-            break;
-          }
-          // 좌석이 작아 고를 수 없는 배율이면 고르지 않고 그 자리를 확대한다(ADR-0236)
-          if (engine.zoomToSeat(m.x, m.y)) {
-            zoomedAt = host.now();
-            draw();
-            evaluate();
-            host.post({ type: 'hit', seatIndex: -1, seatId: null, label: null, tier: null });
-            break;
-          }
+          // 전체 배치도에서도 좌석을 먼저 찾아 바로 고른다. 좌석이 아닌 구역 빈 곳을 누르면 그 구역으로 확대한다
           {
             const h = engine.hit(m.x, m.y);
-            // 화면이 한도를 세려면 고를 수 있는 좌석인지 알아야 한다(판매·선택 불가·판매 제외는 select를 무시한다)
-            host.post({ type: 'hit', ...h, ...(h.seatIndex >= 0 ? { selectable: engine.canSelect(h.seatIndex) } : {}) });
+            if (h.seatIndex >= 0) {
+              // 화면이 한도를 세려면 고를 수 있는 좌석인지 알아야 한다(판매·선택 불가·판매 제외는 select를 무시한다)
+              host.post({ type: 'hit', ...h, selectable: engine.canSelect(h.seatIndex), ...(engine.isRecentlyReleased(h.seatIndex, Date.now()) ? { recent: true } : {}) });
+              break;
+            }
+            if (engine.level() === 'overview') {
+              const s = engine.sectionAt(m.x, m.y);
+              if (s >= 0) {
+                engine.focusSection(s);
+                zoomedAt = host.now();
+                draw();
+                evaluate();
+              }
+            }
+            host.post({ type: 'hit', seatIndex: -1, seatId: null, label: null, tier: null });
           }
           break;
         case 'released': {
@@ -645,19 +746,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
         case 'listSection': {
           listed = m.section !== null && m.section < engine.L.S ? m.section : null;
           listedChanges.clear();
-          if (listed === null) break;
-          const start = engine.L.sectionStart[listed]!;
-          const sec = engine.L.file.sections[listed]!;
-          const states = new Uint8Array(engine.L.sectionEnd[listed]! - start + 1);
-          for (let i = 0; i < states.length; i++) states[i] = listStateOf(engine, start + i);
-          const wheelchair: number[] = [];
-          sec.seats.flags.forEach((f, i) => {
-            if (f & FLAG.WHEELCHAIR) wheelchair.push(i);
-          });
-          host.post(
-            { type: 'sectionState', section: listed, version: engine.versions.version[listed]!, baseIndex: start, states, seats: { seatId: sec.seats.seatId, row: sec.seats.row, number: sec.seats.number, tier: sec.seats.tier, wheelchair }, tiers: engine.L.file.tiers },
-            [states.buffer],
-          );
+          if (listed !== null) postSectionState(listed);
           break;
         }
       }

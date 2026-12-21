@@ -2,7 +2,7 @@
 // 상태마다 색 토큰과 무늬를 함께 쓴다. 무늬는 좌석이 6 CSS px 이상일 때 그린다(그보다 작으면 보이지 않는다. 고를 수 있는 배율은 24px 이상, §5.11).
 // 무늬 잉크: 체크(mine)·휠체어 아이콘은 그 모드의 glyph 토큰(토큰 설명), 빗금·X·점은 두 모드의 glyph 토큰(#ffffff·#16171b) 가운데 칠한 색과
 // 대비가 큰 쪽이다. 같은 모드의 좌석 색만으로는 다크의 빗금·점이 3:1에 못 미쳐서다(2026-11-04 HOT-110, 모든 상태 3:1 이상을 시험한다).
-import { pattern, seatColor, type SeatPattern, type SeatState } from '@peaket/ds/tokens';
+import { color, pattern, seatColor, type SeatPattern, type SeatState } from '@peaket/ds/tokens';
 import { FLAG } from './layout';
 import { STATE } from './wire';
 
@@ -39,18 +39,21 @@ export function seatState(state: number, attr: number, mine: boolean, recentlyRe
   const flags = attr >> 4;
   if (flags & FLAG.EXCLUDED) return 'unavailable';
   if (state === STATE.SOLD || state === STATE.UNAVAILABLE) return 'sold';
+  // 방금 놓은 좌석은 아직 스냅샷 비트가 HELD로 남아 있어도 풀린 좌석으로 보인다(다시 잡기 대기 30초)
+  if (recentlyReleased) return 'recently-released';
   if (mine) return 'mine';
   if (state === STATE.HELD) return 'held-by-others';
-  if (recentlyReleased) return 'recently-released';
   return flags & FLAG.WHEELCHAIR ? 'wheelchair' : 'available';
 }
 
 export interface SeatStyle {
   state: SeatState;
-  /** 칠할 색(recently-released는 테두리 색) */
+  /** 진한 테두리 색 */
   color: string;
+  /** 연한 안쪽 배경색 */
+  fill: string;
   pattern: SeatPattern;
-  /** 무늬·표시를 그리는 색 */
+  /** 무늬·표시를 그리는 진한 색 */
   ink: string;
 }
 
@@ -65,17 +68,49 @@ export function contrastRatio(a: string, b: string): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-const INKS = [seatColor.light.glyph, seatColor.dark.glyph] as const;
+/** #rrggbb 두 색을 섞는다(t=0이면 a, 1이면 b) */
+function mixHex(a: string, b: string, t: number): string {
+  const channel = (i: number) => {
+    const av = parseInt(a.slice(i, i + 2), 16);
+    const bv = parseInt(b.slice(i, i + 2), 16);
+    return Math.round(av + (bv - av) * t)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
+}
+
+/** 안쪽 배경을 상태 색으로 살짝 물들일 비율(연한 회색 계열 상태는 조금 더 진하게 남긴다) */
+const FILL_MIX: Record<SeatState, number> = {
+  available: 0.12,
+  'held-by-others': 0.32,
+  mine: 0.12,
+  sold: 0.14,
+  unavailable: 0.42,
+  wheelchair: 0.12,
+  'recently-released': 0.05,
+};
+
+/** 바탕과 안쪽 배경 양쪽에 3:1 이상이 되게, 밝은 상태 색은 글자색 쪽으로 섞어 진한 테두리로 만든다 */
+function strongBorder(base: string, surface: string, fill: string, ink: string): string {
+  for (let t = 0; t <= 1.0001; t += 0.1) {
+    const mixed = mixHex(base, ink, t);
+    if (contrastRatio(mixed, surface) >= 3 && contrastRatio(mixed, fill) >= 3) return mixed;
+  }
+  return ink;
+}
 
 /**
- * 상태 하나의 색·무늬·잉크를 고른다. 무늬 잉크는 원칙적으로 두 모드의 glyph 토큰 가운데 좌석 색과 대비가 큰 쪽이다
- * (같은 모드의 글자색만 쓰면 다크의 빗금·점이 3:1에 못 미친다). 내 좌석·휠체어석은 그 모드의 glyph를 그대로 쓴다.
+ * 상태 하나의 색·무늬·잉크를 고른다. 테두리는 상태 색(어두운 바탕에서도 3:1 이상이 되게 필요하면 글자색 쪽으로 섞는다),
+ * 안쪽 배경은 그 상태 색을 바탕색에 아주 옅게 섞은 색, 무늬는 테두리와 같은 진한 색이다.
  */
 export function seatStyle(s: SeatState, mode: ColorMode): SeatStyle {
   const palette = seatColor[mode];
-  const color = s === 'recently-released' ? palette.available : palette[s];
-  const ink = s === 'mine' || s === 'wheelchair' ? palette.glyph : INKS.reduce((a, b) => (contrastRatio(b, color) > contrastRatio(a, color) ? b : a));
-  return { state: s, color, pattern: pattern.seat[s], ink };
+  const c = color[mode];
+  const base = s === 'recently-released' ? palette.available : palette[s];
+  const fill = mixHex(c.surface, base, FILL_MIX[s]);
+  const border = strongBorder(base, c.surface, fill, c.text);
+  return { state: s, color: border, fill, pattern: pattern.seat[s], ink: border };
 }
 
 /** 휠체어 표시: 바퀴(원)와 등받이(선) */
@@ -91,56 +126,67 @@ function wheelchairMark(ctx: Ctx2D, ink: string, sx: number, sy: number, q: numb
 }
 
 /**
- * 좌석 하나를 화면 좌표(sx, sy 중심, size 한 변 CSS px)에 그린다. ctx는 DPR이 반영된 변환 상태여야 한다.
+ * 좌석 하나를 화면 좌표(sx, sy 중심, 지름 size CSS px)에 원으로 그린다(ctx는 DPR이 반영된 변환 상태여야 한다).
+ * 사각형이 아니라 원인 까닭은 좌석이 50cm 칸의 80%(지름 40cm)일 때 이웃 좌석과 틈이 보이고, 상태가 색·무늬·글리프로
+ * 구분되는 점 모양이 좌석 범례(CMP-023)·편집 캔버스(CMP-051)와 같기 때문이다.
  * wheelchair가 참이면(휠체어석인데 다른 상태로 칠한 경우) 휠체어 표시를 겹친다
  */
 export function drawSeat(ctx: Ctx2D, st: SeatStyle, sx: number, sy: number, size: number, wheelchair = false): void {
-  const h = size / 2;
-  if (st.pattern === 'outline') {
-    ctx.strokeStyle = st.color;
-    ctx.lineWidth = Math.max(1, size / 8);
-    ctx.strokeRect(sx - h, sy - h, size, size);
-    return;
+  const r = size / 2;
+  const lw = Math.max(1, Math.min(2.5, size * 0.12));
+  // 1) 연한 안쪽 배경
+  ctx.fillStyle = st.fill;
+  ctx.beginPath();
+  ctx.arc(sx, sy, r, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.fill();
+  // 2) 무늬·표시(작은 좌석에서는 생략)
+  if (size >= PATTERN_MIN_PX) {
+    ctx.strokeStyle = st.ink;
+    ctx.fillStyle = st.ink;
+    ctx.lineWidth = Math.max(1, size / 12);
+    const q = size / 3;
+    switch (st.pattern) {
+      case 'diagonal-hatch': // 빗금 한 줄(다른 분 선택)
+        ctx.beginPath();
+        ctx.moveTo(sx - q, sy + q);
+        ctx.lineTo(sx + q, sy - q);
+        ctx.stroke();
+        break;
+      case 'cross-hatch': // X(판매·선택 불가)
+        ctx.beginPath();
+        ctx.moveTo(sx - q, sy - q);
+        ctx.lineTo(sx + q, sy + q);
+        ctx.moveTo(sx + q, sy - q);
+        ctx.lineTo(sx - q, sy + q);
+        ctx.stroke();
+        break;
+      case 'solid-with-check': // 체크(내 좌석)
+        ctx.beginPath();
+        ctx.moveTo(sx - q, sy);
+        ctx.lineTo(sx - q / 3, sy + q * 0.8);
+        ctx.lineTo(sx + q, sy - q * 0.7);
+        ctx.stroke();
+        break;
+      case 'dotted': // 가운데 점(판매 제외)
+        ctx.beginPath();
+        ctx.arc(sx, sy, Math.max(1, size / 10), 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case 'solid-with-icon':
+        wheelchairMark(ctx, st.ink, sx, sy, q);
+        break;
+      case 'solid':
+      case 'outline':
+        break;
+    }
+    if (wheelchair && st.pattern !== 'solid-with-icon') wheelchairMark(ctx, st.ink, sx, sy, q);
   }
-  ctx.fillStyle = st.color;
-  ctx.fillRect(sx - h, sy - h, size, size);
-  if (size < PATTERN_MIN_PX) return;
-  ctx.strokeStyle = st.ink;
-  ctx.fillStyle = st.ink;
-  ctx.lineWidth = Math.max(1, size / 12);
-  const q = size / 3;
-  switch (st.pattern) {
-    case 'diagonal-hatch': // 빗금 한 줄(다른 분 선택)
-      ctx.beginPath();
-      ctx.moveTo(sx - h, sy + h);
-      ctx.lineTo(sx + h, sy - h);
-      ctx.stroke();
-      break;
-    case 'cross-hatch': // X(판매·선택 불가)
-      ctx.beginPath();
-      ctx.moveTo(sx - q, sy - q);
-      ctx.lineTo(sx + q, sy + q);
-      ctx.moveTo(sx + q, sy - q);
-      ctx.lineTo(sx - q, sy + q);
-      ctx.stroke();
-      break;
-    case 'solid-with-check': // 체크(내 좌석)
-      ctx.beginPath();
-      ctx.moveTo(sx - q, sy);
-      ctx.lineTo(sx - q / 3, sy + q * 0.8);
-      ctx.lineTo(sx + q, sy - q * 0.7);
-      ctx.stroke();
-      break;
-    case 'dotted': // 가운데 점(판매 제외)
-      ctx.beginPath();
-      ctx.arc(sx, sy, Math.max(1, size / 10), 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    case 'solid-with-icon':
-      wheelchairMark(ctx, st.ink, sx, sy, q);
-      return;
-    case 'solid':
-      break;
-  }
-  if (wheelchair) wheelchairMark(ctx, st.ink, sx, sy, q);
+  // 3) 진한 테두리
+  ctx.strokeStyle = st.color;
+  ctx.lineWidth = lw;
+  ctx.beginPath();
+  ctx.arc(sx, sy, Math.max(0, r - lw / 2), 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.stroke();
 }

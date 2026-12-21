@@ -1,12 +1,13 @@
 // 두 단계 그리기·미니맵·[전체 보기]·구역 비트맵 캐시 시험(CMP-021, docs/design/d5 좌석맵 상태 표, docs/frontend.md §5.2, BUILD_ORDER HOT-120)
 import { describe, expect, it, vi } from 'vitest';
 import { color } from '@peaket/ds/tokens';
-import { BitmapCache, FromWorker, MAX_SEAT_PX, MIN_SELECT_PX, SeatMapEngine, scaleBucket, sectionStatus, decodeLayout, STATE } from '../src/index';
+import { BitmapCache, cameraFit, DIRECT_DRAW_MIN_PX, FromWorker, MAX_SEAT_PX, SeatMapEngine, seatStyle, scaleBucket, sectionStatus, decodeLayout, STATE } from '../src/index';
+import { overviewPalette } from '../src/overview';
 import { createHandler } from '../src/worker';
 import { encodeSnapshot, fakeCtx, makeLayout } from './fixtures';
 
-const W = 400;
-const H = 300;
+const W = 800;
+const H = 600;
 
 function engineWith(o: { snapshot?: boolean; tiers?: number; bitmaps?: boolean } = {}) {
   const layout = makeLayout();
@@ -44,23 +45,35 @@ describe('두 단계(전체 배치 → 좌석)', () => {
     expect(e.level()).toBe('overview');
   });
 
-  it('스냅샷을 받기 전(loading)에는 구역 외곽선만 그리고 면을 칠하지 않는다', () => {
+  it('스냅샷을 받기 전(loading)에는 경기장 외곽 틀·구역 외곽선만 그리고 등급 면과 좌석은 그리지 않는다', () => {
     const { e, ctx } = engineWith({ snapshot: false });
     expect(e.level()).toBe('loading');
     ctx.calls.length = 0;
     e.draw();
-    expect(ctx.calls.filter(([n]) => n === 'fill')).toEqual([]);
+    const P = overviewPalette('light');
+    expect(ctx.calls.filter(([n]) => n === 'fill')).toEqual([['fill', P.frameFill]]);
+    expect(ctx.calls.filter(([n, c]) => n === 'stroke' && c === P.frameLine).length).toBeGreaterThan(0);
     expect(ctx.calls.filter(([n]) => n === 'stroke').length).toBeGreaterThanOrEqual(5);
   });
 
-  it('전체 배치의 구역 면은 가격이 높은 등급부터 heat.3·heat.2·heat.1이고 넷째 등급부터는 칠하지 않으며, 면 둘레에 border를 긋는다', () => {
+  it('전체 배치에서는 구역 면을 등급 색·남은 좌석 상태로 칠하지 않고, 경기장 틀·구역 외곽선과 이름·등급 글자, 좌석별 상태 점을 그린다', () => {
     const { e, ctx } = engineWith({ tiers: 4 });
     ctx.calls.length = 0;
-    e.draw();
+    expect(e.draw()).toBe(800);
+    const heat: string[] = [color.light['heat-1'], color.light['heat-2'], color.light['heat-3']];
     const fills = ctx.calls.filter(([n]) => n === 'fill').map(([, c]) => c);
-    // 무대 1 + 구역 셋(넷째 등급 구역은 칠하지 않는다)
-    expect(fills).toEqual([color.light.text, color.light['heat-3'], color.light['heat-2'], color.light['heat-1']]);
-    expect(ctx.calls.filter(([n]) => n === 'stroke').every(([, c]) => c === color.light.border)).toBe(true);
+    const P = overviewPalette('light');
+    // 경기장 외곽 틀과 무대만 면을 칠하고, 구역 면은 등급 색으로 칠하지 않는다
+    expect(fills[0]).toBe(P.frameFill);
+    expect(fills[1]).toBe(color.light.text);
+    expect(fills.filter((c) => heat.includes(c as string))).toEqual([]);
+    // 좌석마다 연한 상태 배경을 칠한다(가능·휠체어·판매 제외)
+    expect(fills).toContain(seatStyle('available', 'light').fill);
+    expect(fills).toContain(seatStyle('wheelchair', 'light').fill);
+    expect(fills).toContain(seatStyle('unavailable', 'light').fill);
+    // 글자는 구역 이름·등급만 쓰고 남은 좌석 상태(많음·적음·매진)는 쓰지 않는다
+    expect(ctx.calls.filter(([n]) => n === 'fillText').map((c) => c[1])).toEqual(['1구역 VIP', '2구역 R', '3구역 S', '4구역 A']);
+    expect(ctx.calls.filter(([n]) => n === 'stroke').map(([, c]) => c)).toContain(color.light.border);
   });
 
   it('남은 좌석 상태는 0이면 매진, 10% 이하면 적음, 그 밖은 많음이고 판매 제외 좌석은 세지 않는다', () => {
@@ -79,11 +92,11 @@ describe('두 단계(전체 배치 → 좌석)', () => {
 });
 
 describe('좌석 단계의 그리기', () => {
-  it('좌석이 24px 미만인 배율은 구역 비트맵(캐시)을 늘려 그리고, 다시 그릴 때는 만든 것을 쓰며, 고르면 그 구역만 다시 만든다', () => {
+  it('좌석이 바로 그리기 기준(24px) 미만인 배율은 구역 비트맵(캐시)을 늘려 그리고, 다시 그릴 때는 만든 것을 쓰며, 고르면 그 구역만 다시 만든다', () => {
     const { e, ctx, created } = engineWith({ bitmaps: true });
     e.focusSection(2);
     expect(e.level()).toBe('seats');
-    expect(e.seatPx()).toBeLessThan(MIN_SELECT_PX);
+    expect(e.seatPx()).toBeLessThan(DIRECT_DRAW_MIN_PX);
     ctx.calls.length = 0;
     e.draw();
     const images = ctx.calls.filter(([n]) => n === 'drawImage').length;
@@ -98,10 +111,10 @@ describe('좌석 단계의 그리기', () => {
     expect(e.cache.bytes).toBeLessThanOrEqual(e.cache.maxBytes);
   });
 
-  it('좌석을 고를 수 있는 배율(24px 이상)에서는 비트맵 없이 보이는 좌석만 바로 그리고, 미니맵에 지금 보는 범위를 그린다', () => {
+  it('좌석이 바로 그리기 기준(24px) 이상인 배율에서는 비트맵 없이 보이는 좌석만 바로 그리고, 미니맵에 지금 보는 범위를 그린다', () => {
     const { e, ctx } = engineWith({ bitmaps: true });
     e.focusSection(2);
-    while (e.seatPx() < MIN_SELECT_PX) e.zoomBy(1.5);
+    while (e.seatPx() < DIRECT_DRAW_MIN_PX) e.zoomBy(1.5);
     ctx.calls.length = 0;
     const drawn = e.draw();
     expect(drawn).toBeGreaterThan(0);
@@ -119,7 +132,7 @@ describe('좌석 단계의 그리기', () => {
     expect(rects[1]!.slice(2)).toEqual([x0, y0, x1 - x0, y1 - y0]);
   });
 
-  it('전체 배치에서는 미니맵을 그리지 않고, 배율은 전체가 맞는 배율과 좌석 64px 사이로 묶인다', () => {
+  it('전체 배치에서는 미니맵을 그리지 않고, 배율은 전체가 맞는 배율과 좌석 30px 사이로 묶인다', () => {
     const { e, ctx } = engineWith();
     ctx.calls.length = 0;
     e.draw();
@@ -174,14 +187,14 @@ describe('Worker 메시지(HOT-120)', () => {
     const handle = createHandler(host, () => fakeCtx());
     await handle({ type: 'init', canvas: {}, layoutUrl: '/l.json', snapshotUrl: '/s', admission: { token: 't' }, width: W, height: H, dpr: 1, theme: 'light' });
     expect(posted.map((m) => m.type)).toEqual(['ready', 'view']);
-    expect(posted[1]).toMatchObject({ type: 'view', level: 'overview', zoom: 1, selectable: false });
+    expect(posted[1]).toMatchObject({ type: 'view', level: 'overview', zoom: 1, selectable: true });
     expect((posted[1] as unknown as { camera: { scale: number } }).camera.scale).toBeCloseTo(W / layout.canvas.width);
-    // 3구역 라벨 근처(구역 도형 안)를 누른다
-    const fitScale = W / layout.canvas.width;
+    // 3구역 도형 안이지만 좌석에서 먼 빈 곳(오른쪽 가장자리 중간)을 누르면 그 구역으로 확대한다
+    const fit = cameraFit(W, H, layout.canvas.minX, layout.canvas.minY, layout.canvas.width, layout.canvas.height);
     const sec = layout.sections[2]!.shape.points;
-    const cx = ((sec[0]![0] + sec[1]![0]) / 2 - layout.canvas.minX) * fitScale;
-    const cy = (sec[0]![1] + 20 - layout.canvas.minY) * fitScale + (H - layout.canvas.height * fitScale) / 2;
-    await handle({ type: 'pointer', kind: 'up', x: cx, y: cy });
+    const wx = sec[1]![0] - 2;
+    const wy = (sec[0]![1] + sec[2]![1]) / 2;
+    await handle({ type: 'pointer', kind: 'up', x: wx * fit.scale + fit.tx, y: wy * fit.scale + fit.ty });
     const views = () => posted.filter((m) => m.type === 'view');
     expect(views().at(-1)).toMatchObject({ level: 'seats' });
     expect(posted.at(-1)).toMatchObject({ type: 'hit', seatIndex: -1 });

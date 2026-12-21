@@ -31,6 +31,8 @@ export interface DeltaSyncDeps {
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
   onApplied(sections: readonly number[]): void;
+  /** 구역 스냅샷을 받아 반영했을 때. 델타에 없던 변화를 화면(열린 좌석 목록)에 알릴 때 쓴다 */
+  onSnapshotApplied?(sections: readonly number[]): void;
   onError(error: unknown): void;
   /** 다시 맞출 수 없다: 토큰이 끝났거나(unauthorized) 받은 좌석맵과 판이 다르다(layout). 화면이 대기실로 보내거나 좌석맵을 다시 받는다 */
   onFatal(kind: 'unauthorized' | 'layout', error: unknown): void;
@@ -157,6 +159,7 @@ export function createDeltaSync(d: DeltaSyncDeps) {
       d.onFatal('layout', err);
       return;
     }
+    d.onSnapshotApplied?.([section]);
     // 스냅샷으로 세대가 올랐으면 다른 구역의 판은 옛 세대 값이라 새 델타를 버리게 된다. 다시 맞춘다
     if (epochUp) resyncAll(section);
     replay(section, e);
