@@ -1086,4 +1086,16 @@ export class MemorySettlementStore implements SettlementStore {
       .filter((s) => s.promoterId === promoterId && s.pg === pg && statuses.includes(s.status))
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.statementId.localeCompare(b.statementId));
   }
+  async disputeDueSummary(promoterId: string, now: Date) {
+    let dueCount = 0;
+    let earliest: number | null = null;
+    for (const s of this.statements.values()) {
+      if (s.promoterId !== promoterId || s.status !== 'NOTIFIED' || s.disputeDueAt === null) continue;
+      const due = s.disputeDueAt.getTime();
+      if (due <= now.getTime()) continue;
+      dueCount += 1;
+      if (earliest === null || due < earliest) earliest = due;
+    }
+    return { dueCount, earliestDueAt: earliest === null ? null : new Date(earliest) };
+  }
 }

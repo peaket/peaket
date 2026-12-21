@@ -417,6 +417,13 @@ export class MemoryScannerGateStore implements ScannerGateStore {
     return [...this.flags.values()].filter((f) => f.eventId === i.eventId && f.kind === 'DUPLICATE' && Date.parse(f.createdAt) >= i.sinceMs).length;
   }
 
+  async countOpenFlags(eventIds: readonly string[]): Promise<number> {
+    const wanted = new Set(eventIds);
+    let n = 0;
+    for (const f of this.flags.values()) if (f.status === 'OPEN' && wanted.has(f.eventId)) n++;
+    return n;
+  }
+
   async gateSummary(eventId: string): Promise<PartnerGateSummary> {
     const entriesByZone: Record<string, number> = {};
     const rejectsByReason: Record<string, number> = {};

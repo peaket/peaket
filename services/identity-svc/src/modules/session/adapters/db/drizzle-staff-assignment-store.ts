@@ -360,6 +360,15 @@ export class DrizzleStaffAssignmentStore implements StaffAssignmentStore {
     return rows.map(recordOf);
   }
 
+  async countPendingInvitations(i: { promoterId: string; nowMs: number }): Promise<number> {
+    const at = new Date(i.nowMs);
+    const [row] = await this.database.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(staffAssignment)
+      .where(and(eq(staffAssignment.promoterId, i.promoterId), eq(staffAssignment.status, 'INVITED'), gt(staffAssignment.inviteExpiresAt, at), gt(staffAssignment.validUntil, at)));
+    return Number(row?.n ?? 0);
+  }
+
   async expireDueAssignments(nowMs: number): Promise<{ invitations: number; assignments: number }> {
     const at = new Date(nowMs);
     return this.database.transaction(async (tx) => {

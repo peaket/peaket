@@ -59,6 +59,10 @@ import {
   withdrawalParticipantsFromEnv,
   DrizzleMemberCodeResolver,
   memberCodeHandlers,
+  identityPartnerTodoPackage,
+  partnerTodoQueryHandlers,
+  STAFF_ASSIGNMENT_STORE,
+  type StaffAssignmentStore,
   GrpcMergeNotice,
   MergeNoticeSignals,
 } from './modules/session/index.js';
@@ -390,6 +394,16 @@ const grpc = await startGrpcServer({
       definition: identityPackage().MemberCodeService.service,
       handlers: memberCodeHandlers({ resolve: (codes) => memberCodes.resolve(codes) }, (method, err) =>
         service.logger.error({ err, method }, 'MemberCodeService 처리 실패'),
+      ),
+    },
+    // 파트너 홈 할 일 카드의 수락 안 한 스태프 초대 개수(core-svc만, ADR-0506 결정 1, F-07-12-todo). 처리기가 토큰·호출자를 늘 본다
+    // (토큰이 틀리면 UNAUTHENTICATED, 호출자가 틀리면 PERMISSION_DENIED이고 둘 다 저장소를 읽지 않는다)
+    {
+      definition: identityPartnerTodoPackage().PartnerTodoQueryService.service,
+      handlers: partnerTodoQueryHandlers(
+        { store: service.app.get<StaffAssignmentStore>(STAFF_ASSIGNMENT_STORE), now: () => systemClock.now() },
+        (method, err) => service.logger.error({ err, method }, 'PartnerTodoQueryService 처리 실패'),
+        { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
       ),
     },
     // 팬 조회(SCR-066, F-06-5): ops-svc만. 계정 요약·가림 값·원문 열람

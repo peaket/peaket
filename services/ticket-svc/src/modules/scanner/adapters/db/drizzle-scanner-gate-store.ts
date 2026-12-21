@@ -2,7 +2,7 @@
 // 목록은 REPEATABLE READ 한 스냅샷에서 scanner_seq와 내용을 함께 읽고(offline-gate §6.3),
 // 스캔 판정·이상 표시·변경 기록은 한 트랜잭션에서 끝낸다. 티켓 표는 ticket 모듈 소유라 이름으로만 읽는다.
 import { systemClock, writeOutbox, type Clock, type Database, type DbTransaction } from '@peaket/platform';
-import { and, asc, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type EntryScannedRecord, type TransferEventCodec } from '../../../ticket/index.js';
 import type { ScannerGateStore } from '../../domain/ports.js';
@@ -585,6 +585,17 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
    * 파트너 현장 운영 현황(SCR-037)의 회차 요약. SCR-052 기기 현황(GET /v1/scanner/events/{eventId}/devices)과 같은 뜻으로 센다.
    * `booth_authorization`은 ticket 모듈 소유라 이름으로만 읽는다(티켓 표를 읽는 listFlags와 같은 규칙).
    */
+  /** 받은 회차들의 OPEN 이상 표시 수. 회차 색인(gate_flag_event_created_idx)의 앞 칸 event_id로 그 회차 행만 읽는다 */
+  async countOpenFlags(eventIds: readonly string[]): Promise<number> {
+    if (eventIds.length === 0) return 0;
+    const ids = [...new Set(eventIds)];
+    const [row] = await this.database.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(gateFlag)
+      .where(and(inArray(gateFlag.eventId, ids), eq(gateFlag.status, 'OPEN')));
+    return Number(row?.n ?? 0);
+  }
+
   async gateSummary(eventId: string): Promise<PartnerGateSummary> {
     const entries = (await this.database.db.execute(sql`select gate_zone, count(*)::int n from scan_event where event_id = ${eventId} and result = 'PASS' and method <> 'VERIFY' group by gate_zone`)).rows as { gate_zone: string; n: number }[];
     const rejects = (await this.database.db.execute(sql`select reason, count(*)::int n from scan_event where event_id = ${eventId} and result = 'REJECT' and reason is not null group by reason`)).rows as { reason: string; n: number }[];

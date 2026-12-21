@@ -2204,6 +2204,15 @@ export class DrizzleSettlementStore implements SettlementStore {
     return rows.map(statementRecord);
   }
 
+  /** 할 일 카드의 정산 이의 기한(F-07-12-todo): 한 쿼리로 개수와 가장 이른 기한. 파트너 색인 (promoter_id, kind, created_at, id)로 그 파트너 행만 읽는다 */
+  async disputeDueSummary(promoterId: string, now: Date): Promise<{ dueCount: number; earliestDueAt: Date | null }> {
+    const [row] = await this.db.db
+      .select({ dueCount: sql<number>`count(*)::int`, earliestDueAt: sql<Date | null>`min(${settlementStatement.disputeDueAt})`.mapWith(settlementStatement.disputeDueAt) })
+      .from(settlementStatement)
+      .where(and(eq(settlementStatement.promoterId, promoterId), eq(settlementStatement.status, 'NOTIFIED'), gt(settlementStatement.disputeDueAt, now)));
+    return { dueCount: Number(row?.dueCount ?? 0), earliestDueAt: row?.earliestDueAt ?? null };
+  }
+
   // ---- F-07-8 회차 취소 다시 계산·계산 뒤 환급·대사 미완 결제 풀림(payment 0033, ADR-0380) ----
 
   /**

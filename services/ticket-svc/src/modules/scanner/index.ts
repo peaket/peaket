@@ -18,6 +18,7 @@ export { MemoryEntryCloseStore } from './adapters/memory-entry-close-store.js';
 export { MemoryEnrollmentAttemptLimiter } from './adapters/memory-enrollment-attempt-limiter.js';
 export { DrizzleScannerDeviceStore, DrizzleScannerDeviceCommandStore } from './adapters/db/drizzle-scanner-device-store.js';
 export { DrizzleScannerGateStore } from './adapters/db/drizzle-scanner-gate-store.js';
+export { PARTNER_TODO_EVENT_IDS_MAX, partnerTodoQueryHandlers, ticketPartnerTodoPackage } from './inbound/partner-todo.grpc.js';
 export { DrizzleScannerShiftStore } from './adapters/db/drizzle-scanner-shift-store.js';
 export { DrizzleEntryCloseStore } from './adapters/db/drizzle-entry-close-store.js';
 export { MemoryEnrollmentCodeStore } from './adapters/memory-enrollment-code-store.js';

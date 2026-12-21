@@ -4,6 +4,7 @@ import { idempotencyKeyReused } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { CatalogRepository, NameEntry, PlaceNameEntry, EventPublicFields, EventSummaryRow, LayoutFile, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionPublicFields, ProductionUpdateRequest, ProductionUpdateResult, RegistrationTx, RequestOnce, SaleEligibilityEvent, SellerChangeWrite, SellerChangeWriteResult, WishQuery, WishRow } from '../domain/ports.js';
 import type { PartnerEventSource, PartnerProductionSource, PartnerProductionSummaryRow, PartnerSellerSource, PartnerTodoRow } from '../domain/partner-home.js';
+import { PARTNER_TODO_EVENT_IDS_MAX, PARTNER_TODO_EVENT_WINDOW_MS } from '../domain/partner-todo-sources.js';
 import { type CatalogEvent, type EventSaleState, isPublic, type Production } from '../domain/production.js';
 import { type ProductionPatch } from '../domain/production-edit.js';
 import type { PartnerProductionMedia, ProductionImageTx } from '../domain/media-ports.js';
@@ -611,6 +612,20 @@ export class MemoryCatalogRepository implements CatalogRepository {
       openGateFlagCount: null,
       pendingStaffInvitationCount: null,
     };
+  }
+
+  async partnerTodoEventIds(tenantId: string, now: Date): Promise<string[]> {
+    const cutoff = now.getTime() - PARTNER_TODO_EVENT_WINDOW_MS;
+    const ids: string[] = [];
+    for (const e of this.events.values()) {
+      if (this.productions.get(e.productionId)?.promoterId !== tenantId) continue;
+      // 끝 시각은 상세 칸에 있다. 없으면 회차 개요와 같은 기본값(시작 + 2시간)을 쓴다
+      const endsAt = this.details.get(e.id)?.event?.endsAt ?? new Date(e.startsAt.getTime() + 2 * 3_600_000);
+      if (endsAt.getTime() <= cutoff) continue;
+      ids.push(e.id);
+      if (ids.length > PARTNER_TODO_EVENT_IDS_MAX) break;
+    }
+    return ids;
   }
 
   async partnerSeller(tenantId: string): Promise<PartnerSellerSource | undefined> {

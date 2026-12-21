@@ -142,6 +142,7 @@ import { InternalHomeCacheController } from './inbound/internal-home-cache.contr
 import { HomeFeed } from './application/home-feed.js';
 import { HomeCacheInvalidator } from './application/home-cache.js';
 import { HomeFeedMetrics, HOME_FEED_METRICS } from './application/home-feed-metrics.js';
+import { PARTNER_TODO_SOURCES, type PartnerTodoSources } from './domain/partner-todo-sources.js';
 import { PublishHomeLayout } from './application/publish-home-layout.js';
 import { HOME_BANNER_IMAGES, HOME_FEED_SOURCE, HOME_LAYOUT_APPROVALS, HOME_LAYOUT_STORE, type HomeBannerImages, type HomeLayoutProductionApprovals, type HomeLayoutStore, type HomeMemoryWiring } from './domain/home-ports.js';
 import { NEXT_CACHE_INVALIDATOR } from './domain/next-cache-ports.js';
@@ -301,6 +302,8 @@ export class CatalogModule implements NestModule {
           sellerChangeAuditSink?: SellerChangeAuditSink;
           /** 규모 올리기 간격 예외의 commander 재인증 확인기(ADR-0078 결정 1). 없으면 간격 예외는 늘 403이다 */
           scaleChangeReauth?: ScaleChangeReauth;
+          /** 파트너 홈 할 일 카드의 원천 셋(F-07-12-todo, ADR-0506). 없으면 세 칸이 늘 null이다 */
+          partnerTodoSources?: PartnerTodoSources;
         }
       | {
           storage: 'memory';
@@ -321,6 +324,8 @@ export class CatalogModule implements NestModule {
           sellerChangeAuditSink?: SellerChangeAuditSink;
           /** 규모 올리기 간격 예외의 commander 재인증 확인기(ADR-0078 결정 1). 없으면 간격 예외는 늘 403이다 */
           scaleChangeReauth?: ScaleChangeReauth;
+          /** 파트너 홈 할 일 카드의 원천 셋(F-07-12-todo, ADR-0506). 없으면 세 칸이 늘 null이다 */
+          partnerTodoSources?: PartnerTodoSources;
         },
   ): DynamicModule {
     const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
@@ -350,6 +355,7 @@ export class CatalogModule implements NestModule {
           { provide: OPS_APPROVAL_CLIENT, useValue: o.opsApprovals ?? new UnavailableOpsApprovals() },
           { provide: SCALE_CHANGE_REAUTH, useValue: o.scaleChangeReauth ?? new UnwiredScaleChangeReauth() },
           { provide: SELLER_CHANGE_AUDIT_SINK, useValue: o.sellerChangeAuditSink ?? new UnconfiguredSellerChangeAuditSink() },
+          ...(o.partnerTodoSources ? [{ provide: PARTNER_TODO_SOURCES, useValue: o.partnerTodoSources }] : []),
           ...(o.saleConfigStore ? [{ provide: SALE_CONFIG_STORE, useValue: o.saleConfigStore }] : [{ provide: SALE_CONFIG_STORE, useClass: DrizzleSaleConfigStore }]),
           { provide: SALE_CONFIG_READER, useClass: DrizzleSaleConfigReader },
           { provide: ENTRY_CLOSED_STORE, useClass: DrizzleEntryClosedStore },
@@ -414,6 +420,7 @@ export class CatalogModule implements NestModule {
         { provide: OPS_APPROVAL_CLIENT, useValue: o.opsApprovals ?? new MemoryOpsApprovals() },
         { provide: SCALE_CHANGE_REAUTH, useValue: o.scaleChangeReauth ?? new UnwiredScaleChangeReauth() },
         { provide: SELLER_CHANGE_AUDIT_SINK, useValue: o.sellerChangeAuditSink ?? new UnconfiguredSellerChangeAuditSink() },
+        ...(o.partnerTodoSources ? [{ provide: PARTNER_TODO_SOURCES, useValue: o.partnerTodoSources }] : []),
         { provide: SALE_CONFIG_STORE, useValue: o.saleConfigs ?? new MemorySaleConfigStore() },
         { provide: EVENT_PG_ASSIGNMENT_STORE, useValue: o.eventPgAssignments ?? new MemoryEventPgAssignmentStore(repo) },
         { provide: SALE_CONFIG_READER, useExisting: SALE_CONFIG_STORE },

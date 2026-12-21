@@ -263,6 +263,12 @@ export interface CatalogRepository {
   partnerProduction(productionId: string, tenantId: string): Promise<PartnerProductionSource | undefined>;
   /** F-07-12 할 일 카드: core가 답할 수 있는 반려 공연 수만 채우고 나머지는 null */
   partnerTodo(tenantId: string): Promise<PartnerTodoRow>;
+  /**
+   * 할 일 카드 이상 표시 칸의 대상 회차 ID(F-07-12-todo, ADR-0506 결정 2): 그 테넌트의 회차 가운데 끝 시각이 now − 30일 [가정]보다 뒤인 것
+   * (앞으로 있을 회차·공연 중 회차·끝난 지 30일 안 회차). 시작 시각이 아니라 끝 시각으로 고른다.
+   * 많아야 PARTNER_TODO_EVENT_IDS_MAX + 1개를 준다: 그보다 많으면 상한을 넘은 것만 알면 되기 때문이다
+   */
+  partnerTodoEventIds(tenantId: string, now: Date): Promise<string[]>;
   /** F-07-12 판매자 정보: 소속 파트너의 promoter 행과 검토 중 변경 요청. 없으면 undefined */
   partnerSeller(tenantId: string): Promise<PartnerSellerSource | undefined>;
   /**

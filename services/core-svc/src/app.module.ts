@@ -4,7 +4,7 @@
 // 정본: docs/architecture.md §3.1(서비스 경계), docs/data.md(표), ADR-0241(DB 역할·행 보안).
 import { type DynamicModule, Module } from '@nestjs/common';
 import { type Database, databaseModule } from '@peaket/platform';
-import { CatalogModule, type EventPgAssignmentStore, type HomeMemoryWiring, JwksScaleChangeReauth, type MediaWiring, type ScaleChangeReauth, type MemoryCatalogRepository, type OpsApprovalClient, type PayoutRegistrationPort, type PgAssignmentPublisher, type PgDefaults, type SaleConfigMetrics, type SaleConfigStore, type SaleOpen, type SaleReopenPort, type SaleSuspensionPendingLookup, type SellerChangeAuditSink } from './modules/catalog/index.js';
+import { CatalogModule, type EventPgAssignmentStore, type HomeMemoryWiring, JwksScaleChangeReauth, type MediaWiring, type ScaleChangeReauth, type MemoryCatalogRepository, type OpsApprovalClient, type PartnerTodoSources, type PayoutRegistrationPort, type PgAssignmentPublisher, type PgDefaults, type SaleConfigMetrics, type SaleConfigStore, type SaleOpen, type SaleReopenPort, type SaleSuspensionPendingLookup, type SellerChangeAuditSink } from './modules/catalog/index.js';
 import { ReviewModule, type DatabaseReviewWiring, type MemoryReviewWiring } from './modules/review/index.js';
 import { JwksMerchExportReauth, ShopModule, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock, type DatabaseShopWiring, type MemoryShopWiring } from './modules/shop/index.js';
 import { NotifyModule } from './modules/notify/index.js';
@@ -59,6 +59,8 @@ export class AppModule {
           support?: Partial<SupportWiring>;
           /** 판매자 정보 결정의 ops 감사 받기(F-07-9-audit). main.ts가 sellerChangeAuditSinkFromEnv로 넘긴다. 없으면 늘 일시 실패 */
           sellerChangeAuditSink?: SellerChangeAuditSink;
+          /** 파트너 홈 할 일 카드의 원천 셋(F-07-12-todo, ADR-0506). main.ts가 원천 주소가 모두 있을 때 GrpcPartnerTodoSources를 넘긴다. 없으면 세 칸이 null */
+          partnerTodoSources?: PartnerTodoSources;
         }
       | {
           memory: true;
@@ -94,6 +96,8 @@ export class AppModule {
           sellerChangeAuditSink?: SellerChangeAuditSink;
           /** 시험이 넘기는 규모 올리기 간격 예외의 재인증 확인기. 없으면 간격 예외는 늘 403이다 */
           scaleChangeReauth?: ScaleChangeReauth;
+          /** 시험이 넘기는 할 일 카드 원천 대역(F-07-12-todo). 없으면 세 칸이 null(PH-08) */
+          partnerTodoSources?: PartnerTodoSources;
         },
   ): DynamicModule {
     if ('database' in o)
@@ -101,7 +105,7 @@ export class AppModule {
         module: AppModule,
         imports: [
           databaseModule(o.database),
-          CatalogModule.register({ storage: 'database', partnerDatabase: o.partnerDatabase, ...(o.opsDatabase ? { opsDatabase: o.opsDatabase } : {}), ...(o.searchDatabase ? { searchDatabase: o.searchDatabase } : {}), media: o.media, ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleConfigStore ? { saleConfigStore: o.saleConfigStore } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}), ...(o.pgAssignmentPublisher ? { pgAssignmentPublisher: o.pgAssignmentPublisher } : {}), ...(o.saleSuspensions ? { saleSuspensions: o.saleSuspensions } : {}), ...(o.saleReopen ? { saleReopen: o.saleReopen } : {}), ...(o.sellerChangeAuditSink ? { sellerChangeAuditSink: o.sellerChangeAuditSink } : {}), ...(o.exportJwks && o.reauthJti ? { scaleChangeReauth: new JwksScaleChangeReauth({ jwksUrl: o.exportJwks.url, issuer: o.exportJwks.issuer, jti: o.reauthJti }) } : {}) }),
+          CatalogModule.register({ storage: 'database', partnerDatabase: o.partnerDatabase, ...(o.opsDatabase ? { opsDatabase: o.opsDatabase } : {}), ...(o.searchDatabase ? { searchDatabase: o.searchDatabase } : {}), media: o.media, ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleConfigStore ? { saleConfigStore: o.saleConfigStore } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}), ...(o.pgAssignmentPublisher ? { pgAssignmentPublisher: o.pgAssignmentPublisher } : {}), ...(o.saleSuspensions ? { saleSuspensions: o.saleSuspensions } : {}), ...(o.saleReopen ? { saleReopen: o.saleReopen } : {}), ...(o.sellerChangeAuditSink ? { sellerChangeAuditSink: o.sellerChangeAuditSink } : {}), ...(o.partnerTodoSources ? { partnerTodoSources: o.partnerTodoSources } : {}), ...(o.exportJwks && o.reauthJti ? { scaleChangeReauth: new JwksScaleChangeReauth({ jwksUrl: o.exportJwks.url, issuer: o.exportJwks.issuer, jti: o.reauthJti }) } : {}) }),
           ReviewModule.register({ storage: 'database', database: o.database, ...(o.review ? o.review : {}), ...(o.media ? { images: { origin: o.media.imageOrigin, objects: o.media.store, processing: o.media.processing } } : {}) }),
           ShopModule.register({
             storage: 'database',
@@ -133,7 +137,7 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [
-        CatalogModule.register({ storage: 'memory', ...(o.catalog ? { repository: o.catalog } : {}), ...(o.media ? { media: o.media } : {}), ...(o.saleConfigs ? { saleConfigs: o.saleConfigs } : {}), ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}), ...(o.pgAssignmentPublisher ? { pgAssignmentPublisher: o.pgAssignmentPublisher } : {}), ...(o.saleSuspensions ? { saleSuspensions: o.saleSuspensions } : {}), ...(o.eventPgAssignments ? { eventPgAssignments: o.eventPgAssignments } : {}), ...(o.saleReopen ? { saleReopen: o.saleReopen } : {}), ...(o.home ? { home: o.home } : {}), ...(o.sellerChangeAuditSink ? { sellerChangeAuditSink: o.sellerChangeAuditSink } : {}), ...(o.scaleChangeReauth ? { scaleChangeReauth: o.scaleChangeReauth } : {}) }),
+        CatalogModule.register({ storage: 'memory', ...(o.catalog ? { repository: o.catalog } : {}), ...(o.media ? { media: o.media } : {}), ...(o.saleConfigs ? { saleConfigs: o.saleConfigs } : {}), ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}), ...(o.pgAssignmentPublisher ? { pgAssignmentPublisher: o.pgAssignmentPublisher } : {}), ...(o.saleSuspensions ? { saleSuspensions: o.saleSuspensions } : {}), ...(o.eventPgAssignments ? { eventPgAssignments: o.eventPgAssignments } : {}), ...(o.saleReopen ? { saleReopen: o.saleReopen } : {}), ...(o.home ? { home: o.home } : {}), ...(o.sellerChangeAuditSink ? { sellerChangeAuditSink: o.sellerChangeAuditSink } : {}), ...(o.scaleChangeReauth ? { scaleChangeReauth: o.scaleChangeReauth } : {}), ...(o.partnerTodoSources ? { partnerTodoSources: o.partnerTodoSources } : {}) }),
         ReviewModule.register({ storage: 'memory', wiring: { ...(o.catalog ? { catalogRepository: o.catalog } : {}), ...(o.review ?? {}), ...(o.media?.store && o.media.processing && o.media.imageOrigin ? { images: { origin: o.media.imageOrigin, objects: o.media.store, processing: o.media.processing } } : {}) } }),
         ShopModule.register({ storage: 'memory', ...(o.shop ? { wiring: o.shop } : {}) }),
         NotifyModule.register({ storage: 'memory', ...(o.notify?.store ? { store: o.notify.store } : {}), ...(o.notify?.notificationTransport ? { notificationTransport: o.notify.notificationTransport } : {}), ...(o.notify?.env ? { env: o.notify.env } : {}), ...(o.notify?.fanNotify ? { fanNotify: o.notify.fanNotify } : {}), ...(o.catalog ? { catalog: o.catalog } : {}) }),

@@ -152,6 +152,8 @@ import {
   type SettlementStore,
   type SettlementWebhookReceiver,
   type TossPayoutTransport,
+  partnerTodoQueryHandlers,
+  paymentPartnerTodoPackage,
 } from './modules/settlement/index.js';
 import { HttpOpsAlerts, UnavailableOpsAlerts } from './modules/settlement/adapters/http-ops-alerts.js';
 import { HttpOpsAuditRecords, UnavailableOpsAuditRecords } from './modules/settlement/adapters/http-ops-audit-records.js';
@@ -549,6 +551,14 @@ let circuitsRef: PgCircuits | undefined;
       {
         definition: compensationTransferPackage().CompensationTransferService.service,
         handlers: compensationTransferHandlers(compensationTransfers),
+      },
+      {
+        // 파트너 홈 할 일 카드의 정산 이의 기한(core-svc만, ADR-0506 결정 1, F-07-12-todo). 처리기가 토큰·호출자를 늘 본다
+        // (토큰이 틀리면 UNAUTHENTICATED, 호출자가 틀리면 PERMISSION_DENIED이고 둘 다 저장소를 읽지 않는다)
+        definition: paymentPartnerTodoPackage().PartnerTodoQueryService.service,
+        handlers: partnerTodoQueryHandlers({ store: settlementStore, now: () => systemClock.now() }, (method, err) => service.logger.error({ method, code: safeErrorCode(err) }, 'PartnerTodoQueryService 처리 실패'), {
+          ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}),
+        }),
       },
       {
         // 수사기관 자료 원천(F-03-8, ADR-0430 결정 4·5): ops-svc만 부르는 결제 메타 셈·뽑기(일반 풀). 부르는 쪽은 처리기가 늘 보고 PERMISSION_DENIED로 답하므로

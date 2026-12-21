@@ -41,6 +41,7 @@ import { TicketService } from './modules/ticket/application/ticket-service.js';
 import { ticketPackage, ticketServiceHandlers, transferLockHandlers } from './modules/ticket/inbound/ticket.grpc.js';
 import { scannerDeviceHandlers } from './modules/scanner/inbound/scanner-device.grpc.js';
 import { scannerDeviceLookupHandlers } from './modules/scanner/inbound/scanner-device-lookup.grpc.js';
+import { partnerTodoQueryHandlers, ticketPartnerTodoPackage } from './modules/scanner/inbound/partner-todo.grpc.js';
 import {
   DrizzleEntryCloseStore,
   DrizzleScannerDeviceCommandStore,
@@ -689,6 +690,18 @@ export async function start(o: StartOptions): Promise<StartedService> {
             { query: fanTickets },
             (method, err) => {
               service!.logger.error({ method, err }, 'FanTicketQueryService 처리 실패');
+            },
+            { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+          ),
+        },
+        {
+          // 파트너 홈 할 일 카드의 미처리 이상 표시 개수(core-svc만, ADR-0506 결정 1·2, F-07-12-todo). 처리기가 토큰·호출자를 늘 본다
+          // (토큰이 틀리면 UNAUTHENTICATED, 호출자가 틀리면 PERMISSION_DENIED이고 둘 다 저장소를 읽지 않는다)
+          definition: ticketPartnerTodoPackage().PartnerTodoQueryService.service,
+          handlers: partnerTodoQueryHandlers(
+            { store: gateStore },
+            (method, err) => {
+              service!.logger.error({ method, err: errorSummary(err) }, 'PartnerTodoQueryService 처리 실패');
             },
             { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
           ),

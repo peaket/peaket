@@ -712,6 +712,11 @@ export interface SettlementStore {
   listPortonePayoutsForTransferCheck(limit: number): Promise<PayoutRecord[]>;
   /** 그 파트너·결제사의 정산서 가운데 그 상태인 것 */
   listStatementsOfPromoter(promoterId: string, pg: Pg, statuses: readonly StatementStatus[]): Promise<StatementRecord[]>;
+  /**
+   * 파트너 홈 할 일 카드의 정산 이의 기한(F-07-12-todo, ADR-0506). 이의할 수 있는 정산서(NOTIFIED이고 기한 > now, settlement §4.4)의 개수와
+   * 가장 이른 기한만 준다. 기한 시각부터 닫히므로 기한 = now는 세지 않는다. 없으면 0과 null이다
+   */
+  disputeDueSummary(promoterId: string, now: Date): Promise<{ dueCount: number; earliestDueAt: Date | null }>;
   /** next_submit_at이 지난 토스 묶음(APPROVED·SUBMITTED·PARTIAL_FAILED) */
   listDueSubmitBatches(now: Date, limit: number): Promise<PayoutBatchRecord[]>;
   // ---- F-07-8 회차 취소 다시 계산·계산 뒤 환급·대사 미완 결제 풀림(payment 0033, ADR-0380) ----

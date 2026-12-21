@@ -269,6 +269,14 @@ export class MemoryStaffAssignmentStore implements StaffAssignmentStore {
       .map(recordOf);
   }
 
+  async countPendingInvitations(i: { promoterId: string; nowMs: number }): Promise<number> {
+    let n = 0;
+    for (const a of this.assignments.values()) {
+      if (a.promoterId === i.promoterId && a.status === 'INVITED' && (a.inviteExpiresAtMs ?? 0) > i.nowMs && (a.validUntilMs ?? 0) > i.nowMs) n++;
+    }
+    return n;
+  }
+
   async expireDueAssignments(nowMs: number): Promise<{ invitations: number; assignments: number }> {
     let invitations = 0;
     let assignments = 0;

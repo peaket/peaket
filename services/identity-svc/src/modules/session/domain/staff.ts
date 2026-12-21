@@ -225,6 +225,11 @@ export interface StaffAssignmentStore {
   listAssignedByAccount(i: { accountId: string; nowMs: number }): Promise<StaffAssignmentRecord[]>;
   /** 만료된 INVITED(24시간 또는 역할 유효 끝)와 지난 ASSIGNED를 끝내고 이메일·토큰을 파기한다(하루 한 번, 멱등) */
   expireDueAssignments(nowMs: number): Promise<{ invitations: number; assignments: number }>;
+  /**
+   * 파트너 홈 할 일 카드의 수락 안 한 초대 개수(F-07-12-todo, ADR-0506). 그 파트너의 INVITED 가운데 초대 만료 > nowMs이고 역할 유효 끝 > nowMs인 것만 센다
+   * (만료된 초대는 '수락 안 한 초대'가 아니다, 계획 P-05 [가정])
+   */
+  countPendingInvitations(i: { promoterId: string; nowMs: number }): Promise<number>;
   /** promoter_id가 없는 옛 INVITED·ASSIGNED를 끝낸다(C2-10). identity는 회차 판매자를 갖지 않아 백필할 수 없다 */
   closeLegacyAssignments(): Promise<{ invitations: number; assignments: number }>;
   /** 기기 승인으로 스캐너 세션을 만든다. 같은 기기·같은 계정의 이전 활성 세션을 먼저 끝낸다(교대) */

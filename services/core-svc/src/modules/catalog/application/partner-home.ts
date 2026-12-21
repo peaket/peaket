@@ -1,8 +1,8 @@
 // F-07-12 파트너 홈·공연 목록 읽기 유스케이스(SCR-062·063, HOT-260).
 // 정본: openapi partner 네 GET, docs/design/d5 §6.2·§6.3, docs/api/guidelines.md §3.
 // 저장소가 준 행을 계약 칸으로 줄이고, 목록의 정렬·필터·커서와 진행 단계를 여기서 닫는다.
-import { Inject, Injectable } from '@nestjs/common';
-import { CLOCK, type Clock, type IdempotencyRequest, ProblemError, RequestValidationError, uuidv7 } from '@peaket/platform';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { CLOCK, type Clock, type IdempotencyRequest, METRICS_REGISTRY, ProblemError, type Registry, RequestValidationError, uuidv7 } from '@peaket/platform';
 import { IMAGE_ORIGIN } from '../domain/media-ports.js';
 import {
   afterPartnerCursor,
@@ -17,10 +17,12 @@ import {
   summarySaleStatus,
 } from '../domain/partner-home.js';
 import { CATALOG_REPOSITORY, type CatalogRepository } from '../domain/ports.js';
+import { PARTNER_TODO_SOURCES, type PartnerTodoSources } from '../domain/partner-todo-sources.js';
 import { derivativeUrls, imageBaseUrl } from '../domain/production-image.js';
 import type { EventSaleState, Genre, SaleReview } from '../domain/production.js';
 import { sellerChangeOutcome, sellerChangeState, sellerChangeSummary, type SellerChangeOutcome, type SellerChangeState, type SellerChangeSummaryState, SellerProfileProblem, validateSellerChange, type SellerChangeRequestInput } from '../domain/seller-profile.js';
 import { notFound } from './problems.js';
+import { collectPartnerTodo, PartnerTodoMetrics } from './partner-todo.js';
 
 export interface PartnerProductionPage {
   items: PartnerProductionSummary[];
@@ -113,11 +115,18 @@ export interface PartnerSellerProfile {
 
 @Injectable()
 export class PartnerHomeRead {
+  readonly #todoMetrics = new PartnerTodoMetrics();
+
   constructor(
     @Inject(CATALOG_REPOSITORY) private readonly repo: CatalogRepository,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(IMAGE_ORIGIN) private readonly imageOrigin: string,
-  ) {}
+    /** 할 일 카드 원천 셋(F-07-12-todo). 없는 조립은 세 칸이 늘 null이다(PH-08) */
+    @Optional() @Inject(PARTNER_TODO_SOURCES) private readonly todoSources?: PartnerTodoSources,
+    @Optional() @Inject(METRICS_REGISTRY) registry?: Registry,
+  ) {
+    if (registry) this.#todoMetrics.register(registry);
+  }
 
   async list(tenantId: string, q: PartnerProductionQuery): Promise<PartnerProductionPage> {
     if (q.from !== undefined && q.to !== undefined && q.from > q.to) throw new RequestValidationError('from이 to보다 늦다');
@@ -137,10 +146,17 @@ export class PartnerHomeRead {
     };
   }
 
+  /** 할 일 카드. 반려 공연 수는 저장소가, 나머지 세 칸은 원천 서비스가 답한다(원천이 답하지 않은 칸은 null, ADR-0506 결정 3) */
   async todo(tenantId: string): Promise<PartnerTodoSummary> {
-    const t = await this.repo.partnerTodo(tenantId);
+    const now = this.clock.now();
+    const sources = this.todoSources;
+    const [own, fromSources] = await Promise.all([
+      this.repo.partnerTodo(tenantId),
+      sources ? collectPartnerTodo(sources, tenantId, this.repo.partnerTodoEventIds(tenantId, new Date(now)), this.#todoMetrics) : undefined,
+    ]);
+    const t = fromSources ? { ...own, ...fromSources } : own;
     return {
-      asOf: new Date(this.clock.now()).toISOString(),
+      asOf: new Date(now).toISOString(),
       rejectedSaleReviewCount: t.rejectedSaleReviewCount,
       settlementDisputeDueCount: t.settlementDisputeDueCount,
       settlementDisputeEarliestDueAt: t.settlementDisputeEarliestDueAt?.toISOString() ?? null,

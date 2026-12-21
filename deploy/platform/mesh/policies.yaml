@@ -415,6 +415,14 @@ spec:
         - source:
             principals:
               - cluster.local/ns/core/sa/core-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.identity.v1.PartnerTodoQueryService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/core-svc
               - cluster.local/ns/ticket/sa/ticket-svc
       to:
         - operation:
@@ -795,6 +803,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/core-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.payment.v1.PartnerTodoQueryService/*
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/ops-svc
       to:
         - operation:
@@ -1034,6 +1050,14 @@ spec:
         - operation:
             paths:
               - /peaket.purchase.v1.PriorityPurchaseService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/queue/sa/queue-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.purchase.v1.PurchaseQuotaService/*
     - from:
         - source:
             principals:
@@ -1496,6 +1520,14 @@ spec:
         - operation:
             paths:
               - /peaket.ticket.v1.FanTicketQueryService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/core-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.PartnerTodoQueryService/*
     - from:
         - source:
             principals:

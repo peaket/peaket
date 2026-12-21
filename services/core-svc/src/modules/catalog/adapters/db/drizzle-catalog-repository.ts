@@ -8,6 +8,7 @@ import { and, asc, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne
 import type { DescriptionDoc } from '../../domain/description.js';
 import type { CatalogRepository, EventSummaryRow, LayoutPreview, MemberList, NewProduction, ProductionForUpdate, ProductionUpdateRequest, ProductionUpdateResult, RegistrationTx, RequestOnce, NameEntry, PlaceNameEntry, SaleEligibilityEvent, SellerChangeWrite, SellerChangeWriteResult, WishQuery, WishRow } from '../../domain/ports.js';
 import type { PartnerEventSource, PartnerProductionSource, PartnerProductionSummaryRow, PartnerSellerSource, PartnerTodoRow } from '../../domain/partner-home.js';
+import { PARTNER_TODO_EVENT_IDS_MAX, PARTNER_TODO_EVENT_WINDOW_MS } from '../../domain/partner-todo-sources.js';
 import { isEventSaleState, saleStatesByProduction } from '../../domain/event-sale-state.js';
 import { MAX_ARTISTS, MAX_PUBLIC_ROUNDS } from '../../domain/event-detail.js';
 import { type EventSaleState, type EventStatus, type Genre, isPublic, SALE_END_BEFORE_START_MS, type SaleReview } from '../../domain/production.js';
@@ -664,6 +665,30 @@ export class DrizzleCatalogRepository implements CatalogRepository {
       openGateFlagCount: null,
       pendingStaffInvitationCount: null,
     };
+  }
+
+  /**
+   * 할 일 카드 이상 표시의 대상 회차(F-07-12-todo). 파트너 연결(행 보안)로 그 테넌트 회차만 읽는다.
+   * 공연의 파트너 색인(production_promoter_idx) → 회차의 공연 색인(event_production_idx)으로 찾고, 끝 시각으로 거른다. 상한 + 1개에서 멈춘다
+   */
+  async partnerTodoEventIds(tenantId: string, now: Date): Promise<string[]> {
+    const cutoff = new Date(now.getTime() - PARTNER_TODO_EVENT_WINDOW_MS);
+    const rows = await this.partnerDb.transaction(
+      async (tx) =>
+        tx
+          .select({ id: event.id })
+          .from(event)
+          .where(
+            and(
+              inArray(event.productionId, tx.select({ id: production.id }).from(production).where(eq(production.promoterId, tenantId))),
+              eq(event.promoterId, tenantId),
+              gt(event.endsAt, cutoff),
+            ),
+          )
+          .limit(PARTNER_TODO_EVENT_IDS_MAX + 1),
+      { tenantId, isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+    return rows.map((r) => r.id);
   }
 
   /**

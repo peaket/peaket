@@ -135,6 +135,7 @@
 
 - 메시 원천 `deploy/platform/mesh/port-allow.yaml`에 세 줄(`peaket.{payment,identity,ticket}.v1.PartnerTodoQueryService: [core-svc]`)을 더하고 `node tools/ci/mesh-policies.mjs --write`(I-05). 지금 `--check`는 이 proto 셋 때문에 3건, develop에 이미 있던 `peaket.purchase.v1.PurchaseQuotaService` 누락 때문에 1건을 막는다. 후자가 `--write`를 막으므로 그것을 먼저 풀어야 생성물을 만들 수 있다.
 - CLAUDE.md '의존 선언 밖 상대 경로 가져오기' 문단에 core-svc 통합 시험(`test-int/partner-todo-sources.grpc.int.test.ts`)이 payment-svc·identity-svc·ticket-svc 원본(`settlement`·`session`·`scanner`의 메모리 저장소와 `inbound/partner-todo.grpc.ts`)과 세 서비스의 `test/partner-todo-*-contract.ts`를 읽는다고 더한다(§6 끝에서 끝 줄, 시험 리뷰 RV-06). 시험 고침 커밋에 넣지 않았다: 에이전트 지시 파일이라 다른 세션의 요청만으로 고치지 않고 소유자에게 남긴다.
+- 시험 담당 몫: `deploy/platform/mesh/test/mesh-policies.test.mjs`의 정본 표에 `PurchaseQuotaService`(queue-svc)와 `PartnerTodoQueryService` 셋(core-svc)이 없어 MS-02·MS-08·MS-10이 실패한다. 구현 커밋은 시험 파일을 바꿀 수 없어 남긴다(구현 전에는 MS-08과 생성 대조가 실패했고, 생성 대조는 이제 통과한다).
 - `buf lint`·`buf breaking`은 이 작업 환경에 buf가 없어 돌리지 못했다. protobufjs 설명자 생성(`gen`·`gen:check`)은 통과했다.
 
 ## 담당 표
@@ -146,6 +147,7 @@
 | review | 53642b45-d6d1-430e-89b5-ad21e688e542 | claude-opus-5-5 | 2026-12-22T04:34+09:00 | 2026-12-22T04:43+09:00 |
 | test | 815fc9b9-ee5f-4345-b302-bb903a4e6b01 | claude-opus-5-5 | 2026-12-22T04:35+09:00 | 2026-12-22T04:55+09:00 |
 | review | 53642b45-d6d1-430e-89b5-ad21e688e542 | claude-opus-5-5 | 2026-12-22T05:00+09:00 | 2026-12-22T05:15+09:00 |
+| impl | 0d34ad33-33e8-4011-955f-96fce37488b0 | claude-opus-5-5 | 2026-12-22T05:23+09:00 | 2026-12-22T06:05+09:00 |
 
 ## 리뷰
 

@@ -127,6 +127,11 @@ export interface ScannerGateStore {
    * 개인정보는 싣지 않는다. 회차가 커서 집계가 비싸므로 부르는 쪽이 짧게 캐시한다.
    */
   gateSummary(eventId: string): Promise<PartnerGateSummary>;
+  /**
+   * 파트너 홈 할 일 카드의 미처리 이상 표시 개수(F-07-12-todo, ADR-0506 결정 2). 받은 회차들의 OPEN 표시만 센다.
+   * gate_flag에는 파트너 칸이 없어 core-svc가 그 파트너의 회차 목록(1~500개)을 정해 넘긴다. 같은 회차가 두 번 들어와도 한 번만 센다
+   */
+  countOpenFlags(eventIds: readonly string[]): Promise<number>;
   /** sinceMs 뒤에 만든 DUPLICATE 이상 표시 수(회차별 중복 입장 급증, GAT-360) */
   countDuplicateFlags(i: { eventId: string; sinceMs: number }): Promise<number>;
   resolveFlag(i: { eventId: string; flagId: string; status: GateFlagStatus; note?: string; resolvedBy: string; nowMs: number }): Promise<GateFlagView | undefined>;
