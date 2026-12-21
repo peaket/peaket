@@ -204,11 +204,55 @@ export function buildArgsProblems(i, required = DEMO_REQUIRED_BUILD_ARGS) {
 }
 
 /** docker build 명령(저장소 뿌리 맥락). 데모 출처 build-arg를 함께 넘긴다 */
-export function dockerBuildArgs(i) {
+export function dockerBuildArgs(i, extra = {}) {
   const args = ['build', '-f', join(REPO, i.dockerfile), '-t', i.image];
-  for (const [name, value] of Object.entries(i.buildArgs ?? {})) args.push('--build-arg', `${name}=${value}`);
+  for (const [name, value] of Object.entries({ ...(i.buildArgs ?? {}), ...extra })) args.push('--build-arg', `${name}=${value}`);
   args.push(REPO);
   return args;
+}
+
+/** `.env` 꼴 글에서 이름 하나의 값을 읽는다. 없거나 비면 빈 문자열 */
+export function envFileValue(text, name) {
+  for (const line of String(text).replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!m || m[1] !== name) continue;
+    return m[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return '';
+}
+
+/**
+ * 로컬 웹 이미지에 굽는 공개 값. `NEXT_PUBLIC_KAKAO_JS_KEY`는 공개 JS 키라 이미지에 넣어도 되고
+ * (개인키·클라이언트 비밀은 읽지도 넘기지도 않는다), 없으면 빈 인자로 기존 URL 복사 폴백을 유지한다.
+ */
+export function localWebBuildArgs(o = {}) {
+  const env = o.env ?? process.env;
+  const root = o.root ?? REPO;
+  const direct = typeof env.NEXT_PUBLIC_KAKAO_JS_KEY === 'string' ? env.NEXT_PUBLIC_KAKAO_JS_KEY.trim() : '';
+  if (direct) return { NEXT_PUBLIC_KAKAO_JS_KEY: direct };
+  const file = join(root, 'apps', 'web', '.env.social.local');
+  if (!existsSync(file)) return {};
+  const value = envFileValue(readFileSync(file, 'utf8'), 'NEXT_PUBLIC_KAKAO_JS_KEY');
+  return value ? { NEXT_PUBLIC_KAKAO_JS_KEY: value } : {};
+}
+
+/**
+ * Cloudflare Turnstile 로컬 테스트 설정(2026-12-18): Cloudflare 문서의 "항상 통과" 테스트 sitekey.
+ * 개발·운영 빌드에는 구워지지 않고 위 로컬 데모 빌드(`localBuildArgs`)에만 들어간다.
+ * 로컬 trust-svc는 Turnstile 비밀키가 없어 검증을 "보류"(PENDING)로 두고, 화면은 테스트 위젯으로 통과한다.
+ */
+export const DEMO_TURNSTILE_TEST_SITEKEY = '1x00000000000000000000AA';
+
+/**
+ * 로컬 웹·기기실 이미지에만 붙이는 빌드 인자. web은 카카오 공개 키(있으면)와 Turnstile 테스트 sitekey,
+ * queue-room은 Turnstile 테스트 sitekey를 받는다(다른 워크로드에는 아무것도 붙이지 않는다).
+ * @param {string} workload
+ * @param {{ env?: Record<string, string | undefined>, root?: string }} [o]
+ */
+export function localBuildArgs(workload, o = {}) {
+  if (workload === 'web') return { ...localWebBuildArgs(o), NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY: DEMO_TURNSTILE_TEST_SITEKEY };
+  if (workload === 'queue-room') return { VITE_PEAKET_TURNSTILE_SITEKEY: DEMO_TURNSTILE_TEST_SITEKEY };
+  return {};
 }
 
 /**
@@ -246,9 +290,9 @@ export function checkImages() {
   return { ok: problems.length === 0, images, problems };
 }
 
-/** 이미지 하나를 저장소 뿌리 맥락에서 빌드한다(데모 출처 build-arg 포함) */
+/** 이미지 하나를 저장소 뿌리 맥락에서 빌드한다(데모 출처 build-arg·로컬 테스트 인자 포함) */
 export function buildImage(i) {
-  execFileSync('docker', dockerBuildArgs(i), { stdio: 'inherit' });
+  execFileSync('docker', dockerBuildArgs(i, localBuildArgs(i.workload)), { stdio: 'inherit' });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

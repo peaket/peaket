@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { stringify as stringifyYaml } from 'yaml';
-import { checkSeed, matchSeedEvents, purchaseSeatMapFile, resolveSeedTimes, seatCountsOf, syncPurchaseSeatMaps } from './demo-seed.mjs';
+import { checkSeed, demoImageSeedRows, expandSeatMap, matchSeedEvents, purchaseSeatMapFile, resolveSeedTimes, seatCountsOf, syncPurchaseSeatMaps } from './demo-seed.mjs';
 import { DEMO_SEED_FILE, demoUuid, readSeed } from './demo-auth.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -134,8 +134,9 @@ test('DS-05 시드 참조가 맞고 개수가 계획·d5 §10.3과 같다', () =
   const result = checkSeed();
   assert.equal(result.ok, true, `시드 검사 실패: ${result.problems.join('; ')}`);
   assert.deepEqual(result.counts, {
-    accounts: 12,
+    accounts: 14,
     fans: 4,
+    staffAccounts: 2,
     admins: 8,
     passkeys: 3,
     promoters: 1,
@@ -177,7 +178,22 @@ test('V-T7 시드는 purchase 좌석맵 판 파일을 시드 값으로 만든다
   const first = seats[0];
   assert.equal(first.label, 'R1-1-1', '시드의 읽기 쉬운 좌석 ID를 label로 남기지 않았다');
   assert.match(first.seatId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, '좌석 ID가 purchase 판 파일의 UUID가 아니다');
-  assert.equal(first.seatId, demoUuid(`seat:${eventId}:R1-1-1`), '같은 회차·좌석 ID가 재생기(writeSeatMap) 규칙과 다르다');
+  assert.equal(first.seatId, demoUuid(`seat:${eventId}:R1-1-1`), '옛 결정적 UUID 폴백 경로의 좌석 ID 규칙과 다르다');
+  // core가 매긴 좌석 ID·판 번호를 받으면 그 값을 그대로 쓴다(로컬 데모는 core가 좌석 ID를 UUIDv7로 새로 매긴다)
+  const expanded = expandSeatMap(s, map);
+  const coreLayout = {
+    layoutVersion: 4,
+    sections: expanded.sections.map((sec) => ({
+      ...sec,
+      seats: sec.seats.map((seat) => ({ ...seat, seatId: demoUuid(`core:${eventId}:${seat.index}`) })),
+    })),
+  };
+  const synced = purchaseSeatMapFile(s, event, map, eventId, coreLayout);
+  assert.equal(synced.layout.layoutVersion, 4, 'core가 매긴 판 번호를 쓰지 않았다');
+  const syncedSeats = synced.layout.sections.flatMap((x) => x.seats);
+  assert.equal(syncedSeats[0].seatId, coreLayout.sections[0].seats[0].seatId, 'core가 매긴 좌석 ID와 다르다');
+  assert.equal(syncedSeats[0].label, 'R1-1-1', '화면 표시용 label이 시드의 읽기 쉬운 좌석 ID가 아니다');
+  assert.equal(syncedSeats[0].tierId, 'R', '좌석 등급이 core 배치와 다르다');
   assert.equal(first.tierId, 'R', '좌석 등급이 시드와 다르다');
   assert.deepEqual(file.layout.sections[0].seatIndexRange, { from: 0, to: 299 }, '구역 좌석 범위가 purchase 해석 규칙과 다르다');
   // 복제(copyOf) 회차도 원본 배치를 그 회차의 좌석 ID로 편다
@@ -186,6 +202,29 @@ test('V-T7 시드는 purchase 좌석맵 판 파일을 시드 값으로 만든다
   const copyFile = purchaseSeatMapFile(s, copy, s.seatMaps.find((m) => m.eventKey === 'e2-01'), copyId);
   assert.equal(copyFile.layout.sections.flatMap((x) => x.seats).length, 2400, '복제 회차의 좌석 수가 원본과 다르다');
   assert.notEqual(copyFile.layout.sections[0].seats[0].seatId, first.seatId, '회차가 달라도 좌석 ID가 같다');
+});
+
+test('V-T7-local 시드 좌석은 50cm 칸에 놓여 겹치지 않고, 좌석 지름(40cm)이 구역 도형 안에 들어간다', () => {
+  const s = resolveSeedTimes(seed(), new Date());
+  const layout = expandSeatMap(s, s.seatMaps.find((m) => m.key === 'e1-arena'));
+  assert.ok(layout.sections.length > 0, '구역이 없다');
+  const bounds = (points) => {
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  };
+  for (const sec of layout.sections) {
+    const xs = [...new Set(sec.seats.map((seat) => seat.x))].sort((a, b) => a - b);
+    const ys = [...new Set(sec.seats.map((seat) => seat.y))].sort((a, b) => a - b);
+    if (xs.length > 1) assert.equal(xs[1] - xs[0], 50, `${sec.sectionId} 좌석 옆 간격`);
+    if (ys.length > 1) assert.equal(ys[1] - ys[0], 50, `${sec.sectionId} 좌석 앞뒤 간격`);
+    const b = bounds(sec.shape.points);
+    assert.ok(b.minX >= 0 && b.minY >= 0 && b.maxX <= layout.canvas.width && b.maxY <= layout.canvas.height, `${sec.sectionId} 구역 도형이 캔버스 밖이다`);
+    for (const seat of sec.seats) {
+      assert.ok(seat.x - 20 >= b.minX && seat.x + 20 <= b.maxX, `${sec.sectionId} ${seat.seatId}가 구역 가로 밖이다`);
+      assert.ok(seat.y - 20 >= b.minY && seat.y + 20 <= b.maxY, `${sec.sectionId} ${seat.seatId}가 구역 세로 밖이다`);
+    }
+  }
 });
 
 test('V-T7 시드는 좌석맵 판 파일을 bundle의 /tmp/seatmaps/<회차>.json에 쓴다(Finding: V-T7-seed-seatmap)', () => {
@@ -211,6 +250,11 @@ test('V-T7 시드는 좌석맵 판 파일을 bundle의 /tmp/seatmaps/<회차>.js
     assert.ok(Number.isFinite(Date.parse(file.saleEndsAt)), '판매 끝 시각이 없다');
     assert.ok(file.layout.sections.length > 0, '구역이 없다');
   }
+  const layouts = { 'e1-1025': { layoutVersion: 4, sections: [{ ...expandSeatMap(s, s.seatMaps.find((m) => m.eventKey === 'e1-1025')).sections[0], seats: expandSeatMap(s, s.seatMaps.find((m) => m.eventKey === 'e1-1025')).sections[0].seats.map((seat) => ({ ...seat, seatId: demoUuid(`core:${seat.index}`) })) }] } };
+  const syncedWrites = [];
+  syncPurchaseSeatMaps(s, [targets[0]], (path, text) => syncedWrites.push({ path, text }), layouts);
+  assert.equal(syncedWrites.length, 1);
+  assert.equal(JSON.parse(syncedWrites[0].text).layout.sections[0].seats[0].seatId, layouts['e1-1025'].sections[0].seats[0].seatId, 'sync가 core 좌석 ID를 쓰지 않았다');
   // 시드의 좌석맵 일곱이 모두 eventIds와 이어지면 일곱 파일을 쓴다
   const all = seed().seatMaps.map((m) => ({ eventKey: m.eventKey, eventId: demoUuid(`event:${m.eventKey}`) }));
   assert.equal(syncPurchaseSeatMaps(s, all, () => {}), 7, '시드 좌석맵 일곱을 쓰지 않는다');
@@ -395,6 +439,7 @@ test('DS-05 모든 참조가 있고 비밀은 값이 아니라 환경 값 이름
   for (const st of s.staff) {
     assert.ok(events.has(st.eventKey), `스태프 ${st.key}의 eventKey`);
     assert.ok(accounts.has(st.accountKey), `스태프 ${st.key}의 accountKey`);
+    assert.equal(s.accounts.find((a) => a.key === st.accountKey)?.kind, 'staff', `스태프 ${st.key}는 스태프 전용 계정이다`);
     for (const d of st.devices ?? []) assert.ok(d.name && d.booth, `기기 ${d.key}의 이름·부스`);
   }
   // 환경 값 이름은 계정·패스키 사이에서 겹치지 않는다
@@ -533,4 +578,35 @@ test('DS-12 demo-seed --check 출력·감사 표기에 비밀이 없다(W12T-01 
   // 저장소에 새 비밀 파일(.pem·.key)이 없다
   const secrets = readdirSync(join(REPO, 'deploy', 'envs', 'demo', 'seed')).filter((f) => /\.(?:pem|key|p12|pfx)$/i.test(f));
   assert.deepEqual(secrets, [], `시드 폴더에 비밀 파일이 있다: ${secrets.join(', ')}`);
+});
+
+test('로컬 demo 이미지 시드 행이 공연 포스터·상세·홈 배너 고정 ID와 파생본 키를 쓴다', () => {
+  const s = seed();
+  const now = new Date('2026-12-16T00:00:00.000Z');
+  const ids = {
+    e1: '01a27e72-ed87-7635-b84d-2b54efc5f07a',
+    e2: '01a27e72-edf0-7671-a6ec-eb384c612dde',
+    e3: '01a27e72-ee20-71df-a8cb-fc973cb0a063',
+    e4: '01a27e72-ee62-7e39-8ead-48e1da3b0eee',
+  };
+  const promoterIds = Object.fromEntries(Object.keys(ids).map((k) => [k, '167b8579-ea5c-4451-a5b9-5f13b1f41cd0']));
+  const actor = '2a04fcd7-88c3-41ba-ae32-3708ed69a823';
+  const rows = demoImageSeedRows({ seed: s, productionIds: ids, promoterIds, actorId: actor, now });
+  assert.deepEqual(rows.images.map((i) => [i.productionId, i.kind, i.id]), [
+    [ids.e1, 'POSTER', '11111111-1111-4111-8111-111111111111'],
+    [ids.e1, 'DETAIL', '11111111-1111-4111-8111-111111111112'],
+    [ids.e2, 'POSTER', '22222222-2222-4222-8222-222222222222'],
+    [ids.e2, 'DETAIL', '22222222-2222-4222-8222-222222222223'],
+    [ids.e3, 'POSTER', '33333333-3333-4333-8333-333333333333'],
+    [ids.e3, 'DETAIL', '33333333-3333-4333-8333-333333333334'],
+    [ids.e4, 'POSTER', '44444444-4444-4444-8444-444444444444'],
+    [ids.e4, 'DETAIL', '44444444-4444-4444-8444-444444444445'],
+  ]);
+  assert.equal(rows.images.every((i) => i.promoterId === promoterIds.e1 && i.width > 0 && i.height > 0), true);
+  assert.deepEqual(rows.banners.map((b) => [b.productionId, b.imageKey, b.sortOrder, b.title]), [
+    [ids.e1, 'banner/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1/1280.webp', 0, 'LUMEN 콘서트 2026 서울'],
+    [ids.e2, 'banner/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2/1280.webp', 1, '가을 야외 페스티벌'],
+    [ids.e3, 'banner/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3/1280.webp', 2, '소극장 뮤지컬'],
+  ]);
+  assert.equal(rows.banners.every((b) => b.createdBy === actor && b.updatedBy === actor && Date.parse(b.displayFrom) < now.getTime() && Date.parse(b.displayUntil) > now.getTime()), true);
 });

@@ -48,6 +48,7 @@ import { TELEMETRY, telemetryBuildArgs, telemetryHelmArgs, telemetryOverlay } fr
 import { DEMO_CLEANUP_NAMESPACES, DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoLocalNamespace, demoMockScannerObjects, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPortEnvOverrides, demoPostgresObjects, demoS3BucketEnsureArgs, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
 import { DEMO_IMAGES as DEMO_NEW_IMAGES, DEMO_TOOL_IMAGES, buildImage as buildDemoImage } from './demo-images.mjs';
 import { DEMO_CONTRACT_FILE, prepareDemoSecrets } from './demo-auth.mjs';
+import { demoUpdatePlan } from './demo-update.mjs';
 import { applySeed, checkSeed } from './demo-seed.mjs';
 import { generateV0TokenKey, loadOrCreateV0TokenKey } from './v0-token.mjs';
 import { jsonFilesUnder } from './dashboards.mjs';
@@ -1690,7 +1691,7 @@ export async function demo(argv = []) {
   step('PostgreSQL 하나(논리 DB 넷)·Valkey 하나·모의 기관·좌석맵 작업자·모의 악성 코드 검사기');
   const scannerScript = readFileSync(join(REPO, 'tools', 'local', 'mock-malware-scanner.mjs'), 'utf8');
   await applyList([...demoPostgresObjects(), ...demoValkeyObjects(), ...demoAppObjects(), demoGrpcNodePortService(), ...demoMockScannerObjects(scannerScript)]);
-  for (const [ns, d] of [['purchase', 'demo-postgres'], ['purchase', 'demo-valkey'], ['core', 'mock-idv'], ['core', 'core-seatmap-worker'], ['core', 'mock-malware-scanner']]) {
+  for (const [ns, d] of [['purchase', 'demo-postgres'], ['purchase', 'demo-valkey'], ['core', 'mock-idv'], ['web', 'mock-oidc'], ['core', 'core-seatmap-worker'], ['core', 'mock-malware-scanner']]) {
     await kubectl(['-n', ns, 'rollout', 'restart', `deploy/${d}`]);
     await kubectl(['-n', ns, 'rollout', 'status', `deploy/${d}`, '--timeout=300s']);
   }
@@ -1728,6 +1729,8 @@ export async function demo(argv = []) {
     args.push('-f', join(REPO, 'deploy', 'envs', 'local', 'demo', `${w.name}.yaml`), '--wait', '--timeout', '300s');
     await helm(args);
   }
+  // 이미지 태그가 같아 Helm 렌더 결과가 그대로면 파드가 재시작되지 않는다. 다시 구운 이미지를 쓰도록 재시작한다
+  for (const w of workloads) await kubectl(['-n', w.namespace, 'rollout', 'restart', `deploy/${w.name}`]);
   for (const w of workloads) await kubectl(['-n', w.namespace, 'rollout', 'status', `deploy/${w.name}`, '--timeout=300s']);
   // 오버레이의 출처 환경 값은 18441~18445 기준이다. 포트를 옮긴 무대에서는 WebAuthn Origin·CSRF가
   // 브라우저 출처와 어긋나므로 워크로드 환경 값을 지금 포트로 덮어쓴다(기본 포트면 아무것도 하지 않는다).
@@ -1750,6 +1753,51 @@ export async function demo(argv = []) {
   console.log(`데모 무대(${CLUSTER}):\n  ${hosts}`);
   console.log(`identity gRPC 127.0.0.1:${DEMO_PORTS.grpc}, 모의 기관 127.0.0.1:${DEMO_PORTS.idv}, kubeconfig ${KUBECONFIG}`);
   console.log('다음: node tools/local/cluster.mjs demo-seed --apply');
+}
+
+/** demo-update 명령: 이미 떠 있는 데모 무대에서 고른 워크로드만 빌드·적재·재시작한다 */
+export async function demoUpdate(argv = []) {
+  const plan = demoUpdatePlan(argv);
+  step('Docker 엔진과 도구');
+  run('docker', ['info', '--format', '{{.ServerVersion}}'], { quiet: true });
+  for (const t of ['kind', 'kubectl', 'helm']) await ensureTool(t);
+  try {
+    await kubectl(['get', 'nodes', '-o', 'name'], { quiet: true });
+  } catch {
+    throw new Error(`데모 무대가 떠 있지 않다. 먼저 \`node tools/local/cluster.mjs demo\`로 무대를 올린다(${demoRecreateHint()})`);
+  }
+  if (!plan.skipBuild) {
+    step(`이미지 ${plan.builds.length}개만 빌드(${plan.images.join('·')})`);
+    for (const b of plan.builds) {
+      if (b.type === 'image') buildDemoImage(b.entry);
+      else {
+        console.log(`\n== ${b.image}`);
+        execFileSync('docker', ['build', '-f', join(REPO, b.dockerfile), '-t', b.image, REPO], { stdio: 'inherit' });
+      }
+    }
+  }
+  step('고른 이미지만 kind에 미리 싣기');
+  await preloadLocalImages(plan.images);
+  step(`워크로드 ${plan.workloads.length}개만 반영(${plan.workloads.map((w) => w.name).join('·')})`);
+  for (const w of plan.workloads) {
+    const args = ['upgrade', '--install', w.name, join(REPO, 'deploy', 'charts', 'peaket-service'), '-n', w.namespace];
+    const unit = join(REPO, 'deploy', 'workloads', w.name, 'values.yaml');
+    if (existsSync(unit)) args.push('-f', unit);
+    args.push('-f', join(REPO, 'deploy', 'envs', 'local', 'demo', `${w.name}.yaml`), '--wait', '--timeout', '300s');
+    await helm(args);
+    await kubectl(['-n', w.namespace, 'rollout', 'restart', `deploy/${w.name}`]);
+    await kubectl(['-n', w.namespace, 'rollout', 'status', `deploy/${w.name}`, '--timeout=300s']);
+  }
+  const portEnv = demoPortEnvOverrides();
+  if (Object.keys(portEnv).length > 0) {
+    for (const w of plan.workloads) {
+      const env = portEnv[w.name];
+      if (!env) continue;
+      await kubectl(['-n', w.namespace, 'set', 'env', `deploy/${w.name}`, ...Object.entries(env).map(([key, value]) => `${key}=${value}`)]);
+      await kubectl(['-n', w.namespace, 'rollout', 'status', `deploy/${w.name}`, '--timeout=300s']);
+    }
+  }
+  step(`빠른 반영 완료: ${plan.workloads.map((w) => w.name).join(', ')}`);
 }
 
 /** demo-seed 명령(--check 기본, --apply) */
@@ -1819,9 +1867,9 @@ export async function demoDown() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2];
-  const cmds = { up, image, observability, 'telemetry-ingest': telemetryIngest, grafana, prometheus, v0, 'v0-forward': v0Forward, v1, 'v1-down': v1Down, f028, 'f028-down': f028Down, gateways, 'gateways-admission': gatewaysAdmission, 'mesh-netpol': meshNetpol, kyverno, 'realtime-gw': realtimeGw, demo, 'demo-seed': demoSeed, 'demo-status': demoStatus, 'demo-down': demoDown, down, status: async () => console.log(await kubectl(['get', 'pods', '-A', '-o', 'wide'])) };
+  const cmds = { up, image, observability, 'telemetry-ingest': telemetryIngest, grafana, prometheus, v0, 'v0-forward': v0Forward, v1, 'v1-down': v1Down, f028, 'f028-down': f028Down, gateways, 'gateways-admission': gatewaysAdmission, 'mesh-netpol': meshNetpol, kyverno, 'realtime-gw': realtimeGw, demo, 'demo-update': demoUpdate, 'demo-seed': demoSeed, 'demo-status': demoStatus, 'demo-down': demoDown, down, status: async () => console.log(await kubectl(['get', 'pods', '-A', '-o', 'wide'])) };
   const usage = () => {
-    console.error('쓰는 법: node tools/local/cluster.mjs up [--v0-only]|image|observability|telemetry-ingest|grafana|prometheus|v0|v0-forward|v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>] [--plain-fifo]|v1-down|f028|f028-down|gateways|gateways-admission restore|empty|remove|mesh-netpol|kyverno [--env demo|staging|prod]|realtime-gw [--image <이름:태그>]|demo [--skip-build] [--only <목록>]|demo-seed [--check|--apply]|demo-status|demo-down|status|down');
+    console.error('쓰는 법: node tools/local/cluster.mjs up [--v0-only]|image|observability|telemetry-ingest|grafana|prometheus|v0|v0-forward|v1 [--redis-tls on|off] [--replicas N] [--cpus N] [--memory-mi N] [--services <목록>] [--plain-fifo]|v1-down|f028|f028-down|gateways|gateways-admission restore|empty|remove|mesh-netpol|kyverno [--env demo|staging|prod]|realtime-gw [--image <이름:태그>]|demo [--skip-build] [--only <목록>]|demo-update <목록> [--skip-build]|demo-seed [--check|--apply]|demo-status|demo-down|status|down');
     process.exit(2);
   };
   if (!cmds[cmd]) usage();

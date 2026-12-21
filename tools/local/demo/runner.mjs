@@ -10,16 +10,17 @@ import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { demoAccountSecrets, demoAuth, demoUuid, httpsJson, issueFanReauthToken, prepareDemoSecrets, readSeed, totpAt } from '../demo-auth.mjs';
-import { expandSeatMap } from '../demo-seed.mjs';
+import { demoAccountSecrets, demoAuth, httpsJson, issueFanReauthToken, prepareDemoSecrets, readSeed, totpAt } from '../demo-auth.mjs';
+import { purchaseSeatMapFile, resolveSeedTimes } from '../demo-seed.mjs';
 import { DEMO_GATEWAY_PORTS, DEMO_HOSTS, demoExpectedWorkloads } from '../demo-objects.mjs';
+import { V1_CONSENT_VERSION } from '../v1-stage.mjs';
 import { admissionClaims, createClientKeyPair, purchaseMac, requestKey, sharedSecret } from '../../../packages/api-client/src/purchase/crypto.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tail = (s, n = 2000) => (String(s ?? '').length > n ? `…${String(s ?? '').slice(-n)}` : String(s ?? ''));
 /** 데모 무대의 구매 동의 문안 판(v1EnvFiles와 같다). 서버 값과 다르면 422 consent-version-outdated다 */
-export const DEMO_CONSENT_VERSION = 'lt-v1-2026-11';
+export const DEMO_CONSENT_VERSION = V1_CONSENT_VERSION;
 /** 데모 시계: 회차 오픈을 지금 + 30초로 당긴다(계획 §12 [가정]) */
 export const DEMO_CLOCK_MS = 30_000;
 const OPEN_WAIT_MS = 180_000;
@@ -27,8 +28,6 @@ const PAYMENT_WAIT_MS = 90_000;
 const ACTION_TIMEOUT_MS = 30_000;
 /** 대기열 기기 식별자(16바이트 base64url 22자). 서버가 CSPRNG 128비트 꼴만 받는다 */
 const DEMO_DEVICE_ID = Buffer.alloc(16, 7).toString('base64url');
-/** 좌석맵 판 파일의 좌석 ID(주문 DB가 UUID를 요구한다). 같은 회차·표시는 같은 UUID다 */
-const demoSeatId = (eventId, label) => demoUuid(`seat:${eventId}:${label}`);
 
 /** tools/web-checks의 Playwright를 읽는다. 없으면 설치 명령을 그대로 알려 준다 */
 export async function loadPlaywright(repo) {
@@ -469,42 +468,54 @@ function kubectlWriteFile(ctx, path, text) {
   kubectl(['-n', 'purchase', 'exec', '-i', 'deploy/bundle', '--', 'sh', '-c', `mkdir -p '${dirname(path)}' && cat > '${path}'`], { env: ctx.env, input: text });
 }
 
+/** core가 저장한 좌석맵 배치본(회차 → 공연 → 파트너 좌석맵 GET). 좌석 ID는 여기 담긴 서버 발급 UUIDv7을 쓴다 */
+async function coreSeatMap(ctx, eventId) {
+  const productionId = sqlRead(ctx, 'peaket_demo_core', `select production_id from event where id = '${eventId}'`);
+  if (!/^[0-9a-f-]{36}$/.test(productionId)) throw new Error(`회차 ${eventId}의 공연 ID를 읽지 못했다: ${JSON.stringify(productionId)}`);
+  const res = await api(ctx, 'stella-admin', { method: 'GET', host: 'partner-api', path: `/v1/partner/productions/${productionId}/seatmap` });
+  if (res.status !== 200 || !Array.isArray(res.json?.sections)) throw new Error(`회차 ${eventId}의 core 좌석맵을 읽지 못했다: HTTP ${res.status} ${tail(res.text, 400)}`);
+  return res.json;
+}
+
 /**
- * purchase-svc가 읽는 좌석맵 판 파일(/tmp/seatmaps/{eventId}.json)을 시드에서 만든다.
+ * purchase-svc가 읽는 좌석맵 판 파일(/tmp/seatmaps/{eventId}.json)을 시드와 core 배치본에서 만든다.
  * 시드의 좌석맵은 API로 core에 들어가지만, purchase-svc는 로컬 판 파일을 읽는다(FileSeatMapSource).
  * 이 파일이 없으면 홀드가 503 seat-store-unavailable이다(데모 무대의 파일 자리를 재생기가 채운다).
+ * 좌석 ID·판 번호는 core가 매긴 값을 그대로 쓴다(화면이 공개 좌석맵 파일에서 받은 좌석 ID와 같아야 홀드가 통과한다).
+ * @returns {(label: string) => string} 시드 표시 이름(예: R1-1-9) → core 좌석 ID
  */
-function writeSeatMap(ctx, eventId, eventKey) {
-  const seed = readSeed();
+async function writeSeatMap(ctx, eventId, eventKey) {
+  const seed = resolveSeedTimes(readSeed());
   const ev = seed.events.find((e) => e.key === eventKey);
   const map = seed.seatMaps.find((m) => m.eventKey === eventKey);
   if (!ev || !map) throw new Error(`시드에 회차 ${eventKey}의 좌석맵이 없다`);
-  const expanded = expandSeatMap(seed, map);
-  // 주문 DB의 items[].seatId는 UUID다. 시드의 읽기 쉬운 좌석 ID(R1-1-1)는 label로 남기고 UUID로 바꾼다(같은 회차·좌석은 같은 UUID)
-  for (const sec of expanded.sections) {
-    for (const seat of sec.seats) {
-      seat.label = seat.seatId;
-      seat.seatId = demoSeatId(eventId, seat.seatId);
-    }
-  }
+  const coreLayout = await coreSeatMap(ctx, eventId);
+  const base = purchaseSeatMapFile(seed, ev, map, eventId, coreLayout);
   const row = JSON.parse(sqlRead(ctx, 'peaket_demo_core', `select json_build_object('startsAt', starts_at, 'limit', per_person_limit) from event where id = '${eventId}'`));
   const startsAtMs = Date.parse(row.startsAt);
   if (!Number.isFinite(startsAtMs)) throw new Error(`회차 ${eventId}의 시작 시각을 읽지 못했다`);
   const file = {
+    ...base,
     perAccountLimit: Number(row.limit),
     saleEndsAt: new Date(startsAtMs - 24 * 60 * 60_000).toISOString(),
-    tierPrices: Object.fromEntries(Object.entries(ev.prices ?? {}).map(([k, v]) => [k, Number(v)])),
-    layout: { layoutVersion: 1, sections: expanded.sections },
   };
   kubectlWriteFile(ctx, `/tmp/seatmaps/${eventId}.json`, JSON.stringify(file));
   // 좌석 판매 열기(SeatStore.openSale과 같은 Redis 상태). 이 세대 키가 없으면 홀드가 NOT_READY → 503이다
-  const seatCount = Math.max(...expanded.sections.map((s) => s.seatIndexRange.to)) + 1;
+  const seats = file.layout.sections.flatMap((s) => s.seats ?? []);
+  const seatCount = Math.max(-1, ...seats.map((s) => Number(s.index))) + 1;
+  if (seatCount <= 0) throw new Error(`회차 ${eventId}의 좌석맵에 좌석이 없다`);
   const sec = String(Math.floor(Date.now() / 1000));
   redis(ctx, ['SADD', 's:ctl:events', eventId]);
   redis(ctx, ['SETBIT', `s:{event:${eventId}}:bitmap`, String(seatCount - 1), '0']);
   redis(ctx, ['HSET', `s:{event:${eventId}}:epoch`, 'epoch', sec, 'node', 'demo', 'gen', '1', 'chk', sec]);
   redis(ctx, ['PEXPIREAT', `s:{event:${eventId}}:bitmap`, String(startsAtMs)]);
   redis(ctx, ['PEXPIREAT', `s:{event:${eventId}}:epoch`, String(startsAtMs)]);
+  const byLabel = new Map(seats.filter((s) => typeof s.label === 'string').map((s) => [s.label, s.seatId]));
+  return (label) => {
+    const seatId = byLabel.get(label);
+    if (!seatId) throw new Error(`회차 ${eventId}의 core 좌석맵에 ${label} 좌석이 없다`);
+    return seatId;
+  };
 }
 
 /**
@@ -1017,7 +1028,7 @@ const FLOWS = {
     resetDemoEventClock(ctx, eventId);
     await resetDemoHolds(ctx, eventId);
     await resetQueueAdmission(ctx, eventId);
-    writeSeatMap(ctx, eventId, 'e1-1025');
+    const seatIdOf = await writeSeatMap(ctx, eventId, 'e1-1025');
     await ensureFanVerified(ctx, 'jimin');
     // 홈 피드(/v1/home)는 아직 제품에 없다. 증거로만 열고 실패는 로그에 남긴다(판정은 S1 checks)
     await visit(ctx, { screen: 'SCR-001', path: '/', account: 'jimin' }).catch((e) => ctx.log(`  화면 SCR-001: ${e.message}`));
@@ -1034,7 +1045,7 @@ const FLOWS = {
     await resetQueueAdmission(ctx, eventId);
     const admission = await admit(ctx, 'jimin', eventId);
     const signer = await purchaseSigner(admission);
-    const hold = heldOf(await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [demoSeatId(eventId, 'R1-1-9'), demoSeatId(eventId, 'R1-1-10')] }), 'S1');
+    const hold = heldOf(await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [seatIdOf('R1-1-9'), seatIdOf('R1-1-10')] }), 'S1');
     ctx.vars.holdId = hold.holdId;
     ctx.addCheck('seat-hold-2', hold.seatIds.length === 2, `홀드 좌석 ${hold.seatIds.join(', ')}`);
     // 구매 전 월렛 목록(앞 시나리오·앞 실행이 남긴 표와 이번 결제의 새 표를 가른다)
@@ -1142,7 +1153,7 @@ const FLOWS = {
     // 별도 회차 E-4(팬미팅)에서 돌린다. E-4는 이 시나리오만 쓰고, 시드 오픈도 가까이(+1분) 둔다
     const eventId = demoEventId(ctx, '팬미팅');
     ctx.vars.eventId = eventId;
-    writeSeatMap(ctx, eventId, 'e4-01');
+    const seatIdOf = await writeSeatMap(ctx, eventId, 'e4-01');
     await ensureFanVerified(ctx, 'jimin');
     await visit(ctx, { screen: 'SCR-011', path: '/booking/{eventId}/checkout', account: 'jimin' });
     const { openAt } = await shiftClock(ctx, eventId);
@@ -1155,7 +1166,7 @@ const FLOWS = {
     const signer = await purchaseSigner(admission);
 
     // ① 승인 거절: 홀드는 풀리고 좌석을 다시 잡을 수 있어야 한다
-    const hold1 = heldOf(await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [demoSeatId(eventId, 'R1-2-1'), demoSeatId(eventId, 'R1-2-2')] }), 'S3-거절');
+    const hold1 = heldOf(await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [seatIdOf('R1-2-1'), seatIdOf('R1-2-2')] }), 'S3-거절');
     const order1 = await createOrder(ctx, 'jimin', signer, hold1.holdId);
     if (order1.status !== 201) throw new Error(`S3 첫 주문 → ${order1.status} ${tail(order1.text, 600)}`);
     const orderId1 = order1.json.orderId;
@@ -1169,11 +1180,11 @@ const FLOWS = {
     await waitPayment(ctx, 'jimin', orderId1, ['FAILED']).catch((e) => ctx.log(`  S3 거절 확인: ${e.message}`));
     simulatorClearFaults(ctx);
     // 해제 확인: 같은 좌석을 다시 홀드한다(성공하면 풀린 것이다)
-    const rehold = await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [demoSeatId(eventId, 'R1-2-1'), demoSeatId(eventId, 'R1-2-2')] });
+    const rehold = await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [seatIdOf('R1-2-1'), seatIdOf('R1-2-2')] });
     ctx.addCheck('seat-released', rehold.status === 201, `같은 좌석 다시 홀드 → ${rehold.status}`);
 
     // ② 결과 불명: 응답을 끊어 UNKNOWN을 만든다
-    const hold2 = heldOf(await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [demoSeatId(eventId, 'R1-3-1'), demoSeatId(eventId, 'R1-3-2')] }), 'S3-불명');
+    const hold2 = heldOf(await holdSeats(ctx, 'jimin', eventId, signer, { seatIds: [seatIdOf('R1-3-1'), seatIdOf('R1-3-2')] }), 'S3-불명');
     const order2 = await createOrder(ctx, 'jimin', signer, hold2.holdId);
     if (order2.status !== 201) throw new Error(`S3 둘째 주문 → ${order2.status}`);
     const orderId2 = order2.json.orderId;
@@ -1200,7 +1211,7 @@ const FLOWS = {
   async S4(ctx) {
     const eventId = demoEventId(ctx, '가을 야외 페스티벌');
     ctx.vars.eventId = eventId;
-    writeSeatMap(ctx, eventId, 'e2-01');
+    await writeSeatMap(ctx, eventId, 'e2-01');
     await ensureFanVerified(ctx, 'jimin');
     await visit(ctx, { screen: 'SCR-002', path: '/events/{eventId}', account: 'jimin', expect: ['예매|페스티벌'] });
     const { openAt } = await shiftClock(ctx, eventId);

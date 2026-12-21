@@ -1,0 +1,202 @@
+{
+  "images": [
+    {
+      "kind": "production",
+      "id": "11111111-1111-4111-8111-111111111111",
+      "source": "e1-poster.png",
+      "alt": "LUMEN 콘서트 2026 서울 포스터",
+      "role": "poster",
+      "width": 1280,
+      "height": 1706,
+      "widths": [
+        320,
+        640,
+        960,
+        1280
+      ]
+    },
+    {
+      "kind": "production",
+      "id": "22222222-2222-4222-8222-222222222222",
+      "source": "e2-poster.png",
+      "alt": "가을 야외 페스티벌 포스터",
+      "role": "poster",
+      "width": 1280,
+      "height": 1706,
+      "widths": [
+        320,
+        640,
+        960,
+        1280
+      ]
+    },
+    {
+      "kind": "production",
+      "id": "33333333-3333-4333-8333-333333333333",
+      "source": "e3-poster.png",
+      "alt": "소극장 뮤지컬 포스터",
+      "role": "poster",
+      "width": 1280,
+      "height": 1706,
+      "widths": [
+        320,
+        640,
+        960,
+        1280
+      ]
+    },
+    {
+      "kind": "production",
+      "id": "44444444-4444-4444-8444-444444444444",
+      "source": "e4-poster.png",
+      "alt": "팬미팅 포스터",
+      "role": "poster",
+      "width": 1280,
+      "height": 1706,
+      "widths": [
+        320,
+        640,
+        960,
+        1280
+      ]
+    },
+    {
+      "kind": "production",
+      "id": "11111111-1111-4111-8111-111111111112",
+      "source": "venue-arena.png",
+      "alt": "피켓 아레나 전경",
+      "role": "detail",
+      "width": 1600,
+      "height": 900,
+      "widths": [
+        320,
+        640,
+        960,
+        1280
+      ]
+    },
+    {
+      "kind": "production",
+      "id": "22222222-2222-4222-8222-222222222223",
+      "source": "venue-outdoor.png",
+      "alt": "피켓 야외무대 전경",
+      "role": "detail",
+      "width": 1600,
+      "height": 900,
+      "widths": [
+        320,
+        640,
+        960,
+        1280
+      ]
+    },
+    {
+      "kind": "production",
+      "id": "33333333-3333-4333-8333-333333333334",
+      "source": "venue-theater.png",
+      "alt": "피켓 소극장 전경",
+      "role": "detail",
+      "width": 1600,
+      "height": 900,
+      "widths": [
+        320,
+        640,
+        960,
+        1280
+      ]
+    },
+    {
+      "kind": "production",
+      "id": "44444444-4444-4444-8444-444444444445",
+      "source": "venue-hall.png",
+      "alt": "피켓 홀 전경",
+      "role": "detail",
+      "width": 1600,
+      "height": 900,
+      "widths": [
+        320,
+        640,
+        960,
+        1280
+      ]
+    },
+    {
+      "kind": "banner",
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      "source": "banner-e1.png",
+      "alt": "LUMEN 콘서트 2026 서울 배너",
+      "width": 1600,
+      "height": 600,
+      "widths": [
+        320,
+        640,
+        960,
+        1280
+      ]
+    },
+    {
+      "kind": "banner",
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      "source": "banner-e2.png",
+      "alt": "가을 야외 페스티벌 배너",
+      "width": 1600,
+      "height": 600,
+      "widths": [
+        320,
+        640,
+        960,
+        1280
+      ]
+    },
+    {
+      "kind": "banner",
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+      "source": "banner-e3.png",
+      "alt": "소극장 뮤지컬 배너",
+      "width": 1600,
+      "height": 600,
+      "widths": [
+        320,
+        640,
+        960,
+        1280
+      ]
+    }
+  ],
+  "venues": [
+    {
+      "slug": "arena",
+      "source": "venue-arena.png",
+      "alt": "피켓 아레나",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "slug": "outdoor",
+      "source": "venue-outdoor.png",
+      "alt": "피켓 야외무대",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "slug": "theater",
+      "source": "venue-theater.png",
+      "alt": "피켓 소극장",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "slug": "hall",
+      "source": "venue-hall.png",
+      "alt": "피켓 홀",
+      "width": 1280,
+      "height": 720
+    }
+  ],
+  "goods": {
+    "source": "goods-banner.png",
+    "alt": "피켓 공식 굿즈 스토어",
+    "width": 1600,
+    "height": 600
+  }
+}

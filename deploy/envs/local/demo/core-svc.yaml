@@ -28,6 +28,9 @@ env:
   PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
   # 예매 제한·소명 화면 사본(F-04-15·F-06-4)과 support 캐시. 없으면 local 메모리라 ops가 쓴 사본을 팬 화면이 못 본다
   PEAKET_REDIS_URL: redis://demo-valkey.purchase.svc.cluster.local:6379
+  # 굿즈 한정 재고(Redis)와 택배 주문 동의 문안 판(웹 SHOP_CONSENT_VERSION과 같은 2026-10-30)
+  PEAKET_SHOP_REDIS_URL: redis://demo-valkey.purchase.svc.cluster.local:6379
+  PEAKET_MERCH_CONSENT_VERSION: "2026-10-30"
   PEAKET_IMAGE_BASE_URL: https://www.peaket.example:18441
   # S3 이미지 저장소(공용 moto, deploy/local/aws.yaml). 버킷은 demo가 멱등 생성한다
   PEAKET_IMAGE_BUCKET: peaket-image

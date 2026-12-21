@@ -220,7 +220,7 @@ test('N-T26 ② kind: Solapi 흉내가 카카오 미가입으로 답하면 알�
     ['금액', String(order.amount)],
     ['금액(쉼표)', Number(order.amount).toLocaleString('ko-KR')],
     ...items.map((i) => ['좌석 ID', i.seat_id]),
-    ...orderSeatLabels(order, items).map((seat) => ['좌석 표시', seat.label]),
+    ...(await orderSeatLabels(order, items)).map((seat) => ['좌석 표시', seat.label]),
     ['예매자 번호', phone],
     ['링크', 'http'],
     ['링크', '/my/'],

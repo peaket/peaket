@@ -291,13 +291,13 @@ test('팬 계정 요약(GET /v1/identity/me, ADR-0202): 상태 fan=member·unver
     assert.equal(member.status, 200);
     assert.equal(member.cache, 'no-store');
     assert.deepEqual(GetIdentityMeResponse.parse(member.body), member.body, '모르는 칸이 없다');
-    assert.deepEqual(member.body, { nickname: '지민', signupCompleted: true, verified: true, hasStaffAssignment: false });
+    assert.deepEqual(member.body, { nickname: '지민', signupCompleted: true, verified: true });
     await fetch(`${base}/__mock/state?fan=unverified`);
-    assert.deepEqual((await me()).body, { nickname: '지민', signupCompleted: true, verified: false, hasStaffAssignment: false });
+    assert.deepEqual((await me()).body, { nickname: '지민', signupCompleted: true, verified: false });
     await fetch(`${base}/__mock/state?fan=pending`);
     const pending = (await me()).body;
     assert.deepEqual(GetIdentityMeResponse.parse(pending), pending);
-    assert.deepEqual(pending, { nickname: null, signupCompleted: false, verified: false, hasStaffAssignment: false });
+    assert.deepEqual(pending, { nickname: null, signupCompleted: false, verified: false });
     await fetch(`${base}/__mock/state?fan=guest`);
     assert.equal((await me()).status, 401);
     // 토큰 갱신도 비로그인이면 401(거절), 로그인이면 204
@@ -334,7 +334,7 @@ test('가입 마무리·닉네임 확인·가입 취소(ADR-0203): 계약 Zod �
     const done = await post('/v1/identity/signup-completions', CreateIdentitySignupCompletionBody.parse(input));
     assert.equal(done.status, 200);
     assert.deepEqual(CreateIdentitySignupCompletionResponse.parse(done.body), done.body);
-    assert.deepEqual(done.body, { nickname: '피켓팬', signupCompleted: true, verified: false, hasStaffAssignment: false });
+    assert.deepEqual(done.body, { nickname: '피켓팬', signupCompleted: true, verified: false });
     assert.equal((await (await fetch(`${base}/v1/identity/me`)).json()).nickname, '피켓팬');
     const again = await post('/v1/identity/signup-completions', input);
     assert.equal(again.status, 409);
@@ -447,7 +447,7 @@ test('휴대폰 본인확인(identity §5 모의 기관과 기관 창 흐름): �
     const minor = await fresh();
     assert.match((await confirm(minor, seal(minor, 'VERIFIED', { person: 'kid', birth: young }))).body.type, /under-14$/);
     assert.equal((await result(minor)).body.status, 'UNDER_14');
-    assert.deepEqual(await me(), { nickname: '지민', signupCompleted: true, verified: false, hasStaffAssignment: false });
+    assert.deepEqual(await me(), { nickname: '지민', signupCompleted: true, verified: false });
     assert.match((await start()).body.type, /under-14$/);
     // 기관 창 방식·기관 장애 바꾸기, 없는 건·꼴이 틀린 건 ID(잘못된 퍼센트 인코딩 포함)는 404이고 서버는 계속 답한다
     await state('fan=unverified&verify=redirect');

@@ -16,6 +16,7 @@ import {
   DEMO_GATEWAY_BASE_PORT,
   DEMO_GATEWAY_PORTS,
   DEMO_HOSTS,
+  DEMO_IMAGES as DEMO_WORKLOAD_IMAGES,
   DEMO_NAMESPACES,
   DEMO_OVERLAY_DIR,
   DEMO_WORKLOADS,
@@ -41,7 +42,7 @@ import { renderCsp } from '../../packages/config/headers/security-headers.mjs';
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const GATEWAY_DIR = join(REPO, 'deploy', 'gateways');
 /** backendRef로 설 수 있는 워크로드 이름(계획 §6 DS-03). realtime-gw는 gw-fan 좌석 델타 WebSocket 라우트의 백엔드다(ADR-0429 결정 1, F-09-9 시험 이의 TO-01) */
-const ALLOWED_BACKENDS = new Set(['identity-svc', 'core-svc', 'ticket-svc', 'purchase-svc', 'payment-svc', 'queue-svc', 'ops-svc', 'realtime-gw', 'web', 'partner', 'console-host', 'scanner', 'queue-room']);
+const ALLOWED_BACKENDS = new Set(['identity-svc', 'core-svc', 'ticket-svc', 'purchase-svc', 'payment-svc', 'queue-svc', 'ops-svc', 'realtime-gw', 'web', 'partner', 'console-host', 'scanner', 'queue-room', 'mock-oidc', 'mock-idv']);
 /** 게이트웨이 다섯 + console·scanner 앱 호스트(포트는 게이트웨이별) */
 const HOST_KEYS = ['www', 'api', 'queue', 'queue-files', 'partner', 'partner-api', 'ops-api', 'console', 'scanner-api', 'scanner'];
 /** 대기실 정규식 셋(계획 §5 B5·DS-04) */
@@ -78,6 +79,10 @@ function demoSecretKeys() {
     pepperKey: 'pepper',
     totpKey: 'totp',
     internalToken: 'internal',
+    serverActionsKey: Buffer.alloc(32, 6).toString('base64'),
+    webAuthSecret: Buffer.alloc(32, 7).toString('base64'),
+    invRefDeviceKey: Buffer.alloc(32, 8).toString('base64'),
+    invRefContactKey: Buffer.alloc(32, 9).toString('base64'),
     admission: { privateJwk: { kty: 'EC', d: 'd' }, jwks: { keys: [] } },
     ecdh: { privateJwk: { kty: 'EC', d: 'd' }, publicJwk: { kty: 'EC', x: 'x', y: 'y' } },
   };
@@ -431,6 +436,40 @@ test('DS-04 대기실 정규식은 /queue·/events를 잡고 /{id}/verify를 잡
   assert.ok(verifyRegex.test('/en/events/abc/verify'), '/en/events/{id}/verify를 잡는 라우트가 없다');
 });
 
+test('DS-04 로컬 데모 www 좌석맵 파일 경로는 core-svc의 공개 파일 읽기로 간다', () => {
+  const defs = objects();
+  const route = routesByName(defs, 'demo-www-seatmap');
+  assert.ok(route, 'www 좌석맵 파일 HTTPRoute가 없다');
+  assert.deepEqual(route.spec.parentRefs, [{ name: 'gw-fan', sectionName: 'www' }], 'www 리스너에 붙지 않았다');
+  assert.deepEqual(route.spec.hostnames, [DEMO_HOSTS.www], 'www 호스트가 아니다');
+  const ref = route.spec.rules[0].backendRefs[0];
+  assert.deepEqual({ name: ref.name, namespace: ref.namespace, port: ref.port }, { name: 'core-svc', namespace: 'core', port: 8080 }, 'core-svc로 보내지 않는다');
+  const match = route.spec.rules[0].matches[0].path;
+  assert.equal(match.type, 'RegularExpression', '좌석맵 파일 경로 종류');
+  const re = new RegExp(match.value);
+  assert.ok(re.test('/v1/events/0190a8c2-7b3e-7d4a-9c61-0f3e8b7a6d25/seatmap-layouts/1.json'), '게시한 판 파일을 잡는다');
+  assert.ok(re.test('/v1/events/0190a8c2-7b3e-7d4a-9c61-0f3e8b7a6d25/seatmap-layouts/4294967295.json'), '최대 판 파일을 잡는다');
+  for (const bad of ['/v1/events/e/seatmap-layouts/0.json', '/v1/events/e/seatmap-layouts/01.json', '/v1/events/e/seatmap-layouts/1.json.tmp', '/v1/events/e/seatmap-layouts/1.json/x']) {
+    assert.ok(!re.test(bad), `${bad}를 잡으면 안 된다`);
+  }
+});
+
+test('DS-04 로컬 데모 www도 기기실 경로(/_q/·/queue/{id}·/shop/{id}/queue)를 같은 출처로 연다', () => {
+  const defs = objects();
+  const route = routesByName(defs, 'demo-www-queue-room');
+  assert.ok(route, 'www용 기기실 경로가 없다');
+  assert.deepEqual(route.spec.parentRefs, [{ name: 'gw-fan', sectionName: 'www' }], 'www 리스너에 붙지 않았다');
+  assert.deepEqual(route.spec.hostnames, [DEMO_HOSTS.www], 'www 호스트가 아니다');
+  const ref = route.spec.rules[0].backendRefs[0];
+  assert.deepEqual({ name: ref.name, namespace: ref.namespace, port: ref.port }, { name: 'queue-room', namespace: 'web', port: 8080 }, '기기실 서비스로 보내지 않는다');
+  const vals = route.spec.rules[0].matches.map((m) => m.path.value);
+  assert.deepEqual(vals, ['^/_q/.*', '^/queue/[^/]+/?$', '^/(en|ja|zh)/queue/[^/]+/?$', '^/shop/[^/]+/queue$'], 'www 기기실 경로 목록');
+  for (const p of route.spec.rules[0].matches) assert.equal(p.path.type, 'RegularExpression', `${p.path.value} 종류`);
+  for (const staysWeb of ['/events/abc', '/queue/abc/verify', '/', '/shop/abc']) {
+    assert.ok(!vals.some((v) => new RegExp(v).test(staysWeb)), `${staysWeb}가 기기실 경로로 새면 안 된다`);
+  }
+});
+
 test('DS-04 게이트웨이 프록시는 로컬 kind 값(ClusterIP·100m·추적 없음)을 쓴다', () => {
   const defs = objects();
   for (const p of defs.filter((o) => o.kind === 'EnvoyProxy')) {
@@ -527,6 +566,8 @@ test('DS-12 데모 객체·시드에 개인 키·Bearer 토큰·비밀 값이 �
     pepperKey: 'pepper',
     totpKey: 'totp',
     internalToken: 'internal',
+    invRefDeviceKey: Buffer.alloc(32, 8).toString('base64'),
+    invRefContactKey: Buffer.alloc(32, 9).toString('base64'),
     admission: { privateJwk: { kty: 'EC', d: 'd' }, jwks: { keys: [] } },
     ecdh: { privateJwk: { kty: 'EC', d: 'd' }, publicJwk: { kty: 'EC', x: 'x', y: 'y' } },
   };
@@ -536,17 +577,21 @@ test('DS-12 데모 객체·시드에 개인 키·Bearer 토큰·비밀 값이 �
     assert.ok(names.includes(name), `데모 Secret ${name}이 없다`);
   }
   for (const s of secrets) assert.equal(s.kind, 'Secret', `${s.metadata?.name}이 Secret이 아니다`);
+  const identity = secrets.find((s) => s.metadata?.name === 'demo-identity');
+  assert.equal(identity?.stringData?.PEAKET_INV_REF_DEVICE_KEY, keys.invRefDeviceKey, 'demo-identity에 기기 가명 키가 없다');
+  assert.equal(identity?.stringData?.PEAKET_INV_REF_CONTACT_KEY, keys.invRefContactKey, 'demo-identity에 연락처 가명 키가 없다');
   // 시드·객체 목록(Secret 제외)에는 값이 아니라 환경 값 이름만 있다
   const workloadNames = new Set(DEMO_WORKLOADS.map((w) => w.name));
   assert.equal(workloadNames.size, 14, `데모 워크로드 수 ${workloadNames.size}`);
 });
 
-test('DS-12 demo-status가 견줄 기대 워크로드는 17개이고 차트 밖 셋을 포함한다', () => {
+test('DS-12 demo-status가 견줄 기대 워크로드는 18개이고 차트 밖 넷을 포함한다', () => {
   const expected = demoExpectedWorkloads();
-  assert.equal(expected.length, 17, `기대 워크로드 수 ${expected.length}`);
+  assert.equal(expected.length, 18, `기대 워크로드 수 ${expected.length}`);
   assert.deepEqual(expected.slice(0, 14).map((w) => w.name), DEMO_WORKLOADS.map((w) => w.name), '차트 워크로드 순서');
   assert.deepEqual(expected.slice(14), [
     { name: 'mock-idv', namespace: 'core', expected: 1 },
+    { name: 'mock-oidc', namespace: 'web', expected: 1 },
     { name: 'core-seatmap-worker', namespace: 'core', expected: 1 },
     { name: 'mock-malware-scanner', namespace: 'core', expected: 1 },
   ]);
@@ -554,6 +599,71 @@ test('DS-12 demo-status가 견줄 기대 워크로드는 17개이고 차트 밖 
     assert.ok(w.name && w.namespace, '워크로드 이름·네임스페이스가 비었다');
     assert.ok(Number.isInteger(w.expected) && w.expected >= 1, `${w.name}의 기대 복제 수가 0이다`);
   }
+});
+
+test('LOCAL-LOGIN ① 데모 클러스터는 모의 OIDC 제공자를 web 이미지로 띄우고 공개 경로 /mock-oidc로 잇는다', () => {
+  const app = demoAppObjects();
+  const dep = app.find((o) => o.kind === 'Deployment' && o.metadata?.name === 'mock-oidc');
+  assert.ok(dep, 'mock-oidc Deployment가 없다');
+  assert.equal(dep.metadata.namespace, 'web');
+  const container = dep.spec.template.spec.containers[0];
+  assert.equal(container.image, DEMO_WORKLOAD_IMAGES.web);
+  assert.deepEqual(container.command, ['node', 'scripts/mock-oidc.mjs', '18900']);
+  const env = Object.fromEntries((container.env ?? []).map((e) => [e.name, e.value]));
+  assert.equal(env.PEAKET_MOCK_OIDC_HOST, '0.0.0.0');
+  assert.equal(env.PEAKET_MOCK_OIDC_INTERNAL_BASE, 'http://mock-oidc.web.svc.cluster.local:18900');
+  assert.equal(env.PEAKET_MOCK_OIDC_PUBLIC_BASE, `${demoOrigins().www}/mock-oidc`);
+  assert.equal(env.PEAKET_MOCK_OIDC_PATH_PREFIX, '/mock-oidc');
+  const users = JSON.parse(env.PEAKET_MOCK_OIDC_USERS);
+  assert.deepEqual(users.kakao, { sub: 'demo-kakao-jimin', email: 'jimin@example.test' });
+  assert.deepEqual(users.google, { sub: 'demo-google-haneul', email: 'haneul@example.test' });
+  const svc = app.find((o) => o.kind === 'Service' && o.metadata?.name === 'mock-oidc');
+  assert.ok(svc, 'mock-oidc Service가 없다');
+  assert.equal(svc.metadata.namespace, 'web');
+  assert.equal(svc.spec.ports[0].port, 18900);
+  const route = routesByName(objects(), 'demo-mock-oidc');
+  assert.ok(route, 'www /mock-oidc HTTPRoute가 없다');
+  assert.deepEqual(route.spec.hostnames, ['www.peaket.example']);
+  assert.deepEqual(route.spec.rules[0].matches[0].path, { type: 'PathPrefix', value: '/mock-oidc' });
+  assert.deepEqual(route.spec.rules[0].backendRefs[0], { group: '', kind: 'Service', name: 'mock-oidc', namespace: 'web', port: 18900 });
+});
+
+test('LOCAL-LOGIN ③ 로컬 데모 본인확인은 같은 출처 /mock-idv 공개 경로로 연다', () => {
+  const app = demoAppObjects();
+  const dep = app.find((o) => o.kind === 'Deployment' && o.metadata?.name === 'mock-idv');
+  assert.ok(dep, 'mock-idv Deployment가 없다');
+  const env = Object.fromEntries((dep.spec.template.spec.containers[0].env ?? []).map((e) => [e.name, e.value]));
+  assert.equal(env.PEAKET_MOCK_IDV_PATH_PREFIX, '/mock-idv');
+  const route = routesByName(objects(), 'demo-mock-idv');
+  assert.ok(route, 'www /mock-idv HTTPRoute가 없다');
+  assert.deepEqual(route.spec.hostnames, ['www.peaket.example']);
+  assert.deepEqual(route.spec.rules[0].matches[0].path, { type: 'PathPrefix', value: '/mock-idv' });
+  assert.deepEqual(route.spec.rules[0].backendRefs[0], { group: '', kind: 'Service', name: 'mock-idv', namespace: 'core', port: 18920 });
+  const identity = parseYaml(readFileSync(join(REPO, 'deploy/envs/local/demo/identity-svc.yaml'), 'utf8'));
+  assert.equal(identity.env.PEAKET_TEST_VERIFICATION_URL, `${demoOrigins().www}/mock-idv/verify`);
+  const web = parseYaml(readFileSync(join(REPO, 'deploy/envs/local/demo/web.yaml'), 'utf8'));
+  assert.equal(web.env.PEAKET_TEST_VERIFICATION_URL, `${demoOrigins().www}/mock-idv/verify`);
+});
+
+test('LOCAL-LOGIN ② 웹 파드는 실제 소셜 로그인 설정과 모의 제공자 사용자 매핑을 받는다', async () => {
+  const web = parseYaml(readFileSync(join(REPO, 'deploy/envs/local/demo/web.yaml'), 'utf8'));
+  const env = web.env ?? {};
+  assert.equal(env.PEAKET_WEB_ORIGIN, demoOrigins().www);
+  assert.equal(env.PEAKET_COOKIE_DOMAIN, 'peaket.example');
+  assert.equal(env.PEAKET_IDENTITY_GRPC, 'identity-svc.core.svc.cluster.local:50051');
+  assert.equal(env.PEAKET_FAN_TOKEN_JWKS_URL, 'http://identity-svc.core.svc.cluster.local:8080/internal/jwks/fan.json');
+  assert.equal(env.PEAKET_TOKEN_ISSUER, 'https://identity.peaket.example');
+  const { CLIENT } = await import('../../apps/web/scripts/mock-oidc.mjs');
+  const secret = secretNamed('demo-web');
+  assert.ok(secret, 'demo-web Secret이 없다');
+  assert.equal(Buffer.from(secret.stringData.PEAKET_WEB_AUTH_SECRET ?? '', 'base64').length, 32, '웹 앱 서버 비밀은 32바이트 base64다');
+  for (const p of ['kakao', 'naver', 'google']) {
+    const up = p.toUpperCase();
+    assert.equal(env[`PEAKET_OIDC_${up}_CLIENT_ID`], CLIENT[p].id, `${p} 클라이언트 ID`);
+    assert.equal(env[`PEAKET_OIDC_${up}_ISSUER`], `http://mock-oidc.web.svc.cluster.local:18900/${p}`, `${p} 내부 발급자`);
+    assert.equal(secret.stringData[`PEAKET_OIDC_${up}_CLIENT_SECRET`], CLIENT[p].secret, `${p} 모의 클라이언트 비밀`);
+  }
+  assert.equal(demoPortEnvOverrides(demoGatewayPorts(19441)).web.PEAKET_WEB_ORIGIN, 'https://www.peaket.example:19441');
 });
 
 // ---------- W12S-03 서버 액션 키는 무대마다 만든 값을 Secret으로만(docs/review/plans/W12-ci-sec.md §3) ----------

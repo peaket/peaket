@@ -123,10 +123,10 @@ export function prepareDemoSecrets(o = {}) {
   const seed = readSeed(seedFile);
   if (existsSync(secretsFile)) {
     const secrets = JSON.parse(readFileSync(secretsFile, 'utf8'));
-    // 예전 파일(그 값을 더하기 전)에는 identity의 연계정보·pid 키, Next 서버 액션 암호화 키(W12-ci-sec)가 없다.
-    // 새로 만들지 않고 없는 값만 채워 넣는다(멱등)
+    // 예전 파일(그 값을 더하기 전)에는 identity의 연계정보·pid 키, Next 서버 액션 암호화 키(W12-ci-sec),
+    // 기기·연락처 가명 라벨 키(identity §9.1)가 없다. 새로 만들지 않고 없는 값만 채워 넣는다(멱등)
     let changed = false;
-    for (const name of ['pidHmacKey', 'ciHmacKey', 'serverActionsKey']) {
+    for (const name of ['pidHmacKey', 'ciHmacKey', 'serverActionsKey', 'webAuthSecret', 'invRefDeviceKey', 'invRefContactKey']) {
       if (!secrets[name]) {
         secrets[name] = randomBytes(32).toString('base64');
         changed = true;
@@ -174,6 +174,11 @@ export function prepareDemoSecrets(o = {}) {
     ciHmacKey: randomBytes(32).toString('base64'),
     // Next 서버 액션 암호화 키(표준 base64 32바이트, web·partner가 Secret으로 같은 값을 받는다. docs/infra.md '로컬 데모의 비밀')
     serverActionsKey: randomBytes(32).toString('base64'),
+    // 소비자 웹 앱 서버의 소셜 로그인 진행 쿠키·멱등 키 봉인 비밀(base64 32바이트, local 소셜 로그인 설정)
+    webAuthSecret: randomBytes(32).toString('base64'),
+    // identity가 기기·연락처를 가명 라벨로 묶는 키(local·ci·demo 전용, 운영은 KMS). 없으면 device_id가 비어 기기 한도가 로그인마다 늘어난다
+    invRefDeviceKey: randomBytes(32).toString('base64'),
+    invRefContactKey: randomBytes(32).toString('base64'),
     internalToken: randomBytes(32).toString('base64url'),
     queueTokenKey: `demoq${randomBytes(8).toString('hex')}:${randomBytes(32).toString('base64')}`,
     admission: { privateJwk: admission.privateJwk, jwks: publicJwksOf(admission.privateJwk) },
@@ -405,6 +410,7 @@ async function createSession(account) {
           provider_user_id: account.providerUserId,
           email: account.email,
           email_verified: true,
+          ...(account.kind === 'staff' ? { staff: true } : {}),
         },
         (err, value) => (err ? reject(err) : resolve(value)),
       );
@@ -417,7 +423,7 @@ async function createSession(account) {
 
 /**
  * 데모 인증 한 번. 표준 출력 한 줄 JSON을 돌려준다(파일에도 쓴다).
- * @param {'fan'|'admin'|'passkey'} kind @param {string} accountKey
+ * @param {'fan'|'staff'|'admin'|'passkey'} kind @param {string} accountKey
  */
 export async function demoAuth(kind, accountKey) {
   const seed = readSeed();
@@ -430,6 +436,22 @@ export async function demoAuth(kind, accountKey) {
     const pk = secrets.passkeys[accountKey];
     if (!pk) throw new Error(`${accountKey}에 패스키 시드가 없다`);
     return { accountKey, kind: 'passkey', passkey: { rpId: rpIdOf(account), credentialId: pk.credentialId, privateKey: pk.privateKeyPkcs8, userHandle: Buffer.from(demoUuid(`admin:${accountKey}`).replaceAll('-', ''), 'hex').toString('base64url'), name: pk.name } };
+  }
+  if (account.kind === 'staff') {
+    if (kind !== 'staff') throw new Error(`${accountKey}는 스태프 계정이다(demo-auth staff …)`);
+    const session = await createSession(account);
+    if (!session?.access_token) throw new Error('CreateSession 응답에 세션이 없다(연결 확인)');
+    const domain = 'staff.peaket.example';
+    return {
+      accountKey,
+      kind: 'staff',
+      accountId: session.account_id,
+      sessionId: session.session_id,
+      cookies: [
+        { name: '__Secure-peaket_staff_at', value: session.access_token, domain, path: '/', secure: true, httpOnly: true, sameSite: 'Strict' },
+        { name: '__Secure-peaket_staff_rt', value: session.refresh_token, domain, path: '/v1/staff/identity/access-tokens', secure: true, httpOnly: true, sameSite: 'Strict' },
+      ],
+    };
   }
   if (account.kind === 'fan') {
     if (kind !== 'fan') throw new Error(`${accountKey}는 팬 계정이다(demo-auth fan …)`);

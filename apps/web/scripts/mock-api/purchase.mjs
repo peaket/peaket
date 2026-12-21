@@ -119,11 +119,12 @@ export function createPurchaseMock({ now, state, priceOf = () => 110_000, orderN
         if (!found || Date.parse(found.expiresAt) <= now()) return (io.problem(404, 'hold-not-found', '홀드를 찾을 수 없습니다'), true);
         return (io.send(200, found), true);
       }
-      // 해제·연장(ADR-0254): 서명을 확인한다. holdAction=normal|gone|in-payment|down|already(연장만)
+      // 해제·연장·좌석 변경(ADR-0254): 서명을 확인한다. holdAction=normal|gone|in-payment|down|already(연장만)
       const extension = /^\/v1\/holds\/([^/]+)\/extension$/.exec(p);
-      if ((readHold && req.method === 'DELETE') || (extension && req.method === 'POST')) {
+      const seatsPatch = /^\/v1\/holds\/([^/]+)\/seats$/.exec(p);
+      if ((readHold && req.method === 'DELETE') || (extension && req.method === 'POST') || (seatsPatch && req.method === 'PATCH')) {
         const { send, problem } = io;
-        const id = (extension ?? readHold)[1];
+        const id = (seatsPatch ?? extension ?? readHold)[1];
         void (async () => {
           const raw = await readRaw(req);
           const bad = verify(req, p + url.search, raw);
@@ -134,6 +135,42 @@ export function createPurchaseMock({ now, state, priceOf = () => 110_000, orderN
           if (mode === 'gone' || !found) return problem(404, 'hold-not-found', '홀드를 찾을 수 없습니다');
           if (mode === 'in-payment') return problem(409, 'hold-in-payment', '결제가 진행 중인 홀드입니다');
           if (mode === 'down') return problem(503, 'seat-store-unavailable', '잠시 후 다시 시도해 주세요', { 'retry-after': '1' });
+          if (seatsPatch) {
+            let body = {};
+            try {
+              body = raw.length ? JSON.parse(raw.toString('utf8')) : {};
+            } catch {
+              return problem(400, 'invalid-request', '요청 본문이 틀렸습니다');
+            }
+            const add = Array.isArray(body?.add) ? body.add : [];
+            const remove = Array.isArray(body?.remove) ? body.remove : [];
+            if (add.length === 0 && remove.length === 0) return problem(400, 'invalid-request', '바꿀 좌석이 없습니다');
+            if (add.some((s) => remove.includes(s))) return problem(400, 'invalid-request', '같은 좌석을 추가와 제거에 함께 넣었습니다');
+            const recent = add.filter((s) => !found.seatIds.includes(s) && (released.get(s) ?? 0) > now());
+            if (recent.length > 0) {
+              return problem(409, 'seat-recently-released', '방금 놓은 좌석입니다', {}, {
+                recentlyReleasedSeats: recent,
+                reholdAvailableAt: new Date(Math.max(...recent.map((s) => released.get(s) ?? now()))).toISOString(),
+              });
+            }
+            if (mode === 'already') return problem(409, 'hold-in-payment', '결제가 진행 중인 홀드입니다');
+            const next = new Set(found.seatIds);
+            for (const s of remove) next.delete(s);
+            for (const s of add) next.add(s);
+            if (next.size === 0) {
+              for (const s of found.seatIds) released.set(s, now() + REHOLD_MS);
+              holds.delete(id);
+              return send(204, undefined);
+            }
+            const seatIds = [...next].sort();
+            const seats = seatIds.map((seatId) => seatOf(seatId, holdEvents.get(id) ?? ''));
+            found.seatIds = seatIds;
+            found.seats = seats;
+            found.totalAmount = seats.reduce((n, s) => n + s.price, 0);
+            found.fencingToken = (found.fencingToken ?? 0) + 1;
+            for (const s of remove) if (!next.has(s)) released.set(s, now() + REHOLD_MS);
+            return send(200, found);
+          }
           if (extension) {
             if (!found.extendable || mode === 'already') return problem(409, 'hold-already-extended', '이미 연장한 홀드입니다');
             found.expiresAt = new Date(Date.parse(found.expiresAt) + 180_000).toISOString();
@@ -172,7 +209,7 @@ export function createPurchaseMock({ now, state, priceOf = () => 110_000, orderN
           const eventId = holdEvents.get(orderHolds.get(orderId));
           const back = `${url.searchParams.get('webOrigin') ?? process.env.PEAKET_WEB_ORIGIN ?? 'http://localhost:3000'}/booking/${encodeURIComponent(eventId)}/checkout/return?order=${encodeURIComponent(orderId)}&pg=SIMULATOR`;
           const held = holds.get(orderHolds.get(orderId));
-          const response = { attemptId: randomUUID(), pg: 'SIMULATOR', switched: false, holdExpiresAt: held?.expiresAt, allowedPayMethods: ['CARD'], checkout: { clientKey: 'sim_ck_mock', customerKey: 'mock-customer', orderId, orderName: orderNameOf(eventId), amount: entry.order.amount, successUrl: back, failUrl: back } };
+          const response = { attemptId: randomUUID(), pg: 'SIMULATOR', switched: false, holdExpiresAt: held?.expiresAt, allowedPayMethods: ['CARD', 'EASY_PAY', 'TRANSFER', 'MOBILE'], checkout: { clientKey: 'sim_ck_mock', customerKey: 'mock-customer', orderId, orderName: orderNameOf(eventId), amount: entry.order.amount, successUrl: back, failUrl: back } };
           rows.push(response.attemptId);
           attempts.set(orderId, rows);
           attemptKeys.set(idemKey, { fp: raw.toString('utf8'), response });

@@ -87,7 +87,7 @@ function loopbackBase(target, name) {
 }
 
 /** 요청의 관리 액세스 토큰(쿠키 → Bearer 차례, gw-ops extractFrom) */
-function accessTokenOf(req) {
+export function accessTokenOf(req) {
   const cookie = req.headers.cookie;
   if (typeof cookie === 'string') {
     for (const part of cookie.split(';')) {
@@ -145,7 +145,7 @@ export async function identityHeadersOf(token, keyOf, o) {
 }
 
 /** identity-svc 관리 공개키 묶음을 읽어 kid로 찾는다(5분 보관, 모르는 kid면 한 번 다시 읽는다) */
-function jwksReader(base) {
+export function jwksReader(base) {
   let cache = { at: 0, keys: [] };
   const load = async () => {
     const r = await fetch(new URL('/internal/jwks/admin.json', base), { redirect: 'error' });

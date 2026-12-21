@@ -134,7 +134,8 @@ node --test "tools/local/*.test.mjs"
 | `fraud-approval-seed.mjs` | F-04-15-stage 합성 `FRAUD_ACTION` 승인 업무 시드(`--check`·`--apply`). ops DB에 묶음·사건·승인 업무를, identity DB에 대상 팬 계정의 `account`·`identity_verification` 행을 넣는다(아래 '합성 승인 업무 시드') |
 | `demo-seed.mjs` | `deploy/envs/demo/seed/base.yaml` 검사(`--check`)·적용(`--apply`). 부트스트랩 Job 뒤 공개·관리 API로 시드하고 개수를 다시 읽습니다. 로컬 데모 예외로 공연장·스태프 배정은 직접 SQL로 넣습니다(README '로컬 데모 전용 예외') |
 | `e2e/demo-stage.e2e.mjs` | `demo`→`demo-seed`→게이트웨이 응답→`demo-down` 연기 시험(시험 담당 몫, 계획 §6 DS-07~10) |
-| `demo.mjs` | BAT-086 한 명령 데모 재현: `all`·`doctor`·`plan`·`up`·`seed`·`play`·`status`·`compat`·`cloud-plan`·`down`. 선행이 없으면 닫힌 실패(exit 1), 모르는 인자·시나리오는 exit 2 |
+| `demo.mjs` | BAT-086 한 명령 데모 재현과 수동 테스트 도우미: `all`·`doctor`·`plan`·`up`(무대+기본 시드)·`seed`·`fixtures`·`open`·`play`·`status`·`compat`·`cloud-plan`·`down`. 선행이 없으면 닫힌 실패(exit 1), 모르는 인자·시나리오는 exit 2 |
+| `demo-manual-fixtures.mjs` | `demo.mjs fixtures`의 수동 테스트용 추가 시드: 찜·문의·CS 케이스·후기·실제 구매 흐름의 티켓·판매 검토 대기 공연. 기본 시드·자동 시나리오는 건드리지 않고 결정적 ID로 멱등하게 넣는다 |
 | `demo/scenarios.mjs` | S1~S9 정의(화면 번호·계정·선행·결과 확인). `plan --check`가 정본 d5 §10.6 표와 대조 |
 | `demo/runner.mjs` | Playwright 재생기: 시나리오마다 새 맥락, 조건 기다리기, 실패 그림, S1~S9 실제 API·화면 재생(증거 전용 화면은 `evidenceOnlyScreens`) |
 | `demo/measure.mjs` | 측정 Markdown(`docs/review/measurements/BAT-086-demo.md` 정본 + 실행별 `BAT-086-demo-<runId>.md`)과 비밀 가리기 |
@@ -166,6 +167,7 @@ node tools/local/dev-stack.mjs status
 
 ```bash
 node tools/local/cluster.mjs demo [--skip-build] [--only <목록>]
+node tools/local/cluster.mjs demo-update <목록> [--skip-build]
 node tools/local/cluster.mjs demo-seed [--check|--apply] [--json]
 node tools/local/cluster.mjs demo-status [--json]
 node tools/local/cluster.mjs demo-down
@@ -173,13 +175,16 @@ node tools/local/cluster.mjs demo-down
 
 BAT-086 재현 스크립트가 도는 **로컬 데모 무대**를 올립니다(계획 `docs/review/plans/BAT-087.md`, 정본 `docs/infra.md` §3 '로컬 데모 무대'). 클러스터는 `lane4-demo`, kubeconfig는 `.cache/peaket-tools/kubeconfig-lane4-demo`이고 다른 갈래의 `peaket`·`lane4-*` 클러스터는 건드리지 않습니다. `demo`가 ① 이미지 14개(새 이미지 10개·도구 1개 + `bundle`·`ops-svc`·`pg-simulator`) 빌드·kind 적재 ② 네임스페이스 여섯과 `peaket-local`(`queue`·`purchase`·`ticket`·`trust`·`core`·`web`·`peaket-local`) ③ 로컬 S3(moto, `deploy/local/aws.yaml`)와 `peaket-image` 버킷 ④ PostgreSQL 하나(논리 DB 여섯)·Valkey·Kafka 토픽·Secret·모의 악성 코드 검사기 ⑤ 마이그레이션 잡 ⑥ 공용 차트 14개(image-worker 포함) ⑦ 실제 백엔드를 보는 게이트웨이 ⑧ 준비 대기까지 합니다. 중간에 하나라도 실패하면 그 자리에서 멈추고 exit 1이며 '준비됨'을 찍지 않습니다.
 
+- **고른 워크로드만 빠르게 반영**: 이미 떠 있는 무대에서 화면이나 서비스 하나를 고쳤으면 `demo-update`를 쓴다. 예: `node tools/local/cluster.mjs demo-update web,queue-room`는 그 두 이미지만 빌드·kind 적재하고 그 두 워크로드만 Helm으로 갱신·재시작한다. DB 마이그레이션·Secret·게이트웨이·시드를 다시 하지 않는다. `bundle`·`ops-svc`·`pg-simulator`처럼 이미지를 재사용하는 워크로드와 `core-svc`/`image-worker`처럼 같은 이미지를 쓰는 워크로드는 함께 반영한다. 변경된 이미지만 모두 다시 구울 때보다 훨씬 짧다.
 - **이미지**: `peaket/<워크로드>:demo`, `pullPolicy: Never`. 새 이미지는 `services/{identity-svc,ticket-svc,trust-svc,core-svc,realtime-gw}`와 `apps/{web,partner,console-host,scanner}`,`apps/web/queue-room`의 Dockerfile 10개입니다. `node tools/local/demo-images.mjs --check`가 폴더·기본 이미지 다이제스트·`latest` 없음·비루트 사용자·`.dockerignore` 예외를 정적으로 보고, `--build`는 Docker 잠금 안에서만 부릅니다. `bundle`(queue·admission·purchase·payment), `ops-svc`, `pg-simulator`는 기존 이미지를 그대로 씁니다. `image-worker`는 새로 굽지 않고 `core-svc`의 데모 이미지를 다른 진입점(`dist/image-worker/main.js`)으로 씁니다.
 - **이미지 처리(LCH-150 T1)**: core-svc는 `image-worker.core:50051`과 moto S3 `peaket-image` 버킷을 보고, image-worker는 core-svc에서만 50051로 들어오며 나가는 통신은 `peaket-local/aws:5000`과 S3 VPC 443만 엽니다. 모의 검사기는 `mock-malware-scanner.mjs`를 ConfigMap으로 마운트해 100ms마다 새 객체에 `GuardDutyMalwareScanStatus` 태그를 붙이고(비밀 없음), image-worker는 태그가 붙기 전 경합을 없애려고 `PEAKET_IMAGE_SCAN_WAIT_MS=5000`까지 다시 읽습니다(기본 0은 제품 동작 그대로).
 - **환경**: `PEAKET_ENV=local`입니다(`demo`가 아닙니다: 합본은 `local`·`ci`에서만 시작하고 identity KMS·웹 모의 OIDC 제공자도 local 전제입니다).
-- **호스트·포트**: 정본 이름에 이 PC 포트를 붙입니다(`https://www.peaket.example:18441`~`https://scanner.peaket.example:18445`). identity gRPC는 `127.0.0.1:19051`, 모의 본인확인기관은 `127.0.0.1:18920`입니다. 브라우저는 Playwright `--host-resolver-rules=MAP *.peaket.example 127.0.0.1`·`ignoreHTTPSErrors: true`, 사람은 hosts 파일을 씁니다(아래 표).
-- **인증**: `node tools/local/demo-auth.mjs fan <accountKey>`·`admin <accountKey>`가 표준 출력 한 줄 JSON `{ accountKey, kind, cookies, passkey? }`를 냅니다. 팬은 identity gRPC `CreateSession`, 관리·파트너는 공개 로그인 API(비밀번호→TOTP)입니다. 모의 OIDC 제공자는 올리지 않습니다. 값은 `.cache/peaket-tools/demo-secrets/`(0600)에만 있습니다.
+- **호스트·포트**: 정본 이름에 이 PC 포트를 붙입니다(`https://www.peaket.example:18441`~`https://scanner.peaket.example:18445`). identity gRPC는 `127.0.0.1:19051`, 모의 본인확인기관은 `127.0.0.1:18920`이고 브라우저에서는 www 같은 출처 `/mock-idv/verify`로도 엽니다(HTTPS 화면의 혼합 콘텐츠 차단 회피). 브라우저는 Playwright `--host-resolver-rules=MAP *.peaket.example 127.0.0.1`·`ignoreHTTPSErrors: true`, 사람은 hosts 파일을 씁니다(아래 표).
+- **인증**: `node tools/local/demo-auth.mjs fan <accountKey>`·`admin <accountKey>`가 표준 출력 한 줄 JSON `{ accountKey, kind, cookies, passkey? }`를 냅니다. 팬은 identity gRPC `CreateSession`, 관리·파트너는 공개 로그인 API(비밀번호→TOTP)입니다. 브라우저에서 직접 로그인할 때는 web 이미지로 띄운 모의 OIDC 제공자(`web/mock-oidc`, www 호스트 `/mock-oidc`)를 거치며 값·비밀은 `.cache/peaket-tools/demo-secrets/`(0600)에만 있습니다. 이 제공자는 로컬 데모에만 넣고 운영·클라우드에는 넣지 않습니다.
+- **사람 인증(Turnstile)**: 로컬 데모 web·queue-room 이미지는 Cloudflare Turnstile 공개 테스트 sitekey(`1x00000000000000000000AA`, 항상 통과)를 빌드 인자로 굽습니다. queue-room nginx CSP가 `challenges.cloudflare.com` 스크립트·프레임을 허용합니다. www 게이트웨이도 `/_q/`·`/queue/{id}`·`/shop/{id}/queue`를 queue-room으로 보내 같은 출처에서 웹이 저장한 사전 검증 토큰을 읽게 합니다. 로컬 trust-svc는 비밀키를 두지 않아 검증 보류(PENDING)로 동작합니다.
+- **좌석맵 파일**: `www` 게이트웨이의 `demo-www-seatmap` 라우트가 `/v1/events/{id}/seatmap-layouts/{판}.json`을 core-svc로 보내고, core-svc가 공개 파일 저장소(`PEAKET_PUBLIC_FILE_DIR` 아래 `public/`)에서 읽어 immutable로 답합니다. 운영은 `www` 배포의 정적 S3/CDN 파일입니다. 판매 설정 사본의 `layoutVersion`은 core DB `event`·`venue`에서 읽어 직접 선택 회차에만 싣습니다(ADR-0478).
 - **실제 알림 발송(선택)**: 데모 비밀 파일 `.cache/peaket-tools/demo-secrets/secrets.json`의 `notify`에 SES·Solapi 값을 넣으면 `demoNotifyEnv`가 Secret `demo-core`로만 옮깁니다. `notify.sms.webhookSecret`에는 원래 비밀이 아니라 Secrets Manager에 넣는 것과 같은 `SHA1(secret)`의 소문자 hex 40자를 넣습니다(런북 §5 단계 4, 원래 비밀은 Solapi 콘솔에만). 이때 `notify.testAllowlist`(글자 또는 배열, 받아도 되는 번호·메일)가 `PEAKET_NOTIFY_TEST_ALLOWLIST`로 함께 가야 하고, 목록이 메일(ses)·문자(solapi) 채널을 덮지 않으면 core-svc가 시작하지 않습니다(ADR-0420 결정 1, 런북 `docs/runbooks/F-06-6-notify-providers.md` §6).
-- **시드**: `demo-seed --check`가 참조·비밀 없음·개수 계약을 보고, `--apply`가 부트스트랩 Job 둘 뒤 공개·관리 API로 공연·회차·좌석맵·기기·판매 승인을 넣습니다. 승인 전에 purchase-svc가 읽는 좌석맵 판 파일(`/tmp/seatmaps/{eventId}.json`)을 `kubectl exec`로 bundle 파드에 채웁니다(로컬 데모 전용 예외). 두 번 적용해도 개수가 같고, 두 번째에는 좌석맵을 다시 PUT하지 않지만 판 파일은 다시 씁니다. `--json`은 `created`(`counts`, `purchaseSeatMaps` 포함)·`total`·`eventIds`를 냅니다. 첫 관리자·promoter만 부트스트랩 예외이고 **감사 기록이 남지 않습니다(한계)**.
+- **시드**: `demo-seed --check`가 참조·비밀 없음·개수 계약을 보고, `--apply`가 부트스트랩 Job 둘 뒤 공개·관리 API로 공연·회차·좌석맵·기기·판매 승인을 넣습니다. 승인 전에 purchase-svc가 읽는 좌석맵 판 파일(`/tmp/seatmaps/{eventId}.json`)을 `kubectl exec`로 bundle 파드에 채웁니다(로컬 데모 전용 예외). 두 번 적용해도 개수가 같고, 두 번째에는 좌석맵을 다시 PUT하지 않지만 판 파일은 다시 씁니다. `--json`은 `created`(`counts`, `purchaseSeatMaps` 포함)·`total`·`eventIds`를 냅니다. 첫 관리자·promoter만 부트스트랩 예외이고 **감사 기록이 남지 않습니다(한계)**. 이어서 `demo.mjs up`은 `fixtures`(수동 시드)까지 자동 적용합니다.
 - **로컬 데모 전용 예외(직접 SQL)**: 파트너 공연 목록·상세·스태프 초대 API가 아직 core-svc에 없어(HOT-260·R-548), 로컬 데모 시드만 공연장(`place`)과 스태프 배정(`staff_assignment`)을 직접 SQL로 넣고 기존 공연·회차·스태프를 찾는 읽기도 SQL로 합니다. 공연·회차·좌석맵·기기는 공개·관리 API로만 만듭니다. 판매 심사 제출은 BAT-616의 `POST /v1/partner/productions/{productionId}/sale-review`를 씁니다. 좌석맵 판 파일은 core의 `/var/peaket/public`과 purchase의 `/tmp/seatmaps`가 달라 시드가 bundle 파드에 직접 씁니다(운영은 LCH-080이 정합니다). 이 예외는 운영·클라우드에 쓰지 않습니다.
 - **알림 한 줄기(F-06-1, ADR-0421 결정 4)**: identity Outbox 릴레이(`identity-svc-outbox-relay`, 복제 1)를 켜고 Kafka 토픽에 `identity.login-methods-changed`·`identity.accounts-merged`와 세션 종료 사건 `control.sessions-terminated`(`v1-objects.mjs`의 `DEMO_EXTRA_KAFKA_TOPICS`, v1 무대 목록에는 없음)를 더합니다. 릴레이는 Outbox를 차례대로 보내므로 토픽 하나가 없으면 뒤 사건이 모두 막힙니다. core-svc는 gRPC 50051에서 병합 확인과 병합 통지를 받습니다. 릴레이는 `demo-status`의 준비 목록에 넣지 않습니다. 알림 kind 시험의 덧씌우기는 `tools/local/e2e/notify-stage.mjs`입니다.
 - **정리**: `demo-down`은 데모 네임스페이스 여섯과 `peaket-local`(moto)을 지우고 `lane4-demo` 클러스터는 남깁니다. 두 번 불러도 exit 0입니다.
@@ -209,6 +214,32 @@ node tools/local/demo.mjs all
 - **측정**: `all`은 `docs/review/measurements/BAT-086-demo.md`(정본)와 실행별 `BAT-086-demo-<runId>.md`에 커밋·날짜·PC·도구 판·콜드 스타트(명령 시작~첫 화면)·전체 시간·시나리오별 결과·정리 결과를 씁니다. 실패한 실행도 지우지 않고 실패 단계를 남깁니다. `play`만 돌리면 정본을 덮지 않고 `docs/review/measurements/play/`에 씁니다. `--seed-only`·`--skip-play`처럼 0건 실행은 '건너뜀'으로 적고 통과로 세지 않습니다. 비밀·토큰·쿠키는 싣지 않습니다.
 - **호환 시연**: `node tools/local/demo.mjs compat`는 임시 `git clone --shared`에서 같은 커밋 통과와 `v0.0.0` 태그와 견준 깨짐(응답 필드 하나 삭제) 검출을 보입니다(계획의 `v0.0.0-demo`는 출시 태그 규칙 vX.Y.Z 밖이라 v0.0.0을 씁니다). 실제 저장소·원격·태그는 건드리지 않고, Docker가 없으면 exit 2입니다.
 - **한계**: S7의 2인 승인은 API 세션 둘(브라우저 맥락 하나)입니다. S8은 보존한 DPoP 키로 기기를 등록하지만 실제 카메라·기기는 쓰지 않습니다. Docker·kind 실행은 Docker 잠금(`bash D:/ticketpass-locks/lock.sh take docker <갈래-묶음>`) 안에서 합니다.
+
+## 수동 테스트 데이터와 계정 열기(로컬 데모)
+
+`lane4-demo`를 사람이 직접 눌러 보기 위한 추가 데이터와 브라우저 열기 도우미다. 자동 시나리오(`play`·`all`)와 클라우드 데모는 기본 시드만 쓰므로 영향받지 않는다.
+
+```bash
+node tools/local/demo.mjs up          # 무대를 올리고(이미 있으면 재사용) 기본 시드와 수동 시드를 자동 적용
+node tools/local/demo.mjs fixtures    # 수동 테스트용 데이터를 멱등하게 추가(두 번 돌려도 중복 없음)
+node tools/local/demo.mjs open jimin --path /my/tickets
+node tools/local/demo.mjs open stella-admin --origin partner
+node tools/local/demo.mjs open sujin --origin console
+```
+
+- **`up`**: 클러스터가 이미 준비돼 있어도 `demo-seed --apply`를 자동으로 불러 공연·배너가 빈 화면으로 남지 않게 하고, 이어서 `fixtures`도 적용해 홈 coming soon·검색 조건·굿즈 스토어가 바로 채워지게 한다.
+- **`fixtures`로 들어가는 것**: 위 수동 데이터에 더해 홈 coming soon·검색 필터용 오픈 예정 공연 3개(연극·클래식·기타, 서로 다른 공연장·일정), 파트너 상품 3개(응원봉·티셔츠·프로그램북, 게시 상태), 팬 `jimin`의 찜 2개·문의 1건(CS 케이스 포함)·E-1 공개 후기 1건·E-1 실제 구매 티켓(2좌석)·파트너 `stella-admin`이 제출한 판매 검토 대기 공연 1건. 티켓은 실제 공개 API 구매 흐름(대기열→좌석 홀드→주문→결제→발권)으로 만들며, 이미 있으면 다시 만들지 않는다.
+- **소셜 로그인(로컬 전용)**: `/login`의 제공자 버튼은 클러스터 안 `web` 이미지로 띄운 모의 OIDC 제공자와 실제 로그인 경로를 탄다. 카카오는 시드 팬 `jimin`(`demo-kakao-jimin`), 구글은 `haneul`(`demo-google-haneul`)로 로그인되고, 네이버는 새 계정으로 가입 흐름부터 시작한다. 모의 OIDC는 `lane4-demo`의 web 이미지·`demo-web` Secret으로만 들어가며 운영·클라우드 경로에는 없다. 브라우저는 `https://www.peaket.example:18441/mock-oidc/...`의 같은 출처 인가 주소로 간다.
+- **카카오톡 공유**: 로컬 web 이미지를 빌드할 때 `apps/web/.env.social.local`(또는 환경 변수)의 공개 `NEXT_PUBLIC_KAKAO_JS_KEY`를 빌드 인자로 넣는다. 값이 없으면 기존 주소 복사 폴백을 유지하며, 실제 공유 창은 카카오 콘솔 웹 도메인에 로컬 데모 출처(`https://www.peaket.example:18441`)가 등록돼 있어야 열린다.
+- **장소 지도**: 공연 상세 장소 섹션은 카카오 지도 JavaScript SDK로 지도와 표식을 그리고, 키가 없거나 SDK를 싣지 못하면 오픈스트리트맵 삽입 지도로 위치를 유지한다(ADR-0501). 같은 `NEXT_PUBLIC_KAKAO_JS_KEY` 앱에서 카카오 콘솔의 지도/로컬 서비스를 켜고 웹 도메인(`https://www.peaket.example:18441`)을 등록해야 실제 카카오 지도가 뜬다. 꺼져 있으면 SDK가 `403 App disabled OPEN_MAP_AND_LOCAL service`로 거절된다. 로컬 데모 공연장 다섯 곳의 주소는 가짜라서 이름별 서울 좌표를 쓴다.
+- **브라우저 HTTPS 인증서**: 게이트웨이 인증서는 클러스터를 만들 때 이 PC에서 만든 자체 서명 인증서다. `www`에서 경고를 넘겨도 `api.peaket.example` 등 다른 호스트는 브라우저가 따로 신뢰하지 않아 검색·로그인 요청이 `net::ERR_CERT_AUTHORITY_INVALID`로 실패한다. `.cache/peaket-tools/demo-contract.json`의 `caPem`을 파일로 저장해 현재 사용자 신뢰된 루트에 넣고 브라우저를 다시 시작한다(Windows: `certutil -user -addstore Root <파일>`). 클러스터를 새로 만들면 인증서가 바뀌므로 다시 넣는다.
+- **`open <계정>`**: 제품 앱에 우회 경로를 만들지 않고, `demo-auth`가 만든 세션 쿠키를 Playwright Chromium 창에 넣어 열어 준다. 관리자 계정은 데모 패스키를 가상 인증기로 등록한다. `--origin`을 생략하면 팬은 `www`, 파트너 관리자·구성원은 `partner`, 그 밖의 운영 계정은 `console`으로 열린다. `--origin scanner`·`--origin queue`도 고를 수 있다. 창을 닫으면 명령이 끝난다.
+- **계정(시드 비밀은 `.cache/peaket-tools/demo-secrets/`에만 있음)**: 팬 `jimin`·`haneul`·`doyun`·`newbie`, 운영 `sujin`(commander)·`minho`(operator)·`seoyeon`(viewer)·`daeun`(cs_agent)·`jun`(cs_lead)·`second-commander`, 파트너 `stella-admin`·`stella-member`. 패스키 계정은 `sujin`·`second-commander`·`stella-admin`.
+- **화면별로 보이는 것**:
+  - 팬: 홈 배너 3개·공연 7개(판매 중 4 + coming soon 3), 굿즈 스토어 상품 3개, 공연 상세의 후기 1건, `/my/likes` 찜 2개, `/inquiries` 문의 1건, `/my/orders`·`/my/tickets` 구매 1건과 ISSUED 티켓 2장, 스캐너는 `haneul` 배정(E-1)과 기기 7대.
+  - 파트너(`stella-admin`): 공연 목록 8개(기본 4 + coming soon 3 + `수동 테스트용 신규 공연`), 판매 검토 대기 1건, 상품 목록 3개.
+  - 관제(`sujin`·`minho`): `/sale-reviews` 판매 검토 대기 1건, `/cs/inbox` 문의 케이스 1건, `/dashboard`·`/commands`·`/audit`는 기존 시드 계정으로 확인.
+- **한계**: `fixtures`는 로컬 `lane4-demo` DB에만 쓰는 보조 데이터이고 운영·클라우드 경로에 넣지 않는다. 후기는 공연 종료 전 공개 후기 API가 막으므로 로컬 데모에서만 직접 SQL로 넣는다. 굿즈 이미지는 현재 상품 속성 스키마가 허용하지 않아 기본 아이콘으로 보인다. 실제 결제·알림 발송·실기기 스캔은 하지 않는다.
 
 ## 합성 승인 업무 시드(F-04-15-stage)
 

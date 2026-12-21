@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { staticAppHeaders } from '@peaket/config/headers/security-headers.mjs';
 import { opsProxyMiddleware } from './ops-proxy.mjs';
+import { consoleAccessGate, isProtectedConsolePath } from './access-gate.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../dist');
 const TYPES = {
@@ -39,7 +40,8 @@ export function createPreviewServer(o = {}) {
   const opsApi = env.PEAKET_OPS_API_ORIGIN;
   const headers = staticAppHeaders('console', opsApi ? { origins: { opsApi } } : {});
   const proxy = opsProxyMiddleware(env);
-  const handler = (req, res) => {
+  const gate = consoleAccessGate(env);
+  const handler = async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://preview.local');
     // CSP·Trusted Types 보고를 받는 자리(preview는 저장하지 않고 204로 받는다). 이 자리가 없으면 브라우저가
     // report-to csp POST를 405로 받아 콘솔에 'Failed to load resource' 오류를 남긴다(WebKit에서 확인).
@@ -60,6 +62,12 @@ export function createPreviewServer(o = {}) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { allow: 'GET, HEAD' });
+      res.end();
+      return;
+    }
+    // 비로그인 화면 요청은 SPA 셸을 내보내기 전에 /login으로 보낸다(보호 화면이 잠깐 보이지 않게)
+    if (req.method === 'GET' && isProtectedConsolePath(url.pathname) && !(await gate.authorized(req).catch(() => false))) {
+      res.writeHead(302, { ...headers, location: '/login', 'cache-control': 'no-store' });
       res.end();
       return;
     }
@@ -90,9 +98,15 @@ export function createPreviewServer(o = {}) {
     }
     createReadStream(file).pipe(res);
   };
+  const safe = (req, res) => {
+    void handler(req, res).catch(() => {
+      if (!res.headersSent) res.writeHead(500, headers);
+      res.end();
+    });
+  };
   const pfx = env.PEAKET_PREVIEW_TLS_PFX?.trim();
-  if (pfx) return createHttpsServer({ pfx: readFileSync(pfx), passphrase: env.PEAKET_PREVIEW_TLS_PFX_PASSPHRASE || undefined }, handler);
-  return createServer(handler);
+  if (pfx) return createHttpsServer({ pfx: readFileSync(pfx), passphrase: env.PEAKET_PREVIEW_TLS_PFX_PASSPHRASE || undefined }, safe);
+  return createServer(safe);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

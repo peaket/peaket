@@ -25,8 +25,8 @@ const KUBECONFIG = process.env.PEAKET_KUBECONFIG || join(DEFAULT_ROOT, `kubeconf
 const CLUSTER_CLI = join(REPO, 'tools', 'local', 'cluster.mjs');
 const SEED_CLI = join(REPO, 'tools', 'local', 'demo-seed.mjs');
 const AUTH_CLI = join(REPO, 'tools', 'local', 'demo-auth.mjs');
-/** demo-status가 견줄 기대(차트 14 + 차트 밖 셋) */
-const EXPECTED_WORKLOADS = 17;
+/** demo-status가 견줄 기대(차트 14 + 차트 밖 넷) */
+const EXPECTED_WORKLOADS = 18;
 /** 마이그레이션 잡 여섯(계획 §5는 다섯이라 적었지만 실제 구현은 identity·ticket·core·ops·purchase·payment 여섯이다) */
 const MIGRATION_JOBS = ['demo-migrate-identity', 'demo-migrate-ticket', 'demo-migrate-core', 'demo-migrate-ops', 'demo-migrate-purchase', 'demo-migrate-payment'];
 const MAX_BUFFER = 256 * 1024 * 1024;

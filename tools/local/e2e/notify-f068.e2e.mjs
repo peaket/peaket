@@ -193,7 +193,7 @@ function bookingFlow() {
     // 남은 이메일·웹 푸시 작업이 없어질 때까지(그 뒤에 줄 수를 세면 '둘째 줄 없음'을 시간이 아니라 조건으로 본다)
     await waitFor(async () => (await pendingJobs(order.id)).length === 0, { what: '그 주문의 이메일·웹 푸시 작업이 모두 끝남', timeoutMs: WAIT_MS, diagnose });
     const items = await orderItems(order.id);
-    const seats = orderSeatLabels(order, items);
+    const seats = await orderSeatLabels(order, items);
     return {
       jimin,
       order,

@@ -1,5 +1,5 @@
 // BAT-087 데모 무대의 객체·값(로컬 kind). 클러스터를 부르지 않는 순수 함수다(시험: demo-objects.test.mjs).
-// - 워크로드: 서비스 5(새 이미지) + bundle·ops-svc·pg-simulator(기존 이미지) + 앱 5 + mock-idv
+// - 워크로드: 서비스 5(새 이미지) + bundle·ops-svc·pg-simulator(기존 이미지) + 앱 5 + mock-idv·mock-oidc
 // - 저장소: PostgreSQL 하나(purchase)에 논리 DB 셋, Valkey 하나(대기열·좌석·세션), Kafka 토픽 여섯
 // - 게이트웨이: deploy/gateways의 실제 HTTPRoute·ReferenceGrant를 그대로 올리고, 데모에만 필요한 것(앱 리스너·대기실 라우트·
 //   포트 붙은 출처·bundle이 사는 purchase 네임스페이스로의 backendRef)만 더한다. 대역 백엔드(gateway-echo)는 쓰지 않는다
@@ -15,6 +15,20 @@ export const DEMO_CLUSTER = 'lane4-demo';
 export const DEMO_SEED_FILE = 'deploy/envs/demo/seed/base.yaml';
 export const DEMO_OVERLAY_DIR = 'deploy/envs/local/demo';
 export const DEMO_SECRETS_DIR = '.cache/peaket-tools/demo-secrets';
+/** 로컬 데모 모의 OIDC 제공자(운영·클라우드에는 넣지 않는다) */
+export const DEMO_MOCK_OIDC = Object.freeze({
+  name: 'mock-oidc',
+  namespace: 'web',
+  port: 18900,
+  pathPrefix: '/mock-oidc',
+  internalBase: 'http://mock-oidc.web.svc.cluster.local:18900',
+  clientSecret: (provider) => `${provider}-secret-${'x'.repeat(16)}`,
+});
+export const DEMO_MOCK_OIDC_USERS = Object.freeze({
+  kakao: Object.freeze({ sub: 'demo-kakao-jimin', email: 'jimin@example.test' }),
+  naver: Object.freeze({ sub: 'demo-naver-local', email: 'naver-local@example.test' }),
+  google: Object.freeze({ sub: 'demo-google-haneul', email: 'haneul@example.test' }),
+});
 /** 데모 네임스페이스 여섯(deploy/gateways의 ReferenceGrant와 같은 이름) */
 export const DEMO_NAMESPACES = Object.freeze(['queue', 'purchase', 'ticket', 'trust', 'core', 'web']);
 /** 공용 AWS 흉내 서버(moto S3)가 사는 네임스페이스. 데모가 만들고 demo-down이 함께 지운다 */
@@ -62,6 +76,13 @@ export const demoGatewayPorts = (base = demoGatewayBasePort()) =>
 export const DEMO_GATEWAY_PORTS = demoGatewayPorts(DEMO_GATEWAY_BASE_PORT);
 /** 업무 gRPC(identity)와 모의 기관의 kind 노드 포트·이 PC 포트 */
 export const DEMO_PORTS = Object.freeze({ grpc: 19051, grpcNodePort: 30051, idv: 18920, idvNodePort: 30189 });
+/** 로컬 데모 모의 본인확인기관(같은 출처 www의 /mock-idv 경로로 연다) */
+export const DEMO_MOCK_IDV = Object.freeze({
+  name: 'mock-idv',
+  namespace: 'core',
+  port: DEMO_PORTS.idv,
+  pathPrefix: '/mock-idv',
+});
 /** 정본 호스트 이름(deploy/gateways의 리스너 그대로) */
 export const DEMO_HOSTS = Object.freeze({
   www: 'www.peaket.example',
@@ -93,6 +114,7 @@ export function demoPortEnvOverrides(ports = demoGatewayPorts()) {
   const o = demoOrigins(ports);
   // 소비자 웹의 CSP connect-src는 요청마다 이 값으로 만든다(포트 없는 기본값이면 브라우저가 API 출처를 막는다)
   const web = {
+    PEAKET_WEB_ORIGIN: o.www,
     PEAKET_CSP_ORIGINS: JSON.stringify({
       api: o.api,
       queue: o.queue,
@@ -520,6 +542,9 @@ export function demoSecrets(o) {
       // 연계정보·pid HMAC 키(local 전용 설정값 키, 운영은 KMS)
       PEAKET_PID_HMAC_KEY: k.pidHmacKey,
       PEAKET_CI_HMAC_KEY: k.ciHmacKey,
+      // 기기·연락처 가명 라벨 키(local 전용 설정값 키, 운영은 KMS). 없으면 device_id가 비어 로그인마다 새 기기로 센다
+      ...(k.invRefDeviceKey ? { PEAKET_INV_REF_DEVICE_KEY: k.invRefDeviceKey } : {}),
+      ...(k.invRefContactKey ? { PEAKET_INV_REF_CONTACT_KEY: k.invRefContactKey } : {}),
       // Outbox 릴레이(identity-svc-outbox-relay, 데모 값 outboxRelay)가 받는 Outbox·정비 주소. 데모는 표 소유자인 identity_app 하나로 둘 다 쓰고, 릴레이의 정비 일이
       // 쓰는 서비스 역할 주소는 위의 PEAKET_DATABASE_URL이다(합본의 purchase-relay와 같은 꼴). 운영은 릴레이·정비 역할을 따로 받는다(docs/data.md §4의 7번). 브로커 주소는 값 파일의 outboxRelay.env다
       PEAKET_OUTBOX_DATABASE_URL: urls.identity,
@@ -551,7 +576,13 @@ export function demoSecrets(o) {
     }),
     // Next 서버 액션 암호화 키. 무대마다 데모 비밀 파일에서 만든 값을 web·partner가 같은 값으로 Secret으로만 받는다
     // (이미지·오버레이 값 파일에는 굽지 않는다. 실행 때 받은 키가 빌드가 만든 키를 이긴다, docs/infra.md '로컬 데모의 비밀')
-    secret('demo-web', 'web', { NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: k.serverActionsKey }),
+    secret('demo-web', 'web', {
+      NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: k.serverActionsKey,
+      ...(k.webAuthSecret ? { PEAKET_WEB_AUTH_SECRET: k.webAuthSecret } : {}),
+      PEAKET_OIDC_KAKAO_CLIENT_SECRET: DEMO_MOCK_OIDC.clientSecret('kakao'),
+      PEAKET_OIDC_NAVER_CLIENT_SECRET: DEMO_MOCK_OIDC.clientSecret('naver'),
+      PEAKET_OIDC_GOOGLE_CLIENT_SECRET: DEMO_MOCK_OIDC.clientSecret('google'),
+    }),
     secret('demo-partner', 'web', { NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: k.serverActionsKey }),
     secret('demo-ticket', 'ticket', { PEAKET_DATABASE_URL: urls.ticket, PEAKET_TICKET_REDIS_URL: L.redisUrl, PEAKET_INTERNAL_GRPC_TOKEN: k.internalToken, PEAKET_INTERNAL_TOKEN: k.internalToken }),
     secret('demo-trust', 'trust', { PEAKET_TRUST_REDIS_URL: L.redisUrl, PEAKET_INTERNAL_GRPC_TOKEN: k.internalToken }),
@@ -593,6 +624,7 @@ export function demoAppObjects() {
                 env: [
                   { name: 'PEAKET_ENV', value: DEMO_ENV },
                   { name: 'PEAKET_MOCK_IDV_HOST', value: '0.0.0.0' },
+                  { name: 'PEAKET_MOCK_IDV_PATH_PREFIX', value: DEMO_MOCK_IDV.pathPrefix },
                   { name: 'PEAKET_TEST_VERIFICATION_RETURN_URL', value: `${demoOrigins().www}/verify/return` },
                 ],
                 envFrom: [{ secretRef: { name: 'demo-idv' } }],
@@ -611,6 +643,47 @@ export function demoAppObjects() {
       kind: 'Service',
       metadata: { name, namespace: 'core', labels: l },
       spec: { type: 'NodePort', selector: l, ports: [{ name: 'http', port: 18920, targetPort: 18920, nodePort: DEMO_PORTS.idvNodePort }] },
+    },
+    {
+      apiVersion: 'apps/v1',
+      kind: 'Deployment',
+      metadata: { name: DEMO_MOCK_OIDC.name, namespace: DEMO_MOCK_OIDC.namespace, labels: labels(DEMO_MOCK_OIDC.name) },
+      spec: {
+        replicas: 1,
+        selector: { matchLabels: labels(DEMO_MOCK_OIDC.name) },
+        template: {
+          metadata: { labels: labels(DEMO_MOCK_OIDC.name) },
+          spec: {
+            automountServiceAccountToken: false,
+            securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
+            containers: [
+              {
+                name: 'mock-oidc',
+                image: DEMO_IMAGES.web,
+                imagePullPolicy: 'Never',
+                command: ['node', 'scripts/mock-oidc.mjs', String(DEMO_MOCK_OIDC.port)],
+                env: [
+                  { name: 'PEAKET_MOCK_OIDC_HOST', value: '0.0.0.0' },
+                  { name: 'PEAKET_MOCK_OIDC_INTERNAL_BASE', value: DEMO_MOCK_OIDC.internalBase },
+                  { name: 'PEAKET_MOCK_OIDC_PUBLIC_BASE', value: `${demoOrigins().www}${DEMO_MOCK_OIDC.pathPrefix}` },
+                  { name: 'PEAKET_MOCK_OIDC_PATH_PREFIX', value: DEMO_MOCK_OIDC.pathPrefix },
+                  { name: 'PEAKET_MOCK_OIDC_USERS', value: JSON.stringify(DEMO_MOCK_OIDC_USERS) },
+                ],
+                ports: [{ name: 'http', containerPort: DEMO_MOCK_OIDC.port }],
+                readinessProbe: { tcpSocket: { port: DEMO_MOCK_OIDC.port }, periodSeconds: 2 },
+                resources: { requests: { cpu: '20m', memory: '32Mi' }, limits: { memory: '64Mi' } },
+                securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: ['ALL'] }, seccompProfile: { type: 'RuntimeDefault' } },
+              },
+            ],
+          },
+        },
+      },
+    },
+    {
+      apiVersion: 'v1',
+      kind: 'Service',
+      metadata: { name: DEMO_MOCK_OIDC.name, namespace: DEMO_MOCK_OIDC.namespace, labels: labels(DEMO_MOCK_OIDC.name) },
+      spec: { selector: labels(DEMO_MOCK_OIDC.name), ports: [{ name: 'http', port: DEMO_MOCK_OIDC.port, targetPort: DEMO_MOCK_OIDC.port }] },
     },
     // core-svc의 좌석맵 가져오기(SeatmapImportService) 대역. DB·Kafka 자격 증명을 받지 않는 별도 프로세스다
     {
@@ -856,6 +929,26 @@ export function demoGatewayObjects(objects, origins = demoOrigins()) {
   );
   // 추가 검증(/queue/{id}/verify)은 소비자 웹 화면이다. 대기실 정규식에 들지 않게 따로 웹 앱 서버로 보낸다
   out.push(appRoute('demo-queue-verify', 'gw-queue', 'queue', DEMO_HOSTS.queue, 'web', 3000, [{ type: 'RegularExpression', value: '^/(?:en|ja|zh)/(?:queue|events)/[^/]+/verify/?$|^/(?:queue|events)/[^/]+/verify/?$' }]));
+  // www도 기기실 경로를 같은 출처로 연다(운영 www 배포의 CDN 경로 나눔과 같은 꼴). 로컬 데모에서 공연 상세→대기실 이동이
+  // 같은 출처가 되어야 대기실이 `peaket.queue.{eventId}`의 사전 검증 토큰을 읽고 바로 입장한다. /events·/queue/{id}/verify는 웹 앱에 남긴다.
+  out.push(
+    appRoute('demo-www-queue-room', 'gw-fan', 'www', DEMO_HOSTS.www, 'queue-room', 8080, [
+      { type: 'RegularExpression', value: '^/_q/.*' },
+      { type: 'RegularExpression', value: '^/queue/[^/]+/?$' },
+      { type: 'RegularExpression', value: '^/(en|ja|zh)/queue/[^/]+/?$' },
+      { type: 'RegularExpression', value: '^/shop/[^/]+/queue$' },
+    ]),
+  );
+  // www 좌석맵 파일: 운영은 www 배포의 정적 파일(S3/CDN, ADR-0063)이고, 로컬 데모는 core-svc가 공개 파일 저장소에서 읽어 준다
+  out.push(
+    appRoute('demo-www-seatmap', 'gw-fan', 'www', DEMO_HOSTS.www, 'core-svc', 8080, [
+      { type: 'RegularExpression', value: '^/v1/events/[^/]+/seatmap-layouts/[1-9]\\d{0,9}\\.json$' },
+    ], 'core'),
+  );
+  // 로컬 소셜 로그인의 모의 OIDC 제공자: 브라우저는 www 호스트의 /mock-oidc로 들어온다(같은 출처라 로그인 화면 form-action 'self'로 열린다).
+  out.push(appRoute('demo-mock-oidc', 'gw-fan', 'www', DEMO_HOSTS.www, DEMO_MOCK_OIDC.name, DEMO_MOCK_OIDC.port, [{ type: 'PathPrefix', value: DEMO_MOCK_OIDC.pathPrefix }]));
+  // 로컬 본인확인의 모의 기관: 브라우저는 www 호스트의 /mock-idv로 들어온다(같은 출처 HTTPS라 HTTPS 화면의 혼합 콘텐츠 차단을 받지 않는다).
+  out.push(appRoute('demo-mock-idv', 'gw-fan', 'www', DEMO_HOSTS.www, DEMO_MOCK_IDV.name, DEMO_MOCK_IDV.port, [{ type: 'PathPrefix', value: DEMO_MOCK_IDV.pathPrefix }], DEMO_MOCK_IDV.namespace));
   // 브라우저는 원본 확인 머리를 못 보내므로 로컬 데모의 관제 API 라우트 정책 둘만 예외로 푼다(게이트웨이 정책은 그대로)
   demoOpsRouteEdgeException(out);
   // 데모에서만 필요한 출처는 공용 deploy/gateways에 두지 않고 여기서 더한다(리뷰 RV-01). gw-fan 정책만 넓힌다
@@ -929,15 +1022,15 @@ function demoConsoleEdge() {
   };
 }
 
-/** 앱 호스트 하나의 HTTPRoute(web 네임스페이스의 앱 Service로) */
-function appRoute(name, gateway, section, hostname, service, port, matches) {  return {
+/** 앱 호스트 하나의 HTTPRoute(기본 web 네임스페이스의 앱 Service로) */
+function appRoute(name, gateway, section, hostname, service, port, matches, namespace = 'web') {  return {
     apiVersion: 'gateway.networking.k8s.io/v1',
     kind: 'HTTPRoute',
     metadata: { name, namespace: 'envoy-gateway-system', labels: { 'app.kubernetes.io/part-of': 'peaket-demo' } },
     spec: {
       parentRefs: [{ name: gateway, sectionName: section }],
       hostnames: [hostname],
-      rules: [{ matches: matches.map((m) => ({ path: { type: m.type, value: m.value } })), backendRefs: [{ group: '', kind: 'Service', name: service, namespace: 'web', port }] }],
+      rules: [{ matches: matches.map((m) => ({ path: { type: m.type, value: m.value } })), backendRefs: [{ group: '', kind: 'Service', name: service, namespace, port }] }],
     },
   };
 }
@@ -951,8 +1044,9 @@ export function demoHosts() {
 export function demoExpectedWorkloads() {
   return [
     ...DEMO_WORKLOADS.map(({ name, namespace, replicas }) => ({ name, namespace, expected: replicas })),
-    // 차트 밖에서 raw 객체로 띄우는 셋(모의 기관·좌석맵 작업자·모의 악성 코드 검사기)
+    // 차트 밖에서 raw 객체로 띄우는 넷(모의 기관·모의 OIDC·좌석맵 작업자·모의 악성 코드 검사기)
     { name: 'mock-idv', namespace: 'core', expected: 1 },
+    { name: DEMO_MOCK_OIDC.name, namespace: DEMO_MOCK_OIDC.namespace, expected: 1 },
     { name: 'core-seatmap-worker', namespace: 'core', expected: 1 },
     { name: DEMO_MOCK_SCANNER.name, namespace: DEMO_MOCK_SCANNER.namespace, expected: 1 },
   ];

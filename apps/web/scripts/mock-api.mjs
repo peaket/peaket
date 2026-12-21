@@ -476,8 +476,8 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 
 /** 팬 계정 요약(FanAccountSummary). 이름은 d5 §10.3 표본 '지민' */
 export function fanSummary(fan, nickname = '지민') {
-  if (fan === 'pending') return { nickname: null, signupCompleted: false, verified: false, hasStaffAssignment: false };
-  return { nickname, signupCompleted: true, verified: fan === 'member', hasStaffAssignment: false };
+  if (fan === 'pending') return { nickname: null, signupCompleted: false, verified: false };
+  return { nickname, signupCompleted: true, verified: fan === 'member' };
 }
 
 // 가입 마무리(ADR-0203): 닉네임 규칙 결정 2와 같다(화면 apps/web signup.ts nicknameProblem). 쓰는 닉네임은 고정 셋

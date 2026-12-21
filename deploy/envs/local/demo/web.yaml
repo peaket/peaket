@@ -16,6 +16,21 @@ env:
   # Next 서버 컴포넌트(홈·공연 상세)가 부르는 원본 API. 없으면 loadEvent가 'missing'이라 상세가 404다.
   # 브라우저 쪽 호출은 빌드에 박은 NEXT_PUBLIC_API_ORIGIN(포트 붙은 gw-fan)을 그대로 쓴다
   PEAKET_API_ORIGIN: http://core-svc.core.svc.cluster.local:8080
+  # 로컬 소셜 로그인(ADR-0119, mock-oidc는 클러스터 안 web 이미지로 띄운다).
+  # 브라우저는 같은 www 호스트의 /mock-oidc로 들어가고, 웹 파드는 내부 서비스 DNS로 발견 문서·토큰을 읽는다.
+  PEAKET_WEB_ORIGIN: https://www.peaket.example:18441
+  PEAKET_COOKIE_DOMAIN: peaket.example
+  PEAKET_IDENTITY_GRPC: identity-svc.core.svc.cluster.local:50051
+  PEAKET_FAN_TOKEN_JWKS_URL: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/fan.json
+  PEAKET_TOKEN_ISSUER: https://identity.peaket.example
+  # 본인확인기관 창(www 같은 출처 /mock-idv)을 form-action으로 허용한다(지도·검색의 identityForm 변형)
+  PEAKET_TEST_VERIFICATION_URL: https://www.peaket.example:18441/mock-idv/verify
+  PEAKET_OIDC_KAKAO_CLIENT_ID: peaket-kakao-client
+  PEAKET_OIDC_KAKAO_ISSUER: http://mock-oidc.web.svc.cluster.local:18900/kakao
+  PEAKET_OIDC_NAVER_CLIENT_ID: peaket-naver-client
+  PEAKET_OIDC_NAVER_ISSUER: http://mock-oidc.web.svc.cluster.local:18900/naver
+  PEAKET_OIDC_GOOGLE_CLIENT_ID: peaket-google-client
+  PEAKET_OIDC_GOOGLE_ISSUER: http://mock-oidc.web.svc.cluster.local:18900/google
 
 service:
   replicas: 1

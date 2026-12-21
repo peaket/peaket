@@ -33,7 +33,9 @@ bash D:/ticketpass-locks/lock.sh drop docker lane4-BAT-087
 | queue·admission·purchase·payment | 서비스별 1복제 | `bundle` 한 파드 | 이미지·값·마이그레이션 넷을 아낀다. 운영 모양과 다르므로 이 무대의 수치를 성능 근거로 쓰지 않는다 |
 | 이미지 | GHCR 서명 다이제스트 | `peaket/<워크로드>:demo`, `pullPolicy: Never` | 첫 출시 전에는 GHCR 게시·서명이 없다. 이미지는 이 PC에서만 만든다 |
 | 게이트웨이 백엔드 | NLB·실서비스 | kind NodePort·실서비스 | 대역 `gateway-echo`를 쓰지 않는다. `bundle`이 사는 `purchase` 네임스페이스로 backendRef만 바꾼다 |
-| 본인확인 | 실제 기관 | 모의 기관(파드 18920) | 기관 계약이 없다. `127.0.0.1:18920`으로 연다 |
+| 본인확인 | 실제 기관 | 모의 기관(파드 18920, www 같은 출처 `/mock-idv`) | 기관 계약이 없다. 브라우저는 `https://www.peaket.example:18441/mock-idv/verify`로 열고, 파드 직접 주소 `127.0.0.1:18920`도 남긴다 |
+| 사람 인증(Turnstile) | 실제 Cloudflare | 공개 테스트 sitekey(`1x00000000000000000000AA`, 항상 통과)를 web·queue-room 빌드 인자로 굽고, 로컬 trust-svc는 비밀키 없이 검증 보류(PENDING)로 둔다 | queue-room nginx CSP가 `challenges.cloudflare.com` 스크립트·프레임을 허용한다. www 게이트웨이도 `/_q/`·`/queue/{id}`·`/shop/{id}/queue`를 queue-room으로 보내 같은 출처에서 사전 검증 토큰을 읽는다 |
+| 좌석맵 파일 공개 경로 | `www` 배포 정적 S3/CDN 파일(ADR-0063) | `gw-fan` `www`의 `demo-www-seatmap` 라우트가 `/v1/events/{id}/seatmap-layouts/{판}.json`을 core-svc로 보낸다. core-svc는 `PublicFileStore.get`으로 `PEAKET_PUBLIC_FILE_DIR` 아래 `public/` 파일만 읽어 immutable로 답한다 | 운영에는 S3/CDN 배포가 있어 게이트웨이 라우트를 더하지 않는다. 판매 설정 사본의 `layoutVersion`은 core DB `event`·`venue`에서 읽어 `PICK` 회차에만 싣는다(ADR-0478) |
 | 로그인 | OIDC | 데모 인증 도우미 | `tools/local/demo-auth.mjs`가 팬 gRPC·관리 공개 API로 쿠키를 만든다 |
 | 첫 관리자·promoter | 초대·승인 | 부트스트랩 예외 | 공개 API가 없다. **감사 기록이 남지 않는다(한계)** |
 | 시드 | 운영 데이터 | `deploy/envs/demo/seed/base.yaml` | 가상 이름·`example.test` 이메일만 쓴다 |

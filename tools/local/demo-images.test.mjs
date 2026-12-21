@@ -7,11 +7,12 @@
 // 실행(저장소 뿌리): node --test "tools/local/*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
-import { DEMO_BUILD_ARGS, DEMO_IMAGES, DEMO_NGINX_CONFS, DEMO_NGINX_IMAGE, DEMO_NODE_IMAGE, DEMO_DOCKERIGNORE_PATHS, DEMO_REQUIRED_BUILD_ARGS, buildArgsProblems, checkImages, demoImagesPlan, dockerBuildArgs, dockerfileProblems, dockerignoreProblems } from './demo-images.mjs';
+import { DEMO_BUILD_ARGS, DEMO_IMAGES, DEMO_NGINX_CONFS, DEMO_NGINX_IMAGE, DEMO_NODE_IMAGE, DEMO_DOCKERIGNORE_PATHS, DEMO_REQUIRED_BUILD_ARGS, DEMO_TURNSTILE_TEST_SITEKEY, buildArgsProblems, checkImages, demoImagesPlan, dockerBuildArgs, dockerfileProblems, dockerignoreProblems, envFileValue, localBuildArgs, localWebBuildArgs } from './demo-images.mjs';
 import { DEMO_WORKLOADS, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_OVERLAY_DIR, demoOrigins } from './demo-objects.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -262,9 +263,57 @@ test('V-T7 ④ demo-images --check가 기대 build-arg(ARG 선언·데모 포트
 
 /** 키·비밀로 읽히는 이름의 끝(계획 §3 W12S-02) */
 const SECRET_NAME = /(?:_KEY|_SECRET|_TOKEN|PASSWORD)$/i;
-/** 웹 푸시 공개키는 브라우저 번들에 넣는 공개 값이다(ADR-0363). 개인키와 달리 비밀이 아니다 */
-const PUBLIC_BUILD_NAMES = new Set(['NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY']);
+/** 웹 푸시 공개키·카카오 JS 공개키는 브라우저 번들에 넣는 공개 값이다(ADR-0363, 공식 공유 SDK). 개인키와 달리 비밀이 아니다 */
+const PUBLIC_BUILD_NAMES = new Set(['NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY', 'NEXT_PUBLIC_KAKAO_JS_KEY']);
 const isSecretName = (name) => SECRET_NAME.test(name) && !PUBLIC_BUILD_NAMES.has(name);
+
+test('LOCAL-LOGIN ③ web 이미지는 모의 OIDC 스크립트와 jose를 실행 이미지에 담는다', () => {
+  const text = readFileSync(join(REPO, 'apps/web/Dockerfile'), 'utf8');
+  assert.match(text, /scripts\/mock-oidc\.mjs/, '실행 이미지에 mock-oidc 스크립트 복사가 없다');
+  assert.match(text, /for p in [^\n]*\bjose\b/, '실행 이미지에 jose 의존성 복사가 없다(mock-oidc가 import한다)');
+});
+
+test('LOCAL-SHARE ① 카카오 공개 JS 키를 .env.social.local에서만 읽어 web 빌드 인자로 넘긴다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'peaket-share-'));
+  const webDir = join(dir, 'apps', 'web');
+  mkdirSync(webDir, { recursive: true });
+  writeFileSync(
+    join(webDir, '.env.social.local'),
+    '# 로컬 전용\nPEAKET_OIDC_KAKAO_CLIENT_SECRET=not-this\nNEXT_PUBLIC_KAKAO_JS_KEY="0123456789abcdef0123456789abcdef"\n',
+  );
+  assert.equal(envFileValue('A=1\n# B=2\nNEXT_PUBLIC_KAKAO_JS_KEY=abc\n', 'NEXT_PUBLIC_KAKAO_JS_KEY'), 'abc');
+  assert.equal(envFileValue('NEXT_PUBLIC_KAKAO_JS_KEY=\n', 'NEXT_PUBLIC_KAKAO_JS_KEY'), '');
+  assert.deepEqual(localWebBuildArgs({ env: {}, root: dir }), { NEXT_PUBLIC_KAKAO_JS_KEY: '0123456789abcdef0123456789abcdef' });
+  assert.deepEqual(localWebBuildArgs({ env: { NEXT_PUBLIC_KAKAO_JS_KEY: 'override' }, root: dir }), { NEXT_PUBLIC_KAKAO_JS_KEY: 'override' });
+  assert.deepEqual(localWebBuildArgs({ env: {}, root: mkdtempSync(join(tmpdir(), 'peaket-share-empty-')) }), {});
+  const web = DEMO_IMAGES.find((i) => i.workload === 'web');
+  const argv = dockerBuildArgs(web, { NEXT_PUBLIC_KAKAO_JS_KEY: 'abc' });
+  assert.ok(argv.includes('NEXT_PUBLIC_KAKAO_JS_KEY=abc'), 'web docker 빌드 명령에 카카오 공개 키 인자가 없다');
+  const dockerfile = readFileSync(join(REPO, 'apps/web/Dockerfile'), 'utf8');
+  assert.match(dockerfile, /^ARG NEXT_PUBLIC_KAKAO_JS_KEY$/m, 'Dockerfile에 NEXT_PUBLIC_KAKAO_JS_KEY ARG가 없다');
+  assert.match(dockerfile, /NEXT_PUBLIC_KAKAO_JS_KEY=\$NEXT_PUBLIC_KAKAO_JS_KEY/, 'Dockerfile ENV에 카카오 공개 키가 전달되지 않는다');
+});
+
+test('Turnstile 로컬 테스트: web·queue-room에 Cloudflare 테스트 sitekey를 굽고, queue-room CSP가 Turnstile 스크립트·프레임을 허용한다', () => {
+  assert.equal(DEMO_TURNSTILE_TEST_SITEKEY, '1x00000000000000000000AA', 'Cloudflare 문서의 항상 통과하는 테스트 sitekey');
+  const empty = mkdtempSync(join(tmpdir(), 'peaket-turnstile-'));
+  const web = localBuildArgs('web', { env: {}, root: empty });
+  assert.equal(web.NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY, DEMO_TURNSTILE_TEST_SITEKEY, 'web 빌드에 Turnstile 테스트 sitekey가 없다');
+  assert.equal(web.VITE_PEAKET_TURNSTILE_SITEKEY, undefined, 'web 빌드에 queue-room용 VITE 값이 섞였다');
+  assert.deepEqual(localBuildArgs('queue-room', { env: {}, root: empty }), { VITE_PEAKET_TURNSTILE_SITEKEY: DEMO_TURNSTILE_TEST_SITEKEY }, 'queue-room 빌드에 Turnstile 테스트 sitekey가 없다');
+  assert.deepEqual(localBuildArgs('identity-svc', { env: {}, root: empty }), {}, 'Turnstile 테스트 값이 다른 워크로드 빌드로 새면 안 된다');
+
+  const webDockerfile = readFileSync(join(REPO, 'apps/web/Dockerfile'), 'utf8');
+  assert.match(webDockerfile, /^ARG NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY$/m, 'web Dockerfile에 NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY ARG가 없다');
+  assert.match(webDockerfile, /NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY=\$NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY/, 'web Dockerfile ENV에 Turnstile sitekey가 달리지 않는다');
+  const queueDockerfile = readFileSync(join(REPO, 'apps/web/queue-room/Dockerfile'), 'utf8');
+  assert.match(queueDockerfile, /^ARG VITE_PEAKET_TURNSTILE_SITEKEY$/m, 'queue-room Dockerfile에 VITE_PEAKET_TURNSTILE_SITEKEY ARG가 없다');
+  assert.match(queueDockerfile, /ENV VITE_PEAKET_TURNSTILE_SITEKEY=\$VITE_PEAKET_TURNSTILE_SITEKEY/m, 'queue-room Dockerfile ENV에 Turnstile sitekey가 달리지 않는다');
+
+  const nginx = readFileSync(join(REPO, 'deploy/local/demo/nginx/queue-room.conf'), 'utf8');
+  assert.match(nginx, /script-src 'self' https:\/\/challenges\.cloudflare\.com;/, 'queue-room nginx CSP가 Turnstile 스크립트 출처를 허용하지 않는다');
+  assert.match(nginx, /frame-src https:\/\/challenges\.cloudflare\.com;/, 'queue-room nginx CSP가 Turnstile 프레임 출처를 허용하지 않는다');
+});
 
 /**
  * Dockerfile의 ENV·ARG가 정하는 이름들. 줄 끝 `\`로 이은 줄을 한 명령으로 읽고, 이은 줄 사이의 주석 줄은 Docker처럼 뺀다.
@@ -354,7 +403,7 @@ test('W12S-02 ③ 데모 Dockerfile의 명령(주석 뺌) 어디에도 키·비�
         .split(/\r?\n/)
         .filter((l) => !/^\s*#/.test(l))
         .join('\n')
-        .matchAll(/\b(?!NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY)[A-Za-z0-9_]*(?:_KEY|_SECRET|_TOKEN|PASSWORD)=/gi),
+        .matchAll(/\b(?!NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY|NEXT_PUBLIC_KAKAO_JS_KEY)[A-Za-z0-9_]*(?:_KEY|_SECRET|_TOKEN|PASSWORD)=/gi),
     ].map((m) => m[0]);
   // 읽는 법부터 본다: RUN 안의 환경 값은 잡고 주석 줄은 보지 않는다
   assert.deepEqual(assignments('# A_KEY=x\nRUN B_SECRET=y pnpm build'), ['B_SECRET='], '표본의 RUN 안 비밀 이름 값을 잡지 못했다');

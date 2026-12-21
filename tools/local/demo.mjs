@@ -10,13 +10,15 @@ import { cpus, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEMO_IMAGES } from './demo-images.mjs';
-import { DEMO_WORKLOADS, demoExpectedWorkloads } from './demo-objects.mjs';
+import { DEMO_WORKLOADS, DEMO_HOSTS, DEMO_GATEWAY_PORTS, demoOrigins, demoExpectedWorkloads } from './demo-objects.mjs';
+import { DEMO_CONTRACT_FILE, demoAuth, readSeed } from './demo-auth.mjs';
+import { applyManualFixtures } from './demo-manual-fixtures.mjs';
 import { DEFAULT_ROOT } from './tools.mjs';
 import { SCENARIOS, SCENARIO_ORDER, validateScenarios, publicPlan } from './demo/scenarios.mjs';
 import { measurementText, writeMeasurement } from './demo/measure.mjs';
 import { loadAndCheck as loadCloudPlan } from './demo/cloud-plan.mjs';
 import { compatPlan, runCompat } from './demo/compat.mjs';
-import { DEMO_CONSENT_VERSION, runScenarios, stageProblems } from './demo/runner.mjs';
+import { DEMO_CONSENT_VERSION, loadPlaywright, runScenarios, stageProblems } from './demo/runner.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const DEMO_CLUSTER = 'lane4-demo';
@@ -25,8 +27,10 @@ const OVERLAY_WORKLOADS = [...new Set(DEMO_WORKLOADS.map((w) => w.name))];
 const USAGE = `쓰는 법: node tools/local/demo.mjs <명령> [옵션]
   doctor  [--root <저장소>] [--json]                 선행(시드·오버레이·Playwright·Docker/kind/kubectl/helm) 점검
   plan    [--check] [--json]                          S1~S9 정의를 정본 d5 §10.6과 대조
-  up      [--skip-build] [--cluster <이름>]           데모 무대 올리기(cluster.mjs demo)
+  up      [--skip-build] [--cluster <이름>]           데모 무대 올리고 기본 시드 적용(cluster.mjs demo + demo-seed)
   seed    [--reset] [--json]                          기본 합성 시드 적용(cluster.mjs demo-seed --apply)
+  fixtures [--json]                                   수동 테스트용 추가 데이터(찜·문의·후기·티켓·판매 검토 대기)
+  open    <계정> [--path <경로>] [--origin <출처>]    수동 테스트용 브라우저 열기(세션 쿠키·데모 패스키 주입)
   play    [--scenarios S1,S2|all] [--headed] [--video] [--json]   S1~S9 재생
   status  [--json]                                    데모 워크로드 준비 상태
   compat  [--work <폴더>] [--json]                    운영 판 호환 검사 시연(D-T48)
@@ -37,16 +41,37 @@ const USAGE = `쓰는 법: node tools/local/demo.mjs <명령> [옵션]
   --measure <파일>                                    측정 파일(기본 docs/review/measurements/BAT-086-demo.md)
 끝 코드: 0 통과, 1 실패·선행 없음, 2 인자·설정 오류`;
 
+const OPEN_ORIGINS = ['www', 'queue', 'partner', 'console', 'scanner'];
+
+/**
+ * 수동 열기에서 계정의 기본 출처를 고른다. `--origin`이 있으면 그 값을 쓴다.
+ * @param {{ kind: string, role?: string }} account @param {string | undefined} [override]
+ */
+export function accountOriginOf(account, override) {
+  if (override !== undefined) {
+    if (!OPEN_ORIGINS.includes(override)) throw new Error(`모르는 출처: ${override}(쓸 수 있는 것: ${OPEN_ORIGINS.join(', ')})`);
+    return override;
+  }
+  if (account.kind === 'fan') return 'www';
+  if (account.kind === 'admin' && (account.role === 'partner_admin' || account.role === 'partner_member')) return 'partner';
+  return 'console';
+}
+
 /** 인자를 명령별로 읽는다. 모르는 인자는 던진다(호출한 쪽이 exit 2로 바꾼다) */
 export function parseArgs(argv) {
   const cmd = argv[0];
-  const o = { cmd, root: REPO, scenarios: ['all'], json: false, check: false, headed: false, video: false, keep: false, skipBuild: false, seedOnly: false, skipPlay: false, reset: false, keepCluster: false, cluster: process.env.PEAKET_DEMO_CLUSTER || DEMO_CLUSTER, work: undefined, measureSet: false, measure: join(REPO, 'docs', 'review', 'measurements', 'BAT-086-demo.md') };
+  const o = { cmd, root: REPO, scenarios: ['all'], json: false, check: false, headed: false, video: false, keep: false, skipBuild: false, seedOnly: false, skipPlay: false, reset: false, keepCluster: false, cluster: process.env.PEAKET_DEMO_CLUSTER || DEMO_CLUSTER, work: undefined, measureSet: false, measure: join(REPO, 'docs', 'review', 'measurements', 'BAT-086-demo.md'), openAccount: undefined, openPath: undefined, openOrigin: undefined };
   const take = (i) => {
     const v = argv[i + 1];
     if (!v) throw new Error(`${argv[i]}에는 값이 필요하다`);
     return v;
   };
-  for (let i = 1; i < argv.length; i += 1) {
+  let start = 1;
+  if (cmd === 'open' && argv[start] && !argv[start].startsWith('--')) {
+    o.openAccount = argv[start];
+    start += 1;
+  }
+  for (let i = start; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--json') o.json = true;
     else if (a === '--check') o.check = true;
@@ -58,6 +83,12 @@ export function parseArgs(argv) {
     else if (a === '--skip-play') o.skipPlay = true;
     else if (a === '--reset') o.reset = true;
     else if (a === '--keep-cluster') o.keepCluster = true;
+    else if (a === '--path') o.openPath = take(i++);
+    else if (a === '--origin') {
+      const v = take(i++);
+      if (!OPEN_ORIGINS.includes(v)) throw new Error(`모르는 출처: ${v}(쓸 수 있는 것: ${OPEN_ORIGINS.join(', ')})`);
+      o.openOrigin = v;
+    }
     else if (a === '--root') o.root = resolve(take(i++));
     else if (a === '--scenarios') {
       const v = take(i++);
@@ -76,8 +107,10 @@ export function parseArgs(argv) {
     } else if (a === '--help' || a === '-h') o.help = true;
     else throw new Error(`모르는 인자: ${a}`);
   }
-  const known = ['doctor', 'plan', 'up', 'seed', 'play', 'status', 'compat', 'cloud-plan', 'down', 'all', 'help'];
+  const known = ['doctor', 'plan', 'up', 'seed', 'fixtures', 'open', 'play', 'status', 'compat', 'cloud-plan', 'down', 'all', 'help'];
   if (!known.includes(cmd)) throw new Error(`모르는 명령: ${cmd ?? '(없음)'}`);
+  if (cmd === 'open' && !o.openAccount && !o.help) throw new Error('open 명령에는 계정 키가 필요하다(예: node tools/local/demo.mjs open jimin)');
+  if (o.openPath !== undefined && !o.openPath.startsWith('/')) throw new Error(`--path는 /로 시작해야 한다: ${o.openPath}`);
   return o;
 }
 
@@ -487,6 +520,57 @@ async function play(o, log, fromAll = false, startedAt) {
   return report;
 }
 
+/** 수동 테스트용 브라우저를 연다. 제품 앱에 우회 경로를 만들지 않고 쿠키·가상 패스키만 주입한다. */
+async function openInBrowser(o, log) {
+  const seed = readSeed();
+  const account = seed.accounts.find((a) => a.key === o.openAccount);
+  if (!account) throw new Error(`시드에 없는 계정: ${o.openAccount}`);
+  const originKey = accountOriginOf(account, o.openOrigin);
+  const contract = existsSync(DEMO_CONTRACT_FILE) ? JSON.parse(readFileSync(DEMO_CONTRACT_FILE, 'utf8')) : { hosts: DEMO_HOSTS, ports: DEMO_GATEWAY_PORTS, origins: demoOrigins() };
+  const origins = contract.origins ?? demoOrigins(contract.ports ?? DEMO_GATEWAY_PORTS);
+  const base = origins[originKey];
+  if (!base) throw new Error(`모르는 출처: ${originKey}`);
+  const url = `${base}${o.openPath ?? '/'}`;
+  const session = await demoAuth(account.kind === 'fan' ? 'fan' : 'admin', account.key);
+  const pw = await loadPlaywright(REPO);
+  const browser = await pw.chromium.launch({
+    headless: false,
+    args: ['--host-resolver-rules=MAP *.peaket.example 127.0.0.1'],
+  });
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'ko-KR', viewport: { width: 1280, height: 900 } });
+  if (session.cookies?.length) await context.addCookies(session.cookies);
+  const page = await context.newPage();
+  if (session.passkey) {
+    try {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('WebAuthn.enable');
+      const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+        options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+      });
+      const pk = session.passkey;
+      await cdp.send('WebAuthn.addCredential', {
+        authenticatorId,
+        credential: {
+          credentialId: Buffer.from(pk.credentialId, 'base64url').toString('base64'),
+          isResidentCredential: true,
+          rpId: pk.rpId,
+          privateKey: pk.privateKey,
+          userHandle: Buffer.from(pk.userHandle, 'base64url').toString('base64'),
+          signCount: 0,
+        },
+      });
+    } catch (e) {
+      log(`  참고: 이 브라우저에서는 데모 패스키를 넣지 못했다(${e instanceof Error ? e.message : String(e)})`);
+    }
+  }
+  log(`${account.key}(${originKey}) 열기: ${url}`);
+  await page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => undefined);
+  await new Promise((resolveDone) => {
+    browser.on('disconnected', resolveDone);
+    process.once('SIGINT', () => browser.close().catch(() => resolveDone()));
+  });
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   if (argv[0] === '--help' || argv[0] === '-h' || argv.length === 0) {
@@ -584,14 +668,48 @@ async function main() {
     if (o.cmd === 'up') {
       // 이미 준비됐으면 그대로 쓴다(중복 클러스터 없음, V-T7 ⑤)
       const ready = stageProblems({ env: demoEnv(o) });
+      let reused = false;
       if (ready.ok) {
+        reused = true;
         if (!o.json) console.log(`무대가 이미 준비됐다(클러스터 ${o.cluster}). 다시 올리지 않는다`);
-        jsonOut(o, { ok: true, reused: true, cluster: o.cluster });
-        return 0;
+      } else {
+        const status = runNode('cluster.mjs', ['demo', ...(o.skipBuild ? ['--skip-build'] : [])], { PEAKET_CLUSTER: o.cluster, PEAKET_DEMO_CLUSTER: o.cluster });
+        if (status !== 0) {
+          jsonOut(o, { ok: false, reused: false, exit: status, cluster: o.cluster });
+          return 1;
+        }
       }
-      const status = runNode('cluster.mjs', ['demo', ...(o.skipBuild ? ['--skip-build'] : [])], { PEAKET_CLUSTER: o.cluster, PEAKET_DEMO_CLUSTER: o.cluster });
-      jsonOut(o, { ok: status === 0, reused: false, exit: status, cluster: o.cluster });
-      return status === 0 ? 0 : 1;
+      // 무대가 새로 만들어졌든 이미 떠 있든, 빈 화면(공연·배너 없음)을 막기 위해 기본 시드를 멱등하게 적용한다.
+      const seeded = runNodeJson('cluster.mjs', ['demo-seed', '--apply', '--json'], { PEAKET_CLUSTER: o.cluster, PEAKET_DEMO_CLUSTER: o.cluster });
+      let fixtures = null;
+      let fixturesError = null;
+      if (seeded.status === 0) {
+        try {
+          fixtures = await applyManualFixtures({
+            env: { ...process.env, PEAKET_CLUSTER: o.cluster, PEAKET_DEMO_CLUSTER: o.cluster },
+            log: o.json ? undefined : log,
+          });
+        } catch (e) {
+          fixturesError = e instanceof Error ? e.message : String(e);
+        }
+      }
+      const ok = seeded.status === 0 && fixturesError === null;
+      jsonOut(o, { ok, reused, exit: ok ? 0 : 1, cluster: o.cluster, seed: seeded.json ?? null, fixtures, ...(fixturesError ? { fixturesError } : {}) });
+      if (!o.json) {
+        if (!ok) console.log(fixturesError ? `수동 시드 적용에 실패했다: ${fixturesError}` : '기본 시드 적용에 실패했다');
+        else console.log(`기본 시드와 수동 시드를 적용했다${fixtures ? `: ${JSON.stringify(fixtures.counts)}` : ''}`);
+      }
+      return ok ? 0 : 1;
+    }
+    if (o.cmd === 'fixtures') {
+      const result = await applyManualFixtures({ env: { ...process.env, PEAKET_CLUSTER: o.cluster, PEAKET_DEMO_CLUSTER: o.cluster }, log: o.json ? undefined : log });
+      jsonOut(o, result);
+      if (!o.json) console.log(`수동 테스트 데이터를 적용했다: ${JSON.stringify(result.counts)}`);
+      return result.ok ? 0 : 1;
+    }
+    if (o.cmd === 'open') {
+      await openInBrowser(o, log);
+      return 0;
     }
     if (o.cmd === 'seed') {
       const script = o.check ? ['demo-seed', '--check', '--json'] : ['demo-seed', '--apply', '--json'];

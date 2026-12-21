@@ -46,6 +46,9 @@ ARG NEXT_PUBLIC_SCANNER_ORIGIN=https://scanner.peaket.example:18445
 ARG NEXT_PUBLIC_PEAKET_PG_SIMULATOR=1
 # VAPID subject(PEAKET_VAPID_SUBJECT)는 core-svc가 읽는 서버 환경 값이라 웹 빌드에 넣지 않는다.
 ARG NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY
+ARG NEXT_PUBLIC_KAKAO_JS_KEY
+# 빈 값이면 운영 빌드에서 Turnstile 사이트 키 없이(로컬 데모만 테스트 sitekey) 굽는다
+ARG NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY
 ARG PEAKET_ENV=local
 ENV NEXT_PUBLIC_API_ORIGIN=$NEXT_PUBLIC_API_ORIGIN \
     NEXT_PUBLIC_QUEUE_ORIGIN=$NEXT_PUBLIC_QUEUE_ORIGIN \
@@ -56,12 +59,14 @@ ENV NEXT_PUBLIC_API_ORIGIN=$NEXT_PUBLIC_API_ORIGIN \
     NEXT_PUBLIC_SCANNER_ORIGIN=$NEXT_PUBLIC_SCANNER_ORIGIN \
     NEXT_PUBLIC_PEAKET_PG_SIMULATOR=$NEXT_PUBLIC_PEAKET_PG_SIMULATOR \
     NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY=$NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY \
+    NEXT_PUBLIC_KAKAO_JS_KEY=$NEXT_PUBLIC_KAKAO_JS_KEY \
+    NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY=$NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY \
     PEAKET_ENV=$PEAKET_ENV
 # 점 세 개(`...`)는 작업 공간 의존 패키지(@peaket/search-normalize 등)까지 먼저 빌드한다.
 # 점이 없으면 Next의 모듈 해석이 `@peaket/search-normalize/refine`을 찾지 못해 빌드가 실패한다
 RUN pnpm --filter @peaket/web... build \
     && mkdir -p /out-next \
-    && for p in next redis @redis; do if [ -e "apps/web/node_modules/$p" ]; then cp -aL "apps/web/node_modules/$p" /out-next/; fi; done
+    && for p in next redis @redis jose; do if [ -e "apps/web/node_modules/$p" ]; then cp -aL "apps/web/node_modules/$p" /out-next/; fi; done
 
 FROM node:24.18.0-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b1270fd37b7e9a7285cf83b6951452d
 # 서버 액션 암호화 키는 이미지에 굽지 않는다. 실행 때 Secret demo-web으로 받는다(docs/infra.md '로컬 데모의 비밀').
@@ -74,6 +79,8 @@ WORKDIR /app/apps/web
 COPY --from=build --chown=node:node /repo/apps/web/.next ./.next
 COPY --from=build --chown=node:node /repo/apps/web/public ./public
 COPY --from=build --chown=node:node /repo/apps/web/server ./server
+# 로컬 데모의 모의 OIDC 제공자가 같은 이미지의 node 명령으로 뜬다(deploy/envs/local/demo만 사용)
+COPY --from=build --chown=node:node /repo/apps/web/scripts/mock-oidc.mjs ./scripts/mock-oidc.mjs
 COPY --from=build --chown=node:node /repo/apps/web/package.json ./package.json
 # start.mjs가 createRequire(appDir)로 next·redis를 찾는다. standalone이 추적한 node_modules를 앱 폴더에 둔다
 RUN mkdir -p node_modules && cp -a .next/standalone/node_modules/. node_modules/

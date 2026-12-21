@@ -29,8 +29,8 @@ export const V1_PORTS = Object.freeze({
 /** @typedef {{ bundleManagement: number, 'queue-svc': V1ServicePorts & { grpc: number }, 'purchase-svc': V1ServicePorts, 'admission-ctrl': V1ServicePorts, 'payment-svc': V1ServicePorts & { grpc: number } }} V1Ports */
 /** 입장 토큰 발급자(https 주소여야 한다. 시험 값) */
 export const V1_ADMISSION_ISSUER = 'https://queue.v1.peaket.local';
-/** 주문 동의 문안 판(시험 값, 1~32자 영문·숫자·._-) */
-export const V1_CONSENT_VERSION = 'lt-v1-2026-11';
+/** 주문 동의 문안 판(화면 ORDER_CONSENT_VERSION과 같게 둔다, ADR-0228) */
+export const V1_CONSENT_VERSION = '2026-10-30';
 /** 합본 파드 안 경로(차트 service.volumes·volumeMounts) */
 export const V1_PATHS = Object.freeze({
   envDir: '/etc/peaket/bundle',

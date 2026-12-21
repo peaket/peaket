@@ -18,9 +18,12 @@ COPY apps/web/src apps/web/src
 ARG VITE_PEAKET_API_ORIGIN=https://api.peaket.example
 ARG VITE_PEAKET_QUEUE_ORIGIN=https://queue.peaket.example
 ARG VITE_PEAKET_QUEUE_FILES_ORIGIN=https://queue-files.peaket.example
+# 로컬 데모는 Cloudflare Turnstile 테스트 sitekey를 넣는다(운영 빌드는 빈 값). 없으면 로비 사람 인증이 실패한다
+ARG VITE_PEAKET_TURNSTILE_SITEKEY
 ENV VITE_PEAKET_API_ORIGIN=$VITE_PEAKET_API_ORIGIN
 ENV VITE_PEAKET_QUEUE_ORIGIN=$VITE_PEAKET_QUEUE_ORIGIN
 ENV VITE_PEAKET_QUEUE_FILES_ORIGIN=$VITE_PEAKET_QUEUE_FILES_ORIGIN
+ENV VITE_PEAKET_TURNSTILE_SITEKEY=$VITE_PEAKET_TURNSTILE_SITEKEY
 RUN pnpm --filter @peaket/queue-room build
 
 FROM nginxinc/nginx-unprivileged:1.29.3-alpine@sha256:5aea7cc516b419e3526f47dd1531be31a56a046cfe44754d94f9383e13e2ee99

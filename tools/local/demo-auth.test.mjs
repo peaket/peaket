@@ -157,6 +157,25 @@ test('W12S-04 ① 새로 만든 데모 비밀 파일의 serverActionsKey는 서�
   });
 });
 
+test('데모 가명 키: 새 비밀에 기기·연락처 가명 키를 32바이트 base64로 만들고 기존 값은 유지한다', async () => {
+  await withTempSecrets(({ file }) => {
+    const f = file('inv');
+    const first = prepareDemoSecrets({ secretsFile: f });
+    const stored = JSON.parse(readFileSync(f, 'utf8'));
+    for (const name of ['invRefDeviceKey', 'invRefContactKey']) {
+      assert.equal(Buffer.from(first.secrets[name], 'base64').length, 32, `${name}가 32바이트가 아니다`);
+      assert.equal(stored[name], first.secrets[name], `${name}를 비밀 파일에 쓰지 않았다`);
+    }
+    const before = { device: first.secrets.invRefDeviceKey, contact: first.secrets.invRefContactKey };
+    delete stored.invRefDeviceKey;
+    writeFileSync(f, JSON.stringify(stored), { mode: 0o600 });
+    const filled = prepareDemoSecrets({ secretsFile: f });
+    assert.equal(Buffer.from(filled.secrets.invRefDeviceKey, 'base64').length, 32, '빠진 기기 가명 키를 채우지 않았다');
+    assert.equal(filled.secrets.invRefContactKey, before.contact, '있던 연락처 가명 키를 바꿨다');
+    assert.equal(prepareDemoSecrets({ secretsFile: f }).secrets.invRefDeviceKey, filled.secrets.invRefDeviceKey, '다시 불러도 기기 가명 키가 같아야 한다');
+  });
+});
+
 test('데모 인증 계약: 기존 비밀 파일에 시드에 새로 더한 관리 계정의 비밀만 채운다', async () => {
   await withTempSecrets(({ file }) => {
     const first = prepareDemoSecrets({ secretsFile: file('a') });

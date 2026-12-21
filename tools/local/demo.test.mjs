@@ -1041,6 +1041,20 @@ test('V-T7 ④ S1은 발권을 GET /v1/tickets로 확인하고 SQL·목업 티�
   assert.doesNotMatch(readFileSync(DEMO_MJS, 'utf8'), /목업 티켓만/, "demo.mjs 안내 글에 'S1 SCR-013은 목업 티켓만'이 남았다");
 });
 
+test('V-T7 ④ 재생기의 좌석맵 판 파일은 core가 매긴 좌석 ID·판 번호를 쓴다(FIX-demo-hold-422)', () => {
+  const source = readFileSync(RUNNER_MJS, 'utf8');
+  const writeSeatMap = functionBlock(source, 'function writeSeatMap(');
+  assert.match(writeSeatMap, /await coreSeatMap\(ctx, eventId\)/, '재생기가 core 좌석맵을 읽지 않는다');
+  assert.match(writeSeatMap, /purchaseSeatMapFile\([^)]*coreLayout\)/, '시드 판 생성기에 core 좌석맵을 넘기지 않는다');
+  assert.doesNotMatch(source, /demoSeatId/, '재생기가 화면 좌석 ID와 다른 결정적 좌석 ID를 만든다');
+  for (const name of ['S1', 'S3']) {
+    const block = runnerBlock(source, name);
+    assert.match(block, /await writeSeatMap\(/, `${name}이 좌석맵 판 파일 쓰기를 기다리지 않는다`);
+    assert.match(block, /seatIdOf\('/, `${name}이 core 좌석 ID로 홀드하지 않는다`);
+  }
+  assert.match(runnerBlock(source, 'S4'), /await writeSeatMap\(/, 'S4가 좌석맵 판 파일 쓰기를 기다리지 않는다');
+});
+
 test('V-T7 ① S1 checks에 wallet-list가 있고 빼면 plan 검사가 막으며 steps가 wallet-before → pay → wallet → result → ticket이다(FWAL-DEMO ②)', () => {
   const s1 = SCENARIOS.find((s) => s.id === 'S1');
   assert.deepEqual(s1.checks, ['seat-hold-2', 'payment-approved', 'wallet-list', 'ticket-qr']);

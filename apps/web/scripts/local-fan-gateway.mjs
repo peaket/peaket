@@ -36,7 +36,8 @@ const LOCAL_ADMISSION = '/v1/local-dev/admission';
  * ticket-svc 팬 경로(F-05-2): 월렛 목록·티켓 상세·기기 키·양도 요청·돌려주기, 받은 요청 목록, 받는 사람 조회.
  * 취소(`/v1/tickets/{id}/cancellation`)는 purchase-svc 경로라 여기 넣지 않는다.
  */
-const TICKET_ROUTE = /^\/v1\/(?:tickets(?:\/[^/]+\/(?:transfers|returns|device-keys)|\/?$|\/[^/]+$)|transfers(?:\/|$)|transfer-recipient-lookups(?:\/|$))/;
+// - admission-devices = 계정 입장 기기 관리(GET/POST/PUT/DELETE, 승인 설계 2026-12-19)
+const TICKET_ROUTE = /^\/v1\/(?:admission-devices(?:\/|$)|tickets(?:\/[^/]+\/(?:transfers|returns|device-keys)|\/?$|\/[^/]+$)|transfers(?:\/|$)|transfer-recipient-lookups(?:\/|$))/;
 /** 웹 푸시 구독 등록·해제(core-svc, gw-fan /v1/push-subscriptions) */
 const PUSH_SUBSCRIPTION_ROUTE = /^\/v1\/push-subscriptions(\/[^/]+)?$/;
 /** 찜 목록·찜 저장·해제(core-svc, gw-fan /v1/wishes·/v1/productions/{id}/wish, F-05-8) */

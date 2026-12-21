@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PEAKET demo assets</title>
+<style>
+  :root{
+    --ink:#1a1c20; --ink-2:#2a3038; --paper:#f7f8f9; --white:#fff;
+    --indigo:#5b5be8; --indigo-deep:#332b9e; --indigo-soft:#a9b0ff;
+    --yellow:#fbdc65; --red:#fa342c; --green:#079171; --blue:#217cf9;
+    --magenta:#a3207e; --gray-700:#868b94; --gray-400:#dcdee3;
+    --r-sm:10px; --r-md:18px; --r-lg:28px;
+    --font:"Pretendard","Noto Sans KR","Apple SD Gothic Neo",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:#e9eaec;font-family:var(--font);color:var(--ink)}
+  .board{display:flex;flex-direction:column;gap:48px;padding:48px;align-items:flex-start}
+  .asset{position:relative;overflow:hidden;isolation:isolate;background:#111}
+  .poster{width:1280px;height:1706px}
+  .venue{width:1600px;height:900px}
+  .wide{width:1600px;height:600px}
+  .grain::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.11;mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E")}
+  .vignette::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:4;background:radial-gradient(120% 90% at 50% 38%,transparent 30%,rgba(0,0,0,.55) 100%)}
+  .poster-copy{position:absolute;z-index:5;left:86px;right:86px;bottom:92px;color:#fff}
+  .kicker{font-size:26px;letter-spacing:.28em;font-weight:800;text-transform:uppercase;opacity:.78;margin-bottom:22px}
+  .title{font-size:104px;line-height:.94;font-weight:900;letter-spacing:-.055em;margin:0;text-shadow:0 8px 40px rgba(0,0,0,.4)}
+  .title.small{font-size:82px}
+  .sub{margin-top:28px;font-size:30px;font-weight:600;opacity:.9;line-height:1.45}
+  .meta{margin-top:34px;display:flex;gap:18px;flex-wrap:wrap;font-size:22px;font-weight:700}
+  .meta span{padding:10px 18px;border:1px solid rgba(255,255,255,.35);border-radius:999px;background:rgba(255,255,255,.1);backdrop-filter:blur(6px)}
+
+  /* E1 : LUMEN */
+  .e1{background:
+    radial-gradient(70% 55% at 50% 18%,rgba(120,150,255,.42),transparent 60%),
+    radial-gradient(45% 40% at 18% 42%,rgba(91,91,232,.55),transparent 65%),
+    radial-gradient(50% 45% at 84% 35%,rgba(251,220,101,.28),transparent 62%),
+    linear-gradient(180deg,#070912 0%,#0d1230 45%,#05060d 100%)}
+  .e1 .beam{position:absolute;top:-22%;left:50%;width:46%;height:105%;transform:translateX(-50%) rotate(8deg);background:linear-gradient(180deg,rgba(190,210,255,.5),rgba(120,150,255,.06) 55%,transparent 78%);filter:blur(28px)}
+  .e1 .beam.b2{left:26%;width:24%;transform:translateX(-50%) rotate(-14deg);opacity:.65}
+  .e1 .beam.b3{left:74%;width:22%;transform:translateX(-50%) rotate(17deg);opacity:.55}
+  .e1 .moon{position:absolute;top:120px;left:50%;width:420px;height:420px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(circle at 40% 35%,#fff7d6,#fbdc65 48%,#b98a1f 72%,transparent 74%);filter:blur(2px);opacity:.92}
+  .e1 .crowd{position:absolute;left:-4%;right:-4%;bottom:-2%;height:44%;z-index:3;background:
+    radial-gradient(18px 26px at 8% 92%,#02030a 60%,transparent 62%),
+    radial-gradient(22px 32px at 16% 96%,#02030a 60%,transparent 62%),
+    radial-gradient(20px 28px at 25% 90%,#02030a 60%,transparent 62%),
+    radial-gradient(24px 34px at 35% 98%,#02030a 60%,transparent 62%),
+    radial-gradient(19px 27px at 45% 91%,#02030a 60%,transparent 62%),
+    radial-gradient(23px 33px at 55% 97%,#02030a 60%,transparent 62%),
+    radial-gradient(18px 26px at 64% 92%,#02030a 60%,transparent 62%),
+    radial-gradient(25px 35px at 74% 98%,#02030a 60%,transparent 62%),
+    radial-gradient(20px 28px at 84% 91%,#02030a 60%,transparent 62%),
+    radial-gradient(24px 34px at 94% 96%,#02030a 60%,transparent 62%);
+    filter:blur(1px)}
+  .e1 .sticks{position:absolute;inset:auto 0 8% 0;height:30%;z-index:2;background:
+    radial-gradient(3px 3px at 12% 60%,#9ec1ff 70%,transparent 72%),
+    radial-gradient(3px 3px at 18% 42%,#fbdc65 70%,transparent 72%),
+    radial-gradient(3px 3px at 24% 66%,#9ec1ff 70%,transparent 72%),
+    radial-gradient(3px 3px at 31% 48%,#ff9ad5 70%,transparent 72%),
+    radial-gradient(3px 3px at 38% 62%,#fbdc65 70%,transparent 72%),
+    radial-gradient(3px 3px at 46% 44%,#9ec1ff 70%,transparent 72%),
+    radial-gradient(3px 3px at 53% 66%,#fbdc65 70%,transparent 72%),
+    radial-gradient(3px 3px at 61% 47%,#9ec1ff 70%,transparent 72%),
+    radial-gradient(3px 3px at 68% 64%,#ff9ad5 70%,transparent 72%),
+    radial-gradient(3px 3px at 76% 46%,#fbdc65 70%,transparent 72%),
+    radial-gradient(3px 3px at 84% 62%,#9ec1ff 70%,transparent 72%),
+    radial-gradient(3px 3px at 92% 48%,#fbdc65 70%,transparent 72%);
+    filter:blur(.4px)}
+
+  /* E2 : autumn */
+  .e2{background:
+    radial-gradient(80% 55% at 50% 76%,rgba(255,180,80,.4),transparent 60%),
+    radial-gradient(60% 40% at 18% 22%,rgba(255,225,150,.35),transparent 62%),
+    linear-gradient(180deg,#2a160c 0%,#6b3418 40%,#c96a24 72%,#2a140a 100%)}
+  .e2 .sun{position:absolute;right:150px;top:170px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,#fff2c4,#ffbf5e 55%,transparent 70%);filter:blur(4px);opacity:.95}
+  .e2 .hill{position:absolute;left:-10%;right:-10%;bottom:0;height:46%;background:linear-gradient(180deg,#3a1d0e,#1a0b05);border-radius:50% 50% 0 0/22% 22% 0 0}
+  .e2 .stage{position:absolute;left:50%;bottom:15%;width:720px;height:190px;transform:translateX(-50%);background:linear-gradient(180deg,#2b160c,#120805);border-radius:26px 26px 0 0;box-shadow:0 -18px 90px rgba(255,170,70,.55)}
+  .e2 .stage::before{content:"";position:absolute;left:10%;right:10%;top:-8px;height:10px;border-radius:999px;background:linear-gradient(90deg,#ffd27a,#ff8f3d,#ffd27a);box-shadow:0 0 32px rgba(255,170,70,.9)}
+  .e2 .leaf{position:absolute;width:26px;height:16px;border-radius:80% 0 80% 0;background:linear-gradient(135deg,#ffcf6e,#c9611f);opacity:.8;filter:blur(.4px)}
+  .e2 .l1{left:12%;top:22%;transform:rotate(24deg)} .e2 .l2{left:24%;top:38%;transform:rotate(-14deg)}
+  .e2 .l3{right:20%;top:26%;transform:rotate(42deg)} .e2 .l4{right:30%;top:48%;transform:rotate(-28deg)}
+  .e2 .l5{left:8%;top:58%;transform:rotate(10deg)} .e2 .l6{right:10%;top:62%;transform:rotate(66deg)}
+
+  /* E3 : theater */
+  .e3{background:linear-gradient(180deg,#120304 0%,#2b060b 55%,#090102 100%)}
+  .e3 .curtain{position:absolute;inset:0;background:
+    repeating-linear-gradient(90deg,rgba(140,10,26,.95) 0 46px,rgba(82,4,14,.95) 46px 88px,rgba(170,20,38,.85) 88px 132px);
+    mask-image:linear-gradient(180deg,#000 0 62%,transparent 92%);opacity:.85}
+  .e3 .curtain.left,.e3 .curtain.right{top:0;bottom:0;width:24%;mask-image:none;opacity:.95}
+  .e3 .curtain.left{left:0;transform:skewY(-4deg)} .e3 .curtain.right{right:0;transform:skewY(4deg)}
+  .e3 .stage{position:absolute;left:18%;right:18%;bottom:0;height:38%;background:linear-gradient(180deg,#2b1114,#0b0304);border-radius:50% 50% 0 0/24% 24% 0 0}
+  .e3 .spot{position:absolute;left:50%;top:-8%;width:36%;height:100%;transform:translateX(-50%);background:conic-gradient(from 180deg at 50% 0,rgba(255,230,170,.28),transparent 22%,transparent 78%,rgba(255,230,170,.28));filter:blur(22px);opacity:.85}
+  .e3 .dust{position:absolute;inset:0;background:
+    radial-gradient(2px 2px at 22% 30%,#ffe9b0 70%,transparent 72%),
+    radial-gradient(2px 2px at 30% 44%,#ffe9b0 70%,transparent 72%),
+    radial-gradient(1.5px 1.5px at 42% 26%,#ffe9b0 70%,transparent 72%),
+    radial-gradient(2px 2px at 54% 40%,#ffe9b0 70%,transparent 72%),
+    radial-gradient(1.5px 1.5px at 66% 28%,#ffe9b0 70%,transparent 72%),
+    radial-gradient(2px 2px at 72% 48%,#ffe9b0 70%,transparent 72%);opacity:.55}
+
+  /* E4 : fan meeting */
+  .e4{background:
+    radial-gradient(70% 60% at 50% 20%,rgba(255,214,236,.9),transparent 62%),
+    radial-gradient(50% 50% at 18% 60%,rgba(178,255,230,.8),transparent 64%),
+    radial-gradient(50% 50% at 84% 62%,rgba(201,196,255,.8),transparent 64%),
+    linear-gradient(180deg,#ffe9f4 0%,#e7fbff 55%,#f3e9ff 100%)}
+  .e4 .blob{position:absolute;border-radius:50%;filter:blur(2px)}
+  .e4 .b1{left:-8%;top:8%;width:420px;height:420px;background:#ffc9e2;opacity:.8}
+  .e4 .b2{right:-6%;top:16%;width:380px;height:380px;background:#bff4e4;opacity:.8}
+  .e4 .b3{left:28%;bottom:-12%;width:520px;height:520px;background:#d8d2ff;opacity:.75}
+  .e4 .confetti{position:absolute;inset:0;background:
+    radial-gradient(5px 5px at 12% 18%,#ff7fb8 70%,transparent 72%),
+    radial-gradient(6px 6px at 24% 30%,#5b5be8 70%,transparent 72%),
+    radial-gradient(5px 5px at 38% 14%,#079171 70%,transparent 72%),
+    radial-gradient(6px 6px at 56% 24%,#fa342c 70%,transparent 72%),
+    radial-gradient(5px 5px at 72% 12%,#fbdc65 70%,transparent 72%),
+    radial-gradient(6px 6px at 86% 28%,#5b5be8 70%,transparent 72%),
+    radial-gradient(5px 5px at 18% 52%,#fa342c 70%,transparent 72%),
+    radial-gradient(6px 6px at 64% 48%,#079171 70%,transparent 72%),
+    radial-gradient(5px 5px at 88% 54%,#ff7fb8 70%,transparent 72%);opacity:.8}
+  .e4 .poster-copy{color:#2a2237;text-shadow:none}
+  .e4 .meta span{border-color:rgba(42,34,55,.2);background:rgba(255,255,255,.55);color:#2a2237}
+  .e4 .kicker{opacity:.6}
+
+  /* venues */
+  .venue .label{position:absolute;left:64px;bottom:58px;z-index:6;color:#fff;text-shadow:0 6px 24px rgba(0,0,0,.45)}
+  .venue .label b{display:block;font-size:54px;letter-spacing:-.04em}
+  .venue .label span{display:block;margin-top:8px;font-size:24px;opacity:.8;font-weight:600}
+  .v-arena{background:linear-gradient(180deg,#0b1026 0%,#1a2450 48%,#070a16 100%)}
+  .v-arena .dome{position:absolute;left:50%;bottom:8%;width:1100px;height:520px;transform:translateX(-50%);border-radius:55% 55% 0 0/90% 90% 0 0;background:
+    repeating-linear-gradient(90deg,rgba(150,170,255,.16) 0 6px,transparent 6px 26px),
+    linear-gradient(180deg,#2a3566,#0d1229);box-shadow:0 -20px 120px rgba(120,150,255,.35)}
+  .v-arena .rim{position:absolute;left:50%;bottom:46%;width:900px;height:8px;transform:translateX(-50%);border-radius:999px;background:linear-gradient(90deg,transparent,#9ec1ff,#fbdc65,#9ec1ff,transparent);box-shadow:0 0 40px rgba(158,193,255,.8)}
+  .v-arena .path{position:absolute;left:50%;bottom:0;width:520px;height:34%;transform:translateX(-50%);background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,0));clip-path:polygon(42% 0,58% 0,100% 100%,0 100%)}
+  .v-outdoor{background:linear-gradient(180deg,#8fd3ff 0%,#d9f1ff 38%,#9ed38a 64%,#4d7c3a 100%)}
+  .v-outdoor .sun{position:absolute;right:190px;top:110px;width:190px;height:190px;border-radius:50%;background:#fff4c4;box-shadow:0 0 90px rgba(255,244,196,.9)}
+  .v-outdoor .tree{position:absolute;bottom:18%;width:120px;height:280px;background:linear-gradient(180deg,#2f6b37,#173a1d);border-radius:50% 50% 20% 20%;filter:blur(.4px)}
+  .v-outdoor .t1{left:8%} .v-outdoor .t2{left:18%;height:220px} .v-outdoor .t3{right:10%} .v-outdoor .t4{right:20%;height:240px}
+  .v-outdoor .stage{position:absolute;left:50%;bottom:12%;width:760px;height:180px;transform:translateX(-50%);background:linear-gradient(180deg,#2c2a2a,#141313);border-radius:18px 18px 0 0;box-shadow:0 -12px 60px rgba(0,0,0,.35)}
+  .v-outdoor .stage::before{content:"";position:absolute;left:8%;right:8%;top:-10px;height:10px;border-radius:999px;background:#ffd27a;box-shadow:0 0 30px rgba(255,210,122,.9)}
+  .v-outdoor .label{color:#12301c;text-shadow:0 2px 18px rgba(255,255,255,.5)}
+  .v-theater{background:linear-gradient(180deg,#1a0d12 0%,#3c1420 55%,#120609 100%)}
+  .v-theater .facade{position:absolute;left:50%;bottom:0;width:1040px;height:640px;transform:translateX(-50%);background:linear-gradient(180deg,#5b2230,#2a0c14);border-radius:26px 26px 0 0;box-shadow:0 -18px 90px rgba(255,120,140,.18)}
+  .v-theater .sign{position:absolute;left:50%;top:8%;width:560px;height:110px;transform:translateX(-50%);border-radius:14px;background:#1a0a0f;border:2px solid rgba(255,220,180,.35);box-shadow:0 0 50px rgba(255,200,140,.35);display:flex;align-items:center;justify-content:center;color:#ffe3b0;font-size:34px;font-weight:900;letter-spacing:.22em}
+  .v-theater .door{position:absolute;left:50%;bottom:0;width:240px;height:300px;transform:translateX(-50%);background:linear-gradient(180deg,#120609,#050203);border-radius:120px 120px 0 0;border:2px solid rgba(255,220,180,.18)}
+  .v-theater .glow{position:absolute;left:50%;bottom:12%;width:420px;height:180px;transform:translateX(-50%);background:radial-gradient(50% 60% at 50% 40%,rgba(255,190,120,.35),transparent 70%);filter:blur(18px)}
+  .v-hall{background:linear-gradient(180deg,#e8ecf4 0%,#c8d1e0 52%,#8e9ab0 100%)}
+  .v-hall .building{position:absolute;left:50%;bottom:0;width:1180px;height:560px;transform:translateX(-50%);background:linear-gradient(180deg,#f5f7fb,#b9c4d6);border-radius:22px 22px 0 0;box-shadow:0 -20px 80px rgba(30,40,70,.18)}
+  .v-hall .glass{position:absolute;left:50%;bottom:0;width:900px;height:400px;transform:translateX(-50%);background:repeating-linear-gradient(90deg,rgba(30,45,80,.28) 0 10px,transparent 10px 42px),linear-gradient(180deg,rgba(70,100,150,.2),rgba(20,30,55,.45));border-radius:14px 14px 0 0}
+  .v-hall .label{color:#17243c;text-shadow:0 2px 16px rgba(255,255,255,.7)}
+
+  /* goods banner */
+  .goods{background:
+    radial-gradient(60% 80% at 78% 30%,rgba(251,220,101,.5),transparent 64%),
+    radial-gradient(55% 70% at 20% 70%,rgba(91,91,232,.35),transparent 66%),
+    linear-gradient(120deg,#14162b 0%,#2b2f63 48%,#0e1020 100%)}
+  .goods .copy{position:absolute;left:80px;top:50%;transform:translateY(-50%);z-index:5;color:#fff;max-width:720px}
+  .goods .copy .kicker{font-size:22px;letter-spacing:.3em;opacity:.7}
+  .goods .copy h2{font-size:72px;line-height:1.02;letter-spacing:-.05em;margin:0 0 20px}
+  .goods .copy p{font-size:24px;line-height:1.5;opacity:.82;margin:0}
+  .goods .cards{position:absolute;right:70px;top:50%;transform:translateY(-50%);display:flex;gap:22px;z-index:5}
+  .goods .card{width:230px;height:320px;border-radius:22px;background:linear-gradient(180deg,#fff,#e9ecf7);padding:18px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+  .goods .card .thumb{height:190px;border-radius:14px;background:linear-gradient(135deg,#c9c4ff,#8fe6cf 55%,#fbdc65);position:relative;overflow:hidden}
+  .goods .card .thumb::after{content:"";position:absolute;left:50%;top:52%;width:90px;height:90px;transform:translate(-50%,-50%);border-radius:22px;background:rgba(255,255,255,.72);box-shadow:0 10px 24px rgba(0,0,0,.12)}
+  .goods .card b{font-size:20px;letter-spacing:-.03em;color:#1a1c20}
+  .goods .card span{font-size:15px;color:#868b94;font-weight:700}
+
+  /* home banners */
+  .banner{display:flex;align-items:center;justify-content:space-between;color:#fff}
+  .banner .copy{position:relative;z-index:5;padding-left:86px;max-width:820px}
+  .banner .copy .kicker{font-size:20px;letter-spacing:.3em;opacity:.7;margin-bottom:14px}
+  .banner .copy h2{font-size:62px;line-height:1;letter-spacing:-.05em;margin:0 0 16px}
+  .banner .copy p{font-size:22px;opacity:.82;margin:0}
+  .banner .art{position:absolute;right:0;top:0;bottom:0;width:54%;z-index:2}
+  .b-e1{background:linear-gradient(100deg,#070a18,#151d4a 52%,#070a18)}
+  .b-e1 .art{background:
+    radial-gradient(60% 120% at 62% 45%,rgba(190,210,255,.45),transparent 62%),
+    radial-gradient(35% 80% at 78% 55%,rgba(251,220,101,.45),transparent 66%),
+    repeating-linear-gradient(90deg,rgba(158,193,255,.12) 0 2px,transparent 2px 22px)}
+  .b-e2{background:linear-gradient(100deg,#2a140a,#7a3a18 52%,#2a140a)}
+  .b-e2 .art{background:
+    radial-gradient(50% 100% at 72% 30%,rgba(255,225,150,.55),transparent 62%),
+    radial-gradient(70% 100% at 62% 100%,rgba(255,150,60,.5),transparent 66%)}
+  .b-e3{background:linear-gradient(100deg,#120304,#3a0a12 52%,#120304)}
+  .b-e3 .art{background:
+    radial-gradient(40% 90% at 72% 40%,rgba(255,220,160,.35),transparent 62%),
+    repeating-linear-gradient(90deg,rgba(170,20,38,.5) 0 10px,transparent 10px 26px);
+    mask-image:linear-gradient(90deg,transparent,#000 30%)}
+</style>
+</head>
+<body>
+<div class="board">
+
+  <!-- E1 poster -->
+  <div class="asset poster e1 grain vignette" id="e1-poster">
+    <div class="beam"></div><div class="beam b2"></div><div class="beam b3"></div>
+    <div class="moon"></div>
+    <div class="sticks"></div>
+    <div class="crowd"></div>
+    <div class="poster-copy">
+      <div class="kicker">Peaket Live · 2026</div>
+      <h1 class="title">LUMEN<br>CONCERT</h1>
+      <div class="sub">2026 서울 · 피켓 아레나<br>빛으로 채우는 한여름의 밤</div>
+      <div class="meta"><span>2026.12.25 19:00</span><span>피켓 아레나</span><span>R석 154,000원</span></div>
+    </div>
+  </div>
+
+  <!-- E2 poster -->
+  <div class="asset poster e2 grain vignette" id="e2-poster">
+    <div class="sun"></div><div class="hill"></div><div class="stage"></div>
+    <div class="leaf l1"></div><div class="leaf l2"></div><div class="leaf l3"></div>
+    <div class="leaf l4"></div><div class="leaf l5"></div><div class="leaf l6"></div>
+    <div class="poster-copy">
+      <div class="kicker">Peaket Live · Autumn</div>
+      <h1 class="title">가을 야외<br>페스티벌</h1>
+      <div class="sub">노을 아래, 가장 따뜻한 무대<br>피켓 야외무대</div>
+      <div class="meta"><span>2026.10.18 17:30</span><span>피켓 야외무대</span><span>R석 99,000원</span></div>
+    </div>
+  </div>
+
+  <!-- E3 poster -->
+  <div class="asset poster e3 grain vignette" id="e3-poster">
+    <div class="curtain"></div><div class="curtain left"></div><div class="curtain right"></div>
+    <div class="spot"></div><div class="dust"></div><div class="stage"></div>
+    <div class="poster-copy">
+      <div class="kicker">Peaket Stage · Musical</div>
+      <h1 class="title small">소극장<br>뮤지컬</h1>
+      <div class="sub">한 사람의 노래가<br>무대를 바꾼다</div>
+      <div class="meta"><span>2026.11.02 15:00</span><span>피켓 소극장</span><span>A석 66,000원</span></div>
+    </div>
+  </div>
+
+  <!-- E4 poster -->
+  <div class="asset poster e4 grain" id="e4-poster">
+    <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+    <div class="confetti"></div>
+    <div class="poster-copy">
+      <div class="kicker">Peaket Fan · Special</div>
+      <h1 class="title">FAN<br>MEETING</h1>
+      <div class="sub">가장 가까이에서 만나는<br>우리의 하루</div>
+      <div class="meta"><span>2026.12.30 18:00</span><span>피켓 홀</span><span>R석 88,000원</span></div>
+    </div>
+  </div>
+
+  <!-- Venue arena -->
+  <div class="asset venue v-arena grain vignette" id="venue-arena">
+    <div class="dome"></div><div class="rim"></div><div class="path"></div>
+    <div class="label"><b>피켓 아레나</b><span>서울특별시 예시구 아레나로 1</span></div>
+  </div>
+
+  <!-- Venue outdoor -->
+  <div class="asset venue v-outdoor grain" id="venue-outdoor">
+    <div class="sun"></div><div class="tree t1"></div><div class="tree t2"></div><div class="tree t3"></div><div class="tree t4"></div>
+    <div class="stage"></div>
+    <div class="label"><b>피켓 야외무대</b><span>서울특별시 예시구 공원로 2</span></div>
+  </div>
+
+  <!-- Venue theater -->
+  <div class="asset venue v-theater grain vignette" id="venue-theater">
+    <div class="facade"></div><div class="sign">PEAKET THEATER</div><div class="door"></div><div class="glow"></div>
+    <div class="label"><b>피켓 소극장</b><span>서울특별시 예시구 극장로 3</span></div>
+  </div>
+
+  <!-- Venue hall -->
+  <div class="asset venue v-hall grain" id="venue-hall">
+    <div class="building"></div><div class="glass"></div>
+    <div class="label"><b>피켓 홀</b><span>서울특별시 예시구 홀로 4</span></div>
+  </div>
+
+  <!-- Goods banner -->
+  <div class="asset wide goods grain vignette" id="goods-banner">
+    <div class="copy">
+      <div class="kicker">PEAKET OFFICIAL STORE</div>
+      <h2>공연의 순간을<br>집으로 가져가세요</h2>
+      <p>한정판 공식 굿즈 · 티켓 보유자 전용 혜택<br>현장 수령과 배송 중 선택</p>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="thumb"></div><b>LUMEN 라이트스틱</b><span>39,000원</span></div>
+      <div class="card"><div class="thumb" style="background:linear-gradient(135deg,#ffd7a1,#fbdc65 55%,#ff9f6e)"></div><b>가을 페스티벌 머플러</b><span>29,000원</span></div>
+      <div class="card"><div class="thumb" style="background:linear-gradient(135deg,#ffc9e2,#c9c4ff 55%,#8fe6cf)"></div><b>팬미팅 포토카드</b><span>12,000원</span></div>
+    </div>
+  </div>
+
+  <!-- Home banners -->
+  <div class="asset wide banner b-e1 grain vignette" id="banner-e1">
+    <div class="art"></div>
+    <div class="copy"><div class="kicker">OPEN NOW</div><h2>LUMEN CONCERT<br>2026 SEOUL</h2><p>12.25 19:00 · 피켓 아레나</p></div>
+  </div>
+  <div class="asset wide banner b-e2 grain vignette" id="banner-e2">
+    <div class="art"></div>
+    <div class="copy"><div class="kicker">AUTUMN FESTIVAL</div><h2>가을 야외<br>페스티벌</h2><p>10.18 17:30 · 피켓 야외무대</p></div>
+  </div>
+  <div class="asset wide banner b-e3 grain vignette" id="banner-e3">
+    <div class="art"></div>
+    <div class="copy"><div class="kicker">PEAKET STAGE</div><h2>소극장<br>뮤지컬</h2><p>11.02 15:00 · 피켓 소극장</p></div>
+  </div>
+
+</div>
+</body>
+</html>
