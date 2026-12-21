@@ -126,6 +126,28 @@ describe('아티스트·공연장 찾기(DB)', () => {
 });
 
 describe('회차 더하기(DB)', () => {
+  test('WI-15 ⑪ WI-16 ⑧ 저장된 러닝타임을 읽어 회차 더하기와 고치기의 종료 예정을 보고, 러닝타임이 없으면 앞처럼 받는다', async () => {
+    const h = identity.partner(TENANT, 'partner_admin');
+    const make = async (title: string, runningMinutes?: number) => {
+      const r = await post('/v1/partner/productions', h, productionBody(PLACE, { title, ...(runningMinutes !== undefined ? { runningMinutes } : {}), events: [eventBody({ endsAt: '2026-12-24T12:00:00Z' })] }));
+      expect(r.statusCode, r.payload).toBe(201);
+      return JSON.parse(r.payload) as { productionId: string; eventIds: string[] };
+    };
+    const add = (id: string, endsAt: string) => post(`/v1/partner/productions/${id}/events`, h, eventBody({ endsAt }));
+    const patch = (eventId: string, body: unknown) => svc.http.inject({ method: 'PATCH', url: `/v1/partner/events/${eventId}`, headers: { ...h, 'content-type': 'application/json', 'if-match': '"1"' }, payload: JSON.stringify(body) });
+    const timed = await make('러닝타임 있음', 120);
+    const short = await add(timed.productionId, '2026-12-24T11:59:00Z');
+    expect(short.statusCode).toBe(422);
+    expect(JSON.parse(short.payload)).toMatchObject({ type: 'https://peaket.example/problems/event-schedule-invalid', eventIndex: 0 });
+    expect((await add(timed.productionId, '2026-12-24T12:00:00Z')).statusCode).toBe(201);
+    expect((await patch(timed.eventIds[0]!, { endsAt: '2026-12-24T11:59:00Z' })).statusCode).toBe(422);
+    const [kept] = await database.db.select({ endsAt: event.endsAt, version: event.version }).from(event).where(eq(event.id, timed.eventIds[0]!));
+    expect(kept).toEqual({ endsAt: new Date('2026-12-24T12:00:00Z'), version: 1 });
+    const untimed = await make('러닝타임 없음');
+    expect((await add(untimed.productionId, '2026-12-24T11:59:00Z')).statusCode).toBe(201);
+    expect((await patch(untimed.eventIds[0]!, { endsAt: '2026-12-24T11:59:00Z' })).statusCode).toBe(200);
+  });
+
   test('승인 뒤 더한 회차는 변경분 JSON에만 두고 SUBMITTED가 되며, 승인 이력이 없으면 같은 배치본으로 event 행에 넣는다', async () => {
     const r = await post('/v1/partner/productions', identity.partner(TENANT), productionBody(PLACE, { title: '승인됨', events: [eventBody({ openAt: '2026-12-05T11:00:00Z' })] }));
     const { productionId } = JSON.parse(r.payload);

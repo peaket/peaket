@@ -3,10 +3,12 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { type Clock, createDatabase, createService, type Database } from '@peaket/platform';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { artist, event, place, production, productionArtist, promoter } from '../src/modules/catalog/adapters/db/schema.js';
+import { artist, event, place, production, productionArtist, productionImage, promoter } from '../src/modules/catalog/adapters/db/schema.js';
+import { RecordingPayoutRegistration, type RegisterInput } from '../test/payout-registration-double.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -26,6 +28,17 @@ const SELLER = {
   mailOrderReportNo: '2026-서울-4321',
 };
 
+/** 등록이 도는 사이에 다른 연결의 쓰기가 끼어드는 순서를 만든다(답은 짝 대역 그대로). 읽기의 기본 답은 '둘 다 꺼짐'이라 앞의 시험이 쓰던 조립과 같다 */
+class InterruptedPayout extends RecordingPayoutRegistration {
+  during: (() => Promise<void>) | undefined;
+  override async register(input: RegisterInput): Promise<{ holderChecked: boolean }> {
+    const answer = await super.register(input);
+    await this.during?.();
+    return answer;
+  }
+}
+const payout = new InterruptedPayout();
+
 let pg: PostgresContainer;
 let admin: Database;
 let appDb: Database;
@@ -44,7 +57,7 @@ beforeAll(async () => {
   await admin.db.insert(place).values({ id: PLACE, name: '피켓홀', address: '서울 어딘가 1', region: '서울', createdBy: randomUUID() });
   svc = await createService({
     name: 'core-svc-sale-review-db',
-    module: AppModule.register({ database: appDb, notifyDatabase: appDb, partnerDatabase: partnerDb, opsDatabase: opsDb, media: testMedia() }),
+    module: AppModule.register({ database: appDb, notifyDatabase: appDb, partnerDatabase: partnerDb, opsDatabase: opsDb, media: testMedia(), payoutRegistration: payout }),
     env: { PEAKET_ENV: 'ci' },
     clock,
     logDestination: quiet(),
@@ -73,6 +86,15 @@ const rejection = (headers: Record<string, string>, productionId: string, body: 
 const approval = (headers: Record<string, string>, productionId: string, body: unknown) =>
   svc.http.inject({ method: 'POST', url: `/v1/ops/sale-reviews/${productionId}/approvals`, headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
 
+/** 이미지 행을 넣는다(파일은 만들지 않는다: 승인 요청은 행만 센다) */
+async function putImages(productionId: string, kinds: ('POSTER' | 'DETAIL')[]): Promise<void> {
+  if (kinds.length === 0) return;
+  const at = new Date(NOW - 86_400_000);
+  await admin.db
+    .insert(productionImage)
+    .values(kinds.map((kind, i) => ({ id: randomUUID(), productionId, promoterId: TENANT, kind, alt: `${kind} ${i}`, displayOrder: kind === 'POSTER' ? 0 : i, width: 1200, height: 1600, createdAt: at, updatedAt: at })));
+}
+
 /** 실제 DB에 공연 하나와 비취소 회차 하나를 넣는다. 요청·목록·상세·반려가 모두 이 행을 쓴다 */
 async function makeProduction(
   o: {
@@ -84,6 +106,9 @@ async function makeProduction(
     placeId?: string | null;
     requestedPlace?: { name: string; address: string };
     requestedArtists?: { name: string; sortOrder: number }[];
+    /** 넣을 이미지. 기본은 승인 요청에 필요한 최소다(WI-11) */
+    images?: ('POSTER' | 'DETAIL')[];
+    openAt?: Date;
   } = {},
 ) {
   const productionId = randomUUID();
@@ -101,13 +126,14 @@ async function makeProduction(
     ...(o.submittedAt !== undefined ? { saleSubmittedAt: o.submittedAt } : {}),
     ...(o.createdAt !== undefined ? { createdAt: o.createdAt } : {}),
   });
+  await putImages(productionId, o.images ?? ['POSTER', 'DETAIL']);
   const eventId = randomUUID();
   const startsAt = new Date('2026-12-20T10:00:00.000Z');
   await admin.db.insert(event).values({
     id: eventId,
     productionId,
     promoterId: TENANT,
-    openAt: new Date(startsAt.getTime() - 3 * 86_400_000),
+    openAt: o.openAt ?? new Date(startsAt.getTime() - 3 * 86_400_000),
     startsAt,
     endsAt: new Date(startsAt.getTime() + 2 * 3_600_000),
     perPersonLimit: 4,
@@ -342,5 +368,86 @@ describe('관제 판매 승인 실제 PostgreSQL 경로(S-T41 ①③④⑤)', ()
       { artistId: FIRST_ARTIST, name: '실제DB 아티스트' },
       { artistId: SECOND_ARTIST, name: '실제DB 새 이름' },
     ]);
+  });
+});
+
+describe('판매 승인 요청·승인의 이미지와 오픈 시각(실제 PostgreSQL, WI-11·WI-17)', () => {
+  const P = 'https://peaket.example/problems/';
+  const imagesBlocked = async (productionId: string, missing: ('POSTER' | 'DETAIL')[]) => {
+    const r = await request(partnerAdmin(), productionId);
+    expect(r.statusCode, r.payload).toBe(422);
+    expect(problem(r)).toMatchObject({ type: `${P}sale-review-images-missing`, missing });
+  };
+  const openBlocked = (r: { statusCode: number; payload: string }, eventIds: string[]) => {
+    expect(r.statusCode, r.payload).toBe(422);
+    expect(problem(r)).toMatchObject({ type: `${P}sale-review-open-passed`, eventIds });
+  };
+
+  test('WI-11 ⑦ 그 공연의 이미지 행만 종류별로 세고 다른 공연의 이미지는 세지 않는다', async () => {
+    // 같은 판매자의 다른 공연은 이미지를 다 갖췄다
+    await makeProduction({ images: ['POSTER', 'DETAIL', 'DETAIL'] });
+    payout.reset();
+    const none = await makeProduction({ images: [] });
+    await imagesBlocked(none.productionId, ['POSTER', 'DETAIL']);
+    await imagesBlocked((await makeProduction({ images: ['POSTER'] })).productionId, ['DETAIL']);
+    await imagesBlocked((await makeProduction({ images: ['DETAIL', 'DETAIL'] })).productionId, ['POSTER']);
+    expect(payout.registers).toHaveLength(0);
+    expect((await productionRow(none.productionId)).sale_review).toBe('DRAFT');
+    // 빠진 이미지를 넣으면 같은 공연이 받아들여진다
+    await putImages(none.productionId, ['POSTER', 'DETAIL']);
+    expect((await request(partnerAdmin(), none.productionId)).statusCode).toBe(202);
+    expect((await productionRow(none.productionId)).sale_review).toBe('SUBMITTED');
+  });
+
+  test('WI-11 ⑧ 지급대행 등록이 도는 사이 다른 연결이 상세 이미지를 지우면 잠금 안에서 다시 세어 422이고 상태가 그대로다', async () => {
+    payout.reset();
+    const p = await makeProduction();
+    payout.during = async () => void (await admin.pool.query("delete from production_image where production_id = $1 and kind = 'DETAIL'", [p.productionId]));
+    try {
+      await imagesBlocked(p.productionId, ['DETAIL']);
+    } finally {
+      payout.during = undefined;
+    }
+    expect(payout.registers).toHaveLength(1);
+    expect(await productionRow(p.productionId)).toMatchObject({ sale_review: 'DRAFT', sale_submitted_at: null });
+  });
+
+  test('WI-17 ⑪ 저장된 변경분의 더한 회차·바꾼 오픈이 지났으면 요청과 승인을 막고, 이미 오픈한 회차만 있으면 둘 다 받는다', async () => {
+    const opened = new Date(NOW - 86_400_000);
+    const approvedAt = new Date(NOW - 10 * 86_400_000);
+    const PAST = '2026-11-20T23:59:00.000Z';
+    const revise = (productionId: string, pendingRevision: Record<string, unknown>) => admin.db.update(production).set({ pendingRevision }).where(eq(production.id, productionId));
+    const approveAll = (productionId: string, ...ids: string[]) => approval(identity.ops('operator'), productionId, { scales: ids.map((eventId) => ({ eventId, scale: 'SMALL' })) });
+
+    const stale = await makeProduction({ saleReview: 'REJECTED', approvedAt });
+    const addedId = randomUUID();
+    const added = {
+      eventId: addedId,
+      openAt: PAST,
+      startsAt: '2026-12-25T10:00:00.000Z',
+      endsAt: '2026-12-25T12:30:00.000Z',
+      entryOpensAt: null,
+      lobbyMinutes: 10,
+      lobbyShuffle: true,
+      openBatch: true,
+      seatAssignment: 'PICK',
+      perPersonLimit: 4,
+      reentryAllowed: false,
+      addedAt: '2026-11-15T00:00:00.000Z',
+      venueId: null,
+    };
+    await revise(stale.productionId, { eventChanges: { [stale.eventId]: { openAt: PAST } }, addedEvents: [added] });
+    // 바꾼 회차는 12-20, 더한 회차는 12-25에 시작한다
+    openBlocked(await request(partnerAdmin(), stale.productionId), [stale.eventId, addedId]);
+    openBlocked(await approveAll(stale.productionId, stale.eventId, addedId), [stale.eventId, addedId]);
+    expect((await productionRow(stale.productionId)).sale_review).toBe('REJECTED');
+
+    const live = await makeProduction({ saleReview: 'REJECTED', approvedAt, openAt: opened });
+    await revise(live.productionId, { eventChanges: { [live.eventId]: { perPersonLimit: 2 } } });
+    const again = await request(partnerAdmin(), live.productionId);
+    expect(again.statusCode, again.payload).toBe(202);
+    const ok = await approveAll(live.productionId, live.eventId);
+    expect(ok.statusCode, ok.payload).toBe(200);
+    expect((await productionRow(live.productionId)).sale_review).toBe('APPROVED');
   });
 });

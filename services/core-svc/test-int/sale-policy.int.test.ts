@@ -228,6 +228,8 @@ describe('회차 고치기(실제 DB)', () => {
     expect([(await e(m.events[0]!)).openBatch, (await e(m.events[0]!)).version]).toEqual([false, 2]);
     expect(problem(await patch(m.events[0]!, { openBatch: true }, '"1"')).type).toBe(`${P}precondition-failed`);
     now = open;
+    // 오픈 뒤 잠금은 승인 이력이 있는 공연에만 건다(WI-20). 앞의 고치기는 승인 전 공연이라 여기서 승인 이력을 준다
+    await admin.db.update(production).set({ saleReview: 'APPROVED', saleApprovedAt: new Date(open - DAY) }).where(eq(production.id, m.id));
     for (const body of [{ openBatch: true }, { lobbyShuffle: false }, { seatAssignment: 'AUTO' }, { openAt: '2026-11-21T11:00:00Z' }, { startsAt: '2026-12-26T10:00:00Z' }]) {
       const locked = await patch(m.events[0]!, body, '"2"');
       expect([locked.statusCode, problem(locked).type]).toEqual([409, `${P}sale-setting-locked`]);
@@ -250,6 +252,20 @@ describe('회차 고치기(실제 DB)', () => {
     expect([(p.pendingRevision as { eventChanges?: unknown }).eventChanges, p.saleReview]).toEqual([{ [a.events[0]!]: { perPersonLimit: 2, seatAssignment: 'AUTO' } }, 'SUBMITTED']);
     expect(problem(await patch(a.events[0]!, { lobbyMinutes: 1 }, '"3"', memberOf())).type).toBe(`${P}partner-admin-required`);
     now = Date.parse('2026-11-05T00:00:00Z');
+  });
+
+  test('WI-20 ⑤ 승인 이력이 없는 공연은 오픈 시각이 지나도 오픈·공연 시각을 event 행에 바로 고친다', async () => {
+    const m = await makeProduction();
+    now = Date.parse('2026-11-20T11:00:00Z');
+    try {
+      const r = await patch(m.events[0]!, { openAt: '2026-11-22T11:00:00Z', startsAt: '2026-12-24T11:00:00Z' });
+      expect(r.statusCode, r.payload).toBe(200);
+      const [e] = await admin.db.select().from(event).where(eq(event.id, m.events[0]!));
+      expect(e).toMatchObject({ openAt: new Date('2026-11-22T11:00:00Z'), startsAt: new Date('2026-12-24T11:00:00Z'), version: 2 });
+      expect((await row(m.id)).saleReview).toBe('DRAFT');
+    } finally {
+      now = Date.parse('2026-11-05T00:00:00Z');
+    }
   });
 
   test('1인 한도를 그 회차에 걸린 규칙의 한도보다 작게 바꾸면 422 sale-policy-invalid이고, 공연 시작을 늦추면 명단 파기 시각을 다시 계산한다 [ASVS v5.0.0-2.1.2]', async () => {

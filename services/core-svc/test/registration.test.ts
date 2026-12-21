@@ -35,6 +35,56 @@ describe('회차 일정과 정렬 설정', () => {
   });
 });
 
+// ADR-0507 결정 1: 지금 < 오픈 < 판매 종료(시작 - 24시간) ≤ 입장 시작 ≤ 공연 시작, 종료 예정 ≥ 공연 시작 + 러닝타임
+describe('회차 일정 새 규칙(WI-15·WI-16)', () => {
+  const START = Date.parse('2026-12-24T10:00:00Z');
+  const SALE_END = Date.parse('2026-12-23T10:00:00Z');
+  const at = (ms: number) => new Date(ms);
+
+  test('WI-15 ① 입장 시작은 판매 종료 시각과 공연 시작까지 받고 1ms라도 벗어나면 event-schedule-invalid다', () => {
+    expect(checkEventDraft(draft({ entryOpensAt: at(SALE_END) }), NOW)).toBeNull();
+    expect(checkEventDraft(draft({ entryOpensAt: at(SALE_END - 1) }), NOW)).toBe('event-schedule-invalid');
+    expect(checkEventDraft(draft({ entryOpensAt: at(START) }), NOW)).toBeNull();
+    expect(checkEventDraft(draft({ entryOpensAt: at(START + 1) }), NOW)).toBe('event-schedule-invalid');
+  });
+
+  test('WI-15 ② 종료 예정은 공연 시작 + 러닝타임과 같으면 받고 1ms 이르면 event-schedule-invalid다', () => {
+    for (const runningMinutes of [1, 120, 1440]) {
+      const end = START + runningMinutes * MIN;
+      expect(checkEventDraft(draft({ endsAt: at(end) }), NOW, { runningMinutes }), `${runningMinutes}분`).toBeNull();
+      expect(checkEventDraft(draft({ endsAt: at(end - 1) }), NOW, { runningMinutes }), `${runningMinutes}분`).toBe('event-schedule-invalid');
+    }
+  });
+
+  test('WI-15 ③ 러닝타임이 없으면 종료 예정이 공연 시작보다 1ms만 늦어도 받고 같으면 event-schedule-invalid다', () => {
+    for (const opts of [undefined, {}, { runningMinutes: undefined }]) {
+      expect(checkEventDraft(draft({ endsAt: at(START + 1) }), NOW, opts)).toBeNull();
+      expect(checkEventDraft(draft({ endsAt: at(START) }), NOW, opts)).toBe('event-schedule-invalid');
+    }
+  });
+
+  test('WI-15 ④ 오픈은 지금보다 늦고 판매 종료보다 일러야 하며 두 끝과 같으면 event-schedule-invalid다', () => {
+    const opts = { runningMinutes: 120 };
+    expect(checkEventDraft(draft({ openAt: at(NOW.getTime() + 1) }), NOW, opts)).toBeNull();
+    expect(checkEventDraft(draft({ openAt: NOW }), NOW, opts)).toBe('event-schedule-invalid');
+    expect(checkEventDraft(draft({ openAt: at(SALE_END - 1) }), NOW, opts)).toBeNull();
+    expect(checkEventDraft(draft({ openAt: at(SALE_END) }), NOW, opts)).toBe('event-schedule-invalid');
+  });
+
+  test('WI-16 ① skipDerived는 입장 시작 하한과 러닝타임 두 규칙만 건너뛰고 앞서 있던 규칙은 그대로 본다', () => {
+    const skip = { runningMinutes: 120, skipDerived: true };
+    // 건너뛰지 않으면 막히는 값이다
+    expect(checkEventDraft(draft({ entryOpensAt: at(SALE_END - 1) }), NOW, { ...skip, skipDerived: false })).toBe('event-schedule-invalid');
+    expect(checkEventDraft(draft({ entryOpensAt: at(SALE_END - 1) }), NOW, skip)).toBeNull();
+    expect(checkEventDraft(draft({ endsAt: at(START + 1) }), NOW, skip)).toBeNull();
+    expect(checkEventDraft(draft({ entryOpensAt: at(START + 1) }), NOW, skip)).toBe('event-schedule-invalid');
+    expect(checkEventDraft(draft({ endsAt: at(START) }), NOW, skip)).toBe('event-schedule-invalid');
+    expect(checkEventDraft(draft({ openAt: NOW }), NOW, skip)).toBe('event-schedule-invalid');
+    expect(checkEventDraft(draft({ openAt: at(SALE_END) }), NOW, skip)).toBe('event-schedule-invalid');
+    expect(checkEventDraft(draft({ lobbyShuffle: false, openBatch: false }), NOW, skip)).toBe('queue-order-invalid');
+  });
+});
+
 describe('정비 창(수요일 03:00~06:30 KST, 양 끝은 된다)', () => {
   // 2026-11-25는 수요일. 03:00 KST = 11-24 18:00 UTC
   test('수요일_03:00과06:30은되고_그사이는막힌다', () => {

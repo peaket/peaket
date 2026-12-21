@@ -1,0 +1,344 @@
+// 판매 승인 요청·승인의 이미지와 오픈 시각 조건(WI-11·WI-17, ADR-0507 결정 3·4, SCR-021, FR-022).
+// 요청은 포스터 1장·상세 이미지 1장 이상이 없으면 422 sale-review-images-missing(빠진 종류는 missing)이고,
+// 요청과 승인은 아직 공개되지 않은 오픈 시각이 지났으면 422 sale-review-open-passed(걸린 회차는 eventIds, 시작 차례)다.
+// 막힌 요청을 풀 길로, 한 번도 승인되지 않은 공연은 오픈 시각이 지나도 회차 시각을 고친다(WI-20).
+// 메모리 저장소로 두 HTTP 경로를 본다. payment 지급대행 등록만 짝 대역이다. 실제 DB 읽기는 test-int/sale-review-db.int.test.ts가 본다.
+import 'reflect-metadata';
+import { createService, fakeClock } from '@peaket/platform';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { AppModule } from '../src/app.module.js';
+import type { PendingEvent } from '../src/modules/catalog/domain/registration.js';
+import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
+import { RecordingPayoutRegistration, type RegisterInput } from './payout-registration-double.js';
+import { seedImages } from './production-images.js';
+import { FakeIdentity, NOW_MS, quiet } from './support.js';
+
+/** 등록이 도는 사이에 다른 일이 끼어드는 순서를 만든다(답은 짝 대역 그대로) */
+class InterruptedPayout extends RecordingPayoutRegistration {
+  during: (() => void) | undefined;
+  override async register(input: RegisterInput): Promise<{ holderChecked: boolean }> {
+    const answer = await super.register(input);
+    this.during?.();
+    return answer;
+  }
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const P = 'https://peaket.example/problems/';
+const repo = new MemoryCatalogRepository();
+const identity = new FakeIdentity();
+const payout = new InterruptedPayout();
+const PLACE = randomUUID();
+const TENANT = randomUUID();
+const APPROVED_AT = new Date(NOW_MS - 10 * DAY);
+let now = NOW_MS;
+let svc: Awaited<ReturnType<typeof createService>>;
+
+beforeAll(async () => {
+  repo.places.add(PLACE);
+  repo.sellerNames.set(TENANT, '(주)피켓공연');
+  svc = await createService({
+    name: 'core-svc',
+    module: AppModule.register({ memory: true, catalog: repo, payoutRegistration: payout }),
+    env: { PEAKET_ENV: 'ci' },
+    clock: { now: () => now, monotonicMs: () => performance.now() },
+    logDestination: quiet(),
+    adminAuthz: identity,
+  });
+});
+afterAll(async () => {
+  await svc?.close();
+});
+beforeEach(() => {
+  now = NOW_MS;
+  payout.reset();
+  payout.during = undefined;
+});
+
+interface Seeded {
+  id: string;
+  eventIds: string[];
+}
+/** 회차 하나: 오픈(지금에서 더할 ms), 시작(지금에서 며칠 뒤, 기본 40일) */
+interface Round {
+  inMs: number;
+  startDay?: number;
+  cancelled?: boolean;
+}
+
+/** 공연 하나. images가 없으면 승인 요청에 필요한 최소 이미지를 갖춘다 */
+function seed(o: { saleReview?: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED'; approvedBefore?: boolean; images?: { poster: number; detail: number }; rounds?: Round[] } = {}): Seeded {
+  const id = randomUUID();
+  const saleReview = o.saleReview ?? 'DRAFT';
+  repo.productions.set(id, {
+    id,
+    promoterId: TENANT,
+    placeId: PLACE,
+    title: `공연-${id.slice(0, 8)}`,
+    genre: '콘서트',
+    saleReview,
+    saleApprovedAt: o.approvedBefore ? APPROVED_AT : null,
+    saleSubmittedAt: saleReview === 'SUBMITTED' ? new Date(NOW_MS - HOUR) : null,
+    rejectionReason: null,
+  });
+  seedImages(repo, id, o.images);
+  const eventIds = (o.rounds ?? [{ inMs: DAY }]).map(({ inMs, startDay, cancelled }) => {
+    const eventId = randomUUID();
+    repo.events.set(eventId, { id: eventId, productionId: id, venueId: null, openAt: new Date(NOW_MS + inMs), startsAt: new Date(NOW_MS + (startDay ?? 40) * DAY), status: cancelled ? 'CANCELLED' : 'SCHEDULED' });
+    return eventId;
+  });
+  return { id, eventIds };
+}
+
+/** 승인 뒤 더한 회차 하나를 변경분에 둔다 */
+function addPending(p: Seeded, { inMs, startDay = 41 }: Round): string {
+  const eventId = randomUUID();
+  const added: PendingEvent = {
+    eventId,
+    openAt: new Date(NOW_MS + inMs),
+    startsAt: new Date(NOW_MS + startDay * DAY),
+    endsAt: new Date(NOW_MS + startDay * DAY + 2 * HOUR),
+    lobbyMinutes: 10,
+    reentryAllowed: false,
+    lobbyShuffle: true,
+    openBatch: true,
+    seatAssignment: 'PICK',
+    perPersonLimit: 4,
+    addedAt: new Date(NOW_MS - 2 * DAY),
+    venueId: null,
+  };
+  repo.pending.set(p.id, [added]);
+  return eventId;
+}
+
+const body = {
+  seller: {
+    legalName: '(주)피켓공연',
+    representative: '대표자',
+    address: '서울 어딘가 1',
+    phone: '02-0000-0000',
+    email: 'seller@example.test',
+    businessRegNo: '123-45-67890',
+    mailOrderReportNo: '2026-서울-0001',
+  },
+  payoutAccount: { bankCode: '88', accountNumber: '1002-345-678901', holderName: '홍길동' },
+  accessibleSeating: { confirmed: true },
+};
+const post = (url: string, headers: Record<string, string>, payload: unknown) => svc.http.inject({ method: 'POST', url, headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(payload) });
+const request = (p: Seeded) => post(`/v1/partner/productions/${p.id}/sale-review`, identity.partner(TENANT, 'partner_admin'), body);
+const approve = (p: Seeded, added: string[]) =>
+  post(`/v1/ops/sale-reviews/${p.id}/approvals`, identity.ops('operator'), { scales: [...p.eventIds, ...added].map((eventId) => ({ eventId, scale: 'SMALL' })) });
+const patchEvent = (eventId: string, patch: unknown, version = 1) =>
+  svc.http.inject({ method: 'PATCH', url: `/v1/partner/events/${eventId}`, headers: { ...identity.partner(TENANT, 'partner_admin'), 'content-type': 'application/json', 'if-match': `"${version}"` }, payload: JSON.stringify(patch) });
+const isoIn = (ms: number) => new Date(NOW_MS + ms).toISOString();
+const problem = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, unknown>;
+const imagesMissing = (missing: ('POSTER' | 'DETAIL')[]) => ({ type: `${P}sale-review-images-missing`, status: 422, title: '판매 승인을 요청하려면 포스터와 상세 이미지가 필요합니다', missing });
+const openPassed = (eventIds: string[]) => ({ type: `${P}sale-review-open-passed`, status: 422, title: '오픈 시각이 지난 회차가 있습니다', eventIds });
+
+/** 요청이 막혔고 공연 행이 그대로다. registers는 지급대행 등록이 불린 횟수다 */
+async function requestBlocked(p: Seeded, label: string, expected: Record<string, unknown>, registers = 0): Promise<void> {
+  const before = structuredClone(repo.productions.get(p.id));
+  const r = await request(p);
+  expect(r.statusCode, `${label} ${r.payload}`).toBe(422);
+  expect(problem(r), label).toMatchObject(expected);
+  expect(payout.registers, label).toHaveLength(registers);
+  expect(repo.productions.get(p.id), label).toEqual(before);
+}
+async function requestAccepted(p: Seeded, label: string): Promise<void> {
+  const r = await request(p);
+  expect(r.statusCode, `${label} ${r.payload}`).toBe(202);
+  expect(repo.productions.get(p.id), label).toMatchObject({ saleReview: 'SUBMITTED', saleSubmittedAt: new Date(now) });
+}
+async function approveBlocked(p: Seeded, label: string, eventIds: string[], added: string[] = []): Promise<void> {
+  const before = structuredClone(repo.productions.get(p.id));
+  const r = await approve(p, added);
+  expect(r.statusCode, `${label} ${r.payload}`).toBe(422);
+  expect(problem(r), label).toMatchObject(openPassed(eventIds));
+  expect(repo.productions.get(p.id), label).toEqual(before);
+  expect([...p.eventIds, ...added].filter((id) => repo.eventScales.has(id)), label).toEqual([]);
+}
+async function approveAccepted(p: Seeded, label: string, added: string[] = []): Promise<void> {
+  const r = await approve(p, added);
+  expect(r.statusCode, `${label} ${r.payload}`).toBe(200);
+  expect(repo.productions.get(p.id), label).toMatchObject({ saleReview: 'APPROVED', saleApprovedAt: new Date(now) });
+}
+
+describe('판매 승인 요청의 이미지 조건(WI-11)', () => {
+  test('WI-11 ① 포스터만 있으면 422 sale-review-images-missing·missing [DETAIL]이고 지급대행 등록을 부르지 않는다', async () => {
+    await requestBlocked(seed({ images: { poster: 1, detail: 0 } }), '포스터만', imagesMissing(['DETAIL']));
+  });
+
+  test('WI-11 ② 상세 이미지만 있으면 422·missing [POSTER]이고 지급대행 등록을 부르지 않는다', async () => {
+    await requestBlocked(seed({ images: { poster: 0, detail: 10 } }), '상세만', imagesMissing(['POSTER']));
+  });
+
+  test('WI-11 ③ 둘 다 없으면 422·missing [POSTER, DETAIL]이고, 같은 파트너의 다른 공연 이미지는 세지 않는다', async () => {
+    seed({ images: { poster: 1, detail: 1 } });
+    await requestBlocked(seed({ images: { poster: 0, detail: 0 } }), '둘 다 없음', imagesMissing(['POSTER', 'DETAIL']));
+  });
+
+  test('WI-11 ④ 포스터 1장과 상세 이미지 1장 이상이면 지급대행 등록을 한 번 부르고 202다', async () => {
+    for (const detail of [1, 10]) {
+      payout.reset();
+      await requestAccepted(seed({ images: { poster: 1, detail } }), `상세 ${detail}장`);
+      expect(payout.registers).toHaveLength(1);
+    }
+  });
+
+  test('WI-11 ⑤ 지급대행 등록이 도는 사이 포스터나 상세 이미지가 지워지면 잠금 안에서 다시 보고 422다', async () => {
+    for (const [kind, missing] of [['posters', 'POSTER'], ['details', 'DETAIL']] as const) {
+      payout.reset();
+      const p = seed({ images: { poster: 0, detail: 0 } });
+      const images = seedImages(repo, p.id);
+      payout.during = () => void repo.images.delete(images[kind][0]!);
+      await requestBlocked(p, kind, imagesMissing([missing]), 1);
+    }
+  });
+
+  test('WI-11 ⑥ 승인 이력이 있는 공연의 다시 요청도 이미지가 있어야 하고, 이미 요청한 공연은 이미지와 무관하게 같은 202다', async () => {
+    await requestBlocked(seed({ saleReview: 'REJECTED', approvedBefore: true, images: { poster: 0, detail: 0 } }), '재승인', imagesMissing(['POSTER', 'DETAIL']));
+    const submitted = seed({ saleReview: 'SUBMITTED', images: { poster: 0, detail: 0 } });
+    expect((await request(submitted)).statusCode).toBe(202);
+    expect(repo.productions.get(submitted.id)?.saleSubmittedAt).toEqual(new Date(NOW_MS - HOUR));
+    expect(payout.registers).toHaveLength(0);
+  });
+});
+
+describe('판매 승인 요청의 오픈 시각 조건(WI-17)', () => {
+  test('WI-17 ① 첫 승인 요청은 오픈이 지금보다 1ms 늦으면 받고, 같거나 지났으면 422 sale-review-open-passed이며 지급대행 등록을 부르지 않는다', async () => {
+    const equal = seed({ rounds: [{ inMs: 0 }] });
+    await requestBlocked(equal, '지금', openPassed(equal.eventIds));
+    // 시작이 늦은 회차를 먼저 넣어, eventIds가 넣은 차례가 아니라 시작 차례인지 본다
+    const some = seed({ rounds: [{ inMs: -1, startDay: 42 }, { inMs: DAY, startDay: 41 }, { inMs: -HOUR, startDay: 40 }] });
+    await requestBlocked(some, '셋 가운데 둘', openPassed([some.eventIds[2]!, some.eventIds[0]!]));
+    await requestAccepted(seed({ rounds: [{ inMs: 1 }] }), '1ms 뒤');
+  });
+
+  test('WI-17 ② 첫 승인 요청에서 취소된 회차의 지난 오픈은 보지 않는다', async () => {
+    await requestAccepted(seed({ rounds: [{ inMs: -HOUR, cancelled: true }, { inMs: DAY }] }), '취소 회차');
+  });
+
+  test('WI-17 ③ 재승인 요청은 이미 오픈한 회차가 있어도 받고, 그 회차의 다른 칸을 고친 변경분도 받는다', async () => {
+    for (const saleReview of ['APPROVED', 'REJECTED'] as const) {
+      const p = seed({ saleReview, approvedBefore: true, rounds: [{ inMs: -DAY }] });
+      repo.eventChanges.set(p.id, { [p.eventIds[0]!]: { perPersonLimit: 2 } });
+      addPending(p, { inMs: DAY });
+      await requestAccepted(p, saleReview);
+    }
+  });
+
+  test('WI-17 ④ 재승인 요청은 더한 회차와 오픈을 바꾼 회차의 지난 오픈만 시작 차례로 짚어 422다', async () => {
+    const p = seed({ saleReview: 'REJECTED', approvedBefore: true, rounds: [{ inMs: -DAY, startDay: 38 }, { inMs: DAY, startDay: 40 }] });
+    repo.eventChanges.set(p.id, { [p.eventIds[1]!]: { openAt: new Date(NOW_MS) } });
+    const added = addPending(p, { inMs: 0, startDay: 39 });
+    await requestBlocked(p, '더한 회차와 바꾼 회차', openPassed([added, p.eventIds[1]!]));
+  });
+
+  test('WI-17 ⑤ 재승인 요청에서 오픈을 뒤로 바꿨거나, 바꿨다가 공개된 시각으로 되돌렸거나, 취소된 회차는 막지 않는다', async () => {
+    const changedTo = async (label: string, round: Round, openInMs: number) => {
+      const p = seed({ saleReview: 'REJECTED', approvedBefore: true, rounds: [round, { inMs: DAY }] });
+      repo.eventChanges.set(p.id, { [p.eventIds[0]!]: { openAt: new Date(NOW_MS + openInMs) } });
+      await requestAccepted(p, label);
+    };
+    await changedTo('뒤로 바꿈', { inMs: -HOUR }, 1);
+    await changedTo('되돌림', { inMs: -HOUR }, -HOUR);
+    await changedTo('취소 회차', { inMs: DAY, cancelled: true }, -HOUR);
+  });
+
+  test('WI-17 ⑥ 지급대행 등록이 도는 사이 오픈 시각이 되면 잠금 안에서 다시 보고 422다', async () => {
+    const p = seed({ rounds: [{ inMs: 1_000 }] });
+    payout.during = () => void (now = NOW_MS + 1_000);
+    await requestBlocked(p, '등록 중 오픈', openPassed(p.eventIds), 1);
+  });
+});
+
+describe('판매 승인의 오픈 시각 조건(WI-17)', () => {
+  test('WI-17 ⑦ 첫 승인은 오픈이 지금보다 1ms 늦으면 하고, 같거나 지났으면 422 sale-review-open-passed이며 아무것도 바꾸지 않는다', async () => {
+    const equal = seed({ saleReview: 'SUBMITTED', rounds: [{ inMs: 0 }] });
+    await approveBlocked(equal, '지금', equal.eventIds);
+    const some = seed({ saleReview: 'SUBMITTED', rounds: [{ inMs: -1, startDay: 42 }, { inMs: DAY, startDay: 41 }, { inMs: -HOUR, startDay: 40 }] });
+    await approveBlocked(some, '셋 가운데 둘', [some.eventIds[2]!, some.eventIds[0]!]);
+    await approveAccepted(seed({ saleReview: 'SUBMITTED', rounds: [{ inMs: 1 }] }), '1ms 뒤');
+  });
+
+  test('WI-17 ⑧ 첫 승인에서 취소된 회차의 지난 오픈은 보지 않는다', async () => {
+    await approveAccepted(seed({ saleReview: 'SUBMITTED', rounds: [{ inMs: -HOUR, cancelled: true }, { inMs: DAY }] }), '취소 회차');
+  });
+
+  test('WI-17 ⑨ 재승인은 이미 오픈한 회차가 있어도 하고, 그 회차의 다른 칸을 고친 변경분과 공개된 시각으로 되돌린 오픈도 싣는다', async () => {
+    const p = seed({ saleReview: 'SUBMITTED', approvedBefore: true, rounds: [{ inMs: -DAY }] });
+    repo.eventChanges.set(p.id, { [p.eventIds[0]!]: { perPersonLimit: 2, openAt: new Date(NOW_MS - DAY) } });
+    const added = addPending(p, { inMs: 1 });
+    await approveAccepted(p, '이미 오픈', [added]);
+    expect(repo.events.get(added)?.openAt).toEqual(new Date(NOW_MS + 1));
+  });
+
+  test('WI-17 ⑩ 재승인은 더한 회차와 오픈을 바꾼 회차의 지난 오픈만 짚어 422이고 변경분을 남긴다', async () => {
+    const p = seed({ saleReview: 'SUBMITTED', approvedBefore: true, rounds: [{ inMs: -DAY, startDay: 38 }, { inMs: DAY, startDay: 40 }] });
+    const change = { [p.eventIds[1]!]: { openAt: new Date(NOW_MS - 1) } };
+    repo.eventChanges.set(p.id, change);
+    const added = addPending(p, { inMs: 0, startDay: 39 });
+    await approveBlocked(p, '더한 회차와 바꾼 회차', [added, p.eventIds[1]!], [added]);
+    expect(repo.pending.get(p.id)?.map((e) => e.eventId)).toEqual([added]);
+    expect(repo.eventChanges.get(p.id)).toEqual(change);
+  });
+});
+
+describe('오픈 뒤 잠금은 승인 이력이 있는 공연에만 건다(WI-20)', () => {
+  test('WI-20 ① 한 번도 승인되지 않은 공연(초안·반려)은 오픈 시각이 지나도 오픈·공연 시각을 고친다', async () => {
+    for (const saleReview of ['DRAFT', 'REJECTED'] as const) {
+      for (const inMs of [0, -HOUR]) {
+        const label = `${saleReview} ${inMs}`;
+        const p = seed({ saleReview, rounds: [{ inMs }] });
+        const eventId = p.eventIds[0]!;
+        // 오픈을 그대로 두고 공연 시각만 바꿔도 받는다(지금 < 오픈은 오픈을 바꿀 때만 본다)
+        const times = await patchEvent(eventId, { startsAt: isoIn(45 * DAY), endsAt: isoIn(45 * DAY + 2 * HOUR) });
+        expect(times.statusCode, `${label} ${times.payload}`).toBe(200);
+        const open = await patchEvent(eventId, { openAt: isoIn(10 * DAY) }, 2);
+        expect(open.statusCode, `${label} ${open.payload}`).toBe(200);
+        expect(JSON.parse(open.payload), label).toEqual({ eventId, version: 3, pending: false, warnings: [] });
+        expect(repo.events.get(eventId), label).toMatchObject({ openAt: new Date(NOW_MS + 10 * DAY), startsAt: new Date(NOW_MS + 45 * DAY) });
+      }
+    }
+  });
+
+  test('WI-20 ② 승인 전 공연도 새 오픈 시각은 지금보다 늦어야 하고, 같거나 이르면 422 event-schedule-invalid다', async () => {
+    const p = seed({ rounds: [{ inMs: -HOUR }] });
+    for (const inMs of [0, -1]) {
+      const r = await patchEvent(p.eventIds[0]!, { openAt: isoIn(inMs) });
+      expect(r.statusCode, `${inMs} ${r.payload}`).toBe(422);
+      expect(problem(r).type, String(inMs)).toBe(`${P}event-schedule-invalid`);
+    }
+    expect(repo.events.get(p.eventIds[0]!)?.openAt).toEqual(new Date(NOW_MS - HOUR));
+  });
+
+  test('WI-20 ③ 승인 이력이 있으면 상태와 무관하게 오픈 시각부터 409 sale-setting-locked이고, 오픈 1ms 전은 고친다', async () => {
+    for (const saleReview of ['APPROVED', 'SUBMITTED', 'REJECTED'] as const) {
+      for (const inMs of [0, -HOUR]) {
+        const p = seed({ saleReview, approvedBefore: true, rounds: [{ inMs }] });
+        for (const patch of [{ openAt: isoIn(11 * DAY) }, { startsAt: isoIn(39 * DAY) }]) {
+          const label = `${saleReview} ${inMs} ${Object.keys(patch)[0]}`;
+          const r = await patchEvent(p.eventIds[0]!, patch);
+          expect(r.statusCode, `${label} ${r.payload}`).toBe(409);
+          expect(problem(r).type, label).toBe(`${P}sale-setting-locked`);
+        }
+        expect(repo.eventChanges.has(p.id)).toBe(false);
+      }
+      const before = seed({ saleReview, approvedBefore: true, rounds: [{ inMs: 1 }] });
+      const ok = await patchEvent(before.eventIds[0]!, { openAt: isoIn(11 * DAY) });
+      expect(ok.statusCode, `${saleReview} ${ok.payload}`).toBe(200);
+    }
+  });
+
+  test('WI-20 ④ 오픈이 지나 막힌 승인 전 공연은 오픈을 뒤로 고치면 승인 요청과 승인이 통과한다', async () => {
+    const p = seed({ saleReview: 'REJECTED', rounds: [{ inMs: -HOUR }] });
+    await requestBlocked(p, '고치기 전', openPassed(p.eventIds));
+    const fixed = await patchEvent(p.eventIds[0]!, { openAt: isoIn(12 * DAY) });
+    expect(fixed.statusCode, fixed.payload).toBe(200);
+    await requestAccepted(p, '고친 뒤');
+    await approveAccepted(p, '고친 뒤');
+    expect(repo.events.get(p.eventIds[0]!)?.openAt).toEqual(new Date(NOW_MS + 12 * DAY));
+  });
+});

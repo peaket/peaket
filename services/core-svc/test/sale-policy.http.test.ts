@@ -165,6 +165,8 @@ describe('회차 고치기(메모리)', () => {
     // 둘 다 끄면 422
     expect(problem(await patch(events[0], { openBatch: false }, '"2"')).type).toBe(`${P}queue-order-invalid`);
     now = open;
+    // 오픈 뒤 잠금은 승인 이력이 있는 공연에만 건다(WI-20). 앞의 고치기는 승인 전 공연이라 여기서 승인 이력을 준다
+    repo.productions.set(productionId, { ...repo.productions.get(productionId)!, saleReview: 'APPROVED', saleApprovedAt: new Date(NOW_MS) });
     const locked = await patch(events[0], { lobbyShuffle: true }, '"2"');
     expect([locked.statusCode, problem(locked).type]).toEqual([409, `${P}sale-setting-locked`]);
     expect(logs.lines().some((l) => l.event === 'sale_setting_locked_attempt' && l.kind === 'security')).toBe(true);
@@ -184,7 +186,6 @@ describe('회차 고치기(메모리)', () => {
     expect((await patch(events[1], {})).statusCode).toBe(400);
     expect((await patch(events[1], { reentryAllowed: true })).statusCode).toBe(400);
     expect(problem(await patch(seed({ tenant: OTHER }).events[0], { lobbyMinutes: 5 })).type).toBe(`${P}not-found`);
-    void productionId;
   });
 
   test('1인 한도를 그 회차에 걸린 규칙의 limitPerPerson보다 작게 바꾸면 422 sale-policy-invalid다 [ASVS v5.0.0-2.1.2]', async () => {

@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
+import { seedImages } from './production-images.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
 
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -65,6 +66,8 @@ function production() {
     startsAt: new Date(NOW_MS + 86_400_000),
     status: 'SCHEDULED',
   });
+  // 승인 요청에는 포스터·상세 이미지가 있어야 한다(WI-11)
+  seedImages(repo, id);
   return id;
 }
 

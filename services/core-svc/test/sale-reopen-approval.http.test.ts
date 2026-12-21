@@ -80,7 +80,8 @@ function seedProduction(repo: MemoryCatalogRepository, approved: boolean) {
   const past = randomUUID();
   for (const [eventId, openAt] of [
     [future, new Date(NOW_MS + 48 * H)],
-    [past, new Date(NOW_MS - 2 * H)],
+    // 첫 승인은 오픈 시각이 지난 회차가 있으면 막힌다(WI-17). 지난 오픈은 승인 이력이 있는 공연에만 둔다
+    [past, new Date(approved ? NOW_MS - 2 * H : NOW_MS + 72 * H)],
   ] as const) {
     repo.events.set(eventId, { id: eventId, productionId: id, venueId: null, openAt, startsAt: new Date(openAt.getTime() + 2 * H), status: 'SCHEDULED' });
   }

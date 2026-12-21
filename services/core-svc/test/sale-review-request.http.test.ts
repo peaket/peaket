@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
 import { FakeIdentity, logSinkUnit, NOW_MS, quiet } from './support.js';
+import { seedImages } from './production-images.js';
 import { problem as payoutProblem, RecordingPayoutRegistration } from './payout-registration-double.js';
 
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -74,6 +75,8 @@ function production(o: { saleReview?: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJE
     rejectionReason: o.rejectionReason ?? null,
     ...(o.placeId === null ? { requestedPlace: null } : {}),
   });
+  // 승인 요청에는 포스터·상세 이미지가 있어야 한다(WI-11). 이 시험들은 이미지 밖의 조건을 본다
+  seedImages(repo, id);
   const n = o.events ?? 1;
   const eventIds = Array.from({ length: n }, (_, i) => event(id, `2026-12-${String(2 + i).padStart(2, '0')}T10:00:00Z`, `2026-11-${String(20 + i).padStart(2, '0')}T11:00:00Z`));
   return { id, eventIds };
@@ -261,6 +264,7 @@ describe('J-T39 ② 판매 승인 요청의 지급대행 등록(F-07-7)', () => 
   const production2 = () => {
     const id = randomUUID();
     repo2.productions.set(id, { id, promoterId: T2, placeId: PLACE, title: `공연-${id.slice(0, 8)}`, genre: '콘서트', saleReview: 'DRAFT', saleApprovedAt: null, saleSubmittedAt: null, rejectionReason: null });
+    seedImages(repo2, id); // WI-11
     const eventId = randomUUID();
     repo2.events.set(eventId, { id: eventId, productionId: id, venueId: null, openAt: new Date('2026-11-20T11:00:00Z'), startsAt: new Date('2026-12-02T10:00:00Z'), status: 'SCHEDULED' });
     return id;
