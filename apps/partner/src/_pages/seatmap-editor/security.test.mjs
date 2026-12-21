@@ -199,7 +199,17 @@ test('에디터 경로 응답이 묶음 B 파트너 CSP(nonce, worker-src \'self
 test('파트너 화면은 세션 쿠키가 없으면 로그인으로 보내고, 로그인·초대 수락·잠금 해제만 연다', async () => {
   const { NextRequest } = await import('next/server.js');
   const { proxy } = await import('../../../proxy.ts');
-  for (const path of ['/', '/events', '/events?tab=live', '/products', '/settings/account', '/preview']) {
+  const before = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    for (const path of ['/preview']) {
+      const res = proxy(new NextRequest(`http://localhost${path}`));
+      assert.equal(new URL(res.headers.get('location')).searchParams.get('next'), path, '운영 빌드의 /preview도 로그인으로 보낸다');
+    }
+  } finally {
+    process.env.NODE_ENV = before;
+  }
+  for (const path of ['/', '/events', '/events?tab=live', '/products', '/settings/account']) {
     const res = proxy(new NextRequest(`http://localhost${path}`));
     assert.ok([307, 308].includes(res.status), `${path}: ${res.status}`);
     const loc = new URL(res.headers.get('location'));
@@ -217,4 +227,68 @@ test('파트너 화면은 세션 쿠키가 없으면 로그인으로 보내고, 
   const ok = proxy(signedInRequest(NextRequest, 'http://localhost/events'));
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get('location'), null);
+});
+
+test('ADR-0505 ③ 개발 빌드는 퍼블리싱 미리보기(/preview·?state=)를 로그인 없이 열고, 운영 빌드는 그것도 로그인으로 보낸다', async () => {
+  const { NextRequest } = await import('next/server.js');
+  const { proxy } = await import('../../../proxy.ts');
+  const previews = ['/preview', `/events?state=${encodeURIComponent('반려')}`, '/settings/payout?state=x&role=member'];
+  const before = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = 'development';
+    for (const path of previews) {
+      const res = proxy(new NextRequest(`http://localhost${path}`));
+      assert.equal(res.status, 200, path);
+      assert.equal(res.headers.get('location'), null, path);
+    }
+    // 미리보기가 아닌 화면은 개발 빌드에서도 로그인으로 보낸다
+    const plain = proxy(new NextRequest('http://localhost/events?tab=live'));
+    assert.equal(new URL(plain.headers.get('location')).pathname, '/login');
+    process.env.NODE_ENV = 'production';
+    for (const path of previews) {
+      const res = proxy(new NextRequest(`http://localhost${path}`));
+      assert.ok([307, 308].includes(res.status), `${path}: ${res.status}`);
+      assert.equal(new URL(res.headers.get('location')).pathname, '/login', path);
+    }
+  } finally {
+    process.env.NODE_ENV = before;
+  }
+});
+
+test('ADR-0505 ⑤ 운영 빌드는 ?state=·?role=을 뗀 주소로 다시 보내 시안 대신 실제 화면을 그리고, 개발 빌드는 그대로 둔다', async () => {
+  const { NextRequest } = await import('next/server.js');
+  const { proxy } = await import('../../../proxy.ts');
+  const path = `/events/e1?tab=live&state=${encodeURIComponent('반려')}&role=member&theme=dark`;
+  const before = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = 'production';
+    const res = proxy(signedInRequest(NextRequest, `http://localhost${path}`));
+    assert.ok([307, 308].includes(res.status), `${res.status}`);
+    const loc = new URL(res.headers.get('location'));
+    assert.equal(loc.origin, 'http://localhost');
+    assert.equal(loc.pathname, '/events/e1');
+    assert.equal(loc.searchParams.get('state'), null);
+    assert.equal(loc.searchParams.get('role'), null);
+    assert.equal(loc.searchParams.get('tab'), 'live');
+    assert.equal(loc.searchParams.get('theme'), 'dark');
+    // 로그인 화면도 시안으로 열지 않는다
+    const login = proxy(new NextRequest(`http://localhost/login?state=${encodeURIComponent('보호 잠금')}`));
+    assert.equal(new URL(login.headers.get('location')).search, '');
+    // 비로그인이면 로그인으로 보내되, 돌아올 주소에도 미리보기 값을 싣지 않는다
+    const anon = proxy(new NextRequest(`http://localhost${path}`));
+    const next = new URL(anon.headers.get('location')).searchParams.get('next');
+    assert.equal(next, '/events/e1?tab=live&theme=dark');
+    // 읽기 아닌 요청(서버 동작 POST)은 다시 보내지 않는다
+    const post = proxy(new NextRequest(`http://localhost${path}`, { method: 'POST', headers: { cookie: '__Secure-peaket_partner_at=test-session' } }));
+    assert.equal(post.headers.get('location'), null);
+    // 미리보기 값이 없으면 그대로 연다
+    const plain = proxy(signedInRequest(NextRequest, 'http://localhost/events/e1?tab=live'));
+    assert.equal(plain.status, 200);
+    process.env.NODE_ENV = 'development';
+    const dev = proxy(signedInRequest(NextRequest, `http://localhost${path}`));
+    assert.equal(dev.status, 200);
+    assert.equal(dev.headers.get('location'), null);
+  } finally {
+    process.env.NODE_ENV = before;
+  }
 });

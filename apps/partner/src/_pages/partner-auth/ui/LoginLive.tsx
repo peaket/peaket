@@ -1,12 +1,13 @@
 'use client';
 // SCR-020 파트너 로그인의 실제 판(openapi POST /v1/partner/auth/sessions).
 // 1단계(이메일·비밀번호)가 통과하면 서버가 준 loginStep으로 2단계(TOTP)를 부르고,
-// 2단계가 DONE이면 gw-partner가 내린 세션 쿠키를 브라우저가 받은 뒤 파트너 홈(/events)으로 간다.
+// 2단계가 DONE이면 gw-partner가 내린 세션 쿠키를 브라우저가 받은 뒤 파트너 홈(/events)으로 간다. 유휴 시계도 이때 다시 센다(ADR-0505 결정 4).
 // 실패는 model/login-live.ts가 계약의 오류 이름만으로 기존 디자인 상태(실패·반복 실패·시간 잠금·보호 잠금)에 모은다.
 // 목업 값을 쓰지 않는다: 이메일은 사용자가 넣고, 비밀번호·코드는 이 부품의 상태에만 둔다(성공하면 지운다).
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 import { createPartnerLoginSession } from '@/shared/api/partner-live';
+import { markSessionTouched } from '@/shared/lib/session-clock';
 import {
   loginDestination,
   loginFailureText,
@@ -85,6 +86,7 @@ export function LoginLive({ next }: { next?: string | null }) {
         return;
       }
       if (result.kind === 'done') {
+        markSessionTouched();
         router.replace(loginDestination(next));
         return;
       }
@@ -117,6 +119,7 @@ export function LoginLive({ next }: { next?: string | null }) {
       const result = await submitCode(transport, { loginStep, code: codeValue });
       if (result.kind === 'done') {
         setCode('');
+        markSessionTouched();
         router.replace(loginDestination(next));
         return;
       }

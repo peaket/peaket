@@ -1,5 +1,7 @@
 // 파트너 콘솔 proxy(OPS-340, docs/frontend.md §5.14.1, ADR-0360 결정 7): 모든 화면 경로(정적 자산·/_next 제외)에 화면 보안 헤더를 단다.
 // - 비로그인(세션 쿠키 없음)이면 로그인·초대 수락·잠금 해제 화면을 뺀 모든 화면을 /login?next=<원래 주소>로 보낸다.
+//   개발 빌드에서는 퍼블리싱 미리보기(화면 목록 /preview와 ?state= 시안)도 로그인 없이 연다. 운영 빌드에는 미리보기가 없다(ADR-0505).
+// - 운영 빌드는 미리보기 검색 값(?state=·?role=)을 뗀 주소로 다시 보낸다. 화면이 시안을 그리지 않고 실제 데이터를 그린다(ADR-0224 결정 2, ADR-0505 결정 5).
 // - 묶음 B CSP(요청마다 nonce, 'strict-dynamic', 파트너 변형 connect-src)를 응답과 요청 머리에 싣는다(Next.js가 요청 CSP의 nonce를 스크립트에 붙인다).
 //   루트 레이아웃이 요청 머리 x-nonce로 같은 nonce를 읽어 좁은 기본 Trusted Types 정책 스크립트(public/trusted-types-default.js)에 붙인다
 // - 화면 종류별 헤더 PAGE_HEADERS.partner(Referrer-Policy no-referrer·COOP same-origin·Permissions-Policy), Reporting-Endpoints, Cache-Control private, no-store
@@ -15,6 +17,24 @@ const SESSION_COOKIE = '__Secure-peaket_partner_at';
 /** 로그인 전에 열어야 하는 화면(로그인·초대 수락·잠금 해제). 나머지 화면은 세션 쿠키가 없으면 로그인으로 보낸다 */
 const PUBLIC_PATHS = new Set(['/login', '/invite', '/unlock']);
 
+/** 개발 빌드의 퍼블리싱 미리보기 요청인가(화면 목록이나 ?state= 시안). 운영 빌드에서는 늘 false다 */
+function isDevPreview(req: NextRequest): boolean {
+  if (process.env.NODE_ENV === 'production') return false;
+  return req.nextUrl.pathname === '/preview' || req.nextUrl.searchParams.has('state');
+}
+
+/** 미리보기만 쓰는 검색 값. ?theme=은 화면 설정이라 남긴다 */
+const PREVIEW_PARAMS = ['state', 'role'] as const;
+
+/** 운영 빌드에서 미리보기 검색 값을 뗀 주소. 뗄 것이 없거나 개발 빌드면 null */
+function withoutPreviewParams(req: NextRequest): URL | null {
+  if (process.env.NODE_ENV !== 'production') return null;
+  if (!PREVIEW_PARAMS.some((k) => req.nextUrl.searchParams.has(k))) return null;
+  const url = req.nextUrl.clone();
+  for (const k of PREVIEW_PARAMS) url.searchParams.delete(k);
+  return url;
+}
+
 function newNonce(): string {
   const b = crypto.getRandomValues(new Uint8Array(18));
   return btoa(String.fromCharCode(...b));
@@ -25,14 +45,17 @@ export function proxy(req: NextRequest) {
   const csp = renderCsp('B', { nonce, variants: ['partner'], ...(partnerCspOrigins ? { origins: partnerCspOrigins } : {}) });
   const pathname = req.nextUrl.pathname;
   const signedIn = Boolean(req.cookies.get(SESSION_COOKIE)?.value);
+  const clean = withoutPreviewParams(req);
   let res: NextResponse;
-  if (!signedIn && !PUBLIC_PATHS.has(pathname)) {
+  if (!signedIn && !PUBLIC_PATHS.has(pathname) && !isDevPreview(req)) {
     const url = req.nextUrl.clone();
     url.pathname = '/login';
     url.search = '';
-    const next = `${pathname}${req.nextUrl.search}`;
+    const next = `${pathname}${(clean ?? req.nextUrl).search}`;
     if (next !== '/') url.searchParams.set('next', next);
     res = NextResponse.redirect(url);
+  } else if (clean && (req.method === 'GET' || req.method === 'HEAD')) {
+    res = NextResponse.redirect(clean);
   } else {
     const requestHeaders = new Headers(req.headers);
     requestHeaders.delete('content-security-policy-report-only');

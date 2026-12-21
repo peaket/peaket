@@ -54,6 +54,8 @@ export interface PartnerShellProps {
   idle?: "warning" | "expired" | null;
   /** 유휴 만료 뒤 돌아갈 화면 이름 */
   idleReturnName?: string;
+  /** 유휴 경고의 [계속 사용]을 눌렀다(실제 세션을 늘리는 쪽). 없으면 대화상자만 닫는다. idle을 바꾸면 대화상자도 따라 바뀐다 */
+  onIdleContinue?: () => void;
   /** 긴급 공지 팝업(POL-022) */
   urgentNotice?: PartnerShellUrgentNotice | null;
   renderLink?: RenderLink;
@@ -88,6 +90,7 @@ export function PartnerShell({
   defaultMenuOpen = false,
   idle = null,
   idleReturnName,
+  onIdleContinue,
   urgentNotice = null,
   renderLink,
   children,
@@ -95,6 +98,11 @@ export function PartnerShell({
   const [menuOpen, setMenuOpen] = useState(defaultMenuOpen);
   const [popup, setPopup] = useState<"inbox" | "account" | null>(null);
   const [idleState, setIdleState] = useState(idle);
+  const [prevIdle, setPrevIdle] = useState(idle);
+  if (idle !== prevIdle) {
+    setPrevIdle(idle);
+    setIdleState(idle);
+  }
   const [urgentOpen, setUrgentOpen] = useState(urgentNotice !== null);
   const roleLabel = PARTNER_ROLE_LABEL[role];
   const unread = notifications.filter((n) => n.unread).length;
@@ -332,7 +340,15 @@ export function PartnerShell({
           </p>
           <p className="t-xs muted">계속 사용해도 로그인은 처음 로그인한 때부터 최대 24시간까지만 유지됩니다.</p>
           <div className="dialog-actions">
-            <button className="btn btn-primary btn-block" type="button" data-autofocus onClick={() => setIdleState(null)}>
+            <button
+              className="btn btn-primary btn-block"
+              type="button"
+              data-autofocus
+              onClick={() => {
+                setIdleState(null);
+                onIdleContinue?.();
+              }}
+            >
               계속 사용
             </button>
           </div>
