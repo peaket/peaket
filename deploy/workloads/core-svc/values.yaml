@@ -18,6 +18,11 @@ service:
     # 관리 공개키 묶음(identity-svc 앱 포트, 클러스터 안에서만). 규모 올리기 간격 예외(C-T43)와 예매자·배송 명단 내려받기의 재인증을 본다.
     # 한 번 쓰기(jti) Redis 주소 PEAKET_QUEUE_REDIS_URL은 Secret 몫이다. 둘 가운데 하나라도 없으면 그 셋은 올바른 토큰도 늘 403이다
     PEAKET_IDENTITY_JWKS_URL: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/admin.json
+    # 내부 gRPC 주소(<워크로드>-grpc, ADR-0285 결정 5). 포트는 deploy/platform/mesh/port-allow.yaml과 같다. 파트너 홈 할 일 카드의 원천 셋이고(ADR-0506),
+    # 다른 경로도 같은 값을 쓴다. PEAKET_IDENTITY_GRPC_URL이 없으면 core-svc가 시작하지 않는다
+    PEAKET_IDENTITY_GRPC_URL: identity-svc-grpc:50051
+    PEAKET_PAYMENT_GRPC_ADDR: payment-svc-grpc:50051
+    PEAKET_TICKET_GRPC_URL: ticket-svc-grpc:50052
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }

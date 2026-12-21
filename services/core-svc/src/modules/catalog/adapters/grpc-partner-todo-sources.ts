@@ -42,10 +42,10 @@ function dateOf(v: unknown): Date | null {
 }
 
 export interface GrpcPartnerTodoSourcesOptions {
-  /** 원천 주소 host:port */
-  readonly payment: string;
-  readonly identity: string;
-  readonly ticket: string;
+  /** 원천 주소 host:port. 없는 원천은 잇지 않고, 그 메서드는 네트워크 없이 UNAVAILABLE로 거부한다 */
+  readonly payment?: string;
+  readonly identity?: string;
+  readonly ticket?: string;
   /** 내부 gRPC 공유 토큰(local·ci는 없을 수 있다) */
   readonly internalToken?: string;
   /** 부를 때마다의 데드라인(ms). 기본 PARTNER_TODO_SOURCE_LIMIT_MS */
@@ -54,63 +54,61 @@ export interface GrpcPartnerTodoSourcesOptions {
 }
 
 export class GrpcPartnerTodoSources implements PartnerTodoSources {
-  readonly #payment: grpc.Client & { GetSettlementDisputeSummary: Unary };
-  readonly #identity: grpc.Client & { CountPendingStaffInvitations: Unary };
-  readonly #ticket: grpc.Client & { CountOpenGateFlags: Unary };
+  readonly #payment: (grpc.Client & { GetSettlementDisputeSummary: Unary }) | undefined;
+  readonly #identity: (grpc.Client & { CountPendingStaffInvitations: Unary }) | undefined;
+  readonly #ticket: (grpc.Client & { CountOpenGateFlags: Unary }) | undefined;
   readonly #deadlineMs: number;
 
   constructor(o: GrpcPartnerTodoSourcesOptions) {
     this.#deadlineMs = o.deadlineMs ?? PARTNER_TODO_SOURCE_LIMIT_MS;
     const common = { profile: o.profile ?? 'service', caller: CALLER, timeoutCapMs: this.#deadlineMs, ...(o.internalToken ? { internalToken: o.internalToken } : {}) } as const;
-    const open = <T extends grpc.Client>(json: unknown, pkg: 'payment' | 'identity' | 'ticket', address: string, env: string): T =>
+    const open = <T extends grpc.Client>(json: unknown, pkg: 'payment' | 'identity' | 'ticket', address: string | undefined, env: string): T | undefined =>
       // type-escape: 생성자에서 만든 클라이언트는 메서드 이름이 타입에 없다(proto-loader 동적 생성) F-07-12-todo
-      createGrpcClient(serviceCtor(json, pkg), { ...hostPort(address, env), ...common, dependency: `${pkg}-svc` }) as unknown as T;
+      address ? (createGrpcClient(serviceCtor(json, pkg), { ...hostPort(address, env), ...common, dependency: `${pkg}-svc` }) as unknown as T) : undefined;
     this.#payment = open(paymentV1Partnertodo, 'payment', o.payment, 'PEAKET_PAYMENT_GRPC_ADDR');
     this.#identity = open(identityV1Partnertodo, 'identity', o.identity, 'PEAKET_IDENTITY_GRPC_URL');
     this.#ticket = open(ticketV1Partnertodo, 'ticket', o.ticket, 'PEAKET_TICKET_GRPC_URL');
   }
 
-  #call(source: 'payment' | 'identity' | 'ticket', method: Unary, client: grpc.Client, req: object): Promise<Res> {
+  #call(source: 'payment' | 'identity' | 'ticket', method: Unary | undefined, client: grpc.Client | undefined, req: object): Promise<Res> {
+    if (!client || !method) return Promise.reject(new PartnerTodoSourceError(source, grpc.status.UNAVAILABLE));
     return new Promise((resolve, reject) => {
       method.call(client, req, new grpc.Metadata(), { deadline: Date.now() + this.#deadlineMs }, (e, res) => (e ? reject(new PartnerTodoSourceError(source, e.code)) : resolve(res ?? {})));
     });
   }
 
   async settlementDisputeSummary(promoterId: string): Promise<{ dueCount: number; earliestDueAt: Date | null }> {
-    const r = await this.#call('payment', this.#payment.GetSettlementDisputeSummary, this.#payment, { promoter_id: promoterId });
+    const r = await this.#call('payment', this.#payment?.GetSettlementDisputeSummary, this.#payment, { promoter_id: promoterId });
     return { dueCount: r.due_count as number, earliestDueAt: dateOf(r.earliest_due_at) };
   }
 
   async pendingStaffInvitationCount(promoterId: string): Promise<number> {
-    const r = await this.#call('identity', this.#identity.CountPendingStaffInvitations, this.#identity, { promoter_id: promoterId });
+    const r = await this.#call('identity', this.#identity?.CountPendingStaffInvitations, this.#identity, { promoter_id: promoterId });
     return r.count as number;
   }
 
   async openGateFlagCount(eventIds: readonly string[]): Promise<number> {
-    const r = await this.#call('ticket', this.#ticket.CountOpenGateFlags, this.#ticket, { event_ids: [...eventIds] });
+    const r = await this.#call('ticket', this.#ticket?.CountOpenGateFlags, this.#ticket, { event_ids: [...eventIds] });
     return r.count as number;
   }
 
   close(): void {
-    this.#payment.close();
-    this.#identity.close();
-    this.#ticket.close();
+    this.#payment?.close();
+    this.#identity?.close();
+    this.#ticket?.close();
   }
 }
 
 /**
- * 환경 값으로 원천 셋을 조립한다. 세 주소(PEAKET_PAYMENT_GRPC_ADDR·PEAKET_IDENTITY_GRPC_URL·PEAKET_TICKET_GRPC_URL)가 모두 있어야 만든다.
- * 하나라도 없으면 undefined이고 할 일 카드 세 칸은 지금처럼 null이다(빠진 이름을 돌려줘 시작 파일이 경고한다)
+ * 환경 값으로 원천 셋을 조립한다. 주소가 없는(빈 문자열 포함) 원천은 그 칸만 비고, 셋 다 없으면 sources를 만들지 않는다(ADR-0506 결정 3).
+ * missing은 없는 환경 값 이름이고 늘 배열이다(시작 파일이 경고한다). 주소 모양이 틀리면 던진다
  */
-export function partnerTodoSourcesFromEnv(
-  env: Record<string, string | undefined>,
-  profile: GrpcLbProfile,
-): { sources: GrpcPartnerTodoSources; missing?: undefined } | { sources?: undefined; missing: string[] } {
-  const addresses = { payment: env.PEAKET_PAYMENT_GRPC_ADDR, identity: env.PEAKET_IDENTITY_GRPC_URL, ticket: env.PEAKET_TICKET_GRPC_URL };
-  const missing = Object.entries({ PEAKET_PAYMENT_GRPC_ADDR: addresses.payment, PEAKET_IDENTITY_GRPC_URL: addresses.identity, PEAKET_TICKET_GRPC_URL: addresses.ticket })
-    .filter(([, v]) => !v)
-    .map(([k]) => k);
-  if (missing.length > 0 || !addresses.payment || !addresses.identity || !addresses.ticket) return { missing };
+export function partnerTodoSourcesFromEnv(env: Record<string, string | undefined>, profile: GrpcLbProfile): { sources?: GrpcPartnerTodoSources; missing: string[] } {
+  const names = ['PEAKET_PAYMENT_GRPC_ADDR', 'PEAKET_IDENTITY_GRPC_URL', 'PEAKET_TICKET_GRPC_URL'] as const;
+  const missing = names.filter((name) => !env[name]);
+  if (missing.length === names.length) return { missing };
+  const [payment, identity, ticket] = names.map((name) => env[name]);
   const token = env.PEAKET_INTERNAL_GRPC_TOKEN;
-  return { sources: new GrpcPartnerTodoSources({ payment: addresses.payment, identity: addresses.identity, ticket: addresses.ticket, profile, ...(token ? { internalToken: token } : {}) }) };
+  const sources = new GrpcPartnerTodoSources({ profile, ...(payment ? { payment } : {}), ...(identity ? { identity } : {}), ...(ticket ? { ticket } : {}), ...(token ? { internalToken: token } : {}) });
+  return { sources, missing };
 }

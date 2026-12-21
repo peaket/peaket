@@ -679,6 +679,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_MERCH_CONSENT_VERSION: '2026-10-30',
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_KAFKA_AUTH: 'plaintext',
+      PEAKET_TICKET_GRPC_URL: `127.0.0.1:${P.ticketGrpc}`,
       PEAKET_PAYMENT_GRPC_ADDR: `127.0.0.1:${P.paymentGrpc}`,
       PEAKET_PAYMENT_HTTP_URL: `http://127.0.0.1:${P.paymentHttp}`,
       PEAKET_PURCHASE_GRPC_ADDR: `127.0.0.1:${P.purchaseGrpc}`,

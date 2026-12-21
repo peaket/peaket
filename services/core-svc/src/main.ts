@@ -216,10 +216,10 @@ for (const [name, ok] of [
 ] as const) {
   if (!ok) console.warn(JSON.stringify({ level: 'warn', kind: 'shop-wiring', msg: `${name}이 없어 굿즈 주문의 그 경로가 503이다` }));
 }
-// 파트너 홈 할 일 카드의 원천 셋(F-07-12-todo, ADR-0506): payment·identity·ticket PartnerTodoQueryService. 세 주소가 모두 있어야 잇고,
-// 하나라도 없으면 세 칸이 '확인할 수 없음'(null)으로 남는다(나머지 경로는 뜬다)
+// 파트너 홈 할 일 카드의 원천 셋(F-07-12-todo, ADR-0506): payment·identity·ticket PartnerTodoQueryService. 주소가 없는
+// 원천은 그 칸만 '확인할 수 없음'(null)으로 남는다(나머지 칸과 경로는 뜬다)
 const partnerTodo = partnerTodoSourcesFromEnv(process.env, lbProfile);
-if (partnerTodo.missing) console.warn(JSON.stringify({ level: 'warn', kind: 'partner-todo-sources', msg: `${partnerTodo.missing.join('·')}이 없어 파트너 할 일 카드의 원천 세 칸이 null이다` }));
+if (partnerTodo.missing.length > 0) console.warn(JSON.stringify({ level: 'warn', kind: 'partner-todo-sources', msg: `${partnerTodo.missing.join('·')}이 없어 파트너 할 일 카드에서 그 원천의 칸이 null이다` }));
 const shopSignals = new ShopSignals();
 // shop 로그는 서비스 로거로 보낸다(서비스를 만든 뒤에만 불린다)
 let serviceLogger: ShopLogger | undefined;
