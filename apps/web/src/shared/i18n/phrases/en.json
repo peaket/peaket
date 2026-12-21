@@ -1189,6 +1189,7 @@
  "랭킹을 불러오는 중": "Loading ranking",
  "로": "as",
  "로그아웃": "Sign out",
+ "로그아웃하지 못했습니다": "We couldn't log you out",
  "로그아웃하지 못했습니다. 다시 시도해 주세요": "Could not sign out. Please try again",
  "로그아웃하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요": "Couldn't log out. Check your internet connection and try again",
  "로그아웃할까요?": "Log out?",

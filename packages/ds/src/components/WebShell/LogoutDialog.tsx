@@ -1,5 +1,6 @@
 'use client';
-// 로그아웃 확인(승인 설계 2026-12-19). 사용자에게 매번 "티켓 QR을 지울지"를 묻지 않는다.
+// 로그아웃 대화상자. 로그아웃은 묻지 않고 바로 하므로(ADR-0504) 셸은 서버 로그아웃이 실패했을 때만 이 대화상자로 다시 시도를 안내한다.
+// 예전 확인(승인 설계 2026-12-19)도 사용자에게 "티켓 QR을 지울지"를 묻지 않았다.
 // 로그아웃하면 이 기기의 티켓 화면 캐시는 자동으로 지우고, 입장 기기 등록은 유지한다. 공용 기기는 마이페이지 설정에서 한 번 정한다.
 import { useId } from "react";
 import { WebShellModal, webModalButtonClass } from "./WebShellModal";
@@ -22,7 +23,7 @@ export function LogoutDialog({ open, onClose, onConfirm, error = null, busy = fa
     <WebShellModal
       open={open}
       onClose={onClose}
-      title="로그아웃할까요?"
+      title={error ? "로그아웃하지 못했습니다" : "로그아웃할까요?"}
       describedBy={`${id}-d`}
       maxWidth={460}
       actions={

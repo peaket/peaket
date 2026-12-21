@@ -11,7 +11,7 @@ import { browserEnv, refresh } from './live/browser';
 import { createCancelAlert } from './live/cancel-alert.ts';
 import { loadAccount, type AccountDisplay } from './live/account.ts';
 import { startQueue, type Controller, type QueueView, type Schedule } from './live/controller.ts';
-import { clearForLogout, hasStoredWalletData, serverLogout } from './live/logout.ts';
+import { clearForLogout, serverLogout } from './live/logout.ts';
 import { emptyMeta, metaFromSummary, scheduleFromSummary, type EventMeta } from './live/meta.ts';
 import { createNet } from './live/net.ts';
 import { parseRoute } from './route';
@@ -252,30 +252,17 @@ function startLive(eventId: string): void {
     shape = nextShape;
     clear();
     const pref = prefApi();
-    let checkingLogout = false;
+    // 로그아웃은 묻지 않고 바로 한다(ADR-0504). 티켓 화면 캐시는 늘 지우고 입장 기기 키는 남긴다(ADR-0493). 실패했을 때만 다시 시도 대화상자를 연다
+    let loggingOut = false;
     const requestLogout = async (): Promise<void> => {
-      if (checkingLogout) return;
-      checkingLogout = true;
-      closeModal(false);
-      let hasWallet = true;
-      try {
-        hasWallet = await hasStoredWalletData();
-      } catch {
-        hasWallet = true;
-      } finally {
-        checkingLogout = false;
-      }
-      if (hasWallet) {
-        deps.logoutAskKey = true;
-        deps.logoutError = false;
-        openModal(modalBuild('logout', deps), b.menuOpener);
-        return;
-      }
+      if (loggingOut) return;
+      loggingOut = true;
       closeModal(false);
       ctl?.stop();
       deps.logoutAskKey = false;
       deps.logoutError = false;
       const r = await logout(false);
+      loggingOut = false;
       if (r === 'failed') {
         deps.logoutError = true;
         openModal(modalBuild('logout', deps), b.menuOpener);

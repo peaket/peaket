@@ -82,9 +82,10 @@ export function MenuSheet({
         </nav>
         <nav aria-label="내 메뉴">
           <ul className="border-t border-(--border)">
-            <li>{row(hrefs.myTickets, "마이 티켓", { icon: "ic-ticket" })}</li>
-            <li>{row(hrefs.orders, "예매·주문 내역", { icon: "ic-receipt" })}</li>
-            <li>{row(hrefs.likes, "관심 공연·알림(찜)", { icon: "ic-heart" })}</li>
+            {/* 로그인해야 쓰는 화면은 로그인했을 때만 둔다(소유자 피드백 2026-12-21) */}
+            {user ? <li>{row(hrefs.myTickets, "마이 티켓", { icon: "ic-ticket" })}</li> : null}
+            {user ? <li>{row(hrefs.orders, "예매·주문 내역", { icon: "ic-receipt" })}</li> : null}
+            {user ? <li>{row(hrefs.likes, "관심 공연·알림(찜)", { icon: "ic-heart" })}</li> : null}
             {user ? <li>{row(hrefs.notifications, "알림함", { icon: "ic-bell" })}</li> : null}
             {user ? <li>{row(hrefs.settings, "계정 설정", { icon: "ic-settings" })}</li> : null}
             <li>{row(hrefs.help, "고객센터", { icon: "ic-help" })}</li>
@@ -96,7 +97,7 @@ export function MenuSheet({
           <LocaleLinks hrefs={hrefs.locales} locale={locale} />
         </div>
         {user ? (
-          <button className="btn btn-outline btn-block" type="button" aria-haspopup="dialog" onClick={onLogout}>
+          <button className="btn btn-outline btn-block" type="button" onClick={onLogout}>
             <i className="ic ic-logout" aria-hidden="true" />
             로그아웃
           </button>

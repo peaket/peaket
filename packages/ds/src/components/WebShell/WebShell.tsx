@@ -395,10 +395,12 @@ export function WebShell({
       () => finishLogout("로그아웃하지 못했습니다. 다시 시도해 주세요"),
     );
   };
+  // 로그아웃은 묻지 않고 바로 한다(소유자 피드백 2026-12-21, ADR-0504). 공용 기기의 입장 기기 해제는 계정 설정에서 한 번 정한다.
+  // 대화상자는 서버 로그아웃이 실패했을 때만 열어 다시 시도를 안내한다
   const askLogout = () => {
     setMenuOpen(false);
     if (logoutBusy.current || logoutState === true) return;
-    setLogoutOpen(true);
+    submitLogout({ clearEntryKeys: false });
   };
   const countBadge = (count: number) =>
     count > 0 ? (
@@ -480,8 +482,9 @@ export function WebShell({
                 <i className="ic ic-search" aria-hidden="true" />
               </button>
               {cartButton()}
-              {notificationButton(notifBtnMobileRef)}
-              {link({ href: hrefs.myTickets, className: "icon-btn", "aria-label": "마이 티켓", children: <i className="ic ic-ticket" aria-hidden="true" /> })}
+              {/* 알림·마이 티켓은 로그인해야 쓰는 기능이라 로그인했을 때만 둔다(소유자 피드백 2026-12-21) */}
+              {user ? notificationButton(notifBtnMobileRef) : null}
+              {user ? link({ href: hrefs.myTickets, className: "icon-btn", "aria-label": "마이 티켓", children: <i className="ic ic-ticket" aria-hidden="true" /> }) : null}
               <button
                 className="icon-btn"
                 type="button"
@@ -502,25 +505,30 @@ export function WebShell({
               {searchBox("desktop")}
               <div className="wh-actions">
                 {cartButton()}
-                {notificationButton(notifBtnDesktopRef)}
-                {link({
-                  href: hrefs.likes,
-                  className: "btn btn-ghost",
-                  children: (
-                    <>
-                      <i className="ic ic-heart" aria-hidden="true" />찜
-                    </>
-                  ),
-                })}
-                {link({
-                  href: hrefs.myTickets,
-                  className: "btn btn-ghost",
-                  children: (
-                    <>
-                      <i className="ic ic-ticket" aria-hidden="true" />마이 티켓
-                    </>
-                  ),
-                })}
+                {/* 알림·찜·마이 티켓은 로그인해야 쓰는 기능이라 로그인했을 때만 둔다(소유자 피드백 2026-12-21) */}
+                {user ? notificationButton(notifBtnDesktopRef) : null}
+                {user
+                  ? link({
+                      href: hrefs.likes,
+                      className: "btn btn-ghost",
+                      children: (
+                        <>
+                          <i className="ic ic-heart" aria-hidden="true" />찜
+                        </>
+                      ),
+                    })
+                  : null}
+                {user
+                  ? link({
+                      href: hrefs.myTickets,
+                      className: "btn btn-ghost",
+                      children: (
+                        <>
+                          <i className="ic ic-ticket" aria-hidden="true" />마이 티켓
+                        </>
+                      ),
+                    })
+                  : null}
                 {user ? (
                   <AccountMenu
                     user={user}
@@ -735,7 +743,7 @@ export function WebShell({
             children: <i className="ic ic-close" aria-hidden="true" />,
           })}
           {user ? (
-            <button className="btn btn-outline btn-sm" type="button" aria-haspopup="dialog" onClick={askLogout}>
+            <button className="btn btn-outline btn-sm" type="button" onClick={askLogout}>
               <i className="ic ic-logout" aria-hidden="true" />
               로그아웃
             </button>
@@ -957,7 +965,6 @@ function AccountMenu({
             className="menu-item"
             type="button"
             role="menuitem"
-            aria-haspopup="dialog"
             onClick={() => {
               setOpen(false);
               onLogout();
