@@ -140,6 +140,10 @@ test('F-03-1 T10 FE-T41 좁은 기본 정책 파일은 무결성 값과 같고, 
   assert.deepEqual(again, []);
 });
 
+function signedInRequest(NextRequest, url) {
+  return new NextRequest(url, { headers: { cookie: '__Secure-peaket_partner_at=test-session' } });
+}
+
 test('F-03-1 T11 위저드 밖 화면도 묶음 B 파트너 CSP·PAGE_HEADERS.partner·Trusted Types 이름 목록 보고 머리를 단다', async () => {
   const { NextRequest } = await import('next/server.js');
   const { proxy } = await import('../../../proxy.ts');
@@ -147,7 +151,7 @@ test('F-03-1 T11 위저드 밖 화면도 묶음 B 파트너 CSP·PAGE_HEADERS.pa
   process.env.NODE_ENV = 'production';
   try {
     for (const path of ['/', '/settlements', '/events/new']) {
-      const res = proxy(new NextRequest(`http://localhost${path}`));
+      const res = proxy(signedInRequest(NextRequest, `http://localhost${path}`));
       const csp = res.headers.get('content-security-policy');
       assert.match(csp, /script-src 'nonce-[A-Za-z0-9+/=]{24}' 'strict-dynamic'/, path);
       assert.match(csp, /object-src 'none'/, path);
@@ -174,7 +178,7 @@ test('에디터 경로 응답이 묶음 B 파트너 CSP(nonce, worker-src \'self
   const before = process.env.NODE_ENV;
   process.env.NODE_ENV = 'production';
   try {
-    const res = proxy(new NextRequest('http://localhost/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01/seatmap'));
+    const res = proxy(signedInRequest(NextRequest, 'http://localhost/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01/seatmap'));
     const csp = res.headers.get('content-security-policy');
     assert.match(csp, /script-src 'nonce-[A-Za-z0-9+/=]{24}' 'strict-dynamic'/);
     assert.match(csp, /worker-src 'self'/);
@@ -185,9 +189,32 @@ test('에디터 경로 응답이 묶음 B 파트너 CSP(nonce, worker-src \'self
     assert.equal(res.headers.get('cache-control'), 'private, no-store');
     assert.ok(res.headers.get('reporting-endpoints').includes('csp='));
     // 요청마다 nonce가 다르다
-    const again = proxy(new NextRequest('http://localhost/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01/seatmap')).headers.get('content-security-policy');
+    const again = proxy(signedInRequest(NextRequest, 'http://localhost/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01/seatmap')).headers.get('content-security-policy');
     assert.notEqual(again.match(/nonce-([^']+)/)[1], csp.match(/nonce-([^']+)/)[1]);
   } finally {
     process.env.NODE_ENV = before;
   }
+});
+
+test('파트너 화면은 세션 쿠키가 없으면 로그인으로 보내고, 로그인·초대 수락·잠금 해제만 연다', async () => {
+  const { NextRequest } = await import('next/server.js');
+  const { proxy } = await import('../../../proxy.ts');
+  for (const path of ['/', '/events', '/events?tab=live', '/products', '/settings/account', '/preview']) {
+    const res = proxy(new NextRequest(`http://localhost${path}`));
+    assert.ok([307, 308].includes(res.status), `${path}: ${res.status}`);
+    const loc = new URL(res.headers.get('location'));
+    assert.equal(loc.pathname, '/login', path);
+    const next = loc.searchParams.get('next');
+    if (path === '/') assert.equal(next, null, '루트는 로그인 뒤 기본 화면(/events)으로 간다');
+    else assert.equal(next, path, path);
+    assert.equal(new URL(loc).origin, 'http://localhost');
+  }
+  for (const path of ['/login', '/invite', '/unlock']) {
+    const res = proxy(new NextRequest(`http://localhost${path}`));
+    assert.equal(res.status, 200, path);
+    assert.match(res.headers.get('content-security-policy-report-only'), /script-src 'nonce-/);
+  }
+  const ok = proxy(signedInRequest(NextRequest, 'http://localhost/events'));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('location'), null);
 });

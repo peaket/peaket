@@ -2,6 +2,7 @@
 // `LivePartnerHome.tsx`가 API 결과를 이 뷰에 넘긴다. 값은 React 글자 노드로만 넣는다.
 import { createElement, type ReactNode } from 'react';
 import type { HomeRow, TodoCard } from '../model/live';
+import { InfoTip } from '@/shared/ui/info-tip';
 
 export type HomeViewMode = 'loading' | 'error' | 'empty' | 'ready';
 
@@ -19,7 +20,19 @@ export function HomeLiveView({ mode, rows = [], todo, message = null }: HomeLive
   return h(
     'div',
     { className: 'col gap-6' },
-    h('h1', null, '공연 관리'),
+    h(
+      'div',
+      { className: 'page-head' },
+      h(
+        'div',
+        { className: 'row', style: { gap: 8, alignItems: 'center' } },
+        h('h1', null, '공연 관리'),
+        h(InfoTip, {
+          label: '공연 관리',
+          description: '등록한 공연의 판매 승인 상태와 판매 상태를 봅니다. 시각은 모두 KST입니다.',
+        }),
+      ),
+    ),
     todo === null
       ? h('p', { className: 'banner banner-warning', role: 'status' }, '할 일을 불러오지 못했습니다. 공연 목록은 그대로 봅니다.')
       : todo === undefined

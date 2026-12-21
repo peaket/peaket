@@ -27,7 +27,7 @@ import { PasswordInput } from './PasswordInput';
 
 const transport: LoginTransport = { createSession: createPartnerLoginSession };
 
-export function LoginLive() {
+export function LoginLive({ next }: { next?: string | null }) {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2>(1);
   const [email, setEmail] = useState('');
@@ -85,7 +85,7 @@ export function LoginLive() {
         return;
       }
       if (result.kind === 'done') {
-        router.replace(loginDestination());
+        router.replace(loginDestination(next));
         return;
       }
       setFailure(result.failure);
@@ -117,7 +117,7 @@ export function LoginLive() {
       const result = await submitCode(transport, { loginStep, code: codeValue });
       if (result.kind === 'done') {
         setCode('');
-        router.replace(loginDestination());
+        router.replace(loginDestination(next));
         return;
       }
       if (result.kind === 'totp') {

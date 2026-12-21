@@ -6,6 +6,7 @@ import { createElement, Fragment, type ReactNode } from 'react';
 import type { PartnerPayoutAccount, PartnerSellerProfile } from '@/shared/api/partner-live';
 import { problemMessage } from '@/shared/api/problem';
 import { performanceSellerNotice, settlementDisclosure } from '@/shared/lib/seller-notice';
+import { InfoTip } from '@/shared/ui/info-tip';
 import {
   lastDecisionView,
   payoutAccountText,
@@ -167,13 +168,13 @@ function Head({ isMember, profile, onChangeRequest }: { isMember: boolean; profi
     { className: 'page-head' },
     h(
       'div',
-      { className: 'col', style: { gap: 4, flex: '1 1 320px', minWidth: 0 } },
+      { className: 'row', style: { gap: 8, alignItems: 'center', flex: '1 1 320px', minWidth: 0 } },
       h('h1', null, '판매자 정보'),
-      h(
-        'p',
-        { className: 't-sm muted', id: 'sl-req-h' },
-        '상호·대표자 변경은 변경 요청 뒤 PEAKET 운영자가 판매자 정보를 다시 확인합니다.',
-      ),
+      h(InfoTip, {
+        id: 'sl-req-h',
+        label: '판매자 정보',
+        description: '상호·대표자 변경은 변경 요청 뒤 PEAKET 운영자가 판매자 정보를 다시 확인합니다.',
+      }),
     ),
     h(
       'div',

@@ -15,6 +15,7 @@ import {
 } from '@/shared/api/partner-live';
 import { problemMessage } from '@/shared/api/problem';
 import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { InfoTip } from '@/shared/ui/info-tip';
 import { Modal } from '@/shared/ui/Modal';
 import {
   EVENT_TYPE_OPTIONS,
@@ -211,9 +212,9 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
   return (
     <>
       <div className="page-head">
-        <div className="col" style={{ gap: 4 }}>
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
           <h1>웹훅 연동</h1>
-          <p className="t-sm muted">판매 이벤트를 파트너사 서버로 보냅니다. 시각은 모두 KST입니다.</p>
+          <InfoTip label="웹훅 연동" description="판매 이벤트를 파트너사 서버로 보냅니다. 시각은 모두 KST입니다." />
         </div>
       </div>
       <div className="banner banner-info" role="note">

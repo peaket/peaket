@@ -8,6 +8,7 @@ import { REFUND_BANKS } from '@peaket/validation/refund-account';
 import { getPayoutAccount, putPayoutAccount } from '@/shared/api/partner-live';
 import { isProblem } from '@/shared/api/problem';
 import { ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { InfoTip } from '@/shared/ui/info-tip';
 import { Modal } from '@/shared/ui/Modal';
 import { payoutAccountView, payoutProblemMessage } from '../../model/payout-live';
 
@@ -118,12 +119,13 @@ export function PayoutLive({ isMember }: { isMember: boolean }) {
   return (
     <div className="col" style={{ gap: 16 }}>
       <div className="page-head">
-        <div className="col" style={{ gap: 4, flex: '1 1 320px', minWidth: 0 }}>
+        <div className="row" style={{ gap: 8, alignItems: 'center', flex: '1 1 320px', minWidth: 0 }}>
           <h1>정산 계좌</h1>
-          <p className="t-sm muted" id="po-live-h">
-            바꾸기 전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다. 계좌번호는 결제사 지급대행 등록에만 넘기고 PEAKET에는 은행과
-            끝 4자리만 남깁니다.
-          </p>
+          <InfoTip
+            id="po-live-h"
+            label="정산 계좌"
+            description="바꾸기 전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다. 계좌번호는 결제사 지급대행 등록에만 넘기고 PEAKET에는 은행과 끝 4자리만 남깁니다."
+          />
         </div>
         {isMember ? (
           <button className="btn btn-outline max-md:hidden" type="button" aria-disabled="true" aria-describedby="po-live-role">

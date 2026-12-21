@@ -7,6 +7,7 @@ import { routes } from '@/shared/config/routes';
 import { PAYOUT_STATES } from '@/shared/config/states/scr020-settings';
 import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
+import { InfoTip } from '@/shared/ui/info-tip';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
 import { payoutHoldUntil } from '../model/settings';
 import { PasskeyDialog, PayoutChangeDialog, ReauthDialog } from './dialogs';
@@ -40,12 +41,13 @@ export default async function PayoutPage({ searchParams }: RouteProps) {
     <>
       <SettingsFrame current="payout" isMember={pv.isMember} keep={pv.keep}>
         <div className="page-head">
-          <div className="col" style={{ gap: 4, flex: '1 1 320px', minWidth: 0 }}>
+          <div className="row" style={{ gap: 8, alignItems: 'center', flex: '1 1 320px', minWidth: 0 }}>
             <h1>정산 계좌</h1>
-            <p className="t-sm muted" id="po-reauth-h">
-              바꾸기 전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다. 계좌번호는 결제사 지급대행 등록에만 넘기고 PEAKET에는
-              은행과 끝 4자리만 남깁니다. 바꾸면 등록 이메일과 전화로 알립니다.
-            </p>
+            <InfoTip
+              id="po-reauth-h"
+              label="정산 계좌"
+              description="바꾸기 전에 비밀번호와 인증 앱 코드로 다시 인증하고, 등록한 패스키로 한 번 더 확인합니다. 계좌번호는 결제사 지급대행 등록에만 넘기고 PEAKET에는 은행과 끝 4자리만 남깁니다. 바꾸면 등록 이메일과 전화로 알립니다."
+            />
           </div>
           {pv.isMember ? (
             <button className="btn btn-outline max-md:hidden" type="button" aria-disabled="true" aria-describedby="po-role-h">

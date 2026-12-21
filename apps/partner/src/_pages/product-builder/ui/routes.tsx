@@ -2,6 +2,7 @@
 import { notFound } from 'next/navigation';
 import { routes } from '@/shared/config/routes';
 import { readParam, type RouteProps } from '@/shared/lib/preview';
+import { InfoTip } from '@/shared/ui/info-tip';
 import { getPartnerProduct } from '../model/products';
 import { ProductBuilderPage } from './ProductBuilderPage';
 import { ProductEditLive } from './live/ProductEditLive';
@@ -25,9 +26,9 @@ export async function ProductEditPage({ params, searchParams }: RouteProps<{ id:
     return (
       <>
         <div className="page-head">
-          <div className="col" style={{ gap: 4 }}>
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
             <h1>상품 고치기</h1>
-            <p className="t-sm muted">저장한 상품을 불러와 고칩니다. 시각은 모두 KST입니다.</p>
+            <InfoTip label="상품 고치기" description="저장한 상품을 불러와 고칩니다. 시각은 모두 KST입니다." />
           </div>
         </div>
         <ProductEditLive productId={id} listHref={routes.products()} />

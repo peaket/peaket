@@ -7,6 +7,7 @@ import { routes } from '@/shared/config/routes';
 import { WEBHOOK_STATES } from '@/shared/config/states/scr025';
 import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
+import { InfoTip } from '@/shared/ui/info-tip';
 import { Modal } from '@/shared/ui/Modal';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
 import {
@@ -53,9 +54,9 @@ export default async function WebhooksPage({ searchParams }: RouteProps) {
   return (
     <>
       <div className="page-head">
-        <div className="col" style={{ gap: 4 }}>
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
           <h1>웹훅 연동</h1>
-          <p className="t-sm muted">판매 이벤트를 파트너사 서버로 보냅니다. 시각은 모두 KST입니다.</p>
+          <InfoTip label="웹훅 연동" description="판매 이벤트를 파트너사 서버로 보냅니다. 시각은 모두 KST입니다." />
         </div>
       </div>
 

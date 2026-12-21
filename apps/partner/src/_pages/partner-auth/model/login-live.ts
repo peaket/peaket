@@ -151,9 +151,21 @@ export function loginRetryable(f: LoginFailure): boolean {
   return f.kind === 'busy' || f.kind === 'unavailable' || f.kind === 'network';
 }
 
-/** 로그인 성공 뒤 갈 곳(파트너 홈) */
-export function loginDestination(): string {
-  return routes.events();
+/**
+ * 로그인 뒤 갈 곳(파트너 홈). 로그인으로 보낼 때 붙인 next가 같은 출처 경로면 그리로 돌아간다.
+ * 주소를 여는 쪽이 자기 경로만 실어 보내지만, 여기서도 다른 출처·제어 문자·로그인 순환은 거절한다.
+ */
+export function loginDestination(next?: string | null): string {
+  const fallback = routes.events();
+  if (typeof next !== 'string' || next.length === 0 || next.length > 512) return fallback;
+  if (!next.startsWith('/') || next.startsWith('//') || next.includes('\\') || /[\u0000-\u001f\u007f]/.test(next)) return fallback;
+  if (next === '/login' || next.startsWith('/login?') || next.startsWith('/login/')) return fallback;
+  try {
+    if (new URL(next, 'https://partner.peaket.example').origin !== 'https://partner.peaket.example') return fallback;
+  } catch {
+    return fallback;
+  }
+  return next;
 }
 
 /** 화면이 API를 부르는 통로. 시험은 fetch 대신 이 함수를 바꿔 끼운다 */

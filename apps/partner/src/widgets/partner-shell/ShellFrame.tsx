@@ -17,6 +17,7 @@ function navKey(pathname: string): PartnerNavKey | null {
   if (pathname.startsWith('/settings/account')) return 'account';
   if (pathname.startsWith('/settings/seller')) return 'seller';
   if (pathname.startsWith('/settings/payout')) return 'payout';
+  if (pathname.startsWith('/settings/team')) return 'team';
   if (pathname.startsWith('/settings/webhooks')) return 'webhooks';
   return null;
 }
@@ -34,6 +35,8 @@ function screenName(key: PartnerNavKey | null): string {
       return '판매자 정보';
     case 'payout':
       return '정산 계좌';
+    case 'team':
+      return '팀 계정';
     case 'webhooks':
       return '웹훅';
     default:
@@ -68,6 +71,7 @@ export function ShellFrame({ children }: { children: ReactNode }) {
         account: routes.settingsAccount(),
         seller: routes.settingsSeller(),
         payout: routes.settingsPayout(),
+        team: routes.settingsTeam(),
         webhooks: routes.settingsWebhooks(),
         logout: routes.login(),
         inbox: routes.events(),

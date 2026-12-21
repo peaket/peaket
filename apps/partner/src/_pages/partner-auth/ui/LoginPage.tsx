@@ -28,7 +28,7 @@ export default async function LoginPage({ searchParams }: RouteProps) {
   if (loginModeOf({ state: readParam(sp, 'state') }) === 'live') {
     return (
       <AuthFrame dark={pv.theme === 'dark'} titleId="lg-title">
-        <LoginLive />
+        <LoginLive next={readParam(sp, 'next')} />
       </AuthFrame>
     );
   }

@@ -16,6 +16,7 @@ import { PARTNER_SUPPORT_HREF as SUPPORT_HREF, routes } from '@/shared/config/ro
 import { HOME_STATES } from '@/shared/config/states/scr062';
 import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
+import { InfoTip } from '@/shared/ui/info-tip';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
 import { homeModeOf } from '../model/live';
 import { LivePartnerHome } from './LivePartnerHome';
@@ -49,9 +50,12 @@ export default async function PartnerHomePage({ searchParams }: RouteProps) {
   return (
     <>
       <div className="page-head">
-        <div className="col" style={{ gap: 4 }}>
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
           <h1>공연 관리</h1>
-          <p className="t-sm muted">등록한 공연의 판매 승인 상태와 판매 상태를 봅니다. 시각은 모두 KST입니다.</p>
+          <InfoTip
+            label="공연 관리"
+            description="등록한 공연의 판매 승인 상태와 판매 상태를 봅니다. 시각은 모두 KST입니다."
+          />
         </div>
       </div>
 

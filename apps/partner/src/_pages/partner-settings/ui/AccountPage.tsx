@@ -6,6 +6,7 @@ import { me, PARTNER_ROLE_LABEL } from '@/entities/partner-user';
 import { routes } from '@/shared/config/routes';
 import { ACCOUNT_STATES } from '@/shared/config/states/scr020-settings';
 import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
+import { InfoTip } from '@/shared/ui/info-tip';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
 import { accountPageMode } from '../model/account-live';
 import { accountSecurity, loginDevices } from '../model/settings';
@@ -51,11 +52,13 @@ export default async function AccountPage({ searchParams }: RouteProps) {
       <>
         <SettingsFrame current="account" isMember={pv.isMember} keep={pv.keep}>
           <div className="page-head">
-            <div className="col" style={{ gap: 4 }}>
+            <div className="row" style={{ gap: 8, alignItems: 'center' }}>
               <h1>내 계정</h1>
-              <p className="t-sm muted" id="ac-ra-live">
-                보안 설정은 바꾸기 전에 비밀번호와 인증 앱 코드로 다시 인증합니다(5분 안에 한 번).
-              </p>
+              <InfoTip
+                id="ac-ra-live"
+                label="내 계정"
+                description="보안 설정은 바꾸기 전에 비밀번호와 인증 앱 코드로 다시 인증합니다(5분 안에 한 번)."
+              />
             </div>
           </div>
 
@@ -94,11 +97,13 @@ export default async function AccountPage({ searchParams }: RouteProps) {
     <>
       <SettingsFrame current="account" isMember={pv.isMember} keep={pv.keep}>
         <div className="page-head">
-          <div className="col" style={{ gap: 4 }}>
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
             <h1>내 계정</h1>
-            <p className="t-sm muted" id="ac-ra">
-              보안 설정은 바꾸기 전에 비밀번호와 인증 앱 코드로 다시 인증합니다(5분 안에 한 번).
-            </p>
+            <InfoTip
+              id="ac-ra"
+              label="내 계정"
+              description="보안 설정은 바꾸기 전에 비밀번호와 인증 앱 코드로 다시 인증합니다(5분 안에 한 번)."
+            />
           </div>
         </div>
 

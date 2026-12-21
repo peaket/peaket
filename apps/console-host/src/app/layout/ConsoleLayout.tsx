@@ -25,8 +25,20 @@ export function ConsoleLayout() {
   const navigation = useNavigation();
   const theme = useResolvedTheme(params.get('theme'));
   useBodyTheme(theme);
+  const setTheme = useUiPrefs((s) => s.setTheme);
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    if (params.has('theme')) {
+      const q = new URLSearchParams(params);
+      q.set('theme', next);
+      navigate(`${location.pathname}?${q.toString()}${location.hash}`, { replace: true });
+    }
+  };
   // ?state= 미리보기(개발 서버에서만)와 관제 API 주소가 없는 빌드에서는 서버 세션을 쓰지 않는다
   const previewState = __PREVIEW__ && params.get('state') !== null;
+  // 실제 화면은 서버 세션을 확인하기 전까지 셸을 그리지 않는다(비로그인 목업 셸이 잠깐 보이지 않게)
+  const [sessionChecked, setSessionChecked] = useState(() => previewState || !opsApiAvailable());
 
   // ?role=·?designation=으로 역할·지정을 바꿔 보는 것은 미리보기 보드에서만이다. 실제 경로의 역할은 서버 세션이 정한다.
   const setRole = useHostStore((s) => s.setRole);
@@ -47,9 +59,13 @@ export function ConsoleLayout() {
   }, [previewState, designationParam, setDesignation]);
 
   // 셸이 열리면 서버 세션(역할·이름·지정)을 읽어 호스트 저장소에 넣는다(새로 고침·깊은 링크에서도 셸이 실제 사람을 그린다).
-  // 401이면 값을 바꾸지 않는다(액세스 토큰 갱신·로그인 이동은 늘 여는 흐름의 401 처리가 맡는다). 네트워크 실패도 값을 바꾸지 않는다.
+  // 401이면 셸을 그리지 않고 로그인 화면으로 보낸다(보호 화면이 잠깐 보였다가 바뀌지 않게). 네트워크 실패는 셸을 연다.
   useEffect(() => {
-    if (previewState || !opsApiAvailable()) return undefined;
+    if (previewState || !opsApiAvailable()) {
+      setSessionChecked(true);
+      return undefined;
+    }
+    setSessionChecked(false);
     let alive = true;
     void (async () => {
       const r = await fetchOpsSession();
@@ -60,12 +76,22 @@ export function ConsoleLayout() {
         if (!op) {
           // 파트너 역할처럼 관제 콘솔 역할이 아닌 세션은 셸을 그리지 않고 역할 없음 카드로 보낸다
           setSession(null);
+          setSessionChecked(false);
           navigate('/login?notice=no-role', { replace: true });
           return;
         }
         setSession(op);
         if (isRole(r.session.role)) setRole(r.session.role);
+        setSessionChecked(true);
+        return;
       }
+      if (r.kind === 'unauthorized') {
+        setSession(null);
+        setSessionChecked(false);
+        navigate('/login', { replace: true });
+        return;
+      }
+      setSessionChecked(true);
     })();
     return () => {
       alive = false;
@@ -84,9 +110,9 @@ export function ConsoleLayout() {
   // 탭마다 늘 여는 흐름 하나와 위젯 흐름 하나(ADR-0100 결정 1, ADR-0360). ?state= 미리보기와 관제 API 주소가 없는 빌드에서는 열지 않는다.
   // 한 번 열면 화면을 옮겨도 닫지 않는다(탭을 숨겨도 닫지 않는다, frontend §4.4.4). 토큰 갱신이 401이면 로그인 화면으로 간다
   useEffect(() => {
-    if (previewState || !opsApiAvailable()) return;
+    if (previewState || !opsApiAvailable() || !sessionChecked) return;
     startLive({ origin: __OPS_API_ORIGIN__, onUnauthorized: () => navigate('/login') });
-  }, [previewState, navigate]);
+  }, [previewState, sessionChecked, navigate]);
 
   // 대시보드를 처음 그린 뒤 2초 [가정]에 명령 화면 덩어리(낮은 우선순위), 그다음 원격을 같은 무결성 적재기로 미리 싣는다(ADR-0091 결정 1).
   // 경로 lazy가 다 풀려야 navigation이 idle이라 그때 대시보드가 그려져 있다
@@ -148,6 +174,8 @@ export function ConsoleLayout() {
 
   const role = host.session.role;
 
+  if (!sessionChecked) return null;
+
   return (
     <>
       <ConsoleShell
@@ -187,6 +215,8 @@ export function ConsoleLayout() {
         renderLink={renderRouterLink}
         onNavigate={(href) => navigate(href)}
         mainStyle={mainStyle}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         mainTop={
           navigation.state === 'loading' ? (
             <p className="t-xs muted" role="status" aria-live="polite">

@@ -65,6 +65,10 @@ test('② TOTP가 맞으면 DONE이고 파트너 홈(/events)으로 간다', asy
   assert.deepEqual(result, { kind: 'done' });
   assert.deepEqual(transport.calls, [{ loginStep: 'b'.repeat(43), code: '123456' }]);
   assert.equal(loginDestination(), '/events');
+  assert.equal(loginDestination('/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01/seatmap?role=member'), '/events/0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01/seatmap?role=member');
+  for (const bad of ['https://evil.example/events', '//evil.example/events', '/\\evil.example', 'javascript:alert(1)', '/login?next=/events', '']) {
+    assert.equal(loginDestination(bad), '/events', `${bad}는 홈으로`);
+  }
   assert.equal(totpCodeValid('123456'), true);
   assert.equal(totpCodeValid('12345'), false);
   assert.equal(totpCodeValid('12a456'), false);
@@ -196,7 +200,7 @@ test('배선: LoginLive는 실제 생성 클라이언트를 쓰고, 연타를 �
   const live = readFileSync(new URL('../ui/LoginLive.tsx', import.meta.url), 'utf8');
   assert.match(live, /^'use client';/);
   assert.match(live, /createPartnerLoginSession/);
-  assert.match(live, /router\.replace\(loginDestination\(\)\)/);
+  assert.match(live, /router\.replace\(loginDestination\(next\)\)/);
   assert.match(live, /inFlight\.current\) return/);
   assert.match(live, /disabled=\{busy\}/);
   assert.match(live, /aria-busy=\{busy \|\| undefined\}/);

@@ -7,6 +7,7 @@ import { SELLER_STATES } from '@/shared/config/states/scr020-settings';
 import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
 import { performanceSellerNotice, settlementDisclosure } from '@/shared/lib/seller-notice';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
+import { InfoTip } from '@/shared/ui/info-tip';
 import { Modal } from '@/shared/ui/Modal';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
 import { sellerChangeRequest } from '../model/settings';
@@ -40,11 +41,13 @@ export default async function SellerPage({ searchParams }: RouteProps) {
     <>
       <SettingsFrame current="seller" isMember={pv.isMember} keep={pv.keep}>
         <div className="page-head">
-          <div className="col" style={{ gap: 4, flex: '1 1 320px', minWidth: 0 }}>
+          <div className="row" style={{ gap: 8, alignItems: 'center', flex: '1 1 320px', minWidth: 0 }}>
             <h1>판매자 정보</h1>
-            <p className="t-sm muted" id="sl-req-h">
-              상호·대표자 변경은 변경 요청 뒤 PEAKET 운영자가 판매자 정보를 다시 확인합니다.
-            </p>
+            <InfoTip
+              id="sl-req-h"
+              label="판매자 정보"
+              description="상호·대표자 변경은 변경 요청 뒤 PEAKET 운영자가 판매자 정보를 다시 확인합니다."
+            />
           </div>
           <div className="row" style={{ gap: 8 }}>
             {isReview && (

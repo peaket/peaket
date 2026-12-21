@@ -6,6 +6,7 @@ import { previewHref } from '@peaket/ds/Preview';
 import { routes } from '@/shared/config/routes';
 import { PRODUCT_STATES } from '@/shared/config/states/scr023';
 import { readParam, readPreview, type SearchParams } from '@/shared/lib/preview';
+import { InfoTip } from '@/shared/ui/info-tip';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
 import { partnerProducts } from '../model/products';
 import { OrdersSection } from './OrdersSection';
@@ -78,9 +79,12 @@ export function ProductBuilderPage({ path, fallback, editingName, searchParams }
   return (
     <>
       <div className="page-head">
-        <div className="col" style={{ gap: 4 }}>
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
           <h1>상품</h1>
-          <p className="t-sm muted">공식 굿즈와 티켓 연동 부가 상품을 만들고 게시합니다. 시각은 모두 KST입니다.</p>
+          <InfoTip
+            label="상품"
+            description="공식 굿즈와 티켓 연동 부가 상품을 만들고 게시합니다. 시각은 모두 KST입니다."
+          />
         </div>
       </div>
       <ProductTabs tabs={tabs} />

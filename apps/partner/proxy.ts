@@ -1,4 +1,5 @@
 // 파트너 콘솔 proxy(OPS-340, docs/frontend.md §5.14.1, ADR-0360 결정 7): 모든 화면 경로(정적 자산·/_next 제외)에 화면 보안 헤더를 단다.
+// - 비로그인(세션 쿠키 없음)이면 로그인·초대 수락·잠금 해제 화면을 뺀 모든 화면을 /login?next=<원래 주소>로 보낸다.
 // - 묶음 B CSP(요청마다 nonce, 'strict-dynamic', 파트너 변형 connect-src)를 응답과 요청 머리에 싣는다(Next.js가 요청 CSP의 nonce를 스크립트에 붙인다).
 //   루트 레이아웃이 요청 머리 x-nonce로 같은 nonce를 읽어 좁은 기본 Trusted Types 정책 스크립트(public/trusted-types-default.js)에 붙인다
 // - 화면 종류별 헤더 PAGE_HEADERS.partner(Referrer-Policy no-referrer·COOP same-origin·Permissions-Policy), Reporting-Endpoints, Cache-Control private, no-store
@@ -10,6 +11,10 @@ import { PAGE_HEADERS, REPORTING_ENDPOINTS, renderCsp } from '@peaket/config/hea
 import { partnerCspOrigins } from '@/shared/config/origins';
 import { NONCE_HEADER, PARTNER_TRUSTED_TYPES_REPORT_ONLY } from '@/shared/config/security';
 
+const SESSION_COOKIE = '__Secure-peaket_partner_at';
+/** 로그인 전에 열어야 하는 화면(로그인·초대 수락·잠금 해제). 나머지 화면은 세션 쿠키가 없으면 로그인으로 보낸다 */
+const PUBLIC_PATHS = new Set(['/login', '/invite', '/unlock']);
+
 function newNonce(): string {
   const b = crypto.getRandomValues(new Uint8Array(18));
   return btoa(String.fromCharCode(...b));
@@ -18,11 +23,23 @@ function newNonce(): string {
 export function proxy(req: NextRequest) {
   const nonce = newNonce();
   const csp = renderCsp('B', { nonce, variants: ['partner'], ...(partnerCspOrigins ? { origins: partnerCspOrigins } : {}) });
-  const requestHeaders = new Headers(req.headers);
-  requestHeaders.delete('content-security-policy-report-only');
-  requestHeaders.set('Content-Security-Policy', csp);
-  requestHeaders.set(NONCE_HEADER, nonce);
-  const res = NextResponse.next({ request: { headers: requestHeaders } });
+  const pathname = req.nextUrl.pathname;
+  const signedIn = Boolean(req.cookies.get(SESSION_COOKIE)?.value);
+  let res: NextResponse;
+  if (!signedIn && !PUBLIC_PATHS.has(pathname)) {
+    const url = req.nextUrl.clone();
+    url.pathname = '/login';
+    url.search = '';
+    const next = `${pathname}${req.nextUrl.search}`;
+    if (next !== '/') url.searchParams.set('next', next);
+    res = NextResponse.redirect(url);
+  } else {
+    const requestHeaders = new Headers(req.headers);
+    requestHeaders.delete('content-security-policy-report-only');
+    requestHeaders.set('Content-Security-Policy', csp);
+    requestHeaders.set(NONCE_HEADER, nonce);
+    res = NextResponse.next({ request: { headers: requestHeaders } });
+  }
   const tt = PARTNER_TRUSTED_TYPES_REPORT_ONLY;
   if (process.env.NODE_ENV === 'production') {
     res.headers.set('Content-Security-Policy', csp);

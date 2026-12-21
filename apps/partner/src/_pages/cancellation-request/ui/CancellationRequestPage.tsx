@@ -14,6 +14,7 @@ import { CANCELLATION_STATES, type CancellationState } from '@/shared/config/sta
 import { readPreview, type RouteProps } from '@/shared/lib/preview';
 import { AdminOnly } from '@/features/admin-only';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
+import { InfoTip } from '@/shared/ui/info-tip';
 import { Modal } from '@/shared/ui/Modal';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
 import { EventContextHeader } from '@/widgets/event-context';
@@ -57,10 +58,15 @@ export default async function CancellationRequestPage({ params, searchParams }: 
 
       <section className="col" style={{ gap: 16 }} aria-labelledby="cx-h">
         <div className="col" style={{ gap: 4 }}>
-          <h2 className="t-lg" id="cx-h">
-            회차 취소·연기 요청
-          </h2>
-          <p className="t-sm muted">요청을 받으면 PEAKET 운영자가 귀책을 판정하고, 판정한 사람 말고 1명이 더 승인해야 확정됩니다.</p>
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+            <h2 className="t-lg" id="cx-h">
+              회차 취소·연기 요청
+            </h2>
+            <InfoTip
+              label="회차 취소·연기 요청"
+              description="요청을 받으면 PEAKET 운영자가 귀책을 판정하고, 판정한 사람 말고 1명이 더 승인해야 확정됩니다."
+            />
+          </div>
         </div>
         <div className="banner banner-info">
           <i className="ic ic-scale" aria-hidden="true" />

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isProblem, problemMessage, problemType } from '@/shared/api/problem';
 import { routes } from '@/shared/config/routes';
 import { Modal } from '@/shared/ui/Modal';
+import { InfoTip } from '@/shared/ui/info-tip';
 import { performanceSellerNotice } from '@/shared/lib/seller-notice';
 import {
   emptySaleReviewForm,
@@ -173,11 +174,13 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
             <span className={`badge${view.tone === 'danger' ? ' badge-danger' : view.tone === 'success' ? ' badge-success' : view.tone === 'warning' ? ' badge-warning' : view.tone === 'primary' ? ' badge-primary' : ''}`}>{view.label}</span>
             {status.hasApprovalHistory ? <span className="badge badge-outline">재승인</span> : null}
           </div>
-          <h1 className="t-lg">{status.title || '판매 승인 요청'}</h1>
-          <p className="t-sm muted">
-            판매 승인은 공연 단위입니다. 5단계에서 판매자 정보·정산 계좌 모양·휠체어석 확인을 보내면 운영자가 확인합니다.
-            {status.submittedAt ? ` · 제출 ${formatKst(status.submittedAt)}` : ''}
-          </p>
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+            <h1 className="t-lg">{status.title || '판매 승인 요청'}</h1>
+            <InfoTip
+              label={status.title || '판매 승인 요청'}
+              description={`판매 승인은 공연 단위입니다. 5단계에서 판매자 정보·정산 계좌 모양·휠체어석 확인을 보내면 운영자가 확인합니다.${status.submittedAt ? ` · 제출 ${formatKst(status.submittedAt)}` : ''}`}
+            />
+          </div>
         </div>
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
           <button className="btn btn-outline" type="button" onClick={() => void load()} disabled={busy}>
