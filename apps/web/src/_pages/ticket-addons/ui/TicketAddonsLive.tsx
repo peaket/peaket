@@ -7,6 +7,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@peaket/ds/Button';
+import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { productBrokerNotice, saleStatusBadge, won, type ProductOption, type ShopProductDetailView } from '@/entities/product';
 import type { PaymentWindow, WindowAttempt, WindowPayMethod } from '@/entities/payment/browser';
 import { fanApiAvailable } from '@/shared/api';
@@ -823,21 +824,15 @@ function OptionField({
 }) {
   const id = `addon-option-${index}`;
   return (
-    <div className="field">
-      <label className="label" htmlFor={id}>
-        {option.label} <span className="opt">(필수)</span>
-      </label>
-      <div className="input-group">
-        <select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-          {option.values.map((v) => (
-            <option key={v} value={v}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <i className="ic ic-chevron-down" aria-hidden="true" />
-      </div>
-    </div>
+    <MenuSelect
+      id={id}
+      label={option.label}
+      requiredMark
+      value={value}
+      options={option.values.map((v) => ({ value: v, label: v }))}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+    />
   );
 }
 

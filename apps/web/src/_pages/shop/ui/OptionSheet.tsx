@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { Dialog } from '@peaket/ds/Dialog';
 import { RadioGroup } from '@peaket/ds/RadioGroup';
-import { Select } from '@peaket/ds/Select';
+import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { QuantityStepper } from '@/entities/cart';
 import { won, type ProductOption, type ProductView } from '@/entities/product';
 import type { ShopPickupOption } from '@/entities/product/browser';
@@ -64,7 +64,7 @@ function OptionSheetBody({ product: p, pickupOptions, remaining, onClose, onAdd,
       }
     >
       {options.map((o, i) => (
-        <Select
+        <MenuSelect
           key={o.label}
           id={`os-opt-${i}`}
           label={o.label}

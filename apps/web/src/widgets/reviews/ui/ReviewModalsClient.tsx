@@ -24,7 +24,7 @@ import {
   type ReportFieldError,
   type ReportTarget,
 } from '@peaket/ds/ReportDialog';
-import { Select } from '@peaket/ds/Select';
+import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { TextArea } from '@peaket/ds/TextArea';
 import { WebShellModal, webModalButtonClass } from '@peaket/ds/WebShell';
 import { ApiError } from '@peaket/api-client';
@@ -554,7 +554,7 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
 
   return (
     <>
-      {view.kind === 'list' || view.kind === 'photo' ? (
+      {view.kind === 'list' || view.kind === 'detail' || view.kind === 'photo' ? (
         <ModalFrame
           open
           onClose={() => closeAll()}
@@ -568,7 +568,21 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
           restoreFocus={false}
           header={view.kind === 'list' && !loadingList && items.length > 0 ? <ListHeader sort={sort} onSort={setSort} average={summary.average} count={summary.count} loading={summary.loading} /> : undefined}
         >
-          {view.kind === 'photo' ? (
+          {view.kind === 'detail' ? (
+            loadingList ? (
+              <div className="col" style={{ gap: 8 }} aria-busy="true">
+                <span className="sr-only">후기를 불러오는 중</span>
+                <span className="skel" style={{ height: 16, width: 180 }} />
+                <span className="skel" style={{ height: 120, width: '100%' }} />
+              </div>
+            ) : (
+              <ReviewDetailView
+                review={targetItem}
+                onPhoto={(n) => go({ ...view, kind: 'photo', photo: n, from: 'detail' }, 'rv-photo-view')}
+                onBack={() => backToList()}
+              />
+            )
+          ) : view.kind === 'photo' ? (
             <PhotoView
               review={targetItem}
               index={view.photo}
@@ -576,7 +590,8 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
                 setView({ ...view, photo: n });
                 window.history.replaceState(null, '', `${path}${reviewModalSearch({ ...view, photo: n }, theme)}`);
               }}
-              onBack={() => backToList(`rv-ph-${view.reviewId}-${view.photo}`)}
+              backLabel={view.from === 'detail' ? '후기로' : '목록으로'}
+              onBack={() => (view.from === 'detail' ? go({ ...view, kind: 'detail', from: 'list' }, `rv-dt-ph-${view.photo}`) : backToList(`rv-ph-${view.reviewId}-${view.photo}`))}
             />
           ) : offList ? (
             <div className="state py-16 md:py-24" role="status">
@@ -620,7 +635,7 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
                       item={it}
                       reported={reported.has(it.id) || (it.kind === 'review' && it.reportedByMe === true)}
                       askDelete={askDelete === it.id}
-                      onPhoto={(n) => go({ ...view, kind: 'photo', reviewId: it.id, photo: n }, 'rv-photo-view')}
+                      onPhoto={(n) => go({ ...view, kind: 'photo', reviewId: it.id, photo: n, from: 'list' }, 'rv-photo-view')}
                       onReport={() => openReport(it.id)}
                       onEdit={() => {
                         if (it.kind !== 'review') return;
@@ -780,15 +795,16 @@ function ListHeader({ sort, onSort, average, count, loading }: { sort: ReviewSor
             <span className="t-sm muted">아직 후기가 없습니다</span>
           )}
         </div>
-        <div className="input-group input-group-sm" style={{ width: 'auto', padding: '0 8px 0 10px' }}>
-          <select aria-label="정렬" value={sort} onChange={(e) => onSort(e.target.value as ReviewSort)}>
-            {(Object.keys(REVIEW_SORT_LABEL) as ReviewSort[]).map((k) => (
-              <option key={k} value={k}>
-                {REVIEW_SORT_LABEL[k]}
-              </option>
-            ))}
-          </select>
-          <i className="ic ic-chevron-down ic-16" aria-hidden="true" />
+        <div className="w-[132px]">
+          <MenuSelect
+            id="review-sort"
+            label="정렬"
+            hideLabel
+            size="sm"
+            value={sort}
+            options={(Object.keys(REVIEW_SORT_LABEL) as ReviewSort[]).map((k) => ({ value: k, label: REVIEW_SORT_LABEL[k] }))}
+            onChange={(e) => onSort(e.target.value as ReviewSort)}
+          />
         </div>
       </div>
       <p className="t-xs muted">
@@ -972,7 +988,88 @@ function ReviewCard({
 }
 
 /** 사진 보기: 같은 모달 안에서 큰 사진 · ‹ › · 'n/전체' · 사진 설명 · [목록으로] */
-function PhotoView({ review, index, onIndex, onBack }: { review: Review | undefined; index: number; onIndex: (n: number) => void; onBack: () => void }) {
+/**
+ * 후기 하나 자세히 보기(공연 상세의 후기 카드를 누르면 연다): 카드에서 줄인 본문 전체와 사진을 크게 보인다.
+ * 사진을 누르면 사진 보기(‹ ›·설명)로 간다. 신고·수정은 목록에서 한다
+ */
+function ReviewDetailView({ review, onPhoto, onBack }: { review: Review | undefined; onPhoto: (n: number) => void; onBack: () => void }) {
+  if (!review) {
+    return (
+      <div className="state py-16">
+        <p className="t-md">이미 지워졌거나 가려진 후기입니다</p>
+        <button className="btn btn-secondary btn-lg" type="button" onClick={onBack}>
+          목록으로
+        </button>
+      </div>
+    );
+  }
+  const total = review.photos.length;
+  return (
+    <article className="col" aria-label={`${review.author}의 후기`} style={{ gap: 12 }}>
+      <div className="row wrap" style={{ gap: '4px 8px' }}>
+        <strong className="t-sm fw-b">{review.author}</strong>
+        {review.mine ? <span className="badge badge-outline">내 후기</span> : null}
+        <span className="t-xs muted">{review.watched}</span>
+        <span className="t-xs muted num">{review.written}</span>
+      </div>
+      {review.restricted ? (
+        <p className="t-sm muted">운영정책에 따라 노출이 제한되었습니다</p>
+      ) : (
+        <>
+          <StarsLine n={review.stars} />
+          <p className="t-md" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {review.body}
+          </p>
+        </>
+      )}
+      {total > 0 ? (
+        <ul className="col" style={{ gap: 12 }} aria-label={`${review.author}의 후기 사진 ${total}장`}>
+          {review.photos.map((photo, k) => {
+            const src = photo.url ?? photo.thumbnailUrl;
+            return (
+              <li key={k}>
+                <figure className="col" style={{ gap: 6 }}>
+                  <button
+                    className="center w-full"
+                    type="button"
+                    id={`rv-dt-ph-${k + 1}`}
+                    aria-label={`${review.author}의 후기 사진 ${k + 1}/${total} 크게 보기`}
+                    onClick={() => onPhoto(k + 1)}
+                    style={{ padding: 0, border: 0, borderRadius: 'var(--r-lg)', background: 'var(--fill-weak)', color: 'var(--text-muted)', cursor: 'zoom-in', overflow: 'hidden', minHeight: 160 }}
+                  >
+                    {src ? (
+                      <img src={src} alt="" loading="lazy" decoding="async" style={{ width: '100%', maxHeight: 420, objectFit: 'contain' }} />
+                    ) : (
+                      <i className="ic ic-image ic-48" aria-hidden="true" />
+                    )}
+                  </button>
+                  {photo.caption ? <figcaption className="t-sm muted">{photo.caption}</figcaption> : null}
+                </figure>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      <button className="btn btn-secondary btn-lg btn-block md:w-auto md:min-w-[240px] md:self-center" type="button" onClick={onBack}>
+        후기 전체 보기
+      </button>
+    </article>
+  );
+}
+
+function PhotoView({
+  review,
+  index,
+  onIndex,
+  onBack,
+  backLabel = '목록으로',
+}: {
+  review: Review | undefined;
+  index: number;
+  onIndex: (n: number) => void;
+  onBack: () => void;
+  backLabel?: string;
+}) {
   if (!review || review.photos.length === 0) {
     return (
       <div className="state py-16">
@@ -1043,7 +1140,7 @@ function PhotoView({ review, index, onIndex, onBack }: { review: Review | undefi
         {caption ? <figcaption className="t-sm">{caption}</figcaption> : null}
       </figure>
       <button className="btn btn-secondary btn-lg btn-block md:w-auto md:min-w-[240px] md:self-center" type="button" onClick={onBack}>
-        목록으로
+        {backLabel}
       </button>
     </section>
   );
@@ -1162,7 +1259,7 @@ function WriteModal({
         </div>
         <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2 lg:gap-4">
           {rounds.length > 1 ? (
-            <Select id="rw-round" label="관람 회차" requiredMark options={rounds} defaultValue={currentRound} />
+            <MenuSelect id="rw-round" label="관람 회차" requiredMark options={rounds} defaultValue={currentRound} />
           ) : null}
           <div id="rw-rating">
             <Rating

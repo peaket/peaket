@@ -71,24 +71,28 @@ export function FaqSection({ items, aside }: { items: readonly FaqItem[]; aside:
                         <i className={cx('ic', expanded ? 'ic-chevron-up' : 'ic-chevron-down')} aria-hidden="true" />
                       </button>
                     </h3>
-                    <div className={cx('acc-panel', it.defs || it.link ? 'col' : undefined)} id={panelId} role="region" aria-labelledby={it.id} hidden={!expanded} style={it.defs || it.link ? { gap: 12 } : undefined}>
-                      {it.defs ? (
-                        <dl className="col" style={{ gap: 12 }}>
-                          {it.defs.map((d) => (
-                            <div key={d.term} className="col" style={{ gap: 2 }}>
-                              <dt className="fw-b">{d.term}</dt>
-                              <dd>{d.desc}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      ) : null}
-                      {it.a ? <p>{it.a}</p> : null}
-                      {it.link ? (
-                        <Link className="link-more" href={it.link.href} style={{ alignSelf: 'flex-start' }}>
-                          {it.link.label}
-                          <i className="ic ic-chevron-right" aria-hidden="true" />
-                        </Link>
-                      ) : null}
+                    <div className={cx('acc-panel', expanded && 'is-open')} id={panelId} role="region" aria-labelledby={it.id} data-open={expanded} inert={!expanded}>
+                      <div className="acc-panel-inner">
+                        <div className={cx('acc-panel-body', (it.defs || it.link) && 'col')} style={it.defs || it.link ? { gap: 12 } : undefined}>
+                          {it.defs ? (
+                            <dl className="col" style={{ gap: 12 }}>
+                              {it.defs.map((d) => (
+                                <div key={d.term} className="col" style={{ gap: 2 }}>
+                                  <dt className="fw-b">{d.term}</dt>
+                                  <dd>{d.desc}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          ) : null}
+                          {it.a ? <p>{it.a}</p> : null}
+                          {it.link ? (
+                            <Link className="link-more" href={it.link.href} style={{ alignSelf: 'flex-start' }}>
+                              {it.link.label}
+                              <i className="ic ic-chevron-right" aria-hidden="true" />
+                            </Link>
+                          ) : null}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 );

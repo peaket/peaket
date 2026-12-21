@@ -29,6 +29,7 @@ export const LOCALE_PATTERNS: readonly string[] = [
   '/my/orders/[orderId]',
   '/my/refunds/[refundId]/account',
   '/my/settings',
+  '/my/settings/notifications',
   '/my/settings/providers',
   '/my/tickets',
   '/my/tickets/[ticketId]',

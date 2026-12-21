@@ -3,16 +3,33 @@
 import { links, WEB } from '../config';
 import type { BaseCtx, Ctx, HeaderEvent } from '../ctx';
 import { h, ic } from '../dom';
+import type { AccountDisplay } from '../live/account.ts';
 import { ACCOUNT } from '../fixtures';
 
 function logoMark(): HTMLElement {
   return h('i', { class: 'logo-mark', 'aria-hidden': 'true' });
 }
 
+/** 계정 버튼과 아바타를 계정 요약 값(또는 이름 없는 기본값)으로 칠한다 */
+function paintAccount(toggle: HTMLElement, avatar: HTMLElement, name: HTMLElement, acct: AccountDisplay | null): void {
+  toggle.setAttribute('aria-label', acct ? `계정 메뉴 ${acct.name}(로그아웃)` : '계정 메뉴(로그아웃)');
+  avatar.replaceChildren(acct ? acct.initial : ic('user'));
+  name.textContent = acct ? acct.name : '계정';
+}
+
+/** 계정 요약이 늦게 왔을 때 머리만 그 자리에서 바꾼다(화면 전체를 다시 그리면 사람 확인 위젯·초점이 흔들린다) */
+export function updateAccount(root: HTMLElement, acct: AccountDisplay | null): void {
+  const toggle = root.querySelector<HTMLElement>('[data-q="account-toggle"]');
+  if (!toggle) return;
+  const avatar = toggle.querySelector<HTMLElement>('[data-q="account-avatar"]');
+  const name = toggle.querySelector<HTMLElement>('[data-q="account-name"]');
+  if (avatar && name) paintAccount(toggle, avatar, name, acct);
+}
+
 /** 계정 메뉴. 휴대폰·태블릿은 아이콘 버튼이 로그아웃 확인을 바로 열고, 데스크톱(lg)은 이름 버튼이 작은 메뉴를 연다(보드 SCR-007·008-d) */
-function accountControls(c: BaseCtx): HTMLElement {
-  // 퍼블리싱 화면(?state=)은 목업 이름을, 데이터 연결 화면은 이름 없이 '계정'을 보인다(대기실은 계정 요약을 받지 않는다, ADR-0207)
-  const acct = 'state' in c ? ACCOUNT : null;
+function accountControls(c: BaseCtx & { account?: AccountDisplay | null }): HTMLElement {
+  // 퍼블리싱 화면(?state=)은 목업 이름을, 데이터 연결 화면은 계정 요약의 닉네임을 보인다(받기 전·실패면 '계정', ADR-0481)
+  const acct = 'state' in c ? ACCOUNT : (c.account ?? null);
   const small = h('button', {
     class: 'icon-btn q-lt-lg',
     type: 'button',
@@ -22,13 +39,16 @@ function accountControls(c: BaseCtx): HTMLElement {
   }, ic('user'));
 
   const menu = h('div', { class: 'menu q-acct-menu', role: 'menu', 'aria-label': '계정 메뉴', hidden: true });
+  const avatar = h('span', { class: 'avatar', 'data-q': 'account-avatar' });
+  const name = h('span', { 'data-q': 'account-name' });
   const toggle = h('button', {
     class: 'acct',
     type: 'button',
     'aria-haspopup': 'menu',
     'aria-expanded': 'false',
-    'aria-label': acct ? `계정 메뉴 ${acct.name}(로그아웃)` : '계정 메뉴(로그아웃)',
-  }, h('span', { class: 'avatar' }, acct ? acct.initial : ic('user')), acct ? acct.name : '계정', ic('chevron-down'));
+    'data-q': 'account-toggle',
+  }, avatar, name, ic('chevron-down'));
+  paintAccount(toggle, avatar, name, acct);
   const hide = (focusToggle: boolean): void => {
     menu.hidden = true;
     toggle.setAttribute('aria-expanded', 'false');
@@ -68,7 +88,7 @@ function accountControls(c: BaseCtx): HTMLElement {
 }
 
 /** 집중 셸 머리: ( 닫기 › ) 공연명 · 회차 · 계정 메뉴(로그아웃). lg에서는 로고와 이름 버튼이 더해진다 */
-export function focusHeader(c: BaseCtx & { ev: HeaderEvent }, closeLabel = '닫고 공연 상세로 가기(대기는 유지됩니다)'): HTMLElement {
+export function focusHeader(c: BaseCtx & { ev: HeaderEvent; account?: AccountDisplay | null }, closeLabel = '닫고 공연 상세로 가기(대기는 유지됩니다)'): HTMLElement {
   return h('header', { class: 'fh q-fh' },
     h('div', { class: 'q-fh-in' },
       h('a', { class: 'icon-btn', href: links.event(c.ev.id), 'aria-label': closeLabel }, ic('close')),

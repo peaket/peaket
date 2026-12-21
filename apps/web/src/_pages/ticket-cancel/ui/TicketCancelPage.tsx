@@ -14,7 +14,7 @@ import type { ReactNode } from 'react';
 import { buttonClass } from '@peaket/ds/Button';
 import { NoticeBanner } from '@peaket/ds/NoticeBanner';
 import { resolvePreviewState, resolvePreviewTheme } from '@peaket/ds/Preview';
-import { Select } from '@peaket/ds/Select';
+import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { TextField } from '@peaket/ds/TextField';
 import { REFUND_BANKS } from '@peaket/validation/refund-account';
 import { getPerformance } from '@/entities/performance';
@@ -249,7 +249,7 @@ function RefundAccountFields() {
         </h2>
         <p className="t-sm muted">가상계좌로 결제한 예매라 환불받을 계좌가 필요합니다.</p>
       </div>
-      <Select id="rf-bank" label="은행" placeholder="은행을 고르세요" options={BANKS} defaultValue="" autoComplete="off" />
+      <MenuSelect id="rf-bank" label="은행" placeholder="은행을 고르세요" options={BANKS} defaultValue="" />
       <TextField
         id="rf-no"
         label="계좌번호"

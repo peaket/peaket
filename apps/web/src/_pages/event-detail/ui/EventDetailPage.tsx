@@ -10,7 +10,6 @@ import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { SEAT_MODE_LABEL, SORT_MODE_LABEL } from '@/entities/production';
 import { ShareButton } from '@/features/copy-share';
-import { GENRES, searchHref } from '@/shared/config/genres';
 import { hiddenLinkHref } from '@/shared/config/hidden-link';
 import { SITE_ORIGIN } from '@/shared/config/origins';
 import { languageAlternates, localePath, type Locale } from '@/shared/i18n/catalog';
@@ -21,15 +20,15 @@ import { derivativeUrl } from '@/shared/lib/image-loader';
 import { PicturePoster } from '@/shared/ui/PicturePoster';
 import { AppShell } from '@/widgets/app-shell';
 import { isEventId, loadEvent, popularEventIds } from '../api/load-event';
-import { AUTO_SEAT_NOTE, brokerNotice, LEGAL_RESALE_NOTICE, SORT_NOTICE, sortNoticeText } from '../model/content';
+import { brokerNotice, LEGAL_RESALE_NOTICE, SORT_NOTICE, sortNoticeText } from '../model/content';
 import { jsonLdText, offerAvailability, type EventDetail } from '../model/detail';
-import { BookingBar, BookingFacts, BookingPanelCta, BookingPreverifyCard, BookingProvider, type BookingData } from './Booking';
+import { BookingBar, BookingFacts, BookingPanelCta, BookingPreverifyCard } from './Booking';
 import { DescriptionDoc } from './DescriptionDoc';
 import { DetailCollapse, DetailImage, SectionTabs, WishButton } from './DetailClient';
 import { DetailModalsProvider, DetailModalTrigger } from './DetailModals';
-import { DetailPersonalProvider } from './DetailPersonal';
-import { PreverifyProvider } from './Preverify';
 import { DetailReviewModals, HeroRating, ReviewSection, ReviewSummaryProvider } from './DetailReviews';
+import { RoundSaleConditions, RoundSortNotice, ShuffleProofLink } from './RoundParts';
+import { SelectedRoundProvider } from './RoundState';
 import { VerifyStatusRow } from './DetailVerify';
 import { VenueSection } from './VenueSection';
 import { VerifyReturnResume } from './VerifyReturnResume';
@@ -69,30 +68,6 @@ export async function EventDetailPage({ params, locale }: Props & { locale?: Loc
   const loginHref = `${locale ? `/${locale}` : ''}/login?next=${encodeURIComponent(path)}`;
   const notice = await domesticPhoneNotice(locale);
   const sort = SORT_NOTICE[d.sortMode];
-  // 계약의 장르는 정본 이름(한글)이고 검색 주소는 영문 키다(docs/features/search.md §5.4)
-  const genreKey = GENRES.find((g) => g.label === d.genre)?.key;
-  const booking: BookingData = {
-    eventId: d.eventId,
-    title: d.title,
-    roundLabel: d.roundLabel,
-    status: d.status,
-    openAtMs: d.openAtMs,
-    ...(d.lobbyOpensAtMs !== undefined ? { lobbyOpensAtMs: d.lobbyOpensAtMs } : {}),
-    saleEndsAtMs: d.saleEndsAtMs,
-    openText: d.openText,
-    ...(d.lobbyText ? { lobbyText: d.lobbyText } : {}),
-    openTimeText: d.openTimeText,
-    rounds: d.rounds,
-    tiers: d.tiers,
-    salePhases: d.salePhases,
-    sellerName: d.sellerName,
-    hasLobby: d.lobbyOpensAtMs !== undefined,
-    otherRoundFallbackHref: genreKey ? searchHref.genre(genreKey) : '/search',
-    loginHref,
-    signupHref: `/signup/consent?next=${encodeURIComponent(path)}`,
-    ...(notice ? { domesticPhoneNotice: notice } : {}),
-    ...(locale ? { locale } : {}),
-  };
   const tabs = [
     { id: 'sec-info', label: '공연 정보' },
     ...(d.hasDetail ? [{ id: 'sec-detail', label: '상세정보' }] : []),
@@ -103,9 +78,8 @@ export async function EventDetailPage({ params, locale }: Props & { locale?: Loc
 
   return (
     // 캐시 화면이라 서버는 쿠키로 로그인 여부를 정하지 않는다. 셸 머리는 화면 스크립트가 팬 계정 요약으로 고른다(ADR-0202 결정 2)
-    <DetailPersonalProvider eventId={d.eventId} productionId={d.productionId} loginHref={loginHref}>
-      <BookingProvider data={booking}>
-        <PreverifyProvider eventId={d.eventId} loginHref={loginHref}>
+    // 회차 값은 고른 회차 공급자가 쥔다: 칩을 누르면 페이지를 옮기지 않고 회차 값만 바꾼다(ADR-0500). 찜·알림·예매 버튼·사전 검증 공급자도 그 안에 있다
+    <SelectedRoundProvider initial={d} {...(locale ? { locale } : {})} {...(notice ? { notice } : {})}>
         <ReviewSummaryProvider eventId={d.eventId}>
           <AppShell variant="default">
             <EventJsonLd d={d} atMs={r.fetchedAtMs} />
@@ -115,7 +89,7 @@ export async function EventDetailPage({ params, locale }: Props & { locale?: Loc
                 <div className="mx-auto w-full max-w-[1280px] lg:grid lg:grid-cols-12 lg:items-start lg:gap-x-6 lg:px-8 lg:pt-8 lg:pb-16">
                   <div className="col min-w-0 lg:col-span-8">
                     {extraHref ? hiddenLink(extraHref) : null}
-                    <Hero d={d} booking={booking} loginHref={loginHref} />
+                    <Hero d={d} loginHref={loginHref} />
                     <SectionTabs items={tabs} initial="sec-info" />
 
                     <section className={cx(SEC, 'gap-4')} id="sec-info" aria-labelledby="h-info">
@@ -130,24 +104,7 @@ export async function EventDetailPage({ params, locale }: Props & { locale?: Loc
                           <span className="fw-b">출연</span> <span className="muted">{d.artists.join(', ')}</span>
                         </p>
                       ) : null}
-                      <div className="banner banner-info">
-                        <i className="ic ic-info" aria-hidden="true" />
-                        <div className="banner-body">
-                          <span className="banner-title">{sort.title}</span>
-                          <p>{sort.body}</p>
-                          {sort.steps ? (
-                            <dl className="mt-2 grid grid-cols-[minmax(64px,max-content)_minmax(0,1fr)] gap-x-2 gap-y-2">
-                              {sort.steps.map((x) => (
-                                <div key={x.when} className="contents">
-                                  <dt className="fw-b">{x.when}</dt>
-                                  <dd>{x.text}</dd>
-                                </div>
-                              ))}
-                            </dl>
-                          ) : null}
-                          {d.seatMode === 'AUTO' ? <p className="mt-2">{AUTO_SEAT_NOTE}.</p> : null}
-                        </div>
-                      </div>
+                      <RoundSortNotice />
                     </section>
                     {GAP}
 
@@ -180,50 +137,9 @@ export async function EventDetailPage({ params, locale }: Props & { locale?: Loc
                       <h2 className="t-lg" id="h-cond">
                         판매 조건
                       </h2>
-                      <div className="card col gap-4 p-4 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] md:gap-6 md:p-5">
-                        <ul className="grid grid-cols-3 content-start gap-2">
-                          {[
-                            { icon: 'ic-user', text: '1인 1순번' },
-                            { icon: 'ic-ticket', text: `1인 ${d.perPersonLimit}매` },
-                            { icon: 'ic-ban', text: d.reentryAllowed ? '재입장 가능' : '재입장 불가' },
-                          ].map((t) => (
-                            <li key={t.text} className="card-flat col items-center gap-1.5 px-1 py-3.5 text-center lg:py-4">
-                              <i className={`ic ${t.icon}`} aria-hidden="true" />
-                              <span className="t-sm fw-b">{t.text}</span>
-                            </li>
-                          ))}
-                        </ul>
-                        <dl className="col" style={{ gap: 12 }}>
-                          <div className="col" style={{ gap: 2 }}>
-                            <dt className="t-sm fw-b">양도 마감</dt>
-                            <dd className="t-sm muted">
-                              공연 시작 2시간 전과 입장 시작 중 이른 때 · 이 회차는 <span className="num">{d.transferDeadlineText}</span>
-                            </dd>
-                          </div>
-                          <div className="col" style={{ gap: 2 }}>
-                            <dt className="t-sm fw-b">취소</dt>
-                            <dd className="t-sm muted">
-                              공연일 10일 이내 취소 시 기준에 따른 공제 후 환불{' '}
-                              <DetailModalTrigger modal="refund" className="link-more" style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}>
-                                자세히
-                                <i className="ic ic-chevron-right" aria-hidden="true" />
-                              </DetailModalTrigger>
-                            </dd>
-                          </div>
-                        </dl>
-                      </div>
+                      <RoundSaleConditions />
                       <LegalBanner icon="ic-scale">{LEGAL_RESALE_NOTICE}</LegalBanner>
-                      <Link
-                        className="li border-t border-(--border) text-(--text) md:items-start md:rounded-(--r-xl) md:border md:p-[18px]"
-                        href={`/events/${d.eventId}/shuffle-proof`}
-                      >
-                        <i className="ic ic-shield ic-24" aria-hidden="true" style={{ color: 'var(--link)' }} />
-                        <span className="col grow" style={{ gap: 2 }}>
-                          <span className="li-title md:font-bold">순번, 공정하게 정해졌나요?</span>
-                          <span className="li-sub md:text-sm md:leading-[19px]">순번을 피켓이 마음대로 정하지 않았는지 버튼 하나로 확인할 수 있습니다</span>
-                        </span>
-                        <i className="ic ic-chevron-right" aria-hidden="true" />
-                      </Link>
+                      <ShuffleProofLink />
                     </section>
                     {GAP}
 
@@ -260,23 +176,24 @@ export async function EventDetailPage({ params, locale }: Props & { locale?: Loc
                     <DetailReviewModals eventId={d.eventId} title={d.title} rounds={d.rounds.map((x) => ({ value: x.eventId, label: x.label }))} />
                   </div>
 
+                  {/* 고정 패널은 화면 높이를 넘지 않는다: 넘치는 회차·등급 칸만 패널 안에서 스크롤하고 예매 버튼은 늘 보인다(2026-12-21 소유자 피드백) */}
                   <aside className="hidden lg:col-span-4 lg:sticky lg:top-6 lg:block" aria-label="회차와 예매">
-                    <div className="card col" style={{ padding: 20, gap: 18, boxShadow: 'var(--shadow-sm)' }}>
-                      <BookingFacts prefix="as" data={booking} dividers />
-                      <BookingPreverifyCard />
-                      <BookingPanelCta data={booking} />
+                    <div className="card col lg:max-h-[calc(100dvh-48px)]" style={{ padding: 20, gap: 18, boxShadow: 'var(--shadow-sm)' }}>
+                      <div className="col min-h-0 lg:overflow-y-auto" style={{ gap: 18, marginInline: -4, paddingInline: 4 }}>
+                        <BookingFacts prefix="as" dividers />
+                        <BookingPreverifyCard />
+                      </div>
+                      <BookingPanelCta />
                     </div>
                   </aside>
                 </div>
                 {/* 하단 띠는 main의 끝(셸 바닥글 앞)에 둔다. 보이는 높이 320px 이하에서 흐름에 들어가도 바닥글을 지나지 않고 닿는다(docs/frontend.md §5.11, d5 §5.2, BAT-171 R171-3) */}
-                <BookingBar data={booking} />
+                <BookingBar />
               </main>
             </DetailModalsProvider>
           </AppShell>
         </ReviewSummaryProvider>
-        </PreverifyProvider>
-      </BookingProvider>
-    </DetailPersonalProvider>
+    </SelectedRoundProvider>
   );
 }
 
@@ -293,7 +210,7 @@ function LegalBanner({ icon, children }: { icon: string; children: ReactNode }) 
 }
 
 /** ① 히어로: 포스터 · 공연명 · ⑫ 찜·공유 · 장소·시간·연령 · 배지 · ★ 후기. 휴대폰·태블릿은 ⑪ 회차·오픈·등급도 여기 */
-function Hero({ d, booking, loginHref }: { d: EventDetail; booking: BookingData; loginHref: string }) {
+function Hero({ d, loginHref }: { d: EventDetail; loginHref: string }) {
   return (
     <div className="md:grid md:grid-cols-[240px_minmax(0,1fr)] md:items-start md:gap-7 md:px-6 md:py-7 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8 lg:p-0 lg:pb-8">
       <div className="center px-4 py-6 md:hidden" style={{ background: 'var(--surface-muted)' }}>
@@ -331,7 +248,7 @@ function Hero({ d, booking, loginHref }: { d: EventDetail; booking: BookingData;
           </div>
         </div>
         <div className="divider hidden md:block lg:hidden" />
-        <BookingFacts prefix="in" data={booking} className="px-4 py-6 md:p-0 lg:hidden" />
+        <BookingFacts prefix="in" className="px-4 py-6 md:p-0 lg:hidden" />
         <BookingPreverifyCard className="mx-4 mb-6 md:mx-0 lg:hidden" />
       </div>
     </div>

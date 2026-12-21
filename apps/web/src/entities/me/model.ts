@@ -8,8 +8,6 @@ export interface MeSummary {
   provider: 'kakao' | 'naver' | 'google';
   /** 휴대폰 본인확인 완료 */
   verified: boolean;
-  /** 현장 스태프 배정이 있다(메뉴 '현장 근무', SCR-061) */
-  hasStaffAssignment: boolean;
   /** 찜한 공연 id(공연 단위, ADR-0093) */
   likedProductionIds: string[];
   /** 오픈 알림을 신청한 공연 id */
@@ -22,7 +20,6 @@ export const ME: MeSummary = {
   avatarText: '지',
   provider: 'kakao',
   verified: true,
-  hasStaffAssignment: false,
   likedProductionIds: ['prd-lumen', 'prd-musical', 'prd-fanmeet', 'prd-fest'],
   openAlertProductionIds: ['prd-starlight-gala'],
 };
@@ -34,7 +31,6 @@ export const ME_HANEUL: MeSummary = {
   avatarText: '하',
   provider: 'google',
   verified: true,
-  hasStaffAssignment: true,
   likedProductionIds: ['prd-lumen'],
   openAlertProductionIds: [],
 };

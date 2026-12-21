@@ -121,3 +121,11 @@ test('BAT-177 T6 ⑦ 실제 월렛(WalletLive.tsx)도 QR·오프라인 조각과
   assert.doesNotMatch(live, /<DeviceQr[\s>]/, 'DeviceQr를 직접 그리지 않는다(DeviceQrLazy)');
   assert.doesNotMatch(live, /<OfflineBanner[\s>]/, 'OfflineBanner를 직접 그리지 않는다(OfflineBannerLazy)');
 });
+
+test('SCR-013 비로그인으로 마이 티켓에 들어오면 로그인으로 보낸다', () => {
+  const live = read(join(here, 'WalletLive.tsx'));
+  assert.match(live, /useFanSession/);
+  assert.match(live, /loginHrefAfterRefresh/);
+  assert.match(live, /session\.status === 'guest'/);
+  assert.match(live, /window\.location\.assign\(loginHrefAfterRefresh\(/);
+});

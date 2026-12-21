@@ -17,6 +17,7 @@ import { openHref } from '@/shared/lib/document-navigator';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { useToast } from '@/shared/ui/toast';
 import {
+  NOTIFICATIONS_CHANGED_EVENT,
   appendNotificationPage,
   categoryParamOf,
   markAllRead,
@@ -199,6 +200,7 @@ export function NotificationsLive() {
       try {
         const api = await loadApi();
         await api.withFanRefresh(() => api.createNotificationRead(item.id));
+        window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT));
         openHref(item.href, (to) => router.push(to));
       } catch (e) {
         if (!mounted.current) return;
@@ -227,6 +229,7 @@ export function NotificationsLive() {
     try {
       const api = await loadApi();
       await api.withFanRefresh(() => api.createNotificationReadAll());
+      window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT));
       toast('모두 읽음으로 바꿨습니다', 'ic-check-circle');
     } catch (e) {
       if (!mounted.current) return;

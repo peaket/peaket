@@ -217,75 +217,91 @@ export function upstreamAcceptEncoding(req) {
 export function createCspHashServer({ upstream, runtime = [] }) {
   const base = new URL(upstream);
   return createServer((req, res) => {
-    const headers = { ...req.headers, 'accept-encoding': upstreamAcceptEncoding(req), 'x-forwarded-host': req.headers['x-forwarded-host'] ?? req.headers.host ?? '' };
-    const up = httpRequest({ host: base.hostname, port: base.port, method: req.method, path: req.url, headers }, (ur) => {
-      // 손님이 이미 떠났으면 받지 않는다(닫힌 응답에 잇다가 예외로 프로세스가 죽던 결함, HOT-290 확인 리뷰 뒤 재현 시험)
-      if (res.destroyed || res.writableEnded) {
-        ur.destroy();
-        return;
-      }
-      const template = ur.headers[CSP_TEMPLATE_HEADER];
-      const html = /^text\/html\b/i.test(String(ur.headers['content-type'] ?? ''));
-      if (typeof template !== 'string' || !html || req.method === 'HEAD' || ur.statusCode === 304) {
-        // 틀이 없으면 그대로, 틀이 있어도 HTML 본문이 없거나(304·HEAD) HTML이 아니면(화면 데이터 RSC 등) CSP 안쪽 머리만 뺀다
-        res.writeHead(ur.statusCode ?? 502, typeof template === 'string' ? copyHeaders(ur.headers, CSP_INTERNAL) : ur.headers);
-        pipeline(ur, res, () => {});
-        return;
-      }
-      const chunks = [];
-      let size = 0;
-      let streaming = false;
-      const encoded = Boolean(ur.headers['content-encoding']) && ur.headers['content-encoding'] !== 'identity';
-      const onData = (c) => {
-        size += c.length;
-        chunks.push(c);
-        if (size > MAX_HTML_BYTES || encoded) {
-          // 해시를 낼 수 없는 본문: 해시 없이 막는 CSP로 머리를 쓰고 모아 둔 것을 내보낸 뒤 나머지는 흘려 보낸다
-          streaming = true;
-          ur.off('data', onData);
-          ur.off('end', onEnd);
-          if (res.destroyed) return ur.destroy();
-          const out = copyHeaders(ur.headers, [...CSP_INTERNAL, 'content-length']);
-          out['content-security-policy'] = fill(template, []);
-          res.writeHead(ur.statusCode ?? 200, out);
-          for (const x of chunks) res.write(x);
-          chunks.length = 0;
-          pipeline(ur, res, () => {});
+    let current = null;
+    const requestUpstream = (headers, retried) => {
+      const up = httpRequest({ host: base.hostname, port: base.port, method: req.method, path: req.url, headers }, (ur) => {
+        // 손님이 이미 떠났으면 받지 않는다(닫힌 응답에 잇다가 예외로 프로세스가 죽던 결함, HOT-290 확인 리뷰 뒤 재현 시험)
+        if (res.destroyed || res.writableEnded) {
+          ur.destroy();
+          return;
         }
-      };
-      const onEnd = () => {
-        if (streaming) return;
-        const body = Buffer.concat(chunks);
-        const text = body.toString('utf8');
-        const out = copyHeaders(ur.headers, [...CSP_INTERNAL, 'content-length', 'transfer-encoding']);
-        out['content-security-policy'] = fill(template, inlineScriptHashes(text, runtime));
-        out['content-length'] = String(body.length);
-        const marked = markedStatus(text, ur.statusCode);
-        if (marked) out['cache-control'] = MARKED_CACHE_CONTROL;
-        res.writeHead(marked ?? ur.statusCode ?? 200, out);
-        res.end(body);
-      };
-      ur.on('data', onData);
-      ur.on('end', onEnd);
-      // 본문 도중 위 서버가 끊으면: 머리를 아직 안 썼으면 502, 썼으면 손님 응답도 끊는다
-      const broken = () => {
-        if (res.headersSent) return res.destroy();
-        res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-        res.end('위 서버 응답이 끊겼습니다');
-      };
-      ur.on('aborted', broken);
-      ur.on('error', broken);
-    });
-    up.on('error', () => {
-      if (!res.headersSent) {
-        res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-        res.end('위 서버에 닿지 못했습니다');
-      } else res.destroy();
-    });
+        const template = ur.headers[CSP_TEMPLATE_HEADER];
+        // 304에는 본문이 없어 인라인 해시를 채울 수 없고, 그대로 보내면 게이트웨이가 기본 CSP로 덮어 화면이 막힌다.
+        // CSP 틀이 있는 조건부 HTML 304는 조건 머리를 빼고 한 번만 다시 받아 200 HTML과 채운 CSP를 낸다.
+        if (ur.statusCode === 304 && typeof template === 'string' && !retried && (req.method === 'GET' || req.method === 'HEAD')) {
+          ur.resume();
+          const next = { ...headers };
+          delete next['if-none-match'];
+          delete next['if-modified-since'];
+          requestUpstream(next, true);
+          return;
+        }
+        const html = /^text\/html\b/i.test(String(ur.headers['content-type'] ?? ''));
+        if (typeof template !== 'string' || !html || req.method === 'HEAD' || ur.statusCode === 304) {
+          // 틀이 없으면 그대로, 틀이 있어도 HTML 본문이 없거나(304·HEAD) HTML이 아니면(화면 데이터 RSC 등) CSP 안쪽 머리만 뺀다
+          res.writeHead(ur.statusCode ?? 502, typeof template === 'string' ? copyHeaders(ur.headers, CSP_INTERNAL) : ur.headers);
+          pipeline(ur, res, () => {});
+          return;
+        }
+        const chunks = [];
+        let size = 0;
+        let streaming = false;
+        const encoded = Boolean(ur.headers['content-encoding']) && ur.headers['content-encoding'] !== 'identity';
+        const onData = (c) => {
+          size += c.length;
+          chunks.push(c);
+          if (size > MAX_HTML_BYTES || encoded) {
+            // 해시를 낼 수 없는 본문: 해시 없이 막는 CSP로 머리를 쓰고 모아 둔 것을 내보낸 뒤 나머지는 흘려 보낸다
+            streaming = true;
+            ur.off('data', onData);
+            ur.off('end', onEnd);
+            if (res.destroyed) return ur.destroy();
+            const out = copyHeaders(ur.headers, [...CSP_INTERNAL, 'content-length']);
+            out['content-security-policy'] = fill(template, []);
+            res.writeHead(ur.statusCode ?? 200, out);
+            for (const x of chunks) res.write(x);
+            chunks.length = 0;
+            pipeline(ur, res, () => {});
+          }
+        };
+        const onEnd = () => {
+          if (streaming) return;
+          const body = Buffer.concat(chunks);
+          const text = body.toString('utf8');
+          const out = copyHeaders(ur.headers, [...CSP_INTERNAL, 'content-length', 'transfer-encoding']);
+          out['content-security-policy'] = fill(template, inlineScriptHashes(text, runtime));
+          out['content-length'] = String(body.length);
+          const marked = markedStatus(text, ur.statusCode);
+          if (marked) out['cache-control'] = MARKED_CACHE_CONTROL;
+          res.writeHead(marked ?? ur.statusCode ?? 200, out);
+          res.end(body);
+        };
+        ur.on('data', onData);
+        ur.on('end', onEnd);
+        // 본문 도중 위 서버가 끊으면: 머리를 아직 안 썼으면 502, 썼으면 손님 응답도 끊는다
+        const broken = () => {
+          if (res.headersSent) return res.destroy();
+          res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+          res.end('위 서버 응답이 끊겼습니다');
+        };
+        ur.on('aborted', broken);
+        ur.on('error', broken);
+      });
+      current = up;
+      up.on('error', () => {
+        if (current !== up) return;
+        if (!res.headersSent) {
+          res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+          res.end('위 서버에 닿지 못했습니다');
+        } else res.destroy();
+      });
+      if (!retried) pipeline(req, up, () => {});
+      else up.end();
+    };
     // 손님이 응답을 다 받기 전에 끊으면(요청 도중이든 답을 기다리는 중이든) 위 서버 요청·응답도 끊는다
     res.on('close', () => {
-      if (!res.writableFinished) up.destroy();
+      if (!res.writableFinished) current?.destroy();
     });
-    pipeline(req, up, () => {});
+    requestUpstream({ ...req.headers, 'accept-encoding': upstreamAcceptEncoding(req), 'x-forwarded-host': req.headers['x-forwarded-host'] ?? req.headers.host ?? '' }, false);
   });
 }

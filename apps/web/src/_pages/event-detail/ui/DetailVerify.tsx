@@ -6,8 +6,10 @@
 import { useFanSession } from '@/entities/me';
 import { VERIFY_PURPOSE } from '../model/content';
 import { VerifyButtonLazy } from './VerifyButtonLazy';
+import { useRoundLoginHref } from './round-context';
 
-export function VerifyStatusRow({ loginHref }: { loginHref: string }) {
+export function VerifyStatusRow({ loginHref: given }: { loginHref: string }) {
+  const loginHref = useRoundLoginHref(given);
   const s = useFanSession();
   if (s.status === 'loading') {
     return (

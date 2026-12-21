@@ -64,6 +64,8 @@ export interface HomeData {
 }
 
 export const RANKINGS_PATH = '/v1/home/rankings.json';
+/** 홈 공연장 줄의 최대 개수(서버 home-feed 상한과 같다) */
+export const HOME_PLACES_MAX = 10;
 
 /** 원본에 닿지 못했을 때(빌드에 원본이 없을 때)의 빈 피드: 섹션이 모두 숨는다(SCR-001 '섹션 비어 있음') */
 export const EMPTY_HOME: HomeData = { banners: [], upcoming: [], onSale: [], themes: [], places: [], rankingsPath: RANKINGS_PATH };
@@ -177,7 +179,7 @@ export function toHomeData(feed: HomeFeed, now: Date): HomeData {
     const list = cards(t.productions, now);
     return t.name && list.length > 0 ? [{ id: t.themeId ?? t.name, name: t.name, cards: list }] : [];
   });
-  const places = (feed.places ?? []).flatMap((p): HomePlace[] =>
+  const places = (feed.places ?? []).slice(0, HOME_PLACES_MAX).flatMap((p): HomePlace[] =>
     p.placeId && p.name ? [{ id: p.placeId, name: p.name, initial: initialOf(p.name, p.initial), ...(p.imageUrl ? { imageUrl: p.imageUrl } : {}), href: `/search?placeId=${encodeURIComponent(p.placeId)}` }] : [],
   );
   // 랭킹 파일 경로는 같은 출처의 정해진 경로만 받는다(피드 값이 다른 곳을 가리켜도 그곳에서 받지 않는다)

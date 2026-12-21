@@ -27,6 +27,7 @@ export const ERRORS = {
   nickChars: '닉네임에는 글자·숫자와 공백 한 칸, _ . - 만 쓸 수 있습니다(이모지·기호는 쓸 수 없습니다)',
   nickTaken: '이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해 주세요',
   phone: '휴대폰 번호를 확인해 주세요(예: 010-1234-5678)',
+  phoneVerified: '휴대폰 본인인증을 완료해 주세요',
 } as const;
 
 const MIN = 2;
@@ -57,14 +58,18 @@ export function nicknameProblem(raw: string): 'empty' | 'length' | 'chars' | nul
 }
 
 export const phoneDigits = (raw: string): string => raw.replace(/\D/g, '');
+export const isValidPhone = (raw: string): boolean => PHONE.test(phoneDigits(raw));
 
 /** 위에서부터(칸 차례) 오류 목록. 첫 칸으로 초점을 옮긴다(d5 §5.5 '입력 오류') */
-export function validateSignup(f: SignupForm): { fieldId: string; message: string }[] {
+export function validateSignup(f: SignupForm, phoneVerified = false): { fieldId: string; message: string }[] {
   const errors: { fieldId: string; message: string }[] = [];
   if (!f.age) errors.push({ fieldId: 'c-age', message: ERRORS.age });
   if (!f.terms) errors.push({ fieldId: 'c-terms', message: ERRORS.terms });
   if (!f.privacy) errors.push({ fieldId: 'c-privacy', message: ERRORS.privacy });
-  if (f.phoneConsent && !PHONE.test(phoneDigits(f.phone))) errors.push({ fieldId: 'f-phone', message: ERRORS.phone });
+  if (f.phoneConsent) {
+    if (!isValidPhone(f.phone)) errors.push({ fieldId: 'f-phone', message: ERRORS.phone });
+    else if (!phoneVerified) errors.push({ fieldId: 'f-phone', message: ERRORS.phoneVerified });
+  }
   const p = nicknameProblem(f.nickname);
   if (p === 'empty') errors.push({ fieldId: 'f-nick', message: ERRORS.nickEmpty });
   else if (p === 'length') errors.push({ fieldId: 'f-nick', message: ERRORS.nickLength });

@@ -64,13 +64,13 @@
   .q-queue-foot { gap: 4px; align-items: center; margin-top: auto; }
 
   /* 진행 막대(CMP-016 queue): 채움·'나' 표시는 transform으로만 옮긴다(d5 §5.8, 낮음-103) */
-  .q-barwrap { position: relative; padding-top: 30px; overflow-x: clip; }
+  .q-barwrap { --q-me-room: 16px; position: relative; margin-inline: calc(var(--q-me-room) * -1); padding: 30px var(--q-me-room) 0; overflow-x: clip; }
   .q-bar { position: relative; }
   .q-bar > .q-fill { position: absolute; inset: 0; overflow: hidden; transform: translateX(calc(var(--p, 0%) - 100%)); transition: transform .9s linear; }
   .q-fill.q-dim { opacity: .45; }
   .q-flow::before { content: ""; position: absolute; top: 0; bottom: 0; left: -29px; right: 0; background: repeating-linear-gradient(-45deg, var(--primary) 0 10px, var(--primary-hover) 10px 20px); animation: q-flow 1.2s linear infinite; }
   .q-fill-next { position: absolute; top: 0; bottom: 0; left: var(--from); width: var(--w); border-radius: 0 999px 999px 0; background: var(--primary); opacity: .45; }
-  .q-me { position: absolute; top: 0; left: 0; width: 100%; height: 30px; transform: translateX(var(--p, 0%)); transition: transform .9s linear; pointer-events: none; }
+  .q-me { position: absolute; top: 0; left: var(--q-me-room); right: var(--q-me-room); height: 30px; transform: translateX(var(--p, 0%)); transition: transform .9s linear; pointer-events: none; }
   .q-me-ghost { opacity: .3; }
   .q-me-badge { position: absolute; top: 0; left: 0; transform: translateX(-50%); }
   .q-me-tick { position: absolute; top: 22px; left: -1px; width: 2px; height: 8px; background: var(--primary); }

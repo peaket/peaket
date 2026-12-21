@@ -2,7 +2,7 @@
 // 화면 컴포넌트(ui/VerifyFlow.tsx, _pages/verify-return)만 부른다. 규칙은 flow.ts와 docs/features/identity.md §5에 있다.
 import { ORIGINS } from '@/shared/config/origins';
 import { refreshLock } from '@/shared/lib/refresh-lock';
-import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
+import { loginHrefAfterRefresh, staffLoginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { sleep } from '@/shared/lib/sleep';
 import { type AgencyWindow, type CallerEnv, type ChannelLike, createVerifyApi, type ReturnEnv, type StorageLike, VERIFY_CHANNEL, type VerifyApi } from './flow';
 
@@ -10,11 +10,17 @@ import { type AgencyWindow, type CallerEnv, type ChannelLike, createVerifyApi, t
  * 실제 흐름인가. 운영 빌드는 늘 실제 흐름이다(API 출처를 주지 않으면 운영 기본값). 시험 창이 운영에 나가 가짜 '완료'를 보이지 않게 한다.
  * 개발 서버(next dev)에서 NEXT_PUBLIC_API_ORIGIN을 주지 않았을 때만 d5 §5.6 '시연 흉내 방법'의 시험 창을 연다(새 맥락 리뷰)
  */
-export const isLiveVerify = (): boolean => ORIGINS.api !== '';
+export const isLiveVerify = (): boolean => ORIGINS.api !== '' || (typeof window !== 'undefined' && window.location.hostname.startsWith('staff.'));
 
-/** 토큰 갱신은 창끼리 하나씩(Web Locks `peaket.refresh`, shared/lib/refresh-lock) */
+/** 토큰 갱신은 창끼리 하나씩(Web Locks `peaket.refresh`, shared/lib/refresh-lock). 스태프 호스트는 같은 출처·스태프 갱신 경로를 쓴다 */
 export function browserVerifyApi(): VerifyApi {
-  return createVerifyApi({ origin: ORIGINS.api, fetch: (input, init) => fetch(input, init), lock: (fn) => refreshLock(fn) });
+  const staff = typeof window !== 'undefined' && window.location.hostname.startsWith('staff.');
+  return createVerifyApi({
+    origin: staff ? '' : ORIGINS.api,
+    fetch: (input, init) => fetch(input, init),
+    lock: (fn) => refreshLock(fn),
+    ...(staff ? { refreshPath: '/v1/staff/identity/access-tokens' } : {}),
+  });
 }
 
 const sessionStore: StorageLike = {
@@ -96,7 +102,7 @@ export function browserCallerEnv(api: VerifyApi = browserVerifyApi()): CallerEnv
     submitForm: submitAgencyForm,
     sleep,
     currentPath: () => `${location.pathname}${location.search}`,
-    goLogin: (next) => location.assign(loginHrefAfterRefresh(next)),
+    goLogin: (next) => location.assign(location.hostname.startsWith('staff.') ? staffLoginHrefAfterRefresh(next) : loginHrefAfterRefresh(next)),
   };
 }
 

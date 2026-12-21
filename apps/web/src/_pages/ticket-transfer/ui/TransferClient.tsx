@@ -117,6 +117,8 @@ export function SendSection({ initialSheet, path, keep, seat, recipient, title, 
         open={sheet === 'expired'}
         onClose={close}
         layout="auto"
+        icon="clock"
+        iconTone="warning"
         title="다시 로그인해 주세요"
         describedBy="ex-d"
         actions={

@@ -3,6 +3,7 @@
 // 실제 흐름에서는 값이 모두 GET /v1/identity/profile의 응답이고, 미리보기에서는 기존 보드 목업이다.
 import Link from 'next/link';
 import { VERIFY_PURPOSE_TEXT, VerifyIdentityButton } from '@/features/identity-verify';
+import { AdmissionDevicesPanel } from '@/features/admission-device/ui/AdmissionDevicesPanel';
 import { cx } from '@/shared/lib/cx';
 import { avatarText, MISSING, savedBookerText, type ConsentBoard, type OptionalConsentKind, type ProfileView } from '../model/profile';
 import { LINKED_PROVIDERS, PROVIDER_INFO, RESTRICTION } from '../model/account';
@@ -109,6 +110,8 @@ export function AccountView({
           <Gap />
           <DevicesSection providerLabel={providerLabel} live={live} scanner={scanner} />
           <Gap />
+          <AdmissionDevicesPanel live={live} />
+          <Gap />
           <ProvidersSection />
           <Gap />
           <RestrictionSection restricted={restricted} />
@@ -128,17 +131,15 @@ function Gap() {
   return <div className="section-gap md:hidden" aria-hidden="true" />;
 }
 
-/** 데스크톱 왼쪽: 프로필 요약 + 계정 설정 메뉴(섹션 바로가기) */
+const NOTIFICATIONS_HREF = '/my/settings/notifications';
+
+/** 데스크톱 왼쪽: 프로필 요약 + 계정 설정 메뉴(한 메뉴가 한 페이지를 연다) */
 function SideMenu({ profile, verified }: { profile: ProfileView; verified: boolean }) {
   const items = [
-    { href: '#h-profile', icon: 'user', label: '프로필' },
-    { href: '#h-verify', icon: 'shield', label: '휴대폰 본인확인' },
-    { href: '#h-dev', icon: 'device', label: '로그인한 기기' },
+    { href: '/my/settings', icon: 'user', label: '계정 설정', current: true },
+    { href: NOTIFICATIONS_HREF, icon: 'bell', label: '알림 설정' },
     { href: PROVIDERS_HREF, icon: 'key', label: '로그인 수단·계정 합치기' },
-    { href: '#h-limit', icon: 'ban', label: '예매 제한' },
-    { href: '#h-noti', icon: 'bell', label: '알림 수신' },
     { href: PRIVACY_HREF, icon: 'doc', label: '개인정보 처리방침' },
-    { href: '#h-del', icon: 'logout', label: '회원 탈퇴' },
   ];
   return (
     <div className="hidden lg:col-span-3 lg:flex lg:flex-col" style={{ gap: 20 }}>
@@ -157,19 +158,12 @@ function SideMenu({ profile, verified }: { profile: ProfileView; verified: boole
         </span>
       </div>
       <nav className="col" style={{ gap: 2 }} aria-label="계정 설정 메뉴">
-        {items.map((it, i) =>
-          it.href.startsWith('#') ? (
-            <a key={it.label} className={cx('menu-item', i === 0 && 'is-active')} href={it.href} aria-current={i === 0 ? 'true' : undefined}>
-              <i className={`ic ic-${it.icon} ic-16`} aria-hidden="true" />
-              {it.label}
-            </a>
-          ) : (
-            <Link key={it.label} className="menu-item" href={it.href}>
-              <i className={`ic ic-${it.icon} ic-16`} aria-hidden="true" />
-              {it.label}
-            </Link>
-          ),
-        )}
+        {items.map((it) => (
+          <Link key={it.label} className={cx('menu-item', it.current && 'is-active')} href={it.href} aria-current={it.current ? 'page' : undefined}>
+            <i className={`ic ic-${it.icon} ic-16`} aria-hidden="true" />
+            {it.label}
+          </Link>
+        ))}
       </nav>
     </div>
   );
@@ -397,17 +391,18 @@ function NotificationSection({ consents }: { consents: ConsentBinding | null }) 
       </div>
       <ul className="col">
         <li className="li">
-          <label className="li-title grow" htmlFor="sw-open">
-            오픈·취소표 알림
-          </label>
-          {/* 태블릿은 신청 목록 링크를 이 줄 안에 둔다(보드 SCR-017-t) */}
-          <Link className="link-more hidden md:inline-flex lg:hidden" href={ALERTS_HREF} style={{ marginRight: 12 }}>
-            신청 목록
+          <span className="col grow" style={{ gap: 2 }}>
+            <Link className="li-title" href={NOTIFICATIONS_HREF}>
+              알림 받는 방법 설정
+            </Link>
+            <span className="li-sub">오픈·취소표 알림을 받을 방법을 고릅니다</span>
+          </span>
+          <Link className="link-more" href={NOTIFICATIONS_HREF}>
+            설정
             <i className="ic ic-chevron-right" aria-hidden="true" />
           </Link>
-          <input className="sw" type="checkbox" role="switch" id="sw-open" defaultChecked />
         </li>
-        <li className="li md:hidden lg:flex" style={{ minHeight: 44, padding: '8px 0' }}>
+        <li className="li">
           <Link className="link-more" href={ALERTS_HREF}>
             오픈·취소표 신청 목록
             <i className="ic ic-chevron-right" aria-hidden="true" />

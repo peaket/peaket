@@ -16,10 +16,10 @@ export interface FanCaller {
 }
 
 /** origin: API 출처(gw-fan). lock: 토큰 갱신을 창끼리 하나씩(본인확인·탈퇴·로그인한 기기 흐름과 같은 잠금) */
-export function createFanCaller(o: { origin: string; fetch: FetchLike; lock?: <T>(fn: () => Promise<T>) => Promise<T> }): FanCaller {
+export function createFanCaller(o: { origin: string; fetch: FetchLike; lock?: <T>(fn: () => Promise<T>) => Promise<T>; refreshPath?: string }): FanCaller {
   const lock = o.lock ?? (<T>(fn: () => Promise<T>) => fn());
   const url = (p: string) => `${o.origin}${p}`;
-  const refresh = (): Promise<RefreshResult> => lock(() => refreshOnce(o.fetch, url('/v1/identity/access-tokens')));
+  const refresh = (): Promise<RefreshResult> => lock(() => refreshOnce(o.fetch, url(o.refreshPath ?? '/v1/identity/access-tokens')));
   return {
     refresh,
     async call<T>(path: string, init: RequestInit, read: (r: Response) => Promise<T>): Promise<T | 'login' | 'unavailable'> {

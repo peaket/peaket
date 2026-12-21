@@ -110,6 +110,8 @@ export function OrderCancel({ defaultOpen, itemLine, price, reason }: OrderCance
         title="주문 취소"
         role="alertdialog"
         layout="auto"
+        icon="alert"
+        iconTone="warning"
         maxWidth={480}
         describedBy={`${ids}-d`}
         initialFocus={keepRef}

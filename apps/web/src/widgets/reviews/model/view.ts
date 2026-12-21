@@ -1,19 +1,20 @@
 // SCR-016 후기 모달의 처음 모습 정하기. 서버(공연 상세 페이지)와 클라이언트(뒤로 가기 popstate)가 같은 규칙을 쓴다.
 // 1) ?state=가 SCR-016 상태(보드 state 열거값)면 그 상태로 열린 채 그린다(퍼블리싱 미리보기).
-// 2) 아니면 실제 주소 값: ?reviews=all(전체 모달, &review=<id>&photo=<n>이면 사진 보기) · ?review=new(쓰기 모달) ·
+// 2) 아니면 실제 주소 값: ?reviews=all(전체 모달, &review=<id>면 후기 하나 자세히 보기, &photo=<n>까지 있으면 사진 보기) · ?review=new(쓰기 모달) ·
 //    ?report=<id>(신고 모달, ?reviews=all과 함께면 전체 모달 자리, 아니면 상세 위).
 // 3) 둘 다 없으면 null(아무것도 그리지 않는다).
 import { SCR016_STATES, type Scr016State } from '@/shared/config/screens.discovery';
 
-export type ReviewModalKind = 'list' | 'photo' | 'report' | 'confirm' | 'write' | 'noRight' | 'login' | 'reportLogin' | 'off';
+export type ReviewModalKind = 'list' | 'detail' | 'photo' | 'report' | 'confirm' | 'write' | 'noRight' | 'login' | 'reportLogin' | 'off';
 
 export interface ReviewModalInit {
   kind: ReviewModalKind;
-  /** 사진 보기·신고 대상 후기 id */
+  /** 자세히 보기·사진 보기·신고 대상 후기 id */
   reviewId: string;
   /** 사진 보기의 몇 번째(1부터) */
   photo: number;
-  /** 신고를 연 자리: 전체 모달('list')이면 닫을 때 전체 모달로 돌아가고, 상세 미리보기('detail')면 상세로 닫는다 */
+  /** 신고를 연 자리: 전체 모달('list')이면 닫을 때 전체 모달로 돌아가고, 상세 미리보기('detail')면 상세로 닫는다.
+   *  사진 보기에서는 'detail'이면 후기 자세히 보기에서 연 것이다(돌아가기가 그 후기로 간다) */
   from: 'list' | 'detail';
   /** 퍼블리싱 미리보기 상태(SCR-016). 실제 주소로 열었으면 null */
   preview: Scr016State | null;
@@ -75,7 +76,10 @@ export function resolveReviewModal(sp: Params, guest: boolean): ReviewModalInit 
   }
   if (all) {
     // 사진 수는 목록을 받은 뒤 안다. 주소가 사진을 가리키면 화면이 목록에서 찾아 그리고, 없으면 안내한다.
-    if (review && Number.isInteger(photo) && photo >= 1) return { ...base, kind: 'photo', reviewId: review, photo };
+    // 후기 자세히 보기에서 연 사진 보기는 &from=review로 돌아갈 곳을 남긴다([후기로])
+    if (review && Number.isInteger(photo) && photo >= 1) return { ...base, kind: 'photo', reviewId: review, photo, from: read(sp, 'from') === 'review' ? 'detail' : 'list' };
+    // 후기 카드를 누르면 그 후기 하나의 본문 전체와 사진을 크게 본다(카드는 지면상 줄임, 2026-12-21 소유자 피드백)
+    if (review && review !== 'new') return { ...base, kind: 'detail', reviewId: review };
     return { ...base, kind: 'list' };
   }
   if (review === 'new') return { ...base, kind: guest ? 'login' : 'write', from: 'detail' };
@@ -89,10 +93,15 @@ export function reviewModalSearch(view: Pick<ReviewModalInit, 'kind' | 'reviewId
     case 'list':
       p.set('reviews', 'all');
       break;
+    case 'detail':
+      p.set('reviews', 'all');
+      p.set('review', view.reviewId);
+      break;
     case 'photo':
       p.set('reviews', 'all');
       p.set('review', view.reviewId);
       p.set('photo', String(view.photo));
+      if (view.from === 'detail') p.set('from', 'review');
       break;
     case 'report':
     case 'confirm':

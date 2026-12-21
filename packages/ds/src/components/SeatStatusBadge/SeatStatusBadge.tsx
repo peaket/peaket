@@ -31,7 +31,7 @@ export const seatLabel: Record<SeatStatus, string> = {
   'recently-released': '방금 놓은 좌석',
 };
 
-const releasedStyle: CSSProperties = { background: 'transparent', boxShadow: 'inset 0 0 0 2px var(--seat-available)' };
+const releasedStyle: CSSProperties = { background: 'transparent' };
 
 export interface SeatSwatchProps {
   status: SeatStatus;

@@ -163,7 +163,7 @@ function SellerNotices({ sellerName }: { sellerName: string }) {
       </div>
       <p className="t-md">
         만 19세 미만 미성년자가 법정대리인(부모 등)의 동의 없이 결제하면, 미성년자 본인이나 법정대리인이 이 계약을 취소할 수 있습니다.{' '}
-        <Link className="link-more" href="/help">
+        <Link className="link-more" href="/help" target="_blank" rel="noopener noreferrer">
           미성년자 계약 취소 안내
           <i className="ic ic-chevron-right" aria-hidden="true" />
         </Link>

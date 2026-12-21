@@ -78,6 +78,15 @@ export interface PickupSlotView {
   ticketHoldersOnly?: boolean;
 }
 
+/** 현장 수령 시간대가 가리키는 회차의 공개 정보(서버가 getEvent로 읽어 붙인다) */
+export interface PickupEventView {
+  eventId: string;
+  title: string;
+  startsAt: string;
+  placeName: string;
+  placeAddress?: string;
+}
+
 /** 판매자 신원정보(전자상거래법 §20②, POL-037) */
 export interface ShopSellerView {
   legalName: string;
@@ -97,6 +106,8 @@ export interface ShopProductDetailView extends ProductView {
   saleStartsAt?: string;
   saleEndsAt?: string;
   pickupSlots: readonly PickupSlotView[];
+  /** 현장 수령 회차의 공연장·공연 일시(서버 화면이 읽어 붙인다) */
+  pickupEvents?: readonly PickupEventView[];
   /** 판매자 신원정보가 다 찼을 때만 있다(계약 seller) */
   seller?: ShopSellerView;
   transferable?: boolean;
@@ -420,6 +431,7 @@ export function toProductDetail(p: ShopProduct): ShopProductDetailView | undefin
     ];
   });
   const seller = sellerOf(p.seller);
+  const pickupEvents = (p as ShopProduct & { pickupEvents?: readonly PickupEventView[] }).pickupEvents;
   return {
     ...base,
     ...(options ? { options } : {}),
@@ -428,6 +440,7 @@ export function toProductDetail(p: ShopProduct): ShopProductDetailView | undefin
     ...(p.saleEndsAt ? { saleEndsAt: p.saleEndsAt } : {}),
     ...(p.descriptionText ? { descriptionText: p.descriptionText } : {}),
     pickupSlots,
+    ...(pickupEvents && pickupEvents.length > 0 ? { pickupEvents } : {}),
     ...(seller ? { seller } : {}),
     ...(typeof p.transferable === 'boolean' ? { transferable: p.transferable } : {}),
   };

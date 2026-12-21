@@ -37,11 +37,12 @@ test('검사: 필수 확인·동의·닉네임·동의한 휴대폰 번호를 �
   assert.equal(validateSignup({ ...ok, age: false })[0].message, ERRORS.age);
   assert.deepEqual(validateSignup({ ...ok, nickname: '루멘🎤' }), [{ fieldId: 'f-nick', message: ERRORS.nickChars }]);
   assert.deepEqual(validateSignup({ ...ok, nick: 'taken' }), [{ fieldId: 'f-nick', message: ERRORS.nickTaken }]);
-  // 휴대폰 번호는 동의했을 때만 본다
+  // 휴대폰 번호는 동의했을 때만 보고, 번호를 입력했으면 본인인증을 마쳐야 한다
   assert.deepEqual(validateSignup({ ...ok, phoneConsent: false, phone: '123' }), []);
   assert.deepEqual(validateSignup({ ...ok, phoneConsent: true, phone: '' }), [{ fieldId: 'f-phone', message: ERRORS.phone }]);
   assert.deepEqual(validateSignup({ ...ok, phoneConsent: true, phone: '010-1234-567' }), [{ fieldId: 'f-phone', message: ERRORS.phone }]);
-  assert.deepEqual(validateSignup({ ...ok, phoneConsent: true, phone: '010-1234-5678' }), []);
+  assert.deepEqual(validateSignup({ ...ok, phoneConsent: true, phone: '010-1234-5678' }), [{ fieldId: 'f-phone', message: ERRORS.phoneVerified }]);
+  assert.deepEqual(validateSignup({ ...ok, phoneConsent: true, phone: '010-1234-5678' }, true), []);
 });
 
 test('요청 본문: 동의 넷, 정규화한 닉네임, 휴대폰 번호는 동의했을 때만 숫자로', () => {

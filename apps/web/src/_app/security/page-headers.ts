@@ -85,6 +85,7 @@ const BASE_ROUTES: readonly RouteRule[] = [
   // 탈퇴·원격 로그아웃의 재인증(POST /reauth/{p})과 로그인 수단 해제·추가(POST /reauth·/link/{p})도 제공자로 간다(ADR-0215)
   // 계정 설정은 [휴대폰 본인확인]도 둔다
   req('/my/settings', 'B', 'web', ['socialLogin', 'identityForm']),
+  req('/my/settings/notifications'),
   req('/my/settings/providers', 'B', 'web', ['socialLogin']),
   req('/my/tickets/[ticketId]/addons'),
   req('/my/tickets/[ticketId]/cancel'),
@@ -96,16 +97,21 @@ const BASE_ROUTES: readonly RouteRule[] = [
   // ③ 본인확인 다시 하기가 기관 창 양식을 제출하므로 form-action에 본인확인기관 출처가 든다(§5.14.1 B의 '+' 줄, ADR-0259 결정 12)
   req('/queue/[eventId]/verify', 'B', 'web', ['humanCheck', 'identityForm']),
   req('/shop/cart'),
-  req('/shop/checkout', 'E', 'checkout'),
+  // 굿즈 주문서: 카카오 우편번호 검색을 누를 때 싣고 검색 프레임을 연다(ADR-0494)
+  req('/shop/checkout', 'E', 'checkout', ['kakaoPostcode']),
   // 결제사가 돌아오는 주소(서버 merchCheckoutReturnUrls와 같은 경로). 결제창 SDK를 싣지 않아 B 묶음이고, 주소의 결제 값을 외부로 보내지 않도록 no-referrer다
   req('/shop/checkout/return', 'B', 'return'),
   // 가입 완료(SCR-005)는 [지금 본인확인]으로 기관 창을 연다
   req('/signup/consent', 'B', 'web', ['identityForm']),
   req('/staff', 'B', 'staff'),
+  req('/staff/login', 'B', 'staff', ['socialLogin']),
   handler('/link/[provider]'),
   handler('/login/[provider]'),
   handler('/login/callback/[provider]'),
   handler('/logout'),
+  handler('/staff/auth/[provider]'),
+  handler('/staff/auth/callback/[provider]'),
+  handler('/staff/auth/logout'),
   handler('/reauth/[provider]'),
   handler('/reauth/token'),
   handler('/demo/pg-simulator/authenticate'),
@@ -201,10 +207,13 @@ const withIdentity = (origins: Partial<ProdOrigins> | undefined): Partial<ProdOr
  */
 export function socialAuthOrigins(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
   const out: Record<string, string> = {};
+  /** CSP에 넣을 수 있는 출처 꼴(security-headers.mjs의 ORIGIN_RE와 같다: https·wss, 개발은 http localhost·127.0.0.1) */
+  const CSP_ORIGIN = /^(?:https|wss):\/\/[A-Za-z0-9.-]+(?::\d+)?$|^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/;
   const originOf = (v: string | undefined): string | undefined => {
     if (!v) return undefined;
     try {
-      return new URL(v).origin;
+      const origin = new URL(v).origin;
+      return CSP_ORIGIN.test(origin) ? origin : undefined;
     } catch {
       return undefined;
     }

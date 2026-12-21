@@ -106,7 +106,7 @@ export function TicketDetail({ t, depositError }: { t: TicketHistory; depositErr
               <i className="ic ic-info" aria-hidden="true" />
               <div className="banner-body col" style={{ gap: 6 }}>
                 <span>공연일 10일 이내 취소 시 기준에 따른 공제 후 환불</span>
-                <Link className="link-more" href="/policy/terms" style={{ alignSelf: 'flex-start' }}>
+                <Link className="link-more" href="/policy/terms" target="_blank" rel="noopener noreferrer" style={{ alignSelf: 'flex-start' }}>
                   취소 기준
                   {MORE}
                 </Link>

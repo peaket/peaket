@@ -96,7 +96,7 @@ export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/l
   const triggerRef = useRef<HTMLElement | null>(null);
 
   // 결과 대화상자·기관 창을 닫으면 초점을 본인확인 버튼 자리로 돌린다(d3 SCR-006). 연 버튼이 없으면(상태 미리보기) 보이는 첫 트리거.
-  // 본인확인을 마쳐 버튼 자체가 다른 것으로 바뀌었으면(공연 상세의 [[ 대기열 들어가기 ]]·'완료' 줄, HOT-321) 버튼이 있던 자리 묶음
+  // 본인확인을 마쳐 버튼 자체가 다른 것으로 바뀌었으면(공연 상세의 [[ 예매하기 ]]·'완료' 줄, HOT-321) 버튼이 있던 자리 묶음
   // (data-verify-scope)의 새 자리(data-verify-return, 없으면 첫 링크·버튼)로 옮긴다
   const returnFocus = useCallback((scope?: HTMLElement | null) => {
     requestAnimationFrame(() => {
@@ -211,7 +211,6 @@ export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/l
             returnFocus();
             hooks.current.onSettled?.(closed);
           }}
-          onRetry={openWindow}
         />
       ) : null}
       <BoothConsentDialog
@@ -240,21 +239,30 @@ export interface VerifyTriggerProps {
   ariaLabel?: string;
   /** 'consent'면 부스 재발급 요청 버튼(동의 시트를 연다) */
   action?: 'verify' | 'consent';
+  /** 누르기 직전에 부르는 화면이 흐름의 뜻을 정한다(회원가입의 휴대폰 인증 등) */
+  onBeforeBegin?: () => void;
+  disabled?: boolean;
   children: ReactNode;
 }
 
 /** 부르는 화면의 [휴대폰 본인확인]·[부스 재발급 요청]. 누른 동작 안에서 창을 연다(d3 SCR-006) */
-export function VerifyTrigger({ className, style, describedBy, ariaLabel, action = 'verify', children }: VerifyTriggerProps) {
+export function VerifyTrigger({ className, style, describedBy, ariaLabel, action = 'verify', onBeforeBegin, disabled, children }: VerifyTriggerProps) {
   const f = useFlow();
   return (
     <button
       className={className}
       style={style}
       type="button"
+      disabled={disabled}
       aria-describedby={describedBy}
       aria-label={ariaLabel}
       data-verify-trigger=""
-      onClick={(e) => (action === 'consent' ? f.askConsent(e.currentTarget) : f.begin(e.currentTarget))}
+      onClick={(e) => {
+        if (disabled) return;
+        onBeforeBegin?.();
+        if (action === 'consent') f.askConsent(e.currentTarget);
+        else f.begin(e.currentTarget);
+      }}
     >
       {children}
     </button>
@@ -382,29 +390,15 @@ export function VerifyResultDialog({
   outcome,
   loginHref = '/login',
   onClose,
-  onRetry,
 }: {
   outcome: ResultOutcome;
   loginHref?: string;
   onClose: () => void;
-  onRetry: () => void;
 }) {
   const c = VERIFY_RESULT_COPY[outcome];
   const descId = `${useId()}-desc`;
   let actions: ReactNode;
-  if (c.action === 'retry') {
-    actions = (
-      <>
-        <button className={webModalButtonClass('primary')} type="button" onClick={onRetry}>
-          <i className="ic ic-refresh" aria-hidden="true" />
-          다시 시도
-        </button>
-        <button className={webModalButtonClass('ghost')} type="button" onClick={onClose}>
-          닫기
-        </button>
-      </>
-    );
-  } else if (c.action === 'login') {
+  if (c.action === 'login') {
     actions = (
       <>
         <Link className={webModalButtonClass('primary')} href={loginHref}>
@@ -424,7 +418,7 @@ export function VerifyResultDialog({
   } else {
     actions = (
       <button className={webModalButtonClass('primary')} type="button" onClick={onClose}>
-        닫기
+        확인
       </button>
     );
   }

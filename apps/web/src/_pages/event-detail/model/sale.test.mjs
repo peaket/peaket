@@ -241,7 +241,6 @@ const CTA_DATA = {
   rounds: [{ eventId: EV, href: `/events/${EV}`, label: '12/24(목) 19:00', current: true, openAtMs: OPEN, saleEndsAtMs: SALE_END, status: 'SCHEDULED' }],
   loginHref: '/login',
   signupHref: '/signup/complete',
-  otherRoundFallbackHref: '/productions/p1',
   hasLobby: true,
 };
 /** 부르는 쪽 바깥 경계: 판정(eligibilityGate)의 결과를 예매 버튼(bookingCta)에 넣는다 */
@@ -255,11 +254,11 @@ test('[R040-2][Q-T36 ⑧] 오픈 전 로비 403으로 켠 명단 밖 알림: 창
   assert.deepEqual(g({ phase: 'lobby', nowMs: OPEN - 60_000 }), { reason: REASON }, '오픈 1분 전 로비');
   const before = g({ phase: 'queue', nowMs: GEN - 1 });
   assert.deepEqual(before, { reason: REASON }, '일반 예매 시작 1ms 전');
-  assert.deepEqual(ctaWith(before, GEN - 1).primary, { type: 'disabled', label: '대기열 들어가기' });
+  assert.deepEqual(ctaWith(before, GEN - 1).primary, { type: 'disabled', label: '예매하기' });
   assert.equal(ctaWith(before, GEN - 1).desc, REASON);
   const at = g({ phase: 'queue', nowMs: GEN });
   assert.equal(at, null, '일반 예매 시작 시각에는 덮지 않는다(새로고침 없이 버튼이 돌아온다)');
-  assert.deepEqual(ctaWith(at, GEN).primary, { type: 'enter', label: '대기열 들어가기' });
+  assert.deepEqual(ctaWith(at, GEN).primary, { type: 'enter', label: '예매하기' });
   assert.equal(saleBoundaryAfter(PHASES, GEN - 1), GEN, '그 시각에 다시 고른다');
   // 창을 정하는 함수: 오픈 10분 전(로비)에 켜면 판정 시각 = 오픈 시각이 든 PRESALE의 끝
   assert.deepEqual(deniedWindow(PHASES, OPEN, OPEN - 10 * 60_000), { untilMs: GEN });
@@ -385,10 +384,10 @@ const cta = (o = {}) =>
 test('[W7L2-S2] 대기실 표시 없이 조각만 붙인 링크는 명단 밖 알림을 켜지 않는다: 명단 팬·비회원·선예매 없는 회차의 예매 버튼은 평소 모양이다', () => {
   const r = take();
   assert.deepEqual(r, { cleanUrl: `/events/${EV}?ref=a`, denied: null }, '조각은 지우고 알림은 켜지 않는다');
-  // 명단 팬(eligible true): queue는 [대기열 들어가기], lobby는 [로비 입장] 링크
+  // 명단 팬(eligible true): queue는 [예매하기], lobby는 [로비 입장] 링크
   const q = gate({ phase: 'queue', nowMs: OPEN + 60_000, fan: fan(true), denied: r.denied });
   assert.equal(q, null);
-  assert.deepEqual(cta({ eligibility: q }).primary, { type: 'enter', label: '대기열 들어가기' });
+  assert.deepEqual(cta({ eligibility: q }).primary, { type: 'enter', label: '예매하기' });
   const l = gate({ phase: 'lobby', fan: fan(true), denied: r.denied });
   assert.equal(l, null);
   assert.deepEqual(cta({ phase: 'lobby', now: OPEN - 5 * 60_000, eligibility: l, live: { status: 'loading' } }).primary, { type: 'link', label: '로비 입장', href: 'https://queue.peaket.example/e1' });
@@ -401,7 +400,7 @@ test('[W7L2-S2] 대기실 표시 없이 조각만 붙인 링크는 명단 밖 �
   assert.equal(none.denied, null);
   const n = gate({ phase: 'queue', phases: [], nowMs: OPEN + 60_000, fan: { status: 'idle' }, denied: none.denied });
   assert.equal(n, null);
-  assert.deepEqual(cta({ eligibility: n }).primary, { type: 'enter', label: '대기열 들어가기' });
+  assert.deepEqual(cta({ eligibility: n }).primary, { type: 'enter', label: '예매하기' });
 });
 
 test('[W7L2-S2] 짝이 맞지 않는 표시는 켜지 않는다(JSON 아님·v 2·at 글자·다른 회차 키·지금 − 60,001ms·지금 + 5,001ms·표시만 있고 조각 없음), 경계 지금 − 60,000ms·지금 + 5,000ms는 켠다', () => {
@@ -438,11 +437,11 @@ test('[W7L2-S2][Q-T36 ⑧] 대기실에서 돌아온 것(조각 + 이 회차 표
   const r = takeDeniedMarker({ kv, eventId: EV, loc: LOC, deviceNowMs: now, readAtMs: now, phases: PHASES, openAtMs: OPEN });
   assert.deepEqual(r, { cleanUrl: `/events/${EV}?ref=a`, denied: { untilMs: GEN } }, '창은 오픈 시각이 든 PRESALE의 끝(RV6의 G)');
   assert.equal(kv.has(KEY), false);
-  // 팬 자격이 대상이어도 창 안이면 자격 없음 → 비활성 '대기열 들어가기'와 이유 글
+  // 팬 자격이 대상이어도 창 안이면 자격 없음 → 비활성 '예매하기'와 이유 글
   assert.deepEqual(gate({ phase: 'lobby', fan: fan(true), denied: r.denied, nowMs: OPEN - 60_000 }), { reason: REASON });
   const e = gate({ phase: 'queue', fan: fan(true), denied: r.denied, nowMs: GEN - 1 });
   const m = cta({ now: GEN - 1, eligibility: e });
-  assert.deepEqual([m.primary, m.desc], [{ type: 'disabled', label: '대기열 들어가기' }, REASON]);
+  assert.deepEqual([m.primary, m.desc], [{ type: 'disabled', label: '예매하기' }, REASON]);
 });
 
 test('[W7L2-S2] 표시는 한 번만 켠다: 켠 뒤 같은 KV로 다시 부르면(새로고침·다시 열기) 켜지지 않는다', () => {

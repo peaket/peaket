@@ -14,6 +14,7 @@ import { refundAccountShape } from '@peaket/validation/refund-account';
 import { reauthFailureText } from '@/shared/lib/reauth-failure';
 import { pickupReauthToken, submitReauthForm } from '@/shared/lib/reauth-return';
 import { AppShell } from '@/widgets/app-shell';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { errorOf, keyForBody, reauthPurposeOf, sendFailureOf, takePending, writePending, type AttemptKey, type CancelError, type CancelPurpose, type ProblemLike, type StorageLike } from '../model/cancel-flow';
 import { quoteView, resultView, refundMethodText, type QuoteView, type ResultView } from '../model/view';
 
@@ -291,7 +292,7 @@ export function TicketCancelLive({ ticketId }: { ticketId: string }) {
             ) : null}
           </div>
 
-          {load.kind === 'loading' ? <p className="t-sm muted">티켓과 환급액을 불러오는 중…</p> : null}
+          {load.kind === 'loading' ? <PageLoadingSkeleton label="티켓과 환급액을 불러오는 중" lines={4} /> : null}
           {load.kind === 'error' ? (
             <div className="card col gap-3 p-4 md:p-5" role="alert">
               <p className="t-md">{load.text}</p>

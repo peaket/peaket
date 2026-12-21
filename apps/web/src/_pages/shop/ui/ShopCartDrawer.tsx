@@ -4,12 +4,12 @@
 // 키보드 동작(열리면 안으로 초점, Tab 가두기, Esc·바깥 누르기로 닫기, 닫히면 연 버튼으로 초점 되돌리기, 바탕 스크롤 막기)은 공용 드로어와 같다.
 import { lockScroll } from '@peaket/ds/scroll-lock';
 import Link from 'next/link';
-import { useEffect, useId, useRef, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useExitGhost } from '@peaket/ds/exit-ghost';
 import { ModalLayer } from '@peaket/ds/modal-layer';
 import { QuantityStepper } from '@/entities/cart';
-import { won } from '@/entities/product';
-import { removeFromShopCart, setShopCartQuantity, shopCartGroupTotal, shopCartGroups, shopCartLineMeta, shopCartSubtotal, useShopCart } from '@/entities/product/browser';
+import { CartThumbnail, productHref, won } from '@/entities/product';
+import { removeFromShopCart, setShopCartQuantity, shopCartGroupTotal, shopCartGroups, shopCartLineMeta, shopCartSubtotal, useShopCart, writeShopCheckoutSelection } from '@/entities/product/browser';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -22,7 +22,16 @@ export interface ShopCartDrawerProps {
 export function ShopCartDrawer({ open, onClose, checkoutHref = '/shop/checkout' }: ShopCartDrawerProps) {
   const lines = useShopCart();
   const groups = shopCartGroups(lines);
+  const [unselected, setUnselected] = useState<Set<string>>(() => new Set());
   const titleId = useId();
+
+  useEffect(() => {
+    setUnselected((prev) => {
+      const ids = new Set(lines.map((l) => l.id));
+      const next = new Set([...prev].filter((id) => ids.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [lines]);
   const panelRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   useExitGhost(scrimRef, open);
@@ -64,6 +73,15 @@ export function ShopCartDrawer({ open, onClose, checkoutHref = '/shop/checkout' 
   const onScrimDown = (e: MouseEvent<HTMLDivElement>) => {
     if (e.target === e.currentTarget) closeRef.current();
   };
+  const selectedIds = new Set(lines.filter((l) => !unselected.has(l.id)).map((l) => l.id));
+  const toggleLine = (id: string, checked: boolean) =>
+    setUnselected((prev) => {
+      const next = new Set(prev);
+      if (checked) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const checkoutLink = `${checkoutHref}${checkoutHref.includes('?') ? '&' : '?'}picked=1`;
 
   return (
     <ModalLayer>
@@ -100,7 +118,10 @@ export function ShopCartDrawer({ open, onClose, checkoutHref = '/shop/checkout' 
           ) : (
             <div className="col" style={{ gap: 16 }}>
               <p className="hint">판매자·수령 방식별로 따로 결제합니다</p>
-              {groups.map((g, gi) => (
+              {groups.map((g, gi) => {
+                const picked = g.lines.filter((l) => selectedIds.has(l.id));
+                const pickedGroup = { ...g, lines: picked, shippingFee: g.kind === 'ship' && picked.length > 0 ? Math.max(0, ...picked.map((l) => l.shippingFee ?? 0)) : 0 };
+                return (
                 <section className="col" style={{ gap: 8 }} key={g.id} aria-labelledby={`drawer-h-${gi}`}>
                   <div className="col" style={{ gap: 2 }}>
                     <h3 className="t-sm fw-b" id={`drawer-h-${gi}`}>
@@ -111,15 +132,34 @@ export function ShopCartDrawer({ open, onClose, checkoutHref = '/shop/checkout' 
                   <ul className="col">
                     {g.lines.map((l, li) => (
                       <li className="li" style={{ alignItems: 'flex-start' }} key={l.id}>
-                        <span className="card-flat center muted" style={{ width: 56, height: 56, flex: 'none' }} aria-hidden="true">
-                          <i className={`ic ic-${l.icon} ic-24`} />
-                        </span>
+                        <input
+                          className="cb"
+                          type="checkbox"
+                          checked={selectedIds.has(l.id)}
+                          onChange={(e) => toggleLine(l.id, e.target.checked)}
+                          aria-label={`${l.title} 선택`}
+                          style={{ marginTop: 17 }}
+                        />
+                        <Link
+                          className="shrink-0"
+                          href={productHref(l.productId)}
+                          aria-label={`${l.title} 상세 보기`}
+                          style={{ display: 'block', flex: 'none' }}
+                        >
+                          <CartThumbnail
+                            title={l.title}
+                            icon={l.icon}
+                            size={56}
+                            {...(l.imageUrl ? { imageUrl: l.imageUrl } : {})}
+                            {...(l.imageAlt ? { imageAlt: l.imageAlt } : {})}
+                          />
+                        </Link>
                         <span className="col grow" style={{ gap: 8 }}>
-                          <span className="col" style={{ gap: 2 }}>
+                          <Link className="col" href={productHref(l.productId)} style={{ gap: 2, color: 'inherit' }}>
                             <span className="t-sm fw-b">{l.title}</span>
                             <span className="li-sub">{shopCartLineMeta(l, false)}</span>
                             <span className="t-sm fw-b num">{won(l.unitPrice * l.quantity)}</span>
-                          </span>
+                          </Link>
                           <QuantityStepper
                             label={`${l.title} 수량`}
                             value={l.quantity}
@@ -139,21 +179,37 @@ export function ShopCartDrawer({ open, onClose, checkoutHref = '/shop/checkout' 
                   </ul>
                   <dl className="kv" aria-label={`${g.title} 합계`}>
                     <dt>상품 금액</dt>
-                    <dd>{won(shopCartSubtotal(g))}</dd>
+                    <dd>{won(shopCartSubtotal(pickedGroup))}</dd>
                     {g.kind === 'ship' ? (
                       <>
                         <dt>배송비</dt>
-                        <dd>{won(g.shippingFee)}</dd>
+                        <dd>{won(pickedGroup.shippingFee)}</dd>
                       </>
                     ) : null}
                     <dt className="kv-total">결제 예정 금액</dt>
-                    <dd className="kv-total">{won(shopCartGroupTotal(g))}</dd>
+                    <dd className="kv-total">{won(shopCartGroupTotal(pickedGroup))}</dd>
                   </dl>
                 </section>
-              ))}
-              <Link className="btn btn-primary btn-lg btn-block" href={checkoutHref}>
-                주문서로 가기
-              </Link>
+                );
+              })}
+              {selectedIds.size === 0 ? (
+                <>
+                  <button className="btn btn-primary btn-lg btn-block" type="button" disabled aria-describedby="drawer-pick-why">
+                    주문서로 가기
+                  </button>
+                  <p className="hint" id="drawer-pick-why" role="status">
+                    주문할 상품을 하나 이상 선택해 주세요
+                  </p>
+                </>
+              ) : (
+                <Link
+                  className="btn btn-primary btn-lg btn-block"
+                  href={checkoutLink}
+                  onClick={() => writeShopCheckoutSelection(lines.filter((l) => selectedIds.has(l.id)).map((l) => l.id))}
+                >
+                  주문서로 가기
+                </Link>
+              )}
             </div>
           )}
         </div>

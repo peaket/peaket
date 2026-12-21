@@ -1,8 +1,17 @@
 export {
+  ALERT_PREFERENCE_KEY,
+  DEFAULT_ALERT_CHANNELS,
   SUBSCRIPTION_CHANNEL_TEXT,
   SUBSCRIPTION_END_TEXT,
   SUBSCRIPTION_KIND_ICON,
   SUBSCRIPTION_KIND_LABEL,
+  alertChannelsFromApi,
+  alertChannelsToApi,
+  hasAlertChannel,
+  readAlertChannelPreference,
+  writeAlertChannelPreference,
+  type AlertChannel,
+  type AlertChannelChoice,
   type SubscriptionEndReason,
   type SubscriptionKind,
 } from './model.ts';

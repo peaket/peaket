@@ -164,9 +164,11 @@ function Body({ view, slotRef, flow }: { view: VerifyView | null; slotRef: (e: H
     return (
       <>
         <h1 className="t-xl">추가 검증</h1>
-        <div className="grid place-items-center" role="status" style={{ padding: 64 }}>
-          <span className="spinner muted" aria-hidden="true" />
-          <span className="sr-only">추가 검증 정보를 불러오는 중</span>
+        <div className="grid min-h-[240px] flex-1 place-items-center" role="status">
+          <div className="col items-center" style={{ gap: 12 }}>
+            <span className="spinner muted" aria-hidden="true" />
+            <p className="t-sm muted">추가 검증 정보를 불러오는 중</p>
+          </div>
         </div>
       </>
     );

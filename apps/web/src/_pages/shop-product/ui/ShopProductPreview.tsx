@@ -54,7 +54,7 @@ const H2 = 't-md fw-b lg:text-xl lg:leading-[27px]';
 function RefundSection({ p }: { p: Product }) {
   const fee = won(p.returnShippingFee ?? 0);
   return (
-    <section className="col gap-2.5 lg:col-span-6 lg:gap-3" aria-labelledby="h-refund">
+    <section className="col gap-2.5 lg:gap-3" aria-labelledby="h-refund">
       <h2 className={H2} id="h-refund">
         취소·반품
       </h2>
@@ -98,7 +98,7 @@ function SellerSection({ seller }: { seller: Seller }) {
     ['통신판매업 신고번호', seller.mailOrderNo],
   ];
   return (
-    <section className="col gap-2.5 lg:col-span-6 lg:gap-3" aria-labelledby="h-seller">
+    <section className="col gap-2.5 lg:gap-3" aria-labelledby="h-seller">
       <h2 className={H2} id="h-seller">
         판매자 정보
       </h2>
@@ -201,7 +201,7 @@ export function ShopProductPreview({ product: p, state, dark }: ShopProductPrevi
           </div>
 
           <div className="divider hidden lg:block" />
-          <div className="col gap-5 md:gap-6 lg:grid lg:grid-cols-12 lg:items-start lg:gap-x-6 lg:gap-y-8">
+          <div className="col gap-5 md:gap-6 lg:gap-8">
             <RefundSection p={p} />
             <SellerSection seller={seller} />
           </div>

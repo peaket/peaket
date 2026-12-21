@@ -7,6 +7,7 @@ import { cx } from '@/shared/lib/cx';
 import { useStickyInset } from '@/shared/lib/sticky-inset';
 import { derivativeSrcSet } from '@/shared/ui/PicturePoster';
 import { useDetailPersonal } from './DetailPersonal';
+import { useRoundLoginHref } from './round-context';
 
 /**
  * ⑬ 섹션 바로가기(CMP-030 anchor). 스크롤을 따라 위에 붙고, 보이는 섹션을 aria-current로 표시한다.
@@ -162,7 +163,8 @@ export function DetailImage({ url, alt, index, total }: { url: string; alt: stri
 }
 
 /** ⑫ 찜 버튼: 상태는 서버 값(`GET /v1/wishes?productionIds=`), 받기 전에는 누를 수 없다 */
-export function WishButton({ variant, loginHref, className }: { variant: 'icon' | 'outline'; loginHref: string; className?: string }) {
+export function WishButton({ variant, loginHref: given, className }: { variant: 'icon' | 'outline'; loginHref: string; className?: string }) {
+  const loginHref = useRoundLoginHref(given);
   const { status, wishKnown, wished, setWish } = useDetailPersonal();
   return (
     <LikeToggle

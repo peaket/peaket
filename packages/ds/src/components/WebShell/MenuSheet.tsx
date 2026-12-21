@@ -87,7 +87,6 @@ export function MenuSheet({
             <li>{row(hrefs.likes, "관심 공연·알림(찜)", { icon: "ic-heart" })}</li>
             {user ? <li>{row(hrefs.notifications, "알림함", { icon: "ic-bell" })}</li> : null}
             {user ? <li>{row(hrefs.settings, "계정 설정", { icon: "ic-settings" })}</li> : null}
-            {user?.hasStaffAssignment ? <li>{row(hrefs.staff, "현장 근무", { icon: "ic-scan" })}</li> : null}
             <li>{row(hrefs.help, "고객센터", { icon: "ic-help" })}</li>
           </ul>
         </nav>

@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   addShopCartLine,
+  addToShopCart,
   pickupChoiceOf,
   readShopCart,
   removeShopCartLine,
+  selectedShopCartLines,
   setShopCartLineQuantity,
   shopCartGroupTotal,
   shopCartGroups,
@@ -16,6 +18,9 @@ import {
   shopCartTotal,
   writeShopCart,
   CART_STORAGE_KEY,
+  cartStorageKey,
+  mergeShopCartForLogin,
+  syncShopCartOwner,
 } from './cart.ts';
 
 const tee = {
@@ -132,4 +137,64 @@ test('SCR-015 장바구니 ④ 저장값이 깨졌거나 모양이 틀리면 버
   const read = readShopCart(storage);
   assert.equal(read.length, 2);
   assert.equal(read[1].quantity, 2, '한도를 넘은 저장값은 한도로 자른다');
+});
+
+test('SCR-015 장바구니 ⑤ 비로그인 장바구니는 로그인 계정 장바구니로 합쳐지고 계정마다 따로 보관한다', () => {
+  const memory = new Map();
+  const storage = {
+    getItem: (k) => memory.get(k) ?? null,
+    setItem: (k, v) => memory.set(k, v),
+    removeItem: (k) => memory.delete(k),
+  };
+  assert.equal(cartStorageKey(null), CART_STORAGE_KEY);
+  assert.notEqual(cartStorageKey('지민'), CART_STORAGE_KEY);
+  assert.equal(cartStorageKey('  지민  '), cartStorageKey('지민'), '앞뒤 공백은 같은 계정으로 본다');
+
+  // 비로그인 장바구니에 두 상품을 담는다
+  syncShopCartOwner(null, storage);
+  addToShopCart({ product: tee, quantity: 1, options: { 사이즈: 'L' }, fulfillment: 'DELIVERY' }, storage);
+  addToShopCart({ product: lightstick, quantity: 1, fulfillment: 'DELIVERY' }, storage);
+  assert.equal(readShopCart(storage, CART_STORAGE_KEY).length, 2);
+
+  // 지민 계정에는 이미 응원봉 1개가 담겨 있다
+  const accountKey = cartStorageKey('지민');
+  const existingRes = addShopCartLine([], { product: lightstick, quantity: 1, fulfillment: 'DELIVERY' });
+  writeShopCart(storage, existingRes.lines, accountKey);
+
+  // 로그인하면 비로그인 장바구니가 계정 장바구니로 합쳐지고 같은 줄은 수량이 더해진다(한도 2)
+  const merged = syncShopCartOwner('지민', storage);
+  assert.equal(merged.length, 2);
+  assert.equal(merged.find((l) => l.productId === tee.id).quantity, 1);
+  assert.equal(merged.find((l) => l.productId === lightstick.id).quantity, 2);
+  assert.deepEqual(readShopCart(storage, CART_STORAGE_KEY), [], '비로그인 장바구니는 비운다');
+  assert.equal(readShopCart(storage, accountKey).length, 2);
+
+  // 로그아웃하면 비로그인 장바구니는 빈 채로 시작하고, 다시 로그인하면 계정 장바구니가 그대로 남는다
+  assert.deepEqual(syncShopCartOwner(null, storage), []);
+  assert.equal(syncShopCartOwner('지민', storage).length, 2);
+
+  // 다른 계정은 앞 계정의 장바구니를 보지 않는다
+  const haneul = syncShopCartOwner('하늘', storage);
+  assert.deepEqual(haneul, []);
+  addToShopCart({ product: tee, quantity: 1, options: { 사이즈: 'M' }, fulfillment: 'DELIVERY' }, storage);
+  assert.equal(readShopCart(storage, cartStorageKey('하늘')).length, 1);
+  assert.equal(syncShopCartOwner('지민', storage).length, 2, '지민 장바구니는 그대로다');
+
+  // 합칠 때도 계정당 한도를 넘기지 않는다
+  const full = mergeShopCartForLogin(
+    addShopCartLine([], { product: tee, quantity: 2, options: { 사이즈: 'L' }, fulfillment: 'DELIVERY' }).lines,
+    addShopCartLine([], { product: tee, quantity: 2, options: { 사이즈: 'L' }, fulfillment: 'DELIVERY' }).lines,
+  );
+  assert.equal(full.length, 1);
+  assert.equal(full[0].quantity, 2);
+});
+
+test('장바구니에서 체크한 줄만 주문서로 넘긴다', () => {
+  const lines = addShopCartLine([], { product: tee, quantity: 1, options: { 사이즈: 'M' }, fulfillment: 'DELIVERY' }).lines.concat(
+    addShopCartLine([], { product: lightstick, quantity: 2, options: {}, fulfillment: 'DELIVERY' }).lines,
+  );
+  assert.equal(lines.length, 2);
+  assert.deepEqual(selectedShopCartLines(lines, [lines[1].id]).map((l) => l.productId), [lightstick.id]);
+  assert.deepEqual(selectedShopCartLines(lines, []), []);
+  assert.equal(selectedShopCartLines(lines, [lines[0].id, '없는-줄']).length, 1);
 });

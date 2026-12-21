@@ -3,7 +3,7 @@
 // 조용한 갱신용 숨긴 자리를 그리며, API 호출을 잇는다. 화면 값은 Preverify.tsx의 공급자로 올린다.
 import { useEffect, useRef, useState } from 'react';
 import { WebShellModal, webModalButtonClass } from '@peaket/ds/WebShell';
-import { refreshFanSession } from '@/entities/me';
+import { fanSessionNow, refreshFanSession } from '@/entities/me';
 import { runHumanCheck } from '@/features/human-check/load';
 import { createPreverifyFlow, type FlowState } from '@/features/preverify/flow';
 import { queueRoomHref } from '@/shared/config/origins';
@@ -100,6 +100,13 @@ export default function PreverifyHost({
       },
       navigate: (u) => location.assign(u),
       refreshPersonal: () => void refreshFanSession(),
+      ensureLogin: async () => {
+        const s = fanSessionNow();
+        if (s.status === 'member') return 'ok';
+        if (s.status === 'guest') return 'login';
+        await refreshFanSession();
+        return fanSessionNow().status === 'member' ? 'ok' : 'login';
+      },
       queueHref: entryHref(queueRoomHref(eventId), uaRef.current),
       loginHref,
       onChange: (s) => {
@@ -139,6 +146,7 @@ export default function PreverifyHost({
         onClose={close}
         title="사람 확인"
         icon={<i className="ic ic-shield" aria-hidden="true" />}
+        align="start"
         actions={
           <button type="button" className={webModalButtonClass('ghost')} onClick={close}>
             닫기

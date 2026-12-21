@@ -8,7 +8,8 @@ import Link from 'next/link';
 import { createContext, useContext, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { WebShellModal, webModalButtonClass } from '@peaket/ds/WebShell';
 import type { DetailSeller } from '../model/detail';
-import { CANCEL_FEES, FRAUD_INVESTIGATION_NOTICE, LEGAL_RESALE_NOTICE, brokerNotice } from '../model/content';
+import { CANCEL_FEES, FRAUD_INVESTIGATION_NOTICE, LEGAL_RESALE_NOTICE, SORT_NOTICE, brokerNotice, sortNoticeText } from '../model/content';
+import { useSelectedRound } from './round-context';
 
 /** 상세 위 겹침 창 이름 */
 export type DetailModal = 'dup' | 'rejoin' | 'guide' | 'refund' | 'seller' | 'revNo' | 'revGuest';
@@ -28,7 +29,12 @@ export interface DetailModalsProps {
   children: ReactNode;
 }
 
-export function DetailModalsProvider({ initial, sellerName, seller, sortText, perPerson, loginHref, children }: DetailModalsProps) {
+export function DetailModalsProvider({ initial, sellerName, seller, sortText: givenSort, perPerson: givenPerPerson, loginHref: givenLogin, children }: DetailModalsProps) {
+  // 회차를 그 자리에서 바꾸면(ADR-0500) 안내 모달의 정렬 방식·매수·로그인 주소도 고른 회차 값을 쓴다
+  const round = useSelectedRound();
+  const sortText = round ? sortNoticeText(SORT_NOTICE[round.detail.sortMode]) : givenSort;
+  const perPerson = round?.detail.perPersonLimit ?? givenPerPerson;
+  const loginHref = round?.loginHref ?? givenLogin;
   const [open, setOpen] = useState<DetailModal | null>(initial);
   const close = () => setOpen(null);
   const ids = useId();
@@ -321,8 +327,12 @@ function Accordion({ items, defaultOpen }: { items: readonly { q: string; a: str
                 <i className={`ic ${expanded ? 'ic-chevron-up' : 'ic-chevron-down'}`} aria-hidden="true" />
               </button>
             </h3>
-            <div className="acc-panel" id={`${base}-a${i}`} role="region" aria-labelledby={`${base}-q${i}`} hidden={!expanded}>
-              <p>{it.a}</p>
+            <div className={`acc-panel${expanded ? ' is-open' : ''}`} id={`${base}-a${i}`} role="region" aria-labelledby={`${base}-q${i}`} data-open={expanded} inert={!expanded}>
+              <div className="acc-panel-inner">
+                <div className="acc-panel-body">
+                  <p>{it.a}</p>
+                </div>
+              </div>
             </div>
           </div>
         );

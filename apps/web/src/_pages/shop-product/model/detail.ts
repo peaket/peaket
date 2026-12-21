@@ -63,6 +63,67 @@ export function salePeriodTextOf(p: Pick<ShopProductDetailView, 'saleStartsAt' |
   return undefined;
 }
 
+/** 현장 수령 안내 한 시간대 */
+export interface PickupGuideSlot {
+  id: string;
+  /** '12/18(금) 19:30 ~ 21:30' */
+  timeText: string;
+  ticketHoldersOnly: boolean;
+}
+
+/** 현장 수령 안내 한 회차: 공연장·공연 일시·수령 시간대 */
+export interface PickupGuideEvent {
+  eventId: string;
+  title?: string;
+  placeName?: string;
+  placeAddress?: string;
+  startsAtText?: string;
+  slots: PickupGuideSlot[];
+}
+
+export interface PickupGuide {
+  hasPickup: boolean;
+  events: PickupGuideEvent[];
+}
+
+/**
+ * 상세의 현장 수령 안내(SCR-015). 현장 수령이 되는 상품만 공연별로 공연장·공연 일시·수령 시간대를 묶는다.
+ * 상품 응답의 pickupSlots와 서버가 getEvent로 읽어 붙인 pickupEvents를 합친다. 없으면 화면이 일반 안내만 보인다.
+ */
+export function pickupGuideOf(p: ShopProductDetailView): PickupGuide {
+  const hasPickup = p.delivery === 'site-only' || p.delivery === 'ship-or-site';
+  if (!hasPickup) return { hasPickup: false, events: [] };
+  const byId = new Map<string, PickupGuideEvent>();
+  const ensure = (eventId: string): PickupGuideEvent => {
+    let event = byId.get(eventId);
+    if (!event) {
+      event = { eventId, slots: [] };
+      byId.set(eventId, event);
+    }
+    return event;
+  };
+  for (const info of p.pickupEvents ?? []) {
+    const event = ensure(info.eventId);
+    if (info.title) event.title = info.title;
+    if (info.placeName) event.placeName = info.placeName;
+    if (info.placeAddress) event.placeAddress = info.placeAddress;
+    const startsAt = parseTime(info.startsAt);
+    if (startsAt !== undefined) event.startsAtText = dateTimeText(startsAt);
+  }
+  for (const slot of p.pickupSlots) {
+    const start = parseTime(slot.startsAt);
+    const end = parseTime(slot.endsAt);
+    if (start === undefined || end === undefined) continue;
+    const eventId = slot.eventId ?? p.performanceId ?? '';
+    ensure(eventId).slots.push({
+      id: slot.pickupSlotId,
+      timeText: `${dateTimeText(start)} ~ ${timeText(end)}`,
+      ticketHoldersOnly: slot.ticketHoldersOnly === true,
+    });
+  }
+  return { hasPickup: true, events: [...byId.values()] };
+}
+
 /** 연결 회차의 공연 상세 주소(없으면 undefined) */
 export function linkedEventHrefOf(p: Pick<ShopProductDetailView, 'performanceId'>): string | undefined {
   return p.performanceId ? `/events/${encodeURIComponent(p.performanceId)}` : undefined;

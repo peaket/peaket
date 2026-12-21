@@ -1,8 +1,7 @@
 'use client';
-// 로그아웃 확인(d5 §3.1, ADR-0079 결정 17, 보드 SCR-017 '로그아웃 확인'). 휴대폰은 아래 시트, 태블릿·데스크톱은 대화상자다.
-// 세 셸 변형이 같은 대화상자를 쓴다(ASVS 7.4.4). 무엇을 지우는지는 docs/frontend.md §3.12 표가 정한다(데이터 연결 단계).
-// 서버 로그아웃이 503·연결 실패면 부르는 쪽이 error를 넘겨 대화상자 안에 다시 시도를 안내한다(ADR-0363 결정 8, §5.14.4). busy인 동안 버튼을 막는다.
-import { useId, useState } from "react";
+// 로그아웃 확인(승인 설계 2026-12-19). 사용자에게 매번 "티켓 QR을 지울지"를 묻지 않는다.
+// 로그아웃하면 이 기기의 티켓 화면 캐시는 자동으로 지우고, 입장 기기 등록은 유지한다. 공용 기기는 마이페이지 설정에서 한 번 정한다.
+import { useId } from "react";
 import { WebShellModal, webModalButtonClass } from "./WebShellModal";
 
 export interface LogoutDialogProps {
@@ -13,25 +12,26 @@ export interface LogoutDialogProps {
   error?: string | null;
   /** 로그아웃을 보내는 중 */
   busy?: boolean;
+  /** 예전 호출과의 호환용. 이제 쓰지 않는다 */
+  askKeyChoice?: boolean;
 }
 
 export function LogoutDialog({ open, onClose, onConfirm, error = null, busy = false }: LogoutDialogProps) {
   const id = useId();
-  const [clearKeys, setClearKeys] = useState(false);
   return (
     <WebShellModal
       open={open}
       onClose={onClose}
-      title="로그아웃합니다"
+      title="로그아웃할까요?"
       describedBy={`${id}-d`}
-      maxWidth={480}
+      maxWidth={460}
       actions={
         <>
           <button
             className={webModalButtonClass("primary")}
             type="button"
             aria-disabled={busy ? true : undefined}
-            onClick={() => (busy ? undefined : onConfirm({ clearEntryKeys: clearKeys }))}
+            onClick={() => (busy ? undefined : onConfirm({ clearEntryKeys: false }))}
           >
             {error ? "다시 시도" : "로그아웃"}
           </button>
@@ -42,27 +42,14 @@ export function LogoutDialog({ open, onClose, onConfirm, error = null, busy = fa
       }
     >
       {error ? (
-        <p className="t-sm fw-b" role="alert">
+        <p className="t-sm fw-b" role="alert" id={`${id}-d`}>
           {error}
         </p>
-      ) : null}
-      <p className="t-sm" id={`${id}-d`}>
-        이 기기에 저장된 대기·예매 진행 정보를 지웁니다. 입장 키는 남겨 두어 공연장에서 인터넷 없이 QR을 열 수 있습니다.
-      </p>
-      <label className="check-row" htmlFor={`${id}-key`}>
-        <input
-          className="cb"
-          id={`${id}-key`}
-          type="checkbox"
-          checked={clearKeys}
-          onChange={(e) => setClearKeys(e.target.checked)}
-          aria-describedby={`${id}-hint`}
-        />
-        이 기기의 입장 키도 지우기
-      </label>
-      <p className="t-xs muted" id={`${id}-hint`}>
-        다른 사람과 함께 쓰는 기기라면 지워 주세요. 지우면 입장 시작 전에 다시 받아야 하고(티켓마다 24시간에 한 번), 입장이 시작된 뒤에는 현장 부스에서 받습니다.
-      </p>
+      ) : (
+        <p className="t-sm" id={`${id}-d`}>
+          이 기기의 티켓 화면은 지워지고, 입장 기기 등록은 유지됩니다. 공용 기기라면 마이페이지의 입장 기기 관리에서 “로그아웃할 때 기기 등록도 해제”를 켜 둘 수 있어요.
+        </p>
+      )}
     </WebShellModal>
   );
 }

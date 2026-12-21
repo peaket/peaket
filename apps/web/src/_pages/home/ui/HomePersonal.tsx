@@ -7,6 +7,7 @@
 // api-client(실행부·작업 서술 표·호출 함수)는 늦게 가져온다(첫 화면 JS 예산, §5.8).
 import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { alertChannelsToApi, type AlertChannelChoice } from '@/entities/subscription';
 import { alertFailureText, OpenAlertProvider, OpenAlertToggle } from '@/features/open-alert';
 import { enableWebPush } from '@/widgets/app-shell';
 import { isRefreshUnavailableError, isUnauthorizedError as isUnauthorized } from '@/shared/api/refresh';
@@ -25,10 +26,16 @@ interface PersonalValue {
   /** 오픈 알림을 신청한 회차 */
   alerts: ReadonlySet<string>;
   /** 오픈 알림 켜기·끄기. 성공하면 true, 실패하면 보일 문구 */
-  setAlert: (eventId: string, on: boolean) => Promise<true | string>;
+  setAlert: (eventId: string, on: boolean, channels?: AlertChannelChoice) => Promise<true | string>;
 }
 
-const PersonalContext = createContext<PersonalValue>({ status: 'loading', wishes: [], alertsKnown: false, alerts: new Set(), setAlert: async () => '' });
+const PersonalContext = createContext<PersonalValue>({
+  status: 'loading',
+  wishes: [],
+  alertsKnown: false,
+  alerts: new Set(),
+  setAlert: async () => '',
+});
 
 export function usePersonal(): PersonalValue {
   return useContext(PersonalContext);
@@ -88,10 +95,12 @@ export function HomePersonalProvider({ alertEventIds, children }: { alertEventId
     };
   }, [ids]);
 
-  const setAlert = useCallback(async (eventId: string, on: boolean): Promise<true | string> => {
+  const setAlert = useCallback(async (eventId: string, on: boolean, channels?: AlertChannelChoice): Promise<true | string> => {
     try {
       const { withFanRefresh, createEventSubscription, deleteEventSubscriptions } = await loadApi();
-      await withFanRefresh<unknown>(() => (on ? createEventSubscription(eventId, { kind: 'OPEN' }) : deleteEventSubscriptions(eventId, { kind: 'OPEN' })));
+      await withFanRefresh<unknown>(() =>
+        on ? createEventSubscription(eventId, { kind: 'OPEN', ...(channels ? { channels: alertChannelsToApi(channels) } : {}) }) : deleteEventSubscriptions(eventId, { kind: 'OPEN' }),
+      );
       setAlerts((prev) => {
         const next = new Set(prev);
         if (on) next.add(eventId);
@@ -156,7 +165,7 @@ export function HomeAlertToggle({ title, eventId, className }: { title: string; 
     <OpenAlertToggle
       title={title}
       pressed={alerts.has(eventId)}
-      onToggle={(next) => setAlert(eventId, next)}
+      onToggle={(next, channels) => setAlert(eventId, next, channels)}
       disabled={status !== 'guest' && !alertsKnown}
       {...(className ? { className } : {})}
     />

@@ -4,6 +4,7 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { AppShell } from '@/widgets/app-shell';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 
 const RefundAccountLive = dynamic(() => import('./RefundAccountLive').then((m) => m.RefundAccountLive), {
   ssr: false,
@@ -24,9 +25,7 @@ function RefundAccountLoading() {
             예매·주문 내역
           </Link>
           <h1 className="t-xl">환불 계좌 입력</h1>
-          <p className="t-sm muted" role="status">
-            환급 정보를 불러오는 중…
-          </p>
+          <PageLoadingSkeleton label="환급 정보를 불러오는 중" lines={3} />
         </div>
       </main>
     </AppShell>

@@ -9,7 +9,9 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@peaket/ds/Button';
 import { useShopToast, type ShopToastKind } from '@/entities/cart';
+import { fanSessionNow, refreshFanSession, useFanSession } from '@/entities/me';
 import { useStickyInset } from '@/shared/lib/sticky-inset';
+import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { useProductPurchase, type ProductAddResult } from './ProductPurchase';
 
 export interface ProductActionsProps {
@@ -22,10 +24,12 @@ export interface ProductActionsProps {
 }
 
 export function ProductActions({ placement, blockedReasonId, checkoutHref = '/shop/checkout', initialToast = null }: ProductActionsProps) {
-  const { preview, add } = useProductPurchase();
+  const { product, preview, add } = useProductPurchase();
   const router = useRouter();
+  const session = useFanSession({ enabled: !preview });
   const [toastNode, showToast] = useShopToast(initialToast);
   const [notice, setNotice] = useState<string | null>(null);
+  const [checkingSession, setCheckingSession] = useState(false);
   // 띠의 실제 높이를 아래 스크롤 여백으로(docs/frontend.md §5.11 '초점이 가려지지 않게', BAT-171 R171-2). 데스크톱 한 줄(inline)에서는 달지 않는다
   const barRef = useStickyInset('bottom');
 
@@ -60,9 +64,28 @@ export function ProductActions({ placement, blockedReasonId, checkoutHref = '/sh
     showResult(add());
   };
 
-  const onBuy = () => {
-    if (preview) return;
+  const onBuy = async () => {
+    if (preview || checkingSession) return;
     setNotice(null);
+    // 세션 확인이 아직 끝나지 않았으면 결과를 기다린 뒤 같은 동작을 이어 간다(사용자가 다시 누르게 하지 않는다)
+    if (session.status === 'loading') {
+      setCheckingSession(true);
+      try {
+        await refreshFanSession();
+      } finally {
+        setCheckingSession(false);
+      }
+      if (fanSessionNow().status === 'loading') return;
+    }
+    const current = fanSessionNow();
+    if (current.status === 'unknown') {
+      setNotice('로그인 상태를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요');
+      return;
+    }
+    if (current.status !== 'member') {
+      router.push(loginHrefAfterRefresh(`/shop/${encodeURIComponent(product.id)}`));
+      return;
+    }
     const r = add();
     if (r.kind === 'added' || r.kind === 'separate') {
       router.push(checkoutHref);
@@ -85,7 +108,7 @@ export function ProductActions({ placement, blockedReasonId, checkoutHref = '/sh
           바로 구매
         </Link>
       ) : (
-        <Button size="lg" className="grow" onClick={onBuy}>
+        <Button size="lg" className="grow" loading={checkingSession} onClick={() => void onBuy()}>
           바로 구매
         </Button>
       )}

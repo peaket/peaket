@@ -74,6 +74,9 @@ test('WEB-SHOP ① 목록 담기·카운트·데스크톱 드로어는 공용 �
   assert.match(drawer, /shopCartGroups\(lines\)/);
   assert.match(drawer, /setShopCartQuantity\(/);
   assert.match(drawer, /removeFromShopCart\(/);
+  // 장바구니의 사진과 이름은 상품 상세로 가는 링크다
+  assert.match(drawer, /productHref\(l\.productId\)/);
+  assert.match(drawer, /상세 보기/);
   // 옵션 시트는 옵션·수량·수령 방식을 함께 담는다
   assert.match(sheet, /RadioGroup/);
   assert.match(sheet, /pickupOptions/);

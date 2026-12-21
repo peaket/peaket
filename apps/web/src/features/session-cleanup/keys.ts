@@ -24,7 +24,7 @@ export const LOGOUT_SESSION_KEYS: readonly string[] = [
 /** IndexedDB: 지우는 DB(구매 세션 키·웹 푸시 '다시 등록 필요' 표시) */
 export const LOGOUT_DATABASES: readonly string[] = ['peaket-purchase', 'peaket-push'];
 
-/** 3번('이 기기의 입장 키도 지우기')에서만 지우는 월렛 DB */
+/** 3번('이 기기의 티켓 QR도 지우기')에서만 지우는 월렛 DB */
 export const WALLET_DATABASE = 'peaket-wallet';
 /** 월렛 워커 등록 범위(끝 `/` 없음, ADR-0363 결정 5). 옛 등록(끝 `/`)도 같은 월렛 워커로 본다 */
 export const WALLET_SCOPE_PATHS: readonly string[] = ['/my/tickets', '/my/tickets/'];

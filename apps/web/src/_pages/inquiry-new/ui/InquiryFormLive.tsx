@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { FormErrorSummary } from '@peaket/ds/FormErrorSummary';
-import { Select } from '@peaket/ds/Select';
+import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { TextArea } from '@peaket/ds/TextArea';
 import { TextField } from '@peaket/ds/TextField';
 import { WebShellModal, webModalButtonClass } from '@peaket/ds/WebShell';
@@ -210,7 +210,7 @@ export function InquiryFormLive() {
 
       <form className="col gap-5 md:gap-[22px]" aria-label="문의 내용" noValidate onSubmit={onSubmit}>
         <div className="col gap-5 md:grid md:grid-cols-2 md:items-start md:gap-4 lg:flex lg:flex-col lg:gap-[22px]">
-          <Select
+          <MenuSelect
             id={FIELD_IDS.type}
             label="문의 유형"
             requiredMark
@@ -222,7 +222,7 @@ export function InquiryFormLive() {
             className="lg:max-w-[360px]"
           />
           <div className="col gap-1.5">
-            <Select
+            <MenuSelect
               id="q-order"
               label="관련 주문"
               optional

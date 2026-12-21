@@ -12,7 +12,7 @@
 // 가입 마무리·본인확인보다 먼저이고(제한된 팬은 그것을 해도 예매하지 못한다), 판매 종료·취소 회차가 제한보다 앞선다.
 // 선예매·판매 정책·매진(ADR-0272, HOT-346): 판매 중에는 대기 상태 파일 구간 0으로 등급·회차 매진을 얹고([ 취소표 알림 받기 ]), 회원 팬이면 팬별 판매 자격으로
 // 선예매 대상 안내와 이유 있는 비활성 버튼을 그린다. 버튼 차례는 model/cta.ts의 bookingCta가 고르고, 조각 경계에 다시 고른다.
-// 오픈 뒤 [대기열 들어가기]는 사전 검증 토큰을 거친다(Preverify.tsx, ADR-0211): 유효한 토큰이 있으면 바로, 없으면 사람 확인 뒤 대기실로 간다.
+// 오픈 뒤 [예매하기]는 사전 검증 토큰을 거친다(Preverify.tsx, ADR-0211): 유효한 토큰이 있으면 바로, 없으면 사람 확인 뒤 대기실로 간다.
 import Link from 'next/link';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RoundPicker } from '@peaket/ds/RoundPicker';
@@ -38,9 +38,10 @@ import { useDetailPersonal } from './DetailPersonal';
 import { PreverifyCard, usePreverify } from './Preverify';
 import { useDeniedMarker, useLiveSale, useSaleEligibility } from './sale-live';
 import { VerifyButtonLazy } from './VerifyButtonLazy';
+import { useSelectedRound } from './round-context';
 
 /**
- * 브라우저로 넘기는 값(서버 → 클라이언트, 평평한 값만). 버튼을 고르는 값(CtaData: 로그인·가입·다른 회차 주소와 로비 여부 hasLobby)을 넓힌다
+ * 브라우저로 넘기는 값(서버 → 클라이언트, 평평한 값만). 버튼을 고르는 값(CtaData: 로그인·가입 주소와 로비 여부 hasLobby)을 넓힌다
  */
 export type BookingData = CtaData &
   Pick<EventDetail, 'title' | 'status' | 'openAtMs' | 'lobbyOpensAtMs' | 'saleEndsAtMs' | 'openText' | 'tiers' | 'salePhases' | 'sellerName'> & {
@@ -96,6 +97,8 @@ export function BookingProvider({ data, children }: { data: BookingData; childre
   }, [state.phase]);
 
   useEffect(() => {
+    // 회차를 바꾸면 앞 회차의 로비 버튼 열림 시각을 버린다(ADR-0500)
+    setUnlockAt(undefined);
     if (lobbyOpensAtMs === undefined) return;
     let live = true;
     void lobbyUnlockDelayMs(eventId, deviceId()).then((ms) => {
@@ -145,30 +148,49 @@ function useBooking(): BookingState {
   return useContext(BookingContext);
 }
 
-export function BookingFacts({ prefix, data, dividers = false, className }: { prefix: string; data: BookingData; dividers?: boolean; className?: string }) {
+/** 예매 묶음 값: 받은 값이 없으면 고른 회차의 값(ADR-0500). 공연 상세의 서버 화면은 값을 넘기지 않는다 */
+function useBookingData(given: BookingData | undefined): BookingData {
+  const round = useSelectedRound();
+  const data = given ?? round?.booking;
+  if (!data) throw new Error('예매 묶음 값이 없다(SelectedRoundProvider 밖)');
+  return data;
+}
+
+export function BookingFacts({ prefix, data: given, dividers = false, className }: { prefix: string; data?: BookingData; dividers?: boolean; className?: string }) {
+  const data = useBookingData(given);
   const { phase, now, live, fan } = useBooking();
   const session = useFanSession();
   const restricted = useRestrictedCta(phase, session, now);
   // 선예매 대상 안내(ADR-0272 결정 3): 판매 종료·취소·매진·예매 제한이면 보이지 않는다. 휴대폰 아래 고정 띠에는 싣지 않는다(이 묶음에만 있다)
   const closed = phase === undefined || phase === 'ended' || phase === 'cancelled' || (live.status === 'known' && (live.saleStatus === 'SOLD_OUT' || live.saleStatus === 'ENDED'));
   const presale = now === undefined || closed || restricted !== null ? null : presaleNotice({ fan, sellerName: data.sellerName, nowMs: now });
+  const round = useSelectedRound();
+  // 고른 회차(ADR-0500): 받는 중이면 막 고른 칩을 바로 선택 모양으로 둔다
+  const chosenId = round?.chosenId;
   const rounds = data.rounds.map((r: DetailRound) => ({
     id: r.eventId,
     label: r.label,
     href: r.href,
-    current: r.current,
+    current: chosenId ? r.eventId === chosenId : r.current,
     ...(now !== undefined ? { status: roundBadge(r, now) } : {}),
   }));
   const badges = data.tiers.map((t) => tierBadge(phase, live, t.id));
   const gap = dividers ? 18 : 20;
   return (
     <div className={cx('col', className)} style={{ gap }}>
-      <div className="col" style={{ gap: 10 }}>
-        <h2 className="eyebrow" id={`${prefix}-h-round`}>
-          회차
-        </h2>
-        <RoundPicker items={rounds} labelledBy={`${prefix}-h-round`} renderLink={renderNextLink} />
-      </div>
+      {/* 회차가 많으면 쪽으로 나눠 화살표로 넘긴다: 데스크톱 고정 패널은 두 칸 네 줄, 히어로 안은 열두 개(2·3·4칸이 모두 나눠진다) */}
+      <RoundPicker
+        items={rounds}
+        labelledBy={`${prefix}-h-round`}
+        renderLink={renderNextLink}
+        pageSize={dividers ? 8 : 12}
+        {...(round ? { onSelect: (it: { id: string; href: string }) => round.select(it), onIntent: (it: { id: string }) => round.prefetch(it.id) } : {})}
+        heading={
+          <h2 className="eyebrow" id={`${prefix}-h-round`}>
+            회차
+          </h2>
+        }
+      />
       {dividers ? <div className="divider" /> : null}
       <div className="col" style={{ gap: 4 }}>
         <h2 className="eyebrow">오픈</h2>
@@ -260,7 +282,14 @@ function useCta(data: BookingData): { m: CtaModel; phase: BookingPhase | undefin
   const { phase, now, unlockAt, ua, live, eligibility } = useBooking();
   const session = useFanSession();
   const restricted = useRestrictedCta(phase, session, now);
-  const m = bookingCta({ phase, data, now, personal: personalCta(phase, session), restricted, eligibility, live, queueHref: entryHref(queueRoomHref(data.eventId), ua) });
+  const round = useSelectedRound();
+  const picked = bookingCta({ phase, data, now, personal: personalCta(phase, session), restricted, eligibility, live, queueHref: entryHref(queueRoomHref(data.eventId), ua) });
+  // 회차를 바꾸는 중(300ms 넘음)은 뼈대, 고른 회차가 없거나 판매 중지면 그 글이다(ADR-0500 결정 5)
+  const m: CtaModel = round?.unavailable
+    ? { special: 'ended', endedText: '판매가 중지된 회차입니다', meta: '판매가 중지된 회차입니다' }
+    : round?.slow
+      ? { special: 'load', meta: data.roundLabel }
+      : picked;
   return { m, phase, unlockAt };
 }
 
@@ -319,7 +348,17 @@ function MoreLink({ more }: { more: { label: string; href: string } }) {
 /** 매진의 [ 취소표 알림 받기 ](ADR-0272 결정 2): 신청 상태는 그 회차의 cancellationStatus ACTIVE. 토글 규칙은 오픈 알림과 같다 */
 function CancelAlertToggle({ title, className }: { title: string; className: string }) {
   const { status, alertKnown, cancelOn, setCancel } = useDetailPersonal();
-  return <OpenAlertToggle title={title} variant="button" kind="cancel" pressed={cancelOn} onToggle={setCancel} disabled={status !== 'guest' && !alertKnown} className={className} />;
+  return (
+    <OpenAlertToggle
+      title={title}
+      variant="button"
+      kind="cancel"
+      pressed={cancelOn}
+      onToggle={setCancel}
+      disabled={status !== 'guest' && !alertKnown}
+      className={className}
+    />
+  );
 }
 
 /** ⑥ 오픈 알림 토글: 신청 상태는 서버 값(listSubscriptions). 상태를 받기 전에는 누를 수 없다 */
@@ -343,7 +382,8 @@ function AlertToggle({ title, className, iconOnlyBelowMd }: { title: string; cla
  * 휴대폰·태블릿 화면 아래 고정 띠(보드 SCR-002-m·t의 .bottom-bar). 데스크톱(lg)에서는 숨긴다.
  * 공연 상세 main의 끝에 둔다(R171-3). -mb-6은 main의 아래 안쪽 여백(pb-6)만큼 띠를 main 끝에 붙인다
  */
-export function BookingBar({ data }: { data: BookingData }) {
+export function BookingBar({ data: given }: { data?: BookingData }) {
+  const data = useBookingData(given);
   const { m, phase, unlockAt } = useCta(data);
   // 띠의 실제 높이를 아래 스크롤 여백으로(안내 글이 320 폭에서 줄을 바꾸면 띠가 96px보다 높아진다, docs/frontend.md §5.11, BAT-171)
   const barRef = useStickyInset('bottom');
@@ -373,7 +413,7 @@ export function BookingBar({ data }: { data: BookingData }) {
       </div>
     );
   } else if (m.special === 'soldOut') {
-    // 매진: [ 취소표 알림 받기 ] · ( 다른 회차 › )(d5 §5.2 '매진')
+    // 매진: [ 취소표 알림 받기 ](d5 §5.2 '매진'). 다른 회차는 위 회차 목록에서 고른다
     body = (
       <div className="row between gap-4">
         <div className="col hidden min-w-0 md:flex" style={{ gap: 2 }}>
@@ -382,7 +422,6 @@ export function BookingBar({ data }: { data: BookingData }) {
         </div>
         <div className="row grow gap-3 md:grow-0">
           <CancelAlertToggle title={data.title} className="btn-lg grow md:grow-0" />
-          {m.more ? <MoreLink more={m.more} /> : null}
         </div>
       </div>
     );
@@ -427,7 +466,8 @@ export function BookingBar({ data }: { data: BookingData }) {
 }
 
 /** 데스크톱 오른쪽 고정 예매 패널의 버튼 묶음(보드 SCR-002-d aside) */
-export function BookingPanelCta({ data }: { data: BookingData }) {
+export function BookingPanelCta({ data: given }: { data?: BookingData }) {
+  const data = useBookingData(given);
   const { m, phase, unlockAt } = useCta(data);
   const descId = m.desc ? `pnl-${phase ?? 'load'}-why` : undefined;
   if (m.special === 'load') {
@@ -451,7 +491,6 @@ export function BookingPanelCta({ data }: { data: BookingData }) {
     return (
       <div className="col items-center" style={{ gap: 12 }}>
         <CancelAlertToggle title={data.title} className="btn-lg btn-block" />
-        {m.more ? <MoreLink more={m.more} /> : null}
       </div>
     );
   }
@@ -469,7 +508,7 @@ export function BookingPanelCta({ data }: { data: BookingData }) {
   );
 }
 
-/** 오픈 뒤 [대기열 들어가기]: 사전 검증 토큰이 유효하면 대기실로, 없으면 사람 확인 대화상자(ADR-0211 결정 2) */
+/** 오픈 뒤 [예매하기]: 사전 검증 토큰이 유효하면 대기실로, 없으면 사람 확인 대화상자(ADR-0211 결정 2) */
 function EnterButton({ label, className }: { label: string; className: string }) {
   const { enter, view } = usePreverify();
   const busy = view.step === 'checking' || view.step === 'sending';

@@ -367,6 +367,8 @@ export function CancelSheets() {
         open={c.sheet === 'expired'}
         onClose={close}
         layout="auto"
+        icon="clock"
+        iconTone="warning"
         title="다시 로그인해 주세요"
         describedBy="ex-d"
         actions={reauthActions}

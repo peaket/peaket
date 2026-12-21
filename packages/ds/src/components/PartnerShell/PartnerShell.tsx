@@ -9,7 +9,7 @@ import { SkipLink } from "../SkipLink";
 import { useFocusTrap } from "./focus-trap";
 
 export type PartnerRole = "partner_admin" | "partner_member";
-export type PartnerNavKey = "events" | "products" | "account" | "seller" | "payout" | "webhooks";
+export type PartnerNavKey = "events" | "products" | "account" | "seller" | "payout" | "team" | "webhooks";
 
 export const PARTNER_ROLE_LABEL: Record<PartnerRole, string> = {
   partner_admin: "파트너 관리자",
@@ -66,6 +66,7 @@ const NAV: readonly { key: PartnerNavKey; label: string; icon: string; group: "m
   { key: "account", label: "내 계정", icon: "ic-user", group: "settings" },
   { key: "seller", label: "판매자 정보", icon: "ic-building", group: "settings" },
   { key: "payout", label: "정산 계좌", icon: "ic-bank", group: "settings" },
+  { key: "team", label: "팀 계정", icon: "ic-users", group: "settings" },
   { key: "webhooks", label: "웹훅", icon: "ic-link", group: "settings" },
 ];
 
@@ -103,7 +104,7 @@ export function PartnerShell({
     <>
       {NAV.filter((n) => n.group === "main").map((n) => navItem(n, onPick))}
       <span className="ps-navgroup">설정</span>
-      {NAV.filter((n) => n.group === "settings").map((n) => navItem(n, onPick))}
+      {NAV.filter((n) => n.group === "settings" && (n.key !== "team" || role === "partner_admin")).map((n) => navItem(n, onPick))}
     </>
   );
   function navItem(n: (typeof NAV)[number], onPick?: () => void) {

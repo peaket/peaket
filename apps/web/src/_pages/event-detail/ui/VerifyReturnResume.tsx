@@ -6,10 +6,12 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useFanSession } from '@/entities/me';
 import { RETURN_STORAGE_KEY } from '@/features/identity-verify/keys';
+import { useRoundLoginHref } from './round-context';
 
 const VerifyFlowProvider = lazy(() => import('@/features/identity-verify').then((m) => ({ default: m.VerifyFlowProvider })));
 
-export function VerifyReturnResume({ loginHref }: { loginHref: string }) {
+export function VerifyReturnResume({ loginHref: given }: { loginHref: string }) {
+  const loginHref = useRoundLoginHref(given);
   const s = useFanSession();
   const [returned, setReturned] = useState(false);
   useEffect(() => {

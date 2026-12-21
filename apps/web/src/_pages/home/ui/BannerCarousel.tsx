@@ -9,10 +9,10 @@
 // 그림은 운영자가 올린 가로형 배너 파생본(<picture>, ADR-0199 결정 4)이고, 핵심 문구는 이미지 안 글자가 아니라 [홈 구성]의 제목·부제를
 // HTML 글자로 이미지 위에 얹는다(d5 §5.1, WCAG 2.2 SC 1.4.5, ADR-0199 결정 5). 첫 장은 첫 화면의 큰 그림(LCP)이라 먼저 받는다.
 import Link from 'next/link';
-import { useEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type PointerEvent, type TransitionEvent } from 'react';
 import { PicturePoster } from '@/shared/ui/PicturePoster';
 import type { BannerSlide } from '../model/feed';
-import { offsetOf } from '../model/carousel';
+import { afterWrap, currentIndexOf, movePosition, startPosition, trackOf } from '../model/carousel';
 
 const BANNER_SIZES = '(min-width: 1280px) 1216px, 100vw';
 const PILL = { background: 'var(--inverse)', color: 'var(--on-inverse)', borderRadius: 999 } as const;
@@ -21,7 +21,8 @@ const SWIPE_PX = 48;
 
 export function BannerCarousel({ slides }: { slides: readonly BannerSlide[] }) {
   const n = slides.length;
-  const [{ index, prev }, setPos] = useState({ index: 0, prev: 0 });
+  const [pos, setPos] = useState(() => startPosition(n));
+  const [animating, setAnimating] = useState(true);
   const [paused, setPaused] = useState(false);
   const [hover, setHover] = useState(false);
   const dragFrom = useRef<number | null>(null);
@@ -30,10 +31,16 @@ export function BannerCarousel({ slides }: { slides: readonly BannerSlide[] }) {
   useEffect(() => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setPaused(true);
   }, []);
-  const go = (d: number) => setPos((p) => ({ index: (p.index + d + n) % n, prev: p.index }));
+  // 경계 복제본에 닿으면 같은 그림인 실제 장으로 무전환 리셋한 뒤 다음 그림부터 전환을 다시 켠다
+  useEffect(() => {
+    if (animating) return;
+    const id = requestAnimationFrame(() => setAnimating(true));
+    return () => cancelAnimationFrame(id);
+  }, [animating]);
+  const go = (d: number) => setPos((p) => movePosition(p, d, n));
   useEffect(() => {
     if (paused || hover || n < 2) return;
-    const t = setInterval(() => setPos((p) => ({ index: (p.index + 1) % n, prev: p.index })), 5000);
+    const t = setInterval(() => setPos((p) => movePosition(p, 1, n)), 5000);
     return () => clearInterval(t);
   }, [paused, hover, n]);
 
@@ -52,7 +59,16 @@ export function BannerCarousel({ slides }: { slides: readonly BannerSlide[] }) {
     dragged.current = true;
     go(e.clientX < from ? 1 : -1);
   };
+  const onTransitionEnd = (e: TransitionEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || e.propertyName !== 'transform') return;
+    const wrapped = afterWrap(pos, n);
+    if (wrapped === null) return;
+    setAnimating(false);
+    setPos(wrapped);
+  };
   if (n === 0) return null;
+  const index = currentIndexOf(pos, n);
+  const track = trackOf(n);
   const count = `${index + 1} / ${n}`;
   const toggleIcon = <i className={`ic ${paused ? 'ic-play' : 'ic-pause'}`} aria-hidden="true" />;
   const toggleText = paused ? '재생' : '일시정지';
@@ -118,7 +134,7 @@ export function BannerCarousel({ slides }: { slides: readonly BannerSlide[] }) {
           </button>
           <div
             id="bn-slides"
-            className="grid"
+            className="relative"
             style={{ touchAction: 'pan-y' }}
             aria-live={paused ? 'polite' : 'off'}
             onPointerDown={onPointerDown}
@@ -133,50 +149,55 @@ export function BannerCarousel({ slides }: { slides: readonly BannerSlide[] }) {
               e.stopPropagation();
             }}
           >
-            {slides.map((slide, i) => {
-              const off = offsetOf(i, index, n);
-              const jump = Math.abs(off - offsetOf(i, prev, n)) > 1;
-              const current = off === 0;
-              return (
-                <div
-                  key={slide.id}
-                  role="group"
-                  aria-roledescription="slide"
-                  aria-label={`${i + 1} / ${n}`}
-                  inert={!current}
-                  aria-hidden={current ? undefined : true}
-                  className="min-w-0 [grid-area:1/1] motion-safe:transition-transform motion-safe:duration-[600ms] motion-safe:ease-enter-expressive"
-                  style={{ transform: `translateX(calc(${off} * (100% + 16px)))`, visibility: Math.abs(off) > 1 ? 'hidden' : undefined, ...(jump ? { transition: 'none' } : {}) }}
-                >
-                  <Link href={slide.href} draggable={false} className="relative block rounded-(--r-lg) md:overflow-hidden md:rounded-(--r-xl) lg:rounded-[20px]" style={{ color: 'inherit' }}>
-                    <PicturePoster
-                      src={slide.imageUrl}
-                      alt={slide.alt}
-                      width={1240}
-                      height={400}
-                      sizes={BANNER_SIZES}
-                      priority={i === 0}
-                      className="aspect-[1240/400] overflow-hidden rounded-(--r-lg) md:rounded-none lg:aspect-auto lg:h-[400px]"
-                      style={{ width: '100%' }}
-                    />
-                    {slide.title ? (
-                      // 휴대폰(배너 높이 약 106)은 그림 아래에, 태블릿·데스크톱은 그림 아래쪽에 얹는다(d5 §5.1 '이미지 위나 아래에').
-                      // 그림 위 글자는 색 모드와 상관없이 흰색이다(다크 토큰 --on-inverse는 어두운 글자라 막 위에서 읽히지 않는다). 두 모드 모두 흰색인
-                      // --text-on-primary를 쓴다(테마가 색 이름을 비워 text-white는 CSS를 만들지 않는다, 2026-11-05 Chrome 확인).
-                      // 막은 아래에서 위로 옅어진다. 글자 뒤는 --scrim 두 겹이라 흰 글자 대비가 밝은 그림에서도 지켜진다.
-                      // 대체 텍스트가 같은 내용(일시·장소 포함)을 이미 말하므로 화면 낭독에서는 숨긴다(링크 이름이 두 번 읽히지 않게)
-                      <span
-                        aria-hidden="true"
-                        className="col gap-0.5 pt-2 md:absolute md:inset-x-0 md:bottom-0 md:bg-[linear-gradient(to_top,var(--scrim),var(--scrim)_55%,transparent),linear-gradient(to_top,var(--scrim),var(--scrim)_40%,transparent)] md:px-8 md:pt-16 md:pb-6 md:text-(--text-on-primary) lg:gap-1.5 lg:px-14 lg:pt-28 lg:pb-9"
-                      >
-                        <span className="t-md fw-b md:text-[28px] md:leading-[34px] lg:text-[34px] lg:leading-[44px]">{slide.title}</span>
-                        {slide.subtitle ? <span className="t-xs muted md:text-sm md:text-(--text-on-primary) lg:text-base">{slide.subtitle}</span> : null}
-                      </span>
-                    ) : null}
-                  </Link>
-                </div>
-              );
-            })}
+            <div
+              className="flex gap-4 motion-safe:transition-transform motion-safe:duration-[600ms] motion-safe:ease-enter-expressive"
+              style={{ transform: `translateX(calc(${-pos} * (100% + 16px)))`, ...(animating ? {} : { transition: 'none' }) }}
+              onTransitionEnd={onTransitionEnd}
+            >
+              {track.map((item) => {
+                const slide = slides[item.index]!;
+                const current = !item.clone && item.index === index;
+                const hidden = item.clone || !current;
+                return (
+                  <div
+                    key={item.key}
+                    role={item.clone ? undefined : 'group'}
+                    aria-roledescription={item.clone ? undefined : 'slide'}
+                    aria-label={item.clone ? undefined : `${item.index + 1} / ${n}`}
+                    inert={hidden}
+                    aria-hidden={hidden ? true : undefined}
+                    className="w-full min-w-0 flex-none"
+                  >
+                    <Link href={slide.href} draggable={false} className="relative block rounded-(--r-lg) md:overflow-hidden md:rounded-(--r-xl) lg:rounded-[20px]" style={{ color: 'inherit' }}>
+                      <PicturePoster
+                        src={slide.imageUrl}
+                        alt={slide.alt}
+                        width={1240}
+                        height={400}
+                        sizes={BANNER_SIZES}
+                        priority={item.index === 0 && !item.clone}
+                        className="aspect-[1240/400] overflow-hidden rounded-(--r-lg) md:rounded-none lg:aspect-auto lg:h-[400px]"
+                        style={{ width: '100%' }}
+                      />
+                      {slide.title ? (
+                        // 휴대폰(배너 높이 약 106)은 그림 아래에, 태블릿·데스크톱은 그림 아래쪽에 얹는다(d5 §5.1 '이미지 위나 아래에').
+                        // 그림 위 글자는 색 모드와 상관없이 흰색이다(다크 토큰 --on-inverse는 어두운 글자라 막 위에서 읽히지 않는다). 두 모드 모두 흰색인
+                        // --text-on-primary를 쓴다(테마가 색 이름을 비워 text-white는 CSS를 만들지 않는다, 2026-11-05 Chrome 확인).
+                        // 막은 아래에서 위로 옅어진다. 글자 뒤는 --scrim 두 겹이라 흰 글자 대비가 밝은 그림에서도 지켜진다.
+                        // 대체 텍스트가 같은 내용(일시·장소 포함)을 이미 말하므로 화면 낭독에서는 숨긴다(링크 이름이 두 번 읽히지 않게)
+                        <span
+                          aria-hidden="true"
+                          className="col gap-0.5 pt-2 md:absolute md:inset-x-0 md:bottom-0 md:bg-[linear-gradient(to_top,var(--scrim),var(--scrim)_55%,transparent),linear-gradient(to_top,var(--scrim),var(--scrim)_40%,transparent)] md:px-8 md:pt-16 md:pb-6 md:text-(--text-on-primary) lg:gap-1.5 lg:px-14 lg:pt-28 lg:pb-9"
+                        >
+                          <span className="t-md fw-b md:text-[28px] md:leading-[34px] lg:text-[34px] lg:leading-[44px]">{slide.title}</span>
+                          {slide.subtitle ? <span className="t-xs muted md:text-sm md:text-(--text-on-primary) lg:text-base">{slide.subtitle}</span> : null}
+                        </span>
+                      ) : null}
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>

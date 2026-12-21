@@ -6,16 +6,12 @@ import { MERGE_CHECK_TITLES, MERGE_PROPOSAL, PROVIDER_NAME, type MergeBlockerCod
 /** 대표 계정 제공자(지민은 카카오로 가입했다) */
 export const SURVIVOR_PROVIDER = 'kakao' as const;
 
-/** 계정 설정 왼쪽 메뉴(데스크톱, SCR-017 하위 뷰). 다른 항목은 SCR-017의 구역으로 잇는다(구역 id는 추천안) */
+/** 계정 설정 왼쪽 메뉴(데스크톱, SCR-017 하위 뷰). 한 메뉴가 한 페이지를 연다(같은 페이지 구역으로 스크롤하는 항목은 두지 않는다) */
 export const SETTINGS_MENU = [
-  { icon: 'user', label: '프로필', href: '/my/settings#profile' },
-  { icon: 'shield', label: '휴대폰 본인확인', href: '/my/settings#verify' },
-  { icon: 'device', label: '로그인한 기기', href: '/my/settings#devices' },
+  { icon: 'user', label: '계정 설정', href: '/my/settings' },
+  { icon: 'bell', label: '알림 설정', href: '/my/settings/notifications' },
   { icon: 'key', label: '로그인 수단·계정 합치기', href: '/my/settings/providers', current: true },
-  { icon: 'ban', label: '예매 제한', href: '/my/settings#restriction' },
-  { icon: 'bell', label: '알림 수신', href: '/my/settings#notify' },
   { icon: 'doc', label: '개인정보 처리방침', href: '/policy/privacy' },
-  { icon: 'logout', label: '회원 탈퇴', href: '/my/settings#withdraw' },
 ] as const;
 
 /** MergeSummary에 넘길 글(상태·누름 처리 제외) */

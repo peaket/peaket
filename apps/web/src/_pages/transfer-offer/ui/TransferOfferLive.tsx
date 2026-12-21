@@ -9,6 +9,7 @@ import { TransferOfferCard } from '@peaket/ds/TransferOfferCard';
 import { TRANSFER_OFFER_FRAUD_NOTICE } from '@/entities/appeal';
 import { createEventSummaryReader, type EventSummary } from '@/entities/event-summary';
 import { ORIGINS } from '@/shared/config/origins';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { acceptFailureStateOf, acceptOffer, loadOffer, offerStateOf, rejectFailureStateOf, rejectOffer, type OfferBody } from '../model/offer-flow';
 import { offerView } from '../model/view';
 
@@ -123,11 +124,7 @@ export function TransferOfferLive({ offerId }: { offerId: string }) {
           </NoticeBanner>
         ) : null}
 
-        {load.kind === 'loading' ? (
-          <p className="t-sm muted" role="status">
-            양도 요청을 불러오는 중…
-          </p>
-        ) : null}
+        {load.kind === 'loading' ? <PageLoadingSkeleton label="양도 요청을 불러오는 중" lines={4} /> : null}
         {load.kind === 'error' ? (
           <div className="state px-4 py-10" role="alert">
             <span className="state-icon">

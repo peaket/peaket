@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { inquiryProblem, type Inquiry, type InquiryMessage } from '@/entities/inquiry';
 import { fetchInquiryDetail } from '@/entities/inquiry/browser';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { SubmittedToast } from './DetailClient';
 import { InquiryDetailView, InquiryNotFound, BackLink } from './InquiryDetailView';
 import { InquiryMessageForm } from './InquiryMessageForm';
@@ -57,7 +58,7 @@ export function InquiryDetailLive({ id, submitted }: InquiryDetailLiveProps) {
   const auth = useCallback(() => setLoad({ kind: 'login' }), []);
   const gone = useCallback(() => setLoad({ kind: 'not-found' }), []);
 
-  if (load.kind === 'loading') return <p className="state">문의를 불러오는 중입니다</p>;
+  if (load.kind === 'loading') return <PageLoadingSkeleton label="문의를 불러오는 중" lines={4} />;
   if (load.kind === 'login') {
     return (
       <p className="state">

@@ -26,7 +26,8 @@ export const STATUS_OPTIONS: readonly { value: StatusFilter; label: string }[] =
 export interface SearchFilters {
   genre?: Genre;
   status?: StatusFilter;
-  placeId?: string;
+  /** 공연장 ID 목록(하나라도 같으면 결과에 넣는다) */
+  placeIds?: string[];
   artistId?: string;
   /** 공연 기간이 겹치는 범위(KST 날짜 'YYYY-MM-DD') */
   dateFrom?: string;
@@ -46,6 +47,8 @@ export interface SearchQuery {
 
 export const NO_FILTERS: SearchFilters = { includePast: false };
 export const PAGE_SIZE = 20;
+/** 결과가 빨리 와도 스켈레톤을 보여 주는 최소 시간(ms) */
+export const SEARCH_SKELETON_MIN_MS = 600;
 /** page × 20 상한 [가정](docs/features/search.md §5.4) */
 export const MAX_PAGE = 50;
 const Q_MAX = 50;
@@ -68,7 +71,14 @@ export function readQuery(sp: URLSearchParams): SearchQuery {
   const genre = GENRES.find((g) => g.key === genreKey)?.key;
   const statusRaw = (sp.get('status') ?? '').toLowerCase();
   const status = STATUS_OPTIONS.find((s) => s.value === statusRaw)?.value;
-  const placeId = sp.get('placeId') ?? sp.get('venue') ?? undefined;
+  const placeIds = [
+    ...new Set(
+      [...sp.getAll('placeId'), ...sp.getAll('venue')]
+        .flatMap((v) => v.split(','))
+        .map((v) => v.trim())
+        .filter((v) => ID.test(v)),
+    ),
+  ].sort();
   const artistId = sp.get('artistId') ?? undefined;
   const dateFrom = sp.get('dateFrom') ?? undefined;
   const dateTo = sp.get('dateTo') ?? undefined;
@@ -80,7 +90,7 @@ export function readQuery(sp: URLSearchParams): SearchQuery {
     filters: {
       ...(genre ? { genre } : {}),
       ...(status ? { status } : {}),
-      ...(placeId && ID.test(placeId) ? { placeId } : {}),
+      ...(placeIds.length > 0 ? { placeIds } : {}),
       ...(artistId && ID.test(artistId) ? { artistId } : {}),
       ...(dateFrom && DATE.test(dateFrom) ? { dateFrom } : {}),
       ...(dateTo && DATE.test(dateTo) ? { dateTo } : {}),
@@ -98,7 +108,7 @@ export function effectiveSort(query: Pick<SearchQuery, 'q' | 'sort'>): SortKey {
 }
 
 export function hasFilters(f: SearchFilters): boolean {
-  return Boolean(f.genre || f.status || f.placeId || f.artistId || f.dateFrom || f.dateTo || f.includePast);
+  return Boolean(f.genre || f.status || f.placeIds?.length || f.artistId || f.dateFrom || f.dateTo || f.includePast);
 }
 
 /** 검색 조건 → 계약 매개변수(값이 있는 것만, 캐시 키가 갈리지 않게 limit는 20) */
@@ -108,7 +118,7 @@ export function toApiParams(query: SearchQuery): ListSearchResultsParams {
     ...(query.q ? { q: query.q } : {}),
     ...(f.genre ? { genre: GENRE_LABEL[f.genre] as NonNullable<ListSearchResultsParams['genre']> } : {}),
     ...(f.status ? { status: STATUS_API[f.status] } : {}),
-    ...(f.placeId ? { placeId: f.placeId } : {}),
+    ...(f.placeIds?.length ? { placeId: f.placeIds } : {}),
     ...(f.artistId ? { artistId: f.artistId } : {}),
     ...(f.dateFrom ? { dateFrom: f.dateFrom } : {}),
     ...(f.dateTo ? { dateTo: f.dateTo } : {}),
@@ -133,7 +143,7 @@ export function searchUrl(query: SearchQuery, patch: Partial<{ q: string; filter
   if (q) p.set('q', q);
   if (f.genre) p.set('genre', f.genre);
   if (f.status) p.set('status', f.status);
-  if (f.placeId) p.set('placeId', f.placeId);
+  if (f.placeIds?.length) p.set('placeId', [...new Set(f.placeIds)].sort().join(','));
   if (f.artistId) p.set('artistId', f.artistId);
   if (f.dateFrom) p.set('dateFrom', f.dateFrom);
   if (f.dateTo) p.set('dateTo', f.dateTo);
@@ -204,6 +214,8 @@ export interface ResultView {
   /** 관련 공연(아티스트·공연장으로 맞았을 때, 0건이면 오픈 예정 인기 공연) */
   related?: { title: string; kind: 'ARTIST' | 'PLACE' | 'UPCOMING_POPULAR'; cards: ResultCard[] };
   placeName?: string;
+  /** 공연장 필터의 화면 이름(고른 ID 차례) */
+  placeNames?: string[];
   artistName?: string;
 }
 
@@ -225,6 +237,9 @@ export function toResultView(r: SearchResultPage): ResultView {
     ...(typeof r.relaxedTotal === 'number' && r.relaxedTotal > 0 ? { relaxedTotal: r.relaxedTotal } : {}),
     ...(related.length > 0 && basis?.kind ? { related: { title: relatedTitle, kind: basis.kind, cards: related } } : {}),
     ...(r.filterNames?.placeName ? { placeName: r.filterNames.placeName } : {}),
+    ...((r.filterNames?.placeNames ?? (r.filterNames?.placeName ? [r.filterNames.placeName] : [])).length > 0
+      ? { placeNames: r.filterNames?.placeNames ?? [r.filterNames!.placeName!] }
+      : {}),
     ...(r.filterNames?.artistName ? { artistName: r.filterNames.artistName } : {}),
   };
 }

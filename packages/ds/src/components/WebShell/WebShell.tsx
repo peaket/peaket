@@ -10,7 +10,7 @@
 // 세 변형 모두 로그인한 화면이면 로그아웃에 닿고, 같은 확인 대화상자를 쓴다(ASVS 7.4.4).
 // 화면 본문은 그리지 않는다: children에 <main id="main" tabIndex={-1}>을 넣는다. 링크는 renderLink로 앱 라우터의 Link를 넣는다.
 // renderLink·onNavigate는 함수라서 서버 컴포넌트가 바로 넘길 수 없다 — 앱의 'use client' 감싸개에서 넘긴다(README).
-import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { cx } from "../../lib/cx";
 import { renderLinkOrAnchor, type RenderLink, type RenderLinkProps } from "../../lib/link";
 import { focusableIn, useFocusTrap, useOutsidePress } from "./focus-trap";
@@ -40,8 +40,6 @@ export interface WebShellUser {
   avatarText?: string;
   /** 휴대폰 본인확인 완료 */
   verified?: boolean;
-  /** 현장 스태프 배정이 있으면 메뉴에 '현장 근무'를 보인다(→ SCR-061) */
-  hasStaffAssignment?: boolean;
 }
 
 export interface WebShellHrefs extends WebFooterHrefs {
@@ -52,6 +50,8 @@ export interface WebShellHrefs extends WebFooterHrefs {
   /** 주 메뉴 '오픈 예정' */
   upcoming: string;
   shop: string;
+  /** 장바구니(SCR-015) */
+  cart: string;
   /** '전체 장르'(장르 필터 없는 검색) */
   allGenres: string;
   likes: string;
@@ -60,7 +60,6 @@ export interface WebShellHrefs extends WebFooterHrefs {
   myTickets: string;
   orders: string;
   settings: string;
-  staff: string;
   login: string;
 }
 
@@ -71,13 +70,13 @@ export const WEB_SHELL_DEFAULT_HREFS: WebShellHrefs = {
   events: "/search",
   upcoming: "/search?status=upcoming",
   shop: "/shop",
+  cart: "/shop/cart",
   allGenres: "/search",
   likes: "/my/likes",
   notifications: "/my/notifications",
   myTickets: "/my/tickets",
   orders: "/my/orders",
   settings: "/my/settings",
-  staff: "/staff",
   login: "/login",
   help: "/help",
   dispute: "/policy/dispute",
@@ -107,9 +106,14 @@ export interface WebShellFocusInfo {
   title: string;
   /** 회차·공연장(예: '10/25(일) 18:00 · 피켓 아레나') */
   subtitle: string;
+  /** 이전 단계로 돌아가기(예: 결제 → 좌석 선택). 주면 왼쪽 위에 화살표를 둔다 */
+  backHref?: string;
+  backLabel?: string;
   /** 닫기 → 공연 상세(대기는 취소하지 않는다) */
   closeHref: string;
   closeLabel?: string;
+  /** 명시적 닫기 전에 할 일(구매 세션 LEFT 등). 주면 닫기 단추가 이를 끝까지 기다린 뒤 이동한다 */
+  onClose?: () => void | Promise<void>;
   hold?: WebShellHold | null;
   /** 데스크톱(lg) 머리에도 홀드 타이머를 보일지(기본 true). 오른쪽 패널에 같은 타이머가 있는 화면(보드 SCR-010-d 직접 선택·SCR-011-d)은 false */
   holdOnDesktop?: boolean;
@@ -140,12 +144,50 @@ export interface WebShellSearch {
   queryFromUrl?: boolean;
 }
 
+/** 머리 알림 팝오버에 보이는 최근 알림 한 줄(SCR-072) */
+export interface WebShellNotificationItem {
+  id: string;
+  title: string;
+  body?: string;
+  /** '10분 전'·'어제'·'10/24' */
+  timeText: string;
+  /** 같은 출처 내부 경로 */
+  href: string;
+  unread: boolean;
+  categoryLabel?: string;
+}
+
+/** 머리 알림 버튼과 작은 알림 확인 창. onOpen이 없으면 알림함으로 가는 링크 버튼만 그린다 */
+export interface WebShellNotifications {
+  /** 알림함 전체 경로 */
+  href: string;
+  /** 안 읽은 알림 수. 0이면 배지를 숨긴다 */
+  unreadCount: number;
+  /** recent 목록. undefined는 아직 불러오지 않음 */
+  items?: readonly WebShellNotificationItem[];
+  loading?: boolean;
+  /** 불러오기·읽음 처리 실패 글 */
+  error?: string | null;
+  /** 팝오버를 처음 열거나 다시 열 때 */
+  onOpen?: () => void;
+  onRetry?: () => void;
+  /** 항목을 눌렀을 때(읽음 처리 뒤 화면이 이동한다). 없으면 링크 그대로 이동 */
+  onOpenItem?: (item: WebShellNotificationItem) => void;
+}
+
 export interface WebShellProps {
   variant?: WebShellVariant;
   /** ?theme=dark */
   dark?: boolean;
+  /** 지금 화면 테마(푸터의 다크 모드 스위치 표시) */
+  theme?: "dark" | "light";
+  onToggleTheme?: () => void;
   /** 로그인한 팬. null이면 로그인 전 모양 */
   user?: WebShellUser | null;
+  /** 장바구니에 담은 상품 수(머리 장바구니 버튼 배지) */
+  cartCount?: number;
+  /** 머리 알림 버튼·팝오버. 없으면 알림함 링크만 둔다 */
+  notifications?: WebShellNotifications | null;
   /**
    * 로그인 여부를 아직 모른다(화면 스크립트가 확인하는 중, 소비자 웹 ADR-0202 결정 2). 머리의 계정 자리를 같은 크기의 빈자리로 둔다:
    * 로그인한 사람에게 [로그인]이 잠깐 비치지 않게 한다
@@ -206,8 +248,12 @@ export interface WebShellProps {
 export function WebShell({
   variant = "default",
   dark = false,
+  theme,
+  onToggleTheme,
   user = null,
   userPending = false,
+  cartCount = 0,
+  notifications = null,
   current = null,
   hrefs: hrefsProp,
   locale = "ko",
@@ -237,6 +283,21 @@ export function WebShell({
   const hrefs: WebShellHrefs = { ...WEB_SHELL_DEFAULT_HREFS, ...hrefsProp, locales: { ...WEB_SHELL_DEFAULT_HREFS.locales, ...hrefsProp?.locales } };
   const [menuOpen, setMenuOpen] = useState(defaultOpen === "menu");
   const [logoutOpen, setLogoutOpen] = useState(defaultOpen === "logout");
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifPanelRef = useRef<HTMLDivElement>(null);
+  const notifBtnMobileRef = useRef<HTMLButtonElement>(null);
+  const notifBtnDesktopRef = useRef<HTMLButtonElement>(null);
+  const notifPanelId = `${useId()}-notifications`;
+  useOutsidePress([notifPanelRef, notifBtnMobileRef, notifBtnDesktopRef], notifOpen, () => setNotifOpen(false));
+  useFocusTrap(notifPanelRef, notifOpen, () => setNotifOpen(false));
+  const notifOnOpen = notifications?.onOpen;
+  useEffect(() => {
+    if (notifOpen) notifOnOpen?.();
+  }, [notifOpen, notifOnOpen]);
+  const cartTotal = Number.isFinite(cartCount) ? Math.max(0, Math.trunc(cartCount)) : 0;
+  const unreadCount = notifications ? Math.max(0, Math.trunc(notifications.unreadCount)) : 0;
+  const cartLabel = cartTotal > 0 ? `장바구니, 담은 상품 ${cartTotal}개` : "장바구니";
+  const bellLabel = unreadCount > 0 ? `알림, 읽지 않음 ${unreadCount}개` : "알림";
   const menuOpened = useOpenedOnce(menuOpen);
   const logoutOpened = useOpenedOnce(logoutOpen);
   // 누르면 바로 열리게, 첫 화면이 자리 잡은 뒤(2초 [가정]) 미리 받아 둔다
@@ -247,6 +308,8 @@ export function WebShell({
   }, []);
   /** 로그아웃을 보내는 중(true)·실패 글(문자열)·없음(null) */
   const [logoutState, setLogoutState] = useState<true | string | null>(null);
+  const [focusClosing, setFocusClosing] = useState(false);
+  const logoutBusy = useRef(false);
   // 휴대폰·태블릿 검색 모드 머리. 아이콘으로 열었으면 입력에 초점, [취소]로 닫으면 아이콘으로 초점을 돌려준다
   const [barOpen, setBarOpen] = useState(Boolean(search?.barOpen));
   const [barFocus, setBarFocus] = useState(false);
@@ -260,6 +323,30 @@ export function WebShell({
   }, [barOpen]);
   const link = (p: RenderLinkProps) => renderLinkOrAnchor(renderLink, p);
   const navigate = (href: string) => (onNavigate ? onNavigate(href) : window.location.assign(href));
+  const closeFocus = () => {
+    if (!focus) return;
+    if (!focus.onClose) {
+      navigate(focus.closeHref);
+      return;
+    }
+    if (focusClosing) return;
+    setFocusClosing(true);
+    void Promise.resolve()
+      .then(() => focus.onClose?.())
+      .catch(() => undefined)
+      .finally(() => navigate(focus.closeHref));
+  };
+  const focusClose = (label: string) =>
+    focus?.onClose ? (
+      <button className="icon-btn" type="button" aria-label={label} disabled={focusClosing} onClick={closeFocus}>
+        <i className="ic ic-close" aria-hidden="true" />
+      </button>
+    ) : link({
+        href: focus?.closeHref ?? hrefs.home,
+        className: "icon-btn",
+        "aria-label": label,
+        children: <i className="ic ic-close" aria-hidden="true" />,
+      });
   const showFooter = footer ?? variant === "default";
   const searchBox = (layout: "desktop" | "bar") => (
     <WebSearchBox
@@ -290,9 +377,76 @@ export function WebShell({
     setBarFocus(false);
     setBarOpen(false);
   };
+  const finishLogout = (error: string | null) => {
+    logoutBusy.current = false;
+    if (!error) {
+      setLogoutState(null);
+      setLogoutOpen(false);
+      return;
+    }
+    setLogoutState(error);
+    setLogoutOpen(true);
+  };
+  const submitLogout = (opts: { clearEntryKeys: boolean }) => {
+    logoutBusy.current = true;
+    setLogoutState(true);
+    void Promise.resolve(onLogout?.(opts)).then(
+      (out) => finishLogout(out?.error ?? null),
+      () => finishLogout("로그아웃하지 못했습니다. 다시 시도해 주세요"),
+    );
+  };
   const askLogout = () => {
     setMenuOpen(false);
+    if (logoutBusy.current || logoutState === true) return;
     setLogoutOpen(true);
+  };
+  const countBadge = (count: number) =>
+    count > 0 ? (
+      <span className="count-dot" aria-hidden="true">
+        {count > 99 ? "99+" : count}
+      </span>
+    ) : null;
+  const cartButton = () =>
+    link({
+      href: hrefs.cart,
+      className: "icon-btn",
+      "aria-label": cartLabel,
+      children: (
+        <>
+          <i className="ic ic-cart" aria-hidden="true" />
+          {countBadge(cartTotal)}
+        </>
+      ),
+    });
+  const notificationButton = (ref: RefObject<HTMLButtonElement | null>) => {
+    const bell = (
+      <>
+        <i className="ic ic-bell" aria-hidden="true" />
+        {countBadge(unreadCount)}
+      </>
+    );
+    if (notifications?.onOpen) {
+      return (
+        <button
+          ref={ref}
+          className="icon-btn"
+          type="button"
+          aria-label={bellLabel}
+          aria-haspopup="dialog"
+          aria-expanded={notifOpen}
+          aria-controls={notifOpen ? notifPanelId : undefined}
+          onClick={() => setNotifOpen((v) => !v)}
+        >
+          {bell}
+        </button>
+      );
+    }
+    return link({
+      href: notifications?.href ?? hrefs.notifications,
+      className: "icon-btn",
+      "aria-label": bellLabel,
+      children: bell,
+    });
   };
 
   return (
@@ -325,6 +479,8 @@ export function WebShell({
               >
                 <i className="ic ic-search" aria-hidden="true" />
               </button>
+              {cartButton()}
+              {notificationButton(notifBtnMobileRef)}
               {link({ href: hrefs.myTickets, className: "icon-btn", "aria-label": "마이 티켓", children: <i className="ic ic-ticket" aria-hidden="true" /> })}
               <button
                 className="icon-btn"
@@ -345,6 +501,8 @@ export function WebShell({
               {link({ href: hrefs.home, className: "logo", "aria-label": "PEAKET 홈", children: <Logo /> })}
               {searchBox("desktop")}
               <div className="wh-actions">
+                {cartButton()}
+                {notificationButton(notifBtnDesktopRef)}
                 {link({
                   href: hrefs.likes,
                   className: "btn btn-ghost",
@@ -366,9 +524,9 @@ export function WebShell({
                 {user ? (
                   <AccountMenu
                     user={user}
-                    items={accountItems(hrefs, user)}
+                    items={accountItems(hrefs)}
                     onNavigate={navigate}
-                    onLogout={() => setLogoutOpen(true)}
+                    onLogout={askLogout}
                     defaultOpen={defaultOpen === "account"}
                     trigger="acct"
                   />
@@ -409,32 +567,133 @@ export function WebShell({
         </>
       )}
 
+      {notifOpen && notifications ? (
+        <div
+          ref={notifPanelRef}
+          id={notifPanelId}
+          className="popover fixed right-2 top-[58px] z-[150] col w-[min(360px,calc(100vw-16px))] gap-2 lg:right-[max(16px,calc((100vw-1280px)/2+32px))] lg:top-[68px]"
+          role="dialog"
+          aria-label="알림"
+        >
+          <div className="row between" style={{ padding: "2px 4px 0", gap: 8 }}>
+            <h2 className="t-md fw-b">알림</h2>
+            <span className="t-xs muted">{unreadCount > 0 ? `읽지 않은 알림 ${unreadCount}건` : "모두 읽었습니다"}</span>
+          </div>
+          {notifications.error ? (
+            <div className="col items-start" style={{ gap: 8, padding: "4px" }}>
+              <p className="t-sm" role="alert">
+                {notifications.error}
+              </p>
+              {notifications.onRetry ? (
+                <button className="btn btn-outline btn-sm" type="button" onClick={notifications.onRetry}>
+                  다시 시도
+                </button>
+              ) : null}
+            </div>
+          ) : notifications.loading && (notifications.items?.length ?? 0) === 0 ? (
+            <div className="col" style={{ gap: 8 }} aria-busy="true" aria-label="알림을 불러오는 중">
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="skel block" style={{ height: 46, borderRadius: 8 }} />
+              ))}
+            </div>
+          ) : notifications.items && notifications.items.length > 0 ? (
+            <ul className="col" style={{ gap: 2, margin: 0, padding: 0, listStyle: "none" }}>
+              {notifications.items.map((item) => {
+                const content = (
+                  <span className="col grow" style={{ gap: 3, minWidth: 0, alignItems: "flex-start" }}>
+                    <span className="row" style={{ gap: 6, maxWidth: "100%" }}>
+                      {item.unread ? (
+                        <span
+                          aria-hidden="true"
+                          style={{ width: 6, height: 6, borderRadius: 3, background: "var(--danger)", flex: "none" }}
+                        />
+                      ) : null}
+                      {item.unread ? <span className="sr-only">읽지 않음</span> : null}
+                      <span className={cx("t-sm ellipsis", item.unread && "fw-b")}>{item.title}</span>
+                    </span>
+                    {item.body ? <span className="t-xs muted line-clamp-2">{item.body}</span> : null}
+                    <span className="t-xs muted">{[item.categoryLabel, item.timeText].filter(Boolean).join(" · ")}</span>
+                  </span>
+                );
+                if (!notifications.onOpenItem) {
+                  return (
+                    <li key={item.id}>
+                      {link({ href: item.href, className: "menu-item", children: content })}
+                    </li>
+                  );
+                }
+                const onOpenItem = notifications.onOpenItem;
+                return (
+                  <li key={item.id}>
+                    <a
+                      className="menu-item"
+                      href={item.href}
+                      data-self-navigate=""
+                      style={{ alignItems: "flex-start", padding: "8px 10px" }}
+                      onClick={(event) => {
+                        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        setNotifOpen(false);
+                        onOpenItem(item);
+                      }}
+                    >
+                      {content}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : notifications.items ? (
+            <p className="t-sm muted" role="status" style={{ padding: "8px 4px" }}>
+              알림이 없습니다
+            </p>
+          ) : null}
+          <div className="divider" />
+          {link({
+            href: notifications.href,
+            className: "link-more",
+            children: (
+              <>
+                {notifications.items && notifications.items.length > 1 ? "더보기" : "알림함 가기"}
+                <i className="ic ic-chevron-right" aria-hidden="true" />
+              </>
+            ),
+          })}
+        </div>
+      ) : null}
+
       {variant === "focus" && focus && (
         <>
           <header className="fh lg:hidden">
-            {link({
-              href: focus.closeHref,
-              className: "icon-btn",
-              "aria-label": focus.closeLabel ?? "닫고 공연 상세로 가기(대기는 유지됩니다)",
-              children: <i className="ic ic-close" aria-hidden="true" />,
-            })}
+            {focus.backHref
+              ? link({
+                  href: focus.backHref,
+                  className: "icon-btn",
+                  "aria-label": focus.backLabel ?? "이전 단계로 가기",
+                  children: <i className="ic ic-arrow-left" aria-hidden="true" />,
+                })
+              : null}
+            {focusClose(focus.closeLabel ?? "닫고 공연 상세로 가기(대기는 유지됩니다)")}
             <div className="fh-title">
               <strong>{focus.title}</strong>
               <span>{focus.subtitle}</span>
             </div>
             {focus.hold ? <HoldTimer hold={focus.hold} /> : null}
             {user ? (
-              <AccountMenu user={user} items={[]} onNavigate={navigate} onLogout={() => setLogoutOpen(true)} defaultOpen={false} trigger="icon" />
+              <AccountMenu user={user} items={[]} onNavigate={navigate} onLogout={askLogout} defaultOpen={false} trigger="icon" />
             ) : null}
           </header>
           <header className="fh hidden h-16 p-0 lg:block">
             <div className="wh-inner" style={{ gap: 12 }}>
-              {link({
-                href: focus.closeHref,
-                className: "icon-btn",
-                "aria-label": focus.closeLabel ?? "닫고 공연 상세로 가기(대기는 유지됩니다)",
-                children: <i className="ic ic-close" aria-hidden="true" />,
-              })}
+              {focus.backHref
+                ? link({
+                    href: focus.backHref,
+                    className: "icon-btn",
+                    "aria-label": focus.backLabel ?? "이전 단계로 가기",
+                    children: <i className="ic ic-arrow-left" aria-hidden="true" />,
+                  })
+                : null}
+              {focusClose(focus.closeLabel ?? "닫고 공연 상세로 가기(대기는 유지됩니다)")}
               <span className="logo logo-sm">
                 <Logo />
               </span>
@@ -449,7 +708,7 @@ export function WebShell({
                   user={user}
                   items={[]}
                   onNavigate={navigate}
-                  onLogout={() => setLogoutOpen(true)}
+                  onLogout={askLogout}
                   defaultOpen={defaultOpen === "account"}
                   trigger="acct"
                   label="계정 메뉴(로그아웃)"
@@ -476,7 +735,7 @@ export function WebShell({
             children: <i className="ic ic-close" aria-hidden="true" />,
           })}
           {user ? (
-            <button className="btn btn-outline btn-sm" type="button" aria-haspopup="dialog" onClick={() => setLogoutOpen(true)}>
+            <button className="btn btn-outline btn-sm" type="button" aria-haspopup="dialog" onClick={askLogout}>
               <i className="ic ic-logout" aria-hidden="true" />
               로그아웃
             </button>
@@ -497,7 +756,16 @@ export function WebShell({
 
       {children}
 
-      {showFooter && <WebFooter hrefs={hrefs} businessInfo={businessInfo} locale={locale} renderLink={renderLink} />}
+      {showFooter && (
+        <WebFooter
+          hrefs={hrefs}
+          businessInfo={businessInfo}
+          locale={locale}
+          renderLink={renderLink}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+        />
+      )}
       {bottomBar}
 
       {updateAvailable && (
@@ -521,16 +789,7 @@ export function WebShell({
               setLogoutOpen(false);
               setLogoutState(null);
             }}
-            onConfirm={(opts) => {
-              setLogoutState(true);
-              void Promise.resolve(onLogout?.(opts)).then(
-                (out) => {
-                  setLogoutState(out?.error ?? null);
-                  if (!out?.error) setLogoutOpen(false);
-                },
-                () => setLogoutState("로그아웃하지 못했습니다. 다시 시도해 주세요"),
-              );
-            }}
+            onConfirm={(opts) => submitLogout(opts)}
           />
         </Suspense>
       ) : null}
@@ -583,17 +842,15 @@ interface AccountItem {
   icon: string;
 }
 
-function accountItems(h: WebShellHrefs, user: WebShellUser): AccountItem[] {
-  const items: AccountItem[] = [
+function accountItems(h: WebShellHrefs): AccountItem[] {
+  return [
     { label: "마이 티켓", href: h.myTickets, icon: "ic-ticket" },
     { label: "예매·주문 내역", href: h.orders, icon: "ic-receipt" },
     { label: "관심 공연·알림", href: h.likes, icon: "ic-heart" },
     { label: "알림함", href: h.notifications, icon: "ic-bell" },
     { label: "계정 설정", href: h.settings, icon: "ic-settings" },
+    { label: "고객센터", href: h.help, icon: "ic-help" },
   ];
-  if (user.hasStaffAssignment) items.push({ label: "현장 근무", href: h.staff, icon: "ic-scan" });
-  items.push({ label: "고객센터", href: h.help, icon: "ic-help" });
-  return items;
 }
 
 /** 계정 메뉴(lg 머리·집중 셸). 버튼은 aria-haspopup="menu", 항목은 role="menuitem"(↑↓·Home·End·Esc) */
@@ -764,7 +1021,7 @@ function GenrePopover({
               <li key={g.href}>
                 {renderLinkOrAnchor(renderLink, {
                   href: g.href,
-                  className: "col items-center gap-1.5 rounded-(--r-md) py-2 text-center text-(--text)",
+                  className: "pk-genre-link col items-center gap-1.5 rounded-(--r-md) py-2 text-center text-(--text)",
                   children: (
                     <>
                       <span className="center" aria-hidden="true" style={{ width: 44, height: 44, borderRadius: "var(--r-lg)", background: "var(--surface-muted)", color: "var(--link)" }}>

@@ -113,7 +113,7 @@ test('SCR-002 예매 제한 받는 중(리뷰 중간): 들어갈 수 있는 때(
   }
 });
 
-test('SCR-002 예매 제한이 끝났으면(endsAt 지남, 리뷰 중간) 덮지 않는다: 오픈 시각에 다시 고를 때 [대기열 들어가기]가 돌아온다', async () => {
+test('SCR-002 예매 제한이 끝났으면(endsAt 지남, 리뷰 중간) 덮지 않는다: 오픈 시각에 다시 고를 때 [예매하기]가 돌아온다', async () => {
   const { restrictionGate, restrictionCta } = await import('./restriction-model.ts');
   const member = { status: 'member', me: { signupCompleted: true, verified: true } };
   const r = toRestriction({ status: 'ACTIVE', restrictionId: 'rst-1', endsAt: '2026-10-25T10:00:00Z', appealDueAt: '2026-10-24T00:00:00Z' });

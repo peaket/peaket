@@ -6,11 +6,12 @@
 import Link from 'next/link';
 import { formatWon } from '@/entities/production';
 import { HOME_GENRE_TILES, searchHref } from '@/shared/config/genres';
+import { venueImageOf } from '@/shared/config/venues';
 import { cx } from '@/shared/lib/cx';
 import { PicturePoster } from '@/shared/ui/PicturePoster';
 import { AppShell } from '@/widgets/app-shell';
 import { loadHome } from '../api/load-home';
-import type { HomeCard, HomePlace, HomeTheme } from '../model/feed';
+import { HOME_PLACES_MAX, type HomeCard, type HomePlace, type HomeTheme } from '../model/feed';
 import { BannerCarousel } from './BannerCarousel';
 import { HomeAlertToggle, HomeOpenAlertProvider, HomePersonalProvider, LikesSection } from './HomePersonal';
 import { RailNextButton } from './RailNextButton';
@@ -254,16 +255,29 @@ function ThemesSection({ themes }: { themes: readonly HomeTheme[] }) {
 
 /** ⑪ 공연장(CMP-002 venue) → 공연장 필터를 연 검색. 사진이 없는 공연장은 이름 첫 글자 판을 보인다 */
 function VenuesSection({ places }: { places: readonly HomePlace[] }) {
+  const shown = places.slice(0, HOME_PLACES_MAX);
   return (
     <section className={cx(SECTION, 'gap-3 md:gap-3.5 lg:gap-4')} aria-labelledby="h-venue">
       <SectionHead id="h-venue" title="공연장" />
       <div className="relative">
         <ul id="rail-venue" className={cx(RAIL, 'lg:gap-6')}>
-          {places.map((ven) => (
+          {shown.map((ven) => {
+            const localVenueImage = venueImageOf(ven.name);
+            return (
             <li key={ven.id} className="w-[200px] flex-none md:w-[240px] lg:w-[calc((100%-72px)/4)]">
               <Link className="col gap-2.5" href={ven.href} style={{ color: 'inherit' }}>
                 {ven.imageUrl ? (
                   <PicturePoster src={ven.imageUrl} alt="" width={1200} height={800} sizes="(min-width: 1280px) 286px, 240px" className="rounded-(--r-lg)" />
+                ) : localVenueImage ? (
+                  <img
+                    src={localVenueImage}
+                    alt=""
+                    width={1200}
+                    height={800}
+                    loading="lazy"
+                    decoding="async"
+                    className="aspect-[3/2] w-full rounded-(--r-lg) object-cover"
+                  />
                 ) : (
                   <span className="center t-xl aspect-[3/2] rounded-(--r-lg)" aria-hidden="true" style={{ background: 'var(--primary-subtle)', color: 'var(--link)' }}>
                     {ven.initial}
@@ -272,7 +286,8 @@ function VenuesSection({ places }: { places: readonly HomePlace[] }) {
                 <span className="t-sm fw-b lg:text-base lg:leading-[22px]">{ven.name}</span>
               </Link>
             </li>
-          ))}
+            );
+          })}
         </ul>
         <RailNextButton targetId="rail-venue" label="다음 공연장 보기" />
       </div>

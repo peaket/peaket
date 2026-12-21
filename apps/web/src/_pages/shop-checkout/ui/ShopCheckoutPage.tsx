@@ -5,7 +5,7 @@ import { resolvePreviewTheme } from '@peaket/ds/Preview';
 import { SCR015_CHECKOUT_STATES } from '@/shared/config/screens.booking';
 import type { PageProps } from '@/shared/lib/page-props';
 import { AppShell } from '@/widgets/app-shell';
-import { checkoutPreviewStateOf, groupParamOf } from '../model/preview';
+import { checkoutPreviewStateOf, groupParamOf, pickedParamOf } from '../model/preview';
 import { ShopCheckoutLive } from './ShopCheckoutLive';
 import { ShopCheckoutPreview } from './ShopCheckoutPreview';
 
@@ -15,6 +15,7 @@ export async function ShopCheckoutPage({ searchParams }: PageProps) {
   const preview = checkoutPreviewStateOf(sp, SCR015_CHECKOUT_STATES);
   if (preview) return <ShopCheckoutPreview state={preview} dark={dark} />;
   const groupId = groupParamOf(sp);
+  const pickedOnly = pickedParamOf(sp);
   return (
     <AppShell dark={dark} current="shop">
       <main className="page-main" id="main" tabIndex={-1}>
@@ -24,7 +25,7 @@ export async function ShopCheckoutPage({ searchParams }: PageProps) {
             굿즈 스토어
           </Link>
           <h1 className="t-xl lg:text-[32px] lg:leading-[42px] lg:tracking-[-0.01em]">주문서</h1>
-          <ShopCheckoutLive {...(groupId ? { groupId } : {})} />
+          <ShopCheckoutLive {...(groupId ? { groupId } : {})} pickedOnly={pickedOnly} />
         </div>
       </main>
     </AppShell>

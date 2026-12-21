@@ -1,7 +1,7 @@
 // 공연 상세의 알림 신청 상태: 오픈 알림·취소표 알림(SCR-002, ADR-0272 결정 2, openapi SubscriptionState, BUILD_ORDER HOT-346)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { subscriptionFlags } from './subscriptions.ts';
+import { subscriptionChannels, subscriptionFlags } from './subscriptions.ts';
 
 const EV = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
 const item = (o = {}) => ({ eventId: EV, open: false, cancellation: false, nightPush: false, cancellationStatus: null, endReason: null, sentCount: 0, ...o });
@@ -21,4 +21,11 @@ test('SCR-002 알림 상태: 그 회차의 open true와 cancellationStatus ACTIV
   assert.deepEqual(subscriptionFlags([{ eventId: EV, open: 'true', cancellationStatus: 'ACTIVE ' }], EV), { open: false, cancel: false });
   for (const items of [null, undefined, 'x', {}, { items: [item({ open: true })] }, [null, 1]]) assert.deepEqual(subscriptionFlags(items, EV), { open: false, cancel: false }, JSON.stringify(items));
   assert.deepEqual(subscriptionFlags([], EV), { open: false, cancel: false });
+});
+
+test('SCR-002 알림 채널: 서버 channels를 읽고 없으면 기본값(브라우저·계정 알림)이다', () => {
+  assert.deepEqual(subscriptionChannels([item({ open: true, channels: ['WEB_PUSH', 'PHONE'] })], EV), { browser: true, account: false, phone: true });
+  assert.deepEqual(subscriptionChannels([item({ open: true, channels: ['INBOX'] })], EV), { browser: false, account: true, phone: false });
+  assert.deepEqual(subscriptionChannels([item({ open: true })], EV), { browser: true, account: true, phone: false });
+  assert.deepEqual(subscriptionChannels([], EV), { browser: true, account: true, phone: false });
 });

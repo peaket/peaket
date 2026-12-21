@@ -105,10 +105,12 @@ test('FE-T47·FE-T48 셸과 화면이 이 배선을 부른다(대화상자 [로�
   assert.match(shell, /const sessionWiring = \(\) => import\('\.\/model\/session-wiring'\)/);
   assert.match(shell, /const logout = useCallback\(\(opts: \{ clearEntryKeys: boolean \}\) => sessionWiring\(\)\.then\(\(m\) => m\.logout\(opts\)\)/);
   assert.match(shell, /onLogout=\{logout\}/);
+  assert.doesNotMatch(shell, /hasWalletData/, '로그아웃 화면은 매번 티켓 QR 삭제 여부를 묻지 않는다');
+  assert.match(read('../../../features/session-cleanup/index.ts'), /hasStoredWalletData/);
   assert.match(shell, /export const enableWebPush = [^\n]*=> sessionWiring\(\)\.then\(\(m\) => m\.enable\(toast\)\)/);
   assert.match(shell, /m\.start\(signedIn\)/);
   // [알림 켜기]의 누른 처리기 안에서 받은 toast로 부른다
-  assert.match(read('../../../features/open-alert/OpenAlert.tsx'), /onAllow=\{\(\) => \{\s*void enablePush\?\.\(toast\)/);
+  assert.match(read('../../../features/open-alert/OpenAlert.tsx'), /if \(chosen\.browser\) void ctx\.enablePush\?\.\(toast\)/);
   for (const p of ['../../../_pages/event-detail/ui/DetailPersonal.tsx', '../../../_pages/home/ui/HomePersonal.tsx']) assert.match(read(p), /enablePush=\{enableWebPush\}/, p);
   assert.match(read('../../../_pages/likes/ui/LikesClient.tsx'), /void enableWebPush\(toast\)/);
 });

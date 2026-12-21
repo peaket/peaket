@@ -14,7 +14,7 @@ import { PicturePoster } from '@/shared/ui/PicturePoster';
 // 정규화만 쓴다. 자동완성 모듈(후보 바꾸기)을 이 화면 덩어리에 끌어들이지 않게 패키지의 거르기 경로에서 바로 가져온다(첫 JS, docs/frontend.md §5.8)
 import { normalizeInput } from '@peaket/search-normalize/refine';
 import { searchQuality } from '@/widgets/app-shell/model/search-quality-client';
-import { hasFilters, josa, NO_FILTERS, pageNumbers, readQuery, searchUrl, toApiParams, toResultView, type CardStatus, type ResultCard, type ResultView, type SearchQuery } from '../model/search';
+import { hasFilters, josa, NO_FILTERS, pageNumbers, readQuery, SEARCH_SKELETON_MIN_MS, searchUrl, toApiParams, toResultView, type CardStatus, type ResultCard, type ResultView, type SearchQuery } from '../model/search';
 import { FilterChips, FilterPanel } from './Filters';
 import { SortSelect } from './SortSelect';
 
@@ -28,31 +28,64 @@ const STATUS_BADGE: Record<CardStatus, { text: string; cls: string }> = {
 /** 결과 수 제목: 휴대폰 t-md 굵게 · 태블릿 t-lg · 데스크톱 t-xl */
 const H_RES = 't-md fw-b md:text-xl md:leading-[27px] lg:text-2xl lg:leading-8';
 
+/** 서버 결과가 도착하기 전까지의 화면. 이미 결과가 있으면 그 결과를 그대로 두고 pending만 참으로 둔다 */
+type Shown = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; view: ResultView; key: string; pending: boolean };
+
 /** 어느 주소(key)의 결과인지 함께 둔다. 주소가 바뀐 직후 옛 결과를 새 주소와 섞어 그리지 않는다(뒤로 가기 때 옛 쪽 수로 주소를 덮어쓰던 결함) */
-type State = { key: string } & ({ kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; view: ResultView });
+type State =
+  | { key: string; kind: 'loading'; previous?: { key: string; view: ResultView } }
+  | { key: string; kind: 'error' }
+  | { key: string; kind: 'ready'; view: ResultView };
 
 /** 주소의 검색 조건으로 검색 API를 부른다(같은 조건이면 다시 부르지 않는다, retry를 올리면 다시 부른다) */
-function useSearch(query: SearchQuery, key: string, retry: number): State {
+function useSearch(query: SearchQuery, key: string, retry: number): Shown {
   const [state, setState] = useState<State>({ key, kind: 'loading' });
+  const ready = useRef<{ key: string; view: ResultView } | null>(null);
   useEffect(() => {
     const ctrl = new AbortController();
-    setState({ key, kind: 'loading' });
+    const startedAt = performance.now();
+    const previous = ready.current;
+    // 처음 보는 검색만 뼈대를 보여 주고, 이미 그린 결과가 있으면 새 결과가 올 때까지 그대로 둔다(정렬·필터 변경에 깜빡임 없음)
+    setState((cur) => {
+      if (previous) return { key, kind: 'loading', previous };
+      if (cur.kind === 'ready') return { key, kind: 'loading', previous: { key: cur.key, view: cur.view } };
+      return { key, kind: 'loading' };
+    });
+    const apply = (next: State) => {
+      if (ctrl.signal.aborted) return;
+      ready.current = next.kind === 'ready' ? { key: next.key, view: next.view } : null;
+      setState(next);
+    };
+    const settle = (next: State) => {
+      // 첫 결과만 최소 0.6초 뼈대를 보여 짧은 깜빡임을 막는다. 이미 결과를 보여 주는 중이면 바로 바꾼다
+      const wait = previous ? 0 : Math.max(0, SEARCH_SKELETON_MIN_MS - (performance.now() - startedAt));
+      if (wait === 0) {
+        apply(next);
+        return;
+      }
+      const timer = setTimeout(() => apply(next), wait);
+      ctrl.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    };
     void (async () => {
       try {
         const [{ listSearchResults }, api] = await Promise.all([import('@peaket/api-client/endpoints/catalog'), import('@/shared/api')]);
         api.ensureBrowserApi();
         const r = await listSearchResults(toApiParams(query), { signal: ctrl.signal });
-        if (!ctrl.signal.aborted) setState({ key, kind: 'ready', view: toResultView(r.data) });
+        if (!ctrl.signal.aborted) settle({ key, kind: 'ready', view: toResultView(r.data) });
       } catch {
-        if (!ctrl.signal.aborted) setState({ key, kind: 'error' });
+        if (!ctrl.signal.aborted) settle({ key, kind: 'error' });
       }
     })();
     return () => ctrl.abort();
     // key가 검색 조건 전체다(query는 그때마다 새 객체)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, retry]);
-  // 다른 주소의 결과는 아직 불러오는 중으로 본다
-  return state.key === key ? state : { key, kind: 'loading' };
+  return useMemo<Shown>(() => {
+    if (state.kind === 'ready') return { kind: 'ready', view: state.view, key: state.key, pending: state.key !== key };
+    if (state.kind === 'loading' && state.previous) return { kind: 'ready', view: state.previous.view, key: state.previous.key, pending: true };
+    if (state.kind === 'error' && state.key !== key) return { kind: 'loading' };
+    return state.kind === 'error' ? { kind: 'error' } : { kind: 'loading' };
+  }, [state, key]);
 }
 
 export function SearchResults() {
@@ -64,28 +97,28 @@ export function SearchResults() {
   useEffect(() => {
     window.dispatchEvent(new Event(SEARCH_QUERY_SYNC_EVENT));
   }, [key]);
-  const state = useSearch(query, key, retry);
+  const shown = useSearch(query, key, retry);
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
   /** 쪽 번호 링크를 눌러 이동한 주소(그 결과가 오면 초점을 옮긴다. 필터 변경과 가른다) */
   const pagedTo = useRef<string | null>(null);
 
-  // 없는 쪽이면 마지막 쪽을 보인다(d5 §5.3). 이 주소의 결과로만 판정한다
+  // 없는 쪽이면 마지막 쪽을 보인다(d5 §5.3). 새 주소의 결과로만 판정한다
   useEffect(() => {
-    if (state.kind === 'ready' && state.key === key && state.view.pages > 0 && query.page > state.view.pages) router.replace(searchUrl(query, { page: state.view.pages }), { scroll: false });
-  }, [state, key, query, router]);
+    if (shown.kind === 'ready' && !shown.pending && shown.view.pages > 0 && query.page > shown.view.pages) router.replace(searchUrl(query, { page: shown.view.pages }), { scroll: false });
+  }, [shown, query, router]);
   // 쪽을 바꾸면 새 결과가 온 뒤 결과 맨 위로, 초점은 결과 수 제목으로(d5 §5.3)
   useEffect(() => {
-    if (state.kind !== 'ready' || pagedTo.current !== key) return;
+    if (shown.kind !== 'ready' || shown.pending || pagedTo.current !== key) return;
     pagedTo.current = null;
     heading.current?.scrollIntoView({ block: 'start' });
     heading.current?.focus({ preventScroll: true });
-  }, [state, key]);
+  }, [shown, key]);
   const onPage = (href: string) => {
     pagedTo.current = new URLSearchParams(href.split('?')[1] ?? '').toString();
   };
 
-  const names = state.kind === 'ready' ? { placeName: state.view.placeName, artistName: state.view.artistName } : {};
+  const names = shown.kind === 'ready' ? { placeNames: shown.view.placeNames } : {};
   return (
     <div className="mx-auto w-full max-w-[1216px] lg:grid lg:grid-cols-12 lg:items-start lg:gap-x-6">
       <div className="lg:hidden">
@@ -93,9 +126,9 @@ export function SearchResults() {
       </div>
       <FilterPanel query={query} {...names} className="hidden lg:col-span-3 lg:block" />
       <section className="col gap-3.5 px-4 pt-5 md:gap-4 md:px-0 md:pt-6 lg:col-span-9 lg:pt-0" aria-labelledby="h-res">
-        {state.kind === 'loading' ? (
+        {shown.kind === 'loading' ? (
           <ResultsSkeleton />
-        ) : state.kind === 'error' ? (
+        ) : shown.kind === 'error' ? (
           <div className="col gap-2 md:gap-4">
             <h2 className={H_RES} id="h-res" tabIndex={-1} ref={heading}>
               검색 결과
@@ -112,7 +145,7 @@ export function SearchResults() {
             </div>
           </div>
         ) : (
-          <Results v={state.view} query={query} heading={heading} onPage={onPage} />
+          <Results v={shown.view} query={query} heading={heading} onPage={onPage} fresh={!shown.pending} />
         )}
       </section>
     </div>
@@ -165,12 +198,19 @@ export function ResultsSkeleton() {
   );
 }
 
-function Results({ v, query, heading, onPage }: { v: ResultView; query: SearchQuery; heading: React.RefObject<HTMLHeadingElement | null>; onPage: (href: string) => void }) {
+function Results({ v, query, heading, onPage, fresh }: { v: ResultView; query: SearchQuery; heading: React.RefObject<HTMLHeadingElement | null>; onPage: (href: string) => void; fresh: boolean }) {
   // 검색 품질 사건(검색어는 모듈 안에서 견주기만 하고 보내지 않는다, docs/features/search.md §11). 바로 다시 찾음은 모듈이 센다
-  useEffect(() => searchQuality().resultsShown(v.total === 0, normalizeInput(query.q)), [v, query.q]);
+  useEffect(() => {
+    if (fresh) searchQuality().resultsShown(v.total === 0, normalizeInput(query.q));
+  }, [v, query.q, fresh]);
   if (v.total === 0) {
     return (
       <>
+        {!fresh ? (
+          <p className="sr-only" role="status">
+            검색 결과를 불러오는 중
+          </p>
+        ) : null}
         <div className="col gap-2 md:gap-4">
           <h2 className={H_RES} id="h-res" tabIndex={-1} ref={heading}>
             검색 결과 <span className="num">0</span>개
@@ -206,7 +246,12 @@ function Results({ v, query, heading, onPage }: { v: ResultView; query: SearchQu
   }
   return (
     <>
-      <div className="col gap-3.5 md:gap-4 lg:gap-6">
+      {!fresh ? (
+        <p className="sr-only" role="status">
+          검색 결과를 불러오는 중
+        </p>
+      ) : null}
+      <div className="col gap-3.5 md:gap-4 lg:gap-6" aria-busy={fresh ? undefined : true}>
         <div className="row between gap-2 md:gap-3 lg:gap-4">
           <h2 className={H_RES} id="h-res" tabIndex={-1} ref={heading}>
             검색 결과 <span className="num">{v.total.toLocaleString('ko-KR')}</span>

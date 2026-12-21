@@ -5,7 +5,7 @@ import { register } from 'node:module';
 import { test } from 'node:test';
 
 register('../../../shared/lib/test-ts-resolve.mjs', import.meta.url);
-const { isShopProductId, linkedEventHrefOf, loadFailureOf, pickupOptionsOf, salePeriodTextOf } = await import('./detail.ts');
+const { isShopProductId, linkedEventHrefOf, loadFailureOf, pickupGuideOf, pickupOptionsOf, salePeriodTextOf } = await import('./detail.ts');
 const { toProductDetail } = await import('../../../entities/product/model.ts');
 
 const PRODUCT_ID = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
@@ -112,6 +112,39 @@ test('WEB-SHOP ① 수령 방식 고르기는 응답의 fulfillments·pickupSlot
   );
   // 부가 상품(월렛 이용권)은 수령 방식이 없다
   assert.deepEqual(pickupOptionsOf(toProductDetail(product({ fulfillments: ['WALLET'], pickupSlots: [] })), true), []);
+});
+
+test('WEB-SHOP ① 현장 수령 안내는 공연장·공연 일시·수령 시간대를 공연별로 묶는다', () => {
+  const d = toProductDetail(
+    product({
+      pickupEvents: [
+        {
+          eventId: EVENT_ID,
+          title: 'LUMEN 콘서트 2026 서울',
+          startsAt: '2026-11-20T10:00:00.000Z',
+          placeName: '피켓 아레나',
+          placeAddress: '서울특별시 예시구 아레나로 1',
+        },
+      ],
+    }),
+  );
+  const guide = pickupGuideOf(d);
+  assert.equal(guide.hasPickup, true);
+  assert.equal(guide.events.length, 1);
+  assert.equal(guide.events[0].eventId, EVENT_ID);
+  assert.equal(guide.events[0].title, 'LUMEN 콘서트 2026 서울');
+  assert.equal(guide.events[0].placeName, '피켓 아레나');
+  assert.equal(guide.events[0].placeAddress, '서울특별시 예시구 아레나로 1');
+  assert.equal(guide.events[0].startsAtText, '11/20(금) 19:00');
+  assert.deepEqual(
+    guide.events[0].slots.map((s) => [s.id, s.timeText, s.ticketHoldersOnly]),
+    [
+      [SLOT_WITH_TICKET, '11/20(금) 15:00 ~ 16:30', true],
+      [SLOT_OPEN, '11/20(금) 17:00 ~ 18:00', false],
+    ],
+  );
+  // 현장 수령이 없는 상품은 안내를 그리지 않는다
+  assert.deepEqual(pickupGuideOf(toProductDetail(product({ fulfillments: ['DELIVERY'], pickupSlots: [] }))), { hasPickup: false, events: [] });
 });
 
 test('WEB-SHOP ④⑤ 404는 없는 상품, 5xx는 문의 번호가 있는 오류 화면이다', () => {

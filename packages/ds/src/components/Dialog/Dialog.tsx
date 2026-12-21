@@ -33,6 +33,8 @@ export interface DialogProps {
   iconTone?: DialogIconTone;
   /** stack: 아이콘을 제목 위에(56px) · inline: 제목 왼쪽에(44px, 관제 위험 확인) */
   iconPlacement?: 'stack' | 'inline';
+  /** 제목 위 아이콘이 있으면 휴대폰 시트에서 가운데 정렬한다(기본). 'start'는 모든 크기에서 왼쪽 정렬(폼·목록·안내문) */
+  align?: 'start' | 'center';
   /** 제목 줄 오른쪽(타이머 등, inline일 때) */
   titleAside?: ReactNode;
   children?: ReactNode;
@@ -69,6 +71,7 @@ export function Dialog({
   icon,
   iconTone = 'neutral',
   iconPlacement = 'stack',
+  align,
   titleAside,
   children,
   actions,
@@ -113,11 +116,12 @@ export function Dialog({
 
   if (!open) return null;
 
+  const center = align === 'center' || (align === undefined && Boolean(icon) && iconPlacement === 'stack');
   const iconSize = iconPlacement === 'inline' ? 44 : 56;
   const iconEl = icon ? (
     <span
       className={cx('state-icon', iconTone !== 'neutral' && `is-${iconTone}`)}
-      style={{ width: iconSize, height: iconSize, flex: 'none', ...(sheet && iconPlacement === 'stack' ? { alignSelf: 'flex-start' } : null) }}
+      style={{ width: iconSize, height: iconSize, flex: 'none' }}
     >
       <Icon name={icon} />
     </span>
@@ -157,7 +161,7 @@ export function Dialog({
       <DialogPositioner ref={scrimRef} className={cx('scrim', sheet && 'bottom')} style={{ position: 'fixed', ...(sheet ? null : { overflowY: 'auto' }) }}>
           <DialogContent
             ref={panelRef}
-            className={cx(sheet ? 'sheet' : 'dialog', className)}
+            className={cx(sheet ? 'sheet' : 'dialog', center && 'is-status', className)}
             aria-labelledby={titleId}
             aria-describedby={[description ? descId : '', describedBy ?? ''].filter(Boolean).join(' ') || undefined}
             tabIndex={-1}

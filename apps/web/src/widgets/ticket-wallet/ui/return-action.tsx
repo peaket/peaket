@@ -3,7 +3,7 @@
 // (docs/frontend.md §5.8 월렛 첫 JS 예산, CI 실행 45240606103).
 import { useId, useState } from 'react';
 import { NoticeBanner } from '@peaket/ds/NoticeBanner';
-import { WebShellModal } from '@peaket/ds/WebShell';
+import { WebShellModal, webModalButtonClass } from '@peaket/ds/WebShell';
 import { ORIGINS } from '@/shared/config/origins';
 import { submitReauthForm } from '@/shared/lib/reauth-return';
 import { reauthProviderFor, returnReauthTarget } from '../model/transfer-rules';
@@ -50,7 +50,24 @@ export function ReturnAction({ ticketId, eventId }: { ticketId: string; eventId:
       <button className="btn btn-outline btn-sm" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         결제자에게 돌려주기
       </button>
-      <WebShellModal open={open} onClose={() => setOpen(false)} title="돌려주면 이 휴대폰의 입장 키가 지워집니다" describedBy={descId} icon={<i className="ic ic-undo" aria-hidden="true" />} iconTone="warning">
+      <WebShellModal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="돌려주면 이 휴대폰의 입장 키가 지워집니다"
+        describedBy={descId}
+        icon={<i className="ic ic-undo" aria-hidden="true" />}
+        iconTone="warning"
+        actions={
+          <>
+            <button className={webModalButtonClass('primary')} type="button" disabled={busy} onClick={() => void start()}>
+              돌려주기
+            </button>
+            <button className={webModalButtonClass('ghost')} type="button" onClick={() => setOpen(false)}>
+              닫기
+            </button>
+          </>
+        }
+      >
         <p className="t-sm" id={descId}>
           돌려주기 전에 다시 로그인하며, 입장이 시작되면 돌려줄 수 없습니다.
         </p>
@@ -59,14 +76,6 @@ export function ReturnAction({ ticketId, eventId }: { ticketId: string; eventId:
             {notice}
           </NoticeBanner>
         ) : null}
-        <div className="col gap-2 md:flex-row-reverse md:flex-wrap md:items-center md:justify-start">
-          <button className="btn btn-primary btn-lg btn-block md:inline-flex md:w-auto" type="button" disabled={busy} onClick={() => void start()}>
-            돌려주기
-          </button>
-          <button className="btn btn-ghost btn-block md:inline-flex md:w-auto" type="button" onClick={() => setOpen(false)}>
-            닫기
-          </button>
-        </div>
       </WebShellModal>
     </>
   );

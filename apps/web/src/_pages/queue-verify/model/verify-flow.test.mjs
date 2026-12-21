@@ -270,6 +270,11 @@ test('통과(차례 지남) 뒤 입장 확정이 ADMITTED면 입장 값을 탭 �
   assert.deepEqual(adm.serverEcdhPublicKey, admitted.body.serverEcdhPublicKey);
   assert.equal(typeof adm.receivedAt, 'number');
   assert.equal(a.local.getItem('peaket.queue.e1'), null, '입장했으면 이 회차의 대기 값을 지운다(대기실과 같다, ADR-0207 결정 8)');
+  assert.deepEqual(JSON.parse(a.local.getItem('peaket.queue.e1.resume')), {
+    queueTicket: 'qt-1',
+    untilMs: Date.parse('2026-11-10T04:00:00.000Z'),
+    savedAt: NOW,
+  }, '닫힌 탭에서 돌아올 재입장 대기표를 남긴다');
   assert.equal(a.session.getItem('peaket.queue.e1.firstAhead'), null);
   await a.run(1000);
   assert.deepEqual(a.navs, ['/booking/e1/seats']);

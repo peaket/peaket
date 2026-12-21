@@ -5,8 +5,8 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { QuantityStepper } from '@/entities/cart';
-import { useShopCart, removeFromShopCart, setShopCartQuantity, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineMeta, shopCartLineProblem, shopCartSubtotal, updateShopCartLines } from '@/entities/product/browser';
-import { won } from '@/entities/product';
+import { useShopCart, removeFromShopCart, setShopCartQuantity, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineMeta, shopCartLineProblem, shopCartSubtotal, updateShopCartLines, writeShopCheckoutSelection } from '@/entities/product/browser';
+import { CartThumbnail, productHref, won } from '@/entities/product';
 import { fetchCartProduct } from '../api/product';
 import { refreshShopCartLines } from '../model/refresh';
 
@@ -17,7 +17,16 @@ export function ShopCartLive() {
   const groups = shopCartGroups(lines);
   const [notice, setNotice] = useState<{ text: string; tone: 'danger' | 'warning' } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [unselected, setUnselected] = useState<Set<string>>(() => new Set());
   const didRefresh = useRef(false);
+
+  useEffect(() => {
+    setUnselected((prev) => {
+      const ids = new Set(lines.map((l) => l.id));
+      const next = new Set([...prev].filter((id) => ids.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [lines]);
 
   // 장바구니를 열 때 한 번 서버 가격·재고·수령 시간대를 다시 읽는다(결제 금액의 최종 판단은 주문 API가 한다)
   useEffect(() => {
@@ -41,6 +50,15 @@ export function ShopCartLive() {
       live = false;
     };
   }, [lines]);
+
+  const selectedIds = new Set(lines.filter((l) => !unselected.has(l.id)).map((l) => l.id));
+  const toggleLine = (id: string, checked: boolean) =>
+    setUnselected((prev) => {
+      const next = new Set(prev);
+      if (checked) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   if (groups.length === 0) {
     return (
@@ -72,7 +90,9 @@ export function ShopCartLive() {
       ) : null}
 
       {groups.map((g, gi) => {
-        const problems = shopCartGroupProblems(g);
+        const picked = g.lines.filter((l) => selectedIds.has(l.id));
+        const selectedGroup = { ...g, lines: picked, shippingFee: g.kind === 'ship' && picked.length > 0 ? Math.max(0, ...picked.map((l) => l.shippingFee ?? 0)) : 0 };
+        const problems = shopCartGroupProblems(selectedGroup);
         return (
           <section className={GROUP_CARD} key={g.id} aria-labelledby={`cart-h-${gi}`}>
             <div className="col" style={{ gap: 2 }}>
@@ -85,22 +105,41 @@ export function ShopCartLive() {
             <ul className="col">
               {g.lines.map((l, li) => {
                 const problem = shopCartLineProblem(l);
+                const checked = selectedIds.has(l.id);
                 return (
                   <li className="li" style={{ alignItems: 'flex-start' }} key={l.id}>
-                    <span className="card-flat center muted" style={{ width: 64, height: 64, flex: 'none' }} aria-hidden="true">
-                      <i className={`ic ic-${l.icon} ic-24`} />
-                    </span>
+                    <input
+                      className="cb"
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => toggleLine(l.id, e.target.checked)}
+                      aria-label={`${l.title} 선택`}
+                      style={{ marginTop: 20 }}
+                    />
+                    <Link
+                      className="shrink-0"
+                      href={productHref(l.productId)}
+                      aria-label={`${l.title} 상세 보기`}
+                      style={{ display: 'block', flex: 'none' }}
+                    >
+                      <CartThumbnail
+                        title={l.title}
+                        icon={l.icon}
+                        {...(l.imageUrl ? { imageUrl: l.imageUrl } : {})}
+                        {...(l.imageAlt ? { imageAlt: l.imageAlt } : {})}
+                      />
+                    </Link>
                     <span className="col grow" style={{ gap: 8 }}>
-                      <span className="col" style={{ gap: 2 }}>
+                      <Link className="col" href={productHref(l.productId)} style={{ gap: 2, color: 'inherit' }}>
                         <span className="t-sm fw-b">{l.title}</span>
                         <span className="li-sub">{shopCartLineMeta(l, false)}</span>
                         <span className="t-sm fw-b num">{won(l.unitPrice * l.quantity)}</span>
-                        {problem ? (
-                          <span className="t-xs" style={{ color: 'var(--danger)' }} role="status">
-                            {problem}
-                          </span>
-                        ) : null}
-                      </span>
+                      </Link>
+                      {problem ? (
+                        <span className="t-xs" style={{ color: 'var(--danger)' }} role="status">
+                          {problem}
+                        </span>
+                      ) : null}
                       <QuantityStepper
                         label={`${l.title} 수량`}
                         value={l.quantity}
@@ -131,38 +170,49 @@ export function ShopCartLive() {
 
             <dl className="kv" aria-label={`${g.title} 합계`}>
               <dt>상품 금액</dt>
-              <dd>{won(shopCartSubtotal(g))}</dd>
+              <dd>{won(shopCartSubtotal(selectedGroup))}</dd>
               {g.kind === 'ship' ? (
                 <>
                   <dt>배송비</dt>
-                  <dd>{won(g.shippingFee)}</dd>
+                  <dd>{won(selectedGroup.shippingFee)}</dd>
                 </>
               ) : null}
               <dt className="kv-total">결제 예정 금액</dt>
-              <dd className="kv-total">{won(shopCartGroupTotal(g))}</dd>
+              <dd className="kv-total">{won(shopCartGroupTotal(selectedGroup))}</dd>
             </dl>
 
             {problems.length > 0 ? (
               <div className="banner banner-warning" role="alert">
                 <i className="ic ic-alert-circle" aria-hidden="true" />
                 <div className="banner-body">
-                  <span className="banner-title">이 묶음은 지금 주문할 수 없습니다</span>
+                  <span className="banner-title">선택한 상품은 지금 주문할 수 없습니다</span>
                   {problems.join(' · ')}
                 </div>
               </div>
-            ) : (
-              <Link className="btn btn-outline btn-block" href={`/shop/checkout?group=${encodeURIComponent(g.id)}`}>
-                이 묶음 주문하기
-              </Link>
-            )}
+            ) : null}
           </section>
         );
       })}
 
       <p className="hint">{refreshing ? '최신 가격을 확인하고 있습니다' : '가격은 서버가 계산하며, 결제 금액은 결제창에서 다시 확인합니다.'}</p>
-      <Link className="btn btn-primary btn-lg btn-block" href="/shop/checkout">
-        주문서로 가기
-      </Link>
+      {selectedIds.size === 0 ? (
+        <>
+          <button className="btn btn-primary btn-lg btn-block" type="button" disabled aria-describedby="cart-pick-why">
+            주문서로 가기
+          </button>
+          <p className="hint" id="cart-pick-why" role="status">
+            주문할 상품을 하나 이상 선택해 주세요
+          </p>
+        </>
+      ) : (
+        <Link
+          className="btn btn-primary btn-lg btn-block"
+          href="/shop/checkout?picked=1"
+          onClick={() => writeShopCheckoutSelection(lines.filter((l) => selectedIds.has(l.id)).map((l) => l.id))}
+        >
+          주문서로 가기
+        </Link>
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import {
   appealLiveProblem,
   findFraudAppeal,
@@ -67,7 +68,7 @@ export function AppealLive({ id }: { id: string }) {
     wasOffline.current = offline;
   }, [offline, load.kind, fetchTarget]);
 
-  if (load.kind === 'loading') return <p className="state">불러오는 중입니다</p>;
+  if (load.kind === 'loading') return <PageLoadingSkeleton label="소명 정보를 불러오는 중" lines={3} />;
   if (load.kind === 'login') {
     return (
       <p className="state">

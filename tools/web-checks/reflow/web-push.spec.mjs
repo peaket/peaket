@@ -1,5 +1,5 @@
 // 웹 푸시 구독이 로그아웃과 월렛 정리를 넘어 남는지 실제 브라우저(Chromium)에서 본다(docs/frontend.md §6 FE-T43·§5.4·§5.14.4, ADR-0363 결정 6·7·8,
-// BUILD_ORDER GAT-040, F-05-1). 운영 빌드의 소비자 웹(셸의 계정 메뉴 → 로그아웃 대화상자 → '이 기기의 입장 키도 지우기')을 실제로 누른다.
+// BUILD_ORDER GAT-040, F-05-1). 운영 빌드의 소비자 웹(셸의 계정 메뉴 → 로그아웃 대화상자 → '이 기기의 티켓 QR도 지우기')을 실제로 누른다.
 // - 진짜인 것: 웹 푸시 워커(/push/sw.js)·월렛 워커(/my/tickets/sw.js) 등록, Cache Storage, IndexedDB, 셸의 정리 루틴, 킬 스위치 워커(실행 값 kill로 띄운 서버).
 // - 바깥 서비스 대역: 브라우저의 푸시 서비스(PushManager.subscribe·getSubscription만 addInitScript로 고정 구독을 돌려주게 바꾼다, 계획 §6),
 //   팬 API(api.peaket.example: 팬 계정 요약은 가짜 API의 계약 모양을 그대로 넘기고, 웹 푸시 등록·해제는 차례만 기록한다),
@@ -92,15 +92,36 @@ test('FE-T43 기본 폭: 로그아웃(입장 키 지우기)과 킬 스위치 뒤
   await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/my/tickets'))?.active?.state ?? null), { timeout: 30_000 }).toMatch(/^(activating|activated)$/);
   await subscribePush(page);
   await page.evaluate(async () => (await caches.open('wallet-shell-f051')).put('/f051-probe', new Response('x')));
+  // ADR-0488: 이 기기에 티켓·입장 키가 있어야 로그아웃할 때 티켓 QR을 지울지 묻는 대화상자가 뜬다
+  await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('peaket-wallet');
+      request.onupgradeneeded = () => {
+        const d = request.result;
+        if (!d.objectStoreNames.contains('deviceKeys')) d.createObjectStore('deviceKeys', { keyPath: 'ticketId' });
+        if (!d.objectStoreNames.contains('tickets')) d.createObjectStore('tickets', { keyPath: 'ticketId' });
+        if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'id' });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('deviceKeys', 'readwrite');
+      tx.objectStore('deviceKeys').put({ ticketId: 'f051-ticket', keyId: 'f051-key-id', createdAt: Date.now(), reason: 'ISSUE', registration: 'REGISTERED' });
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  });
   expect(await registrations(page)).toEqual(['/my/tickets', '/push/']);
 
-  // 셸: 계정 메뉴 → 로그아웃 → 입장 키도 지우기 → 로그아웃
+  // 셸: 계정 메뉴 → 로그아웃 → 티켓 QR도 지우기 → 로그아웃
   // CIFIXWEB ②: 단추 이름은 보이는 글(사용자 이름)로 시작하고 화면 낭독기용 ' 계정 메뉴'로 끝난다(WCAG 2.5.3 '이름에 보이는 글 포함',
   // packages/ds WebShell AccountMenu). 그래서 시작 맞춤(^)이 아니라 끝 맞춤으로 찾는다
   await page.getByRole('button', { name: /계정 메뉴$/ }).click();
   await page.getByRole('menuitem', { name: '로그아웃' }).click();
   const dialog = page.getByRole('dialog', { name: '로그아웃합니다' });
-  await dialog.getByRole('checkbox', { name: '이 기기의 입장 키도 지우기' }).check();
+  await dialog.getByRole('checkbox', { name: '이 기기의 티켓 QR도 지우기' }).check();
   await dialog.getByRole('button', { name: '로그아웃', exact: true }).click();
   await expect(page).toHaveURL(`${WEB}/`);
 

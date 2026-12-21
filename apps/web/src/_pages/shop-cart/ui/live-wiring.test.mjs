@@ -42,6 +42,14 @@ test('SCR-015 장바구니 ① 실제 화면은 한 곳의 로컬 장바구니�
   assert.match(api, /toProductDetail/);
 });
 
+test('SCR-015 장바구니의 상품 사진과 이름은 상품 상세 링크다', () => {
+  assert.match(live, /productHref\(l\.productId\)/);
+  assert.match(live, /상세 보기/);
+  const groups = readFileSync(new URL('../../../entities/cart/ui/CartGroups.tsx', import.meta.url), 'utf8');
+  assert.match(groups, /\/shop\/\$\{encodeURIComponent\(l\.productId\)\}/);
+  assert.match(groups, /상세 보기/);
+});
+
 test('SCR-015 장바구니 ⑥ ?state=가 없거나 모르는 값이면 실제 화면이다', () => {
   assert.equal(cartPreviewStateOf({}, ['기본', '빈 화면']), undefined);
   assert.equal(cartPreviewStateOf({ state: '기본' }, ['기본', '빈 화면']), '기본');

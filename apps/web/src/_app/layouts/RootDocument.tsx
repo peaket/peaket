@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import { BrowserErrorReporting } from 'peaket-browser-errors';
 import type { Locale } from '@/shared/i18n/catalog';
 import { SEED_COLOR_MODE_SRI } from '../theme/seed-color-mode-sri';
+import { THEME_PREFERENCE_SRI } from '../theme/theme-preference-sri';
 import '../styles/globals.css';
 
 /** <html lang>에 쓰는 이름표. 중국어는 간체다(NFR-024) */
@@ -38,6 +39,7 @@ export function RootDocument({ children, nonce, locale = 'ko' }: { children: Rea
     <html lang={LANG_TAG[locale]} data-seed-color-mode="system" suppressHydrationWarning>
       <head>
         <script src="/seed-color-mode.js" nonce={nonce} integrity={SEED_COLOR_MODE_SRI} />
+        <script src="/theme-preference.js" nonce={nonce} integrity={THEME_PREFERENCE_SRI} />
       </head>
       <body className="pk">
         {/* 오류 수집은 화면을 그리지 않는다. 공개 DSN이 없는 빌드에서는 빈 조각이다(빌드 별칭, src/_app/telemetry/build-alias.mjs) */}

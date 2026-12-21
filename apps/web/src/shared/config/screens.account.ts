@@ -295,6 +295,6 @@ export const ACCOUNT_SCREENS: readonly WebScreen[] = [
     group: 'request',
     owner: 'account',
     states: SCR061_STATES,
-    note: "셸 메뉴 '현장 근무'와 초대 수락 뒤에 온다. 안내 줄의 '스캐너 화면'은 스캐너 앱 로그인(3003)으로 잇는다",
+    note: "팬 웹 계정 메뉴에는 노출하지 않고 초대 수락 뒤와 스태프 전용 경로로 온다. 안내 줄의 '스캐너 화면'은 스캐너 앱 로그인(3003)으로 잇는다",
   },
 ];

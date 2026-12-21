@@ -114,7 +114,7 @@ const broadcaster = (log) => (channel, message) => {
   ch.close();
 };
 
-test('FE-T47 ① 체크 없이 로그아웃하면 로그아웃 값이 지워지고 기기 식별값·최근 검색어·peaket-wallet·월렛 워커·캐시는 남으며 웹 푸시 DELETE가 POST /logout보다 먼저다 [ASVS v5.0.0-14.3.1]', async () => {
+test('FE-T47 ① 로그아웃하면 묻지 않고 peaket-wallet(티켓 화면 캐시)만 지우며 입장 기기 키는 남고, 웹 푸시 DELETE가 POST /logout보다 먼저다 [ASVS v5.0.0-14.3.1]', async () => {
   const log = [];
   const t = tab(log, { pushUnbind: pushUnbind(log), broadcast: broadcaster(log) });
   const other = otherTab();
@@ -122,7 +122,7 @@ test('FE-T47 ① 체크 없이 로그아웃하면 로그아웃 값이 지워지�
     const r = await runLogoutCleanup(t.deps, { wallet: false, server: true });
     assert.deepEqual(r, { push: 'done', server: 'ok' });
     assertLogoutCleared(t, '이 탭');
-    assert.equal(t.dbs.has('peaket-wallet'), true);
+    assert.equal(t.dbs.has('peaket-wallet'), false);
     assert.deepEqual([...t.regs.keys()].sort(), [`${ORIGIN}/my/tickets`, `${ORIGIN}/push/`]);
     assert.equal(t.cacheNames.has('wallet-shell-10'), true);
     // 차례: 웹 푸시 DELETE → 저장물 → 다른 탭 알림 → 서버 로그아웃(저장물은 이미 지웠다)
@@ -133,14 +133,14 @@ test('FE-T47 ① 체크 없이 로그아웃하면 로그아웃 값이 지워지�
     assert.equal(log.at(-1), 'fetch:POST /logout:cleared');
     assert.equal(await other.done, 'login');
     assertLogoutCleared(other.t, '다른 탭');
-    assert.equal(other.t.dbs.has('peaket-wallet'), true, '다른 탭은 월렛 키를 지우지 않는다');
+    assert.equal(other.t.dbs.has('peaket-wallet'), false, '다른 탭도 티켓 화면 캐시를 지운다');
     assert.equal(other.log.some((l) => l.startsWith('fetch:') || l === 'push:DELETE'), false, '다른 탭은 서버를 부르지 않는다');
   } finally {
     other.close();
   }
 });
 
-test('FE-T47 ② 체크하면 peaket-wallet·월렛 등록·wallet-shell- 캐시가 지워지고 /push/ 등록은 남는다 [ASVS v5.0.0-14.3.1]', async () => {
+test('FE-T47 ② 명시적 월렛 정리(wallet: true)는 월렛 워커·wallet-shell- 캐시까지 지우고 /push/ 등록은 남긴다 [ASVS v5.0.0-14.3.1]', async () => {
   const log = [];
   const t = tab(log, { pushUnbind: pushUnbind(log), broadcast: broadcaster(log) });
   const other = otherTab();
@@ -152,9 +152,9 @@ test('FE-T47 ② 체크하면 peaket-wallet·월렛 등록·wallet-shell- 캐시
     assert.deepEqual([...t.regs.keys()], [`${ORIGIN}/push/`]);
     assert.deepEqual([...t.cacheNames], ['other-app-cache']);
     assert.ok(log.indexOf('push:DELETE') < log.findIndex((l) => l.startsWith('fetch:')));
-    // 다른 탭은 3번을 하지 않는다(그 탭이 고르지 않았다)
+    // 다른 탭은 3번을 하지 않는다(그 탭이 고르지 않았다). 티켓 화면 캐시는 지운다
     await other.done;
-    assert.equal(other.t.dbs.has('peaket-wallet'), true);
+    assert.equal(other.t.dbs.has('peaket-wallet'), false);
     assert.equal(other.t.regs.size, 2);
     assert.equal(other.t.cacheNames.has('wallet-shell-10'), true);
   } finally {
@@ -185,7 +185,7 @@ test('FE-T47 ④ 서버 로그아웃이 503·연결 실패면 다시 시도를 �
   }
   // 셸 대화상자가 실패면 대화상자 안에서 다시 시도를 안내한다(홈으로 가지 않는다). 셸은 늦게 싣는 배선 모듈(widgets/app-shell/model/session-wiring.ts)로
   // 이 루틴을 부른다(첫 JS 예산, 커밋 0ed6e470a). 배선의 동작(차례·이동·다시 시도)은 widgets/app-shell/model/session-wiring.test.mjs가 본다.
-  // 여기서는 배선이 대화상자의 '이 기기의 입장 키도 지우기'를 3번에 넘기고 서버 로그아웃까지 하는지(부르는 쪽이 결과를 쓰는가)만 본다
+  // 여기서는 배선이 대화상자의 '이 기기의 티켓 QR도 지우기'를 3번에 넘기고 서버 로그아웃까지 하는지(부르는 쪽이 결과를 쓰는가)만 본다
   const { readFileSync } = await import('node:fs');
   const wiring = readFileSync(new URL('../../widgets/app-shell/model/session-wiring.ts', import.meta.url), 'utf8');
   assert.match(wiring, /logoutCleanup\(\{ wallet: clearEntryKeys, server: true, pushUnbind: /);
@@ -200,7 +200,7 @@ test('FE-T47 ⑤ 탈퇴 204·계정 흡수는 대화상자 없이 ①과 같이 
     assert.equal(r.server, 'skipped');
     assertLogoutCleared(t, '탈퇴·흡수');
     assert.equal(t.session.m.has('peaket.providers.merged'), true);
-    assert.equal(t.dbs.has('peaket-wallet'), true, '월렛 입장 키는 기본대로 남긴다');
+    assert.equal(t.dbs.has('peaket-wallet'), false, '로그아웃 정리는 티켓 화면 캐시를 지운다');
     assert.equal(log.some((l) => l.startsWith('fetch:')), false, '서버 로그아웃을 보냈다');
     assert.equal(await other.done, 'login');
     assertLogoutCleared(other.t, '다른 탭');

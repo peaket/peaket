@@ -96,3 +96,29 @@ test('WEB-SHOP ⑥ ?state= 미리보기 보드는 목업 상품으로 그대로 
   assert.match(preview, /<ProductPurchaseProvider product=\{p\} pickupOptions=\{pickupChoices\} preview>/);
   assert.match(preview, /<PurchaseForm \/>/);
 });
+
+test('WEB-SHOP ⑦ 비로그인 바로 구매는 로그인으로 돌려보내고 장바구니 담기는 그대로다', () => {
+  assert.match(actions, /useFanSession/);
+  assert.match(actions, /refreshFanSession/);
+  assert.match(actions, /loginHrefAfterRefresh/);
+  assert.match(actions, /current\.status !== 'member'/);
+  assert.match(actions, /router\.push\(loginHrefAfterRefresh\(/);
+  assert.match(actions, /encodeURIComponent\(product\.id\)/);
+});
+
+test('WEB-SHOP ⑧ 상세의 현장 수령 안내는 서버가 읽은 공연 정보로 장소·일시·시간대를 게시한다', () => {
+  assert.match(loader, /getEvent/);
+  assert.match(loader, /pickupEvents/);
+  assert.match(live, /pickupGuideOf\(p\)/);
+  assert.match(live, /PickupGuide/);
+  assert.ok(live.includes('현장 수령 안내'));
+  assert.ok(live.includes('공연장'));
+  assert.ok(live.includes('공연 일시'));
+  assert.ok(live.includes('수령 시간대'));
+});
+
+test('WEB-SHOP ⑧ 취소·반품과 판매자 정보는 데스크톱에서도 위아래로 쌓는다', () => {
+  assert.doesNotMatch(live, /lg:col-span-6/);
+  assert.match(live, /className="col gap-5 md:gap-6 lg:gap-8"[\s\S]*?<RefundSection p=\{p\} \/>[\s\S]*?<SellerSection seller=\{p\.seller\}/);
+  assert.doesNotMatch(preview, /lg:col-span-6/);
+});

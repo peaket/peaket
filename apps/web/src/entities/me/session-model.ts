@@ -6,7 +6,6 @@ export interface FanAccountSummaryLike {
   nickname?: string | null;
   signupCompleted?: boolean;
   verified?: boolean;
-  hasStaffAssignment?: boolean;
 }
 
 export interface FanMember {
@@ -15,7 +14,6 @@ export interface FanMember {
   avatarText: string;
   verified: boolean;
   signupCompleted: boolean;
-  hasStaffAssignment: boolean;
 }
 
 /**
@@ -37,16 +35,15 @@ export function toMember(s: FanAccountSummaryLike): FanMember {
     avatarText: firstGrapheme(name),
     verified: s.verified === true,
     signupCompleted: s.signupCompleted === true,
-    hasStaffAssignment: s.hasStaffAssignment === true,
   };
 }
 
 /** 셸 머리 사용자: undefined는 받기 전(계정 자리를 빈자리로), null은 [로그인] */
-export function shellUserOf(s: FanSession): { name: string; avatarText: string; verified: boolean; hasStaffAssignment: boolean } | null | undefined {
+export function shellUserOf(s: FanSession): { name: string; avatarText: string; verified: boolean } | null | undefined {
   if (s.status === 'loading') return undefined;
   if (s.status !== 'member') return null;
-  const { name, avatarText, verified, hasStaffAssignment } = s.me;
-  return { name, avatarText, verified, hasStaffAssignment };
+  const { name, avatarText, verified } = s.me;
+  return { name, avatarText, verified };
 }
 
 /** 개인 상태로 덮는 예매 단계: 로비 버튼 차례 기다림·로비 열림·오픈 뒤 진입(ADR-0202 결정 3) */

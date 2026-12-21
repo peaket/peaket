@@ -21,6 +21,9 @@ export interface WebFooterProps {
   /** 지금 언어(aria-current) */
   locale?: WebShellLocale;
   renderLink?: RenderLink;
+  /** 지금 화면 테마. onToggleTheme과 함께 주면 언어 메뉴 아래 다크 모드 스위치를 그린다 */
+  theme?: "dark" | "light";
+  onToggleTheme?: () => void;
 }
 
 /** 바닥글 중개자 고지(공연·상품, POL-037·ADR-0062). 문구를 바꾸지 않는다 */
@@ -51,7 +54,7 @@ export function LocaleLinks({ hrefs, locale }: { hrefs: WebFooterHrefs["locales"
   ));
 }
 
-export function WebFooter({ hrefs, businessInfo, locale = "ko", renderLink }: WebFooterProps) {
+export function WebFooter({ hrefs, businessInfo, locale = "ko", renderLink, theme, onToggleTheme }: WebFooterProps) {
   const link = (href: string, children: ReactNode, className?: string) => renderLinkOrAnchor(renderLink, { href, children, className });
   return (
     <footer className="wf md:px-6 md:pt-8 lg:px-0 lg:pt-10 lg:pb-12">
@@ -84,6 +87,22 @@ export function WebFooter({ hrefs, businessInfo, locale = "ko", renderLink }: We
             <span className="sr-only">언어</span>
             <LocaleLinks hrefs={hrefs.locales} locale={locale} />
           </div>
+          {theme && onToggleTheme ? (
+            <div className="row wrap" style={{ gap: "4px 12px" }}>
+              <i className="ic ic-moon ic-16" aria-hidden="true" />
+              <label className="row items-center" style={{ gap: 8, cursor: "pointer" }}>
+                <span className="t-sm">다크 모드</span>
+                <input
+                  className="sw"
+                  type="checkbox"
+                  role="switch"
+                  checked={theme === "dark"}
+                  onChange={onToggleTheme}
+                  aria-label="다크 모드"
+                />
+              </label>
+            </div>
+          ) : null}
         </div>
       </div>
     </footer>

@@ -30,7 +30,7 @@ test('I-T47 조각은 읽자마자 주소에서 지워지고 next에는 경로�
   for (const path of ['/staff/invitations', '/staff/approve', '/staff']) {
     const href = staffLoginHref(path);
     const u = new URL(href, 'https://www.peaket.test');
-    assert.equal(u.pathname, '/login');
+    assert.equal(u.pathname, '/staff/login');
     assert.equal(u.hash, '');
     assert.deepEqual([...u.searchParams.keys()], ['next']);
     assert.equal(u.searchParams.get('next'), path);

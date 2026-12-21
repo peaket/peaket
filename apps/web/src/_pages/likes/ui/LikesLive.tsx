@@ -5,7 +5,6 @@
 // - 실서버 모드에는 목업 카드 fallback·목업 배지를 쓰지 않는다(IR-06). 첫 그리기·로딩·빈·오류를 실제 값으로 그린다.
 // - 찜 해제·다시 찜은 온라인이면 바로 저장하고, 오프라인이면 `peaket.wishQueue`에 마지막 동작만 남긴다.
 // - online·화면 복귀에 대기열을 다시 보낸다. 204만 지우고, 401은 멈추며 4xx·5xx·끊김은 지우지 않고 남긴다(FE-T37·IR-07).
-import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   flushWishQueue,
@@ -14,8 +13,11 @@ import {
   writeStoredWishQueue,
   type WishAction,
 } from '@/features/wish-queue';
+import { useFanSession } from '@/entities/me';
 import { isUnauthorizedError } from '@/shared/api/refresh';
 import { ORIGINS } from '@/shared/config/origins';
+import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { serverLikeCards, type LiveCard } from '../model/lists';
 import { liveLikesBadge, type LikesScreen } from '../model/live';
 import { AlertsLive } from './AlertsLive';
@@ -34,6 +36,7 @@ export function LikesLive({ initialTab, initialOffline }: { initialTab: 'likes' 
   const [cards, setCards] = useState<LiveCard[]>([]);
   // 알림 신청 탭도 실제 목록만 쓴다. 배지는 탭을 열기 전에도 보이도록 여기서 함께 읽는다
   const alerts = useAlertFeed();
+  const session = useFanSession();
   const [screen, setScreen] = useState<LikesScreen>(ORIGINS.api ? 'loading' : 'ready');
   const [offline, setOffline] = useState(Boolean(initialOffline));
   const [pendingIds, setPendingIds] = useState<string[]>(() => readStoredWishQueue().map((x) => x.productionId));
@@ -64,6 +67,12 @@ export function LikesLive({ initialTab, initialOffline }: { initialTab: 'likes' 
       mounted.current = false;
     };
   }, [load]);
+
+  // 비로그인(세션 확인 401·API 401)이면 로그인 화면으로 보내고 돌아오면 이 화면으로 온다
+  useEffect(() => {
+    if (session.status !== 'guest' && screen !== 'guest') return;
+    window.location.assign(loginHrefAfterRefresh(`${window.location.pathname}${window.location.search}`));
+  }, [session.status, screen]);
 
   const send = useCallback(async (productionId: string, action: WishAction): Promise<true | string> => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -129,15 +138,12 @@ export function LikesLive({ initialTab, initialOffline }: { initialTab: 'likes' 
   }, [flush]);
 
   const likesPanel =
-    screen === 'guest' ? (
-      <div className="state" style={{ padding: '56px 16px' }}>
+    screen === 'guest' || session.status === 'guest' ? (
+      <div className="state" role="status" style={{ padding: '56px 16px' }}>
         <span className="state-icon">
           <i className="ic ic-heart" aria-hidden="true" />
         </span>
-        <h2 className="t-lg">로그인하면 찜한 공연을 볼 수 있습니다</h2>
-        <Link className="btn btn-secondary" href="/login">
-          로그인
-        </Link>
+        <h2 className="t-lg">로그인 화면으로 이동합니다</h2>
       </div>
     ) : screen === 'error' ? (
       <div className="state" style={{ padding: '56px 16px' }}>
@@ -147,12 +153,7 @@ export function LikesLive({ initialTab, initialOffline }: { initialTab: 'likes' 
         </button>
       </div>
     ) : screen === 'loading' ? (
-      <div className="state" aria-busy="true" style={{ padding: '56px 16px' }}>
-        <span className="state-icon">
-          <i className="ic ic-heart" aria-hidden="true" />
-        </span>
-        <h2 className="t-lg">찜한 공연을 불러오는 중입니다</h2>
-      </div>
+      <PageLoadingSkeleton label="찜한 공연을 불러오는 중" lines={4} />
     ) : cards.length === 0 ? (
       <LikesEmpty />
     ) : (

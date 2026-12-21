@@ -81,6 +81,9 @@ export interface ConsoleShellProps {
   mainTop?: ReactNode;
   /** 보드마다 다른 본문 간격·여백 */
   mainStyle?: React.CSSProperties;
+  /** 지금 테마. onToggleTheme과 함께 주면 헤더에 다크/화이트 전환 버튼을 그린다 */
+  theme?: 'dark' | 'light';
+  onToggleTheme?: () => void;
   children: ReactNode;
 }
 
@@ -156,6 +159,19 @@ export function ConsoleShell(props: ConsoleShellProps) {
     </button>
   );
 
+  const themeToggle =
+    props.onToggleTheme && props.theme ? (
+      <button
+        className="icon-btn"
+        type="button"
+        aria-label={props.theme === 'dark' ? '화이트 모드로 전환' : '다크 모드로 전환'}
+        title={props.theme === 'dark' ? '화이트 모드로 전환' : '다크 모드로 전환'}
+        onClick={props.onToggleTheme}
+      >
+        <i className={`ic ic-${props.theme === 'dark' ? 'sun' : 'moon'}`} aria-hidden="true" />
+      </button>
+    ) : null;
+
   const bar =
     layout === 'phone' ? (
       <header className="cs-bar">
@@ -164,6 +180,7 @@ export function ConsoleShell(props: ConsoleShellProps) {
         {eventChip}
         {props.stage ? <span className="badge badge-primary">{props.stage}</span> : null}
         <span className="grow" />
+        {themeToggle}
         <AccountMenu user={props.user} items={props.accountMenu} onNavigate={props.onNavigate} compact />
       </header>
     ) : (
@@ -198,6 +215,7 @@ export function ConsoleShell(props: ConsoleShellProps) {
           접속 운영자 {props.operators}
         </span>
         <span className="mono">{props.clock}</span>
+        {themeToggle}
         <span className="badge badge-outline">{props.user.role}</span>
         <AccountMenu user={props.user} items={props.accountMenu} onNavigate={props.onNavigate} />
       </header>

@@ -5,6 +5,7 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { AppShell } from '@/widgets/app-shell';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 
 const TicketCancelLive = dynamic(() => import('./TicketCancelLive').then((m) => m.TicketCancelLive), {
   ssr: false,
@@ -28,9 +29,7 @@ function CancelLoading() {
             </Link>
             <h1 className="t-xl lg:text-2xl">예매 취소</h1>
           </div>
-          <p className="t-sm muted" role="status">
-            티켓과 환급액을 불러오는 중…
-          </p>
+          <PageLoadingSkeleton label="티켓과 환급액을 불러오는 중" lines={4} />
         </div>
       </main>
     </AppShell>

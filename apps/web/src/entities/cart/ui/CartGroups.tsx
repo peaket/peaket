@@ -49,15 +49,17 @@ export function CartGroups({ groups: initial, headingLevel = 2, idPrefix = 'cg',
               <ul className="col">
                 {g.lines.map((l) => (
                   <li key={l.id} className="li" style={{ alignItems: 'flex-start' }}>
-                    <span className="card-flat center muted" style={{ width: 64, height: 64, flex: 'none' }} aria-hidden="true">
-                      <i className={`ic ic-${l.icon} ic-24`} />
-                    </span>
+                    <Link className="shrink-0" href={`/shop/${encodeURIComponent(l.productId)}`} aria-label={`${l.title} 상세 보기`} style={{ display: 'block', flex: 'none' }}>
+                      <span className="card-flat center muted block" style={{ width: 64, height: 64, flex: 'none' }} aria-hidden="true">
+                        <i className={`ic ic-${l.icon} ic-24`} />
+                      </span>
+                    </Link>
                     <span className="col grow" style={{ gap: 8 }}>
-                      <span className="col" style={{ gap: 2 }}>
+                      <Link className="col" href={`/shop/${encodeURIComponent(l.productId)}`} style={{ gap: 2, color: 'inherit' }}>
                         <span className="t-sm fw-b">{l.title}</span>
                         <span className="li-sub">{lineMeta(l, false)}</span>
                         <span className="t-sm fw-b num">{won(l.unitPrice * l.quantity)}</span>
-                      </span>
+                      </Link>
                       <QuantityStepper
                         label={`${l.title} 수량`}
                         value={l.quantity}

@@ -102,5 +102,5 @@ export function clearStaffFragment(storage: StaffFragmentStorage, kind: StaffFra
 
 /** 로그인 화면 주소. next에는 그 화면의 경로만 싣는다(쿼리·조각·토큰 없음, d5 §5.26 끝 문단) */
 export function staffLoginHref(path: '/staff/invitations' | '/staff/approve' | '/staff'): string {
-  return `/login?next=${encodeURIComponent(path)}`;
+  return `/staff/login?next=${encodeURIComponent(path)}`;
 }

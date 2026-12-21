@@ -4,6 +4,7 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { AppShell } from '@/widgets/app-shell';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 
 const CompensationLive = dynamic(() => import('./CompensationLive').then((m) => m.CompensationLive), {
   ssr: false,
@@ -24,9 +25,7 @@ function CompensationLoading() {
             예매·주문 내역
           </Link>
           <h1 className="t-xl">배상금 계좌 입력</h1>
-          <p className="t-sm muted" role="status">
-            배상금 정보를 불러오는 중…
-          </p>
+          <PageLoadingSkeleton label="배상금 정보를 불러오는 중" lines={3} />
         </div>
       </main>
     </AppShell>

@@ -25,8 +25,8 @@ export interface VerifyResultCopy {
   /** 키트 아이콘 이름(ic-…) */
   icon: string;
   tone: 'danger' | 'warning';
-  /** retry: [다시 시도][닫기] · login: [로그인][닫기] · home: [홈으로]만 · close: [닫기]만 */
-  action: 'retry' | 'login' | 'home' | 'close';
+  /** login: [로그인][닫기] · home: [홈으로]만 · close: [확인]만 */
+  action: 'login' | 'home' | 'close';
   /** 본문이 길어 작은 글씨(t-sm)로 쓴다 */
   small?: boolean;
   /** 대화상자 최대 폭(px) */
@@ -35,8 +35,8 @@ export interface VerifyResultCopy {
 
 /** 결과 대화상자 문구(d5 §5.6 표 · 보드 dlg*) */
 export const VERIFY_RESULT_COPY: Record<Exclude<VerifyOutcome, 'success'>, VerifyResultCopy> = {
-  closed: { title: '본인확인을 마치지 못했습니다', body: '다시 시도해 주세요', icon: 'alert-circle', tone: 'danger', action: 'retry' },
-  down: { title: '지금은 본인확인을 할 수 없습니다', body: '잠시 후 다시 시도해 주세요', icon: 'alert', tone: 'warning', action: 'retry' },
+  closed: { title: '본인확인을 마치지 못했습니다', body: '다시 시도해 주세요', icon: 'alert-circle', tone: 'danger', action: 'close' },
+  down: { title: '지금은 본인확인을 할 수 없습니다', body: '잠시 후 다시 시도해 주세요', icon: 'alert', tone: 'warning', action: 'close' },
   other: { title: '이미 다른 계정에서 본인확인한 분입니다', body: '그 계정으로 로그인해 주세요', icon: 'user', tone: 'danger', action: 'login' },
   under14: {
     title: '만 14세 미만은 피켓을 이용할 수 없습니다',
@@ -48,7 +48,7 @@ export const VERIFY_RESULT_COPY: Record<Exclude<VerifyOutcome, 'success'>, Verif
     maxWidth: 480,
   },
   mismatch: { title: '티켓을 가진 분과 다른 분으로 확인되었습니다', body: '부스 직원에게 문의해 주세요', icon: 'x-circle', tone: 'danger', action: 'close' },
-  popup: { title: '팝업이 차단되었습니다', body: '브라우저에서 팝업을 허용한 뒤 다시 눌러 주세요', icon: 'ban', tone: 'warning', action: 'retry' },
+  popup: { title: '팝업이 차단되었습니다', body: '브라우저에서 팝업을 허용한 뒤 다시 눌러 주세요', icon: 'ban', tone: 'warning', action: 'close' },
 };
 
 /** 부스 재발급 1/3단계 대조 동의(보드 dlgConsent, SCR-013 ⑩ 동의 시트) */

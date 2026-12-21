@@ -112,7 +112,7 @@ export function MinorNotice() {
   return (
     <p className="t-sm">
       {MINOR_NOTICE}{' '}
-      <Link className="link-more" href="/help">
+      <Link className="link-more" href="/help" target="_blank" rel="noopener noreferrer">
         미성년자 계약 취소 안내
         {MORE}
       </Link>

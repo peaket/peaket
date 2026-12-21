@@ -4,7 +4,7 @@
 // 로그인 상태(ADR-0202 결정 2, HOT-321): guest·user를 넘기지 않으면 화면 스크립트가 팬 계정 요약(GET /v1/identity/me)을 받아 고른다.
 // 받기 전에는 머리의 계정 자리가 빈자리다. guest(로그인 화면처럼 늘 로그인 전 모양)와 user(아직 데이터에 잇지 않은 화면의 목업)는 그대로 따른다.
 // 로그아웃(ADR-0363 결정 8, docs/frontend.md §5.14.4): 대화상자의 [로그아웃]이 정리 루틴(features/session-cleanup)을 부른다.
-// 웹 푸시 해제 DELETE를 먼저 → 저장물 지우기 → ('이 기기의 입장 키도 지우기'를 골랐으면) 월렛 → 다른 탭에 logout → 같은 출처 fetch POST /logout.
+// 웹 푸시 해제 DELETE를 먼저 → 저장물 지우기 → ('이 기기의 티켓 QR도 지우기'를 골랐으면) 월렛 → 다른 탭에 logout → 같은 출처 fetch POST /logout.
 // 이동이나 2xx면 홈으로, 503·연결 실패면 대화상자 안에 다시 시도를 안내한다. 다른 탭의 logout을 받으면 저장물을 지우고 로그인 화면으로 간다.
 // 로그인한 셸이 그려지면 웹 푸시 구독을 지금 계정에 다시 묶는다(권한을 묻지 않는다, §4.2.4). 둘 다 늦게 싣는다(첫 JS에 넣지 않는다).
 import Link from 'next/link';
@@ -20,12 +20,15 @@ import {
   type WebShellStaffInfo,
 } from '@peaket/ds/WebShell';
 import { shellUserOf, useFanSession, type MeSummary } from '@/entities/me';
+import { shopCartLineCount, syncShopCartOwner, useShopCart } from '@/entities/product/browser';
 // 셸 묶음에는 작은 로더만 든다(월렛 등록이 있을 때만 토스트 모듈을 늦게 불러온다, HOT-390)
 import { WalletUpdateLoader } from '@/features/wallet-device-key/ui/WalletUpdateLoader';
 import { GENRES, searchHref } from '@/shared/config/genres';
 import { LOCALE_HOMES } from '@/shared/i18n/locale-cookie';
 import { useLocale } from '@/shared/i18n/jsx/host';
+import { useThemeMode } from '@/shared/lib/theme';
 import { ToastProvider } from '@/shared/ui/toast';
+import { useHeaderNotifications } from './header-notifications';
 import { useRecentSearches, useSuggestionSource } from './search-source';
 
 const SHELL_GENRES = [
@@ -100,23 +103,32 @@ export function AppShell({
   const [onUpcoming, setOnUpcoming] = useState(false);
   const navCurrent = current === 'events' && onUpcoming ? 'upcoming' : current;
   const locale = useLocale();
+  const { theme: themeMode, toggleTheme } = useThemeMode();
   // 언어를 바꾸면 지금 보던 화면의 그 언어 주소로 간다. 캐시 화면은 서버가 주소를 읽지 않으므로 화면이 뜬 뒤 채운다
   const [localeHrefs, setLocaleHrefs] = useState(LOCALE_HOMES);
   useEffect(() => void import('@/shared/i18n/locale-choice').then((m) => setLocaleHrefs(m.localeHrefsOf(window.location)), () => undefined), []);
   const backOrHome = useCallback(() => (window.history.length > 1 ? router.back() : router.push('/')), [router]);
   const suggestSource = useSuggestionSource();
   const { recent, save } = useRecentSearches();
-  const session = useFanSession({ enabled: !guest && !user });
+  const session = useFanSession({ enabled: variant !== 'staff' && !guest && !user });
   const live = shellUserOf(session);
   const shellUser = guest
     ? null
     : user
-      ? { name: user.name, avatarText: user.avatarText, verified: user.verified, hasStaffAssignment: user.hasStaffAssignment }
+      ? { name: user.name, avatarText: user.avatarText, verified: user.verified }
       : (live ?? null);
   // 세션 배선(로그아웃 정리·다른 탭 로그아웃·웹 푸시 다시 묶기)은 model/session-wiring.ts를 늦게 싣는다(첫 JS 예산, ADR-0363 결정 8)
   // 모듈을 받지 못하면(연결 끊김) 셸 대화상자가 다시 시도를 안내한다
   const logout = useCallback((opts: { clearEntryKeys: boolean }) => sessionWiring().then((m) => m.logout(opts)), []);
   const signedIn = Boolean(live);
+  // 비로그인 장바구니는 로그인한 계정 칸으로 합치고, 로그아웃하면 빈 비로그인 칸을 본다(홈·굿즈·장바구니가 같은 값을 쓴다)
+  const cartLines = useShopCart();
+  const cartCount = shopCartLineCount(cartLines);
+  const cartOwner = session.status === 'member' ? session.me.name : session.status === 'guest' ? null : undefined;
+  useEffect(() => {
+    if (cartOwner !== undefined) syncShopCartOwner(cartOwner);
+  }, [cartOwner]);
+  const headerNotifications = useHeaderNotifications(signedIn);
   useEffect(() => {
     // 붙기 전에 떠나도 받은 뒤 바로 멈춘다
     const started = sessionWiring().then(
@@ -136,8 +148,18 @@ export function AppShell({
       <WebShell
         variant={variant}
         dark={dark}
+        theme={dark ? 'dark' : themeMode}
+        onToggleTheme={toggleTheme}
         user={shellUser}
         userPending={!guest && !user && live === undefined}
+        cartCount={cartCount}
+        notifications={
+          headerNotifications ??
+          {
+            href: session.status === 'guest' ? '/login?next=%2Fmy%2Fnotifications' : '/my/notifications',
+            unreadCount: 0,
+          }
+        }
         current={navCurrent}
         locale={locale}
         hrefs={{ locales: localeHrefs }}

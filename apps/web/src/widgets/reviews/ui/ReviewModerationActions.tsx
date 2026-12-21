@@ -3,6 +3,7 @@
 // 이 버튼은 운영자 화면에서만 보인다(부르는 쪽이 moderator를 참으로 준다). 팬 화면에는 그리지 않는다.
 import { useState } from 'react';
 import { ApiError } from '@peaket/api-client';
+import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { REPORT_REASONS, type ReportReason } from '@peaket/ds/ReportDialog';
 import { ensureBrowserApi, opsApiAvailable } from '@/shared/api';
 import { buildModerationPayload } from '../model/moderation';
@@ -76,15 +77,18 @@ export function ReviewModerationActions({ reviewId, onDone }: { reviewId: string
     <div className="card col" style={{ gap: 8, padding: 12, marginTop: 8 }} role="group" aria-label={`후기 ${ACTION_LABEL[action]}`}>
       <p className="t-sm fw-b">후기 {ACTION_LABEL[action]}</p>
       {action !== 'RELEASE' ? (
-        <label className="col" style={{ gap: 4 }}>
+        <div className="field">
           <span className="t-xs muted">위반 유형</span>
-          <div className="input-group">
-            <select value={violation} onChange={(e) => setViolation(e.currentTarget.value as ReportReason)}>
-              {REPORT_REASONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-            </select>
-            <i className="ic ic-chevron-down" aria-hidden="true" />
-          </div>
-        </label>
+          <MenuSelect
+            id="rm-violation"
+            label="위반 유형"
+            hideLabel
+            size="sm"
+            value={violation}
+            options={REPORT_REASONS.map((r) => ({ value: r.value, label: r.label }))}
+            onChange={(e) => setViolation(e.target.value as ReportReason)}
+          />
+        </div>
       ) : null}
       {action === 'TEMP_BLOCK' ? (
         <label className="col" style={{ gap: 4 }}>

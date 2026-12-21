@@ -62,6 +62,7 @@ test('[ASVS v5.0.0-3.4.3] 요청마다 그리는 화면의 묶음: 좌석 F, 주
   assert.equal(matchRoute('/booking/e-1/seats').bundle, 'F');
   assert.equal(matchRoute('/booking/e-1/checkout').bundle, 'E');
   assert.equal(matchRoute('/shop/checkout').bundle, 'E');
+  assert.deepEqual(matchRoute('/shop/checkout').variants, ['kakaoPostcode']);
   assert.equal(matchRoute('/my/tickets/t-1/reissue').bundle, 'B');
   assert.equal(matchRoute('/my/settings').bundle, 'B');
   assert.equal(matchRoute('/login').bundle, 'B');
@@ -149,6 +150,7 @@ test('[ASVS v5.0.0-3.4.3] 로컬·CI에서 바꾼 제공자 issuer(PEAKET_OIDC_*
     googleAuth: 'http://127.0.0.1:18911',
   });
   assert.deepEqual(socialAuthOrigins({ PEAKET_OIDC_NAVER_ISSUER: 'not a url' }), {}, '꼴이 틀리면 넣지 않는다(운영 출처 그대로)');
+  assert.deepEqual(socialAuthOrigins({ PEAKET_OIDC_KAKAO_ISSUER: 'http://mock-oidc.web.svc.cluster.local:18900/kakao' }), {}, 'CSP 출처 꼴이 아닌 클러스터 안 주소는 넣지 않는다(공개 인가 주소는 self)');
   const csp = pageHeaders('/login', { nonce: newNonce(), origins: socialAuthOrigins({ PEAKET_OIDC_NAVER_ISSUER: 'http://localhost:4030' }) })['Content-Security-Policy'];
   assert.ok(csp.includes("form-action 'self' https://kauth.kakao.com https://accounts.kakao.com http://localhost:4030 https://accounts.google.com;"), csp);
 });
@@ -278,9 +280,9 @@ test('[ASVS v5.0.0-3.4.3] FIX-demo-findings T2 ② 화면마다 그 묶음 규�
   for (const r of ROUTES.filter((x) => x.kind === 'page')) assert.deepEqual([...needsOf(sample(r.pattern), headersModule.navigationRules(r.group))], r.variants ?? [], `${r.group} ${r.pattern}`);
 });
 
-test('[ASVS v5.0.0-3.4.3] NFR-024 MAP-CSP ① 지도(openstreetmap)·카카오 공유(kakaocdn·sharer.kakao) 출처는 공연 상세 두 주소(한국어·로케일)의 CSP에만 든다(ADR-0461 결정 6·7)', () => {
+test('[ASVS v5.0.0-3.4.3] NFR-024 MAP-CSP ① 지도·카카오 공유 출처는 공연 상세 두 주소에만, 카카오 우편번호 출처는 굿즈 주문 두 주소에만 든다(ADR-0461·0476·0494)', () => {
   // 실제로 나가는 정책 글을 화면마다 만들어 본다: 캐시 화면은 막는 틀과 보고 모드, 요청 화면은 nonce를 넣은 정책
-  const THIRD = ['https://www.openstreetmap.org', 'https://t1.kakaocdn.net', 'https://sharer.kakao.com'];
+  const THIRD = ['https://dapi.kakao.com', 'https://*.kakaocdn.net', 'https://*.daumcdn.net', 'https://www.openstreetmap.org', 'https://t1.kakaocdn.net', 'https://sharer.kakao.com'];
   const opened = [];
   for (const r of ROUTES.filter((x) => x.kind === 'page')) {
     const path = sample(r.pattern);
@@ -289,12 +291,27 @@ test('[ASVS v5.0.0-3.4.3] NFR-024 MAP-CSP ① 지도(openstreetmap)·카카오 �
     const hits = THIRD.filter((o) => policies.some((p) => p.includes(o)));
     if (hits.length) opened.push(`${r.group} ${r.pattern} ${hits.join(' ')}`);
   }
-  assert.deepEqual(opened.sort(), [`cached /[locale]/events/[id] ${THIRD.join(' ')}`, `cached /events/[id] ${THIRD.join(' ')}`]);
-  // 지도는 frame-src에, 공유 SDK는 script-src에, 공유 창은 form-action에만 연다
+  assert.deepEqual(opened.sort(), [
+    `cached /[locale]/events/[id] ${THIRD.join(' ')}`,
+    `cached /events/[id] ${THIRD.join(' ')}`,
+    'request /[locale]/shop/checkout https://t1.kakaocdn.net',
+    'request /shop/checkout https://t1.kakaocdn.net',
+  ]);
+  // 지도 SDK는 script-src·connect-src에, 타일은 img-src·style-src에, 공유 SDK는 script-src에만, 공유 창은 form-action에만 연다
   const csp = cachedCsp('/en/events/e-1')[CSP_TEMPLATE_HEADER];
   const directive = (name) => csp.split(';').map((s) => s.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
+  assert.ok(directive('script-src').includes('https://dapi.kakao.com'), csp);
+  assert.ok(directive('connect-src').includes('https://dapi.kakao.com'), csp);
+  assert.ok(directive('img-src').includes('https://*.kakaocdn.net'), csp);
+  assert.ok(directive('img-src').includes('https://*.daumcdn.net'), csp);
+  assert.ok(directive('style-src').includes('https://*.kakaocdn.net'), csp);
+  // 우편번호 검색은 굿즈 주문 화면에만 script-src(t1.kakaocdn.net)와 frame-src(postcode.map.kakao.com)로 연다
+  const postcode = pageHeaders('/shop/checkout', { nonce: newNonce() })['Content-Security-Policy'];
+  const postcodeDirective = (name) => postcode.split(';').map((s) => s.trim()).find((d) => d.startsWith(`${name} `)) ?? '';
+  assert.ok(postcodeDirective('script-src').includes('https://t1.kakaocdn.net'), postcode);
+  assert.ok(postcodeDirective('frame-src').includes('https://postcode.map.kakao.com'), postcode);
+  assert.ok(!postcodeDirective('script-src').includes('https://dapi.kakao.com'), postcode);
   assert.ok(directive('frame-src').includes('https://www.openstreetmap.org'), csp);
   assert.ok(directive('script-src').includes('https://t1.kakaocdn.net'), csp);
   assert.ok(directive('form-action').includes('https://sharer.kakao.com'), csp);
-  for (const d of ['connect-src', 'img-src', 'default-src']) assert.equal(THIRD.some((o) => directive(d).includes(o)), false, d);
 });

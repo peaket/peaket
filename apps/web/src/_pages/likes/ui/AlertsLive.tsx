@@ -2,6 +2,7 @@
 // SCR-054 알림 신청 탭의 상태별 화면(F-05-8). 목록은 useAlertFeed가 실제 API로 읽고,
 // 여기서는 첫 그리기·로그인 안내·5xx(문의 번호·재시도)·오프라인·빈 목록을 그린다.
 import Link from 'next/link';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import type { AlertFeed } from './use-alert-feed';
 import { AlertsPanel } from './AlertsPanel';
 
@@ -39,12 +40,7 @@ export function AlertsLive({ feed }: { feed: AlertFeed }) {
   }
   if (feed.screen === 'loading') {
     return (
-      <div className="state" aria-busy="true" style={{ padding: '56px 16px' }}>
-        <span className="state-icon">
-          <i className="ic ic-bell" aria-hidden="true" />
-        </span>
-        <h2 className="t-lg">알림 신청을 불러오는 중입니다</h2>
-      </div>
+      <PageLoadingSkeleton label="알림 신청을 불러오는 중" lines={4} />
     );
   }
   return (

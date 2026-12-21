@@ -4,7 +4,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useState, type ComponentType, type ReactNode } from 'react';
-import { WebShellModal } from '@peaket/ds/WebShell';
+import { WebShellModal, webModalButtonClass } from '@peaket/ds/WebShell';
 import type { DeviceQrProps, DeviceQrSnapshot } from '@/features/wallet-device-key/ui/DeviceQr';
 import type { OfflineBannerProps } from '@/features/wallet-device-key/ui/OfflineBanner';
 import { deviceKeyRegistrationAvailable } from '@/features/wallet-device-key/browser';
@@ -98,7 +98,7 @@ export function GoButton({
   );
 }
 
-/** 누르면 토스트 한 줄만 띄우는 버튼(요청 철회·지금 동기화 — 서버 연결 단계에서 실제 호출로 바뀐다) */
+/** 누르면 토스트 한 줄만 띄우는 버튼(요청 철회 — 서버 연결 단계에서 실제 호출로 바뀐다) */
 export function ToastButton({
   message,
   className,
@@ -148,29 +148,34 @@ export function ReturnToPayerButton({
       >
         {children}
       </button>
-      <WebShellModal open={open} onClose={() => setOpen(false)} title="돌려주면 이 휴대폰의 입장 키가 지워집니다" describedBy={descId} icon={<i className="ic ic-undo" aria-hidden="true" />} iconTone="warning">
+      <WebShellModal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="돌려주면 이 휴대폰의 입장 키가 지워집니다"
+        describedBy={descId}
+        icon={<i className="ic ic-undo" aria-hidden="true" />}
+        iconTone="warning"
+        actions={
+          <>
+            <button
+              className={webModalButtonClass('primary')}
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                toast('결제한 분에게 돌려주었습니다');
+              }}
+            >
+              돌려주기
+            </button>
+            <button className={webModalButtonClass('ghost')} type="button" onClick={() => setOpen(false)}>
+              닫기
+            </button>
+          </>
+        }
+      >
         <p className="t-sm" id={descId}>
           {seat} · 돌려주기 전에 카카오로 다시 로그인하며, 입장이 시작되면 돌려줄 수 없습니다.
         </p>
-        <div className="col gap-2 md:flex-row-reverse md:flex-wrap md:items-center md:justify-start">
-          <button
-            className="btn btn-primary btn-lg btn-block md:inline-flex md:w-auto md:min-h-10 md:px-4 md:text-sm md:leading-[19px] md:rounded-(--r-md)"
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              toast('결제한 분에게 돌려주었습니다');
-            }}
-          >
-            돌려주기
-          </button>
-          <button
-            className="btn btn-ghost btn-block md:inline-flex md:w-auto md:min-h-10 md:px-4 md:text-sm md:leading-[19px] md:rounded-(--r-md)"
-            type="button"
-            onClick={() => setOpen(false)}
-          >
-            닫기
-          </button>
-        </div>
       </WebShellModal>
     </>
   );

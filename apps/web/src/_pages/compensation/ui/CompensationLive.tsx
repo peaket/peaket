@@ -12,6 +12,7 @@ import { REFUND_BANKS, refundAccountShape } from '@peaket/validation/refund-acco
 import { reauthFailureText, REAUTH_UNAVAILABLE } from '@/shared/lib/reauth-failure';
 import { pickupReauthToken, submitReauthForm } from '@/shared/lib/reauth-return';
 import { AppShell } from '@/widgets/app-shell';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { COMPENSATION_REAUTH_EXPIRED, COMPENSATION_REAUTH_NOT_SENT } from '../model/copy';
 import { compensationViewOf, type CompensationView } from '../model/live';
 
@@ -202,7 +203,7 @@ export function CompensationLive({ compensationId }: { compensationId: string })
               ) : null}
             </NoticeBanner>
           ) : null}
-          {load.kind === 'loading' ? <p className="t-sm muted">배상금 정보를 불러오는 중…</p> : null}
+          {load.kind === 'loading' ? <PageLoadingSkeleton label="배상금 정보를 불러오는 중" lines={3} /> : null}
           {load.kind === 'error' ? (
             <div className="card col gap-3 p-4" role="alert">
               <p className="t-md">{load.text}</p>

@@ -5,6 +5,7 @@
 // 탭이 숨겨지면 새 조회를 예약하지 않는다(숨은 탭에 요청을 쌓지 않는다). 다시 보이면 이어 묻는다(끝났거나 10분이 지났으면 묻지 않는다).
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Skeleton, SkeletonGroup } from '@peaket/ds/Skeleton';
 import { won } from '@/entities/product';
 import { removeLinesFromShopCart } from '@/entities/product/browser';
 import { dateTimeText, parseTime } from '@/shared/lib/kst';
@@ -291,7 +292,12 @@ export function ShopResultLive({ orderId }: { orderId: string }) {
             </span>
           </div>
           <OrderNumber no={view?.orderNumber ?? orderId} />
-          {view ? <Items view={view} /> : loadingDetail ? <p className="t-sm muted">주문 정보를 불러오는 중입니다</p> : null}
+          {view ? <Items view={view} /> : loadingDetail ? (
+            <SkeletonGroup label="주문 정보를 불러오는 중" className="col gap-2">
+              <Skeleton variant="text" width="42%" />
+              <Skeleton variant="text" width="72%" />
+            </SkeletonGroup>
+          ) : null}
           {view ? <Fulfillment view={view} /> : null}
           {view?.sellerName ? <p className="t-xs muted">판매자 {view.sellerName}</p> : null}
           <Link className="btn btn-primary btn-lg btn-block" href={ordersHref}>

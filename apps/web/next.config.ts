@@ -32,7 +32,7 @@ const CONTRACTS_DIST = {
 const simulatorWindowModule = process.env.NEXT_PUBLIC_PEAKET_PG_SIMULATOR === '1' ? './src/entities/payment/windows/simulator.ts' : './src/entities/payment/windows/simulator-absent.ts';
 
 const config: NextConfig = {
-  reactStrictMode: true,
+  reactStrictMode: false,
   poweredByHeader: false,
   // 퍼블리싱 중 여러 사람이 같은 앱을 동시에 빌드할 때만 산출 폴더를 나눈다(기본은 .next)
   distDir: process.env.PEAKET_NEXT_DIST ?? '.next',

@@ -36,6 +36,10 @@ export function takeSessionEndedReason(): string | null {
 }
 
 /** 갱신이 거절된 뒤 로그인 화면으로 갈 주소(docs/frontend.md §3 '세션이 끝났을 때', ADR-0235 결정 2) */
+export function staffLoginHrefAfterRefresh(next: string): string {
+  return `/staff/login?next=${encodeURIComponent(next)}`;
+}
+
 export function loginHrefAfterRefresh(next: string): string {
   const ended = takeSessionEndedReason();
   return `/login?next=${encodeURIComponent(next)}${ended ? `&ended=${ended}` : ''}`;

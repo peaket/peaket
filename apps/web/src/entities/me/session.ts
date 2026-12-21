@@ -33,6 +33,11 @@ export function useFanSession({ enabled = true }: { enabled?: boolean } = {}): F
   return useSyncExternalStore(enabled ? store.subscribe : store.listen, store.get, () => serverSnapshot);
 }
 
+/** 지금 팬 세션. 구독하지 않고 읽기만 한다(로그인 확인처럼 한 번 판단할 때) */
+export function fanSessionNow(): FanSession {
+  return store.get();
+}
+
 /** 다시 받는다(본인확인을 마친 뒤 등). 받는 동안은 지금 값을 그대로 보인다 */
 export function refreshFanSession(): Promise<void> {
   return store.refresh();

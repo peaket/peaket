@@ -3,7 +3,7 @@
 // 값은 ProductPurchaseProvider가 들고, [장바구니 담기]·[바로 구매]와 같은 값을 쓴다.
 // 데스크톱(lg)은 옵션과 수량을 두 칸에 나란히 둔다. 부가 상품은 수령 방식이 없다(현장·월렛 이용권, 택배 없음).
 import { RadioGroup } from '@peaket/ds/RadioGroup';
-import { Select } from '@peaket/ds/Select';
+import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { QuantityStepper } from '@/entities/cart';
 import { useProductPurchase } from './ProductPurchase';
 
@@ -14,7 +14,7 @@ export function PurchaseForm() {
     <>
       <div className="col gap-5 lg:grid lg:grid-cols-2 lg:items-start">
         {options.map((o, i) => (
-          <Select
+          <MenuSelect
             key={o.label}
             id={`opt-${i}`}
             label={o.label}

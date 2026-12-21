@@ -6,11 +6,24 @@
 // - enable: CMP-068 [알림 켜기]의 웹 푸시 켜기.
 // 이름은 짧게 둔다(셸 첫 JS에 이 모듈의 내보내기 이름이 남는다).
 import { listenSessionLogout, logoutCleanup } from '@/features/session-cleanup';
+import { ADMISSION_CLEAR_ON_LOGOUT_KEY } from '@/entities/admission-device';
 import { browserWebPush, PUSH_EMAIL_FALLBACK_TEXT } from '@/features/web-push';
 
 const LOGOUT_FAILED = '로그아웃하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요';
 
+/** 공용 기기 설정을 한 번 켜 둔 기기는 로그아웃 직전에 입장 기기 등록도 해제한다(평소에는 묻지 않는다) */
+async function unregisterSharedDevice(): Promise<void> {
+  try {
+    if (localStorage.getItem(ADMISSION_CLEAR_ON_LOGOUT_KEY) !== '1') return;
+    const m = await import('@/features/admission-device/client');
+    await m.removeCurrentDeviceForLogout();
+  } catch {
+    // 해제하지 못해도 로그아웃은 이어 간다. 티켓 화면 캐시는 정리 루틴이 지운다
+  }
+}
+
 export async function logout({ clearEntryKeys }: { clearEntryKeys: boolean }): Promise<{ error?: string } | void> {
+  await unregisterSharedDevice();
   const r = await logoutCleanup({ wallet: clearEntryKeys, server: true, pushUnbind: () => browserWebPush().unbind() });
   if (r.server === 'ok') {
     window.location.assign('/');

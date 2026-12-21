@@ -27,3 +27,4 @@ export {
   WALLET_SCOPE_PATHS,
 } from './keys';
 export { browserCleanupDeps, listenSessionLogout, logoutCleanup } from './browser';
+export { hasStoredWalletData } from './wallet-presence';

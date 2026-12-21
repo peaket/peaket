@@ -50,6 +50,14 @@ test('SCR-001 지금 판매 중의 남은 기간은 한국 날짜 차이로 센�
   assert.equal(daysLeftText('2026-11-14T01:00:00Z', new Date('2026-11-12T00:00:00Z')), '2일 남음');
 });
 
+test('SCR-001 홈 공연장은 서버 응답이 10개를 넘어도 최대 10개만 보인다', () => {
+  const places = Array.from({ length: 14 }, (_, i) => ({ placeId: `pl${i}`, name: `공연장 ${i}` }));
+  const d = toHomeData({ places }, NOW);
+  assert.equal(d.places.length, 10);
+  assert.equal(d.places[0].id, 'pl0');
+  assert.equal(d.places[9].id, 'pl9');
+});
+
 test('SCR-001 피드의 빈 섹션은 빈 배열로 두고(화면이 숨긴다), 랭킹 경로는 피드 값이 아니라 정해진 같은 출처 경로다', () => {
   const d = toHomeData({ banners: [{ eventId: 'e1', alt: '배너', imageUrl: 'https://img.peaket.example/banners/b1', title: '겨울 콘서트' }, { alt: '대표 회차 없음' }], upcoming: [card()], themes: [{ name: '빈 테마', productions: [] }], places: [{ placeId: 'pl1', name: '피켓홀' }], rankingsPath: 'https://evil.example/x.json' }, NOW);
   assert.equal(d.banners.length, 1);

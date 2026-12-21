@@ -23,6 +23,8 @@ export interface WebShellModalProps {
   icon?: ReactNode;
   /** state-icon 색(is-primary·is-warning·is-danger·is-success) */
   iconTone?: "primary" | "warning" | "danger" | "success" | "neutral";
+  /** 아이콘이 있는 상태 알림은 휴대폰 시트에서 가운데 정렬한다(기본). 폼·목록·안내문은 'start'로 모든 크기에서 왼쪽 정렬한다 */
+  align?: "start" | "center";
   /** 본문 설명 요소의 id(aria-describedby) */
   describedBy?: string;
   /** 'responsive'(휴대폰 시트, 그 위 대화상자) · 'sheet'(늘 시트) · 'dialog'(늘 대화상자) */
@@ -62,6 +64,7 @@ export function WebShellModal({
   eyebrow,
   icon,
   iconTone = "neutral",
+  align,
   describedBy,
   kind = "responsive",
   maxWidth = 420,
@@ -81,6 +84,7 @@ export function WebShellModal({
 
   const isSheetMobile = kind !== "dialog";
   const isDialogDesktop = kind !== "sheet";
+  const centered = align === "center" || (align === undefined && Boolean(icon) && eyebrow == null);
   const style = { "--pk-modal-max": `${maxWidth}px` } as CSSProperties;
 
   return (
@@ -106,13 +110,14 @@ export function WebShellModal({
           style={style}
           className={cx(
             kind === "dialog" ? "dialog max-w-(--pk-modal-max)" : "sheet",
+            centered && "is-status",
             kind === "responsive" && "md:max-w-(--pk-modal-max) md:rounded-(--r-xl) md:p-6 md:gap-4",
             scroll && "max-h-[90dvh] overflow-auto md:max-h-[85dvh]",
           )}
         >
           {isSheetMobile && <span className={cx("sheet-handle", isDialogDesktop && "md:hidden")} aria-hidden="true" />}
           {icon ? (
-            <span className={cx("state-icon", toneClass[iconTone])} style={{ width: 56, height: 56, alignSelf: "flex-start" }}>
+            <span className={cx("state-icon", toneClass[iconTone])} style={{ width: 56, height: 56, flex: "none" }}>
               {icon}
             </span>
           ) : null}

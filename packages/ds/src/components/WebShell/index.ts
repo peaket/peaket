@@ -13,6 +13,8 @@ export {
   type WebShellStaffInfo,
   type WebShellOverlay,
   type WebShellSearch,
+  type WebShellNotificationItem,
+  type WebShellNotifications,
 } from "./WebShell";
 export { WebShellModal, webModalButtonClass, type WebShellModalProps, type WebShellModalKind } from "./WebShellModal";
 export { WebFooter, WEB_FOOTER_BROKER_NOTICE, type WebFooterProps, type WebFooterHrefs } from "./WebFooter";

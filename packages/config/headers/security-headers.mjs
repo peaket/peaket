@@ -33,10 +33,28 @@ export const PROD_ORIGINS = {
 export const CSP_VARIANTS = {
   /** 사람 확인을 싣는 화면(공연 상세, 묶음 A) */
   humanCheck: { add: { 'script-src': ['https://challenges.cloudflare.com'], 'frame-src': ['https://challenges.cloudflare.com'] } },
-  /** 공연장 지도를 싣는 화면(공연 상세, 묶음 A): 오픈스트리트맵 삽입 지도 프레임(ADR-0461) */
-  map: { add: { 'frame-src': ['https://www.openstreetmap.org'] } },
+  /**
+   * 공연장 지도를 싣는 화면(공연 상세, 묶음 A): 카카오 지도 JavaScript SDK와 타일·표식 자원(ADR-0501).
+   * 키가 없거나 SDK를 싣지 못하면 오픈스트리트맵 삽입 지도로 위치를 유지한다(ADR-0461).
+   */
+  map: {
+    add: {
+      'script-src': ['https://dapi.kakao.com'],
+      'style-src': ['https://*.kakaocdn.net', 'https://*.daumcdn.net'],
+      'img-src': ['https://*.kakaocdn.net', 'https://*.daumcdn.net'],
+      'connect-src': ['https://dapi.kakao.com', 'https://*.kakaocdn.net', 'https://*.daumcdn.net'],
+      'frame-src': ['https://www.openstreetmap.org'],
+    },
+  },
   /** 카카오톡 공유를 여는 화면(공연 상세, 묶음 A): 누를 때 싣는 공식 SDK와 공유 창으로 보내는 양식(ADR-0461) */
   kakaoShare: { add: { 'script-src': ['https://t1.kakaocdn.net'], 'form-action': ['https://sharer.kakao.com'] } },
+  /** 카카오 우편번호 검색을 여는 화면(굿즈 주문·결제, 묶음 E): 누를 때 싣는 공식 SDK와 검색 프레임(ADR-0494) */
+  kakaoPostcode: {
+    add: {
+      'script-src': ['https://t1.kakaocdn.net'],
+      'frame-src': ['https://postcode.map.kakao.com'],
+    },
+  },
   /** 본인확인을 여는 화면(공연 상세·월렛·스태프 초대 수락, 묶음 A·B) */
   identityForm: { add: { 'form-action': ['{identity}'] } },
   /** 로그인·로그인 수단 잇기 확인·재인증·로그인 수단 추가 화면(묶음 B): POST /login·/reauth·/link/{제공자} 뒤 303으로 제공자로 간다(ADR-0215) */
@@ -84,9 +102,17 @@ export const CSP = {
     "object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-/** B에 더하는 묶음(E 결제 화면, F 좌석 화면). 결제사 frame-src·connect-src·form-action 출처는 스테이징 보고 모드로 모아 확정한다 [가정, wbs 2.10.2] */
+/**
+ * B에 더하는 묶음(E 결제 화면, F 좌석 화면). 결제사 출처(토스페이먼츠·포트원)는 결제 위젯 스크립트·프레임·연결·이동에 쓴다
+ * (docs/frontend.md §5.14.1 [E 결제 화면], ADR-0253). 실제 결제사 문서로 확정 [가정].
+ */
 export const CSP_ADDITIONS = {
-  E: { 'script-src': ['https://js.tosspayments.com', 'https://cdn.portone.io'] },
+  E: {
+    'script-src': ['https://js.tosspayments.com', 'https://cdn.portone.io'],
+    'connect-src': ['https://js.tosspayments.com', 'https://*.tosspayments.com', 'https://cdn.portone.io', 'https://*.portone.io'],
+    'frame-src': ['https://js.tosspayments.com', 'https://*.tosspayments.com', 'https://cdn.portone.io', 'https://*.portone.io'],
+    'form-action': ['https://*.tosspayments.com', 'https://*.portone.io'],
+  },
   F: { 'connect-src': ['{apiWs}'] },
 };
 
@@ -130,8 +156,15 @@ const LOCAL_WS_RE = /^ws:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/;
 function addSources(policy, directive, sources, replace = false) {
   const parts = policy.split('; ');
   const i = parts.findIndex((p) => p === directive || p.startsWith(`${directive} `));
-  if (i >= 0) parts[i] = replace ? `${directive} ${sources.join(' ')}` : `${parts[i]} ${sources.join(' ')}`;
-  else parts.splice(parts.findIndex((p) => p.startsWith('object-src')), 0, `${directive} ${sources.join(' ')}`);
+  if (i >= 0) {
+    if (replace) parts[i] = `${directive} ${sources.join(' ')}`;
+    else {
+      // CSP에서 'none'은 다른 출처와 함께 쓰면 지시문 전체를 무시하게 만든다. 출처를 더할 때는 'none'을 뺀다
+      const kept = parts[i].slice(directive.length).trim().split(/\s+/).filter((s) => s && s !== "'none'");
+      const merged = [...kept, ...sources.filter((s) => s !== "'none'")];
+      parts[i] = `${directive} ${merged.length > 0 ? merged.join(' ') : "'none'"}`;
+    }
+  } else parts.splice(parts.findIndex((p) => p.startsWith('object-src')), 0, `${directive} ${sources.join(' ')}`);
   return parts.join('; ');
 }
 

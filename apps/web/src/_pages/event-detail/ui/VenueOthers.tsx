@@ -16,7 +16,7 @@ const STATUS_TEXT: Partial<Record<NonNullable<ProductionCard['saleStatus']>, { t
 async function load(placeId: string, productionId: string): Promise<ProductionCard[]> {
   const [{ listSearchResults }, api] = await Promise.all([import('@peaket/api-client/endpoints/catalog'), import('@/shared/api')]);
   api.ensureBrowserApi();
-  const r = await listSearchResults({ placeId });
+  const r = await listSearchResults({ placeId: [placeId] });
   return (r.data.items ?? []).filter((c) => c.eventId && c.title && c.productionId !== productionId).slice(0, MAX);
 }
 

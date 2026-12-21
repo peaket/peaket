@@ -43,7 +43,7 @@ export interface CleanupDeps {
 }
 
 export interface CleanupOptions {
-  /** 3번: '이 기기의 입장 키도 지우기'를 골랐다 */
+  /** 3번: '이 기기의 티켓 QR도 지우기'를 골랐다 */
   wallet: boolean;
   /** 서버 로그아웃을 보낸다(셸 대화상자). 탈퇴·흡수는 false */
   server: boolean;
@@ -80,9 +80,8 @@ export async function clearLogoutStorage(d: Pick<CleanupDeps, 'local' | 'session
   for (const db of LOGOUT_DATABASES) await quiet(() => d.idb?.deleteDatabase(db));
 }
 
-/** 3번: peaket-wallet·월렛 워커 등록(범위 /my/tickets)·월렛 캐시. 웹 푸시 워커(/push/) 등록은 풀지 않는다 */
+/** 월렛 워커 등록(범위 /my/tickets)·월렛 캐시 정리. DB 삭제는 로그아웃·다른 탭 정리에서 항상 따로 한다 */
 export async function clearWalletStorage(d: Pick<CleanupDeps, 'idb' | 'caches' | 'serviceWorker'>): Promise<void> {
-  await quiet(() => d.idb?.deleteDatabase(WALLET_DATABASE));
   await quiet(async () => {
     for (const r of (await d.serviceWorker?.getRegistrations()) ?? []) if (isWalletScope(r.scope)) await r.unregister();
   });
@@ -103,6 +102,8 @@ export async function serverLogout(fetchImpl: NonNullable<CleanupDeps['fetch']>,
 
 /**
  * 로그아웃 정리 루틴(§5.14.4 2~4번과 서버 로그아웃). 저장물은 서버 응답을 기다리지 않고 먼저 지운다.
+ * 승인 설계(2026-12-19): 로그아웃하면 이 기기의 티켓 화면 캐시(peaket-wallet)는 묻지 않고 항상 지우고,
+ * 입장 기기 키·등록(peaket-admission-device)은 남긴다. 공용 기기는 마이페이지 설정에서 로그아웃 때 따로 해제한다.
  * 웹 푸시 DELETE는 서버 로그아웃보다 먼저 보낸다(로그아웃 뒤에는 쿠키가 없어 서버가 계정의 구독인지 확인할 수 없다)
  */
 export async function runLogoutCleanup(d: CleanupDeps, o: CleanupOptions): Promise<CleanupResult> {
@@ -112,6 +113,8 @@ export async function runLogoutCleanup(d: CleanupDeps, o: CleanupOptions): Promi
     push = 'done';
   }
   await clearLogoutStorage(d);
+  // 티켓 스냅샷·옛 티켓별 키 캐시. 입장 기기 키는 다른 DB(peaket-admission-device)라 남는다
+  await quiet(() => d.idb?.deleteDatabase(WALLET_DATABASE));
   if (o.wallet) await clearWalletStorage(d);
   await quiet(() => d.broadcast?.(SESSION_CHANNEL, LOGOUT_MESSAGE));
   if (!o.server || !d.fetch) return { push, server: 'skipped' };
@@ -126,5 +129,7 @@ export const isLogoutMessage = (data: unknown): boolean => data === LOGOUT_MESSA
  */
 export async function onSessionLogout(d: Pick<CleanupDeps, 'local' | 'session' | 'idb'>, then: () => void): Promise<void> {
   await clearLogoutStorage(d);
+  // 다른 탭도 티켓 화면 캐시(peaket-wallet)는 지운다. 입장 기기 키(peaket-admission-device)는 남는다
+  await quiet(() => d.idb?.deleteDatabase(WALLET_DATABASE));
   then();
 }

@@ -8,6 +8,7 @@
 //   켜기 POST {kind: CANCELLATION}, 끄기 DELETE ?kind=CANCELLATION이고 실패 글은 알림 종류로 고른다(features/open-alert/failure.ts)
 // - 본인확인·예매 제한·선예매 같은 다른 개인 상태는 HOT-321·340·346이 얹는다. api-client는 늦게 가져온다(첫 화면 JS 예산, §5.8).
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { alertChannelsToApi, type AlertChannelChoice } from '@/entities/subscription';
 import { alertFailureText, OpenAlertProvider } from '@/features/open-alert';
 import { queueWish, readStoredWishQueue, writeStoredWishQueue } from '@/features/wish-queue';
 import { enableWebPush } from '@/widgets/app-shell';
@@ -22,10 +23,11 @@ interface PersonalValue {
   status: Status;
   alertKnown: boolean;
   alertOn: boolean;
-  setAlert: (on: boolean) => Promise<true | string>;
+  /** 오픈 알림 신청·끄기. 받을 방법은 마이페이지 알림 설정 값을 쓴다 */
+  setAlert: (on: boolean, channels?: AlertChannelChoice) => Promise<true | string>;
   /** 취소표 알림 신청 상태(알림 상태를 받았는지는 alertKnown과 같다) */
   cancelOn: boolean;
-  setCancel: (on: boolean) => Promise<true | string>;
+  setCancel: (on: boolean, channels?: AlertChannelChoice) => Promise<true | string>;
   wishKnown: boolean;
   wished: boolean;
   setWish: (on: boolean) => Promise<true | string>;
@@ -63,6 +65,10 @@ export function DetailPersonalProvider({ eventId, productionId, loginHref, child
 
   useEffect(() => {
     let live = true;
+    // 회차를 바꾸면(ADR-0500) 앞 회차의 알림 신청 상태를 그 회차 값이 올 때까지 쓰지 않는다
+    setAlertKnown(false);
+    setAlertOn(false);
+    setCancelOn(false);
     if (!ORIGINS.api) {
       setStatus('guest');
       return;
@@ -105,10 +111,12 @@ export function DetailPersonalProvider({ eventId, productionId, loginHref, child
   }, [eventId, productionId]);
 
   const setAlert = useCallback(
-    async (on: boolean): Promise<true | string> => {
+    async (on: boolean, channels?: AlertChannelChoice): Promise<true | string> => {
       try {
         const { withFanRefresh, createEventSubscription, deleteEventSubscriptions } = await loadApi();
-        await withFanRefresh<unknown>(() => (on ? createEventSubscription(eventId, { kind: 'OPEN' }) : deleteEventSubscriptions(eventId, { kind: 'OPEN' })));
+        await withFanRefresh<unknown>(() =>
+          on ? createEventSubscription(eventId, { kind: 'OPEN', ...(channels ? { channels: alertChannelsToApi(channels) } : {}) }) : deleteEventSubscriptions(eventId, { kind: 'OPEN' }),
+        );
         setAlertOn(on);
         return true;
       } catch (e) {
@@ -120,10 +128,14 @@ export function DetailPersonalProvider({ eventId, productionId, loginHref, child
   );
 
   const setCancel = useCallback(
-    async (on: boolean): Promise<true | string> => {
+    async (on: boolean, channels?: AlertChannelChoice): Promise<true | string> => {
       try {
         const { withFanRefresh, createEventSubscription, deleteEventSubscriptions } = await loadApi();
-        await withFanRefresh<unknown>(() => (on ? createEventSubscription(eventId, { kind: 'CANCELLATION' }) : deleteEventSubscriptions(eventId, { kind: 'CANCELLATION' })));
+        await withFanRefresh<unknown>(() =>
+          on
+            ? createEventSubscription(eventId, { kind: 'CANCELLATION', ...(channels ? { channels: alertChannelsToApi(channels) } : {}) })
+            : deleteEventSubscriptions(eventId, { kind: 'CANCELLATION' }),
+        );
         setCancelOn(on);
         return true;
       } catch (e) {

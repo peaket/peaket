@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { OrderDetail, ShopOrderDetail } from '@peaket/api-client/model';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { AppShell } from '@/widgets/app-shell';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { badgeClass } from '@/widgets/order-history';
 import {
   cancellationsOf,
@@ -109,12 +110,7 @@ function Loading() {
   return (
     <AppShell>
       <PageMain>
-        <div className="card pad-lg col" style={{ gap: 12 }} role="status">
-          <span className="skel" style={{ height: 28, width: '45%' }} />
-          <span className="skel" style={{ height: 64 }} />
-          <span className="skel" style={{ height: 96 }} />
-          <p className="t-sm muted">주문을 불러오는 중…</p>
-        </div>
+        <PageLoadingSkeleton label="주문을 불러오는 중" lines={4} className="card" />
       </PageMain>
     </AppShell>
   );
@@ -250,7 +246,7 @@ function TicketView({ d }: { d: OrderDetail }) {
           <i className="ic ic-info" aria-hidden="true" />
           <div className="banner-body col" style={{ gap: 6 }}>
             <span>공연일 10일 이내 취소 시 기준에 따른 공제 후 환불</span>
-            <Link className="link-more" href="/policy/terms" style={{ alignSelf: 'flex-start' }}>
+            <Link className="link-more" href="/policy/terms" target="_blank" rel="noopener noreferrer" style={{ alignSelf: 'flex-start' }}>
               취소 기준
               {MORE}
             </Link>

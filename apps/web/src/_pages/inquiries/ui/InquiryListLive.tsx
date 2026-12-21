@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { inquiryApiStatusesOf, inquiryProblem, type Inquiry, type InquiryFilterKey } from '@/entities/inquiry';
 import { listInquiryPage } from '@/entities/inquiry/browser';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { InquiryFilter } from './InquiryFilter';
 import { InquiryRows } from './InquiryRows';
 
@@ -110,7 +111,7 @@ export function InquiryListLive() {
         </div>
       ) : null}
 
-      {phase === 'loading' ? <p className="state">문의를 불러오는 중입니다</p> : null}
+      {phase === 'loading' ? <PageLoadingSkeleton label="문의를 불러오는 중" lines={3} /> : null}
 
       {phase === 'ready' && items.length === 0 ? (
         filter === 'all' ? (

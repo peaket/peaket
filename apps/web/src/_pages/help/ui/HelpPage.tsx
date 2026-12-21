@@ -13,8 +13,6 @@ import { FaqSection } from './FaqSection';
 import { RecentInquiriesLive } from './RecentInquiriesLive';
 
 const LOGIN_TO_ASK = `/login?next=${encodeURIComponent('/help/inquiries/new')}`;
-/** 휴대폰은 맨 섹션, 태블릿부터 카드 */
-const CARD_MD = 'md:rounded-(--r-xl) md:border md:border-(--border) md:bg-(--surface) md:p-6 lg:p-4';
 
 export async function HelpPage({ searchParams }: PageProps) {
   const sp = await searchParams;
@@ -40,7 +38,7 @@ export async function HelpPage({ searchParams }: PageProps) {
           </Link>
         </section>
       ) : (
-        <div className="col gap-7 md:grid md:grid-cols-2 md:items-start md:gap-4 lg:flex lg:flex-col lg:gap-5">
+        <div className="col gap-4">
           <section className="card col gap-3 p-4 md:p-6" aria-labelledby="h-ask">
             <div className="section-title">
               <h2 id="h-ask">문의하기</h2>
@@ -49,50 +47,34 @@ export async function HelpPage({ searchParams }: PageProps) {
             <Link className="btn btn-primary btn-lg btn-block" href="/help/inquiries/new">
               문의하기
             </Link>
-            <Link className="link-more" href="/help/inquiries" style={{ alignSelf: 'center', minHeight: 32 }}>
-              내 문의 내역
-              <i className="ic ic-chevron-right" aria-hidden="true" />
-            </Link>
           </section>
 
-          <section className={`col ${CARD_MD}`} aria-labelledby="h-my">
-            <div className="section-title">
-              <h2 id="h-my">내 문의</h2>
-            </div>
-            {preview ? (
-              <ul className="col">
-                {recent.map((q, i) => (
-                  <li key={q.id}>
-                    <Link
-                      className={i === recent.length - 1 ? 'col gap-1.5 border-b border-(--border) py-3.5 md:border-b-0 md:pb-0 lg:pt-3' : 'col gap-1.5 border-b border-(--border) py-3.5 lg:py-3'}
-                      href={inquiryHref(q.id)}
-                      style={{ color: 'inherit' }}
-                    >
-                      <span className="row wrap" style={{ gap: 6 }}>
-                        <InquiryStatusBadge status={q.status} />
-                        {q.newAnswer ? <span className="badge badge-solid">새 답변</span> : null}
-                        <span className="t-xs muted">{inquiryTypeShort(q.type)}</span>
+          {preview ? (
+            <ul className="col">
+              {recent.map((q, i) => (
+                <li key={q.id}>
+                  <Link
+                    className={i === recent.length - 1 ? 'row items-start justify-between gap-3 py-2.5' : 'row items-start justify-between gap-3 border-b border-(--border) py-2.5'}
+                    href={inquiryHref(q.id)}
+                    style={{ color: 'inherit' }}
+                  >
+                    <span className="col min-w-0 grow" style={{ gap: 2 }}>
+                      <span className="t-sm fw-b ellipsis">{q.title}</span>
+                      <span className="t-xs muted">
+                        {inquiryTypeShort(q.type)} · 접수 <span className="num">{q.submittedDate}</span>
                       </span>
-                      <span className="t-md fw-b ellipsis">{q.title}</span>
-                      <span className="t-sm muted">
-                        접수 <span className="num">{q.submittedDate}</span>
-                        {q.answeredDate ? (
-                          <>
-                            {' '}
-                            · 답변 <span className="num">{q.answeredDate}</span>
-                          </>
-                        ) : null}
-                        {/* 휴대폰은 관련 공연도 한 줄에(보드 SCR-056-m) */}
-                        {q.order ? <span className="md:hidden"> · {q.order.short}</span> : null}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <RecentInquiriesLive />
-            )}
-          </section>
+                    </span>
+                    <span className="row flex-none" style={{ gap: 4 }}>
+                      <InquiryStatusBadge status={q.status} />
+                      {q.newAnswer ? <span className="badge badge-solid">새 답변</span> : null}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <RecentInquiriesLive />
+          )}
         </div>
       )}
 

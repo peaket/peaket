@@ -54,20 +54,21 @@ import {
 
 /** 허용 역할 값(docs/security/authz-matrix.md §5.5 표, openapi x-peaket-roles) */
 export const ROLE_VALUES = [
-  'public', 'fan', 'partner_admin', 'partner_member', 'viewer', 'operator', 'commander', 'cs_agent', 'cs_lead',
+  'public', 'fan', 'staff', 'partner_admin', 'partner_member', 'viewer', 'operator', 'commander', 'cs_agent', 'cs_lead',
   'scanner_device', 'gate_staff', 'gate_lead',
 ] as const;
 export type RoleValue = (typeof ROLE_VALUES)[number];
-export type Audience = 'fan' | 'partner' | 'ops' | 'scanner';
+export type Audience = 'fan' | 'staff' | 'partner' | 'ops' | 'scanner';
 
 /** 역할이 속한 토큰 대상(게이트웨이). public은 대상이 없다 */
 const AUDIENCE_OF: Record<Exclude<RoleValue, 'public'>, Audience> = {
   fan: 'fan',
+  staff: 'staff',
   partner_admin: 'partner', partner_member: 'partner',
   viewer: 'ops', operator: 'ops', commander: 'ops', cs_agent: 'ops', cs_lead: 'ops',
   scanner_device: 'scanner', gate_staff: 'scanner', gate_lead: 'scanner',
 };
-const AUDIENCES: readonly string[] = ['fan', 'partner', 'ops', 'scanner'];
+const AUDIENCES: readonly string[] = ['fan', 'staff', 'partner', 'ops', 'scanner'];
 
 export interface RolesOptions {
   /** 함께 있어야 하는 스코프(예: ticket:buy). 하나라도 없으면 403 */

@@ -15,6 +15,8 @@ export interface SocialLoginConfig {
   env: string;
   /** 소비자 웹의 공개 출처(https://www.peaket.example). Origin 대조와 콜백 주소에 쓴다 */
   origin: string;
+  /** 현장 스태프 전용 웹 출처(https://staff.peaket.example). 스태프 로그인 Origin 대조와 콜백 주소에 쓴다 */
+  staffOrigin?: string;
   /** 앱 서버 비밀(32바이트). 용도별 키는 HKDF로 나눈다(keys.ts) */
   secret: Uint8Array;
   /** 바꾸기 전 비밀. 쿠키 수명(10분) 동안 옛 쿠키를 여는 데만 쓴다(secrets-and-keys) */
@@ -29,6 +31,8 @@ export interface SocialLoginConfig {
   fanJwksUrl?: string;
   /** 팬 토큰 공개키 묶음 값(fanJwksUrl이 없을 때) */
   fanJwks?: JSONWebKeySet;
+  /** 스태프 웹 액세스 토큰 공개키 묶음 주소(identity-svc GET /internal/jwks/staff.json). 있으면 스태프 로그아웃 때 세션을 끝낸다 */
+  staffJwksUrl?: string;
   /** 팬 토큰 발급자(iss) */
   tokenIssuer: string;
   /** 파드마다 공급자별 동시 호출 상한(PEAKET_OIDC_MAX_CONCURRENT, 없으면 기본 233 [가정], docs/architecture.md §5 '소셜 로그인 공급자 HTTP' 식) */
@@ -55,6 +59,8 @@ export function loadSocialLoginConfig(env: Record<string, string | undefined>): 
   const testing = allowsMockProviders(peaketEnv);
   const origin = new URL(need(env, 'PEAKET_WEB_ORIGIN')).origin;
   if (!testing && !origin.startsWith('https://')) throw new Error('PEAKET_WEB_ORIGIN은 https여야 한다');
+  const staffOrigin = env.PEAKET_STAFF_WEB_ORIGIN ? new URL(env.PEAKET_STAFF_WEB_ORIGIN).origin : undefined;
+  if (staffOrigin && !testing && !staffOrigin.startsWith('https://')) throw new Error('PEAKET_STAFF_WEB_ORIGIN은 https여야 한다');
   const secret = Buffer.from(need(env, 'PEAKET_WEB_AUTH_SECRET'), 'base64');
   if (secret.length !== 32) throw new Error('PEAKET_WEB_AUTH_SECRET은 base64로 적은 32바이트다');
   const previous = env.PEAKET_WEB_AUTH_SECRET_PREVIOUS ? Buffer.from(env.PEAKET_WEB_AUTH_SECRET_PREVIOUS, 'base64') : undefined;
@@ -80,6 +86,7 @@ export function loadSocialLoginConfig(env: Record<string, string | undefined>): 
   return {
     env: peaketEnv,
     origin,
+    ...(staffOrigin ? { staffOrigin } : {}),
     secret,
     previousSecret: previous,
     cookieDomain: env.PEAKET_COOKIE_DOMAIN || undefined,
@@ -87,6 +94,7 @@ export function loadSocialLoginConfig(env: Record<string, string | undefined>): 
     identityAddress: need(env, 'PEAKET_IDENTITY_GRPC'),
     fanJwksUrl,
     fanJwks,
+    ...(env.PEAKET_STAFF_TOKEN_JWKS_URL ? { staffJwksUrl: env.PEAKET_STAFF_TOKEN_JWKS_URL } : {}),
     tokenIssuer: need(env, 'PEAKET_TOKEN_ISSUER'),
     ...(env.PEAKET_OIDC_MAX_CONCURRENT ? { oidcMaxConcurrent: positiveInt(env.PEAKET_OIDC_MAX_CONCURRENT, 'PEAKET_OIDC_MAX_CONCURRENT') } : {}),
   };

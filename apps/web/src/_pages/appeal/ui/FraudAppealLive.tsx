@@ -4,6 +4,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { ensureBrowserApi } from '@/shared/api';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import {
   appealContentError,
   canSeeReasonCategories,
@@ -76,7 +77,7 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
   if (screen === 'login') return <p className="state">로그인한 뒤 다시 시도해 주세요. <Link href="/login">로그인</Link></p>;
   if (screen === 'missing') return <p className="state">내 소명 요청이 아닙니다.</p>;
   if (screen === 'error') return <p className="state">{message || '소명을 불러오지 못했습니다'}</p>;
-  if (screen === 'loading' || !view) return <p className="state">불러오는 중입니다</p>;
+  if (screen === 'loading' || !view) return <PageLoadingSkeleton label="부정 예매 소명을 불러오는 중" lines={4} />;
 
   const sub = submissionOf(view, nowMs);
   const reasons = canSeeReasonCategories(view);

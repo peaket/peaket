@@ -29,6 +29,8 @@ function harness(o = {}) {
   const posts = [];
   const states = [];
   let personal = 0;
+  let humanCalls = 0;
+  let loginChecks = 0;
   const flush = async () => {
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
   };
@@ -48,7 +50,18 @@ function harness(o = {}) {
       vis.add(cb);
       return () => vis.delete(cb);
     },
-    humanCheck: async (silent) => (o.human ? o.human(silent) : `hc-${silent ? 's' : 'v'}`),
+    humanCheck: async (silent) => {
+      humanCalls += 1;
+      return o.human ? o.human(silent) : `hc-${silent ? 's' : 'v'}`;
+    },
+    ...(o.ensureLogin
+      ? {
+          ensureLogin: async () => {
+            loginChecks += 1;
+            return o.ensureLogin();
+          },
+        }
+      : {}),
     post: async (body) => {
       posts.push({ at: now, body });
       return o.post ? o.post(body, now) : ok(now);
@@ -69,6 +82,12 @@ function harness(o = {}) {
     last: () => states[states.length - 1],
     get personal() {
       return personal;
+    },
+    get humanCalls() {
+      return humanCalls;
+    },
+    get loginChecks() {
+      return loginChecks;
     },
     get now() {
       return now;
@@ -96,7 +115,7 @@ function harness(o = {}) {
   };
 }
 
-test('SCR-002 [대기열 들어가기]: 사람 확인 → 사전 검증 → 저장 → 대기실. 본문에 사람 확인 토큰·기기·요약', async () => {
+test('SCR-002 [예매하기]: 사람 확인 → 사전 검증 → 저장 → 대기실. 본문에 사람 확인 토큰·기기·요약', async () => {
   const h = harness();
   h.f.enter();
   await h.flush();
@@ -106,6 +125,20 @@ test('SCR-002 [대기열 들어가기]: 사람 확인 → 사전 검증 → 저�
   assert.equal(h.posts[0].body.behaviorSummary.v, 1);
   assert.equal(JSON.parse(h.kv.getItem(KEY)).preverifyToken, `pv-${NOW}`);
   assert.equal(h.last().open, false);
+});
+
+test('SCR-002 비로그인·모름 세션은 사람 확인을 열지 않고 로그인으로 보낸다', async () => {
+  let signedIn = false;
+  const h = harness({ ensureLogin: async () => (signedIn ? 'ok' : 'login') });
+  h.f.enter();
+  await h.flush();
+  assert.deepEqual(h.navs, ['/login?next=%2Fevents%2Fe1']);
+  assert.deepEqual([h.humanCalls, h.posts.length, h.last().open], [0, 0, false], '로그인 전에는 사람 확인과 사전 검증을 부르지 않는다');
+  signedIn = true;
+  h.f.enter();
+  await h.flush();
+  assert.deepEqual(h.navs, ['/login?next=%2Fevents%2Fe1', '/queue/e1']);
+  assert.deepEqual([h.humanCalls, h.posts.length], [1, 1], '로그인한 뒤에만 사람 확인과 사전 검증을 부른다');
 });
 
 test('SCR-002 이미 줄을 섰으면(대기표·참가 토큰·진행 중 진입) 사람 확인 없이 대기실로 간다', async () => {

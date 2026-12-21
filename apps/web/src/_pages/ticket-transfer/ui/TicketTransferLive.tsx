@@ -13,6 +13,7 @@ import { createEventSummaryReader, type EventSummary } from '@/entities/event-su
 import { reauthFailureText } from '@/shared/lib/reauth-failure';
 import { pickupReauthToken, submitReauthForm } from '@/shared/lib/reauth-return';
 import { ORIGINS } from '@/shared/config/origins';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import {
   loadLinkedProviders,
   loadTransferTicket,
@@ -251,11 +252,7 @@ export function TicketTransferLive({ ticketId }: { ticketId: string }) {
           <h1 className="t-xl lg:text-2xl">티켓 양도</h1>
         </div>
 
-        {load.kind === 'loading' ? (
-          <p className="t-sm muted" role="status">
-            티켓과 양도 조건을 불러오는 중…
-          </p>
-        ) : null}
+        {load.kind === 'loading' ? <PageLoadingSkeleton label="티켓과 양도 조건을 불러오는 중" lines={4} /> : null}
         {load.kind === 'error' ? (
           <NoticeBanner tone="danger" role="alert">
             {load.text}

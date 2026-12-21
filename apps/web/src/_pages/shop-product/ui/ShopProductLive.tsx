@@ -11,7 +11,7 @@ import { Fragment } from 'react';
 import { PicturePoster } from '@/shared/ui/PicturePoster';
 import { displayPrice, productBrokerNotice, saleStatusBadge, won, type ShopProductDetailView, type ShopSellerView } from '@/entities/product';
 import { AppShell } from '@/widgets/app-shell';
-import { linkedEventHrefOf, pickupOptionsOf, salePeriodTextOf } from '../model/detail';
+import { linkedEventHrefOf, pickupGuideOf, pickupOptionsOf, salePeriodTextOf, type PickupGuide as PickupGuideData } from '../model/detail';
 import { LiveStock } from './LiveStock';
 import { ProductActions } from './ProductActions';
 import { ProductPurchaseProvider } from './ProductPurchase';
@@ -39,6 +39,7 @@ export function ShopProductLive({ product: p }: ShopProductLiveProps) {
   const period = salePeriodTextOf(p);
   const eventHref = linkedEventHrefOf(p);
   const sale = p.saleStatus ? saleStatusBadge(p.saleStatus) : undefined;
+  const pickupGuide = pickupGuideOf(p);
 
   return (
     <ProductPurchaseProvider product={p} pickupOptions={pickupOptions}>
@@ -141,12 +142,13 @@ export function ShopProductLive({ product: p }: ShopProductLiveProps) {
               ) : (
                 <PurchaseForm />
               )}
+              {pickupGuide.hasPickup ? <PickupGuide guide={pickupGuide} /> : null}
               <ProductActions placement="inline" blockedReasonId={reasonId} />
             </div>
           </div>
 
           <div className="divider hidden lg:block" />
-          <div className="col gap-5 md:gap-6 lg:grid lg:grid-cols-12 lg:items-start lg:gap-x-6 lg:gap-y-8">
+          <div className="col gap-5 md:gap-6 lg:gap-8">
             <RefundSection p={p} />
             <SellerSection seller={p.seller} sellerName={p.sellerName} />
           </div>
@@ -159,13 +161,75 @@ export function ShopProductLive({ product: p }: ShopProductLiveProps) {
   );
 }
 
+/** 현장 수령 안내(SCR-015): 공연장·공연 일시·수령 시간대를 공연별로 명확히 게시한다 */
+function PickupGuide({ guide }: { guide: PickupGuideData }) {
+  return (
+    <section className="card-flat col gap-3 p-4 lg:p-5" aria-labelledby="h-pickup-guide">
+      <h2 className="t-md fw-b" id="h-pickup-guide">
+        현장 수령 안내
+      </h2>
+      {guide.events.length === 0 ? (
+        <p className="t-sm muted">현장 수령 장소와 수령 시간대는 주문서에서 확인할 수 있습니다.</p>
+      ) : null}
+      {guide.events.map((event, i) => (
+        <dl className="col gap-2" key={event.eventId || event.title || `pickup-${i}`} style={{ margin: 0 }}>
+          {event.title ? (
+            <div className="col" style={{ gap: 2 }}>
+              <dt className="t-xs fw-b muted">공연</dt>
+              <dd className="t-sm fw-b" style={{ margin: 0 }}>
+                {event.title}
+              </dd>
+            </div>
+          ) : null}
+          <div className="col" style={{ gap: 2 }}>
+            <dt className="t-xs fw-b muted">공연장</dt>
+            <dd className="t-sm" style={{ margin: 0 }}>
+              {event.placeName ? (
+                <>
+                  {event.placeName}
+                  {event.placeAddress ? <span className="muted"> · {event.placeAddress}</span> : null}
+                </>
+              ) : (
+                '공연장은 주문서에서 확인해 주세요'
+              )}
+            </dd>
+          </div>
+          <div className="col" style={{ gap: 2 }}>
+            <dt className="t-xs fw-b muted">공연 일시</dt>
+            <dd className="t-sm" style={{ margin: 0 }}>
+              {event.startsAtText ?? '공연 일시는 주문서에서 확인해 주세요'}
+            </dd>
+          </div>
+          <div className="col" style={{ gap: 2 }}>
+            <dt className="t-xs fw-b muted">수령 시간대</dt>
+            <dd className="t-sm" style={{ margin: 0 }}>
+              {event.slots.length > 0 ? (
+                <ul className="col" style={{ gap: 2, margin: 0, padding: 0, listStyle: 'none' }}>
+                  {event.slots.map((slot) => (
+                    <li key={slot.id}>
+                      {slot.timeText}
+                      {slot.ticketHoldersOnly ? <span className="muted"> · 티켓 소지자 전용</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                '수령 시간대는 추후 안내됩니다'
+              )}
+            </dd>
+          </div>
+        </dl>
+      ))}
+    </section>
+  );
+}
+
 /** 취소·반품 사전 고지(POL-016 §1.4, d5 §5.15 ⑪). 반품 배송비는 상품 응답 값(없으면 판매자 확인) */
 function RefundSection({ p }: { p: ShopProductDetailView }) {
   const fee = typeof p.returnShippingFee === 'number' ? won(p.returnShippingFee) : '판매자가 정한 금액';
   const delivery = p.delivery === 'ship-only' || p.delivery === 'ship-or-site';
   const site = p.delivery === 'site-only' || p.delivery === 'ship-or-site';
   return (
-    <section className="col gap-2.5 lg:col-span-6 lg:gap-3" aria-labelledby="h-refund">
+    <section className="col gap-2.5 lg:gap-3" aria-labelledby="h-refund">
       <h2 className={H2} id="h-refund">
         취소·반품
       </h2>
@@ -214,7 +278,7 @@ function SellerSection({ seller, sellerName }: { seller?: ShopSellerView; seller
       ]
     : [];
   return (
-    <section className="col gap-2.5 lg:col-span-6 lg:gap-3" aria-labelledby="h-seller">
+    <section className="col gap-2.5 lg:gap-3" aria-labelledby="h-seller">
       <h2 className={H2} id="h-seller">
         판매자 정보
       </h2>

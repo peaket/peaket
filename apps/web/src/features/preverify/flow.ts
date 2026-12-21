@@ -1,5 +1,5 @@
 // 공연 상세의 사전 검증 흐름(SCR-002 ⑦, ADR-0211 결정 2·4). 화면 틀(React)과 떼어 시계·타이머·보이기·위젯·호출을 주입받는다.
-// - [확인하기](선착순 오픈 전)·[대기열 들어가기](오픈 뒤): 사람 확인 → POST …/pre-verifications → 회차 키에 저장(대기실과 같은 키)
+// - [확인하기](선착순 오픈 전)·[예매하기](오픈 뒤): 사람 확인 → POST …/pre-verifications → 회차 키에 저장(대기실과 같은 키)
 // - 대기열에 이미 서 있으면(대기표·참가 토큰·진행 중 진입) 사람 확인 없이 바로 대기실로 간다
 // - 일시 실패(503·429·연결)는 하한 위 지터의 실제 시각에 다시 보낸다. 화면의 남은 초는 표시만 한다
 // - 조용한 갱신: 만료 2분 전, 보이는 동안만. 숨겨져 있었으면 다시 보일 때 한다. 일시 실패는 만료 전까지 늘려 가며 다시,
@@ -37,6 +37,8 @@ export interface FlowDeps {
   navigate(url: string): void;
   /** 개인 상태를 다시 읽는다(본인확인 전 403) */
   refreshPersonal(): void;
+  /** 사람 확인을 열기 전에 로그인 여부를 확인한다. 비로그인·모름이면 'login' */
+  ensureLogin?(): Promise<'ok' | 'login'>;
   queueHref: string;
   loginHref: string;
   onChange(s: FlowState): void;
@@ -104,6 +106,7 @@ export function createPreverifyFlow(d: FlowDeps) {
   let failures = 0;
   let silentFailures = 0;
   let disposed = false;
+  let enterChecks = 0;
   const emit = () => d.onChange({ ...s });
   const set = (patch: Partial<FlowState>) => {
     Object.assign(s, patch);
@@ -218,18 +221,40 @@ export function createPreverifyFlow(d: FlowDeps) {
       set({ intent: 'early', open: true });
       void attempt(false);
     },
-    /** 오픈 뒤 [대기열 들어가기] */
+    /** 오픈 뒤 [예매하기] */
     enter() {
       if (hasQueueProgress(d.kv, d.eventId) || usableForEntry(readPreverify(d.kv, d.eventId, d.now()), d.now())) return d.navigate(d.queueHref);
       failures = 0;
-      set({ intent: 'enter', open: true });
-      void attempt(false);
+      const check = ++enterChecks;
+      if (!d.ensureLogin) {
+        set({ intent: 'enter', open: true });
+        void attempt(false);
+        return;
+      }
+      set({ step: 'checking' });
+      void (async () => {
+        let login: 'ok' | 'login' = 'login';
+        try {
+          login = await d.ensureLogin!();
+        } catch {
+          login = 'login';
+        }
+        if (disposed || check !== enterChecks) return;
+        if (login === 'login') {
+          set({ step: 'idle', open: false });
+          d.navigate(d.loginHref);
+          return;
+        }
+        set({ intent: 'enter', open: true });
+        void attempt(false);
+      })();
     },
     /** 실패 안내의 [다시 시도] */
     retry() {
       void attempt(false);
     },
     close() {
+      enterChecks += 1;
       run?.abort();
       clear(retryTimer);
       retryTimer = null;

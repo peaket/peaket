@@ -15,7 +15,7 @@ import { useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DeviceSessionList, type DeviceSession } from '@peaket/ds/DeviceSessionList';
 import { previewHref } from '@peaket/ds/Preview';
-import { Select } from '@peaket/ds/Select';
+import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { TextField } from '@peaket/ds/TextField';
 import { WebShellModal } from '@peaket/ds/WebShell';
 import { BANKS } from '@/entities/account';
@@ -447,6 +447,7 @@ export function SettingsFlows({
         title="다시 로그인하고 계속"
         icon={<i className="ic ic-shield" aria-hidden="true" />}
         iconTone="primary"
+        align="start"
         describedBy={`${ids}-ra`}
         maxWidth={440}
       >
@@ -754,7 +755,7 @@ function WithdrawSheet({
                 가상계좌로 결제한 티켓 1장은 환불받을 계좌가 필요합니다.
               </p>
               {/* CMP-062 refund와 같은 칸(autocomplete off, 계좌번호 inputmode numeric). 보드에 제출 버튼이 따로 없어 칸만 둔다 */}
-              <Select id="wd-bank" label="은행" requiredMark autoComplete="off" placeholder="은행을 고르세요" options={BANKS} defaultValue="" />
+              <MenuSelect id="wd-bank" label="은행" requiredMark placeholder="은행을 고르세요" options={BANKS} defaultValue="" />
               <TextField
                 id="wd-acct"
                 label="계좌번호"

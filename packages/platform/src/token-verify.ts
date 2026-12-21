@@ -11,7 +11,7 @@ export const TOKEN_KEY_SETS = ['fan', 'admin', 'staff'] as const;
 export type TokenKeySet = (typeof TOKEN_KEY_SETS)[number];
 
 /** 키 셋마다 받는 대상(aud) */
-export const KEY_SET_AUDIENCES: Readonly<Record<TokenKeySet, readonly string[]>> = Object.freeze({ fan: ['fan'], admin: ['partner', 'ops'], staff: ['scanner'] });
+export const KEY_SET_AUDIENCES: Readonly<Record<TokenKeySet, readonly string[]>> = Object.freeze({ fan: ['fan'], admin: ['partner', 'ops'], staff: ['scanner', 'staff'] });
 
 /** 공개키 묶음 캐시 5분 [가정](identity §3 '공개키 배포') */
 export const JWKS_CACHE_MS = 5 * 60_000;

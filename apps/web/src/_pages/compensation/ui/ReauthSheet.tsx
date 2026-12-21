@@ -40,7 +40,15 @@ export function ReauthSheet({ open, onClose }: { open: ReauthSheetKind | null; o
         <p className="t-sm muted">다시 로그인한 뒤 5분 안에 송금 요청을 보내야 합니다.</p>
       </WebShellModal>
 
-      <WebShellModal open={open === 'expired'} onClose={onClose} title="다시 로그인해 주세요" describedBy={`${ids}-ex`} actions={actions}>
+      <WebShellModal
+        open={open === 'expired'}
+        onClose={onClose}
+        title="다시 로그인해 주세요"
+        icon={<i className="ic ic-clock" aria-hidden="true" />}
+        iconTone="warning"
+        describedBy={`${ids}-ex`}
+        actions={actions}
+      >
         <div className="banner banner-danger" role="alert">
           <i className="ic ic-alert-circle" aria-hidden="true" />
           <div className="banner-body">다시 로그인한 지 5분이 지났습니다. 다시 로그인해 주세요</div>

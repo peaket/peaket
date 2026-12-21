@@ -29,8 +29,10 @@ export {
   type ShopSellerView,
   type ShopProductDetailView,
   type PickupSlotView,
+  type PickupEventView,
   type ShopFilter,
   type ShopPageData,
   type ShopApiFailure,
 } from './model';
 export { ProductGrid, ProductCard, type ProductGridProps } from './ui/ProductGrid';
+export { CartThumbnail, type CartThumbnailProps } from './ui/CartThumbnail';

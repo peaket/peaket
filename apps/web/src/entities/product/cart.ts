@@ -124,6 +124,7 @@ export interface ShopCartChange {
 }
 
 export const CART_STORAGE_KEY = 'peaket.shop.cart.v1';
+const ACCOUNT_CART_PREFIX = `${CART_STORAGE_KEY}.account:`;
 export const MAX_CART_QUANTITY = 99;
 
 type CartStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -342,12 +343,46 @@ function isLine(v: unknown): v is ShopCartLine {
   );
 }
 
+/** 계정 이름(닉네임) → 보관 칸 이름. 비로그인(null·빈 글자)은 기존 장바구니 칸 하나를 쓴다 */
+export function cartStorageKey(owner: string | null | undefined): string {
+  const name = typeof owner === 'string' ? owner.trim() : '';
+  return name === '' ? CART_STORAGE_KEY : `${ACCOUNT_CART_PREFIX}${encodeURIComponent(name)}`;
+}
+
+/** 비로그인 장바구니를 로그인 계정 장바구니에 합친다. 계정 장바구니를 먼저 두고, 같은 줄은 더하며 계정당 한도에서 자른다 */
+export function mergeShopCartForLogin(accountLines: readonly ShopCartLine[], guestLines: readonly ShopCartLine[]): readonly ShopCartLine[] {
+  let out: readonly ShopCartLine[] = [...accountLines];
+  for (const l of guestLines) {
+    const product: ShopCartProduct = {
+      id: l.productId,
+      title: l.title,
+      icon: l.icon,
+      price: l.unitPrice,
+      sellerName: l.sellerName,
+      perAccountLimit: l.maxQuantity,
+      ...(typeof l.shippingFee === 'number' ? { shippingFee: l.shippingFee } : {}),
+      ...(l.imageUrl ? { imageUrl: l.imageUrl } : {}),
+      ...(l.imageAlt ? { imageAlt: l.imageAlt } : {}),
+    };
+    const input: ShopCartInput = {
+      product,
+      quantity: l.quantity,
+      ...(l.options && Object.keys(l.options).length > 0 ? { options: l.options } : {}),
+      fulfillment: l.fulfillment,
+      ...(l.pickupSlotId ? { pickupSlot: { pickupSlotId: l.pickupSlotId, text: l.pickupSlotText ?? '' } } : {}),
+    };
+    const r = addShopCartLine(out, input);
+    if (r.result !== 'soldout') out = r.lines;
+  }
+  return out;
+}
+
 /** 저장값 → 줄 목록. 모양이 틀린 줄은 버리고, 같은 id는 처음 것만 쓴다 */
-export function readShopCart(storage: Pick<Storage, 'getItem'> | null | undefined): readonly ShopCartLine[] {
+export function readShopCart(storage: Pick<Storage, 'getItem'> | null | undefined, key: string = CART_STORAGE_KEY): readonly ShopCartLine[] {
   if (!storage) return EMPTY;
   let raw: string | null;
   try {
-    raw = storage.getItem(CART_STORAGE_KEY);
+    raw = storage.getItem(key);
   } catch {
     return EMPTY;
   }
@@ -369,10 +404,10 @@ export function readShopCart(storage: Pick<Storage, 'getItem'> | null | undefine
   return out;
 }
 
-export function writeShopCart(storage: Pick<Storage, 'setItem'> | null | undefined, lines: readonly ShopCartLine[]): void {
+export function writeShopCart(storage: Pick<Storage, 'setItem'> | null | undefined, lines: readonly ShopCartLine[], key: string = CART_STORAGE_KEY): void {
   if (!storage) return;
   try {
-    storage.setItem(CART_STORAGE_KEY, JSON.stringify(lines));
+    storage.setItem(key, JSON.stringify(lines));
   } catch {
     /* 저장소가 꽉 찼거나 막혔다: 이 화면이 사는 동안만 값이 남는다 */
   }
@@ -388,11 +423,66 @@ export function browserCartStorage(): CartStorage | null {
   }
 }
 
+/** 장바구니에서 체크한 줄만 주문서로 넘기는 표시(같은 탭 sessionStorage). 값은 줄 id 배열이다 */
+export const CHECKOUT_SELECTION_KEY = 'peaket.shop.checkout.selection.v1';
+type SelectionStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+export function browserSessionStorage(): SelectionStorage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** 저장한 선택 줄 id. 없거나 모양이 틀리면 null(모두 주문할 것으로 본다) */
+export function readShopCheckoutSelection(storage: SelectionStorage | null | undefined = browserSessionStorage()): readonly string[] | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(CHECKOUT_SELECTION_KEY);
+    if (!raw) return null;
+    const v: unknown = JSON.parse(raw);
+    if (!Array.isArray(v) || !v.every((x) => typeof x === 'string' && x !== '')) return null;
+    return [...new Set(v)];
+  } catch {
+    return null;
+  }
+}
+
+export function writeShopCheckoutSelection(lineIds: readonly string[], storage: SelectionStorage | null | undefined = browserSessionStorage()): void {
+  if (!storage) return;
+  try {
+    storage.setItem(CHECKOUT_SELECTION_KEY, JSON.stringify([...new Set(lineIds)]));
+  } catch {
+    /* 저장하지 못하면 주문서가 모든 줄을 보인다 */
+  }
+}
+
+export function clearShopCheckoutSelection(storage: SelectionStorage | null | undefined = browserSessionStorage()): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(CHECKOUT_SELECTION_KEY);
+  } catch {
+    /* 지우지 못해도 다음 선택이 덮어쓴다 */
+  }
+}
+
+/** 선택한 줄 id가 있으면 그 줄만 남긴다(없으면 모든 줄) */
+export function selectedShopCartLines(lines: readonly ShopCartLine[], selectedIds: readonly string[] | null): readonly ShopCartLine[] {
+  if (selectedIds === null) return lines;
+  const picked = new Set(selectedIds);
+  return lines.filter((l) => picked.has(l.id));
+}
+
 /* ---------- 화면이 함께 쓰는 한 벌 ---------- */
 
 let cached: readonly ShopCartLine[] | null = null;
 const listeners = new Set<() => void>();
 let storageBound = false;
+/** 지금 보고 있는 장바구니 칸. 처음에는 비로그인 칸이고, 로그인 상태가 정해지면 그 계정 칸으로 바꾼다 */
+let activeOwner: string | null = null;
+let activeKey = CART_STORAGE_KEY;
 
 function emit(): void {
   for (const f of listeners) f();
@@ -402,15 +492,57 @@ function boundStorage(): void {
   if (storageBound || typeof window === 'undefined') return;
   storageBound = true;
   window.addEventListener('storage', (e) => {
-    if (e.key !== null && e.key !== CART_STORAGE_KEY) return;
+    if (e.key !== null && e.key !== activeKey && e.key !== CART_STORAGE_KEY && !e.key.startsWith(ACCOUNT_CART_PREFIX)) return;
     cached = null;
     emit();
   });
 }
 
+function readActive(storage: Pick<Storage, 'getItem'> | null): readonly ShopCartLine[] {
+  return readShopCart(storage, activeKey);
+}
+
+/**
+ * 로그인 상태에 맞는 장바구니 칸으로 바꾼다.
+ * 비로그인 칸(activeOwner null)에서 계정으로 넘어가면 비로그인 장바구니를 그 계정 칸으로 합치고 비로그인 칸을 비운다.
+ * 로그아웃하면 빈 비로그인 칸을 보고, 다른 계정은 그 계정 칸만 본다.
+ */
+export function syncShopCartOwner(owner: string | null | undefined, storage: CartStorage | null = browserCartStorage()): readonly ShopCartLine[] {
+  const name = typeof owner === 'string' ? owner.trim() : '';
+  const nextOwner = name === '' ? null : name;
+  const nextKey = cartStorageKey(nextOwner);
+  let lines: readonly ShopCartLine[];
+  if (!storage) {
+    lines = EMPTY;
+  } else if (nextOwner !== null) {
+    if (activeOwner === null) {
+      const guest = readShopCart(storage, CART_STORAGE_KEY);
+      const existing = readShopCart(storage, nextKey);
+      lines = guest.length > 0 ? mergeShopCartForLogin(existing, guest) : existing;
+      if (guest.length > 0) {
+        writeShopCart(storage, lines, nextKey);
+        try {
+          storage.removeItem(CART_STORAGE_KEY);
+        } catch {
+          /* 저장소를 지울 수 없으면 다음 로그인 때 한 번 더 합칠 수 있다 */
+        }
+      }
+    } else {
+      lines = readShopCart(storage, nextKey);
+    }
+  } else {
+    lines = readShopCart(storage, CART_STORAGE_KEY);
+  }
+  activeOwner = nextOwner;
+  activeKey = nextKey;
+  cached = lines;
+  emit();
+  return lines;
+}
+
 /** 지금 장바구니(화면 한 벌). 처음 부르면 저장소에서 읽는다 */
 export function shopCartSnapshot(): readonly ShopCartLine[] {
-  if (cached === null) cached = readShopCart(browserCartStorage());
+  if (cached === null) cached = readActive(browserCartStorage());
   return cached;
 }
 
@@ -430,13 +562,13 @@ export function subscribeShopCart(listener: () => void): () => void {
 /** 저장소에 쓰고 화면에 알린다 */
 function commit(lines: readonly ShopCartLine[], storage: CartStorage | null): void {
   cached = lines;
-  writeShopCart(storage, lines);
+  writeShopCart(storage, lines, activeKey);
   emit();
 }
 
 /** 담기(화면 동작). 결과의 separate면 따로 결제한다고 알린다 */
 export function addToShopCart(input: ShopCartInput, storage: CartStorage | null = browserCartStorage()): ShopCartChange {
-  const current = storage ? readShopCart(storage) : shopCartSnapshot();
+  const current = storage ? readActive(storage) : shopCartSnapshot();
   const change = addShopCartLine(current, input);
   if (change.result !== 'soldout') commit(change.lines, storage);
   return change;
@@ -444,7 +576,7 @@ export function addToShopCart(input: ShopCartInput, storage: CartStorage | null 
 
 /** 수량 바꾸기(화면 동작) */
 export function setShopCartQuantity(lineId: string, quantity: number, storage: CartStorage | null = browserCartStorage()): readonly ShopCartLine[] {
-  const current = storage ? readShopCart(storage) : shopCartSnapshot();
+  const current = storage ? readActive(storage) : shopCartSnapshot();
   const lines = setShopCartLineQuantity(current, lineId, quantity);
   commit(lines, storage);
   return lines;
@@ -452,7 +584,7 @@ export function setShopCartQuantity(lineId: string, quantity: number, storage: C
 
 /** 줄 빼기(화면 동작) */
 export function removeFromShopCart(lineId: string, storage: CartStorage | null = browserCartStorage()): readonly ShopCartLine[] {
-  const current = storage ? readShopCart(storage) : shopCartSnapshot();
+  const current = storage ? readActive(storage) : shopCartSnapshot();
   const lines = removeShopCartLine(current, lineId);
   commit(lines, storage);
   return lines;
@@ -460,7 +592,7 @@ export function removeFromShopCart(lineId: string, storage: CartStorage | null =
 
 /** 여러 줄 빼기(결제 접수 뒤 결과 화면) */
 export function removeLinesFromShopCart(lineIds: readonly string[], storage: CartStorage | null = browserCartStorage()): readonly ShopCartLine[] {
-  const current = storage ? readShopCart(storage) : shopCartSnapshot();
+  const current = storage ? readActive(storage) : shopCartSnapshot();
   const lines = removeShopCartLines(current, lineIds);
   commit(lines, storage);
   return lines;
@@ -468,7 +600,7 @@ export function removeLinesFromShopCart(lineIds: readonly string[], storage: Car
 
 /** 서버에서 다시 읽은 값으로 줄을 갈아 끼운다(가격·재고·수령 시간대) */
 export function updateShopCartLines(updates: readonly ShopCartLine[], storage: CartStorage | null = browserCartStorage()): readonly ShopCartLine[] {
-  const current = storage ? readShopCart(storage) : shopCartSnapshot();
+  const current = storage ? readActive(storage) : shopCartSnapshot();
   const lines = mergeShopCartLines(current, updates);
   commit(lines, storage);
   return lines;

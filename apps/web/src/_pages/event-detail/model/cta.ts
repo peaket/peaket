@@ -25,19 +25,13 @@ export interface CtaModel {
 export type CtaData = Pick<EventDetail, 'eventId' | 'roundLabel' | 'lobbyText' | 'openTimeText' | 'rounds'> & {
   loginHref: string;
   signupHref: string;
-  otherRoundFallbackHref: string;
   hasLobby: boolean;
 };
 
 const SAME_ORDER = '로비 안에서는 언제 들어와도 순번이 같습니다';
+// 오픈 뒤 주 버튼은 [예매하기]다. 대기실을 거치는지는 화면 이름이 아니라 그다음 화면이 알린다(2026-12-21 소유자 피드백: '대기열 들어가기'는 만드는 쪽 말)
 /** 판매 자격 없음을 오픈 전 모양(오픈 알림 토글 + 비활성 버튼)으로 그리는 상태 */
 const BEFORE_OPEN = new Set<BookingPhase>(['closed', 'pending', 'notYet', 'lobby', 'fifo']);
-
-/** ( 다른 회차 › ): 다음 판매 중 회차(이 회차·취소·판매 종료 회차는 건너뜀), 없으면 대신 갈 곳 */
-function otherRoundHref(data: CtaData, now: number | undefined): string {
-  const next = data.rounds.find((r) => !r.current && r.status !== 'CANCELLED' && (now === undefined || r.saleEndsAtMs === undefined || r.saleEndsAtMs > now));
-  return next?.href ?? data.otherRoundFallbackHref;
-}
 
 export function bookingCta(i: {
   phase: BookingPhase | undefined;
@@ -49,17 +43,18 @@ export function bookingCta(i: {
   live: LiveSale;
   queueHref: string;
 }): CtaModel {
-  const { phase, data, now, personal, restricted, eligibility, live } = i;
+  const { phase, data, personal, restricted, eligibility, live } = i;
   const load: CtaModel = { special: 'load', meta: data.roundLabel };
-  const endedLine = (text: string): CtaModel => ({ special: 'ended', endedText: text, meta: `${data.roundLabel} · ${text}`, more: { label: '다른 회차', href: otherRoundHref(data, now) } });
+  // 판매 종료·취소·매진에 ( 다른 회차 › )를 두지 않는다: 다른 회차는 같은 화면의 회차 목록에서 고른다(2026-12-21 소유자 피드백)
+  const endedLine = (text: string): CtaModel => ({ special: 'ended', endedText: text, meta: `${data.roundLabel} · ${text}` });
 
   // 판매 종료·취소가 모든 덮기보다 먼저다. 상태 파일 ENDED는 시각 판정보다 앞서는 판매 종료 줄이다(ADR-0272 결정 1)
   if (phase === 'cancelled') return endedLine('취소된 회차입니다');
   if (phase === 'ended') return endedLine('판매가 끝난 회차입니다');
   if (phase === 'queue' && live.status === 'known') {
     if (live.saleStatus === 'ENDED') return endedLine('판매가 끝난 회차입니다');
-    // 회차 매진(d5 §5.2 '매진'): [ 취소표 알림 받기 ] · ( 다른 회차 › ). 대기열 버튼·오픈 알림·제한 글·자격 없음은 없다(결정 2)
-    if (live.saleStatus === 'SOLD_OUT') return { special: 'soldOut', meta: `${data.roundLabel} · 매진`, more: { label: '다른 회차', href: otherRoundHref(data, now) } };
+    // 회차 매진(d5 §5.2 '매진'): [ 취소표 알림 받기 ]. 대기열 버튼·오픈 알림·제한 글·자격 없음은 없다(결정 2)
+    if (live.saleStatus === 'SOLD_OUT') return { special: 'soldOut', meta: `${data.roundLabel} · 매진` };
   }
 
   const lobbyMeta = `${data.roundLabel}${data.lobbyText && phase !== 'queue' ? ` · 로비 ${data.lobbyText}부터` : ''}`;
@@ -83,8 +78,8 @@ export function bookingCta(i: {
   // 판매 자격(ADR-0272 결정 3): 받는 동안은 뼈대, 자격 없음은 그 시각 상태의 버튼을 이유 있는 비활성으로(d2 §3.6)
   if (eligibility === 'loading') return load;
   if (eligibility && phase !== undefined) {
-    if (phase === 'queue') return { desc: eligibility.reason, primary: { type: 'disabled', label: '대기열 들어가기' }, minW: 240 };
-    if (BEFORE_OPEN.has(phase)) return { desc: eligibility.reason, alert: {}, primary: { type: 'disabled', label: data.hasLobby ? '로비 입장' : '대기열 들어가기' }, minW: 200 };
+    if (phase === 'queue') return { desc: eligibility.reason, primary: { type: 'disabled', label: '예매하기' }, minW: 240 };
+    if (BEFORE_OPEN.has(phase)) return { desc: eligibility.reason, alert: {}, primary: { type: 'disabled', label: data.hasLobby ? '로비 입장' : '예매하기' }, minW: 200 };
   }
 
   switch (phase) {
@@ -95,9 +90,9 @@ export function bookingCta(i: {
     case 'lobby':
       return { desc: SAME_ORDER, alert: {}, primary: { type: 'link', label: '로비 입장', href: i.queueHref }, minW: 200 };
     case 'fifo':
-      return { desc: `대기열은 ${data.openTimeText}에 열립니다`, alert: {}, primary: { type: 'disabled', label: '대기열 들어가기' }, minW: 200 };
+      return { desc: `예매는 ${data.openTimeText}에 열립니다`, alert: {}, primary: { type: 'disabled', label: '예매하기' }, minW: 200 };
     case 'queue':
-      return { meta: `${data.roundLabel} · 판매 중`, primary: { type: 'enter', label: '대기열 들어가기' }, minW: 240 };
+      return { meta: `${data.roundLabel} · 판매 중`, primary: { type: 'enter', label: '예매하기' }, minW: 240 };
     default:
       return load;
   }

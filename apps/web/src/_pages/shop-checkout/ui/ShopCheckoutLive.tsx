@@ -6,10 +6,12 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@peaket/ds/Button';
 import { ConsentCheckbox } from '@peaket/ds/ConsentCheckbox';
+import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { useFanSession } from '@/entities/me';
-import { productBrokerNotice, won } from '@/entities/product';
-import { useShopCart, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineProblem, shopCartSubtotal, type ShopCartGroup } from '@/entities/product/browser';
+import { CartThumbnail, productBrokerNotice, won } from '@/entities/product';
+import { useShopCart, readShopCheckoutSelection, selectedShopCartLines, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineProblem, shopCartSubtotal, type ShopCartGroup } from '@/entities/product/browser';
 import { dateTimeText, parseTime, timeText } from '@/shared/lib/kst';
+import { isTossWidgetKey } from '@/shared/lib/toss-key';
 import {
   SHOP_METHOD_LABEL,
   shopOrderOutcome,
@@ -21,23 +23,36 @@ import {
 import {
   createdShopOrderOf,
   deliveryErrors,
+  firstDeliveryError,
   hasDeliveryErrors,
   shopOrderFingerprint,
   shopOrderIdempotencyKey,
   toShopOrderBody,
   type ShopDeliveryInput,
 } from '../model/order';
+import { SHIP_CONSENT_PAY_REASON, shopPayBlockReason } from '../model/pay-block';
+import { kakaoPostcode } from '../model/postcode';
 import {
   paymentAmountOf,
   shopAttemptStorageKey,
   writeShopOrderRecord,
   type ShopPaymentAttempt,
   type ShopPaymentMethod,
+  type ShopTossCheckout,
 } from '../model/payment';
 import type { PaymentWindow } from '@/entities/payment/browser';
 
 const H3 = 'text-[18px] leading-6 font-bold md:text-base md:leading-[22px]';
 const SPLIT = 'col gap-5 lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start lg:gap-8';
+
+/** 토스 키가 위젯용(gck)인지 결제창용(ck)인지 */
+const tossWidgetAttempt = (a: ShopPaymentAttempt | null | undefined): boolean =>
+  a?.pg === 'TOSS' && isTossWidgetKey((a.checkout as ShopTossCheckout).clientKey ?? '');
+
+/** 주문 전에 보이는 결제수단(택배는 에스크로 상점이라 카드·계좌이체, 그 밖은 표준 네 가지) */
+const STANDARD_PAY_METHODS: readonly ShopPaymentMethod[] = ['CARD', 'EASY_PAY', 'TRANSFER', 'MOBILE'];
+const ESCROW_PAY_METHODS: readonly ShopPaymentMethod[] = ['CARD', 'TRANSFER'];
+const initialMethodsOf = (kind: 'ship' | 'site'): readonly ShopPaymentMethod[] => (kind === 'ship' ? ESCROW_PAY_METHODS : STANDARD_PAY_METHODS);
 
 interface ActiveOrder {
   groupId: string;
@@ -77,11 +92,18 @@ function pickupTextOf(p: { startsAt: string; endsAt: string }): string {
 export interface ShopCheckoutLiveProps {
   /** 장바구니의 '이 묶음 주문하기'가 넘긴 묶음 id(없으면 모든 묶음) */
   groupId?: string;
+  /** 장바구니에서 체크한 줄만 보인다(?picked=1). 선택 저장값이 없으면 모든 줄 */
+  pickedOnly?: boolean;
 }
 
-export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
+export function ShopCheckoutLive({ groupId, pickedOnly = false }: ShopCheckoutLiveProps) {
   const lines = useShopCart();
-  const groups = useMemo(() => shopCartGroups(lines), [lines]);
+  const [pickedIds, setPickedIds] = useState<readonly string[] | null>(() => (pickedOnly && typeof window !== 'undefined' ? readShopCheckoutSelection() : null));
+  useEffect(() => {
+    setPickedIds(pickedOnly ? readShopCheckoutSelection() : null);
+  }, [pickedOnly]);
+  const activeLines = useMemo(() => (pickedIds === null ? lines : selectedShopCartLines(lines, pickedIds)), [lines, pickedIds]);
+  const groups = useMemo(() => shopCartGroups(activeLines), [activeLines]);
   const shown = groupId ? groups.filter((g) => g.id === groupId) : groups;
   const hasShip = shown.some((g) => g.kind === 'ship');
 
@@ -91,12 +113,17 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
   const [slots, setSlots] = useState<Record<string, string>>({});
   const [pickup, setPickup] = useState<Record<string, readonly PickupChoice[]>>({});
   const [tried, setTried] = useState(false);
+  const [postcodeLoading, setPostcodeLoading] = useState(false);
+  const [postcodeFailed, setPostcodeFailed] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'danger' | 'warning' } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [methods, setMethods] = useState<Record<string, ShopPaymentMethod | null>>({});
   const [active, setActive] = useState<ActiveOrder | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const winRef = useRef<PaymentWindow | null>(null);
   const idemRef = useRef(new Map<string, { key: string; fingerprint: string }>());
+  const autoPayRef = useRef(false);
+  const detailRef = useRef<HTMLInputElement>(null);
 
   // 로그인한 팬의 표시 이름을 받는 분 기본값으로 둔다(고칠 수 있다)
   useEffect(() => {
@@ -152,10 +179,37 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
   const reservationExpired = leftMs !== undefined && leftMs <= 0;
   const formDisabled = active !== null;
   const errors = deliveryErrors(delivery);
+  const deliveryError = firstDeliveryError(errors);
 
   const clearActive = () => {
     winRef.current = null;
     setActive(null);
+  };
+
+  const searchAddress = async () => {
+    if (formDisabled || postcodeLoading) return;
+    setPostcodeLoading(true);
+    setPostcodeFailed(false);
+    try {
+      await kakaoPostcode().open(
+        (parts) => {
+          setDelivery((d) => ({
+            ...d,
+            postalCode: parts.postalCode || d.postalCode,
+            address: parts.address || d.address,
+          }));
+        },
+        // 검색 창이 닫힌 뒤 이 창을 앞으로 가져와 상세 주소에 초점을 둔다(2026-12-21 소유자 피드백)
+        () => {
+          window.focus();
+          setTimeout(() => detailRef.current?.focus(), 50);
+        },
+      );
+    } catch {
+      setPostcodeFailed(true);
+    } finally {
+      setPostcodeLoading(false);
+    }
   };
 
   const fail = (e: unknown, fulfillment: 'DELIVERY' | 'PICKUP', kind: 'order' | 'start' = 'order') => {
@@ -213,6 +267,11 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
     setTried(true);
     setNotice(null);
     const fulfillment = group.kind === 'ship' ? 'DELIVERY' : 'PICKUP';
+    const chosenMethod = methods[group.id] ?? null;
+    if (!chosenMethod) {
+      setNotice({ text: '결제수단을 골라 주세요', tone: 'warning' });
+      return;
+    }
     const problems = shopCartGroupProblems(group);
     if (problems.length > 0) {
       setNotice({ text: problems.join(' · '), tone: 'warning' });
@@ -253,12 +312,13 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
         paymentStore: created.paymentStore,
         ...(created.stockReservedUntil ? { stockReservedUntil: created.stockReservedUntil } : {}),
         attempt: null,
-        method: null,
-        attemptMethod: null,
+        method: chosenMethod,
+        attemptMethod: chosenMethod,
         stage: 'starting',
         mountTry: 0,
       });
-      await prepareAttempt(created.orderId, group, 0);
+      autoPayRef.current = true;
+      await prepareAttempt(created.orderId, group, 0, chosenMethod);
     } catch (e) {
       const api = await import('../api/orders');
       fail(api.shopProblemOf(e), fulfillment, 'order');
@@ -274,8 +334,12 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
       setNotice({ text: '재고 예약 시간이 지났습니다. 장바구니에서 다시 주문해 주세요', tone: 'warning' });
       return;
     }
-    // 포트원은 수단마다 채널이 달라, 지금 시도의 수단과 다르면 그 수단으로 시도를 다시 시작한다
-    if (a.attempt.pg === 'PORTONE' && a.method && a.method !== a.attemptMethod) {
+    const widget = tossWidgetAttempt(a.attempt);
+    const allowed = a.attempt.allowedPayMethods;
+    if (!widget && (!a.method || (allowed !== undefined && allowed.length > 0 && !allowed.includes(a.method)))) return;
+    // 포트원·시뮬레이터는 수단마다 채널이 달라, 지금 시도의 수단과 다르면 그 수단으로 시도를 다시 시작한다
+    if ((a.attempt.pg === 'PORTONE' || a.attempt.pg === 'SIMULATOR') && a.method && a.method !== a.attemptMethod) {
+      autoPayRef.current = true;
       setActive({ ...a, stage: 'starting' });
       await prepareAttempt(a.orderId, group, a.mountTry + 1, a.method);
       return;
@@ -285,11 +349,12 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
     try {
       const win = winRef.current;
       if (!win) {
+        autoPayRef.current = true;
         setActive({ ...a, stage: 'starting', attempt: null });
-        await prepareAttempt(a.orderId, group, a.mountTry + 1);
+        await prepareAttempt(a.orderId, group, a.mountTry + 1, a.method ?? undefined);
         return;
       }
-      await win.pay(a.attempt.pg === 'PORTONE' && a.method ? { payMethod: a.method } : {});
+      await win.pay(a.method ? { payMethod: a.method } : {});
       setActive((prev) => (prev && prev.orderId === a.orderId ? { ...prev, stage: 'ready' } : prev));
     } catch (e) {
       const { PaymentWindowError } = await import('@/entities/payment/browser');
@@ -319,10 +384,25 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
     if (active && active.groupId === group.id) {
       if (active.stage === 'paying' || active.stage === 'starting') return;
       if (active.attempt && active.stage === 'ready') return payActive(group);
-      return prepareAttempt(active.orderId, group, active.mountTry + 1);
+      autoPayRef.current = true;
+      return prepareAttempt(active.orderId, group, active.mountTry + 1, active.method ?? methods[group.id] ?? undefined);
     }
     return startOrder(group);
   };
+
+  // 주문을 만든 뒤 시도·결제창 준비가 끝나면 결제창까지 이어서 연다(위젯형은 사용자가 위젯에서 고르고 결제한다)
+  useEffect(() => {
+    if (!autoPayRef.current || !active || active.stage !== 'ready' || !active.attempt) return;
+    if (tossWidgetAttempt(active.attempt)) {
+      autoPayRef.current = false;
+      return;
+    }
+    const group = shown.find((g) => g.id === active.groupId) ?? groups.find((g) => g.id === active.groupId);
+    if (!group) return;
+    autoPayRef.current = false;
+    void payActive(group);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- active가 준비 상태가 된 한 번만 이어 연다
+  }, [active]);
 
   if (groups.length === 0) {
     return (
@@ -354,7 +434,7 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
   return (
     <div className="col gap-5">
       <div className="col" style={{ gap: 4 }}>
-        <h2 className="text-[18px] leading-6 font-bold lg:text-xl lg:leading-[27px]">담은 상품 {lines.length}개</h2>
+        <h2 className="text-[18px] leading-6 font-bold lg:text-xl lg:leading-[27px]">담은 상품 {activeLines.length}개</h2>
         <p className="hint">판매자·수령 방식별로 따로 결제합니다</p>
       </div>
 
@@ -449,7 +529,9 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
                 inputMode="numeric"
                 autoComplete="postal-code"
                 disabled={formDisabled}
-                placeholder="01234"
+                readOnly={!postcodeFailed}
+                onClick={postcodeFailed ? undefined : () => void searchAddress()}
+                placeholder={postcodeFailed ? '01234' : '주소 찾기로 입력'}
                 maxLength={5}
                 value={delivery.postalCode}
                 onChange={(e) => setDelivery((d) => ({ ...d, postalCode: e.target.value }))}
@@ -467,21 +549,43 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
               <label className="label" htmlFor="shop-ad-street">
                 주소 <span className="opt">(필수)</span>
               </label>
-              <input
-                className={tried && errors.address ? 'input is-error' : 'input'}
-                id="shop-ad-street"
-                type="text"
-                autoComplete="street-address"
-                disabled={formDisabled}
-                value={delivery.address}
-                onChange={(e) => setDelivery((d) => ({ ...d, address: e.target.value }))}
-                aria-invalid={tried && errors.address ? true : undefined}
-                aria-describedby={tried && errors.address ? 'shop-ad-street-e' : undefined}
-              />
+              <div className="row" style={{ gap: 8 }}>
+                <input
+                  className={tried && errors.address ? 'input is-error grow' : 'input grow'}
+                  id="shop-ad-street"
+                  type="text"
+                  autoComplete="street-address"
+                  disabled={formDisabled}
+                  readOnly={!postcodeFailed}
+                  onClick={postcodeFailed ? undefined : () => void searchAddress()}
+                  placeholder={postcodeFailed ? undefined : '주소 찾기로 입력'}
+                  value={delivery.address}
+                  onChange={(e) => setDelivery((d) => ({ ...d, address: e.target.value }))}
+                  aria-invalid={tried && errors.address ? true : undefined}
+                  aria-describedby={tried && errors.address ? 'shop-ad-street-e' : undefined}
+                />
+                <button
+                  className="btn btn-outline"
+                  type="button"
+                  style={{ height: 48, flex: 'none' }}
+                  disabled={formDisabled || postcodeLoading}
+                  aria-busy={postcodeLoading || undefined}
+                  onClick={() => void searchAddress()}
+                >
+                  <i className="ic ic-search" aria-hidden="true" />
+                  주소 찾기
+                </button>
+              </div>
               {tried && errors.address ? (
                 <span className="error-msg" id="shop-ad-street-e">
                   <i className="ic ic-alert-circle" aria-hidden="true" />
                   {errors.address}
+                </span>
+              ) : null}
+              {postcodeFailed ? (
+                <span className="error-msg" role="alert">
+                  <i className="ic ic-alert-circle" aria-hidden="true" />
+                  주소 검색을 불러오지 못했습니다. 우편번호와 주소를 직접 입력해 주세요
                 </span>
               ) : null}
             </div>
@@ -491,6 +595,7 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
               상세 주소 <span className="opt">(선택)</span>
             </label>
             <input
+              ref={detailRef}
               className={tried && errors.addressDetail ? 'input is-error' : 'input'}
               id="shop-ad-detail"
               type="text"
@@ -515,9 +620,27 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
         const problems = shopCartGroupProblems(g);
         const isActive = active?.groupId === g.id;
         const amount = isActive && active?.attempt ? (paymentAmountOf(active.attempt) ?? shopCartGroupTotal(g)) : shopCartGroupTotal(g);
-        const payBlocked = problems.length > 0 || (g.kind === 'ship' && consents[g.id] !== true) || busy === g.id || (isActive && (active?.stage === 'starting' || active?.stage === 'paying' || reservationExpired));
         const choices = pickup[g.id] ?? [];
         const chosenSlot = slots[g.id] ?? g.lines[0]?.pickupSlotId ?? '';
+        const allowedMethods = isActive ? active?.attempt?.allowedPayMethods : undefined;
+        const methodOptions = allowedMethods && allowedMethods.length > 0 ? allowedMethods : initialMethodsOf(g.kind);
+        const selectedMethod = isActive ? (active?.method ?? methods[g.id] ?? null) : (methods[g.id] ?? null);
+        const methodLocked = busy === g.id || (isActive && (active?.stage === 'starting' || active?.stage === 'paying'));
+        const chooseMethod = (m: ShopPaymentMethod) => {
+          setMethods((prev) => ({ ...prev, [g.id]: m }));
+          if (isActive) setActive((prev) => (prev && prev.groupId === g.id ? { ...prev, method: m } : prev));
+        };
+        const reason = shopPayBlockReason(g.kind, {
+          problems,
+          deliveryError: g.kind === 'ship' ? deliveryError : null,
+          shipConsent: consents[g.id] === true,
+          chosenSlot,
+          method: selectedMethod,
+          reservationExpired: isActive && reservationExpired,
+        });
+        const payBlocked = reason !== null || busy === g.id || (isActive && (active?.stage === 'starting' || active?.stage === 'paying'));
+        // 배송 정보 제공 동의 전에는 버튼만 막고, 버튼 아래 문구 대신 동의 체크박스로 이유를 잇는다
+        const consentOnlyReason = reason === SHIP_CONSENT_PAY_REASON;
         return (
           <section className="card col gap-5 p-4 md:px-6 md:py-5 lg:px-7 lg:py-6" key={g.id} aria-labelledby={`shop-g-${domIndex}`}>
             <div className="col" style={{ gap: 2 }}>
@@ -532,9 +655,12 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
                 <ul className="col">
                   {g.lines.map((l) => (
                     <li className="li" style={{ alignItems: 'flex-start' }} key={l.id}>
-                      <span className="card-flat center muted size-14 flex-none lg:size-16" aria-hidden="true">
-                        <i className={`ic ic-${l.icon} ic-24`} />
-                      </span>
+                      <CartThumbnail
+                        title={l.title}
+                        icon={l.icon}
+                        {...(l.imageUrl ? { imageUrl: l.imageUrl } : {})}
+                        {...(l.imageAlt ? { imageAlt: l.imageAlt } : {})}
+                      />
                       <span className="col grow" style={{ gap: 2 }}>
                         <span className="t-sm fw-b">{l.title}</span>
                         <span className="li-sub">
@@ -555,31 +681,20 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
                 </ul>
 
                 {g.kind === 'site' ? (
-                  <div className="field">
-                    <label className="label" htmlFor={`shop-slot-${domIndex}`}>
-                      수령 시간대 <span className="opt">(필수)</span>
-                    </label>
-                    <div className="input-group">
-                      <select
-                        id={`shop-slot-${domIndex}`}
-                        value={chosenSlot}
-                        onChange={(e) => setSlots((prev) => ({ ...prev, [g.id]: e.target.value }))}
-                        disabled={formDisabled || (choices.length === 0 && chosenSlot === '')}
-                      >
-                        <option value="">{choices.length === 0 ? '수령 시간대를 불러오는 중' : '수령 시간대를 고르세요'}</option>
-                        {choices.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.text}
-                            {c.ticketHoldersOnly ? ' (티켓 소지자 전용)' : ''}
-                          </option>
-                        ))}
-                      </select>
-                      <i className="ic ic-chevron-down" aria-hidden="true" />
-                    </div>
-                    <span className="hint">
-                      {g.lines[0]?.pickupSlotText ? `장바구니에서 고른 시간대 ${g.lines[0].pickupSlotText}` : '공연 당일 현장에서 받습니다'}
-                    </span>
-                  </div>
+                  <MenuSelect
+                    id={`shop-slot-${domIndex}`}
+                    label="수령 시간대"
+                    requiredMark
+                    value={chosenSlot}
+                    placeholder={choices.length === 0 ? '수령 시간대를 불러오는 중' : '수령 시간대를 고르세요'}
+                    options={choices.map((c) => ({
+                      value: c.id,
+                      label: c.ticketHoldersOnly ? `${c.text} (티켓 소지자 전용)` : c.text,
+                    }))}
+                    onChange={(e) => setSlots((prev) => ({ ...prev, [g.id]: e.target.value }))}
+                    disabled={formDisabled || (choices.length === 0 && chosenSlot === '')}
+                    hint={g.lines[0]?.pickupSlotText ? `장바구니에서 고른 시간대 ${g.lines[0].pickupSlotText}` : '공연 당일 현장에서 받습니다'}
+                  />
                 ) : null}
 
                 {g.kind === 'ship' ? <ShipConsent checked={consents[g.id] === true} onChange={(v) => setConsents((c) => ({ ...c, [g.id]: v }))} disabled={formDisabled} idPrefix={`shop-ship-${domIndex}`} /> : null}
@@ -626,29 +741,29 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
                       결제를 준비하고 있습니다
                     </p>
                   ) : null}
-                  {isActive && active?.attempt?.pg === 'TOSS' ? (
-                    <div key={active.mountTry}>
+                  {isActive && tossWidgetAttempt(active?.attempt) ? (
+                    <div key={active?.mountTry}>
                       <div id={`shop-methods-${domIndex}`} />
                       <div id={`shop-agreement-${domIndex}`} />
                     </div>
-                  ) : null}
-                  {isActive && active?.attempt?.pg === 'PORTONE' ? (
+                  ) : (
                     <div className="col" role="radiogroup" aria-label="결제수단" style={{ gap: 8 }}>
-                      {(active.attempt.allowedPayMethods ?? ['CARD']).map((m) => (
+                      {methodOptions.map((m) => (
                         <label className="row" key={m} style={{ gap: 8 }}>
                           <input
                             type="radio"
                             name={`shop-pay-method-${domIndex}`}
-                            checked={(active.method ?? active.attempt?.allowedPayMethods?.[0]) === m}
-                            onChange={() => active.attempt && setActive((prev) => (prev ? { ...prev, method: m } : prev))}
+                            checked={selectedMethod === m}
+                            disabled={methodLocked}
+                            onChange={() => chooseMethod(m)}
                           />
                           {SHOP_METHOD_LABEL[m]}
                         </label>
                       ))}
                     </div>
-                  ) : null}
+                  )}
                   {process.env.NEXT_PUBLIC_PEAKET_PG_SIMULATOR === '1' && isActive && active?.attempt?.pg === 'SIMULATOR' ? <p className="t-sm muted">데모 결제창입니다. 실제 요금은 청구되지 않습니다</p> : null}
-                  {isActive && active?.attempt?.pg === 'TOSS' && (active.attempt.allowedPayMethods?.length ?? 0) > 0 ? (
+                  {isActive && tossWidgetAttempt(active?.attempt) && (active?.attempt?.allowedPayMethods?.length ?? 0) > 0 ? (
                     <p className="hint">결제수단은 위 결제창에서 고릅니다</p>
                   ) : null}
                 </section>
@@ -658,17 +773,8 @@ export function ShopCheckoutLive({ groupId }: ShopCheckoutLiveProps) {
                 <Button
                   size="lg"
                   block
-                  disabledReason={
-                    problems.length > 0
-                      ? problems[0]
-                      : g.kind === 'ship' && consents[g.id] !== true
-                        ? '판매자에게 배송 정보 제공에 동의하면 결제할 수 있습니다'
-                        : g.kind === 'site' && chosenSlot === ''
-                          ? '수령 시간대를 고르면 결제할 수 있습니다'
-                          : isActive && reservationExpired
-                            ? '재고 예약 시간이 지났습니다. 장바구니에서 다시 주문해 주세요'
-                            : undefined
-                  }
+                  disabledReason={consentOnlyReason ? undefined : (reason ?? undefined)}
+                  disabledReasonId={consentOnlyReason ? `shop-ship-${domIndex}-agree` : undefined}
                   loading={busy === g.id || (isActive && active?.stage === 'paying')}
                   onClick={() => void onPay(g)}
                 >
@@ -729,7 +835,7 @@ function SellerNotices({ sellerName }: { sellerName: string }) {
       </div>
       <p className="t-md">
         만 19세 미만 미성년자가 법정대리인(부모 등)의 동의 없이 결제하면, 미성년자 본인이나 법정대리인이 이 계약을 취소할 수 있습니다.{' '}
-        <Link className="link-more" href="/help">
+        <Link className="link-more" href="/help" target="_blank" rel="noopener noreferrer">
           미성년자 계약 취소 안내
           <i className="ic ic-chevron-right" aria-hidden="true" />
         </Link>

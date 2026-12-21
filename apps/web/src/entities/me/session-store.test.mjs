@@ -15,7 +15,7 @@ function deferred() {
 
 test('처음 듣기 시작할 때 한 번만 받는다(두 부품·StrictMode 두 번 구독), 듣기만 하면 받지 않는다', async () => {
   let calls = 0;
-  const s = createFanSessionStore({ apiAvailable: () => true, fetchMe: async () => (calls++, { nickname: '지민', signupCompleted: true, verified: true, hasStaffAssignment: false }), isUnauthorized: () => false });
+  const s = createFanSessionStore({ apiAvailable: () => true, fetchMe: async () => (calls++, { nickname: '지민', signupCompleted: true, verified: true }), isUnauthorized: () => false });
   const offListen = s.listen(() => {});
   await tick();
   assert.equal(calls, 0, '듣기만 하면 받지 않는다');
@@ -66,23 +66,23 @@ test('다시 받기: 받는 동안 지금 값을 두고, 늦게 온 앞선 답�
   });
   s.subscribe(() => {});
   await tick(); // 첫 요청은 다음 작업에서 나간다(FIX-tbt T3)
-  answers[0].resolve({ nickname: '지민', signupCompleted: true, verified: false, hasStaffAssignment: false });
+  answers[0].resolve({ nickname: '지민', signupCompleted: true, verified: false });
   await tick();
   assert.equal(s.get().me.verified, false);
   // 본인확인 뒤 다시 받기 두 번: 두 번째 답이 먼저 오고, 첫 번째(옛) 답이 늦게 온다
   const first = s.refresh();
   const second = s.refresh();
   assert.equal(s.get().me.verified, false, '받는 동안 지금 값');
-  answers[2].resolve({ nickname: '지민', signupCompleted: true, verified: true, hasStaffAssignment: false });
+  answers[2].resolve({ nickname: '지민', signupCompleted: true, verified: true });
   await second;
-  answers[1].resolve({ nickname: '지민', signupCompleted: true, verified: false, hasStaffAssignment: false });
+  answers[1].resolve({ nickname: '지민', signupCompleted: true, verified: false });
   await first;
   assert.equal(s.get().me.verified, true, '늦게 온 옛 답은 버린다');
 });
 
 test('페이지 보관에서 돌아온 때: 이미 받기 시작했을 때만 다시 받는다', async () => {
   let calls = 0;
-  let result = { nickname: '지민', signupCompleted: true, verified: true, hasStaffAssignment: false };
+  let result = { nickname: '지민', signupCompleted: true, verified: true };
   const s = createFanSessionStore({ apiAvailable: () => true, fetchMe: async () => (calls++, result), isUnauthorized: (e) => e === unauthorized });
   await s.refreshIfStarted();
   assert.equal(calls, 0);
@@ -110,7 +110,7 @@ function heldStore() {
   });
   return { store, requests };
 }
-const member = (nickname) => ({ nickname, signupCompleted: true, verified: true, hasStaffAssignment: false });
+const member = (nickname) => ({ nickname, signupCompleted: true, verified: true });
 
 test('NFR-012 FIX-tbt T3 ① 첫 구독의 받기는 듣기를 시작한 작업이 끝난 뒤 다음 작업에서 시작한다', async () => {
   const { store, requests } = heldStore();

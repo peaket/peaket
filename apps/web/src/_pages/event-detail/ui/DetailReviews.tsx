@@ -12,6 +12,7 @@ import { kstParts, parseTime } from '@/shared/lib/kst';
 import { formatCount } from '@/shared/lib/won';
 import { useDetailPersonal } from './DetailPersonal';
 import { DetailModalTrigger } from './DetailModals';
+import { useSelectedRound } from './round-context';
 
 type State = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; summary: ReviewSummary };
 
@@ -82,7 +83,9 @@ export function HeroRating() {
   );
 }
 
-export function ReviewSection({ path, sectionClass }: { path: string; sectionClass: string }) {
+export function ReviewSection({ path: givenPath, sectionClass }: { path: string; sectionClass: string }) {
+  // 후기 모달 주소는 고른 회차 주소에 붙인다(처음 회차 주소로 옮겨 가지 않게, ADR-0500)
+  const path = useSelectedRound()?.path ?? givenPath;
   const s = useSharedSummary();
   const { status } = useDetailPersonal();
   const guest = status === 'guest';
@@ -138,7 +141,16 @@ export function ReviewSection({ path, sectionClass }: { path: string; sectionCla
               const photos = r.images ?? [];
               return (
                 <li key={r.reviewId}>
-                  <article className="card col h-full gap-2 p-4 lg:p-[18px]">
+                  {/* 카드 전체를 누르면 그 후기의 본문 전체와 사진을 크게 본다(카드는 줄임, 2026-12-21 소유자 피드백).
+                      덮개 링크는 카드 뒤에 깔고, 사진·신고 링크는 그 위(z-index)에 둬 따로 눌린다 */}
+                  <article className="card col relative h-full gap-2 p-4 transition-colors hover:border-(--text-muted) lg:p-[18px]">
+                    <Link
+                      className="absolute inset-0 rounded-[inherit]"
+                      href={`${path}?reviews=all&review=${encodeURIComponent(r.reviewId!)}`}
+                      scroll={false}
+                      aria-haspopup="dialog"
+                      aria-label={`${r.authorDisplay ?? '익명'}의 후기 자세히 보기`}
+                    />
                     <div className="row wrap" style={{ gap: '4px 8px' }}>
                       <strong className="t-sm fw-b">{r.authorDisplay ?? '익명'}</strong>
                       {attended !== undefined ? <span className="t-xs muted">{attendedText(attended)}</span> : null}
@@ -150,7 +162,7 @@ export function ReviewSection({ path, sectionClass }: { path: string; sectionCla
                     </div>
                     <p className="t-sm grow line-clamp-3">{r.body}</p>
                     {photos.length > 0 ? (
-                      <ul className="row" style={{ gap: 8 }} aria-label={`${r.authorDisplay ?? '익명'}의 후기 사진 ${photos.length}장`}>
+                      <ul className="row relative z-[1] self-start" style={{ gap: 8 }} aria-label={`${r.authorDisplay ?? '익명'}의 후기 사진 ${photos.length}장`}>
                         {photos.map((ph, k) => (
                           <li key={ph.imageId ?? k}>
                             <Link
@@ -173,7 +185,7 @@ export function ReviewSection({ path, sectionClass }: { path: string; sectionCla
                       </ul>
                     ) : null}
                     <Link
-                      className="btn btn-ghost btn-sm self-start"
+                      className="btn btn-ghost btn-sm relative z-[1] self-start"
                       href={`${path}?report=${encodeURIComponent(r.reviewId!)}`}
                       scroll={false}
                       aria-haspopup="dialog"
@@ -212,7 +224,8 @@ export function ReviewSection({ path, sectionClass }: { path: string; sectionCla
 }
 
 /** SCR-016 후기 모달(주소 값으로 띄움). 로그인 여부는 개인 값 요청의 401로 안다 */
-export function DetailReviewModals({ eventId, title, rounds }: { eventId: string; title: string; rounds: readonly { value: string; label: string }[] }) {
+export function DetailReviewModals({ eventId: givenId, title, rounds }: { eventId: string; title: string; rounds: readonly { value: string; label: string }[] }) {
+  const eventId = useSelectedRound()?.detail.eventId ?? givenId;
   const { status } = useDetailPersonal();
   return <ReviewModalsFromUrl eventId={eventId} title={title} rounds={rounds} guest={status === 'guest'} />;
 }

@@ -158,25 +158,31 @@ test('[ASVS v5.0.0-3.4.3] GET이 아닌 HTML 응답(본인확인 기관의 POST 
   }
 });
 
-test('[ASVS v5.0.0-3.4.3] HTML이 아닌 응답(화면 데이터 RSC)·304·HEAD는 본문을 고치지 않고 CSP 머리를 모두 뺀다', async () => {
+test('[ASVS v5.0.0-3.4.3] HTML이 아닌 응답(RSC)·HEAD는 CSP 안쪽 머리를 빼고, 조건부 HTML 304는 조건 머리 없이 다시 받아 채운 CSP로 200을 낸다', async () => {
+  let calls = 0;
+  const script = 'self.__next_f.push([1,"x"])';
   const p = await pair((req, res) => {
+    calls += 1;
     if (req.headers['if-none-match']) {
       res.writeHead(304, { [CSP_TEMPLATE_HEADER]: TEMPLATE, 'content-security-policy-report-only': 'x', etag: '"1"' });
       return res.end();
     }
     const html = req.headers.rsc !== '1';
     res.writeHead(200, { 'content-type': html ? 'text/html' : 'text/x-component', [CSP_TEMPLATE_HEADER]: TEMPLATE, 'content-security-policy-report-only': 'x' });
-    res.end(html ? '<script>a()</script>' : '0:{"a":1}');
+    res.end(html ? `<script>${script}</script>` : '0:{"a":1}');
   });
   try {
     const rsc = await p.get('/events/e-1', { rsc: '1' });
     assert.equal(rsc.body, '0:{"a":1}');
     assert.equal(rsc.headers[CSP_TEMPLATE_HEADER], undefined);
     assert.equal(rsc.headers['content-security-policy'], undefined);
+    const before = calls;
     const nm = await p.get('/events/e-1', { 'if-none-match': '"1"' });
-    assert.equal(nm.status, 304);
+    assert.equal(nm.status, 200, '304 대신 다시 받은 200 HTML로 CSP 해시를 채운다');
+    assert.equal(calls, before + 2, '조건 머리를 뺀 한 번의 다시 받기만 한다');
     assert.equal(nm.headers['content-security-policy-report-only'], undefined);
     assert.equal(nm.headers[CSP_TEMPLATE_HEADER], undefined);
+    assert.equal(nm.headers['content-security-policy'], TEMPLATE.replace(HASH_SENTINEL, sha(script)));
     const head = await p.get('/events/e-1', {}, 'HEAD');
     assert.equal(head.headers[CSP_TEMPLATE_HEADER], undefined);
     assert.equal(head.headers['content-security-policy'], undefined);

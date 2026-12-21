@@ -14,3 +14,8 @@ export function groupParamOf(search: SearchParams): string | undefined {
   const raw = firstParam(search, 'group');
   return raw !== undefined && raw !== '' ? raw : undefined;
 }
+
+/** 장바구니에서 체크한 상품만 주문서에 보인다(주소 ?picked=1) */
+export function pickedParamOf(search: SearchParams): boolean {
+  return firstParam(search, 'picked') === '1';
+}

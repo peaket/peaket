@@ -205,7 +205,7 @@ function isWindow(v: unknown): v is AgencyWindow {
  * 갱신은 lock(창끼리 하나씩) 안에서 한다. 같은 리프레시 토큰으로 두 창이 동시에 갱신하면 늦게 받은 쪽 쿠키가 폐기된 토큰이 되어,
  * 다음 갱신이 재사용 탐지에 걸려 세션이 끝날 수 있다(docs/features/identity.md §3, 새 맥락 리뷰 M1)
  */
-export function createVerifyApi(o: { origin: string; fetch: FetchLike; lock?: <T>(fn: () => Promise<T>) => Promise<T> }): VerifyApi {
+export function createVerifyApi(o: { origin: string; fetch: FetchLike; lock?: <T>(fn: () => Promise<T>) => Promise<T>; refreshPath?: string }): VerifyApi {
   const lock = o.lock ?? (<T>(fn: () => Promise<T>) => fn());
   const url = (p: string) => `${o.origin}${p}`;
   const send = (path: string, method: 'GET' | 'POST', body?: unknown) =>
@@ -217,7 +217,7 @@ export function createVerifyApi(o: { origin: string; fetch: FetchLike; lock?: <T
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 
-  const refresh = (): Promise<RefreshResult> => lock(() => refreshOnce(o.fetch, url('/v1/identity/access-tokens')));
+  const refresh = (): Promise<RefreshResult> => lock(() => refreshOnce(o.fetch, url(o.refreshPath ?? '/v1/identity/access-tokens')));
 
   /**
    * 보내고 401이면 갱신 뒤 한 번 더. 갱신이 401로 거절되거나 다시 401이면 login, 갱신이 일시 장애(연결 끊김·5xx)면 down이다.

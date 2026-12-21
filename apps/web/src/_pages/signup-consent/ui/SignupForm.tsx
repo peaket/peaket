@@ -20,7 +20,7 @@ import { VerifyFlowProvider, VerifyTrigger, VerifyWaitingStatus } from '@/featur
 import { isUnauthorizedError, problemName } from '@/shared/api/refresh';
 import { useStickyInset } from '@/shared/lib/sticky-inset';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
-import { ERRORS, nicknameProblem, toSignupInput, validateSignup, type NickCheck, type SignupForm as Form } from '../model/signup';
+import { ERRORS, isValidPhone, nicknameProblem, toSignupInput, validateSignup, type NickCheck, type SignupForm as Form } from '../model/signup';
 
 const NICK_DEBOUNCE_MS = 300;
 /** 본인확인 완료 토스트를 보이는 시간 [가정] */
@@ -55,6 +55,15 @@ export function SignupForm({ next }: { next: string }) {
   const [confirmUnder14, setConfirmUnder14] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [under14, setUnder14] = useState(false);
+  const verified = session.status === 'member' && session.me.verified;
+  const verifiedRef = useRef(verified);
+  verifiedRef.current = verified;
+  /** 같은 본인확인 흐름을 휴대폰 인증 버튼과 [지금 본인확인]이 함께 쓰되, 누른 버튼에 따라 가입 마무리·이동을 가른다 */
+  const verifyIntentRef = useRef<'signup' | 'phone'>('signup');
+  const phoneReady = f.phoneConsent && isValidPhone(f.phone);
+  const phoneReadyRef = useRef(phoneReady);
+  phoneReadyRef.current = phoneReady;
+  const allAgreed = f.age && f.terms && f.privacy && f.marketing && f.phoneConsent;
   const formRef = useRef(f);
   formRef.current = f;
   /** 칸을 고치면 그 칸의 지난 제출 오류를 걷는다(지금 값의 상태, 예: 닉네임 확인 결과가 보이게) */
@@ -64,6 +73,18 @@ export function SignupForm({ next }: { next: string }) {
     const id = FIELD_OF[k];
     if (id) setCleared((c) => (c.has(id) ? c : new Set(c).add(id)));
   };
+  const toggleAll = (checked: boolean) => {
+    setF((x) => ({ ...x, age: checked, terms: checked, privacy: checked, marketing: checked, phoneConsent: checked }));
+    setCleared((c) => {
+      const next = new Set(c);
+      for (const id of ['c-age', 'c-terms', 'c-privacy', 'f-phone']) next.add(id);
+      return next;
+    });
+  };
+  useEffect(() => {
+    if (!verified) return;
+    setCleared((c) => (c.has('f-phone') ? c : new Set(c).add('f-phone')));
+  }, [verified]);
 
   // 이 화면에서 가입을 마쳤다: 그 뒤의 '이미 가입함' 이동은 하지 않는다([지금 본인확인]은 결과를 다 보인 뒤 돌아갈 주소로 간다)
   const completedHere = useRef(false);
@@ -106,10 +127,10 @@ export function SignupForm({ next }: { next: string }) {
     };
   }, [f.nickname]);
 
-  /** 입력 검사. 오류면 위쪽 요약을 다시 그려 첫 칸으로 초점을 옮긴다 */
-  const check = useCallback((): boolean => {
+  /** 입력 검사. 오류면 위쪽 요약을 다시 그려 첫 칸으로 초점을 옮긴다. forVerification이면 본인확인 시작 전이라 인증 완료는 아직 묻지 않는다 */
+  const check = useCallback((forVerification = false): boolean => {
     if (busyRef.current) return false;
-    const e = validateSignup(formRef.current);
+    const e = validateSignup(formRef.current, forVerification || verifiedRef.current);
     setErrors(e);
     setCleared(new Set());
     if (e.length > 0) setTries((n) => n + 1);
@@ -161,7 +182,7 @@ export function SignupForm({ next }: { next: string }) {
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
-    if (busyRef.current || !check()) return;
+    if (busyRef.current || !check(false)) return;
     void complete().then((ok) => {
       if (ok) location.assign(next);
     });
@@ -226,10 +247,20 @@ export function SignupForm({ next }: { next: string }) {
   return (
     <VerifyFlowProvider
       next={next}
-      canStart={check}
-      beforeStart={complete}
-      // 완료면 토스트를 잠시 보인 뒤(토스트는 화면을 옮기면 사라진다), 아니면 대화상자를 닫은 뒤 돌아갈 주소로
-      onSettled={(o) => (o === 'success' ? void window.setTimeout(() => location.assign(next), DONE_TOAST_MS) : location.assign(next))}
+      canStart={() => (verifyIntentRef.current === 'phone' ? phoneReadyRef.current : check(true))}
+      beforeStart={async () => (verifyIntentRef.current === 'phone' ? true : complete())}
+      // 휴대폰 인증 버튼은 가입 화면에 머문다. 완료면 토스트를 잠시 보인 뒤, 아니면 대화상자를 닫은 뒤 돌아갈 주소로
+      onSettled={(o) => {
+        if (verifyIntentRef.current === 'phone') {
+          if (o === 'success') {
+            verifyIntentRef.current = 'signup';
+            void refreshFanSession();
+          }
+          return;
+        }
+        if (o === 'success') void window.setTimeout(() => location.assign(next), DONE_TOAST_MS);
+        else location.assign(next);
+      }}
     >
       <div className="px-4 pt-7 pb-10 md:px-6 md:pt-10 md:pb-12 lg:px-8 lg:pt-14 lg:pb-[72px]">
         <form className="col mx-auto w-full max-w-[560px] gap-7 md:gap-8" aria-labelledby="h-signup" id="signup-form" noValidate onSubmit={submit}>
@@ -244,6 +275,9 @@ export function SignupForm({ next }: { next: string }) {
               <div className="banner-body">{failed}</div>
             </div>
           ) : null}
+
+          <ConsentCheckbox id="c-all" requirement="checklist" label="모두 동의" checked={allAgreed} onCheckedChange={toggleAll} />
+          <div className="divider" />
 
           {/* ① 만 14세 확인. 미만이면 가입을 취소하고 안내(CMP-046)로 바꾼다 */}
           <div className="col" style={{ gap: 6 }}>
@@ -314,8 +348,35 @@ export function SignupForm({ next }: { next: string }) {
               value={f.phone}
               onChange={(e) => set('phone', e.target.value)}
               error={err('f-phone')}
-              hint="휴대폰 번호 수집에 동의하면 입력할 수 있습니다"
+              hint={
+                verified
+                  ? '휴대폰 본인인증이 완료되었습니다'
+                  : '휴대폰 번호 수집에 동의하면 입력할 수 있고, 번호를 입력한 경우 본인인증을 완료해야 합니다'
+              }
               fieldClassName="pl-8"
+              trailing={
+                verified ? (
+                  <button className="btn btn-outline btn-sm" type="button" disabled>
+                    <i className="ic ic-check" aria-hidden="true" />
+                    인증 완료
+                  </button>
+                ) : phoneReady ? (
+                  <VerifyTrigger
+                    className="btn btn-outline btn-sm"
+                    disabled={busy}
+                    ariaLabel="휴대폰 번호 인증"
+                    onBeforeBegin={() => {
+                      verifyIntentRef.current = 'phone';
+                    }}
+                  >
+                    인증
+                  </VerifyTrigger>
+                ) : (
+                  <button className="btn btn-outline btn-sm" type="button" disabled>
+                    인증
+                  </button>
+                )
+              }
             />
           </fieldset>
 
@@ -342,17 +403,32 @@ export function SignupForm({ next }: { next: string }) {
           <div className="banner banner-info">
             <i className="ic ic-shield" aria-hidden="true" />
             <div className="banner-body col" style={{ gap: 12 }}>
-              <p>
-                <strong>입장권을 사려면 휴대폰 본인확인이 필요합니다.</strong> 지금 해 두면 오픈 때 바로 들어갑니다
-              </p>
-              <div className="row wrap" style={{ gap: '8px 16px' }}>
-                <VerifyTrigger className="btn btn-secondary">지금 본인확인</VerifyTrigger>
-                <button className="link-more" type="submit" form="signup-form" disabled={busy}>
-                  나중에 하기
-                  <Chevron />
-                </button>
-              </div>
-              <VerifyWaitingStatus />
+              {verified ? (
+                <p>
+                  <strong>휴대폰 본인확인이 완료되었습니다.</strong> 가입을 마무리해 주세요
+                </p>
+              ) : (
+                <>
+                  <p>
+                    <strong>입장권을 사려면 휴대폰 본인확인이 필요합니다.</strong> 지금 해 두면 오픈 때 바로 들어갑니다
+                  </p>
+                  <div className="row wrap" style={{ gap: '8px 16px' }}>
+                    <VerifyTrigger
+                      className="btn btn-secondary"
+                      onBeforeBegin={() => {
+                        verifyIntentRef.current = 'signup';
+                      }}
+                    >
+                      지금 본인확인
+                    </VerifyTrigger>
+                    <button className="link-more" type="submit" form="signup-form" disabled={busy}>
+                      나중에 하기
+                      <Chevron />
+                    </button>
+                  </div>
+                  <VerifyWaitingStatus />
+                </>
+              )}
             </div>
           </div>
 
@@ -366,6 +442,8 @@ export function SignupForm({ next }: { next: string }) {
         open={confirmUnder14}
         onClose={() => setConfirmUnder14(false)}
         title="만 14세 미만이면 가입할 수 없습니다"
+        icon={<i className="ic ic-alert-circle" aria-hidden="true" />}
+        iconTone="danger"
         describedBy="u14-desc"
         actions={
           <>

@@ -104,6 +104,11 @@ export function deliveryErrors(d: ShopDeliveryInput): DeliveryErrors {
 
 export const hasDeliveryErrors = (e: DeliveryErrors): boolean => Object.keys(e).length > 0;
 
+/** 배송지 입력 오류 가운데 화면에 먼저 알릴 한 줄(필수 입력 순서) */
+export function firstDeliveryError(e: DeliveryErrors): string | null {
+  return e.recipientName ?? e.recipientPhone ?? e.postalCode ?? e.address ?? e.addressDetail ?? null;
+}
+
 /** 주문 생성 응답(본문 또는 Location 머리)에서 주문 ID를 꺼낸다. 둘 다 없으면 undefined */
 export function orderIdOf(response: { data?: unknown; location?: string | null }): string | undefined {
   const data = response.data;

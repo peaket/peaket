@@ -14,7 +14,10 @@ test('LCH-190 로그인·공연 상세가 로케일별 구매 조건 알림을 �
   assert.match(login, /lang=\{locale\}/);
   const detail = text('apps/web/src/_pages/event-detail/ui/EventDetailPage.tsx');
   assert.match(detail, /domesticPhoneNotice\(locale\)/);
-  assert.match(detail, /domesticPhoneNotice: notice/);
+  // 공연 상세는 알림 글을 고른 회차 공급자에 넘기고, 공급자가 예매 묶음 값에 싣는다(ADR-0500)
+  assert.match(detail, /<SelectedRoundProvider[^>]*\{ notice \}/);
+  const round = text('apps/web/src/_pages/event-detail/ui/RoundState.tsx');
+  assert.match(round, /domesticPhoneNotice: notice/);
   const booking = text('apps/web/src/_pages/event-detail/ui/Booking.tsx');
   assert.match(booking, /<DomesticPhoneNotice/);
   assert.match(booking, /data\.domesticPhoneNotice/);

@@ -115,25 +115,6 @@ export function Wallet({ state, path, dark }: WalletProps) {
                     <i className="ic ic-chevron-right" aria-hidden="true" />
                   </Link>
                 </NoticeBanner>
-                {v.offline ? (
-                  <div className="col items-center gap-1.5 md:flex-row md:gap-3">
-                    <button className="btn btn-outline btn-block md:w-auto" type="button" aria-disabled="true" aria-describedby="sync-off">
-                      <i className="ic ic-refresh" aria-hidden="true" />
-                      지금 동기화
-                    </button>
-                    <p className="t-xs muted" id="sync-off">
-                      인터넷에 연결되면 동기화할 수 있습니다
-                    </p>
-                  </div>
-                ) : (
-                  <div className="col items-center gap-1.5 md:flex-row md:gap-3">
-                    <ToastButton className="btn btn-outline btn-block md:w-auto" message="최신 상태로 동기화했습니다">
-                      <i className="ic ic-refresh" aria-hidden="true" />
-                      지금 동기화
-                    </ToastButton>
-                    <p className="t-xs muted lg:text-[14px] lg:leading-[19px]">마지막 동기화: 방금</p>
-                  </div>
-                )}
               </div>
             </>
           )}

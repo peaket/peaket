@@ -91,6 +91,26 @@
     cursor: pointer;
     border-radius: calc(var(--r-md) - 1px);
   }
+  .input-group > button[role="combobox"] {
+    align-self: stretch;
+    height: auto;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: calc(var(--r-md) - 1px);
+    background: transparent;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .input-group > button[role="combobox"]:disabled {
+    cursor: not-allowed;
+  }
   .input-group > input:not([type="date"], [type="time"], [type="datetime-local"]) {
     cursor: text;
   }
@@ -110,10 +130,10 @@
     margin-right: -40px;
     padding-right: 40px;
   }
-  .pk .input-group :is(input, select):focus-visible {
+  .pk .input-group :is(input, select, button[role="combobox"]):focus-visible {
     outline: 0;
   }
-  .input-group:has(> :is(input, select):focus-visible),
+  .input-group:has(> :is(input, select, button[role="combobox"]):focus-visible),
   .input:focus-visible,
   .textarea:focus-visible {
     border-color: var(--primary);
@@ -122,14 +142,14 @@
   .pk :is(.input, .textarea):focus-visible {
     outline: 0;
   }
-  .input-group.is-error:has(> :is(input, select):focus-visible),
+  .input-group.is-error:has(> :is(input, select, button[role="combobox"]):focus-visible),
   :is(.input, .textarea).is-error:focus-visible {
     border-color: var(--danger);
     box-shadow: 0 0 0 2px var(--danger);
   }
   /* 강제 색 모드(고대비)는 그림자를 지우므로 테두리 밖 외곽선으로 되돌린다 */
   @media (forced-colors: active) {
-    .input-group:has(> :is(input, select):focus-visible),
+    .input-group:has(> :is(input, select, button[role="combobox"]):focus-visible),
     .pk :is(.input, .textarea):focus-visible {
       outline: 2px solid;
       outline-offset: 2px;
@@ -139,6 +159,74 @@
   .textarea,
   .input-group {
     transition: border-color 150ms cubic-bezier(0.35, 0, 0.35, 1), box-shadow 150ms cubic-bezier(0.35, 0, 0.35, 1);
+  }
+
+  /* 헤더 버튼·주 메뉴·전체 장르 창의 누르기 반응과 현재 위치 표시(기본 머리 .wh와 집중 머리 .fh가 같은 반응을 쓴다) */
+  .pk :is(.wh, .fh) :is(.btn, .icon-btn, .acct, .logo),
+  .pk :is(.wh-nav a, .pk-genre-link) {
+    transition: background-color 150ms cubic-bezier(0.35, 0, 0.35, 1), border-color 150ms cubic-bezier(0.35, 0, 0.35, 1),
+      box-shadow 200ms cubic-bezier(0.35, 0, 0.35, 1), transform 200ms cubic-bezier(0.03, 0.4, 0.1, 1), color 150ms,
+      opacity 150ms;
+  }
+  .pk :is(.wh, .fh) .logo:hover {
+    opacity: 0.8;
+  }
+  .pk :is(.wh, .fh) .icon-btn .ic,
+  .pk :is(.wh, .fh) .acct .ic {
+    transition: color 150ms;
+  }
+  .pk .wh-nav a {
+    position: relative;
+  }
+  .pk .wh-nav a[aria-current]::after {
+    content: "";
+    position: absolute;
+    right: 10px;
+    bottom: 0;
+    left: 10px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--link);
+  }
+  .pk .sheet .li[aria-current] {
+    padding-right: 8px;
+    padding-left: 8px;
+    border-radius: var(--r-md);
+    background: var(--primary-subtle);
+    color: var(--link);
+  }
+  .pk .sheet .li[aria-current] .ic {
+    color: var(--link);
+  }
+  @media (hover: hover) {
+    .pk :is(.wh, .fh) .icon-btn:hover:not(:disabled, [aria-disabled="true"]),
+    .pk :is(.wh, .fh) .btn:hover:not(:disabled, [aria-disabled="true"]),
+    .pk :is(.wh, .fh) .acct:hover,
+    .pk .wh-nav a:hover {
+      background: var(--fill-weak);
+      color: var(--text);
+    }
+    .pk .wh-nav a[aria-current]:hover {
+      color: var(--link);
+    }
+    .pk :is(.wh, .fh) .icon-btn:hover .ic,
+    .pk :is(.wh, .fh) .acct:hover .ic {
+      color: var(--link);
+    }
+    .pk-genre-link:hover {
+      background: var(--fill-weak);
+      transform: translateY(-1px);
+    }
+    .pk-genre-link:hover > span:first-child {
+      background: var(--primary-subtle) !important;
+    }
+    .pk .popover .link-more:hover {
+      color: var(--primary);
+      text-decoration: underline;
+    }
+    .pk .sheet .li:hover {
+      background: var(--fill-weak);
+    }
   }
 
   /* 겹침 창 정렬: 제목·설명·본문은 왼쪽 선을 맞추고, 버튼은 시트에서 같은 너비로, 대화상자에서 오른쪽 끝으로 모은다 */
@@ -163,6 +251,21 @@
   }
   .dialog-title {
     text-wrap: balance;
+  }
+
+  /* 상태 알림 대화상자: 휴대폰 아래 시트에서만 아이콘·제목·본문을 가운데로 모은다.
+     태블릿·데스크톱(대화상자와 md 이상 시트)은 기본 대화상자 정렬(왼쪽 글, 단추는 한 줄 오른쪽)을 따른다
+     (Radix UI AlertDialog·shadcn/ui AlertDialog의 반응형 AlertDialog 패턴, 2026-12-18) */
+  @media (max-width: 767.98px) {
+    .sheet.is-status {
+      text-align: center;
+    }
+    .sheet.is-status > .state-icon {
+      align-self: center;
+    }
+    .sheet.is-status > .dialog-title {
+      text-align: center;
+    }
   }
 
   /* 움직임. 길이·가속은 디자인 토큰 motion(duration 150·200·300ms, easing enter·exit·enter-expressive)이다 */
@@ -237,5 +340,25 @@
     :is(.btn, .icon-btn, .chip):active:not(:disabled, [aria-disabled="true"]) {
       transform: scale(0.97);
     }
+  }
+
+  /* CMP-066 RoundPicker: 회차 칩을 같은 너비 칸으로 줄을 가득 채운다(날짜는 왼쪽, 상태 배지는 오른쪽, 2026-12-21 소유자 피드백) */
+  .pk-round-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 8px;
+  }
+  .pk-round-grid > li {
+    min-width: 0;
+  }
+  .pk-round-grid .chip {
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .pk-round-grid .chip > .badge {
+    flex: none;
   }
 }
