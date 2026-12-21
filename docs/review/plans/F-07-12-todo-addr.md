@@ -49,13 +49,26 @@ I-2는 시험 없음: 실행 스크립트 안의 환경 값이라 글 대조 시
 
 ## 실패 확인
 
-시험 담당이 적는다.
+구현 전 트리(`fff0187c2` + 이 시험)에서 2026-12-22에 돌렸다.
+
+| 명령 | 시험 | 실패 | 까닭 |
+| --- | --- | --- | --- |
+| `pnpm --filter @peaket/core-svc exec vitest run test/partner-todo-sources-env.test.ts` | 11 | 8 | AD-02 ①~⑦은 주소가 하나만 빠져도 `sources`가 없다(G-1). ⑧은 다른 주소가 빠지면 모양이 틀린 주소를 보지 않고 돌아간다 |
+| `pnpm --filter @peaket/core-svc test:integration test-int/partner-todo-sources-env.int.test.ts`(Docker 없음) | 20 | 19 | AD-01 ①은 세 원천의 값은 받지만 `missing`이 빈 배열이 아니라 `undefined`다. AD-02 ⑨~⑭·AD-03 ①~⑥·AD-05 ①~⑥은 `sources`가 없다(G-1) |
+| `node --test deploy/workloads/test/workloads.test.mjs` | 23 | 1 | AD-06 ①: `service.env`에 원천 주소 셋이 없다(G-3). 기존 22개는 통과 |
+
+- **이미 통과하는 회귀 시험 넷**: AD-04 ①②③(셋 다 없으면 지금과 같다)과 AD-05 ⓪(주소가 모두 있을 때의 `close()`). 지금 동작을 지키려고 둔다.
+- **맞는 구현에서 통과하는지**: 저장소 밖 임시 Vitest 설정이 어댑터 원본을 메모리에서만 바꾼 참고 구현으로 core-svc 시험 31개가 모두 통과했다. AD-06은 구현 전이라 끝까지 통과하는 것을 보지 못했고, 렌더 부분만 같은 인자에 주소를 `--set`으로 넣어 Deployment에 값이 실리는 것을 따로 보았다. 제품 코드는 고치지 않았다.
+- **틀린 구현을 잡는지**: 주소가 없을 때 닫힌 포트로 실제로 잇는 구현은 AD-02 ①~⑥에서 실패했다('네트워크를 부르지 않고'를 `setImmediate`보다 먼저 거부하는지로 본다).
+- 타입 검사: `pnpm --filter @peaket/core-svc typecheck` 통과(새 시험 둘 포함).
+- `missing`의 이름 차례는 계획에 없어 정렬해서 견준다.
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | aaba4ad4-9f50-482c-a36c-4319902924c4 | claude-opus-5-6 | 2026-12-22T06:45+09:00 | 2026-12-22T06:50+09:00 |
+| test | a6227e67528fcdf0f | claude-opus-5-6 | 2026-12-22T06:50+09:00 | 2026-12-22T06:56+09:00 |
 
 ## 리뷰
 

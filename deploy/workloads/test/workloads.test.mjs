@@ -602,3 +602,35 @@ test('HOT-250 core-svc 배포 단위: 명단 파일 확인 키는 ExternalSecret
   assert.deepEqual(container.envFrom, [{ secretRef: { name: 'core-svc-secrets' } }]);
   assert.equal((container.env ?? []).some((e) => e.name === FILE_KEY_ENV), false, `${FILE_KEY_ENV}를 env에 두었다`);
 });
+
+// ---- F-07-12-todo-addr: 파트너 홈 할 일 카드 원천 주소(계획 docs/review/plans/F-07-12-todo-addr.md §2 AD-06, ADR-0506) ----
+// 정본: 업무 gRPC 주소는 <워크로드>-grpc:<포트>(ADR-0285 결정 5·6), 포트는 메시 원천 deploy/platform/mesh/port-allow.yaml.
+test('F-07-12-todo-addr AD-06 ① core-svc가 할 일 카드 원천 셋의 주소를 받고 포트가 메시 원천과 같다', () => {
+  const v = load('core-svc');
+  const env = envOf(v, 'core-svc');
+  const expected = {
+    PEAKET_IDENTITY_GRPC_URL: 'identity-svc-grpc:50051',
+    PEAKET_PAYMENT_GRPC_ADDR: 'payment-svc-grpc:50051',
+    PEAKET_TICKET_GRPC_URL: 'ticket-svc-grpc:50052',
+  };
+  const pick = (from) => Object.fromEntries(Object.keys(expected).map((k) => [k, from[k]]));
+  assert.deepEqual(pick(v.service.env), expected, 'service.env의 원천 주소');
+
+  const mesh = parse(readFileSync(join(REPO, 'deploy', 'platform', 'mesh', 'port-allow.yaml'), 'utf8')).workloads;
+  assert.deepEqual(
+    pick(env),
+    {
+      PEAKET_IDENTITY_GRPC_URL: `identity-svc-grpc:${mesh['identity-svc'].ports.grpc.port}`,
+      PEAKET_PAYMENT_GRPC_ADDR: `payment-svc-grpc:${mesh['payment-svc'].ports.grpc.port}`,
+      PEAKET_TICKET_GRPC_URL: `ticket-svc-grpc:${mesh['ticket-svc'].ports.grpc.port}`,
+    },
+    '포트가 메시 원천과 다르다',
+  );
+
+  // 서비스 파드가 그 값을 실제로 받는다
+  const { objects, error } = renderCoreNs('core-svc', 'local', ['externalSecret.environment=local']);
+  assert.equal(error, undefined, error);
+  const container = findObject(objects, 'Deployment', 'core-svc')?.spec.template.spec.containers[0];
+  assert.ok(container, 'Deployment core-svc');
+  assert.deepEqual(pick(Object.fromEntries((container.env ?? []).map((e) => [e.name, e.value]))), expected, '렌더한 Deployment의 원천 주소');
+});
