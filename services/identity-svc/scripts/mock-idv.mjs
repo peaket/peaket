@@ -71,8 +71,8 @@ button{padding:10px 14px;font-size:15px}.note{color:#555;font-size:13px}</style>
 <input type="text" id="person" name="person" value="tester-1" maxlength="64" autocomplete="off">
 <label for="birth">생년월일</label>
 <input type="date" id="birth" name="birth" value="2000-01-01">
-<label for="phone">휴대폰 번호(시험용, 비워도 된다)</label>
-<input type="tel" id="phone" name="phone" value="" maxlength="20" autocomplete="off">
+<label for="phone">휴대폰 번호(시험용. 주문서 [휴대폰 인증]은 이 번호를 계정 연락처로 저장한다, ADR-0503)</label>
+<input type="tel" id="phone" name="phone" value="010-1234-5678" maxlength="20" autocomplete="off">
 <fieldset><legend>돌려주는 방식</legend>
 <label><input type="radio" name="returnStyle" value="post" checked> POST 본문으로 돌려주기</label>
 <label><input type="radio" name="returnStyle" value="query"> 쿼리로 돌려주기</label>

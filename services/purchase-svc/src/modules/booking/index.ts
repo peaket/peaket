@@ -74,6 +74,8 @@ export {
   type PaymentResultSeatSales,
 } from './adapters/db/drizzle-payment-results.js';
 export {
+  accountPhoneAnswerOf,
+  GrpcAccountContacts,
   GrpcContactRefs,
   GrpcIdentityRecheck,
   IDENTITY_GRPC_ADDR_ENV,
@@ -642,6 +644,7 @@ export type {
   ConfirmResultName,
   ConfirmRetryReason,
   ConfirmSent,
+  AccountContacts,
   ContactRefs,
   HeldSeat,
   IdentityRecheck,

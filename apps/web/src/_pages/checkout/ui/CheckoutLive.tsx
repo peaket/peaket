@@ -3,6 +3,7 @@
 // 서버가 계산한 금액과 판매자 정보를 보인 뒤 서명한 POST /v1/orders로 주문을 만든다. 결제창(결제 시도·결제사 위젯)은 HOT-358이다.
 import type { PurchaseSigner } from '@peaket/api-client/purchase';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { contactBlockReason, useAccountContact } from '@/entities/me';
 import type { PaymentReturnCardProps } from '@/entities/payment';
 import { formatWon } from '@/entities/production';
 import { ORIGINS } from '@/shared/config/origins';
@@ -20,6 +21,8 @@ import { CheckoutConsentProvider, PayAction, useCheckoutConsent } from './Checko
 import { CheckoutForm, type CheckoutFormData, type SellerView } from './CheckoutForm';
 
 const VerifyIdentityButton = lazy(() => import('@/features/identity-verify').then((m) => ({ default: m.VerifyIdentityButton })));
+// 예매자 휴대폰은 계정 등록 번호로 고정이다(ADR-0503). 칸과 [휴대폰 인증]은 본인확인 흐름과 같이 늦게 받는다
+const ContactPhoneField = lazy(() => import('@/features/identity-verify').then((m) => ({ default: m.ContactPhoneField })));
 // 만료 때만 보이는 대화상자는 첫 화면 JS에 싣지 않는다(docs/frontend.md §5.8 '결제 화면' 첫 JS 180/181kB)
 const HoldExpiredDialogLazy = lazy(() => import('./HoldExpiredDialog').then((m) => ({ default: m.HoldExpiredDialog })));
 const HoldExpiredDialog = ({ queueHref, seatsHref }: { queueHref: string; seatsHref?: string }) => (
@@ -502,7 +505,8 @@ interface ReadyProps {
 function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expired, setExpired, setPhase, admission, syncDeadline, shell, clock, sessionClock }: ReadyProps) {
   const { clear } = useCheckoutConsent();
   const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
+  // 예매자 휴대폰은 서버가 계정 등록 번호로 채운다(ADR-0503). 화면은 가린 번호를 보이거나 [휴대폰 인증]을 둔다
+  const contact = useAccountContact();
   const [errors, setErrors] = useState<{ name?: string; phone?: string }>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'danger' | 'warning' } | null>(null);
@@ -526,7 +530,6 @@ function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expi
   const signer = useRef<PurchaseSigner | null>(null);
   const errorTypes = useRef<{ ApiError: typeof import('@peaket/api-client').ApiError; PurchaseKeyError: typeof import('@peaket/api-client/purchase').PurchaseKeyError; PaymentWindowError: typeof import('../windows').PaymentWindowError } | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
-  const phoneRef = useRef<HTMLInputElement>(null);
 
   // 이 회차 양도 잠금 안내: 늦게 와도 안내만 더할 뿐 결제를 막지 않는다. 실패하면 안내 없이 둔다(d5 §5.11)
   const [found, setFound] = useState<{ lockExpiresAt: string } | null>(null);
@@ -546,8 +549,8 @@ function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expi
   const totalText = formatWon(total);
   const seatText = seats.map((s) => s.label).join(', ');
   const hasErrors = Boolean(errors.name || errors.phone);
-  const buyer = buyerErrors(name, phone);
-  const formReason = orderId ? null : (buyer.name ?? buyer.phone ?? null);
+  const buyer = buyerErrors(name);
+  const formReason = orderId ? null : (buyer.name ?? contactBlockReason(contact.state));
 
   const attempt = flowView?.attempt ?? null;
   const attemptState = flowView?.status ?? 'idle';
@@ -739,6 +742,10 @@ function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expi
       case 'consent':
         clear();
         return setNotice({ text: '동의 문안이 바뀌었습니다. 내용을 다시 확인하고 동의해 주세요', tone: 'warning' });
+      case 'contact':
+        // 계정 등록 번호가 없다(422 contact-required): 연락처를 다시 읽고 [휴대폰 인증]을 보인다
+        contact.reload();
+        return setErrors((e) => ({ ...e, phone: '휴대폰 인증으로 연락처를 등록해 주세요' }));
       case 'input':
         return setNotice({ text: '입력한 내용을 확인해 주세요', tone: 'danger' });
       default:
@@ -759,11 +766,12 @@ function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expi
     if (!methodChosen || !method) return;
     setNotice(null);
     autoPayRef.current = false;
-    const errs = buyerErrors(name, phone);
+    const contactReason = contactBlockReason(contact.state);
+    const errs = { ...buyerErrors(name), ...(contactReason ? { phone: contactReason } : {}) };
     setErrors(errs);
     if (errs.name || errs.phone) {
-      // 오류 요약으로 초점을 옮긴다(d5 §5.11 '입력 오류')
-      requestAnimationFrame(() => (errs.name ? nameRef.current : phoneRef.current)?.focus());
+      // 오류 칸으로 초점을 옮긴다(d5 §5.11 '입력 오류'). 연락처는 입력 칸이 아니라 [휴대폰 인증] 버튼으로 간다
+      requestAnimationFrame(() => (errs.name ? nameRef.current : document.querySelector<HTMLElement>('#co-phone button'))?.focus());
       return;
     }
     setBusy(true);
@@ -776,7 +784,7 @@ function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expi
       ]);
       const client = api.browserApiClient();
       if (!client) return apply({ kind: 'retry' });
-      const body = { holdId: hold.holdId, buyer: { name: name.trim(), phone: phone.trim() }, consents: { provisionToSeller: true, salesTerms: true, consentVersion: ORDER_CONSENT_VERSION } };
+      const body = { holdId: hold.holdId, buyer: { name: name.trim() }, consents: { provisionToSeller: true, salesTerms: true, consentVersion: ORDER_CONSENT_VERSION } };
       idem.current = orderIdempotencyKey(idem.current, JSON.stringify(body), () => crypto.randomUUID());
       try {
         signer.current ??= await openPurchaseSession({
@@ -905,18 +913,9 @@ function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expi
                   </span>
                 ) : null}
               </div>
-              <div className="field">
-                <label className="label" htmlFor="co-phone">
-                  휴대폰 번호 <span className="opt">(필수)</span>
-                </label>
-                <input ref={phoneRef} className={errors.phone ? 'input is-error' : 'input'} id="co-phone" type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={errors.phone ? true : undefined} aria-describedby={errors.phone ? 'co-phone-e' : undefined} />
-                {errors.phone ? (
-                  <span className="error-msg" id="co-phone-e">
-                    <i className="ic ic-alert-circle" aria-hidden="true" />
-                    {errors.phone}
-                  </span>
-                ) : null}
-              </div>
+              <Suspense fallback={<span className="hint">연락처를 확인하고 있습니다</span>}>
+                <ContactPhoneField id="co-phone" label="휴대폰 번호" state={contact.state} onReload={contact.reload} error={errors.phone} disabled={busy || !!orderId} />
+              </Suspense>
             </>
           }
           lockNote={

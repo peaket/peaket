@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createService, DEADLINE_HEADER, fakeClock, PROBLEM_TYPE_BASE, ProblemError, purchaseMac, purchaseMacInput } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { type CreateOrderRejection, ORDER_PROBLEMS, orderResponseOf } from '../src/modules/booking/index.js';
+import { type AccountContacts, type CreateOrderRejection, ORDER_PROBLEMS, orderResponseOf } from '../src/modules/booking/index.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
 import { setWriteBulkheadLimit, WRITE_BULKHEAD_DEFAULT_LIMIT } from '../src/write-bulkhead.js';
 import { AcceptFakes } from './accept-cases.js';
@@ -57,13 +57,21 @@ const approvalOrders = {
 const sessions = new MemoryPurchaseSessions();
 sessions.open({ sessionId: PSID, accountId: ACCOUNT, eventId: EVENT, journeyId: JOURNEY, loginSessionId: LOGIN, key: KEY });
 
+/**
+ * 계정 번호 조회(ADR-0503). 운영 조립처럼 켜 두되, 기본은 본문과 같은 번호를 답해 다른 시험의 기대(+821012345678)를 그대로 둔다.
+ * accountPhoneLive.on이면 fx.accountPhone(가짜)이 답한다(contact-required·contact-unavailable 거절 시험)
+ */
+const accountPhoneLive = { on: false };
+const httpAccountContacts: AccountContacts = {
+  phoneOf: (id, ms) => (accountPhoneLive.on ? fx.accountContacts.phoneOf(id, ms) : Promise.resolve({ status: 'OK', phone: '010-1234-5678' })),
+};
 let svc: Awaited<ReturnType<typeof createService>>;
 beforeAll(async () => {
   // 뼈대 단계에서는 BookingModule.register가 '미구현'을 던져 여기서 멈춘다(이 파일의 시험이 모두 그 까닭으로 실패한다)
   svc = await createService({
     name: 'purchase-svc',
     // 결제 접수 칸(accepts·slots, PRF-162)은 결제 접수 가짜로 채운다(이 파일은 주문 생성만 본다. 결제 접수는 accept-http.test.ts)
-    module: AppModule.register({ memory: true, sessions, booking: { ...fx.ports(), ...new AcceptFakes().bookingPorts(), consentVersion: CONSENT_VERSION, clock, approvalBasis: { orders: approvalOrders }, bookingNumbers: fx.bookingNumbers } }),
+    module: AppModule.register({ memory: true, sessions, booking: { ...fx.ports(), accountContacts: httpAccountContacts, ...new AcceptFakes().bookingPorts(), consentVersion: CONSENT_VERSION, clock, approvalBasis: { orders: approvalOrders }, bookingNumbers: fx.bookingNumbers } }),
     purchaseSessions: sessions,
     env: { PEAKET_ENV: 'ci' },
     clock,
@@ -75,6 +83,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   fx.reset();
+  accountPhoneLive.on = false;
 });
 
 describe('IR-30 approval-basis HTTP', () => {
@@ -212,7 +221,10 @@ const REJECTIONS: Record<CreateOrderRejection, { arrange?: () => void; body?: ()
   SEAT_STORE_UNAVAILABLE: { arrange: () => (fx.hold = { status: 'STORE_UNAVAILABLE' }) },
   CONSENT_REQUIRED: { body: () => okBody({ consents: undefined }) },
   CONSENT_VERSION_OUTDATED: { body: () => okBody({ consents: { provisionToSeller: true, salesTerms: true, consentVersion: 'v2' } }) },
-  BUYER_INVALID: { body: () => okBody({ buyer: { name: '홍길동', phone: 'SECRETPHONE-1234' } }) },
+  // 번호는 계정 번호로 채우므로(ADR-0503) 성명이 틀린 본문이다. 본문 번호가 응답에 되돌아오지 않는 것도 본다
+  BUYER_INVALID: { body: () => okBody({ buyer: { name: '', phone: 'SECRETPHONE-1234' } }) },
+  CONTACT_REQUIRED: { arrange: () => ((accountPhoneLive.on = true), (fx.accountPhone = { status: 'NONE' })) },
+  CONTACT_UNAVAILABLE: { arrange: () => ((accountPhoneLive.on = true), (fx.accountPhone = { status: 'UNAVAILABLE' })) },
   IDENTITY_DENIED: { arrange: () => (fx.recheck = { status: 'DENIED' }) },
   // 탈퇴 미룸 계정(재확인 답 verified 거짓·withdrawal_pending 참, payment §2 '탈퇴 미룸 409', P-T55 ⑦, BAT-010)
   WITHDRAWAL_PENDING: { arrange: () => (fx.recheck = { status: 'DENIED', withdrawalPending: true }) },
@@ -268,6 +280,8 @@ describe('거절 → 문제 상세(ORDER_PROBLEMS 전부)', () => {
       CONSENT_REQUIRED: [422, 'consent-required'],
       CONSENT_VERSION_OUTDATED: [422, 'consent-version-outdated'],
       BUYER_INVALID: [400, 'about:blank'],
+      CONTACT_REQUIRED: [422, 'contact-required'],
+      CONTACT_UNAVAILABLE: [503, 'contact-unavailable'],
       IDENTITY_DENIED: [403, 'identity-verification-required'],
       WITHDRAWAL_PENDING: [409, 'withdrawal-pending'],
       IDENTITY_MISCONFIGURED: [503, 'dependency-unavailable'],

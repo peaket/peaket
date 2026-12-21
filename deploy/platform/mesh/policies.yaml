@@ -432,6 +432,8 @@ spec:
         - source:
             principals:
               - cluster.local/ns/core/sa/core-notify-sender
+              - cluster.local/ns/core/sa/core-svc
+              - cluster.local/ns/purchase/sa/purchase-svc
       to:
         - operation:
             paths:

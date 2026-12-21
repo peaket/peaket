@@ -429,7 +429,8 @@ message TerminateScannerSessionsResponse {
   int32 terminated = 1;
 }
 
-// 부르는 쪽: core-svc의 팬 알림 발송 워커(core-notify-sender 배포의 서비스 계정)만. 대량 발송 조각 하나의 받는 사람을 한 번에 묻는다.
+// 부르는 쪽: core-svc의 팬 알림 발송 워커(core-notify-sender 배포의 서비스 계정)와, 주문 연락처를 계정 등록 번호로 채우는 core-svc(굿즈)·purchase-svc(티켓)(ADR-0503).
+// 알림 발송은 대량 발송 조각 하나의 받는 사람을 한 번에 묻고, 주문 서버는 주문한 계정 하나를 include_phone으로 묻는다.
 // identity-svc는 읽기 전용 복제본으로 답한다. 그래서 복제 지연만큼 늦은 값일 수 있다(notify.md §2.1 E6).
 // 실패하면 웹 푸시 단계는 본인확인 여부와 상관없는 중립 문구로 보내고, 이메일 단계는 조각을 미루고 다시 묻는다(notify.md §10, ADR-0155 결정 14).
 // 읽기라 멱등 키가 없다. 데드라인은 아직 정하지 않았다(초안, 추천 적용 2026-10-30, docs/features/notify.md §4.2).

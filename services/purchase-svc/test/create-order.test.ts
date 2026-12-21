@@ -964,3 +964,45 @@ describe('S-T37 우선 구매 보류 주문(GAT-135, ADR-0171)', () => {
     noOrder();
   });
 });
+
+describe('P-T81 예매자 번호는 계정에 등록한 휴대폰 번호다(ADR-0503)', () => {
+  const withAccount = () => ({ accountContacts: fx.accountContacts });
+
+  test('P-T81 ① 계정 번호 조회가 켜지면 본문 번호 대신 계정 번호(E.164)로 주문하고, 가명도 그 번호로 계산한다', async () => {
+    const r = await run(okCommand({ body: okBody({ buyer: { name: '홍길동', phone: '010-1111-1111' } }) }), withAccount());
+    expect(r.status).toBe(201);
+    expect(fx.accountPhoneCalls).toEqual([{ accountId: okCommand().accountId, deadlineMs: 150 }]);
+    expect(fx.lastOrder()).toMatchObject({ buyerName: '홍길동', buyerPhone: '+821098765432' });
+    expect(fx.contactCalls[0]!.phoneE164).toBe('+821098765432');
+  });
+
+  test('P-T81 ② 본문에 번호가 없어도 성명만 맞으면 주문한다(화면은 번호를 보내지 않는다)', async () => {
+    const r = await run(okCommand({ body: okBody({ buyer: { name: '홍길동' } }) }), withAccount());
+    expect(r.status).toBe(201);
+    expect(fx.lastOrder().buyerPhone).toBe('+821098765432');
+  });
+
+  test('P-T81 ③ 계정 번호가 없으면 CONTACT_REQUIRED, 답이 없으면 CONTACT_UNAVAILABLE이고 주문을 만들지 않는다', async () => {
+    fx.accountPhone = { status: 'NONE' };
+    expect(await run(okCommand(), withAccount())).toMatchObject({ status: 'REJECTED', reason: 'CONTACT_REQUIRED' });
+    noOrder();
+    fx.reset();
+    fx.accountPhone = { status: 'UNAVAILABLE' };
+    expect(await run(okCommand(), withAccount())).toMatchObject({ status: 'REJECTED', reason: 'CONTACT_UNAVAILABLE' });
+    noOrder();
+  });
+
+  test('P-T81 ④ 계정 번호를 E.164로 맞출 수 없으면 CONTACT_REQUIRED, 성명이 틀리면 번호를 묻기 전에 BUYER_INVALID다', async () => {
+    fx.accountPhone = { status: 'OK', phone: 'not-a-phone' };
+    expect(await run(okCommand(), withAccount())).toMatchObject({ status: 'REJECTED', reason: 'CONTACT_REQUIRED' });
+    fx.reset();
+    expect(await run(okCommand({ body: okBody({ buyer: { name: '' } }) }), withAccount())).toMatchObject({ status: 'REJECTED', reason: 'BUYER_INVALID' });
+    notCalled('accountContacts.phoneOf');
+  });
+
+  test('P-T81 ⑤ 본인확인 재확인이 거부하면 계정 번호를 묻지 않는다', async () => {
+    fx.recheck = { status: 'DENIED' };
+    expect(await run(okCommand(), withAccount())).toMatchObject({ status: 'REJECTED', reason: 'IDENTITY_DENIED' });
+    notCalled('accountContacts.phoneOf');
+  });
+});

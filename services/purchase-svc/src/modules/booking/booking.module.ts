@@ -16,6 +16,7 @@ import type {
   BookingNoticeReader,
   BookingNumbers,
   BookingRestrictions,
+  AccountContacts,
   ContactRefs,
   IdentityRecheck,
   OrderAcceptReads,
@@ -68,6 +69,8 @@ export interface BookingModuleDeps {
   sessions: OrderSessions;
   identity: IdentityRecheck;
   contactRefs: ContactRefs;
+  /** 계정에 등록한 휴대폰 번호(ADR-0503). 있으면 예매자 번호를 이 값으로 채운다. 없으면 본문 번호(identity 주소 없는 local·ci) */
+  accountContacts?: AccountContacts;
   restrictions: BookingRestrictions;
   /** 우선 구매 보류 주문의 권리 확인(GAT-135). 없으면 PRIORITY 홀드 주문을 409로 거절한다 */
   priorityGrants?: PriorityGrants;

@@ -18,4 +18,5 @@ export const VerificationResultPurpose = {
   REVERIFY: 'REVERIFY',
   BOOTH: 'BOOTH',
   MINOR_CONTRACT: 'MINOR_CONTRACT',
+  CONTACT: 'CONTACT',
 } as const;

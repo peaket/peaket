@@ -17,7 +17,7 @@ export const CreateOrderBody = zod.object({
   "holdId": zod.string(),
   "buyer": zod.object({
   "name": zod.string().optional(),
-  "phone": zod.string().optional()
+  "phone": zod.string().optional().describe('쓰지 않는다(옛 화면 호환). 예매자 휴대폰은 서버가 계정에 등록한 번호로 채운다(ADR-0503)')
 }).strict(),
   "consents": zod.object({
   "provisionToSeller": zod.boolean().optional().describe('판매자에게 개인정보 제공 동의(필수, 문안 docs/planning/04 SCR-011 ③, 추천 적용 2026-10-14, ADR-0062)'),

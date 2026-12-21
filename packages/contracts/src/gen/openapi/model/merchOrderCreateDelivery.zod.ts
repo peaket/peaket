@@ -44,7 +44,7 @@ export const MerchOrderCreateDelivery = zod.object({
   : val)))).size === v.length)).meta({ "uniqueItems": true }).describe('주문 항목. 한 판매자·한 수령 방식의 상품만 담는다(다르면 422). 20개 상한은 [가정]이다. 금액은 받지 않는다. 서버가 주문 때 가격·수수료율·고른 옵션을 merch_order_item에 복사한다(ADR-0101)'),
   "delivery": zod.object({
   "recipientName": zod.string().min(1).max(merchOrderCreateDeliveryDeliveryRecipientNameMax).describe('받는 분 성명'),
-  "recipientPhone": zod.string().regex(merchOrderCreateDeliveryDeliveryRecipientPhoneRegExp).describe('받는 분 연락처. 숫자만(하이픈 없이) 8~12자리 [가정]'),
+  "recipientPhone": zod.string().regex(merchOrderCreateDeliveryDeliveryRecipientPhoneRegExp).optional().describe('쓰지 않는다(옛 화면 호환). 받는 분 연락처는 서버가 주문한 계정에 등록한 휴대폰 번호로 채운다(ADR-0503)'),
   "postalCode": zod.string().regex(merchOrderCreateDeliveryDeliveryPostalCodeRegExp).describe('우편번호 5자리(2015-08-01부터 쓰는 국가기초구역 번호, 인터넷우체국 우편번호 안내 2026-10-30 확인)'),
   "address": zod.string().min(1).max(merchOrderCreateDeliveryDeliveryAddressMax).describe('주소 찾기로 고른 기본 주소'),
   "addressDetail": zod.string().max(merchOrderCreateDeliveryDeliveryAddressDetailMax).optional().describe('상세 주소(동·호수 등). 없으면 뺀다')

@@ -145,7 +145,7 @@ export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/l
     flowRef.current?.cancel();
     const before = hooks.current.beforeStart;
     flowRef.current = startCallerFlow(browserCallerEnv(), {
-      purpose: purpose === 'reverify' ? 'REVERIFY' : 'FIRST',
+      purpose: purpose === 'reverify' ? 'REVERIFY' : purpose === 'contact' ? 'CONTACT' : 'FIRST',
       ...(next ? { next } : {}),
       ...(before ? { before } : {}),
       onWaiting: () => setPopup('live'),

@@ -24,3 +24,4 @@ export {
   type VerifyApi,
 } from './flow';
 export { browserCallerEnv, browserSessionStore, browserVerifyApi } from './browser';
+export { ContactPhoneField, type ContactPhoneFieldProps } from './ui/ContactPhoneField';

@@ -21,6 +21,10 @@ export type ShopOrderOutcome =
   | { kind: 'pickup-slot' }
   | { kind: 'consent' }
   | { kind: 'consent-outdated' }
+  /** 계정에 등록한 휴대폰 번호가 없다(422 contact-required, ADR-0503) */
+  | { kind: 'contact' }
+  /** 계정 번호를 확인하지 못했다(503 contact-unavailable, ADR-0503) */
+  | { kind: 'contact-unavailable' }
   | { kind: 'input' }
   | { kind: 'unavailable' }
   | { kind: 'busy' }
@@ -49,6 +53,8 @@ export function shopOrderOutcome(e: ShopProblemLike): ShopOrderOutcome {
           return { kind: 'consent' };
         case 'consent-version-outdated':
           return { kind: 'consent-outdated' };
+        case 'contact-required':
+          return { kind: 'contact' };
         case 'merch-quantity-limit-exceeded':
           return { kind: 'quantity-limit' };
         case 'merch-options-invalid':
@@ -63,7 +69,7 @@ export function shopOrderOutcome(e: ShopProblemLike): ShopOrderOutcome {
     case 429:
       return { kind: 'busy' };
     case 503:
-      return { kind: 'unavailable' };
+      return e.type === 'contact-unavailable' ? { kind: 'contact-unavailable' } : { kind: 'unavailable' };
     default:
       return { kind: 'retry' };
   }
@@ -94,6 +100,10 @@ export function shopOrderProblemText(out: ShopOrderOutcome, fulfillment: 'DELIVE
       return '판매자에게 배송 정보를 제공하는 데 동의해야 주문할 수 있습니다';
     case 'consent-outdated':
       return '동의 문안이 바뀌었습니다. 내용을 다시 확인하고 동의해 주세요';
+    case 'contact':
+      return '계정에 등록한 휴대폰 번호가 없습니다. 휴대폰 인증으로 연락처를 등록해 주세요';
+    case 'contact-unavailable':
+      return '연락처를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
     case 'input':
       return '입력한 내용을 확인해 주세요';
     case 'unavailable':

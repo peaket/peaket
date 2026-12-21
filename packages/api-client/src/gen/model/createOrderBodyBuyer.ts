@@ -12,5 +12,6 @@
 
 export type CreateOrderBodyBuyer = {
   name?: string;
+  /** 쓰지 않는다(옛 화면 호환). 예매자 휴대폰은 서버가 계정에 등록한 번호로 채운다(ADR-0503) */
   phone?: string;
 };

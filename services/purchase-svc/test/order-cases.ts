@@ -7,6 +7,7 @@ import type {
   BookingRestriction,
   BookingRestrictions,
   CommittedOrderLookup,
+  AccountContacts,
   ContactRefs,
   CreateOrderBody,
   CreateOrderCommand,
@@ -111,6 +112,7 @@ export type PortCall =
   | 'identity.check'
   | 'restrictions.read'
   | 'contactRefs.compute'
+  | 'accountContacts.phoneOf'
   | 'writes.create'
   | 'sessions.markPaying';
 
@@ -134,6 +136,8 @@ const defaults = () => ({
   recheck: { status: 'VERIFIED', pid: PID } as RecheckAnswer,
   restriction: undefined as BookingRestriction | undefined | Error,
   contactRef: CONTACT_REF as string | undefined,
+  /** 계정 번호 조회의 답(ADR-0503). accountContacts 포트를 쓰는 시험만 본다 */
+  accountPhone: { status: 'OK', phone: '010-9876-5432' } as Awaited<ReturnType<AccountContacts['phoneOf']>>,
   outcome: undefined as OrderCreateOutcome | Error | undefined,
   paying: true as boolean | Error,
   /** 있으면 markPaying이 이 차례로 하나씩 꺼내 답한다(다 쓰면 paying). 다시 부르기 시험용 */
@@ -166,6 +170,8 @@ export class OrderFakes {
   recheckQueries: IdentityRecheckQuery[] = [];
   restrictionReads: string[] = [];
   contactCalls: { phoneE164: string; deadlineMs: number }[] = [];
+  accountPhone = defaults().accountPhone;
+  accountPhoneCalls: { accountId: string; deadlineMs: number }[] = [];
   created: { once: OrderRequestOnce; order: NewOrder }[] = [];
   /** writes.create에 넘긴 트랜잭션 선택값(부른 차례, 리뷰 고침 L4) */
   createOptions: (TransactionCallOptions | undefined)[] = [];
@@ -202,6 +208,7 @@ export class OrderFakes {
     this.recheckQueries = [];
     this.restrictionReads = [];
     this.contactCalls = [];
+    this.accountPhoneCalls = [];
     this.created = [];
     this.createOptions = [];
     this.payingCalls = [];
@@ -297,6 +304,15 @@ export class OrderFakes {
       this.calls.push('contactRefs.compute');
       this.contactCalls.push({ phoneE164, deadlineMs });
       return this.contactRef;
+    },
+  };
+
+  /** 계정 번호 조회(ADR-0503). ports()에는 넣지 않는다: 쓰는 시험만 { ...ports(), accountContacts }로 켠다 */
+  readonly accountContacts: AccountContacts = {
+    phoneOf: async (accountId, deadlineMs) => {
+      this.calls.push('accountContacts.phoneOf');
+      this.accountPhoneCalls.push({ accountId, deadlineMs });
+      return this.accountPhone;
     },
   };
 

@@ -21,10 +21,10 @@ export interface MerchDelivery {
      */
   recipientName: string;
   /**
-     * 받는 분 연락처. 숫자만(하이픈 없이) 8~12자리 [가정]
+     * 쓰지 않는다(옛 화면 호환). 받는 분 연락처는 서버가 주문한 계정에 등록한 휴대폰 번호로 채운다(ADR-0503)
      * @pattern ^[0-9]{8,12}$
      */
-  recipientPhone: string;
+  recipientPhone?: string;
   /**
      * 우편번호 5자리(2015-08-01부터 쓰는 국가기초구역 번호, 인터넷우체국 우편번호 안내 2026-10-30 확인)
      * @pattern ^[0-9]{5}$

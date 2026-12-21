@@ -91,3 +91,17 @@ test('I-T45_PostgreSQL에서도_기관장애로마친건은PROVIDER_DOWN으로�
   const row = (await database.db.execute(`select status, completed_at is not null as done from verification_attempt where id = '${st.verificationId}'`)).rows[0] as { status: string; done: boolean };
   expect(row).toEqual({ status: 'PROVIDER_DOWN', done: true });
 });
+
+test('I-T94 ② PostgreSQL에서도 CONTACT로 확인한 번호가 account.phone과 휴대폰 번호 수집 동의로 남는다(ADR-0503)', async () => {
+  const t = await setup();
+  const s = await t.k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: `pc-${newKey().slice(0, 8)}`, email: null, deviceId: null });
+  const st = await t.start.run({ accountId: s.accountId, purpose: 'CONTACT', next: '/' });
+  const r = await t.confirm.run({ accountId: s.accountId, verificationId: st.verificationId, providerResult: agencyResult(t.k.clock, st.verificationId, { person: `pc-${s.accountId}`, phone: '+82 10-2468-1357' }) });
+  expect(r.status).toBe('VERIFIED');
+  const acc = (await database.db.execute(`select phone from account where id = '${s.accountId}'`)).rows[0] as { phone: string | null };
+  expect(acc.phone).toBe('01024681357');
+  const c = (await database.db.execute(`select count(*)::int as n from consent where account_id = '${s.accountId}' and kind = 'PRIVACY_PHONE'`)).rows[0] as { n: number };
+  expect(c.n).toBe(1);
+  const p = (await database.db.execute(`select purpose from verification_attempt where id = '${st.verificationId}'`)).rows[0] as { purpose: string };
+  expect(p.purpose).toBe('CONTACT');
+});

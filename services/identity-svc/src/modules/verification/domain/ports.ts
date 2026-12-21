@@ -64,6 +64,8 @@ export interface VerificationTx {
   /** 본인확인 번호의 PHONE 연락처 가명(세션 컨텍스트의 표 account_contact_ref를 같은 트랜잭션에서 쓴다, identity §9.1 '조사용 값의 첫 구현') */
   /** refPrev: 문자열이면 그 값, null이면 남은 옛 판 값을 그대로, 없으면 판이 바뀔 때 지금 값을 옛 판으로(세션의 nextRefPrev와 같은 규칙) */
   setPhoneRef(i: { accountId: string; ref: string; refPrev?: string | null; now: number }): Promise<void>;
+  /** 주문서 [휴대폰 인증](CONTACT): 확인한 번호(숫자만)를 계정 연락처로 쓰고 휴대폰 번호 수집 동의를 남긴다(세션 컨텍스트의 표, ADR-0503) */
+  saveAccountPhone(i: { accountId: string; phone: string; now: number }): Promise<void>;
   /** 건(쓰기 잠금). 없으면 null */
   attemptForUpdate(id: string): Promise<Attempt | null>;
   /**

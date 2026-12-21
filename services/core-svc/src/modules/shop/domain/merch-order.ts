@@ -240,6 +240,10 @@ export const merchOptionsInvalid = () => unprocessable('merch-options-invalid', 
 export const merchQuantityLimitExceeded = () => unprocessable('merch-quantity-limit-exceeded', '한 계정이 살 수 있는 수량을 넘었습니다');
 export const pickupSlotUnavailable = () => unprocessable('pickup-slot-unavailable', '고를 수 없는 수령 시간대입니다');
 export const consentRequired = () => unprocessable('consent-required', '동의가 필요합니다');
+/** 계정에 등록한 휴대폰 번호가 없다(주문서의 [휴대폰 인증]으로 등록한다, ADR-0503) */
+export const contactRequired = () => unprocessable('contact-required', '연락처를 등록해 주세요');
+/** 계정 번호를 identity-svc에서 받지 못했다(ADR-0503) */
+export const contactUnavailable = () => new ShopProblem('contact-unavailable', 503, '연락처를 확인하지 못했습니다', 2);
 export const consentVersionOutdated = () => unprocessable('consent-version-outdated', '동의 문안이 바뀌었습니다. 다시 확인해 주세요');
 export const merchSoldOut = () => conflict('merch-sold-out', '품절된 상품입니다');
 export const merchOrderInProgress = () => new ShopProblem('merch-order-in-progress', 409, '같은 상품의 다른 주문을 처리하고 있습니다. 잠시 뒤 다시 시도해 주세요', 1);

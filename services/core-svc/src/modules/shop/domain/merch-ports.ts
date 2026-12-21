@@ -264,6 +264,15 @@ export class HeldTicketsUnavailable extends Error {
 
 export const HELD_TICKETS = Symbol.for('peaket.shop.held-tickets');
 
+// ---- 계정에 등록한 휴대폰 번호(identity-svc RecipientQueryService, ADR-0503) ----
+
+/** 택배 받는 분 연락처는 주문한 계정의 등록 번호다. NONE: 번호 없음·탈퇴·병합, UNAVAILABLE: identity-svc가 답하지 않음. 던지지 않는다 */
+export interface AccountPhonesPort {
+  phoneOf(accountId: string): Promise<{ readonly status: 'OK'; readonly phone: string } | { readonly status: 'NONE' | 'UNAVAILABLE' }>;
+}
+
+export const ACCOUNT_PHONES = Symbol.for('peaket.shop.account-phones');
+
 // ---- 주문 저장(core_app, ADR-0300 결정 4~9, ADR-0301 결정 2~5) ----
 
 export interface NewShopOrder {

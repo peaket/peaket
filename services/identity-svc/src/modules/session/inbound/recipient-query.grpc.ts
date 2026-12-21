@@ -47,13 +47,8 @@ export function recipientQueryHandlers(uc: RecipientQueryUseCases, onError?: (me
   };
   if (uc.recipients) {
     handlers.BatchGetRecipients = (call: grpc.ServerUnaryCall<Req, object>, cb: grpc.sendUnaryData<object>) => {
-      if (o?.internalToken) {
-        const v = verifyInternalGrpcActor(call.metadata ?? new grpc.Metadata(), o.internalToken, { caller: 'core-svc' });
-        if (!v.ok) {
-          cb({ code: v.reason === 'token' ? grpc.status.UNAUTHENTICATED : grpc.status.PERMISSION_DENIED, details: '부를 수 없는 호출자다' });
-          return;
-        }
-      }
+      // 알림 발송(core-svc)과 주문 연락처를 채우는 주문 서버(purchase-svc·core-svc, ADR-0503)만 부른다
+      if (!allowed(call, ['core-svc', 'purchase-svc'], cb)) return;
       const ids = Array.isArray(call.request.account_ids) ? (call.request.account_ids as unknown[]).map(text) : [];
       uc.recipients!
         .run({ accountIds: ids, includeEmail: call.request.include_email === true, includePhone: call.request.include_phone === true })

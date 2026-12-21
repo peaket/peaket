@@ -39,7 +39,8 @@ test('SCR-015 주문 ② 택배 본문: 배송지·판매자 제공 동의·옵�
   assert.deepEqual(body, {
     fulfillment: 'DELIVERY',
     items: [{ productId: PRODUCT, quantity: 2, options: { 사이즈: 'L' } }],
-    delivery: { recipientName: '지민', recipientPhone: '01012345678', postalCode: '01234', address: '서울특별시 가상구 예시로 10', addressDetail: '101동 1001호' },
+    // 받는 분 연락처는 보내지 않는다(서버가 계정 등록 번호로 채운다, ADR-0503)
+    delivery: { recipientName: '지민', postalCode: '01234', address: '서울특별시 가상구 예시로 10', addressDetail: '101동 1001호' },
     consents: { provisionToSeller: true, consentVersion: SHOP_CONSENT_VERSION },
   });
   // 동의하지 않았으면 false 그대로 보내 서버가 422 consent-required로 막는다
@@ -74,10 +75,11 @@ test('SCR-015 주문 ② 응답의 orderId/Location과 배송지 입력 검사, 
   });
   assert.equal(createdShopOrderOf({ data: { orderId: 'o-2' } }, 'site').paymentStore, 'STANDARD');
 
-  assert.deepEqual(deliveryErrors({ recipientName: '지민', recipientPhone: '010-1234-5678', postalCode: '01234', address: '주소' }), {});
-  assert.deepEqual(deliveryErrors({ recipientName: '', recipientPhone: '010-123', postalCode: '1234', address: '' }), {
+  assert.deepEqual(deliveryErrors({ recipientName: '지민', postalCode: '01234', address: '주소' }), {});
+  // 연락처는 입력이 아니라 계정 등록 번호다(ADR-0503): 본문 번호는 보지 않고, 등록 번호가 없다는 까닭을 주면 그 글이 연락처 오류다
+  assert.deepEqual(deliveryErrors({ recipientName: '', recipientPhone: '010-123', postalCode: '1234', address: '' }, '휴대폰 인증으로 연락처를 등록해 주세요'), {
     recipientName: '받는 분 이름을 입력해 주세요',
-    recipientPhone: '연락처 자릿수가 맞지 않습니다. 숫자 8~12자리로 입력해 주세요',
+    recipientPhone: '휴대폰 인증으로 연락처를 등록해 주세요',
     postalCode: '우편번호 5자리를 입력해 주세요',
     address: '주소를 입력해 주세요',
   });

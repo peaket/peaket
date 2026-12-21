@@ -2,7 +2,8 @@
 // 본인확인기관이 돌려주는 연계정보(CI, 같은 사람을 가리키는 값)와 pid(사람별 식별 값)를 계정에 묶는 판정을 담는다.
 // 저장소·프레임워크를 모르는 순수 함수와 상수만 둔다.
 
-export const PURPOSES = ['FIRST', 'REVERIFY', 'MINOR_CONTRACT'] as const;
+// CONTACT: 주문서의 [휴대폰 인증]. 본인확인과 같이 판정하고, 이 계정의 것으로 끝나면 기관이 준 번호를 계정 연락처로 저장한다(ADR-0503)
+export const PURPOSES = ['FIRST', 'REVERIFY', 'MINOR_CONTRACT', 'CONTACT'] as const;
 export type Purpose = (typeof PURPOSES)[number];
 /** 부스 대조는 전용 시작 경로(POST /v1/identity/booth-reverifications)로만 만든다(openapi, F-05-12). */
 export type AttemptPurpose = Purpose | 'BOOTH';

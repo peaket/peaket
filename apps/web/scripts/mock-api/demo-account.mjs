@@ -236,7 +236,7 @@ function createProfile({ model, now, state }) {
   const consent = (kind, at, channels) => ({ kind, noticeVersion: '2026-10-30', ...(channels ? { channels } : {}), agreedAt: iso(at) });
   const joined = model.at(-120, 21, 8);
   const consents = new Map(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE'].map((k) => [k, consent(k, joined)]));
-  const profile = () => ({ nickname: state.nickname ?? '지민', memberCode: 'PK7-42Q9', verified: state.fan === 'member', verifiedAt: state.fan === 'member' ? iso(joined + 6 * 60_000) : null, phoneMasked: '010-****-1234', savedBookerName: null, savedBookerPhone: null, consents: [...consents.values()] });
+  const profile = () => ({ nickname: state.nickname ?? '지민', memberCode: 'PK7-42Q9', verified: state.fan === 'member', verifiedAt: state.fan === 'member' ? iso(joined + 6 * 60_000) : null, phoneMasked: state.accountPhone ? `${state.accountPhone.slice(0, 3)}-${'*'.repeat(state.accountPhone.length - 7)}-${state.accountPhone.slice(-4)}` : null, savedBookerName: null, savedBookerPhone: null, consents: [...consents.values()] });
   const providers = [{ provider: 'kakao', linkedAt: iso(joined), lastLoginAt: iso(now() - 2 * HOUR) }, { provider: 'google', linkedAt: iso(now() - 21 * HOUR), lastLoginAt: null }];
   const sessions = [
     { sessionId: uuidOf('session:here'), deviceName: 'Chrome · Windows', lastActiveAt: iso(now()), current: true, otherSessions: 0 },
@@ -254,6 +254,8 @@ function createProfile({ model, now, state }) {
     ['PUT', /^\/v1\/identity\/consents\/([A-Z_]+)$/, agree, 'fan'],
     ['DELETE', /^\/v1\/identity\/consents\/([A-Z_]+)$/, ({ params, send }) => {
       if (['MARKETING', 'PRIVACY_PHONE'].includes(params[0])) consents.delete(params[0]);
+      // 휴대폰 번호 수집 동의를 철회하면 계정 번호를 지운다(identity-svc와 같다)
+      if (params[0] === 'PRIVACY_PHONE') state.accountPhone = null;
       return send(204);
     }, 'fan'],
     ['GET', /^\/v1\/identity\/providers$/, ({ send }) => send(200, { providers }), 'fan'],

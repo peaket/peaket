@@ -21,6 +21,7 @@ import { type ShopLogger, ShopSignals, silentShopLogger } from './application/sh
 import { COMMISSION_RATE_SOURCE, PRODUCT_EVENT_DIRECTORY, PRODUCT_STORE, PUBLIC_PRODUCT_STORE, type CommissionRateSource, type ProductEventDirectory, type ProductStore, type PublicProductStore } from './domain/ports.js';
 import {
   HELD_TICKETS,
+  type AccountPhonesPort,
   MERCH_CONSENT_VERSION,
   MERCH_ORDER_STORE,
   MERCH_PAYMENTS,
@@ -89,6 +90,8 @@ export interface MemoryShopWiring {
   stock?: MerchStock;
   payments?: MerchPayments;
   held?: HeldTicketsPort;
+  /** 계정 등록 번호(ADR-0503). 없으면 택배 받는 분 연락처는 본문 번호 */
+  accountPhones?: AccountPhonesPort;
   /** 굿즈 취소 재인증 확인기(기본: 닫힌 대역, 늘 403) */
   reauth?: ShopReauthGate;
   types?: ProductTypeDirectory;
@@ -112,6 +115,8 @@ export interface DatabaseShopWiring {
   payments: MerchPayments;
   /** ticket-svc ListHeldTickets(PEAKET_TICKET_GRPC_URL). 없으면 unavailableHeldTickets */
   held: HeldTicketsPort;
+  /** 계정 등록 번호(identity-svc PEAKET_IDENTITY_GRPC_URL, ADR-0503). 택배 받는 분 연락처를 이 값으로 채운다 */
+  accountPhones?: AccountPhonesPort;
   /** 굿즈 취소 재인증 확인기(PEAKET_IDENTITY_FAN_JWKS_URL). 없으면 닫힌 대역 */
   reauth?: ShopReauthGate;
   /** PEAKET_MERCH_CONSENT_VERSION. 없으면 택배 주문만 503 */
@@ -131,6 +136,7 @@ export const MEMORY_MERCH_CONSENT_VERSION = '2026-10-30';
 export class ShopModule {
   static register(o: { storage: 'memory'; wiring?: MemoryShopWiring } | ({ storage: 'database' } & DatabaseShopWiring)): DynamicModule {
     const signals = (o.storage === 'memory' ? o.wiring?.signals : o.signals) ?? new ShopSignals();
+    const accountPhones = o.storage === 'memory' ? o.wiring?.accountPhones : o.accountPhones;
     const providers: Provider[] = [
       {
         provide: Products,
@@ -155,7 +161,7 @@ export class ShopModule {
       {
         provide: CreateMerchOrder,
         useFactory: (store: ShopOrderStore, stock: MerchStock, held: HeldTicketsPort, clock: Clock, consentVersion: string | undefined, logger: ShopLogger) =>
-          new CreateMerchOrder({ store, stock, held, clock, consentVersion, signals, logger }),
+          new CreateMerchOrder({ store, stock, held, clock, consentVersion, signals, logger, ...(accountPhones ? { accountPhones } : {}) }),
         inject: [SHOP_ORDER_STORE, MERCH_STOCK, HELD_TICKETS, CLOCK, MERCH_CONSENT_VERSION, SHOP_LOGGER],
       },
       {

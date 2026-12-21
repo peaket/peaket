@@ -27,9 +27,9 @@ test('SCR-011 결제 화면 머리 왼쪽 위에 좌석 선택으로 돌아가�
   assert.match(preview, /backHref: hrefs\.seats/);
 });
 
-test('SCR-011 실제 주문서는 예매자 입력 오류를 결제 버튼 이유로 넘긴다', () => {
-  assert.match(live, /const buyer = buyerErrors\(name, phone\)/);
-  assert.match(live, /const formReason = orderId \? null : \(buyer\.name \?\? buyer\.phone \?\? null\)/);
+test('SCR-011 실제 주문서는 예매자 입력 오류를 결제 버튼 이유로 넘긴다(휴대폰은 계정 등록 번호라 연락처 상태의 까닭, ADR-0503)', () => {
+  assert.match(live, /const buyer = buyerErrors\(name\)/);
+  assert.match(live, /const formReason = orderId \? null : \(buyer\.name \?\? contactBlockReason\(contact\.state\)\)/);
   assert.match(live, /formReason,/);
 });
 

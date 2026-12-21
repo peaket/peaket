@@ -3,11 +3,11 @@
 // 로컬 장바구니의 묶음(판매자·수령 방식)마다 한 주문을 만든다. 택배는 배송지·판매자 제공 동의, 현장 수령은 수령 시간대를 받는다.
 // 결제창은 티켓 결제와 같은 공통 결제창(entities/payment)을 쓴다. 결과는 /shop/checkout/return이 접수·폴링한다.
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@peaket/ds/Button';
 import { ConsentCheckbox } from '@peaket/ds/ConsentCheckbox';
 import { MenuSelect } from '@peaket/ds/MenuSelect';
-import { useFanSession } from '@/entities/me';
+import { contactBlockReason, useAccountContact, useFanSession } from '@/entities/me';
 import { CartThumbnail, productBrokerNotice, won } from '@/entities/product';
 import { useShopCart, readShopCheckoutSelection, selectedShopCartLines, shopCartGroupProblems, shopCartGroupTotal, shopCartGroups, shopCartLineProblem, shopCartSubtotal, type ShopCartGroup } from '@/entities/product/browser';
 import { dateTimeText, parseTime, timeText } from '@/shared/lib/kst';
@@ -32,6 +32,9 @@ import {
 } from '../model/order';
 import { SHIP_CONSENT_PAY_REASON, shopPayBlockReason } from '../model/pay-block';
 import { kakaoPostcode } from '../model/postcode';
+
+// 받는 분 연락처는 계정 등록 번호로 고정이다(ADR-0503). 칸과 [휴대폰 인증]은 본인확인 흐름과 같이 늦게 받는다
+const ContactPhoneField = lazy(() => import('@/features/identity-verify').then((m) => ({ default: m.ContactPhoneField })));
 import {
   paymentAmountOf,
   shopAttemptStorageKey,
@@ -108,7 +111,9 @@ export function ShopCheckoutLive({ groupId, pickedOnly = false }: ShopCheckoutLi
   const hasShip = shown.some((g) => g.kind === 'ship');
 
   const session = useFanSession();
-  const [delivery, setDelivery] = useState<ShopDeliveryInput>({ recipientName: '', recipientPhone: '', postalCode: '', address: '', addressDetail: '' });
+  const [delivery, setDelivery] = useState<ShopDeliveryInput>({ recipientName: '', postalCode: '', address: '', addressDetail: '' });
+  // 받는 분 연락처: 서버가 계정에 등록한 휴대폰 번호로 채운다. 화면은 가린 번호를 보이거나 [휴대폰 인증]을 둔다(ADR-0503)
+  const contact = useAccountContact();
   const [consents, setConsents] = useState<Record<string, boolean>>({});
   const [slots, setSlots] = useState<Record<string, string>>({});
   const [pickup, setPickup] = useState<Record<string, readonly PickupChoice[]>>({});
@@ -178,7 +183,7 @@ export function ShopCheckoutLive({ groupId, pickedOnly = false }: ShopCheckoutLi
   const leftMs = active?.stockReservedUntil ? Date.parse(active.stockReservedUntil) - now : undefined;
   const reservationExpired = leftMs !== undefined && leftMs <= 0;
   const formDisabled = active !== null;
-  const errors = deliveryErrors(delivery);
+  const errors = deliveryErrors(delivery, contactBlockReason(contact.state));
   const deliveryError = firstDeliveryError(errors);
 
   const clearActive = () => {
@@ -216,6 +221,8 @@ export function ShopCheckoutLive({ groupId, pickedOnly = false }: ShopCheckoutLi
     const p = e as ShopProblemLike;
     if (kind === 'order') {
       const out = shopOrderOutcome(p);
+      // 계정 등록 번호가 없다고 거절됐으면 연락처를 다시 읽어 [휴대폰 인증]을 보인다
+      if (out.kind === 'contact') contact.reload();
       setNotice({ text: shopOrderProblemText(out, fulfillment), tone: out.kind === 'unavailable' || out.kind === 'busy' ? 'warning' : 'danger' });
       return;
     }
@@ -492,30 +499,9 @@ export function ShopCheckoutLive({ groupId, pickedOnly = false }: ShopCheckoutLi
                 </span>
               ) : null}
             </div>
-            <div className="field">
-              <label className="label" htmlFor="shop-ad-tel">
-                연락처 <span className="opt">(필수)</span>
-              </label>
-              <input
-                className={tried && errors.recipientPhone ? 'input is-error' : 'input'}
-                id="shop-ad-tel"
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                disabled={formDisabled}
-                placeholder="010-0000-0000"
-                value={delivery.recipientPhone}
-                onChange={(e) => setDelivery((d) => ({ ...d, recipientPhone: e.target.value }))}
-                aria-invalid={tried && errors.recipientPhone ? true : undefined}
-                aria-describedby={tried && errors.recipientPhone ? 'shop-ad-tel-e' : undefined}
-              />
-              {tried && errors.recipientPhone ? (
-                <span className="error-msg" id="shop-ad-tel-e">
-                  <i className="ic ic-alert-circle" aria-hidden="true" />
-                  {errors.recipientPhone}
-                </span>
-              ) : null}
-            </div>
+            <Suspense fallback={<span className="hint">연락처를 확인하고 있습니다</span>}>
+              <ContactPhoneField id="shop-ad-tel" label="연락처" state={contact.state} onReload={contact.reload} error={tried ? errors.recipientPhone : undefined} disabled={formDisabled} />
+            </Suspense>
           </div>
           <div className="col gap-3.5 md:grid md:grid-cols-[140px_minmax(0,1fr)]">
             <div className="field">
@@ -531,6 +517,9 @@ export function ShopCheckoutLive({ groupId, pickedOnly = false }: ShopCheckoutLi
                 disabled={formDisabled}
                 readOnly={!postcodeFailed}
                 onClick={postcodeFailed ? undefined : () => void searchAddress()}
+                // 주소 찾기로만 넣는 칸은 초점도 받지 않는다: 탭 차례에서 빼고 눌러도 초점이 가지 않게 하고 검색 창만 연다(ADR-0499, 소유자 피드백 2026-12-21)
+                tabIndex={postcodeFailed ? undefined : -1}
+                onMouseDown={postcodeFailed ? undefined : (e) => e.preventDefault()}
                 placeholder={postcodeFailed ? '01234' : '주소 찾기로 입력'}
                 maxLength={5}
                 value={delivery.postalCode}
@@ -558,6 +547,9 @@ export function ShopCheckoutLive({ groupId, pickedOnly = false }: ShopCheckoutLi
                   disabled={formDisabled}
                   readOnly={!postcodeFailed}
                   onClick={postcodeFailed ? undefined : () => void searchAddress()}
+                  // 주소 찾기로만 넣는 칸은 초점도 받지 않는다: 탭 차례에서 빼고 눌러도 초점이 가지 않게 하고 검색 창만 연다(ADR-0499, 소유자 피드백 2026-12-21)
+                  tabIndex={postcodeFailed ? undefined : -1}
+                  onMouseDown={postcodeFailed ? undefined : (e) => e.preventDefault()}
                   placeholder={postcodeFailed ? undefined : '주소 찾기로 입력'}
                   value={delivery.address}
                   onChange={(e) => setDelivery((d) => ({ ...d, address: e.target.value }))}

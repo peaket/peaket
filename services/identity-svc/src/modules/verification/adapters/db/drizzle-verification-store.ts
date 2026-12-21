@@ -3,7 +3,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database, type DbTransaction } from '@peaket/platform';
 import { and, asc, count, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
-import { writeContactRef } from '../../../session/index.js';
+import { writeAccountPhone, writeContactRef } from '../../../session/index.js';
 import type { HoldRow, PidRotationRecord, PidRotationStore, VerificationStore, VerificationTx } from '../../domain/ports.js';
 import type { BoothReverificationStore, BoothTokenBinding } from '../../domain/ports.js';
 import type { ReverificationSummary } from '../../domain/reverification.js';
@@ -46,6 +46,8 @@ export class DrizzleVerificationStore implements VerificationStore, PidRotationS
     return {
       // 조사용 연락처 가명 표는 세션 컨텍스트의 표다(같은 DB, 같은 트랜잭션). 세션 컨텍스트가 내주는 쓰기로 쓴다. 원문 번호는 두지 않는다(BOT-045)
       setPhoneRef: (i) => writeContactRef(tx, { ...i, kind: 'PHONE' }),
+      // 계정 연락처와 수집 동의도 세션 컨텍스트의 표다(같은 트랜잭션, ADR-0503)
+      saveAccountPhone: (i) => writeAccountPhone(tx, i),
       insertAttempt: async (a) => {
         await tx.insert(verificationAttempt).values({
           id: a.id,

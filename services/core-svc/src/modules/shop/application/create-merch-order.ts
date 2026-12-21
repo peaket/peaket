@@ -8,6 +8,8 @@ import {
   checkOrderLines,
   checkPerAccountLimit,
   consentRequired,
+  contactRequired,
+  contactUnavailable,
   consentVersionOutdated,
   dependencyUnavailable,
   MERCH_ORDER_NUMBER_DAILY_MAX,
@@ -31,7 +33,7 @@ import {
   stockKeyTtlSeconds,
 } from '../domain/merch-order.js';
 import { kstDateOf } from '../domain/business-day.js';
-import { type HeldTicketsPort, HeldTicketsUnavailable, type MerchStock, type ReserveResult, type ShopOrderStore, StockUnavailable } from '../domain/merch-ports.js';
+import { type AccountPhonesPort, type HeldTicketsPort, HeldTicketsUnavailable, type MerchStock, type ReserveResult, type ShopOrderStore, StockUnavailable } from '../domain/merch-ports.js';
 import type { Fulfillment } from '../domain/product.js';
 import { replayMismatch, type ShopLogger, type ShopSignals, silentShopLogger } from './shop-signals.js';
 
@@ -40,6 +42,11 @@ export interface MerchOrderDeps {
   stock: MerchStock;
   held: HeldTicketsPort;
   clock: Clock;
+  /**
+   * 계정에 등록한 휴대폰 번호(ADR-0503). 있으면 택배 받는 분 연락처를 본문 대신 이 값으로 채운다(없음 422 contact-required, 답 없음 503 contact-unavailable).
+   * 없는 조립(메모리 시험)은 본문 번호를 쓰고, 본문에도 없으면 422 contact-required다
+   */
+  accountPhones?: AccountPhonesPort;
   /** 택배 주문의 동의 문안 판(PEAKET_MERCH_CONSENT_VERSION). 없으면 택배 주문은 503 */
   consentVersion: string | undefined;
   signals?: ShopSignals;
@@ -50,7 +57,8 @@ export type CreateShopOrderInput =
   | {
       fulfillment: 'DELIVERY';
       items: OrderLineInput[];
-      delivery: { recipientName: string; recipientPhone: string; postalCode: string; address: string; addressDetail?: string | undefined };
+      /** recipientPhone은 쓰지 않는다(옛 화면 호환, 계정 번호로 채운다, ADR-0503) */
+      delivery: { recipientName: string; recipientPhone?: string | undefined; postalCode: string; address: string; addressDetail?: string | undefined };
       consents?: { provisionToSeller?: boolean | undefined; consentVersion?: string | undefined } | undefined;
     }
   | { fulfillment: 'PICKUP'; items: OrderLineInput[]; pickupSlotId: string };
@@ -97,7 +105,7 @@ export class CreateMerchOrder {
       delivery = {
         consentVersion: c.consentVersion,
         recipientName: a.recipientName,
-        recipientPhone: a.recipientPhone,
+        recipientPhone: await this.#recipientPhone(accountId, a.recipientPhone),
         deliveryAddress: [a.postalCode, a.address, a.addressDetail].filter((x) => x !== undefined && x !== '').join(' '),
       };
     } else {
@@ -123,6 +131,24 @@ export class CreateMerchOrder {
     if (!held.includes(ticketId.toLowerCase())) throw orderNotFound();
     const none = { consentVersion: null, recipientName: null, recipientPhone: null, deliveryAddress: null };
     return this.#create({ path: 'addon', accountId, fulfillment: 'WALLET', lines, products, eventId, delivery: none, pickupSlotId: null, linkedTicketId: ticketId.toLowerCase(), once, nowMs });
+  }
+
+  /** 택배 받는 분 연락처: 계정에 등록한 휴대폰 번호(ADR-0503). 포트가 없는 조립만 본문 번호를 쓴다. 번호는 로그에 남기지 않는다 */
+  async #recipientPhone(accountId: string, bodyPhone: string | undefined): Promise<string> {
+    if (!this.d.accountPhones) {
+      if (bodyPhone === undefined || bodyPhone === '') throw contactRequired();
+      return bodyPhone;
+    }
+    const r = await this.d.accountPhones.phoneOf(accountId);
+    if (r.status === 'UNAVAILABLE') {
+      this.#log.warn({ kind: 'merch-contact-unavailable' }, '계정 연락처를 확인하지 못해 택배 주문을 받지 못했다');
+      throw contactUnavailable();
+    }
+    if (r.status !== 'OK') throw contactRequired();
+    // 주문 행은 숫자만 둔다(계약 MerchDelivery.recipientPhone 꼴과 같다)
+    const digits = r.phone.replace(/[^0-9]/g, '');
+    if (!/^[0-9]{8,12}$/.test(digits)) throw contactRequired();
+    return digits;
   }
 
   async #products(lines: readonly OrderLineInput[]): Promise<Map<string, OrderableProduct>> {

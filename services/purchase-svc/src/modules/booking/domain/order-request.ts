@@ -52,6 +52,23 @@ export function buyerOf(buyer: OrderBuyerInput): OrderBuyer | undefined {
   return phoneE164 === undefined ? undefined : { name, phoneE164 };
 }
 
+/**
+ * 예매자 번호를 계정 번호로 채울 때(ADR-0503)의 판정: 성명은 buyerOf와 같은 규칙으로 보고, 번호는 본문 대신 accountPhone을 E.164로 맞춘다.
+ * 성명이 틀리면 'NAME_INVALID'(400), 계정 번호를 맞출 수 없으면 'PHONE_INVALID'(등록 번호 없음과 같이 422)
+ */
+export function buyerWithAccountPhone(buyer: OrderBuyerInput, accountPhone: string): OrderBuyer | 'NAME_INVALID' | 'PHONE_INVALID' {
+  const name = buyer?.name;
+  if (!isBuyerText(name)) return 'NAME_INVALID';
+  const phoneE164 = toE164(accountPhone);
+  return phoneE164 === undefined ? 'PHONE_INVALID' : { name, phoneE164 };
+}
+
+/**
+ * 계정 번호로 채우는 조립(ADR-0503)의 본문 판정: 성명은 buyerOf와 같은 규칙, 번호는 쓰지 않지만 보냈다면 같은 글 규칙(제어 문자 없음)을 지켜야 한다.
+ * 번호 조회 전에 400을 먼저 가린다
+ */
+export const buyerNameOk = (buyer: OrderBuyerInput): boolean => isBuyerText(buyer?.name) && (buyer?.phone === undefined || isBuyerText(buyer.phone));
+
 /** C0(U+0000~001F)·C1(U+007F~009F) 제어 문자(리뷰 고침 L1). 빈칸 U+0020은 들지 않는다 */
 const CONTROL_CHAR = /[\u0000-\u001F\u007F-\u009F]/;
 

@@ -493,6 +493,17 @@ function nicknameInvalid(raw) {
   return gs.length < 2 || gs.length > 12;
 }
 const PHONE = /^(010[0-9]{8}|01[16789][0-9]{7,8})$/;
+/** 데모 계정에 등록한 휴대폰 번호(주문 연락처, ADR-0503). /__mock/state?phone=none이면 없음 */
+export const DEMO_ACCOUNT_PHONE = '01012341234';
+/** 기관 번호 → 계정 연락처 꼴(숫자만, 국내 휴대폰). identity-svc contactPhoneOf와 같다 */
+export function contactPhoneOf(raw) {
+  if (typeof raw !== 'string') return undefined;
+  let d = raw.replace(/[^0-9+]/g, '');
+  if (d.startsWith('+82')) d = `0${d.slice(3).replace(/^0/, '')}`;
+  else if (d.startsWith('0082')) d = `0${d.slice(4).replace(/^0/, '')}`;
+  d = d.replace(/[^0-9]/g, '');
+  return PHONE.test(d) ? d : undefined;
+}
 
 // 휴대폰 본인확인(openapi /v1/identity/verifications*, docs/features/identity.md §5 '모의 기관과 기관 창 흐름').
 // 기관 창은 정본의 모의 기관(services/identity-svc/scripts/mock-idv.mjs)이 그린다. 가짜 API는 그 결과 값을 identity-svc와 같은 규칙으로 읽는다:
@@ -548,7 +559,7 @@ export function readAgencyResult(f, id, now, secret) {
   if (age > IDV_TTL_MS || age < -IDV_FUTURE_SKEW_MS) return failed;
   if (b.outcome !== 'VERIFIED') return { outcome: b.outcome };
   if (!isText(b.person, 64)) return failed;
-  return { outcome: 'VERIFIED', person: b.person, ...(b.birth === undefined ? {} : { birth: b.birth }) };
+  return { outcome: 'VERIFIED', person: b.person, ...(b.birth === undefined ? {} : { birth: b.birth }), ...(b.phone === undefined ? {} : { phone: b.phone }) };
 }
 
 /** 생년월일로 now의 한국 날짜 기준 만 나이. 있을 수 없는 날(달력에 없는 날, 1900년 전, 오늘 뒤)이면 null(identity-svc ageOnKst와 같다) */
@@ -628,7 +639,7 @@ export async function startMockApi({
   login = 'state',
 } = {}) {
   const origin = `http://127.0.0.1:${port}`;
-  const state = { pay: 'normal', ticketEvent: '', accept: 'normal', order: 'normal', hold: 'normal', holdAction: 'normal', payments: 'normal', seatSnapshot: 'normal', home: 'normal', ranking: 'normal', fan: 'member', detail: 'normal', detailSale: 'none', eligibility: 'eligible', verify: 'popup', restriction: 'none', subscribe: 'normal', deviceKey: 'normal', person: MEMBER_PERSON, ...QUEUE_DEFAULTS };
+  const state = { pay: 'normal', ticketEvent: '', accept: 'normal', order: 'normal', hold: 'normal', holdAction: 'normal', payments: 'normal', seatSnapshot: 'normal', home: 'normal', ranking: 'normal', fan: 'member', detail: 'normal', detailSale: 'none', eligibility: 'eligible', verify: 'popup', phone: 'set', accountPhone: DEMO_ACCOUNT_PHONE, restriction: 'none', subscribe: 'normal', deviceKey: 'normal', person: MEMBER_PERSON, ...QUEUE_DEFAULTS };
   const follow = login === 'cookie' ? followLoginCookie(state) : () => undefined;
   /** detailSale=presale-now를 정한 순간 + 1시간(지금이 든 PRESALE 조각의 끝). 고정해 공연 상세와 판매 자격이 같은 조각을 준다 */
   let presaleNowEndsAt = 0;
@@ -692,10 +703,18 @@ export async function startMockApi({
       state.fan = 'closing';
       return 'UNDER_14';
     }
+    // 주문서 [휴대폰 인증](CONTACT): 기관 번호를 계정 연락처로 남긴다. 번호가 없거나 꼴이 다르면 FAILED(ADR-0503)
+    const contact = a.purpose === 'CONTACT' ? contactPhoneOf(r.phone) : undefined;
+    if (a.purpose === 'CONTACT' && contact === undefined) return 'FAILED';
     if (r.person === 'duplicate') return 'DUPLICATE_ACCOUNT';
-    if (verified) return r.person === state.person ? 'VERIFIED' : 'FAILED';
+    if (verified) {
+      if (r.person !== state.person) return 'FAILED';
+      if (contact) state.accountPhone = contact;
+      return 'VERIFIED';
+    }
     state.fan = 'member';
     state.person = r.person;
+    if (contact) state.accountPhone = contact;
     return 'VERIFIED';
   };
   const partner = createPartnerMock();
@@ -798,7 +817,7 @@ export async function startMockApi({
     const p = url.pathname;
     const unauthorized = () => send(401, { type: 'about:blank', title: 'Unauthorized', status: 401 }, 'application/problem+json');
     if (p === '/__mock/state' && req.method === 'GET') {
-      for (const k of /** @type {const} */ (['home', 'ranking', 'fan', 'fanEnded', 'detail', 'detailSale', 'eligibility', 'verify', 'restriction', 'subscribe', 'seatSnapshot', 'hold', 'holdAction', 'payments', 'order', 'accept', 'pay', 'ticketEvent', 'partner', 'partnerImage', 'deviceKey', ...Object.keys(QUEUE_DEFAULTS)])) {
+      for (const k of /** @type {const} */ (['home', 'ranking', 'fan', 'fanEnded', 'detail', 'detailSale', 'eligibility', 'verify', 'phone', 'restriction', 'subscribe', 'seatSnapshot', 'hold', 'holdAction', 'payments', 'order', 'accept', 'pay', 'ticketEvent', 'partner', 'partnerImage', 'deviceKey', ...Object.keys(QUEUE_DEFAULTS)])) {
         const v = url.searchParams.get(k);
         if (v !== null && (v !== '' || k === 'fanEnded' || k === 'queueBanner' || k === 'queueSeats' || k === 'queueOpenIn' || k === 'queueSoldOutTiers' || k === 'queueStateRetryAfter')) state[k] = v;
       }
@@ -807,6 +826,7 @@ export async function startMockApi({
         openAtOverride = state.queueOpenIn !== '' && Number.isFinite(sec) ? now() + sec * 1000 : undefined;
       }
       if (url.searchParams.get('detailSale') === 'presale-now') presaleNowEndsAt = now() + HOUR_MS;
+      if (url.searchParams.get('phone')) state.accountPhone = state.phone === 'none' ? null : DEMO_ACCOUNT_PHONE;
       if (url.searchParams.get('queueReset')) queue.reset();
       if (url.searchParams.get('logReset')) requestLog.length = 0;
       if (url.searchParams.get('deviceKeyReset')) tickets.reset();
@@ -938,7 +958,7 @@ export async function startMockApi({
         if (state.fan === 'guest') return unauthorized();
         const purpose = b?.purpose ?? 'FIRST';
         const keys = b && typeof b === 'object' ? Object.keys(b) : [];
-        if (!b || keys.some((k) => k !== 'purpose' && k !== 'next') || typeof b.next !== 'string' || b.next.length > 512 || !['FIRST', 'REVERIFY', 'MINOR_CONTRACT'].includes(purpose)) return badRequest();
+        if (!b || keys.some((k) => k !== 'purpose' && k !== 'next') || typeof b.next !== 'string' || b.next.length > 512 || !['FIRST', 'REVERIFY', 'MINOR_CONTRACT', 'CONTACT'].includes(purpose)) return badRequest();
         if (!NEXT_RULE.test(b.next)) return problem(400, 'next-invalid', '돌아갈 주소가 같은 출처 경로가 아닙니다');
         if (purpose === 'MINOR_CONTRACT') return problem(400, 'purpose-not-supported', '아직 받지 않는 본인확인 목적입니다');
         if (state.fan === 'closing') return underFourteen();

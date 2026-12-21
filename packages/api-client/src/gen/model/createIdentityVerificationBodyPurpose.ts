@@ -11,7 +11,7 @@
  */
 
 /**
- * 목적 문구는 부르는 화면이 버튼 위 한 줄로 보인다. REVERIFY는 추가 검증(SCR-009)과, 로그인 판정이 CHALLENGE·UNKNOWN인 세션에서 재인증이 '요청만 함'인 양도 요청·환급·배상 계좌 입력(docs/features/identity.md §7 '로그인 판정의 처리', 추천 적용 2026-10-30), MINOR_CONTRACT는 미성년자 계약 취소 확인(목적 동의 뒤). 부스 대조는 POST /v1/identity/booth-reverifications로 시작한다
+ * CONTACT는 주문서의 [휴대폰 인증]이다: 본인확인과 같이 판정하고(본인확인한 계정은 같은 사람이어야 한다) VERIFIED이면 기관이 준 번호를 계정 연락처(account.phone)로 저장하고 휴대폰 번호 수집 동의를 남긴다. 기관이 번호를 주지 않으면 FAILED(ADR-0503). 목적 문구는 부르는 화면이 버튼 위 한 줄로 보인다. REVERIFY는 추가 검증(SCR-009)과, 로그인 판정이 CHALLENGE·UNKNOWN인 세션에서 재인증이 '요청만 함'인 양도 요청·환급·배상 계좌 입력(docs/features/identity.md §7 '로그인 판정의 처리', 추천 적용 2026-10-30), MINOR_CONTRACT는 미성년자 계약 취소 확인(목적 동의 뒤). 부스 대조는 POST /v1/identity/booth-reverifications로 시작한다
  */
 export type CreateIdentityVerificationBodyPurpose = typeof CreateIdentityVerificationBodyPurpose[keyof typeof CreateIdentityVerificationBodyPurpose];
 
@@ -20,4 +20,5 @@ export const CreateIdentityVerificationBodyPurpose = {
   FIRST: 'FIRST',
   REVERIFY: 'REVERIFY',
   MINOR_CONTRACT: 'MINOR_CONTRACT',
+  CONTACT: 'CONTACT',
 } as const;

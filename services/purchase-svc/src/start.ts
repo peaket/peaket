@@ -129,6 +129,7 @@ import {
   type BookingModuleDeps,
   CancelCompensation,
   CONSENT_VERSION_ENV,
+  type AccountContacts,
   type ContactRefs,
   CompensationRunner,
   discardBehaviorSignals,
@@ -153,6 +154,7 @@ import {
   EventCompensationQueue,
   FenceCompensation,
   type IdentityRecheck,
+  IDENTITY_GRPC_ADDR_ENV,
   identityClientsFromEnv,
   InventoryOrderSeatPins,
   InventoryOrderSessions,
@@ -666,7 +668,9 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const orderSignals = new PromOrderSignals();
   // 핫패스 구간 진단(BAT-027): 서비스 레지스트리는 createService 뒤에 생기므로 지표 객체만 먼저 만들고, 듣기 전에 붙인다
   const hotPath = new HotPathMetrics(SERVICE);
-  const identityLate: { recheck?: IdentityRecheck; contactRefs?: ContactRefs } = {};
+  const identityLate: { recheck?: IdentityRecheck; contactRefs?: ContactRefs; accountContacts?: AccountContacts } = {};
+  // 예매자 번호를 계정 번호로 채운다(ADR-0503). identity 주소가 있는 조립만이다(주소 없는 local·ci 대역은 본문 번호를 쓴다)
+  const accountPhoneOn = (env[IDENTITY_GRPC_ADDR_ENV] ?? '').trim() !== '';
   // - 결제 접수(POST /v1/orders/{orderId}/payment-acceptance, PRF-162)는 주문 생성과 같은 주문 전이 함수(DrizzleOrderStore)를 쓰고, 회차 슬롯 읽기는 좌석 Redis(RedisSeatSlots)다
   // - 접수를 커밋한 직후 Saga 실행기를 한 번 깨운다(onAccepted → OrderSagaRunner.kick, PRF-165). 실행기는 서비스 로거로 만들므로 늦게 묶는다(그 전이면 부르지 않는다)
   const orderStore = new DrizzleOrderStore(orderStoreOptions);
@@ -730,6 +734,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         sessions: new InventoryOrderSessions({ sessions, store: sessionStore }),
         identity: { check: (q) => (identityLate.recheck ?? unavailableIdentityRecheck).check(q) },
         contactRefs: { compute: (phone, ms) => (identityLate.contactRefs ?? missingContactRefs).compute(phone, ms) },
+        ...(accountPhoneOn ? { accountContacts: { phoneOf: (id: string, ms: number) => identityLate.accountContacts?.phoneOf(id, ms) ?? Promise.resolve({ status: 'UNAVAILABLE' as const }) } } : {}),
         restrictions: bookingRestrictions,
         priorityGrants: priority!.grants,
         ...(priority?.sales ? { prioritySeatSales: priority.sales } : {}),
@@ -838,11 +843,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const breakerOf = (dependency: string) => new CircuitBreaker({ service: SERVICE, dependency, registry: service.metrics.registry, logger: service.logger });
     const breaker = breakerOf('identity-svc');
     const contactRefBreaker = breakerOf('identity-svc-contact-ref');
-    identityBreakers.push(breaker, contactRefBreaker);
-    identity = identityClientsFromEnv(env, { profile: service.config.grpcLbProfile, breaker, contactRefBreaker });
+    const accountPhoneBreaker = breakerOf('identity-svc-account-phone');
+    identityBreakers.push(breaker, contactRefBreaker, accountPhoneBreaker);
+    identity = identityClientsFromEnv(env, { profile: service.config.grpcLbProfile, breaker, contactRefBreaker, accountPhoneBreaker, ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) });
     for (const w of identity.warnings) service.logger.warn({ dep: 'identity-svc' }, w);
     identityLate.recheck = identity.recheck;
     identityLate.contactRefs = identity.contactRefs;
+    if (identity.accountContacts) identityLate.accountContacts = identity.accountContacts;
   }
   // 결제하지 않은 주문의 만료 판정(OrderExpiry, BUILD_ORDER PRF-172, ADR-0107, docs/features/payment.md §2 '결제하지 않은 주문 만료의 첫 구현'): purchase DB가 있을 때 이 API 파드에서 만든다.
   // 구현에서 정한 것: 트랜잭션은 핫패스 풀이 아니라 고리 전용 일반 풀(orderExpiryDatabaseOptions, 연결 4개 [가정] = 고리 동시 수)을 쓰고 종료 때 닫는다(만료가 몰려도 홀드·주문 요청이 풀 대기 초과를 받지 않게).

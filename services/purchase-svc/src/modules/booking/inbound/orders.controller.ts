@@ -110,6 +110,9 @@ export const ORDER_PROBLEMS: Readonly<Record<CreateOrderRejection, OrderProblemS
   CONSENT_REQUIRED: { status: 422, type: 'consent-required', title: '동의가 필요합니다' },
   CONSENT_VERSION_OUTDATED: { status: 422, type: 'consent-version-outdated', title: '동의 문안이 바뀌었습니다. 다시 확인해 주세요' },
   BUYER_INVALID: { status: 400, type: 'about:blank', title: 'Bad Request' },
+  // 예매자 번호는 계정에 등록한 휴대폰 번호다(ADR-0503). 없으면 주문서의 [휴대폰 인증]으로 등록한다
+  CONTACT_REQUIRED: { status: 422, type: 'contact-required', title: '연락처를 등록해 주세요' },
+  CONTACT_UNAVAILABLE: { status: 503, type: 'contact-unavailable', title: '연락처를 확인하지 못했습니다', retryAfterSeconds: 2 },
   IDENTITY_DENIED: { status: 403, type: 'identity-verification-required', title: '휴대폰 본인확인을 먼저 해 주세요' },
   // 탈퇴를 미루는 중인 계정(재확인 답의 withdrawal_pending 참, payment §2 '탈퇴 미룸 409', ADR-0284, PRF-169)
   WITHDRAWAL_PENDING: { status: 409, type: 'withdrawal-pending', title: '탈퇴 처리 중에는 새 예매를 할 수 없습니다' },

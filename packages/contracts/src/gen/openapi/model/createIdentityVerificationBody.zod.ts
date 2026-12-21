@@ -18,7 +18,7 @@ export const createIdentityVerificationBodyNextMax = 512;
 export const createIdentityVerificationBodyNextRegExp = new RegExp('^(?!.*%(?:2[fF]%2[fF]|5[cC]))/(?!/)[^\\\\\\u0000-\\u001f\\u007f]*$');
 
 export const CreateIdentityVerificationBody = zod.object({
-  "purpose": zod.enum(['FIRST', 'REVERIFY', 'MINOR_CONTRACT']).default(createIdentityVerificationBodyPurposeDefault).describe('목적 문구는 부르는 화면이 버튼 위 한 줄로 보인다. REVERIFY는 추가 검증(SCR-009)과, 로그인 판정이 CHALLENGE·UNKNOWN인 세션에서 재인증이 \'요청만 함\'인 양도 요청·환급·배상 계좌 입력(docs/features/identity.md §7 \'로그인 판정의 처리\', 추천 적용 2026-10-30), MINOR_CONTRACT는 미성년자 계약 취소 확인(목적 동의 뒤). 부스 대조는 POST /v1/identity/booth-reverifications로 시작한다'),
+  "purpose": zod.enum(['FIRST', 'REVERIFY', 'MINOR_CONTRACT', 'CONTACT']).default(createIdentityVerificationBodyPurposeDefault).describe('CONTACT는 주문서의 [휴대폰 인증]이다: 본인확인과 같이 판정하고(본인확인한 계정은 같은 사람이어야 한다) VERIFIED이면 기관이 준 번호를 계정 연락처(account.phone)로 저장하고 휴대폰 번호 수집 동의를 남긴다. 기관이 번호를 주지 않으면 FAILED(ADR-0503). 목적 문구는 부르는 화면이 버튼 위 한 줄로 보인다. REVERIFY는 추가 검증(SCR-009)과, 로그인 판정이 CHALLENGE·UNKNOWN인 세션에서 재인증이 \'요청만 함\'인 양도 요청·환급·배상 계좌 입력(docs/features/identity.md §7 \'로그인 판정의 처리\', 추천 적용 2026-10-30), MINOR_CONTRACT는 미성년자 계약 취소 확인(목적 동의 뒤). 부스 대조는 POST /v1/identity/booth-reverifications로 시작한다'),
   "next": zod.string().max(createIdentityVerificationBodyNextMax).regex(createIdentityVerificationBodyNextRegExp).describe('결과를 보인 뒤 돌아갈 같은 출처 상대 경로. docs/frontend.md §5.14.3 safeNext()와 같은 규칙이다: 512자 이하, /로 시작, //·/\\로 시작하지 않음, 제어 문자·백슬래시·%2f%2f·%5c(대소문자 무시) 없음(FE-T12). 서버도 이 규칙으로 거절한다(ASVS 3.7.2)')
 }).strict()
 

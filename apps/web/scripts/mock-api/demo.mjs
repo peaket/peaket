@@ -66,7 +66,7 @@ export function createDemo({ now, state, seller, webOrigin, readJson, wished, al
   const search = createDemoSearch(model);
   const reviews = createReviewStore({ model, now, startedAt });
   const account = createDemoAccount({ model, now, state, seller, purchased });
-  const shop = createDemoShop({ model, now, seller, webOrigin, ownsEvent: account.ownsEvent });
+  const shop = createDemoShop({ model, now, seller, webOrigin, ownsEvent: account.ownsEvent, accountPhone: () => state.accountPhone ?? null });
   shop.seedOrders(SEED_IDS.orderIds);
   const notifications = createNotificationStore({ model, now, startedAt, ids: SEED_IDS });
 

@@ -13,7 +13,7 @@ import * as zod from 'zod';
 
 export const VerificationResult = zod.object({
   "verificationId": zod.string().optional(),
-  "purpose": zod.enum(['FIRST', 'REVERIFY', 'BOOTH', 'MINOR_CONTRACT']).optional(),
+  "purpose": zod.enum(['FIRST', 'REVERIFY', 'BOOTH', 'MINOR_CONTRACT', 'CONTACT']).optional(),
   "status": zod.enum(['PENDING', 'VERIFIED', 'CANCELLED', 'FAILED', 'PROVIDER_DOWN', 'DUPLICATE_ACCOUNT', 'UNDER_14', 'BOOTH_MISMATCH']).optional(),
   "next": zod.string().optional().describe('결과 대화상자를 띄울 같은 출처 경로'),
   "resultToken": zod.string().optional().describe('BOOTH(reverificationToken)·MINOR_CONTRACT(verificationResultToken) 목적으로 VERIFIED일 때만'),

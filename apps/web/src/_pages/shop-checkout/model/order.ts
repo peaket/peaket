@@ -10,7 +10,8 @@ export const SHOP_CONSENT_VERSION = '2026-10-30';
 
 export interface ShopDeliveryInput {
   recipientName: string;
-  recipientPhone: string;
+  /** 쓰지 않는다: 받는 분 연락처는 서버가 계정에 등록한 휴대폰 번호로 채운다(ADR-0503) */
+  recipientPhone?: string;
   postalCode: string;
   address: string;
   addressDetail?: string;
@@ -26,7 +27,8 @@ export type ShopOrderBody =
   | {
       fulfillment: 'DELIVERY';
       items: ShopOrderItemBody[];
-      delivery: { recipientName: string; recipientPhone: string; postalCode: string; address: string; addressDetail?: string };
+      /** recipientPhone은 보내지 않는다(서버가 계정 등록 번호로 채운다, ADR-0503) */
+      delivery: { recipientName: string; postalCode: string; address: string; addressDetail?: string };
       consents: { provisionToSeller: boolean; consentVersion: string };
     }
   | { fulfillment: 'PICKUP'; items: ShopOrderItemBody[]; pickupSlotId: string };
@@ -39,7 +41,6 @@ export interface ShopOrderBodyInput {
   pickupSlotId?: string;
 }
 
-const digits = (s: string): string => s.replace(/[^0-9]/g, '');
 const trim = (s: string): string => s.trim();
 
 /** 계약 MerchOrderItemInput. 옵션이 없으면 칸을 넣지 않는다(additionalProperties: false) */
@@ -64,7 +65,6 @@ export function toShopOrderBody(group: ShopCartGroup, input: ShopOrderBodyInput)
       items,
       delivery: {
         recipientName: trim(d.recipientName),
-        recipientPhone: digits(d.recipientPhone),
         postalCode: trim(d.postalCode),
         address: trim(d.address),
         ...(d.addressDetail && trim(d.addressDetail) !== '' ? { addressDetail: trim(d.addressDetail) } : {}),
@@ -84,15 +84,16 @@ export interface DeliveryErrors {
   addressDetail?: string;
 }
 
-/** 배송지 입력을 서버 계약 모양(이름 1~50, 연락처 숫자 8~12, 우편번호 5자리, 주소 1~200, 상세 100)으로 먼저 본다 */
-export function deliveryErrors(d: ShopDeliveryInput): DeliveryErrors {
+/**
+ * 배송지 입력을 서버 계약 모양(이름 1~50, 우편번호 5자리, 주소 1~200, 상세 100)으로 먼저 본다.
+ * 연락처는 입력이 아니라 계정 등록 번호다(ADR-0503): contactReason(등록 번호가 없거나 아직 확인 중인 까닭)을 주면 그 글을 연락처 오류로 둔다
+ */
+export function deliveryErrors(d: ShopDeliveryInput, contactReason?: string | null): DeliveryErrors {
   const out: DeliveryErrors = {};
   const name = trim(d.recipientName);
   if (name === '') out.recipientName = '받는 분 이름을 입력해 주세요';
   else if (name.length > 50) out.recipientName = '받는 분 이름은 50자 이하로 입력해 주세요';
-  const phone = digits(d.recipientPhone);
-  if (phone === '') out.recipientPhone = '연락처를 입력해 주세요';
-  else if (phone.length < 8 || phone.length > 12) out.recipientPhone = '연락처 자릿수가 맞지 않습니다. 숫자 8~12자리로 입력해 주세요';
+  if (contactReason) out.recipientPhone = contactReason;
   const postal = trim(d.postalCode);
   if (!/^[0-9]{5}$/.test(postal)) out.postalCode = '우편번호 5자리를 입력해 주세요';
   const address = trim(d.address);

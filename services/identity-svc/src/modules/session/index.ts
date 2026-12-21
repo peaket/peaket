@@ -24,7 +24,7 @@ export {
   type WithdrawalSignals,
 } from './domain/withdrawal.js';
 export { doneWithdrawalParticipant, GrpcTicketWithdrawalParticipant, GrpcWithdrawalParticipant, toTicketWithdrawalAnswer, toUnusedTicketsQuote, toWithdrawalAnswer, unavailableTicketWithdrawalParticipant, unavailableWithdrawalParticipant, withdrawalParticipantsFromEnv } from './adapters/grpc-withdrawal-participants.js';
-export { DrizzleSessionStore, writeContactRef } from './adapters/db/drizzle-session-store.js';
+export { DrizzleSessionStore, writeAccountPhone, writeContactRef } from './adapters/db/drizzle-session-store.js';
 export { CreateSession } from './application/create-session.js';
 export { GetLinkProposal } from './application/get-link-proposal.js';
 export { AddProvider, type AddProviderResult } from './application/add-provider.js';

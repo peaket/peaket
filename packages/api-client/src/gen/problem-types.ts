@@ -114,6 +114,8 @@ export type ProblemType =
   | 'consent-kind-invalid'
   | 'consent-required'
   | 'consent-version-outdated'
+  | 'contact-required'
+  | 'contact-unavailable'
   | 'contract-apply-failed'
   | 'contract-approval-conflict'
   | 'contract-approval-not-pending'
@@ -691,6 +693,8 @@ export const PROBLEM_TYPES = {
   'consent-kind-invalid': { status: 400, title: "선택 동의 종류가 아닙니다" },
   'consent-required': { status: 422, title: "동의가 필요합니다" },
   'consent-version-outdated': { status: 422, title: "동의 문안이 바뀌었습니다. 다시 확인해 주세요" },
+  'contact-required': { status: 422, title: "연락처를 등록해 주세요" },
+  'contact-unavailable': { status: 503, title: "연락처를 확인하지 못했습니다" },
   'contract-apply-failed': { status: 503, title: "계약 조건을 적용하지 못했습니다" },
   'contract-approval-conflict': { status: 409, title: "다른 사람이 먼저 처리했습니다" },
   'contract-approval-not-pending': { status: 409, title: "승인 대기 중인 계약 변경이 아닙니다" },

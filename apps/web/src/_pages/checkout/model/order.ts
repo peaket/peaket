@@ -29,14 +29,18 @@ export function readCheckoutRefs(eventId: string, storage: Pick<Storage, 'getIte
   return { kind: 'ok', admission: admission as unknown as StoredAdmissionRef, holdId };
 }
 
-/** 예매자 입력 오류(서버 기준과 같다. 없으면 빈 객체) */
-export function buyerErrors(name: string, phone: string): { name?: string; phone?: string } {
+/**
+ * 예매자 입력 오류(서버 기준과 같다. 없으면 빈 객체).
+ * 휴대폰 번호는 서버가 계정 등록 번호로 채우므로(ADR-0503) 주문서는 성명만 넘긴다(phone 없음). phone을 주면 예전처럼 본다
+ */
+export function buyerErrors(name: string, phone?: string): { name?: string; phone?: string } {
   const out: { name?: string; phone?: string } = {};
   const n = name.trim();
   if (!n) out.name = '예매자 이름을 입력해 주세요';
   else if ([...n].length > 100) out.name = '예매자 이름은 100자 이하로 입력해 주세요';
   // eslint-disable-next-line no-control-regex -- 제어 문자를 막으려고 쓴다(서버와 같은 범위)
   else if (/[\u0000-\u001f\u007f-\u009f]/.test(n)) out.name = '예매자 이름에 쓸 수 없는 글자가 있습니다';
+  if (phone === undefined) return out;
   const raw = phone.trim();
   if (!raw) out.phone = '휴대폰 번호를 입력해 주세요';
   else if (!isPhone(raw)) out.phone = '휴대폰 번호 자릿수가 맞지 않습니다. 숫자 10~11자리로 입력해 주세요.';
@@ -59,6 +63,8 @@ export type OrderOutcome =
   | { kind: 'sale-ended' }
   | { kind: 'sale-paused' }
   | { kind: 'consent' }
+  /** 계정에 등록한 휴대폰 번호가 없다(422 contact-required, ADR-0503): [휴대폰 인증]으로 등록한다 */
+  | { kind: 'contact' }
   | { kind: 'input' }
   | { kind: 'retry' };
 
@@ -82,6 +88,7 @@ export function orderOutcome(e: { status?: number; type?: string; extensions?: R
     case 423:
       return { kind: 'sale-paused' };
     case 422:
+      if (e.type === 'contact-required') return { kind: 'contact' };
       return { kind: 'consent' };
     case 400:
       return { kind: 'input' };

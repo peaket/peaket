@@ -9,7 +9,7 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { identityV1Identity } from '@peaket/contracts/proto';
 import { type CircuitBreaker, createGrpcClient, type GrpcLbProfile, ProblemError } from '@peaket/platform';
-import type { ContactRefs, IdentityRecheck, IdentityRecheckQuery } from '../domain/ports.js';
+import type { AccountContacts, ContactRefs, IdentityRecheck, IdentityRecheckQuery } from '../domain/ports.js';
 import type { RecheckAnswer, RecheckFailure } from '../domain/recheck.js';
 
 /** 주소 환경 값(host:port) */
@@ -21,12 +21,14 @@ const DEPENDENCY = 'identity-svc';
 const RECHECK_CAP_MS = 150;
 /** 가명 계산의 데드라인 상한 50ms [가정](architecture 시간 초과 표. 쓰임새 CONTACT_REF_DEADLINE_MS와 같은 값) */
 const CONTACT_REF_CAP_MS = 50;
+/** 계정 번호 조회의 데드라인 상한 150ms [가정](ADR-0503, 쓰임새 ACCOUNT_PHONE_DEADLINE_MS와 같은 값) */
+const ACCOUNT_PHONE_CAP_MS = 150;
 
 /** 설명자를 읽는 선택지(받는 층과 같은 값: 필드 이름은 proto 그대로, enum은 이름, int64는 숫자, oneof 이름 칸) */
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 
 type Unary = (req: object, md: grpc.Metadata, opts: grpc.CallOptions, cb: (e: grpc.ServiceError | null, v?: Record<string, unknown>) => void) => grpc.ClientUnaryCall;
-type IdentityPackage = { IdentityService: grpc.ServiceClientConstructor; ContactRefService: grpc.ServiceClientConstructor };
+type IdentityPackage = { IdentityService: grpc.ServiceClientConstructor; ContactRefService: grpc.ServiceClientConstructor; RecipientQueryService: grpc.ServiceClientConstructor };
 
 let loaded: IdentityPackage | undefined;
 /** identity/v1 패키지 설명자(처음 한 번 읽는다) */
@@ -203,6 +205,54 @@ export class GrpcContactRefs implements ContactRefs {
   }
 }
 
+/**
+ * 계정 번호 클라이언트(ADR-0503). RecipientQueryService.BatchGetRecipients({ account_ids: [계정], include_phone: true }) 한 번.
+ * identity-svc는 내부 토큰의 호출자 purchase-svc를 받는다(메시 정책도 같다). ACTIVE·탈퇴 유예 계정의 번호가 있으면 OK,
+ * 번호가 없거나 병합·탈퇴·없는 계정이면 NONE, 오류·시간 초과면 UNAVAILABLE. 번호는 로그에 남기지 않는다. 던지지 않는다
+ */
+export class GrpcAccountContacts implements AccountContacts {
+  readonly #client: grpc.Client & { BatchGetRecipients: Unary };
+
+  constructor(readonly o: GrpcIdentityOptions & { readonly internalToken?: string }) {
+    const { host, port } = hostPortOf(o.address);
+    this.#client = createGrpcClient(identityPackage().RecipientQueryService, {
+      host,
+      port,
+      profile: o.profile ?? 'service',
+      dependency: DEPENDENCY,
+      timeoutCapMs: ACCOUNT_PHONE_CAP_MS,
+      caller: 'purchase-svc',
+      ...(o.internalToken ? { internalToken: o.internalToken } : {}),
+    }) as unknown as grpc.Client & { BatchGetRecipients: Unary };
+  }
+
+  async phoneOf(accountId: string, deadlineMs: number): Promise<{ status: 'OK'; phone: string } | { status: 'NONE' | 'UNAVAILABLE' }> {
+    const deadline = new Date(Date.now() + Math.max(1, Math.floor(deadlineMs)));
+    const once = () =>
+      new Promise<Record<string, unknown>>((resolve, reject) => {
+        this.#client.BatchGetRecipients({ account_ids: [accountId], include_email: false, include_phone: true }, new grpc.Metadata(), { deadline }, (e, v) => (e ? reject(e) : resolve(v ?? {})));
+      });
+    try {
+      const v = await (this.o.breaker ? this.o.breaker.run(once) : once());
+      return accountPhoneAnswerOf(v, accountId);
+    } catch {
+      return { status: 'UNAVAILABLE' };
+    }
+  }
+
+  close(): void {
+    this.#client.close();
+  }
+}
+
+/** BatchGetRecipients 답 → 계정 번호(ACTIVE·WITHDRAWAL_PENDING이고 번호가 있을 때만 OK, ADR-0503) */
+export function accountPhoneAnswerOf(v: Record<string, unknown>, accountId: string): { status: 'OK'; phone: string } | { status: 'NONE' } {
+  const rows = Array.isArray(v.recipients) ? (v.recipients as Record<string, unknown>[]) : [];
+  const r = rows.find((x) => x.account_id === accountId);
+  const live = r !== undefined && (r.status === 'RECIPIENT_STATUS_ACTIVE' || r.status === 'RECIPIENT_STATUS_WITHDRAWAL_PENDING');
+  return live && typeof r.phone === 'string' && r.phone.length > 0 ? { status: 'OK', phone: r.phone } : { status: 'NONE' };
+}
+
 /** 주소가 없을 때의 재확인 대역: 늘 { FAILED, unavailable }(토큰 판정으로 간다) */
 export const unavailableIdentityRecheck: IdentityRecheck = {
   check: async () => ({ status: 'FAILED', reason: 'unavailable' }),
@@ -224,8 +274,8 @@ const STUB_ENVS: ReadonlySet<string> = new Set(['local', 'ci']);
  */
 export function identityClientsFromEnv(
   env: Record<string, string | undefined>,
-  o: { profile?: GrpcLbProfile; breaker?: CircuitBreaker; contactRefBreaker?: CircuitBreaker } = {},
-): { recheck: IdentityRecheck; contactRefs: ContactRefs; warnings: string[]; close(): void } {
+  o: { profile?: GrpcLbProfile; breaker?: CircuitBreaker; contactRefBreaker?: CircuitBreaker; accountPhoneBreaker?: CircuitBreaker; internalToken?: string } = {},
+): { recheck: IdentityRecheck; contactRefs: ContactRefs; accountContacts?: AccountContacts; warnings: string[]; close(): void } {
   const address = (env[IDENTITY_GRPC_ADDR_ENV] ?? '').trim();
   if (address === '') {
     const peaketEnv = env.PEAKET_ENV || 'prod';
@@ -235,19 +285,27 @@ export function identityClientsFromEnv(
     return {
       recheck: unavailableIdentityRecheck,
       contactRefs: missingContactRefs,
-      warnings: [`${IDENTITY_GRPC_ADDR_ENV}가 없어 본인확인 재확인은 늘 토큰 판정(대체 판정)으로, 조사용 연락처 가명은 늘 비운 채(refMissing 참)로 둔다`],
+      warnings: [`${IDENTITY_GRPC_ADDR_ENV}가 없어 본인확인 재확인은 늘 토큰 판정(대체 판정)으로, 조사용 연락처 가명은 늘 비운 채(refMissing 참)로, 예매자 번호는 본문 값으로 둔다(ADR-0503)`],
       close: () => {},
     };
   }
   const recheck = new GrpcIdentityRecheck({ address, ...(o.profile ? { profile: o.profile } : {}), ...(o.breaker ? { breaker: o.breaker } : {}) });
   const contactRefs = new GrpcContactRefs({ address, ...(o.profile ? { profile: o.profile } : {}), ...(o.contactRefBreaker ? { breaker: o.contactRefBreaker } : {}) });
+  const accountContacts = new GrpcAccountContacts({
+    address,
+    ...(o.profile ? { profile: o.profile } : {}),
+    ...(o.accountPhoneBreaker ? { breaker: o.accountPhoneBreaker } : {}),
+    ...(o.internalToken ? { internalToken: o.internalToken } : {}),
+  });
   return {
     recheck,
     contactRefs,
+    accountContacts,
     warnings: [],
     close: () => {
       recheck.close();
       contactRefs.close();
+      accountContacts.close();
     },
   };
 }

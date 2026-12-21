@@ -107,7 +107,7 @@ import {
   providerAccountConfigFromEnv,
 } from './modules/notify/index.js';
 import { AuthorityDataReads, authorityDataHandlers, coreAuthorityPackage, DrizzleAuthorityPosts } from './modules/authority-data/index.js';
-import { GrpcHeldTickets, GrpcMerchPayments, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
+import { GrpcAccountPhones, GrpcHeldTickets, GrpcMerchPayments, RedisMerchStock, type ShopLogger, ShopSignals, closedShopReauthGate, shopReauthGateFromEnv, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock } from './modules/shop/index.js';
 import {
   HttpAppealTargets,
   HttpCaseRequests,
@@ -207,6 +207,8 @@ const merchStock = shopRedis ? new RedisMerchStock(shopRedis) : unavailableMerch
 const paymentAddr = process.env.PEAKET_PAYMENT_GRPC_ADDR;
 const grpcPayments = paymentAddr ? new GrpcMerchPayments(paymentAddr, lbProfile) : undefined;
 const heldTickets = ticketGrpc ? new GrpcHeldTickets(ticketGrpc, lbProfile) : undefined;
+// 택배 받는 분 연락처는 주문한 계정의 등록 번호다(ADR-0503). identity 주소는 위에서 필수다
+const accountPhones = new GrpcAccountPhones(identityGrpc, lbProfile, process.env.PEAKET_INTERNAL_TOKEN ? { internalToken: process.env.PEAKET_INTERNAL_TOKEN } : {});
 const merchConsentVersion = process.env.PEAKET_MERCH_CONSENT_VERSION;
 for (const [name, ok] of [
   ['PEAKET_SHOP_REDIS_URL', shopRedis !== undefined],
@@ -406,6 +408,7 @@ const service = await createService({
       stock: merchStock,
       payments: grpcPayments ?? unavailableMerchPayments,
       held: heldTickets ?? unavailableHeldTickets,
+      accountPhones,
       reauth: shopReauth,
       commission: new DrizzleCommissionRate(partnerDatabase),
       ...(merchConsentVersion !== undefined ? { consentVersion: merchConsentVersion } : {}),
@@ -718,6 +721,7 @@ function shutdown(): Promise<void> {
         grpcPayments?.close();
         heldTickets?.close();
         partnerTodo.sources?.close();
+        accountPhones.close();
         void queueRedis?.close();
         void shopRedis?.close();
         void supportRedis?.close();

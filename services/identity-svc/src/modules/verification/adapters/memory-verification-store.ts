@@ -27,6 +27,8 @@ interface State {
   holds: Map<string, HoldRow>;
   /** 본인확인 번호의 연락처 가명(account_contact_ref의 PHONE 행, BOT-045). 시험이 읽는다 */
   phones: Map<string, { ref: string; refPrev: string | null; updatedAt: number }>;
+  /** CONTACT 본인확인으로 저장한 계정 연락처(숫자만, ADR-0503) */
+  contactPhones: Map<string, { phone: string; at: number }>;
   /** 결과가 그 계정의 본인과 다른 사람이었던 건 ID(verification_attempt.person_mismatch) */
   mismatches: Set<string>;
   /** 부스 대조 결과(booth_reverification). verificationId가 기본 키 */
@@ -39,13 +41,14 @@ const clone = (s: State): State => ({
   conflicts: s.conflicts.map((c) => ({ ...c })),
   holds: new Map([...s.holds].map(([k, v]) => [k, { ...v }])),
   phones: new Map([...s.phones].map(([k, v]) => [k, { ...v }])),
+  contactPhones: new Map([...s.contactPhones].map(([k, v]) => [k, { ...v }])),
   mismatches: new Set(s.mismatches),
   booths: new Map([...s.booths].map(([k, v]) => [k, { ...v }])),
 });
 const holdKey = (sourceAccountId: string, caseId: string) => `${sourceAccountId}|${caseId}`;
 
 export class MemoryVerificationStore implements VerificationStore, PidRotationStore, BoothReverificationStore {
-  #state: State = { attempts: new Map(), verifications: new Map(), conflicts: [], holds: new Map(), phones: new Map(), mismatches: new Set(), booths: new Map() };
+  #state: State = { attempts: new Map(), verifications: new Map(), conflicts: [], holds: new Map(), phones: new Map(), contactPhones: new Map(), mismatches: new Set(), booths: new Map() };
   #queue: Promise<unknown> = Promise.resolve();
   readonly #rotations: PidRotationRecord[] = [];
   readonly #retention = new Map<string, RetainedRecord>();
@@ -54,6 +57,11 @@ export class MemoryVerificationStore implements VerificationStore, PidRotationSt
   phoneRowOf(accountId: string): { ref: string; refPrev: string | null } | undefined {
     const p = this.#state.phones.get(accountId);
     return p ? { ref: p.ref, refPrev: p.refPrev } : undefined;
+  }
+
+  /** 시험용: CONTACT 본인확인으로 저장한 계정 연락처(ADR-0503) */
+  contactPhoneOf(accountId: string): string | undefined {
+    return this.#state.contactPhones.get(accountId)?.phone;
   }
 
   /** 시험용: 그 계정의 PHONE 연락처 가명 */
@@ -80,6 +88,9 @@ export class MemoryVerificationStore implements VerificationStore, PidRotationSt
           const cur = s.phones.get(i.accountId);
           const prev = typeof i.refPrev === 'string' ? i.refPrev : !cur ? null : i.refPrev === null ? cur.refPrev : cur.ref.split('.')[0] !== i.ref.split('.')[0] ? cur.ref : cur.refPrev;
           s.phones.set(i.accountId, { ref: i.ref, refPrev: prev, updatedAt: i.now });
+        },
+        saveAccountPhone: async (i) => {
+          s.contactPhones.set(i.accountId, { phone: i.phone, at: i.now });
         },
         insertAttempt: async (a) => {
           s.attempts.set(a.id, { ...a });

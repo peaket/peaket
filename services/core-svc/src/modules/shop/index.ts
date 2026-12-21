@@ -87,6 +87,7 @@ export { MemoryMerchStock } from './adapters/memory-merch-stock.js';
 export { GrpcMerchPayments, MemoryMerchPayments, unavailableMerchPayments } from './adapters/grpc-payment.js';
 export { JwksShopReauthGate, shopReauthGateFromEnv, type ShopReauthResult, type ShopReauthRejectReason } from './adapters/grpc-fan-reauth.js';
 export { GrpcHeldTickets, HELD_TICKETS_DEADLINE_MS, MemoryHeldTickets, unavailableHeldTickets } from './adapters/grpc-held-tickets.js';
+export { accountPhoneOf, GrpcAccountPhones, MemoryAccountPhones } from './adapters/grpc-account-phones.js';
 export { DrizzleProductTypeDirectory, DrizzleShopOrderStore } from './adapters/db/drizzle-merch-orders.js';
 export { MemoryProductTypeDirectory, MemoryShopOrderStore } from './adapters/memory-merch-orders.js';
 export * from './domain/merch-order.js';

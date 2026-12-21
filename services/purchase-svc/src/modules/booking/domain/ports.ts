@@ -326,6 +326,14 @@ export interface ContactRefs {
   compute(phoneE164: string, deadlineMs: number): Promise<string | undefined>;
 }
 
+/**
+ * 계정에 등록한 휴대폰 번호(identity-svc RecipientQueryService.BatchGetRecipients include_phone, ADR-0503).
+ * 예매자 번호는 이 값으로 채운다. NONE: 번호가 없거나 탈퇴·병합 계정, UNAVAILABLE: identity-svc가 답하지 않음. 던지지 않는다
+ */
+export interface AccountContacts {
+  phoneOf(accountId: string, deadlineMs: number): Promise<{ readonly status: 'OK'; readonly phone: string } | { readonly status: 'NONE' | 'UNAVAILABLE' }>;
+}
+
 /** 예매번호 일련번호 배정 결과. 99,999를 넘으면 exhausted(ADR-0388 결정 1) */
 export type BookingNumberAllocation = { readonly seq: number } | { readonly exhausted: true };
 

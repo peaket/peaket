@@ -47,15 +47,25 @@ export const viewOf = (a: Attempt, restrictedUntil: number | null = null): Verif
 
 /** FIRST·REVERIFY로 VERIFIED면 같은 연계정보에서 이은 이용 제한의 끝(identity §8 '대조값 보관의 첫 구현', openapi VerificationResult.restrictedUntil) */
 export async function restrictedUntilFor(store: Pick<VerificationStore, 'restrictedUntilOf'>, a: Attempt, now: number): Promise<number | null> {
-  if (a.status !== 'VERIFIED' || (a.purpose !== 'FIRST' && a.purpose !== 'REVERIFY')) return null;
+  if (a.status !== 'VERIFIED' || (a.purpose !== 'FIRST' && a.purpose !== 'REVERIFY' && a.purpose !== 'CONTACT')) return null;
   return store.restrictedUntilOf(a.accountId, now);
+}
+
+/** 기관이 준 번호를 계정 연락처 꼴(숫자만, 국내 휴대폰)로 맞춘다. 꼴이 아니면 없음(ADR-0503) */
+export function contactPhoneOf(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  let d = raw.replace(/[^0-9+]/g, '');
+  if (d.startsWith('+82')) d = `0${d.slice(3).replace(/^0/, '')}`;
+  else if (d.startsWith('0082')) d = `0${d.slice(4).replace(/^0/, '')}`;
+  d = d.replace(/[^0-9]/g, '');
+  return /^(010[0-9]{8}|01[16789][0-9]{7,8})$/.test(d) ? d : undefined;
 }
 
 /** 기관 확인과 키 계산을 마친 값(트랜잭션 안에서 쓴다). pid는 새로 저장할 때만 계산해 채운다 */
 type Checked =
   | { outcome: 'CANCELLED' | 'FAILED'; personMismatch?: true }
   | { outcome: 'UNDER_14' }
-  | { outcome: 'VERIFIED'; hmacs: { hmac: Buffer; version: number }[]; pid: { pid: Buffer; version: number } | null; birthDate?: string; phoneRef?: string; phoneRefPrev?: string; boothToken?: string };
+  | { outcome: 'VERIFIED'; hmacs: { hmac: Buffer; version: number }[]; pid: { pid: Buffer; version: number } | null; birthDate?: string; phoneRef?: string; phoneRefPrev?: string; boothToken?: string; contactPhone?: string };
 
 /** 트랜잭션 안에서 새로 저장해야 하는데 아직 pid가 없다: 트랜잭션을 되돌리고 pid를 계산해(KMS는 트랜잭션 밖) 한 번 더 한다 */
 class NeedPid extends Error {}
@@ -136,11 +146,14 @@ export class ConfirmVerification {
     // (pid 키 장애가 중복 판정과 다시 본인확인을 막지 않게, 새 맥락 리뷰 낮음 7)
     // 번호는 가명 계산에만 쓰고 버린다(저장·로그 없음). 라벨 키가 없으면 비우고 다음 본인확인 때 쓴다
     const phoneRef = outcome.phone === undefined ? undefined : this.phoneRefs?.ref(outcome.phone);
+    // 주문서 [휴대폰 인증](CONTACT)만 번호를 계정 연락처로 남긴다(ADR-0503). 기관이 번호를 주지 않았거나 국내 휴대폰 꼴이 아니면 남길 번호가 없어 FAILED다
+    const contactPhone = a.purpose === 'CONTACT' ? contactPhoneOf(outcome.phone) : undefined;
+    if (a.purpose === 'CONTACT' && contactPhone === undefined) return { outcome: 'FAILED' };
     // 키 회전의 이음 기간이면 옛 판 값도 구해 둔다(회전 전 기록과 잇는다, BOT-046)
     const phoneRefPrev = phoneRef && outcome.phone !== undefined ? this.phoneRefs?.prevRef?.(outcome.phone) : undefined;
     // 부스 대조는 결과 확정 때 토큰을 한 번 만든다(5분). 토큰 원문은 이 응답에만 싣고 저장소에는 해시만 남긴다
     const boothToken = a.purpose === 'BOOTH' ? newBoothToken() : undefined;
-    return { outcome: 'VERIFIED', hmacs, pid: null, ...(outcome.birthDate ? { birthDate: outcome.birthDate } : {}), ...(phoneRef ? { phoneRef } : {}), ...(phoneRefPrev ? { phoneRefPrev } : {}), ...(boothToken ? { boothToken } : {}) };
+    return { outcome: 'VERIFIED', hmacs, pid: null, ...(outcome.birthDate ? { birthDate: outcome.birthDate } : {}), ...(phoneRef ? { phoneRef } : {}), ...(phoneRefPrev ? { phoneRefPrev } : {}), ...(boothToken ? { boothToken } : {}), ...(contactPhone ? { contactPhone } : {}) };
   }
 
   async #confirm(verificationId: string, checked: Extract<Checked, { outcome: 'VERIFIED' }>, now: number): Promise<{ attempt: Attempt; applied: boolean }> {
@@ -256,6 +269,8 @@ export class ConfirmVerification {
       }
       // 본인확인이 이 계정의 것으로 끝났을 때만 번호의 연락처 가명을 쓴다(다른 사람·중복은 쓰지 않는다)
       if (status === 'VERIFIED' && checked.phoneRef) await tx.setPhoneRef({ accountId: a.accountId, ref: checked.phoneRef, refPrev: checked.phoneRefPrev ?? null, now });
+      // CONTACT: 이 계정의 본인으로 끝났을 때만 확인한 번호를 계정 연락처로 쓰고 수집 동의를 남긴다(다른 사람·중복은 쓰지 않는다, ADR-0503)
+      if (status === 'VERIFIED' && a.purpose === 'CONTACT' && checked.contactPhone) await tx.saveAccountPhone({ accountId: a.accountId, phone: checked.contactPhone, now });
       await tx.completeAttempt(a.id, status, now, personMismatch);
       return { attempt: { ...a, status, completedAt: now }, applied: true };
     });

@@ -278,6 +278,8 @@ export function createPurchaseMock({ now, state, priceOf = () => 110_000, orderN
           if (body?.consents?.provisionToSeller !== true || body?.consents?.salesTerms !== true) return problem(422, 'consent-required', '동의가 필요합니다');
           if (mode === 'consent-outdated' || body?.consents?.consentVersion !== '2026-10-30') return problem(422, 'consent-version-outdated', '동의 문안이 바뀌었습니다');
           if (mode === 'no-id') return problem(403, 'identity-verification-required', '본인확인이 필요합니다');
+          // 예매자 휴대폰은 계정 등록 번호다(ADR-0503). 없으면 422 contact-required
+          if (state.accountPhone === null) return problem(422, 'contact-required', '연락처를 등록해 주세요');
           if (mode === 'restricted') return problem(403, 'booking-restricted', '예매가 제한되어 있습니다');
           if (mode === 'other-tab') return problem(409, 'hold-already-ordered', '이미 주문을 만들었습니다');
           if (mode === 'lost-response') {

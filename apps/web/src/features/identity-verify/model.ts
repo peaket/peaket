@@ -1,8 +1,8 @@
 // SCR-006 본인확인 흐름의 문구와 결과 종류(d5 §5.6 상태 표, 캔버스 보드 SCR-006-m·t·d). 문구는 d5 표가 정본이다(docs/planning/04 SCR-006).
 // 별도 화면이 없다: 부르는 화면의 [휴대폰 본인확인]이 기관 창을 바로 열고, 결과는 부르는 화면 위 대화상자로 보인다(ADR-0063).
 
-/** 부르는 목적: 최초(SCR-002·005·050 등) · 재확인(SCR-009) · 부스 대조(SCR-013 ⑩) */
-export type VerifyPurpose = 'first' | 'reverify' | 'booth';
+/** 부르는 목적: 최초(SCR-002·005·050 등) · 재확인(SCR-009) · 부스 대조(SCR-013 ⑩) · 주문 연락처 등록(SCR-011·015, ADR-0503) */
+export type VerifyPurpose = 'first' | 'reverify' | 'booth' | 'contact';
 
 /** 기관 창의 결과. success는 토스트만, 나머지는 결과 대화상자 */
 export type VerifyOutcome = 'success' | 'closed' | 'down' | 'other' | 'under14' | 'mismatch' | 'popup';
@@ -12,6 +12,7 @@ export const VERIFY_PURPOSE_TEXT: Record<VerifyPurpose, string> = {
   first: '휴대폰 본인확인은 계정당 한 번만 합니다. 한 사람은 한 계정으로만 예매할 수 있습니다',
   reverify: '같은 분인지 다시 확인합니다',
   booth: '이 티켓을 가진 분과 같은 분인지 대조합니다. 대조 결과만 남기고 연계정보는 버립니다',
+  contact: '인증한 휴대폰 번호를 계정 연락처로 저장하고 주문 알림에 씁니다(휴대폰 번호 수집 동의)',
 };
 
 /** 기관 창이 열린 동안 부르는 화면의 진행 글(②) */

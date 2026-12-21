@@ -18,7 +18,7 @@ function slotsOf(key, round) {
   return [slot(1, 4, 3, false), slot(2, 3, 2, false), slot(3, 2, 1, true)];
 }
 
-export function createDemoShop({ model, now, seller, webOrigin, ownsEvent }) {
+export function createDemoShop({ model, now, seller, webOrigin, ownsEvent, accountPhone = () => '01012341234' }) {
   const goods = GOODS_LIST.map((g) => ({ ...g, productId: uuidOf(`goods:${g.key}`), p: model.byKey.get(g.link), left: g.stock, limited: g.stock < LIMITED_BELOW }));
   const byId = new Map(goods.map((g) => [g.productId, g]));
   /** 주문 ID → 주문(내역·결제 진행) */
@@ -131,7 +131,10 @@ export function createDemoShop({ model, now, seller, webOrigin, ownsEvent }) {
       const refusal = refusalOf(b, lines);
       if (refusal) return problem(...refusal);
       const d = b.delivery;
-      const delivery = b.fulfillment === 'DELIVERY' ? { recipientName: String(d?.recipientName ?? ''), recipientPhoneMasked: `010-****-${String(d?.recipientPhone ?? '').slice(-4)}`, address: [d?.postalCode, d?.address, d?.addressDetail].filter(Boolean).join(' ') } : null;
+      // 받는 분 연락처는 계정 등록 번호다(본문 번호는 쓰지 않는다, ADR-0503)
+      const phone = accountPhone();
+      if (b.fulfillment === 'DELIVERY' && !phone) return problem(422, 'contact-required', '연락처를 등록해 주세요');
+      const delivery = b.fulfillment === 'DELIVERY' ? { recipientName: String(d?.recipientName ?? ''), recipientPhoneMasked: `${phone.slice(0, 3)}-****-${phone.slice(-4)}`, address: [d?.postalCode, d?.address, d?.addressDetail].filter(Boolean).join(' ') } : null;
       const order = addOrder({ fulfillment: b.fulfillment, lines, slot: b.fulfillment === 'PICKUP' ? pickupSlotOf(b.pickupSlotId, lines) : undefined, delivery, at: now() });
       for (const l of lines) l.g.left -= l.quantity;
       if (key) orderKeys.set(key, order.orderId);

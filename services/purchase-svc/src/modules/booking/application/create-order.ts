@@ -3,8 +3,9 @@
 // 이 층은 어댑터를 가져오지 않는다(포트로만 쓴다, architecture §3.1). 결과는 던지지 않고 이름 붙은 값으로 돌려주고, 받는 층이 HTTP로 바꾼다.
 import { type Clock, type Deadline, uuidv7 } from '@peaket/platform';
 import { formatBookingNo, kstDayOf } from '../domain/booking-number.js';
-import { buyerOf, consentVerdict, type OrderBuyerInput, type OrderConsents, priceSeats, priceSeatsAt } from '../domain/order-request.js';
+import { buyerNameOk, buyerOf, buyerWithAccountPhone, consentVerdict, type OrderBuyer, type OrderBuyerInput, type OrderConsents, priceSeats, priceSeatsAt } from '../domain/order-request.js';
 import {
+  type AccountContacts,
   type BookingNumbers,
   type BookingRestriction,
   type BookingRestrictions,
@@ -34,6 +35,8 @@ export const CREATE_ORDER_OPERATION = 'CREATE_ORDER';
 export const IDENTITY_RECHECK_DEADLINE_MS = 150;
 /** 조사용 연락처 가명 gRPC 데드라인 50ms [가정](architecture 시간 초과 표, 다시 묻지 않는다) */
 export const CONTACT_REF_DEADLINE_MS = 50;
+/** 계정 번호 조회의 데드라인 150ms [가정](ADR-0503, 재확인과 같은 값) */
+export const ACCOUNT_PHONE_DEADLINE_MS = 150;
 /** 같은 홀드의 주문 ID 조회 상한 200ms [가정](ADR-0255) */
 const OWN_ORDER_LOOKUP_MS = 200;
 
@@ -45,6 +48,11 @@ export interface CreateOrderDeps {
   saleConfigs: SaleConfigs;
   identity: IdentityRecheck;
   contactRefs: ContactRefs;
+  /**
+   * 계정에 등록한 휴대폰 번호(ADR-0503). 있으면 예매자 번호를 본문 대신 이 값으로 채우고, 없으면(등록 번호 없음) 422 contact-required,
+   * 답이 없으면 503 contact-unavailable이다. 이 포트가 없는 조립(identity 주소 없는 local·ci 시험)은 본문 번호를 그대로 쓴다
+   */
+  accountContacts?: AccountContacts;
   restrictions: BookingRestrictions;
   /** 우선 구매 보류 주문의 권리 확인(GAT-135). 없으면 PRIORITY 홀드 주문을 거절한다 */
   priorityGrants?: PriorityGrants;
@@ -97,6 +105,8 @@ export interface CreateOrderCommand {
  * - SEAT_STORE_UNAVAILABLE: 좌석 Redis 장애·준비 안 됨·좌석맵 판 없음 → 503 seat-store-unavailable(Retry-After 2초)
  * - CONSENT_REQUIRED·CONSENT_VERSION_OUTDATED → 422
  * - BUYER_INVALID: 예매자 성명·번호가 없거나 1~100자가 아니거나 번호를 E.164로 맞출 수 없음 → 400(about:blank)
+ * - CONTACT_REQUIRED: 계정에 등록한 휴대폰 번호가 없음(accountContacts가 있는 조립만) → 422 contact-required(ADR-0503)
+ * - CONTACT_UNAVAILABLE: 계정 번호를 identity-svc에서 받지 못함 → 503 contact-unavailable(ADR-0503)
  * - IDENTITY_DENIED: 재확인 거부(토큰 판정 거부 포함) → 403 identity-verification-required
  * - WITHDRAWAL_PENDING: 재확인 답이 verified 거짓·withdrawal_pending 참(탈퇴 미룸 계정) → 409 withdrawal-pending. 주문 행·멱등 기록을 만들지 않는다(payment §2 '탈퇴 미룸 409', PRF-169)
  * - IDENTITY_MISCONFIGURED: 재확인 PERMISSION_DENIED·INVALID_ARGUMENT·정본 목록 밖(unexpected) → 503 dependency-unavailable(SEV2)
@@ -114,6 +124,8 @@ export type CreateOrderRejection =
   | 'CONSENT_REQUIRED'
   | 'CONSENT_VERSION_OUTDATED'
   | 'BUYER_INVALID'
+  | 'CONTACT_REQUIRED'
+  | 'CONTACT_UNAVAILABLE'
   | 'IDENTITY_DENIED'
   | 'WITHDRAWAL_PENDING'
   | 'IDENTITY_MISCONFIGURED'
@@ -139,10 +151,11 @@ export type CreateOrderResult =
  *    holds.check({ 세션의 회차, 구매 세션, 계정, body.holdId }): STORE_UNAVAILABLE → SEAT_STORE_UNAVAILABLE.
  *    clock.now() ≥ saleEndsAtMs이면 OK이고 heldAtMs < saleEndsAtMs인 홀드만 받고 그 밖(NOT_FOUND 포함)은 모두 SALE_ENDED, 판매 종료 전이면 NOT_FOUND → HOLD_NOT_FOUND
  * 4. consentVerdict(body.consents, deps.consentVersion) → CONSENT_REQUIRED·CONSENT_VERSION_OUTDATED
- * 5. buyerOf(body.buyer) → BUYER_INVALID
+ * 5. buyerOf(body.buyer) → BUYER_INVALID. accountContacts가 있으면 성명만 본다(번호는 6의2에서 계정 번호로 채운다, ADR-0503)
  * 6. identity.check({ 계정, 로그인 세션, deadlineMs = min(150, 남은 시간) }) → judgeRecheck(답, token):
  *    PASS_FALLBACK·DENY(fallbackReason 있음)이면 signals.identityFallback?.(까닭)과 log.identityFallback(계정·까닭·통과 여부·멱등 키) 한 번씩.
  *    DENY → IDENTITY_DENIED, WITHDRAWAL_PENDING → WITHDRAWAL_PENDING(409), MISCONFIGURED → log.configError 뒤 IDENTITY_MISCONFIGURED
+ * 6의2. accountContacts가 있으면 phoneOf(계정, min(150, 남은 시간)): NONE·맞출 수 없는 번호 → CONTACT_REQUIRED, UNAVAILABLE → CONTACT_UNAVAILABLE
  * 7. restrictions.read(계정): ACTIVE이고 untilMs가 없거나 clock.now() < untilMs → BOOKING_RESTRICTED(같은 처리의 홀드 해제는 HOT-070이 붙인다)
  * 8. priceSeats(홀드 좌석, tierPrices): PRICE_MISSING·AMOUNT_OUT_OF_RANGE → log.configError(tier_price_missing·amount_out_of_range) 뒤 PRICE_MISSING
  * 9. contactRefs.compute(phoneE164, min(50, 남은 시간)): undefined면 contactRef 없이 refMissing 참.
@@ -237,8 +250,9 @@ export class CreateOrder {
     // 4. 동의(422), 5. 예매자(400)
     const consent = consentVerdict(c.body.consents, d.consentVersion);
     if (consent !== 'OK') return rejected(consent);
-    const buyer = buyerOf(c.body.buyer);
-    if (!buyer) return rejected('BUYER_INVALID');
+    // 계정 번호로 채우는 조립(ADR-0503)은 본문 번호를 보지 않는다. 성명만 먼저 가린다
+    const bodyBuyer = d.accountContacts ? undefined : buyerOf(c.body.buyer);
+    if (d.accountContacts ? !buyerNameOk(c.body.buyer) : !bodyBuyer) return rejected('BUYER_INVALID');
 
     // 6. 본인확인 재확인. 답이 없어 토큰 판정으로 갔으면(통과든 거부든) 지표·보안 로그를 한 번씩 남긴다(ADR-0055)
     const answer = await d.identity.check({ accountId: c.accountId, sessionId: c.loginSessionId, deadlineMs: budgetOf(c.deadline, IDENTITY_RECHECK_DEADLINE_MS) });
@@ -254,6 +268,19 @@ export class CreateOrder {
     if (verdict.kind === 'MISCONFIGURED') {
       d.log.configError({ what: 'identity_misconfigured', reason: verdict.reason });
       return rejected('IDENTITY_MISCONFIGURED');
+    }
+
+    // 6의2. 예매자 번호는 계정에 등록한 휴대폰 번호다(ADR-0503). 화면이 보낸 번호는 쓰지 않는다
+    let buyer: OrderBuyer;
+    if (d.accountContacts) {
+      const contact = await d.accountContacts.phoneOf(c.accountId, budgetOf(c.deadline, ACCOUNT_PHONE_DEADLINE_MS));
+      if (contact.status !== 'OK') return rejected(contact.status === 'UNAVAILABLE' ? 'CONTACT_UNAVAILABLE' : 'CONTACT_REQUIRED');
+      const filled = buyerWithAccountPhone(c.body.buyer, contact.phone);
+      if (filled === 'NAME_INVALID') return rejected('BUYER_INVALID');
+      if (filled === 'PHONE_INVALID') return rejected('CONTACT_REQUIRED');
+      buyer = filled;
+    } else {
+      buyer = bodyBuyer!;
     }
 
     // 7. 예매 제한 사본(ACTIVE이고 끝 시각 전이면 403). 망가진 사본(Error)은 제한 없음으로 숨기지 않고 그대로 던진다

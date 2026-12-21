@@ -7,7 +7,7 @@ import { accountWithdrawnMessage } from '../account-withdrawn-message.js';
 import { loginMethodChangedMessage } from '../login-method-message.js';
 import { accountMergedMessage } from '../account-merged-message.js';
 import type { AccountStatus, ContactKind, CreateKeyRecord, InvestigationRefsRow, ProfileRow, RecipientRow, RefreshRow, SessionRow, SessionStore, SessionTx, SignupRecord, SignupState } from '../../domain/ports.js';
-import type { ConsentKind } from '../../domain/signup.js';
+import { CONSENT_NOTICE_VERSIONS, type ConsentKind } from '../../domain/signup.js';
 import { CREATE_KEY_TTL_MS, type LiveSession, type LoginVerdict, type Provider, type TerminationReason } from '../../domain/session.js';
 import { account, accountContactRef, accountHold, accountMerge, accountProvider, consent, device, reauthTokenUse, refreshTokenHash, session, sessionCreateKey, staffLoginProvider } from './schema.js';
 
@@ -29,6 +29,17 @@ export async function writeContactRef(tx: DbTransaction, i: { accountId: string;
     .insert(accountContactRef)
     .values({ accountId: i.accountId, kind: i.kind, ref: i.ref, refPrev: i.refPrev ?? null, updatedAt: date(i.now) })
     .onConflictDoUpdate({ target: [accountContactRef.accountId, accountContactRef.kind], set: { ref: i.ref, refPrev: refPrevSql(i.refPrev), updatedAt: date(i.now) } });
+}
+/**
+ * 주문서 [휴대폰 인증](본인확인 목적 CONTACT)으로 확인한 번호를 계정 연락처로 쓰고 휴대폰 번호 수집 동의를 남긴다(ADR-0503).
+ * 본인확인 컨텍스트가 같은 트랜잭션에서 부른다. 같은 판의 동의가 이미 있으면 그 행을 그대로 둔다. 활성 계정만 바꾼다
+ */
+export async function writeAccountPhone(tx: DbTransaction, i: { accountId: string; phone: string; now: number }): Promise<void> {
+  await tx.update(account).set({ phone: i.phone }).where(and(eq(account.id, i.accountId), eq(account.status, 'ACTIVE')));
+  await tx
+    .insert(consent)
+    .values({ id: uuidv7({ now: () => i.now, monotonicMs: () => performance.now() }), accountId: i.accountId, kind: 'PRIVACY_PHONE', noticeVersion: CONSENT_NOTICE_VERSIONS.PRIVACY_PHONE, channels: null, agreedAt: date(i.now) })
+    .onConflictDoNothing({ target: [consent.accountId, consent.kind, consent.noticeVersion] });
 }
 const ms = (d: Date | null) => (d === null ? null : d.getTime());
 
