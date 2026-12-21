@@ -101,13 +101,44 @@
 
 ## 7. 실패 확인
 
-(시험 담당이 구현 전 트리에서 적는다.)
+구현 전 트리(`c862334c1` + 이 시험 커밋)에서 2026-12-21에 돌렸다. 새 시험은 모두 '메서드·모듈이 없다' 또는 '원천을 부르지 않아 칸이 null'로 실패한다. 계약(proto 셋·생성물)은 시험이 컴파일되려면 먼저 있어야 해서 이 커밋에 넣었다(§3.1).
+
+| 명령 | 시험 | 실패 | 까닭 |
+| --- | --- | --- | --- |
+| `pnpm --filter @peaket/payment-svc exec vitest run test/partner-todo-settlement.test.ts` | 8 | 8 | `MemorySettlementStore.disputeDueSummary`·`settlement/inbound/partner-todo.grpc.ts` 없음 |
+| `pnpm --filter @peaket/identity-svc exec vitest run test/partner-todo-staff.test.ts` | 7 | 7 | `countPendingInvitations`·`session/inbound/partner-todo.grpc.ts` 없음 |
+| `pnpm --filter @peaket/ticket-svc exec vitest run test/partner-todo-gate.test.ts` | 6 | 6 | `countOpenFlags`·`scanner/inbound/partner-todo.grpc.ts` 없음 |
+| `pnpm --filter @peaket/core-svc exec vitest run test/partner-todo.http.test.ts` | 11 | 11 | 원천을 부르지 않아 세 칸 null·지표 없음, `partnerTodoEventIds` 없음 |
+| `pnpm --filter @peaket/payment-svc test:integration test-int/partner-todo-settlement.int.test.ts`(Docker) | 3 | 3 | `DrizzleSettlementStore.disputeDueSummary` 없음(심기는 실제 DB 제약을 통과) |
+| `pnpm --filter @peaket/identity-svc test:integration test-int/partner-todo-staff.int.test.ts`(Docker) | 3 | 3 | `DrizzleStaffAssignmentStore.countPendingInvitations` 없음 |
+| `pnpm --filter @peaket/ticket-svc test:integration test-int/partner-todo-gate.int.test.ts`(Docker) | 3 | 3 | `DrizzleScannerGateStore.countOpenFlags` 없음 |
+| `pnpm --filter @peaket/core-svc test:integration test-int/partner-todo-sources.grpc.int.test.ts test-int/partner-todo-event-ids.int.test.ts`(Docker) | 6 | 6 | 원천 처리기 셋·`GrpcPartnerTodoSources`·`DrizzleCatalogRepository.partnerTodoEventIds` 없음 |
+
+- 시험이 맞는 구현에서 통과하는지: payment 단위 시험 8개를 버리는 참고 구현(메모리 저장소 메서드와 처리기)으로 한 번 돌려 8개 통과를 보고 참고 구현을 지웠다(커밋하지 않음).
+- 타입 검사: payment·ticket·core·contracts `typecheck` 통과. identity는 `scripts/seed-demo.mjs`가 identity `dist`를 찾지 못하는 기존 오류만 있다(빌드 전 상태, 이 시험과 무관).
+
+### 7.1 시험이 정한 공개 인터페이스(구현 담당이 맞출 것)
+
+- payment: `SettlementStore.disputeDueSummary(promoterId, now: Date) → { dueCount, earliestDueAt: Date | null }`(메모리·Drizzle). `settlement/inbound/partner-todo.grpc.ts`의 `partnerTodoQueryHandlers({ store, now }, onError, { internalToken })` → `{ GetSettlementDisputeSummary }`.
+- identity: `StaffAssignmentStore.countPendingInvitations({ promoterId, nowMs }) → number`. `session/inbound/partner-todo.grpc.ts`의 `partnerTodoQueryHandlers({ store, now }, onError, { internalToken })` → `{ CountPendingStaffInvitations }`.
+- ticket: `ScannerGateStore.countOpenFlags(eventIds) → number`. `scanner/inbound/partner-todo.grpc.ts`의 `partnerTodoQueryHandlers({ store }, onError, { internalToken })` → `{ CountOpenGateFlags }`.
+- 처리기 셋 공통: 토큰 없음·틀림 `UNAUTHENTICATED`, 호출자 머리 값이 core-svc가 아니면 `PERMISSION_DENIED`, 모양 틀림 `INVALID_ARGUMENT`(저장소를 읽지 않음), 저장소 실패 `INTERNAL` 또는 `UNAVAILABLE`이고 `onError(메서드 이름, 오류)`를 한 번 부른다.
+- core: 포트 `PartnerTodoSources { settlementDisputeSummary(promoterId), pendingStaffInvitationCount(promoterId), openGateFlagCount(eventIds) }`(실패는 거부), `AppModule.register({ memory: true, partnerTodoSources })`, `CatalogRepository.partnerTodoEventIds(tenantId, now) → string[]`(500개를 넘으면 501개 이상을 줘 넘침을 알린다), 어댑터 `catalog/adapters/grpc-partner-todo-sources.ts`의 `GrpcPartnerTodoSources({ payment, identity, ticket, internalToken, deadlineMs })`와 `close()`. gRPC 실패는 `code`를 단 거부로 넘긴다.
+- core 집계: 원천 상한은 `setTimeout`으로 잰다(단위 시험이 가짜 시계로 진행). 모르는 답(음수·소수·숫자 아님, `dueCount > 0`인데 기한 없음)은 그 칸 null·`result="error"`. 원천을 넘기지 않은 조립은 지금처럼 세 칸 null(PH-08·S-T42 ⑤ 그대로).
+- 시험 자리: 계획 §6의 `partner-home.http.test.ts` 대신 새 파일 `services/core-svc/test/partner-todo.http.test.ts`에 두었다(시험마다 새 서비스와 원천 대역이 필요해서). '내부 경로 HTTP 시험'(§6 AC-01·AC-04 줄)은 ADR-0506 결정 1(셋 다 gRPC)에 따라 gRPC 처리기 시험으로 갈음했다.
+
+### 7.2 남은 것(구현 담당 몫)
+
+- 메시 원천 `deploy/platform/mesh/port-allow.yaml`에 세 줄(`peaket.{payment,identity,ticket}.v1.PartnerTodoQueryService: [core-svc]`)을 더하고 `node tools/ci/mesh-policies.mjs --write`(I-05). 지금 `--check`는 이 proto 셋 때문에 3건, develop에 이미 있던 `peaket.purchase.v1.PurchaseQuotaService` 누락 때문에 1건을 막는다. 후자가 `--write`를 막으므로 그것을 먼저 풀어야 생성물을 만들 수 있다.
+- CLAUDE.md '의존 선언 밖 상대 경로 가져오기' 문단에 core-svc 통합 시험이 payment-svc·identity-svc 원본과 세 서비스의 `test/partner-todo-*-contract.ts`를 읽는다고 더한다(§6 끝에서 끝 줄).
+- `buf lint`·`buf breaking`은 이 작업 환경에 buf가 없어 돌리지 못했다. protobufjs 설명자 생성(`gen`·`gen:check`)은 통과했다.
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | c1870866-86fe-4bc2-9e76-e39c9d3257dc | claude-opus-5-5 | 2026-12-21T20:20+09:00 | 2026-12-21T21:10+09:00 |
+| test | 815fc9b9-ee5f-4345-b302-bb903a4e6b01 | claude-opus-5-5 | 2026-12-21T20:30+09:00 | 2026-12-21T21:25+09:00 |
 
 ## 리뷰
 

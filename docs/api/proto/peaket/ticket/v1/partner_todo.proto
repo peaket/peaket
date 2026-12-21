@@ -1,0 +1,28 @@
+// ticket-svc가 제공하는 파트너 홈 할 일 카드 원천 계약(미처리 이상 표시). 추천 적용 2026-12-21, 안내는 docs/api/proto/README.md.
+// 정본: docs/design/d5 §6.2(SCR-062 할 일 카드), 파트너 현장 운영(SCR-037, openapi getPartnerEventGateStatus의 openFlags), openapi PartnerTodoSummary,
+// ADR-0506(이 계약과 부르는 쪽, 결정 2 회차 목록 넘기기).
+// gate_flag에는 파트너 칸이 없다. core-svc가 그 파트너의 대상 회차 ID(끝난 지 30일 [가정] 안이거나 앞으로 있을 회차)를 넘기고,
+// ticket-svc는 받은 회차 밖을 세지 않는다.
+// 부르는 쪽: core-svc만. 내부 gRPC 공유 토큰(x-peaket-internal-grpc-token)이 없거나 틀리면 UNAUTHENTICATED,
+// 호출자 머리 값(x-peaket-internal-grpc-caller)이 core-svc가 아니면 PERMISSION_DENIED다.
+// 읽기라 멱등 키가 없다. 데드라인은 호출 한 번 1초 [가정]이다. 응답은 개수만 싣는다(티켓 ID·표시 ID 없음).
+syntax = "proto3";
+
+package peaket.ticket.v1;
+
+// 파트너 홈 할 일 카드(F-07-12-todo).
+service PartnerTodoQueryService {
+  // 받은 회차들의 status = OPEN 이상 표시 수.
+  rpc CountOpenGateFlags(CountOpenGateFlagsRequest) returns (CountOpenGateFlagsResponse);
+}
+
+message CountOpenGateFlagsRequest {
+  // 셀 회차(event_id, UUID) 1~500개 [가정]. 비었거나, UUID가 아닌 값이 있거나, 500개를 넘으면 INVALID_ARGUMENT.
+  // 대상 회차가 0개면 core-svc는 부르지 않고 0으로 둔다
+  repeated string event_ids = 1;
+}
+
+message CountOpenGateFlagsResponse {
+  // event_id가 받은 목록 안이고 status = OPEN인 gate_flag 수
+  int32 count = 1;
+}
