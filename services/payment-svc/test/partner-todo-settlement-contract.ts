@@ -25,7 +25,7 @@ let seq = 0;
 const id = (prefix: string): string => `0194f0c1-0000-7000-8000-${prefix}${String(++seq).padStart(12 - prefix.length, '0')}`;
 
 /** 회차 정산서 한 판. 회차 ID를 정산서마다 달리해 (kind, promoter, pg, pgStore, event) 부분 유일에 걸리지 않게 한다 */
-export function statement(o: { promoterId: string; status: StatementStatus; disputeDueAt: Date | null }): StatementRecord {
+export function statement(o: { promoterId: string; status: StatementStatus; disputeDueAt: Date | null; holdReason?: StatementRecord['holdReason'] }): StatementRecord {
   return {
     statementId: id('5'),
     promoterId: o.promoterId,
@@ -45,7 +45,7 @@ export function statement(o: { promoterId: string; status: StatementStatus; disp
     supersedesId: null,
     excludedPayments: [],
     status: o.status,
-    holdReason: null,
+    holdReason: o.holdReason ?? null,
     disputeDueAt: o.disputeDueAt,
     payoutDate: null,
     payoutBankCode: null,
@@ -58,7 +58,7 @@ export function statement(o: { promoterId: string; status: StatementStatus; disp
   };
 }
 
-/** 세는 것 둘(기한 now+1ms, now+2일)과 세지 않는 것(기한 = now, 지난 기한, DISPUTED·CONFIRMED, 다른 파트너)을 심는다 */
+/** 세는 것 둘(기한 now+1ms, now+2일)과 세지 않는 것(기한 = now, 지난 기한, NOTIFIED가 아닌 상태, 다른 파트너)을 심는다 */
 export async function seedDisputeCases(store: StatementWriter): Promise<void> {
   const rows: StatementRecord[] = [
     // AC-02 ① 기한 1ms 전: 아직 이의할 수 있어 센다
@@ -72,6 +72,11 @@ export async function seedDisputeCases(store: StatementWriter): Promise<void> {
     // AC-01 ③ 이미 이의했거나 확정된 정산서(기한이 남아도 세지 않는다)
     statement({ promoterId: PROMOTER, status: 'DISPUTED', disputeDueAt: new Date(NOW.getTime() + DAY) }),
     statement({ promoterId: PROMOTER, status: 'CONFIRMED', disputeDueAt: new Date(NOW.getTime() + DAY) }),
+    // AC-01 ③ P-01은 NOTIFIED만 센다(시험 리뷰 RV-03): 다시 계산으로 돌아간 판(CALCULATED), 새 판에 밀린 옛 판(SUPERSEDED),
+    // 다시 계산 대기로 묶인 판(HELD)은 기한이 남아 있어도 세지 않는다. 'DISPUTED·CONFIRMED만 뺀다'로 짜면 여기서 걸린다
+    statement({ promoterId: PROMOTER, status: 'CALCULATED', disputeDueAt: new Date(NOW.getTime() + DAY) }),
+    statement({ promoterId: PROMOTER, status: 'SUPERSEDED', disputeDueAt: new Date(NOW.getTime() + DAY) }),
+    statement({ promoterId: PROMOTER, status: 'HELD', holdReason: 'RECALCULATION', disputeDueAt: new Date(NOW.getTime() + DAY) }),
     // AC-07 다른 파트너의 이의 기간 안 정산서. 기한이 가장 일러도 이 파트너 값에 섞이면 안 된다
     statement({ promoterId: OTHER_PROMOTER, status: 'NOTIFIED', disputeDueAt: new Date(NOW.getTime() + MS) }),
     statement({ promoterId: OTHER_PROMOTER, status: 'NOTIFIED', disputeDueAt: new Date(NOW.getTime() + 5 * DAY) }),

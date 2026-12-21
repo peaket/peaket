@@ -78,7 +78,7 @@ const reader = (): DisputeDueSummaryReader => {
 };
 
 describe('F-07-12-todo AC-01·AC-02 정산 이의 기한 개수(메모리 저장소)', () => {
-  test('F-07-12-todo AC-01 ① 이의 기간 안 NOTIFIED 2건을 세고 가장 이른 기한을 준다. 지난 기한·DISPUTED·CONFIRMED는 세지 않는다', async () => {
+  test('F-07-12-todo AC-01 ① 이의 기간 안 NOTIFIED 2건을 세고 가장 이른 기한을 준다. 지난 기한·NOTIFIED 아닌 상태(CALCULATED·SUPERSEDED·HELD·DISPUTED·CONFIRMED)는 세지 않는다', async () => {
     await expect(reader().disputeDueSummary(PROMOTER, NOW)).resolves.toEqual(EXPECTED.promoter);
   });
 
@@ -132,6 +132,16 @@ describe('F-07-12-todo payment gRPC GetSettlementDisputeSummary', () => {
     expect(wrong.err?.code).toBe(grpc.status.UNAUTHENTICATED);
     const ops = await invoke(h.GetSettlementDisputeSummary, { promoter_id: PROMOTER }, md(TOKEN, 'ops-svc'));
     expect(ops.err?.code).toBe(grpc.status.PERMISSION_DENIED);
+    expect(calls).toEqual([]);
+  });
+
+  test('F-07-12-todo AC-07 ⑦ 내부 토큰은 맞지만 호출자 머리(x-peaket-internal-grpc-caller)가 없으면 PERMISSION_DENIED이고 저장소를 읽지 않는다(시험 리뷰 RV-02)', async () => {
+    const make = await loadFactory();
+    const { wrapped, calls } = recording(reader());
+    const h = make({ store: wrapped, now: () => NOW_MS }, () => {}, { internalToken: TOKEN });
+    const noCaller = await invoke(h.GetSettlementDisputeSummary, { promoter_id: PROMOTER }, md(TOKEN));
+    expect(noCaller.err?.code).toBe(grpc.status.PERMISSION_DENIED);
+    expect(noCaller.body ?? null).toBeNull();
     expect(calls).toEqual([]);
   });
 

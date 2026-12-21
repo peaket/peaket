@@ -107,6 +107,17 @@ describe('F-07-12-todo identity gRPC CountPendingStaffInvitations', () => {
     expect(calls).toEqual([]);
   });
 
+  test('F-07-12-todo AC-07 ⑦ 내부 토큰은 맞지만 호출자 머리(x-peaket-internal-grpc-caller)가 없으면 PERMISSION_DENIED이고 저장소를 읽지 않는다(시험 리뷰 RV-02)', async () => {
+    const make = await loadFactory();
+    const calls: string[] = [];
+    const real = counter();
+    const h = make({ store: { countPendingInvitations: (i) => (calls.push(i.promoterId), real.countPendingInvitations(i)) }, now: () => NOW_MS }, () => {}, { internalToken: TOKEN });
+    const noCaller = await invoke(h.CountPendingStaffInvitations, { promoter_id: PROMOTER }, md(TOKEN));
+    expect(noCaller.err?.code).toBe(grpc.status.PERMISSION_DENIED);
+    expect(noCaller.body ?? null).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
   test('F-07-12-todo AC-07 ③ promoter_id가 비었거나 UUID가 아니면 INVALID_ARGUMENT이고 저장소를 읽지 않는다', async () => {
     const make = await loadFactory();
     const calls: string[] = [];

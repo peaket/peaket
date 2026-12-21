@@ -113,6 +113,16 @@ describe('F-07-12-todo ticket gRPC CountOpenGateFlags', () => {
     expect(calls).toEqual([]);
   });
 
+  test('F-07-12-todo AC-07 ⑦ 내부 토큰은 맞지만 호출자 머리(x-peaket-internal-grpc-caller)가 없으면 PERMISSION_DENIED이고 저장소를 읽지 않는다(시험 리뷰 RV-02)', async () => {
+    const make = await loadFactory();
+    const calls: number[] = [];
+    const h = make({ store: { countOpenFlags: async (ids) => (calls.push(ids.length), 0) } }, () => {}, { internalToken: TOKEN });
+    const noCaller = await invoke(h.CountOpenGateFlags, { event_ids: [MINE_A] }, md(TOKEN));
+    expect(noCaller.err?.code).toBe(grpc.status.PERMISSION_DENIED);
+    expect(noCaller.body ?? null).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
   test('F-07-12-todo AC-05 ③ 저장소가 던지면 INTERNAL 또는 UNAVAILABLE이고 오류 글에 회차 ID를 싣지 않는다', async () => {
     const make = await loadFactory();
     const errors: string[] = [];

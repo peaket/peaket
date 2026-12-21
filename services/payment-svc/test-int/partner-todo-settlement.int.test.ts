@@ -32,7 +32,7 @@ const reader = (): DisputeDueSummaryReader => {
 };
 
 describe('F-07-12-todo AC-01·AC-02 정산 이의 기한 개수(실제 PostgreSQL)', () => {
-  test('F-07-12-todo AC-01 ① 이의 기간 안 NOTIFIED 2건과 가장 이른 기한(밀리초까지), 지난 기한·DISPUTED·CONFIRMED·다른 파트너 제외', async () => {
+  test('F-07-12-todo AC-01 ① 이의 기간 안 NOTIFIED 2건과 가장 이른 기한(밀리초까지), 지난 기한·NOTIFIED 아닌 상태·다른 파트너 제외', async () => {
     await expect(reader().disputeDueSummary(PROMOTER, NOW)).resolves.toEqual(EXPECTED.promoter);
     await expect(reader().disputeDueSummary(OTHER_PROMOTER, NOW)).resolves.toEqual(EXPECTED.other);
   });

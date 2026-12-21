@@ -17,6 +17,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository, type Production } from '../src/modules/catalog/index.js';
 import { FakeIdentity, quiet } from './support.js';
+import { EVENT_WINDOW_CASES, TODO_NOW_MS } from './partner-todo-event-ids-contract.js';
 
 /** 계획 §5의 core-svc 포트 PartnerTodoSources와 같은 모양(구현이 catalog index에서 내보낸다). 실패는 거부된 Promise다 */
 interface PartnerTodoSources {
@@ -25,7 +26,7 @@ interface PartnerTodoSources {
   openGateFlagCount(eventIds: readonly string[]): Promise<number>;
 }
 
-const NOW_MS = Date.parse('2026-12-21T03:00:00.000Z');
+const NOW_MS = TODO_NOW_MS;
 const DAY = 86_400_000;
 const DUE_AT = new Date(NOW_MS + 2 * DAY + 123);
 
@@ -89,17 +90,14 @@ function world(): World {
   const repo = new MemoryCatalogRepository();
   const tenant = randomUUID();
   const other = randomUUID();
-  const upcoming = seed(repo, tenant, 'APPROVED', [{ startsAt: NOW_MS + 10 * DAY, endsAt: NOW_MS + 10 * DAY + 2 * 3_600_000 }]);
-  // 끝난 지 29일: 대상. 끝난 지 31일: 대상 아님(ADR-0506 결정 2, 30일 [가정])
-  const recent = seed(repo, tenant, 'APPROVED', [
-    { startsAt: NOW_MS - 29 * DAY - 2 * 3_600_000, endsAt: NOW_MS - 29 * DAY },
-    { startsAt: NOW_MS - 31 * DAY - 2 * 3_600_000, endsAt: NOW_MS - 31 * DAY },
-  ]);
+  // 대상 회차 창의 경우는 Drizzle 시험과 같은 계약 파일에서 온다(앞으로 있을·공연 중·끝난 지 30일 안은 대상, 그 밖은 아님. RV-01)
+  const windowIds = seed(repo, tenant, 'APPROVED', EVENT_WINDOW_CASES.map((c) => ({ startsAt: NOW_MS + c.startOffsetMs, endsAt: NOW_MS + c.endOffsetMs })));
+  const inWindow = windowIds.filter((_, i) => EVENT_WINDOW_CASES[i]!.target);
   // 반려 공연 하나(rejectedSaleReviewCount 1). 회차는 앞으로 있어 대상이다
   const rejected = seed(repo, tenant, 'REJECTED', [{ startsAt: NOW_MS + 20 * DAY, endsAt: NOW_MS + 20 * DAY + 3_600_000 }]);
   // 다른 테넌트의 앞으로 있을 회차: 목록에 들면 안 된다
   seed(repo, other, 'APPROVED', [{ startsAt: NOW_MS + 5 * DAY, endsAt: NOW_MS + 5 * DAY + 3_600_000 }]);
-  return { repo, tenant, other, targetEvents: [...upcoming, recent[0]!, ...rejected] };
+  return { repo, tenant, other, targetEvents: [...inWindow, ...rejected] };
 }
 
 const identity = new FakeIdentity();
@@ -293,7 +291,7 @@ describe('F-07-12-todo core 할 일 카드 원천 집계', () => {
 });
 
 describe('F-07-12-todo AC-10 이상 표시 대상 회차', () => {
-  test('F-07-12-todo AC-10 ① 이 테넌트의 앞으로 있을 회차와 끝난 지 30일 안 회차만 넘긴다(31일 전·다른 테넌트 회차 제외)', async () => {
+  test('F-07-12-todo AC-10 ① 이 테넌트의 앞으로 있을·공연 중·끝난 지 30일 안 회차만 넘긴다(끝 시각 기준, 31일 전·다른 테넌트 회차 제외)', async () => {
     const w = world();
     const sources = new SourcesDouble();
     const s = await start(w.repo, sources);
@@ -349,7 +347,7 @@ describe('F-07-12-todo AC-10 이상 표시 대상 회차', () => {
 });
 
 describe('F-07-12-todo AC-10 메모리 저장소 대상 회차 읽기', () => {
-  test('F-07-12-todo AC-10 ④ partnerTodoEventIds는 테넌트의 앞으로 있을 회차와 끝난 지 30일 안 회차 ID만 준다', async () => {
+  test('F-07-12-todo AC-10 ④ partnerTodoEventIds는 테넌트의 앞으로 있을·공연 중·끝난 지 30일 안 회차 ID만 준다(끝 시각 기준)', async () => {
     const w = world();
     const read = (w.repo as MemoryCatalogRepository & { partnerTodoEventIds?: (tenantId: string, now: Date) => Promise<string[]> }).partnerTodoEventIds;
     if (typeof read !== 'function') throw new Error('MemoryCatalogRepository.partnerTodoEventIds가 없다');

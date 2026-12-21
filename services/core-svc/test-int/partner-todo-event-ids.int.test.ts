@@ -1,5 +1,6 @@
 // F-07-12-todo 이상 표시 대상 회차 읽기 — 실제 PostgreSQL 18(DrizzleCatalogRepository.partnerTodoEventIds).
-// 계획 docs/review/plans/F-07-12-todo.md §2 AC-07·AC-10, §5, §6. 메모리 짝은 test/partner-todo.http.test.ts 'AC-10 ④'다.
+// 계획 docs/review/plans/F-07-12-todo.md §2 AC-07·AC-10, §5, §6. 메모리 짝은 test/partner-todo.http.test.ts 'AC-10 ④'이고,
+// 대상 테넌트의 회차 경우는 둘이 같은 계약 파일 test/partner-todo-event-ids-contract.ts에서 가져온다(시험 리뷰 RV-01).
 // 결정 ADR-0506 결정 2: 대상은 그 테넌트의 앞으로 있을 회차와 끝난 지 30일 [가정] 안 회차, 많아야 500개 [가정].
 // 운영 연결(core_app·core_partner 역할, 행 보안 켜짐)로 읽는다. 시험 담당이 구현 전에 썼다(ADR-0372). 구현 전에는 메서드가 없어 실패한다.
 import 'reflect-metadata';
@@ -11,8 +12,9 @@ import { DrizzleCatalogRepository } from '../src/modules/catalog/adapters/db/dri
 import { event, place, production, promoter } from '../src/modules/catalog/adapters/db/schema.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
+import { EVENT_WINDOW_CASES, TODO_NOW_MS } from '../test/partner-todo-event-ids-contract.js';
 
-const NOW = Date.parse('2026-12-21T03:00:00.000Z');
+const NOW = TODO_NOW_MS;
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const T = randomUUID(); // 대상 테넌트
@@ -20,10 +22,9 @@ const OTHER = randomUUID(); // 다른 테넌트
 const LONELY = randomUUID(); // 대상 회차가 없는 테넌트
 const BIG = randomUUID(); // 대상 회차 501개
 const PLACE = randomUUID();
-const E_UPCOMING = randomUUID();
-const E_RUNNING = randomUUID(); // 지금 공연 중(시작은 지났고 끝은 앞)
-const E_RECENT = randomUUID(); // 끝난 지 29일
-const E_OLD = randomUUID(); // 끝난 지 31일
+/** 계약 경우마다 회차 ID 하나(대상 테넌트 T) */
+const CASE_IDS = EVENT_WINDOW_CASES.map(() => randomUUID());
+const TARGET_IDS = CASE_IDS.filter((_, i) => EVENT_WINDOW_CASES[i]!.target);
 const E_OTHER = randomUUID();
 const E_LONELY_OLD = randomUUID();
 
@@ -75,10 +76,7 @@ beforeAll(async () => {
     { id: pB, promoterId: BIG, placeId: PLACE, title: '큰 공연', genre: '콘서트', saleReview: 'APPROVED', saleApprovedAt: new Date('2026-10-01T00:00:00Z') },
   ]);
   await admin.db.insert(event).values([
-    ev(E_UPCOMING, pT, T, NOW + 10 * DAY, NOW + 10 * DAY + 2 * HOUR),
-    ev(E_RUNNING, pT, T, NOW - HOUR, NOW + HOUR),
-    ev(E_RECENT, pT, T, NOW - 29 * DAY - 2 * HOUR, NOW - 29 * DAY),
-    ev(E_OLD, pT, T, NOW - 31 * DAY - 2 * HOUR, NOW - 31 * DAY),
+    ...EVENT_WINDOW_CASES.map((c, i) => ev(CASE_IDS[i]!, pT, T, NOW + c.startOffsetMs, NOW + c.endOffsetMs)),
     ev(E_OTHER, pO, OTHER, NOW + 5 * DAY, NOW + 5 * DAY + 2 * HOUR),
     ev(E_LONELY_OLD, pL, LONELY, NOW - 40 * DAY - 2 * HOUR, NOW - 40 * DAY),
     ...Array.from({ length: 501 }, (_, i) => ev(randomUUID(), pB, BIG, NOW + (i + 1) * HOUR, NOW + (i + 2) * HOUR)),
@@ -98,10 +96,10 @@ const read = (tenantId: string): Promise<string[]> => {
 };
 
 describe('F-07-12-todo AC-10 이상 표시 대상 회차(실제 PostgreSQL)', () => {
-  test('F-07-12-todo AC-10 ⑤ 테넌트의 앞으로 있을 회차·공연 중 회차·끝난 지 30일 안 회차만 준다(31일 전·다른 테넌트 제외)', async () => {
+  test('F-07-12-todo AC-10 ⑤ 테넌트의 앞으로 있을·공연 중·끝난 지 30일 안 회차만 준다(끝 시각 기준, 31일 전·다른 테넌트 제외)', async () => {
     const ids = await read(T);
-    expect(new Set(ids)).toEqual(new Set([E_UPCOMING, E_RUNNING, E_RECENT]));
-    expect(ids).toHaveLength(3);
+    expect(new Set(ids)).toEqual(new Set(TARGET_IDS));
+    expect(ids).toHaveLength(TARGET_IDS.length);
   });
 
   test('F-07-12-todo AC-10 ⑥ AC-07 ⑥ 대상 회차가 없는 테넌트는 빈 목록이고, 다른 테넌트 회차가 새지 않는다', async () => {
