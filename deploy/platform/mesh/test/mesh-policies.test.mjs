@@ -174,6 +174,8 @@ const GRPC = {
     'peaket.identity.v1.InvestigationRefService': ['inv-ingest'],
     // 판매 자격 명단(core-svc, ADR-0261 결정 6)과 양도 받는 사람 회원 코드 찾기(ticket-svc, BUILD_ORDER GAT-050, docs/features/transfer-refund.md §4)
     'peaket.identity.v1.MemberCodeService': ['core-svc', 'ticket-svc'],
+    // 파트너 홈 할 일 카드의 미수락 스태프 초대 수: core-svc만(identity/v1/partner_todo.proto 머리 주석, ADR-0506 결정 1, F-07-12-todo)
+    'peaket.identity.v1.PartnerTodoQueryService': ['core-svc'],
     // 받는 사람 묶음은 알림 발송 워커, 휴대폰 찾기는 양도(ticket-svc), 닉네임은 양도와 후기(core-svc)(docs/api/proto/README.md §3, ADR-0402 결정 2)
     'peaket.identity.v1.RecipientQueryService': { BatchGetRecipients: ['core-notify-sender'], ResolvePhone: ['ticket-svc'], BatchGetNicknames: ['ticket-svc', 'core-svc'] },
     'peaket.identity.v1.RestrictedCiHoldService': ['ops-svc'],
@@ -188,6 +190,8 @@ const GRPC = {
     // 수사기관 자료 추출 원천: ops-svc만(F-03-8, 계획 docs/review/plans/F-03-8-canon.md §4.2, authority_data.proto 머리 주석·docs/api/proto/README.md §3)
     'peaket.payment.v1.AuthorityDataService': ['ops-svc'],
     'peaket.payment.v1.CompensationTransferService': { RequestCompensationTransfer: ['purchase-svc'], GetCompensationTransfer: [] },
+    // 파트너 홈 할 일 카드의 정산 이의 기한: core-svc만(payment/v1/partner_todo.proto 머리 주석, ADR-0506 결정 1, F-07-12-todo)
+    'peaket.payment.v1.PartnerTodoQueryService': ['core-svc'],
     'peaket.payment.v1.PaymentService': {
       PrepareCheckout: ['purchase-svc', 'core-svc'],
       ConfirmPayment: ['purchase-svc', 'core-svc'],
@@ -213,6 +217,8 @@ const GRPC = {
     'peaket.purchase.v1.EventRefundService': ['ops-svc'],
     'peaket.purchase.v1.FraudCancellationService': ['ops-svc'],
     'peaket.purchase.v1.PriorityPurchaseService': ['ops-svc'],
+    // 입장 확정 전 1인 구매 한도 확인: queue-svc만(purchase/v1/quota.proto 머리 주석, ADR-0498 결정 1, F-02-1)
+    'peaket.purchase.v1.PurchaseQuotaService': ['queue-svc'],
     // 공연예술통합전산망 1일 전송의 표 수: core-svc만(F-07-16 G-1, ADR-0434 결정 2·8)
     'peaket.purchase.v1.TicketStatsService': ['core-svc'],
     // 탈퇴 참여자: identity-svc만 부른다(ADR-0284 결정 1, docs/features/identity.md §8 '참여자 호출', docs/api/proto/README.md §3)
@@ -231,6 +237,8 @@ const GRPC = {
     'peaket.ticket.v1.AccountMergeCheckService': ['identity-svc'],
     // 팬 조회의 티켓·양도 읽기: ops-svc만(ticket.proto 머리 주석, SCR-066)
     'peaket.ticket.v1.FanTicketQueryService': ['ops-svc'],
+    // 파트너 홈 할 일 카드의 미처리 이상 표시 수: core-svc만(ticket/v1/partner_todo.proto 머리 주석, ADR-0506 결정 1, F-07-12-todo)
+    'peaket.ticket.v1.PartnerTodoQueryService': ['core-svc'],
     'peaket.ticket.v1.ScannerDeviceLookupService': ['identity-svc'],
     'peaket.ticket.v1.ScannerDeviceService': ['ops-svc'],
     'peaket.ticket.v1.TicketReclaimService': ['ops-svc'],
