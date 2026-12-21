@@ -133,6 +133,10 @@ export const identityV1Identity: Record<string, unknown> = {
                     "asn": {
                       "type": "int64",
                       "id": 11
+                    },
+                    "staff": {
+                      "type": "bool",
+                      "id": 13
                     }
                   }
                 },

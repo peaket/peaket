@@ -19,6 +19,7 @@ docs/api/proto/
   peaket/purchase/v1/refund.proto        purchase-svc: 회차 취소 일괄 환불 작업
   peaket/purchase/v1/fraud_cancellation.proto  purchase-svc: 부정 예매 운영자 취소(ops-svc만 부른다, 2026-11-05 ADR-0197)
   peaket/purchase/v1/account.proto       purchase-svc: 계정 병합 사전 확인, 예매 제한 반영, 우선 구매 권리 만들기(2026-10-31)
+  peaket/purchase/v1/quota.proto         purchase-svc: 입장 확정 전 1인 구매 한도 확인(2026-12-19, ADR-0498)
   peaket/core/v1/core.proto              core-svc: 판매 승인 결과, 게시물 조치와 신고 건 읽기, 계정 병합 사전 확인, CS 문의 기록과 예매 제한·부정 예매 소명 요청의 화면용 사본(support), 홈 구성·배너 올리기 주소·아티스트·공연장 찾기와 고치기·다른 이름(catalog), 알림 템플릿 제공자 제출·상태 확인(notify, 2026-12-02)
   peaket/image/v1/image.proto            image-worker: 이미지 처리(원본 확인, 다시 인코딩한 파생본 쓰기)
   peaket/seatmap/v1/seatmap.proto        seatmap-worker: 좌석맵 가져오기 해석(SVG·JSON·CSV를 배치로, 저장소 없음)

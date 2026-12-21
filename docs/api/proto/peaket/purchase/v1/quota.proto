@@ -1,0 +1,28 @@
+// purchase-svc가 제공하는 1인 구매 한도 확인 계약. 초안(추천 적용 2026-12-19), 안내는 docs/api/proto/README.md.
+// 정본: docs/features/queue-admission.md §6, docs/features/seat-hold.md §3, docs/planning/03-policies-glossary.md POL-011.
+// 부르는 쪽: queue-svc만. 입장 확정 전에 이 계정이 그 회차의 1인 한도를 이미 채웠는지 묻는다.
+// 조회 실패·기한 초과는 queue-svc가 통과로 처리하고 좌석 홀드·판매 확정 검증이 최종 방어선을 지킨다.
+syntax = "proto3";
+
+package peaket.purchase.v1;
+
+// 한도 확인. limit·used는 좌석 수다.
+service PurchaseQuotaService {
+  rpc CheckPurchaseQuota(CheckPurchaseQuotaRequest) returns (CheckPurchaseQuotaResponse);
+}
+
+message CheckPurchaseQuotaRequest {
+  // 확인할 계정(account_id, UUID)
+  string account_id = 1;
+  // 확인할 회차(event_id, UUID)
+  string event_id = 2;
+}
+
+message CheckPurchaseQuotaResponse {
+  // 이미 한도를 채웠으면 true(used >= limit)
+  bool exhausted = 1;
+  // 그 회차의 1인 한도(좌석맵 판 perAccountLimit)
+  int32 limit = 2;
+  // 지금까지 확정·결제대기로 잡힌 좌석 수(purchase_quota.used, 행이 없으면 0)
+  int32 used = 3;
+}

@@ -20,7 +20,7 @@ const require = createRequire(join(PKG, 'package.json'));
 const { parse } = require('yaml');
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
-const HOSTS = ['api', 'queue', 'partner-api', 'ops-api', 'scanner-api', 'queue-files', 'www'];
+const HOSTS = ['api', 'staff', 'queue', 'partner-api', 'ops-api', 'scanner-api', 'queue-files', 'www'];
 // 확장 칸 값(docs/api/guidelines.md '화면 호출의 작업 종류 표시'). 틀린 값이면 시간 초과가 없어 모든 요청이 바로 끝나므로 생성에서 막는다
 const TIMEOUT_KINDS = ['read', 'write', 'longpoll', 'queue-file', 'upload'];
 const FETCH_CACHES = ['default', 'no-store', 'reload', 'no-cache', 'force-cache', 'only-if-cached'];

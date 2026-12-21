@@ -350,7 +350,7 @@ export const getCreateStaffInvitationLookupUrl = () => {
 }
 
 /**
- * FR-046, POL-031, ADR-0051
+ * FR-046, POL-031, ADR-0051, ADR-0490
  * @summary 초대 내용 조회(SCR-050). 토큰은 링크의 URL 조각에서 꺼내 본문으로 보낸다
  */
 export const createStaffInvitationLookup = async (createStaffInvitationLookupBody?: CreateStaffInvitationLookupBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createStaffInvitationLookupResponseSuccess> => {
@@ -475,7 +475,7 @@ export const getCreateStaffInvitationAcceptanceUrl = () => {
 }
 
 /**
- * FR-046, POL-031, ADR-0051, 개인정보 보호법 §15①1호·§17①1호·§22①1호·2호. 역할은 초대에서 정해지고 본문으로 받지 않는다
+ * FR-046, POL-031, ADR-0051, ADR-0490, 개인정보 보호법 §15①1호·§17①1호·§22①1호·2호. 역할은 초대에서 정해지고 본문으로 받지 않는다
  * @summary 현장 스태프 초대 수락(본인확인 완료·검증 이메일 일치 계정, 동의 두 개, 24시간·1회용)
  */
 export const createStaffInvitationAcceptance = async (createStaffInvitationAcceptanceBody?: CreateStaffInvitationAcceptanceBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createStaffInvitationAcceptanceResponseSuccess> => {
@@ -590,7 +590,7 @@ export const getCreateDeviceApprovalLookupUrl = () => {
 }
 
 /**
- * FR-046, RFC 8628 §5.4 원격 피싱 대응, ADR-0051. 배정 파트너 이름(상호)과 배정 회차의 공연명은 싣지 않고, 화면이 배정의 eventId로 회차 공개 요약(GET /v1/events/{eventId})을 읽는다(소유자 결정 2026-10-30, open-items 78번, DeviceApprovalView)
+ * FR-046, RFC 8628 §5.4 원격 피싱 대응, ADR-0051, ADR-0490. 배정 파트너 이름(상호)과 배정 회차의 공연명은 싣지 않고, 화면이 배정의 eventId로 회차 공개 요약(GET /v1/events/{eventId})을 읽는다(소유자 결정 2026-10-30, open-items 78번, DeviceApprovalView)
  * @summary 승인할 스캐너 정보(SCR-051: 기기 이름·확인 코드·이 기기 파트너 회차의 내 유효 배정). 코드는 QR 링크의 URL 조각에서 꺼내 본문으로 보낸다
  */
 export const createDeviceApprovalLookup = async (createDeviceApprovalLookupBody?: CreateDeviceApprovalLookupBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createDeviceApprovalLookupResponseSuccess> => {
@@ -705,7 +705,7 @@ export const getCreateDeviceApprovalUrl = () => {
 }
 
 /**
- * FR-046, POL-031, ADR-0051. 승인하면 같은 기기·같은 계정의 이전 스캐너 세션을 끝낸다. 대리 승인 세션의 역할은 gate_staff
+ * FR-046, POL-031, ADR-0051, ADR-0490. 승인하면 같은 기기·같은 계정의 이전 스캐너 세션을 끝낸다. 대리 승인 세션의 역할은 gate_staff
  * @summary 스캐너 로그인 승인·거부(그 파트너 회차의 유효 배정만, 대리 승인은 책임자만)
  */
 export const createDeviceApproval = async (createDeviceApprovalBody?: CreateDeviceApprovalBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createDeviceApprovalResponseSuccess> => {
@@ -835,8 +835,8 @@ export const getCreateEventSubscriptionUrl = (eventId: string,) => {
 }
 
 /**
- * FR-004, FR-018, FR-040. 신청 알림이다. 밤(21:00~08:00 KST)에는 nightPush를 켠 사람에게만 웹 푸시를 보내고 끈 사람에게는 이메일만 보낸다. 취소표 알림은 같은 회차로 10분에 한 번 [가정], 신청 한 번에 최대 5번 [가정] 보내고 신청을 끝낸다(docs/design/d5 §9.1.1, 추천 적용 2026-10-14, ADR-0062). 취소표 알림 신청은 그 회차의 판매 종료(공연 시작 24시간 전)에 끝나고, 그 뒤의 CANCELLATION 신청은 410 sale-ended다(소유자 결정 2026-10-14, ADR-0064). 이미 있으면 nightPush만 바꾸고 200, 끝난 취소표 신청은 ACTIVE로 되돌리고 보낸 횟수를 0으로 한다. 오픈 알림 신청은 그 회차의 open_at 전까지만 받는다(뒤에는 410 open-passed). 웹 푸시는 그 계정에 살아 있는 웹 푸시 구독(POST /v1/push-subscriptions)이 있을 때만 가고 이메일은 늘 간다. 계정마다 살아 있는 신청은 200건 [가정]까지(추천 적용 2026-10-30, docs/features/notify.md §3)
- * @summary 알림 신청 켜기(오픈 알림·취소표 알림, Web Push·이메일)
+ * FR-004, FR-018, FR-040. 신청 알림이다. 채널은 WEB_PUSH(브라우저)·INBOX(계정 알림함)·PHONE(휴대폰 문자, 알림톡 대체 포함) 가운데 고르고, 이메일은 늘 보낸다. PHONE을 고르면 휴대폰 본인확인을 마친 계정이어야 한다. 밤(21:00~08:00 KST)에는 nightPush를 켠 사람에게만 웹 푸시를 보내고 끈 사람에게는 이메일만 보낸다. 취소표 알림은 같은 회차로 10분에 한 번 [가정], 신청 한 번에 최대 5번 [가정] 보내고 신청을 끝낸다(docs/design/d5 §9.1.1, 추천 적용 2026-10-14, ADR-0062). 취소표 알림 신청은 그 회차의 판매 종료(공연 시작 24시간 전)에 끝나고, 그 뒤의 CANCELLATION 신청은 410 sale-ended다(소유자 결정 2026-10-14, ADR-0064). 이미 있으면 nightPush와 channels를 바꾸고 200, 끝난 취소표 신청은 ACTIVE로 되돌리고 보낸 횟수를 0으로 한다. 오픈 알림 신청은 그 회차의 open_at 전까지만 받는다(뒤에는 410 open-passed). 웹 푸시는 그 계정에 살아 있는 웹 푸시 구독(POST /v1/push-subscriptions)이 있을 때만 가고 이메일은 늘 간다. 계정마다 살아 있는 신청은 200건 [가정]까지(추천 적용 2026-10-30, docs/features/notify.md §3)
+ * @summary 알림 신청 켜기(오픈 알림·취소표 알림, Web Push·계정 알림·휴대폰·이메일)
  */
 export const createEventSubscription = async (eventId: string,
     createEventSubscriptionBody: CreateEventSubscriptionBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createEventSubscriptionResponseSuccess> => {
@@ -903,7 +903,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateEventSubscriptionMutationVariables = {eventId: string;data: BodyType<CreateEventSubscriptionBody>}
 
     /**
- * @summary 알림 신청 켜기(오픈 알림·취소표 알림, Web Push·이메일)
+ * @summary 알림 신청 켜기(오픈 알림·취소표 알림, Web Push·계정 알림·휴대폰·이메일)
  */
 export const useCreateEventSubscription = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | Problem | TooManyRequestsResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEventSubscription>>, TError,CreateEventSubscriptionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
@@ -2230,6 +2230,97 @@ export const useCreateIdentityAccessToken = <TError = ErrorType<UnauthorizedResp
         TContext
       > => {
       return useMutation(getCreateIdentityAccessTokenMutationOptions(options), queryClient);
+    }
+    export type createStaffIdentityAccessTokenResponse204 = {
+  data: void
+  status: 204
+}
+
+export type createStaffIdentityAccessTokenResponse401 = {
+  data: ProblemResponse
+  status: 401
+}
+
+export type createStaffIdentityAccessTokenResponseSuccess = (createStaffIdentityAccessTokenResponse204) & {
+  headers: Headers;
+};
+export type createStaffIdentityAccessTokenResponseError = (createStaffIdentityAccessTokenResponse401) & {
+  headers: Headers;
+};
+
+export const getCreateStaffIdentityAccessTokenUrl = () => {
+
+
+
+
+  return `/v1/staff/identity/access-tokens`
+}
+
+/**
+ * ADR-0490. 스태프 웹 세션의 리프레시 토큰을 회전하고 aud=staff 액세스 토큰을 새로 준다. 팬 토큰·쿠키와 이름·호스트·aud를 나눈다
+ * @summary 현장 스태프 액세스 토큰 갱신(스태프 호스트 전용 리프레시 쿠키)
+ */
+export const createStaffIdentityAccessToken = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<createStaffIdentityAccessTokenResponseSuccess> => {
+
+  return orvalFetch<createStaffIdentityAccessTokenResponseSuccess>(getCreateStaffIdentityAccessTokenUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateStaffIdentityAccessTokenMutationKey = () => ['createStaffIdentityAccessToken'] as const;
+
+export const getCreateStaffIdentityAccessTokenMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createStaffIdentityAccessToken>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createStaffIdentityAccessToken>>, TError,void, TContext> => {
+
+const mutationKey = getCreateStaffIdentityAccessTokenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createStaffIdentityAccessToken>>, void> = () => {
+
+
+          return  createStaffIdentityAccessToken(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateStaffIdentityAccessTokenMutationResult = NonNullable<Awaited<ReturnType<typeof createStaffIdentityAccessToken>>>
+
+    export type CreateStaffIdentityAccessTokenMutationError = ErrorType<ProblemResponse>
+
+
+    /**
+ * @summary 현장 스태프 액세스 토큰 갱신(스태프 호스트 전용 리프레시 쿠키)
+ */
+export const useCreateStaffIdentityAccessToken = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createStaffIdentityAccessToken>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createStaffIdentityAccessToken>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getCreateStaffIdentityAccessTokenMutationOptions(options), queryClient);
     }
     export type getIdentitySessionsResponse200 = {
   data: GetIdentitySessions200

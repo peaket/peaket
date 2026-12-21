@@ -8,7 +8,7 @@ import { RetryBudget, retryDelayMs, type Random } from './retry';
 import type { PurchaseSigner } from './purchase/signer';
 
 /** API 호스트(openapi x-peaket-gateways·경로 servers, docs/api/guidelines.md §10) */
-export type Host = 'api' | 'queue' | 'partner-api' | 'ops-api' | 'scanner-api' | 'queue-files' | 'www';
+export type Host = 'api' | 'staff' | 'queue' | 'partner-api' | 'ops-api' | 'scanner-api' | 'queue-files' | 'www';
 
 /** 작업 종류마다 시간 초과(§4.1 '시간 초과'): 읽기 10초, 쓰기 15초, 결제 결과 롱 폴링 30초, 대기 상태 파일 5초, 올리기 120초 [가정] */
 export const TIMEOUT_MS = { read: 10_000, write: 15_000, longpoll: 30_000, 'queue-file': 5_000, upload: 120_000 } as const;
@@ -79,6 +79,8 @@ export interface RequestOptions {
   idempotencyKey?: string;
   /** 화면을 떠날 때의 취소 신호 */
   signal?: AbortSignal;
+  /** 페이지가 내려가도 요청을 이어 보내게 fetch에 keepalive를 단다(프레즌스 숨김 알림 등 작은 서명 요청) */
+  keepalive?: boolean;
   headers?: Record<string, string>;
   /** 고칠 자원의 판(읽은 응답의 ETag 그대로, 예 '"7"'). ifMatch 작업에 필수(docs/api/guidelines.md §12) */
   ifMatch?: string;
@@ -179,6 +181,7 @@ export function createApiClient(opts: ClientOptions) {
     if (op.purchaseSigned && !o.purchase) throw new TypeError(`구매 세션 서명기(purchase)가 있어야 한다: ${opKey(op)}`);
     if (!op.purchaseSigned && o.purchase) throw new TypeError(`서명하지 않는 작업에 구매 세션 서명기를 넘겼다: ${opKey(op)}`);
     if (o.timeoutMs !== undefined && !(Number.isSafeInteger(o.timeoutMs) && o.timeoutMs > 0)) throw new TypeError(`시간 한도(timeoutMs)는 양의 정수 ms다: ${opKey(op)}`);
+    if (o.keepalive !== undefined && typeof o.keepalive !== 'boolean') throw new TypeError(`keepalive는 boolean이다: ${opKey(op)}`);
     const limitMs = o.timeoutMs ?? TIMEOUT_MS[op.kind];
     const base = opts.baseUrls[op.host];
     if (!base) throw new TypeError(`호스트 ${op.host}의 기본 주소가 없다`);
@@ -234,7 +237,7 @@ export function createApiClient(opts: ClientOptions) {
         };
         let res: Response;
         try {
-          res = await doFetch(url, { method: op.method, headers: sent, body, credentials: credentialsFor(op.host, op), redirect: 'error', signal, ...(op.cache ? { cache: op.cache } : {}) });
+          res = await doFetch(url, { method: op.method, headers: sent, body, credentials: credentialsFor(op.host, op), redirect: 'error', signal, ...(op.cache ? { cache: op.cache } : {}), ...(o.keepalive === true ? { keepalive: true } : {}) });
         } catch (err) {
           release();
           // 화면을 떠나 끊긴 것은 다시 보내지 않는다. 네트워크 오류·시간 초과는 다시 보낼 수 있다

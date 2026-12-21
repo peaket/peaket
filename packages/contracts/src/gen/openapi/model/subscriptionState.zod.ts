@@ -19,6 +19,7 @@ export const SubscriptionState = zod.object({
   "open": zod.boolean().optional().describe('오픈 알림 신청'),
   "cancellation": zod.boolean().optional().describe('취소표 알림 신청(끝난 신청도 true, 상태는 cancellationStatus)'),
   "nightPush": zod.boolean().optional(),
+  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 휴대폰 문자(알림톡 대체 포함)다(추천 적용 2026-12-18, ADR-0487). 이메일은 늘 보낸다')).optional().describe('고른 알림 채널. 없으면 기본값(웹 푸시·계정 알림함)'),
   "cancellationStatus": zod.union([zod.literal('ACTIVE'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('취소표 알림 신청이 없으면 null'),
   "endReason": zod.union([zod.literal('SENT_MAX'),zod.literal('BOOKED'),zod.literal('SALE_ENDED'),zod.literal(null)]).nullish().describe('SENT_MAX는 5번 [가정] 보냄, BOOKED는 그 회차 예매, SALE_ENDED는 판매 종료. SALE_ENDED면 화면에 [다시 신청]을 보이지 않는다'),
   "sentCount": zod.int().min(subscriptionStateSentCountMin).optional().describe('취소표 알림을 보낸 횟수')

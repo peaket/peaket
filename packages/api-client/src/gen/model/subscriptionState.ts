@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { SubscriptionChannel } from './subscriptionChannel';
 import type { SubscriptionStateCancellationStatus } from './subscriptionStateCancellationStatus';
 import type { SubscriptionStateEndReason } from './subscriptionStateEndReason';
 
@@ -22,6 +23,8 @@ export interface SubscriptionState {
   /** 취소표 알림 신청(끝난 신청도 true, 상태는 cancellationStatus) */
   cancellation?: boolean;
   nightPush?: boolean;
+  /** 고른 알림 채널. 없으면 기본값(웹 푸시·계정 알림함) */
+  channels?: SubscriptionChannel[];
   /**
      * 취소표 알림 신청이 없으면 null
      * @nullable

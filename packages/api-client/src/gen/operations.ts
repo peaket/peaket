@@ -4,6 +4,8 @@ import type { Operation } from '../client';
 
 /** 작업 이름(operationId, docs/api/guidelines.md §10) */
 export type OperationId =
+  | 'createAdmissionDevice'
+  | 'createAdmissionDeviceActivation'
   | 'createAppeal'
   | 'createCancellationAccount'
   | 'createCompensationAccount'
@@ -12,6 +14,7 @@ export type OperationId =
   | 'createEventHold'
   | 'createEventReview'
   | 'createEventSubscription'
+  | 'createHoldCheckoutGrace'
   | 'createHoldExtension'
   | 'createIdentityAccessToken'
   | 'createIdentityBoothReverification'
@@ -205,6 +208,7 @@ export type OperationId =
   | 'createShopOrderPayment'
   | 'createShopOrderPaymentAcceptance'
   | 'createShopOrderReturn'
+  | 'createStaffIdentityAccessToken'
   | 'createStaffInvitationAcceptance'
   | 'createStaffInvitationLookup'
   | 'createStaffInvitationRejection'
@@ -219,6 +223,7 @@ export type OperationId =
   | 'createTransferRecipientLookup'
   | 'createTransferRejection'
   | 'createTransferWithdrawal'
+  | 'deleteAdmissionDevice'
   | 'deleteEventPurchaseSession'
   | 'deleteEventSubscriptions'
   | 'deleteHold'
@@ -351,6 +356,7 @@ export type OperationId =
   | 'getTicket'
   | 'getTicketCancellationQuote'
   | 'getTransfer'
+  | 'listAdmissionDevices'
   | 'listAppeals'
   | 'listCompensations'
   | 'listEventReviews'
@@ -422,6 +428,7 @@ export type OperationId =
   | 'listTickets'
   | 'listTransfers'
   | 'listWishes'
+  | 'putEventPurchaseSessionPresence'
   | 'putIdentityConsent'
   | 'putOpsAdminAccountRole'
   | 'putOpsArtistAliases'
@@ -442,6 +449,7 @@ export type OperationId =
   | 'receiveSesSnsWebhook'
   | 'receiveSolapiWebhook'
   | 'receiveTossWebhook'
+  | 'updateHoldSeats'
   | 'updateIdentityProfile'
   | 'updateOpsCase'
   | 'updateOpsDecision'
@@ -457,6 +465,8 @@ export type OperationId =
 
 /** 작업 서술 표(docs/frontend.md §4.1). 화면은 OPERATIONS.<작업 이름>을 api-client의 request에 넘기거나, 생성 훅을 쓴다 */
 export const OPERATIONS = {
+  createAdmissionDevice: {operationId: "createAdmissionDevice",method: "POST",path: "/v1/admission-devices",host: "api",kind: "write",cookie: true},
+  createAdmissionDeviceActivation: {operationId: "createAdmissionDeviceActivation",method: "POST",path: "/v1/admission-devices/{deviceId}/activation",host: "api",kind: "write",cookie: true},
   createAppeal: {operationId: "createAppeal",method: "POST",path: "/v1/appeals",host: "api",kind: "write",idempotent: true,cookie: true},
   createCancellationAccount: {operationId: "createCancellationAccount",method: "POST",path: "/v1/cancellations/{cancellationId}/account",host: "api",kind: "write",idempotent: true,cookie: true},
   createCompensationAccount: {operationId: "createCompensationAccount",method: "POST",path: "/v1/compensations/{compensationId}/account",host: "api",kind: "write",idempotent: true,cookie: true},
@@ -465,6 +475,7 @@ export const OPERATIONS = {
   createEventHold: {operationId: "createEventHold",method: "POST",path: "/v1/events/{eventId}/holds",host: "api",kind: "write",idempotent: true,cookie: true,purchaseSigned: true},
   createEventReview: {operationId: "createEventReview",method: "POST",path: "/v1/events/{eventId}/reviews",host: "api",kind: "write",idempotent: true,cookie: true},
   createEventSubscription: {operationId: "createEventSubscription",method: "POST",path: "/v1/events/{eventId}/subscriptions",host: "api",kind: "write",cookie: true},
+  createHoldCheckoutGrace: {operationId: "createHoldCheckoutGrace",method: "POST",path: "/v1/holds/{holdId}/checkout-grace",host: "api",kind: "write",cookie: true,purchaseSigned: true},
   createHoldExtension: {operationId: "createHoldExtension",method: "POST",path: "/v1/holds/{holdId}/extension",host: "api",kind: "write",cookie: true,purchaseSigned: true},
   createIdentityAccessToken: {operationId: "createIdentityAccessToken",method: "POST",path: "/v1/identity/access-tokens",host: "api",kind: "write",cookie: true},
   createIdentityBoothReverification: {operationId: "createIdentityBoothReverification",method: "POST",path: "/v1/identity/booth-reverifications",host: "api",kind: "write",cookie: true},
@@ -658,6 +669,7 @@ export const OPERATIONS = {
   createShopOrderPayment: {operationId: "createShopOrderPayment",method: "POST",path: "/v1/shop/orders/{orderId}/payments",host: "api",kind: "write",idempotent: true,cookie: true},
   createShopOrderPaymentAcceptance: {operationId: "createShopOrderPaymentAcceptance",method: "POST",path: "/v1/shop/orders/{orderId}/payment-acceptance",host: "api",kind: "write",idempotent: true,cookie: true},
   createShopOrderReturn: {operationId: "createShopOrderReturn",method: "POST",path: "/v1/shop/orders/{orderId}/returns",host: "api",kind: "write",idempotent: true,cookie: true},
+  createStaffIdentityAccessToken: {operationId: "createStaffIdentityAccessToken",method: "POST",path: "/v1/staff/identity/access-tokens",host: "api",kind: "write",cookie: true},
   createStaffInvitationAcceptance: {operationId: "createStaffInvitationAcceptance",method: "POST",path: "/v1/staff-invitation-acceptances",host: "api",kind: "write",cookie: true},
   createStaffInvitationLookup: {operationId: "createStaffInvitationLookup",method: "POST",path: "/v1/staff-invitation-lookups",host: "api",kind: "write",cookie: true},
   createStaffInvitationRejection: {operationId: "createStaffInvitationRejection",method: "POST",path: "/v1/staff-invitation-rejections",host: "api",kind: "write",cookie: true},
@@ -672,6 +684,7 @@ export const OPERATIONS = {
   createTransferRecipientLookup: {operationId: "createTransferRecipientLookup",method: "POST",path: "/v1/transfer-recipient-lookups",host: "api",kind: "write",cookie: true},
   createTransferRejection: {operationId: "createTransferRejection",method: "POST",path: "/v1/transfers/{offerId}/rejection",host: "api",kind: "write",idempotent: true,cookie: true},
   createTransferWithdrawal: {operationId: "createTransferWithdrawal",method: "POST",path: "/v1/transfers/{offerId}/withdrawal",host: "api",kind: "write",idempotent: true,cookie: true},
+  deleteAdmissionDevice: {operationId: "deleteAdmissionDevice",method: "DELETE",path: "/v1/admission-devices/{deviceId}",host: "api",kind: "write",cookie: true},
   deleteEventPurchaseSession: {operationId: "deleteEventPurchaseSession",method: "DELETE",path: "/v1/events/{eventId}/purchase-session",host: "api",kind: "write",cookie: true,purchaseSigned: true},
   deleteEventSubscriptions: {operationId: "deleteEventSubscriptions",method: "DELETE",path: "/v1/events/{eventId}/subscriptions",host: "api",kind: "write",cookie: true,query: ["kind"]},
   deleteHold: {operationId: "deleteHold",method: "DELETE",path: "/v1/holds/{holdId}",host: "api",kind: "write",cookie: true,purchaseSigned: true},
@@ -804,6 +817,7 @@ export const OPERATIONS = {
   getTicket: {operationId: "getTicket",method: "GET",path: "/v1/tickets/{ticketId}",host: "api",kind: "read",cookie: true},
   getTicketCancellationQuote: {operationId: "getTicketCancellationQuote",method: "GET",path: "/v1/tickets/{ticketId}/cancellation-quote",host: "api",kind: "read",cookie: true},
   getTransfer: {operationId: "getTransfer",method: "GET",path: "/v1/transfers/{offerId}",host: "api",kind: "read",cookie: true},
+  listAdmissionDevices: {operationId: "listAdmissionDevices",method: "GET",path: "/v1/admission-devices",host: "api",kind: "read",cookie: true},
   listAppeals: {operationId: "listAppeals",method: "GET",path: "/v1/appeals",host: "api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listCompensations: {operationId: "listCompensations",method: "GET",path: "/v1/compensations",host: "api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listEventReviews: {operationId: "listEventReviews",method: "GET",path: "/v1/events/{eventId}/reviews",host: "api",kind: "read",cookie: true,query: ["cursor","limit","sort"]},
@@ -875,6 +889,7 @@ export const OPERATIONS = {
   listTickets: {operationId: "listTickets",method: "GET",path: "/v1/tickets",host: "api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listTransfers: {operationId: "listTransfers",method: "GET",path: "/v1/transfers",host: "api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listWishes: {operationId: "listWishes",method: "GET",path: "/v1/wishes",host: "api",kind: "read",cookie: true,query: ["cursor","limit","productionIds"]},
+  putEventPurchaseSessionPresence: {operationId: "putEventPurchaseSessionPresence",method: "PUT",path: "/v1/events/{eventId}/purchase-session",host: "api",kind: "write",cookie: true,purchaseSigned: true},
   putIdentityConsent: {operationId: "putIdentityConsent",method: "PUT",path: "/v1/identity/consents/{kind}",host: "api",kind: "write",cookie: true},
   putOpsAdminAccountRole: {operationId: "putOpsAdminAccountRole",method: "PUT",path: "/v1/ops/admin-accounts/{adminAccountId}/role",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   putOpsArtistAliases: {operationId: "putOpsArtistAliases",method: "PUT",path: "/v1/ops/artists/{artistId}/aliases",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
@@ -895,6 +910,7 @@ export const OPERATIONS = {
   receiveSesSnsWebhook: {operationId: "receiveSesSnsWebhook",method: "POST",path: "/v1/notify-webhooks/ses",host: "partner-api",kind: "write",cookie: false},
   receiveSolapiWebhook: {operationId: "receiveSolapiWebhook",method: "POST",path: "/v1/notify-webhooks/solapi",host: "partner-api",kind: "write",cookie: false},
   receiveTossWebhook: {operationId: "receiveTossWebhook",method: "POST",path: "/v1/webhooks/toss",host: "partner-api",kind: "write",cookie: false},
+  updateHoldSeats: {operationId: "updateHoldSeats",method: "PATCH",path: "/v1/holds/{holdId}/seats",host: "api",kind: "write",cookie: true,purchaseSigned: true},
   updateIdentityProfile: {operationId: "updateIdentityProfile",method: "PATCH",path: "/v1/identity/profile",host: "api",kind: "write",cookie: true},
   updateOpsCase: {operationId: "updateOpsCase",method: "PATCH",path: "/v1/ops/cases/{caseId}",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   updateOpsDecision: {operationId: "updateOpsDecision",method: "PATCH",path: "/v1/ops/decisions/{decisionId}",host: "ops-api",kind: "write",cookie: true,ifMatch: true},

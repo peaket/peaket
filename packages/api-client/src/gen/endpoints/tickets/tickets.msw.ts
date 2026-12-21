@@ -24,11 +24,15 @@ import type {
 } from 'msw';
 
 import type {
+  AdmissionDevice,
   Cancellation,
   CancellationDetail,
   CancellationQuote,
   Compensation,
   CompensationPage,
+  CreateAdmissionDevice201,
+  CreateAdmissionDeviceActivation200,
+  CreateAdmissionDeviceBody,
   CreateTicketAddon201,
   CreateTicketAddonBody,
   CreateTicketBoothRequest201,
@@ -38,6 +42,8 @@ import type {
   CreateTicketDeviceKeyBody,
   CreateTicketTransferBody,
   CreateTransferRecipientLookupBody,
+  DeleteAdmissionDevice200,
+  ListAdmissionDevices200,
   ListTickets200,
   RecipientLookupResult,
   RefundAccount,
@@ -47,6 +53,16 @@ import type {
   TransferOfferPage
 } from '../../model';
 
+
+export const getListAdmissionDevicesResponseMock = (overrideResponse: Partial<Extract<ListAdmissionDevices200, object>> = {}): ListAdmissionDevices200 => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({deviceId: faker.string.uuid(), keyId: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 1, max: 60}}), platform: faker.helpers.arrayElement(['mobile','tablet','desktop'] as const), active: faker.datatype.boolean(), createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z', lastUsedAt: faker.date.past().toISOString().slice(0, 19) + 'Z'})), ...overrideResponse})
+
+export const getCreateAdmissionDeviceResponseMock = (overrideResponse: Partial<Extract<CreateAdmissionDevice201, object>> = {}): CreateAdmissionDevice201 => ({device: {deviceId: faker.string.uuid(), keyId: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 1, max: 60}}), platform: faker.helpers.arrayElement(['mobile','tablet','desktop'] as const), active: faker.datatype.boolean(), createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z', lastUsedAt: faker.date.past().toISOString().slice(0, 19) + 'Z'}, replacedDeviceId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), reboundTicketCount: faker.number.int({min: 0}), frozenTicketCount: faker.number.int({min: 0}), ...overrideResponse})
+
+export const getCreateAdmissionDeviceActivationResponseMock = (overrideResponse: Partial<Extract<CreateAdmissionDeviceActivation200, object>> = {}): CreateAdmissionDeviceActivation200 => ({device: {deviceId: faker.string.uuid(), keyId: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 1, max: 60}}), platform: faker.helpers.arrayElement(['mobile','tablet','desktop'] as const), active: faker.datatype.boolean(), createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z', lastUsedAt: faker.date.past().toISOString().slice(0, 19) + 'Z'}, reboundTicketCount: faker.number.int({min: 0}), frozenTicketCount: faker.number.int({min: 0}), ...overrideResponse})
+
+export const getDeleteAdmissionDeviceResponseAdmissionDeviceMock = (overrideResponse: Partial<AdmissionDevice> = {}): AdmissionDevice => ({...{deviceId: faker.string.uuid(), keyId: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 1, max: 60}}), platform: faker.helpers.arrayElement(['mobile','tablet','desktop'] as const), active: faker.datatype.boolean(), createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z', lastUsedAt: faker.date.past().toISOString().slice(0, 19) + 'Z'}, ...overrideResponse});
+
+export const getDeleteAdmissionDeviceResponseMock = (overrideResponse: Partial<Extract<DeleteAdmissionDevice200, object>> = {}): DeleteAdmissionDevice200 => ({removedDeviceId: faker.string.uuid(), activeDevice: faker.helpers.arrayElement([{...getDeleteAdmissionDeviceResponseAdmissionDeviceMock()},null,]), revokedTicketCount: faker.number.int({min: 0}), ...overrideResponse})
 
 export const getListTicketsResponseMock = (overrideResponse: Partial<Extract<ListTickets200, object>> = {}): ListTickets200 => ({items: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({ticketId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), eventId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), seatLabel: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), gateZone: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['ISSUED','ACTIVE','TRANSFER_PENDING','CANCEL_REQUESTED','REFUNDED','FLAGGED','VOIDED'] as const), undefined]), transferable: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), transferLocked: faker.datatype.boolean(), transferLockExpiresAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), transferDeadline: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), cancelDeadline: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), eventTitle: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), placeName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), eventStartsAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), entryOpensAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), receivedFromNickname: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), bookingNumber: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), pendingTransfer: faker.helpers.arrayElement([{offerId: faker.string.alpha({length: {min: 10, max: 20}}), expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z'},null,]), enteredAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), seller: faker.helpers.arrayElement([{legalName: faker.string.alpha({length: {min: 10, max: 20}}), representative: faker.string.alpha({length: {min: 10, max: 20}}), address: faker.string.alpha({length: {min: 10, max: 20}}), phone: faker.string.alpha({length: {min: 10, max: 20}}), email: faker.internet.email(), businessRegNo: faker.string.alpha({length: {min: 10, max: 20}}), mailOrderReportNo: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), exemptionBasis: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined])}, undefined])})), undefined]), nextCursor: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
 
@@ -82,6 +98,54 @@ export const getListCompensationsResponseMock = (overrideResponse: Partial<Extra
 
 export const getGetCompensationResponseMock = (overrideResponse: Partial<Extract<Compensation, object>> = {}): Compensation => ({compensationId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), orderId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), amount: faker.helpers.arrayElement([faker.number.int(), undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['ACCOUNT_PENDING','REQUESTED','PAID','FAILED'] as const), undefined]), accountLast4: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), eventId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.helpers.arrayElement(['ORGANIZER','CONTENT_CHANGE'] as const), undefined]), createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), ...overrideResponse})
 
+
+export const getListAdmissionDevicesMockHandler = (overrideResponse?: ListAdmissionDevices200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ListAdmissionDevices200> | ListAdmissionDevices200), options?: RequestHandlerOptions) => {
+  return http.get('*/v1/admission-devices', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListAdmissionDevicesResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getCreateAdmissionDeviceMockHandler = (overrideResponse?: CreateAdmissionDevice201 | ((info: Parameters<HttpResponseResolver<PathParams, CreateAdmissionDeviceBody>>[0]) => Promise<CreateAdmissionDevice201> | CreateAdmissionDevice201), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, CreateAdmissionDeviceBody>('*/v1/admission-devices', async (info: Parameters<HttpResponseResolver<PathParams, CreateAdmissionDeviceBody>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateAdmissionDeviceResponseMock(),
+      { status: 201
+      })
+  }, options)
+}
+
+export const getCreateAdmissionDeviceActivationMockHandler = (overrideResponse?: CreateAdmissionDeviceActivation200 | ((info: Parameters<HttpResponseResolver<{ deviceId: string }>>[0]) => Promise<CreateAdmissionDeviceActivation200> | CreateAdmissionDeviceActivation200), options?: RequestHandlerOptions) => {
+  return http.post<{ deviceId: string }>('*/v1/admission-devices/:deviceId/activation', async (info: Parameters<HttpResponseResolver<{ deviceId: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateAdmissionDeviceActivationResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getDeleteAdmissionDeviceMockHandler = (overrideResponse?: DeleteAdmissionDevice200 | ((info: Parameters<HttpResponseResolver<{ deviceId: string }>>[0]) => Promise<DeleteAdmissionDevice200> | DeleteAdmissionDevice200), options?: RequestHandlerOptions) => {
+  return http.delete<{ deviceId: string }>('*/v1/admission-devices/:deviceId', async (info: Parameters<HttpResponseResolver<{ deviceId: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getDeleteAdmissionDeviceResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 
 export const getListTicketsMockHandler = (overrideResponse?: ListTickets200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ListTickets200> | ListTickets200), options?: RequestHandlerOptions) => {
   return http.get('*/v1/tickets', async (info: Parameters<HttpResponseResolver>[0]) => {
@@ -327,6 +391,10 @@ export const getGetCompensationMockHandler = (overrideResponse?: Compensation | 
   }, options)
 }
 export const getTicketsMock = () => [
+  getListAdmissionDevicesMockHandler(),
+  getCreateAdmissionDeviceMockHandler(),
+  getCreateAdmissionDeviceActivationMockHandler(),
+  getDeleteAdmissionDeviceMockHandler(),
   getListTicketsMockHandler(),
   getCreateTicketDeviceKeyMockHandler(),
   getCreateTicketBoothRequestMockHandler(),

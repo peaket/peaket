@@ -24,6 +24,4 @@ export interface FanAccountSummary {
   signupCompleted: boolean;
   /** 휴대폰 본인확인 기록이 있다. 액세스 토큰의 ticket:buy와 같은 출처다(identity §5) */
   verified: boolean;
-  /** 지금 ASSIGNED인 현장 스태프 배정이 있다(계정 메뉴의 '현장 근무', SCR-061) */
-  hasStaffAssignment: boolean;
 }

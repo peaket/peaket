@@ -217,6 +217,7 @@ export const CreateEventHoldResponse = zod.object({
   "expiresAt": zod.iso.datetime({"offset":true}),
   "extendable": zod.boolean(),
   "fencingToken": zod.int().min(1),
+  "sessionExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('예매 세션 TTL 만료 시각(첫 사용 + 25분에 1회 연장·1회 결제 진입 3분이 더해질 수 있다). 화면의 세션 타이머는 이 값으로 맞춘다'),
   "frozen": zod.boolean().optional().describe('참이면 시간이 흐르지 않는다(새 결제 일시 정지로 멈췄거나 결제 접수 뒤 묶였다). 화면은 타이머로 만료 처리하지 않고 다시 읽는다(ADR-0254, BUILD_ORDER HOT-358 리뷰 H3)'),
   "assignResult": zod.enum(['FIRST', 'FIRST_SPLIT', 'SECOND', 'SECOND_SPLIT']).optional().describe('좌석 자동 배정 결과 유형(ADR-0043). 직접 선택 공연은 없음')
 })
@@ -238,6 +239,28 @@ export const DeleteEventPurchaseSessionHeader = zod.object({
 })
 
 export const DeleteEventPurchaseSessionResponse = zod.void()
+
+/**
+ * 구매 세션 요청 서명 필수(X-Purchase-Seq·X-Purchase-Mac, 입장 토큰 머리). 화면이 보이는 동안 하트비트(visible true), 숨기거나 떠날 때(visible false) 서버 시각으로 프레즌스 기한을 기록한다. 보이는 화면의 하트비트가 끊기거나 숨김 유예가 지나면 구매 세션 정리 반복이 LEFT로 세션을 끝내고 홀드·입장 자리를 푼다. Paying 세션은 프레즌스로 끝내지 않는다. 이미 끝난 세션·회차 불일치는 각각 401·403, 좌석 Redis 장애는 503이다
+ * @summary 구매 세션 화면 가시성 알림(보임 하트비트·숨김 유예)
+ */
+export const PutEventPurchaseSessionPresenceParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+
+
+
+export const PutEventPurchaseSessionPresenceHeader = zod.object({
+  "X-Purchase-Seq": zod.int().min(1).describe('구매 세션 요청 일련번호. 요청마다 1씩 올리고 서버는 마지막 번호보다 큰 것만 받는다(ADR-0050 결정 8)'),
+  "X-Purchase-Mac": zod.string().describe('HMAC-SHA256(구매 세션 요청 인증 키, 이어 붙인 입력)의 채움 없는 base64url. 입력은 메서드, LF, 경로와 쿼리(호스트 없음), LF, 일련번호(10진수), LF, base64url(SHA-256(본문 바이트))를 이은 UTF-8 바이트다. 키는 HKDF-SHA256(ECDH 공유 비밀, salt = 입장 토큰 jti, info = PEAKET-purchase-v1, 출력 32바이트)로 만든 32바이트 HMAC-SHA256 키이고(그래서 MAC은 32바이트, base64url 43자), 브라우저는 추출 불가 키로 IndexedDB에 두어 결제창 복귀·새로고침에도 이어 쓴다(추천 적용 2026-10-21, ADR-0079 결정 6, docs/frontend.md §5.3). 머리가 없거나 형식이 틀리거나 MAC이 맞지 않으면 401 purchase-signature-invalid, 일련번호가 그 구매 세션의 마지막 번호보다 크지 않으면 401 purchase-seq-reused다(BAS-040)')
+})
+
+export const PutEventPurchaseSessionPresenceBody = zod.object({
+  "visible": zod.boolean().describe('화면이 보이면 true, 숨겨졌거나 이탈했으면 false')
+}).strict().describe('구매 세션 화면이 보이는지 알린다. 보이면 하트비트, 숨김은 페이지 숨김·이탈 유예 신호다(서버가 시각을 판정한다)')
+
+export const PutEventPurchaseSessionPresenceResponse = zod.void()
 
 /**
  * FR-010(docs/design/d5 §1.6 26번, docs/frontend.md §6.2 29번, BUILD_ORDER BAS-042). 읽기라 구매 세션 요청 서명은 없고 입장 토큰 머리만 받는다(docs/frontend.md §4.1 '구매 세션'). purchase-svc는 요청한 구매 세션에 적힌 holdId에서만 찾는다(남의 holdId와 없는 holdId는 같은 404). 만료된 홀드는 404다(좌석은 이미 놓였다). 읽기는 구매 세션의 무활동 시간을 늘리지 않는다(서명 없는 요청으로 세션을 살려 두지 못하게). Cache-Control: no-store
@@ -264,6 +287,7 @@ export const GetHoldResponse = zod.object({
   "expiresAt": zod.iso.datetime({"offset":true}),
   "extendable": zod.boolean(),
   "fencingToken": zod.int().min(1),
+  "sessionExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('예매 세션 TTL 만료 시각(첫 사용 + 25분에 1회 연장·1회 결제 진입 3분이 더해질 수 있다). 화면의 세션 타이머는 이 값으로 맞춘다'),
   "frozen": zod.boolean().optional().describe('참이면 시간이 흐르지 않는다(새 결제 일시 정지로 멈췄거나 결제 접수 뒤 묶였다). 화면은 타이머로 만료 처리하지 않고 다시 읽는다(ADR-0254, BUILD_ORDER HOT-358 리뷰 H3)'),
   "assignResult": zod.enum(['FIRST', 'FIRST_SPLIT', 'SECOND', 'SECOND_SPLIT']).optional().describe('좌석 자동 배정 결과 유형(ADR-0043). 직접 선택 공연은 없음')
 })
@@ -285,6 +309,61 @@ export const DeleteHoldHeader = zod.object({
 })
 
 export const DeleteHoldResponse = zod.void()
+
+/**
+ * FR-010, docs/features/seat-hold.md §3 '홀드 좌석 변경'. 기존 holdId 안에서 좌석 집합을 원자적으로 바꾼다. 구매 세션 요청 서명 필수. 해제·연장과 같이 그 구매 세션의 holdId만 찾고 Lua가 소유를 다시 대조한다. 추가 좌석은 기존 홀드의 heldAt·expiresAt·ext·lim을 복사하고 새 펜싱 토큰을 받는다(추가로 TTL을 늘리지 않는다). 제거 좌석은 기존 해제와 같은 부수효과(30초 재홀드 대기·RELEASED 사건)다. pin·ordAt·rem이 있는 결제·주문·일시정지 홀드는 바꿀 수 없다(409 hold-in-payment). 판매 종료 뒤 추가는 410, 제거는 허용한다. 마지막 좌석까지 제거하면 기존 해제와 같이 풀고 204로 답한다.
+ * @summary 홀드 좌석 추가·제거(클릭 즉시 홀드/해제)
+ */
+export const UpdateHoldSeatsParams = zod.object({
+  "holdId": zod.string()
+})
+
+
+
+
+export const UpdateHoldSeatsHeader = zod.object({
+  "X-Purchase-Seq": zod.int().min(1).describe('구매 세션 요청 일련번호. 요청마다 1씩 올리고 서버는 마지막 번호보다 큰 것만 받는다(ADR-0050 결정 8)'),
+  "X-Purchase-Mac": zod.string().describe('HMAC-SHA256(구매 세션 요청 인증 키, 이어 붙인 입력)의 채움 없는 base64url. 입력은 메서드, LF, 경로와 쿼리(호스트 없음), LF, 일련번호(10진수), LF, base64url(SHA-256(본문 바이트))를 이은 UTF-8 바이트다. 키는 HKDF-SHA256(ECDH 공유 비밀, salt = 입장 토큰 jti, info = PEAKET-purchase-v1, 출력 32바이트)로 만든 32바이트 HMAC-SHA256 키이고(그래서 MAC은 32바이트, base64url 43자), 브라우저는 추출 불가 키로 IndexedDB에 두어 결제창 복귀·새로고침에도 이어 쓴다(추천 적용 2026-10-21, ADR-0079 결정 6, docs/frontend.md §5.3). 머리가 없거나 형식이 틀리거나 MAC이 맞지 않으면 401 purchase-signature-invalid, 일련번호가 그 구매 세션의 마지막 번호보다 크지 않으면 401 purchase-seq-reused다(BAS-040)')
+})
+
+export const updateHoldSeatsBodyAddItemRegExp = new RegExp('^[A-Za-z0-9_-]{1,64}$');
+export const updateHoldSeatsBodyAddMax = 10;
+
+export const updateHoldSeatsBodyRemoveItemRegExp = new RegExp('^[A-Za-z0-9_-]{1,64}$');
+export const updateHoldSeatsBodyRemoveMax = 10;
+
+
+
+export const UpdateHoldSeatsBody = zod.object({
+  "add": zod.array(zod.string().regex(updateHoldSeatsBodyAddItemRegExp)).min(1).max(updateHoldSeatsBodyAddMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('추가할 좌석 ID(직접 선택). 이미 이 홀드가 잡은 좌석이면 no-op, 다른 홀드가 잡은 좌석이면 409 seat-already-held, 30초 안에 놓은 좌석이면 409 seat-recently-released다'),
+  "remove": zod.array(zod.string().regex(updateHoldSeatsBodyRemoveItemRegExp)).min(1).max(updateHoldSeatsBodyRemoveMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('제거할 좌석 ID. 이 홀드가 잡지 않은 좌석이면 no-op다. 제거한 좌석은 기존 해제와 같이 30초 동안 같은 계정이 다시 잡지 못한다')
+}).strict().describe('기존 홀드에 좌석을 추가·제거한다(PATCH /v1/holds/{holdId}/seats, docs/features/seat-hold.md §3 \'홀드 좌석 변경\'). add·remove 가운데 하나 이상이어야 하고, 같은 좌석을 양쪽에 넣을 수 없다. 이미 이 홀드의 좌석인 add와 이미 없는 remove는 아무것도 바꾸지 않는다(idempotent). 최종 좌석 수는 회차·판매 정책 한도 이하이고, 마지막 좌석까지 빠지면 204로 홀드를 해제한다.')
+
+
+
+
+export const UpdateHoldSeatsResponse = zod.object({
+  "seats": zod.array(zod.object({
+  "seatId": zod.string(),
+  "label": zod.string().describe('구역·열·번호(예 A구역 3열 12)'),
+  "tierId": zod.string(),
+  "tierName": zod.string().optional(),
+  "price": zod.int().describe('원 단위 정가(할인 전)')
+})).optional().describe('홀드한 좌석의 표시 값(좌석 이름·등급·가격). 새로고침과 좌석 ↔ 결제 화면을 오갈 때 다시 그린다(docs/design/d5 §1.6 26번, BAS-042)'),
+  "totalAmount": zod.int().optional().describe('좌석 정가 합(원). 할인·수수료가 붙은 결제 금액은 주문(Order.amount)이 정한다'),
+  "holdId": zod.string(),
+  "seatIds": zod.array(zod.string()),
+  "expiresAt": zod.iso.datetime({"offset":true}),
+  "extendable": zod.boolean(),
+  "fencingToken": zod.int().min(1),
+  "sessionExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('예매 세션 TTL 만료 시각(첫 사용 + 25분에 1회 연장·1회 결제 진입 3분이 더해질 수 있다). 화면의 세션 타이머는 이 값으로 맞춘다'),
+  "frozen": zod.boolean().optional().describe('참이면 시간이 흐르지 않는다(새 결제 일시 정지로 멈췄거나 결제 접수 뒤 묶였다). 화면은 타이머로 만료 처리하지 않고 다시 읽는다(ADR-0254, BUILD_ORDER HOT-358 리뷰 H3)'),
+  "assignResult": zod.enum(['FIRST', 'FIRST_SPLIT', 'SECOND', 'SECOND_SPLIT']).optional().describe('좌석 자동 배정 결과 유형(ADR-0043). 직접 선택 공연은 없음')
+})
 
 /**
  * POL-012, NFR-020. 홀드 시간 제한은 WCAG 2.2.1의 실시간 예외로 판단(ADR-0060). 구매 세션 요청 서명 필수. 해제와 같이 그 구매 세션의 holdId만 찾고, 연장 Lua가 holdId와 소유 계정을 다시 대조한다(추천 적용 2026-10-30, docs/features/seat-hold.md §3, ADR-0159 결정 3)
@@ -319,6 +398,45 @@ export const CreateHoldExtensionResponse = zod.object({
   "expiresAt": zod.iso.datetime({"offset":true}),
   "extendable": zod.boolean(),
   "fencingToken": zod.int().min(1),
+  "sessionExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('예매 세션 TTL 만료 시각(첫 사용 + 25분에 1회 연장·1회 결제 진입 3분이 더해질 수 있다). 화면의 세션 타이머는 이 값으로 맞춘다'),
+  "frozen": zod.boolean().optional().describe('참이면 시간이 흐르지 않는다(새 결제 일시 정지로 멈췄거나 결제 접수 뒤 묶였다). 화면은 타이머로 만료 처리하지 않고 다시 읽는다(ADR-0254, BUILD_ORDER HOT-358 리뷰 H3)'),
+  "assignResult": zod.enum(['FIRST', 'FIRST_SPLIT', 'SECOND', 'SECOND_SPLIT']).optional().describe('좌석 자동 배정 결과 유형(ADR-0043). 직접 선택 공연은 없음')
+})
+
+/**
+ * 결제 화면에 들어갈 때 세션 TTL과 현재 홀드 만료를 3분 늘린다. 세션당 한 번뿐이라 두 번째 요청은 홀드를 그대로 다시 읽어 돌려준다(뒤로·앞으로 오가도 시간이 더 붙지 않는다). 구매 세션 요청 서명 필수
+ * @summary 결제 화면 진입 3분 연장(세션당 1회)
+ */
+export const CreateHoldCheckoutGraceParams = zod.object({
+  "holdId": zod.string()
+})
+
+
+
+
+export const CreateHoldCheckoutGraceHeader = zod.object({
+  "X-Purchase-Seq": zod.int().min(1).describe('구매 세션 요청 일련번호. 요청마다 1씩 올리고 서버는 마지막 번호보다 큰 것만 받는다(ADR-0050 결정 8)'),
+  "X-Purchase-Mac": zod.string().describe('HMAC-SHA256(구매 세션 요청 인증 키, 이어 붙인 입력)의 채움 없는 base64url. 입력은 메서드, LF, 경로와 쿼리(호스트 없음), LF, 일련번호(10진수), LF, base64url(SHA-256(본문 바이트))를 이은 UTF-8 바이트다. 키는 HKDF-SHA256(ECDH 공유 비밀, salt = 입장 토큰 jti, info = PEAKET-purchase-v1, 출력 32바이트)로 만든 32바이트 HMAC-SHA256 키이고(그래서 MAC은 32바이트, base64url 43자), 브라우저는 추출 불가 키로 IndexedDB에 두어 결제창 복귀·새로고침에도 이어 쓴다(추천 적용 2026-10-21, ADR-0079 결정 6, docs/frontend.md §5.3). 머리가 없거나 형식이 틀리거나 MAC이 맞지 않으면 401 purchase-signature-invalid, 일련번호가 그 구매 세션의 마지막 번호보다 크지 않으면 401 purchase-seq-reused다(BAS-040)')
+})
+
+
+
+
+export const CreateHoldCheckoutGraceResponse = zod.object({
+  "seats": zod.array(zod.object({
+  "seatId": zod.string(),
+  "label": zod.string().describe('구역·열·번호(예 A구역 3열 12)'),
+  "tierId": zod.string(),
+  "tierName": zod.string().optional(),
+  "price": zod.int().describe('원 단위 정가(할인 전)')
+})).optional().describe('홀드한 좌석의 표시 값(좌석 이름·등급·가격). 새로고침과 좌석 ↔ 결제 화면을 오갈 때 다시 그린다(docs/design/d5 §1.6 26번, BAS-042)'),
+  "totalAmount": zod.int().optional().describe('좌석 정가 합(원). 할인·수수료가 붙은 결제 금액은 주문(Order.amount)이 정한다'),
+  "holdId": zod.string(),
+  "seatIds": zod.array(zod.string()),
+  "expiresAt": zod.iso.datetime({"offset":true}),
+  "extendable": zod.boolean(),
+  "fencingToken": zod.int().min(1),
+  "sessionExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('예매 세션 TTL 만료 시각(첫 사용 + 25분에 1회 연장·1회 결제 진입 3분이 더해질 수 있다). 화면의 세션 타이머는 이 값으로 맞춘다'),
   "frozen": zod.boolean().optional().describe('참이면 시간이 흐르지 않는다(새 결제 일시 정지로 멈췄거나 결제 접수 뒤 묶였다). 화면은 타이머로 만료 처리하지 않고 다시 읽는다(ADR-0254, BUILD_ORDER HOT-358 리뷰 H3)'),
   "assignResult": zod.enum(['FIRST', 'FIRST_SPLIT', 'SECOND', 'SECOND_SPLIT']).optional().describe('좌석 자동 배정 결과 유형(ADR-0043). 직접 선택 공연은 없음')
 })

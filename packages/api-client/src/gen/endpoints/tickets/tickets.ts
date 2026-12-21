@@ -34,6 +34,9 @@ import type {
   CancellationQuote,
   Compensation,
   CompensationPage,
+  CreateAdmissionDevice201,
+  CreateAdmissionDeviceActivation200,
+  CreateAdmissionDeviceBody,
   CreateTicketAddon201,
   CreateTicketAddonBody,
   CreateTicketBoothRequest201,
@@ -43,6 +46,8 @@ import type {
   CreateTicketDeviceKeyBody,
   CreateTicketTransferBody,
   CreateTransferRecipientLookupBody,
+  DeleteAdmissionDevice200,
+  ListAdmissionDevices200,
   ListCompensationsParams,
   ListTicketAddonsParams,
   ListTickets200,
@@ -83,7 +88,415 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export type listTicketsResponse200 = {
+export type listAdmissionDevicesResponse200 = {
+  data: ListAdmissionDevices200
+  status: 200
+}
+
+export type listAdmissionDevicesResponseSuccess = (listAdmissionDevicesResponse200) & {
+  headers: Headers;
+};
+;
+
+export const getListAdmissionDevicesUrl = () => {
+
+
+
+
+  return `/v1/admission-devices`
+}
+
+/**
+ * FR-012, 승인 설계 2026-12-19. 이 계정에 등록된 입장 기기를 만든 차례로 준다. 활성 입장 기기는 하나뿐이고 티켓 QR 서명 권한은 그 기기 키에만 연결된다. 현재 브라우저가 어느 기기인지는 화면이 자기 keyId와 견준다
+ * @summary 등록된 입장 기기 목록(활성 1대 + 예비, 최대 3대)
+ */
+export const listAdmissionDevices = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<listAdmissionDevicesResponseSuccess> => {
+
+  return orvalFetch<listAdmissionDevicesResponseSuccess>(getListAdmissionDevicesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdmissionDevicesQueryKey = () => {
+    return [
+    `/v1/admission-devices`
+    ] as const;
+    }
+
+
+export const getListAdmissionDevicesQueryOptions = <TData = Awaited<ReturnType<typeof listAdmissionDevices>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdmissionDevices>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdmissionDevicesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdmissionDevices>>> = ({ signal }) => listAdmissionDevices({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdmissionDevices>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAdmissionDevicesQueryResult = NonNullable<Awaited<ReturnType<typeof listAdmissionDevices>>>
+export type ListAdmissionDevicesQueryError = ErrorType<unknown>
+
+
+export function useListAdmissionDevices<TData = Awaited<ReturnType<typeof listAdmissionDevices>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdmissionDevices>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAdmissionDevices>>,
+          TError,
+          Awaited<ReturnType<typeof listAdmissionDevices>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAdmissionDevices<TData = Awaited<ReturnType<typeof listAdmissionDevices>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdmissionDevices>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAdmissionDevices>>,
+          TError,
+          Awaited<ReturnType<typeof listAdmissionDevices>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAdmissionDevices<TData = Awaited<ReturnType<typeof listAdmissionDevices>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdmissionDevices>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 등록된 입장 기기 목록(활성 1대 + 예비, 최대 3대)
+ */
+
+export function useListAdmissionDevices<TData = Awaited<ReturnType<typeof listAdmissionDevices>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdmissionDevices>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAdmissionDevicesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type createAdmissionDeviceResponse201 = {
+  data: CreateAdmissionDevice201
+  status: 201
+}
+
+export type createAdmissionDeviceResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createAdmissionDeviceResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createAdmissionDeviceResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createAdmissionDeviceResponseSuccess = (createAdmissionDeviceResponse201) & {
+  headers: Headers;
+};
+export type createAdmissionDeviceResponseError = (createAdmissionDeviceResponse404 | createAdmissionDeviceResponse409 | createAdmissionDeviceResponse422) & {
+  headers: Headers;
+};
+
+export const getCreateAdmissionDeviceUrl = () => {
+
+
+
+
+  return `/v1/admission-devices`
+}
+
+/**
+ * FR-012, 승인 설계 2026-12-19. 브라우저가 만든 P-256 공개키를 계정 입장 기기로 등록한다. 같은 키를 다시 보내면 새 기기를 만들지 않고 마지막 사용 시각·이름을 맞추며, 이 기기가 활성 기기면 입장 시작 전 보유 티켓들의 device_key 바인딩을 이 키로 맞춘다(스캐너 KEY_REGISTERED/KEY_REVOKED). 활성 기기가 없으면 이 기기가 활성 기기가 되고, 이미 있으면 예비 기기로 등록된다. 계정당 최대 3대이며 넘으면 409 admission-device-limit; replaceDeviceId를 보내면 그 기기를 같은 트랜잭션에서 지우고 새 기기를 등록한다(지운 기기가 활성이었으면 새 기기가 활성). 입장이 시작된 티켓은 소유권 동결 규칙에 따라 키를 바꾸지 않는다
+ * @summary 이 기기를 입장 기기로 자동 등록(활성 기기가 없으면 활성, 있으면 예비)
+ */
+export const createAdmissionDevice = async (createAdmissionDeviceBody: CreateAdmissionDeviceBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createAdmissionDeviceResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createAdmissionDeviceResponseSuccess>(getCreateAdmissionDeviceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createAdmissionDeviceBody)
+  }
+);}
+
+
+
+
+
+export const getCreateAdmissionDeviceMutationKey = () => ['createAdmissionDevice'] as const;
+
+export const getCreateAdmissionDeviceMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAdmissionDevice>>, TError,CreateAdmissionDeviceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAdmissionDevice>>, TError,CreateAdmissionDeviceMutationVariables, TContext> => {
+
+const mutationKey = getCreateAdmissionDeviceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAdmissionDevice>>, CreateAdmissionDeviceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createAdmissionDevice(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAdmissionDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof createAdmissionDevice>>>
+    export type CreateAdmissionDeviceMutationBody = BodyType<CreateAdmissionDeviceBody>
+    export type CreateAdmissionDeviceMutationError = ErrorType<ProblemResponse>
+    export type CreateAdmissionDeviceMutationVariables = {data: BodyType<CreateAdmissionDeviceBody>}
+
+    /**
+ * @summary 이 기기를 입장 기기로 자동 등록(활성 기기가 없으면 활성, 있으면 예비)
+ */
+export const useCreateAdmissionDevice = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAdmissionDevice>>, TError,CreateAdmissionDeviceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createAdmissionDevice>>,
+        TError,
+        CreateAdmissionDeviceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateAdmissionDeviceMutationOptions(options), queryClient);
+    }
+    export type createAdmissionDeviceActivationResponse200 = {
+  data: CreateAdmissionDeviceActivation200
+  status: 200
+}
+
+export type createAdmissionDeviceActivationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createAdmissionDeviceActivationResponseSuccess = (createAdmissionDeviceActivationResponse200) & {
+  headers: Headers;
+};
+export type createAdmissionDeviceActivationResponseError = (createAdmissionDeviceActivationResponse404) & {
+  headers: Headers;
+};
+
+export const getCreateAdmissionDeviceActivationUrl = (deviceId: string,) => {
+
+
+
+
+  return `/v1/admission-devices/${encodeURIComponent(String(deviceId))}/activation`
+}
+
+/**
+ * FR-012, 승인 설계 2026-12-19. 계정의 활성 입장 기기를 이 기기로 바꾼다. 이미 활성이면 티켓 바인딩만 맞춘다. 입장 시작 전 보유 티켓의 device_key를 새 활성 기기 키로 바꾸고 이전 키를 폐기하며 scanner_change를 남긴다. 입장이 시작된 티켓은 동결되어 바꾸지 않고 frozenTicketCount로 센다. 온라인에서만 바꿀 수 있다
+ * @summary 이 기기를 활성 입장 기기로 전환(입장 전 보유 티켓 키 연결 교체)
+ */
+export const createAdmissionDeviceActivation = async (deviceId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createAdmissionDeviceActivationResponseSuccess> => {
+
+  return orvalFetch<createAdmissionDeviceActivationResponseSuccess>(getCreateAdmissionDeviceActivationUrl(deviceId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateAdmissionDeviceActivationMutationKey = () => ['createAdmissionDeviceActivation'] as const;
+
+export const getCreateAdmissionDeviceActivationMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAdmissionDeviceActivation>>, TError,CreateAdmissionDeviceActivationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAdmissionDeviceActivation>>, TError,CreateAdmissionDeviceActivationMutationVariables, TContext> => {
+
+const mutationKey = getCreateAdmissionDeviceActivationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAdmissionDeviceActivation>>, CreateAdmissionDeviceActivationMutationVariables> = (props) => {
+          const {deviceId} = props ?? {};
+
+          return  createAdmissionDeviceActivation(deviceId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAdmissionDeviceActivationMutationResult = NonNullable<Awaited<ReturnType<typeof createAdmissionDeviceActivation>>>
+
+    export type CreateAdmissionDeviceActivationMutationError = ErrorType<ProblemResponse>
+    export type CreateAdmissionDeviceActivationMutationVariables = {deviceId: string}
+
+    /**
+ * @summary 이 기기를 활성 입장 기기로 전환(입장 전 보유 티켓 키 연결 교체)
+ */
+export const useCreateAdmissionDeviceActivation = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAdmissionDeviceActivation>>, TError,CreateAdmissionDeviceActivationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createAdmissionDeviceActivation>>,
+        TError,
+        CreateAdmissionDeviceActivationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateAdmissionDeviceActivationMutationOptions(options), queryClient);
+    }
+    export type deleteAdmissionDeviceResponse200 = {
+  data: DeleteAdmissionDevice200
+  status: 200
+}
+
+export type deleteAdmissionDeviceResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type deleteAdmissionDeviceResponseSuccess = (deleteAdmissionDeviceResponse200) & {
+  headers: Headers;
+};
+export type deleteAdmissionDeviceResponseError = (deleteAdmissionDeviceResponse404) & {
+  headers: Headers;
+};
+
+export const getDeleteAdmissionDeviceUrl = (deviceId: string,) => {
+
+
+
+
+  return `/v1/admission-devices/${encodeURIComponent(String(deviceId))}`
+}
+
+/**
+ * FR-012, 승인 설계 2026-12-19. 기기를 폐기하고 그 키가 연결된 이 계정 티켓의 device_key 바인딩을 모두 폐기한다(scanner_change KEY_REVOKED). 활성 기기를 지우면 남은 예비 기기 가운데 가장 먼저 등록한 기기를 활성으로 올려 입장 전 티켓 바인딩을 옮긴다. 남은 기기가 없으면 activeDevice는 null이고 새 기기를 등록하면 그 기기가 활성이 된다
+ * @summary 입장 기기 삭제(티켓 키 바인딩 폐기, 활성이면 남은 예비 기기를 활성으로 올림)
+ */
+export const deleteAdmissionDevice = async (deviceId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteAdmissionDeviceResponseSuccess> => {
+
+  return orvalFetch<deleteAdmissionDeviceResponseSuccess>(getDeleteAdmissionDeviceUrl(deviceId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteAdmissionDeviceMutationKey = () => ['deleteAdmissionDevice'] as const;
+
+export const getDeleteAdmissionDeviceMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAdmissionDevice>>, TError,DeleteAdmissionDeviceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteAdmissionDevice>>, TError,DeleteAdmissionDeviceMutationVariables, TContext> => {
+
+const mutationKey = getDeleteAdmissionDeviceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteAdmissionDevice>>, DeleteAdmissionDeviceMutationVariables> = (props) => {
+          const {deviceId} = props ?? {};
+
+          return  deleteAdmissionDevice(deviceId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteAdmissionDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof deleteAdmissionDevice>>>
+
+    export type DeleteAdmissionDeviceMutationError = ErrorType<ProblemResponse>
+    export type DeleteAdmissionDeviceMutationVariables = {deviceId: string}
+
+    /**
+ * @summary 입장 기기 삭제(티켓 키 바인딩 폐기, 활성이면 남은 예비 기기를 활성으로 올림)
+ */
+export const useDeleteAdmissionDevice = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAdmissionDevice>>, TError,DeleteAdmissionDeviceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteAdmissionDevice>>,
+        TError,
+        DeleteAdmissionDeviceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteAdmissionDeviceMutationOptions(options), queryClient);
+    }
+    export type listTicketsResponse200 = {
   data: ListTickets200
   status: 200
 }

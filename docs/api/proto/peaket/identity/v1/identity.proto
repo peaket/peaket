@@ -105,6 +105,8 @@ message CreateSessionRequest {
   // identity-svc가 로그인 판정(trust.proto ScoreRisk LOGIN)의 ClientSignals.asn으로 넘긴다
   // (추천 적용 2026-10-30, docs/infra.md §4.1 'ASN 헤더와 분류표', docs/features/bot-defense.md §3.1).
   int64 asn = 11;
+  // true면 현장 스태프 전용 계정·세션을 만들고 aud=staff 액세스 토큰을 준다(ADR-0490). 팬 계정·연결 제안과 완전히 분리된다
+  bool staff = 13;
 }
 
 message CreateSessionResponse {

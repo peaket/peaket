@@ -11,6 +11,7 @@ export { paymentV1Payment } from './peaket-payment-v1-payment.js';
 export { purchaseV1Account } from './peaket-purchase-v1-account.js';
 export { purchaseV1Authoritydata } from './peaket-purchase-v1-authority_data.js';
 export { purchaseV1Fraudcancellation } from './peaket-purchase-v1-fraud_cancellation.js';
+export { purchaseV1Quota } from './peaket-purchase-v1-quota.js';
 export { purchaseV1Refund } from './peaket-purchase-v1-refund.js';
 export { purchaseV1Ticketstats } from './peaket-purchase-v1-ticket_stats.js';
 export { queueV1Queue } from './peaket-queue-v1-queue.js';

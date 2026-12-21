@@ -28,6 +28,9 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/identity/access-tokens
+        - path:
+            type: Exact
+            value: /v1/staff/identity/access-tokens
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -414,6 +417,9 @@ spec:
           namespace: core
           port: 8080
     - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/admission-devices
         - path:
             type: Exact
             value: /v1/tickets

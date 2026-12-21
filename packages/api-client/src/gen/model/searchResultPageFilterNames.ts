@@ -14,8 +14,13 @@
  * 주소로 받은 공연장·아티스트 필터의 화면 이름(필터 칩에 보인다. 홈 공연장 줄·자동완성 후보가 ID로만 연다, 추천 적용 2026-11-05, HOT-312). 없는 ID면 null
  */
 export type SearchResultPageFilterNames = {
-  /** @nullable */
+  /**
+     * 공연장 필터가 한 곳일 때 그 이름. 여러 곳이면 null
+     * @nullable
+     */
   placeName?: string | null;
+  /** 공연장 필터의 화면 이름. 요청한 ID 차례로, 없는 ID는 뺀다 */
+  placeNames?: string[];
   /** @nullable */
   artistName?: string | null;
 };

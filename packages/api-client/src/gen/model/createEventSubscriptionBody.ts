@@ -10,9 +10,15 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 import type { CreateEventSubscriptionBodyKind } from './createEventSubscriptionBodyKind';
+import type { SubscriptionChannel } from './subscriptionChannel';
 
 export type CreateEventSubscriptionBody = {
   kind: CreateEventSubscriptionBodyKind;
   /** 21:00~08:00 KST에도 웹 푸시를 받을지. 끄면 밤에는 이메일만 */
   nightPush?: boolean;
+  /**
+     * 받을 채널. 없으면 기존 값(새 신청은 WEB_PUSH·INBOX)
+     * @maxItems 3
+     */
+  channels?: SubscriptionChannel[];
 };

@@ -51,7 +51,7 @@ export const CreateIdentityMinorContractCheckResponse = zod.object({
 })
 
 /**
- * FR-046, POL-031, ADR-0051
+ * FR-046, POL-031, ADR-0051, ADR-0490
  * @summary 초대 내용 조회(SCR-050). 토큰은 링크의 URL 조각에서 꺼내 본문으로 보낸다
  */
 export const CreateStaffInvitationLookupBody = zod.object({
@@ -75,7 +75,7 @@ export const CreateStaffInvitationLookupResponse = zod.object({
 }).describe('초대 수락 화면(SCR-050)용')
 
 /**
- * FR-046, POL-031, ADR-0051, 개인정보 보호법 §15①1호·§17①1호·§22①1호·2호. 역할은 초대에서 정해지고 본문으로 받지 않는다
+ * FR-046, POL-031, ADR-0051, ADR-0490, 개인정보 보호법 §15①1호·§17①1호·§22①1호·2호. 역할은 초대에서 정해지고 본문으로 받지 않는다
  * @summary 현장 스태프 초대 수락(본인확인 완료·검증 이메일 일치 계정, 동의 두 개, 24시간·1회용)
  */
 export const createStaffInvitationAcceptanceBodyConsentVersionRegExp = new RegExp('^[0-9A-Za-z._-]{1,32}$');
@@ -102,7 +102,7 @@ export const CreateStaffInvitationAcceptanceResponse = zod.object({
 }).describe('파트너용 명단에는 이메일·계정 ID를 넣지 않는다')
 
 /**
- * FR-046, RFC 8628 §5.4 원격 피싱 대응, ADR-0051. 배정 파트너 이름(상호)과 배정 회차의 공연명은 싣지 않고, 화면이 배정의 eventId로 회차 공개 요약(GET /v1/events/{eventId})을 읽는다(소유자 결정 2026-10-30, open-items 78번, DeviceApprovalView)
+ * FR-046, RFC 8628 §5.4 원격 피싱 대응, ADR-0051, ADR-0490. 배정 파트너 이름(상호)과 배정 회차의 공연명은 싣지 않고, 화면이 배정의 eventId로 회차 공개 요약(GET /v1/events/{eventId})을 읽는다(소유자 결정 2026-10-30, open-items 78번, DeviceApprovalView)
  * @summary 승인할 스캐너 정보(SCR-051: 기기 이름·확인 코드·이 기기 파트너 회차의 내 유효 배정). 코드는 QR 링크의 URL 조각에서 꺼내 본문으로 보낸다
  */
 export const CreateDeviceApprovalLookupBody = zod.object({
@@ -128,7 +128,7 @@ export const CreateDeviceApprovalLookupResponse = zod.object({
 }).describe('스캐너 승인 화면(SCR-051)용. 배정 파트너의 이름(상호)은 싣지 않는다. identity-svc가 기기 원장에서 받는 것은 배정 파트너 ID뿐이고, 상호는 공개 정보라 새 내부 호출을 두지 않는다. 화면은 assignments[].eventId로 회차 공개 요약(GET /v1/events/{eventId})을 읽어 그 sellerName을 \'배정 파트너\'로, title·startsAt을 \'내 배정\' 이름으로 보인다(소유자 결정 2026-10-30, open-items 78번. 화면 규칙은 추천 적용 2026-10-30, docs/features/identity.md §6.1)')
 
 /**
- * FR-046, POL-031, ADR-0051. 승인하면 같은 기기·같은 계정의 이전 스캐너 세션을 끝낸다. 대리 승인 세션의 역할은 gate_staff
+ * FR-046, POL-031, ADR-0051, ADR-0490. 승인하면 같은 기기·같은 계정의 이전 스캐너 세션을 끝낸다. 대리 승인 세션의 역할은 gate_staff
  * @summary 스캐너 로그인 승인·거부(그 파트너 회차의 유효 배정만, 대리 승인은 책임자만)
  */
 export const CreateDeviceApprovalBody = zod.object({
@@ -141,18 +141,24 @@ export const CreateDeviceApprovalBody = zod.object({
 export const CreateDeviceApprovalResponse = zod.void()
 
 /**
- * FR-004, FR-018, FR-040. 신청 알림이다. 밤(21:00~08:00 KST)에는 nightPush를 켠 사람에게만 웹 푸시를 보내고 끈 사람에게는 이메일만 보낸다. 취소표 알림은 같은 회차로 10분에 한 번 [가정], 신청 한 번에 최대 5번 [가정] 보내고 신청을 끝낸다(docs/design/d5 §9.1.1, 추천 적용 2026-10-14, ADR-0062). 취소표 알림 신청은 그 회차의 판매 종료(공연 시작 24시간 전)에 끝나고, 그 뒤의 CANCELLATION 신청은 410 sale-ended다(소유자 결정 2026-10-14, ADR-0064). 이미 있으면 nightPush만 바꾸고 200, 끝난 취소표 신청은 ACTIVE로 되돌리고 보낸 횟수를 0으로 한다. 오픈 알림 신청은 그 회차의 open_at 전까지만 받는다(뒤에는 410 open-passed). 웹 푸시는 그 계정에 살아 있는 웹 푸시 구독(POST /v1/push-subscriptions)이 있을 때만 가고 이메일은 늘 간다. 계정마다 살아 있는 신청은 200건 [가정]까지(추천 적용 2026-10-30, docs/features/notify.md §3)
- * @summary 알림 신청 켜기(오픈 알림·취소표 알림, Web Push·이메일)
+ * FR-004, FR-018, FR-040. 신청 알림이다. 채널은 WEB_PUSH(브라우저)·INBOX(계정 알림함)·PHONE(휴대폰 문자, 알림톡 대체 포함) 가운데 고르고, 이메일은 늘 보낸다. PHONE을 고르면 휴대폰 본인확인을 마친 계정이어야 한다. 밤(21:00~08:00 KST)에는 nightPush를 켠 사람에게만 웹 푸시를 보내고 끈 사람에게는 이메일만 보낸다. 취소표 알림은 같은 회차로 10분에 한 번 [가정], 신청 한 번에 최대 5번 [가정] 보내고 신청을 끝낸다(docs/design/d5 §9.1.1, 추천 적용 2026-10-14, ADR-0062). 취소표 알림 신청은 그 회차의 판매 종료(공연 시작 24시간 전)에 끝나고, 그 뒤의 CANCELLATION 신청은 410 sale-ended다(소유자 결정 2026-10-14, ADR-0064). 이미 있으면 nightPush와 channels를 바꾸고 200, 끝난 취소표 신청은 ACTIVE로 되돌리고 보낸 횟수를 0으로 한다. 오픈 알림 신청은 그 회차의 open_at 전까지만 받는다(뒤에는 410 open-passed). 웹 푸시는 그 계정에 살아 있는 웹 푸시 구독(POST /v1/push-subscriptions)이 있을 때만 가고 이메일은 늘 간다. 계정마다 살아 있는 신청은 200건 [가정]까지(추천 적용 2026-10-30, docs/features/notify.md §3)
+ * @summary 알림 신청 켜기(오픈 알림·취소표 알림, Web Push·계정 알림·휴대폰·이메일)
  */
 export const CreateEventSubscriptionParams = zod.object({
   "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
 })
 
 export const createEventSubscriptionBodyNightPushDefault = false;
+export const createEventSubscriptionBodyChannelsMax = 3;
+
+
 
 export const CreateEventSubscriptionBody = zod.object({
   "kind": zod.enum(['OPEN', 'CANCELLATION']),
-  "nightPush": zod.boolean().default(createEventSubscriptionBodyNightPushDefault).describe('21:00~08:00 KST에도 웹 푸시를 받을지. 끄면 밤에는 이메일만')
+  "nightPush": zod.boolean().default(createEventSubscriptionBodyNightPushDefault).describe('21:00~08:00 KST에도 웹 푸시를 받을지. 끄면 밤에는 이메일만'),
+  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 휴대폰 문자(알림톡 대체 포함)다(추천 적용 2026-12-18, ADR-0487). 이메일은 늘 보낸다')).max(createEventSubscriptionBodyChannelsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('받을 채널. 없으면 기존 값(새 신청은 WEB_PUSH·INBOX)')
 }).strict()
 
 export const createEventSubscriptionResponseSentCountMin = 0;
@@ -164,6 +170,7 @@ export const CreateEventSubscriptionResponse = zod.object({
   "open": zod.boolean().optional().describe('오픈 알림 신청'),
   "cancellation": zod.boolean().optional().describe('취소표 알림 신청(끝난 신청도 true, 상태는 cancellationStatus)'),
   "nightPush": zod.boolean().optional(),
+  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 휴대폰 문자(알림톡 대체 포함)다(추천 적용 2026-12-18, ADR-0487). 이메일은 늘 보낸다')).optional().describe('고른 알림 채널. 없으면 기본값(웹 푸시·계정 알림함)'),
   "cancellationStatus": zod.union([zod.literal('ACTIVE'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('취소표 알림 신청이 없으면 null'),
   "endReason": zod.union([zod.literal('SENT_MAX'),zod.literal('BOOKED'),zod.literal('SALE_ENDED'),zod.literal(null)]).nullish().describe('SENT_MAX는 5번 [가정] 보냄, BOOKED는 그 회차 예매, SALE_ENDED는 판매 종료. SALE_ENDED면 화면에 [다시 신청]을 보이지 않는다'),
   "sentCount": zod.int().min(createEventSubscriptionResponseSentCountMin).optional().describe('취소표 알림을 보낸 횟수')
@@ -242,6 +249,7 @@ export const ListSubscriptionsResponse = zod.object({
   "open": zod.boolean().optional().describe('오픈 알림 신청'),
   "cancellation": zod.boolean().optional().describe('취소표 알림 신청(끝난 신청도 true, 상태는 cancellationStatus)'),
   "nightPush": zod.boolean().optional(),
+  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 휴대폰 문자(알림톡 대체 포함)다(추천 적용 2026-12-18, ADR-0487). 이메일은 늘 보낸다')).optional().describe('고른 알림 채널. 없으면 기본값(웹 푸시·계정 알림함)'),
   "cancellationStatus": zod.union([zod.literal('ACTIVE'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('취소표 알림 신청이 없으면 null'),
   "endReason": zod.union([zod.literal('SENT_MAX'),zod.literal('BOOKED'),zod.literal('SALE_ENDED'),zod.literal(null)]).nullish().describe('SENT_MAX는 5번 [가정] 보냄, BOOKED는 그 회차 예매, SALE_ENDED는 판매 종료. SALE_ENDED면 화면에 [다시 신청]을 보이지 않는다'),
   "sentCount": zod.int().min(listSubscriptionsResponseItemsItemSentCountMin).optional().describe('취소표 알림을 보낸 횟수')
@@ -394,6 +402,12 @@ export const GetIdentityVerificationResultResponse = zod.object({
 export const CreateIdentityAccessTokenResponse = zod.void()
 
 /**
+ * ADR-0490. 스태프 웹 세션의 리프레시 토큰을 회전하고 aud=staff 액세스 토큰을 새로 준다. 팬 토큰·쿠키와 이름·호스트·aud를 나눈다
+ * @summary 현장 스태프 액세스 토큰 갱신(스태프 호스트 전용 리프레시 쿠키)
+ */
+export const CreateStaffIdentityAccessTokenResponse = zod.void()
+
+/**
  * FR-017, POL-019(추천 적용 2026-11-05, ADR-0209, BUILD_ORDER BOT-044). 이 계정의 살아 있는 세션을 기기 행으로 묶어 기기마다 한 줄을 준다. 기기 행이 없는 세션은 혼자 한 줄이다. 기기 한도(5대)와 같은 묶음이라 나누지 않는다(guidelines §3). 지금 이 기기가 맨 앞이고 나머지는 마지막 활동이 늦은 순이다. 부른 세션이 이미 끝났으면 401이다. Cache-Control: no-store
  * @summary 로그인한 기기 목록(기기마다 한 줄: 화면용 기기 이름, 마지막 활동, 지금 이 기기)
  */
@@ -457,8 +471,7 @@ export const createIdentitySignupCompletionResponseNicknameMax = 64;
 export const CreateIdentitySignupCompletionResponse = zod.object({
   "nickname": zod.string().max(createIdentitySignupCompletionResponseNicknameMax).nullable().describe('닉네임. 가입 완료 화면(SCR-005)을 마치기 전이면 null(길이는 가입 마무리 입력과 같다, ADR-0203 결정 2)'),
   "signupCompleted": zod.boolean().describe('만 14세 이상 확인과 필수 동의(TERMS·PRIVACY_REQUIRED)를 마쳤다(SCR-005, identity §2)'),
-  "verified": zod.boolean().describe('휴대폰 본인확인 기록이 있다. 액세스 토큰의 ticket:buy와 같은 출처다(identity §5)'),
-  "hasStaffAssignment": zod.boolean().describe('지금 ASSIGNED인 현장 스태프 배정이 있다(계정 메뉴의 \'현장 근무\', SCR-061)')
+  "verified": zod.boolean().describe('휴대폰 본인확인 기록이 있다. 액세스 토큰의 ticket:buy와 같은 출처다(identity §5)')
 }).describe('로그인한 팬의 계정 요약(GET /v1/identity/me, 추천 적용 2026-11-05, ADR-0202). 화면이 셸 머리와 예매 버튼을 고르는 데 필요한 값만 둔다')
 
 /**
@@ -499,8 +512,7 @@ export const getIdentityMeResponseNicknameMax = 64;
 export const GetIdentityMeResponse = zod.object({
   "nickname": zod.string().max(getIdentityMeResponseNicknameMax).nullable().describe('닉네임. 가입 완료 화면(SCR-005)을 마치기 전이면 null(길이는 가입 마무리 입력과 같다, ADR-0203 결정 2)'),
   "signupCompleted": zod.boolean().describe('만 14세 이상 확인과 필수 동의(TERMS·PRIVACY_REQUIRED)를 마쳤다(SCR-005, identity §2)'),
-  "verified": zod.boolean().describe('휴대폰 본인확인 기록이 있다. 액세스 토큰의 ticket:buy와 같은 출처다(identity §5)'),
-  "hasStaffAssignment": zod.boolean().describe('지금 ASSIGNED인 현장 스태프 배정이 있다(계정 메뉴의 \'현장 근무\', SCR-061)')
+  "verified": zod.boolean().describe('휴대폰 본인확인 기록이 있다. 액세스 토큰의 ticket:buy와 같은 출처다(identity §5)')
 }).describe('로그인한 팬의 계정 요약(GET /v1/identity/me, 추천 적용 2026-11-05, ADR-0202). 화면이 셸 머리와 예매 버튼을 고르는 데 필요한 값만 둔다')
 
 /**

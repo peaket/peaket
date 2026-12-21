@@ -15,6 +15,8 @@ export type ProblemType =
   | 'admin-login-step-invalid'
   | 'admin-login-unavailable'
   | 'admin-role-not-allowed'
+  | 'admission-device-limit'
+  | 'admission-purchase-limit'
   | 'admission-token-invalid'
   | 'alert-issue-relay-unavailable'
   | 'already-admitted'
@@ -224,6 +226,7 @@ export type ProblemType =
   | 'inquiry-daily-limit'
   | 'inquiry-number-exhausted'
   | 'inquiry-title-invalid'
+  | 'invalid-admission-device'
   | 'invalid-auto-condition'
   | 'invalid-body'
   | 'invalid-booth-token'
@@ -362,6 +365,7 @@ export type ProblemType =
   | 'pg-check-unavailable'
   | 'pg-fallback-same-provider'
   | 'pg-unavailable'
+  | 'phone-verification-required'
   | 'pickup-slot-unavailable'
   | 'place-exists'
   | 'portone-transfer-conflict'
@@ -588,6 +592,8 @@ export const PROBLEM_TYPES = {
   'admin-login-step-invalid': { status: 401, title: "처음부터 다시 로그인해 주세요" },
   'admin-login-unavailable': { status: 503, title: "잠시 뒤 다시 시도해 주세요" },
   'admin-role-not-allowed': { status: 403, title: "이 역할로는 초대할 수 없습니다" },
+  'admission-device-limit': { status: 409, title: "등록할 수 있는 입장 기기 수를 넘었습니다(최대 3대)" },
+  'admission-purchase-limit': { status: 409, title: "이미 이 공연의 예매 한도를 채웠습니다" },
   'admission-token-invalid': { status: 401, title: "입장 확인이 끝났습니다" },
   'alert-issue-relay-unavailable': { status: 502, title: "경보 티켓을 만들지 못했습니다" },
   'already-admitted': { status: 409, title: "이 회차에 이미 입장했습니다" },
@@ -797,6 +803,7 @@ export const PROBLEM_TYPES = {
   'inquiry-daily-limit': { status: 429, title: "오늘은 더 문의할 수 없습니다" },
   'inquiry-number-exhausted': { status: 503, title: "이번 달 접수 번호를 모두 썼습니다" },
   'inquiry-title-invalid': { status: 422, title: "제목은 5자 이상 50자까지 쓸 수 있습니다" },
+  'invalid-admission-device': { status: 422, title: "입장 기기 정보가 올바르지 않습니다" },
   'invalid-auto-condition': { status: 422, title: "희망 조건을 다시 확인해 주세요" },
   'invalid-body': { status: 400, title: "요청 본문이 올바르지 않습니다" },
   'invalid-booth-token': { status: 422, title: "부스 대조 토큰이 올바르지 않습니다" },
@@ -935,6 +942,7 @@ export const PROBLEM_TYPES = {
   'pg-check-unavailable': { status: 503, title: "결제사 지정을 지금 확인할 수 없습니다" },
   'pg-fallback-same-provider': { status: 422, title: "대체 결제사가 기본 결제사와 같은 하위 결제사를 거칩니다" },
   'pg-unavailable': { status: 503, title: "결제를 잠시 시작할 수 없습니다" },
+  'phone-verification-required': { status: 422, title: "휴대폰 본인확인이 필요합니다" },
   'pickup-slot-unavailable': { status: 422, title: "고를 수 없는 수령 시간대입니다" },
   'place-exists': { status: 409, title: "같은 공연장이 있습니다" },
   'portone-transfer-conflict': { status: 502, title: "포트원 수기 정산건이 정산서와 맞지 않습니다" },

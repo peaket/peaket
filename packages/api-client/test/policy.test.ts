@@ -405,4 +405,14 @@ describe('응답 읽기(새 맥락 리뷰 재현, BAS-210)', () => {
     expect(e).toBeInstanceOf(ApiError);
     expect((e as ApiError).extensions).toEqual({});
   });
+
+  it('구매 세션 프레즌스 숨김 요청의 keepalive를 fetch에 그대로 넘기고, 일반 요청에는 붙이지 않는다', async () => {
+    const { fn, calls } = fakeFetch([ok(), ok()]);
+    const client = createApiClient({ fetch: fn, baseUrls, random: () => 0 });
+    await client.send(read, { params: { eventId: 'e' }, keepalive: true });
+    await client.send(read, { params: { eventId: 'e' } });
+    expect(calls[0]!.init.keepalive).toBe(true);
+    expect(calls[1]!.init.keepalive).toBeUndefined();
+    await expect(client.send(read, { params: { eventId: 'e' }, keepalive: 'yes' as unknown as boolean })).rejects.toThrow(TypeError);
+  });
 });

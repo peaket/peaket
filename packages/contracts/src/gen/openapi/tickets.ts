@@ -14,6 +14,136 @@ import * as zod from 'zod';
 
 
 /**
+ * FR-012, 승인 설계 2026-12-19. 이 계정에 등록된 입장 기기를 만든 차례로 준다. 활성 입장 기기는 하나뿐이고 티켓 QR 서명 권한은 그 기기 키에만 연결된다. 현재 브라우저가 어느 기기인지는 화면이 자기 keyId와 견준다
+ * @summary 등록된 입장 기기 목록(활성 1대 + 예비, 최대 3대)
+ */
+export const listAdmissionDevicesResponseItemsItemNameMax = 60;
+
+
+
+export const ListAdmissionDevicesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "deviceId": zod.uuid(),
+  "keyId": zod.string().describe('QR v1 keyId(base64url 8바이트)'),
+  "name": zod.string().min(1).max(listAdmissionDevicesResponseItemsItemNameMax).describe('사용자에게 보이는 기기 이름(브라우저·OS 표시). 인증에는 쓰지 않는다'),
+  "platform": zod.enum(['mobile', 'tablet', 'desktop']).describe('목록 아이콘용 플랫폼 구분'),
+  "active": zod.boolean().describe('지금 티켓 QR을 서명할 수 있는 활성 입장 기기(계정당 하나)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "lastUsedAt": zod.iso.datetime({"offset":true})
+}).describe('계정 입장 기기(마이페이지 > 입장 기기 관리, offline-gate §2). 공개키·개인키 값은 싣지 않고 QR keyId만 보인다'))
+})
+
+/**
+ * FR-012, 승인 설계 2026-12-19. 브라우저가 만든 P-256 공개키를 계정 입장 기기로 등록한다. 같은 키를 다시 보내면 새 기기를 만들지 않고 마지막 사용 시각·이름을 맞추며, 이 기기가 활성 기기면 입장 시작 전 보유 티켓들의 device_key 바인딩을 이 키로 맞춘다(스캐너 KEY_REGISTERED/KEY_REVOKED). 활성 기기가 없으면 이 기기가 활성 기기가 되고, 이미 있으면 예비 기기로 등록된다. 계정당 최대 3대이며 넘으면 409 admission-device-limit; replaceDeviceId를 보내면 그 기기를 같은 트랜잭션에서 지우고 새 기기를 등록한다(지운 기기가 활성이었으면 새 기기가 활성). 입장이 시작된 티켓은 소유권 동결 규칙에 따라 키를 바꾸지 않는다
+ * @summary 이 기기를 입장 기기로 자동 등록(활성 기기가 없으면 활성, 있으면 예비)
+ */
+export const createAdmissionDeviceBodyPublicKeyJwkXRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+export const createAdmissionDeviceBodyPublicKeyJwkYRegExp = new RegExp('^[A-Za-z0-9_-]{43}$');
+export const createAdmissionDeviceBodyPublicKeyJwkKeyOpsMax = 2;
+
+export const createAdmissionDeviceBodyNameMax = 60;
+
+export const createAdmissionDeviceBodyClientDeviceIdRegExp = new RegExp('^[A-Za-z0-9_-]{16,64}$');
+
+
+export const CreateAdmissionDeviceBody = zod.object({
+  "publicKeyJwk": zod.object({
+  "kty": zod.enum(['EC']),
+  "crv": zod.enum(['P-256']),
+  "x": zod.string().regex(createAdmissionDeviceBodyPublicKeyJwkXRegExp),
+  "y": zod.string().regex(createAdmissionDeviceBodyPublicKeyJwkYRegExp),
+  "ext": zod.boolean().optional(),
+  "key_ops": zod.array(zod.enum(['verify'])).max(createAdmissionDeviceBodyPublicKeyJwkKeyOpsMax).optional(),
+  "alg": zod.enum(['ES256']).optional()
+}).strict().describe('기기 공개키(P-256, RFC 7517 JWK). 개인키 칸(d)이 섞이면 정의 밖 칸이라 400이다'),
+  "name": zod.string().min(1).max(createAdmissionDeviceBodyNameMax).describe('기기 표시 이름(예 Chrome · Windows). 빈 이름은 플랫폼 기본 이름으로 채운다'),
+  "platform": zod.enum(['mobile', 'tablet', 'desktop']),
+  "clientDeviceId": zod.string().regex(createAdmissionDeviceBodyClientDeviceIdRegExp).optional().describe('브라우저 프로필에 영구 보관하는 기기 식별자. 있으면 서버가 계정의 같은 유효 기기 행을 찾아 키만 교체한다(새로고침·저장소 정리 때 기기 중복 방지)'),
+  "replaceDeviceId": zod.uuid().optional().describe('상한에 닿았을 때 지우고 새 기기를 등록할 기기 ID')
+}).strict()
+
+export const createAdmissionDeviceResponseDeviceNameMax = 60;
+
+export const createAdmissionDeviceResponseReboundTicketCountMin = 0;
+
+export const createAdmissionDeviceResponseFrozenTicketCountMin = 0;
+
+
+
+export const CreateAdmissionDeviceResponse = zod.object({
+  "device": zod.object({
+  "deviceId": zod.uuid(),
+  "keyId": zod.string().describe('QR v1 keyId(base64url 8바이트)'),
+  "name": zod.string().min(1).max(createAdmissionDeviceResponseDeviceNameMax).describe('사용자에게 보이는 기기 이름(브라우저·OS 표시). 인증에는 쓰지 않는다'),
+  "platform": zod.enum(['mobile', 'tablet', 'desktop']).describe('목록 아이콘용 플랫폼 구분'),
+  "active": zod.boolean().describe('지금 티켓 QR을 서명할 수 있는 활성 입장 기기(계정당 하나)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "lastUsedAt": zod.iso.datetime({"offset":true})
+}).describe('계정 입장 기기(마이페이지 > 입장 기기 관리, offline-gate §2). 공개키·개인키 값은 싣지 않고 QR keyId만 보인다'),
+  "replacedDeviceId": zod.string().nullish(),
+  "reboundTicketCount": zod.int().min(createAdmissionDeviceResponseReboundTicketCountMin),
+  "frozenTicketCount": zod.int().min(createAdmissionDeviceResponseFrozenTicketCountMin)
+})
+
+/**
+ * FR-012, 승인 설계 2026-12-19. 계정의 활성 입장 기기를 이 기기로 바꾼다. 이미 활성이면 티켓 바인딩만 맞춘다. 입장 시작 전 보유 티켓의 device_key를 새 활성 기기 키로 바꾸고 이전 키를 폐기하며 scanner_change를 남긴다. 입장이 시작된 티켓은 동결되어 바꾸지 않고 frozenTicketCount로 센다. 온라인에서만 바꿀 수 있다
+ * @summary 이 기기를 활성 입장 기기로 전환(입장 전 보유 티켓 키 연결 교체)
+ */
+export const CreateAdmissionDeviceActivationParams = zod.object({
+  "deviceId": zod.uuid()
+})
+
+export const createAdmissionDeviceActivationResponseDeviceNameMax = 60;
+
+export const createAdmissionDeviceActivationResponseReboundTicketCountMin = 0;
+
+export const createAdmissionDeviceActivationResponseFrozenTicketCountMin = 0;
+
+
+
+export const CreateAdmissionDeviceActivationResponse = zod.object({
+  "device": zod.object({
+  "deviceId": zod.uuid(),
+  "keyId": zod.string().describe('QR v1 keyId(base64url 8바이트)'),
+  "name": zod.string().min(1).max(createAdmissionDeviceActivationResponseDeviceNameMax).describe('사용자에게 보이는 기기 이름(브라우저·OS 표시). 인증에는 쓰지 않는다'),
+  "platform": zod.enum(['mobile', 'tablet', 'desktop']).describe('목록 아이콘용 플랫폼 구분'),
+  "active": zod.boolean().describe('지금 티켓 QR을 서명할 수 있는 활성 입장 기기(계정당 하나)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "lastUsedAt": zod.iso.datetime({"offset":true})
+}).describe('계정 입장 기기(마이페이지 > 입장 기기 관리, offline-gate §2). 공개키·개인키 값은 싣지 않고 QR keyId만 보인다'),
+  "reboundTicketCount": zod.int().min(createAdmissionDeviceActivationResponseReboundTicketCountMin),
+  "frozenTicketCount": zod.int().min(createAdmissionDeviceActivationResponseFrozenTicketCountMin)
+})
+
+/**
+ * FR-012, 승인 설계 2026-12-19. 기기를 폐기하고 그 키가 연결된 이 계정 티켓의 device_key 바인딩을 모두 폐기한다(scanner_change KEY_REVOKED). 활성 기기를 지우면 남은 예비 기기 가운데 가장 먼저 등록한 기기를 활성으로 올려 입장 전 티켓 바인딩을 옮긴다. 남은 기기가 없으면 activeDevice는 null이고 새 기기를 등록하면 그 기기가 활성이 된다
+ * @summary 입장 기기 삭제(티켓 키 바인딩 폐기, 활성이면 남은 예비 기기를 활성으로 올림)
+ */
+export const DeleteAdmissionDeviceParams = zod.object({
+  "deviceId": zod.uuid()
+})
+
+export const deleteAdmissionDeviceResponseActiveDeviceOneNameMax = 60;
+
+export const deleteAdmissionDeviceResponseRevokedTicketCountMin = 0;
+
+
+
+export const DeleteAdmissionDeviceResponse = zod.object({
+  "removedDeviceId": zod.uuid(),
+  "activeDevice": zod.union([zod.object({
+  "deviceId": zod.uuid(),
+  "keyId": zod.string().describe('QR v1 keyId(base64url 8바이트)'),
+  "name": zod.string().min(1).max(deleteAdmissionDeviceResponseActiveDeviceOneNameMax).describe('사용자에게 보이는 기기 이름(브라우저·OS 표시). 인증에는 쓰지 않는다'),
+  "platform": zod.enum(['mobile', 'tablet', 'desktop']).describe('목록 아이콘용 플랫폼 구분'),
+  "active": zod.boolean().describe('지금 티켓 QR을 서명할 수 있는 활성 입장 기기(계정당 하나)'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "lastUsedAt": zod.iso.datetime({"offset":true})
+}).describe('계정 입장 기기(마이페이지 > 입장 기기 관리, offline-gate §2). 공개키·개인키 값은 싣지 않고 QR keyId만 보인다'),zod.null()]),
+  "revokedTicketCount": zod.int().min(deleteAdmissionDeviceResponseRevokedTicketCountMin)
+})
+
+/**
  * FR-012. 목록은 커서로 나눈다(guidelines §3). 월렛의 기기 저장은 nextCursor가 없을 때까지 받는다(추천 적용 2026-10-21, ADR-0081)
  * @summary 마이 티켓 목록(월렛)
  */

@@ -32,8 +32,10 @@ import type {
   GetEventSeatmapSnapshotParams,
   Hold,
   HoldRequest,
+  HoldSeatsChange,
   Problem,
   ProblemResponse,
+  PurchaseSessionPresenceRequest,
   SeatMapColumns,
   ServiceUnavailableResponse,
   TooManyRequestsResponse,
@@ -589,6 +591,127 @@ export const useDeleteEventPurchaseSession = <TError = ErrorType<UnauthorizedRes
       > => {
       return useMutation(getDeleteEventPurchaseSessionMutationOptions(options), queryClient);
     }
+    export type putEventPurchaseSessionPresenceResponse204 = {
+  data: void
+  status: 204
+}
+
+export type putEventPurchaseSessionPresenceResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type putEventPurchaseSessionPresenceResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putEventPurchaseSessionPresenceResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putEventPurchaseSessionPresenceResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type putEventPurchaseSessionPresenceResponseSuccess = (putEventPurchaseSessionPresenceResponse204) & {
+  headers: Headers;
+};
+export type putEventPurchaseSessionPresenceResponseError = (putEventPurchaseSessionPresenceResponse400 | putEventPurchaseSessionPresenceResponse401 | putEventPurchaseSessionPresenceResponse403 | putEventPurchaseSessionPresenceResponse503) & {
+  headers: Headers;
+};
+
+export const getPutEventPurchaseSessionPresenceUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/events/${encodeURIComponent(String(eventId))}/purchase-session`
+}
+
+/**
+ * 구매 세션 요청 서명 필수(X-Purchase-Seq·X-Purchase-Mac, 입장 토큰 머리). 화면이 보이는 동안 하트비트(visible true), 숨기거나 떠날 때(visible false) 서버 시각으로 프레즌스 기한을 기록한다. 보이는 화면의 하트비트가 끊기거나 숨김 유예가 지나면 구매 세션 정리 반복이 LEFT로 세션을 끝내고 홀드·입장 자리를 푼다. Paying 세션은 프레즌스로 끝내지 않는다. 이미 끝난 세션·회차 불일치는 각각 401·403, 좌석 Redis 장애는 503이다
+ * @summary 구매 세션 화면 가시성 알림(보임 하트비트·숨김 유예)
+ */
+export const putEventPurchaseSessionPresence = async (eventId: string,
+    purchaseSessionPresenceRequest: PurchaseSessionPresenceRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<putEventPurchaseSessionPresenceResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putEventPurchaseSessionPresenceResponseSuccess>(getPutEventPurchaseSessionPresenceUrl(eventId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(purchaseSessionPresenceRequest)
+  }
+);}
+
+
+
+
+
+export const getPutEventPurchaseSessionPresenceMutationKey = () => ['putEventPurchaseSessionPresence'] as const;
+
+export const getPutEventPurchaseSessionPresenceMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>, TError,PutEventPurchaseSessionPresenceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>, TError,PutEventPurchaseSessionPresenceMutationVariables, TContext> => {
+
+const mutationKey = getPutEventPurchaseSessionPresenceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>, PutEventPurchaseSessionPresenceMutationVariables> = (props) => {
+          const {eventId,data} = props ?? {};
+
+          return  putEventPurchaseSessionPresence(eventId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PutEventPurchaseSessionPresenceMutationResult = NonNullable<Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>>
+    export type PutEventPurchaseSessionPresenceMutationBody = BodyType<PurchaseSessionPresenceRequest>
+    export type PutEventPurchaseSessionPresenceMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>
+    export type PutEventPurchaseSessionPresenceMutationVariables = {eventId: string;data: BodyType<PurchaseSessionPresenceRequest>}
+
+    /**
+ * @summary 구매 세션 화면 가시성 알림(보임 하트비트·숨김 유예)
+ */
+export const usePutEventPurchaseSessionPresence = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>, TError,PutEventPurchaseSessionPresenceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof putEventPurchaseSessionPresence>>,
+        TError,
+        PutEventPurchaseSessionPresenceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPutEventPurchaseSessionPresenceMutationOptions(options), queryClient);
+    }
     export type getHoldResponse200 = {
   data: Hold
   status: 200
@@ -828,6 +951,162 @@ export const useDeleteHold = <TError = ErrorType<UnauthorizedResponse | ProblemR
       > => {
       return useMutation(getDeleteHoldMutationOptions(options), queryClient);
     }
+    export type updateHoldSeatsResponse200 = {
+  data: Hold
+  status: 200
+}
+
+export type updateHoldSeatsResponse204 = {
+  data: void
+  status: 204
+}
+
+export type updateHoldSeatsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type updateHoldSeatsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type updateHoldSeatsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type updateHoldSeatsResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type updateHoldSeatsResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type updateHoldSeatsResponse410 = {
+  data: Problem
+  status: 410
+}
+
+export type updateHoldSeatsResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type updateHoldSeatsResponse423 = {
+  data: ProblemResponse
+  status: 423
+}
+
+export type updateHoldSeatsResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type updateHoldSeatsResponse504 = {
+  data: ProblemResponse
+  status: 504
+}
+
+export type updateHoldSeatsResponseSuccess = (updateHoldSeatsResponse200 | updateHoldSeatsResponse204) & {
+  headers: Headers;
+};
+export type updateHoldSeatsResponseError = (updateHoldSeatsResponse400 | updateHoldSeatsResponse401 | updateHoldSeatsResponse403 | updateHoldSeatsResponse404 | updateHoldSeatsResponse409 | updateHoldSeatsResponse410 | updateHoldSeatsResponse422 | updateHoldSeatsResponse423 | updateHoldSeatsResponse503 | updateHoldSeatsResponse504) & {
+  headers: Headers;
+};
+
+export const getUpdateHoldSeatsUrl = (holdId: string,) => {
+
+
+
+
+  return `/v1/holds/${encodeURIComponent(String(holdId))}/seats`
+}
+
+/**
+ * FR-010, docs/features/seat-hold.md §3 '홀드 좌석 변경'. 기존 holdId 안에서 좌석 집합을 원자적으로 바꾼다. 구매 세션 요청 서명 필수. 해제·연장과 같이 그 구매 세션의 holdId만 찾고 Lua가 소유를 다시 대조한다. 추가 좌석은 기존 홀드의 heldAt·expiresAt·ext·lim을 복사하고 새 펜싱 토큰을 받는다(추가로 TTL을 늘리지 않는다). 제거 좌석은 기존 해제와 같은 부수효과(30초 재홀드 대기·RELEASED 사건)다. pin·ordAt·rem이 있는 결제·주문·일시정지 홀드는 바꿀 수 없다(409 hold-in-payment). 판매 종료 뒤 추가는 410, 제거는 허용한다. 마지막 좌석까지 제거하면 기존 해제와 같이 풀고 204로 답한다.
+ * @summary 홀드 좌석 추가·제거(클릭 즉시 홀드/해제)
+ */
+export const updateHoldSeats = async (holdId: string,
+    holdSeatsChange: HoldSeatsChange, options?: Parameters<typeof orvalFetch>[1]): Promise<updateHoldSeatsResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<updateHoldSeatsResponseSuccess>(getUpdateHoldSeatsUrl(holdId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(holdSeatsChange)
+  }
+);}
+
+
+
+
+
+export const getUpdateHoldSeatsMutationKey = () => ['updateHoldSeats'] as const;
+
+export const getUpdateHoldSeatsMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | Problem | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateHoldSeats>>, TError,UpdateHoldSeatsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateHoldSeats>>, TError,UpdateHoldSeatsMutationVariables, TContext> => {
+
+const mutationKey = getUpdateHoldSeatsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateHoldSeats>>, UpdateHoldSeatsMutationVariables> = (props) => {
+          const {holdId,data} = props ?? {};
+
+          return  updateHoldSeats(holdId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateHoldSeatsMutationResult = NonNullable<Awaited<ReturnType<typeof updateHoldSeats>>>
+    export type UpdateHoldSeatsMutationBody = BodyType<HoldSeatsChange>
+    export type UpdateHoldSeatsMutationError = ErrorType<ProblemResponse | UnauthorizedResponse | Problem | ServiceUnavailableResponse>
+    export type UpdateHoldSeatsMutationVariables = {holdId: string;data: BodyType<HoldSeatsChange>}
+
+    /**
+ * @summary 홀드 좌석 추가·제거(클릭 즉시 홀드/해제)
+ */
+export const useUpdateHoldSeats = <TError = ErrorType<ProblemResponse | UnauthorizedResponse | Problem | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateHoldSeats>>, TError,UpdateHoldSeatsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateHoldSeats>>,
+        TError,
+        UpdateHoldSeatsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateHoldSeatsMutationOptions(options), queryClient);
+    }
     export type createHoldExtensionResponse200 = {
   data: Hold
   status: 200
@@ -933,4 +1212,110 @@ export const useCreateHoldExtension = <TError = ErrorType<UnauthorizedResponse |
         TContext
       > => {
       return useMutation(getCreateHoldExtensionMutationOptions(options), queryClient);
+    }
+    export type createHoldCheckoutGraceResponse200 = {
+  data: Hold
+  status: 200
+}
+
+export type createHoldCheckoutGraceResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createHoldCheckoutGraceResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createHoldCheckoutGraceResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createHoldCheckoutGraceResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createHoldCheckoutGraceResponseSuccess = (createHoldCheckoutGraceResponse200) & {
+  headers: Headers;
+};
+export type createHoldCheckoutGraceResponseError = (createHoldCheckoutGraceResponse401 | createHoldCheckoutGraceResponse404 | createHoldCheckoutGraceResponse409 | createHoldCheckoutGraceResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateHoldCheckoutGraceUrl = (holdId: string,) => {
+
+
+
+
+  return `/v1/holds/${encodeURIComponent(String(holdId))}/checkout-grace`
+}
+
+/**
+ * 결제 화면에 들어갈 때 세션 TTL과 현재 홀드 만료를 3분 늘린다. 세션당 한 번뿐이라 두 번째 요청은 홀드를 그대로 다시 읽어 돌려준다(뒤로·앞으로 오가도 시간이 더 붙지 않는다). 구매 세션 요청 서명 필수
+ * @summary 결제 화면 진입 3분 연장(세션당 1회)
+ */
+export const createHoldCheckoutGrace = async (holdId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createHoldCheckoutGraceResponseSuccess> => {
+
+  return orvalFetch<createHoldCheckoutGraceResponseSuccess>(getCreateHoldCheckoutGraceUrl(holdId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateHoldCheckoutGraceMutationKey = () => ['createHoldCheckoutGrace'] as const;
+
+export const getCreateHoldCheckoutGraceMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createHoldCheckoutGrace>>, TError,CreateHoldCheckoutGraceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createHoldCheckoutGrace>>, TError,CreateHoldCheckoutGraceMutationVariables, TContext> => {
+
+const mutationKey = getCreateHoldCheckoutGraceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createHoldCheckoutGrace>>, CreateHoldCheckoutGraceMutationVariables> = (props) => {
+          const {holdId} = props ?? {};
+
+          return  createHoldCheckoutGrace(holdId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateHoldCheckoutGraceMutationResult = NonNullable<Awaited<ReturnType<typeof createHoldCheckoutGrace>>>
+
+    export type CreateHoldCheckoutGraceMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
+    export type CreateHoldCheckoutGraceMutationVariables = {holdId: string}
+
+    /**
+ * @summary 결제 화면 진입 3분 연장(세션당 1회)
+ */
+export const useCreateHoldCheckoutGrace = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createHoldCheckoutGrace>>, TError,CreateHoldCheckoutGraceMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createHoldCheckoutGrace>>,
+        TError,
+        CreateHoldCheckoutGraceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateHoldCheckoutGraceMutationOptions(options), queryClient);
     }
