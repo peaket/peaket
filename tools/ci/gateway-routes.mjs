@@ -44,7 +44,7 @@ export const TELEMETRY_PATHS = ['/_t/rum', '/_t/csp', '/_t/err'];
 /** 텔레메트리 입구를 두는 게이트웨이 하나 */
 const TELEMETRY_GATEWAY = 'gw-fan';
 /** 게이트웨이가 확인하는 액세스 토큰 방식(openapi securitySchemes 이름) */
-const ACCESS_SCHEMES = ['fanCookie', 'partnerCookie', 'opsCookie', 'staffToken'];
+const ACCESS_SCHEMES = ['fanCookie', 'staffCookie', 'partnerCookie', 'opsCookie', 'staffToken'];
 
 /** 아는 스코프(docs/infra.md §4.1 '인증 종류 대조' ④, docs/security/authz-matrix.md §5.1 '게이트웨이가 요구하는 스코프'). 대소문자·앞뒤 공백이 다르면 다른 값이다 */
 export const KNOWN_SCOPES = ['ticket:buy'];

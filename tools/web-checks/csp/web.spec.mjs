@@ -33,6 +33,7 @@ const REQUEST_ROUTES = ['/my/settings', '/login', '/booking/[eventId]/seats', '/
 /** BAT-172: 같은 빌드 SRI 표와 받은 바이트를 대조한다(ASVS 3.6.1, ADR-0326). 60초를 넘으면 표 키 대조만 남긴다(감독 결정 5) */
 const SRI_MANIFEST_FILE = join(WEB_BUILD_DIR, 'server/subresource-integrity-manifest.json');
 const SEED_COLOR_MODE_PUBLIC_FILE = new URL('../../../apps/web/public/seed-color-mode.js', import.meta.url);
+const THEME_PREFERENCE_PUBLIC_FILE = new URL('../../../apps/web/public/theme-preference.js', import.meta.url);
 const BYTE_COMPARE_BUDGET_MS = 60_000;
 
 /**
@@ -361,6 +362,7 @@ test.describe('외부 스크립트 출처와 SRI(ASVS 3.6.1, docs/frontend.md §
       test.setTimeout(180_000);
       const manifest = parseSriManifest(JSON.parse(readFileSync(SRI_MANIFEST_FILE, 'utf8')));
       const publicSri = integrityOfBytes(readFileSync(SEED_COLOR_MODE_PUBLIC_FILE));
+      const themeSri = integrityOfBytes(readFileSync(THEME_PREFERENCE_PUBLIC_FILE));
       const allowed = loadExternalScriptHosts();
       const requested = [];
       page.on('request', (r) => {
@@ -386,6 +388,9 @@ test.describe('외부 스크립트 출처와 SRI(ASVS 3.6.1, docs/frontend.md §
       const seedTags = sameTags.filter((t) => scriptUrlOf(t.src, WEB_BASE).pathname === '/seed-color-mode.js');
       expect(seedTags.length, `${path} 우리 문서가 싣는 /seed-color-mode.js 태그가 없다`).toBeGreaterThan(0);
       for (const tag of seedTags) expect(tag.integrity, `${path} /seed-color-mode.js integrity`).toBe(publicSri);
+      const themeTags = sameTags.filter((t) => scriptUrlOf(t.src, WEB_BASE).pathname === '/theme-preference.js');
+      expect(themeTags.length, `${path} 우리 문서가 싣는 /theme-preference.js 태그가 없다`).toBeGreaterThan(0);
+      for (const tag of themeTags) expect(tag.integrity, `${path} /theme-preference.js integrity`).toBe(themeSri);
 
       const urls = new Set(sameTags.map((t) => scriptUrlOf(t.src, WEB_BASE).key));
       console.log(

@@ -1,6 +1,6 @@
 // @peaket/seatmap을 실제 브라우저 세 엔진에서 본다(BUILD_ORDER HOT-120, HOT-110이 넘긴 것, docs/frontend.md §5.2·§1.5).
 // 시연 페이지(packages/seatmap/demo, `pnpm --filter @peaket/seatmap demo:build` → dist-demo)를 띄워
-// ① 첫 그림(전체 배치)의 구역 면이 등급 색(heat.3)이다(캔버스 화소 크기가 화면 × dpr로 맞아야 그 자리에 그 색이 나온다)
+// ① 첫 그림(전체 배치)에서 구역 면은 등급 색으로 칠하지 않고, 좌석마다 상태 색(가능·판매 등)이 보인다(캔버스 화소 크기가 화면 × dpr로 맞아야 그 자리에 그 색이 나온다)
 // ② 구역으로 확대하고 더 확대하면 고를 수 있는 단계가 되고, 판매 좌석은 sold 색, 가능 좌석은 available 색이다
 // ③ 가능 좌석을 누르면 그 좌석 ID가 오고(시연 페이지가 곧 고른다), 그 자리가 mine 색이 된다 ④ 좌석 단계에서 미니맵이 그려진다
 // ⑤ Chromium에서 첫 그림 시각(ready.firstPaintAt)을 성능 추적의 프레임 그리기 기록(DrawFrame)과 맞춰 본다.
@@ -20,6 +20,8 @@ const token = (name) => {
 };
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const near = (a, b, tol = 24) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
+/** surface와 상태 색을 t 비율로 섞은 좌석 안쪽 배경색(paint.ts의 mixHex와 같은 식) */
+const fillOf = (hex, t) => rgb(hex).map((v, i) => Math.round(rgb(token('surface'))[i] + (v - rgb(token('surface'))[i]) * t));
 
 async function waitMsg(page, pred, label) {
   await expect.poll(() => page.evaluate((src) => window.__seatmap.messages.some(new Function('m', `return ${src}`)), pred), { message: label, timeout: 15_000 }).toBe(true);
@@ -61,24 +63,36 @@ test(`HOT-120 ${label}: 첫 그림은 전체 배치이고, 구역 확대 → 고
   let view = await waitMsg(page, "m.type === 'view'", 'view');
   expect(view.level).toBe('overview');
 
-  // ① 0구역 면 가운데(라벨 글자와 떨어진 곳)는 가장 비싼 등급 색 heat.3
+  // ① 전체 배치: 연한 회색 경기장 외곽 틀 안에 작은 좌석이 있고, 확대하지 않아도 hover·클릭으로 고른다
   const cam0 = view.camera;
-  const s0 = layout.sections[0].shape.points;
-  const fx = ((s0[0][0] + s0[1][0]) / 2) * cam0.scale + cam0.tx;
-  const fy = (s0[0][1] + (s0[2][1] - s0[0][1]) * 0.7) * cam0.scale + cam0.ty;
-  const [face] = await pixels(page, [[fx, fy]]);
-  expect(near(face, rgb(token('heat-3'))), `면 색 ${face} ≠ heat-3`).toBe(true);
+  expect(view.selectable).toBe(true);
+  const at0 = (x, y) => [x * cam0.scale + cam0.tx, y * cam0.scale + cam0.ty];
+  // 틀 위쪽 여백(바깥 도형 minY 100 - 여백 60 = 40, 그 안쪽 60)은 무대·좌석이 없는 연한 회색 틀 배경이다
+  const [frameColor] = await pixels(page, [at0(layout.canvas.width / 2, 60)]);
+  expect(near(frameColor, rgb(token('surface-basement')), 24), `외곽 틀 배경 ${frameColor}`).toBe(true);
+  const free0 = seat(0, 150);
+  const [fx0, fy0] = at0(free0.x, free0.y);
+  await page.locator('#map').hover({ position: { x: fx0, y: fy0 } });
+  await waitMsg(page, "m.type === 'hover' && m.selectable === true", '전체 보기 hover');
+  await page.locator('#map').click({ position: { x: fx0, y: fy0 } });
+  const hit0 = await waitMsg(page, "m.type === 'hit' && m.seatIndex >= 0", '전체 보기 누른 좌석');
+  expect(hit0.seatId).toBe(free0.id);
+  expect(await page.evaluate(() => window.__seatmap.messages.filter((m) => m.type === 'view').at(-1).level)).toBe('overview');
+  await waitMsg(page, "m.type === 'selection' && m.seatIndexes.length === 1", '전체 보기 선택');
+  await page.locator('#map').click({ position: { x: fx0, y: fy0 } });
+  await waitMsg(page, "m.type === 'selection' && m.seatIndexes.length === 0", '전체 보기 선택 해제');
 
-  // ② 0구역으로 확대한 뒤 고를 수 있을 때까지 확대한다
+  // ② 0구역으로 확대한 뒤 좌석 원이 충분히 크게 두 번 확대한다
   await page.evaluate(() => window.__seatmap.send({ type: 'focusSection', section: 0 }));
   view = await waitMsg(page, "m.type === 'view' && m.level === 'seats'", '좌석 단계');
-  for (let i = 0; i < 6 && !view.selectable; i++) {
-    await page.click('#zin');
-    view = await waitMsg(page, `m.type === 'view' && m.zoom > ${view.zoom}`, '확대');
-  }
   expect(view.selectable).toBe(true);
+  for (let i = 0; i < 2; i++) {
+    const prev = view.zoom;
+    await page.click('#zin');
+    view = await waitMsg(page, `m.type === 'view' && m.zoom > ${prev}`, '확대');
+  }
   const cam = view.camera;
-  const size = 50 * cam.scale * 0.8;
+  const size = 22 * cam.scale;
   const at = (p, dx = 0, dy = 0) => [p.x * cam.scale + cam.tx + dx * size, p.y * cam.scale + cam.ty + dy * size];
   // 화면 가운데에 가장 가까운 가능 좌석(0구역 앞 100석은 판매)
   const center = [(320 - cam.tx) / cam.scale, (240 - cam.ty) / cam.scale];
@@ -90,16 +104,19 @@ test(`HOT-120 ${label}: 첫 그림은 전체 배치이고, 구역 확대 → 고
     if (d < best) [best, pick] = [d, i];
   }
   const free = seat(0, pick);
-  const [freeColor] = await pixels(page, [at(free, -0.4, 0)]);
-  expect(near(freeColor, rgb(token('available'))), `가능 좌석 ${freeColor}`).toBe(true);
+  const [freeFill, freeBorder] = await pixels(page, [at(free, 0.2, 0.18), at(free, -0.43, 0)]);
+  expect(near(freeFill, fillOf(token('seat-available'), 0.12), 48), `가능 좌석 안쪽 ${freeFill}`).toBe(true);
+  expect(near(freeBorder, rgb(token('seat-available')), 64), `가능 좌석 테두리 ${freeBorder}`).toBe(true);
 
-  // ③ 가능 좌석을 누르면 그 좌석 ID가 오고 mine 색이 된다
+  // ③ 가능 좌석을 누르면 그 좌석 ID가 오고 테두리·안쪽이 내 선택 색이 된다
   const [cx, cy] = at(free);
   await page.locator('#map').click({ position: { x: cx, y: cy } });
-  const hit = await waitMsg(page, "m.type === 'hit' && m.seatIndex >= 0", '누른 좌석');
+  const hit = await waitMsg(page, `m.type === 'hit' && m.seatId === ${JSON.stringify(free.id)}`, '누른 좌석');
   expect(hit.seatId).toBe(free.id);
-  await waitMsg(page, "m.type === 'selection' && m.seatIndexes.length === 1", '고른 좌석');
-  await expect.poll(async () => near((await pixels(page, [at(free, 0.4, 0.4)]))[0], rgb(token('mine'))), { message: 'mine 색', timeout: 5_000 }).toBe(true);
+  await waitMsg(page, `m.type === 'selection' && m.seatIndexes.length === 1 && m.seatIndexes[0] === ${pick}`, '고른 좌석');
+  // 마우스를 캔버스 밖으로 옮겨 hover 강조가 아닌 고른 좌석 자체의 테두리를 읽는다
+  await page.mouse.move(790, 590);
+  await expect.poll(async () => near((await pixels(page, [at(free, -0.43, 0)]))[0], rgb(token('mine')), 64), { message: 'mine 테두리', timeout: 5_000 }).toBe(true);
 
   // ④ 좌석 단계에서는 오른쪽 아래 미니맵에 지금 보는 범위 사각형(text 색 2px 테두리)이 있다
   const mw = 120;
@@ -111,15 +128,17 @@ test(`HOT-120 ${label}: 첫 그림은 전체 배치이고, 구역 확대 → 고
   const [edge] = await pixels(page, [[ox + (v.x - layout.canvas.minX) * s, oy + (v.y + v.h / 2 - layout.canvas.minY) * s]]);
   expect(near(edge, rgb(token('text')), 90), `미니맵 범위 테두리 ${edge}`).toBe(true);
 
-  // ⑤ 판매 좌석(0구역 앞 100석) 쪽으로 카메라를 옮겨 판매 색(sold)인지 본다. X 무늬를 비켜 왼쪽 가장자리 쪽을 읽는다
+  // ⑤ 판매 좌석(0구역 앞 100석) 쪽으로 카메라를 옮겨 판매 좌석의 연한 안쪽과 진한 테두리를 본다(X 무늬를 비켜 축 위를 읽는다)
   const soldSeat = seat(0, 37);
   const n = (await page.evaluate(() => window.__seatmap.messages.length));
   await page.evaluate(([z, x, y]) => window.__seatmap.send({ type: 'camera', zoom: z, x, y }), [view.zoom, soldSeat.x, soldSeat.y]);
   const moved = await waitMsg(page, `m.type === 'view' && window.__seatmap.messages.indexOf(m) >= ${n}`, '판매 좌석 쪽 카메라');
   const c2 = moved.camera;
-  const s2 = 50 * c2.scale * 0.8;
-  const [soldColor] = await pixels(page, [[soldSeat.x * c2.scale + c2.tx - 0.4 * s2, soldSeat.y * c2.scale + c2.ty]]);
-  expect(near(soldColor, rgb(token('sold'))), `판매 좌석 ${soldColor}`).toBe(true);
+  const s2 = 22 * c2.scale;
+  const at2 = (p, dx = 0) => [p.x * c2.scale + c2.tx + dx * s2, p.y * c2.scale + c2.ty];
+  const [soldFill, soldBorder] = await pixels(page, [at2(soldSeat, 0.24), at2(soldSeat, -0.43)]);
+  expect(near(soldFill, fillOf(token('seat-sold'), 0.14), 48), `판매 좌석 안쪽 ${soldFill}`).toBe(true);
+  expect(near(soldBorder, rgb(token('seat-sold')), 64), `판매 좌석 테두리 ${soldBorder}`).toBe(true);
 });
 }
 
