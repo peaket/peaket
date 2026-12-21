@@ -37,13 +37,13 @@ function deps() {
   };
 }
 
-test('[ASVS v5.0.0-14.3.1] SCR-008 로그아웃 정리: 로그아웃 때 지우는 저장물만 지우고(기기 ID·최근 검색어·흡수 표시는 남김), 다른 탭에 logout을 알린다. 월렛은 고를 때만', async () => {
+test('[ASVS v5.0.0-14.3.1] SCR-008 로그아웃 정리: 로그아웃 때 지우는 저장물과 티켓 화면 캐시를 지우고(기기 ID·최근 검색어·흡수 표시는 남김), 다른 탭에 logout을 알린다. 월렛 캐시·워커는 고를 때만', async () => {
   const x = deps();
   await clearForLogout(x.d, { wallet: false });
   assert.deepEqual(x.local.keys().sort(), ['peaket.device', 'peaket.recentSearches']);
   assert.deepEqual(x.session.keys(), ['peaket.providers.merged']);
-  assert.deepEqual(x.deleted.sort(), ['peaket-purchase', 'peaket-push']);
-  assert.deepEqual([x.unregistered, x.cachesDeleted], [[], []], '월렛은 기본으로 남긴다');
+  assert.deepEqual(x.deleted.sort(), ['peaket-purchase', 'peaket-push', 'peaket-wallet']);
+  assert.deepEqual([x.unregistered, x.cachesDeleted], [[], []], '월렛 캐시·워커는 기본으로 남긴다');
   assert.deepEqual(x.posted, [['peaket.session', 'logout']]);
 
   const y = deps();

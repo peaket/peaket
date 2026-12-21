@@ -324,9 +324,6 @@ export async function SeatsPreview({ params, searchParams }: Props) {
                       recent={v.recent}
                       zoom={{ zoomIn: toState(zoom.zoomIn), zoomOut: toState(zoom.zoomOut), fit: toState(zoom.fit) }}
                     />
-                    {v.map === 'overview' || v.map === 'mid' ? (
-                      <p className="hint px-4 text-center md:px-0">구역을 확대하면 좌석을 고를 수 있습니다</p>
-                    ) : null}
                   </div>
                 ) : null}
 

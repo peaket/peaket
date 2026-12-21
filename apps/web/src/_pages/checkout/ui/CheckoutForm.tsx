@@ -147,7 +147,7 @@ export function CheckoutForm({ data, payPanel, top, buyer, lockNote, payment }: 
                   예매 후 24시간 안 취소는 관람일 3일 전까지만 해당하고, 주말·공휴일은 24시간 계산에서 뺍니다. 근거: 소비자분쟁해결기준
                 </span>
                 {/* 추천안: 취소 규정 전문은 이용약관(SCR-057)의 취소·환불 조항으로 잇는다 */}
-                <Link className="link-more" href="/policy/terms">
+                <Link className="link-more" href="/policy/terms" target="_blank" rel="noopener noreferrer">
                   취소 규정 자세히 보기
                   <i className="ic ic-chevron-right" aria-hidden="true" />
                 </Link>
@@ -196,10 +196,10 @@ export function CheckoutForm({ data, payPanel, top, buyer, lockNote, payment }: 
             </div>
             <p className="t-md">
               {MINOR_NOTICE}{' '}
-              <Link className="link-more" href="/help">
+              <a className="link-more" href="/help" target="_blank" rel="noopener noreferrer">
                 미성년자 계약 취소 안내
                 <i className="ic ic-chevron-right" aria-hidden="true" />
-              </Link>
+              </a>
             </p>
           </section>
         </div>

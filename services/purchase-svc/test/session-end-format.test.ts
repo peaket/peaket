@@ -10,6 +10,7 @@ import {
   SESSION_END_REASONS,
   SESSION_ENDED_TYPE,
   SESSION_IDLE_MS,
+  SESSION_TTL_MS,
   type SessionEndedEntry,
   type SessionEndReason,
   sessionCheckAt,
@@ -37,23 +38,24 @@ const BAD_PARTS = ['', 'a}b', '{x}', 'a:b', 'a b', 'x'.repeat(65), 'é'];
 describe('정리 색인의 첫 점검 시각 sessionCheckAt', () => {
   const t = Date.parse('2026-11-04T03:00:00.000Z');
 
-  test('POL009_ADR0183_11_첫 점검 시각은 min(최대 체류, 시작 + 유휴 5분)이다: 최대 체류가 멀면 시작 + 5분, 5분 안이면 최대 체류, 딱 5분이면 같은 값이다', () => {
+  test('POL009_ADR0183_11_첫 점검 시각은 min(최대 체류, 시작 + 세션 TTL 25분)이다: 최대 체류가 멀면 시작 + 25분, 25분 안이면 최대 체류, 딱 25분이면 같은 값이다', () => {
     expect(SESSION_IDLE_MS).toBe(5 * 60_000);
-    expect(sessionCheckAt(t, t + 45 * 60_000)).toBe(t + 300_000);
-    expect(sessionCheckAt(t, t + 300_001)).toBe(t + 300_000);
-    expect(sessionCheckAt(t, t + 300_000)).toBe(t + 300_000);
-    expect(sessionCheckAt(t, t + 299_999)).toBe(t + 299_999);
+    expect(SESSION_TTL_MS).toBe(25 * 60_000);
+    expect(sessionCheckAt(t, t + 45 * 60_000)).toBe(t + 25 * 60_000);
+    expect(sessionCheckAt(t, t + 25 * 60_000 + 1)).toBe(t + 25 * 60_000);
+    expect(sessionCheckAt(t, t + 25 * 60_000)).toBe(t + 25 * 60_000);
+    expect(sessionCheckAt(t, t + 25 * 60_000 - 1)).toBe(t + 25 * 60_000 - 1);
     expect(sessionCheckAt(t, t + 120_000)).toBe(t + 120_000);
     expect(sessionCheckAt(t, t)).toBe(t);
   });
 
   test('POL009_첫 점검 시각은 정렬 집합의 점수가 되는 안전한 정수다(0에서 시작해도, 큰 값에서도 밀리초 그대로)', () => {
-    expect(sessionCheckAt(0, 10 * 60_000)).toBe(300_000);
+    expect(sessionCheckAt(0, 10 * 60_000)).toBe(600_000);
     expect(sessionCheckAt(0, 1_000)).toBe(1_000);
     const big = Date.parse('2100-01-01T00:00:00.000Z');
     const v = sessionCheckAt(big, big + 45 * 60_000);
     expect(Number.isSafeInteger(v)).toBe(true);
-    expect(v).toBe(big + 300_000);
+    expect(v).toBe(big + 25 * 60_000);
   });
 });
 

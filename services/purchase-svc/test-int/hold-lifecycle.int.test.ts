@@ -67,6 +67,7 @@ describe('소유 확인 S-T29', () => {
     expect(await life.read(asB)).toEqual({ kind: 'NOT_FOUND' });
     expect(await life.release(asB, KEEP())).toEqual({ kind: 'NOT_FOUND' });
     expect(await life.extend(asB)).toEqual({ kind: 'NOT_FOUND' });
+    expect(await life.grace(asB)).toEqual({ kind: 'NOT_FOUND' });
     expect(await bit(e, S1)).toBe(1);
     expect(await field(e, S1, 'ext')).toBe('0');
   });
@@ -137,11 +138,23 @@ describe('TTL·연장 한도 S-T6', () => {
     expect(await zscore(seatKeys.expiry(e), S1)).toBe(a.exp + 180_000);
     expect(await life.read(a)).toMatchObject({ kind: 'OK', extended: true });
   });
-  test('S-T6 시간이 지난 홀드는 연장되지 않는다', async () => {
+  test('결제 화면 진입 3분 늘리기(grace)는 정확히 3분 더하고 ext 표시를 쓰지 않는다(뒤이어 1회 연장도 가능하다)', async () => {
+    const e = await openEvent();
+    const a = await holdOf(e, [S1]);
+    const g = await life.grace(a);
+    expect(g).toMatchObject({ kind: 'OK', expiresAtMs: a.exp + 180_000 });
+    expect(await field(e, S1, 'exp')).toBe(String(a.exp + 180_000));
+    expect(await field(e, S1, 'ext')).toBe('0');
+    expect(await life.read(a)).toMatchObject({ kind: 'OK', extended: false });
+    expect(await life.extend(a)).toMatchObject({ kind: 'OK', expiresAtMs: a.exp + 360_000 });
+    expect(await life.read(a)).toMatchObject({ kind: 'OK', extended: true });
+  });
+  test('S-T6 시간이 지난 홀드는 연장·체크아웃 늘리기 모두 NOT_FOUND다', async () => {
     const e = await openEvent();
     const a = await holdOf(e, [S1]);
     await makeDue(a);
     expect(await life.extend(a)).toEqual({ kind: 'NOT_FOUND' });
+    expect(await life.grace(a)).toEqual({ kind: 'NOT_FOUND' });
   });
 });
 
@@ -638,5 +651,70 @@ describe('HOT-252 HELD 항목의 holdLimit(docs/features/seat-hold.md §6 1인 �
     const ends = items.filter((f) => f.type === 'RELEASED' || f.type === 'EXPIRED');
     expect(ends.map((f) => f.type).sort()).toEqual(['EXPIRED', 'RELEASED']);
     for (const f of [...prio, ...ends]) expect('holdLimit' in f, `${f.type} ${f.holdKind}`).toBe(false);
+  });
+});
+
+
+describe('홀드 좌석 변경(클릭 즉시 홀드/해제)', () => {
+  test('기존 홀드에 좌석을 더하고 빼도 heldAt·exp를 지키고 보유 수·비트·관계·사건이 맞는다', async () => {
+    const e = await openEvent();
+    const a = await holdOf(e, [S1]);
+    const beforeFence = Number(await field(e, S1, 'fence'));
+    const heldAt = await field(e, S1, 'heldAt');
+    const exp = await field(e, S1, 'exp');
+    const add = [ref(S3)];
+    const added = await life.amend(a, { add, remove: [], limit: 4 }, KEEP());
+    expect(added).toMatchObject({ kind: 'OK' });
+    if (added.kind !== 'OK') throw new Error('amend failed');
+    expect(added.expiresAtMs).toBe(Number(exp));
+    expect(await bit(e, S3)).toBe(1);
+    expect(await field(e, S3, 'heldAt')).toBe(heldAt);
+    expect(await field(e, S3, 'exp')).toBe(exp);
+    expect(Number(await field(e, S3, 'fence'))).toBeGreaterThan(beforeFence);
+    expect(await quota(e, ACCOUNT_A)).toBe(2);
+
+    const a2 = { ...a, seats: [...a.seats, ...add] };
+    const removed = await life.amend(a2, { add: [], remove: [ref(S1)], limit: 4 }, KEEP());
+    expect(removed).toMatchObject({ kind: 'OK' });
+    expect(await bit(e, S1)).toBe(0);
+    expect(await bit(e, S3)).toBe(1);
+    expect(await quota(e, ACCOUNT_A)).toBe(1);
+    expect(await zscore(seatKeys.rel(e, ACCOUNT_A), S1)).toBeGreaterThan(Date.now());
+    const items = (await streamItems(redis, e)).map((i) => i.fields);
+    expect(items.filter((f) => f.seatId === S3 && f.type === 'HELD')).toHaveLength(1);
+    expect(items.filter((f) => f.seatId === S1 && f.type === 'HELD')).toHaveLength(1);
+    expect(items.filter((f) => f.seatId === S1 && f.type === 'RELEASED')).toHaveLength(1);
+  });
+
+  test('이미 내 홀드인 add와 이미 없는 remove는 no-op이고 다른 사람 좌석 경합은 아무것도 바꾸지 않는다', async () => {
+    const e = await openEvent();
+    const a = await holdOf(e, [S1]);
+    const same = await life.amend(a, { add: [ref(S1)], remove: [ref(S3)], limit: 4 }, KEEP());
+    expect(same.kind).toBe('OK');
+    expect(await quota(e, ACCOUNT_A)).toBe(1);
+    expect(await bit(e, S1)).toBe(1);
+    expect(await bit(e, S3)).toBe(0);
+
+    const other = await holdOf(e, [S3], ACCOUNT_B, 'ps-b');
+    const conflict = await life.amend({ ...a, seats: [...a.seats, ref(S3)] }, { add: [], remove: [], limit: 4 }, KEEP());
+    expect(conflict.kind).toBe('OK');
+    const clash = await life.amend(a, { add: [ref(S3)], remove: [ref(S1)], limit: 4 }, KEEP());
+    expect(clash).toEqual({ kind: 'CONFLICT', seatId: S3 });
+    expect(await bit(e, S1)).toBe(1);
+    expect(await bit(e, S3)).toBe(1);
+    expect(await quota(e, ACCOUNT_A)).toBe(1);
+    void other;
+  });
+
+  test('결제 접수로 묶인 홀드는 바꾸지 못하고 판매 정지 중에는 PAUSED다', async () => {
+    const e = await openEvent();
+    const a = await holdOf(e, [S1]);
+    await setField(e, S1, 'pin', '1');
+    expect(await life.amend(a, { add: [ref(S2)], remove: [], limit: 4 }, KEEP())).toEqual({ kind: 'PINNED' });
+    expect(await bit(e, S2)).toBe(0);
+    await setField(e, S1, 'pin', '0');
+    await cmd(seatKeys.ctl(e), ['HSET', seatKeys.ctl(e), 'paused', '1']);
+    expect(await life.amend(a, { add: [ref(S2)], remove: [], limit: 4 }, KEEP())).toEqual({ kind: 'PAUSED' });
+    expect(await bit(e, S2)).toBe(0);
   });
 });

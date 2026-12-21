@@ -34,7 +34,29 @@ export interface HoldTarget {
 export type HoldReadResult = { kind: 'OK'; expiresAtMs: number; extended: boolean; fencingToken: number; frozen: boolean } | { kind: 'NOT_FOUND' } | { kind: 'NOT_READY' };
 export type HoldReleaseResult = { kind: 'OK'; released: number } | { kind: 'NOT_FOUND' } | { kind: 'PINNED' } | { kind: 'NOT_READY' };
 export type HoldExtendResult = { kind: 'OK'; expiresAtMs: number; fencingToken: number } | { kind: 'NOT_FOUND' } | { kind: 'ALREADY' } | { kind: 'PINNED' } | { kind: 'NOT_READY' };
+/** 결제 화면 진입 3분 늘리기 결과. 1회 연장 플래그(ext)를 쓰지 않는다 */
+export type HoldGraceResult = { kind: 'OK'; expiresAtMs: number; fencingToken: number } | { kind: 'NOT_FOUND' } | { kind: 'PINNED' } | { kind: 'NOT_READY' };
 export type HoldMarkResult = { kind: 'OK'; added: number } | { kind: 'NOT_FOUND' } | { kind: 'NOT_READY' };
+/** 홀드 좌석 추가·제거 결과(PATCH /v1/holds/{holdId}/seats). EMPTY 는 남은 좌석이 없어 호출 쪽이 해제로 처리한다 */
+export type HoldAmendResult =
+  | { kind: 'OK'; expiresAtMs: number; fencingToken: number }
+  | { kind: 'EMPTY' }
+  | { kind: 'NOT_FOUND' }
+  | { kind: 'PINNED' }
+  | { kind: 'PAUSED' }
+  | { kind: 'NOT_READY' }
+  | { kind: 'CONFLICT'; seatId: string }
+  | { kind: 'REHOLD_WAIT'; seatIds: string[]; availableAtMs: number }
+  | { kind: 'QUOTA_EXCEEDED' };
+/** 좌석 집합을 바꿀 때의 계산된 좌석 목록과 유효 한도 */
+export interface HoldAmendInput {
+  /** 이번 요청에서 추가할 좌석(현재 홀드 좌석과 겹쳐도 된다. 이미 내 홀드면 no-op) */
+  add: readonly SeatRef[];
+  /** 이번 요청에서 제거할 좌석(현재 홀드 좌석과 겹쳐도 된다. 없는 좌석이면 no-op) */
+  remove: readonly SeatRef[];
+  /** 판매 정책·회차 한도의 유효 1인 한도 */
+  limit: number;
+}
 /** 옮기기·되돌리기 한 묶음의 결과 */
 export type HoldFreezeResult = { kind: 'OK'; moved: number; dropped: number; corrupt: number } | { kind: 'NOT_READY' };
 
@@ -67,6 +89,10 @@ export interface HoldLifecycle {
   read(t: HoldTarget, o?: SeatCallOptions): Promise<HoldReadResult>;
   release(t: HoldTarget, keepUntilMs: number, o?: SeatCallOptions): Promise<HoldReleaseResult>;
   extend(t: HoldTarget, o?: SeatCallOptions): Promise<HoldExtendResult>;
+  /** 결제 화면 진입 3분 늘리기(ext를 쓰지 않고 만료만 더한다) */
+  grace(t: HoldTarget, o?: SeatCallOptions): Promise<HoldGraceResult>;
+  /** 기존 홀드에 좌석을 추가·제거한다(한 원자 연산) */
+  amend(t: HoldTarget, change: HoldAmendInput, keepUntilMs: number, o?: SeatCallOptions): Promise<HoldAmendResult>;
   markOrdered(t: HoldTarget, maxStayMs: number, keepUntilMs: number, o?: SeatCallOptions): Promise<HoldMarkResult>;
   /** ordered를 앞에서 limit개 읽는다(건너뛰기 없음, 옮기면 빠진다) */
   orderedPage(eventId: string, limit: number): Promise<HoldMemberPage>;

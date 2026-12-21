@@ -2,7 +2,7 @@
 import { ApiError, OPERATIONS, type ApiClient, type Operation } from '@peaket/api-client';
 import { PurchaseKeyError, type PurchaseSigner } from '@peaket/api-client/purchase';
 import { createActor } from 'xstate';
-import { behaviorForHold, bookingMachine, holdIdempotencyKey, holdOutcome, type BookingEvent, type FirstHoldBehavior, type SeatPick } from './booking-machine';
+import { behaviorForHold, bookingMachine, holdIdempotencyKey, holdOutcome, type BookingEvent, type BookingNotice, type FirstHoldBehavior, type SeatPick } from './booking-machine';
 
 export interface HeldSeat {
   seatId: string;
@@ -20,6 +20,8 @@ export interface HoldResult {
   seats?: HeldSeat[];
   totalAmount?: number;
   assignResult?: string;
+  /** 서버가 알려 준 예매 세션 TTL 만료 시각(ISO). 연장·결제 진입 3분이 반영된다 */
+  sessionExpiresAt?: string;
   /** 시간이 흐르지 않는다(결제 정지로 멈췄거나 결제 접수 뒤 묶였다). 타이머로 만료 처리하지 않는다(ADR-0254) */
   frozen?: boolean;
 }
@@ -65,6 +67,8 @@ export interface BookingDeps {
   admissionToken: string;
   /** 저장한 홀드 ID(없으면 undefined) */
   savedHoldId(): string | undefined;
+  /** 저장한 홀드의 좌석 ID(첫 그림 전에 내 좌석으로 표시한다) */
+  savedHoldSeatIds?(): readonly string[];
   /** 지도에 내 좌석 표시를 켜거나 끈다(새로고침으로 복원한 좌석) */
   setMineOnMap(seatIds: readonly string[], on: boolean): void;
   /** 방금 놓은 좌석을 지도에 알린다 */
@@ -82,6 +86,7 @@ const leaveOp = OPERATIONS.deleteEventPurchaseSession as Operation;
 const readOp = OPERATIONS.getHold as Operation;
 const releaseOp = OPERATIONS.deleteHold as Operation;
 const extendOp = OPERATIONS.createHoldExtension as Operation;
+const amendOp = OPERATIONS.updateHoldSeats as Operation;
 
 const problemOf = (e: unknown) => (e instanceof ApiError ? { status: e.status, type: e.type, extensions: e.extensions } : {});
 
@@ -112,6 +117,11 @@ export function createBooking(d: BookingDeps) {
   const wall = d.wall ?? (() => Date.now());
   /** 방금 놓은 좌석 → 다시 고를 수 있는 시각 */
   const released = new Map<string, number>();
+  /** 만료·해제·복원·세션 종료 때 늘려 이전 제안 요청의 늦은 응답을 버린다 */
+  let generation = 0;
+  let leaving: Promise<void> | null = null;
+  let syncPromise: Promise<void> | null = null;
+  let kickRequested = false;
 
   /** 응답 하나를 held 값으로 */
   const heldOf = (data: HoldResult, serverDate: string | null): HeldState => {
@@ -125,11 +135,62 @@ export function createBooking(d: BookingDeps) {
     d.markReleasedOnMap(seatIds.map((seatId) => ({ seatId, untilMs })));
   };
 
+  /** 응답 홀드의 좌석을 화면 선택 모양으로 바꾼다 */
+  const picksOfHold = (data: HoldResult, fallback: readonly SeatPick[]): SeatPick[] => {
+    const seats = new Map((data.seats ?? []).map((s) => [s.seatId, s]));
+    const ids = data.seatIds?.length > 0 ? data.seatIds : (data.seats ?? []).map((s) => s.seatId);
+    return ids.map((seatId) => {
+      const s = seats.get(seatId);
+      const prev = fallback.find((p) => p.seatId === seatId);
+      return { seatId, label: s?.label ?? prev?.label ?? seatId, tier: s?.tierId ?? prev?.tier ?? null };
+    });
+  };
+
+  const sameSeatIds = (a: readonly string[], b: readonly string[]): boolean => {
+    if (a.length !== b.length) return false;
+    const set = new Set(a);
+    return b.every((id) => set.has(id));
+  };
+
+  const mapOn = (seatId: string) => {
+    const i = indexes.get(seatId);
+    if (i !== undefined) d.toggleOnMap(i);
+    else d.setMineOnMap([seatId], true);
+  };
+
+  const mapOff = (seatId: string) => {
+    const i = indexes.get(seatId);
+    if (i !== undefined) d.toggleOnMap(i);
+    else d.setMineOnMap([seatId], false);
+  };
+
+  /** 화면이 지금 낙관적으로 선택한 좌석 표시만 지운다 */
+  const clearSelectedMap = () => {
+    for (const seatId of [...new Set(actor.getSnapshot().context.picks.map((p) => p.seatId))]) mapOff(seatId);
+  };
+
+  /** 확정 좌석과 화면 선택의 차이를 메워 지도를 서버 상태와 맞춘다 */
+  const revertMap = (confirmedPicks: readonly SeatPick[]) => {
+    const desired = actor.getSnapshot().context.picks;
+    const desiredIds = new Set(desired.map((p) => p.seatId));
+    const confirmedIds = new Set(confirmedPicks.map((p) => p.seatId));
+    for (const p of desired) if (!confirmedIds.has(p.seatId)) mapOff(p.seatId);
+    for (const p of confirmedPicks) if (!desiredIds.has(p.seatId)) mapOn(p.seatId);
+  };
+
+  const applyServerHold = (data: HoldResult, date: string | null) => {
+    held = heldOf(data, date);
+    idem = null;
+    unconfirmed = null;
+    d.saveHold(data);
+  };
+
   /** 끝난 홀드를 비운다. 복원한 홀드는 indexes가 비어 있어 좌석 ID로 지도를 맞춘다 */
   const dropHeld = (seatIds: readonly string[]) => {
     if (indexes.size === 0 && seatIds.length > 0) d.setMineOnMap(seatIds, false);
     held = null;
     idem = null;
+    unconfirmed = null;
     d.clearHold();
   };
 
@@ -184,31 +245,37 @@ export function createBooking(d: BookingDeps) {
 
   /** 지도에 고른 표시를 지운다(경합 패배·홀드 만료) */
   const clearMap = () => {
-    for (const i of indexes.values()) d.toggleOnMap(i);
+    clearSelectedMap();
     indexes.clear();
   };
 
   const send = (e: BookingEvent) => {
-    if (e.type === 'HOLD_LOST' || e.type === 'HOLD_RECENT' || e.type === 'EXPIRED') clearMap();
+    if (
+      e.type === 'HOLD_LOST' ||
+      e.type === 'HOLD_RECENT' ||
+      e.type === 'EXPIRED' ||
+      e.type === 'HOLD_LIMIT' ||
+      e.type === 'HOLD_FAILED' ||
+      e.type === 'HOLD_PAUSED' ||
+      e.type === 'HOLD_SALE_ENDED'
+    ) {
+      clearSelectedMap();
+    }
     actor.send(e);
   };
 
+  /** 자동 배정 홀드 요청 하나(고른 좌석 없이 희망 조건으로 첫 홀드를 보낸다) */
   async function request(body: object, idempotencyKey: string): Promise<void> {
     let refreshed = false;
     for (;;) {
       try {
         const r = await d.client.send<HoldResult>(holdOp, { params: { eventId: d.eventId }, body, idempotencyKey, purchase: d.session });
-        held = heldOf(r.data, r.headers.get('date'));
-        idem = null;
-        unconfirmed = null;
-        d.saveHold(r.data);
+        applyServerHold(r.data, r.headers.get('date'));
         actor.send({ type: 'HOLD_OK', hold: r.data });
         return;
       } catch (e) {
         if (e instanceof PurchaseKeyError) return send({ type: e.reason === 'storage' ? 'HOLD_FAILED' : 'SESSION_ENDED' });
         const problem = problemOf(e);
-        // 답을 받지 못했다: 서버에 닿았을 수 있어 기억한다(답이 있으면 끝난 요청이다, L13)
-        unconfirmed = problem.status === undefined && (body as { seatIds?: unknown }).seatIds ? { key: idempotencyKey, seats: [...((body as { seatIds: string[] }).seatIds)].sort().join(','), body } : null;
         const out = holdOutcome(problem);
         if (out.type === 'HOLD_RECENT') remember(out.seats, (out.availableAt && Date.parse(out.availableAt)) || wall() + REHOLD_WAIT_MS);
         if (out.type !== 'REFRESH') {
@@ -223,6 +290,358 @@ export function createBooking(d: BookingDeps) {
     }
   }
 
+  const isHoldData = (v: unknown): v is HoldResult =>
+    typeof v === 'object' && v !== null && typeof (v as { holdId?: unknown }).holdId === 'string' && Array.isArray((v as { seatIds?: unknown }).seatIds);
+
+  async function requestCreate(body: { seatIds: string[]; behavior?: object }, key: string, picksAtStart: readonly SeatPick[], gen: number): Promise<'again' | 'done' | 'stop'> {
+    let refreshed = false;
+    for (;;) {
+      try {
+        const r = await d.client.send<HoldResult>(holdOp, { params: { eventId: d.eventId }, body, idempotencyKey: key, purchase: d.session });
+        if (gen !== generation) return 'stop';
+        applyServerHold(r.data, r.headers.get('date'));
+        const newPicks = picksOfHold(r.data, picksAtStart);
+        const now = actor.getSnapshot();
+        if (now.value !== 'holding' && now.value !== 'amending') return 'stop';
+        if (sameSeatIds(now.context.picks.map((p) => p.seatId), newPicks.map((p) => p.seatId))) {
+          actor.send({ type: 'HOLD_OK', hold: r.data, picks: newPicks });
+          return 'done';
+        }
+        actor.send({ type: 'HOLD_MORE', hold: r.data, heldPicks: newPicks });
+        return 'again';
+      } catch (e) {
+        if (e instanceof PurchaseKeyError) {
+          send({ type: e.reason === 'storage' ? 'HOLD_FAILED' : 'SESSION_ENDED' });
+          return 'done';
+        }
+        const problem = problemOf(e);
+        // 답을 받지 못했다: 서버에 닿았을 수 있어 기억한다(답이 있으면 끝난 요청이다, L13)
+        unconfirmed = problem.status === undefined && body.seatIds ? { key, seats: [...body.seatIds].sort().join(','), body } : null;
+        const out = holdOutcome(problem);
+        if (out.type === 'HOLD_RECENT') remember(out.seats, (out.availableAt && Date.parse(out.availableAt)) || wall() + REHOLD_WAIT_MS);
+        if (out.type !== 'REFRESH') {
+          send(out);
+          return 'done';
+        }
+        if (refreshed) {
+          send({ type: 'SESSION_ENDED' });
+          return 'done';
+        }
+        refreshed = true;
+        const r2 = await d.refreshToken();
+        if (r2 !== 'ok') {
+          send({ type: r2 === 'rejected' ? 'SESSION_ENDED' : 'HOLD_FAILED' });
+          return 'done';
+        }
+      }
+    }
+  }
+
+  async function createConfirmed(picksAtStart: readonly SeatPick[], gen: number): Promise<'again' | 'done' | 'stop'> {
+    if (gen !== generation) return 'stop';
+    if (actor.getSnapshot().value === 'selecting') actor.send({ type: 'HOLD' });
+    const s = actor.getSnapshot();
+    if (s.value !== 'holding' && s.value !== 'amending') return 'stop';
+    const seatIds = picksAtStart.map((p) => p.seatId).sort();
+    if (seatIds.length === 0) return 'stop';
+    // 앞 요청의 답을 잃었고 좌석이 달라졌으면, 서버에 잡혔는지 같은 키로 먼저 확인한다(잡혔으면 그 홀드를 잇는다, L13)
+    if (unconfirmed && unconfirmed.seats !== seatIds.join(',')) {
+      const prior = unconfirmed;
+      try {
+        const r = await d.client.send<HoldResult>(holdOp, { params: { eventId: d.eventId }, body: prior.body, idempotencyKey: prior.key, purchase: d.session });
+        if (gen !== generation) return 'stop';
+        unconfirmed = null;
+        applyServerHold(r.data, r.headers.get('date'));
+        d.setMineOnMap(r.data.seatIds, true);
+        const newPicks = picksOfHold(r.data, picksAtStart);
+        const now = actor.getSnapshot();
+        if (now.value !== 'holding' && now.value !== 'amending') return 'stop';
+        if (sameSeatIds(now.context.picks.map((p) => p.seatId), newPicks.map((p) => p.seatId))) {
+          actor.send({ type: 'HOLD_OK', hold: r.data, picks: newPicks });
+          return 'done';
+        }
+        actor.send({ type: 'HOLD_MORE', hold: r.data, heldPicks: newPicks });
+        return 'again';
+      } catch (e) {
+        if (problemOf(e).status === undefined) {
+          send({ type: e instanceof PurchaseKeyError && e.reason !== 'storage' ? 'SESSION_ENDED' : 'HOLD_FAILED' });
+          return 'done';
+        }
+        // 답이 왔다: 앞 요청은 잡지 못했다. 새 좌석으로 잇는다
+        unconfirmed = null;
+      }
+    }
+    idem = holdIdempotencyKey(idem, seatIds, () => crypto.randomUUID());
+    const b = behaviorForHold(firstBehavior, idem.key, () => d.behaviorSummary?.());
+    firstBehavior = b.first;
+    return requestCreate({ seatIds, ...(b.behavior ? { behavior: b.behavior } : {}) }, idem.key, picksAtStart, gen);
+  }
+
+  type PatchOutcome =
+    | { kind: 'ok'; data: HoldResult; date: string | null }
+    | { kind: 'released' }
+    | { kind: 'ended' }
+    | { kind: 'problem'; problem: ReturnType<typeof problemOf> }
+    | { kind: 'unknown' };
+
+  async function patchHold(holdId: string, add: readonly string[], remove: readonly string[]): Promise<PatchOutcome> {
+    let refreshed = false;
+    let ambiguousRetried = false;
+    const body = { ...(add.length > 0 ? { add } : {}), ...(remove.length > 0 ? { remove } : {}) };
+    for (;;) {
+      try {
+        const r = (await d.client.send(amendOp, { params: { holdId }, body, purchase: d.session })) as unknown as { data?: unknown; headers: Headers };
+        if (!isHoldData(r.data)) return { kind: 'released' };
+        return { kind: 'ok', data: r.data, date: r.headers.get('date') };
+      } catch (e) {
+        if (e instanceof PurchaseKeyError) return e.reason === 'storage' ? { kind: 'problem', problem: {} } : { kind: 'ended' };
+        const p = problemOf(e);
+        if (p.status === undefined) {
+          if (!ambiguousRetried) {
+            ambiguousRetried = true;
+            continue;
+          }
+          return { kind: 'unknown' };
+        }
+        if (p.status === 401 && holdOutcome(p).type === 'REFRESH' && !refreshed) {
+          refreshed = true;
+          const rr = await d.refreshToken();
+          if (rr === 'rejected') return { kind: 'ended' };
+          if (rr === 'ok') continue;
+          return { kind: 'problem', problem: p };
+        }
+        if (p.status === 401) return { kind: 'ended' };
+        if (p.status === 403) return p.type === 'sale-policy-denied' ? { kind: 'problem', problem: p } : { kind: 'ended' };
+        return { kind: 'problem', problem: p };
+      }
+    }
+  }
+
+  async function amendConfirmed(picksAtStart: readonly SeatPick[], gen: number): Promise<'again' | 'done' | 'stop'> {
+    if (gen !== generation) return 'stop';
+    const snap = actor.getSnapshot();
+    if (snap.value === 'held' || snap.value === 'holding') actor.send({ type: 'AMEND' });
+    if (actor.getSnapshot().value !== 'amending') return 'stop';
+    const h = held;
+    if (!h) return 'stop';
+    const desiredIds = picksAtStart.map((p) => p.seatId).sort();
+    const currentSet = new Set(h.seatIds);
+    const desiredSet = new Set(desiredIds);
+    const add = desiredIds.filter((id) => !currentSet.has(id));
+    const remove = h.seatIds.filter((id) => !desiredSet.has(id)).sort();
+    if (add.length === 0 && remove.length === 0) {
+      const newPicks = picksOfHold(h, picksAtStart);
+      const now = actor.getSnapshot();
+      if (now.value === 'amending') actor.send({ type: 'AMEND_OK', hold: h, picks: newPicks });
+      return 'done';
+    }
+    const res = await patchHold(h.holdId, add, remove);
+    if (gen !== generation) return 'stop';
+    if (res.kind === 'ended') {
+      actor.send({ type: 'SESSION_ENDED' });
+      return 'done';
+    }
+    if (res.kind === 'released') {
+      const nowDesired = actor.getSnapshot().context.picks;
+      remember(h.seatIds, wall() + REHOLD_WAIT_MS);
+      held = null;
+      idem = null;
+      unconfirmed = null;
+      d.clearHold();
+      if (nowDesired.length === 0) {
+        send({ type: 'RELEASED' });
+        return 'done';
+      }
+      actor.send({ type: 'RELEASED_CONTINUE', picks: nowDesired });
+      return 'again';
+    }
+    if (res.kind === 'ok') {
+      const newPicks = picksOfHold(res.data, picksAtStart);
+      const newIds = res.data.seatIds ?? newPicks.map((p) => p.seatId);
+      if (sameSeatIds(newIds, h.seatIds) && !sameSeatIds(newIds, desiredIds)) {
+        // 서버가 바꾼 좌석을 돌려주지 않았다: 같은 요청을 무한히 다시 보내지 않고 롤백한다
+        const confirmedPicks = actor.getSnapshot().context.heldPicks;
+        revertMap(confirmedPicks);
+        actor.send({ type: 'AMEND_FAILED', notice: { kind: 'error' } });
+        return 'done';
+      }
+      applyServerHold(res.data, res.date);
+      const removedIds = h.seatIds.filter((id) => !newIds.includes(id));
+      if (removedIds.length > 0) remember(removedIds, wall() + REHOLD_WAIT_MS);
+      const now = actor.getSnapshot();
+      if (now.value !== 'holding' && now.value !== 'amending') return 'stop';
+      if (sameSeatIds(now.context.picks.map((p) => p.seatId), newIds)) {
+        actor.send({ type: 'AMEND_OK', hold: res.data, picks: newPicks });
+        return 'done';
+      }
+      actor.send({ type: 'AMEND_MORE', hold: res.data, heldPicks: newPicks });
+      return 'again';
+    }
+    if (res.kind === 'unknown') {
+      const again = await readHold(h.holdId);
+      if (gen !== generation) return 'stop';
+      if (again === 'ended') {
+        actor.send({ type: 'SESSION_ENDED' });
+        return 'done';
+      }
+      if (again === 'gone') {
+        remember(h.seatIds, wall() + REHOLD_WAIT_MS);
+        clearSelectedMap();
+        dropHeld(h.seatIds);
+        send({ type: 'HOLD_GONE' });
+        return 'done';
+      }
+      if (again !== 'failed') {
+        applyServerHold(again.data, again.date);
+        const newPicks = picksOfHold(again.data, picksAtStart);
+        const newIds = again.data.seatIds ?? newPicks.map((p) => p.seatId);
+        const removedIds = h.seatIds.filter((id) => !newIds.includes(id));
+        if (removedIds.length > 0) remember(removedIds, wall() + REHOLD_WAIT_MS);
+        const now = actor.getSnapshot();
+        if (now.value !== 'holding' && now.value !== 'amending') return 'stop';
+        if (sameSeatIds(now.context.picks.map((p) => p.seatId), newPicks.map((p) => p.seatId))) {
+          actor.send({ type: 'AMEND_OK', hold: again.data, picks: newPicks });
+          return 'done';
+        }
+        actor.send({ type: 'AMEND_MORE', hold: again.data, heldPicks: newPicks });
+        return 'again';
+      }
+      // 다시 읽지 못했다: 확정 상태로 롤백한다
+      const confirmedPicks = actor.getSnapshot().context.heldPicks;
+      revertMap(confirmedPicks);
+      actor.send({ type: 'AMEND_FAILED', notice: { kind: 'error' } });
+      return 'done';
+    }
+    const p = res.problem;
+    if (p.status === 404) {
+      remember(h.seatIds, wall() + REHOLD_WAIT_MS);
+      clearSelectedMap();
+      dropHeld(h.seatIds);
+      send({ type: 'HOLD_GONE' });
+      return 'done';
+    }
+    if (p.status === 401 || p.status === 403) {
+      actor.send({ type: 'SESSION_ENDED' });
+      return 'done';
+    }
+    const confirmedPicks = actor.getSnapshot().context.heldPicks;
+    revertMap(confirmedPicks);
+    let notice: BookingNotice = { kind: 'error' };
+    if (p.status === 409 && p.type === 'hold-in-payment') {
+      notice = { kind: 'in-payment' };
+    } else {
+      const out = holdOutcome(p);
+      if (out.type === 'HOLD_LOST') notice = { kind: 'lost', suggested: out.suggested };
+      else if (out.type === 'HOLD_RECENT') {
+        const until = (out.availableAt && Date.parse(out.availableAt)) || wall() + REHOLD_WAIT_MS;
+        remember(out.seats, until);
+        notice = { kind: 'recent', seats: out.seats, ...(out.availableAt ? { availableAt: out.availableAt } : {}) };
+      } else if (out.type === 'HOLD_LIMIT') notice = { kind: 'limit' };
+    }
+    actor.send({ type: 'AMEND_FAILED', notice });
+    return 'done';
+  }
+
+  async function deleteConfirmed(gen: number): Promise<'again' | 'done' | 'stop'> {
+    if (gen !== generation) return 'stop';
+    const snap = actor.getSnapshot();
+    if (snap.value === 'held' || snap.value === 'holding') actor.send({ type: 'AMEND' });
+    if (actor.getSnapshot().value !== 'amending') return 'stop';
+    const h = held;
+    if (!h) return 'stop';
+    const r = await signed(releaseOp, { holdId: h.holdId });
+    if (gen !== generation) return 'stop';
+    if (r === 'ended') {
+      actor.send({ type: 'SESSION_ENDED' });
+      return 'done';
+    }
+    let p: ReturnType<typeof problemOf> = {};
+    let released: 'ok' | 'gone' | 'ended' | 'problem' = 'problem';
+    if ('data' in r) released = 'ok';
+    else {
+      p = r.problem;
+      if (p.status === 404) released = 'gone';
+      else if (p.status === undefined) {
+        const again = await readHold(h.holdId);
+        if (gen !== generation) return 'stop';
+        if (again === 'ended') released = 'ended';
+        // 응답 유실 뒤 서버에 홀드가 없으면 이미 풀린 것으로 본다(놓은 좌석 표시를 남긴다, L13)
+        else if (again === 'gone') released = 'ok';
+      }
+    }
+    if (released === 'ended') {
+      actor.send({ type: 'SESSION_ENDED' });
+      return 'done';
+    }
+    if (released === 'ok' || released === 'gone') {
+      if (released === 'ok') remember(h.seatIds, wall() + REHOLD_WAIT_MS);
+      held = null;
+      idem = null;
+      unconfirmed = null;
+      d.clearHold();
+      const nowDesired = actor.getSnapshot().context.picks;
+      if (nowDesired.length === 0) {
+        send({ type: released === 'ok' ? 'RELEASED' : 'HOLD_GONE' });
+        return 'done';
+      }
+      actor.send({ type: 'RELEASED_CONTINUE', picks: nowDesired });
+      return 'again';
+    }
+    const confirmedPicks = actor.getSnapshot().context.heldPicks;
+    revertMap(confirmedPicks);
+    const notice: BookingNotice = p.status === 409 && p.type === 'hold-in-payment' ? { kind: 'in-payment' } : { kind: 'error' };
+    actor.send({ type: 'AMEND_FAILED', notice });
+    return 'done';
+  }
+
+  async function runSyncLoop(gen: number): Promise<void> {
+    while (gen === generation) {
+      const snap = actor.getSnapshot();
+      const state = snap.value;
+      if (state === 'ended' || state === 'paused' || state === 'saleEnded') return;
+      const ctx = snap.context;
+      const desiredIds = ctx.picks.map((p) => p.seatId);
+      const confirmedIds = ctx.heldPicks.map((p) => p.seatId);
+      if (sameSeatIds(desiredIds, confirmedIds)) {
+        if (state === 'holding' && held) actor.send({ type: 'HOLD_OK', hold: held, picks: ctx.heldPicks });
+        else if (state === 'amending' && held) actor.send({ type: 'AMEND_OK', hold: held, picks: ctx.heldPicks });
+        return;
+      }
+      if (!held) {
+        if (desiredIds.length === 0) return;
+        const res = await createConfirmed(ctx.picks, gen);
+        if (res === 'again') continue;
+        return;
+      }
+      if (desiredIds.length === 0) {
+        const res = await deleteConfirmed(gen);
+        if (res === 'again') continue;
+        return;
+      }
+      const res = await amendConfirmed(ctx.picks, gen);
+      if (res === 'again') continue;
+      return;
+    }
+  }
+
+  function kickSync(): Promise<void> {
+    kickRequested = true;
+    if (!syncPromise) {
+      syncPromise = (async () => {
+        try {
+          while (kickRequested) {
+            kickRequested = false;
+            await runSyncLoop(generation);
+          }
+        } finally {
+          syncPromise = null;
+          notify();
+        }
+      })();
+    }
+    return syncPromise;
+  }
+
   actor.subscribe(notify);
   return {
     actor,
@@ -232,52 +651,92 @@ export function createBooking(d: BookingDeps) {
     },
     held: () => held,
     autoFailure: () => autoFailure,
-    /** 지도에서 누른 좌석. 한도를 넘으면 지도에 표시하지 않는다 */
-    pick(seat: SeatPick, seatIndex: number) {
+    /** 지도에서 방금 놓은 좌석을 눌렀을 때: 남은 다시 잡기 대기 시간만 안내한다 */
+    recent(seatId: string) {
+      const until = released.get(seatId);
+      if (until === undefined || until <= wall()) return;
+      actor.send({ type: 'NOTICE', notice: { kind: 'recent-pick', until } });
+    },
+    /** 지도·목록에서 누른 좌석을 즉시 홀드하거나 홀드에서 뺀다. 한도를 넘으면 지도에 표시하지 않는다 */
+    async pick(seat: SeatPick, seatIndex: number): Promise<void> {
       if (restoring) return;
+      const state = actor.getSnapshot().value;
+      if (state === 'ended' || state === 'paused' || state === 'saleEnded') return;
+      if (!indexes.has(seat.seatId)) indexes.set(seat.seatId, seatIndex);
+      const picked = actor.getSnapshot().context.picks.some((p) => p.seatId === seat.seatId);
       const until = released.get(seat.seatId);
-      if (until !== undefined && until > wall()) {
+      if (!picked && until !== undefined && until > wall()) {
         actor.send({ type: 'NOTICE', notice: { kind: 'recent-pick', until } });
         return;
       }
-      const before = actor.getSnapshot().context.picks.some((p) => p.seatId === seat.seatId);
+      const before = picked;
       actor.send({ type: 'TOGGLE', seat });
       const after = actor.getSnapshot().context.picks.some((p) => p.seatId === seat.seatId);
       if (before === after) return;
-      d.toggleOnMap(seatIndex);
-      if (after) indexes.set(seat.seatId, seatIndex);
-      else indexes.delete(seat.seatId);
+      if (after) mapOn(seat.seatId);
+      else mapOff(seat.seatId);
+      await kickSync();
+    },
+    /** 요약 카드의 X: 그 좌석만 홀드에서 뺀다 */
+    async removeSeat(seatId: string): Promise<void> {
+      if (restoring) return;
+      const seat = actor.getSnapshot().context.picks.find((p) => p.seatId === seatId);
+      if (!seat) return;
+      mapOff(seatId);
+      actor.send({ type: 'TOGGLE', seat });
+      await kickSync();
     },
     setLimit: (limit: number) => actor.send({ type: 'SET_LIMIT', limit }),
     expire() {
       // 멈춘 홀드는 서버에 살아 있다(시계로 끝내지 않는다, H3)
       if (held?.frozen) return;
-      const seatIds = held?.seatIds ?? [];
-      if (seatIds.length > 0) remember(seatIds, wall() + REHOLD_WAIT_MS);
-      dropHeld(seatIds);
-      send({ type: 'EXPIRED' });
+      generation += 1;
+      kickRequested = false;
+      const ids = [...new Set([...(held?.seatIds ?? []), ...actor.getSnapshot().context.picks.map((p) => p.seatId)])];
+      if (ids.length > 0) remember(ids, wall() + REHOLD_WAIT_MS);
+      clearSelectedMap();
+      indexes.clear();
+      held = null;
+      idem = null;
+      unconfirmed = null;
+      d.clearHold();
+      actor.send({ type: 'EXPIRED' });
     },
     /** 새로고침·결제 화면에서 돌아옴: 저장한 홀드를 서버에서 다시 읽는다(docs/frontend.md §4.2.2 7행) */
     async restore(): Promise<void> {
       const holdId = d.savedHoldId();
       if (!holdId || actor.getSnapshot().value !== 'selecting') return;
+      const initialIds = d.savedHoldSeatIds?.() ?? [];
+      const clearInitialMine = () => {
+        if (initialIds.length > 0) d.setMineOnMap(initialIds, false);
+      };
       // 다시 읽는 동안 고른 좌석이 복원한 홀드와 어긋나지 않게 막는다(L13)
       restoring = true;
+      generation += 1;
       try {
         for (let i = 0; i <= RESTORE_RETRIES; i += 1) {
           const r = await readHold(holdId);
           if (actor.getSnapshot().value !== 'selecting') return;
-          if (r === 'ended') return send({ type: 'SESSION_ENDED' });
-          if (r === 'gone') return d.clearHold();
+          if (r === 'ended') {
+            clearInitialMine();
+            return send({ type: 'SESSION_ENDED' });
+          }
+          if (r === 'gone') {
+            clearInitialMine();
+            return d.clearHold();
+          }
           if (r !== 'failed') {
-            held = heldOf(r.data, r.date);
-            d.saveHold(r.data);
-            d.setMineOnMap(r.data.seatIds, true);
-            actor.send({ type: 'RESTORE', hold: r.data, extended: r.data.extendable === false });
+            applyServerHold(r.data, r.date);
+            const restored = new Set(r.data.seatIds);
+            const stale = initialIds.filter((id) => !restored.has(id));
+            if (stale.length > 0) d.setMineOnMap(stale, false);
+            if (restored.size > 0) d.setMineOnMap(r.data.seatIds, true);
+            actor.send({ type: 'RESTORE', hold: r.data, extended: r.data.extendable === false, picks: picksOfHold(r.data, []) });
             return;
           }
           if (i < RESTORE_RETRIES) await new Promise((f) => setTimeout(f, RESTORE_RETRY_MS));
         }
+        clearInitialMine();
         actor.send({ type: 'NOTICE', notice: { kind: 'error' } });
       } finally {
         restoring = false;
@@ -286,10 +745,12 @@ export function createBooking(d: BookingDeps) {
     /** 멈춘 홀드를 다시 읽어 풀렸는지 본다(재개를 알려 주는 길이 아직 없다). 실패는 다음 차례에 다시 한다 */
     async refreshFrozen(): Promise<void> {
       const h = held;
-      if (!h?.frozen || actor.getSnapshot().value !== 'held') return;
+      const st = actor.getSnapshot().value;
+      if (!h?.frozen || (st !== 'held' && st !== 'amending')) return;
       const r = await readHold(h.holdId);
       if (r === 'ended') return send({ type: 'SESSION_ENDED' });
       if (r === 'gone') {
+        clearSelectedMap();
         dropHeld(h.seatIds);
         return send({ type: 'HOLD_GONE' });
       }
@@ -330,70 +791,27 @@ export function createBooking(d: BookingDeps) {
       }
       actor.send({ type: 'NOTICE', notice: { kind: 'error' } });
     },
-    /** 홀드 해제(서명). 204면 30초 동안 흐리게 그리고 다시 고르지 못하게 한다 */
+    /** 홀드 전체 해제: 지금 고른 좌석을 모두 홀드에서 빼고 서버와 맞춘다. 자동 배정 홀드는 선택 좌석이 없어 서버 해제를 바로 보낸다 */
     async release(): Promise<void> {
-      const h = held;
-      if (!h || actor.getSnapshot().value !== 'held') return;
-      const r = await signed(releaseOp, { holdId: h.holdId });
-      if (r === 'ended') return send({ type: 'SESSION_ENDED' });
-      const untilMs = wall() + REHOLD_WAIT_MS;
-      if ('data' in r) {
-        clearMap();
-        remember(h.seatIds, untilMs);
-        dropHeld(h.seatIds);
-        return send({ type: 'RELEASED' });
+      if (restoring || !held) return;
+      const snap = actor.getSnapshot();
+      const state = snap.value;
+      if (state === 'ended' || state === 'paused' || state === 'saleEnded') return;
+      if (state === 'held' && snap.context.picks.length === 0 && snap.context.heldPicks.length === 0) {
+        await deleteConfirmed(generation);
+        return;
       }
-      const p = r.problem;
-      if (p.status === 404) {
-        clearMap();
-        dropHeld(h.seatIds);
-        return send({ type: 'HOLD_GONE' });
+      for (const seat of [...snap.context.picks]) {
+        mapOff(seat.seatId);
+        actor.send({ type: 'TOGGLE', seat });
       }
-      if (p.status === 409 && p.type === 'hold-in-payment') return actor.send({ type: 'NOTICE', notice: { kind: 'in-payment' } });
-      // 답을 받지 못했다: 서버에서 이미 풀렸으면 놓은 것으로 끝낸다(응답 유실, L13)
-      if (p.status === undefined) {
-        const again = await readHold(h.holdId);
-        if (again === 'ended') return send({ type: 'SESSION_ENDED' });
-        if (again === 'gone') {
-          clearMap();
-          remember(h.seatIds, untilMs);
-          dropHeld(h.seatIds);
-          return send({ type: 'RELEASED' });
-        }
-      }
-      actor.send({ type: 'NOTICE', notice: { kind: 'error' } });
+      await kickSync();
     },
     resume: () => actor.send({ type: 'RESUME' }),
-    /** 좌석 홀드하기 */
-    async hold() {
+    /** 이전 호출 호환: 클릭 즉시 동기화가 기본이고, 남은 선택을 서버와 맞춘다 */
+    async hold(): Promise<void> {
       if (actor.getSnapshot().value !== 'selecting') return;
-      actor.send({ type: 'HOLD' });
-      const s = actor.getSnapshot();
-      if (s.value !== 'holding') return;
-      const seatIds = s.context.picks.map((p) => p.seatId).sort();
-      // 앞 요청의 답을 잃었고 좌석이 달라졌으면, 서버에 잡혔는지 같은 키로 먼저 확인한다(잡혔으면 그 홀드를 잇는다, L13)
-      if (unconfirmed && unconfirmed.seats !== seatIds.join(',')) {
-        const prior = unconfirmed;
-        try {
-          const r = await d.client.send<HoldResult>(holdOp, { params: { eventId: d.eventId }, body: prior.body, idempotencyKey: prior.key, purchase: d.session });
-          unconfirmed = null;
-          held = heldOf(r.data, r.headers.get('date'));
-          idem = null;
-          d.saveHold(r.data);
-          clearMap();
-          d.setMineOnMap(r.data.seatIds, true);
-          actor.send({ type: 'HOLD_OK', hold: r.data });
-          return;
-        } catch (e) {
-          if (problemOf(e).status === undefined) return send({ type: e instanceof PurchaseKeyError && e.reason !== 'storage' ? 'SESSION_ENDED' : 'HOLD_FAILED' });
-          // 답이 왔다: 앞 요청은 잡지 못했다. 새 좌석으로 잇는다
-          unconfirmed = null;
-        }
-      }
-      idem = holdIdempotencyKey(idem, seatIds, () => crypto.randomUUID());
-      const b = behaviorForHold(firstBehavior, idem.key, () => d.behaviorSummary?.());
-      firstBehavior = b.first;
-      await request({ seatIds, ...(b.behavior ? { behavior: b.behavior } : {}) }, idem.key);
+      await kickSync();
     },
     /** 자동 배정 공연: 희망 조건으로 홀드를 보낸다. 실패한 뒤 다시 고른 조건으로 또 부를 수 있다. 고르는 중이 아니면(보내는 중·잡음·정지·끝) 아무것도 하지 않는다 */
     async autoHold(wish: Wish | null) {
@@ -408,18 +826,27 @@ export function createBooking(d: BookingDeps) {
         notify();
       }
     },
-    /** 예매 그만두기: 구매 세션을 끝낸다(LEFT). 실패해도 화면은 나간다(서버는 무활동으로 끝낸다) */
+    /** 예매 그만두기: 구매 세션을 끝낸다(LEFT). 실패해도 화면은 나간다(서버는 무활동으로 끝낸다). 한 번만 보낸다 */
     async leave() {
-      const call = () => d.client.send(leaveOp, { params: { eventId: d.eventId }, purchase: d.session });
-      await call().catch(async (e: unknown) => {
-        // 팬 쿠키가 만료됐으면 한 번 갱신하고 다시 보낸다(§4.1 '401'). 실패해도 나간다(서버는 무활동으로 끝낸다)
-        if (holdOutcome(problemOf(e)).type !== 'REFRESH') return;
-        if ((await d.refreshToken()) === 'ok') await call().catch(() => undefined);
-      });
-      d.clearHold();
-      await d.session.end().catch(() => undefined);
+      if (leaving) return leaving;
+      generation += 1;
+      kickRequested = false;
+      leaving = (async () => {
+        const call = () => d.client.send(leaveOp, { params: { eventId: d.eventId }, purchase: d.session });
+        await call().catch(async (e: unknown) => {
+          // 팬 쿠키가 만료됐으면 한 번 갱신하고 다시 보낸다(§4.1 '401'). 실패해도 나간다(서버는 무활동으로 끝낸다)
+          if (holdOutcome(problemOf(e)).type !== 'REFRESH') return;
+          if ((await d.refreshToken()) === 'ok') await call().catch(() => undefined);
+        });
+        d.clearHold();
+        await d.session.end().catch(() => undefined);
+      })();
+      return leaving;
     },
-    dispose: () => actor.stop(),
+    dispose: () => {
+      generation += 1;
+      actor.stop();
+    },
   };
 }
 

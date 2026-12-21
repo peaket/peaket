@@ -26,6 +26,14 @@ test('HOT-370 로케일 셸 파일의 lang·제목이 로케일과 맞는다', (
   }
 });
 
+test('대기실 셸은 첫 페인트 전에 스타일을 싣고 준비 화면을 보여 준다(JS가 늦게 와도 글자만 노출되지 않는다)', () => {
+  for (const locale of ['ko', 'en', 'ja', 'zh']) {
+    const html = readFileSync(new URL(`../shell.${locale}.html`, import.meta.url), 'utf8');
+    assert.ok(html.includes('<link rel="stylesheet" href="/src/styles/entry.css">'), `${locale}: 스타일 링크 없음`);
+    assert.match(html, /class="q-boot" role="status"/, `${locale}: 준비 화면 없음`);
+  }
+});
+
 test('HOT-370 대기실 경로를 로케일 셸로 바꾼다', () => {
   assert.equal(shellForPath('/queue/e1'), '/_q/shell.ko.html');
   assert.equal(shellForPath('/en/queue/e1'), '/_q/shell.en.html');

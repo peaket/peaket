@@ -278,22 +278,22 @@ describe('응답을 잃은 재시도와 다시 받은 입장 토큰(PRF-136 리�
     expect(log.entries).toHaveLength(2);
   });
 
-  test('ADR0183_8_같은 jti로 다시 받은 입장 토큰(더 늦은 exp)은 REPLAY이고 결과의 최대 체류는 처음 세션의 값이다. 시작 사건을 더하지 않는다', async () => {
+  test('ADR0183_8_같은 jti로 다시 받은 입장 토큰(더 늦은 exp)은 세션 TTL 안이면 REPLAY이고 결과의 최대 체류는 처음 세션의 값이다. 시작 사건을 더하지 않는다', async () => {
     const { uc, log, clock } = setup();
     const { jti, cmd, client } = command();
     const first = await uc.execute(cmd);
-    clock.advance(44 * 60_000);
-    // queue-svc가 자리가 살아 있는 동안 같은 jti로 다시 준 토큰: iat이 44분 뒤라 exp도 44분 늦다
-    const reissued = { ...cmd, token: signAdmission(K1, claimsOf({ nowMs: NOW + 44 * 60_000, jti })), clientKey: client.text };
+    clock.advance(20 * 60_000);
+    // queue-svc가 자리가 살아 있는 동안 같은 jti로 다시 준 토큰: iat이 20분 뒤라 exp도 20분 늦다
+    const reissued = { ...cmd, token: signAdmission(K1, claimsOf({ nowMs: NOW + 20 * 60_000, jti })), clientKey: client.text };
     const again = await uc.execute(reissued);
     expect(again.created).toBe(false);
     expect(again.maxStayUntilMs).toBe(first.maxStayUntilMs);
     expect(log.entries).toHaveLength(1);
-    // 처음 최대 체류가 지나면 다시 받은 토큰의 exp가 남아 있어도 열지 못한다(세션 상태 키가 남은 60초 동안은 TOKEN_EXPIRED)
-    clock.advance(60_000);
+    // 세션 TTL(첫 사용 + 25분)이 지나면 다시 받은 토큰의 exp가 남아 있어도 열지 못한다
+    clock.advance(5 * 60_000);
     expect(await codeOf(uc.execute(reissued))).toBe('TOKEN_EXPIRED');
     // 세션 상태 키가 사라진 뒤에는 표지가 남아 있어 같은 jti로 새 세션을 열지 못한다(SESSION_ENDED). 열린 세션이 없으니 시작 사건도 더하지 않는다
-    clock.advance(SESSION_KEY_GRACE_MS + 1);
+    clock.advance(20 * 60_000 + SESSION_KEY_GRACE_MS + 1);
     expect(await codeOf(uc.execute(reissued))).toBe('SESSION_ENDED');
     expect(log.entries).toHaveLength(1);
   });

@@ -83,7 +83,9 @@ export {
   MARK_SESSION_STARTED_LUA,
   OPEN_SESSION_LUA,
   PAY_SESSION_LUA,
+  PRESENCE_SESSION_LUA,
   RECORD_HOLD_LUA,
+  SESSION_GRACE_LUA,
   SWEEP_SESSION_LUA,
 } from './adapters/purchase-session-lua.js';
 export { RecordingHoldAttempts, discardHoldAttempts } from './adapters/recording-hold-attempts.js';
@@ -163,6 +165,8 @@ export {
   type OpenSessionOutcome,
 } from './application/open-purchase-session.js';
 export { EndPurchaseSession, EndSessionError, type EndPurchaseSessionDeps, type EndSessionLogger } from './application/end-purchase-session.js';
+export { SetPurchasePresence, type PresenceOutcome, type SetPurchasePresenceDeps } from './application/set-purchase-presence.js';
+export { CheckPurchaseQuota, type CheckPurchaseQuotaDeps, type PurchaseQuotaAnswer } from './application/check-purchase-quota.js';
 export { podIdFrom } from './application/pod-id.js';
 export {
   SESSION_SWEEP_BACKOFF_MS,
@@ -340,10 +344,16 @@ export {
 } from './domain/auto.js';
 export {
   CLIENT_KEY_PATTERN,
+  SELECTION_BUDGET_MS,
+  SESSION_ABSENT_GRACE_MS,
+  SESSION_GRACE_MS,
   SESSION_IDLE_MS,
   SESSION_KEY_GRACE_MS,
+  SESSION_PRESENCE_HEARTBEAT_MS,
+  SESSION_PRESENCE_LEASE_MS,
   SESSION_STARTED_GRACE_MS,
   SESSION_STARTED_KEEP_MS,
+  SESSION_TTL_MS,
   SESSION_END_REASONS,
   SESSION_ENDED_TYPE,
   SESSION_STARTED_TYPE,
@@ -353,6 +363,8 @@ export {
   assertEndedEntry,
   assertIndexArgs,
   assertOpenInput,
+  assertPresenceArgs,
+  assertPresenceTiming,
   assertSeq,
   assertStartedEntry,
   sessionCheckAt,
@@ -366,6 +378,8 @@ export {
   type EndedSession,
   type OpenSessionInput,
   type OpenSessionResult,
+  type PresenceResult,
+  type PresenceTimingOptions,
   type PurchaseSessionEndedMessage,
   type PurchaseSessionStartedMessage,
   type SessionEndedEntry,
@@ -476,6 +490,7 @@ export {
   type SweepLeases,
 } from './domain/ports.js';
 export { PurchaseSessionController } from './inbound/purchase-session.controller.js';
+export { purchaseQuotaHandlers, purchaseQuotaPackage, type PurchaseQuotaPackage } from './inbound/quota.grpc.js';
 export { InternalSaleOpenController } from './inbound/internal-sale-open.controller.js';
 export { OpenSale, OpenSaleError, SALE_NOT_PUBLISHABLE, SEAT_STORE_UNAVAILABLE, type OpenSaleDeps, type OpenSaleResult } from './application/open-sale.js';
 export { SeatHoldLedgerHandler, type LedgerRecord } from './inbound/seat-hold-ledger.handler.js';

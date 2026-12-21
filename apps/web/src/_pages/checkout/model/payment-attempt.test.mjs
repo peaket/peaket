@@ -76,7 +76,8 @@ test('P-T9 PRF-190 토스 위젯에서 허용되지 않은 수단은 막고 모�
 });
 
 // 서버가 준 결제 시도의 최소 모양. 토스 창이 위젯을 그리는 데 필요한 값만 둔다.
-const tossAttempt = { attemptId: 'a1', pg: 'TOSS', allowedPayMethods: ['CARD'], checkout: { clientKey: 'k', customerKey: 'c', orderId: 'order-1', orderName: 'n', amount: 1000, successUrl: 'https://w/s', failUrl: 'https://w/f' } };
+const tossAttempt = { attemptId: 'a1', pg: 'TOSS', allowedPayMethods: ['CARD'], checkout: { clientKey: 'test_gck_docs', customerKey: 'c', orderId: 'order-1', orderName: 'n', amount: 1000, successUrl: 'https://w/s', failUrl: 'https://w/f' } };
+const tossLegacyAttempt = { ...tossAttempt, allowedPayMethods: ['CARD', 'EASY_PAY', 'TRANSFER', 'VIRTUAL_ACCOUNT', 'MOBILE'], checkout: { ...tossAttempt.checkout, clientKey: 'test_ck_docs' } };
 
 // 토스 SDK 대역. 결제 요청 횟수를 세고, 고른 결제 수단(method)을 그대로 돌려준다.
 function fakeToss(method = 'CARD') {
@@ -92,12 +93,63 @@ function fakeToss(method = 'CARD') {
   return { sdk: { widgets: () => widgets }, calls };
 }
 
+function fakeTossPayment() {
+  const calls = { requests: [] };
+  const payment = {
+    requestPayment: async (p) => {
+      calls.requests.push(p);
+    },
+  };
+  return { sdk: { payment: () => payment }, calls };
+}
+
 test('HOT-358 토스 창: 위젯을 그린 뒤 허용된 수단이면 결제를 요청한다', async () => {
   const { sdk, calls } = fakeToss('CARD');
   const w = tossWindow(tossAttempt, async () => sdk);
   await w.mount({ methods: '#m', agreement: '#a' });
   await w.pay({});
   assert.equal(calls.requested, 1);
+});
+
+test('토스 API 개별 키(test_ck)·결제창: payment().requestPayment에 V2 통합 서명 값을 넘긴다', async () => {
+  const { sdk, calls } = fakeTossPayment();
+  const w = tossWindow(tossLegacyAttempt, async () => sdk);
+  await w.mount({ methods: '#m', agreement: '#a' });
+  assert.equal(calls.requests.length, 0, '결제창 키는 위젯을 그리지 않는다');
+  await w.pay({ payMethod: 'TRANSFER' });
+  assert.equal(calls.requests.length, 1);
+  assert.deepEqual(calls.requests[0], {
+    method: 'TRANSFER',
+    amount: { currency: 'KRW', value: 1000 },
+    orderId: 'order-1',
+    orderName: 'n',
+    successUrl: 'https://w/s',
+    failUrl: 'https://w/f',
+  });
+  await w.pay({ payMethod: 'MOBILE' });
+  await w.pay({ payMethod: 'EASY_PAY' });
+  assert.deepEqual([calls.requests[1].method, calls.requests[2].method], ['MOBILE_PHONE', 'CARD']);
+});
+
+test('토스 API 개별 키: 서버 허용 목록 밖 수단이면 결제창을 열지 않는다', async () => {
+  const { sdk, calls } = fakeTossPayment();
+  const w = tossWindow(tossLegacyAttempt, async () => sdk);
+  await w.mount({ methods: '#m', agreement: '#a' });
+  await w.pay({ payMethod: undefined });
+  assert.equal(calls.requests[0].method, 'CARD', '수단을 고르지 않았으면 허용 목록 첫 값을 쓴다');
+  const narrow = tossWindow({ ...tossLegacyAttempt, allowedPayMethods: ['CARD'] }, async () => sdk);
+  await narrow.mount({ methods: '#m', agreement: '#a' });
+  await assert.rejects(() => narrow.pay({ payMethod: 'TRANSFER' }), (e) => e.reason === 'method-not-allowed');
+  assert.equal(calls.requests.length, 1);
+});
+
+test('토스 결제창 취소 코드는 cancelled로, 모르는 오류는 failed로 읽는다', async () => {
+  for (const [code, reason] of [[ 'USER_CANCEL', 'cancelled' ], [ 'PAY_PROCESS_CANCELED', 'cancelled' ], [ 'UNKNOWN', 'failed' ]]) {
+    const sdk = { payment: () => ({ requestPayment: async () => Promise.reject({ code }) }) };
+    const w = tossWindow(tossLegacyAttempt, async () => sdk);
+    await w.mount({ methods: '#m', agreement: '#a' });
+    await assert.rejects(() => w.pay({ payMethod: 'CARD' }), (e) => e.reason === reason);
+  }
 });
 
 test('L3 토스 창: 정본에 없는 구매자 이름을 결제사에 넘기지 않는다', async () => {
@@ -111,6 +163,13 @@ test('L3 토스 창: 정본에 없는 구매자 이름을 결제사에 넘기지
   await w.mount({ methods: '#m', agreement: '#a' });
   await w.pay({ buyerName: '김피켓' });
   assert.equal('customerName' in seen[0], false);
+  // 결제창(API 개별 키)에도 구매자 이름을 넘기지 않는다
+  const legacy = { requests: [] };
+  const legacySdk = { payment: () => ({ requestPayment: async (p) => { legacy.requests.push(p); } }) };
+  const lw = tossWindow(tossLegacyAttempt, async () => legacySdk);
+  await lw.mount({ methods: '#m', agreement: '#a' });
+  await lw.pay({ payMethod: 'CARD', buyerName: '김피켓' });
+  assert.equal('customerName' in legacy.requests[0], false);
 });
 
 test('L13 포트원: 취소 코드만 취소이고 모르는 코드는 실패다. 스크립트 오류는 창을 열지 못한 것이다', async () => {

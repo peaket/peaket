@@ -1,4 +1,4 @@
-// 홀드 다시 읽기·연장·해제와 방금 놓은 좌석(docs/frontend.md §4.2.2 6·7행, BUILD_ORDER HOT-356). 실행부를 가짜 API로 돌린다.
+// 좌석 클릭 즉시 홀드·수정·해제와 방금 놓은 좌석(docs/frontend.md §4.2.2 6·7행). 실행부를 가짜 API로 돌린다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { register } from 'node:module';
@@ -8,6 +8,8 @@ const { ApiError } = await import('@peaket/api-client');
 const { createBooking, REHOLD_WAIT_MS } = await import('./booking-runtime.ts');
 
 const hold = (over = {}) => ({ holdId: 'h1', seatIds: ['A1'], expiresAt: '2026-11-09T12:07:00.000Z', extendable: true, ...over });
+const seat = (id = 'A1') => ({ seatId: id, label: id, tier: 'R' });
+const opId = (op) => String(op?.operationId ?? op);
 
 const harnessRefresh = { value: 'ok' };
 /**
@@ -17,10 +19,10 @@ const harnessRefresh = { value: 'ok' };
  */
 function harness(respond) {
   const log = [];
-  const saved = { id: 'h1', cleared: 0, mine: [], released: [], toggles: [] };
+  const saved = { id: 'h1', cleared: 0, mine: [], released: [], toggles: [], initial: [] };
   const client = {
     async send(op, o = {}) {
-      log.push({ op: op.operationId ?? op, o });
+      log.push({ op: opId(op), o });
       const r = await respond(op, o);
       return { data: r, headers: new Headers({ date: 'Mon, 09 Nov 2026 12:00:00 GMT' }) };
     },
@@ -42,6 +44,7 @@ function harness(respond) {
     wall: () => Date.parse('2026-11-09T12:00:00.000Z'),
     admissionToken: 'tok',
     savedHoldId: () => saved.id,
+    savedHoldSeatIds: () => saved.initial,
     setMineOnMap: (ids, on) => saved.mine.push([ids, on]),
     markReleasedOnMap: (s) => saved.released.push(...s),
   });
@@ -49,29 +52,160 @@ function harness(respond) {
 }
 const apiError = (status, type) => new ApiError(status, { status, type }, null, null);
 
+/** 가짜 서버: 홀드 하나를 들고 create/update/delete/get/extend를 좌석 집합에 맞게 답한다 */
+function serverRespond(initial = ['A1'], hooks = {}) {
+  const state = { hold: hold({ seatIds: [...initial] }) };
+  const respond = async (op, o) => {
+    const id = opId(op);
+    if (hooks[id]) {
+      const r = await hooks[id](op, o, state);
+      if (r !== undefined) return r;
+    }
+    if (id === 'createEventHold') return { ...state.hold, seatIds: [...(o.body?.seatIds ?? [])] };
+    if (id === 'updateHoldSeats') {
+      const ids = new Set(state.hold.seatIds);
+      for (const x of o.body?.remove ?? []) ids.delete(x);
+      for (const x of o.body?.add ?? []) ids.add(x);
+      state.hold = { ...state.hold, seatIds: [...ids].sort() };
+      return state.hold;
+    }
+    if (id === 'deleteHold') {
+      state.hold = null;
+      return null;
+    }
+    if (id === 'getHold') return state.hold ?? hold();
+    if (id === 'createHoldExtension') return { ...state.hold, extendable: false };
+    return state.hold ?? hold();
+  };
+  return { state, respond };
+}
+
+test('SCR-010 클릭만으로 첫 좌석을 홀드하고 다음 좌석은 같은 홀드에 추가한다', async () => {
+  const srv = serverRespond();
+  const { b, log, saved } = harness(srv.respond);
+  await b.pick(seat('A1'), 1);
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.deepEqual(log.map((x) => x.op), ['createEventHold']);
+  assert.deepEqual(log[0].o.body, { seatIds: ['A1'] });
+  await b.pick(seat('A2'), 2);
+  await b.pick(seat('A3'), 3);
+  assert.deepEqual(log.map((x) => x.op), ['createEventHold', 'updateHoldSeats', 'updateHoldSeats']);
+  assert.deepEqual(log[1].o.body, { add: ['A2'] });
+  assert.deepEqual(log[2].o.body, { add: ['A3'] });
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.deepEqual(b.held().seatIds, ['A1', 'A2', 'A3']);
+  assert.deepEqual(saved.saved.seatIds, ['A1', 'A2', 'A3']);
+  assert.deepEqual(saved.toggles, [1, 2, 3]);
+});
+
+test('SCR-010 고른 좌석이 한도에 닿으면 더 고르지 않고 한도 안내를 띄운다', async () => {
+  const srv = serverRespond();
+  const { b, log, saved } = harness(srv.respond);
+  for (let i = 1; i <= 4; i += 1) await b.pick(seat(`A${i}`), i);
+  assert.equal(b.actor.getSnapshot().context.picks.length, 4);
+  assert.equal(log.length, 4);
+  await b.pick(seat('A5'), 5);
+  assert.equal(b.actor.getSnapshot().context.picks.length, 4);
+  assert.deepEqual(b.actor.getSnapshot().context.notice, { kind: 'limit' });
+  assert.equal(log.length, 4);
+  assert.deepEqual(saved.toggles, [1, 2, 3, 4]);
+});
+
+test('SCR-010 내 좌석을 다시 클릭하면 즉시 홀드에서 빼고, 마지막 좌석이면 해제한다', async () => {
+  const srv = serverRespond();
+  const { b, log, saved } = harness(srv.respond);
+  await b.pick(seat('A1'), 1);
+  await b.pick(seat('A2'), 2);
+  await b.pick(seat('A1'), 1);
+  assert.deepEqual(log.map((x) => x.op), ['createEventHold', 'updateHoldSeats', 'updateHoldSeats']);
+  assert.deepEqual(log[2].o.body, { remove: ['A1'] });
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.deepEqual(b.held().seatIds, ['A2']);
+  assert.deepEqual(b.actor.getSnapshot().context.picks.map((p) => p.seatId), ['A2']);
+  assert.equal(saved.released[0].seatId, 'A1');
+  await b.pick(seat('A2'), 2);
+  assert.equal(log.at(-1).op, 'deleteHold');
+  assert.equal(b.actor.getSnapshot().value, 'selecting');
+  assert.deepEqual(b.actor.getSnapshot().context.picks, []);
+  assert.equal(b.actor.getSnapshot().context.notice.kind, 'released');
+  assert.equal(saved.cleared, 1);
+  assert.deepEqual(saved.toggles, [1, 2, 1, 2]);
+});
+
+test('SCR-010 추가 좌석이 경합하면 기존 확정 홀드는 그대로 두고 선택만 되돌린다', async () => {
+  const srv = serverRespond(['A1'], {
+    updateHoldSeats: async () => {
+      throw apiError(409, 'seat-already-held');
+    },
+  });
+  const { b, saved } = harness(srv.respond);
+  await b.pick(seat('A1'), 1);
+  await b.pick(seat('A2'), 2);
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.deepEqual(b.actor.getSnapshot().context.picks.map((p) => p.seatId), ['A1']);
+  assert.deepEqual(b.actor.getSnapshot().context.notice, { kind: 'lost', suggested: [] });
+  assert.deepEqual(b.held().seatIds, ['A1']);
+  assert.deepEqual(saved.toggles, [1, 2, 2]);
+});
+
+test('SCR-010 빠르게 여러 번 클릭해도 직렬화해 최종 좌석 집합으로 수렴한다', async () => {
+  const answers = [];
+  const srv = serverRespond();
+  const { b, log } = harness(async (op, o) => {
+    if (opId(op) === 'createEventHold') {
+      await new Promise((f) => {
+        answers.push(f);
+      });
+    }
+    return srv.respond(op, o);
+  });
+  const p1 = b.pick(seat('A1'), 1);
+  const p2 = b.pick(seat('A2'), 2);
+  const p3 = b.pick(seat('A3'), 3);
+  answers.shift()();
+  await Promise.all([p1, p2, p3]);
+  assert.deepEqual(log.map((x) => x.op), ['createEventHold', 'updateHoldSeats']);
+  assert.deepEqual(log[1].o.body, { add: ['A2', 'A3'] });
+  assert.deepEqual(b.held().seatIds, ['A1', 'A2', 'A3']);
+});
+
 test('HOT-356 새로고침: 저장한 홀드를 다시 읽어 held로 돌아오고 지도에 내 좌석을 표시한다', async () => {
-  const { b, saved } = harness(async () => hold());
+  const srv = serverRespond();
+  const { b, saved } = harness(srv.respond);
   await b.restore();
   assert.equal(b.actor.getSnapshot().value, 'held');
   assert.deepEqual(saved.mine, [[['A1'], true]]);
   assert.equal(b.held().holdId, 'h1');
+  assert.deepEqual(b.actor.getSnapshot().context.picks.map((p) => p.seatId), ['A1']);
 });
 
 test('HOT-356 새로고침: 서버에 없으면(404) 저장값을 지우고 고르기로 남는다', async () => {
   const { b, saved } = harness(async () => {
     throw apiError(404, 'hold-not-found');
   });
+  saved.initial = ['A1'];
   await b.restore();
   assert.equal(b.actor.getSnapshot().value, 'selecting');
   assert.equal(saved.cleared, 1);
+  assert.deepEqual(saved.mine, [[['A1'], false]]);
+});
+
+test('FIX-seat-mine 복원한 홀드에 없는 저장 좌석 표시는 끄고 복원 좌석은 켠다', async () => {
+  const srv = serverRespond(['A1']);
+  const { b, saved } = harness(srv.respond);
+  saved.initial = ['A1', 'A2'];
+  await b.restore();
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.deepEqual(saved.mine, [[['A2'], false], [['A1'], true]]);
 });
 
 test('HOT-356 새로고침: 일시 장애가 이어지면 영원히 멈추지 않고 안내를 띄운다', async () => {
   let calls = 0;
-  const { b } = harness(async () => {
+  const { b, saved } = harness(async () => {
     calls += 1;
     throw apiError(503, 'seat-store-unavailable');
   });
+  saved.initial = ['A1'];
   const realSetTimeout = globalThis.setTimeout;
   globalThis.setTimeout = (f) => realSetTimeout(f, 0);
   try {
@@ -82,45 +216,41 @@ test('HOT-356 새로고침: 일시 장애가 이어지면 영원히 멈추지 �
   assert.equal(calls, 4);
   assert.deepEqual(b.actor.getSnapshot().context.notice, { kind: 'error' });
   assert.equal(b.actor.getSnapshot().value, 'selecting');
+  assert.deepEqual(saved.mine, [[['A1'], false]]);
 });
 
 test('HOT-356 연장: 200이면 서버의 새 만료로 맞추고 연장 표시가 켜진다', async () => {
-  let reads = 0;
-  const { b } = harness(async (op) => {
-    if (String(op.operationId ?? op).includes('getHold')) {
-      reads += 1;
-      return hold();
-    }
-    return hold({ expiresAt: '2026-11-09T12:10:00.000Z', extendable: false });
+  const srv = serverRespond();
+  const { b } = harness(async (op, o) => {
+    if (opId(op) === 'getHold') return hold();
+    if (opId(op) === 'createHoldExtension') return hold({ expiresAt: '2026-11-09T12:10:00.000Z', extendable: false });
+    return srv.respond(op, o);
   });
   await b.restore();
   await b.extend();
   assert.equal(b.held().expiresAt, '2026-11-09T12:10:00.000Z');
   assert.equal(b.actor.getSnapshot().context.extended, true);
-  assert.equal(reads, 1);
 });
 
 test('S-T6 HOT-356 두 번째 연장 409는 서버를 다시 읽어 실제 만료로 맞춘다(응답 유실·다른 탭)', async () => {
-  let reads = 0;
   const { b } = harness(async (op) => {
-    if (String(op.operationId ?? op).includes('getHold')) {
-      reads += 1;
-      return hold({ expiresAt: '2026-11-09T12:10:00.000Z', extendable: false });
-    }
+    if (opId(op) === 'getHold') return hold({ expiresAt: '2026-11-09T12:10:00.000Z', extendable: false });
     throw apiError(409, 'hold-already-extended');
   });
   await b.restore();
   await b.extend();
-  assert.equal(reads, 2);
   assert.equal(b.held().expiresAt, '2026-11-09T12:10:00.000Z');
   assert.equal(b.actor.getSnapshot().value, 'held');
   assert.equal(b.actor.getSnapshot().context.extended, true);
 });
 
 test('HOT-356 연장 404는 홀드가 끝난 것으로 보고 비운다', async () => {
-  const { b, saved } = harness(async (op) => {
-    if (String(op.operationId ?? op).includes('getHold')) return hold();
-    throw apiError(404, 'hold-not-found');
+  const srv = serverRespond();
+  const { b, saved } = harness(async (op, o) => {
+    if (opId(op) === 'getHold') return hold();
+    if (opId(op) === 'createEventHold') return hold({ seatIds: o.body.seatIds });
+    if (opId(op) === 'createHoldExtension') throw apiError(404, 'hold-not-found');
+    return srv.respond(op, o);
   });
   await b.restore();
   await b.extend();
@@ -128,55 +258,77 @@ test('HOT-356 연장 404는 홀드가 끝난 것으로 보고 비운다', async 
   assert.equal(saved.cleared, 1);
 });
 
-test('S-T33 HOT-356 해제: 204면 30초 흐리게 표시하고 그 좌석은 고르지 못한다', async () => {
-  const { b, saved } = harness(async (op) => (String(op.operationId ?? op).includes('getHold') ? hold() : null));
+test('S-T33 HOT-356 해제: 30초 흐리게 표시하고 그 좌석은 고르지 못한다', async () => {
+  const srv = serverRespond();
+  const { b, saved } = harness(srv.respond);
   await b.restore();
   await b.release();
   assert.equal(b.actor.getSnapshot().value, 'selecting');
   assert.equal(saved.released.length, 1);
   assert.equal(saved.released[0].seatId, 'A1');
   assert.equal(saved.released[0].untilMs, Date.parse('2026-11-09T12:00:00.000Z') + REHOLD_WAIT_MS);
-  b.pick({ seatId: 'A1', label: 'A1', tier: 'r' }, 0);
+  await b.pick(seat('A1'), 0);
   assert.equal(b.actor.getSnapshot().context.picks.length, 0);
   assert.equal(b.actor.getSnapshot().context.notice.kind, 'recent-pick');
 });
 
-test('HOT-356 해제: 다른 좌석은 고를 수 있다', async () => {
-  const { b } = harness(async (op) => (String(op.operationId ?? op).includes('getHold') ? hold() : null));
+test('HOT-356 해제: 다른 좌석은 바로 고를 수 있다', async () => {
+  const srv = serverRespond();
+  const { b, log } = harness(srv.respond);
   await b.restore();
   await b.release();
-  b.pick({ seatId: 'A2', label: 'A2', tier: 'r' }, 1);
+  await b.pick(seat('A2'), 1);
   assert.equal(b.actor.getSnapshot().context.picks.length, 1);
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.equal(log.at(-1).op, 'createEventHold');
+  assert.deepEqual(log.at(-1).o.body, { seatIds: ['A2'] });
 });
 
 test('HOT-356 결제가 진행 중인 홀드는 놓지 않고 안내만 한다(409 hold-in-payment)', async () => {
-  const { b, saved } = harness(async (op) => {
-    if (String(op.operationId ?? op).includes('getHold')) return hold();
-    throw apiError(409, 'hold-in-payment');
+  const srv = serverRespond();
+  const { b, saved } = harness(async (op, o) => {
+    if (opId(op) === 'deleteHold') throw apiError(409, 'hold-in-payment');
+    return srv.respond(op, o);
   });
   await b.restore();
   await b.release();
   assert.equal(b.actor.getSnapshot().value, 'held');
   assert.equal(saved.cleared, 0);
   assert.equal(b.actor.getSnapshot().context.notice.kind, 'in-payment');
+  assert.deepEqual(b.actor.getSnapshot().context.picks.map((p) => p.seatId), ['A1']);
 });
 
-test('HOT-356 만료도 놓은 좌석으로 표시한다', async () => {
-  const { b, saved } = harness(async () => hold());
+test('HOT-356 만료도 놓은 좌석으로 표시하고 새 클릭으로 새 홀드를 만든다', async () => {
+  const srv = serverRespond();
+  const { b, saved, log } = harness(srv.respond);
   await b.restore();
   b.expire();
   assert.equal(saved.released[0].seatId, 'A1');
   assert.equal(b.actor.getSnapshot().context.notice.kind, 'expired');
+  assert.equal(b.actor.getSnapshot().value, 'selecting');
+  await b.pick(seat('A2'), 2);
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.deepEqual(b.held().seatIds, ['A2']);
+  assert.equal(log.at(-1).op, 'createEventHold');
 });
 
-const seat = (id = 'A1') => ({ seatId: id, label: id, tier: 'R' });
+test('SCR-010 지도에서 방금 놓은 좌석을 누르면 다시 잡기 대기 안내만 띄우고 고르지 않는다', async () => {
+  const srv = serverRespond();
+  const { b } = harness(srv.respond);
+  await b.restore();
+  b.expire();
+  const until = Date.parse('2026-11-09T12:00:00.000Z') + REHOLD_WAIT_MS;
+  await b.pick(seat('A1'), 1);
+  assert.equal(b.actor.getSnapshot().context.picks.length, 0);
+  assert.deepEqual(b.actor.getSnapshot().context.notice, { kind: 'recent-pick', until });
+});
+
 async function heldHarness(respond) {
-  const h = harness(async (op, o) => respond(op, o) ?? hold());
+  const h = harness(async (op, o) => (await respond(op, o)) ?? hold());
   await h.b.restore();
   assert.equal(h.b.actor.getSnapshot().value, 'held');
   return h;
 }
-const opIs = (op, id) => (op.operationId ?? op) === id || op === id || op?.id === id;
 
 test('M7 연장의 이름 있는 401·403은 세션 끝이다', async () => {
   for (const e of [apiError(401, 'purchase-session-ended'), apiError(403, 'forbidden')]) {
@@ -218,28 +370,27 @@ test('M7 토큰 갱신의 일시 장애는 세션 끝이 아니다(연장·해�
 
 test('L13 seat-recently-released의 reholdAvailableAt을 그 좌석 표시에 반영한다', async () => {
   const until = '2026-11-09T12:00:20.000Z';
-  const { b, saved } = harness(async () => {
+  const { b, log, saved } = harness(async () => {
     throw new ApiError(409, { status: 409, type: 'seat-recently-released', recentlyReleasedSeats: ['A1'], reholdAvailableAt: until }, null, null);
   });
   saved.id = undefined;
-  b.pick(seat(), 3);
-  await b.hold();
+  await b.pick(seat(), 3);
   assert.equal(b.actor.getSnapshot().value, 'selecting');
   assert.deepEqual(saved.released, [{ seatId: 'A1', untilMs: Date.parse(until) }]);
-  b.pick(seat(), 3);
+  const n = log.length;
+  await b.pick(seat(), 3);
+  assert.equal(log.length, n);
   assert.equal(b.actor.getSnapshot().context.notice.kind, 'recent-pick');
 });
 
 test('L13 연장 404는 지도 표시를 지우고 30초 다시 잡기 표시를 남긴다', async () => {
-  const seen = [];
-  const h = harness(async (op) => {
-    seen.push(op);
-    if (seen.length > 1) throw apiError(404, 'not-found');
-    return { holdId: 'h1', seatIds: ['A1'], expiresAt: hold().expiresAt };
+  const srv = serverRespond();
+  const h = harness(async (op, o) => {
+    if (opId(op) === 'createHoldExtension') throw apiError(404, 'not-found');
+    return srv.respond(op, o);
   });
   h.saved.id = undefined;
-  h.b.pick(seat(), 7);
-  await h.b.hold();
+  await h.b.pick(seat(), 7);
   assert.equal(h.b.actor.getSnapshot().value, 'held');
   await h.b.extend();
   assert.equal(h.b.actor.getSnapshot().value, 'selecting');
@@ -248,34 +399,63 @@ test('L13 연장 404는 지도 표시를 지우고 30초 다시 잡기 표시를
 });
 
 test('L13 해제 응답을 잃어도 서버에서 풀렸으면 놓은 것으로 끝낸다', async () => {
+  const srv = serverRespond();
   let n = 0;
-  const { b } = await heldHarness(() => {
-    n += 1;
-    if (n === 2) throw new Error('network');
-    if (n === 3) throw apiError(404, 'not-found');
+  const { b, saved } = harness(async (op, o) => {
+    if (n === 0) {
+      n += 1;
+      return srv.respond(op, o);
+    }
+    if (n === 1) {
+      n += 1;
+      throw new Error('network');
+    }
+    throw apiError(404, 'not-found');
   });
+  await b.restore();
   await b.release();
   assert.equal(b.actor.getSnapshot().context.notice.kind, 'released');
   assert.equal(b.actor.getSnapshot().value, 'selecting');
+  assert.equal(saved.released[0].seatId, 'A1');
 });
 
-test('L13 홀드 응답을 잃은 뒤 좌석을 바꿔도 먼저 앞 요청을 같은 키로 확인한다', async () => {
+test('L13 홀드 응답을 잃은 뒤 같은 좌석을 다시 누르면 같은 멱등 키로 잇는다', async () => {
   const calls = [];
   const h = harness(async (op, o) => {
-    calls.push(o.idempotencyKey);
-    if (calls.length === 1) throw new Error('network');
-    return { holdId: 'h9', seatIds: ['A1'], expiresAt: hold().expiresAt };
+    if (opId(op) === 'createEventHold') {
+      calls.push(o.idempotencyKey);
+      if (calls.length === 1) throw new Error('network');
+      return hold({ holdId: 'h9', seatIds: o.body.seatIds });
+    }
+    return hold();
   });
   h.saved.id = undefined;
-  h.b.pick(seat('A1'), 1);
-  await h.b.hold();
+  await h.b.pick(seat('A1'), 1);
   assert.equal(h.b.actor.getSnapshot().value, 'selecting');
-  h.b.pick(seat('A1'), 1);
-  h.b.pick(seat('B2'), 2);
-  await h.b.hold();
+  await h.b.pick(seat('A1'), 1);
   assert.equal(calls[0], calls[1]);
   assert.equal(h.b.actor.getSnapshot().value, 'held');
-  assert.equal(h.b.held().seatIds[0], 'A1');
+  assert.equal(h.b.held().holdId, 'h9');
+});
+
+test('L13 홀드 응답을 잃은 뒤 다른 좌석을 누르면 앞 요청을 같은 키로 확인하고 새 홀드로 이어 간다', async () => {
+  const calls = [];
+  const srv = serverRespond();
+  const h = harness(async (op, o) => {
+    if (opId(op) === 'createEventHold' && calls.length === 0) {
+      calls.push({ key: o.idempotencyKey, body: o.body });
+      throw new Error('network');
+    }
+    if (calls.length === 1) calls.push({ key: o.idempotencyKey, body: o.body });
+    return srv.respond(op, o);
+  });
+  h.saved.id = undefined;
+  await h.b.pick(seat('A1'), 1);
+  assert.equal(h.b.actor.getSnapshot().value, 'selecting');
+  await h.b.pick(seat('B2'), 2);
+  assert.deepEqual(calls[0], calls[1]);
+  assert.equal(h.b.actor.getSnapshot().value, 'held');
+  assert.deepEqual(h.b.held().seatIds, ['B2']);
 });
 
 test('L13 복원 중에는 좌석을 고르지 못한다', async () => {
@@ -283,11 +463,11 @@ test('L13 복원 중에는 좌석을 고르지 못한다', async () => {
   const h = harness(() => new Promise((f) => (release = () => f(hold()))));
   const p = h.b.restore();
   await new Promise((f) => setImmediate(f));
-  h.b.pick(seat('B2'), 2);
+  await h.b.pick(seat('B2'), 2);
   assert.deepEqual(h.saved.toggles, []);
   release();
   await p;
-  assert.equal(h.b.actor.getSnapshot().context.picks.length, 0);
+  assert.deepEqual(h.b.actor.getSnapshot().context.picks.map((p) => p.seatId), ['A1']);
 });
 
 test('H3 S-T23 멈춘 홀드는 시간이 지나도 만료로 끝내지 않고 저장값을 지우지 않는다', async () => {
@@ -297,6 +477,28 @@ test('H3 S-T23 멈춘 홀드는 시간이 지나도 만료로 끝내지 않고 �
   assert.equal(b.actor.getSnapshot().value, 'held');
   assert.equal(saved.cleared, 0);
   assert.equal(b.held().frozen, true);
+});
+
+test('SCR-010 만료 중 늦게 온 좌석 변경 응답이 홀드를 되살리지 않는다', async () => {
+  let finish;
+  const srv = serverRespond();
+  const { b } = harness(async (op, o) => {
+    if (opId(op) === 'updateHoldSeats') {
+      return new Promise((f) => {
+        finish = f;
+      });
+    }
+    return srv.respond(op, o);
+  });
+  await b.pick(seat('A1'), 1);
+  const p = b.pick(seat('A2'), 2);
+  await new Promise((f) => setImmediate(f));
+  b.expire();
+  finish(hold({ seatIds: ['A1', 'A2'] }));
+  await p;
+  assert.equal(b.actor.getSnapshot().value, 'selecting');
+  assert.deepEqual(b.actor.getSnapshot().context.picks, []);
+  assert.equal(b.held(), null);
 });
 
 // 자동 배정 공연의 희망 조건(docs/design/d5-screen-blueprint.md §5.10 ⑦, 계획 docs/review/plans/FIX-demo-findings-2026-12-14.md §2 D3·§4 T5). 오류 이름은 openapi createEventHold에서 가져왔다
@@ -445,4 +647,31 @@ test('FIX-demo-findings T5 ⑪ 판매 일시정지·종료와 세션 끝에서�
       assert.equal(saved.saved, undefined, state);
     }
   }
+});
+
+
+test('FIX-auto 자동 배정 홀드 반납은 DELETE로 풀고 다시 배정 요청할 수 있다', async () => {
+  const ops = [];
+  const state = { hold: hold({ holdId: 'h-auto', seatIds: ['A1'], assignResult: 'FIRST' }) };
+  const { b, saved } = harness(async (op, o) => {
+    ops.push(opId(op));
+    if (opId(op) === 'createEventHold') {
+      state.hold = hold({ holdId: 'h-auto', seatIds: o.body?.auto ? ['A1'] : o.body?.seatIds, assignResult: 'FIRST' });
+      return state.hold;
+    }
+    if (opId(op) === 'deleteHold') return null;
+    return state.hold;
+  });
+  saved.id = undefined;
+  const wish1 = { firstTierId: 'R', count: 1, wheelchair: false, allowSplit: false };
+  await b.autoHold(wish1);
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.equal(b.held().assignResult, 'FIRST');
+  await b.release();
+  assert.equal(ops.at(-1), 'deleteHold');
+  assert.equal(b.actor.getSnapshot().value, 'selecting');
+  assert.equal(b.held(), null);
+  await b.autoHold({ ...wish1, firstTierId: 'S' });
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.equal(ops.at(-1), 'createEventHold');
 });

@@ -57,6 +57,7 @@ export function InstallGuideButton() {
         layout="auto"
         icon="phone"
         iconTone="primary"
+        align="start"
         title="홈 화면에 추가하는 방법"
         description="추가한 앱에서 티켓을 한 번 열어 두면, 공연장에서 인터넷이 없어도 티켓이 열립니다"
         actions={

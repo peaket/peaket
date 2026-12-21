@@ -528,6 +528,9 @@ let circuitsRef: PgCircuits | undefined;
     log: pgAssignmentSettingLog(service.logger),
   });
   if (controlSync) pgAssignmentSettings.subscribe(controlSync.sync.settings);
+  /** 승인 명령이 접수되면 승인 실행기가 100ms 주기를 기다리지 않고 바로 잡게 한다(실행기 생성 뒤 채운다) */
+  let wakeConfirm: (() => void) | undefined;
+  const acceptCommand = service.app.get(AcceptPaymentCommand);
   const httpPorts = await service.listen();
   const grpc = await startGrpcServer({
     host: config.grpcHost,
@@ -538,7 +541,7 @@ let circuitsRef: PgCircuits | undefined;
     services: [
       {
         definition: paymentPackage().PaymentService.service,
-        handlers: paymentControl.extend(paymentServiceHandlers({ accept: service.app.get(AcceptPaymentCommand), batchGet: service.app.get(BatchGetPaymentStates), getReconciledLedgerDay: reconciledLedgerDay, getPayment: new GetPaymentDetail({ reader: store, signals: depositSignals, cipher: virtualAccountCipher, depositLog, depositSignals, clock: systemClock }), cancelPayment, prepareCheckout: new PrepareCheckout({ selection: pgSelection, pauses: entryPauses, trials: entryPauseStore, trialSignals: entryPauseSignals, gateways, channels, defaults: checkoutConfig.defaults, webOrigin: checkoutConfig.webOrigin, virtualAccountReady: virtualAccountCipher.ready, clock: systemClock, log: paymentCheckoutLog(service.logger), signals: checkoutSignals, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), getNewPaymentPause: new GetNewPaymentPause({ selection: pgSelectionBatch, pauses: entryPauses, channels, defaults: checkoutConfig.defaults, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), checkEventPgAssignment: new CheckEventPgAssignment({ selection: new DrizzlePgSelection({ database: batchDatabase }), ...(portoneChannels ? { portone: portoneChannels } : {}), approvalTps }) }, (method, err, orderId) =>
+        handlers: paymentControl.extend(paymentServiceHandlers({ accept: { execute: async (...args: Parameters<AcceptPaymentCommand['execute']>) => { const answer = await acceptCommand.execute(...args); if (answer.result === 'IN_PROGRESS') wakeConfirm?.(); return answer; } }, batchGet: service.app.get(BatchGetPaymentStates), getReconciledLedgerDay: reconciledLedgerDay, getPayment: new GetPaymentDetail({ reader: store, signals: depositSignals, cipher: virtualAccountCipher, depositLog, depositSignals, clock: systemClock }), cancelPayment, prepareCheckout: new PrepareCheckout({ selection: pgSelection, pauses: entryPauses, trials: entryPauseStore, trialSignals: entryPauseSignals, gateways, channels, defaults: checkoutConfig.defaults, webOrigin: checkoutConfig.webOrigin, virtualAccountReady: virtualAccountCipher.ready, clock: systemClock, log: paymentCheckoutLog(service.logger), signals: checkoutSignals, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), getNewPaymentPause: new GetNewPaymentPause({ selection: pgSelectionBatch, pauses: entryPauses, channels, defaults: checkoutConfig.defaults, ...(fallbackExclusions ? { fallbackExclusions } : {}) }), checkEventPgAssignment: new CheckEventPgAssignment({ selection: new DrizzlePgSelection({ database: batchDatabase }), ...(portoneChannels ? { portone: portoneChannels } : {}), approvalTps }) }, (method, err, orderId) =>
           // 오류 객체를 싣지 않는다: 드라이버 오류의 글에 문장 값(결제 키·토큰)이 실릴 수 있다
           service.logger.error({ method, code: safeErrorCode(err), ...(orderId ? { orderId } : {}) }, 'PaymentService 처리 실패'),
         ), (method, err) => service.logger.error({ method, code: safeErrorCode(err) }, 'PaymentService 처리 실패')),
@@ -578,6 +581,9 @@ let circuitsRef: PgCircuits | undefined;
   limitSync.start();
   const confirmRunner = new PaymentConfirmRunner({ jobs: confirmJobs, gateways, guards, log: paymentConfirmLog(service.logger), signals: confirmSignals, clock: systemClock, podId, hotPath, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, trialResults: entryTrialResults, pauses: entryPauses, trialSignals: entryPauseSignals, funnel });
   confirmRunner.start();
+  wakeConfirm = () => {
+    void confirmRunner.tick();
+  };
   const unknownResolver = new PaymentUnknownResolver({ queries: confirmJobs, gateways, guards, log: paymentUnknownLog(service.logger), signals: unknownSignals, clock: systemClock, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, funnel });
   unknownResolver.start();
 

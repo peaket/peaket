@@ -36,12 +36,12 @@ export class SimulatorPaymentGateway extends TossShapedGateway {
       idempotencyRetentionMs: 15 * 24 * 3_600_000,
       callsPerSecond: this.#callsPerSecond,
       redirectCheckout: true,
-      payMethods: ['CARD'],
+      payMethods: ['CARD', 'EASY_PAY', 'TRANSFER', 'MOBILE'],
     };
   }
 
   checkout(order: CheckoutOrder, attempt: CheckoutAttempt, payMethod: string): CheckoutValues {
-    if (payMethod !== 'CARD') throw new RangeError(`시뮬레이터는 카드 결제만 흉내 낸다: ${payMethod}`);
+    void payMethod;
     if (!(Number.isSafeInteger(order.amount) && order.amount > 0)) throw new RangeError(`결제 금액은 양의 정수(원)여야 한다: ${order.amount}`);
     return {
       simulator: {

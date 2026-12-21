@@ -7,18 +7,24 @@ import {
   assertEndedEntry,
   assertHoldRecord,
   assertIndexArgs,
+  assertPresenceArgs,
+  assertPresenceTiming,
   assertJti,
   type EndedSession,
+  type PresenceResult,
+  type PresenceTimingOptions,
   type SweepSessionResult,
   assertOpenInput,
   assertSeq,
   assertStartedEntry,
   type OpenSessionInput,
   type OpenSessionResult,
+  SESSION_GRACE_MS,
   SESSION_IDLE_MS,
   SESSION_KEY_GRACE_MS,
   SESSION_STARTED_GRACE_MS,
   SESSION_STARTED_KEEP_MS,
+  SESSION_TTL_MS,
   type SessionEndedEntry,
   type SessionHoldEntry,
   type SessionStartedEntry,
@@ -36,9 +42,11 @@ import {
   MARK_SESSION_STARTED_LUA,
   OPEN_SESSION_LUA,
   PAY_SESSION_LUA,
+  SESSION_GRACE_LUA,
   RECORD_HOLD_LUA,
   CLAIM_SEAT_BEHAVIOR_LUA,
   COUNT_HOLD_ATTEMPT_LUA,
+  PRESENCE_SESSION_LUA,
   SWEEP_SESSION_LUA,
 } from './purchase-session-lua.js';
 import { guard, SEAT_REDIS, seatKeys } from './redis-seat-store.js';
@@ -63,6 +71,8 @@ const COUNT_ATTEMPT = redisScript(COUNT_HOLD_ATTEMPT_LUA);
 const END = redisScript(END_SESSION_LUA);
 const SWEEP = redisScript(SWEEP_SESSION_LUA);
 const PAY = redisScript(PAY_SESSION_LUA);
+const GRACE = redisScript(SESSION_GRACE_LUA);
+const PRESENCE = redisScript(PRESENCE_SESSION_LUA);
 const APPEND_ENDED = redisScript(APPEND_SESSION_ENDED_LUA);
 
 const deadlineOf = (o: SeatCallOptions | undefined): { deadlineMs?: number } => (o?.deadlineMs !== undefined ? { deadlineMs: o.deadlineMs } : {});
@@ -89,7 +99,7 @@ export class RedisPurchaseSessionStore implements PurchaseSessionStore, SessionH
   async open(i: OpenSessionInput): Promise<OpenSessionResult> {
     assertOpenInput(i);
     const keys = [sessionKeys.marker(i.jti), sessionKeys.session(i.jti)];
-    const args = [i.accountId, i.loginSessionId, i.eventId, i.journeyId, i.clientKey ?? '', String(i.expiresAtMs), String(i.firstUseDeadlineMs), String(SESSION_IDLE_MS), String(SESSION_KEY_GRACE_MS), i.priorityGrantId ?? '', String(i.reissueUntilMs), String(SESSION_STARTED_GRACE_MS)];
+    const args = [i.accountId, i.loginSessionId, i.eventId, i.journeyId, i.clientKey ?? '', String(i.expiresAtMs), String(i.firstUseDeadlineMs), String(SESSION_IDLE_MS), String(SESSION_KEY_GRACE_MS), i.priorityGrantId ?? '', String(i.reissueUntilMs), String(SESSION_STARTED_GRACE_MS), String(SESSION_TTL_MS)];
     const r = await guard(this.redis.evalScript(OPEN, keys, args));
     if (!Array.isArray(r) || r.length < 1) throw new Error(`열기 Lua가 모르는 값을 돌려줬다: ${str(r)}`);
     const kind = str(r[0]);
@@ -112,11 +122,11 @@ export class RedisPurchaseSessionStore implements PurchaseSessionStore, SessionH
   async read(jti: string): Promise<StoredSession | undefined> {
     assertJti(jti);
     const key = sessionKeys.session(jti);
-    const r = await guard(this.redis.command(['HMGET', key, 'acct', 'login', 'event', 'jny', 'cpk', 'seq', 'idle', 'started', 'max', 'prio'], { key }));
-    if (!Array.isArray(r) || r.length !== 10) throw new Error('구매 세션 읽기가 모르는 값을 돌려줬다');
-    const [acct, login, event, jny, cpk, seq, idle, started, max, prio] = r as unknown[];
+    const r = await guard(this.redis.command(['HMGET', key, 'acct', 'login', 'event', 'jny', 'cpk', 'seq', 'idle', 'started', 'max', 'prio', 'sel', 'sx', 'cg'], { key }));
+    if (!Array.isArray(r) || r.length !== 13) throw new Error('구매 세션 읽기가 모르는 값을 돌려줬다');
+    const [acct, login, event, jny, cpk, seq, idle, started, max, prio, sel, sx, cg] = r as unknown[];
     if (isNil(acct)) return undefined;
-    if ([login, event, jny, cpk, seq, idle, started, max].some(isNil)) throw new Error('구매 세션 상태의 칸이 모자란다');
+    if ([login, event, jny, cpk, seq, idle, started, max, sel].some(isNil)) throw new Error('구매 세션 상태의 칸이 모자란다');
     return {
       sessionId: jti,
       accountId: str(acct),
@@ -128,8 +138,24 @@ export class RedisPurchaseSessionStore implements PurchaseSessionStore, SessionH
       startedAtMs: msOf(started, 'started'),
       idleUntilMs: msOf(idle, 'idle'),
       maxStayUntilMs: msOf(max, 'max'),
+      sessionExpiresAtMs: msOf(sel, 'sel'),
+      sessionExtended: str(sx) === '1',
+      checkoutGraceUsed: str(cg) === '1',
       ...(isNil(prio) ? {} : { priorityGrantId: str(prio) }),
     };
+  }
+
+  async extendSession(jti: string, kind: 'user' | 'checkout', o?: SeatCallOptions): Promise<{ kind: 'OK'; sessionExpiresAtMs: number } | { kind: 'ALREADY'; sessionExpiresAtMs: number } | { kind: 'GONE' }> {
+    assertJti(jti);
+    if (kind !== 'user' && kind !== 'checkout') throw new RangeError('연장 까닭이 user·checkout이 아니다');
+    const args = [kind, String(SESSION_GRACE_MS), String(SESSION_IDLE_MS)];
+    const r = (await guard(this.redis.evalScript(GRACE, [sessionKeys.session(jti)], args, deadlineOf(o)))) as unknown[];
+    if (!Array.isArray(r) || r.length < 1) throw new Error(`세션 시한 Lua가 모르는 값을 돌려줬다: ${str(r)}`);
+    const got = str(r[0]);
+    if (got === 'GONE') return { kind: 'GONE' };
+    if (got === 'ALREADY' && r.length >= 2) return { kind: 'ALREADY', sessionExpiresAtMs: msOf(r[1], 'sel') };
+    if (got === 'OK' && r.length >= 2) return { kind: 'OK', sessionExpiresAtMs: msOf(r[1], 'sel') };
+    throw new Error(`세션 시한 Lua가 모르는 결과를 돌려줬다: ${got}`);
   }
 
   async advance(jti: string, seq: number): Promise<boolean> {
@@ -154,23 +180,43 @@ export class RedisPurchaseSessionStore implements PurchaseSessionStore, SessionH
     throw new Error(`세션 끝내기 Lua가 모르는 결과를 돌려줬다: ${kind}`);
   }
 
-  async sweep(jti: string, o?: SeatCallOptions & SweepIdleOptions): Promise<SweepSessionResult> {
+  async sweep(jti: string, o?: SeatCallOptions & SweepIdleOptions & PresenceTimingOptions): Promise<SweepSessionResult> {
     assertJti(jti);
-    // 유휴 시계 선택값이 없으면 ARGV는 유휴 ms 하나다(평소 규칙). 있으면 2 정지 '1'·'0', 3 바닥 ms(''이면 없음)
+    assertPresenceTiming(o);
+    // 평소 ARGV는 유휴 ms 하나다. 판매 일시정지 선택값이 있으면 2 '1'·'0', 3 바닥 ms를 더하고,
+    // 시험·조정이 프레즌스 임대를 넘기면 4에 둔다(없으면 Lua가 SESSION_PRESENCE_LEASE_MS와 같은 90000을 쓴다).
     const floor = o?.idleFloorMs !== undefined && Number.isSafeInteger(o.idleFloorMs) && o.idleFloorMs > 0 ? String(o.idleFloorMs) : '';
-    const idle = o?.idlePaused === true || floor !== '' ? [o?.idlePaused === true ? '1' : '0', floor] : [];
-    const r = await guard(this.redis.evalScript(SWEEP, [sessionKeys.session(jti)], [String(SESSION_IDLE_MS), ...idle], deadlineOf(o)));
+    const args = [String(SESSION_IDLE_MS)];
+    if (o?.idlePaused === true || floor !== '') args.push(o?.idlePaused === true ? '1' : '0', floor);
+    if (o?.presenceLeaseMs !== undefined) {
+      if (args.length < 3) args.push('0', '');
+      args.push(String(o.presenceLeaseMs));
+    }
+    const r = await guard(this.redis.evalScript(SWEEP, [sessionKeys.session(jti)], args, deadlineOf(o)));
     if (!Array.isArray(r) || r.length < 1) throw new Error(`정리 점검 Lua가 모르는 값을 돌려줬다: ${str(r)}`);
     const kind = str(r[0]);
     if (kind === 'GONE') return { kind: 'GONE' };
     if (kind === 'LIVE' && r.length === 2) return { kind: 'LIVE', nextCheckMs: msOf(r[1], 'nextCheck') };
     if (kind === 'ENDED' && r.length >= 5) {
       const reason = str(r[1]);
-      if (reason !== 'IDLE' && reason !== 'MAX_STAY') throw new Error(`정리 점검 Lua가 모르는 까닭을 돌려줬다: ${reason}`);
+      if (reason !== 'IDLE' && reason !== 'MAX_STAY' && reason !== 'LEFT') throw new Error(`정리 점검 Lua가 모르는 까닭을 돌려줬다: ${reason}`);
       const holds = sessionHoldEntries(r.slice(6));
       return { kind: 'ENDED', reason, eventId: str(r[2]), journeyId: str(r[3]), endedAtMs: msOf(r[4], 'endedAt'), ...(holds.length > 0 ? { accountId: str(r[5]), holds } : {}) };
     }
     throw new Error(`정리 점검 Lua가 모르는 결과를 돌려줬다: ${kind}`);
+  }
+
+  async presence(jti: string, eventId: string, visible: boolean, o?: SeatCallOptions & PresenceTimingOptions): Promise<PresenceResult> {
+    assertPresenceArgs(jti, eventId, visible);
+    const timing = assertPresenceTiming(o);
+    const args = [eventId, visible ? '1' : '0', String(timing.absentGraceMs), String(timing.presenceLeaseMs)];
+    const r = await guard(this.redis.evalScript(PRESENCE, [sessionKeys.session(jti)], args, deadlineOf(o)));
+    if (!Array.isArray(r) || r.length < 1) throw new Error(`프레즌스 Lua가 모르는 값을 돌려줬다: ${str(r)}`);
+    const kind = str(r[0]);
+    if (kind === 'GONE') return { kind: 'GONE' };
+    if (kind === 'MISMATCH') return { kind: 'MISMATCH' };
+    if (kind === 'LIVE' && r.length >= 2) return { kind: 'LIVE', nextCheckMs: msOf(r[1], 'nextCheck') };
+    throw new Error(`프레즌스 Lua가 모르는 결과를 돌려줬다: ${kind}`);
   }
 
   async heldSeats(jti: string, holdId: string, o?: SeatCallOptions): Promise<string | null> {
@@ -210,9 +256,10 @@ export class RedisPurchaseSessionStore implements PurchaseSessionStore, SessionH
     throw new Error(`Paying 표시 Lua가 모르는 값을 돌려줬다: ${r}`);
   }
 
-  async recordHold(jti: string, holdId: string, seatIds: readonly string[], o?: SeatCallOptions): Promise<boolean | null> {
-    assertHoldRecord(jti, holdId, seatIds);
-    const r = str(await guard(this.redis.evalScript(RECORD, [sessionKeys.session(jti)], [holdId, seatIds.join(',')], o?.deadlineMs !== undefined ? { deadlineMs: o.deadlineMs } : {})));
+  async recordHold(jti: string, holdId: string, seatIds: readonly string[], o?: SeatCallOptions, idleUntilMs?: number): Promise<boolean | null> {
+    assertHoldRecord(jti, holdId, seatIds, idleUntilMs);
+    const args = [holdId, seatIds.join(','), idleUntilMs === undefined ? '' : String(idleUntilMs)];
+    const r = str(await guard(this.redis.evalScript(RECORD, [sessionKeys.session(jti)], args, o?.deadlineMs !== undefined ? { deadlineMs: o.deadlineMs } : {})));
     if (r === '-1') return null;
     if (r === '1') return true;
     if (r === '0') return false;

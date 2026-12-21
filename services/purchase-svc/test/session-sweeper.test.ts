@@ -19,6 +19,7 @@ import {
   SESSION_SWEEP_MAX_BATCHES,
   SESSION_SWEEP_POISON_RETRY_MS,
   SESSION_SWEEP_TICK_MS,
+  SESSION_TTL_MS,
   type SessionEndReason,
   type SessionIndex,
   SessionSweeper,
@@ -165,14 +166,14 @@ function world(o: { clock?: FakeClock } = {}) {
     seats.db.ctlEvents.add(eventId);
     return eventId;
   };
-  /** 구매 세션을 열고 정리 색인에 넣는다(점수 기본 = min(최대 체류, 지금 + 유휴 5분)) */
+  /** 구매 세션을 열고 정리 색인에 넣는다(점수 기본 = min(최대 체류, 지금 + 세션 TTL 25분)) */
   async function openSession(eventId: string, p: { maxStayMs?: number; indexAt?: number } = {}): Promise<string> {
     const jti = newJti();
     const maxStayUntilMs = clock.now() + (p.maxStayMs ?? 45 * MIN);
     const r = await sessions.open(openInput(clock, jti, { eventId, expiresAtMs: maxStayUntilMs, reissueUntilMs: maxStayUntilMs + 45 * MIN }));
     expect(r.kind).toBe('CREATED');
     const m = log.index.get(eventId) ?? new Map<string, number>();
-    m.set(jti, p.indexAt ?? Math.min(maxStayUntilMs, clock.now() + SESSION_IDLE_MS));
+    m.set(jti, p.indexAt ?? Math.min(maxStayUntilMs, clock.now() + SESSION_TTL_MS));
     log.index.set(eventId, m);
     return jti;
   }
@@ -204,12 +205,12 @@ describe('SessionSweeper.tick: 점검할 세션을 고르고 끝내거나 다시
     const eventId = w.addEvent();
     const jti = await w.openSession(eventId);
     const at = w.score(eventId, jti);
-    w.clock.advance(SESSION_IDLE_MS - 1);
+    w.clock.advance(SESSION_TTL_MS - 1);
     const t = await w.sweeper().tick();
     expect(t).toMatchObject({ overlapped: false, events: [report(eventId, 'DRAINED')] });
     expect(t.listFailed).toBeUndefined();
     expect(w.calls.due.length).toBeGreaterThanOrEqual(1);
-    expect(w.calls.due.every(([e, nowMs, limit]) => e === eventId && nowMs === NOW + SESSION_IDLE_MS - 1 && limit === SESSION_SWEEP_BATCH)).toBe(true);
+    expect(w.calls.due.every(([e, nowMs, limit]) => e === eventId && nowMs === NOW + SESSION_TTL_MS - 1 && limit === SESSION_SWEEP_BATCH)).toBe(true);
     expect(w.calls.sweep).toEqual([]);
     expect(w.score(eventId, jti)).toBe(at);
     expect(await w.sessions.read(jti)).toBeDefined();
@@ -217,22 +218,22 @@ describe('SessionSweeper.tick: 점검할 세션을 고르고 끝내거나 다시
     expect(w.metrics).toEqual([]);
   });
 
-  test('QT11_POL009_T11_ 점검 시각이 되고 무활동 5분이 지났으면 store.sweep으로 점검해 IDLE로 끝내고 SESSION_ENDED(IDLE)를 더하며 색인에서 빠진다. 지표도 한 번이다', async () => {
+  test('QT11_POL009_T11_ 점검 시각이 되고 세션 TTL 25분이 지났으면 store.sweep으로 점검해 MAX_STAY로 끝내고 SESSION_ENDED(MAX_STAY)를 더하며 색인에서 빠진다. 지표도 한 번이다', async () => {
     const w = world();
     const eventId = w.addEvent();
     const jti = await w.openSession(eventId);
     const keep = await w.openSession(eventId, { indexAt: NOW + 60 * MIN });
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     const t = await w.sweeper().tick();
     expect(t.events).toMatchObject([report(eventId, 'DRAINED', { checked: 1, ended: 1 })]);
     expect(w.calls.sweep).toEqual([jti]);
     expect(await w.sessions.read(jti)).toBeUndefined();
-    expect(w.log.endedEntries).toEqual([{ eventId, purchaseSessionId: jti, admissionJti: jti, reason: 'IDLE', endedAtMs: NOW + SESSION_IDLE_MS }]);
+    expect(w.log.endedEntries).toEqual([{ eventId, purchaseSessionId: jti, admissionJti: jti, reason: 'MAX_STAY', endedAtMs: NOW + SESSION_TTL_MS }]);
     expect(w.score(eventId, jti)).toBeUndefined();
     // 점검 시각이 안 된 다른 세션은 그대로
     expect(w.score(eventId, keep)).toBe(NOW + 60 * MIN);
     expect(await w.sessions.read(keep)).toBeDefined();
-    expect(w.metrics).toEqual(['IDLE']);
+    expect(w.metrics).toEqual(['MAX_STAY']);
   });
 
   test('QT11_POL009_T12_ 최대 체류에 닿은 세션은 MAX_STAY로 끝낸다(점검 시각은 최대 체류, 1ms 전에는 건드리지 않는다)', async () => {
@@ -251,32 +252,32 @@ describe('SessionSweeper.tick: 점검할 세션을 고르고 끝내거나 다시
     expect(w.metrics).toEqual(['MAX_STAY']);
   });
 
-  test('QT11_POL009_T4_ 요청이 있어 유휴 시한이 밀린 세션은 살아 있음(LIVE)이라 끝나지 않고, 색인 점수가 다음 점검 시각(min(최대 체류, 유휴 시한))으로 바뀐다. 그 시각이 되면 끝난다', async () => {
+  test('QT11_POL009_T4_ 요청이 있어도 세션 TTL은 밀리지 않고 다음 점검 시각(min(최대 체류, 세션 TTL))으로 옮긴다. 그 세션 TTL에 MAX_STAY로 끝난다', async () => {
     const w = world();
     const eventId = w.addEvent();
-    const jti = await w.openSession(eventId);
+    const jti = await w.openSession(eventId, { indexAt: NOW + 5 * MIN });
     w.clock.advance(4 * MIN);
     expect(await w.sessions.advance(jti, 1)).toBe(true);
     w.clock.advance(1 * MIN);
     const s = w.sweeper();
     expect((await s.tick()).events).toMatchObject([report(eventId, 'DRAINED', { checked: 1 })]);
     expect(w.calls.sweep).toEqual([jti]);
-    expect(w.calls.requeue).toEqual([[eventId, jti, NOW + 9 * MIN]]);
-    expect(w.score(eventId, jti)).toBe(NOW + 9 * MIN);
+    expect(w.calls.requeue).toEqual([[eventId, jti, NOW + SESSION_TTL_MS]]);
+    expect(w.score(eventId, jti)).toBe(NOW + SESSION_TTL_MS);
     expect(await w.sessions.read(jti)).toBeDefined();
     expect(w.log.endedEntries).toEqual([]);
     // 같은 시각에 다시 돌아도 점검할 것이 없다
     expect((await s.tick()).events).toMatchObject([report(eventId, 'DRAINED')]);
     expect(w.calls.sweep).toEqual([jti]);
-    w.clock.advance(4 * MIN);
+    w.clock.advance(SESSION_TTL_MS - 5 * MIN);
     expect((await s.tick()).events).toMatchObject([report(eventId, 'DRAINED', { checked: 1, ended: 1 })]);
-    expect(endedOf(w, jti)).toEqual([{ eventId, purchaseSessionId: jti, admissionJti: jti, reason: 'IDLE', endedAtMs: NOW + 9 * MIN }]);
+    expect(endedOf(w, jti)).toEqual([{ eventId, purchaseSessionId: jti, admissionJti: jti, reason: 'MAX_STAY', endedAtMs: NOW + SESSION_TTL_MS }]);
   });
 
   test('QT11_POL009_ 살아 있는 세션을 다시 놓는 것은 ZADD XX라 그사이 색인에서 빠진 세션(나가기가 먼저 끝냄)은 되살리지 않는다', async () => {
     const w = world();
     const eventId = w.addEvent();
-    const jti = await w.openSession(eventId);
+    const jti = await w.openSession(eventId, { indexAt: NOW + 5 * MIN });
     w.clock.advance(4 * MIN);
     await w.sessions.advance(jti, 1);
     w.clock.advance(1 * MIN);
@@ -297,7 +298,7 @@ describe('SessionSweeper.tick: 점검할 세션을 고르고 끝내거나 다시
     const jti = await w.openSession(eventId);
     // 세션 상태가 키 수명으로 사라졌다(색인 멤버만 남았다)
     w.sessions.endSession(jti);
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     const t = await w.sweeper().tick();
     expect(t.events).toMatchObject([report(eventId, 'DRAINED', { checked: 1, gone: 1, ended: 0 })]);
     expect(w.calls.drop).toEqual([[eventId, jti]]);
@@ -310,9 +311,9 @@ describe('SessionSweeper.tick: 점검할 세션을 고르고 끝내거나 다시
   test('QT11_POL009_ 한 틱에 끝난 것·살아 있는 것·이미 없는 것이 섞이면 checked 3, ended 1, gone 1로 세고 각자 알맞게 다룬다', async () => {
     const w = world();
     const eventId = w.addEvent();
-    const ends = await w.openSession(eventId);
-    const lives = await w.openSession(eventId);
-    const gone = await w.openSession(eventId);
+    const ends = await w.openSession(eventId, { maxStayMs: 5 * MIN });
+    const lives = await w.openSession(eventId, { indexAt: NOW + 5 * MIN });
+    const gone = await w.openSession(eventId, { indexAt: NOW + 5 * MIN });
     w.sessions.endSession(gone);
     w.clock.advance(4 * MIN);
     await w.sessions.advance(lives, 1);
@@ -320,44 +321,43 @@ describe('SessionSweeper.tick: 점검할 세션을 고르고 끝내거나 다시
     const t = await w.sweeper().tick();
     expect(t.events).toMatchObject([report(eventId, 'DRAINED', { checked: 3, ended: 1, gone: 1 })]);
     expect([...w.calls.sweep].sort()).toEqual([ends, lives, gone].sort());
-    expect(endedOf(w, ends)).toHaveLength(1);
+    expect(endedOf(w, ends)).toEqual([expect.objectContaining({ reason: 'MAX_STAY' })]);
     expect(w.score(eventId, ends)).toBeUndefined();
     expect(w.score(eventId, gone)).toBeUndefined();
-    expect(w.score(eventId, lives)).toBe(NOW + 9 * MIN);
-    expect(w.metrics).toEqual(['IDLE']);
+    expect(w.score(eventId, lives)).toBe(NOW + SESSION_TTL_MS);
+    expect(w.metrics).toEqual(['MAX_STAY']);
   });
 
   test('QT11_ SESSION_ENDED의 끝낸 시각은 점검 결과의 endedAtMs(저장소 시각) 그대로이고 회차는 점검 결과의 회차다', async () => {
     const w = world();
     const eventId = w.addEvent();
     const jti = await w.openSession(eventId);
-    w.clock.advance(SESSION_IDLE_MS);
-    w.script.sweep = (id) => (id === jti ? { kind: 'ENDED', reason: 'IDLE', eventId, journeyId: JOURNEY, endedAtMs: NOW + SESSION_IDLE_MS - 555 } : undefined);
+    w.clock.advance(SESSION_TTL_MS);
+    w.script.sweep = (id) => (id === jti ? { kind: 'ENDED', reason: 'MAX_STAY', eventId, journeyId: JOURNEY, endedAtMs: NOW + SESSION_TTL_MS - 555 } : undefined);
     await w.sweeper().tick();
-    expect(w.log.endedEntries).toEqual([{ eventId, purchaseSessionId: jti, admissionJti: jti, reason: 'IDLE', endedAtMs: NOW + SESSION_IDLE_MS - 555 }]);
+    expect(w.log.endedEntries).toEqual([{ eventId, purchaseSessionId: jti, admissionJti: jti, reason: 'MAX_STAY', endedAtMs: NOW + SESSION_TTL_MS - 555 }]);
   });
 
-  test('QT11_POL009_T5_T10_ 결제 중(Paying) 세션은 유휴 시한이 지나도 끝나지 않고 5분마다 다시 점검한다. 최대 체류에 닿으면 MAX_STAY로 끝난다', async () => {
+  test('QT11_POL009_T5_T10_ 결제 중(Paying) 세션은 세션 TTL까지 5분마다 다시 점검하며 LIVE이고, 세션 TTL에서 MAX_STAY로 끝난다', async () => {
     const w = world();
     const eventId = w.addEvent();
-    const jti = await w.openSession(eventId);
+    const jti = await w.openSession(eventId, { indexAt: NOW });
     expect(await w.sessions.setPaying(jti, true)).toBe(true);
     const s = w.sweeper();
-    w.clock.advance(SESSION_IDLE_MS);
     expect((await s.tick()).events).toMatchObject([report(eventId, 'DRAINED', { checked: 1, ended: 0 })]);
     expect(await w.sessions.read(jti)).toBeDefined();
     expect(w.log.endedEntries).toEqual([]);
-    // Paying이어도 5분마다 다시 본다: 다음 점검 = min(최대 체류, 지금 + 유휴 5분)
-    expect(w.score(eventId, jti)).toBe(NOW + 2 * SESSION_IDLE_MS);
-    // 유휴 시한을 한참 넘겨도 끝내지 않고 5분마다 다시 놓는다
-    for (let k = 0; k < 6; k++) {
+    expect(w.score(eventId, jti)).toBe(NOW + SESSION_IDLE_MS);
+    for (let k = 1; k <= 3; k++) {
       w.clock.advance(SESSION_IDLE_MS);
       expect((await s.tick()).events).toMatchObject([report(eventId, 'DRAINED', { checked: 1, ended: 0 })]);
       expect(await w.sessions.read(jti)).toBeDefined();
+      expect(w.score(eventId, jti)).toBe(Math.min(NOW + SESSION_TTL_MS, NOW + (k + 1) * SESSION_IDLE_MS));
     }
-    w.clock.advance(45 * MIN - 7 * SESSION_IDLE_MS);
+    w.clock.advance(10 * MIN);
+    expect(w.clock.now()).toBe(NOW + SESSION_TTL_MS);
     expect((await s.tick()).events).toMatchObject([report(eventId, 'DRAINED', { checked: 1, ended: 1 })]);
-    expect(endedOf(w, jti)).toEqual([{ eventId, purchaseSessionId: jti, admissionJti: jti, reason: 'MAX_STAY', endedAtMs: NOW + 45 * MIN }]);
+    expect(endedOf(w, jti)).toEqual([{ eventId, purchaseSessionId: jti, admissionJti: jti, reason: 'MAX_STAY', endedAtMs: NOW + SESSION_TTL_MS }]);
     expect(await w.sessions.read(jti)).toBeUndefined();
     expect(w.metrics).toEqual(['MAX_STAY']);
   });
@@ -370,11 +370,11 @@ describe('SessionSweeper.tick: 점검할 세션을 고르고 끝내거나 다시
     const b = w.addEvent(newEvent());
     const sa = await w.openSession(a);
     const sb = await w.openSession(b);
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     const t = await w.sweeper().tick();
     expect(outcomes(t.events)).toEqual({ [a]: 'DRAINED', [b]: 'DRAINED' });
-    expect(endedOf(w, sa)).toEqual([expect.objectContaining({ eventId: a, reason: 'IDLE' })]);
-    expect(endedOf(w, sb)).toEqual([expect.objectContaining({ eventId: b, reason: 'IDLE' })]);
+    expect(endedOf(w, sa)).toEqual([expect.objectContaining({ eventId: a, reason: 'MAX_STAY' })]);
+    expect(endedOf(w, sb)).toEqual([expect.objectContaining({ eventId: b, reason: 'MAX_STAY' })]);
   });
 });
 
@@ -392,7 +392,7 @@ describe('SessionSweeper.tick: 회차별 정리 임대(s:{event:E}:sesweep, 만�
     const w = world();
     const eventId = w.addEvent();
     const jti = await w.openSession(eventId);
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     expect(await w.leasesInner.acquire(eventId, 'pod-x', SESSION_SWEEP_LEASE_TTL_MS, 'expiry')).toBe(true);
     const t = await w.sweeper('pod-a').tick();
     expect(t.events).toMatchObject([report(eventId, 'DRAINED', { checked: 1, ended: 1 })]);
@@ -406,7 +406,7 @@ describe('SessionSweeper.tick: 회차별 정리 임대(s:{event:E}:sesweep, 만�
     const w = world();
     const eventId = w.addEvent();
     const jti = await w.openSession(eventId);
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     expect(await w.leasesInner.acquire(eventId, 'pod-b', SESSION_SWEEP_LEASE_TTL_MS, 'session')).toBe(true);
     const t = await w.sweeper('pod-a').tick();
     expect(t.events).toMatchObject([report(eventId, 'NOT_LEASED')]);
@@ -414,7 +414,7 @@ describe('SessionSweeper.tick: 회차별 정리 임대(s:{event:E}:sesweep, 만�
     expect(w.calls.sweep).toEqual([]);
     expect(w.log.endedEntries).toEqual([]);
     expect(await w.sessions.read(jti)).toBeDefined();
-    expect(w.score(eventId, jti)).toBe(NOW + SESSION_IDLE_MS);
+    expect(w.score(eventId, jti)).toBe(NOW + SESSION_TTL_MS);
     // 만료 반복 쪽 임대는 막히지 않는다
     expect(await w.leasesInner.acquire(eventId, 'pod-a', SESSION_SWEEP_LEASE_TTL_MS, 'expiry')).toBe(true);
   });
@@ -450,7 +450,7 @@ describe('SessionSweeper.tick: 묶음 상한', () => {
     const eventId = w.addEvent();
     const jtis: string[] = [];
     for (let i = 0; i < 250; i++) jtis.push(await w.openSession(eventId));
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     const t = await w.sweeper().tick();
     expect(t.events).toMatchObject([report(eventId, 'DRAINED', { checked: 250, ended: 250 })]);
     expect(w.calls.due.every(([, , limit]) => limit === SESSION_SWEEP_BATCH)).toBe(true);
@@ -466,7 +466,7 @@ describe('SessionSweeper.tick: 묶음 상한', () => {
     const w = world();
     const eventId = w.addEvent();
     for (let i = 0; i < 750; i++) await w.openSession(eventId);
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     const s = w.sweeper();
     const first = await s.tick();
     expect(first.events).toMatchObject([report(eventId, 'BATCH_LIMIT', { checked: SESSION_SWEEP_BATCH * SESSION_SWEEP_MAX_BATCHES, ended: 500 })]);
@@ -484,7 +484,7 @@ describe('SessionSweeper.tick: 묶음 상한', () => {
     const w = world();
     const eventId = w.addEvent();
     for (let i = 0; i < 750; i++) await w.openSession(eventId);
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     // 색인 읽기마다 이벤트 루프를 한 바퀴 돌린다: 다 점검한 뒤에도 틱을 끝없이 잇는 구현이 마이크로태스크만으로 시험을 멈춰 세우지 않고 아래에서 걸리게
     w.wait.due = () => flush();
     const { timer, regs } = manualTimer();
@@ -507,11 +507,11 @@ describe('SessionSweeper.tick: 실패', () => {
     const w = world();
     const eventId = w.addEvent();
     const jti = await w.openSession(eventId);
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     const s = w.sweeper();
     w.fail.sweep = () => new SeatStoreUnavailable(new Error('down'));
     expect((await s.tick()).events).toMatchObject([{ eventId, outcome: 'UNAVAILABLE', ended: 0 }]);
-    expect(w.score(eventId, jti)).toBe(NOW + SESSION_IDLE_MS);
+    expect(w.score(eventId, jti)).toBe(NOW + SESSION_TTL_MS);
     expect(await w.sessions.read(jti)).toBeDefined();
     expect(w.log.endedEntries).toEqual([]);
     expect(w.errorLines()).toEqual([]);
@@ -536,7 +536,7 @@ describe('SessionSweeper.tick: 실패', () => {
     const good = w.addEvent(newEvent());
     await w.openSession(bad);
     const ok = await w.openSession(good);
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     w.fail.due = (e) => (e === bad ? new SeatStoreUnavailable(new Error('down')) : undefined);
     const t = await w.sweeper().tick();
     expect(outcomes(t.events)).toEqual({ [bad]: 'UNAVAILABLE', [good]: 'DRAINED' });
@@ -548,14 +548,14 @@ describe('SessionSweeper.tick: 실패', () => {
       const w = world();
       const eventId = w.addEvent();
       // requeue는 살아 있는 세션을, drop은 이미 없는 세션을 점검해야 닿는다
-      const jti = await w.openSession(eventId);
+      const jti = await w.openSession(eventId, where === 'requeue' ? { indexAt: NOW + 5 * MIN } : {});
       if (where === 'drop') w.sessions.endSession(jti);
       if (where === 'requeue') {
         w.clock.advance(4 * MIN);
         await w.sessions.advance(jti, 1);
         w.clock.advance(1 * MIN);
       } else {
-        w.clock.advance(SESSION_IDLE_MS);
+        w.clock.advance(SESSION_TTL_MS);
       }
       w.fail[where] = () => new SeatStoreUnavailable(new Error('down'));
       const t = await w.sweeper().tick();
@@ -568,7 +568,7 @@ describe('SessionSweeper.tick: 실패', () => {
     const w = world();
     const eventId = w.addEvent();
     const jti = await w.openSession(eventId);
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     w.fail.sweep = (id) => new Error(`ERR PEAKET_CORRUPT_KEY s:session:{${id}} boom-detail`);
     const t = await w.sweeper().tick();
     expect(t.events).toMatchObject([{ eventId, outcome: 'DRAINED' }]);
@@ -686,7 +686,7 @@ describe('SessionSweeper.start·stop', () => {
       const w = world();
       const eventId = w.addEvent();
       await w.openSession(eventId);
-      w.clock.advance(SESSION_IDLE_MS);
+      w.clock.advance(SESSION_TTL_MS);
       const { timer, regs } = manualTimer();
       const s = w.sweeper('pod-a', { timer });
       s.start();
@@ -715,7 +715,7 @@ describe('SessionSweeper: 멈춤·쉬는 시간 경계·종료 사건이 빠진 
     // 첫 회차에 세션 250개(점검 시각이 모두 지났다), 나머지 회차에도 세션 하나씩
     for (let i = 0; i < SESSION_SWEEP_BATCH + 150; i++) await w.openSession(eventIds[0]!, { indexAt: NOW });
     for (const e of eventIds.slice(1)) await w.openSession(e, { indexAt: NOW });
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     const gate = deferred<void>();
     let held = false;
     w.wait.due = async () => {
@@ -740,7 +740,7 @@ describe('SessionSweeper: 멈춤·쉬는 시간 경계·종료 사건이 빠진 
     const w = world();
     const eventId = w.addEvent();
     await w.openSession(eventId, { indexAt: NOW });
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     let calls = 0;
     w.fail.sweep = () => (++calls === 1 ? new SeatStoreUnavailable(new Error('down')) : undefined);
     const s = w.sweeper();
@@ -755,7 +755,7 @@ describe('SessionSweeper: 멈춤·쉬는 시간 경계·종료 사건이 빠진 
     const w = world();
     const eventId = w.addEvent();
     const jti = await w.openSession(eventId, { indexAt: NOW });
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     w.log.failEndedWith = new SeatStoreUnavailable(new Error('stream down'));
     const s = w.sweeper();
     const first = await s.tick();
@@ -773,27 +773,24 @@ describe('SessionSweeper: 멈춤·쉬는 시간 경계·종료 사건이 빠진 
 });
 
 describe('SessionSweeper: Paying에서 Active로 돌아온 세션과 점검이 계속 실패하는 멤버(PRF-138 코드 리뷰)', () => {
-  test('QT11_POL009_T8_T11_Paying을 본 뒤 결제 실패로 Active에 돌아온 세션은 돌아온 뒤 5분 안에 다시 점검되어 유휴 시한(돌아온 때 + 5분)에 IDLE로 끝난다. 최대 체류까지 밀리지 않는다', async () => {
+  test('QT11_POL009_T8_T11_Paying을 본 뒤 결제 실패로 Active에 돌아온 세션은 유휴 시한이 세션 TTL 이상으로 다시 놓여 세션 TTL에서 MAX_STAY로 끝난다. 최대 체류까지 밀리지 않는다', async () => {
     const w = world();
     const eventId = w.addEvent();
-    const jti = await w.openSession(eventId);
+    const jti = await w.openSession(eventId, { indexAt: NOW });
     expect(await w.sessions.setPaying(jti, true)).toBe(true);
     const s = w.sweeper();
-    w.clock.advance(SESSION_IDLE_MS);
-    await s.tick(); // Paying을 본다(끝내지 않고 다시 놓는다)
-    expect(await w.sessions.setPaying(jti, false)).toBe(true); // T8: 좌석맵으로 돌아옴, 유휴 시한 = 지금 + 5분
+    await s.tick(); // Paying을 본다(끝내지 않고 5분 뒤로 다시 놓는다)
+    expect(w.score(eventId, jti)).toBe(NOW + SESSION_IDLE_MS);
+    expect(await w.sessions.setPaying(jti, false)).toBe(true); // T8: 좌석맵으로 돌아옴, 유휴 시한 = max(지금 + 5분, 세션 TTL)
     const backAt = w.clock.now();
-    // 사용자가 아무 요청도 하지 않는다: 돌아온 때부터 2 × 유휴(10분) 안에 IDLE로 끝나야 한다
     let endedAt: number | undefined;
-    for (let k = 0; k < 2 * SESSION_IDLE_MS / 1000 && endedAt === undefined; k++) {
-      w.clock.advance(1000);
+    for (let k = 0; k < 30 && endedAt === undefined; k++) {
+      w.clock.advance(1 * MIN);
       await s.tick();
       if (endedOf(w, jti).length > 0) endedAt = w.clock.now();
     }
-    expect(endedAt).toBeDefined();
-    expect(endedAt! - backAt).toBeLessThanOrEqual(2 * SESSION_IDLE_MS);
-    expect(endedAt! - backAt).toBeGreaterThanOrEqual(SESSION_IDLE_MS);
-    expect(endedOf(w, jti)[0]).toMatchObject({ reason: 'IDLE' });
+    expect(endedAt).toBe(backAt + SESSION_TTL_MS);
+    expect(endedOf(w, jti)[0]).toMatchObject({ reason: 'MAX_STAY' });
   });
 
   test('QT11_점검이 계속 일시 장애가 아닌 오류로 실패하는 멤버(망가진 세션 상태) 하나가 같은 회차의 다른 세션 정리를 막지 않는다: 그 멤버는 60초 [가정] 뒤로 미루고 같은 틱에서 나머지를 끝낸다. 로그는 오류 갈래만 싣는다 [ASVS v5.0.0-16.2.5]', async () => {
@@ -801,7 +798,7 @@ describe('SessionSweeper: Paying에서 Active로 돌아온 세션과 점검이 �
     const eventId = w.addEvent();
     const bad = await w.openSession(eventId, { indexAt: NOW }); // 점수가 가장 이르다(맨 앞)
     const good = await w.openSession(eventId, { indexAt: NOW + 1 });
-    w.clock.advance(SESSION_IDLE_MS);
+    w.clock.advance(SESSION_TTL_MS);
     w.fail.sweep = (jti) => (jti === bad ? new Error(`ERR PEAKET_CORRUPT_KEY s:session:{${jti}} boom-detail`) : undefined);
     const s = w.sweeper();
     const t = await s.tick();

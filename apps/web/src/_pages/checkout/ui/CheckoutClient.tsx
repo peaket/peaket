@@ -1,10 +1,11 @@
 'use client';
 // SCR-011 주문·결제의 움직이는 부분: 필수 동의 체크(③④) ↔ 결제 버튼(휴대폰·태블릿 아래 띠, 데스크톱 오른쪽 패널).
-// 결제 버튼은 필수 동의가 빠지면 aria-disabled + 보이는 이유 글(버튼 앞, aria-describedby)이다. 홀드 만료 대화상자는 HoldExpiredDialog.tsx에 있다.
+// 결제 버튼은 예매자 필수 입력이나 필수 동의가 빠지면 aria-disabled + 보이는 이유 글(버튼 아래, aria-describedby)이다. 홀드 만료 대화상자는 HoldExpiredDialog.tsx에 있다.
 // 미리보기(개발 서버)의 [결제하기]는 결제 복귀 화면으로 가고, 실제 화면은 onPay로 주문을 만든다(ADR-0228).
 import { useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useStickyInset } from '@/shared/lib/sticky-inset';
+import { payBlockReason } from '../model/pay-block';
 import type { PayMode } from '../model/view';
 
 type ConsentKey = 'thirdParty' | 'terms';
@@ -63,37 +64,6 @@ export function ConsentCheck({ id, which, children }: { id: string; which: Conse
 
 const PAY_NOTE = '결제 접수 후 확정까지 몇 초가 걸립니다. 좌석이 먼저 확정되지 않으면 결제되지 않습니다';
 
-interface Reason {
-  text: string;
-  tone?: 'danger';
-  role?: 'status' | 'alert';
-}
-
-function reasonOf(mode: PayMode, consentOk: boolean): Reason | null {
-  switch (mode) {
-    case 'consent':
-      return consentOk ? null : { text: '필수 동의가 필요합니다' };
-    case 'sale-paused':
-      return { text: '판매가 잠시 멈췄습니다. 고른 좌석은 홀드 시간 동안 유지됩니다', tone: 'danger' };
-    case 'pay-paused':
-      return { text: '결제가 잠시 멈췄습니다. 홀드 시간을 늘려 두었습니다', role: 'status' };
-    case 'exceeded':
-      return {
-        text: '이 주문으로는 더 결제할 수 없습니다. 홀드 시간이 끝나면 좌석이 풀립니다. 요금은 청구되지 않았습니다',
-        tone: 'danger',
-        role: 'alert',
-      };
-    case 'expired':
-      return { text: '홀드 시간이 끝났습니다' };
-    case 'sale-ended':
-      return { text: '판매 시간이 끝났습니다', tone: 'danger' };
-    case 'ordered':
-      return { text: '주문을 만들었습니다', role: 'status' };
-    default:
-      return null;
-  }
-}
-
 export interface PayActionProps {
   /** bar: 휴대폰·태블릿 아래 고정 띠(lg에서 숨김) · panel: 데스크톱 오른쪽 주문 요약 안 */
   layout: 'bar' | 'panel';
@@ -103,21 +73,28 @@ export interface PayActionProps {
   /** 홀드 남은 시간 '5:12'와 낭독 이름 */
   holdText: string;
   holdAria: string;
+  /** 세션 남은 시간 '25:00'과 낭독 이름 */
+  sessionText?: string;
+  sessionAria?: string;
   /** 미리보기: 결제창 복귀 화면(결제창을 흉내 낸다) */
   returnHref?: string;
   /** 실제 화면: 주문을 만든다 */
   onPay?: () => void;
+  /** 예매자 필수 입력 오류 첫 줄(없으면 null). 있으면 mode가 consent일 때 결제 버튼을 막는다 */
+  formReason?: string | null;
+  /** 결제수단을 고르지 않았을 때의 이유(없으면 null). 있으면 mode가 consent일 때 결제 버튼을 막는다 */
+  methodReason?: string | null;
   busy?: boolean;
   /** 본인확인 정보가 없을 때 결제 버튼 자리에 둔다 */
   verify?: ReactNode;
 }
 
-export function PayAction({ layout, mode, amountText, holdText, holdAria, returnHref, onPay, busy = false, verify }: PayActionProps) {
+export function PayAction({ layout, mode, amountText, holdText, holdAria, sessionText, sessionAria, returnHref, onPay, formReason = null, methodReason = null, busy = false, verify }: PayActionProps) {
   const router = useRouter();
   const { checked } = useCheckoutConsent();
   // 띠의 실제 높이를 아래 스크롤 여백으로(docs/frontend.md §5.11 '초점이 가려지지 않게', BAT-171 R171-2)
   const barRef = useStickyInset('bottom');
-  const reason = reasonOf(mode, checked.thirdParty && checked.terms);
+  const reason = payBlockReason(mode, { consentOk: checked.thirdParty && checked.terms, formReason, methodReason });
   const reasonId = `pay-why-${layout}`;
   const timerTone = mode === 'pay-paused' ? 'is-paused' : mode === 'expired' ? 'is-expired' : '';
   const timer = (
@@ -131,6 +108,16 @@ export function PayAction({ layout, mode, amountText, holdText, holdAria, return
       {mode === 'expired' ? '만료' : holdText}
     </span>
   );
+  const sessionTimer =
+    sessionText !== undefined ? (
+      <span
+        className="timer"
+        {...(layout === 'panel' ? { role: 'timer', 'aria-label': sessionAria ?? sessionText } : { 'aria-hidden': true })}
+      >
+        <i className="ic ic-clock" aria-hidden="true" />
+        {layout === 'bar' ? `세션 ${sessionText}` : sessionText}
+      </span>
+    ) : null;
   const reasonEl = reason ? (
     <p className={`t-sm fw-b${reason.tone === 'danger' ? ' tx-danger' : ''}`} id={reasonId} role={reason.role}>
       {reason.text}
@@ -152,6 +139,7 @@ export function PayAction({ layout, mode, amountText, holdText, holdAria, return
         aria-disabled={reason || busy ? true : undefined}
         aria-busy={busy || undefined}
         aria-describedby={reason ? reasonId : undefined}
+        data-disabled={reason ? '' : undefined}
         onClick={() => {
           if (reason || busy) return;
           if (onPay) onPay();
@@ -169,23 +157,30 @@ export function PayAction({ layout, mode, amountText, holdText, holdAria, return
           <span className="t-sm fw-b">홀드 남은 시간</span>
           {timer}
         </div>
+        {sessionTimer ? (
+          <div className="row between">
+            <span className="t-sm fw-b">세션 남은 시간</span>
+            {sessionTimer}
+          </div>
+        ) : null}
         <p className="t-xs muted">{PAY_NOTE}</p>
-        {reasonEl}
         {button}
+        {reasonEl}
       </div>
     );
   }
   return (
     <div ref={barRef} className="bottom-bar sticky bottom-0 z-10 short-screen:static md:px-6 md:pt-3.5 md:pb-[22px] lg:hidden">
-      <div className="flex w-full flex-col gap-2 md:mx-auto md:max-w-[600px] md:flex-row md:items-center md:gap-4">
+      <div className="flex w-full flex-col gap-2 md:mx-auto md:max-w-[600px] md:flex-row md:flex-wrap md:items-center md:gap-4">
         <div className="col gap-2 md:grow md:gap-1">
           <p className="t-xs muted">{PAY_NOTE}</p>
-          {reasonEl}
         </div>
         <div className="row gap-2 md:gap-4">
+          {sessionTimer}
           {timer}
           {button}
         </div>
+        {reasonEl ? <div className="w-full md:flex md:basis-full md:justify-end">{reasonEl}</div> : null}
       </div>
     </div>
   );

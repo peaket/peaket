@@ -192,6 +192,39 @@ test('P-T25 H1 포트원: 바꾼 수단은 실패 복귀·새로고침에도 이
   assert.equal(back.log.pays[0].attemptMethod, 'TRANSFER');
 });
 
+test('M2 시뮬레이터도 화면에서 고른 수단으로 시도를 다시 시작한 뒤 결제창을 연다', async () => {
+  const server = fakeServer('SIMULATOR');
+  const { flow, log } = harness(server);
+  await flow.start();
+  flow.selectMethod('TRANSFER');
+  await flow.pay();
+  assert.equal(server.rows.length, 2);
+  assert.equal(server.rows.at(-1).method, 'TRANSFER');
+  assert.equal(log.pays.length, 1);
+});
+
+test('토스 결제창(API 개별 키)도 화면에서 고른 수단을 결제 요청에 싣는다', async () => {
+  const server = fakeServer('TOSS');
+  const { flow, log } = harness(server);
+  await flow.start();
+  flow.selectMethod('TRANSFER');
+  await flow.pay();
+  assert.equal(server.rows.length, 1);
+  assert.equal(log.pays.length, 1);
+  assert.equal(log.pays[0].payMethod, 'TRANSFER');
+});
+
+test('M2 화면에서 미리 고른 수단은 첫 시도에 바로 실려 행을 한 번만 쓴다', async () => {
+  const server = fakeServer('SIMULATOR');
+  const { flow, log } = harness(server);
+  flow.selectMethod('EASY_PAY');
+  await flow.start();
+  await flow.pay();
+  assert.equal(server.rows.length, 1);
+  assert.equal(server.rows[0].method, 'EASY_PAY');
+  assert.equal(log.pays.length, 1);
+});
+
 test('M2 수단을 바꾼 시도가 503이면 옛 결제창을 열지 않는다', async () => {
   const server = fakeServer('PORTONE');
   const { flow, log } = harness(server);

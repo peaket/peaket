@@ -136,6 +136,15 @@ function admissionBody(local: KV | null, eventId: string): Record<string, unknow
   }
 }
 
+/** 이 회차의 대기표(또는 로비 참가 토큰). 없거나 꼴이 틀리면 null */
+function resumeTokenOf(local: KV | null, eventId: string): { queueTicket?: string; lobbyToken?: string } | null {
+  const b = admissionBody(local, eventId);
+  if (!b) return null;
+  if (typeof b.queueTicket === 'string') return { queueTicket: b.queueTicket };
+  if (typeof b.lobbyToken === 'string') return { lobbyToken: b.lobbyToken };
+  return null;
+}
+
 /** 곧 입장 등으로 대기실에 넘길 때: 유예를 셀 차례 시각을 통과 시각으로 옮긴다(차례와 통과 가운데 늦은 때, queue-admission §7) */
 function moveTurnToPass(local: KV | null, eventId: string, passAt: number): void {
   const k = `peaket.queue.${eventId}`;
@@ -150,7 +159,7 @@ function moveTurnToPass(local: KV | null, eventId: string, passAt: number): void
   }
 }
 
-/** 입장 값을 탭 저장소에 두고 이 회차의 대기 값을 지운다(대기실 controller의 ADMITTED와 같은 모양, docs/frontend.md §3.12, ADR-0207 결정 8) */
+/** 입장 값을 탭 저장소에 두고 이 회차의 대기 값을 지운다(대기실 controller의 ADMITTED와 같은 모양, docs/frontend.md §3.12, ADR-0207 결정 8). 닫힌 탭에서 돌아올 대기표는 localStorage에 남긴다(ADR-0480) */
 function saveAdmission(d: VerifyDeps, body: Record<string, unknown>): boolean {
   const token = body.admissionToken;
   if (!str(token)) return false;
@@ -162,10 +171,20 @@ function saveAdmission(d: VerifyDeps, body: Record<string, unknown>): boolean {
     ...(str(body.purchaseSessionExpiresAt) ? { purchaseSessionExpiresAt: body.purchaseSessionExpiresAt } : {}),
     receivedAt: Math.round(d.now()),
   };
+  const resume = resumeTokenOf(d.local, d.eventId);
   try {
     d.session?.setItem(`peaket.admission.${d.eventId}`, JSON.stringify(rec));
   } catch {
     return false;
+  }
+  try {
+    if (d.local && resume) {
+      const exp = str(body.purchaseSessionExpiresAt) ? Date.parse(body.purchaseSessionExpiresAt) : Number.NaN;
+      const untilMs = Number.isFinite(exp) && exp > 0 ? exp : d.now() + 45 * 60_000;
+      d.local.setItem(`peaket.queue.${d.eventId}.resume`, JSON.stringify({ ...resume, untilMs, savedAt: Math.round(d.now()) }));
+    }
+  } catch {
+    // 남기지 못해도 좌석 화면은 입장 값으로 연다
   }
   try {
     d.local?.removeItem(`peaket.queue.${d.eventId}`);

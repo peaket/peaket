@@ -1,7 +1,7 @@
 // 구매 세션 정리 색인 s:{event:E}:sessions와 종료 사건 더하기의 메모리 구현(RecordingSessionStartedLog: SessionStartedLog·SessionEndedLog·SessionIndex를 함께 구현)
 // (docs/data.md §3, docs/features/seat-hold.md §2 '구매 세션 종료와 정리', BUILD_ORDER PRF-138). 실제 Valkey Lua는 test-int/session-index.int.test.ts가 같은 사례로 돈다.
 import { describe, expect, test } from 'vitest';
-import { RecordingSessionStartedLog, SESSION_IDLE_MS, sessionCheckAt } from '../src/modules/inventory/index.js';
+import { RecordingSessionStartedLog, SESSION_TTL_MS, sessionCheckAt } from '../src/modules/inventory/index.js';
 import { endedEntry, type IndexHarness, newEvent, newMember, sessionIndexCases, startedEntry } from './session-index-cases.js';
 
 const NOW = Date.parse('2026-11-04T03:00:00.000Z');
@@ -68,14 +68,14 @@ describe('RecordingSessionStartedLog (시험 대역의 실패 주입)', () => {
     expect((await h.members(eventId)).has(jti)).toBe(false);
   });
 
-  test('POL009_첫 점검 시각의 점수는 시작 + 유휴 5분 또는 최대 체류 가운데 이른 쪽이다(색인의 점수 단위는 epoch 밀리초)', async () => {
+  test('POL009_첫 점검 시각의 점수는 시작 + 세션 TTL 25분 또는 최대 체류 가운데 이른 쪽이다(색인의 점수 단위는 epoch 밀리초)', async () => {
     const h = memoryIndexHarness();
     const eventId = newEvent();
     const a = newMember();
     const b = newMember();
     await h.log.appendStarted(startedEntry(h, eventId, a));
     await h.log.appendStarted(startedEntry(h, eventId, b, { maxStayUntilMs: NOW + 90_000 }));
-    expect(h.log.index.get(eventId)?.get(a)).toBe(NOW + SESSION_IDLE_MS);
+    expect(h.log.index.get(eventId)?.get(a)).toBe(NOW + SESSION_TTL_MS);
     expect(h.log.index.get(eventId)?.get(b)).toBe(NOW + 90_000);
   });
 });

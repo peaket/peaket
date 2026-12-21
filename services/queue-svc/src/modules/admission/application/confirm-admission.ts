@@ -7,12 +7,12 @@
 // 1인 1순번 위반(②의 DUP)으로 거절하는 대기표는 회차 슬롯에서 빠진 번호를 켜며 그 verify 칸(PASSED·VERIFYING)을 지운다(사람 슬롯이 먼저 정한다, docs/data.md §5 경합 ④).
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { CLOCK, type Clock } from '@peaket/platform';
+import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { candidateEligibilityLists, type EventSchedules, keepUntilOf, type QueueTokens, QueueStoreUnavailable, REASONS, saleEndOf, seatmapLayoutPathOf } from '../../entry/index.js';
 import { QUEUE_ENTRY_RECORDER, type QueueEntryRecorder, queueEntryIdOf } from '../../entry-record/index.js';
 import { ETA_MAX_AGE_MS, ETA_MAX_SEC, LOBBY_PENDING_RETRY_MS, TURN_GRACE_MS } from '../domain/admission.js';
 import { priorityGrantUsable } from '../domain/priority-grant.js';
-import { ADMISSION_COUNTS, ADMISSION_FUNNEL, ADMISSION_POLICY, ADMISSION_SIGNALS, ADMISSION_STORE, ADMISSION_TOKENS, BOOKING_RESTRICTIONS, noAdmissionCounts, noAdmissionFunnel, PRIORITY_GRANTS, type AdmissionCounts, type AdmissionFunnel, type AdmissionPolicy, type AdmissionSignals, type AdmissionStore, type AdmissionTokens, type BookingRestrictions, type PriorityGrantStore } from '../domain/ports.js';
+import { ADMISSION_COUNTS, ADMISSION_FUNNEL, ADMISSION_POLICY, ADMISSION_SIGNALS, ADMISSION_STORE, ADMISSION_TOKENS, BOOKING_RESTRICTIONS, noAdmissionCounts, noAdmissionFunnel, PRIORITY_GRANTS, PURCHASE_QUOTAS, type AdmissionCounts, type AdmissionFunnel, type AdmissionPolicy, type AdmissionSignals, type AdmissionStore, type AdmissionTokens, type BookingRestrictions, type PriorityGrantStore, type PurchaseQuotas } from '../domain/ports.js';
 import { bookingRestricted } from '../domain/booking-restriction.js';
 import { AdmissionError } from './admission-error.js';
 
@@ -61,6 +61,9 @@ export class ConfirmAdmission {
     @Optional() @Inject(QUEUE_ENTRY_RECORDER) private readonly entryRecord?: QueueEntryRecorder,
     /** 퍼널 단계 admitted 셈(OPS-140). 없으면 세지 않는다 */
     @Optional() @Inject(ADMISSION_FUNNEL) private readonly funnel: AdmissionFunnel = noAdmissionFunnel,
+    /** purchase-svc 1인 한도 확인(선택). 조회 실패는 fail-open */
+    @Optional() @Inject(PURCHASE_QUOTAS) private readonly purchaseQuotas?: PurchaseQuotas,
+    @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'warn'>,
   ) {
     const g = policy?.turnGraceMs ?? TURN_GRACE_MS;
     if (!Number.isInteger(g) || g <= 0) throw new Error(`입장 확정 유예는 양의 정수(ms)여야 한다: ${g}`);
@@ -73,6 +76,9 @@ export class ConfirmAdmission {
     // 예매 제한 사본(GAT-310): ACTIVE이고 끝 시각 전이면 우선 구매 입장도 포함해 입장 자리를 주지 않는다(403 booking-restricted)
     const restriction = this.restrictions ? await this.restrictions.read(i.accountId) : undefined;
     if (bookingRestricted(restriction, now)) throw new AdmissionError('BOOKING_RESTRICTED', '예매가 제한된 계정이다');
+    // 1인 한도 확인: purchase-svc가 이미 한도를 채웠다고 답하면 입장 자리를 잡기 전에 409로 거절한다.
+    // 조회 실패·기한 초과는 통과시킨다(좌석 홀드·Hard Sale 검증이 최종 방어선을 지킨다)
+    await this.#checkPurchaseQuota(i.accountId, i.eventId);
     // 우선 구매 입장(GAT-135, ADR-0171): 대기 번호·셔플·15분 만료 없이 사본만 보고 새 여정으로 입장한다(판매 종료·매진 뒤에도)
     if (b.priorityGrantId) return this.#priority(i, b.priorityGrantId, now);
     const presented = b.queueTicket ?? b.lobbyToken;
@@ -173,6 +179,12 @@ export class ConfirmAdmission {
         claimed = [];
         // ADMITTED면 q:adm을 이 요청의 표지로 다시 쓰고(없으면 되살린다) q:dup을 지운다(두 키면 둘 다)
         for (const pid of persons) await this.store.settle({ pid, eventId: i.eventId, ticketHash: hash, outcome: 'ADMITTED', nonce: fresh, expireAtMs: saleEnd });
+        // 구매 세션이 끝나면 이 사람의 q:adm을 지울 수 있게 jti와 사람 슬롯을 잇는다. 보조 표라 실패해도 입장은 그대로다
+        try {
+          await this.store.remember({ eventId: i.eventId, jti: r.jti, ticketHash: hash, pids: persons, seq: t.s });
+        } catch {
+          // 표를 못 남기면 세션 종료 뒤에도 이 사람은 이미 입장한 사람으로 남는다
+        }
         // 입장 Lua가 이미 막으므로 늘 0이다. 그 확인이 빠지는 코드 퇴행을 잡는 감시다(ADR-0183 결정 7)
         if (t.s > r.serving) this.signals.admittedBeforeTurn();
         if (r.soonWaitMs !== undefined) this.signals.soonWait(r.soonWaitMs / 1000);
@@ -224,6 +236,21 @@ export class ConfirmAdmission {
         await this.#release(i, claimed, hash, fresh, saleEnd).catch(() => undefined);
       }
       throw e;
+    }
+  }
+
+  /** 입장 확정 전 purchase-svc 1인 한도 확인. 소진이면 409로 거절하고, 조회 실패는 경고만 남기고 통과시킨다 */
+  async #checkPurchaseQuota(accountId: string, eventId: string): Promise<void> {
+    if (!this.purchaseQuotas) return;
+    try {
+      const r = await this.purchaseQuotas.check({ accountId, eventId });
+      if (r.exhausted) throw new AdmissionError('PURCHASE_LIMIT_EXCEEDED', '이미 이 공연의 예매 한도를 채웠다');
+    } catch (err) {
+      if (err instanceof AdmissionError) throw err;
+      this.logger?.warn(
+        { dep: 'purchase-svc', errorName: err instanceof Error ? err.name : typeof err },
+        '입장 확정 전 구매 한도 확인을 못 해 통과시킨다(좌석 홀드·판매 확정이 다시 막는다)',
+      );
     }
   }
 

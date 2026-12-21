@@ -58,6 +58,7 @@ export async function CheckoutPreview({ params, searchParams }: Props) {
   const path = `/booking/${perf.id}/checkout`;
   const hrefs = {
     seats: `/booking/${perf.id}/seats`,
+    queue: `/queue/${perf.id}`,
     returnPath: `${path}/return`,
     event: `/events/${perf.id}`,
     appeal: '/my/appeals/apl-0001',
@@ -69,7 +70,14 @@ export async function CheckoutPreview({ params, searchParams }: Props) {
   const fraudLockText = lockAppeal?.lockExpiresAtText ? checkoutLockWarning(lockAppeal.lockExpiresAtText) : undefined;
   const totalText = formatWon(CHECKOUT_DEMO.total);
   const hold = holdTimeText(CHECKOUT_DEMO.holdRemainingSeconds);
-  const payProps = { mode: v.pay, amountText: totalText, holdText: hold.text, holdAria: hold.aria, returnHref: hrefs.returnPath };
+  const payProps = {
+    mode: v.pay,
+    amountText: totalText,
+    holdText: hold.text,
+    holdAria: hold.aria,
+    returnHref: hrefs.returnPath,
+    formReason: v.inputError ? '휴대폰 번호 자릿수가 맞지 않습니다. 숫자 10~11자리로 입력해 주세요.' : null,
+  };
 
   return (
     <CheckoutConsentProvider initialAgreed={v.agreed}>
@@ -79,6 +87,8 @@ export async function CheckoutPreview({ params, searchParams }: Props) {
         focus={{
           title: production.title,
           subtitle: `${perf.label} · ${venue.name}`,
+          backHref: hrefs.seats,
+          backLabel: '좌석 선택으로 돌아가기',
           closeHref: hrefs.event,
           hold: shellHold(v),
           // 데스크톱은 오른쪽 결제 패널에 같은 타이머가 있어 머리에는 보이지 않는다(보드 SCR-011-d)
@@ -127,7 +137,7 @@ export async function CheckoutPreview({ params, searchParams }: Props) {
             />
           )}
         </main>
-        {v.expiredDialog ? <HoldExpiredDialog seatsHref={hrefs.seats} /> : null}
+        {v.expiredDialog ? <HoldExpiredDialog queueHref={hrefs.queue} /> : null}
         <PreviewSwitcher path={`/booking/${eventId}/checkout`} states={SCR011_STATES} current={state} keep={{ theme: dark ? 'dark' : undefined }} />
       </AppShell>
     </CheckoutConsentProvider>

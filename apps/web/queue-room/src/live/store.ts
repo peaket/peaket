@@ -3,6 +3,7 @@
 //   대기표(또는 참가 토큰과 셔플 순번)·순번·구간, 처음 예상 대기, 차례가 온 시각(브라우저 추정), 저장 시각
 // - sessionStorage peaket.queue.{eventId}.firstAhead: 처음 앞 인원
 // - sessionStorage peaket.admission.{eventId}: 입장 토큰·서버 ECDH 공개키·좌석맵 경로·구매 세션 만료·받은 시각
+// - localStorage peaket.queue.{eventId}.resume: 입장 뒤 닫힌 탭에서 돌아올 대기표(또는 로비 참가 토큰)와 만료 시각(ADR-0480)
 // - sessionStorage peaket.queue.{eventId}.eligDenied: 명단 밖 403으로 공연 상세에 돌려보내기 직전의 출처 표시 {"v":1,"at":<기기 시각>}
 //   (공연 상세가 한 번 읽고 지운다, ADR-0272 결정 4 '출처 확인')
 // - localStorage peaket.device: deviceId(CSPRNG 128비트, base64url 22자)
@@ -56,6 +57,13 @@ export interface Admission {
   receivedAt: number;
 }
 
+/** 입장 뒤 닫힌 탭·창에서 돌아올 때 같은 대기표로 입장 확정을 다시 받기 위한 로컬 저장값 */
+export interface Resume {
+  queueTicket?: string;
+  lobbyToken?: string;
+  untilMs: number;
+}
+
 export interface KV {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;
@@ -107,6 +115,21 @@ function parseRecord(raw: string | null): QueueRecord | null {
   return out;
 }
 
+function parseResume(raw: string | null): (Resume & { savedAt: number }) | null {
+  if (!raw) return null;
+  let r: Record<string, unknown>;
+  try {
+    r = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (typeof r !== 'object' || r === null || Array.isArray(r)) return null;
+  const q = str(r.queueTicket);
+  const l = str(r.lobbyToken);
+  if (q === l || !nat(r.untilMs) || r.untilMs <= 0 || !nat(r.savedAt)) return null;
+  return { ...(q ? { queueTicket: r.queueTicket as string } : { lobbyToken: r.lobbyToken as string }), untilMs: r.untilMs, savedAt: r.savedAt };
+}
+
 export interface Store {
   read(): QueueRecord | null;
   write(patch: Partial<Omit<QueueRecord, 'savedAt'>>): QueueRecord;
@@ -119,6 +142,10 @@ export interface Store {
   saveAdmission(a: Admission): void;
   /** 이 탭의 입장 값(입장 토큰·구매 세션 만료). 없거나 꼴이 틀리면 null */
   readAdmission(): Admission | null;
+  /** 입장 뒤 닫힌 탭에서 돌아올 대기표와 만료 시각(localStorage `peaket.queue.{eventId}.resume`) */
+  saveResume(token: { queueTicket?: string; lobbyToken?: string }, untilMs: number): void;
+  readResume(): Resume | null;
+  clearResume(): void;
   deviceId(): string | undefined;
   /** 이 회차의 희망 조건(peaket.autoassign.{eventId})을 지운다(판매 종료) */
   clearAutoAssign(): void;
@@ -166,6 +193,7 @@ export function createStore(eventId: string, local: KV | null, session: KV | nul
     },
     clearAll() {
       safe(() => local?.removeItem(key), undefined);
+      safe(() => local?.removeItem(`${key}.resume`), undefined);
       safe(() => session?.removeItem(`${key}.firstAhead`), undefined);
     },
     firstAhead() {
@@ -184,6 +212,24 @@ export function createStore(eventId: string, local: KV | null, session: KV | nul
         const v = JSON.parse(session?.getItem(`peaket.admission.${eventId}`) ?? 'null') as Admission | null;
         return v && typeof v.admissionToken === 'string' && typeof v.receivedAt === 'number' ? v : null;
       }, null);
+    },
+    saveResume(token, untilMs) {
+      if (!Number.isSafeInteger(untilMs) || untilMs <= 0) return;
+      const t = token.queueTicket ? { queueTicket: token.queueTicket } : token.lobbyToken ? { lobbyToken: token.lobbyToken } : null;
+      if (!t) return;
+      safe(() => local?.setItem(`${key}.resume`, JSON.stringify({ ...t, untilMs, savedAt: now() })), undefined);
+    },
+    readResume() {
+      const raw = safe(() => local?.getItem(`${key}.resume`) ?? null, null);
+      const rec = safe(() => parseResume(raw), null);
+      if (!rec || now() >= rec.untilMs || now() - rec.savedAt > STALE_MS) {
+        if (raw !== null) safe(() => local?.removeItem(`${key}.resume`), undefined);
+        return null;
+      }
+      return rec.queueTicket ? { queueTicket: rec.queueTicket, untilMs: rec.untilMs } : { lobbyToken: rec.lobbyToken, untilMs: rec.untilMs };
+    },
+    clearResume() {
+      safe(() => local?.removeItem(`${key}.resume`), undefined);
     },
     clearAutoAssign() {
       safe(() => local?.removeItem(`peaket.autoassign.${eventId}`), undefined);

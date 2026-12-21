@@ -87,7 +87,7 @@ describe('시뮬레이터 어댑터의 표준 결과', () => {
 
   it('능력 플래그(ADR-0029 결정 2)', () => {
     expect(sim.gateway().capabilities()).toEqual({
-      payMethods: ['CARD'],
+      payMethods: ['CARD', 'EASY_PAY', 'TRANSFER', 'MOBILE'],
       serverConfirm: true,
       confirmDeadlineMs: 600_000,
       partialCancel: true,
@@ -99,12 +99,14 @@ describe('시뮬레이터 어댑터의 표준 결과', () => {
     expect(sim.gateway({ callsPerSecond: 50 }).capabilities().callsPerSecond).toBe(50);
   });
 
-  it('결제창 값은 토스 모양이고 카드만 받는다', () => {
+  it('결제창 값은 토스 모양이고 고른 결제수단을 그대로 받는다', () => {
     const g = sim.gateway();
     const orderId = randomUUID();
     const v = g.checkout({ orderId, orderName: '티켓', amount: 1_000 }, { attemptId: randomUUID(), successUrl: 'https://a.example/s', failUrl: 'https://a.example/f' }, 'CARD');
     expect(v).toEqual({ simulator: { clientKey: 'sim_ck_test_client', customerKey: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/), orderId, orderName: '티켓', amount: 1_000, successUrl: 'https://a.example/s', failUrl: 'https://a.example/f' } });
-    expect(() => g.checkout({ orderId, orderName: '티켓', amount: 1_000 }, { attemptId: 'a', successUrl: 's', failUrl: 'f' }, 'VIRTUAL_ACCOUNT')).toThrow(/카드/);
+    expect(g.checkout({ orderId, orderName: '티켓', amount: 1_000 }, { attemptId: 'a', successUrl: 's', failUrl: 'f' }, 'EASY_PAY')).toEqual({
+      simulator: { clientKey: 'sim_ck_test_client', customerKey: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/), orderId, orderName: '티켓', amount: 1_000, successUrl: 's', failUrl: 'f' },
+    });
     expect(() => g.checkout({ orderId, orderName: '티켓', amount: 0 }, { attemptId: 'a', successUrl: 's', failUrl: 'f' }, 'CARD')).toThrow(/금액/);
   });
 

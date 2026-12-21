@@ -237,6 +237,9 @@ import {
   DrizzleSeatHoldLedger,
   DrizzleSeatRebuildSource,
   DrizzleSeatSales,
+  CheckPurchaseQuota,
+  purchaseQuotaHandlers,
+  purchaseQuotaPackage,
   EndPurchaseSession,
   ExpirySweeper,
   FileSeatMapSource,
@@ -1256,6 +1259,19 @@ export async function start(o: StartOptions): Promise<StartedService> {
       handlers: authorityDataHandlers(
         { reads: new AuthorityDataReads(new DrizzleAuthorityOrders(database)) },
         { log: service.logger, ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
+    });
+    const quotaSales = new DrizzleSeatSales(database);
+    const checkPurchaseQuota = new CheckPurchaseQuota({
+      config: (eventId) => seatMap.config(eventId),
+      quotaUsed: (i) => quotaSales.quotaUsed(i),
+    });
+    grpcServices.push({
+      definition: purchaseQuotaPackage().PurchaseQuotaService.service,
+      handlers: purchaseQuotaHandlers(
+        { run: (i) => checkPurchaseQuota.run(i) },
+        (method, err) => service.logger.error({ err: errorSummary(err), method }, 'PurchaseQuotaService 처리 실패'),
+        { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
       ),
     });
   }

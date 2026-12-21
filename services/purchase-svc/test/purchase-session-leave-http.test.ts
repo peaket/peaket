@@ -18,6 +18,8 @@ import {
   RecordingSessionStartedLog,
   type SeatSignals,
   SeatStoreUnavailable,
+  SESSION_ABSENT_GRACE_MS,
+  SESSION_PRESENCE_LEASE_MS,
   ServerEcdhKey,
   type SessionEndReason,
   StoredPurchaseSessions,
@@ -62,11 +64,13 @@ const store: PurchaseSessionStore = {
   markStarted: (jti) => mem.markStarted(jti),
   claimSeatBehavior: async () => null,
   recordHold: (jti, holdId, seatIds, o) => mem.recordHold(jti, holdId, seatIds, o),
+  extendSession: (jti, kind, o) => mem.extendSession(jti, kind, o),
   end: async (jti, o) => {
     if (faults.end !== undefined) throw faults.end;
     return mem.end(jti, o);
   },
   sweep: (jti, o) => mem.sweep(jti, o),
+  presence: (jti, eventId, visible, o) => mem.presence(jti, eventId, visible, o),
   setPaying: (jti, paying, o) => mem.setPaying(jti, paying, o),
 };
 const sessions = new StoredPurchaseSessions({ store, ecdh: serverPriv, clock });
@@ -141,6 +145,25 @@ function leave(
   }
   if (o.token !== null) headers['x-admission-token'] = o.token ?? f.token;
   return svc.http.inject({ method: 'DELETE', url, headers });
+}
+
+/** 화면 가시성·하트비트 PUT(본문 {visible}). 서명은 이 주소에 대한 것이다 */
+function presence(
+  eventId: string,
+  f: Fan,
+  visible: boolean,
+  o: { urlEvent?: string; macKey?: Buffer; token?: string | null; login?: string; seq?: number; sign?: boolean; aud?: string; body?: unknown } = {},
+) {
+  const url = `/v1/events/${o.urlEvent ?? eventId}/purchase-session`;
+  const payload = JSON.stringify(o.body ?? { visible });
+  const n = o.seq ?? ++seq;
+  const headers: Record<string, string> = { ...identity(f, o.aud, o.login), 'content-type': 'application/json' };
+  if (o.sign !== false) {
+    headers['x-purchase-seq'] = String(n);
+    headers['x-purchase-mac'] = purchaseMac(o.macKey ?? f.macKey, purchaseMacInput('PUT', url, n, Buffer.from(payload, 'utf8')));
+  }
+  if (o.token !== null) headers['x-admission-token'] = o.token ?? f.token;
+  return svc.http.inject({ method: 'PUT', url, headers, payload });
 }
 
 function postHold(eventId: string, f: Fan, seatIds: string[]) {
@@ -311,6 +334,31 @@ describe('나간 뒤: 같은 입장 토큰으로 새 구매 세션을 열 수 �
     expect(await mem.read(f.jti)).toBeUndefined();
     expect(startedFor(f.jti)).toHaveLength(1);
     expect(endedFor(f.jti)).toHaveLength(1);
+  });
+
+  test('구매 세션 프레즌스: 서명한 보임/숨김 요청은 204·no-store이고 정리 색인을 프레즌스 기한으로 옮기며, 회차 불일치는 403, 서명 없음은 401이다', async () => {
+    const w = await world();
+    const f = await w.fan(14);
+    const other = await world();
+    const at = clock.now();
+    const hidden = await presence(w.eventId, f, false);
+    expect(hidden.statusCode).toBe(204);
+    expect(hidden.headers['cache-control']).toBe('no-store');
+    expect(hidden.payload).toBe('');
+    const scoreAfterHide = log.index.get(w.eventId)?.get(f.jti);
+    expect(scoreAfterHide).toBe(at + SESSION_ABSENT_GRACE_MS);
+
+    const visible = await presence(w.eventId, f, true);
+    expect(visible.statusCode).toBe(204);
+    expect(log.index.get(w.eventId)?.get(f.jti)).toBe(at + SESSION_PRESENCE_LEASE_MS);
+    expect(await mem.read(f.jti)).toMatchObject({ sessionId: f.jti, eventId: w.eventId });
+
+    expect((await presence(w.eventId, f, true, { urlEvent: other.eventId })).statusCode).toBe(403);
+    expect((await presence(w.eventId, f, true, { sign: false })).statusCode).toBe(401);
+    expect((await presence(w.eventId, f, true, { body: {} })).statusCode).toBe(400);
+    expect((await presence(w.eventId, f, true, { token: null })).statusCode).toBe(401);
+    expect(await mem.read(f.jti)).toBeDefined();
+    expect(endedFor(f.jti)).toEqual([]);
   });
 
   test('QT11_ST33_ 끝난 세션으로는 홀드도 못 잡는다: 서명이 맞아도 구매 세션이 없어 401이고 그 회차 좌석에 변화가 없다', async () => {

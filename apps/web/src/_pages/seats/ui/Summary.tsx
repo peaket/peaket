@@ -9,7 +9,7 @@ import type { SeatsView } from '../model/view';
 import { NavButton } from './SeatControls';
 
 export interface SummaryLinks {
-  /** 좌석 홀드하기 성공 → SCR-011 */
+  /** 결제하기 성공 → SCR-011 */
   checkout: string;
   /** 예매 그만두기 → 공연 상세(홀드를 풀고 구매 세션을 끝낸다) */
   leave: string;
@@ -54,7 +54,7 @@ function HoldButton({ view, links, v, className }: { view: SeatsView; links: Sum
   const blocked = !!view.holdBlocked;
   return (
     <NavButton href={links.checkout} className={className} disabled={blocked} describedBy={blocked ? `hold-why-${v}` : undefined}>
-      좌석 홀드하기
+      결제하기
     </NavButton>
   );
 }
@@ -117,7 +117,7 @@ export function SummarySheet({ view, hold, links }: Props) {
           </p>
         </div>
         <NavButton href={links.checkout} className="btn btn-primary btn-lg btn-block" disabled describedBy="sum-empty-m">
-          좌석 홀드하기
+          결제하기
         </NavButton>
         <NavButton href={links.leave} className="btn btn-ghost btn-block">
           예매 그만두기
@@ -203,7 +203,7 @@ export function SummaryBar({ view, hold, links }: Props) {
           예매 그만두기
         </NavButton>
         <NavButton href={links.checkout} className="btn btn-primary btn-lg" disabled describedBy="sum-empty-t">
-          좌석 홀드하기
+          결제하기
         </NavButton>
       </section>
     );
@@ -290,7 +290,7 @@ export function SummaryCard({ view, hold, links }: Props) {
           </dd>
         </dl>
         <NavButton href={links.checkout} className="btn btn-primary btn-lg btn-block" disabled describedBy="sum-empty-d">
-          좌석 홀드하기
+          결제하기
         </NavButton>
         <NavButton href={links.leave} className="btn btn-ghost btn-block">
           예매 그만두기

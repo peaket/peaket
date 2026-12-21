@@ -12,7 +12,7 @@ import {
   RedisSessionIndex,
   RedisSessionStartedLog,
   RedisSweepLeases,
-  SESSION_IDLE_MS,
+  SESSION_TTL_MS,
   SessionSweeper,
   seatKeys,
   sessionKeys,
@@ -70,27 +70,29 @@ function setup() {
 }
 
 describe('SessionSweeper (실제 Valkey 위의 세 갈래: 끝냄·살아 있음·없음)', () => {
-  test('QT11_POL009_ADR0183_11_색인에 든 세션 셋 중 유휴 시한이 지난 것은 IDLE로 끝나 SESSION_ENDED가 Stream에 한 건 쌓이고 색인에서 빠지며, 살아 있는 것은 점수가 다음 점검 시각으로 바뀌고, 세션이 이미 없는 것은 색인에서 빠진다', async () => {
+  test('QT11_POL009_ADR0183_11_색인에 든 세션 넷 중 세션 TTL이 지난 것은 MAX_STAY로 끝나 SESSION_ENDED가 Stream에 한 건 쌓이고 색인에서 빠지며, 살아 있는 것은 점수가 다음 점검 시각으로 바뀌고, 유휴 시한이 TTL보다 이르면 sel로 올려 살려 두며, 세션이 이미 없는 것은 색인에서 빠진다', async () => {
     const w = setup();
     // 해당 회차는 판매 중인 회차 목록에 올린다
     await redis.command(['SADD', seatKeys.ctlEvents(), w.eventId], { key: seatKeys.ctlEvents() });
-    const idle = await w.open();
+    const ended = await w.open();
     const live = await w.open();
+    const clamped = await w.open();
     const gone = await w.open();
-    // 점검 시각이 되도록 색인 점수를 과거로, idle 칸도 과거로 쓴다
+    // 점검 시각이 되도록 색인 점수를 과거로, ended의 세션 TTL sel도 과거로, clamped의 유휴 시한 idle만 과거로 쓴다
     const key = seatKeys.sessions(w.eventId);
-    for (const j of [idle, live, gone]) await redis.command(['ZADD', key, String(Date.now() - 1000), j], { key });
-    await redis.command(['HSET', sessionKeys.session(idle), 'idle', String(Date.now() - 1000)], { key: sessionKeys.session(idle) });
+    for (const j of [ended, live, clamped, gone]) await redis.command(['ZADD', key, String(Date.now() - 1000), j], { key });
+    await redis.command(['HSET', sessionKeys.session(ended), 'sel', String(Date.now() - 1000)], { key: sessionKeys.session(ended) });
+    await redis.command(['HSET', sessionKeys.session(clamped), 'idle', String(Date.now() - 1000)], { key: sessionKeys.session(clamped) });
     await redis.command(['DEL', sessionKeys.session(gone)], { key: sessionKeys.session(gone) });
     const startedStream = await w.entries();
 
     const t = await w.sweeper.tick();
     const mine = t.events.find((e) => e.eventId === w.eventId)!;
-    expect(mine).toMatchObject({ outcome: 'DRAINED', checked: 3, ended: 1, gone: 1 });
+    expect(mine).toMatchObject({ outcome: 'DRAINED', checked: 4, ended: 1, gone: 1 });
 
     // 끝난 것: 세션 상태 없음, 표지 남음, 색인에서 빠짐, 종료 사건 한 건
-    expect(await w.store.read(idle)).toBeUndefined();
-    expect(await w.score(idle)).toBeUndefined();
+    expect(await w.store.read(ended)).toBeUndefined();
+    expect(await w.score(ended)).toBeUndefined();
     expect(await w.entries()).toBe(startedStream + 1);
     const streamKey = seatKeys.stream(w.eventId);
     const raw = (await redis.command(['XRANGE', streamKey, '-', '+'], { key: streamKey })) as unknown[];
@@ -100,12 +102,17 @@ describe('SessionSweeper (실제 Valkey 위의 세 갈래: 끝냄·살아 있음
     if (body instanceof Map) for (const [k, v] of body) fields[String(k)] = String(v);
     else if (Array.isArray(body)) for (let i = 0; i + 1 < body.length; i += 2) fields[String(body[i])] = String(body[i + 1]);
     else if (body && typeof body === 'object') for (const [k, v] of Object.entries(body)) fields[k] = String(v);
-    expect(toPurchaseSessionEnded(w.eventId, fields)).toMatchObject({ eventId: w.eventId, purchaseSessionId: idle, admissionJti: idle, reason: 'IDLE' });
-    // 살아 있는 것: 세션 그대로, 점수는 다음 점검 시각(유휴 시한)으로
+    expect(toPurchaseSessionEnded(w.eventId, fields)).toMatchObject({ eventId: w.eventId, purchaseSessionId: ended, admissionJti: ended, reason: 'MAX_STAY' });
+    // 살아 있는 것: 세션 그대로, 점수는 다음 점검 시각(세션 TTL)으로
     expect(await w.store.read(live)).toBeDefined();
     const next = await w.score(live);
     expect(next).toBeGreaterThan(Date.now());
-    expect(next).toBeLessThanOrEqual(Date.now() + SESSION_IDLE_MS + 5000);
+    expect(next).toBeLessThanOrEqual(Date.now() + SESSION_TTL_MS + 5000);
+    // 유휴 시한만 과거인 세션은 ADR-0491에 따라 세션 TTL(sel)로 올려 살려 둔다
+    const kept = await w.store.read(clamped);
+    expect(kept).toBeDefined();
+    expect(kept!.idleUntilMs).toBe(kept!.sessionExpiresAtMs);
+    expect(await w.score(clamped)).toBeGreaterThan(Date.now());
     // 이미 없던 것은 색인에서만 빠졌다(사건 없음)
     expect(await w.score(gone)).toBeUndefined();
     // 같은 틱을 되풀이해도 더 끝나는 것이 없고 사건이 늘지 않는다
@@ -134,5 +141,32 @@ describe('SessionSweeper (실제 Valkey 위의 세 갈래: 끝냄·살아 있음
     const exp = seatKeys.sweep(w.eventId);
     expect(String(await redis.command(['GET', ses], { key: ses }))).toBe('pod-int');
     expect(await redis.command(['GET', exp], { key: exp })).toBeNull();
+  });
+});
+
+describe('구매 세션 프레즌스(실제 Valkey Lua)', () => {
+  test('보임·숨김 하트비트가 seen·away·awayUntil을 쓰고 LIVE를 돌려주며, 회차가 다르면 MISMATCH, 끝난 세션이면 GONE이다', async () => {
+    const w = setup();
+    const jti = await w.open();
+    const key = sessionKeys.session(jti);
+    const live = await w.store.presence(jti, w.eventId, true);
+    expect(live.kind).toBe('LIVE');
+    const seen = Number(String(await redis.command(['HGET', key, 'seen'], { key })));
+    expect(seen).toBeGreaterThan(0);
+
+    const hidden = await w.store.presence(jti, w.eventId, false);
+    expect(hidden.kind).toBe('LIVE');
+    expect(String(await redis.command(['HGET', key, 'away'], { key }))).toBe('1');
+    const awayUntil = Number(String(await redis.command(['HGET', key, 'awayUntil'], { key })));
+    expect(awayUntil).toBeGreaterThan(seen);
+
+    const back = await w.store.presence(jti, w.eventId, true);
+    expect(back.kind).toBe('LIVE');
+    expect(await redis.command(['HGET', key, 'away'], { key })).toBeNull();
+    expect(await redis.command(['HGET', key, 'awayUntil'], { key })).toBeNull();
+    expect((await w.store.presence(jti, `ev-${newJti()}`, true)).kind).toBe('MISMATCH');
+
+    await w.store.end(jti);
+    expect((await w.store.presence(jti, w.eventId, true)).kind).toBe('GONE');
   });
 });

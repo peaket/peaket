@@ -17,7 +17,7 @@ import { QueueEntrySweeper } from './queue-entry-sweeper.js';
 import { type QueueConsumers, startQueueConsumers } from './consumers/start.js';
 import { startGrpcServer } from './grpc-server.js';
 import { startQueueControlServer } from './control/control-server.js';
-import { BOOKING_RESTRICTIONS, Es256AdmissionTokens, priorityGrantHandlers, bookingRestrictionHandlers, PromAdmissionSignals, PurchaseSessionHandler, PurchaseSessionSlots, SetPriorityGrant } from './modules/admission/index.js';
+import { BOOKING_RESTRICTIONS, Es256AdmissionTokens, GrpcPurchaseQuotas, priorityGrantHandlers, bookingRestrictionHandlers, PromAdmissionSignals, PurchaseSessionHandler, PurchaseSessionSlots, SetPriorityGrant } from './modules/admission/index.js';
 import { AccountWithdrawnHandler, GrpcTrustRisk, kmsSealClient, MemoryDegradedLimits, PreviewWaiting, PromRiskSignals, RedisQueueWaitingReader, seedSealerFromEnv, HmacArrivalCookies, HmacFirstVisitCookies, HmacQueueTokens, PromArrivalSignals, PromEligibilitySignals, PromFirstVisitSignals, PromLeaveSignals, PromLobbySignals, PurgeWithdrawnKeys, RedisEventSchedules, RedisWithdrawnKeys, ShuffleCommits, ShuffleCommitWorker, TRUST_BREAKER, unavailableRisk } from './modules/entry/index.js';
 import { ApplySaleChange, type EdgeFlagSync, edgeSaleFlagsFromEnv, edgeSyncPausedFromEnv, EventSaleChangedHandler, PromEdgeWriterSignals, RedisQueueNotices, RedisSaleStates, SetQueueNotice, SetSaleSuspensionCopy } from './modules/sale/index.js';
 import { MIRROR_KEY, PromStateMirrorSignals } from './modules/state/index.js';
@@ -89,6 +89,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
   if (!identityGrpc && !['local', 'ci', 'demo'].includes(SERVICE_ENV)) throw new Error('PEAKET_IDENTITY_GRPC_URL이 없다(identity-svc host:port)');
   const identityBreakerHolder: { b?: CircuitBreaker } = {};
   const reverification = identityGrpc ? new GrpcReverification(identityGrpc, loadPlatformConfig(env).grpcLbProfile, { run: (a) => (identityBreakerHolder.b ? identityBreakerHolder.b.run(a) : a()) }) : undefined;
+  // 입장 확정 전 1인 한도 확인(purchase-svc PurchaseQuotaService). 주소가 없으면 로컬·CI는 사전 검사를 끄고,
+  // 운영은 경고만 남기고 fail-open한다(좌석 홀드·판매 확정이 최종 방어선을 지킨다)
+  const purchaseGrpc = env.PEAKET_PURCHASE_GRPC_ADDR;
+  const purchaseQuotas = purchaseGrpc
+    ? new GrpcPurchaseQuotas(purchaseGrpc, loadPlatformConfig(env).grpcLbProfile, { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) })
+    : undefined;
+  const purchaseQuotaMissing = !purchaseGrpc && !['local', 'ci', 'demo'].includes(SERVICE_ENV);
   const verificationSignals = new PromVerificationSignals();
   const reassessSignals = new PromReassessSignals();
   // 대기열 파일의 교차 출처 허용: 소비자 웹 하나(환경마다 주소가 다르다, 없으면 운영 주소)
@@ -172,7 +179,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       leaveSignals,
       eligibilitySignals,
       state: { ...(webOrigin ? { webOrigin } : {}), ...(env.PEAKET_BATCH_RESULT_DIR ? { resultDir: env.PEAKET_BATCH_RESULT_DIR } : {}), ...(mirrorStore ? { mirrorStore } : {}), mirrorSignals },
-      admission: { signer, signals, funnel },
+      admission: { signer, signals, funnel, ...(purchaseQuotas ? { purchaseQuotas } : {}) },
       ...(arrivals ? { arrivals } : {}),
       arrivalSignals,
       ...(firstVisit ? { firstVisit } : {}),
@@ -185,6 +192,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     }),
   });
   await queueAggregate.attach(service);
+  if (purchaseQuotaMissing) service.logger.warn({ dep: 'purchase-svc' }, 'PEAKET_PURCHASE_GRPC_ADDR이 없어 입장 확정의 1인 한도 사전 확인을 켜지 않는다(좌석 홀드·판매 확정이 계속 막는다)');
   const entryLedgerFailures = new Counter({
     name: 'queue_entry_record_ledger_failures_total',
     help: '진입 기록 뒤 사람별 대기 원장 쓰기가 실패한 수(진입은 성공한다)',
@@ -423,6 +431,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
           identityBreakerHolder.b?.shutdown();
           trustRisk?.close();
           reverification?.close();
+          purchaseQuotas?.close();
           edge?.close();
           mirrorStore?.close();
           return Promise.all([redis.close(), waitRedis?.close(), kafkaCases?.close()]);

@@ -5,6 +5,7 @@ import type { PurchaseSessionAccess } from './adapters/memory-purchase-sessions.
 import { OpenPurchaseSession } from './application/open-purchase-session.js';
 import { OpenSale } from './application/open-sale.js';
 import { EndPurchaseSession, type EndPurchaseSessionDeps } from './application/end-purchase-session.js';
+import { SetPurchasePresence } from './application/set-purchase-presence.js';
 import { ReadSeatSnapshot } from './application/read-seat-snapshot.js';
 import { SessionSweeper } from './application/session-sweeper.js';
 import type { AdmissionKeys, AdmissionKeySource } from './domain/admission-token.js';
@@ -196,6 +197,16 @@ export class InventoryModule {
                 } satisfies Provider,
               ]
             : []),
+          {
+            provide: SetPurchasePresence,
+            useFactory: (logger?: PlatformLogger) =>
+              new SetPurchasePresence({
+                store: o.admission!.store,
+                ...(o.admission!.index ? { index: o.admission!.index } : {}),
+                ...(logger ? { logger } : {}),
+              }),
+            inject: [optionalLoggerToken],
+          },
           {
             provide: ReadSeatSnapshot,
             useFactory: (opener: OpenPurchaseSession, seatMap: SeatMap & SeatMapSections, snapshots: SeatSnapshots, clock: Clock) => {

@@ -3,6 +3,7 @@ import type { EventFixture, ProductFixture } from './fixtures';
 import type { CancelAlertApi } from './live/cancel-alert.ts';
 import type { QueueView } from './live/controller.ts';
 import type { EventMeta } from './live/meta.ts';
+import type { AccountDisplay } from './live/account.ts';
 import type { Preference, Tier } from './live/preference.ts';
 import type { BoardState } from './states';
 
@@ -64,6 +65,8 @@ export interface AlertApi {
 export interface LiveCtx extends BaseCtx {
   ev: EventMeta;
   view: QueueView;
+  /** 머리 계정 메뉴에 보일 로그인한 팬. 받기 전·실패·비로그인이면 null(이름 없이 '계정') */
+  account: AccountDisplay | null;
   pref: PrefApi | null;
   /** SCR-018 [취소표 알림 받기](ADR-0213 결정 5). 매진 화면에서만 쓴다 */
   cancelAlert: CancelAlertApi;

@@ -253,6 +253,19 @@ if redis.call('SISMEMBER', KEYS[2], ARGV[1]) == 0 then return 'GONE' end
 redis.call('HSETNX', KEYS[1], 'repair:lobby', ARGV[2])
 return 'REPAIRING'
 `;
+// 구매 세션 종료로 사람 슬롯 q:adm을 지운다(입장 토큰 jti ↔ q:adm 정리 표, docs/features/queue-admission.md §6).
+// 값이 '{대기표 해시}' 또는 '{대기표 해시}:{요청 표지}'일 때만 지운다: 같은 사람이 새 대기표로 받은 입장 기록은 건드리지 않는다
+// KEYS: 1 q:adm   ARGV: 1 대기표 해시
+export const CLEAR_ADM_LUA = `
+local v = redis.call('GET', KEYS[1])
+if not v then return 0 end
+if v == ARGV[1] or string.sub(v, 1, #ARGV[1] + 1) == ARGV[1] .. ':' then
+  redis.call('DEL', KEYS[1])
+  return 1
+end
+return 0
+`;
+
 // 15분 만료: q:dup 값이 이 대기표의 {번호}:{세대}:로 시작하면 지운다. 이 회차에 입장한 적이 있는지(q:adm)를 돌려준다(ADR-0062)
 // KEYS: 1 q:dup, 2 q:adm   ARGV: 1 '{번호}:{세대}:'
 export const EXPIRE_LUA = `

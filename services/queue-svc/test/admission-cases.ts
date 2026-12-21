@@ -7,7 +7,7 @@ import { ADMISSION_TOKEN_ISSUER_ENV, ADMISSION_TOKEN_KEY_ENV, Es256AdmissionToke
 import { AdmissionError } from '../src/modules/admission/application/admission-error.js';
 import { ConfirmAdmission, type ConfirmInput } from '../src/modules/admission/application/confirm-admission.js';
 import { FIRST_USE_MS, MAX_STAY_MS, TURN_GRACE_MS } from '../src/modules/admission/domain/admission.js';
-import type { AdmissionSignals, AdmissionStore } from '../src/modules/admission/domain/ports.js';
+import type { AdmissionSignals, AdmissionStore, PurchaseQuotas } from '../src/modules/admission/domain/ports.js';
 import type { EventSchedules } from '../src/modules/entry/domain/ports.js';
 import { type EventSchedule, QueueStoreUnavailable, saleEndOf } from '../src/modules/entry/domain/queue.js';
 import { ACCOUNT, DEVICE, JNY, newEvent, OTHER_ACCOUNT, openSchedule, PID, tokens } from './support.js';
@@ -84,7 +84,7 @@ let pidN = 0;
 const newPid = () => `pid-${process.pid}-${pidN++}`;
 
 export function admissionCases(name: string, setup: () => Promise<AdmissionHarness>): void {
-  async function world(o: { serving?: number; turnAgoMs?: number; schedule?: Partial<EventSchedule>; wrap?: (s: AdmissionStore) => AdmissionStore; graceMs?: number } = {}) {
+  async function world(o: { serving?: number; turnAgoMs?: number; schedule?: Partial<EventSchedule>; wrap?: (s: AdmissionStore) => AdmissionStore; graceMs?: number; quota?: PurchaseQuotas } = {}) {
     const h = await setup();
     const eventId = newEvent();
     const now = h.clock.now();
@@ -94,7 +94,21 @@ export function admissionCases(name: string, setup: () => Promise<AdmissionHarne
     const turnAt = now - (o.turnAgoMs ?? 60_000);
     await h.logServing(eventId, turnAt, serving);
     const signals = recordingSignals();
-    const app = new ConfirmAdmission(o.wrap ? o.wrap(h.store) : h.store, h.schedules, tokens, signer, signals, h.clock, o.graceMs !== undefined ? { turnGraceMs: o.graceMs } : undefined);
+    const app = new ConfirmAdmission(
+      o.wrap ? o.wrap(h.store) : h.store,
+      h.schedules,
+      tokens,
+      signer,
+      signals,
+      h.clock,
+      o.graceMs !== undefined ? { turnGraceMs: o.graceMs } : undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      o.quota,
+    );
     const ticket = (seq: number, c: { a?: string; e?: string; g?: number; jny?: string } = {}) =>
       tokens.ticket({ e: c.e ?? eventId, a: c.a ?? ACCOUNT, d: DEVICE, s: seq, g: c.g ?? 1, seg: Math.floor((seq - 1) / 1000), rq: crypto.randomUUID(), jny: c.jny ?? JNY });
     const confirm = (t: string, o2: Partial<ConfirmInput> & { pid?: string } = {}) =>
@@ -958,6 +972,19 @@ export function admissionCases(name: string, setup: () => Promise<AdmissionHarne
     expect(await h.store.sessionEnded({ eventId, jti })).toBe(false);
   });
 
+  test(`[${name}] Q-T73 ①② 구매 세션이 끝나면 그 세션의 사람 슬롯 q:adm을 지워 같은 회차에 다시 줄 설 수 있고, 다른 세션 종료는 남의 입장 기록을 건드리지 않는다`, async () => {
+    const { h, eventId, ticket, confirm } = await world();
+    const t = ticket(150);
+    const r = await confirm(t);
+    if (r.status !== 'ADMITTED') throw new Error('ADMITTED가 아니다');
+    const jti = readAdmissionToken(r.admissionToken).claims.jti as string;
+    expect(await h.adm(PID, eventId)).toMatch(new RegExp(`^${tokens.hash(t)}:`));
+    expect(await h.store.sessionEnded({ eventId, jti: 'not-this-session' })).toBe(false);
+    expect(await h.adm(PID, eventId)).not.toBeNull();
+    expect(await h.store.sessionEnded({ eventId, jti })).toBe(true);
+    expect(await h.adm(PID, eventId)).toBeNull();
+  });
+
   test(`[${name}] 예상 대기 오차는 처음 입장 때 (차례 시각 − 처음 보인 시각) ÷ 처음 예상 대기이고, 범위 밖이면 버린다`, async () => {
     const { turnAt, signals, ticket, confirm } = await world({ turnAgoMs: 30_000 });
     // 처음 보인 때가 차례 120초 전, 예상 100초 → 1.2. 같은 대기표로 다시 오면(처음 입장이 아님) 다시 넣지 않는다
@@ -996,5 +1023,32 @@ export function admissionCases(name: string, setup: () => Promise<AdmissionHarne
     await expect(confirm(ticket(900))).resolves.toMatchObject({ status: 'NOT_YET' });
     expect(signals.seen.system).toHaveLength(1);
     expect(await h.adm(PID, eventId)).toBeNull();
+  });
+
+  test(`[${name}] 1인 한도 소진: purchase-svc가 소진을 답하면 입장 자리를 잡기 전에 409 purchase-limit-exceeded로 거절한다`, async () => {
+    let calls = 0;
+    const quota: PurchaseQuotas = {
+      check: async () => {
+        calls += 1;
+        return { exhausted: true, limit: 2, used: 2 };
+      },
+    };
+    const { h, eventId, ticket, confirm } = await world({ quota });
+    await rejects(confirm(ticket(150)), 'PURCHASE_LIMIT_EXCEEDED');
+    expect(calls).toBe(1);
+    expect(await h.adm(PID, eventId)).toBeNull();
+  });
+
+  test(`[${name}] 1인 한도 확인 장애는 fail-open으로 입장을 막지 않고, 한도가 남았으면 통과한다`, async () => {
+    const failing: PurchaseQuotas = {
+      check: async () => {
+        throw new Error('purchase-svc down');
+      },
+    };
+    const a = await world({ quota: failing });
+    expect((await a.confirm(a.ticket(150))).status).toBe('ADMITTED');
+    const allowed: PurchaseQuotas = { check: async () => ({ exhausted: false, limit: 2, used: 1 }) };
+    const b = await world({ quota: allowed });
+    expect((await b.confirm(b.ticket(151))).status).toBe('ADMITTED');
   });
 }

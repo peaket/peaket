@@ -53,7 +53,12 @@ export interface AdmissionStore {
   markRemoved(i: { eventId: string; seq: number; ticketHash: string; expireAtMs: number }): Promise<{ verifyCleared: boolean }>;
   /** 구매 세션 시작: jti 자리가 남아 있을 때만 점수를 최대 체류 시각으로 올린다(ZADD XX GT). 바꿨으면 true */
   sessionStarted(i: { eventId: string; jti: string; maxStayUntilMs: number }): Promise<boolean>;
-  /** 구매 세션 종료: 자리를 뺀다. 뺐으면 true */
+  /**
+   * 입장 토큰 jti와 사람 슬롯(q:adm)을 잇는 표를 남긴다. 구매 세션이 끝났을 때 sessionEnded가 그 사람의 `이미 입장함` 기록을 지워
+   * 같은 회차에 다시 줄 설 수 있게 한다(진행 중인 세션의 1인 1순번은 그대로 지킨다)
+   */
+  remember(i: { eventId: string; jti: string; ticketHash: string; pids: readonly string[]; seq: number }): Promise<void>;
+  /** 구매 세션 종료: 자리를 빼고, 그 세션이 현재 입장이라면 사람 슬롯 q:adm도 지운다. 자리를 뺐으면 true */
   sessionEnded(i: { eventId: string; jti: string }): Promise<boolean>;
 }
 
@@ -71,6 +76,20 @@ export interface BookingRestrictions {
   read(accountId: string): Promise<BookingRestrictionCopy | undefined>;
   /** 판 번호가 저장한 판보다 클 때만 반영한다. 반영했으면 changed true, 옛 판이면 false */
   apply(input: BookingRestrictionApply): Promise<{ changed: boolean }>;
+}
+
+export const PURCHASE_QUOTAS = Symbol('queue.PurchaseQuotas');
+/** purchase-svc 1인 한도 확인. 입장 확정이 claim·admit으로 자리를 잡기 전에 부른다. 실패는 fail-open(좌석 홀드·판매 확정이 다시 막는다) */
+export interface PurchaseQuotas {
+  check(input: { accountId: string; eventId: string }): Promise<{ exhausted: boolean; limit: number; used: number }>;
+}
+
+/** purchase-svc 한도 확인을 받지 못했다. 입장 확정은 이 오류를 fail-open으로 처리한다 */
+export class PurchaseQuotaUnavailable extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'PurchaseQuotaUnavailable';
+  }
 }
 
 /** 입장 확정 규칙 값(조립에서 바꿀 수 있다. 시험은 기본값과 다른 값으로도 돈다) */

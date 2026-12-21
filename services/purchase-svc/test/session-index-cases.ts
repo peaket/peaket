@@ -5,7 +5,7 @@
 // test-int/session-index.int.test.ts, 노드 하나짜리 클러스터 모드 포함)에 똑같이 돈다. 시각은 점검 시각(점수)을 인자로 주므로 기다리지 않는다.
 import { expect, test } from 'vitest';
 import {
-  SESSION_IDLE_MS,
+  SESSION_TTL_MS,
   type SessionEndedEntry,
   type SessionEndedLog,
   type SessionEndReason,
@@ -59,7 +59,7 @@ const asMap = (pairs: Array<[string, number]>) => new Map(pairs);
 export function sessionIndexCases(make: () => Promise<IndexHarness> | IndexHarness): void {
   // ── appendStarted: Stream 항목과 정리 색인 ───────────────────────────────────────────────────────────────────
 
-  test('QT11_POL009_ADR0183_11_appendStarted는 Stream 항목을 더하면서 정리 색인에 jti를 sessionCheckAt(시작, 최대 체류) 점수로 넣는다: 최대 체류가 멀면 시작 + 5분, 5분 안이면 최대 체류', async () => {
+  test('QT11_POL009_ADR0183_11_appendStarted는 Stream 항목을 더하면서 정리 색인에 jti를 sessionCheckAt(시작, 최대 체류) 점수로 넣는다: 최대 체류가 멀면 시작 + 세션 TTL 25분, 25분 안이면 최대 체류', async () => {
     const h = await make();
     const eventId = newEvent();
     const far = newMember();
@@ -75,7 +75,7 @@ export function sessionIndexCases(make: () => Promise<IndexHarness> | IndexHarne
         [near, sessionCheckAt(e2.startedAtMs, e2.maxStayUntilMs)],
       ]),
     );
-    expect((await h.members(eventId)).get(far)).toBe(e1.startedAtMs + SESSION_IDLE_MS);
+    expect((await h.members(eventId)).get(far)).toBe(e1.startedAtMs + SESSION_TTL_MS);
     expect((await h.members(eventId)).get(near)).toBe(e2.maxStayUntilMs);
   });
 

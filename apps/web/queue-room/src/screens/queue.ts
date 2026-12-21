@@ -37,7 +37,7 @@ export function queueScreen(c: LiveCtx): HTMLElement[] {
   const v = c.view;
   const ev = c.ev;
   const st = v.state;
-  const terminal = ['expired', 'cancelled-elsewhere', 'already-admitted', 'login-expired', 'ended', 'duplicate', 'restricted', 'other-device'].includes(st);
+  const terminal = ['expired', 'cancelled-elsewhere', 'already-admitted', 'login-expired', 'ended', 'duplicate', 'restricted', 'purchase-limit', 'other-device'].includes(st);
   const loading = st === 'enter' || st === 'boot' || st === 'leaving' || st === 'admitted' || st === 'turn';
   const hasCount = v.ahead !== undefined && (st === 'waiting' || st === 'stale' || st === 'paused' || st === 'all-held' || st === 'offline');
 
@@ -115,7 +115,7 @@ export function queueScreen(c: LiveCtx): HTMLElement[] {
     frame.append(statePage('', 'device', '다른 기기나 탭에서 이미 대기 중입니다', '처음 기기에서 계속하세요', h('div', { class: 'col q-g10 q-cta q-mt8 q-ai-center' }, again)));
   }
   if (st === 'cancelled-elsewhere') frame.append(statePage('', 'device', '다른 기기에서 이 대기를 취소했습니다', null, linkBtn(links.event(ev.id), '공연 상세')));
-  if (st === 'already-admitted') frame.append(statePage('is-primary', 'ticket', '이 회차에는 이미 입장했습니다. 같은 회차에는 다시 줄을 설 수 없습니다', null, linkBtn(links.orders(), '예매 내역')));
+  if (st === 'already-admitted') frame.append(statePage('is-primary', 'ticket', '이미 입장한 세션이 진행 중입니다', '입장한 화면에서 계속하세요', linkBtn(links.orders(), '예매 내역')));
   if (st === 'login-expired') {
     frame.append(statePage('', 'lock', '로그인이 만료되었습니다', '다시 로그인해도 순번은 그대로입니다',
       h('button', { class: 'btn btn-secondary btn-lg btn-block q-cta q-mt8', type: 'button', onclick: () => location.assign(links.login(c.path)) }, '다시 로그인')));
@@ -124,6 +124,7 @@ export function queueScreen(c: LiveCtx): HTMLElement[] {
   // ( 소명하기 › )는 팬 API로 받은 제한 ID로 SCR-042에 잇는다(ADR-0213 결정 4). 받기 전·실패·기한 지남이면 공연 상세로.
   // 제한 ID는 이 화면을 그린 뒤에 오므로 링크만 제자리에서 바꾼다(updateRestrictedLink)
   if (st === 'restricted') frame.append(statePage('is-danger', 'ban', '예매가 제한되어 있어 입장할 수 없습니다', null, restrictedLink(v, ev.id)));
+  if (st === 'purchase-limit') frame.append(statePage('is-warning', 'alert', '이미 이 공연의 예매 한도를 채웠습니다', '예매 내역을 확인한 뒤 다른 회차를 이용해 주세요', linkBtn(links.event(ev.id), '공연 상세')));
   if (st === 'duplicate') frame.append(statePage('', 'device', '이미 다른 기기나 탭의 대기표로 입장했습니다', '처음 입장한 곳에서 계속하세요', null));
 
   const offline = st === 'offline' ? offlineStrip(v.lastSyncAt !== undefined ? `인터넷 연결이 없습니다 · 마지막 동기화 ${hhmm(v.lastSyncAt)}` : '인터넷 연결이 없습니다') : null;

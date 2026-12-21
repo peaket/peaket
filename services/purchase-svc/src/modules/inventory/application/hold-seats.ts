@@ -89,8 +89,10 @@ export interface HoldResponse {
   seatIds: string[];
   /** 만료 시각, ISO 8601 UTC('Z', 밀리초 셋째 자리까지) */
   expiresAt: string;
-  /** 1회 연장을 아직 쓰지 않았다(새 홀드와 멱등 재생 모두 true) */
+  /** 1회 연장을 아직 쓰지 않았다(새 홀드와 멱등 재생 모두 true). 세션 연장을 이미 썼으면 false다 */
   extendable: boolean;
+  /** 예매 세션 TTL 만료 시각(ISO). 있으면 화면의 세션 타이머가 이 값으로 맞춘다 */
+  sessionExpiresAt?: string;
   /** 펜싱 토큰(양의 안전한 정수, 지금 시각으로 16자리. openapi Hold.fencingToken integer) */
   fencingToken: number;
   /** 좌석 표시 값과 정가 합(가격이 없는 등급이 있으면 뺀다, BUILD_ORDER HOT-070) */
@@ -134,19 +136,19 @@ export class HoldSeats {
    * 새 홀드를 구매 세션 상태에 기록하고 이번이 첫 홀드인지 돌려준다. 보조 기록이라 어떤 오류도 홀드를 막지 않는다(세션이 없거나 실패하면 undefined, 실패는 로그 한 줄).
    * 첫 홀드 표시를 이 기록이 원자적으로 남겼을 때(true)만 퍼널 first_hold를 센다(OPS-140). 표시 쓰기가 실패하면 세지 않고, 같은 세션의 다음 HELD가 표시를 남기면 그때 센다
    */
-  async #recordHold(eventId: string, sessionId: string, holdId: string, seatIds: readonly string[], deadline?: Deadline): Promise<boolean | undefined> {
-    const first = await this.#recordHoldOnce(sessionId, holdId, seatIds, deadline);
+  async #recordHold(eventId: string, sessionId: string, holdId: string, seatIds: readonly string[], expiresAtMs: number, deadline?: Deadline): Promise<boolean | undefined> {
+    const first = await this.#recordHoldOnce(sessionId, holdId, seatIds, expiresAtMs, deadline);
     if (first === true) this.funnel?.count(eventId, 'first_hold');
     return first;
   }
 
-  async #recordHoldOnce(sessionId: string, holdId: string, seatIds: readonly string[], deadline?: Deadline): Promise<boolean | undefined> {
+  async #recordHoldOnce(sessionId: string, holdId: string, seatIds: readonly string[], expiresAtMs: number, deadline?: Deadline): Promise<boolean | undefined> {
     if (!this.holds) return undefined;
     // 홀드는 이미 확정됐으니 보조 기록이 응답을 붙들지 않게 짧은 상한으로 부르고, 남은 시간이 모자라면 부르지 않는다(PRF-137 리뷰)
     if (deadline && deadline.remainingMs() < SEAT_CALL_MIN_REMAINING_MS) return undefined;
     const deadlineMs = Math.max(1, Math.floor(deadline ? deadline.budgetFor(SESSION_RECORD_CAP_MS) : SESSION_RECORD_CAP_MS));
     try {
-      return (await timeHotPath(this.hotPath, 'hold.session_record', () => this.holds!.recordHold(sessionId, holdId, seatIds, { deadlineMs }))) ?? undefined;
+      return (await timeHotPath(this.hotPath, 'hold.session_record', () => this.holds!.recordHold(sessionId, holdId, seatIds, { deadlineMs }, expiresAtMs))) ?? undefined;
     } catch (err) {
       this.logger?.warn({ errorName: err instanceof Error ? err.name : typeof err }, '구매 세션의 홀드 기록 실패');
       return undefined;
@@ -246,7 +248,7 @@ export class HoldSeats {
         throw err;
       }
     }
-    if (!session || session.accountId !== c.accountId || (session.maxStayUntilMs !== undefined && this.clock.now() >= session.maxStayUntilMs)) {
+    if (!session || session.accountId !== c.accountId || (session.maxStayUntilMs !== undefined && this.clock.now() >= session.maxStayUntilMs) || (session.sessionExpiresAtMs !== undefined && this.clock.now() >= session.sessionExpiresAtMs)) {
       throw new HoldError('SESSION_NOT_FOUND', '구매 세션이 없거나 이 계정의 것이 아니다');
     }
 
@@ -315,7 +317,7 @@ export class HoldSeats {
       }
       if (r === null) return undefined;
       if (r.kind === 'IDEM_REUSED') throw refuse('IDEM_REUSED', '같은 멱등 키에 다른 좌석 선택이다');
-      return responseOf(r, sortedIds(requested));
+      return responseOf(r, sortedIds(requested), undefined, undefined, session);
     };
 
     // 3 회차 설정, 4 판매 종료(주입 시계)
@@ -400,8 +402,8 @@ export class HoldSeats {
     switch (r.kind) {
       case 'OK':
       case 'IDEM_REPLAY':
-        if (r.kind === 'OK') record('HELD', r.heldAtMs, await this.#recordHold(c.eventId, c.purchaseSessionId, r.holdId, seatIds, c.deadline));
-        return responseOf(r, seatIds, holdSeatsView(seats, config));
+        if (r.kind === 'OK') record('HELD', r.heldAtMs, await this.#recordHold(c.eventId, c.purchaseSessionId, r.holdId, seatIds, r.expiresAtMs, c.deadline));
+        return responseOf(r, seatIds, holdSeatsView(seats, config), undefined, session);
       case 'NOT_READY':
         this.signals.luaError('hold', 'NOT_READY');
         // 세대 키가 없어 503으로 미룬다(다시 만들기 RB-06 전·도중, PRF-143). 좌석맵 판이 없어 내는 3의 503은 세지 않는다
@@ -491,7 +493,7 @@ export class HoldSeats {
       chosen = refs;
       assignResult = r.assignResult;
       const viewRefs = [...refs].sort((a, b) => byCodeUnit(a.seatId, b.seatId));
-      return responseOf(r, sortedIds(viewRefs.map((s) => s.seatId)), config ? holdSeatsView(viewRefs, config) : undefined, r.assignResult);
+      return responseOf(r, sortedIds(viewRefs.map((s) => s.seatId)), config ? holdSeatsView(viewRefs, config) : undefined, r.assignResult, session);
     };
 
     // 3 회차 설정, 4 판매 종료(주입 시계)
@@ -602,9 +604,9 @@ export class HoldSeats {
           if (!refs) throw refuse('NOT_READY', '자동 배정 좌석을 지금 판에서 찾지 못했다');
           chosen = refs;
           assignResult = r.assignResult;
-          if (r.kind === 'OK') record('HELD', r.heldAtMs, await this.#recordHold(c.eventId, c.purchaseSessionId, r.holdId, refs.map((s) => s.seatId), c.deadline));
+          if (r.kind === 'OK') record('HELD', r.heldAtMs, await this.#recordHold(c.eventId, c.purchaseSessionId, r.holdId, refs.map((s) => s.seatId), r.expiresAtMs, c.deadline));
           const viewRefs = [...refs].sort((a, b) => byCodeUnit(a.seatId, b.seatId));
-          return responseOf(r, sortedIds(viewRefs.map((s) => s.seatId)), holdSeatsView(viewRefs, config), r.assignResult);
+          return responseOf(r, sortedIds(viewRefs.map((s) => s.seatId)), holdSeatsView(viewRefs, config), r.assignResult, session);
         }
         case 'NEXT': {
           const next = list.groups.length > 0 ? r.nextCursor % list.groups.length : 0;
@@ -693,13 +695,14 @@ const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0
 const sortedIds = (ids: readonly string[]): string[] => [...ids].sort(byCodeUnit);
 
 /** 201 본문(처음 응답이든 재생이든 저장소가 준 holdId·토큰·만료 시각) */
-function responseOf(h: HeldHold, seatIds: string[], view?: ReturnType<typeof holdSeatsView>, assignResult?: AutoAssignResult): HoldResponse {
+function responseOf(h: HeldHold, seatIds: string[], view?: ReturnType<typeof holdSeatsView>, assignResult?: AutoAssignResult, session?: Pick<ResolvedPurchaseSessionInfo, 'sessionExpiresAtMs' | 'sessionExtended'>): HoldResponse {
   return {
     holdId: h.holdId,
     seatIds,
     expiresAt: new Date(h.expiresAtMs).toISOString(),
-    extendable: true,
+    extendable: session?.sessionExtended !== true,
     fencingToken: h.fencingToken,
+    ...(session?.sessionExpiresAtMs !== undefined ? { sessionExpiresAt: new Date(session.sessionExpiresAtMs).toISOString() } : {}),
     ...(view ?? {}),
     ...(assignResult !== undefined ? { assignResult } : {}),
   };

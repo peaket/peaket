@@ -33,6 +33,7 @@ function readAdmission(eventId: string): { admissionToken: string; serverEcdhPub
 
 const resultHref = (eventId: string, orderId: string): string => `/booking/${encodeURIComponent(eventId)}/result?order=${encodeURIComponent(orderId)}`;
 const seatsHref = (eventId: string): string => `/booking/${encodeURIComponent(eventId)}/seats`;
+const queueHref = (eventId: string): string => `/queue/${encodeURIComponent(eventId)}`;
 
 export function CheckoutReturnLive() {
   const [phase, setPhase] = useState<Phase>('accepting');
@@ -88,7 +89,7 @@ export function CheckoutReturnLive() {
           <div className="col mx-auto w-full max-w-[600px] lg:max-w-[560px]" aria-live="polite">
             {phase === 'accepting' || phase === 'mismatch' || phase === 'other-tab' ? <PaymentReturnCard kind={phase} {...card} /> : null}
             {phase === 'not-finished' ? <PaymentReturnCard kind="reload" {...card} /> : null}
-            {phase === 'order-expired' ? <PaymentReturnCard kind="reload" note="결제하지 않아 주문이 끝났습니다. 요금은 청구되지 않았습니다" retryLabel="좌석 다시 고르기" {...card} retryHref={eventId ? seatsHref(eventId) : '/'} /> : null}
+            {phase === 'order-expired' ? <PaymentReturnCard kind="reload" note="결제하지 않아 주문이 끝났습니다. 요금은 청구되지 않았습니다" retryLabel="대기열로 돌아가기" {...card} retryHref={eventId ? queueHref(eventId) : '/'} /> : null}
             {phase === 'cancelled' ? <PaymentReturnCard kind="reload" note={`결제창을 닫았습니다. ${NOT_CHARGED}`} {...card} /> : null}
             {phase === 'declined' ? <PaymentReturnCard kind="reload" note={`결제가 승인되지 않았습니다. ${NOT_CHARGED}`} {...card} /> : null}
             {phase === 'retry' ? (

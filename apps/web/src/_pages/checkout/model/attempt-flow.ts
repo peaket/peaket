@@ -147,7 +147,7 @@ export function createAttemptFlow(d: AttemptFlowDeps) {
     if (retry !== undefined) clearTimer(retry);
     if (!o.quiet) set({ status: 'starting', ...(o.keepNotice ? {} : { notice: null }) });
     const before = readKey();
-    const method = payMethod ?? ((before?.method as PayMethod | '' | undefined) || undefined);
+    const method = payMethod ?? ((before?.method as PayMethod | '' | undefined) || view.method || undefined);
     // 결제창을 열기 전이면 같은 수단은 같은 키라 행이 늘지 않는다(H1, P-T25)
     const rec = nextAttemptKey(before, method ?? '', d.makeKey);
     writeKey(rec);
@@ -208,13 +208,13 @@ export function createAttemptFlow(d: AttemptFlowDeps) {
     try {
       const a = view.attempt;
       const selected = view.method ?? (a.allowedPayMethods?.[0] as PayMethod | undefined) ?? null;
-      // 포트원은 수단마다 채널이 달라, 지금 시도의 수단과 다르면 그 수단으로 시도를 다시 시작한다(M2)
-      if (a.pg === 'PORTONE' && selected && selected !== effectiveMethod(a) && !(await start(selected))) return;
+      // 포트원·시뮬레이터는 화면에서 고른 수단을 시도에 싣는다. 지금 시도의 수단과 다르면 그 수단으로 시도를 다시 시작한다(M2)
+      if ((a.pg === 'PORTONE' || a.pg === 'SIMULATOR') && selected && selected !== effectiveMethod(a) && !(await start(selected))) return;
       const w = win as PaymentWindow | null;
       if (!w) return;
       // 페이지가 넘어가면 돌아오지 않으므로 열기 전에 적는다(열지 못했으면 아래에서 되돌린다)
       markOpened(true);
-      await w.pay(a.pg === 'PORTONE' && selected ? { payMethod: selected } : {});
+      await w.pay(selected ? { payMethod: selected } : {});
     } catch (e) {
       const reason = d.api.windowFailureOf(e);
       if (reason === 'method-not-allowed' || reason === 'not-opened') {
@@ -238,7 +238,7 @@ export function createAttemptFlow(d: AttemptFlowDeps) {
     },
     start,
     pay,
-    selectMethod: (m: PayMethod) => set({ method: m, notice: null }),
+    selectMethod: (m: PayMethod | null) => set({ method: m, notice: null }),
     /** 결제창 코드·위젯 다시 싣기(시도를 새로 만들지 않는다, M6) */
     async retryWindow(): Promise<void> {
       if (!view.attempt) return;

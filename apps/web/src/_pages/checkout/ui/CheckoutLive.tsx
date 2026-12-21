@@ -2,11 +2,14 @@
 // SCR-011 주문·결제의 실제 화면(d5 §5.11, docs/frontend.md §5.3, ADR-0228). 탭 저장소의 입장·홀드 값으로 홀드를 다시 읽고,
 // 서버가 계산한 금액과 판매자 정보를 보인 뒤 서명한 POST /v1/orders로 주문을 만든다. 결제창(결제 시도·결제사 위젯)은 HOT-358이다.
 import type { PurchaseSigner } from '@peaket/api-client/purchase';
-import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PaymentReturnCardProps } from '@/entities/payment';
 import { formatWon } from '@/entities/production';
 import { ORIGINS } from '@/shared/config/origins';
-import { holdClock } from '@/shared/lib/hold-clock';
+import { browserClock } from '@/shared/lib/clock';
+import { holdClock, purchaseClock } from '@/shared/lib/hold-clock';
+import { CHECKOUT_GRACE_MS, clearQueueResume, clearSelectionDeadline, selectionDeadlineMs, writeSelectionDeadline } from '@/shared/lib/queue-session';
+import { isTossWidgetKey } from '@/shared/lib/toss-key';
 import { AppShell } from '@/widgets/app-shell';
 import { buyerErrors, gradeLines, orderIdempotencyKey, orderOutcome, ORDER_CONSENT_VERSION, readCheckoutRefs, roundText, type OrderOutcome, type StoredAdmissionRef } from '../model/order';
 import type { PayMethod } from '../model/payment-attempt';
@@ -19,11 +22,28 @@ import { CheckoutForm, type CheckoutFormData, type SellerView } from './Checkout
 const VerifyIdentityButton = lazy(() => import('@/features/identity-verify').then((m) => ({ default: m.VerifyIdentityButton })));
 // 만료 때만 보이는 대화상자는 첫 화면 JS에 싣지 않는다(docs/frontend.md §5.8 '결제 화면' 첫 JS 180/181kB)
 const HoldExpiredDialogLazy = lazy(() => import('./HoldExpiredDialog').then((m) => ({ default: m.HoldExpiredDialog })));
-const HoldExpiredDialog = ({ seatsHref }: { seatsHref: string }) => (
+const HoldExpiredDialog = ({ queueHref, seatsHref }: { queueHref: string; seatsHref?: string }) => (
   <Suspense fallback={null}>
-    <HoldExpiredDialogLazy seatsHref={seatsHref} />
+    <HoldExpiredDialogLazy queueHref={queueHref} {...(seatsHref !== undefined ? { seatsHref } : {})} />
   </Suspense>
 );
+
+/** 만료 모달을 dim으로 닫아도 화면에 남는 안내와 이동 행동 */
+function HoldExpiredNotice({ queueHref, seatsHref }: { queueHref: string; seatsHref?: string }) {
+  const toSeats = seatsHref !== undefined;
+  return (
+    <div className="banner banner-warning" role="status">
+      <i className="ic ic-clock" aria-hidden="true" />
+      <div className="banner-body col" style={{ gap: 6 }}>
+        <strong className="fw-b">홀드 시간이 끝났습니다</strong>
+        <span>{toSeats ? '요금은 청구되지 않습니다. 남은 예매 시간 안에 좌석을 다시 고를 수 있습니다' : '요금은 청구되지 않습니다. 대기열에 다시 입장해야 합니다'}</span>
+        <a className="btn btn-outline btn-sm self-start" href={toSeats ? seatsHref : queueHref}>
+          {toSeats ? '좌석 다시 고르기' : '대기열로 돌아가기'}
+        </a>
+      </div>
+    </div>
+  );
+}
 // 결제 복귀 상태 카드는 결제창을 다녀온 뒤에만 보인다. 첫 화면(주문서)에서는 쓰지 않아 늦게 싣는다(CIFIX-WB ②)
 const PaymentReturnCardLazy = lazy(() => import('@/entities/payment').then((m) => ({ default: m.PaymentReturnCard })));
 const PaymentReturnCard = (props: PaymentReturnCardProps) => (
@@ -47,6 +67,8 @@ interface HoldView {
   expiresAt: string;
   seats?: HoldSeat[];
   totalAmount?: number;
+  /** 예매 세션 TTL 만료 시각(ISO) */
+  sessionExpiresAt?: string;
   /** 시간이 흐르지 않는다(ADR-0254, H3) */
   frozen?: boolean;
 }
@@ -57,6 +79,7 @@ const problemOf = (e: unknown, ApiError: typeof import('@peaket/api-client').Api
 const TOSS_METHODS = 'co-toss-methods';
 const TOSS_AGREEMENT = 'co-toss-agreement';
 const METHOD_LABEL: Record<PayMethod, string> = { CARD: '신용·체크카드', EASY_PAY: '간편결제', TRANSFER: '계좌이체', VIRTUAL_ACCOUNT: '가상계좌', MOBILE: '휴대폰' };
+const PAY_METHODS: readonly PayMethod[] = ['CARD', 'EASY_PAY', 'TRANSFER', 'VIRTUAL_ACCOUNT', 'MOBILE'];
 
 /** 불러오기를 멈출 까닭 */
 class LoadStop extends Error {
@@ -76,6 +99,18 @@ function clearDraft(eventId: string): void {
   for (const k of Object.keys(sessionStorage)) if (k.startsWith('peaket.checkout.')) sessionStorage.removeItem(k);
 }
 
+/** 만료된 예매의 화면·탭 저장값을 지운다. 입장 값이나 재입장 대기표가 남으면 대기실이 좌석 화면으로 되돌려 보낸다 */
+function clearEnded(eventId: string): void {
+  clearDraft(eventId);
+  try {
+    sessionStorage.removeItem(`peaket.admission.${eventId}`);
+  } catch {
+    /* 저장소를 못 쓰면 지울 것도 없다 */
+  }
+  clearSelectionDeadline(eventId, sessionStorage);
+  clearQueueResume(eventId, localStorage);
+}
+
 export function CheckoutLive({ eventId }: { eventId: string }) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [hold, setHold] = useState<HoldView | null>(null);
@@ -85,8 +120,41 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
   /** 멈춘 동안의 남은 시간(ms). 있으면 타이머가 줄지 않고 만료로 끝내지 않는다 */
   const frozenLeft = useRef<number | null>(null);
   const admission = useRef<StoredAdmissionRef | null>(null);
+  const presenceStopRef = useRef<(() => void) | null>(null);
+  /** 구매 세션 끝내기는 한 번만 보낸다(만료와 ended가 겹쳐도) */
+  const endedSent = useRef(false);
+  /** 예매 세션 TTL 시한(서버 보정 시각 ms). 결제 화면 진입 3분이 반영된다 */
+  const sessionEndRef = useRef<number | null>(null);
   const [left, setLeft] = useState<number | null>(null);
+  const [sessionLeft, setSessionLeft] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /** 홀드 만료 뒤 탭 저장값을 지운 홀드. 화면이 다시 활성화되며 효과가 다시 돌아도 한 번만 지운다 */
+  const expiredCleared = useRef<string | null>(null);
+
+  /** 홀드가 먼저 끝났을 때: 세션이 3분 안쪽이거나 끝났으면 세션을 끝내 대기열로, 아니면 좌석 화면에서 다시 고르게 한다 */
+  const noteHoldExpired = useCallback(() => {
+    const remaining = (sessionEndRef.current ?? 0) - browserClock().now();
+    if (remaining <= CHECKOUT_GRACE_MS) {
+      setPhase('ended');
+      return;
+    }
+    setExpired(true);
+    setPhase((p) => (p === 'loading' ? 'ready' : p));
+  }, []);
+
+  // 라우터 캐시가 화면을 다시 활성화하면 이전 홀드의 만료 표시·타이머가 남는다. 새 홀드 값을 읽기 전에 화면 상태를 비운다
+  useLayoutEffect(() => {
+    deadline.current = null;
+    frozenLeft.current = null;
+    admission.current = null;
+    endedSent.current = false;
+    sessionEndRef.current = null;
+    setPhase('loading');
+    setHold(null);
+    setExpired(false);
+    setLeft(null);
+    setSessionLeft(null);
+  }, [eventId, attempt]);
 
   useEffect(() => {
     let live = true;
@@ -101,8 +169,10 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
       return;
     }
     admission.current = refs.admission;
+    sessionEndRef.current = selectionDeadlineMs(eventId, refs.admission.admissionToken, sessionStorage, browserClock().now());
+    let stopPresence: (() => void) | undefined;
     void (async () => {
-      const [{ ApiError, OPERATIONS }, api, { getEvent }] = await Promise.all([import('@peaket/api-client'), import('@/shared/api'), import('@peaket/api-client/endpoints/catalog')]);
+      const [{ ApiError, OPERATIONS }, api, { getEvent }, { startPurchasePresence }] = await Promise.all([import('@peaket/api-client'), import('@/shared/api'), import('@peaket/api-client/endpoints/catalog'), import('@/features/purchase-session/presence')]);
       const client = api.browserApiClient();
       if (!client) return live && setPhase('failed');
       const read = () => client.send<HoldView>(OPERATIONS.getHold, { params: { holdId: refs.holdId }, headers: { 'X-Admission-Token': refs.admission.admissionToken }, signal: abort.signal });
@@ -113,10 +183,49 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
         if (r === 'ok') return read();
         throw new LoadStop(r === 'rejected' ? 'ended' : 'failed');
       });
+      // 결제 화면 진입 3분: 세션과 현재 홀드를 3분 늘린다(세션당 1회, 두 번째 요청은 현재 홀드를 그대로 돌려준다).
+      // 보조 요청이라 실패해도 원래 홀드로 화면을 연다.
+      let current = heldRes;
+      try {
+        const { openPurchaseSession } = await import('@peaket/api-client/purchase');
+        const session = await openPurchaseSession({
+          admissionToken: refs.admission.admissionToken,
+          ...(refs.admission.serverEcdhPublicKey ? { serverEcdhPublicKey: refs.admission.serverEcdhPublicKey } : {}),
+          ...(refs.admission.purchaseSessionExpiresAt ? { purchaseSessionExpiresAt: refs.admission.purchaseSessionExpiresAt } : {}),
+        });
+        if (!live) return;
+        stopPresence = startPurchasePresence({
+          eventId,
+          client,
+          session,
+          refreshToken: api.refreshFanToken,
+          onEnded: () => {
+            if (live) setPhase('ended');
+          },
+        });
+        presenceStopRef.current = stopPresence;
+        const graceRes = await client.send<HoldView>(OPERATIONS.createHoldCheckoutGrace as import('@peaket/api-client').Operation, {
+          params: { holdId: refs.holdId },
+          purchase: session,
+          signal: abort.signal,
+        });
+        if (graceRes?.data) {
+          current = graceRes;
+          if (graceRes.data.sessionExpiresAt) {
+            const ms = Date.parse(graceRes.data.sessionExpiresAt);
+            if (Number.isFinite(ms)) {
+              sessionEndRef.current = ms;
+              writeSelectionDeadline(eventId, refs.admission.admissionToken, ms, sessionStorage);
+            }
+          }
+        }
+      } catch {
+        // 3분 연장은 보조다(세션 끝·네트워크 오류여도 홀드 읽기 결과로 계속한다)
+      }
       // 응답을 받은 때를 기준으로 마감을 잡는다(회차 요약을 기다린 시간만큼 늦지 않게)
-      const remaining = Date.parse(heldRes.data.expiresAt) - (Date.parse(heldRes.headers.get('date') ?? '') || Date.now());
+      const remaining = Date.parse(current.data.expiresAt) - (Date.parse(current.headers.get('date') ?? '') || Date.now());
       deadline.current = { mono: performance.now() + remaining, wall: Date.now() + remaining };
-      frozenLeft.current = heldRes.data.frozen ? remaining : null;
+      frozenLeft.current = current.data.frozen ? remaining : null;
       // 회차 요약의 오류를 홀드 오류로 읽지 않는다(404가 '홀드 없음'으로 보여 저장값을 지우면 안 된다, L13)
       const e = await getEvent(eventId, { signal: abort.signal }).then(
         (r) => r.data,
@@ -126,7 +235,8 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
       );
       if (!live) return;
       const s = e.seller;
-      setHold(heldRes.data);
+      setHold(current.data);
+      setExpired(false);
       setEvent({
         title: e.title ?? '주문·결제',
         line: [roundText(e.startsAt), e.placeName].filter(Boolean).join(' · '),
@@ -144,8 +254,7 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
         const { ApiError } = await import('@peaket/api-client');
         const out = orderOutcome(problemOf(err, ApiError));
         if (out.kind === 'hold-gone') {
-          setExpired(true);
-          setPhase('ready');
+          noteHoldExpired();
         } else setPhase(out.kind === 'ended' || out.kind === 'refresh' ? 'ended' : 'failed');
       } catch {
         // 코드 조각을 받지 못했다
@@ -155,6 +264,8 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
     return () => {
       live = false;
       abort.abort();
+      stopPresence?.();
+      if (presenceStopRef.current === stopPresence) presenceStopRef.current = null;
     };
   }, [eventId, attempt]);
 
@@ -168,33 +279,75 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
       if (!d) return;
       const ms = Math.min(d.mono - performance.now(), d.wall - Date.now());
       setLeft(ms);
-      if (ms <= 0) setExpired(true);
+      if (ms <= 0) noteHoldExpired();
     };
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, [ready]);
+  }, [ready, noteHoldExpired]);
 
-  // 홀드가 끝났으면 저장한 값도 지운다(좌석을 다시 고르면 새로 만든다)
+  // 예매 세션 TTL: 결제 화면에 머무는 동안 세션 시한이 지나면 세션을 끝낸다
   useEffect(() => {
-    if (expired) clearDraft(eventId);
-  }, [expired, eventId]);
+    if (phase !== 'ready') return;
+    const tick = () => {
+      const end = sessionEndRef.current;
+      if (end === null) return;
+      const remaining = Math.max(0, end - browserClock().now());
+      setSessionLeft(remaining);
+      if (remaining <= 0) setPhase('ended');
+    };
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [phase]);
+
+  const endSession = useCallback((): Promise<void> => {
+    if (endedSent.current) return Promise.resolve();
+    endedSent.current = true;
+    const adm = admission.current;
+    if (!adm) return Promise.resolve();
+    return (async () => {
+      try {
+        const [{ OPERATIONS }, { openPurchaseSession }, api] = await Promise.all([
+          import('@peaket/api-client'),
+          import('@peaket/api-client/purchase'),
+          import('@/shared/api'),
+        ]);
+        const session = await openPurchaseSession(adm);
+        const client = api.browserApiClient();
+        try {
+          if (client) await client.send(OPERATIONS.deleteEventPurchaseSession as import('@peaket/api-client').Operation, { params: { eventId }, purchase: session });
+        } catch {
+          // 이미 끝난 세션이거나 네트워크가 끊겼으면 아래에서 로컬 키만 지운다
+        }
+        await session.end().catch(() => undefined);
+      } catch {
+        // 닫힌 탭·이미 사라진 키는 정리할 것이 없다
+      }
+    })();
+  }, [eventId]);
+
+  // 홀드가 끝났으면: 세션이 남아 있으면 홀드·초안만 지우고 좌석에서 다시 고르게 두며, 세션도 끝났으면 모두 지운다
+  useEffect(() => {
+    if (!expired) return;
+    const key = hold?.holdId ?? 'none';
+    if (expiredCleared.current === key) return;
+    expiredCleared.current = key;
+    const remaining = (sessionEndRef.current ?? 0) - browserClock().now();
+    if (remaining <= CHECKOUT_GRACE_MS) {
+      void endSession();
+      clearEnded(eventId);
+    } else clearDraft(eventId);
+  }, [expired, eventId, endSession, hold?.holdId]);
 
   // 구매 세션이 끝났으면 키와 저장값을 지우고 대기실로 옮긴다(docs/frontend.md §5.3 '401')
   useEffect(() => {
     if (phase !== 'ended') return;
-    const adm = admission.current;
-    if (adm) {
-      void import('@peaket/api-client/purchase')
-        .then(({ openPurchaseSession }) => openPurchaseSession(adm))
-        .then((s) => s.end())
-        .catch(() => undefined);
-    }
-    clearDraft(eventId);
-    sessionStorage.removeItem(`peaket.admission.${eventId}`);
+    void endSession();
+    clearEnded(eventId);
     const t = setTimeout(() => window.location.replace(`/queue/${encodeURIComponent(eventId)}`), LEAVE_AFTER_MS);
     return () => clearTimeout(t);
-  }, [phase, eventId]);
+  }, [phase, eventId, endSession]);
 
   /** 서버가 준 남은 시간(ms)으로 마감을 다시 잡는다. frozen이면 그 값에서 멈추고 만료로 끝내지 않는다(H3). 값을 모르면 지금 남은 시간을 쓴다 */
   const syncDeadline = (remaining: number | undefined, frozen: boolean): void => {
@@ -206,8 +359,18 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
     setLeft(base);
   };
   const seatsHref = `/booking/${encodeURIComponent(eventId)}/seats`;
+  const queueHref = `/queue/${encodeURIComponent(eventId)}`;
   const eventHref = `/events/${encodeURIComponent(eventId)}`;
   const clock = left !== null ? holdClock(left) : null;
+  const sessionClock = sessionLeft !== null ? purchaseClock(sessionLeft) : null;
+  /** 홀드가 먼저 만료됐을 때 세션에 결제용 3분 이상이 남아 있는가(좌석으로 돌아가 다시 고를 수 있다) */
+  const canRetrySeats = sessionEndRef.current !== null && sessionEndRef.current - browserClock().now() > CHECKOUT_GRACE_MS;
+
+  const leaveCheckout = useCallback(async () => {
+    presenceStopRef.current?.();
+    presenceStopRef.current = null;
+    await Promise.race([endSession(), new Promise<void>((resolve) => setTimeout(resolve, 800))]);
+  }, [endSession]);
 
   const shell = (children: React.ReactNode, bottomBar?: React.ReactNode) => (
     <AppShell
@@ -216,7 +379,10 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
       focus={{
         title: event?.title ?? '주문·결제',
         subtitle: event?.line ?? '',
+        backHref: seatsHref,
+        backLabel: '좌석 선택으로 돌아가기',
         closeHref: eventHref,
+        onClose: leaveCheckout,
         hold: phase !== 'ready' ? null : expired ? { text: '만료', ariaLabel: '홀드 시간 끝남', tone: 'expired' } : clock ? { text: clock.text.replace('홀드 ', ''), ariaLabel: clock.ariaLabel, tone: clock.tone } : null,
         holdOnDesktop: false,
       }}
@@ -280,22 +446,36 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
     // 들어올 때 이미 홀드가 끝나 있었다(읽기 404)
     return (
       <>
-        {shell(null)}
-        <HoldExpiredDialog seatsHref={seatsHref} />
+        {shell(
+          <section className="state" role="alert" style={{ padding: '96px 24px 24px' }}>
+            <h1 className="sr-only">주문·결제</h1>
+            <span className="state-icon">
+              <i className="ic ic-clock" aria-hidden="true" />
+            </span>
+            <h2 className="t-lg">홀드 시간이 끝났습니다</h2>
+            <p className="t-sm muted">{canRetrySeats ? '요금은 청구되지 않습니다. 남은 예매 시간 안에 좌석을 다시 고를 수 있습니다' : '요금은 청구되지 않습니다. 대기열에 다시 입장해야 합니다'}</p>
+            <a className="btn btn-primary" href={canRetrySeats && seatsHref ? seatsHref : queueHref}>
+              {canRetrySeats ? '좌석 다시 고르기' : '대기열로 돌아가기'}
+            </a>
+          </section>,
+        )}
+        <HoldExpiredDialog queueHref={queueHref} {...(canRetrySeats ? { seatsHref } : {})} />
       </>
     );
   }
   if (phase === 'loading' || !hold || !event) {
     return shell(
-      <div className="grid place-items-center" role="status" style={{ padding: 96 }}>
-        <span className="spinner muted" aria-hidden="true" />
-        <span className="sr-only">주문 정보를 불러오는 중</span>
+      <div className="grid flex-1 place-items-center px-4 py-16" role="status">
+        <div className="col items-center" style={{ gap: 12 }}>
+          <span className="spinner muted" aria-hidden="true" />
+          <p className="t-sm muted">주문 정보를 불러오는 중</p>
+        </div>
       </div>,
     );
   }
   return (
-    <CheckoutConsentProvider initialAgreed={false} storageKey={`peaket.checkout.${hold.holdId}`}>
-      <Ready eventId={eventId} hold={hold} event={event} seatsHref={seatsHref} expired={expired} setExpired={setExpired} setPhase={setPhase} admission={admission.current!} syncDeadline={syncDeadline} shell={shell} clock={clock} />
+    <CheckoutConsentProvider key={hold.holdId} initialAgreed={false} storageKey={`peaket.checkout.${hold.holdId}`}>
+      <Ready eventId={eventId} hold={hold} event={event} seatsHref={seatsHref} queueHref={queueHref} canRetrySeats={canRetrySeats} expired={expired} setExpired={setExpired} setPhase={setPhase} admission={admission.current!} syncDeadline={syncDeadline} shell={shell} clock={clock} sessionClock={sessionClock} />
     </CheckoutConsentProvider>
   );
 }
@@ -305,6 +485,9 @@ interface ReadyProps {
   hold: HoldView;
   event: { title: string; line: string; sellerName: string; seller?: SellerView; sortMode: CheckoutFormData['sortMode']; perPerson: number };
   seatsHref: string;
+  queueHref: string;
+  /** 홀드가 먼저 만료됐을 때 세션에 결제용 3분보다 많이 남아 좌석 화면으로 돌아갈 수 있는가 */
+  canRetrySeats: boolean;
   expired: boolean;
   setExpired(v: boolean): void;
   setPhase(p: Phase): void;
@@ -313,9 +496,10 @@ interface ReadyProps {
   syncDeadline(remainingMs: number | undefined, frozen: boolean): void;
   shell(children: React.ReactNode, bottomBar?: React.ReactNode): React.ReactElement;
   clock: ReturnType<typeof holdClock> | null;
+  sessionClock?: ReturnType<typeof purchaseClock> | null;
 }
 
-function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase, admission, syncDeadline, shell, clock }: ReadyProps) {
+function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expired, setExpired, setPhase, admission, syncDeadline, shell, clock, sessionClock }: ReadyProps) {
   const { clear } = useCheckoutConsent();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -325,6 +509,10 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
   const [blocked, setBlocked] = useState<'sale-paused' | 'sale-ended' | 'no-id' | null>(null);
   const [flowView, setFlowView] = useState<AttemptView | null>(null);
   const flow = useRef<AttemptFlow | null>(null);
+  const [pendingMethod, setPendingMethod] = useState<PayMethod | null>(null);
+  const pendingMethodRef = useRef<PayMethod | null>(null);
+  /** 이번 화면에서 주문을 만든 뒤 결제창까지 한 번에 이어 열지 */
+  const autoPayRef = useRef(false);
   // 주문을 만들었으면 새로고침해도 다시 만들지 않는다(값은 주문 ID뿐이다, docs/frontend.md §3.12)
   const orderKey = `peaket.checkout.${hold.holdId}.order`;
   const [orderId, setOrderId] = useState<string | null>(() => {
@@ -358,11 +546,38 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
   const totalText = formatWon(total);
   const seatText = seats.map((s) => s.label).join(', ');
   const hasErrors = Boolean(errors.name || errors.phone);
+  const buyer = buyerErrors(name, phone);
+  const formReason = orderId ? null : (buyer.name ?? buyer.phone ?? null);
 
   const attempt = flowView?.attempt ?? null;
   const attemptState = flowView?.status ?? 'idle';
-  const method = flowView?.method ?? null;
+  const method = flowView?.method ?? pendingMethod;
   const windowOpened = flowView?.windowOpened ?? false;
+  const allowedMethods = attempt?.allowedPayMethods;
+  // 결제 전에는 표준 네 가지 수단을 보인다(가상계좌는 서버 허용 목록을 받은 뒤에만 더한다)
+  const methodOptions =
+    allowedMethods && allowedMethods.length > 0
+      ? PAY_METHODS.filter((m) => allowedMethods.includes(m))
+      : PAY_METHODS.filter((m) => m !== 'VIRTUAL_ACCOUNT');
+  // 토스는 키 종류에 따라 위젯(gck)과 결제창(ck)이 다르다. 위젯 키일 때만 SDK 위젯에 수단 선택을 맡긴다
+  const tossWidget = attempt?.pg === 'TOSS' && isTossWidgetKey((attempt.checkout as { clientKey?: string }).clientKey ?? '');
+  const methodChosen = tossWidget ? Boolean(flowView?.windowReady) : Boolean(method && methodOptions.includes(method));
+  const methodReason = methodChosen ? null : '결제수단을 골라 주세요';
+  const chooseMethod = (m: PayMethod) => {
+    pendingMethodRef.current = m;
+    setPendingMethod(m);
+    flow.current?.selectMethod(m);
+  };
+  // 시도가 만들어진 뒤에는 서버가 허용한 수단만 남는다. 고른 수단이 빠졌으면 지운다(사용자가 다시 골라야 결제 버튼이 켜진다)
+  useEffect(() => {
+    if (!attempt || (attempt.pg === 'TOSS' && isTossWidgetKey((attempt.checkout as { clientKey?: string }).clientKey ?? ''))) return;
+    const allowed = attempt.allowedPayMethods && attempt.allowedPayMethods.length > 0 ? attempt.allowedPayMethods : PAY_METHODS;
+    const cur = flow.current?.view().method ?? pendingMethodRef.current;
+    if (!cur || allowed.includes(cur)) return;
+    pendingMethodRef.current = null;
+    setPendingMethod(null);
+    flow.current?.selectMethod(null);
+  }, [attempt]);
   // 위젯까지 그린 뒤에만 결제를 켠다(M6). 주문 뒤라도 결제창을 열기 전에 시간이 끝나면 만료로 본다
   const payable = Boolean(orderId && attempt && flowView?.windowReady);
   const mode: PayMode = orderId
@@ -386,6 +601,18 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
             : 'consent';
   const shownNotice = notice ?? flowView?.notice ?? null;
 
+  // 주문을 만들고 돌아온 화면이면 위젯까지 준비된 뒤 결제창을 이어서 연다(위젯형은 사용자가 위젯에서 수단을 고르고 결제한다)
+  useEffect(() => {
+    if (!autoPayRef.current || !orderId || !flowView?.windowReady) return;
+    if (tossWidget) {
+      autoPayRef.current = false;
+      return;
+    }
+    if (!methodChosen) return;
+    autoPayRef.current = false;
+    void flow.current?.pay();
+  }, [orderId, flowView?.windowReady, flowView?.mountTry, tossWidget, methodChosen]);
+
   // 주문이 생기면(새로고침으로 되찾은 주문 포함) 결제 시도를 시작한다.
   // 결제 시도 흐름은 주문 뒤에만 쓰여 첫 화면 JS에 싣지 않는다(docs/frontend.md §5.8 '결제 화면' 첫 JS 180kB)
   useEffect(() => {
@@ -403,6 +630,7 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
         const flowNow = makeFlow(createAttemptFlow);
         f = flowNow;
         flow.current = flowNow;
+        if (pendingMethodRef.current) flowNow.selectMethod(pendingMethodRef.current);
         off = flowNow.subscribe(() => setFlowView(flowNow.view()));
         void flowNow.start();
       },
@@ -520,8 +748,17 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
 
   const pay = async () => {
     if (busy) return;
-    if (orderId) return flow.current?.pay();
+    if (orderId) {
+      if (!methodChosen) return;
+      autoPayRef.current = false;
+      const f = flow.current;
+      if (!f) return;
+      if (flowView?.attempt && flowView.windowReady) return f.pay();
+      return f.start(method ?? undefined);
+    }
+    if (!methodChosen || !method) return;
     setNotice(null);
+    autoPayRef.current = false;
     const errs = buyerErrors(name, phone);
     setErrors(errs);
     if (errs.name || errs.phone) {
@@ -555,6 +792,7 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
       for (;;) {
         try {
           const r = await send();
+          autoPayRef.current = true;
           setOrderId(r.data.orderId);
           sessionStorage.setItem(orderKey, r.data.orderId);
           return;
@@ -593,9 +831,12 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
   const payProps = {
     mode,
     amountText: totalText,
-    holdText: clock ? clock.text.replace('홀드 ', '') : '',
+    holdText: clock ? clock.text.slice(clock.text.indexOf(' ') + 1) : '',
     holdAria: clock?.ariaLabel ?? '',
+    ...(sessionClock ? { sessionText: sessionClock.text.slice(sessionClock.text.indexOf(' ') + 1), sessionAria: sessionClock.ariaLabel } : {}),
     onPay: () => void pay(),
+    formReason,
+    methodReason,
     busy: busy || (flowView?.busy ?? false),
     verify,
   };
@@ -636,6 +877,7 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
                   </div>
                 ) : null}
               </div>
+              {expired && (!orderId || !windowOpened) ? <HoldExpiredNotice queueHref={queueHref} {...(canRetrySeats ? { seatsHref } : {})} /> : null}
               {blocked === 'no-id' ? (
                 <div className="banner banner-info" role="status">
                   <i className="ic ic-info" aria-hidden="true" />
@@ -690,7 +932,6 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
               <h2 className="t-lg" id="co-pay-h">
                 결제수단
               </h2>
-              {!orderId ? <p className="t-sm muted">결제수단은 주문을 만든 뒤 고릅니다</p> : null}
               {attempt?.switched ? (
                 <div className="banner banner-info" role="status">
                   <i className="ic ic-info" aria-hidden="true" />
@@ -702,22 +943,27 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
                   결제를 준비하고 있습니다
                 </p>
               ) : null}
-              {attempt?.pg === 'TOSS' ? (
+              {tossWidget ? (
                 <Fragment key={flowView?.mountTry ?? 0}>
+                  <p className="t-sm muted">결제수단은 아래 토스페이먼츠 결제 위젯에서 선택합니다</p>
                   <div id={TOSS_METHODS} />
                   <div id={TOSS_AGREEMENT} />
                 </Fragment>
-              ) : null}
-              {attempt?.pg === 'PORTONE' ? (
-                <div className="col" role="radiogroup" aria-label="결제수단" style={{ gap: 8 }}>
-                  {(attempt.allowedPayMethods ?? ['CARD']).map((m) => (
-                    <label className="row" key={m} style={{ gap: 8 }}>
-                      <input type="radio" name="co-pay-method" checked={(method ?? attempt.allowedPayMethods?.[0]) === m} onChange={() => flow.current?.selectMethod(m)} />
-                      {METHOD_LABEL[m]}
-                    </label>
-                  ))}
-                </div>
-              ) : null}
+              ) : (
+                <fieldset className="col" style={{ gap: 8 }}>
+                  <legend className="label" style={{ marginBottom: 6 }}>
+                    결제수단 고르기 (필수)
+                  </legend>
+                  <div className="row wrap" role="radiogroup" aria-label="결제수단" style={{ gap: '8px 24px' }}>
+                    {methodOptions.map((m) => (
+                      <label className="check-row" key={m} htmlFor={`co-m-${m}`}>
+                        <input className="rd" id={`co-m-${m}`} type="radio" name="co-pay-method" value={m} checked={method === m} onChange={() => chooseMethod(m)} />
+                        {METHOD_LABEL[m]}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
               {process.env.NEXT_PUBLIC_PEAKET_PG_SIMULATOR === '1' && attempt?.pg === 'SIMULATOR' ? <p className="t-sm muted">데모 결제창입니다. 실제 요금은 청구되지 않습니다</p> : null}
               {attemptState === 'unavailable' ? (
                 <button className="btn btn-outline btn-sm self-start" type="button" onClick={() => void flow.current?.start(method ?? undefined)}>
@@ -734,7 +980,7 @@ function Ready({ eventId, hold, event, seatsHref, expired, setExpired, setPhase,
         />,
         <PayAction layout="bar" {...payProps} />,
       )}
-      {expired && (!orderId || !windowOpened) ? <HoldExpiredDialog seatsHref={seatsHref} /> : null}
+      {expired && (!orderId || !windowOpened) ? <HoldExpiredDialog queueHref={queueHref} {...(canRetrySeats ? { seatsHref } : {})} /> : null}
     </>
   );
 }

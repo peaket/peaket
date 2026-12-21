@@ -2,7 +2,7 @@
 // (test/purchase-session-cases.ts). 시각은 주입 Clock이다.
 import type { SessionHoldEntry } from '../domain/purchase-session.js';
 import type { Clock } from '@peaket/platform';
-import { assertEndedEntry, assertHoldRecord, assertIndexArgs, sessionCheckAt, type EndedSession, type SweepSessionResult, assertJti, assertOpenInput, assertSeq, assertStartedEntry, type OpenSessionInput, type OpenSessionResult, SESSION_IDLE_MS, SESSION_KEY_GRACE_MS, SESSION_STARTED_GRACE_MS, type SessionEndedEntry, type SessionStartedEntry, type StoredSession } from '../domain/purchase-session.js';
+import { assertEndedEntry, assertHoldRecord, assertIndexArgs, assertPresenceArgs, assertPresenceTiming, sessionCheckAt, type EndedSession, type PresenceResult, type PresenceTimingOptions, type SweepSessionResult, assertJti, assertOpenInput, assertSeq, assertStartedEntry, type OpenSessionInput, type OpenSessionResult, SESSION_GRACE_MS, SESSION_IDLE_MS, SESSION_KEY_GRACE_MS, SESSION_STARTED_GRACE_MS, SESSION_TTL_MS, type SessionEndedEntry, type SessionStartedEntry, type StoredSession } from '../domain/purchase-session.js';
 import type { HoldAttemptCounts, PurchaseSessionStore, SeatCallOptions, SessionEndedLog, SessionIndex, SessionStartedLog, SweepIdleOptions } from '../domain/ports.js';
 
 interface Marker {
@@ -31,6 +31,10 @@ export class MemoryPurchaseSessionStore implements PurchaseSessionStore, HoldAtt
   readonly #paying = new Set<string>();
   /** 홀드 시도 수 hn 칸(ADR-0357 결정 7). 세션 상태와 같이 사라진다 */
   readonly #attempts = new Map<string, number>();
+  /** 마지막으로 본 프레즌스 시각(seen 칸). 세션 상태와 같이 사라진다 */
+  readonly #seen = new Map<string, number>();
+  /** 화면을 숨긴 상태의 유예 끝(awayUntil 칸). 없으면 보이는 화면이다 */
+  readonly #awayUntil = new Map<string, number>();
 
   constructor(private readonly clock: Clock) {}
 
@@ -44,8 +48,8 @@ export class MemoryPurchaseSessionStore implements PurchaseSessionStore, HoldAtt
       const s = this.#sessions.get(i.jti);
       if (!s) return { kind: 'ENDED' };
       if (s.accountId === i.accountId && s.loginSessionId === i.loginSessionId && s.eventId === i.eventId && (i.clientKey === undefined || s.clientKey === i.clientKey)) {
-        // 다시 받은 토큰의 더 늦은 exp와 관계없이 세션은 처음 최대 체류에 끝난다
-        if (now >= s.maxStayUntilMs) return { kind: 'TOKEN_EXPIRED' };
+        // 다시 받은 토큰의 더 늦은 exp와 관계없이 세션은 처음 최대 체류·세션 TTL에 끝난다
+        if (now >= s.maxStayUntilMs || now >= s.sessionExpiresAtMs) return { kind: 'TOKEN_EXPIRED' };
         // 다시 받은 토큰(더 늦은 exp)이면 표지 수명만 늘린다(줄이지 않는다)
         if (i.expiresAtMs > s.maxStayUntilMs) marker.untilMs = Math.max(marker.untilMs, i.reissueUntilMs + SESSION_KEY_GRACE_MS);
         return { kind: 'REPLAY', startedAtMs: s.startedAtMs, maxStayUntilMs: s.maxStayUntilMs, needsStarted: this.#recorded.get(i.jti) !== true && now - s.startedAtMs >= SESSION_STARTED_GRACE_MS };
@@ -57,6 +61,7 @@ export class MemoryPurchaseSessionStore implements PurchaseSessionStore, HoldAtt
     const clientKey = i.clientKey;
     this.#markers.set(i.jti, { startedAtMs: now, untilMs: Math.max(i.reissueUntilMs, i.expiresAtMs) + SESSION_KEY_GRACE_MS });
     this.#sessionUntil.set(i.jti, i.expiresAtMs + SESSION_KEY_GRACE_MS);
+    const sessionExpiresAtMs = now + SESSION_TTL_MS;
     this.#sessions.set(i.jti, {
       sessionId: i.jti,
       accountId: i.accountId,
@@ -66,8 +71,11 @@ export class MemoryPurchaseSessionStore implements PurchaseSessionStore, HoldAtt
       clientKey,
       lastSeq: 0,
       startedAtMs: now,
-      idleUntilMs: now + SESSION_IDLE_MS,
+      idleUntilMs: Math.max(now + SESSION_IDLE_MS, sessionExpiresAtMs),
       maxStayUntilMs: i.expiresAtMs,
+      sessionExpiresAtMs,
+      sessionExtended: false,
+      checkoutGraceUsed: false,
       ...(i.priorityGrantId !== undefined ? { priorityGrantId: i.priorityGrantId } : {}),
     });
     return { kind: 'CREATED', startedAtMs: now };
@@ -87,10 +95,26 @@ export class MemoryPurchaseSessionStore implements PurchaseSessionStore, HoldAtt
     this.#expire(jti, now);
     const s = this.#sessions.get(jti);
     if (!s) return false;
-    if (now >= s.maxStayUntilMs || !(seq > s.lastSeq)) return false;
+    if (now >= s.maxStayUntilMs || now >= s.sessionExpiresAtMs || !(seq > s.lastSeq)) return false;
     s.lastSeq = seq;
-    s.idleUntilMs = now + SESSION_IDLE_MS;
+    s.idleUntilMs = Math.max(now + SESSION_IDLE_MS, s.sessionExpiresAtMs);
     return true;
+  }
+
+  async extendSession(jti: string, kind: 'user' | 'checkout', _o?: SeatCallOptions): Promise<{ kind: 'OK'; sessionExpiresAtMs: number } | { kind: 'ALREADY'; sessionExpiresAtMs: number } | { kind: 'GONE' }> {
+    assertJti(jti);
+    if (kind !== 'user' && kind !== 'checkout') throw new RangeError('연장 까닭이 user·checkout이 아니다');
+    const now = this.clock.now();
+    this.#expire(jti, now);
+    const s = this.#sessions.get(jti);
+    if (!s || now >= s.maxStayUntilMs || now >= s.sessionExpiresAtMs) return { kind: 'GONE' };
+    if (kind === 'user' ? s.sessionExtended : s.checkoutGraceUsed) return { kind: 'ALREADY', sessionExpiresAtMs: s.sessionExpiresAtMs };
+    const next = Math.min(s.maxStayUntilMs, s.sessionExpiresAtMs + SESSION_GRACE_MS);
+    s.sessionExpiresAtMs = next;
+    s.idleUntilMs = Math.max(s.idleUntilMs, next);
+    if (kind === 'user') s.sessionExtended = true;
+    else s.checkoutGraceUsed = true;
+    return { kind: 'OK', sessionExpiresAtMs: next };
   }
 
   async markStarted(jti: string): Promise<boolean> {
@@ -110,6 +134,8 @@ export class MemoryPurchaseSessionStore implements PurchaseSessionStore, HoldAtt
     this.#firstHeld.delete(jti);
     this.#paying.delete(jti);
     this.#attempts.delete(jti);
+    this.#seen.delete(jti);
+    this.#awayUntil.delete(jti);
   }
 
   /** 지금 시각에 사라졌어야 할 키를 지운다(Redis 키 수명과 같은 순간: 지금 ≥ 사라지는 시각) */
@@ -146,26 +172,62 @@ export class MemoryPurchaseSessionStore implements PurchaseSessionStore, HoldAtt
     return { eventId: s.eventId, journeyId: s.journeyId, ...(holds.length > 0 ? { accountId: s.accountId, holds } : {}) };
   }
 
-  async sweep(jti: string, o?: SeatCallOptions & SweepIdleOptions): Promise<SweepSessionResult> {
+  async sweep(jti: string, o?: SeatCallOptions & SweepIdleOptions & PresenceTimingOptions): Promise<SweepSessionResult> {
     assertJti(jti);
+    const timing = assertPresenceTiming(o);
     const now = this.clock.now();
     this.#expire(jti, now);
     const s = this.#sessions.get(jti);
     if (!s) return { kind: 'GONE' };
-    if (now >= s.maxStayUntilMs) {
+    if (now >= s.maxStayUntilMs || now >= s.sessionExpiresAtMs) {
       const holds = this.#holdEntries(jti);
       this.#drop(jti);
       return { kind: 'ENDED', reason: 'MAX_STAY', eventId: s.eventId, journeyId: s.journeyId, endedAtMs: now, ...(holds.length > 0 ? { accountId: s.accountId, holds } : {}) };
     }
     // 판매 일시정지 유휴 시계(SWEEP_SESSION_LUA와 같은 규칙, ADR-0365 결정 8)
     if (o?.idleFloorMs !== undefined && s.idleUntilMs < o.idleFloorMs) s.idleUntilMs = o.idleFloorMs;
-    if (this.#paying.has(jti) || o?.idlePaused === true) return { kind: 'LIVE', nextCheckMs: Math.min(s.maxStayUntilMs, now + SESSION_IDLE_MS) };
+    if (this.#paying.has(jti) || o?.idlePaused === true) return { kind: 'LIVE', nextCheckMs: Math.min(s.maxStayUntilMs, s.sessionExpiresAtMs, now + SESSION_IDLE_MS) };
+    const awayUntil = this.#awayUntil.get(jti);
+    if (awayUntil !== undefined && now >= awayUntil) {
+      const holds = this.#holdEntries(jti);
+      this.#drop(jti);
+      return { kind: 'ENDED', reason: 'LEFT', eventId: s.eventId, journeyId: s.journeyId, endedAtMs: now, ...(holds.length > 0 ? { accountId: s.accountId, holds } : {}) };
+    }
+    const seen = this.#seen.get(jti);
+    const leaseUntil = seen === undefined ? undefined : seen + timing.presenceLeaseMs;
+    if (awayUntil === undefined && leaseUntil !== undefined && now >= leaseUntil) {
+      const holds = this.#holdEntries(jti);
+      this.#drop(jti);
+      return { kind: 'ENDED', reason: 'LEFT', eventId: s.eventId, journeyId: s.journeyId, endedAtMs: now, ...(holds.length > 0 ? { accountId: s.accountId, holds } : {}) };
+    }
     if (now >= s.idleUntilMs) {
       const holds = this.#holdEntries(jti);
       this.#drop(jti);
       return { kind: 'ENDED', reason: 'IDLE', eventId: s.eventId, journeyId: s.journeyId, endedAtMs: now, ...(holds.length > 0 ? { accountId: s.accountId, holds } : {}) };
     }
-    return { kind: 'LIVE', nextCheckMs: Math.min(s.maxStayUntilMs, s.idleUntilMs) };
+    let next = Math.min(s.maxStayUntilMs, s.idleUntilMs, s.sessionExpiresAtMs);
+    if (awayUntil !== undefined) next = Math.min(next, awayUntil);
+    else if (leaseUntil !== undefined) next = Math.min(next, leaseUntil);
+    return { kind: 'LIVE', nextCheckMs: next };
+  }
+
+  async presence(jti: string, eventId: string, visible: boolean, o?: SeatCallOptions & PresenceTimingOptions): Promise<PresenceResult> {
+    assertPresenceArgs(jti, eventId, visible);
+    const timing = assertPresenceTiming(o);
+    const now = this.clock.now();
+    this.#expire(jti, now);
+    const s = this.#sessions.get(jti);
+    if (!s) return { kind: 'GONE' };
+    if (s.eventId !== eventId) return { kind: 'MISMATCH' };
+    if (now >= s.maxStayUntilMs || now >= s.sessionExpiresAtMs) return { kind: 'GONE' };
+    this.#seen.set(jti, now);
+    if (this.#paying.has(jti) || visible) {
+      this.#awayUntil.delete(jti);
+      return { kind: 'LIVE', nextCheckMs: Math.min(s.maxStayUntilMs, s.sessionExpiresAtMs, now + timing.presenceLeaseMs) };
+    }
+    const until = now + timing.absentGraceMs;
+    this.#awayUntil.set(jti, until);
+    return { kind: 'LIVE', nextCheckMs: Math.min(s.maxStayUntilMs, s.sessionExpiresAtMs, until) };
   }
 
   async setPaying(jti: string, paying: boolean, _o?: SeatCallOptions): Promise<boolean> {
@@ -177,7 +239,7 @@ export class MemoryPurchaseSessionStore implements PurchaseSessionStore, HoldAtt
     if (paying) this.#paying.add(jti);
     else {
       this.#paying.delete(jti);
-      s.idleUntilMs = now + SESSION_IDLE_MS;
+      s.idleUntilMs = Math.max(now + SESSION_IDLE_MS, s.sessionExpiresAtMs);
     }
     return true;
   }
@@ -200,10 +262,12 @@ export class MemoryPurchaseSessionStore implements PurchaseSessionStore, HoldAtt
     return n - 1;
   }
 
-  async recordHold(jti: string, holdId: string, seatIds: readonly string[], _o?: SeatCallOptions): Promise<boolean | null> {
-    assertHoldRecord(jti, holdId, seatIds);
+  async recordHold(jti: string, holdId: string, seatIds: readonly string[], _o?: SeatCallOptions, idleUntilMs?: number): Promise<boolean | null> {
+    assertHoldRecord(jti, holdId, seatIds, idleUntilMs);
     this.#expire(jti, this.clock.now());
-    if (!this.#sessions.has(jti)) return null;
+    const s = this.#sessions.get(jti);
+    if (!s) return null;
+    if (idleUntilMs !== undefined && s.idleUntilMs < idleUntilMs) s.idleUntilMs = idleUntilMs;
     let m = this.#holds.get(jti);
     if (!m) {
       m = new Map();

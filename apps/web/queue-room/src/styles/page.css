@@ -6,10 +6,13 @@
 @layer utilities {
   body { margin: 0; }
   .q-page { min-height: 100dvh; }
+  .q-boot { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 60dvh; padding: 24px 16px; text-align: center; }
   .pk [hidden] { display: none !important; }
   .q-lock { overflow: hidden; }
-  .q-boot { padding: 24px 16px; }
+  .q-noscript { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px 16px; background: var(--surface); text-align: center; color: var(--text-muted); }
+  .q-noscript p { max-width: 420px; line-height: 1.6; }
   .q-skip:focus { position: fixed; left: 8px; top: 8px; z-index: 1000; width: auto; height: auto; margin: 0; padding: 8px 12px; overflow: visible; clip: auto; white-space: nowrap; border-radius: var(--r-md); background: var(--surface); color: var(--link); box-shadow: var(--shadow-md); }
+
 
   /* 움직임: 스피너 회전, 진행 표시(사람 확인 중) */
   .spinner { animation: q-spin .8s linear infinite; }
@@ -18,6 +21,7 @@
   /* 움직임 줄이기·저전력: 효과 없이 값만 바꾼다(d5 §5.8, d3 SCR-007) */
   @media (prefers-reduced-motion: reduce) {
     .spinner, .progress.indet > span { animation: none; }
+    .cb, .rd, .icon-btn, .acct, .menu-item, .chip, .btn { transition: none; }
   }
   .q-still .spinner, .q-still .progress.indet > span { animation: none; }
 }

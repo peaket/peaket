@@ -87,6 +87,7 @@ export const HoldResponseBody = z.object({
   seatIds: z.array(z.string()),
   expiresAt: z.iso.datetime(),
   extendable: z.boolean(),
+  sessionExpiresAt: z.iso.datetime().optional(),
   fencingToken: z.int().min(1),
   assignResult: z.enum(['FIRST', 'FIRST_SPLIT', 'SECOND', 'SECOND_SPLIT']).optional(),
   frozen: z.boolean().optional(),

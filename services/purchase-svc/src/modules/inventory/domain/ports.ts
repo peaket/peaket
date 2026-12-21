@@ -9,7 +9,7 @@ import type { DueExpiriesInput, DueExpiry, DuePriorityExpiry, ExpireInput, Expir
 import type { AutoCandidateGroup, AutoCandidateList, AutoCondition, AutoHoldInput, AutoHoldResult } from './auto.js';
 import type { HoldInput, HoldResult, PriorityHoldInput, PriorityHoldResult, ReplayInput, ReplayResult, SeatRef } from './hold.js';
 import type { SeatLuaErrorCode, SeatLuaScript } from './lua-errors.js';
-import type { EndedSession, OpenSessionInput, OpenSessionResult, SessionEndedEntry, SessionEndReason, SessionStartedEntry, StoredSession, SweepSessionResult } from './purchase-session.js';
+import type { EndedSession, OpenSessionInput, OpenSessionResult, PresenceResult, PresenceTimingOptions, SessionEndedEntry, SessionEndReason, SessionStartedEntry, StoredSession, SweepSessionResult } from './purchase-session.js';
 import type { SectionRange } from './seat-layout.js';
 import type { ReserveInput, ReserveResult, SeatSaleOrder, SeatSaleRelease } from './seat-sale.js';
 import type { LedgerHoldEvent, SeatStreamEntry, StreamDropReason, TradeTopic } from './seat-event.js';
@@ -33,6 +33,7 @@ export interface SweepIdleOptions {
   /** 정지가 풀린 시각 + 유휴 5분: 유휴 시한이 이보다 이르면 이 값으로 다시 쓴다 */
   readonly idleFloorMs?: number;
 }
+
 
 /** 구매 세션 정리가 읽는 판매 일시정지 유휴 시계(sale-control 모듈의 파드 메모리가 채운다, ADR-0365 결정 8) */
 export interface SaleIdleClock {
@@ -600,6 +601,10 @@ export interface PurchaseSessionInfo {
   journeyId: string;
   /** 우선 구매 입장의 권리 ID(입장 토큰 prio). 일반 입장이면 없다(GAT-135) */
   priorityGrantId?: string;
+  /** 예매 세션 TTL 시각(epoch ms). 운영 어댑터가 채운다 */
+  sessionExpiresAtMs?: number;
+  /** 사용자 1회 연장을 이미 썼는가 */
+  sessionExtended?: boolean;
 }
 
 /**
@@ -668,13 +673,22 @@ export interface PurchaseSessionStore {
 
   /**
    * 새로 잡은 홀드를 구매 세션 상태에 기록한다(작은 Lua 한 번, BUILD_ORDER PRF-137): `h:{holdId}` 칸 = 좌석 ID들을 쉼표로 이은 글을 더하고, 첫 홀드 표시 `fh`를 처음 한 번만 쓴다.
-   * 세션이 없으면 아무것도 만들지 않는다.
+   * 세션이 없으면 아무것도 만들지 않는다. idleUntilMs가 있으면 세션의 유휴 시한을 그 시각 이상으로 늘려, 홀드가 남아 있는 동안 유휴 정리가 먼저 세션을 끝내지 않게 한다.
    * @returns 세션이 있으면 이번이 이 세션의 첫 홀드인지(참·거짓), 세션이 없으면 null
    * @param o 호출 마감(SeatCallOptions). Redis 구현만 쓴다(넘기면 HotRedis의 deadlineMs, 없으면 플랫폼 기본)
-   * @throws RangeError jti·holdId가 키 조각 모양이 아니거나 seatIds가 비었거나 좌석 ID 모양이 아님(아무것도 부르지 않는다)
+   * @throws RangeError jti·holdId가 키 조각 모양이 아니거나 seatIds가 비었거나 좌석 ID 모양이 아니거나 idleUntilMs가 양의 안전한 정수가 아님(아무것도 부르지 않는다)
    * @throws SeatStoreUnavailable 좌석 Redis 일시 장애·메모리 부족(마감 초과 포함)
    */
-  recordHold(jti: string, holdId: string, seatIds: readonly string[], o?: SeatCallOptions): Promise<boolean | null>;
+  recordHold(jti: string, holdId: string, seatIds: readonly string[], o?: SeatCallOptions, idleUntilMs?: number): Promise<boolean | null>;
+
+  /**
+   * 세션 TTL을 3분 늘린다(한 원자 연산): kind 'user'는 사용자 1회 연장(sx 칸), 'checkout'은 결제 화면 진입 1회(sg 칸).
+   * 세션이 없거나 최대 체류·세션 TTL을 지났으면 GONE. 이미 같은 까닭을 썼으면 ALREADY(현재 시각 그대로). 늘릴 때 sel 칸을 min(최대 체류, sel+3분)으로 쓰고 idle 칸도 그 시각 이상으로 맞춘다.
+   * @throws RangeError jti가 키 조각 모양이 아니거나 kind가 user·checkout이 아님
+   * @throws SeatStoreUnavailable 좌석 Redis 일시 장애·메모리 부족
+   * @throws Error sel·max 칸이 망가짐(PEAKET_CORRUPT_KEY)
+   */
+  extendSession(jti: string, kind: 'user' | 'checkout', o?: SeatCallOptions): Promise<{ kind: 'OK'; sessionExpiresAtMs: number } | { kind: 'ALREADY'; sessionExpiresAtMs: number } | { kind: 'GONE' }>;
 
   /**
    * 좌석 화면 행동 요약을 냈다는 표시 bs를 처음 한 번만 잡는다(한 원자 연산, ADR-0249 결정 6). 세션이 없으면 아무것도 만들지 않는다.
@@ -693,15 +707,26 @@ export interface PurchaseSessionStore {
   end(jti: string, o?: SeatCallOptions): Promise<EndedSession | null>;
 
   /**
-   * 정리 점검(한 원자 연산): 세션 상태가 없으면 GONE, 지금 ≥ 최대 체류면 지우고 MAX_STAY로 ENDED, Paying이면 LIVE(다음 점검 = min(최대 체류, 지금 + 유휴 5분): 결제 실패로 Active에 돌아와도 유휴 정리가 밀리지 않게 5분마다 다시 본다),
-   * 지금 ≥ 유휴 시한이면 지우고 IDLE로 ENDED, 아니면 LIVE(다음 점검 = min(최대 체류, 유휴 시한)). LIVE는 아무것도 바꾸지 않는다.
+   * 정리 점검(한 원자 연산): 세션 상태가 없으면 GONE, 지금 ≥ 최대 체류·세션 TTL이면 지우고 MAX_STAY로 ENDED, Paying이면 LIVE(다음 점검 = min(최대 체류, 지금 + 유휴 5분)).
+   * 화면을 숨긴 뒤 유예(기본 SESSION_ABSENT_GRACE_MS)가 지났거나, 보이는 화면의 하트비트가 임대(기본 SESSION_PRESENCE_LEASE_MS) 동안 없으면 지우고 LEFT로 ENDED,
+   * 지금 ≥ 유휴 시한이면 지우고 IDLE로 ENDED, 아니면 LIVE(다음 점검 = min(최대 체류, 유휴 시한, 프레즌스 기한)). LIVE는 아무것도 바꾸지 않는다.
+   * 프레즌스 필드가 없는 기존 세션은 새 검사를 하지 않는다.
    * @throws RangeError jti가 키 조각 모양이 아님
    * @throws SeatStoreUnavailable 좌석 Redis 일시 장애·메모리 부족
    * 판매 일시정지 유휴 시계(ADR-0365 결정 8, 상태 기계 T11): o.idlePaused이면 최대 체류만 보고 유휴로 끝내지 않는다(LIVE, 다음 점검 = min(최대 체류, 지금 + 유휴 5분)).
    * o.idleFloorMs가 있고 유휴 시한이 그보다 이르면 먼저 유휴 시한을 그 값으로 다시 쓴다(정지가 풀린 뒤 돌려주는 시간).
    * @throws Error 세션 상태의 max·idle 칸이 망가짐(PEAKET_CORRUPT_KEY)
    */
-  sweep(jti: string, o?: SeatCallOptions & SweepIdleOptions): Promise<SweepSessionResult>;
+  sweep(jti: string, o?: SeatCallOptions & SweepIdleOptions & PresenceTimingOptions): Promise<SweepSessionResult>;
+
+  /**
+   * 화면 가시성·하트비트(한 원자 연산). 세션의 회차가 eventId와 다르면 MISMATCH, 세션이 없거나 최대 체류·세션 TTL을 지났으면 GONE.
+   * visible이면 `away`·`awayUntil`을 지우고 `seen`을 지금으로 쓴다. visible이 아니면 `away='1'`·`awayUntil=지금+유예`를 쓴다(Paying은 away를 쓰지 않는다).
+   * LIVE면 nextCheckMs = min(최대 체류, 세션 TTL, 지금 + 유예/임대/유휴 5분 가운데 맞는 기한).
+   * @throws RangeError jti·eventId가 키 조각 모양이 아니거나 visible이 boolean이 아님
+   * @throws SeatStoreUnavailable 좌석 Redis 일시 장애·메모리 부족
+   */
+  presence(jti: string, eventId: string, visible: boolean, o?: SeatCallOptions & PresenceTimingOptions): Promise<PresenceResult>;
 
   /**
    * Paying 표시를 쓴다(한 원자 연산, T5·T8): paying true면 `pay` 칸을 '1'로 쓰고, false면 칸을 지우고 유휴 시한을 지금 + 5분으로 다시 쓴다.
@@ -883,6 +908,11 @@ export const SEAT_SALES = Symbol('purchase.SeatSales');
  * 같은 호출을 두 번 해도 두 번째는 0행을 바꾼다(멱등). purchase DB가 늦거나 끊기면 던진다(좌석을 잡았다고 답하지 않는다).
  */
 export interface SeatSales {
+  /**
+   * 입장 확정 전 한도 확인용 읽기(선택 구현): purchase_quota.used. 행이 없으면 undefined.
+   * 계약·DB 오류는 던진다(부르는 쪽이 UNAVAILABLE로 답하고 queue-svc는 fail-open한다).
+   */
+  quotaUsed?(input: { accountId: string; eventId: string }): Promise<number | undefined>;
   /**
    * 결제 접수 예약: 한도 행을 조건부로 올리고(used + 좌석 수 <= limit) 좌석을 정렬 순서로 PENDING 삽입한다. 한 좌석이라도 활성 판매 행이 있으면 모두 되돌린다.
    * @throws RangeError 입력 모양이 틀림(좌석 ID가 소문자 UUID가 아님·중복·0개나 11개 이상, 한도가 양의 정수가 아님). 아무것도 부르지 않는다

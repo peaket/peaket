@@ -154,6 +154,29 @@ test('저장소: 대기표·진입 값 읽고 쓰기, 꼴이 틀리거나 2일 �
   assert.equal(noStorage.deviceId(), undefined, '저장소를 못 쓰면 기기 ID 없음');
 });
 
+test('저장소: 입장 뒤 닫힌 탭에서 돌아올 재입장 대기표를 localStorage에 만료 시각과 함께 두고, 만료되면 버린다', () => {
+  let now = 1_000_000;
+  const local = memory();
+  const session = memory();
+  const s = createStore('e1', local, session, () => now, (n) => new Uint8Array(n).fill(7));
+  assert.equal(s.readResume(), null);
+  s.saveResume({ queueTicket: 'qt' }, now + 60_000);
+  assert.deepEqual(JSON.parse(local.getItem('peaket.queue.e1.resume')), { queueTicket: 'qt', untilMs: now + 60_000, savedAt: now });
+  assert.deepEqual(s.readResume(), { queueTicket: 'qt', untilMs: now + 60_000 });
+  s.saveResume({ lobbyToken: 'lb' }, now + 60_000);
+  assert.deepEqual(s.readResume(), { lobbyToken: 'lb', untilMs: now + 60_000 }, '로비 참가 토큰도 같은 자리에 둔다');
+  local.setItem('peaket.queue.e1.resume', JSON.stringify({ queueTicket: 'qt', lobbyToken: 'lb', untilMs: now + 1000, savedAt: now }));
+  assert.equal(s.readResume(), null, '대기표가 둘 다 있으면 쓰지 않는다');
+  s.saveResume({ queueTicket: 'qt' }, now + 1000);
+  assert.ok(s.readResume());
+  now += 1001;
+  assert.equal(s.readResume(), null, '만료 시각이 지나면 쓰지 않는다');
+  assert.equal(local.getItem('peaket.queue.e1.resume'), null, '만료된 값은 지운다');
+  s.saveResume({ queueTicket: 'qt' }, now + 60_000);
+  s.clearAll();
+  assert.deepEqual([local.getItem('peaket.queue.e1'), local.getItem('peaket.queue.e1.resume'), s.readResume()], [null, null, null]);
+});
+
 test('시계: serverTimeMs 표본 가운데 왕복이 가장 짧은 것으로 보정하고 30분 둔다', () => {
   let dev = 10_000;
   const local = memory();

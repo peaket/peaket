@@ -47,6 +47,17 @@ const lockedRows = (eventId: string, orderId: string, seatIds: readonly string[]
 export class DrizzleSeatSales implements SeatSales {
   constructor(private readonly database: Database) {}
 
+  async quotaUsed(input: { accountId: string; eventId: string }): Promise<number | undefined> {
+    const r = await this.database.db.execute(sql`
+      select used from purchase_quota
+      where account_id = ${input.accountId}::uuid and event_id = ${input.eventId}::uuid`);
+    const row = r.rows[0] as { used?: unknown } | undefined;
+    if (!row) return undefined;
+    const used = Number(row.used);
+    if (!Number.isSafeInteger(used) || used < 0) throw new Error('purchase_quota.used가 0 이상의 정수가 아니다');
+    return used;
+  }
+
   async reserve(input: ReserveInput): Promise<ReserveResult> {
     const checked = checkedReserve(input);
     // 좌석 수가 한도보다 크면 DB에 가지 않는다(행을 새로 넣는 길에서 CHECK 제약이 먼저 터지지 않게 하는 이유도 된다)

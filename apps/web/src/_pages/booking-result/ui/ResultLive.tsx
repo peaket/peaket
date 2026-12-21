@@ -172,6 +172,7 @@ function Confirmed({ orderId, head, tickets }: { orderId: string; head: Head | n
 
 function Body({ value, ctx, orderId, head, tickets, eventId }: { value: string; ctx: ResultContext; orderId: string; head: Head | null; tickets: readonly TicketLine[]; eventId: string }) {
   const seatsHref = `/booking/${encodeURIComponent(eventId)}/seats`;
+  const queueHref = `/queue/${encodeURIComponent(eventId)}`;
   const ordersHref = `/my/orders/${encodeURIComponent(orderId)}`;
   // 안내 글도 낭독 영역 안에 둔다(상태가 바뀔 때 제목과 함께 읽힌다)
   const center = (id: string, tone: string, icon: string, title: string, role: 'alert' | 'status', lead: ReactNode, extra: ReactNode, top = TOP) => (
@@ -315,8 +316,8 @@ function Body({ value, ctx, orderId, head, tickets, eventId }: { value: string; 
         '결제하지 않아 주문이 끝났습니다',
         'alert',
         <p className="t-md">요금은 청구되지 않았습니다</p>,
-        <Link className="btn btn-primary btn-lg btn-block" href={seatsHref}>
-          좌석 다시 고르기
+        <Link className="btn btn-primary btn-lg btn-block" href={queueHref}>
+          대기열로 돌아가기
         </Link>,
       );
     default:

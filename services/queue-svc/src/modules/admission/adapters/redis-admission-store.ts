@@ -5,7 +5,7 @@ import { type HotRedis, redisScript } from '@peaket/platform';
 import { guard, keys, QUEUE_REDIS } from '../../entry/index.js';
 import { DEFAULT_TARGET, FIRST_USE_MS, MAX_STAY_MS, NOT_YET_MAX_MS, NOT_YET_MIN_MS, RATE_WINDOW_SEC, SOON_RETRY_MAX_SEC, SOON_RETRY_MIN_SEC, type AdmitResult, type Claim, type LobbySeat, type Precheck } from '../domain/admission.js';
 import type { AdmissionStore } from '../domain/ports.js';
-import { ADMIT_LUA, CLAIM_LUA, ELIGIBILITY_LISTS_LUA, EXPIRE_LUA, LOBBY_STATE_LUA, MARK_REMOVED_LUA, PRECHECK_LUA, SETTLE_LUA } from './admission-lua.js';
+import { ADMIT_LUA, CLAIM_LUA, CLEAR_ADM_LUA, ELIGIBILITY_LISTS_LUA, EXPIRE_LUA, LOBBY_STATE_LUA, MARK_REMOVED_LUA, PRECHECK_LUA, SETTLE_LUA } from './admission-lua.js';
 
 export const admissionKeys = {
   ...keys,
@@ -23,6 +23,8 @@ export const admissionKeys = {
   slotOf: (e: string) => `q:{event:${e}}:slot_of`,
   /** 처음 요청을 센 번호의 비트맵(ADR-0183) */
   req: (e: string) => `q:{event:${e}}:req`,
+  /** 입장 토큰 jti → '{대기표 해시}|{번호}|{pid,pid}'. 구매 세션 종료 때 q:adm을 정리하는 표 */
+  admLink: (e: string) => `q:{event:${e}}:adm_link`,
 };
 const k = admissionKeys;
 
@@ -30,6 +32,7 @@ const PRECHECK = redisScript(PRECHECK_LUA);
 const CLAIM = redisScript(CLAIM_LUA);
 const ADMIT = redisScript(ADMIT_LUA);
 const SETTLE = redisScript(SETTLE_LUA);
+const CLEAR_ADM = redisScript(CLEAR_ADM_LUA);
 const EXPIRE = redisScript(EXPIRE_LUA);
 const LOBBY_STATE = redisScript(LOBBY_STATE_LUA);
 const MARK_REMOVED = redisScript(MARK_REMOVED_LUA);
@@ -43,6 +46,16 @@ const opt = (v: unknown): number | undefined => {
 };
 /** REMOVED의 둘째 칸: 'BLOCKED'면 확장 칸, 빈 글자(또는 없음)면 칸 없음 */
 const removed = (why: unknown): { kind: 'REMOVED'; removeReason?: 'BLOCKED' } => (why !== undefined && str(why) === 'BLOCKED' ? { kind: 'REMOVED', removeReason: 'BLOCKED' } : { kind: 'REMOVED' });
+
+/** q:{event:E}:adm_link 값 '{대기표 해시}|{번호}|{pid,pid}'. 모양이 틀리면 null */
+function parseAdmLink(v: string): { ticketHash: string; seq: number; pids: string[] } | null {
+  const [ticketHash, seqText, pidText] = v.split('|');
+  if (!ticketHash || !seqText || !pidText) return null;
+  const seq = Number(seqText);
+  const pids = pidText.split(',').filter(Boolean);
+  if (!Number.isSafeInteger(seq) || seq < 1 || pids.length === 0) return null;
+  return { ticketHash, seq, pids };
+}
 
 @Injectable()
 export class RedisAdmissionStore implements AdmissionStore {
@@ -183,8 +196,27 @@ export class RedisAdmissionStore implements AdmissionStore {
     return Number(str(await guard(this.redis.command(['ZADD', key, 'XX', 'GT', 'CH', String(i.maxStayUntilMs), i.jti], { key })))) === 1;
   }
 
+  async remember(i: { eventId: string; jti: string; ticketHash: string; pids: readonly string[]; seq: number }): Promise<void> {
+    const key = k.admLink(i.eventId);
+    await guard(this.redis.command(['HSET', key, i.jti, `${i.ticketHash}|${i.seq}|${i.pids.join(',')}`], { key }));
+  }
+
   async sessionEnded(i: { eventId: string; jti: string }): Promise<boolean> {
-    const key = k.slots(i.eventId);
-    return Number(str(await guard(this.redis.command(['ZREM', key, i.jti], { key })))) === 1;
+    const e = i.eventId;
+    const linkKey = k.admLink(e);
+    const raw = await guard(this.redis.command(['HGET', linkKey, i.jti], { key: linkKey }));
+    const link = raw === null || raw === undefined ? null : parseAdmLink(str(raw));
+    const slotKey = k.slots(e);
+    const removed = Number(str(await guard(this.redis.command(['ZREM', slotKey, i.jti], { key: slotKey })))) === 1;
+    if (!link) return removed;
+    const slotOfKey = k.slotOf(e);
+    const cur = str(await guard(this.redis.command(['HGET', slotOfKey, link.ticketHash], { key: slotOfKey })));
+    // 이 세션이 그 대기표의 현재 입장일 때만 사람 슬롯을 지운다(같은 사람이 새 대기표로 받은 기록은 남긴다)
+    if (cur === i.jti) {
+      for (const pid of link.pids) await guard(this.redis.evalScript(CLEAR_ADM, [k.adm(pid, e)], [link.ticketHash]));
+      await guard(this.redis.command(['HDEL', slotOfKey, link.ticketHash], { key: slotOfKey }));
+    }
+    await guard(this.redis.command(['HDEL', linkKey, i.jti], { key: linkKey }));
+    return removed;
   }
 }

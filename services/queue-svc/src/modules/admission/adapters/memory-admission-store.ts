@@ -35,6 +35,8 @@ export class MemoryAdmissionDb {
   admits = (e: string) => this.#of('admits', e, () => new Map<string, string>());
   /** 대기표 해시 → 입장 자리 jti */
   slotOf = (e: string) => this.#of('slotOf', e, () => new Map<string, string>());
+  /** 입장 토큰 jti → '{대기표 해시}|{번호}|{pid,pid}' */
+  admLink = (e: string) => this.#of('admLink', e, () => new Map<string, string>());
   /** 처음 요청을 센 번호 */
   req = (e: string) => this.#of('req', e, () => new Set<number>());
   /** 판매 자격 명단 사본: 명단 키 → 계정 ID 집합(입장 토큰 `lst` 시험용, ADR-0265 결정 7) */
@@ -255,7 +257,28 @@ export class MemoryAdmissionStore implements AdmissionStore {
     return true;
   }
 
+  async remember(i: { eventId: string; jti: string; ticketHash: string; pids: readonly string[]; seq: number }): Promise<void> {
+    this.db.admLink(i.eventId).set(i.jti, `${i.ticketHash}|${i.seq}|${i.pids.join(',')}`);
+  }
+
   async sessionEnded(i: { eventId: string; jti: string }): Promise<boolean> {
-    return this.db.slots(i.eventId).delete(i.jti);
+    const e = i.eventId;
+    const links = this.db.admLink(e);
+    const raw = links.get(i.jti);
+    const removed = this.db.slots(e).delete(i.jti);
+    if (raw) {
+      links.delete(i.jti);
+      const [ticketHash, , pidText] = raw.split('|');
+      const pids = (pidText ?? '').split(',').filter(Boolean);
+      if (ticketHash && this.db.slotOf(e).get(ticketHash) === i.jti) {
+        for (const pid of pids) {
+          const key = `${pid}|${e}`;
+          const v = this.db.adm.get(key);
+          if (v === ticketHash || v?.startsWith(`${ticketHash}:`)) this.db.adm.delete(key);
+        }
+        this.db.slotOf(e).delete(ticketHash);
+      }
+    }
+    return removed;
   }
 }

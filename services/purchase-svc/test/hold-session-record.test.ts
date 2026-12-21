@@ -70,13 +70,16 @@ async function world(o: WorldOptions = {}) {
   const calls: Array<{ jti: string; holdId: string; seatIds: string[] }> = [];
   /** recordHold의 넷째 인자(호출 마감 선택값)를 부른 차례대로 */
   const opts: unknown[] = [];
+  /** recordHold의 다섯째 인자(홀드 만료 시각)를 부른 차례대로 */
+  const expiries: Array<number | undefined> = [];
   const warns: WarnCall[] = [];
   const logger = { warn: (obj: object, msg: string) => warns.push({ obj: obj as Record<string, unknown>, msg }) };
   const holds: SessionHolds = {
-    recordHold: async (jti, holdId, seatIds, opt) => {
+    recordHold: async (jti, holdId, seatIds, opt, idleUntilMs) => {
       calls.push({ jti, holdId, seatIds: [...seatIds] });
       opts.push(opt);
-      return o.recordHold ? o.recordHold() : sessionStore.recordHold(jti, holdId, seatIds);
+      expiries.push(idleUntilMs);
+      return o.recordHold ? o.recordHold() : sessionStore.recordHold(jti, holdId, seatIds, opt, idleUntilMs);
     },
   };
   if (o.holdTakes) {
@@ -91,7 +94,7 @@ async function world(o: WorldOptions = {}) {
   const run = (seatIds: readonly string[], c: Partial<HoldCommand> = {}) =>
     uc.execute({ eventId, accountId: ACCOUNT_A, purchaseSessionId: 'ps-a', idempotencyKey: randomUUID(), body: { seatIds }, ...c });
   const asB = (seatIds: readonly string[], c: Partial<HoldCommand> = {}) => run(seatIds, { accountId: ACCOUNT_B, purchaseSessionId: 'ps-b', ...c });
-  return { clock, inner, sessionStore, calls, opts, warns, attempts, eventId, uc, run, asB, ev: () => inner.db.event(eventId) };
+  return { clock, inner, sessionStore, calls, opts, expiries, warns, attempts, eventId, uc, run, asB, ev: () => inner.db.event(eventId) };
 }
 
 /** 시도 기록의 firstHeldInSession 칸이 없는지(값 undefined로 남은 칸도 없는 것이다) */
@@ -111,6 +114,7 @@ describe('HoldSeats: 새 홀드의 구매 세션 기록', () => {
     const w = await world();
     const first = await w.run(['A02', 'A01']);
     expect(w.calls).toEqual([{ jti: 'ps-a', holdId: first.holdId, seatIds: ['A01', 'A02'] }]);
+    expect(w.expiries).toEqual([Date.parse(first.expiresAt)]);
     expect(first.seatIds).toEqual(['A01', 'A02']);
     expect(w.attempts.records).toHaveLength(1);
     expect(w.attempts.records[0]).toMatchObject({ result: 'HELD', purchaseSessionId: 'ps-a', seatIds: ['A02', 'A01'], heldAtMs: NOW, firstHeldInSession: true });

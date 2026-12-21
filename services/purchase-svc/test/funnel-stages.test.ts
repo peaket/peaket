@@ -87,11 +87,13 @@ class FirstHoldMarkFailingStore implements PurchaseSessionStore {
   claimSeatBehavior: PurchaseSessionStore['claimSeatBehavior'] = (jti, o) => this.inner.claimSeatBehavior(jti, o);
   end: PurchaseSessionStore['end'] = (jti, o) => this.inner.end(jti, o);
   sweep: PurchaseSessionStore['sweep'] = (jti, o) => this.inner.sweep(jti, o);
+  presence: PurchaseSessionStore['presence'] = (jti, eventId, visible, o) => this.inner.presence(jti, eventId, visible, o);
   setPaying: PurchaseSessionStore['setPaying'] = (jti, paying, o) => this.inner.setPaying(jti, paying, o);
-  recordHold: PurchaseSessionStore['recordHold'] = async (jti, holdId, seatIds, o) => {
+  recordHold: PurchaseSessionStore['recordHold'] = async (jti, holdId, seatIds, o, idleUntilMs) => {
     if (this.failing) throw new SeatStoreUnavailable(new Error(`down s:session:{${jti}}`), 'unavailable');
-    return this.inner.recordHold(jti, holdId, seatIds, o);
+    return this.inner.recordHold(jti, holdId, seatIds, o, idleUntilMs);
   };
+  extendSession: PurchaseSessionStore['extendSession'] = (jti, kind, o) => this.inner.extendSession(jti, kind, o);
   async markFirstHold(eventId: string, sessionKey: string): Promise<boolean> {
     if (this.failing) throw new SeatStoreUnavailable(new Error(`down s:session:{${sessionKey}}`), 'unavailable');
     if (!this.inner.markFirstHold) throw new Error('메모리 구매 세션 저장소에 markFirstHold가 없다');

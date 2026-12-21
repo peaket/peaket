@@ -124,11 +124,19 @@ export class StoredPurchaseSessions implements PurchaseSessionAccess {
       }
     }
     if (!s || s.accountId !== principal.accountId || s.loginSessionId !== principal.sessionId) return undefined;
-    if (this.deps.clock.now() >= s.maxStayUntilMs) return undefined;
+    if (this.deps.clock.now() >= s.maxStayUntilMs || this.deps.clock.now() >= s.sessionExpiresAtMs) return undefined;
     const client = parseClientEphemeralKey(s.clientKey);
     if (!client) return undefined;
-    // 같은 요청의 홀드가 세션을 다시 읽지 않게 인증 때 읽은 값을 요청에 붙인다(BAT-028). 최대 체류 경계도 함께 넘겨 홀드가 다시 본다
-    const info: ResolvedPurchaseSessionInfo = { sessionId: s.sessionId, accountId: s.accountId, eventId: s.eventId, journeyId: s.journeyId, maxStayUntilMs: s.maxStayUntilMs };
+    // 같은 요청의 홀드가 세션을 다시 읽지 않게 인증 때 읽은 값을 요청에 붙인다(BAT-028). 최대 체류·세션 TTL 경계도 함께 넘겨 홀드가 다시 본다
+    const info: ResolvedPurchaseSessionInfo = {
+      sessionId: s.sessionId,
+      accountId: s.accountId,
+      eventId: s.eventId,
+      journeyId: s.journeyId,
+      maxStayUntilMs: s.maxStayUntilMs,
+      sessionExpiresAtMs: s.sessionExpiresAtMs,
+      sessionExtended: s.sessionExtended,
+    };
     (request as unknown as Record<symbol, ResolvedPurchaseSessionInfo | undefined>)[PURCHASE_SESSION_INFO] = info;
     const secrets = this.deps.ecdh.sharedSecrets(client.key).map((s) => purchaseRequestKey(s, jti));
     return { ref: jti, key: secrets[0]!, ...(secrets.length > 1 ? { keys: secrets } : {}) };
@@ -142,7 +150,15 @@ export class StoredPurchaseSessions implements PurchaseSessionAccess {
   async get(sessionId: string): Promise<PurchaseSessionInfo | undefined> {
     if (typeof sessionId !== 'string' || !KEY_PART.test(sessionId)) return undefined;
     const s = await this.deps.store.read(sessionId).catch(sanitizedOnly);
-    if (!s || this.deps.clock.now() >= s.maxStayUntilMs) return undefined;
-    return { sessionId: s.sessionId, accountId: s.accountId, eventId: s.eventId, journeyId: s.journeyId, ...(s.priorityGrantId !== undefined ? { priorityGrantId: s.priorityGrantId } : {}) };
+    if (!s || this.deps.clock.now() >= s.maxStayUntilMs || this.deps.clock.now() >= s.sessionExpiresAtMs) return undefined;
+    return {
+      sessionId: s.sessionId,
+      accountId: s.accountId,
+      eventId: s.eventId,
+      journeyId: s.journeyId,
+      sessionExpiresAtMs: s.sessionExpiresAtMs,
+      sessionExtended: s.sessionExtended,
+      ...(s.priorityGrantId !== undefined ? { priorityGrantId: s.priorityGrantId } : {}),
+    };
   }
 }

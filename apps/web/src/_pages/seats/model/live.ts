@@ -74,6 +74,21 @@ export function admissionExpiryMs(token: string): number {
   }
 }
 
+/**
+ * 구매 세션의 안전 상한(벽시계 ms, openapi AdmissionResult.purchaseSessionExpiresAt). 화면의 세션 시한(25분 + 연장·결제 진입 3분)과 홀드 시한(7+3분)은
+ * 각각 따로 세고, 이 값은 세션 키의 최종 수명이다. 응답 값이 없거나 틀리면 입장 토큰의 `exp`를 보고, 그것도 없으면 받은 때 + 45분 [가정]으로 맞춘다.
+ */
+export function admissionExpiresAtMs(adm: Pick<StoredAdmission, 'admissionToken' | 'purchaseSessionExpiresAt' | 'receivedAt'>): number | null {
+  if (adm.purchaseSessionExpiresAt) {
+    const exp = Date.parse(adm.purchaseSessionExpiresAt);
+    if (Number.isFinite(exp)) return exp;
+  }
+  const tokenExp = admissionExpiryMs(adm.admissionToken);
+  if (Number.isFinite(tokenExp)) return tokenExp;
+  if (typeof adm.receivedAt === 'number' && Number.isFinite(adm.receivedAt)) return adm.receivedAt + 45 * 60_000;
+  return null;
+}
+
 /** 위쪽 연결 배너(§5.10 'Degraded 문구'). reconnecting이면 복구 중, live에서 BatchInterval 1000이면 지연 표시다 */
 export interface ConnectionBanner {
   tone: 'warning';
@@ -187,9 +202,9 @@ export function createGesture() {
   };
 }
 
-/** 예매 흐름이 새 좌석을 고를 수 있는 상태인가(booking-machine이 새 좌석의 TOGGLE을 받는 상태, ADR-0236) */
+/** 예매 흐름이 좌석을 클릭할 수 있는 상태인가(즉시 홀드/해제: selecting·held·amending, ADR-0236) */
 export function canPick(value: unknown): boolean {
-  return value === 'selecting' || value === 'paused';
+  return value === 'selecting' || value === 'held' || value === 'amending';
 }
 
 /** 마우스 올림 위치를 Worker에 보낸다: 누르지 않은 마우스·펜이고 고를 수 있는 동안만. 그렇지 않게 되면 한 번만 지운다(ADR-0236) */

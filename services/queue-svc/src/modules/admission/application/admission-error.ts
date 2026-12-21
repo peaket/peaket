@@ -4,6 +4,8 @@ export type AdmissionErrorCode =
   | 'TICKET_INVALID'
   | 'PRIORITY_GRANT_NOT_FOUND'
   | 'BOOKING_RESTRICTED'
+  /** 그 회차 1인 한도를 이미 채웠다(409 purchase-limit-exceeded). 입장 자리를 잡지 않는다 */
+  | 'PURCHASE_LIMIT_EXCEEDED'
   | 'IDENTITY_VERIFICATION_REQUIRED'
   | 'DUPLICATE_ADMISSION'
   | 'SALE_ENDED'

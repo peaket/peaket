@@ -10,6 +10,7 @@ import {
   OPEN_SESSION_LUA,
   RedisPurchaseSessionStore,
   RedisSessionStartedLog,
+  SELECTION_BUDGET_MS,
   SESSION_KEY_GRACE_MS,
   SESSION_STARTED_KEEP_MS,
   SESSION_STARTED_TYPE,
@@ -105,9 +106,10 @@ describe('RedisPurchaseSessionStore (키와 수명)', () => {
       jny: i.journeyId,
       cpk: CLIENT_KEY,
       seq: '0',
-      idle: String(r.startedAtMs + 5 * 60_000),
+      idle: String(r.startedAtMs + SELECTION_BUDGET_MS),
       started: String(r.startedAtMs),
       max: String(i.expiresAtMs),
+      sel: String(r.startedAtMs + SELECTION_BUDGET_MS),
       prio: 'grant-1',
     });
     expect(await pexpireTime(redis, marker)).toBe(i.reissueUntilMs + SESSION_KEY_GRACE_MS);
@@ -378,14 +380,14 @@ import {
 } from '../src/modules/inventory/index.js';
 import { type EndHarness, sessionEndCases } from '../test/session-end-cases.js';
 
-/** 세션 상태의 유휴 시한 칸을 직접 쓰는 시험 전용 도구를 더한 도구(유휴 5분을 실제로 기다릴 수 없다) */
+/** 세션 TTL 칸(sel)을 직접 쓰는 시험 전용 도구를 더한 도구(25분을 실제로 기다릴 수 없다) */
 function endHarness(r: HotRedis = redis): EndHarness {
   return {
     ...harness(r),
-    setIdle: async (jti, ms) => {
+    setDeadline: async (jti, ms) => {
       const key = sessionKeys.session(jti);
-      if (Number(await r.command(['EXISTS', key], { key })) !== 1) throw new Error('세션이 있을 때만 유휴 시한 칸을 쓴다');
-      await r.command(['HSET', key, 'idle', String(ms)], { key });
+      if (Number(await r.command(['EXISTS', key], { key })) !== 1) throw new Error('세션이 있을 때만 세션 TTL 칸을 쓴다');
+      await r.command(['HSET', key, 'sel', String(ms)], { key });
     },
   };
 }
@@ -421,7 +423,7 @@ describe('RedisPurchaseSessionStore.end·sweep·setPaying (종료·정리 계약
     expect(await exists(redis, sessionKeys.marker(ghost))).toBe(false);
   });
 
-  test('QT11_sweep: LIVE는 칸도 키 수명도 바꾸지 않고, 끝낼 때(MAX_STAY·IDLE)는 세션 상태 키만 지운다(표지 그대로, 회차 Stream·정리 색인은 건드리지 않는다: 사건은 appendEnded가 따로 더한다) [ASVS v5.0.0-9.2.1]', async () => {
+  test('QT11_sweep: LIVE는 칸도 키 수명도 바꾸지 않고, 끝낼 때(MAX_STAY)는 세션 상태 키만 지운다(표지 그대로, 회차 Stream·정리 색인은 건드리지 않는다: 사건은 appendEnded가 따로 더한다) [ASVS v5.0.0-9.2.1]', async () => {
     const h = endHarness();
     const eventId = eventOf();
     const live = newJti();
@@ -434,8 +436,8 @@ describe('RedisPurchaseSessionStore.end·sweep·setPaying (종료·정리 계약
     expect(await allFields(redis, live)).toEqual(before);
     expect(await pexpireTime(redis, session(live))).toBe(expireAt);
 
-    // 유휴로 끝낸다
-    await h.setIdle!(live, h.now() - 1_000);
+    // 세션 TTL로 끝낸다
+    await h.setDeadline!(live, h.now() - 1_000);
     expect((await h.store.sweep(live)).kind).toBe('ENDED');
     expect(await exists(redis, session(live))).toBe(false);
     expect(await exists(redis, sessionKeys.marker(live))).toBe(true);
@@ -452,7 +454,7 @@ describe('RedisPurchaseSessionStore.end·sweep·setPaying (종료·정리 계약
     expect(await exists(redis, seatKeys.sessions(eventId))).toBe(false);
   });
 
-  test('POL009_ADR0183_11_setPaying(true)는 pay 칸 하나만 "1"로 더하고(유휴 시한을 바꾸지 않는다), setPaying(false)는 pay 칸을 지우고 idle 칸만 지금 + 5분으로 다시 쓴다. 세션 키 수명은 둘 다 그대로다', async () => {
+  test('POL009_ADR0183_11_setPaying(true)는 pay 칸 하나만 "1"로 더하고(유휴 시한을 바꾸지 않는다), setPaying(false)는 pay 칸을 지우고 idle 칸을 세션 TTL 이상으로 다시 쓴다. 세션 키 수명은 둘 다 그대로다', async () => {
     const h = endHarness();
     const jti = newJti();
     const i = openInput(h, jti);
@@ -472,8 +474,7 @@ describe('RedisPurchaseSessionStore.end·sweep·setPaying (종료·정리 계약
     const after = await allFields(redis, jti);
     expect(Object.keys(after)).not.toContain('pay');
     expect({ ...after, idle: '' }).toEqual({ ...before, idle: '' });
-    expect(Number(after.idle)).toBeGreaterThan(Number(before.idle));
-    expect(Math.abs(Number(after.idle) - (h.now() + SESSION_IDLE_MS))).toBeLessThanOrEqual(3_000);
+    expect(Number(after.idle)).toBe(Number(before.sel));
     expect(await pexpireTime(redis, session(jti))).toBe(life);
   });
 
@@ -582,13 +583,13 @@ describe('종료·정리 Lua: 망가진 칸과 경계(PRF-138 시험 검토)', (
     expect(await exists(redis, session(jti))).toBe(true);
   });
 
-  test('POL009_정리 점검 Lua의 경계: 지금 ≥ 최대 체류와 지금 ≥ 유휴 시한이 같은 밀리초에서도 끝난다(>=). Redis 시각을 시험이 정할 수 없어 Lua 원문의 비교식을 고정한다', async () => {
-    expect(SWEEP_SESSION_LUA).toContain('if now >= max then');
+  test('POL009_정리 점검 Lua의 경계: 지금 ≥ 최대 체류·세션 TTL이나 유휴 시한에서 끝난다(>=). Redis 시각을 시험이 정할 수 없어 Lua 원문의 비교식을 고정한다', async () => {
+    expect(SWEEP_SESSION_LUA).toContain('if now >= max or now >= sel then');
     expect(SWEEP_SESSION_LUA).toContain('if now >= idle then');
-    // 최대 체류 검사가 Paying·판매 일시정지 검사보다 먼저다(Paying이거나 정지 중이어도 최대 체류에는 끝난다. F-02-1 ADR-0365 결정 8이 정지 갈래를 같은 줄에 더했다)
+    // 최대 체류·세션 TTL 검사가 Paying·판매 일시정지 검사보다 먼저다(Paying이거나 정지 중이어도 세션 TTL·최대 체류에는 끝난다)
     const live = SWEEP_SESSION_LUA.indexOf("if h[5] == '1' or ARGV[2] == '1' then");
     expect(live).toBeGreaterThan(-1);
-    expect(SWEEP_SESSION_LUA.indexOf('if now >= max then')).toBeLessThan(live);
+    expect(SWEEP_SESSION_LUA.indexOf('if now >= max or now >= sel then')).toBeLessThan(live);
   });
 });
 

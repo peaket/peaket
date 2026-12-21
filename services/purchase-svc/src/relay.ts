@@ -16,6 +16,7 @@ import {
   kafkaAuthFromEnv,
   loadOutboxRelayProcessConfig,
   loadPlatformConfig,
+  memoryLeaseApi,
   systemClock,
 } from '@peaket/platform';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
@@ -87,7 +88,8 @@ const relay = await startPurchaseRelay({
   catalog: new SeatMapEventCatalog({ files: source, seatMap }),
   outboxPublisher: kafkaOutboxPublisher(producer),
   tradePublisher: new KafkaTradeEventPublisher(producer),
-  leaseApi: inClusterLeaseApi(config.leaseName),
+  // 로컬 호스트 실행에는 쿠버네티스 API가 없으므로 프로세스 안 Lease를 쓴다(운영·파드 안은 inClusterLeaseApi)
+  leaseApi: (env === 'local' || env === 'ci') && !process.env.KUBERNETES_SERVICE_HOST ? memoryLeaseApi() : inClusterLeaseApi(config.leaseName),
   holder: config.pod,
   // 회차 취소 환불 반복이 읽는 환경 값(결제 HTTP·티켓 gRPC·정비 URL 등). 빠지면 relay-app이 시작하지 않는다
   env: process.env,

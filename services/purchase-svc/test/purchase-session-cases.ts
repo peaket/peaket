@@ -2,7 +2,7 @@
 // src/modules/inventory/adapters/purchase-session-lua.ts). 메모리 저장소(test/purchase-session.test.ts)와 실제 Valkey 8.1 Lua(test-int/purchase-session.int.test.ts)에 똑같이 돈다.
 // Lua 안의 시각은 Redis TIME이라 시험이 바꿀 수 없다. 그래서 시각이 걸린 사례는 짧은 기한(1~2초)을 주고 실제로 기다린다(메모리는 가짜 시계를 민다).
 import { expect, test } from 'vitest';
-import { type OpenSessionInput, type PurchaseSessionStore, SESSION_IDLE_MS, SESSION_STARTED_GRACE_MS } from '../src/modules/inventory/index.js';
+import { type OpenSessionInput, type PurchaseSessionStore, SESSION_STARTED_GRACE_MS, SESSION_TTL_MS } from '../src/modules/inventory/index.js';
 
 export interface SessionHarness {
   store: PurchaseSessionStore;
@@ -65,8 +65,11 @@ export function purchaseSessionStoreCases(make: () => Promise<SessionHarness> | 
       clientKey: CLIENT_KEY,
       lastSeq: 0,
       startedAtMs: r.startedAtMs,
-      idleUntilMs: r.startedAtMs + SESSION_IDLE_MS,
+      idleUntilMs: r.startedAtMs + SESSION_TTL_MS,
       maxStayUntilMs: i.expiresAtMs,
+      sessionExpiresAtMs: r.startedAtMs + SESSION_TTL_MS,
+      sessionExtended: false,
+      checkoutGraceUsed: false,
     });
     expect(s).not.toHaveProperty('priorityGrantId');
   });
@@ -237,7 +240,7 @@ export function purchaseSessionStoreCases(make: () => Promise<SessionHarness> | 
     expect(await h.store.read(jti)).toBeUndefined();
   });
 
-  test('ADR0183_8_일련번호를 올릴 때마다 유휴 시한이 지금 + 5분으로 다시 쓰인다(지우거나 넘기는 일은 이 단계 밖)', async () => {
+  test('일련번호를 올려도 세션 TTL은 그대로이고 idle 칸은 세션 TTL보다 이르지 않다. 번호를 올리지 못하면 아무것도 바꾸지 않는다', async () => {
     const h = await make();
     const jti = newJti();
     const r = await h.store.open(openInput(h, jti));
@@ -245,12 +248,36 @@ export function purchaseSessionStoreCases(make: () => Promise<SessionHarness> | 
     await h.pass(1_100);
     expect(await h.store.advance(jti, 1)).toBe(true);
     const s = (await h.store.read(jti))!;
-    expect(s.idleUntilMs).toBeGreaterThan(r.startedAtMs + SESSION_IDLE_MS);
-    expect(near(s.idleUntilMs, h.now() + SESSION_IDLE_MS, h.skewMs)).toBe(true);
+    expect(s.sessionExpiresAtMs).toBe(r.startedAtMs + SESSION_TTL_MS);
+    expect(s.idleUntilMs).toBeGreaterThanOrEqual(s.sessionExpiresAtMs);
     // 번호를 올리지 못한 요청은 유휴 시한을 바꾸지 않는다
     await h.pass(50);
     expect(await h.store.advance(jti, 1)).toBe(false);
     expect((await h.store.read(jti))?.idleUntilMs).toBe(s.idleUntilMs);
+  });
+
+  test('세션 시한 늘리기: user와 checkout은 각각 한 번 3분 늘리고, 이미 쓰면 ALREADY·최대 체류를 넘기지 않는다', async () => {
+    const h = await make();
+    const jti = newJti();
+    const i = openInput(h, jti);
+    expect((await h.store.open(i)).kind).toBe('CREATED');
+    const first = await h.store.extendSession(jti, 'user');
+    expect(first.kind).toBe('OK');
+    if (first.kind !== 'OK') return;
+    expect(near(first.sessionExpiresAtMs, h.now() + SESSION_TTL_MS + 3 * 60_000, h.skewMs)).toBe(true);
+    expect(await h.store.extendSession(jti, 'user')).toMatchObject({ kind: 'ALREADY', sessionExpiresAtMs: first.sessionExpiresAtMs });
+    const checkout = await h.store.extendSession(jti, 'checkout');
+    expect(checkout.kind).toBe('OK');
+    if (checkout.kind === 'OK') expect(checkout.sessionExpiresAtMs).toBeGreaterThan(first.sessionExpiresAtMs);
+    expect(await h.store.extendSession(jti, 'checkout')).toMatchObject({ kind: 'ALREADY' });
+    const limited = newJti();
+    const lim = openInput(h, limited, { expiresAtMs: h.now() + 1_500 });
+    expect((await h.store.open(lim)).kind).toBe('CREATED');
+    const capped = await h.store.extendSession(limited, 'user');
+    expect(capped).toEqual({ kind: 'OK', sessionExpiresAtMs: lim.expiresAtMs });
+    // 세션이 없으면 GONE이고, 잘못된 까닭은 RangeError다
+    expect(await h.store.extendSession(newJti(), 'user')).toEqual({ kind: 'GONE' });
+    await expect(h.store.extendSession(jti, 'other' as never)).rejects.toThrow(RangeError);
   });
 
   test('ADR0183_8_같은 jti로 다시 받은 입장 토큰(더 늦은 exp)으로 열면 REPLAY이고 최대 체류는 처음 값 그대로다: 세션 상태도 늘어나지 않는다(다시 받아 체류를 늘릴 수 없다)', async () => {
@@ -401,5 +428,47 @@ export function purchaseSessionStoreCases(make: () => Promise<SessionHarness> | 
     expect(await h.store.open(openInput(h, jti, { clientKey: undefined }))).toEqual({ kind: 'ENDED' });
     expect(await h.store.read(jti)).toBeUndefined();
     expect(await h.store.advance(jti, 1)).toBe(false);
+  });
+
+  test('구매 세션 프레즌스: 숨김 유예가 지나면 LEFT로 끝나고, 회차가 다르면 MISMATCH이며, 돌아오면 숨김을 취소한다', async () => {
+    const h = await make();
+    const timing = { absentGraceMs: 800, presenceLeaseMs: 4_000 };
+    const away = newJti();
+    expect((await h.store.open(openInput(h, away))).kind).toBe('CREATED');
+    expect(await h.store.presence(away, 'ev-other', false, timing)).toEqual({ kind: 'MISMATCH' });
+    const hidden = await h.store.presence(away, EVENT, false, timing);
+    expect(hidden.kind).toBe('LIVE');
+    if (hidden.kind === 'LIVE') expect(hidden.nextCheckMs).toBeGreaterThan(h.now() + timing.absentGraceMs - 100 - h.skewMs);
+    await h.pass(1_000);
+    expect(await h.store.sweep(away, timing)).toMatchObject({ kind: 'ENDED', reason: 'LEFT', eventId: EVENT, journeyId: JOURNEY });
+    expect(await h.store.read(away)).toBeUndefined();
+
+    const back = newJti();
+    expect((await h.store.open(openInput(h, back))).kind).toBe('CREATED');
+    expect((await h.store.presence(back, EVENT, false, { absentGraceMs: 1_500, presenceLeaseMs: 4_000 })).kind).toBe('LIVE');
+    await h.pass(500);
+    expect((await h.store.presence(back, EVENT, true, { absentGraceMs: 1_500, presenceLeaseMs: 4_000 })).kind).toBe('LIVE');
+    await h.pass(1_200);
+    expect(await h.store.sweep(back, { absentGraceMs: 1_500, presenceLeaseMs: 4_000 })).toMatchObject({ kind: 'LIVE' });
+  });
+
+  test('구매 세션 프레즌스: 보이는 화면의 하트비트 임대가 지나면 LEFT로 끝나고, Paying 세션은 프레즌스로 끝내지 않는다', async () => {
+    const h = await make();
+    const timing = { absentGraceMs: 800, presenceLeaseMs: 800 };
+    const stale = newJti();
+    expect((await h.store.open(openInput(h, stale))).kind).toBe('CREATED');
+    expect((await h.store.presence(stale, EVENT, true, timing)).kind).toBe('LIVE');
+    await h.pass(1_000);
+    expect(await h.store.sweep(stale, timing)).toMatchObject({ kind: 'ENDED', reason: 'LEFT' });
+
+    const paying = newJti();
+    expect((await h.store.open(openInput(h, paying))).kind).toBe('CREATED');
+    expect(await h.store.setPaying(paying, true, {})).toBe(true);
+    expect((await h.store.presence(paying, EVENT, false, timing)).kind).toBe('LIVE');
+    await h.pass(1_000);
+    expect(await h.store.sweep(paying, timing)).toMatchObject({ kind: 'LIVE' });
+    expect(await h.store.setPaying(paying, false, {})).toBe(true);
+    await h.pass(1_000);
+    expect(await h.store.sweep(paying, timing)).toMatchObject({ kind: 'ENDED', reason: 'LEFT' });
   });
 }

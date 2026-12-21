@@ -1,7 +1,7 @@
 // SCR-010 좌석 화면을 실제 좌석맵에 잇는 규칙(BUILD_ORDER HOT-350 ①, ADR-0224, docs/frontend.md §4.2.2·§5.2).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canPick, clearAdmission, createGesture, createHoverTracker, errorPhase, readAdmission, seatmapLayoutUrl, snapshotUrl, tierNames, tierRank, wheelFactor } from './live.ts';
+import { admissionExpiresAtMs, canPick, clearAdmission, createGesture, createHoverTracker, errorPhase, readAdmission, seatmapLayoutUrl, snapshotUrl, tierNames, tierRank, wheelFactor } from './live.ts';
 
 const store = (o) => ({ getItem: (k) => (k in o ? o[k] : null) });
 
@@ -43,6 +43,17 @@ test('SCR-010 등급 이름은 회차 가격표의 ID → 이름이다', () => {
   assert.equal(tierNames([]), undefined);
   assert.equal(Object.keys(tierNames(Array.from({ length: 20 }, (_, i) => ({ tierId: `t${i}`, name: 'n' })))).length, 16);
   assert.equal(tierNames([{ tierId: 'a', name: '가'.repeat(40) }]).a.length, 32);
+});
+
+test('SCR-010 구매 세션 남은 시간은 purchaseSessionExpiresAt을 쓰고, 없으면 입장 토큰 exp·받은 때+45분으로 맞춘다', () => {
+  const exp = '2026-12-18T10:45:00.000Z';
+  const expMs = Date.parse(exp);
+  assert.equal(admissionExpiresAtMs({ admissionToken: 'a.b.c', purchaseSessionExpiresAt: exp, receivedAt: 1 }), expMs);
+  assert.equal(admissionExpiresAtMs({ admissionToken: 'a.b.c', purchaseSessionExpiresAt: 'soon', receivedAt: 1_000 }), 1_000 + 45 * 60_000);
+  const token = `x.${Buffer.from(JSON.stringify({ exp: Math.floor(expMs / 1000) })).toString('base64url')}.y`;
+  assert.equal(admissionExpiresAtMs({ admissionToken: token }), expMs);
+  assert.equal(admissionExpiresAtMs({ admissionToken: 'not-a-jwt', receivedAt: 1_000 }), 1_000 + 45 * 60_000);
+  assert.equal(admissionExpiresAtMs({ admissionToken: 'not-a-jwt' }), null);
 });
 
 test('SCR-010 스냅샷 오류: 이름 없는 401은 갱신 뒤 한 번 더, 이름 있는 401·403은 예매 시간 끝, Retry-After가 있는 503·429는 자동으로 다시', () => {
@@ -101,9 +112,9 @@ test('SCR-010 휠 배율은 아래로 축소·위로 확대이고 한 번에 2�
   assert.ok(Math.abs(wheelFactor(3, 1) - wheelFactor(48, 0)) < 1e-9);
 });
 
-test('SCR-010 지도를 눌러 표시가 바뀌는 상태(ADR-0236): 홀드 중·홀드 뒤·세션 끝에는 마우스 올림 표시를 하지 않는다', () => {
-  for (const v of ['selecting', 'paused']) assert.equal(canPick(v), true, v);
-  for (const v of ['holding', 'held', 'saleEnded', 'ended', undefined]) assert.equal(canPick(v), false, String(v));
+test('SCR-010 지도를 눌러 표시가 바뀌는 상태(ADR-0236): 고르기·확정 홀드·좌석 변경 중에만 마우스 올림 표시를 한다', () => {
+  for (const v of ['selecting', 'held', 'amending']) assert.equal(canPick(v), true, v);
+  for (const v of ['holding', 'paused', 'saleEnded', 'ended', undefined]) assert.equal(canPick(v), false, String(v));
 });
 
 test('SCR-010 마우스 올림 위치 보내기(ADR-0236): 누르지 않은 마우스·펜만 보내고, 끌거나 고를 수 없게 되면 한 번만 지운다', () => {

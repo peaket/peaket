@@ -4,8 +4,24 @@ import { createHash } from 'node:crypto';
 import { KEY_PART, MAX_SEATS, SEAT_ID_PATTERN, SeatStoreUnavailable } from './hold.js';
 import { type SeatLuaErrorCode, seatLuaErrorOf } from './lua-errors.js';
 
-/** 유휴 시한: 구매 세션 요청마다 지금 + 5분 [가정]으로 다시 쓴다(queue-admission §6 '무활동 세션 만료 기준은 처음에 5분'). 넘긴 세션을 끝내는 일은 이 단계 밖 */
+/** 유휴 시한의 기본 길이. 세션 TTL이 이보다 길어 실제 세션 만료는 sel(세션 TTL)이 정한다 */
 export const SESSION_IDLE_MS = 5 * 60_000;
+/** 좌석 선택·홀드·결제를 합친 예매 세션의 절대 TTL(첫 사용부터 25분). 취소·재선점으로 초기화되지 않는다 */
+export const SESSION_TTL_MS = 25 * 60_000;
+/** 기존 이름(시험·문서가 쓴다). 뜻은 SESSION_TTL_MS와 같다 */
+export const SELECTION_BUDGET_MS = SESSION_TTL_MS;
+/** 연장·결제 진입에 더하는 시간(3분, 1회씩) */
+export const SESSION_GRACE_MS = 3 * 60_000;
+/** 보이는 화면의 존재 하트비트 주기(서버가 판정하지 않고 클라이언트가 보내는 간격) [가정] */
+export const SESSION_PRESENCE_HEARTBEAT_MS = 20_000;
+/** 화면을 숨긴 뒤 복귀를 기다리는 유예 [가정] */
+export const SESSION_ABSENT_GRACE_MS = 60_000;
+/** 보이는 화면의 하트비트가 끊긴 것으로 보는 생존 임대 [가정] */
+export const SESSION_PRESENCE_LEASE_MS = 90_000;
+/** 세션 시한을 늘리는 까닭: 사용자 1회 연장(user) 또는 결제 화면 진입(checkout) */
+export type SessionGraceKind = 'user' | 'checkout';
+/** 세션 시한 늘리기 결과 */
+export type SessionGraceResult = { kind: 'OK'; sessionExpiresAtMs: number } | { kind: 'ALREADY'; sessionExpiresAtMs: number } | { kind: 'GONE' };
 /** 세션 키·재사용 차단 표지의 수명 = 최대 체류(입장 토큰 exp) + 60초 [가정] */
 export const SESSION_KEY_GRACE_MS = 60_000;
 /** SESSION_STARTED가 처음 만든 Stream의 수명 = 최대 체류 + 1일 [가정] (홀드·만료 Lua가 건 더 늦은 수명은 둔다) */
@@ -87,10 +103,16 @@ export interface StoredSession {
   /** 마지막으로 받은 요청 일련번호(처음 0) */
   lastSeq: number;
   startedAtMs: number;
-  /** 유휴 시한(epoch ms) */
+  /** 유휴 시한(epoch ms). 세션 TTL보다 이르지 않다 */
   idleUntilMs: number;
   /** 최대 체류 시각(epoch ms) */
   maxStayUntilMs: number;
+  /** 예매 세션 TTL(epoch ms). 첫 사용 + 25분에 1회 연장·1회 결제 진입 3분이 더해질 수 있다 */
+  sessionExpiresAtMs: number;
+  /** 사용자 1회 연장을 썼는가 */
+  sessionExtended: boolean;
+  /** 결제 화면 진입 3분을 썼는가 */
+  checkoutGraceUsed: boolean;
   priorityGrantId?: string;
 }
 
@@ -173,11 +195,12 @@ export function assertStartedEntry(e: SessionStartedEntry): void {
 }
 
 /** 홀드 기록(PurchaseSessionStore.recordHold) 입력의 모양 검사. jti·holdId는 KEY_PART, 좌석 ID는 1~MAX_SEATS개이고 좌석 ID 모양. 틀리면 RangeError */
-export function assertHoldRecord(jti: string, holdId: string, seatIds: readonly string[]): void {
+export function assertHoldRecord(jti: string, holdId: string, seatIds: readonly string[], idleUntilMs?: number): void {
   assertJti(jti);
   if (!isKeyPart(holdId)) throw new RangeError('holdId가 키 조각 모양이 아니다');
   if (!Array.isArray(seatIds) || seatIds.length < 1 || seatIds.length > MAX_SEATS) throw new RangeError(`좌석 ID는 1~${MAX_SEATS}개여야 한다`);
   for (const id of seatIds) if (typeof id !== 'string' || !SEAT_ID_PATTERN.test(id)) throw new RangeError('좌석 ID가 좌석 ID 모양이 아니다');
+  if (idleUntilMs !== undefined && (!Number.isSafeInteger(idleUntilMs) || idleUntilMs <= 0)) throw new RangeError('idleUntilMs가 양의 안전한 정수가 아니다');
 }
 
 /** XADD에 넘길 이름·값 쌍(값은 모두 글). 순서: type, purchaseSessionId, admissionJti, journeyId, startedAtMs, maxStayUntilMs */
@@ -276,20 +299,37 @@ export interface PurchaseSessionEndedMessage {
   eventKey: string;
 }
 
-/**
- * 정리 점검(PurchaseSessionStore.sweep)의 결과. 저장소 시각(Redis TIME, 메모리는 주입 Clock)으로 가른다:
+/** 정리 점검(PurchaseSessionStore.sweep)의 결과. 저장소 시각(Redis TIME, 메모리는 주입 Clock)으로 가른다:
  * - GONE: 세션 상태가 없다(이미 끝났거나 키 수명으로 사라졌다)
- * - LIVE: 살아 있다. nextCheckMs = 다음에 볼 시각(Paying이면 min(최대 체류, 지금 + 유휴 5분), 아니면 min(최대 체류, 유휴 시한))
- * - ENDED: 이번 점검이 끝냈다(세션 상태를 지웠다). reason은 IDLE 또는 MAX_STAY, endedAtMs = 끝낸 저장소 시각
+ * - LIVE: 살아 있다. nextCheckMs = 다음에 볼 시각(Paying이면 min(최대 체류, 지금 + 유휴 5분), 아니면 min(최대 체류, 유휴 시한, 프레즌스 기한))
+ * - ENDED: 이번 점검이 끝냈다(세션 상태를 지웠다). reason은 IDLE·MAX_STAY 또는 LEFT(화면 이탈 유예·하트비트 임대 만료), endedAtMs = 끝낸 저장소 시각
  */
 export type SweepSessionResult =
   | { kind: 'GONE' }
   | { kind: 'LIVE'; nextCheckMs: number }
-  | { kind: 'ENDED'; reason: 'IDLE' | 'MAX_STAY'; eventId: string; journeyId: string; endedAtMs: number; accountId?: string; holds?: SessionHoldEntry[] };
+  | { kind: 'ENDED'; reason: 'IDLE' | 'MAX_STAY' | 'LEFT'; eventId: string; journeyId: string; endedAtMs: number; accountId?: string; holds?: SessionHoldEntry[] };
 
-/** 정리 색인 s:{event:E}:sessions의 첫 점수 = min(최대 체류, 시작 + 유휴 5분). 시작 사건을 더하는 Lua가 ZADD NX로 넣는다 */
+/** 시험·조정용 프레즌스 기한(없으면 도메인 기본값). 운영 HTTP 처리기는 넘기지 않는다 */
+export interface PresenceTimingOptions {
+  absentGraceMs?: number;
+  presenceLeaseMs?: number;
+}
+
+/** 화면 가시성·하트비트(PurchaseSessionStore.presence) 결과 */
+export type PresenceResult = { kind: 'GONE' } | { kind: 'MISMATCH' } | { kind: 'LIVE'; nextCheckMs: number };
+
+/** 프레즌스 기한 선택값 검사(양의 안전한 정수만 받는다) */
+export function assertPresenceTiming(o: PresenceTimingOptions | undefined): { absentGraceMs: number; presenceLeaseMs: number } {
+  const absentGraceMs = o?.absentGraceMs ?? SESSION_ABSENT_GRACE_MS;
+  const presenceLeaseMs = o?.presenceLeaseMs ?? SESSION_PRESENCE_LEASE_MS;
+  if (!Number.isSafeInteger(absentGraceMs) || absentGraceMs <= 0) throw new RangeError('absentGraceMs가 양의 안전한 정수가 아니다');
+  if (!Number.isSafeInteger(presenceLeaseMs) || presenceLeaseMs <= 0) throw new RangeError('presenceLeaseMs가 양의 안전한 정수가 아니다');
+  return { absentGraceMs, presenceLeaseMs };
+}
+
+/** 정리 색인 s:{event:E}:sessions의 첫 점수 = min(최대 체류, 시작 + 세션 TTL). 프레즌스 알림이 오면 그때 다음 점검 시각을 임대·유예에 맞춰 옮긴다 */
 export function sessionCheckAt(startedAtMs: number, maxStayUntilMs: number): number {
-  return Math.min(maxStayUntilMs, startedAtMs + SESSION_IDLE_MS);
+  return Math.min(maxStayUntilMs, startedAtMs + SESSION_TTL_MS);
 }
 
 /** 정리 색인 입력의 모양 검사(공용): eventId·jti는 KEY_PART, 시각은 0 이상의 안전한 정수. 틀리면 RangeError */
@@ -297,6 +337,13 @@ export function assertIndexArgs(eventId: string, jti: string | undefined, atMs: 
   assertJti(eventId);
   if (jti !== undefined) assertJti(jti);
   if (!Number.isSafeInteger(atMs) || atMs < 0) throw new RangeError('시각이 0 이상의 안전한 정수가 아니다');
+}
+
+/** 프레즌스 입력 검사: jti·eventId는 KEY_PART, visible은 boolean. 틀리면 RangeError */
+export function assertPresenceArgs(jti: string, eventId: string, visible: boolean): void {
+  assertJti(jti);
+  if (!isKeyPart(eventId)) throw new RangeError('eventId가 키 조각 모양이 아니다');
+  if (typeof visible !== 'boolean') throw new RangeError('visible이 boolean이 아니다');
 }
 
 /** SESSION_ENDED 항목의 모양 검사. 틀리면 RangeError(eventId·purchaseSessionId·admissionJti는 KEY_PART, reason은 SESSION_END_REASONS, 시각은 0 이상의 안전한 정수) */

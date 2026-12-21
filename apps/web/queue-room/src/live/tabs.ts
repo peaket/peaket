@@ -6,7 +6,7 @@
 // Web Locks가 없는 맥락(보안 맥락이 아닌 주소)에서는 보이는 탭이 저마다 리더다.
 
 /** 다른 탭에 알리는 끝 상태(입장 확정·파일이 낸 것). admitted를 받은 탭은 duplicate로 끝낸다 */
-export const RESULT_STATES = ['admitted', 'expired', 'cancelled-elsewhere', 'restricted', 'already-admitted', 'sold-out', 'ended', 'login-expired', 'duplicate'] as const;
+export const RESULT_STATES = ['admitted', 'expired', 'cancelled-elsewhere', 'restricted', 'purchase-limit', 'already-admitted', 'sold-out', 'ended', 'login-expired', 'duplicate'] as const;
 export type ResultState = (typeof RESULT_STATES)[number];
 
 export type TabMessage =

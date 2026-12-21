@@ -104,16 +104,21 @@ export interface ModalDeps {
   pref?: PrefApi & { onSaved(): void };
   /** [차례 알림 받기](ADR-0212 결정 4). 있으면 'notify' 시트가 실제로 켠다 */
   alerts?: AlertApi;
-  /** 로그아웃(데이터 연결 화면, ADR-0208 결정 7). wallet은 '이 기기의 입장 키도 지우기'. 성공하면 홈으로 가고, 실패면 'failed' */
+  /** 로그아웃(데이터 연결 화면, ADR-0208 결정 7). wallet은 '이 기기의 티켓 QR도 지우기'를 골랐는지. 성공하면 홈으로 가고, 실패면 'failed' */
   logout?: (wallet: boolean) => Promise<'ok' | 'failed'>;
+  /** 로그아웃 확인에 티켓 QR 삭제 선택을 함께 보일지(기본 true). 저장된 티켓 QR이 없어 바로 로그아웃하다 실패한 경우는 false */
+  logoutAskKey?: boolean;
+  /** 바로 로그아웃하다 실패해 다시 시도 대화상자를 열 때 오류를 바로 보인다 */
+  logoutError?: boolean;
 }
 
 export function modalBuild(key: ModalKey, d: ModalDeps): ModalBuild {
   switch (key) {
     case 'logout':
       return (m) => {
+        const askKey = d.logoutAskKey !== false;
         const key = h('input', { class: 'cb', id: 'lo-key', type: 'checkbox' }) as HTMLInputElement;
-        const err = h('p', { class: 't-sm tx-danger', role: 'alert', hidden: true }, '로그아웃을 마치지 못했습니다. 다시 시도해 주세요');
+        const err = h('p', { class: 't-sm tx-danger', role: 'alert', hidden: d.logoutError !== true }, '로그아웃을 마치지 못했습니다. 다시 시도해 주세요');
         const go = h('button', {
           class: 'btn btn-primary btn-lg btn-block',
           type: 'button',
@@ -133,11 +138,11 @@ export function modalBuild(key: ModalKey, d: ModalDeps): ModalBuild {
         }, '로그아웃');
         const cancel = h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: m.close }, '취소');
         if (m.wide) go.classList.remove('btn-lg');
-        return box(m, 'lo-t', { describedBy: 'lo-d', wideClass: 'q-dlg-480' },
+        return box(m, 'lo-t', { describedBy: askKey ? 'lo-d' : undefined, wideClass: 'q-dlg-480' },
           title(m, 'lo-t', LOGOUT_TEXT.title),
-          h('p', { class: 't-sm', id: 'lo-d' }, LOGOUT_TEXT.body),
-          h('label', { class: 'check-row', for: 'lo-key' }, key, LOGOUT_TEXT.check),
-          h('p', { class: 't-xs muted' }, LOGOUT_TEXT.checkHint),
+          askKey && h('p', { class: 't-sm', id: 'lo-d' }, LOGOUT_TEXT.body),
+          askKey && h('label', { class: 'check-row', for: 'lo-key' }, key, LOGOUT_TEXT.check),
+          askKey && h('p', { class: 't-xs muted' }, LOGOUT_TEXT.checkHint),
           err,
           actions(m, go, cancel),
         );

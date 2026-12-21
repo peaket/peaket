@@ -65,6 +65,21 @@ export function sessionHoldRecordCases(make: () => Promise<HoldRecordHarness> | 
     expect(got!.get(h3)).toEqual(['D01', 'D02', 'D03']);
   });
 
+  test('ST35_기록이 홀드 만료 시각을 받으면 세션 유휴 시한을 그 시각까지 늘리고, 더 이른 시각으로는 줄이지 않는다', async () => {
+    const h = await make();
+    const jti = await opened(h);
+    const before = (await h.store.read(jti))!.idleUntilMs;
+    const later = h.now() + 30 * 60_000;
+    expect(later).toBeGreaterThan(before + h.skewMs);
+    expect(await h.store.recordHold(jti, holdIdOf(), ['A01'], undefined, later)).toBe(true);
+    const after = (await h.store.read(jti))!.idleUntilMs;
+    expect(Math.abs(after - later)).toBeLessThanOrEqual(h.skewMs);
+    expect(await h.store.recordHold(jti, holdIdOf(), ['A02'], undefined, h.now() + 15 * 60_000)).toBe(false);
+    expect((await h.store.read(jti))!.idleUntilMs).toBe(after);
+    await expect(h.store.recordHold(jti, holdIdOf(), ['A03'], undefined, 0)).rejects.toThrow(RangeError);
+    await expect(h.store.recordHold(jti, holdIdOf(), ['A04'], undefined, 1.5)).rejects.toThrow(RangeError);
+  });
+
   test('ST35_첫 홀드 표시는 구매 세션마다 따로다: 다른 세션의 첫 기록도 true이고, 서로의 기록이 섞이지 않는다', async () => {
     const h = await make();
     const a = await opened(h);

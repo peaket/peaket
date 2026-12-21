@@ -62,8 +62,10 @@ const flakyStore: PurchaseSessionStore = {
   markStarted: (jti) => mem.markStarted(jti),
   claimSeatBehavior: async () => null,
   recordHold: (jti, holdId, seatIds) => mem.recordHold(jti, holdId, seatIds),
+  extendSession: (jti, kind) => mem.extendSession(jti, kind),
   end: (jti) => mem.end(jti),
   sweep: (jti) => mem.sweep(jti),
+  presence: (jti, eventId, visible, o) => mem.presence(jti, eventId, visible, o),
   setPaying: (jti, paying) => mem.setPaying(jti, paying),
 };
 const opener = new OpenPurchaseSession({ store: mem, log: startedLog, keys: new Map([['k1', admissionKey.pub]]), issuer: ISS, clock });

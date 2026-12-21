@@ -7,7 +7,7 @@ export type Screen = '007' | '008' | '018';
 export type MachineState =
   | 'boot' | 'lobby-join' | 'lobby' | 'shuffle-fetch' | 'shuffle-delayed' | 'enter' | 'batching' | 'waiting' | 'stale'
   | 'paused' | 'all-held' | 'turn' | 'soon' | 'grace' | 'admitted' | 'verify-redirect' | 'other-device'
-  | 'cancelled-elsewhere' | 'already-admitted' | 'duplicate' | 'expired' | 'restricted' | 'sold-out' | 'ended'
+  | 'cancelled-elsewhere' | 'already-admitted' | 'duplicate' | 'expired' | 'restricted' | 'purchase-limit' | 'sold-out' | 'ended'
   | 'login-expired' | 'offline';
 
 export type MachineEvent =
@@ -53,6 +53,8 @@ export const TABLE: Record<MachineState, Row> = {
   expired: { screen: '008', on: { REJOIN: 'enter' } },
   // d5 §5.8 '예매 제한'(입장 확정 403 booking-restricted). §3.4 표에는 없다
   restricted: { screen: '008' },
+  // 입장 확정 409 purchase-limit-exceeded: 이미 1인 한도를 채운 계정
+  'purchase-limit': { screen: '008' },
   'sold-out': { screen: '018' },
   ended: { screen: '008' },
   'login-expired': { screen: '008' },

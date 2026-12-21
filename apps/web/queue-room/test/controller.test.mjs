@@ -1,7 +1,7 @@
 // 대기실 상태 기계(오픈 뒤 경로, docs/frontend.md §3.4, ADR-0207)를 가짜 시계·가짜 응답으로 끝까지 돌린다(틀은 test/harness.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { harness, reply, sha, START, stateFile } from './harness.mjs';
+import { createWorld, harness, openTab, reply, sha, START, stateFile } from './harness.mjs';
 
 test('SCR-008 사전 검증 토큰이 없으면 공연 상세로 간다', async () => {
   const h = harness({ handler: () => reply(500) });
@@ -48,6 +48,125 @@ test('SCR-008 진입 201 → 대기(앞 인원·진행률·예상 대기) → se
   const adm = JSON.parse(h.session.getItem('peaket.admission.e1'));
   assert.deepEqual([adm.admissionToken, adm.seatmapLayoutPath, adm.purchaseSessionExpiresAt], ['adm', '/s.json', '2026-11-05T12:00:00Z']);
   assert.equal(h.store.read(), null, '입장 뒤 이 회차의 대기 값(토큰 포함)을 모두 지운다');
+});
+
+test('SCR-008 입장한 탭을 닫고 새로 열어 sessionStorage 입장 값이 없어도 저장한 대기표로 입장 확정을 다시 받아 좌석 화면으로 간다', async () => {
+  const world = createWorld();
+  let admits = 0;
+  const handler = ({ m, url, body, now }) => {
+    if (m === 'POST' && url.endsWith('/entries')) return reply(201, { queueTicket: 'qt', seq: 1000, generation: 1, segment: 0, serverTimeMs: now });
+    if (m === 'GET') return reply(200, stateFile({ serving: 1000, generatedAtMs: Math.floor(now / 1000) * 1000 }));
+    if (m === 'POST' && url.endsWith('/admission')) {
+      admits++;
+      assert.equal(body.queueTicket, 'qt');
+      return reply(200, {
+        status: 'ADMITTED',
+        admissionToken: `adm-${admits}`,
+        serverEcdhPublicKey: { kty: 'EC' },
+        seatmapLayoutPath: '/v1/events/e1/seatmap-layouts/2.json',
+        purchaseSessionExpiresAt: new Date(now + 45 * 60_000).toISOString(),
+        serverTimeMs: now,
+      });
+    }
+    return reply(500);
+  };
+  const first = openTab(world, { rec: { preverifyToken: 'pv' }, handler });
+  await first.start();
+  assert.equal(first.last().state, 'admitted');
+  first.ctl.stop();
+  const saved = JSON.parse(world.local.getItem('peaket.queue.e1.resume'));
+  assert.equal(saved.queueTicket, 'qt');
+  assert.equal(saved.untilMs, world.now + 45 * 60_000);
+  assert.equal(world.local.getItem('peaket.queue.e1'), null, '대기실 기록은 지우고 재입장 대기표만 남긴다');
+  // 창을 닫고 새로 연 탭: sessionStorage 입장 값은 없고 localStorage만 남아 있다
+  const second = openTab(world, { handler });
+  await second.start();
+  assert.deepEqual(second.navs, ['/booking/e1/seats']);
+  assert.equal(JSON.parse(second.session.getItem('peaket.admission.e1')).admissionToken, 'adm-2');
+  assert.equal(second.calls.filter((c) => c.url.endsWith('/entries')).length, 0, '줄을 다시 서지 않는다');
+  assert.deepEqual(second.calls.filter((c) => c.url.endsWith('/admission')).map((c) => c.body), [{ queueTicket: 'qt' }]);
+});
+
+test('SCR-008 다른 대기표로 이미 입장했어도 이 브라우저에 저장한 재입장 대기표가 있으면 그 대기표로 좌석 화면에 돌아간다', async () => {
+  const world = createWorld();
+  const admits = [];
+  const handler = ({ m, url, body, now }) => {
+    if (m === 'POST' && url.endsWith('/entries')) return reply(201, { queueTicket: 'qt-new', seq: 1000, generation: 1, segment: 0, serverTimeMs: now });
+    if (m === 'GET') return reply(200, stateFile({ serving: 1000, generatedAtMs: Math.floor(now / 1000) * 1000 }));
+    if (m === 'POST' && url.endsWith('/admission')) {
+      admits.push(body.queueTicket);
+      if (body.queueTicket === 'qt-new') {
+        world.local.setItem('peaket.queue.e1.resume', JSON.stringify({ queueTicket: 'qt-old', untilMs: now + 10 * 60_000, savedAt: START }));
+        return reply(409, {}, { problem: 'duplicate-admission' });
+      }
+      if (body.queueTicket === 'qt-old') {
+        return reply(200, {
+          status: 'ADMITTED',
+          admissionToken: 'adm-old',
+          seatmapLayoutPath: '/v1/events/e1/seatmap-layouts/2.json',
+          purchaseSessionExpiresAt: new Date(now + 45 * 60_000).toISOString(),
+          serverTimeMs: now,
+        });
+      }
+    }
+    return reply(500);
+  };
+  const h = openTab(world, { rec: { preverifyToken: 'pv' }, handler });
+  await h.start();
+  await h.run(1200);
+  assert.deepEqual(admits.slice(0, 2), ['qt-new', 'qt-old'], '새 대기표가 중복 입장이면 저장한 옛 대기표로 다시 입장한다');
+  assert.deepEqual(h.navs, ['/booking/e1/seats']);
+  assert.equal(JSON.parse(h.session.getItem('peaket.admission.e1')).admissionToken, 'adm-old');
+});
+
+test('SCR-008 이미 입장한 사람이 다시 들어와도 저장한 재입장 대기표가 있으면 좌석 화면으로 간다', async () => {
+  const world = createWorld();
+  const handler = ({ m, url, body, now }) => {
+    if (m === 'POST' && url.endsWith('/entries')) {
+      world.local.setItem('peaket.queue.e1.resume', JSON.stringify({ queueTicket: 'qt-old', untilMs: now + 10 * 60_000, savedAt: START }));
+      return reply(409, {}, { problem: 'already-admitted' });
+    }
+    if (m === 'POST' && url.endsWith('/admission') && body.queueTicket === 'qt-old') {
+      return reply(200, {
+        status: 'ADMITTED',
+        admissionToken: 'adm-old',
+        purchaseSessionExpiresAt: new Date(now + 45 * 60_000).toISOString(),
+        serverTimeMs: now,
+      });
+    }
+    return reply(500);
+  };
+  const h = openTab(world, { rec: { preverifyToken: 'pv' }, handler });
+  await h.start();
+  await h.run(400);
+  assert.deepEqual(h.navs, ['/booking/e1/seats']);
+  assert.equal(JSON.parse(h.session.getItem('peaket.admission.e1')).admissionToken, 'adm-old');
+});
+
+test('FE-T49 ③ SCR-008 재입장하던 세션의 대기표가 410으로 끝났으면 재입장 화면에 갇히지 않고 새 대기열 입장 절차로 간다', async () => {
+  const world = createWorld();
+  world.local.setItem('peaket.queue.e1.resume', JSON.stringify({ queueTicket: 'qt-old', untilMs: START + 10 * 60_000, savedAt: START }));
+  const h = openTab(world, {
+    handler: ({ url }) => (url.endsWith('/admission') ? reply(410, { rejoinAllowed: true }, { problem: 'queue-ticket-expired' }) : reply(404)),
+  });
+  await h.start();
+  await world.run(100);
+  assert.equal(world.local.getItem('peaket.queue.e1.resume'), null);
+  assert.deepEqual(h.navs, ['/events/e1'], '사전 검증이 없으면 공연 상세에서 처음부터 다시 대기열에 들어간다');
+});
+
+test('SCR-008 입장한 탭이 다시 열린 뒤 재입장 대기표가 만료됐으면 지우고 다시 줄 서기 경로로 간다', async () => {
+  const world = createWorld();
+  await world.run(1001);
+  world.local.setItem('peaket.queue.e1.resume', JSON.stringify({ queueTicket: 'qt-old', untilMs: START + 1000, savedAt: START }));
+  const h = openTab(world, {
+    rec: { preverifyToken: 'pv' },
+    handler: ({ m, now }) => (m === 'POST' ? reply(201, { queueTicket: 'qt-new', seq: 1, generation: 1, segment: 0, serverTimeMs: now }) : reply(200, stateFile({ serving: 0, generatedAtMs: now }))),
+  });
+  await h.start();
+  assert.equal(world.local.getItem('peaket.queue.e1.resume'), null);
+  assert.equal(h.calls.filter((c) => c.url.endsWith('/entries')).length, 1, '만료된 재입장 대기표로 입장 확정을 부르지 않는다');
+  assert.equal(h.calls.filter((c) => c.url.endsWith('/admission')).length, 0);
 });
 
 test('SCR-008 묶음 진입: 202를 저장하고, 결과 공개 + 분산 지연 뒤 결과 파일(404면 다시)에서 순번을 찾으면 같은 요청 ID로 다시 진입한다', async () => {
@@ -217,6 +336,7 @@ test('SCR-008 입장 확정: SOON(다시 시도 시각) 뒤 ADMITTED, NOT_YET이
     [reply(403, {}, { problem: 'queue-ticket-invalid' }), (x) => assert.equal(x.last().state, 'duplicate')],
     [reply(403, {}, { problem: 'identity-verification-required' }), (x) => assert.deepEqual(x.navs, ['/events/e1'])],
     [reply(409, {}, { problem: 'duplicate-admission' }), (x) => assert.equal(x.last().state, 'duplicate')],
+    [reply(409, {}, { problem: 'admission-purchase-limit' }), (x) => assert.equal(x.last().state, 'purchase-limit')],
     [reply(410, { rejoinAllowed: true }, { problem: 'queue-ticket-expired' }), (x) => assert.deepEqual([x.last().state, x.last().rejoinAllowed, x.store.read().ticket], ['expired', true, undefined])],
     [reply(410, { rejoinAllowed: false }, { problem: 'queue-ticket-expired' }), (x) => assert.equal(x.last().rejoinAllowed, false)],
     [reply(410, {}, { problem: 'queue-ticket-removed' }), (x) => assert.equal(x.last().state, 'cancelled-elsewhere')],

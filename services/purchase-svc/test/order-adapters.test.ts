@@ -25,7 +25,7 @@ import {
   InventoryOrderHoldExpiries,
   type SeatSlotRead,
 } from '../src/modules/booking/index.js';
-import { MemoryPurchaseSessionStore, MemorySeatMap, SeatStoreUnavailable, SESSION_IDLE_MS, StoredPurchaseSessions } from '../src/modules/inventory/index.js';
+import { MemoryPurchaseSessionStore, MemorySeatMap, SeatStoreUnavailable, SESSION_IDLE_MS, SESSION_TTL_MS, StoredPurchaseSessions } from '../src/modules/inventory/index.js';
 import { AcceptFakes } from './accept-cases.js';
 import { CONSENT_VERSION, OrderFakes } from './order-cases.js';
 import { newJti, openInput } from './purchase-session-cases.js';
@@ -135,7 +135,7 @@ describe('InventoryOrderSessions(구매 세션 다리)', () => {
     }
   });
 
-  test('POL009_실제 구매 세션 저장소에 이으면 markPaying 뒤 유휴 시한이 지나도 정리 점검이 세션을 끝내지 않는다(Paying), 표시하지 않은 세션은 끝난다', async () => {
+  test('POL009_실제 구매 세션 저장소에 이으면 유휴 5분이 지나도 세션은 살아 있고, 세션 TTL 25분에 Paying·Active 모두 MAX_STAY로 끝난다', async () => {
     const clock = fakeClock({ now: NOW });
     const store = new MemoryPurchaseSessionStore(clock);
     const sessions = new StoredPurchaseSessions({ store, ecdh: { sharedSecrets: () => [Buffer.alloc(32)] }, clock });
@@ -149,7 +149,10 @@ describe('InventoryOrderSessions(구매 세션 다리)', () => {
     expect(await bridge.markPaying(newJti())).toBe(false);
     clock.advance(SESSION_IDLE_MS + 1);
     expect((await store.sweep(paying)).kind).toBe('LIVE');
-    expect(await store.sweep(idle)).toMatchObject({ kind: 'ENDED', reason: 'IDLE' });
+    expect((await store.sweep(idle)).kind).toBe('LIVE');
+    clock.advance(SESSION_TTL_MS - SESSION_IDLE_MS - 1);
+    expect(await store.sweep(paying)).toMatchObject({ kind: 'ENDED', reason: 'MAX_STAY' });
+    expect(await store.sweep(idle)).toMatchObject({ kind: 'ENDED', reason: 'MAX_STAY' });
   });
 });
 

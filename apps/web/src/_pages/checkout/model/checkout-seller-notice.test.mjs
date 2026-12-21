@@ -46,3 +46,7 @@ test('R-T15 고지 글씨(t-md)는 판매자 항목 글씨보다 작지 않다',
 test('R-T15 판매자 이름·고지는 글자 노드로만 그린다 [ASVS v5.0.0-1.2.1] [ASVS v5.0.0-3.2.2]', () => {
   assert.doesNotMatch(source, /dangerouslySetInnerHTML/);
 });
+
+test('미성년자 계약 취소 안내는 현재 화면을 떠나지 않고 새 창에서 연다', () => {
+  assert.match(source, /<a[^>]*href="\/help"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>\s*미성년자 계약 취소 안내/);
+});

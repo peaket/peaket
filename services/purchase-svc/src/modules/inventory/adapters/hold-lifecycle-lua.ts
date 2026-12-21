@@ -12,6 +12,9 @@
 // HOLD_EXTEND_LUA: KEYS 1 expiry 2 epoch 3.. hold:{좌석}. ARGV 1 account 2 holdId 3 psid 4 연장 ms
 //   → {'OK', 새 만료 글, 토큰 글} | {'NOT_FOUND'} | {'ALREADY'} | {'PINNED'} | {'NOT_READY'}
 //
+// HOLD_GRACE_LUA: 같은 KEYS·ARGV. 1회 연장 표지(ext)를 보고 쓰지 않고 만료만 더한다(결제 화면 진입 3분).
+//   → {'OK', 새 만료 글, 토큰 글} | {'NOT_FOUND'} | {'PINNED'} | {'NOT_READY'}
+//
 // HOLD_MARK_ORDERED_LUA: KEYS 1 ordered 2 epoch 3.. hold:{좌석}. ARGV 1 account 2 holdId 3 psid 4 maxStay ms 5 keepUntil ms 6.. 좌석 색인
 //   → {'OK', 넣은 수} | {'NOT_FOUND'} | {'NOT_READY'}. 소유가 하나라도 다르면 아무것도 쓰지 않는다. pin이면 넣지 않는다.
 //
@@ -21,6 +24,9 @@
 // HOLD_THAW_LUA: KEYS 1 paused 2 expiry 3 ordered 4 epoch 5.. hold:{좌석}. ARGV 1 keepUntil ms 2.. 좌석 색인
 //   → {'OK', 되돌린 수, 뺀 수, 망가진 수} | {'NOT_READY'}
 import { ENSURE_EPOCH } from './hold-lua.js';
+
+/** 안전한 정수의 끝(2^53 − 1). 토큰이 이보다 크면 쓰지 않는다 */
+const MAX_SAFE = '9007199254740991';
 
 const INT_TEXT = `
 local function int(x)
@@ -59,6 +65,7 @@ local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 local earliest = nil
 local extended = '0'
 local fence = nil
+local fenceNum = 0
 local frozen = '0'
 for i = 2, #KEYS do
   if not typed(KEYS[i], 'hash') then return corrupt(KEYS[i]) end
@@ -81,7 +88,8 @@ for i = 2, #KEYS do
   end
   if earliest == nil or at < earliest then earliest = at end
   if h[5] and h[5] ~= '0' then extended = '1' end
-  fence = h[6]
+  local fn = tonumber(h[6])
+  if fn > fenceNum then fenceNum = fn; fence = h[6] end
 end
 return {'OK', int(earliest), extended, fence, frozen}
 `;
@@ -226,6 +234,7 @@ if not ep then return {'NOT_READY'} end
 if not typed(KEYS[1], 'zset') then return corrupt(KEYS[1]) end
 local add = tonumber(ARGV[4])
 local fence = nil
+local fenceNum = 0
 local pinned = false
 local used = false
 local members = {}
@@ -248,7 +257,8 @@ for i = 1, n do
     return {'NOT_FOUND'}
   end
   exps[i] = exp
-  fence = h[6]
+  local fn = tonumber(h[6]) or 0
+  if fn > fenceNum then fenceNum = fn; fence = h[6] end
   members[i] = string.match(hk, '(%d+)$')
 end
 local function decided(r)
@@ -281,6 +291,80 @@ for i = 1, n do
     if soonest == nil or now + v < soonest then soonest = now + v end
   else
     redis.call('HSET', KEYS[2 + i], 'exp', nextText, 'ext', '1')
+    pairs_[#pairs_ + 1] = nextText
+    pairs_[#pairs_ + 1] = members[i]
+  end
+end
+if #pairs_ > 0 then redis.call('ZADD', KEYS[1], 'XX', unpack(pairs_)) end
+return {'OK', int(soonest), fence}
+`;
+
+/** 결제 화면 진입 홀드 3분 연장 Lua: HOLD_EXTEND_LUA에서 ext 확인·표시만 뺀다 */
+export const HOLD_GRACE_LUA = `#!lua
+${INT_TEXT}${GUARDS}${ENSURE_EPOCH}
+local n = #KEYS - 2
+if n < 1 or #ARGV ~= 4 then return redis.error_reply('ERR PEAKET_GRACE_ARGS') end
+local t = redis.call('TIME')
+local nowSec = tonumber(t[1])
+local now = nowSec * 1000 + math.floor(tonumber(t[2]) / 1000)
+local ep = readEpoch(KEYS[2])
+if not ep then return {'NOT_READY'} end
+if not typed(KEYS[1], 'zset') then return corrupt(KEYS[1]) end
+local add = tonumber(ARGV[4])
+local fence = nil
+local fenceNum = 0
+local pinned = false
+local members = {}
+local rems = {}
+local exps = {}
+for i = 1, n do
+  local hk = KEYS[2 + i]
+  if not typed(hk, 'hash') then return corrupt(hk) end
+  local h = redis.call('HMGET', hk, 'holdId', 'owner', 'psid', 'exp', 'ext', 'fence', 'pin', 'rem', 'kind')
+  if not h[1] or h[1] ~= ARGV[2] or h[2] ~= ARGV[1] or h[3] ~= ARGV[3] or h[9] ~= 'FAN' then return {'NOT_FOUND'} end
+  local exp = msOf(h[4])
+  if not exp then return corrupt(hk) end
+  if h[7] == '1' then pinned = true end
+  if h[8] then
+    local rem = msOf(h[8])
+    if not rem then return corrupt(hk) end
+    rems[i] = rem
+  elseif exp <= now and h[7] ~= '1' then
+    return {'NOT_FOUND'}
+  end
+  exps[i] = exp
+  local fn = tonumber(h[6]) or 0
+  if fn > fenceNum then fenceNum = fn; fence = h[6] end
+  members[i] = string.match(hk, '(%d+)$')
+end
+local function decided(r)
+  ensureEpoch(ep, nowSec)
+  return r
+end
+if pinned then return decided({'PINNED'}) end
+ensureEpoch(ep, nowSec)
+local soonest = nil
+local liveEarliest = nil
+for i = 1, n do
+  if rems[i] == nil then
+    local e = exps[i]
+    if liveEarliest == nil or e < liveEarliest then liveEarliest = e end
+  end
+end
+local pairs_ = {}
+local nextText = nil
+if liveEarliest ~= nil then
+  local nextExp = liveEarliest + add
+  nextText = int(nextExp)
+  soonest = nextExp
+end
+for i = 1, n do
+  if rems[i] ~= nil then
+    local v = rems[i] + add
+    redis.call('HSET', KEYS[2 + i], 'rem', int(v))
+    if soonest == nil or now + v < soonest then soonest = now + v end
+  else
+    redis.call('HSET', KEYS[2 + i], 'exp', nextText)
     pairs_[#pairs_ + 1] = nextText
     pairs_[#pairs_ + 1] = members[i]
   end
@@ -421,4 +505,299 @@ for i = 1, n do
 end
 if reordered then extend(KEYS[3], keep) end
 return {'OK', moved, dropped, bad}
+`;
+
+/**
+ * 홀드 좌석 추가·제거 Lua(클릭 즉시 홀드/해제, docs/features/seat-hold.md §3 '홀드 좌석 변경').
+ * KEYS: 1 bitmap 2 expiry 3 quota:{account} 4 stream 5 epoch 6 secver 7 rel:{account} 8 fence 9 ctl 10.. hold:{좌석 색인}
+ * ARGV: 1 account 2 psid 3 holdId 4 keepUntil 5 reholdWaitMs 6 구역 채널 앞머리 7 1인 한도,
+ *       8 + 8*(i−1)..: 좌석 i의 좌석 색인, 구역 색인, 구역 안 거리, 좌석 ID, 등급 ID, 구역 ID, add('1'|''), remove('1'|'')
+ * 반환: {'OK', 만료 글, 토큰 글} | {'EMPTY'} | {'NOT_FOUND'} | {'PINNED'} | {'PAUSED'} | {'NOT_READY'}
+ *       | {'CONFLICT', seatId} | {'REHOLD_WAIT', availableAtMs, seatId...} | {'QUOTA_EXCEEDED'}
+ * 모든 검사를 마친 뒤에만 쓴다. add/remove 가운데 이미 홀드에 든 좌석은 no-op 이다.
+ */
+export const HOLD_AMEND_LUA = `#!lua
+${INT_TEXT}${EXTEND}${GUARDS}${ENSURE_EPOCH}
+local n = #KEYS - 9
+if n < 1 or #ARGV ~= 7 + 8 * n then
+  return redis.error_reply('ERR PEAKET_AMEND_ARGS KEYS ' .. #KEYS .. ' ARGV ' .. #ARGV)
+end
+local function at(i, k)
+  return ARGV[7 + 8 * (i - 1) + k]
+end
+local t = redis.call('TIME')
+local nowSec = tonumber(t[1])
+local us = nowSec * 1000000 + tonumber(t[2])
+local now = nowSec * 1000 + math.floor(tonumber(t[2]) / 1000)
+local ep = readEpoch(KEYS[5])
+if not ep then return {'NOT_READY'} end
+local function decided(r)
+  ensureEpoch(ep, nowSec)
+  return r
+end
+local keep = tonumber(ARGV[4])
+if not keep or keep <= now then
+  return redis.error_reply('ERR PEAKET_KEEP_UNTIL_PAST keepUntil ' .. ARGV[4] .. ' now ' .. int(now))
+end
+local ctl = redis.call('HMGET', KEYS[9], 'paused', 'allPaused', 'suspended')
+if ctl[1] == '1' or ctl[2] == '1' or ctl[3] == '1' then return decided({'PAUSED'}) end
+for _, kt in ipairs({{KEYS[1], 'string'}, {KEYS[2], 'zset'}, {KEYS[4], 'stream'}, {KEYS[6], 'hash'}, {KEYS[7], 'zset'}, {KEYS[9], 'hash'}}) do
+  if not typed(kt[1], kt[2]) then return corrupt(kt[1]) end
+end
+for i = 1, n do
+  if not typed(KEYS[9 + i], 'hash') then return corrupt(KEYS[9 + i]) end
+  if at(i, 7) == '1' and at(i, 8) == '1' then return redis.error_reply('ERR PEAKET_AMEND_ARGS add-remove-same') end
+end
+local heldText = redis.call('GET', KEYS[3])
+if heldText and not canon(heldText) then return corrupt(KEYS[3]) end
+if not heldText then heldText = '0' end
+local fenceText = redis.call('GET', KEYS[8])
+if fenceText and not string.match(fenceText, '^%d+$') then return corrupt(KEYS[8]) end
+if not fenceText then fenceText = '0' end
+
+local idx = {}
+local probe = {}
+for i = 1, n do
+  idx[i] = at(i, 1)
+  probe[#probe + 1] = 'GET'
+  probe[#probe + 1] = 'u1'
+  probe[#probe + 1] = idx[i]
+end
+local bits = redis.call('BITFIELD_RO', KEYS[1], unpack(probe))
+
+local owned = {}
+local toAdd = {}
+local toRemove = {}
+local addAt = {}
+local removeAt = {}
+local mineExp = {}
+local mineFence = {}
+local rep = nil
+local pinned = false
+local conflict = nil
+local waits = {}
+local latestWait = 0
+
+for i = 1, n do
+  local hk = KEYS[9 + i]
+  local add = at(i, 7) == '1'
+  local rem = at(i, 8) == '1'
+  if bits[i] == 1 then
+    local h = redis.call('HMGET', hk, 'holdId', 'owner', 'psid', 'kind', 'fence', 'heldAt', 'exp', 'ext', 'lim', 'pin', 'rem', 'ordAt')
+    if h[1] == ARGV[3] and h[2] == ARGV[1] and h[3] == ARGV[2] and h[4] == 'FAN' then
+      local heldAt = msOf(h[6])
+      local exp = msOf(h[7])
+      if not heldAt or not exp or not h[5] or not string.match(h[5], '^[1-9]%d*$') then return corrupt(hk) end
+      if h[9] and not canon(h[9]) then return corrupt(hk) end
+      if h[10] == '1' or h[11] or h[12] then pinned = true end
+      if not rep then rep = { heldAt = h[6], exp = h[7], ext = h[8] or '0', lim = h[9], fence = h[5] } end
+      owned[#owned + 1] = i
+      mineExp[i] = exp
+      mineFence[i] = h[5]
+      if rem then
+        removeAt[i] = true
+        toRemove[#toRemove + 1] = i
+      end
+    elseif add and not conflict then
+      conflict = at(i, 4)
+    end
+  elseif add then
+    local s = redis.call('ZSCORE', KEYS[7], idx[i])
+    if s and tonumber(s) > now then
+      waits[#waits + 1] = at(i, 4)
+      if tonumber(s) > latestWait then latestWait = tonumber(s) end
+    else
+      addAt[i] = true
+      toAdd[#toAdd + 1] = i
+    end
+  end
+end
+
+if #owned == 0 or not rep then return decided({'NOT_FOUND'}) end
+if pinned then return decided({'PINNED'}) end
+if conflict then return decided({'CONFLICT', conflict}) end
+if #waits > 0 then
+  local r = {'REHOLD_WAIT', int(latestWait)}
+  for _, s in ipairs(waits) do r[#r + 1] = s end
+  return decided(r)
+end
+if tonumber(rep.exp) <= now then return decided({'NOT_FOUND'}) end
+
+local remaining = #owned - #toRemove + #toAdd
+if remaining <= 0 then return decided({'EMPTY'}) end
+local held = tonumber(heldText)
+if held < #owned then return corrupt(KEYS[3]) end
+local effective = tonumber(ARGV[7])
+if rep.lim then
+  local lim = tonumber(rep.lim)
+  if lim < effective then effective = lim end
+end
+if held - #toRemove + #toAdd > effective then return decided({'QUOTA_EXCEEDED'}) end
+
+local earliest = nil
+for _, i in ipairs(owned) do
+  if not removeAt[i] then
+    local v = mineExp[i]
+    if earliest == nil or v < earliest then earliest = v end
+  end
+end
+if #toAdd > 0 then
+  local v = tonumber(rep.exp)
+  if earliest == nil or v < earliest then earliest = v end
+end
+if earliest == nil then return decided({'EMPTY'}) end
+
+if #toAdd == 0 and #toRemove == 0 then
+  local maxFence = 0
+  for _, i in ipairs(owned) do
+    local f = tonumber(mineFence[i])
+    if f > maxFence then maxFence = f end
+  end
+  return decided({'OK', int(earliest), int(maxFence)})
+end
+
+local sections = {}
+local seenSec = {}
+for i = 1, n do
+  if addAt[i] or removeAt[i] then
+    local sec = at(i, 2)
+    if not seenSec[sec] then
+      seenSec[sec] = true
+      sections[#sections + 1] = sec
+    end
+  end
+end
+local secNow = redis.call('HMGET', KEYS[6], unpack(sections))
+for k = 1, #sections do
+  if secNow[k] and not canon(secNow[k]) then return corrupt(KEYS[6]) end
+end
+
+local maxFence = 0
+for _, i in ipairs(owned) do
+  local f = tonumber(mineFence[i])
+  if f > maxFence then maxFence = f end
+end
+
+local tokText = nil
+if #toAdd > 0 then
+  local tok = math.max(tonumber(fenceText) + 1, us)
+  if tok > ${MAX_SAFE} then return redis.error_reply('ERR PEAKET_FENCE_OVERFLOW ' .. int(tok)) end
+  tokText = int(tok)
+end
+
+local seatEpoch = ensureEpoch(ep, nowSec)
+local nowText = int(now)
+local keepText = int(keep)
+local limText = rep.lim or int(ARGV[7])
+local totalAfter = held - #toRemove + #toAdd
+
+if #toAdd > 0 then redis.call('SET', KEYS[8], tokText, 'KEEPTTL') end
+if totalAfter <= 0 then
+  redis.call('DEL', KEYS[3])
+elseif redis.call('EXISTS', KEYS[3]) == 1 then
+  redis.call('SET', KEYS[3], int(totalAfter), 'KEEPTTL')
+else
+  redis.call('SET', KEYS[3], int(totalAfter))
+end
+
+local bitOps = {}
+for _, i in ipairs(toAdd) do
+  bitOps[#bitOps + 1] = 'SET'
+  bitOps[#bitOps + 1] = 'u1'
+  bitOps[#bitOps + 1] = idx[i]
+  bitOps[#bitOps + 1] = '1'
+end
+for _, i in ipairs(toRemove) do
+  bitOps[#bitOps + 1] = 'SET'
+  bitOps[#bitOps + 1] = 'u1'
+  bitOps[#bitOps + 1] = idx[i]
+  bitOps[#bitOps + 1] = '0'
+end
+redis.call('BITFIELD', KEYS[1], unpack(bitOps))
+
+local delKeys = {}
+local zremMembers = {}
+for _, i in ipairs(toRemove) do
+  delKeys[#delKeys + 1] = KEYS[9 + i]
+  zremMembers[#zremMembers + 1] = idx[i]
+end
+if #delKeys > 0 then
+  redis.call('DEL', unpack(delKeys))
+  redis.call('ZREM', KEYS[2], unpack(zremMembers))
+end
+for _, i in ipairs(toAdd) do
+  local hk = KEYS[9 + i]
+  redis.call('DEL', hk)
+  redis.call('HSET', hk, 'holdId', ARGV[3], 'owner', ARGV[1], 'psid', ARGV[2], 'fence', tokText, 'heldAt', rep.heldAt, 'exp', rep.exp, 'kind', 'FAN', 'ext', rep.ext, 'lim', limText)
+  redis.call('PEXPIREAT', hk, keepText)
+end
+local addZ = {}
+for _, i in ipairs(toAdd) do
+  addZ[#addZ + 1] = rep.exp
+  addZ[#addZ + 1] = idx[i]
+end
+if #addZ > 0 then redis.call('ZADD', KEYS[2], unpack(addZ)) end
+
+if #toRemove > 0 then
+  local relScore = int(now + tonumber(ARGV[5]))
+  redis.call('ZREMRANGEBYSCORE', KEYS[7], '-inf', int(now))
+  local relPairs = {}
+  for _, i in ipairs(toRemove) do
+    relPairs[#relPairs + 1] = relScore
+    relPairs[#relPairs + 1] = idx[i]
+  end
+  redis.call('ZADD', KEYS[7], unpack(relPairs))
+  redis.call('PEXPIRE', KEYS[7], ARGV[5])
+end
+
+local version = {}
+local deltas = {}
+for _, sec in ipairs(sections) do
+  version[sec] = redis.call('HINCRBY', KEYS[6], sec, 1)
+  deltas[sec] = {}
+end
+for i = 1, n do
+  if addAt[i] then
+    deltas[at(i, 2)][#deltas[at(i, 2)] + 1] = at(i, 3) .. ':1'
+  elseif removeAt[i] then
+    deltas[at(i, 2)][#deltas[at(i, 2)] + 1] = at(i, 3) .. ':0'
+  end
+end
+
+for _, i in ipairs(toAdd) do
+  redis.call('XADD', KEYS[4], '*',
+    'type', 'HELD', 'seatIdx', idx[i], 'seatId', at(i, 4), 'tierId', at(i, 5), 'sectionId', at(i, 6),
+    'holdId', ARGV[3], 'holdKind', 'FAN', 'purchaseSessionId', ARGV[2], 'accountId', ARGV[1],
+    'fencingToken', tokText, 'sectionVersion', int(version[at(i, 2)]), 'seatEpoch', seatEpoch,
+    'occurredAtMs', rep.heldAt, 'expiresAtMs', rep.exp, 'holdLimit', limText)
+end
+for _, i in ipairs(toRemove) do
+  redis.call('XADD', KEYS[4], '*',
+    'type', 'RELEASED', 'seatIdx', idx[i], 'seatId', at(i, 4), 'tierId', at(i, 5), 'sectionId', at(i, 6),
+    'holdId', ARGV[3], 'holdKind', 'FAN', 'purchaseSessionId', ARGV[2], 'accountId', ARGV[1],
+    'fencingToken', mineFence[i], 'sectionVersion', int(version[at(i, 2)]), 'seatEpoch', seatEpoch,
+    'occurredAtMs', nowText, 'expiresAtMs', int(mineExp[i]))
+end
+for _, sec in ipairs(sections) do
+  redis.call('SPUBLISH', ARGV[6] .. sec, '1 ' .. seatEpoch .. ' ' .. sec .. ' ' .. int(version[sec]) .. ' ' .. nowText .. ' ' .. table.concat(deltas[sec], ' '))
+end
+
+for _, i in ipairs(owned) do
+  if not removeAt[i] then redis.call('PEXPIREAT', KEYS[9 + i], keepText) end
+end
+for _, k in ipairs({KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[8]}) do extend(k, keep) end
+
+local responseTok = maxFence
+if #toAdd > 0 then
+  responseTok = tonumber(tokText)
+else
+  responseTok = 0
+  for _, i in ipairs(owned) do
+    if not removeAt[i] then
+      local f = tonumber(mineFence[i])
+      if f > responseTok then responseTok = f end
+    end
+  end
+end
+return {'OK', int(earliest), int(responseTok)}
 `;

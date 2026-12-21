@@ -11,7 +11,7 @@ import type { Net, Reply } from './net.ts';
 import { resultRetryDelayMs, spreadDelayMs } from './net.ts';
 import { seatmapPath } from './preload.ts';
 import { aheadCount, etaSeconds, MonotonicReader, nextDelayMs, parseQueueState, purchaseUnlikely, segmentOf, turnAtOf, type QueueState } from './queue-file.ts';
-import type { Batching, Lobby, Store, Ticket } from './store.ts';
+import type { Batching, Lobby, Resume, Store, Ticket } from './store.ts';
 
 /** 공연 상세가 '명단 밖 알림'으로 읽는 주소 조각(ADR-0272 결정 4). 공연 상세 model/sale.ts의 같은 값과 글자가 같아야 한다 */
 const SALE_ELIGIBILITY_DENIED_HASH = '#sale-eligibility-required';
@@ -20,7 +20,7 @@ import { singleTab, type ResultState, type TabMessage, type Tabs } from './tabs.
 export type LiveState =
   | 'boot' | 'lobby-join' | 'lobby' | 'enter' | 'batching' | 'waiting' | 'stale' | 'paused' | 'all-held' | 'offline' | 'grace' | 'turn' | 'soon'
   | 'admitted' | 'verify-redirect' | 'other-device' | 'cancelled-elsewhere' | 'already-admitted' | 'duplicate'
-  | 'expired' | 'restricted' | 'sold-out' | 'ended' | 'login-expired' | 'leaving';
+  | 'expired' | 'restricted' | 'purchase-limit' | 'sold-out' | 'ended' | 'login-expired' | 'leaving';
 
 export interface QueueView {
   state: LiveState;
@@ -147,6 +147,8 @@ function fp(s: string): string {
 }
 const ticketKey = (t: Ticket) => `t:${fp(t.queueTicket ?? t.lobbyToken ?? '')}:${t.seq}`;
 const lobbyKey = (l: Lobby) => `l:${fp(l.lobbyToken)}`;
+/** 저장한 재입장 대기표가 지금 대기표와 같은 토큰인가 */
+const sameResumeTicket = (r: Resume, t: Ticket): boolean => (r.queueTicket ?? r.lobbyToken) === (t.queueTicket ?? t.lobbyToken);
 
 export function startQueue(env: Env, onView: (v: QueueView) => void): Controller {
   const { net, store, clock, urls } = env;
@@ -373,7 +375,15 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
           if (other) return waiting(sig, other);
           return show({ state: 'other-device', via: 'queue' });
         }
-        if (reply.problem === 'already-admitted') return end('already-admitted');
+        if (reply.problem === 'already-admitted') {
+          // 이전에 입장한 브라우저면 남아 있는 재입장 대기표로 같은 입장을 다시 받아 좌석 화면으로 돌아간다(ADR-0480)
+          const saved = store.readResume();
+          if (saved) {
+            clearEntryMine();
+            return void resumeAdmission(sig, saved);
+          }
+          return end('already-admitted');
+        }
         clearEntryMine();
         return leave(urls.event, sig);
       }
@@ -722,6 +732,12 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
             // 차례 전 직접 확인은 화면을 '입장 중'으로 바꾸지 않는다(ADMITTED·SOON이 오면 그때 바뀐다)
             const r = await admission(sig, t, admitFailures, !turn);
             if (r === 'done' || stopped(sig)) return;
+            if (r === 'saved') {
+              const saved = store.readResume();
+              if (saved) return void resumeAdmission(sig, saved);
+              return end('duplicate');
+            }
+            if (r === 'fresh') return end('duplicate');
             admitFailures = r.failures;
             // NOT_YET은 서버 하한, 일시 실패는 전체 지터 뒤 다시(폴링은 이어 간다)
             if (r.kind === 'floor') floorUntil = env.deviceNow() + r.delayMs;
@@ -783,7 +799,7 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
    * 'done'(끝났거나 떠남), 아니면 다시 보내지 않을 밀리초와 그 종류: floor(NOT_YET 서버 하한, 지터 없음)·retry(일시 실패, 전체 지터).
    * 실패 수는 부를 때마다 이어 받아 기다림이 늘어난다(분당 재시도 예산, §4.1)
    */
-  async function admission(sig: AbortSignal, t: Ticket, priorFailures: number, direct = false): Promise<'done' | AdmitWait> {
+  async function admission(sig: AbortSignal, t: Ticket, priorFailures: number, direct = false, resume = false): Promise<'done' | 'fresh' | 'saved' | AdmitWait> {
     let refreshed = false;
     let failures = priorFailures;
     let tries = 0;
@@ -823,8 +839,14 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
         });
         // 입장했으면 이 회차의 대기 값을 지운다(다시 열었을 때 쓴 대기표·토큰으로 다시 줄 서지 않게, ADR-0207 결정 8)
         clearAllMine();
+        // 창을 닫아 sessionStorage 입장 값이 사라져도 같은 대기표로 입장 확정을 다시 받을 수 있게 대기표만 남긴다(ADR-0480)
+        const resumeToken = t.queueTicket ? { queueTicket: t.queueTicket } : t.lobbyToken ? { lobbyToken: t.lobbyToken } : null;
+        if (resumeToken) {
+          const exp = typeof until === 'string' ? Date.parse(until) : Number.NaN;
+          store.saveResume(resumeToken, Number.isFinite(exp) && exp > 0 ? exp : clock.now() + 45 * 60_000);
+        }
         show({ state: 'admitted' });
-        tabs.post({ t: 'result', k: ticketKey(t), state: 'admitted' });
+        if (!resume) tabs.post({ t: 'result', k: ticketKey(t), state: 'admitted' });
         env.navigate(urls.seats);
         return 'done';
       }
@@ -861,26 +883,59 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
       }
       if (reply.status === 403) {
         if (reply.problem === 'booking-restricted') end('restricted');
-        else if (reply.problem === 'identity-verification-required') leave(urls.event, sig);
-        else end('duplicate');
+        else if (reply.problem === 'identity-verification-required') {
+          store.clearResume();
+          leave(urls.event, sig);
+        } else {
+          if (resume) {
+            store.clearResume();
+            return 'fresh';
+          }
+          const saved = store.readResume();
+          if (saved && !sameResumeTicket(saved, t)) return 'saved';
+          store.clearResume();
+          end('duplicate');
+        }
         return 'done';
       }
       if (reply.status === 409) {
+        if (reply.problem === 'admission-purchase-limit') {
+          store.clearResume();
+          end('purchase-limit');
+          return 'done';
+        }
+        // 끝난 세션의 옛 대기표로 재입장하던 탭이면 새 대기열 입장 절차로 간다
+        if (resume) {
+          store.clearResume();
+          return 'fresh';
+        }
+        // 다른 대기표로 이미 입장한 사람이면 이 브라우저에 남은 옛 입장 대기표로 좌석 화면에 돌아간다
+        const saved = store.readResume();
+        if (saved && !sameResumeTicket(saved, t)) return 'saved';
+        store.clearResume();
         end('duplicate');
         return 'done';
       }
       if (reply.status === 410) {
+        store.clearResume();
         if (reply.problem === 'queue-ticket-expired') {
+          // 세션이 끝나 대기표가 만료됐으면 예전 화면에 갇히지 않고 새 대기열 절차로 돌려보낸다
+          if (resume) return 'fresh';
           const rejoinAllowed = field(reply, 'rejoinAllowed') === true;
           // [다시 줄 서기]에 쓸 사전 검증 토큰만 남긴다(§3.12의 410 예외, ADR-0207 결정 8)
           if (rejoinAllowed) clearEntryMine();
           else clearAllMine();
           end('expired', { rejoinAllowed });
         } else if (reply.problem === 'queue-ticket-removed') {
-          clearAllMine();
           // 이의 기각으로 끝난 대기표는 추가 검증 화면이 '기각' 문구와 사유 범주를 보인다(같은 410의 확장 칸, ADR-0259 결정 4)
-          if (field(reply, 'removeReason') === 'BLOCKED') leave(urls.verify, sig);
-          else end('cancelled-elsewhere', { via: 'queue' });
+          if (field(reply, 'removeReason') === 'BLOCKED') {
+            clearAllMine();
+            leave(urls.verify, sig);
+          } else if (resume) return 'fresh';
+          else {
+            clearAllMine();
+            end('cancelled-elsewhere', { via: 'queue' });
+          }
         } else finish(reply.problem === 'sold-out' ? 'sold-out' : 'ended', true);
         return 'done';
       }
@@ -932,10 +987,36 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
   }
 
   // ── boot ──
+  /** 닫힌 탭에서 돌아온 입장: 저장해 둔 대기표로 입장 확정을 다시 받는다(같은 대기표·jti라 자리를 새로 잡지 않는다) */
+  async function resumeAdmission(sig: AbortSignal, r: Resume): Promise<void> {
+    const token = r.queueTicket ? { queueTicket: r.queueTicket } : { lobbyToken: r.lobbyToken! };
+    const t: Ticket = { ...token, seq: 0, generation: 0, segment: 0 };
+    let failures = 0;
+    while (!stopped(sig)) {
+      show({ ...current, state: 'turn' });
+      const res = await admission(sig, t, failures, true, true);
+      if (res === 'done' || stopped(sig)) return;
+      if (res === 'fresh') {
+        store.clearResume();
+        return void decide(sig, store.read());
+      }
+      if (res === 'saved') {
+        const saved = store.readResume();
+        if (saved) return void resumeAdmission(sig, saved);
+        return end('duplicate');
+      }
+      failures = res.failures;
+      await wait(res.delayMs, sig);
+    }
+  }
+
   function boot(sig: AbortSignal): void {
     // 입장 뒤 [뒤로]로 돌아왔고 구매 세션이 남았으면 좌석 화면으로 돌려보낸다
     const adm = store.readAdmission();
     if (adm?.purchaseSessionExpiresAt && Date.parse(adm.purchaseSessionExpiresAt) > clock.now()) return leave(urls.seats, sig);
+    // 탭을 닫아 sessionStorage 입장 값이 사라졌으면 남은 대기표로 같은 입장을 다시 받는다(ADR-0480)
+    const resume = store.readResume();
+    if (resume) return void resumeAdmission(sig, resume);
     const rec = store.read();
     if (rec?.ticket) void waiting(sig, rec.ticket);
     else if (rec?.lobby) void lobby(sig, rec.lobby);
