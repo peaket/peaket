@@ -1,0 +1,1384 @@
+#!/usr/bin/env node
+// 호스트 개발 스택(2026-12-18): Docker는 PostgreSQL·Valkey·Kafka만 띄우고, 서비스는 호스트 Node로 실행해
+// 서비스 src/를 고치면 감지해서 그 서비스만 tsc로 다시 굽고 재시작한다. kind/데모 이미지 재빌드는 쓰지 않는다.
+// 데이터는 `.cache/peaket-dev/snapshot/`에 한 번 떠 둔 시드 스냅샷을 쓴다. 없으면 로컬 kind 데모 무대에서 `snapshot`으로 만든다.
+// 쓰는 법(저장소 뿌리): node tools/local/dev-stack.mjs up [--no-frontends] | down [--all] | reset | snapshot | status
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, watch, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { connect as netConnect } from 'node:net';
+import { dirname, join, relative, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { prepareSnapshotSql } from './snapshot-sql.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const DEV = join(ROOT, '.cache', 'peaket-dev');
+const SNAP = join(DEV, 'snapshot');
+const LOGS = join(DEV, 'logs');
+const PIDS_FILE = join(DEV, 'pids.json');
+const STACK_FILE = join(DEV, 'stack.pid');
+const KUBECTL = join(ROOT, '.cache', 'peaket-tools', 'kubectl-v1.35.8', 'kubectl.exe');
+const KUBECONFIG = join(ROOT, '.cache', 'peaket-tools', 'kubeconfig-lane4-demo');
+
+const P = Object.freeze({
+  postgres: 55432,
+  valkey: 56379,
+  kafka: 59092,
+  identityHttp: 28080,
+  identityGrpc: 25051,
+  identityMgmt: 29460,
+  coreHttp: 28081,
+  coreGrpc: 25052,
+  coreMgmt: 29461,
+  queueHttp: 28082,
+  queueGrpc: 25053,
+  queueMgmt: 29462,
+  admissionHttp: 28086,
+  admissionMgmt: 29463,
+  purchaseHttp: 28083,
+  purchaseGrpc: 25054,
+  purchaseMgmt: 29464,
+  paymentHttp: 28084,
+  paymentGrpc: 25055,
+  paymentMgmt: 29465,
+  relayMgmt: 29466,
+  pgSim: 28085,
+  ticketHttp: 28087,
+  ticketGrpc: 25058,
+  ticketMgmt: 29467,
+  opsHttp: 28088,
+  opsMgmt: 29468,
+  seatmapGrpc: 25057,
+  imageGrpc: 25056,
+  gatewayWeb: 4010,
+  gatewayQueue: 4011,
+  partnerGateway: 4012,
+  scannerGateway: 4013,
+  staffGateway: 4014,
+  oidc: 18900,
+  mockIdv: 28920,
+  web: 3000,
+  partner: 3001,
+  consoleHost: 3002,
+  scanner: 3003,
+  queueRoom: 3004,
+});
+
+const C = Object.freeze({
+  postgres: 'peaket-dev-postgres',
+  valkey: 'peaket-dev-valkey',
+  kafka: 'peaket-dev-kafka',
+});
+
+const BIN = Object.freeze({
+  webNext: join(ROOT, 'apps/web/node_modules/next/dist/bin/next'),
+  partnerNext: join(ROOT, 'apps/partner/node_modules/next/dist/bin/next'),
+  consoleWebpack: join(ROOT, 'apps/console-host/node_modules/webpack-cli/bin/cli.js'),
+  queueRoomVite: join(ROOT, 'apps/web/queue-room/node_modules/vite/bin/vite.js'),
+  scannerVite: join(ROOT, 'apps/scanner/node_modules/vite/bin/vite.js'),
+});
+
+const usage = () => {
+  console.error('쓰는 법: node tools/local/dev-stack.mjs up [--no-frontends] | down [--all] | reset | snapshot | status');
+  process.exit(2);
+};
+
+const sh = (cmd, args, o = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...o });
+const docker = (args, o = {}) => sh('docker', args, o);
+const dockerQuiet = (args) => {
+  try {
+    return docker(args, { stdio: ['ignore', 'ignore', 'ignore'] });
+  } catch {
+    return null;
+  }
+};
+const has = (p) => existsSync(p);
+const readText = (p) => readFileSync(p, 'utf8');
+const tail = (p, n = 30) => {
+  try {
+    return readText(p).split(/\r?\n/).slice(-n).join('\n');
+  } catch {
+    return '';
+  }
+};
+
+function kubectlEnv() {
+  if (!has(KUBECTL)) throw new Error(`kubectl 캐시가 없다: ${KUBECTL}(먼저 cluster.mjs demo로 도구를 받는다)`);
+  if (!has(KUBECONFIG)) throw new Error(`kind 데모 kubeconfig가 없다: ${KUBECONFIG}`);
+  return { ...process.env, KUBECONFIG };
+}
+const kubectl = (args, o = {}) => sh(KUBECTL, args, { env: kubectlEnv(), maxBuffer: 64 * 1024 * 1024, ...o });
+
+function portOpen(port) {
+  return new Promise((resolve) => {
+    const s = netConnect(port, '127.0.0.1');
+    s.once('connect', () => {
+      s.destroy();
+      resolve(true);
+    });
+    s.once('error', () => resolve(false));
+  });
+}
+async function waitPort(port, ms = 60_000, what = `포트 ${port}`) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (await portOpen(port)) return;
+    await sleep(250);
+  }
+  throw new Error(`${what}가 ${Math.round(ms / 1000)}초 안에 열리지 않았다`);
+}
+async function waitHttp(url, ms = 120_000, what = url) {
+  const until = Date.now() + ms;
+  let last = '';
+  while (Date.now() < until) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(3_000) });
+      if (r.status < 500) return;
+      last = `HTTP ${r.status}`;
+    } catch (e) {
+      last = e?.cause?.code ?? e?.message ?? String(e);
+    }
+    await sleep(500);
+  }
+  throw new Error(`${what}가 준비되지 않았다: ${last}`);
+}
+
+function loadDemoSecrets() {
+  // demo-auth·demo-objects의 데모 시험 비밀을 그대로 쓴다(.cache/peaket-tools/demo-secrets).
+  return import('./demo-auth.mjs').then(async (auth) => {
+    const { demoDatabaseInitSql, demoCoreRolesSql, demoOpsRolesSql, demoSecrets, DEMO_DATABASES } = await import('./demo-objects.mjs');
+    const prepared = auth.prepareDemoSecrets();
+    const objects = demoSecrets({ keys: prepared.secrets, bootstrap: prepared.bootstrap });
+    const secret = (name) => {
+      const o = objects.find((x) => x.metadata?.name === name);
+      if (!o) throw new Error(`데모 비밀 ${name}을 만들지 못했다`);
+      return { ...(o.stringData ?? {}) };
+    };
+    return { keys: prepared.secrets, bootstrap: prepared.bootstrap, secret, demoDatabaseInitSql, demoCoreRolesSql, demoOpsRolesSql, DEMO_DATABASES };
+  });
+}
+
+const HOST_MAP = () => [
+  ['demo-postgres.purchase.svc.cluster.local:5432', `127.0.0.1:${P.postgres}`],
+  ['demo-valkey.purchase.svc.cluster.local:6379', `127.0.0.1:${P.valkey}`],
+  ['peaket-kafka-bootstrap.kafka.svc.cluster.local:9092', `127.0.0.1:${P.kafka}`],
+  ['identity-svc.core.svc.cluster.local:50051', `127.0.0.1:${P.identityGrpc}`],
+  ['identity-svc.core.svc.cluster.local:8080', `127.0.0.1:${P.identityHttp}`],
+  ['core-svc.core.svc.cluster.local:50051', `127.0.0.1:${P.coreGrpc}`],
+  ['core-svc.core.svc.cluster.local:8080', `127.0.0.1:${P.coreHttp}`],
+  ['core-svc:8080', `127.0.0.1:${P.coreHttp}`],
+  ['bundle.purchase.svc.cluster.local:50053', `127.0.0.1:${P.purchaseGrpc}`],
+  ['bundle.payment.svc.cluster.local:50051', `127.0.0.1:${P.paymentGrpc}`],
+  ['bundle.purchase.svc.cluster.local:8081', `127.0.0.1:${P.purchaseHttp}`],
+  ['bundle.purchase.svc.cluster.local:8084', `127.0.0.1:${P.paymentHttp}`],
+  ['ticket-svc.ticket.svc.cluster.local:50051', `127.0.0.1:${P.ticketGrpc}`],
+  ['trust-svc.trust.svc.cluster.local:50051', `127.0.0.1:1`],
+  ['ops-svc.core.svc.cluster.local:8080', `http://127.0.0.1:${P.opsHttp}`],
+  ['pg-simulator.purchase.svc.cluster.local:8790', `http://127.0.0.1:${P.pgSim}`],
+  ['mock-oidc.web.svc.cluster.local:18900', `127.0.0.1:${P.oidc}`],
+  ['https://www.peaket.example:18441', 'http://localhost:3000'],
+  ['https://staff.peaket.example:18441', 'http://staff.localhost:3000'],
+  ['https://partner.peaket.example:18443', 'http://localhost:3001'],
+  ['https://console.peaket.example:18444', 'http://localhost:3002'],
+  ['https://scanner-api.peaket.example:18445', 'http://localhost:3003'],
+  ['https://scanner.peaket.example:18445', 'http://localhost:3003'],
+];
+function adaptValue(v) {
+  if (typeof v !== 'string') return v;
+  let out = v;
+  for (const [from, to] of HOST_MAP()) out = out.split(from).join(to);
+  return out;
+}
+function adaptEnv(obj) {
+  return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, adaptValue(v)]));
+}
+function parseEnvText(text) {
+  const out = {};
+  for (const raw of String(text).replace(/\r\n/g, '\n').split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const i = line.indexOf('=');
+    if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + 1);
+  }
+  return out;
+}
+
+/**
+ * 로컬 결제사 시험 키(저장소 뿌리의 pg-secrets..env 또는 환경 값).
+ * 토스페이먼츠 테스트 키가 있으면 로컬 결제도 시뮬레이터가 아니라 토스 테스트 API(결제창 + 승인)로 붙인다.
+ * 파일 값은 이 프로세스의 payment-svc 환경으로만 넘기고 브라우저 묶음·로그에는 싣지 않는다.
+ */
+function loadPgSecrets() {
+  const out = {};
+  const file = process.env.PEAKET_PG_SECRETS_FILE?.trim() || join(ROOT, 'pg-secrets..env');
+  if (has(file)) {
+    for (const raw of readText(file).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n')) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      const i = line.indexOf('=');
+      if (i <= 0) continue;
+      const key = line.slice(0, i).trim();
+      let value = line.slice(i + 1).trim();
+      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+      if (/^[A-Z0-9_]+$/.test(key) && value !== '') out[key] = value;
+    }
+  }
+  for (const key of ['PEAKET_PG_TOSS_SECRET_KEY', 'PEAKET_PG_TOSS_CLIENT_KEY', 'PEAKET_PG_TOSS_URL', 'PEAKET_PG_TOSS_CALLS_PER_SECOND']) {
+    const value = process.env[key]?.trim();
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
+function tossTestKeysReady(pgSecrets) {
+  return Boolean(pgSecrets.PEAKET_PG_TOSS_SECRET_KEY && pgSecrets.PEAKET_PG_TOSS_CLIENT_KEY);
+}
+
+/** 스냅샷 시드에 남은 회차 결제사 지정(PORTONE)·전환·정지 행을 로컬 TOSS 기본값에 맞춘다 */
+async function syncLocalPaymentPg(tossReady) {
+  if (!tossReady) return;
+  const updated = await psql(
+    'peaket_demo_payment',
+    `update event_pg_config set pg_primary = 'TOSS', pg_fallback = null, updated_at = now()
+      where pg_primary <> 'TOSS' or pg_fallback is not null`,
+  );
+  await psql('peaket_demo_payment', `delete from pg_switch`);
+  await psql('peaket_demo_payment', `delete from payment_entry_pause`);
+  if ((updated.rowCount ?? 0) > 0) console.log(`로컬 회차 결제사 ${updated.rowCount}건을 TOSS로 맞췄다`);
+}
+
+// ---------- 스냅샷(kind의 시드 데이터를 한 번만 옮긴다) ----------
+
+function copyPodDir(ns, deploy, podDir, dest) {
+  rmSync(dest, { recursive: true, force: true });
+  mkdirSync(dest, { recursive: true });
+  const listing = kubectl(['-n', ns, 'exec', `deploy/${deploy}`, '--', 'find', podDir, '-type', 'f'], { encoding: 'utf8' });
+  for (const file of listing.split(/\r?\n/).filter(Boolean)) {
+    const rel = relative(podDir, file);
+    const out = join(dest, rel);
+    mkdirSync(dirname(out), { recursive: true });
+    const buf = execFileSync(KUBECTL, ['-n', ns, 'exec', `deploy/${deploy}`, '--', 'cat', file], { env: kubectlEnv(), maxBuffer: 64 * 1024 * 1024 });
+    writeFileSync(out, buf);
+  }
+}
+
+function snapshotFromKind() {
+  mkdirSync(SNAP, { recursive: true });
+  for (const key of ['core', 'identity', 'purchase', 'payment', 'ticket']) {
+    const db = { core: 'peaket_demo_core', identity: 'peaket_demo_identity', purchase: 'peaket_demo_purchase', payment: 'peaket_demo_payment', ticket: 'peaket_demo_ticket' }[key];
+    const sql = kubectl(['-n', 'purchase', 'exec', 'deploy/demo-postgres', '--', 'pg_dump', '-U', 'postgres', '-d', db, '--data-only', '--no-owner', '--no-privileges']);
+    writeFileSync(join(SNAP, `db-${key}.sql`), sql);
+  }
+  copyPodDir('core', 'core-svc', '/var/peaket/public', join(SNAP, 'core-public'));
+  copyPodDir('purchase', 'bundle', '/tmp/seatmaps', join(SNAP, 'seatmaps'));
+  const rdb = spawnSync(KUBECTL, ['-n', 'purchase', 'exec', 'deploy/demo-valkey', '--', 'sh', '-c', 'valkey-cli --rdb /dev/stdout'], { env: kubectlEnv(), maxBuffer: 64 * 1024 * 1024 });
+  if (!rdb.stdout?.subarray(0, 5).equals(Buffer.from('REDIS'))) throw new Error('Valkey RDB를 받지 못했다');
+  writeFileSync(join(SNAP, 'valkey.rdb'), rdb.stdout);
+  console.log(`스냅샷을 만들었다: DB 5개, 공개 파일, 좌석맵, Valkey RDB ${rdb.stdout.length}바이트 → ${SNAP}`);
+}
+
+function ensureSnapshot() {
+  const need = ['db-core.sql', 'db-identity.sql', 'db-purchase.sql', 'db-payment.sql', 'valkey.rdb', 'core-public', 'seatmaps'];
+  const missing = need.filter((x) => !has(join(SNAP, x)));
+  if (missing.length === 0) return;
+  if (!has(KUBECTL) || !has(KUBECONFIG)) {
+    throw new Error(`스냅샷이 없다(${missing.join(', ')}). kind 데모 무대가 떠 있을 때 \`node tools/local/dev-stack.mjs snapshot\`을 한 번 실행해 달라`);
+  }
+  snapshotFromKind();
+}
+
+// ---------- Docker 인프라 ----------
+
+function containerState(name) {
+  try {
+    return docker(['inspect', '-f', '{{.State.Running}}', name]).trim() === 'true' ? 'running' : 'stopped';
+  } catch {
+    return 'missing';
+  }
+}
+
+function ensureContainer(name, runArgs) {
+  const st = containerState(name);
+  if (st === 'running') return;
+  if (st === 'stopped') {
+    docker(['start', name]);
+    return;
+  }
+  docker(['run', '-d', '--name', name, ...runArgs]);
+}
+
+function ensureValkey() {
+  ensureContainer(C.valkey, ['-p', `127.0.0.1:${P.valkey}:6379`, 'valkey/valkey:8.1-alpine', 'valkey-server', '--protected-mode', 'no', '--appendonly', 'no', '--save', '']);
+  for (let i = 0; i < 60; i++) {
+    try {
+      if (docker(['exec', C.valkey, 'valkey-cli', 'PING']).trim() === 'PONG') return;
+    } catch {
+      // 준비 중
+    }
+    execFileSync(process.execPath, ['-e', 'setTimeout(()=>{}, 300)']);
+  }
+  throw new Error('로컬 Valkey가 준비되지 않았다');
+}
+
+function ensureKafka(topics) {
+  ensureContainer(C.kafka, [
+    '-p', `127.0.0.1:${P.kafka}:29092`,
+    '-e', 'CLUSTER_ID=cGVha2V0LWRldi1rYWZrYQ',
+    '-e', 'KAFKA_NODE_ID=1',
+    '-e', 'KAFKA_PROCESS_ROLES=broker,controller',
+    '-e', 'KAFKA_LISTENERS=INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:29093',
+    '-e', `KAFKA_ADVERTISED_LISTENERS=INTERNAL://127.0.0.1:9092,EXTERNAL://127.0.0.1:${P.kafka}`,
+    '-e', 'KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT',
+    '-e', 'KAFKA_INTER_BROKER_LISTENER_NAME=INTERNAL',
+    '-e', 'KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER',
+    '-e', 'KAFKA_CONTROLLER_QUORUM_VOTERS=1@127.0.0.1:29093',
+    '-e', 'KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1',
+    '-e', 'KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1',
+    '-e', 'KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1',
+    '-e', 'KAFKA_MIN_INSYNC_REPLICAS=1',
+    '-e', 'KAFKA_DEFAULT_REPLICATION_FACTOR=1',
+    '-e', 'KAFKA_AUTO_CREATE_TOPICS_ENABLE=false',
+    '-e', 'KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0',
+    '-e', 'KAFKA_HEAP_OPTS=-Xmx512m -Xms256m',
+    'apache/kafka:3.9.2',
+  ]);
+  let up = false;
+  for (let i = 0; i < 120; i++) {
+    try {
+      docker(['exec', C.kafka, '/opt/kafka/bin/kafka-broker-api-versions.sh', '--bootstrap-server', '127.0.0.1:9092']);
+      up = true;
+      break;
+    } catch {
+      execFileSync(process.execPath, ['-e', 'setTimeout(()=>{}, 1000)']);
+    }
+  }
+  if (!up) throw new Error('로컬 Kafka가 준비되지 않았다');
+  const existing = new Set(
+    docker(['exec', C.kafka, '/opt/kafka/bin/kafka-topics.sh', '--bootstrap-server', '127.0.0.1:9092', '--list'])
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+  for (const t of topics) {
+    if (existing.has(t)) continue;
+    const args = ['exec', C.kafka, '/opt/kafka/bin/kafka-topics.sh', '--bootstrap-server', '127.0.0.1:9092', '--create', '--if-not-exists', '--topic', t, '--partitions', '1', '--replication-factor', '1'];
+    if (t === 'control.settings') args.push('--config', 'cleanup.policy=compact', '--config', 'min.compaction.lag.ms=86400000', '--config', 'delete.retention.ms=604800000');
+    docker(args);
+  }
+}
+
+// ---------- DB·Valkey 초기화와 스냅샷 복원 ----------
+
+const pgUrl = (user, db, pw) => `postgres://${user}:${pw}@127.0.0.1:${P.postgres}/${db}`;
+const demoDbUsers = { identity: 'identity_app', ticket: 'ticket_app', ops: 'ops_app_login', opsPartner: 'ops_partner_login', purchase: 'purchase_app', payment: 'payment_app' };
+let pgPassword = '';
+
+const pgPools = new Map();
+function pgPool(db) {
+  let pool = pgPools.get(db);
+  if (!pool) {
+    const { Pool } = createRequire(join(ROOT, 'services', 'core-svc', 'package.json'))('pg');
+    pool = new Pool({ connectionString: `postgres://postgres:${encodeURIComponent(pgPassword)}@127.0.0.1:${P.postgres}/${db}`, max: 2 });
+    pgPools.set(db, pool);
+  }
+  return pool;
+}
+async function psql(db, sql, o = {}) {
+  const r = await pgPool(db).query(sql);
+  if (o.tuples) {
+    const row = r.rows[0];
+    return row ? String(Object.values(row)[0] ?? '') : '';
+  }
+  return r;
+}
+async function psqlValue(db, sql) {
+  return (await psql(db, sql, { tuples: true })).trim();
+}
+/**
+ * 좌석맵 파일의 tierPrices는 purchase-svc가 홀드 금액·주문 금액을 계산하는 유일한 출처다.
+ * 스냅샷·복사본에 빠진 등급이 있으면 공개 화면 가격과 어긋나 합계 ₩0, 주문 500(tier_price_missing)이 난다.
+ * price_tier에 있는 등급 가격 가운데 파일에 없는 것만 채워 넣는다(이미 적힌 값은 건드리지 않는다).
+ */
+async function syncSeatMapTierPrices() {
+  const dir = join(DEV, 'seatmaps');
+  if (!has(dir)) return;
+  const r = await psql(
+    'peaket_demo_core',
+    `select e.id::text as event_id, pt.tier_id, pt.price
+       from event e join price_tier pt on pt.venue_id = e.venue_id`,
+  );
+  const byEvent = new Map();
+  for (const row of r.rows) {
+    const eventId = String(row.event_id);
+    const prices = byEvent.get(eventId) ?? {};
+    prices[String(row.tier_id)] = Number(row.price);
+    byEvent.set(eventId, prices);
+  }
+  let changed = 0;
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.json')) continue;
+    const prices = byEvent.get(name.slice(0, -'.json'.length));
+    if (!prices) continue;
+    const file = join(dir, name);
+    let doc;
+    try {
+      doc = JSON.parse(readText(file));
+    } catch {
+      continue;
+    }
+    if (!doc || typeof doc !== 'object') continue;
+    const cur = doc.tierPrices && typeof doc.tierPrices === 'object' ? doc.tierPrices : {};
+    const next = { ...cur };
+    let dirty = false;
+    for (const [tier, price] of Object.entries(prices)) {
+      if (next[tier] === undefined) {
+        next[tier] = price;
+        dirty = true;
+      }
+    }
+    if (!dirty) continue;
+    doc.tierPrices = next;
+    writeFileSync(file, JSON.stringify(doc));
+    changed += 1;
+  }
+  if (changed > 0) console.log(`좌석맵 등급 가격 ${changed}개를 price_tier에 맞게 채웠다`);
+}
+async function connectValkey() {
+  const { createClient } = createRequire(join(ROOT, 'apps', 'web', 'package.json'))('redis');
+  const client = createClient({ url: `redis://127.0.0.1:${P.valkey}` });
+  client.on('error', () => {});
+  await client.connect();
+  return client;
+}
+
+function ensurePostgresWithPassword(pw) {
+  const st = containerState(C.postgres);
+  if (st === 'running') return;
+  if (st === 'stopped') {
+    // 비밀번호가 다르게 만들어졌으면 reset이 필요하다. 지금은 지우지 않고 시작만 한다.
+    docker(['start', C.postgres]);
+    return;
+  }
+  docker(['run', '-d', '--name', C.postgres, '-p', `127.0.0.1:${P.postgres}:5432`, '-e', `POSTGRES_PASSWORD=${pw}`, '-e', 'POSTGRES_DB=postgres', 'postgres:18-alpine']);
+  for (let i = 0; i < 120; i++) {
+    try {
+      docker(['exec', C.postgres, 'pg_isready', '-U', 'postgres']);
+      return;
+    } catch {
+      execFileSync(process.execPath, ['-e', 'setTimeout(()=>{}, 300)']);
+    }
+  }
+  throw new Error('로컬 PostgreSQL이 준비되지 않았다');
+}
+
+async function ensureDatabaseInit(pw, demoDatabaseInitSql) {
+  const exists = await psqlValue('postgres', "select 1 from pg_database where datname='peaket_demo_core'");
+  if (exists === '1') return;
+  execFileSync('docker', ['exec', '-i', '-e', `PGPASSWORD=${pw}`, C.postgres, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], { input: demoDatabaseInitSql(pw), encoding: 'utf8' });
+}
+
+function runMigration(service, url) {
+  execFileSync(process.execPath, ['scripts/migrate.mjs'], {
+    cwd: join(ROOT, 'services', service),
+    env: { ...process.env, PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_MIGRATION_DATABASE_URL: url },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+async function ensureCoreRoles(pw, demoCoreRolesSql) {
+  const exists = await psqlValue('postgres', "select 1 from pg_roles where rolname='core_app_login'");
+  if (exists === '1') return;
+  execFileSync('docker', ['exec', '-i', '-e', `PGPASSWORD=${pw}`, C.postgres, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], { input: demoCoreRolesSql(pw), encoding: 'utf8' });
+}
+async function ensureOpsRoles(pw, demoOpsRolesSql) {
+  const exists = await psqlValue('postgres', `select 1 from pg_auth_members m join pg_roles r on r.oid=m.roleid join pg_roles u on u.oid=m.member where r.rolname='ops_app' and u.rolname='${demoDbUsers.ops}'`);
+  if (exists === '1') return;
+  execFileSync('docker', ['exec', '-i', '-e', `PGPASSWORD=${pw}`, C.postgres, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], { input: demoOpsRolesSql(), encoding: 'utf8' });
+}
+
+function restoreSqlDump(db, key) {
+  const file = join(SNAP, `db-${key}.sql`);
+  if (!has(file)) return false;
+  const sql = readText(file);
+  execFileSync('docker', ['exec', '-i', '-e', `PGPASSWORD=${pgPassword}`, C.postgres, 'psql', '-U', 'postgres', '-d', db, '-v', 'ON_ERROR_STOP=1'], {
+    // 뜬 날과 복원하는 날이 달라도 멈추지 않게 손질한다: 없는 일별 파티션 만들기·붓는 표 비우기·마이그레이션 기록 빼기(snapshot-sql.mjs)
+    input: prepareSnapshotSql(sql),
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return true;
+}
+
+async function restoreDumpsIfEmpty() {
+  const count = await psqlValue('peaket_demo_core', 'select count(*) from production');
+  let restored = 0;
+  if (Number(count) === 0) {
+    const map = { core: 'peaket_demo_core', identity: 'peaket_demo_identity', purchase: 'peaket_demo_purchase', payment: 'peaket_demo_payment' };
+    for (const [key, db] of Object.entries(map)) {
+      if (restoreSqlDump(db, key)) restored += 1;
+    }
+  }
+  try {
+    const tickets = Number(await psqlValue('peaket_demo_ticket', 'select count(*) from ticket'));
+    if (tickets === 0 && restoreSqlDump('peaket_demo_ticket', 'ticket')) restored += 1;
+  } catch {
+    // ticket 표가 아직 없는 경우(마이그레이션 전)는 건너뛴다
+  }
+  if (restored > 0) console.log(`시드 스냅샷을 로컬 PostgreSQL에 복원했다(${restored}개 DB)`);
+}
+
+function copyBlockFromSnapshot(dump, table) {
+  const re = new RegExp(`^COPY public\\.${table} [^\\n]*FROM stdin;\\r?\\n[\\s\\S]*?^\\\\.$`, 'm');
+  return re.exec(dump)?.[0] ?? null;
+}
+
+async function restoreMissingCoreSeedTables() {
+  const dump = readText(join(SNAP, 'db-core.sql'));
+  const restored = [];
+  for (const table of ['price_tier', 'section', 'seat', 'production_image', 'search_term', 'search_alias']) {
+    const count = Number(await psqlValue('peaket_demo_core', `select count(*) from ${table}`));
+    if (count > 0) continue;
+    const block = copyBlockFromSnapshot(dump, table);
+    if (!block) continue;
+    execFileSync('docker', ['exec', '-i', '-e', `PGPASSWORD=${pgPassword}`, C.postgres, 'psql', '-U', 'postgres', '-d', 'peaket_demo_core', '-v', 'ON_ERROR_STOP=1'], {
+      input: `${block}\n`,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    restored.push(table);
+  }
+  await psql(
+    'peaket_demo_core',
+    `update search_document d set poster_image_id = i.id, poster_alt = i.alt
+       from production_image i
+      where i.production_id = d.production_id and i.kind = 'POSTER'
+        and (d.poster_image_id is distinct from i.id or d.poster_alt is distinct from i.alt)`,
+  );
+  if (restored.length > 0) console.log(`스냅샷의 빈 시드 표를 복원했다: ${restored.join(', ')}`);
+}
+
+function restoreValkeySnapshot() {
+  const size = Number(docker(['exec', C.valkey, 'valkey-cli', 'DBSIZE']).trim());
+  if (size > 0) return;
+  const file = join(SNAP, 'valkey.rdb');
+  if (!has(file)) return;
+  docker(['cp', file, `${C.valkey}:/data/dump.rdb`]);
+  docker(['restart', C.valkey]);
+  for (let i = 0; i < 60; i++) {
+    try {
+      if (docker(['exec', C.valkey, 'valkey-cli', 'PING']).trim() === 'PONG') break;
+    } catch {
+      // 다시 뜨는 중
+    }
+    execFileSync(process.execPath, ['-e', 'setTimeout(()=>{}, 250)']);
+  }
+  const loaded = Number(docker(['exec', C.valkey, 'valkey-cli', 'DBSIZE']).trim());
+  console.log(`Valkey RDB에서 키 ${loaded}개를 읽었다`);
+}
+
+async function resetQueueRuntimeState(redis) {
+  const keys = await redis.keys('*');
+  const stale = keys.filter(
+    (k) =>
+      (/^q:\{event:[^}]+\}:/.test(k) && !k.endsWith(':cfg')) ||
+      /^q:(?:adm|dup):/.test(k) ||
+      k === 'q:{admission}:leader' ||
+      k === 'q:{admission}:events' ||
+      k === 'q:{admission}:ctl',
+  );
+  if (stale.length > 0) await redis.del(stale);
+  return stale.length;
+}
+
+function ensureDirs(secretsMod) {
+  for (const d of ['logs', 'core-public', 'core-images', 'seatmaps', 'batch-results', 'identity-admin-mail', 'identity-staff-mail']) mkdirSync(join(DEV, d), { recursive: true });
+  const copy = (src, dest) => {
+    if (!has(src)) return;
+    rmSync(dest, { recursive: true, force: true });
+    mkdirSync(dest, { recursive: true });
+    const walk = (from, to) => {
+      for (const e of readdirSync(from, { withFileTypes: true })) {
+        const a = join(from, e.name);
+        const b = join(to, e.name);
+        if (e.isDirectory()) {
+          mkdirSync(b, { recursive: true });
+          walk(a, b);
+        } else writeFileSync(b, readFileSync(a));
+      }
+    };
+    walk(src, dest);
+  };
+  if (!has(join(DEV, 'core-public', 'public')) && has(join(SNAP, 'core-public'))) copy(join(SNAP, 'core-public'), join(DEV, 'core-public'));
+  if (!has(join(DEV, 'seatmaps')) || readdirSync(join(DEV, 'seatmaps')).length === 0) copy(join(SNAP, 'seatmaps'), join(DEV, 'seatmaps'));
+  void secretsMod;
+}
+
+// ---------- 환경값 ----------
+
+function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
+  const { keys, secret } = secretsMod;
+  const tossReady = tossTestKeysReady(pgSecrets);
+  const schemaIds = join(DEV, 'schema-ids.json');
+  return import('../../packages/contracts/dist/avro/index.js').then(({ localSchemaIds }) => {
+    writeFileSync(schemaIds, JSON.stringify(localSchemaIds));
+    const common = { PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_SCHEMA_IDS_FILE: schemaIds, PEAKET_LOG_LEVEL: 'info' };
+    const withOtel = (name) => ({ OTEL_SERVICE_NAME: name });
+    const identitySecret = adaptEnv(secret('demo-identity'));
+    delete identitySecret.PEAKET_COOKIE_DOMAIN;
+    const identity = {
+      ...common,
+      ...identitySecret,
+      OTEL_SERVICE_NAME: 'identity-svc',
+      PORT: String(P.identityHttp),
+      PEAKET_MANAGEMENT_PORT: String(P.identityMgmt),
+      PEAKET_GRPC_PORT: String(P.identityGrpc),
+      PEAKET_GRPC_HOST: '127.0.0.1',
+      PEAKET_ADMIN_MAIL_DIR: join(DEV, 'identity-admin-mail'),
+      PEAKET_STAFF_MAIL_DIR: join(DEV, 'identity-staff-mail'),
+      PEAKET_CORE_GRPC_URL: `127.0.0.1:${P.coreGrpc}`,
+      PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${P.coreHttp}`,
+      PEAKET_PURCHASE_GRPC_URL: `127.0.0.1:${P.purchaseGrpc}`,
+      PEAKET_TICKET_GRPC_URL: `127.0.0.1:${P.ticketGrpc}`,
+      PEAKET_TOKEN_ISSUER: 'https://identity.peaket.example',
+      PEAKET_VERIFICATION_PROVIDER: 'test',
+      PEAKET_TEST_VERIFICATION_URL: `http://127.0.0.1:${P.mockIdv}/verify`,
+      PEAKET_OPS_CONSOLE_ORIGIN: 'http://localhost:3002',
+      PEAKET_PARTNER_CONSOLE_ORIGIN: 'http://localhost:3001',
+      PEAKET_PUBLIC_ORIGIN: 'http://localhost:3003',
+      PEAKET_SCANNER_PWA_ORIGIN: 'http://localhost:3003',
+      PEAKET_SCANNER_APPROVAL_URL: 'http://staff.localhost:3000/staff/approve',
+      PEAKET_STAFF_INVITATION_URL: 'http://staff.localhost:3000/staff/invitations',
+      PEAKET_KAFKA_AUTH: 'plaintext',
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_LEGAL_ACCESS_SEQ_FILE: join(DEV, 'identity-legal-access-seq'),
+    };
+
+    const coreSecret = adaptEnv(secret('demo-core'));
+    const core = {
+      ...common,
+      ...coreSecret,
+      OTEL_SERVICE_NAME: 'core-svc',
+      PORT: String(P.coreHttp),
+      PEAKET_MANAGEMENT_PORT: String(P.coreMgmt),
+      PEAKET_GRPC_PORT: String(P.coreGrpc),
+      PEAKET_GRPC_HOST: '127.0.0.1',
+      PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
+      PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
+      PEAKET_IDENTITY_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/admin.json`,
+      PEAKET_IMAGE_BASE_URL: 'http://localhost:3000',
+      PEAKET_IMAGE_GRPC_URL: `127.0.0.1:${P.imageGrpc}`,
+      PEAKET_SEATMAP_GRPC_URL: `127.0.0.1:${P.seatmapGrpc}`,
+      PEAKET_PUBLIC_FILE_DIR: join(DEV, 'core-public'),
+      PEAKET_IMAGE_STORE_DIR: join(DEV, 'core-images'),
+      PEAKET_SEATMAP_TEMPLATE_DIR: join(ROOT, 'services', 'core-svc', 'seed', 'seatmap-templates'),
+      PEAKET_QUEUE_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
+      PEAKET_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
+      PEAKET_SHOP_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
+      PEAKET_MERCH_CONSENT_VERSION: '2026-10-30',
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_KAFKA_AUTH: 'plaintext',
+      PEAKET_PAYMENT_GRPC_ADDR: `127.0.0.1:${P.paymentGrpc}`,
+      PEAKET_PAYMENT_HTTP_URL: `http://127.0.0.1:${P.paymentHttp}`,
+      PEAKET_PURCHASE_GRPC_ADDR: `127.0.0.1:${P.purchaseGrpc}`,
+      PEAKET_PURCHASE_HTTP_URL: `http://127.0.0.1:${P.purchaseHttp}`,
+      PEAKET_WEBHOOK_WORKER: 'off',
+      ...(tossReady ? { PEAKET_PG_DEFAULT: 'TOSS', PEAKET_PG_FALLBACK: 'none' } : {}),
+    };
+
+    const bundleSecret = secret('demo-bundle-env');
+    const internalToken = secret('demo-core').PEAKET_INTERNAL_TOKEN;
+    const payment = {
+      ...common,
+      ...withOtel('payment-svc'),
+      ...adaptEnv(parseEnvText(bundleSecret['payment-svc.env'])),
+      PORT: String(P.paymentHttp),
+      PEAKET_MANAGEMENT_PORT: String(P.paymentMgmt),
+      PEAKET_GRPC_HOST: '127.0.0.1',
+      PEAKET_GRPC_PORT: String(P.paymentGrpc),
+      PEAKET_WEB_ORIGIN: 'http://localhost:3000',
+      PEAKET_PG_SIM_URL: `http://127.0.0.1:${P.pgSim}`,
+      ...(tossReady
+        ? {
+            PEAKET_PG_TOSS_SECRET_KEY: pgSecrets.PEAKET_PG_TOSS_SECRET_KEY,
+            PEAKET_PG_TOSS_CLIENT_KEY: pgSecrets.PEAKET_PG_TOSS_CLIENT_KEY,
+            ...(pgSecrets.PEAKET_PG_TOSS_URL ? { PEAKET_PG_TOSS_URL: pgSecrets.PEAKET_PG_TOSS_URL } : {}),
+            ...(pgSecrets.PEAKET_PG_TOSS_CALLS_PER_SECOND ? { PEAKET_PG_TOSS_CALLS_PER_SECOND: pgSecrets.PEAKET_PG_TOSS_CALLS_PER_SECOND } : {}),
+            PEAKET_PG_DEFAULT: 'TOSS',
+          }
+        : { PEAKET_PG_DEFAULT: 'SIMULATOR' }),
+      PEAKET_PG_FALLBACK: 'none',
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_INTERNAL_TOKEN: internalToken,
+    };
+    const purchase = {
+      ...common,
+      ...withOtel('purchase-svc'),
+      ...adaptEnv(parseEnvText(bundleSecret['purchase-svc.env'])),
+      PORT: String(P.purchaseHttp),
+      PEAKET_MANAGEMENT_PORT: String(P.purchaseMgmt),
+      PEAKET_GRPC_HOST: '127.0.0.1',
+      PEAKET_GRPC_PORT: String(P.purchaseGrpc),
+      PEAKET_PAYMENT_GRPC_ADDR: `127.0.0.1:${P.paymentGrpc}`,
+      PEAKET_PAYMENT_HTTP_URL: `http://127.0.0.1:${P.paymentHttp}`,
+      PEAKET_IDENTITY_GRPC_ADDR: `127.0.0.1:${P.identityGrpc}`,
+      PEAKET_IDENTITY_FAN_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/fan.json`,
+      PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
+      PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${P.coreHttp}`,
+      PEAKET_SEATMAP_DIR: join(DEV, 'seatmaps'),
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_INTERNAL_TOKEN: internalToken,
+    };
+    purchase.PEAKET_TICKET_GRPC_ADDR = `127.0.0.1:${P.ticketGrpc}`;
+    const ticket = {
+      ...common,
+      ...adaptEnv(secret('demo-ticket')),
+      OTEL_SERVICE_NAME: 'ticket-svc',
+      PORT: String(P.ticketHttp),
+      PEAKET_MANAGEMENT_PORT: String(P.ticketMgmt),
+      PEAKET_GRPC_HOST: '127.0.0.1',
+      PEAKET_GRPC_PORT: String(P.ticketGrpc),
+      PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
+      PEAKET_IDENTITY_FAN_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/fan.json`,
+      PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
+      PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${P.coreHttp}`,
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_KAFKA_AUTH: 'plaintext',
+      PEAKET_PUBLIC_ORIGIN: 'http://localhost:3003',
+      PEAKET_SCANNER_PWA_ORIGIN: 'http://localhost:3003',
+      PEAKET_TRANSFER_REF_SECRET: 'peaket-local-transfer-ref-secret',
+      PEAKET_INTERNAL_TOKEN: internalToken,
+    };
+    const opsSecret = adaptEnv(secret('demo-ops'));
+    const ops = {
+      ...common,
+      ...opsSecret,
+      OTEL_SERVICE_NAME: 'ops-svc',
+      PORT: String(P.opsHttp),
+      PEAKET_MANAGEMENT_PORT: String(P.opsMgmt),
+      PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
+      PEAKET_IDENTITY_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/admin.json`,
+      PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
+      PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${P.coreHttp}`,
+      PEAKET_CORE_GRPC_URL: `127.0.0.1:${P.coreGrpc}`,
+      PEAKET_PURCHASE_HTTP_URL: `http://127.0.0.1:${P.purchaseHttp}`,
+      PEAKET_PURCHASE_GRPC_ADDR: `127.0.0.1:${P.purchaseGrpc}`,
+      PEAKET_QUEUE_HTTP_URL: `http://127.0.0.1:${P.queueHttp}`,
+      PEAKET_QUEUE_GRPC_URL: `127.0.0.1:${P.queueGrpc}`,
+      PEAKET_QUEUE_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
+      PEAKET_PAYMENT_HTTP_URL: `http://127.0.0.1:${P.paymentHttp}`,
+      PEAKET_PAYMENT_GRPC_ADDR: `127.0.0.1:${P.paymentGrpc}`,
+      PEAKET_TICKET_GRPC_URL: `127.0.0.1:${P.ticketGrpc}`,
+      PEAKET_REAUTH_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
+      PEAKET_TENANT_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_KAFKA_AUTH: 'plaintext',
+    };
+    const admission = {
+      ...common,
+      ...withOtel('admission-ctrl'),
+      ...adaptEnv(parseEnvText(bundleSecret['admission-ctrl.env'])),
+      PORT: String(P.admissionHttp),
+      PEAKET_MANAGEMENT_PORT: String(P.admissionMgmt),
+      PEAKET_BATCH_RESULT_DIR: join(DEV, 'batch-results'),
+      PEAKET_QUEUE_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
+      PEAKET_INTERNAL_TOKEN: internalToken,
+    };
+    const queue = {
+      ...common,
+      ...withOtel('queue-svc'),
+      ...adaptEnv(parseEnvText(bundleSecret['queue-svc.env'])),
+      PORT: String(P.queueHttp),
+      PEAKET_MANAGEMENT_PORT: String(P.queueMgmt),
+      PEAKET_GRPC_HOST: '127.0.0.1',
+      PEAKET_GRPC_PORT: String(P.queueGrpc),
+      PEAKET_QUEUE_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
+      PEAKET_WEB_ORIGIN: 'http://localhost:3000',
+      PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
+      PEAKET_BATCH_RESULT_DIR: join(DEV, 'batch-results'),
+      PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_TELEMETRY_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
+      PEAKET_INTERNAL_TOKEN: internalToken,
+    };
+    const relay = {
+      ...purchase,
+      OTEL_SERVICE_NAME: 'purchase-relay',
+      PEAKET_POD: 'purchase-relay',
+      PEAKET_MANAGEMENT_PORT: String(P.relayMgmt),
+      PEAKET_RELAY_MANAGEMENT_PORT: String(P.relayMgmt),
+    };
+    delete relay.PEAKET_GRPC_PORT;
+
+    const pgSimulator = {
+      ...common,
+      PG_SIMULATOR_SECRET_KEY: secret('demo-pg-simulator').PG_SIMULATOR_SECRET_KEY,
+      PG_SIMULATOR_PORT: String(P.pgSim),
+      PG_SIMULATOR_HOST: '127.0.0.1',
+    };
+    const mockIdv = {
+      ...common,
+      PEAKET_TEST_VERIFICATION_SECRET: secret('demo-idv').PEAKET_TEST_VERIFICATION_SECRET,
+      PEAKET_TEST_VERIFICATION_RETURN_URL: 'http://localhost:3000/verify/return',
+    };
+    const gatewayBase = {
+      PEAKET_ENV: 'local',
+      PEAKET_IDENTITY_HTTP: `http://127.0.0.1:${P.identityHttp}`,
+      PEAKET_FAN_TOKEN_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/fan.json`,
+      PEAKET_TOKEN_ISSUER: 'https://identity.peaket.example',
+      PEAKET_PURCHASE_HTTP: `http://127.0.0.1:${P.purchaseHttp}`,
+      PEAKET_QUEUE_HTTP: `http://127.0.0.1:${P.queueHttp}`,
+      PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
+      PEAKET_CORE_HTTP: `http://127.0.0.1:${P.coreHttp}`,
+      PEAKET_MOCK_HTTP: `http://127.0.0.1:${P.coreHttp}`,
+    };
+    const gatewayWeb = { ...gatewayBase, PEAKET_WEB_ORIGIN: 'http://localhost:3000' };
+    const gatewayQueue = { ...gatewayBase, PEAKET_WEB_ORIGIN: 'http://localhost:3000' };
+    const gatewayStaff = {
+      ...gatewayBase,
+      PEAKET_STAFF_WEB_ORIGIN: 'http://staff.localhost:3000',
+      PEAKET_STAFF_TOKEN_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/staff.json`,
+      NEXT_PUBLIC_STAFF_API_ORIGIN: `http://localhost:${P.staffGateway}`,
+    };
+    const oidcSecrets = secret('demo-web');
+    const web = {
+      ...common,
+      NODE_ENV: 'development',
+      PEAKET_WEB_ORIGIN: 'http://localhost:3000',
+      PEAKET_STAFF_WEB_ORIGIN: 'http://staff.localhost:3000',
+      PEAKET_DEV_STAFF_GATEWAY_ORIGIN: `http://localhost:${P.staffGateway}`,
+      PEAKET_STAFF_TOKEN_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/staff.json`,
+      PEAKET_WEB_AUTH_SECRET: keys.webAuthSecret,
+      PEAKET_IDENTITY_GRPC: `127.0.0.1:${P.identityGrpc}`,
+      PEAKET_TOKEN_ISSUER: 'https://identity.peaket.example',
+      PEAKET_FAN_TOKEN_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/fan.json`,
+      PEAKET_OIDC_KAKAO_CLIENT_ID: 'peaket-kakao-client',
+      PEAKET_OIDC_KAKAO_CLIENT_SECRET: oidcSecrets.PEAKET_OIDC_KAKAO_CLIENT_SECRET,
+      PEAKET_OIDC_KAKAO_ISSUER: `http://127.0.0.1:${P.oidc}/kakao`,
+      PEAKET_OIDC_NAVER_CLIENT_ID: 'peaket-naver-client',
+      PEAKET_OIDC_NAVER_CLIENT_SECRET: oidcSecrets.PEAKET_OIDC_NAVER_CLIENT_SECRET,
+      PEAKET_OIDC_NAVER_ISSUER: `http://127.0.0.1:${P.oidc}/naver`,
+      PEAKET_OIDC_GOOGLE_CLIENT_ID: 'peaket-google-client',
+      PEAKET_OIDC_GOOGLE_CLIENT_SECRET: oidcSecrets.PEAKET_OIDC_GOOGLE_CLIENT_SECRET,
+      PEAKET_OIDC_GOOGLE_ISSUER: `http://127.0.0.1:${P.oidc}/google`,
+      PEAKET_API_ORIGIN: `http://localhost:${P.gatewayWeb}`,
+      NEXT_PUBLIC_API_ORIGIN: `http://localhost:${P.gatewayWeb}`,
+      NEXT_PUBLIC_QUEUE_ORIGIN: `http://localhost:${P.gatewayWeb}`,
+      NEXT_PUBLIC_QUEUE_FILES_ORIGIN: `http://localhost:${P.gatewayWeb}`,
+      PEAKET_DEV_STATIC_ORIGIN: `http://localhost:${P.gatewayWeb}`,
+      PEAKET_DEV_QUEUE_ROOM_ORIGIN: 'http://localhost:3004',
+      ...(tossReady
+        ? {}
+        : {
+            NEXT_PUBLIC_PEAKET_PG_SIMULATOR: '1',
+            PEAKET_PG_SIM_URL: `http://127.0.0.1:${P.pgSim}`,
+            PEAKET_PG_SIM_SECRET_KEY: keys.pgSim.secretKey,
+          }),
+      PEAKET_CSP_ORIGINS: JSON.stringify({
+        api: `http://localhost:${P.gatewayWeb}`,
+        staffApi: `http://localhost:${P.staffGateway}`,
+        img: `http://localhost:${P.gatewayWeb}`,
+        queue: `http://localhost:${P.gatewayWeb}`,
+        queueFiles: `http://localhost:${P.gatewayWeb}`,
+      }),
+    };
+    const queueRoom = {
+      PEAKET_DEV_STATIC_ORIGIN: `http://localhost:${P.gatewayQueue}`,
+      VITE_PEAKET_API_ORIGIN: `http://localhost:${P.gatewayQueue}`,
+      VITE_PEAKET_QUEUE_ORIGIN: `http://localhost:${P.gatewayQueue}`,
+      VITE_PEAKET_QUEUE_FILES_ORIGIN: `http://localhost:${P.gatewayQueue}`,
+    };
+    const mockOidc = {
+      // 웹 로컬 로그인으로 시드 팬 계정(지민·하늘)에 그대로 들어가게 제공자 사용자를 맞춘다
+      PEAKET_MOCK_OIDC_USERS: JSON.stringify({
+        kakao: { sub: 'demo-kakao-jimin', email: 'jimin@example.test' },
+        google: { sub: 'demo-google-haneul', email: 'haneul@example.test' },
+      }),
+    };
+    const partnerGateway = {
+      PEAKET_ENV: 'local',
+      PEAKET_IDENTITY_HTTP: `http://127.0.0.1:${P.identityHttp}`,
+      PEAKET_CORE_HTTP: `http://127.0.0.1:${P.coreHttp}`,
+      PEAKET_OPS_HTTP: `http://127.0.0.1:${P.opsHttp}`,
+      PEAKET_PAYMENT_HTTP: `http://127.0.0.1:${P.paymentHttp}`,
+      PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
+      PEAKET_PARTNER_APP_ORIGIN: `http://localhost:${P.partner}`,
+      PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
+    };
+    const partner = {
+      ...common,
+      NODE_ENV: 'development',
+      PEAKET_ENV: 'local',
+      NEXT_PUBLIC_PARTNER_API_ORIGIN: `http://localhost:${P.partnerGateway}`,
+      NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: secret('demo-partner').NEXT_SERVER_ACTIONS_ENCRYPTION_KEY,
+      NEXT_TELEMETRY_DISABLED: '1',
+    };
+    const consoleHost = {
+      ...common,
+      NODE_ENV: 'development',
+      PEAKET_ENV: 'local',
+      PEAKET_OPS_API_ORIGIN: `http://localhost:${P.consoleHost}`,
+      PEAKET_OPS_PROXY_TARGET: `http://127.0.0.1:${P.opsHttp}`,
+      PEAKET_IDENTITY_PROXY_TARGET: `http://127.0.0.1:${P.identityHttp}`,
+      PEAKET_CORE_PROXY_TARGET: `http://127.0.0.1:${P.coreHttp}`,
+      PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
+      PEAKET_SCANNER_ORIGIN: `http://localhost:${P.scanner}`,
+      PEAKET_CONSOLE_BUILD: 'single',
+    };
+    const scanner = {
+      ...common,
+      NODE_ENV: 'development',
+      VITE_SCANNER_API_ORIGIN: `http://localhost:${P.scanner}`,
+      VITE_SCANNER_LIVE: '1',
+      PEAKET_SCANNER_PROXY_TARGET: `http://127.0.0.1:${P.scannerGateway}`,
+    };
+    const scannerGateway = {
+      PEAKET_ENV: 'local',
+      PEAKET_IDENTITY_HTTP: `http://127.0.0.1:${P.identityHttp}`,
+      PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
+      PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
+    };
+    return { identity, core, payment, purchase, ticket, ops, admission, queue, relay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
+  });
+}
+
+// ---------- 프로세스 관리 ----------
+
+function alive(pid) {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function savePids(list) {
+  mkdirSync(DEV, { recursive: true });
+  // 죽은 PID를 남겨 두면 다음 down이 같은 번호를 쓰는 다른 프로세스를 죽일 수 있다
+  writeFileSync(PIDS_FILE, JSON.stringify(list.filter((e) => alive(e.pid)).map(({ name, pid, log }) => ({ name, pid, log })), null, 2));
+}
+function readPids() {
+  try {
+    return JSON.parse(readText(PIDS_FILE));
+  } catch {
+    return [];
+  }
+}
+function killTree(pid) {
+  if (!pid) return;
+  if (process.platform === 'win32') {
+    try {
+      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+      return;
+    } catch {
+      // 이미 없다
+    }
+  }
+  try {
+    process.kill(pid);
+  } catch {
+    // 이미 없다
+  }
+}
+function stopTracked() {
+  const pids = readPids();
+  for (const e of pids.reverse()) killTree(e.pid);
+  rmSync(PIDS_FILE, { force: true });
+  return pids.length;
+}
+function readStackPid() {
+  try {
+    const pid = Number(readText(STACK_FILE).trim());
+    return Number.isSafeInteger(pid) && pid > 1 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+const ownsStack = () => readStackPid() === process.pid;
+function writeStackPid() {
+  mkdirSync(DEV, { recursive: true });
+  writeFileSync(STACK_FILE, String(process.pid));
+}
+function clearStackPid() {
+  try {
+    if (ownsStack()) rmSync(STACK_FILE, { force: true });
+  } catch {
+    // 이미 없다
+  }
+}
+/**
+ * 이 스크립트의 다른 up 인스턴스(감시자 포함)를 트리째 내린다.
+ * 이전 인스턴스의 감시자가 살아남아 옛 환경값·옛 코드로 서비스를 다시 띄우고 포트를 차지하는 것을 막는다.
+ */
+function stopOtherStacks() {
+  const killed = new Set();
+  const recorded = readStackPid();
+  if (recorded && recorded !== process.pid && alive(recorded)) {
+    killTree(recorded);
+    killed.add(recorded);
+  }
+  let pids = [];
+  try {
+    if (process.platform === 'win32') {
+      const cmd = `Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -like '*dev-stack.mjs*' -and $_.ProcessId -ne ${process.pid} } | Select-Object -ExpandProperty ProcessId`;
+      const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', windowsHide: true });
+      pids = out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map(Number);
+    } else {
+      const out = execFileSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' });
+      pids = out
+        .split(/\r?\n/)
+        .filter((l) => l.includes('dev-stack.mjs') && !l.trim().startsWith(`${process.pid} `))
+        .map((l) => Number(l.trim().split(/\s+/)[0]));
+    }
+  } catch {
+    pids = [];
+  }
+  for (const pid of pids) {
+    if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid || killed.has(pid)) continue;
+    if (!alive(pid)) continue;
+    killTree(pid);
+    killed.add(pid);
+  }
+  return killed.size;
+}
+
+const OS_ENV_KEYS = ['PATH', 'Path', 'SystemRoot', 'COMSPEC', 'ComSpec', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'LANG', 'LC_ALL'];
+const osEnv = () => Object.fromEntries(OS_ENV_KEYS.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
+const children = [];
+let stopping = false;
+function start(name, cmd, args, o = {}) {
+  mkdirSync(LOGS, { recursive: true });
+  const log = join(LOGS, `${name}.log`);
+  const fd = openSync(log, 'a');
+  const child = spawn(cmd, args, { cwd: o.cwd ?? ROOT, env: { ...osEnv(), ...(o.env ?? {}) }, stdio: ['ignore', fd, fd], windowsHide: true });
+  closeSync(fd);
+  child.once('exit', (code, signal) => {
+    if (!stopping && code !== 0) console.error(`[dev-stack] ${name}가 끝났다(code=${code}, signal=${signal ?? ''}) → ${log}`);
+  });
+  const entry = { name, pid: child.pid, log, child };
+  children.push(entry);
+  return entry;
+}
+function stopAll() {
+  if (stopping) return;
+  stopping = true;
+  for (const c of [...children].reverse()) killTree(c.pid);
+  children.length = 0;
+}
+
+/** 소스 폴더를 감시하다 바뀌면 그 서비스만 tsc로 다시 굽고 프로세스를 재시작한다(서비스별 tsc --watch를 여러 개 띄우지 않는다). */
+const watchers = [];
+function startWatch(name, dir, env, opts = {}) {
+  const cwd = join(ROOT, dir);
+  const main = opts.entry === 'relay' ? 'dist/relay.js' : (opts.main ?? 'dist/main.js');
+  const args = opts.plain ? [main] : ['--import', '@peaket/platform/telemetry/register', main];
+  let current = start(name, process.execPath, args, { cwd, env });
+  if (opts.noWatch) return;
+  const src = join(cwd, 'src');
+  if (!has(src)) return;
+  const tsc = join(cwd, 'node_modules', 'typescript', 'bin', 'tsc');
+  if (!has(tsc)) return;
+  let timer;
+  let building = false;
+  let pending = false;
+  const rebuild = () => {
+    if (stopping) return;
+    if (!ownsStack()) {
+      stopAll();
+      return;
+    }
+    if (building) {
+      pending = true;
+      return;
+    }
+    building = true;
+    const out = openSync(join(LOGS, `${name}-build.log`), 'w');
+    const b = spawn(process.execPath, [tsc, '-p', 'tsconfig.build.json', '--pretty', 'false'], { cwd, env: { ...osEnv(), FORCE_COLOR: '0' }, stdio: ['ignore', out, out], windowsHide: true });
+    closeSync(out);
+    b.once('exit', (code) => {
+      building = false;
+      if (code === 0) {
+        if (stopping) return;
+        killTree(current.pid);
+        const idx = children.indexOf(current);
+        if (idx >= 0) children.splice(idx, 1);
+        current = start(name, process.execPath, args, { cwd, env });
+        savePids(children);
+        console.log(`[dev-stack] ${name} 다시 빌드·재시작`);
+      } else {
+        console.error(`[dev-stack] ${name} 빌드 실패 → ${join(LOGS, `${name}-build.log`)}`);
+      }
+      if (pending) {
+        pending = false;
+        rebuild();
+      }
+    });
+  };
+  try {
+    const w = watch(src, { recursive: true }, () => {
+      clearTimeout(timer);
+      timer = setTimeout(rebuild, 250);
+    });
+    watchers.push(w);
+  } catch {
+    // 이 플랫폼이 재귀 감시를 지원하지 않으면 수동 재시작을 쓴다
+  }
+  if (opts.withWorker) {
+    let worker = null;
+    const startWorker = () => {
+      const wargs = ['dist/seatmap-worker/main.js'];
+      worker = start(`${name}-seatmap-worker`, process.execPath, wargs, {
+        cwd,
+        env: { PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_GRPC_HOST: '127.0.0.1', PEAKET_GRPC_PORT: String(P.seatmapGrpc), PEAKET_LOG_LEVEL: 'info' },
+      });
+    };
+    startWorker();
+    const w = watch(src, { recursive: true }, () => {
+      // core-svc 재빌드 뒤 워커도 새 dist로 다시 띄운다
+      setTimeout(() => {
+        if (stopping) return;
+        if (!ownsStack()) {
+          stopAll();
+          return;
+        }
+        if (worker) {
+          killTree(worker.pid);
+          const idx = children.indexOf(worker);
+          if (idx >= 0) children.splice(idx, 1);
+        }
+        startWorker();
+        savePids(children);
+      }, 2500);
+    });
+    watchers.push(w);
+  }
+}
+
+function buildServices(envs) {
+  const specs = [
+    ['identity-svc', 'services/identity-svc', envs.identity, {}],
+    ['core-svc', 'services/core-svc', envs.core, { withWorker: true }],
+    ['queue-svc', 'services/queue-svc', envs.queue, {}],
+    ['admission-ctrl', 'services/admission-ctrl', envs.admission, {}],
+    ['purchase-svc', 'services/purchase-svc', envs.purchase, {}],
+    ['payment-svc', 'services/payment-svc', envs.payment, {}],
+    ['ticket-svc', 'services/ticket-svc', envs.ticket, {}],
+    ['ops-svc', 'services/ops-svc', envs.ops, {}],
+    ['purchase-relay', 'services/purchase-svc', envs.relay, { entry: 'relay', noWatch: true }],
+    ['pg-simulator', 'services/pg-simulator', envs.pgSimulator, { plain: true }],
+  ];
+  for (const [name, dir, env, opts] of specs) {
+    if (!has(join(ROOT, dir, 'dist', name === 'purchase-relay' ? 'relay.js' : 'main.js'))) {
+      throw new Error(`${name}의 dist가 없다. 먼저 \`pnpm build\`(또는 해당 서비스 build)를 한 번 돌려라`);
+    }
+    startWatch(name, dir, env, opts);
+  }
+}
+
+function startEdge(envs, withFrontends) {
+  start('mock-oidc', process.execPath, [join(ROOT, 'apps/web/scripts/mock-oidc.mjs'), String(P.oidc)], { env: envs.mockOidc });
+  start('mock-idv', process.execPath, [join(ROOT, 'services/identity-svc/scripts/mock-idv.mjs'), String(P.mockIdv)], { env: envs.mockIdv });
+  start('gateway-web', process.execPath, [join(ROOT, 'apps/web/scripts/local-fan-gateway.mjs'), String(P.gatewayWeb)], { env: envs.gatewayWeb });
+  start('gateway-queue', process.execPath, [join(ROOT, 'apps/web/scripts/local-fan-gateway.mjs'), String(P.gatewayQueue)], { env: envs.gatewayQueue });
+  start('partner-gateway', process.execPath, [join(ROOT, 'tools/local/partner-gateway.mjs'), String(P.partnerGateway)], { env: envs.partnerGateway });
+  start('scanner-gateway', process.execPath, [join(ROOT, 'tools/local/scanner-gateway.mjs'), String(P.scannerGateway)], { env: envs.scannerGateway });
+  start('staff-gateway', process.execPath, [join(ROOT, 'apps/web/scripts/staff-gateway.mjs'), String(P.staffGateway)], { env: envs.gatewayStaff });
+  if (!withFrontends) return;
+  if (has(BIN.webNext)) start('web-dev', process.execPath, [BIN.webNext, 'dev', '--port', String(P.web)], { cwd: join(ROOT, 'apps/web'), env: envs.web });
+  if (has(BIN.partnerNext)) start('partner-dev', process.execPath, [BIN.partnerNext, 'dev', '--port', String(P.partner)], { cwd: join(ROOT, 'apps/partner'), env: envs.partner });
+  if (has(BIN.consoleWebpack)) start('console-host-dev', process.execPath, [BIN.consoleWebpack, 'serve', '--mode', 'development'], { cwd: join(ROOT, 'apps/console-host'), env: envs.consoleHost });
+  if (has(BIN.scannerVite)) start('scanner-dev', process.execPath, [BIN.scannerVite, '--port', String(P.scanner)], { cwd: join(ROOT, 'apps/scanner'), env: envs.scanner });
+  if (has(BIN.queueRoomVite)) start('queue-room-dev', process.execPath, [BIN.queueRoomVite, '--port', String(P.queueRoom)], { cwd: join(ROOT, 'apps/web/queue-room'), env: envs.queueRoom });
+}
+
+async function up(argv) {
+  const noFrontends = argv.includes('--no-frontends');
+  const unknown = argv.filter((x) => x !== '--no-frontends');
+  if (unknown.length) throw new Error(`up의 모르는 인자: ${unknown.join(', ')}`);
+  mkdirSync(DEV, { recursive: true });
+  const staleStacks = stopOtherStacks();
+  if (staleStacks > 0) {
+    console.log(`이전 dev-stack ${staleStacks}개를 정리했다`);
+    await sleep(500);
+  }
+  const olds = readPids();
+  if (olds.length) {
+    stopTracked();
+    await sleep(300);
+  }
+  writeStackPid();
+  process.once('exit', clearStackPid);
+  const secretsMod = await loadDemoSecrets();
+  ensureSnapshot();
+  ensureDirs(secretsMod);
+
+  console.log('Docker 인프라(PostgreSQL·Valkey·Kafka)를 준비한다');
+  ensurePostgresWithPassword(secretsMod.keys.dbPassword);
+  const { demoTopics } = await import('./demo-objects.mjs');
+  ensureValkey();
+  ensureKafka([...demoTopics(), 'ops.command-events', 'support.cases-requested', 'audit.data-accessed']);
+
+  console.log('로컬 PostgreSQL 초기화·마이그레이션');
+  const pw = secretsMod.keys.dbPassword;
+  pgPassword = pw;
+  await ensureDatabaseInit(pw, secretsMod.demoDatabaseInitSql);
+  runMigration('identity-svc', pgUrl(demoDbUsers.identity, 'peaket_demo_identity', pw));
+  runMigration('core-svc', pgUrl('postgres', 'peaket_demo_core', pw));
+  await ensureCoreRoles(pw, secretsMod.demoCoreRolesSql);
+  runMigration('purchase-svc', pgUrl(demoDbUsers.purchase, 'peaket_demo_purchase', pw));
+  runMigration('payment-svc', pgUrl(demoDbUsers.payment, 'peaket_demo_payment', pw));
+  runMigration('ticket-svc', pgUrl(demoDbUsers.ticket, 'peaket_demo_ticket', pw));
+  runMigration('ops-svc', pgUrl('postgres', 'peaket_demo_ops', pw));
+  await ensureOpsRoles(pw, secretsMod.demoOpsRolesSql);
+  await restoreDumpsIfEmpty();
+  await restoreMissingCoreSeedTables();
+  restoreValkeySnapshot();
+  const redis = await connectValkey();
+  const stale = await resetQueueRuntimeState(redis);
+  if (stale > 0) console.log(`스냅샷의 옛 대기열 상태 ${stale}개를 지웠다`);
+  const valkey = async (args) => {
+    const r = await redis.sendCommand(args.map(String));
+    return r === null || r === undefined ? '' : typeof r === 'string' ? r : String(r);
+  };
+  const { applyDevContent } = await import('./dev-content.mjs');
+  const devContent = await applyDevContent({ root: ROOT, dev: DEV, psql, psqlValue, valkey });
+  await syncSeatMapTierPrices();
+  const pgSecrets = loadPgSecrets();
+  await syncLocalPaymentPg(tossTestKeysReady(pgSecrets));
+
+  const envs = await buildEnvs(secretsMod, pgSecrets);
+  mkdirSync(join(DEV, 'env'), { recursive: true });
+  for (const [name, env] of Object.entries(envs)) writeFileSync(join(DEV, 'env', `${name}.json`), JSON.stringify(env, null, 2), { mode: 0o600 });
+  rmSync(LOGS, { recursive: true, force: true });
+  mkdirSync(LOGS, { recursive: true });
+  console.log('서비스를 호스트에서 watch 모드로 띄운다');
+  try {
+    buildServices(envs);
+    startEdge(envs, !noFrontends);
+
+    console.log('준비를 기다린다…');
+    const checks = [
+      [`http://127.0.0.1:${P.identityHttp}/internal/jwks/fan.json`, 'identity-svc'],
+      [`http://127.0.0.1:${P.coreHttp}/v1/home`, 'core-svc'],
+      [`http://localhost:${P.gatewayWeb}/v1/home`, 'gateway-web'],
+      [`http://localhost:${P.gatewayQueue}/v1/home`, 'gateway-queue'],
+      [`http://127.0.0.1:${P.oidc}/kakao/.well-known/openid-configuration`, 'mock-oidc'],
+      [`http://localhost:${P.partnerGateway}/healthz`, 'partner-gateway'],
+      [`http://localhost:${P.scannerGateway}/healthz`, 'scanner-gateway'],
+      [`http://127.0.0.1:${P.opsHttp}/v1/ops/auth/sessions/me`, 'ops-svc'],
+    ];
+    for (const [url, name] of checks) {
+      try {
+        await waitHttp(url, 120_000, name);
+      } catch (e) {
+        for (const c of children) console.error(`--- ${c.name} 로그 ---\n${tail(c.log, 20)}`);
+        throw e;
+      }
+    }
+    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.pgSim]) await waitPort(port, 120_000, `포트 ${port}`);
+    // 새로 시드한 회차는 판매 열기를 불러 좌석 비트맵·세대 키를 만든다(없으면 스냅샷이 503이다).
+    const purchaseToken = envs.purchase.PEAKET_INTERNAL_TOKEN;
+    for (const o of devContent.saleOpens) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${P.purchaseHttp}/internal/v1/events/${o.eventId}/sale-open`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...(purchaseToken ? { 'x-peaket-internal-token': purchaseToken } : {}) },
+          body: JSON.stringify({ openAtMs: o.openAtMs, startsAtMs: o.startsAtMs }),
+        });
+        if (!res.ok) console.warn(`[dev-stack] ${o.eventId} 판매 열기 응답 ${res.status}`);
+      } catch (e) {
+        console.warn(`[dev-stack] ${o.eventId} 판매 열기 실패: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    if (!noFrontends) {
+      if (has(BIN.webNext)) await waitHttp(`http://localhost:${P.web}/preview`, 180_000, 'web-dev');
+      if (has(BIN.partnerNext)) await waitHttp(`http://localhost:${P.partner}/login`, 180_000, 'partner-dev');
+      if (has(BIN.consoleWebpack)) await waitHttp(`http://localhost:${P.consoleHost}/login`, 180_000, 'console-host-dev');
+      if (has(BIN.scannerVite)) await waitHttp(`http://localhost:${P.scanner}/login`, 120_000, 'scanner-dev');
+      if (has(BIN.queueRoomVite)) await waitHttp(`http://localhost:${P.queueRoom}/preview`, 120_000, 'queue-room-dev');
+    }
+  } catch (e) {
+    stopAll();
+    throw e;
+  }
+  savePids(children);
+  console.log(`\n호스트 dev 스택 준비 완료 (로그: ${LOGS})`);
+  console.log(`  웹          http://localhost:${P.web}/preview`);
+  console.log(`  파트너      http://localhost:${P.partner}/login`);
+  console.log(`  관제        http://localhost:${P.consoleHost}/login`);
+  console.log(`  스캐너      http://localhost:${P.scanner}/login`);
+  console.log(`  대기실      http://localhost:${P.queueRoom}/preview`);
+  console.log(`  게이트웨이  http://localhost:${P.gatewayWeb} · http://localhost:${P.gatewayQueue} · 파트너 http://localhost:${P.partnerGateway} · 스캐너 http://localhost:${P.scannerGateway}`);
+  console.log(`  백엔드      identity :${P.identityHttp}  core :${P.coreHttp}  queue :${P.queueHttp}  purchase :${P.purchaseHttp}  payment :${P.paymentHttp}  ticket :${P.ticketHttp}  ops :${P.opsHttp}  pg-sim :${P.pgSim}`);
+  console.log('서비스 코드를 고치면 감지해서 그 서비스만 다시 빌드·재시작한다. 끄려면 Ctrl+C 또는 `down`.');
+  setInterval(() => {}, 1 << 30);
+  process.once('SIGINT', () => {
+    stopAll();
+    clearStackPid();
+    process.exit(0);
+  });
+  process.once('SIGTERM', () => {
+    stopAll();
+    clearStackPid();
+    process.exit(0);
+  });
+}
+
+function down(argv) {
+  const all = argv.includes('--all');
+  const stacks = stopOtherStacks();
+  const n = stopTracked();
+  rmSync(STACK_FILE, { force: true });
+  if (all) {
+    for (const c of Object.values(C)) {
+      try {
+        docker(['rm', '-f', '-v', c], { stdio: ['ignore', 'ignore', 'ignore'] });
+      } catch {
+        // 없다
+      }
+    }
+  }
+  console.log(`${all ? `프로세스 ${n}개와 컨테이너를 멈췄다` : `프로세스 ${n}개를 멈췄다(컨테이너는 유지)`}${stacks > 0 ? ` (dev-stack ${stacks}개 포함)` : ''}`);
+}
+
+function reset() {
+  stopOtherStacks();
+  stopTracked();
+  rmSync(STACK_FILE, { force: true });
+  for (const c of Object.values(C)) {
+    try {
+      docker(['rm', '-f', '-v', c], { stdio: ['ignore', 'ignore', 'ignore'] });
+    } catch {
+      // 없다
+    }
+  }
+  console.log('컨테이너를 지웠다. 다음 up이 스냅샷에서 다시 복원한다');
+}
+
+function status() {
+  const pids = readPids();
+  for (const e of pids) {
+    let alive = true;
+    try {
+      process.kill(e.pid, 0);
+    } catch {
+      alive = false;
+    }
+    console.log(`${alive ? '○' : '×'} ${e.name} pid=${e.pid} ${e.log}`);
+  }
+  for (const [k, c] of Object.entries(C)) console.log(`${k}: ${containerState(c)}`);
+}
+
+const [cmd = 'status', ...args] = process.argv.slice(2);
+try {
+  if (cmd === 'up') await up(args);
+  else if (cmd === 'down') down(args);
+  else if (cmd === 'reset') reset();
+  else if (cmd === 'snapshot') snapshotFromKind();
+  else if (cmd === 'status') status();
+  else usage();
+} catch (e) {
+  console.error(`dev-stack: ${e?.message ?? e}`);
+  process.exit(1);
+}

@@ -141,6 +141,29 @@ node --test "tools/local/*.test.mjs"
 | `demo/compat.mjs` | 운영 판 호환 검사 시연(D-T48): 임시 복제본에서 같은 커밋 통과·마지막 출시 태그 실패 |
 | `demo/cloud-plan.mjs` | `deploy/demo/cloud-plan.yaml` 값 검사(TTL·예산 산술·정리 차례·서명 GHCR) |
 
+## 호스트 개발 스택(서비스 코드 자동 반영)
+
+Docker는 PostgreSQL·Valkey·Kafka만 띄우고, 백엔드 서비스는 호스트 Node로 실행한다. 서비스 `src/`를 고치면 그 서비스만 `tsc`로 다시 굽고 재시작하므로 kind 이미지 재빌드 없이 서버 코드를 볼 수 있다. 데이터는 `.cache/peaket-dev/snapshot/`에 한 번 떠 둔 시드를 쓰며, 없으면 kind 데모 무대가 떠 있을 때 `snapshot`으로 만든다.
+
+```bash
+node tools/local/dev-stack.mjs up [--no-frontends]   # 인프라 + 서비스 + 웹·파트너·관제·스캐너·대기실 dev 서버
+node tools/local/dev-stack.mjs down [--all]          # 호스트 프로세스만 중지(--all이면 컨테이너까지)
+node tools/local/dev-stack.mjs snapshot              # kind의 시드 DB·Valkey·좌석맵을 스냅샷으로
+node tools/local/dev-stack.mjs status
+```
+
+- 포트: 웹 3000, 파트너 3001, 관제 3002, 스캐너 3003, 대기실 3004, 게이트웨이 대역 4010·4011·파트너 4012·스캐너 4013, identity 28080/25051, core 28081/25052, queue 28082/25053, purchase 28083/25054, payment 28084/25055, pg-simulator 28085, ticket 28087/25058, ops 28088/29468, PostgreSQL 55432, Valkey 56379, Kafka 59092.
+- `services/*/src` 변경은 자동 반영된다. `packages/platform` 같은 공용 패키지는 `pnpm --filter @peaket/platform build` 뒤 서비스를 다시 띄운다.
+- 로컬 결제는 저장소 뿌리의 `pg-secrets..env`(또는 환경 값 `PEAKET_PG_TOSS_SECRET_KEY`·`PEAKET_PG_TOSS_CLIENT_KEY`)가 있으면 토스페이먼츠 테스트 API(결제창·승인)로 돈다. `dev-stack`은 payment-svc에 그 시험 키를 넘기고 `PEAKET_PG_DEFAULT=TOSS`·`PEAKET_PG_FALLBACK=none`으로 띄우며, 스냅샷에 남은 회차 결제사 지정(`PORTONE`)·전환·정지 행을 `TOSS`로 맞추고 웹에서 `NEXT_PUBLIC_PEAKET_PG_SIMULATOR` 빌드 값을 끈다. 키가 없으면 예전처럼 pg-simulator(`SIMULATOR`)로 돈다. 키 파일은 커밋하지 않는다.
+- 웹 dev 서버는 `NODE_ENV=development`·`PEAKET_ENV=local`로 띄워 `/queue/{eventId}` rewrite와 개발용 사람 확인 시뮬레이터를 쓴다. 대기열 게이트웨이(4011)도 웹 출처 `http://localhost:3000`을 허용한다.
+- ticket-svc·ops-svc까지 호스트에서 돈다. 파트너·관제·스캐너는 각각 로컬 게이트웨이 대역(`tools/local/partner-gateway.mjs`, `apps/console-host/scripts/ops-proxy.mjs`, `tools/local/scanner-gateway.mjs`)을 거쳐 실제 서비스에 붙는다. trust-svc는 없어서 위험 판정은 축소 운영이다.
+- 로컬 계정은 시드 스냅샷과 같은 `.cache/peaket-tools/demo-secrets/secrets.json`의 `accounts` 값을 쓴다(비밀번호·TOTP 시드). 파트너 `stella-admin@peaket.test`·`stella-member@peaket.test`, 관제 `sujin@peaket.test`(commander)·`minho@peaket.test`(operator)·`seoyeon@peaket.test`(viewer)·`daeun@peaket.test`(cs_agent)·`jun@peaket.test`(cs_lead)·`second@peaket.test`(commander). 웹 모의 OIDC는 카카오 `jimin`, 구글 `haneul`(LUMEN 회차 gate_lead 배정)로 로그인된다.
+- 스캐너 시험: `up`이 티켓 DB에 기기 `동문-01`과 LUMEN 회차 배치를 넣는다. 관제 `/scanner-devices`에서 `동문-01`의 새 등록 코드를 받아 스캐너 `/enroll?live=1`에 넣고, 스캐너 `/login?live=1`에 뜬 승인 주소를 웹에서 `haneul`(Google) 계정으로 열어 승인하면 근무 준비·스캔 화면까지 이어진다.
+- 파트너·관제·스캐너는 비로그인 상태로 보호 화면 주소를 열면 화면을 그리기 전에 서버(파트너는 Next proxy, 관제는 dev/preview 서버, 스캐너는 Vite 미들웨어)가 `/login`으로 보낸다. 스캐너는 IndexedDB의 토큰 대신 로그인 때 심는 표시 쿠키(`peaket_scanner_session`)로 먼저 가른다.
+- 관제 dev 서버는 로컬에서 Module Federation 원격 빌드 없이 `PEAKET_CONSOLE_BUILD=single`로 띄운다.
+- `up`은 스냅샷의 빈 좌석·가격 등급·공연 이미지 표를 채우고, `tools/local/dev-content.mjs`로 추가 공연 5개(예정·판매 중·매진·종료)·홈 테마 2개·굿즈 상품 12개(이미지·재고·판매 상태·현장 수령 시간대 포함)와 스캐너 시험용 기기·배치를 멱등하게 넣는다. 매번 대기열의 옛 런타임 키는 지우고 새 회차 일정 사본을 넣는다.
+- 스냅샷 복원은 데이터가 빈 DB에만 하고, 뜬 날과 복원하는 날이 달라도 멈추지 않게 붓기 전에 SQL을 손질한다(`tools/local/snapshot-sql.mjs`): 스냅샷에만 있는 일별 파티션(`outbox_pYYYYMMDD`)을 만들고, 마이그레이션 기록(`peaket_migration`)은 지금 판을 남기며, 스냅샷이 채울 표를 먼저 비운다. 공연 일정은 뜬 날 기준이라 시간이 지나면 판매가 끝난 회차가 늘어난다(`dev-content.mjs`가 넣는 추가 공연은 늘 오늘 기준).
+
 ```bash
 node tools/local/cluster.mjs demo [--skip-build] [--only <목록>]
 node tools/local/cluster.mjs demo-seed [--check|--apply] [--json]

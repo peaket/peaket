@@ -14,22 +14,55 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 export const PROVIDERS = ['kakao', 'naver', 'google'];
 export const CLIENT = Object.fromEntries(PROVIDERS.map((p) => [p, { id: `peaket-${p}-client`, secret: `${p}-secret-${'x'.repeat(16)}` }]));
+const DEFAULT_USERS = { kakao: { sub: '4000001', email: 'fan@kakao.test' }, naver: { sub: 'nv-SUB-77', email: 'fan@naver.test' }, google: { sub: '1100223344', email: 'fan@gmail.test' } };
+/** 루트 경로의 끝 슬래시를 하나로 맞춘다 */
+const trimSlash = (v) => String(v ?? '').trim().replace(/\/+$/, '');
+/** 환경 값의 모의 제공자 설정. 사용자 표는 아이디·이메일 글자만 받는다 */
+export function mockOptionsFromEnv(env = process.env) {
+  const o = { host: env.PEAKET_MOCK_OIDC_HOST?.trim() || '127.0.0.1', pathPrefix: trimSlash(env.PEAKET_MOCK_OIDC_PATH_PREFIX) };
+  if (o.pathPrefix && !o.pathPrefix.startsWith('/')) throw new Error('PEAKET_MOCK_OIDC_PATH_PREFIX는 /로 시작해야 한다');
+  if (env.PEAKET_MOCK_OIDC_INTERNAL_BASE?.trim()) o.internalBase = trimSlash(env.PEAKET_MOCK_OIDC_INTERNAL_BASE);
+  if (env.PEAKET_MOCK_OIDC_PUBLIC_BASE?.trim()) o.publicBase = trimSlash(env.PEAKET_MOCK_OIDC_PUBLIC_BASE);
+  if (env.PEAKET_MOCK_OIDC_USERS?.trim()) {
+    let parsed;
+    try {
+      parsed = JSON.parse(env.PEAKET_MOCK_OIDC_USERS);
+    } catch {
+      throw new Error('PEAKET_MOCK_OIDC_USERS는 JSON 객체여야 한다');
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('PEAKET_MOCK_OIDC_USERS는 객체여야 한다');
+    const users = {};
+    for (const p of PROVIDERS) {
+      if (!Object.hasOwn(parsed, p)) continue;
+      const u = parsed[p];
+      if (!u || typeof u !== 'object' || Array.isArray(u)) throw new Error(`PEAKET_MOCK_OIDC_USERS.${p}는 객체여야 한다`);
+      if (typeof u.sub !== 'string' || !u.sub.trim()) throw new Error(`PEAKET_MOCK_OIDC_USERS.${p}.sub가 비었다`);
+      if (typeof u.email !== 'string' || !u.email.trim()) throw new Error(`PEAKET_MOCK_OIDC_USERS.${p}.email이 비었다`);
+      users[p] = { sub: u.sub, email: u.email };
+    }
+    o.users = users;
+  }
+  return o;
+}
 /** 제공자마다 받는 권한(scope). 네이버는 email을 받지 않고, 카카오의 이메일 권한 이름은 account_email이다(2026-12-17 확인) */
 const ACCEPTED_SCOPES = { kakao: ['openid', 'account_email'], naver: ['openid', 'profile'], google: ['openid', 'email', 'profile'] };
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const nowS = () => Math.floor(Date.now() / 1000);
 
 /** 웹 표준 처리기를 Node http 서버로 */
-export async function serve(handler, port = 0) {
+export async function serve(handler, port = 0, host = '127.0.0.1', pathPrefix = '') {
+  const prefix = trimSlash(pathPrefix);
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) for (const x of [v].flat()) headers.append(k, x);
     const body = ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks);
+    let url = req.url ?? '/';
+    if (prefix && (url === prefix || url.startsWith(`${prefix}/`))) url = url.slice(prefix.length) || '/';
     let out;
     try {
-      out = await handler(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers, body }));
+      out = await handler(new Request(`http://${req.headers.host}${url}`, { method: req.method, headers, body }));
     } catch (e) {
       out = new Response(`처리기 오류: ${e?.message}`, { status: 500 });
     }
@@ -42,11 +75,12 @@ export async function serve(handler, port = 0) {
     res.writeHead(out.status, h);
     res.end(Buffer.from(await out.arrayBuffer()));
   });
-  await new Promise((r) => server.listen(port, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => server.close(r)) };
+  await new Promise((r) => server.listen(port, host, r));
+  const publicHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  return { url: `http://${publicHost}:${server.address().port}`, close: () => new Promise((r) => server.close(r)) };
 }
 
-export async function startMockOP(port = 0) {
+export async function startMockOP(port = 0, o = {}) {
   const keys = {};
   for (const p of PROVIDERS) {
     const { privateKey, publicKey } = await generateKeyPair('RS256');
@@ -55,7 +89,7 @@ export async function startMockOP(port = 0) {
   const codes = new Map();
   const tokens = new Map();
   // 시험이 사용자를 바꿀 수 있다(다른 제공자 계정으로 다시 로그인하는 경우)
-  const users = { kakao: { sub: '4000001', email: 'fan@kakao.test' }, naver: { sub: 'nv-SUB-77', email: 'fan@naver.test' }, google: { sub: '1100223344', email: 'fan@gmail.test' } };
+  const users = Object.fromEntries(PROVIDERS.map((p) => [p, { ...(o.users?.[p] ?? DEFAULT_USERS[p]) }]));
   // 시험이 바꾸는 동작: wrongIss·wrongAud·badSignature·otherNonce·expired(ID 토큰), naverIdMismatch(사용자 정보 id가 sub와 다름),
   // discoveryIssuer(발견 문서 issuer가 다름), staleAuthTime(다시 묻지 않고 통과), googleAuthTime(구글 콘솔에서 auth_time을 켬)
   // tokenStatus: 토큰 교환을 그 상태로 거절(429·403 한도·차단 흉내), tokenDelayMs: 토큰 응답을 늦춤(시간 초과 흉내),
@@ -64,7 +98,8 @@ export async function startMockOP(port = 0) {
   /** 제공자마다 마지막 인가 요청의 매개변수(시험이 prompt·claims를 본다) */
   const lastAuthorize = {};
   const rogue = await generateKeyPair('RS256');
-  let base = '';
+  let internalBase = trimSlash(o.internalBase ?? '');
+  let publicBase = trimSlash(o.publicBase ?? '');
   const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
   const srv = await serve(async (req) => {
@@ -72,11 +107,11 @@ export async function startMockOP(port = 0) {
     const [, p, ...rest] = u.pathname.split('/');
     const path = rest.join('/');
     if (!PROVIDERS.includes(p)) return new Response('없음', { status: 404 });
-    const iss = `${base}/${p}`;
+    const iss = `${internalBase}/${p}`;
     if (path === '.well-known/openid-configuration') {
       return json({
         issuer: mode.discoveryIssuer ? `${iss}-other` : iss,
-        authorization_endpoint: `${iss}/authorize`,
+        authorization_endpoint: `${publicBase}/${p}/authorize`,
         token_endpoint: `${iss}/token`,
         jwks_uri: `${iss}/jwks`,
         userinfo_endpoint: `${iss}/userinfo`,
@@ -139,7 +174,7 @@ export async function startMockOP(port = 0) {
       };
       const idToken = await new SignJWT(claims)
         .setProtectedHeader({ alg: 'RS256', kid: keys[p].jwk.kid })
-        .setIssuer(mode.wrongIss ? `${base}/${p === 'kakao' ? 'google' : 'kakao'}` : mode.discoveryIssuer ? `${iss}-other` : iss)
+        .setIssuer(mode.wrongIss ? `${internalBase}/${p === 'kakao' ? 'google' : 'kakao'}` : mode.discoveryIssuer ? `${iss}-other` : iss)
         .setAudience(mode.wrongAud ? 'someone-else' : cid)
         .setIssuedAt(mode.expired ? nowS() - 3600 : undefined)
         .setExpirationTime(mode.expired ? nowS() - 1800 : '5m')
@@ -156,13 +191,14 @@ export async function startMockOP(port = 0) {
       return json({ sub: t.user.sub, email: t.user.email, email_verified: !(p === 'kakao' && mode.kakaoUnverified) });
     }
     return new Response('없음', { status: 404 });
-  }, port);
-  base = srv.url;
-  return { ...srv, issuer: (p) => `${base}/${p}`, users, mode, lastAuthorize };
+  }, port, o.host ?? '127.0.0.1', trimSlash(o.pathPrefix));
+  if (!internalBase) internalBase = srv.url;
+  if (!publicBase) publicBase = internalBase;
+  return { ...srv, issuer: (p) => `${internalBase}/${p}`, users, mode, lastAuthorize };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const op = await startMockOP(Number(process.argv[2] ?? 0));
+  const op = await startMockOP(Number(process.argv[2] ?? 0), mockOptionsFromEnv());
   console.log(`모의 OIDC 제공자: ${PROVIDERS.map((p) => op.issuer(p)).join(' ')}`);
   console.log(`클라이언트: ${JSON.stringify(CLIENT)}`);
 }
