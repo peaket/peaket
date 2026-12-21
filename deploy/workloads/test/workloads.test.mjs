@@ -634,3 +634,31 @@ test('F-07-12-todo-addr AD-06 ① core-svc가 할 일 카드 원천 셋의 주�
   assert.ok(container, 'Deployment core-svc');
   assert.deepEqual(pick(Object.fromEntries((container.env ?? []).map((e) => [e.name, e.value]))), expected, '렌더한 Deployment의 원천 주소');
 });
+
+// 로컬 데모는 기본 값 위에 deploy/envs/local/demo/<워크로드>.yaml을 겹친다(tools/local/cluster.mjs의 '워크로드' 단계). 차트는 최상위 env와 service.env를
+// 차례로 이어 적으므로, 같은 이름이 두 자리에 있으면 둘 다 나오고 뒤의 값이 이긴다. 메시 없는 로컬에는 <워크로드>-grpc Service가 없다(시험 리뷰 RV-01)
+test('F-07-12-todo-addr AD-06 ② 기본 값에 로컬 데모 값을 겹쳐 렌더하면 core-svc가 원천 주소 셋을 한 번씩만 데모 주소로 받는다', () => {
+  const r = spawnSync(
+    helm,
+    ['template', 'core-svc', CHART, '--namespace', 'core', '-f', join(WORKLOADS, 'core-svc', 'values.yaml'), '-f', join(REPO, 'deploy', 'envs', 'local', 'demo', 'core-svc.yaml')],
+    { encoding: 'utf8' },
+  );
+  assert.equal(r.status, 0, r.stderr);
+  const objects = parseAllDocuments(r.stdout).map((d) => d.toJS()).filter(Boolean);
+  const container = findObject(objects, 'Deployment', 'core-svc')?.spec.template.spec.containers[0];
+  assert.ok(container, 'Deployment core-svc');
+  // 이름마다 나온 값을 모두 모은다(겹치면 배열이 둘이 된다)
+  const valuesOf = (name) => (container.env ?? []).filter((e) => e.name === name).map((e) => e.value);
+  assert.deepEqual(
+    {
+      PEAKET_IDENTITY_GRPC_URL: valuesOf('PEAKET_IDENTITY_GRPC_URL'),
+      PEAKET_PAYMENT_GRPC_ADDR: valuesOf('PEAKET_PAYMENT_GRPC_ADDR'),
+      PEAKET_TICKET_GRPC_URL: valuesOf('PEAKET_TICKET_GRPC_URL'),
+    },
+    {
+      PEAKET_IDENTITY_GRPC_URL: ['identity-svc.core.svc.cluster.local:50051'],
+      PEAKET_PAYMENT_GRPC_ADDR: ['bundle.payment.svc.cluster.local:50051'],
+      PEAKET_TICKET_GRPC_URL: ['ticket-svc.ticket.svc.cluster.local:50051'],
+    },
+  );
+});
