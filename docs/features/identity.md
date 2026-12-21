@@ -451,7 +451,9 @@ sequenceDiagram
   - 남는 한계: 처음 패스키는 비밀번호·TOTP만으로 등록된다. 그래서 패스키가 없는 계정은 실시간 중계 피싱으로 첫 패스키를 빼앗길 수 있다. 알림 메일로 줄이고, 패스키가 필수인 역할은 초대 수락 때 등록하게 해(2026-12-02 F-09-6) 그 틈을 닫는다. 서명 횟수를 세던 인증기가 고장으로 값을 잃으면 그 패스키는 쓰지 못한다(지우고 다시 등록한다). 재인증 대화상자와 내 계정 패스키 줄(SCR-020·SCR-028)은 콘솔 화면 단계다.
 - **관리 계정 초대 수락의 첫 구현(2026-12-02, F-09-6 BOT-152, ADR-0322 결정 1이 BAT-046으로 미뤄 둔 서버 몫)**: 위 '관리 계정 관리 API'의 초대 링크를 받는 경로다. openapi의 `/v1/{partner,ops}/auth/invitation-acceptances`·`invitation-passwords`·`invitation-totp-enrollments`·`invitation-totp-confirmations`·`invitation-passkey-registrations`·`invitation-passkeys`·`invitation-completions` 콘솔별 7개, 모두 14개다. 초대 링크 토큰은 SHA-256만 저장하고 24시간이며, 시작하면 30분 [가정] 단계 토큰(43자, SHA-256만 저장, 한 초대에 하나)을 준다. 단계는 `PASSWORD`→`TOTP`→`PASSKEY`이고, 완료는 `recoveryCodesSaved: true`와 필수 역할(`partner_admin`·`operator`·`commander`)의 패스키 하나를 요구한다. 완료 트랜잭션은 상태를 ACTIVE로 바꾸고 초대 토큰·단계 토큰·대기 시드를 지우며 `invitation_accepted_at`을 적는다. 다시 시작하면 앞서 저장한 비밀번호·대기 시드·복구 코드·패스키를 지우고 처음부터 한다. 재초대·삭제·만료 정비는 초대 토큰·단계 토큰·단계 상태·수락 시각을 함께 지운다. 저장 칸은 `admin_account.invite_step_*`(마이그레이션 0041)와 `invitation_accepted_at`(0043)이고, 적용·삭제·재초대·만료·완료는 실제 PostgreSQL 18 통합 시험 `test-int/admin-invitation-acceptance.int.test.ts`가 본다. 관제의 초대·재초대·삭제 감사는 ops-svc가 `ADMIN_ACCOUNT_*`로 남긴다. 남은 것: SCR-064 화면과 콘솔 세션 표시.
 
-### 6.1 현장 스태프 계정과 스캐너 로그인(FR-046, POL-031, ADR-0030, ADR-0051)
+### 6.1 현장 스태프 계정과 스캐너 로그인(FR-046, POL-031, ADR-0030, ADR-0051, ADR-0490)
+
+- **팬 계정과 분리(ADR-0490, 2026-12-19)**: 스태프는 `account.kind='staff'`인 전용 계정과 `staff_login_provider`의 로그인 수단을 쓴다. 팬 계정은 스태프 배정·초대·기기 승인 API를 부를 수 없고 `GET /v1/identity/me`에 `hasStaffAssignment`가 없다. 스태프 호스트(`staff.peaket.example`, 로컬 `staff.localhost:3000`)에서만 스태프 화면과 `aud=staff`·스태프 쿠키(`__Secure-peaket_staff_at`·`__Secure-peaket_staff_rt`) 세션이 열리며, 팬 호스트의 `/staff*`는 404다. 기존 배정은 마이그레이션 0046에서 만료되어 파트너가 다시 초대해야 하고, 스태프는 본인확인(기존 `identity_verification`) 뒤 초대를 수락한다. 스태프 화면의 `/v1/staff-assignments`·`/v1/staff-invitation-*`·`/v1/device-approval-*`·`/v1/identity/verifications*`는 `@Roles(['staff'])`(본인확인은 fan·staff 겸용)이고 스태프 호스트의 같은 출처 API가 받는다.
 
 ```mermaid
 sequenceDiagram

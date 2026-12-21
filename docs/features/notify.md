@@ -96,9 +96,9 @@ flowchart LR
 
 ### 3.1 오픈 알림 신청
 
-- 켜기: `POST /v1/events/{eventId}/subscriptions` `{kind: OPEN, nightPush}`. 이미 있으면 `nightPush`만 바꾸고 200, 새로 만들면 201이다. 끄기는 `DELETE …/subscriptions?kind=OPEN`이고 없어도 204다(docs/api/guidelines.md §10 '필터 삭제' 예외).
+- 켜기: `POST /v1/events/{eventId}/subscriptions` `{kind: OPEN, nightPush, channels}`. 이미 있으면 `nightPush`·`channels`를 바꾸고 200, 새로 만들면 201이다. 끄기는 `DELETE …/subscriptions?kind=OPEN`이고 없어도 204다(docs/api/guidelines.md §10 '필터 삭제' 예외).
 - 받는 때: 판매 승인을 받은 회차의 `open_at` 전까지다. 그 뒤에는 410 `open-passed`다(추천 적용 2026-10-30). 오픈이 지난 회차는 공연 상세에서 바로 대기열에 들어가면 되고, 알림을 받을 일이 다시 오지 않는다.
-- 채널: 이메일은 늘 보낸다(가입 때 이메일이 필수다, data-classification). 웹 푸시는 그 계정에 살아 있는 웹 푸시 구독이 있을 때만 보낸다. 신청은 채널을 고르지 않는다. 웹 푸시 권한이 없으면 화면이 CMP-068로 권한을 먼저 묻고, 거부·미지원이면 "이메일로 알려 드립니다"를 보인다.
+- 채널(추천 적용 2026-12-18, ADR-0487·ADR-0489): 이메일은 늘 보낸다(가입 때 이메일이 필수다, data-classification). 팬은 마이페이지의 알림 설정(`/my/settings/notifications`)에서 세 채널 가운데 받을 것을 미리 고른다: `WEB_PUSH`(브라우저 웹 푸시), `INBOX`(계정 알림함), `PHONE`(휴대폰 문자, 알림톡 대체 포함). 고른 값은 브라우저 저장소 `peaket.alertChannels.v1`에 저장되고(기본값 `WEB_PUSH`·`INBOX`), 오픈·취소표 알림을 신청할 때 모달 없이 바로 그 채널을 `channels`로 보낸다. `GET /v1/subscriptions`는 신청에 저장된 `channels`를 돌려준다. `PHONE`을 고르려면 휴대폰 본인확인을 마쳐야 하고, 인증 전에는 알림 설정 화면에서 고를 수 없다. 웹 푸시는 그 계정에 살아 있는 웹 푸시 구독이 있을 때만 보낸다. 브라우저 권한이 없으면 알림을 신청할 때 화면이 CMP-068로 권한을 먼저 묻고, 거부·미지원이면 이메일·계정 알림함으로 안내한다.
 - 오프라인에서는 오픈 알림 버튼을 막고 연결을 안내한다(웹 푸시 권한과 동의가 걸려 있어서다, 추천 적용 2026-10-28, 기술 검토 낮음-060).
 - 계정마다 살아 있는 신청은 200건 [가정]까지다. 넘으면 422 `subscription-limit`다. 한 계정이 아주 많은 회차를 신청해 대량 발송을 부풀리는 일을 막는다(ASVS 2.1.3).
 - 보존은 ADR-0089 결정 8이다. 끄면 바로 지우고, 오픈 알림 신청은 그 회차의 `open_at`이 지나면 지운다. 오픈 30분 전 구독 수는 수요 예측이 먼저 남긴다(ADR-0078. ops-svc가 오픈 30분 전부터 오픈 전까지 ops `demand_forecast` T_MINUS_30 줄로 남긴다, ADR-0416). 대량 발송은 `open_at` 전에 끝나므로 지우기와 겹치지 않는다(§5.2).
