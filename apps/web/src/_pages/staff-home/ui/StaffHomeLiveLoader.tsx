@@ -3,6 +3,7 @@
 // 미리보기(?state=)는 StaffHomePage가 지금처럼 서버에서 그린다.
 import dynamic from 'next/dynamic';
 import { AppShell } from '@/widgets/app-shell';
+import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 
 const StaffHomeLive = dynamic(() => import('./StaffHomeLive').then((m) => m.StaffHomeLive), {
   ssr: false,
@@ -20,9 +21,7 @@ function LiveLoading() {
       <main className="page-main px-4 pt-6 pb-10 md:bg-(--surface-basement) md:px-6 md:pt-10 md:pb-14 lg:px-8 lg:pt-12 lg:pb-16" id="main" tabIndex={-1}>
         <div className="col mx-auto w-full max-w-[560px] gap-7">
           <h1 className="t-xl">내 현장 배정</h1>
-          <p className="t-sm muted" role="status">
-            배정을 불러오는 중입니다
-          </p>
+          <PageLoadingSkeleton label="배정을 불러오는 중" lines={4} />
         </div>
       </main>
     </AppShell>

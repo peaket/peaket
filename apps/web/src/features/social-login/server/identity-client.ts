@@ -147,6 +147,8 @@ export class IdentityClient {
     requestId?: string;
     authMethods: string[];
     link?: { proposalId: string; binding: string };
+    /** 현장 스태프 전용 계정·세션(ADR-0490) */
+    staff?: boolean;
   }): Promise<LoginResult> {
     const r = await this.#call('CreateSession', {
       idempotency_key: i.idempotencyKey,
@@ -159,6 +161,7 @@ export class IdentityClient {
       client_ip: i.clientIp ?? '',
       user_agent: i.userAgent,
       auth_methods: i.authMethods,
+      ...(i.staff === true ? { staff: true } : {}),
       ...(i.link ? { link_proposal_id: i.link.proposalId, link_binding: i.link.binding } : {}),
     }, i.requestId);
     if (r.outcome === 'link_proposal_id' && r.link_proposal_id && r.link_binding) return { kind: 'link-proposed', proposalId: r.link_proposal_id, binding: r.link_binding };

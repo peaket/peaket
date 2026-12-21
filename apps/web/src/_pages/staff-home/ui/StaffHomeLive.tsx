@@ -9,7 +9,7 @@ import { readEventSummaries, type EventSummaryAnswer } from '@/entities/event-su
 import type { StaffAssignmentSelf } from '@/entities/staff-assignment';
 import { browserStaffInvitationApi } from '@/features/staff-invitation/browser';
 import { ORIGINS } from '@/shared/config/origins';
-import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
+import { staffLoginHref } from '@/shared/lib/staff-fragment';
 import { AppShell } from '@/widgets/app-shell';
 import { type LiveAssignmentCard, staffHomeLiveView, type StaffHomeLiveState } from '../model/live';
 
@@ -30,7 +30,7 @@ export function StaffHomeLive() {
     async (from: string | null, append: boolean) => {
       const r = await api.listAssignments(from);
       if (r.kind === 'login') {
-        window.location.assign(loginHrefAfterRefresh(PATH));
+        window.location.assign(staffLoginHref(PATH));
         return false;
       }
       if (r.kind !== 'ok') return false;

@@ -12,6 +12,7 @@ DO $$ BEGIN  -- 손으로 넓힌 권한과 이제 쓰지 않는 권한을 거둔
   END IF;
 END $$;
 GRANT SELECT, INSERT, UPDATE ON "booth_authorization" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "account_admission_device" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "device_key" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "device_key_notice" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "entry_close" TO "ticket_app";

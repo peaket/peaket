@@ -44,6 +44,7 @@ GRANT SELECT, INSERT, UPDATE ON "scanner_session" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE ON "session" TO "identity_app";
 GRANT SELECT, INSERT, DELETE ON "session_create_key" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE ON "staff_assignment" TO "identity_app";
+GRANT SELECT, INSERT, UPDATE, DELETE ON "staff_login_provider" TO "identity_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "verification_attempt" TO "identity_app";
 GRANT USAGE ON SEQUENCE "outbox_seq" TO "identity_app";
 -- 앱이 쓰지 않는 표: peaket_migration(마이그레이션 실행기)

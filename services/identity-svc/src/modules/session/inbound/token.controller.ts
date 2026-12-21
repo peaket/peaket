@@ -2,11 +2,12 @@
 // 공개키 묶음(GET /internal/jwks/{fan|admin|staff}.json, 클러스터 안에서만, I-T20).
 // 갱신은 gw-fan이 Origin을 확인하고 넘긴다. 실패 응답은 401, WWW-Authenticate, 쿠키 지우기이고, 쿠키의 토큰이 끝난 세션의 것이면 끝난 까닭 ended를 싣는다(ADR-0235 결정 1).
 import { Controller, Get, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
-import { CLOCK, type Clock, COOKIE_CHALLENGE, ProblemError, Roles } from '@peaket/platform';
+import { ContractRouteSchema, CLOCK, type Clock, COOKIE_CHALLENGE, ProblemError, Roles } from '@peaket/platform';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { RefreshSession } from '../application/refresh-session.js';
 import { PUBLIC_KEYS, type PublicKeys } from '../domain/ports.js';
-import { clearSessionCookies, cookieOf, REFRESH_COOKIE, sessionCookies } from './session-cookies.js';
+import { clearSessionCookies, clearStaffSessionCookies, cookieOf, REFRESH_COOKIE, sessionCookies, STAFF_REFRESH_COOKIE, staffSessionCookies } from './session-cookies.js';
 
 export const COOKIE_DOMAIN = Symbol('identity.CookieDomain');
 
@@ -32,6 +33,23 @@ export class TokenController {
       throw new ProblemError({ type: 'refresh-token-invalid', status: 401, title: '다시 로그인해 주세요', ...(r.ended ? { extensions: { ended: r.ended } } : {}) });
     }
     void reply.header('set-cookie', sessionCookies(r, this.clock.now(), this.cookieDomain));
+  }
+
+  /** 스태프 웹 토큰 갱신(스태프 호스트 전용 쿠키, ADR-0490). 갱신 결과의 aud는 계정 종류로 서명기가 고른다 */
+  @Post('v1/staff/identity/access-tokens')
+  @Roles(['public'])
+  @ContractRouteSchema({ responses: { 204: z.object({}).strict() } })
+  @HttpCode(204)
+  async refreshStaffTokens(@Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
+    void reply.header('cache-control', 'no-store');
+    const h = req.headers['user-agent'];
+    const x = req.headers['x-request-id'];
+    const r = await this.refresh.run({ refreshToken: cookieOf(req.headers.cookie, STAFF_REFRESH_COOKIE) ?? '', clientIp: req.ip, userAgent: typeof h === 'string' && h !== '' ? h : undefined, requestId: typeof x === 'string' && x !== '' ? x : req.id });
+    if (r.result !== 'OK') {
+      void reply.header('www-authenticate', COOKIE_CHALLENGE).header('set-cookie', clearStaffSessionCookies());
+      throw new ProblemError({ type: 'refresh-token-invalid', status: 401, title: '다시 로그인해 주세요', ...(r.ended ? { extensions: { ended: r.ended } } : {}) });
+    }
+    void reply.header('set-cookie', staffSessionCookies(r, this.clock.now()));
   }
 
   @Get('internal/jwks/:file')

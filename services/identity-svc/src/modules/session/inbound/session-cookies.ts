@@ -4,6 +4,9 @@
 export const ACCESS_COOKIE = '__Secure-peaket_at';
 export const REFRESH_COOKIE = '__Secure-peaket_rt';
 export const REFRESH_PATH = '/v1/identity/access-tokens';
+export const STAFF_ACCESS_COOKIE = '__Secure-peaket_staff_at';
+export const STAFF_REFRESH_COOKIE = '__Secure-peaket_staff_rt';
+export const STAFF_REFRESH_PATH = '/v1/staff/identity/access-tokens';
 
 const BASE = 'HttpOnly; Secure; SameSite=Strict';
 const domain = (d: string | undefined) => (d ? `; Domain=${d}` : '');
@@ -20,6 +23,20 @@ export function sessionCookies(s: { accessToken: string; refreshToken: string; r
 export const clearSessionCookies = (cookieDomain: string | undefined): string[] => [
   `${ACCESS_COOKIE}=; Path=/${domain(cookieDomain)}; Max-Age=0; ${BASE}`,
   `${REFRESH_COOKIE}=; Path=${REFRESH_PATH}${domain(cookieDomain)}; Max-Age=0; ${BASE}`,
+];
+
+/** 스태프 전용 쿠키. Domain을 붙이지 않아 스태프 호스트에만 실린다(팬 쿠키와 이름·호스트 모두 분리, ADR-0490) */
+export function staffSessionCookies(s: { accessToken: string; refreshToken: string; refreshTokenExpiresAt: number }, now: number): string[] {
+  const age = maxAge(s.refreshTokenExpiresAt - now);
+  return [
+    `${STAFF_ACCESS_COOKIE}=${s.accessToken}; Path=/; Max-Age=${age}; ${BASE}`,
+    `${STAFF_REFRESH_COOKIE}=${s.refreshToken}; Path=${STAFF_REFRESH_PATH}; Max-Age=${age}; ${BASE}`,
+  ];
+}
+
+export const clearStaffSessionCookies = (): string[] => [
+  `${STAFF_ACCESS_COOKIE}=; Path=/; Max-Age=0; ${BASE}`,
+  `${STAFF_REFRESH_COOKIE}=; Path=${STAFF_REFRESH_PATH}; Max-Age=0; ${BASE}`,
 ];
 
 export function cookieOf(header: string | undefined, name: string): string | undefined {

@@ -4,14 +4,11 @@
 // 규칙은 features/staff-approval/flow.ts에 있다. 조회가 성공하면 탭 저장소의 코드를 지우고 이 화면 메모리에만 둔다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { browserEventSummaryReader } from '@/entities/event-summary/browser';
-import { useFanSession } from '@/entities/me';
-import { STAFF_ROLE_LABEL } from '@/entities/staff-assignment';
 import { tabStore } from '@/features/account-withdraw';
 import { afterDecide, type ApprovalLiveState, type ApprovalView, approvalCodeLabel, loadApproval } from '@/features/staff-approval';
 import { browserStaffApprovalApi } from '@/features/staff-approval/browser';
 import { STAFF_RETRY_TEXT } from '@/features/staff-invitation';
 import { captureStaffFragment, clearStaffFragment, keepStaffFragment, staffLoginHref, takeStaffFragment } from '@/shared/lib/staff-fragment';
-import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { AppShell } from '@/widgets/app-shell';
 import { approveView } from '../model/state';
 import { ApproveCodeCard, ApproveDenyCard, ApproveDeviceCard, ApproveIntro, ApproveLoadingSkeleton, ApproveLoginCard, ApproveResultCard, ApproveWarning } from './ApproveParts';
@@ -23,7 +20,6 @@ const CLOSE_HREF = '/staff';
 export function StaffApproveLive() {
   const api = useMemo(() => browserStaffApprovalApi(), []);
   const events = useMemo(() => browserEventSummaryReader(), []);
-  const session = useFanSession();
   const [state, setState] = useState<ApprovalLiveState>('조회 중');
   const [view, setView] = useState<ApprovalView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -63,7 +59,7 @@ export function StaffApproveLive() {
     setBusy(false);
     if (next === 'login') {
       keepStaffFragment(tabStore, 'approve', code, Date.now());
-      window.location.assign(loginHrefAfterRefresh(PATH));
+      window.location.assign(staffLoginHref(PATH));
       return;
     }
     if (next === 'retry') return setNotice(STAFF_RETRY_TEXT);
@@ -74,9 +70,7 @@ export function StaffApproveLive() {
   };
 
   const v = approveView(state);
-  const member = session.status === 'member' ? session.me : null;
   const single = view && view.assignments.length === 1 ? view.assignments[0]! : null;
-  const roleOfMe = single ? STAFF_ROLE_LABEL[single.role] : null;
   const chosen = view?.assignments.find((a) => a.assignmentId === (decided?.assignmentId ?? single?.assignmentId));
   const approvedText = view && chosen ? [view.deviceName, chosen.label].join(' · ') : view?.deviceName;
 
@@ -86,7 +80,7 @@ export function StaffApproveLive() {
         <div className="col mx-auto w-full max-w-[560px] flex-1 gap-5">
           <h1 className="t-xl">스캐너 승인</h1>
 
-          {v.introAs ? <ApproveIntro account={member ? (roleOfMe ? `${member.name} · ${roleOfMe}` : member.name) : null} /> : null}
+          {v.introAs ? <ApproveIntro account={null} /> : null}
           {v.mode === 'login' ? <ApproveLoginCard loginHref={staffLoginHref(PATH)} /> : null}
           {v.warning ? <ApproveWarning /> : null}
           {v.mode === 'loading' ? <ApproveLoadingSkeleton /> : null}
@@ -102,7 +96,7 @@ export function StaffApproveLive() {
                 options={single ? undefined : view.assignments.map((a) => ({ id: a.assignmentId, label: a.label }))}
                 canProxy={view.canProxy}
                 defaultProxy={false}
-                accountName={member?.name ?? null}
+                accountName={null}
                 onDecide={(d) => void decide(d)}
                 busy={busy}
                 notice={notice}
@@ -110,7 +104,7 @@ export function StaffApproveLive() {
             </div>
           ) : null}
 
-          {v.mode === 'denied' && v.deny ? <ApproveDenyCard deny={v.deny} accountName={member?.name ?? null} /> : null}
+          {v.mode === 'denied' && v.deny ? <ApproveDenyCard deny={v.deny} accountName={null} /> : null}
           <ApproveResultCard mode={v.mode} approvedText={approvedText} onRetry={() => void lookup()} />
         </div>
       </main>

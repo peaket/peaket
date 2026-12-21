@@ -74,10 +74,47 @@ function localeRedirect(req: NextRequest): NextResponse | undefined {
   return res;
 }
 
+/** 스태프 전용 호스트인가(ADR-0490). 팬 호스트의 /staff*는 404다 */
+function staffHostOf(req: NextRequest): boolean {
+  const configured = process.env.PEAKET_STAFF_WEB_ORIGIN || (dev ? 'http://staff.localhost:3000' : 'https://staff.peaket.example');
+  try {
+    const expected = new URL(configured).host.toLowerCase();
+    const host = (req.headers.get('host') ?? '').toLowerCase();
+    return host === expected;
+  } catch {
+    return false;
+  }
+}
+
 export async function proxy(req: NextRequest): Promise<NextResponse> {
   const { pathname } = req.nextUrl;
-  const moved = localeRedirect(req);
-  if (moved) return moved;
+  const staffHost = staffHostOf(req);
+  if (!staffHost) {
+    const moved = localeRedirect(req);
+    if (moved) return moved;
+    if (pathname === '/staff' || pathname.startsWith('/staff/')) {
+      const url = req.nextUrl.clone();
+      url.pathname = NOT_FOUND_PATH;
+      url.search = '';
+      return NextResponse.rewrite(url);
+    }
+  } else {
+    if (pathname.startsWith('/v1/')) {
+      const gateway = process.env.PEAKET_DEV_STAFF_GATEWAY_ORIGIN || 'http://localhost:4014';
+      return NextResponse.rewrite(new URL(`${pathname}${req.nextUrl.search}`, gateway));
+    }
+    if (pathname === '/' || pathname === '/login' || pathname === '/invitations' || pathname === '/approve') {
+      const target = new URL(pathname === '/' ? '/staff' : `/staff${pathname}`, req.nextUrl);
+      target.search = req.nextUrl.search;
+      return NextResponse.redirect(target, 307);
+    }
+    if (!pathname.startsWith('/staff') && pathname !== '/verify/return') {
+      const url = req.nextUrl.clone();
+      url.pathname = NOT_FOUND_PATH;
+      url.search = '';
+      return NextResponse.rewrite(url);
+    }
+  }
 
   if (pathname === '/verify/return') {
     const d = await verifyReturnProxy(req);

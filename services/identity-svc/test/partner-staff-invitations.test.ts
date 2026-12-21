@@ -376,9 +376,9 @@ describe('파트너 현장 스태프 초대 서버 [GAT-210, BAT-450B]', () => {
     expect(store.assignments.get('a-re')!.inviteTokenHash).toBe(hashOf(fresh));
     expect(store.assignments.get('a-re')!.inviteExpiresAtMs).toBe(NOW + 24 * HOUR);
 
-    const lookupOld = await svc.http.inject({ method: 'POST', url: '/v1/staff-invitation-lookups', headers: { 'content-type': 'application/json', 'x-user-id': STAFF, 'x-session-id': 's-fan', 'x-user-aud': 'fan' }, payload: JSON.stringify({ inviteToken: 'old-token-'.padEnd(43, '0') }) });
+    const lookupOld = await svc.http.inject({ method: 'POST', url: '/v1/staff-invitation-lookups', headers: { 'content-type': 'application/json', 'x-user-id': STAFF, 'x-session-id': 's-fan', 'x-user-aud': 'staff' }, payload: JSON.stringify({ inviteToken: 'old-token-'.padEnd(43, '0') }) });
     expect(lookupOld.statusCode).toBe(410);
-    const lookupNew = await svc.http.inject({ method: 'POST', url: '/v1/staff-invitation-lookups', headers: { 'content-type': 'application/json', 'x-user-id': STAFF, 'x-session-id': 's-fan', 'x-user-aud': 'fan' }, payload: JSON.stringify({ inviteToken: fresh }) });
+    const lookupNew = await svc.http.inject({ method: 'POST', url: '/v1/staff-invitation-lookups', headers: { 'content-type': 'application/json', 'x-user-id': STAFF, 'x-session-id': 's-fan', 'x-user-aud': 'staff' }, payload: JSON.stringify({ inviteToken: fresh }) });
     expect(lookupNew.statusCode).toBe(200);
 
     store.assignments.set('a-re', { ...store.assignments.get('a-re')!, status: 'ASSIGNED', accountId: STAFF });
@@ -389,13 +389,13 @@ describe('파트너 현장 스태프 초대 서버 [GAT-210, BAT-450B]', () => {
 
   test('I-T21 ⑩ 만료된 초대 토큰은 조회·수락이 410이고, 만료된 INVITED의 재발송은 새 24시간을 준다', async () => {
     seedInvited('a-exp', 'exp@example.com', 'e'.repeat(43), NOW - 1);
-    const lookup = await svc.http.inject({ method: 'POST', url: '/v1/staff-invitation-lookups', headers: { 'content-type': 'application/json', 'x-user-id': STAFF, 'x-session-id': 's-fan', 'x-user-aud': 'fan' }, payload: JSON.stringify({ inviteToken: 'e'.repeat(43) }) });
+    const lookup = await svc.http.inject({ method: 'POST', url: '/v1/staff-invitation-lookups', headers: { 'content-type': 'application/json', 'x-user-id': STAFF, 'x-session-id': 's-fan', 'x-user-aud': 'staff' }, payload: JSON.stringify({ inviteToken: 'e'.repeat(43) }) });
     expect(lookup.statusCode).toBe(410);
     const again = await reissue('a-exp');
     expect(again.statusCode).toBe(200);
     const fresh = tokenOf(mail.sent[0]!.link);
     expect(store.assignments.get('a-exp')!.inviteExpiresAtMs).toBe(NOW + 24 * HOUR);
-    const ok = await svc.http.inject({ method: 'POST', url: '/v1/staff-invitation-lookups', headers: { 'content-type': 'application/json', 'x-user-id': STAFF, 'x-session-id': 's-fan', 'x-user-aud': 'fan' }, payload: JSON.stringify({ inviteToken: fresh }) });
+    const ok = await svc.http.inject({ method: 'POST', url: '/v1/staff-invitation-lookups', headers: { 'content-type': 'application/json', 'x-user-id': STAFF, 'x-session-id': 's-fan', 'x-user-aud': 'staff' }, payload: JSON.stringify({ inviteToken: fresh }) });
     expect(ok.statusCode).toBe(200);
   });
 

@@ -52,6 +52,22 @@ export class JoseTokenSigner implements TokenSigner {
     return { token, expiresAt: exp * 1000 };
   }
 
+  /** 현장 스태프 웹 세션: aud staff, 키 셋은 스캐너와 같은 staff 키를 쓰되 서명 검증은 aud로 가른다 */
+  async staffAccess(c: { accountId: string; sessionId: string }, now: number): Promise<SignedToken> {
+    const { kid, key } = this.#keys.signingKey('staff');
+    const exp = seconds(now + ACCESS_TOKEN_TTL_MS);
+    const token = await new SignJWT({ sid: c.sessionId })
+      .setProtectedHeader({ alg: 'ES256', typ: 'at+jwt', kid })
+      .setIssuer(this.#issuer)
+      .setSubject(c.accountId)
+      .setAudience('staff')
+      .setIssuedAt(seconds(now))
+      .setExpirationTime(exp)
+      .setJti(randomUUID())
+      .sign(key);
+    return { token, expiresAt: exp * 1000 };
+  }
+
   /** 팬 재인증 토큰: 받는 쪽 작업 op와 그 작업 묶음 act를 함께 싣는다(op 하나에 act 하나, ADR-0293 결정 1) */
   async reauth(c: { accountId: string; sessionId: string; provider: string; strength: string; operation: ReauthOperation }, now: number): Promise<SignedToken> {
     const { kid, key } = this.#keys.signingKey('fan');

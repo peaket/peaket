@@ -10,7 +10,6 @@ import { tabStore } from '@/features/account-withdraw';
 import { afterAccept, afterReject, canAcceptIn, consentLinesOf, type InvitationLoad, loadInvitation, STAFF_RETRY_TEXT } from '@/features/staff-invitation';
 import { browserStaffInvitationApi } from '@/features/staff-invitation/browser';
 import { captureStaffFragment, clearStaffFragment, keepStaffFragment, staffLoginHref, takeStaffFragment } from '@/shared/lib/staff-fragment';
-import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { AppShell } from '@/widgets/app-shell';
 import { invitationView } from '../model/state';
 import { InvitationDoneBanner, InvitationDoneLink, InvitationLoadingSkeleton, InvitationStateCard, InvitationSummaryCard } from './InvitationParts';
@@ -55,7 +54,7 @@ export function StaffInvitationsLive() {
   /** 세션이 끝나 로그인 화면으로 간다: 토큰을 탭 저장소에 되돌려 두고 next에는 경로만 */
   const toLogin = () => {
     if (tokenRef.current) keepStaffFragment(tabStore, 'invite', tokenRef.current, Date.now());
-    window.location.assign(loginHrefAfterRefresh(PATH));
+    window.location.assign(staffLoginHref(PATH));
   };
 
   const accept = async () => {

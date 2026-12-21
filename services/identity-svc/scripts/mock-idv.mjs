@@ -56,8 +56,8 @@ export function sealResult(secret, body) {
  */
 const html = (status, body, headers = {}) => ({ status, body, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
 
-/** 결과를 고르는 화면 @param {string} id @param {string} nonce */
-function choosePage(id, nonce) {
+/** 결과를 고르는 화면 @param {string} id @param {string} nonce @param {string} prefix 같은 출처로 묶을 경로 접두사(빈 글자면 없음) */
+function choosePage(id, nonce, prefix) {
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>모의 본인확인기관</title><style nonce="${nonce}">body{font-family:system-ui,sans-serif;margin:0;padding:24px;max-width:420px}h1{font-size:20px}
 label{display:block;margin:12px 0 4px;font-size:14px}input[type=text],input[type=date]{width:100%;padding:8px;font-size:16px;box-sizing:border-box}
@@ -65,7 +65,7 @@ fieldset{margin:16px 0;border:1px solid #ccc;padding:8px 12px}.row{display:flex;
 button{padding:10px 14px;font-size:15px}.note{color:#555;font-size:13px}</style></head><body>
 <h1>모의 본인확인기관</h1>
 <p class="note">시험용 기관 화면입니다. 실제 본인확인을 하지 않습니다(PEAKET 로컬·CI 전용).</p>
-<form method="post" action="/verify/complete">
+<form method="post" action="${esc(prefix)}/verify/complete">
 <input type="hidden" name="verificationId" value="${esc(id)}">
 <label for="person">시험 사람 이름표(같은 이름표는 같은 사람)</label>
 <input type="text" id="person" name="person" value="tester-1" maxlength="64" autocomplete="off">
@@ -115,13 +115,26 @@ async function formOf(req) {
 }
 
 /**
+ * 경로 접두사(같은 출처 게이트웨이 뒤에 붙일 때)를 맞춘다. 빈 값이면 접두사 없음
+ * @param {unknown} raw
+ */
+function pathPrefixOf(raw) {
+  if (raw === undefined || raw === null || raw === '') return '';
+  if (typeof raw !== 'string') throw new Error('PEAKET_MOCK_IDV_PATH_PREFIX는 글자여야 한다');
+  const prefix = raw.replace(/\/+$/, '');
+  if (!prefix.startsWith('/') || prefix === '' || /[?#\s]/.test(prefix)) throw new Error(`PEAKET_MOCK_IDV_PATH_PREFIX 꼴이 틀렸다: ${raw}`);
+  return prefix;
+}
+
+/**
  * 모의 기관을 띄운다
- * @param {{ port?: number, host?: string, returnUrl: string, secret?: Uint8Array, env?: Record<string, string | undefined>, now?: () => number }} o
+ * @param {{ port?: number, host?: string, returnUrl: string, secret?: Uint8Array, env?: Record<string, string | undefined>, now?: () => number, pathPrefix?: string }} o
  * @returns {Promise<{ url: string, close: () => Promise<void> }>}
  */
 export async function startMockIdv(o) {
   const peaketEnv = o.env?.PEAKET_ENV;
   if (peaketEnv !== 'local' && peaketEnv !== 'ci' && peaketEnv !== 'demo') throw new Error(`모의 기관은 PEAKET_ENV가 local·ci·demo일 때만 돈다(지금 ${peaketEnv ?? '없음'})`);
+  const prefix = pathPrefixOf(o.pathPrefix);
   // 들을 주소: 기본은 127.0.0.1(개발 PC). kind 데모는 0.0.0.0으로 파드 밖(NodePort)에서 받는다. Host 검사는 그대로 127.0.0.1·localhost만 받는다
   const host = o.host ?? '127.0.0.1';
   if (!/^(?:127\.0\.0\.1|localhost|0\.0\.0\.0|::)$/.test(host)) throw new Error(`모의 기관이 들을 주소는 127.0.0.1·localhost·0.0.0.0만 받는다: ${host}`);
@@ -139,10 +152,18 @@ export async function startMockIdv(o) {
 
   /** @param {import('node:http').IncomingMessage} req */
   async function handle(req) {
-    // DNS 리바인딩: 루프백 이름으로 온 요청만 받는다(게이트웨이 대역과 같다)
+    // DNS 리바인딩: 루프백 이름이나 기관에 등록한 돌아올 주소의 호스트로 온 요청만 받는다.
+    // 로컬 데모는 같은 출처(www)의 /mock-idv 경로로 들어와 Host가 돌아올 주소 호스트와 같다
     const host = (req.headers.host ?? '').toLowerCase();
-    if (host !== `127.0.0.1:${boundPort}` && host !== `localhost:${boundPort}`) return html(421, '<!doctype html><p>Misdirected Request</p>', { 'cache-control': 'no-store' });
+    const allowedHosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`, ret.host.toLowerCase()]);
+    if (!allowedHosts.has(host)) return html(421, '<!doctype html><p>Misdirected Request</p>', { 'cache-control': 'no-store' });
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    let pathname = url.pathname;
+    if (prefix !== '') {
+      if (pathname === prefix) pathname = '/';
+      else if (pathname.startsWith(`${prefix}/`)) pathname = pathname.slice(prefix.length) || '/';
+      else return html(404, '<!doctype html><p>없는 주소</p>', { 'cache-control': 'no-store' });
+    }
     const nonce = randomBytes(16).toString('base64');
     const csp = `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'self' ${ret.origin}; base-uri 'none'; frame-ancestors 'none'`;
     const common = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'content-security-policy': csp };
@@ -151,8 +172,8 @@ export async function startMockIdv(o) {
     if (!f) return html(400, '<!doctype html><p>양식이 틀렸다</p>', common);
     const id = f.get('verificationId') ?? '';
     if (!UUID.test(id)) return html(400, '<!doctype html><p>건 ID가 틀렸다</p>', common);
-    if (url.pathname === '/verify') return html(200, choosePage(id, nonce), common);
-    if (url.pathname !== '/verify/complete') return html(404, '<!doctype html><p>없는 주소</p>', common);
+    if (pathname === '/verify') return html(200, choosePage(id, nonce, prefix), common);
+    if (pathname !== '/verify/complete') return html(404, '<!doctype html><p>없는 주소</p>', common);
     const action = f.get('action') ?? '';
     const outcome = Object.hasOwn(ACTIONS, action) ? ACTIONS[/** @type {keyof typeof ACTIONS} */ (action)] : undefined;
     const style = f.get('returnStyle') ?? 'post';
@@ -211,6 +232,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     returnUrl,
     secret: secretFromEnv(process.env.PEAKET_TEST_VERIFICATION_SECRET),
     env: process.env,
+    pathPrefix: process.env.PEAKET_MOCK_IDV_PATH_PREFIX,
   });
   // identity-svc의 PEAKET_TEST_VERIFICATION_URL에 이 값을 넣는다
   console.log(`모의 기관: ${started.url}/verify (돌아올 주소 ${returnUrl})`);

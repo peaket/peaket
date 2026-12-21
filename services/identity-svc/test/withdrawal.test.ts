@@ -304,6 +304,7 @@ describe('탈퇴와 겹치는 로그인·갱신·본인확인(새 맥락 리뷰 
       closeInvRefBridge: (label, prefix) => t.sessions.closeInvRefBridge(label, prefix),
       refreshOwner: (h) => t.sessions.refreshOwner(h),
       sessionOf: (id) => t.sessions.sessionOf(id),
+      accountKindOf: (id) => t.sessions.accountKindOf(id),
       liveSessionsOf: (a, n) => t.sessions.liveSessionsOf(a, n),
       clearEndedDeviceLabels: (n) => t.sessions.clearEndedDeviceLabels(n),
     };

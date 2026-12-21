@@ -21,11 +21,9 @@ async function setup() {
   const sessions = new MemorySessionStore();
   const verified = new Set<string>();
   const failLock = new Set<string>();
-  const staff = new Set<string>();
   const claims: AccountClaims = { of: async (id) => (verified.has(id) ? { scopes: ['ticket:buy'], pid: 'pid-x' } : { scopes: [] }) };
   const k = await kit(sessions, { claims });
-  const staffPort = { hasAssigned: async (id: string) => staff.has(id) };
-  const summary = new GetAccountSummary(sessions, claims, staffPort, k.clock);
+  const summary = new GetAccountSummary(sessions, claims, k.clock);
   const complete = new CompleteSignup(sessions, summary, k.clock, k.signals);
   const limits = new MemoryNicknameCheckLimits(k.clock);
   const check = new CheckNickname(sessions, limits, k.clock, k.signals);
@@ -34,7 +32,7 @@ async function setup() {
   const purgeStore = { transaction: <T>(fn: (tx: SessionTx) => Promise<T>) => sessions.transaction((tx) => fn({ ...tx, verifiedOf: async (a: string) => verified.has(a), lockAccount: async (a: string) => { if (failLock.has(a)) throw new Error('잠금 실패'); return tx.lockAccount(a); } })) } as unknown as SessionStore;
   const purge = new PurgeIncompleteSignups(purgeStore, k.clock);
   const login = (sub: string) => k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: sub, email: `${sub}@example.test`, emailVerified: true, deviceId: `dev-${sub}` });
-  return { sessions, k, verified, failLock, staff, summary, complete, check, cancel, purge, login };
+  return { sessions, k, verified, failLock, summary, complete, check, cancel, purge, login };
 }
 
 const id = (s: { accountId: string; sessionId: string }) => ({ accountId: s.accountId, sessionId: s.sessionId });
@@ -52,16 +50,15 @@ describe('팬 계정 요약(I-T77)', () => {
   test('I-T77_① 가입 전 계정은 닉네임 null, signupCompleted false다', async () => {
     const t = await setup();
     const s = await t.login('a');
-    expect(await t.summary.run(id(s))).toEqual({ nickname: null, signupCompleted: false, verified: false, hasStaffAssignment: false });
+    expect(await t.summary.run(id(s))).toEqual({ nickname: null, signupCompleted: false, verified: false });
   });
 
-  test('I-T77_②③④ 가입을 마치면 닉네임·signupCompleted true, 본인확인·스태프 배정은 포트의 값이다 [ASVS v5.0.0-14.3.2]', async () => {
+  test('I-T77_②③④ 가입을 마치면 닉네임·signupCompleted true, 본인확인은 포트의 값이다 [ASVS v5.0.0-14.3.2]', async () => {
     const t = await setup();
     const s = await t.login('b');
     await t.complete.run({ ...id(s), input: FORM });
     t.verified.add(s.accountId);
-    t.staff.add(s.accountId);
-    expect(await t.summary.run(id(s))).toEqual({ nickname: '피켓팬', signupCompleted: true, verified: true, hasStaffAssignment: true });
+    expect(await t.summary.run(id(s))).toEqual({ nickname: '피켓팬', signupCompleted: true, verified: true });
   });
 
   test('I-T77_⑥ 끝난 세션으로는 읽지 못한다(SESSION_ENDED) [ASVS v5.0.0-7.4.1]', async () => {
@@ -84,7 +81,7 @@ describe('가입 마무리(I-T79)', () => {
     const t = await setup();
     const s = await t.login('d');
     const r = await t.complete.run({ ...id(s), input: FORM });
-    expect(r).toEqual({ nickname: '피켓팬', signupCompleted: true, verified: false, hasStaffAssignment: false });
+    expect(r).toEqual({ nickname: '피켓팬', signupCompleted: true, verified: false });
     const rows = await t.sessions.transaction((tx) => tx.signupStateOf(s.accountId));
     expect(rows?.ageVerified).toBe(true);
     expect(rows?.consentKinds.sort()).toEqual(['PRIVACY_REQUIRED', 'TERMS']);

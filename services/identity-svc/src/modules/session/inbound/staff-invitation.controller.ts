@@ -37,7 +37,7 @@ export class StaffInvitationController {
   @Post('v1/staff-invitation-lookups')
   @HttpCode(200)
   @ContractRouteSchema({ body: CreateStaffInvitationLookupBody, responses: { 200: CreateStaffInvitationLookupResponse } })
-  @Roles(['fan'])
+  @Roles(['staff'])
   async lookup(
     @ContractBody(CreateStaffInvitationLookupBody) body: z.output<typeof CreateStaffInvitationLookupBody>,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -53,7 +53,7 @@ export class StaffInvitationController {
   @Post('v1/staff-invitation-acceptances')
   @HttpCode(200)
   @ContractRouteSchema({ body: CreateStaffInvitationAcceptanceBody, responses: { 200: CreateStaffInvitationAcceptanceResponse } })
-  @Roles(['fan'])
+  @Roles(['staff'])
   async accept(
     @ContractBody(CreateStaffInvitationAcceptanceBody) body: z.output<typeof CreateStaffInvitationAcceptanceBody>,
     @CurrentPrincipal() me: Principal,
@@ -76,7 +76,7 @@ export class StaffInvitationController {
   @Post('v1/staff-invitation-rejections')
   @HttpCode(204)
   @ContractRouteSchema({ body: CreateStaffInvitationRejectionBody, responses: { 204: z.object({}).strict() } })
-  @Roles(['fan'])
+  @Roles(['staff'])
   async rejectInvitation(
     @ContractBody(CreateStaffInvitationRejectionBody) body: z.output<typeof CreateStaffInvitationRejectionBody>,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -87,7 +87,7 @@ export class StaffInvitationController {
 
   @Get('v1/staff-assignments')
   @ContractRouteSchema({ query: ListStaffAssignmentsQueryParams, responses: { 200: ListStaffAssignmentsResponse } })
-  @Roles(['fan'])
+  @Roles(['staff'])
   async list(
     @ContractQuery(ListStaffAssignmentsQueryParams) query: z.output<typeof ListStaffAssignmentsQueryParams>,
     @CurrentPrincipal() me: Principal,

@@ -22,6 +22,8 @@ export interface EnumerableKV {
   readonly length: number;
 }
 
+export { hasStoredWalletData } from '../../../src/features/session-cleanup/wallet-presence.ts';
+
 export interface LogoutDeps {
   local: EnumerableKV | null;
   session: EnumerableKV | null;
@@ -57,8 +59,9 @@ export async function clearForLogout(d: LogoutDeps, o: { wallet: boolean }): Pro
   await quiet(() => clearKV(d.local, LOGOUT_LOCAL_PREFIXES, LOGOUT_LOCAL_KEYS));
   await quiet(() => clearKV(d.session, LOGOUT_SESSION_PREFIXES, LOGOUT_SESSION_KEYS));
   for (const db of LOGOUT_DATABASES) await quiet(() => d.idb?.deleteDatabase(db));
+  // 티켓 화면 캐시(peaket-wallet)는 로그아웃에서 항상 지운다. 입장 기기 키는 다른 DB(peaket-admission-device)라 남는다(ADR-0493)
+  await quiet(() => d.idb?.deleteDatabase(WALLET_DATABASE));
   if (o.wallet) {
-    await quiet(() => d.idb?.deleteDatabase(WALLET_DATABASE));
     await quiet(async () => {
       // 월렛 워커 범위는 끝 `/` 없는 /my/tickets다(ADR-0363 결정 5). 웹 푸시 워커(/push/)는 풀지 않는다
       for (const r of (await d.serviceWorker?.getRegistrations()) ?? []) if (isWalletScope(r.scope)) await r.unregister();

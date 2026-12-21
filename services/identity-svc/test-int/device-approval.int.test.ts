@@ -50,6 +50,9 @@ class FakeSigner implements TokenSigner {
   async access(): Promise<{ token: string; expiresAt: number }> {
     throw new Error('not used');
   }
+  async staffAccess(): Promise<{ token: string; expiresAt: number }> {
+    throw new Error('not used');
+  }
   async reauth(): Promise<{ token: string; expiresAt: number }> {
     throw new Error('not used');
   }

@@ -62,6 +62,8 @@ export interface CreateSessionInput {
   requestId?: string;
   /** 연결 제안을 따라 다시 로그인할 때만(identity §2.1) */
   link?: { proposalId: string; binding: string };
+  /** fan(기본): 예매 소비자 계정. staff: 현장 스태프 전용 계정·세션(ADR-0490) */
+  accountKind?: 'fan' | 'staff';
 }
 
 export interface SessionTokens {
@@ -204,6 +206,7 @@ export class CreateSession {
   async outcome(i: CreateSessionInput): Promise<LoginOutcome> {
     try {
       check(i);
+      if (i.accountKind === 'staff') return await this.#staffLogin(i);
       if (i.link) return await this.#viaLink(i, i.link);
       return await this.#login(i, true);
     } catch (e) {
@@ -244,6 +247,28 @@ export class CreateSession {
         if (attempt >= MAX_LOGIN_MOVES) throw new SessionError('UNAVAILABLE', '로그인하는 동안 로그인 수단이 계속 옮겨졌다');
       }
     }
+  }
+
+  async #staffLogin(i: CreateSessionInput): Promise<LoginOutcome> {
+    const now = this.clock.now();
+    const refresh = newRefreshToken();
+    const r = await this.#moveSafe(async (tx): Promise<Opened> => {
+      const replay = await this.#replay(tx, i, now, refresh);
+      if (replay) return replay;
+      await tx.lockProvider(i.provider, i.providerUserId);
+      const account = await tx.findStaffAccountByProvider(i.provider, i.providerUserId);
+      if (account) {
+        if (account.status !== 'ACTIVE') throw new SessionError('FAILED_PRECONDITION', `스태프 계정 상태 ${account.status}`);
+        await tx.touchStaffProviderLogin(i.provider, i.providerUserId, now);
+        return this.#open(tx, i, account.id, false, now, refresh, false, 'staff');
+      }
+      const accountId = uuidv7(this.clock);
+      const nickname = i.email ? (i.email.split('@')[0] ?? '').trim().slice(0, 64) || null : null;
+      await tx.createStaffAccount({ id: accountId, email: i.email, emailVerified: i.emailVerified === true, nickname }, now);
+      await tx.linkStaffProvider(accountId, i.provider, i.providerUserId, now);
+      return this.#open(tx, i, accountId, true, now, refresh, false, 'staff');
+    });
+    return this.#tokens(i, r, refresh, now, null, 'staff');
   }
 
   async #login(i: CreateSessionInput, propose: boolean): Promise<LoginOutcome> {
@@ -375,7 +400,7 @@ export class CreateSession {
    * 계정을 잠그고 기기·세션을 만든다(같은 트랜잭션). endAllOthers: 연결 제안으로 새 수단을 이은 로그인이라 그 계정의 다른 살아 있는 세션을 모두
    * LOGIN_METHOD_CHANGED로 끝낸다(기기 한도 정리 대신). 세션 종료 사건은 이 함수의 마지막 쓰기다
    */
-  async #open(tx: SessionTx, i: CreateSessionInput, found: string, isNew: boolean, now: number, refresh: { hash: Uint8Array }, endAllOthers = false): Promise<Opened> {
+  async #open(tx: SessionTx, i: CreateSessionInput, found: string, isNew: boolean, now: number, refresh: { hash: Uint8Array }, endAllOthers = false, kind: 'fan' | 'staff' = 'fan'): Promise<Opened> {
     let accountId = found;
     let newAccount = isNew;
     // 같은 계정의 로그인이 겹쳐도 기기 수는 한 번에 하나씩 센다(POL-019)
@@ -383,10 +408,10 @@ export class CreateSession {
     // 잠근 뒤 그 (제공자, sub)의 계정을 다시 찾는다(BOT-030이 넘긴 것, BOT-042): 잠그기 전에 병합으로 다른 계정에 옮겨졌으면 그 계정으로 간다(흡수된 계정에 세션·기기를 만들지 않게).
     // 해제·탈퇴로 사라졌으면 아래 새 계정 길로 간다. 제공자 잠금을 잡고 있어 같은 제공자 계정의 다른 로그인과 겹치지 않는다
     // 옮겨 간 계정의 상태(탈퇴 정리 중 등)는 처음 찾은 계정과 같게 다룬다(그 수단은 그 계정 것이라 새 계정을 만들면 수단을 빼앗는다, 새 맥락 리뷰 중간 4).
-    // 옮겨졌으면 잡은 계정을 쥔 채 옮겨 간 계정을 잠그지 않고 트랜잭션을 처음부터 다시 한다(#moveSafe, 교착을 막는다. BOT-042가 넘긴 것)
+    // 옮겨졌으면 잡은 계정을 쥰 채 옮겨 간 계정을 잠그지 않고 트랜잭션을 처음부터 다시 한다(#moveSafe, 교착을 막는다. BOT-042가 넘긴 것)
     let gone = false;
     if (!newAccount) {
-      const again = await tx.findAccountByProvider(i.provider, i.providerUserId);
+      const again = kind === 'staff' ? await tx.findStaffAccountByProvider(i.provider, i.providerUserId) : await tx.findAccountByProvider(i.provider, i.providerUserId);
       if (!again) gone = true;
       else if (again.id !== accountId) throw new AccountMoved();
     }
@@ -401,8 +426,8 @@ export class CreateSession {
       await tx.linkProvider(accountId, i.provider, i.providerUserId, now);
       await tx.lockAccount(accountId);
     }
-    // 이 (제공자, sub)의 마지막 로그인 시각(SCR-040 '최근 로그인', BOT-041)
-    await tx.touchProviderLogin(i.provider, i.providerUserId, now);
+    // 이 (제공자, sub)의 마지막 로그인 시각(SCR-040 '최근 로그인', BOT-041). 스태프는 전용 표에 적는다
+    if (kind === 'fan') await tx.touchProviderLogin(i.provider, i.providerUserId, now);
     const ref = i.deviceId === null ? undefined : this.devices.ref(i.deviceId);
     const deviceId = ref === undefined || i.deviceId === null ? null : await tx.bindDevice(accountId, ref, now, this.devices.prevRef?.(i.deviceId));
     const active = await tx.activeSessions(accountId, now);
@@ -469,13 +494,16 @@ export class CreateSession {
     }
   }
 
-  async #tokens(i: CreateSessionInput, r: Opened, refresh: { token: string }, now: number, linkedProvider: Provider | null): Promise<LoginOutcome> {
+  async #tokens(i: CreateSessionInput, r: Opened, refresh: { token: string }, now: number, linkedProvider: Provider | null, kind: 'fan' | 'staff' = 'fan'): Promise<LoginOutcome> {
     if (r.replayed) this.signals.replayed(i.provider);
     else this.signals.created(i.provider, r.newAccount);
-    this.#judge(i, r);
+    if (kind === 'fan') this.#judge(i, r);
     if (r.ended.length && r.endedReason === 'DEVICE_LIMIT') this.signals.terminated('DEVICE_LIMIT', r.ended.length);
     if (r.ended.length && r.endedReason === 'LOGIN_METHOD_CHANGED') this.signals.othersEnded('login_method_changed', r.ended.length);
-    const access = await this.signer.access({ accountId: r.accountId, sessionId: r.sessionId, ...(await this.claims.of(r.accountId)) }, now);
+    const access =
+      kind === 'staff'
+        ? await this.signer.staffAccess({ accountId: r.accountId, sessionId: r.sessionId }, now)
+        : await this.signer.access({ accountId: r.accountId, sessionId: r.sessionId, ...(await this.claims.of(r.accountId)) }, now);
     recordLegalAccess({ event: 'LOGIN', result: 'SUCCESS', provider: i.provider, clientIp: i.clientIp, userAgent: i.userAgent, requestId: i.requestId ?? r.sessionId, accountId: r.accountId });
     return {
       kind: 'session',

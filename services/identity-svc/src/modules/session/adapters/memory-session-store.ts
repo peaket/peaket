@@ -9,13 +9,14 @@ import { accountWithdrawnMessage } from './account-withdrawn-message.js';
 import { loginMethodChangedMessage } from './login-method-message.js';
 import { accountMergedMessage } from './account-merged-message.js';
 
-type StoredAccount = AccountRow & { email: string | null; emailVerified: boolean; mergedInto?: string; createdAt: number; closureReason?: string; closureStartedAt?: number; closureNextCheckAt?: number; deletedAt?: number; nickname?: string | null; nicknameKey?: string | null; ageVerified?: boolean; memberCode?: string | null; phone?: string | null; savedBookerName?: string | null; savedBookerPhone?: string | null; verified?: boolean; locale?: string };
+type StoredAccount = AccountRow & { kind?: 'fan' | 'staff'; email: string | null; emailVerified: boolean; mergedInto?: string; createdAt: number; closureReason?: string; closureStartedAt?: number; closureNextCheckAt?: number; deletedAt?: number; nickname?: string | null; nicknameKey?: string | null; ageVerified?: boolean; memberCode?: string | null; phone?: string | null; savedBookerName?: string | null; savedBookerPhone?: string | null; verified?: boolean; locale?: string };
 
 type StoredSession = NewSession & { loginVerdictReason: string | null; loginVerdictAt: number; terminatedAt: number | null; terminatedReason: string | null; prevRefreshHash: Uint8Array | null; rotatedAt: number | null; refreshUsed: boolean; lastActiveAt: number };
 
 interface State {
   accounts: Map<string, StoredAccount>;
   providers: Map<string, { accountId: string; linkedAt: number; lastLoginAt: number | null }>;
+  staffProviders: Map<string, { accountId: string; linkedAt: number; lastLoginAt: number | null }>;
   devices: Map<string, { id: string; accountId: string; ref: string; prevRef?: string | null; boundAt: number }>;
   sessions: Map<string, StoredSession>;
   keys: Map<string, CreateKeyRecord & { createdAt: number }>;
@@ -32,11 +33,12 @@ interface State {
   consents: Map<string, { accountId: string; kind: string; noticeVersion: string; channels: string | null; agreedAt: number }>;
 }
 
-const empty = (): State => ({ accounts: new Map(), providers: new Map(), devices: new Map(), sessions: new Map(), keys: new Map(), hashes: new Map(), events: [], reauthUses: new Map(), outbox: [], holds: new Map(), merges: new Map(), contacts: new Map(), consents: new Map() });
+const empty = (): State => ({ accounts: new Map(), providers: new Map(), staffProviders: new Map(), devices: new Map(), sessions: new Map(), keys: new Map(), hashes: new Map(), events: [], reauthUses: new Map(), outbox: [], holds: new Map(), merges: new Map(), contacts: new Map(), consents: new Map() });
 const copy = <K, V extends object>(m: Map<K, V>) => new Map([...m].map(([k, v]) => [k, { ...v }]));
 const clone = (s: State): State => ({
   accounts: copy(s.accounts),
   providers: copy(s.providers),
+  staffProviders: copy(s.staffProviders),
   devices: copy(s.devices),
   sessions: copy(s.sessions),
   keys: copy(s.keys),
@@ -295,6 +297,10 @@ export class MemorySessionStore implements SessionStore {
     });
   }
 
+  async accountKindOf(accountId: string): Promise<'fan' | 'staff' | null> {
+    return this.#state.accounts.get(accountId)?.kind ?? null;
+  }
+
   async refreshOwner(hash: Uint8Array): Promise<string | null> {
     return this.#serial(() => {
       const h = hex(hash);
@@ -416,14 +422,32 @@ export class MemorySessionStore implements SessionStore {
       findAccountByProvider: async (provider, providerUserId) => {
         const link = s.providers.get(providerKey(provider, providerUserId));
         const a = link && s.accounts.get(link.accountId);
-        return a ? { id: a.id, status: a.status } : null;
+        return a && (a.kind ?? 'fan') === 'fan' ? { id: a.id, status: a.status } : null;
+      },
+      findStaffAccountByProvider: async (provider, providerUserId) => {
+        const link = s.staffProviders.get(providerKey(provider, providerUserId));
+        const a = link && s.accounts.get(link.accountId);
+        return a && a.kind === 'staff' ? { id: a.id, status: a.status } : null;
       },
       createAccount: async ({ id, email, emailVerified }, now) => {
-        s.accounts.set(id, { id, status: 'ACTIVE', email, emailVerified: emailVerified === true, createdAt: now });
+        s.accounts.set(id, { id, kind: 'fan', status: 'ACTIVE', email, emailVerified: emailVerified === true, createdAt: now });
       },
+      createStaffAccount: async ({ id, email, emailVerified, nickname }, now) => {
+        s.accounts.set(id, { id, kind: 'staff', status: 'ACTIVE', nickname: nickname ?? null, email, emailVerified: emailVerified === true, createdAt: now });
+      },
+      linkStaffProvider: async (accountId, provider, providerUserId, now) => {
+        const k = providerKey(provider, providerUserId);
+        if (s.staffProviders.has(k)) throw new Error('staff_login_provider (provider, provider_user_id) 중복');
+        s.staffProviders.set(k, { accountId, linkedAt: now, lastLoginAt: null });
+      },
+      touchStaffProviderLogin: async (provider, providerUserId, now) => {
+        const v = s.staffProviders.get(providerKey(provider, providerUserId));
+        if (v) v.lastLoginAt = now;
+      },
+      accountKindOf: async (accountId) => s.accounts.get(accountId)?.kind ?? null,
       findLinkTargets: async (email) =>
         [...s.accounts.values()]
-          .filter((a) => a.status === 'ACTIVE' && a.emailVerified && a.email !== null && normalizeEmail(a.email) === email)
+          .filter((a) => (a.kind ?? 'fan') === 'fan' && a.status === 'ACTIVE' && a.emailVerified && a.email !== null && normalizeEmail(a.email) === email)
           .sort((x, y) => (x.id < y.id ? -1 : 1))
           .slice(0, 2)
           .map((a) => ({

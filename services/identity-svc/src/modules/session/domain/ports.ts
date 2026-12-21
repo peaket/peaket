@@ -13,6 +13,7 @@ export interface CreateKeyRecord {
 }
 
 export type AccountStatus = 'ACTIVE' | 'WITHDRAWAL_PENDING' | 'MERGED' | 'DELETED';
+export type AccountKind = 'fan' | 'staff';
 
 export interface AccountRow {
   id: string;
@@ -111,8 +112,16 @@ export interface SessionTx {
   /** 계정 단위로 기기 수를 세고 정리하는 일을 한 번에 하나만 한다(트랜잭션 끝까지) */
   lockAccount(accountId: string): Promise<void>;
   findAccountByProvider(provider: Provider, providerUserId: string): Promise<AccountRow | null>;
+  /** 스태프 전용 로그인 수단으로 찾은 계정(팬 계정과 분리, ADR-0490) */
+  findStaffAccountByProvider(provider: Provider, providerUserId: string): Promise<AccountRow | null>;
   /** emailVerified: 제공자가 준 이메일 검증 여부(가입 때 연결 제안의 대상 조건, identity §2.1) */
   createAccount(input: { id: string; email: string | null; emailVerified?: boolean }, now: number): Promise<void>;
+  /** 현장 스태프 전용 계정(kind='staff')을 만든다 */
+  createStaffAccount(input: { id: string; email: string | null; emailVerified?: boolean; nickname?: string | null }, now: number): Promise<void>;
+  linkStaffProvider(accountId: string, provider: Provider, providerUserId: string, now: number): Promise<void>;
+  touchStaffProviderLogin(provider: Provider, providerUserId: string, now: number): Promise<void>;
+  /** 계정 종류(팬·스태프). 없으면 null */
+  accountKindOf(accountId: string): Promise<AccountKind | null>;
   /** 가입 때 연결 제안의 대상 후보: 이메일(normalizeEmail 값)이 같고 검증 표시가 있는 ACTIVE 계정과 그 로그인 수단(처음 연결한 순). 최대 2개(하나인지만 본다) */
   findLinkTargets(email: string): Promise<{ accountId: string; providers: Provider[] }[]>;
   linkProvider(accountId: string, provider: Provider, providerUserId: string, now: number): Promise<void>;
@@ -268,6 +277,8 @@ export interface SessionStore {
   refreshOwner(hash: Uint8Array): Promise<string | null>;
   /** 세션 한 줄을 잠그지 않고 읽는다(읽기만 하는 확인, GetVerificationStatus, BOT-025가 넘긴 것) */
   sessionOf(id: string): Promise<SessionRow | null>;
+  /** 계정 종류(팬·스태프). 갱신 때 서명할 토큰의 aud를 가른다. 없으면 null */
+  accountKindOf(accountId: string): Promise<AccountKind | null>;
   /** 가입 마무리 상태를 잠그지 않고 읽는다(계정 요약, ADR-0235 결정 3) */
   signupStateOf(accountId: string): Promise<SignupState | null>;
   /** 계정 설정의 프로필을 잠그지 않고 읽는다(account 행과 동의 행). 계정이 없으면 null */
@@ -333,6 +344,8 @@ export interface TokenSigner {
   /** 발급자(iss). 재인증 토큰을 확인할 때 같은 값을 본다 */
   readonly issuer: string;
   access(c: { accountId: string; sessionId: string; scopes?: string[]; pid?: string; pidPrev?: string }, now: number): Promise<SignedToken>;
+  /** 현장 스태프 웹 세션 토큰(ES256, typ at+jwt, aud staff). 예매 팬 토큰과 키 셋을 나누고 aud로 가른다 */
+  staffAccess(c: { accountId: string; sessionId: string }, now: number): Promise<SignedToken>;
   /** 팬 재인증 토큰. op = operation, act = 그 작업의 묶음(ADR-0293 결정 1·4) */
   reauth(c: { accountId: string; sessionId: string; provider: Provider; strength: ReauthStrength; operation: ReauthOperation }, now: number): Promise<SignedToken>;
   /** 현장 스태프 토큰(ES256, typ at+jwt, aud scanner, cnf.jkt = 기기 키 지문, 만료 = 역할 유효 끝) */
@@ -365,7 +378,7 @@ export interface SessionSignals {
   reauthIssued(provider: Provider, strength: ReauthStrength): void;
   reauthMismatch(provider: Provider): void;
   reverifyRequired(provider: Provider): void;
-  refreshed(aud: 'fan', result: 'rotated' | 'retried' | 'reused' | 'invalid'): void;
+  refreshed(aud: 'fan' | 'staff', result: 'rotated' | 'retried' | 'reused' | 'invalid'): void;
   /** 조사용 가명을 계산해야 하는데 라벨 키가 없었다(inv_ref_missing_total, SEV3, identity §9.1) */
   invRefMissing(label: InvRefLabel, reason: 'THROTTLED' | 'KMS_ERROR' | 'NO_KEY'): void;
   /** 병합 불변식 위반: 흡수 계정에 티켓·후기가 있다(SEV3, I-T32, BOT-042) */

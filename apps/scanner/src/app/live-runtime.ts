@@ -47,6 +47,8 @@ export interface LiveSyncView {
 export interface LiveView {
   mode: 'preview' | 'loading' | 'live' | 'error';
   error?: string;
+  /** 스태프 세션이 없어 로그인 화면으로 보내는 중이다(보호 화면을 그리지 않는다) */
+  authMissing?: boolean;
   setupState: LiveSetupState;
   shift?: ScannerShiftResponse;
   state?: PackageState;
@@ -145,7 +147,7 @@ class LiveRuntime {
     }
     if (this.#started) return;
     this.#started = true;
-    this.#set({ mode: 'loading' });
+    this.#set({ mode: 'loading', authMissing: false });
     this.#starting = this.#start()
       .catch((e: unknown) => {
         this.#errorOf(e);
@@ -158,7 +160,9 @@ class LiveRuntime {
   async #start(): Promise<void> {
     const token = await loadStaffToken();
     if (!token) {
-      this.#set({ mode: 'error', error: TOKEN_MESSAGE });
+      await clearStaffToken().catch(() => undefined);
+      this.#set({ mode: 'error', error: TOKEN_MESSAGE, authMissing: true });
+      navigate('/login?live=1', { replace: true });
       return;
     }
     this.#token = token;
@@ -329,7 +333,7 @@ class LiveRuntime {
   async #relogin(message: string): Promise<void> {
     await clearStaffToken().catch(() => undefined);
     this.#resetSession();
-    this.#set({ mode: 'error', error: message });
+    this.#set({ mode: 'error', error: message, authMissing: true });
     navigate('/login?live=1');
   }
 

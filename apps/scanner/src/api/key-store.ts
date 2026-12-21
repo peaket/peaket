@@ -96,6 +96,19 @@ export interface StaffSession {
 const SESSION_KEY = 'peaket.scanner.staff-token';
 /** 만료를 모르는 옛 저장값(문자열)은 만료 없음으로 읽는다 */
 const NO_EXPIRY = Number.MAX_SAFE_INTEGER;
+/** 서버(Vite)가 보호 화면 요청을 먼저 /login으로 보낼 수 있게 두는 비밀이 아닌 표시 쿠키 */
+const SESSION_HINT_COOKIE = 'peaket_scanner_session';
+
+function setSessionHint(expiresAtMs: number): void {
+  if (typeof document === 'undefined') return;
+  const maxAge = expiresAtMs === NO_EXPIRY ? '' : `; Max-Age=${Math.max(0, Math.floor((expiresAtMs - Date.now()) / 1000))}`;
+  document.cookie = `${SESSION_HINT_COOKIE}=1; Path=/; SameSite=Lax${maxAge}`;
+}
+
+function clearSessionHint(): void {
+  if (typeof document === 'undefined') return;
+  document.cookie = `${SESSION_HINT_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0`;
+}
 
 function sessionOf(v: unknown): StaffSession | undefined {
   if (typeof v === 'string' && v !== '') return { token: v, expiresAtMs: NO_EXPIRY };
@@ -160,6 +173,7 @@ export async function saveStaffSession(session: StaffSession): Promise<void> {
     s.put(session, STAFF_TOKEN);
     return undefined;
   });
+  setSessionHint(session.expiresAtMs);
 }
 
 /** 만료를 모르면 만료 없음으로 저장한다(옛 호출자 호환) */
@@ -168,6 +182,7 @@ export async function saveStaffToken(token: string, expiresAtMs = NO_EXPIRY): Pr
 }
 
 export async function clearStaffToken(): Promise<void> {
+  clearSessionHint();
   try {
     sessionStorage.removeItem(SESSION_KEY);
   } catch {

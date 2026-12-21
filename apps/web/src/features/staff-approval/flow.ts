@@ -70,7 +70,7 @@ export function approvalLookupOf(body: unknown): ApprovalLookup | null {
 }
 
 /** origin: API 출처(gw-fan). lock: 토큰 갱신을 창끼리 하나씩 */
-export function createStaffApprovalApi(o: { origin: string; fetch: FetchLike; lock?: <T>(fn: () => Promise<T>) => Promise<T> }): StaffApprovalApi {
+export function createStaffApprovalApi(o: { origin: string; fetch: FetchLike; lock?: <T>(fn: () => Promise<T>) => Promise<T>; refreshPath?: string }): StaffApprovalApi {
   const fan = createFanCaller(o);
   const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body) });
   async function run<T extends { kind: string }>(path: string, init: RequestInit, read: (r: Response) => Promise<T>): Promise<T | { kind: 'login' } | { kind: 'error' }> {

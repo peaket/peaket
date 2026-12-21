@@ -32,7 +32,7 @@ export class DeviceApprovalController {
   @Post('v1/device-approval-lookups')
   @HttpCode(200)
   @ContractRouteSchema({ body: CreateDeviceApprovalLookupBody, responses: { 200: CreateDeviceApprovalLookupResponse } })
-  @Roles(['fan'])
+  @Roles(['staff'])
   async lookup(
     @ContractBody(CreateDeviceApprovalLookupBody) body: z.output<typeof CreateDeviceApprovalLookupBody>,
     @CurrentPrincipal() me: Principal,
@@ -49,7 +49,7 @@ export class DeviceApprovalController {
   @Post('v1/device-approvals')
   @HttpCode(204)
   @ContractRouteSchema({ body: CreateDeviceApprovalBody, responses: { 204: z.object({}).strict() } })
-  @Roles(['fan'])
+  @Roles(['staff'])
   async decide(
     @ContractBody(CreateDeviceApprovalBody) body: z.output<typeof CreateDeviceApprovalBody>,
     @CurrentPrincipal() me: Principal,

@@ -67,7 +67,7 @@ export function invitationLookupOf(body: unknown): InvitationLookup | null {
 }
 
 /** origin: API 출처(gw-fan). lock: 토큰 갱신을 창끼리 하나씩 */
-export function createStaffInvitationApi(o: { origin: string; fetch: FetchLike; lock?: <T>(fn: () => Promise<T>) => Promise<T> }): StaffInvitationApi {
+export function createStaffInvitationApi(o: { origin: string; fetch: FetchLike; lock?: <T>(fn: () => Promise<T>) => Promise<T>; refreshPath?: string }): StaffInvitationApi {
   const fan = createFanCaller(o);
   const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body) });
   /** 연결 실패·시간 초과(던짐)와 갱신 일시 장애는 error, 갱신 거절은 login */

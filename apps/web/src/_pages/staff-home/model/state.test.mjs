@@ -105,5 +105,5 @@ test('I-T93 ③ 첫 쪽은 limit 50이고 nextCursor가 있으면 다음 쪽을 
   const broken = createStaffInvitationApi({ origin: '', fetch: async () => new Response('{}', { status: 500 }) });
   assert.deepEqual(await broken.listAssignments(), { kind: 'error' });
   const u = new URL(staffLoginHref('/staff'), 'https://www.peaket.test');
-  assert.equal(`${u.pathname}?next=${u.searchParams.get('next')}`, '/login?next=/staff');
+  assert.equal(`${u.pathname}?next=${u.searchParams.get('next')}`, '/staff/login?next=/staff');
 });

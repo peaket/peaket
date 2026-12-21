@@ -41,7 +41,7 @@ describe('GET /v1/identity/me(I-T77)', () => {
     const r = await svc.http.inject({ method: 'GET', url: ME, headers: fan(s) });
     expect(r.statusCode).toBe(200);
     expect(r.headers['cache-control']).toBe('no-store');
-    expect(JSON.parse(r.body)).toEqual({ nickname: null, signupCompleted: false, verified: false, hasStaffAssignment: false });
+    expect(JSON.parse(r.body)).toEqual({ nickname: null, signupCompleted: false, verified: false });
   });
 
   test('I-T77_⑥ 끝난 세션의 신원은 401이고 인증 머리가 있다 [ASVS v5.0.0-7.4.1]', async () => {
@@ -77,7 +77,7 @@ describe('가입 마무리·닉네임 확인·가입 취소의 REST(I-T79~I-T81)
     const r = await send(SIGNUP, fan(s), { ...FORM, nickname: 'Peaket 팬' });
     expect(r.statusCode).toBe(200);
     expect(r.headers['cache-control']).toBe('no-store');
-    expect(JSON.parse(r.body)).toEqual({ nickname: 'Peaket 팬', signupCompleted: true, verified: false, hasStaffAssignment: false });
+    expect(JSON.parse(r.body)).toEqual({ nickname: 'Peaket 팬', signupCompleted: true, verified: false });
     const again = await send(SIGNUP, fan(s), { ...FORM, nickname: 'Peaket 팬' });
     expect(again.statusCode).toBe(409);
     expect(problem(again)).toBe('signup-already-completed');

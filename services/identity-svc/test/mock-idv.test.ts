@@ -2,6 +2,7 @@
 // 모의 기관을 실제 포트로 띄우고, 브라우저가 하는 대로 기관 창 양식 → 기관 화면의 버튼 → 돌아올 주소로 가는 값을 받아 시험 어댑터에 넘긴다.
 import { fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { request } from 'node:http';
 import { secretFromEnv, startMockIdv } from '../scripts/mock-idv.mjs';
 import { ProviderUnavailable } from '../src/modules/verification/domain/verification.js';
 import { AGENCY_SECRET, testAgency } from './support.js';
@@ -90,6 +91,41 @@ describe('모의 기관', () => {
       expect((await post('/verify/complete', { ...base, ...o })).status).toBe(400);
     }
     expect((await post('/verify/complete', { ...base, birth: '' })).status).toBe(200);
+  });
+
+  test('I-T45_로컬데모_같은출처경로와_돌아올주소호스트를받는다', async () => {
+    const demoReturn = 'https://www.peaket.example:18441/verify/return';
+    const demo = await startMockIdv({
+      port: 0,
+      returnUrl: demoReturn,
+      secret: AGENCY_SECRET,
+      env: { PEAKET_ENV: 'local' },
+      pathPrefix: '/mock-idv',
+    });
+    try {
+      const port = new URL(demo.url).port;
+      const postTo = (path: string, host: string) =>
+        new Promise<{ status: number | undefined; text: string }>((resolve, reject) => {
+          const q = request(
+            { host: '127.0.0.1', port, method: 'POST', path, headers: { host, 'content-type': 'application/x-www-form-urlencoded' } },
+            (res) => {
+              const chunks: Buffer[] = [];
+              res.on('data', (c) => chunks.push(c));
+              res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+            },
+          );
+          q.on('error', reject);
+          q.end(form({ verificationId: ID }));
+        });
+      const host = new URL(demoReturn).host;
+      const ok = await postTo('/mock-idv/verify', host);
+      expect(ok.status).toBe(200);
+      expect(ok.text).toContain('action="/mock-idv/verify/complete"');
+      expect((await postTo('/mock-idv/verify', 'evil.example:18441')).status).toBe(421);
+      expect((await postTo('/verify', host)).status).toBe(404);
+    } finally {
+      await demo.close();
+    }
   });
 
   test('I-T45_모의기관은local·ci·demo에서만돌고_127.0.0.1에만묶는다', async () => {

@@ -10,6 +10,8 @@ export const account = pgTable(
   'account',
   {
     id: uuid('id').primaryKey(),
+    /** fan: 예매 소비자 계정, staff: 현장 스태프 전용 계정(ADR-0490) */
+    kind: text('kind').notNull().default('fan'),
     status: text('status').notNull(),
     mergedIntoAccountId: uuid('merged_into_account_id'),
     nickname: text('nickname'),
@@ -36,6 +38,7 @@ export const account = pgTable(
   },
   (t) => [
     check('account_status_check', sql`${t.status} in ('ACTIVE', 'WITHDRAWAL_PENDING', 'MERGED', 'DELETED')`),
+    check('account_kind_check', sql`${t.kind} in ('fan', 'staff')`),
     check('account_locale_check', sql`${t.locale} in ('ko', 'en', 'ja', 'zh')`),
     check('account_merged_check', sql`(${t.status} = 'MERGED') = (${t.mergedIntoAccountId} is not null)`),
     check('account_closure_reason_check', sql`${t.closureReason} is null or ${t.closureReason} in ('UNDER_14', 'WITHDRAWAL')`),
@@ -81,6 +84,25 @@ export const accountProvider = pgTable(
     primaryKey({ name: 'account_provider_pkey', columns: [t.provider, t.providerUserId] }),
     index('account_provider_account_idx').on(t.accountId),
     check('account_provider_provider_check', sql`${t.provider} in ('kakao', 'naver', 'google')`),
+  ],
+);
+
+// 스태프 전용 소셜 로그인 수단. 팬 account_provider와 키가 겹쳐도 같은 제공자 계정을 팬·스태프가 각각 쓸 수 있다(ADR-0490)
+export const staffLoginProvider = pgTable(
+  'staff_login_provider',
+  {
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => account.id),
+    provider: text('provider').notNull(),
+    providerUserId: text('provider_user_id').notNull(),
+    linkedAt: at('linked_at').notNull(),
+    lastLoginAt: at('last_login_at'),
+  },
+  (t) => [
+    primaryKey({ name: 'staff_login_provider_pkey', columns: [t.provider, t.providerUserId] }),
+    index('staff_login_provider_account_idx').on(t.accountId),
+    check('staff_login_provider_provider_check', sql`${t.provider} in ('kakao', 'naver', 'google')`),
   ],
 );
 

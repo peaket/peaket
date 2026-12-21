@@ -180,6 +180,40 @@ export const deviceKey = pgTable(
 );
 
 /**
+ * 계정 입장 기기(마이그레이션 0027, docs/features/offline-gate.md §2 '계정 입장 기기').
+ * 활성 입장 기기 1대(부분 유니크)와 예비 기기를 합쳐 계정당 최대 3대. 키는 브라우저가 만들고 공개키만 둔다.
+ * 이 기기의 키가 티켓별 유효 키(device_key)로 내려가며, 활성 기기를 바꾸면 입장 전 티켓 바인딩을 같은 트랜잭션에서 교체한다.
+ */
+export const accountAdmissionDevice = pgTable(
+  'account_admission_device',
+  {
+    deviceId: uuid('device_id').primaryKey(),
+    accountId: uuid('account_id').notNull(),
+    /** 브라우저 프로필이 보관하는 영구 식별자. 키가 새로 만들어져도 같은 기기 행을 찾는다(0028) */
+    clientDeviceId: text('client_device_id'),
+    keyId: bytea('key_id').notNull(),
+    publicKey: bytea('public_key').notNull(),
+    name: text('name').notNull(),
+    platform: text('platform').notNull(),
+    active: boolean('active').notNull().default(false),
+    createdAt: at('created_at').notNull(),
+    lastUsedAt: at('last_used_at').notNull(),
+    revokedAt: at('revoked_at'),
+  },
+  (t) => [
+    uniqueIndex('account_admission_device_active_uq').on(t.accountId).where(sql`${t.active} AND ${t.revokedAt} IS NULL`),
+    uniqueIndex('account_admission_device_key_uq').on(t.accountId, t.keyId).where(sql`${t.revokedAt} IS NULL`),
+    uniqueIndex('account_admission_device_client_uq').on(t.accountId, t.clientDeviceId).where(sql`${t.revokedAt} IS NULL AND ${t.clientDeviceId} IS NOT NULL`),
+    index('account_admission_device_account_idx').on(t.accountId, t.revokedAt),
+    check('account_admission_device_platform_check', sql`${t.platform} IN ('mobile', 'tablet', 'desktop')`),
+    check('account_admission_device_client_id_len', sql`${t.clientDeviceId} IS NULL OR char_length(${t.clientDeviceId}) BETWEEN 16 AND 64`),
+    check('account_admission_device_key_id_len', sql`octet_length(${t.keyId}) = 8`),
+    check('account_admission_device_public_key_len', sql`octet_length(${t.publicKey}) = 33`),
+    check('account_admission_device_name_len', sql`char_length(${t.name}) BETWEEN 1 AND 60`),
+  ],
+);
+
+/**
  * 입장 키 알림 보낼 표(docs/data.md device_key_notice, ADR-0363 결정 4, 마이그레이션 0012). 성공한 교체·입장 시작 뒤 첫 등록이
  * 등록과 같은 트랜잭션에 한 행을 적고, 보내기 반복이 core-svc 알림 내부 입구로 보낸다. 연락처·키 값은 두지 않는다
  */

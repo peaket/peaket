@@ -5,5 +5,5 @@ import { createStaffApprovalApi, type StaffApprovalApi } from './flow';
 
 /** 토큰 갱신은 다른 팬 흐름과 같은 잠금(Web Locks `peaket.refresh`)으로 창끼리 하나씩 돈다 */
 export function browserStaffApprovalApi(): StaffApprovalApi {
-  return createStaffApprovalApi({ origin: ORIGINS.api, fetch: (input, init) => fetch(input, init), lock: (fn) => refreshLock(fn) });
+  return createStaffApprovalApi({ origin: '', fetch: (input, init) => fetch(input, init), lock: (fn) => refreshLock(fn), refreshPath: '/v1/staff/identity/access-tokens' });
 }

@@ -53,7 +53,8 @@ describe('초대 조회·수락의 HTTP 답(I-T91 ⑤, ADR-0362 결정 1·4)', (
 
   beforeAll(async () => {
     const fan = await fanKey();
-    const keys = await TokenKeyRing.fromEnv({ PEAKET_ENV: 'ci', PEAKET_FAN_TOKEN_KEY: JSON.stringify(fan.privateJwk) });
+    const staffKey = await fanKey();
+    const keys = await TokenKeyRing.fromEnv({ PEAKET_ENV: 'ci', PEAKET_FAN_TOKEN_KEY: JSON.stringify(fan.privateJwk), PEAKET_STAFF_TOKEN_KEY: JSON.stringify(staffKey.privateJwk) });
     svc = await createService({
       name: 'identity-svc',
       module: AppModule.register({ memory: true, session: { signer: new JoseTokenSigner(keys, ISSUER), keys, deviceRefs: testDeviceRefs(), signals: recordingSignals(), cookieDomain: 'peaket.example' } } as never),
@@ -67,8 +68,8 @@ describe('초대 조회·수락의 HTTP 답(I-T91 ⑤, ADR-0362 결정 1·4)', (
     await svc?.close();
   });
 
-  const login = (sub: string) => svc.app.get(CreateSession).run({ idempotencyKey: newKey(), provider: 'naver', providerUserId: sub, email: null, emailVerified: false, deviceId: 'dev-p' });
-  const headers = (s: { accountId: string; sessionId: string }) => ({ 'x-user-id': s.accountId, 'x-session-id': s.sessionId, 'x-user-aud': 'fan', 'x-user-scope': '', 'content-type': 'application/json' });
+  const login = (sub: string) => svc.app.get(CreateSession).run({ idempotencyKey: newKey(), provider: 'naver', providerUserId: sub, email: null, emailVerified: false, deviceId: 'dev-p', accountKind: 'staff' });
+  const headers = (s: { accountId: string; sessionId: string }) => ({ 'x-user-id': s.accountId, 'x-session-id': s.sessionId, 'x-user-aud': 'staff', 'x-user-scope': '', 'content-type': 'application/json' });
   const post = (url: string, s: { accountId: string; sessionId: string }, body: unknown) => svc.http.inject({ method: 'POST', url, headers: headers(s), payload: JSON.stringify(body) });
   const invite = (id: string, token: string) =>
     staff.assignments.set(id, {

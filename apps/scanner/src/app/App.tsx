@@ -2,6 +2,7 @@
 // - 경로가 바뀌면 새 화면의 h1로 초점을 옮기고 맨 위로 올린다(frontend §2.7). 상태만 바뀔 때(?state=)는 그대로 둔다.
 // - '/'는 앱 실행과 같아 로그인(SCR-036)으로 보낸다(d5 §8.1 '들어옴: 앱 실행', 추천안).
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { liveRequested } from "../api/config";
 import { LoginScreen } from "../screens/LoginScreen";
 import { ManageScreen } from "../screens/ManageScreen";
 import { PreviewScreen } from "../screens/PreviewScreen";
@@ -10,6 +11,7 @@ import { SetupScreen } from "../screens/SetupScreen";
 import { SyncScreen } from "../screens/SyncScreen";
 import { SystemScreen } from "../screens/SystemScreen";
 import { navigate, useLocation } from "./router";
+import { useScannerLive } from "./useScannerLive";
 
 function route(pathname: string): { title: string; node: ReactNode } {
   switch (pathname) {
@@ -37,8 +39,18 @@ function route(pathname: string): { title: string; node: ReactNode } {
   }
 }
 
+const LIVE_PROTECTED = new Set(["/setup", "/scan", "/sync", "/manage"]);
+
+/** 실제 연결에서는 스태프 세션을 확인하기 전까지 보호 화면을 그리지 않는다(로그인 화면·목업이 잠깐 보이지 않게) */
+function LiveProtectedGate({ search, children }: { search: string; children: ReactNode }) {
+  const live = useScannerLive(search);
+  if (live.mode === "live") return <>{children}</>;
+  if (live.mode === "error" && !live.authMissing) return <>{children}</>;
+  return null;
+}
+
 export function App() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { title, node } = route(pathname);
   const first = useRef(true);
 
@@ -63,5 +75,8 @@ export function App() {
     }
   }, [pathname]);
 
+  if (LIVE_PROTECTED.has(pathname) && liveRequested(search)) {
+    return <LiveProtectedGate search={search}>{node}</LiveProtectedGate>;
+  }
   return node;
 }

@@ -3,6 +3,12 @@ export * from './domain/ticket.js';
 export * from './domain/ports.js';
 export { TicketService, type TicketServiceDeps } from './application/ticket-service.js';
 export { DEVICE_KEY_REAUTH_ACT, DEVICE_KEY_REAUTH_OP, DeviceKeyError, DeviceKeys, type DeviceKeyRegistrationOutcome, type DeviceKeysDeps, type ReauthGate } from './application/device-keys.js';
+export { AdmissionDeviceError, AdmissionDevices, ADMISSION_DEVICE_LIMIT, type AdmissionDeviceErrorCode, type AdmissionDevicesDeps } from './application/admission-devices.js';
+export { normalizeAdmissionDeviceName, isAdmissionDevicePlatform, type AdmissionDevice, type AdmissionDevicePlatform, type AdmissionDeviceRegistrationResult } from './domain/admission-device.js';
+export type { AdmissionDeviceStore } from './domain/admission-device-ports.js';
+export { MemoryAdmissionDeviceStore } from './adapters/memory-admission-device-store.js';
+export { DrizzleAdmissionDeviceStore } from './adapters/db/drizzle-admission-device-store.js';
+export { AdmissionDevicesController } from './inbound/admission-devices.controller.js';
 export {
   DEVICE_KEY_NOTICE_EVERY_MS,
   DEVICE_KEY_NOTICE_LEASE_MS,

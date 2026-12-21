@@ -41,7 +41,7 @@ async function setup() {
   const sessions = new DrizzleSessionStore(database, clock);
   const claims: AccountClaims = { of: async () => ({ scopes: [] }) };
   const k = await kit(sessions, { clock, claims });
-  const summary = new GetAccountSummary(sessions, claims, { hasAssigned: async () => false }, clock);
+  const summary = new GetAccountSummary(sessions, claims, clock);
   const complete = new CompleteSignup(sessions, summary, clock, k.signals);
   const login = (sub = `sub-${n++}`) => k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: sub, email: `${sub}@example.test`, emailVerified: true, deviceId: `dev-${sub}` });
   return { sessions, k, summary, complete, login, claims, check: new CheckNickname(sessions, new MemoryNicknameCheckLimits(clock), clock, k.signals), cancel: new CancelSignup(sessions, clock, k.signals) };

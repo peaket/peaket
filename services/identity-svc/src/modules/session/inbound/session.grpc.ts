@@ -173,7 +173,8 @@ export function sessionServiceHandlers(uc: UseCases, onError: (method: string, e
         clientIp: text(r.client_ip),
         asn: typeof r.asn === 'number' ? r.asn : 0,
         requestId: requestIdOf(call) ?? text(r.idempotency_key),
-        ...(proposalId ? { link: { proposalId, binding: text(r.link_binding) } } : {}),
+        accountKind: r.staff === true ? 'staff' : 'fan',
+        ...(proposalId && r.staff !== true ? { link: { proposalId, binding: text(r.link_binding) } } : {}),
       });
       return responseOf(out);
     }),

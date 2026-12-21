@@ -20,6 +20,7 @@ export interface LiveSyncView {
 export interface ScannerLive {
   mode: 'preview' | 'loading' | 'live' | 'error';
   error?: string;
+  authMissing?: boolean;
   setupState: LiveSetupState;
   shift?: ScannerShiftResponse;
   flags: GateFlagView[];
@@ -42,6 +43,7 @@ export function useScannerLive(search: string): ScannerLive {
   return {
     mode: view.mode,
     ...(view.error ? { error: view.error } : {}),
+    ...(view.authMissing ? { authMissing: true } : {}),
     setupState: view.setupState,
     ...(view.shift ? { shift: view.shift } : {}),
     flags: view.flags,

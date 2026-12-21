@@ -9,7 +9,7 @@ import { accountMergedMessage } from '../account-merged-message.js';
 import type { AccountStatus, ContactKind, CreateKeyRecord, InvestigationRefsRow, ProfileRow, RecipientRow, RefreshRow, SessionRow, SessionStore, SessionTx, SignupRecord, SignupState } from '../../domain/ports.js';
 import type { ConsentKind } from '../../domain/signup.js';
 import { CREATE_KEY_TTL_MS, type LiveSession, type LoginVerdict, type Provider, type TerminationReason } from '../../domain/session.js';
-import { account, accountContactRef, accountHold, accountMerge, accountProvider, consent, device, reauthTokenUse, refreshTokenHash, session, sessionCreateKey } from './schema.js';
+import { account, accountContactRef, accountHold, accountMerge, accountProvider, consent, device, reauthTokenUse, refreshTokenHash, session, sessionCreateKey, staffLoginProvider } from './schema.js';
 
 /** 연락처 행을 다시 쓸 때의 옛 판 값(domain/inv-ref.ts nextRefPrev와 같은 규칙, BOT-046) */
 const refPrevSql = (given: string | null | undefined) =>
@@ -93,6 +93,11 @@ export class DrizzleSessionStore implements SessionStore {
   async sessionOf(id: string): Promise<SessionRow | null> {
     const [r] = await this.database.db.select().from(session).where(eq(session.id, id));
     return r ? rowOf(r) : null;
+  }
+
+  async accountKindOf(accountId: string): Promise<'fan' | 'staff' | null> {
+    const [r] = await this.database.db.select({ kind: account.kind }).from(account).where(eq(account.id, accountId));
+    return r ? (r.kind as 'fan' | 'staff') : null;
   }
 
   signupStateOf(accountId: string): Promise<SignupState | null> {
@@ -316,18 +321,38 @@ export class DrizzleSessionStore implements SessionStore {
           .select({ id: account.id, status: account.status })
           .from(accountProvider)
           .innerJoin(account, eq(account.id, accountProvider.accountId))
-          .where(and(eq(accountProvider.provider, provider), eq(accountProvider.providerUserId, providerUserId)));
+          .where(and(eq(accountProvider.provider, provider), eq(accountProvider.providerUserId, providerUserId), eq(account.kind, 'fan')));
+        return row ? { id: row.id, status: row.status as 'ACTIVE' } : null;
+      },
+      findStaffAccountByProvider: async (provider, providerUserId) => {
+        const [row] = await tx
+          .select({ id: account.id, status: account.status })
+          .from(staffLoginProvider)
+          .innerJoin(account, eq(account.id, staffLoginProvider.accountId))
+          .where(and(eq(staffLoginProvider.provider, provider), eq(staffLoginProvider.providerUserId, providerUserId), eq(account.kind, 'staff')));
         return row ? { id: row.id, status: row.status as 'ACTIVE' } : null;
       },
       createAccount: async ({ id, email, emailVerified }, now) => {
-        await tx.insert(account).values({ id, status: 'ACTIVE', email, emailVerified: emailVerified === true, createdAt: date(now) });
+        await tx.insert(account).values({ id, kind: 'fan', status: 'ACTIVE', email, emailVerified: emailVerified === true, createdAt: date(now) });
+      },
+      createStaffAccount: async ({ id, email, emailVerified, nickname }, now) => {
+        await tx.insert(account).values({ id, kind: 'staff', status: 'ACTIVE', nickname: nickname ?? null, email, emailVerified: emailVerified === true, createdAt: date(now) });
+      },
+      linkStaffProvider: async (accountId, provider, providerUserId, now) => {
+        await tx.insert(staffLoginProvider).values({ accountId, provider, providerUserId, linkedAt: date(now) });
+      },
+      touchStaffProviderLogin: async (provider, providerUserId, now) => {
+        await tx
+          .update(staffLoginProvider)
+          .set({ lastLoginAt: date(now) })
+          .where(and(eq(staffLoginProvider.provider, provider), eq(staffLoginProvider.providerUserId, providerUserId)));
       },
       findLinkTargets: async (email) => {
         // 지금은 계정 표를 훑는다. 활성·검증 계정의 이메일 인덱스는 트랜잭션 밖 인덱스 파일을 돌리는 실행기(BAS-060) 뒤에 더한다(identity §2.1)
         const rows = await tx
           .select({ id: account.id })
           .from(account)
-          .where(and(eq(account.status, 'ACTIVE'), eq(account.emailVerified, true), sql`lower(btrim(${account.email})) = ${email}`))
+          .where(and(eq(account.kind, 'fan'), eq(account.status, 'ACTIVE'), eq(account.emailVerified, true), sql`lower(btrim(${account.email})) = ${email}`))
           .orderBy(asc(account.id))
           .limit(2);
         const out: { accountId: string; providers: Provider[] }[] = [];
@@ -525,6 +550,10 @@ export class DrizzleSessionStore implements SessionStore {
       accountStatusOf: async (accountId) => {
         const [r] = await tx.select({ status: account.status }).from(account).where(eq(account.id, accountId));
         return r ? (r.status as AccountStatus) : null;
+      },
+      accountKindOf: async (accountId) => {
+        const [r] = await tx.select({ kind: account.kind }).from(account).where(eq(account.id, accountId));
+        return r ? (r.kind as 'fan' | 'staff') : null;
       },
       emailOf: async (accountId) => {
         const [r] = await tx.select({ email: account.email }).from(account).where(eq(account.id, accountId));

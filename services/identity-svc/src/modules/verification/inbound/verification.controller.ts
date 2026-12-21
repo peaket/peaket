@@ -52,7 +52,7 @@ export class VerificationController {
     private readonly getResult: GetVerificationResult,
   ) {}
   @Post()
-  @Roles(['fan'])
+  @Roles(['fan', 'staff'])
   @HttpCode(201)
   async start(@ContractBody(StartBody) body: z.output<typeof StartBody>, @CurrentPrincipal() me: Principal) {
     const r = await problem(this.startVerification.run({ accountId: me.accountId, sessionId: me.sessionId, purpose: body.purpose, next: body.next }));
@@ -60,7 +60,7 @@ export class VerificationController {
   }
 
   @Post(':verificationId/result')
-  @Roles(['fan'])
+  @Roles(['fan', 'staff'])
   @HttpCode(200)
   async confirm(@Param('verificationId') id: string, @ContractBody(ResultBody) body: z.output<typeof ResultBody>, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply) {
     void reply.header('cache-control', 'no-store');
@@ -68,7 +68,7 @@ export class VerificationController {
   }
 
   @Get(':verificationId/result')
-  @Roles(['fan'])
+  @Roles(['fan', 'staff'])
   async result(@Param('verificationId') id: string, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply) {
     void reply.header('cache-control', 'no-store');
     return problem(this.getResult.run({ accountId: me.accountId, verificationId: id }));
@@ -84,7 +84,7 @@ export class BoothReverificationController {
   constructor(private readonly boothReverifications: StartBoothReverification) {}
 
   @Post('booth-reverifications')
-  @Roles(['fan'])
+  @Roles(['fan', 'staff'])
   @HttpCode(201)
   @ContractRouteSchema({ body: BoothStartBody, responses: { 201: BoothStartResult } })
   async start(@ContractBody(BoothStartBody) body: z.output<typeof BoothStartBody>, @CurrentPrincipal() me: Principal) {

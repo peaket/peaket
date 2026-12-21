@@ -1,6 +1,6 @@
 'use client';
 // SCR-013 마이 티켓(월렛)의 실제 화면(FIX-wallet-tickets, docs/frontend.md §4.2.4 '월렛 목록 세부', d5 §5.13 상태 표, O-T52).
-// - 목록(/my/tickets)과 펼침(/my/tickets/{ticketId})이 함께 쓴다. 화면은 저장소(peaket-wallet)의 표로 그리고(오프라인 우선), 열릴 때·[ 지금 동기화 ]·`online`에
+// - 목록(/my/tickets)과 펼침(/my/tickets/{ticketId})이 함께 쓴다. 화면은 저장소(peaket-wallet)의 표로 그리고(오프라인 우선), 열릴 때·`online`에
 //   목록을 다시 받는다. 받기(features/wallet-sync/sync)·QR·오프라인 배너 조각은 첫 화면이 다 그려진(load) 뒤에 받는다(BAT-177 T6 ⑦).
 // - 첫 HTML은 서버가 그린 '불러오는 중'(loading)과 QR 뼈대(qrFallback)다. 서버 셸은 티켓 ID로 아무것도 읽지 않는다: 펼침의 ID는 붙은 뒤 주소창에서 읽는다
 //   (빌드 때 그린 셸 하나를 모든 ID가 같이 쓰고, 요청 때 그리는 조각이 없어 캐시 화면의 인라인 스크립트 해시가 그대로 맞는다).
@@ -11,15 +11,20 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { EmptyState } from '@peaket/ds/EmptyState';
 import { ErrorState } from '@peaket/ds/ErrorState';
 import { NoticeBanner } from '@peaket/ds/NoticeBanner';
+import { useFanSession } from '@/entities/me';
 import { walletScreenOf, type WalletCard, type WalletSyncResult } from '@/features/wallet-sync';
 import type * as WalletSyncModule from '@/features/wallet-sync/sync';
 import { afterLoad } from '@/shared/lib/after-load';
 import { cx } from '@/shared/lib/cx';
+import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { reauthFailureText } from '@/shared/lib/reauth-failure';
 import { pickupReauthToken } from '@/shared/lib/reauth-return';
 import { ORIGINS } from '@/shared/config/origins';
 import { canReturn, receivedOfferCardsOf, returnFailureOf } from '../model/transfer-rules';
 import { DeviceQrLazy, OfflineBannerLazy, ReturnActionLazy as ReturnAction } from './wallet-lazy';
+import { ADMISSION_DEVICE_LIMIT, type AdmissionDeviceLiveState } from '@/entities/admission-device';
+import { AdmissionDeviceLimitDialog } from '@/features/admission-device/ui/AdmissionDeviceLimitDialog';
+import { AdmissionDeviceUnsupportedDialog } from '@/features/admission-device/ui/AdmissionDeviceUnsupportedDialog';
 
 export interface WalletLiveProps {
   /** 서버가 그린 '불러오는 중'(첫 HTML의 글과 QR 뼈대) */
@@ -41,6 +46,7 @@ function ticketIdOfPath(pathname: string): string {
 }
 
 type SyncModule = typeof WalletSyncModule;
+type AdmissionModule = typeof import('@/features/admission-device/client');
 
 const loadSyncModule = (): Promise<SyncModule> => import('@/features/wallet-sync/sync');
 
@@ -75,7 +81,7 @@ function badgeClass(card: WalletCard): string {
   }
 }
 
-function TicketCard({ card, qrFallback }: { card: WalletCard; qrFallback: ReactNode }) {
+function TicketCard({ card, qrFallback, admission }: { card: WalletCard; qrFallback: ReactNode; admission: AdmissionDeviceLiveState }) {
   const hid = `wt-${card.ticketId}`;
   const muted = card.badge === '지난 공연' || card.badge === '환급됨' || card.badge === '무효';
   const when = whenText(card.startsAt);
@@ -98,6 +104,7 @@ function TicketCard({ card, qrFallback }: { card: WalletCard; qrFallback: ReactN
           ticketId={card.ticketId}
           label={card.qrLabel}
           fallback={qrFallback}
+          admission={admission}
           boothReissue={
             <Link className="btn btn-secondary btn-block" href={`/my/tickets/${encodeURIComponent(card.ticketId)}/reissue`} prefetch={false}>
               현장 부스에서 다시 받기
@@ -122,12 +129,92 @@ function TicketCard({ card, qrFallback }: { card: WalletCard; qrFallback: ReactN
 }
 
 export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
+  const session = useFanSession();
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [cards, setCards] = useState<WalletCard[] | null>(null);
   const [sync, setSync] = useState<'pending' | WalletSyncResult>('pending');
   const [returnNotice, setReturnNotice] = useState<string | null>(null);
   const [offers, setOffers] = useState<{ offerId: string; eventId: string; expiresAt: string; href: string }[]>([]);
   const syncModule = useRef<SyncModule | null>(null);
+  const admissionModule = useRef<AdmissionModule | null>(null);
+  const [admission, setAdmission] = useState<AdmissionDeviceLiveState>({ phase: 'loading' });
+  const admissionMounted = useRef(true);
+  const admissionBindRef = useRef<(s: AdmissionDeviceLiveState, m: AdmissionModule) => AdmissionDeviceLiveState>((s) => s);
+  const admissionReloadRef = useRef<(m?: AdmissionModule) => Promise<void>>(async () => undefined);
+  const [limitBusy, setLimitBusy] = useState(false);
+  const [limitError, setLimitError] = useState<string | null>(null);
+  const [unsupportedClosed, setUnsupportedClosed] = useState(false);
+  admissionBindRef.current = (state, m) => {
+    const retry = () => void admissionReloadRef.current(m);
+    if (state.phase === 'ready' && state.key && !state.active) {
+      const activate = async () => {
+        if (!state.key) return;
+        if (admissionMounted.current) setAdmission((a) => ({ ...a, phase: 'loading' }));
+        try {
+          const next = await m.activateCurrentDevice(state.key);
+          if (admissionMounted.current) setAdmission(admissionBindRef.current(next, m));
+        } catch {
+          if (admissionMounted.current) setAdmission((a) => ({ ...a, phase: 'error', error: '입장 기기를 변경하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요' }));
+        }
+      };
+      return { ...state, retry, activate };
+    }
+    return { ...state, retry };
+  };
+  admissionReloadRef.current = async (m) => {
+    try {
+      const mod = m ?? (await import('@/features/admission-device/client'));
+      admissionModule.current = mod;
+      const next = await mod.ensureAdmissionDevice();
+      if (admissionMounted.current) setAdmission(admissionBindRef.current(next, mod));
+    } catch {
+      if (admissionMounted.current) {
+        setAdmission({
+          phase: 'error',
+          error: '입장 QR을 준비하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요',
+          retry: () => void admissionReloadRef.current(),
+        });
+      }
+    }
+  };
+  useEffect(() => {
+    admissionMounted.current = true;
+    const cancel = afterLoad(() => void admissionReloadRef.current());
+    const online = () => {
+      if (admissionModule.current) void admissionReloadRef.current(admissionModule.current);
+    };
+    window.addEventListener('online', online);
+    return () => {
+      admissionMounted.current = false;
+      cancel();
+      window.removeEventListener('online', online);
+    };
+  }, []);
+  useEffect(() => {
+    if (admission.phase !== 'login') return;
+    window.location.assign(loginHrefAfterRefresh(`${window.location.pathname}${window.location.search}`));
+  }, [admission.phase]);
+
+  const chooseLimitDevice = async (deviceId: string) => {
+    const mod = admissionModule.current;
+    const key = admission.key;
+    if (!mod || !key) return;
+    setLimitBusy(true);
+    setLimitError(null);
+    try {
+      const next = await mod.registerCurrentDeviceReplacing(key, deviceId);
+      if (!admissionMounted.current) return;
+      if (next.phase === 'limit') {
+        setLimitError('선택한 기기를 삭제하지 못했습니다. 다시 시도해 주세요');
+        return;
+      }
+      setAdmission(admissionBindRef.current(next, mod));
+    } catch {
+      if (admissionMounted.current) setLimitError('입장 기기를 등록하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요');
+    } finally {
+      if (admissionMounted.current) setLimitBusy(false);
+    }
+  };
   /** 마지막으로 시작한 받기 번호. 늦게 끝난 앞 받기가 뒤 결과를 덮지 않게 한다 */
   const run = useRef(0);
 
@@ -239,6 +326,10 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
     if (screen !== 'login' || !m) return;
     window.location.assign(m.loginHrefAfterRefresh(`${window.location.pathname}${window.location.search}`));
   }, [screen]);
+  // 세션 확인만으로 비로그인임을 알면 목록 받기를 기다리지 않고 바로 로그인 화면으로 보낸다
+  useEffect(() => {
+    if (session.status === 'guest') window.location.assign(loginHrefAfterRefresh(`${window.location.pathname}${window.location.search}`));
+  }, [session.status]);
 
   const retry = () => void resync();
   const found = ticketId === null ? null : (cards?.find((c) => c.ticketId === ticketId) ?? null);
@@ -251,7 +342,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   } else if (screen === 'error') {
     body = <ErrorState title="티켓을 불러오지 못했습니다" description="인터넷 연결을 확인한 뒤 다시 시도해 주세요." onRetry={retry} />;
   } else if (detail) {
-    if (found) body = <TicketCard card={found} qrFallback={qrFallback} />;
+    if (found) body = <TicketCard card={found} qrFallback={qrFallback} admission={admission} />;
     else if (sync === 'pending') body = loading;
     else
       body = (
@@ -290,7 +381,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
         </h2>
         <div className="grid gap-3 md:grid-cols-2 md:items-start md:gap-x-4 lg:gap-x-6 lg:gap-y-4">
           {(cards ?? []).map((c) => (
-            <TicketCard key={c.ticketId} card={c} qrFallback={qrFallback} />
+            <TicketCard key={c.ticketId} card={c} qrFallback={qrFallback} admission={admission} />
           ))}
         </div>
       </section>
@@ -307,6 +398,33 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
             <NoticeBanner tone={returnNotice.includes('돌려주었습니다') ? 'success' : 'danger'} role="status">
               {returnNotice}
             </NoticeBanner>
+          ) : null}
+          {admission.warning ? (
+            <NoticeBanner tone="warning" role="status">
+              {admission.warning}
+            </NoticeBanner>
+          ) : null}
+          {admission.phase === 'limit' && admission.devices ? (
+            <AdmissionDeviceLimitDialog
+              open
+              devices={admission.devices}
+              keyId={admission.key?.keyId}
+              busy={limitBusy}
+              error={limitError}
+              onClose={() => {
+                if (limitBusy) return;
+                setLimitError(null);
+                setAdmission((a) => ({ ...a, phase: 'error', error: `입장 기기는 최대 ${ADMISSION_DEVICE_LIMIT}대까지 등록할 수 있습니다. 마이페이지에서 기기를 정리한 뒤 다시 시도해 주세요` }));
+              }}
+              onConfirm={(deviceId) => void chooseLimitDevice(deviceId)}
+            />
+          ) : null}
+          {admission.phase === 'unsupported' && !unsupportedClosed ? (
+            <AdmissionDeviceUnsupportedDialog
+              open
+              reason={admission.unsupported?.reason ?? 'unsupported-browser'}
+              onClose={() => setUnsupportedClosed(true)}
+            />
           ) : null}
           {offers.length > 0 ? (
             <section className="col gap-3" aria-labelledby="h-offers">
@@ -325,14 +443,6 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
             </section>
           ) : null}
           {body}
-          {screen === 'list' && (!detail || found) ? (
-            <div className="col items-center gap-1.5 md:flex-row md:gap-3">
-              <button className="btn btn-outline btn-block md:w-auto" type="button" onClick={sync === 'pending' ? undefined : retry} aria-disabled={sync === 'pending' ? true : undefined}>
-                <i className="ic ic-refresh" aria-hidden="true" />
-                지금 동기화
-              </button>
-            </div>
-          ) : null}
         </div>
       </main>
     </>

@@ -13,6 +13,9 @@ accounts:
   - { key: haneul, kind: fan, provider: GOOGLE, providerUserId: demo-google-haneul, email: haneul@example.test, nickname: 하늘 }
   - { key: doyun, kind: fan, provider: KAKAO, providerUserId: demo-kakao-doyun, email: doyun@example.test, nickname: 도윤 }
   - { key: newbie, kind: fan, provider: GOOGLE, providerUserId: demo-google-newbie, email: newbie@example.test, nickname: 새 사용자 }
+  # 현장 스태프 전용 계정(팬 계정과 분리, ADR-0490). 팬 계정으로는 스태프 화면에 들어가지 못한다
+  - { key: staff-haneul, kind: staff, provider: GOOGLE, providerUserId: demo-google-haneul, email: haneul@example.test, displayName: 하늘 }
+  - { key: staff-doyun, kind: staff, provider: KAKAO, providerUserId: demo-kakao-doyun, email: doyun@example.test, displayName: 도윤 }
   # 운영자 다섯(수진·민호·서연·다은·준)과 두 번째 commander(2인 승인 상대)
   - { key: sujin, kind: admin, provider: LOCAL, providerUserId: sujin, email: sujin@peaket.test, displayName: 수진, role: commander, passwordEnv: DEMO_SUJIN_PASSWORD, totpEnv: DEMO_SUJIN_TOTP }
   - { key: minho, kind: admin, provider: LOCAL, providerUserId: minho, email: minho@peaket.test, displayName: 민호, role: operator, passwordEnv: DEMO_MINHO_PASSWORD, totpEnv: DEMO_MINHO_TOTP }
@@ -78,7 +81,7 @@ seatMaps:
   - { key: e3-hall-3, eventKey: e3-03, copyOf: e1-arena }
   - { key: e4-hall, eventKey: e4-01, copyOf: e1-arena }
 
-# 현장 스태프와 기기(동문 4·서문 3, d5 §10.3). 계정은 위의 팬 계정을 쓴다(초대 수락은 끝난 상태로 시드한다)
+# 현장 스태프와 기기(동문 4·서문 3, d5 §10.3). 계정은 위의 스태프 전용 계정을 쓴다(새 초대로 수락을 마친 상태로 시드한다, ADR-0490)
 staff:
-  - { key: haneul-lead, eventKey: e1-1025, accountKey: haneul, role: gate_lead, devices: [{ key: east-01, name: 동문-01, booth: 동문 }, { key: east-02, name: 동문-02, booth: 동문 }, { key: east-03, name: 동문-03, booth: 동문 }, { key: east-04, name: 동문-04, booth: 동문 }] }
-  - { key: doyun-staff, eventKey: e1-1025, accountKey: doyun, role: gate_staff, devices: [{ key: west-01, name: 서문-01, booth: 서문 }, { key: west-02, name: 서문-02, booth: 서문 }, { key: west-03, name: 서문-03, booth: 서문 }] }
+  - { key: haneul-lead, eventKey: e1-1025, accountKey: staff-haneul, role: gate_lead, devices: [{ key: east-01, name: 동문-01, booth: 동문 }, { key: east-02, name: 동문-02, booth: 동문 }, { key: east-03, name: 동문-03, booth: 동문 }, { key: east-04, name: 동문-04, booth: 동문 }] }
+  - { key: doyun-staff, eventKey: e1-1025, accountKey: staff-doyun, role: gate_staff, devices: [{ key: west-01, name: 서문-01, booth: 서문 }, { key: west-02, name: 서문-02, booth: 서문 }, { key: west-03, name: 서문-03, booth: 서문 }] }

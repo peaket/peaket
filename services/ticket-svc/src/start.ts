@@ -10,6 +10,8 @@ import { GrpcAdminAuthz } from './adapters/identity-admin-authz.js';
 import { loadTicketServiceConfig, TICKET_DB_POOL_MAX } from './config.js';
 import { startGrpcServer } from './grpc-server.js';
 import { DrizzleDeviceKeyStore } from './modules/ticket/adapters/db/drizzle-device-key-store.js';
+import { DrizzleAdmissionDeviceStore } from './modules/ticket/adapters/db/drizzle-admission-device-store.js';
+import { AdmissionDevices } from './modules/ticket/application/admission-devices.js';
 import { DrizzleBoothStore } from './modules/ticket/adapters/db/drizzle-booth-store.js';
 import { MemoryBoothAttemptLimiter } from './modules/ticket/adapters/memory-booth-attempt-limiter.js';
 import { RedisBoothAttemptLimiter } from './modules/ticket/adapters/redis-booth-attempt-limiter.js';
@@ -154,6 +156,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const entryCloseStore = new DrizzleEntryCloseStore(database, { outboxCodec: transferEventCodec, clock: systemClock });
     const boothStore = new DrizzleBoothStore({ database });
     const deviceKeyStore = new DrizzleDeviceKeyStore({ database, changes: gateStore, booth: boothStore });
+    const admissionDeviceStore = new DrizzleAdmissionDeviceStore({ database, changes: gateStore });
+    const admissionDevices = new AdmissionDevices({ store: admissionDeviceStore, clock: systemClock });
     const store = new DrizzleTicketStore({ database, changes: gateStore, deviceKeys: deviceKeyStore, clock: systemClock, outboxCodec: transferEventCodec });
     // 퍼널 단계 issued(처리량 급감 경보의 원천, OPS-140). 서비스 지표 묶음은 createService 뒤에 생기므로 그때 붙인다
     const funnel = new FunnelStageSignals({ stages: ['issued'] });
@@ -303,7 +307,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
           entryClose: entryCloseStore,
           booth,
         },
-        ticket: { deviceKeys, tickets: ticket, transfers, booth },
+        ticket: { deviceKeys, admissionDevices, tickets: ticket, transfers, booth },
       }),
       adminAuthz,
       scanner: {

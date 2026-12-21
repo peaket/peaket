@@ -5,6 +5,10 @@
 export const ACCESS_COOKIE = '__Secure-peaket_at';
 export const REFRESH_COOKIE = '__Secure-peaket_rt';
 export const REFRESH_PATH = '/v1/identity/access-tokens';
+export const STAFF_ACCESS_COOKIE = '__Secure-peaket_staff_at';
+export const STAFF_REFRESH_COOKIE = '__Secure-peaket_staff_rt';
+export const STAFF_REFRESH_PATH = '/v1/staff/identity/access-tokens';
+export const STAFF_PROGRESS_COOKIE = '__Host-peaket_staff_oidc';
 export const PROGRESS_COOKIE = '__Host-peaket_oidc';
 export const REAUTH_COOKIE = '__Host-peaket_reauth';
 /** 가입 때 계정 연결 제안 쿠키(identity §2.1·§3, 10분): 제안 ID·브라우저 묶음 값·돌아갈 주소를 봉인한다 */
@@ -44,6 +48,22 @@ export const clearReauthCookie = () => `${REAUTH_COOKIE}=; Path=/; Max-Age=0; ${
 /** 연결 제안 쿠키: 기존 제공자 로그인에서 돌아오는 최상위 GET에 실려야 해서 Lax다(identity §3) */
 export const linkCookie = (v: string) => `${LINK_COOKIE}=${v}; Path=/; Max-Age=${maxAge(LINK_TTL_MS)}; ${BASE}; SameSite=Lax`;
 export const clearLinkCookie = () => `${LINK_COOKIE}=; Path=/; Max-Age=0; ${BASE}; SameSite=Lax`;
+
+/** 스태프 웹 세션 쿠키. Domain을 붙이지 않아 스태프 호스트에만 실린다(팬 쿠키와 이름·호스트 분리, ADR-0490) */
+export function staffSessionCookies(s: { accessToken: string; refreshToken: string; refreshExpiresAt: number }, now: number): string[] {
+  return [
+    `${STAFF_ACCESS_COOKIE}=${s.accessToken}; Path=/; Max-Age=${maxAge(s.refreshExpiresAt - now)}; ${BASE}; SameSite=Strict`,
+    `${STAFF_REFRESH_COOKIE}=${s.refreshToken}; Path=${STAFF_REFRESH_PATH}; Max-Age=${maxAge(s.refreshExpiresAt - now)}; ${BASE}; SameSite=Strict`,
+  ];
+}
+
+export const clearStaffSessionCookies = (): string[] => [
+  `${STAFF_ACCESS_COOKIE}=; Path=/; Max-Age=0; ${BASE}; SameSite=Strict`,
+  `${STAFF_REFRESH_COOKIE}=; Path=${STAFF_REFRESH_PATH}; Max-Age=0; ${BASE}; SameSite=Strict`,
+];
+
+export const staffProgressCookie = (v: string) => `${STAFF_PROGRESS_COOKIE}=${v}; Path=/; Max-Age=${maxAge(PROGRESS_TTL_MS)}; ${BASE}; SameSite=Lax`;
+export const clearStaffProgressCookie = () => `${STAFF_PROGRESS_COOKIE}=; Path=/; Max-Age=0; ${BASE}; SameSite=Lax`;
 
 export function cookieOf(req: Request, name: string): string | undefined {
   for (const part of (req.headers.get('cookie') ?? '').split(';')) {
