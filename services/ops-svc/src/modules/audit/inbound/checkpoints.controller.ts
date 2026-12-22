@@ -173,7 +173,7 @@ export class AuditCheckpointsController {
 
   @Get()
   @Header('Cache-Control', 'no-store')
-  @Roles(['viewer', 'operator', 'commander'])
+  @Roles(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'])
   @ContractRouteSchema({ responses: { 200: CheckpointPage } })
   async list(@Req() request: FastifyRequest): Promise<z.output<typeof CheckpointPage>> {
     const raw = (request.query as Record<string, unknown>).limit;
@@ -185,7 +185,7 @@ export class AuditCheckpointsController {
 
   @Get(':checkpointId')
   @Header('Cache-Control', 'no-store')
-  @Roles(['viewer', 'operator', 'commander'])
+  @Roles(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'])
   @ContractRouteSchema({ params: CheckpointIdParams, responses: { 200: CheckpointView } })
   async detail(@ContractParams(CheckpointIdParams) params: z.output<typeof CheckpointIdParams>): Promise<z.output<typeof CheckpointView>> {
     return checkpointViewOf(await this.checkpoints.get(params.checkpointId));
@@ -193,7 +193,7 @@ export class AuditCheckpointsController {
 
   @Get(':checkpointId/verification')
   @Header('Cache-Control', 'no-store')
-  @Roles(['viewer', 'operator', 'commander'])
+  @Roles(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'])
   @ContractRouteSchema({ params: CheckpointIdParams, responses: { 200: VerificationView } })
   async verify(@ContractParams(CheckpointIdParams) params: z.output<typeof CheckpointIdParams>): Promise<z.output<typeof VerificationView>> {
     return verificationViewOf(await this.checkpoints.verify(params.checkpointId));
